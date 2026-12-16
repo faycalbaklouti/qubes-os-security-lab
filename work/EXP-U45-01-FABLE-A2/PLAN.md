@@ -44,3 +44,11 @@ All three critics chose 1(a) and 3(a) and kept tree 556e3130. Changes to the pla
 - Not run and not claimed: the CLI suites (one test detaches a dom0 PCI device) and qubesd 4.3.55, which is a source check only.
 - Host: one lock for the whole session; `rpm -Va` and `rpm -qa` equal to the baseline at the end; `/etc/ansible` and the policy files, including `include/`, back to the baseline; `management_dispvm` reset by a trap.
 - Facts: FACTS.md is rewritten with a T tier. Only the what and why, the grounds with one clause of what was shown, and the one limitation stay visible.
+
+## Decision (after round 2, 16 Dec, anthropic/claude-opus-5-5)
+
+- The end-to-end run finished on 15 Dec (four arms, normal use, management qube on main and the branch, failed start on qubesd 4.3.53, both test sets) and the host is back at its baseline. FACTS.md was rewritten from its logs; every round-2 point is answered in COUNCIL/EXP-U45-01-FABLE-A2/round-2/RESPONSES.md.
+- Two commits instead of one (15 Dec rule, tests in their own commit): fix 8d17fe85 (tree 4fe7da51) then tests f3a16209 (tree 556e3130, the round-5 shape tree, unchanged). The fix commit keeps main's tests, whose 16 tests passed with the branch's qubes_proxy.py, so each commit passes alone.
+- QubesOS/qubes-mgmt-salt#50 keeps the fixed name and fails when it is taken; the text no longer says "same scheme". It gives the reason for the random suffix instead: a leftover disposable, such as one that failed to start, doesn't block later runs.
+- The first management-qube runs failed while adding the rules (root-owned policy file left by the dom0 runs as root): main left its disposable running, the branch removed its own. That live result now backs the cleanup claim next to the in-process test. The root-owned file itself is a separate, non-security observation for a tracker note, not this PR.
+- Round 3 is the last round (prose, cut and reader test) on the title, the body and both commit messages; no comment on qubes-issues#11412 (round-1 decision 3a).

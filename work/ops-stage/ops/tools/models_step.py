@@ -19,8 +19,9 @@ SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMa
 PROOF = re.compile(r'https://github\.com/faycalbaklouti/qubes-os-security-lab/(?:blob|tree|raw)/[0-9a-f]{7,40}/proofs/([\w.-]+)/')
 UNDO = f'cd {TRACKER} && git reset -q --hard HEAD && git clean -q -fd'
 READY_ITEMS = r'''
-import hashlib, json, os, glob
+import hashlib, json, os, glob, re, subprocess
 Q = "/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE"; R = "/srv/qubes-lab/runs/completion-20261212"
+TRACKER = "/srv/qubes-lab/tracker"
 out = []
 for p in sorted(glob.glob(Q + "/items/RESUBMIT-V3-*.json")):
     i = os.path.basename(p)[:-5]
@@ -36,9 +37,14 @@ for p in sorted(glob.glob(Q + "/items/RESUBMIT-V3-*.json")):
         continue
     if verdict is None and os.path.exists(f"{Q}/prejudge/{i}"):
         continue
-    # Listed already and its record unchanged since (16 Dec: an item waiting on another was listed again every pass).
-    if verdict is None and it.get("models_listed") == hashlib.sha256(json.dumps(it.get("models"), sort_keys=True).encode()).hexdigest():
-        continue
+    # Listed already and nothing changed since: neither its record nor its proof folder's newest commit (16 Dec: an item
+    # waiting on another was listed again every pass, and a sibling item's republish of the folder must still repoint it).
+    if verdict is None and it.get("models_listed"):
+        m = re.search(r"/proofs/([\w.-]+)/", str(it.get("proof") or ""))
+        head = subprocess.run(["git", "-C", TRACKER, "log", "-1", "--format=%H", "origin/main", "--", "proofs/%s/" % m.group(1)],
+                              capture_output=True, text=True).stdout.strip() if m else ""
+        if it["models_listed"] == hashlib.sha256((json.dumps(it.get("models"), sort_keys=True) + head).encode()).hexdigest():
+            continue
     if status.startswith(("done", "blocked")) and isinstance(it.get("models"), dict) and str(it.get("proof", "")).startswith("http"):
         out.append(i)
 print(json.dumps(out))
@@ -178,7 +184,7 @@ def point_at(item_id, folder, sha):
             'the texts now point at that commit, and nothing else changed.')
     if note not in (item.get('notes') or ''):
         item['notes'] = (item.get('notes') or '') + note
-    item['models_listed'] = hashlib.sha256(json.dumps(item.get('models'), sort_keys=True).encode()).hexdigest()
+    item['models_listed'] = hashlib.sha256((json.dumps(item.get('models'), sort_keys=True) + sha).encode()).hexdigest()
     ssh('aws', f'cat > {Q}/items/{item_id}.json', inp=json.dumps(item, indent=1) + '\n')
     return f'MODELS-LISTED {item_id} {folder} {sha[:12]}'
 

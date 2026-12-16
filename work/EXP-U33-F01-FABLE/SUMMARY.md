@@ -2,16 +2,16 @@
 
 ## State
 
-The bug report mail to win-pv-devel and the QubesOS/qubes-issues ticket are written, and both pass the style checker. Neither is queued yet. council.py now stops councils after round 3 (since 16 Dec 04:37 UTC), and both items are already past that point: the mail's next round would be 9, the issue's 6. Both runners were refused at 19:31 UTC with `COUNCIL-ROUND-CAP` and exit 4, and no round folder was created. Only the orchestrator can allow another round, so the lane holds both items.
+Both items are queued. The bug report mail to win-pv-devel is `JUDGE-QUEUE/items/EXP-U33-F01-mail.json`. The QubesOS/qubes-issues ticket is `JUDGE-QUEUE/items/EXP-U33-F01-issue.json`, and the judge posts it only after the mail is in the win-pv-devel archive.
 
-To continue, the orchestrator writes two files on aws2 and resumes the lane:
+The orchestrator granted one final round for each text on 16 Dec at 19:44 UTC. Both came back clean at about 19:50 UTC: mail round 9 and issue round 6 each applied 8 cuts, and the reader test (GPT 6.3 Astra) left 0 open points. The final texts are the cut texts with one fix each, because each cut tripped the style checker on a phrase the reviewed input had passed with:
 
-| Grant file on aws2 | What the round reviews |
-| --- | --- |
-| `/srv/lanes/council/EXP-U33-F01/GRANT-ROUND-9` | `work/out/mail-r9.txt`. It was revised after Tu Dinh wrote on 16 Dec that the project can't adopt patches "in any way" and wants "bug reports without a patch, ideally with a short description and a reproducer" (win-pv-devel 2026-12 msg00082). Round 8 had one valid critique, from GPT 6.3 Astra, with no blocking points. Its record says `incomplete` because it ran under the old two-critic rule. |
-| `/srv/lanes/council/EXP-U33-F01-issue/GRANT-ROUND-6` | `work/out/issue-r6.md`. It answers the three blocking points of round 5 (GPT 6.3 Astra) and ends with the one-sentence disclosure. |
+| Text | Change to the cut text | Why |
+| --- | --- | --- |
+| Mail | line 10 says `xenvbd version 9.1.0.0` again, where the cut had `xenvbd 9.1.0.0` | Without the word "version", the checker reads the driver version as a public IP address (FAIL). |
+| Issue | the last Brief summary sentence is back to the reviewed wording, "I tested this on Windows 11: one 4 KiB write reached the qube that provides the disk ..." | The cut wording dropped the words the security-grounds rule looks for ("what was shown": FAIL). |
 
-After the grants, run `bash run_mail_r9.sh` and then `bash run_issue_r6.sh` in `/srv/lanes/EXP-U33-F01-FABLE/work` on aws2. Both rounds are a cut pass with a reader test, and the cut text becomes the final text. Then move the two drafts from `work/queue-after-grant/` into `JUDGE-QUEUE/items/`, with the final file and its council record.
+Neither change adds content: both restore input wording that the council had already reviewed.
 
 ## Files
 
@@ -19,15 +19,16 @@ Paths are relative to `/srv/qubes-lab/runs/completion-20261212/EXP-U33-F01-FABLE
 
 | What | Path |
 | --- | --- |
-| Mail, candidate for round 9 | `work/out/mail-r9.txt` (from `mail-r9.src.txt`, sha256 `2d6639c3ed5549d1f055f475b3063d2dcc9f163ec2f993f946263e6af33a2399`) |
-| Issue, candidate for round 6 | `work/out/issue-r6.md` and `work/out/issue-r6-title.txt` (from `issue-r6.src.md`, sha256 `8031c35869bea99a2f5342c9f56e8f9a22c8bb1c516324da8a8b3cb9366205c9`) |
+| Mail, final | `work/out/mail-final.txt`, sha256 `98469bf90b16bfbf6a4172d51a7b1f214f99bf97e92c6b4f447178fbc8e18c41` (council record `COUNCIL/EXP-U33-F01/round-9`) |
+| Issue, final | `work/out/issue-final.md`, sha256 `a46c5b4d857e22ec4e7fc5a1f2496f8840f6093feca7cb49425fb5151be770ca`, and `work/out/issue-final-title.txt` (council record `COUNCIL/EXP-U33-F01-issue/round-6`) |
+| Round inputs | `work/out/mail-r9.txt` and `work/out/issue-r6.md` |
 | Main proof page, to publish | `proof-for-publish/xenproject__xenvbd__live-sector-size-memory-leak/` (README, logs, scripts, test programs, reference diff, earlier runs) |
 | Driver Verifier page, to publish | `proof-for-publish/xenproject__xenvbd__sector-size-and-sg-bounds/` (the main page links it by this folder name) |
 | Fix test logs | `logs/03` to `logs/12`, `build.log` and `driver-installs.log` in the main proof folder |
 | Plan | `out/PLAN.md` (same as `work/out/PLAN.md`), with an update for msg00082 |
 | Council answers | `work/out/RESPONSES-round-8.md` and `RESPONSES-issue-round-5.md`, also in the two round folders under `COUNCIL/` |
-| Runners | `work/run_mail_r9.sh`, `work/run_issue_r6.sh` |
-| Judge item drafts | `work/queue-after-grant/EXP-U33-F01-mail.json` and `EXP-U33-F01-issue.json` (made by `work/make_queue_drafts.py`) |
+| Runners | `work/run_mail_r9.sh`, `work/run_issue_r6.sh` (round logs in `work/out/council-mail-r9.log` and `council-issue-r6.log` on aws2) |
+| Judge items | `JUDGE-QUEUE/items/EXP-U33-F01-mail.json` and `EXP-U33-F01-issue.json` |
 | Lane notes | `NOTES.md` |
 
 The issue title is `Windows qube can leak memory to its block device provider [sec:mid]`, for the regular Bug report template. The issue goes out only after the mail is in the win-pv-devel archive: the judge replaces `UPSTREAM_ARCHIVE_URL` with that archive link and `PROOF_URL` (in both texts) with the README permalink. The mail draft supersedes the two held Gemini-written items, `EXP-U33-ver-xenvbd-sector-size-report` and `EXP-U33-xenvbd-sector-size-sg-rfc`.
@@ -48,16 +49,16 @@ The four halted throwaway qubes on the test host (`e2e-u33f-win`, `-win-snap`, `
 
 The mail describes three changes in words. They keep the sector sizes from the first connect, fail a request whose blocks need more bytes than its buffer has, and bound the scatter-gather walk in release builds. A reference build with all three changes was built from `db1af4dede92` with the EWDK and run on Qubes OS 4.3.2 on real hardware, with KSM off. Its first change rereads the sizes on each connect, not once for the frontend's lifetime. In that build the 4 KiB write landed at 1 MiB and nothing leaked. The shipped driver and an unmodified rebuild leaked on the same machine. Two partial builds show what each change does. Disks that start with 4096-byte or 512-byte sectors, an online resize from 64 to 96 MiB and two runs with Driver Verifier on `xenvbd.sys` all passed. The lifetime version of the first change, which the mail proposes, wasn't built, and the mail says so. 32-bit Windows and suspend and resume weren't tested.
 
-## Duplicate check (16 Dec, 19:15 UTC)
+## Duplicate check (16 Dec, 19:15 UTC, repeated at 19:50 UTC before queuing)
 
-No duplicate. The win-pv-devel archive has 83 messages for December and 56 for November, and none is about xenvbd or the sector size. xenvbd master is still `df4cd2c55715`. On GitHub, qubes-issues has 7 hits for "xenvbd" and 8 for "sector-size windows", none about this bug. qubes-vmm-xen-windows-pvdrivers has none for "sector". Our own items for "xenvbd" are qubes-issues#11361 and pvdrivers#9, both closed. Our 3 items for "sector-size" are unrelated.
+No duplicate. The repeat found no thread about xenvbd, sector size or scatter-gather in the win-pv-devel archive for November or December. qubes-issues has nothing for "xenvbd sector" and nothing new for "sector-size" or "xenvbd". qubes-vmm-xen-windows-pvdrivers still has no hit for "sector". In `submissions.md` the only xenvbd item is qubes-issues#11361 (closed, about something else). In the judge queue, the only other xenvbd items are the two held Gemini-written items that these replace. The first check found: The win-pv-devel archive has 83 messages for December and 56 for November, and none is about xenvbd or the sector size. xenvbd master is still `df4cd2c55715`. On GitHub, qubes-issues has 7 hits for "xenvbd" and 8 for "sector-size windows", none about this bug. qubes-vmm-xen-windows-pvdrivers has none for "sector". Our own items for "xenvbd" are qubes-issues#11361 and pvdrivers#9, both closed. Our 3 items for "sector-size" are unrelated.
 
 ## Checker results
 
 | Text | Check | Result |
 | --- | --- | --- |
-| `mail-r9.txt` | `--kind mail --repo xen-project/win-pv-drivers` | 0 failures, 1 warning |
-| `issue-r6.md` | `--kind issue --repo QubesOS/qubes-issues --title "<title>"` | 0 failures, 0 warnings |
+| `mail-final.txt` | `--kind mail` | 0 failures, 1 warning |
+| `issue-final.md` | `--kind issue --repo QubesOS/qubes-issues --title "<title>"` | 0 failures, 0 warnings |
 | Main proof README | `--kind issue --repo faycalbaklouti/qubes-os-security-lab` | 0 failures, 1 warning |
 | Driver Verifier README | same | 0 failures, 1 warning |
 
@@ -76,7 +77,8 @@ These counts are assistant messages, taken from the transcripts on aws2.
 | First drafts of plan, mail, issue and proof pages | Claude Fable 5.2 (attempts 1, 2 and 5; attempts 3 and 4 ended in provider errors before any edit) |
 | Revisions of mail, issue, proof pages and council answers | Claude Opus 5.5 (attempts 6 to 10 and this session; the writer gate moved the lane to Opus 5.5 on 15 Dec at 10:16) |
 | Internal status checks and handoffs | GPT 6.3 Astra (attempts 1, 2 and 9), with no edits to any text |
-| Council critics with a valid review | Plan: GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5. Mail rounds 2 to 8: GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon. Issue rounds 1 to 5: the same three. |
+| Council critics with a valid review | Plan: GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5. Mail rounds 2 to 8: GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon. Issue rounds 1 to 5: the same three. Mail round 9 and issue round 6 (cut pass and reader test): GPT 6.3 Astra. |
+| Final rounds, checks, the two restored phrases and queuing (16 Dec, 19:44 to 19:55 UTC) | Claude Opus 5.5 (the session fell back from Claude Fable 5.1 through two provider errors before its first reply) |
 | No work done | Claude Fable 5.1 (attempts 6 to 8 and this session): every message ended in a provider error, with no content |
 
 Message counts per attempt:

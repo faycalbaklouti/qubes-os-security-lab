@@ -1,0 +1,15 @@
+BLOCKING:
+- `tools/libs/light/libxl_nic.c:288,493–499`: Remove the separate `undo_aodev` member. | Guest rollback starts only after the stubdomain operation finishes or when none was started. `libxl_internal.h:2729–2735` permits repeated preparation, and `libxl_device.c:1411–1422` cleans the operation before calling its continuation. The patch already reuses `dm_aodev` for replacement, attachment and rollback. | Reuse that operation for guest cleanup too. Keep the distinct completion callback, original error and best-effort cleanup.
+
+NON-BLOCKING:
+- Smallest fix | Mirror guest NIC hotplug onto the matching stubdomain vif, using its actual backend on removal and the guest's assigned device ID on attachment. The diff does that, with one unnecessary operation object.
+- State ownership | `libxl__device_nic_add()` owns attachment (`libxl_nic.c:352–376`), and `libxl__initiate_device_nic_remove()` owns removal (`511–550`, dispatched at `826`). The stubdomain lookup occurs at `360,516`. The shared device lookup at `321–337` serves `397,521`. The conversion at `libxl_dm.c:2092–2101` serves startup at `2112` and hotplug at `libxl_nic.c:393`. Only hotplug clears the backend name at `395`.
+- Scheduling | Guest attachment runs at `libxl_nic.c:362,374` on mutually exclusive paths. Stubdomain attachment at `437` follows either `400` or `426`. The shared removal setup at `339–350` serves replacement at `411`, rollback at `471,493` and ordinary removal at `535`. Guest removal at `523,550` handles absence and successful stubdomain removal respectively. Keep these distinct continuations.
+- Existing machinery | I searched `libxl_device.c`, `libxl_internal.h`, `libxl_dm.c`, `libxl_nic.c`, `libxl_usb.c` and packaging patch `0605` for device lookup, conversion, removal and operation reuse. Retain `libxl__device_exists()`, the generated NIC conversion helpers, `TAP_DEVICE_SUFFIX`, `libxl__device_add_async()` and the custom removal macro. The packaging repository has no unit-test fixtures.
+- Other deletions and tests | Keep stale-vif replacement and rollback. Ordinary removal must stop on failure, whereas rollback must still attempt guest cleanup. No tests were added or changed, so none exercise only a guard.
+- Scope | No existing operator, NIC default, public signature, domain creation or domain teardown behavior changes. Public NIC remove and destroy retain their force settings. The new behavior applies to every stubdomain, including untested MiniOS. An already-running old Linux image needs a restart to pick up the companion bridge handling.
+- Verification | The supplied diff and commit message match `1edb9583`, packaging tree `4d1002d39fdd7324b734e7855229c22de9041752` and Xen tree `c39ad2f9ae549038f3839eed641cd432b4bad57b`. The 4.22 application check, Xen reverse check, inner whitespace check and commit check passed. Both shape checks passed, with five inner warnings for size and repeated statements. These checks do not establish live hotplug or rollback success.
+
+CHOICE: n/a
+
+VERDICT: shrink

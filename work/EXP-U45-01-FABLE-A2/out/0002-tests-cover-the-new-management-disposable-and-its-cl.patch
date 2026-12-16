@@ -1,0 +1,79 @@
+From 23a74686d868ee798ea05da471509b21f1bfec8e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 20:17:05 +0000
+Subject: [PATCH 2/2] tests: cover the new management disposable and its
+ cleanup
+
+The first test creates an app qube named disp-mgmt-<target> and checks
+that the play runs in a new disposable instead. The second checks that
+the proxy stops the disposable when adding the qrexec rules fails.
+---
+ tests/qubes/test_proxy.py | 43 +++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 43 insertions(+)
+
+diff --git a/tests/qubes/test_proxy.py b/tests/qubes/test_proxy.py
+index dcf0cdf..3c30d5b 100644
+--- a/tests/qubes/test_proxy.py
++++ b/tests/qubes/test_proxy.py
+@@ -23,8 +23,12 @@ from ansible.plugins.strategy.linear import (
+     StrategyModule as LinearStrategyModule,
+ )
+ from ansible_collections.qubesos.security.plugins.strategy.qubes_proxy import (
++    DISPVM_NAME_MAXLEN,
+     QubesPlayExecutor,
+ )
++from tests.qubes.ansible_test_utils import (
++    run_module_qubesos_core_qube_main as run_module,
++)
+ 
+ from unittest.mock import Mock
+ 
+@@ -280,6 +284,45 @@ def test_proxy_with_target_appvm(run_playbook, vm):
+     ), result.stderr
+ 
+ 
++def test_proxy_ignores_existing_qube_named_as_mgmt_dispvm(
++    run_playbook, vm, request
++):
++    # A qube that only has the management disposable's name must not run
++    # the play: the proxy creates its own disposable for each run.
++    name = f"disp-mgmt-{vm.name}"[:DISPVM_NAME_MAXLEN]
++    assert run_module({"state": "present", "name": name})["created"]
++    request.node.mark_vm_created(name)
++
++    playbook = [{"hosts": vm.name, "tasks": [{"debug": {"msg": "foo"}}]}]
++    inventory = {"appvms": [[vm.name]]}
++
++    result = run_playbook(playbook, inventory=inventory)
++    assert result.returncode == 0, result.stderr
++    assert "QUBESOS [disp-mgmt-" in result.stdout, result.stdout
++    assert f"QUBESOS [{name}:" not in result.stdout, result.stdout
++
++
++def test_executor_stops_mgmt_dispvm_when_policy_setup_fails(monkeypatch):
++    host = Mock()
++    host.name = "work"
++    iterator = Mock()
++    iterator._play.hosts = [host]
++    executor = QubesPlayExecutor(iterator, Mock(), {})
++    executor.app = Mock()
++    dispvm = Mock()
++    remove_policies = Mock()
++    monkeypatch.setattr(executor, "_start_mgmt_disp_vm", lambda: dispvm)
++    monkeypatch.setattr(
++        executor, "_add_rpc_policies", Mock(side_effect=RuntimeError)
++    )
++    monkeypatch.setattr(executor, "_remove_rpc_policies", remove_policies)
++
++    with pytest.raises(RuntimeError):
++        executor.run()
++    dispvm.kill.assert_called_once_with()
++    remove_policies.assert_not_called()
++
++
+ def test_proxy_with_variables(run_playbook, vm):
+     playbook = [
+         {
+-- 
+2.43.0
+

@@ -1,0 +1,39 @@
+commit 1 of 2
+
+proxy: always create a new management disposable
+
+qubes_proxy accepts any existing qube named
+disp-mgmt-<target> as the management disposable of <target>. When a
+play runs from dom0, that qube gets qrexec rules to run commands as
+root in the target and receives the play with the target's variables.
+Whoever prepares a backup chooses the names and private volumes of the
+qubes in it, and qvm-backup-restore keeps the names even with
+--paranoid-mode. So a restored qube named disp-mgmt-<target> gets root
+in <target>, a qube outside the backup, when dom0 next runs a play for
+that target.
+
+Name each run's new disposable disp-mgmt- plus up to 12
+characters of the target name, a hyphen and 8 random hex digits (31
+characters at most). With a random suffix, a
+leftover disposable doesn't block
+later runs for the same target. If a qube with the new name exists
+anyway, qubesd refuses to create the disposable and the play fails for
+that host. A qrexec policy or script that names disp-mgmt-<target> no
+longer matches.
+
+After the disposable starts, undo each completed setup step in
+reverse order, even if a later setup step fails. Without that, a
+failure while adding the qrexec rules leaves the disposable running,
+and with a new disposable per run each such failure leaves another
+one behind.
+
+QubesOS/qubes-issues#11412
+
+commit 2 of 2
+
+tests: cover the new management disposable and its cleanup
+
+The first test creates an app qube named disp-mgmt-<target> and checks
+that the play runs in a new disposable instead. The
+second checks that the proxy stops the disposable when adding the
+qrexec rules fails.

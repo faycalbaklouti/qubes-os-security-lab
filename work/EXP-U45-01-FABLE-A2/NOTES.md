@@ -29,3 +29,13 @@ Model: anthropic/claude-opus-5-5 (writer gate: Fable 5.2 unavailable at start, s
 - guide read: qubes-ansible (references/repos/qubes-ansible.md) 2026-12-16T19:28:08Z
 - State found: branch fix/unique-mgmt-dispvm split by the Fable 5.1 turn into fix 22ddad8a (tree 4fe7da51) and tests b95c8ffa (tree 556e3130, the shape-reviewed tree); bundle and two patches in work/out on aws2; proof folder half built.
 - WORKING: EXP-U45-01-FABLE-A2 - proof folder, texts, council round 3 (2026-12-16T19:28:08Z)
+
+## Done (2026-12-16T20:03:32Z, anthropic/claude-opus-5-5)
+- Council round 3 (prose, GPT 6.3 Astra cut and reader test) clean at 19:58 UTC; cuts applied with four rewordings and one restored fact (round-3/RESPONSES.md). Commit messages rewrapped; commits rebuilt on the same trees: fix cc211e60752f9701fb595ec9c7712c4b2798326e, tests ada8572d78459716347e59e2013125a7e2b2f060 (tree 556e3130).
+- Deliverables on the lab host: texts/, out/ (bundle and patches), proof-for-publish/QubesOS__qubes-ansible__unique-mgmt-dispvm/ (82 files, README 0 FAIL), FACTS.md, SUMMARY.md; stale drafts in superseded/. Queue item JUDGE-QUEUE/items/EXP-U45-01-FABLE-A2.json (new-pr).
+- Correction recorded: QubesOS/qubes-mgmt-salt#50 keeps the fixed name and fails when it is taken; no "same scheme" claim in the PR.
+
+## Hold answer: code written again (attempt 5, 2026-12-16T20:15:25Z, anthropic/claude-opus-5-5, PI_MODEL)
+- skills loaded: qubes-code-quality (full), qubes-description-quality, clear-human-communication 2026-12-16T20:15:25Z
+- guide read: qubes-ansible (references/repos/qubes-ansible.md) 2026-12-16T20:15:25Z
+- WORKING: EXP-U45-01-FABLE-A2 - rewrite of fix and tests in a fresh worktree from 81a852b5 (2026-12-16T20:15:25Z)

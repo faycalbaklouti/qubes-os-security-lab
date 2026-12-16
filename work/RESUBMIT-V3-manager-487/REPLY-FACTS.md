@@ -7,8 +7,8 @@ assistance', this is clearly just 'written by an LLM')."
 
 What the comment must say, calmly, without arguing or defending:
 - The description is rewritten (it is now the PR body above) and the code comment she called incomprehensible is
-  replaced; the code also changed: the strict reset choice is now kept per device, so a device added in place of a
-  missing one doesn't inherit the old device's option (the old code kept it per port).
+  replaced; the code also changed: the strict reset choice is now kept per device instead of per port, so a device
+  added in place of a missing one doesn't inherit the old device's option.
 - Honest disclosure, one sentence, plainly: this rewrite is still AI-assisted, because there is no human developer
   on this side to hand it to; it was tested on a real Qubes OS 4.3.2 system and the proof page has the logs and
   screenshots.
@@ -18,9 +18,9 @@ What the comment must say, calmly, without arguing or defending:
 - Ask directly: please reopen if you want to review it; if you prefer to leave it closed, that is fine too, and the
   rewrite stays on the proof page. (Accepting her decision; no pressure.)
 - Links: proof page PROOF_URL (the publisher replaces it with the permalink to
-  `proofs/QubesOS__qubes-manager__487-v3/README.md`), the diff PROOF_URL's `final.patch` (say "the patch on that page").
-- Ending: `Written with AI assistance (code and tests by Claude Fable 5.1, text by PROSE_WRITER, reviews by GPT 6.3
-  Astra and PROSE_CRITIC).`
+  `proofs/QubesOS__qubes-manager__487-v3/README.md`); the patch is `final.patch` on that page (say "the patch on
+  that page").
+- Ending: `Written with AI assistance (code, tests and text by Claude Fable 5.1, reviews by GPT 6.3 Astra).`
 
 Not in the comment: review rounds, lane names, hosts, the earlier revision history, the screensaver, model
 comparison, anything about "unfair" or "sorry for the noise" beyond one plain acknowledgement.

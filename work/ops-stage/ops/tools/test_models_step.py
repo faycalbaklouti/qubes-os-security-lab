@@ -1,3 +1,4 @@
+import hashlib
 import json
 import subprocess
 import sys
@@ -90,6 +91,27 @@ def test_a_comment_keeps_the_table_of_the_item_that_owns_the_body(lab, monkeypat
     ms.main(['models_step.py', 'ASK'])
     assert item(files, 'ASK')['notes'].count('Pipeline (models_step.py)') == 1
     assert item(files, 'ASK')['models_listed']
+
+
+def test_ready_items_skips_a_listed_item_until_its_record_or_its_folder_changes(tmp_path):
+    q = tmp_path / 'JUDGE-QUEUE'
+    for d in ('items', 'verdicts', 'prejudge', 'held', 'done', 'claimed'):
+        (q / d).mkdir(parents=True)
+    (tmp_path / 'L1').mkdir()
+    (tmp_path / 'L1' / 'STATUS').write_text('done\n')
+    models = {'code': 'Claude Opus 5.5'}
+
+    def stamp(record, head=''):
+        return hashlib.sha256((json.dumps(record, sort_keys=True) + head).encode()).hexdigest()
+    base = {'lane': 'L1', 'proof': LINK.format(sha='3' * 40, folder='f'), 'models': models}
+    # No tracker checkout here, so the folder's newest commit reads as empty: SAME matches it, MOVED was listed at
+    # another commit (a sibling item republished the folder since) and NEW was never listed.
+    for i, extra in {'NEW': {}, 'SAME': {'models_listed': stamp(models)}, 'MOVED': {'models_listed': stamp(models, 'abc')}}.items():
+        (q / 'items' / f'RESUBMIT-V3-{i}.json').write_text(json.dumps({**base, **extra}))
+    script = ms.READY_ITEMS.replace('/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE', str(q)).replace(
+        '/srv/qubes-lab/runs/completion-20261212', str(tmp_path)).replace('/srv/qubes-lab/tracker', str(tmp_path / 'no-tracker'))
+    out = subprocess.run([sys.executable, '-'], input=script, capture_output=True, text=True, check=True)
+    assert sorted(json.loads(out.stdout)) == ['RESUBMIT-V3-MOVED', 'RESUBMIT-V3-NEW']
 
 
 def test_main_models_picks_the_open_body_item_of_the_same_target_and_folder(tmp_path):

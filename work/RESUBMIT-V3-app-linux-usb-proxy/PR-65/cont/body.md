@@ -6,7 +6,7 @@ The first commit reverts 9d4e53d to restore fbe494a unchanged. Two fixes follow.
 
 I tested on bare-metal Qubes OS 4.3.2 with two temporary Fedora 44 app qubes and a dummy_hcd USB mass-storage gadget in the backend. dom0 ran signed stock 4.3.6, then local builds of the cache commit alone and this branch. With the cache commit alone, detach failed after a normal attach and after a qubesd restart. A failed attach left the device listed as attached. This branch matches stock 4.3.6 on normal attach and detach, detach after a qubesd restart and both failures. All three new tests fail on 4591e95 (just before the revert). All 18 pass here. Reverting only the rollback makes both failure tests fail again. mypy passes. I tested one backend and one device without the Devices Widget. To force failures, I moved qubes.USBAttach away in the frontend and made qubes.USBDetach exit 1.
 
-Full logs, scripts and the commits as patches: PROOF_URL
+Full logs, scripts and the commits as patches: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a785a52e3d25b93e07bd5a7cc00acddafb665cf7/proofs/QubesOS__qubes-app-linux-usb-proxy__65-cache-review/README.md
 
 </details>
 

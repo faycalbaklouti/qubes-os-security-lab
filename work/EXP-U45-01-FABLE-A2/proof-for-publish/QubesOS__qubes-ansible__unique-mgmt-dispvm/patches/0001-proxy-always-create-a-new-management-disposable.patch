@@ -1,0 +1,161 @@
+From 825bc805d06da54ffa74294df3fd4ab9f47e8a29 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 20:16:33 +0000
+Subject: [PATCH 1/2] proxy: always create a new management disposable
+
+qubes_proxy accepts any existing qube named disp-mgmt-<target> as the
+management disposable of <target>. When a play runs from dom0, that qube
+gets qrexec rules to run commands as root in the target and receives the
+play with the target's variables. Whoever prepares a backup chooses the
+names and private volumes of the qubes in it, and qvm-backup-restore
+keeps the names even with --paranoid-mode. So a restored qube named
+disp-mgmt-<target> gets root in <target>, a qube outside the backup,
+when dom0 next runs a play for that target.
+
+Create a new disposable on every run, named disp-mgmt- plus up to 12
+characters of the target name, a hyphen and 8 random hex digits (31
+characters at most). With a random suffix, a leftover disposable doesn't
+block later runs for the same target. If a qube with the new name exists
+anyway, qubesd refuses to create the disposable and the play fails for
+that host. A qrexec policy or script that names disp-mgmt-<target> no
+longer matches.
+
+After the disposable starts, undo each completed setup step in reverse
+order, even if a later setup step fails. Without that, a failure while
+adding the qrexec rules leaves the disposable running, and with a new
+disposable per run each such failure leaves another one behind.
+
+QubesOS/qubes-issues#11412
+---
+ .../security/plugins/strategy/qubes_proxy.py  | 72 +++++++++----------
+ 1 file changed, 33 insertions(+), 39 deletions(-)
+
+diff --git a/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py b/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
+index eb0e57f..b4e0302 100644
+--- a/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
++++ b/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
+@@ -15,9 +15,11 @@
+ #
+ # SPDX-License-Identifier: GPL-3.0-or-later
+ 
++import contextlib
+ import multiprocessing
+ import os
+ import re
++import secrets
+ import shutil
+ import subprocess
+ import tarfile
+@@ -158,8 +160,6 @@ class QubesPlayExecutor:
+         self.variable_manager = iterator._variable_manager
+         self.vault_secrets = vault_secrets
+ 
+-        self._dispvm_initially_running = False
+-
+         if hasattr(self.host.name, "_strip_unsafe"):
+             self.host_name = self.host.name._strip_unsafe()
+         else:
+@@ -170,10 +170,6 @@ class QubesPlayExecutor:
+         self.vars_plugin = VarsModule()
+         self.vm = None
+ 
+-    @property
+-    def dispvm_mgmt_name(self):
+-        return f"disp-mgmt-{self.host_name}"[:DISPVM_NAME_MAXLEN]
+-
+     @property
+     def tar_file_path(self):
+         return self.temp_dir.parent / f"{self.temp_dir.name}.tar"
+@@ -446,25 +442,25 @@ class QubesPlayExecutor:
+         )
+ 
+     def _start_mgmt_disp_vm(self):
+-        self.vvv(f"Lookup for dispvm_mgmt {self.dispvm_mgmt_name}")
+-        dispvm = self.app.domains.get(self.dispvm_mgmt_name)
+-        self.vvv(f"Found dispvm: {dispvm}")
+-        if dispvm is None:
+-            self.vvv(f"Creating dispvm {self.dispvm_mgmt_name}")
+-            dispvm = self.app.add_new_vm(
+-                "DispVM",
+-                template=self.vm.management_dispvm,
+-                label=self.vm.management_dispvm.label,
+-                name=self.dispvm_mgmt_name,
+-            )
+-            dispvm.features["internal"] = True
+-            dispvm.features["gui"] = False
+-            dispvm.netvm = None
+-            dispvm.auto_cleanup = True
+-        self.vvv(f"Dispvm <{dispvm.name}> was running: {dispvm.is_running()}")
+-        self._dispvm_initially_running = dispvm.is_running()
+-        if not dispvm.is_running():
+-            dispvm.start()
++        # Always create a new DispVM: an existing qube with the same name
++        # may not be ours. qubesd refuses a name that is taken, and the
++        # random suffix makes that unlikely.
++        suffix = secrets.token_hex(4)
++        prefix = f"disp-mgmt-{self.host_name}"
++        prefix = prefix[: DISPVM_NAME_MAXLEN - len(suffix) - 1].rstrip("-")
++        name = f"{prefix}-{suffix}"
++        self.vvv(f"Creating dispvm {name}")
++        dispvm = self.app.add_new_vm(
++            "DispVM",
++            template=self.vm.management_dispvm,
++            label=self.vm.management_dispvm.label,
++            name=name,
++        )
++        dispvm.features["internal"] = True
++        dispvm.features["gui"] = False
++        dispvm.netvm = None
++        dispvm.auto_cleanup = True
++        dispvm.start()
+         return dispvm
+ 
+     def run(self):
+@@ -475,12 +471,19 @@ class QubesPlayExecutor:
+             raise KeyError(f"Host {self.host.name} not found")
+         self.vvv(f"Found VM {self.vm}")
+ 
+-        dispvm = self._start_mgmt_disp_vm()
++        with contextlib.ExitStack() as cleanup:
++            dispvm = self._start_mgmt_disp_vm()
++            cleanup.callback(dispvm.kill)
++            cleanup.callback(self.vvv, f"Stopping {dispvm.name}")
+ 
+-        self._add_rpc_policies(dispvm.name)
+-        self.temp_dir.mkdir(mode=0o700)
++            self._add_rpc_policies(dispvm.name)
++            cleanup.callback(self._remove_rpc_policies, dispvm.name)
++
++            self.temp_dir.mkdir(mode=0o700)
++            cleanup.callback(shutil.rmtree, self.temp_dir)
++            # the tar may contain vault secrets, do not leave it behind
++            cleanup.callback(self.tar_file_path.unlink, missing_ok=True)
+ 
+-        try:
+             self._add_play(self.play)
+             self._add_roles(self.play)
+             self._add_host_vars()
+@@ -537,19 +540,10 @@ class QubesPlayExecutor:
+                 p.returncode,
+                 stdout,
+                 stderr,
+-                self.dispvm_mgmt_name,
++                dispvm.name,
+                 self.play.name,
+             )
+ 
+-        finally:
+-            self._remove_rpc_policies(dispvm.name)
+-            shutil.rmtree(self.temp_dir)
+-            # the tar may contain vault secrets, do not leave it behind
+-            self.tar_file_path.unlink(missing_ok=True)
+-            if not self._dispvm_initially_running:
+-                self.vvv(f"Stopping {dispvm.name}")
+-                dispvm.kill()
+-
+     def _verbose(self, msg: str, level: int):
+         getattr(display, "v" * level)(f"<{self.host_name}> {msg}")
+ 
+-- 
+2.43.0
+

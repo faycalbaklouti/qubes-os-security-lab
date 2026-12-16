@@ -1,0 +1,1375 @@
+diff --git a/docs/audits/held-findings-evidence-2026-12-12.md b/docs/audits/held-findings-evidence-2026-12-12.md
+new file mode 100644
+index 000000000..ebe5efa30
+--- /dev/null
++++ b/docs/audits/held-findings-evidence-2026-12-12.md
+@@ -0,0 +1,101 @@
++# Audit notes: evidence for six findings held on 12 December 2026
++
++None of the six findings held without proof on the [coverage page][coverage] showed a security impact. Five are small bugs. The sixth, U8-03, is documented design, apart from a reported hang of the kind that an open issue already tracks. All six stay in this tracker.
++
++The findings come from four audits: U6 on network qubes, U7 on policy and cross-component chains, U8 on Mirage, backups and split tools, and U12 on templates and contrib packages. The verifier's corrections take precedence over the first reports. For U8-03, the later submission review takes precedence over the verifier.
++
++## Findings
++
++| Finding | Verdict | Tag | Record |
++|---|---|---|---|
++| U6-01: `harden-network-interfaces` doesn't set its two IPv6 header limits | confirmed with Qubes OS in KVM, then on bare metal by a later audit; no separate verifier | `bug:low` | [proof][p-u6] |
++| U7-02: a waiting preloaded disposable keeps the old features and `default_dispvm` of its template | confirmed on bare metal; the tested patch was rejected | `bug:low` | [proof][p-u7] |
++| U8-03: `--verify-only` on a crafted local backup was reported to write through a symlink and to hang on a FIFO header | reported from a harness; the live log was withdrawn; the symlink part is documented design | none; the verifier proposed `sec:mid` | [below](#u8-03-verifying-a-crafted-backup) |
++| U8-05: Split Browser bookmarks planted by a disposable open privileged pages in later disposables | confirmed in two live runs on 14 December, with no security impact | `bug:low` | [audit notes][u53], [proof][p-u85] |
++| U8-06: `qubes-dist-upgrade` runs a script from the folder of the user as root, and stage 5 can crash | reported from a harness; downgraded, as default qubes have passwordless root | `bug:low` | [below](#u8-06-the-in-place-upgrade-tool) |
++| U12-04: `initialize_home` follows symlinks when it fixes ownership, and Nautilus Recent passes encoded paths | seen on bare metal in a temporary directory, not through a template switch; the verifier judged it on the source | `bug:low` | [proof][p-u12] |
++
++The verifier proposed each tag, or the finder where no verifier ran. No separate priority review ran. Nothing went upstream: the Qubes maintainers [asked][devel] to prioritize user reports over bugs found by analysis, and the symlink part of U8-03 is documented design.
++
++## Why no security impact is claimed
++
++- U6-01. The service is off by default. The only observed effect was a net qube accepting packets addressed to itself with two kinds of IPv6 extension header.
++- U7-02. No qube can cause it. It follows a settings change in dom0, and it affects only the one or two disposables already waiting.
++- U8-03. The backup passphrase doesn't protect against a backup made by someone who knows it, and the manual page says to restore such a backup with `--paranoid-mode`. The reported FIFO case only makes the command hang.
++- U8-05. In both live runs, the planted bookmarks opened browser settings pages and files of the fresh disposable, and the planted scripts did nothing ([audit notes][u53]).
++- U8-06. Default qubes give the user passwordless root, so a script that the user can replace and root then runs crosses no boundary there. Only qubes with a separate root password are affected.
++- U12-04. All Qubes-built templates use UID 1000, and default qubes have passwordless root. The Nautilus part is a functional bug.
++
++## U8-03: verifying a crafted backup
++
++For a backup file stored in dom0, the U8 audit reported two problems when `qvm-backup-restore --verify-only` reads a crafted archive:
++
++1. A symlink in the archive lets the check write a file outside its temporary folder. This needs an archive encrypted with the restore passphrase.
++2. A FIFO in place of the backup header makes the command hang before any passphrase check.
++
++On 12 December, the finder tested both cases in a harness with GNU tar, scrypt and the restore code versions listed below. It reported that the stock code overwrote a test file outside the folder and hung for more than 2.5 seconds on the FIFO, and that both cases passed with its patch. The harness left no output file.
++
++The verifier repeated the test on Qubes OS 4.3.2 in KVM, reported both effects, proposed `sec:mid` and wrote another patch. The submission reviewer found discrepancies between the log and the raw output. An unrelated test build of qubes-core-admin-client replaced the stock package, the log omitted a failed run and misreported one restore result. The log is unpublished and unused here. Nobody reran the test.
++
++The submission reviewer held the finding as documented design. The [manual page][manpage] says that the passphrase doesn't protect against a backup created maliciously, for example by someone who knows the passphrase. To restore such a backup, it says to use `--paranoid-mode`. The symlink write needs exactly such a backup. The FIFO hang needs no passphrase, but it only affects a backup file stored in dom0 and only stops the command. It's the same kind of problem as the open [qubes-issues#11401][11401].
++
++No later commit touched the backup code. The manual page also says that the header is processed before its integrity is verified, "and that step is designed to be safe". The reported FIFO hang happens in that step.
++
++The audit's [working data][work] holds the notes of the finder, the verifier and the submission reviewer, with the harness and both patches.
++
++## U8-06: the in-place upgrade tool
++
++U8 reported two bugs in `qubes-dist-upgrade` 4.2.5, which upgrades Qubes OS R4.2 to R4.3:
++
++1. Stage 4 [runs the upgrade script][du509] of a template or standalone qube as root, from the folder `~/QubesIncoming/dom0` of the user in that qube. That user can replace the script before it runs.
++2. Stage 5 [reads the first interface][ms10] of each assigned device without checking that there is one. A PCI device without interfaces, such as an offline device, causes an `IndexError` that stops stage 5.
++
++The finder ran both real scripts in a simulated dom0 and qube. The harness left no output file. The verifier confirmed the code and downgraded the first bug to `bug:low` because default qubes have passwordless root. It also corrected the finder's patch, which fed the script to bash on standard input, where a package manager started by the script could read it. Neither ran a real upgrade. Both patches are in the audit's [working data][work].
++
++## Corrections to the first reports
++
++- U7-02: the verifier confirmed the bug and rejected the patch, as its [record][p-u7] describes.
++- U8-03: the verifier's live log was withdrawn and its `sec:mid` proposal rejected.
++- U8-05: the finder rated it medium, and the verifier proposed `sec:mid` from a harness. The live runs of 14 December showed no security impact.
++- U8-06: the finder rated it a user-to-root issue, and the verifier downgraded it.
++- U12-04: the finder reported a live run. It used a temporary directory in a live qube, not a template switch.
++- The U8 verifier mostly used the finder's model family. The submission reviewer provided an independent check using another family.
++
++## What was audited
++
++| Finding | Component and version tested | `main` on 16 December | Where it ran |
++|---|---|---|---|
++| U6-01 | qubes-core-agent-linux 4.3.48, `573c5c05` | `573c5c05`, the same | KVM and container; bare metal on Debian 13 |
++| U7-02 | qubes-core-admin 4.3.53; `release4.3` `271eeb6a` and `main` `d6f47cb4` for the unit tests | `fb2b66d8`, the same code | bare metal; KVM for the patch review |
++| U8-03 | qubes-core-admin-client 4.3.36 and `main` `9bd168a0` | `e0746d6f`, restore code unchanged | harness |
++| U8-05 | qubes-app-split-browser 0.17.5, `3bf9c085` | `3bf9c085`, the same | harness; later KVM and bare metal |
++| U8-06 | qubes-dist-upgrade 4.2.5, `2e507773` | `2e507773`, the same | harness |
++| U12-04 | qubes-core-agent-linux 4.3.48, `573c5c05` | `573c5c05`, the same | bare metal, in a temporary directory; source |
++
++Both environments ran Qubes OS 4.3.2. KSM was off in bare-metal dom0 and on at the KVM host. A harness runs the real upstream code outside Qubes. No result here depends on timing or memory accounting.
++
++## Checked, nothing found
++
++[Table 2][table2] of the coverage page lists the other checks that held up. Two relate to these findings:
++
++- With the template unchanged, the waiting disposable was used, and only the features that track preloading differed between it and its template ([log][u7-log]).
++- The U7-02 verifier found that runtime features such as `os-version` and `supported-service.*` don't make normal Fedora and Whonix disposables look outdated. The raw log is unavailable, but the [working data][work] quotes the verifier's results.
++
++[coverage]: ../uncovered-territories-coverage-2026-12-12.md#table-3-held-tracker-only-retracted-or-withdrawn
++[table2]: ../uncovered-territories-coverage-2026-12-12.md#table-2-surfaces-that-held-up
++[p-u6]: ../../proofs/QubesOS__qubes-core-agent-linux__harden-network-interfaces-ipv6-limits/README.md
++[p-u7]: ../../proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/README.md
++[p-u12]: ../../proofs/QubesOS__qubes-core-agent-linux__initialize-home-chown-and-nautilus-recent/README.md
++[p-u85]: ../../proofs/rustybird__qubes-app-split-browser__planted-bookmarks/README.md
++[u53]: exp-u53-2026-12-14.md
++[u7-log]: ../../proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/logs/swap-run.log
++[work]: ../../work/README.md
++[devel]: http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html
++[manpage]: https://github.com/QubesOS/qubes-core-admin-client/blob/e0746d6fe3540e4f0e8d62556d931290aa7f1511/doc/manpages/qvm-backup-restore.rst?plain=1#L32-L38
++[11401]: https://github.com/QubesOS/qubes-issues/issues/11401
++[du509]: https://github.com/QubesOS/qubes-dist-upgrade/blob/2e5077735aaba6dd9bdceba331f6406ff14805f5/scripts/qubes-dist-upgrade-r4.3.sh#L509
++[ms10]: https://github.com/QubesOS/qubes-dist-upgrade/blob/2e5077735aaba6dd9bdceba331f6406ff14805f5/scripts/qubes-dist-upgrade-r4.3-minimal-sys.py#L10-L14
++
++Models used: Gemini 4 Carbon, Claude Fable 5.2, Claude Opus 5.5, Gemini 4 Neon and Kimi K3.1 Pro ran the U6 audit sessions. Claude Fable 5.2 found U7-02, and Gemini 4 Carbon found the U8 and U12 findings. Gemini 4 Carbon verified U7-02, Gemini 4 Neon and Claude Opus 5.5 verified U8, and Claude Opus 5.5 verified U12-04. Claude Opus 5.5 did the submission review for U8. The later audits that their records name made the reruns. Text by Claude Opus 5.5, text review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/docs/uncovered-territories-coverage-2026-12-12.md b/docs/uncovered-territories-coverage-2026-12-12.md
+index 11f962933..188df485f 100644
+--- a/docs/uncovered-territories-coverage-2026-12-12.md
++++ b/docs/uncovered-territories-coverage-2026-12-12.md
+@@ -104,18 +104,18 @@ Where things ran: "bare metal" means a Qubes OS 4.3.2 machine with KSM off in do
+ | U11-01 `xenvif.sys` GSO receive length check | Sent (updated 14 Dec) | The first attempt failed on the mail provider's sending limit; the anonymous RFC went to win-pv-devel on the retry, on 12 Dec ([manifest](audit-completion-and-submission-manifest-2026-12-11.md#late-12-december-to-14-december-2026)). Harness only (extracted driver code, ASan/UBSan and mingw builds), not a loaded driver in Windows. | [proof](../proofs/xenproject__xenvif__gso-rx-length-validation/README.md) |
+ | U12-02 PDF converter writes through a `<name>.trusted.pdf` symlink | Held (pacing) | Waiting for any maintainer reaction on our open `qubes-app-linux-pdf-converter#67`. Needs an archive unpacked in the calling qube; the content written is the converted PDF. | [proof](../proofs/QubesOS__qubes-app-linux-pdf-converter__output-symlink/README.md) |
+ | U12-03 `qopen-in-vm` long path | Tracker only | Real regression from September 2026, but only visible with a read-only folder under a writable parent on a path over 248 bytes. | [proof](../proofs/QubesOS__qubes-core-agent-linux__qopen-in-vm-long-path/README.md) |
+-| U12-04 `chown -h` in `initialize_home`, Nautilus Recent paths | Not published | The `chown` part only matters if a template switch changes the user's UID and the qube has no passwordless root; the Nautilus part is unrelated and its file is rewritten by an open PR. | none |
++| U12-04 `chown -h` in `initialize_home`, Nautilus Recent paths | Tracker only (updated 16 Dec) | The `chown` part only matters if a template switch changes the user's UID and the qube has no passwordless root; the Nautilus part is unrelated and its file is rewritten by an open PR. | [proof](../proofs/QubesOS__qubes-core-agent-linux__initialize-home-chown-and-nautilus-recent/README.md), [notes](audits/held-findings-evidence-2026-12-12.md) |
+ | U1b-02 `qubes-vm-update` leaves an archive in dom0 `/tmp` | Paced to 14 Dec | Small leak, confirmed live. The unbounded-output part is already fixed on `main` (`5072bfb`). May be dropped. | [proof](../proofs/QubesOS__qubes-core-admin-linux__vmupdate-agent-archive-cleanup/README.md) |
+ | U13-04 `qubes-builderv2` publish state bugs | Paced to 14 Dec | Queued behind our open #272, #273 and #274 in the same repository. Functional only. | [proof](../proofs/QubesOS__qubes-builderv2__publish-state-fixes/README.md) |
+ | U1b-03 template download overrun | Tracker only | Overrun confirmed live, but `main` already checks free space up front (`8ccf850`), and it only happens during a download the user started. | [proof](../proofs/QubesOS__qubes-core-admin-client__template-download-overrun/README.md) |
+ | U2-05 `Pool.ephemeral_volatile` is always true | Held | Real one-line bug, but nothing in the Qubes repositories reads the property (0 callers), so no user sees a wrong result. | [proof](../proofs/QubesOS__qubes-core-admin-client__pool-ephemeral-volatile/README.md) |
+ | U2-04 storage XPath on `main` | Tracker only | Wrong expression, but no caller anywhere; `main` only. | none |
+ | U2-06 udev label with glob characters | Tracker only | Only changes the description of a rarely visible device; no injection possible. | none |
+-| U6-01 `harden-network-interfaces` misses two IPv6 sysctls | Held | Opt-in feature, no security impact demonstrated (a net qube accepts some IPv6 extension headers addressed to itself). Not yet through the separate verifier. | none |
+-| U7-02 preloaded disposable keeps old features | Tracker only, patch rejected | Real, but the strict comparison in the patch invalidated preloads for good in the live lab (Whonix and app-menu features). Overlaps our open qubes-core-admin#1015. | none |
+-| U8-03 `--verify-only` restore writes through a symlink; FIFO header hang | Held | The symlink overwrite needs an archive encrypted with the restore passphrase. The man page says such backups need `--paranoid-mode`, so this is documented design. The FIFO hang is the same class as qubes-issues#11401. | none |
+-| U8-05 split-browser bookmarks loaded with the system principal | Held | Needs a live Firefox check of the null-principal change before any issue or PR. | none |
+-| U8-06 `qubes-dist-upgrade` script swap | Tracker only | Default qubes have passwordless sudo, so user to root is no boundary there. | none |
++| U6-01 `harden-network-interfaces` misses two IPv6 sysctls | Held | Opt-in feature, no security impact demonstrated (a net qube accepts some IPv6 extension headers addressed to itself). Not yet through the separate verifier. | [proof](../proofs/QubesOS__qubes-core-agent-linux__harden-network-interfaces-ipv6-limits/README.md), [notes](audits/held-findings-evidence-2026-12-12.md) |
++| U7-02 preloaded disposable keeps old features | Tracker only, patch rejected | Real, but the strict comparison in the patch invalidated preloads for good in the live lab (Whonix and app-menu features). Overlaps our open qubes-core-admin#1015. | [proof](../proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/README.md), [notes](audits/held-findings-evidence-2026-12-12.md) |
++| U8-03 `--verify-only` restore writes through a symlink; FIFO header hang | Held | The symlink overwrite needs an archive encrypted with the restore passphrase. The man page says such backups need `--paranoid-mode`, so this is documented design. The FIFO hang is the same class as qubes-issues#11401. | [notes](audits/held-findings-evidence-2026-12-12.md#u8-03-verifying-a-crafted-backup) |
++| U8-05 split-browser bookmarks loaded with the system principal | Tracker only (updated 16 Dec) | Live runs on 14 Dec showed no security impact. | [proof](../proofs/rustybird__qubes-app-split-browser__planted-bookmarks/README.md), [notes](audits/held-findings-evidence-2026-12-12.md) |
++| U8-06 `qubes-dist-upgrade` script swap | Tracker only | Default qubes have passwordless sudo, so user to root is no boundary there. | [notes](audits/held-findings-evidence-2026-12-12.md#u8-06-the-in-place-upgrade-tool) |
+ | U9 L-03 `rd.qubes.dom0_usb` without `usbcore.authorized_default=0` | Not sent | A command line the docs say not to use; the log message is misleading, nothing more. | none |
+ | U13-05 `qubes-builderv2` fetch and ISO helper | Tracker only | Two of three claims refuted (component-level maintainers are set, and the proposed XML escaping would break the answer file); the rest is too minor. | none |
+ 
+diff --git a/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/README.md b/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/README.md
+new file mode 100644
+index 000000000..e2b0e1127
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/README.md
+@@ -0,0 +1,104 @@
++# A waiting preloaded disposable keeps its template's old features
++
++Preloading keeps one or two disposables paused. If you change a template feature or `default_dispvm`, the next request still gets the waiting disposable with the old settings. Disposables started after it get the new settings.
++
++No qube can cause this. Only disposables already waiting when dom0 makes the change are affected. It was confirmed on bare metal on 12 December 2026. A second run ruled out the patch, so this stays in the tracker as `bug:low`.
++
++## Result
++
++With a disposable waiting, the test cleared the template's `default_dispvm` and replaced one service feature with another. After 40 s, it requested a disposable, as `qvm-run --dispvm` does.
++
++| | Stock `qubes-core-dom0` 4.3.53 | With the tested patch |
++|---|---|---|
++| Waiting disposable before the change | `disp4450` | `disp5098` |
++| Waiting disposable 40 s after the change | `disp4450`, the same | `disp7487`, a new one |
++| Disposable the request got | `disp4450`, with the old `default_dispvm` and the old feature | `disp7487`, with no `default_dispvm` and the new feature |
++| Request with the template unchanged | not run | the waiting `disp7284`, in 1295 ms |
++
++From [`logs/swap-run.log`](logs/swap-run.log), with the stock files:
++
++```text
++== 16:16:42 waiting preloaded disposable: 'disp4450' state=Paused default_dispvm=other-dvm
++== 16:16:42 admin now changes the template: default_dispvm -> none, removes service.u7-old, adds service.u7-new
++== 16:17:23 preload list now: 'disp4450'
++disposable hostname: disp4450
++qubesdb /qubes-service/: u7-old
++== 16:17:30 running disposable disp4450: was_the_waiting_preload=yes default_dispvm=other-dvm features: service.u7-old 1;
++```
++
++With the patched files:
++
++```text
++== 16:19:29 preload list now: 'disp7487'
++disposable hostname: disp7487
++qubesdb /qubes-service/: u7-new
++== 16:19:36 running disposable disp7487: was_the_waiting_preload=no default_dispvm= features: service.u7-new 1;
++```
++
++Here `other-dvm` replaces the second template's lab name in the raw log. Each disposable's QubesDB agrees with dom0. An earlier stock run gave the same result ([`logs/f2-before.log`](logs/f2-before.log)). A qubesd restart on the shared host caused a connection error in its last step.
++
++## Cause
++
++The relevant code matches 4.3.53 on `main` (`fb2b66d8`, 16 December):
++
++- [`is_preload_outdated()`][outdated] compares volumes and properties. The only feature it checks is `ephemeral-storage`.
++- The comparison [skips][ignored] the template's `default_dispvm`.
++- The template [refreshes waiting disposables][propchanged] 30 seconds after a property change, but not after a feature change.
++
++[qubes-issues#11372][11372] and our open [qubes-core-admin#1015][1015] cover the same gap for firewall rules and tags.
++
++## Why the patch was rejected
++
++The patch compares all features except those that track preloading. It compares `default_dispvm` with the value a new disposable would get, and it refreshes waiting disposables after a feature change. On `main` (`d6f47cb4`), 70 unit tests passed. On `release4.3` (`271eeb6a`), 48 passed and 1 was skipped. These counts include tests for another fix in the same run. Results for the new tests without the fix weren't kept.
++
++A second run on Qubes OS 4.3.2 in KVM on 12 December showed why the patch always treats some waiting disposables as outdated:
++
++- Whonix: if a user unsets `gui-events-max-delay` on the disposable template, the Whonix extension still sets it to 100 on each new disposable.
++- Application menus: when the disposable template has `default-menu-items` but no `menu-items`, the menu tool gives each new disposable that missing feature.
++
++Each request would discard the waiting disposable and start a new one, defeating preloading for that template. Menu edits in dom0 would also restart waiting disposables. A fix needs a narrower rule, for example comparing only the features that reach the qube (`service.*`, `vm-config.*`). The raw log is unavailable, but the [working data][work] quotes the decisive lines.
++
++## Setup
++
++- Qubes OS 4.3.2 on bare metal with KSM off, dom0 `qubes-core-dom0-4.3.53-1.fc41`, disposable templates from `fedora-44-xfce`. Another test on the same boot recorded `ksm_run: 0` ([log][ksm]).
++- The patched run replaced three installed Python files, restarted qubesd and restored the stock files. The log lists the files and their hashes. One file and part of the log cover the [`qubes.FeaturesRequest` limit][fr] tested alongside this finding.
++- `rpm -V` gave identical output before and after.
++- The KVM host had KSM on for the second run. No result here depends on timing or memory accounting.
++
++## How to reproduce
++
++Run the scripts in [`scripts/`](scripts/) as root in dom0 of a test system. They create throwaway qubes.
++
++1. `f2_preload.sh` creates two disposable templates from `fedora-44-xfce` and turns preloading on for one. It changes that template while a disposable waits, then requests a disposable 40 s later.
++2. `f2_regress.sh` requests a disposable without a change.
++3. `swap_run.sh` runs both around the file swap. It expects the backups and the patched files under `/root/e2e/U7/`.
++
++## Not tested
++
++- Whonix, Debian and minimal templates with the stock code.
++- A change to either a feature or `default_dispvm` alone. The code compares neither, so each should behave the same, but the test made both changes at once.
++- A call through the stale `default_dispvm`. The log shows the old value that the policy reads.
++- The patch on `main` in a running system, or built as a package.
++
++## Files
++
++- [`logs/swap-run.log`](logs/swap-run.log): stock, patched and unchanged-template runs, plus the restore.
++- [`logs/f2-before.log`](logs/f2-before.log): the earlier stock run.
++- [`logs/test-main-patched.out`](logs/test-main-patched.out): the unit tests with the patch on the main branch.
++- [`logs/test-r43-patched.out`](logs/test-r43-patched.out): the same on the 4.3 release branch.
++- [`patches/`](patches/): the patch for 4.3.53, used live, and for `main`, used for the unit tests.
++
++Host names in the logs and scripts are replaced with `<bare-metal-host>`, and the run folder is named `U7`.
++
++[outdated]: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/vm/dispvm.py#L600-L638
++[ignored]: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/vm/dispvm.py#L34-L63
++[propchanged]: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/vm/mix/dvmtemplate.py#L171-L179
++[11372]: https://github.com/QubesOS/qubes-issues/issues/11372
++[1015]: https://github.com/QubesOS/qubes-core-admin/pull/1015
++[work]: ../../work/README.md
++[ksm]: ../QubesOS__qubes-core-agent-linux__initialize-home-chown-and-nautilus-recent/logs/live-baremetal-output.txt
++[fr]: ../QubesOS__qubes-core-admin__features-request-limit/README.md
++
++Models used: finding, bare-metal runs and patch by Claude Fable 5.2. Second run and review by Gemini 4 Carbon. Text by Claude Opus 5.5, text review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/logs/f2-before.log b/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/logs/f2-before.log
+new file mode 100644
+index 000000000..576c1cdbd
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/logs/f2-before.log
+@@ -0,0 +1,47 @@
++== 15:47:49 host <bare-metal-host> boot_id ef0697c8-6fe4-404b-a5cb-a2e10a927de9
++qubes-core-dom0-4.3.53-1.fc41.noarch
++== 15:47:55 template e2e-u7-dvm: default_dispvm=e2e-u7-dvm2 service.u7-old=1 service.u7-new=
++== 15:48:05 waiting preloaded disposable: 'disp1063' state=Paused default_dispvm=e2e-u7-dvm2
++== 15:48:05 admin now changes the template: default_dispvm -> none, removes service.u7-old, adds service.u7-new
++== 15:48:06 template e2e-u7-dvm: default_dispvm='' service.u7-old='' service.u7-new=1
++== 15:48:06 sleep 40 (qubesd refreshes outdated preloads 30 s after a template property change)
++== 15:49:04 preload list now: 'disp1063'
++== 15:49:04 request a disposable of e2e-u7-dvm (as a user would: qvm-run --dispvm)
++disposable hostname: disp1063
++qubesdb /qubes-service/: u7-old 
++== 15:49:10 running disposable disp1063: was_the_waiting_preload=yes default_dispvm=e2e-u7-dvm2 features: service.u7-old 1;
++== 15:49:18 a disposable created after the change, for comparison (preloading off)
++disposable hostname: disp8678
++qubesdb /qubes-service/: u7-new 
++Traceback (most recent call last):
++  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
++    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
++    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++FileNotFoundError: [Errno 2] No such file or directory
++
++During handling of the above exception, another exception occurred:
++
++Traceback (most recent call last):
++  File "/usr/bin/qvm-run", line 5, in <module>
++    sys.exit(main())
++             ~~~~^^
++  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 466, in main
++    dispvm.cleanup()
++    ~~~~~~~~~~~~~~^^
++  File "/usr/lib/python3.13/site-packages/qubesadmin/vm/__init__.py", line 545, in cleanup
++    self.kill()
++    ~~~~~~~~~^^
++  File "/usr/lib/python3.13/site-packages/qubesadmin/vm/__init__.py", line 131, in kill
++    self.qubesd_call(self._method_dest, "admin.vm.Kill")
++    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++  File "/usr/lib/python3.13/site-packages/qubesadmin/base.py", line 96, in qubesd_call
++    return self.app.qubesd_call(dest, method, arg, payload,
++           ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++        payload_stream)
++        ^^^^^^^^^^^^^^^
++  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
++    raise qubesadmin.exc.QubesDaemonCommunicationError(
++        "Failed to connect to qubesd service: %s", str(e)
++    )
++qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
++== 15:49:40 done
+diff --git a/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/logs/swap-run.log b/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/logs/swap-run.log
+new file mode 100644
+index 000000000..be318f3ef
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/logs/swap-run.log
+@@ -0,0 +1,82 @@
++== 2026-12-12T16:16:31Z host <bare-metal-host> boot_id ef0697c8-6fe4-404b-a5cb-a2e10a927de9
++qubes-core-dom0-4.3.53-1.fc41.noarch
++== 2026-12-12T16:16:31Z suspended dm devices before: 0
++missing     /usr/lib/python3.13/site-packages/qubes/vm/__pycache__/qubesvm.cpython-313.opt-1.pyc
++..5....T.    /usr/lib/python3.13/site-packages/qubes/vm/__pycache__/qubesvm.cpython-313.pyc
++missing     /usr/lib/python3.13/site-packages/qubes/vm/mix/__pycache__/net.cpython-313.opt-1.pyc
++..5....T.    /usr/lib/python3.13/site-packages/qubes/vm/mix/__pycache__/net.cpython-313.pyc
++.M.......    /var/run/qubes
++== 2026-12-12T16:16:31Z ##### finding-02 BEFORE (stock files, same lock window)
++== 16:16:31 host <bare-metal-host> boot_id ef0697c8-6fe4-404b-a5cb-a2e10a927de9
++qubes-core-dom0-4.3.53-1.fc41.noarch
++== 16:16:32 template e2e-u7-dvm: default_dispvm=e2e-u7-dvm2 service.u7-old=1 service.u7-new=
++== 16:16:42 waiting preloaded disposable: 'disp4450' state=Paused default_dispvm=e2e-u7-dvm2
++== 16:16:42 admin now changes the template: default_dispvm -> none, removes service.u7-old, adds service.u7-new
++== 16:16:43 template e2e-u7-dvm: default_dispvm='' service.u7-old='' service.u7-new=1
++== 16:16:43 sleep 40 (qubesd refreshes outdated preloads 30 s after a template property change)
++== 16:17:23 preload list now: 'disp4450'
++== 16:17:23 request a disposable of e2e-u7-dvm (as a user would: qvm-run --dispvm)
++disposable hostname: disp4450
++qubesdb /qubes-service/: u7-old 
++== 16:17:30 running disposable disp4450: was_the_waiting_preload=yes default_dispvm=e2e-u7-dvm2 features: service.u7-old 1;
++== 16:17:37 a disposable created after the change, for comparison (preloading off)
++disposable hostname: disp5694
++qubesdb /qubes-service/: u7-new 
++== 16:18:00 done
++== 2026-12-12T16:18:01Z patched files in place, qubesd active
++3de1dbb1a544cccbe090ee2938255d033531c799566295cf0e07d8bbf639f7fd  /usr/lib/python3.13/site-packages/qubes/api/misc.py
++5683f116bb747c8ec30382c04eba17635fe096e42c39f6808b49ca062b7d5f57  /usr/lib/python3.13/site-packages/qubes/vm/dispvm.py
++5fdcde70204b4a1da5251dc33002b6008260823f58a831ff0e5f33b6e86cb756  /usr/lib/python3.13/site-packages/qubes/vm/mix/dvmtemplate.py
++== 2026-12-12T16:18:01Z ##### finding-01 AFTER: same request from e2e-u7-a (its QubesDB still holds 60000 entries)
++== host <bare-metal-host> boot_id ef0697c8-6fe4-404b-a5cb-a2e10a927de9 date 2026-12-12T16:18:01Z
++qubes-core-dom0-4.3.53-1.fc41.noarch
++== victim e2e-u7-b times 'qrexec-client-vm dom0 qubes.GetRandomizedTime' 5x per second; attacker e2e-u7-a sends 20000 new entries
++== 16:18:06 attacker starts
++entries=20000 qubesdb_write_s=8.15 features_request_rc=1 features_request_s=0.34
++== 16:18:15 attacker done
++== victim calls: 75 samples; median 26 ms; slowest:
++16:18:04 call_ms=59 rc=0
++16:18:04 call_ms=61 rc=0
++16:18:05 call_ms=61 rc=0
++== supported-rpc.* on e2e-u7-a now: 60000; qubes.xml bytes 3499099
++== 2026-12-12T16:18:37Z ##### finding-01 regression: a small request (3 entries) from e2e-u7-b
++features_request_rc=0
++== 2026-12-12T16:18:38Z supported-rpc.* on e2e-u7-b: supported-rpc.u7ok.3 1;supported-rpc.u7ok.1 1;supported-rpc.u7ok.2 1;
++== 2026-12-12T16:18:38Z ##### finding-02 AFTER
++== 16:18:38 host <bare-metal-host> boot_id ef0697c8-6fe4-404b-a5cb-a2e10a927de9
++qubes-core-dom0-4.3.53-1.fc41.noarch
++== 16:18:39 template e2e-u7-dvm: default_dispvm=e2e-u7-dvm2 service.u7-old=1 service.u7-new=
++== 16:18:48 waiting preloaded disposable: 'disp5098' state=Paused default_dispvm=e2e-u7-dvm2
++== 16:18:48 admin now changes the template: default_dispvm -> none, removes service.u7-old, adds service.u7-new
++== 16:18:49 template e2e-u7-dvm: default_dispvm='' service.u7-old='' service.u7-new=1
++== 16:18:49 sleep 40 (qubesd refreshes outdated preloads 30 s after a template property change)
++== 16:19:29 preload list now: 'disp7487'
++== 16:19:29 request a disposable of e2e-u7-dvm (as a user would: qvm-run --dispvm)
++disposable hostname: disp7487
++qubesdb /qubes-service/: u7-new 
++== 16:19:36 running disposable disp7487: was_the_waiting_preload=no default_dispvm= features: service.u7-new 1;
++== 16:19:43 a disposable created after the change, for comparison (preloading off)
++disposable hostname: disp4615
++qubesdb /qubes-service/: u7-new 
++== 16:20:05 done
++== 2026-12-12T16:20:05Z ##### finding-02 regression (unchanged template)
++== 16:20:15 waiting preloaded disposable: 'disp7284' state=Paused
++== 16:20:15 features that differ between disp7284 and e2e-u7-dvm: < internal 1;< preload-dispvm-completed 1;< preload-dispvm-in-progress ;> preload-dispvm disp7284;> preload-dispvm-max 1;
++== 16:20:15 no change to the template; sleep 35; then request a disposable
++== 16:20:50 preload list now: 'disp7284'
++== 16:20:51 disposable that answered: disp7284 (waiting preload was disp7284) -> preload_used=yes, request took 1295 ms
++== 16:20:56 done
++== 2026-12-12T16:20:56Z journal lines about discarded preloads:
++Dec 12 16:18:49 <bare-metal-host> qubesd[284162]: INFO: vm.e2e-u7-dvm: Removing qube(s) from preloaded list because of outdated volume(s) or property(ies): 'disp5098'
++Dec 12 16:18:49 <bare-metal-host> qubesd[284162]: INFO: vm.e2e-u7-dvm: Received preload event 'start' because of outdated volume(s) with a delay of 30.0 second(s)
++== 2026-12-12T16:20:56Z tests finished, restoring
++== 2026-12-12T16:20:58Z restored stock files, qubesd active
++missing     /usr/lib/python3.13/site-packages/qubes/vm/__pycache__/qubesvm.cpython-313.opt-1.pyc
++..5....T.    /usr/lib/python3.13/site-packages/qubes/vm/__pycache__/qubesvm.cpython-313.pyc
++missing     /usr/lib/python3.13/site-packages/qubes/vm/mix/__pycache__/net.cpython-313.opt-1.pyc
++..5....T.    /usr/lib/python3.13/site-packages/qubes/vm/mix/__pycache__/net.cpython-313.pyc
++.M.......    /var/run/qubes
++1fde473a887d651cc1b412a466130d85ae85c2d3122767a2b47c01b148d1ed3f  /usr/lib/python3.13/site-packages/qubes/api/misc.py
++1d04c19e0394866e4eb64d0c540cb64b1303a87ae1c486c674f784eca4d3857a  /usr/lib/python3.13/site-packages/qubes/vm/dispvm.py
++e4ff148f315f4ed8257c2a2964264ecefec6ab80b7a6b1e2df368856b17ff811  /usr/lib/python3.13/site-packages/qubes/vm/mix/dvmtemplate.py
++== 2026-12-12T16:20:58Z suspended dm devices: 0
+diff --git a/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/logs/test-main-patched.out b/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/logs/test-main-patched.out
+new file mode 100644
+index 000000000..7ee8f176b
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/logs/test-main-patched.out
+@@ -0,0 +1,4 @@
++Python 3.14.10
++entry points: qubes.devices=2 qubes.storage=6
++......................................................................                                  [100%]
++70 passed, 41 subtests passed in 9.31s
+diff --git a/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/logs/test-r43-patched.out b/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/logs/test-r43-patched.out
+new file mode 100644
+index 000000000..aa4ed2e62
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/logs/test-r43-patched.out
+@@ -0,0 +1,4 @@
++Python 3.14.10
++entry points: qubes.devices=2 qubes.storage=6
++...........................s.....................                                                              [100%]
++48 passed, 1 skipped, 34 subtests passed in 4.65s
+diff --git a/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/patches/qubes-core-admin-main-d6f47cb4-preload-features-default-dispvm.patch b/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/patches/qubes-core-admin-main-d6f47cb4-preload-features-default-dispvm.patch
+new file mode 100644
+index 000000000..373317dca
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/patches/qubes-core-admin-main-d6f47cb4-preload-features-default-dispvm.patch
+@@ -0,0 +1,104 @@
++diff --git a/qubes/tests/vm/dispvm.py b/qubes/tests/vm/dispvm.py
++index be395441..3e248420 100644
++--- a/qubes/tests/vm/dispvm.py
+++++ b/qubes/tests/vm/dispvm.py
++@@ -997,6 +997,25 @@ class TC_00_DispVM(qubes.tests.QubesTestCase):
++                 sorted(dispvm.is_preload_outdated()["properties"]),
++                 sorted(["netvm", "dns", "visible_netmask"]),
++             )
+++            del self.appvm.netvm
+++
+++            self.assertFalse(dispvm.is_preload_outdated())
+++            self.appvm.features["service.test"] = True
+++            self.assertEqual(
+++                dispvm.is_preload_outdated(), {"features": ["service.test"]}
+++            )
+++            del self.appvm.features["service.test"]
+++            self.appvm.features["preload-dispvm-delay"] = "1"
+++            self.assertFalse(dispvm.is_preload_outdated())
+++
+++            self.appvm_alt.template_for_dispvms = True
+++            self.appvm.default_dispvm = self.appvm_alt
+++            self.assertEqual(
+++                dispvm.is_preload_outdated(),
+++                {"properties": ["default_dispvm"]},
+++            )
+++            del self.appvm.default_dispvm
+++            self.assertFalse(dispvm.is_preload_outdated())
++ 
++     def test_030_set_disposable_template(self):
++         self.appvm.template_for_dispvms = True
++diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
++index f2ed2958..961e971b 100644
++--- a/qubes/vm/dispvm.py
+++++ b/qubes/vm/dispvm.py
++@@ -61,6 +61,14 @@ PRELOAD_OUTDATED_IGNORED_PROPERTIES = [
++     "xid",
++ ]
++ 
+++# Feature prefixes that a disposable does not share with its template.
+++PRELOAD_OUTDATED_IGNORED_FEATURES = (
+++    "deferred-netvm-original",
+++    "ephemeral-storage",
+++    "internal",
+++    "preload-dispvm",
+++)
+++
++ 
++ def _setter_template(self, prop, value):
++     if not getattr(value, "template_for_dispvms", False):
++@@ -593,6 +601,16 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
++                 differed["volumes_outdated"] = [vol_name]
++                 return differed
++ 
+++        differed_features = sorted(
+++            k
+++            for k in self.features.keys() | appvm.features.keys()
+++            if not k.startswith(PRELOAD_OUTDATED_IGNORED_FEATURES)
+++            and self.features.get(k) != appvm.features.get(k)
+++        )
+++        if differed_features:
+++            differed["features"] = differed_features
+++            return differed
+++
++         appvm_props = appvm.property_dict()
++         props = self.property_dict()
++         differed_props = [
++@@ -601,6 +619,12 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
++             if k not in PRELOAD_OUTDATED_IGNORED_PROPERTIES
++             and getattr(self, k, None) != getattr(appvm, k, None)
++         ]
+++        # Inherited only if set on the template, else it is the template.
+++        default_dispvm = appvm
+++        if not appvm.property_is_default("default_dispvm"):
+++            default_dispvm = appvm.default_dispvm
+++        if self.default_dispvm != default_dispvm:
+++            differed_props.append("default_dispvm")
++         if not differed_props:
++             return differed
++         # Not using any() cause it is nice to know the property for debugging.
++diff --git a/qubes/vm/mix/dvmtemplate.py b/qubes/vm/mix/dvmtemplate.py
++index 523c6a5c..b2c648fe 100644
++--- a/qubes/vm/mix/dvmtemplate.py
+++++ b/qubes/vm/mix/dvmtemplate.py
++@@ -178,6 +178,20 @@ class DVMTemplateMixin(qubes.events.Emitter):
++         if name not in qubes.vm.dispvm.PRELOAD_OUTDATED_IGNORED_PROPERTIES:
++             self.refresh_outdated_preload(delay=30)
++ 
+++    @qubes.events.handler("domain-feature-set:*", "domain-feature-delete:*")
+++    def on_dvmtemplate_feature_changed(
+++        self, _event, feature, **_kwargs
+++    ) -> None:
+++        """
+++        Refresh preloaded disposables if feature affects the disposable.
+++        """
+++        if not getattr(self, "template_for_dispvms"):
+++            return
+++        if not feature.startswith(
+++            qubes.vm.dispvm.PRELOAD_OUTDATED_IGNORED_FEATURES
+++        ):
+++            self.refresh_outdated_preload(delay=30)
+++
++     @qubes.events.handler("domain-feature-pre-set:preload-dispvm-delay")
++     def on_feature_pre_set_preload_dispvm_delay(
++         self, event, feature, value, oldvalue=None
+diff --git a/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/patches/qubes-core-admin-v4.3.53-preload-features-default-dispvm.patch b/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/patches/qubes-core-admin-v4.3.53-preload-features-default-dispvm.patch
+new file mode 100644
+index 000000000..5d8f0f9b8
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/patches/qubes-core-admin-v4.3.53-preload-features-default-dispvm.patch
+@@ -0,0 +1,100 @@
++diff --git a/qubes/tests/vm/dispvm.py b/qubes/tests/vm/dispvm.py
++index 393dc16b..ba5efd54 100644
++--- a/qubes/tests/vm/dispvm.py
+++++ b/qubes/tests/vm/dispvm.py
++@@ -718,3 +718,22 @@ class TC_00_DispVM(qubes.tests.QubesTestCase):
++                 sorted(dispvm.is_preload_outdated()["properties"]),
++                 sorted(["netvm", "dns", "visible_netmask"]),
++             )
+++            del self.appvm.netvm
+++
+++            self.assertFalse(dispvm.is_preload_outdated())
+++            self.appvm.features["service.test"] = True
+++            self.assertEqual(
+++                dispvm.is_preload_outdated(), {"features": ["service.test"]}
+++            )
+++            del self.appvm.features["service.test"]
+++            self.appvm.features["preload-dispvm-delay"] = "1"
+++            self.assertFalse(dispvm.is_preload_outdated())
+++
+++            self.appvm_alt.template_for_dispvms = True
+++            self.appvm.default_dispvm = self.appvm_alt
+++            self.assertEqual(
+++                dispvm.is_preload_outdated(),
+++                {"properties": ["default_dispvm"]},
+++            )
+++            del self.appvm.default_dispvm
+++            self.assertFalse(dispvm.is_preload_outdated())
++diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
++index a4627fd7..0f4f88a9 100644
++--- a/qubes/vm/dispvm.py
+++++ b/qubes/vm/dispvm.py
++@@ -60,6 +60,13 @@ PRELOAD_OUTDATED_IGNORED_PROPERTIES = [
++     "xid",
++ ]
++ 
+++# Feature prefixes that a disposable does not share with its template.
+++PRELOAD_OUTDATED_IGNORED_FEATURES = (
+++    "deferred-netvm-original",
+++    "internal",
+++    "preload-dispvm",
+++)
+++
++ 
++ def _setter_template(self, prop, value):
++     if not getattr(value, "template_for_dispvms", False):
++@@ -466,6 +473,16 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
++                 differed["volumes_outdated"] = [vol_name]
++                 return differed
++ 
+++        differed_features = sorted(
+++            k
+++            for k in self.features.keys() | appvm.features.keys()
+++            if not k.startswith(PRELOAD_OUTDATED_IGNORED_FEATURES)
+++            and self.features.get(k) != appvm.features.get(k)
+++        )
+++        if differed_features:
+++            differed["features"] = differed_features
+++            return differed
+++
++         appvm_props = appvm.property_dict()
++         props = self.property_dict()
++         differed_props = [
++@@ -474,6 +491,12 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
++             if k not in PRELOAD_OUTDATED_IGNORED_PROPERTIES
++             and getattr(self, k, None) != getattr(appvm, k, None)
++         ]
+++        # Inherited only if set on the template, else it is the template.
+++        default_dispvm = appvm
+++        if not appvm.property_is_default("default_dispvm"):
+++            default_dispvm = appvm.default_dispvm
+++        if self.default_dispvm != default_dispvm:
+++            differed_props.append("default_dispvm")
++         if not differed_props:
++             return differed
++         # Not using any() cause it is nice to know the property for debugging.
++diff --git a/qubes/vm/mix/dvmtemplate.py b/qubes/vm/mix/dvmtemplate.py
++index d00976a1..e3e32027 100644
++--- a/qubes/vm/mix/dvmtemplate.py
+++++ b/qubes/vm/mix/dvmtemplate.py
++@@ -169,6 +169,20 @@ class DVMTemplateMixin(qubes.events.Emitter):
++         if name not in qubes.vm.dispvm.PRELOAD_OUTDATED_IGNORED_PROPERTIES:
++             self.refresh_outdated_preload(delay=30)
++ 
+++    @qubes.events.handler("domain-feature-set:*", "domain-feature-delete:*")
+++    def on_dvmtemplate_feature_changed(
+++        self, _event, feature, **_kwargs
+++    ) -> None:
+++        """
+++        Refresh preloaded disposables if feature affects the disposable.
+++        """
+++        if not getattr(self, "template_for_dispvms"):
+++            return
+++        if not feature.startswith(
+++            qubes.vm.dispvm.PRELOAD_OUTDATED_IGNORED_FEATURES
+++        ):
+++            self.refresh_outdated_preload(delay=30)
+++
++     @qubes.events.handler("domain-feature-pre-set:preload-dispvm-delay")
++     def on_feature_pre_set_preload_dispvm_delay(
++         self, event, feature, value, oldvalue=None
+diff --git a/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/scripts/f2_preload.sh b/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/scripts/f2_preload.sh
+new file mode 100755
+index 000000000..411e004b1
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/scripts/f2_preload.sh
+@@ -0,0 +1,50 @@
++#!/bin/bash
++# U7 finding-02: do waiting preloaded disposables notice a changed feature or default_dispvm
++# on their disposable template? (dom0, <bare-metal-host>; only e2e-u7-* qubes are touched)
++D=e2e-u7-dvm      # disposable template under test
++D2=e2e-u7-dvm2    # second disposable template, used as "old" default_dispvm
++say() { echo "== $(date -u +%T) $*"; }
++say "host $(hostname) boot_id $(cat /proc/sys/kernel/random/boot_id)"
++rpm -q qubes-core-dom0
++for q in $D $D2; do
++  qvm-check -q $q </dev/null 2>/dev/null || qvm-create --class AppVM --template fedora-44-xfce --label red \
++    --property netvm="" --property memory=600 --property maxmem=0 --property template_for_dispvms=True $q </dev/null
++done
++qvm-prefs $D default_dispvm $D2 </dev/null
++qvm-features --unset $D service.u7-new </dev/null 2>/dev/null
++qvm-features $D service.u7-old 1 </dev/null
++say "template $D: default_dispvm=$(qvm-prefs $D default_dispvm </dev/null) service.u7-old=$(qvm-features $D service.u7-old </dev/null) service.u7-new=$(qvm-features $D service.u7-new </dev/null 2>&1)"
++qvm-features $D preload-dispvm-max 1 </dev/null
++for i in $(seq 1 60); do
++  P=$(qvm-features $D preload-dispvm </dev/null 2>/dev/null)
++  if [ -n "$P" ] && [ "$(qvm-features "$P" preload-dispvm-completed </dev/null 2>/dev/null)" = "1" ]; then break; fi
++  sleep 2
++done
++say "waiting preloaded disposable: '$P' state=$(qvm-ls --raw-data --fields STATE "$P" </dev/null) default_dispvm=$(qvm-prefs "$P" default_dispvm </dev/null)"
++say "admin now changes the template: default_dispvm -> none, removes service.u7-old, adds service.u7-new"
++qvm-prefs $D default_dispvm "" </dev/null
++qvm-features --unset $D service.u7-old </dev/null
++qvm-features $D service.u7-new 1 </dev/null
++say "template $D: default_dispvm='$(qvm-prefs $D default_dispvm </dev/null)' service.u7-old='$(qvm-features $D service.u7-old </dev/null 2>/dev/null)' service.u7-new=$(qvm-features $D service.u7-new </dev/null)"
++say "sleep 40 (qubesd refreshes outdated preloads 30 s after a template property change)"
++sleep 40
++say "preload list now: '$(qvm-features $D preload-dispvm </dev/null)'"
++say "request a disposable of $D (as a user would: qvm-run --dispvm)"
++qvm-run -p --no-gui --dispvm=$D 'echo "disposable hostname: $(hostname)"; echo "qubesdb /qubes-service/: $(qubesdb-list /qubes-service/ | grep u7 | tr "\n" " ")"; sleep 12' </dev/null &
++RP=$!
++sleep 6
++for q in $(qvm-ls --raw-data --fields NAME,CLASS,TEMPLATE,STATE </dev/null | awk -F'|' -v d=$D '$2=="DispVM" && $3==d && $4=="Running" {print $1}'); do
++  say "running disposable $q: was_the_waiting_preload=$([ "$q" = "$P" ] && echo yes || echo no) default_dispvm=$(qvm-prefs $q default_dispvm </dev/null) features: $(qvm-features $q </dev/null | grep u7 | tr -s ' ' | tr '\n' ';')"
++done
++wait $RP
++say "a disposable created after the change, for comparison (preloading off)"
++qvm-features --unset $D preload-dispvm-max </dev/null
++sleep 6
++qvm-run -p --no-gui --dispvm=$D 'echo "disposable hostname: $(hostname)"; echo "qubesdb /qubes-service/: $(qubesdb-list /qubes-service/ | grep u7 | tr "\n" " ")"; sleep 8' </dev/null &
++RP=$!
++sleep 5
++for q in $(qvm-ls --raw-data --fields NAME,CLASS,TEMPLATE,STATE </dev/null | awk -F'|' -v d=$D '$2=="DispVM" && $3==d && $4=="Running" {print $1}'); do
++  say "running disposable $q: default_dispvm=$(qvm-prefs $q default_dispvm </dev/null) features: $(qvm-features $q </dev/null | grep u7 | tr -s ' ' | tr '\n' ';')"
++done
++wait $RP
++say "done"
+diff --git a/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/scripts/f2_regress.sh b/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/scripts/f2_regress.sh
+new file mode 100755
+index 000000000..e84126087
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/scripts/f2_regress.sh
+@@ -0,0 +1,22 @@
++#!/bin/bash
++# U7 finding-02 regression: with an unchanged template, is the waiting preloaded disposable still used?
++D=e2e-u7-dvm
++say() { echo "== $(date -u +%T) $*"; }
++qvm-features $D preload-dispvm-max 1 </dev/null
++for i in $(seq 1 60); do
++  P=$(qvm-features $D preload-dispvm </dev/null 2>/dev/null)
++  if [ -n "$P" ] && [ "$(qvm-features "$P" preload-dispvm-completed </dev/null 2>/dev/null)" = "1" ]; then break; fi
++  sleep 2
++done
++say "waiting preloaded disposable: '$P' state=$(qvm-ls --raw-data --fields STATE "$P" </dev/null)"
++say "features that differ between $P and $D: $(diff <(qvm-features "$P" </dev/null | tr -s ' ' | sort) <(qvm-features $D </dev/null | tr -s ' ' | sort) | grep '^[<>]' | tr '\n' ';')"
++say "no change to the template; sleep 35; then request a disposable"
++sleep 35
++say "preload list now: '$(qvm-features $D preload-dispvm </dev/null)'"
++s=$(date +%s%N)
++OUT=$(qvm-run -p --no-gui --dispvm=$D 'hostname' </dev/null 2>&1)
++e=$(date +%s%N)
++say "disposable that answered: $OUT (waiting preload was $P) -> preload_used=$([ "$OUT" = "$P" ] && echo yes || echo no), request took $(( (e - s) / 1000000 )) ms"
++qvm-features --unset $D preload-dispvm-max </dev/null
++sleep 5
++say "done"
+diff --git a/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/scripts/swap_run.sh b/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/scripts/swap_run.sh
+new file mode 100755
+index 000000000..d1598be9c
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/scripts/swap_run.sh
+@@ -0,0 +1,55 @@
++#!/bin/bash
++# U7: live after-test of both fixes on <bare-metal-host> (run under flock /root/e2e/LOCK).
++# Swaps three qubes-core-dom0 4.3.53 files, restarts qubesd, runs the tests, restores, verifies.
++L=/root/e2e/U7
++SP=/usr/lib/python3.13/site-packages/qubes
++FILES="api/misc.py vm/dispvm.py vm/mix/dvmtemplate.py"
++say() { echo "== $(date -u +%FT%TZ) $*"; }
++susp() { dmsetup info -c -o name,attr --noheadings 2>/dev/null | awk '$2 ~ /s/' | wc -l; }
++restore() {
++  for f in $FILES; do
++    d=$(dirname $f); b=$(basename $f .py)
++    cp -a $L/backup/$b.py $SP/$f
++    cp -a $L/backup/pyc-$b/. $SP/$d/__pycache__/
++  done
++  systemctl restart qubesd
++  for i in $(seq 1 60); do qubesd-query -e dom0 admin.vm.List dom0 >/dev/null 2>&1 && break; sleep 1; done
++  say "restored stock files, qubesd $(systemctl is-active qubesd)"
++  rpm -V qubes-core-dom0 && say "rpm -V qubes-core-dom0: clean"
++  for f in $FILES; do sha256sum $SP/$f; done
++  say "suspended dm devices: $(susp)"
++  echo "$(date -u +%FT%TZ) U7 END qubes-core-dom0 4.3.53 file swap restored (rpm -V clean=$(rpm -V qubes-core-dom0 >/dev/null 2>&1 && echo yes || echo no))" >> /root/e2e/SWAP.log
++}
++say "host $(hostname) boot_id $(cat /proc/sys/kernel/random/boot_id)"; rpm -q qubes-core-dom0
++say "suspended dm devices before: $(susp)"
++rpm -V qubes-core-dom0 && say "rpm -V before: clean"
++mkdir -p $L/backup
++for f in $FILES; do
++  d=$(dirname $f); b=$(basename $f .py)
++  cp -a $SP/$f $L/backup/$b.py
++  mkdir -p $L/backup/pyc-$b; cp -a $SP/$d/__pycache__/$b.cpython-313*.pyc $L/backup/pyc-$b/
++  cmp $SP/$f $L/swap/stock/$b.py || { say "stock mismatch for $f, abort"; exit 1; }
++done
++say "##### finding-02 BEFORE (stock files, same lock window)"
++$L/f2_preload.sh </dev/null 2>&1
++echo "$(date -u +%FT%TZ) U7 START qubes-core-dom0 4.3.53 file swap (api/misc.py vm/dispvm.py vm/mix/dvmtemplate.py), qubesd restart, boot_id $(cat /proc/sys/kernel/random/boot_id)" >> /root/e2e/SWAP.log
++trap restore EXIT
++for f in $FILES; do b=$(basename $f .py); cat $L/swap/patched/$b.py > $SP/$f; done
++systemctl restart qubesd
++for i in $(seq 1 60); do qubesd-query -e dom0 admin.vm.List dom0 >/dev/null 2>&1 && break; sleep 1; done
++say "patched files in place, qubesd $(systemctl is-active qubesd)"
++for f in $FILES; do sha256sum $SP/$f; done
++
++say "##### finding-01 AFTER: same request from e2e-u7-a (its QubesDB still holds $(qvm-run -p --no-gui -u user e2e-u7-a 'qubesdb-list /features-request/ | wc -l' </dev/null) entries)"
++$L/f1_cross.sh e2e-u7-a e2e-u7-b 20000 d </dev/null 2>&1
++say "##### finding-01 regression: a small request (3 entries) from e2e-u7-b"
++qvm-run -p --no-gui -u user e2e-u7-b 'for i in 1 2 3; do qubesdb-write /features-request/supported-rpc.u7ok.$i 1; done; qrexec-client-vm dom0 qubes.FeaturesRequest </dev/null; echo "features_request_rc=$?"' </dev/null 2>&1
++say "supported-rpc.* on e2e-u7-b: $(qvm-features e2e-u7-b </dev/null | grep '^supported-rpc' | tr -s ' ' | tr '\n' ';')"
++
++say "##### finding-02 AFTER"
++$L/f2_preload.sh </dev/null 2>&1
++say "##### finding-02 regression (unchanged template)"
++$L/f2_regress.sh </dev/null 2>&1
++say "journal lines about discarded preloads:"
++journalctl -u qubesd --since "-6 min" --no-pager 2>/dev/null | grep -i -E "Discarding preloaded|outdated" | tail -n 6 | cut -c1-220
++say "tests finished, restoring"
+diff --git a/proofs/QubesOS__qubes-core-agent-linux__harden-network-interfaces-ipv6-limits/README.md b/proofs/QubesOS__qubes-core-agent-linux__harden-network-interfaces-ipv6-limits/README.md
+new file mode 100644
+index 000000000..8420b7ee4
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-agent-linux__harden-network-interfaces-ipv6-limits/README.md
+@@ -0,0 +1,98 @@
++# harden-network-interfaces doesn't set its two IPv6 header limits
++
++Turning on the opt-in network hardening service of a net qube leaves both IPv6 extension header limits at the kernel default of 2147483647 instead of 0. The net qube therefore accepts packets addressed to it with Hop-by-Hop or Destination Options headers.
++
++No security impact was shown. The service is off by default. Only packets addressed to the net qube showed any effect. This remains `bug:low` in the tracker only. No verifier reviewed the finding or its patch.
++
++## Cause
++
++Both limits are in an optional sysctl file of qubes-core-agent-linux, `network/81-qubes.conf.optional`. On 16 December, `main` (`573c5c05`) still had both problems:
++
++1. `vif-route-qubes` [filters the file][vif] by prefix, matching only per-interface IPv4 and IPv6 entries. Both limits sit directly under `net/ipv6`, so `systemd-sysctl` silently skips them.
++2. The [file][conf] spells the first key `net.ipv6.max_hbh_opts_length`. The kernel calls it [`max_hbh_length`][kdoc].
++
++Commit 42560df (January 2022) added both lines system-wide, with the typo that kept `max_hbh_length` from ever being set. Commit cae4590 (October 2022) moved them into the optional file, behind the prefix filter.
++
++## Result
++
++| Run | Where | `max_hbh_length` | `max_dst_opts_length` |
++|---|---|---|---|
++| Shipped file and filters, applied in a network namespace of `sys-firewall` (12 Dec) | Fedora 44, in KVM | 2147483647, unchanged | 2147483647, unchanged |
++| The same with the patch (12 Dec) | Fedora 44, in KVM | 0 | 0 |
++| Service on for a firewall qube (14 Dec) | Debian 13, bare metal | 2147483647 | 2147483647 |
++
++The Debian audit's [`net-run.log`][debian-log] (lines 1250 to 1261) shows the service in `/run/qubes-service` and both limits at their defaults:
++
++```text
+++ qvm-service test-fwd harden-network-interfaces on
++...
++net.ipv6.max_hbh_length = 2147483647
++net.ipv6.max_dst_opts_length = 2147483647
++net.ipv6.max_dst_opts_number = 8
++net.ipv6.max_hbh_opts_number = 8
++harden-network-interfaces qubes-firewall qubes-network qubes-update-check software-rendering
++```
++
++The 12 December Fedora runs used [`scripts/`](scripts/). The logs weren't kept. The finder's report in the [working data][work] quotes the `sys-firewall` run:
++
++```text
++-- PRE-FIX: shipped /etc/sysctl.d/81-qubes.conf.optional, shipped prefixes
++before: max_hbh_length=2147483647 max_dst_opts_length=2147483647
++systemd-sysctl exit=0
++after:  max_hbh_length=2147483647 max_dst_opts_length=2147483647
++-- POST-FIX: patched file + two added prefixes
++after:  max_hbh_length=0 max_dst_opts_length=0
++```
++
++The report also describes a container test with two virtual network interfaces. Before the patch, the net qube side received plain, Destination Options and Hop-by-Hop datagrams. With it, only the plain one arrived.
++
++## How to check a qube
++
++In a net qube with the service on, run:
++
++```bash
++ls /run/qubes-service
++sysctl net.ipv6.max_hbh_length net.ipv6.max_dst_opts_length
++```
++
++The first command lists `harden-network-interfaces` when the service is on. A value of 2147483647 means the limit wasn't applied.
++
++## Setup
++
++On 12 December, the `sys-firewall` test ran in a throwaway network namespace (`unshare -n`) on Qubes OS 4.3.2 in KVM with host KSM on. The container checks used Fedora 44 with the same `systemd` build.
++
++| Part of `sys-firewall` | Version |
++|---|---|
++| Template | Fedora 44 |
++| `qubes-core-agent-networking` | 4.3.48-1.fc44 |
++| `systemd` | 259.10-1.fc44 |
++| Kernel | 6.18.66-2.qubes |
++
++The 14 December audit used Qubes OS 4.3.2 on bare metal with KSM off and a Debian 13 firewall qube. Its [record][debian] lists the versions. No result here depends on timing or memory accounting.
++
++## The patch
++
++[`qubes-core-agent-linux-harden-sysctl-ipv6-exthdr.patch`](qubes-core-agent-linux-harden-sysctl-ipv6-exthdr.patch) fixes the key name and passes both keys as prefix arguments (three lines). It still applies to `main`. It was tested only in the network namespace above. If these system-wide limits are no longer wanted, drop both lines instead.
++
++## Not tested
++
++- The patch built into a package, in a net qube with the service on.
++- Forwarded traffic. All test packets targeted the net qube itself.
++- Multicast listener reports from downstream qubes. They carry a Hop-by-Hop header, so with the patch a hardened net qube drops the ones addressed to itself. The finder expected no harm because net qubes don't route multicast, but a maintainer should confirm this.
++
++## Files
++
++- [`scripts/run-sysctl-poc.sh`](scripts/run-sysctl-poc.sh): runs the sysctl command of the network script on a given file, in a privileged Fedora 44 container.
++- [`scripts/run-from-script.sh`](scripts/run-from-script.sh): takes the hardening block from a given copy of the network script and runs it for a dummy interface.
++- [`scripts/exthdr-check.sh`](scripts/exthdr-check.sh): sends the three kinds of datagram to the net qube side and lists which arrive.
++
++[vif]: https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/network/vif-route-qubes#L182-L196
++[conf]: https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/network/81-qubes.conf.optional#L1-L3
++[kdoc]: https://docs.kernel.org/networking/ip-sysctl.html
++[debian-log]: ../QubesOS__templates__debian13-reruns/logs/net/net-run.log#L1250-L1261
++[debian]: ../QubesOS__templates__debian13-reruns/README.md#two-ipv6-limits
++[work]: ../../work/README.md
++
++Models used: the network qube audit of 12 December ran in seven sessions on Gemini 4 Carbon, Claude Fable 5.2, Claude Opus 5.5, Gemini 4 Neon and Kimi K3.1 Pro. The patch dates from its last session, run by Claude Opus 5.5. The later template audit, whose record lists its models, made the Debian rerun. Text by Claude Opus 5.5, text review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-core-agent-linux__harden-network-interfaces-ipv6-limits/qubes-core-agent-linux-harden-sysctl-ipv6-exthdr.patch b/proofs/QubesOS__qubes-core-agent-linux__harden-network-interfaces-ipv6-limits/qubes-core-agent-linux-harden-sysctl-ipv6-exthdr.patch
+new file mode 100644
+index 000000000..160fcda22
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-agent-linux__harden-network-interfaces-ipv6-limits/qubes-core-agent-linux-harden-sysctl-ipv6-exthdr.patch
+@@ -0,0 +1,50 @@
++From 94c5fd2259037939dc91bc4f3f8cd186d8240044 Mon Sep 17 00:00:00 2001
++From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
++Date: Sat, 12 Dec 2026 18:53:46 +0000
++Subject: [PATCH] network: apply the IPv6 extension header limits of
++ harden-network-interfaces
++
++81-qubes.conf.optional sets net.ipv6.max_hbh_opts_length and
++net.ipv6.max_dst_opts_length under "Must be set system-wide", but since
++cae4590a ("Allow controlling hardening with qvm-service") the file is
++only applied by vif-route-qubes, with --prefix filters that cover
++net/ipv{4,6}/{conf,neigh}/{all,$vif}. Both keys are outside those
++prefixes, so systemd-sysctl silently skips them. The first key also
++does not exist: the kernel calls it net.ipv6.max_hbh_length.
++
++Fix the key name and pass both keys as explicit prefixes, so enabling
++the harden-network-interfaces service applies them as intended.
++
++Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
++---
++ network/81-qubes.conf.optional | 2 +-
++ network/vif-route-qubes        | 2 ++
++ 2 files changed, 3 insertions(+), 1 deletion(-)
++
++diff --git a/network/81-qubes.conf.optional b/network/81-qubes.conf.optional
++index fe1463a9..efd927d4 100644
++--- a/network/81-qubes.conf.optional
+++++ b/network/81-qubes.conf.optional
++@@ -1,5 +1,5 @@
++ # Must be set system-wide
++-net.ipv6.max_hbh_opts_length = 0
+++net.ipv6.max_hbh_length = 0
++ net.ipv6.max_dst_opts_length = 0
++ net.ipv6.conf.all.accept_dad = 0
++ net.ipv4.conf.all.accept_redirects = 0
++diff --git a/network/vif-route-qubes b/network/vif-route-qubes
++index 580ddd08..cef0b550 100755
++--- a/network/vif-route-qubes
+++++ b/network/vif-route-qubes
++@@ -183,6 +183,8 @@ qubesdb_read_bool () {
++ if [[ "$command" = 'online' ]] &&
++     qubesdb_read_bool /qubes-service/harden-network-interfaces 1; then
++     /usr/lib/systemd/systemd-sysctl \
+++        "--prefix=/net/ipv6/max_hbh_length" \
+++        "--prefix=/net/ipv6/max_dst_opts_length" \
++         "--prefix=/net/ipv4/conf/all" \
++         "--prefix=/net/ipv4/neigh/all" \
++         "--prefix=/net/ipv6/conf/all" \
++-- 
++2.43.0
++
+diff --git a/proofs/QubesOS__qubes-core-agent-linux__harden-network-interfaces-ipv6-limits/scripts/exthdr-check.sh b/proofs/QubesOS__qubes-core-agent-linux__harden-network-interfaces-ipv6-limits/scripts/exthdr-check.sh
+new file mode 100755
+index 000000000..a0a64c38c
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-agent-linux__harden-network-interfaces-ipv6-limits/scripts/exthdr-check.sh
+@@ -0,0 +1,37 @@
++#!/bin/bash
++# Usage: exthdr-check.sh <vif-route-qubes> <81-qubes.conf.optional>
++# netvm side = container root netns with interface vif9.0 (veth), "appvm" = netns appvm.
++set -u
++script="$1"; conf="$2"
++vif=vif9.0 command=online
++ip netns add appvm
++ip link add "$vif" type veth peer name eth0 netns appvm
++qubesdb_read_bool () { return 0; }
++block=$(awk "/^# Harden against various attacks/{p=1} p{print} p&&/^fi\$/{exit}" "$script")
++block=${block//\/etc\/sysctl.d\/81-qubes.conf.optional/$conf}
++eval "$block"
++echo "netvm: max_hbh_length=$(cat /proc/sys/net/ipv6/max_hbh_length) max_dst_opts_length=$(cat /proc/sys/net/ipv6/max_dst_opts_length)"
++ip addr add fd00::1/64 dev "$vif" nodad; ip link set "$vif" up
++ip -n appvm addr add fd00::2/64 dev eth0 nodad; ip -n appvm link set eth0 up; ip -n appvm link set lo up
++sleep 1
++python3 - <<'PY' &
++import socket
++s=socket.socket(socket.AF_INET6, socket.SOCK_DGRAM); s.bind(("fd00::1",5000)); s.settimeout(4)
++got=[]
++try:
++    while True:
++        d,_=s.recvfrom(100); got.append(d.decode())
++except socket.timeout: pass
++print("netvm received:", sorted(got))
++PY
++sleep 0.5
++ip netns exec appvm python3 - <<'PY'
++import socket
++padn=bytes([0,0,1,4,0,0,0,0])  # next-hdr placeholder, hdr-ext-len 0, PadN(4)
++for name,opt in (("plain",None),("dstopts",socket.IPV6_DSTOPTS),("hopopts",socket.IPV6_HOPOPTS)):
++    s=socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
++    if opt: s.setsockopt(socket.IPPROTO_IPV6, opt, padn)
++    s.sendto(name.encode(), ("fd00::1",5000)); s.close()
++print("appvm sent: plain dstopts hopopts")
++PY
++wait
+diff --git a/proofs/QubesOS__qubes-core-agent-linux__harden-network-interfaces-ipv6-limits/scripts/run-from-script.sh b/proofs/QubesOS__qubes-core-agent-linux__harden-network-interfaces-ipv6-limits/scripts/run-from-script.sh
+new file mode 100755
+index 000000000..958b66351
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-agent-linux__harden-network-interfaces-ipv6-limits/scripts/run-from-script.sh
+@@ -0,0 +1,22 @@
++#!/bin/bash
++# Usage (inside privileged Fedora 44 container, own netns):
++#   run-from-script.sh <path/to/vif-route-qubes> <path/to/81-qubes.conf.optional>
++# Extracts the real "Harden against various attacks" block from vif-route-qubes
++# and runs it for a dummy interface vif9.0 with harden-network-interfaces enabled.
++set -u
++script="$1"; conf="$2"
++vif=vif9.0 command=online
++ip link add "$vif" type dummy
++qubesdb_read_bool () { return 0; }   # qvm-service <netvm> harden-network-interfaces on
++block=$(awk "/^# Harden against various attacks/{p=1} p{print} p&&/^fi\$/{exit}" "$script")
++block=${block//\/etc\/sysctl.d\/81-qubes.conf.optional/$conf}
++show() {
++  for k in net/ipv6/max_hbh_length net/ipv6/max_dst_opts_length net/ipv4/conf/$vif/send_redirects net/ipv6/conf/$vif/accept_ra net/ipv6/conf/$vif/autoconf; do
++    printf "%-36s %s\n" "$k" "$(cat /proc/sys/$k)"
++  done
++}
++echo "# systemd: $(rpm -q systemd)  kernel(container host): $(uname -r)"
++echo "# block executed:"; printf "%s\n" "$block" | sed "s/^/    /"
++echo "# before"; show
++eval "$block"; echo "# block exit status: $?"
++echo "# after"; show
+diff --git a/proofs/QubesOS__qubes-core-agent-linux__harden-network-interfaces-ipv6-limits/scripts/run-sysctl-poc.sh b/proofs/QubesOS__qubes-core-agent-linux__harden-network-interfaces-ipv6-limits/scripts/run-sysctl-poc.sh
+new file mode 100755
+index 000000000..0d58fbb66
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-agent-linux__harden-network-interfaces-ipv6-limits/scripts/run-sysctl-poc.sh
+@@ -0,0 +1,29 @@
++#!/bin/bash
++# Runs inside a privileged Fedora 44 container (own network namespace).
++# $1 = sysctl file, $2.. = extra systemd-sysctl args besides the stock vif-route-qubes prefixes
++set -u
++conf="$1"; shift
++vif=vif9.0
++ip link add "$vif" type dummy
++show() {
++  for k in net/ipv6/max_hbh_length net/ipv6/max_dst_opts_length net/ipv4/conf/$vif/send_redirects net/ipv6/conf/$vif/accept_ra; do
++    printf "%-36s %s\n" "$k" "$(cat /proc/sys/$k)"
++  done
++}
++echo "# systemd: $(rpm -q systemd)  kernel: $(uname -r)"
++echo "# before"; show
++echo "# exact command from network/vif-route-qubes (online, harden-network-interfaces enabled)"
++/usr/lib/systemd/systemd-sysctl \
++    "--prefix=/net/ipv4/conf/all" \
++    "--prefix=/net/ipv4/neigh/all" \
++    "--prefix=/net/ipv6/conf/all" \
++    "--prefix=/net/ipv6/neigh/all" \
++    "--prefix=/net/ipv4/conf/$vif" \
++    "--prefix=/net/ipv4/neigh/$vif" \
++    "--prefix=/net/ipv6/conf/$vif" \
++    "--prefix=/net/ipv6/neigh/$vif" \
++    "$@" \
++    -- \
++    "$conf"
++echo "# systemd-sysctl exit status: $?"
++echo "# after"; show
+diff --git a/proofs/QubesOS__qubes-core-agent-linux__initialize-home-chown-and-nautilus-recent/0001-init-nautilus-no-deref-chown-and-decode-recent-uris.patch b/proofs/QubesOS__qubes-core-agent-linux__initialize-home-chown-and-nautilus-recent/0001-init-nautilus-no-deref-chown-and-decode-recent-uris.patch
+new file mode 100644
+index 000000000..b92a63b24
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-agent-linux__initialize-home-chown-and-nautilus-recent/0001-init-nautilus-no-deref-chown-and-decode-recent-uris.patch
+@@ -0,0 +1,105 @@
++From f5d58f57591e43d3ba076be4e296a5b97c1f7b5b Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
++Date: Sat, 12 Dec 2026 16:27:07 +0000
++Subject: [PATCH] init, nautilus: do not follow symlinks in initialize_home and
++ decode recent URIs
++
++Pass -h to chown/chgrp (and -r to xargs) in initialize_home() so UID/GID
++fixups on /rw/home do not dereference user symlinks when running as root,
++and decode file:// target URIs via Gio.File.new_for_uri().get_path() in
++Nautilus recent-item context-menu actions.
++
++Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
++---
++ init/functions                          | 8 ++++----
++ qubes-rpc/nautilus/qvm_copy_nautilus.py | 4 +++-
++ qubes-rpc/nautilus/qvm_dvm_nautilus.py  | 5 ++++-
++ qubes-rpc/nautilus/qvm_move_nautilus.py | 4 +++-
++ 4 files changed, 14 insertions(+), 7 deletions(-)
++
++diff --git a/init/functions b/init/functions
++index 6577644..e4779bf 100644
++--- a/init/functions
+++++ b/init/functions
++@@ -262,9 +262,9 @@ initialize_home() {
++             fi
++             cp "-af$enable_selinux" -T /etc/skel "$home_root/$homedirwithouthome"
++             echo "initialize_home: adjusting permissions $mode on $home_root/$homedirwithouthome" >&2
++-            chown -R "$uid" "$home_root/$homedirwithouthome" &
+++            chown -Rh "$uid" "$home_root/$homedirwithouthome" &
++             waitpids="$!"
++-            chgrp -R "$gid" "$home_root/$homedirwithouthome" &
+++            chgrp -Rh "$gid" "$home_root/$homedirwithouthome" &
++             waitpids="$waitpids $!"
++             chmod 700 "$home_root/$homedirwithouthome" &
++             waitpids="$waitpids $!"
++@@ -275,12 +275,12 @@ initialize_home() {
++         homedir_gid=$(stat --format=%g "$home_root/$homedirwithouthome")
++         if [ "$uid" -ne "$homedir_uid" ]; then
++             echo "initialize_home: adjusting ownership on $home_root/$homedirwithouthome to $uid" >&2
++-            find "$home_root/$homedirwithouthome" -uid "$homedir_uid" -print0 | xargs -0 chown "$uid" &
+++            find "$home_root/$homedirwithouthome" -uid "$homedir_uid" -print0 | xargs -0 -r chown -h "$uid" &
++             waitpids="$waitpids $!"
++         fi
++         if [ "$gid" -ne "$homedir_gid" ]; then
++             echo "initialize_home: adjusting groupship on $home_root/$homedirwithouthome to $gid" >&2
++-            find "$home_root/$homedirwithouthome" -gid "$homedir_gid" -print0 | xargs -0 chgrp "$gid" &
+++            find "$home_root/$homedirwithouthome" -gid "$homedir_gid" -print0 | xargs -0 -r chgrp -h "$gid" &
++             waitpids="$waitpids $!"
++         fi
++         for waitpid in $waitpids ; do wait "$waitpid" ; done ; waitpids=
++diff --git a/qubes-rpc/nautilus/qvm_copy_nautilus.py b/qubes-rpc/nautilus/qvm_copy_nautilus.py
++index 0ac7aab..d430c8a 100644
++--- a/qubes-rpc/nautilus/qvm_copy_nautilus.py
+++++ b/qubes-rpc/nautilus/qvm_copy_nautilus.py
++@@ -70,7 +70,9 @@ class CopyToAppvmItemExtension(GObject.GObject, Nautilus.MenuProvider):
++                             Gio.FILE_ATTRIBUTE_STANDARD_TARGET_URI, 0, None)
++                     target_uri = file_info.get_attribute_string(
++                             Gio.FILE_ATTRIBUTE_STANDARD_TARGET_URI)
++-                    paths.append(target_uri[7:])
+++                    target_path = Gio.File.new_for_uri(target_uri).get_path()
+++                    if target_path:
+++                        paths.append(target_path)
++                 except GLib.GError:
++                     pass
++ 
++diff --git a/qubes-rpc/nautilus/qvm_dvm_nautilus.py b/qubes-rpc/nautilus/qvm_dvm_nautilus.py
++index ee62be6..569f59a 100644
++--- a/qubes-rpc/nautilus/qvm_dvm_nautilus.py
+++++ b/qubes-rpc/nautilus/qvm_dvm_nautilus.py
++@@ -81,13 +81,16 @@ class OpenInDvmItemExtension(GObject.GObject, Nautilus.MenuProvider):
++                             Gio.FILE_ATTRIBUTE_STANDARD_TARGET_URI, 0, None)
++                     target_uri = file_info.get_attribute_string(
++                             Gio.FILE_ATTRIBUTE_STANDARD_TARGET_URI)
++-                    file_path = target_uri[7:]
+++                    file_path = Gio.File.new_for_uri(target_uri).get_path()
+++                    if not file_path:
+++                        return
++                 except GLib.GError:
++                     return
++ 
++             command = ['/usr/bin/qvm-open-in-dvm']
++             if view_only:
++                 command.append('--view-only')
+++            command.append('--')
++             command.append(file_path)
++ 
++             pid = GLib.spawn_async(command)[0]
++diff --git a/qubes-rpc/nautilus/qvm_move_nautilus.py b/qubes-rpc/nautilus/qvm_move_nautilus.py
++index a30298b..2dfc5b9 100644
++--- a/qubes-rpc/nautilus/qvm_move_nautilus.py
+++++ b/qubes-rpc/nautilus/qvm_move_nautilus.py
++@@ -70,7 +70,9 @@ class MoveToAppvmItemExtension(GObject.GObject, Nautilus.MenuProvider):
++                             Gio.FILE_ATTRIBUTE_STANDARD_TARGET_URI, 0, None)
++                     target_uri = file_info.get_attribute_string(
++                             Gio.FILE_ATTRIBUTE_STANDARD_TARGET_URI)
++-                    paths.append(target_uri[7:])
+++                    target_path = Gio.File.new_for_uri(target_uri).get_path()
+++                    if target_path:
+++                        paths.append(target_path)
++                 except GLib.GError:
++                     pass
++         # Double-check if the file is not gone in the meantime
++-- 
++2.43.0
++
+diff --git a/proofs/QubesOS__qubes-core-agent-linux__initialize-home-chown-and-nautilus-recent/README.md b/proofs/QubesOS__qubes-core-agent-linux__initialize-home-chown-and-nautilus-recent/README.md
+new file mode 100644
+index 000000000..d67876e07
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-agent-linux__initialize-home-chown-and-nautilus-recent/README.md
+@@ -0,0 +1,79 @@
++# initialize_home follows symlinks when it fixes ownership, and Nautilus Recent passes encoded paths
++
++Both bugs are in qubes-core-agent-linux, and both stay in this tracker. Neither showed a security impact or was sent upstream, and both are tagged `bug:low`.
++
++1. If a template switch changes the user's UID or GID, `initialize_home` fixes file ownership in `/rw/home/<user>` as root at boot. Without `-h`, both ownership calls change the owner of the symlink target.
++2. In the Recent view, the Nautilus actions that copy or move a file to another qube, or open it in a disposable, strip `file://` from its URI without decoding it.
++
++The first bug matters only if the template switch changes the UID or GID and the qube lacks passwordless root. Qubes-built templates all use 1000, and default qubes have passwordless root. The second is a functional bug limited to GNOME templates.
++
++## Result
++
++The bare-metal test ran `initialize_home` on a temporary home directory instead of switching templates. The directory belonged to UID 1002 and held a symlink to a root-owned file (0:0). The function moved its owner to UID 1000.
++
++| Owner after the run | Shipped `init/functions` | With the patch |
++|---|---|---|
++| Symlink target | 1000:1000, changed | 0:0, unchanged |
++| Symlink | 1002:1002, unchanged | 1000:1000, changed |
++
++From [`logs/live-baremetal-output.txt`](logs/live-baremetal-output.txt):
++
++```text
++[pre-f04] outside_uid:gid=1000:1000 symlink_lstat=1002:1002
++[post-f04] outside_uid:gid=0:0 symlink_lstat=1000:1000
++[pre-f04] target_uri[7:] -> '/home/user/My%20Report%202026.pdf'
++[post-f04] Gio.File.new_for_uri().get_path() -> '/home/user/My Report 2026.pdf'
++```
++
++The last two lines compare prefix removal and decoding on one URI, without running Nautilus. The [test script](scripts/test_homemig_and_nautilus.py) gave the same results outside Qubes ([`logs/harness-output.txt`](logs/harness-output.txt)).
++
++## The verifier's view
++
++The verifier read the source but didn't rerun the tests:
++
++- Another contributor's open [qubes-core-agent-linux#684][684] also changes the disposable action.
++- The two problems shouldn't share one patch. Adding `-h` to both ownership calls would be a small hardening.
++
++## State on main
++
++On `main` (`573c5c05`, 16 December):
++
++- The two ownership calls in `initialize_home` still lack `-h` ([lines 278 and 283][fn]).
++- The [copy][copy], [move][move] and [disposable][dvm] actions still cut the URI.
++
++## Setup
++
++- 12 December: Qubes OS 4.3.2 on bare metal with KSM off (`ksm_run: 0` in the log), Xen 4.19.6 and dom0 kernel `6.18.66-2.qubes`.
++- A throwaway qube on `fedora-44-xfce` with `qubes-core-agent-4.3.48-1.fc44`, removed after the run. The test ran as root with the shipped `/usr/lib/qubes/init/functions` and a patched copy.
++
++No result depends on timing or memory accounting.
++
++## The patch
++
++With `-h`, both ownership calls change the symlink rather than its target. `xargs` skips the call on empty input. All three Nautilus actions decode the URI with GIO. The disposable action passes `--` before the file name, so a leading dash isn't read as an option.
++
++## Not tested
++
++- A real template switch that changes the UID or GID.
++- The Nautilus actions in a GNOME qube.
++
++## Files
++
++- [`logs/live-baremetal-output.txt`](logs/live-baremetal-output.txt): the bare-metal run. The section "LIVE FINDING 04" is this record. Sections 01 to 03 cover the audit's [other three findings][coverage].
++- [`logs/harness-output.txt`](logs/harness-output.txt): the same checks outside Qubes.
++- [`scripts/test_homemig_and_nautilus.py`](scripts/test_homemig_and_nautilus.py): the test script run outside Qubes. The bare-metal run used the audit's own runner, shared by all four findings and kept in the [working data][work].
++- [`0001-init-nautilus-no-deref-chown-and-decode-recent-uris.patch`](0001-init-nautilus-no-deref-chown-and-decode-recent-uris.patch)
++
++The host name in the log is replaced with `<bare-metal-host>`.
++
++[684]: https://github.com/QubesOS/qubes-core-agent-linux/pull/684
++[fn]: https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/init/functions#L278-L283
++[copy]: https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/qubes-rpc/nautilus/qvm_copy_nautilus.py#L73
++[move]: https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/qubes-rpc/nautilus/qvm_move_nautilus.py#L73
++[dvm]: https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/qubes-rpc/nautilus/qvm_dvm_nautilus.py#L84
++[coverage]: ../../docs/uncovered-territories-coverage-2026-12-12.md
++[work]: ../../work/README.md
++
++Models used: finding, runs and patch by Gemini 4 Carbon. Source review by Claude Opus 5.5. Text by Claude Opus 5.5, text review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-core-agent-linux__initialize-home-chown-and-nautilus-recent/logs/harness-output.txt b/proofs/QubesOS__qubes-core-agent-linux__initialize-home-chown-and-nautilus-recent/logs/harness-output.txt
+new file mode 100644
+index 000000000..c18db7b31
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-agent-linux__initialize-home-chown-and-nautilus-recent/logs/harness-output.txt
+@@ -0,0 +1,7 @@
++=== PRE-FIX ===
++[pre] outside_target uid:gid=1000:1000 symlink lstat uid:gid=1002:1002
++[pre] nautilus decoded path for 'file:///home/user/My%20Report%202026.pdf' -> '/home/user/My%20Report%202026.pdf'
++
++=== POST-FIX ===
++[post] outside_target uid:gid=0:0 symlink lstat uid:gid=1000:1000
++[post] nautilus decoded path for 'file:///home/user/My%20Report%202026.pdf' -> '/home/user/My Report 2026.pdf'
+diff --git a/proofs/QubesOS__qubes-core-agent-linux__initialize-home-chown-and-nautilus-recent/logs/live-baremetal-output.txt b/proofs/QubesOS__qubes-core-agent-linux__initialize-home-chown-and-nautilus-recent/logs/live-baremetal-output.txt
+new file mode 100644
+index 000000000..838feec44
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-agent-linux__initialize-home-chown-and-nautilus-recent/logs/live-baremetal-output.txt
+@@ -0,0 +1,62 @@
++=== DOM0 HOST ENVIRONMENT (BARE-METAL QUBES OS 4.3.2) ===
++hostname: <bare-metal-host>
++boot_id: ef0697c8-6fe4-404b-a5cb-a2e10a927de9
++kernel: 6.18.66-2.qubes.fc41.x86_64
++ksm_run: 0
++total_memory           : 32658
++free_memory            : 26477
++xen_version            : 4.19.6
++qubes-release: Qubes release 4.3.2 (R4.3)
+++ qvm-create --template fedora-44-xfce --label red --property netvm= --property memory=1200 --property maxmem=1200 e2e-u12-vm
+++ qvm-start e2e-u12-vm
+++ su - user -c DISPLAY=:0 XAUTHORITY=/run/lightdm/user/xauthority /usr/bin/qubes-guid -d 249 -N e2e-u12-vm -c 0xcc0000 -l 1
++Connecting to VM's GUI agent: .connected
++=== GUEST ENVIRONMENT (LIVE QUBES OS 4.3.2 APPVM) ===
++hostname: e2e-u12-vm
++whoami: uid=1000(user) gid=1000(user) groups=1000(user),98(qubes) context=unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023
++boot_id: cdcab019-5463-430a-ad65-69eb8e91dde7
++kernel: 6.18.66-2.qubes.fc41.x86_64
++qubes-core-agent-4.3.48-1.fc44.x86_64
++qubes-core-agent-thunar-4.3.48-1.fc44.x86_64
++qubes-pdf-converter-2.2.1-1.fc44.noarch
++qubes-img-converter-1.2.19-1.fc44.noarch
++python3-qubesimgconverter-4.3.19-1.fc44.x86_64
++exo-4.20.0-4.fc44.x86_64
++xdg-utils-1.2.1-5.fc44.noarch
++xfce4-panel-4.20.7-2.fc44.x86_64
++XDG_CURRENT_DESKTOP: XFCE
++DISPLAY: :0
++
++=== LIVE FINDING 01: qubes.OpenInVM / qubes-open .desktop execution ===
++[pre-f01] gio_info: uri: file:///tmp/u12-gio-_h10ybgc/report.kdelnk | local path: /tmp/u12-gio-_h10ybgc/report.kdelnk | unix mount: tmpfs /tmp tmpfs rw,nosuid,nodev,seclabel,size=1048576k,nr_inodes=1048576,inode64 | attributes: | standard::content-type: application/x-desktop
++[pre-f01] gio_mime: Default application for “application/x-desktop”: panel-desktop-handler.desktop
++[pre-f01] OpenInVM(view-only-report.desktop) rc=0 marker_created=True
++[post-f01] error_dialog_shown: 962 sh -c -- /usr/bin/zenity --error --text 'Unable to handle mimetype of the requested file (exit status: 256)!' > /dev/null 2>&1 </dev/null
++[post-f01] OpenInVM(view-only-report.desktop) marker_created=False zenity_error_dialog=True
++[post-f01] qubes-open(TEST.DESKTOP) rc=1 stderr='qubes-open: refusing to open desktop launcher: /tmp/u12-post-fmb9kdos/TEST.DESKTOP'
++[post-f01] qubes-open(panel.kdelnk) rc=1 stderr='qubes-open: refusing to open desktop launcher: /tmp/u12-post-fmb9kdos/panel.kdelnk'
++[post-f01-regression] viewer_process: 1029 /usr/bin/geany /tmp/untrusted-5W587W/hello.txt
++
++=== LIVE FINDING 02: qubes-pdf-converter cross-FS (/tmp -> /home/user) symlink overwrite ===
++[live-f02] st_dev(/tmp)=47 st_dev(/home/user)=51728 cross_fs=True
++ /home/user/u12-home-2eoyw899/bundle/doc.pdf...0/? /home/user/u12-home-2eoyw899/bundle/doc.pdf...0/?
++[pre-f02] err=None canary_overwritten=True
++ /home/user/u12-home-svw2ah2r/bundle/doc.pdf...0/? /home/user/u12-home-svw2ah2r/bundle/doc.pdf...0/?
++[post-f02] err='RepresentationError: Refusing to overwrite symlink or directory: doc.trusted.pdf' canary_overwritten=False
++
++=== LIVE FINDING 03: qopen-in-vm >248-byte full-path truncation ===
++[pre-f03] rc=1 saved_to_tmp=False leaked=['.hjDbRJ']
++[post-f03] rc=0 saved_to_tmp=True leaked=[]
++
++=== LIVE FINDING 04: initialize_home chown -h & Nautilus recent:// URI decoding ===
++initialize_home: adjusting ownership on /tmp/u12-f04-x402wgbg/rw_home/user to 1000
++initialize_home: adjusting groupship on /tmp/u12-f04-x402wgbg/rw_home/user to 1000
++[pre-f04] outside_uid:gid=1000:1000 symlink_lstat=1002:1002
++initialize_home: adjusting ownership on /tmp/u12-f04-l94bn0oo/rw_home/user to 1000
++initialize_home: adjusting groupship on /tmp/u12-f04-l94bn0oo/rw_home/user to 1000
++[post-f04] outside_uid:gid=0:0 symlink_lstat=1000:1000
++[pre-f04] target_uri[7:] -> '/home/user/My%20Report%202026.pdf'
++[post-f04] Gio.File.new_for_uri().get_path() -> '/home/user/My Report 2026.pdf'
++
++ALL 4 LIVE BARE-METAL QUBES OS 4.3.2 TESTS PASSED!
++=== CLEANING UP THROWAWAY APPVM ===
+diff --git a/proofs/QubesOS__qubes-core-agent-linux__initialize-home-chown-and-nautilus-recent/scripts/test_homemig_and_nautilus.py b/proofs/QubesOS__qubes-core-agent-linux__initialize-home-chown-and-nautilus-recent/scripts/test_homemig_and_nautilus.py
+new file mode 100755
+index 000000000..d75a9b249
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-agent-linux__initialize-home-chown-and-nautilus-recent/scripts/test_homemig_and_nautilus.py
+@@ -0,0 +1,58 @@
++#!/usr/bin/env python3
++import ast
++import os
++import pathlib
++import subprocess
++import sys
++import tempfile
++from gi.repository import Gio
++
++repo_root = pathlib.Path(sys.argv[1]).resolve()
++mode = sys.argv[2]  # "pre" or "post"
++
++with tempfile.TemporaryDirectory(prefix="u12-f04-") as td:
++    base = pathlib.Path(td)
++    home_root = base / "rw_home"
++    user_home = home_root / "user"
++    user_home.mkdir(parents=True)
++
++    # Mock target outside /rw/home owned by root (0:0)
++    outside_target = base / "mock_etc_file"
++    outside_target.write_text("root_owned_data\n")
++    os.chown(outside_target, 0, 0)
++
++    # User-owned directory (old UID 1002 -> migrating to new UID 1000) containing a symlink
++    os.chown(user_home, 1002, 1002)
++    planted = user_home / "planted_link"
++    planted.symlink_to(outside_target)
++    os.lchown(planted, 1002, 1002)
++
++    # Mock getent so initialize_home sees user:x:1000:1000::/home/user:/bin/bash
++    bin_dir = base / "bin"
++    bin_dir.mkdir()
++    mock_getent = bin_dir / "getent"
++    mock_getent.write_text("#!/bin/sh\necho 'user:x:1000:1000:User:/home/user:/bin/bash'\n")
++    mock_getent.chmod(0o755)
++
++    env = {**os.environ, "PATH": f"{bin_dir}:" + os.environ.get("PATH", "/usr/bin:/bin")}
++    cmd = f". {str(repo_root / 'init/functions')}; initialize_home {str(home_root)} ifneeded"
++    subprocess.run(["/bin/bash", "-e", "-c", cmd], check=True, env=env)
++
++    target_st = os.stat(outside_target)
++    link_st = os.lstat(planted)
++    print(f"[{mode}] outside_target uid:gid={target_st.st_uid}:{target_st.st_gid} symlink lstat uid:gid={link_st.st_uid}:{link_st.st_gid}")
++
++    # Test Nautilus recent:// target_uri decoding on spaces / UTF-8
++    sample_uri = "file:///home/user/My%20Report%202026.pdf"
++    naut_src = (repo_root / "qubes-rpc/nautilus/qvm_dvm_nautilus.py").read_text()
++    uses_slice = "target_uri[7:]" in naut_src
++    decoded = sample_uri[7:] if uses_slice else Gio.File.new_for_uri(sample_uri).get_path()
++    print(f"[{mode}] nautilus decoded path for {sample_uri!r} -> {decoded!r}")
++
++    if mode == "pre":
++        assert target_st.st_uid == 1000, "Expected pre-fix chown without -h to follow symlink"
++        assert decoded == "/home/user/My%20Report%202026.pdf"
++    else:
++        assert target_st.st_uid == 0 and target_st.st_gid == 0, "Post-fix must not dereference symlinks"
++        assert link_st.st_uid == 1000 and link_st.st_gid == 1000, "Post-fix must update symlink lstat owner"
++        assert decoded == "/home/user/My Report 2026.pdf"

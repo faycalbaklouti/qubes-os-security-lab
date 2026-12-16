@@ -13,7 +13,7 @@ The PR now brings back the reverted attachment cache with two fixes, as ben-gran
 | tree | `30078581ca317da59eab9275ae63d926fcf9a918`, the tree of the clean shape round (COUNCIL/RESUBMIT-V3-app-linux-usb-proxy-PR-65-cont/round-2) |
 | bundle | `cache-restore.bundle` (sha256 `94f2e2f95f034a771f9255e5927fa8e88bd520b5a790ea4b0914e8a4d6c78c33`): `refs/heads/cache-restore` at `1beca7a`, prerequisite `9d4e53d` (upstream main) |
 | title | `title.txt` |
-| body | `body.md`, which replaces the whole description; replace PROOF_URL with the permalink of the republished `proofs/QubesOS__qubes-app-linux-usb-proxy__65-cache-review/README.md` (the folder gained mypy.log and one README sentence) |
+| body | `body.md`, which replaces the whole description; replace https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8bb267b65e62ce2c15434a0b87e806fb7ec90b34/proofs/QubesOS__qubes-app-linux-usb-proxy__65-cache-review/README.md with the permalink of the republished `proofs/QubesOS__qubes-app-linux-usb-proxy__65-cache-review/README.md` (the folder gained mypy.log and one README sentence) |
 
 Before the push, check that nothing moved:
 
