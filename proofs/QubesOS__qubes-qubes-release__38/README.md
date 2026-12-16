@@ -77,3 +77,18 @@ Afterwards the first command lists the Fedora 41, R4.3 and R4.3 unstable keys, p
 Models used: finding by Claude Fable 5.2, first verification by Gemini 4 Carbon, first patch and PR text by Claude Opus 5.5, the 15 Dec rework and its tests by Claude Opus 5.5, review of that rework by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, this revision with its code, commit message, builds, container arms, install job, live run and this page by Claude Opus 5.5, review of its plan, patch and final tree by GPT 6.3 Astra, PR text by Claude Opus 5.5 with cut-only edits by GPT 6.3 Astra.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-qubes-release#38 -->
+## Models used for each step of QubesOS/qubes-qubes-release#38
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Fable 5.2 (12 Dec) |
+| verification | Gemini 4 Carbon (12 Dec) |
+| code | Claude Opus 5.5 (writer gate pick while Fable 5.2 access is constrained) |
+| tests | Claude Opus 5.5 |
+| text | Claude Opus 5.5 (prose_writer.py, clean context), cut-only edits by GPT 6.3 Astra, restorations and the disclosure sentence by Claude Opus 5.5 (this lane) |
+| review | GPT 6.3 Astra: plan round (clean), GPT 6.3 Astra: patch round (clean), GPT 6.3 Astra: shape round, VERDICT ship, tree f125f303, GPT 6.3 Astra: prose round (cuts and reader, clean) |
+<!-- /models: QubesOS/qubes-qubes-release#38 -->
