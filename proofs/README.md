@@ -406,3 +406,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-core-agent-linux#709 | qubes-mount-dirs: no systemd reload at boot (QubesOS/qubes-core-agent-linux#709) | see README | [README.md](QubesOS__qubes-core-agent-linux__709-mount-dirs-v3/README.md) |
 | QubesOS/qubes-core-agent-linux#714 | qubes-firewall: IPv6 `proto=` rules and extension headers (QubesOS/qubes-core-agent-linux#714) | see README | [README.md](QubesOS__qubes-core-agent-linux__714-ipv6-l4proto-v3/README.md) |
 | QubesOS/qubes-core-vchan-xen#49 | QubesOS/qubes-core-vchan-xen#49: end-to-end record of the revision on main 866285a | see README | [README.md](QubesOS__qubes-core-vchan-xen__49-rev-866285a/README.md) |
+| QubesOS/qubes-gentoo#41 | QubesOS/qubes-gentoo#41: Portage builds an older signed release under the requested version | see README | [README.md](QubesOS__qubes-gentoo__41-tagcheck-20261216/README.md) |
