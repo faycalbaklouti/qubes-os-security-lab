@@ -372,3 +372,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-builderv2#272 | QubesOS/qubes-builderv2#272: refuse buildinfo file names that point outside the build directory | see README | [README.md](QubesOS__qubes-builderv2__272-r2/README.md) |
 | QubesOS/qubes-core-admin-addon-whonix#32 | QubesOS/qubes-core-admin-addon-whonix#32: end-to-end test, 16 Dec 2026 | see README | [README.md](QubesOS__qubes-core-admin-addon-whonix__32-v3/README.md) |
 | QubesOS/qubes-core-agent-linux#704 | Blocked connections stay open after a firewall change (QubesOS/qubes-core-agent-linux#704) | see README | [README.md](QubesOS__qubes-core-agent-linux__704-conntrack/README.md) |
+| QubesOS/qubes-core-agent-linux#712 | Arch Linux templates trust the published pacman master key (QubesOS/qubes-core-agent-linux#712) | see README | [README.md](QubesOS__qubes-core-agent-linux__712-arch-keyring/README.md) |
