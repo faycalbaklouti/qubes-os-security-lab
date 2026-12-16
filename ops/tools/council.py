@@ -259,6 +259,9 @@ PROSE_KINDS = ('prose', 'reply', 'mail')
 FOLD = re.compile(r'<details>\s*<summary>(.*?)</summary>.*?</details>', re.S | re.I)
 EDIT = re.compile(r'^(DELETE|REPLACE)\s+"(.+?)"(?:\s+WITH\s+"(.*?)")?\s+because\b', re.M)
 GATED = {'prose': (2, 3), 'mail': (2,), 'reply': ()}
+# A page of our own tracker is not a change description: what goes wrong and what the change does are "not stated" by
+# design there (DOCS-FRONT round 10, 16 Dec), so its reader only has to say in their own words what the page is about.
+TRACKER_REPO = 'faycalbaklouti/qubes-os-security-lab'
 
 
 def collapse_folds(text):
@@ -276,9 +279,9 @@ def apply_edits(text, edits):
     return re.sub(r'\n{3,}', '\n\n', text), applied, skipped
 
 
-def reader_gaps(answer, kind):
+def reader_gaps(answer, kind, repo=''):
     gaps = []
-    for q in GATED[kind]:
+    for q in (1,) if kind == 'prose' and repo == TRACKER_REPO else GATED[kind]:
         m = re.search(rf'(?ms)^\W*{q}[.)]\s*(.*?)(?=^\W*{q + 1}[.)]|\Z)', answer)
         if not m or re.search(r'(?i)\bnot stated\b', m.group(1)):
             gaps.append(q)
@@ -352,7 +355,7 @@ def prose_round(args, artifacts, context, out):
         rd = first_ok([m for m in pick_critics(args.author) if m[0] == good['model']] + pick_critics(args.author),
                       reader_prompt(rendered, args.repo, os.path.join(read_out, 'PROMPT.md')), read_out, is_reader_answer)
         reader = next((r for r in rd if r['ok']), None)
-        gaps = reader_gaps(reader['text'], args.kind) if reader else list(GATED[args.kind]) or [0]
+        gaps = reader_gaps(reader['text'], args.kind, args.repo) if reader else list(GATED[args.kind]) or [0]
         ok_any = ok_any or bool(reader)
         points += len(gaps)
         rows.append(f"| cut {name}: {good['model']} | {len(applied)} cuts applied, {len(skipped)} not found | - | - | {good['seconds']} s |")
