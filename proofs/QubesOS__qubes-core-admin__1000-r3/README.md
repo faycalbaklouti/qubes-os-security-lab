@@ -97,4 +97,5 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | PR text | Claude Fable 5.1; cut-only review and reader test by GPT 6.3 Astra |
 | proof page | Claude Opus 5.5 |
 | plan critique for the proof page update | GPT 6.3 Astra |
+| correction of the PR text (decision of 18:13Z) | Claude Fable 5.1 (text, prose_writer.py); plan and fact sheet by Claude Opus 5.5; plan rounds and cut-only round by GPT 6.3 Astra |
 <!-- /models: QubesOS/qubes-core-admin#1000 -->
