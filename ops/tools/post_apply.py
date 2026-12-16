@@ -303,9 +303,15 @@ class Poster(Applier):
 
     def check_fork(self, fork):
         parent = (fork.get("parent") or {}).get("full_name", "")
-        if not fork.get("fork") or parent.lower() != self.slug.lower():
-            raise Hold("%s exists but is not a fork of %s (parent %r)" % (fork.get("full_name"), self.slug, parent))
-        return fork
+        if fork.get("fork") and parent.lower() == self.slug.lower():
+            return fork
+        # A PR into a maintainer's own fork (16 Dec: ben-grande's branch for core-admin#855) comes from our fork of the project;
+        # GitHub opens it when both forks have the same root.
+        target = self.api_optional("/repos/%s" % self.slug) or {}
+        root = (target.get("source") or {}).get("full_name", "").lower()
+        if fork.get("fork") and target.get("fork") and root and (fork.get("source") or {}).get("full_name", "").lower() == root:
+            return fork
+        raise Hold("%s exists but is not a fork of %s (parent %r)" % (fork.get("full_name"), self.slug, parent))
 
     def step2_new(self):
         same = self.ours_with_title(want_pr=self.kind == "new-pr")
