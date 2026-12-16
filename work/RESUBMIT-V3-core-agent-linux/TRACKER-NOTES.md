@@ -31,3 +31,13 @@ Points found on the way that are not part of the four PRs. None is queued; each 
    segmentation off after a failed send, so a long run arrives in several reads. Wording only, no behaviour. Raised by GPT 6.3
    Astra in council RV3CAL-703 round 4 (non-blocking); left for the next revision a maintainer's review prompts, since round 4
    was the last granted shape round on the shipped tree.
+
+
+## pacman-key --verify ignores its own trust check (found 16 Dec 2026, side observation of #712 reply)
+
+pacman-key 7.1.0 (and master) `verify_sig()` pipes `gpg --verify` into `grep -qE 'TRUST_(FULLY|ULTIMATE)'`, then tests
+`PIPESTATUS[0]` in one `[[ ]]` and `PIPESTATUS[1]` in the next. The first `[[ ]]` resets PIPESTATUS, so the "not
+trusted" branch never runs: `pacman-key --verify` exits 0 for a good signature by a key with unknown validity
+(PR-712/revocation/reimport-run3.txt, steps 4-6). pacman/libalpm itself still refuses such packages, so Qubes
+templates are not affected through pacman. Upstream pacman, not Qubes; not prepared for submission (no Qubes
+impact shown). Source: pacman-key.sh.in v7.1.0 lines 591-603.

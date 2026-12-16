@@ -46,3 +46,10 @@ guide read: qubes-core-agent-linux 2026-12-16T06:21:05Z (references/repos/qubes-
 - 06:30-06:45 live run on perf2bm, six arms, same outcome; no dom0 package change (no LOCK), SWAP.log NOTE START/END, 0 qubes left.
 - 06:50 item RESUBMIT-V3-core-agent-linux-704 updated in place; proof folder updated (earlier run in logs/earlier/d043d638/).
 - No context compaction in this session; skills loaded once (line above).
+
+## 16 Dec 17:0x-17:5x UTC: DemiMarie's revocation question on #712
+- skills loaded: qubes-submission-council, qubes-description-quality, clear-human-communication (qubes-code-quality guide unchanged, no code edit) 2026-12-16T17:03Z
+- Sources: pacman-key.sh.in v7.1.0 (populate 283-379, delete 390, verify 574-603), pacman-key(8) and pacman.conf(5) v7.1.0, gnupg delkey.c (2.4 line 319).
+- Container run x3 on aws2 (archlinux:latest, pacman 7.1.0, gnupg 2.4.9; PR-head scriptlet sha256 28ab56af): re-imported key stays untrusted, pacman refuses; revocation can't apply after delete. Template keyring extract of w2b is gone, so the keyring is made the builder's way (stated as the evidence tier).
+- Decision: no code change, no revision item. Reply by prose_writer (Claude Fable 5.1), council round 1 cut+reader by GPT 6.3 Astra, clean; queued RESUBMIT-V3-core-agent-linux-712-reply-demi (comment). Proof folder gained a section, a log and two scripts: needs republishing before the reply goes out.
+- Session model note: from the council step on, the session ran on ai-gateway-anthropic/claude-opus-5-5 (same model, other route) after a retry.

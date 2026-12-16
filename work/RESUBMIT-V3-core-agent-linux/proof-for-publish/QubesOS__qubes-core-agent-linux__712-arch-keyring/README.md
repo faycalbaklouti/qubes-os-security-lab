@@ -62,6 +62,16 @@ checks after its restart stopped with "unable to lock database". The forged sign
 - The test repository holds a small package signed with the key taken from the template package (`scripts/mkrepo.sh`).
 - `./run-tests` and CI's shellcheck line pass on main and on the commit (`logs/ci/`).
 
+## If the published key comes back
+
+After the repair the published key is deleted, and gpg clears its ownertrust with it. The run in
+`logs/container/reimport-after-repair.txt` imports the key's public part again, as a keyserver, WKD or a user would.
+Then it runs `pacman-key --populate` and `pacman-key --init`. The key stays untrusted, and pacman refuses a package
+signed with it after each step. Its message is "invalid or corrupted package (PGP signature)". Once the key is gone,
+gpg also refuses its revocation certificate: "no public key - can't apply revocation certificate". The keyring of
+this run is made the way the template builder makes it, with `pacman-key --init` on disk and then the ramfs. It ran
+in an Arch container with pacman 7.1.0 and gnupg 2.4.9, from `scripts/reimport.sh`.
+
 ## Not covered
 
 - No R4.2 template ran live. Its keyring ran in the container cases, with current pacman and gnupg.
@@ -78,6 +88,6 @@ checks after its restart stopped with "unable to lock database". The forged sign
 - The container cases, the builds and the repository's checks have their own folders under `logs/`.
 - `scripts/` has everything that ran.
 
-Models used: finding by a model that is not recorded, first patch (the posted four-file version, replaced) by Gemini 4 Neon, this patch by Claude Fable 5.2 (design, the block, its comments) and Claude Opus 5.5 (later changes and the commit message), container cases, package builds and live arms by Claude Fable 5.2 (until 14 Dec, 22:05 UTC) and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 (14-15 Dec) and GPT 6.3 Astra (final tree, 16 Dec), text of this page and of the PR by Claude Opus 5.5.
+Models used: finding by a model that is not recorded, first patch (the posted four-file version, replaced) by Gemini 4 Neon, this patch by Claude Fable 5.2 (design, the block, its comments) and Claude Opus 5.5 (later changes and the commit message), container cases, package builds and live arms by Claude Fable 5.2 (until 14 Dec, 22:05 UTC) and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 (14-15 Dec) and GPT 6.3 Astra (final tree, 16 Dec), text of this page and of the PR by Claude Opus 5.5, the re-import check and its section by Claude Opus 5.5 (16 Dec).
 
 Written with AI assistance: AI models did every step on this page, from the patch to the tests and the text, and no step was done by hand.

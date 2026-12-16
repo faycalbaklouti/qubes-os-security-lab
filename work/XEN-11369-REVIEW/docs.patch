@@ -1,18 +1,18 @@
-# Tracker page for the qubes-issues#11369 review (lane XEN-11369-REVIEW), made against faycalbaklouti/qubes-os-security-lab main 1229df2587836343fd383a3546045f5b52830c8e on 2026-12-16.
+# Tracker page for the qubes-issues#11369 review (lane XEN-11369-REVIEW), made against faycalbaklouti/qubes-os-security-lab main 62b14d0542c8fa03ef28e7201910c03c4bb6ff3c on 2026-12-16 (rebuilt after the live check and the prose council round).
 # Apply with: git apply docs.patch
 diff --git a/docs/audits/xen-cpu-mitigations-review-2026-12-16.md b/docs/audits/xen-cpu-mitigations-review-2026-12-16.md
 new file mode 100644
-index 0000000..b485f46
+index 000000000..aacda0ab0
 --- /dev/null
 +++ b/docs/audits/xen-cpu-mitigations-review-2026-12-16.md
-@@ -0,0 +1,172 @@
+@@ -0,0 +1,203 @@
 +# Audit notes: past CPU side-channel attacks behind the four Xen defaults in qubes-issues#11369, 16 December 2026
 +
-+None of the four Xen defaults questioned in [QubesOS/qubes-issues#11369][i11369] corresponds to an attack that researchers have shown between VMs on a setup like Qubes OS's, with SMT off and current microcode. Turning lock hardening on, separating the E-core clusters of hybrid Intel CPUs, or fixing the CPU clock would stop no published attack. Eager FPU switching stays the one default change worth making. It is hardening that Linux adopted in 2016 and that Xen 4.22 made the only mode. With `smt=off`, Xen's per-hardware defaults and the microcode shipped through dom0 updates, Qubes OS blocks every cross-domain CPU attack in the public Xen record on a CPU that still receives microcode.
++None of the four Xen defaults questioned in [QubesOS/qubes-issues#11369][i11369] corresponds to an attack that researchers have shown between VMs on a setup like Qubes OS's, with SMT off and current microcode. Turning lock hardening on, separating the E-core clusters of hybrid Intel CPUs, or fixing the CPU clock would stop no published attack. Eager FPU switching stays the one default change worth making. It is hardening that Linux adopted in 2016 on every x86 CPU, AMD included, and that Xen 4.22 made the only mode. Its cost on AMD, where the Qubes default would change, is unmeasured. With `smt=off`, Xen's per-hardware defaults and the microcode shipped through dom0 updates, Qubes OS blocks every cross-domain CPU attack that has a Xen security advisory, on a CPU that still receives microcode. The cache and clock channels, which have no advisory and no vendor fix, remain.
 +
-+The residual risk sits elsewhere. CPUs past their vendor's microcode support get no fix. Shared caches and clocks have no vendor mitigation, and they matter mainly against crypto code that leaks through its memory accesses or its power draw. Cooperative covert channels stay possible. And two to four new hardware bugs arrive each year.
++CPUs past their vendor's microcode support get no fix. Shared caches and clocks have no vendor mitigation, and they matter mainly against crypto code that leaks through its memory accesses or its power draw. Cooperative covert channels stay possible. And two to four new hardware bugs arrive each year.
 +
-+This page answers a question from our status room of 16 December 2026. Which past attacks concern the areas where the mitigations are off? What risk do they pose now and later? How much of what Qubes OS already does against CPU attacks works? The page reviews the public record and adds no new measurement. Each attack appears with its references and with what it needed and showed. There are no attack mechanics.
++This review cites each attack's requirements and results, omits attack steps and adds no new measurements.
 +
 +## What was audited
 +
@@ -25,11 +25,11 @@ index 0000000..b485f46
 +| Lock hardening (XSA-453) | compiled in, off (`spec-ctrl=lock-harden`) | cost inconclusive |
 +| CPU clock (HWP) | Qubes enables HWP by default; Xen upstream doesn't | 5 bit/s between cooperating qubes on different cores; a fixed `desired:35` closed it in one test |
 +
-+For each area this review collected the published attacks that the mitigation addresses. The sources were the Xen security advisories from XSA-254 to XSA-552, the Qubes Security Bulletins from QSB-041 to QSB-123, the vendors' advisories and the papers. Each attack was then judged against the Qubes OS defaults. Those are SMT off and microcode loading from the installer's command line, the unprivileged-MMIO setting built into the Qubes Xen, the hardware-driven defaults of Xen 4.19.6 itself, and the microcode packages.
++The sources were the Xen security advisories from XSA-254 to XSA-552, the Qubes Security Bulletins from QSB-041 to QSB-123, the vendors' advisories and the papers. The review compared each attack with the Qubes OS defaults. Those are SMT off and microcode loading from the installer's command line, the unprivileged-MMIO setting built into the Qubes Xen, the hardware-driven defaults of Xen 4.19.6 itself, and the microcode packages.
 +
 +## How
 +
-+The sources were read, not run. They were the advisories, the Xen 4.19 command-line documentation and its speculation-control code, the Xen support matrix, the Qubes packaging, the Qubes data-leaks page and the papers. "Shown" below means a published demonstration by named researchers on a named setup. "Theoretical" means nobody has published one. Live read-only checks on a bare-metal Qubes host were planned too, but the hosts were unreachable on 16 December. They are listed under "Not covered".
++The sources were read, not run: the advisories, the Xen 4.19 command-line documentation and speculation-control code, the Xen support matrix, the Qubes packaging, the Qubes data-leaks page and the papers. "Shown" below means a published demonstration by named researchers on a named setup. "Theoretical" means nobody has published one. One set of read-only checks on a bare-metal Qubes OS 4.3.2 host confirms the defaults as they run; it is under "Live check".
 +
 +## Findings
 +
@@ -44,7 +44,7 @@ index 0000000..b485f46
 +
 +The attack this mitigation addresses is LazyFP ([CVE-2018-3665][lazyfp], [XSA-267][xsa267], [QSB-041][qsb041], June 2018), by Stecklina and Prescher. On CPUs that speculate past the "device not available" exception, a process or VM could read the floating-point and vector register contents left by the previous owner of the core. The Xen advisory states that an attacker can read "x87/MMX/SSE/AVX/AVX-512 register state belonging to another vCPU previously scheduled on the same processor", including another guest's. It names only Intel Core CPUs from Nehalem on as potentially affected. Atom, Knights and AMD "are not known to be affected". Xen's fix was eager switching on affected hardware, which Qubes shipped the same day in QSB-041.
 +
-+So on the hardware where the content leak was shown, Qubes OS has switched eagerly since 2018. Where Xen 4.19.6 still switches lazily (AMD, and the parts Xen lists as not speculating past the exception), no register-content leak has been published, and the vendor says the CPUs aren't affected. What the issue measured there is an activity signal: a qube learns whether the qube before it on the core used AVX registers. That was measured on an Intel Xeon with lazy switching forced. AMD hardware wasn't measured.
++Where Xen 4.19.6 still switches lazily (AMD, and the parts Xen lists as not speculating past the exception), no register-content leak has been published, and the vendor says the CPUs aren't affected. With lazy switching forced on an Intel Xeon, the issue measured only whether the previous qube on that core used AVX registers. It didn't test AMD.
 +
 +Later register-file bugs show why the switch mode isn't the fix for hardware sampling:
 +
@@ -57,9 +57,9 @@ index 0000000..b485f46
 +
 +## Finding 2: the shared L2 of E-core clusters
 +
-+No published attack targets the shared L2 of an E-core cluster, and one search found none. The risk is inferred from the cache-attack literature. Cache attacks between VMs on Xen were shown in 2012. Zhang, Juels, Reiter and Ristenpart ([CCS 2012][zhang]) extracted an ElGamal private key from libgcrypt 1.5.0 in a victim VM on Xen with SMT off. Their attacker VM time-shared one core with the victim and probed the L1 instruction cache, over several hours of collection. Cross-core attacks through the last-level cache across VMs followed in 2014 and 2015: Irazoqui, Inci, Eisenbarth and Sunar, "Fine grain cross-VM attacks on Xen and VMware", then Irazoqui, Eisenbarth and Sunar ([IEEE S&P 2015][ssa]) and Liu, Yarom, Ge, Heiser and Lee (IEEE S&P 2015). All of them worked against crypto code that wasn't constant-time, and the libraries fixed that. Against constant-time code the same channels show that a qube is busy, not what it computes. Interconnect contention on server Intel CPUs ([Paccagnella, Luo and Fletcher, USENIX Security 2022][mesh]) showed that separating cores doesn't end cross-core channels either.
++No published attack targets the shared L2 of an E-core cluster. The risk is inferred from the cache-attack literature. Zhang, Juels, Reiter and Ristenpart ([CCS 2012][zhang]) extracted an ElGamal private key from libgcrypt 1.5.0 in a victim VM on Xen with SMT off. Their attacker VM time-shared one core with the victim and probed the L1 instruction cache, over several hours of collection. Cross-core attacks through the last-level cache across VMs followed in 2014 and 2015: Irazoqui, Inci, Eisenbarth and Sunar, "Fine grain cross-VM attacks on Xen and VMware", then Irazoqui, Eisenbarth and Sunar ([IEEE S&P 2015][ssa]) and Liu, Yarom, Ge, Heiser and Lee (IEEE S&P 2015). All of them worked against crypto code that wasn't constant-time, and the libraries fixed that. Against constant-time code the same channels show that a qube is busy, not what it computes. Interconnect contention on server Intel CPUs ([Paccagnella, Luo and Fletcher, USENIX Security 2022][mesh]) showed that separating cores doesn't end cross-core channels either.
 +
-+Every CPU shares its last-level cache between all cores, and the [Qubes data-leaks page][leaks] names the CPU cache as a covert channel Qubes can't prevent. The E-core cluster L2 is a smaller and faster shared level of the same kind between four cores, not a new class. `smt=off` doesn't address it. On hybrid parts without Hyper-Threading (Lunar Lake, Arrow Lake outside the U series) it turns off nothing. Keeping chosen qubes off a shared cluster today takes CPU pools or pinning in Xen, which is supported and done by hand with `xl`. [qubes-issues#9854][i9854] is the open request for pinning management. Topology from CPUID leaf 0x1F, which would let the scheduler see clusters, isn't in Xen.
++Every CPU shares its last-level cache between all cores, and the [Qubes data-leaks page][leaks] names the CPU cache as a covert channel Qubes can't prevent. Four E-cores share a smaller, faster L2 with the same kind of risk. `smt=off` doesn't address it. On hybrid parts without Hyper-Threading (Lunar Lake, Arrow Lake outside the U series) it turns off nothing. To keep selected qubes on separate clusters, use Xen CPU pools or pinning manually with `xl`. [qubes-issues#9854][i9854] is the open request for pinning management. Topology from CPUID leaf 0x1F, which would let the scheduler see clusters, isn't in Xen.
 +
 +## Finding 3: lock hardening
 +
@@ -67,11 +67,11 @@ index 0000000..b485f46
 +
 +## Finding 4: the CPU clock
 +
-+The 5 bit/s channel in the issue is a cooperative covert channel between two qubes. The [data-leaks page][leaks] describes that as the kind of intentional leak Qubes can't prevent. The non-cooperative form of the same physical effect is Hertzbleed ([CVE-2022-24436][hertz-intel] for Intel, [CVE-2022-23823][hertz-amd] for AMD; Wang, Paccagnella, He, Shacham, Fletcher and Kohlbrenner, [USENIX Security 2022][hertz]). A victim whose power draw depends on its secrets changes its own clock and so its timing, which an observer measures, even remotely. The paper's point is that code written to be constant-time can still leak this way. The authors extracted keys from a scheme since broken by other means. Intel says all its processors are affected. The authors confirmed 8th to 11th gen Core and AMD Zen 2 and 3. Neither vendor issued microcode. Both published guidance for crypto developers. Disabling frequency boost stops the channel at a cost the authors call very significant. A 2025 follow-up on hertzbleed.com reports faster variants on modern Intel that work without frequency leakage.
++The issue measured a 5 bit/s covert channel between two cooperating qubes. The [data-leaks page][leaks] describes that as the kind of intentional leak Qubes can't prevent. The non-cooperative form of the same physical effect is Hertzbleed ([CVE-2022-24436][hertz-intel] for Intel, [CVE-2022-23823][hertz-amd] for AMD; Wang, Paccagnella, He, Shacham, Fletcher and Kohlbrenner, [USENIX Security 2022][hertz]). A victim whose power draw depends on its secrets changes its own clock and so its timing, which an observer measures, even remotely. The paper shows that even constant-time code can leak this way. The authors extracted keys from a scheme since broken by other means. Intel says all its processors are affected. The authors confirmed 8th to 11th gen Core and AMD Zen 2 and 3. Neither vendor issued microcode. Both published guidance for crypto developers. Disabling frequency boost stops the channel at a cost the authors call very significant. A 2025 follow-up on hertzbleed.com reports faster variants on modern Intel that work without frequency leakage.
 +
 +Two related attacks are already blocked. PLATYPUS ([XSA-351][xsa351], [QSB-061][qsb061], 2020) read platform power counters from a guest and leaked AES keys. Xen removed guest access to the Intel and AMD energy interfaces. Collide+Power ([CVE-2023-20583][collide], Kogler et al., USENIX Security 2023) leaks 4.82 bit/h in its practical variant. That variant needs a sibling hyperthread and a power readout. Qubes turns SMT off and the readout is gone. The remaining throttling-based variant runs at "more than a year per bit" in the paper.
 +
-+## What Qubes OS already does, and how much of it works
++## What Qubes OS blocks and what remains
 +
 +`smt=off` is set by the installer and re-applied by the Xen package since [QSB-043][qsb043] (2018). It removes every channel that needs a sibling thread. Those are the cross-thread cases of L1TF ([XSA-273][xsa273]), of MDS and TSX Asynchronous Abort ([XSA-297][xsa297], [XSA-305][xsa305]), of Gather Data Sampling ([XSA-435][xsa435]) and of the Zen 1 divider leak ([XSA-439][xsa439]), plus Collide+Power, PortSmash (CVE-2018-5407) and TLBleed. It halves the logical CPUs the system sees. It leaves open everything that stays on one thread across a switch, such as lazy FPU state, cache contents, and data-sampling bugs like MDS, Zenbleed and the Transient Scheduler Attacks. It also leaves open everything shared across cores: last-level cache, interconnect, cluster L2, clock and power.
 +
@@ -95,11 +95,11 @@ index 0000000..b485f46
 +- The 2026 Intel firmware advisories ([QSB-114][qsb114], [QSB-117][qsb117]).
 +- Zenbleed.
 +
-+Qubes's bulletins came out within three days of the Xen advisories. QSB-108 came with XSA-471 and QSB-123 with XSA-525 the same day, QSB-112 the day after XSA-488, and QSB-107 three days after XSA-469.
++Qubes's bulletins came out within three days of the Xen advisories.
 +
-+Two design properties help as well. Qubes doesn't deduplicate memory between qubes, so the cache attacks that need shared pages don't apply across qubes. Only the variants that need no sharing do. And since XSA-351 qubes can't read power counters, nor performance counters by default.
++Qubes doesn't deduplicate memory between qubes, so the cache attacks that need shared pages don't apply across qubes. Only the variants that need no sharing do. And since XSA-351 qubes can't read power counters, nor performance counters by default.
 +
-+Against the public record of cross-domain CPU attacks on Xen, this set blocks every attack that was shown, on a CPU that still receives microcode. The residual risk:
++The remaining risks are:
 +
 +- CPUs past their vendor's microcode support. [QSB-107][qsb107] notes that Intel assesses whether a bug affects a model only while that model still receives microcode. It adds that researchers saw Branch Privilege Injection as far back as 7th gen Core. [QSB-108][qsb108] notes that AMD's server microcode came later than the client one. [QSB-117][qsb117] notes a withdrawn Meteor Lake update.
 +- Channels no vendor mitigates: shared caches, interconnects, clock and power. Their practical use in public was against crypto code that leaked through its memory accesses, which the libraries fixed, or through its power draw, which Hertzbleed showed classic constant-time code doesn't rule out. Against other software they show activity.
@@ -119,11 +119,42 @@ index 0000000..b485f46
 +| Cache flush on every context switch | would remove cache residue between time-sliced qubes | cross-core channels | no such Xen option; cost unmeasured | not available |
 +| Fixed CPU frequency or boost off | closed the clock channel in one test | throttling at power limits | loss of turbo, called very significant by the Hertzbleed authors; power unmeasured | `xenpm set-cpufreq-cppc desired:N` |
 +| Hardware choice | a CPU still in microcode support; expect "not affected" lists to change; hybrid parts share L2 per cluster and some have no SMT; AMD parts switch FPU lazily in R4.3 | future bugs | none at run time | guidance only |
-+| Constant-time software in qubes | the fix every cache, clock and power paper points to | cooperative channels | none | up to the software |
++| Constant-time software in qubes | the fix the cache papers point to; for clock and power, the vendors' guidance for crypto developers, since Hertzbleed showed constant-time code alone isn't enough | cooperative channels | none | up to the software |
++
++## Live check on a bare-metal Qubes host
++
++Read-only checks ran on one bare-metal Qubes OS 4.3.2 host on 16 December 2026 at 17:12 UTC.
++
++| Item | Value |
++|---|---|
++| CPU | Intel Xeon E-2386G, 6 cores, `threads_per_core : 1` |
++| Xen | `xen-hypervisor-4.19.6-7` |
++| Microcode | revision `0x66`, from `microcode_ctl-2.1.20261110-58.qubes1` |
++| Kernel (dom0 and qube) | `6.18.66-2.qubes.fc41` |
++| Command line | `smt=off ucode=scan` from the installer; `ept=exec-sp spec-ctrl=unpriv-mmio` built in |
++| KSM in dom0 | off |
++| Boot id | `7824a2b8-eb42-41a8-83e8-a7c58072aefd` |
++
++Xen's own summary at boot:
++
++```text
++(XEN) Speculative mitigation facilities:
++(XEN)   Hardware hints: RDCL_NO EIBRS SKIP_L1DFL MDS_NO SBDR_SSDP_NO FB_CLEAR RFDS_NO
++(XEN)   Hardware features: IBPB IBRS STIBP SSBD PSFD L1D_FLUSH MD_CLEAR GDS_CTRL
++(XEN)   Xen settings: BTI-Thunk: JMP, BHB-Seq: SHORT, SPEC_CTRL: IBRS+ STIBP+ SSBD- PSFD-, Other: IBPB-ctxt VERW BRANCH_HARDEN
++(XEN)   Support for HVM VMs: MSR_SPEC_CTRL MSR_VIRT_SPEC_CTRL RSB EAGER_FPU BHB-entry
++(XEN)   Support for PV VMs: MSR_SPEC_CTRL EAGER_FPU BHB-entry
++(XEN)   PV L1TF shadowing: Dom0 disabled, DomU disabled
++```
++
++SMT is off, and eager FPU switching is on for HVM and PV guests, because this is an Intel Core part where Xen defaults to eager. The context-switch IBPB, VERW scrubbing and branch hardening are on. Lock hardening is absent. The hardware reports itself not affected by MDS, RFDS, Meltdown and the MMIO stale-data bugs, and the GDS control is present.
++
++The kernel vulnerability files were identical in dom0 and a running PVH qube. They report `Not affected` for gather_data_sampling, l1tf, mds, meltdown, reg_file_data_sampling, spec_rstack_overflow, srbds, tsa, tsx_async_abort and vmscape. They report mitigations for retbleed, mmio_stale_data, indirect_target_selection and spectre_v2. The qube sees what dom0 sees because Xen passes it the same CPUID bits.
++
++This host can't show the lazy FPU case, which needs AMD or one of the Atom and Knights parts Xen lists. It has no E-core clusters. It ran no `lock-harden` test.
 +
 +## Not covered
 +
-+- Live checks on a bare-metal Qubes host. The plan was to read the boot lines of Xen on speculative mitigations, the Xen build and command line, the kernel vulnerability files in dom0 and in a qube, the CPU flags, the boot id and whether KSM is on. The hosts were unreachable on 16 December 2026.
 +- AMD hardware measurements for the lazy FPU item, and any measurement on a hybrid Intel CPU.
 +- The cost of `lock-harden`, of cache flushing on context switch, or of a fixed frequency in Xen. None has a published number.
 +- Attacks on a qube's own kernel from its own processes, and attacks through passed-through devices. This review is about leaks between qubes through the CPU.
@@ -175,6 +206,6 @@ index 0000000..b485f46
 +[hertz-amd]: https://www.amd.com/en/resources/product-security/bulletin/amd-sb-1038.html
 +[collide]: https://collidepower.com/
 +
-+Models used: review of the public record and this page by Claude Fable 5.1.
++Models used: review of the public record, the live check and this page by Claude Fable 5.1. Cut review of the page by GPT 6.3 Astra.
 +
 +Written with AI assistance.

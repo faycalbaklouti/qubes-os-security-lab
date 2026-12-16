@@ -138,3 +138,12 @@ the proof README are updated. Style checks: commit messages 0 failures (the `fir
 |---|---|
 | firewall.py change written again, commit messages adjusted, CI, builds, live run, records | Claude Opus 5.5 (this session) |
 | shape review | GPT 6.3 Astra |
+
+
+## 16 Dec: reply to DemiMarie on #712 (revocation question)
+
+| PR | decision | code | proof | queue item |
+|---|---|---|---|---|
+| #712 | no revocation: adds no protection beyond deleting the key (ownertrust cleared; re-imported copy untrusted and refused by pacman; revocation can't apply to a deleted key) | unchanged | PR-712/revocation/reimport-run3.txt, proof page section "If the published key comes back" (republish needed) | RESUBMIT-V3-core-agent-linux-712-reply-demi (comment) |
+
+Models: sources, container check, decision, facts, proof section: Claude Opus 5.5. Reply text: Claude Fable 5.1 (prose_writer). Cut and reader round: GPT 6.3 Astra. style-check: reply 0 FAIL 0 WARN; proof README 0 FAIL, 3 WARN all on the per-step model line, which the rules place on the proof page.

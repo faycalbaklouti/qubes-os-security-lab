@@ -4,6 +4,9 @@ Below are a draft and the fact sheet it was written from. Make the draft shorter
 - fact sheet or context: /srv/lanes/council/FINDINGS-FORUM-GUIDES-A2/round-1/inputs/SUMMARY.md
 - fact sheet or context: /srv/lanes/council/FINDINGS-FORUM-GUIDES-A2/round-1/inputs/findings.json
 - fact sheet or context: /srv/lanes/council/FINDINGS-FORUM-GUIDES-A2/round-1/inputs/covered-clean.md
+- fact sheet or context: /srv/lanes/council/FINDINGS-FORUM-GUIDES-A2/round-1/inputs/report-01.md
+- fact sheet or context: /srv/lanes/council/FINDINGS-FORUM-GUIDES-A2/round-1/inputs/report-02.md
+- fact sheet or context: /srv/lanes/council/FINDINGS-FORUM-GUIDES-A2/round-1/inputs/report-03.md
 
 Return a list of edits, one per line:
 DELETE "<exact text from the draft>" because <reason>

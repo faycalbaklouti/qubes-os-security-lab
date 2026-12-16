@@ -92,3 +92,39 @@ style-check: shape 0/0, commit-msg 0/0, reply 0 failures and 2 W11 warnings (ide
 Models: .rules change, FACTS-save.md, scratch check, CI, queue items: Claude Opus 5.5. Fix and test commits otherwise from Claude Fable 5.2 (14 Dec). Reply text: Claude Fable 5.1 (prose_writer.py). Shape and cut reviews: GPT 6.3 Astra.
 The #1029 reply to ben (RESUBMIT-V3-core-admin-PR-1029-reply-ben) was already queued by the previous run and is unchanged.
 No VMs or labs were started in this run.
+
+
+## Resume 16 Dec 17:08-17:45 UTC: the two pre-judge holds, after the lab-host outage
+
+Lane model this run: Claude Fable 5.1 (`anthropic/claude-fable-5-1`, chosen by the writer gate at 17:08Z; the session moved to `ai-gateway-anthropic/claude-fable-5-1`, the same model on another route, after a provider failure at about 17:14Z). No Gemini or GPT answered any step of this run. Skills: qubes-description-quality (D6 row 12 and `tools/style-check`) read at 17:22Z; no repository file was edited and no prose for the writer was produced, so no repository guide was needed.
+
+What the outage did. From about 15:20Z to 16:54Z no AWS host answered from aws2 (`PENDING-AWS.md`). The lab host came back with this lane dir and the queue restored from a backup (every file dated 16:54Z): the council rounds of 15:02-15:08Z had survived, but the restore dropped every `.bundle`, `.log`, `.raw`, `.pcap`, `.png` and `.sha256` under the lane dir, among them the bundle of the open item `RESUBMIT-V3-core-admin-PR-1000-rules` and the 1036 proof logs. Put back from the copies on aws2: the rules bundle (sha256 `7e61f987db1d...` as the item records; head 9c1a42fd, tree 4a031e18, parent 99466c34 checked by fetching it into the lane's checkout), the five bundles of the done items (each sha256 equal to its item's `bundle_sha256`), and the proof-folder logs and captures (`rsync --ignore-existing` from the aws2 mirror, nothing newer overwritten). After that, no open item in the whole queue lacks a planned file (read-only check over `items/`, 17:38Z). `RESUBMIT-ATTRIB/attribution.json` is also gone from the lab host after the restore; only `attribution-v1.json` (which has no finding or patch model for #1000) and `DEEP-ATTRIB.md` remain, and the latter names the same models as the entry quoted in `PR-1000/rules-attrib/CONTEXT-attrib-r3.md` section 3.
+
+### Hold of 14:32Z on RESUBMIT-V3-core-admin-PR-1000-rules: answered
+
+| point of the hold | done |
+|---|---|
+| models record from attribution.json | 15 keys, one per step, from the attribution entry for this PR (`PR-1000/rules-attrib/models1000.json`): finding Gemini 4 Carbon; verification Kimi K3 and Claude Opus 5.5; replaced first commit Claude Opus 5.5 and Gemini 4 Carbon; replaced first PR text Gemini 4 Carbon, edited by Claude Opus 5.5; patch Claude Fable 5.2 with the `.rules` line by Claude Opus 5.5; text Claude Fable 5.1 with the cut-only round by GPT 6.3 Astra; reviews GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5; live test Claude Opus 5.5 and Claude Fable 5.2 |
+| let models_step.py republish the page | the item's `proof` points at `proof-for-publish/QubesOS__qubes-core-admin__1000-r3/` with `proof_author_lane` set, so proof_step.py republishes the folder once this STATUS reads `done` and models_step.py appends the per-step table; the page itself has no model line (plan decision 3). The page says the 14 Dec live test ran the earlier form of commit 1 and that the shipped form decides the same way by `Firewall.__eq__`, gives the shipped tree 4a031e18, and carries the revision's `commits.patch` and `ci.md` plus `merge-tests.txt`. `style-check --kind issue`: 0 failures, 0 warnings |
+| re-point the body's proof link | the permalink became `PROOF_URL` (once); the pipeline fills it |
+| no other change, same tree | code, commits, tree 4a031e18 and title unchanged. One sentence changed beyond the link: the closing disclosure now names the models, because style-check's rule of 16 Dec (D6 row 12, in the tool since 16:19Z) FAILs a PR body whose last sentence names none, and nothing goes out with a FAIL. The sentence is the lane's own, from the models record (the brief: "one sentence that you add from your records, never the writer"); `PR-1000/rules-attrib/PLAN.md` decision 4 records the options. `style-check --kind pr-body`: 0 failures, 3 warnings, one sentence each below |
+
+The council for the plan (`COUNCIL/RESUBMIT-V3-core-admin-PR-1000-attrib`, critic GPT 6.3 Astra) ran its three rounds before the outage; round 3 blocks on points that need the orchestrator (a live re-run of the revised package, body changes beyond the link), recorded in the item's notes and in `PR-1000/rules-attrib/RESPONSES-round3.md`. No fourth round was run. The item file (17:20Z) is newer than its hold verdict (16:54Z), so the pipeline judges it again.
+
+WARNs on the body: W12, two possessives in the cause paragraph, and S6, the semicolon in the migration sentence, are in the text the 06:30Z verdict accepted and stay as posted; S6 long_sentence on the disclosure, which the rule requires to be one sentence and which names every model the record has.
+
+### Hold of 14:12Z on RESUBMIT-V3-core-admin-PR-1029-reply-ben: superseded, not requeued
+
+The orchestrator held the item again at 17:01Z for a different reason: marmarek's comment of 15:27Z insists on the proper libxl and stubdomain fix, and the proper-fix brief rewrites this reply. The two inline replies the first hold asked for were posted at 14:53Z (`#discussion_r4947856162` on `net.py:622`, `#discussion_r4947852989` on `app.py:2052`; done records restored from ACTIONS.md). ben-grande answered both at 15:00Z and 15:13Z with new requests (the commit message should say PV drivers unplug the card at boot; integration tests for a plain and a Windows HVM; move `detach_network()` to `property-set:netvm`), and marmarek's comment answers our channel question (upstream preferred, a parallel qubes-vmm-xen PR is fine). All three are in `TRACKER-NOTES.md` with what they imply, for the proper-fix lane; nothing of that work was started here.
+
+### The other PRs
+
+ben-grande's review of #1015 (13:39Z) has two observations ("Looks alright." on `dispvm.py:627`; the empty-rule test works "because the default is not empty" on `tests/vm/dispvm.py:1196`) and no question or request, so no reply is owed. #1032 and #1036 have no comment by a person. The items of #1000, #1015, #1029, #1032 and #1036 are done (pushed 07:26-08:16Z); `RESUBMIT-V3-core-admin-PR-1000-rules-reply` waits on the rules revision.
+
+### VMs
+
+None started in this run. The only lab of this lane, `lab-rv3ca` on e2e1, was removed at 04:37:27Z (`proof-for-publish/QubesOS__qubes-core-admin__1036-r3/logs/remove-lab-rv3ca.log`: qemu stopped, `/srv/e2e/lab-rv3ca` removed, `ls /srv/e2e` without it). e2e1 did not answer ssh from aws2 at 17:30Z (connection timed out, like aws3 and aws4 earlier today), so the list could not be read again.
+
+### Models used in this run
+
+Survey, record checks, bundle verification, the models record, the proof-folder update, the PLAN addendum, the disclosure sentence and this summary: Claude Fable 5.1. Nothing else was written; no council or prose_writer run was started.

@@ -7,7 +7,7 @@ Scope and limits:
 - Defensive review only. Each attack is named with its published references and what it needed and showed; no attack mechanics or steps.
 - The claim bar applies. "Shown" means a published demonstration by named researchers on a named setup. "Theoretical" means nobody has published a demonstration. Nothing here states impact beyond what the source shows.
 - Qubes OS defaults as read in this lane: `qubes-anaconda` sets `smt=off ucode=scan` on the Xen command line (`qubesos.conf:56`) and `qubes-vmm-xen`'s `xen.spec.in` adds `smt=off` on upgrade (lines 781-795); the Qubes Xen build has `CONFIG_CMDLINE="ept=exec-sp spec-ctrl=unpriv-mmio"`, `CONFIG_SPECULATIVE_HARDEN_LOCK=y`, no shadow paging, credit2 by default, and patch `1016-cpufreq-enable-HWP-by-default.patch`. Xen in R4.3 is 4.19.6 (4.19.6-9 on `release4.3` as of 16 Dec, carrying XSA-537/538/552).
-- Live checks on bare-metal Qubes hosts: pending. `perf3bm`, `perf2bm` and the lab host all timed out at 16:45 UTC on 16 Dec (see part 3).
+- Live checks on a bare-metal Qubes host: done at 17:12 UTC on 16 Dec on `perf3bm` (read-only; part 3). The hosts had timed out until 16:45 UTC.
 
 The four areas come from the issue body: (1) lazy FPU switching, (2) the shared L2 of E-core clusters on hybrid Intel CPUs, (3) lock hardening (XSA-453), (4) the CPU clock (HWP) channel.
 
@@ -119,15 +119,37 @@ Counting x86 speculative and side-channel XSAs with a new hardware bug: 2023: XS
 
 Pattern: new bugs arrive two to four times a year, mostly in AMD scheduler and register structures (TSA, FP divider, opcode cache, Zenbleed) and Intel branch predictors (BHI, ITS, BPRC) and firmware; they are fixed by microcode plus small Xen changes, and `smt=off` keeps reducing their reach. Vendor "not affected" statements get revised (XSA-525). None of the 2023-2026 bugs needed any of the four options in #11369 to be mitigated.
 
-## Part 3: live checks (pending)
+## Part 3: live checks on a bare-metal Qubes host
 
-The bare-metal hosts and the lab host did not answer during this lane (`ssh -n perf3bm true`, `perf2bm`, `aws`: connection timed out at 16:45 UTC on 16 Dec). When one answers, run read-only:
+Run read-only over ssh on `perf3bm` (Qubes OS 4.3.2, bare metal, KSM off) at 17:12 UTC on 16 Dec 2026, after the hosts came back; no package was changed. The session log of this lane holds the full output.
 
-- dom0: `xl dmesg | grep -iE 'speculative|mitigat|SMT|Hardware (features|hints)|Xen settings|Support for'`, `xl info | grep -E 'xen_version|xen_commandline|nr_cpus|threads_per_core|cores_per_socket'`, `cat /sys/devices/system/cpu/vulnerabilities/*`, `grep -m1 -E 'model name|microcode' /proc/cpuinfo`, `cat /proc/sys/kernel/random/boot_id`, `cat /sys/kernel/mm/ksm/run` (expect 0 or absent in dom0)
-- one qube: `cat /sys/devices/system/cpu/vulnerabilities/*`, `grep -o -w -E 'avx2|avx512f|hle|rtm|md_clear|ibpb|stibp|ssbd' /proc/cpuinfo | sort -u`
-- record `boot_id`, the Xen package version (`rpm -q xen-hypervisor`), the microcode revision and whether KSM is on.
+- `boot_id` `7824a2b8-eb42-41a8-83e8-a7c58072aefd`; `uptime` 1 day 12:57; `/sys/kernel/mm/ksm/run` = `0` (KSM off in dom0).
+- CPU: `Intel(R) Xeon(R) E-2386G CPU @ 3.50GHz` (Rocket Lake, family 6), microcode `0x66` (`BSP microcode revision: 0x00000066`); `microcode_ctl-2.1.20261110-58.qubes1.fc41`, `amd-ucode-firmware-20261124-1.fc41`.
+- Xen: `xen-hypervisor-4.19.6-7.fc41` installed (the `release4.3` branch is at 4.19.6-9, so this host is two builds behind); `xl info`: `nr_cpus : 6`, `cores_per_socket : 6`, `threads_per_core : 1`; `xen_commandline : placeholder console=com1,vga com1=115200,8n1 dom0_mem=min:1024M dom0_mem=max:4096M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096 no-real-mode edd=off`; `Built-in command line: ept=exec-sp spec-ctrl=unpriv-mmio`.
+- `xl dmesg`, speculative mitigation summary, verbatim:
 
-Expected from earlier records (EXP-U57 lanes, Xeon E-2386G): the "Other:" line of Xen's speculative mitigation summary showed `IBPB-ctxt VERW BRANCH_HARDEN`, SMT disabled, eager FPU on.
+```
+(XEN) Speculative mitigation facilities:
+(XEN)   Hardware hints: RDCL_NO EIBRS SKIP_L1DFL MDS_NO SBDR_SSDP_NO FB_CLEAR RFDS_NO
+(XEN)   Hardware features: IBPB IBRS STIBP SSBD PSFD L1D_FLUSH MD_CLEAR GDS_CTRL
+(XEN)   Xen settings: BTI-Thunk: JMP, BHB-Seq: SHORT, SPEC_CTRL: IBRS+ STIBP+ SSBD- PSFD-, Other: IBPB-ctxt VERW BRANCH_HARDEN
+(XEN)   Support for HVM VMs: MSR_SPEC_CTRL MSR_VIRT_SPEC_CTRL RSB EAGER_FPU BHB-entry
+(XEN)   Support for PV VMs: MSR_SPEC_CTRL EAGER_FPU BHB-entry
+(XEN)   PV L1TF shadowing: Dom0 disabled, DomU disabled
+```
+
+- dom0 `/sys/devices/system/cpu/vulnerabilities/*` (kernel `6.18.66-2.qubes.fc41.x86_64`): `Not affected` for gather_data_sampling, ghostwrite, itlb_multihit, l1tf, mds, meltdown, old_microcode, reg_file_data_sampling, spec_rstack_overflow, srbds, tsa, tsx_async_abort, vmscape; `indirect_target_selection: Mitigation: Aligned branch/return thunks`; `mmio_stale_data: Mitigation: Clear CPU buffers; SMT Host state unknown`; `retbleed: Mitigation: Enhanced IBRS`; `spec_store_bypass: Mitigation: Speculative Store Bypass disabled via prctl`; `spectre_v1: Mitigation: usercopy/swapgs barriers and __user pointer sanitization`; `spectre_v2: Mitigation: Enhanced / Automatic IBRS; IBPB: conditional; PBRSB-eIBRS: SW sequence; BHI: SW loop, KVM: SW loop`.
+- One running qube, `e2e-rcaw-mgmt` (PVH, 2 vCPUs, kernel `6.18.66-2.qubes.fc41.x86_64`): the same 19 vulnerability lines, word for word; CPU flags include `arch_capabilities flush_l1d ht ibpb ibrs_enhanced md_clear smap smep ssbd stibp` (`ht` is still advertised in CPUID although `threads_per_core` is 1).
+
+What this shows against part 1 and part 2:
+
+- SMT is off (`threads_per_core : 1`, `smt=off` on the command line), microcode is loaded by Xen at boot (`ucode=scan`), and the Qubes build's `spec-ctrl=unpriv-mmio` is in the built-in command line, as read from the packaging.
+- Eager FPU switching is on for both HVM and PV guests (`EAGER_FPU` in both "Support for" lines): this is an Intel family 6 Core part, where Xen already defaults to eager. The lazy case of area 1 cannot be observed on this host; it needs AMD or one of the listed Atom and Knights parts.
+- The "Other:" line is `IBPB-ctxt VERW BRANCH_HARDEN`: IBPB on context switch, VERW scrubbing and branch hardening are on; `LOCK_HARDEN` is absent, which is the area 3 default as documented. `BHB-Seq: SHORT` and `BHB-entry` for guests show the XSA-456 mitigation; `SSBD-` and `PSFD-` show the guest-left settings.
+- The hardware hints (`MDS_NO`, `RFDS_NO`, `RDCL_NO`, `SBDR_SSDP_NO`, `FB_CLEAR`) and `GDS_CTRL` match an Intel part with current microcode: MDS, RFDS, Meltdown and the MMIO stale-data bugs are reported as not affected or mitigated, and the GDS control exists for `gds-mit`. The dom0 and qube kernels add their own VERW (`Clear CPU buffers`) and eIBRS-based mitigations on top.
+- The qube sees the same vulnerability state as dom0 because Xen passes the same CPUID and `ARCH_CAPABILITIES` bits to it.
+
+Not observable here: no hybrid CPU (area 2), no AMD part (area 1 lazy default), no `lock-harden` run (area 3, and the brief allowed read-only commands only).
 
 ## Sources
 

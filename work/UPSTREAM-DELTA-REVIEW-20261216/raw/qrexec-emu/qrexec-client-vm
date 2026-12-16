@@ -1,0 +1,80 @@
+#!/usr/bin/python3
+# Lane harness (UPSTREAM-DELTA-REVIEW-20261216): stands in for qrexec-client-vm
+# inside one container that plays both the builder qube and its disposable.
+# Only the transport is emulated. The data path is the real one: the real
+# qubesbuilder.FileCopyIn/FileCopyOut RPC scripts, the real qfile-agent and the
+# real qfile-unpacker from the Qubes 4.3 packages, connected both ways as qrexec
+# connects them (the unpacker's result header flows back to the agent).
+# Admin calls are logged to /tmp/qrexec-emu.log so a test can see whether the
+# disposable was cleaned up.
+import os
+import shutil
+import subprocess
+import sys
+
+LOG = "/tmp/qrexec-emu.log"
+RPC_DIR = "/usr/local/etc/qubes-rpc"
+
+
+def log(line):
+    with open(LOG, "a") as f:
+        f.write(line + "\n")
+
+
+def connect(local_cmd, remote_cmd):
+    l2r_r, l2r_w = os.pipe()
+    r2l_r, r2l_w = os.pipe()
+    local = subprocess.Popen(local_cmd, stdin=r2l_r, stdout=l2r_w)
+    remote = subprocess.Popen(remote_cmd, stdin=l2r_r, stdout=r2l_w)
+    for fd in (l2r_r, l2r_w, r2l_r, r2l_w):
+        os.close(fd)
+    local_rc = local.wait()
+    remote_rc = remote.wait()
+    log(f"  local rc={local_rc} remote rc={remote_rc}")
+    return local_rc
+
+
+def main():
+    args = sys.argv[1:]
+    if "--" in args:
+        i = args.index("--")
+        args = args[i + 1 :]
+    vm, service, *sargs = args
+    log(f"{vm} {service} {' '.join(sargs)}")
+    out = sys.stdout.buffer
+
+    if service == "admin.vm.CreateDisposable":
+        for path in ("/builder", "/home/user/QubesIncoming"):
+            shutil.rmtree(path, ignore_errors=True)
+        for name in ("qubesbuilder.FileCopyIn", "qubesbuilder.FileCopyOut"):
+            try:
+                os.remove(f"{RPC_DIR}/{name}")
+            except FileNotFoundError:
+                pass
+        out.write(b"0\x00disp7777")
+        return 0
+    if service in ("admin.vm.Start", "admin.vm.Kill", "admin.vm.Remove"):
+        out.write(b"0\x00")
+        return 0
+    if service == "admin.vm.CurrentState":
+        out.write(b"0\x00power_state=Running")
+        return 0
+    if service == "qubes.Filecopy":
+        incoming = f"/home/user/QubesIncoming/{os.uname().nodename}"
+        os.makedirs(incoming, exist_ok=True)
+        return connect(
+            sargs,
+            ["/usr/lib/qubes/qfile-unpacker", str(os.getuid()), incoming],
+        )
+    if service.startswith("qubesbuilder.FileCopyIn+"):
+        arg = service.split("+", 1)[1]
+        return connect(sargs, [f"{RPC_DIR}/qubesbuilder.FileCopyIn", arg])
+    if service.startswith("qubesbuilder.FileCopyOut+"):
+        arg = service.split("+", 1)[1]
+        return connect(sargs, [f"{RPC_DIR}/qubesbuilder.FileCopyOut", arg])
+    print(f"qrexec-emu: unknown service {service}", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

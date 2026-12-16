@@ -33,3 +33,43 @@ Input to the round: `out/comment.pre-council.md` (the writer's text after three 
 ## Trailer
 
 The disclosure trailer names the models that did each step: review and comment by Claude Fable 5.1 (the lane's session model and the writer model recorded by prose_writer.py in `/srv/prose-writer/XEN-11369-REVIEW-comment/MODEL.txt`), cut review by GPT 6.3 Astra (council record).
+
+
+# Page (docs/audits/xen-cpu-mitigations-review-2026-12-16.md), council XEN-11369-REVIEW round 1
+
+Kind prose, author anthropic/claude-fable-5-1, critic and reader GPT 6.3 Astra (openai/gpt-6.3-astra), record /srv/lanes/council/XEN-11369-REVIEW/round-1 and aws:/srv/qubes-lab/runs/completion-20261212/COUNCIL/XEN-11369-REVIEW/round-1. RESULT: clean (0 open reader points). The input was the page after the live-check section was added (17:1x UTC).
+
+## Cuts (20 applied by the critic; fate of each)
+
+1. DELETE "The residual risk sits elsewhere." Taken.
+2. REPLACE the status-room questions with one sentence. Taken, then deleted with cut 3's neighbour (reader answer 6 would skim it); the page no longer explains the status-room origin, which the comment and the lane record do.
+3. REPLACE "adds no new measurement, only one read-only check ..." with "cites each attack's requirements and results, omits attack steps and adds no new measurements". Taken; the live check is a configuration read, not a measurement, and has its own section.
+4. DELETE "For each area this review collected ...". Taken.
+5. REPLACE "Each attack was then judged ... Those are" with "The review compared each attack with Qubes OS defaults:". Taken, then split into two sentences for the style-check (S6 long sentence).
+6. REPLACE the "sources were read, not run" sentences with "The review also covered ... No attacks were run." Taken in part: "No attacks were run" replaced by "The sources were read, not run: <list>" in one sentence, because the methods list is the reader's only way to see what was and wasn't consulted (claim bar); the critic's "also covered" had lost its antecedent after cut 4.
+7. DELETE "So on the hardware where the content leak was shown, Qubes OS has switched eagerly since 2018." Taken: the previous sentence already says Qubes shipped it in QSB-041.
+8. REPLACE the activity-signal sentences with "With lazy switching forced on an Intel Xeon, the issue measured only whether the previous qube on that core used AVX registers. It didn't test AMD." Taken.
+9. REPLACE "... and one search found none." with the shorter sentence. Taken; NOTES.md keeps the "one search" caveat.
+10. DELETE "Cache attacks between VMs on Xen were shown in 2012." Taken (the next sentence carries the fact with its reference).
+11. REPLACE "The E-core cluster L2 is a smaller and faster shared level ..." with "Four E-cores share a smaller, faster L2 with the same kind of risk." Taken.
+12. REPLACE the CPU-pools sentence with "To keep selected qubes on separate clusters, use Xen CPU pools or pinning manually with `xl`." Taken; "supported" stays in the options table.
+13. REPLACE "The 5 bit/s channel in the issue is a cooperative covert channel" with "The issue measured a 5 bit/s covert channel between two cooperating qubes." Taken.
+14. REPLACE "The paper's point is that code written to be constant-time can still leak this way." with "The paper shows that even constant-time code can leak this way." Taken.
+15. REPLACE heading "What Qubes OS already does, and how much of it works" with "What Qubes OS blocks and what remains". Taken.
+16. DELETE "Two design properties help as well." Taken.
+17. REPLACE "Against the public record ... The residual risk:" with "The remaining risks are:". Taken; the claim lives in the lead, now scoped (reader point 1).
+18. REPLACE the live-check opening with "Read-only checks ran on one bare-metal Qubes OS 4.3.2 host on 16 December 2026 at 17:12 UTC." Taken.
+19. REPLACE "The kernel's vulnerability files read the same ... line for line." with "The kernel vulnerability files were identical in dom0 and a running PVH qube." Taken.
+20. REPLACE "They report a mitigation in place for" with "They report mitigations for". Taken.
+
+## Reader (answers 5 and 6)
+
+- 5a, what supports "blocks every cross-domain CPU attack in the public Xen record" given the cache attacks: the lead now says "every cross-domain CPU attack that has a Xen security advisory, on a CPU that still receives microcode. The cache and clock channels, which have no advisory and no vendor fix, remain." That is what REVIEW.md part 2 shows (XSA-254 to XSA-552 read; the 2012 to 2015 cache papers have no XSA).
+- 5b, constant-time software as "the fix" for clock and power attacks contradicts the Hertzbleed section: the options row now reads "the fix the cache papers point to; for clock and power, the vendors' guidance for crypto developers, since Hertzbleed showed constant-time code alone isn't enough".
+- 5c, evidence for eager switching on AMD: the lead now says Linux adopted eager mode in 2016 on every x86 CPU, AMD included, and that the cost on AMD, where the Qubes default would change, is unmeasured. No AMD measurement exists; the page doesn't claim one.
+- 6, sentences the reader would skim: the status-room sentence, the "also covered" sentence and "No attacks were run" are gone or merged (see cuts 2 and 6); the detailed bulletin-timing sentence is gone (the three-day sentence stays, the per-bulletin dates are in REVIEW.md); "This confirms the defaults as read from the packaging. SMT is off." merged into the next sentence. Kept: the 2014 to 2015 citation sentence (the brief says keep every reference) and the 2023 to 2026 list of bugs (it is the evidence for "two to four a year").
+- 7, no Testing and verification fold: the page is a docs page, not a PR; the "Live check" and "Not covered" sections carry that role, as the reader found.
+
+## After the round
+
+Edits after the cut text, all by Claude Fable 5.1: the seven replacements above (lead scope, AMD sentence, constant-time row, three skim deletions, one merge), the leading-space cleanup the cut left, one sentence split for the style-check. Final style-check: 0 failures, 6 warnings (citation parentheticals and two enumerations at lines 24, 52, 62, 68, 85, unchanged in kind from before the round). render_md.py --check against tracker main 1229df2: 0 errors, 0 warnings. The final bytes differ from the round-1 cut text by these edits; a judge who wants the council to see the final bytes can run round 2.

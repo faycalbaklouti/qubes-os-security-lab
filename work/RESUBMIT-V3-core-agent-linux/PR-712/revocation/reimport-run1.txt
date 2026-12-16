@@ -1,0 +1,49 @@
+warning: database file for 'core' does not exist (use '-Sy' to download)
+warning: database file for 'extra' does not exist (use '-Sy' to download)
+
+### environment: pacman 7.1.0.r9.g54d9411-4 gnupg 2.4.9-4 archlinux-keyring 20261204-1 
+
+### a template keyring as the builder makes it: master key generated on disk, then the ramfs over private-keys-v1.d
+  pacman-key --init and --populate archlinux: exit 0
+  master key, published with the template: 530405AA71741097C956DE701AA181CD4AC1DFCD
+
+### attacker side: a real package signed with the published key
+  pacman -Sw tzdata: exit 1
+ls: cannot access 'tzdata-*.pkg.tar.zst': No such file or directory
+gpg: /root/pkg/: read error: Is a directory
+  47:LocalFileSigLevel = Required
+
+### 1. before the repair
+  [before] published key in the keyring: yes; validity: u; ownertrust entry: 1
+  pacman -U (LocalFileSigLevel = Required) of a package signed with the published key: exit 1 (error: GPGME error: Is a directory error: '/root/pkg/': invalid or corrupted package (PGP signature) )
+  pacman-key --verify: exit 1 (gpg: Good signature from "Pacman Keyring Master Key <pacman@localhost>" [ultimate] ==> ERROR: The signature verification for /root/pkg/.sig failed. )
+
+### 2. the repair: post_upgrade of archlinux/PKGBUILD.install at the PR head
+  | Removed pacman master key 530405AA71741097C956DE701AA181CD4AC1DFCD: its secret part was on the root volume.
+  [after] published key in the keyring: no; validity: -; ownertrust entry: 0
+  pacman -U (LocalFileSigLevel = Required) of a package signed with the published key: exit 1 (error: could not open file /root/pkg/: Error reading fd 7 error: required key missing from keyring )
+  pacman-key --verify: exit 1 (gpg: Can't check signature: No public key ==> ERROR: The signature verification for /root/pkg/.sig failed. )
+
+### 3. a revocation certificate for the published key, imported after the repair
+  gpg --gen-revoke with the published secret key: exit 2
+  gpg --import of it into the repaired keyring: exit 2 (gpg: can't open '/root/rev.asc': No such file or directory gpg: Total number processed: 0 )
+
+### 4. the public key comes back (a keyserver, WKD or a user imports it)
+  pacman-key --add published.pub: exit 0
+  [after re-import] published key in the keyring: yes; validity: -; ownertrust entry: 0
+  pacman -U (LocalFileSigLevel = Required) of a package signed with the published key: exit 1 (error: GPGME error: Is a directory error: '/root/pkg/': invalid or corrupted package (PGP signature) )
+  pacman-key --verify: exit 1 (gpg: Good signature from "Pacman Keyring Master Key <pacman@localhost>" [unknown] ==> ERROR: The signature verification for /root/pkg/.sig failed. )
+
+### 5. pacman-key --populate (every keyring) after that
+  pacman-key --populate: exit 0
+  [after populate] published key in the keyring: yes; validity: -; ownertrust entry: 0
+  pacman -U (LocalFileSigLevel = Required) of a package signed with the published key: exit 1 (error: GPGME error: Is a directory error: '/root/pkg/': invalid or corrupted package (PGP signature) )
+  pacman-key --verify: exit 1 (gpg: Good signature from "Pacman Keyring Master Key <pacman@localhost>" [unknown] ==> ERROR: The signature verification for /root/pkg/.sig failed. )
+
+### 6. a new master key in this boot (pacman-key --init) after that
+  pacman-key --init: exit 0
+  [after init] published key in the keyring: yes; validity: -; ownertrust entry: 0
+  pacman -U (LocalFileSigLevel = Required) of a package signed with the published key: exit 1 (error: GPGME error: Is a directory error: '/root/pkg/': invalid or corrupted package (PGP signature) )
+  pacman-key --verify: exit 1 (gpg: Good signature from "Pacman Keyring Master Key <pacman@localhost>" [unknown] ==> ERROR: The signature verification for /root/pkg/.sig failed. )
+
+### end

@@ -45,3 +45,13 @@ ran 11 container cases on the R4.3 and R4.2 keyrings and the live arms on Qubes 
   is not handled. The first upgrade must run while the ramfs is mounted, as in every running template.
 - No R4.2 template ran live; its keyring ran in the container cases.
 - New images are fixed in the builder (QubesOS/qubes-builder-archlinux#83, ours, open); each PR stands on its own.
+
+
+## Revocation question (DemiMarie, 16 Dec 2026, issue comment 7776308040)
+
+"Should this also import a revocation for the published keys?" No code change: a revocation adds no protection
+beyond the PR. The repair deletes the key and gpg clears its ownertrust with it, so a copy that comes back later
+(keyserver, WKD, by hand) is untrusted and pacman refuses its signatures, also after `pacman-key --populate` and
+`--init`; gpg can't apply a revocation certificate to a deleted key, and a `-revoked` list only disables keys that
+are still in the keyring. Sources and the container run: FACTS-revocation.md and revocation/. Reply queued as
+RESUBMIT-V3-core-agent-linux-712-reply-demi (kind comment). Decided by Claude Opus 5.5.

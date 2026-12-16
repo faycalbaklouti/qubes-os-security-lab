@@ -1,0 +1,4 @@
+skills loaded: qubes-description-quality clear-human-communication qubes-code-quality(references only) 2026-12-16T14:15Z
+skills loaded: qubes-description-quality (D0, D6) clear-human-communication(from the earlier run's notes; this continuation edits two campaign-written sub-READMEs and one Files sentence only) 2026-12-16T17:13Z
+2026-12-16T17:13Z continuation after the lab host restore of 16:54Z: aws lane dir had only STATUS; local deliverables intact (docs.patch md5 ccda1a0a...); applied at base 56021dc0, git apply --check also passes on HEAD 2b00268b; sanity pass found 4 scrub misses (expu20, e2e--exp--u20 LVM names, e2e-qemu-fuzz glob, L3-e2e-ipc) and 3 style FAILs in the two campaign-written sub-READMEs of the F3 proof
+2026-12-16T17:22Z delivered again to /srv/qubes-lab/runs/completion-20261212/FINDINGS-FUZZ-R2-A2 (md5 docs.patch 115abce0...); local tracker clone deleted

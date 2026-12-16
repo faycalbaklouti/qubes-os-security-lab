@@ -130,3 +130,22 @@ Session 1 (`attempt-1/out.jsonl`): 233 assistant messages, all `claude-opus-5-5`
 ORCHESTRATOR-DECISIONS.md (03:33Z) and PRIORITY-11318/VERDICT.md: tag `[sec:mid]` for QubesOS/qubes-issues#11318 and #1000, and titles and leads must say "named disposables" (only those were shown to lose the rules in the firewall qube). The queued item RESUBMIT-V3-core-admin-PR-1000 was unclaimed; it was moved out of `items/` (kept as PR-1000/ITEM-before-priority-verdict.json). Then the title went to `[sec:mid]`, FACTS.md was corrected (tag, "named disposable" in the grounds and the first sentence, no claim about other disposables, the commit-split sentence marked X), and the proof README's lead now says "named disposable". `prose_writer.py` wrote the text again (Claude Fable 5.1); prose round 2 (GPT 6.3 Astra) was clean. One skipped sentence (the after-result, which the Testing fold has) was deleted, the disclosure added, and style-check gave 0 failures and 2 warnings (round-2 RESPONSES.md). The item went back into `items/` with the new title, body, council record and notes. Code, commits, tree and bundle are unchanged. The round-1 body is kept as PR-1000/body-before-priority-verdict.md.
 
 Transcript check, final: session 2 has 160 assistant messages by 04:50Z, all `claude-opus-5-5`.
+
+## Session 3 (resumed 2026-12-16T17:08Z, writer gate: Claude Fable 5.1)
+
+skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council, qubes-maintainer-review 2026-12-16T17:20Z (re-read before the Xen and stubdomain work below)
+Model: anthropic/claude-fable-5-1 (family.note 17:08:10Z).
+
+State found: the lab hosts aws3, aws4 and e2e1 and the nested labs still don't answer ssh from aws2 (connect timeouts at 17:11Z); perf3bm and perf2bm answer. No VM, build or job of this lane was running. The PR-1000 attribution step of 15:44Z (PENDING-AWS.md) had uploaded only round-3 RESPONSES.md before the outage.
+
+### PR-1000-rules hold, finished at 17:13Z
+Backups in PR-1000/rules-attrib/ (proof-before-attrib/, ITEM-before.json, body-before.md), the plan and the three council responses there (PLAN.md, RESPONSES-round1..3.md, CONTEXT-round3.md), the updated proof files copied into proof-for-publish/QubesOS__qubes-core-admin__1000-r3/ (README.md, ci.md, commits.patch, merge-tests.txt, arms.txt), and upd1000.py run: the item's models record has 15 keys from attribution.json, proof points at the lane folder, body.md has PROOF_URL once. Item file is newer than its hold. style-check --kind issue on the page: see below.
+
+INFO S3 agentless_passive: [low] line 66: "was not run" -> name the actor as subject: `qubesd removes the rule`
+INFO S3 agentless_passive: [low] line 67: "is removed" -> name the actor as subject: `qubesd removes the rule`
+INFO S3 agentless_passive: [low] line 67: "is removed" -> name the actor as subject: `qubesd removes the rule`
+result: 0 failures, 0 warnings
+
+## Session 16 Dec 17:08Z (after the lab-host outage): Claude Fable 5.1
+
+skills loaded: qubes-description-quality (D6, tools/style-check) 2026-12-16T17:22Z; no repository edit and no writer run in this session. Model: anthropic/claude-fable-5-1, then ai-gateway-anthropic/claude-fable-5-1 (same model, other route) after a provider failure at about 17:14Z. Work: the #1000-rules hold answered and the item re-touched (17:20Z); the #1029 reply left held by the orchestrator's 17:01Z decision; bundles and proof logs the 16:54Z restore dropped put back from the aws2 mirror with sha256 checks. Details in SUMMARY.md.

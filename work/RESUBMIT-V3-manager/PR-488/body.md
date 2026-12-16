@@ -6,7 +6,7 @@ The dialogs now escape the markup, so Qt shows the text as sent. Template descri
 
 On Qubes OS 4.3.2 (Qt 6.8.3), stand-in services in the UpdateVM and the backup qube sent text with `<img src="data:...">` to the official 4.3.25-1, to 4.3.25 rebuilt with the fix, and to the official package again. The official package drew the image in all six places and Qt's test SVG crashed the Template Manager; with the fix, all six showed the text as sent and the Template Manager kept running. The live build also escaped the template-list error box; this branch doesn't. All three runs showed plain text there. Normal use (the template list, an installed template, two templates from the real qubes-templates-itl repository, a backup, a verify-only restore, ordinary errors) looked the same with both packages, except the backup size in the restore summary and a description with "<", "&" and a second line, which only the fix shows as sent. The CI test commands pass (pylint 10.00/10) and the four new markup tests fail with the fix reverted; untested are the Template Manager in unit tests (CI lacks `qui`), the package built from main on a live system (it needs 4.4 packages), and running code in dom0.
 
-All screenshots and logs: PROOF_URL
+All screenshots and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/62b14d0542c8fa03ef28e7201910c03c4bb6ff3c/proofs/QubesOS__qubes-manager__488-v3/README.md
 
 Template description from the UpdateVM: official above, patched below:
 

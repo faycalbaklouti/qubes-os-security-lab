@@ -1,0 +1,47 @@
+warning: database file for 'core' does not exist (use '-Sy' to download)
+warning: database file for 'extra' does not exist (use '-Sy' to download)
+
+### environment: pacman 7.1.0.r9.g54d9411-4 gnupg 2.4.9-4 archlinux-keyring 20261204-1 
+
+### a template keyring as the builder makes it: master key generated on disk, then the ramfs over private-keys-v1.d
+  pacman-key --init and --populate archlinux: exit 0
+  master key, published with the template: DDC1D4624289CA735482CE72F00FF52661126B2C
+
+### attacker side: a real package signed with the published key
+  pacman -Sw tzdata: exit 0
+  47:LocalFileSigLevel = Required
+
+### 1. before the repair
+  [before] published key in the keyring: yes; validity: u; ownertrust entry: 1
+  pacman -U (LocalFileSigLevel = Required) of a package signed with the published key: exit 0 (installing tzdata... )
+  pacman-key --verify: exit 0 (gpg: Good signature from "Pacman Keyring Master Key <pacman@localhost>" [ultimate] )
+
+### 2. the repair: post_upgrade of archlinux/PKGBUILD.install at the PR head
+  | Removed pacman master key DDC1D4624289CA735482CE72F00FF52661126B2C: its secret part was on the root volume.
+  [after] published key in the keyring: no; validity: -; ownertrust entry: 0
+  pacman -U (LocalFileSigLevel = Required) of a package signed with the published key: exit 1 (error: required key missing from keyring error: '/root/pkg/tzdata-2026f-1-x86_64.pkg.tar.zst': unexpected error )
+  pacman-key --verify: exit 1 (gpg: Can't check signature: No public key ==> ERROR: The signature verification for /root/pkg/tzdata-2026f-1-x86_64.pkg.tar.zst.sig failed. )
+
+### 3. a revocation certificate for the published key, imported after the repair
+  revocation certificate gpg wrote when --init made the key: DDC1D4624289CA735482CE72F00FF52661126B2C.rev
+  gpg --import of it into the repaired keyring: exit 2 (gpg: key F00FF52661126B2C: no public key - can't apply revocation certificate gpg: Total number processed: 1 )
+
+### 4. the public key comes back (a keyserver, WKD or a user imports it)
+  pacman-key --add published.pub: exit 0
+  [after re-import] published key in the keyring: yes; validity: -; ownertrust entry: 0
+  pacman -U (LocalFileSigLevel = Required) of a package signed with the published key: exit 1 (error: '/root/pkg/tzdata-2026f-1-x86_64.pkg.tar.zst': invalid or corrupted package (PGP signature) )
+  pacman-key --verify: exit 0 (gpg: Good signature from "Pacman Keyring Master Key <pacman@localhost>" [unknown] )
+
+### 5. pacman-key --populate (every keyring) after that
+  pacman-key --populate: exit 0
+  [after populate] published key in the keyring: yes; validity: -; ownertrust entry: 0
+  pacman -U (LocalFileSigLevel = Required) of a package signed with the published key: exit 1 (error: '/root/pkg/tzdata-2026f-1-x86_64.pkg.tar.zst': invalid or corrupted package (PGP signature) )
+  pacman-key --verify: exit 0 (gpg: Good signature from "Pacman Keyring Master Key <pacman@localhost>" [unknown] )
+
+### 6. a new master key in this boot (pacman-key --init) after that
+  pacman-key --init: exit 0
+  [after init] published key in the keyring: yes; validity: -; ownertrust entry: 0
+  pacman -U (LocalFileSigLevel = Required) of a package signed with the published key: exit 1 (error: '/root/pkg/tzdata-2026f-1-x86_64.pkg.tar.zst': invalid or corrupted package (PGP signature) )
+  pacman-key --verify: exit 0 (gpg: Good signature from "Pacman Keyring Master Key <pacman@localhost>" [unknown] )
+
+### end

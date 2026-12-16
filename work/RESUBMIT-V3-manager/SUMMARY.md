@@ -71,3 +71,27 @@ These are reworks of our own open or closed PRs, so they are not new submissions
 
 - **#488 (held: visible text too long).** I cut the visible text again under `RESUBMIT-V3-manager-PR-488-body`. The plan round 2 critic (GPT 6.3 Astra) blocked on 5 points: 4 were fixed (lead with the consequence, a precise precondition, the test narration moved out of the lead, the live build's extra hunk named in the fold) and 1 was rejected (extra trace folds, which the "decisive lines only" standard doesn't allow; see round-2/RESPONSES.md). The round 3 prose round (cut-only plus a reader test) was clean and all 7 cuts were taken. One ground was restored after the cut ("Shown on Qubes OS 4.3.2:", which style-check needs for a sec item). The visible text went from 257 to 201 words with the same counter, and style-check gives 0 FAIL and 0 WARN. The code, tree 7373e724, the bundle and the title are unchanged. The item `RESUBMIT-V3-manager-PR-488` was updated in place (models, notes, body hash). It stays `pr-keep` and is never pushed. Asking marmarta to reopen it is the user's call. The council cap is reached for this text.
 - **#487.** It stays held after the granted shape round 4 (`PR-487/HOLD.md`). There is no new work and nothing is queued.
+
+
+## #488 reopen request (resume, 16 Dec 2026, 17:09-17:20 UTC, Claude Opus 5.5)
+
+The user asked to rewrite marmarta's closed PRs and then ask her to reopen them. #487 is handled by the separate lane RESUBMIT-V3-manager-487.
+
+| Item | Kind | Text | Council | style-check |
+|---|---|---|---|---|
+| RESUBMIT-V3-manager-PR-488-body | pr-body-edit, allow_closed | PR-488/body.md: prose-round-3 text; only the disclosure sentence (now names the models from the record) and PROOF_URL changed | RESUBMIT-V3-manager-PR-488-body rounds 1-3 (clean) | pr-body: 0 FAIL, 1 WARN |
+| RESUBMIT-V3-manager-PR-488-reopen-ask | comment, depends_on the body item | PR-488/reopen-ask.txt (94 words) | RESUBMIT-V3-manager-PR-488-reopen-ask round 1 (clean, 4 cuts taken) | reply: 0 FAIL, 0 WARN |
+
+- The bundle `qubes-manager-488-v3.bundle` was missing on the new aws host. I copied it from aws2 (sha256 ede7bb46...fc12e, the same as recorded) and checked it against base 55a87fe7. Head is f91a9e80, tree 7373e724, two commits (fix, then tests), unsigned, author and committer faycalbaklouti noreply, no trailers. `git format-patch` of it is byte-identical to PR-488/final.patch. It is `bundle_if_reopened` in the body item, and nothing is pushed while #488 is closed.
+- The proof folder `proof-for-publish/QubesOS__qubes-manager__488-v3/` now also has `final.patch` (both commits in one file), linked from its README next to `patches/`. `check-ignore` does not match it. The README was written by Claude Opus 5.5: every attempt of this lane ran only on claude-opus-5-5, checked in the transcripts. style-check --kind issue gives 0 FAIL and 0 WARN.
+- WARN answered: S6 long sentence on the body's disclosure line. The standard asks for exactly one `Written with AI assistance: ...` sentence that names the models that wrote and reviewed the code and the text, so it is not split. Tracker note 5 above no longer applies: style-check now accepts model names in that sentence (0 FAIL).
+- The writer's "about 200 words" was replaced by "two short paragraphs" because the two word counters disagree (201 against 262).
+- The held pr-keep item RESUBMIT-V3-manager-PR-488 is superseded by the body item.
+- Lab host note: /srv/qubes-lab/repos/qubes-manager does not exist on the new aws host. The bundle was checked against the aws2 checkout.
+
+### Models for this pass
+| Step | Model |
+|---|---|
+| Disclosure update, bundle and patch checks, fact sheet, queue items, proof README edit | Claude Opus 5.5 (this lane; the last replies after a route fallback came from ai-gateway-anthropic/claude-opus-5-5) |
+| Reopen comment text | Claude Fable 5.1 (prose_writer.py) |
+| Reopen comment review (cut and reader) | GPT 6.3 Astra (council round 1) |

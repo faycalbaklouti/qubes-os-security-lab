@@ -73,3 +73,16 @@ All four holds said body.md wasn't the last prose round's cut text. Following OR
 ## Cleanup
 
 No VM or qube of this lane is left: e2e-rv3dlm-tpl, -a and -b were removed at 07:37Z (SWAP.log END line, 0 left), official packages restored with rpm -V clean. The test RPM on perf2bm was removed afterwards; the run's scripts and logs stay in /root/e2e/RV3DLM365 and in the proof folder.
+
+
+## Resume of 16 Dec 17:09 UTC (Claude Opus 5.5)
+
+The four pre-judge holds (PR-363, 365, 366, 368) were already answered by the earlier attempt: each body.md was set to its last cut text, and all four were posted by resubmit_apply.py at 10:55-11:04 UTC (JUDGE-QUEUE/done/RESUBMIT-V3-desktop-linux-manager-PR-36{3,5,6,8}.md; new heads 3b77f21f, 8f33cf98, 810f446b, 106a39c9). The only difference between the lab body.md files and the cut texts is PROOF_URL replaced by the publisher's permalink. Nothing to requeue.
+
+| Item | Kind | Text | Council | Queue item |
+|---|---|---|---|---|
+| ben-grande's question on #366 (comment 7778275094) | comment | PR-366/reply-ben/reply.txt (cut text byte for byte) | RESUBMIT-V3-desktop-linux-manager-PR-366-reply-ben round 1: clean, RESPONSES.md written | JUDGE-QUEUE/items/RESUBMIT-V3-desktop-linux-manager-PR-366-reply-ben.json |
+
+Answer to ben: block devices already replace characters outside a strict set with `_` (qubes/ext/block.py 111-112, 299-311); the USB proxy uses the same mechanism with all printable ASCII (qubesusbproxy/core3ext.py 128-131, 311-319), so `<`, `>`, `&` and quotes pass. Dropping `<` and `>` there is a reasonable separate change, but `&` is on 175 usb.ids lines (dom0 data, e.g. "AT&T Paradyne") and Pango 1.52.1 rejects a bare `&`, so the escaping in #366 stays needed. Full citations: PR-366/reply-ben/FACTS-366-ben.md.
+
+Models for the reply: code reading and Pango check Claude Opus 5.5 (partly on the ai-gateway-anthropic route of the same model after a provider fallback); text Claude Fable 5.1 (prose_writer.py); cut and reader openai/gpt-6.3-astra. style-check --kind reply: 0 FAIL, 1 WARN (W11, answered in RESPONSES.md).

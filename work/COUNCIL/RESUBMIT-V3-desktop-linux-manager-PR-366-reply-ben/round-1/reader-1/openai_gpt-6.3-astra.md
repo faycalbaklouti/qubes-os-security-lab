@@ -1,0 +1,13 @@
+1. The reply argues for filtering device descriptions at the source and escaping them in the client. It recommends keeping this PR and tightening the USB proxy’s character filter separately.
+
+2. Users may see an empty device row when a USB device name contains `&`. The reply confirms that Pango rejects the markup but describes the empty row on `main` as probable.
+
+3. The PR escapes device text before passing it to `set_markup()`.
+
+4. Filtering at the source protects every client, but legitimate names from dom0’s hardware database contain `&`. The client still needs to escape those names for Pango.
+
+5. I’d check whether a device named `AT&T Paradyne` actually produces an empty row on `main`, whether the patch displays the name correctly, and whether intentional formatting still works.
+
+6. “Written with AI assistance (Claude Opus 5.5 read the code and ran the Pango check, Claude Fable 5.1 drafted the reply).”
+
+7. Yes, if available. I’d want to see whether the empty row was reproduced in the actual device menu. The reply has no “Testing and verification” section.

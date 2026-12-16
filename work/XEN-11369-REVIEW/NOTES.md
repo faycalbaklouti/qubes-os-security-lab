@@ -15,6 +15,18 @@ Session model: Claude Fable 5.1 (`anthropic/claude-fable-5-1`; `.fable.state` up
 9. Render check: render_md.py `--check` 0 errors, 0 warnings (links, anchors, tables, no wide table); screenshots at desktop and phone widths, light and dark, under out/render/ (desktop-light.png looked at: title, lead, the two tables and the options table render cleanly; phone tables scroll sideways as on GitHub).
 10. Wrote the queue item out/queue-items/XEN-11369-REVIEW-comment.json with the council record, per-step models and the dependency on docs.patch landing before the comment is posted.
 
+## Resume, 17:12 UTC onwards (orchestrator's resume note)
+
+11. perf3bm answered directly from this host at 17:12 UTC. Ran the read-only checks of WORK step 3 (boot_id, KSM, xl info, xl dmesg, the vulnerability files in dom0 and in the PVH qube e2e-rcaw-mgmt, CPU flags, package versions). Folded them into REVIEW.md part 3 (verbatim) and a "Live check on a bare-metal Qubes host" section of the tracker page (table, the Xen summary block, short sentences). The host runs xen-hypervisor-4.19.6-7; release4.3 is at 4.19.6-9; recorded as such. comment.md doesn't mention live checks, so it stays as councilled.
+12. Session model: still claude-fable-5-1 (PI_MODEL); the harness moved the route from anthropic/ to ai-gateway-anthropic/ during this resume (same model, Claude family), so the page edits are by a Claude model.
+13. Prose council round 1 on the page (item XEN-11369-REVIEW, kind prose, author anthropic/claude-fable-5-1, context REVIEW.md): GPT 6.3 Astra, 20 cuts, reader 0 open points, RESULT: clean (council-prose-round-1.log; record on aws under COUNCIL/XEN-11369-REVIEW/round-1). Took the cut text, then answered the reader's three questions in the page (scope of "every attack" narrowed to attacks with an XSA; constant-time row corrected for clock and power; AMD cost stated as unmeasured) and dropped the sentences the reader would skim; RESPONSES.md section "Page" lists each cut's fate.
+14. Final page style-check: 0 failures, 6 warnings (citation parentheticals and two enumerations at lines 24, 52, 62, 68, 85). Tracker main moved to 62b14d0 during the lane; docs.patch was rebuilt against it (applies, byte-identical result), render_md.py --check 0 errors 0 warnings, screenshots refreshed under out/render/ and looked at (options table, live-check table and trace block render; the trace block scrolls sideways). Models line on the page names Fable 5.1 and GPT 6.3 Astra.
+15. Synced out/ (without render/tiles) to aws:/srv/qubes-lab/runs/completion-20261212/XEN-11369-REVIEW/ (sha256 of comment.md, docs.patch and the page match). The queue item, rewritten with aws paths, is at aws:.../XEN-11369-REVIEW/XEN-11369-REVIEW-comment.json and NOT in JUDGE-QUEUE/items, as the orchestrator asked (docs.patch first, then the comment). comment.md is byte-identical to its councilled version (sha256 33350fe4...).
+
+## Not done (resume)
+
+- Nothing posted, pushed or mailed; no Matrix; no subagent.
+
 ## Changes to this runner host
 
 - To run render_md.py here, installed into root's user site with pip (`--user --break-system-packages`): markdown-it-py 4.4.0, mdit-py-plugins, playwright; then `playwright install --with-deps chromium` (apt installed fonts and libraries). Nothing else on the host changed. The tool's own home is the lab host, which was down.
@@ -26,7 +38,3 @@ Session model: Claude Fable 5.1 (`anthropic/claude-fable-5-1`; `.fable.state` up
 - Core scheduling cost figures are Gross's 2019 `make -j4` triplets from the v6 cover letter; the page summarises them as "about the same alone, mixed with another guest".
 - The AMD Hertzbleed bulletin is cited as AMD-SB-1038 from memory of the bulletin number; the CVE (CVE-2022-23823) is from the paper and vendor pages read.
 
-## Not done
-
-- Live checks on a bare-metal Qubes host (hosts down).
-- No Matrix post, no push, no comment, no subagent (as briefed).

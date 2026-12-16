@@ -1,0 +1,21 @@
+FROM quay.io/fedora/fedora:41
+COPY RPM-GPG-KEY-qubes-4.3-primary /etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-4.3-primary
+RUN printf '[qubes-vm-r4.3-current]\nname=Qubes OS 4.3 VM packages\nbaseurl=https://yum.qubes-os.org/r4.3/current/vm/fc41\ngpgcheck=1\ngpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-4.3-primary\nenabled=1\n' > /etc/yum.repos.d/qubes-vm.repo \
+ && dnf install -y --setopt=install_weak_deps=False qubes-utils qubes-utils-libs sudo python3 python3-pyyaml python3-packaging python3-dateutil python3-lxml python3-pytest python3-psutil util-linux cpio \
+ && mkdir -p /tmp/rpms && cd /tmp/rpms && dnf download -y --arch x86_64 qubes-core-agent && ls -l \
+ && rpm -K qubes-core-agent-*.x86_64.rpm && rpm -qp --queryformat '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' qubes-core-agent-*.x86_64.rpm \
+ && rpm2cpio qubes-core-agent-*.x86_64.rpm | cpio -idm './usr/lib/qubes/qfile-agent' './usr/lib/qubes/qfile-unpacker' './usr/bin/qfile-unpacker' \
+ && install -m 0755 ./usr/lib/qubes/qfile-agent /usr/lib/qubes/qfile-agent \
+ && install -m 4755 ./usr/lib/qubes/qfile-unpacker /usr/lib/qubes/qfile-unpacker \
+ && install -m 4755 ./usr/bin/qfile-unpacker /usr/bin/qfile-unpacker \
+ && cd / && rm -rf /tmp/rpms && dnf clean all \
+ && rpm -q qubes-utils qubes-utils-libs && ls -l /usr/lib/qubes/qfile-agent /usr/lib/qubes/qfile-unpacker /usr/bin/qfile-unpacker \
+ && ldd /usr/lib/qubes/qfile-agent /usr/bin/qfile-unpacker | grep -c 'not found' | grep -q '^0$'
+RUN useradd -m user && echo 'user ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/user && chmod 0440 /etc/sudoers.d/user \
+ && mkdir -p /var/run/qubes && touch /var/run/qubes/this-is-appvm && mkdir -p /usr/local/etc/qubes-rpc
+COPY qrexec-client-vm /usr/lib/qubes/qrexec-client-vm
+COPY qvm-run-vm /usr/bin/qvm-run-vm
+COPY sudo-shim /usr/bin/sudo
+RUN chmod 0755 /usr/lib/qubes/qrexec-client-vm /usr/bin/qvm-run-vm /usr/bin/sudo
+USER root
+WORKDIR /home/user

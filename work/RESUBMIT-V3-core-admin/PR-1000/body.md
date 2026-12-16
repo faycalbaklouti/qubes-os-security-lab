@@ -6,7 +6,7 @@ Once its directory exists, the disposable saves the cloned rules unless they mat
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I ran this on a nested Qubes OS 4.3.2 test system in three runs: the signed `qubes-core-dom0` 4.3.55-1, a package built from `release4.3` plus this change, and the signed package again. After a qubesd restart the named disposable of a `drop` template listed `accept`, `drop` and `accept`, and its pings got 3, 0 and 3 replies. A template with the default rules still gets no `firewall.xml`, a rule change on a disposable is saved, backup and restore keep `drop`, and the new unit test and CI's commands give each commit the same results as `main`. I did not test real hardware, or the traffic of a disposable that keeps running across the restart. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/aac253afad8900a212ab3842054ac5b72d46651c/proofs/QubesOS__qubes-core-admin__1000-r3/README.md
+I ran this on a nested Qubes OS 4.3.2 test system in three runs: the signed `qubes-core-dom0` 4.3.55-1, a package built from `release4.3` plus this change, and the signed package again. After a qubesd restart the named disposable of a `drop` template listed `accept`, `drop` and `accept`, and its pings got 3, 0 and 3 replies. A template with the default rules still gets no `firewall.xml`, a rule change on a disposable is saved, backup and restore keep `drop`, and the new unit test and CI's commands give each commit the same results as `main`. I did not test real hardware, or the traffic of a disposable that keeps running across the restart. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f85ca0e281635bdaaf189135bd40c196b0a0f0f4/proofs/QubesOS__qubes-core-admin__1000-r3/README.md
 
 </details>
 
@@ -32,4 +32,4 @@ With this change, the same steps:
 
 Fixes QubesOS/qubes-issues#11318
 
-Written with AI assistance: AI models found the bug, wrote the patch and this text and ran the tests on a nested Qubes OS 4.3.2 system, with no check by hand.
+Written with AI assistance: Gemini 4 Carbon found the bug, Claude Fable 5.2 wrote the patch and Claude Opus 5.5 its `.rules` line, Claude Fable 5.1 wrote this text, GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 reviewed the code and the text, and Claude Opus 5.5 and Claude Fable 5.2 ran the tests on a nested Qubes OS 4.3.2 system, with no check by hand.
