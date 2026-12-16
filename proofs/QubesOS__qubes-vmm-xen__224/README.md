@@ -1,39 +1,53 @@
-# QubesOS/qubes-vmm-xen#224: libxenvchan crash when server init fails early
+# QubesOS/qubes-vmm-xen#224: libxenvchan crash when vchan server init fails
 
-PR head: `dcfefe00` (adds `0630-tools-libs-vchan-initialize-the-structure-before-err.patch` on `main`, which is Xen 4.22). Tested code: the official `xen-4.19.6-7.fc41` source RPM (what Qubes R4.3 dom0 runs) plus that patch file, byte for byte, as `Patch0640` (0630 is taken on the 4.19 branch), rebuilt with `rpmbuild` as `xen-libs-4.19.6-7.fc41.l3pr224`. `rpmbuild.log` shows the patch applied. Stock: the official `xen-libs-4.19.6-7.fc41`. See `BUILD.md`.
+When dom0's qrexec-client can't get an event channel or its first shared page for a vchan server, it crashes with SIGSEGV instead of failing cleanly. Patch 0630 makes the vchan structure start zeroed and makes cleanup skip ring buffers that were never set. This record shows the patch built the way it ships and installed in a Qubes OS 4.3.2 dom0: first the shipped library, then the patched one, then a rebuild without the patch.
 
-Environment: nested Qubes OS 4.3.2 lab (QEMU/KVM; KSM on at L0, which does not matter for a crash test), dom0 kernel 6.18.64-1.qubes.fc41, Xen 4.19.6, Fedora 44 target qube. Date: 2026-12-12. A first attempt on the bare-metal host is in `run-baremetal-attempt.log`: the stock part reproduced the crash, but the PR library was not installed there (rpm refused it on a dependency check, so that log's second half ran the stock library again), and its "normal qvm-run" lines failed because dom0's grant limit was exhausted at that moment by a concurrent test (the qubes-core-qrexec#256 run).
-
-## How the failure is triggered
-
-`qvm-run`-style calls from dom0 run `qrexec-client -d <qube> ...`, which is the vchan server and calls `libxenvchan_server_init()`. To make grant sharing fail for one process only, without changing dom0's global `xen_gntalloc` limit, the test runs `qrexec-client` in a private mount namespace where `/dev/null` is bind-mounted over `/dev/xen/gntalloc`:
-
-```
-unshare -m sh -c 'mount --bind /dev/null /dev/xen/gntalloc && MALLOC_PERTURB_=165 qrexec-client -d e2e-l3-b user:true'
-```
-
-The gntalloc ioctl then fails with `ENOTTY`; a real exhausted limit fails the same call with `ENOSPC`. Both take the same error path in `init_gnt_srv()`. `MALLOC_PERTURB_=165` fills fresh heap memory with a pattern, as old heap data would in a long-running process.
-
-The swap installs only `xen-libs` (`rpm -Uvh --nodeps`: `python3-xen` and `xen-runtime` require the exact stock release, and the lab build differs only in the dist tag) and reinstalls the stock RPM right after (`rpm -V xen-libs` clean).
+The branch tested is one commit on `main` `9b0525df4bcc`, tree `d2559619c6bf6a5df135fbdef484d079b324d393`.
 
 ## Result
 
-Script `t224b.sh`, raw output `run.log` (nested lab, 3 runs per case):
+Each cell is three runs of `qrexec-client -d work user:true` with one Xen device made unusable for that process only.
 
-| `qrexec-client` with grant sharing failing | Stock xen-libs | PR xen-libs |
-|---|---|---|
-| no `MALLOC_PERTURB_` | exit 125 x3, `Failed to start data vchan server` | exit 125 x3 |
-| `MALLOC_PERTURB_=165` | **exit 139 x3 (SIGSEGV, core dumped)** | exit 125 x3, clean failure |
+| xen-libs in dom0 | gntalloc, MALLOC_PERTURB_=165 | evtchn, MALLOC_PERTURB_=165 | either device, no MALLOC_PERTURB_ | cleanup unmaps 64 KiB rings | normal calls, 5 MB transfer |
+|---|---|---|---|---|---|
+| shipped 4.19.6-7.fc41 (before) | exit 139 x3 | exit 139 x3 | exit 125 x3 | yes | ok, before and after |
+| with this patch (after) | exit 125 x3 | exit 125 x3 | exit 125 x3 | no | ok, before and after |
+| rebuilt without it (reverted) | exit 139 x3 | exit 139 x3 | exit 125 x3 | yes | ok before; see below |
 
-The bare-metal attempt (`run-baremetal-attempt.log`) shows the same stock result: exit 125 without and exit 139 (SIGSEGV) with `MALLOC_PERTURB_=165`.
+Exit 125 is qrexec-client reporting "Failed to start data vchan server". Exit 139 is the crash. MALLOC_PERTURB_=165 fills fresh heap memory with the byte 0x5a, as old data would in a process that has run for a while. Without it, the new structure comes from zeroed pages and the crash stays hidden.
 
-Regression (normal dom0 -> qube calls through the swapped library, before and after the failing calls):
+"Cleanup unmaps 64 KiB rings" is what a test-only LD_PRELOAD library logged: every munmap() call of the ring size made by qrexec-client in one more failing run. The shipped and rebuilt libraries call `munmap(0x5a5a5a5a5a5a5a5a, 65536)` twice for rings that were never shared, or `munmap((nil), 65536)` twice without MALLOC_PERTURB_. The patched library makes no such call.
 
-| | Stock | PR |
-|---|---|---|
-| `qvm-run ... 'echo ok'` x3, then 5 MB through `wc -c` | 3/3 ok, 5000000 | 2/3 ok, 5000000; the first call right after the library swap hit qrexec's `vchan connection timeout` |
-| the same after the 6 failing calls | 3/3 ok, 5000000 | 3/3 ok, 5000000 |
+`munmap((nil), 65536)` happens to do no harm for these 64 KiB rings: it covers only addresses below `vm.mmap_min_addr` (65536 in this dom0), where nothing can be mapped. For a ring of 1 MiB, the same call from a zeroed structure would cover addresses a process can map. So the patch tests the buffer pointer in cleanup as well as zeroing the structure.
 
-The one timeout happened in a nested lab where qube boots took about 10 minutes and other qrexec calls also timed out; the success path of `libxenvchan_server_init()` only changes from `malloc()` to `calloc()`, and the 5 MB transfer through the PR library worked twice. A longer regression series (10 calls per library) was started twice but the lab's test qube stopped booting (`systemd[1]: Freezing execution`), so it has no result.
+In the reverted arm, the three closing qvm-run calls and the transfer hit "vchan connection timeout". A second run of the whole reverted arm, on fresh packages and a fresh qube, gave the same crash results, and its closing calls and transfer worked (`traces/run-reverted-rerun.log`). The before arm, which ran the same crashes, also ended with working calls.
 
-Not covered: the scenario from the PR text (a second 1 MiB qrexec call when a qube hits its gntalloc limit) was not run in dom0; the namespace trick reaches the same failing call without touching the shared host's global limit. Guest qubes use Fedora's or Debian's own xen-libs, which this dom0 patch does not change.
+## What was built
+
+All packages were built on 16 Dec 2026 with rpmbuild in a Fedora 41 container, from the official xen-4.19.6-7.fc41 source RPM. Its signature was checked with the Qubes OS 4.3 release key (`build/rpmK.txt`). The "after" build adds the branch's patch file unchanged, as Patch0640, because the number 0630 is taken on 4.19.6-7. It applied with `--fuzz=0` after patch 0602. The "reverted" build is the same source RPM with no change.
+
+The vchan library source and its header are the same blobs in Xen 4.19.6 and 4.22.0, and patch 0602 is the only patch in either stack that touches them. So the library code tested is the library code that `main` builds.
+
+`main` itself was built in the same container too. Its xen.spec.in was rendered for 4.22.0 with the source tarball from the RELEASE-4.22.0 tag, whose signature was checked with the repository's xen.org-key.asc. The result is in `build/main-build.txt`.
+
+## How it was run
+
+The test machine is a Qubes OS 4.3.2 system in a QEMU/KVM virtual machine, with KSM on at the host and off in dom0. KSM doesn't matter for a crash test. Its dom0 runs kernel 6.18.64-1.qubes.fc41 and Xen 4.19.6. The target is a throwaway qube named `work`, an AppVM of fedora-44-xfce with no net qube.
+
+Each package set replaced the installed xen, xen-hypervisor, xen-libs, xen-licenses, xen-runtime and python3-xen packages. `rpm -V xen-libs` was clean in every arm. The official packages were put back at the end. `rpm -V` of the other packages shows the same six lines (a locally edited /etc/xen/xl.conf and directory modes) before the first swap and after the restore.
+
+`scripts/t224.sh` runs each arm. It starts qrexec-client in a private mount namespace, with /dev/null mounted over one of the two Xen devices. The grant-sharing or event-channel call then fails. A domain that reached its gntalloc limit or ran out of event channels takes the same error path. Normal use is three `qvm-run --pass-io work 'echo ok'` calls and 5 MB piped through qvm-run, before and after the failing runs.
+
+## Not covered
+
+No Qubes OS release runs Xen 4.22 yet, so the `main` package was built but not installed. The test made the devices unusable for one process and didn't drive dom0 to its real gntalloc or event-channel limit. The client side of libxenvchan isn't changed. Fedora and Debian qubes use their distribution's libxenvchan, and the Arch VM package applies neither this patch nor 0602.
+
+## Files
+
+- `traces/`: the complete output of each arm, and of the second reverted run.
+- `scripts/`: the arm script, the swap script, the rerun, the munmap logger and both container builds.
+- `build/`: the patch file as built, the spec lines, RPM hashes, signature checks and build log lines.
+
+These copies use short names for the qube and the test directory.
+
+Written with AI assistance: AI models found the bug, wrote the patch and this page, and ran the builds and dom0 tests, and no person checked a step by hand.

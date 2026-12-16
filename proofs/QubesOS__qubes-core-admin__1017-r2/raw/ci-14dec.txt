@@ -1,0 +1,67 @@
+# CI's lint commands on the commit (tree f2dd29ee; the commit message was reworded afterwards, the tree is the same) and on main
+===== arm new1017: fb193ce6759c2dc2a046c5f982c10a83102080ba dirty=0
+--- black, 26.12.0 (compiled: yes): black -l80 -v --diff --color --check --extend-exclude artifacts/ qubes
+black exit=0
+All done! ✨ 🍰 ✨
+134 files would be left unchanged.
+--- pylint 4.2.0: PYTHONPATH=test-packages:~/qubes-core-qrexec python3 -m pylint qubes
+pylint exit=0
+pylint messages: 0
+Your code has been rated at 10.00/10
+--- mypy 1.16.0 (compiled: no): mypy --install-types --non-interactive --ignore-missing-imports --exclude tests/ qubes
+mypy exit=0
+qubes/api/admin.py:1849: note: By default the bodies of untyped functions are not checked, consider using --check-untyped-defs  [annotation-unchecked]
+LINT-DONE new1017
+===== arm main: 54618967645f712a6cab3f412b29584d8a2a75d1 dirty=0
+--- black, 26.12.0 (compiled: yes): black -l80 -v --diff --color --check --extend-exclude artifacts/ qubes
+black exit=0
+All done! ✨ 🍰 ✨
+134 files would be left unchanged.
+--- pylint 4.2.0: PYTHONPATH=test-packages:~/qubes-core-qrexec python3 -m pylint qubes
+pylint exit=0
+pylint messages: 0
+Your code has been rated at 10.00/10
+--- mypy 1.16.0 (compiled: no): mypy --install-types --non-interactive --ignore-missing-imports --exclude tests/ qubes
+mypy exit=0
+qubes/api/admin.py:1846: note: By default the bodies of untyped functions are not checked, consider using --check-untyped-defs  [annotation-unchecked]
+LINT-DONE main
+
+# Full unit suite, CI's command
+# arm new1017: fb193ce6759c2dc2a046c5f982c10a83102080ba dirty=0
+# Fedora release 41 (Forty One); Python 3.13.9; pytest 8.3.4
+# $ PYTHONPATH=test-packages:~/qubes-core-qrexec ./run-tests -q -rfE -p no:cacheprovider
+15 failed, 1072 passed, 126 skipped, 3 xfailed, 49 warnings, 36 errors in 335.68s (0:05:35)
+exit=1
+# arm main: 54618967645f712a6cab3f412b29584d8a2a75d1 dirty=0
+# Fedora release 41 (Forty One); Python 3.13.9; pytest 8.3.4
+# $ PYTHONPATH=test-packages:~/qubes-core-qrexec ./run-tests -q -rfE -p no:cacheprovider
+19 failed, 1067 passed, 126 skipped, 3 xfailed, 49 warnings, 36 errors in 347.91s (0:05:47)
+exit=1
+
+# Test ids that fail in one run and not in the other (< main only, > commit only)
+37d36
+< FAILED qubes/tests/api_admin.py::TC_00_VMs::test_040_vm_propert_set_int
+42,43d40
+< FAILED qubes/tests/app.py::TC_90_Qubes::test_207_default_kernel
+< FAILED qubes/tests/storage_file.py::TC_00_FilePool::test000_default_pool_dir
+47a45
+> FAILED qubes/tests/storage_file.py::TC_03_FilePool::test_004_usage
+54,55d51
+< FAILED qubes/tests/vm/dispvm.py::TC_00_DispVM::test_000_from_appvm
+< FAILED qubes/tests/vm/dispvm.py::TC_00_DispVM::test_002_from_appvm_preload_use
+
+# The six tests that differed between the full runs of main (14:40 UTC) and the PR 1017 commit (16:08 UTC), re-run alone.
+# 2026-12-14T16:16:34Z; container f41-test; nothing else running in it.
+# $ ./run-tests -q -p no:cacheprovider <the six test ids>
+--- main (54618967), run 1
+losetup: /tmp/tmp.lZbH4FhJ6t: failed to set up loop device: No such file or directory
+6 passed, 1 warning in 0.71s--- main (54618967), run 2
+losetup: /tmp/tmp.A3b5XSUSPX: failed to set up loop device: No such file or directory
+6 passed, 1 warning in 0.85s--- new1017 (fb193ce6), run 1
+losetup: /tmp/tmp.KBrzG2wXvZ: failed to set up loop device: No such file or directory
+6 passed, 1 warning in 0.80s--- new1017 (fb193ce6), run 2
+losetup: /tmp/tmp.BpDvhssl1T: failed to set up loop device: No such file or directory
+6 passed, 1 warning in 0.61s
+# Why they differed in the full runs:
+# - main run: test_040_vm_propert_set_int failed in setUp with an inotify OSError (the host's inotify instance limit; this host runs many sessions), after setUp had started its patch of qubes_base_dir to /tmp/qubes-test-dir; tearDown doesn't run after a failed setUp, so the patch leaked into the four tests that then saw '/tmp/qubes-test-dir' where they expect '/var/lib/qubes'.
+# - PR 1017 run: test_004_usage compares pool.usage with a statvfs() taken a moment later; the two differed by 4096 bytes (161459007488 != 161459011584) because the host's disk is written by other processes.

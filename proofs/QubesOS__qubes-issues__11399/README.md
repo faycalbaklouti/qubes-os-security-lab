@@ -29,6 +29,12 @@ Script: `run-11399-3.sh`. Output: `run-11399-3.raw.log`, unedited. Both are the 
 
 The policy daemon logged no decision for the `test.Ask` call. It allowed ten `qubes.Notifications` calls and the `qubes.GetDate` call of the same qube in that time.
 
+## The same code on main
+
+The issue links the code of the 4.3.15 release (tag `v4.3.15`, commit 205db68). The code that handles the exit of a policy handler is unchanged on main. Script: `main-comparison.sh`, run in a clone of qubes-core-qrexec. Output: `main-comparison.log`, unedited.
+
+On 16 Dec 2026, main was at af10573. Between `v4.3.15` and main, `daemon/qrexec-daemon.c` changed in six places, all at line 1183 or later. Lines 815 to 845 are identical, including the `if (!WIFEXITED(status)) continue;` that skips a handler killed by a signal without refusing its call.
+
 ## Environment
 
 The dom0 ran Qubes OS 4.3.2 with the stock `qubes-core-qrexec-dom0-4.3.15-1.fc41` (`rpm -V` clean before and after), in a KVM virtual machine. Nothing here depends on timing or memory. Date: 15 Dec 2026. The script removed the three qubes and the policy file at the end.

@@ -437,3 +437,16 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | reynir/qubes-mirage-ssh-agent#20 | reynir/qubes-mirage-ssh-agent#20: end-to-end test on bare-metal Qubes OS 4.3.2 [bug:mid] | see README | [README.md](reynir__qubes-mirage-ssh-agent__20-v3/README.md) |
 | robur-coop/qubes-miragevpn#25 | qubes-miragevpn#25: proof for the revised branch | see README | [README.md](robur-coop__qubes-miragevpn__25-rework/README.md) |
 | QubesOS/rust-vmm#1 | QubesOS/rust-vmm#1: lazy Xen grant memory accesses (rework of 16 Dec 2026) | see README | [README.md](QubesOS__rust-vmm__1__rework/README.md) |
+| QubesOS/qubes-issues#11319 | qubes-issues#11319: the evidence behind the issue text | see README | [README.md](QubesOS__qubes-issues__11319-v3/README.md) |
+| QubesOS/qubes-issues#11350 | qubes-issues#11350: the evidence behind the issue text | see README | [README.md](QubesOS__qubes-issues__11350-v3/README.md) |
+| QubesOS/qubes-issues#11351 | qubes-issues#11351: the evidence behind the issue text | see README | [README.md](QubesOS__qubes-issues__11351-v3/README.md) |
+| QubesOS/qubes-issues#11371 | qubes-issues#11371: the steps of the issue, run as written | see README | [README.md](QubesOS__qubes-issues__11371-steps/README.md) |
+| Whonix/qubes-whonix#11 | Whonix/qubes-whonix#11: replace-ips and files under /home | see README | [README.md](Whonix__qubes-whonix__11-v3/README.md) |
+| QubesOS/qubes-app-linux-usb-proxy#66 | qubes-app-linux-usb-proxy#66: per-commit unit runs and the other packages in the patched run | see README | [README.md](QubesOS__qubes-app-linux-usb-proxy__66-commit-split/README.md) |
+| QubesOS/qubes-core-admin#1017 | QubesOS/qubes-core-admin#1017: live test of the revision | see README | [README.md](QubesOS__qubes-core-admin__1017-r2/README.md) |
+| QubesOS/qubes-core-admin#1018 | QubesOS/qubes-core-admin#1018: docs build on release4.3 | see README | [README.md](QubesOS__qubes-core-admin__1018-r2/README.md) |
+| freedomofpress/securedrop-workstation#2071 | securedrop-workstation#2071: fix and tests in separate commits | see README | [README.md](freedomofpress__securedrop-workstation__2071-split/README.md) |
+| QubesOS/qubes-gui-agent-wayland#1 | qubes-gui-agent-wayland#1, revision of 16 Dec: copying text from a Wayland qube, live on Qubes OS 4.3.2 | see README | [README.md](QubesOS__qubes-gui-agent-wayland__1-rev2/README.md) |
+| QubesOS/qubes-gui-daemon#199 | qubes-gui-daemon#199: qube windows on an X server that can't open privcmd | see README | [README.md](QubesOS__qubes-gui-daemon__199-revision/README.md) |
+| QubesOS/qubes-mgmt-salt-dom0-qvm#43 | qvm.prefs and qvm.devices change qubes during a Salt dry run | see README | [README.md](QubesOS__qubes-mgmt-salt-dom0-qvm__pr-43-test-mode/README.md) |
+| nil0x42/qubes-screenshooter#4 | qubes-screenshooter: don't send the screenshot if stripping fails (end-to-end proof) | see README | [README.md](nil0x42__qubes-screenshooter__unstripped-send-v3/README.md) |

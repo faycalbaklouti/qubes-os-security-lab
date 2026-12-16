@@ -1,0 +1,43 @@
+commit d3679eb53edb42af94b2c3b68620ca22e528c762
+Subject: block: keep required devices read-only and exclusive at qube start
+
+
+diff --git a/qubes/ext/block.py b/qubes/ext/block.py
+index a6e26a73..bbb2a392 100644
+--- a/qubes/ext/block.py
++++ b/qubes/ext/block.py
+@@ -586,6 +586,21 @@ class BlockDeviceExtension(qubes.ext.Extension):
+                 vm, options.get("devtype", "disk")
+             )
+ 
++    @qubes.ext.handler("domain-pre-start")
++    def on_domain_pre_start(self, vm, _event, **_kwargs):
++        # required devices are attached by the libvirt config at startup,
++        # so they do not go through pre_attachment_internal()
++        for assignment in vm.devices["block"].get_assigned_devices():
++            if not assignment.required:
++                continue
++            for device in assignment.devices:
++                if device.attachment:
++                    raise qubes.exc.DeviceAlreadyAttached(
++                        "Device {!s} already attached to {!s}".format(
++                            device, device.attachment
++                        )
++                    )
++
+     @qubes.ext.handler("domain-start")
+     async def on_domain_start(self, vm, _event, **_kwargs):
+         # pylint: disable=unused-argument
+diff --git a/templates/libvirt/devices/block.xml b/templates/libvirt/devices/block.xml
+index 25295566..206300e5 100644
+--- a/templates/libvirt/devices/block.xml
++++ b/templates/libvirt/devices/block.xml
+@@ -11,7 +11,7 @@
+         {% if counter.update({'i': counter.i + 1}) %}{% endif %}
+     {%- endif %}
+ 
+-    {%- if options.get('read-only', 'no') == 'yes' %}
++    {%- if options.get('read-only', 'no') == 'yes' or device.mode == 'r' %}
+     <readonly />
+     {%- endif %}
+ 
