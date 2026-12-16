@@ -46,7 +46,7 @@ statements a second time, and it has no `Co-authored-by` trailer (DECISION.md).
    ```
 
 6. Publish `proof-for-publish/Whonix__whonix-firewall__23-one-transaction/` and put the permalink of its README where
-   `body.md` says PROOF_URL.
+   `body.md` says https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3bb808c68067cdd811906d46602e54638730b87a/proofs/Whonix__whonix-firewall__23-one-transaction/README.md.
 7. Set the title from `title.txt` and replace the body with `body.md`. No reply is owed: nobody has commented.
 
 ## Left to the judge or the user

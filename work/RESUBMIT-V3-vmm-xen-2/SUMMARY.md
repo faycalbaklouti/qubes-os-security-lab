@@ -46,3 +46,11 @@ No refusal fallback answered any step of this lane. In round 2 GPT 6.3 Astra fai
 - Proof README: added the 4.19.6-9 note, replaced the bare disclosure with the one-sentence form, removed its model line (the pipeline writes the table). check-ignore matched no file (only the `!proofs/**/*.log` allow rule).
 - No duplicate: docs/submissions.md lists #226 once; JUDGE-QUEUE had no item for it.
 - No VM, qube or lab was started by this lane.
+
+
+## Proof README rewrite (16 Dec, after the authorship hold)
+- proof-for-publish/QubesOS__qubes-vmm-xen__226/README.md written again in this session by Claude Opus 5.5 (transcript /srv/lanes/RESUBMIT-V3-vmm-xen-2/out.jsonl on aws2), from PR-226/FACTS.md, the traces, scripts and build records; no prose of the old README kept. The old README is kept at PR-226/proof-README.prev.md, outside the proof folder.
+- Every line in its two trace excerpts matches the trace files byte for byte (checked by script); every cited path exists; git check-ignore reports no ignored file.
+- Corrections against the old page: the probe's locked call is a plain createdomain (the getdomaininfo call is only the lock-free contrast); the after7 exhaust run, like after8, shared a boot with its explicit test (32,750th creation). Claims the folder can't show (source RPM signing key, 80 patches byte-identical, system qubes shut down) were dropped; the tested-tree statement now rests on the patch 1011 file in build/ being byte-identical to the branch's (cmp), since the merge8 commit e7c411ff isn't fetchable.
+- style-check --kind issue: 0 FAIL, 6 WARN, all W11 identifier density on lines that name trace and script files, which a proof page has to name.
+- Queue item: proof_author_lane set to RESUBMIT-V3-vmm-xen-2 and one sentence added to notes. Code, bundle, tree 4e0ce031 and body (sha256 checked) unchanged.

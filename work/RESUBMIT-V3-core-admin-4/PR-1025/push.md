@@ -36,7 +36,7 @@ Written 16 Dec 2026 by Claude Opus 5.5 (lane RESUBMIT-V3-core-admin-4). For the 
 
 3. Sign the commits without changing them (keep author, dates and message bytes), then check the tree again: it must still be `5faa45102323a06f4dcb519afae1453f47b8c6f8`.
 4. Push once, with `--force-with-lease=fix/created-by-removed-qube:bc55cf91dba9c4b28ac34f69a7c41f9a56e27db7`.
-5. Publish the proof folder named in the item's `proof`, which puts the README permalink where `body.md` says PROOF_URL.
+5. Publish the proof folder named in the item's `proof`, which puts the README permalink where `body.md` says https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3bb808c68067cdd811906d46602e54638730b87a/proofs/QubesOS__qubes-core-admin__1025-commits/README.md.
 6. Set the title from `title.txt` and the body from `body.md`. No comment goes with the push.
 7. Not part of this item: our comments on QubesOS/qubes-issues#8618, #9963 and #9256 describe the dropped second commit and need an edit in place (SUMMARY.md of the lane).
 

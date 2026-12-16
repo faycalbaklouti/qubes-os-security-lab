@@ -6,7 +6,7 @@ A "/" in `menu-items` can take `qvm-appmenus --update` outside the qube's icons 
 
 CI passes on main and both commits (22, 22 and 23 tests, pylint 10.00/10), and the new test fails on main. On Qubes OS 4.3.2 I installed dom0 packages from main, this branch and main again, and ran `qvm-appmenus --update --force` on a red qube whose `menu-items` pointed at a blue qube's Firefox icon. That icon turned red on main and stayed blue on this branch. Normal and empty `menu-items` lists gave identical icons and menu entries across builds. I didn't test release4.3 or the Debian packaging.
 
-Logs and screenshots: PROOF_URL
+Logs and screenshots: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-desktop-linux-common__84-revision/README.md
 
 </details>
 

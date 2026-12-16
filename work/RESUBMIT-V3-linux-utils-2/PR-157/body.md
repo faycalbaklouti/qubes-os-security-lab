@@ -6,7 +6,7 @@ The receiver now reports the link's path, like the other errors in that function
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-On Qubes OS 4.3.2, I copied test trees from dom0 to a Fedora 44 qube with `qvm-copy-to-vm`. I tested qubes-utils-libs 4.3.19 in turn as shipped, patched and reverted. For an absolute link, only the patched build names the link instead of its target. All three exit with status 67. An allowed relative link copied in all three. The CI commands passed locally on this commit. I did not test a Debian receiver. Full logs: PROOF_URL
+On Qubes OS 4.3.2, I copied test trees from dom0 to a Fedora 44 qube with `qvm-copy-to-vm`. I tested qubes-utils-libs 4.3.19 in turn as shipped, patched and reverted. For an absolute link, only the patched build names the link instead of its target. All three exit with status 67. An allowed relative link copied in all three. The CI commands passed locally on this commit. I did not test a Debian receiver. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-linux-utils__157/README.md
 
 </details>
 

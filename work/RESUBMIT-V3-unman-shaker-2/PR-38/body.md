@@ -6,7 +6,7 @@ Remove `cat` so the pipeline logs only the request line, as it already does unde
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I ran this on Qubes OS 4.3.2 on bare metal, with `git.install` on a server qube on debian-13-xfce and `git.install_client` on two clients: a stock fedora-44-xfce one and a debian-13-xfce one. On main, all 15 Fedora clones and pushes hung or failed, the README's `git pull` hung, and only 4 of 30 repeated clones worked. Fedora completed all 16 operations and all 30 repeated clones with this PR, and Debian passed all 16 on main, with this PR and after reverting it. I didn't test the `ask` dialog, a qube created by `git.create` and named sys-git, or Fedora 43 and Whonix clients. Full logs and scripts are on the proof page: PROOF_URL
+I ran this on Qubes OS 4.3.2 on bare metal, with `git.install` on a server qube on debian-13-xfce and `git.install_client` on two clients: a stock fedora-44-xfce one and a debian-13-xfce one. On main, all 15 Fedora clones and pushes hung or failed, the README's `git pull` hung, and only 4 of 30 repeated clones worked. Fedora completed all 16 operations and all 30 repeated clones with this PR, and Debian passed all 16 on main, with this PR and after reverting it. I didn't test the `ask` dialog, a qube created by `git.create` and named sys-git, or Fedora 43 and Whonix clients. Full logs and scripts are on the proof page: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/unman__shaker__git-qrexec-stdin/README.md
 
 </details>
 

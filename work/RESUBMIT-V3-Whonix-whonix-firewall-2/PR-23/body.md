@@ -8,7 +8,7 @@ viajred reported this on the forum: https://forums.whonix.org/t/23583. Whether t
 
 I tested this on Qubes OS 4.3.2 with a throwaway Whonix-Gateway 18 and a Whonix-Workstation 18 behind it, where a typo in `50_user.conf` made each restart fail while a process on the gateway sent test packets to 192.0.2.0/24. With both the stock package and a master build, each failed restart took 7 nft transactions and let 55 to 95 test packets reach the sys-net uplink. With this change, all three failed restarts took one transaction each. No test packets reached the uplink. After the typo was removed, the firewall loaded again, pages loaded over Tor from the gateway and the workstation, and the repository's dry-run tests pass with byte-identical rulesets. The fallback ran only with an `nft` stand-in that rejects `--file`, and Non-Qubes-Whonix, the host firewall and an IPv6-enabled gateway weren't tested.
 
-Logs, captures and scripts: PROOF_URL
+Logs, captures and scripts: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/Whonix__whonix-firewall__23-one-transaction/README.md
 
 </details>
 

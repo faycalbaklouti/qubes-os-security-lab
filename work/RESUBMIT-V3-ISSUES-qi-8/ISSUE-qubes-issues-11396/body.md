@@ -39,7 +39,7 @@ Workaround: run `split-ssh reload <agent>` in the vault after boot. The options 
 
 The options worked in a Debian 13 container without SELinux. No Debian vault was tested.
 
-After reload, the agent refused the `-c` and `-h` keys. The `-t 30` key had expired. Full logs: [proof page](PROOF_URL).
+After reload, the agent refused the `-c` and `-h` keys. The `-t 30` key had expired. Full logs: [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-app-linux-split-ssh__selinux-option-files/README.md).
 
 <details><summary>A client qube signing through the agent, shipped 1.1.0</summary>
 

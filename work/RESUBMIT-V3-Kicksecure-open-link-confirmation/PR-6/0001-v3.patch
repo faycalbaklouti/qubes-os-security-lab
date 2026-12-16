@@ -1,0 +1,61 @@
+From 41ff6c8e465c6ae383313b63783859d38c14015d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 05:32:37 +0000
+Subject: [PATCH] Reject leading '-' arguments before browser invocation
+
+Browsers read a link or file name that starts with '-' as a command line
+option. For example, `x-www-browser -CreateProfile name` makes Tor
+Browser create that profile instead of opening anything. Adding '--'
+doesn't help: Debian's chromium wrapper drops it and Firefox ESR keeps
+parsing options after it.
+
+Refuse such arguments in preparation(), before the confirmation dialog,
+the Qubes redirect or any browser or editor runs. This also refuses a
+relative file name starting with '-'. An absolute path still works.
+
+Fixes #5
+---
+ .../open-link-confirmation                    | 20 ++++++++++++++++++-
+ 1 file changed, 19 insertions(+), 1 deletion(-)
+
+diff --git a/usr/libexec/open-link-confirmation/open-link-confirmation b/usr/libexec/open-link-confirmation/open-link-confirmation
+index f7fb3b0..9bb98d9 100755
+--- a/usr/libexec/open-link-confirmation/open-link-confirmation
++++ b/usr/libexec/open-link-confirmation/open-link-confirmation
+@@ -114,7 +114,7 @@ source_config() {
+ }
+ 
+ preparation() {
+-   local trim input_object_string_length
++   local trim input_object_string_length input_arg
+ 
+    ## Infinite loop protection. Don't allow a situation where one invocation is
+    ## considered an infinite loop.
+@@ -163,6 +163,24 @@ preparation() {
+       input_type="link"
+    fi
+ 
++   ## Browsers do not reliably honor "--" as the end of options. Debian's
++   ## chromium wrapper drops it and Firefox ESR keeps parsing options after it.
++   ## Refuse any argument that could be read as an option instead.
++   for input_arg in "$@"; do
++      case "${input_arg}" in
++         -*)
++            title="Link Confirm Open ERROR"
++            msg="<p>The following <u>${input_type}</u> was not opened. An argument starts with '<code>-</code>' and could be read as a command line option.</p>
++<p><code><blockquote>${input_object_stripped_and_trimmed}${extra_long_link}</blockquote></code></p>
++<p>For a file, use its absolute path.</p>"
++            question=""
++            button="ok"
++            /usr/libexec/msgcollector/generic_gui_message.py "error" "${title}" "${msg}" "${question}" "${button}"
++            exit 1
++            ;;
++      esac
++   done
++
+    if has qubesdb-read; then
+       qubes_detected=true
+       ## Overwrite with '|| true' since 'qubesdb-read /type' is only available in
+-- 
+2.43.0
+

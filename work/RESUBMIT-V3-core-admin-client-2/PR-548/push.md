@@ -19,4 +19,4 @@ Internal instructions for the judge, prepared by Claude Opus 5.5 (lane RESUBMIT-
 1. Read the PR, comments and reviews again. Stop on a changed head, approval, closure or new maintainer request.
 2. Check the SHA256 and run `git bundle verify` in a clone that has main e0746d6. Fetch the listed ref. Match the head commit, the parent and `git rev-parse FETCH_HEAD^{tree}` against this table and the round-4 shape record (TREE_HASH).
 3. Check every commit has author and committer `faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>` and no trailer. Sign each commit, keeping messages and author dates, verify the tree again, and push once with an explicit lease on the old head.
-4. Replace the body with body.md (PROOF_URL is the proof folder's README permalink); the title is unchanged. No review reply is owed.
+4. Replace the body with body.md (https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3bb808c68067cdd811906d46602e54638730b87a/proofs/QubesOS__qubes-core-admin-client__548-rework/README.md is the proof folder's README permalink); the title is unchanged. No review reply is owed.

@@ -11,7 +11,7 @@ Move the five `filetrans_pattern` rules for this type into an `optional` block w
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested on Qubes OS 4.3.2 under KVM with SELinux disabled in dom0 as shipped. I installed each package with `rpm -Uvh` and then checked `semodule -l`, because `%post` ignores semodule's result. With both the official 4.3.20 package and a build of `main`, semodule failed and the module was absent from the store. With this change it installed without error, and copying text from one qube to another still worked. In a Fedora 41 policy store with `qubes-misc`, both builds produced identical binary policies. Without `qubes-misc`, only the patched module loaded. I didn't test a full GUI domain such as sys-gui. Proof: PROOF_URL
+I tested on Qubes OS 4.3.2 under KVM with SELinux disabled in dom0 as shipped. I installed each package with `rpm -Uvh` and then checked `semodule -l`, because `%post` ignores semodule's result. With both the official 4.3.20 package and a build of `main`, semodule failed and the module was absent from the store. With this change it installed without error, and copying text from one qube to another still worked. In a Fedora 41 policy store with `qubes-misc`, both builds produced identical binary policies. Without `qubes-misc`, only the patched module loaded. I didn't test a full GUI domain such as sys-gui. Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-gui-daemon__195-revision/README.md
 
 </details>
 

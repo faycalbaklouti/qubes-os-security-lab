@@ -51,3 +51,4 @@ skills loaded: qubes-description-quality, clear-human-communication (qubes-code-
   !proofs/**/*.log re-include rule.
 - Item: proof_author_lane = RESUBMIT-V3-linux-utils, one sentence added to notes. Body sha256 d8918304..., bundle
   291e1d0c..., tree 04cb1399 unchanged.
+skills loaded: qubes-description-quality clear-human-communication qubes-submission-council 2026-12-16T09:04Z (hold fix: prose round 2 on PR-156 body)

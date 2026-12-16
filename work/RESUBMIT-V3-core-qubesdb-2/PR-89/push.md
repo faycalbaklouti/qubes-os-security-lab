@@ -21,5 +21,5 @@ Commands, in a clone of faycalbaklouti/qubes-core-qubesdb with upstream main fet
         origin HEAD:fix/zero-freed-entries-and-init-vchan
 
 Then re-read the PR (head, comments, reviews). Edit the title to title.txt and the body to body.md in place,
-after the publisher has replaced PROOF_URL with the permalink of proofs/QubesOS__qubes-core-qubesdb__89-rev2/README.md.
+after the publisher has replaced https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3bb808c68067cdd811906d46602e54638730b87a/proofs/QubesOS__qubes-core-qubesdb__89-rev2/README.md with the permalink of proofs/QubesOS__qubes-core-qubesdb__89-rev2/README.md.
 Log each action. No reply: nobody asked for the change.

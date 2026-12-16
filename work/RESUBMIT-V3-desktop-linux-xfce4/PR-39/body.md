@@ -24,13 +24,13 @@ I tested on a nested Qubes OS 4.3.2 install with libxfce4ui 4.18.6, sending keys
 
 Stock R4.3: Ctrl+Alt+L opens the "Log out user" dialog:
 
-![Stock R4.3: Ctrl+Alt+L opens the logout dialog](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-desktop-linux-xfce4__ctrl-alt-l-lock/screens/1-stock-ctrl-alt-l.png)
+![Stock R4.3: Ctrl+Alt+L opens the logout dialog](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-desktop-linux-xfce4__ctrl-alt-l-lock/screens/1-stock-ctrl-alt-l.png)
 
 After: the screen locks and the next key press shows the unlock prompt:
 
-![With this change: the screen is locked](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-desktop-linux-xfce4__ctrl-alt-l-lock/screens/3-fix-unlock-prompt.png)
+![With this change: the screen is locked](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-desktop-linux-xfce4__ctrl-alt-l-lock/screens/3-fix-unlock-prompt.png)
 
-Full logs, screenshots and scripts: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-desktop-linux-xfce4__ctrl-alt-l-lock/README.md
+Full logs, screenshots and scripts: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-desktop-linux-xfce4__ctrl-alt-l-lock/README.md
 
 </details>
 

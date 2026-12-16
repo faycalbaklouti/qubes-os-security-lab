@@ -10,7 +10,7 @@ I ran this on bare-metal Qubes OS 4.3.2 in a Windows 11 qube with Qubes Windows 
 A test build of qubes-guid 4.3.20 sent F12 as keycode 0x41414141.
 The stock agent and master built the same way crashed on F12 and were restarted about a second later, while this branch logged a warning and kept running.
 In all three runs, Notepad got the text typed before and after F12 and a word typed with CapsLock on.
-I didn't test Windows 10, seamless mode or Ctrl+Shift+Del, and the full logs, screenshots and the test daemon's diff are on the proof page: PROOF_URL
+I didn't test Windows 10, seamless mode or Ctrl+Shift+Del, and the full logs, screenshots and the test daemon's diff are on the proof page: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-gui-agent-windows__16/README.md
 
 </details>
 

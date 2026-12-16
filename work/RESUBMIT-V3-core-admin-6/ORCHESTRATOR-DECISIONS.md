@@ -1,0 +1,1 @@
+- RESUBMIT-V3-core-admin-6-PR-1017 (2026-12-16T09:07Z): tag [sec:low] for QubesOS/qubes-core-admin#1017 and its issue QubesOS/qubes-issues#11374 (R/PRIORITY-qubes-core-admin-1017/VERDICT.md): the title ends with [sec:low] and the body opens with the four security grounds.

@@ -1,3 +1,31 @@
+# RESUBMIT-V3-mirage-shared-memory-ring: retest of palainp's #47 (16 Dec 2026, ~08:36-09:10 UTC)
+
+palainp opened [mirage/shared-memory-ring#47](https://github.com/mirage/shared-memory-ring/pull/47) to fix #45 and supersede #46, and asked us to try it. Our #46 revision stays held by the orchestrator (item RESUBMIT-V3-mirage-shared-memory-ring-PR-46 unchanged).
+
+| Case (on #47 head `f1f4c823`) | main | #47 | log |
+|---|---|---|---|
+| `dune runtest` (as CI) | n/a | 8/8 pass, exit 0 | raw/unit/unit-arms.txt |
+| #47 tests on main's `ring.ml` | test binary loops, killed at 120 s | n/a | same |
+| #47 tests on #46's `ring.ml` | 4 errors, 2 failures, but `dune runtest` exit 0 (`run_test_tt` sets no exit code) | n/a | same |
+| 2^32 wrap, in one process | FAIL (earlier run) | OK, 4294977400 in order, exit 0 | raw/wrap/wraptest-pr47.txt |
+| Client writes `req_prod=1` < `req_cons=3` (live) | firewall dead (`allocation failure during minor GC`), client fails | same domain 4265, CPU 0.1 s -> 0.1 s over 10 s, client ping/DNS/UDP/HTTP OK, no console line | raw/live/out/back-*/ |
+| Net qube writes `rsp_prod=0xfffffff0` (live) | `--psc-` crashed, then gone | `-b----` running, CPU 0.1 s -> 0.1 s, no console line | raw/live/out/front-*/ |
+
+The client check after the net qube attack times out on #47, but that's an artefact of the harness: the injector unbinds the net qube's `xen-netback` first. The proof README says so, and the reply doesn't use it. Bare-metal Qubes OS 4.3.2 host, boot_id 2b9452b8-8c8e-474c-81a2-e988c10e27da, KSM off. The 4 throwaway qubes and the staged kernels were removed (0 left; START/END in the host's SWAP.log).
+
+| Item | Kind | Text | Council |
+|---|---|---|---|
+| JUDGE-QUEUE/items/RESUBMIT-V3-mirage-shared-memory-ring-reply-47.json | comment on #47 | PR-47-retest/reply-47.txt | reply round 1 clean (GPT 6.3 Astra), RESPONSES.md written |
+| JUDGE-QUEUE/items/RESUBMIT-V3-mirage-shared-memory-ring-close-46.json | close-with-comment on #46, after the reply | PR-47-retest/close-46.txt | reply round 1 clean (GPT 6.3 Astra), RESPONSES.md written |
+
+Proof folder: proof-for-publish/mirage__shared-memory-ring__47-retest/ (README.md by Claude Opus 5.5; check-ignore clean).
+
+style-check `--kind reply`: reply 0 FAIL, 3 WARN (W12 possessives "#45's", "firewall's ... peer's", "#46's": kept as the maintainers' own register, short and clear); close 0 FAIL, 0 WARN. Proof README `--kind issue`: 0 FAIL, 5 WARN (identifier density on a log page that has to name the exact commits, packages and files).
+
+Models: verification, harness changes, fact sheets, proof README, the post-cut edits and the disclosure sentences were done by Claude Opus 5.5 (this session, every assistant message claude-opus-5-5). prose_writer.py also ran on claude-opus-5-5. Both council rounds (cut and reader) ran on GPT 6.3 Astra. No Gemini model wrote anything.
+
+---
+
 # RESUBMIT-V3-mirage-shared-memory-ring: SUMMARY
 
 Writer model: Claude Opus 5.5 (anthropic/claude-opus-5-5; every assistant message in attempt-1, attempt-2 and this run). Fable was unavailable at each start (err.log).

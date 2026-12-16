@@ -12,7 +12,7 @@
 
 The code doesn't change: `git diff dc8ae589b996051196587172613a72ddc943ce24 b922f5e6312e55f1c28396451a7d7d5fe8b6eded` is empty, and only the commit message differs. After the push:
 1. Change the title to the contents of `title.txt` (`Ignore keycodes outside the keymap [bug:low]`).
-2. Replace the body with `body.md`, in place (PROOF_URL becomes the proof permalink).
+2. Replace the body with `body.md`, in place (https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3bb808c68067cdd811906d46602e54638730b87a/proofs/QubesOS__qubes-gui-agent-windows__16/README.md becomes the proof permalink).
 
 Before pushing:
 ```

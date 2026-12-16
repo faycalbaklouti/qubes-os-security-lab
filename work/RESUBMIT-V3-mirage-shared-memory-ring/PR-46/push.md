@@ -6,4 +6,4 @@ Force-push branch fix/ring-rpc-prod-cons-bounds of faycalbaklouti/shared-memory-
 2. d45e674 Ring.Rpc: reject impossible producer indices from the peer
 3. d3dfeaf test: check that Ring.Rpc rejects invalid producer indices
 
-The bundle shared-memory-ring-46.bundle holds refs/heads/fix/ring-rpc-prod-cons-bounds at d3dfeaf (prerequisite 8278e6ea). Then set the title from title.txt (the old title names the old design) and the body from body.md (PROOF_URL -> the published permalink of proof-for-publish/mirage__shared-memory-ring__46-v3/README.md). No reply: no maintainer asked for this change.
+The bundle shared-memory-ring-46.bundle holds refs/heads/fix/ring-rpc-prod-cons-bounds at d3dfeaf (prerequisite 8278e6ea). Then set the title from title.txt (the old title names the old design) and the body from body.md (https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3bb808c68067cdd811906d46602e54638730b87a/proofs/mirage__shared-memory-ring__46-v3/README.md -> the published permalink of proof-for-publish/mirage__shared-memory-ring__46-v3/README.md). No reply: no maintainer asked for this change.

@@ -12,7 +12,7 @@ The consumer now computes the distance to the shared producer index modulo 2^32,
 
 I built qubes-mirage-firewall 1c582c8 against main and this branch. I ran each build on Qubes OS 4.3.2 as the firewall between a client qube and the net qube. On main, a hostile client writing req_prod=1 after three requests crashed the firewall, and the other client lost ping, DNS, UDP and HTTP. A hostile net qube writing rsp_prod=0xfffffff0 also crashed it. On this branch, the firewall logged `Failure` and kept running in both cases. After the client attack, the other client passed all four checks.
 
-I also pushed 4294977400 requests through Front and Back in a program without Xen. Main fails at the 2^32 wrap, and the branch handles every request and response once and in order. That program does not check event notifications across the wrap. `dune runtest` passes at every commit, and the two new cases fail on main. I didn't fault-inject block rings. All logs and hashes are at PROOF_URL.
+I also pushed 4294977400 requests through Front and Back in a program without Xen. Main fails at the 2^32 wrap, and the branch handles every request and response once and in order. That program does not check event notifications across the wrap. `dune runtest` passes at every commit, and the two new cases fail on main. I didn't fault-inject block rings. All logs and hashes are at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3bb808c68067cdd811906d46602e54638730b87a/proofs/mirage__shared-memory-ring__46-v3/README.md.
 
 </details>
 

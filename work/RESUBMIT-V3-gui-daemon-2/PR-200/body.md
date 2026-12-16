@@ -8,7 +8,7 @@ The daemon still logs every command in a flood.
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested on Qubes OS 4.3.2 on real hardware, with dom0 packages built from `main`, then from this branch, then from `main` again, and a test program in a throwaway qube serving the two audio vchans. On `main`, closing the playback vchan and then sending only CORK, or only UNCORK, made the daemon abort with a core dump. With this branch it logged the commands and kept running, and its memory stayed flat over 500,000 UNCORK while it grew on `main`. Playback and microphone recording in a fresh qube worked the same as on `main`, including playback after restarting the qube's audio agent. I didn't test a separate audio qube (sys-audio) or a restart of dom0's audio server. Full logs: PROOF_URL
+I tested on Qubes OS 4.3.2 on real hardware, with dom0 packages built from `main`, then from this branch, then from `main` again, and a test program in a throwaway qube serving the two audio vchans. On `main`, closing the playback vchan and then sending only CORK, or only UNCORK, made the daemon abort with a core dump. With this branch it logged the commands and kept running, and its memory stayed flat over 500,000 UNCORK while it grew on `main`. Playback and microphone recording in a fresh qube worked the same as on `main`, including playback after restarting the qube's audio agent. I didn't test a separate audio qube (sys-audio) or a restart of dom0's audio server. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-gui-daemon__200-revision/README.md
 
 </details>
 

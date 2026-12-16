@@ -66,6 +66,6 @@ exit=126
 
 </details>
 
-Proof (steps.txt, run.log, checks.log): PROOF_URL
+Proof (steps.txt, run.log, checks.log): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-issues__11377-steps/README.md
 
 Written with AI assistance: an AI agent ran the steps on a Qubes OS 4.3.2 test system and wrote this text, and no person checked them by hand.

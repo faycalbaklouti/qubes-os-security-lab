@@ -40,7 +40,7 @@ Workaround: before booting the installer, disconnect every USB drive except the 
 
 Fix: QubesOS/qubes-anaconda#43 drops the two automatic `LABEL=OEMDRV` rules. Explicit `inst.ks=` and `inst.dd=` pointing to `OEMDRV` still work, as does the `QUBES_OEM` entry. With the patched initrd, the graphical installer ignored the same stick and started normally.
 
-Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-anaconda__no-auto-oemdrv/README.md
+Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-anaconda__no-auto-oemdrv/README.md
 
 <details><summary>Serial console of the stock ISO with the OEMDRV stick</summary>
 

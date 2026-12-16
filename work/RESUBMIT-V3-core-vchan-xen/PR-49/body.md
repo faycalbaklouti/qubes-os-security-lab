@@ -10,7 +10,7 @@ Please check the dom0 detection. A missing /proc/xen/capabilities counts as "not
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I ran this on bare-metal Qubes OS 4.3.2 with Fedora 44 qubes, using RPMs of main and this branch, on the stock VM kernel and on one with the RFC ioctl. With restricted privcmd, main doesn't start the qube and this branch does, but with today's headers a caller was still waiting 60 s after its peer was killed. Normal use worked in every qube that booted, and dom0 behaved the same with either build, including cleanup after a qube is killed. I didn't test stubdomains, sys-gui, qubes with network, Debian or Arch templates, or the paths where /dev/xen/evtchn or libxenctrl can't be opened. Full logs are on the proof page: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-core-vchan-xen__49-rev-866285a/README.md.
+I ran this on bare-metal Qubes OS 4.3.2 with Fedora 44 qubes, using RPMs of main and this branch, on the stock VM kernel and on one with the RFC ioctl. With restricted privcmd, main doesn't start the qube and this branch does, but with today's headers a caller was still waiting 60 s after its peer was killed. Normal use worked in every qube that booted, and dom0 behaved the same with either build, including cleanup after a qube is killed. I didn't test stubdomains, sys-gui, qubes with network, Debian or Arch templates, or the paths where /dev/xen/evtchn or libxenctrl can't be opened. Full logs are on the proof page: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-core-vchan-xen__49-rev-866285a/README.md.
 
 </details>
 

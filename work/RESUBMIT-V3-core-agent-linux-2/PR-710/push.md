@@ -18,5 +18,5 @@
 3. Sign every commit with C639016166787AC6 without changing a tree (for two commits: `git rebase --exec 'git commit
    --amend --no-edit -S' main`). The final tree must equal the one above.
 4. `git push --force-with-lease=fix/qubes-iptables-ipv6-disabled-check:a70960a736e6075a7d68b403f7b5475069bf4708 <fork> HEAD:fix/qubes-iptables-ipv6-disabled-check`.
-5. Publish the proof folder named in the queue item and replace PROOF_URL in `body.md` with its permalink, then edit
+5. Publish the proof folder named in the queue item and replace https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3bb808c68067cdd811906d46602e54638730b87a/proofs/QubesOS__qubes-core-agent-linux__710-v3/README.md in `body.md` with its permalink, then edit
    the PR body to `body.md`. No comment on the PR.

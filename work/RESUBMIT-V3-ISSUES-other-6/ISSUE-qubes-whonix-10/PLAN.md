@@ -30,3 +30,13 @@ C. Standalone full report (current shape refreshed).
 
 ## Decision
 Option B as amended in round 1 (council/RESUBMIT-V3-ISSUES-other-6-qubes-whonix-10/round-1/RESPONSES.md): symptom first, two outcomes in separate sentences, four steps, one plain fold of base-run lines, the container truncation as one qualified sentence, "proposed fix: #11", no grounds paragraph, title kept. The preference above is an editorial choice from related Whonix projects and ben's steer, not a qubes-whonix convention.
+
+## Round 3 addendum (pre-judge hold, 16 Dec 08:17 UTC)
+Problem: the first sentence of the round-2 body says what the service runs ("At boot, `qubes-whonix-postinit.service` runs `/usr/lib/qubes-whonix/replace-ips` as root ..."), and the symptom only comes in sentences 3 and 4. That misses D6 row 3 and the accepted round-1 point 2 (lead with the observable effect).
+
+Options for the opening paragraph:
+- A. Move sentences 3 and 4 to the front and leave the rest as it is. The lead would start with "If `user` makes either path a symlink" before the reader knows which paths, so it reads backwards.
+- B. A new first sentence in plain words that names the trigger and both effects: after the qube's IP changes, a symlink or FIFO at one of the two IRC client config paths under `/home/user` makes root rewrite the symlink's target (even a root-owned file) or leaves `qubes-whonix-postinit.service` hanging at boot. Then one sentence for the cause (`replace-ips` runs as root and opens each path with plain `open()`, permalink), then the two outcomes as they were. No security framing: the kind stays bug:low.
+- C. Fix it in the title only. Rejected: the judge asks for the body's first sentence.
+
+Choice: B. Only the opening paragraph changes; the steps, fold, container sentence, workaround, fix pointer, proof link and disclosure keep their round-2 text. The Claude writer (prose_writer.py) writes the new opening paragraph from FACTS.md and the round-2 body. Round 3 is the last round the skill allows, so this addendum goes into the round-3 prose council as context instead of a separate plan round, as in mirage-qubes#83.

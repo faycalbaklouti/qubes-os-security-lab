@@ -34,7 +34,7 @@ The GUI extension initially tags the disposable with the default `guivm` ([GUI s
 
 QubesOS/qubes-core-admin#1014 updates the tags when the properties are cloned. With the PR on bare-metal R4.3.2 dom0, disposables got only the template's tags, including both dom0 tags for a template using the defaults. [Before and after](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/127a77bc616c44d83c73d38261f23b9028e1f06e/proofs/QubesOS__qubes-core-admin__1014/README.md)
 
-The policy test used an ordinary qube as the system GUI default, added its shipped rule and set the template's GUI and audio to dom0. On R4.3.2 dom0, the test used packages built from `main` with and without the PR. With the PR, the call was refused. [Setup and logs](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-core-admin__1014-r2/README.md)
+The policy test used an ordinary qube as the system GUI default, added its shipped rule and set the template's GUI and audio to dom0. On R4.3.2 dom0, the test used packages built from `main` with and without the PR. With the PR, the call was refused. [Setup and logs](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-core-admin__1014-r2/README.md)
 
 <details><summary>Runs on R4.3.2</summary>
 

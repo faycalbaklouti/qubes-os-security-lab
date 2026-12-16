@@ -8,7 +8,7 @@ Other rules have callers or grant `user` no more than privleap does.
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested systemcheck packages from master and this branch in a whonix-workstation-18 qube on Qubes OS 4.3.2. I tested as `user` with `/usr/bin/sudo` temporarily set to 4755. On master, `sudo -n` ran both `journalctl --boot` commands, `apparmor-info --boot` and `anondate` as root. On this branch all four require a password. `systemctl status whonix-firewall` still runs. `visudo -c` passes. `systemcheck --cli` finishes as `user` without a sudo prompt in both Whonix-Workstation and Whonix-Gateway qubes. I checked `dmesg` only via `sudo -l -U user`. Only master lists the rule. The same dist-ai `systemcheck-tests` fail on both builds. Full results and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/Kicksecure__systemcheck__8-v3/README.md.
+I tested systemcheck packages from master and this branch in a whonix-workstation-18 qube on Qubes OS 4.3.2. I tested as `user` with `/usr/bin/sudo` temporarily set to 4755. On master, `sudo -n` ran both `journalctl --boot` commands, `apparmor-info --boot` and `anondate` as root. On this branch all four require a password. `systemctl status whonix-firewall` still runs. `visudo -c` passes. `systemcheck --cli` finishes as `user` without a sudo prompt in both Whonix-Workstation and Whonix-Gateway qubes. I checked `dmesg` only via `sudo -l -U user`. Only master lists the rule. The same dist-ai `systemcheck-tests` fail on both builds. Full results and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/Kicksecure__systemcheck__8-v3/README.md.
 
 </details>
 

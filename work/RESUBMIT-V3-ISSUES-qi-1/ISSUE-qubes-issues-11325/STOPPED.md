@@ -17,3 +17,13 @@ The heads-2280 writer in RESUBMIT-V3-ISSUES-other-1 failed the same way at the s
 No transcript is kept by prose_writer.py, so the cause (provider decline of a Xen page-lifetime text, or a hung session) is not visible; #11351 (GUI) failed once the same way and then wrote normally. I did not write the text myself, because the standard requires the clean-context writer.
 
 FACTS.md is ready. What unblocks it: one prose_writer.py run that returns text (Fable 5.1 when the gate offers it, or Opus 5.5 later), then one cut-only round. The current body stays as it is; it already carries the security grounds, the closed Qubes PR is not linked as a fix, and nothing in it is disputed. Note for the next writer: marmarek said on QubesOS/qubes-vmm-xen#227 that Qubes will apply the official Xen patch, so the issue should point to the xen-devel post and not to our patch file.
+
+## Run 6, 16 Dec 2026 08:38 UTC
+
+The orchestrator reported that Opus 5.5 calls were working again from about 06:40 UTC, so I ran prose_writer.py again with the same arguments (FACTS.md unchanged, pointing to the xen-devel post). All four route attempts (`anthropic/claude-opus-5-5` and `ai-gateway-anthropic/claude-opus-5-5`, each twice) got the same 404 from project `minifren` (europe-west4). The script finished at 08:41 UTC with exit 3 (`writer6.out`):
+
+```
+WRITER-FAILED RESUBMIT-V3-ISSUES-qi-1-qubes-issues-11325: no text (404 [{"error":{"code":404,"message":"Publisher model `projects/minifren/locations/europe-west4/publishers/anthropic/models/claude-opus-5-5` was not found or you); models claude-opus-5-5
+```
+
+This is a provider routing error, not a decline. No body.md was written, and nothing else was changed for this issue.

@@ -14,7 +14,7 @@ I tested Qubes OS 4.3.2 with stock qubes-core-dom0 4.3.53, then with the same ve
 
 The new unit test fails without the fix and passes with it, including after merging the branch into current main. CI's commands failed the same tests on main and each commit.
 
-That dom0 had no monitor, so `qvm-start-daemon` ran against a VNC display for the one test qube, and I didn't run the `qui-*` widgets. The logs are on the [live test page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9b9992e0f1a5119f676c7867eb9b2ed9a76ee214/proofs/QubesOS__qubes-core-admin__features-request-events/README.md) and the [commit checks page](PROOF_URL).
+That dom0 had no monitor, so `qvm-start-daemon` ran against a VNC display for the one test qube, and I didn't run the `qui-*` widgets. The logs are on the [live test page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9b9992e0f1a5119f676c7867eb9b2ed9a76ee214/proofs/QubesOS__qubes-core-admin__features-request-events/README.md) and the [commit checks page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-core-admin__1022-commits/README.md).
 
 </details>
 

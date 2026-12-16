@@ -10,13 +10,13 @@ In seamless mode the agent now detects in-guest changes and reapplies the existi
 
 I ran this on Qubes OS 4.3.2 with a Windows 11 qube in seamless mode. The qube had stock Qubes Windows Tools 4.3.0-1, with only `gui-agent.exe` replaced by a build of this head. With Notepad open, I lowered the resolution inside Windows from 1024x768 to 800x600 and set it back 20 s later. With the stock agent, the Notepad window in dom0 went blank and the GUI daemon logged both errors. With this branch, the window kept rendering, dom0 logged nothing new, and the agent went back to 1024x768.
 
-Startup resolution sync, qubes.VMShell, file copy into the qube and a seamless Notepad window still work. I didn't test a grow past the host size, fullscreen mode, the saved size after a restart, pointer coordinates after a resize, multi-monitor, Windows 10 or Server, or a full installer built from this branch. [GitLab CI](https://gitlab.com/QubesOS/qubes-gui-agent-windows/-/pipelines/3181760946) passed on this head. The [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-gui-agent-windows__15/README.md) has the commands, logs and full screenshots.
+Startup resolution sync, qubes.VMShell, file copy into the qube and a seamless Notepad window still work. I didn't test a grow past the host size, fullscreen mode, the saved size after a restart, pointer coordinates after a resize, multi-monitor, Windows 10 or Server, or a full installer built from this branch. [GitLab CI](https://gitlab.com/QubesOS/qubes-gui-agent-windows/-/pipelines/3181760946) passed on this head. The [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-gui-agent-windows__15/README.md) has the commands, logs and full screenshots.
 
 Before, after the change to 800x600:
-![before: Notepad window blank](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-gui-agent-windows__15/runs/pr15-before-stock/screen-2-800x600.png)
+![before: Notepad window blank](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-gui-agent-windows__15/runs/pr15-before-stock/screen-2-800x600.png)
 
 After, same change:
-![after: Notepad window renders](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-gui-agent-windows__15/runs/pr15-after-pr15/screen-2-800x600.png)
+![after: Notepad window renders](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-gui-agent-windows__15/runs/pr15-after-pr15/screen-2-800x600.png)
 
 </details>
 

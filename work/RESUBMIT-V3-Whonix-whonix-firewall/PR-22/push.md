@@ -40,7 +40,7 @@ the order test. The script itself goes from +5/-1 to +3/-1. No maintainer has co
 3. Sign the three commits without changing the tree (`git rebase --exec 'git commit --amend --no-edit -S' master`),
    check `git rev-parse HEAD^{tree}` again, then
    `git push --force-with-lease=fix/workstation-ipv6-nontcp-rule:ce33b36f30ed5fabb7cab658104e68d33573d8d4 origin fix/workstation-ipv6-nontcp-rule`.
-4. Set the title from title.txt and the body from body.md (PROOF_URL replaced by the proof permalink).
+4. Set the title from title.txt and the body from body.md (https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3bb808c68067cdd811906d46602e54638730b87a/proofs/Whonix__whonix-firewall__22-rework/README.md replaced by the proof permalink).
 
 The Whonix pull request template has a "Legal agreements accepted" checkbox. The body leaves it out, because ticking
 it is a statement by the account owner. The user decides whether to add it.

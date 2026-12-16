@@ -10,7 +10,7 @@ The pre-nftables disabled rules did not accept established input.
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-On Qubes OS 4.3.2, I tested a client behind a net qube with IPv6 off and an uplink sending Router Advertisements. With both the official 4.3.48 package and my unpatched v4.3.48 build, the net qube loaded the IPv6-enabled rules and took a global address and a default route from the advertisements. With the fix, it loaded qbs-filter and kept only its link-local address. Client IPv4, rules in both custom chains, an IPv6 ping over a tunnel the net qube opened, and a net qube with the ipv6 feature on all still worked. `./run-tests` passes on each commit, the new test fails on main without the fix, I did not test Debian templates, and the full logs are at PROOF_URL.
+On Qubes OS 4.3.2, I tested a client behind a net qube with IPv6 off and an uplink sending Router Advertisements. With both the official 4.3.48 package and my unpatched v4.3.48 build, the net qube loaded the IPv6-enabled rules and took a global address and a default route from the advertisements. With the fix, it loaded qbs-filter and kept only its link-local address. Client IPv4, rules in both custom chains, an IPv6 ping over a tunnel the net qube opened, and a net qube with the ipv6 feature on all still worked. `./run-tests` passes on each commit, the new test fails on main without the fix, I did not test Debian templates, and the full logs are at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-core-agent-linux__710-v3/README.md.
 
 </details>
 

@@ -18,5 +18,5 @@
 3. Sign every commit with C639016166787AC6 without changing a tree (for two commits: `git rebase --exec 'git commit
    --amend --no-edit -S' main`). The final tree must equal the one above.
 4. `git push --force-with-lease=printer-applet-only-with-cups:584cd3007b7d059bd4f973b4b7eed0bd27e5a354 <fork> HEAD:printer-applet-only-with-cups`.
-5. Publish the proof folder named in the queue item and replace PROOF_URL in `body.md` with its permalink, then edit
+5. Publish the proof folder named in the queue item and replace https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3bb808c68067cdd811906d46602e54638730b87a/proofs/QubesOS__qubes-core-agent-linux__707-v3/README.md in `body.md` with its permalink, then edit
    the PR body to `body.md`. No comment on the PR.

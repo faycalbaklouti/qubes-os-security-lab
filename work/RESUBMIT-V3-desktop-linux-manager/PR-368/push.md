@@ -29,5 +29,5 @@ Written 16 Dec 2026 by Claude Opus 5.5 (lane RESUBMIT-V3-desktop-linux-manager).
 
 3. Sign both commits without changing them (`git rebase --exec 'git commit --amend --no-edit -S' origin/main`), then check the tree again: it must still be 7774fe9a31859ad8cb4fdb075fe4d75d7ea302b1.
 4. Push once: `git push --force-with-lease=fix/updater-selection-details:2818fba1928b2828a81af8d51883146758c58422 origin HEAD:fix/updater-selection-details`
-5. Publish `proof-for-publish/QubesOS__qubes-desktop-linux-manager__368-r2/` and put its README permalink where body.md says PROOF_URL.
+5. Publish `proof-for-publish/QubesOS__qubes-desktop-linux-manager__368-r2/` and put its README permalink where body.md says https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3bb808c68067cdd811906d46602e54638730b87a/proofs/QubesOS__qubes-desktop-linux-manager__368-r2/README.md.
 6. Replace the body with body.md and set the title from title.txt.

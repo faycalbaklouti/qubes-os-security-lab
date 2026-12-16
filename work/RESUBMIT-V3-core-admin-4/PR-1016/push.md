@@ -36,7 +36,7 @@ Written 16 Dec 2026 by Claude Opus 5.5 (lane RESUBMIT-V3-core-admin-4). For the 
 
 3. Sign the commits without changing them (keep author, dates and message bytes), then check the tree again: it must still be `8e99ab47c6b7a3ba9fb8089619dd075f93744a87`.
 4. Push once, with `--force-with-lease=fix/getdate-timeout-and-singleflight:d70e16bf6c64a1f7998ccf8fe920928e2cabef39`.
-5. Publish the proof folder named in the item's `proof`, which puts the README permalink where `body.md` says PROOF_URL.
+5. Publish the proof folder named in the item's `proof`, which puts the README permalink where `body.md` says https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3bb808c68067cdd811906d46602e54638730b87a/proofs/QubesOS__qubes-core-admin__1016-r2/README.md.
 6. Set the title from `title.txt` and the body from `body.md`. No comment goes with the push.
 
 ## Checks already done

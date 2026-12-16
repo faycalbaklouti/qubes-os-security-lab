@@ -1,0 +1,1 @@
+REPLACE "Closing in favour of #47, which fixes every case from this PR in my retest (results in my comment on #47)." WITH "Closing in favour of #47: my retest showed it fixes every case here (results in my comment there)." because the closing comment already identifies this PR and the first #47 makes the second reference redundant.

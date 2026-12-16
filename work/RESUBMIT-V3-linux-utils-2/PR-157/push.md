@@ -6,5 +6,5 @@ The code and the commit stay: head `3f04e1ca55a1b7601b3bede7eb7d60cdc1843357` (a
 comparison only.
 
 Before editing the PR: check that its head is still `3f04e1ca` and its tree `cd173011`. Then replace the body with
-`body.md` (PROOF_URL replaced by the proof permalink). The title stays
+`body.md` (https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3bb808c68067cdd811906d46602e54638730b87a/proofs/QubesOS__qubes-linux-utils__157/README.md replaced by the proof permalink). The title stays
 `qrexec-lib: name the refused symlink, not its target [bug:low]` (title.txt, unchanged).

@@ -1,1 +1,2 @@
 - RESUBMIT-V3-ISSUES-qi-9-qubes-issues-11365 (2026-12-16T04:26Z, GRANT-ROUND-4): no decision beyond the grant.
+- RESUBMIT-V3-ISSUES-qi-9-qubes-issues-11374 (2026-12-16T09:08Z): the priority judge set [sec:low] for QubesOS/qubes-issues#11374 and its fix PR QubesOS/qubes-core-admin#1017 (R/PRIORITY-qubes-core-admin-1017/VERDICT.md). #11374 went out as [bug:low], so queue one more issue edit: title ending [sec:low], Brief summary opening with the four security grounds from that verdict; every other line stays as posted unless a fact requires it.

@@ -1,0 +1,130 @@
+diff --git a/src/split-ssh b/src/split-ssh
+index 30afe90..0b43265 100755
+--- a/src/split-ssh
++++ b/src/split-ssh
+@@ -84,7 +84,7 @@ load_from_dir() {
+         grep -q -- "PRIVATE KEY-----" "$key" 2>/dev/null || continue
+         found=1
+         opts=""
+-        if [ -r "${key}.ssh-add-option" ]; then
++        if [ -L "${key}.ssh-add-option" ] || [ -e "${key}.ssh-add-option" ]; then
+             opts=$(cat -- "${key}.ssh-add-option")
+         fi
+         # shellcheck disable=SC2086
+diff --git a/src/start-agent b/src/start-agent
+index c96dbc9..c9cc7b1 100755
+--- a/src/start-agent
++++ b/src/start-agent
+@@ -41,7 +41,7 @@ for key in "$KEYDIR"/*; do
+     esac
+     grep -q -- "PRIVATE KEY-----" "$key" || continue
+     opts=""
+-    if [ -r "${key}.ssh-add-option" ]; then
++    if [ -L "${key}.ssh-add-option" ] || [ -e "${key}.ssh-add-option" ]; then
+         opts=$(cat -- "${key}.ssh-add-option")
+     fi
+     # shellcheck disable=SC2086
+diff --git a/tests/splitssh/tests.py b/tests/splitssh/tests.py
+index 0b9a7ba..4f96188 100644
+--- a/tests/splitssh/tests.py
++++ b/tests/splitssh/tests.py
+@@ -86,12 +86,31 @@ class SplitSSHBase(qubes.tests.extra.ExtraTestCase):
+         self.frontend_sock = "$HOME/.split-ssh/{}.sock".format(self.agent)
+         self.wait_for_socket(self.frontend, self.frontend_sock)
+ 
+-    def wait_for_socket(self, vm, path):
++    def wait_for(self, vm, cmd, user=None):
+         for _ in range(120):
+-            if vm.run("test -S {}".format(path), wait=True) == 0:
+-                return
++            if vm.run(cmd, user=user, wait=True) == 0:
++                return True
+             time.sleep(0.5)
+-        self.fail("socket {} did not appear on {}".format(path, vm.name))
++        return False
++
++    def wait_for_socket(self, vm, path):
++        if not self.wait_for(vm, "test -S {}".format(path)):
++            self.fail("socket {} did not appear on {}".format(path, vm.name))
++
++    def restart_agent(self):
++        ret = self.backend.run(
++            "systemctl restart split-ssh-agent@{}.service".format(self.agent),
++            user="root",
++            wait=True,
++        )
++        self.assertEqual(ret, 0, "cannot restart the agent service")
++
++    def wait_for_key(self):
++        listed = "SSH_AUTH_SOCK={} ssh-add -l | grep -qF {}".format(
++            self.backend_sock, self.key_comment
++        )
++        if not self.wait_for(self.backend, listed):
++            self.fail("the agent does not list the key")
+ 
+     def ssh_add(self, vm, sock, args):
+         p = vm.run(
+@@ -235,6 +254,63 @@ class TC_00_Direct(SplitSSHBase):
+         ret = self.backend.run("split-ssh list ../etc", wait=True)
+         self.assertNotEqual(ret, 0, "invalid agent name was not rejected")
+ 
++    def test_080_agent_applies_add_options(self):
++        # The service's agent has no askpass program, so it refuses to sign
++        # with a key that needs confirmation.
++        ret = self.backend.run(
++            "echo -c > {}/id_test.ssh-add-option".format(self.keydir),
++            wait=True,
++        )
++        self.assertEqual(ret, 0, "cannot write the option file")
++        self.restart_agent()
++        self.wait_for_key()
++        ret, _, err = self.ssh_add(
++            self.backend,
++            self.backend_sock,
++            "-T {}/id_test.pub".format(self.keydir),
++        )
++        self.assertNotEqual(ret, 0, "the agent signed without confirmation")
++        self.assertIn("agent refused operation", err)
++
++    def test_090_cli_reload_fails_on_unreadable_options(self):
++        optfile = "{}/id_test.ssh-add-option".format(self.keydir)
++        for create in ("install -m 000 /dev/null", "ln -sf /nonexistent"):
++            ret = self.backend.run("{} {}".format(create, optfile), wait=True)
++            self.assertEqual(ret, 0, "cannot create the option file")
++            p = self.backend.run(
++                "split-ssh reload {}".format(self.agent),
++                passio_popen=True,
++                passio_stderr=True,
++            )
++            _, stderr = p.communicate()
++            self.assertNotEqual(p.returncode, 0, "reload ignored: " + create)
++            self.assertIn(optfile, stderr.decode())
++            # ssh-add -l exits 1 for an agent without keys, 2 without an agent
++            ret, out, err = self.ssh_add(self.backend, self.backend_sock, "-l")
++            self.assertEqual(ret, 1, "cannot list the agent: {}".format(err))
++            self.assertNotIn(self.key_comment, out)
++
++    def test_100_agent_fails_on_unreadable_options(self):
++        optfile = "{}/id_test.ssh-add-option".format(self.keydir)
++        ret = self.backend.run("ln -sf /nonexistent " + optfile, wait=True)
++        self.assertEqual(ret, 0, "cannot create the option file")
++        self.restart_agent()
++        unit = "split-ssh-agent@{}.service".format(self.agent)
++        failed = (
++            "journalctl -b -u {u} | grep -qF {f} && "
++            '[ "$(systemctl show -p NRestarts --value {u})" -gt 0 ]'.format(
++                u=unit, f=optfile
++            )
++        )
++        self.assertTrue(
++            self.wait_for(self.backend, failed, user="root"),
++            "the agent service did not fail on the option file",
++        )
++        # Once the file is fixed, the unit's restart loads the key again.
++        ret = self.backend.run("rm " + optfile, wait=True)
++        self.assertEqual(ret, 0, "cannot remove the option file")
++        self.wait_for_key()
++
+ 
+ def list_tests():
+     return (TC_00_Direct,)

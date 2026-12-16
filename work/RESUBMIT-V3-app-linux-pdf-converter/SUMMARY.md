@@ -1,3 +1,39 @@
+# SUMMARY: RESUBMIT-V3-app-linux-pdf-converter (resume after GRANT-ROUND-5)
+
+Lane writer: Claude Opus 5.5 (`anthropic/claude-opus-5-5`; Fable unavailable at start, family.note 2026-12-16T08:06:17Z). No subagents, and no refusal fallback answered any turn.
+skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council 2026-12-16T08:10Z (no compaction since). guide read: qubes-app-linux-pdf-converter 2026-12-16T08:10Z
+
+| PR | keep or rewrite | commits | diff before and after | tests | proof | queue item |
+|---|---|---|---|---|---|---|
+| [QubesOS/qubes-app-linux-pdf-converter#67](https://github.com/QubesOS/qubes-app-linux-pdf-converter/pull/67) `[bug:low]` | rewrite (option C: EXDEV-only fallback that moves into the archive directory) | 812e1f9 fix, 2e523a5 tests (tree 3d0ea89bf6362d75cf4c95656b0252b6faf711e7) | PR head 18+/1-; round 4 38+/1- -> 3d0ea89 37+/1- | CI command as `nobody`: base 95 OK, fix 95 OK, head 97 OK, client.py from main 1 error (EXDEV); pylint unchanged. Live RPM run on bare-metal Qubes OS 4.3.2 (main, branch, main again) | proof-for-publish/QubesOS__qubes-app-linux-pdf-converter__archive-exdev-revision/ (README by Claude Opus 5.5) | JUDGE-QUEUE/items/RESUBMIT-V3-app-linux-pdf-converter-PR-67.json (`pr-revision`) |
+
+## What changed in this resume
+
+- Code: the one-line change of GRANT-ROUND-5, `shutil.move(self.path, archive)` with no `target` binding, on top of round 4's fix commit. Applied in this session; the test commit is unchanged.
+- Live run (16 Dec 08:12-08:20Z, boot_id 2b9452b8-8c8e-474c-81a2-e988c10e27da, KSM off, PR-67/live-round5/). A1, A2 and R3 went 0/1 -> 1/1, and R5 3/4 -> 4/4. R4 with a /tmp file and R8 stay 0/1 and keep both files ("Destination path ... already exists"); the old file's sha256 is unchanged and the directory stays empty. R1, R2, R4 with a home file, R6 and R7 are unchanged. Main and main again agree. SWAP.log has START and END lines. Throwaway qubes e2e-rv3pdf-tpl/c/dvm removed (0 left). No dom0 package change, so the LOCK was not taken.
+- Shape round 5 (GPT 6.3 Astra): **ship**, no blocking points; RESPONSES.md written; TREE.txt records 3d0ea89.
+- Body: prose_writer.py, then body round 1 under `-PR-67-body` (cut and reader, clean). Before the round the lane fixed one wrong collision sentence and moved `Fixes` below the folds. After the cut, one whitespace fix; no fact restored. The body rounds for tree 4fe8cdf moved to `superseded-tree-4fe8cdf/` on both hosts.
+- Superseded files kept under new names: PR-67/*-tree4fe8cdf*, *-v4*, archive-other-filesystem.bundle. Don't use them.
+
+## Style-check WARNs answered
+
+- msg-fix-v5.txt, `prefix` 'client:': the maintainers use module prefixes such as `server:`, and the title has used it since 12 Dec.
+- Proof README, `lead`: the first sentence names `qvm-convert-pdf`, the user-facing command (W1).
+- Body: 0 FAIL, 0 WARN. Shape check: 0 FAIL, 0 WARN. Test commit message: 0 WARN.
+
+## Models for each step (this resume)
+
+| Step | Model |
+|---|---|
+| code | Claude Opus 5.5 (this session applied the line GPT 6.3 Astra proposed in shape round 4 and the orchestrator chose; the rest is from round 4, Claude Opus 5.5) |
+| verification | Claude Opus 5.5 (unit arms, collision check, RPM build, live run) |
+| review | GPT 6.3 Astra (shape round 5 ship; body round 1 cut and reader); earlier rounds as below |
+| text | Claude Opus 5.5 (prose_writer.py and lane edits); GPT 6.3 Astra (cuts) |
+| finding | unknown (attribution.json) |
+| kind judgement | Claude Opus 5.5 and GPT 6.3 Astra (SEC-KIND-SWEEP-20261214, bug:low) |
+
+---
+
 # SUMMARY: RESUBMIT-V3-app-linux-pdf-converter (resume after GRANT-ROUND-4)
 
 Lane writer: Claude Opus 5.5 (`anthropic/claude-opus-5-5`; Fable unavailable at start, family.note 2026-12-16T07:18:33Z). No subagents, no refusal fallback answered any turn.

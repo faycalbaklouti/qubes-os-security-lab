@@ -37,5 +37,5 @@ The PR is ours and already open, and the user asked on 16 Dec to bring every sub
 
 3. Sign both commits without changing them (key C639016166787AC6), for example `git rebase --exec 'git commit --amend --no-edit -S' 12fc331b832e7384ceeba902a2af6978464857cc`. Then check both trees again (step 2) and `git log --show-signature 12fc331..HEAD`.
 4. Push once: `git push --force-with-lease=fix/rpmbuildinfo-validate-filenames:5577325734ef9b618207d218a3224f7bf8f7345b origin fix/rpmbuildinfo-validate-filenames`.
-5. Publish `proof-for-publish/QubesOS__qubes-builderv2__272-r3/` and put its README permalink where `body.md` says PROOF_URL. The folder has no lab host names, addresses or lane IDs (checked by grep).
+5. Publish `proof-for-publish/QubesOS__qubes-builderv2__272-r3/` and put its README permalink where `body.md` says https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3bb808c68067cdd811906d46602e54638730b87a/proofs/QubesOS__qubes-builderv2__272-r3/README.md. The folder has no lab host names, addresses or lane IDs (checked by grep).
 6. Replace the PR body with `body.md`. The title doesn't change. No reply goes with it: nobody but Codecov commented.

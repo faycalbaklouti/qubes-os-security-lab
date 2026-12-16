@@ -1,8 +1,8 @@
-Both qubes spend most of their CPU time during a file copy computing the checksum, with one table lookup per byte. Backup restore verification pays the same way.
+During file copies, both qubes spend most of their CPU time computing the checksum, one table lookup per byte. Backup restore verification has the same cost.
 
-Use zlib's crc32_z() for the checksum and copy 64 KiB at a time instead of 4 KiB. The checksum value stays the same, so old and new versions still exchange files. gptfixer already uses zlib for the same CRC-32. dom0 and the Fedora and Debian templates already have it. libqubes-rpc-filecopy now links zlib. 64 KiB is the maximum qrexec data payload since R4.1.
+Use zlib's crc32_z() and raise the copy size from 4 to 64 KiB. Identical checksums keep old and new versions compatible. gptfixer uses zlib for the same CRC-32. dom0 and the Fedora and Debian templates already have it. libqubes-rpc-filecopy now links zlib. 64 KiB is the maximum qrexec data payload since R4.1.
 
-An official 4.3.19 sender uses 2.3 CPU seconds per 512 MiB instead of 1.8 when copying to an updated qube. The copy finishes sooner and the receiver uses less CPU. The checksum commit alone causes the increase. Why is unclear. Once both sides are updated the sender is at 0.44 s.
+With an updated receiver, an official 4.3.19 sender uses 2.3 instead of 1.8 CPU seconds per 512 MiB. The copy finishes sooner and the receiver uses less CPU. The checksum commit alone causes the increase for unknown reasons. 
 
 <details><summary><strong>Testing and verification</strong></summary>
 

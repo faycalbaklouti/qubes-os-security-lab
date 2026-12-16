@@ -4,7 +4,7 @@ After loading the new rules, the script deletes UDP and TCP port 53 conntrack en
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested on Qubes OS 4.3.2 with a client qube, a test net qube and an uplink qube serving two stand-in DNS servers, OLD and NEW. On both the released 4.3.48 package and the v4.3.48 control build, an open UDP socket to the primary Qubes DNS address kept reaching OLD after the switch to NEW. With this commit the socket reached NEW and got no replies with DNS unset. An open TCP connection to port 53 was reset. New sockets, other traffic, exit status and `./run-tests` were unchanged. Results matched with NetworkManager triggering the change and on a Debian 13 net qube. I didn't test a Whonix gateway or IPv6 DNS servers. Full logs: PROOF_URL
+I tested on Qubes OS 4.3.2 with a client qube, a test net qube and an uplink qube serving two stand-in DNS servers, OLD and NEW. On both the released 4.3.48 package and the v4.3.48 control build, an open UDP socket to the primary Qubes DNS address kept reaching OLD after the switch to NEW. With this commit the socket reached NEW and got no replies with DNS unset. An open TCP connection to port 53 was reset. New sockets, other traffic, exit status and `./run-tests` were unchanged. Results matched with NetworkManager triggering the change and on a Debian 13 net qube. I didn't test a Whonix gateway or IPv6 DNS servers. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-core-agent-linux__711-dns-conntrack/README.md
 
 </details>
 

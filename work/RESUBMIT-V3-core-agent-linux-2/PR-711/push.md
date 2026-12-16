@@ -18,5 +18,5 @@
 3. Sign every commit with C639016166787AC6 without changing a tree (for two commits: `git rebase --exec 'git commit
    --amend --no-edit -S' main`). The final tree must equal the one above.
 4. `git push --force-with-lease=fix/setup-dnat-to-ns-flush-conntrack:672cdac443d76a347c41843c3ffa6008fd7ebdba <fork> HEAD:fix/setup-dnat-to-ns-flush-conntrack`.
-5. Publish the proof folder named in the queue item and replace PROOF_URL in `body.md` with its permalink, then edit
+5. Publish the proof folder named in the queue item and replace https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3bb808c68067cdd811906d46602e54638730b87a/proofs/QubesOS__qubes-core-agent-linux__711-dns-conntrack/README.md in `body.md` with its permalink, then edit
    the PR body to `body.md` and the title to `title.txt`. No comment on the PR.

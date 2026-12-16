@@ -4,7 +4,7 @@ Start the applet only if /run/qubes-service/cups exists, using an autostart drop
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested on Qubes OS 4.3.2 with debian-13-xfce (system-config-printer 1.5.18-4). I built qubes-core-agent 4.3.48 packages from release4.3 with and without a drop-in identical to this PR's. With cups off, applet.py was running 25 s after login without the drop-in but did not start with it. With cups on, it started as before. `./run-tests` and CI's shellcheck line pass on each commit, and the new test fails on main without the drop-in. I didn't test Fedora templates, because they don't install system-config-printer by default. Full logs: PROOF_URL
+I tested on Qubes OS 4.3.2 with debian-13-xfce (system-config-printer 1.5.18-4). I built qubes-core-agent 4.3.48 packages from release4.3 with and without a drop-in identical to this PR's. With cups off, applet.py was running 25 s after login without the drop-in but did not start with it. With cups on, it started as before. `./run-tests` and CI's shellcheck line pass on each commit, and the new test fails on main without the drop-in. I didn't test Fedora templates, because they don't install system-config-printer by default. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-core-agent-linux__707-v3/README.md
 
 </details>
 
