@@ -1,0 +1,18 @@
+# 1. Create two qubes and start them
+qvm-create --class AppVM --label red --prop netvm= clock
+qvm-create --class AppVM --label red --prop netvm= caller
+#!setup qvm-prefs clock qrexec_timeout 1800; qvm-prefs caller qrexec_timeout 1800
+qvm-start clock caller
+# 2. Make the time service in clock hang, and make clock the clock qube
+qvm-run -u root -p clock 'mkdir -p /usr/local/etc/qubes-rpc && printf "#!/bin/sh\nexec sleep 100000\n" > /usr/local/etc/qubes-rpc/qubes.GetDate && chmod 755 /usr/local/etc/qubes-rpc/qubes.GetDate'
+qubes-prefs clockvm clock
+# 3. In caller, start five time requests at once, each giving up after 60 s
+qvm-run -p caller 'for i in 1 2 3 4 5; do (timeout 60 qrexec-client-vm @default qubes.GetDate; echo "exit=$?") & done; wait'
+# 4. In dom0, count the connections from dom0 to clock, then again a minute later
+pgrep -fc 'qrexec-client .*-d clock .*qubes.GetDate'
+sleep 60; pgrep -fc 'qrexec-client .*-d clock .*qubes.GetDate'
+#!check ps -o etimes=,args= -C qrexec-client | grep -- '-d clock'
+# Afterwards: stop both qubes, set the clock qube back and remove them
+qvm-kill clock caller
+qubes-prefs clockvm sys-net
+qvm-remove -f clock caller

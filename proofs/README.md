@@ -385,3 +385,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-issues#11377 | qubes-issues#11377: the steps of the issue, run as written | see README | [README.md](QubesOS__qubes-issues__11377-steps/README.md) |
 | QubesOS/qubes-issues#11389 | QubesOS__qubes-issues__11389-steps | see README | [README.md](QubesOS__qubes-issues__11389-steps/README.md) |
 | QubesOS/qubes-issues#11390 | QubesOS__qubes-issues__11390-steps | see README | [README.md](QubesOS__qubes-issues__11390-steps/README.md) |
+| QubesOS/qubes-issues#11373 | qubes-issues#11373: the steps of the issue, run as written | see README | [README.md](QubesOS__qubes-issues__11373-steps/README.md) |

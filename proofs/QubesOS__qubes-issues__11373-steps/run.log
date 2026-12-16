@@ -1,0 +1,35 @@
+# 2026-12-15T13:59:15Z QubesOS/qubes-issues#11373: steps run as written, as the dom0 user
+# Qubes release 4.3.2 (R4.3); qubes-core-dom0-4.3.53-1.fc41.noarch qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64 ; xen 4.19.6; default template fedora-44-xfce
+# clock qube before the steps: sys-net; running qubes: dom0 sys-firewall sys-net sys-usb 
+# 1. Create two qubes and start them
+$ qvm-create --class AppVM --label red --prop netvm= clock
+$ qvm-create --class AppVM --label red --prop netvm= caller
+# test system setup, not part of the steps: qvm-prefs clock qrexec_timeout 1800; qvm-prefs caller qrexec_timeout 1800
+$ qvm-start clock caller
+# 2. Make the time service in clock hang, and make clock the clock qube
+$ qvm-run -u root -p clock 'mkdir -p /usr/local/etc/qubes-rpc && printf "#!/bin/sh\nexec sleep 100000\n" > /usr/local/etc/qubes-rpc/qubes.GetDate && chmod 755 /usr/local/etc/qubes-rpc/qubes.GetDate'
+$ qubes-prefs clockvm clock
+# 3. In caller, start five time requests at once, each giving up after 60 s
+$ qvm-run -p caller 'for i in 1 2 3 4 5; do (timeout 60 qrexec-client-vm @default qubes.GetDate; echo "exit=$?") & done; wait'
+exit=124
+exit=124
+exit=124
+exit=124
+exit=124
+# 4. In dom0, count the connections from dom0 to clock, then again a minute later
+$ pgrep -fc 'qrexec-client .*-d clock .*qubes.GetDate'
+5
+$ sleep 60; pgrep -fc 'qrexec-client .*-d clock .*qubes.GetDate'
+5
+# check, not part of the steps: $ ps -o etimes=,args= -C qrexec-client | grep -- '-d clock'
+    120 /usr/lib/qubes/qrexec-client -d clock DEFAULT:QUBESRPC qubes.GetDate+ dom0
+    120 /usr/lib/qubes/qrexec-client -d clock DEFAULT:QUBESRPC qubes.GetDate+ dom0
+    120 /usr/lib/qubes/qrexec-client -d clock DEFAULT:QUBESRPC qubes.GetDate+ dom0
+    119 /usr/lib/qubes/qrexec-client -d clock DEFAULT:QUBESRPC qubes.GetDate+ dom0
+    119 /usr/lib/qubes/qrexec-client -d clock DEFAULT:QUBESRPC qubes.GetDate+ dom0
+# Afterwards: stop both qubes, set the clock qube back and remove them
+$ qvm-kill clock caller
+$ qubes-prefs clockvm sys-net
+$ qvm-remove -f clock caller
+# after the steps: clock qube sys-net; running qubes: dom0 sys-firewall sys-net sys-usb 
+# 2026-12-15T14:03:30Z end
