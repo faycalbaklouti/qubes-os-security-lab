@@ -71,3 +71,18 @@ the agent kept running, and the second notification was shown. The files are `ra
 Models used: finding: an earlier AI audit session whose model isn't recorded; first patch and its end-to-end test: Claude Opus 5.5; reviews of the first patch: Gemini 4 Carbon and Claude Opus 5.5; current commit, build, tests, bare-metal run and this page: Claude Opus 5.5; code review of the current commit: GPT 6.3 Astra (it asked to drop the made-up message, then approved tree `259f669e`); PR description: Claude Opus 5.5 (written in a clean context from the fact sheet), with cuts suggested by GPT 6.3 Astra.
 
 Written with AI assistance: an AI found the bug, wrote the fix, ran the tests and wrote this page, and the commands and output above are copied from the run log.
+
+<!-- models: QubesOS/qubes-notification-proxy#24 -->
+## Models used for each step of QubesOS/qubes-notification-proxy#24
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | an earlier AI audit session (9-12 Dec); the attribution record has no entry for its model |
+| code | Claude Opus 5.5 (this lane, 16 Dec): arm written again by hand from main, then reduced after shape round 1; the first head ba5b801d was by Claude Opus 5.5 (session ses_da129a3ddffegzxfKTUxPNwvpC, per RESUBMIT-ATTRIB) |
+| verification | Claude Opus 5.5 (12 Dec first head, lane L1-e2e-dom0); Claude Opus 5.5 (16 Dec, this lane: cargo test in fedora:41, fc44 RPM build, bare-metal stock/patched/reverted run on perf2bm) |
+| review | GPT 6.3 Astra (shape rounds 1 and 2, 16 Dec), Gemini 4 Carbon and Claude Opus 5.5 (reviews of the first head, 10 Dec) |
+| text | Claude Opus 5.5 (prose_writer.py, clean context); cuts and reader test by GPT 6.3 Astra; one restored untested-scope phrase and the disclosure sentence by Claude Opus 5.5 (this lane) |
+| decision facts push item proof readme | Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-notification-proxy#24 -->
