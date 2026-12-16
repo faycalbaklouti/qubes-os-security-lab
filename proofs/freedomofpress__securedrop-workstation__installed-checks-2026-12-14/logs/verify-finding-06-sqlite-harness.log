@@ -1,0 +1,22 @@
+host=<analysis host> boot_id=<removed> securedrop-client=72630be6f5c6b82df7a14c21273e08b33e7db009 Python 3.12.3 tier=harness (SQLite, real schema.sql, client SQL statements)
+sqlite 3.45.1; schema src/securedrop-client/app/src/main/database/schema.sql
+
+=== ARM STOCK ===
+1. first sync stores KEY-ORIGINAL
+2. in-place key change via upsert: REJECTED (sources key material is immutable)
+3. source omitted from server index -> client deletes S1: OK
+4. next sync re-adds S1 with KEY-REPLACED: ACCEPTED
+RESULT STOCK: stored public_key for S1 = KEY-REPLACED
+
+(patched arm applies app/src/main/database/migrations/20261214000000_pin_source_keys_and_items.sql from 06-securedrop-client-pin-source-keys-and-items.patch)
+
+=== ARM PATCHED ===
+1. first sync stores KEY-ORIGINAL
+2. in-place key change via upsert: REJECTED (sources key material is immutable)
+3. source omitted from server index -> client deletes S1: OK
+3/4. delete-then-reinsert with new key: REJECTED (sources key material is immutable)
+5. re-add of S1 with its original key: ACCEPTED
+RESULT PATCHED: stored public_key for S1 = KEY-ORIGINAL
+
+VERDICT: stock=KEY-REPLACED patched=KEY-ORIGINAL -> bypass in stock, closed by patch
+HARNESS_RC=0
