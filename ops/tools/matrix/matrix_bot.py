@@ -422,6 +422,12 @@ def lead_sentence(md, limit=200):
                 or re.match(r'(?i)(fixes|closes|resolves|related to|part of|follow-up to)\b', p) and len(p) < 120):
             continue
         p = re.sub(r'\[([^\]]+)\]\([^)]*\)', r'\1', p).replace('**', '')
+        # A status reader wants words, not raw links and hashes (user, 16 Dec): a thread URL becomes owner/repo#N, which
+        # linkify() links; other bare URLs and long hashes are left out, since the item already links the comment.
+        p = re.sub(r'https://github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)/(\d+)\S*', r'\1#\2', p)
+        p = re.sub(r'\s*\(\s*<?https?://[^\s<>)]+>?\s*\)|\s*<?https?://[^\s<>)\]]*[^\s<>)\].,;:!?]>?', '', p)
+        p = re.sub(r'\s*\(\s*(?:see|at|in|from|via)?\s*\)', '', p)
+        p = re.sub(r'\b([0-9a-f]{7})[0-9a-f]{5,33}\b', r'\1', p)
         sentences = re.split(r'(?<=[.!?])\s+(?=[A-Z`"(@])', p)
         s = sentences[0] if len(sentences[0]) >= 60 or len(sentences) == 1 else ' '.join(sentences[:2])
         s = s if len(s) <= limit else s[:limit].rsplit(' ', 1)[0] + '...'
@@ -437,6 +443,15 @@ def thread_ref(owner, repo, _kind, num, url):
     return it, f'[{name}#{num}]({url})', '*' + title.strip().replace('*', '\\*') + '*', m.group(1) if m else None
 
 
+# CI accounts post coverage and test summaries; some are User accounts on GitHub, so the Bot type alone misses them.
+CI_ACCOUNTS = {'qubesos-bot', 'codecov-commenter'}
+
+
+def is_ci_account(user):
+    login = user.get('login') or ''
+    return user.get('type') == 'Bot' or login in CI_ACCOUNTS or login.endswith('[bot]')
+
+
 def answered(owner, repo, num, before, is_pr):
     """Login of the last person other than us (and not a bot) who wrote in the thread before our comment."""
     base = f'/repos/{owner}/{repo}'
@@ -445,7 +460,7 @@ def answered(owner, repo, num, before, is_pr):
         events += [(r.get('submitted_at') or '', r['user']) for r in gh_get(f'{base}/pulls/{num}/reviews?per_page=100')]
         events += [(c['created_at'], c['user']) for c in gh_get(f'{base}/pulls/{num}/comments?per_page=100')]
     others = [(t, u['login']) for t, u in events
-              if u and t and t < before and u.get('login') != GH_ME and u.get('type') != 'Bot']
+              if u and t and t < before and u.get('login') != GH_ME and not is_ci_account(u)]
     return max(others)[1] if others else None
 
 
