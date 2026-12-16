@@ -1,0 +1,4 @@
+REPLACE "An ordinary password hash renders fine." WITH "An ordinary password hash renders." because rendering already implies success.
+REPLACE "Step 3 binds a test file over `/etc/shadow` in a private mount namespace, so Salt never reads the real file and no account changes." WITH "Step 3 mounts a test file over `/etc/shadow` in a private mount namespace. Salt never reads the real file or changes accounts." because the shorter sentences keep both safety assurances.
+REPLACE "The pillar fails to render with `SaltRenderError: did not find expected tag URI`." WITH "Salt reports `SaltRenderError: did not find expected tag URI`." because the summary already states that rendering fails.
+REPLACE "On bare-metal 4.3.2 dom0, `!$6$...` and `*` also fail to render." WITH "On bare-metal dom0, `!$6$...` and `*` also fail to render." because the release is already specified above.

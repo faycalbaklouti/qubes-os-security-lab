@@ -1,0 +1,62 @@
+### Qubes OS release
+
+4.3.2 (qubes-mgmt-salt-dom0-virtual-machines 4.3.19-1)
+
+### Brief summary
+
+Salt in dom0 can't render the enabled sys-gui-vnc pillar if the first member of the `qubes` group has a locked password field such as `!!`. An ordinary password hash renders fine. The `sys-gui-gpu` pillar has the same lines.
+
+### Steps to reproduce
+
+Run as root in dom0. Step 3 binds a test file over `/etc/shadow` in a private mount namespace, so Salt never reads the real file and no account changes.
+
+1. Enable the pillar top. If already listed in `/srv/pillar/_tops/base/`, skip this step and `top.disable` in step 4.
+   ```
+   qubesctl top.enable qvm.sys-gui-vnc pillar=true
+   ```
+2. Write a test file with `!!` for that user:
+   ```
+   u=$(getent group qubes | cut -d: -f4 | cut -d, -f1)
+   printf 'root:*:20000:0:99999:7:::\n%s:!!:20000:0:99999:7:::\n' "$u" > /run/shadow-test
+   chmod 600 /run/shadow-test
+   ```
+3. Read the pillar value:
+   ```
+   unshare -m bash -c 'mount --bind /run/shadow-test /etc/shadow && qubesctl --show-output pillar.get qvm:sys-gui-vnc-vm:password-hash'
+   ```
+4. Clean up:
+   ```
+   rm -f /run/shadow-test ; qubesctl top.disable qvm.sys-gui-vnc pillar=true
+   ```
+
+### Expected behavior
+
+`pillar.get` prints `!!`.
+
+### Actual behavior
+
+The pillar fails to render with `SaltRenderError: did not find expected tag URI`.
+
+<details><summary>Output of step 3</summary>
+
+```
+$ unshare -m bash -c 'mount --bind /run/shadow-test /etc/shadow && qubesctl --show-output pillar.get qvm:sys-gui-vnc-vm:password-hash'
+[CRITICAL] Rendering SLS 'qvm.sys-gui-vnc' failed, render error:
+did not find expected tag URI
+salt.exceptions.SaltRenderError: did not find expected tag URI
+[CRITICAL] Pillar render error: Rendering SLS 'qvm.sys-gui-vnc' failed. Please see master log for details.
+```
+
+</details>
+
+### Additional information
+
+The pillar leaves the hash unquoted, so YAML reads `!!` as a tag: https://github.com/QubesOS/qubes-mgmt-salt-dom0-virtual-machines/blob/e0836d5424d984fa4e3ba69509889efd44bb7dfe/pillar/qvm/sys-gui-vnc.sls#L8-L21
+
+On bare-metal 4.3.2 dom0, `!$6$...` and `*` also fail to render.
+
+QubesOS/qubes-mgmt-salt-dom0-virtual-machines#101 quotes the hash. It also gives `!` instead of the hash of `123456` for an empty field, and explains why.
+
+Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-issues__11389-steps/README.md
+
+Written with AI assistance: AI models found the bug, ran the steps in dom0 of a Qubes OS 4.3.2 test install and wrote this report, with nothing checked by hand.

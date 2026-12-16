@@ -1,11 +1,11 @@
 {
  "__typename": "PullRequest",
  "number": 1016,
- "title": "qubes.GetDate, qvm-sync-clock: add lock and timeout [bug:mid]",
- "body": "When the clockvm accepts a `qubes.GetDate` call and never answers, dom0's `qubes.GetDate` and `qvm-sync-clock` wait forever, each keeping a `qrexec-client` in dom0. Any qube can call `qubes.GetDate`, so these pile up.\n\n`qubes.GetDate` now passes requests to the clockvm one at a time and gives up on a request after 10 seconds. Waiting for other requests has its own 60 second limit, because every running qube asks at once after resume from suspend. `qvm-sync-clock` also gives up after 10 seconds.\n\nThe first commit fixes `qubes.GetDate` when dom0 is the clockvm. Reading `clockvm.klass` sends `admin.vm.List` to dom0, which lists every qube, so qubesadmin raises an `AssertionError`. It now compares the name.\n\nTested on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, `qubes-core-dom0-4.3.53`, KSM off). Both files from this branch were installed over the packaged ones in dom0 and restored afterwards (`rpm -V` clean). A throwaway clock qube answered `qubes.GetDate` normally, slowly (0.6 s) or never, while six qubes called it at once. Script, raw logs and the exact files installed: [proof README](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/ba8b437dee196e3e7b697e4b93f1c6af1d85d339/proofs/QubesOS__qubes-core-admin__1016/README.md).\n\n| Case | main | this PR |\n|---|---|---|\n| 60 callers, clock qube answers normally | 60/60 get the time | 60/60 |\n| 60 callers, clock qube takes 0.6 s | 31/60 | 60/60 (last one after 41 s) |\n| 30 callers, clock qube never answers: `qrexec-client`s left in dom0 | 24 | at most 1 |\n| clockvm = dom0: qube asks for the time / `qvm-sync-clock` | `AssertionError` / fails | works / works |\n| `qvm-sync-clock`, clock qube never answers | still waiting after 40 s | exits after 10 s |\n\nWith main and the slow clock qube, the callers that failed got an empty answer with exit code 0. Normal `qvm-sync-clock` runs work with both. The new tests in `qubes/tests/rpc_getdate.py` fail on main and pass here. Not tested: real exhaustion of dom0's grant pages, and a real suspend/resume. The dom0 `xen_gntalloc` limit is raised separately in QubesOS/qubes-core-admin-linux#253.\n\nTrace excerpts (lines for an earlier version of this PR are left out; setup and restore are in the linked logs):\n\n<details><summary>60 callers at once, clock qube normal and slow (main vs this PR)</summary>\n\n```text\n### (a) healthy clock qube, 6 qubes x 10 calls at once (60 callers)  [08:40:43]\nclock qube mode: normal\ninstalled main: f5d19dec3b2d 2d5d7bd783e3 \nvariant=main clock=normal wall=1688 ms\n  e2e-p-c1: ok=10 rc= 10 0\n  e2e-p-c2: ok=10 rc= 10 0\n  e2e-p-c3: ok=10 rc= 10 0\n  e2e-p-c4: ok=10 rc= 10 0\n  e2e-p-c5: ok=10 rc= 10 0\n  e2e-p-c6: ok=10 rc= 10 0\n  TOTAL got a valid date: 60\ninstalled new: b024ecca338b d6651b189c84 \nvariant=new clock=normal wall=4419 ms\n  e2e-p-c1: ok=10 rc= 10 0\n  e2e-p-c2: ok=10 rc= 10 0\n  e2e-p-c3: ok=10 rc= 10 0\n  e2e-p-c4: ok=10 rc= 10 0\n  e2e-p-c5: ok=10 rc= 10 0\n  e2e-p-c6: ok=10 rc= 10 0\n  TOTAL got a valid date: 60\nclock qube mode: slow\ninstalled main: f5d19dec3b2d 2d5d7bd783e3 \nvariant=main clock=slow wall=2167 ms\n  e2e-p-c1: ok=6 rc= 10 0\n  e2e-p-c2: ok=4 rc= 10 0\n  e2e-p-c3: ok=6 rc= 10 0\n  e2e-p-c4: ok=7 rc= 10 0\n  e2e-p-c5: ok=5 rc= 10 0\n  e2e-p-c6: ok=3 rc= 10 0\n  TOTAL got a valid date: 31\ninstalled new: b024ecca338b d6651b189c84 \nvariant=new clock=slow wall=41452 ms\n  e2e-p-c1: ok=10 rc= 10 0\n  e2e-p-c2: ok=10 rc= 10 0\n  e2e-p-c3: ok=10 rc= 10 0\n  e2e-p-c4: ok=10 rc= 10 0\n  e2e-p-c5: ok=10 rc= 10 0\n  e2e-p-c6: ok=10 rc= 10 0\n  TOTAL got a valid date: 60\nclock qube mode: normal\n```\n</details>\n\n<details><summary>Clock qube never answers, 30 callers: qrexec-clients left in dom0</summary>\n\n```text\n### (b) stalled clock qube (service never answers), 6 qubes x 5 calls at once (30 callers)  [08:47:32]\nclock qube mode: hang (wanted hang)\ninstalled main: f5d19dec3b2d 2d5d7bd783e3 \nvariant=main stalled dom0 qrexec-client for qubes.GetDate: t=5s:24 t=15s:24 t=30s:24 t=45s:24 t=60s:24 t=75s:24 max=24\n  dom0 qubes.GetDate processes still alive: 24\n  e2e-p-c1: ok=0 rc= 3 0 2 124\n  e2e-p-c2: ok=0 rc= 1 0 4 124\n  e2e-p-c3: ok=0 rc= 1 0 4 124\n  e2e-p-c4: ok=0 rc= 5 124\n  e2e-p-c5: ok=0 rc= 5 124\n  e2e-p-c6: ok=0 rc= 1 0 4 124\n  TOTAL got a valid date: 0\n  after cleanup: 1 stalled\ninstalled new: b024ecca338b d6651b189c84 \nvariant=new stalled dom0 qrexec-client for qubes.GetDate: t=5s:1 t=15s:1 t=30s:1 t=45s:1 t=60s:1 t=75s:1 max=1\n  dom0 qubes.GetDate processes still alive: 2\n  e2e-p-c1: ok=0 rc= 5 1\n  e2e-p-c2: ok=0 rc= 5 1\n  e2e-p-c3: ok=0 rc= 5 1\n  e2e-p-c4: ok=0 rc= 5 1\n  e2e-p-c5: ok=0 rc= 5 1\n  e2e-p-c6: ok=0 rc= 5 1\n  TOTAL got a valid date: 0\n  after cleanup: 0 stalled\nclock qube mode: normal (wanted normal)\n```\n</details>\n\n<details><summary>clockvm = dom0, and qvm-sync-clock with a healthy and a stalled clock qube</summary>\n\n```text\n### (c) clockvm = dom0 (temporarily)  [08:53:00]\nclockvm now: dom0\ninstalled main: f5d19dec3b2d 2d5d7bd783e3 \n-- qube calls qubes.GetDate (stderr of the dom0 service is in the journal)\nrc=1 out=\nDec 12 08:53:01 dom0 qrexec-policy-daemon[219878]: qrexec: qubes.GetDate+nanoseconds: e2e-p-c1 -> @default: allowed to dom0\n-- dom0 qvm-sync-clock (as cron runs it)\nInvalid date length (expected 26 or 36 bytes, got 0), aborting!\nqvm-sync-clock rc=1\ninstalled new: b024ecca338b d6651b189c84 \n-- qube calls qubes.GetDate (stderr of the dom0 service is in the journal)\nrc=0 out=2026-12-12T08:53:03,996303067+00:00\nDec 12 08:53:03 dom0 qrexec-policy-daemon[219878]: qrexec: qubes.GetDate+nanoseconds: e2e-p-c1 -> @default: allowed to dom0\n-- dom0 qvm-sync-clock (as cron runs it)\nqvm-sync-clock rc=0\nclockvm back to: e2e-p-clock\n\n### (c2) stock qubes.GetDate run directly as the dom0 service user with clockvm=dom0\n  File \"/usr/lib/python3.13/site-packages/qubesadmin/vm/__init__.py\", line 485, in klass\n    assert vm_list_data.count(b\"\\n\") == 1\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError\nrc=1\n-- new\n2026-12-12T08:54:42,619144380+00:00\nrc=0\nclockvm back: e2e-p-clock\n\n### (d) normal qvm-sync-clock with the healthy clock qube  [08:53:13]\nclock qube mode: normal (wanted normal)\ninstalled main: f5d19dec3b2d 2d5d7bd783e3 \nvariant=main qvm-sync-clock rc=0 took=104 ms\ninstalled new: b024ecca338b d6651b189c84 \nvariant=new qvm-sync-clock rc=0 took=987 ms\n-- stalled clock qube: qvm-sync-clock\nclock qube mode: hang (wanted hang)\ninstalled main: f5d19dec3b2d 2d5d7bd783e3 \nvariant=main qvm-sync-clock rc=124 (124 = still waiting after 40 s) took=40016 ms stalled-left=1\ninstalled new: b024ecca338b d6651b189c84 \nInvalid date length (expected 26 or 36 bytes, got 0), aborting!\nvariant=new qvm-sync-clock rc=1 (124 = still waiting after 40 s) took=10068 ms stalled-left=0\nclock qube mode: normal (wanted normal)\n-- single call from a qube with the new version (normal use)\ninstalled new: b024ecca338b d6651b189c84 \n2026-12-12T08:54:11+00:00\n2026-12-12T08:54:11,616492750+00:00\n-rw------- 1 user qubes 0 Dec 12 08:40 /run/qubes/qubes.GetDate.lock\n\n# qvm-sync-clock repeated (it sets the clock it is timed with, so only rc matters)\nmain rc=0 1168 ms\nnew rc=0 992 ms\nmain rc=0 994 ms\nnew rc=0 994 ms\nmain rc=0 996 ms\nnew rc=0 993 ms\n```\n</details>\n\n<details><summary>Unit tests on main, commit 1 and commit 2; black and pylint (CI commands)</summary>\n\n```text\n# test commits e56dd893/79a87d0b have the same trees as b70dffeb/d70e16bf\nbase=d6f47cb426bfe65aff8cc444d37cde7e147d5c3d c1=e56dd8935d83b79c7a7622b613108f5fc50c7b62 c2=79a87d0b5bd19016fdcd6d1e71ad13d04a85acf1\n---- scripts from base-scripts, tests from 79a87d0b\n/usr/lib64/python3.14/unittest/mock.py:697: AttributeError\nE       AssertionError: 4.9929174449061975 not less than 2\nqubes/tests/rpc_getdate.py:133: AssertionError\nFAILED qubes/tests/rpc_getdate.py::TC_00_GetDate::test_000_getdate_dom0_clockvm\nFAILED qubes/tests/rpc_getdate.py::TC_00_GetDate::test_001_getdate_clockvm_timeout\nFAILED qubes/tests/rpc_getdate.py::TC_00_GetDate::test_002_getdate_one_request_at_a_time\nFAILED qubes/tests/rpc_getdate.py::TC_00_GetDate::test_010_sync_clock_clockvm_timeout\n4 failed in 7.17s\n---- scripts from commit1, tests from e56dd893\n1 passed in 0.09s\n---- scripts from commit1-scripts, tests from 79a87d0b\nE       AssertionError: 805521.201288887 not greater than or equal to 805521.8000953309\nqubes/tests/rpc_getdate.py:118: AssertionError\nE       AssertionError: 4.979472031001933 not less than 2\nqubes/tests/rpc_getdate.py:133: AssertionError\nFAILED qubes/tests/rpc_getdate.py::TC_00_GetDate::test_001_getdate_clockvm_timeout\nFAILED qubes/tests/rpc_getdate.py::TC_00_GetDate::test_002_getdate_one_request_at_a_time\nFAILED qubes/tests/rpc_getdate.py::TC_00_GetDate::test_010_sync_clock_clockvm_timeout\n3 failed, 1 passed in 10.95s\n---- scripts from commit2, tests from 79a87d0b\n4 passed in 2.57s\n---- also run the existing rpc_import tests and the tests/__init__ registration on commit2\n........                                                                 [100%]\n8 passed in 4.31s\nqubes/tests/__init__.py:1918:        \"qubes.tests.rpc_getdate\",\nrpm_spec/core-dom0.spec.in:471:%{python3_sitelib}/qubes/tests/rpc_getdate.py\n---- 5 repeated runs of commit2 tests (timing stability)\n4 passed in 3.28s\n4 passed in 1.92s\n4 passed in 1.77s\n4 passed in 2.47s\n4 passed in 1.80s\n---- CI lint: black -l80 --check qubes (as .lint job, DIR=qubes)\nAll done! \u2728 \ud83c\udf70 \u2728\n135 files would be left unchanged.\n---- CI checks:pylint: python3 -m pylint qubes  (no messages printed)\nblack black, 26.5.1 (compiled: no); pylint 4.0.5; Python 3.14.10\n```\n</details>\n\n\nRelated to QubesOS/qubes-issues#11373.\n\nWritten with AI assistance.\n",
+ "title": "Stop waiting for a clockvm that never answers [bug:mid]",
+ "body": "When the clockvm accepts a time request and never answers, dom0 waits for it forever. Each qube's call stays open until the qube gives up, its `qrexec-client` stays in dom0, and `qvm-sync-clock` never finishes. `qubes.GetDate` and `qvm-sync-clock` wait indefinitely for the client they start.\n\nBoth scripts now kill the client after 20 seconds and exit 1. This allows for the 10-second connection timeout of `qrexec-client`.\n\n`qvm-sync-clock` now waits for the client before reading the date because the read has no timeout. If the clockvm sends more than a pipe buffer after its date, `qvm-sync-clock` now times out after 20 seconds instead of setting the date. The clockvm's own `qubes.GetDate` prints only one line.\n\nThe timeout limits call duration, not how many calls dom0 holds at once, so it doesn't close QubesOS/qubes-issues#11373.\n\nQubes OS 4.3 is affected too. The fix commit cherry-picks cleanly onto release4.3.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nThe live test ran on Qubes OS 4.3.2 with qubes-core-dom0 4.3.53, stock, rebuilt with this change, and stock again, with a test clockvm that answers normally, never answers, or sends a date and stalls. With a silent clockvm the stock package kept every call and its `qrexec-client` in dom0 and `qvm-sync-clock` was still running after 45 seconds, and with the change each call and `qvm-sync-clock` ended after 20 seconds with nothing left in dom0. Normal answers, `qvm-sync-clock` with an answering clockvm, and an unset, halted or paused clockvm gave the same results on both packages, and in bursts of 24 calls on a bare-metal Qubes OS 4.3.2 the change answered 20 to 24 calls where stock answered 18 to 24. The two new unit tests fail without the fix and pass with it, and CI's commands found the same failing tests on main and each commit. A real suspend and resume wasn't tested, and the logs are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-core-admin__1016-r2/README.md).\n\n</details>\n\n<details><summary>Stock 4.3.53: six calls from a qube and qvm-sync-clock while the clockvm doesn't answer</summary>\n\n```text\n--- 5. the same, 6 calls at once; processes in dom0 after 30 s\n    qrexec-client processes in dom0 for test-clock after 30 s: 6\n      90039 ms:  rc=124\n--- 6. the same, qvm-sync-clock in dom0\n    $ qvm-sync-clock -> rc=124 after 45020 ms (124 = still running after 45 s and stopped by the test)\n```\n\n</details>\n\n<details><summary>With this change: the same two cases</summary>\n\n```text\n--- 5. the same, 6 calls at once; processes in dom0 after 30 s\n    qrexec-client processes in dom0 for test-clock after 30 s: 0\n      20176 ms:  rc=1\n--- 6. the same, qvm-sync-clock in dom0\n    $ qvm-sync-clock -> rc=1 after 20080 ms (124 = still running after 45 s and stopped by the test) ClockVM test-clock timed out, aborting!\n```\n\n</details>\n\n<details><summary>Unit tests in qubes/tests/rpc_getdate.py</summary>\n\n```text\nmain's scripts with the final tests:\n2 failed, 1 warning in 60.18s (0:01:00)\nthe final tree:\n2 passed, 1 warning in 0.33s\nthe final tree with the fix commit reverted:\n2 failed, 1 warning in 60.23s (0:01:00)\n```\n\n</details>\n\nRelated to QubesOS/qubes-issues#11373\n\nWritten with AI assistance: AI models found the bug in a code audit, wrote the patch and this text, and ran the tests on Qubes OS 4.3.2 and in a container, with no check by hand.\n",
  "state": "OPEN",
  "createdAt": "2026-12-11T20:35:29Z",
- "updatedAt": "2026-12-12T13:51:02Z",
+ "updatedAt": "2026-12-16T09:41:09Z",
  "url": "https://github.com/QubesOS/qubes-core-admin/pull/1016",
  "author": {
   "login": "faycalbaklouti"
@@ -29,7 +29,7 @@
  },
  "isDraft": false,
  "headRefName": "fix/getdate-timeout-and-singleflight",
- "headRefOid": "d70e16bf6c64a1f7998ccf8fe920928e2cabef39",
+ "headRefOid": "36aed8f1b2664ed134b9115d764a313fdf0e3986",
  "baseRefName": "main",
  "mergeable": "MERGEABLE",
  "reviews": {
@@ -39,10 +39,10 @@
   "nodes": [
    {
     "commit": {
-     "oid": "b70dffebe74ba7bb7ca68579df50280ddee6eafe",
-     "messageHeadline": "qubes.GetDate: detect dom0 as clockvm by name",
-     "message": "qubes.GetDate: detect dom0 as clockvm by name\n\nReading clockvm.klass makes qubesadmin send admin.vm.List to dom0.\nAddressed to dom0, that call lists every qube, so qubesadmin fails with\nan AssertionError and qubes.GetDate crashes whenever clockvm is dom0.\nCompare the name instead, as qubesadmin's run_service() does.",
-     "authoredDate": "2026-12-12T08:13:34Z",
+     "oid": "667e2574161baa9dfd7f1037482289bc2a48c6cd",
+     "messageHeadline": "Stop waiting for a clockvm that never answers",
+     "message": "Stop waiting for a clockvm that never answers\n\nqubes.GetDate and qvm-sync-clock wait for the clockvm without a time\nlimit. If the clockvm accepts calls and never answers them, each call\nkeeps a qrexec-client and its vchan in dom0, and qvm-sync-clock never\nends.\n\nKill qrexec-client after 20 seconds, which leaves room for its own\n10-second connection timeout. qvm-sync-clock now waits up to 20 seconds\nfor the client to exit before it reads the date, because the read has\nno time limit. On a timeout it exits without setting the clock.\n\nQubesOS/qubes-issues#11373",
+     "authoredDate": "2026-12-16T06:19:44Z",
      "author": {
       "name": "faycalbaklouti",
       "email": "133955468+faycalbaklouti@users.noreply.github.com"
@@ -51,10 +51,10 @@
    },
    {
     "commit": {
-     "oid": "d70e16bf6c64a1f7998ccf8fe920928e2cabef39",
-     "messageHeadline": "qubes.GetDate, qvm-sync-clock: add lock and timeout",
-     "message": "qubes.GetDate, qvm-sync-clock: add lock and timeout\n\nWhen the clockvm accepts a qubes.GetDate call and never answers, dom0's\nqubes.GetDate and qvm-sync-clock wait forever, each keeping a\nqrexec-client and its vchan in dom0. Any qube can call qubes.GetDate,\nso these can pile up.\n\nqubes.GetDate now passes requests to the clockvm one at a time and\ngives up on a request after 10 seconds. Waiting for the other requests\nhas its own 60 second limit, because every running qube asks at the\nsame time after resume from suspend. qvm-sync-clock also gives up after\n10 seconds.\n\nRelated to QubesOS/qubes-issues#11373",
-     "authoredDate": "2026-12-12T08:13:34Z",
+     "oid": "36aed8f1b2664ed134b9115d764a313fdf0e3986",
+     "messageHeadline": "tests: check that qubes.GetDate and qvm-sync-clock time out",
+     "message": "tests: check that qubes.GetDate and qvm-sync-clock time out\n\nUse a sleeping subprocess in place of qrexec-client and check that\nboth scripts kill it and exit 1. The scripts sit beside the qubes\npackage only in a source tree, so the tests are skipped elsewhere.\n\nQubesOS/qubes-issues#11373",
+     "authoredDate": "2026-12-16T06:31:45Z",
      "author": {
       "name": "faycalbaklouti",
       "email": "133955468+faycalbaklouti@users.noreply.github.com"
@@ -67,8 +67,8 @@
   "nodes": [
    {
     "path": "qubes-rpc/qubes.GetDate",
-    "additions": 35,
-    "deletions": 3
+    "additions": 10,
+    "deletions": 1
    },
    {
     "path": "qubes/tests/__init__.py",
@@ -77,13 +77,13 @@
    },
    {
     "path": "qubes/tests/rpc_getdate.py",
-    "additions": 134,
+    "additions": 95,
     "deletions": 0
    },
    {
     "path": "qvm-tools/qvm-sync-clock",
-    "additions": 13,
-    "deletions": 2
+    "additions": 11,
+    "deletions": 0
    },
    {
     "path": "rpm_spec/core-dom0.spec.in",
@@ -93,6 +93,10 @@
   ]
  },
  "closingIssuesReferences": {
-  "nodes": []
+  "nodes": [
+   {
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11373"
+   }
+  ]
  }
 }

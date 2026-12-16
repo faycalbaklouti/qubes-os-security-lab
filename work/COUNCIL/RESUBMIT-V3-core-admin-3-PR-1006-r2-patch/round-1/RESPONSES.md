@@ -23,3 +23,19 @@ The orchestrator's decision of 07:44Z says to stop and hold if this round blocks
 - Installed-package comparison for this tree: not run, because the round blocked first. The RPM of tree cc4fcced is built (`qubes-core-dom0-4.4.1-1.rv6pr`, sha256 feb028d2...), and run6.sh is ready (stock, main, branch, main, branch counts, growth and regression arms, core-only swaps under `/root/e2e/LOCK`). Both would be rebuilt for the fixed tree.
 
 `git diff --shortstat fb2b66d8`: before this round's input (held tree 9a8323dc) +279 -21; this tree cc4fcced +285 -21 (the bounded-clock guard in the test only; 127 non-test lines on both).
+
+## What the revision for round 2 did (orchestrator decision 09:23Z: continue)
+
+Tree c53cff10478168e675457a65edd6973b2a0c1967, commits ce53466b (tests that pass on main) and 65f41777 (the change with its tests), as ben-grande asked on #1006.
+
+1. Blocking 1: fixed in the owner, `do_balance()`, no new branch. The loop that already copies `prev_mem_actual` before the donor wait also copies `mem_max`, and `balanced_max` is set from that copy after `mem_set()`. Only the maximum needs it: `refresh_mem_actual()` doesn't touch `mem_used`, and `refresh_meminfo()` needs `GLOBAL_LOCK`, which the balance holds. Balanced values are still recorded only for targets that were set, so a paused qube or an aborted balance stays unbalanced as before. New test `TC_10.test_003_max_lowered_while_balancing` (in the second commit; main's code fails it too in this fixture, because the 64 MiB correction plus about 6 MiB of free Xen memory stays under the 150 MiB threshold): the mocked `sleep()` frees the donor's memory and lowers qube 1's maxmem from 3000 to 2936 MiB, and the next report must set 2936 MiB. With the old line (`dom.balanced_max = dom.mem_max`) it fails (mutation run 1006v7-mut-snapshot).
+2. Blocking 2: fixed in the existing `TC_20.test_000`. The first wait gets a due time 4 s ahead and must receive `4.0`, then the clock moves to the due time and the next pass balances once with no notify; then the failed Xen query and the unknown domain follow. Expected waits `[(4.0, 0), (None, 1), (None, 1), (None, 1)]`. A worker that waits with `None` fails (1006v7-mut-timed), and so does one that never clears the due time, within the bounded clock (1006v7-mut-noclear).
+- `except Exception:  # pylint: disable=broad-exception-caught` in the worker, the form `mem_set()` in systemstate.py uses.
+- Comment at `has_unknown_domains()`'s caller: "Xen lists a starting qube's domain before XSWatcher adds it (see force_refresh_domain_list), XSWatcher balances then".
+- Xen modules are always mocked inside `unittest.mock.patch.dict(sys.modules, ...)`; the try/except import is gone, since every test replaces `xc` and `xs` anyway.
+- `test_000` compares each target before and after; growth and the first report share one test, `test_001`, which checks that qube 1's target rises.
+- `test_003`'s two later steps were cut: the lowered and repeated maxmem cases are now covered by the new test's second balance, one second after the first.
+- Commit layout: ben-grande's two commits ("one for the tests before your change", "one for the changes you made, including relevant tests"); the orchestrator chose his request over C4.7's third commit.
+- Commit wording as the critic proposed, plus "Each balance holds GLOBAL_LOCK throughout" (style-check W7).
+
+Shortstat: cc4fcced +285 -21; c53cff10 +295 -21 (131 non-test lines, +4 for the snapshot; the new test adds 15 test lines, the cuts above remove 9). The growth is a (b) entry of C3.8: the critic reproduced the failure, and the test is what goes red when the snapshot is wrong.

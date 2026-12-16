@@ -1,27 +1,83 @@
 diff --git a/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo b/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo
-index 72bb7c476..1441f5284 100755
+index 72bb7c476..912a64bab 100755
 --- a/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo
 +++ b/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo
-@@ -35,6 +35,22 @@ fi
+@@ -35,6 +35,18 @@ fi
  
  dir="$(dirname "$buildinfo")"
  
-+# File names come from the build executor, only accept plain files next to
-+# the buildinfo file
-+sed -n '/^Checksums-Sha256:/,/^[^ ]/{ /^ /p}' < "$buildinfo" |\
-+while read -r _ _ name; do
++checksums() {
++    sed -n '/^Checksums-Sha256:/,/^[^ ]/{ /^ /p}' < "$buildinfo"
++}
++
++# File names come from the build executor, refuse any outside $dir. This is
++# checked first, as an error in the loop below doesn't stop the pipe to gpg.
++checksums | while read -r _ _ name; do
 +    case "$name" in
-+        ""|.*|*/*)
-+            echo "ERROR: invalid file name in buildinfo: '$name'" >&2
-+            exit 1
-+            ;;
++        ..|*/*) echo "ERROR: invalid file name in $buildinfo: '$name'"; exit 1;;
 +    esac
-+    if [ -L "$dir/$name" ] || [ ! -f "$dir/$name" ]; then
-+        echo "ERROR: '$name' is not a regular file in $dir" >&2
-+        exit 1
-+    fi
-+done || exit 1
++done
 +
  # Print everything until old Signed-Checksums-Sha256: header, skipping signature
  # header if any
  (
+@@ -43,7 +55,7 @@ sed -n '/^Format:/,/^Signed-Checksums-Sha256:/{/^Signed-Checksums-Sha256/d; p}'
+ echo "Signed-Checksums-Sha256:"
+ 
+ # Then, for each file listed in Checksums-Sha256, add it to Signed-Checksums-Sha256
+-sed -n '/^Checksums-Sha256:/,/^[^ ]/{ /^ /p}' < "$buildinfo" |\
++checksums |\
+ while read -r _ size name; do
+     checksum=$(sha256sum -b "$dir/$name" | cut -c 1-64)
+     size=$(stat -c '%s' "$dir/$name")
+diff --git a/tests/test_scripts.py b/tests/test_scripts.py
+index 020c10cc9..9df564786 100644
+--- a/tests/test_scripts.py
++++ b/tests/test_scripts.py
+@@ -1,3 +1,4 @@
++import hashlib
+ import importlib
+ import random
+ import shutil
+@@ -718,3 +719,41 @@ def test_repository_shallow_clone(temp_directory):
+         == "true"
+     )
+     assert (temp_directory / "version").exists()
++
++
++#
++# update-rpmbuildinfo
++#
++
++
++def test_update_rpmbuildinfo_file_names(monkeypatch, home_directory):
++    monkeypatch.setenv("GNUPGHOME", str(home_directory / "gnupg"))
++    build_dir = home_directory / "build"
++    build_dir.mkdir()
++    (build_dir / "foo.rpm").write_bytes(b"foo")
++    (home_directory / "outside.txt").write_bytes(b"outside")
++    buildinfo = build_dir / "foo.buildinfo"
++    cmd = [
++        str(
++            PROJECT_PATH
++            / "qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo"
++        ),
++        str(buildinfo),
++        "gpg",
++        "632F8C69E01B25C9E0C3ADF2F360C0D259FB650C",
++    ]
++
++    # bar.rpm is listed but missing, as when copy-out skips a package
++    buildinfo.write_text(
++        "Format: 0.2-rpm\nChecksums-Sha256:\n 0 0 foo.rpm\n 0 0 bar.rpm\n"
++    )
++    subprocess.run(cmd, check=True)
++    subprocess.run(["gpg", "--verify", str(buildinfo)], check=True)
++    digest = hashlib.sha256(b"foo").hexdigest()
++    assert f" {digest} 3 foo.rpm\n" in buildinfo.read_text()
++
++    for name in ("../outside.txt", ".."):
++        content = f"Format: 0.2-rpm\nChecksums-Sha256:\n 0 0 {name}\n"
++        buildinfo.write_text(content)
++        assert subprocess.run(cmd).returncode != 0
++        assert buildinfo.read_text() == content

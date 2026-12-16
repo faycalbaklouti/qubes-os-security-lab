@@ -1,0 +1,8 @@
+REPLACE "Yes, #47 fixes every case from #45 and #46 that I have. I tested f1f4c823." WITH "Yes, #47 (f1f4c823) fixes all my test cases from #45 and #46." because the tested revision fits in the answer.
+REPLACE "Against main's ring.ml, the new tests catch the bug: the binary loops until the 120 s timeout." WITH "Against main's ring.ml, the test binary loops until the 120 s timeout." because the timeout shows that the tests catch the bug.
+REPLACE "On main, the firewall crashes the same way. With #47 it keeps running." WITH "Same crash on main. With #47 it stays up." because the preceding case already names the crash.
+REPLACE "In both cases the firewall's CPU time stayed at 0.1 s over ten seconds, so it isn't spinning." WITH "Neither case spun: the firewall's CPU time stayed at 0.1 s for ten seconds." because the measurement supports the conclusion directly.
+REPLACE "In these runs, the firewall stayed up whether it consumed nothing or raised an exception. With #47 the firewall's console stayed silent." WITH "The firewall stayed up with both approaches. With #47 it consumed nothing and logged nothing." because the next sentence identifies the exception raised by #46.
+REPLACE "lwt_test calls `run_test_tt`, which doesn't set the exit code, so a failing case doesn't fail `dune runtest`." WITH "lwt_test calls `run_test_tt`, which doesn't set the exit code." because the next sentence demonstrates the effect on `dune runtest`.
+REPLACE "The failures are expected: the tests require that nothing be consumed." WITH "The failures are expected: the tests expect no consumption." because the shorter wording preserves the test expectation.
+REPLACE "All logs are here: PROOF_URL" WITH "Full logs: PROOF_URL" because the link needs only a label.

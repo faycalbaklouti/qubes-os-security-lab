@@ -18,12 +18,12 @@ I tested in a Windows 11 qube on Qubes OS 4.3.2 with stock Qubes Windows Tools 4
 With this head, every request that isn't an http(s) or ftp URL was refused with exit code 87. That includes the NUL-terminated requests, a URL with a quote and an extra argument, and a URL over 4096 bytes. https URLs still opened Edge, and qubes.VMShell, file copy and the seamless GUI kept working. I didn't test Windows 10 or Server, or a full Qubes Windows Tools installer built from this branch.
 
 Before, stock: two Calculator windows and a cmd.exe window from the Windows qube.
-![Before, stock open-url.exe](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/65c536021bf3a05a4cc87363cf525475de549c21/proofs/QubesOS__qubes-core-agent-windows__20/pr20-before-stock-final/screen.png)
+![Before, stock open-url.exe](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/56781a775c8319190b30d95b70f4d8878af8d86f/proofs/QubesOS__qubes-core-agent-windows__20/pr20-before-stock-final/screen.png)
 
 After, this head: only Edge with the two https pages. The qube has no network, so Edge shows its offline page.
-![After, this head](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/65c536021bf3a05a4cc87363cf525475de549c21/proofs/QubesOS__qubes-core-agent-windows__20/pr20-after-pr20-gui/screen.png)
+![After, this head](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/56781a775c8319190b30d95b70f4d8878af8d86f/proofs/QubesOS__qubes-core-agent-windows__20/pr20-after-pr20-gui/screen.png)
 
-The proof page has the requests, the logs, the binary hashes and the full screenshots: PROOF_URL
+The proof page has the requests, the logs, the binary hashes and the full screenshots: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/56781a775c8319190b30d95b70f4d8878af8d86f/proofs/QubesOS__qubes-core-agent-windows__20/README.md
 
 </details>
 

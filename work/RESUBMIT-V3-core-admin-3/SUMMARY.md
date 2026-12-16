@@ -95,3 +95,14 @@ Models for this step: plan, responses, the added paragraphs, title, fold and ite
 | #1006 | rewrite, held | 6f2210d7 tests, df4598b0 fix, 209fa47d tests (tree cc4fcced) | PR head +222 -21 outside tests; this tree +285 -21 in all, 127 non-test lines | CI per commit same as main's failing IDs; pylint, mypy, black 0 | not run (held before the run) | none: patch round r2 blocks on 2 accepted points (PR-1006/r2/HELD-r2.md) |
 
 - 2026-12-16T09:37Z, PR-1014 pre-judge hold round 2: no change to code, councils or body. The item now has depends_on RESUBMIT-V3-core-admin-3-issue-11371 and a note: it is posted only after the #11371 edit to [sec:low] is live (at 09:29Z the snapshot still showed [bug:mid] and the edit was in prejudge).
+
+
+## #1006 after patch round r2, round 2: held again (16 Dec, 10:02-10:45Z)
+
+| PR | keep or rewrite | commits | diff before and after | tests | proof | queue item |
+|---|---|---|---|---|---|---|
+| #1006 | rewrite, held | ce53466b tests that pass on main, 65f41777 change with its tests (ben's two commits; tree c53cff10) | cc4fcced +285 -21 (127 non-test) / c53cff10 +295 -21 (131 non-test) | CI per commit: main's 50 failing IDs only, pylint, mypy, black 0; main's code fails 5 of the final qmemman tests; 3 mutations each caught | not run: held before the shape round (run7 and rv7pr staged on perf2bm, lock never taken) | none: patch round 2 blocks on 2 new points (PR-1006/r2b/HELD-r2b.md) |
+
+Both of round 1's blocking fixes and every accepted non-blocking point are in tree c53cff10. Patch round 2 (GPT 6.3 Astra) blocks on two new points. First, the donor-timeout branch of `do_balance()` returns before recording `balanced_max`; this is accepted from the code, but my own scratch run didn't reach that branch. Second, no test checks that a watcher `notify()` wakes the idle worker; accepted. The 09:23Z decision says to stop and hold on a new point, so the shape round, the bare-metal run, the body, the reply and the queue items weren't started. The orchestrator has to decide between a third patch round, with the two small fixes in RESPONSES.md, and leaving the PR as it is. A tracker note for main's `save_mem()` defect is written but not queued: PR-1006/TRACKER-NOTE-save_mem.md.
+
+Models for this pass: code, tests, CI, scratch runs, responses, hold record and tracker note by Claude Opus 5.5 (PI_MODEL=claude-opus-5-5); critic GPT 6.3 Astra. Cleanup: no qube created, no package swapped; the scratch refs and worktrees stay in this lane's clone on aws2.

@@ -1,17 +1,15 @@
 diff --git a/qubesadmin/tests/tools/qvm_start_daemon.py b/qubesadmin/tests/tools/qvm_start_daemon.py
-index 4f5cba1a..9ab8aa3a 100644
+index 4f5cba1a..67abe0fe 100644
 --- a/qubesadmin/tests/tools/qvm_start_daemon.py
 +++ b/qubesadmin/tests/tools/qvm_start_daemon.py
-@@ -765,6 +765,65 @@ def test_042_start_gui_pvh(self):
+@@ -765,6 +765,69 @@ def test_042_start_gui_pvh(self):
          # PVH - no stubdomain
          self.skipTest("todo")
  
 +    def test_043_domain_spawn_audiovm_only(self):
 +        # an audio-only qube must not look at GUI features nor start
 +        # a stubdomain GUI daemon
-+        launcher = qubesadmin.tools.qvm_start_daemon.DAEMONLauncher(
-+            self.app, ["audiovm"]
-+        )
++        self.launcher.enabled_services = ["audiovm"]
 +        self.app.expected_calls[("dom0", "admin.vm.List", None, None)] = (
 +            b"0\x00test-vm class=AppVM state=Running\n"
 +            b"sys-audio class=AppVM state=Running\n"
@@ -24,18 +22,19 @@ index 4f5cba1a..9ab8aa3a 100644
 +        vm = self.app.domains["test-vm"]
 +        with (
 +            unittest.mock.patch.object(
-+                launcher, "start_gui_for_stubdomain"
++                self.launcher, "start_gui_for_stubdomain", unittest.mock.Mock()
 +            ) as mock_start_stubdomain,
-+            unittest.mock.patch("asyncio.ensure_future"),
++            unittest.mock.patch("asyncio.ensure_future") as mock_ensure_future,
 +        ):
-+            launcher.on_domain_spawn(vm, "domain-spawn", start_guid="True")
++            self.launcher.on_domain_spawn(
++                vm, "domain-spawn", start_guid="True"
++            )
 +        mock_start_stubdomain.assert_not_called()
++        mock_ensure_future.assert_not_called()
 +        self.assertAllCalled()
 +
 +    def test_044_domain_spawn_guivm(self):
-+        launcher = qubesadmin.tools.qvm_start_daemon.DAEMONLauncher(
-+            self.app, ["guivm"]
-+        )
++        self.launcher.enabled_services = ["guivm"]
 +        self.app.expected_calls[("dom0", "admin.vm.List", None, None)] = (
 +            b"0\x00test-vm class=AppVM state=Running\n"
 +            b"gui-vm class=AppVM state=Running\n"
@@ -57,12 +56,17 @@ index 4f5cba1a..9ab8aa3a 100644
 +        vm = self.app.domains["test-vm"]
 +        with (
 +            unittest.mock.patch.object(
-+                launcher, "start_gui_for_stubdomain"
++                self.launcher, "start_gui_for_stubdomain", unittest.mock.Mock()
 +            ) as mock_start_stubdomain,
-+            unittest.mock.patch("asyncio.ensure_future"),
++            unittest.mock.patch("asyncio.ensure_future") as mock_ensure_future,
 +        ):
-+            launcher.on_domain_spawn(vm, "domain-spawn", start_guid="True")
++            self.launcher.on_domain_spawn(
++                vm, "domain-spawn", start_guid="True"
++            )
 +        mock_start_stubdomain.assert_called_once_with(vm)
++        mock_ensure_future.assert_called_once_with(
++            mock_start_stubdomain.return_value
++        )
 +        self.assertAllCalled()
 +
      @unittest.mock.patch("subprocess.Popen")

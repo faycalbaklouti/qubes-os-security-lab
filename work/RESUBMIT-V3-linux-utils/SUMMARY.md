@@ -58,3 +58,12 @@ text by Claude Opus 5.5 (this lane, transcript /srv/lanes/RESUBMIT-V3-linux-util
 ## Hold fix, 16 Dec 09:09 UTC (Claude Opus 5.5)
 
 The pre-judge held PR-156 because one sentence of body.md was rewritten after prose round 1. Prose round 2 (cut-only, GPT 6.3 Astra, clean) reviewed the whole body and title as they stood. body.md is now that round's cut text byte for byte (sha256 06eb7ce4...), and the title is unchanged. The item file has the new body hash, the round-2 council record and the updated models. Code, tree 04cb1399 and the bundle are unchanged. style-check gives 0 failures and 1 WARN (T1 on the cut opener "During file copies,"), which I left as cut. The reason is in COUNCIL/RESUBMIT-V3-linux-utils-PR-156-prose/round-2/RESPONSES.md.
+
+## Hold fix r2 (2026-12-16T10:37:49Z)
+| PR | keep or rewrite | commits | diff before and after | tests | proof | queue item |
+|---|---|---|---|---|---|---|
+| #156 | rewrite (code unchanged since 16 Dec 05:02; new body) | 3 (test, zlib, 64 KiB) | +531/-9 (5 files) -> +41/-105 (7 files) | CI on each commit, test arms, bare-metal copies | proof README updated, republish needed | JUDGE-QUEUE/items/RESUBMIT-V3-linux-utils-PR-156.json (updated 2026-12-16T10:37:49Z) |
+
+Body r2: prose_writer (Claude Opus 5.5) -> cut round 1 of RESUBMIT-V3-linux-utils-PR-156-body-r2 (GPT 6.3 Astra, clean) -> two whole-sentence deletions. style-check pr-body: 0 FAIL, 1 WARN (S6 on the one-sentence disclosure, kept by rule).
+Models this resume: Claude Opus 5.5 (facts, plan, assembly, responses, proof README edit; this session), Claude Opus 5.5 via prose_writer.py (draft), GPT 6.3 Astra (plan rounds 1-2, cut and reader round).
+

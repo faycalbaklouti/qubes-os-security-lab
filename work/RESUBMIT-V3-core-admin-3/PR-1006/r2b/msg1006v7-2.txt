@@ -1,0 +1,23 @@
+Do not rebalance surplus memory on every meminfo update
+
+qmemman rewrites nearly every memory target on each meminfo update
+when memory is plentiful. Each balance holds GLOBAL_LOCK throughout.
+
+With enough memory, judge a balance by the memory its targets move.
+Xen can have memory left over when every qube is at its maximum, and
+counting it made even unchanged targets look significant. Postpone a
+balance that only moves surplus memory until 5 s after the previous
+one, and run it then from a qmemmand thread. Keep the existing checks
+for memory pressure and for qubes below their preferred memory.
+Balance on the first memory report and when qmemman notices a changed
+maxmem. Skip the delay when used memory grew by more than 300 MiB and
+the target rises.
+
+After a memory request, the thread leaves the balance to XSWatcher if
+Xen lists a domain qmemman hasn't added yet
+(QubesOS/qubes-issues#1389). do_balance() also updates
+qmemman-avail-mem when it skips a balance. Add tests for the postponed
+balance, for a maxmem lowered while a balance waits for a donor, and
+for the thread.
+
+QubesOS/qubes-issues#11121

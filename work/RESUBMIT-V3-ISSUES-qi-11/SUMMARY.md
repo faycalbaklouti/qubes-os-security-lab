@@ -47,3 +47,14 @@ Council records: /srv/qubes-lab/runs/completion-20261212/COUNCIL/RESUBMIT-V3-ISS
 | cut-only edits and reader, rounds 2 and 3 | GPT 6.3 Astra |
 
 No lab VMs or remote jobs were started. The only test ran on aws2 in a scratch folder, and that folder was removed afterwards.
+
+## Resume, 16 Dec 10:2xZ: second edit of #11389 (RESUBMIT-V3-ISSUES-qi-11-qubes-issues-11389-r2)
+
+| issue | written or skipped and why | council result | queue item |
+|---|---|---|---|
+| QubesOS/qubes-issues#11389 | written: one-sentence deletion ("It also gives `!` instead of the hash of `123456` for an empty field, and explains why."), because the queued #101 revision now only adds the quoting; body only, title unchanged | r2 round 1 (--kind issue): clean, reader 0 points; 4 wording cuts rejected because only this change was asked (ISSUE-qubes-issues-11389-r2/RESPONSES.md) | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-11-qubes-issues-11389-r2.json |
+
+Style-check WARN: the lead names the sys-gui-vnc pillar, the `qubes` group and the `!!` field, which are the precondition a maintainer needs to reproduce it. The sentence is the same as in the judged text.
+
+Models for this step: Claude Opus 5.5 made the deletion, the RESPONSES and the item (PI_MODEL claude-opus-5-5, and no refusal fallback was seen). GPT 6.3 Astra did the council cut and the reader. No VMs or remote jobs were started.
+

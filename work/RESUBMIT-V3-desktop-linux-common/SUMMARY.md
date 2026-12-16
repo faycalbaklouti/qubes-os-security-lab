@@ -7,7 +7,7 @@ skills loaded: qubes-code-quality, qubes-description-quality, clear-human-commun
 
 | PR | keep or rewrite | commits | diff vs main, before -> after | tests | proof | queue item |
 |---|---|---|---|---|---|---|
-| [#83](https://github.com/QubesOS/qubes-desktop-linux-common/pull/83) `[perf:mid]` | rewrite (`pr-revision`), all lines written again in this session | 1 -> 2: fix 37488048 (tree 3718339e), then test c562cfca (tree 7a92541d) | PR head 2 files +114 -6 -> 2 files +18 (3 non-test lines); held branch was +21 | CI job per commit: main 22 OK; fix 22 OK; both 23 OK; fix reverted FAILED; 3 broken variants of the check FAILED; pylint 10.00/10 each | proof-for-publish/QubesOS__qubes-desktop-linux-common__83-revision (new bare-metal run on tree 7a92541d, CI and build logs) | JUDGE-QUEUE/items/RESUBMIT-V3-desktop-linux-common-PR-83.json (updated in place 05:43Z) |
+| [#83](https://github.com/QubesOS/qubes-desktop-linux-common/pull/83) `[perf:low]` (was `[perf:mid]`) | rewrite (`pr-revision`), all lines written again in this session | 1 -> 2: fix 37488048 (tree 3718339e), then test c562cfca (tree 7a92541d) | PR head 2 files +114 -6 -> 2 files +18 (3 non-test lines); held branch was +21 | CI job per commit: main 22 OK; fix 22 OK; both 23 OK; fix reverted FAILED; 3 broken variants of the check FAILED; pylint 10.00/10 each | proof-for-publish/QubesOS__qubes-desktop-linux-common__83-revision (new bare-metal run on tree 7a92541d, CI and build logs) | JUDGE-QUEUE/items/RESUBMIT-V3-desktop-linux-common-PR-83.json (updated in place 05:43Z, then for the title tag on 16 Dec after 10:21Z) |
 
 ## PR #83
 
@@ -35,6 +35,11 @@ skills loaded: qubes-code-quality, qubes-description-quality, clear-human-commun
   one fact (the writer's "too small to measure" said more than the data). The disclosure sentence is unchanged and
   still true. No Fixes/Related line, because there's no issue.
 - Old records of the held version are in PR-83/prev-rv3/ (body, FACTS, DECISION, push.md, queue item, proof).
+- Hold of automatic round 2 (title tag): the priority judge said `[perf:low]`, so PR-83/title.txt now holds
+  `appmenus: skip updates for auto-cleanup disposables [perf:low]` and the item has title_file and title_suffix set.
+  Plan round (clean, 2 non-blocking points answered) and title cut round (clean) are in
+  COUNCIL/RESUBMIT-V3-desktop-linux-common-PR-83-title. Code, tree, bundle, body and proof are unchanged. Session of
+  16 Dec from 10:21 UTC, Claude Opus 5.5.
 
 ## style-check
 
@@ -56,6 +61,9 @@ skills loaded: qubes-code-quality, qubes-description-quality, clear-human-commun
 | patch and shape critique | GPT 6.3 Astra |
 | PR body draft | claude-opus-5-5 (prose_writer.py) |
 | cut | GPT 6.3 Astra; whitespace and one fact restored by Claude Opus 5.5 |
+| priority verdict ([perf:low]) | Claude Opus 5.5 (lane PRIORITY-qubes-desktop-linux-common-83) |
+| title change: plan, title.txt, records | Claude Opus 5.5 (this lane, session from 10:21 UTC) |
+| title plan critique and title cut | GPT 6.3 Astra |
 
 ## Notes
 

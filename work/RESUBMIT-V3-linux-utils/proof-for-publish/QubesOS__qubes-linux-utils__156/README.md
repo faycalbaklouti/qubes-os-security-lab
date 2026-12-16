@@ -150,6 +150,17 @@ doesn't show how much data had gone through.
 - The test commands of the repository's CI pass on `main` and on each of the three commits: the imgconverter tests,
   the qrexec-lib checks with the coverage flags of CI, and the gptfixer test
   ([unit-branch/per-commit-ci.log](unit-branch/per-commit-ci.log)).
+  These checks ran on a Linux build host outside Qubes OS, with the commands of the `checks:tests` job:
+
+  ```text
+  python3 -m coverage run -m unittest discover -v imgconverter -p test.py
+  export CFLAGS="--coverage -DCOVERAGE" LDFLAGS=--coverage
+  make -C qrexec-lib check NO_REBUILD_TABLE=1
+  gptfixer/test.sh
+  ```
+
+  The log shows the commit names from before the subjects
+  lost their `qrexec-lib:` prefix. Each logged commit has the same tree as the branch commit with that subject.
 - The new test passes with the old checksum code of `main`, which is what the first commit tests. It fails once the
   guard for empty calls is removed:
 

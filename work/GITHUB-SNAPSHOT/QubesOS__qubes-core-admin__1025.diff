@@ -1,8 +1,8 @@
 diff --git a/qubes/ext/admin.py b/qubes/ext/admin.py
-index f20cebc90..242f83263 100644
+index 08047ca23..85d9d386b 100644
 --- a/qubes/ext/admin.py
 +++ b/qubes/ext/admin.py
-@@ -213,7 +213,11 @@ def on_qubes_close(self, app, event, **kwargs):
+@@ -228,7 +228,11 @@ def on_qubes_close(self, app, event, **kwargs):
      def on_tag_add(self, vm, event, tag, **kwargs):
          """Add extra tags based on creators 'tag-created-vm-with' feature"""
          # pylint: disable=unused-argument
@@ -10,13 +10,13 @@ index f20cebc90..242f83263 100644
 +        try:
 +            created_by = vm.app.domains[tag.partition("created-by-")[2]]
 +        except KeyError:
-+            # the creator does not exist (anymore)
++            # the tag outlives the qube it names
 +            return
          tag_with = created_by.features.get("tag-created-vm-with", "")
          for tag_with_single in tag_with.split():
              vm.tags.add(tag_with_single)
 diff --git a/qubes/ext/gui.py b/qubes/ext/gui.py
-index 0b124a76b..44074c932 100644
+index 0b124a76b..00d46248c 100644
 --- a/qubes/ext/gui.py
 +++ b/qubes/ext/gui.py
 @@ -213,7 +213,11 @@ def set_guivm_on_created_by(self, vm, event, tag, **kwargs):
@@ -27,102 +27,50 @@ index 0b124a76b..44074c932 100644
 +        try:
 +            created_by = vm.app.domains[tag.partition("created-by-")[2]]
 +        except KeyError:
-+            # the creator does not exist (anymore)
++            # the tag outlives the qube it names
 +            return
          if created_guivm := created_by.features.get("set-created-guivm", None):
              vm.guivm = vm.app.domains[created_guivm]
  
-diff --git a/qubes/tests/ext_admin.py b/qubes/tests/ext_admin.py
-index 9f80610c5..e28688201 100644
---- a/qubes/tests/ext_admin.py
-+++ b/qubes/tests/ext_admin.py
-@@ -68,6 +68,15 @@ def test_000_tags_permission(self):
-                         tag,
-                     )
+diff --git a/qubes/tests/api_admin.py b/qubes/tests/api_admin.py
+index 7f190d186..fa57f7369 100644
+--- a/qubes/tests/api_admin.py
++++ b/qubes/tests/api_admin.py
+@@ -3919,6 +3919,14 @@ def test_562_tag_set_invalid_empty(self):
+         self.assertNotIn("", self.vm.tags)
+         self.assertFalse(self.app.save.called)
  
-+    def test_000_tag_add_missing_creator(self):
-+        vm = mock.MagicMock()
-+        vm.app.domains = {}
-+        vm.tags = {"created-by-removed"}
-+        self.ext.on_tag_add(
-+            vm, "domain-tag-add:created-by-removed", "created-by-removed"
++    def test_563_tag_set_created_by_removed_vm(self):
++        value = self.call_mgmt_func(
++            b"admin.vm.tag.Set", b"test-vm1", b"created-by-removed"
 +        )
-+        self.assertEqual(vm.tags, {"created-by-removed"})
++        self.assertIsNone(value)
++        self.assertIn("created-by-removed", self.vm.tags)
++        self.assertTrue(self.app.save.called)
 +
-     def test_001_derived_tags_permission(self):
-         dom0 = mock.MagicMock(spec=qubes.vm.adminvm.AdminVM)
-         for tag in ("guivm-sys-gui", "audiovm-sys-audio", "relayvm-sys-relay"):
-diff --git a/qubes/tests/ext_gui.py b/qubes/tests/ext_gui.py
-index 79347f0c6..a339e65d5 100644
---- a/qubes/tests/ext_gui.py
-+++ b/qubes/tests/ext_gui.py
-@@ -180,3 +180,28 @@ def test_220_load_breaks_loop_elsewhere(self):
-         self._load(work)
-         self.assertIsNone(work.guivm)
-         work.log.error.assert_called_once_with(mock.ANY, "work", gui_x)
-+
-+
-+class TC_72_CreatedBy(qubes.tests.QubesTestCase):
-+    def setUp(self):
-+        super().setUp()
-+        self.ext = qubes.ext.gui.GUI()
-+        self.vm = mock.MagicMock()
-+        self.vm.guivm = None
-+
-+    def test_000_set_created_guivm(self):
-+        guivm = mock.MagicMock()
-+        creator = mock.MagicMock()
-+        creator.features = {"set-created-guivm": "sys-gui"}
-+        self.vm.app.domains = {"creator": creator, "sys-gui": guivm}
-+        self.ext.set_guivm_on_created_by(
-+            self.vm, "domain-tag-add:created-by-creator", "created-by-creator"
-+        )
-+        self.assertIs(self.vm.guivm, guivm)
-+
-+    def test_010_missing_creator(self):
-+        self.vm.app.domains = {}
-+        self.ext.set_guivm_on_created_by(
-+            self.vm, "domain-tag-add:created-by-removed", "created-by-removed"
-+        )
-+        self.assertIsNone(self.vm.guivm)
-diff --git a/qubes/tests/vm/dispvm.py b/qubes/tests/vm/dispvm.py
-index be3954413..85b634201 100644
---- a/qubes/tests/vm/dispvm.py
-+++ b/qubes/tests/vm/dispvm.py
-@@ -456,6 +456,19 @@ def test_010_create_direct(self):
-         self.assertEqual(dispvm.label, self.appvm.label)
-         self.assertEqual(dispvm.auto_cleanup, False)
+     def test_570_firewall_get(self):
+         self.vm.firewall.save = unittest.mock.Mock()
+         value = self.call_mgmt_func(b"admin.vm.firewall.Get", b"test-vm1", b"")
+@@ -4888,6 +4896,22 @@ def test_643_vm_create_disposable_preload_autostart(
+         self.assertIsNone(retval)
+         self.assertEqual(1, mock_dispvm_start.call_count)
  
-+    def test_010_create_direct_tags(self):
-+        self.appvm.template_for_dispvms = True
-+        self.appvm.tags.add("work")
-+        self.appvm.tags.add("created-by-test-vm-alt")
-+        dispvm = self.app.add_new_vm(
-+            qubes.vm.dispvm.DispVM,
-+            name="test-dispvm",
-+            template=self.appvm,
-+            dispid=42,
++    @unittest.mock.patch("qubes.storage.Storage.create")
++    def test_644_vm_create_disposable_creator_removed(self, mock_storage):
++        mock_storage.side_effect = self.dummy_coro
++        self.vm.template_for_dispvms = True
++        creator = self.app.add_new_vm(
++            "AppVM", label="red", name="test-vm2", template="test-template"
 +        )
-+        self.assertIn("work", dispvm.tags)
-+        self.assertNotIn("created-by-test-vm-alt", dispvm.tags)
++        self.vm.tags.add("created-by-test-vm2")
++        del self.app.domains[creator]
++        retval = self.call_mgmt_func(b"admin.vm.CreateDisposable", b"test-vm1")
++        self.assertIn(retval, self.app.domains)
++        dispvm = self.app.domains[retval]
++        self.assertEqual(dispvm.template, self.vm)
++        self.assertIn("created-by-test-vm2", dispvm.tags)
++        self.assertTrue(self.app.save.called)
 +
-     def test_011_create_direct_generate_name(self):
-         self.appvm.template_for_dispvms = True
-         orig_getitem = self.app.domains.__getitem__
-diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
-index f2ed2958b..b0e5412dc 100644
---- a/qubes/vm/dispvm.py
-+++ b/qubes/vm/dispvm.py
-@@ -418,7 +418,11 @@ def __init__(self, app, xml, *args, **kwargs) -> None:
-                     and key != "ephemeral-storage"
-                 ]
-             )
--            self.tags.update(template.tags)
-+            self.tags.update(
-+                tag
-+                for tag in template.tags
-+                if not tag.startswith("created-by-")
-+            )
- 
-     def _set_ephemeral_storage_config(self, app, template) -> None:
-         """
+     def test_650_vm_device_set_mode_required(self):
+         assignment = DeviceAssignment(
+             VirtualDevice(Port(self.vm, "1234", "testclass"), device_id="bee"),

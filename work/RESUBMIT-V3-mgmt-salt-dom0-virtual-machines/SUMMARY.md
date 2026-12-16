@@ -51,3 +51,17 @@ RESUBMIT-V3-ISSUES-qi-11 has to queue a new issue-edit that cuts that line to "Q
 quotes the hash." The orchestrator needs to brief that lane. The item's notes and a new `depends_on` field now say so. The
 branch, tree, title and body are unchanged (`Fixes QubesOS/qubes-issues#11389` stays, as the judge said), so this needed no
 new council round. This step was done by Claude Opus 5.5.
+
+## Pre-judge hold, automatic round 2 (answered 16 Dec, 10:26 UTC)
+
+The judge and the orchestrator (ORCHESTRATOR-DECISIONS.md, 10:16Z) asked for two things. First, cut "built and" from the disclosure
+sentence, because the RPMs were built with rpmbuild in a fedora:41 container and only the test ran in dom0. Second, set depends_on.
+The cut went through one cut-only prose round, council round 4, which the decision granted (GRANT-ROUND-4 in the item's council folder).
+GPT 6.3 Astra ran the cut and the reader: clean, 5 more cuts taken, nothing restored, RESPONSES.md is in round-4. body.md is now
+byte-identical to round-4/cut-body-r4.md, and style-check `--kind pr-body` gives 0 failures and 0 warnings (the S6 WARN is gone).
+The disclosure line now reads "AI models found the bug, wrote the patch and this text, and tested the packages in dom0 of a Qubes OS
+4.3.2 test install, with nothing checked by hand." The item's depends_on is now RESUBMIT-V3-ISSUES-qi-11-qubes-issues-11389-r2.
+At 10:26 UTC that item was not yet queued, so this item must wait for it. The models record adds round 4 to review, the cut to
+text, and the container build to verification. The title, branch, bundle, tree 56868d63 and head f5009650 are unchanged.
+This step was done by Claude Opus 5.5, with council critic GPT 6.3 Astra.
+

@@ -61,3 +61,11 @@ His last comment (#45, 2026-12-15 13:17 UTC) agreed that the other end controls 
 ## Cleanup
 
 Every throwaway qube (e2e-r46-*) and kernel directory on perf2bm was removed (checked: NO_R46_QUBES, NO_R46_KERNELS), and so were the scratch dirs /root/e2e/R46/smr46-r5. No VM was started on aws3 or aws4.
+
+## Hold fix 1 for reply-47 (16 Dec, 10:45-10:54 UTC, Claude Opus 5.5)
+
+| item | change | rounds | style-check | queue item |
+|---|---|---|---|---|
+| reply-47 | deleted the false "#46 had a separate commit for the exit code." (reply and fact sheet); deleted the unproven "the hostile peer's ring stopped"; proof link back to PROOF_URL so the page is republished with a model table free of host, session and lane names | round 2 plan (GPT 6.3 Astra, 2 blocking, both fixed), round 3 reply cut-only (clean, one cut narrowed back to "it logged nothing") | 0 FAIL, 2 W12 warnings kept with reasons in round-3/RESPONSES.md | items/RESUBMIT-V3-mirage-shared-memory-ring-reply-47.json, updated in place, sha256 96808ee9 |
+
+Models for this step: Claude Opus 5.5 (plan, edits, responses, item; every assistant message of this session), GPT 6.3 Astra (plan critique, cut and reader). The close-46 and PR-46 items are unchanged.

@@ -1,435 +1,236 @@
 diff --git a/qubesagent/firewall.py b/qubesagent/firewall.py
-index b7b8c0135..85dcc168c 100755
+index b7b8c0135..0d89d51e5 100755
 --- a/qubesagent/firewall.py
 +++ b/qubesagent/firewall.py
-@@ -197,78 +197,197 @@ def update_handled(self, addr):
-     def list_targets(self):
+@@ -198,8 +198,13 @@ def list_targets(self):
          return set(t.split('/')[2] for t in self.qdb.list('/qubes-firewall/'))
  
-+    @staticmethod
-+    def _parse_port_range(dstports):
-+        parts = str(dstports).split('-')
-+        if len(parts) not in (1, 2) or not all(
-+            p.isascii() and p.isdigit() for p in parts
-+        ):
-+            raise RuleParseError(f'Invalid dstports: {dstports}')
-+        low, high = int(parts[0]), int(parts[-1])
-+        if not 0 <= low <= high <= 65535:
-+            raise RuleParseError(f'Invalid dstports: {dstports}')
-+        return low, high
-+
-+    @staticmethod
-+    def _parse_icmptype(icmptype):
-+        text = str(icmptype)
-+        if not (text.isascii() and text.isdigit()):
-+            raise RuleParseError(f'Invalid icmptype: {icmptype}')
-+        val = int(text)
-+        if not 0 <= val <= 255:
-+            raise RuleParseError(f'Invalid icmptype: {icmptype}')
-+        return val
-+
-+    def _dns_ips_for_family(self, family):
-+        resolv_ips = set()
-+        for dns_addr in self.dns_addresses(family):
-+            try:
-+                resolv_ips.add(ipaddress.ip_address(dns_addr.split('%', 1)[0]))
-+            except ValueError:
-+                pass
-+        qdb_ips = set()
-+        if family == 4:
-+            for key in (
-+                '/qubes-netvm-primary-dns',
-+                '/qubes-netvm-secondary-dns',
-+            ):
-+                val = self.qdb.read(key)
-+                if val:
-+                    try:
-+                        qdb_ips.add(
-+                            ipaddress.ip_address(val.decode('ascii').strip())
-+                        )
-+                    except (UnicodeDecodeError, ValueError):
-+                        pass
-+        return resolv_ips, qdb_ips
-+
      def conntrack_drop(self, src, con):
 -        subprocess.run(['conntrack', '-D', '--src', src, '--dst', con[1],
 -                        '--proto', con[0], '--dport', con[2]],
--                       stdout=subprocess.DEVNULL,
--                       stderr=subprocess.DEVNULL)
-+        con_proto, con_dst, con_dport, *extra = con
-+        con_icmptype = extra[0] if extra else None
-+        family = 'ipv6' if self.is_ip6(con_dst) else 'ipv4'
-+        cmd = [
-+            'conntrack', '-D',
-+            '--family', family,
-+            '--src', src,
-+            '--dst', con_dst,
-+            '--proto', con_proto,
-+        ]
-+        if con_dport is not None:
-+            cmd.extend(['--dport', str(con_dport)])
-+        if con_icmptype is not None:
-+            icmp_opt = (
-+                '--icmpv6-type' if con_proto == 'icmpv6' else '--icmp-type'
-+            )
-+            cmd.extend([icmp_opt, str(con_icmptype)])
-+        try:
-+            subprocess.run(
-+                cmd,
-+                stdout=subprocess.DEVNULL,
-+                stderr=subprocess.DEVNULL,
-+                check=False,
-+            )
-+        except OSError as err:
-+            self.log.warning(
-+                'Failed to drop conntrack entry %r for %s: %s', con, src, err
-+            )
++        proto, dst, dport, icmptype = con
++        cmd = ['conntrack', '-D', '--src', src, '--dst', dst, '--proto', proto]
++        if dport is not None:
++            cmd += ['--dport', dport]
++        if icmptype is not None:
++            cmd += ['--{}-type'.format(proto), icmptype]
++        subprocess.run(cmd,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL)
  
-     def conntrack_get_connections(self, family, source):
-         connections = set()
-+        try:
-+            with subprocess.Popen(
-+                ['conntrack', '-L', '--family', f'ipv{family}', '--src', source],
-+                stdout=subprocess.PIPE,
-+                stderr=subprocess.DEVNULL,
-+            ) as p:
-+                for line in p.stdout:
-+                    line_split = line.decode('ascii', errors='replace').split()
-+                    if len(line_split) < 2:
-+                        continue
+@@ -215,27 +220,35 @@ def conntrack_get_connections(self, family, source):
+                 if not line:
+                     break
  
--        with subprocess.Popen(['conntrack', '-L',
--                               '--family', f'ipv{family}', '--src', source],
--                             stdout=subprocess.PIPE,
--                             stderr=subprocess.DEVNULL) as p:
--            while True:
--                line = p.stdout.readline()
--                if not line:
--                    break
--
 -                line_split = line.decode().split(' ')
--
--                proto = line_split[0]
++                line_split = line.decode().split()
+ 
+                 proto = line_split[0]
 -                dst = None
 -                dport = None
--                for i in line_split:
++                # conntrack -D takes the number of an 'unknown' protocol
++                if proto == 'unknown':
++                    proto = line_split[1]
++                # fields of the original direction, up to the reply's src=
++                orig = {}
+                 for i in line_split:
 -                    if i.startswith('dst='):
 -                        dst = i[len('dst='):]
 -                    elif i.startswith('dport='):
 -                        dport = i[len('dport='):]
--                        break
--
--                if not dst or not dport:
--                    continue
-+                    proto = (
-+                        line_split[1]
-+                        if line_split[0] == 'unknown'
-+                        else line_split[0]
-+                    )
-+                    seen_src = False
-+                    dst = None
-+                    dport = None
-+                    icmptype = None
-+                    for token in line_split[2:]:
-+                        if token.startswith('src='):
-+                            if seen_src:
-+                                break
-+                            seen_src = True
-+                        elif token.startswith('dst=') and dst is None:
-+                            dst = token[len('dst='):]
-+                        elif token.startswith('dport=') and dport is None:
-+                            dport = token[len('dport='):]
-+                        elif token.startswith('type=') and icmptype is None:
-+                            icmptype = token[len('type='):]
-+
-+                    if not seen_src or not dst:
++                    key, sep, value = i.partition('=')
++                    if not sep:
 +                        continue
++                    if key in orig:
+                         break
++                    orig[key] = value
+ 
+-                if not dst or not dport:
++                if 'dst' not in orig:
+                     continue
  
 -                connections.add((proto, dst, dport))
-+                    if icmptype is not None and proto in ('icmp', 'icmpv6'):
-+                        connections.add((proto, dst, None, icmptype))
-+                    else:
-+                        connections.add((proto, dst, dport))
-+        except OSError as err:
-+            self.log.warning(
-+                'Failed to list conntrack entries for %s: %s', source, err
-+            )
++                connections.add((proto, orig['dst'], orig.get('dport'),
++                                 orig.get('type')))
  
          return connections
  
--    def is_blocked(self, rules, con, dns):
+     def is_blocked(self, rules, con, dns):
 -        con_proto, con_dst, con_dport = con
--
--        family = 6 if self.is_ip6(con_dst) else 4
--        dns_servers = list(self.dns_addresses(family))
-+    def is_blocked(self, rules, con, dns, dns_ips=None):
-+        con_proto, con_dst, con_dport, *extra = con
-+        con_icmptype = extra[0] if extra else None
-+        con_dst_ip = ipaddress.ip_address(con_dst)
-+        family = con_dst_ip.version
-+        resolv_ips, qdb_ips = (
-+            self._dns_ips_for_family(family) if dns_ips is None else dns_ips
-+        )
-         fullmask = '/128' if family == 6 else '/32'
++        con_proto, con_dst, con_dport, con_icmptype = con
++        # rules call ICMPv6 'icmp' too, see prepare_rules()
++        if con_proto == 'icmpv6':
++            con_proto = 'icmp'
  
-         for rule in rules:
--            if rule.get('proto') and rule['proto'] != con_proto:
--                continue
-+            if rule.get('proto'):
-+                rule_proto = (
-+                    'icmpv6'
-+                    if family == 6 and rule['proto'] == 'icmp'
-+                    else rule['proto']
-+                )
-+                if rule_proto != con_proto:
-+                    continue
- 
--            if rule.get('dstports'):
--                if '-' in rule['dstports']:
--                    rule_port_range = rule['dstports'].split('-')
--                    if not (rule_port_range[0] <= con_dport and \
--                            con_dport <= rule_port_range[1]):
--                        continue
--                else:
--                    if con_dport != rule['dstports']:
--                        continue
-+            port_range = (
-+                self._parse_port_range(rule['dstports'])
-+                if rule.get('dstports') is not None
-+                else None
-+            )
-+
-+            if rule.get('specialtarget') == 'dns':
-+                if port_range not in ((53, 53), None):
-+                    continue
-+                port_range = (53, 53)
-+                allowed_dns = (
-+                    resolv_ips | qdb_ips
-+                    if (resolv_ips or rule['action'] == 'drop')
-+                    else resolv_ips
-+                )
-+                if con_dst_ip not in allowed_dns:
-+                    continue
- 
--            if family == 4 and rule.get('dst6') or \
--               family == 6 and rule.get('dst4'):
-+            if port_range is not None:
-+                if not rule.get('proto') and con_proto not in ('tcp', 'udp'):
-+                    continue
-+                if con_dport is None or not (
-+                    port_range[0] <= int(con_dport) <= port_range[1]
-+                ):
-+                    continue
-+
-+            if rule.get('icmptype') is not None:
-+                expected_icmp = 'icmpv6' if family == 6 else 'icmp'
-+                rule_icmptype = self._parse_icmptype(rule['icmptype'])
-+                if (
-+                    con_proto != expected_icmp
-+                    or con_icmptype is None
-+                    or int(con_icmptype) != rule_icmptype
-+                ):
-+                    continue
-+
-+            if (family == 4 and rule.get('dst6')) or (
-+                family == 6 and rule.get('dst4')
-+            ):
+         family = 6 if self.is_ip6(con_dst) else 4
+         dns_servers = list(self.dns_addresses(family))
+@@ -246,15 +259,20 @@ def is_blocked(self, rules, con, dns):
                  continue
  
-             if rule.get(f'dst{family}'):
--                if not ipaddress.ip_address(con_dst) in \
--                   ipaddress.ip_network(rule[f'dst{family}'], False):
-+                if con_dst_ip not in ipaddress.ip_network(
-+                    rule[f'dst{family}'], False
-+                ):
+             if rule.get('dstports'):
++                if con_dport is None:
++                    continue
+                 if '-' in rule['dstports']:
+                     rule_port_range = rule['dstports'].split('-')
+-                    if not (rule_port_range[0] <= con_dport and \
+-                            con_dport <= rule_port_range[1]):
++                    if not (int(rule_port_range[0]) <= int(con_dport) <=
++                            int(rule_port_range[1])):
+                         continue
+                 else:
+                     if con_dport != rule['dstports']:
+                         continue
+ 
++            if rule.get('icmptype') and rule['icmptype'] != con_icmptype:
++                continue
++
+             if family == 4 and rule.get('dst6') or \
+                family == 6 and rule.get('dst4'):
+                 continue
+@@ -268,7 +286,7 @@ def is_blocked(self, rules, con, dns):
                      continue
-             elif rule.get('dsthost'):
--                if not f'{con_dst}{fullmask}' in dns[rule['dsthost']]:
--                    continue
--
--            if rule.get('specialtarget') == 'dns':
+ 
+             if rule.get('specialtarget') == 'dns':
 -                if int(con_dport) != 53 or not con_dst in dns_servers:
-+                if f'{con_dst}{fullmask}' not in dns[rule['dsthost']]:
++                if con_dport != '53' or not con_dst in dns_servers:
                      continue
  
              return rule['action'] == 'drop'
-@@ -560,9 +679,8 @@ def prepare_rules(self, chain, rules, family):
-                 ret_dns[rule['dsthost']] = dsthosts
- 
-             if 'dstports' in rule:
--                dstports = rule['dstports']
--                if len(set(dstports.split('-'))) == 1:
--                    dstports = dstports.split('-')[0]
-+                low, high = self._parse_port_range(rule['dstports'])
-+                dstports = str(low) if low == high else f'{low}-{high}'
-             else:
-                 dstports = None
- 
-@@ -574,10 +692,11 @@ def prepare_rules(self, chain, rules, family):
-                 nft_rule += ' {} daddr @dns-addr'.format(ip_match)
- 
-             if 'icmptype' in rule:
-+                icmptype = self._parse_icmptype(rule['icmptype'])
-                 if family == 4:
--                    nft_rule += ' icmp type {}'.format(rule['icmptype'])
-+                    nft_rule += ' icmp type {}'.format(icmptype)
-                 elif family == 6:
--                    nft_rule += ' icmpv6 type {}'.format(rule['icmptype'])
-+                    nft_rule += ' icmpv6 type {}'.format(icmptype)
- 
-             # now duplicate rules for tcp/udp if needed
-             # it isn't possible to specify "tcp dport xx || udp dport xx" in
-@@ -636,10 +755,11 @@ def apply_rules_family(self, source, rules, family):
-         self.update_dns_info(source, dns)
- 
-         connections = self.conntrack_get_connections(family, source)
--        for con in connections:
--            is_blocked = self.is_blocked(rules, con, dns)
--            if is_blocked:
--                self.conntrack_drop(source, con)
-+        if connections:
-+            dns_ips = self._dns_ips_for_family(family)
-+            for con in connections:
-+                if self.is_blocked(rules, con, dns, dns_ips=dns_ips):
-+                    self.conntrack_drop(source, con)
- 
-     def apply_rules(self, source, rules):
-         if self.is_ip6(source):
 diff --git a/qubesagent/test_firewall.py b/qubesagent/test_firewall.py
-index 2afafa55b..ae90f86fe 100644
+index 2afafa55b..689f423f3 100644
 --- a/qubesagent/test_firewall.py
 +++ b/qubesagent/test_firewall.py
-@@ -574,6 +574,133 @@ def test_is_blocked(self):
-         for server in dns_servers_ipv6:
-             self.assertTrue(self.obj.is_blocked(rules, ("udp", server, "53"), dns))
+@@ -415,6 +415,82 @@ def test_010_update_connected_ips_missing(self):
+             'flush chain ip qubes-firewall postrouting\n'
+         ])
  
-+    @patch('subprocess.Popen')
-+    def test_conntrack_portless_icmp_and_offload(self, mock_subprocess):
-+        conntrack_stdout = (
-+            b'tcp      6 src=10.138.38.13 dst=1.1.1.1 sport=39108 dport=8080 '
-+            b'src=1.1.1.1 dst=10.138.38.13 sport=8080 dport=39108 [OFFLOAD] mark=0 use=2\n'
-+            b'icmp     1 29 src=10.138.38.13 dst=1.1.1.1 type=8 code=0 id=1234 '
-+            b'src=1.1.1.1 dst=10.138.38.13 type=0 code=0 id=1234 mark=0 use=1\n'
-+            b'gre      47 29 src=10.138.38.13 dst=203.0.113.10 srckey=0x0 dstkey=0x0 '
-+            b'src=203.0.113.10 dst=10.138.38.13 srckey=0x0 dstkey=0x0 mark=0 use=1\n'
-+            b'unknown  50 598 src=10.138.38.13 dst=203.0.113.11 '
-+            b'src=203.0.113.11 dst=10.138.38.13 [ASSURED] mark=0 use=1\n'
-+        )
-+        mock_subprocess().__enter__().stdout = BytesIO(conntrack_stdout)
-+        ret = self.obj.conntrack_get_connections(4, "10.138.38.13")
-+        self.assertEqual(ret, {
-+            ('tcp', '1.1.1.1', '8080'),
-+            ('icmp', '1.1.1.1', None, '8'),
-+            ('gre', '203.0.113.10', None),
-+            ('50', '203.0.113.11', None),
-+        })
-+
 +    @patch('subprocess.run')
-+    def test_conntrack_drop_portless_and_icmptype(self, mock_run):
-+        self.obj.conntrack_drop("10.138.38.13", ("icmp", "1.1.1.1", None, "8"))
-+        mock_run.assert_called_with(
-+            ['conntrack', '-D', '--family', 'ipv4', '--src', '10.138.38.13',
-+             '--dst', '1.1.1.1', '--proto', 'icmp', '--icmp-type', '8'],
-+            stdout=qubesagent.firewall.subprocess.DEVNULL, stderr=qubesagent.firewall.subprocess.DEVNULL, check=False,
++    @patch('subprocess.Popen')
++    def test_011_apply_rules_drop_port_range(self, mock_popen, mock_run):
++        mock_popen().__enter__().stdout = BytesIO(
++            b'tcp      6 431999 ESTABLISHED src=10.137.0.1 dst=1.1.1.1 '
++                b'sport=40001 dport=18080 src=1.1.1.1 dst=10.137.0.1 '
++                b'sport=18080 dport=40001 [ASSURED] mark=0 use=1\n'
++            b'tcp      6 431999 ESTABLISHED src=10.137.0.1 dst=1.1.1.1 '
++                b'sport=40002 dport=443 src=1.1.1.1 dst=10.137.0.1 '
++                b'sport=443 dport=40002 [ASSURED] mark=0 use=1\n'
++            b'tcp      6 431999 ESTABLISHED src=10.137.0.1 dst=1.1.1.1 '
++                b'sport=40003 dport=30000 src=1.1.1.1 dst=10.137.0.1 '
++                b'sport=30000 dport=40003 [ASSURED] mark=0 use=1\n'
++            b'tcp      6 431999 ESTABLISHED src=10.137.0.1 dst=1.1.1.1 '
++                b'sport=40004 dport=3000 src=1.1.1.1 dst=10.137.0.1 '
++                b'sport=3000 dport=40004 [ASSURED] mark=0 use=1\n'
 +        )
-+        self.obj.conntrack_drop("2001::a", ("icmpv6", "2001::1", None, "128"))
-+        mock_run.assert_called_with(
-+            ['conntrack', '-D', '--family', 'ipv6', '--src', '2001::a',
-+             '--dst', '2001::1', '--proto', 'icmpv6', '--icmpv6-type', '128'],
-+            stdout=qubesagent.firewall.subprocess.DEVNULL, stderr=qubesagent.firewall.subprocess.DEVNULL, check=False,
-+        )
-+        self.obj.conntrack_drop("10.138.38.13", ("50", "203.0.113.11", None))
-+        mock_run.assert_called_with(
-+            ['conntrack', '-D', '--family', 'ipv4', '--src', '10.138.38.13',
-+             '--dst', '203.0.113.11', '--proto', '50'],
-+            stdout=qubesagent.firewall.subprocess.DEVNULL, stderr=qubesagent.firewall.subprocess.DEVNULL, check=False,
-+        )
-+
-+    def test_is_blocked_integer_port_ranges_and_icmptype(self):
-+        rules_blocklist = [
-+            {'proto': 'tcp', 'dstports': '80-443', 'action': 'drop'},
-+            {'action': 'accept'},
-+        ]
-+        for port in ('80', '100', '443'):
-+            self.assertTrue(
-+                self.obj.is_blocked(rules_blocklist, ('tcp', '1.1.1.1', port), {})
-+            )
-+        self.assertFalse(
-+            self.obj.is_blocked(rules_blocklist, ('tcp', '1.1.1.1', '22'), {})
-+        )
-+
-+        rules_allow_high = [
++        self.obj.apply_rules('10.137.0.1', [
++            {'proto': 'tcp', 'dstports': '2000-20000', 'action': 'drop'},
 +            {'proto': 'tcp', 'dstports': '1024-65535', 'action': 'accept'},
 +            {'action': 'drop'},
-+        ]
-+        for port in ('22', '53', '443', '587'):
-+            self.assertTrue(
-+                self.obj.is_blocked(rules_allow_high, ('tcp', '1.1.1.1', port), {})
-+            )
-+        self.assertFalse(
-+            self.obj.is_blocked(rules_allow_high, ('tcp', '1.1.1.1', '8080'), {})
-+        )
++        ])
++        self.assertCountEqual([c.args[0] for c in mock_run.call_args_list], [
++            ['conntrack', '-D', '--src', '10.137.0.1', '--dst', '1.1.1.1',
++             '--proto', 'tcp', '--dport', '18080'],
++            ['conntrack', '-D', '--src', '10.137.0.1', '--dst', '1.1.1.1',
++             '--proto', 'tcp', '--dport', '3000'],
++            ['conntrack', '-D', '--src', '10.137.0.1', '--dst', '1.1.1.1',
++             '--proto', 'tcp', '--dport', '443'],
++        ])
 +
-+        rules_icmp = [
-+            {'proto': 'icmp', 'icmptype': '8', 'action': 'drop'},
-+            {'action': 'accept'},
-+        ]
-+        self.assertTrue(
-+            self.obj.is_blocked(rules_icmp, ('icmp', '1.1.1.1', None, '8'), {})
++    @patch('subprocess.run')
++    @patch('subprocess.Popen')
++    def test_012_apply_rules_drop_portless(self, mock_popen, mock_run):
++        mock_popen().__enter__().stdout = BytesIO(
++            b'icmp     1 29 src=10.137.0.1 dst=1.1.1.1 type=8 code=0 id=1 '
++                b'src=1.1.1.1 dst=10.137.0.1 type=0 code=0 id=1 mark=0 use=1\n'
++            b'icmp     1 29 src=10.137.0.1 dst=1.1.1.1 type=13 code=0 id=2 '
++                b'src=1.1.1.1 dst=10.137.0.1 type=14 code=0 id=2 mark=0 use=1\n'
++            b'gre      47 29 src=10.137.0.1 dst=3.3.3.3 srckey=0x0 dstkey=0x0 '
++                b'src=3.3.3.3 dst=10.137.0.1 srckey=0x0 dstkey=0x0 mark=0 use=1\n'
++            b'unknown  50 599 src=10.137.0.1 dst=4.4.4.4 [UNREPLIED] '
++                b'src=4.4.4.4 dst=10.137.0.1 mark=0 use=1\n'
 +        )
-+        self.assertFalse(
-+            self.obj.is_blocked(rules_icmp, ('icmp', '1.1.1.1', None, '13'), {})
-+        )
-+        self.assertTrue(
-+            self.obj.is_blocked(rules_icmp, ('icmpv6', '2001::1', None, '8'), {})
-+        )
-+
-+        # Non-TCP/UDP protocols on :53 or port ranges without proto must not match
-+        rules_dns_accept = [
++        self.obj.apply_rules('10.137.0.1', [
++            {'dstports': '1-65535', 'action': 'accept'},
 +            {'specialtarget': 'dns', 'action': 'accept'},
-+            {'dstports': '80-443', 'action': 'accept'},
++            {'proto': 'icmp', 'icmptype': '8', 'action': 'accept'},
++            {'dst4': '3.3.3.3/32', 'action': 'accept'},
 +            {'action': 'drop'},
-+        ]
-+        dns4 = list(self.obj.dns_addresses(4))[0]
-+        for l4p in ('sctp', 'dccp', 'udplite'):
-+            self.assertTrue(
-+                self.obj.is_blocked(rules_dns_accept, (l4p, dns4, '53'), {})
-+            )
-+            self.assertTrue(
-+                self.obj.is_blocked(rules_dns_accept, (l4p, '1.1.1.1', '443'), {})
-+            )
-+        self.assertFalse(
-+            self.obj.is_blocked(rules_dns_accept, ('udp', dns4, '53'), {})
++        ])
++        self.assertCountEqual([c.args[0] for c in mock_run.call_args_list], [
++            ['conntrack', '-D', '--src', '10.137.0.1', '--dst', '1.1.1.1',
++             '--proto', 'icmp', '--icmp-type', '13'],
++            ['conntrack', '-D', '--src', '10.137.0.1', '--dst', '4.4.4.4',
++             '--proto', '50'],
++        ])
++
++    @patch('subprocess.run')
++    @patch('subprocess.Popen')
++    def test_013_apply_rules_drop_icmpv6(self, mock_popen, mock_run):
++        mock_popen().__enter__().stdout = BytesIO(
++            b'icmpv6   58 29 src=2000::a dst=2001::1 type=128 code=0 id=1 '
++                b'src=2001::1 dst=2000::a type=129 code=0 id=1 mark=0 use=1\n'
++            b'icmpv6   58 29 src=2000::a dst=2001::1 type=139 code=0 id=2 '
++                b'src=2001::1 dst=2000::a type=140 code=0 id=2 mark=0 use=1\n'
 +        )
++        self.obj.apply_rules('2000::a', [
++            {'proto': 'icmp', 'icmptype': '128', 'action': 'drop'},
++            {'action': 'accept'},
++        ])
++        self.assertEqual([c.args[0] for c in mock_run.call_args_list], [
++            ['conntrack', '-D', '--src', '2000::a', '--dst', '2001::1',
++             '--proto', 'icmpv6', '--icmpv6-type', '128'],
++        ])
 +
-+        # Virtual Qubes DNS (10.139.1.1) allowed when IPv4 resolver exists,
-+        # but evicted when IPv4 resolvers are removed (dns_addresses(4) == [])
-+        self.obj.qdb.entries['/qubes-netvm-primary-dns'] = b'10.139.1.1'
-+        with patch.object(self.obj, 'dns_addresses', return_value=['9.9.9.9']):
-+            self.assertFalse(
-+                self.obj.is_blocked(
-+                    rules_dns_accept, ('udp', '10.139.1.1', '53'), {}
-+                )
-+            )
-+        with patch.object(self.obj, 'dns_addresses', return_value=[]):
-+            self.assertTrue(
-+                self.obj.is_blocked(
-+                    rules_dns_accept, ('udp', '10.139.1.1', '53'), {}
-+                )
-+            )
-+
-+        # Uncompressed IPv6 DNS server in resolv.conf vs compressed conntrack dst
-+        with patch.object(
-+            self.obj,
-+            'dns_addresses',
-+            return_value=['2001:0db8:0000:0000:0000:0000:0000:0001'],
-+        ):
-+            self.assertFalse(
-+                self.obj.is_blocked(
-+                    rules_dns_accept, ('udp', '2001:db8::1', '53'), {}
-+                )
-+            )
-+
+ class TestFirewallWorker(TestCase):
+     def setUp(self):
+         self.obj = FirewallWorker()
+@@ -530,8 +606,8 @@ def test_conntrack_get_connections(self, mock_subprocess):
+         mock_subprocess().__enter__().stdout = BytesIO(conntrack_stdout)
+         ret = self.obj.conntrack_get_connections(4, "10.138.38.13")
+         self.assertEqual(ret, {
+-            ('udp', '10.139.1.1', '53'),
+-            ('tcp', '1.1.1.1', '443')
++            ('udp', '10.139.1.1', '53', None),
++            ('tcp', '1.1.1.1', '443', None)
+         })
+ 
+     def test_is_blocked(self):
+@@ -554,25 +630,25 @@ def test_is_blocked(self):
+             {'action': 'accept'},
+         ]
+ 
+-        self.assertTrue(self.obj.is_blocked({}, ("tcp", "1.1.1.1", "123"), dns))
++        self.assertTrue(self.obj.is_blocked({}, ("tcp", "1.1.1.1", "123", None), dns))
+ 
+-        self.assertFalse(self.obj.is_blocked(rules, ("tcp", "10.0.0.1", "443"), dns))
+-        self.assertFalse(self.obj.is_blocked(rules, ("udp", "10.0.0.1", "80"), dns))
+-        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "10.0.0.1", "80"), dns))
+-        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "10.0.0.1", "91"), dns))
+-        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "1.2.3.4", "123"), dns))
+-        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "4.3.2.1", "123"), dns))
+-        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "2003::2", "123"), dns))
+-        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "3.3.3.3", "123"), dns))
+-        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "4.4.4.8", "123"), dns))
+-        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "2002::3", "123"), dns))
+-        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "2003::5", "123"), dns))
++        self.assertFalse(self.obj.is_blocked(rules, ("tcp", "10.0.0.1", "443", None), dns))
++        self.assertFalse(self.obj.is_blocked(rules, ("udp", "10.0.0.1", "80", None), dns))
++        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "10.0.0.1", "80", None), dns))
++        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "10.0.0.1", "91", None), dns))
++        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "1.2.3.4", "123", None), dns))
++        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "4.3.2.1", "123", None), dns))
++        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "2003::2", "123", None), dns))
++        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "3.3.3.3", "123", None), dns))
++        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "4.4.4.8", "123", None), dns))
++        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "2002::3", "123", None), dns))
++        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "2003::5", "123", None), dns))
+ 
+         for server in dns_servers_ipv4:
+-            self.assertTrue(self.obj.is_blocked(rules, ("udp", server, "53"), dns))
++            self.assertTrue(self.obj.is_blocked(rules, ("udp", server, "53", None), dns))
+ 
+         for server in dns_servers_ipv6:
+-            self.assertTrue(self.obj.is_blocked(rules, ("udp", server, "53"), dns))
++            self.assertTrue(self.obj.is_blocked(rules, ("udp", server, "53", None), dns))
+ 
      def test_main_blocks_signals_during_qdb_operations(self):
          #Test that signals are blocked during qdb operations and only unblocked during read_watch().
- 

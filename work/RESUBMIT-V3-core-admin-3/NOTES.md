@@ -88,3 +88,15 @@ Model: Claude Opus 5.5 for every step; critic GPT 6.3 Astra.
 
 Done as the orchestrator asked at 07:44Z: the worker test has a bounded clock and fails in 0.29 s with the due-time clear removed; the bare except is kept with its reason; the changed-maximum-under-pressure behaviour was measured on the TC_10 fixture. Tree cc4fcced (6f2210d7, df4598b0, 209fa47d), CI for the changed commit is the same as main's, style-check has 0 failures.
 Patch round r2 (COUNCIL/RESUBMIT-V3-core-admin-3-PR-1006-r2-patch/round-1) blocks on two accepted points: balanced_max is recorded after the donor-wait loop, whose refresh_mem_actual() can change mem_max; and no test reaches the worker's timed wait. Held as decided; no shape round, bare-metal run, body, tracker note or queue item. Record: PR-1006/r2/HELD-r2.md, answers in the round's RESPONSES.md. Cleanup: no qube or dom0 change; scratch worktree and refs removed.
+
+
+## #1006 patch round r2, round 2 (16 Dec, 10:02-10:45Z): held
+
+skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council 2026-12-16T10:03Z (resume; no compaction before the last edit)
+guide read: qubes-core-admin (references/repos/qubes-core-admin.md) 2026-12-16T10:03Z
+Model: Claude Opus 5.5 for every step; critic GPT 6.3 Astra.
+Owner note (C1.2): unchanged; the mem_max copy sits in do_balance()'s existing prev_mem_actual loop.
+Duplication counts (C3.7), main / head: loops over dom_dict before the donor wait 1 / 1 (extended, not added); broad excepts in qmemmand.py 0 / 1 (the worker; mem_set() in systemstate.py uses the same form); bare excepts in qmemmand.py 4 / 4.
+C3.8 triage of round 1: both blocking points (b), reproduced by the critic, each with a test that fails without the fix; shortstat cc4fcced +285 -21 -> c53cff10 +295 -21.
+style-check: commit-msg 0/0 on both commits; shape 0 failures, WARN size (131 non-test lines, the reasons of the earlier passes plus the mem_max copy), WARN old-tests (test_250's call follows balance()'s signature).
+Held: patch round 2 blocks on two new points; record PR-1006/r2b/HELD-r2b.md, answers in the round's RESPONSES.md.

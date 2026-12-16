@@ -1,8 +1,8 @@
 diff --git a/usr/lib/qubes-whonix/replace-ips b/usr/lib/qubes-whonix/replace-ips
-index 668f750..c5d68c8 100755
+index 668f750..388f046 100755
 --- a/usr/lib/qubes-whonix/replace-ips
 +++ b/usr/lib/qubes-whonix/replace-ips
-@@ -59,10 +59,54 @@ import sys
+@@ -59,6 +59,7 @@ import sys
  import re
  import subprocess
  import ipaddress
@@ -10,70 +10,65 @@ index 668f750..c5d68c8 100755
  from typing import Pattern
  
  IP_WAS_REPLACED: bool = False
+@@ -173,6 +174,37 @@ def ip_line_fixup(line: str, last_ip: str, current_ip: str) -> str:
+     return line
  
+ 
++def open_config_file(path: str, flags: int) -> int:
++    """Opener for the files that replace_ip() rewrites as root.
 +
-+def secure_update_open(filename: str, mode: str):
-+    """Open a root-managed update without trusting home-directory paths."""
-+    if not filename.startswith("/home/"):
-+        return open(filename, mode, encoding="utf-8", errors="surrogateescape")
++    Files under /home belong to an unprivileged user, who can replace them
++    with a symlink or a FIFO. Open those without following a final symlink
++    and without blocking, and only accept a regular file owned by the owner
++    of that home directory.
++    """
++    if not path.startswith("/home/"):
++        return os.open(path, flags, 0o666)
 +
-+    if mode == "r":
-+        final_flags = os.O_RDONLY
-+    elif mode == "w":
-+        final_flags = os.O_WRONLY
-+    else:
-+        raise ValueError("unsupported mode")
-+
-+    nofollow_flags = os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK
-+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | nofollow_flags
-+    parts = filename.split("/")
-+    if any(part in ("", ".", "..") for part in parts[1:]):
-+        raise OSError(f"Unsafe path components: '{filename}'")
-+
-+    dir_fd = os.open("/", directory_flags)
-+    file_fd = -1
++    home: str = "/home/" + path.split("/")[2]
++    fd: int = os.open(
++        path,
++        (flags & ~(os.O_CREAT | os.O_TRUNC)) | os.O_NOFOLLOW | os.O_NONBLOCK,
++    )
 +    try:
-+        for part in parts[1:-1]:
-+            next_fd = os.open(part, directory_flags, dir_fd=dir_fd)
-+            os.close(dir_fd)
-+            dir_fd = next_fd
-+        file_fd = os.open(parts[-1], final_flags | nofollow_flags, dir_fd=dir_fd)
-+        file_stat = os.fstat(file_fd)
-+        if not stat.S_ISREG(file_stat.st_mode) or file_stat.st_uid == 0:
-+            raise OSError(f"Unsafe home-directory update target: '{filename}'")
-+        if mode == "w":
-+            os.ftruncate(file_fd, 0)
-+        file_object = os.fdopen(file_fd, mode, encoding="utf-8", errors="surrogateescape")
-+        file_fd = -1
-+        return file_object
-+    finally:
-+        os.close(dir_fd)
-+        if file_fd >= 0:
-+            try:
-+                os.close(file_fd)
-+            except OSError:
-+                pass
++        file_stat: os.stat_result = os.fstat(fd)
++        if (
++            not stat.S_ISREG(file_stat.st_mode)
++            or file_stat.st_uid != os.stat(home).st_uid
++        ):
++            raise OSError(f"not a regular file owned by the owner of {home}")
++        if flags & os.O_TRUNC:
++            os.ftruncate(fd, 0)
++    except OSError:
++        os.close(fd)
++        raise
++    return fd
 +
- WHONIX_GATEWAY_IP4_ETH1_SAVE_FILE: str = (
-     "/var/cache/qubes-whonix/whonix-ip-gateway"
- )
-@@ -230,9 +274,7 @@ def replace_ip(
-         if not os.path.exists(filename):
++
+ # pylint: disable=too-many-locals,too-many-branches
+ def replace_ip(
+     context: str,
+@@ -231,7 +263,11 @@ def replace_ip(
              continue
          try:
--            with open(
+             with open(
 -                filename, "r", encoding="utf-8", errors="surrogateescape"
--            ) as infile:
-+            with secure_update_open(filename, "r") as infile:
++                filename,
++                "r",
++                encoding="utf-8",
++                errors="surrogateescape",
++                opener=open_config_file,
+             ) as infile:
                  text: str = infile.read()
          except IOError:
-             print(
-@@ -251,7 +293,7 @@ def replace_ip(
+@@ -251,7 +287,9 @@ def replace_ip(
  
          if text != replaced_text:
              try:
 -                with open(filename, "w", encoding="utf-8") as outfile:
-+                with secure_update_open(filename, "w") as outfile:
++                with open(
++                    filename, "w", encoding="utf-8", opener=open_config_file
++                ) as outfile:
                      outfile.write(replaced_text)
                  replaced = True
                  print(

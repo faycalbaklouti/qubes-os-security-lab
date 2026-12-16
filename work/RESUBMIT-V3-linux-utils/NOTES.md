@@ -52,3 +52,12 @@ skills loaded: qubes-description-quality, clear-human-communication (qubes-code-
 - Item: proof_author_lane = RESUBMIT-V3-linux-utils, one sentence added to notes. Body sha256 d8918304..., bundle
   291e1d0c..., tree 04cb1399 unchanged.
 skills loaded: qubes-description-quality clear-human-communication qubes-submission-council 2026-12-16T09:04Z (hold fix: prose round 2 on PR-156 body)
+
+## Hold fix r2, 16 Dec (2026-12-16T10:37:49Z)
+skills loaded: qubes-description-quality clear-human-communication qubes-submission-council 2026-12-16T10:22Z (no code edit)
+- Holds: round 1 (unreviewed narrowing of the zlib sentence; orchestrator 09:42Z: fresh prose_writer run + cut round 1 of -body-r2) and round 2 (disclosure claimed every test ran on bare metal).
+- FACTS.md corrected (old copy FACTS-before-r2.md); PLAN-body-r2.md; plan rounds 1-2 of RESUBMIT-V3-linux-utils-PR-156-body-r2-plan (GPT 6.3 Astra, blocking, all points answered).
+- prose_writer.py answered on claude-opus-5-5 (WRITER-OUT line). Cut round 1 of RESUBMIT-V3-linux-utils-PR-156-body-r2: clean. Final body sha256 823030c4..., title unchanged.
+- Found: the published per-commit CI log names commits 1929acc/c1707af/7bf1855 (subjects with the old `qrexec-lib:` prefix); their trees fd5644b2/d4f0e722/04cb1399 equal the branch commits dd1564e/db79a67/442aee1. Proof README now says so and lists the CI commands (needs republish).
+- No VM or qube started.
+

@@ -1,10 +1,10 @@
-The sys-gui-vnc and sys-gui-gpu pillars copy the password field of the first user in the qubes group from /etc/shadow into YAML without quotes. If that password is locked ("!!" or "!$6$...") or the field is "*", YAML reads it as a tag or an alias and the pillar fails to render. With either pillar enabled, even unrelated Salt states in dom0 fail to apply.
+The sys-gui-vnc and sys-gui-gpu pillars copy the first qubes group member's /etc/shadow password field into YAML unquoted. If that password is locked ("!!" or "!$6$...") or the field is "*", YAML reads it as a tag or an alias and the pillar fails to render. With either pillar enabled, even unrelated Salt states in dom0 fail to apply.
 
-Single-quote the value in both files. Neither crypt hashes nor lock markers contain single quotes.
+Use single quotes in both files because neither crypt hashes nor lock markers contain them.
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested in dom0 of a bare-metal Qubes OS 4.3.2 install with Salt 3007.15. I compared the signed stock 4.3.19 package with builds of the base commit and this branch. For each one I bound a test file over /etc/shadow in a private mount namespace and tried five password fields: a normal `$6$` hash, `!!`, `!$6$...`, `*` and an empty field. On stock and the base build, `!!`, `!$6$...` and `*` gave a pillar render error, and `qubesctl state.sls qvm.default-guivm test=True` exited 1. With this branch all five fields rendered and the state run exited 0; a normal hash and an empty field rendered the same as on stock. I didn't test a real sys-gui-vnc or sys-gui-gpu qube. The full log, scripts and RPM hashes are at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__101-quote-hash/README.md.
+In dom0 on bare-metal Qubes OS 4.3.2 with Salt 3007.15, I compared signed stock 4.3.19 with builds of the base commit and this branch. For each build I bound a test file over /etc/shadow in a private mount namespace and tried five password fields. On stock and the base build, `!!`, `!$6$...` and `*` gave a pillar render error, and `qubesctl state.sls qvm.default-guivm test=True` exited 1. With this branch all five fields rendered and the state run exited 0; a normal `$6$` hash and an empty field matched stock. I didn't test a real sys-gui-vnc or sys-gui-gpu qube. The full log, scripts and RPM hashes are at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/076596a1e971a1f2a8c04b04eefbd3312d46a08d/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__101-quote-hash/README.md.
 
 </details>
 
@@ -36,4 +36,4 @@ exit status 0
 
 Fixes QubesOS/qubes-issues#11389
 
-Written with AI assistance: AI models found the bug, wrote the patch and this text, and built and tested the packages in dom0 of a Qubes OS 4.3.2 test install, with nothing checked by hand.
+Written with AI assistance: AI models found the bug, wrote the patch and this text, and tested the packages in dom0 of a Qubes OS 4.3.2 test install, with nothing checked by hand.

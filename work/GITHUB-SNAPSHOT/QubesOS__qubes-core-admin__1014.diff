@@ -1,5 +1,5 @@
 diff --git a/qubes/ext/audio.py b/qubes/ext/audio.py
-index f181e86b6..987146965 100644
+index f181e86b6..58934bd97 100644
 --- a/qubes/ext/audio.py
 +++ b/qubes/ext/audio.py
 @@ -67,7 +67,7 @@ def set_tag_and_qubesdb_entry(self, subject, event, newvalue=None):
@@ -17,8 +17,8 @@ index f181e86b6..987146965 100644
  
 +    @qubes.ext.handler("clone-properties")
 +    def on_clone_properties(self, vm, event, src, proplist):
-+        # clone_properties() does not fire property-set:audiovm, so the tag
-+        # added on domain-init for the default audiovm would stay
++        # clone_properties() fires no property-set:audiovm, so the tag that
++        # domain-init added still names the default audiovm
 +        if hasattr(vm, "audiovm"):
 +            self.set_tag_and_qubesdb_entry(
 +                subject=vm, event=event, newvalue=vm.audiovm
@@ -28,7 +28,7 @@ index f181e86b6..987146965 100644
      def on_property_reset(self, subject, event, name, oldvalue=None):
          newvalue = getattr(subject, "audiovm", None)
 diff --git a/qubes/ext/gui.py b/qubes/ext/gui.py
-index 0b124a76b..87dde6aae 100644
+index 0b124a76b..65db31007 100644
 --- a/qubes/ext/gui.py
 +++ b/qubes/ext/gui.py
 @@ -106,6 +106,13 @@ def on_domain_load_guivm_loop_check(self, vm, event):
@@ -37,8 +37,8 @@ index 0b124a76b..87dde6aae 100644
  
 +    @qubes.ext.handler("clone-properties")
 +    def on_clone_properties(self, vm, event, src, proplist):
-+        # clone_properties() does not fire property-set:guivm, so the tag
-+        # added on domain-init for the default guivm would stay
++        # clone_properties() fires no property-set:guivm, so the tag that
++        # domain-init added still names the default guivm
 +        if hasattr(vm, "guivm"):
 +            self.on_property_set(vm, event, name="guivm", newvalue=vm.guivm)
 +
@@ -46,22 +46,16 @@ index 0b124a76b..87dde6aae 100644
      def on_property_reset(self, subject, event, name, oldvalue=None):
          newvalue = getattr(subject, "guivm", None)
 diff --git a/qubes/tests/app.py b/qubes/tests/app.py
-index 29e2eb5dc..fee27d546 100644
+index 1b66fe222..da0deccef 100644
 --- a/qubes/tests/app.py
 +++ b/qubes/tests/app.py
-@@ -1290,6 +1290,52 @@ def test_119_remotevm_remove_pool(self):
+@@ -1290,6 +1290,35 @@ def test_119_remotevm_remove_pool(self):
  
          self.assertNotIn("test-pool", self.app.pools)
  
 +    def test_120_dispvm_guivm_tags(self):
-+        sys_gui = self.app.add_new_vm(
-+            "AppVM",
-+            name="sys-gui",
-+            guivm="dom0",
-+            template=self.template,
-+            label="red",
-+        )
-+        self.app.default_guivm = sys_gui
++        self.appvm_alt.guivm = "dom0"
++        self.app.default_guivm = self.appvm_alt
 +        for guivm, expected in (
 +            ("dom0", {"guivm-dom0"}),
 +            (None, set()),
@@ -69,22 +63,13 @@ index 29e2eb5dc..fee27d546 100644
 +            with self.subTest(guivm=guivm):
 +                self.appvm.guivm = guivm
 +                dispvm = self.app.add_new_vm("DispVM", template=self.appvm)
-+                self.assertEqual(dispvm.guivm, self.appvm.guivm)
 +                self.assertEqual(
 +                    {t for t in dispvm.tags if t.startswith("guivm-")},
 +                    expected,
 +                )
-+                del self.app.domains[dispvm]
 +
 +    def test_121_dispvm_audiovm_tags(self):
-+        sys_audio = self.app.add_new_vm(
-+            "AppVM",
-+            name="sys-audio",
-+            audiovm="dom0",
-+            template=self.template,
-+            label="red",
-+        )
-+        self.app.default_audiovm = sys_audio
++        self.app.default_audiovm = self.appvm_alt
 +        for audiovm, expected in (
 +            ("dom0", {"audiovm-dom0"}),
 +            (None, set()),
@@ -92,12 +77,10 @@ index 29e2eb5dc..fee27d546 100644
 +            with self.subTest(audiovm=audiovm):
 +                self.appvm.audiovm = audiovm
 +                dispvm = self.app.add_new_vm("DispVM", template=self.appvm)
-+                self.assertEqual(dispvm.audiovm, self.appvm.audiovm)
 +                self.assertEqual(
 +                    {t for t in dispvm.tags if t.startswith("audiovm-")},
 +                    expected,
 +                )
-+                del self.app.domains[dispvm]
 +
      def test_200_remove_template(self):
          self.app.add_new_vm(

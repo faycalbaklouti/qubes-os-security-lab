@@ -67,3 +67,18 @@ The `property-set:provides_network` handler is shadowed by the `property-set:gui
 - End-to-end re-run on this exact tree, 16 Dec 05:04-05:33 UTC, bare metal, KSM off: same counts as on 15 Dec, normal
   use unchanged. Two qubesd error kinds that also occur on main are on the proof page, and one of them has its own
   tracker note (TRACKER-NOTE-appicons-makedirs-race.md).
+
+## Title tag (pre-judge hold, automatic round 2, answered 16 Dec)
+
+The hold: the title kept [perf:mid] although no start-up gain was measured. The skeptical priority judge
+(PRIORITY-qubes-desktop-linux-common-83/VERDICT.md, claude-opus-5-5) rated it [perf:low], and the orchestrator decided
+to add a title_file with that tag and change nothing else (ORCHESTRATOR-DECISIONS.md, 10:16Z).
+
+- Plan: PLAN-title.md (option A: same wording, new tag). Council COUNCIL/RESUBMIT-V3-desktop-linux-common-PR-83-title
+  round 1 plan (GPT 6.3 Astra, clean, 2 non-blocking points answered in its RESPONSES.md), round 2 prose cut-only on
+  the title (GPT 6.3 Astra, clean). The cut removed "menu"; I took the cut text, because the `appmenus:` prefix
+  already says which updates are meant.
+- New title (title.txt): `appmenus: skip updates for auto-cleanup disposables [perf:low]`. style-check --kind pr-body
+  with that title on body.md: 0 FAIL, the same 3 WARN as before (answered in SUMMARY.md).
+- Unchanged: code, commits, tree 7a92541d, bundle rv4, body.md (sha256 259a8eb0...), proof. The body carries no tag.
+  So no new shape round, end-to-end run or body rewrite was needed. push.md now also replaces the title.

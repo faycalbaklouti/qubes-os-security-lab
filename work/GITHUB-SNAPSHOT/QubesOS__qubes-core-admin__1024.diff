@@ -1,237 +1,139 @@
 diff --git a/qubes/backup.py b/qubes/backup.py
-index 95b2dfdd2..79613ef74 100644
+index 95b2dfdd2..144b60962 100644
 --- a/qubes/backup.py
 +++ b/qubes/backup.py
-@@ -955,14 +955,20 @@ async def backup_do(self):
+@@ -955,14 +955,17 @@ async def backup_do(self):
              try:
                  await inner_archive_task
              except:
 -                await to_send.put(QUEUE_ERROR)
-+                # send_task may be already gone (it failed, or was cancelled
-+                # because the target VM failed), don't wait for a free slot in
-+                # the queue then
++                # a failed send_task takes nothing more off a full queue
 +                put_task = asyncio.ensure_future(to_send.put(QUEUE_ERROR))
-+                await asyncio.wait(
-+                    [put_task, send_task], return_when=asyncio.FIRST_COMPLETED
++                asyncio.ensure_future(
++                    self._cancel_on_error(send_task, put_task)
 +                )
-+                put_task.cancel()
                  # in fact we may be handling CancelledError, induced by
                  # exception in send_task or vmproc_task (and propagated by
                  # self._cancel_on_error call above); in such a case this
 -                # await will raise exception, covering CancelledError -
-+                # await (or the one on vmproc_task below, after closing its
-+                # stdin) will raise exception, covering CancelledError -
-                 # this is intended behaviour
+-                # this is intended behaviour
 -                if vmproc_task:
 -                    await vmproc_task
++                # await, or the one on vmproc_task in the finally block (after
++                # closing the target's stdin), will raise exception, covering
++                # CancelledError - this is intended behaviour
                  await send_task
                  raise
  
 diff --git a/qubes/tests/backup.py b/qubes/tests/backup.py
-index f4d90e864..dbfb3e144 100644
+index f4d90e864..dda08d1f0 100644
 --- a/qubes/tests/backup.py
 +++ b/qubes/tests/backup.py
-@@ -18,8 +18,11 @@
- #
+@@ -151,7 +151,7 @@ def test_000_scrypt_failure(self):
  
- import asyncio
-+import itertools
- import os
- import shutil
-+import signal
-+import tarfile
- import tempfile
- import unittest.mock
  
-@@ -246,3 +249,191 @@ async def send_files(_files, _queue):
-         with self.assertRaises(qubes.exc.QubesException):
-             self.run_backup(send_files)
-         self.assertEqual(os.listdir(self.target_dir), ["existing"])
-+
-+    def test_030_write_error_queue_full(self):
-+        """A failure to write the backup file is reported, even with a full
-+        queue of chunks to send"""
-+        self.backup.target_dir = "/dev/full"
-+
-+        async def send_files(_files, queue):
-+            for i in itertools.count():
-+                name = "chunk.{:03d}".format(i)
-+                with open(os.path.join(self.backup.tmpdir, name), "wb") as f:
-+                    f.write(b"x" * 1024)
-+                await queue.put(name)
-+
-+        with unittest.mock.patch.object(
-+            self.backup, "_wrap_and_send_files", send_files
-+        ):
-+            with self.assertRaisesRegex(
-+                qubes.exc.QubesException, "Failed to write the backup"
-+            ):
-+                self.loop.run_until_complete(
-+                    asyncio.wait_for(self.backup.backup_do(), 10)
-+                )
-+
-+
-+class TC_30_BackupTargetVM(qubes.tests.QubesTestCase):
-+    """Tests for a backup sent to a qube, on success and failure."""
-+
-+    def setUp(self):
-+        super().setUp()
-+        self.tmpdir = tempfile.mkdtemp()
-+        self.addCleanup(shutil.rmtree, self.tmpdir)
-+        self.output = os.path.join(self.tmpdir, "output")
-+        store = os.path.join(self.tmpdir, "qubes.xml")
-+        open(store, "w", encoding="ascii").close()
-+        app = unittest.mock.Mock(store=store, domains=[])
-+        self.target_vm = unittest.mock.Mock()
-+        self.target_vm.name = "target-vm"
-+        self.backup = qubes.backup.Backup(
-+            app,
-+            vms_list=[],
-+            passphrase="<redacted>",
-+            target_vm=self.target_vm,
-+            target_dir="/backup",
-+        )
-+        for patcher in (
-+            unittest.mock.patch("qubes.Qubes"),
-+            unittest.mock.patch.object(
-+                self.backup, "_prepare_backup_header", self.no_header
-+            ),
-+        ):
-+            patcher.start()
-+            self.addCleanup(patcher.stop)
-+
-+    @staticmethod
-+    async def no_header():
-+        return ()
-+
-+    def set_target_script(self, script):
-+        """Run *script* in place of qubes.Backup in the target qube; it gets
-+        the output file path as $1"""
-+
-+        async def run_service(_service, **kwargs):
-+            return await asyncio.create_subprocess_exec(
-+                "sh", "-c", script, "sh", self.output, **kwargs
-+            )
-+
-+        self.target_vm.run_service = run_service
-+
-+    def add_chunk(self, name, size=1024):
-+        with open(os.path.join(self.backup.tmpdir, name), "wb") as f:
-+            f.write(b"x" * size)
-+        return name
-+
-+    def sent_chunks(self):
-+        with tarfile.open(self.output, ignore_zeros=True) as tar:
-+            return tar.getnames()
-+
-+    def run_backup(self, send_files, cancel_after=None):
-+        with unittest.mock.patch.object(
-+            self.backup, "_wrap_and_send_files", send_files
-+        ):
+ class TC_20_BackupTarget(qubes.tests.QubesTestCase):
+-    """Tests for the local backup file on success and failure."""
++    """Tests for the backup target on success and failure."""
+ 
+     def setUp(self):
+         super().setUp()
+@@ -182,7 +182,25 @@ def run_backup(self, send_files):
+         with unittest.mock.patch.object(
+             self.backup, "_wrap_and_send_files", send_files
+         ):
+-            self.loop.run_until_complete(self.backup.backup_do())
 +            task = asyncio.ensure_future(self.backup.backup_do())
-+            if cancel_after is not None:
-+                self.loop.run_until_complete(asyncio.sleep(cancel_after))
-+                task.cancel()
 +            done, _ = self.loop.run_until_complete(
 +                asyncio.wait([task], timeout=10)
 +            )
 +            if not done:
 +                task.cancel()
 +                self.loop.run_until_complete(asyncio.wait([task]))
-+                self.fail("backup_do() hangs")
-+            return task.result()
++                self.fail("backup_do() did not end")
++            task.result()
 +
-+    def test_000_success(self):
-+        """All chunks reach the target qube."""
-+        self.set_target_script('read -r dir; echo "$dir" >"$1.dir"; cat >"$1"')
++    def set_target_vm(self, *command):
++        """Send the backup to a qube, with *command* in place of its
++        qubes.Backup service."""
 +
-+        async def send_files(_files, queue):
-+            for i in range(15):
-+                await queue.put(self.add_chunk("chunk.{:03d}".format(i)))
-+            await queue.put(qubes.backup.QUEUE_FINISHED)
++        async def run_service(_service, **kwargs):
++            return await asyncio.create_subprocess_exec(*command, **kwargs)
 +
-+        self.run_backup(send_files)
-+        self.assertEqual(
-+            self.sent_chunks(), ["chunk.{:03d}".format(i) for i in range(15)]
-+        )
-+        with open(self.output + ".dir", encoding="ascii") as f:
-+            self.assertEqual(f.read(), "/backup\n")
++        self.backup.target_vm = unittest.mock.Mock(run_service=run_service)
++        self.backup.target_vm.name = "target"
+ 
+     def test_000_success_renames_file(self):
+         """A finished backup renames its .in-progress file to the final name."""
+@@ -246,3 +264,71 @@ async def send_files(_files, _queue):
+         with self.assertRaises(qubes.exc.QubesException):
+             self.run_backup(send_files)
+         self.assertEqual(os.listdir(self.target_dir), ["existing"])
 +
-+    def test_010_source_error(self):
-+        """A failure to read a qube's data is reported, sent data is kept."""
-+        self.set_target_script('read -r dir; cat >"$1"')
-+
-+        async def send_files(_files, queue):
-+            await queue.put(self.add_chunk("chunk.000"))
-+            raise qubes.exc.QubesException(
-+                "file pool cannot export running volumes"
-+            )
-+
-+        with self.assertRaisesRegex(
-+            qubes.exc.QubesException, "cannot export running volumes"
-+        ):
-+            self.run_backup(send_files)
-+        self.assertEqual(self.sent_chunks(), ["chunk.000"])
-+
-+    def test_011_cancel(self):
-+        """A cancelled backup stops, sent data is kept."""
-+        self.set_target_script('read -r dir; cat >"$1"')
-+
-+        async def send_files(_files, queue):
-+            await queue.put(self.add_chunk("chunk.000"))
-+            await asyncio.sleep(30)
-+
-+        with self.assertRaises(asyncio.CancelledError):
-+            self.run_backup(send_files, cancel_after=0.5)
-+        self.assertEqual(self.sent_chunks(), ["chunk.000"])
-+
-+    def test_020_target_error_queue_full(self):
-+        """A failure of the target qube is reported, even with a full
-+        queue of chunks to send"""
-+        self.set_target_script(
-+            'read -r dir; echo "No space left on device" >&2; exit 1'
++    def test_030_target_vm_error(self):
++        """A failing target qube is reported with its error message."""
++        self.set_target_vm(
++            "sh", "-c", "read -r dir; echo No space left >&2; exit 1"
 +        )
 +
-+        async def send_files(_files, queue):
-+            for i in itertools.count():
-+                await queue.put(self.add_chunk("chunk.{:03d}".format(i)))
++        async def send_files(_files, _queue):
++            await asyncio.Event().wait()
 +
 +        with self.assertRaisesRegex(
-+            qubes.exc.QubesException,
-+            "Writing backup to VM target-vm failed: No space left on device",
++            qubes.exc.QubesException, "VM target failed: No space left"
 +        ):
 +            self.run_backup(send_files)
 +
-+    def test_021_target_error_while_stopping(self):
-+        """A failure of the target qube is reported, when it happens while
-+        a source error waits for space in the queue"""
-+        # keep the pipe open after the target fails, so the chunk being sent
-+        # stays stuck until the backup is stopped
-+        self.set_target_script(
-+            "read -r dir; exec 3<&0; sleep 30 <&3 >/dev/null 2>&1 3<&- & "
-+            'echo $! >"$1.pid"; sleep 1; '
-+            'echo "No space left on device" >&2; exit 1'
-+        )
++    def test_031_target_vm_source_error(self):
++        """A source error ends a backup to a qube and is reported."""
++        self.set_target_vm("cat")
 +
-+        async def send_files(_files, queue):
-+            await queue.put(self.add_chunk("chunk.000", size=1024 * 1024))
-+            while not queue.empty():
-+                await asyncio.sleep(0.01)
-+            for i in itertools.count(1):
-+                if queue.full():
-+                    break
-+                await queue.put(self.add_chunk("chunk.{:03d}".format(i)))
++        async def send_files(_files, _queue):
 +            raise qubes.exc.QubesException("source failed")
 +
-+        try:
-+            with self.assertRaisesRegex(
-+                qubes.exc.QubesException,
-+                "Writing backup to VM target-vm failed: "
-+                "No space left on device",
-+            ):
-+                self.run_backup(send_files)
-+        finally:
-+            with open(self.output + ".pid", encoding="ascii") as f:
-+                os.kill(int(f.read()), signal.SIGTERM)
-+            # let the left over tar notice the closed pipe and exit
-+            self.loop.run_until_complete(asyncio.sleep(0.5))
++        with self.assertRaisesRegex(
++            qubes.exc.QubesException, "^source failed$"
++        ):
++            self.run_backup(send_files)
++
++    def test_032_target_vm_cancel(self):
++        """A cancelled backup to a qube ends."""
++        self.set_target_vm("cat")
++        started = asyncio.Event()
++
++        async def send_files(_files, _queue):
++            started.set()
++            await asyncio.Event().wait()
++
++        async def cancel_backup():
++            task = asyncio.ensure_future(self.backup.backup_do())
++            try:
++                await started.wait()
++            finally:
++                task.cancel()
++            await task
++
++        with unittest.mock.patch.object(
++            self.backup, "_wrap_and_send_files", send_files
++        ):
++            with self.assertRaises(asyncio.CancelledError):
++                self.loop.run_until_complete(
++                    asyncio.wait_for(cancel_backup(), 10)
++                )
++
++    def test_040_write_error_full_queue(self):
++        """A write error is reported even when the send queue is full."""
++        self.backup.target_dir = "/dev/full"
++
++        async def send_files(_files, queue):
++            # one chunk for the sender and a full queue, then the source fails
++            for i in range(queue.maxsize + 1):
++                name = "chunk.{}".format(i)
++                open(os.path.join(self.backup.tmpdir, name), "wb").close()
++                await queue.put(name)
++            raise qubes.exc.QubesException("source failed")
++
++        with self.assertRaisesRegex(
++            qubes.exc.QubesException, "Failed to write the backup"
++        ):
++            self.run_backup(send_files)

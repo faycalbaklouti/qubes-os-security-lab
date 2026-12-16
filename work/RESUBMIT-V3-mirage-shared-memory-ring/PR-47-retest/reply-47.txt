@@ -1,17 +1,17 @@
-Yes, #47 fixes every case from #45 and #46 that I have. I tested f1f4c823.
+Yes, #47 (f1f4c823) fixes all my test cases from #45 and #46.
 
-- `dune runtest`: all 8 tests pass. Against main's ring.ml, the new tests catch the bug: the binary loops until the 120 s timeout.
+- `dune runtest`: all 8 tests pass. Against main's ring.ml, the test binary loops until the 120 s timeout.
 - #45's 2^32 wraparound program: 4294977400 requests and 4294977400 responses, all in order, exit 0.
 - qubes-mirage-firewall 1c582c8 with the ring pinned to #47, on Qubes OS 4.3.2:
   - A client qube sets req_prod behind req_cons on the firewall's TX ring. On main, the firewall dies with "allocation failure during minor GC". With #47 it keeps running, and another client still passes ping, DNS, UDP and HTTP.
-  - The net qube sets rsp_prod to 0xfffffff0 on the firewall's RX ring. On main, the firewall crashes the same way. With #47 it keeps running.
+  - The net qube sets rsp_prod to 0xfffffff0 on the firewall's RX ring. Same crash on main. With #47 it stays up.
 
-  In both cases the firewall's CPU time stayed at 0.1 s over ten seconds, so it isn't spinning.
+  Neither case spun: the firewall's CPU time stayed at 0.1 s for ten seconds.
 
-In these runs, the firewall stayed up whether it consumed nothing or raised an exception. With #47 the firewall's console stayed silent and the hostile peer's ring stopped. With #46, the same two attacks logged a `Failure` naming the ring and the bad index ([#46 proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/mirage__shared-memory-ring__46/README.md)).
+The firewall stayed up with both approaches. With #47 it logged nothing. With #46, the same two attacks logged a `Failure` naming the ring and the bad index ([#46 proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/mirage__shared-memory-ring__46/README.md)).
 
-lwt_test calls `run_test_tt`, which doesn't set the exit code, so a failing case doesn't fail `dune runtest`. Against #46's ring.ml, `dune runtest` exits 0 despite 4 errors and 2 failures. The failures are expected: the tests require that nothing be consumed. #46 had a separate commit for the exit code.
+lwt_test calls `run_test_tt`, which doesn't set the exit code. Against #46's ring.ml, `dune runtest` exits 0 despite 4 errors and 2 failures. The failures are expected: the tests expect no consumption.
 
-I didn't fault-inject the block rings or build with 32-bit OCaml. All logs are here: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9a6b3483864333de18368c838907fdddb780de9e/proofs/mirage__shared-memory-ring__47-retest/README.md
+I didn't fault-inject the block rings or build with 32-bit OCaml. Full logs: PROOF_URL
 
 Written with AI assistance (tests run and reply written by Claude Opus 5.5, cut for length by GPT 6.3 Astra).

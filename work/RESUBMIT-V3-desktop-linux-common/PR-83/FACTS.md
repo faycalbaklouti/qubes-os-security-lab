@@ -1,6 +1,8 @@
 # FACTS: QubesOS/qubes-desktop-linux-common#83 (revision)
 
-Title (unchanged): appmenus: skip menu updates for auto-cleanup disposables [perf:mid]
+Title (new, title.txt): appmenus: skip updates for auto-cleanup disposables [perf:low]
+(was "appmenus: skip menu updates for auto-cleanup disposables [perf:mid]"; the priority judge rated it [perf:low],
+PRIORITY-qubes-desktop-linux-common-83/VERDICT.md, because no start-up gain was measured)
 Kind: performance, not a security change. No issue number (found by code reading). Base: main 992d022c.
 Terms: say "GUI qube" for the GuiVM; say "disposable" and "named disposable".
 
