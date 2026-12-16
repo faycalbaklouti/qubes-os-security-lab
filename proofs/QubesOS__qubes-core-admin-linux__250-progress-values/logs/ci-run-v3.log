@@ -1,0 +1,156 @@
+host=build-host boot_id=e8ad5338-df7d-4ce8-b79d-67546ebeb636 date=2026-12-16T02:38:04Z
+trees (QubesOS/qubes-core-admin-linux):
+main       main 3cddca7
+c1         93c3df3 vmupdate: accept only progress values from 0 to 100 (fix only)
+c2         31671ae vmupdate: test which stderr lines count as progress (fix + test, tree 336b6cd9)
+arm-base   main 3cddca7 with c2's test file (test without the fix)
+arm-revert c2 with qube_connection.py from main (fix reverted)
+CI image: registry.gitlab.com/qubesos/docker-images/qubesos-ci:latest created 2026-11-24 23:05:51.0276735 +0000 UTC
+lint image: registry.fedoraproject.org/fedora:44 created 2026-12-15 05:48:10.9003568 +0000 UTC
+PYTHONPATH for the tests (qubesadmin), cloned as CI does: QubesOS/qubes-core-admin-client e0746d6fe3540e4f0e8d62556d931290aa7f1511
+
+===== 1. CI lint job (common.yml .lint, DIR=vmupdate: black -l80, pylint-3 with CI's astroid patches)
+package python3-black is not installed
+python3-pylint-4.0.5-3.fc44.noarch
+--- main: black -l80 -v --diff --check --extend-exclude artifacts/ vmupdate
+    All done! ✨ 🍰 ✨
+    45 files would be left unchanged.
+--- main: pylint-3 --ignore=artifacts vmupdate
+    exit 0
+    Your code has been rated at 10.00/10
+--- c1: black -l80 -v --diff --check --extend-exclude artifacts/ vmupdate
+    All done! ✨ 🍰 ✨
+    45 files would be left unchanged.
+--- c1: pylint-3 --ignore=artifacts vmupdate
+    exit 0
+    Your code has been rated at 10.00/10 (previous run: 10.00/10, +0.00)
+--- c2: black -l80 -v --diff --check --extend-exclude artifacts/ vmupdate
+    All done! ✨ 🍰 ✨
+    45 files would be left unchanged.
+--- c2: pylint-3 --ignore=artifacts vmupdate
+    exit 0
+    Your code has been rated at 10.00/10 (previous run: 10.00/10, +0.00)
+
+===== 2. CI mypy and checks:tests jobs (CI image, PYTHONPATH=core-admin-client ./run-tests.sh)
+running as gitlab-runner (uid 11000), as the CI job does
+    python3-pytest-9.1.1-1.fc45.noarch
+    python3-mypy-1.18.2-6.fc45.noarch
+    dnf5-5.4.6.0-3.fc45.x86_64
+--- main: PYTHONPATH=core-admin-client ./run-tests.sh
+    exit 0
+    ======================== 59 passed, 1 warning in 1.10s =========================
+--- main: mypy --install-types --non-interactive --ignore-missing-imports vmupdate
+    Success: no issues found in 45 source files
+--- c1: PYTHONPATH=core-admin-client ./run-tests.sh
+    exit 0
+    ======================== 59 passed, 1 warning in 1.12s =========================
+--- c1: mypy --install-types --non-interactive --ignore-missing-imports vmupdate
+    Success: no issues found in 45 source files
+--- c2: PYTHONPATH=core-admin-client ./run-tests.sh
+    exit 0
+    ======================== 61 passed, 1 warning in 1.10s =========================
+--- c2: mypy --install-types --non-interactive --ignore-missing-imports vmupdate
+    Success: no issues found in 45 source files
+--- arm-base: PYTHONPATH=core-admin-client ./run-tests.sh
+    exit 1
+    vmupdate/tests/test_qube_connection.py::test_only_numbers_from_0_to_100_are_progress[numbers] FAILED
+    vmupdate/tests/test_qube_connection.py::test_only_numbers_from_0_to_100_are_progress[text] FAILED
+    FAILED vmupdate/tests/test_qube_connection.py::test_only_numbers_from_0_to_100_are_progress[numbers] - assert [0.0, 10.5, nan, inf, -inf, inf, -3.0, 250.0, 42.0, 100.0] == [0.0, 10.5, 42.0, 100.0]
+    FAILED vmupdate/tests/test_qube_connection.py::test_only_numbers_from_0_to_100_are_progress[text] - IndexError: list index out of range
+    =================== 2 failed, 59 passed, 1 warning in 1.19s ====================
+--- arm-revert: PYTHONPATH=core-admin-client ./run-tests.sh
+    exit 1
+    vmupdate/tests/test_qube_connection.py::test_only_numbers_from_0_to_100_are_progress[numbers] FAILED
+    vmupdate/tests/test_qube_connection.py::test_only_numbers_from_0_to_100_are_progress[text] FAILED
+    FAILED vmupdate/tests/test_qube_connection.py::test_only_numbers_from_0_to_100_are_progress[numbers] - assert [0.0, 10.5, nan, inf, -inf, inf, -3.0, 250.0, 42.0, 100.0] == [0.0, 10.5, 42.0, 100.0]
+    FAILED vmupdate/tests/test_qube_connection.py::test_only_numbers_from_0_to_100_are_progress[text] - IndexError: list index out of range
+    =================== 2 failed, 59 passed, 1 warning in 1.15s ====================
+
+--- full pytest output of the two arms and of the rebased #250 (new tests only)
+    [main]
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--exclude=qubes-template-* -y-4.3-primary] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--exclude=qubes-template-* --clean --best --allowerasing -y --action=update --releasever=4.4 qubes-release-4.4-primary] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--setvar=releasever=4.4-4.4-primary] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--enablerepo=qubes-dom0-unstable-4.3-primary 4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--setopt=qubes-dom0-unstable.enabled=1-4.3-primary 4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--repo=qubes-dom0-unstable-4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--repoid=qubes-dom0-unstable-4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--disablerepo=qubes-dom0-current --enablerepo=qubes-dom0-unstable-4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--disable-repo=qubes-dom0-current --enable-repo=qubes-dom0-unstable-4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--enablerepo=qubes-dom0-unstable --setopt=qubes-dom0-unstable.enabled=0-4.3-primary] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_unusable_keys PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_no_keys PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_dnf_error PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keyring_readable_with_strict_umask PASSED
+    [c1]
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--exclude=qubes-template-* -y-4.3-primary] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--exclude=qubes-template-* --clean --best --allowerasing -y --action=update --releasever=4.4 qubes-release-4.4-primary] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--setvar=releasever=4.4-4.4-primary] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--enablerepo=qubes-dom0-unstable-4.3-primary 4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--setopt=qubes-dom0-unstable.enabled=1-4.3-primary 4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--repo=qubes-dom0-unstable-4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--repoid=qubes-dom0-unstable-4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--disablerepo=qubes-dom0-current --enablerepo=qubes-dom0-unstable-4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--disable-repo=qubes-dom0-current --enable-repo=qubes-dom0-unstable-4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--enablerepo=qubes-dom0-unstable --setopt=qubes-dom0-unstable.enabled=0-4.3-primary] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_unusable_keys PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_no_keys PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_dnf_error PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keyring_readable_with_strict_umask PASSED
+    [c2]
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--exclude=qubes-template-* -y-4.3-primary] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--exclude=qubes-template-* --clean --best --allowerasing -y --action=update --releasever=4.4 qubes-release-4.4-primary] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--setvar=releasever=4.4-4.4-primary] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--enablerepo=qubes-dom0-unstable-4.3-primary 4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--setopt=qubes-dom0-unstable.enabled=1-4.3-primary 4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--repo=qubes-dom0-unstable-4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--repoid=qubes-dom0-unstable-4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--disablerepo=qubes-dom0-current --enablerepo=qubes-dom0-unstable-4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--disable-repo=qubes-dom0-current --enable-repo=qubes-dom0-unstable-4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--enablerepo=qubes-dom0-unstable --setopt=qubes-dom0-unstable.enabled=0-4.3-primary] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_unusable_keys PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_no_keys PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_dnf_error PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keyring_readable_with_strict_umask PASSED
+      vmupdate/tests/test_qube_connection.py::test_only_numbers_from_0_to_100_are_progress[numbers] PASSED
+      vmupdate/tests/test_qube_connection.py::test_only_numbers_from_0_to_100_are_progress[text] PASSED
+    [arm-base]
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--exclude=qubes-template-* -y-4.3-primary] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--exclude=qubes-template-* --clean --best --allowerasing -y --action=update --releasever=4.4 qubes-release-4.4-primary] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--setvar=releasever=4.4-4.4-primary] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--enablerepo=qubes-dom0-unstable-4.3-primary 4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--setopt=qubes-dom0-unstable.enabled=1-4.3-primary 4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--repo=qubes-dom0-unstable-4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--repoid=qubes-dom0-unstable-4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--disablerepo=qubes-dom0-current --enablerepo=qubes-dom0-unstable-4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--disable-repo=qubes-dom0-current --enable-repo=qubes-dom0-unstable-4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--enablerepo=qubes-dom0-unstable --setopt=qubes-dom0-unstable.enabled=0-4.3-primary] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_unusable_keys PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_no_keys PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_dnf_error PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keyring_readable_with_strict_umask PASSED
+      vmupdate/tests/test_qube_connection.py::test_only_numbers_from_0_to_100_are_progress[numbers] FAILED
+      vmupdate/tests/test_qube_connection.py::test_only_numbers_from_0_to_100_are_progress[text] FAILED
+      FAILED vmupdate/tests/test_qube_connection.py::test_only_numbers_from_0_to_100_are_progress[numbers] - assert [0.0, 10.5, nan, inf, -inf, inf, -3.0, 250.0, 42.0, 100.0] == [0.0, 10.5, 42.0, 100.0]
+      FAILED vmupdate/tests/test_qube_connection.py::test_only_numbers_from_0_to_100_are_progress[text] - IndexError: list index out of range
+    [arm-revert]
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--exclude=qubes-template-* -y-4.3-primary] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--exclude=qubes-template-* --clean --best --allowerasing -y --action=update --releasever=4.4 qubes-release-4.4-primary] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--setvar=releasever=4.4-4.4-primary] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--enablerepo=qubes-dom0-unstable-4.3-primary 4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--setopt=qubes-dom0-unstable.enabled=1-4.3-primary 4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--repo=qubes-dom0-unstable-4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--repoid=qubes-dom0-unstable-4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--disablerepo=qubes-dom0-current --enablerepo=qubes-dom0-unstable-4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--disable-repo=qubes-dom0-current --enable-repo=qubes-dom0-unstable-4.3-unstable] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--enablerepo=qubes-dom0-unstable --setopt=qubes-dom0-unstable.enabled=0-4.3-primary] PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_unusable_keys PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_no_keys PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_dnf_error PASSED
+      vmupdate/tests/test_export_repo_keys.py::test_keyring_readable_with_strict_umask PASSED
+      vmupdate/tests/test_qube_connection.py::test_only_numbers_from_0_to_100_are_progress[numbers] FAILED
+      vmupdate/tests/test_qube_connection.py::test_only_numbers_from_0_to_100_are_progress[text] FAILED
+      FAILED vmupdate/tests/test_qube_connection.py::test_only_numbers_from_0_to_100_are_progress[numbers] - assert [0.0, 10.5, nan, inf, -inf, inf, -3.0, 250.0, 42.0, 100.0] == [0.0, 10.5, 42.0, 100.0]
+      FAILED vmupdate/tests/test_qube_connection.py::test_only_numbers_from_0_to_100_are_progress[text] - IndexError: list index out of range
+
+done 2026-12-16T02:39:21Z
