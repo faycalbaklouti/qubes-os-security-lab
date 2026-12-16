@@ -16,11 +16,21 @@ import calendar
 import http.client
 import json
 import os
+import re
 import ssl
 import sys
 import time
 import urllib.error
 import urllib.request
+
+# Labels the Qubes builder bot sets as packages move between repositories (r4.3-vm-fc43-stable, devel-host-cur-test):
+# they ask nothing of us, and a migration wave woke the orchestrator a dozen times in an hour (16 Dec).
+REPO_STATUS = re.compile(r"(?:r\d+\.\d+|devel)(?:-(?:host|vm-[\w.-]+?))?-(?:stable|cur-test|cur-testing|cur-stable|sec-test|testing)")
+
+
+def repo_status_only(added, removed):
+    changed = list(added) + list(removed)
+    return bool(changed) and all(REPO_STATUS.fullmatch(lbl) for lbl in changed)
 
 STATE_PATH = "/home/user/sec/state.json"
 TOKEN_PATH = "/home/user/ghub"
@@ -653,9 +663,10 @@ def diff_snapshots(old, cur):
         if p.get("labels", []) != o.get("labels", []):
             added = sorted(set(p.get("labels", [])) - set(o.get("labels", [])))
             removed = sorted(set(o.get("labels", [])) - set(p.get("labels", [])))
-            events.append(
-                f"PR LABELS CHANGED on {key}: +{added} -{removed} (now {p.get('labels', [])})"
-            )
+            if not repo_status_only(added, removed):
+                events.append(
+                    f"PR LABELS CHANGED on {key}: +{added} -{removed} (now {p.get('labels', [])})"
+                )
         if p.get("milestone") != o.get("milestone"):
             events.append(
                 f"PR MILESTONE CHANGED on {key}: {o.get('milestone')} -> {p.get('milestone')}"
@@ -719,13 +730,7 @@ def diff_snapshots(old, cur):
         if iss.get("labels", []) != o.get("labels", []):
             added = sorted(set(iss.get("labels", [])) - set(o.get("labels", [])))
             removed = sorted(set(o.get("labels", [])) - set(iss.get("labels", [])))
-            is_repo_bot_only = (
-                iss["state"] == "CLOSED"
-                and not removed
-                and added
-                and all(lbl.endswith(("-cur-test", "-cur-testing", "-cur-stable")) for lbl in added)
-            )
-            if not is_repo_bot_only:
+            if not repo_status_only(added, removed):
                 events.append(
                     f"ISSUE LABELS CHANGED on {key}: +{added} -{removed} (now {iss.get('labels', [])})"
                 )

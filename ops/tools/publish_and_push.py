@@ -72,15 +72,17 @@ def main():
         if not aws(f'cd {TRK} && git status --porcelain -- {paths} proofs/README.md').strip():
             # Same bytes as an earlier publication (an issue and its PR often share a folder): report that commit.
             # Pushing would stage nothing, and the secret scan refuses an empty set.
-            # The folder's newest commit may still be local (an earlier push failed): a permalink to origin's older
-            # commit would show the old files (16 Dec, #488), so report only a commit the remote has.
+            # Point at the remote's head, not at the folder's last commit: the head has these same files and also every
+            # sibling folder published since, which a README may link (16 Dec, the two xenvbd pages). The folder must be
+            # identical there, or an earlier push of it hasn't reached the remote (16 Dec, #488 pinned without final.patch).
             aws(f'cd {TRK} && git fetch -q origin main')
+            head = aws(f'cd {TRK} && git rev-parse origin/main').strip()
             for _, name, _ in folders:
-                sha = aws(f'cd {TRK} && git log -1 --format=%H HEAD -- proofs/{name}').strip()
-                if aws(f'cd {TRK} && git merge-base --is-ancestor {sha} origin/main && echo pushed').strip() != 'pushed':
-                    raise SystemExit(f'proofs/{name} is committed locally ({sha[:12]}) but not pushed yet; retry after the next gate push')
-                print(f'TRACKER_SHA={sha}')
-                print(f'README=https://github.com/faycalbaklouti/qubes-os-security-lab/blob/{sha}/proofs/{name}/README.md')
+                same = aws(f'cd {TRK} && test "$(git rev-parse HEAD:proofs/{name})" = "$(git rev-parse origin/main:proofs/{name} 2>/dev/null)" && echo same').strip()
+                if same != 'same':
+                    raise SystemExit(f'proofs/{name} differs between this checkout and the remote; retry after the next gate push')
+                print(f'TRACKER_SHA={head}')
+                print(f'README=https://github.com/faycalbaklouti/qubes-os-security-lab/blob/{head}/proofs/{name}/README.md')
             return
         env = dict(os.environ, TRACKER_LOCK_HELD='1')
         p = subprocess.run(['python3', os.path.join(HERE, 'gate_push.py'), a.msg], env=env,
