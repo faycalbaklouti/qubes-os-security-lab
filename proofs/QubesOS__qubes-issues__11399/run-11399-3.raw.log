@@ -1,0 +1,55 @@
+== 2026-12-15T13:54:55Z host dom0 boot_id 67a87fa9-1d40-4abe-a6a0-7488be1aa60a
+Qubes release 4.3.2 (R4.3)
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+rpm -V qubes-core-qrexec-dom0: clean
+KSM run in dom0: 0
+default rules for the call of step 7:
+qubes.GetDate           *           @tag:anon-vm    @anyvm      deny
+qubes.GetDate           *           @anyvm          @anyvm      allow target=dom0
+== step 1: three app qubes, the caller started
+$ qvm-create --class AppVM --label red --prop netvm= e2e-qi7-w
+$ qvm-create --class AppVM --label red --prop netvm= e2e-qi7-p
+$ qvm-create --class AppVM --label red --prop netvm= e2e-qi7-g
+$ qvm-start e2e-qi7-w
+== step 2: the caller's ask calls stay pending, because its guivm is a qube whose policy.Ask service only sleeps
+$ printf '#!/bin/sh\nexec sleep 900\n' | qvm-run -u root --pass-io e2e-qi7-g 'mkdir -p /usr/local/etc/qubes-rpc && cat > /usr/local/etc/qubes-rpc/policy.Ask && chmod +x /usr/local/etc/qubes-rpc/policy.Ask'
+$ qvm-prefs e2e-qi7-w guivm e2e-qi7-g
+== step 3: the ask rule
+$ echo 'test.Ask * e2e-qi7-w e2e-qi7-p ask' > /etc/qubes/policy.d/25-e2e-qi7.policy
+(qubes-policy-lint: ok)
+== step 4: wait 30 seconds, then start the call in the background
+(the caller's qrexec-daemon: pid 499340; its children right before the call: 0)
+$ qvm-run --pass-io e2e-qi7-w 'timeout 60 qrexec-client-vm e2e-qi7-p test.Ask </dev/null; echo exit=$?' &
+== step 5, five seconds later: list the children of the caller's qrexec-daemon (pid, seconds alive, command)
+$ d=$(pgrep -o -f '^/usr/sbin/qrexec-daemon .* e2e-qi7-w ')
+$ ps -o pid=,etimes=,args= --ppid "$d"
+ 500688       2 /usr/sbin/qrexec-daemon -q -u 9cf6546a-b4d8-485f-bc15-0f5252597913 -- 263 e2e-qi7-w user
+== step 6: the list has one line, so kill that process
+$ sudo kill -9 500688
+(process 500688 alive one second after the kill: no; children of the daemon: 0)
+(the call of step 4 returned 63 s after it started and printed:)
+exit=124
+== step 7: another call from the same qube
+$ qvm-run --pass-io e2e-qi7-w 'qrexec-client-vm @default qubes.GetDate; echo exit=$?'
+2026-12-15T14:00:02+00:00
+exit=0
+== the daemon's log /var/log/qubes/qrexec.e2e-qi7-w.log since step 4
+(lines added: 30; of these from the notification proxy, which finds no notification daemon on a dom0 without a desktop session: 30)
+(the other added lines:)
+(end of the other added lines)
+== decisions of the policy daemon for the caller since step 4
+  Dec 15 13:59:00 dom0 qrexec-policy-daemon[2449]: qrexec: qubes.Notifications+: e2e-qi7-w -> @default: allowed to dom0
+  Dec 15 13:59:02 dom0 qrexec-policy-daemon[2449]: qrexec: qubes.Notifications+: e2e-qi7-w -> @default: allowed to dom0
+  Dec 15 13:59:03 dom0 qrexec-policy-daemon[2449]: qrexec: qubes.Notifications+: e2e-qi7-w -> @default: allowed to dom0
+  Dec 15 13:59:06 dom0 qrexec-policy-daemon[2449]: qrexec: qubes.Notifications+: e2e-qi7-w -> @default: allowed to dom0
+  Dec 15 13:59:09 dom0 qrexec-policy-daemon[2449]: qrexec: qubes.Notifications+: e2e-qi7-w -> @default: allowed to dom0
+  Dec 15 13:59:13 dom0 qrexec-policy-daemon[2449]: qrexec: qubes.Notifications+: e2e-qi7-w -> @default: allowed to dom0
+  Dec 15 13:59:18 dom0 qrexec-policy-daemon[2449]: qrexec: qubes.Notifications+: e2e-qi7-w -> @default: allowed to dom0
+  Dec 15 13:59:26 dom0 qrexec-policy-daemon[2449]: qrexec: qubes.Notifications+: e2e-qi7-w -> @default: allowed to dom0
+  Dec 15 13:59:37 dom0 qrexec-policy-daemon[2449]: qrexec: qubes.Notifications+: e2e-qi7-w -> @default: allowed to dom0
+  Dec 15 13:59:53 dom0 qrexec-policy-daemon[2449]: qrexec: qubes.Notifications+: e2e-qi7-w -> @default: allowed to dom0
+  Dec 15 14:00:02 dom0 qrexec-policy-daemon[2449]: qrexec: qubes.GetDate+: e2e-qi7-w -> @default: allowed to dom0
+(end of decisions)
+== done 2026-12-15T14:00:02Z
+== cleanup: 0 test qubes left; policy file removed; rpm -V qubes-core-qrexec-dom0: clean
