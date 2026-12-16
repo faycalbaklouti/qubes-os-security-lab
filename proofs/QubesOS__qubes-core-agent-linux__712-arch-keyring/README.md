@@ -81,3 +81,18 @@ checks after its restart stopped with "unable to lock database". The forged sign
 Models used: finding by a model that is not recorded, first patch (the posted four-file version, replaced) by Gemini 4 Neon, this patch by Claude Fable 5.2 (design, the block, its comments) and Claude Opus 5.5 (later changes and the commit message), container cases, package builds and live arms by Claude Fable 5.2 (until 14 Dec, 22:05 UTC) and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 (14-15 Dec) and GPT 6.3 Astra (final tree, 16 Dec), text of this page and of the PR by Claude Opus 5.5.
 
 Written with AI assistance: AI models did every step on this page, from the patch to the tests and the text, and no step was done by hand.
+
+<!-- models: QubesOS/qubes-core-agent-linux#712 -->
+## Models used for each step of QubesOS/qubes-core-agent-linux#712
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | not recorded (attribution.json) |
+| first patch replaced | Gemini 4 Neon |
+| patch | Claude Fable 5.2 (ca6cb7d9: design, block, comments); Claude Opus 5.5 (rounds 3-4 of lane w2b and the 16 Dec message change) |
+| verification | Claude Fable 5.2 (until 14 Dec 22:05 UTC) and Claude Opus 5.5 (container cases, builds, live arms, lane w2b); Claude Opus 5.5 (repository checks, this lane) |
+| review | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, Claude Opus 5.5 (RCALW2B-712 rounds 1-6); GPT 6.3 Astra (RV3CAL-712) |
+| text | Claude Opus 5.5 (prose_writer and this lane); cut and reader rounds by GPT 6.3 Astra |
+<!-- /models: QubesOS/qubes-core-agent-linux#712 -->
