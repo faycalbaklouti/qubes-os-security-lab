@@ -506,3 +506,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-vmm-xen-stubdom-linux | The proper fix behind QubesOS/qubes-core-admin#1029: libxl and the Linux stubdomain move the emulated NIC's vif with the guest's | see README | [README.md](QubesOS__qubes-vmm-xen__stubdom-nic-hotplug/README.md) |
 | QubesOS/qubes-desktop-linux-manager#366 | qubes-desktop-linux-manager#366: device descriptions in the devices widget's notifications, tested on Qubes OS 4.3.2 | see README | [README.md](QubesOS__qubes-desktop-linux-manager__366-r4/README.md) |
 | ben-grande/qubes-core-admin | Six commits on top of ben-grande's #855 branch: tests of the exact tree | see README | [README.md](QubesOS__qubes-core-admin__855-ben-branch/README.md) |
+| QubesOS/qubes-issues#11050 | Unlocking after Lock Screen, suspend and Switch User (QubesOS/qubes-issues#11050) | see README | [README.md](QubesOS__qubes-issues__11050-unlock/README.md) |
