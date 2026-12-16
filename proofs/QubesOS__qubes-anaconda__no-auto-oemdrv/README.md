@@ -30,6 +30,10 @@
 - Tested through stage-1 `dracut` device enumeration, `driver-updates`, kickstart `%pre`, and stage-2 Anaconda TUI/GUI Welcome screen startup under Xen in KVM.
 - A full multi-gigabyte OS installation to disk with the patched initrd and physical bare-metal USB boot were not run.
 
+## Rerun with the ISO Booted in UEFI Mode (14 December 2026)
+
+The stock ISO was booted through OVMF and its own GRUB menu, once with an `OEMDRV` stick and once with a `NOTOEM` stick. The kickstart ran in the first case only: [uefi-iso-rerun/](uefi-iso-rerun/README.md).
+
 ## Files
 
 - `oemdrv-e2e.log`: verbatim build and 4-run KVM execution summary

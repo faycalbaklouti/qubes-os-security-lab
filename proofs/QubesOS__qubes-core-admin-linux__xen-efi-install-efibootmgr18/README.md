@@ -4,6 +4,8 @@ On a machine whose firmware boots `xen.efi` directly, installing a new dom0 kern
 
 This folder has a run in a real UEFI VM. OVMF boots Qubes' `xen.efi` from a FAT32 ESP through an entry made with `efibootmgr -c`. Xen 4.19.6 starts a Fedora 41 dom0 kernel listed in a real `xen.cfg`. The plugin is the file shipped in `qubes-core-dom0-linux-kernel-install-4.3.26-1.fc41`, triggered by real `dnf install` / `dnf reinstall` / `dnf remove` of kernel packages.
 
+A second run, on a dom0 installed from the Qubes OS 4.3.2 ISO, gave the same result: [r4.3.2-dom0/](r4.3.2-dom0/README.md).
+
 ## Result
 
 | Step (`BootCurrent` = the `xen.efi` entry, efibootmgr 18-7.fc41) | shipped 4.3.26 plugin | patched plugin |
@@ -70,7 +72,7 @@ The dom0 here is Fedora 41 under Qubes' Xen, not a full Qubes install. The plugi
 
 ## Not covered
 
-- A full Qubes R4.3.2 install that boots `xen.efi` directly. The dom0 here is Fedora 41 with Qubes' `xen.efi`; the plugin and its tools are the same packages.
+- A full Qubes R4.3.2 install that boots `xen.efi` directly. The dom0 here is Fedora 41 with Qubes' `xen.efi`; the plugin and its tools are the same packages. The later run in [r4.3.2-dom0/](r4.3.2-dom0/README.md) covers it.
 - Real hardware firmware. OVMF is real UEFI firmware, but vendor firmware may differ in how it reports `BootCurrent`.
 - Upper-case `\EFI\QUBES\XEN.EFI` paths. The plugin's entry filter (`/xen\.efi/`) is case-sensitive both before and after the patch, so such entries fall back to `/boot/efi/EFI/qubes` as before.
 - Paths with spaces. The plugin uses `$EFI_DIR` unquoted in a few places, before and after the patch.

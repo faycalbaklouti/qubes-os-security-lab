@@ -31,6 +31,10 @@
 - Tested under KVM booting real Qubes OS 4.3.2 Xen 4.19.6, dom0 kernel `6.18.66-2.qubes.fc41.x86_64`, and stock dom0 initramfs through LUKS unlock and `switch_root` into static PID 1 markers, plus `dracut-103-4.fc41` module builds in Fedora 41.
 - A full multi-service Qubes dom0 reboot on physical two-disk bare-metal hardware was not run.
 
+## Rerun on a UEFI Install (14 December 2026)
+
+A rerun on a dom0 installed from the R4.3.2 ISO in UEFI mode on an NVMe disk reproduced the before and after results above. A third boot with the stock module restored started the test disk again: [uefi-nvme-rerun/](uefi-nvme-rerun/README.md).
+
 ## Files
 
 - `l01-kvm-boot.log`: verbatim image setup and 3-case KVM Xen boot summary
