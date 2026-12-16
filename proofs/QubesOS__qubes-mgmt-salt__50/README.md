@@ -121,3 +121,18 @@ Run them only on a test system. The scripts replace the installed `qubes-mgmt-sa
 Models used: finding by Gemini 4 Carbon, verification of the earlier version of this PR by Claude Opus 5.5 and Gemini 4 Neon, code by Claude Fable 5.2, commit message by Claude Fable 5.2 with edits by Claude Opus 5.5, tests on this page by Claude Fable 5.2 and Claude Opus 5.5 with read-only checks by GPT 6.3 Astra and Claude Fable 5.1, review of the plan and the code by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, review of the final tree by GPT 6.3 Astra, text of this page and of the PR description by Claude Opus 5.5, cuts to the PR description and a reader check of it by GPT 6.3 Astra, with nothing checked by hand.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-mgmt-salt#50 -->
+## Models used for each step of QubesOS/qubes-mgmt-salt#50
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (lane EXP-U17; RESUBMIT-ATTRIB attribution.json) |
+| code | Claude Fable 5.2 wrote every code edit (14 Dec, lane RESUBMIT-CODE-mgmt-salt); commit message by Claude Fable 5.2, edited by Claude Opus 5.5 as refusal fallback (14 Dec 22:44-22:59 UTC); unchanged in this lane |
+| tests | Claude Fable 5.2 ran the live tests on bare-metal Qubes OS 4.3.2 (14 Dec); Claude Opus 5.5 checked the final pass and removed the test qubes; read-only checks by GPT 6.3 Astra (14 Dec 22:31-22:34 UTC) and Claude Fable 5.1 (15 Dec 09:53-10:08 UTC); lint re-run here by Claude Opus 5.5 |
+| text | Claude Opus 5.5 in the clean-context writer (prose_writer.py, 16 Dec); two first-paragraph sentences edited and the disclosure sentence added by Claude Opus 5.5 in this lane; cuts and reader check by GPT 6.3 Astra |
+| review | COUNCIL/RESUBMIT-CODE-mgmt-salt-50 rounds 1-9 (14-15 Dec): GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, Claude Opus 5.5, COUNCIL/RESUBMIT-V3-mgmt-salt-PR-50-shape (16 Dec), removal-only shape review by GPT 6.3 Astra on tree 2875bb75: round 1 shrink (one point, rejected with evidence in round-1/RESPONSES.md), round 2 ship, clean, COUNCIL/RESUBMIT-V3-mgmt-salt-PR-50-body round 1 (16 Dec), cut-only with reader test: GPT 6.3 Astra, clean |
+| lane | Claude Opus 5.5 (writer gate's model while Fable 5.2 access is constrained) |
+<!-- /models: QubesOS/qubes-mgmt-salt#50 -->
