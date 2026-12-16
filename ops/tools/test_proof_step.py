@@ -10,7 +10,7 @@ RUNS = ps.R
 
 @pytest.fixture
 def lab(monkeypatch, tmp_path):
-    files, pushes, held, rewrites, ready = {}, [], {}, [], []
+    files, pushes, held, rewrites, ready, checks = {}, [], {}, [], [], []
 
     def ssh(host, cmd, inp=None, timeout=300):
         out, code = '', 0
@@ -26,6 +26,7 @@ def lab(monkeypatch, tmp_path):
             rewrites.append(json.loads(inp))
             out = '[]'
         elif cmd.startswith('python3 - ') and 'README.md' in cmd:
+            checks.append(cmd)
             out = 'OK'
         return subprocess.CompletedProcess(cmd, code, out, '')
 
@@ -44,14 +45,16 @@ def lab(monkeypatch, tmp_path):
     monkeypatch.setattr(ps.subprocess, 'run', run)
     monkeypatch.setattr(ps, 'PROOF_LOCK', str(tmp_path / 'lock'))
 
-    def add(i, lane, name):
+    def add(i, lane, name, author=None):
         folder = f'{RUNS}/{lane}/proof-for-publish/{name}'
-        files[f'{ps.Q}/items/{i}.json'] = json.dumps({'target': f'o/r#{i}', 'lane': lane, 'proof': folder, 'body_file': f'{RUNS}/{lane}/{i}.md'})
+        files[f'{ps.Q}/items/{i}.json'] = json.dumps({'target': f'o/r#{i}', 'lane': lane, 'proof': folder, 'body_file': f'{RUNS}/{lane}/{i}.md',
+                                                       **({'proof_author_lane': author} if author else {})})
         files[f'{folder}/README.md'] = f'# Proof for {i}\n'
 
     def main(ids):
         ready[:] = ids
         ps.main()
+    main.checks = checks
     return add, main, pushes, held, rewrites
 
 
@@ -74,6 +77,15 @@ def test_one_name_from_two_folders_waits_for_the_next_pass(lab, capsys):
     main(['A', 'B'])
     assert pushes == [['same']] and [r['item'].rsplit('/', 1)[1] for r in rewrites] == ['A.json']
     assert 'PROOF-DEFERRED B' in capsys.readouterr().out
+
+
+def test_the_authorship_check_gets_only_the_lane_name_quoted(lab):
+    add, main, pushes, held, rewrites = lab
+    add('A', 'L1', 'x', author='RESUBMIT-V3-vmm-xen (Claude Opus 5.5, 16 Dec): new runs; replaces proofs/y of 12 Dec')
+    add('B', 'L1', 'y', author='lane RESUBMIT-CODE-w2 (no transcript on aws2)')
+    main(['A', 'B'])
+    assert [c.split(' ')[2] for c in main.checks] == ["'RESUBMIT-V3-vmm-xen'", "'RESUBMIT-CODE-w2'"]
+    assert all(c.count("'") == 4 for c in main.checks)
 
 
 def test_a_refused_folder_holds_only_its_own_item(lab, capsys):

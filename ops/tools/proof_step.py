@@ -93,9 +93,11 @@ def prepare(i):
     if not readme:
         return hold(i, f'{folder}/README.md is missing')
     lane = item.get('lane') or ''
-    author_lane = item.get('proof_author_lane') or lane
+    # Lanes sometimes write a sentence into proof_author_lane ("lane X (Claude Opus 5.5, 16 Dec): ..."): use only the lane name.
+    named = re.match(r'\s*(?:lane\s+)?([A-Z][A-Za-z0-9._-]+)', str(item.get('proof_author_lane') or ''))
+    author_lane = named.group(1) if named else lane
     rhost = subprocess.run(['bash', '/home/user/sec/ledger/lane_host.sh', author_lane], capture_output=True, text=True).stdout.strip() or 'aws2'
-    gchk = ssh(rhost, f'python3 - {author_lane} {folder}/README.md', GEMINI_TEXT_CHECK).stdout.strip()
+    gchk = ssh(rhost, f'python3 - {shell_quote(author_lane)} {shell_quote(folder + "/README.md")}', GEMINI_TEXT_CHECK).stdout.strip()
     if gchk != 'OK':
         return hold(i, f'lane {author_lane} on {rhost}: {gchk or "authorship check failed"}; its proof README needs a Claude pass '
                        f'(a Claude lane rewrites it and sets "proof_author_lane") before it is published')

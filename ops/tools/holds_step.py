@@ -107,6 +107,11 @@ def ask_priority_judge(item, target, reason):
     name = 'PRIORITY-' + target.split('/', 1)[-1].replace('#', '-')
     if ssh('aws', f'test -e {R}/{name}/VERDICT.md || test -e {R}/{name}/STATUS').returncode == 0:
         return f'{name} exists'
+    # Older verdicts use other folder names (PRIORITY-11318): any verdict that names the target already decided it.
+    short = target.split('/', 1)[-1]
+    covered = ssh('aws', f"grep -l -F -- '{short}' {R}/PRIORITY-*/VERDICT.md 2>/dev/null | head -n 1").stdout.strip()
+    if covered:
+        return f'already decided in {covered}'
     brief = f'{L}/briefs/{name}.remote.md'
     body = open(f'{L}/briefs/PRIORITY.template.md').read()
     for key, value in (('{NAME}', name), ('{TARGET}', target), ('{ITEM}', item), ('{REASON}', reason)):
