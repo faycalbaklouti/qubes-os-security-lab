@@ -33,3 +33,15 @@ flows kept going. With the PR both entries were removed and both flows stopped.
 ## Not covered
 - The other two parts of the PR (IPv6 link-local `%zone` addresses and the Qubes virtual DNS addresses in
   `is_blocked()`) were not exercised live; unit tests only.
+
+<!-- models: QubesOS/qubes-issues#11321 -->
+## Models used for each step of QubesOS/qubes-issues#11321
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon |
+| verification | Kimi K3 (earlier verification); the bare-metal run on the proof page by the QubesOS/qubes-core-agent-linux#704 lane |
+| text | Claude Opus 5.5 (body written by prose_writer.py, which reported model=claude-opus-5-5; facts list and restorations by this lane on Claude Opus 5.5); cut-only council rounds and reader test by GPT 6.3 Astra; earlier body text, replaced by this one: see RESUBMIT-ATTRIB/attribution.json |
+<!-- /models: QubesOS/qubes-issues#11321 -->
