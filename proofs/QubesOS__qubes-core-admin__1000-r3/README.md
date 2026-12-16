@@ -74,3 +74,27 @@ The new test fails on the base with only the test added. It passes on commit 2 a
 - [`merge-tests.txt`](merge-tests.txt): the merge into `main` and the two test modules on the merged tree.
 
 Written with AI assistance: AI models found the bug, wrote the patch and this page and ran the tests, with no check by hand.
+
+<!-- models: QubesOS/qubes-core-admin#1000 -->
+## Models used for each step of QubesOS/qubes-core-admin#1000
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (audit session of 1 Dec; the finding is shared with QubesOS/qubes-issues#11318) |
+| verification | Kimi K3 (verifier session, 1 Dec) and Claude Opus 5.5 (first end-to-end proof, 12 Dec) |
+| replaced first commit | Claude Opus 5.5 and Gemini 4 Carbon (2-3 Dec; replaced by the current commits) |
+| replaced first PR text | Gemini 4 Carbon (4 Dec), edited by Claude Opus 5.5 (12 and 14 Dec); replaced by the current text |
+| patch | Claude Fable 5.2 (fix, test, fix commit message, 14 Dec); the .rules line of this revision by Claude Opus 5.5 (16 Dec) |
+| commit split and tests commit message | Claude Opus 5.5 |
+| analysis of Firewall.save() and its test run | Claude Opus 5.5 (16 Dec) |
+| live test | Claude Opus 5.5 and Claude Fable 5.2 (14 Dec) |
+| unit arms and CI per commit | Claude Fable 5.2 and Claude Opus 5.5 (14 Dec); CI of the revision and the merge test by Claude Opus 5.5 (16 Dec) |
+| reviews before the revision | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 |
+| review of the revision's code | GPT 6.3 Astra |
+| kind and priority | judge on Claude Opus 5.5 |
+| PR text | Claude Fable 5.1; cut-only review and reader test by GPT 6.3 Astra |
+| proof page | Claude Opus 5.5 |
+| plan critique for the proof page update | GPT 6.3 Astra |
+<!-- /models: QubesOS/qubes-core-admin#1000 -->
