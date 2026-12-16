@@ -481,3 +481,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | Kicksecure/open-link-confirmation#6 | Kicksecure/open-link-confirmation#6: refuse arguments that start with `-` | see README | [README.md](Kicksecure__open-link-confirmation__6-v3/README.md) |
 | QubesOS/qubes-app-linux-pdf-converter#67 | qvm-convert-pdf: archiving originals from another filesystem (proof for the revised PR) | see README | [README.md](QubesOS__qubes-app-linux-pdf-converter__archive-exdev-revision/README.md) |
 | mirage/shared-memory-ring#47 | mirage/shared-memory-ring#47: retest of the #45 and #46 cases | see README | [README.md](mirage__shared-memory-ring__47-retest/README.md) |
+| v4l2loopback/v4l2loopback#685 | v4l2loopback: reading a frame whose bytesused exceeds its buffer (PR #685) | see README | [README.md](v4l2loopback__v4l2loopback__685/README.md) |
