@@ -82,13 +82,10 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | Step | Model |
 |---|---|
 | finding | not named in the records for this PR (issue QubesOS/qubes-issues#11318 comes from the audit) |
-| first head replaced | not named in the records; nothing of it ships |
-| patch | Claude Fable 5.2 (code, test, fix commit message; lane RESUBMIT-CODE-core-admin, 14 Dec) |
-| split and tests message | Claude Opus 5.5 (this lane, 16 Dec) |
-| live test | Claude Opus 5.5 (first run scripts and execution) and Claude Fable 5.2 (second run, log reading, r2 proof README), 14 Dec |
-| unit arms ci | Claude Fable 5.2 (14 Dec, same tree); Claude Opus 5.5 (16 Dec, per commit) |
-| review | 14 Dec council: GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5, Gemini 4 Carbon (round 1); 16 Dec shape round: GPT 6.3 Astra |
-| text | Claude Fable 5.1 (prose_writer.py in a clean context, after the priority verdict; MODEL.txt claude-fable-5-1); cut-only round 2: GPT 6.3 Astra (cuts and the fresh-reader test, clean). The round-1 text by Claude Opus 5.5 was replaced. |
-| decision facts push item | Claude Opus 5.5 (this lane) |
-| kind priority | skeptical priority judge on Claude Opus 5.5 (PRIORITY-11318/VERDICT.md, 16 Dec): [sec:mid] |
+| patch | Claude Fable 5.2 (fix, test, fix commit message; lane RESUBMIT-CODE-core-admin, 14 Dec); the .rules line of this revision by Claude Opus 5.5 (this lane, 16 Dec) |
+| save analysis and scratch check | Claude Opus 5.5 (FACTS-save.md, expire_demo.py) |
+| ci per commit | Claude Opus 5.5 (16 Dec, Fedora 41 container) |
+| live test | unchanged from the posted PR: Claude Opus 5.5 and Claude Fable 5.2 (14 Dec), proof r3; behaviour is identical, so not re-run |
+| shape review | openai/gpt-6.3-astra (RESUBMIT-V3-core-admin-PR-1000-rules-shape round 1, ship) |
+| text | body unchanged (Claude Fable 5.1, posted 16 Dec 08:15Z); reply by Claude Fable 5.1 (prose_writer.py), cut-only round by GPT 6.3 Astra |
 <!-- /models: QubesOS/qubes-core-admin#1000 -->
