@@ -58,3 +58,16 @@ The bug was reported by emanruse, a Qubes user, in [QubesOS/qubes-issues#11308](
 Models used: Claude Opus 5.5 for the patch check, this run, lint, this page and the PR description. GPT 6.3 Astra for the plan, shape and prose reviews. Gemini 4 Carbon for the 13 Dec run.
 
 Written with AI assistance: an AI wrote and checked the patch, ran both end-to-end tests and wrote this page, and every result above is copied from the logs.
+
+<!-- models: QubesOS/qubes-core-admin-addon-whonix#32 -->
+## Models used for each step of QubesOS/qubes-core-admin-addon-whonix#32
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| code | original 10 Dec patch by an earlier AI orchestrator session (model and transcript not recorded); re-derived identical and taken over by claude-opus-5-5 in lane RESUBMIT-V3-core-admin-addon-whonix (/srv/lanes/RESUBMIT-V3-core-admin-addon-whonix/out.jsonl) |
+| text | claude-opus-5-5 (prose_writer.py clean context; disclosure line by this lane, claude-opus-5-5); proof README claude-opus-5-5 |
+| review | openai/gpt-6.3-astra: plan round 1 (blocking, answered), shape round 2 (ship) on tree a19caf6a, prose round 3 (clean), openai/gpt-6.3-astra: prose round 2 under item -PR-32-body (clean) |
+| tests | 16 Dec end-to-end run and lint: claude-opus-5-5 (this lane); 13 Dec run: google/gemini-4-carbon (lane L5b) |
+<!-- /models: QubesOS/qubes-core-admin-addon-whonix#32 -->
