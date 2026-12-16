@@ -401,3 +401,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-core-admin#1015 | QubesOS/qubes-core-admin#1015: a preloaded disposable with outdated firewall rules is discarded, not handed out | see README | [README.md](QubesOS__qubes-core-admin__1015-r2/README.md) |
 | QubesOS/qubes-core-admin#1029 | QubesOS/qubes-core-admin#1029: qubesd refuses a netvm change while an HVM uses its emulated network card | see README | [README.md](QubesOS__qubes-core-admin__1029-r3/README.md) |
 | QubesOS/qubes-core-admin#1032 | QubesOS/qubes-core-admin#1032: only dom0 can change `backup-restore-*` tags | see README | [README.md](QubesOS__qubes-core-admin__1032-r3/README.md) |
+| QubesOS/qubes-core-admin#1036 | QubesOS/qubes-core-admin#1036: a temporary firewall rule stays enforced after a suspend (live test of the commits that ship) | see README | [README.md](QubesOS__qubes-core-admin__1036-r3/README.md) |
