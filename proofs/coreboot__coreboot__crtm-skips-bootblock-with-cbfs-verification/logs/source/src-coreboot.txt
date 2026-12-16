@@ -1,0 +1,289 @@
+=== crtm.c
+     1	/* SPDX-License-Identifier: GPL-2.0-only */
+     2	
+     3	#include <console/console.h>
+     4	#include <fmap.h>
+     5	#include <bootstate.h>
+     6	#include <cbfs.h>
+     7	#include <symbols.h>
+     8	#include "crtm.h"
+     9	#include <stdio.h>
+    10	#include <string.h>
+    11	
+    12	static int tpm_log_initialized;
+    13	static inline int tpm_log_available(void)
+    14	{
+    15		if (ENV_BOOTBLOCK)
+    16			return tpm_log_initialized;
+    17	
+    18		return 1;
+    19	}
+    20	
+    21	void tspi_log_init_once(void)
+    22	{
+    23		if (tpm_log_available())
+    24			return;
+    25	
+    26		tpm_preram_log_clear();
+    27		tpm_log_initialized = 1;
+    28	}
+    29	
+    30	/*
+    31	 * Initializes the Core Root of Trust for Measurements
+    32	 * in coreboot. The initial code in a chain of trust must measure
+    33	 * itself.
+    34	 *
+    35	 * Summary:
+    36	 *  + Measures the FMAP FMAP partition.
+    37	 *  + Measures bootblock in CBFS or BOOTBLOCK FMAP partition.
+    38	 *  + If vboot starts in romstage, it measures the romstage
+    39	 *    in CBFS.
+    40	 *  + Measure the verstage if it is compiled as separate
+    41	 *    stage.
+    42	 *
+    43	 * Takes the current vboot context as parameter for s3 checks.
+    44	 * returns on success TPM_SUCCESS, else a TPM error.
+    45	 */
+    46	static tpm_result_t tspi_init_crtm(void)
+    47	{
+    48		tpm_result_t rc = TPM_SUCCESS;
+    49	
+    50		struct region_device fmap;
+    51		if (fmap_locate_area_as_rdev("FMAP", &fmap) == 0) {
+    52			rc = tpm_measure_region(&fmap, CONFIG_PCR_SRTM, "FMAP: FMAP");
+    53			if (rc) {
+    54				printk(BIOS_ERR,
+    55				       "TSPI: Couldn't measure FMAP into CRTM! rc %#x\n", rc);
+    56				return rc;
+    57			}
+    58		} else {
+    59			printk(BIOS_ERR, "TSPI: Could not find FMAP!\n");
+    60		}
+    61	
+    62		/* measure bootblock from RO */
+    63		if (!CONFIG(ARCH_X86)) {
+    64			struct region_device bootblock_fmap;
+    65			if (fmap_locate_area_as_rdev("BOOTBLOCK", &bootblock_fmap) == 0) {
+    66				rc = tpm_measure_region(&bootblock_fmap,
+    67						CONFIG_PCR_SRTM,
+    68						"FMAP: BOOTBLOCK");
+    69				if (rc)
+    70					return rc;
+    71			}
+    72		} else if (CONFIG(BOOTBLOCK_IN_CBFS)) {
+    73			/* Mapping measures the file. We know we can safely map here because
+    74			   bootblock-as-a-file is only used on x86, where we don't need cache to map. */
+    75			enum cbfs_type type = CBFS_TYPE_BOOTBLOCK;
+    76			void *mapping = NULL;
+    77	
+    78			if (CONFIG(INTEL_TOP_SWAP_SEPARATE_REGIONS)) {
+    79				/*
+    80				 * Whether Top Swap is active or not, FMAP always refers to the same
+    81				 * memory ranges but the contents of BOOTBLOCK and BOOTBLOCK_B are swapped.
+    82				 * Hence always using BOOTBLOCK region to access the active bootblock.
+    83				 */
+    84				mapping = cbfs_unverified_area_type_alloc("BOOTBLOCK", "bootblock",
+    85									  NULL, NULL, NULL, &type);
+    86			} else {
+    87				mapping = cbfs_ro_type_map("bootblock", NULL, &type);
+    88			}
+    89	
+    90			if (!mapping) {
+    91				printk(BIOS_INFO,
+    92				       "TSPI: Couldn't measure bootblock into CRTM!\n");
+    93				return TPM_CB_FAIL;
+    94			}
+    95			cbfs_unmap(mapping);
+    96		} else {
+    97			/* Since none of the above conditions are met let the SOC code measure the
+    98			 * bootblock. This accomplishes for cases where the bootblock is treated
+    99			 * in a special way (e.g. part of IFWI or located in a different CBFS). */
+   100			if (tspi_soc_measure_bootblock(CONFIG_PCR_SRTM)) {
+   101				printk(BIOS_INFO,
+   102				       "TSPI: Couldn't measure bootblock into CRTM on SoC level!\n");
+   103				return TPM_CB_FAIL;
+   104			}
+   105		}
+   106	
+   107		return TPM_SUCCESS;
+   108	}
+   109	
+   110	static bool is_runtime_data(const char *name)
+   111	{
+   112		const char *allowlist = CONFIG_TPM_MEASURED_BOOT_RUNTIME_DATA;
+   113		size_t allowlist_len = sizeof(CONFIG_TPM_MEASURED_BOOT_RUNTIME_DATA) - 1;
+   114		size_t name_len = strlen(name);
+   115		const char *end;
+   116	
+   117		if (!allowlist_len || !name_len)
+   118			return false;
+   119	
+   120		while ((end = strchr(allowlist, ' '))) {
+   121			if (end - allowlist == name_len && !strncmp(allowlist, name, name_len))
+   122				return true;
+   123			allowlist = end + 1;
+   124		}
+   125	
+   126		return !strcmp(allowlist, name);
+   127	}
+   128	
+   129	tpm_result_t tspi_cbfs_measurement(const char *name, uint32_t type, const struct vb2_hash *hash)
+   130	{
+   131		static bool crtm_measured;
+   132		uint32_t pcr_index;
+   133		tpm_result_t rc = TPM_SUCCESS;
+   134		char tpm_log_metadata[TPM_CB_LOG_PCR_HASH_NAME];
+   135	
+   136		if (ENV_BOOTBLOCK && !crtm_measured) {
+   137			/* Set first: measuring the CRTM maps the bootblock file. */
+   138			crtm_measured = true;
+   139			rc = tspi_init_crtm();
+   140			if (rc) {
+=== cbfs.c cbfs_ro_type_map / verification
+src/lib/cbfs.c:173:				    const union cbfs_mdata *mdata, bool skip_verification)
+src/lib/cbfs.c:181:	if (CONFIG(CBFS_VERIFICATION) && !skip_verification) {
+src/lib/cbfs.c:184:			ERROR("'%s' does not have a file hash!\n", mdata->h.filename);
+src/lib/cbfs.c:212:		    tspi_cbfs_measurement(mdata->h.filename, be32toh(mdata->h.type), hash))
+src/lib/cbfs.c:222:				       const union cbfs_mdata *mdata, bool skip_verification)
+src/lib/cbfs.c:232:	    skip_verification && compression != CBFS_COMPRESS_NONE) {
+src/lib/cbfs.c:244:		if (cbfs_file_hash_mismatch(buffer, in_size, mdata, skip_verification))
+src/lib/cbfs.c:258:		if (!cbfs_file_hash_mismatch(map, in_size, mdata, skip_verification)) {
+src/lib/cbfs.c:275:		if (!cbfs_file_hash_mismatch(map, in_size, mdata, skip_verification)) {
+src/lib/cbfs.c:293:		if (!cbfs_file_hash_mismatch(map, in_size, mdata, skip_verification)) {
+src/lib/cbfs.c:481:		      bool skip_verification)
+src/lib/cbfs.c:504:		if (cbfs_file_hash_mismatch(mapping, size, mdata, skip_verification)) {
+src/lib/cbfs.c:523:	size = cbfs_load_and_decompress(rdev, loc, size, compression, mdata, skip_verification);
+src/lib/cbfs.c:548:void *_cbfs_alloc(const char *name, cbfs_allocator_t allocator, void *arg,
+src/lib/cbfs.c:578:void *_cbfs_unverified_area_alloc(const char *area, const char *name,
+src/include/cbfs.h:84:static inline size_t cbfs_unverified_area_load(const char *area, const char *name,
+src/include/cbfs.h:90:static inline void *cbfs_ro_type_map(const char *name, size_t *size_out, enum cbfs_type *type);
+src/include/cbfs.h:91:static inline void *cbfs_unverified_area_map(const char *area, const char *name,
+src/include/cbfs.h:102:static inline void *cbfs_unverified_area_alloc(const char *area, const char *name,
+src/include/cbfs.h:112:static inline void *cbfs_unverified_area_cbmem_alloc(const char *area, const char *name,
+src/include/cbfs.h:203:void *_cbfs_alloc(const char *name, cbfs_allocator_t allocator, void *arg,
+src/include/cbfs.h:206:void *_cbfs_unverified_area_alloc(const char *area, const char *name,
+src/include/cbfs.h:236:	return _cbfs_alloc(name, allocator, arg, size_out, false, type);
+src/include/cbfs.h:242:	return _cbfs_alloc(name, allocator, arg, size_out, true, type);
+src/include/cbfs.h:245:static inline void *cbfs_unverified_area_alloc(const char *area, const char *name,
+src/include/cbfs.h:249:	return _cbfs_unverified_area_alloc(area, name, allocator, arg, size_out, NULL);
+src/include/cbfs.h:252:static inline void *cbfs_unverified_area_type_alloc(const char *area, const char *name,
+src/include/cbfs.h:256:	return _cbfs_unverified_area_alloc(area, name, allocator, arg, size_out, type);
+src/include/cbfs.h:266:	return cbfs_ro_type_map(name, size_out, NULL);
+src/include/cbfs.h:274:static inline void *cbfs_ro_type_map(const char *name, size_t *size_out, enum cbfs_type *type)
+   160	
+   161	static inline bool cbfs_zstd_enabled(void)
+   162	{
+   163		if (fspm_env() && CONFIG(FSP_COMPRESS_FSP_M_ZSTD))
+   164			return true;
+   165		if (ENV_PAYLOAD_LOADER && CONFIG(COMPRESSED_PAYLOAD_ZSTD))
+   166			return true;
+   167		if (ENV_RAMSTAGE_LOADER && CONFIG(COMPRESS_RAMSTAGE_ZSTD))
+   168			return true;
+   169		return false;
+   170	}
+   171	
+   172	static bool cbfs_file_hash_mismatch(const void *buffer, size_t size,
+   173					    const union cbfs_mdata *mdata, bool skip_verification)
+   174	{
+   175		/* Avoid linking hash functions when verification and measurement are disabled. */
+   176		if (!CONFIG(CBFS_VERIFICATION) && !CONFIG(TPM_MEASURED_BOOT))
+   177			return false;
+   178	
+   179		const struct vb2_hash *hash = NULL;
+   180	
+   181		if (CONFIG(CBFS_VERIFICATION) && !skip_verification) {
+   182			hash = cbfs_file_hash(mdata);
+   183			if (!hash) {
+   184				ERROR("'%s' does not have a file hash!\n", mdata->h.filename);
+   185				return true;
+   186			}
+   187	
+   188			vb2_error_t rv = vb2_hash_verify(vboot_hwcrypto_allowed(), buffer, size, hash);
+   189			if (rv != VB2_SUCCESS) {
+   190				ERROR("'%s' file hash mismatch!\n", mdata->h.filename);
+   191				if (CONFIG(VBOOT_CBFS_INTEGRATION) && !vboot_recovery_mode_enabled()
+   192				    && vboot_logic_executed())
+   193					vboot_fail_and_reboot(vboot_get_context(), VB2_RECOVERY_FW_BODY,
+   194							      rv);
+   195				return true;
+   196			}
+   197		}
+   198	
+   199		if (CONFIG(TPM_MEASURED_BOOT) && !ENV_SMM) {
+   200			struct vb2_hash calculated_hash;
+=== cbfstool verification_exclude + anchor
+24:#include <commonlib/bsd/metadata_hash.h>
+184:static bool verification_exclude(enum cbfs_type type)
+203:	if (verification_exclude(param.type)) {
+223:	/* Find the metadata_hash container. If there is a "BOOTBLOCK" FMAP section, it's
+263:	struct metadata_hash_anchor *anchor = memmem(buffer_get(&buffer) + offset,
+264:			size, METADATA_HASH_ANCHOR_MAGIC, sizeof(anchor->magic));
+281:	if (!verification_exclude(param.type)) {
+344:	struct metadata_hash_anchor *anchor = buffer_get(&buffer) + mha->offset;
+346:	assert(!memcmp(anchor->magic, METADATA_HASH_ANCHOR_MAGIC,
+362:				metadata_hash_anchor_fmap_hash(anchor),
+1806:	if (verification_exclude(type))
+   320		if (!update_cbfs && !update_fmap)
+   321			return 0;
+   322	
+   323		if (update_cbfs) {
+   324			struct buffer cbfs_buf;
+   325			if (!partitioned_file_read_region(&cbfs_buf, param.image_file,
+   326							  cbfs_region))
+   327				return -1;
+   328			struct cbfs_image cbfs;
+   329			if (cbfs_image_from_buffer(&cbfs, &cbfs_buf,
+   330						   HEADER_OFFSET_UNKNOWN))
+   331				return -1;
+   332			enum cb_err err = cbfs_walk(&cbfs, NULL, NULL, &mha->cbfs_hash,
+   333						    CBFS_WALK_WRITEBACK_HASH);
+   334			if (err != CB_CBFS_NOT_FOUND) {
+   335				ERROR("Unexpected cbfs_walk() error %d\n", err);
+   336				return -1;
+   337			}
+   338		}
+   339	
+   340		struct buffer buffer;
+   341	
+   342		if (!partitioned_file_read_region(&buffer, param.image_file, mha->region))
+   343			return -1;
+   344		struct metadata_hash_anchor *anchor = buffer_get(&buffer) + mha->offset;
+   345		/* The metadata hash anchor should always still be where we left it. */
+=== docs measured boot
+Documentation/security/:
+index.md
+intel
+memory_clearing.md
+smm.md
+vboot
+
+Documentation/security/vboot:
+index.md
+list_vboot.md
+measured_boot.md
+srtm.png
+6:In most cases TPM eventlog is initialized during bootblock before TPM gets set
+9:TPM device. The behaviour is different if TPM_MEASURED_BOOT_INIT_BOOTBLOCK
+10:kconfig is set, which moves TPM initialization into bootblock.
+14:takes the first measurement, referred to as the "Core Root of Trust for
+15:Measurement" (CRTM), before control is granted to the measured entity. This
+17:trust. When the CRTM can only ever be executed once during the power life-cycle
+18:of the system, it is referred to as a "Static CRTM" (S-CRTM). Thus the trust
+19:chain constructed from the S-CRTM is referred to as the Static Root of Trust for
+25:## IBB/CRTM
+28:the next code block making it an S-CRTM for the measured boot trust chain, an
+30:said to have a "Root of Trust" (RoT) that is rooted in software.
+32:## S-CRTM Hardening
+34:both the "Root of Trust for Verification" (RTV) and "Root of Trust for
+47:Module) becoming the S-CRTM for the SRTM trust chain. Unfortunately, this was
+48:never deployed and thus relying on "Root of Trust for Verification" (RTV)
+167:PCR-2 e8f2b57c9ec5ea06d1bbd3240a753974d4c3e7c8cd305c20a8ea26eed906dc89 SHA256 [FMAP: COREBOOT CBFS: bootblock]
+186:PCR-2 091706f5fce3eb123dd9b96c15a9dcc459a694f5e5a86e7bf6064b819a8575c7 SHA256 [FMAP: FW_MAIN_B CBFS: fallback/payload]
+206:a mechanism to dynamically execute a CRTM, referred to as the "Dynamic
+207:CRTM" (D-CRTM), at any point and repeatedly during a single power life-cycle of
+208:a system. The trust chain constructed by this D-CRTM is referred to as the
+209:"Dynamic Root of Trust for Measurement" (DRTM) trust chain. On platforms with
+210:Intel TXT and AMD-V, the D-CRTM is the CPU itself, which is the reason for these
+211:capabilities being referred to as having a "Root of Trust" (RoT) rooted in
+249:* PCR-2 - Hash of Root of Trust for Measurement which includes all stages,
+259:* PCR-2 - Hash of Root of Trust for Measurement which includes all stages,

@@ -1,0 +1,269 @@
+audit-verify design docs and source excerpts, collected 2026-12-15T10:23:07Z
+
+## coreboot b141b70b0241898f48306e81d528d8ced488665e Tue Dec 15 03:29:56 2026 +0000
+config CBFS_VERIFICATION
+	bool "Enable CBFS verification"
+	select VBOOT_LIB
+	help
+	  Say yes here to enable code that cryptographically verifies each CBFS
+	  file as it gets loaded by chaining it to a trust anchor that is
+	  embedded in the bootblock. This only makes sense if you use some
+	  out-of-band mechanism to guarantee the integrity of the bootblock
+	  itself, such as Intel Boot Guard or flash write-protection.
+
+	  If a CBFS image was created with this option enabled, cbfstool will
+	  automatically update the hash embedded in the bootblock whenever it
+	  modifies the CBFS.
+				return rc;
+		}
+	} else if (CONFIG(BOOTBLOCK_IN_CBFS)) {
+		/* Mapping measures the file. We know we can safely map here because
+		   bootblock-as-a-file is only used on x86, where we don't need cache to map. */
+		enum cbfs_type type = CBFS_TYPE_BOOTBLOCK;
+		void *mapping = NULL;
+
+		if (CONFIG(INTEL_TOP_SWAP_SEPARATE_REGIONS)) {
+			/*
+			 * Whether Top Swap is active or not, FMAP always refers to the same
+			 * memory ranges but the contents of BOOTBLOCK and BOOTBLOCK_B are swapped.
+			 * Hence always using BOOTBLOCK region to access the active bootblock.
+			 */
+			mapping = cbfs_unverified_area_type_alloc("BOOTBLOCK", "bootblock",
+								  NULL, NULL, NULL, &type);
+		} else {
+			mapping = cbfs_ro_type_map("bootblock", NULL, &type);
+		}
+
+		if (!mapping) {
+			printk(BIOS_INFO,
+			       "TSPI: Couldn't measure bootblock into CRTM!\n");
+			return TPM_CB_FAIL;
+		}
+		cbfs_unmap(mapping);
+	} else {
+		/* Since none of the above conditions are met let the SOC code measure the
+		 * bootblock. This accomplishes for cases where the bootblock is treated
+		 * in a special way (e.g. part of IFWI or located in a different CBFS). */
+		if (tspi_soc_measure_bootblock(CONFIG_PCR_SRTM)) {
+			printk(BIOS_INFO,
+			       "TSPI: Couldn't measure bootblock into CRTM on SoC level!\n");
+			return TPM_CB_FAIL;
+		}
+	}
+static bool verification_exclude(enum cbfs_type type)
+{
+	switch (type) {
+	case CBFS_TYPE_BOOTBLOCK:
+	case CBFS_TYPE_CBFSHEADER:
+	case CBFS_TYPE_INTEL_FIT:
+	case CBFS_TYPE_AMDFW:
+		return true;
+	default:
+		return false;
+	}
+}
+
+
+## coreboot CL 89691 (the only change to the bootblock lookup in crtm.c)
+status=MERGED submitted=2025-12-20 17:39:43
+CBFS verification: support Top Swap redundancy
+
+Separating the bootblock into two copies (in BOOTBLOCK and TOPSWAP fmap
+regions) breaks the CBFS verification as TSPI CRTM knows nothing about
+the new regions and looks for bootblock in a hard-coded COREBOOT fmap
+region.
+
+Introduce and use cbfs_unverified_area_type_alloc() which is an
+extension of cbfs_unverified_area_alloc(), very similar to how
+cbfs_ro_type_map() is an extension of cbfs_ro_map().  This allows to
+specify a region of the bootblock file and skip verification because
+bootblock serves as a container of hashes and is not verified itself.
+
+The branching is done on the state of RTC BUC to always use the current
+bootblock.  Somewhat confusingly, the measurement always uses BOOTBLOCK
+region because with active Top Swap that's the way to access a
+memory-mapped TOPSWAP region.
+
+Makefile.mk now verifies both COREBOOT and COREBOOT_TS regions.
+cbfstool needed a few updates as well:
+ - recognize both "BOOTBLOCK" and "TOPSWAP" regions
+ - recognize both "COREBOOT" and "COREBOOT_TS" regions
+ - reset metadata cache before processing each region as cache may now
+   be invalid
+
+SMM doesn't link with vboot functions, so cbfs_file_hash_mismatch() has
+to skip verification in SMM due to the use of CMOS options backend.
+
+This is a part of the bootblock redundancy feature proposed
+on the mailing list:
+https://mail.coreboot.org/archives/list/coreboot@coreboot.org/thread/C6JN2PB7K7D67EG7OIKB6BBERZU5YV35/
+
+Tested by successfully booting into Protectli VP6670 with Top Swap and
+CBFS Verification features enabled and Top Swap state being toggled.
+
+Change-Id: Ia75e714ae84d8c0ae09b27495e3056313b109999
+Signed-off-by: Filip Gołaś <filip.golas@3mdeb.com>
+Signed-off-by: Sergii Dmytruk <sergii.dmytruk@3mdeb.com>
+Reviewed-on: https://review.coreboot.org/c/coreboot/+/89691
+Reviewed-by: Michał Kopeć <michal.kopec@3mdeb.com>
+Reviewed-by: Filip Lewiński <filip.lewinski@3mdeb.com>
+Tested-by: build bot (Jenkins) <no-reply@coreboot.org>
+
+
+## SeaBIOS 28aa46349b97ef0ebf742ae4fb9f9fad03578670 Thu Oct 22 12:36:42 2026 -0400
+statement blocks), however patches in the QEMU style are acceptable.
+
+As with QEMU, commits must contain a "Signed-off-by" line using your
+real name (sorry, no pseudonyms or anonymous contributions) and a
+current email address. It indicates agreement with the terms of the
+[developer certificate of origin](developer-certificate-of-origin).
+947:boot_cbfs(struct cbfs_file *file)
+948-{
+949-    if (!CONFIG_COREBOOT_FLASH)
+950-        return;
+951-    printf("Booting from CBFS...\n");
+952-    cbfs_run_payload(file);
+953-}
+954-
+            printf("Boot failed: not a bootable disk\n\n");
+            return;
+        }
+    }
+
+    tpm_add_bcv(bootdrv, MAKE_FLATPTR(bootseg, 0), 512);
+
+
+    u8 bootdrv = CDEmu.emulated_drive;
+    u16 bootseg = CDEmu.load_segment;
+
+    tpm_add_cdrom(bootdrv, MAKE_FLATPTR(bootseg, 0), 512);
+
+cbfs_run_payload(struct cbfs_file *fhdr)
+{
+    if (!CONFIG_COREBOOT_FLASH || !fhdr)
+        return;
+    dprintf(1, "Run %s\n", fhdr->filename);
+    struct cbfs_payload *pay = (void*)fhdr + be32_to_cpu(fhdr->offset);
+    struct cbfs_payload_segment *seg = pay->segments;
+    for (;;) {
+        void *src = (void*)pay + be32_to_cpu(seg->offset);
+        void *dest = (void*)(u32)be64_to_cpu(seg->load_addr);
+        u32 src_len = be32_to_cpu(seg->len);
+        u32 dest_len = be32_to_cpu(seg->mem_len);
+        switch (seg->type) {
+        case PAYLOAD_SEGMENT_BSS:
+            dprintf(3, "BSS segment %d@%p\n", dest_len, dest);
+            memset(dest, 0, dest_len);
+            break;
+        case PAYLOAD_SEGMENT_ENTRY: {
+            dprintf(1, "Calling addr %p\n", dest);
+            void (*func)(void) = dest;
+            func();
+            return;
+        }
+    }
+    if (newrom != rom)
+        memmove(newrom, rom, rom->size * 512);
+
+    tpm_option_rom(newrom, rom->size * 512);
+
+    if (isvga || get_pnp_rom(newrom))
+        // Only init vga and PnP roms here.
+        callrom(newrom, bdf);
+
+ * Add measurement to the log about an option rom
+ */
+void
+tpm_option_rom(const void *addr, u32 len)
+{
+    if (!tpm_is_working())
+        return;
+
+    struct pcctes_romex pcctes = {
+        .eventid = 7,
+        .eventdatasize = sizeof(u16) + sizeof(u16) + SHA1_BUFSIZE,
+    };
+    sha1((const u8 *)addr, len, pcctes.digest);
+    tpm_add_measurement_to_log(2,
+                               EV_EVENT_TAG,
+                               (const char *)&pcctes, sizeof(pcctes),
+                               (u8 *)&pcctes, sizeof(pcctes));
+}
+
+void
+tpm_add_bcv(u32 bootdrv, const u8 *addr, u32 length)
+{
+    if (!tpm_is_working())
+        return;
+
+    if (length < 0x200)
+        return;
+
+    const char *string = "Booting BCV device 00h (Floppy)";
+    if (bootdrv == 0x80)
+        string = "Booting BCV device 80h (HDD)";
+    tpm_add_action(4, string);
+
+    /* specs: see section 'Hard Disk Device or Hard Disk-Like Devices' */
+    /* equivalent to: dd if=/dev/hda ibs=1 count=440 | sha1sum */
+    string = "MBR";
+    tpm_add_measurement_to_log(4, EV_IPL,
+                               string, strlen(string),
+                               addr, 0x1b8);
+
+    /* equivalent to: dd if=/dev/hda ibs=1 count=72 skip=440 | sha1sum */
+    string = "MBR PARTITION_TABLE";
+    tpm_add_measurement_to_log(5, EV_IPL_PARTITION_DATA,
+                               string, strlen(string),
+                               addr + 0x1b8, 0x48);
+}
+
+void
+tpm_add_cdrom(u32 bootdrv, const u8 *addr, u32 length)
+{
+
+## Qubes Anti Evil Maid (qubes-antievilmaid clone on lab-host)
+c085d776c499618cffbb4de062a43c39dd85920d Wed Aug 21 03:20:58 2024 +0200
+# List of PCRs -- but note that Qubes DOESN'T USE TrustedGRUB:
+#
+#   0-3: (SRTM) BIOS, option ROMs, platform config
+#     4: (SRTM) MBR
+#   5-7: (SRTM) OEM specific, probably safe to skip
+#   8,9: (SRTM) TrustedGRUB1 stage2
+#    12: (SRTM) Xen/kernel params passed by TrustedGRUB1
+#    13:        LUKS header(s)
+#    14: (SRTM) Xen/kernel/initrd loaded by TrustedGRUB1
+# 17-19: (DRTM) TBoot
+#
+# SRTM =  Static Root of Trust Measurement
+# DRTM = Dynamic Root of Trust Measurement (Intel TXT)
+
+# shellcheck disable=SC2034
+SEAL="--pcr 13 --pcr 17 --pcr 18 --pcr 19"
+Intro
+======
+
+Anti Evil Maid is an implementation of a TPM-based dynamic (Intel TXT) trusted
+boot for dracut/initramfs-based OSes (Fedora, Qubes, etc.) with a primary goal
+to prevent Evil Maid attacks.
+  You can check whether your platform includes STM:
+
+    `sudo txt-stat | grep -iA 1 stm`
+
+  Seeing "stm: 0" and "stm_hash" being all zeros means you DO NOT have
+  STM. Either way, BIOS is now part of your Trusted Computing Base (TCB)
+  and you need to prevent attackers with physical access from modifying
+  it. Good luck.
+
+  Some hints: connect the write protect pin on BIOS flash chip to ground
+  (prevents attacker from booting their own software which would bypass
+  BIOS protections and overwrite it) and make sure physically accessing
+  the chip will be tamper-evident by eg. covering the screws holding
+
+4) Reboot the system, choose one of the entries called "AEM Qubes". This will
+attempt to perform a "measured launch" using tboot and the SINIT module you
+downloaded, which records the Xen, kernel, and initrd versions used in PCRs
+17-19 of the TPM for use in sealing and unsealing your secret. If the measured
+launch fails for any reason, tboot will fall back to a normal boot and AEM
+will not function.
+

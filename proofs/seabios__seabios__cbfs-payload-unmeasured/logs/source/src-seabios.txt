@@ -1,0 +1,75 @@
+=== seabios cbfs_run_payload
+src/fw/coreboot.c:503:cbfs_run_payload(struct cbfs_file *fhdr)
+src/util.h:111:void cbfs_run_payload(struct cbfs_file *file);
+src/boot.c:952:    cbfs_run_payload(file);
+   503	cbfs_run_payload(struct cbfs_file *fhdr)
+   504	{
+   505	    if (!CONFIG_COREBOOT_FLASH || !fhdr)
+   506	        return;
+   507	    dprintf(1, "Run %s\n", fhdr->filename);
+   508	    struct cbfs_payload *pay = (void*)fhdr + be32_to_cpu(fhdr->offset);
+   509	    struct cbfs_payload_segment *seg = pay->segments;
+   510	    for (;;) {
+   511	        void *src = (void*)pay + be32_to_cpu(seg->offset);
+   512	        void *dest = (void*)(u32)be64_to_cpu(seg->load_addr);
+   513	        u32 src_len = be32_to_cpu(seg->len);
+   514	        u32 dest_len = be32_to_cpu(seg->mem_len);
+   515	        switch (seg->type) {
+   516	        case PAYLOAD_SEGMENT_BSS:
+   517	            dprintf(3, "BSS segment %d@%p\n", dest_len, dest);
+   518	            memset(dest, 0, dest_len);
+   519	            break;
+   520	        case PAYLOAD_SEGMENT_ENTRY: {
+   521	            dprintf(1, "Calling addr %p\n", dest);
+   522	            void (*func)(void) = dest;
+   523	            func();
+   524	            return;
+   525	        }
+=== boot.c boot_cbfs + tpm calls
+23:#include "tcgbios.h" // tpm_*
+519:#define IPL_TYPE_CBFS        0x20
+619:boot_add_cbfs(void *data, const char *desc, int prio)
+621:    bootentry_add(IPL_TYPE_CBFS, defPrio(prio, DEFAULT_PRIO), (u32)data, desc);
+704:    if (show_boot_menu == 2 && !tpm_can_show_menu()
+747:    if (tpm_can_show_menu()) {
+765:        if (tpm_can_show_menu() && key_ascii == 't') {
+767:            tpm_menu();
+910:    tpm_add_bcv(bootdrv, MAKE_FLATPTR(bootseg, 0), 512);
+936:    tpm_add_cdrom(bootdrv, MAKE_FLATPTR(bootseg, 0), 512);
+947:boot_cbfs(struct cbfs_file *file)
+952:    cbfs_run_payload(file);
+1009:    case IPL_TYPE_CBFS:
+1010:        boot_cbfs((void*)ie->vector);
+=== optionroms callrom tpm
+35:__callrom(struct rom_header *rom, u16 offset, u16 bdf)
+56:callrom(struct rom_header *rom, u16 bdf)
+58:    __callrom(rom, OPTION_ROM_INITVECTOR, bdf);
+65:    __callrom(MAKE_FLATPTR(seg, 0), ip, 0);
+138:    tpm_option_rom(newrom, rom->size * 512);
+142:        callrom(newrom, bdf);
+194:        file = romfile_findprefix(prefix, file);
+335:    struct romfile_s *file = romfile_find(fname);
+385:    run_file_roms("genroms/", 0, sources);
+483:    run_file_roms("vgaroms/", 1, NULL);
+498:    callrom(VgaROM, 0);
+=== tcgbios exported measure funcs
+67:tpm_tcpa_probe(void)
+112:tpm_log_event(struct tpm_log_header *entry, int digest_len
+456:tpm_build_digest(struct tpm_log_entry *le, const u8 *hashdata, u32 hashdata_len
+476:tpm_simple_cmd(u8 locty, u32 ordinal
+824:tpm_extend(struct tpm_log_entry *le, int digest_len)
+965:tpm_is_working(void)
+971:tpm_set_failure(void)
+1006:tpm_add_measurement_to_log(u32 pcrindex, u32 event_type,
+1031:tpm_add_action(u32 pcrIndex, const char *string)
+1042:tpm_add_event_separators(void)
+1055:tpm_smbios_measure(void)
+1195:tpm_startup(void)
+1207:tpm_setup(void)
+1265:tpm_prepboot(void)
+1289:tpm_option_rom(const void *addr, u32 len)
+1306:tpm_add_bcv(u32 bootdrv, const u8 *addr, u32 length)
+1334:tpm_add_cdrom(u32 bootdrv, const u8 *addr, u32 length)
+1349:tpm_add_cdrom_catalog(const u8 *addr, u32 length)
+2292:tpm_menu(void)
+2312:tpm_can_show_menu(void)
