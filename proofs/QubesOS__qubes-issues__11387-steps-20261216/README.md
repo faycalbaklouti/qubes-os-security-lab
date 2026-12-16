@@ -16,3 +16,18 @@ Files: [steps.sh](steps.sh) and [run-stock.log](run-stock.log) for the stock che
 Models used: verification run and this page by Claude Opus 5.5.
 
 Written with AI assistance: an AI agent ran the steps and wrote this page, and no step was checked by hand.
+
+<!-- models: QubesOS/qubes-issues#11387 -->
+## Models used for each step of QubesOS/qubes-issues#11387
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (audit session 'Carbon audit stubdom-legacy+wayland+gentoo+pkgs', 11 Dec, DEEP-ATTRIB) |
+| verification | Claude Opus 5.5 (proof folder 11387, QI-fix, 12 Dec); Claude Opus 5.5 (re-run of the issue's steps with stock b166e17 and PR #41 head e122cb9, 16 Dec, this lane) |
+| proof page | Claude Opus 5.5 (proofs/QubesOS__qubes-issues__11387-steps-20261216, 16 Dec, this lane) |
+| review | Claude Opus 5.5 (judge JQ7-QIfix, 12 Dec); GPT 6.3 Astra (council rounds 1-2 of the 16 Dec rework, cut and reader); GPT 6.3 Astra (16 Dec hold: plan round 1); Claude Opus 5.5 (pre-judge, 16 Dec) |
+| text | Gemini 4 Neon (original body, 11 Dec, DEEP-ATTRIB); Claude Opus 5.5 (edits by TR-issues, CL-qi and JQ7-QIfix, 12 Dec); Claude Opus 5.5 (body by prose_writer.py in a clean context, 16 Dec; plan, council answers, restorations and the 16 Dec hold changes by Claude Opus 5.5, this lane, 0 fallback messages) |
+| kind judgement | GPT 6.3 Astra with Gemini 4 Neon as refusal fallback (SEC-KIND-SWEEP-20261214, proposed sec:low); Claude Opus 5.5 (SEC-KIND-XFAM, confirmed sec:low); Claude Opus 5.5 (pre-judge priority check, 16 Dec) |
+<!-- /models: QubesOS/qubes-issues#11387 -->
