@@ -1,0 +1,103 @@
+From ae7d01ba380dbeb875eb98bd113805d6c9e95517 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 16:11:05 +0000
+Subject: [PATCH 1/2] Save firewall rules cloned from the disposable template
+
+A disposable loses the firewall rules cloned from its disposable
+template when qubesd restarts, and has the default rule instead,
+which accepts everything. The clone happens in memory before the
+disposable's directory exists, and nothing writes firewall.xml later.
+
+Save the rules once the directory exists, unless loading them from
+disk already gives the same rules. So a disposable whose template has
+the default rules still gets no firewall.xml.
+
+Fixes QubesOS/qubes-issues#11318
+---
+ qubes/vm/dispvm.py | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
+index c8a3f9d9..58d8004c 100644
+--- a/qubes/vm/dispvm.py
++++ b/qubes/vm/dispvm.py
+@@ -28,6 +28,7 @@ import subprocess
+ from typing import Optional
+ 
+ import qubes.config
++import qubes.firewall
+ import qubes.vm.appvm
+ import qubes.vm.qubesvm
+ 
+@@ -645,6 +646,15 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+         # pylint: disable=unused-argument
+         qubes.vm.appvm.domain_loaded(self)
+ 
++    @qubes.events.handler("domain-create-on-disk")
++    def on_domain_create_on_disk(self, _event, **_kwargs) -> None:
++        """
++        Save the firewall rules cloned from the disposable template, which
++        exist only in memory, unless loading from disk gives the same rules.
++        """
++        if self.firewall != qubes.firewall.Firewall(self):
++            self.firewall.save()
++
+     async def wait_operational_preload(
+         self, service: str, timeout: int | float
+     ) -> None:
+-- 
+2.43.0
+
+
+From 5f7be13f6acdcc9b04e1dd36a66f0ac1d39ebfcd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 00:55:25 +0000
+Subject: [PATCH 2/2] tests: firewall rules cloned for a disposable are saved
+
+---
+ qubes/tests/vm/dispvm.py | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/qubes/tests/vm/dispvm.py b/qubes/tests/vm/dispvm.py
+index d3d1b0c0..92c44703 100644
+--- a/qubes/tests/vm/dispvm.py
++++ b/qubes/tests/vm/dispvm.py
+@@ -20,12 +20,14 @@
+ 
+ # pylint: disable=protected-access
+ 
++import tempfile
+ import unittest
+ from unittest import mock
+ 
+ import asyncio
+ 
+ import qubes.events
++import qubes.firewall
+ import qubes.vm.dispvm
+ import qubes.vm.appvm
+ import qubes.vm.templatevm
+@@ -1141,6 +1143,20 @@ class TC_00_DispVM(qubes.tests.QubesTestCase):
+         self.assertNotIn("private-changes", dispvm.volumes)
+         self.assertFalse(dispvm.volumes["root"].rw)
+ 
++    def test_034_inherited_firewall_saved(self):
++        """Rules of the disposable template are still there after a reload"""
++        self.appvm.template_for_dispvms = True
++        with tempfile.TemporaryDirectory() as base_dir, mock.patch(
++            "qubes.config.qubes_base_dir", base_dir
++        ):
++            self.appvm.firewall.rules = [
++                qubes.firewall.Rule(None, action="drop")
++            ]
++            dispvm = self._create_dispvm()
++            self.assertEqual(
++                qubes.firewall.Firewall(dispvm).rules, self.appvm.firewall.rules
++            )
++
+     @mock.patch("os.symlink")
+     @mock.patch("os.makedirs")
+     def test_024_is_preload_outdated(self, _mock_makedirs, _mock_symlink):
+-- 
+2.43.0
+

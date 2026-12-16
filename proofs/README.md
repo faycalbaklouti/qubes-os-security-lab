@@ -397,3 +397,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-core-admin#1042 | qubes-core-admin#1042: the fix and its tests as two commits, tested one by one | see README | [README.md](QubesOS__qubes-core-admin__1042-commits/README.md) |
 | QubesOS/qubes-core-admin#997 | qubes-core-admin#997: the default deny for qubes.ConnectUDP, checked with the repository's CI commands | see README | [README.md](QubesOS__qubes-core-admin__997-commits/README.md) |
 | QubesOS/qubes-core-admin#999 | qubes-core-admin#999: the three commits, tested one by one | see README | [README.md](QubesOS__qubes-core-admin__999-commits/README.md) |
+| QubesOS/qubes-core-admin#1000 | QubesOS/qubes-core-admin#1000: a disposable keeps the firewall rules of its disposable template after a qubesd restart | see README | [README.md](QubesOS__qubes-core-admin__1000-r3/README.md) |
