@@ -1,0 +1,138 @@
+diff --git a/qui/devices/actionable_widgets.py b/qui/devices/actionable_widgets.py
+index e074136..61a39bc 100644
+--- a/qui/devices/actionable_widgets.py
++++ b/qui/devices/actionable_widgets.py
+@@ -283,7 +283,10 @@ class DetachWithWidget(ActionableWidget, SimpleActionWidget):
+ 
+     def __init__(self, vm: backend.VM, device: backend.Device, variant: str = "dark"):
+         second_device_names = ", ".join(
+-            [dev.name for dev in device.devices_to_attach_with_me]
++            [
++                GLib.markup_escape_text(dev.name)
++                for dev in device.devices_to_attach_with_me
++            ]
+         )
+         super().__init__(
+             "detach",
+@@ -531,7 +534,7 @@ class DeviceHeaderWidget(Gtk.Box, ActionableWidget):
+         a button to rename the device."""
+         super().__init__(orientation=Gtk.Orientation.VERTICAL)
+         self.device_label = Gtk.Label()
+-        self.device_label.set_markup(device.name)
++        self.device_label.set_markup(GLib.markup_escape_text(device.name))
+         self.device_label.get_style_context().add_class("device_name")
+         self.device_label.set_xalign(Gtk.Align.CENTER)
+         self.device_label.set_halign(Gtk.Align.CENTER)
+@@ -546,7 +549,9 @@ class DeviceHeaderWidget(Gtk.Box, ActionableWidget):
+             parent_label = Gtk.Label()
+             parent_label.set_halign(Gtk.Align.CENTER)
+             parent_label.set_markup(
+-                "This device is a child of <b>" + str(device.parent) + "</b>"
++                "This device is a child of <b>"
++                + GLib.markup_escape_text(str(device.parent))
++                + "</b>"
+             )
+             self.add(parent_label)
+ 
+@@ -597,7 +602,7 @@ class MainDeviceWidget(ActionableWidget, Gtk.Grid):
+ 
+         self.device_label = Gtk.Label(xalign=0)
+ 
+-        label_markup = device.name
++        label_markup = GLib.markup_escape_text(device.name)
+         if (
+             device.connection_timestamp
+             and int(time.monotonic() - device.connection_timestamp) < 120
+diff --git a/qui/devices/device_widget.py b/qui/devices/device_widget.py
+index 9e00bbf..f4a1f64 100644
+--- a/qui/devices/device_widget.py
++++ b/qui/devices/device_widget.py
+@@ -861,7 +861,7 @@ class DevicesTray(Gtk.Application):
+         self, title, message, priority, error=False, notification_id=None
+     ):
+         notification = Gio.Notification.new(title)
+-        notification.set_body(message)
++        notification.set_body(GLib.markup_escape_text(message))
+         notification.set_priority(priority)
+         if error:
+             notification.set_icon(Gio.ThemedIcon.new("dialog-error"))
+diff --git a/qui/tests/test_device_input_warning.py b/qui/tests/test_device_input_warning.py
+index e831393..b4f5772 100644
+--- a/qui/tests/test_device_input_warning.py
++++ b/qui/tests/test_device_input_warning.py
+@@ -1,5 +1,6 @@
+-"""Devices widget menu tests: input-only device warning, empty sections."""
++"""Devices widget menu tests: input-only warning, empty sections, device names."""
+ 
++import time
+ from unittest import mock
+ 
+ import pytest
+@@ -29,11 +30,11 @@ def make_vm(name):
+     return backend.VM(make_qube(name))
+ 
+ 
+-def make_device(interfaces):
++def make_device(interfaces, description="Test device"):
+     dev = mock.MagicMock()
+     dev.interfaces = [DeviceInterface(i) for i in interfaces]
+     dev.devclass = "usb"
+-    dev.description = "Test device"
++    dev.description = description
+     dev.port = "sys-usb:2-1"
+     dev.port_id = "2-1"
+     dev.device_id = "0000:0000::" + "".join(interfaces)
+@@ -138,3 +139,24 @@ def test_filled_sections_have_no_note():
+     )
+ 
+     assert not empty_notes(menu)
++
++
++def test_device_names_are_shown_as_text():
++    """Names that a qube sets are shown as text, not parsed as markup."""
++    name = '<b>FAKE</b> & "USB"'
++    parent = "<i>hub</i> & port"
++    companion = "<u>cam</u>"
++    device = make_device([MOUSE], name)
++    device.parent = parent
++    device.devices_to_attach_with_me = [make_device([AUDIO], companion)]
++    device.connection_timestamp = time.monotonic()
++
++    main = actionable_widgets.MainDeviceWidget(device)
++    assert main.device_label.get_text() == f"{name} NEW"
++    header = actionable_widgets.DeviceHeaderWidget(device)
++    assert header.device_label.get_text() == name
++    assert f"This device is a child of {parent}" in [
++        w.get_text() for w in header.get_children() if hasattr(w, "get_text")
++    ]
++    detach = actionable_widgets.DetachWithWidget(make_vm("work"), device)
++    assert detach.text_label.get_text() == f"Detach from work with {companion}"
+diff --git a/qui/tests/test_device_widget.py b/qui/tests/test_device_widget.py
+index a98bc00..1defc00 100644
+--- a/qui/tests/test_device_widget.py
++++ b/qui/tests/test_device_widget.py
+@@ -1,4 +1,4 @@
+-"""Devices widget tests for the "microphone not attached" notification."""
++"""Devices widget tests for its notifications."""
+ 
+ # pylint: disable=redefined-outer-name
+ 
+@@ -111,3 +111,18 @@ def test_attach_mic_no_mic(tray):
+     tray.qapp.domains = mock.MagicMock()
+     DevicesTray.do_attach_mic(tray, None, GLib.Variant.new_string("work"))
+     tray.qapp.domains.__getitem__.assert_not_called()
++
++
++def test_emit_notification_escapes_body(tray):
++    """The widget escapes tags and ampersands in the notification body."""
++    with mock.patch.object(Gio.Notification, "set_body") as set_body:
++        DevicesTray.emit_notification(
++            tray,
++            "Device available",
++            "Device <b>x</b> & y is available.",
++            Gio.NotificationPriority.NORMAL,
++        )
++    set_body.assert_called_once_with(
++        "Device &lt;b&gt;x&lt;/b&gt; &amp; y is available."
++    )
++    tray.send_notification.assert_called_once()

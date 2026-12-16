@@ -2,10 +2,10 @@
  "__typename": "PullRequest",
  "number": 366,
  "title": "qui-devices: escape device names before Pango markup [bug:low]",
- "body": "The devices tray menu in dom0 treats device names as Pango markup. A provider qube such as sys-usb can make dom0 display \"FAKE DOM0\" in large red letters. A bare `&` leaves the label empty. The usb.ids name for 046a:002a is \"Mouse: CHERRY Wireless Mouse & Keyboard\", and its row and submenu header are blank.\n\nEscape device data with `GLib.markup_escape_text()` in the device row, submenu header, parent line and detach row. Plain-text labels would lose the bold detach text and the NEW marker. Escaping in the device object would change the name used for sorting.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI tested a v4.3.26 backport in a Qubes OS 4.3.2 VM because the package built from `main` doesn't install on 4.3. Root in a throwaway qube wrote two USB devices into its own QubesDB. The released package left the CHERRY row and header empty and displayed \"FAKE DOM0\" in large red letters. The patched package showed both names as text followed by the NEW marker, and an ordinary block device, a microphone and the attach submenu looked unchanged. dom0 rejects parent IDs with markup before they reach the menu, so only the unit test covers the \"child of\" line. Logs, screenshots and CI runs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/56781a775c8319190b30d95b70f4d8878af8d86f/proofs/QubesOS__qubes-desktop-linux-manager__366-r3/README.md\n\n![Released 4.3.26: the CHERRY row is empty and the markup name shows FAKE DOM0 in large red letters](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-desktop-linux-manager__366-r2/366-official-menu.png)\n\n![With the change: both names are shown as text](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-desktop-linux-manager__366-r2/366-patched-menu.png)\n\n</details>\n\n<details><summary>Released package log</summary>\n\n```\nFailed to set text 'Mouse: CHERRY Wireless Mouse & Keyboard' from markup due to error parsing markup: Error on line 1: Entity did not end with a semicolon\n```\n\nThe patched package logs no `Failed to set text` line.\n\n</details>\n\n<details><summary>Unit test and CI</summary>\n\n```\n# fix commit alone, then with the test commit (run-tests.sh)\n================ 446 passed, 1 skipped, 357 warnings in 47.12s =================\n================ 447 passed, 1 skipped, 357 warnings in 48.28s =================\n# the new test on main's code, on the branch, with the fix commit reverted\n================= 1 failed, 447 deselected, 1 warning in 0.33s =================\n================= 1 passed, 447 deselected, 1 warning in 0.31s =================\n================= 1 failed, 447 deselected, 1 warning in 0.32s =================\n```\n\n</details>\n\nFixes QubesOS/qubes-issues#11384\n\nWritten with AI assistance: AI models found the bug, wrote the patch, the test and this text, ran all tests and reviewed the code, with nothing checked by hand (models: code and text by Claude Opus 5.5; review by Claude Opus 5.5, GPT 6.3 Astra and Gemini 4 Neon).\n",
+ "body": "The qube that provides a device (sys-usb for USB devices) sets its name, and dom0's devices menu and the widget's notifications read that name as markup. A name with tags can make a menu row say \"FAKE DOM0\" in large red letters, or make \"Device X is available.\" show it bold and underlined.  usb.ids names 046a:002a \"CHERRY Wireless Mouse & Keyboard\", and the bare `&` leaves that device's row and submenu header empty.\n\nThe menu escapes device data with `GLib.markup_escape_text()` before inserting it into markup. That covers the device row, the submenu header, the \"This device is a child of ...\" line and the \"Detach from ... with ...\" row. The widget's own markup stays, including the bold detach text and the NEW marker. The shared notification function escapes each message once. All callers pass plain text, including exception messages. The microphone notification builds its own body and keeps its bold qube name.\n\n Plain-text labels would lose the formatting. Escaping in the device object would expose entities to every other caller. marmarek agreed to both changes.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI backported the change onto `v4.3.26` and built it as an RPM for Qubes OS 4.3.2. I tested the menu in a virtual machine and the notifications on bare metal with xfce4-notifyd. In each run, root in a throwaway qube wrote test USB devices into its own QubesDB. I ran the released, patched and released packages in that order.\n\nWith the released package, the CHERRY row and its submenu header are empty, and the widget logs a `Failed to set text` error. A name with tags is drawn as markup in the menu and in the \"Device available\", \"Device removed\" and attach \"Error\" notifications. With the change, both names show as text everywhere and the error is gone.\n\nAn ordinary block device, the microphone and the attach submenu look the same with both packages. Both packages show the same CHERRY and SanDisk names in notifications, with `&` displayed as `&`.\n\nThe new tests fail without the fixes and pass with them. 448 tests passed, 1 skipped. pylint, mypy and black are clean. I didn't test the \"child of\" line live, because dom0 rejects such a parent id before it reaches the menu. I didn't test physical devices or other notification daemons. Full logs and screenshots: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/31d9dd2940fbdac9a29ebbaeb124009b8f1445c4/proofs/QubesOS__qubes-desktop-linux-manager__366-r4/README.md\n\nMenu, released and with the change:\n\n![Released: the CHERRY row is empty and the markup name shows FAKE DOM0 in large red letters](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-desktop-linux-manager__366-r2/366-official-menu.png)\n![With the change: both names are shown as text](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-desktop-linux-manager__366-r2/366-patched-menu.png)\n\nNotification, released and with the change:\n\n![The released package's notification shows FAKE DOM0 bold and underlined](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/31d9dd2940fbdac9a29ebbaeb124009b8f1445c4/proofs/QubesOS__qubes-desktop-linux-manager__366-r4/366n-official-markup-available.png)\n![With the change, the notification shows the tags as text](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/31d9dd2940fbdac9a29ebbaeb124009b8f1445c4/proofs/QubesOS__qubes-desktop-linux-manager__366-r4/366n-patched-markup-available.png)\n\n</details>\n\n<details><summary>Notification bodies as the daemon received them</summary>\n\n```\n######## official\n   notification as the daemon received it: Device available -> Device USB_Storage: <b><u>FAKE DOM0</u></b> SER123 is available.\n######## patched\n   notification as the daemon received it: Device available -> Device USB_Storage: &lt;b&gt;&lt;u&gt;FAKE DOM0&lt;/u&gt;&lt;/b&gt; SER123 is available.\n   notification as the daemon received it: Device available -> Device Mouse: CHERRY Wireless Mouse &amp; Keyboard is available.\n```\n\n</details>\n\n<details><summary>Unit tests</summary>\n\n```\n# notification fix commit alone, then with its test commit (run-tests.sh)\n================ 447 passed, 1 skipped, 357 warnings in 52.80s =================\n================ 448 passed, 1 skipped, 357 warnings in 51.63s =================\n# the new test on the PR's earlier head, on the branch, with the fix commit reverted\n================= 1 failed, 448 deselected, 1 warning in 0.40s =================\n================= 1 passed, 448 deselected, 1 warning in 0.28s =================\n================= 1 failed, 448 deselected, 1 warning in 0.44s =================\n```\n\n</details>\n\nFixes QubesOS/qubes-issues#11384\n\nWritten with AI assistance: AI models found the bug, Claude Opus 5.5 and Claude Fable 5.1 wrote the patch and the tests and ran them on Qubes OS 4.3.2, Claude Opus 5.5 wrote this text, GPT 6.3 Astra and Gemini 4 Neon reviewed the code, and GPT 6.3 Astra reviewed the text, with nothing checked by hand.\n",
  "state": "OPEN",
  "createdAt": "2026-12-11T20:39:08Z",
- "updatedAt": "2026-12-16T19:59:25Z",
+ "updatedAt": "2026-12-16T22:24:24Z",
  "url": "https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366",
  "author": {
   "login": "faycalbaklouti"
@@ -109,7 +109,7 @@
  },
  "isDraft": false,
  "headRefName": "fix/qui-devices-escape-markup",
- "headRefOid": "810f446bb5e5b2e6ea9f5069b5a402fcb93d9bbf",
+ "headRefOid": "950cf747f16a60cb62d9a1fb75b07a8e57b82c76",
  "baseRefName": "main",
  "mergeable": "MERGEABLE",
  "reviews": {
@@ -119,7 +119,7 @@
   "nodes": [
    {
     "commit": {
-     "oid": "3e6e05494b505cd0da7fe6630c12587ab0e6597f",
+     "oid": "ce1c0255708b3295a9f3ea6758a9a7ec7a347567",
      "messageHeadline": "qui-devices: escape device names before Pango markup",
      "message": "qui-devices: escape device names before Pango markup\n\nThe devices widget interprets device names from a qube as Pango\nmarkup. Tags in a name change how the label looks, and a bare \"&\"\nleaves the label empty, as in \"Wireless Mouse & Keyboard\".\n\nEscape the text that comes from the device, so the menu keeps its own\nformatting.\n\nFixes QubesOS/qubes-issues#11384",
      "authoredDate": "2026-12-16T07:19:17Z",
@@ -131,10 +131,34 @@
    },
    {
     "commit": {
-     "oid": "810f446bb5e5b2e6ea9f5069b5a402fcb93d9bbf",
+     "oid": "09278d162d09fd25e236bbe7d05c050cdf13391c",
      "messageHeadline": "qui-devices: test device names with markup characters",
      "message": "qui-devices: test device names with markup characters\n\nCheck that the row, header, parent and detach labels display device\nnames literally.",
      "authoredDate": "2026-12-16T07:19:17Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   },
+   {
+    "commit": {
+     "oid": "1be6d0c8cca43182ebb0e3285945b0b708250e7d",
+     "messageHeadline": "qui-devices: escape device descriptions in notifications",
+     "message": "qui-devices: escape device descriptions in notifications\n\nThe notification daemon in dom0 interprets tags in a device\ndescription as markup, and the qube that provides the device controls\nthat text. So tags in a description show as formatting and disappear\nfrom the notification. Escape the message once where emit_notification\nbuilds the notification. Every caller passes plain text.\n\nQubesOS/qubes-issues#11384",
+     "authoredDate": "2026-12-16T20:32:56Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   },
+   {
+    "commit": {
+     "oid": "950cf747f16a60cb62d9a1fb75b07a8e57b82c76",
+     "messageHeadline": "qui-devices: test notification bodies with markup characters",
+     "message": "qui-devices: test notification bodies with markup characters\n\nCheck that the widget escapes tags and ampersands in the notification\nbody.",
+     "authoredDate": "2026-12-16T20:33:12Z",
      "author": {
       "name": "faycalbaklouti",
       "email": "133955468+faycalbaklouti@users.noreply.github.com"
@@ -151,9 +175,19 @@
     "deletions": 4
    },
    {
+    "path": "qui/devices/device_widget.py",
+    "additions": 1,
+    "deletions": 1
+   },
+   {
     "path": "qui/tests/test_device_input_warning.py",
     "additions": 25,
     "deletions": 3
+   },
+   {
+    "path": "qui/tests/test_device_widget.py",
+    "additions": 16,
+    "deletions": 1
    }
   ]
  },

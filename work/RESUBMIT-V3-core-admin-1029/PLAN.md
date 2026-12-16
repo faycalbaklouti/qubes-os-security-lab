@@ -35,3 +35,6 @@ Build xen 4.19.6-7 (the installed version) with the patch and without it, the st
 ## Decision
 
 Option A as revised above.
+
+
+Hold fixes of 16 Dec 21:48 UTC: see PLAN-holdfix.md (plan rounds in COUNCIL/RESUBMIT-V3-core-admin-1029-holdfix-plan).

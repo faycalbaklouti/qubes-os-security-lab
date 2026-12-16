@@ -1,4 +1,6 @@
-# Round 2 (patch) responses, RESUBMIT-V3-desktop-linux-manager-366-notify (author Claude Opus 5.5)
+# Round 2 (patch) responses, RESUBMIT-V3-desktop-linux-manager-366-notify (author Claude Fable 5.1)
+
+Record correction (21:3x UTC): council.py ran with `--author anthropic/claude-opus-5-5`, but the patch, the commit messages and these answers were written by Claude Fable 5.1 (the session's transcript has `claude-fable-5-1` on every assistant message from 20:03 to 21:26 UTC). The critic, GPT 6.3 Astra, is of another family than the actual author as well.
 
 Critic: GPT 6.3 Astra, 0 blocking points, 4 non-blocking points, verdict "ready after the non-blocking changes". Its choice (A, fix and test as two appended commits, escape once in `emit_notification`) is what the series does.
 

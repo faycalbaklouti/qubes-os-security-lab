@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-16 21:49 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-16 22:02 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -33,7 +33,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `CLOSE-11414` | 2026-12-16 16:54 | yes |  | CLOSE-11414: summary |
 | `COMMENTS-20261214` | 2026-12-16 16:54 | yes |  | COMMENTS-20261214: comments by others on GitHub threads we contributed to |
 | `COMMUNITY-SEC-DRAFT` | 2026-12-16 16:54 | yes |  | COMMUNITY-SEC-DRAFT: reports of six security findings in three community projects |
-| `COUNCIL` | 2026-12-16 21:48 | no |  |  |
+| `COUNCIL` | 2026-12-16 22:00 | no |  |  |
 | `COVERAGE-GAPS-20261214` | 2026-12-16 16:54 | no |  |  |
 | `COVERAGE-GAPS-20261215` | 2026-12-16 16:54 | yes |  | COVERAGE-GAPS-20261215: summary |
 | `D-onion-grater-hsdesc` | 2026-12-16 16:54 | yes | results.json | Lane D: onion-grater cross-workstation HS_DESC observation |
@@ -463,7 +463,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `OPS-RESUBMIT-APPLY-REPLY` | 2026-12-16 16:54 | yes |  | OPS-RESUBMIT-APPLY-REPLY |
 | `P-fix-prs` | 2026-12-16 16:54 | yes | results.json | Lane P: fixes to qubes-core-admin#1016 and qubes-antievilmaid#49 |
 | `P2` | 2026-12-16 16:54 | no |  |  |
-| `PERF-855-BEN` | 2026-12-16 21:20 | yes |  | SUMMARY: PERF-855-BEN (ben-grande's request on QubesOS/qubes-core-admin#855, 16 Dec 2026) |
+| `PERF-855-BEN` | 2026-12-16 21:59 | yes |  | SUMMARY: PERF-855-BEN (ben-grande's request on QubesOS/qubes-core-admin#855, 16 Dec 2026) |
 | `PJ` | 2026-12-16 16:54 | no |  |  |
 | `POSTJUDGE-20261214-1818-1` | 2026-12-16 16:54 | yes |  | POSTJUDGE-20261214-1818-1: summary |
 | `POSTJUDGE-20261214-1914-1` | 2026-12-16 16:54 | yes |  | POSTJUDGE-20261214-1914-1: summary |
@@ -824,7 +824,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `RESUBMIT-V3-core-vchan-xen` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-core-vchan-xen: QubesOS/qubes-core-vchan-xen#49 |
 | `RESUBMIT-V3-desktop-linux-common` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-desktop-linux-common: summary (rewrite after the pre-judge hold, 16 Dec) |
 | `RESUBMIT-V3-desktop-linux-common-2` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-desktop-linux-common-2: summary |
-| `RESUBMIT-V3-desktop-linux-manager` | 2026-12-16 21:40 | yes |  | RESUBMIT-V3-desktop-linux-manager: summary |
+| `RESUBMIT-V3-desktop-linux-manager` | 2026-12-16 21:51 | yes |  | RESUBMIT-V3-desktop-linux-manager: summary |
 | `RESUBMIT-V3-desktop-linux-xfce4` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-desktop-linux-xfce4: SUMMARY |
 | `RESUBMIT-V3-dist-upgrade` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-dist-upgrade: summary (16 Dec 2026) |
 | `RESUBMIT-V3-doc` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-doc: summary (16 Dec 2026) |
@@ -924,6 +924,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `UNBLOCK-TRAY` | 2026-12-16 16:54 | yes | results.json | UNBLOCK-TRAY: Bare-Metal XFCE Panel Live Verification Summary |
 | `UNBLOCK-VNC` | 2026-12-16 16:54 | yes |  | UNBLOCK-VNC: live sys-gui-vnc-style test of `qubes-run-x11vnc -localhost` |
 | `UPSTREAM-DELTA` | 2026-12-16 21:47 | no |  |  |
+| `UPSTREAM-DELTA-GAP-20261216` | 2026-12-16 22:01 | no |  |  |
 | `UPSTREAM-DELTA-REVIEW-20261214` | 2026-12-16 16:54 | yes |  | Upstream delta review, 14 Dec 2026 |
 | `UPSTREAM-DELTA-REVIEW-20261214-ver` | 2026-12-16 16:54 | yes |  | Adversarial Verification: UPSTREAM-DELTA-REVIEW-20261214 |
 | `UPSTREAM-DELTA-REVIEW-20261216` | 2026-12-16 17:28 | yes |  | Upstream delta review, 16 Dec 2026 |

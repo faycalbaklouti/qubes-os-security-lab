@@ -1,4 +1,6 @@
-# Round 3 (shape) responses, RESUBMIT-V3-desktop-linux-manager-366-notify (author Claude Opus 5.5)
+# Round 3 (shape) responses, RESUBMIT-V3-desktop-linux-manager-366-notify (author Claude Fable 5.1)
+
+Record correction (21:3x UTC): council.py ran with `--author anthropic/claude-opus-5-5`, but the code on this tree was written by Claude Fable 5.1 (the session's transcript has `claude-fable-5-1` on every assistant message from 20:03 to 21:26 UTC). The shape critic, GPT 6.3 Astra, is of another family than the actual author as well, so the removal-only review by another family holds.
 
 Verdict ship (GPT 6.3 Astra), 0 blocking points, tree 69378b22b2677a3d8e212208f8fa2f89110cbd95 (head 7a4ef87, the PR head 810f446 plus the fix commit b4d737b and the test commit 7a4ef87).
 

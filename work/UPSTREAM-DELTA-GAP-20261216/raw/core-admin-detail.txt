@@ -1,0 +1,123 @@
+== admin.py Dom0HomeSize
+2591:        "admin.backup.Dom0HomeSize",
+        return summary
+
+    @qubes.api.method(
+        "admin.backup.Dom0HomeSize",
+        wants_arg=False,
+        wants_payload=False,
+        dest_adminvm=True,
+        scope="global",
+        read=True,
+    )
+    async def backup_dom0_home_size(self):
+        """Disk usage of the dom0 user home, as counted in a backup"""
+        self.fire_event_for_permission()
+        local_user = grp.getgrnam("qubes").gr_mem[0]
+        home_dir = pwd.getpwnam(local_user).pw_dir
+        size = await asyncio.get_running_loop().run_in_executor(
+            None, qubes.utils.get_disk_usage, home_dir
+        )
+        return str(size)
+
+    def _send_stats_single(self, info_time, info, only_vm, filters):
+        """A single iteration of sending VM stats
+
+        :param info_time: time of previous iteration
+        :param info: information retrieved in previous iteration
+        :param only_vm: send information only about this VM
+        :param filters: filters to apply on stats before sending
+        :return: tuple(info_time, info) - new information (to be passed to
+        the next iteration)
+        """
+
+        info_time, info = self.app.host.get_vm_stats(
+            info_time, info, only_vm=only_vm
+        )
+== policy include lists mentioning backup
+85-admin-backup-restore.policy
+90-admin-default.policy.header
+90-default.policy
+91-admin-default-deny.policy
+admin-global-ro
+admin-global-rwx
+admin-local-ro
+admin-local-rwx
+admin.vm.Console.policy
+admin.vm.volume.Import.policy
+admin.vm.volume.ImportWithSize.policy
+generate-admin-policy
+policy.RegisterArgument.policy
+qubes.ConnectTCP.policy
+qubes.FeaturesRequest.policy
+qubes.Filecopy.policy
+qubes.GetDate.policy
+qubes.GetImageRGBA.policy
+qubes.GetRandomizedTime.policy
+qubes.NotifyTools.policy
+qubes.NotifyUpdates.policy
+qubes.OpenInVM.policy
+qubes.OpenURL.policy
+qubes.StartApp.policy
+qubes.UpdatesProxy.policy
+qubes.VMExec.policy
+qubes.VMExecGUI.policy
+qubes.VMRootShell.policy
+qubes.VMShell.policy
+== core-admin release4.3 has Dom0HomeSize / check_updates_vm change?
+release4.3 d092db8b 2026-12-12 20:05:59 +0100
+afb19463 2026-11-30 14:32:21 +0100 Merge remote-tracking branch 'origin/pr/988'
+e2a9e448 2026-11-25 13:11:54 +0900 api/admin: add admin.backup.Dom0HomeSize
+3f3dc217 2026-11-06 13:07:46 +0100 Merge remote-tracking branch 'origin/pr/931'
+== qubes-manager branches
+  origin/HEAD -> origin/main
+  origin/main
+  origin/main-staging
+  origin/master
+  origin/release2
+  origin/release3.0
+  origin/release3.1
+  origin/release3.2
+  origin/release4.0
+  origin/release4.0-staging
+  origin/release4.1
+  origin/release4.2
+  origin/release4.2-staging
+  origin/release4.3
+  origin/release4.3-staging
+== qubes-manager version / spec requires on main
+4.4.0
+10:Requires:	python%{python3_pkgversion}
+11:Requires:	python%{python3_pkgversion}-pyqt6
+12:Requires:	python%{python3_pkgversion}-inotify
+13:Requires:	python%{python3_pkgversion}-qubesadmin >= 4.3.33
+14:Requires:	python%{python3_pkgversion}-qubesimgconverter
+15:Requires:	python%{python3_pkgversion}-qasync
+16:Requires:	python%{python3_pkgversion}-pyxdg
+17:Requires:	qubes-desktop-linux-common >= 4.4.0
+18:Requires:	qubes-artwork
+19:Requires:	pmount
+== desktop-linux-manager version / requires
+4.4.0
+38:# "Requires: $(which # python)" dependency, which, depending on $PATH order,
+45:BuildRequires:  make
+46:BuildRequires:  python%{python3_pkgversion}-devel
+47:BuildRequires:  python%{python3_pkgversion}-setuptools
+48:BuildRequires:  gettext
+49:BuildRequires:  systemd-rpm-macros
+51:Requires:  python%{python3_pkgversion}-setuptools
+53:Requires:  python%{python3_pkgversion}-gbulb
+55:Requires:   python%{python3_pkgversion}-gobject >= 3.50.0
+57:Requires:  python%{python3_pkgversion}-inotify
+58:Requires:  libappindicator-gtk3
+59:Requires:  python%{python3_pkgversion}-systemd
+60:Requires:  gtk3
+61:Requires:  python%{python3_pkgversion}-qubesadmin >= 4.4.3
+62:Requires:  python%{python3_pkgversion}-ansible-runner
+63:Requires:  qubes-ansible
+65:#Requires:  qubes-mgmt-salt-dom0-update >= 4.0.5
+66:Requires:  qubes-artwork >= 4.1.5
+68:Requires:  xhost
+69:Requires:  gtksourceview4
+== core-admin-client: check_updates_vm in mock GLOBAL_PROPERTIES?
+197:    "check_updates_vm": Property("True", "bool", True),

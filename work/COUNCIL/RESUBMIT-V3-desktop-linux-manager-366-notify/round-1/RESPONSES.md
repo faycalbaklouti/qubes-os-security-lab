@@ -1,4 +1,6 @@
-# Round 1 (plan) responses, RESUBMIT-V3-desktop-linux-manager-366-notify (author Claude Opus 5.5)
+# Round 1 (plan) responses, RESUBMIT-V3-desktop-linux-manager-366-notify (author Claude Fable 5.1)
+
+Record correction (21:3x UTC): council.py ran with `--author anthropic/claude-opus-5-5`, but the plan and these answers were written by Claude Fable 5.1 (the session's transcript has `claude-fable-5-1` on every assistant message from 20:03 to 21:26 UTC). The critic, GPT 6.3 Astra, is of another family than the actual author as well.
 
 Critic: GPT 6.3 Astra, 3 blocking points, 8 non-blocking points. Its choice (A, two appended commits) is the plan's choice.
 

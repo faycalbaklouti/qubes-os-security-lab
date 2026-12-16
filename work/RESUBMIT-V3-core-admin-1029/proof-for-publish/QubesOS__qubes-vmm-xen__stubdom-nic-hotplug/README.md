@@ -137,6 +137,6 @@ A Windows guest; the MiniOS stubdomain (not installed on the host, opt-in; libxl
 - The patch applies to Xen 4.22.0's `libxl_nic.c`, `libxl_dm.c` and `libxl_internal.h` with offsets; `git am` of the patch file onto RELEASE-4.19.6 gives the branch's tree.
 - Every added C line is within libxl's 75 columns; `git diff --check` clean.
 
-Models used: finding by users in QubesOS/qubes-issues#6829, design, both patches, the test scripts, the fact sheets and this page by Claude Fable 5.1 (every assistant message of the lane's transcript), every critique round (plan, patch, final tree, cut-only text) by GPT 6.3 Astra, the PR texts and the reply by Claude Fable 5.1 and cut by GPT 6.3 Astra, the live runs by the scripts on the bare-metal host and read by Claude Fable 5.1; no refusal fallback answered any step.
+Models used: users found the bug (QubesOS/qubes-issues#6829). Claude Fable 5.1 wrote the design, both patches, the test scripts, the fact sheets, this page and the PR texts, and read the live runs. Claude Opus 5.5 placed the queue items, checked file names and made the last fixes to the PR texts and to this line, from 21:27 UTC, after the Fable 5.1 routes stopped answering. GPT 6.3 Astra did every critique round (plan, patch, final tree, cut-only text). No refusal fallback answered any step.
 
 Written with AI assistance: users reported the bug, and AI models wrote the patches, the tests and this page and ran the tests on a bare-metal Qubes OS 4.3.2 host, with no check by hand.

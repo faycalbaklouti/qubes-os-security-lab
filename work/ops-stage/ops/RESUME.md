@@ -146,6 +146,13 @@ The OpenCode automations in `automations.json` are replaced by omo monitors and 
    `fix/security-hardening` working branches stay as they are) and writes
    `/srv/qubes-lab/runs/completion-20261212/UPSTREAM-DELTA/<time>/delta.tsv`; when upstream changed it wakes the
    orchestrator, which starts a review lane for the new upstream commits.
+   On a new lab host the clones themselves must be made first (done once, 16 Dec): the list is the tracker's
+   `work/A-coverage/aws-repos.txt` (`name|origin URL|commit`, 204 repositories recorded on 12 Dec) plus `grub-upstream`
+   (https://git.savannah.gnu.org/git/grub.git, added 15 Dec); clone each with full history into `/srv/qubes-lab/repos/<name>`
+   (all are small enough; none needs `--filter`). The 34 community repositories that lane briefs read come from the same
+   record into `/srv/qubes-lab/community-repos/` (the refresh loop doesn't fetch those). Xen and Linux source trees are not
+   in either folder; lanes clone their own. Upstream commits made between the old host's last refresh and the new clones
+   appear in no refresh table, so review that gap by hand once.
 7. Remote lane runner on `aws2` (since 14 Dec; local RAM was the limit on lanes): analysis and verification lanes run
    there as print-mode omo processes, while judges and every public action stay on the workstation. To rebuild it:
    copy `~/.omo/binary-runtime/<version>/` to `/root/.omo/binary-runtime/` on `aws2`, then `omo.jsonc`, the agent

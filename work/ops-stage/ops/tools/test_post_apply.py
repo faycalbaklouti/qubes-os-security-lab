@@ -85,6 +85,7 @@ class FakeGitHub:
         self.fail, self.graphql, self.requests, self.auth = {}, [], [], set()
         self.unverified = self.crlf = False
         self.next_id = 9000
+        self.other_forks = {}
 
     def stored(self, text):
         return text.replace("\n", "\r\n") if self.crlf else text
@@ -108,7 +109,8 @@ class FakeGitHub:
         return c
 
     def fork_repo(self):
-        return {"full_name": "%s/r" % ME, "fork": True, "parent": {"full_name": SLUG}, "clone_url": "file://" + self.fork}
+        return {"full_name": "%s/r" % ME, "fork": True, "parent": {"full_name": SLUG}, "source": {"full_name": SLUG},
+                "clone_url": "file://" + self.fork}
 
     def page(self, h, path, query, items):
         n = int(query.get("page", ["1"])[0])
@@ -153,6 +155,9 @@ class FakeGitHub:
         if not mt:
             return 404, {"message": "Not Found"}, None
         slug, rest = mt.group(1), mt.group(2) or ""
+        if rest == "" and slug in self.other_forks:
+            root = {"full_name": self.other_forks[slug]}
+            return 200, {"full_name": slug, "fork": True, "parent": root, "source": root, "clone_url": "file://" + self.upstream}, None
         if rest == "":
             return 200, {"full_name": slug, "fork": False, "clone_url": "file://" + self.upstream}, None
         if rest == "/issues" and m == "GET":
@@ -518,6 +523,23 @@ def test_new_pr_happy_path(env):
     done = (env.queue / "done" / "T-1.md").read_text()
     assert pr["html_url"] in done and head in done
     assert_released(env)
+
+
+def test_new_pr_into_a_maintainers_fork_of_the_same_project(env):
+    env.gh.other_forks = {"ben/r": SLUG}
+    sh("git", "-C", env.gh.upstream, "branch", "cache", "main")
+    env.write_item("new-pr", item_over={"target": "ben/r (new PR against his branch)", "base": "cache"}, target="ben/r")
+    assert pa.main(["T-1"]) == 0
+    [pr] = [i for (s, _n), i in env.gh.issues.items() if s == "ben/r" and i.get("head_label")]
+    assert (pr["base"]["ref"], pr["head_label"]) == ("cache", ME + ":fix/new")
+    assert ("POST", "/repos/ben/r/forks") not in env.gh.requests
+
+
+def test_new_pr_into_an_unrelated_repository_holds(env):
+    env.write_item("new-pr", item_over={"target": "other/r (new PR)"}, target="other/r")
+    assert pa.main(["T-1"]) == 1
+    assert "is not a fork of other/r" in held_text(env)
+    assert not [i for (s, _n), i in env.gh.issues.items() if s == "other/r" and i.get("head_label")]
 
 
 def test_new_pr_creates_the_fork_and_waits_for_it(env):
