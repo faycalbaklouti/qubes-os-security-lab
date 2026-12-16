@@ -32,3 +32,15 @@ Regression: the normal edit round trip works with the default editor; qrexec and
 - A custom `FileEditor` registry value (only the Notepad default was run live).
 - Windows 10 and Server; a full QWT installer built from this branch (only `vm-file-editor.exe` was replaced).
 - In the stock edit run the editor window title did not contain `notes.txt` (the stock temp name is `<guid>notes.txt`), so Ctrl+End missed and the text was typed at the start of the line; the round trip itself worked.
+
+<!-- models: QubesOS/qubes-issues#11364 -->
+## Models used for each step of QubesOS/qubes-issues#11364
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Opus 5.5 |
+| text | Claude Opus 5.5 (body written by prose_writer.py, which reported model=claude-opus-5-5; facts list and restorations by this lane on Claude Opus 5.5); cut-only council rounds and reader test by GPT 6.3 Astra; earlier body text, replaced by this one: see RESUBMIT-ATTRIB/attribution.json |
+<!-- /models: QubesOS/qubes-issues#11364 -->
