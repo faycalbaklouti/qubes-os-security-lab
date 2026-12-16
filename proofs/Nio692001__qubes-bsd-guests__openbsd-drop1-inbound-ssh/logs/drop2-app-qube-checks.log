@@ -1,0 +1,102 @@
+
+### environment
+$ hostname
+dom0
+[rc=0]
+$ cat /proc/sys/kernel/random/boot_id
+<boot-id removed>
+[rc=0]
+$ date -u
+Tue Dec 15 06:14:28 AM UTC 2026
+[rc=0]
+$ xl info free_memory
+2658
+[rc=0]
+
+### throwaway net qube (Fedora, no uplink) and an OpenBSD app qube from openbsd-8 (its host key is compared with the template's key in the template checks)
+$ qvm-create --class AppVM --template fedora-44-xfce --label orange test-net
+[rc=0]
+$ qvm-prefs test-net provides_network True
+[rc=0]
+$ qvm-prefs test-net netvm 
+[rc=0]
+$ qvm-prefs test-net memory 400
+[rc=0]
+$ qvm-prefs test-net maxmem 400
+[rc=0]
+$ qvm-create --class AppVM --template openbsd-8 --label green obsd-app
+[rc=0]
+$ qvm-prefs obsd-app netvm test-net
+[rc=0]
+$ qvm-prefs obsd-app memory 1024
+[rc=0]
+$ qvm-prefs obsd-app maxmem 1024
+[rc=0]
+$ qvm-prefs obsd-app qrexec_timeout 3600
+[rc=0]
+$ qvm-start test-net
+[rc=0]
+
+### app qube B: host key, listeners, pf, audio socket, user listener
+$ qvm-start obsd-app
+[rc=0]
+obsd-app start took 132 s
+$ qvm-run -p -u root obsd-app 'sh -s' < guest-host-key.sh
+late.done after 1s; hostname obsd-app; vm type AppVM
+256 SHA256:2PJdGJhYcFPq450bZM3dZHzLmldX8OqUzU4OevXPrl4 root@obsd-img5b (ED25519)
+-rw-------  1 root  wheel  411 Dec 15 06:11 /etc/ssh/ssh_host_ed25519_key
+[rc=0]
+$ qvm-run -p -u root obsd-app 'sh -s' < guest-app-checks.sh
+	inet 10.137.0.25 netmask 0xffffffff
+Active Internet connections (only servers)
+Proto   Recv-Q Send-Q  Local Address          Foreign Address        TCP-State
+tcp          0      0  *.22                   *.*                    LISTEN
+tcp          0      0  127.0.0.1.25           *.*                    LISTEN
+Active Internet connections (only servers)
+Proto   Recv-Q Send-Q  Local Address          Foreign Address        TCP-State
+tcp6         0      0  fe80::1%lo0.25         *.*                    LISTEN
+tcp6         0      0  ::1.25                 *.*                    LISTEN
+tcp6         0      0  *.22                   *.*                    LISTEN
+block return all
+pass all flags S/SA
+block return in on ! lo0 proto tcp from any to any port 6000:6010
+block return out log proto tcp all user = 55
+block return out log proto udp all user = 55
+total 8
+drwxr-xr-x  2 root  wheel  512 Dec 15 06:17 .
+drwxrwxrwt  8 root  wheel  512 Dec 15 06:17 ..
+srw-rw-rw-  1 root  wheel    0 Dec 15 06:17 sock0
+root     qubes-audio-agent
+root     sshd
+-rw-------  1 root  wheel  1560 Dec 15 06:17 /etc/doas.conf
+[rc=0]
+$ qvm-run -p -u user obsd-app 'sh -s' < guest-listener.sh
+listener started as user
+[rc=0]
+B ip=10.137.0.25
+$ qvm-run -p -u root test-net 'python3 -' < fw-probe.py
+net qube -> B:22 CONNECTED, first bytes b'SSH-2.0-OpenSSH_10.6\r\n'
+net qube -> B:8001 CONNECTED, first bytes b'TEST02-USER-LISTENER-OK\n'
+[rc=0]
+
+### qvm-open-in-vm with a URL as root and as user
+$ cat /etc/qubes/policy.d/29-test.policy
+qubes.OpenURL * obsd-app test-net allow
+[rc=0]
+$ install a recording qubes.OpenURL handler in test-net (/usr/local/etc/qubes-rpc)
+[rc=0]
+$ qvm-run -p -u root obsd-app /usr/local/bin/qvm-open-in-vm test-net https://example.com/test-from-root
+doas: Operation not permitted
+[rc=1]
+$ qvm-run -p -u user obsd-app /usr/local/bin/qvm-open-in-vm test-net https://example.com/test-from-user
+2026-12-15 06:19:25.458 qrexec-client-vm[7247]: /qubes/agents/qubes-core-qrexec/libqrexec/vchan_timeout.c:46:qubes_wait_for_vchan_connection_with_timeout: vchan connection timeout
+2026-12-15 06:19:25.460 qrexec-client-vm[7247]: /qubes/agents/qubes-core-qrexec/agent/qrexec-agent-data.c:375:handle_data_client: Data vchan connection failed
+[rc=1]
+$ qvm-run -p -u root test-net cat /tmp/openurl-seen.txt
+cat: /tmp/openurl-seen.txt: No such file or directory
+[rc=1]
+$ rm -f /etc/qubes/policy.d/29-test.policy
+[rc=0]
+$ qvm-shutdown --wait obsd-app
+[rc=0]
+APP-CHECKS-DONE

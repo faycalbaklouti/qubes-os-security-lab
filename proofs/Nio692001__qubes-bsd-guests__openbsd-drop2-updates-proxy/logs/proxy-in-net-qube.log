@@ -1,0 +1,142 @@
+
+### environment
+$ hostname
+dom0
+[rc=0]
+$ cat /proc/sys/kernel/random/boot_id
+<boot-id removed>
+[rc=0]
+$ date -u
+Tue Dec 15 04:53:56 AM UTC 2026
+[rc=0]
+$ qvm-shutdown --wait obsd-app
+[rc=0]
+$ xl info free_memory
+1306
+[rc=0]
+
+### create throwaway OpenBSD drop 2 netvm (obsd-net) with qubes-updates-proxy ON, behind test-net
+$ qvm-create --class AppVM --template openbsd-8 --label yellow obsd-net
+[rc=0]
+$ qvm-prefs obsd-net provides_network True
+[rc=0]
+$ qvm-prefs obsd-net netvm test-net
+[rc=0]
+$ qvm-prefs obsd-net memory 1024
+[rc=0]
+$ qvm-prefs obsd-net maxmem 1024
+[rc=0]
+$ qvm-prefs obsd-net qrexec_timeout 600
+[rc=0]
+$ qvm-service obsd-net qubes-updates-proxy on
+[rc=0]
+$ qvm-start obsd-net
+[rc=0]
+obsd-net start took 288 s
+
+### start upstream RFC5737 HTTP echo listener on test-net (198.51.100.1:18080)
+
+### run netvm + Security finding 2 fix + qubes-updates-proxy live tests inside obsd-net
+$ qvm-run -p -u root obsd-net 
+i=0; while [ ! -f /var/run/qubes/qubes-late.done ] && [ $i -lt 90 ]; do sleep 1; i=$((i+1)); done
+# Wait for qubes-xnb-net to load /var/run/qubes-pf.conf and start qubes-updates-proxy
+j=0; while [ ! -s /var/run/qubes-pf.conf ] && [ $j -lt 30 ]; do sleep 1; j=$((j+1)); done
+sleep 4
+echo "=== 1. doas.conf MUST be ABSENT on a netvm ==="
+ls -la /etc/doas.conf 2>&1 || true
+grep "qubes-user-calls" /var/log/qubes/qubes-late.log /var/log/messages 2>/dev/null | tail -n 5
+echo "=== 2. Processes and listening sockets ==="
+ps ax -o pid,user,comm,args | grep -E "qubes-xnb-net|qubes-firewall-pf|qubes-updates-proxy|sshd" | grep -v grep
+netstat -ln -f inet | grep -E "8082|:22"
+echo "=== 3. Security finding 2 fix: qubes-setup-network v9 must NOT overwrite netvm pf ruleset ==="
+BEFORE_PF=$(pfctl -sr | sha256)
+/usr/local/sbin/qubes-setup-network
+AFTER_PF=$(pfctl -sr | sha256)
+echo "PF_SHA before=$BEFORE_PF after=$AFTER_PF match=$( [ "$BEFORE_PF" = "$AFTER_PF" ] && echo YES || echo NO )"
+grep "qubes-setup-network" /var/log/messages /var/log/daemon 2>/dev/null | tail -n 5
+echo "=== 4. Test qubes-updates-proxy live on OpenBSD ==="
+/usr/local/bin/python3 -c "
+import socket
+def probe(req):
+    s = socket.create_connection((\"127.0.0.1\", 8082), timeout=5)
+    s.sendall(req)
+    out = s.recv(4096)
+    s.close()
+    return out.splitlines()[0] if out else b\"EMPTY\"
+tests = [
+    (\"127.0.0.1:22\", b\"GET http://127.0.0.1:22/ HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n\"),
+    (\"10.137.255.254:80\", b\"GET http://10.137.255.254:80/ HTTP/1.1\r\nHost: x\r\n\r\n\"),
+    (\"[::1]:22\", b\"GET http://[::1]:22/ HTTP/1.1\r\nHost: x\r\n\r\n\"),
+    (\"[::ffff:127.0.0.1]:22\", b\"GET http://[::ffff:127.0.0.1]:22/ HTTP/1.1\r\nHost: x\r\n\r\n\"),
+    (\"CONNECT :22\", b\"CONNECT example.com:22 HTTP/1.1\r\n\r\n\"),
+    (\"CONNECT [::ffff:127.0.0.1]:443\", b\"CONNECT [::ffff:127.0.0.1]:443 HTTP/1.1\r\n\r\n\"),
+    (\"LF log injection (denied)\", b\"GET http://127.0.0.1:22/a\nFORGED_LOG_LINE HTTP/1.1\r\nHost: x\r\n\r\n\"),
+    (\"LF smuggling to 198.51.100.1:18080\", b\"GET http://198.51.100.1:18080/p\nX-Smuggled:yes HTTP/1.1\r\nHost: 198.51.100.1\r\n\r\n\"),
+]
+for name, req in tests:
+    print(f\"{name:36s} -> {probe(req)}\")
+"
+echo "--- qubes-updates-proxy.log ---"
+cat /var/log/qubes/qubes-updates-proxy.log 2>&1 || true
+echo "--- qubes-firewall.log ---"
+cat /var/log/qubes/qubes-firewall.log 2>&1 || true
+
+=== 1. doas.conf MUST be ABSENT on a netvm ===
+ls: /etc/doas.conf: No such file or directory
+/var/log/qubes/qubes-late.log:qubes-user-calls: off (vm type TemplateVM (only AppVM/DispVM))
+/var/log/qubes/qubes-late.log:qubes-user-calls: off (this qube provides network)
+/var/log/messages:Dec 14 22:12:13 obsd-img5b qubes-user-calls: off (vm type TemplateVM (only AppVM/DispVM))
+/var/log/messages:Dec 15 04:59:06 openbsd-8 qubes-user-calls: off (this qube provides network)
+=== 2. Processes and listening sockets ===
+   77 root     sshd                    sshd: /usr/sbin/sshd [listener] 0 of 10-
+ 5616 root     sh                      /bin/sh /usr/local/sbin/qubes-xnb-net
+=== 3. Security finding 2 fix: qubes-setup-network v9 must NOT overwrite netvm pf ruleset ===
+PF_SHA before=0b2f7646732a815fddbaa8bf814b524dcbaf7caf41b2d238b2f35254b61f40c1 after=0b2f7646732a815fddbaa8bf814b524dcbaf7caf41b2d238b2f35254b61f40c1 match=YES
+/var/log/messages:Dec 14 22:12:16 obsd-img5b qubes-setup-network: no xnf0: no netvm
+/var/log/messages:Dec 15 04:59:41 openbsd-8 qubes-setup-network: xnf0 10.137.0.26/255.255.255.255 gateway 10.137.0.25 ipv6 autoconf (v7) gateway6 none dns 10.139.1.1 10.139.1.2
+/var/log/messages:Dec 15 05:00:01 openbsd-8 qubes-setup-network: xnf0: pf left to qubes-xnb-net (net qube ruleset kept)
+/var/log/messages:Dec 15 05:00:10 openbsd-8 qubes-setup-network: xnf0 10.137.0.26/255.255.255.255 gateway 10.137.0.25 ipv6 autoconf (v7) gateway6 none dns 10.139.1.1 10.139.1.2
+=== 4. Test qubes-updates-proxy live on OpenBSD ===
+127.0.0.1:22                         -> b'HTTP/1.0 403 Filtered'
+10.137.255.254:80                    -> b'HTTP/1.0 403 Filtered'
+[::1]:22                             -> b'HTTP/1.0 403 Filtered'
+[::ffff:127.0.0.1]:22                -> b'HTTP/1.0 502 Bad Gateway'
+CONNECT :22                          -> b'HTTP/1.0 403 Forbidden'
+CONNECT [::ffff:127.0.0.1]:443       -> b'HTTP/1.0 502 Bad Gateway'
+LF log injection (denied)            -> b'HTTP/1.0 403 Filtered'
+LF smuggling to 198.51.100.1:18080   -> b'HTTP/1.0 200 OK'
+--- qubes-updates-proxy.log ---
+2026-12-15T05:00:15 qubes-updates-proxy listening on 127.0.0.1:8082
+2026-12-15T05:00:20 deny 127.0.0.1 -> 127.0.0.1 is filtered
+2026-12-15T05:00:20 deny 10.137.255.254 -> 10.137.255.254 is filtered
+2026-12-15T05:00:20 deny ::1 -> ::1 is filtered
+2026-12-15T05:00:20 error ('127.0.0.1', 22166) [Errno 49] Can't assign requested address
+2026-12-15T05:00:20 deny CONNECT example.com:22 (port)
+2026-12-15T05:00:20 error ('127.0.0.1', 17102) [Errno 49] Can't assign requested address
+2026-12-15T05:00:20 deny 127.0.0.1 -> 127.0.0.1 is filtered
+2026-12-15T05:00:20 GET http://198.51.100.1:18080/p
+X-Smuggled:yes -> 198.51.100.1
+--- qubes-firewall.log ---
+[rc=0]
+
+### upstream HTTP echo captured on test-net (proving bare LF smuggling over OpenBSD qubes-updates-proxy)
+$ qvm-run -p -u root test-net cat /tmp/upx-upstream.log 2>&1 || echo NO_UPSTREAM_HIT
+b'GET /p\nX-Smuggled:yes HTTP/1.0\r\nHost: 198.51.100.1\r\nConnection: close\r\n\r\n'
+[rc=0]
+
+### test qubes.UpdatesProxy qrexec path into OpenBSD netvm from test-net
+$ qvm-run -p -u root test-net printf "GET http://127.0.0.1:22/ HTTP/1.1\r\nHost: x\r\n\r\n" | qrexec-client-vm obsd-net qubes.UpdatesProxy
+HTTP/1.0 403 Filtered
+Content-Type: text/plain
+Content-Length: 13
+Connection: close
+
+403 Filtered
+[rc=0]
+
+### shutdown and remove obsd-net
+$ qvm-shutdown --wait obsd-net
+[rc=0]
+$ qvm-remove -f obsd-net
+[rc=0]
+D2-DONE

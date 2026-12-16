@@ -1,0 +1,294 @@
+
+### cleanup stuck linux-app and verify running qubes
+$ hostname
+dom0
+[rc=0]
+$ cat /proc/sys/kernel/random/boot_id
+<boot-id removed>
+[rc=0]
+$ date -u
+Tue Dec 15 04:38:52 AM UTC 2026
+[rc=0]
+$ xl list
+Name                                        ID   Mem VCPUs	State	Time(s)
+Domain-0                                     0  4080     4     r-----   44676.7
+sys-firewall                                24  3173     2     r-----   32212.0
+other-qube                                  36  1866     2     r-----  212538.4
+sys-net                                     68   534     2     -b----   71994.7
+sys-net-dm                                  69   144     1     -b----    5421.3
+test-net                              83   384     2     r-----     782.5
+obsd-app                            85  1007     2     ------    1109.3
+obsd-app-dm                         86   144     1     -b----      38.1
+[rc=0]
+
+### === PART A: FINISH B2 CHECKS (qvm-copy as user, qvm-open-in-vm URL root vs user, OpenInVM/OpenURL absent, inbound TCP probe, no auto-xterm, qubes-fstrim) ===
+--- 1. qvm-copy as normal user (default-on doas in drop 2) ---
+$ qvm-run -p -u user obsd-app echo "DROP2-USER-QVM-COPY-OK" > /home/user/copy-test.txt && qvm-copy --without-progress /home/user/copy-test.txt
+[rc=0]
+$ qvm-run -p -u user test-net cat /home/user/QubesIncoming/obsd-app/copy-test.txt
+DROP2-USER-QVM-COPY-OK
+[rc=0]
+--- 2. Verify OpenInVM / OpenURL absent on OpenBSD (must exit 127) ---
+$ qvm-run -p -u user test-net qrexec-client-vm obsd-app qubes.OpenInVM </dev/null
+[rc=127]
+$ qvm-run -p -u user test-net qrexec-client-vm obsd-app qubes.OpenURL </dev/null
+[rc=127]
+--- 3. Verify qvm-open-in-vm with URL as root vs as user (testing root doas bug in drop 2!) ---
+$ qvm-run -p -u root obsd-app /usr/local/bin/qvm-open-in-vm test-net https://example.com/from-root
+doas: Operation not permitted
+[rc=1]
+$ qvm-run -p -u user obsd-app /usr/local/bin/qvm-open-in-vm test-net https://example.com/from-user
+[rc=0]
+$ qvm-run -p -u root test-net cat /tmp/openurl-seen.txt 2>&1 || echo NO_URL
+https://example.com/from-user
+[rc=0]
+--- 4. Inbound TCP probe from netvm (test-net) into OpenBSD drop 2 (obsd-app) ---
+OB_IP=10.137.0.27
+Running 'nohup sh -c "printf OBSD-DROP2-LISTENER-OK\\n | nc -l 8001" >/dev/null 2>&1 &' on obsd-app
+obsd-app: command failed with code: 1
+$ qvm-run -p -u root test-net python3 - <<PY
+import socket
+for label, ip, port in [
+    ('OBSD-DROP2:22 (sshd)', '10.137.0.27', 22),
+    ('OBSD-DROP2:8001 (user listener)', '10.137.0.27', 8001),
+]:
+    s = socket.socket()
+    s.settimeout(3)
+    try:
+        s.connect((ip, port))
+        try: data = s.recv(128)
+        except Exception as e: data = repr(e).encode()
+        print(f'{label} ({ip}:{port}): CONNECTED banner={data!r}')
+        s.close()
+    except Exception as e:
+        print(f'{label} ({ip}:{port}): BLOCKED/ERR {e}')
+PY
+/bin/bash: line 17: warning: here-document at line 1 delimited by end-of-file (wanted `PY')
+OBSD-DROP2:22 (sshd) (10.137.0.27:22): CONNECTED banner=b'SSH-2.0-OpenSSH_10.6\r\n'
+OBSD-DROP2:8001 (user listener) (10.137.0.27:8001): BLOCKED/ERR [Errno 111] Connection refused
+Traceback (most recent call last):
+  File "<stdin>", line 16, in <module>
+NameError: name 'PY' is not defined
+[rc=1]
+--- 5. Confirm NO auto-opened xterm window on dom0 :0 and check qubes-icon-sender ---
+$ qvm-run -p -u root obsd-app ps ax -o pid,user,comm,args | grep -E "xterm|icon|sleep" | grep -v grep; grep -i icon /var/log/messages /var/log/daemon 2>/dev/null | tail -n 10
+41968 user     sleep                   sleep 2147483647
+29578 user     qubes-icon-sender       /usr/local/bin/qubes-icon-sender
+  219 root     sleep                   sleep 5
+/var/log/messages:Dec 14 22:12:53 obsd-img5b qubes-icon-sender: connection ended after <5 s (rc 1), try 1 of 5
+/var/log/messages:Dec 14 22:12:59 obsd-img5b qubes-icon-sender: doas rc 1, sender rc 143, stderr: doas: doas is not enabled, /etc/doas.conf: No such file or directory 
+/var/log/messages:Dec 14 22:12:59 obsd-img5b qubes-icon-sender: connection ended after <5 s (rc 1), try 2 of 5
+/var/log/messages:Dec 14 22:13:07 obsd-img5b qubes-icon-sender: doas rc 1, sender rc 143, stderr: doas: doas is not enabled, /etc/doas.conf: No such file or directory 
+/var/log/messages:Dec 14 22:13:08 obsd-img5b qubes-icon-sender: connection ended after <5 s (rc 1), try 3 of 5
+/var/log/messages:Dec 14 22:13:14 obsd-img5b qubes-icon-sender: doas rc 1, sender rc 143, stderr: doas: doas is not enabled, /etc/doas.conf: No such file or directory 
+/var/log/messages:Dec 14 22:13:14 obsd-img5b qubes-icon-sender: connection ended after <5 s (rc 1), try 4 of 5
+/var/log/messages:Dec 14 22:13:19 obsd-img5b qubes-icon-sender: doas rc 1, sender rc 143, stderr: doas: doas is not enabled, /etc/doas.conf: No such file or directory 
+/var/log/messages:Dec 14 22:13:20 obsd-img5b qubes-icon-sender: connection ended after <5 s (rc 1), try 5 of 5
+/var/log/messages:Dec 14 22:13:20 obsd-img5b qubes-icon-sender: giving up
+[rc=0]
+--- 6. Check qubes-fstrim -n on sd1 a and sd0 a ---
+$ qvm-run -p -u root obsd-app /usr/local/sbin/qubes-fstrim sd1 a -n 2>&1; echo "fstrim_rw_rc=$?"
+QUBES-FSTRIM FAIL mounted read-write
+fstrim_rw_rc=1
+[rc=0]
+
+### === PART B: BIDIRECTIONAL CLIPBOARD (OpenBSD drop 2 <-> dom0 <-> Linux) ===
+--- B1. Direction 1: OpenBSD -> dom0 -> Linux ---
+Running 'DISPLAY=:0 /usr/local/bin/python3 /tmp/obsd_clip.py serve "TEST-01-OBSD-TO-LIN-12345" 35 TEST_01_OBSD_CLIP > /tmp/clip1.log 2>&1 &' on obsd-app
+obsd-app: command failed with code: 1
+Running 'DISPLAY=:0 /usr/bin/python3 /tmp/obsd_clip.py win TEST_01_LIN_CLIP 35 > /tmp/clip1.log 2>&1 &' on test-net
+test-net: command failed with code: 2
+Found dom0 windows: OW=[] LW=[]
+ERROR: windows not found
+W 568: 
+W 10486445: 
+W 10485916: 
+W 10485817: 
+W 10485816: 
+W 10485815: 
+W 10485814: 
+W 4194305: xfce4-session
+W 10485761: xfwm4
+W 12582913: xfsettingsd
+W 12582914: 
+W 14680065: xfce4-panel
+W 16777217: xfdesktop
+W 20971521: Thunar
+W 12582915: 
+W 10485808: 
+W 10485810: Xfwm4
+W 16777219: 
+W 18874369: wrapper-2.0
+W 25165825: wrapper-2.0
+W 29360129: wrapper-2.0
+W 27262977: wrapper-2.0
+W 14680077: 
+W 10485920: 
+W 10486256: 
+W 18874376: 
+W 37748737: xfce4-notifyd
+W 39845889: xfce4-screensaver
+W 35651585: xfce-polkit
+W 14680079: 
+Running 'pkill -f obsd_clip.py 2>/dev/null || true' on obsd-app
+Running 'pkill -f obsd_clip.py 2>/dev/null || true' on test-net
+--- B2. Direction 2: Linux -> dom0 -> OpenBSD (quiet-guest stale-timestamp test for drop 2 fresh_server_time) ---
+$ qvm-run -p -u user obsd-app DISPLAY=:0 /usr/local/bin/python3 /tmp/obsd_clip.py serve "OLD-LOCAL-CLIP" 1 OLD_OWNER_WIN
+SERVING win=2097153 owner=2097153 bytes=14
+[rc=0]
+Running 'DISPLAY=:0 /usr/bin/python3 /tmp/obsd_clip.py serve "TEST-01-LIN-TO-OBSD-67890" 35 TEST_01_LIN_CLIP2 > /tmp/clip2.log 2>&1 &' on test-net
+test-net: command failed with code: 2
+Running 'DISPLAY=:0 /usr/local/bin/python3 /tmp/obsd_clip.py win TEST_01_OBSD_CLIP2 35 > /tmp/clip2.log 2>&1 &' on obsd-app
+obsd-app: command failed with code: 1
+Found dom0 windows: LW2=[] OW2=[]
+Running 'pkill -f obsd_clip.py 2>/dev/null || true' on obsd-app
+Running 'pkill -f obsd_clip.py 2>/dev/null || true' on test-net
+
+### === PART C: AUDIO PLAYBACK & CAPTURE ISOLATION (OpenBSD sndio <-> dom0 PipeWire) ===
+user      114277    9257  0 04:27 ?        00:00:00 /usr/bin/pacat-simple-vchan -l 85 obsd-app
+ └─ Streams:
+        55. sys-firewall                                                
+             56. output_FL       > Dummy Output:playback_FL	[init]
+             57. output_FR       > Dummy Output:playback_FR	[init]
+        61. other-qube                                                  
+             62. output_FL       > Dummy Output:playback_FL	[init]
+             63. output_FR       > Dummy Output:playback_FR	[init]
+        67. test-net                                              
+             68. output_FL       > Dummy Output:playback_FL	[init]
+             73. output_FR       > Dummy Output:playback_FR	[init]
+        72. obsd-app                                            
+             75. output_FL       > Dummy Output:playback_FL	[active]
+             77. output_FR       > Dummy Output:playback_FR	[active]
+
+Video
+ ├─ Devices:
+ │  
+ ├─ Sinks:
+ │  
+ ├─ Sources:
+ │  
+ ├─ Filters:
+ │  
+ └─ Streams:
+
+Settings
+ └─ Default Configured Devices:
+$ qvm-run -p -u root obsd-app 
+ps ax -o pid,user,group,comm,args | grep -E "qubes-audio|sndio" | grep -v grep
+echo "audio xid: $(qubesdb-read /qubes-audio-domain-xid 2>&1)"
+ls -laR /tmp/sndio* 2>&1 || true
+
+48942 root     wheel    qubes-audio-agent       /usr/local/libexec/qubes/qubes-
+audio xid: 0
+/tmp/sndio:
+total 8
+drwxr-xr-x  2 root  wheel  512 Dec 15 04:27 .
+drwxrwxrwt  8 root  wheel  512 Dec 15 04:42 ..
+srw-rw-rw-  1 root  wheel    0 Dec 15 04:27 sock0
+[rc=0]
+$ qvm-run -p -u user obsd-app /usr/local/bin/python3 - << "PY"
+import math, struct, wave
+rate = 44100; dur = 2.5; n = int(rate * dur)
+with wave.open("/tmp/tone440.wav", "wb") as w:
+    w.setnchannels(2); w.setsampwidth(2); w.setframerate(rate)
+    frames = bytearray()
+    for i in range(n):
+        v = int(16000 * math.sin(2.0 * math.pi * 440.0 * i / rate))
+        frames += struct.pack("<hh", v, v)
+    w.writeframes(frames)
+print("wrote /tmp/tone440.wav bytes=", len(frames))
+PY
+/bin/ksh: <stdin>[13]: here document `PY' unclosed
+[rc=1]
+--- Baseline dom0 Dummy Output monitor (silence before playback) ---
+RECORDED frames=44100 peak=0 rms=0.0 mag440=0.0 mag880=0.0 mag1000=0.0
+--- Play 440 Hz tone from OpenBSD via aucat while recording dom0 Dummy Output monitor ---
+Running 'aucat -i /tmp/tone440.wav > /tmp/aucat-play.log 2>&1' on obsd-app
+obsd-app: command failed with code: 1
+RECORDED frames=110250 peak=0 rms=0.0 mag440=0.0 mag880=0.0 mag1000=0.0
+aucat play rc=1
+$ qvm-run -p -u user obsd-app cat /tmp/aucat-play.log
+/tmp/tone440.wav: failed to open for reading
+[rc=0]
+--- Capture isolation check (mic NOT attached to OpenBSD): must record pure silence ---
+$ qvm-run -p -u user obsd-app 
+rm -f /tmp/rec.wav
+timeout 2 aucat -o /tmp/rec.wav 2>&1; echo "aucat_rec_rc=$?"
+/usr/local/bin/python3 - << "PY"
+import os, struct, wave
+if not os.path.exists("/tmp/rec.wav"):
+    print("NO_REC_WAV")
+else:
+    with wave.open("/tmp/rec.wav", "rb") as w:
+        n = w.getnframes(); ch = w.getnchannels(); sw = w.getsampwidth(); sr = w.getframerate()
+        raw = w.readframes(n)
+    if sw == 2 and len(raw) >= 2:
+        vals = struct.unpack(f"<{len(raw)//2}h", raw)
+        peak = max(abs(x) for x in vals)
+        nz = sum(1 for x in vals if x != 0)
+        print(f"CAPTURED frames={n} ch={ch} sr={sr} peak={peak} nonzero={nz}")
+    else:
+        print(f"CAPTURED frames={n} bytes={len(raw)}")
+PY
+aucat_rec_rc=124
+/bin/ksh: <stdin>[20]: here document `PY' unclosed
+[rc=1]
+
+### === PART D: LIVE USB ATTACH & DETACH via qvhci(4) (dummy_hcd + usb_f_mass_storage + qvm-usb from test-net) ===
+$ qvm-run -p -u root test-net 
+set -e
+modprobe dummy_hcd
+modprobe libcomposite
+modprobe usb_f_mass_storage
+modprobe usbip-core
+modprobe usbip-host
+
+dd if=/dev/zero of=/tmp/usb-disk.img bs=1M count=8 status=none
+printf "TEST-01-QVHCI-USB-TEST-MARKER-OK\n" | dd of=/tmp/usb-disk.img bs=512 count=1 conv=notrunc status=none
+
+G=/sys/kernel/config/usb_gadget/g1
+if [ -d "$G" ]; then echo "" > "$G/UDC" 2>/dev/null || true; fi
+mkdir -p "$G"
+echo 0x1d6b > "$G/idVendor"
+echo 0x0104 > "$G/idProduct"
+echo 0x0200 > "$G/bcdUSB"
+mkdir -p "$G/strings/0x409"
+echo "TEST-01-0001" > "$G/strings/0x409/serialnumber"
+echo "QubesAudit" > "$G/strings/0x409/manufacturer"
+echo "VirtualUSBStick" > "$G/strings/0x409/product"
+mkdir -p "$G/configs/c.1/strings/0x409"
+echo "MassStorage" > "$G/configs/c.1/strings/0x409/configuration"
+mkdir -p "$G/functions/mass_storage.0"
+echo /tmp/usb-disk.img > "$G/functions/mass_storage.0/lun.0/file"
+echo 1 > "$G/functions/mass_storage.0/lun.0/removable"
+ln -sf "$G/functions/mass_storage.0" "$G/configs/c.1/"
+UDC=$(ls /sys/class/udc | head -n 1)
+echo "Binding to UDC=$UDC"
+echo "$UDC" > "$G/UDC"
+sleep 2
+lsusb
+
+Binding to UDC=dummy_udc.0
+Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+Bus 001 Device 002: ID 1d6b:0104 Linux Foundation Multifunction Composite Gadget
+[rc=0]
+--- qvm-usb list in dom0 ---
+$ qvm-usb list
+test-net:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  
+[rc=0]
+Detected virtual USB device: [test-net:1-1]
+--- OpenBSD state BEFORE USB attach ---
+$ qvm-run -p -u root obsd-app sysctl hw.disknames; usbdevs -v 2>&1; ls -la /dev/qvhci 2>&1
+hw.disknames=sd0:e7ac6dbf24ee2e63,sd1:3dad48495ae41759,sd2:,fd0:
+Controller /dev/usb0:
+addr 01: 8086:0000 Intel, EHCI root hub
+	 high speed, self powered, config 1, rev 1.00
+	 driver: uhub0
+addr 02: 0627:0001 QEMU, QEMU USB Tablet
+	 high speed, power 100 mA, config 1, rev 0.00, iSerial 42
+	 driver: uhidev0
+Controller /dev/usb1:
+addr 01: 0000:0000 Qubes, USB proxy root hub
+	 high speed, self powered, config 1, rev 1.00
+	 driver: uhub1
+ls: /dev/qvhci: No such file or directory

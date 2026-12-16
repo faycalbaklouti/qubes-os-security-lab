@@ -1,0 +1,72 @@
+
+### environment
+$ hostname
+dom0
+[rc=0]
+$ cat /proc/sys/kernel/random/boot_id
+<boot-id removed>
+[rc=0]
+$ date -u
+Tue Dec 15 06:24:04 AM UTC 2026
+[rc=0]
+$ xl info free_memory
+2269
+[rc=0]
+
+### OpenBSD net qube with the Qubes service qubes-updates-proxy on, uplink test-net
+$ qvm-prefs obsd-net provides_network True
+[rc=0]
+$ qvm-prefs obsd-net netvm test-net
+[rc=0]
+$ qvm-prefs obsd-net memory 1024
+[rc=0]
+$ qvm-prefs obsd-net maxmem 1024
+[rc=0]
+$ qvm-prefs obsd-net qrexec_timeout 3600
+[rc=0]
+$ qvm-service obsd-net qubes-updates-proxy on
+[rc=0]
+$ qvm-start obsd-net
+[rc=0]
+obsd-net start took 131 s
+
+### upstream recorder in test-net on 198.51.100.1:18080 (documentation address on lo)
+[rc=0]
+$ qvm-run -p -u root test-net ip -4 addr show dev lo | grep 198.51; ss -ltn | grep 18080
+    inet 198.51.100.1/32 scope global lo
+LISTEN 0      8       198.51.100.1:18080      0.0.0.0:*   
+[rc=0]
+$ qvm-run -p -u root obsd-net 'sh -s' < guest-proxy-wait.sh
+late.done after 0s, proxy listening after 6s more
+tcp          0      0  127.0.0.1.8082         *.*                    LISTEN
+[rc=0]
+
+### calls through qrexec: test-net -> obsd-net qubes.UpdatesProxy (stand-in for a template; the service does not look at the caller)
+$ cat /etc/qubes/policy.d/29-test.policy
+qubes.UpdatesProxy * test-net obsd-net allow
+[rc=0]
+GET http://127.0.0.1:22/ (control)       -> HTTP/1.0 403 Filtered
+GET http://[::ffff:127.0.0.1]:22/        -> HTTP/1.0 502 Bad Gateway
+CONNECT [::ffff:127.0.0.1]:443           -> HTTP/1.0 502 Bad Gateway
+GET http://198.51.100.1:18080/ok (control) -> HTTP/1.0 200 OK
+bare LF in request line                  -> HTTP/1.0 200 OK
+$ rm -f /etc/qubes/policy.d/29-test.policy
+[rc=0]
+
+### what the upstream received, and the proxy log in obsd-net
+$ qvm-run -p -u root test-net cat /tmp/test-upstream.log
+b'GET /ok HTTP/1.0\r\nHost: 198.51.100.1\r\nConnection: close\r\n\r\n'
+b'GET /p\nX-Injected:yes HTTP/1.0\r\nHost: 198.51.100.1\r\nConnection: close\r\n\r\n'
+[rc=0]
+$ qvm-run -p -u root obsd-net cat /var/log/qubes/qubes-updates-proxy.log
+2026-12-15T06:26:35 qubes-updates-proxy listening on 127.0.0.1:8082
+2026-12-15T06:26:41 deny 127.0.0.1 -> 127.0.0.1 is filtered
+2026-12-15T06:26:46 error ('127.0.0.1', 35807) [Errno 49] Can't assign requested address
+2026-12-15T06:26:47 error ('127.0.0.1', 23005) [Errno 49] Can't assign requested address
+2026-12-15T06:26:48 GET http://198.51.100.1:18080/ok -> 198.51.100.1
+2026-12-15T06:26:50 GET http://198.51.100.1:18080/p
+X-Injected:yes -> 198.51.100.1
+[rc=0]
+$ qvm-shutdown --wait obsd-net
+[rc=0]
+PROXY-CHECKS-DONE

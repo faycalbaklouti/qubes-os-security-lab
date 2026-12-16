@@ -1,0 +1,252 @@
+
+### environment
+$ hostname
+dom0
+[rc=0]
+$ cat /proc/sys/kernel/random/boot_id
+<boot-id removed>
+[rc=0]
+$ date -u
+Tue Dec 15 04:17:17 AM UTC 2026
+[rc=0]
+$ xl info free_memory
+1379
+[rc=0]
+
+### create throwaway isolated netvm (test-net), Linux reference AppVM (linux-app), and OpenBSD drop 2 AppVM (obsd-app)
+$ qvm-create --class AppVM --template fedora-44-xfce --label orange test-net
+[rc=0]
+$ qvm-prefs test-net provides_network True
+[rc=0]
+$ qvm-prefs test-net netvm 
+[rc=0]
+$ qvm-prefs test-net memory 400
+[rc=0]
+$ qvm-prefs test-net maxmem 400
+[rc=0]
+$ qvm-create --class AppVM --template fedora-44-xfce --label blue linux-app
+[rc=0]
+$ qvm-prefs linux-app netvm test-net
+[rc=0]
+$ qvm-prefs linux-app memory 450
+[rc=0]
+$ qvm-prefs linux-app maxmem 450
+[rc=0]
+$ qvm-create --class AppVM --template openbsd-8 --label green obsd-app
+[rc=0]
+$ qvm-prefs obsd-app netvm test-net
+[rc=0]
+$ qvm-prefs obsd-app memory 1024
+[rc=0]
+$ qvm-prefs obsd-app maxmem 1024
+[rc=0]
+$ qvm-prefs obsd-app qrexec_timeout 600
+[rc=0]
+$ qvm-start test-net
+[rc=0]
+$ qvm-start linux-app
+Error: Cannot connect to qrexec agent for 120 seconds, see /var/log/xen/console/guest-linux-app.log for details
+[rc=1]
+$ qvm-start obsd-app
+[rc=0]
+obsd-app start took 410 s
+$ qvm-run -p -u root obsd-app 
+i=0; while [ ! -f /var/run/qubes/qubes-late.done ] && [ $i -lt 90 ]; do sleep 1; i=$((i+1)); done
+echo "late.done after ${i}s: $(cat /var/run/qubes/qubes-late.done 2>/dev/null || echo MISSING)"
+echo "=== AppVM sockets, pf, ra6_pf, doas, update-check, audio, gui, xterm check ==="
+ifconfig xnf0
+netstat -ln -f inet; netstat -ln -f inet6
+echo "--- pfctl -sr ---"
+pfctl -sr 2>&1 || true
+echo "--- /var/run/qubes-ra6-pf.conf ---"
+cat /var/run/qubes-ra6-pf.conf 2>&1 || echo NO_RA6_PF
+echo "--- /etc/doas.conf ---"
+ls -la /etc/doas.conf 2>&1 || true
+cmp -s /etc/doas.conf /usr/local/share/qubes/doas.conf.qubes && echo "doas.conf MATCHES reference" || echo "doas.conf MISMATCH/ABSENT"
+echo "--- /etc/ssh host key fingerprint (compare with template!) ---"
+sha256 /etc/ssh/ssh_host_ed25519_key.pub 2>&1 || true
+echo "--- qubes-late.log ---"
+cat /var/log/qubes/qubes-late.log 2>&1 || true
+echo "--- qubes-rw.log ---"
+cat /var/log/qubes-rw.log 2>&1 || true
+echo "--- gui-session.log & ps check (no auto xterm!) ---"
+cat /var/log/qubes/gui-session.log 2>&1 || true
+ps ax -o pid,user,comm,args | grep -E "qubes|xterm|sshd|sndio|Xorg|sleep|icon" | grep -v grep
+echo "--- /var/log/messages qubes entries ---"
+grep -E "qubes-icon-sender|qubes-setup-network|qubes-user-calls|qubes-update-check" /var/log/messages /var/log/daemon 2>/dev/null | tail -n 30
+echo "--- /tmp/sndio socket permissions ---"
+ls -laR /tmp/sndio* 2>&1 || true
+echo "--- /etc/profile proxy in AppVM (must be empty!) ---"
+su -l user -c "echo appvm-login http_proxy=[\$http_proxy] https_proxy=[\$https_proxy]"
+echo "--- doas negative security checks as user ---"
+su -l user -c "doas -n /bin/ksh -c id" 2>&1; echo "doas_ksh_rc=$?"
+su -l user -c "doas -n /usr/local/libexec/qubes/qubes-user-filecopy qubes.VMShell" 2>&1; echo "doas_badsvc_rc=$?"
+su -l user -c "doas -n /usr/local/libexec/qubes/qubes-user-openinvm \"foo;id\"" 2>&1; echo "doas_badtgt1_rc=$?"
+su -l user -c "doas -n /usr/local/libexec/qubes/qubes-user-openinvm -h" 2>&1; echo "doas_badtgt2_rc=$?"
+su -l user -c "doas -n /usr/local/libexec/qubes/qubes-user-openinvm @dispvm:" 2>&1; echo "doas_badtgt3_rc=$?"
+su -l user -c "doas -n /usr/local/bin/qrexec-client-vm @default qubes.GetDate" 2>&1; echo "doas_getdate_rc=$?"
+echo "--- update check default-off verification ---"
+qubesdb-read /qubes-service/qubes-update-check 2>&1; echo "appvm_qdb_rc=$?"
+pgrep -lf qubes-update-check-loop 2>&1; echo "appvm_pgrep_rc=$?"
+
+late.done after 9s: Tue Dec 15 04:27:26 UTC 2026 done: qubes_update_check qubes_audio qubes_gui
+=== AppVM sockets, pf, ra6_pf, doas, update-check, audio, gui, xterm check ===
+xnf0: flags=248843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST,AUTOCONF6TEMP,AUTOCONF6> mtu 1500
+	lladdr 00:16:3e:5e:6c:00
+	index 1 priority 0 llprio 3
+	groups: egress
+	media: Ethernet manual
+	status: active
+	inet 10.137.0.27 netmask 0xffffffff
+	inet6 fe80::216:3eff:fe5e:6c00%xnf0 prefixlen 64 scopeid 0x1
+Active Internet connections (only servers)
+Proto   Recv-Q Send-Q  Local Address          Foreign Address        TCP-State
+tcp          0      0  127.0.0.1.25           *.*                    LISTEN
+tcp          0      0  *.22                   *.*                    LISTEN
+Active Internet connections (only servers)
+Proto   Recv-Q Send-Q  Local Address          Foreign Address        TCP-State
+tcp6         0      0  *.22                   *.*                    LISTEN
+tcp6         0      0  ::1.25                 *.*                    LISTEN
+tcp6         0      0  fe80::1%lo0.25         *.*                    LISTEN
+Active Internet connections
+Proto   Recv-Q Send-Q  Local Address          Foreign Address        IP-Proto
+ip6          0      0  *.*                    *.*                    58
+--- pfctl -sr ---
+block return all
+pass all flags S/SA
+block return in on ! lo0 proto tcp from any to any port 6000:6010
+block return out log proto tcp all user = 55
+block return out log proto udp all user = 55
+block drop in on xnf0 inet6 all
+pass in on xnf0 inet6 proto ipv6-icmp all icmp6-type neighbrsol
+pass in on xnf0 inet6 proto ipv6-icmp all icmp6-type neighbradv
+pass in on xnf0 inet6 proto ipv6-icmp from fe80::/10 to any icmp6-type routeradv
+pass in on xnf0 inet6 proto ipv6-icmp all icmp6-type echorep
+pass in on xnf0 inet6 proto ipv6-icmp all icmp6-type unreach
+pass in on xnf0 inet6 proto ipv6-icmp all icmp6-type toobig
+pass in on xnf0 inet6 proto ipv6-icmp all icmp6-type timex
+pass in on xnf0 inet6 proto ipv6-icmp all icmp6-type paramprob
+--- /var/run/qubes-ra6-pf.conf ---
+#	$OpenBSD: pf.conf,v 1.55 2017/12/03 20:40:04 sthen Exp $
+#
+# See pf.conf(5) and /etc/examples/pf.conf
+
+set skip on lo
+
+block return	# block stateless traffic
+pass		# establish keep-state
+
+# By default, do not permit remote connections to X11
+block return in on ! lo0 proto tcp to port 6000:6010
+
+# Port build user does not need network
+block return out log proto {tcp udp} user _pbuild
+# qubes-setup-network v4: xnf0 takes router advertisements
+block drop in on xnf0 inet6
+pass in on xnf0 inet6 proto icmp6 icmp6-type { neighbrsol, neighbradv }
+pass in on xnf0 inet6 proto icmp6 from fe80::/10 icmp6-type routeradv
+pass in on xnf0 inet6 proto icmp6 icmp6-type { echorep, unreach, toobig, timex, paramprob }
+--- /etc/doas.conf ---
+-rw-------  1 root  wheel  1560 Dec 15 04:27 /etc/doas.conf
+doas.conf MATCHES reference
+--- /etc/ssh host key fingerprint (compare with template!) ---
+SHA256 (/etc/ssh/ssh_host_ed25519_key.pub) = 8d57720076279c301e9493cf2ca2d8cfa0700d736b72262398ba4c9c4fb63b5a
+--- qubes-late.log ---
+qubes-user-calls: off (vm type TemplateVM (only AppVM/DispVM))
+Mon Dec 14 22:12:14 CST 2026 not the clock VM: stopping ntpd
+ntpd(ok)
+Tue Dec 15 04:12:16 UTC 2026 not the clock VM: ntpd disabled
+qubes-sync-time: invalid date length (expected 26, got 0), aborting
+Tue Dec 15 04:12:19 UTC 2026 qubes-sync-time failed
+Tue Dec 15 04:12:19 UTC 2026 qubes_update_check: the qubes-update-check service is off for this qube: not started
+Tue Dec 15 04:12:21 UTC 2026 start qubes_audio (qubesdb after 3 s)
+qubes_audio(ok)
+Tue Dec 15 04:12:35 UTC 2026 start qubes_gui (qubesdb after 3 s)
+qubes_gui(ok)
+qubes-user-calls: on (/etc/doas.conf = /usr/local/share/qubes/doas.conf.qubes)
+qubes-sync-time: qubes.GetDate failed
+Tue Dec 15 04:27:13 UTC 2026 qubes-sync-time failed
+Tue Dec 15 04:27:13 UTC 2026 qubes_update_check: the qubes-update-check service is off for this qube: not started
+Tue Dec 15 04:27:17 UTC 2026 start qubes_audio (qubesdb after 3 s)
+qubes_audio(ok)
+Tue Dec 15 04:27:21 UTC 2026 start qubes_gui (qubesdb after 3 s)
+qubes_gui(ok)
+--- qubes-rw.log ---
+qubes-rw-setup: first start: formatting sd1
+qubes-rw-setup: formatted and mounted sd1 on /rw
+qubes-rw-setup: first start: formatting sd1
+qubes-rw-setup: formatted and mounted sd1 on /rw
+--- gui-session.log & ps check (no auto xterm!) ---
+Tue Dec 15 04:12:45 UTC 2026 qubes-run-xorg: session as user (start 1 of 5)
+13510 root     sshd                    sshd: /usr/sbin/sshd [listener] 0 of 10-
+25275 root     qubesdb-daemon          /usr/local/sbin/qubesdb-daemon 0
+48942 root     qubes-audio-agent       /usr/local/libexec/qubes/qubes-audio-age
+16090 root     sh                      /bin/sh /usr/local/sbin/qubes-setup-netw
+ 1502 root     sh                      /bin/sh /usr/local/sbin/qubes-xnb-net
+27760 root     qubes-gui               /usr/local/bin/qubes-gui
+11150 _x11     Xorg                    Xorg :0 -nolisten tcp -noreset -novtswit
+ 5151 root     sh                      /bin/sh /usr/local/libexec/qubes/qubes-r
+64834 root     timeout                 timeout 120 /bin/sh /etc/qubes-rpc/qubes
+48672 root     sh                      /bin/sh /usr/local/libexec/qubes/qubes-r
+87455 root     sh                      /bin/sh /etc/qubes-rpc/qubes.PostInstall
+81612 root     sh                      /bin/sh /etc/qubes/post-install.d/10-qub
+52759 root     Xorg                    Xorg: [priv] (Xorg)
+ 7966 root     sleep                   sleep 5
+ 6988 user     ksh                     -ksh -c /var/run/qubes/gui-session.sh (k
+ 2762 root     sleep                   (sleep)
+16592 root     sleep                   sleep 2
+94961 root     ksh                     /bin/ksh /usr/local/sbin/qubes-supervise
+  618 root     qrexec-agent            /usr/local/libexec/qubes/qrexec-agent --
+67699 root     qrexec-agent            /usr/local/libexec/qubes/qrexec-agent --
+ 8634 root     logger                  logger -t qubes.VMShell+-dom0
+20266 root     sleep                   sleep 20
+--- /var/log/messages qubes entries ---
+/var/log/messages:Dec 14 22:12:13 obsd-img5b qubes-user-calls: off (vm type TemplateVM (only AppVM/DispVM))
+/var/log/messages:Dec 14 22:12:16 obsd-img5b qubes-setup-network: no xnf0: no netvm
+/var/log/messages:Dec 14 22:12:53 obsd-img5b qubes-icon-sender: doas rc 1, sender rc 143, stderr: doas: doas is not enabled, /etc/doas.conf: No such file or directory 
+/var/log/messages:Dec 14 22:12:53 obsd-img5b qubes-icon-sender: connection ended after <5 s (rc 1), try 1 of 5
+/var/log/messages:Dec 14 22:12:59 obsd-img5b qubes-icon-sender: doas rc 1, sender rc 143, stderr: doas: doas is not enabled, /etc/doas.conf: No such file or directory 
+/var/log/messages:Dec 14 22:12:59 obsd-img5b qubes-icon-sender: connection ended after <5 s (rc 1), try 2 of 5
+/var/log/messages:Dec 14 22:13:07 obsd-img5b qubes-icon-sender: doas rc 1, sender rc 143, stderr: doas: doas is not enabled, /etc/doas.conf: No such file or directory 
+/var/log/messages:Dec 14 22:13:08 obsd-img5b qubes-icon-sender: connection ended after <5 s (rc 1), try 3 of 5
+/var/log/messages:Dec 14 22:13:14 obsd-img5b qubes-icon-sender: doas rc 1, sender rc 143, stderr: doas: doas is not enabled, /etc/doas.conf: No such file or directory 
+/var/log/messages:Dec 14 22:13:14 obsd-img5b qubes-icon-sender: connection ended after <5 s (rc 1), try 4 of 5
+/var/log/messages:Dec 14 22:13:19 obsd-img5b qubes-icon-sender: doas rc 1, sender rc 143, stderr: doas: doas is not enabled, /etc/doas.conf: No such file or directory 
+/var/log/messages:Dec 14 22:13:20 obsd-img5b qubes-icon-sender: connection ended after <5 s (rc 1), try 5 of 5
+/var/log/messages:Dec 14 22:13:20 obsd-img5b qubes-icon-sender: giving up
+/var/log/messages:Dec 15 04:27:12 openbsd-8 qubes-user-calls: on (/etc/doas.conf = /usr/local/share/qubes/doas.conf.qubes)
+/var/log/messages:Dec 15 04:27:20 openbsd-8 qubes-setup-network: xnf0 10.137.0.27/255.255.255.255 gateway 10.137.0.25 ipv6 autoconf (v7) gateway6 none dns 10.139.1.1 10.139.1.2
+--- /tmp/sndio socket permissions ---
+/tmp/sndio:
+total 8
+drwxr-xr-x  2 root  wheel  512 Dec 15 04:27 .
+drwxrwxrwt  8 root  wheel  512 Dec 15 04:27 ..
+srw-rw-rw-  1 root  wheel    0 Dec 15 04:27 sock0
+--- /etc/profile proxy in AppVM (must be empty!) ---
+appvm-login http_proxy=[] https_proxy=[]
+--- doas negative security checks as user ---
+doas: Operation not permitted
+doas_ksh_rc=1
+doas: Operation not permitted
+doas_badsvc_rc=1
+qubes-user-openinvm: refused: bad qube name
+doas_badtgt1_rc=64
+qubes-user-openinvm: refused: bad qube name
+doas_badtgt2_rc=64
+qubes-user-openinvm: refused: bad disposable template name
+doas_badtgt3_rc=64
+2026-12-15 04:27:48.237 qrexec-client-vm[11252]: /qubes/agents/qubes-core-qrexec/libqrexec/process_io.c:359:qrexec_process_io: Error while vchan send (handle_input stdout), reading remaining data
+doas_getdate_rc=0
+[rc=0]
+
+### test qvm-copy as normal user (default-on doas in drop 2!) and qvm-open-in-vm URL as root vs user
+$ qvm-run -p -u user obsd-app echo "DROP2-USER-QVM-COPY-OK" > /home/user/copy-test.txt && qvm-copy --without-progress /home/user/copy-test.txt
+Request refused
+EOF
+[rc=1]
+$ qvm-run -p -u user linux-app cat /home/user/QubesIncoming/obsd-app/copy-test.txt
+linux-app: Cannot connect to qrexec agent for 360 seconds, see /var/log/xen/console/guest-linux-app.log for details
+[rc=255]
+--- Verify OpenInVM / OpenURL absent on OpenBSD ---
+$ qvm-run -p -u user linux-app qrexec-client-vm obsd-app qubes.OpenInVM </dev/null
+linux-app: Cannot connect to qrexec agent for 360 seconds, see /var/log/xen/console/guest-linux-app.log for details

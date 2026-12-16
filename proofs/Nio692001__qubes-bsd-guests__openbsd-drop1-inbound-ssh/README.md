@@ -129,7 +129,29 @@ The bare-metal run made both changes before it probed again, and both connection
 
 ## Tester drop 2
 
-Drop 2 was read from its image and source, and not booted ([drop 2 check](../Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/README.md)). Its configuration still enables the SSH daemon at boot and sets no listen address, so the daemon would use the default of all addresses. The packet filter file is still OpenBSD's stock rule set, so inbound IPv4 would pass as in drop 1. IPv6 changed. The network setup script was rewritten. In an app qube that gets no IPv6 address from dom0, it would [load extra rules](https://github.com/Nio692001/qubes-bsd-guests/blob/7824c4da4eaa4ec72137f46003bce1b0fcde88e0/openbsd/agent/qubes-vm-agent/files/usr/local/sbin/qubes-setup-network#L53-L71) that drop inbound IPv6 on the uplink. Some ICMPv6 messages, such as neighbor discovery, would still pass. That script was read and not run. The image holds no host key and no authorized key, and the three accounts with a login shell have locked password fields.
+Drop 2 was installed and tested live in two runs, each on Qubes OS 4.3.2 in a KVM virtual machine. KSM was on at both KVM hosts, and no result here depends on timing or memory. Each run made an app qube from the template as shipped, behind a Fedora 44 net qube without an uplink of its own.
+
+In both runs the net qube reached the app qube's SSH daemon and a listener started by the normal user. The second run, from [drop2-app-qube-checks.log](logs/drop2-app-qube-checks.log), lines 78 and 79:
+
+```text
+net qube -> B:22 CONNECTED, first bytes b'SSH-2.0-OpenSSH_10.6\r\n'
+net qube -> B:8001 CONNECTED, first bytes b'TEST02-USER-LISTENER-OK\n'
+```
+
+The daemon listened on all IPv4 and IPv6 addresses, and the packet filter held OpenBSD's stock rules (same log, lines 50 to 64). The first run got the same banner and reached a user listener too ([app-qube-continued.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/app-qube-continued.log), line 67, and [usb-read-and-listener.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/usb-read-and-listener.log), line 14).
+
+In the second run the template made its keys at its first boot, at 06:11 ([drop2-template-checks.log](../Nio692001__qubes-bsd-guests__openbsd-base-errata/logs/drop2-template-checks.log), lines 71 to 85). The app qube showed the same ED25519 key, from a file with the same time (lines 45 to 47 of the app qube log):
+
+```text
+256 SHA256:2PJdGJhYcFPq450bZM3dZHzLmldX8OqUzU4OevXPrl4 root@obsd-img5b (ED25519)
+-rw-------  1 root  wheel  411 Dec 15 06:11 /etc/ssh/ssh_host_ed25519_key
+```
+
+All app qubes from that installed template will present this key.
+
+In the first run the app qube had loaded extra rules that drop inbound IPv6 on its uplink, apart from neighbor discovery, router advertisements, echo replies and ICMPv6 errors ([app-qube.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/app-qube.log), lines 114 to 128). The second run's check showed only the stock rules. It probably ran before the network setup had loaded the extra ones. Neither run sent an IPv6 probe.
+
+The image still has locked password fields, empty `authorized_keys` files and no host key ([image-inspection.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/image-inspection.log), lines 7 to 21). No login was attempted, so the tag stays `[bug:mid]`.
 
 ## What was not tested
 
@@ -149,9 +171,13 @@ The shipped configuration also leaves OpenBSD's `ntpd` on. The agent stopped it 
 - [second-run-04-bare-metal-complete.log](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/logs/second-run-04-bare-metal-complete.log), sections "inbound exposure before fix", "shared host key across second AppVM" and "runtime fix & outbound check".
 - [first-run-02-image-inspection.log](../Nio692001__qubes-bsd-guests__openbsd-drop1-base-errata/logs/first-run-02-image-inspection.log): `rc.conf.local`, the stock `pf.conf`, the accounts and the SSH files in the image.
 - [first-run-11-guide-as-written.log](../Nio692001__qubes-bsd-guests__openbsd-drop1-install-timeout/logs/first-run-11-guide-as-written.log): the template's first complete boot, between 11:32 and 11:37.
+- [logs/drop2-app-qube-checks.log](logs/drop2-app-qube-checks.log): drop 2, second run. It has the host key, sockets and rules of the app qube, the probes from the net qube, and `qvm-open-in-vm` as root and as user. Its script is [scripts/drop2-app-qube-checks.sh](scripts/drop2-app-qube-checks.sh).
+- The first drop 2 run's logs are with the [drop 2 checks that held](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/README.md).
 
 The scripts are kept as they ran on a throwaway test system. Don't run them on a system you use: they create, start and change qubes with fixed names. The qubes were removed in a separate step, in the [cleanup log](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/logs/first-run-19-cleanup.log).
 
-Qube names in the logs are role names. [How the logs were prepared](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/README.md#how-the-logs-were-prepared) lists every change.
+Qube names in the logs are role names. [How the logs were prepared](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/README.md#how-the-logs-were-prepared) lists every change. The drop 2 logs were prepared as the [drop 2 notes](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/README.md#how-the-logs-were-prepared) say.
 
-Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5.
+Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5, drop 2 live runs by Gemini 4 Neon and Claude Opus 5.5, drop 2 live text by Claude Opus 5.5 with review by GPT 6.3 Astra.
+
+Written with AI assistance.

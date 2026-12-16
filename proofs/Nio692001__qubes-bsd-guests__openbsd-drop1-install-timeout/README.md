@@ -136,9 +136,29 @@ With the service on, the root shell that was tried, `doas -n /bin/ksh -c id`, wa
 
 ## Tester drop 2
 
-Drop 2 was read from its image and source, and not installed ([drop 2 check](../Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/README.md)). Its template configuration has the same entries as drop 1, and none of them sets a start-up time. So whether its first start fits into dom0's limit is open.
+Drop 2 was installed in two runs, each on Qubes OS 4.3.2 in a KVM virtual machine. KSM was on at both KVM hosts, so the start times below are probably longer than on real hardware. Its template configuration still sets no start-up time, and in both runs the template got 120 seconds as its own `qrexec_timeout`.
 
-Its setup script for user calls now counts a missing service key as on in app qubes and disposables with a GUI that provide no network. Its release notes say that the calls are on by default in app qubes. So `qvm-copy` as the normal user probably works in a drop 2 app qube with a GUI, without switching the service on. That was not tested.
+Both installs exited 0 but left the template without its `qrexec` feature. The logs show this in lines 49 to 89 for the [second run](logs/drop2-install.log), and in lines 140 and 157 to 172 for the [first run](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/install.log). The `qubesd` journal of the second run has the reason ([drop2-install-journal.log](logs/drop2-install-journal.log)):
+
+```text
+Dec 15 05:35:02 dom0 qubesd[395267]: INFO: vm.openbsd-8: Activating qube
+Dec 15 05:37:02 dom0 qubesd[395267]: ERROR: vm.openbsd-8: Start failed: Cannot connect to qrexec agent for 120 seconds, see /var/log/xen/console/guest-openbsd-8.log for details
+```
+
+In the second run the template didn't come up again after that. The feature was set by hand, and a start with a 600-second limit then failed after 604 seconds ([drop2-start-600s.log](logs/drop2-start-600s.log)). Neither the 3600-second start nor the debug start reached the qrexec agent before the test stopped them ([drop2-start-3600s.log](logs/drop2-start-3600s.log), [drop2-debug-start.log](logs/drop2-debug-start.log)).
+
+Read in dom0 without starting the template, its root volume was marked as not cleanly unmounted (`fs is active`). It had no SSH host keys and no Qubes logs, and `/var/run` had last changed at 05:36:27, inside the start that the install had stopped ([drop2-root-volume-after-killed-boots.log](logs/drop2-root-volume-after-killed-boots.log)). So no later boot reached a writable root file system. That fits OpenBSD stopping at its boot-time file system check, but the template's console was not seen.
+
+A reinstall with `qvm-template install --skip-start` kept the `qrexec` feature. With a 3600-second limit and 1024 MB of memory, its first, uninterrupted boot reached the qrexec agent in 136 seconds ([drop2-reinstall.log](../Nio692001__qubes-bsd-guests__openbsd-base-errata/logs/drop2-reinstall.log) and [drop2-template-checks.log](../Nio692001__qubes-bsd-guests__openbsd-base-errata/logs/drop2-template-checks.log), line 49). The first run's template, whose install start had also failed, did come up later in that run ([template.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/template.log)). So the outcome probably depends on how far the first boot got when dom0 stopped it.
+
+On a slow machine, a tester can avoid this:
+
+1. Install with `qvm-template install --skip-start`.
+2. Raise the template's `qrexec_timeout`.
+3. Set the `qrexec` feature if it is missing.
+4. Start the template once and let its first boot finish.
+
+In a drop 2 app qube, `qvm-copy` as the normal user worked without switching a service on ([app-qube-continued.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/app-qube-continued.log), lines 25 to 30).
 
 ## What was not tested, and one open point
 
@@ -155,8 +175,15 @@ Its setup script for user calls now counts a missing service key as on in app qu
 - [second-run-04-bare-metal-complete.log](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/logs/second-run-04-bare-metal-complete.log), tests 1 and 2, and the section "qvm-copy as user & Clean filecopy".
 - [second-run-05-full-update.log](../Nio692001__qubes-bsd-guests__openbsd-drop1-base-errata/logs/second-run-05-full-update.log) and [second-run-03-update-right-after-boot.log](../Nio692001__qubes-bsd-guests__openbsd-drop1-base-errata/logs/second-run-03-update-right-after-boot.log): the two installs with `--skip-start`.
 
+- [logs/drop2-install.log](logs/drop2-install.log) and [logs/drop2-install-journal.log](logs/drop2-install-journal.log): drop 2, second run, the install and the `qubesd` journal. Script: [scripts/drop2-install.sh](scripts/drop2-install.sh).
+- [logs/drop2-start-600s.log](logs/drop2-start-600s.log) and [logs/drop2-start-3600s.log](logs/drop2-start-3600s.log): the two later starts. They came from the template check script in the [base errata folder](../Nio692001__qubes-bsd-guests__openbsd-base-errata/scripts/drop2-template-checks.sh), and they end where the run stopped the start.
+- [logs/drop2-debug-start.log](logs/drop2-debug-start.log): the start in debug mode. Script: [scripts/drop2-debug-start.sh](scripts/drop2-debug-start.sh).
+- [logs/drop2-root-volume-after-killed-boots.log](logs/drop2-root-volume-after-killed-boots.log): the root volume read in dom0. Script: [scripts/drop2-root-volume.sh](scripts/drop2-root-volume.sh).
+
 The script is kept as it ran on a throwaway test system. Don't run it on a system you use: it changes files in dom0 and installs a template with a fixed name.
 
-Qube names in the logs are role names. [How the logs were prepared](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/README.md#how-the-logs-were-prepared) lists every change.
+Qube names in the logs are role names. [How the logs were prepared](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/README.md#how-the-logs-were-prepared) lists every change. The drop 2 logs were prepared as the [drop 2 notes](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/README.md#how-the-logs-were-prepared) say.
 
-Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5.
+Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5, drop 2 live runs by Gemini 4 Neon and Claude Opus 5.5, drop 2 live text by Claude Opus 5.5 with review by GPT 6.3 Astra.
+
+Written with AI assistance.

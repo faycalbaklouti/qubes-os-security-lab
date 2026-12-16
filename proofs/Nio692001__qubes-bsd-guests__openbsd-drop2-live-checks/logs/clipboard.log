@@ -1,0 +1,78 @@
+
+### 1. Record screensaver state and unlock/deactivate screensaver for clipboard test
+$ hostname
+dom0
+[rc=0]
+$ cat /proc/sys/kernel/random/boot_id
+<boot-id removed>
+[rc=0]
+$ date -u
+Tue Dec 15 04:52:45 AM UTC 2026
+[rc=0]
+The screensaver is active
+The screensaver is not inhibited
+The screensaver is inactive
+The screensaver is not inhibited
+grab_keyboard_after_unlock (0=free): 0
+
+### 2. Direction 1: OpenBSD drop 2 -> dom0 -> Linux
+Found visible windows: OW=[77595049] LW=[73400763]
+  active=77595049 focus=77595049 target=77595049
+Sending XTest Ctrl+Shift+C keycodes=(37,50,54)
+dom0 clipboard after Ctrl+Shift+C on OpenBSD:
+-rw-rw---- 1 user qubes  25 Dec 15 04:52 /var/run/qubes/qubes-clipboard.bin
+-rw-rw-r-- 1 user qubes 296 Dec 15 04:52 /var/run/qubes/qubes-clipboard.bin.metadata
+-rw-rw-r-- 1 user qubes  16 Dec 15 04:52 /var/run/qubes/qubes-clipboard.bin.source
+-rw-rw-r-- 1 user qubes  10 Dec 15 04:52 /var/run/qubes/qubes-clipboard.bin.xevent
+  bin=[TEST-01-OBSD-TO-LIN-12345]
+  source=[obsd-app]
+  metadata=[{
+"vmname":"obsd-app",
+"xevent_timestamp":242588694,
+"successful":1,
+"copy_action":1,
+"paste_action":0,
+"malformed_request":0,
+"oversized_request":0,
+"cleared":0,
+"qrexec_clipboard":0,
+"sent_size":25,
+"buffer_size":64000,
+"protocol_version_xside":65544,
+"protocol_version_vmside":65544
+}]
+  active=73400763 focus=73400763 target=73400763
+Sending XTest Ctrl+Shift+V keycodes=(37,50,55)
+Linux CLIPBOARD after Ctrl+Shift+V:
+$ qvm-run -p -u user test-net DISPLAY=:0 /usr/bin/python3 /tmp/obsd_clip.py get
+OWNER=2097154
+TEST-01-OBSD-TO-LIN-12345
+[rc=0]
+dom0 clipboard size after paste: 0
+ob1 serve log: SERVING win=2097153 owner=2097153 bytes=25
+SERVED target=259 count=1
+Terminated 
+
+### 3. Direction 2: Linux -> dom0 -> OpenBSD drop 2 (quiet-guest stale-timestamp test for fresh_server_time)
+$ qvm-run -p -u user obsd-app DISPLAY=:0 /usr/local/bin/python3 /tmp/obsd_clip.py serve "OLD-LOCAL-CLIP" 1 OLD_OWNER_WIN
+SERVING win=2097153 owner=2097153 bytes=14
+[rc=0]
+Found visible windows: LW2=[73400769] OW2=[77595053]
+  active=73400769 focus=73400769 target=73400769
+Sending XTest Ctrl+Shift+C keycodes=(37,50,54)
+dom0 clipboard after Ctrl+Shift+C on Linux:
+  bin=[TEST-01-LIN-TO-OBSD-67890]
+  source=[test-net]
+  active=77595053 focus=77595053 target=77595053
+Sending XTest Ctrl+Shift+V keycodes=(37,50,55)
+OpenBSD CLIPBOARD after Ctrl+Shift+V:
+$ qvm-run -p -u user obsd-app DISPLAY=:0 /usr/local/bin/python3 /tmp/obsd_clip.py get
+OWNER=8388610
+TEST-01-LIN-TO-OBSD-67890
+[rc=0]
+dom0 clipboard size after paste: 0
+lin2 serve log: SERVING win=10485761 owner=10485761 bytes=25
+SERVED target=254 count=1
+
+### 4. Restore screensaver state
+C5-DONE

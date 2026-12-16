@@ -1,0 +1,177 @@
+
+### environment
+$ hostname
+dom0
+[rc=0]
+$ cat /proc/sys/kernel/random/boot_id
+<boot-id removed>
+[rc=0]
+$ date -u
+Tue Dec 15 04:45:29 AM UTC 2026
+[rc=0]
+
+### === 1. Inbound TCP probe for user listener (:8001) on OpenBSD drop 2 ===
+$ qvm-run -p -u root test-net python3 -c 'import socket; s=socket.create_connection(("10.137.0.27", 8001), 3); print("CONNECTED :8001 ->", s.recv(64)); s.close()'
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import socket; s=socket.create_connection(("10.137.0.27", 8001), 3); print("CONNECTED :8001 ->", s.recv(64)); s.close()
+                     ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.14/socket.py", line 874, in create_connection
+    raise exceptions[0]
+  File "/usr/lib64/python3.14/socket.py", line 859, in create_connection
+    sock.connect(sa)
+    ~~~~~~~~~~~~^^^^
+ConnectionRefusedError: [Errno 111] Connection refused
+[rc=1]
+
+### === 2. BIDIRECTIONAL CLIPBOARD (OpenBSD drop 2 <-> dom0 <-> Linux) ===
+--- 2a. OpenBSD -> dom0 -> Linux ---
+Found dom0 windows: OW=[77595017] LW=[73400731]
+dom0 clipboard after Ctrl+Shift+C on OpenBSD:
+  bin=[MISSING]
+  source=[MISSING]
+  metadata=[MISSING]
+Linux CLIPBOARD after Ctrl+Shift+V:
+$ qvm-run -p -u user test-net DISPLAY=:0 /usr/bin/python3 /tmp/obsd_clip.py get
+OWNER=0
+NO_OWNER
+[rc=2]
+dom0 clipboard size after paste: ABSENT
+ob1 serve log: SERVING win=2097153 owner=2097153 bytes=25
+Terminated 
+--- 2b. Linux -> dom0 -> OpenBSD (with stale-timestamp local owner exit first!) ---
+$ qvm-run -p -u user obsd-app DISPLAY=:0 /usr/local/bin/python3 /tmp/obsd_clip.py serve "OLD-LOCAL-CLIP" 1 OLD_OWNER_WIN
+SERVING win=2097153 owner=2097153 bytes=14
+[rc=0]
+Found dom0 windows: LW2=[73400737] OW2=[77595022]
+dom0 clipboard after Ctrl+Shift+C on Linux:
+  bin=[MISSING]
+  source=[MISSING]
+OpenBSD CLIPBOARD after Ctrl+Shift+V:
+$ qvm-run -p -u user obsd-app DISPLAY=:0 /usr/local/bin/python3 /tmp/obsd_clip.py get
+OWNER=0
+NO_OWNER
+[rc=2]
+dom0 clipboard size after paste: ABSENT
+lin2 serve log: SERVING win=10485761 owner=10485761 bytes=25
+
+### === 3. AUDIO PLAYBACK (440 Hz tone -> dom0 PipeWire) & CAPTURE ISOLATION ===
+$ qvm-run -p -u user obsd-app /usr/local/bin/python3 -c "import math,struct,wave; r=44100; n=int(r*2.5); w=wave.open(\"/tmp/tone440.wav\",\"wb\"); w.setnchannels(2); w.setsampwidth(2); w.setframerate(r); f=bytearray(); [f.extend(struct.pack(\"<hh\",int(16000*math.sin(2*math.pi*440*i/r)),int(16000*math.sin(2*math.pi*440*i/r)))) for i in range(n)]; w.writeframes(f); w.close(); print(\"wrote_bytes=\", len(f))"
+wrote_bytes= 441000
+[rc=0]
+--- Baseline dom0 Dummy Output monitor (before playback) ---
+RECORDED frames=44100 peak=0 rms=0.0 mag440=0.0 mag880=0.0 mag1000=0.0
+--- Play 440 Hz tone from OpenBSD via aucat while recording dom0 Dummy Output monitor ---
+RECORDED frames=110250 peak=15999 rms=9859.5 mag440=7782.0 mag880=33.5 mag1000=27.5
+aucat_play_rc=0 log=[]
+--- Analyze captured /tmp/rec.wav (mic NOT attached -> must be pure silence) ---
+$ qvm-run -p -u user obsd-app /usr/local/bin/python3 -c "import struct,wave; w=wave.open(\"/tmp/rec.wav\",\"rb\"); n=w.getnframes(); raw=w.readframes(n); v=struct.unpack(f\"<{len(raw)//2}h\",raw); print(f\"CAPTURED frames={n} ch={w.getnchannels()} sr={w.getframerate()} peak={max(abs(x) for x in v)} nonzero={sum(1 for x in v if x!=0)}\")"
+CAPTURED frames=65760 ch=2 sr=48000 peak=0 nonzero=0
+[rc=0]
+
+### === 4. LIVE USB ATTACH, READ, & DETACH via qvhci(4) ===
+$ qvm-usb list
+test-net:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  
+[rc=0]
+Virtual USB device: [test-net:1-1]
+--- OpenBSD state BEFORE USB attach ---
+$ qvm-run -p -u root obsd-app sysctl hw.disknames; usbdevs -v 2>&1; ls -la /dev/qvhci 2>&1
+hw.disknames=sd0:e7ac6dbf24ee2e63,sd1:3dad48495ae41759,sd2:,fd0:
+Controller /dev/usb0:
+addr 01: 8086:0000 Intel, EHCI root hub
+	 high speed, self powered, config 1, rev 1.00
+	 driver: uhub0
+addr 02: 0627:0001 QEMU, QEMU USB Tablet
+	 high speed, power 100 mA, config 1, rev 0.00, iSerial 42
+	 driver: uhidev0
+Controller /dev/usb1:
+addr 01: 0000:0000 Qubes, USB proxy root hub
+	 high speed, self powered, config 1, rev 1.00
+	 driver: uhub1
+ls: /dev/qvhci: No such file or directory
+[rc=1]
+--- qvm-usb attach obsd-app test-net:1-1 ---
+$ qvm-usb attach obsd-app test-net:1-1
+[rc=0]
+$ qvm-usb list
+test-net:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  obsd-app (attached)
+[rc=0]
+--- OpenBSD state AFTER USB attach ---
+$ qvm-run -p -u root obsd-app ls -la /dev/qvhci /var/run/qubes/usb-import-* 2>&1; ps ax -o pid,user,comm,args | grep qvhci | grep -v grep; usbdevs -v 2>&1; sysctl hw.disknames; dmesg | tail -n 25
+crw-------  1 root  wheel  104, 0 Dec 15 04:47 /dev/qvhci
+-rw-r--r--  1 root  wheel       0 Dec 15 04:47 /var/run/qubes/usb-import-test-net-1-1.log
+-rw-r--r--  1 root  wheel       5 Dec 15 04:47 /var/run/qubes/usb-import-test-net-1-1.state
+ 2530 root     qvhci-import            qvhci-import /var/run/qubes/usb-import-e
+Controller /dev/usb0:
+addr 01: 8086:0000 Intel, EHCI root hub
+	 high speed, self powered, config 1, rev 1.00
+	 driver: uhub0
+addr 02: 0627:0001 QEMU, QEMU USB Tablet
+	 high speed, power 100 mA, config 1, rev 0.00, iSerial 42
+	 driver: uhidev0
+Controller /dev/usb1:
+addr 01: 0000:0000 Qubes, USB proxy root hub
+	 high speed, self powered, config 1, rev 1.00
+	 driver: uhub1
+addr 02: 1d6b:0104 QubesAudit, VirtualUSBStick
+	 high speed, power 100 mA, config 1, rev 6.18, iSerial TEST-01-0001
+	 driver: umass0
+hw.disknames=sd0:e7ac6dbf24ee2e63,sd1:3dad48495ae41759,sd2:,fd0:,sd3:
+xengnt: 16 pages lost (domain 0)
+xengnt: 16 pages lost (domain 0)
+xengnt: 1 pages lost (domain 0)
+xengnt: domain 83 holds 16 pages, deferring release
+xengnt: domain 83 holds 16 pages, deferring release
+xengnt: domain 83 released its pages after 1 retries
+xengnt: domain 83 released its pages after 1 retries
+xengnt: domain 83 holds 16 pages, deferring release
+xengnt: domain 83 holds 16 pages, deferring release
+xengnt: domain 83 holds 1 pages, deferring release
+xen0: unhandled interrupt on port 17
+xengnt: domain 83 released its pages after 1 retries
+xengnt: domain 83 released its pages after 1 retries
+xengnt: domain 83 released its pages after 1 retries
+xengnt: domain 0 holds 20 pages, deferring release
+xengnt: domain 0 released its pages after 1 retries
+xengnt: domain 0 holds 20 pages, deferring release
+xengnt: domain 0 released its pages after 1 retries
+xengnt: domain 0 holds 20 pages, deferring release
+xengnt: domain 0 released its pages after 1 retries
+umass0 at uhub1 port 1 configuration 1 interface 0 "QubesAudit VirtualUSBStick" rev 2.00/6.18 addr 2
+umass0: using SCSI over Bulk-Only
+scsibus6 at umass0: 2 targets, initiator 0
+sd3 at scsibus6 targ 1 lun 0: <Linux, File-Stor Gadget, 0618> removable serial.1d6b0104TEST-01-0001
+sd3: 8MB, 512 bytes/sector, 16384 sectors
+[rc=0]
+--- Read marker block from attached virtual USB mass-storage disk inside OpenBSD ---
+$ qvm-run -p -u root obsd-app NEWDISK=$(sysctl -n hw.disknames | tr "," "\n" | awk -F: "/^sd[2-9]:/ {print \$1; exit}"); echo "NEWDISK=[$NEWDISK]"; [ -n "$NEWDISK" ] && dd if="/dev/r${NEWDISK}c" bs=512 count=1 2>/dev/null | strings -n 8 | head -n 5
+NEWDISK=[sd2]
+[rc=0]
+--- qvm-usb detach obsd-app test-net:1-1 ---
+$ qvm-usb detach obsd-app test-net:1-1
+[rc=0]
+$ qvm-usb list
+test-net:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  
+[rc=0]
+--- OpenBSD state AFTER USB detach ---
+$ qvm-run -p -u root obsd-app ps ax -o pid,user,comm,args | grep qvhci | grep -v grep || echo "qvhci-import exited cleanly"; ls -la /var/run/qubes/usb-import-* 2>&1 || true; dmesg | tail -n 15; sysctl hw.disknames
+qvhci-import exited cleanly
+-rw-r--r--  1 root  wheel  49 Dec 15 04:47 /var/run/qubes/usb-import-test-net-1-1.log
+xengnt: domain 0 released its pages after 1 retries
+umass0 at uhub1 port 1 configuration 1 interface 0 "QubesAudit VirtualUSBStick" rev 2.00/6.18 addr 2
+umass0: using SCSI over Bulk-Only
+scsibus6 at umass0: 2 targets, initiator 0
+sd3 at scsibus6 targ 1 lun 0: <Linux, File-Stor Gadget, 0618> removable serial.1d6b0104TEST-01-0001
+sd3: 8MB, 512 bytes/sector, 16384 sectors
+sd3 detached
+scsibus6 detached
+umass0 detached
+xengnt: domain 83 holds 16 pages, deferring release
+xengnt: domain 83 holds 16 pages, deferring release
+xengnt: domain 83 holds 1 pages, deferring release
+xengnt: domain 83 released its pages after 1 retries
+xengnt: domain 83 released its pages after 1 retries
+xengnt: domain 83 released its pages after 1 retries
+hw.disknames=sd0:e7ac6dbf24ee2e63,sd1:3dad48495ae41759,sd2:,fd0:
+[rc=0]
+C2-DONE

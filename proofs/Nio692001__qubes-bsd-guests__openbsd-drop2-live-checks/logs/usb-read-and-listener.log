@@ -1,0 +1,73 @@
+
+### 1. Check screensaver, guid.conf, and /tmp/nc8001.log
+global: {
+}
+** Message: 04:48:42.491: Screensaver is not running! Start xfce4-screensaver first
+** Message: 04:48:42.593: Screensaver is not running! Start xfce4-screensaver first
+  timeout:  600    cycle:  300
+DPMS (Display Power Management Signaling):
+  DPMS is Enabled
+  Monitor is Off
+
+### 2. Inbound user listener probe (:8001) on OpenBSD drop 2
+$ qvm-run -p -u root test-net python3 -c 'import socket; s=socket.create_connection(("10.137.0.27", 8001), 3); print("CONNECTED :8001 ->", s.recv(64)); s.close()'
+CONNECTED :8001 -> b'OBSD-DROP2-USER-LISTENER-OK\n'
+[rc=0]
+ACCEPTED ('10.137.0.25', 40638)
+
+### 3. Read real data block from attached virtual USB mass-storage disk (/dev/rsd3c) over qvhci(4)
+$ qvm-usb attach obsd-app test-net:1-1
+[rc=0]
+$ qvm-run -p -u root obsd-app 
+dmesg | grep -E "umass0|sd3" | tail -n 8
+dd if=/dev/rsd3c bs=512 count=1 2>/dev/null | strings -n 8 | head -n 5
+
+sd3: 8MB, 512 bytes/sector, 16384 sectors
+sd3 detached
+umass0 detached
+umass0 at uhub1 port 1 configuration 1 interface 0 "QubesAudit VirtualUSBStick" rev 2.00/6.18 addr 2
+umass0: using SCSI over Bulk-Only
+scsibus6 at umass0: 2 targets, initiator 0
+sd3 at scsibus6 targ 1 lun 0: <Linux, File-Stor Gadget, 0618> removable serial.1d6b0104TEST-01-0001
+sd3: 8MB, 512 bytes/sector, 16384 sectors
+TEST-01-QVHCI-USB-TEST-MARKER-OK
+[rc=0]
+$ qvm-usb detach obsd-app test-net:1-1
+[rc=0]
+
+### 4. Bidirectional Clipboard (OpenBSD drop 2 <-> dom0 <-> Linux) with screensaver deactivated & explicit window focus
+--- 4a. OpenBSD -> dom0 -> Linux ---
+Found visible windows: OW=[77595029] LW=[73400742]
+  active_window=77595029 focus_window=77595029 target=77595029
+dom0 clipboard after Ctrl+Shift+C on OpenBSD:
+ls: cannot access '/var/run/qubes/qubes-clipboard*': No such file or directory
+  bin=[MISSING]
+  source=[MISSING]
+  metadata=[MISSING]
+  active_window=73400742 focus_window=73400742 target=73400742
+Linux CLIPBOARD after Ctrl+Shift+V:
+$ qvm-run -p -u user test-net DISPLAY=:0 /usr/bin/python3 /tmp/obsd_clip.py get
+NO_OWNER
+OWNER=0
+[rc=2]
+dom0 clipboard size after paste: ABSENT
+ob1 serve log: SERVING win=2097153 owner=2097153 bytes=25
+Terminated 
+--- 4b. Linux -> dom0 -> OpenBSD (quiet-guest stale-timestamp test for drop 2 fresh_server_time) ---
+$ qvm-run -p -u user obsd-app DISPLAY=:0 /usr/local/bin/python3 /tmp/obsd_clip.py serve "OLD-LOCAL-CLIP" 1 OLD_OWNER_WIN
+SERVING win=2097153 owner=2097153 bytes=14
+[rc=0]
+Found visible windows: LW2=[73400749] OW2=[77595033]
+  active_window=73400749 focus_window=73400749 target=73400749
+dom0 clipboard after Ctrl+Shift+C on Linux:
+  bin=[MISSING]
+  source=[MISSING]
+  active_window=77595033 focus_window=77595033 target=77595033
+OpenBSD CLIPBOARD after Ctrl+Shift+V:
+$ qvm-run -p -u user obsd-app DISPLAY=:0 /usr/local/bin/python3 /tmp/obsd_clip.py get
+OWNER=0
+NO_OWNER
+[rc=2]
+dom0 clipboard size after paste: ABSENT
+lin2 serve log: SERVING win=10485761 owner=10485761 bytes=25
+C3-DONE

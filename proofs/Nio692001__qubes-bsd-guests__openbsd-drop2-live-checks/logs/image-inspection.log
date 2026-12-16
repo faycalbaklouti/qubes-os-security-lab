@@ -1,0 +1,443 @@
+
+### repomd.xml checksum + open-checksum exact verification
+repodata primary: compressed_ok=True open_ok=True (repodata/db64d597e92bd5e284de6c02bbd74e4d18c1f44a7cb94b9fc5c751c73cae8b98-primary.xml.zst)
+repodata filelists: compressed_ok=True open_ok=True (repodata/b319738d7b1594053cc988c7372f5821814e614d58b7ac38e5b4d1fd6665d720-filelists.xml.zst)
+repodata other: compressed_ok=True open_ok=True (repodata/22b4f2825f8fc8a27645d1b678cc774e51a8f41c81a08484764cb2d4c1e5a3e5-other.xml.zst)
+
+### accounts & SSH
+root:*:0:0:/root:/bin/ksh
+build:*:21:21:/var/empty:/bin/ksh
+user:*:1000:1000:/home/user:/bin/ksh
+accounts with a password hash: 0
+total 16
+drwxr-xr-x  2 root root 4096 Dec 15 03:44 .
+drwxr-xr-x 20 root root 4096 Dec 15 03:44 ..
+-rw-r--r--  1 root root 1434 Dec 15 03:44 ssh_config
+-rw-r--r--  1 root root 2507 Dec 15 03:44 sshd_config
+authorized_keys files:
+0 /home.tmpl/user/.ssh/authorized_keys
+0 /etc/skel/.ssh/authorized_keys
+0 /root/.ssh/authorized_keys
+0 /rw/home/user/.ssh/authorized_keys
+
+### rc.conf.local, rc.local, pf.conf, profile, kshrc, root/.profile
+--- /etc/rc.conf.local ---
+pkg_scripts=qubes_late
+qubes_late_flags=qubes_update_check qubes_audio qubes_gui
+sndiod_flags=NO
+--- /etc/rc.local ---
+/usr/local/sbin/qubes-rw-setup >> /var/log/qubes-rw.log 2>&1
+sysctl kern.version hw.ncpu hw.ncpufound hw.physmem > /var/log/obsd-boot.txt; dmesg >> /var/log/obsd-boot.txt
+# qubes-agents (lab): qubesdb, then qrexec
+mkdir -p /var/run/qubes /var/log/qubes
+# (lab, 2026-11-22): qubes-supervise starts qubesdb-daemon, then qrexec-agent, and restarts them
+(/usr/local/sbin/qubes-supervise >> /var/log/qubes/supervise.log 2>&1 < /dev/null &)
+sleep 3; /usr/local/sbin/qubes-set-timezone; [ "$(/usr/local/bin/qubesdb-read /qubes-vm-type 2>/dev/null)" = TemplateVM ] && inetd /etc/inetd.conf.qubes-updates
+# Xen: announce PV poweroff, which OpenBSD xen(4) never writes
+hostctl control/feature-poweroff 1
+# lab: the uplink from qubesdb, then the netvm side (each exits if it has nothing to do)
+(/usr/local/sbin/qubes-setup-network; /usr/local/sbin/qubes-xnb-net) > /dev/null 2>&1 &
+
+# Qubes time from dom0, once the agent is up
+(sleep 20; /usr/local/sbin/qubes-sync-time) &
+[ -x /rw/config/rc.local ] && /rw/config/rc.local
+# Qubes: name the qube from qubesdb (owner's corrected line 2026-11-29)
+n=$(/usr/local/bin/qubesdb-read /name 2>/dev/null); if [ -n "$n" ]; then hostname "$n"; [ "$(cat /etc/myname 2>/dev/null)" = "$n" ] || echo "$n" > /etc/myname; fi
+# Qubes: rc finished (retro A1); keep this the last line
+date +%s > /var/run/qubes-rc-done
+--- /etc/pf.conf ---
+#	$OpenBSD: pf.conf,v 1.55 2017/12/03 20:40:04 sthen Exp $
+#
+# See pf.conf(5) and /etc/examples/pf.conf
+
+set skip on lo
+
+block return	# block stateless traffic
+pass		# establish keep-state
+
+# By default, do not permit remote connections to X11
+block return in on ! lo0 proto tcp to port 6000:6010
+
+# Port build user does not need network
+block return out log proto {tcp udp} user _pbuild
+--- /etc/profile ---
+# qubes-updates-proxy (release 2): in a template, pkg_add and ftp reach the mirrors through the Qubes updates proxy
+if [ "$(/usr/local/bin/qubesdb-read /qubes-vm-type 2>/dev/null)" = TemplateVM ]; then
+	http_proxy=http://127.0.0.1:8082; https_proxy=http://127.0.0.1:8082; export http_proxy https_proxy
+fi
+--- /etc/ksh.kshrc ---
+#	$OpenBSD: ksh.kshrc,v 1.32 2018/05/16 14:01:41 mpf Exp $
+#
+# NAME:
+#	ksh.kshrc - global initialization for ksh
+#
+# DESCRIPTION:
+#	Each invocation of /bin/ksh processes the file pointed
+#	to by $ENV (usually $HOME/.kshrc).
+#	This file is intended as a global .kshrc file for the
+#	Korn shell.  A user's $HOME/.kshrc file simply requires
+#	the line:
+#		. /etc/ksh.kshrc
+#	at or near the start to pick up the defaults in this
+#	file which can then be overridden as desired.
+#
+# SEE ALSO:
+#	$HOME/.kshrc
+#
+
+# RCSid:
+#	$From: ksh.kshrc,v 1.4 1992/12/05 13:14:48 sjg Exp $
+#
+#	@(#)Copyright (c) 1991 Simon J. Gerraty
+#
+#	This file is provided in the hope that it will
+#	be of use.  There is absolutely NO WARRANTY.
+#	Permission to copy, redistribute or otherwise
+#	use this file is hereby granted provided that
+#	the above copyright notice and this notice are
+#	left intact.
+
+case "$-" in
+*i*)	# we are interactive
+	# we may have su'ed so reset these
+	USER=$(id -un)
+	UID=$(id -u)
+	case $UID in
+	0) PS1S='# ';;
+	esac
+	PS1S=${PS1S:-'$ '}
+	HOSTNAME=${HOSTNAME:-$(uname -n)}
+	HOST=${HOSTNAME%%.*}
+
+	PROMPT="$USER:!$PS1S"
+	#PROMPT="<$USER@$HOST:!>$PS1S"
+	PPROMPT='$USER:$PWD:!'"$PS1S"
+	#PPROMPT='<$USER@$HOST:$PWD:!>'"$PS1S"
+	PS1=$PPROMPT
+	# $TTY is the tty we logged in on,
+	# $tty is that which we are in now (might by pty)
+	tty=$(tty)
+	tty=${tty##*/}
+	TTY=${TTY:-$tty}
+	# $console is the system console device
+	console=$(sysctl kern.consdev)
+	console=${console#*=}
+
+	set -o emacs
+
+	alias ls='ls -F'
+	alias h='fc -l | more'
+
+	case "$TERM" in
+	sun*-s)
+		# sun console with status line
+		if [[ $tty != $console ]]; then
+			# ilabel
+			ILS='\033]L'; ILE='\033\\'
+			# window title bar
+			WLS='\033]l'; WLE='\033\\'
+		fi
+		;;
+	xterm*)
+		ILS='\033]1;'; ILE='\007'
+		WLS='\033]2;'; WLE='\007'
+		pgrep -qxs $PPID telnet && export TERM=xterms
+		;;
+	*)	;;
+	esac
+	# do we want window decorations?
+	if [[ -n $ILS ]]; then
+		function ilabel { print -n "${ILS}$*${ILE}">/dev/tty; }
+		function label { print -n "${WLS}$*${WLE}">/dev/tty; }
+
+		alias stripe='label "$USER@$HOST ($tty) - $PWD"'
+		alias istripe='ilabel "$USER@$HOST ($tty)"'
+
+		# Run stuff through this to preserve the exit code
+		function _ignore { local rc=$?; "$@"; return $rc; }
+
+		function wftp { ilabel "ftp $*"; "ftp" "$@"; _ignore eval istripe; }
+
+		function wcd     { \cd "$@";     _ignore eval stripe; }
+
+		function wssh    { \ssh "$@";    _ignore eval 'istripe; stripe'; }
+		function wtelnet { \telnet "$@"; _ignore eval 'istripe; stripe'; }
+		function wsu     { \su "$@";     _ignore eval 'istripe; stripe'; }
+
+		alias su=wsu
+		alias cd=wcd
+		alias ftp=wftp
+		alias ssh=wssh
+		alias telnet=wtelnet
+		eval stripe
+		eval istripe
+		PS1=$PROMPT
+	fi
+	alias quit=exit
+	alias cls=clear
+	alias logout=exit
+	alias bye=exit
+	alias p='ps -l'
+	alias j=jobs
+	alias o='fg %-'
+	alias df='df -k'
+	alias du='du -k'
+	alias rsize='eval $(resize)'
+;;
+*)	# non-interactive
+;;
+esac
+--- /root/.profile ---
+# $OpenBSD: dot.profile,v 1.10 2023/11/16 16:03:51 millert Exp $
+#
+# sh/ksh initialization
+
+PATH=/sbin:/usr/sbin:/bin:/usr/bin:/usr/X11R6/bin:/usr/local/sbin:/usr/local/bin
+export PATH
+: ${HOME='/root'}
+export HOME
+umask 022
+
+case "$-" in
+*i*)    # interactive shell
+	if [ -x /usr/bin/tset ]; then
+		eval `/usr/bin/tset -IsQ '-munknown:?vt220' $TERM`
+	fi
+	;;
+esac
+--- /home/user/.profile (ABSENT) ---
+--- /etc/myname ---
+obsd-img5b
+--- /etc/boot.conf ---
+boot /bsd.xen
+--- /etc/fstab ---
+e7ac6dbf24ee2e63.a / ffs rw 1 1
+e7ac6dbf24ee2e63.b none swap sw 0 0
+--- /etc/installurl ---
+https://cdn.openbsd.org/pub/OpenBSD
+--- /etc/inetd.conf.qubes-updates ---
+# The updates proxy for OpenBSD templates, as Linux's qubes-updates-proxy-forwarder on 8082
+127.0.0.1:8082	stream	tcp	nowait	root	/usr/local/bin/qrexec-client-vm	qrexec-client-vm @default qubes.UpdatesProxy
+--- /etc/qubes/pkg-repo.conf ---
+# /etc/qubes/pkg-repo.conf: the signed package repository of the Qubes OpenBSD packages (qubes-vm-agent,
+# qubes-vm-kernel-xen, qubes-vm-gui-agent). Installed from /usr/local/share/examples/qubes/pkg-repo.conf as a
+# @sample: an edited copy is kept across updates.
+# Off while 'url' is empty. When set, the update runner and the update check run a second pass for the installed
+# qubes-vm-* packages only, through the updates proxy:
+#   PKG_PATH=<url> pkg_add -u qubes-vm-agent [qubes-vm-kernel-xen qubes-vm-gui-agent]   (the OpenBSD mirror pass is pkg_add's own)
+# pkg_add accepts only packages signed with a public key in /etc/signify/ whose name ends in -pkg.pub. Install the
+# repository's public key there first (owner root, mode 444), as the tester guide that comes with the repository says.
+# Example: url=https://<release host>/<path>/openbsd/%v/%a/
+url=
+doas.conf present: ls: cannot access 'etc/doas.conf': No such file or directory
+
+### installed packages (var/db/pkg)
+total 72
+drwxr-xr-x 18 root root 4096 Dec 15 03:44 .
+drwxr-xr-x  5 root root 4096 Dec 15 03:44 ..
+drwxr-xr-x  2 root root 4096 Dec 15 03:44 bzip2-1.0.8p0
+drwxr-xr-x  2 root root 4096 Dec 15 03:44 gettext-runtime-1.0
+drwxr-xr-x  2 root root 4096 Dec 15 03:44 libffi-3.8.0
+drwxr-xr-x  2 root root 4096 Dec 15 03:44 libiconv-1.19
+drwxr-xr-x  2 root root 4096 Dec 15 03:44 libunistring-0.9.7
+drwxr-xr-x  2 root root 4096 Dec 15 03:44 lz4-1.10.0
+drwxr-xr-x  2 root root 4096 Dec 15 03:44 png-1.6.59
+drwxr-xr-x  2 root root 4096 Dec 15 03:44 python-3.14.7p0
+drwxr-xr-x  2 root root 4096 Dec 15 03:44 qubes-vm-agent-0.1.6.20
+drwxr-xr-x  2 root root 4096 Dec 15 03:44 qubes-vm-gui-agent-0.1.0.12
+drwxr-xr-x  2 root root 4096 Dec 15 03:44 qubes-vm-kernel-xen-8.0.35.11
+drwxr-xr-x  2 root root 4096 Dec 15 03:44 quirks-7.227
+drwxr-xr-x  2 root root 4096 Dec 15 03:44 sqlite3-3.53.2
+drwxr-xr-x  2 root root 4096 Dec 15 03:44 updatedb-0p0
+drwxr-xr-x  2 root root 4096 Dec 15 03:44 xz-5.8.4
+drwxr-xr-x  2 root root 4096 Dec 15 03:44 zstd-1.5.7p0
+
+### base patches (/var/syspatch) and file mtimes
+entries under /var/syspatch: 0
+ls: cannot access 'var/syspatch': No such file or directory
+mtimes in /bin /sbin /usr/bin /usr/sbin /usr/lib /usr/libexec:
+    785 2026-10-07
+mtimes in /usr/X11R6/bin and /usr/X11R6/lib:
+     11 2006-11-25
+     95 2006-11-26
+      6 2008-10-13
+      1 2010-10-31
+      1 2019-07-27
+      2 2021-09-01
+     16 2024-04-28
+      1 2026-05-09
+      2 2026-07-12
+   1679 2026-10-07
+      2 2026-12-14
+2026-10-07 4084640 /usr/lib/libc.so.104.0
+2026-10-07 301832 /usr/lib/libz.so.7.2
+2026-10-07 1748088 /usr/lib/libssl.so.60.2
+2026-10-07 3049880 /usr/X11R6/bin/Xorg
+2026-10-07 1562376 /usr/X11R6/lib/libX11.so.19.0
+2026-10-07 88032 /usr/X11R6/lib/libXpm.so.10.0
+2026-10-07 673904 /usr/sbin/sshd
+71b42e896a5b8c7edb7513d26e3a1e28db152a4deb772fd2a287f91c622bb39c  usr/lib/libc.so.104.0
+2e31a93681362b560f789a605bbc0e64a512ccccdfff0b28f7a8cf881d5b8b67  usr/lib/libz.so.7.2
+dc8edd6c700bd0a4bf1edd3c68bd6060513654494ad56ff16070e0a45033c0bf  usr/X11R6/bin/Xorg
+3a7904185606cdb32a74240afcc6c6c5234523f83419c25b98c268c183c2d416  usr/X11R6/lib/libXpm.so.10.0
+
+### binary disassembly check: 015_libcasr (unpack_dname), 011_zlib (inflate/inflateSync), 007_xlibs (xpmParseData/XRenderQueryFormats), XRRGetScreenResources
+--- libc.so.104.0 unpack_dname ---
+   a5397:	49 81 f8 02 04 00 00 	cmp    $0x402,%r8
+--- qubes-img-rgba static/dynamic & symbols ---
+STATIC   /usr/local/libexec/qubes/qubes-img-rgba (2138592B) sha256=ec53fe3ef5f470f7d4b3e425238e271e39d6401af3a0a1ca09d9e95e23564446
+STATIC   /usr/local/libexec/qubes/qubes-set-monitor-layout (1664144B) sha256=644381f7b2b4433e01f432c7425da5d56adc934e1f43c52157f708e5ef7fd50c
+STATIC   /usr/local/libexec/qubes/qgui-xwin (1391560B) sha256=464e2b037ac9f8c354f932fc2de4eea5fd4cc5ea5af5c981cbc63a9953dca7d1
+dynamic  /usr/local/bin/qubes-gui (137784B): libX11.so.19.0 libXdamage.so.4.0 libXcomposite.so.4.0 libXcursor.so.5.1 libXfixes.so.6.1 libpng.so.18.2 libz.so.7.2 libm.so.10.1 libunistring.so.0.1 libiconv.so.7.2 libpthread.so.28.1 libc.so.104.0 
+dynamic  /usr/local/libexec/qubes/qrexec-agent (109088B): libpthread.so.28.1 libc.so.104.0 
+dynamic  /usr/local/bin/qrexec-client-vm (104168B): libpthread.so.28.1 libc.so.104.0 
+dynamic  /usr/local/sbin/qubesdb-daemon (70552B): libpthread.so.28.1 libc.so.104.0 
+dynamic  /usr/local/libexec/qubes/qubes-audio-agent (223736B): libpthread.so.28.1 libc.so.104.0 
+dynamic  /usr/local/libexec/qubes/qfile-unpacker (75744B): libc.so.104.0 
+dynamic  /usr/local/libexec/qubes/qfile-agent (18648B): libc.so.104.0 
+dynamic  /usr/local/libexec/qubes/qvhci-import (9992B): libpthread.so.28.1 libc.so.104.0 
+ABSENT   /usr/local/libexec/qubes/qubes-fstrim
+ABSENT   /usr/local/libexec/qubes/qubes-gw-arp
+ABSENT   /usr/local/libexec/qubes/xnb-proxyarp
+ABSENT   /usr/local/libexec/qubes/qubes-wifi-key
+--- qubes-img-rgba unpack_dname ---
+  1a76a7:	49 81 f8 02 04 00 00 	cmp    $0x402,%r8
+--- qubes-img-rgba inflate (check cmp ./work/inspect_drop2.shx7 before inflate_fast) ---
+   dd045:	4c 89 17             	mov    %r10,(%rdi)
+   dd048:	44 89 7f 08          	mov    %r15d,0x8(%rdi)
+   dd04c:	49 89 5e 50          	mov    %rbx,0x50(%r14)
+   dd050:	45 89 6e 58          	mov    %r13d,0x58(%r14)
+   dd054:	48 8b 7d a8          	mov    -0x58(%rbp),%rdi
+   dd058:	8b 75 94             	mov    -0x6c(%rbp),%esi
+   dd05b:	e8 40 2b 00 00       	call   dfba0 <inflate_fast>
+   dd060:	48 8b 7d a8          	mov    -0x58(%rbp),%rdi
+   dd064:	48 8b 47 18          	mov    0x18(%rdi),%rax
+--- qubes-set-monitor-layout XRRGetScreenResources check ---
+   9e1a5:	e8 36 45 00 00       	call   a26e0 <XRRGetScreenResources>
+   9e709:	e8 d2 3f 00 00       	call   a26e0 <XRRGetScreenResources>
+   9e8ce:	e8 0d 3e 00 00       	call   a26e0 <XRRGetScreenResources>
+--- qubes-set-monitor-layout unpack_dname ---
+  145f37:	49 81 f8 02 04 00 00 	cmp    $0x402,%r8
+--- qubes-gui fresh_server_time / _QUBES_TIMESTAMP check ---
+_QUBES_TIMESTAMP
+fresh_server_time.ts_atom
+fresh_server_time
+
+### kernels and BUILD.txt
+-rw-r--r-- 1 root root 33521985 Dec 15 03:44 bsd.xen
+-rw-r--r-- 1 root root 33507445 Dec 15 03:44 bsd.xen.prev
+-rw-r--r-- 1 root root 33482922 Dec 15 03:44 bsd.xen.t13
+4b9954b4f99430db7aa21add590176f9c6abfe872fc8a9702709051268048633  bsd.xen
+bfd95071c9b395f0212b3d5a8297da0641d9bfbad99dfe77015bbb33476015cf  bsd.xen.prev
+e55d6384a8a2c85552fd408f4a726455f24912674e1f949fa04a30a02b7a8bc8  bsd.xen.t13
+4b9954b4f99430db7aa21add590176f9c6abfe872fc8a9702709051268048633  usr/local/share/qubes/kernel/bsd.xen
+bsd.xen: OpenBSD 8.0 (GENERIC.MP) #0: Mon Dec 14 20:02:46 UTC 2026
+bsd.xen.prev: OpenBSD 8.0 (GENERIC.MP) #0: Tue Dec  1 23:57:24 CST 2026
+bsd.xen.t13: OpenBSD 8.0 (GENERIC.MP) #3: Thu Nov 26 01:46:22 UTC 2026
+qubes-vm-kernel-xen-8.0.35.11
+base: OpenBSD 8.0 release sources (sys.tar.gz of the signed 8.0 source sets, OPENBSD_8_0_BASE), kernel GENERIC.MP
+errata: up to 035 (26 errata, listed in ERRATA)
+series: 36 patches, applied in this order after the errata:
+  0001-amd64-tsc-take-the-TSC-and-LAPIC-rates-from-Xen-s-CP.patch
+  0002-amd64-tsc-without-the-invariant-TSC-flag-use-Xen-s-T.patch
+  0003-acpimadt-cope-with-a-MADT-that-has-no-I-O-APIC-Xen-P.patch
+  0004-amd64-clock-treat-register-D-0xff-as-no-RTC.patch
+  0005-wsdisplay-return-ENXIO-from-write-when-there-is-no-d.patch
+  0006-xen-clear-stale-grant-entries-when-a-grant-table-fra.patch
+  0007-xencons-new-Xen-PV-console-driver.patch
+  0008-amd64-xen-power-off-with-SCHEDOP_shutdown-when-there.patch
+  0009-xendev-dev-xen-evtchn.patch
+  0010-xendev-dev-xen-xenstore.patch
+  0011-xendev-dev-xen-gntdev-grant-mapping-and-sharing.patch
+  0012-xendev-status-ioctl.patch
+  0013-xendev-xenstore-watches.patch
+  0014-xendev-bind-event-fix.patch
+  0015-xenstore-take-the-xs_intr-lock.patch
+  0016-xnb-new-Xen-netback-driver-grant-copy-only-and-its-k.patch
+  0017-xnf-count-transmit-fragments-against-sc_tx_avail-cor.patch
+  0018-xnb-tree-t9-re-attach-and-hardening.patch
+  0019-xen-set-the-system-clock-from-Xen-s-wall-clock-todr.patch
+  0020-xendev-coalesce-a-port-already-waiting-in-the-event-.patch
+  0021-xbf-do-the-close-handshake-with-the-backend-on-detac.patch
+  0022-xbf-abort-a-half-finished-attach-xbf_init_abort.patch
+  0023-xbf-keep-the-ring-when-the-backend-still-holds-it-on.patch
+  0024-xenballoon-a-balloon-driver-for-qmemman.patch
+  0025-xen-xengnt-name-the-step-that-refused-a-grant-alloc.patch
+  0026-xengnt-arm-the-deferred-release-retry-only-when-not-pending.patch
+  0027-xen-watch-frontend-types-that-did-not-exist-at-boot.patch
+  0028-xen-a-removed-device-subtree-counts-as-empty.patch
+  0029-xnf-close-down-with-the-backend-and-free-rings-only-after-it-closed.patch
+  0030-xnf-full-barrier-before-the-notify-check-and-a-watchdog-that-recovers.patch
+  0031-qvhci-usb-host-controller.patch
+  0032-xengnt-gui-caps.patch
+  0033-xengnt-gui-window-limit-caps.patch
+  0036.patch
+  0037-xbf-detach-never-revoke-a-held-grant.patch
+  0038-arp-proxy-answer-with-the-requesting-interface-entry.patch
+bsd.xen sha256 4b9954b4f99430db7aa21add590176f9c6abfe872fc8a9702709051268048633
+ERRATA: 001_ppp 003_aesgmac 004_video 008_pffq 009_unveil 012_syszlib 014_kbind 016_tcpsack 017_tcpsyn 018_nd6dad 019_wscons 021_pty 022_kqueue 023_vnode 024_swpgonly 025_mxcsr 026_wsdelete 027_sppp 028_tcpqlen 029_tcpfinwait 030_uvmiomin 031_pfkeyunref 032_sysvmin 033_tcpfinkeep 034_pfscrub 035_pfafto 
+
+### qrexec services & permissions
+r/rrw-r--r-- 0:0 863 /etc/qubes/pkg-repo.conf
+d/drwxr-xr-x 0:0 512 /etc/qubes/post-install.d
+r/rrwxr-xr-x 0:0 1875 /etc/qubes/post-install.d/10-qubes-agent-features.sh
+r/rrwxr-xr-x 0:0 1424 /etc/qubes/post-install.d/10-qubes-agent-rpc.sh
+r/rr-xr-xr-x 0:0 1925 /etc/qubes/post-install.d/20-qubes-gui-features.sh
+r/rrwxr-xr-x 0:0 153 /etc/qubes/post-install.d/90-qubes-agent.sh
+r/---------- 0:0 0 /etc/qubes-rpc/ai.Exec (deleted)
+d/drwxr-xr-x 0:0 512 /etc/qubes/rpc-config
+r/rr--r--r-- 0:0 19 /etc/qubes/rpc-config/qubes.SelectDirectory
+r/rr--r--r-- 0:0 19 /etc/qubes/rpc-config/qubes.SelectFile
+r/rr--r--r-- 0:0 19 /etc/qubes/rpc-config/qubes.ShowInTerminal
+r/rr--r--r-- 0:0 19 /etc/qubes/rpc-config/qubes.StartApp
+r/rr--r--r-- 0:0 54 /etc/qubes/rpc-config/qubes.UpdatesProxy
+r/rr--r--r-- 0:0 19 /etc/qubes/rpc-config/qubes.VMExecGUI
+r/rrw-r--r-- 0:0 18 /etc/qubes/rpc-config/qubes.VMRootExec
+r/rrw-r--r-- 0:0 18 /etc/qubes/rpc-config/qubes.VMRootShell
+r/rrwxr-xr-x 0:0 143 /etc/qubes-rpc/qubes.Filecopy
+r/rr-xr-xr-x 0:0 2635 /etc/qubes-rpc/qubes.GetAppmenus
+r/rr-xr-xr-x 0:0 1347 /etc/qubes-rpc/qubes.GetImageRGBA
+r/rrwxr-xr-x 0:0 666 /etc/qubes-rpc/qubes.InstallUpdatesGUI
+r/rrwxr-xr-x 0:0 312 /etc/qubes-rpc/qubes.PostInstall
+r/rrwxr-xr-x 0:0 541 /etc/qubes-rpc/qubes.ResizeDisk
+r/rr-xr-xr-x 0:0 226 /etc/qubes-rpc/qubes.SelectDirectory
+r/rr-xr-xr-x 0:0 204 /etc/qubes-rpc/qubes.SelectFile
+r/rrwxr-xr-x 0:0 597 /etc/qubes-rpc/qubes.SetDateTime
+r/rr-xr-xr-x 0:0 313 /etc/qubes-rpc/qubes.SetMonitorLayout
+r/rr-xr-xr-x 0:0 812 /etc/qubes-rpc/qubes.ShowInTerminal
+r/rr-xr-xr-x 0:0 616 /etc/qubes-rpc/qubes.StartApp
+r/rr-xr-xr-x 0:0 787 /etc/qubes-rpc/qubes.UpdatesProxy
+r/rrwxr-xr-x 0:0 1734 /etc/qubes-rpc/qubes.USBAttach
+r/rrwxr-xr-x 0:0 767 /etc/qubes-rpc/qubes.USBDetach
+r/rrwxr-xr-x 0:0 568 /etc/qubes-rpc/qubes.VMExec
+r/rr-xr-xr-x 0:0 760 /etc/qubes-rpc/qubes.VMExecGUI
+r/rrwxr-xr-x 0:0 449 /etc/qubes-rpc/qubes.VMRootExec
+r/rrwxr-xr-x 0:0 406 /etc/qubes-rpc/qubes.VMRootShell
+r/rrwxr-xr-x 0:0 342 /etc/qubes-rpc/qubes.VMShell
+r/rrwxr-xr-x 0:0 797 /etc/qubes-rpc/qubes.WaitForNetworkUplink
+r/rrwxr-xr-x 0:0 410 /etc/qubes-rpc/qubes.WaitForRunningSystem
+r/rr-xr-xr-x 0:0 1655 /etc/qubes-rpc/qubes.WaitForSession
+d/drwxr-xr-x 0:0 512 /etc/qubes/vmshell.d
+r/rr--r--r-- 0:0 1885 /etc/qubes/vmshell.d/20-qubes-gui.sh
+
+### setuid/setgid under /usr/local
+r/rr-sr-xr-x 0:7 75744 /usr/local/libexec/qubes/qfile-unpacker
+
+### Xen devices
+d/drwxr-xr-x 0:0 /dev/xen
+c/crw------- 0:0 /dev/xen/evtchn
+c/crw------- 0:0 /dev/xen/xenbus
+c/crw------- 0:0 /dev/xen/xenstore
+c/crw------- 0:0 /dev/xen/gntdev
+
+### image against drop 2 published source (files/ + overlay-0618/)
+MISSING files/usr/local/lib/qubes-agent/qubesagent/__init__.py
+agent files/: 53 identical, 0 different, 1 missing
+agent overlay-0618/: 9 identical, 0 different, 0 missing
+
+### leftovers check
+0|/usr/local/libexec/qubes/qrexec-fork-server|311070|r/rrwxr-xr-x|0|0|231792|1797292360|1796236153|1796236153|0
+0|/usr/local/libexec/ai-exec (deleted)|311077|d/----------|0|0|0|1797292340|1797292340|1797292340|0
+0|/etc/qubes-rpc/ai.Exec (deleted)|518746|r/----------|0|0|0|1796236159|1797292340|1797292340|0
+0|/bsd.xen.t13|6|r/rrwxr-xr-x|0|0|33482922|1796236135|1796236136|1796236136|0
+0|/bsd.xen.prev|8|r/rrw-r--r--|0|0|33507445|1797292328|1796236135|1797292329|0

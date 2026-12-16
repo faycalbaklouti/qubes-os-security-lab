@@ -2,7 +2,7 @@
 
 The source of the USB host controller driver in the template suggests that the driver could complete the same transfer twice. The driver is `qvhci(4)`. Both a reply from the USB qube and a timeout can finish a transfer. The disassembly of the shipped kernel suggests that a second completion would write through an invalid pointer, so the OpenBSD qube would probably crash.
 
-This was read in the published source and in the disassembly of the shipped kernel. No transfer was run, and no crash was observed. The race needs a USB device attached to the OpenBSD qube with `qvm-usb`, and the worst effect that the analysis supports is a crash of that qube. So it is tagged `[bug:low]` and is not a security claim.
+This was read in the published source and in the disassembly of the shipped kernel. No run tried to hit the race, and no crash was observed. The race needs a USB device attached to the OpenBSD qube with `qvm-usb`, and the worst effect that the analysis supports is a crash of that qube. So it is tagged `[bug:low]` and is not a security claim.
 
 ## Setup
 
@@ -90,11 +90,24 @@ The write handler and the read handler would complete the transfer before they l
 
 ## Tester drop 2
 
-The driver and its kernel patch did not change between the two tags ([drop 2 source check](../Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/logs/drop2-03-source-check.log)). Drop 2 has a new kernel build, and it was not disassembled.
+The driver and kernel patch are unchanged between tags, but drop 2 ships a new kernel build ([drop2-usb-driver.log](logs/drop2-usb-driver.log)). The write handler lowers the interrupt level before it converts the reply status and completes the transfer. The completion function still writes -1 into both link fields:
+
+```text
+ffffffff81cc343d:	call   ffffffff8190d250 <spllower>
+ffffffff81cc345e:	call   ffffffff8190d250 <spllower>
+ffffffff81cc346f:	call   ffffffff81cc34b0 <qvhci_status>
+ffffffff81cc3482:	call   ffffffff81cc2b00 <qvhci_complete>
+ffffffff81cc2b62:	movq   $0xffffffffffffffff,0x110(%r14)
+ffffffff81cc2b6d:	movq   $0xffffffffffffffff,0x108(%r14)
+```
+
+By the unchanged source and these two functions, the suspected race and its likely effect are unchanged in drop 2. The timeout handler was not disassembled again.
+
+In a live drop 2 test, a virtual storage device from a Fedora qube attached, read and detached cleanly ([checks that held](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/README.md)).
 
 ## What was not tested
 
-- Nothing was run. There is no live reproduction and no crash log.
+- No run tried to hit the race. There is no live reproduction and no crash log.
 - Whether the race can be hit in practice was not measured.
 - Any effect beyond the fault described above was not analyzed.
 
@@ -104,6 +117,10 @@ The length checks on data from the USB qube were read in the same pass and held.
 
 - [The disassembly log](logs/second-run-02-usb-driver-disassembly.log) has the commands and their output for six kernel functions. They are the write handler (its last 35 lines), the completion function, the timeout handler, the timer setup, the soft clock code and the function that lowers the interrupt level.
 
+- [The drop 2 disassembly log](logs/drop2-usb-driver.log) has the calls in the drop 2 write handler, the stores in the completion function and the source comparison of the two tags. It is a cut of the static check log of the second drop 2 run. Markers name the sections left out, and the log was prepared as the [drop 2 notes](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/README.md#how-the-logs-were-prepared) say.
+
 The order of the steps in the write handler comes from the source, because the log holds only the end of that function. The log is one section of the second run's file comparison log, with its heading reworded. The earlier sections are in the [base patches folder](../Nio692001__qubes-bsd-guests__openbsd-drop1-base-errata/README.md).
 
-Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5.
+Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5, drop 2 live runs by Gemini 4 Neon and Claude Opus 5.5, drop 2 live text by Claude Opus 5.5 with review by GPT 6.3 Astra.
+
+Written with AI assistance.

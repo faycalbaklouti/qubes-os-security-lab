@@ -78,9 +78,23 @@ Three GUI helpers in `/usr/local/libexec/qubes` are static binaries of 2.1, 1.7 
 
 ## Tester drop 2
 
-Drop 2 was read from its image and source, and not booted ([drop 2 check](../Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/README.md)). The three scripts are now part of the agent package in the source. 53 files of that package were recovered from the image, and all 53 are identical to the source. The 54th is an empty file in the source, and the image lists it with 0 bytes. No recovered text file under `/etc` or `/usr/local` names the old helper path any more.
+Drop 2 was read from its image and source. Two later runs also installed it and ran it ([checks that held](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/README.md)). The three scripts are now part of the agent package in the source. 53 files of that package were recovered from the image, and all 53 are identical to the source. The 54th is an empty file in the source, and the image lists it with 0 bytes. No recovered text file under `/etc` or `/usr/local` names the old helper path any more.
 
-These build leftovers remain: the two older kernels, the unused fork server, the deleted helper directory and the build name. A mail file for root is there too, and its contents were not read. The drop 2 log does not show whether the deleted entry in `/etc/qubes-rpc` remains.
+These build leftovers remain: the two older kernels, the unused fork server, the deleted helper directory and the build name. A mail file for root is there too, and its contents were not read. The first of those runs listed both deleted entries, the service file in `/etc/qubes-rpc` and the helper directory ([image-inspection.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/image-inspection.log), lines 438 to 441).
+
+The drop 2 [release notes](https://github.com/Nio692001/qubes-bsd-guests/blob/7824c4da4eaa4ec72137f46003bce1b0fcde88e0/docs/CHANGES-DROP2.md?plain=1#L22-L23) say that the new kernel keeps the kernel the qube was running as `/bsd.xen.prev` across updates. In the image that file is a lab build from 1 December, the same file as in drop 1, and not the kernel of drop 1 ([drop2-kernels-in-image.log](logs/drop2-kernels-in-image.log)):
+
+```text
+bfd95071c9b395f0212b3d5a8297da0641d9bfbad99dfe77015bbb33476015cf  bsd.xen.prev
+bsd.xen.prev:     @(#)OpenBSD 8.0 (GENERIC.MP) #0: Tue Dec  1 23:57:24 CST 2026
+```
+
+A tester who boots that file as a fallback gets a build older than the kernels of both drops.
+
+- The package description, which dom0 shows as the template's `template-description` feature, names GUI agent 0.1.0.11. The image has 0.1.0.12 (lines 76 to 79 of the [static check log](../Nio692001__qubes-bsd-guests__openbsd-base-errata/logs/drop2-static-checks.log), and line 56 of the [template checks](../Nio692001__qubes-bsd-guests__openbsd-base-errata/logs/drop2-template-checks.log)).
+- The flag file `/etc/qubes-root-trim` is never made. `rc.local` runs the setup script that makes it on its first line, before the line that starts qubesdb, so the script's `qubesdb-read` fails ([image-inspection.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/image-inspection.log), lines 28 to 34). Both live runs confirmed the file was missing. Nothing else in the image reads it ([base errata static log](../Nio692001__qubes-bsd-guests__openbsd-base-errata/logs/drop2-static-checks.log), lines 168 to 173), so its absence changes nothing today.
+- The audio agent runs as root ([drop2-app-qube-checks.log](../Nio692001__qubes-bsd-guests__openbsd-drop1-inbound-ssh/logs/drop2-app-qube-checks.log), line 69). The project's [audio notes](https://github.com/Nio692001/qubes-bsd-guests/blob/7824c4da4eaa4ec72137f46003bce1b0fcde88e0/common/audio-sndio/README.md?plain=1#L50-L51) give the reason and list dropping root as a follow-up.
+- The tester guide still says that per-application window icons need a helper that is switched off ([line 82](https://github.com/Nio692001/qubes-bsd-guests/blob/7824c4da4eaa4ec72137f46003bce1b0fcde88e0/docs/TESTER-GUIDE.md?plain=1#L82)). In a drop 2 app qube the icon sender ran as the user ([app-qube-continued.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/app-qube-continued.log), line 76). Whether icons appeared in dom0 was not checked.
 
 ## What was not tested
 
@@ -92,6 +106,10 @@ No binary was rebuilt from the source, so the comparison covers scripts and pinn
 - [first-run-02-image-inspection.log](../Nio692001__qubes-bsd-guests__openbsd-drop1-base-errata/logs/first-run-02-image-inspection.log), sections "kernels", "image against the published source" and "leftovers". Its script is `first-run-inspect-image.sh` in the [folder of checks that held](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/README.md).
 - [first-run-12-template.log](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/logs/first-run-12-template.log), last lines: the feature request log.
 
-The log in this folder is one section of the second run's file comparison log. Its heading was reworded and one host name replaced. [How the logs were prepared](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/README.md#how-the-logs-were-prepared) lists every change.
+- [logs/drop2-kernels-in-image.log](logs/drop2-kernels-in-image.log): drop 2, the hashes and build strings of the three kernels and the release note line about `/bsd.xen.prev`. It is a cut of the static check log of the second drop 2 run. Markers name the sections left out.
 
-Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5.
+The log in this folder is one section of the second run's file comparison log. Its heading was reworded and one host name replaced. [How the logs were prepared](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/README.md#how-the-logs-were-prepared) lists every change. The drop 2 logs were prepared as the [drop 2 notes](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/README.md#how-the-logs-were-prepared) say.
+
+Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5, drop 2 live runs by Gemini 4 Neon and Claude Opus 5.5, drop 2 live text by Claude Opus 5.5 with review by GPT 6.3 Astra.
+
+Written with AI assistance.

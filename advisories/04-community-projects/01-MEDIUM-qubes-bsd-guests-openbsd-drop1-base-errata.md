@@ -1,18 +1,20 @@
-# OpenBSD 8.0 template for Qubes OS, tester drops 1 and 2: the base system ships without OpenBSD's security patches
+# OpenBSD 8.0 template for Qubes OS, tester drops 1 and 2: nothing prompts the template's first update, so its qubes run without OpenBSD's security patches
 
-A malicious net qube can attempt to exploit a known buffer overflow in the DNS resolver of qubes made from tester drops 1 and 2 of the community OpenBSD template. Both drops ship without OpenBSD's fix for that bug, and the net qube supplies the DNS replies that the resolver parses. Qubes OS treats a net qube as untrusted. A file comparison shows the missing fix in both images. In drop 1 the template's update service installed the OpenBSD fix in both live tests, and qubes made from the template will get the patched library when they restart. The audit did not disassemble the libc that the update installed. Drop 2 was read from its image and not updated. No exploit was written or run.
+A malicious net qube can attempt to exploit a known buffer overflow in the DNS resolver of qubes made from tester drops 1 and 2 of the community OpenBSD template. Like any newly installed template, this one is meant to be updated after the install. Its tester guide says that OpenBSD's errata come through `syspatch` in the template, and until that first update its qubes have the bug. With the default settings of dom0, the update check of the template doesn't start, so dom0 never records pending updates. The dom0 code suggests that its update tools then don't point the user to the template. The audit didn't check that on screen.
+
+Both drops ship a libc without OpenBSD's fix for that bug. The net qube supplies the DNS replies that the resolver parses, and Qubes OS treats a net qube as untrusted. In drop 1 the template's update service installed the fix in both live tests, and qubes made from the template will get the patched library when they restart. The audit did not disassemble the libc that the update installed. Drop 2 was installed and started live, and it offered the same fix. Its update service was not run. No exploit was written or run.
 
 The resolver is one case of a wider gap. Neither image records any of the 35 patches that OpenBSD had published for 8.0 by 14 December 2026. The release notes of both list OpenBSD as "8.0, errata up to 035". By the build record of the kernel package, that level holds for the Xen kernel only. Three static helper programs of the GUI agent keep their own copy of library code even after the update.
 
-The template is a test release of the community project [`Nio692001/qubes-bsd-guests`](https://github.com/Nio692001/qubes-bsd-guests/releases) and is not part of Qubes OS. This page is not a Qubes security bulletin. The missing patches are OpenBSD's own public errata, and no new vulnerability is claimed.
+The template is a test release of the community project [`Nio692001/qubes-bsd-guests`](https://github.com/Nio692001/qubes-bsd-guests/releases) and is not part of Qubes OS. This page is not a Qubes security bulletin. The missing patches are OpenBSD's own public errata, and no new vulnerability is claimed. The audit reported this to the project as [Nio692001/qubes-bsd-guests#1](https://github.com/Nio692001/qubes-bsd-guests/issues/1) on 15 December 2026.
 
 | | |
 |---|---|
 | Tag | `[sec:mid]` |
 | Affected | `qubes-template-openbsd-8-8.0.1-1` (drop 1) and `qubes-template-openbsd-8-8.0.2-1` (drop 2), the two packages the project has released |
 | Source | release `openbsd-drop1`, commit `2394eb61`; release `openbsd-drop2`, commit `7824c4da` |
-| Checked | drop 1 live on Qubes OS 4.3.2 on 14 December 2026; drop 2 from its image and source on 15 December 2026 |
-| Fix | None in the project as of 15 December 2026. In drop 1 the template's update service installed the patches. |
+| Checked | drop 1 live on Qubes OS 4.3.2 on 14 December 2026; drop 2 from its image and source, and live on Qubes OS 4.3.2, on 15 December 2026 |
+| Fix | None in the project as of 16 December 2026. Reported in the project's [issue 1](https://github.com/Nio692001/qubes-bsd-guests/issues/1). In drop 1 the template's update service installed the patches. |
 
 ## On what grounds this is a security issue
 
@@ -20,11 +22,12 @@ The template is a test release of the community project [`Nio692001/qubes-bsd-gu
 |---|---|
 | Attacker | A malicious net qube, or whoever can answer or spoof the DNS replies that reach the OpenBSD qube through it. |
 | Boundary | The net qube supplies the DNS replies that the resolver inside the OpenBSD qube parses. Qubes OS treats a net qube as untrusted. |
-| Precondition | An OpenBSD qube from either drop whose template has not been updated. The tester guide leaves the template in that state, because none of its numbered steps runs `syspatch`. With the default settings in dom0, the automatic update check of drop 1 did not start, so the update flag that dom0 keeps for the template stayed unset. Drop 2 tests the same service key. |
+| Precondition | An OpenBSD qube from either drop whose template has not been updated since its install. The tester guide leaves the template in that state, because none of its numbered steps runs `syspatch`. With the default settings in dom0, the automatic update check did not start in drop 1 or in drop 2, so the update flag that dom0 keeps for the template stayed unset. |
 | Shown | In the drop 1 template `syspatch -l` listed no installed patch and `syspatch -c` 35 missing ones. The libc of both images compares a name length against `0x402` where OpenBSD's patched libc uses `0x100`, and OpenBSD describes erratum 015 as the fix for a buffer overflow in the resolver. In drop 1 the update service installed all 35 patches, in two tests. |
-| Not shown | No exploit was written or run, and what the overflow allows was not analyzed. No effect on dom0 or on other qubes was shown or is claimed. Drop 2 was not booted. |
+| Shown in drop 2 | The running drop 2 template listed no installed patches, and its update service was not run. `syspatch -c` offered 17, among them the nine patches outside the kernel. The [proof page](../../proofs/Nio692001__qubes-bsd-guests__openbsd-base-errata/README.md#the-missing-userland-errata) says why drop 2 offered fewer than the 35 of drop 1. |
+| Not shown | No exploit was written or run, and what the overflow allows was not analyzed. No effect on dom0 or on other qubes was shown or is claimed. |
 
-In drop 1 the automatic check [did not start](../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-update-check/README.md) with dom0's default settings. That is a separate bug, and it is why dom0 showed no pending update for the template in drop 1.
+In both drops the automatic check [did not start](../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-update-check/README.md) with dom0's default settings. That is a separate bug, and it is why dom0 showed no pending update for the template.
 
 ## What is missing
 
@@ -42,7 +45,7 @@ OpenBSD's errata list for 8.0 had 35 entries on 14 December 2026. The build reco
 | `015_libcasr` | Security. "Fix a buffer overflow in the libc stub DNS resolver." |
 | `020_xfontlibs` | Security. X server font and encoding libraries. |
 
-In drop 1, `syspatch -c` listed all nine as missing, and the update installed them. For drop 2, each regular file in the nine archives was compared with the image. Of 66 files, none equals the copy in the archive. 48 differ, and 18 are not in the image: nine patch signature files under `/var/syspatch`, six static libraries, two manual pages and the `dbupdate` program. A different hash rules out an identical copy of the file in the archive, but it does not show which change is missing. For the resolver and for zlib the disassembly shows the unpatched code itself.
+In drop 1, `syspatch -c` listed all nine as missing, and the update installed them. In a running drop 2 template it offered all nine too. For drop 2, each regular file in the nine archives was also compared with the image. Of 66 files, none equals the copy in the archive. 48 differ, and 18 are not in the image: nine patch signature files under `/var/syspatch`, six static libraries, two manual pages and the `dbupdate` program. A different hash rules out an identical copy of the file in the archive, but it does not show which change is missing. For the resolver and for zlib the disassembly shows the unpatched code itself.
 
 Qubes made from the template before its update inherit these files. The grounds above rest on the resolver only. For the X and zlib fixes the audit named no program that takes data from another qube or from the network.
 
@@ -58,7 +61,7 @@ It prints `installed patches:` and a count. `0` means that `syspatch` records no
 
 ## Workaround
 
-The second run used these steps on drop 1, on a virtualized Qubes OS 4.3.2 system, up to the check of the result. The first run, on another virtualized system, ran the same update service without the waiting step. The four update scripts of drop 2 differ from drop 1 in one comment line each ([log](../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/logs/drop2-03-source-check.log)), so they will probably behave the same, but drop 2 was not updated.
+The second run used these steps on drop 1, on a virtualized Qubes OS 4.3.2 system, up to the check of the result. The first run, on another virtualized system, ran the same update service without the waiting step. The four update scripts of drop 2 differ from drop 1 in one comment line each ([log](../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/logs/drop2-03-source-check.log)), so they will probably behave the same, but drop 2 was not updated. In a drop 2 template, `syspatch -c` from a root login shell reached OpenBSD's mirror through the updates proxy ([log](../../proofs/Nio692001__qubes-bsd-guests__openbsd-base-errata/logs/drop2-template-checks.log)).
 
 Start the template in dom0, if it is not running yet:
 
@@ -146,11 +149,11 @@ $ objdump -d --disassemble=unpack_dname ./work/sp-ext/syspatch80-015_libcasr/usr
 
 The `cmp` line is the bound. It is `0x402` in the shipped file and `0x100` in the patched one.
 
-Both images show the same state when they are read without booting. `/var/syspatch` is empty, and the 785 regular files in the base program and library directories are dated 7 October 2026. The drop 2 libc has the same hash as the drop 1 libc and the same `cmp` line. A bare-metal Qubes OS 4.3.2 system showed no installed patch in drop 1 either. The [drop 1 proof folder](../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-base-errata/README.md) says which log shows which claim, and the [drop 2 proof folder](../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/README.md) holds the image and archive comparison.
+Both images show the same state when they are read without booting. `/var/syspatch` is empty, and the 785 regular files in the base program and library directories are dated 7 October 2026. The drop 2 libc has the same hash as the drop 1 libc and the same `cmp` line. A bare-metal Qubes OS 4.3.2 system showed no installed patch in drop 1 either. A drop 2 template, installed and started on Qubes OS 4.3.2 in a KVM virtual machine, showed none as well. The [drop 1 proof folder](../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-base-errata/README.md) says which log shows which claim, and the [drop 2 proof folder](../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/README.md) holds the image and archive comparison. The [proof folder of the report](../../proofs/Nio692001__qubes-bsd-guests__openbsd-base-errata/README.md) has the live drop 2 logs.
 
 ## Fix state
 
-The project had not fixed this on 15 December 2026. Tester drop 2 followed drop 1 by a day. Its release notes again list OpenBSD as "8.0, errata up to 035", its image build recipe has no `syspatch` line at either tag, and its image has the same unpatched files. On 15 December 2026 the project's `main` branch was at the drop 2 commit. The project asks for private security reports through GitHub's "Report a vulnerability" form, and that form was switched off for the repository when the audit checked on 14 and 15 December 2026. The project had no issue and no pull request on 15 December 2026. No report had been sent to the project by this audit when this page was written.
+The project had not fixed this on 16 December 2026, when its `main` branch was still at the drop 2 commit. The release notes of drop 2 again list OpenBSD as "8.0, errata up to 035", its image build recipe has no `syspatch` line at either tag, and its image has the same unpatched files. The project asks for private security reports through GitHub's "Report a vulnerability" form, and that form was switched off for the repository when the audit checked on 14 and 15 December 2026. So the audit reported the issue in public, as [Nio692001/qubes-bsd-guests#1](https://github.com/Nio692001/qubes-bsd-guests/issues/1), on 15 December 2026. It had no reply on 16 December 2026.
 
 Three separate changes would address this. None of them was built or tested here.
 
@@ -166,8 +169,10 @@ The patch state of drop 1 was read from the image and observed live in three pla
 
 The update ran on the two virtualized systems only, because qubes on the bare-metal host have no network. The libc comparison is between the shipped file and OpenBSD's archive. The check inside the qube returned no disassembly, so the audit did not see the bound in the libc that the update installed.
 
-Drop 2 was read from its package and source on a Linux host. It was not installed, booted or updated.
+Drop 2 was read from its package and source on a Linux host. Two later runs installed and started it on Qubes OS 4.3.2 in KVM virtual machines, with KSM on at the KVM hosts. Its update service was not run.
 
-The other results of the same audit are in the [audit notes](../../docs/audits/openbsd-drop1-2026-12-14.md).
+The other results are in the audit notes for [drop 1](../../docs/audits/openbsd-drop1-2026-12-14.md) and for the [live drop 2 runs](../../docs/audits/exp-u66-2026-12-15.md).
 
-Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2, Claude Fable 5.1 and Claude Opus 5.5.
+Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2, Claude Fable 5.1 and Claude Opus 5.5, drop 2 live runs by Gemini 4 Neon and Claude Opus 5.5, update for those runs and the report by Claude Opus 5.5 with review by GPT 6.3 Astra.
+
+Written with AI assistance.

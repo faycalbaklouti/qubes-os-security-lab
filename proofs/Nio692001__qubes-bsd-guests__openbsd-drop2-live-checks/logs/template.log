@@ -1,0 +1,194 @@
+
+### environment
+$ hostname
+dom0
+[rc=0]
+$ cat /proc/sys/kernel/random/boot_id
+<boot-id removed>
+[rc=0]
+$ date -u
+Tue Dec 15 04:13:27 AM UTC 2026
+[rc=0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS,MEMORY,VIRT_MODE openbsd-8 proxy-observer
+proxy-observer|Running|AppVM|400|pvh
+openbsd-8|Running|TemplateVM|1024|hvm
+[rc=0]
+
+### install updates-proxy observer on proxy-observer (removing dangling /dev/tcp symlink first)
+-rwxr-xr-x. 1 root root 284 Dec 15 04:13 /etc/qubes-rpc/qubes.UpdatesProxy
+
+### wait for qubes-late.done in openbsd-8
+$ qvm-run -p -u root openbsd-8 
+i=0; while [ ! -f /var/run/qubes/qubes-late.done ] && [ $i -lt 60 ]; do sleep 1; i=$((i+1)); done
+echo "late.done after ${i}s: $(cat /var/run/qubes/qubes-late.done 2>/dev/null || echo MISSING)"
+echo "=== uname / packages ==="
+uname -a
+pkg_info -q | grep "^qubes-"
+echo "=== /var/run/qubes-rc-done & /var/log/qubes-rw.log ==="
+cat /var/run/qubes-rc-done 2>&1 || true
+cat /var/log/qubes-rw.log 2>&1 || true
+echo "=== /etc/qubes-root-trim ==="
+ls -la /etc/qubes-root-trim 2>&1 || true
+echo "=== /var/syspatch & syspatch -l ==="
+syspatch -l 2>&1; echo "syspatch_l_rc=$?"
+ls -la /var/syspatch 2>&1 || true
+echo "=== /etc/ssh host keys generated on template first boot ==="
+ls -la /etc/ssh
+echo "=== /etc/doas.conf in TemplateVM (must be absent) ==="
+ls -la /etc/doas.conf 2>&1 || true
+echo "=== listening sockets (netstat -ln) ==="
+netstat -ln -f inet; netstat -ln -f inet6
+echo "=== fstat :8082 and :22 ==="
+fstat | grep -E ":8082|\*:22" | head -n 15
+echo "=== pfctl -sr ==="
+pfctl -sr 2>&1 || true
+echo "=== qubes-update-check state under dom0 default check_updates_vm=True ==="
+qubesdb-read /qubes-service/qubes-update-check 2>&1; echo "qdb_rc=$?"
+pgrep -lf qubes-update-check-loop 2>&1; echo "pgrep_rc=$?"
+echo "--- /var/log/qubes/qubes-late.log ---"
+cat /var/log/qubes/qubes-late.log 2>&1 || true
+echo "--- /var/log/qubes/qubes-readvertise.log ---"
+cat /var/log/qubes/qubes-readvertise.log 2>&1 || true
+echo "=== /etc/profile proxy check: non-login vs login (su -l) ==="
+echo "non-login http_proxy=[${http_proxy:-}] https_proxy=[${https_proxy:-}]"
+su -l root -c "echo login-root http_proxy=[\$http_proxy] https_proxy=[\$https_proxy]"
+su -l user -c "echo login-user http_proxy=[\$http_proxy] https_proxy=[\$https_proxy]"
+echo "=== test pkg_add -u via su -l (login shell -> /etc/profile proxy -> observer) ==="
+timeout 20 su -l root -c "pkg_add -u -n -I bzip2" 2>&1 | head -n 20; echo "login_pkg_rc=$?"
+echo "=== test syspatch -c via su -l (login shell -> /etc/profile proxy -> observer) ==="
+timeout 20 su -l root -c "syspatch -c" 2>&1 | head -n 20; echo "login_sp_rc=$?"
+echo "=== test pkg_add -u via non-login shell (no /etc/profile!) ==="
+timeout 15 pkg_add -u -n -I bzip2 2>&1 | head -n 20; echo "nonlogin_pkg_rc=$?"
+echo "=== test qubes.UpdatesProxy on TemplateVM (must refuse!) ==="
+/etc/qubes-rpc/qubes.UpdatesProxy </dev/null 2>&1; echo "tmpl_upx_rc=$?"
+
+late.done after 0s: Tue Dec 15 04:12:40 UTC 2026 done: qubes_update_check qubes_audio qubes_gui
+=== uname / packages ===
+OpenBSD openbsd-8 8.0 GENERIC.MP#0 amd64
+qubes-vm-agent-0.1.6.20
+qubes-vm-gui-agent-0.1.0.12
+qubes-vm-kernel-xen-8.0.35.11
+=== /var/run/qubes-rc-done & /var/log/qubes-rw.log ===
+1797307936
+qubes-rw-setup: first start: formatting sd1
+qubes-rw-setup: formatted and mounted sd1 on /rw
+=== /etc/qubes-root-trim ===
+ls: /etc/qubes-root-trim: No such file or directory
+=== /var/syspatch & syspatch -l ===
+syspatch_l_rc=0
+total 8
+drwxr-xr-x   2 root  wheel  512 Oct  7 04:39 .
+drwxr-xr-x  24 root  wheel  512 Oct  7 05:50 ..
+=== /etc/ssh host keys generated on template first boot ===
+total 60
+drwxr-xr-x   2 root  wheel   512 Dec 15 04:11 .
+drwxr-xr-x  26 root  wheel  1536 Dec 15 04:12 ..
+-rw-r--r--   1 root  wheel  1434 Oct  7 04:39 ssh_config
+-rw-------   1 root  wheel   505 Dec 15 04:11 ssh_host_ecdsa_key
+-rw-r--r--   1 root  wheel   177 Dec 15 04:11 ssh_host_ecdsa_key.pub
+-rw-------   1 root  wheel   411 Dec 15 04:11 ssh_host_ed25519_key
+-rw-r--r--   1 root  wheel    97 Dec 15 04:11 ssh_host_ed25519_key.pub
+-rw-------   1 root  wheel  3982 Dec 15 04:11 ssh_host_mldsa44_ed25519_key
+-rw-r--r--   1 root  wheel  1865 Dec 15 04:11 ssh_host_mldsa44_ed25519_key.pub
+-rw-------   1 root  wheel  2602 Dec 15 04:11 ssh_host_rsa_key
+-rw-r--r--   1 root  wheel   569 Dec 15 04:11 ssh_host_rsa_key.pub
+-rw-r--r--   1 root  wheel  2507 Oct  7 04:39 sshd_config
+=== /etc/doas.conf in TemplateVM (must be absent) ===
+ls: /etc/doas.conf: No such file or directory
+=== listening sockets (netstat -ln) ===
+Active Internet connections (only servers)
+Proto   Recv-Q Send-Q  Local Address          Foreign Address        TCP-State
+tcp          0      0  *.22                   *.*                    LISTEN
+tcp          0      0  127.0.0.1.8082         *.*                    LISTEN
+tcp          0      0  127.0.0.1.25           *.*                    LISTEN
+Active Internet connections (only servers)
+Proto   Recv-Q Send-Q  Local Address          Foreign Address        TCP-State
+tcp6         0      0  ::1.25                 *.*                    LISTEN
+tcp6         0      0  fe80::1%lo0.25         *.*                    LISTEN
+tcp6         0      0  *.22                   *.*                    LISTEN
+=== fstat :8082 and :22 ===
+root     inetd      83703    5* internet stream tcp 0xffff800000c1a2e8 127.0.0.1:8082
+root     sshd         559    6* internet stream tcp 0xffff800000c1b708 *:22
+root     sshd         559    7* internet6 stream tcp 0xffff800000c1b428 *:22
+=== pfctl -sr ===
+block return all
+pass all flags S/SA
+block return in on ! lo0 proto tcp from any to any port 6000:6010
+block return out log proto tcp all user = 55
+block return out log proto udp all user = 55
+=== qubes-update-check state under dom0 default check_updates_vm=True ===
+Failed to read /qubes-service/qubes-update-check
+qdb_rc=2
+pgrep_rc=1
+--- /var/log/qubes/qubes-late.log ---
+qubes-user-calls: off (vm type TemplateVM (only AppVM/DispVM))
+Mon Dec 14 22:12:14 CST 2026 not the clock VM: stopping ntpd
+ntpd(ok)
+Tue Dec 15 04:12:16 UTC 2026 not the clock VM: ntpd disabled
+qubes-sync-time: invalid date length (expected 26, got 0), aborting
+Tue Dec 15 04:12:19 UTC 2026 qubes-sync-time failed
+Tue Dec 15 04:12:19 UTC 2026 qubes_update_check: the qubes-update-check service is off for this qube: not started
+Tue Dec 15 04:12:21 UTC 2026 start qubes_audio (qubesdb after 3 s)
+qubes_audio(ok)
+Tue Dec 15 04:12:35 UTC 2026 start qubes_gui (qubesdb after 3 s)
+qubes_gui(ok)
+--- /var/log/qubes/qubes-readvertise.log ---
+2026-12-14 17:53:15 qrexec agent or qubesdb not up after 60 s: not advertised
+=== /etc/profile proxy check: non-login vs login (su -l) ===
+non-login http_proxy=[http://127.0.0.1:8082] https_proxy=[http://127.0.0.1:8082]
+login-root http_proxy=[http://127.0.0.1:8082] https_proxy=[http://127.0.0.1:8082]
+login-user http_proxy=[http://127.0.0.1:8082] https_proxy=[http://127.0.0.1:8082]
+=== test pkg_add -u via su -l (login shell -> /etc/profile proxy -> observer) ===
+pkg_add: Caught SIGTERM
+Terminated 
+login_pkg_rc=0
+=== test syspatch -c via su -l (login shell -> /etc/profile proxy -> observer) ===
+Terminated 
+login_sp_rc=0
+=== test pkg_add -u via non-login shell (no /etc/profile!) ===
+pkg_add: Caught SIGTERM
+nonlogin_pkg_rc=0
+=== test qubes.UpdatesProxy on TemplateVM (must refuse!) ===
+qubes.UpdatesProxy: this qube does not serve updates (service qubes-updates-proxy is off)
+tmpl_upx_rc=1
+[rc=0]
+
+### observer log on proxy-observer
+$ qvm-run -p -u root proxy-observer cat /tmp/updates-proxy-seen.log 2>&1 || echo NO_REQUESTS_SEEN
+1797308068.0 GOT b'CONNECT cdn.openbsd.org:443 HTTP/1.1\r\nHost: cdn.openbsd.org:443\r\nUser-Agent: OpenBSD ftp\r\n\r\n'
+1797308081.9 GOT b'CONNECT cdn.openbsd.org:443 HTTP/1.1\r\nHost: cdn.openbsd.org:443\r\nUser-Agent: OpenBSD ftp\r\n\r\n'
+1797308102.0 GOT b'CONNECT cdn.openbsd.org:443 HTTP/1.1\r\nHost: cdn.openbsd.org:443\r\nUser-Agent: OpenBSD ftp\r\n\r\n'
+[rc=0]
+
+### dom0 features on openbsd-8 after boot
+$ qvm-features openbsd-8
+default-menu-items    xterm.desktop
+menu-items            xterm.desktop
+netvm-menu-items      
+gui                   1
+template-name         openbsd-8
+template-epoch        0
+template-version      8.0.2
+template-release      1
+template-reponame     @commandline
+template-buildtime    2026-12-15 00:02:07
+template-installtime  2026-12-15 03:59:22
+template-license      ISC+BSD-2-Clause+GPL-2.0-only+GPL-2.0-or-later+LGPL-2.1-or-later
+template-url          https://github.com/Nio692001/qubes-bsd-guests
+template-summary      OpenBSD 8.0 template for Qubes OS (tester drop 2)
+template-description  OpenBSD 8.0 template for Qubes OS 4.3, for testers: Qubes agents, GUI agent and X built in,|HVM mode with no Linux kernel. Kernel 8.0.35.11, agent 0.1.6.20, GUI agent 0.1.0.11.|Not part of Qubes OS or OpenBSD.
+qrexec                1
+[rc=0]
+
+### also test qvm-run openbsd-8 with update-check left default: updates-available must stay absent
+$ qvm-features openbsd-8 updates-available
+[rc=1]
+
+### shutdown openbsd-8 and remove proxy-observer
+$ qvm-shutdown --wait openbsd-8
+[rc=0]
+$ qvm-shutdown --wait proxy-observer
+[rc=0]
+$ qvm-remove -f proxy-observer
+[rc=0]
+B1-TEMPLATE-DONE

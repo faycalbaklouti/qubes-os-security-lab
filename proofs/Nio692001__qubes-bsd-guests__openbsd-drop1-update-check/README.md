@@ -82,7 +82,17 @@ That was tested on app qubes in both runs.
 
 ## Tester drop 2
 
-Drop 2 tests the key the same way, in its rc script on line 13 and in its late-start script on line 23 ([drop 2 check](../Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/logs/drop2-02-image-check.log)). So the check probably stays off with dom0's default settings there too. Drop 2 was read from its image and not booted.
+Drop 2 tests the key the same way. Its two scripts changed in one comment line each ([source comparison](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/static-source-and-parity.log), lines 22 to 71). Both live drop 2 runs used dom0's defaults, with `check_updates_vm` set to `True`. The key was absent, the check didn't start, and dom0 showed no `updates-available` feature for the template. From [drop2-template-checks.log](../Nio692001__qubes-bsd-guests__openbsd-base-errata/logs/drop2-template-checks.log), lines 64 to 68:
+
+```text
+== update check: qubesdb key and process
+Failed to read /qubes-service/qubes-update-check
+qdb_rc=2
+pgrep_rc=1
+Tue Dec 15 06:11:37 UTC 2026 qubes_update_check: the qubes-update-check service is off for this qube: not started
+```
+
+The other run shows the same for the template and for an app qube (lines 119 to 130 and 184 to 185 of [template.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/template.log), and line 169 of [app-qube.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/app-qube.log)).
 
 ## What was not tested
 
@@ -101,4 +111,6 @@ The scripts are kept as they ran on a throwaway test system. Don't run them on a
 
 Qube names in the logs are role names. [How the logs were prepared](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/README.md#how-the-logs-were-prepared) lists every change.
 
-Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5.
+Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5, drop 2 live runs by Gemini 4 Neon and Claude Opus 5.5, drop 2 live text by Claude Opus 5.5 with review by GPT 6.3 Astra.
+
+Written with AI assistance.

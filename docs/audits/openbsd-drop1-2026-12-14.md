@@ -116,7 +116,7 @@ The second run had three limits. Its bare-metal qubes have no network, so the up
 
 ## Tester drop 2
 
-The project released tester drop 2 on 15 December 2026, one commit after drop 1. Its package is `qubes-template-openbsd-8-8.0.2-1`, from commit `7824c4da`. The package, the image and the source were read on a Linux host, and drop 2 was not installed or booted. So each row below is image or source evidence only. The [drop 2 folder](../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/README.md) has the logs and a longer table.
+The project released tester drop 2 on 15 December 2026, one commit after drop 1. Its package is `qubes-template-openbsd-8-8.0.2-1`, from commit `7824c4da`. The package, the image and the source were read on a Linux host, and drop 2 was not installed or booted. So each row below is image or source evidence only. Two later runs installed drop 2 and ran it live, and the [drop 2 audit notes](exp-u66-2026-12-15.md) have their results. The [drop 2 folder](../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/README.md) has the logs and a longer table.
 
 | # | In drop 2 |
 |---|---|
@@ -171,6 +171,8 @@ The logs also show things that the audit did not look into. The folder of checks
 
 ## Reports to the project
 
-This audit had sent no report to the project when these notes were written on 15 December 2026, and the project had no issue and no pull request then. The project asks for private security reports through GitHub's "Report a vulnerability" form, which was switched off for the repository. This audit publishes findings 2 to 8 here only.
+This audit had sent no report to the project when these notes were written on 15 December 2026, and the project had no issue and no pull request then. The project asks for private security reports through GitHub's "Report a vulnerability" form, which was switched off for the repository. This audit publishes findings 3 to 8 here only. Later on 15 December 2026, it reported findings 1 and 2 in public, as [Nio692001/qubes-bsd-guests#1](https://github.com/Nio692001/qubes-bsd-guests/issues/1).
 
-Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5.
+Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5, pointers to the drop 2 notes and the report by Claude Opus 5.5 with review by GPT 6.3 Astra.
+
+Written with AI assistance.
