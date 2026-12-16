@@ -21,3 +21,16 @@ PR head tested: `ddc2c72b49029fa0d15bf046dc3d1365103b48a4` (base: `53da352311b16
 ## Scope Not Covered
 
 Interactive PyQt6 button clicks were not driven through X11 because the PR modifies only `detect_formulas()` and `build_safe_remote_tar_extract_script()` in `qubes_helper/core.py`, which were invoked directly in dom0 against a live qube.
+
+<!-- models: Gizooyx/qubes-os-helper#1 -->
+## Models used for each step of Gizooyx/qubes-os-helper#1
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Opus 5.5 (L8 live run; RESUBMIT-V3-Gizooyx-qubes-os-helper live run of 16 Dec) |
+| review | Claude Opus 5.5 (CJ-TR2d) |
+| text | Claude Opus 5.5 (prose_writer.py, this lane) |
+<!-- /models: Gizooyx/qubes-os-helper#1 -->
