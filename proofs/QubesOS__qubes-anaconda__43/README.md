@@ -84,7 +84,7 @@ The two hook scripts in that build's `anaconda-dracut` RPM are byte-identical to
 - The two driver disk menu boots stop at the menu. That the released code skips the automatic driver update when the menu is requested comes from reading the script.
 - A qube writing the label. The drives were prepared outside a qube.
 - Timing. Boots that name no driver disk lose a wait of up to 5 seconds for disks. This was not measured, and the KVM host had kernel samepage merging on.
-- The `release4.3` branch was not built.
+- The `release4.3` branch was not built. There the commit's spec line conflicts, because that branch ends at patch 0045. The patch file applies unchanged.
 
 ## Files
 
@@ -95,6 +95,8 @@ The two hook scripts in that build's `anaconda-dracut` RPM are byte-identical to
 
 In the logs, the paths of the build and test directories are shortened to `/work` and `/lab`, and the name of the test host is removed. The two `menu-default` serial logs have the media check's progress updates collapsed to the last one. Nothing else is changed.
 
-Models used: finding by Claude Fable 5.2, verification by Gemini 4 Carbon on 12 December and by Claude Fable 5.2 for these runs, patch by Gemini 4 Carbon in its first version and by Claude Fable 5.2 in this one, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2.
+AI models did every step, and nothing was checked by hand.
+
+Models used: finding by Claude Fable 5.2, first verification and the first version of the patch by Gemini 4 Carbon on 12 December, the patch as it is now (written again from the stock scripts), its description and the commit message by Claude Fable 5.2, review of the plan and the patch by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5 and in one round also by Gemini 4 Carbon, the 15 boots and the build job by Claude Fable 5.2, review of the final tree on 16 December by GPT 6.3 Astra, text of the PR description by Claude Opus 5.5 with a cut-only review by GPT 6.3 Astra, text of this page by Claude Fable 5.2 and Claude Opus 5.5, and one read-only turn each by Gemini 4 Neon and GPT 6.3 Astra on 14 December, which changed nothing.
 
 Written with AI assistance.
