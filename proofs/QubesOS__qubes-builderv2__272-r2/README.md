@@ -112,3 +112,15 @@ The check refuses names containing `/` and the name `..`, and nothing else. The 
 AI models did every step, and nothing was checked by hand. The bug was found during the audit passes of 9 to 12 Dec. No record ties the finding to a session, so its model isn't known. On 11 and 12 Dec the first version of the patch was written. This version's code and its end-to-end runs date from 15 Dec, and on 16 Dec the commits were split. On 16 Dec the critique covered the plan and then a review of the final tree that may only remove code. Its verdict was to ship the tree as it is.
 
 Models used: finding by a session the records don't name, first patch and first end-to-end run by Claude Opus 5.5, review of the first version by Claude Fable 5.2 and Gemini 4 Carbon, code, test, commit messages and end-to-end runs of this version by Claude Opus 5.5, critique of its plan and patch by GPT 6.3 Astra and Gemini 4 Neon, commit split and per-commit checks by Claude Opus 5.5, critique of the split plan and of the final tree by GPT 6.3 Astra, PR description by Claude Opus 5.5 and cut by GPT 6.3 Astra, this page by Claude Opus 5.5.
+
+<!-- models: QubesOS/qubes-builderv2#272 -->
+## Models used for each step of QubesOS/qubes-builderv2#272
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| code | Claude Opus 5.5 (the 15 Dec rework, unchanged; the commit split on 16 Dec) |
+| text | Claude Opus 5.5 (prose_writer.py), cut by GPT 6.3 Astra; the disclosure sentence added by this lane (Claude Opus 5.5) from its records |
+| review | GPT 6.3 Astra: plan round 1, 16 Dec (one blocking point, answered with checks, no code change), GPT 6.3 Astra: shape round 1 on tree 02489d35, 16 Dec (clean, ship), GPT 6.3 Astra: prose cut and reader test, 16 Dec (clean), GPT 6.3 Astra (plan) and Gemini 4 Neon (patch): the 15 Dec rework councils |
+<!-- /models: QubesOS/qubes-builderv2#272 -->
