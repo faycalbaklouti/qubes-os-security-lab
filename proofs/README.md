@@ -500,3 +500,5 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-app-linux-usb-proxy#65 | qubes-app-linux-usb-proxy#65: what the attachment cache misses, and a review of the cache commits | see README | [README.md](QubesOS__qubes-app-linux-usb-proxy__65-cache-review/README.md) |
 | FINDINGS-EXP-U65 | KDE Plasma in dom0: the qrexec prompt, qube title bars and titles, the lock screen | see README | [README.md](QubesOS__qubes-desktop-linux-kde__kde-plasma-dom0-checks/README.md) |
 | xenproject/win-pv-drivers | xenvbd: the `sector-size` change under Driver Verifier | see README | [README.md](xenproject__xenvbd__sector-size-and-sg-bounds/README.md) |
+| win-pv-devel@lists.xenproject.org | xenvbd: a block backend can read Windows guest memory by raising `sector-size` on a connected disk | see README | [README.md](xenproject__xenvbd__live-sector-size-memory-leak/README.md) |
+| QubesOS/qubes-ansible | qubes-ansible: the proxy strategy runs plays in an existing `disp-mgmt-<target>` qube | see README | [README.md](QubesOS__qubes-ansible__unique-mgmt-dispvm/README.md) |

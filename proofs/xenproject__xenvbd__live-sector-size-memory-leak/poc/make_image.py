@@ -8,7 +8,7 @@ with open(path, "wb") as f:
         f.seek(base)
         lines = []
         for i in range(0, 1 << 20, 64):
-            s = f"U33V-ATTACKER-CONTENT-{base + i:012d}-from-storage-qube"
+            s = f"TEST-ATTACKER-CONTENT-{base + i:012d}-from-storage-qube"
             lines.append(s.ljust(63, "#")[:63] + "\n")
         f.write("".join(lines).encode())
 print(f"IMAGE_READY {path} size={size} attacker_regions=20MiB+1MiB,24MiB+1MiB")

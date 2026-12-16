@@ -1,0 +1,467 @@
+management_dispvm before: [] (explicitly set: 0)
+===== new tests, shipped:qubes-ansible-1.4.3-1.fc41.noarch.rpm
+Verifying...                          ########################################
+Preparing...                          ########################################
+Updating / installing...
+qubes-ansible-1.4.3-1.fc41            ########################################
+Cleaning up / removing...
+qubes-ansible-1.4.3-1.fc41.fix        ########################################
+qubes-ansible-1.4.3-1.fc41.noarch
+qubes-ansible-tests-1.4.3-1.fc41.fix.noarch
+/usr/share/ansible/collections/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
+a6bb867a41571f13d6e94aa0d99ec384ba8295d233925491b86fde84c7d184db  /usr/share/ansible/collections/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
+$ python3 -m pytest -v -p no:cacheprovider tests/qubes/test_proxy.py -k 'ignores_existing_qube_named_as_mgmt_dispvm or stops_mgmt_dispvm_when_policy_setup_fails'
+============================= test session starts ==============================
+platform linux -- Python 3.13.9, pytest-8.3.4, pluggy-1.5.0 -- /usr/bin/python3
+rootdir: /usr/share/ansible
+collecting ... collected 18 items / 16 deselected / 2 selected
+
+tests/qubes/test_proxy.py::test_proxy_ignores_existing_qube_named_as_mgmt_dispvm FAILED [ 50%]
+tests/qubes/test_proxy.py::test_executor_stops_mgmt_dispvm_when_policy_setup_fails FAILED [100%]
+
+=================================== FAILURES ===================================
+____________ test_proxy_ignores_existing_qube_named_as_mgmt_dispvm _____________
+
+run_playbook = <function run_playbook.<locals>._run at 0x715b0ab4a660>
+vm = <qubesadmin.vm.QubesVM object at 0x715b0b5cda90>
+request = <FixtureRequest for <Function test_proxy_ignores_existing_qube_named_as_mgmt_dispvm>>
+
+    def test_proxy_ignores_existing_qube_named_as_mgmt_dispvm(
+        run_playbook, vm, request
+    ):
+        # A qube that only has the management disposable's name must not run
+        # the play: the proxy creates its own disposable for each run.
+        name = f"disp-mgmt-{vm.name}"[:DISPVM_NAME_MAXLEN]
+        assert run_module({"state": "present", "name": name})["created"]
+        request.node.mark_vm_created(name)
+    
+        playbook = [{"hosts": vm.name, "tasks": [{"debug": {"msg": "foo"}}]}]
+        inventory = {"appvms": [[vm.name]]}
+    
+        result = run_playbook(playbook, inventory=inventory)
+>       assert result.returncode == 0, result.stderr
+E       AssertionError: 
+E       assert 2 == 0
+E        +  where 2 = CompletedProcess(args=['ansible-playbook', '-M', '/usr/share/ansible/tests/plugins/modules', '-i', PosixPath('/tmp/pytest-of-root/pytest-0/test_proxy_ignores_existing_qu0/inventory'), PosixPath('/tmp/pytest-of-root/pytest-0/test_proxy_ignores_existing_qu0/playbook.yaml')], returncode=2, stdout='\nQUBESOS [disp-mgmt-test-vm-e7a366bb: PLAY test-vm-e7a366bb] ********************\nExit code: 127\nqubes.AnsibleVM exited with code 127 and produced no output.\nThe service may not be installed in the template of disp-mgmt-test-vm-e7a366bb.\nEnsure qubes-ansible-vm is installed in that template and the VM was restarted.\n{\n    "custom_stats": {},\n    "global_custom_stats": {},\n    "plays": [\n        {\n            "play": {\n                "duration": {\n                    "start": "2026-12-15T23:45:52.550985Z"\n                },\n                "id": "<boot id>",\n                "name": "test-vm-e7a366bb",\n                "path": "/tmp/pytest-of-root/pytest-0/test_proxy_ignores_existing_qu0/playbook.yaml:1"\n            },\n            "tasks": []\n        }\n    ],\n    "stats": {\n        "test-vm-e7a366bb": {\n            "changed": 0,\n            "failures": 1,\n            "ignored": 0,\n            "ok": 0,\n            "rescued": 0,\n            "skipped": 0,\n            "unreachable": 0\n        }\n    }\n}\n', stderr='').returncode
+
+tests/qubes/test_proxy.py:300: AssertionError
+___________ test_executor_stops_mgmt_dispvm_when_policy_setup_fails ____________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x715b0acde9e0>
+
+    def test_executor_stops_mgmt_dispvm_when_policy_setup_fails(monkeypatch):
+        host = Mock()
+        host.name = "work"
+        iterator = Mock()
+        iterator._play.hosts = [host]
+        executor = QubesPlayExecutor(iterator, Mock(), {})
+        executor.app = Mock()
+        dispvm = Mock()
+        remove_policies = Mock()
+        monkeypatch.setattr(executor, "_start_mgmt_disp_vm", lambda: dispvm)
+        monkeypatch.setattr(
+            executor, "_add_rpc_policies", Mock(side_effect=RuntimeError)
+        )
+        monkeypatch.setattr(executor, "_remove_rpc_policies", remove_policies)
+    
+        with pytest.raises(RuntimeError):
+            executor.run()
+>       dispvm.kill.assert_called_once_with()
+
+tests/qubes/test_proxy.py:322: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Mock name='mock.kill' id='124635836873904'>, args = (), kwargs = {}
+msg = "Expected 'kill' to be called once. Called 0 times."
+
+    def assert_called_once_with(self, /, *args, **kwargs):
+        """assert that the mock was called exactly once and that that call was
+        with the specified arguments."""
+        if not self.call_count == 1:
+            msg = ("Expected '%s' to be called once. Called %s times.%s"
+                   % (self._mock_name or 'mock',
+                      self.call_count,
+                      self._calls_repr()))
+>           raise AssertionError(msg)
+E           AssertionError: Expected 'kill' to be called once. Called 0 times.
+
+/usr/lib64/python3.13/unittest/mock.py:990: AssertionError
+=========================== short test summary info ============================
+FAILED tests/qubes/test_proxy.py::test_proxy_ignores_existing_qube_named_as_mgmt_dispvm
+FAILED tests/qubes/test_proxy.py::test_executor_stops_mgmt_dispvm_when_policy_setup_fails
+====================== 2 failed, 16 deselected in 18.75s =======================
+PYTEST_RC=1
+===== new tests, main-before:qubes-ansible-1.4.3-1.fc41.main.noarch.rpm
+Verifying...                          ########################################
+Preparing...                          ########################################
+Updating / installing...
+qubes-ansible-1.4.3-1.fc41.main       ########################################
+Cleaning up / removing...
+qubes-ansible-1.4.3-1.fc41            ########################################
+qubes-ansible-1.4.3-1.fc41.main.noarch
+qubes-ansible-tests-1.4.3-1.fc41.fix.noarch
+/usr/share/ansible/collections/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
+6c50b54c58d9ca0371dab20dbad73dec5920beaf6d4e9c3b4a4bba3af4ef628b  /usr/share/ansible/collections/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
+$ python3 -m pytest -v -p no:cacheprovider tests/qubes/test_proxy.py -k 'ignores_existing_qube_named_as_mgmt_dispvm or stops_mgmt_dispvm_when_policy_setup_fails'
+============================= test session starts ==============================
+platform linux -- Python 3.13.9, pytest-8.3.4, pluggy-1.5.0 -- /usr/bin/python3
+rootdir: /usr/share/ansible
+collecting ... collected 18 items / 16 deselected / 2 selected
+
+tests/qubes/test_proxy.py::test_proxy_ignores_existing_qube_named_as_mgmt_dispvm FAILED [ 50%]
+tests/qubes/test_proxy.py::test_executor_stops_mgmt_dispvm_when_policy_setup_fails FAILED [100%]
+
+=================================== FAILURES ===================================
+____________ test_proxy_ignores_existing_qube_named_as_mgmt_dispvm _____________
+
+run_playbook = <function run_playbook.<locals>._run at 0x75fe30c5e700>
+vm = <qubesadmin.vm.QubesVM object at 0x75fe3161da90>
+request = <FixtureRequest for <Function test_proxy_ignores_existing_qube_named_as_mgmt_dispvm>>
+
+    def test_proxy_ignores_existing_qube_named_as_mgmt_dispvm(
+        run_playbook, vm, request
+    ):
+        # A qube that only has the management disposable's name must not run
+        # the play: the proxy creates its own disposable for each run.
+        name = f"disp-mgmt-{vm.name}"[:DISPVM_NAME_MAXLEN]
+        assert run_module({"state": "present", "name": name})["created"]
+        request.node.mark_vm_created(name)
+    
+        playbook = [{"hosts": vm.name, "tasks": [{"debug": {"msg": "foo"}}]}]
+        inventory = {"appvms": [[vm.name]]}
+    
+        result = run_playbook(playbook, inventory=inventory)
+>       assert result.returncode == 0, result.stderr
+E       AssertionError: 
+E       assert 2 == 0
+E        +  where 2 = CompletedProcess(args=['ansible-playbook', '-M', '/usr/share/ansible/tests/plugins/modules', '-i', PosixPath('/tmp/pytest-of-root/pytest-1/test_proxy_ignores_existing_qu0/inventory'), PosixPath('/tmp/pytest-of-root/pytest-1/test_proxy_ignores_existing_qu0/playbook.yaml')], returncode=2, stdout='\nQUBESOS [disp-mgmt-test-vm-ce4a5ee9: PLAY test-vm-ce4a5ee9] ********************\nExit code: 127\nqubes.AnsibleVM exited with code 127 and produced no output.\nThe service may not be installed in the template of disp-mgmt-test-vm-ce4a5ee9.\nEnsure qubes-ansible-vm is installed in that template and the VM was restarted.\n{\n    "custom_stats": {},\n    "global_custom_stats": {},\n    "plays": [\n        {\n            "play": {\n                "duration": {\n                    "start": "2026-12-15T23:46:12.754218Z"\n                },\n                "id": "<boot id>",\n                "name": "test-vm-ce4a5ee9",\n                "path": "/tmp/pytest-of-root/pytest-1/test_proxy_ignores_existing_qu0/playbook.yaml:1"\n            },\n            "tasks": []\n        }\n    ],\n    "stats": {\n        "test-vm-ce4a5ee9": {\n            "changed": 0,\n            "failures": 1,\n            "ignored": 0,\n            "ok": 0,\n            "rescued": 0,\n            "skipped": 0,\n            "unreachable": 0\n        }\n    }\n}\n', stderr='').returncode
+
+tests/qubes/test_proxy.py:300: AssertionError
+___________ test_executor_stops_mgmt_dispvm_when_policy_setup_fails ____________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x75fe30dfac40>
+
+    def test_executor_stops_mgmt_dispvm_when_policy_setup_fails(monkeypatch):
+        host = Mock()
+        host.name = "work"
+        iterator = Mock()
+        iterator._play.hosts = [host]
+        executor = QubesPlayExecutor(iterator, Mock(), {})
+        executor.app = Mock()
+        dispvm = Mock()
+        remove_policies = Mock()
+        monkeypatch.setattr(executor, "_start_mgmt_disp_vm", lambda: dispvm)
+        monkeypatch.setattr(
+            executor, "_add_rpc_policies", Mock(side_effect=RuntimeError)
+        )
+        monkeypatch.setattr(executor, "_remove_rpc_policies", remove_policies)
+    
+        with pytest.raises(RuntimeError):
+            executor.run()
+>       dispvm.kill.assert_called_once_with()
+
+tests/qubes/test_proxy.py:322: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Mock name='mock.kill' id='129734601751728'>, args = (), kwargs = {}
+msg = "Expected 'kill' to be called once. Called 0 times."
+
+    def assert_called_once_with(self, /, *args, **kwargs):
+        """assert that the mock was called exactly once and that that call was
+        with the specified arguments."""
+        if not self.call_count == 1:
+            msg = ("Expected '%s' to be called once. Called %s times.%s"
+                   % (self._mock_name or 'mock',
+                      self.call_count,
+                      self._calls_repr()))
+>           raise AssertionError(msg)
+E           AssertionError: Expected 'kill' to be called once. Called 0 times.
+
+/usr/lib64/python3.13/unittest/mock.py:990: AssertionError
+=========================== short test summary info ============================
+FAILED tests/qubes/test_proxy.py::test_proxy_ignores_existing_qube_named_as_mgmt_dispvm
+FAILED tests/qubes/test_proxy.py::test_executor_stops_mgmt_dispvm_when_policy_setup_fails
+====================== 2 failed, 16 deselected in 18.62s =======================
+PYTEST_RC=1
+===== new tests, fix:qubes-ansible-1.4.3-1.fc41.fix.noarch.rpm
+Verifying...                          ########################################
+Preparing...                          ########################################
+Updating / installing...
+qubes-ansible-1.4.3-1.fc41.fix        ########################################
+Cleaning up / removing...
+qubes-ansible-1.4.3-1.fc41.main       ########################################
+qubes-ansible-1.4.3-1.fc41.fix.noarch
+qubes-ansible-tests-1.4.3-1.fc41.fix.noarch
+/usr/share/ansible/collections/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
+153ef66d5b6cc007b73bd1995c33d669f517e5939609a3200a8256a70dc561ca  /usr/share/ansible/collections/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
+$ python3 -m pytest -v -p no:cacheprovider tests/qubes/test_proxy.py -k 'ignores_existing_qube_named_as_mgmt_dispvm or stops_mgmt_dispvm_when_policy_setup_fails'
+============================= test session starts ==============================
+platform linux -- Python 3.13.9, pytest-8.3.4, pluggy-1.5.0 -- /usr/bin/python3
+rootdir: /usr/share/ansible
+collecting ... collected 18 items / 16 deselected / 2 selected
+
+tests/qubes/test_proxy.py::test_proxy_ignores_existing_qube_named_as_mgmt_dispvm PASSED [ 50%]
+tests/qubes/test_proxy.py::test_executor_stops_mgmt_dispvm_when_policy_setup_fails PASSED [100%]
+
+====================== 2 passed, 16 deselected in 31.85s =======================
+PYTEST_RC=0
+===== new tests, main-after-revert:qubes-ansible-1.4.3-1.fc41.main.noarch.rpm
+Verifying...                          ########################################
+Preparing...                          ########################################
+Updating / installing...
+qubes-ansible-1.4.3-1.fc41.main       ########################################
+Cleaning up / removing...
+qubes-ansible-1.4.3-1.fc41.fix        ########################################
+qubes-ansible-1.4.3-1.fc41.main.noarch
+qubes-ansible-tests-1.4.3-1.fc41.fix.noarch
+/usr/share/ansible/collections/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
+6c50b54c58d9ca0371dab20dbad73dec5920beaf6d4e9c3b4a4bba3af4ef628b  /usr/share/ansible/collections/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
+$ python3 -m pytest -v -p no:cacheprovider tests/qubes/test_proxy.py -k 'ignores_existing_qube_named_as_mgmt_dispvm or stops_mgmt_dispvm_when_policy_setup_fails'
+============================= test session starts ==============================
+platform linux -- Python 3.13.9, pytest-8.3.4, pluggy-1.5.0 -- /usr/bin/python3
+rootdir: /usr/share/ansible
+collecting ... collected 18 items / 16 deselected / 2 selected
+
+tests/qubes/test_proxy.py::test_proxy_ignores_existing_qube_named_as_mgmt_dispvm FAILED [ 50%]
+tests/qubes/test_proxy.py::test_executor_stops_mgmt_dispvm_when_policy_setup_fails FAILED [100%]
+
+=================================== FAILURES ===================================
+____________ test_proxy_ignores_existing_qube_named_as_mgmt_dispvm _____________
+
+run_playbook = <function run_playbook.<locals>._run at 0x71e003872700>
+vm = <qubesadmin.vm.QubesVM object at 0x71e004239a90>
+request = <FixtureRequest for <Function test_proxy_ignores_existing_qube_named_as_mgmt_dispvm>>
+
+    def test_proxy_ignores_existing_qube_named_as_mgmt_dispvm(
+        run_playbook, vm, request
+    ):
+        # A qube that only has the management disposable's name must not run
+        # the play: the proxy creates its own disposable for each run.
+        name = f"disp-mgmt-{vm.name}"[:DISPVM_NAME_MAXLEN]
+        assert run_module({"state": "present", "name": name})["created"]
+        request.node.mark_vm_created(name)
+    
+        playbook = [{"hosts": vm.name, "tasks": [{"debug": {"msg": "foo"}}]}]
+        inventory = {"appvms": [[vm.name]]}
+    
+        result = run_playbook(playbook, inventory=inventory)
+>       assert result.returncode == 0, result.stderr
+E       AssertionError: 
+E       assert 2 == 0
+E        +  where 2 = CompletedProcess(args=['ansible-playbook', '-M', '/usr/share/ansible/tests/plugins/modules', '-i', PosixPath('/tmp/pytest-of-root/pytest-3/test_proxy_ignores_existing_qu0/inventory'), PosixPath('/tmp/pytest-of-root/pytest-3/test_proxy_ignores_existing_qu0/playbook.yaml')], returncode=2, stdout='\nQUBESOS [disp-mgmt-test-vm-4020b0dc: PLAY test-vm-4020b0dc] ********************\nExit code: 127\nqubes.AnsibleVM exited with code 127 and produced no output.\nThe service may not be installed in the template of disp-mgmt-test-vm-4020b0dc.\nEnsure qubes-ansible-vm is installed in that template and the VM was restarted.\n{\n    "custom_stats": {},\n    "global_custom_stats": {},\n    "plays": [\n        {\n            "play": {\n                "duration": {\n                    "start": "2026-12-15T23:47:06.299288Z"\n                },\n                "id": "<boot id>",\n                "name": "test-vm-4020b0dc",\n                "path": "/tmp/pytest-of-root/pytest-3/test_proxy_ignores_existing_qu0/playbook.yaml:1"\n            },\n            "tasks": []\n        }\n    ],\n    "stats": {\n        "test-vm-4020b0dc": {\n            "changed": 0,\n            "failures": 1,\n            "ignored": 0,\n            "ok": 0,\n            "rescued": 0,\n            "skipped": 0,\n            "unreachable": 0\n        }\n    }\n}\n', stderr='').returncode
+
+tests/qubes/test_proxy.py:300: AssertionError
+___________ test_executor_stops_mgmt_dispvm_when_policy_setup_fails ____________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x71e003a0ec40>
+
+    def test_executor_stops_mgmt_dispvm_when_policy_setup_fails(monkeypatch):
+        host = Mock()
+        host.name = "work"
+        iterator = Mock()
+        iterator._play.hosts = [host]
+        executor = QubesPlayExecutor(iterator, Mock(), {})
+        executor.app = Mock()
+        dispvm = Mock()
+        remove_policies = Mock()
+        monkeypatch.setattr(executor, "_start_mgmt_disp_vm", lambda: dispvm)
+        monkeypatch.setattr(
+            executor, "_add_rpc_policies", Mock(side_effect=RuntimeError)
+        )
+        monkeypatch.setattr(executor, "_remove_rpc_policies", remove_policies)
+    
+        with pytest.raises(RuntimeError):
+            executor.run()
+>       dispvm.kill.assert_called_once_with()
+
+tests/qubes/test_proxy.py:322: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Mock name='mock.kill' id='125206947151024'>, args = (), kwargs = {}
+msg = "Expected 'kill' to be called once. Called 0 times."
+
+    def assert_called_once_with(self, /, *args, **kwargs):
+        """assert that the mock was called exactly once and that that call was
+        with the specified arguments."""
+        if not self.call_count == 1:
+            msg = ("Expected '%s' to be called once. Called %s times.%s"
+                   % (self._mock_name or 'mock',
+                      self.call_count,
+                      self._calls_repr()))
+>           raise AssertionError(msg)
+E           AssertionError: Expected 'kill' to be called once. Called 0 times.
+
+/usr/lib64/python3.13/unittest/mock.py:990: AssertionError
+=========================== short test summary info ============================
+FAILED tests/qubes/test_proxy.py::test_proxy_ignores_existing_qube_named_as_mgmt_dispvm
+FAILED tests/qubes/test_proxy.py::test_executor_stops_mgmt_dispvm_when_policy_setup_fails
+====================== 2 failed, 16 deselected in 18.63s =======================
+PYTEST_RC=1
+===== whole tests/qubes/test_proxy.py, main:qubes-ansible-1.4.3-1.fc41.main.noarch.rpm
+Verifying...                          ########################################
+Preparing...                          ########################################
+Updating / installing...
+qubes-ansible-1.4.3-1.fc41.main       ########################################
+Cleaning up / removing...
+qubes-ansible-1.4.3-1.fc41.main       ########################################
+qubes-ansible-1.4.3-1.fc41.main.noarch
+qubes-ansible-tests-1.4.3-1.fc41.fix.noarch
+/usr/share/ansible/collections/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
+6c50b54c58d9ca0371dab20dbad73dec5920beaf6d4e9c3b4a4bba3af4ef628b  /usr/share/ansible/collections/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
+$ python3 -m pytest -v -p no:cacheprovider tests/qubes/test_proxy.py
+============================= test session starts ==============================
+platform linux -- Python 3.13.9, pytest-8.3.4, pluggy-1.5.0 -- /usr/bin/python3
+rootdir: /usr/share/ansible
+collecting ... collected 18 items
+
+tests/qubes/test_proxy.py::test_proxy_with_simple_local_playbook PASSED  [  5%]
+tests/qubes/test_proxy.py::test_proxy_with_simple_local_playbook_dom0 PASSED [ 11%]
+tests/qubes/test_proxy.py::test_proxy_with_target_appvm PASSED           [ 16%]
+tests/qubes/test_proxy.py::test_proxy_ignores_existing_qube_named_as_mgmt_dispvm FAILED [ 22%]
+tests/qubes/test_proxy.py::test_executor_stops_mgmt_dispvm_when_policy_setup_fails FAILED [ 27%]
+tests/qubes/test_proxy.py::test_proxy_with_variables PASSED              [ 33%]
+tests/qubes/test_proxy.py::test_proxy_with_dynamic_inventory PASSED      [ 38%]
+tests/qubes/test_proxy.py::test_proxy_routing PASSED                     [ 44%]
+tests/qubes/test_proxy.py::test_proxy_with_mixed_variables_sources PASSED [ 50%]
+tests/qubes/test_proxy.py::test_proxy_yaml_inventory PASSED              [ 55%]
+tests/qubes/test_proxy.py::test_proxy_with_dict_in_variable PASSED       [ 61%]
+tests/qubes/test_proxy.py::test_guard_callback_blocking_execution PASSED [ 66%]
+tests/qubes/test_proxy.py::test_guard_callback_warning PASSED            [ 72%]
+tests/qubes/test_proxy.py::test_guard_callback_quiet PASSED              [ 77%]
+tests/qubes/test_proxy.py::test_guard_callback_connection_setting_in_hostvars PASSED [ 83%]
+tests/qubes/test_proxy.py::test_proxy_routing_dom0_host PASSED           [ 88%]
+tests/qubes/test_proxy.py::test_executor_loader_comes_from_variable_manager PASSED [ 94%]
+tests/qubes/test_proxy.py::test_proxy_with_vault_variable PASSED         [100%]
+
+=================================== FAILURES ===================================
+____________ test_proxy_ignores_existing_qube_named_as_mgmt_dispvm _____________
+
+run_playbook = <function run_playbook.<locals>._run at 0x7d05fae549a0>
+vm = <qubesadmin.vm.QubesVM object at 0x7d05faf6bd10>
+request = <FixtureRequest for <Function test_proxy_ignores_existing_qube_named_as_mgmt_dispvm>>
+
+    def test_proxy_ignores_existing_qube_named_as_mgmt_dispvm(
+        run_playbook, vm, request
+    ):
+        # A qube that only has the management disposable's name must not run
+        # the play: the proxy creates its own disposable for each run.
+        name = f"disp-mgmt-{vm.name}"[:DISPVM_NAME_MAXLEN]
+        assert run_module({"state": "present", "name": name})["created"]
+        request.node.mark_vm_created(name)
+    
+        playbook = [{"hosts": vm.name, "tasks": [{"debug": {"msg": "foo"}}]}]
+        inventory = {"appvms": [[vm.name]]}
+    
+        result = run_playbook(playbook, inventory=inventory)
+>       assert result.returncode == 0, result.stderr
+E       AssertionError: 
+E       assert 2 == 0
+E        +  where 2 = CompletedProcess(args=['ansible-playbook', '-M', '/usr/share/ansible/tests/plugins/modules', '-i', PosixPath('/tmp/pytest-of-root/pytest-4/test_proxy_ignores_existing_qu0/inventory'), PosixPath('/tmp/pytest-of-root/pytest-4/test_proxy_ignores_existing_qu0/playbook.yaml')], returncode=2, stdout='\nQUBESOS [disp-mgmt-test-vm-654b6b2c: PLAY test-vm-654b6b2c] ********************\nExit code: 127\nqubes.AnsibleVM exited with code 127 and produced no output.\nThe service may not be installed in the template of disp-mgmt-test-vm-654b6b2c.\nEnsure qubes-ansible-vm is installed in that template and the VM was restarted.\n{\n    "custom_stats": {},\n    "global_custom_stats": {},\n    "plays": [\n        {\n            "play": {\n                "duration": {\n                    "start": "2026-12-15T23:47:56.387717Z"\n                },\n                "id": "<boot id>",\n                "name": "test-vm-654b6b2c",\n                "path": "/tmp/pytest-of-root/pytest-4/test_proxy_ignores_existing_qu0/playbook.yaml:1"\n            },\n            "tasks": []\n        }\n    ],\n    "stats": {\n        "test-vm-654b6b2c": {\n            "changed": 0,\n            "failures": 1,\n            "ignored": 0,\n            "ok": 0,\n            "rescued": 0,\n            "skipped": 0,\n            "unreachable": 0\n        }\n    }\n}\n', stderr='').returncode
+
+tests/qubes/test_proxy.py:300: AssertionError
+___________ test_executor_stops_mgmt_dispvm_when_policy_setup_fails ____________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7d05fafb7490>
+
+    def test_executor_stops_mgmt_dispvm_when_policy_setup_fails(monkeypatch):
+        host = Mock()
+        host.name = "work"
+        iterator = Mock()
+        iterator._play.hosts = [host]
+        executor = QubesPlayExecutor(iterator, Mock(), {})
+        executor.app = Mock()
+        dispvm = Mock()
+        remove_policies = Mock()
+        monkeypatch.setattr(executor, "_start_mgmt_disp_vm", lambda: dispvm)
+        monkeypatch.setattr(
+            executor, "_add_rpc_policies", Mock(side_effect=RuntimeError)
+        )
+        monkeypatch.setattr(executor, "_remove_rpc_policies", remove_policies)
+    
+        with pytest.raises(RuntimeError):
+            executor.run()
+>       dispvm.kill.assert_called_once_with()
+
+tests/qubes/test_proxy.py:322: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Mock name='mock.kill' id='137464638748528'>, args = (), kwargs = {}
+msg = "Expected 'kill' to be called once. Called 0 times."
+
+    def assert_called_once_with(self, /, *args, **kwargs):
+        """assert that the mock was called exactly once and that that call was
+        with the specified arguments."""
+        if not self.call_count == 1:
+            msg = ("Expected '%s' to be called once. Called %s times.%s"
+                   % (self._mock_name or 'mock',
+                      self.call_count,
+                      self._calls_repr()))
+>           raise AssertionError(msg)
+E           AssertionError: Expected 'kill' to be called once. Called 0 times.
+
+/usr/lib64/python3.13/unittest/mock.py:990: AssertionError
+=============================== warnings summary ===============================
+tests/qubes/test_proxy.py::test_executor_loader_comes_from_variable_manager
+tests/qubes/test_proxy.py::test_executor_loader_comes_from_variable_manager
+tests/qubes/test_proxy.py::test_executor_loader_comes_from_variable_manager
+tests/qubes/test_proxy.py::test_executor_loader_comes_from_variable_manager
+tests/qubes/test_proxy.py::test_executor_loader_comes_from_variable_manager
+  /usr/lib64/python3.13/multiprocessing/popen_fork.py:67: DeprecationWarning: This process (pid=1237174) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/qubes/test_proxy.py::test_proxy_ignores_existing_qube_named_as_mgmt_dispvm
+FAILED tests/qubes/test_proxy.py::test_executor_stops_mgmt_dispvm_when_policy_setup_fails
+============= 2 failed, 16 passed, 5 warnings in 260.64s (0:04:20) =============
+PYTEST_RC=1
+===== whole tests/qubes/test_proxy.py, fix:qubes-ansible-1.4.3-1.fc41.fix.noarch.rpm
+Verifying...                          ########################################
+Preparing...                          ########################################
+Updating / installing...
+qubes-ansible-1.4.3-1.fc41.fix        ########################################
+Cleaning up / removing...
+qubes-ansible-1.4.3-1.fc41.main       ########################################
+qubes-ansible-1.4.3-1.fc41.fix.noarch
+qubes-ansible-tests-1.4.3-1.fc41.fix.noarch
+/usr/share/ansible/collections/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
+153ef66d5b6cc007b73bd1995c33d669f517e5939609a3200a8256a70dc561ca  /usr/share/ansible/collections/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
+$ python3 -m pytest -v -p no:cacheprovider tests/qubes/test_proxy.py
+============================= test session starts ==============================
+platform linux -- Python 3.13.9, pytest-8.3.4, pluggy-1.5.0 -- /usr/bin/python3
+rootdir: /usr/share/ansible
+collecting ... collected 18 items
+
+tests/qubes/test_proxy.py::test_proxy_with_simple_local_playbook PASSED  [  5%]
+tests/qubes/test_proxy.py::test_proxy_with_simple_local_playbook_dom0 PASSED [ 11%]
+tests/qubes/test_proxy.py::test_proxy_with_target_appvm PASSED           [ 16%]
+tests/qubes/test_proxy.py::test_proxy_ignores_existing_qube_named_as_mgmt_dispvm PASSED [ 22%]
+tests/qubes/test_proxy.py::test_executor_stops_mgmt_dispvm_when_policy_setup_fails PASSED [ 27%]
+tests/qubes/test_proxy.py::test_proxy_with_variables PASSED              [ 33%]
+tests/qubes/test_proxy.py::test_proxy_with_dynamic_inventory PASSED      [ 38%]
+tests/qubes/test_proxy.py::test_proxy_routing PASSED                     [ 44%]
+tests/qubes/test_proxy.py::test_proxy_with_mixed_variables_sources PASSED [ 50%]
+tests/qubes/test_proxy.py::test_proxy_yaml_inventory PASSED              [ 55%]
+tests/qubes/test_proxy.py::test_proxy_with_dict_in_variable PASSED       [ 61%]
+tests/qubes/test_proxy.py::test_guard_callback_blocking_execution PASSED [ 66%]
+tests/qubes/test_proxy.py::test_guard_callback_warning PASSED            [ 72%]
+tests/qubes/test_proxy.py::test_guard_callback_quiet PASSED              [ 77%]
+tests/qubes/test_proxy.py::test_guard_callback_connection_setting_in_hostvars PASSED [ 83%]
+tests/qubes/test_proxy.py::test_proxy_routing_dom0_host PASSED           [ 88%]
+tests/qubes/test_proxy.py::test_executor_loader_comes_from_variable_manager PASSED [ 94%]
+tests/qubes/test_proxy.py::test_proxy_with_vault_variable PASSED         [100%]
+
+=============================== warnings summary ===============================
+tests/qubes/test_proxy.py::test_executor_loader_comes_from_variable_manager
+tests/qubes/test_proxy.py::test_executor_loader_comes_from_variable_manager
+tests/qubes/test_proxy.py::test_executor_loader_comes_from_variable_manager
+tests/qubes/test_proxy.py::test_executor_loader_comes_from_variable_manager
+tests/qubes/test_proxy.py::test_executor_loader_comes_from_variable_manager
+  /usr/lib64/python3.13/multiprocessing/popen_fork.py:67: DeprecationWarning: This process (pid=1339984) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================== 18 passed, 5 warnings in 278.78s (0:04:38) ==================
+PYTEST_RC=0
+disp-mgmt-work|AppVM|Halted
+management_dispvm restored to: [] (was explicitly set: 0)

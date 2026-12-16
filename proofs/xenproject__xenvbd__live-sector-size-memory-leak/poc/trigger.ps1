@@ -1,4 +1,4 @@
-param([int]$Disk, [string]$Dir = 'C:\u33v', [string]$Phase = 'write')
+param([int]$Disk, [string]$Dir = 'C:\sgtest', [string]$Phase = 'write')
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -6,7 +6,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
-public static class U33Trigger {
+public static class SgTrigger {
     [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr VirtualAlloc(IntPtr a, UIntPtr sz, uint t, uint p);
     [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern IntPtr CreateFile(string n, uint acc, uint share, IntPtr sa, uint disp, uint flags, IntPtr tmpl);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool WriteFile(IntPtr h, IntPtr buf, uint n, out uint w, IntPtr ov);
@@ -17,7 +17,7 @@ public static class U33Trigger {
     static void Fill(IntPtr p, int len, string tag) {
         byte[] b = new byte[len];
         for (int i = 0; i < len; i += 64) {
-            string s = string.Format("U33V-TRIGGER-{0}-{1:D8}-from-windows", tag, i).PadRight(63, '.').Substring(0, 63) + "\n";
+            string s = string.Format("TEST-TRIGGER-{0}-{1:D8}-from-windows", tag, i).PadRight(63, '.').Substring(0, 63) + "\n";
             byte[] l = Encoding.ASCII.GetBytes(s);
             Array.Copy(l, 0, b, i, Math.Min(64, len - i));
         }
@@ -63,4 +63,4 @@ public static class U33Trigger {
     }
 }
 '@
-[U33Trigger]::Run($Disk, $Dir, $Phase)
+[SgTrigger]::Run($Disk, $Dir, $Phase)

@@ -1,0 +1,73 @@
+$ qvm-check disp-mgmt-work
+qvm-check: disp-mgmt-work: non-existent!
+$ echo 'disp-mgmt-work does not exist before the restore'
+disp-mgmt-work does not exist before the restore
+$$ ls /root/run/backup/qubes-2026-12-15T225316
+$$ head -n 1
+$ f=/root/run/backup/qubes-2026-12-15T225316
+$ qvm-check backups
+qvm-check: backups: exists
+$ qvm-prefs backups netvm ''
+$ inner=/home/user/QubesIncoming/dom0/qubes-2026-12-15T225316
+$ qvm-run -p --no-gui backups 'test -f /home/user/QubesIncoming/dom0/qubes-2026-12-15T225316'
+$ qvm-run -p --no-gui backups 'ls -l /home/user/QubesIncoming/dom0/qubes-2026-12-15T225316'
+-rw-r--r--. 1 user user 61440 Dec 15 22:53 /home/user/QubesIncoming/dom0/qubes-2026-12-15T225316
+$ . /root/run/prefs.sh
+$$$ qubes-prefs management_dispvm
+$$ mdvm_orig=
+$$ qubes-prefs --hide-default
+$$ grep -q '^management_dispvm '
+$$ mdvm_was_set=0
+$$ echo 'management_dispvm before: [] (explicitly set: 0)'
+management_dispvm before: [] (explicitly set: 0)
+$ trap mdvm_restore EXIT
+$ qubes-prefs management_dispvm mgmt-dvm
+$ rc=0
+$ hostname
+$ sh /root/run/guid-for.sh disp-backup-restore
+dom0
+$ flock /root/LOCK.display unshare --uts sh -c 'hostname dom0 && exec qvm-backup-restore "$@"' restore --paranoid-mode --auto-close --passphrase-file /root/run/backup.pass -d backups /home/user/QubesIncoming/dom0/qubes-2026-12-15T225316
+app: Starting restore process in a DisposableVM...
+app: When operation completes, close its window manually.
+qubesadmin.backup.dispvm: Restored domain disp-mgmt-work was not tagged with restored-from-backup-* tag
+app: Checking backup content...
+app: The above VMs will be copied and added to your system.
+app: Existing VMs will NOT be removed.
+qubesadmin.backup: -> Restoring disp-mgmt-work...
+qubesadmin.backup: Extracting data: 68.4 MiB to restore
+The following VMs are included in the backup:
+
+------------------------+-------+----------------+-------+-------+
+                   name |  type |       template | netvm | label |
+------------------------+-------+----------------+-------+-------+
+ disp-mgmt-work | AppVM | fedora-44-mgmt |     - |   red |
+
+qubesadmin.backup: -> Done.
+qubesadmin.backup: -> Please install updates for all the restored templates.
+exit code: 0
+$ echo RESTORE_RC=0
+RESTORE_RC=0
+$ cat /root/run/logs/guid-for.log
+guid-for: starting qubes-guid for disp-backup-restore (domid 368)
+$ qvm-ls --raw-data --fields NAME,CLASS,STATE,TEMPLATE disp-mgmt-work
+disp-mgmt-work|AppVM|Halted|fedora-44-mgmt
+$ qvm-tags disp-mgmt-work list
+audiovm-dom0
+created-by-disp-backup-restore
+guivm-dom0
+restored-from-backup-at-2026-12-15
+$ qvm-prefs disp-mgmt-work klass
+AppVM
+$ qvm-prefs disp-mgmt-work template
+fedora-44-mgmt
+$ qvm-check disp-backup-restore
+qvm-check: disp-backup-restore: non-existent!
+$ echo 'the restore disposable is gone'
+the restore disposable is gone
+$ qvm-shutdown --wait backups
+$ mdvm_restore
+$ '[' 0 = 1 ']'
+$ qubes-prefs --default management_dispvm
+$$ qubes-prefs management_dispvm
+$ echo 'management_dispvm restored to: [] (was explicitly set: 0)'
+management_dispvm restored to: [] (was explicitly set: 0)

@@ -5,8 +5,8 @@ img_path = sys.argv[1]
 data = open(img_path, "rb").read()
 print(f"IMAGE {img_path} size={len(data)}")
 
-TRIG = re.compile(rb"U33V-TRIGGER-[^\n]{0,58}\n")
-SECRET = re.compile(rb"U33V-VICTIM-SECRET-\d{12}")
+TRIG = re.compile(rb"TEST-TRIGGER-[^\n]{0,58}\n")
+SECRET = re.compile(rb"TEST-VICTIM-SECRET-\d{12}")
 tests = [("BASELINE", 100, 512), ("W1PAGE", 2048, 4096), ("W2SECT_E00", 1024, 512),
          ("W3SECT_000", 3072, 512), ("W4FOURPAGES", 4096, 16384)]
 

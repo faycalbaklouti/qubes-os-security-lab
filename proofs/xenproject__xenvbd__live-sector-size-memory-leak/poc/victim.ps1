@@ -1,4 +1,4 @@
-param([int]$Minutes = 25, [string]$Dir = 'C:\u33v')
+param([int]$Minutes = 25, [string]$Dir = 'C:\sgtest')
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Dir | Out-Null
 Add-Type -TypeDefinition @'
@@ -7,7 +7,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
-public static class U33Victim {
+public static class SgVictim {
     [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr VirtualAlloc(IntPtr a, UIntPtr sz, uint t, uint p);
     [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern IntPtr CreateFile(string n, uint acc, uint share, IntPtr sa, uint disp, uint flags, IntPtr tmpl);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool WriteFile(IntPtr h, IntPtr buf, uint n, out uint w, IntPtr ov);
@@ -15,7 +15,7 @@ public static class U33Victim {
     const int Line = 64;
     static IntPtr At(IntPtr b, long off) { return new IntPtr(b.ToInt64() + off); }
     static byte[] Expected(long i) {
-        return Encoding.ASCII.GetBytes(string.Format("U33V-VICTIM-SECRET-{0:D12}-in-another-process-memory-01234\n", i));
+        return Encoding.ASCII.GetBytes(string.Format("TEST-VICTIM-SECRET-{0:D12}-in-another-process-memory-01234\n", i));
     }
     public static void Run(int minutes, string dir) {
         long size = 256L << 20;
@@ -55,4 +55,4 @@ public static class U33Victim {
     }
 }
 '@
-[U33Victim]::Run($Minutes, $Dir)
+[SgVictim]::Run($Minutes, $Dir)
