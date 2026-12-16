@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-16 14:02 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-16 14:07 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -33,7 +33,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `CLOSE-11414` | 2026-12-14 19:23 | yes |  | CLOSE-11414: summary |
 | `COMMENTS-20261214` | 2026-12-14 04:30 | yes |  | COMMENTS-20261214: comments by others on GitHub threads we contributed to |
 | `COMMUNITY-SEC-DRAFT` | 2026-12-15 22:19 | yes |  | COMMUNITY-SEC-DRAFT: reports of six security findings in three community projects |
-| `COUNCIL` | 2026-12-16 13:54 | no |  |  |
+| `COUNCIL` | 2026-12-16 14:05 | no |  |  |
 | `COVERAGE-GAPS-20261214` | 2026-12-14 06:31 | no |  |  |
 | `COVERAGE-GAPS-20261215` | 2026-12-15 02:18 | yes |  | COVERAGE-GAPS-20261215: summary |
 | `D-onion-grater-hsdesc` | 2026-12-12 12:53 | yes | results.json | Lane D: onion-grater cross-workstation HS_DESC observation |
@@ -263,7 +263,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `FINDINGS-EXP-U43` | 2026-12-15 17:05 | yes |  | FINDINGS-EXP-U43: the qubes-mcp 1.2.0 audit, ready for the tracker |
 | `FINDINGS-EXP-U44` | 2026-12-15 17:27 | yes |  | FINDINGS-EXP-U44: the CTAP and U2F proxy audit, published in the tracker |
 | `FINDINGS-EXP-U45` | 2026-12-15 22:46 | yes |  | Internal handoff for FINDINGS-EXP-U45, 2026-12-15 |
-| `FINDINGS-EXP-U45-A2` | 2026-12-16 13:52 | no |  |  |
+| `FINDINGS-EXP-U45-A2` | 2026-12-16 14:03 | yes |  | FINDINGS-EXP-U45-A2: tracker publication of audit EXP-U45 (qubes-ansible, qubesos.setup) |
 | `FINDINGS-EXP-U46` | 2026-12-15 17:28 | yes |  | FINDINGS-EXP-U46: the audit of qubes-builderv2's job graph, caches and CI, in the tracker |
 | `FINDINGS-EXP-U47` | 2026-12-15 17:04 | yes |  | FINDINGS-EXP-U47: EXP-U47 results for the public tracker |
 | `FINDINGS-EXP-U48` | 2026-12-15 22:46 | no |  |  |
@@ -665,7 +665,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `RESUBMIT-CODE-core-agent-linux` | 2026-12-15 14:43 | yes |  | RESUBMIT-CODE-core-agent-linux |
 | `RESUBMIT-CODE-core-agent-linux-w2a` | 2026-12-15 13:50 | no |  |  |
 | `RESUBMIT-CODE-core-agent-linux-w2b` | 2026-12-15 13:28 | yes |  | RESUBMIT-CODE-core-agent-linux-w2b: summary (15 Dec 2026) |
-| `RESUBMIT-CODE-core-agent-windows` | 2026-12-16 14:02 | no |  |  |
+| `RESUBMIT-CODE-core-agent-windows` | 2026-12-16 14:06 | no |  |  |
 | `RESUBMIT-CODE-core-qrexec` | 2026-12-14 19:52 | yes |  | RESUBMIT-CODE-core-qrexec: summary |
 | `RESUBMIT-CODE-core-qrexec-w2` | 2026-12-15 15:50 | no |  |  |
 | `RESUBMIT-CODE-core-qubesdb-w2` | 2026-12-15 14:08 | yes |  | QubesDB review, December 15, 2026 |
@@ -762,7 +762,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `RESUBMIT-V3-builderv2` | 2026-12-16 08:50 | yes |  | RESUBMIT-V3-builderv2: summary |
 | `RESUBMIT-V3-builderv2-2` | 2026-12-16 04:37 | yes |  | RESUBMIT-V3-builderv2-2: summary |
 | `RESUBMIT-V3-codewhitesec-qubes-keepass` | 2026-12-16 07:04 | yes |  | SUMMARY: RESUBMIT-V3-codewhitesec-qubes-keepass |
-| `RESUBMIT-V3-core-admin` | 2026-12-16 14:02 | yes |  | RESUBMIT-V3-core-admin: our five open PRs in QubesOS/qubes-core-admin brought to the 15 Dec standards |
+| `RESUBMIT-V3-core-admin` | 2026-12-16 14:03 | yes |  | RESUBMIT-V3-core-admin: our five open PRs in QubesOS/qubes-core-admin brought to the 15 Dec standards |
 | `RESUBMIT-V3-core-admin-2` | 2026-12-16 07:55 | yes |  | RESUBMIT-V3-core-admin-2: summary (updated 2026-12-16, answer to the pre-judge hold) |
 | `RESUBMIT-V3-core-admin-3` | 2026-12-16 11:54 | yes |  | RESUBMIT-V3-core-admin-3: five open PRs in QubesOS/qubes-core-admin brought to the 15 Dec standards |
 | `RESUBMIT-V3-core-admin-4` | 2026-12-16 08:51 | yes |  | RESUBMIT-V3-core-admin-4: five open PRs in QubesOS/qubes-core-admin brought to the 15 Dec standards |
