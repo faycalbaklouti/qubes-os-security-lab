@@ -40,3 +40,16 @@
 - `4-regression-patched-explicit-serial.log`: patched initrd with explicit `inst.ks=` and `inst.dd=`
 - `5-after-patched-oemdrv-gui-serial.log` and `installer-welcome-gui.png`: full-screen graphical installer Welcome screen capture with `OEMDRV` stick attached and ignored
 - `0001-dracut-do-not-autoload-kickstart-or-drivers-from-OEM.patch`: git commit against `QubesOS/qubes-anaconda` `main`
+
+<!-- models: QubesOS/qubes-issues#11406 -->
+## Models used for each step of QubesOS/qubes-issues#11406
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Fable 5.2 |
+| verification | Gemini 4 Carbon |
+| review | Claude Opus 5.5 |
+| text | Claude Opus 5.5 (clean-context writer, prose_writer.py), cut-only edits by GPT 6.3 Astra (council), final restorations by Claude Opus 5.5 (this lane); round 1 critics failed (GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon), no text from them |
+<!-- /models: QubesOS/qubes-issues#11406 -->
