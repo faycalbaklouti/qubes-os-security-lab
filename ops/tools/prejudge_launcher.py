@@ -63,6 +63,9 @@ for p in sorted(glob.glob(f'{Q}/items/*.json')):
         deps += v if isinstance(v, list) else [v] if v else []
     if any(isinstance(d, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', d) and not os.path.exists(f'{Q}/done/{d}.md') for d in deps):
         continue
+    # Links to items not posted yet (links_step.py fills them first): judged earlier, the item is held for its placeholders.
+    if item.get('fill_links'):
+        continue
     lane = item.get('lane') or ''
     if lane:
         try:

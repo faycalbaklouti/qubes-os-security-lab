@@ -25,6 +25,8 @@ while true; do
   python3 "$L/prejudge_launcher.py" --requeue
   # The proof page lists the models of each step before the pre-judge reads it (user, 15 Dec: "One sentence + proof page").
   timeout 1800 python3 "$L/models_step.py"
+  # Links to items posted in the last pass go in before any judge reads the item (16 Dec, #1029).
+  python3 "$L/links_step.py"
   python3 "$L/prejudge_launcher.py"
   timeout 900 python3 "$L/holds_step.py"
   timeout 120 ssh -n "${SSHO[@]}" aws "python3 -c '$LIST'" 2>/dev/null | while read -r id kind; do
@@ -40,6 +42,7 @@ while true; do
   done
   # The apply phase can take a quarter of an hour; items that became ready meanwhile get their judges now, not a pass later.
   timeout 1800 python3 "$L/models_step.py"
+  python3 "$L/links_step.py"
   python3 "$L/prejudge_launcher.py"
   # Two minutes, not five: a maintainer's reply waits at most one short pass between its stages (16 Dec).
   sleep 120

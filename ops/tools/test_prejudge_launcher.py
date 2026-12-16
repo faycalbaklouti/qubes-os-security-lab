@@ -59,7 +59,8 @@ def test_an_item_waits_until_the_items_it_follows_are_posted(tmp_path):
     (tmp_path / 'L1' / 'STATUS').write_text('done\n')
     items = {'FIRST': {}, 'AFTER': {'after': ['FIRST']}, 'DEP': {'depends_on': 'FIRST'}, 'FREE': {'depends_on': ['an edit not queued yet']},
              'GONE': {'depends_on': 'NO-SUCH-ITEM'},
-             'UNPUBLISHED': {'proof': 'https://github.com/o/lab/blob/TRACKER_SHA/proofs/x/README.md'}}
+             'UNPUBLISHED': {'proof': 'https://github.com/o/lab/blob/TRACKER_SHA/proofs/x/README.md'},
+             'LINKS': {'fill_links': {'FIRST_URL': 'FIRST'}}, 'FILLED': {'fill_links': {}}}
     for i, extra in items.items():
         (q / 'items' / f'{i}.json').write_text(json.dumps({'id': i, 'lane': 'L1', 'kind': 'comment', 'target': 'o/r#1',
                                                           'body_file': '/b', **extra}))
@@ -69,11 +70,11 @@ def test_an_item_waits_until_the_items_it_follows_are_posted(tmp_path):
     def ready():
         out = subprocess.run([sys.executable, '-'], input=script, capture_output=True, text=True, check=True)
         return sorted(row[0] for row in json.loads(out.stdout))
-    assert ready() == ['FIRST', 'FREE']
+    assert ready() == ['FILLED', 'FIRST', 'FREE']
     (q / 'done' / 'FIRST.md').write_text('posted\n')
-    assert ready() == ['AFTER', 'DEP', 'FREE']
+    assert ready() == ['AFTER', 'DEP', 'FILLED', 'FREE']
     (q / 'done' / 'NO-SUCH-ITEM.md').write_text('posted\n')
-    assert ready() == ['AFTER', 'DEP', 'FREE', 'GONE']
+    assert ready() == ['AFTER', 'DEP', 'FILLED', 'FREE', 'GONE']
 
 
 def test_answers_to_a_maintainer_review_go_first_each_alone_and_past_the_cap(monkeypatch, tmp_path):
