@@ -78,3 +78,16 @@ Time: with dom0 as the GUI qube, this run showed no measurable difference. "Outp
 Models used: an earlier audit run found the problem and wrote the first version of the PR, and its model isn't in the records this page was made from. Claude Opus 5.5 ran the end-to-end tests on 15 Dec, per that run's notes (its transcript wasn't found). GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon critiqued the plan. Claude Opus 5.5 wrote the code, the tests, the commit messages and this page, and ran the CI jobs. GPT 6.3 Astra critiqued the patch and the final code. Claude wrote the PR text through a separate writer.
 
 Written with AI assistance: AI models wrote the patch, the tests and this page and ran every test listed here, and nothing was checked by hand.
+
+<!-- models: QubesOS/qubes-desktop-linux-common#83 -->
+## Models used for each step of QubesOS/qubes-desktop-linux-common#83
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| code | anthropic/claude-opus-5-5 (this lane; rewritten here, not reused from RESUBMIT-CODE-desktop-linux-common-w2, whose transcript is missing) |
+| text | claude-opus-5-5 via prose_writer.py, cut by openai/gpt-6.3-astra, 2 facts restored by anthropic/claude-opus-5-5 |
+| review | openai/gpt-6.3-astra (patch round 1, shape round 2, prose round 3), plan rounds of 15 Dec: openai/gpt-6.3-astra, gemini-4-neon, gemini-4-carbon (COUNCIL/RESUBMIT-CODE-dlc-w2-83) |
+| e2e | RESUBMIT-CODE-desktop-linux-common-w2, Claude Opus 5.5 per its NOTES.md (transcript not found) |
+<!-- /models: QubesOS/qubes-desktop-linux-common#83 -->
