@@ -18,3 +18,17 @@ Cause, from the source: `header_disp()` runs `qvm-kill "$HEADER_DISP"` only afte
 ## Not reported upstream
 
 An earlier automated pass also suggested a multi-VM `--ro` detach problem and a `qvm-block list` description-parsing problem. Both were refuted on this lab (Qubes OS 4.3.2 refuses to attach one block device to two qubes, and unattached rows end in spaces so the `)$` pattern doesn't match); see [`live-qvm-block-4.3.2.log`](live-qvm-block-4.3.2.log). A missing "is this a `dm-device-disp*` DispVM" check in `double_detach()` was dropped as well: it needs the dom0 user to point `detach` at a device that was never split-attached.
+
+<!-- models: rustybird/qubes-split-dm-crypt#6 -->
+## Models used for each step of rustybird/qubes-split-dm-crypt#6
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (EXP-U13) |
+| verification | Claude Opus 5.5 and Gemini 4 Neon (EXP-U13-ver, live run on Qubes OS 4.3.2) |
+| review | earlier: Claude Opus 5.5 (judge JQ21-U13, before filing); this rework: GPT 6.3 Astra (council plan round 1 and prose round 2) |
+| text | earlier text: Claude Opus 5.5 and Gemini 4 Neon; this body: Claude Fable 5.1 (draft via prose_writer.py), Claude Opus 5.5 (sentence edits), GPT 6.3 Astra (council cuts, taken as applied) |
+| kind judgement | unknown for the original [bug:low] tag (no record in RESUBMIT-ATTRIB or SEC-KIND-XFAM/final); this lane (Claude Opus 5.5) kept it unchanged |
+<!-- /models: rustybird/qubes-split-dm-crypt#6 -->

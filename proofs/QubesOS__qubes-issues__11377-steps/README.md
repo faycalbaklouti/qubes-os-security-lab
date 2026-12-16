@@ -41,3 +41,17 @@ Two things in the run are not part of the steps:
 - `after.log`: the whole daemon log of `caller`, then the restart. The lines about a notification daemon in that log come from the test system, which has no desktop session in dom0.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-issues#11377 -->
+## Models used for each step of QubesOS/qubes-issues#11377
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Opus 5.5, Claude Fable 5.2 and Gemini 4 Carbon (attribution.json); the 14 Dec steps run in proof-for-publish/QubesOS__qubes-issues__11377-steps came from lane RESUBMIT-ISSUES-qi-4, whose proof README named Claude Fable 5.2 and whose PLAN.md names Claude Opus 5.5 as writer after a Fable refusal, so that run is Claude Fable 5.2 or Claude Opus 5.5 (not settled from records); the #261 bare-metal proof by Claude Opus 5.5 |
+| review | earlier review: unknown (attribution.json); this lane's council: GPT 6.3 Astra (round 1 plan critic; round 2 cut and reader on body and title), GPT 6.3 Astra (round 3 cut and reader) |
+| text | earlier: Claude Opus 5.5 and Gemini 4 Neon (attribution.json); this rewrite: Claude Opus 5.5 (prose_writer.py draft from FACTS.md; fact sheet, plan, restorations and wording fixes by Claude Opus 5.5 in this lane), cuts by GPT 6.3 Astra |
+| kind judgement | unknown (original tag); kept unchanged by Claude Opus 5.5 in this lane, no SEC-KIND-XFAM verdict exists for this issue |
+<!-- /models: QubesOS/qubes-issues#11377 -->

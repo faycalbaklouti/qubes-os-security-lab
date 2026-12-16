@@ -94,3 +94,23 @@ The extended unit test fails on the base, passes on commit 2 and fails again wit
 Models used: finding by a model the records don't name, the replaced first commit by a model the records don't name, patch by Claude Fable 5.2, split into two commits and the tests commit message by Claude Opus 5.5, verification by Claude Fable 5.2 with the qubesd-restart case by Claude Opus 5.5, CI on each commit by Claude Opus 5.5, kind check by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text and this page by Claude Opus 5.5, cut-only text review and reader test by GPT 6.3 Astra.
 
 Written with AI assistance: AI models found the bug, wrote the patch and this page and ran the tests, with no check by hand.
+
+<!-- models: QubesOS/qubes-core-admin#1015 -->
+## Models used for each step of QubesOS/qubes-core-admin#1015
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | not named in the records for this PR (issue QubesOS/qubes-issues#11372 is ours, from the audit) |
+| first head replaced | not named in the records; nothing of it ships |
+| patch | Claude Fable 5.2 (code, tests, fix commit message; lane RESUBMIT-CODE-core-admin-w2b, 14 Dec) |
+| split and tests message | Claude Opus 5.5 (this lane, 16 Dec) |
+| live test | Claude Fable 5.2 (live runs of 14 Dec) and Claude Opus 5.5 (the qubesd-restart case) |
+| unit arms ci | Claude Opus 5.5 (16 Dec, per commit) |
+| kind check | Claude Opus 5.5 |
+| review | 14 Dec council: GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, Claude Opus 5.5; 16 Dec shape round: GPT 6.3 Astra |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, claude-opus-5-5); cut-only rounds: GPT 6.3 Astra (cuts and the fresh-reader test, rounds 1 and 2 clean) |
+| proof readme | Claude Opus 5.5 (this lane, from the raw logs of the earlier lane) |
+| decision facts push item | Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-core-admin#1015 -->

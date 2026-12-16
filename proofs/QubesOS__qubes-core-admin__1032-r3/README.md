@@ -82,3 +82,20 @@ The extended test fails on the base, where `PermissionDenied` is not raised for 
 Models used: finding by Claude Opus 5.5 and Gemini 4 Neon, the replaced first commit by Claude Opus 5.5 and Gemini 4 Neon, of which only the one line in qubes/ext/admin.py by Claude Opus 5.5 ships, patch by Claude Fable 5.2 and Claude Opus 5.5, live test by Claude Opus 5.5 and Claude Fable 5.2, unit arms and CI by Claude Fable 5.2 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5, text by Claude Opus 5.5, cut-only text review and reader test by GPT 6.3 Astra.
 
 Written with AI assistance: AI models found the bug, wrote the patch and this page and ran the tests, with no check by hand.
+
+<!-- models: QubesOS/qubes-core-admin#1032 -->
+## Models used for each step of QubesOS/qubes-core-admin#1032
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Opus 5.5 and Gemini 4 Neon (lane EXP-U23) |
+| first head replaced | Claude Opus 5.5 (the changed line of qubes/ext/admin.py, which ships) and Gemini 4 Neon (part of the first test and its verification, which don't ship) |
+| patch | Claude Fable 5.2 (the earlier test and the fix commit message, 14 Dec); Claude Opus 5.5 (16 Dec: the tag moved into the existing test, one sentence of the fix message corrected, the split) |
+| live test | Claude Opus 5.5 (scripts, first run) and Claude Fable 5.2 (second run, log reading, r2 proof README), 14 Dec |
+| unit arms ci | Claude Fable 5.2 (14 Dec); Claude Opus 5.5 (16 Dec, per commit) |
+| review | 14 Dec council: GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5; 16 Dec: shape round 1 (shrink), then plan, patch and shape rounds: GPT 6.3 Astra |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, claude-opus-5-5); cut-only round: GPT 6.3 Astra (cuts and the fresh-reader test, round 1 clean) |
+| decision facts push item | Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-core-admin#1032 -->

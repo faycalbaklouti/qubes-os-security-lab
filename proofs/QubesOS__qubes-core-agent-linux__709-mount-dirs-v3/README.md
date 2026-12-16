@@ -64,3 +64,18 @@ OK
 - Boot time. It was not measured, and no speed-up is claimed.
 
 Written with AI assistance: an AI model wrote this page and ran the repository tests, and the live run of 12 Dec is linked with its own logs.
+
+<!-- models: QubesOS/qubes-core-agent-linux#709 -->
+## Models used for each step of QubesOS/qubes-core-agent-linux#709
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB: no record ties the finding to a session) |
+| verification | Claude Opus 5.5 (live bare-metal boots, lane L4-e2e-net, 12 Dec); Claude Opus 5.5 (./run-tests, shellcheck and three test arms, this lane, 16 Dec) |
+| code | Claude Opus 5.5 (this lane: every changed line written again, fix and test commits; the posted commit 594b7e6f had no recorded author) |
+| review | Claude Opus 5.5 (judge JQ22-L4, 12 Dec), GPT 6.3 Astra (council plan round 1, shape round 2, prose cut and reader round 3, this lane) |
+| text | Claude Fable 5.1 (prose_writer.py), cut by GPT 6.3 Astra in prose round 3; one restored clause and the disclosure sentence by Claude Opus 5.5 |
+| kind judgement | unknown ([perf:low] set at creation by an unrecorded session; kept unchanged in this lane) |
+<!-- /models: QubesOS/qubes-core-agent-linux#709 -->

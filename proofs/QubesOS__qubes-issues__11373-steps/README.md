@@ -43,3 +43,17 @@ The clock qube was `sys-net` before the run and is `sys-net` again at the end, a
 Models used: finding by unknown, verification by Claude Opus 5.5, text by Claude Opus 5.5.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-issues#11373 -->
+## Models used for each step of QubesOS/qubes-issues#11373
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution) |
+| verification | Claude Opus 5.5 (TR-issues unit tests and the 15 Dec run of the steps as written, attribution and the proof README) |
+| review | earlier: unknown (attribution); this text: GPT 6.3 Astra (council rounds 1 to 3) |
+| text | Claude Opus 5.5 (clean-context writer, prose_writer.py; writer.log model=claude-opus-5-5), cut-only edits by GPT 6.3 Astra (council rounds 2 and 3), fact sheet, plan and restorations by Claude Opus 5.5 (this lane; from round 3 on through the ai-gateway-anthropic route of the same model) |
+| kind judgement | unchanged [bug:mid]; no kind-judge record (unknown in attribution) |
+<!-- /models: QubesOS/qubes-issues#11373 -->

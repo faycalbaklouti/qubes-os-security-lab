@@ -102,3 +102,22 @@ qubes-vmm-xen `main` carries Xen 4.22.0. There, [patch 1011](https://github.com/
 Models used: finding by an unknown model, because no record ties the finding to its session. Claude Opus 5.5 verified the results, including these runs, and wrote the fix in #226. GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon reviewed the tests. Gemini 4 Carbon reviewed the fix. Claude Opus 5.5 wrote the 16 Dec issue text and this page, and GPT 6.3 Astra cut the issue text.
 
 Written with AI assistance: AI models found the bug, wrote the fix, ran the tests and wrote this page, with no step done by hand.
+
+<!-- models: QubesOS/qubes-issues#11354 -->
+## Models used for each step of QubesOS/qubes-issues#11354
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution.json: no record ties the finding to its session) |
+| verification | Claude Opus 5.5 |
+| review | Claude Opus 5.5 (earlier); text review GPT 6.3 Astra (council rounds 1 to 4) |
+| text | Claude Opus 5.5 (prose_writer.py writer, plus lane edits by Claude Opus 5.5 after each council round, rounds 1 to 4) |
+| plan | Claude Opus 5.5 (PLAN.md); plan critique GPT 6.3 Astra (council round 2 and 3) |
+| cuts | GPT 6.3 Astra (council cut passes) |
+| fix | Claude Opus 5.5 (QubesOS/qubes-vmm-xen#226) |
+| priority | Claude Opus 5.5 (pre-judge) and the skeptical priority judge (R/PRIORITY-qubes-issues-11354) |
+| proof page | Claude Opus 5.5 (this lane, 16 Dec revision) |
+| round4 | council round 4 (--kind issue, 16 Dec): cut and reader critics GPT 6.3 Astra (openai/gpt-6.3-astra) on body and title; RESPONSES.md and the one revert by Claude Opus 5.5 |
+<!-- /models: QubesOS/qubes-issues#11354 -->

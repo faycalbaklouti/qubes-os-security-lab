@@ -29,3 +29,20 @@ Each folder in `ci/` holds one run:
 - Three more files hold the output of pylint, mypy and black.
 
 Written with AI assistance: AI models wrote the policy change and this page and ran the tests, with no check by hand.
+
+<!-- models: QubesOS/qubes-core-admin#997 -->
+## Models used for each step of QubesOS/qubes-core-admin#997
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution.json); the PR is the default policy for our feature PR QubesOS/qubes-core-agent-linux#703, for the user request QubesOS/qubes-issues#11335 |
+| verification | Claude Opus 5.5 (earlier live run, lane L4-e2e-net; attribution.json); Claude Fable 5.2 (qrexec parser run and live run of 14 Dec on this commit, lane RESUBMIT-CODE-core-admin-w2a); Claude Opus 5.5 (this lane: CI commands on the commit and its base, 16 Dec) |
+| code | Claude Fable 5.2 (this commit and its message, lane RESUBMIT-CODE-core-admin-w2a; the Gemini 4 Neon fallback there ran parser and build scripts only); it replaces the head 6a5c0d0a written by GPT 6.2 Astra (DEEP-ATTRIB) |
+| review | Claude Opus 5.5 (JQ22-L4; attribution.json), GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5 (council RESUBMIT-w2a-PR997, rounds 1-4, 14 Dec), GPT 6.3 Astra (this lane: plan round 1, shape round 1 on tree 0a3e698a, prose round 1) |
+| text | Claude Fable 5.1 (prose_writer.py in a clean context); cuts by GPT 6.3 Astra; one sentence the round's reader skimmed removed and the disclosure sentence added by Claude Opus 5.5 (this lane) |
+| kind judgement | feat:mid as tagged; checked by Claude Opus 5.5 in this lane (default policy for a new service, no applicable deny bypassed); the plan critic GPT 6.3 Astra agreed |
+| proof readme | Claude Opus 5.5 (this lane) |
+| decision facts push item | Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-core-admin#997 -->

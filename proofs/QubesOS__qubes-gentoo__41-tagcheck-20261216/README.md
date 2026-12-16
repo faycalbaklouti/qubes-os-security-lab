@@ -113,3 +113,20 @@ The log `template-repos-r4.3.log` lists every template package in the four R4.3 
 The published logs show the working directory as `.` or `/srv/proof`. The test qube appears under its role name, `gentoo-build`. I removed colour codes and changed nothing else.
 
 Written with AI assistance: an AI agent wrote the fix, ran these tests and wrote this page, and no person checked them by hand.
+
+<!-- models: QubesOS/qubes-gentoo#41 -->
+## Models used for each step of QubesOS/qubes-gentoo#41
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (audit session 'Carbon audit stubdom-legacy+wayland+gentoo+pkgs' [ses_d9bc181d0ffegaqNAT100egSWs], 11 Dec 09:10 UTC), taken from RESUBMIT-ATTRIB/attribution.json (after DEEP-ATTRIB) for QubesOS/qubes-issues#11387, the issue this PR fixes; the PR's own entry says unknown because GitHub has no closing link between the two |
+| verification | Claude Opus 5.5 (lane L8-e2e-build-boot, 12 Dec, proofs/QubesOS__qubes-gentoo__41 on the earlier head e122cb9; attribution.json); Claude Opus 5.5 (this lane, 16 Dec, tree 3a34d48e: Portage runs in a gentoo-minimal qube on Qubes OS 4.3.2 and a Gentoo stage3 container with stock, fix and reverted arms, regression checks and the issue reproducer; transcript /srv/lanes/RESUBMIT-V3-gentoo/out.jsonl on aws2, all claude-opus-5-5) |
+| code | Claude Opus 5.5 (this lane, 16 Dec: the eclass change and its commit message written in this session on b166e17; writer gate pick while Fable 5.2 access is constrained; transcript /srv/lanes/RESUBMIT-V3-gentoo/out.jsonl on aws2, 0 fallback messages). Not reused: the earlier code (6a364048, then 3d77a01, e5176ef and e122cb9) was written by Gemini 4 Carbon (attribution.json patch step; lane L8-e2e-build-boot) |
+| tests | none added: the repository has no tests and no CI |
+| review | unknown before 16 Dec (attribution.json: no record names a pre-posting review of #41), GPT 6.3 Astra: plan round 1, 16 Dec (blocking, 4 points answered), GPT 6.3 Astra: patch round 2, 16 Dec (clean), GPT 6.3 Astra: shape round 3, 16 Dec, VERDICT ship, tree 3a34d48e, GPT 6.3 Astra: prose round 1 on body and title, 16 Dec (cuts and reader, clean) |
+| text | Claude Fable 5.1 (prose_writer.py in a clean context, second run; the first draft failed the security-grounds check), cut-only edits by GPT 6.3 Astra, two restored facts, one deleted sentence, one cut clause and the disclosure sentence by Claude Opus 5.5 (this lane). Earlier bodies were replaced in full: Gemini 4 Neon (original, 11 Dec), Gemini 4 Carbon (L8, 12 Dec) and the grounds paragraph by Claude Opus 5.5 (SEC-KIND-XFAM, 14 Dec) |
+| proof page | Claude Opus 5.5 (this lane, 16 Dec: proof-for-publish/QubesOS__qubes-gentoo__41-tagcheck-20261216/README.md) |
+| kind judgement | GPT 6.3 Astra and its refusal fallback Gemini 4 Neon (SEC-KIND-SWEEP-20261214, proposed sec:low; transcript: 120 Astra and 215 Neon messages); Claude Opus 5.5 (SEC-KIND-XFAM, confirmed sec:low, 14 Dec; transcript all claude-opus-5-5); Claude Opus 5.5 (this lane, 16 Dec: unchanged, since the narrowed PR is only the security part) |
+<!-- /models: QubesOS/qubes-gentoo#41 -->

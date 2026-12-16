@@ -51,7 +51,7 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | Step | Model |
 |---|---|
 | finding | unknown |
-| verification | Claude Opus 5.5 |
+| verification | GPT 6.3 Astra (live bare-metal proof judged security in SEC-KIND-SWEEP-20261214), Claude Opus 5.5 (SEC-KIND-XFAM, confirmed [sec:mid]); fix PR QubesOS/qvm-create-windows-qube#102 passed its pre-judge |
 | review | unknown |
-| text | Claude Opus 5.5 (clean-context writer, prose_writer.py), cut-only edits by GPT 6.3 Astra (council), final restorations by Claude Opus 5.5 (this lane) |
+| text | Claude Opus 5.5 (clean-context writer, prose_writer.py), cut-only edits and reader test by GPT 6.3 Astra (council), restorations and answers to the cuts by Claude Opus 5.5 (this lane) |
 <!-- /models: QubesOS/qubes-issues#11392 -->

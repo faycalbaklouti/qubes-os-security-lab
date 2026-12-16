@@ -31,3 +31,18 @@ Regression with the PR (`runs/reg-pr15/`): after a fresh boot the agent applies 
 - The first line `current mode: 0x0` printed by `l7b-res.ps1` is a display bug in the test script's first `EnumDisplaySettings()` call; the `mode now:` lines after each change are correct.
 - Only shrinking (1024x768 to 800x600) was run live; growing beyond the host size, multi-monitor layouts and a dom0-side layout change were not.
 - Windows 10 and Server; a full QWT installer built from this branch (only `gui-agent.exe` was replaced).
+
+<!-- models: QubesOS/qubes-gui-agent-windows#15 -->
+## Models used for each step of QubesOS/qubes-gui-agent-windows#15
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json: no lane or session record names the finder; earliest write-up is a Gemini 4 Carbon verification-and-patch session of 9 Dec) |
+| verification | Claude Opus 5.5 (lane L7b, live end-to-end run on bare-metal Qubes OS 4.3.2, 12 Dec, on this same tree) |
+| code | first version c852f80597 by Gemini 4 Carbon; revision 582914b6 writer unknown; this tree rewritten byte-identically in this session by Claude Opus 5.5 (lane RESUBMIT-V3-gui-agent-windows, 16 Dec, transcript /srv/lanes/RESUBMIT-V3-gui-agent-windows/out.jsonl on aws2); commit message by Claude Fable 5.1 (prose_writer) with cuts by GPT 6.3 Astra |
+| review | pre-posting review of the original PR: unknown (attribution.json), council RESUBMIT-CODE-gui-agent-windows-15 round 1 plan (15 Dec): GPT 6.3 Astra, Gemini 4 Neon (Gemini 4 Carbon timed out), council RESUBMIT-V3-gui-agent-windows-PR-15 round 1 plan: GPT 6.3 Astra, council RESUBMIT-V3-gui-agent-windows-PR-15 round 2 shape on tree 8c306695: GPT 6.3 Astra (ship), council RESUBMIT-V3-gui-agent-windows-PR-15-prose rounds 1-2 cut and reader: GPT 6.3 Astra |
+| text | PR body and title by Claude Fable 5.1 (prose_writer) with cuts by GPT 6.3 Astra; disclosure sentence and FACTS.md by Claude Opus 5.5; original title and body (replaced) by Gemini 4 Carbon |
+| kind judgement | Claude Opus 5.5 (this lane, bug:mid kept), agreed by GPT 6.3 Astra in plan round 1; original tag set with the Gemini 4 Carbon text |
+<!-- /models: QubesOS/qubes-gui-agent-windows#15 -->

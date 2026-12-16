@@ -44,3 +44,21 @@ Screenshot note: `png/base-C1-captured-dom0-window.png` and `png/*-C2-captured-q
 service itself returned to the management qube (its output, shown as evidence of what leaked). The full-screen
 captures of dom0 `:0` taken at the same moments are `png/base-C1-dom0-screen.png`, `png/pr-C1-dom0-screen-nothing-captured.png`
 and `out-*/C2-dom0-screen.png`. Full verbatim traces for the PR body: `traces.md`.
+
+<!-- models: arkenoi/qubes-win-idd-driver#10 -->
+## Models used for each step of arkenoi/qubes-win-idd-driver#10
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Opus 5.5 (Qubes OS 4.3.2 dom0 run on the proof page) |
+| fix | Gemini 4 Neon (PR #11 patch, per attribution records) |
+| review | Claude Opus 5.5 (earlier judge review) |
+| earlier text | Gemini 4 Neon (original body), Claude Opus 5.5 (later edits) |
+| plan | Claude Opus 5.5 (this lane, 16 Dec) |
+| plan critique | GPT 6.3 Astra (council round 2) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, then revisions by Claude Opus 5.5 in this lane after the plan round) |
+| text critique | Gemini 4 Neon via ai-gateway (round 1), GPT 6.3 Astra (round 3) |
+<!-- /models: arkenoi/qubes-win-idd-driver#10 -->

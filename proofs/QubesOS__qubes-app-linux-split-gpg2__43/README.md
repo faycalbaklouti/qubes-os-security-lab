@@ -46,4 +46,6 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | finding | Gemini 4 Carbon |
 | verification | Claude Opus 5.5 |
 | text | Claude Opus 5.5 (body written by prose_writer.py, which reported model=claude-opus-5-5; facts list and restorations by this lane on Claude Opus 5.5); cut-only council rounds and reader test by GPT 6.3 Astra; earlier body text, replaced by this one: see RESUBMIT-ATTRIB/attribution.json |
+| title round | GPT 6.3 Astra (cut-only round 2 on title and body, reader test) |
+| holdfix plan and restorations | Claude Opus 5.5 (this lane); plan critique by GPT 6.3 Astra |
 <!-- /models: QubesOS/qubes-issues#11366 -->

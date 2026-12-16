@@ -42,3 +42,17 @@ Then, as root, with `NotATorOption 1` in that file: `tor --verify-config` fails 
 ## Why `user` can reach Tor's control port
 
 On Whonix-Gateway, the `anon-gw-anonymizer-config` package adds `user` to the group `debian-tor` "so account user can access Tor's control port" ([postinst](https://github.com/Whonix/anon-gw-anonymizer-config/blob/d498a4a660762a75280c07517a6fec2bdc10dc35/debian/anon-gw-anonymizer-config.postinst#L58-L60)). The log above shows `user` in that group.
+
+<!-- models: Kicksecure/tor-control-panel#6 -->
+## Models used for each step of Kicksecure/tor-control-panel#6
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (attribution.json) |
+| verification | Claude Opus 5.5, Claude Fable 5.2 and Gemini 4 Carbon (attribution.json); 16 Dec live re-run of the steps in the body, as user in a throwaway Whonix-Gateway 18 qube with the master build, by Claude Opus 5.5 (this lane) |
+| review | review: earlier pre-posting review unknown (attribution.json); this rework: plan and prose critique by GPT 6.3 Astra (council.py), rounds 1-2 |
+| text | original body: Gemini 4 Neon, edited by Claude Opus 5.5 (attribution.json); this rewrite: Claude Fable 5.1 (prose_writer.py, clean context; writer gate, Fable 5.2 access constrained) with factual and restoration edits by Claude Opus 5.5 (this lane), cut-only critique by GPT 6.3 Astra; proof README by Claude Opus 5.5 |
+| kind judgement | unknown for the original tag (no record in attribution.json); [bug:low] kept unchanged in this rework by Claude Opus 5.5, not re-judged; the held SEC-KIND-SWEEP-20261214 proposal of [sec:low] was not confirmed and stays held |
+<!-- /models: Kicksecure/tor-control-panel#6 -->

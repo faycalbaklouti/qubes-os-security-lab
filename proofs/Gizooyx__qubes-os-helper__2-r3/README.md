@@ -87,4 +87,21 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | text | Claude Opus 5.5 through prose_writer.py (MODEL.txt claude-opus-5-5), cut in three cut-only rounds with reader checks by GPT 6.3 Astra; closing sentence, restorations and deletions after each round by Claude Opus 5.5 (this lane) |
 | text revision after prejudge hold | Claude Opus 5.5 (this lane, claude-opus-5-5): moved the cause bullet into prose and restored "or treating it as an option"; one cut-only prose round by GPT 6.3 Astra (clean), cuts taken, "I showed this on Qubes OS 4.3.2" restored by Claude Opus 5.5 |
 | code tests written again 16 dec | Claude Opus 5.5 (this lane RESUBMIT-V3-Gizooyx-qubes-os-helper, aws2 session 01a27cc4, claude-opus-5-5): every changed line of core.py, tabs/salt_formulas.py and tests/test_core.py written with its own edits from main, after the pre-judge's authorship hold; the 15 Dec code of lane RESUBMIT-CODE-Gizooyx-qubes-os-helper (no transcript) is no longer in the tree |
+| title | Claude Opus 5.5 (this lane, claude-opus-5-5): title = fix commit subject plus tag, written as pr-title.txt; plan round and cut-only prose round by GPT 6.3 Astra (both clean, 0 cuts). Replaces the live title written by Gemini 4 Neon (RESUBMIT-ATTRIB). |
 <!-- /models: Gizooyx/qubes-os-helper#2 -->
+
+<!-- models: Gizooyx/qubes-os-helper#1 -->
+## Models used for each step of Gizooyx/qubes-os-helper#1
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Opus 5.5 (L8 live run; RESUBMIT-V3-Gizooyx-qubes-os-helper live run of 16 Dec) |
+| review | Claude Opus 5.5 (CJ-TR2d) |
+| fact sheet hold fix plan and edits after council | Claude Opus 5.5 (this lane): corrected FACTS.md, hold-fix plan, removal of the writer's stray title line and Commitment section, the restored shown-ground sentence, cause permalink and install-the-fix workaround, queue item |
+| text | Claude Fable 5.1 (prose_writer.py clean-context writer; MODEL.txt: claude-fable-5-1), from the corrected FACTS.md and three examples |
+| prose council | GPT 6.3 Astra (openai/gpt-6.3-astra): cut-only prose rounds 1 and 2 on this text, with its cuts kept in the final body, and its reader checks; the title's cut and reader check in round 1 ran on Gemini 4 Neon (ai-gateway), with 0 cuts, so no Gemini text is in the title or body |
+| plan council | GPT 6.3 Astra: hold-fix plan rounds 1-3 (COUNCIL/RESUBMIT-V3-ISSUES-other-1-holdfix); its points corrected FACTS.md |
+<!-- /models: Gizooyx/qubes-os-helper#1 -->

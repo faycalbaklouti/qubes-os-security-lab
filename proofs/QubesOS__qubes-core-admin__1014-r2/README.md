@@ -102,3 +102,20 @@ The two new unit tests fail with the code of `main`, pass on the final tree, and
 - `ci/`: the per-commit runs of 16 Dec. Each folder holds the commit and tree, the exit codes, the test summary or the full log, the failing test IDs, the lint logs and the tool versions.
 
 Written with AI assistance: AI models found the bug, wrote the patch and this page and ran the tests, with no check by hand.
+
+<!-- models: QubesOS/qubes-core-admin#1014 -->
+## Models used for each step of QubesOS/qubes-core-admin#1014
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json names no session for the finding) |
+| verification | Claude Opus 5.5 (live run of 12 Dec on the old commit, lane L1-e2e-dom0; attribution.json); Claude Fable 5.2 (live run of 14 Dec on this tree and unit arms, lane RESUBMIT-CODE-core-admin-w2b); Claude Opus 5.5 (this lane: CI commands on each commit and unit arms, 16 Dec) |
+| code | Claude Opus 5.5 (the two handlers and the audio filter entry, the PR's commit, session 'Opus prep 2 core-admin Adv49 PRs+CI'; attribution.json); Claude Fable 5.2 (the reworded comments, the smaller tests and the fix commit's message, lane RESUBMIT-CODE-core-admin-w2b; the Gemini 4 Neon fallback there only swapped files for test arms); Claude Opus 5.5 (this lane: the split into two commits and the tests commit's message) |
+| review | unknown (no earlier review recorded in attribution.json), GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5 (council RCW2B-1014, rounds 1-4, 14 Dec), GPT 6.3 Astra (this lane: plan rounds 1 and 2 with the kind question, shape round 1 on tree 6481b6cf, prose round 1 on body and title) |
+| text | Claude Fable 5.1 (prose_writer.py in a clean context); cuts by GPT 6.3 Astra; the disclosure sentence by Claude Opus 5.5 (this lane) |
+| kind judgement | sec:low, changed from bug:mid: Claude Opus 5.5 (this lane) from the live result of 14 Dec and the shipped GUI-domain policy; GPT 6.3 Astra chose the same in plan round 2 |
+| proof readme | Claude Opus 5.5 (this lane, written from the raw logs of 14 Dec) |
+| decision facts push item | Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-core-admin#1014 -->

@@ -52,3 +52,20 @@ Each folder in `ci/` holds one run:
 - Three more files hold the output of pylint, mypy and black.
 
 Written with AI assistance: AI models found the bug, wrote the patch and this page and ran the tests, with no check by hand.
+
+<!-- models: QubesOS/qubes-core-admin#1042 -->
+## Models used for each step of QubesOS/qubes-core-admin#1042
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Opus 5.5 and Gemini 4 Neon (lane EXP-11352-F2-FABLE item record) |
+| verification | Gemini 4 Neon, Claude Fable 5.2 and Claude Opus 5.5 (lane EXP-11352-F2-FABLE: live runs of 15 Dec on bare-metal Qubes OS 4.3.2); Claude Opus 5.5 (this lane: CI commands on each commit and unit arms, 16 Dec) |
+| code | Claude Fable 5.2 (the patch, attempt 6 of lane EXP-11352-F2-FABLE) and Claude Opus 5.5 (the docstring, the test fixture, the paused sub-test and the commit message, attempts 7 to 14); no Gemini or GPT model edited the two files; Claude Opus 5.5 (this lane: the split into two commits and the tests commit's message) |
+| review | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 (16 council rounds of lane EXP-11352-F2-FABLE), GPT 6.3 Astra (this lane: plan round 1, shape round 1 on tree 4477a14e, prose round 1 cuts and reader test) |
+| text | Claude Fable 5.1 (prose_writer.py in a clean context); cuts by GPT 6.3 Astra; the disclosure sentence by Claude Opus 5.5 (this lane) |
+| kind judgement | sec:low as tagged; the four grounds checked again by Claude Opus 5.5 in this lane |
+| proof readme | Claude Opus 5.5 (this lane) |
+| decision facts push item | Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-core-admin#1042 -->

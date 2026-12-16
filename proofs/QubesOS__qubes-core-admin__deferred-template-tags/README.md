@@ -116,3 +116,18 @@ Lint and the full suite ran on `main` and on the fix with [ci-run.sh](scripts/ci
 - [scripts/](scripts/): the scripts that produced them. Their host paths were shortened to `$PWD/work`, and the two container images were renamed after what they contain.
 
 Written with AI assistance: AI models found the bug, wrote the patch, the run scripts and this page, and ran the tests in a Qubes OS 4.4.1 development system in a virtual machine and in a container, with no check by hand.
+
+<!-- models: QubesOS/qubes-core-admin#1041 -->
+## Models used for each step of QubesOS/qubes-core-admin#1041
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Fable 5.2, Gemini 4 Neon and Gemini 4 Carbon (lane EXP-U36; transcript /srv/lanes/EXP-U36/out.jsonl: claude-fable-5-2 348, gemini-4-carbon 153, gemini-4-neon 102 assistant messages) |
+| verification | GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon (lane EXP-U36-ver); live end-to-end runs and unit/CI runs by Claude Fable 5.2, and the repeat of section G with the log reading by Claude Opus 5.5 (lane EXP-U36-01-FABLE, NOTES.md); this lane re-checked the unchanged branch (Claude Opus 5.5) |
+| code | Claude Fable 5.2 wrote the patch and tests (lane EXP-U36-01-FABLE, transcripts /srv/lanes/EXP-U36-01-FABLE/attempt-*/out.jsonl); the commit message was revised by Claude Opus 5.5 on the same tree; kept unchanged |
+| review | EXP-U36-01-FABLE council rounds 1-7: GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, Claude Opus 5.5; shape round 5 on tree 38f107f4: ship (GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon), REV-1041-BEN reply council: GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, this lane: plan round 1 by GPT 6.3 Astra (blocking, answered); shape round 1 on tree 38f107f4 by GPT 6.3 Astra (shrink to no core-admin change, answered: no code pushed); prose round 2 cut and reader by GPT 6.3 Astra (clean) |
+| text | PR body by Claude Fable 5.1 through prose_writer.py (clean context), keeping sentences of the earlier body by Claude Opus 5.5 that ben-grande quoted; cuts by GPT 6.3 Astra; FACTS.md, plan, disclosure sentence and the proof README correction by Claude Opus 5.5 (this lane) |
+| kind judgement | [bug:low] by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon (COUNCIL/REV-1041-BEN-kind round 1), proposed by Claude Opus 5.5 |
+<!-- /models: QubesOS/qubes-core-admin#1041 -->

@@ -101,3 +101,16 @@ The qubes were throwaway qubes on a shared test system. In the copies here their
 Models used: finding by a model named in the audit's records for QubesOS/qubes-issues#11318, verification by Claude Opus 5.5 and Claude Fable 5.2, patch by Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-issues#11318 -->
+## Models used for each step of QubesOS/qubes-issues#11318
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon |
+| verification | Kimi K3 (first run); Claude Opus 5.5 and Claude Fable 5.2 (14 Dec live run of the PR, proof page) |
+| review | Claude Opus 5.5 |
+| text | Claude Opus 5.5 (prose_writer.py, writer gate; Fable 5.2 access constrained), two cut-only rounds by GPT 6.3 Astra with GPT 6.3 Astra readers (both clean; round 2 after the [sec:mid] and 'named disposables' change), required-fact restorations and the 'named disposables' change by Claude Opus 5.5 |
+<!-- /models: QubesOS/qubes-issues#11318 -->

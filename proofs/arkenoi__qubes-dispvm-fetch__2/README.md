@@ -19,3 +19,20 @@ PR head tested: `76afb7860b98b67553ed4c795ea07cd170785c23` (base: `1cb87db8c9d99
 ## Scope Not Covered
 
 External public HTTPS remotes were not contacted because the bare-metal test host runs isolated throwaway qubes without WAN access; real HTTP and `git-http-backend` smart-HTTP servers inside throwaway qubes exercised the full `curl`, `git clone`, `tar`, qrexec stream, and dom0 extraction path.
+
+<!-- models: arkenoi/qubes-dispvm-fetch#1 -->
+## Models used for each step of arkenoi/qubes-dispvm-fetch#1
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Opus 5.5 (Qubes OS 4.3.2 dom0 run on the proof page) |
+| fix | Gemini 4 Neon (PR #2 patch, per attribution records) |
+| earlier text | Gemini 4 Neon (original body), Claude Opus 5.5 (later edits) |
+| plan | Claude Opus 5.5 (this lane, 16 Dec) |
+| plan critique | GPT 6.3 Astra (council round 2) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, then revisions by Claude Opus 5.5 in this lane after the plan round) |
+| text critique | GPT 6.3 Astra (round 1 on the body, round 3 on title and body) |
+<!-- /models: arkenoi/qubes-dispvm-fetch#1 -->

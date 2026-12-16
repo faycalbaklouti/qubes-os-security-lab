@@ -16,3 +16,17 @@ The same failure was also seen on a bare-metal Qubes OS 4.3.2 dom0. That record 
 Record: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c84ea573daa4da5c63a3a0e43e673b6e66fe322f/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__101/README.md
 
 Written with AI assistance: AI models ran these steps in the test install and wrote this page, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-issues#11389 -->
+## Models used for each step of QubesOS/qubes-issues#11389
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Opus 5.5 (earlier proof run); steps re-run on 14 Dec by Claude Fable 5.2 (RESUBMIT-ISSUES-qi-5 proof README) |
+| review | earlier pre-posting review unknown (RESUBMIT-ATTRIB); this lane's council: round 1 plan critique by GPT 6.3 Astra, rounds 2 and 3 cut-only edits and reader by GPT 6.3 Astra |
+| text | Claude Opus 5.5 (clean-context writer, prose_writer.py), cut-only edits by GPT 6.3 Astra (council), fact sheet, plan and restorations by Claude Opus 5.5 (this lane) |
+| kind judgement | Claude Opus 5.5 and GPT 6.3 Astra (SEC-KIND-SWEEP-20261214, as that lane is configured; kept bug:low) |
+<!-- /models: QubesOS/qubes-issues#11389 -->

@@ -131,3 +131,17 @@ The main arm and the dom0 main arm are from the first pass. Main didn't change.
 Models used: finding (original PR) Claude Fable 5.2 with Gemini 4 Neon and Gemini 4 Carbon; patch revision, builds, test runs, this page and the PR text Claude Opus 5.5; plan and patch review GPT 6.3 Astra (three rounds).
 
 Written with AI assistance: AI models found the bug, wrote the patch, ran every build and test above and wrote this page, and no step was checked by hand.
+
+<!-- models: QubesOS/qubes-core-vchan-xen#49 -->
+## Models used for each step of QubesOS/qubes-core-vchan-xen#49
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | anthropic/claude-fable-5-2 with google gemini-4-neon and gemini-4-carbon (lane EXP-U49) |
+| code | anthropic/claude-opus-5-5 (this lane, every changed line) |
+| text | anthropic/claude-opus-5-5 (prose_writer.py), cuts by openai/gpt-6.3-astra |
+| review | openai/gpt-6.3-astra plan round 1, patch rounds 2-3 (all blocking, answered), openai/gpt-6.3-astra shape round 4 on tree 4871cd114c07bf424dde0f75be859510c9688324: ship, 0 blocking (answered in round-4/RESPONSES.md) |
+| tests | anthropic/claude-opus-5-5 (bare-metal Qubes OS 4.3.2) |
+<!-- /models: QubesOS/qubes-core-vchan-xen#49 -->

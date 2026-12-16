@@ -62,3 +62,40 @@ A real OpenBSD gateway (a Fedora qube stands in for it; the firewall sees the sa
 ## Files
 
 `out/<case>/`: `run.txt` (rules, kernel hash, probes, capture summary, resolver log, console excerpt), `reload.txt` where a live rule change ran, `netvm-uplink.txt`/`.pcap` (frames from the firewall), `dns-log.txt`, `fw-console.txt`. Traces for the two PR comments: `traces-243.md`, `traces-244.md`. Scripts: `scripts/` (`plan*.txt` lists every case). Builds: `build/`. Harness for the question: `harness/`.
+
+<!-- models: mirage/qubes-mirage-firewall#238 -->
+## Models used for each step of mirage/qubes-mirage-firewall#238
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification of finding | Claude Fable 5.2 and Gemini 4 Carbon (earlier review records) |
+| live test of fix | Claude Opus 5.5 (bare-metal Qubes OS 4.3.2 test of palainp's #243, every step on Opus 5.5, no fallback) |
+| fix | palainp (#243, a person, not an AI model) |
+| earlier text | Gemini 4 Carbon (original body), Claude Opus 5.5 (later edits) |
+| plan | Claude Opus 5.5 (this lane, 16 Dec) |
+| plan critique | GPT 6.3 Astra (council round 3) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, then revisions by Claude Opus 5.5 in this lane after the plan round) |
+| text critique | Gemini 4 Neon via ai-gateway (round 1), GPT 6.3 Astra (round 2); the title has had no prose round yet |
+<!-- /models: mirage/qubes-mirage-firewall#238 -->
+
+<!-- models: mirage/qubes-mirage-firewall#239 -->
+## Models used for each step of mirage/qubes-mirage-firewall#239
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification of finding | Claude Fable 5.2 and Gemini 4 Carbon (earlier review records) |
+| live test of fix | Claude Opus 5.5 (bare-metal Qubes OS 4.3.2 test of palainp's #244, every step on Opus 5.5, no fallback) |
+| point 3 harness | Claude Opus 5.5 (same lane) |
+| fix | palainp (#244, a person); our earlier PR #242 for the same points was closed unmerged, its authoring model is not in the attribution records (unknown) |
+| earlier text | Gemini 4 Carbon (original body), Claude Opus 5.5 (later edits) |
+| plan | Claude Opus 5.5 (this lane, 16 Dec) |
+| plan critique | GPT 6.3 Astra (council round 2) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, then revisions by Claude Opus 5.5 in this lane after the plan round) |
+| text critique | GPT 6.3 Astra (round 1 on the body, round 3 on title and body) |
+<!-- /models: mirage/qubes-mirage-firewall#239 -->

@@ -98,3 +98,21 @@ The line "lines of this fix in internal.py" that `swap.sh` prints counts a phras
 Models used: finding by Claude Opus 5.5, verification of the first form of the commit by Claude Fable 5.2, patch by Claude Fable 5.2 (the first form and its commit message) and Claude Opus 5.5 (the save moved into the resume loop, the fixture commit, the test and one phrase of the commit message), kind and priority review by Gemini 4 Neon, review by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5 (earlier shape rounds) and by GPT 6.3 Astra (this tree's plan, patch and shape rounds), live test of this tree, unit arms and CI by Claude Opus 5.5, the PR text by Claude Fable 5.1, this page by Claude Opus 5.5, cut-only text review and reader test by GPT 6.3 Astra.
 
 Written with AI assistance: AI models found the bug, wrote the patch and this page and ran the tests, with no check by hand.
+
+<!-- models: QubesOS/qubes-core-admin#1036 -->
+## Models used for each step of QubesOS/qubes-core-admin#1036
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Opus 5.5 (lane EXP-U27, all steps) |
+| first head replaced | Claude Fable 5.2 (lane EXP-U27-ver: the first form of the hook, its test and commit message) |
+| patch | Claude Fable 5.2 (the first form and its commit message, 14 Dec); Claude Opus 5.5 (16 Dec: the save moved into the resume loop, the fixture commit, the test, one phrase of the commit message, the split) |
+| live test | Claude Fable 5.2 (first form, 14 Dec, lane EXP-U27-ver); Claude Opus 5.5 (this tree, 16 Dec, this lane) |
+| unit arms ci | Claude Opus 5.5 (16 Dec, per commit) |
+| review | Gemini 4 Neon (kind and priority, lane EXP-U27-PR-GEMINI-REVIEW); 14 Dec shape rounds: GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5; 16 Dec: shape round 1 (shrink), plan round, patch round, shape round 3 (ship): GPT 6.3 Astra |
+| text | Claude Fable 5.1 (prose_writer.py in a clean context; MODEL.txt claude-fable-5-1); cut-only round: GPT 6.3 Astra (cuts and the fresh-reader test, round 1 clean); one fact restored by the author (Claude Opus 5.5), see the round's RESPONSES.md |
+| proof readme | Claude Opus 5.5 (this lane) |
+| decision facts push item | Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-core-admin#1036 -->

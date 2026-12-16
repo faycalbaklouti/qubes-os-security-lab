@@ -25,3 +25,17 @@ The argv lines show that the option reached the browser's command line. The test
 ## Files
 
 Copied byte for byte from the earlier proof folder `proofs/Kicksecure__open-link-confirmation__issue-5` (12 Dec run).
+
+<!-- models: Kicksecure/open-link-confirmation#5 -->
+## Models used for each step of Kicksecure/open-link-confirmation#5
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution.json) |
+| verification | Claude Opus 5.5 (Debian container runs, attribution.json) |
+| review | review: earlier pre-posting review unknown (attribution.json); this rework: plan and prose critique by GPT 6.3 Astra (council.py), rounds 1-3 |
+| text | original body: Gemini 4 Neon, edited by Claude Opus 5.5 (attribution.json); this rewrite: Claude Fable 5.1 (prose_writer.py, clean context; writer gate, Fable 5.2 access constrained) with factual and restoration edits by Claude Opus 5.5 (this lane), cut-only critique by GPT 6.3 Astra; proof README by Claude Opus 5.5 |
+| kind judgement | unknown for the original tag (no record in attribution.json); [bug:low] kept unchanged in this rework by Claude Opus 5.5, not re-judged |
+<!-- /models: Kicksecure/open-link-confirmation#5 -->

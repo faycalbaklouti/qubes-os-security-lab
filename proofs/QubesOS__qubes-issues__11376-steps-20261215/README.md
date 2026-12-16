@@ -39,3 +39,17 @@ The log marks two lines that aren't part of the steps: a setup line that raises 
 - `dns-source.txt`: the DNS servers of `sys-firewall` on the same system.
 
 Written with AI assistance: AI models ran these steps on a Qubes OS 4.3.2 test install and wrote this page, and nobody checked it by hand.
+
+<!-- models: QubesOS/qubes-issues#11376 -->
+## Models used for each step of QubesOS/qubes-issues#11376
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Fable 5.2 and Gemini 4 Carbon (advisory review); Claude Opus 5.5 (live test of the fix PR #711 on bare metal; the 15 Dec run of the issue steps) |
+| review | earlier review unknown; earlier rework council (RESUBMIT-ISSUES-qi-4): GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon; this council: GPT 6.3 Astra (round 1 plan critique; rounds 2 and 3 cut and reader) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, then this lane taking the council cuts); title wording Claude Opus 5.5, shortened by a GPT 6.3 Astra cut |
+| kind judgement | Claude Opus 5.5 (SEC-KIND-XFAM: needs evidence, stays bug) |
+<!-- /models: QubesOS/qubes-issues#11376 -->

@@ -47,5 +47,5 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | finding | unknown |
 | verification | Claude Fable 5.2, Gemini 4 Carbon |
 | review | unknown |
-| text | Claude Opus 5.5 (clean-context writer, prose_writer.py), cut-only edits by GPT 6.3 Astra (council), final restorations by Claude Opus 5.5 (this lane) |
+| text | Claude Opus 5.5 (clean-context writer, prose_writer.py), cut-only edits and reader test by GPT 6.3 Astra (council), restorations and answers to the cuts by Claude Opus 5.5 (this lane) |
 <!-- /models: QubesOS/qubes-issues#11372 -->

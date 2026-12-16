@@ -42,3 +42,17 @@ The commands of the issue ran as the dom0 user, in the order of `steps.txt`. `ru
 - `policy-file-modes.txt`: the modes of the packaged policy files.
 
 Written with AI assistance: AI models ran these steps on a Qubes OS 4.3.2 test install and wrote this page, and nobody checked it by hand.
+
+<!-- models: QubesOS/qubes-issues#11378 -->
+## Models used for each step of QubesOS/qubes-issues#11378
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Opus 5.5 (container and bare-metal runs; live test of the fix PR #262), Claude Fable 5.2 and Gemini 4 Carbon (advisory review); the 14 Dec run of the issue steps: Claude Fable 5.2 and Claude Opus 5.5 (per that run's proof README) |
+| review | earlier review Claude Opus 5.5 (JQ7-QIfix); earlier rework council (RESUBMIT-ISSUES-qi-4): GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon; this council: GPT 6.3 Astra (round 1 plan critique; rounds 2 and 3 cut and reader) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, then this lane taking the council cuts); title wording Claude Opus 5.5, cut by GPT 6.3 Astra |
+| kind judgement | Claude Opus 5.5 (kind left at bug by SEC-KIND-XFAM; DoS under a non-default rule) |
+<!-- /models: QubesOS/qubes-issues#11378 -->

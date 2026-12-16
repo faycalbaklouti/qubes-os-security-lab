@@ -81,3 +81,19 @@ The hook file of the #251 tree has the sha256 prefix `f19ca0b302f455ac`. Stock a
 - KSM was on in the KVM host of the reboot and on the container host. Nothing here depends on timing or memory.
 
 Written with AI assistance: AI models ran these tests and wrote this page, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-core-admin-linux#251 -->
+## Models used for each step of QubesOS/qubes-core-admin-linux#251
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution record: found in the 9-12 Dec expansion passes, no record names the model) |
+| verification | Claude Opus 5.5 (dom0 reboot of 12 Dec, lane L8-e2e-build-boot; attribution record), Claude Fable 5.2 (named in the review field of tracker advisory 32; attribution record), Claude Opus 5.5 (dracut 103 harness of 15 Dec, lane RESUBMIT-CODE-core-admin-linux-w2) and Claude Opus 5.5 (dracut 103 harness of 16 Dec on this tree, this lane) |
+| code | Claude Opus 5.5 (this lane, 16 Dec: the change written again with the edit tool, byte-identical to the PR head tree 5ba87bf2, and the new commit message); the earlier code was by Claude Opus 5.5 in a workstation session whose transcript is not on aws2 |
+| review | Gemini 4 Carbon and Claude Opus 5.5 (10 Dec; attribution record), GPT 6.3 Astra and Gemini 4 Neon (council RCALW2-251, 15 Dec), GPT 6.3 Astra (this lane: plan round 1, patch round 2, shape round 3 ship on tree 5ba87bf2; council RESUBMIT-V3-core-admin-linux-2-PR-251), GPT 6.3 Astra (this lane: cut and reader test, prose round 1, clean; council RESUBMIT-V3-core-admin-linux-2-PR-251-prose) |
+| text | Claude Fable 5.1 (prose_writer.py in a clean context; /srv/prose-writer/RESUBMIT-V3-core-admin-linux-2-PR-251/MODEL.txt), cuts by GPT 6.3 Astra; Claude Opus 5.5 (this lane) restored the scope of one testing sentence and added the disclosure sentence; proof README by Claude Opus 5.5 |
+| kind judgement | [bug:mid], the same tag as QubesOS/qubes-issues#11359 (its original judge is not recorded); checked by Claude Opus 5.5 (this lane, PLAN.md) and GPT 6.3 Astra (plan round 1) |
+| decision, plan, facts, harness run, push steps and item | Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-core-admin-linux#251 -->

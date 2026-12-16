@@ -76,3 +76,21 @@ Both new tests fail on the base with only the tests added. They pass on commit 2
 Models used: finding by users in QubesOS/qubes-issues#6829, the replaced first commit by Claude Opus 5.5, patch by Claude Fable 5.2 with about 14 test lines by Claude Opus 5.5, split into two commits and the tests commit message by Claude Opus 5.5, live test by Claude Opus 5.5 and Claude Fable 5.2, unit arms and CI by Claude Fable 5.2 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Opus 5.5, cut-only text review and reader test by GPT 6.3 Astra.
 
 Written with AI assistance: users reported the bug, and AI models wrote the patch and this page and ran the tests, with no check by hand.
+
+<!-- models: QubesOS/qubes-core-admin#1029 -->
+## Models used for each step of QubesOS/qubes-core-admin#1029
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | users (QubesOS/qubes-issues#6829) |
+| first head replaced | Claude Opus 5.5 (lanes IF10, IF10-6829-REWORK, 13 Dec); nothing of it ships |
+| patch | Claude Fable 5.2 (design, qubes/app.py, the check, fix commit message) with about 14 test lines and the docstring word "Linux" by Claude Opus 5.5, kept by Fable (lane RESUBMIT-CODE-core-admin, 14 Dec) |
+| split and tests message | Claude Opus 5.5 (this lane, 16 Dec) |
+| live test | Claude Opus 5.5 (scripts, first run, which failed on an earlier form of the check) and Claude Fable 5.2 (cause found, second run on the final code, r2 proof README), 14 Dec |
+| unit arms ci | Claude Fable 5.2 (14 Dec); Claude Opus 5.5 (16 Dec, per commit) |
+| review | 14 Dec council: GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, Claude Opus 5.5; 16 Dec shape round: GPT 6.3 Astra |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, claude-opus-5-5); cut-only round: GPT 6.3 Astra (cuts and the fresh-reader test, round 1 clean) |
+| decision facts push item | Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-core-admin#1029 -->

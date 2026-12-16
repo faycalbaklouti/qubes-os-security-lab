@@ -266,3 +266,18 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | text | Claude Opus 5.5 (prose_writer.py writer, plus lane edits by Claude Opus 5.5 after rounds 1, 2 and 3) |
 | plan | Claude Opus 5.5 (PLAN.md); plan critique GPT 6.3 Astra (council round 2) |
 <!-- /models: QubesOS/qubes-issues#11416 -->
+
+<!-- models: QubesOS/qubes-mgmt-salt-dom0-virtual-machines#102 -->
+## Models used for each step of QubesOS/qubes-mgmt-salt-dom0-virtual-machines#102
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Opus 5.5 (lane EXP-U51, 14 Dec: 462 of 462 assistant messages claude-opus-5-5 in /srv/lanes/EXP-U51/out.jsonl). RESUBMIT-ATTRIB/attribution.json (generated 14 Dec 14:51 UTC) predates this PR and has no entry for it, so the steps come from the lanes' transcripts. |
+| verification | Gemini 4 Neon (lane EXP-U51-ver, 14 Dec: 68 of 68 assistant messages gemini/gemini-4-neon); the end-to-end runs before and after the change on Qubes OS 4.3.2 by Claude Fable 5.2 (lane EXP-U51-01-FABLE attempts 1 and 2, 14 Dec); the proof binding re-checked by Claude Opus 5.5 in this lane (16 Dec: the PR head's macro file equals the file installed in the fix runs) |
+| code | Claude Fable 5.2 wrote the patch (both edit calls on qvm/template-gui.jinja, 14 Dec 18:03:50 and 19:05:17 UTC, /srv/lanes/EXP-U51-01-FABLE/attempt-1 and attempt-2 out.jsonl); commit message by Claude Fable 5.2 and Claude Opus 5.5 in the same lane; kept unchanged in this lane (Claude Opus 5.5) |
+| review | COUNCIL/EXP-U51-01-FABLE rounds 1-9 (14-15 Dec): GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5, Claude Fable 5.2; shape round 3 on tree af8ca7f5: ship from GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5, pre-judges POSTJUDGE-20261214-2218-1 and POSTJUDGE-20261215-1350-1 (14-15 Dec): Claude Opus 5.5, COUNCIL/RESUBMIT-V3-mgmt-salt-dom0-virtual-machines-2-PR-102 round 1 (plan, 16 Dec): GPT 6.3 Astra, 3 blocking points answered (2 accepted, 1 rejected with evidence), COUNCIL/RESUBMIT-V3-mgmt-salt-dom0-virtual-machines-2-PR-102 round 2 (removal-only shape round on tree af8ca7f5, 16 Dec): GPT 6.3 Astra, ship, COUNCIL/RESUBMIT-V3-mgmt-salt-dom0-virtual-machines-2-PR-102 round 3 (prose, cut-only with reader test, 16 Dec): cuts and reader by Gemini 4 Neon after GPT 6.3 Astra returned an empty answer; blocking (reader gap 3), caused by council.py pasting the critic's described edits as text; none of the critic's words is in the final text, COUNCIL/RESUBMIT-V3-mgmt-salt-dom0-virtual-machines-2-PR-102 round 4 (prose, cut-only with reader test, 16 Dec, granted by the orchestrator): GPT 6.3 Astra (cuts and reader), clean, 0 open reader points; 8 of 9 cuts taken, 1 undone to keep the "what was shown" ground |
+| text | PR description by Claude Opus 5.5 through prose_writer.py (clean context); fact sheet, plan, round answers and the disclosure sentence by Claude Opus 5.5 in this lane (anthropic route, then the ai-gateway-anthropic route of the same model after a retry); wording cuts from council round 4 by GPT 6.3 Astra taken (removal and shortening only, listed in round-4/RESPONSES.md); no Gemini words in the text |
+| kind judgement | [sec:low] by the finder (Claude Opus 5.5) and the verifier (Gemini 4 Neon) on 14 Dec, agreed by the pre-judge (Claude Opus 5.5, POSTJUDGE-20261214-2218-1) and kept by this lane (Claude Opus 5.5); the same tag as QubesOS/qubes-issues#11416 |
+<!-- /models: QubesOS/qubes-mgmt-salt-dom0-virtual-machines#102 -->

@@ -59,3 +59,18 @@ OK
 - Debian templates.
 
 Written with AI assistance: an AI model wrote this page and ran the repository tests, and the live run of 12 Dec is linked with its own logs.
+
+<!-- models: QubesOS/qubes-core-agent-linux#714 -->
+## Models used for each step of QubesOS/qubes-core-agent-linux#714
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (third-pass finding H12-03 of 1 Dec; the ledger records the hunter lane but not its model) |
+| verification | Kimi K3 (verifier verdict, 1 Dec); unknown (live bare-metal runs of 12 Dec, sessions not named by RESUBMIT-ATTRIB); Claude Opus 5.5 (./run-tests, shellcheck and three test arms, this lane, 16 Dec) |
+| code | Claude Opus 5.5 (this lane: the five lines written again, tree ed6659f6, the same tree as the posted commit 0392af3d, whose author is unknown, and as lane RESUBMIT-CODE-core-agent-linux-w2b's rewrite, transcript /srv/lanes/RESUBMIT-CODE-core-agent-linux-w2b/attempt-2/out.jsonl: Claude Fable 5.2 and Claude Opus 5.5) |
+| review | Claude Opus 5.5 (judge JQ5-B2B, 12 Dec), GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon (shape round RCALW2B-714 round 2, 14 Dec), GPT 6.3 Astra (council plan round 1, shape round 2, prose cut and reader round 3, this lane) |
+| text | Claude Fable 5.1 (prose_writer.py), cut by GPT 6.3 Astra in prose round 3; the disclosure sentence by Claude Opus 5.5 |
+| kind judgement | SEC-KIND-XFAM cross-family kind review (lane on Claude Opus 5.5, critics per COUNCIL/SEC-KIND-XFAM-grounds), verdict confirmed [sec:low] |
+<!-- /models: QubesOS/qubes-core-agent-linux#714 -->

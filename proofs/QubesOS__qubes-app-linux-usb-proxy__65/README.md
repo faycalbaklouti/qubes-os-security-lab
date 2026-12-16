@@ -37,3 +37,18 @@ The same holds when the device was attached before a `qubesd` restart (case B in
 - Only one backend qube and one USB device; no GUI (devices widget) detach was clicked. The widget uses the same admin API call as `qvm-usb detach`.
 - The PR's unit tests (`TC_30_USBProxy_core3`) were not rerun here; their earlier output is in `proofs/QubesOS__qubes-issues__11379/`.
 - All throwaway qubes and files were removed afterwards.
+
+<!-- models: QubesOS/qubes-app-linux-usb-proxy#65 and QubesOS/qubes-issues#11379 -->
+## Models used for each step of QubesOS/qubes-app-linux-usb-proxy#65 and QubesOS/qubes-issues#11379
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB: no record ties the finding to a session) |
+| verification | original: Claude Opus 5.5 (B2B, L4-e2e-net), Claude Fable 5.2 and Gemini 4 Carbon (advisory review field); withdrawal evidence: Claude Opus 5.5 (RESUBMIT-CODE-app-linux-usb-proxy-w2 and this lane) |
+| code | none ships; the withdrawn patch a6c13960 was written by Gemini 4 Carbon (RESUBMIT-ATTRIB DEEP-ATTRIB) |
+| review | original: Claude Opus 5.5 (JQ5-B2B), earlier plan council RESUBMIT-CODE-usb-proxy-w2-PR65: GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, this lane's plan council: GPT 6.3 Astra (rounds 1-2), reply rounds of both comments: GPT 6.3 Astra |
+| text | Claude Fable 5.1 (prose_writer.py, both comments); fact sheets and disclosure line by Claude Opus 5.5 |
+| kind judgement | unchanged [bug:mid] (original judgement unknown); no re-judge for a withdrawal |
+<!-- /models: QubesOS/qubes-app-linux-usb-proxy#65 and QubesOS/qubes-issues#11379 -->

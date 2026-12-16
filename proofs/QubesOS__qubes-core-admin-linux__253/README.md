@@ -19,3 +19,19 @@ PR head tested: `6b501059a2687d66108091469b658ff1cdeec568` (base: `f2120f69f8fa9
 ## Scope Not Covered
 
 A full dom0 initramfs rebuild + reboot with `xen_gntalloc` unloaded/reloaded from initramfs was not required because `xen_gntalloc` is already loaded in running Qubes 4.3.2 dom0 and both the `50-qubes-xen-gntalloc.rules` udev `add` path and `modprobe -c` merge order were verified live.
+
+<!-- models: QubesOS/qubes-core-admin-linux#253 -->
+## Models used for each step of QubesOS/qubes-core-admin-linux#253
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution record) |
+| verification | Claude Opus 5.5 (12 Dec, lane L8-e2e-build-boot; attribution record) |
+| code | Gemini 4 Carbon wrote 66 of the 103 distinct added lines of 6b501059 (attribution record); not kept, nothing is pushed |
+| review | Claude Fable 5.2 and Gemini 4 Carbon (11 Dec; attribution record), GPT 6.3 Astra and Gemini 4 Neon (council RCALW2-253, 15 Dec: both chose withdrawal), GPT 6.3 Astra (this lane: plan round 1, chose withdrawal; reply round 2, cut and reader test, clean; council RESUBMIT-V3-core-admin-linux-2-PR-253) |
+| text | closing comment by Claude Fable 5.1 (prose_writer.py --kind reply in a clean context; /srv/prose-writer/RESUBMIT-V3-core-admin-linux-2-PR-253/MODEL.txt), cuts by GPT 6.3 Astra, disclosure by Claude Opus 5.5 |
+| kind judgement | [bug:mid] stays on the title; availability only, no security claim (Claude Opus 5.5, this lane; GPT 6.3 Astra agreed in plan round 1) |
+| decision | Claude Opus 5.5 (lane RESUBMIT-CODE-core-admin-linux-w2 on 15 Dec, confirmed in this lane on 16 Dec) |
+<!-- /models: QubesOS/qubes-core-admin-linux#253 -->

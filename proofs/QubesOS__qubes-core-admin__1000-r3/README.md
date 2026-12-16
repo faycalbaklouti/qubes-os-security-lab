@@ -73,3 +73,22 @@ The new test fails on the base with only the test added. It passes on commit 2 a
 Models used: finding by a model the records don't name, the replaced first commit by a model the records don't name, patch by Claude Fable 5.2, split into two commits and the tests commit message by Claude Opus 5.5, live test by Claude Opus 5.5 and Claude Fable 5.2, unit arms and CI by Claude Fable 5.2 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, kind and priority by a judge on Claude Opus 5.5, the PR text by Claude Fable 5.1, this page by Claude Opus 5.5, cut-only text review and reader test by GPT 6.3 Astra.
 
 Written with AI assistance: AI models found the bug, wrote the patch and this page and ran the tests, with no check by hand.
+
+<!-- models: QubesOS/qubes-core-admin#1000 -->
+## Models used for each step of QubesOS/qubes-core-admin#1000
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | not named in the records for this PR (issue QubesOS/qubes-issues#11318 comes from the audit) |
+| first head replaced | not named in the records; nothing of it ships |
+| patch | Claude Fable 5.2 (code, test, fix commit message; lane RESUBMIT-CODE-core-admin, 14 Dec) |
+| split and tests message | Claude Opus 5.5 (this lane, 16 Dec) |
+| live test | Claude Opus 5.5 (first run scripts and execution) and Claude Fable 5.2 (second run, log reading, r2 proof README), 14 Dec |
+| unit arms ci | Claude Fable 5.2 (14 Dec, same tree); Claude Opus 5.5 (16 Dec, per commit) |
+| review | 14 Dec council: GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5, Gemini 4 Carbon (round 1); 16 Dec shape round: GPT 6.3 Astra |
+| text | Claude Fable 5.1 (prose_writer.py in a clean context, after the priority verdict; MODEL.txt claude-fable-5-1); cut-only round 2: GPT 6.3 Astra (cuts and the fresh-reader test, clean). The round-1 text by Claude Opus 5.5 was replaced. |
+| decision facts push item | Claude Opus 5.5 (this lane) |
+| kind priority | skeptical priority judge on Claude Opus 5.5 (PRIORITY-11318/VERDICT.md, 16 Dec): [sec:mid] |
+<!-- /models: QubesOS/qubes-core-admin#1000 -->

@@ -92,3 +92,18 @@ The backups were made on a test host that other tests share, where the qube had 
 - `patch/`: the change.
 
 Written with AI assistance: AI models did every step on this page, and no one checked the results by hand.
+
+<!-- models: QubesOS/qubes-doc#1788 -->
+## Models used for each step of QubesOS/qubes-doc#1788
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Opus 5.5 (lane EXP-U28, session st_01a27016, 13-14 Dec, one model on the anthropic and ai-gateway-anthropic routes; RESUBMIT-ATTRIB/attribution.json, entry QubesOS/qubes-doc#1788, step finding) |
+| verification | Claude Fable 5.2 (lane EXP-U28-ver, session st_01a27308, every assistant message claude-fable-5-2; attribution.json step verification); the restore runs on the proof page, with backups made on bare-metal Qubes OS 4.3.2 and restored in a Debian 13 container, on 14 Dec: Claude Fable 5.2 (lane RESUBMIT-CODE-doc, /srv/lanes/RESUBMIT-CODE-doc/out.jsonl on aws2, 279 of 279 assistant records claude-fable-5-2); before the first post the Claude Opus 5.5 judge JQ-EXP-U28-DOC also ran restores on other backups (JUDGE-QUEUE/done/EXP-U28-qubes-doc-emergency-restore-verify-first.md) |
+| code | Claude Fable 5.2 (lane RESUBMIT-CODE-doc, 14 Dec): commit 8fd757e1 and its message, signed and pushed as 714f8ec8 with the same tree 3f3e1257; the page edits typed in its own checkout from main (out.jsonl records 31197, 57926, 97359, 105147). The first head's verification loop, written by Gemini 4 Neon in its review and committed by the Claude Opus 5.5 judge, is not in it. Kept unchanged by this lane. |
+| review | Gemini 4 Neon: review of the first head (lane EXP-U28-DOC-GEMINI-REVIEW, 14 Dec, 23 of 23 messages gemini-4-neon); the verification loop it wrote is not in the current commit, Claude Opus 5.5: judge session JQ-EXP-U28-DOC, which opened the PR (14 Dec), GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5: council RESUBMIT-doc-1788 rounds 1 to 3 (plan, patch, shape with ship on tree 3f3e1257, 14 Dec), GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5: council RESUBMIT-PROSE-doc-1788 rounds 1 to 4 on the previous description (15 Dec), which this one replaces, GPT 6.3 Astra: this lane's plan round 1, removal-only shape round 1 (ship, 0 blocking points) and cut-only prose rounds 1 and 2 with reader test (16 Dec; actual model gpt-6.3-astra in every round) |
+| text | Claude Opus 5.5: the description, written by prose_writer.py in a clean context (16 Dec, third attempt kept, MODEL.txt claude-opus-5-5) and cut by the prose rounds, with 'who can modify' restored by this lane; fact sheet, plan, decision, the disclosure sentence and the two changed lines of the proof README by Claude Opus 5.5 in this lane (/srv/lanes/RESUBMIT-V3-doc/out.jsonl, every assistant record claude-opus-5-5 on the anthropic and ai-gateway-anthropic routes); the rest of the proof README by Claude Fable 5.2 (lane RESUBMIT-CODE-doc, 14 Dec). The earlier descriptions, by Claude Fable 5.2 and Claude Opus 5.5, are replaced completely. |
+| kind judgement | sec:low by Claude Fable 5.2 (lane EXP-U28-ver, SUMMARY.md 'Kind and priority'), confirmed by Gemini 4 Neon (lane EXP-U28-DOC-GEMINI-REVIEW, VERDICT.md 'confirmed [sec:low]'); kept by Claude Opus 5.5 in this lane and by GPT 6.3 Astra in plan round 1 (16 Dec) |
+<!-- /models: QubesOS/qubes-doc#1788 -->

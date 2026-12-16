@@ -33,3 +33,17 @@ The file `tar-delete.txt` shows why step 3 uses a script. A Qubes backup is a se
 - `tar-delete.txt`: the `tar --delete` check, run separately with GNU tar on a Linux host.
 
 Written with AI assistance: AI models ran these steps on a Qubes OS 4.3.2 test install and wrote this page, and nobody checked it by hand.
+
+<!-- models: QubesOS/qubes-issues#11383 -->
+## Models used for each step of QubesOS/qubes-issues#11383
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Opus 5.5 (bare-metal run of the fix PR #545 port); the 14 Dec run of the issue steps: Claude Fable 5.2; tar --delete check (16 Dec): Claude Opus 5.5 |
+| review | earlier review unknown; earlier rework council (RESUBMIT-ISSUES-qi-5): GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5, Claude Fable 5.2; this council: GPT 6.3 Astra (round 1 plan critique; rounds 2 cut and reader) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, then this lane taking the council cuts); title unchanged (Claude Opus 5.5, SPLIT2) |
+| kind judgement | Claude Opus 5.5 (SEC-KIND-XFAM spot-check: stays bug, availability of backup data) |
+<!-- /models: QubesOS/qubes-issues#11383 -->

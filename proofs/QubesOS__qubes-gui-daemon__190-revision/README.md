@@ -101,3 +101,19 @@ No step was checked by hand.
 Models used: finding by an earlier AI audit session whose model is not recorded, the PR's first version (code by an unrecorded model, text by Gemini 4 Carbon) replaced by this revision, code and commit message of the revision by Claude Opus 5.5 (chosen and tested on 15 Dec, commit and message redone on 16 Dec), verification by Claude Opus 5.5 (the bare-metal record of 12 Dec and the runs of 15 and 16 Dec), reviews by GPT 6.3 Astra (plan, patch and shape rounds of 16 Dec), text of this page by Claude Opus 5.5, PR description by Claude Opus 5.5 in a clean writer context with cuts by GPT 6.3 Astra (three cut-only rounds, the last on the second draft).
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-gui-daemon#190 -->
+## Models used for each step of QubesOS/qubes-gui-daemon#190
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | an earlier AI audit session; the attribution record has no entry, so its model is not recorded |
+| patch and commit message | Claude Opus 5.5 (option chosen and lab-tested on 15 Dec in lane RESUBMIT-CODE-gui-daemon-w2a; commit recreated and message rewritten on 16 Dec in this lane) |
+| verification | Claude Opus 5.5 (bare-metal record of 12 Dec in lane L2-e2e-gui, runs of 15 Dec, end-to-end run t190v3e.sh of 16 Dec in this lane) |
+| review | GPT 6.3 Astra (plan, patch and shape rounds, 16 Dec) |
+| text | Claude Opus 5.5 (prose_writer.py, clean context, two drafts), cuts and reader tests by GPT 6.3 Astra (three rounds), one reader-skimmed sentence deleted and the disclosure sentence added by Claude Opus 5.5 (this lane) |
+| decision facts push item proof readme | Claude Opus 5.5 (this lane) |
+| earlier pr version | code by an unrecorded model, original title and body by Gemini 4 Carbon (attribution record); both replaced |
+<!-- /models: QubesOS/qubes-gui-daemon#190 -->

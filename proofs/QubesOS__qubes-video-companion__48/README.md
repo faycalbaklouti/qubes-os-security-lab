@@ -30,3 +30,18 @@ Bare-metal Qubes OS 4.3.2, dom0 kernel `6.18.64-1.qubes.fc41`, qube kernel the s
 ## Not covered
 
 A physical webcam; `dev-video0` itself is unchanged by the PR and works (regression).
+
+<!-- models: QubesOS/qubes-video-companion#48 -->
+## Models used for each step of QubesOS/qubes-video-companion#48
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (11 Dec; RESUBMIT-ATTRIB/attribution.json, DEEP-ATTRIB) |
+| verification | Claude Opus 5.5 (12 Dec bare-metal end-to-end run, lane L2-e2e-gui; attribution.json) |
+| code | Claude Opus 5.5 (16 Dec, this lane; the line rewritten from main because the original commit was Gemini 4 Neon's per DEEP-ATTRIB; same tree); commit message by Claude Opus 5.5 |
+| review | earlier: Claude Opus 5.5 (JQ4-L2b body review, 12 Dec; attribution.json), this lane: GPT 6.3 Astra (council round 1 plan, round 2 patch, round 3 shape: ship on tree 2f7bda2e; prose round 1 cuts and reader) |
+| text | earlier: Gemini 4 Neon (original body) and Claude Opus 5.5 (12 Dec edit) per attribution.json; this body: Claude Fable 5.1 (prose_writer.py, MODEL.txt claude-fable-5-1), arranged (folds split, Fixes line moved, disclosure added) and one fact restored after cuts by Claude Opus 5.5, cuts by GPT 6.3 Astra |
+| kind judgement | [bug:low] unchanged; original tag unknown per attribution.json; confirmed by Claude Opus 5.5 in this lane and agreed by the GPT 6.3 Astra critic (round 1 and 2) |
+<!-- /models: QubesOS/qubes-video-companion#48 -->

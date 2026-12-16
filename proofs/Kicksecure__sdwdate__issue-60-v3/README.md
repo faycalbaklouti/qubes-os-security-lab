@@ -29,3 +29,17 @@ Not tested: what sdwdate does at the next boot of sys-whonix with a stored minim
 ## Files
 
 Copied byte for byte from `proofs/Kicksecure__sdwdate__persisted-fast-grace` (12 Dec run).
+
+<!-- models: Kicksecure/sdwdate#60 -->
+## Models used for each step of Kicksecure/sdwdate#60
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (attribution.json) |
+| verification | Gemini 4 Neon and Claude Opus 5.5 (harness and live read-only check, attribution.json); 16 Dec re-check of the release that carries the grace (git tags) by Claude Opus 5.5 (this lane) |
+| review | review: earlier pre-posting review unknown (attribution.json); this rework: plan and prose critique by GPT 6.3 Astra (council.py), rounds 1-2 |
+| text | original body: Claude Opus 5.5 (attribution.json); this rewrite: Claude Fable 5.1 (prose_writer.py, clean context; writer gate, Fable 5.2 access constrained) with factual and restoration edits by Claude Opus 5.5 (this lane), cut-only critique by GPT 6.3 Astra; proof README by Claude Opus 5.5 |
+| kind judgement | unknown for the original tag (no record in attribution.json); [bug:low] kept unchanged in this rework by Claude Opus 5.5, not re-judged |
+<!-- /models: Kicksecure/sdwdate#60 -->

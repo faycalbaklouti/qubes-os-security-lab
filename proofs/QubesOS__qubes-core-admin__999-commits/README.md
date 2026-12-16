@@ -79,3 +79,20 @@ Each folder in `ci/` holds one run:
 - Three more files hold the output of pylint, mypy and black.
 
 Written with AI assistance: AI models found the bug, wrote the patch and this page and ran the tests, with no check by hand.
+
+<!-- models: QubesOS/qubes-core-admin#999 -->
+## Models used for each step of QubesOS/qubes-core-admin#999
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (audit session 'Audit h05a core-admin firewall & Admin API'; RESUBMIT-ATTRIB/attribution.json, DEEP-ATTRIB) |
+| verification | Kimi K3 and Claude Opus 5.5 (earlier verification, attribution.json); Claude Fable 5.2 (live run on bare-metal Qubes OS 4.3.2, lane REV-999-DEDUP, 14 Dec; its logs packaged afterwards by Gemini 4 Neon with Fable's scripts); Claude Opus 5.5 (this lane: CI commands on each commit and the unit arms, 16 Dec) |
+| code | Claude Fable 5.2 (the fix and the four new tests, lane REV-999-DEDUP attempts 2 and 3, from a draft by Claude Opus 5.5 in attempt 1); Claude Opus 5.5 (this lane: the three changed lines of test_006_auto_expire_rules written again in this session, whose earlier revision's model is not recorded, the first commit with its message, the split into three commits and the third commit's message) |
+| review | Claude Opus 5.5 (earlier reviews JQ22-L4 and SEC-GROUNDS-20261214; attribution.json), GPT 6.3 Astra, Claude Opus 5.5 and Gemini 4 Neon (shape rounds 1 to 3 of REV-999-SHAPE, 14 Dec), GPT 6.3 Astra (this lane: plan round 1, shape round 1 on tree 66e8a93b, prose round 1 cuts and reader test) |
+| text | Claude Fable 5.1 (prose_writer.py in a clean context, two drafts); cuts by GPT 6.3 Astra; the disclosure sentence by Claude Opus 5.5 (this lane) |
+| kind judgement | sec:mid as tagged; the four grounds checked again by Claude Opus 5.5 in this lane, no new evidence |
+| proof readme | Claude Opus 5.5 (this lane) |
+| decision facts push item | Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-core-admin#999 -->

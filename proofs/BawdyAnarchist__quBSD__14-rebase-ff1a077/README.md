@@ -67,4 +67,7 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | verification | Claude Opus 5.5 (TR-issues, QUBSD-14) |
 | review | Claude Opus 5.5 (JQ10); priority re-judge Claude Opus 5.5 (PRIORITY-REJUDGE-20261215) |
 | text | Claude Opus 5.5 (prose_writer.py, this lane) |
+| prose council | GPT 6.3 Astra (openai/gpt-6.3-astra, actual gpt-6.3-astra): cut-only prose rounds 1 and 2 on this text; its cuts are in the final body, and its reader check passed in both rounds |
+| fact sheet plan and edits after council | Claude Opus 5.5 (this lane): FACTS.md, PLAN.md, the restored facts after the cut rounds, the queue item and this hold fix |
+| hold fix plan review | GPT 6.3 Astra: plan council rounds 1-3 on the hold fixes (COUNCIL/RESUBMIT-V3-ISSUES-other-1-holdfix); no change to this text came from it |
 <!-- /models: BawdyAnarchist/quBSD#13 -->

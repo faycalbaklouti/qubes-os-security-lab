@@ -94,3 +94,18 @@ No step was checked by hand.
 Models used: finding by an earlier AI audit session whose model is not recorded, patch by Claude Opus 5.5 (the record path) and Claude Fable 5.2 (the playback flag, the comments, the commit message), verification by Claude Opus 5.5 and Claude Fable 5.2 (the lab runs of 14 Dec) and Claude Opus 5.5 (build, black and microphone tests again on 16 Dec), review by GPT 6.3 Astra, Gemini 4 Neon and Claude Fable 5.2 (plan, patch and shape rounds of 14 Dec) and GPT 6.3 Astra (shape round on the submitted tree, 16 Dec), text of this page by Claude Fable 5.2 with additions by Claude Opus 5.5, PR description by Claude Opus 5.5 with cuts by GPT 6.3 Astra.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-gui-daemon#198 -->
+## Models used for each step of QubesOS/qubes-gui-daemon#198
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | an earlier AI audit session; the attribution record has no entry, so its model is not recorded |
+| patch and commit message | Claude Opus 5.5 (record path) and Claude Fable 5.2 (playback flag, comments, commit message), lane RESUBMIT-CODE-gui-daemon, 14 Dec |
+| verification | lab runs by Claude Opus 5.5 and Claude Fable 5.2 (14 Dec, bare metal); build, black and microphone tests again by Claude Opus 5.5 (16 Dec, this lane) |
+| review | GPT 6.3 Astra, Gemini 4 Neon, Claude Fable 5.2 (14 Dec council); GPT 6.3 Astra (16 Dec shape round) |
+| text | Claude Opus 5.5 (prose_writer.py, clean context), cuts and reader test by GPT 6.3 Astra, two restored security grounds and the disclosure sentence by Claude Opus 5.5 (this lane) |
+| decision facts push item proof readme update | Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-gui-daemon#198 -->

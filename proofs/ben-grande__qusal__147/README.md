@@ -42,3 +42,21 @@ stands in for `sys-wireguard`) and `e2e-tr2d-cli` (its client). Both were remove
 
 - `run.sh`: the driver. `run.log`: verbatim output of the run (2026-12-12 12:16-12:18 UTC).
 - An independent run of the same fix, including the audiovm policy part, is in `../ben-grande__qusal__148/`.
+
+<!-- models: ben-grande/qusal#147 -->
+## Models used for each step of ben-grande/qusal#147
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Opus 5.5 (bare-metal run of items 1 and 3); Claude Fable 5.2 and Gemini 4 Carbon (earlier review records) |
+| fix | Claude Opus 5.5 and Gemini 4 Carbon (PR #148 patch, per attribution records) |
+| review | Claude Opus 5.5 (earlier judge review) |
+| earlier text | Gemini 4 Neon and Claude Opus 5.5 |
+| plan | Claude Opus 5.5 (this lane, 16 Dec) |
+| plan critique | GPT 6.3 Astra (council round 2) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, then revisions by Claude Opus 5.5 in this lane after the plan round) |
+| text critique | GPT 6.3 Astra (round 1 on the body, round 3 on title and body) |
+<!-- /models: ben-grande/qusal#147 -->

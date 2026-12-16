@@ -27,3 +27,17 @@ The four commands that ran on master give `sudo: a password is required` (exit 1
 ## Files
 
 Copied byte for byte from `proofs/Kicksecure__systemcheck__8/logs/` (13 Dec run). The README in that folder says all five removed commands returned exit 0 on the base build; the table above gives the exact results from the log.
+
+<!-- models: Kicksecure/systemcheck#7 -->
+## Models used for each step of Kicksecure/systemcheck#7
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (attribution.json) |
+| verification | Claude Opus 5.5, Claude Fable 5.2 and Gemini 4 Carbon (attribution.json; includes the Qubes-Whonix 18 run in the PR #8 proof) |
+| review | review: earlier pre-posting review unknown (attribution.json); this rework: plan and prose critique by GPT 6.3 Astra (council.py), rounds 1-2 |
+| text | original body: Gemini 4 Neon, edited by Claude Opus 5.5 (attribution.json); this rewrite: Claude Fable 5.1 (prose_writer.py, clean context; writer gate, Fable 5.2 access constrained) with factual and restoration edits by Claude Opus 5.5 (this lane), cut-only critique by GPT 6.3 Astra; proof README by Claude Opus 5.5 |
+| kind judgement | unknown for the original tag (no record in attribution.json); [bug:low] kept unchanged in this rework by Claude Opus 5.5, not re-judged |
+<!-- /models: Kicksecure/systemcheck#7 -->

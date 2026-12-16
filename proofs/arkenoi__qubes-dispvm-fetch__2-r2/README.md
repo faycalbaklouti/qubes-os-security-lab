@@ -83,3 +83,18 @@ The test machine is shared, so the qubes had unique names there. Every file here
 The proof of the PR's first version, head `76afb78` of 12 Dec, is in `proofs/arkenoi__qubes-dispvm-fetch__2/`.
 
 Written with AI assistance: AI models ran every test on this page and wrote it, without a manual re-run.
+
+<!-- models: arkenoi/qubes-dispvm-fetch#2 -->
+## Models used for each step of arkenoi/qubes-dispvm-fetch#2
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json: found in the 9-12 Dec expansion passes; no record ties it to a session) |
+| verification | this revision: Claude Opus 5.5 (this lane: suite in four arms on aws2, end-to-end runs on bare-metal Qubes OS 4.3.2); the first head's 12 Dec run: Claude Opus 5.5 (L8-e2e-build-boot, per attribution.json) |
+| code | this revision (fix, tests, README lines, commit messages): Claude Opus 5.5, written again in this lane (transcript out.jsonl: 108+ assistant messages, all claude-opus-5-5 on the anthropic and ai-gateway-anthropic routes, none Gemini or GPT); it replaces the first head 76afb78, which Gemini 4 Neon wrote (attribution.json, DEEP-ATTRIB) |
+| review | earlier reviews: unknown (attribution.json: none recorded before posting), council RESUBMIT-V3-arkenoi-qubes-dispvm-fetch-PR-2 round 1 plan, rounds 2 and 3 patch: GPT 6.3 Astra (actual gpt-6.3-astra), council RESUBMIT-V3-arkenoi-qubes-dispvm-fetch-PR-2-shape round 1 shape on the final tree, ship: GPT 6.3 Astra (actual gpt-6.3-astra), council RESUBMIT-V3-arkenoi-qubes-dispvm-fetch-PR-2-body round 1, cut-only with reader test, clean: GPT 6.3 Astra on the body; Gemini 4 Neon on the title (GPT 6.3 Astra returned an empty answer for it) |
+| text | PR body: Claude Fable 5.1 (prose_writer.py in a clean context, MODEL.txt claude-fable-5-1) from FACTS.md, the two-commit patch and three commit messages of the maintainer; three factual corrections and the disclosure sentence by Claude Opus 5.5 (this lane); cuts and reader test by GPT 6.3 Astra. Earlier body, now replaced: Gemini 4 Carbon and Gemini 4 Neon (attribution.json) |
+| kind judgement | [sec:low]: SEC-KIND-SWEEP-20261214 (transcript: GPT 6.3 Astra 24 and Gemini 4 Neon 43 assistant messages), confirmed by the cross-family check SEC-KIND-XFAM (Claude Opus 5.5, 172 messages); unchanged here |
+<!-- /models: arkenoi/qubes-dispvm-fetch#2 -->
