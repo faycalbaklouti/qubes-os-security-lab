@@ -1,0 +1,49 @@
+=== dm 04u (fixall): probe in sys-usb's stub domain, target sys-usb, device 00:11.0 ===
+L0 boot_id=b09c74d7-8e85-44e6-8f77-eae7f8c6831a ksm_run=1 utc=2026-12-15T14:32:00Z
+dom0_boot_id=c61a0248-e9fb-4ad4-aaa9-bdd25c8ab217
+5cc46915c9390558f34f983ac863d13b1c794798def08ea158d0093b0e2e7742  /boot/xen-4.19.6.gz
+dab3498ea7ccb42ab00c417e66c764035d1e4aabb27e9d4e7c7fef79870104a7  /usr/libexec/xen/boot/qemu-stubdom-linux-rootfs
+xen_commandline        : placeholder console=vga,com1 com1=115200,8n1 noreboot dom0_mem=min:1024M dom0_mem=max:4096M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096
+Name                                        ID   Mem VCPUs	State	Time(s)
+Domain-0                                     0  4080     8     r-----     167.8
+sys-net                                      3   984     2     -b----      93.1
+sys-net-dm                                   4   144     1     -b----       5.1
+sys-firewall                                 5  3984     2     -b----     101.6
+sys-whonix                                   6   500     2     -b----     103.5
+sys-usb                                      7   284     2     -b----      67.0
+sys-usb-dm                                   8   144     1     -b----       4.0
+dom0:00_11.0  PCI_USB: NEC Corporation uPD720200 USB 3.0 Host Controller                                 sys-usb (attached)
+	Interrupt: pin A routed to IRQ 21
+	Capabilities: [90] MSI-X: Enable- Count=16 Masked-
+	Capabilities: [70] MSI: Enable- Count=2/16 Maskable- 64bit+
+target sys-usb = d7, its device model = d8
+--- probe check: an unmap of a pirq that does not exist ---
+stub domain d8: unmap pirq=9999 rc=-22
+--- 04: the xHCI's INTx line is GSI 21, in sys-usb at 0000:00:06.0 (slot 6); who has the line bound ---
+(XEN)    IRQ:  21 vec:aa IO-APIC-level   status=030 aff:{2}/{2} in-flight=0 d0: 21(---),d7: 21(-M-)
+--- 04: the device's decode bits are cleared (written by sys-usb through its device model, which could write the same value itself); pciback then drops its shared handler ---
+/bin/bash: line 1: echo: write error: No such device
+	Control: I/O+ Mem+ BusMaster- SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR+ FastB2B- DisINTx-
+(XEN)    IRQ:  21 vec:aa IO-APIC-level   status=030 aff:{2}/{2} in-flight=0 d0: 21(---),d7: 21(-M-)
+--- 04: the stub domain removes sys-usb's INTx binding of that pirq ---
+stub domain d8: unbindpci pirq=21 bus=0 device=6 intx=0 rc=0
+(XEN)    IRQ:  21 vec:aa IO-APIC-level   status=030 aff:{2}/{2} in-flight=0 d0: 21(---)
+--- 04: XEN_DOMCTL_bind_pt_irq PT_IRQ_TYPE_MSI, unmasked, on sys-usb's pirq 21 (libxl maps the GSI of an assigned device as the pirq of the same number) ---
+stub domain d8: bindmsi pirq=21 gflags=0x10000 gtable=0 rc=-22
+=== Xen console since the call ===
+(XEN) pt_irq_create_bind failed (-22) for d7
+=== afterwards: host, sys-net and its stub domain still run ===
+Name                                        ID   Mem VCPUs	State	Time(s)
+Domain-0                                     0  4080     8     r-----     181.9
+sys-net                                      3   984     2     -b----      95.4
+sys-net-dm                                   4   144     1     -b----       5.3
+sys-firewall                                 5  3984     2     -b----     104.2
+sys-whonix                                   6   500     2     -b----     106.1
+sys-usb                                      7   284     2     -b----      70.5
+sys-usb-dm                                   8   144     1     -b----       4.4
+ 14:32:31 up 3 min,  0 users,  load average: 0.12, 0.33, 0.17
+lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP> 
+eth0             UP             52:54:00:12:34:56 <BROADCAST,MULTICAST,UP,LOWER_UP> 
+eth1             UP             52:54:00:12:34:57 <BROADCAST,MULTICAST,UP,LOWER_UP> 
+vif5.0           UP             fe:ff:ff:ff:ff:ff <BROADCAST,MULTICAST,UP,LOWER_UP> 
+VERDICT: NO_CRASH

@@ -1,0 +1,86 @@
+nested-kvm-host host=nested-kvm-host boot_id=b09c74d7-8e85-44e6-8f77-eae7f8c6831a ksm_run=1 build=stock-rel xen.gz sha256=bb132c07281e3084 test=C6b_C10_F1_v2
+[c10v2-stock-rel] Booted stock-rel cleanly on port 23943 (t=10s)
+dom0_boot_id=4846fad4-786f-4cc1-9bcc-27f6d8ad5475
+virt_caps              : pv hvm hvm_directio pv_directio hap iommu_hap_pt_share gnttab-v1
+xen_extra              : .6
+xen_version            : 4.19.6
+00:04.0 BAR3=0xfebd0000
+=== PART 1: C6b (gtable=0 unbind drops live msixtbl_entry refcnt to 0) ===
+Parsing config from /tmp/c10a.cfg
+c10a domid=1
+C10_GUEST_READY gtable=0xf10c0000 initial_vctrl=0x0
+Parsing config from /tmp/dm.cfg
+dm domid=2
+set_target(d2 -> d1) rc=0
+--- Xen Test Framework ---
+Environment: PV 64bit (Long mode 4 levels)
+audit-pass device-model MSI/MSI-X/IOMMU verification probe
+mode=62 target=d1
+C6b: map_pirq(MSI-X entry 1) rc=0 pirq=54 loops=5
+C6b: iter=0 bind(gtable=0)=0 unbind=0
+C6b: iter=1 bind(gtable=0)=0 unbind=0
+C6b: iter=2 bind(gtable=0)=0 unbind=0
+C6b: iter=3 bind(gtable=0)=0 unbind=0
+C6b: iter=4 bind(gtable=0)=0 unbind=0
+C6b_DONE brc=0 urc=0
+C6b probe finished
+Test result: SUCCESS
+--- C6b MSI state BEFORE guest writes mask=1 ---
+(XEN)  MSI-X   38 vec=a9  fixed  edge   assert phys    cpu dest=00000000 mask=1/  /0
+(XEN)  MSI-X   39 vec=b1  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)  MSI-X   40 vec=b9  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)  MSI-X   41 vec=c1  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)  MSI-X   42 vec=c9  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)  MSI-X   43 vec=72  fixed  edge   assert phys    cpu dest=00000000 mask=1/ G/1
+C10_GUEST_READY gtable=0xf10c0000 initial_vctrl=0x0
+C10_GUEST_DONE before=0x0 after=0x1
+Test result: SUCCESS
+--- C6b MSI state AFTER guest wrote mask=1 (stock deletes msixtbl_entry -> mask stays 0; patched keeps entry -> mask becomes G/1!) ---
+(XEN)  MSI-X   38 vec=a9  fixed  edge   assert phys    cpu dest=00000000 mask=1/  /0
+(XEN)  MSI-X   39 vec=b1  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)  MSI-X   40 vec=b9  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)  MSI-X   41 vec=c1  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)  MSI-X   42 vec=c9  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)  MSI-X   43 vec=72  fixed  edge   assert phys    cpu dest=00000000 mask=1/ G/1
+=== PART 2: C10 (deassign_device leaves stale msixtbl_entry -> cross-domain MSI-X masking) ===
+Parsing config from /tmp/c10a.cfg
+C10 guest A domid=3
+C10_GUEST_READY gtable=0xf10c0000 initial_vctrl=0x0
+--- Unmapping d3 pirqs (without msixtbl_pt_unregister, matching libxl_pci detach timeout) + deassign_device ---
+unmapped pirqs from d3: [20, 55]
+xc_deassign_device(d3, 00:04.0) rc=0 errno=22
+libxl: error: libxl_domain.c:1192:domain_destroy_callback: Domain 4:Unable to destroy guest
+libxl: error: libxl_domain.c:1095:domain_destroy_cb: Domain 4:Destruction of domain failed
+C10 guest B domid=none
+test-c10b is an invalid domain identifier (rc=-6)
+test-c10b is an invalid domain identifier (rc=-6)
+--- C10 Guest B MSI-X state BEFORE detached Guest A writes stale gtable ---
+(XEN)  MSI-X   37 vec=4b  fixed  edge   assert phys    cpu dest=00000002 mask=1/  /0
+(XEN)  MSI-X   38 vec=a9  fixed  edge   assert phys    cpu dest=00000000 mask=1/  /0
+(XEN)  MSI-X   39 vec=b1  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)  MSI-X   40 vec=b9  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)  MSI-X   41 vec=c1  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)  MSI-X   42 vec=c9  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+--- Triggering detached Guest A (d3) to write mask=1 to stale gtable 0xf10c000c ---
+C10_GUEST_READY gtable=0xf10c0000 initial_vctrl=0x0
+C10_GUEST_DONE before=0x0 after=0x1
+Test result: SUCCESS
+--- C10 Guest B MSI-X state AFTER detached Guest A wrote mask=1 (stock: mask=1/ G/1 cross-domain! patched: mask=1/  /0!) ---
+(XEN)  MSI-X   37 vec=4b  fixed  edge   assert phys    cpu dest=00000002 mask=1/  /0
+(XEN)  MSI-X   38 vec=a9  fixed  edge   assert phys    cpu dest=00000000 mask=1/  /0
+(XEN)  MSI-X   39 vec=b1  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)  MSI-X   40 vec=b9  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)  MSI-X   41 vec=c1  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)  MSI-X   42 vec=c9  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+=== PART 3: F1 (msix_capability_init host_maskall leak check) ===
+initial MSI-X control: 0x0004
+baseline write 0x0004 -> readback 0x0004
+COMMAND 0x0103 -> 0x0101 (MEM decode off)
+xc_physdev_map_pirq_msi(MEM decode off) rc=-1 errno=6 (ENXIO=6)
+COMMAND restored to 0x0103
+post-error write 0x0004 -> readback 0x4004  LEAK: MASKALL forced by stale host_maskall
+f1_rc=3
+libxl: info: libxl_pci.c:825:libxl__device_pci_assignable_add: 0000:00:04.0 not bound to a driver, will be rebound to /sys/bus/pci/drivers/e1000e
+f1_assignable_add_rc=0
+STAGE_DONE
+ssh_rc=0
