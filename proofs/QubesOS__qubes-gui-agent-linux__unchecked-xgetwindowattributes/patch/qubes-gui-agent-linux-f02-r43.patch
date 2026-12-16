@@ -1,0 +1,63 @@
+From 0f1353f78b95b037c8a22e8cdaf8d1cc03227b6b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 16:41:00 +0000
+Subject: [PATCH] gui-agent: check XGetWindowAttributes in process_xevent_map
+ and handle_configure
+
+process_xevent_map() and handle_configure() ignored the return value of XGetWindowAttributes(). When a client window is destroyed before its queued MapNotify or incoming MSG_CONFIGURE is processed, attr stays uninitialized on the stack: process_xevent_map() copied uninitialized stack bytes into map_info.override_redirect in MSG_MAP, and handle_configure() logged uninitialized geometry at log_level > 0.
+
+Skip MapNotify when the window is already gone (its DestroyNotify follows) and guard the previous-geometry log in handle_configure() on XGetWindowAttributes() == 1.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ gui-agent/vmside.c | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/gui-agent/vmside.c b/gui-agent/vmside.c
+index ff9e5e0..8267027 100644
+--- a/gui-agent/vmside.c
++++ b/gui-agent/vmside.c
+@@ -1024,12 +1024,14 @@ static void process_xevent_map(Ghandles * g, XID window)
+     }
+     wd = l->data;
+ 
++    if (XGetWindowAttributes(g->display, window, &attr) != 1)
++        return;
++
+     if (g->log_level > 1)
+         fprintf(stderr, "MAP for window 0x%lx\n", window);
+     wd->mapped = True;
+     wd->window_dump_pending = True;
+     send_window_state(g, window);
+-    XGetWindowAttributes(g->display, window, &attr);
+     if (XGetTransientForHint(g->display, window, &transient))
+         map_info.transient_for = transient;
+     else
+@@ -2252,13 +2254,14 @@ static void handle_configure(Ghandles * g, XID winid)
+     struct genlist *l;
+     struct window_data *wd = NULL;
+     XWindowAttributes attr;
++    int have_attr;
+ 
+     l = lookup_window(g, windows_list, winid, __func__);
+     if (l) {
+         wd = l->data;
+     }
+ 
+-    XGetWindowAttributes(g->display, winid, &attr);
++    have_attr = (XGetWindowAttributes(g->display, winid, &attr) == 1);
+     read_data(g->vchan, (char *) &r, sizeof(r));
+     if (wd && wd->is_docked) {
+         XMoveResizeWindow(g->display, wd->embeder, r.x, r.y, r.width, r.height);
+@@ -2266,7 +2269,7 @@ static void handle_configure(Ghandles * g, XID winid)
+     } else {
+         XMoveResizeWindow(g->display, winid, r.x, r.y, r.width, r.height);
+     }
+-    if (g->log_level > 0)
++    if (g->log_level > 0 && have_attr)
+         fprintf(stderr,
+                 "configure msg, x/y %d %d (was %d %d), w/h %d %d (was %d %d)\n",
+                 r.x, r.y, attr.x, attr.y, r.width, r.height, attr.width,
+-- 
+2.43.0
+

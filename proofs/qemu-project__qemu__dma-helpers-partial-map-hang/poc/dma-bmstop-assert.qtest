@@ -1,0 +1,40 @@
+# qemu-fuzz finding-02 reproducer: piix3-ide bus-master DMA whose PRD table starts with a
+# short RAM entry and continues at a guest address with no RAM behind it (QEMU has to use
+# a bounce buffer there). QEMU args: -machine pc -nodefaults -m 512M
+#   -drive file=null-co://,file.read-zeroes=on,if=none,format=raw,id=d0
+#   -device ide-hd,drive=d0,bus=ide.0,unit=0
+# piix3-ide is PCI 00:01.1. BAR4 (bus master registers) -> I/O 0xc000; enable I/O + bus master.
+outl 0xcf8 0x80000920
+outl 0xcfc 0x0000c000
+outl 0xcf8 0x80000904
+outw 0xcfc 0x0005
+# PRD table at 0x10000: entry 0 = 174 bytes of RAM at 0x20000,
+# entry 1 = 8018 bytes at 0xe0000000 (no RAM there) with end-of-table; 174 + 8018 = 16 sectors.
+writel 0x10000 0x00020000
+writel 0x10004 0x000000ae
+writel 0x10008 0xe0000000
+writel 0x1000c 0x80001f52
+outl 0xc004 0x00010000
+# ATA READ DMA (0xc8), 16 sectors from LBA 0, drive 0; then start the bus master (read into memory).
+outb 0x1f6 0xe0
+outb 0x1f2 0x10
+outb 0x1f3 0x00
+outb 0x1f4 0x00
+outb 0x1f5 0x00
+outb 0x1f7 0xc8
+outb 0xc000 0x09
+# Let the block I/O complete, then read the bus-master status (bit 0 = active, bit 2 = interrupt)
+# and the ATA status (0x58 = DRQ while the transfer is still pending, 0x50 = done).
+clock_step 1000000
+inb 0xc002
+clock_step 1000000
+inb 0xc002
+inb 0x1f7
+clock_step 100000000
+inb 0xc002
+inb 0x1f7
+# Guest stops the bus master (clears the start bit) while the transfer is pending.
+outb 0xc000 0x08
+clock_step 1000000
+inb 0xc002
+inb 0x1f7

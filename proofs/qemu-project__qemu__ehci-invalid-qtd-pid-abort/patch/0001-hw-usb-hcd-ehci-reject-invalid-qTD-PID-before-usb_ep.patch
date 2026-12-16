@@ -1,0 +1,63 @@
+From 0f8ebb34ec2be279793c0c4b179ca7c0a6ea3d9e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 15:43:19 +0000
+Subject: [PATCH] hw/usb/hcd-ehci: reject invalid qTD PID before usb_ep_get()
+
+A guest can make QEMU abort by queueing an EHCI qTD with PID code 2
+(SETUP) or the reserved PID code 3 on an endpoint other than 0:
+
+  usb_ep_get: Assertion `pid == USB_TOKEN_IN || pid == USB_TOKEN_OUT' failed.
+
+ehci_execute() passes the PID from the qTD straight to usb_ep_get(),
+which only accepts IN or OUT for non-zero endpoints; ehci_get_pid()
+returns 0 for the reserved code.
+
+Check the PID first and treat a bad one like the other guest errors in
+ehci_execute(), which makes ehci_advance_state() reset the controller.
+This is the EHCI counterpart of commit 3c3c233677 ("hw/usb/hcd-ohci:
+Fix #1510, #303: pid not IN or OUT") and commit d0af3cd027
+("hw/usb/hcd-uhci: don't assert for SETUP to non-0 endpoint"), which
+fixed the same assertion for OHCI and for UHCI (CVE-2024-8354).
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ hw/usb/hcd-ehci.c | 12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/hw/usb/hcd-ehci.c b/hw/usb/hcd-ehci.c
+index f371e567f3..75eb5c0b38 100644
+--- a/hw/usb/hcd-ehci.c
++++ b/hw/usb/hcd-ehci.c
+@@ -1401,6 +1401,7 @@ static int ehci_execute(EHCIPacket *p, const char *action)
+ {
+     USBEndpoint *ep;
+     int endp;
++    int pid;
+     bool spd;
+ 
+     assert(p->async == EHCI_ASYNC_NONE ||
+@@ -1417,12 +1418,19 @@ static int ehci_execute(EHCIPacket *p, const char *action)
+         return -1;
+     }
+ 
++    pid = ehci_get_pid(&p->qtd);
++    endp = get_field(p->queue->qh.epchar, QH_EPCHAR_EP);
++    if (pid == 0 || (pid == USB_TOKEN_SETUP && endp != 0)) {
++        ehci_trace_guest_bug(p->queue->ehci,
++                             "guest queued token with invalid pid");
++        return -1;
++    }
++
+     if (!ehci_verify_pid(p->queue, &p->qtd)) {
+         ehci_queue_stopped(p->queue); /* Mark the ep in the prev dir stopped */
+     }
+-    p->pid = ehci_get_pid(&p->qtd);
++    p->pid = pid;
+     p->queue->last_pid = p->pid;
+-    endp = get_field(p->queue->qh.epchar, QH_EPCHAR_EP);
+     ep = usb_ep_get(p->queue->dev, p->pid, endp);
+ 
+     if (p->async == EHCI_ASYNC_NONE) {
+-- 
+2.43.0
+

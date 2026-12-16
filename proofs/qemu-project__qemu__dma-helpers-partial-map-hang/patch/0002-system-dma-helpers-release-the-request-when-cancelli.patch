@@ -1,0 +1,42 @@
+From e012daaf59619c42802369ad762904f60a252af4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 15:43:31 +0000
+Subject: [PATCH 2/2] system/dma-helpers: release the request when cancelling a
+ map wait
+
+When a request waits for a map client (dbs->bh is set), dma_aio_cancel()
+deletes the bottom half and, since commit 539343c0a4, calls the
+completion callback, but it never frees the iovec or drops the request's
+reference.  bdrv_aio_cancel() takes an extra reference and waits until
+only that one is left, so cancelling such a request synchronously never
+returns, with the BQL held.  ide_bus_reset() cancels pending IDE DMA
+this way on every system reset.  An asynchronous cancel leaks the
+request instead.
+
+Finish the request with dma_complete(), which is what the other
+cancellation path ends up doing through dma_blk_cb().
+
+Fixes: 539343c0a47e ("dma-helpers: ensure AIO callback is invoked after cancellation")
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ system/dma-helpers.c | 4 +---
+ 1 file changed, 1 insertion(+), 3 deletions(-)
+
+diff --git a/system/dma-helpers.c b/system/dma-helpers.c
+index fe0ec59c5b..c144ca7cd7 100644
+--- a/system/dma-helpers.c
++++ b/system/dma-helpers.c
+@@ -243,9 +243,7 @@ static void dma_aio_cancel(BlockAIOCB *acb)
+         qemu_bh_delete(dbs->bh);
+         dbs->bh = NULL;
+     }
+-    if (dbs->common.cb) {
+-        dbs->common.cb(dbs->common.opaque, -ECANCELED);
+-    }
++    dma_complete(dbs, -ECANCELED);
+ }
+ 
+ static const AIOCBInfo dma_aiocb_info = {
+-- 
+2.43.0
+

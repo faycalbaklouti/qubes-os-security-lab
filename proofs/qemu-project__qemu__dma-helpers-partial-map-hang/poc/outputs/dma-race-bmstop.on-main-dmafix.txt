@@ -1,0 +1,158 @@
+# host=build-host-1 boot_id=03c1f25f-f96a-42fc-a8fb-568056a3ad7b date=2026-12-13T15:50:12Z
+# binary=bin/main-dmafix/qemu-system-i386 sha256=5d6d365d651576300de91719182935256ca6d1a3ff379751084c4a4c9967ee2c version=QEMU emulator version 11.1.3
+# UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:suppressions=/srv/audit/qemu-fuzz/ubsan.supp (ubsan.supp: function:* alignment:* )
+# script=dma-race-bmstop.qtest sha256=73bc7630ea077d011b2cfaab89461180bc8b53ea46253e06ded834d0c7d4b99f
+# qemu args: -display none -machine accel=qtest -m 512M -machine pc -nodefaults -drive file=null-co://,file.read-zeroes=on,if=none,format=raw,id=d0 -device ide-hd,drive=d0,bus=ide.0,unit=0 -drive file=null-co://,file.read-zeroes=on,file.latency-ns=5000000000,if=none,format=raw,id=d1 -device ide-hd,drive=d1,bus=ide.1,unit=0 -L <pc-bios of the tree>
+# qemu-fuzz finding-02, second reproducer (no unaligned PRD entry involved): the secondary IDE
+# channel holds the whole bounce buffer with a slow read (its null-co disk has 5 s latency), so the
+# primary channel's DMA has to wait for a map client. QEMU args: -machine pc -nodefaults -m 512M
+#   -drive file=null-co://,file.read-zeroes=on,if=none,format=raw,id=d0 -device ide-hd,drive=d0,bus=ide.0,unit=0
+#   -drive file=null-co://,file.read-zeroes=on,file.latency-ns=5000000000,if=none,format=raw,id=d1
+#   -device ide-hd,drive=d1,bus=ide.1,unit=0
+> outl 0xcf8 0x80000920
+==1963960==WARNING: ASan doesn't fully support makecontext/swapcontext functions and may produce false positives in some cases!
+[I 0.000000] OPENED
+[R +5.042542] outl 0xcf8 0x80000920
+[S +5.042592] OK
+  < OK
+> outl 0xcfc 0x0000c000
+[R +5.042808] outl 0xcfc 0x0000c000
+[S +5.042837] OK
+  < OK
+> outl 0xcf8 0x80000904
+[R +5.044573] outl 0xcf8 0x80000904
+[S +5.044598] OK
+  < OK
+> outw 0xcfc 0x0005
+[R +5.044724] outw 0xcfc 0x0005
+[S +5.045424] OK
+  < OK
+# Secondary channel: READ DMA of 8 sectors into 4096 bytes at 0xe0001000 (no RAM: bounce buffer, 4096 bytes).
+> writel 0x18000 0xe0001000
+[R +5.045677] writel 0x18000 0xe0001000
+[S +5.045845]   < OK
+> writel 0x18004 0x80001000
+OK
+[R +5.045907] writel 0x18004 0x80001000
+[S +5.045923]   < OK
+> outl 0xc00c 0x00018000
+OK
+[R +5.045961] outl 0xc00c 0x00018000
+[S +5.045979]   < OK
+> outb 0x176 0xe0
+OK
+[R +5.046018] outb 0x176 0xe0
+[S +5.046039]   < OK
+> outb 0x172 0x08
+OK
+[R +5.046075] outb 0x172 0x08
+[S +5.046090]   < OK
+> outb 0x173 0x00
+OK
+[R +5.046126] outb 0x173 0x00
+[S +5.046141]   < OK
+> outb 0x174 0x00
+OK
+[R +5.046178] outb 0x174 0x00
+[S +5.046192]   < OK
+> outb 0x175 0x00
+OK
+[R +5.046232] outb 0x175 0x00
+[S +5.046251]   < OK
+> outb 0x177 0xc8
+OK
+[R +5.046287] outb 0x177 0xc8
+[S +5.046315]   < OK
+> outb 0xc008 0x09
+OK
+[R +5.046352] outb 0xc008 0x09
+[S +5.046432]   < OK
+# Primary channel: READ DMA of 1 sector into 512 bytes at 0xe0000000 -> no bounce buffer left, waits.
+> writel 0x10000 0xe0000000
+OK
+[R +5.046476] writel 0x10000 0xe0000000
+[S +5.046492]   < OK
+> writel 0x10004 0x80000200
+OK
+[R +5.046538] writel 0x10004 0x80000200
+[S +5.046555]   < OK
+> outl 0xc004 0x00010000
+OK
+[R +5.046591] outl 0xc004 0x00010000
+[S +5.046620]   < OK
+> outb 0x1f6 0xe0
+OK
+[R +5.046659] outb 0x1f6 0xe0
+[S +5.046674]   < OK
+> outb 0x1f2 0x01
+OK
+[R +5.046711] outb 0x1f2 0x01
+[S +5.046725]   < OK
+> outb 0x1f3 0x00
+OK
+[R +5.046777] outb 0x1f3 0x00
+[S +5.046794]   < OK
+> outb 0x1f4 0x00
+OK
+[R +5.046835] outb 0x1f4 0x00
+[S +5.046849]   < OK
+> outb 0x1f5 0x00
+OK
+[R +5.046886] outb 0x1f5 0x00
+[S +5.046900]   < OK
+> outb 0x1f7 0xc8
+OK
+[R +5.046937] outb 0x1f7 0xc8
+[S +5.046954]   < OK
+> outb 0xc000 0x09
+OK
+[R +5.046992] outb 0xc000 0x09
+[S +5.047016]   < OK
+# Both channels busy (bus-master status 0x01):
+> inb 0xc002
+OK
+[R +5.047056] inb 0xc002
+[S +5.047075]   < OK 0x0001
+> inb 0xc00a
+OK 0x0001
+[R +5.047112] inb 0xc00a
+[S +5.047124] OK 0x0001
+  < OK 0x0001
+# Guest stops the primary bus master while it waits for the bounce buffer.
+> outb 0xc000 0x08
+[R +5.047177] outb 0xc000 0x08
+qemu-system-i386: ../hw/ide/core.c:756: void ide_cancel_dma_sync(IDEState *): Assertion `s->bus->dma->aiocb == NULL' failed.
+AddressSanitizer:DEADLYSIGNAL
+=================================================================
+==1963960==ERROR: AddressSanitizer: ABRT on unknown address 0x0000001df7b8 (pc 0x773d9c49e8fc bp 0x7fffeedf7dd0 sp 0x7fffeedf7d90 T0)
+    #0 0x773d9c49e8fc in pthread_kill (/lib/x86_64-linux-gnu/libc.so.6+0x9e8fc) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #1 0x773d9c44527d in raise (/lib/x86_64-linux-gnu/libc.so.6+0x4527d) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #2 0x773d9c4288fe in abort (/lib/x86_64-linux-gnu/libc.so.6+0x288fe) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #3 0x773d9c42881a  (/lib/x86_64-linux-gnu/libc.so.6+0x2881a) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #4 0x773d9c43b516 in __assert_fail (/lib/x86_64-linux-gnu/libc.so.6+0x3b516) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #5 0x5f2d9f32b9c4 in ide_cancel_dma_sync /srv/audit/qemu-fuzz/build-main/build/../hw/ide/core.c:756:9
+    #6 0x5f2d9f36b3c5 in bmdma_cmd_writeb /srv/audit/qemu-fuzz/build-main/build/../hw/ide/pci.c:387:13
+    #7 0x5f2d9fe11a06 in memory_region_write_accessor /srv/audit/qemu-fuzz/build-main/build/../system/memory.c:492:5
+    #8 0x5f2d9fe10fe1 in access_with_adjusted_size /srv/audit/qemu-fuzz/build-main/build/../system/memory.c:568:18
+    #9 0x5f2d9fe103e3 in memory_region_dispatch_write /srv/audit/qemu-fuzz/build-main/build/../system/memory.c
+    #10 0x5f2d9fe6bf40 in address_space_stm_internal /srv/audit/qemu-fuzz/build-main/build/../system/memory_ldst.c.inc:85:13
+    #11 0x5f2d9fe84dd9 in qtest_process_command /srv/audit/qemu-fuzz/build-main/build/../system/qtest.c:479:13
+    #12 0x5f2d9fe8335b in qtest_process_inbuf /srv/audit/qemu-fuzz/build-main/build/../system/qtest.c:821:9
+    #13 0x5f2da09b8488 in fd_chr_read /srv/audit/qemu-fuzz/build-main/build/../chardev/char-fd.c:72:9
+    #14 0x773d9cc2550d  (/lib/x86_64-linux-gnu/libglib-2.0.so.0+0x5d50d) (BuildId: 32e71bdc4300e9f407c74441d1b02d962c8af007)
+    #15 0x773d9cc2577f in g_main_context_dispatch (/lib/x86_64-linux-gnu/libglib-2.0.so.0+0x5d77f) (BuildId: 32e71bdc4300e9f407c74441d1b02d962c8af007)
+    #16 0x5f2da0d3e9f8 in glib_pollfds_poll /srv/audit/qemu-fuzz/build-main/build/../util/main-loop.c:292:9
+    #17 0x5f2da0d3e9f8 in os_host_main_loop_wait /srv/audit/qemu-fuzz/build-main/build/../util/main-loop.c:315:5
+    #18 0x5f2da0d3e9f8 in main_loop_wait /srv/audit/qemu-fuzz/build-main/build/../util/main-loop.c:594:11
+    #19 0x5f2d9fe959a4 in qemu_main_loop /srv/audit/qemu-fuzz/build-main/build/../system/runstate.c:928:9
+    #20 0x5f2da0a5d610 in qemu_default_main /srv/audit/qemu-fuzz/build-main/build/../system/main.c:50:14
+    #21 0x5f2da0a5d7c8 in main /srv/audit/qemu-fuzz/build-main/build/../system/main.c:93:9
+    #22 0x773d9c42a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #23 0x773d9c42a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #24 0x5f2d9e87a584 in _start (/srv/audit/qemu-fuzz/bin/main-dmafix/qemu-system-i386+0x2b74584) (BuildId: 6f243a21cd7d1f49508c438923036aa8be90445e)
+
+AddressSanitizer can not provide additional info.
+SUMMARY: AddressSanitizer: ABRT (/lib/x86_64-linux-gnu/libc.so.6+0x9e8fc) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed) in pthread_kill
+==1963960==ABORTING
+# sent 27 commands; QEMU exit status 1
+# exit status 1

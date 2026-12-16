@@ -1,0 +1,156 @@
+# host=build-host-1 boot_id=03c1f25f-f96a-42fc-a8fb-568056a3ad7b date=2026-12-13T15:50:18Z
+# binary=bin/master-stock/qemu-system-i386 sha256=12f67bc837795b7895e0ecfc9ea2c8725b7e3822cfdc30e532bc61d07e300bce version=QEMU emulator version 11.1.94 (v11.2.0-rc4)
+# UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:suppressions=/srv/audit/qemu-fuzz/ubsan.supp (ubsan.supp: function:* alignment:* )
+# script=dma-reset-hang.qtest sha256=d1dd4886a655ee0770e9d5201fc1a13121114eb3f6c45a95141135a2d1ef8256
+# qemu args: -display none -machine accel=qtest -m 512M -machine pc -nodefaults -drive file=null-co://,file.read-zeroes=on,if=none,format=raw,id=d0 -device ide-hd,drive=d0,bus=ide.0,unit=0 -L <pc-bios of the tree>
+# qemu-fuzz finding-02 reproducer: piix3-ide bus-master DMA whose PRD table starts with a
+# short RAM entry and continues at a guest address with no RAM behind it (QEMU has to use
+# a bounce buffer there). QEMU args: -machine pc -nodefaults -m 512M
+#   -drive file=null-co://,file.read-zeroes=on,if=none,format=raw,id=d0
+#   -device ide-hd,drive=d0,bus=ide.0,unit=0
+# piix3-ide is PCI 00:01.1. BAR4 (bus master registers) -> I/O 0xc000; enable I/O + bus master.
+> outl 0xcf8 0x80000920
+==1964728==WARNING: ASan doesn't fully support makecontext/swapcontext functions and may produce false positives in some cases!
+[I 0.000000] OPENED
+[R +0.030693] outl 0xcf8 0x80000920
+[S +0.030721]   < OK
+> outl 0xcfc 0x0000c000
+OK
+[R +0.030914] outl 0xcfc 0x0000c000
+[S +0.030928]   < OK
+> outl 0xcf8 0x80000904
+OK
+[R +0.030977] outl 0xcf8 0x80000904
+[S +0.030985]   < OK
+> outw 0xcfc 0x0005
+OK
+[R +0.031025] outw 0xcfc 0x0005
+[S +0.031517]   < OK
+# PRD table at 0x10000: entry 0 = 174 bytes of RAM at 0x20000,
+# entry 1 = 8018 bytes at 0xe0000000 (no RAM there) with end-of-table; 174 + 8018 = 16 sectors.
+> writel 0x10000 0x00020000
+OK
+[R +0.031594] writel 0x10000 0x00020000
+[S +0.031756]   < OK
+> writel 0x10004 0x000000ae
+OK
+[R +0.031815] writel 0x10004 0x000000ae
+[S +0.031823]   < OK
+> writel 0x10008 0xe0000000
+OK
+[R +0.031862] writel 0x10008 0xe0000000
+[S +0.031869]   < OK
+> writel 0x1000c 0x80001f52
+OK
+[R +0.031908] writel 0x1000c 0x80001f52
+[S +0.031915]   < OK
+> outl 0xc004 0x00010000
+OK
+[R +0.031952] outl 0xc004 0x00010000
+[S +0.031963]   < OK
+# ATA READ DMA (0xc8), 16 sectors from LBA 0, drive 0; then start the bus master (read into memory).
+> outb 0x1f6 0xe0
+OK
+[R +0.032002] outb 0x1f6 0xe0
+[S +0.032013]   < OK
+> outb 0x1f2 0x10
+OK
+[R +0.032049] outb 0x1f2 0x10
+[S +0.032057]   < OK
+> outb 0x1f3 0x00
+OK
+[R +0.032098] outb 0x1f3 0x00
+[S +0.032118]   < OK
+> outb 0x1f4 0x00
+OK
+[R +0.032156] outb 0x1f4 0x00
+[S +0.032166]   < OK
+> outb 0x1f5 0x00
+OK
+[R +0.032202] outb 0x1f5 0x00
+[S +0.032210]   < OK
+> outb 0x1f7 0xc8
+OK
+[R +0.032251] outb 0x1f7 0xc8
+[S +0.032264]   < OK
+> outb 0xc000 0x09
+OK
+[R +0.032303] outb 0xc000 0x09
+[S +0.032354]   < OK
+# Let the block I/O complete, then read the bus-master status (bit 0 = active, bit 2 = interrupt)
+# and the ATA status (0x58 = DRQ while the transfer is still pending, 0x50 = done).
+> clock_step 1000000
+OK
+[R +0.032409] clock_step 1000000
+[S +0.032426]   < OK 1000000
+> inb 0xc002
+OK 1000000
+[R +0.032465] inb 0xc002
+[S +0.032475]   < OK 0x0001
+> clock_step 1000000
+OK 0x0001
+[R +0.032511] clock_step 1000000
+[S +0.032518]   < OK 2000000
+> inb 0xc002
+OK 2000000
+[R +0.032556] inb 0xc002
+[S +0.032563]   < OK 0x0001
+> inb 0x1f7
+OK 0x0001
+[R +0.032600] inb 0x1f7
+[S +0.032613]   < OK 0x0058
+> clock_step 100000000
+OK 0x0058
+[R +0.032652] clock_step 100000000
+[S +0.032663]   < OK 102000000
+> inb 0xc002
+OK 102000000
+[R +0.032702] inb 0xc002
+[S +0.032708]   < OK 0x0001
+> inb 0x1f7
+OK 0x0001
+[R +0.032749] inb 0x1f7
+[S +0.032755]   < OK 0x0058
+# Guest-initiated reset through the PIIX3 reset control register (0xcf9 = 0x06).
+> outb 0xcf9 0x06
+OK 0x0058
+[R +0.032795] outb 0xcf9 0x06
+[S +0.032804]   < OK
+> clock_step 1000000
+OK
+!! no reply within 20 s to command 26 (clock_step 1000000): QEMU stopped answering
+!! QEMU main thread stack (gdb):
+   [Thread debugging using libthread_db enabled]
+   [Switching to thread 1 (Thread 0x789d427f2040 (LWP 1964728))]
+   #0  0x0000789d4371b910 in ppoll () from /lib/x86_64-linux-gnu/libc.so.6
+   #0  0x0000789d4371b910 in ppoll () at /lib/x86_64-linux-gnu/libc.so.6
+   #1  0x00005bf0efd933b1 in __interceptor_ppoll ()
+   #2  0x00005bf0f1c96738 in qemu_poll_ns (fds=<optimized out>, nfds=<optimized out>, timeout=-1) at ../util/qemu-timer.c:331
+   #3  0x00005bf0f1c20dd2 in fdmon_poll_wait (ctx=<optimized out>, ready_list=0x7ffd5219e700, timeout=-1) at ../util/fdmon-poll.c:84
+   #4  0x00005bf0f1c1c6f8 in aio_poll (ctx=0x513000069200, blocking=<optimized out>) at ../util/aio-posix.c:724
+   #5  0x00005bf0f175d0da in bdrv_aio_cancel (acb=0x50e000002420) at ../block/io.c:3028
+   #6  0x00005bf0f06981c6 in ide_bus_reset (bus=bus@entry=0x52b000001c80, kind=kind@entry=IDE_RESET_HARDWARE) at ../hw/ide/core.c:2574
+   #7  0x00005bf0f06d1eba in piix_ide_reset (dev=<optimized out>) at ../hw/ide/piix.c:114
+   #8  0x00005bf0f1551208 in resettable_phase_hold (obj=0x52b0000011b0, opaque=<optimized out>, type=type@entry=RESET_TYPE_COLD) at ../hw/core/resettable.c:162
+   #9  0x00005bf0f153b362 in bus_reset_child_foreach (obj=<optimized out>, cb=0x5bf0f1550ef0 <resettable_phase_hold>, opaque=0x0, type=RESET_TYPE_COLD) at ../hw/core/bus.c:97
+   #10 0x00005bf0f15510b7 in resettable_child_foreach (rc=0x50d00000da00, obj=0x51d00000b480, opaque=0x0, type=RESET_TYPE_COLD, cb=<optimized out>) at ../hw/core/resettable.c:92
+   #11 resettable_phase_hold (obj=obj@entry=0x51d00000b480, opaque=<optimized out>, type=type@entry=RESET_TYPE_COLD) at ../hw/core/resettable.c:155
+   #12 0x00005bf0f154d54b in device_reset_child_foreach (obj=<optimized out>, cb=0x5bf0f1550ef0 <resettable_phase_hold>, opaque=0x0, type=RESET_TYPE_COLD) at ../hw/core/qdev.c:261
+   #13 0x00005bf0f15510b7 in resettable_child_foreach (rc=0x50d000008e70, obj=0x51c000002880, opaque=0x0, type=RESET_TYPE_COLD, cb=<optimized out>) at ../hw/core/resettable.c:92
+   #14 resettable_phase_hold (obj=0x51c000002880, opaque=<optimized out>, type=type@entry=RESET_TYPE_COLD) at ../hw/core/resettable.c:155
+   #15 0x00005bf0f153b362 in bus_reset_child_foreach (obj=<optimized out>, cb=0x5bf0f1550ef0 <resettable_phase_hold>, opaque=0x0, type=RESET_TYPE_COLD) at ../hw/core/bus.c:97
+   #16 0x00005bf0f15510b7 in resettable_child_foreach (rc=0x50d00001aad0, obj=0x50c00000bbc0, opaque=0x0, type=RESET_TYPE_COLD, cb=<optimized out>) at ../hw/core/resettable.c:92
+   #17 resettable_phase_hold (obj=0x50c00000bbc0, opaque=<optimized out>, type=RESET_TYPE_COLD) at ../hw/core/resettable.c:155
+   #18 0x00005bf0f154fbad in resettable_container_child_foreach (obj=<optimized out>, cb=0x5bf0f1550ef0 <resettable_phase_hold>, opaque=0x0, type=RESET_TYPE_COLD) at ../hw/core/resetcontainer.c:54
+   #19 0x00005bf0f15510b7 in resettable_child_foreach (rc=0x50d000024460, obj=0x506000020900, opaque=0x0, type=RESET_TYPE_COLD, cb=<optimized out>) at ../hw/core/resettable.c:92
+   #20 resettable_phase_hold (obj=obj@entry=0x506000020900, opaque=<optimized out>, type=type@entry=RESET_TYPE_COLD) at ../hw/core/resettable.c:155
+   #21 0x00005bf0f154ff67 in resettable_assert_reset (obj=obj@entry=0x506000020900, type=type@entry=RESET_TYPE_COLD) at ../hw/core/resettable.c:58
+   #22 0x00005bf0f154fe36 in resettable_reset (obj=0x506000020900, type=RESET_TYPE_COLD) at ../hw/core/resettable.c:45
+   #23 0x00005bf0f124c295 in pc_machine_reset (machine=<optimized out>, type=RESET_TYPE_SNAPSHOT_LOAD) at ../hw/i386/pc.c:1658
+   #24 0x00005bf0f0ffba4c in qemu_system_reset (reason=reason@entry=SHUTDOWN_CAUSE_GUEST_RESET) at ../system/runstate.c:714
+   #25 0x00005bf0f0ffdc1a in main_loop_should_exit (status=<optimized out>) at ../system/runstate.c:1048
+   #26 qemu_main_loop () at ../system/runstate.c:1081
+   #27 0x00005bf0f1a2d391 in qemu_default_main (opaque=<optimized out>) at ../system/main.c:50
+   #28 0x00005bf0f1a2d362 in main (argc=<optimized out>, argv=<optimized out>) at ../system/main.c:93
+# sent 26 commands; exit 124 (hang)
+# exit status 124

@@ -1,0 +1,36 @@
+| Harness | Source file | Lines covered | Functions covered | Branches covered |
+|---|---|---|---|---|
+| h1-main | `qubes-core-qrexec-main/daemon/qrexec-daemon-common.c` | 8/461 (2%) | 1/16 | 6/188 |
+| h1-main | `qubes-core-qrexec-main/daemon/qrexec-daemon.c` | 473/1309 (36%) | 17/38 | 224/662 |
+| h1-main | `qubes-core-qrexec-main/libqrexec/exec.c` | 64/729 (9%) | 3/20 | 26/370 |
+| h1-main | `qubes-core-qrexec-main/libqrexec/ioall.c` | 35/253 (14%) | 1/9 | 13/104 |
+| h1-v4.3.15 | `qubes-core-qrexec-v4.3.15/daemon/qrexec-daemon-common.c` | 8/457 (2%) | 1/16 | 6/188 |
+| h1-v4.3.15 | `qubes-core-qrexec-v4.3.15/daemon/qrexec-daemon.c` | 476/1312 (36%) | 17/38 | 224/662 |
+| h1-v4.3.15 | `qubes-core-qrexec-v4.3.15/libqrexec/exec.c` | 64/729 (9%) | 3/20 | 26/370 |
+| h1-v4.3.15 | `qubes-core-qrexec-v4.3.15/libqrexec/ioall.c` | 35/253 (14%) | 1/9 | 13/104 |
+| h2-main | `qubes-core-qrexec-main/agent/qrexec-agent-data.c` | 34/260 (13%) | 1/8 | 16/100 |
+| h2-main | `qubes-core-qrexec-main/daemon/qrexec-daemon-common.c` | 44/461 (10%) | 1/16 | 20/188 |
+| h2-main | `qubes-core-qrexec-main/libqrexec/buffer.c` | 56/76 (74%) | 8/8 | 18/32 |
+| h2-main | `qubes-core-qrexec-main/libqrexec/process_io.c` | 260/270 (96%) | 4/5 | 196/208 |
+| h2-main | `qubes-core-qrexec-main/libqrexec/remote.c` | 145/152 (95%) | 3/3 | 87/100 |
+| h2-main | `qubes-core-qrexec-main/libqrexec/txrx-vchan.c` | 24/37 (65%) | 2/3 | 8/14 |
+| h2-main | `qubes-core-qrexec-main/libqrexec/write-stdin.c` | 38/44 (86%) | 2/2 | 16/18 |
+| h2-v4.3.15 | `qubes-core-qrexec-v4.3.15/agent/qrexec-agent-data.c` | 34/257 (13%) | 1/8 | 16/98 |
+| h2-v4.3.15 | `qubes-core-qrexec-v4.3.15/daemon/qrexec-daemon-common.c` | 44/457 (10%) | 1/16 | 20/188 |
+| h2-v4.3.15 | `qubes-core-qrexec-v4.3.15/libqrexec/buffer.c` | 56/76 (74%) | 8/8 | 18/32 |
+| h2-v4.3.15 | `qubes-core-qrexec-v4.3.15/libqrexec/process_io.c` | 260/270 (96%) | 4/5 | 196/208 |
+| h2-v4.3.15 | `qubes-core-qrexec-v4.3.15/libqrexec/remote.c` | 145/152 (95%) | 3/3 | 87/100 |
+| h2-v4.3.15 | `qubes-core-qrexec-v4.3.15/libqrexec/txrx-vchan.c` | 24/37 (65%) | 2/3 | 8/14 |
+| h2-v4.3.15 | `qubes-core-qrexec-v4.3.15/libqrexec/write-stdin.c` | 38/44 (86%) | 2/2 | 16/18 |
+| h3-agent-main | `qubes-core-qrexec-main/agent/qrexec-agent.c` | 138/618 (22%) | 8/26 | 55/286 |
+| h3-agent-main | `qubes-core-qrexec-main/libqrexec/exec.c` | 148/729 (20%) | 7/20 | 61/370 |
+| h4-main | `qubes-core-qrexec-main/libqrexec/toml.c` | 255/273 (93%) | 7/7 | 148/156 |
+| h5-qdb-main | `qubes-core-qubesdb-main/daemon/buffer.c` | 57/68 (84%) | 6/6 | 12/18 |
+| h5-qdb-main | `qubes-core-qubesdb-main/daemon/db-cmds.c` | 485/555 (87%) | 17/20 | 260/292 |
+| h5-qdb-main | `qubes-core-qubesdb-main/daemon/db-core.c` | 189/203 (93%) | 9/9 | 63/72 |
+| h5-qdb-v4.3.3 | `qubes-core-qubesdb-v4.3.3/daemon/buffer.c` | 57/68 (84%) | 6/6 | 12/18 |
+| h5-qdb-v4.3.3 | `qubes-core-qubesdb-v4.3.3/daemon/db-cmds.c` | 483/553 (87%) | 17/20 | 262/292 |
+| h5-qdb-v4.3.3 | `qubes-core-qubesdb-v4.3.3/daemon/db-core.c` | 189/203 (93%) | 9/9 | 63/72 |
+| h6-vchan | `vchan/io_hooked.c` | 234/238 (98%) | 26/26 | 100/104 |
+| h6-vchan | `qubes-core-vchan-xen/vchan/io.c` | 84/174 (48%) | 10/12 | 40/94 |
+| h6-vchan | `xen/tools/libs/vchan/init.c` | 119/322 (37%) | 4/9 | 44/144 |

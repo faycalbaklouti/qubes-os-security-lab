@@ -1,0 +1,141 @@
+# host=build-host-1 boot_id=03c1f25f-f96a-42fc-a8fb-568056a3ad7b date=2026-12-13T15:50:01Z
+# binary=bin/main-dmafix/qemu-system-i386 sha256=5d6d365d651576300de91719182935256ca6d1a3ff379751084c4a4c9967ee2c version=QEMU emulator version 11.1.3
+# UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:suppressions=/srv/audit/qemu-fuzz/ubsan.supp (ubsan.supp: function:* alignment:* )
+# script=dma-race-reset.qtest sha256=b689c842ae8aa9eba9d75b03ab27fb9b1b6266963a5c013670f448ac79a30c3d
+# qemu args: -display none -machine accel=qtest -m 512M -machine pc -nodefaults -drive file=null-co://,file.read-zeroes=on,if=none,format=raw,id=d0 -device ide-hd,drive=d0,bus=ide.0,unit=0 -drive file=null-co://,file.read-zeroes=on,file.latency-ns=5000000000,if=none,format=raw,id=d1 -device ide-hd,drive=d1,bus=ide.1,unit=0 -L <pc-bios of the tree>
+# qemu-fuzz finding-02, second reproducer (no unaligned PRD entry involved): the secondary IDE
+# channel holds the whole bounce buffer with a slow read (its null-co disk has 5 s latency), so the
+# primary channel's DMA has to wait for a map client. QEMU args: -machine pc -nodefaults -m 512M
+#   -drive file=null-co://,file.read-zeroes=on,if=none,format=raw,id=d0 -device ide-hd,drive=d0,bus=ide.0,unit=0
+#   -drive file=null-co://,file.read-zeroes=on,file.latency-ns=5000000000,if=none,format=raw,id=d1
+#   -device ide-hd,drive=d1,bus=ide.1,unit=0
+> outl 0xcf8 0x80000920
+==1962283==WARNING: ASan doesn't fully support makecontext/swapcontext functions and may produce false positives in some cases!
+[I 0.000001] OPENED
+[R +5.040331] outl 0xcf8 0x80000920
+[S +5.040372] OK
+  < OK
+> outl 0xcfc 0x0000c000
+[R +5.040568] outl 0xcfc 0x0000c000
+[S +5.040593]   < OK
+> outl 0xcf8 0x80000904
+OK
+[R +5.040638] outl 0xcf8 0x80000904
+[S +5.040653] OK
+  < OK
+> outw 0xcfc 0x0005
+[R +5.040701] outw 0xcfc 0x0005
+[S +5.041323] OK
+  < OK
+# Secondary channel: READ DMA of 8 sectors into 4096 bytes at 0xe0001000 (no RAM: bounce buffer, 4096 bytes).
+> writel 0x18000 0xe0001000
+[R +5.041402] writel 0x18000 0xe0001000
+[S +5.041570] OK
+  < OK
+> writel 0x18004 0x80001000
+[R +5.041636] writel 0x18004 0x80001000
+[S +5.041652] OK
+  < OK
+> outl 0xc00c 0x00018000
+[R +5.041697] outl 0xc00c 0x00018000
+[S +5.041714] OK
+  < OK
+> outb 0x176 0xe0
+[R +5.041763] outb 0x176 0xe0
+[S +5.041782] OK
+  < OK
+> outb 0x172 0x08
+[R +5.041826] outb 0x172 0x08
+[S +5.041841] OK
+  < OK
+> outb 0x173 0x00
+[R +5.041885] outb 0x173 0x00
+[S +5.041900] OK
+  < OK
+> outb 0x174 0x00
+[R +5.041950] outb 0x174 0x00
+[S +5.041978] OK
+  < OK
+> outb 0x175 0x00
+[R +5.042025] outb 0x175 0x00
+[S +5.042040] OK
+  < OK
+> outb 0x177 0xc8
+[R +5.042091] outb 0x177 0xc8
+[S +5.042117] OK
+  < OK
+> outb 0xc008 0x09
+[R +5.042164] outb 0xc008 0x09
+[S +5.042235] OK
+  < OK
+# Primary channel: READ DMA of 1 sector into 512 bytes at 0xe0000000 -> no bounce buffer left, waits.
+> writel 0x10000 0xe0000000
+[R +5.042285] writel 0x10000 0xe0000000
+[S +5.042302] OK
+  < OK
+> writel 0x10004 0x80000200
+[R +5.042446] writel 0x10004 0x80000200
+[S +5.042461]   < OK
+> outl 0xc004 0x00010000
+OK
+[R +5.042504] outl 0xc004 0x00010000
+[S +5.042520] OK
+  < OK
+> outb 0x1f6 0xe0
+[R +5.042565] outb 0x1f6 0xe0
+[S +5.042580]   < OK
+> outb 0x1f2 0x01
+OK
+[R +5.042617] outb 0x1f2 0x01
+[S +5.042632] OK
+  < OK
+> outb 0x1f3 0x00
+[R +5.042683] outb 0x1f3 0x00
+[S +5.042697]   < OK
+> outb 0x1f4 0x00
+OK
+[R +5.042738] outb 0x1f4 0x00
+[S +5.042753] OK
+  < OK
+> outb 0x1f5 0x00
+[R +5.042798] outb 0x1f5 0x00
+[S +5.042813] OK
+  < OK
+> outb 0x1f7 0xc8
+[R +5.042857] outb 0x1f7 0xc8
+[S +5.042874]   < OK
+> outb 0xc000 0x09
+OK
+[R +5.042912] outb 0xc000 0x09
+[S +5.042935] OK
+  < OK
+# Both channels busy (bus-master status 0x01):
+> inb 0xc002
+[R +5.043000] inb 0xc002
+[S +5.043018]   < OK 0x0001
+> inb 0xc00a
+OK 0x0001
+[R +5.043056] inb 0xc00a
+[S +5.043069] OK 0x0001
+  < OK 0x0001
+# Guest reset while the secondary read is in flight and the primary waits for the bounce buffer.
+> outb 0xcf9 0x06
+[R +5.043126] outb 0xcf9 0x06
+[S +5.043143]   < OK
+> clock_step 1000000
+OK
+[R +10.050696] clock_step 1000000
+[S +10.050750] OK 1000000
+  < OK 1000000
+# QEMU must answer again once the secondary read has finished (within 5 s):
+> inb 0xc002
+[R +10.050939] inb 0xc002
+[S +10.050954] OK 0x00ff
+  < OK 0x00ff
+> inb 0xc00a
+[R +10.051017] inb 0xc00a
+[S +10.051024] OK 0x00ff
+  < OK 0x00ff
+[I +10.051127] CLOSED
+# sent 30 commands; QEMU exit status 0
+# exit status 0

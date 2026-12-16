@@ -1,0 +1,40 @@
+# qemu-fuzz finding-02, second reproducer (no unaligned PRD entry involved): the secondary IDE
+# channel holds the whole bounce buffer with a slow read (its null-co disk has 5 s latency), so the
+# primary channel's DMA has to wait for a map client. QEMU args: -machine pc -nodefaults -m 512M
+#   -drive file=null-co://,file.read-zeroes=on,if=none,format=raw,id=d0 -device ide-hd,drive=d0,bus=ide.0,unit=0
+#   -drive file=null-co://,file.read-zeroes=on,file.latency-ns=5000000000,if=none,format=raw,id=d1
+#   -device ide-hd,drive=d1,bus=ide.1,unit=0
+outl 0xcf8 0x80000920
+outl 0xcfc 0x0000c000
+outl 0xcf8 0x80000904
+outw 0xcfc 0x0005
+# Secondary channel: READ DMA of 8 sectors into 4096 bytes at 0xe0001000 (no RAM: bounce buffer, 4096 bytes).
+writel 0x18000 0xe0001000
+writel 0x18004 0x80001000
+outl 0xc00c 0x00018000
+outb 0x176 0xe0
+outb 0x172 0x08
+outb 0x173 0x00
+outb 0x174 0x00
+outb 0x175 0x00
+outb 0x177 0xc8
+outb 0xc008 0x09
+# Primary channel: READ DMA of 1 sector into 512 bytes at 0xe0000000 -> no bounce buffer left, waits.
+writel 0x10000 0xe0000000
+writel 0x10004 0x80000200
+outl 0xc004 0x00010000
+outb 0x1f6 0xe0
+outb 0x1f2 0x01
+outb 0x1f3 0x00
+outb 0x1f4 0x00
+outb 0x1f5 0x00
+outb 0x1f7 0xc8
+outb 0xc000 0x09
+# Both channels busy (bus-master status 0x01):
+inb 0xc002
+inb 0xc00a
+# Guest stops the primary bus master while it waits for the bounce buffer.
+outb 0xc000 0x08
+clock_step 1000000
+inb 0xc002
+inb 0xc00a
