@@ -98,3 +98,20 @@ The CI runs used the repository's CI image and its commands. The fix commit alon
 | `unit-and-ci.txt`, `ci366n.sh`, `ci366n-shots.sh` | the CI record |
 
 Written with AI assistance: AI models found the gap, wrote the patch, the test and this page, and ran the tests, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-desktop-linux-manager#366 -->
+## Models used for each step of QubesOS/qubes-desktop-linux-manager#366
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | menu labels: unknown (RESUBMIT-ATTRIB/attribution-v1.json: found in the 9-12 Dec expansion passes, no lane record); notification bodies: Claude Opus 5.5 (this lane, 16 Dec 18:25-18:53 UTC session, attempt-7/out.jsonl: code search in FACTS-366.md, after ben-grande's and marmarek's comments on the PR) |
+| verification | menu: Claude Opus 5.5 (lane L2-e2e-gui, 12 Dec; lane RESUBMIT-CODE-desktop-linux-manager, 15 Dec live run 366-r2; this lane, 16 Dec morning, CI per commit and three arms 366-r3); notification bodies: Claude Fable 5.1 (this lane, 16 Dec 20:03-21:26 UTC: CI per commit, three test arms, two bare-metal live runs on Qubes OS 4.3.2, screenshots checked), results write-up and cleanup checks by Claude Opus 5.5 after the session's model fallback at 21:26 UTC |
+| code | menu commits 3e6e054 and 810f446 (signed, on the PR): Claude Opus 5.5 (this lane, 16 Dec morning; same tree as lane RESUBMIT-CODE-desktop-linux-manager's 15 Dec revision, also Claude Opus 5.5; the original commit's author model is unknown and nothing was reused from it); notification commits b4d737b (fix) and 7a4ef87 (test): Claude Fable 5.1 (this lane, 16 Dec 20:19-20:34 UTC, transcript /srv/lanes/RESUBMIT-V3-desktop-linux-manager/out.jsonl) |
+| review | Claude Opus 5.5 (judge JQ4-L2b, 12 Dec, earlier body), GPT 6.3 Astra and Gemini 4 Neon (council RCODE-dlm-366, 15 Dec, shape ship on the menu tree f3968f9a), GPT 6.3 Astra (council RESUBMIT-V3-desktop-linux-manager-PR-366: plan, patch, shape ship on f3968f9a), GPT 6.3 Astra (council RESUBMIT-V3-desktop-linux-manager-366-notify: round 1 plan, round 2 patch clean, round 3 shape ship on 69378b22), GPT 6.3 Astra (council RESUBMIT-V3-desktop-linux-manager-366-notify-body round 1: cut and reader of body and title) |
+| text | Claude Opus 5.5 (prose_writer.py, WRITER-OUT model=claude-opus-5-5, fifth draft; FACTS.md by Claude Fable 5.1 with item 8 and the placement notes by Claude Opus 5.5); cut by GPT 6.3 Astra (body round 1, 12 cuts); disclosure sentence by Claude Opus 5.5 from the lane record; body.md is the round's cut text byte for byte |
+| kind judgement | unknown (original tag [bug:low]); kept by Claude Opus 5.5 (this lane, 16 Dec) and by Claude Fable 5.1 for the notification part (formatting only, no security claim) |
+| plan | Claude Fable 5.1 (PLAN.md and the answers of council rounds 1-3; record corrections by Claude Opus 5.5) |
+| proof page | proof-for-publish/QubesOS__qubes-desktop-linux-manager__366-r4/README.md: first draft Claude Fable 5.1, final text Claude Opus 5.5; test and build scripts Claude Fable 5.1 |
+<!-- /models: QubesOS/qubes-desktop-linux-manager#366 -->
