@@ -1,0 +1,129 @@
+[19:06:38] ==== V1 vm-config: exported features, key and value size limits, pre-set vs post-set, cross-qube isolation | dom0 boot_id=dd0eb0cf-7552-4e84-ad92-4d162043bd03 | qubes-core-dom0-4.4.1-1.96.fc41.noarch qubes-core-admin-addon-whonix-4.4.0-1.4.fc41.noarch| nested lab, KSM on at L0
+[19:06:38] $ qvm-start --skip-if-running work-test
+   rc=0 
+[19:06:38] --- 1: which features reach /vm-config/ (running qube)
+[19:06:38] $ qvm-features work-test non-vm-config-probe secret-non-vmconfig
+   rc=0 
+[19:06:39] $ qvm-features work-test vm-config.alpha one
+   rc=0 
+[19:06:39] $ qvm-features work-test vm-config.beta-2 'two words'
+   rc=0 
+[19:06:40] $ qvm-features work-test vm-config.empty ''
+   rc=0 
+[19:06:41] IN work-test $ qubesdb-multiread /vm-config/; qubesdb-read /non-vm-config-probe 2>&1 || true -> rc=0 alpha = one | beta-2 = two words | empty =  | Failed to read /non-vm-config-probe
+[19:06:41] $ qvm-features work-test vm-config.alpha updated
+   rc=0 
+[19:06:42] IN work-test $ qubesdb-read /vm-config/alpha -> rc=0 updated
+[19:06:43] $ qvm-features --unset work-test vm-config.alpha
+   rc=0 
+[19:06:44] IN work-test $ qubesdb-read /vm-config/alpha 2>&1 || true -> rc=0 Failed to read /vm-config/alpha
+[19:06:44] $ qvm-features --unset work-test vm-config.beta-2
+   rc=0 
+[19:06:47] $ qvm-features --unset work-test vm-config.empty
+   rc=0 
+[19:06:47] $ qvm-features --unset work-test non-vm-config-probe
+   rc=0 
+[19:06:47] --- 2: key length and name character boundaries
+[19:06:47] set 52-char config name: OK 
+[19:06:48] IN work-test $ qubesdb-read /vm-config/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> rc=0 ok52
+[19:06:48] set 53-char config name (expect QubesValueError): ERR QubesValueError: VM config name must not exceed 46 bytes
+[19:06:48] check if rejected 53-char feature remained in memory (Advisory 42 s5b bug): OK bad53
+[19:06:48] set leading-digit name (expect QubesValueError): ERR QubesValueError: Config name must start with an ASCII letter
+[19:06:48] check if leading-digit remained in memory: OK x
+[19:06:48] set empty config name vm-config.: ERR QubesValueError: Empty config name not allowed
+[19:06:48] check if empty name remained in memory: OK x
+[19:06:48] set slash in feature name (expect ProtocolError before feature dict): ERR ProtocolError: Argument contains characters outside safe set: abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-+_.
+[19:06:48] set dot-dot in config name vm-config.a..b: OK 
+[19:06:48] IN work-test $ qubesdb-multiread /vm-config/ -> rc=0 a..b = dots
+[19:06:49] --- 3a: value size limits on RUNNING qube (QubesDB max value size)
+[19:06:49] running value len=3000: set=OK  | get_len=3000
+[19:06:49] IN work-test $ qubesdb-read /vm-config/sztest | wc -c -> rc=0 3001
+[19:06:49] running value len=3071: set=OK  | get_len=3071
+[19:06:51] IN work-test $ qubesdb-read /vm-config/sztest | wc -c -> rc=0 3072
+[19:06:51] running value len=3072: set=ERR QubesDaemonAccessError: Got empty response from qubesd. See journalctl in dom0 for det | get_len=3072
+[19:06:51] running value len=3073: set=ERR QubesDaemonAccessError: Got empty response from qubesd. See journalctl in dom0 for det | get_len=3073
+[19:06:52] running value len=4000: set=ERR QubesDaemonAccessError: Got empty response from qubesd. See journalctl in dom0 for det | get_len=4000
+[19:06:52] running value len=4095: set=ERR QubesDaemonAccessError: Got empty response from qubesd. See journalctl in dom0 for det | get_len=4095
+[19:06:52] running value len=4096: set=ERR QubesDaemonAccessError: Got empty response from qubesd. See journalctl in dom0 for det | get_len=4096
+[19:06:52] running value len=5000: set=ERR QubesDaemonAccessError: Got empty response from qubesd. See journalctl in dom0 for det | get_len=5000
+[19:06:52] --- 4c & 4d: guest FeaturesRequest and local QubesDB writes (while work-test is still running)
+[19:06:54] IN work-test $ qubesdb-write /features-request/vm-config.injected pwned && qrexec-client-vm dom0 qubes.FeaturesRequest; echo rc=$? -> rc=0 rc=0
+[19:06:54] dom0 check vm-config.injected on work-test: ERR QubesFeatureNotFoundError: Feature not set for domain work-test: vm-config.injected
+[19:06:54] dom0 check vm-config.injected on fedora-44-xfce: ERR QubesFeatureNotFoundError: Feature not set for domain fedora-44-xfce: vm-config.injected
+[19:06:55] IN work-test $ qubesdb-write /vm-config/localonly guestval && qubesdb-read /vm-config/localonly -> rc=0 guestval
+[19:06:55] dom0 check vm-config.localonly on work-test: ERR QubesFeatureNotFoundError: Feature not set for domain work-test: vm-config.localonly
+[19:06:55] --- 3b & 4a: oversized value set on HALTED qube blocking qvm-start, and TemplateVM non-inheritance on clean boot
+[19:07:02] $ qvm-kill work-test
+   rc=0 
+[19:07:04] halted set len=5000: OK 
+[19:07:08] $ qvm-start work-test 2>&1 || true
+   rc=0 Error: Starting qube failed: work-test: Got empty response from qubesd. See journalctl in dom0 for details.
+[19:07:08] STATE after start attempt with 5000B vm-config work-test: {"active_template": "fedora-44-xfce (D)", "allowed_reboots": "0 (D)", "cwt:os-distribution": {"active": "OK fedora", "deferred": "OK fedora"}, "cwt:template-name": {"active": "OK fedora-44-xfce", "deferred": "OK fedora-44-xfce"}, "default_dispvm": "default-dvm (D)", "default_user": "user (D)", "features_own": {"gui-events-max-delay": "100", "menu-items": "qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop", "vm-config.oversize": "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"}, "kernel": "6.18.66-2.33.fc41 (D)", "kernelopts": "swiotlb=2048 (D)", "klass": "AppVM (D)", "management_dispvm": "default-mgmt-dvm (D)", "maxmem": "0", "memory": "400 (D)", "netvm": "None", "power": "Transient", "qrexec_timeout": "600 (D)", "root_source": "qubes_dom0/vm-fedora-44-xfce-root", "root_vid": "qubes_dom0/vm-work-test-root", "shutdown_timeout": "60 (D)", "tags": ["audiovm-dom0", "created-by-dom0", "exp-own-tag", "guivm-dom0"], "template": "fedora-44-xfce", "template_for_dispvms": "False (D)", "vcpus": "2 (D)", "virt_mode": "pvh (D)"}
+[19:07:09] $ qvm-features fedora-44-xfce vm-config.from-template tpl-secret
+   rc=0 
+[19:07:09] $ qvm-start --skip-if-running work-test
+   rc=0 
+[19:07:10] IN work-test $ qubesdb-multiread /vm-config/ -> rc=125 2026-12-14 19:07:10.100 qrexec-client[22919]: qrexec-daemon-common.c:268:connect_unix_socket: connect /var/run/qubes/qrexec.work-test: No such file or directory
+[19:07:10] $ qvm-features --unset fedora-44-xfce vm-config.from-template
+   rc=0 
+[19:07:11] JOURNAL qubesd since 2026-12-14 19:06:38:
+   2026-12-14T19:06:52+00:00 dom0 qubesd[20844]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 148, in _get_sync_effects
+   2026-12-14T19:06:52+00:00 dom0 qubesd[20844]:     effect = func(self, event, **kwargs)
+   2026-12-14T19:06:52+00:00 dom0 qubesd[20844]:   File "/usr/lib/python3.13/site-packages/qubes/ext/vm_config.py", line 73, in on_domain_feature_set
+   2026-12-14T19:06:52+00:00 dom0 qubesd[20844]:     vm.untrusted_qdb.write("/vm-config/" + config, str(value))
+   2026-12-14T19:06:52+00:00 dom0 qubesd[20844]:     ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   2026-12-14T19:06:52+00:00 dom0 qubesd[20844]: qubesdb.Error: (0, 'Error')
+   2026-12-14T19:06:54+00:00 dom0 qubesd[20844]: WARNING vm.AppVM.work-test[20844]: Ignoring qubes.FeaturesRequest from template-based VM
+   2026-12-14T19:06:54+00:00 dom0 qubesd[20844]: WARNING vm.AppVM.work-test[20844]: Ignoring qubes.NotifyTools for template-based VM
+   2026-12-14T19:06:54+00:00 dom0 qubesd[20844]: WARNING vm.AppVM.work-test[20844]: Ignoring qubes.FeaturesRequest from template-based VM
+   2026-12-14T19:06:54+00:00 dom0 qubesd[20844]: WARNING vm.AppVM.work-test[20844]: Ignoring qubes.NotifyTools for template-based VM
+   2026-12-14T19:06:56+00:00 dom0 qubesd[20844]: INFO vm.AppVM.work-test[20844]: Begin kill
+   2026-12-14T19:06:56+00:00 dom0 qubesd[20844]: INFO vm.AppVM.work-test[20844]: Libvirt event received for domain: Halted: Destroyed
+   2026-12-14T19:07:02+00:00 dom0 qubesd[20844]: INFO vm.AppVM.work-test[20844]: Complete kill
+   2026-12-14T19:07:04+00:00 dom0 qubesd[20844]: INFO vm.AppVM.work-test[20844]: Starting qube work-test
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]: INFO vm.AppVM.work-test[20844]: Libvirt event received for domain: Defined: Updated
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]: INFO vm.AppVM.work-test[20844]: Libvirt event received for domain: Started: Booted
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]: INFO vm.AppVM.work-test[20844]: Received qid '18' and xid '25'
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]: INFO vm.AppVM.work-test[20844]: Setting Qubes DB info for the qube
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]: INFO vm.AppVM.work-test[20844]: Starting Qubes DB
+   2026-12-14T19:07:08+00:00 dom0 runuser[22894]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
+   2026-12-14T19:07:08+00:00 dom0 runuser[22894]: pam_unix(runuser:session): session closed for user user
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]: ERROR vm.AppVM.work-test[20844]: Start failed: (0, 'Error')
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]: INFO vm.AppVM.work-test[20844]: Begin kill
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]: INFO vm.AppVM.work-test[20844]: Cancelling domain startup
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]: ERROR app[20844]: failed call b'admin.vm.Start'+b'' (b'dom0' → b'work-test') with payload of 0 bytes due to 'unhandled exception'
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]: Traceback (most recent call last):
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 478, in respond
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:     response = await self.mgmt.execute(
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:                ^^^^^^^^^^^^^^^^^^^^^^^^
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:         untrusted_payload=untrusted_payload
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:     )
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:     ^
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:   File "/usr/lib/python3.13/site-packages/qubes/api/admin.py", line 1257, in vm_start
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:     await self.dest.start()
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:   File "/usr/lib/python3.13/site-packages/qubes/vm/qubesvm.py", line 1705, in start
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:     self.create_qdb_entries()
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:     ~~~~~~~~~~~~~~~~~~~~~~~^^
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:   File "/usr/lib/python3.13/site-packages/qubes/vm/qubesvm.py", line 3363, in create_qdb_entries
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:     self.fire_event("domain-qdb-create")
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:     ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 277, in fire_event
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:     sync_effects = self._get_sync_effects(
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:         funcs=sync_funcs, event=event, kwargs=kwargs
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:     )
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 148, in _get_sync_effects
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:     effect = func(self, event, **kwargs)
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:   File "/usr/lib/python3.13/site-packages/qubes/ext/vm_config.py", line 43, in on_domain_qdb_create
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:     vm.untrusted_qdb.write("/vm-config/{}".format(config), str(value))
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:     ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]: qubesdb.Error: (0, 'Error')
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]: ERROR asyncio[20844]: Task exception was never retrieved
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]: future: <Task finished name='Task-2120' coro=<QubesVM.kill() done, defined at /usr/lib/python3.13/site-packages/qubes/vm/qubesvm.py:2109> exception=Error(0, 'Error')>
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]: Traceback (most recent call last):
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:   File "/usr/lib/python3.13/site-packages/qubes/vm/qubesvm.py", line 2117, in kill
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:     cancelled_start = await self.cancel_start()
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:                       ^^^^^^^^^^^^^^^^^^^^^^^^^
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:   File "/usr/lib/python3.13/site-packages/qubes/vm/qubesvm.py", line 1526, in cancel_start
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]:     await self.startup_task
+   2026-12-14T19:07:08+00:00 dom0 qubesd[20844]: qubesdb.Error: (0, 'Error')

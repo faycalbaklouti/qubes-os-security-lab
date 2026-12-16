@@ -1,0 +1,281 @@
+=== finding-02 LIVE VERIFICATION ON THE LAB DOM0 ===
+$ hostname; cat /proc/sys/kernel/random/boot_id; date -u +%FT%TZ  [rc=0]
+  OUT: dom0
+  OUT: 08909bdd-6fa8-4040-9589-b14b2d54e843
+  OUT: 2026-12-14T19:56:52Z
+$ qvm-shutdown --wait --timeout=30 sys-whonix sys-firewall sys-net || true  [rc=0]
+  ERR: /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_shutdown.py:97: FutureWarning: Call to deprecated --timeout option, use --wait instead
+  ERR:   warn(
+  ERR: Error: Retrying shutdown of qubes that were in use for 2 time(s)
+  ERR: Error: Retrying shutdown of qubes that were in use: sys-firewall, sys-net
+  ERR: Error: Retrying shutdown of qubes that were in use: sys-net
+$ qvm-kill sys-whonix sys-firewall sys-net 2>/dev/null || true  [rc=0]
+$ xl info | grep free_memory  [rc=0]
+  OUT: free_memory            : 11359
+$ cp /var/lib/qubes/qubes.xml /tmp/qubes.xml.f02.bak  [rc=0]
+$ qvm-create --class AppVM --template fedora-44-xfce --label red --property template_for_dispvms=True --property netvm= --property memory=400 --property maxmem=500 --property vcpus=1 ver-dvm-tpl  [rc=0]
+$ qvm-features ver-dvm-tpl preload-dispvm-max 1  [rc=0]
+Waiting up to 90s for initial preload on ver-dvm-tpl...
+Initial preload ready: disp9938
+$ qvm-ls | grep -E 'NAME|ver-dvm-tpl|disp'  [rc=0]
+  OUT: NAME                       STATE    CLASS       LABEL   ACTIVE-TEMPLATE        TEMPLATE               NETVM
+  OUT: disp9683                   Paused   DispVM      red     default-dvm            default-dvm            sys-firewall
+  OUT: disp9938                   Paused   DispVM      red     ver-dvm-tpl            ver-dvm-tpl            -
+  OUT: ver-dvm-tpl                Halted   AppVM       red     fedora-44-xfce         fedora-44-xfce         -
+  ERR: please wait... ..............................................................................................................................................
+$ qvm-start ver-dvm-tpl  [rc=0]
+$ qvm-prefs ver-dvm-tpl template debian-13-xfce  [rc=0]
+$ qvm-prefs ver-dvm-tpl template; qvm-prefs ver-dvm-tpl active_template  [rc=0]
+  OUT: debian-13-xfce
+  OUT: fedora-44-xfce
+
+>>> PATH B: Consume waiting preload while ver-dvm-tpl runs with deferred template:
+$ qvm-run -p --dispvm=ver-dvm-tpl 'echo CONSUMED_PRELOAD && hostname'  [rc=0]
+  OUT: CONSUMED_PRELOAD
+  OUT: disp9938
+Waiting 15s for background domain-preload-dispvm-used refill to run...
+$ grep -n -C 8 'active_template' /var/lib/qubes/qubes.xml || true  [rc=0]
+  OUT: 257-        <property name="dispid">1057</property>
+  OUT: 258-        <property name="label">red</property>
+  OUT: 259-        <property name="maxmem">500</property>
+  OUT: 260-        <property name="memory">400</property>
+  OUT: 261-        <property name="name">disp1057</property>
+  OUT: 262-        <property name="qid">20</property>
+  OUT: 263-        <property name="uuid">2b0b35c2-be7f-40cc-a7bc-c192382f910e</property>
+  OUT: 264-        <property name="vcpus">1</property>
+  OUT: 265:        <property name="active_template">fedora-44-xfce</property>
+  OUT: 266-        <property name="netvm"></property>
+  OUT: 267-        <property name="template">ver-dvm-tpl</property>
+  OUT: 268-      </properties>
+  OUT: 269-      <features>
+  OUT: 270-        <feature name="menu-items">qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop</feature>
+  OUT: 271-        <feature name="preload-dispvm-in-progress">1</feature>
+  OUT: 272-      </features>
+  OUT: 273-      <tags>
+  OUT: --
+  OUT: 667-        <property name="label">red</property>
+  OUT: 668-        <property name="maxmem">500</property>
+  OUT: 669-        <property name="memory">400</property>
+  OUT: 670-        <property name="name">ver-dvm-tpl</property>
+  OUT: 671-        <property name="qid">18</property>
+  OUT: 672-        <property name="template_for_dispvms">True</property>
+  OUT: 673-        <property name="uuid">72bb149d-b18b-4b02-813f-03ea7b714abb</property>
+  OUT: 674-        <property name="vcpus">1</property>
+  OUT: 675:        <property name="active_template">fedora-44-xfce</property>
+  OUT: 676-        <property name="netvm"></property>
+  OUT: 677-        <property name="template">debian-13-xfce</property>
+  OUT: 678-      </properties>
+  OUT: 679-      <features>
+  OUT: 680-        <feature name="menu-items">qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop</feature>
+  OUT: 681-        <feature name="preload-dispvm-max">1</feature>
+  OUT: 682-        <feature name="preload-dispvm"></feature>
+  OUT: 683-      </features>
+$ journalctl -u qubesd -n 40 --no-pager | grep -E 'AttributeError|template_for_dispvms|get_feat_preload|preload|disp' || true  [rc=0]
+  OUT: Dec 14 19:58:56 dom0 qubesd[1992]: INFO vm.DispVM.disp1057[1992]: Marking preloaded qube
+  OUT: Dec 14 19:58:56 dom0 qubesd[1992]: INFO appmenus[1992]: Updating appmenus for 'disp1057' in 'dom0'
+  OUT: Dec 14 19:58:56 dom0 qubesd[1992]: future: <Task finished name='Task-5846' coro=<Emitter.fire_event_async() done, defined at /usr/lib/python3.13/site-packages/qubes/events.py:282> exception=AttributeError("'TemplateVM' object has no attribute 'get_feat_preload'")>
+  OUT: Dec 14 19:58:56 dom0 qubesd[1992]:   File "/usr/lib/python3.13/site-packages/qubes/vm/mix/dvmtemplate.py", line 595, in on_domain_preload_dispvm_used
+  OUT: Dec 14 19:58:56 dom0 qubesd[1992]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 995, in from_appvm
+  OUT: Dec 14 19:58:56 dom0 qubesd[1992]:     dispvm = await cls.gen_disposable(appvm, preload=preload, **kwargs)
+  OUT: Dec 14 19:58:56 dom0 qubesd[1992]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 1037, in gen_disposable
+  OUT: Dec 14 19:58:56 dom0 qubesd[1992]:     dispvm.mark_preload()
+  OUT: Dec 14 19:58:56 dom0 qubesd[1992]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 1053, in mark_preload
+  OUT: Dec 14 19:58:56 dom0 qubesd[1992]:     preload_dispvm = appvm.get_feat_preload()
+  OUT: Dec 14 19:58:56 dom0 qubesd[1992]: AttributeError: 'TemplateVM' object has no attribute 'get_feat_preload'
+  OUT: Dec 14 19:58:59 dom0 qubesd[1992]: INFO vm.DispVM.disp9938[1992]: Begin kill
+  OUT: Dec 14 19:58:59 dom0 qubesd[1992]: INFO vm.DispVM.disp9938[1992]: Libvirt event received for domain: Halted: Destroyed
+  OUT: Dec 14 19:59:00 dom0 qubesd[1992]: INFO appmenus[1992]: Removing appmenus for 'disp9938' in 'dom0'
+  OUT: Dec 14 19:59:01 dom0 qubesd[1992]: INFO vm.DispVM.disp9938[1992]: Removing volume root: qubes_dom0/vm-disp9938-root
+  OUT: Dec 14 19:59:01 dom0 qubesd[1992]: INFO vm.DispVM.disp9938[1992]: Removing volume private: qubes_dom0/vm-disp9938-private
+  OUT: Dec 14 19:59:01 dom0 qubesd[1992]: INFO vm.DispVM.disp9938[1992]: Removing volume volatile: qubes_dom0/vm-disp9938-volatile
+  OUT: Dec 14 19:59:01 dom0 qubesd[1992]: INFO vm.DispVM.disp9938[1992]: Removing volume kernel: 6.18.66-2.33.fc41
+  OUT: Dec 14 19:59:01 dom0 qubesd[1992]: INFO vm.DispVM.disp9938[1992]: Complete kill
+
+>>> PATH A: Direct qvm-run --dispvm=ver-dvm-tpl while ver-dvm-tpl runs with deferred template:
+$ qvm-run -p --dispvm=ver-dvm-tpl 'echo DIRECT_SPAWN'  [rc=1]
+  ERR: @dispvm:ver-dvm-tpl: Got empty response from qubesd. See journalctl in dom0 for details.
+  ERR: Traceback (most recent call last):
+  ERR:   File "/usr/bin/qvm-run", line 8, in <module>
+  ERR:     sys.exit(main())
+  ERR:              ~~~~^^
+  ERR:   File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 476, in main
+  ERR:     dispvm.cleanup()
+  ERR:     ~~~~~~~~~~~~~~^^
+  ERR:   File "/usr/lib/python3.13/site-packages/qubesadmin/vm/__init__.py", line 570, in cleanup
+  ERR:     self.kill()
+  ERR:     ~~~~~~~~~^^
+  ERR:   File "/usr/lib/python3.13/site-packages/qubesadmin/vm/__init__.py", line 149, in kill
+  ERR:     self.qubesd_call(self._method_dest, "admin.vm.Kill")
+  ERR:     ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  ERR:   File "/usr/lib/python3.13/site-packages/qubesadmin/base.py", line 107, in qubesd_call
+  ERR:     return self.app.qubesd_call(dest, method, arg, payload,
+  ERR:            ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  ERR:         payload_stream)
+  ERR:         ^^^^^^^^^^^^^^^
+  ERR:   File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 985, in qubesd_call
+  ERR:     return self._parse_qubesd_response(return_data)
+  ERR:            ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  ERR:   File "/usr/lib/python3.13/site-packages/qubesadmin/base.py", line 141, in _parse_qubesd_response
+  ERR:     raise exc_class(format_string, *args)
+  ERR: qubesadmin.exc.QubesVMNotStartedError: Domain is powered off: 'disp1772'
+$ grep -n -C 8 'active_template' /var/lib/qubes/qubes.xml || true  [rc=0]
+  OUT: 257-        <property name="dispid">1057</property>
+  OUT: 258-        <property name="label">red</property>
+  OUT: 259-        <property name="maxmem">500</property>
+  OUT: 260-        <property name="memory">400</property>
+  OUT: 261-        <property name="name">disp1057</property>
+  OUT: 262-        <property name="qid">20</property>
+  OUT: 263-        <property name="uuid">2b0b35c2-be7f-40cc-a7bc-c192382f910e</property>
+  OUT: 264-        <property name="vcpus">1</property>
+  OUT: 265:        <property name="active_template">fedora-44-xfce</property>
+  OUT: 266-        <property name="netvm"></property>
+  OUT: 267-        <property name="template">ver-dvm-tpl</property>
+  OUT: 268-      </properties>
+  OUT: 269-      <features>
+  OUT: 270-        <feature name="menu-items">qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop</feature>
+  OUT: 271-        <feature name="preload-dispvm-in-progress">1</feature>
+  OUT: 272-      </features>
+  OUT: 273-      <tags>
+  OUT: --
+  OUT: 288-        <property name="dispid">1772</property>
+  OUT: 289-        <property name="label">red</property>
+  OUT: 290-        <property name="maxmem">500</property>
+  OUT: 291-        <property name="memory">400</property>
+  OUT: 292-        <property name="name">disp1772</property>
+  OUT: 293-        <property name="qid">19</property>
+  OUT: 294-        <property name="uuid">62126312-17d4-4097-a12d-68c49b62acf5</property>
+  OUT: 295-        <property name="vcpus">1</property>
+  OUT: 296:        <property name="active_template">fedora-44-xfce</property>
+  OUT: 297-        <property name="netvm"></property>
+  OUT: 298-        <property name="template">ver-dvm-tpl</property>
+  OUT: 299-      </properties>
+  OUT: 300-      <features>
+  OUT: 301-        <feature name="menu-items">qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop</feature>
+  OUT: 302-      </features>
+  OUT: 303-      <tags>
+  OUT: 304-        <tag name="audiovm-dom0"/>
+  OUT: --
+  OUT: 697-        <property name="label">red</property>
+  OUT: 698-        <property name="maxmem">500</property>
+  OUT: 699-        <property name="memory">400</property>
+  OUT: 700-        <property name="name">ver-dvm-tpl</property>
+  OUT: 701-        <property name="qid">18</property>
+  OUT: 702-        <property name="template_for_dispvms">True</property>
+  OUT: 703-        <property name="uuid">72bb149d-b18b-4b02-813f-03ea7b714abb</property>
+  OUT: 704-        <property name="vcpus">1</property>
+  OUT: 705:        <property name="active_template">fedora-44-xfce</property>
+  OUT: 706-        <property name="netvm"></property>
+  OUT: 707-        <property name="template">debian-13-xfce</property>
+  OUT: 708-      </properties>
+  OUT: 709-      <features>
+  OUT: 710-        <feature name="menu-items">qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop</feature>
+  OUT: 711-        <feature name="preload-dispvm-max">1</feature>
+  OUT: 712-        <feature name="preload-dispvm"></feature>
+  OUT: 713-      </features>
+$ journalctl -u qubesd -n 45 --no-pager | tail -40  [rc=0]
+  OUT: Dec 14 19:59:16 dom0 runuser[11387]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
+  OUT: Dec 14 19:59:16 dom0 runuser[11386]: pam_unix(runuser:session): session closed for user user
+  OUT: Dec 14 19:59:16 dom0 runuser[11387]: pam_unix(runuser:session): session closed for user user
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]: INFO vm.DispVM.disp1772[1992]: Failed start, will kill the disposable
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]: INFO vm.DispVM.disp1772[1992]: Begin kill
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]: INFO vm.DispVM.disp1772[1992]: Failed startup of disposable with auto_cleanup=True will delete the domain
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]: ERROR app[1992]: failed call b'admin.vm.Start'+b'' (b'dom0' → b'disp1772') with payload of 0 bytes due to 'unhandled exception'
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]: Traceback (most recent call last):
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 1199, in start
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:     if not template.template_for_dispvms:
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]: AttributeError: 'TemplateVM' object has no attribute 'template_for_dispvms'
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]: During handling of the above exception, another exception occurred:
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]: Traceback (most recent call last):
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 1215, in start
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:     await self.kill()
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:   File "/usr/lib/python3.13/site-packages/qubes/vm/qubesvm.py", line 2126, in kill
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:     raise qubes.exc.QubesVMNotStartedError(self)
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]: qubes.exc.QubesVMNotStartedError: Domain is powered off: 'disp1772'
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]: During handling of the above exception, another exception occurred:
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]: Traceback (most recent call last):
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 478, in respond
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:     response = await self.mgmt.execute(
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:                ^^^^^^^^^^^^^^^^^^^^^^^^
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:         untrusted_payload=untrusted_payload
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:     )
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:     ^
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:   File "/usr/lib/python3.13/site-packages/qubes/api/admin.py", line 1257, in vm_start
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:     await self.dest.start()
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 1222, in start
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:     await self._delete_domain()
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 1154, in _delete_domain
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:     self._preload_cleanup()
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:     ~~~~~~~~~~~~~~~~~~~~~^^
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 1144, in _preload_cleanup
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:     if name in template.get_feat_preload():
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]:                ^^^^^^^^^^^^^^^^^^^^^^^^^
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]: AttributeError: 'TemplateVM' object has no attribute 'get_feat_preload'
+  OUT: Dec 14 19:59:17 dom0 qubesd[1992]: INFO vm.DispVM.disp1772[1992]: Begin kill
+
+>>> VERIFY Qubes(store='/var/lib/qubes/qubes.xml') load failure:
+$ python3 -c 'import qubes; qubes.Qubes("/var/lib/qubes/qubes.xml")'  [rc=1]
+  ERR: Traceback (most recent call last):
+  ERR:   File "<string>", line 1, in <module>
+  ERR:     import qubes; qubes.Qubes("/var/lib/qubes/qubes.xml")
+  ERR:                   ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  ERR:   File "/usr/lib/python3.13/site-packages/qubes/app.py", line 1420, in __init__
+  ERR:     self.load(lock=lock)
+  ERR:     ~~~~~~~~~^^^^^^^^^^^
+  ERR:   File "/usr/lib/python3.13/site-packages/qubes/app.py", line 1508, in load
+  ERR:     vm.load_properties(load_stage=4)
+  ERR:     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  ERR:   File "/usr/lib/python3.13/site-packages/qubes/__init__.py", line 728, in load_properties
+  ERR:     setattr(self, name, value)
+  ERR:     ~~~~~~~^^^^^^^^^^^^^^^^^^^
+  ERR:   File "/usr/lib/python3.13/site-packages/qubes/vm/__init__.py", line 767, in __set__
+  ERR:     super().__set__(instance, vm)
+  ERR:     ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  ERR:   File "/usr/lib/python3.13/site-packages/qubes/__init__.py", line 247, in __set__
+  ERR:     value = self._setter(instance, self, value)
+  ERR:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 88, in _setter_template
+  ERR:     raise qubes.exc.QubesPropertyValueError(
+  ERR:     ...<4 lines>...
+  ERR:     )
+  ERR: qubes.exc.QubesPropertyValueError: template for disposable must have template_for_dispvms=True
+
+>>> VERIFY systemctl restart qubesd fails on persisted qubes.xml:
+$ systemctl restart qubesd  [rc=1]
+  ERR: Job for qubesd.service failed because the control process exited with error code.
+  ERR: See "systemctl status qubesd.service" and "journalctl -xeu qubesd.service" for details.
+$ systemctl status qubesd --no-pager -l | tail -25  [rc=0]
+  OUT: ● qubesd.service - Qubes OS daemon
+  OUT:      Loaded: loaded (/usr/lib/systemd/system/qubesd.service; enabled; preset: enabled)
+  OUT:     Drop-In: /usr/lib/systemd/system/service.d
+  OUT:              └─10-timeout-abort.conf, 50-keep-warm.conf
+  OUT:      Active: activating (auto-restart) (Result: exit-code) since Mon 2026-12-14 19:59:18 UTC; 44ms ago
+  OUT:  Invocation: 67f4902d622949bc9cbd163c785a8183
+  OUT:     Process: 11483 ExecStart=/usr/bin/qubesd (code=exited, status=1/FAILURE)
+  OUT:    Main PID: 11483 (code=exited, status=1/FAILURE)
+  OUT:       Tasks: 8 (limit: 4617)
+  OUT:      Memory: 79.3M (peak: 200.5M)
+  OUT:         CPU: 416ms
+  OUT:      CGroup: /system.slice/qubesd.service
+  OUT:              ├─ 4345 /usr/sbin/qubesdb-daemon 7 disp9683
+  OUT:              ├─ 4360 /usr/sbin/qrexec-daemon -q -u ee7a15c5-b068-411a-bd81-3fc2a639550d -- 7 disp9683 user
+  OUT:              ├─10953 /usr/sbin/qubesdb-daemon 14 ver-dvm-tpl
+  OUT:              └─10965 /usr/sbin/qrexec-daemon -q -u 72bb149d-b18b-4b02-813f-03ea7b714abb -- 14 ver-dvm-tpl user
+  OUT: 
+  OUT: Dec 14 19:59:18 dom0 systemd[1]: qubesd.service: Consumed 416ms CPU time, 200.5M memory peak.
+
+>>> RECOVERING qubes.xml cleanly...
+Removed corrupted DispVM XML entries: [('disp1057', 'fedora-44-xfce'), ('disp1772', 'fedora-44-xfce')]
+$ systemctl reset-failed qubesd; systemctl start qubesd  [rc=0]
+$ systemctl is-active qubesd  [rc=0]
+  OUT: active
+$ qvm-kill ver-dvm-tpl 2>/dev/null || true  [rc=0]
+$ rm -rf /var/lib/qubes/appvms/disp1057 2>/dev/null || true  [rc=0]
+$ lvremove -f qubes_dom0/vm-disp1057-root qubes_dom0/vm-disp1057-private qubes_dom0/vm-disp1057-volatile 2>/dev/null || true  [rc=0]
+$ rm -rf /var/lib/qubes/appvms/disp1772 2>/dev/null || true  [rc=0]
+$ lvremove -f qubes_dom0/vm-disp1772-root qubes_dom0/vm-disp1772-private qubes_dom0/vm-disp1772-volatile 2>/dev/null || true  [rc=0]
+$ qvm-features --unset ver-dvm-tpl preload-dispvm-max 2>/dev/null || true  [rc=0]
+$ qvm-features --unset ver-dvm-tpl preload-dispvm 2>/dev/null || true  [rc=0]
+$ qvm-remove -f ver-dvm-tpl || true  [rc=0]
+$ rm -f /tmp/qubes.xml.f02.bak  [rc=0]
+F02_VERIFICATION_DONE

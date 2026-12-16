@@ -1,0 +1,69 @@
+[19:03:08] ==== L3c qubes.Log: 4000-byte concurrent file interleaving, exact-byte ENOSPC, mid-stream kill, and halted autostart=no | dom0 boot_id=dd0eb0cf-7552-4e84-ad92-4d162043bd03 | qubes-core-dom0-4.4.1-1.96.fc41.noarch qubes-core-admin-addon-whonix-4.4.0-1.4.fc41.noarch| nested lab, KSM on at L0
+[19:03:08] --- 0: free unused sys-whonix, sys-firewall, sys-net RAM/vCPUs in the lab
+[19:03:29] $ qvm-kill sys-whonix sys-firewall sys-net 2>&1 || true
+   rc=0 
+[19:03:29] $ xl list
+   rc=0 Name                                        ID   Mem VCPUs	State	Time(s)
+   Domain-0                                     0  4080     8     r-----    6923.2
+   disp6829                                     7   676     2     --p---      54.5
+   work-test                                   20   400     2     -b----    1276.5
+   logvm                                       23   400     2     -b----     497.2
+   sender2                                     24   400     2     -b----     347.1
+[19:03:29] $ printf 'qubes.Log * work-test logvm allow
+qubes.Log * sender2 logvm allow
+qubes.Log * @anyvm @anyvm deny
+' > /etc/qubes/policy.d/30-test-log.policy
+   rc=0 
+[19:03:29] --- 2: file:// concurrent 4000-byte unbuffered fprintf interleaving
+[19:03:31] $ qvm-features logvm vm-config.log-backend file:///home/user/interleave2.log
+   rc=0 
+[19:03:34] IN logvm $ rm -f /home/user/interleave2.log -> rc=0 
+[19:03:52] IN work-test $ python3 /tmp/w_flood.py -> rc=0 w_flood sent=16994 oks=16995 rc=0
+[19:03:52] sender2 result: s2_seq sent=150 oks=151 rc=0
+[19:04:01] IN logvm $ ls -lh /home/user/interleave2.log; python3 /tmp/icheck2.py; rm -f /home/user/interleave2.log -> rc=0 -rw-r--r--. 1 user user 65M Dec 14 19:03 /home/user/interleave2.log | total_lines=17144 clean_s2=110 spliced_lines=40 found_s2_tokens=150 missing_tokens=[] | SPLICED: (493, 3228, 'AAAAAAAAAAAAAAAAAAAAsender2 <6> S2-SEQ-0047-END\n') | SPLICED: (699, 2076, 'AAAAAAAAAAAAAAAAAAAAsender2 <6> S2-SEQ-0048-END\n') | SPLICED: (848, 1436, 'AAAAAAAAAAAAAAAAAAAAsender2 <6> S2-SEQ-0049-END\n') | SPLICED: (1200, 1436, 'AAAAAAAAAAAAAAAAAAAAsender2 <6> S2-SEQ-0052-END\n') | SPLICED: (1380, 2588, 'AAAAAAAAAAAAAAAAAAAAsender2 <6> S2-SEQ-0053-END\n') | SPLICED: (1553, 3356, 'AAAAAAAAAAAAAAAAAAAAsender2 <6> S2-SEQ-0054-END\n') | SPLICED: (2016, 1436, 'AAAAAAAAAAAAAAAAAAAAsender2 <6> S2-SEQ-0058-END\n') | SPLICED: (2079, 2460, 'AAAAAAAAAAAAAAAAAAAAsender2 <6> S2-SEQ-0059-END\n')
+[19:04:01] --- 3: file:// true ENOSPC (0 bytes available to uid 1000)
+[19:04:02] $ qvm-features logvm vm-config.log-backend file:///home/user/enospc2.log
+   rc=0 
+[19:04:06] IN logvm $ python3 /tmp/fill2.py; df -B1 /rw | tail -1; ls -la /home/user/enospc2.log -> rc=0 filled to exact byte, final err: [Errno 28] No space left on device | /dev/xvdb      2040373248 2023596032         0 100% /rw | -rw-r--r--. 1 user user 0 Dec 14 19:04 /home/user/enospc2.log
+[19:04:07] IN work-test $ printf 'enospc-drop-w1
+enospc-drop-w2
+' | qrexec-client-vm logvm qubes.Log; echo rc=$? -> rc=0 OK | OK | OK | rc=0
+[19:04:09] IN sender2 $ printf 'enospc-drop-s1
+enospc-drop-s2
+' | qrexec-client-vm logvm qubes.Log; echo rc=$? -> rc=0 OK | OK | OK | rc=0
+[19:04:12] IN logvm $ ls -la /home/user/enospc2.log; wc -c /home/user/enospc2.log; journalctl -b --no-pager --since '-45s' | grep -c 'enospc-drop' || true; journalctl -b --no-pager --since '-45s' | grep 'qubes.Log' | tail -6 || true; rm -f /home/user/filler2.bin /home/user/enospc2.log; df -h /rw | tail -1 -> rc=0 -rw-r--r--. 1 user user 0 Dec 14 19:04 /home/user/enospc2.log | 0 /home/user/enospc2.log | 0 | /dev/xvdb       2.0G  3.0M  1.9G   1% /rw
+[19:04:12] $ qvm-features --unset logvm vm-config.log-backend
+   rc=0 
+[19:04:12] --- 4: logvm running, killed mid-stream while sender writes lines
+[19:04:23] $ qvm-kill logvm
+   rc=0 
+[19:04:28] 4 sender midstream result: midstream oks=8 rc=255 err='2026-12-14 19:04:28.299 qrexec-client-vm[1866]: process_io.c:251:qrexec_process_io: vchan connection closed early (fds: 1 0 -1, status: -1 -1)'
+[19:04:28] --- 5: logvm now halted, policy allow autostart=no
+[19:04:30] STATE 5a logvm halted state logvm: {"active_template": "fedora-44-xfce (D)", "allowed_reboots": "0 (D)", "cwt:os-distribution": {"active": "OK fedora", "deferred": "OK fedora"}, "cwt:template-name": {"active": "OK fedora-44-xfce", "deferred": "OK fedora-44-xfce"}, "default_dispvm": "default-dvm (D)", "default_user": "user (D)", "features_own": {"menu-items": "qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop"}, "kernel": "6.18.66-2.33.fc41 (D)", "kernelopts": "swiotlb=2048 (D)", "klass": "AppVM (D)", "management_dispvm": "default-mgmt-dvm (D)", "maxmem": "0", "memory": "400 (D)", "netvm": "None", "power": "Halted", "qrexec_timeout": "600 (D)", "root_source": "qubes_dom0/vm-fedora-44-xfce-root", "root_vid": "qubes_dom0/vm-logvm-root", "shutdown_timeout": "60 (D)", "tags": ["audiovm-dom0", "created-by-dom0", "guivm-dom0"], "template": "fedora-44-xfce", "template_for_dispvms": "False (D)", "vcpus": "2 (D)", "virt_mode": "pvh (D)"}
+[19:04:30] $ printf 'qubes.Log * work-test logvm allow autostart=no
+qubes.Log * @anyvm @anyvm deny
+' > /etc/qubes/policy.d/30-test-log.policy
+   rc=0 
+[19:04:31] IN work-test $ echo 'while-killed-noautostart' | qrexec-client-vm logvm qubes.Log; echo rc=$? -> rc=0 Request refused | rc=0
+[19:04:31] STATE 5b logvm still halted logvm: {"active_template": "fedora-44-xfce (D)", "allowed_reboots": "0 (D)", "cwt:os-distribution": {"active": "OK fedora", "deferred": "OK fedora"}, "cwt:template-name": {"active": "OK fedora-44-xfce", "deferred": "OK fedora-44-xfce"}, "default_dispvm": "default-dvm (D)", "default_user": "user (D)", "features_own": {"menu-items": "qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop"}, "kernel": "6.18.66-2.33.fc41 (D)", "kernelopts": "swiotlb=2048 (D)", "klass": "AppVM (D)", "management_dispvm": "default-mgmt-dvm (D)", "maxmem": "0", "memory": "400 (D)", "netvm": "None", "power": "Halted", "qrexec_timeout": "600 (D)", "root_source": "qubes_dom0/vm-fedora-44-xfce-root", "root_vid": "qubes_dom0/vm-logvm-root", "shutdown_timeout": "60 (D)", "tags": ["audiovm-dom0", "created-by-dom0", "guivm-dom0"], "template": "fedora-44-xfce", "template_for_dispvms": "False (D)", "vcpus": "2 (D)", "virt_mode": "pvh (D)"}
+[19:04:31] $ rm -f /etc/qubes/policy.d/30-test-log.policy
+   rc=0 
+[19:04:36] $ qvm-kill sender2 2>&1 || true
+   rc=0 
+[19:04:36] JOURNAL qubesd since 2026-12-14 19:03:08:
+   2026-12-14T19:03:08+00:00 dom0 qubesd[20844]: INFO vm.AppVM.sys-whonix[20844]: Begin kill
+   2026-12-14T19:03:10+00:00 dom0 qubesd[20844]: INFO vm.AppVM.sys-whonix[20844]: Libvirt event received for domain: Halted: Destroyed
+   2026-12-14T19:03:10+00:00 dom0 qubesd[20844]: INFO vm.DispVM.sys-firewall[20844]: Begin kill
+   2026-12-14T19:03:17+00:00 dom0 qubesd[20844]: INFO vm.AppVM.sys-net[20844]: Begin kill
+   2026-12-14T19:03:19+00:00 dom0 qubesd[20844]: INFO vm.DispVM.sys-firewall[20844]: Libvirt event received for domain: Halted: Destroyed
+   2026-12-14T19:03:19+00:00 dom0 qubesd[20844]: INFO vm.AppVM.sys-net[20844]: Libvirt event received for domain: Halted: Destroyed
+   2026-12-14T19:03:27+00:00 dom0 qubesd[20844]: WARNING vm.DispVM.disp6829[20844]: Deferred detaching libvirt net device because qube is paused
+   2026-12-14T19:03:27+00:00 dom0 qubesd[20844]: INFO vm.DispVM.sys-firewall[20844]: Complete kill
+   2026-12-14T19:03:29+00:00 dom0 qubesd[20844]: INFO vm.AppVM.sys-whonix[20844]: Complete kill
+   2026-12-14T19:03:29+00:00 dom0 qubesd[20844]: INFO vm.AppVM.sys-net[20844]: Complete kill
+   2026-12-14T19:04:18+00:00 dom0 qubesd[20844]: INFO vm.AppVM.logvm[20844]: Begin kill
+   2026-12-14T19:04:19+00:00 dom0 qubesd[20844]: INFO vm.AppVM.logvm[20844]: Libvirt event received for domain: Halted: Destroyed
+   2026-12-14T19:04:23+00:00 dom0 qubesd[20844]: INFO vm.AppVM.logvm[20844]: Complete kill
+   2026-12-14T19:04:31+00:00 dom0 qubesd[20844]: INFO vm.AppVM.sender2[20844]: Begin kill
+   2026-12-14T19:04:32+00:00 dom0 qubesd[20844]: INFO vm.AppVM.sender2[20844]: Libvirt event received for domain: Halted: Destroyed
+   2026-12-14T19:04:36+00:00 dom0 qubesd[20844]: INFO vm.AppVM.sender2[20844]: Complete kill

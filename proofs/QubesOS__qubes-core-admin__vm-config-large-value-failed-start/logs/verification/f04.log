@@ -1,0 +1,101 @@
+=== finding-04 LIVE VERIFICATION ON THE LAB DOM0 ===
+$ hostname; cat /proc/sys/kernel/random/boot_id; date -u +%FT%TZ  [rc=0]
+  OUT: dom0
+  OUT: 08909bdd-6fa8-4040-9589-b14b2d54e843
+  OUT: 2026-12-14T20:11:48Z
+$ qvm-create --class AppVM --template fedora-44-xfce --label purple --property netvm= --property memory=400 --property maxmem=500 --property vcpus=1 ver-f04  [rc=0]
+$ qvm-start ver-f04  [rc=0]
+
+>>> 1. Boundary check on RUNNING ver-f04 (3071 vs 3072 bytes):
+$ python3 -c 'import subprocess; subprocess.run(["qvm-features", "ver-f04", "vm-config.ok", "A"*3071], check=True)'  [rc=0]
+$ qvm-run -p ver-f04 'qubesdb-read /vm-config/ok | wc -c'  [rc=0]
+  OUT: 3072
+$ python3 -c 'import subprocess; p=subprocess.run(["qvm-features", "ver-f04", "vm-config.big", "B"*3072], text=True, capture_output=True); print("rc=", p.returncode, "err=", p.stderr.strip())'  [rc=0]
+  OUT: rc= 1 err= qvm-features: error: Got empty response from qubesd. See journalctl in dom0 for details.
+$ qvm-features ver-f04 vm-config.big | wc -c  [rc=0]
+  OUT: 3073
+
+>>> 2. Key-length mismatch message check (53 chars -> '46 bytes' typo):
+$ qvm-features ver-f04 vm-config.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa x  [rc=1]
+  ERR: qvm-features: error: VM config name must not exceed 46 bytes
+
+>>> 3. Set 4096-byte vm-config.oversize on HALTED ver-f04 -> qvm-start crash + cancel_start orphan:
+$ qvm-features --unset ver-f04 vm-config.big || true  [rc=0]
+$ qvm-shutdown --wait --timeout=60 ver-f04 || qvm-kill ver-f04  [rc=0]
+  ERR: /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_shutdown.py:97: FutureWarning: Call to deprecated --timeout option, use --wait instead
+  ERR:   warn(
+$ python3 -c 'import subprocess; p=subprocess.run(["qvm-features", "ver-f04", "vm-config.oversize", "C"*4096], text=True, capture_output=True); print("halted_set_rc=", p.returncode, "err=", p.stderr.strip())'  [rc=0]
+  OUT: halted_set_rc= 0 err=
+$ qvm-features ver-f04 vm-config.oversize | wc -c  [rc=0]
+  OUT: 4097
+$ qvm-start ver-f04  [rc=1]
+  ERR: Error: Starting qube failed: ver-f04: Got empty response from qubesd. See journalctl in dom0 for details.
+
+>>> Check state immediately after failed qvm-start:
+$ qvm-ls ver-f04  [rc=0]
+  OUT: NAME     STATE      CLASS  LABEL   ACTIVE-TEMPLATE  TEMPLATE        NETVM
+  OUT: ver-f04  Transient  AppVM  purple  fedora-44-xfce   fedora-44-xfce  -
+  ERR: please wait... .........
+$ xl list | grep ver-f04 || echo NO_XL_DOMAIN  [rc=0]
+  OUT: ver-f04                                     30   400     1     --p---       0.0
+$ virsh -c xen:/// list --all | grep ver-f04 || true  [rc=0]
+  OUT:  30   ver-f04                 paused
+$ journalctl -u qubesd -n 45 --no-pager | tail -35  [rc=0]
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]: Traceback (most recent call last):
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 478, in respond
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:     response = await self.mgmt.execute(
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:                ^^^^^^^^^^^^^^^^^^^^^^^^
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:         untrusted_payload=untrusted_payload
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:     )
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:     ^
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:   File "/usr/lib/python3.13/site-packages/qubes/api/admin.py", line 1257, in vm_start
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:     await self.dest.start()
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:   File "/usr/lib/python3.13/site-packages/qubes/vm/qubesvm.py", line 1705, in start
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:     self.create_qdb_entries()
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:     ~~~~~~~~~~~~~~~~~~~~~~~^^
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:   File "/usr/lib/python3.13/site-packages/qubes/vm/qubesvm.py", line 3363, in create_qdb_entries
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:     self.fire_event("domain-qdb-create")
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:     ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 277, in fire_event
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:     sync_effects = self._get_sync_effects(
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:         funcs=sync_funcs, event=event, kwargs=kwargs
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:     )
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 148, in _get_sync_effects
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:     effect = func(self, event, **kwargs)
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:   File "/usr/lib/python3.13/site-packages/qubes/ext/vm_config.py", line 43, in on_domain_qdb_create
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:     vm.untrusted_qdb.write("/vm-config/{}".format(config), str(value))
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:     ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]: qubesdb.Error: (0, 'Error')
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]: ERROR asyncio[18615]: Task exception was never retrieved
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]: future: <Task finished name='Task-788' coro=<QubesVM.kill() done, defined at /usr/lib/python3.13/site-packages/qubes/vm/qubesvm.py:2109> exception=Error(0, 'Error')>
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]: Traceback (most recent call last):
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:   File "/usr/lib/python3.13/site-packages/qubes/vm/qubesvm.py", line 2117, in kill
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:     cancelled_start = await self.cancel_start()
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:                       ^^^^^^^^^^^^^^^^^^^^^^^^^
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:   File "/usr/lib/python3.13/site-packages/qubes/vm/qubesvm.py", line 1526, in cancel_start
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:     await self.startup_task
+  OUT: Dec 14 20:13:07 dom0 qubesd[18615]: qubesdb.Error: (0, 'Error')
+
+>>> Cleaning up orphaned Xen domain via xl destroy:
+$ xl destroy ver-f04 || true  [rc=0]
+$ qvm-ls ver-f04  [rc=0]
+  OUT: NAME     STATE   CLASS  LABEL   ACTIVE-TEMPLATE  TEMPLATE        NETVM
+  OUT: ver-f04  Halted  AppVM  purple  fedora-44-xfce   fedora-44-xfce  -
+  ERR: please wait... .........
+$ qvm-features --unset ver-f04 vm-config.oversize || true  [rc=0]
+
+>>> 4. Adversarial control: qrexec_timeout=1 (QubesVMError) during start:
+$ qvm-prefs ver-f04 qrexec_timeout 1  [rc=0]
+$ qvm-start ver-f04  [rc=1]
+  ERR: Error: Starting qube failed: ver-f04: Got empty response from qubesd. See journalctl in dom0 for details.
+$ qvm-ls ver-f04  [rc=0]
+  OUT: NAME     STATE      CLASS  LABEL   ACTIVE-TEMPLATE  TEMPLATE        NETVM
+  OUT: ver-f04  Transient  AppVM  purple  fedora-44-xfce   fedora-44-xfce  -
+  ERR: please wait... .........
+$ xl list | grep ver-f04 || echo NO_XL_DOMAIN  [rc=0]
+  OUT: ver-f04                                     31   400     1     --p---       0.0
+$ xl destroy ver-f04 2>/dev/null || true  [rc=0]
+$ qvm-kill ver-f04 2>/dev/null || true  [rc=0]
+$ qvm-remove -f ver-f04 || true  [rc=0]
+F04_VERIFICATION_DONE

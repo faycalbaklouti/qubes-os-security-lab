@@ -1,0 +1,35 @@
+=== finding-05 LIVE VERIFICATION ON THE LAB DOM0 ===
+$ hostname; cat /proc/sys/kernel/random/boot_id; date -u +%FT%TZ  [rc=0]
+  OUT: dom0
+  OUT: 08909bdd-6fa8-4040-9589-b14b2d54e843
+  OUT: 2026-12-14T20:13:24Z
+
+>>> PART 1: SystemInfoCache stale default_dispvm on named DispVM
+$ qvm-create --class AppVM --template fedora-44-xfce --label blue --property template_for_dispvms=True --property netvm= --property memory=400 --property maxmem=500 --property vcpus=1 ver-dvm1  [rc=0]
+$ qvm-create --class AppVM --template debian-13-xfce --label green --property template_for_dispvms=True --property netvm= --property memory=400 --property maxmem=500 --property vcpus=1 ver-dvm2  [rc=0]
+$ qvm-create --class DispVM --template ver-dvm1 --label yellow --property netvm= --property memory=400 --property maxmem=500 --property vcpus=1 ver-named-disp  [rc=0]
+BEFORE template change -> GetSystemInfo default_dispvm: ver-dvm1 power: Halted
+$ qvm-prefs ver-named-disp default_dispvm  [rc=0]
+  OUT: ver-dvm1
+$ qvm-prefs ver-named-disp template ver-dvm2  [rc=0]
+AFTER template change (halted) -> GetSystemInfo default_dispvm: ver-dvm1
+$ qvm-prefs ver-named-disp default_dispvm  [rc=0]
+  OUT: ver-dvm2
+$ qvm-start ver-named-disp  [rc=0]
+AFTER domain-start -> GetSystemInfo default_dispvm: ver-dvm2
+
+>>> PART 2: qubes.NotifyUpdates 4,500 ASCII digits & non-ASCII Unicode digits
+$ qvm-run -p ver-named-disp 'python3 -c "import sys; sys.stdout.buffer.write(b\"9\"*4500)" | qrexec-client-vm dom0 qubes.NotifyUpdates'  [rc=1]
+$ journalctl -u qubesd -n 25 --no-pager | grep -E 'NotifyUpdates|ValueError|4300|ProtocolError' || true  [rc=0]
+  OUT: Dec 14 20:14:05 dom0 qubesd[18615]: ERROR app[18615]: failed call b'qubes.NotifyUpdates'+b'' (b'ver-named-disp' → b'dom0') with payload of 4500 bytes due to 'unhandled exception'
+  OUT: Dec 14 20:14:05 dom0 qubesd[18615]: ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 4500 digits; use sys.set_int_max_str_digits() to increase the limit
+>>> Non-ASCII digit check (UTF-8 U+0662 = \xd9\xa2):
+$ qvm-run -p ver-named-disp 'python3 -c "import sys; sys.stdout.buffer.write(\"٢\".encode(\"utf-8\"))" | qrexec-client-vm dom0 qubes.NotifyUpdates'  [rc=2]
+$ journalctl -u qubesd -n 15 --no-pager | grep -E 'NotifyUpdates|ValueError|ProtocolError|digit' || true  [rc=0]
+  OUT: Dec 14 20:14:07 dom0 qubesd[18615]:         untrusted_update_count.isdigit(),
+  OUT: Dec 14 20:14:07 dom0 qubesd[18615]:         reason="Update count is not a digit",
+  OUT: Dec 14 20:14:07 dom0 qubesd[18615]:     raise ProtocolError(reason)
+  OUT: Dec 14 20:14:07 dom0 qubesd[18615]: qubes.exc.ProtocolError: Update count is not a digit
+$ qvm-kill ver-named-disp || true  [rc=0]
+$ qvm-remove -f ver-named-disp ver-dvm1 ver-dvm2 || true  [rc=0]
+F05_VERIFICATION_DONE

@@ -1,0 +1,197 @@
+[19:14:26] ==== D5 SystemInfoCache, Limited Admin API & R4.4 delta matrix, vm-stats & query_xs_memory, API tracing | dom0 boot_id=dd0eb0cf-7552-4e84-ad92-4d162043bd03 | qubes-core-dom0-4.4.1-1.96.fc41.noarch qubes-core-admin-addon-whonix-4.4.0-1.4.fc41.noarch| nested lab, KSM on at L0
+[19:14:26] STATE 0 work-test clean and running work-test: {"active_template": "fedora-44-xfce (D)", "allowed_reboots": "0 (D)", "cwt:os-distribution": {"active": "OK fedora", "deferred": "OK fedora"}, "cwt:template-name": {"active": "OK fedora-44-xfce", "deferred": "OK fedora-44-xfce"}, "default_dispvm": "default-dvm (D)", "default_user": "user (D)", "features_own": {"gui-events-max-delay": "100", "menu-items": "qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop"}, "kernel": "6.18.66-2.33.fc41 (D)", "kernelopts": "swiotlb=2048 (D)", "klass": "AppVM (D)", "management_dispvm": "default-mgmt-dvm (D)", "maxmem": "0", "memory": "400 (D)", "netvm": "None", "power": "Running", "qrexec_timeout": "600 (D)", "root_source": "qubes_dom0/vm-fedora-44-xfce-root", "root_vid": "qubes_dom0/vm-work-test-root", "shutdown_timeout": "60 (D)", "tags": ["audiovm-dom0", "created-by-dom0", "exp-own-tag", "guivm-dom0"], "template": "fedora-44-xfce", "template_for_dispvms": "False (D)", "vcpus": "2 (D)", "virt_mode": "pvh (D)"}
+[19:14:26] --- 1: SystemInfoCache invalidation: domain-add/delete (01972b6d) vs DispVM.template change
+[19:14:26] initial named-disp in SystemInfoCache: {"internal": null, "tags": ["audiovm-dom0", "exp-tag-test-dvm", "guivm-dom0", "created-by-dom0"], "type": "DispVM", "template_for_dispvms": false, "default_dispvm": "test-dvm", "icon": "appvm-red", "label": "0xcc0000", "guivm": "dom0", "relayvm": null, "transport_rpc": null, "power_state": "Halted", "uuid": "9a7f57e9-f691-4aaa-b720-a12f1d8a32c9"}
+[19:14:26] $ qvm-create --class AppVM --template fedora-44-xfce --label green test-cache-tmp
+   rc=1 app: Error creating VM: Qube already exists: test-cache-tmp
+[19:14:26] after create test-cache-tmp present in SystemInfoCache: True
+[19:14:27] $ qvm-remove -f test-cache-tmp
+   rc=0 
+[19:14:28] after remove test-cache-tmp present in SystemInfoCache: False
+[19:14:28] now test DispVM default_dispvm staleness in SystemInfoCache when named-disp.template changes:
+[19:14:28] $ qvm-prefs named-disp -D default_dispvm 2>&1 || true
+   rc=0 
+[19:14:28] $ qvm-prefs named-disp template test-dvm
+   rc=0 
+[19:14:28] before template change: actual default_dispvm= test-dvm cached= test-dvm
+[19:14:28] $ python3 /root/test/policy-eval.py named-disp @dispvm qubes.OpenURL
+   rc=0 
+[19:14:28] $ qvm-prefs named-disp template test-dvm2
+   rc=0 
+[19:14:29] AFTER halted template change test-dvm -> test-dvm2: actual default_dispvm= test-dvm2 cached= test-dvm
+[19:14:29] $ python3 /root/test/policy-eval.py named-disp @dispvm qubes.OpenURL
+   rc=0 
+[19:14:29] now test default-dvm -> whonix-workstation-18-dvm on named-disp:
+[19:14:29] $ qvm-prefs named-disp template default-dvm
+   rc=0 
+[19:14:29] $ qvm-prefs named-disp template whonix-workstation-18-dvm
+   rc=0 
+[19:14:29] AFTER default-dvm -> whonix-workstation-18-dvm: actual default_dispvm= whonix-workstation-18-dvm cached= whonix-workstation-18-dvm
+[19:14:29] $ python3 /root/test/policy-eval.py named-disp @dispvm qubes.OpenURL
+   rc=0 
+[19:14:30] $ qvm-prefs named-disp template test-dvm
+   rc=0 
+[19:14:30] --- 2: Limited Admin API rights & delta matrix on R4.4 main
+[19:14:30] $ cat /etc/qubes/policy.d/include/admin-global-ro /etc/qubes/policy.d/include/admin-local-ro
+   rc=0 ## This file is included from all global read-only admin.* policy files
+   ## _in default configuration_. To allow only specific action,
+   ## edit specific policy file.
+   
+   ## Note that policy parsing stops at the first match.
+   
+   ## Please use a single # to start your custom comments
+   
+   ## Include all already having write access
+   !include include/admin-global-rwx
+   
+   ## Add your entries here, make sure to append "target=dom0" to all allow/ask actions
+   
+   ## This file is included from all local read-only admin.* policy files
+   ## _in default configuration_. To allow only specific action,
+   ## edit specific policy file.
+   
+   ## Note that policy parsing stops at the first match.
+   
+   ## Please use a single # to start your custom comments
+   
+   ## Include all already having write access
+   !include include/admin-local-rwx
+   
+   ## Add your entries here, make sure to append "target=dom0" to all allow/ask actions
+[19:14:30] $ grep -n -E 'Dom0HomeSize|backup[.]Info|vm[.]Stats|CheckWithTemplate|Suspend|Resume|ephemeral' /etc/qubes/policy.d/90-admin-default.policy
+   rc=0 41:!include-service admin.backup.Dom0HomeSize * include/admin-global-ro
+   43:!include-service admin.backup.Info * include/admin-global-ro
+   57:!include-service admin.pool.Set.ephemeral_volatile * include/admin-global-rwx
+   101:!include-service admin.vm.feature.CheckWithTemplate * include/admin-local-ro
+   102:!include-service admin.vm.feature.CheckWithTemplateAndAdminVM * include/admin-local-ro
+   123:!include-service admin.vm.Resume * include/admin-local-rwx
+   126:!include-service admin.vm.Stats * include/admin-global-ro
+   127:!include-service admin.vm.Suspend * include/admin-local-rwx
+   141:!include-service admin.vm.volume.Set.ephemeral * include/admin-local-rwx
+[19:14:30] $ qvm-tags sender2 add guivm-work-test
+   rc=0 
+[19:14:30] $ qvm-features fedora-44-xfce test-tpl-feat from-fedora
+   rc=0 
+[19:14:30] $ qvm-features debian-13-xfce test-tpl-feat from-debian
+   rc=0 
+[19:14:30] $ qvm-start --skip-if-running work-test
+   rc=0 
+[19:15:04] $ qvm-start --skip-if-running sender2
+   rc=0 
+[19:15:05] $ qvm-prefs sender2 template debian-13-xfce
+   rc=0 
+[19:15:05] STATE sender2 running with deferred debian sender2: {"active_template": "fedora-44-xfce", "allowed_reboots": "0 (D)", "cwt:os-distribution": {"active": "OK fedora", "deferred": "OK debian"}, "cwt:template-name": {"active": "OK fedora-44-xfce", "deferred": "OK debian-13-xfce"}, "default_dispvm": "default-dvm (D)", "default_user": "user (D)", "features_own": {"menu-items": "qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop"}, "kernel": "6.18.66-2.33.fc41 (D)", "kernelopts": "swiotlb=2048 (D)", "klass": "AppVM (D)", "management_dispvm": "default-mgmt-dvm (D)", "maxmem": "0", "memory": "400 (D)", "netvm": "None", "power": "Running", "qrexec_timeout": "600 (D)", "root_source": "qubes_dom0/vm-fedora-44-xfce-root", "root_vid": "qubes_dom0/vm-sender2-root", "shutdown_timeout": "60 (D)", "tags": ["audiovm-dom0", "created-by-dom0", "guivm-dom0", "guivm-work-test"], "template": "debian-13-xfce", "template_for_dispvms": "False (D)", "vcpus": "2 (D)", "virt_mode": "pvh (D)"}
+[19:15:12] IN work-test $ python3 /tmp/admin_probe.py -> rc=0 vm.List dom0 (filtered): rc=0 out=b'0\x00dom0 class=AdminVM state=Running uuid=00000000-0000-0000-0000-000000000000\nsender2 class=AppVM state=Running uuid=6791453d-0180-4a49-8209-' err='' | vm.List vault (out of scope): rc=126 out=b'' err='Request refused' | property.Get maxmem on dom0: rc=0 out=b'0\x00default=True type=int 16383' err='' | property.Get default_allowed_reboots: rc=0 out=b'0\x00default=True type=int 0' err='' | backup.Dom0HomeSize on dom0: rc=0 out=b'0\x0010342400' err='' | backup.Info (not granted): rc=126 out=b'' err='Request refused' | in-scope Get active_template: rc=127 out=b'' err='' | in-scope Get template: rc=127 out=b'' err='' | out-of-scope Get active_template (vault): rc=126 out=b'' err='Request refused' | in-scope Set active_template (prohibited): rc=127 out=b'' err='' | in-scope Reset active_template (prohibited): rc=127 out=b'' err='' | in-scope Set allowed_reboots_counter (prohibited): rc=127 out=b'' err='' | in-scope Reset allowed_reboots_counter (prohibited): rc=127 out=b'' err='' | in-scope Set allowed_reboots=2: rc=127 out=b'' err='' | in-scope Set maxmem on running non-hotplug (refused): rc=127 out=b'' err='' | in-scope CheckWithTemplate+test-tpl-feat (allowed): rc=127 out=b'' err='' | in-scope CheckWithTemplate+test-tpl-feat+deferred (narrow policy): rc=126 out=b'' err='Request refused' | out-of-scope CheckWithTemplate (vault): rc=126 out=b'' err='Request refused' | in-scope feature.Set deferred-netvm-original (prohibited): rc=127 out=b'' err='' | in-scope feature.Set preload-dispvm (prohibited): rc=127 out=b'' err='' | in-scope feature.Set preload-dispvm-completed (prohibited): rc=127 out=b'' err='' | in-scope feature.Set preload-dispvm-in-progress (prohibited): rc=127 out=b'' err='' | in-scope feature.Set vm-config.test: rc=127 out=b'' err='' | out-of-scope feature.Set vm-config.test on vault: rc=126 out=b'' err='Request refused' | in-scope tag.Set guivm-dom0 (protected): rc=127 out=b'' err='' | in-scope tag.Set audiovm-dom0 (protected): rc=127 out=b'' err='' | in-scope tag.Set relayvm-dom0 (protected): rc=127 out=b'' err='' | in-scope tag.Set created-by-dom0 (protected): rc=127 out=b'' err='' | in-scope volume.Set.ephemeral volatile True while running: rc=127 out=b'' err='' | in-scope volume.Clear private while running (refused on main): rc=127 out=b'' err='' | in-scope volume.CloneTo private while running (refused on main): rc=127 out=b'' err='' | vm.Stats chunks seen by scoped work-test: 78 |   STAT: b'1' |   STAT: b'connection-established' |   STAT: b'1' |   STAT: b'dom0' |   STAT: b'vm-stats' |   STAT: b'memory_kb' |   STAT: b'4177920' |   STAT: b'memory_assigned_total' |   STAT: b'4195328' |   STAT: b'memory_assigned_usable' |   STAT: b'4177920' |   STAT: b'memory_with_swap_used' |   STAT: b'774932' |   STAT: b'cpu_time' |   STAT: b'7245914'
+[19:15:12] now also test CheckWithTemplate+test-tpl-feat+deferred when wildcard * is allowed:
+[19:15:13] IN work-test $ qrexec-client-vm sender2 admin.vm.feature.CheckWithTemplate+test-tpl-feat | cat -v; echo; qrexec-client-vm sender2 admin.vm.feature.CheckWithTemplate+test-tpl-feat+deferred | cat -v; echo -> rc=0 
+[19:15:13] $ rm -f /etc/qubes/policy.d/30-test-admin.policy
+   rc=0 
+[19:15:13] $ qvm-features --unset fedora-44-xfce test-tpl-feat
+   rc=0 
+[19:15:13] $ qvm-features --unset debian-13-xfce test-tpl-feat
+   rc=0 
+[19:15:13] $ qvm-prefs sender2 template fedora-44-xfce
+   rc=0 
+[19:15:14] $ qvm-prefs sender2 allowed_reboots 0
+   rc=0 
+[19:15:14] $ qvm-features --unset sender2 vm-config.test 2>&1 || true
+   rc=0 
+[19:15:14] $ qvm-tags sender2 del guivm-work-test
+   rc=0 
+[19:15:16] $ qvm-kill sender2 2>&1 || true
+   rc=0 
+[19:15:16] --- 3: Per-qube memory reporting & query_xs_memory adversarial guest xenstore writes + NotifyUpdates >4300 digits
+[19:15:16] work-test xid: 26
+[19:15:17] IN work-test $ python3 /tmp/xs_test.py -> rc=0 which xenstore-write: /usr/bin/xenstore-write | guest write neg (len=4): write_rc=1 err="xenstore-write: invalid option -- '5'\nxenstore-write: invalid option -- '0'\nxenstore-write: invalid option -- '0'\nxenstore-write: Usage: xenstore-write [-h] [-R] key value [...]" read_len=0 | guest write nonascii (len=4): write_rc=1 err='xenstore-write: could not write path memory/meminfo' read_len=0 | guest write text (len=3): write_rc=1 err='xenstore-write: could not write path memory/meminfo' read_len=0 | guest write digits100 (len=100): write_rc=1 err='xenstore-write: could not write path memory/meminfo' read_len=0 | guest write digits2000 (len=2000): write_rc=1 err='xenstore-write: could not write path memory/meminfo' read_len=0 | guest write digits4305 (len=4305): write_rc=1 err='xenstore-write: could not write path memory/meminfo' read_len=0
+[19:15:21] $ python3 /tmp/stats_dom0.py
+   rc=0 qubesd-query Stats work-test len= 389 head= b'1\x00\x00connection-established\x00\x001\x00work-test\x00vm-stats\x00memory_kb\x00409656\x00memory_assigned_total\x00410624\x00memory_assigned_usable\x00409656\x00memory_with_swap_used\x00409656\x00cpu_time\x0088234\x00cpu_usage\x000\x00online_vcpus\x002\x00\x001\x00work-test\x00vm-stats\x00memory_kb\x00409656\x00memory_assigned_total\x00410624\x00memory_assigned_usable\x00409656\x00memory_' tail= b'pus\x002\x00\x001\x00work-test\x00vm-stats\x00memory_kb\x00409656\x00memory_assigned_total\x00410624\x00memory_assigned_usable\x00409656\x00memory_with_swap_used\x00409656\x00cpu_time\x0088377\x00cpu_usage\x002\x00online_vcpus\x002\x00\x00caught SIGTERM, exiting\n' err= b'Traceback (most recent call last):\n  File "/usr/bin/qubesd-query", line 5, in <module>\n    sys.exit(main())\n             ~~~~^^\n  File "/usr/lib/python3.13/site-packages/qubes/tools/qubesd_query.py", line 187, in main\n    returncode = loop.run_until_complete(coro)\n  File "/usr/lib64/python3.13/asyncio/base_events.py", line 723, in run_until_complete\n    raise RuntimeError(\'Event loop stopped before Future completed.\')\nRuntimeError: Event loop stopped before Future completed.\nTask was destroyed but it is pending!\ntask: <Task cancelling name=\'Task-1\' coro=<qubesd_client() running at /usr/lib/python3.13/site-packages/qubes/tools/qubesd_query.py:102> wait_for=<Future cancelled>>\nException ignored in: <coroutine object qubesd_client at 0x710413aea7a0>\nTraceback (most recent call last):\n  File "/usr/lib/python3.13/site-packages/qubes/tools/qubesd_query.py", line 109, in qubesd_client\n    writer.close()\n  File "/usr/lib64/python3.13/asyncio/streams.py", line 352, in close\n    return self._transport.close()\n  File "/usr/lib64/python3.13/asyncio/selector_events.py", line 1205, in close\n    super().close()\n  File "/usr/lib64/python3.13/asyncio/selector_events.py", line 865, in close\n    self._loop.call_soon(self._call_connection_lost, None)\n  File "/usr/lib64/python3.13/asyncio/base_events.py", line 833, in call_soon\n    self._check_closed()\n  File "/usr/lib64/python3.13/asyncio/base_events.py", line 556, in _check_closed\n    raise RuntimeError(\'Event loop is closed\')\nRuntimeError: Event loop is closed\n'
+[19:15:22] IN work-test $ python3 -c 'import subprocess; subprocess.run(["xenstore-write", "memory/meminfo", "9"*2000]); subprocess.run(["xenstore-write", "memory/swapinfo", "8"*2000])' -> rc=0 xenstore-write: could not write path memory/meminfo | xenstore-write: could not write path memory/swapinfo
+[19:15:26] $ python3 /tmp/stats_dom0.py
+   rc=0 qubesd-query Stats work-test len= 389 head= b'1\x00\x00connection-established\x00\x001\x00work-test\x00vm-stats\x00memory_kb\x00409656\x00memory_assigned_total\x00410624\x00memory_assigned_usable\x00409656\x00memory_with_swap_used\x00409656\x00cpu_time\x0089009\x00cpu_usage\x000\x00online_vcpus\x002\x00\x001\x00work-test\x00vm-stats\x00memory_kb\x00409656\x00memory_assigned_total\x00410624\x00memory_assigned_usable\x00409656\x00memory_' tail= b'pus\x002\x00\x001\x00work-test\x00vm-stats\x00memory_kb\x00409656\x00memory_assigned_total\x00410624\x00memory_assigned_usable\x00409656\x00memory_with_swap_used\x00409656\x00cpu_time\x0089100\x00cpu_usage\x001\x00online_vcpus\x002\x00\x00caught SIGTERM, exiting\n' err= b'Traceback (most recent call last):\n  File "/usr/bin/qubesd-query", line 5, in <module>\n    sys.exit(main())\n             ~~~~^^\n  File "/usr/lib/python3.13/site-packages/qubes/tools/qubesd_query.py", line 187, in main\n    returncode = loop.run_until_complete(coro)\n  File "/usr/lib64/python3.13/asyncio/base_events.py", line 723, in run_until_complete\n    raise RuntimeError(\'Event loop stopped before Future completed.\')\nRuntimeError: Event loop stopped before Future completed.\nTask was destroyed but it is pending!\ntask: <Task cancelling name=\'Task-1\' coro=<qubesd_client() running at /usr/lib/python3.13/site-packages/qubes/tools/qubesd_query.py:102> wait_for=<Future cancelled>>\nException ignored in: <coroutine object qubesd_client at 0x7b578027a7a0>\nTraceback (most recent call last):\n  File "/usr/lib/python3.13/site-packages/qubes/tools/qubesd_query.py", line 109, in qubesd_client\n    writer.close()\n  File "/usr/lib64/python3.13/asyncio/streams.py", line 352, in close\n    return self._transport.close()\n  File "/usr/lib64/python3.13/asyncio/selector_events.py", line 1205, in close\n    super().close()\n  File "/usr/lib64/python3.13/asyncio/selector_events.py", line 865, in close\n    self._loop.call_soon(self._call_connection_lost, None)\n  File "/usr/lib64/python3.13/asyncio/base_events.py", line 833, in call_soon\n    self._check_closed()\n  File "/usr/lib64/python3.13/asyncio/base_events.py", line 556, in _check_closed\n    raise RuntimeError(\'Event loop is closed\')\nRuntimeError: Event loop is closed\n'
+[19:15:26] IN work-test $ systemctl restart qubes-meminfo-writer 2>&1 || true -> rc=0 
+[19:15:26] test qubes.NotifyUpdates with 4500 ASCII digits (Python int_max_str_digits=4300 check):
+[19:15:27] IN work-test $ python3 -c 'import subprocess; p=subprocess.run(["qrexec-client-vm", "dom0", "qubes.NotifyUpdates"], input=b"9"*4500, capture_output=True); print("rc=", p.returncode, "out=", p.stdout, "err=", p.stderr)' -> rc=0 rc= 1 out= b'' err= b''
+[19:15:27] --- 4: API-call tracing check (qubesd.service unit & log format)
+[19:15:27] $ systemctl cat qubesd.service
+   rc=0 # /usr/lib/systemd/system/qubesd.service
+   [Unit]
+   Description=Qubes OS daemon
+   After=qubes-db-dom0.service libvirtd.service virtxend.service virtnodedevd.service qubes-qmemman.service
+   After=remote-fs.target
+   Before=systemd-user-sessions.service
+   
+   [Service]
+   Type=notify
+   ExecStart=/usr/bin/qubesd
+   Environment=LC_ALL=C.UTF-8
+   KillMode=process
+   Restart=on-failure
+   RestartSec=1s
+   
+   [Install]
+   WantedBy=multi-user.target
+   
+   # /usr/lib/systemd/system/service.d/10-timeout-abort.conf
+   # This file is part of the systemd package.
+   # See https://fedoraproject.org/wiki/Changes/Shorter_Shutdown_Timer.
+   #
+   # To facilitate debugging when a service fails to stop cleanly,
+   # TimeoutStopFailureMode=abort is set to "crash" services that fail to stop in
+   # the time allotted. This will cause the service to be terminated with SIGABRT
+   # and a coredump to be generated.
+   #
+   # To undo this configuration change, create a mask file:
+   #   sudo mkdir -p /etc/systemd/system/service.d
+   #   sudo ln -sv /dev/null /etc/systemd/system/service.d/10-timeout-abort.conf
+   
+   [Service]
+   TimeoutStopFailureMode=abort
+   
+   # /usr/lib/systemd/system/service.d/50-keep-warm.conf
+   # Disable freezing of user sessions to work around kernel bugs.
+   # See https://bugzilla.redhat.com/show_bug.cgi?id=2321268
+   [Service]
+   Environment=SYSTEMD_SLEEP_FREEZE_USER_SESSIONS=0
+[19:15:29] $ qvm-kill work-test 2>&1 || true
+   rc=0 
+[19:15:29] JOURNAL qubesd since 2026-12-14 19:14:26:
+   2026-12-14T19:14:26+00:00 dom0 qubesd[23038]: INFO appmenus[23038]: Removing appmenus for 'test-cache-tmp' in 'dom0'
+   2026-12-14T19:14:26+00:00 dom0 runuser[24134]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
+   2026-12-14T19:14:27+00:00 dom0 runuser[24134]: pam_unix(runuser:session): session closed for user user
+   2026-12-14T19:14:27+00:00 dom0 qubesd[23038]: INFO vm.AppVM.test-cache-tmp[23038]: Removing volume root: qubes_dom0/vm-test-cache-tmp-root
+   2026-12-14T19:14:27+00:00 dom0 qubesd[23038]: INFO vm.AppVM.test-cache-tmp[23038]: Removing volume private: qubes_dom0/vm-test-cache-tmp-private
+   2026-12-14T19:14:27+00:00 dom0 qubesd[23038]: INFO vm.AppVM.test-cache-tmp[23038]: Removing volume volatile: qubes_dom0/vm-test-cache-tmp-volatile
+   2026-12-14T19:14:27+00:00 dom0 qubesd[23038]: INFO vm.AppVM.test-cache-tmp[23038]: Removing volume kernel: 6.18.66-2.33.fc41
+   2026-12-14T19:14:30+00:00 dom0 qubesd[23038]: INFO vm.AppVM.sender2[23038]: Starting qube sender2
+   2026-12-14T19:14:32+00:00 dom0 qubesd[23038]: INFO vm.AppVM.sender2[23038]: Libvirt event received for domain: Defined: Updated
+   2026-12-14T19:14:32+00:00 dom0 qubesd[23038]: INFO vm.AppVM.sender2[23038]: Libvirt event received for domain: Started: Booted
+   2026-12-14T19:14:32+00:00 dom0 qubesd[23038]: INFO vm.AppVM.sender2[23038]: Received qid '23' and xid '27'
+   2026-12-14T19:14:32+00:00 dom0 qubesd[23038]: INFO vm.AppVM.sender2[23038]: Setting Qubes DB info for the qube
+   2026-12-14T19:14:32+00:00 dom0 qubesd[23038]: INFO vm.AppVM.sender2[23038]: Starting Qubes DB
+   2026-12-14T19:14:33+00:00 dom0 runuser[24515]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
+   2026-12-14T19:14:33+00:00 dom0 runuser[24515]: pam_unix(runuser:session): session closed for user user
+   2026-12-14T19:14:33+00:00 dom0 qubesd[23038]: INFO vm.AppVM.sender2[23038]: Activating qube
+   2026-12-14T19:14:33+00:00 dom0 qubesd[23038]: INFO vm.AppVM.sender2[23038]: Libvirt event received for domain: Resumed: Unpaused
+   2026-12-14T19:14:33+00:00 dom0 runuser[24528]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
+   2026-12-14T19:15:04+00:00 dom0 runuser[24528]: pam_unix(runuser:session): session closed for user user
+   2026-12-14T19:15:04+00:00 dom0 qubesd[23038]: INFO vm.AppVM.sender2[23038]: Started qube
+   2026-12-14T19:15:06+00:00 dom0 qubesd[23038]: WARNING root[23038]: warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+   2026-12-14T19:15:06+00:00 dom0 qubesd[23038]: INFO root[23038]: ignoring /etc/qubes-rpc/policy/include (not a file)
+   2026-12-14T19:15:14+00:00 dom0 qubesd[23038]: INFO vm.AppVM.sender2[23038]: Begin kill
+   2026-12-14T19:15:14+00:00 dom0 qubesd[23038]: INFO vm.AppVM.sender2[23038]: Libvirt event received for domain: Halted: Destroyed
+   2026-12-14T19:15:16+00:00 dom0 qubesd[23038]: INFO vm.AppVM.sender2[23038]: Complete kill
+   2026-12-14T19:15:27+00:00 dom0 qubesd[23038]: ERROR app[23038]: failed call b'qubes.NotifyUpdates'+b'' (b'work-test' → b'dom0') with payload of 4500 bytes due to 'unhandled exception'
+   2026-12-14T19:15:27+00:00 dom0 qubesd[23038]: Traceback (most recent call last):
+   2026-12-14T19:15:27+00:00 dom0 qubesd[23038]:   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 478, in respond
+   2026-12-14T19:15:27+00:00 dom0 qubesd[23038]:     response = await self.mgmt.execute(
+   2026-12-14T19:15:27+00:00 dom0 qubesd[23038]:                ^^^^^^^^^^^^^^^^^^^^^^^^
+   2026-12-14T19:15:27+00:00 dom0 qubesd[23038]:         untrusted_payload=untrusted_payload
+   2026-12-14T19:15:27+00:00 dom0 qubesd[23038]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   2026-12-14T19:15:27+00:00 dom0 qubesd[23038]:     )
+   2026-12-14T19:15:27+00:00 dom0 qubesd[23038]:     ^
+   2026-12-14T19:15:27+00:00 dom0 qubesd[23038]:   File "/usr/lib/python3.13/site-packages/qubes/api/misc.py", line 146, in qubes_notify_updates
+   2026-12-14T19:15:27+00:00 dom0 qubesd[23038]:     update_count = int(untrusted_update_count)
+   2026-12-14T19:15:27+00:00 dom0 qubesd[23038]: ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 4500 digits; use sys.set_int_max_str_digits() to increase the limit
+   2026-12-14T19:15:27+00:00 dom0 qubesd[23038]: INFO vm.AppVM.work-test[23038]: Begin kill
+   2026-12-14T19:15:27+00:00 dom0 qubesd[23038]: INFO vm.AppVM.work-test[23038]: Libvirt event received for domain: Halted: Destroyed
+   2026-12-14T19:15:29+00:00 dom0 qubesd[23038]: INFO vm.AppVM.work-test[23038]: Complete kill

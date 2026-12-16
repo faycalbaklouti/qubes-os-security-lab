@@ -1,0 +1,63 @@
+[17:53:31] ==== L1 qubes.Log: identity, sanitising, priorities, back ends | dom0 boot_id=dd0eb0cf-7552-4e84-ad92-4d162043bd03 | qubes-core-dom0-4.4.1-1.96.fc41.noarch qubes-core-admin-addon-whonix-4.4.0-1.4.fc41.noarch| nested lab, KSM on at L0
+[17:53:33] $ qvm-create --class AppVM --template fedora-44-xfce --label green logvm
+   rc=0 
+[17:53:33] $ qvm-prefs logvm netvm ''
+   rc=0 
+[17:53:33] $ qvm-prefs logvm maxmem 0
+   rc=0 
+[17:53:34] $ qvm-create --class AppVM --template fedora-44-xfce --label green sender2
+   rc=0 
+[17:53:35] $ qvm-prefs sender2 netvm ''
+   rc=0 
+[17:53:35] $ qvm-prefs sender2 maxmem 0
+   rc=0 
+[17:53:35] $ cat /etc/qubes/policy.d/30-test-log.policy
+   rc=0 qubes.Log * work-test logvm allow
+   qubes.Log * sender2 logvm allow
+   qubes.Log * @anyvm @anyvm deny
+[17:54:09] $ qvm-start --skip-if-running logvm
+   rc=0 
+[17:54:10] $ qvm-start --skip-if-running work-test
+   rc=0 
+[17:54:48] $ qvm-start --skip-if-running sender2
+   rc=0 
+[17:54:50] IN logvm $ rpm -q qubes-core-agent systemd; systemctl is-active systemd-journald; qubesdb-read /vm-config/log-backend 2>&1; id user -> rc=0 qubes-core-agent-4.4.2-1.42.fc44.x86_64 | systemd-259.9-1.fc44.x86_64 | active | Failed to read /vm-config/log-backend | uid=1000(user) gid=1000(user) groups=1000(user),98(qubes)
+[17:54:51] PUSH work-test:/tmp/send.sh rc=0 
+[17:54:52] PUSH sender2:/tmp/send.sh rc=0 
+[17:54:52] --- syslog back end (default): sender work-test
+[17:54:54] IN logvm $ nohup script -qfc 'sleep 40' /tmp/tty-user.log >/dev/null 2>&1 & sleep 2; echo started -> rc=0 started
+[17:54:55] IN work-test $ /tmp/send.sh -> rc=0 OK | OK | OK | OK | OK | OK | OK | OK | OK | OK | OK | OK | OK | OK | OK | OK | rc=0
+[17:54:59] IN logvm $ journalctl -b --no-pager -o json --since '-90s' | python3 -c 'import sys,json
+for l in sys.stdin:
+    d=json.loads(l)
+    if "qubes.Log" in str(d.get("SYSLOG_IDENTIFIER","")):
+        print(d.get("PRIORITY"), d.get("SYSLOG_IDENTIFIER"), d.get("_UID"), d.get("_COMM"), d.get("_SYSTEMD_UNIT"), repr(d.get("MESSAGE")))' -> rc=1 File "<string>", line 1 |     import sys,json\nfor l in sys.stdin:\n    d=json.loads(l)\n    if "qubes.Log" in str(d.get("SYSLOG_IDENTIFIER","")):\n        print(d.get("PRIORITY"), d.get("SYSLOG_IDENTIFIER"), d.get("_UID"), d.get("_COMM"), d.get("_SYSTEMD_UNIT"), repr(d.get("MESSAGE"))) |                     ^ | SyntaxError: unexpected character after line continuation character
+[17:55:36] IN logvm $ cat -v /tmp/tty-user.log | head -20; echo ---; journalctl -b --no-pager --since '-120s' | grep -i -E 'broadcast|wall' | head -> rc=0 Script started on 2026-12-14 17:54:52+00:00 [COMMAND="sleep 40" <not executed on terminal>] | ^M^M | Broadcast message from systemd-journald@logvm (Mon 2026-12-14 17:54:54 UTC):^M^M | ^M^M | qubes.Log(work-test)[984]: <0>priority 0 line^M^M | ^M^M |  | Script done on 2026-12-14 17:55:32+00:00 [COMMAND_EXIT_CODE="0"] | --- | Dec 14 17:54:02 fedora kernel: IPI shorthand broadcast: enabled | Dec 14 17:54:02 fedora systemd[1]: Started systemd-ask-password-wall.path - Forward Password Requests to Wall Directory Watch. | Dec 14 17:54:08 logvm systemd[1]: Starting qubes-antispoof.service - Qubes anti-spoofing firewall rules... | Dec 14 17:54:08 logvm systemd[1]: Finished qubes-antispoof.service - Qubes anti-spoofing firewall rules. | Dec 14 17:54:08 logvm systemd[1]: Starting qubes-iptables.service - Qubes base firewall settings... | Dec 14 17:54:09 logvm qubes-iptables[570]: nft: Applying firewall rules: OK | Dec 14 17:54:09 logvm qubes-iptables[570]: nft: Applying firewall rules: OK | Dec 14 17:54:09 logvm systemd[1]: Finished qubes-iptables.service - Qubes base firewall settings. | Dec 14 17:54:09 logvm systemd[1]: qubes-firewall.service - Qubes firewall updater skipped, unmet condition check ConditionPathExists=/var/run/qubes-service/qubes-firewall
+[17:55:36] --- a qube without an allow rule
+[17:55:36] IN logvm $ echo x | qrexec-client-vm work-test qubes.Log; echo rc=$? -> rc=0 Request refused | rc=0
+[17:55:36] --- file back end
+[17:55:37] $ qvm-features logvm vm-config.log-backend file:///home/user/qubes-log.txt
+   rc=0 
+[17:55:37] IN logvm $ qubesdb-read /vm-config/log-backend -> rc=0 file:///home/user/qubes-log.txt
+[17:55:37] IN work-test $ /tmp/send.sh -> rc=0 OK | OK | OK | OK | OK | OK | OK | OK | OK | OK | OK | OK | OK | OK | OK | OK | rc=0
+[17:55:38] IN sender2 $ /tmp/send.sh -> rc=0 OK | OK | OK | OK | OK | OK | OK | OK | OK | OK | OK | OK | OK | OK | OK | OK | rc=0
+[17:55:38] IN logvm $ ls -la /home/user/qubes-log.txt; cat -v /home/user/qubes-log.txt -> rc=0 -rw-r--r--. 1 user user 1144 Dec 14 17:55 /home/user/qubes-log.txt | work-test <6> plain line from work-test | work-test <3> <3>priority 3 line | work-test <0> <0>priority 0 line | work-test <7> <191>priority 191 line | work-test <7> <999>priority 999 line | work-test <6> <1234>four digits | work-test <6> <-1>negative | work-test <6> esc _[31mred_[0m bell _ cr _ overwritten tab _ end | work-test <6> sender2 <6> a line that imitates another qube | work-test <6> qubes.Log(sender2)[1]: imitates the syslog tag | work-test <6> invalid utf8 __ and overlong __ end | work-test <6> nul  | work-test <6> utf8 ok: M-NM-2 _ rlo _ txt | work-test <6> crlf line | work-test <6> no newline at end | sender2 <6> plain line from sender2 | sender2 <3> <3>priority 3 line | sender2 <0> <0>priority 0 line | sender2 <7> <191>priority 191 line | sender2 <7> <999>priority 999 line | sender2 <6> <1234>four digits | sender2 <6> <-1>negative | sender2 <6> esc _[31mred_[0m bell _ cr _ overwritten tab _ end | sender2 <6> sender2 <6> a line that imitates another qube | sender2 <6> qubes.Log(sender2)[1]: imitates the syslog tag | sender2 <6> invalid utf8 __ and overlong __ end | sender2 <6> nul  | sender2 <6> utf8 ok: M-NM-2 _ rlo _ txt | sender2 <6> crlf line | sender2 <6> no newline at end
+[17:55:38] --- file back end with a path that cannot be opened, and an unknown value
+[17:55:38] $ qvm-features logvm vm-config.log-backend file:///nonexistent-dir/x.log
+   rc=0 
+[17:55:39] IN work-test $ echo 'line with bad path' | qrexec-client-vm logvm qubes.Log; echo rc=$? -> rc=0 OK | OK | rc=0
+[17:55:39] $ qvm-features logvm vm-config.log-backend 'bogus %s %n value'
+   rc=0 
+[17:55:39] IN work-test $ echo 'line with bogus backend' | qrexec-client-vm logvm qubes.Log; echo rc=$? -> rc=0 OK | OK | rc=0
+[17:55:39] $ qvm-features logvm vm-config.log-backend file://relative.log
+   rc=0 
+[17:55:39] IN work-test $ echo 'line with relative path' | qrexec-client-vm logvm qubes.Log; echo rc=$? -> rc=0 OK | OK | rc=0
+[17:55:40] IN logvm $ journalctl -b --no-pager --since '-60s' | grep -E 'qubes.Log' | tail -12; ls -la /home/user/relative.log ~user/relative.log /relative.log 2>&1 | head -> rc=0 Dec 14 17:54:54 logvm qubes.Log(work-test)[984]: sender2 <6> a line that imitates another qube | Dec 14 17:54:54 logvm qubes.Log(work-test)[984]: qubes.Log(sender2)[1]: imitates the syslog tag | Dec 14 17:54:54 logvm qubes.Log(work-test)[984]: invalid utf8 __ and overlong __ end | Dec 14 17:54:54 logvm qubes.Log(work-test)[984]: nul | Dec 14 17:54:54 logvm qubes.Log(work-test)[984]: utf8 ok: β _ rlo _ txt | Dec 14 17:54:54 logvm qubes.Log(work-test)[984]: crlf line | Dec 14 17:54:54 logvm qubes.Log(work-test)[984]: no newline at end | Dec 14 17:54:59 logvm qubes.VMRootShell+-dom0[989]:     import sys,json\nfor l in sys.stdin:\n    d=json.loads(l)\n    if "qubes.Log" in str(d.get("SYSLOG_IDENTIFIER","")):\n        print(d.get("PRIORITY"), d.get("SYSLOG_IDENTIFIER"), d.get("_UID"), d.get("_COMM"), d.get("_SYSTEMD_UNIT"), repr(d.get("MESSAGE"))) | Dec 14 17:55:38 logvm qubes.Log(work-test)[1158]: qubes.Log: cannot open log file '/nonexistent-dir/x.log' (No such file or directory), falling back to syslog | Dec 14 17:55:38 logvm qubes.Log(work-test)[1158]: line with bad path | Dec 14 17:55:39 logvm qubes.Log(work-test)[1162]: qubes.Log: unrecognised log-backend value 'bogus %s %n value', falling back to syslog | Dec 14 17:55:39 logvm qubes.Log(work-test)[1162]: line with bogus backend | ls: cannot access '/relative.log': No such file or directory | -rw-r--r--. 1 user user 38 Dec 14 17:55 /home/user/relative.log | -rw-r--r--. 1 user user 38 Dec 14 17:55 /home/user/relative.log
+[17:55:40] --- stderr back end
+[17:55:40] $ qvm-features logvm vm-config.log-backend stderr
+   rc=0 
+[17:55:40] IN work-test $ echo '<3>line for stderr' | qrexec-client-vm logvm qubes.Log; echo rc=$? -> rc=0 OK | OK | <3> <3>line for stderr | rc=0
+[17:55:41] $ qvm-features --unset logvm vm-config.log-backend
+   rc=0 
+[17:55:41] IN logvm $ qubesdb-read /vm-config/log-backend; echo rc=$? -> rc=0 rc=0 | Failed to read /vm-config/log-backend
+[17:55:41] JOURNAL qubesd since 2026-12-14 17:53:31:

@@ -1,0 +1,76 @@
+=== FOLLOW-UP LIVE VERIFICATION ON THE LAB DOM0 (F04 CONTROL + F06 CONC/JOURNALD) ===
+$ hostname; cat /proc/sys/kernel/random/boot_id; date -u +%FT%TZ  [rc=0]
+  OUT: dom0
+  OUT: 08909bdd-6fa8-4040-9589-b14b2d54e843
+  OUT: 2026-12-14T20:17:58Z
+
+>>> PART A: F04 clean qrexec_timeout=1 control + 3071B on_domain_qdb_create check
+$ qvm-kill ver-f04c 2>/dev/null || true; qvm-remove -f ver-f04c 2>/dev/null || true  [rc=0]
+$ qvm-create --class AppVM --template fedora-44-xfce --label purple --property netvm= --property memory=400 --property maxmem=500 --property vcpus=1 ver-f04c  [rc=0]
+$ qvm-prefs ver-f04c qrexec_timeout 1  [rc=0]
+$ qvm-start ver-f04c  [rc=1]
+  ERR: Error: Starting qube failed: ver-f04c: Cannot connect to qrexec agent for 1 seconds, see /var/log/xen/console/guest-ver-f04c.log for details
+$ qvm-ls ver-f04c  [rc=0]
+  OUT: NAME      STATE   CLASS  LABEL   ACTIVE-TEMPLATE  TEMPLATE        NETVM
+  OUT: ver-f04c  Halted  AppVM  purple  fedora-44-xfce   fedora-44-xfce  -
+  ERR: please wait... .........
+$ xl list | grep ver-f04c || echo NO_XL_DOMAIN  [rc=0]
+  OUT: NO_XL_DOMAIN
+$ journalctl -u qubesd -n 20 --no-pager | grep -E 'ver-f04c|QubesVMError|Start failed|Complete kill|Cancelling' || true  [rc=0]
+  OUT: Dec 14 20:18:01 dom0 qubesd[18615]: INFO vm.AppVM.ver-f04c[18615]: Starting qube ver-f04c
+  OUT: Dec 14 20:18:04 dom0 qubesd[18615]: INFO vm.AppVM.ver-f04c[18615]: Libvirt event received for domain: Defined: Added
+  OUT: Dec 14 20:18:04 dom0 qubesd[18615]: INFO vm.AppVM.ver-f04c[18615]: Libvirt event received for domain: Started: Booted
+  OUT: Dec 14 20:18:04 dom0 qubesd[18615]: INFO vm.AppVM.ver-f04c[18615]: Received qid '18' and xid '36'
+  OUT: Dec 14 20:18:04 dom0 qubesd[18615]: INFO vm.AppVM.ver-f04c[18615]: Setting Qubes DB info for the qube
+  OUT: Dec 14 20:18:04 dom0 qubesd[18615]: INFO vm.AppVM.ver-f04c[18615]: Starting Qubes DB
+  OUT: Dec 14 20:18:04 dom0 qubesd[18615]: INFO vm.AppVM.ver-f04c[18615]: Activating qube
+  OUT: Dec 14 20:18:04 dom0 qubesd[18615]: INFO vm.AppVM.ver-f04c[18615]: Libvirt event received for domain: Resumed: Unpaused
+  OUT: Dec 14 20:18:05 dom0 qubesd[18615]: ERROR vm.AppVM.ver-f04c[18615]: Start failed: Cannot connect to qrexec agent for 1 seconds, see /var/log/xen/console/guest-ver-f04c.log for details
+  OUT: Dec 14 20:18:05 dom0 qubesd[18615]: INFO vm.AppVM.ver-f04c[18615]: Begin kill
+  OUT: Dec 14 20:18:05 dom0 qubesd[18615]: INFO vm.AppVM.ver-f04c[18615]: Cancelling domain startup
+  OUT: Dec 14 20:18:05 dom0 qubesd[18615]: INFO vm.AppVM.ver-f04c[18615]: Libvirt event received for domain: Halted: Destroyed
+  OUT: Dec 14 20:18:07 dom0 qubesd[18615]: INFO vm.AppVM.ver-f04c[18615]: Complete kill
+
+>>> PART A2: Does 3071B vm-config.ok boot cleanly on fresh ver-f04c?
+$ qvm-prefs ver-f04c -D qrexec_timeout  [rc=0]
+$ python3 -c 'import subprocess; subprocess.run(["qvm-features", "ver-f04c", "vm-config.ok", "A"*3071], check=True)'  [rc=0]
+$ qvm-start ver-f04c  [rc=0]
+$ qvm-ls ver-f04c  [rc=0]
+  OUT: NAME      STATE    CLASS  LABEL   ACTIVE-TEMPLATE  TEMPLATE        NETVM
+  OUT: ver-f04c  Running  AppVM  purple  fedora-44-xfce   fedora-44-xfce  -
+  ERR: please wait... .........
+$ xl list | grep ver-f04c || echo NO_XL_DOMAIN  [rc=0]
+  OUT: ver-f04c                                    37   420     1     r-----      30.4
+$ qvm-run -p ver-f04c 'qubesdb-read /vm-config/ok | wc -c' || true  [rc=0]
+  OUT: 3072
+$ xl destroy ver-f04c 2>/dev/null || true; qvm-kill ver-f04c 2>/dev/null || true; qvm-remove -f ver-f04c || true  [rc=0]
+
+>>> PART B: F06 live multi-qube file:// interleaving + column-0 forgery + journald suppression
+$ qvm-kill ver-log2 2>/dev/null || true; qvm-remove -f ver-log2 2>/dev/null || true  [rc=0]
+$ qvm-create --class AppVM --template fedora-44-xfce --label gray --property netvm= --property memory=400 --property maxmem=500 --property vcpus=1 ver-log2  [rc=0]
+$ qvm-start ver-log2  [rc=0]
+$ qvm-kill ver-a 2>/dev/null || true; qvm-remove -f ver-a 2>/dev/null || true  [rc=0]
+$ qvm-create --class AppVM --template fedora-44-xfce --label gray --property netvm= --property memory=400 --property maxmem=500 --property vcpus=1 ver-a  [rc=0]
+$ qvm-start ver-a  [rc=0]
+$ qvm-kill ver-b 2>/dev/null || true; qvm-remove -f ver-b 2>/dev/null || true  [rc=0]
+$ qvm-create --class AppVM --template fedora-44-xfce --label gray --property netvm= --property memory=400 --property maxmem=500 --property vcpus=1 ver-b  [rc=0]
+$ qvm-start ver-b  [rc=0]
+$ qvm-features ver-log2 vm-config.log-backend 'file:///tmp/conc2.log'  [rc=0]
+$ qvm-run -p ver-log2 'rm -f /tmp/conc2.log'  [rc=0]
+file:// concurrent: ver-a OKs=6001 err='' | ver-b OKs=401 err=''
+$ qvm-run -p ver-log2 'echo bGluZXMgPSBvcGVuKCcvdG1wL2NvbmMyLmxvZycsIGVycm9ycz0ncmVwbGFjZScpLnJlYWRsaW5lcygpCnZlcmJfY2xlYW4gPSBbbCBmb3IgbCBpbiBsaW5lcyBpZiBsLnN0YXJ0c3dpdGgoJ3Zlci1iIDw2PiA8Nj5SRUFMX1ZFUkJfU0VRXycpIGFuZCAnRk9SR0VEX0JZX1ZFUl9BJyBub3QgaW4gbF0KdmVyYl9taWRsaW5lID0gW2wgZm9yIGwgaW4gbGluZXMgaWYgJ1JFQUxfVkVSQl9TRVFfJyBpbiBsIGFuZCBub3QgbC5zdGFydHN3aXRoKCd2ZXItYiAnKV0KY29sMF9mb3JnZWQgPSBbbCBmb3IgbCBpbiBsaW5lcyBpZiBsLnN0YXJ0c3dpdGgoJ3Zlci1iIDw2PiBGT1JHRURfQllfVkVSX0EnKV0KdW5wcmVmaXhlZCA9IFtsIGZvciBsIGluIGxpbmVzIGlmIG5vdCBsLnN0YXJ0c3dpdGgoJ3Zlci1hIDw2PiAnKSBhbmQgbm90IGwuc3RhcnRzd2l0aCgndmVyLWIgPDY+ICcpXQpwcmludChmJ3RvdGFsPXtsZW4obGluZXMpfSB2ZXJiX2NsZWFuPXtsZW4odmVyYl9jbGVhbil9IHZlcmJfbWlkbGluZT17bGVuKHZlcmJfbWlkbGluZSl9IGNvbDBfZm9yZ2VkPXtsZW4oY29sMF9mb3JnZWQpfSB1bnByZWZpeGVkPXtsZW4odW5wcmVmaXhlZCl9JykKaWYgdmVyYl9taWRsaW5lOgogICAgcyA9IHZlcmJfbWlkbGluZVswXQogICAgcHJpbnQoJ1NBTVBMRSB2ZXJiX21pZGxpbmU6JywgcmVwcihzWzo0MF0gKyAnIC4uLiAnICsgc1stNzA6XSkpCmlmIGNvbDBfZm9yZ2VkOgogICAgcHJpbnQoJ1NBTVBMRSBjb2wwX2ZvcmdlZDonLCByZXByKGNvbDBfZm9yZ2VkWzBdWzo5MF0pKQppZiB1bnByZWZpeGVkOgogICAgcHJpbnQoJ1NBTVBMRSB1bnByZWZpeGVkOicsIHJlcHIodW5wcmVmaXhlZFswXVs6OTBdKSkK | base64 -d | python3'  [rc=0]
+  OUT: total=6400 verb_clean=399 verb_midline=1 col0_forged=0 unprefixed=1
+  OUT: SAMPLE verb_midline: 'ver-a <6> <6>AAAAAAAAAAAAAAAAAAAAAAAAAAA ... BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBver-b <6> <6>REAL_VERB_SEQ_0341\n'
+  OUT: SAMPLE unprefixed: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'
+
+>>> PART B2: F06 live syslog/journald shared session-1.scope cross-qube rate limiting
+$ qvm-features --unset ver-log2 vm-config.log-backend  [rc=0]
+journald concurrent: ver-a OKs=40001 err='' | ver-b OKs=201 err=''
+$ qvm-run -u root -p ver-log2 'echo -n ver_a_stored=; journalctl -t "qubes.Log(ver-a)" --no-pager | grep -c FLOOD_A_ || true; echo -n ver_b_stored=; journalctl -t "qubes.Log(ver-b)" --no-pager | grep -c VICTIM_B_ || true; journalctl -u systemd-journald --no-pager | grep -i Suppressed | tail -10 || true'  [rc=0]
+  OUT: ver_a_stored=34800
+  OUT: ver_b_stored=200
+$ rm -f /etc/qubes/policy.d/30-test-log2.policy  [rc=0]
+$ qvm-kill ver-log2 2>/dev/null || true; qvm-remove -f ver-log2 2>/dev/null || true  [rc=0]
+$ qvm-kill ver-a 2>/dev/null || true; qvm-remove -f ver-a 2>/dev/null || true  [rc=0]
+$ qvm-kill ver-b 2>/dev/null || true; qvm-remove -f ver-b 2>/dev/null || true  [rc=0]
+FOLLOWUP_VERIFICATION_DONE

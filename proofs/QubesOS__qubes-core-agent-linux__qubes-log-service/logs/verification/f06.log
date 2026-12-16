@@ -1,0 +1,105 @@
+=== finding-06 LIVE QA VERIFICATION ON THE LAB DOM0 ===
+$ hostname; cat /proc/sys/kernel/random/boot_id; date -u +%FT%TZ  [rc=0]
+  OUT: dom0
+  OUT: 08909bdd-6fa8-4040-9589-b14b2d54e843
+  OUT: 2026-12-14T20:14:13Z
+$ qvm-create --class AppVM --template fedora-44-xfce --label gray --property netvm= --property memory=400 --property maxmem=500 --property vcpus=1 ver-logvm  [rc=0]
+$ qvm-create --class AppVM --template fedora-44-xfce --label gray --property netvm= --property memory=400 --property maxmem=500 --property vcpus=1 ver-s1  [rc=0]
+$ qvm-create --class AppVM --template fedora-44-xfce --label gray --property netvm= --property memory=400 --property maxmem=500 --property vcpus=1 ver-s2  [rc=0]
+$ qvm-start ver-logvm  [rc=0]
+$ qvm-start ver-s1  [rc=0]
+$ qvm-start ver-s2  [rc=0]
+
+>>> 1. Verify shipped binary & default policy DENY:
+$ qvm-run -p ver-logvm 'rpm -q qubes-core-agent qubes-utils-libs; ls -la /etc/qubes-rpc/qubes.Log /usr/lib/qubes/vm-log; sha256sum /usr/lib/qubes/vm-log'  [rc=0]
+  OUT: qubes-core-agent-4.4.2-1.42.fc44.x86_64
+  OUT: qubes-utils-libs-4.4.0-1.20.fc44.x86_64
+  OUT: lrwxrwxrwx. 1 root root    21 Nov 29 00:00 /etc/qubes-rpc/qubes.Log -> /usr/lib/qubes/vm-log
+  OUT: -rwxr-xr-x. 1 root root 15688 Nov 29 00:00 /usr/lib/qubes/vm-log
+  OUT: 34af42e69741c614ae7cd2034fb42b96fa794e09a7822f7cecadc7a1fd6ea26b  /usr/lib/qubes/vm-log
+$ grep -rn 'qubes\.Log' /etc/qubes/policy.d/ /etc/qubes/rpc-config/ 2>&1 || echo 'NO_SHIPPED_POLICY'  [rc=0]
+  OUT: NO_SHIPPED_POLICY
+$ qvm-run -p ver-s1 'echo test | qrexec-client-vm ver-logvm qubes.Log'  [rc=126]
+  ERR: Request refused
+
+>>> 2. Verify relative file:// path behavior & strace write() chunking:
+$ qvm-features ver-logvm vm-config.log-backend 'file://ver-rel.log'  [rc=0]
+$ qvm-run -p ver-s1 'echo "<6>rel-path-test" | qrexec-client-vm ver-logvm qubes.Log'  [rc=0]
+  OUT: OK
+  OUT: OK
+$ qvm-run -p ver-logvm 'ls -la /home/user/ver-rel.log && cat /home/user/ver-rel.log'  [rc=0]
+  OUT: -rw-r--r--. 1 user user 28 Dec 14 20:16 /home/user/ver-rel.log
+  OUT: ver-s1 <6> <6>rel-path-test
+$ qvm-features ver-logvm vm-config.log-backend 'file:///tmp/strace.log'  [rc=0]
+$ qvm-run -p ver-logvm 'if command -v strace >/dev/null; then python3 -c "import sys; sys.stdout.write(\"<6>\"+\"A\"*400+\"\\n\")" | QREXEC_REMOTE_DOMAIN=ver-s1 strace -e write /usr/lib/qubes/vm-log 2>&1; else echo NO_STRACE; fi'  [rc=0]
+  OUT: NO_STRACE
+
+>>> 3. Concurrent multi-writer file:// line atomicity check:
+$ qvm-features ver-logvm vm-config.log-backend 'file:///tmp/conc.log'  [rc=0]
+$ qvm-run -p ver-logvm 'rm -f /tmp/conc.log'  [rc=0]
+S1 OKs=10001 err= | S2 OKs=1 err=File "<string>", line 1
+    import sys,time\nfor i in range(250):\n sys.stdout.write(f"<6>STREAM2-SEQ-{i:04d}-END\n"); sys.stdout.flush(); time.sleep(0.01)
+                    ^
+SyntaxError: unexpected character after line continuation character
+$ qvm-run -p ver-logvm "python3 - <<'PY'
+lines = open('/tmp/conc.log', errors='replace').readlines()
+s2_clean = [l for l in lines if l.startswith('ver-s2 <6> ') and 'STREAM2-SEQ-' in l and 'STREAM1_BLOCK_' not in l]
+s2_interleaved = [l for l in lines if 'STREAM2-SEQ-' in l and not l.startswith('ver-s2 ')]
+unprefixed_cont = [l for l in lines if not l.startswith('ver-s1 <6> ') and not l.startswith('ver-s2 <6> ')]
+print(f\"total_lines={len(lines)} s2_clean={len(s2_clean)} s2_interleaved_midline={len(s2_interleaved)} unprefixed_continuation_lines={len(unprefixed_cont)}\")
+if s2_interleaved:
+    print(\"SAMPLE s2_interleaved:\", repr(s2_interleaved[0][:60] + \" ... \" + s2_interleaved[0][-70:]))
+if unprefixed_cont:
+    print(\"SAMPLE unprefixed_cont:\", repr(unprefixed_cont[0][:80]))
+PY"  [rc=1]
+  OUT: total_lines=10000 s2_clean=0 s2_interleaved_midline=0 unprefixed_continuation_lines=0
+  ERR: /bin/bash: line 11: warning: here-document at line 1 delimited by end-of-file (wanted `PY')
+  ERR: Traceback (most recent call last):
+  ERR:   File "<stdin>", line 10, in <module>
+  ERR: NameError: name 'PY' is not defined
+
+>>> 4. Exact ENOSPC on 1 MiB tmpfs -> check return value vs bytes written:
+$ qvm-run -u root -p ver-logvm 'mkdir -p /tmp/fullfs && mount -t tmpfs -o size=1m tmpfs /tmp/fullfs && chmod 777 /tmp/fullfs && dd if=/dev/zero of=/tmp/fullfs/fill bs=4096 2>/dev/null || true; df -B1 /tmp/fullfs'  [rc=0]
+  OUT: Filesystem     1B-blocks    Used Available Use% Mounted on
+  OUT: tmpfs            1048576 1048576         0 100% /tmp/fullfs
+$ qvm-features ver-logvm vm-config.log-backend 'file:///tmp/fullfs/drop.log'  [rc=0]
+$ qvm-run -p ver-s2 'printf "<6>ENOSPC-CHECK-1\n<6>ENOSPC-CHECK-2\n" | qrexec-client-vm ver-logvm qubes.Log'  [rc=0]
+  OUT: OK
+  OUT: OK
+  OUT: OK
+$ qvm-run -p ver-logvm 'ls -la /tmp/fullfs/drop.log; journalctl -n 20 --no-pager | grep ENOSPC-CHECK || echo ZERO_JOURNAL_HITS'  [rc=0]
+  OUT: -rw-r--r--. 1 user user 0 Dec 14 20:16 /tmp/fullfs/drop.log
+  OUT: ZERO_JOURNAL_HITS
+  ERR: Hint: You are currently not seeing messages from other users and the system.
+  ERR:       Users in groups 'adm', 'systemd-journal', 'wheel' can see all messages.
+  ERR:       Pass -q to turn off this notice.
+$ qvm-run -u root -p ver-logvm 'umount /tmp/fullfs && rmdir /tmp/fullfs'  [rc=0]
+
+>>> 5. Default syslog backend: <0> priority & shared session-1.scope rate-limit check:
+$ qvm-features --unset ver-logvm vm-config.log-backend  [rc=0]
+$ qvm-run -p ver-s1 'printf "<0>PRIORITY-ZERO-TEST\n" | qrexec-client-vm ver-logvm qubes.Log'  [rc=0]
+  OUT: OK
+  OUT: OK
+$ qvm-run -p ver-logvm 'journalctl -o json -n 5 -t "qubes.Log(ver-s1)" | python3 -c "import sys,json; [print(json.loads(l).get(\"PRIORITY\"), json.loads(l).get(\"_SYSTEMD_UNIT\"), json.loads(l).get(\"MESSAGE\")) for l in sys.stdin]"'  [rc=0]
+  OUT: 0 session-1.scope <0>PRIORITY-ZERO-TEST
+$ qvm-run -p ver-logvm 'systemd-analyze cat-config systemd/journald.conf | grep -iE "ForwardToWall|RateLimit" || true'  [rc=0]
+  OUT: #RateLimitIntervalSec=30s
+  OUT: #RateLimitBurst=10000
+  OUT: #ForwardToWall=yes
+Syslog multi-stream: S1 OKs=60001 | S2 OKs=1
+$ qvm-run -p ver-logvm 'journalctl -t "qubes.Log(ver-s2)" --no-pager | grep -c S2-JRN- || true'  [rc=0]
+  OUT: 0
+  ERR: Hint: You are currently not seeing messages from other users and the system.
+  ERR:       Users in groups 'adm', 'systemd-journal', 'wheel' can see all messages.
+  ERR:       Pass -q to turn off this notice.
+$ qvm-run -p ver-logvm 'journalctl -u systemd-journald --no-pager | grep -i Suppressed | tail -10 || true'  [rc=0]
+  ERR: Hint: You are currently not seeing messages from other users and the system.
+  ERR:       Users in groups 'adm', 'systemd-journal', 'wheel' can see all messages.
+  ERR:       Pass -q to turn off this notice.
+$ qvm-kill ver-logvm 2>/dev/null || true  [rc=0]
+$ qvm-remove -f ver-logvm || true  [rc=0]
+$ qvm-kill ver-s1 2>/dev/null || true  [rc=0]
+$ qvm-remove -f ver-s1 || true  [rc=0]
+$ qvm-kill ver-s2 2>/dev/null || true  [rc=0]
+$ qvm-remove -f ver-s2 || true  [rc=0]
+F06_VERIFICATION_DONE

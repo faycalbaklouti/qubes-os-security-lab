@@ -1,0 +1,22 @@
+== vm-log sanitizer harness, binary ./vm-log-asan
+| case | expected | observed |
+|---|---|---|
+| QREXEC_REMOTE_DOMAIN unset | exit 1, nothing logged | rc=1 stdout=b'' logged=0 bytes |
+| invalid sender names (empty, slash, dot-dot, 32 chars, leading dash, space, newline, semicolon, leading digit) | exit 1, nothing logged | all 9 refused |
+| 31-character sender name | accepted, used as prefix | rc=0 line=b'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa <6> x\n' |
+| lines of 4088..4103, 8191..8193, 65536 and 1048576 bytes, five fill bytes, three line endings, back end file | no sanitizer report, output bounded and printable | longest output line 4107 bytes, sanitizer reports so far 0 |
+| lines of 4088..4103, 8191..8193, 65536 and 1048576 bytes, five fill bytes, three line endings, back end syslog | no sanitizer report, output bounded and printable | longest output line 4138 bytes, sanitizer reports so far 0 |
+| lines of 4088..4103, 8191..8193, 65536 and 1048576 bytes, five fill bytes, three line endings, back end stderr | no sanitizer report, output bounded and printable | longest output line 4102 bytes, sanitizer reports so far 0 |
+| 4095-byte line | logged whole | 4095 message bytes, ends b'BBBB' |
+| 4096-byte line | logged, last byte may be cut | 4095 message bytes, ends b'BBBB' |
+| 4097-byte line | cut and marked with ... | 4098 message bytes, ends b'B...' |
+| 5000-byte line then a short one | first cut with ..., second logged on its own | first ends b'B...', second b'work <6> short' |
+| priority prefixes <0>a <7>a <8>a <13>a <191>a <999>a <1000>a <-1>a <>a < 3>a <3 x<3>a <03>a <007>a | severity = number mod 8 for 1 to 3 digits, else 6 | prio=0 prio=7 prio=0 prio=5 prio=7 prio=7 prio=6 prio=6 prio=6 prio=6 prio=6 prio=6 prio=3 prio=7 |
+| NUL inside a line | no crash; text after NUL not logged | b'work <6> before\nwork <6> second\n' |
+| lines starting with NUL | skipped | b'work <6> real\n' replies=2 |
+| one line with every byte 0x01..0xFF except newline | only printable output | 264 output bytes, control bytes left: 0 |
+| log-backend values: syslog, stderr, file:// with empty path, missing directory, 5000-character path, format specifiers, empty, upper-case scheme | no crash, fall back to syslog when unusable | sanitizer reports so far 0 |
+| QubesDB not reachable | syslog back end | syslog got b'SYSLOG prio=6 ident=qubes.Log(work) msg=line\n' |
+| 3000 random inputs (raw bytes, token mixes, boundary-length lines), three back ends, seed 3636 | no sanitizer report, printable bounded output | 39 s, sanitizer reports 0, bad outputs 0 |
+
+TOTAL runs=3986 output lines checked=33631 sanitizer reports=0 failed expectations or bad outputs=0

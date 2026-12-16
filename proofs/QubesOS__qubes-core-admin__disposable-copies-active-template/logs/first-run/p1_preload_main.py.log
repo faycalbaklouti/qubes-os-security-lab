@@ -1,0 +1,210 @@
+[19:15:31] ==== P1 Preloaded disposables on main: lifecycle, vm-config copy, ephemeral-storage, and deferred template interaction | dom0 boot_id=dd0eb0cf-7552-4e84-ad92-4d162043bd03 | qubes-core-dom0-4.4.1-1.96.fc41.noarch qubes-core-admin-addon-whonix-4.4.0-1.4.fc41.noarch| nested lab, KSM on at L0
+[19:15:31] $ cp -a /var/lib/qubes/qubes.xml /root/test/qubes.xml.before-p1
+   rc=0 
+[19:15:31] $ qvm-features dom0
+   rc=0 preload-dispvm-threshold  1500
+   preload-dispvm-max        1
+   updates-available         
+   last-update               2026-12-14 10:42:36
+   last-updates-check        2026-12-14 10:47:13
+[19:15:31] $ qvm-ls --raw-data --fields NAME,STATE,CLASS,TEMPLATE | grep -E 'DispVM|dvm'
+   rc=0 default-dvm|Halted|AppVM|fedora-44-xfce
+   default-mgmt-dvm|Halted|AppVM|fedora-44-xfce
+   disp6829|Paused|DispVM|default-dvm
+   named-disp|Halted|DispVM|test-dvm
+   sys-firewall|Halted|DispVM|default-dvm
+   sys-usb|Halted|DispVM|default-dvm
+   test-dvm|Halted|AppVM|fedora-44-xfce
+   test-dvm2|Halted|AppVM|debian-13-xfce
+   whonix-workstation-18-dvm|Halted|AppVM|whonix-workstation-18
+[19:15:31] pause global default-dvm preloading so test-dvm has all resources:
+[19:15:31] $ qvm-features --unset dom0 preload-dispvm-max 2>&1 || true
+   rc=0 
+[19:15:31] $ qvm-kill disp6829 2>&1 || true
+   rc=0 
+[19:15:33] --- 1: enable preload-dispvm-max=1 + vm-config.from-dvm on test-dvm (halted, fedora-44-xfce) and verify preload creation
+[19:15:34] $ qvm-prefs test-dvm template fedora-44-xfce
+   rc=0 
+[19:15:34] $ qvm-features test-dvm vm-config.from-dvm dvm-copied
+   rc=0 
+[19:15:34] $ qvm-features test-dvm preload-dispvm-max 1
+   rc=0 
+[19:16:14] $ qvm-features test-dvm preload-dispvm
+   rc=0 disp838
+[19:16:14] STATE 1a preloaded disposable ready disp838: {"active_template": "test-dvm (D)", "allowed_reboots": "0 (D)", "auto_cleanup": "True", "cwt:os-distribution": {"active": "OK fedora", "deferred": "OK fedora"}, "cwt:template-name": {"active": "OK fedora-44-xfce", "deferred": "OK fedora-44-xfce"}, "default_dispvm": "test-dvm (D)", "default_user": "user (D)", "features_own": {"exp-dvm-feature": "test-dvm", "internal": "1", "menu-items": "qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop", "preload-dispvm-completed": "1", "preload-dispvm-in-progress": "", "vm-config.from-dvm": "dvm-copied"}, "kernel": "6.18.66-2.33.fc41 (D)", "kernelopts": "swiotlb=2048 (D)", "klass": "DispVM (D)", "management_dispvm": "default-mgmt-dvm (D)", "maxmem": "0", "memory": "400 (D)", "netvm": "None", "power": "Paused", "qrexec_timeout": "600 (D)", "root_source": "qubes_dom0/vm-fedora-44-xfce-root", "root_vid": "qubes_dom0/vm-disp838-root", "shutdown_timeout": "60 (D)", "tags": ["audiovm-dom0", "created-by-dom0", "exp-tag-test-dvm", "guivm-dom0"], "template": "test-dvm", "vcpus": "2 (D)", "virt_mode": "pvh (D)"}
+[19:16:14] --- 2: qubes-issues#11372 check on main (change ordinary feature on test-dvm while p1_name waits) + consume preload & check /vm-config/from-dvm
+[19:16:14] $ qvm-features test-dvm test-late-feat set-after-preload
+   rc=0 
+[19:16:17] $ qvm-features test-dvm preload-dispvm
+   rc=0 disp838
+[19:16:20] $ timeout 540 qvm-run --dispvm=test-dvm --no-gui -p -u root 'hostname; grep ^ID= /etc/os-release; qubesdb-multiread /vm-config/'
+   rc=0 disp838
+   ID=fedora
+   from-dvm = dvm-copied
+[19:16:20] $ qvm-features --unset test-dvm test-late-feat
+   rc=0 
+[19:16:20] $ qvm-features --unset test-dvm vm-config.from-dvm
+   rc=0 
+[19:17:02] $ qvm-features test-dvm preload-dispvm
+   rc=0 disp3612
+[19:17:02] --- 3: halted disposable template change while preloaded disposable waits + running named-disp runs
+[19:17:02] $ qvm-prefs named-disp template test-dvm
+   rc=0 
+[19:17:32] $ qvm-start --skip-if-running named-disp
+   rc=0 
+[19:17:33] IN named-disp $ grep ^ID= /etc/os-release -> rc=0 ID=fedora
+[19:17:33] $ qvm-prefs test-dvm template debian-13-xfce
+   rc=0 
+[19:18:06] $ qvm-features test-dvm preload-dispvm
+   rc=0 disp4712
+[19:18:06] STATE 3a new preload after halted template switch to debian disp4712: {"active_template": "test-dvm (D)", "allowed_reboots": "0 (D)", "auto_cleanup": "True", "cwt:os-distribution": {"active": "OK debian", "deferred": "OK debian"}, "cwt:template-name": {"active": "OK debian-13-xfce", "deferred": "OK debian-13-xfce"}, "default_dispvm": "test-dvm (D)", "default_user": "user (D)", "features_own": {"exp-dvm-feature": "test-dvm", "internal": "1", "menu-items": "qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop", "preload-dispvm-completed": "1", "preload-dispvm-in-progress": ""}, "kernel": "6.18.66-2.33.fc41 (D)", "kernelopts": "swiotlb=2048 (D)", "klass": "DispVM (D)", "management_dispvm": "default-mgmt-dvm (D)", "maxmem": "0", "memory": "400 (D)", "netvm": "None", "power": "Paused", "qrexec_timeout": "600 (D)", "root_source": "qubes_dom0/vm-debian-13-xfce-root", "root_vid": "qubes_dom0/vm-disp4712-root", "shutdown_timeout": "60 (D)", "tags": ["audiovm-dom0", "created-by-dom0", "exp-tag-test-dvm", "guivm-dom0"], "template": "test-dvm", "vcpus": "2 (D)", "virt_mode": "pvh (D)"}
+[19:18:12] $ timeout 540 qvm-run --dispvm=test-dvm --no-gui -p -u root 'grep ^ID= /etc/os-release'
+   rc=0 ID=debian
+[19:18:12] IN named-disp $ grep ^ID= /etc/os-release -> rc=0 ID=fedora
+[19:18:15] $ qvm-shutdown --wait named-disp
+   rc=0 
+[19:18:15] STATE 3b named-disp after shutdown named-disp: {"active_template": "test-dvm (D)", "allowed_reboots": "0 (D)", "auto_cleanup": "False (D)", "cwt:os-distribution": {"active": "OK debian", "deferred": "OK debian"}, "cwt:template-name": {"active": "OK debian-13-xfce", "deferred": "OK debian-13-xfce"}, "default_dispvm": "test-dvm (D)", "default_user": "user (D)", "features_own": {"exp-dvm-feature": "test-dvm", "gui-events-max-delay": "100", "menu-items": "qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop"}, "kernel": "6.18.66-2.33.fc41 (D)", "kernelopts": "swiotlb=2048 (D)", "klass": "DispVM (D)", "management_dispvm": "default-mgmt-dvm (D)", "maxmem": "0", "memory": "400 (D)", "netvm": "None", "power": "Halted", "qrexec_timeout": "600 (D)", "root_source": "qubes_dom0/vm-debian-13-xfce-root", "root_vid": "qubes_dom0/vm-named-disp-root", "shutdown_timeout": "60 (D)", "tags": ["audiovm-dom0", "created-by-dom0", "exp-tag-test-dvm", "guivm-dom0"], "template": "test-dvm", "vcpus": "2 (D)", "virt_mode": "pvh (D)"}
+[19:18:15] --- 4a: RUNNING disposable template with waiting preload -> deferred template change -> shutdown disposable template
+[19:18:41] preload waiting before test-dvm starts: disp4016
+[19:19:08] $ qvm-start test-dvm
+   rc=0 
+[19:19:08] $ qvm-prefs test-dvm template fedora-44-xfce
+   rc=0 
+[19:19:08] STATE 4a test-dvm running debian with deferred fedora test-dvm: {"active_template": "debian-13-xfce", "allowed_reboots": "0 (D)", "cwt:os-distribution": {"active": "OK debian", "deferred": "OK fedora"}, "cwt:template-name": {"active": "OK debian-13-xfce", "deferred": "OK fedora-44-xfce"}, "default_dispvm": "default-dvm (D)", "default_user": "user (D)", "features_own": {"exp-dvm-feature": "test-dvm", "menu-items": "qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop", "preload-dispvm": "disp4016", "preload-dispvm-max": "1"}, "kernel": "6.18.66-2.33.fc41 (D)", "kernelopts": "swiotlb=2048 (D)", "klass": "AppVM (D)", "management_dispvm": "default-mgmt-dvm (D)", "maxmem": "0", "memory": "400 (D)", "netvm": "None", "power": "Running", "qrexec_timeout": "600 (D)", "root_source": "qubes_dom0/vm-debian-13-xfce-root", "root_vid": "qubes_dom0/vm-test-dvm-root", "shutdown_timeout": "60 (D)", "tags": ["audiovm-dom0", "created-by-dom0", "exp-tag-test-dvm", "guivm-dom0"], "template": "fedora-44-xfce", "template_for_dispvms": "True", "vcpus": "2 (D)", "virt_mode": "pvh (D)"}
+[19:19:08] $ qvm-features test-dvm preload-dispvm
+   rc=0 disp4016
+[19:19:11] $ qvm-shutdown --wait test-dvm
+   rc=0 
+[19:19:16] $ qvm-features test-dvm preload-dispvm
+   rc=0 disp26
+[19:19:52] preload waiting after test-dvm shutdown: disp26
+[19:19:53] STATE 4a preload after test-dvm shutdown disp26: {"active_template": "test-dvm (D)", "allowed_reboots": "0 (D)", "auto_cleanup": "True", "cwt:os-distribution": {"active": "OK fedora", "deferred": "OK fedora"}, "cwt:template-name": {"active": "OK fedora-44-xfce", "deferred": "OK fedora-44-xfce"}, "default_dispvm": "test-dvm (D)", "default_user": "user (D)", "features_own": {"exp-dvm-feature": "test-dvm", "internal": "1", "menu-items": "qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop", "preload-dispvm-completed": "1", "preload-dispvm-in-progress": ""}, "kernel": "6.18.66-2.33.fc41 (D)", "kernelopts": "swiotlb=2048 (D)", "klass": "DispVM (D)", "management_dispvm": "default-mgmt-dvm (D)", "maxmem": "0", "memory": "400 (D)", "netvm": "None", "power": "Paused", "qrexec_timeout": "600 (D)", "root_source": "qubes_dom0/vm-fedora-44-xfce-root", "root_vid": "qubes_dom0/vm-disp26-root", "shutdown_timeout": "60 (D)", "tags": ["audiovm-dom0", "created-by-dom0", "exp-tag-test-dvm", "guivm-dom0"], "template": "test-dvm", "vcpus": "2 (D)", "virt_mode": "pvh (D)"}
+[19:19:55] $ timeout 540 qvm-run --dispvm=test-dvm --no-gui -p -u root 'hostname; grep ^ID= /etc/os-release'
+   rc=0 disp26
+   ID=fedora
+[19:19:55] --- 4b: RUNNING disposable template with deferred template change + waiting preload -> consume preload while test-dvm STILL runs (automatic background refill triggers F02!)
+[19:20:34] preload waiting before 4b: disp5964
+[19:21:09] $ qvm-start test-dvm
+   rc=0 
+[19:21:10] $ qvm-prefs test-dvm template debian-13-xfce
+   rc=0 
+[19:21:10] STATE 4b test-dvm running fedora with deferred debian test-dvm: {"active_template": "fedora-44-xfce", "allowed_reboots": "0 (D)", "cwt:os-distribution": {"active": "OK fedora", "deferred": "OK debian"}, "cwt:template-name": {"active": "OK fedora-44-xfce", "deferred": "OK debian-13-xfce"}, "default_dispvm": "default-dvm (D)", "default_user": "user (D)", "features_own": {"exp-dvm-feature": "test-dvm", "menu-items": "qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop", "preload-dispvm": "disp5964", "preload-dispvm-max": "1"}, "kernel": "6.18.66-2.33.fc41 (D)", "kernelopts": "swiotlb=2048 (D)", "klass": "AppVM (D)", "management_dispvm": "default-mgmt-dvm (D)", "maxmem": "0", "memory": "400 (D)", "netvm": "None", "power": "Running", "qrexec_timeout": "600 (D)", "root_source": "qubes_dom0/vm-fedora-44-xfce-root", "root_vid": "qubes_dom0/vm-test-dvm-root", "shutdown_timeout": "60 (D)", "tags": ["audiovm-dom0", "created-by-dom0", "exp-tag-test-dvm", "guivm-dom0"], "template": "debian-13-xfce", "template_for_dispvms": "True", "vcpus": "2 (D)", "virt_mode": "pvh (D)"}
+[19:21:13] $ timeout 540 qvm-run --dispvm=test-dvm --no-gui -p -u root 'hostname; grep ^ID= /etc/os-release'
+   rc=0 disp5964
+   ID=fedora
+[19:21:22] $ qvm-ls --raw-data --fields NAME,STATE,CLASS,TEMPLATE | grep -E 'DispVM'
+   rc=0 disp6451|Halted|DispVM|test-dvm
+   named-disp|Halted|DispVM|test-dvm
+   sys-firewall|Halted|DispVM|default-dvm
+   sys-usb|Halted|DispVM|default-dvm
+[19:21:22] $ grep -n 'active_template' /var/lib/qubes/qubes.xml || true
+   rc=0 255:        <property name="active_template">fedora-44-xfce</property>
+   659:        <property name="active_template">fedora-44-xfce</property>
+[19:21:22] clean up broken F02 leftover dispvms before continuing:
+[19:21:22] removing broken F02 leftover: disp6451
+[19:21:22] $ qvm-remove -f disp6451 2>&1 || true
+   rc=0 
+[19:21:23] $ qvm-kill test-dvm 2>&1 || true
+   rc=0 
+[19:21:26] --- 5: shutdown paused preload without --force (bb75f085) & ephemeral-storage toggle (c7ad6884)
+[19:21:27] $ qvm-prefs test-dvm template fedora-44-xfce
+   rc=0 
+[19:22:01] test bb75f085: qvm-shutdown --wait on paused preloaded disposable without --force: disp7675
+[19:22:02] $ qvm-shutdown --wait disp7675
+   rc=0 
+[19:22:06] $ qvm-ls --raw-data --fields NAME,STATE,CLASS,TEMPLATE | grep -E 'DispVM'
+   rc=0 named-disp|Halted|DispVM|test-dvm
+   sys-firewall|Halted|DispVM|default-dvm
+   sys-usb|Halted|DispVM|default-dvm
+[19:22:06] $ qvm-features fedora-44-xfce supported-feature.ephemeral-storage 2>&1 || true
+   rc=0 1
+[19:22:06] set ephemeral-storage on test-dvm: OK 
+[19:26:58] $ timeout 540 qvm-run --dispvm=test-dvm --no-gui -p -u root 'qubesdb-read /qubes-ephemeral-storage 2>&1 || true; lsblk'
+   rc=0 1
+   NAME               MAJ:MIN RM   SIZE RO TYPE MOUNTPOINTS
+   xvda               202:0    1    20G  1 disk 
+   ├─xvda1            202:1    1   200M  1 part 
+   ├─xvda2            202:2    1     2M  1 part 
+   └─xvda3            202:3    1  19.8G  1 part 
+     └─dmroot         252:0    0  19.8G  0 dm   /
+   xvdb               202:16   1     2G  1 disk 
+   └─snapshot-private 252:1    0     2G  0 dm   /var/spool/cron
+                                                /home
+                                                /usr/local
+                                                /rw
+   xvdc               202:32   1    12G  0 disk 
+   ├─xvdc1            202:33   1     1G  0 part [SWAP]
+   └─xvdc2            202:34   1    11G  0 part 
+     └─dmroot         252:0    0  19.8G  0 dm   /
+   xvdd               202:48   1 726.7M  1 disk 
+   xvde               202:64   1     2G  0 disk 
+   └─snapshot-private 252:1    0     2G  0 dm   /var/spool/cron
+                                                /home
+                                                /usr/local
+                                                /rw
+   zram0              251:0    0   340M  0 disk [SWAP]
+[19:26:58] $ qvm-features --unset test-dvm ephemeral-storage
+   rc=0 
+[19:26:58] $ qvm-features --unset test-dvm preload-dispvm-max
+   rc=0 
+[19:27:01] JOURNAL qubesd since 2026-12-14 19:15:31:
+   2026-12-14T19:26:26+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9289[23038]: Starting Qubes DB
+   2026-12-14T19:26:26+00:00 dom0 runuser[31421]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
+   2026-12-14T19:26:26+00:00 dom0 runuser[31421]: pam_unix(runuser:session): session closed for user user
+   2026-12-14T19:26:26+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9289[23038]: Activating qube
+   2026-12-14T19:26:26+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9289[23038]: Libvirt event received for domain: Resumed: Unpaused
+   2026-12-14T19:26:26+00:00 dom0 runuser[31434]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
+   2026-12-14T19:26:27+00:00 dom0 qubesd[23038]: INFO vm.AppVM.test-dvm[23038]: Preloading '1' qube(s)
+   2026-12-14T19:26:27+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Marking preloaded qube
+   2026-12-14T19:26:27+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Creating directory: /var/lib/qubes/appvms/disp9511
+   2026-12-14T19:26:27+00:00 dom0 qubesd[23038]: INFO appmenus[23038]: Updating appmenus for 'disp9511' in 'dom0'
+   2026-12-14T19:26:27+00:00 dom0 qubesd[23038]: INFO appmenus[23038]: Removing appmenus for 'disp9511' in 'dom0'
+   2026-12-14T19:26:27+00:00 dom0 qubesd[23038]: INFO appmenus[23038]: Updating appmenus for 'disp9511' in 'dom0'
+   2026-12-14T19:26:27+00:00 dom0 runuser[31442]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
+   2026-12-14T19:26:27+00:00 dom0 runuser[31443]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
+   2026-12-14T19:26:28+00:00 dom0 runuser[31444]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
+   2026-12-14T19:26:28+00:00 dom0 runuser[31443]: pam_unix(runuser:session): session closed for user user
+   2026-12-14T19:26:28+00:00 dom0 runuser[31442]: pam_unix(runuser:session): session closed for user user
+   2026-12-14T19:26:28+00:00 dom0 runuser[31444]: pam_unix(runuser:session): session closed for user user
+   2026-12-14T19:26:28+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Starting qube disp9511
+   2026-12-14T19:26:30+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Libvirt event received for domain: Defined: Added
+   2026-12-14T19:26:30+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Libvirt event received for domain: Started: Booted
+   2026-12-14T19:26:30+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Received qid '24' and xid '39'
+   2026-12-14T19:26:30+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Setting Qubes DB info for the qube
+   2026-12-14T19:26:30+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Starting Qubes DB
+   2026-12-14T19:26:30+00:00 dom0 runuser[31776]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
+   2026-12-14T19:26:30+00:00 dom0 runuser[31776]: pam_unix(runuser:session): session closed for user user
+   2026-12-14T19:26:30+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Activating qube
+   2026-12-14T19:26:30+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Libvirt event received for domain: Resumed: Unpaused
+   2026-12-14T19:26:30+00:00 dom0 runuser[31789]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
+   2026-12-14T19:26:55+00:00 dom0 runuser[31434]: pam_unix(runuser:session): session closed for user user
+   2026-12-14T19:26:55+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9289[23038]: Started qube
+   2026-12-14T19:26:56+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9289[23038]: Begin kill
+   2026-12-14T19:26:56+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9289[23038]: Libvirt event received for domain: Halted: Destroyed
+   2026-12-14T19:26:57+00:00 dom0 qubesd[23038]: INFO appmenus[23038]: Removing appmenus for 'disp9289' in 'dom0'
+   2026-12-14T19:26:57+00:00 dom0 runuser[32014]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
+   2026-12-14T19:26:58+00:00 dom0 runuser[32014]: pam_unix(runuser:session): session closed for user user
+   2026-12-14T19:26:58+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9289[23038]: Removing volume root: qubes_dom0/vm-disp9289-root
+   2026-12-14T19:26:58+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9289[23038]: Removing volume private: qubes_dom0/vm-disp9289-private
+   2026-12-14T19:26:58+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9289[23038]: Removing volume volatile: qubes_dom0/vm-disp9289-volatile
+   2026-12-14T19:26:58+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9289[23038]: Removing volume kernel: 6.18.66-2.33.fc41
+   2026-12-14T19:26:58+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9289[23038]: Removing volume private-changes: qubes_dom0/vm-disp9289-private-changes
+   2026-12-14T19:26:58+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9289[23038]: Complete kill
+   2026-12-14T19:26:58+00:00 dom0 qubesd[23038]: INFO vm.AppVM.test-dvm[23038]: Removing qube(s) from preloaded list because of outdated volume(s) or property(ies): 'disp9511'
+   2026-12-14T19:26:58+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Begin cleanup
+   2026-12-14T19:26:58+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Begin kill
+   2026-12-14T19:26:58+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Cancelling domain startup
+   2026-12-14T19:26:58+00:00 dom0 qubesd[23038]: INFO vm.AppVM.test-dvm[23038]: Received preload event 'start' because of outdated volume(s) with a delay of 4.0 second(s)
+   2026-12-14T19:26:58+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Failed start, will kill the disposable
+   2026-12-14T19:26:58+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Begin kill
+   2026-12-14T19:26:58+00:00 dom0 runuser[31789]: pam_unix(runuser:session): session closed for user user
+   2026-12-14T19:26:58+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Libvirt event received for domain: Halted: Destroyed
+   2026-12-14T19:26:59+00:00 dom0 qubesd[23038]: INFO appmenus[23038]: Removing appmenus for 'disp9511' in 'dom0'
+   2026-12-14T19:26:59+00:00 dom0 runuser[32231]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
+   2026-12-14T19:26:59+00:00 dom0 runuser[32231]: pam_unix(runuser:session): session closed for user user
+   2026-12-14T19:26:59+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Removing volume root: qubes_dom0/vm-disp9511-root
+   2026-12-14T19:26:59+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Removing volume private: qubes_dom0/vm-disp9511-private
+   2026-12-14T19:26:59+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Removing volume volatile: qubes_dom0/vm-disp9511-volatile
+   2026-12-14T19:26:59+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Removing volume kernel: 6.18.66-2.33.fc41
+   2026-12-14T19:26:59+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Removing volume private-changes: qubes_dom0/vm-disp9511-private-changes
+   2026-12-14T19:26:59+00:00 dom0 qubesd[23038]: INFO vm.DispVM.disp9511[23038]: Complete kill

@@ -1,0 +1,64 @@
+=== finding-03b ADMIN.VM.SHUTDOWN+WAIT & XL RACE VERIFICATION ON THE LAB DOM0 ===
+$ hostname; cat /proc/sys/kernel/random/boot_id; date -u +%FT%TZ  [rc=0]
+  OUT: dom0
+  OUT: 08909bdd-6fa8-4040-9589-b14b2d54e843
+  OUT: 2026-12-14T20:10:30Z
+$ qvm-remove -f ver-f03 2>/dev/null || true  [rc=0]
+$ qvm-create --class AppVM --template fedora-44-xfce --label green --property netvm= --property memory=400 --property maxmem=500 --property vcpus=1 --property shutdown_timeout=3 ver-f03  [rc=0]
+
+--- Attempt 1 (admin.vm.Shutdown+wait, shutdown_timeout=3, guest poweroff -f at 2.2s) ---
+$ qvm-start ver-f03  [rc=0]
+qubesd_call raised after 3.03s QubesVMShutdownTimeoutError: Domain shutdown timed out: 'ver-f03'
+After attempt 1: xl='NO_XL_DOMAIN' virsh='shut off' qvm-ls='ver-f03|Running'
+WEDGED_REPRODUCED!
+
+>>> VERIFYING ALL 5 WEDGED SYMPTOMS LIVE:
+$ xl list | grep ver-f03 || echo 'NO_XL_DOMAIN'  [rc=0]
+  OUT: NO_XL_DOMAIN
+$ virsh -c xen:/// list --all | grep ver-f03 || true  [rc=0]
+  OUT:  -    ver-f03                 shut off
+$ qvm-ls ver-f03  [rc=0]
+  OUT: NAME     STATE    CLASS  LABEL  ACTIVE-TEMPLATE  TEMPLATE        NETVM
+  OUT: ver-f03  Running  AppVM  green  fedora-44-xfce   fedora-44-xfce  -
+  ERR: please wait... .........
+$ qvm-start ver-f03  [rc=1]
+  ERR: Error: Starting qube failed: ver-f03: Domain is already running
+$ qvm-shutdown ver-f03  [rc=0]
+  ERR: Error: Retrying shutdown of qubes that timed out: ver-f03
+  ERR: Error: Killing timed out qubes: ver-f03
+$ qvm-kill ver-f03  [rc=0]
+$ qvm-remove -f ver-f03  [rc=1]
+  ERR: qvm-remove: error: Domain is not powered off: 'ver-f03'
+$ journalctl -u qubesd -n 30 --no-pager | grep -E 'ver-f03|Halted|Running|shutdown|kill|invalid domain' || true  [rc=0]
+  OUT: Dec 14 20:10:24 dom0 qubesd[11493]: INFO vm.AppVM.anon-whonix[11493]: Libvirt event received for domain: Halted: Destroyed
+  OUT: Dec 14 20:10:28 dom0 qubesd[11493]: INFO vm.AppVM.anon-whonix[11493]: Complete kill
+  OUT: Dec 14 20:10:31 dom0 qubesd[11493]: INFO vm.AppVM.ver-f03[11493]: Creating directory: /var/lib/qubes/appvms/ver-f03
+  OUT: Dec 14 20:10:31 dom0 qubesd[11493]: INFO appmenus[11493]: Updating appmenus for 'ver-f03' in 'dom0'
+  OUT: Dec 14 20:10:32 dom0 qubesd[11493]: INFO appmenus[11493]: Updating appmenus for 'ver-f03' in 'dom0'
+  OUT: Dec 14 20:10:35 dom0 qubesd[11493]: INFO vm.AppVM.ver-f03[11493]: Starting qube ver-f03
+  OUT: Dec 14 20:10:39 dom0 qubesd[11493]: INFO vm.AppVM.ver-f03[11493]: Libvirt event received for domain: Defined: Added
+  OUT: Dec 14 20:10:39 dom0 qubesd[11493]: INFO vm.AppVM.ver-f03[11493]: Libvirt event received for domain: Started: Booted
+  OUT: Dec 14 20:10:39 dom0 qubesd[11493]: INFO vm.AppVM.ver-f03[11493]: Received qid '18' and xid '28'
+  OUT: Dec 14 20:10:39 dom0 qubesd[11493]: INFO vm.AppVM.ver-f03[11493]: Setting Qubes DB info for the qube
+  OUT: Dec 14 20:10:39 dom0 qubesd[11493]: INFO vm.AppVM.ver-f03[11493]: Starting Qubes DB
+  OUT: Dec 14 20:10:39 dom0 qubesd[11493]: INFO vm.AppVM.ver-f03[11493]: Activating qube
+  OUT: Dec 14 20:10:39 dom0 qubesd[11493]: INFO vm.AppVM.ver-f03[11493]: Libvirt event received for domain: Resumed: Unpaused
+  OUT: Dec 14 20:11:34 dom0 qubesd[11493]: INFO vm.AppVM.ver-f03[11493]: Started qube
+  OUT: Dec 14 20:11:34 dom0 qubesd[11493]: INFO vm.AppVM.ver-f03[11493]: Begin shutting down
+  OUT: Dec 14 20:11:37 dom0 qubesd[11493]: INFO vm.AppVM.ver-f03[11493]: Libvirt event received for domain: Halted: Destroyed
+  OUT: Dec 14 20:11:42 dom0 qubesd[11493]: INFO vm.AppVM.ver-f03[11493]: Begin shutting down
+  OUT: Dec 14 20:11:42 dom0 qubesd[11493]: ERROR vm.AppVM.ver-f03[11493]: Attempted shutdown with subprocess but exited with error code: 1: 'ver-f03 is an invalid domain identifier (rc=-6)_'
+  OUT: Dec 14 20:11:42 dom0 qubesd[11493]: INFO vm.AppVM.ver-f03[11493]: Begin shutting down
+  OUT: Dec 14 20:11:42 dom0 qubesd[11493]: ERROR vm.AppVM.ver-f03[11493]: Attempted shutdown with subprocess but exited with error code: 1: 'ver-f03 is an invalid domain identifier (rc=-6)_'
+  OUT: Dec 14 20:11:42 dom0 qubesd[11493]: INFO vm.AppVM.ver-f03[11493]: Begin kill
+  OUT: Dec 14 20:11:42 dom0 qubesd[11493]: INFO vm.AppVM.ver-f03[11493]: Begin kill
+
+>>> RESTARTING qubesd TO RECOVER:
+$ systemctl restart qubesd  [rc=0]
+$ qvm-ls ver-f03  [rc=0]
+  OUT: NAME     STATE   CLASS  LABEL  ACTIVE-TEMPLATE  TEMPLATE        NETVM
+  OUT: ver-f03  Halted  AppVM  green  fedora-44-xfce   fedora-44-xfce  -
+  ERR: please wait... .........
+$ qvm-kill ver-f03 2>/dev/null || true  [rc=0]
+$ qvm-remove -f ver-f03 || true  [rc=0]
+F03B_VERIFICATION_DONE

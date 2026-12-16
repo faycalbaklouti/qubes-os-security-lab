@@ -1,0 +1,82 @@
+[18:34:47] ==== L3 qubes.Log: journald JSON, concurrent file interleaving, disk full ENOSPC, logvm down | dom0 boot_id=dd0eb0cf-7552-4e84-ad92-4d162043bd03 | qubes-core-dom0-4.4.1-1.96.fc41.noarch qubes-core-admin-addon-whonix-4.4.0-1.4.fc41.noarch| nested lab, KSM on at L0
+[18:34:47] --- 1: journald JSON check of PRIORITY, SYSLOG_IDENTIFIER, _UID, _SYSTEMD_UNIT
+[18:34:50] $ qvm-features --unset logvm vm-config.log-backend 2>&1 | tail -1
+   rc=0 
+[18:34:55] IN work-test $ printf 'plain line
+<0>emerg line
+<3>err line
+<7>debug line
+<191>pri191 line
+' | qrexec-client-vm logvm qubes.Log -> rc=0 OK | OK | OK | OK | OK | OK
+[18:35:26] IN logvm $ journalctl -b --no-pager -o json --since '-30s' | python3 /tmp/jcheck.py | tail -10 -> rc=0 6 qubes.Log(work-test) 1000 qubes.Log None 'plain line' | 0 qubes.Log(work-test) 1000 qubes.Log None '<0>emerg line' | 3 qubes.Log(work-test) 1000 qubes.Log None '<3>err line' | 7 qubes.Log(work-test) 1000 qubes.Log None '<7>debug line' | 7 qubes.Log(work-test) 1000 qubes.Log None '<191>pri191 line'
+[18:35:26] --- 2: file:// concurrent unbuffered fprintf mid-line interleaving
+[18:35:28] $ qvm-features logvm vm-config.log-backend file:///home/user/interleave.log
+   rc=0 
+[18:35:33] IN logvm $ rm -f /home/user/interleave.log -> rc=0 
+[18:36:17] IN work-test $ L=$(head -c 3900 /dev/zero | tr '\0' A); (timeout 10 yes $L) | qrexec-client-vm logvm qubes.Log | wc -l -> rc=0 /bin/sh: line 1: warning: command substitution: ignored null byte in input | 225281
+[18:36:20] sender2 OK count: 121
+[18:36:46] IN logvm $ ls -la /home/user/interleave.log; python3 /tmp/icheck.py; rm -f /home/user/interleave.log -> rc=0 -rw-r--r--. 1 user user 3607252 Dec 14 18:36 /home/user/interleave.log | total_lines=225400 clean_s2=120 corrupted_s2=0 bad_prefix=225280 | BAD_PREFIX: (8, 'work-test <6> y\n') | BAD_PREFIX: (9, 'work-test <6> y\n') | BAD_PREFIX: (10, 'work-test <6> y\n') | BAD_PREFIX: (11, 'work-test <6> y\n') | BAD_PREFIX: (12, 'work-test <6> y\n') | BAD_PREFIX: (13, 'work-test <6> y\n')
+[18:36:46] --- 3: file:// real disk full (ENOSPC)
+[18:36:48] $ qvm-features logvm vm-config.log-backend file:///home/user/enospc.log
+   rc=0 
+[18:37:03] IN logvm $ rm -f /home/user/enospc.log /home/user/filler.bin; python3 /tmp/fill.py; df -h /rw | tail -1 -> rc=0 before=2020483072 allocated=2019434496 after_avail=1044480 | /dev/xvdb       2.0G  1.9G 1020K 100% /rw
+[18:37:06] IN work-test $ L=$(head -c 3900 /dev/zero | tr '\0' Z); for i in $(seq 1 600); do echo $L; done | qrexec-client-vm logvm qubes.Log | wc -l -> rc=2 /bin/sh: line 1: warning: command substitution: ignored null byte in input | /bin/bash: line 2: syntax error near unexpected token `2' | /bin/bash: line 2: `2'
+[18:37:11] IN logvm $ df -h /rw | tail -1; ls -la /home/user/enospc.log; touch /home/user/enospc-probe 2>&1 || true -> rc=0 /dev/xvdb       2.0G  1.9G 1020K 100% /rw | ls: cannot access '/home/user/enospc.log': No such file or directory
+[18:37:14] IN work-test $ printf 'after-enospc-w1
+after-enospc-w2
+' | qrexec-client-vm logvm qubes.Log; echo rc=$? -> rc=0 OK | OK | OK | rc=0
+[18:37:18] IN sender2 $ printf 'after-enospc-s1
+after-enospc-s2
+' | qrexec-client-vm logvm qubes.Log; echo rc=$? -> rc=0 OK | OK | OK | rc=0
+[18:37:25] IN logvm $ grep -c 'after-enospc' /home/user/enospc.log || true; journalctl -b --no-pager --since '-60s' | grep -c 'after-enospc' || true; journalctl -b --no-pager --since '-60s' | grep -i -E 'space|qubes.Log' | tail -6; rm -f /home/user/filler.bin /home/user/enospc.log /home/user/enospc-probe; df -h /rw | tail -1 -> rc=0 4 | 0 | /dev/xvdb       2.0G  3.0M  1.9G   1% /rw
+[18:37:28] $ qvm-features --unset logvm vm-config.log-backend
+   rc=0 
+[18:37:28] --- 4: what senders do when logvm is down
+[18:38:31] $ qvm-shutdown --wait logvm
+   rc=0 Error: Retrying shutdown of qubes that timed out: logvm
+   Error: Killing timed out qubes: logvm
+[18:38:31] 4a: policy allow (default autostart=yes), logvm halted
+[18:38:36] IN work-test $ echo 'while-down-autostart' | qrexec-client-vm logvm qubes.Log; echo rc=$? -> rc=0 Request refused | rc=0
+[18:38:45] STATE 4a logvm state logvm: {"active_template": "fedora-44-xfce (D)", "allowed_reboots": "0 (D)", "cwt:os-distribution": {"active": "OK fedora", "deferred": "OK fedora"}, "cwt:template-name": {"active": "OK fedora-44-xfce", "deferred": "OK fedora-44-xfce"}, "default_dispvm": "default-dvm (D)", "default_user": "user (D)", "features_own": {"menu-items": "qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop"}, "kernel": "6.18.66-2.33.fc41 (D)", "kernelopts": "swiotlb=2048 (D)", "klass": "AppVM (D)", "management_dispvm": "default-mgmt-dvm (D)", "maxmem": "0", "memory": "400 (D)", "netvm": "None", "power": "Running", "qrexec_timeout": "600 (D)", "root_source": "qubes_dom0/vm-fedora-44-xfce-root", "root_vid": "qubes_dom0/vm-logvm-root", "shutdown_timeout": "60 (D)", "tags": ["audiovm-dom0", "created-by-dom0", "guivm-dom0"], "template": "fedora-44-xfce", "template_for_dispvms": "False (D)", "vcpus": "2 (D)", "virt_mode": "pvh (D)"}
+[18:38:47] IN logvm $ journalctl -b --no-pager -t 'qubes.Log(work-test)' --since '-60s' | grep 'while-down-autostart' | tail -3 -> rc=125 2026-12-14 18:38:47.009 qrexec-client[20223]: qrexec-daemon-common.c:268:connect_unix_socket: connect /var/run/qubes/qrexec.logvm: No such file or directory
+[18:38:47] 4b: policy allow autostart=no, logvm halted
+[18:38:49] $ qvm-shutdown --wait logvm
+   rc=0 Error: Retrying shutdown of qubes that timed out: logvm
+   Error: Killing timed out qubes: logvm
+[18:38:49] $ printf 'qubes.Log * work-test logvm allow autostart=no
+qubes.Log * sender2 logvm allow autostart=no
+qubes.Log * @anyvm @anyvm deny
+' > /etc/qubes/policy.d/30-test-log.policy
+   rc=0 
+[18:38:52] IN work-test $ echo 'while-down-noautostart' | qrexec-client-vm logvm qubes.Log; echo rc=$? -> rc=0 rc=0 | Request refused
+[18:38:53] STATE 4b logvm state logvm: {"active_template": "fedora-44-xfce (D)", "allowed_reboots": "0 (D)", "cwt:os-distribution": {"active": "OK fedora", "deferred": "OK fedora"}, "cwt:template-name": {"active": "OK fedora-44-xfce", "deferred": "OK fedora-44-xfce"}, "default_dispvm": "default-dvm (D)", "default_user": "user (D)", "features_own": {"menu-items": "qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop"}, "kernel": "6.18.66-2.33.fc41 (D)", "kernelopts": "swiotlb=2048 (D)", "klass": "AppVM (D)", "management_dispvm": "default-mgmt-dvm (D)", "maxmem": "0", "memory": "400 (D)", "netvm": "None", "power": "Running", "qrexec_timeout": "600 (D)", "root_source": "qubes_dom0/vm-fedora-44-xfce-root", "root_vid": "qubes_dom0/vm-logvm-root", "shutdown_timeout": "60 (D)", "tags": ["audiovm-dom0", "created-by-dom0", "guivm-dom0"], "template": "fedora-44-xfce", "template_for_dispvms": "False (D)", "vcpus": "2 (D)", "virt_mode": "pvh (D)"}
+[18:38:53] 4c: logvm killed mid-stream
+[18:38:53] $ printf 'qubes.Log * work-test logvm allow
+qubes.Log * sender2 logvm allow
+qubes.Log * @anyvm @anyvm deny
+' > /etc/qubes/policy.d/30-test-log.policy
+   rc=0 
+[18:38:55] $ qvm-start logvm
+   rc=1 Error: Starting qube failed: logvm: Domain is already running
+[18:39:00] $ qvm-kill logvm
+   rc=0 
+[18:39:00] 4c sender after logvm kill: Request refused | rc=126 | 
+[18:39:00] $ rm -f /etc/qubes/policy.d/30-test-log.policy
+   rc=0 
+[18:39:52] $ qvm-shutdown --wait sender2 2>&1 || true
+   rc=0 
+[18:39:53] JOURNAL qubesd since 2026-12-14 18:34:47:
+   2026-12-14T18:37:29+00:00 dom0 qubesd[13453]: INFO vm.AppVM.logvm[13453]: Begin shutting down
+   2026-12-14T18:38:28+00:00 dom0 qubesd[13453]: INFO vm.AppVM.logvm[13453]: Libvirt event received for domain: Halted: Shutdown
+   2026-12-14T18:38:29+00:00 dom0 qubesd[13453]: INFO vm.AppVM.logvm[13453]: Begin shutting down
+   2026-12-14T18:38:30+00:00 dom0 qubesd[13453]: ERROR vm.AppVM.logvm[13453]: Attempted shutdown with subprocess but exited with error code: 1: 'logvm is an invalid domain identifier (rc=-6)_'
+   2026-12-14T18:38:30+00:00 dom0 qubesd[13453]: INFO vm.AppVM.logvm[13453]: Begin kill
+   2026-12-14T18:38:48+00:00 dom0 qubesd[13453]: INFO vm.AppVM.logvm[13453]: Begin shutting down
+   2026-12-14T18:38:48+00:00 dom0 qubesd[13453]: ERROR vm.AppVM.logvm[13453]: Attempted shutdown with subprocess but exited with error code: 1: 'logvm is an invalid domain identifier (rc=-6)_'
+   2026-12-14T18:38:48+00:00 dom0 qubesd[13453]: INFO vm.AppVM.logvm[13453]: Begin shutting down
+   2026-12-14T18:38:48+00:00 dom0 qubesd[13453]: ERROR vm.AppVM.logvm[13453]: Attempted shutdown with subprocess but exited with error code: 1: 'logvm is an invalid domain identifier (rc=-6)_'
+   2026-12-14T18:38:48+00:00 dom0 qubesd[13453]: INFO vm.AppVM.logvm[13453]: Begin kill
+   2026-12-14T18:39:00+00:00 dom0 qubesd[13453]: INFO vm.AppVM.logvm[13453]: Begin kill
+   2026-12-14T18:39:02+00:00 dom0 qubesd[13453]: INFO vm.AppVM.sender2[13453]: Begin shutting down
+   2026-12-14T18:39:36+00:00 dom0 qubesd[13453]: INFO vm.AppVM.sender2[13453]: Libvirt event received for domain: Halted: Shutdown
+   2026-12-14T18:39:52+00:00 dom0 qubesd[13453]: INFO vm.AppVM.sender2[13453]: Completed shutdown
