@@ -1,0 +1,5 @@
+REPLACE "The firewall qube enforces those rules, but the named disposable keeps its copy only in memory." WITH "The firewall qube enforces those rules, but the disposable keeps them only in memory." because the first sentence already identifies the disposable as named.
+REPLACE "I tested this on Qubes OS 4.3.2 with the signed 4.3.55-1. With a single drop rule on the template," WITH "On signed 4.3.55-1 with a single drop rule on the template," because the test environment appears under Additional information and the result retains the package version.
+REPLACE "The disposable copies the template's rules but never saves them to firewall.xml:" WITH "The disposable never saves the copied rules to firewall.xml:" because the summary already identifies the template as the source of the rules.
+REPLACE "QubesOS/qubes-core-admin#1000 fixes this by saving the copied rules when the disposable is created." WITH "QubesOS/qubes-core-admin#1000 saves the copied rules at creation." because the preceding sentence already explains what this fixes.
+DELETE ", not on real hardware" because "only on nested Qubes OS 4.3.2" already states that limitation.

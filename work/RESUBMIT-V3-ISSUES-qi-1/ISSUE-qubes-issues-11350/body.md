@@ -34,7 +34,7 @@ Workaround: run the re-key commands in the [first comment](https://github.com/Qu
 
 Fixes: QubesOS/qubes-builder-archlinux#83 keeps the key out of newly built templates. QubesOS/qubes-core-agent-linux#712 removes it from installed templates on upgrade.
 
-The [proof page](PROOF_URL) shows each claim's evidence and links the full logs.
+The [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-issues__11350-v3/README.md) shows each claim's evidence and links the full logs.
 
 <details><summary>Test results</summary>
 

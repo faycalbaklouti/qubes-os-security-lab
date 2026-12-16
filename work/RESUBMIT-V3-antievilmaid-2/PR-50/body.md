@@ -4,7 +4,7 @@ On R4.4 with anti-evil-maid installed, `grub2-mkconfig` warns on every run, incl
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I built and installed this branch's RPM with dnf in R4.4 and R4.3 KVM guests. On R4.4 with two kernels, `grub2-mkconfig` printed 30 warnings before the fix, 0 after and 30 on rollback. A `qubes-dom0-update` kernel reinstall went from 30 to 0. On both releases, grub.cfg was byte-identical before and after for the installed /boot and each test layout. To simulate GRUB 2.14, I removed the three helpers from a copy of the GRUB 2.12 library. The shipped script exited 127, and the fix wrote the same grub.cfg. Untested: AEM boot on TPM and TXT hardware. Full logs: [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2463613b56dfd2e5c796afce4f283867abef7ca1/proofs/QubesOS__qubes-antievilmaid__grub-version-sort/README.md)
+I built and installed this branch's RPM with dnf in R4.4 and R4.3 KVM guests. On R4.4 with two kernels, `grub2-mkconfig` printed 30 warnings before the fix, 0 after and 30 on rollback. A `qubes-dom0-update` kernel reinstall went from 30 to 0. On both releases, grub.cfg was byte-identical before and after for the installed /boot and each test layout. To simulate GRUB 2.14, I removed the three helpers from a copy of the GRUB 2.12 library. The shipped script exited 127, and the fix wrote the same grub.cfg. Untested: AEM boot on TPM and TXT hardware. Full logs: [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-antievilmaid__grub-version-sort/README.md)
 
 </details>
 

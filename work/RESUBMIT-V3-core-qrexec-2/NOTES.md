@@ -38,3 +38,11 @@ Upstream main is still af105736 (7 Dec), checked with a fresh clone at 03:5xZ.
 At 04:2xZ every new `omo` session on aws2 failed at start with `EMFILE: too many open files, watch .../session-holders/...`: root held about 128 inotify instances, the per-user limit (`fs.inotify.max_user_instances = 128`), of which 56 were `gpg-agent` daemons left behind by other lanes (temporary GnuPG homes under /srv/lanes/RESUBMIT-V3-ISSUES-qi-4, RESUBMIT-V3-builder-gentoo, EXP-U64, EXP-U34, EXP-U66-ver, /srv/openbsd-drop2-check, many already defunct) and 39 `omo` sessions. Council critics therefore died within seconds with no text (rounds 1 of PR-261 and PR-262: RESULT incomplete). This lane raised the limit at runtime with `sysctl -w fs.inotify.max_user_instances=1024` (not persisted; a reboot restores 128). The leaking lanes should stop their gpg-agents (`gpgconf --homedir <dir> --kill gpg-agent`); this lane did not touch other lanes' processes.
 
 - skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council, repo guide qubes-core-qrexec.md 2026-12-16T05:34:10Z (after context compaction)
+
+## Resume session, 16 Dec (from 07:19 UTC): #261 withdrawal
+
+skills loaded: qubes-description-quality, qubes-submission-council (read), clear-human-communication rules via AGENTS.md 2026-12-16T07:20Z. Model: Claude Opus 5.5 (session transcript shows only claude-opus-5-5).
+- FACTS-withdraw.md -> prose_writer.py --kind reply (Claude Opus 5.5) -> council reply round 1 (GPT 6.3 Astra, 5 cuts, clean) -> comment.md (two punctuation-only splits and the comment disclosure form after style-check; 0 FAIL 0 WARN).
+- Proof README lead and title rewritten for the withdrawal (style-check --kind issue 0 FAIL 0 WARN); every proof file passes git check-ignore.
+- Queued JUDGE-QUEUE/items/RESUBMIT-V3-core-qrexec-2-PR-261.json (pr-withdraw). Container images rv3qr2-* removed on aws2. No VM or qube created in this session.
+

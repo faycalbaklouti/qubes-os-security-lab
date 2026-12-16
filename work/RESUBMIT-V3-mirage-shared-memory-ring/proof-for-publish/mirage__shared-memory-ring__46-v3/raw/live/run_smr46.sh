@@ -1,6 +1,6 @@
 #!/bin/bash
 set -eu
-D=/root/e2e/R46/smr46
+D=/root/e2e/R46/smr46-r5
 rm -rf "$D/out" && mkdir -p "$D/out"
 
 qretry() {
@@ -25,7 +25,9 @@ trap cleanup EXIT
   echo "date_utc: $(date -u +%FT%TZ)"
   echo "pr: mirage/shared-memory-ring#46"
   echo "base_sha: 8278e6ea61c49438831ec1a18793eb9fc3d81c67"
-  echo "new_sha: 07d7f3fd64b299bd6209dfffb49e031201073ff6 (tree dd5eed370239f112aa2f8caf0a647247508c45b1)"
+  echo "new_sha: d3dfeaf00ffaa65daa27a633a674c002a3a4c79c (tree 4bff1561946893a26355b72c462ebe8cc461e6b9)"
+  echo "host: $(hostname -s) boot_id: $(cat /proc/sys/kernel/random/boot_id)"
+  echo "ksm_run: $(cat /sys/kernel/mm/ksm/run)"
   echo "unikernel_harness: mirage/qubes-mirage-firewall 1c582c8"
   echo "dom0_uname: $(uname -r)"
   xl info | grep -E "xen_version"

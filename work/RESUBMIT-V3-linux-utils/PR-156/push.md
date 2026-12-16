@@ -22,7 +22,7 @@ The revision replaces its two commits with three new ones on current `main`; for
    `git log --show-signature origin/main..HEAD`.
 4. `git push --force-with-lease=filecopy-crc-slice4-64k-chunks:97b92690cc274a8cd0407161711f7d854a051045 <fork>
    HEAD:filecopy-crc-slice4-64k-chunks`.
-5. Replace the PR body with `body.md` (PROOF_URL -> the proof permalink) and the title with `title.txt`
+5. Replace the PR body with `body.md` (https://github.com/faycalbaklouti/qubes-os-security-lab/blob/13f990f7e995180d201cd90452e46255da708eeb/proofs/QubesOS__qubes-linux-utils__156/README.md -> the proof permalink) and the title with `title.txt`
    (`Faster file copy checksum and 64 KiB chunks [perf:low]`).
 
 No maintainer asked for this change (no review on the PR), so there is no reply.

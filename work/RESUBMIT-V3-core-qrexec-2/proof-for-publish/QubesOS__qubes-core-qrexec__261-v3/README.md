@@ -1,6 +1,6 @@
-# QubesOS/qubes-core-qrexec#261: long qrexec requests, a revision held for a design question
+# QubesOS/qubes-core-qrexec#261: long qrexec requests, why the pull request was withdrawn
 
-This revision makes the dom0 daemon and the qube agent move long control messages in parts. It uses the existing helpers `read_vchan_all()` and `write_vchan_all()`, and it isn't sent yet. The run below found that, while a qube still has the official agent, a dom0 daemon with the change lets a long call make that qube lose qrexec. Before, the qube that made the call lost it. How to avoid that is a question for the maintainers. Two commits on `main` `af105736`:
+QubesOS/qubes-core-qrexec#261 was closed without merging because of the run below. A reworked version of its change makes the dom0 daemon and the qube agent move long control messages in parts, with the existing helpers `read_vchan_all()` and `write_vchan_all()`. But while a qube still has the official agent, a dom0 daemon with the change lets a long call make that qube lose qrexec. Before, the qube that made the call lost it. The posted branch (head `2e2737bf`) wasn't run here. It probably behaves the same, because it also sends the command line in parts. The reworked version was never sent. It has two commits on `main` `af105736`:
 
 1. `Read and write long qrexec requests in parts`, the fix (tree `551b0ef9`).
 2. `tests: cover control messages larger than the vchan ring`, five socket tests (tree `e1083e86`).

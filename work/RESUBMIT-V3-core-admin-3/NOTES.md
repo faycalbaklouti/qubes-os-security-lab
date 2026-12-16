@@ -69,3 +69,12 @@ Changed from `[bug:mid]` to `[sec:low]` on the live result of 14 Dec (DECISION.m
 skills loaded: qubes-code-quality, qubes-submission-council (read again after the resume) $(date -u +%FT%TZ)
 guide read: qubes-core-admin (references/repos/qubes-core-admin.md) $(date -u +%FT%TZ)
 Model: Claude Opus 5.5 (this session).
+
+Owner note (C1.2): Owner: SystemState.do_balance() and is_balance_req_significant() own the balance decision; DomainState holds the per-domain snapshots; qmemmand's GLOBAL_LOCK owns when balances run. Reused: algo.mem_info() (now passed to algo.balance()), the existing significance loop, construct_dominfo(), the avail-mem file writer. Siblings: do_balloon()/do_balloon_dom() unchanged. Places changed: algo.balance(), DomainState, SystemState (significance, do_balance, has_unknown_domains, update_avail_mem_file), qmemmand (worker thread, two notifies, thread start).
+Duplication counts (C3.7), main / held tree: mem_info() calls in do_balance 1 / 2 (before the balance and after the targets change, as main computes it once after; balance() no longer computes its own), loops over memset_reqs in is_balance_req_significant 1 / 1, deferred-balance schedulers 0 / 1, bare excepts in qmemmand.py 4 / 5 (the worker, the file's pattern).
+Shortstat (C3.8/C6.4) against main: rebase 1f3fc017 +1292 -21 (266 non-test lines); patch round 1 tree 009dba5b +255 -16; round 2 tree 892a74ac +301 -19; round 3 tree 462a9d0c +308 -21 (144 non-test); held tree 9a8323dc +279 -21 (127 non-test). Growth in rounds 1-2 came from tests the critics asked for (worker, pressure, raised-max cases); the held tree is the smallest since round 1 outside tests.
+style-check: commit-msg 0 failures, 0 warnings on all three; shape 0 failures; WARN size (127 changed non-test lines: the significance rule, the worker thread and its notifies, and passing mem_info() need them; a 1-5 line fix can't rate-limit without a place that runs the postponed balance); WARN same-stmt (the worker's bare except follows the four in qmemmand.py); WARN old-tests (test_250's call and comment follow the changed balance() signature).
+HELD.md is an internal record (style-check --kind issue lists model and host names, which are fine in lane notes); nothing for #1006 goes to proof-for-publish.
+Context compaction: none in this session before the last edit.
+Cleanup: perf2bm throwaway qubes e2e-rv3ca3-1006-* removed 07:17Z (0 left), stock packages, rpm -V as before, LOCK free; aws2 test containers ran with --rm; worktrees wt1006b and wtfix stay in this lane's scratch clone.
+

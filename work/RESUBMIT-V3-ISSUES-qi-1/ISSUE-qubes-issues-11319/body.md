@@ -58,6 +58,6 @@ Workaround: once the expiry time of the rule has passed, save the qube's rules a
 
 I tested only ICMP echo on R4.3. I didn't test a reboot, but the code suggests the same effect if the qube restarts before expiry.
 
-Proof and links to full logs: PROOF_URL
+Proof and links to full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-issues__11319-v3/README.md
 
 Written with AI assistance: the AI found the bug, ran the live tests and wrote this text, and no person re-ran the steps by hand.

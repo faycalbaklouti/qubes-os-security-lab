@@ -1,3 +1,5 @@
+**Resolved 2026-12-16 ~07:50 UTC:** the orchestrator granted round 5, which said ship on tree 4bff1561; proof re-run on that tree and item queued (SUMMARY.md).
+
 # HOLD: mirage/shared-memory-ring#46 (RESUBMIT-V3-mirage-shared-memory-ring-PR-46)
 
 Held at 2026-12-16 after the granted round 4. The shape round on tree 3329fc1e2954d40ac96a0a704bcac8cbd65c24e5 said **shrink** again, so, as the resume note asks, I applied only the removals it named, re-ran the tests and stopped. Nothing was queued.

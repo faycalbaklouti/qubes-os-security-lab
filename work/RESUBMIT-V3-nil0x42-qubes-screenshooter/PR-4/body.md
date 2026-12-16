@@ -4,7 +4,7 @@ If `xwininfo` or any ImageMagick call fails, the script now reports what failed,
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-On real Qubes OS 4.3.2 hardware, I installed both scripts in dom0's `/opt/qubes-screenshooter` and sent screenshots to a fedora-44-xfce AppVM. I used dnf to test with both tools installed and with each missing in turn. On master, the Print shortcut without `xwininfo` sent the image with the title bar and border, and the chosen-qube script without ImageMagick sent a test PNG with its comment still in it. With this branch, both scripts sent nothing and showed the failure notification. With both tools installed, both scripts sent the same stripped images as master. Only stub tools tested stripping failure after a successful crop. Proof: PROOF_URL
+On real Qubes OS 4.3.2 hardware, I installed both scripts in dom0's `/opt/qubes-screenshooter` and sent screenshots to a fedora-44-xfce AppVM. I used dnf to test with both tools installed and with each missing in turn. On master, the Print shortcut without `xwininfo` sent the image with the title bar and border, and the chosen-qube script without ImageMagick sent a test PNG with its comment still in it. With this branch, both scripts sent nothing and showed the failure notification. With both tools installed, both scripts sent the same stripped images as master. Only stub tools tested stripping failure after a successful crop. Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/13f990f7e995180d201cd90452e46255da708eeb/proofs/nil0x42__qubes-screenshooter__unstripped-send-v3/README.md
 
 </details>
 

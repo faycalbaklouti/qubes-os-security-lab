@@ -1,26 +1,33 @@
-diff --git a/0048-dracut-do-not-autoload-kickstart-or-drivers-from-OEM.patch b/0048-dracut-do-not-autoload-kickstart-or-drivers-from-OEM.patch
+diff --git a/0048-Do-not-auto-load-kickstart-or-driver-updates-from-OE.patch b/0048-Do-not-auto-load-kickstart-or-driver-updates-from-OE.patch
 new file mode 100644
-index 0000000..9014151
+index 0000000..c896ee3
 --- /dev/null
-+++ b/0048-dracut-do-not-autoload-kickstart-or-drivers-from-OEM.patch
-@@ -0,0 +1,70 @@
-+From 7bee1bb231fe4f74dcf50d7abb29c2c1fe8a04ec Mon Sep 17 00:00:00 2001
-+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
-+Date: Sat, 12 Dec 2026 17:03:55 +0000
-+Subject: [PATCH] dracut: do not autoload kickstart or drivers from OEMDRV
++++ b/0048-Do-not-auto-load-kickstart-or-driver-updates-from-OE.patch
+@@ -0,0 +1,77 @@
++From 9c20b345fc45bcbf78edaf7dab26aafc7ec8f1c1 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
++Date: Mon, 14 Dec 2026 14:59:59 +0000
++Subject: [PATCH] Do not auto-load kickstart or driver updates from OEMDRV
 +
-+Without inst.ks or interactive inst.dd, Anaconda automatically mounts any
-+attached block device labeled OEMDRV, runs /ks.cfg (%pre and %post) as
-+root, and extracts unsigned driver-update RPMs from it into the installer
-+overlay and target system. Nothing in GRUB or the installer UI indicates
-+that an OEMDRV volume was loaded, and stage 2 hides OEMDRV disks from the
-+Installation Destination spoke.
++The dracut stage of the installer adds a udev rule that loads a
++kickstart from a volume labeled OEMDRV when no inst.ks option is given.
++A second rule applies driver updates from such a volume, with or
++without inst.ks, unless the driver disk menu is requested. Nothing in
++the boot menu shows that either rule runs. The installer also doesn't
++check the RPM signatures of driver updates. A qube with a writable USB
++drive can put the OEMDRV label on it. If the drive is still connected
++when an install starts, the installer will run the kickstart and the
++driver updates from it.
 +
-+Qubes OS already provides an explicit, visible GRUB menu entry for
-+unattended installs via the QUBES_OEM volume label (which passes
-+inst.ks=hd:LABEL=QUBES_OEM) and avoids mounting pre-existing partitions
-+outside rescue mode (patch 0019). Remove automatic OEMDRV kickstart and
-+driver-update rules while keeping explicit inst.ks= and inst.dd= intact.
++Qubes OS has its own visible boot entry for unattended installs, "OEM
++installation (with kickstart file)", which passes
++inst.ks=hd:LABEL=QUBES_OEM. So Qubes OS doesn't need these rules.
++Remove both. Explicitly requested kickstarts and driver disks work as
++before. Boots that name no driver disk also lose the disk wait
++(inst.wait_for_disks, default 5 seconds) that upstream added for
++OEMDRV.
++
++QubesOS/qubes-issues#11406
 +---
 + dracut/driver-updates-genrules.sh | 8 ++------
 + dracut/kickstart-genrules.sh      | 7 -------
@@ -75,14 +82,14 @@ index 0000000..9014151
 +2.43.0
 +
 diff --git a/anaconda.spec.in b/anaconda.spec.in
-index ddd0878..f79893e 100644
+index ddd0878..5492deb 100644
 --- a/anaconda.spec.in
 +++ b/anaconda.spec.in
 @@ -72,6 +72,7 @@ Patch0044: 0044-Deduplicate-kernel-versions-not-kernel-paths.patch
  Patch0045: 0045-Fix-dead-GRUB-terminal-fallback-and-a-template-size-.patch
  Patch0046: 0046-inform-user-installer-is-completely-offline.patch
  Patch0047: 0047-pyanaconda-storage-platform-Raise-boot-to-2-GiB.patch
-+Patch0048: 0048-dracut-do-not-autoload-kickstart-or-drivers-from-OEM.patch
++Patch0048: 0048-Do-not-auto-load-kickstart-or-driver-updates-from-OE.patch
  
  # Versions of required components (done so we make sure the buildrequires
  # match the requires versions of things).

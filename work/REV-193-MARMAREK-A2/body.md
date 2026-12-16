@@ -10,7 +10,7 @@ If the qube unmaps a minimized window and the user restores it from the taskbar,
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I built RPMs for `main` and this commit from the package spec and installed them in dom0 on Qubes OS 4.3.2 in KVM, first with xfwm4, then i3. On `main`, the qube's window ended up override-redirect inside its frame in every minimized try and in most race tries. With this commit it did so in none, and the window stayed managed with its title bar. With the qube's own GUI agent, normal windows, menus, large override-redirect windows, a tray icon and `xfwm4 --replace` passed the same 13 checks as `main`. I did not test this commit on bare metal, with KDE or other window managers, or with an interface qube other than dom0. Full logs, screenshots and the test kit are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/main/proofs/QubesOS__qubes-gui-daemon__193-r3/README.md).
+I built RPMs for `main` and this commit from the package spec and installed them in dom0 on Qubes OS 4.3.2 in KVM, first with xfwm4, then i3. On `main`, the qube's window ended up override-redirect inside its frame in every minimized try and in most race tries. With this commit it did so in none, and the window stayed managed with its title bar. With the qube's own GUI agent, normal windows, menus, large override-redirect windows, a tray icon and `xfwm4 --replace` passed the same 13 checks as `main`. I did not test this commit on bare metal, with KDE or other window managers, or with an interface qube other than dom0. Full logs, screenshots and the test kit are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8abb59f5913f2e27279d0884cf280db6c7ec0003/proofs/QubesOS__qubes-gui-daemon__193-r3/README.md).
 
 </details>
 
@@ -29,7 +29,7 @@ I built RPMs for `main` and this commit from the package spec and installed them
 [final-i3] SUMMARY race: framed+override-redirect (BAD) 0/105
 ```
 
-Screenshots of the minimized case: [`main`](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/main/proofs/QubesOS__qubes-gui-daemon__193-r3/screenshots/main-minimized-then-override-redirect.png), [this commit](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/main/proofs/QubesOS__qubes-gui-daemon__193-r3/screenshots/this-commit-minimized-then-override-redirect.png).
+Screenshots of the minimized case: [`main`](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/8abb59f5913f2e27279d0884cf280db6c7ec0003/proofs/QubesOS__qubes-gui-daemon__193-r3/screenshots/main-minimized-then-override-redirect.png), [this commit](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/8abb59f5913f2e27279d0884cf280db6c7ec0003/proofs/QubesOS__qubes-gui-daemon__193-r3/screenshots/this-commit-minimized-then-override-redirect.png).
 
 </details>
 

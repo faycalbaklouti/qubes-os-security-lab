@@ -6,7 +6,7 @@ Policies must still deny both "+NAME" and "+NAME+deferred". No shipped policy de
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I installed qubes-core-dom0 built from main d6f47cb4 in a Qubes OS 4.3.2 dom0 under KVM, and ran it without the fix, with it, then without it again. A management qube called both methods under a policy that denies "+test-secret" and "+test-secret+deferred": "+test-secret+x" and two similar arguments returned the secret without the fix and ended with ProtocolError with it. Other lookups, qvm-features, qvm-ls and restarting the management qube worked the same in all three runs. The new test fails without the fix and passes with it, including on today's main. I didn't install today's main or run the client code that asks for deferred features. Proof: PROOF_URL
+I installed qubes-core-dom0 built from main d6f47cb4 in a Qubes OS 4.3.2 dom0 under KVM, and ran it without the fix, with it, then without it again. A management qube called both methods under a policy that denies "+test-secret" and "+test-secret+deferred": "+test-secret+x" and two similar arguments returned the secret without the fix and ended with ProtocolError with it. Other lookups, qvm-features, qvm-ls and restarting the management qube worked the same in all three runs. The new test fails without the fix and passes with it, including on today's main. I didn't install today's main or run the client code that asks for deferred features. Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/13f990f7e995180d201cd90452e46255da708eeb/proofs/QubesOS__qubes-core-admin__1017-r2/README.md
 
 </details>
 

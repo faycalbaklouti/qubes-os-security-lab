@@ -2,7 +2,7 @@
 
 With `main`, an X server that can't open `/dev/xen/privcmd` shows no qube windows. `shmoverride.so` turns itself off and `qubes-guid` exits. With the change, the override stays active for grant references, which need only `/dev/xen/gntdev`, and the qube's window is shown. Only MFN requests fail, with EINVAL. A default install isn't affected, because privcmd is open to the `qubes` group today. An interface qube whose X server has no privcmd access would be in this situation once privcmd is made root-only, as QubesOS/qubes-issues#9717 proposes.
 
-The change is in https://github.com/QubesOS/qubes-gui-daemon/pull/199. Its commit is `c1c45cdeb7830153ca215c9c1fee32b6cfd006fa`, with tree `245befb58f4fb415eacfd8cf6a711fba9ff1785a`, on `main` 4d8c2519. It changes one file, with 11 insertions and 2 deletions.
+The change is in https://github.com/QubesOS/qubes-gui-daemon/pull/199. Its commit is `c7ffe6dabef357deacb2e8c7f51cbba9716e4148`, with tree `245befb58f4fb415eacfd8cf6a711fba9ff1785a`, on `main` 4d8c2519. It changes one file, with 11 insertions and 2 deletions.
 
 ## Result on real hardware
 
@@ -16,12 +16,12 @@ A nested X server (`Xephyr :18`) with the override preloaded runs as the desktop
 
 | `main`: the nested X server stays black | The change: the qube's xterm in the nested X server |
 |---|---|
-| ![main](screens/199-w2bmain-noprivcmd.png) | ![the change](screens/199-w2b199-noprivcmd.png) |
+| ![main](screens/main-no-privcmd.png) | ![the change](screens/change-no-privcmd.png) |
 
 Further checks in the same run:
 
 - MFN request: a probe program ([`kit/mfnprobe.c`](kit/mfnprobe.c)) preloads the installed library in the same namespace, writes an MFN request and maps gntdev. With the change it gets `RESULT MFN request: MAP_FAILED, errno 22 (Invalid argument)`. With `main` the override isn't active there at all (`RESULT no /var/run/qubes/shm.id.19`).
-- With privcmd accessible, the change shows the qube's window as before ([`screens/199-w2b199-privcmd.png`](screens/199-w2b199-privcmd.png)). That window uses grant references, so the check maps no MFN.
+- With privcmd accessible, the change shows the qube's window as before ([`screens/change-privcmd.png`](screens/change-privcmd.png)). That window uses grant references, so the check maps no MFN.
 - With gntdev replaced by an inaccessible file, the X server still starts on all three builds and the override turns itself off (`/dev/xen/gntdev is not a character special file`, `running without override`).
 - Each time, the X server mapped the installed library (`mapped shmoverride.so: inode ...; installed file: inode ...` with the same number).
 
@@ -65,6 +65,7 @@ Qubes OS 4.3.2 on real hardware, dom0 kernel 6.18.66-2.qubes.fc41, Xen 4.19.6. I
 
 - A real interface qube (sys-gui) with a root-only privcmd.
 - dom0's own running X server with the new library: it keeps the library it loaded at boot.
+- A successful MFN mapping on hardware. With privcmd, `mmap_mfns()` runs as on `main`, and the stub test's `privcmd` case maps one, but the run had no client that sends MFN requests for a real guest page.
 - `qubes-guid` on the real `:0` session: in that dom0 session `qvm-start-daemon` started no daemon, so that step didn't run.
 
 ## Files

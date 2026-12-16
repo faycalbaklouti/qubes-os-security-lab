@@ -9,5 +9,5 @@ case $P in cmd|both) bash wq.sh 'copy /y C:\l7b\VBoxManage-planted.exe C:\Users\
 bash wq.sh 'dir C:\Users\user\Downloads'
 export QMP_EVENTLOG=$W/shots/events-$V-$P.jsonl
 Q="python3 -W ignore qmp.py vm/qmp.sock"
-$Q keys meta_l+r; sleep 2; $Q type 'shell:Downloads'; $Q keys ret; sleep 4
+$Q keys meta_l+r; sleep 8; $Q type 'shell:Downloads'; $Q keys ret; sleep 4
 $Q shot shots/$V-$P-explorer.png

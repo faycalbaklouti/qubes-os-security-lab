@@ -1,0 +1,35 @@
+From a5393e4ff6768b747bf00e8eb4da7cc5eae588f8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 07:20:04 +0000
+Subject: [PATCH] daemon: check the value allocation before copying into it
+
+qubesdb_write() copies the new value before the allocation check added
+in 31038b5. When malloc() fails, memcpy() writes through NULL and the
+daemon crashes instead of printing "malloc(3) failed" and exiting.
+---
+ daemon/db-core.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/daemon/db-core.c b/daemon/db-core.c
+index 73b0102..6692d20 100644
+--- a/daemon/db-core.c
++++ b/daemon/db-core.c
+@@ -142,7 +142,6 @@ int qubesdb_write(struct qubesdb *db, char *path, char *data, int data_len) {
+     }
+     if (data_len) {
+         db_entry->value = malloc(data_len);
+-        memcpy(db_entry->value, data, data_len);
+     } else {
+         db_entry->value = strdup("");
+     }
+@@ -150,6 +149,7 @@ int qubesdb_write(struct qubesdb *db, char *path, char *data, int data_len) {
+         fputs("malloc(3) failed\n", stderr);
+         _exit(1);
+     }
++    memcpy(db_entry->value, data, data_len);
+     db_entry->value_len = data_len;
+     return 1;
+ }
+-- 
+2.43.0
+

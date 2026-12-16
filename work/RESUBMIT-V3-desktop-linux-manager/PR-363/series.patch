@@ -1,0 +1,91 @@
+From 981a1f80382e7950e4f007cb93251083b780a953 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 07:19:15 +0000
+Subject: [PATCH 1/2] updater: ignore infinite progress values
+
+Qubes Update stops reading the update results when a qube reports an
+infinite progress value. qubes-vm-update passes the value on.
+Converting infinity to an integer raises OverflowError, and the
+progress handler catches only ValueError, so the exception ends the
+stderr reader.
+
+Catch OverflowError alongside ValueError, so the reader goes on to the
+next line.
+---
+ qui/updater/progress_page.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/qui/updater/progress_page.py b/qui/updater/progress_page.py
+index 62e5570..4443f69 100644
+--- a/qui/updater/progress_page.py
++++ b/qui/updater/progress_page.py
+@@ -278,7 +278,7 @@ class ProgressPage:
+                 ) / len(rows)
+                 GLib.idle_add(self.set_total_progress, total_progress)
+ 
+-        except ValueError:
++        except (ValueError, OverflowError):
+             return
+ 
+         try:
+-- 
+2.43.0
+
+
+From bbe28c24d35fe3e30f52ea3f1146d1eb13ce44bd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 07:19:15 +0000
+Subject: [PATCH 2/2] updater: test progress lines after an infinite value
+
+Check that the reader processes another qube's result after the first
+qube reports an infinite progress value.
+---
+ qui/updater/tests/test_progress_page.py | 35 +++++++++++++++++++++++++
+ 1 file changed, 35 insertions(+)
+
+diff --git a/qui/updater/tests/test_progress_page.py b/qui/updater/tests/test_progress_page.py
+index 37f555e..95ef8eb 100644
+--- a/qui/updater/tests/test_progress_page.py
++++ b/qui/updater/tests/test_progress_page.py
+@@ -448,3 +448,38 @@ def test_restart_button_after_failed_update(
+     assert sut.update_details.restart_button.get_visible()
+     sut.update_details.restart_button.clicked()
+     restart_update.assert_called_once_with(failed_row)
++
++
++# run idle callbacks right away
++@patch("gi.repository.GLib.idle_add", lambda func, *args: func(*args))
++def test_read_stderrs_after_infinite_progress(
++    real_builder,
++    mock_next_button,
++    mock_cancel_button,
++    mock_label,
++    updateable_vms_list,
++):
++    sut = ProgressPage(
++        real_builder,
++        Mock(),
++        mock_label,
++        mock_next_button,
++        mock_cancel_button,
++        Mock(),
++    )
++    rows = {row.name: row for row in updateable_vms_list}
++    first, second = updateable_vms_list[0], updateable_vms_list[1]
++    proc = Mock()
++    proc.stderr.readline = AsyncMock(
++        side_effect=[
++            f"{first.name} updating 42.0\n".encode(),
++            f"{first.name} updating inf\n".encode(),
++            f"{second.name} done success\n".encode(),
++            b"",
++        ]
++    )
++
++    run_coroutine(sut.read_stderrs(proc, rows))
++
++    assert first.get_update_progress() == 42
++    assert second.status == UpdateStatus.Success
+-- 
+2.43.0
+

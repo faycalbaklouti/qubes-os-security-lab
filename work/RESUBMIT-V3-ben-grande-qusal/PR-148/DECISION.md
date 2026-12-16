@@ -23,3 +23,8 @@ PR head read: `5d329b7a163b64f1c02011f53eee2f5e10adc0e8` (one commit), base `mai
 
 - Proof run of 12 Dec (tracker `51103dc`, proofs/ben-grande__qusal__148, perf2bm bare metal, lane I-qusal148, Claude Opus 5.5): the `main` arm still holds (`main` is still `ec65bd82`). The patched arm must be re-run because the code changes.
 - Harness `test_qvm_wireguard.py` (lane I-qusal148, Claude Opus 5.5): reused, with the `VPN.example.com` case moved to the accepted cases, because the rewrite lowercases the endpoint.
+skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council 2026-12-16T07:19:52Z (resumed session 3)
+
+## Round 5 (16 Dec, GRANT-ROUND-5)
+
+Shape round 5 on tree `effefb8824fdecc07512eacb74ab3761871b7edf` by GPT 6.3 Astra said `ship` with no blocking points (round-5/RESPONSES.md). The end-to-end run on bare-metal Qubes OS 4.3.2 was repeated on that tree with the arms main, the posted head, effefb88 and effefb88 with each commit reverted (harness/e2e-r5.log, boot_id in the log). The new two-line case showed that the posted head passes a multi-line Endpoint to `qvm-firewall`, which refuses it after the qube was paused and its firewall emptied; effefb88 refuses it first. The old hold (HOLD-after-round-4.md) is resolved, and the item is queued as `pr-revision`.

@@ -8,19 +8,32 @@ Lane on aws2, one session on 16 Dec 2026 from 03:38Z, on Claude Opus 5.5 (the wr
 | [#1042](https://github.com/QubesOS/qubes-core-admin/pull/1042) `[sec:low]` | keep the code, split into fix and tests | d70f1eb0 fix, b2fcac11 tests | +153 -5, then +153 -5 (tree 4477a14e, same as the PR head) | as above, run one at a time; unit arms 2 failed, 15 passed, 2 failed | new `proof-for-publish/QubesOS__qubes-core-admin__1042-commits`, linking the live proof (tracker 0a6f3771) | `RESUBMIT-V3-core-admin-3-PR-1042` (pr-revision) |
 | [#1014](https://github.com/QubesOS/qubes-core-admin/pull/1014) `[bug:mid]` to `[sec:low]` | reuse the earlier rework (lane RESUBMIT-CODE-core-admin-w2b), split into fix and tests; new title | 01382c70 fix, 083173d3 tests | +63 -1, then +46 -1 (tree 6481b6cf) | as above; unit arms 2 failed, 2 passed, 2 failed | new `proof-for-publish/QubesOS__qubes-core-admin__1014-r2` (live run of 14 Dec on this tree, README written again from the raw logs) | `RESUBMIT-V3-core-admin-3-PR-1014` (pr-revision) |
 | [#997](https://github.com/QubesOS/qubes-core-admin/pull/997) `[feat:mid]` | rewrite: the earlier rework's four-line commit (lane RESUBMIT-CODE-core-admin-w2a) replaces the GPT-written head | e3e4525e | +7, then +4 (tree 0a3e698a) | CI commands on main and the commit: main's failing storage tests only; no unit test exists for default policy lines | new `proof-for-publish/QubesOS__qubes-core-admin__997-commits`, linking the live proof (tracker 13df56b3) | `RESUBMIT-V3-core-admin-3-PR-997` (pr-revision) |
-| [#1006](https://github.com/QubesOS/qubes-core-admin/pull/1006) `[perf:mid]` | rewrite needed: planned and reviewed, not implemented | none new (PR head 8b194aea, held rebase 556875ea) | +222 -21 and +996 test lines at the PR head; the rebase +246 -21 and +1047 test lines; unchanged here | rebase: style-check FAIL test-ratio (785 test code lines for 151 non-test lines); shape round 1: shrink | needs a new KSM-free bare-metal run on a quiet host | none: held with a recorded reason (below) |
+| [#1006](https://github.com/QubesOS/qubes-core-admin/pull/1006) `[perf:mid]` | rewrite, implemented on 16 Dec (resume); held after patch round 3 | held tree 9a8323dc: 6f2210d7 tests that pass on main, df4598b0 change, 7f575eee tests that need it (`refs/held/1006`, `PR-1006/held-1006.bundle`) | PR head +222 -21 and +996 test lines; rebase 266 non-test lines and 785 test code lines; held tree +279 -21 in all, 127 non-test lines, 126 test code lines for 72 non-test (style-check 0 failures) | CI commands on main and each commit: main's 50 failing storage tests only, pylint 10.00/10, mypy and black clean; qmemman tests 14 passed, main's code fails the 3 of commit 3, every rule has a failing mutation | none yet: the perf2bm run was stopped on a stale tree, nothing from it is used | none: held, patch council still blocking after round 3 (PR-1006/HELD.md) |
 
 Diffs only shrank or stayed the same; none grew. No maintainer asked for any of these changes since our last answers, so no item has `reply_file`. On #999 our question to marmarek of 15 Dec stays open in the thread.
 
-## #1006: why there is no queue item
+## #1006: implemented, then held after the third patch round
 
-The shape round on the held rebase said shrink (five blocking points), and style-check fails it on test-ratio. The plan round then turned the rework into a redesign: keep the raised-maximum rule (the PR's own measurements show a regression without it), fix the reservation timer with a test that observes the earlier balance, share one `mem_info()` result between `algo.balance()` and `do_balance()`, keep the existing significance rule under memory pressure unless a failing case justifies a change, and use three commits. The production code then changes, so the performance claim and its regression checks need a new run on a KSM-free bare-metal Qubes OS 4.3.2 host. perf3bm, the only such host, ran about 30 qubes of other lanes at 04:46 UTC, and swapping qmemman there would disturb them and make the balance counts meaningless. `PR-1006/DECISION.md` lists what an implementation lane gets (plan, two council rounds with all points accepted, the rebased bundle, the REBASE-1006 proof scripts). The held item REBASE-1006-revision stays held.
+On the orchestrator's resume (16 Dec, 06:20 UTC), this lane implemented the reviewed plan on main fb2b66d8, in three commits. The patch council (GPT 6.3 Astra, one critic per round) blocked in all three rounds. Each round found a real behaviour gap, and each was fixed in the owner with a test that fails without the fix:
+
+1. Round 1: the deferred-balance worker died on a failed Xen query, and a small raised maxmem was lost below the significance threshold.
+2. Round 2: a small raise was still lost when no balance had run since startup, the worker test left a thread behind, and the pressure test missed the exemption.
+3. Round 3: a small maxmem decrease left a qube above its new maximum.
+
+The shape round on the round-3 tree said shrink: drop the reservation deadline, because `save_mem()` can't create a reservation on main. The brief stops a PR whose council still blocks after round 3, so #1006 has no queue item.
+
+The tree prepared after rounds 3 and shape 2 fixes the decrease and takes the shape cut. It is 9a8323dc (`refs/held/1006`), with 127 changed lines outside tests against 266 in the earlier rebase. It passes the qmemman tests and per-commit CI as above, but no council round has seen it. `PR-1006/HELD.md` lists what the next lane has to do: a new patch round and the shape round on that tree, then the KSM-free bare-metal run (scripts ready in `PR-1006/e2e1006-scripts/`), then the body with `prose_writer.py`. It also lists the three non-blocking points still open and a tracker note for main's `save_mem()` defect.
+
+perf3bm's lock had been held for 8 h by another lane's hold loop, so the end-to-end run went to perf2bm. That host is bare metal too, Qubes OS 4.3.2, KSM off, boot_id 2b9452b8. It started at 07:01 UTC on the round-1 tree, and the lane stopped it at 07:07 UTC when round 2 changed the code. The exit trap restored the signed stock packages with `rpm -V` the same as before, and `cleanup.sh` removed the nine throwaway qubes `e2e-rv3ca3-1006-*` at 07:17 UTC. Each step is in perf2bm's `/root/e2e/SWAP.log`. No measurement from that run is used.
+
+Models for #1006 in this lane: plan, decision, code, tests, commit messages, council answers and the hold record by Claude Opus 5.5 (this session's only model, `PI_MODEL=claude-opus-5-5`); plan, patch and shape rounds by GPT 6.3 Astra. Earlier steps, from RESUBMIT-ATTRIB/attribution.json: finding unknown; verification Gemini 4 Neon (EXP-U17-ver) and Claude Opus 5.5 (L1-e2e-dom0); original patch Claude Opus 5.5; review and text Claude Opus 5.5 (JQ8-1006, L1-1006). None of the earlier code is reused: every changed line of the held tree was written in this session.
 
 ## Follow-ups for the orchestrator
 
 - QubesOS/qubes-issues#11371 (ours) still carries `[bug:mid]` and a functional Brief summary; with #1014 now `[sec:low]`, its title and Brief summary need the same change (D4.9). This lane didn't queue an issue edit.
 - #999 and #1042 both add a test after `test_180_shutdown` in `qubes/tests/vm/mix/net.py`; whichever is merged second needs a rebase. #1042 also conflicts with #1011 in `qubes/vm/mix/net.py`, as its earlier item recorded.
-- #1006: an implementation lane with a quiet bare-metal window (above).
+- #1006: a lane for the next council rounds on tree 9a8323dc and the bare-metal run (PR-1006/HELD.md).
+- Tracker note: main's `SystemState.save_mem()` compares Xen's int domid with the socket's str domid and indexes a list as a dict, so a reboot reservation is never made on main (seen by the patch and shape critics and by REBASE-1006).
 
 ## Proof folders to publish
 
@@ -49,7 +62,7 @@ From this session's transcript (195 assistant messages, all `claude-opus-5-5`), 
 | kind judgement | sec:mid kept, Claude Opus 5.5 | sec:low kept, Claude Opus 5.5 | bug:mid to sec:low, Claude Opus 5.5, confirmed by GPT 6.3 Astra | feat:mid kept, Claude Opus 5.5 |
 | proof README, decision, facts, push file, item | Claude Opus 5.5 | Claude Opus 5.5 | Claude Opus 5.5 | Claude Opus 5.5 |
 
-For #1006 this lane did only planning and review: plan and decision by Claude Opus 5.5, shape and plan rounds by GPT 6.3 Astra.
+For #1006 see its section above.
 
 ## Checks and cleanup
 

@@ -1,7 +1,7 @@
-A compromised testbed management qube can open a shell in any other qube by sending qrexec calls that the testbed policy allows. It can also get images of dom0 windows whose title contains a testbed qube's name, while that qube has no windows of its own. Only users who installed the optional testbed scripts in dom0 are affected. The package's `.noarch.rpm` doesn't install them. Tests on Qubes OS 4.3.2 (main `6fc67415`) showed both: the management qube tagged an unrelated qube, then opened a shell in it. The screenshot service also returned a [PNG of a dom0 window](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/arkenoi__qubes-win-idd-driver__11/png/base-C1-captured-dom0-window.png).
+A compromised testbed management qube can open a shell in any other qube by sending qrexec calls that the testbed policy allows. It can also capture dom0 windows whose titles contain a testbed qube's name when that qube has no windows. Only users who installed the optional testbed scripts in dom0 are affected. The package's `.noarch.rpm` doesn't install them. Tests on Qubes OS 4.3.2 (main `6fc67415`) showed both: the management qube tagged an unrelated qube and opened a shell in it. The screenshot service also returned a [PNG of a dom0 window](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/arkenoi__qubes-win-idd-driver__11/png/base-C1-captured-dom0-window.png).
 
 1. The rule `admin.vm.tag.Set * $DEV @anyvm allow target=dom0` lets the management qube set any tag on any qube. The same policy allows `qubes.VMShell` in any qube tagged `win-idd-testbed`. See [the policy rule](https://github.com/arkenoi/qubes-win-idd-driver/blob/57e6088338b049487d8e463b53d8596d8496bea3/dom0/12-install-policy-tagged.sh#L65). `mgmt/10-win-idd-all.policy` has the same rule.
-2. When the target qube has no mapped windows, the screenshot service [falls back to matching by title alone](https://github.com/arkenoi/qubes-win-idd-driver/blob/57e6088338b049487d8e463b53d8596d8496bea3/dom0/15-install-window-screenshot-service.sh#L175-L182) and doesn't check `_QUBES_VMNAME`. 
+2. When the target qube has no mapped windows, the screenshot service [falls back to matching by title](https://github.com/arkenoi/qubes-win-idd-driver/blob/57e6088338b049487d8e463b53d8596d8496bea3/dom0/15-install-window-screenshot-service.sh#L175-L182) windows without `_QUBES_VMNAME`. Dom0 windows never carry one.
 
 Both code paths are unchanged at `57e60883`.
 
@@ -17,7 +17,7 @@ Actual: both calls are allowed, and `id` runs in the unrelated qube.
 
 Until fixed, delete the `@anyvm` `admin.vm.tag.Set` line from the installed policy. While the screenshot service is installed, close dom0 windows whose titles name a testbed qube.
 
-PR #11 fixes both bugs. The management qube can then set only the `win-idd-testbed` tag, and only on qubes it created. The PR also removes the title fallback. Full logs: [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/arkenoi__qubes-win-idd-driver__11/README.md).
+PR #11 fixes both bugs. It restricts the management qube to setting `win-idd-testbed` on qubes it created and removes the title fallback. Full logs: [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/arkenoi__qubes-win-idd-driver__11/README.md).
 
 <details><summary>Decisive lines from run.log</summary>
 

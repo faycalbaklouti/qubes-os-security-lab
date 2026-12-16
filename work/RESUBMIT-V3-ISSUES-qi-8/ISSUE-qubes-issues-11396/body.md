@@ -4,9 +4,9 @@ R4.3, vault on fedora-44-xfce (SELinux enforcing), qubes-split-ssh-1.1.0-1.fc44 
 
 ### Brief summary
 
-In Fedora-based vaults, the split-ssh agent service ignores `-t`, `-h` and `-c` in `<key>.ssh-add-option` when loading keys. With automatic startup, this happens at every vault boot. `split-ssh list` shows the same output either way, so the user doesn't notice. Policy already allows the client qube to use the agent, but it can use the keys without the user's restrictions.
+A compromised client qube can get signatures from keys held in another qube, the vault, without the limits the user set for them. Policy lets the client use the agent. Per-key limits restrict its use. This needs the opt-in qubes-split-ssh package, a Fedora-based vault with SELinux enforcing, and keys with `<key>.ssh-add-option` files. The agent service drops the limits whenever it loads the keys, including at every vault boot with automatic startup. I reproduced this on Qubes OS 4.3.2 with the shipped 1.1.0. The client signed after a vault boot with a confirm-each-use key without a prompt and with a key limited to github.com on arbitrary data. A key with a 30-second lifetime still signed 47 seconds after the service started. `split-ssh list` doesn't show which restrictions apply.
 
-SELinux denies the [start script's read test](https://github.com/QubesOS/qubes-app-linux-split-ssh/blob/b7082e9c22cffe763833c6125bdcd1c89332e749/src/start-agent#L44) on the option file. Instead of failing, the script loads the unrestricted key. QubesOS/qubes-app-linux-split-ssh#3 replaces the read test with a direct read of the option file.
+SELinux denies the [read check in `start-agent`](https://github.com/QubesOS/qubes-app-linux-split-ssh/blob/b7082e9c22cffe763833c6125bdcd1c89332e749/src/start-agent#L44) on the option file. Instead of failing, the script loads the unrestricted key. QubesOS/qubes-app-linux-split-ssh#3 reads the option file directly instead.
 
 ### Steps to reproduce
 
@@ -27,7 +27,7 @@ The key expires after 30 seconds, as after `split-ssh reload work`. `split-ssh l
 
 ### Actual behavior
 
-The key is still listed after 40 seconds, and the audit log has:
+After 40 seconds the key is still listed. The audit log shows:
 
 ```
 type=AVC msg=audit(1797072672.193:146): avc:  denied  { read } for  pid=895 comm="start-agent" name="id_life.ssh-add-option" dev="xvdb" ino=96 scontext=system_u:system_r:init_t:s0 tcontext=unconfined_u:object_r:ssh_home_t:s0 tclass=file permissive=0
@@ -37,9 +37,9 @@ type=AVC msg=audit(1797072672.193:146): avc:  denied  { read } for  pid=895 comm
 
 Workaround: run `split-ssh reload <agent>` in the vault after boot. The options apply until the service restarts.
 
-Debian templates have no SELinux, so Debian-based vaults probably aren't affected. Only a Debian 13 container was checked.
+The options worked in a Debian 13 container without SELinux. No Debian vault was tested.
 
-All three keys signed for the client after boot. After reload, the agent refused the `-c` and `-h` keys. The `-t 30` key had expired. Full logs: [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b3fd7c9d4596cf400178c0a625cd2f7da5a9e2b4/proofs/QubesOS__qubes-app-linux-split-ssh__selinux-option-files/README.md).
+After reload, the agent refused the `-c` and `-h` keys. The `-t 30` key had expired. Full logs: [proof page](PROOF_URL).
 
 <details><summary>A client qube signing through the agent, shipped 1.1.0</summary>
 

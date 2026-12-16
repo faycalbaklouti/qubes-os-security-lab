@@ -12,7 +12,7 @@ One commit that replaces the PR's only commit, plus a new title and a new body. 
 | tree | `d2559619c6bf6a5df135fbdef484d079b324d393`, the tree of the clean shape round (`COUNCIL/RESUBMIT-V3-vmm-xen-PR-224/round-3/TREE.txt`, which names the earlier commit `680c6173` with the same tree; the commit was only re-dated) |
 | bundle | `qubes-vmm-xen-pr224.bundle` (sha256 `8538f06f6afc5b758a5f088c03bdfb7409b1174f730739d7859be60d526488ea`): `refs/heads/fix/libxenvchan-init-failure` at `1afbc3f7`, prerequisite `9b0525df`; checked in a fresh clone of upstream (`logs/bundle-verify.txt`) |
 | title | `title.txt`: `Fix libxenvchan crash when server init fails [bug:mid]` (was `libxenvchan: fix use of uninitialized fields on init failure [bug:mid]`) |
-| body | `body.md`, which replaces the whole description; replace `PROOF_URL` with the permalink of proofs/QubesOS__qubes-vmm-xen__224/README.md once published |
+| body | `body.md`, which replaces the whole description; replace `https://github.com/faycalbaklouti/qubes-os-security-lab/blob/13f990f7e995180d201cd90452e46255da708eeb/proofs/QubesOS__qubes-vmm-xen__224/README.md` with the permalink of proofs/QubesOS__qubes-vmm-xen__224/README.md once published |
 
 Before the push, check that nothing moved:
 

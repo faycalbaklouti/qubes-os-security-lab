@@ -1,3 +1,52 @@
+# SUMMARY: RESUBMIT-V3-app-linux-pdf-converter (resume after GRANT-ROUND-4)
+
+Lane writer: Claude Opus 5.5 (`anthropic/claude-opus-5-5`; Fable unavailable at start, family.note 2026-12-16T07:18:33Z). No subagents, no refusal fallback answered any turn.
+skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council 2026-12-16T07:20Z (no compaction since). guide read: qubes-app-linux-pdf-converter 2026-12-16T07:20Z
+
+| PR | keep or rewrite | commits | diff before and after | tests | proof | queue item |
+|---|---|---|---|---|---|---|
+| [QubesOS/qubes-app-linux-pdf-converter#67](https://github.com/QubesOS/qubes-app-linux-pdf-converter/pull/67) `[bug:low]` | rewrite (option B: EXDEV-only fallback) | a581ed8 fix, a44608d tests (tree 3129662b451d79b8e9bc961f60b7a1553baf9aca) | 4fe8cdf 16+/1- -> 3129662 38+/1- | CI command as `nobody`: base 95 OK, fix 95 OK, head 97 OK, client.py from main 1 error (EXDEV), client.py from 4fe8cdf 1 failure (test_015); pylint unchanged (one known `no-member`) | live RPM run on bare-metal Qubes OS 4.3.2, 16 Dec 07:30-07:38Z, boot_id 2b9452b8-8c8e-474c-81a2-e988c10e27da, KSM off: PR-67/live-round4/ (not a proof page: held) | **held**, shape round 4 shrink; nothing in items/ |
+
+## Why PR-67 is held again
+
+Shape round 4 (GPT 6.3 Astra, tree 3129662) said shrink. Across filesystems, the EXDEV fallback still changes what happens when the archive already holds the name. I reproduced both cases with the method bodies (PR-67/collide4.py) and live:
+
+| case (original on another filesystem) | main 7ea66b6 | tree 3129662 | critic: `shutil.move(self.path, archive)` in the fallback |
+|---|---|---|---|
+| same-name file in the archive | fails with Errno 18, both kept | archived, old file overwritten (live R4: 1/1) | fails with `shutil.Error`, both kept (aws2 check only) |
+| same-name directory in the archive | fails with Errno 18 (live R8: 0/1) | original moved into `nest.pdf/nest.pdf` (live R8: 1/1) | fails, both kept (aws2 check only) |
+
+On one filesystem all three behave like main: the rename overwrites a same-name file and fails on a directory (live R6, R7, R4 home case unchanged). The directory nesting is a real change beyond the bug. The file overwrite matches what rename does on one filesystem. The critic's variant refuses it instead, which differs from the same-filesystem result. The grant says to stop if round 4 blocks, so I made no edit.
+
+Decision for the orchestrator:
+- C (smallest change that answers both points): take the critic's one-line change (`shutil.move(self.path, archive)`, drop the `target` binding). The tests stay as they are. It needs a shape round 5, a live rerun of the R4/R8 cases, then the body.
+- D: ship 3129662 as is and say in the body that a same-name directory in the archive now receives the file.
+- E: withdraw the revision and leave PR-67's current head unchanged.
+
+## Live run on tree 3129662 (PR-67/live-round4/live-{main,exdev,revert}.log)
+
+Same scripts as 12 Dec, plus R6 (read-only archive with a same-name file), R7 and R8 (same-name directory, home and /tmp file). Main and main again (revert) agree on every case. Branch against main: A1 /tmp 0/1 -> 1/1, A2 loop-mounted ext4 0/1 -> 1/1, R3 `--archive` 0/1 -> 1/1, R5 3/4 -> 4/4, R4 /tmp file 0/1 -> 1/1 (overwrites), R8 0/1 -> 1/1 (nests). Unchanged: R1 home 1/1, R2 `--in-place` 1/1, R6 0/1 Errno 13 with the old file kept, R7 0/1 Errno 21. Throwaway qubes e2e-rv3pdf-tpl/c/dvm removed (0 left); no dom0 package change; SWAP.log START and END lines.
+
+## Records
+
+- Council, code item: rounds 1-3 as before, round 4 shape on 3129662 (shrink; RESPONSES.md answers every point). Body item not run: the text is written only after a shape round says ship.
+- Files: PR-67/DECISION.md (round-4 section appended), final-v4.patch, final-v4.diff, archive-other-filesystem-v4.bundle (7ea66b6..a44608d), msg-fix-v4.txt, msg-test-v4.txt, unit-arms-v4.txt, shape-check-v4.txt (0 FAIL, 0 WARN), tree-v4.txt, round4-context.md, collide4.py, live-round4/.
+- Style-check WARN answered: msg-fix-v4.txt `prefix` 'client:' (the maintainers use module prefixes like `server:`; the title has used it since 12 Dec).
+- The earlier prepared item (tree 4fe8cdf) and body are superseded by this round and must not be queued.
+
+## Models for each step (this resume)
+
+| Step | Model |
+|---|---|
+| code (EXDEV-only fix and both tests, written fresh in this session) | Claude Opus 5.5 |
+| verification (unit arms, collision checks, RPM build, live run) | Claude Opus 5.5 |
+| review | GPT 6.3 Astra (shape round 4); earlier rounds as in the previous summary |
+| finding | unknown (attribution.json) |
+| kind judgement | Claude Opus 5.5 and GPT 6.3 Astra (SEC-KIND-SWEEP-20261214, bug:low) |
+| text | none in this resume (held before the body) |
+
+---
+
 # SUMMARY: RESUBMIT-V3-app-linux-pdf-converter
 
 Lane writer: Claude Opus 5.5 (`anthropic/claude-opus-5-5`; Fable unavailable at lane start, family.note 2026-12-16T05:47:06Z). No subagents. No refusal fallback answered any turn.

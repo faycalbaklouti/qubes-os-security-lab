@@ -1,0 +1,44 @@
+### Qubes OS release
+
+R4.3 (qubes-core-dom0 4.3.53-1 from current, 4.3.55-1 from current-testing)
+
+### Brief summary
+
+Software in a compromised named disposable can bypass the firewall rules set on its template. The firewall qube enforces those rules, but the disposable keeps them only in memory. When qubesd restarts, including on every reboot and qubes-core-dom0 update, the disposable silently falls back to the default accept rule. Restoring a backup of a named disposable also loses the rules. On signed 4.3.55-1 with a single drop rule on the template, all 3 pings reached the upstream qube after the restart.
+
+### Steps to reproduce
+
+In dom0 (use new qubes work-dvm and work-disp and any template):
+
+```
+qvm-create --class AppVM --template fedora-44-xfce --label red --prop template_for_dispvms=True work-dvm
+qvm-firewall work-dvm add action=drop
+qvm-firewall work-dvm del --rule-no 0
+qvm-create --class DispVM --template work-dvm --label red work-disp
+qvm-firewall work-disp list                 # drop
+ls /var/lib/qubes/appvms/work-disp/         # no firewall.xml
+sudo systemctl restart qubesd
+qvm-firewall work-disp list                 # accept
+```
+
+### Expected behavior
+
+After the restart, work-disp still lists the drop rule from work-dvm.
+
+### Actual behavior
+
+After the restart, work-disp lists the default accept rule. The firewall qube enforces it when work-disp starts.
+
+### Additional information
+
+The disposable never saves the copied rules to firewall.xml: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/vm/dispvm.py#L441
+
+QubesOS/qubes-core-admin#1000 saves the copied rules at creation.
+
+Workaround: set the rules on the disposable itself with `qvm-firewall`, which saves firewall.xml. Reapply the rules to disposables created before the fix, which remain affected.
+
+I tested only on nested Qubes OS 4.3.2. I did not test traffic from a disposable that kept running across the restart. Live runs and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-core-admin__1000-r2/README.md
+
+[collapsed: Signed 4.3.55-1 vs. the fix commit]
+
+Written with AI assistance: the AI found the bug, ran the live tests and wrote this text. No person re-ran the steps by hand.

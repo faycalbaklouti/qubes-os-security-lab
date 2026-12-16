@@ -14,6 +14,8 @@ details, so they are only ever stored encrypted.
 """
 import datetime
 import json
+import fcntl
+import contextlib
 import os
 import sqlite3
 import subprocess
@@ -139,6 +141,13 @@ def main():
     if not os.path.exists(PASSFILE):
         sys.exit(f'no passphrase file {PASSFILE}')
     os.makedirs(SNAPDIR, exist_ok=True)
+    # One backup at a time: two runs share the snapshot path, and the first to finish deleted the other's (16 Dec 07:11Z).
+    lock = open(os.path.join(SNAPDIR, '.backup.lock'), 'w')
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print('another backup run holds the lock; skipping this one')
+        return
     snap = os.path.join(SNAPDIR, 'opencode.db')
     src = sqlite3.connect(f'file:{HOME}/.local/share/opencode/opencode.db?mode=ro', uri=True)
     dst = sqlite3.connect(snap)
@@ -176,7 +185,8 @@ def main():
         pass
     ssh.communicate()
     rc = [tar.wait(), zst.wait(), gpg.wait(), ssh.returncode]
-    os.remove(snap)
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(snap)
     print('stream rcs (tar may be 1 for changed files):', rc)
     for rhost, rrc, rbytes in remote_results:
         print(f'{rhost} part: rc={rrc} bytes={rbytes}' + ('' if rrc == 0 and rbytes else f' (WARNING: {rhost} transcripts missing from this backup)'))

@@ -1,0 +1,5 @@
+REPLACE "A USB qube reporting a non-hex character in an interface code breaks USB listing in dom0." WITH "A non-hex character in an interface code from a USB qube breaks USB listing in dom0." because the character is the trigger.
+REPLACE "Every qube with a USB assignment from that backend also fails to start." WITH "Every qube with a USB assignment from that backend fails to start." because the preceding sentence already establishes the first failure.
+REPLACE "Catching `ProtocolError` as the issue suggests handles non-hex values but misses length errors." WITH "The proposed `ProtocolError` handler catches non-hex values but misses length errors." because the issue reference below identifies the proposal.
+REPLACE "In both runs, a throwaway backend qube wrote the QubesDB entries by hand." WITH "Both runs used hand-written QubesDB entries in a throwaway backend qube." because this states the test setup more directly.
+REPLACE "With the fix, the device appears as `?******: Manuf Serial1` and the qube starts." WITH "With the fix, `qvm-usb list` shows `?******: Manuf Serial1` and the qube starts." because this names the command whose result changed.

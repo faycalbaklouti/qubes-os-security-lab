@@ -1,0 +1,35 @@
+From 29b5a2e8da07acf85c478e8cf2b9cf673768b7a2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:57:22 +0000
+Subject: [PATCH] xside: allocate sizeof(long) per -p cardinal value
+
+parse_cmdline_prop() stores the values of a -p NAME=c:v1,v2,... option
+in an array of long, as Xlib expects for format-32 properties, but
+allocates only 4 bytes per value. On 64-bit systems it writes 8 bytes
+for each value, so it writes past the end of the allocation. With 1000
+values, qubes-guid can abort in malloc() before it shows any window.
+
+The atom branch next to it already sizes its allocation by the element
+type.
+
+QubesOS/qubes-issues#11330
+---
+ gui-daemon/xside.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index a46bc72..876715b 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -4663,7 +4663,7 @@ static void parse_cmdline_prop(Ghandles *g) {
+                 if (value[i] == ',')
+                     nelements++;
+ 
+-            value_c = malloc(nelements * 4);
++            value_c = malloc(nelements * sizeof(*value_c));
+             if (!value_c) {
+                 fprintf(stderr, "Out of memory\n");
+                 exit(1);
+-- 
+2.43.0
+

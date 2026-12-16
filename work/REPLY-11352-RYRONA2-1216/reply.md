@@ -1,0 +1,9 @@
+@ryrona2 Yes, systemd follows `Before=qubes-network.service` in [`qubes-firewall.service`](https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/vm-systemd/qubes-firewall.service#L5-L8), and reverses the order at shutdown. Forwarding stays off until `qubes-network` turns it on, and its stop script turns it off.
+
+Neither unit has `Requires=` or `BindsTo=` on the other (see [qubes-network.service](https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/vm-systemd/qubes-network.service)). If `qubes-firewall` fails to start, `qubes-network` still enables forwarding, as [shown earlier](https://github.com/QubesOS/qubes-issues/issues/11352#issuecomment-7752658628).
+
+If nothing fails, I think forwarding is never on while the tables are missing. `qubes-network` waits for the daemon's ready signal, sent only after the daemon has [created its tables](https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/qubesagent/firewall.py#L350-L354). Until a qube's rules load, its packets hit the default drop. In [my tests](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/43e924645ef1119e4a3bb3b0aa8558bf539245a3/proofs/QubesOS__qubes-issues__11352__start-up-and-shutdown/README.md), with IPv4 traffic only, a SIGKILL or crash after startup left the tables in place and let no blocked packet through. I didn't test a real system shutdown.
+
+Even when nothing fails, blocked packets can get through if a firewall qube still applies older, less strict rules for a qube's address until the current ones load (QubesOS/qubes-core-admin#1042).
+
+Written with AI assistance (code reading and reply by Claude Opus 5.5, tests by Claude Opus 5.5 and Gemini 4 Neon, review by GPT 6.3 Astra).

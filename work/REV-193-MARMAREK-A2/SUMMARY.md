@@ -58,3 +58,14 @@ The pre-judge held the revision because the authorship of tree 1310f3d9 couldn't
 Rewritten in this session: gui-daemon/xside.c and xside.h (commit c56d250f), the bundle and patch, FACTS.md, body.md (plus body-writer-r3.md and body-r5-input.md), the r3 proof folder and its README, DECISION.md, both queue items, NOTES.md and this section. The earlier versions are kept in round4-texts/ and superseded-tree1310f3d9/. Every turn of this session ran on Claude Opus 5.5.
 
 Follow-up for the orchestrator: on perf3bm, /root/e2e/LOCK has been held since about 22:50Z on 15 Dec by EXP-U45-01-FABLE-A2's `flock ... while [ -e /root/e2e/U45A2/hold ]` loop, and that lane's STATUS is blocked (paused). It blocks every bare-metal run there.
+
+## 16 Dec: answer to the pre-judge hold (session 01a27db7, Claude Opus 5.5, from 07:18Z)
+
+The pre-judge held REV-193-MARMAREK-A2-revision (automatic round 1) because two council folders had no RESPONSES.md and the body linked the proof at `main`. Done, changing nothing else:
+- COUNCIL/REV-193-MARMAREK-A2-code/round-1/RESPONSES.md: the shape round's five non-blocking points, each checked against tree acc76afa, no change.
+- COUNCIL/REV-193-MARMAREK-A2-body-r3/round-1/RESPONSES.md: the 14 cuts taken, with the three edits made when the round ran: "I reproduced this" restored (security grounds), "may map it again" back to "then maps it again" (the case needs the map), and one skimmed sentence deleted. Also the reader's answers.
+- body.md 602e733b -> a905125c: the proof link and both screenshot links pinned to tracker commit 8abb59f5 (README byte-identical, all three URLs answer 200, PNGs checked by eye). Only those three URL path segments differ. style-check pr-body: 0 FAIL, 1 WARN (S6 on the disclosure sentence).
+- Plan round COUNCIL/REV-193-MARMAREK-A2-holdfix round 1 (GPT 6.3 Astra) agreed with pinning, but blocked on 3 points that would restructure the body against the pre-judge's instruction. They are answered in its RESPONSES.md and left for the orchestrator in the item's notes.
+- Queue item updated in place (07:27Z, newer than its hold): planned_sha256 of body.md, council_record, models.hold_fix and models.hold_fix_plan_review, notes. Code, tree acc76afa, bundle e65a38f7, title, commit message, proof README and the reply item are unchanged. Thread re-checked: nothing newer than 4928925920.
+
+Files written in this session: the three RESPONSES.md files, PLAN.md (hold-fix section and decision), PLAN-holdfix.md, council-holdfix-r1.log, body.md, round4-texts/body-before-holdfix-602e733b.md, tmp/holdfix_item.py, tmp-revision-item-before-holdfix-*.json, the queue item, this section, NOTES.md and STATUS. No off-Claude turn in this session (PI_MODEL claude-opus-5-5).

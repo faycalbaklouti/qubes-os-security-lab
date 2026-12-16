@@ -15,7 +15,7 @@ The tree doesn't change. The PR's one commit becomes two: the fix, then its test
 | Parent | b7f8edbd553f5f133546ec22c94fc290dfacb87e (the PR's base, unchanged) |
 | Tree (shape round 2, ship) | a5cf1f564d0ad6edf29944f74209f4f3981983dc, the same as the current head 73e75e3 |
 | Author and committer | faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>; no trailers |
-| Body | `/srv/qubes-lab/runs/completion-20261212/RESUBMIT-V3-freedomofpress-securedrop-workstation/PR-2071/body.md` (PROOF_URL is the permalink of proof-for-publish/freedomofpress__securedrop-workstation__2071-split/README.md) |
+| Body | `/srv/qubes-lab/runs/completion-20261212/RESUBMIT-V3-freedomofpress-securedrop-workstation/PR-2071/body.md` (https://github.com/faycalbaklouti/qubes-os-security-lab/blob/13f990f7e995180d201cd90452e46255da708eeb/proofs/freedomofpress__securedrop-workstation__2071-split/README.md is the permalink of proof-for-publish/freedomofpress__securedrop-workstation__2071-split/README.md) |
 | `git diff --shortstat` vs b7f8edbd | before (73e75e3) and after (ad9a2c5): 2 files changed, 51 insertions(+), 4 deletions(-) |
 
 ## Steps
@@ -23,7 +23,7 @@ The tree doesn't change. The PR's one commit becomes two: the fix, then its test
 2. `git bundle verify`, `git fetch <bundle> refs/heads/fix/usb-mount-path-with-spaces`, `git checkout -B fix/usb-mount-path-with-spaces FETCH_HEAD`, check that `git rev-parse HEAD^{tree}` prints a5cf1f564d0ad6edf29944f74209f4f3981983dc.
 3. Sign both commits without changing them (`git rebase --exec 'git commit --amend --no-edit -S' b7f8edbd553f`) and check the tree again.
 4. `git push --force-with-lease=fix/usb-mount-path-with-spaces:73e75e307195e068467e71f466964c908e0cb00d origin HEAD:fix/usb-mount-path-with-spaces`
-5. Publish the proof folder, put its permalink where body.md says PROOF_URL, and replace the body.
+5. Publish the proof folder, put its permalink where body.md says https://github.com/faycalbaklouti/qubes-os-security-lab/blob/13f990f7e995180d201cd90452e46255da708eeb/proofs/freedomofpress__securedrop-workstation__2071-split/README.md, and replace the body.
 
 ## Checks done on this tree
 - make lint exit 0 and make test-local pass on each commit in quay.io/fedora/fedora:41 (290 and 293 passed, 238 skipped).

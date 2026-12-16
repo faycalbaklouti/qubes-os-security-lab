@@ -1,0 +1,61 @@
+From 98e11393649df00f48ce73438668ac448830faec Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:47:59 +0000
+Subject: [PATCH] selinux: make the qubes_var_run_t rules optional
+
+Installing or upgrading qubes-gui-daemon-selinux in dom0 prints
+"Failed to resolve typeattributeset statement". The package installs,
+but semodule doesn't install the policy module. The module requires
+qubes_var_run_t. Only the qubes-misc module declares that type, and
+the package that provides it, qubes-core-agent-selinux, isn't
+installed in dom0.
+
+Put the rules that use qubes_var_run_t in an optional block, as the
+qubes-core-qubesdb policy does for the same type. The module then
+installs in dom0, where SELinux is disabled and it has no runtime
+effect. Where qubes-misc is present the resulting policy is unchanged.
+
+Fixes QubesOS/qubes-issues#10373
+---
+ selinux/qubes-gui-daemon.te | 18 ++++++++++++------
+ 1 file changed, 12 insertions(+), 6 deletions(-)
+
+diff --git a/selinux/qubes-gui-daemon.te b/selinux/qubes-gui-daemon.te
+index 9761c32..e9d9429 100644
+--- a/selinux/qubes-gui-daemon.te
++++ b/selinux/qubes-gui-daemon.te
+@@ -1,7 +1,7 @@
+ policy_module(qubes-gui-daemon, 0.0.1)
+ 
+ require {
+-    type xserver_t, qubes_var_run_t;
++    type xserver_t;
+     type tmpfs_t;
+     type unconfined_t;
+ }
+@@ -9,11 +9,17 @@ require {
+ type qubes_gui_shmid_t;
+ 
+ # Allow /run/qubes/shm.id.*
+-filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.0")
+-filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.1")
+-filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.2")
+-filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.3")
+-filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.4")
++# qubes_var_run_t comes from qubes-core-agent-selinux, which dom0 doesn't have
++optional {
++    require {
++        type qubes_var_run_t;
++    }
++    filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.0")
++    filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.1")
++    filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.2")
++    filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.3")
++    filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.4")
++}
+ allow xserver_t qubes_gui_shmid_t:file { create lock open read write map unlink getattr setattr };
+ allow qubes_gui_shmid_t tmpfs_t:filesystem { associate };
+ 
+-- 
+2.43.0
+

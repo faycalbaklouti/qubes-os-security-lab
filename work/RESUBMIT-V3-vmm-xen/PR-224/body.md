@@ -10,7 +10,7 @@ Only dom0 is affected through this package's xen-libs. Like 0602, 0630 is absent
 
 I built the official xen-4.19.6-7.fc41 source RPM with and without this patch. Its vchan code is identical to the code in main's 4.22.0 stack. I installed each package set in turn in a Qubes OS 4.3.2 dom0 running in a virtual machine and ran qrexec-client with /dev/xen/gntalloc or /dev/xen/evtchn made unusable for that process only. With MALLOC_PERTURB_=165, the shipped and the rebuilt unpatched libraries crashed in all 6 runs each (3 per device), and the patched library failed cleanly in all 6. Normal qvm-run calls and a 5 MB transfer worked with every library. No real grant or event-channel limit was reached. I built main (Xen 4.22.0 with 0630) but didn't install it.
 
-Full traces, scripts and hashes: PROOF_URL
+Full traces, scripts and hashes: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/13f990f7e995180d201cd90452e46255da708eeb/proofs/QubesOS__qubes-vmm-xen__224/README.md
 
 </details>
 

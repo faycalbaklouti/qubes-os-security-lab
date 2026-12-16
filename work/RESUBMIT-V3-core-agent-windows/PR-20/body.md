@@ -10,7 +10,7 @@ Unlike the approved version, this reads to EOF as on `main`, not to the first ne
 
 I replaced only `open-url.exe`, in a Windows 11 qube with stock Qubes Windows Tools 4.3.0 on Qubes OS 4.3.2. From a Fedora qube, I sent 22 raw requests and made one normal `qvm-open-in-vm` call, first on stock, then with this commit, then on stock again. On stock, four requests started Calculator or an administrator command prompt. With this commit, web URLs still opened in Edge, and every other request returned exit code 87 and started nothing. I didn't test Windows 10, Windows Server, a full installer built from this branch, or a `ShellExecuteA()` failure for an allowed URL.
 
-Proof with all 23 rows of the three runs, the scripts, the build logs and the binary hashes: PROOF_URL
+Proof with all 23 rows of the three runs, the scripts, the build logs and the binary hashes: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/13f990f7e995180d201cd90452e46255da708eeb/proofs/QubesOS__qubes-core-agent-windows__20-rewrite/README.md
 
 </details>
 

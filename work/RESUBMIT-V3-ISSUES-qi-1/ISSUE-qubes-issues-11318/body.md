@@ -4,7 +4,7 @@ R4.3 (qubes-core-dom0 4.3.53-1 from current, 4.3.55-1 from current-testing)
 
 ### Brief summary
 
-Software in a compromised named disposable can bypass the firewall rules set on its template. The firewall qube enforces those rules, but the named disposable keeps its copy only in memory. When qubesd restarts, including on every reboot and qubes-core-dom0 update, the disposable silently falls back to the default accept rule. Restoring a backup of a named disposable also loses the rules. I tested this on Qubes OS 4.3.2 with the signed 4.3.55-1. With a single drop rule on the template, all 3 pings reached the upstream qube after the restart.
+Software in a compromised named disposable can bypass the firewall rules set on its template. The firewall qube enforces those rules, but the disposable keeps them only in memory. When qubesd restarts, including on every reboot and qubes-core-dom0 update, the disposable silently falls back to the default accept rule. Restoring a backup of a named disposable also loses the rules. I tested this on Qubes OS 4.3.2 with the signed 4.3.55-1. With a single drop rule on the template, all 3 pings reached the upstream qube after the restart.
 
 ### Steps to reproduce
 
@@ -31,13 +31,13 @@ After the restart, work-disp lists the default accept rule. The firewall qube en
 
 ### Additional information
 
-The disposable copies the template's rules but never saves them to firewall.xml: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/vm/dispvm.py#L441
+The disposable never saves the copied rules to firewall.xml: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/vm/dispvm.py#L441
 
-QubesOS/qubes-core-admin#1000 fixes this by saving the copied rules when the disposable is created.
+QubesOS/qubes-core-admin#1000 saves the copied rules at creation.
 
 Workaround: set the rules on the disposable itself with `qvm-firewall`, which saves firewall.xml. Reapply the rules to disposables created before the fix, which remain affected.
 
-I tested only on nested Qubes OS 4.3.2, not on real hardware. I did not test traffic from a disposable that kept running across the restart. Live runs and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-core-admin__1000-r2/README.md
+I tested only on nested Qubes OS 4.3.2, not on real hardware. I did not test traffic from a disposable that kept running across the restart. Live runs and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-core-admin__1000-r2/README.md
 
 <details><summary>Signed 4.3.55-1 vs. the fix commit</summary>
 

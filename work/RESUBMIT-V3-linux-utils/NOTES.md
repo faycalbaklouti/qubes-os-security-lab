@@ -33,3 +33,21 @@ guide read: qubes-linux-utils 2026-12-16T04:42Z (references/repos/qubes-linux-ut
 
 ## Lab state
 No VM, qube or lab started by this lane. Scratch builds only under /srv/lanes/RESUBMIT-V3-linux-utils/work on aws2.
+
+## Resume, 16 Dec: proof README rewritten (2026-12-16T07:28:03Z)
+
+skills loaded: qubes-description-quality, clear-human-communication (qubes-code-quality not needed: no code edit) 2026-12-16T07:28:03Z
+- proof-for-publish/QubesOS__qubes-linux-utils__156/README.md written again in this session by Claude Opus 5.5 from FACTS.md,
+  the branch, unit-branch/ logs, PR-156/unit/compare.log and the run logs; no prose copied. The old README is kept at
+  PR-156/proof-README-old-w2.md (outside the publish folder).
+- Every number was recomputed from the raw lines (medians and ranges of the 6 copy rows and 3 follow-up rows match).
+- Dropped: "rpm adds the zlib dependency to qubes-utils-libs by itself" (nothing on the page shows it).
+- Corrected: the old README said an interrupted copy "left nothing behind". The 512 MiB run left big.bin in the updated
+  receiver (probably a finished copy: unpack.c links the name only after all data arrived), and the 2 GiB run's last
+  progress line was "sent 0/2097152 KB". The new README states both runs. The body's "an interrupted copy ... worked"
+  still holds for the 2 GiB run (no file, no space used); body unchanged as instructed.
+- style-check --kind issue: 0 FAIL, 0 WARN after fixing 5 W11 warnings (PR-156/logs/style-proof-readme.txt).
+- Links: all relative links resolve; the verbatim lines match their logs once each; check-ignore shows only the
+  !proofs/**/*.log re-include rule.
+- Item: proof_author_lane = RESUBMIT-V3-linux-utils, one sentence added to notes. Body sha256 d8918304..., bundle
+  291e1d0c..., tree 04cb1399 unchanged.

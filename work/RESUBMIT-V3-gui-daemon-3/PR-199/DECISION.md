@@ -26,7 +26,9 @@ Head `5d74d55e743fe842b1b93adeb00b59825e56675d` (tree `e0a50f33`) on `main` `4d8
 
 ## Code written in this lane
 
-Lane RESUBMIT-CODE-gui-daemon-w2b made the same reduction on 15 Dec (tree `6b6f4e38`) and tested it on hardware, but its transcript is not readable (it ran on lanes4), so its code counts as unverified. I wrote the change again in this session from the PR's own commit. My tree `96aaaedf` differs from `6b6f4e38` only in where the one comment line sits. Built in the same container at the same path, both give the same `.text`, `.rodata` and `.data` sections of `shmoverride.so` (sha256 `dd67afbb35157304`, `9474335d03f0a0d0`, `12a3ae445661ce5d`), so the hardware run of `6b6f4e38` holds for this commit's code; its logs and screenshots are reused, not re-run.
+Lane RESUBMIT-CODE-gui-daemon-w2b made the same reduction on 15 Dec (tree `6b6f4e38`) and tested it on hardware, but its transcript is not readable (it ran on lanes4), so its code counts as unverified. I wrote the change again in this session from the PR's own commit; it differs from `6b6f4e38` only in the one comment line (wording from council round 1).
+
+The hardware run of 15 Dec 13:50Z installed `qubes-gui-daemon-4.4.0-1.w2b199` (RPM still on the host, built 13:29:51Z, after `681f5f3a`/`6b6f4e38` was committed at 13:27:34Z; `shmoverride.so` sha256 `a50d3d842b890c83`, mapped by the X server). Its `shmoverride.so` sections `.text` `8e9f181c7f74c0df`, `.rodata` `9b23f581d12f5e42`, `.data` `12a3ae445661ce5d` are identical to those of an RPM of this commit built here from the spec; `main`'s RPM differs (`adc0cdd1fd8961bc`, `8630f3dc3104b9a1`). So that run executed this commit's code, and its logs and screenshots are reused, not re-run. The PR's stub test, run here on each exact tree: `main` privcmd PASS, no-privcmd FAIL, locked FAIL; this commit privcmd PASS, no-privcmd PASS, locked FAIL (the locked case tests the cleanup flip left out).
 
 ## Should it exist
 
@@ -34,4 +36,4 @@ QubesOS/qubes-issues#9717 (by adrelanos, labelled `security`) proposes tighter p
 
 ## Size
 
-`git diff --shortstat origin/main`: before 3 files changed, 247 insertions(+), 7 deletions(-); after 1 file changed, 11 insertions(+), 2 deletions(-). Commit `ee1390acc83eb64951406c975c51ab8115ab3b64`, tree `96aaaedf58e1bec2f5c04d82f637213b54499168`.
+`git diff --shortstat origin/main`: before 3 files changed, 247 insertions(+), 7 deletions(-); after 1 file changed, 11 insertions(+), 2 deletions(-). Commit `c7ffe6dabef357deacb2e8c7f51cbba9716e4148`, tree `245befb58f4fb415eacfd8cf6a711fba9ff1785a`.

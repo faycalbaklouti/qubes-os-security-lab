@@ -75,3 +75,22 @@ Every `RESPONSES.md` is in `COUNCIL/<item>/round-<n>/` on the lab host.
 
 `TRACKER-NOTES.md` has two non-security bugs. First, dom0/12's unquoted heredoc runs words from its comments when the
 script is installed. Second, dom0/15's no-match message can blame the wrong cause.
+
+## Hold fix, 16 Dec 07:17-07:30 UTC (Claude Opus 5.5)
+
+The pre-judge held PR-11 (automatic round 1) because the item had no `title_file`. The live title was Gemini 4
+Neon's. The item now has `title_file` `PR-11/title.txt`, and that file is in `planned`:
+`testbed: scope the management qube's tag rules and drop window title matching [sec:low]`. The tag is unchanged.
+
+| Item | Round | Kind | Critic (actual model) | Result |
+|---|---|---|---|---|
+| `...-PR-11-title` | 1 | plan | GPT 6.3 Astra | 3 blocking. Fixed: the old option C claimed "stop screenshots of dom0 windows", but `local.WinFullScreen` still returns the whole screen. Rejected with reasons: the 2 body points, because the body was already cleared by its own prose round and by the pre-judge |
+| `...-PR-11-title` | 2 | prose (cut-only, reader) | GPT 6.3 Astra | clean, 1 cut taken ("stop matching windows by title" became "drop window title matching") |
+
+- The title options and the choice are in `PR-11/PLAN.md`, section Title. The answers are in `COUNCIL/...-PR-11-title/round-{1,2}/RESPONSES.md`.
+- `style-check --kind pr-body --title "<new title>"` on `body.md`: 0 failures, 1 WARN. It is the same S6 semicolon
+  as above, in the body the pre-judge cleared, and it stays (`PR-11/style-title.txt`).
+- The item's `models` now records the title: Claude Opus 5.5 wrote it, with one cut by GPT 6.3 Astra. The title
+  council is added to `review` and `council_record`.
+- `push.md`'s Title row now names the new title. That changes push.md's hash in `proof_placeholders_replaced`; the
+  proof links in it are unchanged.

@@ -42,3 +42,10 @@ The posted PR body also says long dom0 command lines already worked with the off
 ## Checks
 
 `main` 404 passed; fix-only commit 404 (tree 551b0ef9); both commits 409 (tree e1083e86); ASan/UBSan 409, fuzz and vim pass on e1083e86; black and pylint clean on each commit. Each of the five new tests blocks on `main` plus the tests (tree b78c286c, stopped after 60 s) and passes with the fix (tree e1083e86) in about 0.3 s. `style-check`: commit messages 0 FAIL 0 WARN, `--kind shape` 0 FAIL 0 WARN.
+
+## Withdrawal (16 Dec 2026, after 07:19 UTC)
+
+The orchestrator decided to withdraw QubesOS/qubes-core-qrexec#261, with no shape round 4 (ORCHESTRATOR-DECISIONS.md). The reason is the mixed-version result above: with the change in dom0 and the official 4.3.15 agent in the target, a 4,500-byte call from another qube makes the target's daemon exit, which the official dom0 doesn't allow, and the repository wants that upgrade case to keep working (#182, #141, #98). Also, the posted body's claim about long dom0 command lines is wrong (TRACKER-NOTES.md 9).
+
+This lane wrote one closing comment (comment.md, from FACTS-withdraw.md through prose_writer.py --kind reply, then one cut-only reply round, council RESUBMIT-V3-core-qrexec-2-PR-261-close round 1, clean) and queued JUDGE-QUEUE/items/RESUBMIT-V3-core-qrexec-2-PR-261.json (kind pr-withdraw). Nothing is pushed, and the branch stays as it is. QubesOS/qubes-issues#11377 stays open. The finding stays in TRACKER-NOTES.md 8 and 9, and the proof page is proof-for-publish/QubesOS__qubes-core-qrexec__261-v3 (its title and lead now say the PR was withdrawn). The bundle PR-261.bundle (tree e1083e86) is kept for reference and is not queued.
+

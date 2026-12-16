@@ -55,3 +55,4 @@ Fable 5.2, the writer gate fell back to Opus 5.5 at 03:31Z, family.note).
 - Comment-checker hooks fired on scratch copies under `work/` (copies of the repository's files, whose comments are
   the owner's) and on the security-rationale comments in the policy, which this repository writes for every rule.
   Nothing was removed for them.
+- skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council 2026-12-16T07:20:04Z (title hold fix, Claude Opus 5.5)

@@ -6,7 +6,7 @@ After growing the array, restore the size to the number of bytes read so far.
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-Tested on bare-metal Qubes OS 4.3.2 in a Fedora 44 qube, with a Meson-built compositor replacing the stopped X11 agent (`--xwayland=false`). An `LD_PRELOAD` shim paused a GTK 3 app's clipboard write for 500 ms when the buffer filled. On the base and with the change reverted, a 20,000-byte copy reached dom0 as 20,767 bytes, 650 of them NUL, and a pause at 32,756 bytes aborted the compositor. Both copies matched the source byte for byte with the fix. Normal 30,000- and 60,000-byte copies matched on every build. XWayland apps were not tested. Full log, scripts and screenshots: PROOF_URL
+Tested on bare-metal Qubes OS 4.3.2 in a Fedora 44 qube, with a Meson-built compositor replacing the stopped X11 agent (`--xwayland=false`). An `LD_PRELOAD` shim paused a GTK 3 app's clipboard write for 500 ms when the buffer filled. On the base and with the change reverted, a 20,000-byte copy reached dom0 as 20,767 bytes, 650 of them NUL, and a pause at 32,756 bytes aborted the compositor. Both copies matched the source byte for byte with the fix. Normal 30,000- and 60,000-byte copies matched on every build. XWayland apps were not tested. Full log, scripts and screenshots: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/13f990f7e995180d201cd90452e46255da708eeb/proofs/QubesOS__qubes-gui-agent-wayland__1-rev2/README.md
 
 </details>
 

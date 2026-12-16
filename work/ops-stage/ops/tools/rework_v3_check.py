@@ -120,10 +120,13 @@ def main():
         inventory = json.load(open(cfg['inventory']))
         lanes = prs_by_lane(cfg['queue'])
         lanes.update({x: [] for x in cfg['extra_lanes']})
-        state = json.loads(subprocess.run(SSH + ['aws', 'python3 - ' + "'" + json.dumps(sorted(lanes)) + "' '" + json.dumps(cfg['kinds']) + "'"],
+        # A PR lane may close one of our issues with its withdrawal, so items come from the lanes of both queues.
+        item_lanes = set(lanes) | {ln for other in SETS.values() for ln in prs_by_lane(other['queue'])} | set(cfg['extra_lanes'])
+        state = json.loads(subprocess.run(SSH + ['aws', 'python3 - ' + "'" + json.dumps(sorted(item_lanes)) + "' '" + json.dumps(cfg['kinds']) + "'"],
                                           input=QUEUE_STATE, capture_output=True, text=True, timeout=300).stdout)
         by_target = {}
-        for it in sorted(state['items'], key=lambda x: x['mtime']):
+        # The newest item per target counts, except that a closing item replaces any text edit of what it closes.
+        for it in sorted(state['items'], key=lambda x: (x['kind'] in CLOSING, x['mtime'])):
             for repo, n in REF.findall(str(it['target'])) if it['kind'] in CLOSING else [(None, None)]:
                 by_target[f'{repo}#{n}' if repo else it['target']] = it
         exceptions = json.load(open(EXCEPTIONS)) if os.path.exists(EXCEPTIONS) else {}

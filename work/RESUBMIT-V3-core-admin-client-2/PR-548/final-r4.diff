@@ -1,0 +1,90 @@
+diff --git a/qubesadmin/tests/tools/qvm_device.py b/qubesadmin/tests/tools/qvm_device.py
+index 80b5759..e2f9cea 100644
+--- a/qubesadmin/tests/tools/qvm_device.py
++++ b/qubesadmin/tests/tools/qvm_device.py
+@@ -272,6 +272,35 @@ class TC_00_qvm_device(qubesadmin.tests.QubesTestCase):
+ 
+         self.assertEqual(args.devclass, "testclass")
+ 
++    def test_007_list_assignments_of_other_vms(self):
++        """
++        Do not list assignments where the selected qube is neither the
++        frontend nor the backend.
++        """
++        self.expected_device_call('test-vm2', 'Available')
++        self.expected_device_call('test-vm2', 'Attached')
++        self.expected_device_call('test-vm1', 'Assigned')
++        self.expected_device_call(
++            'test-vm2', 'Assigned',
++            b"0\0test-vm1+dev1 port_id='dev1' devclass='testclass' "
++            b"backend_domain='test-vm1' mode='required'\n"
++        )
++        # This shouldn't be listed
++        self.expected_device_call(
++            'test-vm3', 'Assigned',
++            b"0\0test-vm1+dev2 port_id='dev2' devclass='testclass' "
++            b"backend_domain='test-vm1' mode='required'\n"
++        )
++
++        with qubesadmin.tests.tools.StdoutBuffer() as buf:
++            qubesadmin.tools.qvm_device.main(
++                ['testclass', 'list', '-s', 'test-vm2'], app=self.app)
++            self.assertEqual(
++                buf.getvalue(),
++                'test-vm1:dev1  any device  *test-vm2 (required)\n'
++            )
++        self.assertAllCalled()
++
+     def test_010_attach(self):
+         """ Test attach action """
+         self.app.expected_calls[(
+diff --git a/qubesadmin/tools/qvm_device.py b/qubesadmin/tools/qvm_device.py
+index fe9a960..94ca044 100644
+--- a/qubesadmin/tools/qvm_device.py
++++ b/qubesadmin/tools/qvm_device.py
+@@ -116,10 +116,8 @@ def list_devices(args):
+     # short command without (list/ls) should print just existing devices
+     # short command is not a great place for introducing listing specific flags
+     if getattr(args, "assignments", False):
+-        # we need to check assignments for all domains since
+-        # selected vm can be mentioned there as backend
+         extra_lines = _load_lines(
+-            args.app, [], args.devclass, actual_devices=False
++            args.app, domains, args.devclass, actual_devices=False
+         )
+         lines += list(extra_lines.values())
+     qubesadmin.tools.print_table(
+@@ -144,12 +142,15 @@ def _load_devices(app, domains, devclass, actual_devices):
+ 
+     If `domains` is empty/`None` load all devices.
+     If `actual_devices` is True only devices currently present will be included,
+-     otherwise only device assignments
++     otherwise only device assignments of or to given domains
+     """
+     devices = set()
+-    if domains:
++    selected = domains
++    if domains and actual_devices:
+         ignore_errors = False
+     else:
++        # we need to check assignments for all domains since
++        # selected vm can be mentioned there as backend
+         ignore_errors = True
+         domains = app.domains
+     try:
+@@ -161,8 +162,13 @@ def _load_devices(app, domains, devclass, actual_devices):
+                     for dev in vm.devices[devclass].get_exposed_devices():
+                         devices.add(dev)
+                 else:
+-                    for ass in vm.devices[devclass].get_assigned_devices():
+-                        devices.add(ass.virtual_device)
++                    devices.update(
++                        ass.virtual_device
++                        for ass in vm.devices[devclass].get_assigned_devices()
++                        if not selected
++                        or vm in selected
++                        or ass.virtual_device.backend_domain in selected
++                    )
+             except qubesadmin.exc.QubesVMNotFoundError:
+                 if ignore_errors:
+                     continue

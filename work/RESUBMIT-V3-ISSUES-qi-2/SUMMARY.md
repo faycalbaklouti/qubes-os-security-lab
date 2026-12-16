@@ -80,3 +80,17 @@ The orchestrator asked for one more prose_writer.py run because the gate was sai
 
 #11363 stays skipped. No body was written, so no council round, style check or queue item exists. The other four items are unchanged. A retry makes sense only when the gate file itself names a Fable model. Lane session model: Claude Opus 5.5. Nothing was posted, and no VMs were started.
 
+
+## #11321 second hold fix (16 Dec, 07:21Z)
+
+The pre-judge held the item at 06:31Z because the proof page's models table didn't name a model for the bare-metal verification run. RESUBMIT-ATTRIB/attribution.json, in its entry for QubesOS/qubes-core-agent-linux#704, records that run as Claude Opus 5.5: it is the session that produced proofs/QubesOS__qubes-core-agent-linux__704. The same entry records the first verifier verdict (1 Dec) as Kimi K3. The item's models.verification now names both. models.text now names the models of the earlier body (Gemini 4 Neon first, then Claude Opus 5.5 on 12 Dec), taken from the same record, instead of pointing at an internal file. The hold-fix key is now hold_fixes. The previous item file is kept as ISSUE-qubes-issues-11321/queue-item.pre-holdfix2-*.json.
+
+Title and body are unchanged (body sha256 b2088194a61e443373fc2ccdac691d3e6fcde92988ce9a3ca289d21c6f6741fe). No text changed, so there was no plan round or prose round.
+
+Not done by this lane (orchestrator action, also in the item's notes): this lane did not republish the proof page or repoint the permalink. models_step.py pushes through gate_push.py under the tracker lock, and neither exists on aws2; the tracker is also read-only for lanes. The tool's automatic list also skips this item, because its verdict is a hold and its notes already name models_step.py. Run `python3 /srv/qubes-lab/tracker/ops/tools/models_step.py RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11321` on the orchestrator host before the re-judge. It rewrites the table on the page and points the item's proof and the link in body.md at the new commit. Until then the item still links tracker e6bda3776427, which has the old table.
+
+Model record for this fix: reading the record and editing the item by Claude Opus 5.5 (this lane). No refusal fallback answered. Nothing was posted, and no VMs were started.
+
+| issue | written or skipped and why | council result | queue item |
+|---|---|---|---|
+| QubesOS/qubes-issues#11321 | written; second hold answered (models record corrected; page republish left to the orchestrator) | clean, round 3 (title and body) | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11321.json |

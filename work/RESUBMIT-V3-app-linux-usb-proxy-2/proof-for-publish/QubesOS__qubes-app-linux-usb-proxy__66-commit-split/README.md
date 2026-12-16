@@ -1,14 +1,15 @@
 # qubes-app-linux-usb-proxy#66: per-commit unit runs and the other packages in the patched run
 
-This page adds two things to the [bare-metal test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9692873ac8cb5625bd313dbb6c153b87dd694edb/proofs/QubesOS__qubes-app-linux-usb-proxy__malformed-interfaces-11339/README.md)
-of QubesOS/qubes-app-linux-usb-proxy#66. First, the unit test results for each commit of the PR, now that the fix and
-its test are separate commits. Second, what the other two rebuilt packages in the patched bare-metal run contained.
+Each commit of the PR passes the unit tests on its own, and the other two rebuilt packages in the patched bare-metal
+run don't touch USB code. This page shows both, as an addition to the
+[bare-metal test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9692873ac8cb5625bd313dbb6c153b87dd694edb/proofs/QubesOS__qubes-app-linux-usb-proxy__malformed-interfaces-11339/README.md)
+of QubesOS/qubes-app-linux-usb-proxy#66, where the fix and its test are now separate commits.
 
 ## Unit tests per commit
 
 The code didn't change: the final tree is `8de59312baa00ec552cee5e1c11feaf36f6b8895`, the same as the PR's earlier
-single commit. The tests ran on a Linux host with current qubes-core-admin (`fb2b66d`) and qubes-core-qrexec
-(`af10573`) checkouts on `PYTHONPATH`, using Python 3.12.3:
+single commit. The tests ran with Python 3.12.3 on a Linux host, with checkouts of current qubes-core-admin and
+qubes-core-qrexec on `PYTHONPATH`. Their commits were `fb2b66d` and `af10573`:
 
 ```
 PYTHONPATH=src/qubes-core-admin:src/qubes-core-qrexec:. python3 -m unittest -v qubesusbproxy.tests.TC_30_USBProxy_core3
@@ -38,3 +39,5 @@ two source changes fix unrelated bugs and don't touch USB code:
 
 The unit runs above use unpatched upstream qubes-core-admin and show the same result as the bare-metal run: the
 `qubes-usb-proxy` change alone turns the `ProtocolError` into an unknown interface.
+
+Written with AI assistance: AI models split the commit, ran these unit tests and wrote this page, with nothing checked by hand.

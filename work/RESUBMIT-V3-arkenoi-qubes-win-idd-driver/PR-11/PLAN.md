@@ -55,3 +55,34 @@ on `@tag:created-by-$DEV` and `@tag:win-idd-testbed`, tag names `*`. mgmt/10: de
 owner's per-tag rules. 15(a): delete the title fallback. Two commits in PR #11 (one per bug), no split into two PRs
 (the maintainer merges combined PRs, #2 and #3; #11 fixes issue #10, which reports both). The PR text states the
 authority that remains.
+
+## Title (16 Dec, answer to the pre-judge's hold)
+The live title, "testbed: scope tag.Set policy and drop dom0 window fallback [sec:low]", was written by Gemini 4 Neon
+with the first patch (attribution.json), and it no longer matches this revision: Set is not the only tag rule that
+changes (Remove and List are scoped too, and mgmt/10 changes as well). So the item gets a `title_file` with a new
+title, written by Claude Opus 5.5 in this lane. The `[sec:low]` tag stays as the SEC-KIND judges set it.
+
+The PR has two commits, "policy: scope the dev qube's tag rules like its other grants" and "dom0/15: drop the title
+fallback that returned dom0 windows", so the title can't be one commit subject. The owner's subjects are
+`area: what now happens`, lower case, in plain words ("merge ...: every error of ours is also written to the qube's
+console log in dom0"). The body calls the qube "the management qube" and the commits "the dev qube"; both are the
+same qube (`win-idd-mgmt`).
+
+Options:
+A. Join the two subjects: "testbed: scope the dev qube's tag rules and drop the dom0 window title fallback
+   [sec:low]" (89 characters). Names both changes in the commits' words, but it is long and says the fix, not the
+   effect.
+B. The effect in one phrase: "testbed: keep the dev qube's tag changes and window screenshots inside the testbed
+   [sec:low]" (92 characters). Says what holds after the change, in the owner's style. It is less exact: the tag
+   rules allow Set and Remove on the qubes the dev qube created, and "inside the testbed" may read wider.
+C. Shorter join: "testbed: scope the dev qube's tag rules, stop screenshots of dom0 windows [sec:low]" (83 characters).
+   Both changes, the first in the commit's own words, the second as the behaviour the owner sees.
+
+Choice: C. It covers both commits, keeps the first commit's wording so the log and the title agree, and states the
+second change as its effect, which is clearer than "title fallback" for a reader who hasn't read dom0/15. The title
+goes through one cut-only prose round and `style-check` (`--title` on the body) before the item is updated.
+
+
+After round 1 (GPT 6.3 Astra; answers in COUNCIL/RESUBMIT-V3-arkenoi-qubes-win-idd-driver-PR-11-title/round-1/RESPONSES.md):
+C overstated the second change, because `local.WinFullScreen` still returns the whole screen. Final choice is A with
+the critic's verb phrase and the body's name for the qube: "testbed: scope the management qube's tag rules and stop matching windows by title [sec:low]" (91 characters).

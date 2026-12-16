@@ -51,3 +51,19 @@ Council records: /srv/qubes-lab/runs/completion-20261212/COUNCIL/RESUBMIT-V3-ISS
 
 Model for this step: claude-opus-5-5 (hold triage and the item's notes).
 
+
+
+## Pre-judge holds answered (16 Dec, 07:30 UTC)
+
+| item | hold | answer |
+|---|---|---|
+| RESUBMIT-V3-ISSUES-qi-10-qubes-issues-11388 | proof page had no per-step model list | Already answered: the item and body now point at tracker commit 135db2a, whose README has the "Models used for each step of QubesOS/qubes-issues#11388" table. verdicts/RESUBMIT-V3-ISSUES-qi-10-qubes-issues-11388.json says `post` (07:28:52Z). No change made. |
+| RESUBMIT-V3-ISSUES-qi-10-qubes-issues-11377 | proof README and run came from lane RESUBMIT-ISSUES-qi-4 (no transcript) | Steps re-run exactly as written in this session on bare-metal Qubes OS 4.3.2 (KSM off, stock qrexec 4.3.15), 16 Dec 07:22Z. The README, scripts and logs were written here and replace proof-for-publish/QubesOS__qubes-issues__11377-steps/ (the old folder is in archive-holdfix/). Same result as on 14 Dec. The body edit is evidence-only: two fold lines from the new run, one unsupported sentence removed, proof link set to PROOF_URL. Item updated in place. council.py refused round 4 (round cap); the orchestrator can grant it. Details in ISSUE-qubes-issues-11377/DECISION.md. |
+
+Proof to publish (replaces the earlier entry): /srv/qubes-lab/runs/completion-20261212/RESUBMIT-V3-ISSUES-qi-10/proof-for-publish/QubesOS__qubes-issues__11377-steps/ (README.md, steps.txt, checks.txt, run.sh, runsteps.sh, cleanup.sh, run.log, checks.log; `git check-ignore` passed for every file, and no lab host names or IPs appear).
+
+Style check: #11377 body, 0 failures and 0 warnings. Proof README, 0 failures and 0 warnings.
+
+Lab: perf2bm (bare metal). The test qubes caller and target and the test policy were removed afterwards (`CLEAN`, no daemons left).
+
+Models for this step: Claude Opus 5.5 (this session, anthropic/claude-opus-5-5) did the re-run, the proof README, the body edit, DECISION.md and the item update. prose_writer.py made a draft (claude-opus-5-5), which is not used.

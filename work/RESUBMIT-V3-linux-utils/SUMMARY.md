@@ -46,3 +46,10 @@ Lane model: Claude Opus 5.5 (PI_MODEL=claude-opus-5-5). No VM, qube or lab was s
 
 This session's transcript: /srv/lanes/RESUBMIT-V3-linux-utils/out.jsonl on aws2 (all assistant messages
 anthropic/claude-opus-5-5).
+
+## Resume, 16 Dec: proof README
+
+The proof README of #156 was rewritten in this session (Claude Opus 5.5), style-check 0 FAIL 0 WARN. It drops one
+claim the page didn't show and states both interrupted-copy runs exactly (see NOTES.md). Item field
+proof_author_lane is now RESUBMIT-V3-linux-utils. Code, bundle and body are unchanged. Model for this step: proof README
+text by Claude Opus 5.5 (this lane, transcript /srv/lanes/RESUBMIT-V3-linux-utils/out.jsonl on aws2).

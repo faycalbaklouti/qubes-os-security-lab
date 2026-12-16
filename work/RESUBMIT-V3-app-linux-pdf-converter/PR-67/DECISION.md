@@ -41,3 +41,11 @@ Open after shape round 3: GPT 6.3 Astra asks for an EXDEV-only fallback, because
 Title unchanged: `client: archive originals stored on another filesystem [bug:low]` (the fix commit subject plus the tag; kind kept by SEC-KIND-SWEEP-20261214).
 
 Anything else noticed (tracker notes, not folded in): the proof README lists `issue.md` and `pr.md` under Files, but the folder has no such files.
+
+
+## Round 4 (16 Dec, after GRANT-ROUND-4, option B): held
+
+- New code, written in this session by Claude Opus 5.5 from main 7ea66b6 (nothing reused from the earlier lanes): `Job._archive()` keeps `Path.rename()` and only on `OSError` with `errno.EXDEV` moves the file with `shutil.move()`; any other error is raised as on main. Commits: a581ed8 fix, then a44608d tests (`test_014_archive_from_other_filesystem`, and `test_015_archive_keeps_other_rename_errors`, which checks that a permission error keeps both the source and the old same-name file in the archive). Tree 3129662b451d79b8e9bc961f60b7a1553baf9aca. Bundle: PR-67/archive-other-filesystem-v4.bundle.
+- `git diff --shortstat 7ea66b6`: 4fe8cdf 16+/1- -> 3129662 38+/1- (client.py 8+/1-, tests 30+). The growth is the branch the orchestrator chose and one test that pins the old behaviour.
+- CI command as `nobody` (PR-67/unit-arms-v4.txt): base 95 OK, fix 95 OK, head 97 OK, client.py from main 1 error (EXDEV in test_014), client.py from the round-3 tree 1 failure (test_015, PermissionError not raised). pylint: the same single `no-member` in server.py on base and head.
+- Shape round 4 (GPT 6.3 Astra): shrink. Across filesystems this tree still overwrites a same-name file and moves the original into a same-name directory. The critic proposes `shutil.move(self.path, archive)` in the fallback, which refuses both collisions. Reproduced (PR-67/collide4.py, round-4/RESPONSES.md). The orchestrator's grant says to stop on a round-4 block, so the tree is unchanged and nothing is queued.

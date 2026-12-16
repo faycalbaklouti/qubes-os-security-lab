@@ -19,7 +19,7 @@ drops the title fallback of `local.WinWindowShot`. Reasons are in DECISION.md an
 | Parent | `8f8725a583cc19636a9bf73dbb801a624af2e2f0` (upstream `main` at 03:23 UTC, a prerequisite of the bundle). Upstream `main` was 5 commits further at 04:4x UTC (`7d5ef69a`); none of them touches the three files, and the branch merges cleanly with it. |
 | Tree the shape review judged | `378c69163daf419565f80035d44542234a970b2f` (council round 3, verdict ship) |
 | Author and committer | faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>, no trailers |
-| Title | unchanged: `testbed: scope tag.Set policy and drop dom0 window fallback [sec:low]` |
+| Title | new, from `PR-11/title.txt`: `testbed: scope the management qube's tag rules and drop window title matching [sec:low]` (the live title, `testbed: scope tag.Set policy and drop dom0 window fallback [sec:low]`, was Gemini 4 Neon's and named only tag.Set) |
 | Diff against `main` | old head `3 files changed, 23 insertions(+), 38 deletions(-)`; this revision `3 files changed, 18 insertions(+), 39 deletions(-)` |
 
 ## Steps

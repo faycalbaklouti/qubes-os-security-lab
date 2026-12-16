@@ -121,3 +121,47 @@ opened libxenctrl in every qube. The ioctl was then never used. Fixed in `use_xc
   written up in `notes/client-init-cleanup.md` and not submitted.
 - Item updated in place (council_record + round 4, models.review, notes; tree_hash unchanged). `PR-49/SHAPE.md`:
   `SHAPE-SHIP 4871cd114c07bf424dde0f75be859510c9688324`. The orchestrator releases the hold; VCHAN-49-revision stays held as replaced.
+
+
+## Resume, 16 Dec 07:18Z: answer to the pre-judge hold (automatic round 1)
+
+- skills loaded: qubes-submission-council, qubes-description-quality, clear-human-communication 2026-12-16T07:20Z
+- The hold: body round 1 had no RESPONSES.md, the queued body differed from its cut text without
+  recorded reasons (`#48's` cut reverted, the RFC sentence the reader skipped kept), and the title
+  described the earlier design. Code unchanged: tree `4871cd114c07bf424dde0f75be859510c9688324`,
+  head `9abc46f9a024`, same bundle.
+- `COUNCIL/RESUBMIT-V3-core-vchan-xen-PR-49-body/round-1/RESPONSES.md`: every cut and reader
+  quote answered (control_d restored as a behaviour fact; "from #48" kept for W12, with the earlier
+  wrong claim corrected; the RFC sentence dropped, since its lore link is on the proof page).
+- Text plan (`PR-49/PLAN-text-holdfix.md`) and plan round `COUNCIL/RESUBMIT-V3-core-vchan-xen-PR-49-body-plan/round-1`
+  (openai/gpt-6.3-astra): 4 blocking points, all accepted and answered in its RESPONSES.md:
+  one plain fold per run with verbatim lines from the proof logs (the 7-row table stays on the
+  proof page); "RFC headers" alone doesn't drop privcmd, it needs the ioctl kernel too (row f4);
+  the open failure (peer treated as gone) kept apart from the hypercall Xen refuses (ring flags);
+  no edits after the last round.
+- FACTS.md corrected. prose_writer.py (claude-opus-5-5, clean context) wrote the body again.
+  Author edits were made before round 2 and are listed in its RESPONSES.md (heading removed,
+  open-failure sentence made precise, issue line moved below the folds, permalink, disclosure).
+- Body round 2 (body and title): clean. Body cuts and reader ai-gateway/gemini/gemini-4-neon (GPT's
+  cut answer came back empty), title cuts and reader openai/gpt-6.3-astra. Two cuts taken; the two
+  sentences the reader skipped were kept with reasons (who is hit; why the compiled-out ioctl code
+  stays).
+- `PR-49/body.md` is round 2's `cut-body.md` byte for byte (sha256 `98db29fa...`).
+  `PR-49/title.txt` is "Defer opening libxenctrl outside dom0 [bug:low]". style-check
+  `--kind pr-body` with that title: 0 failures, 0 warnings (two low INFO passives, answered in
+  round-2 RESPONSES). push.md updated (new title; the body already has the permalink, tracker `e6bda377`).
+- Item updated in place: `title_file`, title.txt added to `planned`, `council_record` + body-plan,
+  `models.text`/`text_plan_review`/`text_review`, notes. tree_hash, head_commit and bundle unchanged.
+  Previous body, title and FACTS kept as `*-prev*` in PR-49/.
+
+| Step (this resume) | Model |
+|---|---|
+| RESPONSES, text plan, FACTS corrections, author edits, disclosure, item update | anthropic/claude-opus-5-5 |
+| Body text | anthropic/claude-opus-5-5 (prose_writer.py) |
+| Text plan critique | openai/gpt-6.3-astra |
+| Body round 2 cuts and reader | ai-gateway/gemini/gemini-4-neon |
+| Title round 2 cuts and reader | openai/gpt-6.3-astra |
+
+| PR | keep or rewrite | commits | diff before and after | tests | proof | queue item |
+|---|---|---|---|---|---|---|
+| [#49](https://github.com/QubesOS/qubes-core-vchan-xen/pull/49) `[bug:low]` | rewrite (code unchanged in this resume) | 1 (`9abc46f9a024`, tree `4871cd114c07`), no unit tests in the repository | PR head +174 -19, final +108 -29 | builds with -Werror, `make -C test`, 7 RPMs; bare-metal e2e | tracker `e6bda377` proofs/QubesOS__qubes-core-vchan-xen__49-rev-866285a | `JUDGE-QUEUE/items/RESUBMIT-V3-core-vchan-xen-PR-49.json` (updated 07:42Z) |

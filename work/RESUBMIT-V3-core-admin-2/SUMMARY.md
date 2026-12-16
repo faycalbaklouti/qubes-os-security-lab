@@ -1,55 +1,50 @@
-# RESUBMIT-V3-core-admin-2: summary
+# RESUBMIT-V3-core-admin-2: summary (updated 2026-12-16, answer to the pre-judge hold)
 
-Lane model: Claude Opus 5.5 (lane.conf; the writer gate put this lane on Opus because Fable 5.2 access is constrained). The transcript /srv/lanes/RESUBMIT-V3-core-admin-2/out.jsonl has only anthropic/claude-opus-5-5 assistant messages. Nothing was pushed, posted or mailed.
+Lane model: Claude Opus 5.5 (lane.conf, PI_MODEL=claude-opus-5-5; the writer gate put this lane on Opus because Fable 5.2 access is constrained). Nothing was pushed, posted or mailed. The earlier summary of this lane is in SUMMARY.prev.md.
 
 | PR | keep or rewrite | commits | diff before and after | tests | proof | queue item |
 |---|---|---|---|---|---|---|
-| [#1041](https://github.com/QubesOS/qubes-core-admin/pull/1041) `[bug:low]` | keep code and commit; new body (`pr-keep`) | 1 (unchanged: 452403495fdd, tree 38f107f4; the test split is deliberately not done, see below) | 3 files, +39 -6 before and after | unchanged tree: existing unit runs (2 failed on `main` with the test, 42 passed with the fix), lint, and the three live arms on Qubes OS 4.4.1 still hold; no new run needed | proof-for-publish/QubesOS__qubes-core-admin__deferred-template-tags (published folder with a corrected README only) | JUDGE-QUEUE/items/RESUBMIT-V3-core-admin-2-PR-1041.json |
+| [#1041](https://github.com/QubesOS/qubes-core-admin/pull/1041) `[bug:low]` | keep code and commit; minimal body edit (`pr-body-edit`) as the orchestrator decided | 1, unchanged (452403495fdd, tree 38f107f496626a5c92541174a4bcc3f8f54e8b49), not pushed | code: 3 files, +39 -6, unchanged; body: 2 sentences deleted, footer made one sentence, proof link hashes repointed | unchanged tree, so the earlier unit, lint and live runs still hold; no new run | tracker 135db2a497d9 proofs/QubesOS__qubes-core-admin__deferred-template-tags/README.md (already published, has the per-step model table) | JUDGE-QUEUE/items/RESUBMIT-V3-core-admin-2-PR-1041.json (updated in place) |
 
-## #1041: what changed and why
+## What the hold asked and what was done
 
-- Body: the "Security grounds" paragraph is gone (D4.9; the user flagged it in comment 7753553696), and so is the "no Tor bypass, IP address leak or code execution" sentence. The security claim becomes the sentence already used in the #11418 issue edit. The paragraphs ben-grande quoted in his review stay word for word (D3.8, limited to the obsolete claim, as plan round 1 asked). One visible sentence states the open limitation (a later `pre-set` handler can refuse after `active_template` was set). Testing sits in the bold spoiler, with three plain folds holding only the decisive lines (stock A2, patched A2, unit tests). The old ~1400 lines of folds are gone. The body ends with `Fixes QubesOS/qubes-issues#11418` and the one-sentence disclosure.
-- Proof page: the README carried the same "compromised qube" framing, so it gets the same one-sentence correction, the "isn't a security issue" sentence from #11418, no `Models used:` line (the pipeline writes the table), and the disclosure sentence. Every other file is byte-identical. The body links it as PROOF_URL. `git check-ignore` matches only `!proofs/**/*.log` negations, so no file is ignored.
-- Code: not pushed. ben-grande's inline objection to writing in `pre-set` is open. Our 15 Dec comment asked him whether to close the PR, and nobody has answered. This lane's shape round (GPT 6.3 Astra) answered `shrink`: remove both production hunks and the tests, which means no core-admin change. That matches the extension-side deferral we proposed. So the shape round on the shipped tree is not clean, and the recorded reason is that the remaining action is closing #1041, which waits on the maintainer. No code goes out in the meantime. The 15 Dec "tests in their own commit" rule (C4.7) stays open for the same reason: a split force-push would put the disputed design back in front of the reviewer without answering him. Split it on any substantive revision.
+The hold: the earlier `pr-keep` body rewrote paragraphs ben-grande quoted. The orchestrator (2026-12-16T06:33Z): don't change the code or close the PR until ben-grande answers. Queue a minimal `pr-body-edit` that removes only the security-grounds part and puts the one-sentence disclosure last, keep every line he quoted byte for byte, and run one cut-only prose round.
 
-## For the orchestrator
+The edited body (PR-1041/body-edit/body.md, diff in body.diff) differs from the live body only in these places:
+1. Deleted "Security grounds: a compromised qube can then call qrexec services that dom0 refused before the change." (the part the user flagged, D4.9).
+2. Deleted "The test showed no Tor bypass, IP address leak or code execution.", which only bounded that claim (accepted from plan round 1).
+3. The `Models used:` line and the bare `Written with AI assistance.` became one sentence: "Written with AI assistance: AI models found the bug, wrote the patch, tests and this text, and ran them in a Qubes OS 4.4.1 virtual machine and a container, with no check by hand."
+4. All proof links point at tracker 135db2a497d9 instead of 9f1cb76a0ee6. The folder is the same and all 14 linked files exist there. That README has the model table and no "compromised qube" framing. Only the hash in the URLs changed.
 
-- If ben-grande (or marmarek) answers "close": drop RESUBMIT-V3-core-admin-2-PR-1041 and close the PR. The extension change (qubes-core-admin-addon-whonix and -kicksecure; prototypes in REV-1041-BEN/evidence/scratch) is non-security work, so it is your and the user's call under the 14 Dec stop.
-- If he wants the PR kept with changes: hold this item and brief a code revision (Fable or Opus), with the tests in their own commit.
-- REV-1041-BEN-issue-11418 is still held for its retitle partner. The #1041 title already carries `[bug:low]`, so that pairing condition is met and the issue edit can go.
+For the orchestrator: both deleted sentences are inside ben-grande's quotes, so "every quoted line byte for byte" can't hold for those two. They are deletions with no rewrite, and every other line he quoted is unchanged. Paragraph 4 (visible testing narration) and the long folds stay as they are, because he quoted paragraph 4 and the decision froze the rest. The D2.6 layout comes with the revision or the close after his answer.
 
 ## Council record (aws: COUNCIL/)
 
 | Round | Kind | Critic (actual) | Result | RESPONSES.md |
 |---|---|---|---|---|
-| RESUBMIT-V3-core-admin-2-PR-1041 round 1 | plan (PLAN.md, DECISION.md, FACTS.md) | GPT 6.3 Astra (the only valid critique) | blocking, 5 points, all accepted and applied; choice "A with a constrained version of 1" | yes |
-| RESUBMIT-V3-core-admin-2-PR-1041-shape round 1 | shape on tree 38f107f496626a5c92541174a4bcc3f8f54e8b49 | GPT 6.3 Astra | shrink (no core-admin change), answered: no code pushed, PR waits on the maintainer | yes, TREE.txt there |
-| RESUBMIT-V3-core-admin-2-PR-1041 round 2 | prose (cut and reader) on body.md | GPT 6.3 Astra | clean; 2 cuts taken, nothing restored | yes |
+| RESUBMIT-V3-core-admin-2-PR-1041-body round 1 | plan (PLAN.md, body.diff) | Gemini 4 Neon (GPT 6.3 Astra failed with empty output) | blocking, 4 points: 1 rejected with the orchestrator's decision as the reason, 1 partly accepted (Tor sentence deleted), 2 accepted (links repointed, full inputs given) | yes |
+| RESUBMIT-V3-core-admin-2-PR-1041-body round 2 | prose, cut and reader on body.md and title.txt | GPT 6.3 Astra | clean; 12 cuts, all in frozen fold text, declined; nothing restored | yes |
+| RESUBMIT-V3-core-admin-2-PR-1041-shape round 1 (earlier) | shape on tree 38f107f4 | GPT 6.3 Astra | shrink to no core-admin change, answered: no code pushed, PR waits on ben-grande | yes |
 
-The queued body.md is byte-identical to round-2/cut-body.md. The title is unchanged, so there is no title file.
+The queued body is byte-identical to round-2/inputs/body.md (sha256 85814eb6...). The title is unchanged (round 2 had no cut for it), so there is no title file.
 
 ## Style checks and WARN answers
 
 | File | Kind | Result | WARN answered |
 |---|---|---|---|
-| PR-1041/body.md | pr-body, title "Set active_template before template changes [bug:low]" | 0 FAIL, 1 WARN | S6 on the disclosure sentence: the rule asks for exactly one sentence, so it stays one sentence |
-| PR-1041/commit-msg.txt | commit-msg | 0 FAIL, 0 WARN | - |
-| branch fb2b66d8..452403495fdd | shape | 0 FAIL, 1 WARN | size: 31 changed non-test lines, one over the mark. Most of them are the signatures, docstrings and decorator of the new helper and handler, and the logic itself is the one moved `active_template` assignment. The shape critic would remove the hunks entirely rather than shrink them, see above |
-| proof README | issue | 0 FAIL, 1 WARN | S6 on the disclosure sentence, same reason as the body |
+| PR-1041/body-edit/body.md | pr-body, title "Set active_template before template changes [bug:low]" | 0 FAIL, 2 WARN | testing-visible on "I reproduced it on Qubes OS 4.4.1..." and on "I installed `qubes-core-dom0`...": both paragraphs are in ben-grande's quote and frozen by the orchestrator's decision; the spoiler layout comes with the next revision |
 
 ## Model record (per step)
 
 | Step | Model |
 |---|---|
-| Finding | Claude Fable 5.2, Gemini 4 Neon, Gemini 4 Carbon (lane EXP-U36 transcript) |
-| Verification | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon (EXP-U36-ver); live and unit runs by Claude Fable 5.2, section G repeat by Claude Opus 5.5 (EXP-U36-01-FABLE); this lane's state re-check by Claude Opus 5.5 |
-| Code (kept) | Claude Fable 5.2 (EXP-U36-01-FABLE, attempt-* transcripts); commit message revised by Claude Opus 5.5 |
-| Review | earlier: EXP-U36-01-FABLE council (GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, Claude Opus 5.5), REV-1041-BEN council (same three non-Claude). This lane: GPT 6.3 Astra in all three rounds |
-| Text | body by Claude Fable 5.1 (prose_writer.py, MODEL claude-fable-5-1), keeping quoted sentences of the earlier Opus 5.5 body; cuts by GPT 6.3 Astra; FACTS, plan, decision, disclosure sentence and proof README correction by Claude Opus 5.5 |
+| Finding | Claude Fable 5.2, Gemini 4 Neon, Gemini 4 Carbon (lane EXP-U36) |
+| Verification | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon (EXP-U36-ver); live and unit runs by Claude Fable 5.2, the section G repeat by Claude Opus 5.5 (EXP-U36-01-FABLE); state re-checks by Claude Opus 5.5 (this lane) |
+| Code (kept) | Claude Fable 5.2 (EXP-U36-01-FABLE); commit message revised by Claude Opus 5.5 |
+| Review | earlier councils (EXP-U36-01-FABLE, REV-1041-BEN: GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, Claude Opus 5.5); this lane: shape round 1 by GPT 6.3 Astra, body plan round 1 by Gemini 4 Neon, body prose round 2 by GPT 6.3 Astra |
+| Text | body as posted on 15 Dec by Claude Opus 5.5; this edit (deletions, disclosure sentence, link hashes), PLAN.md and RESPONSES by Claude Opus 5.5 |
 | Kind judgement | `[bug:low]` by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon (COUNCIL/REV-1041-BEN-kind), proposed by Claude Opus 5.5 |
 
-RESUBMIT-ATTRIB/attribution.json has no entry for #1041 (the PR was opened after it was generated), so the earlier steps come from the EXP-U36, EXP-U36-ver, EXP-U36-01-FABLE and REV-1041-BEN lane records and transcripts.
+## Files (aws: RESUBMIT-V3-core-admin-2/PR-1041/body-edit/)
 
-## Files (aws: RESUBMIT-V3-core-admin-2/)
-
-PR-1041/: DECISION.md, PLAN.md, FACTS.md, NOTES.md (skills and guide lines, owner note, duplication count), SHAPE-CONTEXT.md, final.diff, commit-msg.txt, TREE.txt, body.draft.md (prose_writer output), body.md (final), push.md, queue-item.json, logs/ (style checks). proof-for-publish/QubesOS__qubes-core-admin__deferred-template-tags/.
+PLAN.md, body.live.md (the live body from the snapshot), body.md (final), body.diff, ben-review.md (his review with his quotes), title.txt (unchanged), style-pr-body.txt.

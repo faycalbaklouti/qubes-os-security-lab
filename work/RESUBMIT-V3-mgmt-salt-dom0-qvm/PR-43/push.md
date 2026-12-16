@@ -12,7 +12,7 @@ One commit that replaces the PR's only commit, plus a new title and body. Nobody
 | tree | `65339009055818925b67394832acd5e64028e660`, the tree of the clean shape round (`COUNCIL/RESUBMIT-V3-mgmt-salt-dom0-qvm-PR-43/round-3/TREE.txt`). It differs from `35d4876`'s tree `ab09c9f9` only in `__opts__.get('test')` becoming `__opts__['test']` (6 lines) |
 | bundle | `qubes-mgmt-salt-dom0-qvm-43-v3.bundle` (sha256 `49d45b549206dd2f0256ec7974b6e8866891e314ab70e792fadcf895d922bb94`): `refs/heads/fix/prefs-devices-test-mode` at `54b10f4`, prerequisite `763d186`; checked in a fresh clone of upstream (`logs/bundle-verify.txt`) |
 | title | `title.txt`: `Honor test mode in qvm.prefs and qvm.devices [bug:mid]` (was `qvm: honor test mode in qvm.prefs and qvm.devices [bug:mid]`) |
-| body | `body.md`, which replaces the whole description; replace PROOF_URL with the proof permalink |
+| body | `body.md`, which replaces the whole description; replace https://github.com/faycalbaklouti/qubes-os-security-lab/blob/13f990f7e995180d201cd90452e46255da708eeb/proofs/QubesOS__qubes-mgmt-salt-dom0-qvm__pr-43-test-mode/README.md with the proof permalink |
 
 Before the push, check that nothing moved:
 

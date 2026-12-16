@@ -35,6 +35,6 @@ Workaround: `qvm-features <qube> gui-override-redirect disabled`
 
 Untested: KWin and other window managers, a GuiVM other than dom0, and a full attack that paints a fake title bar.
 
-The [proof page](PROOF_URL) shows the lines behind each claim and links the dom0 screenshots, logs and kit.
+The [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-issues__11351-v3/README.md) shows the lines behind each claim and links the dom0 screenshots, logs and kit.
 
 Written with AI assistance: the AI found the bug, ran the tests on a bare-metal Qubes OS system, checked the screenshots and wrote this text, and no person re-ran the steps by hand.

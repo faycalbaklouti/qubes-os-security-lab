@@ -1,12 +1,12 @@
-A non-hex character in an interface code reported by a USB qube breaks USB device listing in dom0. Every qube with a USB assignment from that backend also fails to start. Both failures persist until the USB qube writes a valid value or restarts.
+A non-hex character in an interface code from a USB qube breaks USB listing in dom0. Every qube with a USB assignment from that backend fails to start. Both persist until the USB qube writes a valid value or restarts.
 
 Interface codes other than six lower-case hex digits now become unknown (`?******`). The device remains listed with its valid interfaces, and the qube starts.
 
-Catching `ProtocolError` as suggested in the issue also handles non-hex values but misses length errors. Today an over-long value makes the client print "Invalid length of interfaces" and lose the device's vendor and product names. Short and upper-case codes, currently padded or accepted, also become unknown. The agent never writes them.
+The proposed `ProtocolError` handler catches non-hex values but misses length errors. Today an over-long value makes the client print "Invalid length of interfaces" and lose the device's vendor and product names. Short and upper-case codes, currently padded or accepted, also become unknown. The agent never writes them.
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested stock `qubes-usb-proxy-dom0-4.3.6-1` and a patched rebuild on bare-metal Qubes OS 4.3.2. In both runs, a throwaway backend qube wrote the QubesDB entries by hand. With `:zz0101:`, the stock package fails `qvm-usb list` and the qube with the assignment stays Halted. With the fix, the device appears as `?******: Manuf Serial1` and the qube starts. Both packages list `:030101:` as `Keyboard: Manuf Serial1` and let the qube start. I didn't attach a physical USB device. The full logs are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9692873ac8cb5625bd313dbb6c153b87dd694edb/proofs/QubesOS__qubes-app-linux-usb-proxy__malformed-interfaces-11339/README.md). The per-commit unit runs and the two unrelated core packages in the patched run are on the [addendum page](ADDENDUM_URL).
+I tested stock `qubes-usb-proxy-dom0-4.3.6-1` and a patched rebuild on bare-metal Qubes OS 4.3.2. Both runs used hand-written QubesDB entries in a throwaway backend qube. With `:zz0101:` on stock, `qvm-usb list` fails and the qube with the assignment stays Halted. With the fix, `qvm-usb list` shows `?******: Manuf Serial1` and the qube starts. Both packages list `:030101:` as `Keyboard: Manuf Serial1` and let the qube start. I didn't attach a physical USB device. Full logs: [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9692873ac8cb5625bd313dbb6c153b87dd694edb/proofs/QubesOS__qubes-app-linux-usb-proxy__malformed-interfaces-11339/README.md). Per-commit unit runs and the two unrelated core packages in the patched run: [addendum page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/13f990f7e995180d201cd90452e46255da708eeb/proofs/QubesOS__qubes-app-linux-usb-proxy__66-commit-split/README.md).
 
 </details>
 

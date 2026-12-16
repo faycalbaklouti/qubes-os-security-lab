@@ -1,0 +1,1 @@
+skills loaded: qubes-description-quality clear-human-communication qubes-submission-council qubes-code-quality 2026-12-16T07:21:37Z (writer model anthropic/claude-opus-5-5; writer gate found Fable 5.2 unavailable)

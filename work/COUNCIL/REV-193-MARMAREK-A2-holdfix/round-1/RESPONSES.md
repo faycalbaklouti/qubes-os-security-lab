@@ -1,0 +1,23 @@
+# REV-193-MARMAREK-A2-holdfix round 1 (plan): responses
+
+Author: Claude Opus 5.5 (anthropic/claude-opus-5-5), lane REV-193-MARMAREK-A2, session 01a27db7 on aws2, 2026-12-16 about 07:25Z. Critic: GPT 6.3 Astra. RESULT: blocking (3 blocking points), verdict `blocks submission`, choice A.
+
+Context: the pre-judge held REV-193-MARMAREK-A2-revision for two points and asked for exactly this: "add both RESPONSES.md files and pin those three links to 8abb59f5, changing nothing else, then requeue for an unchanged re-judge." All three blocking points ask to restructure the body beyond that. Whether to reopen the body against the pre-judge's explicit instruction is the orchestrator's call, so this lane took choice A as the pre-judge asked, left those points open, and named them in the queue item's notes.
+
+## Blocking points
+
+1. Visible verification narration ("I reproduced this on Qubes OS 4.3.2 with xfwm4: a test program replacing the GUI agent…", "Remapping 1 s later still gives a popup."). Left open for the orchestrator, with this lane's view. The first sentence is the security grounds of a `sec` item, and it is what was shown, in the words the rules require ("its first lines must say on what grounds it is a security issue: who the attacker is and what they control, which boundary they cross, the precondition, and what was shown"). style-check security-grounds FAILs without "I reproduced this", and the 15 Dec rule keeps security grounds visible ("plus security grounds for `sec` items"). The 1 s sentence bounds a behaviour change, so the maintainer has to weigh it. The critic's reading, that it presents one delay as a guarantee, would move it into the spoiler or soften it. This is a wording change the pre-judge didn't ask for, and the prose round and the pre-judge both accepted the text.
+2. Screenshots as links instead of embedded images, and one combined log fold without commands or regression output. Left open for the orchestrator. The standard since 15 Dec is "the folds quote only the few lines that prove the before and after results, and the full commands, logs and outputs stay on the proof page, linked", and the body follows it. Embedding the pair with `![alt](url)` in the bold spoiler would also follow the media rule, but it changes the layout, which the pre-judge didn't ask for. If the orchestrator wants it, the change is two lines in the spoiler, and the pinned PNG URLs already answer 200.
+3. No fresh independent review of the edited body. Partly answered. The edit changes only the three URL path segments (`diff` with those segments mapped back to `main` is empty), so no sentence a reader judges has changed. The pre-judge's re-judge of the item is the independent review of this exact text. D6 mechanical check on the final text with the existing title and repository: 0 FAIL, 1 WARN (S6 on the one required disclosure sentence, which the disclosure rule keeps as one sentence). No new cut round was run, because its cuts would change wording against the pre-judge's instruction.
+
+## Non-blocking points
+
+- Pin only the `/blob/main/` and `/raw/main/` segments: done. The filename `main-minimized-then-override-redirect.png` and the link text `main` are unchanged. The PNGs: both answer 200 with `image/png` at 8abb59f5 (41,931 and 38,458 bytes). They are the files of the published proof folder, whose README is byte-identical to proof-for-publish (sha256 6bae2227). I opened both at those URLs at about 07:26Z. `main`: the green qube window covers its frame, with only a thin red strip at the top. This commit: the window keeps its `[test-qube] test-window` title bar and frame. That is what the body says.
+- The two missing RESPONSES.md files: written from the round records. The cut text was compared against the pre-correction body (602e733b, saved as round4-texts/body-before-holdfix-602e733b.md) for the three edits made when the round ran. The link fix is recorded separately, here and in SUMMARY.md. Both files say that they were written on 16 Dec after the hold, and that they record decisions taken when the rounds ran. They are not a new review.
+- "With this commit it did so in none" and "The pending flag stays set until the next map": wording suggestions, not taken (no wording change in this fix, as above).
+- Code, title, reply, `Fixes` line and disclosure: unchanged.
+- Bookkeeping: `planned_sha256` is computed from the final body (a905125c). Both copied RESPONSES.md files were compared by sha256 on aws2 and aws.
+
+## Final text
+
+/srv/lanes/REV-193-MARMAREK-A2/body.md, sha256 a905125cb9b7f58755eec135a0ee75eb0963d1d006df13a3d87a5f4ad07efde4: body 602e733b with the three URLs pinned to tracker commit 8abb59f5913f2e27279d0884cf280db6c7ec0003.

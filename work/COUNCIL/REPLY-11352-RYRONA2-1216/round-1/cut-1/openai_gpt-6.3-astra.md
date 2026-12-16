@@ -1,0 +1,8 @@
+REPLACE "Yes, the order is set on purpose by" WITH "Yes, the order is set by" because the explicit directive already shows the order is intentional.
+REPLACE "So if `qubes-firewall` fails to start" WITH "If `qubes-firewall` fails to start" because the preceding sentence makes the connection clear.
+REPLACE "as shown in [my earlier comment]" WITH "as [shown earlier]" because the link identifies the comment.
+REPLACE "`qubes-network` waits until the daemon reports ready, and the daemon only does that after it has" WITH "`qubes-network` waits for the daemon to report ready, which it does only after it has" because this avoids repeating the subject while preserving the startup sequence.
+REPLACE "A qube whose own rules haven't loaded yet falls through to the default drop." WITH "Until a qube's rules load, its packets hit the default drop." because this names what gets dropped more directly.
+REPLACE "a SIGKILL or crash after that point" WITH "a SIGKILL or crash after readiness" because this identifies the relevant point directly.
+REPLACE "The one exception I know of is a firewall qube that still holds older, less strict rules for the qube's address. It applies those until it has loaded the current ones, which is QubesOS/qubes-core-admin#1042." WITH "I know of one exception: a firewall qube still holding older, less strict rules for the qube's address applies them until the current rules load (QubesOS/qubes-core-admin#1042)." because one sentence preserves the exception, its duration and the PR reference.
+REPLACE "All of this is from IPv4 tests only, and I didn't test a real system shutdown." WITH "I tested only IPv4 and didn't test a real system shutdown." because both limits remain explicit.

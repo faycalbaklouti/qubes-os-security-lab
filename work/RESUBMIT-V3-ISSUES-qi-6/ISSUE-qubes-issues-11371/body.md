@@ -48,7 +48,7 @@ guivm-dom0
 guivm-gui-test
 ```
 
-Full log: PROOF_URL
+Full log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-issues__11371-steps/README.md
 
 </details>
 

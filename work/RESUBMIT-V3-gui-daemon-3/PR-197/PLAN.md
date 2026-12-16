@@ -1,34 +1,29 @@
-# Plan: QubesOS/qubes-gui-daemon#197 to the 15 Dec standard (author: Claude Opus 5.5)
+# Plan: QubesOS/qubes-gui-daemon#197 (author: Claude Opus 5.5), revised after round 1
 
 ## Problem
 
-With the Xen vchan backend, every `libvchan_buffer_space()` call asks the GUI agent to signal after its next read, and `write_data()` makes that call for every message dom0's `qubes-guid` sends. So nearly every pointer, key or focus message wakes `qubes-guid` once more for nothing; the PR head fixes this but carries a 455-line test model of both vchan libraries and a tool trailer.
+With the Xen backend, dom0's `qubes-guid` asks the qube's GUI agent for a notification after nearly every message it sends, because `write_data()` queries the free ring space each time and that query requests one. The PR removes those notifications, but it brings no difference a user would notice and changes the dom0 send path for every qube.
 
-## Options for the code
+## Options
 
-A. Keep the head with a new message: fails test-ratio (455 test lines, 54 non-test), adds a `make check` target and a model of two libraries that the repository has no place for (guide section 3: no C test harness).
-B. Remove the harness and keep the shipped files as tested: `txrx-vchan.c` and `gui-daemon/Makefile` byte-identical to aa2cd140, 2 files, 50+ 7-. Same `qubes-guid` binary (sha256 `c50997b16adfaee1` from both trees), so the 12 Dec hardware run holds.
-C. Shrink the code further: an early return for the empty flush alone keeps one event per message (each send still calls `libvchan_buffer_space()`), so it doesn't fix the symptom; dropping the socket variant breaks the socket build (no `libvchan_set_blocking()` there).
-D. Withdraw (earlier lane w2a, 15 Dec): no user-visible gain was measured.
+A. Keep the head with a new message: fails test-ratio (455 test lines), carries a model of two libraries the repository has no place for.
+B. Shipped files only (2 files, 50+ 7-, built here, same binary as the tested head): still a send-path change with a closed-vchan behaviour change and no user-visible gain; congestion and disconnect covered only by the model.
+C. Smaller code: an early return alone keeps one notification per message; dropping the socket variant breaks the socket build. An `#ifdef` inside `write_data()` saves a few lines but needs a new hardware run, for the same gain.
+D. Withdraw: one short comment, close, push nothing.
 
-## Maintainers' preference, with evidence
+## Choice: D
 
-- Guide section 3 and 8: C changes are checked by a `-Werror` build and a live run; no C harness exists. marmarek on clean, single-purpose history: "One commit changes few lines and the next one reverts it. Please clean it up" (https://github.com/QubesOS/qubes-gui-daemon/pull/178).
-- The build define copies `shmoverride/Makefile` (`-DBACKEND_VMM_$(BACKEND_VMM)`).
-- On withdrawal: marmarek calls an overcomplicated shortcut "excessive micro-optimization" (https://github.com/QubesOS/qubes-core-admin/pull/999), and labels low-priority PRs to defer their review (qubes-devel msg06016). The tag `[perf:low]` lets him defer this one; the user's 16 Dec decision brings every submitted PR to the standard rather than closing it.
+Evidence of the maintainers' preference: marmarek, "This looks like excessive micro-optimization" (https://github.com/QubesOS/qubes-core-admin/pull/999); marmarta, "not worth it" for a gain under a second (https://github.com/QubesOS/qubes-desktop-linux-manager/pull/364); marmarek asks to put user-reported problems first (http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html). Round 1 (GPT 6.3 Astra) and lane w2a's council (GPT 6.3 Astra, Gemini 4 Neon) chose D. Same outcome as our qubes-core-admin#1007 today.
 
-## Choice: B
+## What the judge does
 
-54 changed non-test lines (over 30, C3.1): two variants of one small function with a comment that explains the non-obvious event request (about 30 lines), the restructured `write_data()` (about 20), the Makefile define (3). Option C shows no smaller form fixes the symptom. One behaviour change is kept and stated: on a closed vchan `write_data()` now leaves the EOF to the poll path (`vchan_at_eof`, restart) where `main` called `exit(0)` when the ring had room; with a non-blocking write the old split can't be kept cheaply, and the restart is what `main` already did when the ring was full.
+Re-read the PR right before acting: still open, head `aa2cd1409908dd4fc2906e67ff3aab35441396ef`, no comment or review by a person since the snapshot of 2026-12-16T06:16:18Z. Anything new stops the item and comes back to this lane. Otherwise post `comment.md` as one top-level comment and close the PR in the same action; change neither title nor body; push nothing.
 
-## Commits
+## Text plan (comment.md)
 
-One commit, the fix (tests are removed, so there is no test commit). It builds and passes what the repository has: `make all BACKEND_VMM=xen` (12 compiler calls with `-Werror`, 0 warnings), CI's `black` command, the 9 Python unit tests; same on `main`.
-
-## Text plan
-
-- Title unchanged: "gui-common: ask for vchan read events only on a full ring [perf:low]" (the prefix has precedent in this file's history).
-- Visible: what wakes `qubes-guid` and why (two or three sentences), what the change does, the closed-vchan behaviour change in one sentence. No issue line (no issue exists). Plain paragraphs like marmarek's #177 and #173.
-- Fold `Testing and verification`: three to five sentences: bare metal Qubes OS 4.3.2, KSM off, dom0 RPMs of `main` and of this change, one PVH qube; the decisive counts (3000 pointer moves: 3073, 3100, 2997 interrupts on `main`, 0, 0, 0 with the change; 500 key presses: 1060 and 113; all 500 keys reached the qube's xterm); no CPU or latency saving is claimed; not tested: stubdomain HVM, a GUI domain other than dom0, the socket backend. Link the proof page.
-- Left out: the first run on 4.3.20 rebuilds (another repository, different key-press result), the harness, the history of the PR.
-- Last line: `Written with AI assistance: ...` added by me from the records.
+- Leads with the decision: closing.
+- One or two sentences of reason, in plain words: it removes extra notifications (one per pointer move in the test), but no user reported a problem and no CPU, latency or power difference was measured, so it isn't worth a change to the send path every qube uses.
+- One link: the measurements (tracker proof page of the 12 Dec run, permalink).
+- No internal names (rules, lanes, councils), no history, no harness discussion, no offer to resend.
+- Last line: `Written with AI assistance (<steps and models>).`, added by me from the records.
+- Written by prose_writer.py (kind reply, clean context) from FACTS.md, then one cut-only round (`--kind reply`) under item `RESUBMIT-V3-gui-daemon-3-PR-197-body`; `style-check --kind comment`.

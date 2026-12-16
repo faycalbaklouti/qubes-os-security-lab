@@ -12,7 +12,7 @@ One new commit replaces the PR's only commit, with a new title and a new body. N
 | tree | `ad49022d93328e2426992120641046ba321e015f`, the tree of the clean shape round (`COUNCIL/RESUBMIT-V3-nil0x42-qubes-screenshooter-PR-4/round-3/TREE.txt`) and of the live run |
 | bundle | `qubes-screenshooter-4-v3.bundle` (sha256 `19471a177f1dfa9ae240ea2597a7287709fadd329625a0d55266f65e5c13b289`): `refs/heads/refuse-unstripped-screenshot` at `ef322ba`, prerequisite `8ac06ad`; verified in a fresh clone of upstream |
 | title | `title.txt`: `Don't send the screenshot if stripping fails [bug:low]` (was `Don't send the screenshot if border or EXIF stripping fails [bug:low]`; now the commit subject plus the tag) |
-| body | `body.md`, which replaces the whole description; replace `PROOF_URL` with the permalink of `proofs/nil0x42__qubes-screenshooter__unstripped-send-v3/README.md` |
+| body | `body.md`, which replaces the whole description; replace `https://github.com/faycalbaklouti/qubes-os-security-lab/blob/13f990f7e995180d201cd90452e46255da708eeb/proofs/nil0x42__qubes-screenshooter__unstripped-send-v3/README.md` with the permalink of `proofs/nil0x42__qubes-screenshooter__unstripped-send-v3/README.md` |
 
 Before the push, check that nothing moved:
 

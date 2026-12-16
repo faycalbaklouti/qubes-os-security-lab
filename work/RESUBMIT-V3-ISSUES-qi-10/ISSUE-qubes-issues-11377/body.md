@@ -59,15 +59,13 @@ exit=0
 Request refused
 exit=126
 # step 4 (exit status 125)
-qrexec-client[17212]: qrexec-daemon-common.c:268:connect_unix_socket: connect /var/run/qubes/qrexec.caller: No such file or directory
+2026-12-16 07:22:49.348 qrexec-client[3701051]: qrexec-daemon-common.c:268:connect_unix_socket: connect /var/run/qubes/qrexec.caller: No such file or directory
 # end of /var/log/qubes/qrexec.caller.log
-qrexec-daemon[16764]: qrexec-daemon.c:184:handle_vchan_error: Error while vchan recv params4(service_name), exiting
+2026-12-16 07:22:49.229 qrexec-daemon[3700791]: qrexec-daemon.c:184:handle_vchan_error: Error while vchan recv params4(service_name), exiting
 ```
-
-No qrexec-daemon process remains for caller.
 
 </details>
 
-Proof (steps.txt, run.log, after.log): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-issues__11377-steps/README.md
+Proof (steps.txt, run.log, checks.log): PROOF_URL
 
 Written with AI assistance: an AI agent ran the steps on a Qubes OS 4.3.2 test system and wrote this text, and no person checked them by hand.

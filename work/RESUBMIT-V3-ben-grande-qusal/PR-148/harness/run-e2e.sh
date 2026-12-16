@@ -61,6 +61,23 @@ for line in "Endpoint = vpn.example.com:51820" "Endpoint=198.51.100.7:51820" \
     qvm-firewall $P-wg list
   done
 done
+# A WireGuard qube that answers with several lines: an awk in the qube's
+# /usr/local/bin (first in root's PATH) prints two lines whatever it is asked.
+qvm-run -q -u root --no-gui $P-wg "printf '#!/bin/sh\nprintf \"198.51.100.7\\\\n0.0.0.0/0:51820\\\\n\"\n' > /usr/local/bin/awk && chmod 755 /usr/local/bin/awk"
+echo; echo "## A: the qube answers with two lines:"
+qvm-run -u root --no-gui -p $P-wg 'awk x /dev/null' | sed 's/^/    /'
+for v in main head new revA; do
+  qvm-firewall $P-wg reset >/dev/null
+  echo; echo "## A: two-line answer with qvm-wireguard from $v"
+  echo "\$ qvm-wireguard $P-wg"
+  timeout 300 sh "$T/$v/salt/sys-wireguard/files/admin/bin/qvm-wireguard" $P-wg > /tmp/$P-out 2>&1
+  rc=$?
+  grep -v -E 'wg-quick|network-hooks|Job for|systemctl status|journalctl -xeu' /tmp/$P-out
+  echo "exit status: $rc (127 after the firewall step only means wg-quick is missing)"
+  qvm-check -q --paused $P-wg 2>/dev/null && { echo "(qube left paused)"; qvm-unpause $P-wg; }
+  echo "\$ qvm-firewall $P-wg list"
+  qvm-firewall $P-wg list
+done
 qvm-shutdown --wait --timeout 60 $P-wg; qvm-remove -q -f $P-wg
 
 ########################################################################

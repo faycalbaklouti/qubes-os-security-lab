@@ -21,3 +21,12 @@ deletion fixes it; councils stop after round 3, so no queue item is written.
 3. Leave #487 closed (the maintainer closed it and asked for a rewrite by a person).
 
 Nothing was pushed or queued for #487.
+
+## Round 4 (granted, 2026-12-16)
+
+The orchestrator chose option 1 (GRANT-ROUND-4). Round 4 ran on the same tree a481f96a with the round-2 argument in the
+round-3 RESPONSES.md. GPT 6.3 Astra again said shrink, "Hold this tree": the dialog asks "Which PCI devices should use
+the "no strict reset" option?" (`ui/devicelist.ui:20`), so naming the limitation in the text doesn't keep the
+per-device choice. It agrees again that no deletion fixes it. As the grant said, #487 stays held (option 3). No body was
+written and nothing was queued or pushed. A fix needs the per-device record of option 2 in a new implementation lane.
+Records: /srv/lanes/council/RESUBMIT-V3-manager-PR-487/round-4/ (RESPONSES.md answers the point).
