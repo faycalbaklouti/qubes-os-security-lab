@@ -23,3 +23,17 @@ Command, run in the build directory that `netif-harness-setup.py` creates: `dune
 The last test, T6, sends a valid two-fragment frame next. It shows rsp_prod=3 of 4 only because the response T5 left out is still missing.
 
 Written with AI assistance: an AI model ran the harness and wrote this page, and nobody re-ran it by hand.
+
+<!-- models: mirage/mirage-net-xen#128 -->
+## Models used for each step of mirage/mirage-net-xen#128
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (original #128 finding, RESUBMIT-ATTRIB/attribution.json) |
+| verification | Claude Opus 5.5 (this lane): read mirage-net-xen main 03d7ac1 and shared-memory-ring main 554881e, and re-ran the harness against shared-memory-ring main (#47); earlier runs: Gemini 4 Neon and Claude Opus 5.5 |
+| review | council round 1 (cut and reader): GPT 6.3 Astra (openai/gpt-6.3-astra) |
+| text | Claude Fable 5.1 (prose_writer.py, clean context; writer.log model=claude-fable-5-1); Claude Opus 5.5 added three code permalinks and corrected the disclosure, recorded in RESPONSES.md |
+| kind judgement | not applicable (comment); the issue keeps [bug:mid] |
+<!-- /models: mirage/mirage-net-xen#128 -->
