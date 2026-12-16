@@ -1,0 +1,119 @@
+=== run 03: sys-usb binds one vector, unbinds it itself, then detach; new owner dom0 ===
+L0 host=l0-host L0_boot_id=f5499e3c-8777-430a-b19c-e05bdad32330 ksm_run=1 utc=2026-12-15T05:28:11Z
+=== 0. reset: shut down sys-usb, return the xHCI from dom0 to pciback, start a fresh sys-usb ===
+dom0_boot_id=1af040f5-0213-41d2-a6ea-79d261eb4a0e
+libxl: warning: libxl_pci.c:828:libxl__device_pci_assignable_add: 0000:00:11.0 not bound to a driver, will not be rebound.
+assignable_add_rc=0
+0000:00:11.0 
+start_rc=0
+sys-usb                                      7   284     2     r-----      49.4
+sys-usb-dm                                   8   144     1     -b----       2.5
+577dd62f8d7e36a7ee7fae7c7fd99a0a73fb14fc46d5033107d06148179bd509  /root/msix-stale
+--- Xen state: fresh sys-usb owns the device (its xhci_hcd driver active) ---
+(XEN) 0000:00:11.0 - d7 - node -1  - MSIs < 39 40 41 >
+(XEN)  MSI-X   39 vec=9b  fixed  edge   assert phys    cpu dest=00000004 mask=1/  /0
+(XEN)    IRQ:  39 vec:9b PCI-MSI/-X      status=030 aff:{4}/{4} in-flight=0 d7: 55(-M-)
+(XEN)  MSI-X   40 vec=b3  fixed  edge   assert phys    cpu dest=00000000 mask=1/ G/1
+(XEN)    IRQ:  40 vec:b3 PCI-MSI/-X      status=030 aff:{0}/{0} in-flight=0 d7: 54(-M-)
+(XEN)  MSI-X   41 vec=eb  fixed  edge   assert phys    cpu dest=00000000 mask=1/ G/1
+(XEN)    IRQ:  41 vec:eb PCI-MSI/-X      status=030 aff:{0}/{0} in-flight=0 d7: 53(-M-)
+=== 1. sys-usb: unbind xhci_hcd, bind one vector (entry 15), then disable MSI-X itself ===
+XHCI_UNBOUND_IN_SYS_USB
+MSIX_SETUP bdf=0000:00:06.0 entry=15 bir=0 table_off=0x3000 vectors=16 msix_ctrl=0x800f
+MSIX_OWN entry15=0x1
+--- Xen state: sys-usb has entry 15 bound ---
+(XEN) 0000:00:11.0 - d7 - node -1  - MSIs < 39 >
+(XEN)  MSI-X   39 vec=e4  fixed  edge   assert phys    cpu dest=00000007 mask=1/ G/1
+(XEN)    IRQ:  39 vec:e4 PCI-MSI/-X      status=030 aff:{7}/{7} in-flight=0 d7: 55(-M-)
+MSIX_DISABLED_BY_GUEST
+	Capabilities: [90] MSI-X: Enable- Count=16 Masked-
+--- Xen state: sys-usb disabled MSI-X: no vector of sys-usb is bound any more ---
+(XEN) 0000:00:11.0 - d7 - node -1 
+=== 2. dom0 admin: detach the device from sys-usb (-f needed on Qubes: libxl finds no HVM pci backend) ===
+libxl: error: libxl_pci.c:1590:libxl__device_pci_reset: The kernel doesn't support reset from sysfs for PCI device 0000:00:11.0
+libxl: error: libxl_pci.c:1590:libxl__device_pci_reset: The kernel doesn't support reset from sysfs for PCI device 0000:00:11.0
+pci_detach_rc=0
+sys-usb                                      7   284     2     r-----      62.2
+sys-usb-dm                                   8   144     1     -b----       3.0
+--- Xen state: after detach ---
+(XEN) 0000:00:11.0 - DomIO:8005 - node -1 
+=== 3. dom0 takes the device back and binds xhci_hcd ===
+assignable_remove_rc=0
+bind_rc=0
+	Kernel driver in use: xhci_hcd
+--- Xen state: dom0 owns and uses the device ---
+(XEN) 0000:00:11.0 - d0 - node -1  - MSIs < 39 40 41 48 49 50 51 52 53 >
+(XEN)  MSI-X   39 vec=b9  fixed  edge   assert phys    cpu dest=00000001 mask=1/  /0
+(XEN)    IRQ:  39 vec:b9 PCI-MSI/-X      status=030 aff:{1}/{1} in-flight=0 d0:1649(---)
+(XEN)  MSI-X   40 vec=79  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  40 vec:79 PCI-MSI/-X      status=022 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   41 vec=81  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  41 vec:81 PCI-MSI/-X      status=022 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   48 vec=89  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  48 vec:89 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   49 vec=91  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  49 vec:91 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   50 vec=99  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  50 vec:99 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   51 vec=a1  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  51 vec:a1 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   52 vec=a9  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  52 vec:a9 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   53 vec=b1  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  53 vec:b1 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+=== 4. sys-usb reads and then masks entries 0-2 through its old table address ===
+MSIX_READ entry0=0x1 entry1=0x1 entry2=0x1
+MSIX_AFTER_WRITE entry0=0x1 entry1=0x1 entry2=0x1
+--- Xen state: after sys-usb's stale mask write ---
+(XEN) 0000:00:11.0 - d0 - node -1  - MSIs < 39 40 41 48 49 50 51 52 53 >
+(XEN)  MSI-X   39 vec=b9  fixed  edge   assert phys    cpu dest=00000001 mask=1/  /0
+(XEN)    IRQ:  39 vec:b9 PCI-MSI/-X      status=030 aff:{1}/{1} in-flight=0 d0:1649(---)
+(XEN)  MSI-X   40 vec=79  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  40 vec:79 PCI-MSI/-X      status=022 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   41 vec=81  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  41 vec:81 PCI-MSI/-X      status=022 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   48 vec=89  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  48 vec:89 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   49 vec=91  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  49 vec:91 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   50 vec=99  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  50 vec:99 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   51 vec=a1  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  51 vec:a1 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   52 vec=a9  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  52 vec:a9 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   53 vec=b1  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  53 vec:b1 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+QMP {"execute": "device_add", "arguments": {"driver": "usb-tablet", "bus": "ptxhci.0", "id": "tab3"}} -> {"return": {}}
+dom0 xhci interrupts:  97: 0 0 37 0 0 0 0 0 xen-pirq -msi-x xhci_hcd
+[  411.120409] usb usb2: USB disconnect, device number 1
+[  411.138143] usb usb1: USB disconnect, device number 1
+[  481.850198] usb 1-3: Product: QEMU USB Tablet
+=== 5. sys-usb unmasks entries 0-2 ===
+MSIX_AFTER_WRITE entry0=0x0 entry1=0x0 entry2=0x0
+dom0 xhci interrupts:  97: 0 0 37 0 0 0 0 0 xen-pirq -msi-x xhci_hcd
+[  411.120409] usb usb2: USB disconnect, device number 1
+[  411.138143] usb usb1: USB disconnect, device number 1
+[  481.850198] usb 1-3: Product: QEMU USB Tablet
+--- Xen state: after sys-usb's stale unmask write ---
+(XEN) 0000:00:11.0 - d0 - node -1  - MSIs < 39 40 41 48 49 50 51 52 53 >
+(XEN)  MSI-X   39 vec=85  fixed  edge   assert phys    cpu dest=00000005 mask=1/  /0
+(XEN)    IRQ:  39 vec:85 PCI-MSI/-X      status=030 aff:{5}/{5} in-flight=0 d0:1649(---)
+(XEN)  MSI-X   40 vec=79  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  40 vec:79 PCI-MSI/-X      status=022 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   41 vec=81  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  41 vec:81 PCI-MSI/-X      status=022 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   48 vec=89  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  48 vec:89 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   49 vec=91  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  49 vec:91 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   50 vec=99  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  50 vec:99 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   51 vec=a1  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  51 vec:a1 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   52 vec=a9  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  52 vec:a9 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   53 vec=b1  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  53 vec:b1 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+QMP {"execute": "device_del", "arguments": {"id": "tab3"}} -> {"return": {}}
+RUN03_DONE 2026-12-15T05:29:56Z
