@@ -4,6 +4,8 @@ The author of an untrusted backup can get a root shell in one of your qubes that
 
 The fix in [QubesOS/qubes-mgmt-salt#50](https://github.com/QubesOS/qubes-mgmt-salt/pull/50) always creates a new management DispVM. If the name is taken, qubesd refuses, and qubesctl fails for that target before it adds any rule or copies the pillar. The tested commit is `17909d5f` ([fix.patch](fix.patch)) on main `f3619c8a`. Issue: [QubesOS/qubes-issues#11412](https://github.com/QubesOS/qubes-issues/issues/11412).
 
+The fix keeps the DispVM's name, `disp-mgmt-<target>`, which the Salt documentation tells users to open when they debug a run ([salt.rst, Debugging, step 3](https://github.com/QubesOS/qubes-doc/blob/43dfee9c459220c6460312505deecd9e7cc1e681/user/advanced-topics/salt.rst#L639)). `qvm-backup-restore` handles its own disposable the same way: it creates it under a fixed name on every run and deletes it if it never started ([create](https://github.com/QubesOS/qubes-core-admin-client/blob/e0746d6fe3540e4f0e8d62556d931290aa7f1511/qubesadmin/backup/dispvm.py#L170-L174), [cleanup](https://github.com/QubesOS/qubes-core-admin-client/blob/e0746d6fe3540e4f0e8d62556d931290aa7f1511/qubesadmin/backup/dispvm.py#L371-L376)).
+
 ## Result
 
 Qubes OS 4.3.2 on real hardware. The backup held an AppVM named `disp-mgmt-work`. That qube carried its own `qubes.SaltLinuxVM` service in `/usr/local`. The backup was restored in paranoid mode. Then `qubesctl --skip-dom0 --targets=work --show-output test.ping` ran with a pillar value set for `work`:
@@ -50,7 +52,7 @@ A leftover of qubesctl has the class `DispVM`. A qube restored in paranoid mode 
 
 ## What changes for users with the fix
 
-A DispVM left behind by an earlier run now makes the next run for its target fail with "already exists". That happens after SIGKILL, or after Ctrl-C while the DispVM is created or starts. Remove a running leftover with `qvm-kill` and a halted one with `qvm-remove`. Main reused such a leftover instead. The cleanup now removes a DispVM that never started. Main left it halted and used it again on the next run.
+A DispVM left behind by an earlier run now makes the next run for its target fail with "already exists". That happens after SIGKILL, or after Ctrl-C while the DispVM is created or starts. Remove a running leftover with `qvm-kill` and a halted one with `qvm-remove`. Main reused such a leftover instead. The cleanup now removes a DispVM that never started. `auto_cleanup` doesn't remove such a DispVM, so main left it halted and used it again on the next run.
 
 ## Normal use and failures
 
@@ -116,6 +118,6 @@ Run them only on a test system. The scripts replace the installed `qubes-mgmt-sa
 - [logs/](logs/): one log per step and build, the package-swap windows, the environment and the cleanup.
 - [scripts/](scripts/), [build/](build/), [fix.patch](fix.patch).
 
-Models used: finding by Gemini 4 Carbon, verification by Gemini 4 Neon, Claude Opus 5.5 and Claude Fable 5.2, patch by Claude Fable 5.2 (commit message edited by Claude Opus 5.5), review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Opus 5.5.
+Models used: finding by Gemini 4 Carbon, verification of the earlier version of this PR by Claude Opus 5.5 and Gemini 4 Neon, code by Claude Fable 5.2, commit message by Claude Fable 5.2 with edits by Claude Opus 5.5, tests on this page by Claude Fable 5.2 and Claude Opus 5.5 with read-only checks by GPT 6.3 Astra and Claude Fable 5.1, review of the plan and the code by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, review of the final tree by GPT 6.3 Astra, text of this page and of the PR description by Claude Opus 5.5, cuts to the PR description and a reader check of it by GPT 6.3 Astra, with nothing checked by hand.
 
 Written with AI assistance.
