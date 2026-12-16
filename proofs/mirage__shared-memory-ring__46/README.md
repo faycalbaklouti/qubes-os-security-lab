@@ -59,3 +59,17 @@ The hostile netback in `e2e-l6-snet` maps the firewall's `rx-ring-ref` through `
 ## Not covered
 
 Block rings (`blkfront`/`blkback`) use the same `Ring.Rpc` functor, but we didn't fault-inject them separately. We also didn't run 2^32 real packets to test 32-bit index wraparound live. The unit tests cover that arithmetic.
+
+<!-- models: mirage/shared-memory-ring#45 -->
+## Models used for each step of mirage/shared-memory-ring#45
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution.json) |
+| verification | Claude Fable 5.2 and Gemini 4 Carbon (earlier review records); in-process 2^32 wrap test by Claude Opus 5.5 (comment of 15 Dec) |
+| review | earlier: Claude Opus 5.5; council (this lane): plan, cut and reader critiques by GPT 6.3 Astra (openai/gpt-6.3-astra), rounds recorded in council_record |
+| text | Claude Fable 5.1 (prose_writer.py, clean context, writer gate: Fable 5.2 constrained) wrote the draft; Claude Opus 5.5 (this lane) wrote the fact sheet and made the edits after the writer and after the cut, recorded in RESPONSES.md |
+| kind judgement | [bug:mid] kept: denial of service only (firewall crash), not sec under the Qubes threat model; agreed by the REPLY-MIRAGE-RING-45 judge (Claude Opus 5.5) and the round-1 critic GPT 6.3 Astra |
+<!-- /models: mirage/shared-memory-ring#45 -->

@@ -113,3 +113,19 @@ sudo journalctl -b | grep 'Limiting LVM'
 Models used: finding by Claude Fable 5.2, verification by Gemini 4 Carbon, Claude Fable 5.2 and Claude Opus 5.5, patch by Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-core-admin-linux#255 -->
+## Models used for each step of QubesOS/qubes-core-admin-linux#255
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Fable 5.2 (lane EXP-U9, 12 Dec; attribution record) |
+| verification | Gemini 4 Carbon (first reproduction, lane EXP-U9-ver, 12 Dec; attribution record); Claude Fable 5.2 (every boot and check of this commit, lane REV-255-FABLE attempt 1, 14 Dec) and Claude Opus 5.5 (its test record, attempt 2) |
+| code | Claude Fable 5.2 (lane REV-255-FABLE attempt 1, 14 Dec; transcript /srv/lanes/REV-255-FABLE/attempt-1/out.jsonl on aws2, every write of the hook and of module-setup.sh by claude-fable-5-2); kept unchanged in this lane |
+| review | Claude Opus 5.5 (judge JQ15-U9 of the first version, 12 Dec; attribution record), GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 (council REV-255-FABLE, rounds 1-16, 14-15 Dec; shape round 11 ship on tree f35a6e23), GPT 6.3 Astra (this lane: plan round 1; shape round 2, ship, tree f35a6e23; council RESUBMIT-V3-core-admin-linux-2-PR-255), GPT 6.3 Astra (this lane: cut and reader test, prose round 1, clean; council RESUBMIT-V3-core-admin-linux-2-PR-255-prose) |
+| text | Claude Fable 5.1 (prose_writer.py in a clean context; /srv/prose-writer/RESUBMIT-V3-core-admin-linux-2-PR-255/MODEL.txt), cuts by GPT 6.3 Astra; Claude Opus 5.5 (this lane) restored the words "I observed" that a cut removed from the security grounds, removed the two sentences the reader would skip, and added the disclosure sentence. A first writer run on Claude Opus 5.5 was discarded (overclaim, trailer above the folds). |
+| kind judgement | [sec:mid], the same tag as QubesOS/qubes-issues#11407; checked against the four grounds by Claude Opus 5.5 (this lane, PLAN.md) and GPT 6.3 Astra (plan round 1) |
+| decision, plan, facts, push steps and item | Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-core-admin-linux#255 -->

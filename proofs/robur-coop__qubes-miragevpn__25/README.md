@@ -64,3 +64,17 @@ e2e-l6-vclient  ->  e2e-l6-vpn  ->  e2e-l6-ovpnsrv
 - IPv6 traffic through the tunnel.
 - Outbound packets bigger than the 1439-byte tunnel payload MTU. Splitting those is done by the existing `mirage-nat` outbound MTU code, which is outside `ingest_public`.
 - Package freshness against `security-testing` on the bare-metal host was not checked.
+
+<!-- models: robur-coop/qubes-miragevpn#24 -->
+## Models used for each step of robur-coop/qubes-miragevpn#24
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon |
+| verification | Gemini 4 Carbon (code); bare-metal run in the proof |
+| review | earlier: Claude Opus 5.5; council (this lane): plan, cut and reader critiques by GPT 6.3 Astra (openai/gpt-6.3-astra), rounds recorded in council_record |
+| text | Claude Fable 5.1 (prose_writer.py, clean context, writer gate: Fable 5.2 constrained) wrote the draft; Claude Opus 5.5 (this lane) wrote the fact sheet and made the edits after the writer and after the cut, recorded in RESPONSES.md |
+| kind judgement | [bug:mid] kept from the original filing; confirmed as a functional bug by the round-1 critic GPT 6.3 Astra |
+<!-- /models: robur-coop/qubes-miragevpn#24 -->

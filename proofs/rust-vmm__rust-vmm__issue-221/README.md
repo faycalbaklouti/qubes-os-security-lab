@@ -16,3 +16,17 @@ The files are copied verbatim from the test run's working directory (only lab ho
 | [`post-v2-vm-memory-no-default.log`](post-v2-vm-memory-no-default.log) | 8288 |
 | [`post-v2-virtio-queue.log`](post-v2-virtio-queue.log) | 16868 |
 | [`post-v2-clippy-clean.log`](post-v2-clippy-clean.log) | 4177 |
+
+<!-- models: rust-vmm/rust-vmm#221 -->
+## Models used for each step of rust-vmm/rust-vmm#221
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution.json) |
+| verification | Claude Opus 5.5 (mocked and live runs) |
+| review | earlier: unknown; council (this lane): plan, cut and reader critiques by GPT 6.3 Astra (openai/gpt-6.3-astra), rounds recorded in council_record |
+| text | Claude Fable 5.1 (prose_writer.py, clean context, writer gate: Fable 5.2 constrained) wrote the draft; Claude Opus 5.5 (this lane) wrote the fact sheet and made the edits after the writer and after the cut, recorded in RESPONSES.md |
+| kind judgement | [bug:mid] kept from the original filing; confirmed as a bug by the round-1 critic GPT 6.3 Astra (no security boundary claim) |
+<!-- /models: rust-vmm/rust-vmm#221 -->

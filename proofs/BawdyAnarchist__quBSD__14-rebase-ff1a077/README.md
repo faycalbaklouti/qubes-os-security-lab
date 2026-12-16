@@ -71,3 +71,19 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | fact sheet plan and edits after council | Claude Opus 5.5 (this lane): FACTS.md, PLAN.md, the restored facts after the cut rounds, the queue item and this hold fix |
 | hold fix plan review | GPT 6.3 Astra: plan council rounds 1-3 on the hold fixes (COUNCIL/RESUBMIT-V3-ISSUES-other-1-holdfix); no change to this text came from it |
 <!-- /models: BawdyAnarchist/quBSD#13 -->
+
+<!-- models: BawdyAnarchist/quBSD#14 -->
+## Models used for each step of BawdyAnarchist/quBSD#14
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (found in the 9-12 Dec expansion passes; no record names the session that found it: RESUBMIT-ATTRIB/attribution.json after DEEP-ATTRIB) |
+| verification | Claude Opus 5.5 (lane QUBSD-14, 12 Dec: the FreeBSD 14.5 runs on the proof page); Claude Opus 5.5 (this lane, 16 Dec: the tested patch applied to ff1a077 gives the shipped file, blob b9da3c19) |
+| code | Claude Opus 5.5 (this lane, 16 Dec: the two lines and the commit message written again on ff1a077, byte-identical to the tested file; writer gate pick while Fable 5.2 access is constrained; transcript /srv/lanes/RESUBMIT-V3-BawdyAnarchist-quBSD/out.jsonl on aws2) |
+| tests | none added: the repository has no tests and no CI |
+| review | Claude Opus 5.5: judge JQ10, 12 Dec, the rebased head 286891d (same tree), GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon: shape round of 15 Dec on tree 30ed3291 (lane RESUBMIT-CODE-BawdyAnarchist-quBSD), ship, GPT 6.3 Astra: plan round, 16 Dec (blocking, 5 points answered), GPT 6.3 Astra: shape round, 16 Dec, VERDICT ship, tree 30ed3291, GPT 6.3 Astra: prose rounds 1 and 2, 16 Dec (cuts and reader; round 2 clean) |
+| text | Claude Opus 5.5 (prose_writer.py, clean context), cut-only edits by GPT 6.3 Astra, one restored phrase and the disclosure sentence by Claude Opus 5.5 (this lane) |
+| kind judgement | Claude Opus 5.5 (judge JQ10, 12 Dec: sec:low, changed from the proposed bug:low); Claude Opus 5.5 (PRIORITY-REJUDGE-20261215 of #13: the same tag) |
+<!-- /models: BawdyAnarchist/quBSD#14 -->

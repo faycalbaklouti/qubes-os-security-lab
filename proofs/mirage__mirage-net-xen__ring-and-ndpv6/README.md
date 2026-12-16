@@ -66,3 +66,17 @@ With the patch all six are dropped and T7 still gets a reply.
 `$WORK` and `$SRC` in the scripts stand for the scratch directory and the directory holding the upstream checkouts listed above.
 
 A sub-claim about unbounded ARP entries in arp 4.0.0 (used by qubes-miragevpn) was checked and refuted: unsolicited ARP replies are dropped. It is not part of these reports.
+
+<!-- models: mirage/mirage-net-xen#128 -->
+## Models used for each step of mirage/mirage-net-xen#128
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon |
+| verification | Gemini 4 Neon and Claude Opus 5.5 (harness) |
+| review | earlier: unknown (attribution.json); council (this lane): plan, cut and reader critiques by GPT 6.3 Astra (openai/gpt-6.3-astra), rounds recorded in council_record |
+| text | Claude Fable 5.1 (prose_writer.py, clean context, writer gate: Fable 5.2 constrained) wrote the draft; Claude Opus 5.5 (this lane) wrote the fact sheet and made the edits after the writer and after the cut, recorded in RESPONSES.md |
+| kind judgement | [bug:mid] kept from the original filing (judge unknown in attribution.json); confirmed as bug by the round-1 critic GPT 6.3 Astra (harness-only reliability bug, no security claim) |
+<!-- /models: mirage/mirage-net-xen#128 -->
