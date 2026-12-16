@@ -1,0 +1,181 @@
+From e86e28f2e0a1447fba7b6989ac01d1f298ca54ad Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 01:15:43 +0000
+Subject: [PATCH] Restrict HS_DESC events to the client's onions and lookups
+
+A Whonix-Workstation can see which onion services the other
+Workstations behind the same Whonix-Gateway publish and look up, once
+the gateway has the opt-in Bisq, Cwtch, Haveno or OnionShare profile.
+Tor sends every HS_DESC event to every control connection that
+subscribed to HS_DESC, and onion-grater passed them all on.
+
+For remote clients, pass on the upload events of an onion service
+(CREATED, UPLOAD, UPLOADED) only to the connection that added it with
+ADD_ONION. Pass on lookup events (REQUESTED, RECEIVED, HS_DESC_CONTENT)
+only for addresses that the connection looked up with an HSFETCH that
+tor accepted. A FAILED event goes by its reason: UPLOAD_REJECTED to the
+owner, the lookup reasons to the asker, and UNEXPECTED, which tor uses
+for both, to both. Other actions reach no remote client. Loopback
+clients and --complain are unchanged, and the default profile allows
+neither HS_DESC nor HSFETCH.
+
+The state lives in the session, like client_streams for
+tor-browser-mode. So a second connection of the same Workstation
+doesn't get the first connection's events. A service leaves the set
+when its DEL_ONION succeeds, and the session keeps the last 1000
+lookups.
+
+The session drops an event that reaches event_cb() before it has read
+the reply from tor. Bisq 2, Haveno and OnionShare wait only for events
+that tor sends after a network round trip. The one event that tor
+writes together with a reply is REQUESTED, which no shipped profile
+passes.
+
+Remaining limit: tor doesn't say which connection caused a lookup. So a
+client that looked up an address also sees later lookups of it by other
+Workstations, for example after SIGNAL NEWNYM clears the descriptor
+cache.
+---
+ usr/lib/onion-grater | 84 ++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 84 insertions(+)
+
+diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
+index 1f79142..4c7bbd5 100755
+--- a/usr/lib/onion-grater
++++ b/usr/lib/onion-grater
+@@ -184,6 +184,7 @@
+ #    circuit n
+ 
+ import argparse
++import collections
+ import contextlib
+ import fcntl
+ import glob
+@@ -275,6 +276,8 @@ class FilteredControlPortProxySession:
+     # Limit the length of a line, to prevent DoS attacks trying to
+     # crash this filter proxy by sending infinitely long lines.
+     MAX_LINESIZE = 10 * 1024
++    # Limit the HSFETCH lookups kept per client, see is_my_hs_desc_event().
++    MAX_LOOKUPS = 1000
+ 
+     def __init__(self, handler):
+         self.allowed_commands = handler.allowed_commands
+@@ -290,6 +293,10 @@ class FilteredControlPortProxySession:
+         self.server_address = handler.server_address
+         self.wfile = handler.wfile
+         self.client_streams = set()
++        # Onion services this client added with ADD_ONION and its last
++        # HSFETCH lookups, see is_my_hs_desc_event().
++        self.client_onions = set()
++        self.client_lookups = collections.deque(maxlen=self.MAX_LOOKUPS)
+         self.subscribed_event_listeners = []
+         self.client_buf = b""
+ 
+@@ -404,6 +411,38 @@ class FilteredControlPortProxySession:
+             return True
+         return False
+ 
++    def is_my_hs_desc_event(self, event) -> bool:
++        # Whonix-specific (not in Tails upstream): tor sends every HS_DESC
++        # event to every subscriber, so a Whonix-Workstation would see which
++        # onion services the other Workstations behind the same
++        # Whonix-Gateway host and look up. Loopback clients still get all of
++        # them. Keep on resync with Tails.
++        if self.client_pid is not None:
++            return True
++        if isinstance(event, stem.response.events.HSDescContentEvent):
++            return event.address in self.client_lookups
++        # Upload events go only to the client that added the onion service,
++        # because they tell that this tor hosts it, and lookup events only
++        # to a client that looked it up. A failed upload and a failed lookup
++        # differ by the reason, but UNEXPECTED can be either.
++        failed = event.action == stem.HSDescAction.FAILED
++        is_upload = event.action in [
++            stem.HSDescAction.CREATED,
++            stem.HSDescAction.UPLOAD,
++            stem.HSDescAction.UPLOADED,
++        ] or (
++            failed
++            and event.reason
++            in [stem.HSDescReason.UPLOAD_REJECTED, stem.HSDescReason.UNEXPECTED]
++        )
++        is_lookup = event.action in [
++            stem.HSDescAction.REQUESTED,
++            stem.HSDescAction.RECEIVED,
++        ] or (failed and event.reason != stem.HSDescReason.UPLOAD_REJECTED)
++        return (is_upload and event.address in self.client_onions) or (
++            is_lookup and event.address in self.client_lookups
++        )
++
+     def my_streams(self):
+         # One could be tempted to implement this by just filtering out
+         # the results from get_stream() with is_my_stream(), but the
+@@ -430,6 +469,22 @@ class FilteredControlPortProxySession:
+         return my_circuits
+ 
+     def event_cb(self, event, event_rewriter=None):
++        if (
++            isinstance(
++                event,
++                (
++                    stem.response.events.HSDescEvent,
++                    stem.response.events.HSDescContentEvent,
++                ),
++            )
++            and not GLOBAL_ARGS.disable_filtering
++            and not self.is_my_hs_desc_event(event)
++        ):
++            if GLOBAL_ARGS.debug:
++                self.debug_log(
++                    "dropped restricted HS_DESC event: " + event.raw_content()
++                )
++            return
+         if self.tor_browser_mode and not GLOBAL_ARGS.disable_filtering:
+             if isinstance(event, stem.response.events.StreamEvent):
+                 if event.id not in self.client_streams:
+@@ -544,6 +599,8 @@ class FilteredControlPortProxySession:
+         event_subs = [e for _, e in self.subscribed_event_listeners]
+         self.subscribed_event_listeners = []
+         self.client_streams = set()
++        # client_onions and client_lookups stay: detached onion services and
++        # lookups in progress outlive the old tor connection.
+         self.update_event_subscriptions(event_subs)
+ 
+     def get_client_request(self):
+@@ -678,6 +735,33 @@ class FilteredControlPortProxySession:
+ 
+                         args_rewriter = _args_rewriter
+ 
++                    if cmd in ["ADD_ONION", "DEL_ONION", "HSFETCH"]:
++                        old_response_rewriter = response_rewriter
++
++                        def _response_rewriter(
++                            response,
++                            cmd=cmd,
++                            args=args,
++                            old_response_rewriter=old_response_rewriter,
++                        ):
++                            # Only what tor accepted, so that a refused HSFETCH
++                            # can't be used to watch an address.
++                            accepted = response.startswith("250")
++                            service_id = cmd == "ADD_ONION" and re.search(
++                                r"^250-ServiceID=(\S+)", response, re.MULTILINE
++                            )
++                            if service_id:
++                                self.client_onions.add(service_id.group(1))
++                            elif cmd == "DEL_ONION" and accepted:
++                                self.client_onions.discard(args[0])
++                            elif cmd == "HSFETCH" and accepted:
++                                self.client_lookups.append(args[0].lower())
++                            if old_response_rewriter:
++                                response = old_response_rewriter(response)
++                            return response
++
++                        response_rewriter = _response_rewriter
++
+                     if (
+                         self.tor_browser_mode
+                         and cmd == "GETINFO"
+-- 
+2.43.0
+
