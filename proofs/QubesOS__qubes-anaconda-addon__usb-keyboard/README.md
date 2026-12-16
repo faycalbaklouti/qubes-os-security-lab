@@ -133,3 +133,17 @@ Every Python file of the addon compiles with `python3 -m py_compile` ([logs/51](
 Models used: finding by a source-audit lane configured for Gemini 4 Carbon, whose answering model no record names (30 Nov, verification/adversarial-review/02-gemini-carbon-remaining-dom0-code.md), patch by Claude Opus 5.5 (12 Dec) and written again from main with the same bytes by Claude Fable 5.2 (14 Dec), end-to-end runs and the first version of this page by Claude Opus 5.5 (12 Dec), answer in the PR's review thread by Claude Opus 5.5 (12 Dec), security-grounds edit of the PR description by Claude Opus 5.5 (14 Dec), reviews of the final tree by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5 (15 Dec) and by GPT 6.3 Astra (16 Dec), the 16 Dec re-check of the unchanged PR and this page by Claude Opus 5.5, PR description by Claude Opus 5.5 with cuts and a reader check by GPT 6.3 Astra in two rounds (16 Dec), the one-line amend, its checks and the 16 Dec revision section of this page by Claude Opus 5.5, the review of the amended tree by GPT 6.3 Astra, and the reply to the maintainer drafted by Claude Fable 5.1 with a cut by GPT 6.3 Astra (16 Dec).
 
 Written with AI assistance: AI models found the bug, wrote the patch, the PR text and this page, and ran the tests on Qubes OS 4.3.2 in a nested VM, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-anaconda-addon#30 -->
+## Models used for each step of QubesOS/qubes-anaconda-addon#30
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | a source-audit lane configured for Gemini 4 Carbon (30 Nov); answering model not recorded |
+| code | Claude Opus 5.5 wrote commit 10761f1d (12 Dec); Claude Fable 5.2 rewrote it from main with the same bytes (14 Dec); the one-line amend of 16 Dec by Claude Opus 5.5 (this lane) |
+| verification | end-to-end runs by Claude Opus 5.5 (12 Dec); AST check, py_compile and RPM build of the amended tree by Claude Opus 5.5 (16 Dec) |
+| text | PR body unchanged (Claude Opus 5.5 via prose_writer.py, cuts by GPT 6.3 Astra); reply drafted by Claude Fable 5.1 (prose_writer.py, MODEL claude-fable-5-1), disclosure added by Claude Opus 5.5; proof README section by Claude Opus 5.5 |
+| review | shape round on tree 543bd612 by GPT 6.3 Astra, ship (16 Dec), reply cut and reader round by GPT 6.3 Astra, clean (16 Dec) |
+<!-- /models: QubesOS/qubes-anaconda-addon#30 -->

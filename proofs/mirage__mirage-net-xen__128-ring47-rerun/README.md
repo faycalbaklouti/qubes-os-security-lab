@@ -33,7 +33,7 @@ From the lanes' transcripts and records, refusal fallbacks included.
 |---|---|
 | finding | Gemini 4 Carbon (original #128 finding, RESUBMIT-ATTRIB/attribution.json) |
 | verification | Claude Opus 5.5 (this lane): read mirage-net-xen main 03d7ac1 and shared-memory-ring main 554881e, and re-ran the harness against shared-memory-ring main (#47); earlier runs: Gemini 4 Neon and Claude Opus 5.5 |
-| review | council round 1 (cut and reader): GPT 6.3 Astra (openai/gpt-6.3-astra) |
-| text | Claude Fable 5.1 (prose_writer.py, clean context; writer.log model=claude-fable-5-1); Claude Opus 5.5 added three code permalinks and corrected the disclosure, recorded in RESPONSES.md |
+| review | council round 1 and round 2 (cut and reader, both clean): GPT 6.3 Astra (openai/gpt-6.3-astra) |
+| text | Claude Fable 5.1 (prose_writer.py, clean context; writer.log model=claude-fable-5-1); Claude Opus 5.5 added three code permalinks, corrected the disclosure and, for round 2, wrote the shared-memory-ring#47 references in full; recorded in round-1 and round-2 RESPONSES.md |
 | kind judgement | not applicable (comment); the issue keeps [bug:mid] |
 <!-- /models: mirage/mirage-net-xen#128 -->
