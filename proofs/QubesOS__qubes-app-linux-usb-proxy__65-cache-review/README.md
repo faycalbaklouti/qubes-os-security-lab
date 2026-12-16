@@ -52,3 +52,18 @@ Not covered: only one backend and one device were used, and no GUI widget was cl
 - [parse_cmp.py](parse_cmp.py), [test_delete_scratch.py](test_delete_scratch.py): the scratch checks behind the two logs above.
 
 Written with AI assistance: Claude Opus 5.5 did every step on this page, and nothing was checked by hand.
+
+<!-- models: QubesOS/qubes-app-linux-usb-proxy#65 -->
+## Models used for each step of QubesOS/qubes-app-linux-usb-proxy#65
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | frontend in the listed Port (QubesOS/qubes-issues#11379): unknown (RESUBMIT-ATTRIB/attribution.json, no record ties it to a session); the two failure-path problems (failed attach and failed detach not undone): Claude Opus 5.5 (this lane, 16 Dec) |
+| verification | Claude Opus 5.5 (this lane: unit-test arms on a build host, mypy, end-to-end runs on bare-metal Qubes OS 4.3.2 with stock, cache-only and head packages) |
+| code | commit 1 is ben-grande's fbe494a, unchanged (human); the two fixes and the tests: Claude Opus 5.5 (this lane, transcript attempt-2/out.jsonl, every assistant message claude-opus-5-5); the earlier PR head a6c13960 (Gemini 4 Carbon per DEEP-ATTRIB) is replaced, none of its lines ship |
+| review | original submission: Claude Opus 5.5 (JQ5-B2B), GPT 6.3 Astra: shape rounds 1-2 on the code (round 2 ship, tree 30078581), 16 Dec, GPT 6.3 Astra: plan rounds 1-3 on code and text (round 3 clean), 16 Dec, GPT 6.3 Astra: prose rounds 1-2 on the body and title (cuts and reader, both clean), 16 Dec |
+| text | Claude Fable 5.1 (prose_writer.py, WRITER-OUT model=claude-fable-5-1); revisions for plan rounds 1-3, the trace folds, the title and the disclosure sentence by Claude Opus 5.5 (this lane); cut-only edits by GPT 6.3 Astra (prose rounds 1-2) |
+| kind judgement | [bug:mid] kept from the original (original judgement unknown); re-checked by Claude Opus 5.5 and by GPT 6.3 Astra in plan round 1 (functional bug, no security impact) |
+<!-- /models: QubesOS/qubes-app-linux-usb-proxy#65 -->
