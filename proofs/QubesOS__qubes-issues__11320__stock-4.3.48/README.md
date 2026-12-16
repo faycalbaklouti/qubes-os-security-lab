@@ -19,6 +19,8 @@ From the lanes' transcripts and records, refusal fallbacks included.
 |---|---|
 | finding | unknown (attribution.json: no session record) |
 | verification | Gemini 4 Neon (earlier); the stock run of these steps on 14 Dec by Claude Fable 5.2 |
-| review | unknown (earlier); text review GPT 6.3 Astra (council round 1) |
-| text | Claude Opus 5.5 (prose_writer.py writer, plus lane edits by Claude Opus 5.5) |
+| review | unknown (earlier); text review GPT 6.3 Astra (council rounds 1 to 3) |
+| text | Claude Opus 5.5 (prose_writer.py writer, plus lane edits by Claude Opus 5.5 after each council round) |
+| plan | Claude Opus 5.5 (PLAN.md); plan critique GPT 6.3 Astra (council round 2) |
+| cuts | GPT 6.3 Astra (council cut passes) |
 <!-- /models: QubesOS/qubes-issues#11320 -->
