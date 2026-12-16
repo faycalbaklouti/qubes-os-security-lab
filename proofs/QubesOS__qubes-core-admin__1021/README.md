@@ -84,3 +84,18 @@ test container lacks, as it does on `main`.
 Models used: finding by Gemini 4 Carbon, verification by Claude Fable 5.2, patch by Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-core-admin#1021 -->
+## Models used for each step of QubesOS/qubes-core-admin#1021
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (lane EXP-U2, 12 Dec; attribution.json) |
+| verification | Claude Fable 5.2 (lane EXP-U2-ver, 12 Dec; attribution.json); Claude Fable 5.2 (14 Dec lab run of this fix and unit arms, lane RESUBMIT-CODE-core-admin-w2c); Claude Opus 5.5 (this lane, RESUBMIT-V3-core-admin-6, 16 Dec): unit arms and CI commands on the split commits, before and after the shape removals |
+| code | Claude Opus 5.5 wrote the PR's original commit 5a27130c (replaced; attribution.json); Claude Fable 5.2 wrote the xen.xml fix and test_617 (lane RESUBMIT-CODE-core-admin-w2c, transcripts attempt-1 and attempt-3 on aws2); Claude Opus 5.5 (this lane, RESUBMIT-V3-core-admin-6, 16 Dec): the split, the new fix subject, the tests commit message and the shape round's removals in test_617 (DeviceAssignment.new(), no fixed UUID, no netvm line) |
+| review | unknown (no pre-posting review recorded in attribution.json), GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 (council RESUBMIT-CODE-core-admin-w2c-PR1021, rounds 1-5, 14-15 Dec), GPT 6.3 Astra (this lane: plan round 1, shape round 2 shrink, shape round 3 ship on tree 71e4a59a, prose round 1) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context; the writer gate ran it on Opus 5.5 because Fable is constrained); cuts and reader check by GPT 6.3 Astra; the lane's edits before and after the cut and the disclosure sentence by Claude Opus 5.5 (this lane, RESUBMIT-V3-core-admin-6, 16 Dec) |
+| kind judgement | bug:low unchanged: the cross-family check of the kind sweep of 14 Dec (SEC-KIND-SWEEP-20261214-QubesOS-qubes-core-admin-1021) and GPT 6.3 Astra in this lane's plan round 1 |
+<!-- /models: QubesOS/qubes-core-admin#1021 -->

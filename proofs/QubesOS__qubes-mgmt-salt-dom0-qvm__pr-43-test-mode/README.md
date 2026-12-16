@@ -48,3 +48,18 @@ Full output: [logs/1-stock.txt](logs/1-stock.txt), [logs/2-patched.txt](logs/2-p
 - The test used one PCI device on one test system. KSM was on at the KVM host and off in the test dom0. This test doesn't depend on timing or memory.
 
 Written with AI assistance: the patch, this page and the test script were written by AI, and the AI ran every test on the test system, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-mgmt-salt-dom0-qvm#43 -->
+## Models used for each step of QubesOS/qubes-mgmt-salt-dom0-qvm#43
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (lane EXP-U17; session counts, attribution.json) |
+| verification | Claude Opus 5.5 (this lane: RPM build and stock/patched/stock-reinstalled end-to-end run on a Qubes OS 4.3.2 dom0, 16 Dec); earlier run by Gemini 4 Neon (lane EXP-U17-ver, self-report, superseded by this run) |
+| code | Claude Opus 5.5 (this lane, transcript /srv/lanes/RESUBMIT-V3-mgmt-salt-dom0-qvm/out.jsonl on aws2, 364 assistant messages, all claude-opus-5-5); every changed line written again here. The earlier commit 35d4876 was by Gemini 4 Neon (lane EXP-U17-ver, self-report) |
+| review | Claude Opus 5.5 (earlier judge JQ-EXP-U17-ver, self-report), GPT 6.3 Astra (council plan round 1), Claude Opus 5.5 (council patch round 2; Astra and Gemini 4 Neon failed, so this round is same-family and not counted as the cross-family review), Gemini 4 Neon (council shape round 3, ship), GPT 6.3 Astra (body prose round 1, cut and reader), Gemini 4 Neon (title prose round 1, cut and reader) |
+| text | Claude Opus 5.5 (prose_writer.py, model=claude-opus-5-5; lane edits and cut-round finalisation by Claude Opus 5.5) |
+| kind judgement | Claude Opus 5.5 (earlier judge JQ-EXP-U17-ver, [bug:mid], self-report; kept by this lane) |
+<!-- /models: QubesOS/qubes-mgmt-salt-dom0-qvm#43 -->

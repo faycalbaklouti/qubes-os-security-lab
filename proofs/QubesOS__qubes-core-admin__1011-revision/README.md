@@ -133,3 +133,19 @@ scripts here use these names instead. I changed nothing else.
 Models used: verification by Claude Fable 5.2 and Claude Opus 5.5, patch by Claude Fable 5.2 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Opus 5.5.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-core-admin#1011 -->
+## Models used for each step of QubesOS/qubes-core-admin#1011
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB: found in the 9-12 Dec expansion passes, no record names the session) |
+| code | Claude Fable 5.2 (lane RESUBMIT-CODE-core-admin-w2a, 14 Dec: design, handler, first test) and Claude Opus 5.5 (lane w2a, 15 Dec: test, error message, commit message, shape-round removals); Claude Opus 5.5 (this lane: the fix/tests split and the tests commit message). The PR head's patch by Gemini 4 Carbon doesn't survive |
+| verification | Claude Fable 5.2 and Claude Opus 5.5 (lane w2a: unit arms and mutations, CI commands, bare-metal live run); Claude Opus 5.5 (this lane: CI lint and unit modules on each commit) |
+| review | 14-15 Dec council (lane w2a): GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, Claude Opus 5.5 (rounds 1-7, shape rounds 6-7), 16 Dec council (this lane): GPT 6.3 Astra (plan round 1, shape round 2, cut-only body round 1) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, model claude-opus-5-5); trailer and disclosure by Claude Opus 5.5 (this lane); cut-only round GPT 6.3 Astra |
+| kind judgement | Claude Opus 5.5 (this lane): bug:low kept (an administrator's own configuration, no attacker), as in lane w2a |
+| decision facts item | Claude Opus 5.5 (this lane, 16 Dec) |
+<!-- /models: QubesOS/qubes-core-admin#1011 -->

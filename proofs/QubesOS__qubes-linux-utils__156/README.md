@@ -198,3 +198,19 @@ The scripts use the part of each name after `test-`. A test policy allowed `qube
 | `test-f1`, `test-fs` | Fedora 44 with both commits (template `test-tf`), Fedora 44 official |
 
 Written with AI assistance: AI agents built the packages, ran every test on this page and wrote this text, and no step was done by hand.
+
+<!-- models: QubesOS/qubes-linux-utils#156 -->
+## Models used for each step of QubesOS/qubes-linux-utils#156
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json after DEEP-ATTRIB: found in the 9-12 Dec expansion passes, no record names the session); the problem itself was reported by users in QubesOS/qubes-issues#5866 |
+| verification | Claude Opus 5.5 (lane RESUBMIT-CODE-linux-utils-w2, 15 Dec: bare-metal runs on the proof page, by that lane's notes; transcript not readable on aws2); Claude Opus 5.5 (this lane, 16 Dec: CI on every commit, test arms, same-library check; transcript /srv/lanes/RESUBMIT-V3-linux-utils/out.jsonl on aws2); earlier proof of the old head by Claude Opus 5.5 (L3-e2e-ipc, 12 Dec, replaced) |
+| code | Claude Opus 5.5 (this lane, 16 Dec: all three commits written in this session; writer gate pick while Fable 5.2 access is constrained; transcript /srv/lanes/RESUBMIT-V3-linux-utils/out.jsonl on aws2). The old head was written by Claude Opus 5.5 (session 01a25998, 9 Dec) and is replaced entirely. |
+| tests | Claude Opus 5.5 (this lane): qrexec-lib/filecopy-test.c |
+| review | GPT 6.3 Astra: council round 1 plan (blocking, answered), round 2 patch (clean), round 3 shape (ship, tree 04cb1399), 16 Dec, GPT 6.3 Astra: prose cut and reader round, 16 Dec, GPT 6.3 Astra: earlier rework council rounds 1-2, 15 Dec (Gemini critics timed out), unknown: pre-posting review of the original PR (attribution.json) |
+| text | Claude Fable 5.1 (prose_writer.py, body draft); GPT 6.3 Astra (cut round); Claude Opus 5.5 (structural edits, two evidence narrowings, disclosure sentence, commit messages, title) |
+| kind judgement | Claude Opus 5.5 with GPT 6.3 Astra (council round 1): perf:mid -> perf:low, following the maintainer's 'Low priority' label |
+<!-- /models: QubesOS/qubes-linux-utils#156 -->

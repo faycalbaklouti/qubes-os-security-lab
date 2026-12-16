@@ -42,8 +42,8 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | Step | Model |
 |---|---|
 | finding | Gemini 4 Carbon |
-| verification | Kimi K3 (earlier verification); the bare-metal run on the proof page by the QubesOS/qubes-core-agent-linux#704 lane |
-| text | Claude Opus 5.5 (body written by prose_writer.py, which reported model=claude-opus-5-5; facts list and restorations by this lane on Claude Opus 5.5); cut-only council rounds and reader test by GPT 6.3 Astra; earlier body text, replaced by this one: see RESUBMIT-ATTRIB/attribution.json |
+| verification | Kimi K3 (first verification of the finding, 1 Dec); Claude Opus 5.5 (the end-to-end run on bare-metal Qubes OS 4.3.2 recorded on this proof page) |
+| text | Claude Opus 5.5 (body written by prose_writer.py, which reported model=claude-opus-5-5; facts list and restorations by this lane on Claude Opus 5.5); cut-only council rounds and reader test by GPT 6.3 Astra; earlier body text, replaced by this one: Gemini 4 Neon (first version) and Claude Opus 5.5 (edits of 12 Dec) |
 | title round | GPT 6.3 Astra (cut-only round 3 on title and body, reader test) |
-| holdfix plan and restorations | Claude Opus 5.5 (this lane); plan critique by GPT 6.3 Astra |
+| hold fixes | Claude Opus 5.5 (this lane: plans, restorations, this models record); plan critique by GPT 6.3 Astra |
 <!-- /models: QubesOS/qubes-issues#11321 -->

@@ -193,3 +193,19 @@ are character for character those of the first version. No record says which mod
 Models used: patch by Claude Fable 5.2, verification by Claude Fable 5.2, review by GPT 6.3 Astra, Claude Opus 5.5, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Fable 5.2.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-core-admin#1026 -->
+## Models used for each step of QubesOS/qubes-core-admin#1026
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | a user (UndeadDevel, QubesOS/qubes-issues#8481) |
+| code | Claude Fable 5.2 (lane RESUBMIT-CODE-core-admin-w2d, 14 Dec: policy comment, test, both commit messages; the two rule lines equal those of the first version, whose patch RESUBMIT-ATTRIB gives to Claude Opus 5.5); commit layout kept unchanged in this lane |
+| verification | Claude Fable 5.2 (lane w2d: policy evaluation, CI commands, live runs, integration test runs); Claude Opus 5.5 (lane w2d, 15 Dec: round-3 responses); first version: Claude Opus 5.5 (L1-e2e-dom0) |
+| review | 14-15 Dec council (lane w2d): GPT 6.3 Astra, Claude Opus 5.5, Gemini 4 Neon, Gemini 4 Carbon (rounds 1-4, shape round 4), 16 Dec council (this lane): GPT 6.3 Astra (plan round 1, shape round 2, cut-only body round 1) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, model claude-opus-5-5); trailer and disclosure by Claude Opus 5.5 (this lane); cut-only round GPT 6.3 Astra |
+| kind judgement | Claude Opus 5.5 (this lane): bug, priority high to match P: major on the issue, after GPT 6.3 Astra's plan-round point |
+| decision facts item | Claude Opus 5.5 (this lane, 16 Dec) |
+<!-- /models: QubesOS/qubes-core-admin#1026 -->

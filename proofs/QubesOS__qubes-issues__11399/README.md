@@ -44,3 +44,17 @@ Not covered: a real confirmation prompt (step 2 stands in for a prompt that nobo
 Models used: verification by Claude Opus 5.5, text by Claude Opus 5.5.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-issues#11399 -->
+## Models used for each step of QubesOS/qubes-issues#11399
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Neon |
+| verification | Gemini 4 Neon (hostile verifiers, 2 Dec); Claude Opus 5.5 (bare-metal run in the QubesOS/qubes-core-qrexec#256 record; the 15 Dec run of these exact steps, proof README) |
+| review | earlier pre-posting review unknown (RESUBMIT-ATTRIB); this lane's council: round 1 plan critique by GPT 6.3 Astra, round 2 cut-only edits and reader by GPT 6.3 Astra |
+| text | Claude Fable 5.1 (clean-context writer, prose_writer.py), cut-only edits by GPT 6.3 Astra (council); fact sheet, plan, small author fixes and restorations by Claude Opus 5.5 (this lane); proof page section 'The same code on main' by Claude Opus 5.5 (this lane, 16 Dec hold answer) |
+| kind judgement | Claude Opus 5.5 and GPT 6.3 Astra (SEC-KIND-SWEEP-20261214, as that lane is configured; kept bug:low) |
+<!-- /models: QubesOS/qubes-issues#11399 -->

@@ -41,3 +41,18 @@ The unit runs above use unpatched upstream qubes-core-admin and show the same re
 `qubes-usb-proxy` change alone turns the `ProtocolError` into an unknown interface.
 
 Written with AI assistance: AI models split the commit, ran these unit tests and wrote this page, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-app-linux-usb-proxy#66 -->
+## Models used for each step of QubesOS/qubes-app-linux-usb-proxy#66
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | reported by a person, librootorg (QubesOS/qubes-issues#11339, 4 Dec); reproduced by Gemini 4 Carbon (lane EXP-U2, ses_d953e2431ffez50oHtWRFjtI8C, RESUBMIT-ATTRIB/attribution.json) |
+| verification | Claude Fable 5.2 (EXP-U2-ver, ses_d951eab18ffe5pUmWhSeZmWWoD: bare-metal stock/patched runs and unit tests, 12 Dec); per-commit unit re-runs, reverted arm and mypy by Claude Opus 5.5 (this lane, 16 Dec) |
+| code | Claude Fable 5.2 (EXP-U2-ver, ses_d951eab18ffe5pUmWhSeZmWWoD; DEEP-ATTRIB transcript evidence, OpenCode store on the workstation); commit made in EXP-U2-sub (Claude Opus 5.5); commit split and the test commit's message by Claude Opus 5.5 (this lane), no code line changed |
+| review | unknown for the original submission (attribution.json: no pre-posting review recorded), GPT 6.3 Astra: plan round 1 (4 blocking points, all answered), shape round 2 (VERDICT ship, tree 8de59312), 16 Dec, GPT 6.3 Astra: prose rounds 1-3 on the body (cuts and reader; all clean), 16 Dec |
+| text | Claude Opus 5.5 (prose_writer.py, clean context); cut-only edits by GPT 6.3 Astra (rounds 1-3); one removed history sentence, three WARN rewordings before round 1, the disclosure sentence and the PROOF_URL placeholder by Claude Opus 5.5 (this lane); addendum proof README by Claude Opus 5.5 |
+| kind judgement | unknown for the original tag (attribution.json has no kind step); bug:mid re-checked by Claude Opus 5.5 (this lane) and by GPT 6.3 Astra in plan round 1 (kept: denial of service by the USB qube only) |
+<!-- /models: QubesOS/qubes-app-linux-usb-proxy#66 -->

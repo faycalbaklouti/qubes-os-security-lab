@@ -112,5 +112,6 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | finding | Gemini 4 Carbon |
 | verification | Kimi K3 (first run); Claude Opus 5.5 and Claude Fable 5.2 (14 Dec live run of the PR, proof page) |
 | review | Claude Opus 5.5 |
-| text | Claude Opus 5.5 (prose_writer.py, writer gate; Fable 5.2 access constrained), two cut-only rounds by GPT 6.3 Astra with GPT 6.3 Astra readers (both clean; round 2 after the [sec:mid] and 'named disposables' change), required-fact restorations and the 'named disposables' change by Claude Opus 5.5 |
+| text | Claude Opus 5.5 (prose_writer.py, writer gate; Fable 5.2 access constrained); required-fact restorations, the 'named disposables' change and PLAN.md by Claude Opus 5.5 |
+| cuts | GPT 6.3 Astra (three cut-only rounds with GPT 6.3 Astra readers, all clean; round 3 on body and title) |
 <!-- /models: QubesOS/qubes-issues#11318 -->

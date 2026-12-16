@@ -47,3 +47,20 @@ rc=1
 Models used: finding not recorded; live test run of 12 Dec by Claude Opus 5.5; review of the first issue text by Claude Opus 5.5; earlier issue texts by Claude Opus 5.5, Claude Fable 5.2 and Gemini 4 Carbon; issue text of 16 Dec by Claude Opus 5.5; plan critique, cuts and reader test of that text and its title by GPT 6.3 Astra; this page by Claude Opus 5.5. The steps up to the earlier issue texts come from our attribution record of the lane transcripts.
 
 Written with AI assistance: the AI ran the tests, wrote this page and checked each quoted line against the linked logs, and no person re-ran the tests by hand.
+
+<!-- models: QubesOS/qubes-issues#11350 -->
+## Models used for each step of QubesOS/qubes-issues#11350
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution.json) |
+| verification | Claude Opus 5.5 (12 Dec live run) |
+| review | Claude Opus 5.5 (first issue text) |
+| earlier text | Claude Opus 5.5, Claude Fable 5.2 and Gemini 4 Carbon |
+| text | Claude Opus 5.5 (prose_writer.py, writer gate; Fable 5.2 access constrained), required-fact restorations and the 16 Dec hold fixes by Claude Opus 5.5 |
+| plan critique | GPT 6.3 Astra (round 2) |
+| cuts | GPT 6.3 Astra (cut and reader, rounds 1 and 3) |
+| proof page | Claude Opus 5.5 |
+<!-- /models: QubesOS/qubes-issues#11350 -->

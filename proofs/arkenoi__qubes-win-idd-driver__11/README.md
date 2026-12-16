@@ -59,6 +59,6 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | earlier text | Gemini 4 Neon (original body), Claude Opus 5.5 (later edits) |
 | plan | Claude Opus 5.5 (this lane, 16 Dec) |
 | plan critique | GPT 6.3 Astra (council round 2) |
-| text | Claude Opus 5.5 (prose_writer.py in a clean context, then revisions by Claude Opus 5.5 in this lane after the plan round) |
-| text critique | Gemini 4 Neon via ai-gateway (round 1), GPT 6.3 Astra (round 3) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context; round-4 rewrite of the item-2 _QUBES_VMNAME clause by prose_writer.py, model claude-opus-5-5; restorations of cut facts by Claude Opus 5.5 in this lane) |
+| text critique | Gemini 4 Neon via ai-gateway (round 1), GPT 6.3 Astra (rounds 3 and 4) |
 <!-- /models: arkenoi/qubes-win-idd-driver#10 -->

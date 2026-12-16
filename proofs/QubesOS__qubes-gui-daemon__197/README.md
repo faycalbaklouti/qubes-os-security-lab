@@ -52,3 +52,18 @@ The table in the PR body comes from rebuilds of 4.3.20 and gives 0 interrupts fo
 Models used: tests by Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-gui-daemon#197 -->
+## Models used for each step of QubesOS/qubes-gui-daemon#197
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/DEEP-ATTRIB: the finder is earlier than session ses_dabe71675ffepHId8W2fymFh4e and not identified) |
+| code | none ships (the PR's patch: Claude Opus 5.5, session ses_dabe71675ffepHId8W2fymFh4e; the reduced revision kept in the tracker: Claude Opus 5.5, this lane) |
+| verification | Claude Opus 5.5 (L2-e2e-gui: the 12 Dec hardware measurements; this lane: builds, binary identity, out-of-tree model run) |
+| review | 15 Dec council of lane w2a: GPT 6.3 Astra, Gemini 4 Neon (Gemini 4 Carbon timed out), 16 Dec council of this lane: GPT 6.3 Astra (plan rounds 1-2, cut-only comment round 1) |
+| text | Claude Opus 5.5 (prose_writer.py, clean context, model=claude-opus-5-5); disclosure by Claude Opus 5.5 (this lane); cut-only round GPT 6.3 Astra |
+| kind judgement | perf:low kept; withdrawal decided by Claude Opus 5.5 (this lane), chosen by GPT 6.3 Astra in rounds 1-2 and by lane w2a's critics (GPT 6.3 Astra, Gemini 4 Neon) |
+<!-- /models: QubesOS/qubes-gui-daemon#197 -->

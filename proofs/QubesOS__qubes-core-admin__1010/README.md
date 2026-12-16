@@ -38,3 +38,19 @@ The management qube did not set `tag-created-vm-with` on itself (that needs an e
 rule); dom0 set it. The PR checks who creates the qube, not who set the feature, so the result is the same.
 
 Files: `raw/run-1010.log`, `traces.md`.
+
+<!-- models: QubesOS/qubes-core-admin#1010 -->
+## Models used for each step of QubesOS/qubes-core-admin#1010
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB) |
+| code | none ships (the PR's patch: Claude Opus 5.5 per RESUBMIT-ATTRIB) |
+| verification | Claude Opus 5.5 and Gemini 4 Carbon (L1-e2e-dom0 run and the 30 Nov review, per RESUBMIT-ATTRIB) |
+| review | 14 Dec council (lane w2a): GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, Claude Opus 5.5 (plan rounds 1-6), 16 Dec council (this lane): GPT 6.3 Astra (plan rounds 1-2, cut-only comment round 1) |
+| text | Claude Opus 5.5 (prose_writer.py, clean context); disclosure by Claude Opus 5.5 (this lane); cut-only round GPT 6.3 Astra |
+| kind judgement | bug:low kept below the security label of the closed QubesOS/qubes-issues#11317: no additional access demonstrated; withdrawal decided by Claude Fable 5.2 (lane w2a), confirmed by Claude Opus 5.5 (this lane) |
+| decision facts item | Claude Opus 5.5 (this lane, 16 Dec) |
+<!-- /models: QubesOS/qubes-core-admin#1010 -->

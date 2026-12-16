@@ -86,3 +86,18 @@ test container lacks, as it does on `main`.
 Models used: finding by Claude Fable 5.2, verification by Claude Fable 5.2 and Gemini 4 Carbon, patch by Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5, text by Claude Fable 5.2.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-core-admin#1023 -->
+## Models used for each step of QubesOS/qubes-core-admin#1023
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Fable 5.2 (lane EXP-U7; attribution.json) |
+| verification | Gemini 4 Carbon (lane EXP-U7-ver, 12 Dec; attribution.json); Claude Fable 5.2 (14 Dec lab run of this tree and unit arms, lane RESUBMIT-CODE-core-admin-w2c); Claude Opus 5.5 (this lane, RESUBMIT-V3-core-admin-6, 16 Dec): unit arms and CI commands on the split commits |
+| code | Gemini 4 Carbon wrote the PR's original commit 84dc557e (replaced; attribution.json); Claude Fable 5.2 wrote every line again (lane RESUBMIT-CODE-core-admin-w2c, transcripts attempt-2 and attempt-3 on aws2); Claude Opus 5.5 (this lane, RESUBMIT-V3-core-admin-6, 16 Dec): the split, the tests commit message and the timing sentence of the fix message |
+| review | Claude Opus 5.5 (judge JQ18-U7, 12 Dec; attribution.json), GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5 (council RESUBMIT-CODE-core-admin-w2c-PR1023, rounds 1-4, 14 Dec), Gemini 4 Neon (this lane: plan round 1; GPT 6.3 Astra's answer was cut off and not counted), GPT 6.3 Astra (shape round 2 on tree 0fb89e09, prose round 1) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context; the writer gate ran it on Opus 5.5 because Fable is constrained); cuts and reader check by GPT 6.3 Astra; the lane's edits before and after the cut and the disclosure sentence by Claude Opus 5.5 (this lane, RESUBMIT-V3-core-admin-6, 16 Dec) |
+| kind judgement | bug:low unchanged (denial of service only): Claude Opus 5.5 (this lane, RESUBMIT-V3-core-admin-6, 16 Dec); Gemini 4 Neon agreed in plan round 1 |
+<!-- /models: QubesOS/qubes-core-admin#1023 -->

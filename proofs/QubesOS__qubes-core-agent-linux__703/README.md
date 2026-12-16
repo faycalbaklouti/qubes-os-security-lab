@@ -78,3 +78,20 @@ pacing under load are measured in the PR's comments, not here.
 Models used: a Qubes user asked for the feature (QubesOS/qubes-issues#11335); GPT 6.2 Astra wrote the first version of the code on 3 Dec; the models of the revisions of 4-9 Dec are not in our records; Claude Opus 5.5 made the revision of 16 Dec, ran the builds, CI and both live runs, and wrote this page; GPT 6.3 Astra reviewed the code in four rounds and cut the PR text, which Claude Fable 5.1 wrote.
 
 Written with AI assistance: AI models wrote the code, ran the builds and tests, and wrote this page, and no step was done by hand.
+
+<!-- models: QubesOS/qubes-core-agent-linux#703 -->
+## Models used for each step of QubesOS/qubes-core-agent-linux#703
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| request | a Qubes user (QubesOS/qubes-issues#11335) |
+| code first version | GPT 6.2 Astra (3 Dec) |
+| code revisions 4 9 dec | unknown (not in our records) |
+| code revision 16 dec | Claude Opus 5.5 (commit split, test rewrite, two redundant lines removed as the orchestrator decided) |
+| verification | Claude Opus 5.5 (RPM builds, CI on each commit, live runs of 12 and 16 Dec) |
+| review | GPT 6.3 Astra (RV3CAL-703 rounds 1-4) |
+| text | Claude Fable 5.1 (prose_writer, MODEL.txt claude-fable-5-1); cut and reader by GPT 6.3 Astra; disclosure sentence and fact sheet by Claude Opus 5.5 |
+| proof page | Claude Opus 5.5 |
+<!-- /models: QubesOS/qubes-core-agent-linux#703 -->

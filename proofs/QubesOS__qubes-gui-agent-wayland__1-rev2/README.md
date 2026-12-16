@@ -72,3 +72,18 @@ This run didn't test XWayland apps, because the compositor ran with `--xwayland=
 package either, since none exists for R4.3.
 
 Written with AI assistance: an AI model built the three revisions, ran the test on bare-metal Qubes OS and wrote this page from its logs.
+
+<!-- models: QubesOS/qubes-gui-agent-wayland#1 -->
+## Models used for each step of QubesOS/qubes-gui-agent-wayland#1
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (attribution.json, inherited from QubesOS/qubes-issues#11388) |
+| verification | earlier: Claude Opus 5.5 (lane L2-e2e-gui, 12 Dec bare-metal run of the old head); this revision: Claude Opus 5.5 (this lane: container builds of base, fix and revert, and the bare-metal Qubes OS 4.3.2 run) |
+| code | Claude Opus 5.5 (this lane; the patch was written again in this session. The old head 5f471721 was by Gemini 4 Neon and none of its other changes are kept) |
+| review | earlier: Claude Opus 5.5 (judge JQ4-L2b, 12 Dec, attribution.json), this lane's council: GPT 6.3 Astra (round 1 plan critic, round 2 shape critic, round 3 cut and reader on body and title) |
+| text | earlier: Claude Opus 5.5 and Gemini 4 Neon (attribution.json); this rewrite: Claude Opus 5.5 (prose_writer.py draft from FACTS.md; edits before the round and the disclosure sentence by Claude Opus 5.5 in this lane), cuts by GPT 6.3 Astra |
+| kind judgement | unknown for the original tag (attribution.json has no record); kept [bug:low] by Claude Opus 5.5 in this lane |
+<!-- /models: QubesOS/qubes-gui-agent-wayland#1 -->

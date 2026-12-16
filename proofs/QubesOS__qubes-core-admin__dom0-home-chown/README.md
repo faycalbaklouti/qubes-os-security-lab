@@ -137,3 +137,19 @@ changed.
 Models used: patch by Claude Opus 5.5 and Claude Fable 5.2, verification by Claude Fable 5.2, review by GPT 6.3 Astra, Claude Opus 5.5, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Fable 5.2.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-core-admin#1030 -->
+## Models used for each step of QubesOS/qubes-core-admin#1030
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | a user (emanruse, QubesOS/qubes-issues#8867) |
+| code | Claude Opus 5.5 (lane REPLY-8867: the five deleted lines and the test_613 line); Claude Fable 5.2 (lane w2d: integration tests and the fix commit message); Claude Opus 5.5 (this lane: the three-commit split, the removal of the assertion in commit 1, both tests commit messages) |
+| verification | Claude Fable 5.2 (lane w2d: unit arms, CI commands, live run, screenshots); Claude Opus 5.5 (this lane: CI lint and unit modules on each of the three commits) |
+| review | 14 Dec council (lane w2d): GPT 6.3 Astra, Claude Opus 5.5, Gemini 4 Neon, Gemini 4 Carbon (rounds 1-4, shape round 4), 16 Dec council (this lane): GPT 6.3 Astra (plan round 1, shape round 2, cut-only body round 1) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, model claude-opus-5-5); trailer and disclosure by Claude Opus 5.5 (this lane); cut-only round GPT 6.3 Astra |
+| kind judgement | Claude Opus 5.5 (this lane): bug:mid kept (failed backup and changed file owners, no boundary crossed) |
+| decision facts item | Claude Opus 5.5 (this lane, 16 Dec) |
+<!-- /models: QubesOS/qubes-core-admin#1030 -->

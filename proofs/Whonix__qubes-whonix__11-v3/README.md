@@ -63,3 +63,18 @@ The edge-case script runs the real `replace-ips` as root in a Debian 13 containe
 - CodeQL runs only in GitHub Actions.
 
 Written with AI assistance: an AI model rewrote the patch, built the packages, ran every test here and wrote this page, and no step was checked by hand.
+
+<!-- models: Whonix/qubes-whonix#11 -->
+## Models used for each step of Whonix/qubes-whonix#11
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json after DEEP-ATTRIB: found in the 9-12 Dec expansion passes; no lane or judge-queue record ties it to a session) |
+| verification | earlier proof 6231894 (proofs/Whonix__qubes-whonix__11): Gemini 4 Carbon, lane L5b; this revision: Claude Opus 5.5 (anthropic/claude-opus-5-5), lane RESUBMIT-V3-Whonix-qubes-whonix: .deb builds, container edge cases, live Qubes OS 4.3.2 boot arms (master, revert, branch, normal use) |
+| code | Claude Opus 5.5 (anthropic/claude-opus-5-5), lane RESUBMIT-V3-Whonix-qubes-whonix, every changed line written in this lane; replaces the earlier patch b392e8c9 written by Kimi K3.1 Pro |
+| review | earlier review: unknown (judge JQ-L5b, no session record, per RESUBMIT-ATTRIB), council plan round 1, patch rounds 2-3: openai/gpt-6.3-astra, shape round on tree 6efcc31f: openai/gpt-6.3-astra (ship), prose cut and reader round: openai/gpt-6.3-astra (clean) |
+| text | PR body: Claude Opus 5.5 via prose_writer.py (WRITER-OUT model=claude-opus-5-5), cuts by openai/gpt-6.3-astra; Fixes line placement and the disclosure sentence: Claude Opus 5.5 (this lane); commit message and proof README: Claude Opus 5.5 (this lane); earlier body: Gemini 4 Neon (original) and Gemini 4 Carbon / unknown (L5b edit) |
+| kind judgement | Claude Opus 5.5, SEC-KIND-XFAM (14 Dec): keep [bug:low], same as issue #10 |
+<!-- /models: Whonix/qubes-whonix#11 -->

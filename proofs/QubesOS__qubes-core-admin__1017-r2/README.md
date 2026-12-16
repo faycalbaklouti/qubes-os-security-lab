@@ -99,3 +99,19 @@ The unit arms of 14 Dec on the one-commit version are in `raw/unit-arms-14dec.tx
 - `scripts/`: the scripts as they ran.
 
 Written with AI assistance: an AI model ran the tests and wrote this page from their logs.
+
+<!-- models: QubesOS/qubes-core-admin#1017 -->
+## Models used for each step of QubesOS/qubes-core-admin#1017
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json names no session for the finding) |
+| verification | Claude Opus 5.5 (12 Dec live run of the original commit, lane L1-e2e-dom0; attribution.json); Claude Fable 5.2 (14 Dec live run of this tree and unit arms, lane RESUBMIT-CODE-core-admin-w2b); Claude Opus 5.5 (this lane, RESUBMIT-V3-core-admin-6, 16 Dec): unit arms and CI commands on the split commits |
+| code | Gemini 4 Carbon and Claude Opus 5.5 wrote the PR's original commit fc22566c (replaced; attribution.json); Claude Fable 5.2 wrote the fix and the test (lane RESUBMIT-CODE-core-admin-w2b, attempt 2, transcript /srv/lanes/RESUBMIT-CODE-core-admin-w2b/attempt-2/out.jsonl on aws2); Claude Opus 5.5 (this lane, RESUBMIT-V3-core-admin-6, 16 Dec): the split into two commits and the tests commit message |
+| review | unknown (no pre-posting review recorded in attribution.json), GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5 (council RCW2B-1017, rounds 1-3, 14 Dec), GPT 6.3 Astra (this lane: plan round 1, shape round 2 on tree f2dd29ee, prose rounds 1-2) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context; the writer gate ran it on Opus 5.5 because Fable is constrained); cuts and reader check by GPT 6.3 Astra; the lane's edits before and after the cut and the disclosure sentence by Claude Opus 5.5 (this lane, RESUBMIT-V3-core-admin-6, 16 Dec) |
+| kind judgement | sec:low, changed from bug:low: GPT 6.3 Astra (plan round 1) and Claude Opus 5.5 (this lane, RESUBMIT-V3-core-admin-6, 16 Dec), from the 14 Dec live result (D4.1a) |
+| proof readme | Claude Opus 5.5 (this lane, RESUBMIT-V3-core-admin-6, 16 Dec), written from the 14 Dec raw logs and this lane's runs |
+<!-- /models: QubesOS/qubes-core-admin#1017 -->

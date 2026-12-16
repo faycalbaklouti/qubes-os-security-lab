@@ -140,3 +140,18 @@ has Xen, though. The script also lists `/boot/xen-*.config` files as Xen images,
 Models used: diagnosis by Claude Opus 5.5, verification by Claude Fable 5.2 and Claude Opus 5.5, patch by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Opus 5.5.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-antievilmaid#50 -->
+## Models used for each step of QubesOS/qubes-antievilmaid#50
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | ben-grande reported the symptom (QubesOS/qubes-issues#11415); diagnosis (root cause in 19_linux_xen_tboot) by Claude Opus 5.5 (lane BEN-11415-INVESTIGATE, aws2 transcript: 315 assistant messages, all claude-opus-5-5) |
+| verification | Claude Fable 5.2 (BEN-11415-FIX attempt 3: root-cause re-check, duplicate check, order checks; self-report in its SUMMARY.md, transcript on aws4, not readable now), Claude Opus 5.5 (BEN-11415-FIX attempts 4 and 6: RPM builds, end-to-end runs on R4.4 and R4.3, controls; self-report, transcript on aws4, not readable now). The proof ran on tree 448417784ed0, the tree of this revision., Claude Opus 5.5 (this lane: tree identity check, sh -n and both CI shellcheck commands on the final commit) |
+| code | Claude Opus 5.5 (this lane, RESUBMIT-V3-antievilmaid-2, aws2 /srv/lanes/RESUBMIT-V3-antievilmaid-2/out.jsonl, all assistant messages claude-opus-5-5): every changed line written again on a fresh branch from main; the result is the same tree as the posted commit, which BEN-11415-FIX (Claude Opus 5.5 by its own record, transcript unreadable) wrote. Commit message rewritten in this lane. |
+| review | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 (BEN-11415-FIX council rounds 1-8 on the earlier commit), Claude Opus 5.5 (pre-judge of BEN-11415-FIX, verdict 15 Dec), GPT 6.3 Astra (this lane: plan round 1, patch round 2, shape round 3 = ship for tree 448417784ed0), GPT 6.3 Astra (this lane: prose rounds 1-3 on the body, cut and reader) |
+| text | Claude Opus 5.5 (prose_writer.py session, model claude-opus-5-5, then Claude Opus 5.5 edits in this lane before round 1), cuts by GPT 6.3 Astra in prose rounds 1-3; commit message by Claude Opus 5.5 in this lane; proof README by Claude Opus 5.5 (BEN-11415-FIX) |
+| kind judgement | Claude Opus 5.5 (BEN-11415-FIX proposal [bug:low]; pre-judge verdict 15 Dec 'bug:low, agrees'); unchanged in this lane |
+<!-- /models: QubesOS/qubes-antievilmaid#50 -->

@@ -75,3 +75,18 @@ Qubes OS 4.3.2 on real hardware, dom0 kernel 6.18.66-2.qubes.fc41, Xen 4.19.6. I
 - `build/`: this page's build, section and stub-test logs. `build-w2b/`: the build checks that came with the tested RPMs.
 
 Written with AI assistance: the AI ran the test, the builds and the comparisons, looked at the screenshots and wrote this page, and no step was checked by hand.
+
+<!-- models: QubesOS/qubes-gui-daemon#199 -->
+## Models used for each step of QubesOS/qubes-gui-daemon#199
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/DEEP-ATTRIB: found in the 9-12 Dec expansion passes; no session identified) |
+| verification | Claude Opus 5.5: hardware run of 15 Dec by lane RESUBMIT-CODE-gui-daemon-w2b (reused; its transcript ran on lanes4 and is not readable), and in this lane (RESUBMIT-V3-gui-daemon-3): builds, RPM code-section comparison proving that run executed this commit's code, the out-of-tree stub test. First version: lane L2-e2e-gui, Claude Opus 5.5 (12 Dec) |
+| code | Claude Opus 5.5 (original commit 5d74d55e, session ses_d9bde008affensCqD4iPDaDY5I; this revision written again in lane RESUBMIT-V3-gui-daemon-3, transcript /srv/lanes/RESUBMIT-V3-gui-daemon-3/out.jsonl on aws2) |
+| review | 12 Dec body edit: judge JQ3-L2a, Claude Opus 5.5, 15 Dec council of lane w2b: GPT 6.3 Astra, Gemini 4 Neon (superseded), 16 Dec council of this lane: GPT 6.3 Astra (plan round 1, patch round 2, shape round 3 'ship' on tree 245befb5, cut-only prose round 1) |
+| text | Claude Opus 5.5 (prose_writer.py, clean context, model=claude-opus-5-5); disclosure sentence by Claude Opus 5.5 (this lane); cut-only round GPT 6.3 Astra |
+| kind judgement | bug:low kept by Claude Opus 5.5 (this lane); GPT 6.3 Astra agreed in plan round 1 and patch round 2 (no security boundary violation demonstrated) |
+<!-- /models: QubesOS/qubes-gui-daemon#199 -->

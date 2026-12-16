@@ -54,3 +54,19 @@ has full-screen captures of both rendered pages from 12 Dec, built with Sphinx 7
 - `raw/readthedocs-build-36592482.txt`: the Read the Docs build log of the PR head.
 
 Written with AI assistance: an AI model ran the builds and wrote this page from their logs.
+
+<!-- models: QubesOS/qubes-core-admin#1018 -->
+## Models used for each step of QubesOS/qubes-core-admin#1018
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json names no session for the finding) |
+| verification | Claude Opus 5.5 (12 Dec docs build with screenshots, lane L1-e2e-dom0; attribution.json); Claude Fable 5.2 (14 Dec Sphinx and docutils three-arm builds, lane RESUBMIT-CODE-core-admin-w2b); Claude Opus 5.5 (this lane, RESUBMIT-V3-core-admin-6, 16 Dec): CI lint and the release4.3 suite on the commit |
+| code | Claude Opus 5.5 (12 Dec, session ses_d9702bdb3ffetMYTGO5bo10aRF; attribution.json); kept unchanged by Claude Fable 5.2 (14 Dec) and by this lane |
+| review | Claude Opus 5.5 (judge JQ2-L1, 12 Dec; attribution.json), GPT 6.3 Astra, Claude Opus 5.5 and Gemini 4 Carbon (shape round RCW2B-1018, 14 Dec), GPT 6.3 Astra (this lane: plan round 1, shape round 2 on tree 26666fb7, prose round 1) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context; the writer gate ran it on Opus 5.5 because Fable is constrained); cuts and reader check by GPT 6.3 Astra; the lane's edits before and after the cut and the disclosure sentence by Claude Opus 5.5 (this lane, RESUBMIT-V3-core-admin-6, 16 Dec) |
+| kind judgement | bug:low unchanged (docs only): Claude Opus 5.5 (this lane, RESUBMIT-V3-core-admin-6, 16 Dec), GPT 6.3 Astra agreed in plan round 1 |
+| proof readme | Claude Opus 5.5 (this lane, RESUBMIT-V3-core-admin-6, 16 Dec), written from the 14 Dec Sphinx, docutils and Read the Docs logs |
+<!-- /models: QubesOS/qubes-core-admin#1018 -->

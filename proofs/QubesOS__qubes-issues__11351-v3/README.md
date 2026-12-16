@@ -43,3 +43,20 @@ An earlier run used the installed `qubes-gui-daemon` 4.3.18-1 and the official 4
 Models used: finding by Gemini 4 Carbon; first verification, including trace 42, by Claude Fable 5.2 and Gemini 4 Carbon; bare-metal runs of 14 Dec by Claude Fable 5.2 and Claude Opus 5.5; review of the first issue text by Claude Opus 5.5; earlier issue texts by Claude Opus 5.5 and Claude Fable 5.2; issue text of 16 Dec by Claude Opus 5.5; cuts and reader test of that text and its title by GPT 6.3 Astra; this page by Claude Opus 5.5. The steps up to the earlier issue texts come from our attribution record of the lane transcripts.
 
 Written with AI assistance: the AI ran the tests, wrote this page and checked each quoted line against the linked logs, and no person re-ran the tests by hand.
+
+<!-- models: QubesOS/qubes-issues#11351 -->
+## Models used for each step of QubesOS/qubes-issues#11351
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon |
+| verification | Claude Fable 5.2 and Gemini 4 Carbon (first run, trace 42); Claude Fable 5.2 and Claude Opus 5.5 (14 Dec bare-metal runs) |
+| review | Claude Opus 5.5 (first issue text) |
+| earlier text | Claude Opus 5.5 and Claude Fable 5.2 |
+| text | Claude Opus 5.5 (prose_writer.py, writer gate; Fable 5.2 access constrained), required-fact restorations and the 16 Dec hold fixes by Claude Opus 5.5 |
+| plan critique | none (no plan-kind round; see notes) |
+| cuts | GPT 6.3 Astra (cut and reader, rounds 1 to 3) |
+| proof page | Claude Opus 5.5 |
+<!-- /models: QubesOS/qubes-issues#11351 -->

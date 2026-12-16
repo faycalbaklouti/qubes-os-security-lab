@@ -33,3 +33,17 @@ The tags `guivm-dom0` and `audiovm-dom0` are the extra ones.
 - `run.log`: the commands and their output.
 
 Written with AI assistance: an AI model ran the steps and wrote this page, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-issues#11371 -->
+## Models used for each step of QubesOS/qubes-issues#11371
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution) |
+| verification | Claude Opus 5.5 (attribution; the 16 Dec run of the steps on stock R4.3.2, qubes-core-dom0 4.3.53, by this lane) |
+| review | earlier: unknown (attribution); this text: GPT 6.3 Astra (council rounds 1 to 4) |
+| text | Claude Opus 5.5 (clean-context writer, prose_writer.py; writer.log model=claude-opus-5-5), cut-only edits by GPT 6.3 Astra (council rounds 2 to 4), fact sheet, plan and restorations by Claude Opus 5.5 (this lane); the earlier body it replaces was written by Claude Opus 5.5 and Gemini 4 Neon (attribution) |
+| kind judgement | unchanged [bug:mid]; no kind-judge record (unknown in attribution) |
+<!-- /models: QubesOS/qubes-issues#11371 -->

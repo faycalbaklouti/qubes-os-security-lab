@@ -75,3 +75,19 @@ On the branch, each failure case exits non-zero and shows the failure notificati
 `ss-run.sh` is the driver, run as root. `shot.sh` runs as the dom0 user and takes the screenshots the way the README's shortcuts do. `out/` has every whole-screen capture, received file and stderr. The logs, the stub run and the package lists are next to them. `patch/0001-Don-t-send-the-screenshot-if-stripping-fails.patch` is the final commit, and it applies with `git am`.
 
 Written with AI assistance: AI wrote the change, the test scripts and this page and ran the tests, and nothing was checked by hand.
+
+<!-- models: nil0x42/qubes-screenshooter#4 -->
+## Models used for each step of nil0x42/qubes-screenshooter#4
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json after DEEP-ATTRIB: no lane or judge-queue record names the finder) |
+| verification | Claude Fable 5.2 and Gemini 4 Carbon (earlier: tracker advisory 56 review field, per attribution.json); Claude Opus 5.5 (this lane, 16 Dec: live run of stock, patched and reverted scripts in three dom0 states on bare-metal Qubes OS 4.3.2, and the stub run) |
+| code | Claude Opus 5.5 (this lane, 16 Dec: every changed line written again on 8ac06ad, because DEEP-ATTRIB records the author of 4f7b115 as unknown; transcript /srv/lanes/RESUBMIT-V3-nil0x42-qubes-screenshooter/out.jsonl on aws2) |
+| tests | none added: the repository has no tests and no CI |
+| review | earlier pre-posting review: unknown (attribution.json), GPT 6.3 Astra: plan round 1, 16 Dec (blocking, 5 points answered), GPT 6.3 Astra: patch round 2, 16 Dec (1 blocking point, commit message fixed), GPT 6.3 Astra: shape round 3, 16 Dec, VERDICT ship, tree ad49022d, GPT 6.3 Astra: prose round 1 of the body, 16 Dec (cuts and reader, clean) |
+| text | Claude Opus 5.5 (prose_writer.py, clean context; then this lane's three factual fixes before the round), cut-only edits by GPT 6.3 Astra, one deleted sentence and the disclosure sentence by Claude Opus 5.5 (this lane) |
+| kind judgement | Claude Opus 5.5 (K1a-sub, 12 Dec, opened the PR as [bug:low]); Claude Opus 5.5 (this lane, DECISION.md: kept, no attacker and no isolation boundary) |
+<!-- /models: nil0x42/qubes-screenshooter#4 -->

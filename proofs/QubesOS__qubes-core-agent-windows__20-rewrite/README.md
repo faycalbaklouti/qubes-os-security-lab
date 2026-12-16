@@ -84,3 +84,20 @@ Every step was done by AI models, and nothing was checked by hand. The PR's firs
 </details>
 
 Written with AI assistance: AI models found the bug, wrote the patch and this page, and ran the build and the tests on Qubes OS 4.3.2, with no manual check.
+
+<!-- models: QubesOS/qubes-core-agent-windows#20 -->
+## Models used for each step of QubesOS/qubes-core-agent-windows#20
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | not recorded (AI audit of qubes-issues#11363) |
+| replaced first commit | Gemini 4 Carbon (5c563688, the posted head, with a tool co-author trailer) |
+| patch | Claude Opus 5.5: first by lane RESUBMIT-CODE-core-agent-windows on 15 Dec (its council records name anthropic/claude-opus-5-5; no readable transcript), written again by this lane on 16 Dec 06:23 UTC (aws2 session, PI_MODEL=claude-opus-5-5, edit tool on main), commit ab69bc76, same tree 8e31a0db |
+| commit message | Claude Opus 5.5 (this lane, 16 Dec) |
+| build and live tests | Claude Opus 5.5 (lane RESUBMIT-CODE-core-agent-windows, 15 Dec, as its records state; raw logs and binary hashes on the proof page) |
+| review | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon (COUNCIL/RESUBMIT-CODE-core-agent-windows-20 rounds 1-4); last review, shape on tree 8e31a0db: GPT 6.3 Astra, ship (COUNCIL/RESUBMIT-V3-core-agent-windows-PR-20/round-1) |
+| text | Claude Opus 5.5 (prose_writer.py fourth draft, claude-opus-5-5); cut-only round and reader test: GPT 6.3 Astra (body round 2 clean) |
+| decision facts push proof readme | Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-core-agent-windows#20 -->

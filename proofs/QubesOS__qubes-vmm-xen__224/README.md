@@ -51,3 +51,19 @@ No Qubes OS release runs Xen 4.22 yet, so the `main` package was built but not i
 These copies use short names for the qube and the test directory.
 
 Written with AI assistance: AI models found the bug, wrote the patch and this page, and ran the builds and dom0 tests, and no person checked a step by hand.
+
+<!-- models: QubesOS/qubes-vmm-xen#224 -->
+## Models used for each step of QubesOS/qubes-vmm-xen#224
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json after DEEP-ATTRIB: opened 7 Dec before session records exist; the earliest write-up is a Gemini review session, not the finder) |
+| verification | Claude Opus 5.5 (L3-e2e-ipc, 12 Dec: the first version); Claude Opus 5.5 (this lane, 16 Dec: container builds of 4.19.6-7 patched and stock and of main 4.22.0, three arms plus a reverted rerun in a Qubes OS 4.3.2 dom0, munmap logging; transcript /srv/lanes/RESUBMIT-V3-vmm-xen/out.jsonl on aws2) |
+| code | Claude Opus 5.5 (this lane, 16 Dec: patch 0630, its upstream-style message, the spec line and the commit message written again; writer gate pick while Fable 5.2 access is constrained; transcript /srv/lanes/RESUBMIT-V3-vmm-xen/out.jsonl on aws2). The PR's first version was by Claude Opus 5.5 (session 'PR for qrexec performance report', 7 Dec); nothing of it is reused verbatim except the PR's two server-side ideas |
+| tests | none added: the repository has no unit tests; verified by building and installing the package |
+| review | unknown: pre-posting review of the first version (attribution.json), GPT 6.3 Astra: plan round 1, 16 Dec (blocking, 4 points answered; option A replaced by B), GPT 6.3 Astra: patch round 2, 16 Dec (blocking, 3 points answered; guard order fixed), GPT 6.3 Astra: shape round 3, 16 Dec, VERDICT ship, tree d2559619, GPT 6.3 Astra: prose round (cut and reader), 16 Dec, clean |
+| text | Claude Opus 5.5 (prose_writer.py, clean context, MODEL.txt claude-opus-5-5), cut-only edits by GPT 6.3 Astra, one run-count correction before the cut and the disclosure sentence by Claude Opus 5.5 (this lane) |
+| kind judgement | Claude Opus 5.5 (this lane, 16 Dec: [bug:mid] kept; crash of the calling dom0 process, no security impact shown; the council critic GPT 6.3 Astra agreed with bug in rounds 1 and 2) |
+<!-- /models: QubesOS/qubes-vmm-xen#224 -->

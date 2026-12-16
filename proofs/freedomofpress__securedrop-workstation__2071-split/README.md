@@ -34,3 +34,18 @@ The fix commit adds no tests, so its count matches `main`. The tests commit adds
 The end-to-end run on bare-metal Qubes OS 4.3.2 is on [the proof page of 15 Dec](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/freedomofpress__securedrop-workstation__2071-revision/README.md). That page compares `main` with this tree. It has the full logs, terminal recordings, scripts and full-screen captures. That run installed a `securedrop-submission-key` with sha256 `1879d27e5bca...`. The script in this branch has the same hash.
 
 Written with AI assistance: Claude Opus 5.5 split the commits, ran the checks of each commit in the container and wrote this page; the tree hashes and test counts above come from the logs in this folder.
+
+<!-- models: freedomofpress/securedrop-workstation#2071 -->
+## Models used for each step of freedomofpress/securedrop-workstation#2071
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB: no lane or judge-queue record ties the finding to a session) |
+| verification | Claude Opus 5.5 (12 Dec live proof, lane L8-e2e-build-boot; 15 Dec bare-metal run and three-arm unit tests, lane REV-2071-DEEPLOW; 16 Dec per-commit make lint and make test-local, this lane) |
+| code | Claude Opus 5.5 (original patch: session 'Opus adversarial verify p6b Qubes+SDW'; revision, tests and fix commit message: lane REV-2071-DEEPLOW, transcript /srv/lanes/REV-2071-DEEPLOW/out.jsonl, all assistant messages Claude Opus 5.5; the strict ASCII decode and the two errors follow deeplow's review sketch; commit split and tests commit message: this lane, Claude Opus 5.5) |
+| review | original head: Claude Fable 5.2 (C1-review-fable), Gemini 4 Carbon (C2-review-carbon), 15 Dec revision: GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon (REV-2071-DEEPLOW council rounds 1-4), this rework: GPT 6.3 Astra (plan round 1, shape round 2 ship on tree a5cf1f56, prose round 1 cuts and reader) |
+| text | this rework: drafted by Claude Opus 5.5 (prose_writer.py), pre-council fixes by Claude Opus 5.5, cuts by GPT 6.3 Astra; earlier bodies: Gemini 4 Neon (first body), Gemini 4 Carbon (12 Dec edit, lane L8), Claude Opus 5.5 (15 Dec revision) |
+| kind judgement | unknown for the original tag; kept bug:low by this lane (Claude Opus 5.5): no attacker crosses a boundary, the wrong folder is inside the user's own vault and holds only the public key |
+<!-- /models: freedomofpress/securedrop-workstation#2071 -->
