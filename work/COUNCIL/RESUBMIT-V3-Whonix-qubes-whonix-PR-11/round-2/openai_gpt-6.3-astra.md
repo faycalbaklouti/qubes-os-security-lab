@@ -1,0 +1,20 @@
+BLOCKING:
+- The supplied evidence covers only the patched harness. | `head-lint-build-harness.log:8-24` records matching base and reverted package hashes and ten passing checks on the patched script. It does not show the failing baseline, the reverted test results, or the installed service running at boot. C4.2 and C4.4 require those observations. | Supply the corresponding baseline, reverted and live Whonix-Workstation results, including a normal configuration update. Link existing proof if those runs already exist.
+- The commit overstates when a target is rewritten (T7). | “and root then rewrote that file” omits the condition at `final.patch:88`: the script writes only when the replacement changes the text. `SECURITY-WRITING.md` §4 requires the limits of an effect to be as precise as the effect itself. | Replace with “Root rewrites the target if its contents match an IP replacement.”
+
+NON-BLOCKING:
+- Keep one opener for both calls in `replace_ip()` rather than duplicating the checks. The standard library, existing text handling and existing error path suffice. This follows C1.4 and C3.7 and the [reuse precedent in PRS.md §4](https://github.com/QubesOS/openqa-tests-qubesos/pull/3). | Retain the shared helper, descriptor cleanup and existing read and write modes.
+- Checking the opened descriptor before truncation costs more code than checking the pathname first. The shorter alternative would not establish which file gets truncated. | Retain the regular-file and ownership checks, deferred truncation, nonblocking open and refusal to create missing home files. Record this reason for exceeding the C3.1 review threshold.
+- Rejecting final symlinks while allowing symlinked parent directories preserves some existing configurations. The harness explicitly covers both outcomes. | Keep that distinction clear in the commit message. Avoid implying that the opener rejects every symlink in a path.
+- The non-home branch preserves ordinary opening flags and creation permissions, but the supplied harness does not show a corresponding regression check. | Include a normal non-home configuration update in the regression evidence.
+- The opener checks both reads and writes, but the listed refusal tests do not establish that the write-side check ran independently. | Include a regression result exercising refusal at the write step. Keep tests separate from the fix commit under C4.7.
+- “replace-ips rewrites IP addresses in two chat client config files under /home/user” (T1, S10) leads with normal behavior and stacks nouns. | Use “An unprivileged user can redirect a root process through a symlink in either chat client's configuration at boot.”
+- “It runs as root at boot on Whonix-Workstation and opened these files with plain open()” (S4) mixes present and past behavior. | Use “On Whonix-Workstation, replace-ips runs as root and follows these links at boot.”
+- “A FIFO in its place blocked qubes-whonix-postinit.service at boot” (S4, W7) has an ambiguous antecedent. | Use “A FIFO in place of either configuration file blocks qubes-whonix-postinit.service.”
+- “a regular file owned by the owner of that home directory” (T3) repeats the ownership relation awkwardly. | Use “a regular file with the same owner as the home directory.”
+- The imperative subject names only one part of the fix. The explanation and final `Fixes #10` belong in the commit; verification folds and disclosure belong in the PR under D2.8. The mechanical commit check passed with no failures or warnings. | Consider “replace-ips: check home files before rewriting them”. Keep the issue reference last, as in [PRS.md §3](https://github.com/QubesOS/qubes-core-admin/pull/883).
+- The supplied norms describe QubesOS repositories, not Whonix/qubes-whonix. No linked Whonix maintainer preference was established. | Treat the linked Qubes examples as comparable practice, not Whonix requirements.
+
+CHOICE: Keep the shared descriptor-based opener. It preserves ordinary configuration updates and avoids duplicating ownership checks. The missing verification belongs in the proof record, not in a larger production patch.
+
+VERDICT: blocks submission

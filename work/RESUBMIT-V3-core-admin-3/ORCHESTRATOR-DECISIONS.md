@@ -1,0 +1,1 @@
+- RESUBMIT-V3-core-admin-3-PR-1006 (2026-12-16T05:53Z): implement the planned and reviewed rewrite of QubesOS/qubes-core-admin#1006 in this lane, with tests in their own commits sized to pass style-check's test-ratio check, the KSM-free bare-metal run on a quiet host, the shape round, and the prose round under the -body item.

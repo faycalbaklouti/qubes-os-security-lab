@@ -46,7 +46,7 @@ Two commits that replace the PR's single commit `76afb78` (written by Gemini 4 N
    git push --force-with-lease=fix/single-file-tar-extraction:76afb7860b98b67553ed4c795ea07cd170785c23 origin HEAD:fix/single-file-tar-extraction
    ```
 
-5. Publish `proof-for-publish/arkenoi__qubes-dispvm-fetch__2-r2/` from the lane dir and put the permalink of its README where `body.md` says PROOF_URL.
+5. Publish `proof-for-publish/arkenoi__qubes-dispvm-fetch__2-r2/` from the lane dir and put the permalink of its README where `body.md` says https://github.com/faycalbaklouti/qubes-os-security-lab/blob/bc1cc28e08ba063e37e7fabe2da09b4925911db7/proofs/arkenoi__qubes-dispvm-fetch__2-r2/README.md.
 6. Set the title from title.txt and replace the PR body with `body.md` (written again from FACTS.md, not edited on top of the old body). No reply is owed: nobody has commented on the PR or the issue.
 7. The queued issue rework `RESUBMIT-V3-ISSUES-other-2-qubes-dispvm-fetch-1` links the first proof page and quotes head `76afb78`; its lines stay true for that head, and the rejection message is unchanged. Consider pointing it at the new proof page when both are applied (PR-2/TRACKER-NOTES.md, note 3).
 

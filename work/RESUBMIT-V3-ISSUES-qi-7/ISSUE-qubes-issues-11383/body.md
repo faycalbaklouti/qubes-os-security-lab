@@ -57,7 +57,7 @@ Workaround: run `tar -tif <backup>` and check for each qube's `private.img.*.enc
 
 Fix: https://github.com/QubesOS/qubes-core-admin-client/pull/545 checks that all expected volumes were seen during format-4 verify-only.
 
-Full log: [Qubes OS 4.3.2 test run, 14 Dec 2026](PROOF_URL).
+Full log: [Qubes OS 4.3.2 test run, 14 Dec 2026](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d6d22f02cf10a8aab9da89e8ee01d9f491c386f2/proofs/QubesOS__qubes-issues__11383-steps-20261214/README.md).
 
 <details><summary>Decisive lines of the 14 Dec run (tar listings shortened to the qube's files)</summary>
 

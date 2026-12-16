@@ -1,0 +1,5 @@
+# Tracker note: vm-memory `# Safety` docs don't describe lazy Xen mappings
+
+Not submitted (non-security, documentation only, not ours to decide). Found in council round 2 of RESUBMIT-V3-rust-vmm-PR-1.
+
+`VolatileSlice::with_bitmap`, `VolatileRef::with_bitmap` and `VolatileArrayRef::with_bitmap` in `vm-memory/src/volatile_memory.rs` say the caller must guarantee that `addr` points to valid memory for the object's lifetime. With the `xen` feature, `MmapRegion::get_slice` for a `GRANT | NO_ADVANCE_MAP` region passes null plus an offset together with `mmap: Some(..)`, and the memory is only valid inside a `PtrGuard`. The contract would read correctly as: "If `mmap` is `None`, `addr` points to memory valid for the lifetime; if `mmap` is `Some`, `addr` is an offset into that lazy mapping and is dereferenced only through a `PtrGuard`." This is the same on QubesOS/rust-vmm `os-handle` (f811a5d0) and upstream rust-vmm `main` (e7976dd9). It belongs upstream with rust-vmm/rust-vmm#221 if a maintainer wants it.

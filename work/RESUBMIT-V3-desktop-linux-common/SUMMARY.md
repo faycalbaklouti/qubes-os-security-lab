@@ -1,31 +1,49 @@
-# RESUBMIT-V3-desktop-linux-common: summary
+# RESUBMIT-V3-desktop-linux-common: summary (rewrite after the pre-judge hold, 16 Dec)
 
-Lane model: anthropic/claude-opus-5-5 (PI_MODEL=claude-opus-5-5; Fable 5.2 access is constrained, and the writer gate started this lane on Opus 5.5).
-skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council 2026-12-16T02:33Z.
-guide read: qubes-desktop-linux-common 2026-12-16T02:33Z. No context compaction happened in this lane.
+Lane model: anthropic/claude-opus-5-5 (PI_MODEL=claude-opus-5-5; Fable 5.2 access is constrained). Session of 16 Dec from
+04:49 UTC, transcript /srv/lanes/RESUBMIT-V3-desktop-linux-common/out.jsonl on aws2.
+skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council
+2026-12-16T04:50Z. guide read: qubes-desktop-linux-common 2026-12-16T04:50Z. No context compaction in this session.
 
 | PR | keep or rewrite | commits | diff vs main, before -> after | tests | proof | queue item |
 |---|---|---|---|---|---|---|
-| [#83](https://github.com/QubesOS/qubes-desktop-linux-common/pull/83) `[perf:mid]` | rewrite (`pr-revision`) | 1 -> 2: fix 41cf98f6 (tree 3718339e), then test 1eccab29 (tree cb8f6bb3) | 2 files, +114 -6 (19 non-test lines) -> 2 files, +21 (3 non-test lines) | repo CI job: main 22 OK; fix commit 22 OK; both 23 OK; fix reverted FAILED (new test); pylint 10.00/10 each | proof-for-publish/QubesOS__qubes-desktop-linux-common__83-revision (bare-metal e2e of 15 Dec reused, plus this lane's CI logs) | JUDGE-QUEUE/items/RESUBMIT-V3-desktop-linux-common-PR-83.json |
+| [#83](https://github.com/QubesOS/qubes-desktop-linux-common/pull/83) `[perf:mid]` | rewrite (`pr-revision`), all lines written again in this session | 1 -> 2: fix 37488048 (tree 3718339e), then test c562cfca (tree 7a92541d) | PR head 2 files +114 -6 -> 2 files +18 (3 non-test lines); held branch was +21 | CI job per commit: main 22 OK; fix 22 OK; both 23 OK; fix reverted FAILED; 3 broken variants of the check FAILED; pylint 10.00/10 each | proof-for-publish/QubesOS__qubes-desktop-linux-common__83-revision (new bare-metal run on tree 7a92541d, CI and build logs) | JUDGE-QUEUE/items/RESUBMIT-V3-desktop-linux-common-PR-83.json (updated in place 05:43Z) |
 
 ## PR #83
 
-- State read on 16 Dec: open, head 9428ee94, base main 992d022c (unchanged), no review or human comment. So no reply is owed and there's no reply_file.
-- Duplicate check: docs/submissions.md lists #83 as ours; there's no other open PR or queue item for this change. The 15 Dec rework (RESUBMIT-CODE-desktop-linux-common-w2) was never queued.
-- Decision (PR-83/DECISION.md): one early return in `update_appmenus()`, which owns the "ask the GUI qube" decision, instead of a helper plus five guarded handlers. One test sits in `TC_00_Appmenus` with `TestVM`. The fix and the test are separate commits.
-- Reuse: w2's code was not reused, because its transcript is missing. This lane wrote it again and got the same code. w2's bare-metal run 2 (perf3bm, KSM off, main / revision / main again plus the normal-use checks) tested tree 5b0d4294. The shipped tree differs from it only in the test assertion `assert_awaited_once_with`, and the runtime file is byte-identical, so that run was reused and not redone.
-- Council: plan rounds 1-2 of 15 Dec (COUNCIL/RESUBMIT-CODE-dlc-w2-83, round 2 clean) cover the same plan. This lane's rounds: 1 patch clean (5 non-blocking points applied: commit wording, assertion), 2 shape `ship` on tree cb8f6bb3 (TREE recorded), 3 prose clean. After the shape round only commit 1's message changed (a false clause dropped), and the trees stayed the same.
-- Body: prose_writer.py (claude-opus-5-5, second try with `--thinking medium`; the first timed out after 1800 s with no text), then the cut from round 3. I restored two facts that the cut removed and added the disclosure sentence. No `Fixes`/`Related` line, because there's no issue.
-- `git merge-tree` with #81: clean, while the old head conflicted. With release4.3: clean (not built or tested there).
+- Hold answered: round 2 of the 15 Dec plan council now has RESPONSES.md (COUNCIL/RESUBMIT-CODE-dlc-w2-83/round-2),
+  with every point of GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon answered.
+- Code written again in this session on a fresh branch from main 992d022c. The fix is the same 3 lines (same tree
+  3718339e). The test changed to answer the round-2 points. It stops the GUI qube stand-in and checks the
+  `menu-update-pending-for` queue for a disposable with auto_cleanup, a named disposable and an app qube without
+  `auto_cleanup`. Variants without the klass check, without the auto_cleanup check, or with the check moved below the
+  queueing all fail it now. It keeps a private event loop, because the module also runs in core-admin's test process.
+- State: PR open, head 9428ee94 (unchanged), base main 992d022c, no review or human comment, so there's no reply_file.
+  git merge-tree with #81 and release4.3 is clean.
+- Council v4 (COUNCIL/RESUBMIT-V3-desktop-linux-common-PR-83-v4): round 1 patch clean (5 non-blocking points
+  answered, commit messages changed, trees unchanged), round 2 shape `ship` on tree 7a92541d (TREE recorded, no
+  edit afterwards), round 3 prose cut-only clean.
+- End to end: the tree changed, so I ran it again. The swap lock on perf3bm was held by lane U45A2's hold loop
+  (6 h), so the run went to perf2bm (bare metal, Qubes OS 4.3.2, KSM off), 05:04-05:33 UTC, arms main / revision /
+  main again. A disposable with auto_cleanup went from 2 updates to 0, a preloaded one from 2 to 0, and the named
+  disposable and normal-use checks stayed the same. The signed 4.3.1 packages were restored, `rpm -V` clean, 0 test
+  qubes left. Two qubesd error kinds also occur on main and are recorded on the proof page: a `FileExistsError` race
+  in qvm-appmenus `appicons_create()` (new tracker note PR-83/TRACKER-NOTE-appicons-makedirs-race.md) and failed
+  preload startup checks on that host.
+- Body: a fact changed (timing, 4 runs per arm, too few to show a difference), so prose_writer.py wrote it again
+  (claude-opus-5-5), then one cut-only round (GPT 6.3 Astra). After the cut I fixed two whitespace slips and restored
+  one fact (the writer's "too small to measure" said more than the data). The disclosure sentence is unchanged and
+  still true. No Fixes/Related line, because there's no issue.
+- Old records of the held version are in PR-83/prev-rv3/ (body, FACTS, DECISION, push.md, queue item, proof).
 
 ## style-check
 
 | text | result | WARN answered |
 |---|---|---|
-| branch (`--kind shape`) | 0 FAIL, 0 WARN, tree cb8f6bb3 | - |
+| branch (`--kind shape`) | 0 FAIL, 0 WARN, tree 7a92541d | - |
 | commit 1, commit 2 (`--kind commit-msg`) | 0 FAIL, 0 WARN each | - |
-| body.md (`--kind pr-body`) | 0 FAIL, 2 WARN | W11 on the `default-menu-items` sentence: the option and feature names are what a maintainer greps for, and there's no shorter plain-word form. S6 on the disclosure sentence: its form is fixed by the user's rule, and splitting it would break the one-sentence format. |
-| proof README (`--kind issue`) | 0 FAIL, 5 WARN | `models-line`: the per-step model list is required on the proof page, and this is the proof page. W11 x3: CI commands, package names and the test file are what readers need to reproduce. S6 on the model line: each step is its own sentence, and the line is long only because it lists every step. |
+| body.md (`--kind pr-body`) | 0 FAIL, 3 WARN | T1 on the cut's lead ("Before starting a disposable with auto_cleanup, ..."): the condition says which disposables are meant, and reordering it would be a rewrite that a cut-only round doesn't allow. W11 on the `default-menu-items` sentence: a maintainer greps for those option and feature names, and there's no shorter plain-word form. S6 on the disclosure sentence: the user's rule fixes its one-sentence form. |
+| proof README (`--kind issue`) | 0 FAIL, 8 WARN | `models-line` x1 and S6 x2 on the model list: the per-step model list is required, and this is the proof page. `lead`: it names qubesd, the component, in plain words. W11 x4: the CI commands, image, build script, package names and exception are what readers need to reproduce and grep the logs. |
 | proof folder file names | `git check-ignore`: only the `!proofs/**/*.log` allow rule matches, nothing ignored | - |
 
 ## Models
@@ -33,15 +51,16 @@ guide read: qubes-desktop-linux-common 2026-12-16T02:33Z. No context compaction 
 | step | model |
 |---|---|
 | finding and first version of #83 (8-10 Dec) | an earlier lane, not in this lane's records |
-| end-to-end runs (15 Dec, perf3bm) | Claude Opus 5.5 per w2 NOTES.md (transcript not found) |
-| plan critique (15 Dec) | GPT 6.3 Astra; Gemini 4 Neon and Gemini 4 Carbon (round 2) |
-| code, tests, commit messages, CI runs, DECISION/PLAN/FACTS, proof README | Claude Opus 5.5 (this lane) |
-| patch, shape and prose critique | GPT 6.3 Astra |
-| PR body draft | claude-opus-5-5 (prose_writer.py, MODEL.txt) |
-| cut | GPT 6.3 Astra; facts restored by Claude Opus 5.5 |
+| plan critique (15 Dec) | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon |
+| answers to plan round 2, code, tests, commit messages, RPM builds, CI runs, end-to-end run, DECISION/FACTS/proof README, tracker note | Claude Opus 5.5 (this lane) |
+| patch and shape critique | GPT 6.3 Astra |
+| PR body draft | claude-opus-5-5 (prose_writer.py) |
+| cut | GPT 6.3 Astra; whitespace and one fact restored by Claude Opus 5.5 |
 
 ## Notes
 
-- No VMs or qubes started by this lane; no GitHub, mail or Matrix action.
-- Tracker note already exists for the shadowed `property-set:provides_network` handler (w2 TRACKER-NOTE-provides-network-handler.md).
-- The comment-checker hook flagged comments in `e2e/scripts/lib.sh` of the proof folder. These are w2's original comments in a published script, copied verbatim, so I kept them.
+- No GitHub, mail or Matrix action. I started no subagents (only council.py and prose_writer.py).
+- VMs: perf2bm throwaway qubes e2e-rv3dlc-red, -dvm, -dvm2, -nd, -tpl and their disposables were all removed (the run
+  log shows 0 left), and the SWAP.log START/END lines are written. Nothing was started on perf3bm (the queued run
+  was stopped before it took the lock).
+- The comment in proof build/build.sh stays: it tells a reader of the published script what its inputs are.

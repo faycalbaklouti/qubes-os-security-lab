@@ -1,0 +1,44 @@
+     1	## Run the privileged generator on the captured payload and, only if it accepts,
+     2	## atomically install the torrc. PURE + strict-mode free so a test can source and
+     3	## call it rootless; fails CLOSED (returns non-zero, leaves the live torrc
+     4	## untouched) on an empty payload, a generator rejection, or unsafe Unicode.
+     5	tcp_generate_and_install_torrc() {
+     6	  local payload_file="$1"
+     7	  local torrc_file="$2"
+     8	  local generator="${3:-/usr/libexec/tor-control-panel/tcp-generate-torrc}"
+     9	  local torrc_temp="${torrc_file}.tcp-tmp"
+    10	
+    11	  if ! [ -s "${payload_file}" ]; then
+    12	    printf '%s\n' "$0: ERROR: No Tor configuration provided by client!" >&2
+    13	    return 1
+    14	  fi
+    15	
+    16	  ## The privileged generator validates the payload and BUILDS the torrc; the
+    17	  ## client never sends torrc text, so no client-chosen directive (above all no
+    18	  ## ClientTransportPlugin exec path) can be installed. A rejection returns
+    19	  ## before the live torrc is touched.
+    20	  if ! "${generator}" < "${payload_file}" > "${torrc_temp}"; then
+    21	    printf '%s\n' "$0: ERROR: Tor configuration rejected by generator!" >&2
+    22	    return 1
+    23	  fi
+    24	
+    25	  ## Belt and suspenders: the generated torrc must not carry malicious Unicode.
+    26	  ## unicode-show takes BARE filenames (it reads every argv entry as a path, so
+    27	  ## a '--' separator would be read as a nonexistent file and fail every call);
+    28	  ## torrc_temp is a fixed, non-'-'-leading path.
+    29	  if ! unicode-show "${torrc_temp}" >/dev/null 2>&1; then
+    30	    printf '%s\n' \
+    31	      "$0: ERROR: Generated Tor configuration contains malicious Unicode!" >&2
+    32	    return 1
+    33	  fi
+    34	
+    35	  mv -- "${torrc_temp}" "${torrc_file}"
+    36	  ## Default ownership may be too restrictive.
+    37	  chmod 644 -- "${torrc_file}"
+    38	}
+    39	
+    40	main() {
+    41	  set -o errexit
+    42	  set -o nounset
+    43	  set -o errtrace
+    44	  set -o pipefail

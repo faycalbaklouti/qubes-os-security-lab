@@ -16,7 +16,7 @@ maintainer comment wins over this file. State read on 16 Dec around 02:40 UTC fr
 - Bundle: `PR-49/qubes-core-vchan-xen-49-rv3.bundle` (refs `fix/evtchn-status-peer-check-9717`,
   `upstream-main`), sha256 `767976161d402bb815fcebeca3095d283e0c38f5644cf625c14b072eac79b274`.
 - Proof folder: `proof-for-publish/QubesOS__qubes-core-vchan-xen__49-rev-866285a/` (58 files,
-  text only, no LFS). Replace PROOF_URL in `PR-49/body.md` with its README permalink.
+  text only, no LFS). Replace https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7d871b99611713fef1c313792f144dd10ae5f3a4/proofs/QubesOS__qubes-core-vchan-xen__49-rev-866285a/README.md in `PR-49/body.md` with its README permalink.
 - Title unchanged: `vchan: use IOCTL_EVTCHN_STATUS for peer checks in VMs [bug:low]`. No reply:
   nobody asked for the change.
 
@@ -31,7 +31,7 @@ maintainer comment wins over this file. State read on 16 Dec around 02:40 UTC fr
        git push --force-with-lease=fix/evtchn-status-peer-check-9717:505731685e9f4b78f219ebf16dfa7b433c9ebbbc \
          origin HEAD:fix/evtchn-status-peer-check-9717
 
-3. Replace the #49 body in place with `PR-49/body.md` (PROOF_URL filled). No comment on #49 or #48.
+3. Replace the #49 body in place with `PR-49/body.md` (https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7d871b99611713fef1c313792f144dd10ae5f3a4/proofs/QubesOS__qubes-core-vchan-xen__49-rev-866285a/README.md filled). No comment on #49 or #48.
 4. Check that CI starts on the new head and the conflict is gone.
 
 This item replaces the held `VCHAN-49-revision` (VCHAN-49-REV, tree 704a43ed811b): don't push both.

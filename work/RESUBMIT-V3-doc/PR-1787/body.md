@@ -4,7 +4,7 @@ Examples 1 and 2 now allow only `+444` instead of `*` (every port). Example 3's 
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested on bare metal with Qubes OS 4.3.2, three Fedora 44 app qubes and no net qube (PROOF_URL). Under examples 1 and 2, the service I started on port 8443 answered, and port 445 went to `mytcp-service`. With `+444`, dom0 refused port 8443 under both rules, port 445 reached `mytcp-service-bis`, and reverting the change made port 8443 answer again. Examples 1 to 4 work (4 after a qube restart), and the Read the Docs build gave 0 warnings before and after. I didn't test Debian templates or the `sys-gui-vnc` setup linked here from the GUI domain page.
+I tested on bare metal with Qubes OS 4.3.2, three Fedora 44 app qubes and no net qube (https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2530edd2810898cd30a7c179ca32d3a36972600d/proofs/QubesOS__qubes-doc__1787-connecttcp-one-port/README.md). Under examples 1 and 2, the service I started on port 8443 answered, and port 445 went to `mytcp-service`. With `+444`, dom0 refused port 8443 under both rules, port 445 reached `mytcp-service-bis`, and reverting the change made port 8443 answer again. Examples 1 to 4 work (4 after a qube restart), and the Read the Docs build gave 0 warnings before and after. I didn't test Debian templates or the `sys-gui-vnc` setup linked here from the GUI domain page.
 
 </details>
 

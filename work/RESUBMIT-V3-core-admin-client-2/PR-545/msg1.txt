@@ -1,0 +1,17 @@
+backup/restore: exit with an error when extraction fails
+
+The restore reports success even though a restored qube may be
+incomplete. The extraction worker logs a tar error ("unable to extract
+files for ...") and goes on with the next archive, but at the end it
+exits 0. An import process can also fail after extraction succeeds.
+_restore_vm_data() only checks the worker's exit code, so the restore
+ends with "-> Done." and exit code 0.
+
+Have the worker remember failures in cleanup_tar2(), where they are
+logged, and exit 1 after it processes the remaining archives. Count a
+forced cleanup and a non-zero import exit status even when tar exits
+0: for an uncompressed dom0 home, "cat" can exit 0 even if the import
+fails. Clear the import process after joining it, so its status
+doesn't affect the next archive.
+
+Fixes QubesOS/qubes-issues#11402

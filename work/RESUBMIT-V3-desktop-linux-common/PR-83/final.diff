@@ -1,5 +1,5 @@
 diff --git a/qubesappmenus/tests.py b/qubesappmenus/tests.py
-index 1083f79..c71e60d 100644
+index 1083f79..d7da7c1 100644
 --- a/qubesappmenus/tests.py
 +++ b/qubesappmenus/tests.py
 @@ -22,6 +22,7 @@
@@ -10,26 +10,23 @@ index 1083f79..c71e60d 100644
  import io
  import os
  import shutil
-@@ -246,6 +247,23 @@ class TC_00_Appmenus(unittest.TestCase):
+@@ -246,6 +247,20 @@ class TC_00_Appmenus(unittest.TestCase):
              True)
  
  
 +    def test_000_appmenus_ext_auto_cleanup_dispvm_not_updated(self):
 +        ext = qubesappmenusext.AppmenusExtension()
-+        guivm = TestVM('dom0', 'AdminVM', running=True,
-+            run_service_for_stdio=unittest.mock.AsyncMock())
-+        dispvm = TestVM('disp1234', 'DispVM', guivm=guivm, auto_cleanup=True)
-+        named = TestVM('test-named-dispvm', 'DispVM', guivm=guivm,
-+            auto_cleanup=False)
++        guivm = TestVM('test-guivm', 'AppVM')
 +        loop = asyncio.new_event_loop()
 +        self.addCleanup(loop.close)
-+
-+        loop.run_until_complete(ext.update_appmenus(dispvm))
-+        guivm.run_service_for_stdio.assert_not_called()
-+
-+        loop.run_until_complete(ext.update_appmenus(named))
-+        guivm.run_service_for_stdio.assert_awaited_once_with(
-+            'qubes.UpdateAppMenusFor+test-named-dispvm')
++        for vm in (
++                TestVM('disp1234', 'DispVM', guivm=guivm, auto_cleanup=True),
++                TestVM('test-named-dispvm', 'DispVM', guivm=guivm,
++                    auto_cleanup=False),
++                TestVM('test-vm', 'AppVM', guivm=guivm)):
++            loop.run_until_complete(ext.update_appmenus(vm))
++        self.assertEqual(guivm.features['menu-update-pending-for'],
++            'test-named-dispvm test-vm')
 +
      def test_000_templates_dirs(self):
          self.assertEqual(

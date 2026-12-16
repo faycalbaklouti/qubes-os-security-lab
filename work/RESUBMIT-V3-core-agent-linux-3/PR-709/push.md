@@ -18,5 +18,5 @@
 2. Fetch the bundle ref, check the tree and identities against the table.
 3. Sign both commits (`git rebase --exec 'git commit --amend --no-edit -S' 573c5c05`); the tree must stay `2ef9fb6a`.
 4. `git push --force-with-lease=mount-dirs-no-daemon-reload:594b7e6f0f964319c77fb28802acf3287ff936c4 <fork> HEAD:mount-dirs-no-daemon-reload`
-5. Publish `proof-for-publish/QubesOS__qubes-core-agent-linux__709-mount-dirs-v3/`, replace PROOF_URL in the body with
+5. Publish `proof-for-publish/QubesOS__qubes-core-agent-linux__709-mount-dirs-v3/`, replace https://github.com/faycalbaklouti/qubes-os-security-lab/blob/77cb1e6b4ec7a474ca8999dfd239dd5a3193353a/proofs/QubesOS__qubes-core-agent-linux__709-mount-dirs-v3/README.md in the body with
    its permalink, then edit the body once. No comment on the PR.

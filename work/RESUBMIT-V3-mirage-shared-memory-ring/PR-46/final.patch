@@ -1,0 +1,228 @@
+From 11f3774983c1c1ba6c0cf5acaf045c3d18283931 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 05:24:20 +0000
+Subject: [PATCH 1/3] test: fail lwt_test when a test case fails
+
+run_test_tt returns the results without looking at them, so dune runtest
+passed even when one_request_response failed. run_test_tt_main exits
+with an error on a failed case and takes -verbose like the old parser.
+---
+ lwt_test/lwt_test.ml | 8 +-------
+ 1 file changed, 1 insertion(+), 7 deletions(-)
+
+diff --git a/lwt_test/lwt_test.ml b/lwt_test/lwt_test.ml
+index 23e1032..2f58ffc 100644
+--- a/lwt_test/lwt_test.ml
++++ b/lwt_test/lwt_test.ml
+@@ -63,14 +63,8 @@ let one_request_response () =
+ let one_request_response () = Lwt_main.run (one_request_response ())
+ 
+ let _ =
+-  let verbose = ref false in
+-  Arg.parse [
+-    "-verbose", Arg.Unit (fun _ -> verbose := true), "Run in verbose mode";
+-  ] (fun x -> Printf.fprintf stderr "Ignoring argument: %s" x)
+-    "Test shared memory ring code";
+-
+   let suite = "ring" >:::
+               [
+                 "one_request_response" >:: one_request_response
+               ] in
+-  run_test_tt ~verbose:!verbose suite
++  run_test_tt_main suite
+-- 
+2.43.0
+
+
+From cff6e18a36fbf8f824a03d60da298f1183775265 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 05:24:50 +0000
+Subject: [PATCH 2/3] Ring.Rpc: reject impossible producer indices from the
+ peer
+
+An invalid producer index from the peer can make Ring.Rpc.Back and
+Ring.Rpc.Front revisit slots until the unikernel runs out of memory.
+Their consumer loops run until our consumer index equals the producer
+index the peer wrote into the shared page. A producer behind the
+consumer or far ahead of it makes them go round the ring again and
+again. In qubes-mirage-firewall this crashes the firewall.
+
+Take the number of slots to consume as the distance from the consumer to
+the producer, modulo 2^32 like RING_IDX in C, and raise Failure when it
+is larger than the ring. Use the same distance in the checks for
+unconsumed requests and responses. Then a ring also keeps working after
+2^32 requests, when the shared indices wrap and ours keep counting.
+
+Fixes #45
+---
+ lib/ring.ml  | 29 ++++++++++++++++++++++++-----
+ lib/ring.mli |  8 ++++++--
+ 2 files changed, 30 insertions(+), 7 deletions(-)
+
+diff --git a/lib/ring.ml b/lib/ring.ml
+index e3c2086..542f049 100644
+--- a/lib/ring.ml
++++ b/lib/ring.ml
+@@ -126,6 +126,25 @@ module Rpc = struct
+     let off = sring.header_size + (idx * sring.idx_size) in
+     sub sring.buf off sring.idx_size
+ 
++  (* Ring indices are 32-bit counters that wrap (RING_IDX in C). The ones
++     read from the shared page are in [0, 2^32), ours keep counting, so a
++     distance between two indices is taken modulo 2^32. Where int has 31
++     bits the indices are only read modulo 2^31 and the distance is left
++     signed. *)
++  let idx_mask = if Sys.int_size > 32 then Int64.to_int 0xffff_ffffL else -1
++  let idx_sub a b = (a - b) land idx_mask
++
++  (* [pending sring ~prod ~cons] is the number of slots the peer has
++     produced since [cons]. The peer can write any [prod], but a count
++     outside [0, nr_ents] would make the consumer read slots more than
++     once. *)
++  let pending sring ~prod ~cons =
++    let n = idx_sub prod cons in
++    if n < 0 || n > sring.nr_ents then
++      failwith (Printf.sprintf "Ring.Rpc: %s: impossible producer index %d (consumer %d, %d slots)"
++                  sring.name prod cons sring.nr_ents);
++    n
++
+   module Front = struct
+ 
+     type ('a,'b) t = {
+@@ -149,7 +168,7 @@ module Rpc = struct
+       get_free_requests t = 0
+ 
+     let has_unconsumed_responses t =
+-      ((sring_rsp_prod t.sring) - t.rsp_cons) > 0
++      idx_sub (sring_rsp_prod t.sring) t.rsp_cons > 0
+ 
+     let push_requests t =
+       sring_push_requests t.sring t.req_prod_pvt
+@@ -175,7 +194,7 @@ module Rpc = struct
+ 
+     let rec ack_responses t fn =
+       let rsp_prod = sring_rsp_prod t.sring in
+-      while t.rsp_cons != rsp_prod do
++      for _ = 1 to pending t.sring ~prod:rsp_prod ~cons:t.rsp_cons do
+         let slot_id = t.rsp_cons in
+         let slot = slot t slot_id in
+         fn slot;
+@@ -184,7 +203,7 @@ module Rpc = struct
+       if check_for_responses t then ack_responses t fn
+ 
+     let to_string t =
+-      let nr_unconsumed_responses = (sring_rsp_prod t.sring) - t.rsp_cons in
++      let nr_unconsumed_responses = idx_sub (sring_rsp_prod t.sring) t.rsp_cons in
+       let nr_free_requests = get_free_requests t in
+       Printf.sprintf "Front { req_prod = %d; rsp_prod = %d; req_event = %d; rsp_event = %d; rsp_cons = %d; req_prod_pvt = %d; %s; %s }"
+         (sring_req_prod t.sring)
+@@ -219,7 +238,7 @@ module Rpc = struct
+     let nr_ents t = t.sring.nr_ents
+ 
+     let has_unconsumed_requests t =
+-      let req = (sring_req_prod t.sring) - t.req_cons in
++      let req = idx_sub (sring_req_prod t.sring) t.req_cons in
+       let rsp = t.sring.nr_ents - (t.req_cons - t.rsp_prod_pvt) in
+       if req < rsp then (req > 0) else (rsp > 0)
+ 
+@@ -270,7 +289,7 @@ module Rpc = struct
+ 
+     let rec ack_requests t fn =
+       let req_prod = sring_req_prod t.sring in
+-      while t.req_cons != req_prod do
++      for _ = 1 to pending t.sring ~prod:req_prod ~cons:t.req_cons do
+         let slot_id = t.req_cons in
+         let slot = slot t slot_id in
+         t.req_cons <- t.req_cons + 1;
+diff --git a/lib/ring.mli b/lib/ring.mli
+index 01033b0..22b69a3 100644
+--- a/lib/ring.mli
++++ b/lib/ring.mli
+@@ -70,7 +70,9 @@ module Rpc : sig
+     (** [ack_response frontend f] reads all the outstanding responses
+         from the remote domain, calling [f] on them, and updating the
+         response consumer pointer after each individual slot has been
+-        processed.
++        processed. It raises [Failure] if the response producer index
++        written by the remote domain is more than [nr_ents] slots ahead
++        of the consumer.
+ 
+         This is the low-level function which is only used if some sort
+         of batching of requests is being performed, and normally you
+@@ -129,7 +131,9 @@ module Rpc : sig
+ 
+     val ack_requests : ('a, 'b) t -> (Cstruct.t -> unit) -> unit
+     (** [ack_requests t fn] applies [fn slot] to each [slot] containing
+-        a new request. *)
++        a new request. It raises [Failure] if the request producer index
++        written by the remote domain is more than [nr_ents] slots ahead
++        of the consumer. *)
+ 
+     val to_string : ('a, 'b) t -> string
+     (** [to_string backend] pretty-prints the ring metadata. *)
+-- 
+2.43.0
+
+
+From 1b71ab7b5c75b8a32df13c3cc1db479e48325ed6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 05:28:41 +0000
+Subject: [PATCH 3/3] test: check that Ring.Rpc rejects invalid producer
+ indices
+
+Both consumers accept a full ring and reject an invalid producer index
+before calling the callback.
+---
+ lwt_test/lwt_test.ml | 34 +++++++++++++++++++++++++++++++++-
+ 1 file changed, 33 insertions(+), 1 deletion(-)
+
+diff --git a/lwt_test/lwt_test.ml b/lwt_test/lwt_test.ml
+index 2f58ffc..40fc8f6 100644
+--- a/lwt_test/lwt_test.ml
++++ b/lwt_test/lwt_test.ml
+@@ -62,9 +62,41 @@ let one_request_response () =
+ 
+ let one_request_response () = Lwt_main.run (one_request_response ())
+ 
++let rpc_ring () =
++  let buf = Cstruct.of_bigarray (alloc_page ()) in
++  let sring = Ring.Rpc.of_buf ~buf ~idx_size:12 ~name:"test" in
++  buf, sring, Ring.Rpc.Front.nr_ents (Ring.Rpc.Front.init ~sring)
++
++exception Consumed
++
++(* The peer writes its producer index at byte [prod] of the shared page.
++   A full ring is consumed; an index behind the consumer or more than a
++   ring ahead of it must be rejected before any slot is consumed. *)
++let rejects_invalid_producer ~prod endpoint () =
++  let rejects ack =
++    match ack (fun _ -> raise Consumed) with
++    | () -> assert_failure "invalid producer index accepted"
++    | exception Failure _ -> () in
++  let buf, sring, nr_ents = rpc_ring () in
++  let ack = endpoint sring in
++  Ring.unsafe_save_uint32 buf prod nr_ents;
++  let consumed = ref 0 in
++  ack (fun _ -> incr consumed);
++  assert_equal ~printer:string_of_int nr_ents !consumed;
++  Ring.unsafe_save_uint32 buf prod (nr_ents - 3);
++  rejects ack;
++  let buf, sring, _ = rpc_ring () in
++  Ring.unsafe_save_uint32 buf prod (nr_ents + 1);
++  rejects (endpoint sring)
++
++let back_ack sring = Ring.Rpc.Back.ack_requests (Ring.Rpc.Back.init ~sring)
++let front_ack sring = Ring.Rpc.Front.ack_responses (Ring.Rpc.Front.init ~sring)
++
+ let _ =
+   let suite = "ring" >:::
+               [
+-                "one_request_response" >:: one_request_response
++                "one_request_response" >:: one_request_response;
++                "back_rejects_invalid_req_prod" >:: rejects_invalid_producer ~prod:0 back_ack;
++                "front_rejects_invalid_rsp_prod" >:: rejects_invalid_producer ~prod:8 front_ack;
+               ] in
+   run_test_tt_main suite
+-- 
+2.43.0
+

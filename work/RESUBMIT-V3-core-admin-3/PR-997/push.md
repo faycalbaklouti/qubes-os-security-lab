@@ -37,7 +37,7 @@ The branch name `fix/security-hardening` is the PR's existing head branch.
 
 3. Sign the commits without changing them (keep author, dates and message bytes), then check the tree again: it must still be `0a3e698ab6af4112d8b9b214e3daf44ae83248a9`.
 4. Push once, with `--force-with-lease=fix/security-hardening:6a5c0d0a9a247e40810b5b4cd419fe9123070edd`.
-5. Publish the proof folder named in the item's `proof`, which puts the README permalink where `body.md` says PROOF_URL.
+5. Publish the proof folder named in the item's `proof`, which puts the README permalink where `body.md` says https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c9a3f1ed1127ab89604d22824c1b0183e16c36bd/proofs/QubesOS__qubes-core-admin__997-commits/README.md.
 6. Set the body from `body.md`; the title stays as it is. No comment goes with the push.
 
 ## Checks already done

@@ -10,7 +10,7 @@ Don't merge #1010 unchanged alongside this fix: it would prevent qubesd from add
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested three times on nested Qubes OS 4.3.2, not real hardware: the signed `qubes-core-dom0` 4.3.55-1, then a package built from `release4.3` plus this change, then the signed package again. The paranoid restore of the tagged backup exited 0 with the signed package, leaving `backup-restore-mgmt` on the restored qube. With the fix, it stopped at that tag (exit 1), leaving the qube without it. A paranoid restore of an ordinary backup still completes, ordinary tags such as `work` can still be added, and the extended unit test and CI's commands give each commit the same results as `main`. I didn't test a paranoid restore started from a GUI domain with its own policy; full logs: PROOF_URL
+I tested three times on nested Qubes OS 4.3.2, not real hardware: the signed `qubes-core-dom0` 4.3.55-1, then a package built from `release4.3` plus this change, then the signed package again. The paranoid restore of the tagged backup exited 0 with the signed package, leaving `backup-restore-mgmt` on the restored qube. With the fix, it stopped at that tag (exit 1), leaving the qube without it. A paranoid restore of an ordinary backup still completes, ordinary tags such as `work` can still be added, and the extended unit test and CI's commands give each commit the same results as `main`. I didn't test a paranoid restore started from a GUI domain with its own policy; full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/bba81550fa407f7145f5db3a2c23d87c712deb8b/proofs/QubesOS__qubes-core-admin__1032-r3/README.md
 
 </details>
 

@@ -1,0 +1,1 @@
+- RESUBMIT-V3-ISSUES-other-7-mirage-tcpip-545 (2026-12-16T05:53Z, GRANT-ROUND-4): the reader's 'what does the change do' point doesn't apply to an issue that proposes no fix; run round 4 as --kind issue, which gates on 'what goes wrong' only.

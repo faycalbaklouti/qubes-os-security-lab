@@ -1,5 +1,5 @@
 #!/bin/bash
-cd /root/e2e/RESUBMIT-CODE-dlc-w2 || exit 1; source ./lib.sh; ARM=$1; N=$2; DVM=e2e-rdw2-dvm
+cd /root/e2e/RESUBMIT-V3-dlc83 || exit 1; source ./lib.sh; ARM=$1; N=$2; DVM=e2e-rv3dlc-dvm
 log "[$ARM] warm-up disposable (not timed): $(qvm-run -p --dispvm=$DVM -- hostname 2>&1)"; sleep 3
 for i in $(seq 1 $N); do
   S0=$(date +%s); sleep 1

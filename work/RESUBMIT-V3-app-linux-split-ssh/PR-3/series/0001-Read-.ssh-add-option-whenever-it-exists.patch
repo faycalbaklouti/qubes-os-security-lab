@@ -1,0 +1,54 @@
+From cc44824fef4daedd70d8dd0ae9f070b07a5f3a8a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 04:39:11 +0000
+Subject: [PATCH 1/2] Read .ssh-add-option whenever it exists
+
+The agent service and split-ssh silently ignore a key's options when
+the shell considers its .ssh-add-option file unreadable.
+
+In a Fedora vault with SELinux enforcing, the service does this for
+every key that has an option file. The start-agent script has the
+lib_t label, so systemd runs it as init_t. That domain can stat files
+labelled ssh_home_t but can't read them. cat, started from the script,
+runs as unconfined_service_t and can.
+
+Test only that the file exists and let cat read it. -L also counts a
+link that the shell can't follow, which -e alone reports as missing.
+When cat fails, set -e stops the script before the key is loaded. The
+service then exits, and its unit restarts it after 5 seconds.
+
+QubesOS/qubes-issues#11396
+---
+ src/split-ssh   | 2 +-
+ src/start-agent | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/split-ssh b/src/split-ssh
+index 30afe90..0b43265 100755
+--- a/src/split-ssh
++++ b/src/split-ssh
+@@ -84,7 +84,7 @@ load_from_dir() {
+         grep -q -- "PRIVATE KEY-----" "$key" 2>/dev/null || continue
+         found=1
+         opts=""
+-        if [ -r "${key}.ssh-add-option" ]; then
++        if [ -L "${key}.ssh-add-option" ] || [ -e "${key}.ssh-add-option" ]; then
+             opts=$(cat -- "${key}.ssh-add-option")
+         fi
+         # shellcheck disable=SC2086
+diff --git a/src/start-agent b/src/start-agent
+index c96dbc9..c9cc7b1 100755
+--- a/src/start-agent
++++ b/src/start-agent
+@@ -41,7 +41,7 @@ for key in "$KEYDIR"/*; do
+     esac
+     grep -q -- "PRIVATE KEY-----" "$key" || continue
+     opts=""
+-    if [ -r "${key}.ssh-add-option" ]; then
++    if [ -L "${key}.ssh-add-option" ] || [ -e "${key}.ssh-add-option" ]; then
+         opts=$(cat -- "${key}.ssh-add-option")
+     fi
+     # shellcheck disable=SC2086
+-- 
+2.43.0
+

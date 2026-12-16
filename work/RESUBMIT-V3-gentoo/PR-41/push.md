@@ -12,7 +12,7 @@ The branch is replaced by one new commit. Its code was rewritten in this lane an
 | tree | `3a34d48e68638974edfc95607c21bf510a1679ee`, the tree of the clean shape round (`COUNCIL/RESUBMIT-V3-gentoo-PR-41/round-3/TREE`) |
 | bundle | `qubes-gentoo-41-v2.bundle` (sha256 `0e8954a81be3cd669142e7ff0f78ee0ef317d893e25c35af06850e766f12113c`): `refs/heads/fix/qubes-eclass-tag-verify-and-netvm` at `08a4d7e`, prerequisite `b166e17`; checked in a fresh clone of upstream (`bundle-verify.txt`) |
 | title | `title.txt`: `qubes.eclass: check the signed release name on HEAD [sec:low]` (was `qubes.eclass: verify requested tag directly and fix netvm [sec:low]`) |
-| body | `body.md`, which replaces the whole description; the publisher replaces `PROOF_URL` with the proof permalink |
+| body | `body.md`, which replaces the whole description; the publisher replaces `https://github.com/faycalbaklouti/qubes-os-security-lab/blob/91d938bee4e95604a673e5e0dac380bff62632fd/proofs/QubesOS__qubes-gentoo__41-tagcheck-20261216/README.md` with the proof permalink |
 
 What changes on the branch:
 

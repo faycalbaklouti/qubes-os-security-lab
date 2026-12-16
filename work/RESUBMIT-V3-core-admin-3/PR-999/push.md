@@ -39,7 +39,7 @@ The branch conflicts with QubesOS/qubes-core-admin#1042 in `qubes/tests/vm/mix/n
 
 3. Sign the commits without changing them (keep author, dates and message bytes), then check the tree again: it must still be `66e8a93b8dc23cb6823d4fa5112b6f765243a8ed`.
 4. Push once, with `--force-with-lease=fix/firewall-expire-reload:31f2251218f70cd5e64e65e17a3a05890d726e6f`.
-5. Publish the proof folder named in the item's `proof`, which puts the README permalink where `body.md` says PROOF_URL.
+5. Publish the proof folder named in the item's `proof`, which puts the README permalink where `body.md` says https://github.com/faycalbaklouti/qubes-os-security-lab/blob/ee0dcf5e7ac9bb3146f0d066eb93fb617b936090/proofs/QubesOS__qubes-core-admin__999-commits/README.md.
 6. Set the body from `body.md`; the title stays as it is. No comment goes with the push.
 
 ## Checks already done

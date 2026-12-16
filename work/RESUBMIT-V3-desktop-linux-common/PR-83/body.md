@@ -1,24 +1,22 @@
-When creating an unnamed disposable, qubesd waits for the GUI qube to update its menus before starting it. Copying `menu-items` from the disposable template triggers a second update. Using a preloaded disposable triggers a third. None of these updates does anything: `qvm-appmenus` creates no menus or icons for disposables with `auto_cleanup` set.
+Before starting a disposable with auto_cleanup, qubesd waits for the GUI qube to update its menus. This includes disposables created by `qvm-run --dispvm` and @dispvm qrexec calls. A second update follows when the disposable inherits `menu-items` from its template. Preloaded disposables get both updates too. qvm-appmenus creates no menus or icons for these disposables.
 
-`update_appmenus()` now returns at once for such a disposable, using the same check as qvm-appmenus. When the GUI qube is off, qubesd no longer adds them to `menu-update-pending-for`. Menu removal still deletes what `qvm-sync-appmenus` stored for the disposable. Named disposables and all other qubes are handled as before.
+`update_appmenus()` now uses the same check as qvm-appmenus to skip these calls for all handlers. When the GUI qube is off, these disposables no longer enter `menu-update-pending-for`. Menu removal is unchanged, because it also deletes what `qvm-sync-appmenus` stored.
 
-`--update` also copied the template's `default-menu-items` into a disposable that had no `menu-items`. Its `menu-items` now stays empty.
-
-One shared check replaces five handler guards. This merges cleanly with #81.
+`qvm-appmenus --update` used to copy the template's `default-menu-items` into `menu-items` when the disposable had none. `menu-items` now stays empty. Neither case produces menus.
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-The repository's CI job in the qubesos-ci image passed 22 tests on main and 23 with this PR. Reverting the fix makes the new test fail. On a Qubes OS 4.3.2 machine with dom0 as the GUI qube, I installed packages built from main and from this branch in turn. Menu updates fell from 2 to 0 for an unnamed disposable and stayed at 2 for a named one. Menus for named disposables, app qubes and template clones worked the same in both, and so did icon colours after a label change. I found no measurable time difference. I didn't test a separate GUI qube or release4.3. Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/149c39d2dde3d6e174494051d525e86c6d3d3a2a/proofs/QubesOS__qubes-desktop-linux-common__83-revision/README.md
+In the qubesos-ci image, pylint and all 23 unit tests pass. Reverting the fix fails the new test. On a Qubes OS 4.3.2 machine with dom0 as the GUI qube, I installed packages built from main, then this PR, then main again. Menus for named disposables, app qubes and template clones were created, re-coloured and removed the same way in every round. I claim no speed-up: with dom0 as the GUI qube, the runs were too few and the times too close to show a difference. I didn't test a separate GUI qube or release4.3. Proof, with full logs: PROOF_URL
 
 </details>
 
-<details><summary>Menu updates and removals per case (qubesd journal)</summary>
+<details><summary>Menu updates and removals in the qubesd journal</summary>
 
-| case | main | this PR |
-|---|---|---|
-| unnamed disposable, `qvm-run -p --dispvm` | 2 updates, 1 removal | 0 updates, 1 removal |
-| preloaded disposable, used by `qvm-run --dispvm` | 3 updates, 2 removals | 0 updates, 2 removals |
-| named disposable: create, start, stop, remove | 2 updates, 1 removal | 2 updates, 1 removal |
+| case | main | this PR | main again |
+|---|---|---|---|
+| disposable, `qvm-run -p --dispvm=<dvm> -- hostname` | 2 updates + 1 removal | 0 + 1 | 2 + 1 |
+| preloaded disposable, used by `qvm-run --dispvm` | 2 + 2 | 0 + 2 | 2 + 2 |
+| named disposable: create, start, stop, remove | 2 + 1 | 2 + 1 | 2 + 1 |
 
 </details>
 

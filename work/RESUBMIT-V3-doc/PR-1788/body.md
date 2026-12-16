@@ -4,7 +4,7 @@ An attacker who can modify a Qubes 4 backup in storage or transit can alter file
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-In a Debian 13 container without Qubes tools, I restored three backups of one test qube made on Qubes OS 4.3.2 (gzip, bzip2 and uncompressed). With one bit flipped in one part, the original commands extracted changed data in 53 of 56 runs and the new commands in none. Step 8 now stops at the failing part, leaving only earlier parts' unchanged bytes; reverting the change brought back the changed byte and exit status 0. Untouched backups yield the same image and `qubes.xml` as before, and the documentation builds with the Read the Docs settings without warnings. I only tried flipped bits, not a targeted change, and only GNU tar; the full logs are at PROOF_URL.
+In a Debian 13 container without Qubes tools, I restored three backups of one test qube made on Qubes OS 4.3.2 (gzip, bzip2 and uncompressed). With one bit flipped in one part, the original commands extracted changed data in 53 of 56 runs and the new commands in none. Step 8 now stops at the failing part, leaving only earlier parts' unchanged bytes; reverting the change brought back the changed byte and exit status 0. Untouched backups yield the same image and `qubes.xml` as before, and the documentation builds with the Read the Docs settings without warnings. I only tried flipped bits, not a targeted change, and only GNU tar; the full logs are at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a5fad040a82689ae30f7182e67a645d1bd5e55d4/proofs/QubesOS__qubes-doc__1788-extract-only-verified-parts/README.md.
 
 </details>
 

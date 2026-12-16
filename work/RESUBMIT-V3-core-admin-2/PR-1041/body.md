@@ -14,7 +14,7 @@ I installed `qubes-core-dom0` built from `main` with and without this commit. Wi
 
 I tested on Qubes OS 4.4.1 (development) under KVM, where `main` with this commit reverted matched the stock run line for line except for labels and timestamps. With the patch, a halted qube switches templates at once, switching back while running restores the default `active_template`, a running unnamed disposable refuses the switch, and a pending change survives a qubesd restart. I didn't test real hardware, a real Kicksecure template, GUI clients, or Qubes OS 4.3.
 
-Full record: PROOF_URL
+Full record: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c57aee7243dbea6948def834e86f847346efc571/proofs/QubesOS__qubes-core-admin__deferred-template-tags/README.md
 
 </details>
 

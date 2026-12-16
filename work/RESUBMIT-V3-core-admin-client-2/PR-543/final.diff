@@ -1,0 +1,43 @@
+diff --git a/qubesadmin/backup/dispvm.py b/qubesadmin/backup/dispvm.py
+index d06ee41..df04676 100644
+--- a/qubesadmin/backup/dispvm.py
++++ b/qubesadmin/backup/dispvm.py
+@@ -251,13 +251,18 @@ class RestoreInDisposableVM:
+     def finalize_tags(self) -> None:
+         """Make sure all the restored VMs are marked with
+         restored-from-backup-xxx tag, then remove backup-restore-in-progress
+-        tag"""
++        tag. Also remove restore-only tags that the DisposableVM may have set
++        on a restored VM."""
+         self.app.domains.clear_cache()
+         for domain in self.app.domains:
+             if 'backup-restore-in-progress' not in domain.tags:
+                 continue
++            tags = list(domain.tags)
++            for tag in (self.dispvm_tag, self.storage_tag):
++                if tag in tags:
++                    domain.tags.discard(tag)
+             if not any(t.startswith('restored-from-backup-')
+-                       for t in domain.tags):
++                       for t in tags):
+                 self.log.warning('Restored domain %s was not tagged with '
+                                  'restored-from-backup-* tag',
+                                  domain.name)
+diff --git a/qubesadmin/tests/backup/dispvm.py b/qubesadmin/tests/backup/dispvm.py
+index c71b262..d1f7e83 100644
+--- a/qubesadmin/tests/backup/dispvm.py
++++ b/qubesadmin/tests/backup/dispvm.py
+@@ -261,8 +261,13 @@ class TC_00_RestoreInDispVM(qubesadmin.tests.QubesTestCase):
+         self.app.expected_calls[
+             ('restored1', 'admin.vm.tag.List', None, None)] = \
+             b'0\0backup-restore-in-progress\n' \
++            b'backup-restore-mgmt\n' \
++            b'backup-restore-storage\n' \
+             b'restored-from-backup-12345678\n' \
+             b'created-by-disp-backup-restore\n'
++        for tag in ('backup-restore-mgmt', 'backup-restore-storage'):
++            self.app.expected_calls[
++                ('restored1', 'admin.vm.tag.Remove', tag, None)] = b'0\0'
+         self.app.expected_calls[
+             ('restored1', 'admin.vm.tag.Remove', 'backup-restore-in-progress',
+              None)] = b'0\0'

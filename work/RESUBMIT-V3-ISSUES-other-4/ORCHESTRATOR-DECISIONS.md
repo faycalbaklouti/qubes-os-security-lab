@@ -1,0 +1,1 @@
+- RESUBMIT-V3-ISSUES-other-4-privleap-11 (2026-12-16T05:53Z, GRANT-ROUND-4): rounds 2 and 3 blocked only on the reader asking for the change, which an issue doesn't carry (ArrayBolt3's fixes are on his branch); run round 4 as --kind issue. The two sentences ArrayBolt3 quoted stay byte for byte.

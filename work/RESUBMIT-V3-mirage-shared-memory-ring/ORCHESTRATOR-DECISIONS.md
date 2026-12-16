@@ -1,0 +1,1 @@
+- RESUBMIT-V3-mirage-shared-memory-ring-PR-46 (2026-12-16T05:44Z, GRANT-ROUND-4): shape round on tree 3329fc1e; the body's prose round runs as round 1 of the item RESUBMIT-V3-mirage-shared-memory-ring-PR-46-body (no GRANT-ROUND-5).

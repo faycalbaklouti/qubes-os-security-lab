@@ -1,0 +1,17 @@
+Read .ssh-add-option whenever it exists
+
+The agent service and split-ssh silently ignore a key's options when
+the shell considers its .ssh-add-option file unreadable.
+
+In a Fedora vault with SELinux enforcing, the service does this for
+every key that has an option file. The start-agent script has the
+lib_t label, so systemd runs it as init_t. That domain can stat files
+labelled ssh_home_t but can't read them. cat, started from the script,
+runs as unconfined_service_t and can.
+
+Test only that the file exists and let cat read it. -L also counts a
+link that the shell can't follow, which -e alone reports as missing.
+When cat fails, set -e stops the script before the key is loaded. The
+service then exits, and its unit restarts it after 5 seconds.
+
+QubesOS/qubes-issues#11396

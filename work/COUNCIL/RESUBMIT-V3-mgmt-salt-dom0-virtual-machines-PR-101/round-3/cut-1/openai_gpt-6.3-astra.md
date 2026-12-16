@@ -1,0 +1,6 @@
+REPLACE "While either pillar is enabled, Salt states in dom0 then fail to apply, including ones unrelated to sys-gui." WITH "With either pillar enabled, even unrelated Salt states in dom0 fail to apply." because this states the full impact in fewer words.
+REPLACE "This change single-quotes the value in both files." WITH "Single-quote the value in both files." because the introductory words add nothing.
+DELETE "Ordinary hashes and empty fields still render to the same string." because the testing fold already reports this regression check.
+REPLACE "A crypt hash and the lock markers contain no single quote, so the quotes can't break the value." WITH "Neither crypt hashes nor lock markers contain single quotes." because the last clause repeats the implication of the first.
+REPLACE "I compared three packages: the signed stock 4.3.19, a build of the base commit, and a build of this branch." WITH "I compared the signed stock 4.3.19 package with builds of the base commit and this branch." because this identifies all three packages without repeating how they were built.
+REPLACE "On stock and on the base build," WITH "On stock and the base build," because the second preposition is redundant.

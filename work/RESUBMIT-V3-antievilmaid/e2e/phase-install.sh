@@ -8,7 +8,7 @@ S1=$(readlink -f /dev/disk/by-id/usb-QEMU_QEMU_HARDDISK_STICK1-0:0)
 S2=$(readlink -f /dev/disk/by-id/usb-QEMU_QEMU_HARDDISK_STICK2-0:0)
 
 step "Xen hypervisor package, so AEM's /etc/grub.d/19_linux_xen_tboot finds a Xen image as on a Qubes dom0 (Xen is not booted)"
-dnf -y -q install xen-hypervisor 2>&1 | tail -2; ls /boot/xen*.gz
+dnf -y -q install xen-hypervisor xxd 2>&1 | tail -2; ls /boot/xen*.gz; command -v xxd
 
 step "kernel command line of a LUKS-root install kept in /etc/default/grub"
 bash /root/fixcmdline.sh; grep CMDLINE /etc/default/grub

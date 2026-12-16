@@ -6,7 +6,7 @@ No upstream Linux has IOCTL_EVTCHN_STATUS yet. I sent it to xen-devel as an RFC 
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested on a bare-metal Qubes OS 4.3.2 host (Xen 4.19.6) with Fedora 44 qubes. With restricted privcmd, qubes boot on this branch but not on main. Built with the RFC headers, its agents hold no privcmd fd, and a caller exits 10 s after its peer is killed. In every qube that booted, and in dom0, I copied data between qubes, made dom0 calls, opened a GUI window and shut down. dom0 matched main, including the peer-death handling from #48. I didn't test stubdomains, sys-gui, network qubes, other templates, or the paths where /dev/xen/evtchn or libxenctrl can't be opened. Full logs are at PROOF_URL.
+I tested on a bare-metal Qubes OS 4.3.2 host (Xen 4.19.6) with Fedora 44 qubes. With restricted privcmd, qubes boot on this branch but not on main. Built with the RFC headers, its agents hold no privcmd fd, and a caller exits 10 s after its peer is killed. In every qube that booted, and in dom0, I copied data between qubes, made dom0 calls, opened a GUI window and shut down. dom0 matched main, including the peer-death handling from #48. I didn't test stubdomains, sys-gui, network qubes, other templates, or the paths where /dev/xen/evtchn or libxenctrl can't be opened. Full logs are at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7d871b99611713fef1c313792f144dd10ae5f3a4/proofs/QubesOS__qubes-core-vchan-xen__49-rev-866285a/README.md.
 
 </details>
 

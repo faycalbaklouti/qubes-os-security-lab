@@ -45,7 +45,7 @@ drops the title fallback of `local.WinWindowShot`. Reasons are in DECISION.md an
    ```
 
 5. Publish the proof folder `proof-for-publish/arkenoi__qubes-win-idd-driver__11-r2/` from the lane dir, and put the
-   permalink of its README where `body.md` says `PROOF_URL`.
+   permalink of its README where `body.md` says `https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4a8990dca651d62e004dbf09b05670b4cde2ffef/proofs/arkenoi__qubes-win-idd-driver__11-r2/README.md`.
 6. Replace the PR body with `body.md` (written again from FACTS.md, not edited on top of the old body). No reply is
    owed to anyone.
 7. Issue #10: its queued edit (`RESUBMIT-V3-ISSUES-other-2-qubes-win-idd-driver-10`, held on 16 Dec 03:56 UTC) still

@@ -1,0 +1,50 @@
+diff --git a/qubesappmenus/tests.py b/qubesappmenus/tests.py
+index 1083f79..c71e60d 100644
+--- a/qubesappmenus/tests.py
++++ b/qubesappmenus/tests.py
+@@ -22,6 +22,7 @@
+ # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301,
+ # USA.
+ 
++import asyncio
+ import io
+ import os
+ import shutil
+@@ -246,6 +247,23 @@ class TC_00_Appmenus(unittest.TestCase):
+             True)
+ 
+ 
++    def test_000_appmenus_ext_auto_cleanup_dispvm_not_updated(self):
++        ext = qubesappmenusext.AppmenusExtension()
++        guivm = TestVM('dom0', 'AdminVM', running=True,
++            run_service_for_stdio=unittest.mock.AsyncMock())
++        dispvm = TestVM('disp1234', 'DispVM', guivm=guivm, auto_cleanup=True)
++        named = TestVM('test-named-dispvm', 'DispVM', guivm=guivm,
++            auto_cleanup=False)
++        loop = asyncio.new_event_loop()
++        self.addCleanup(loop.close)
++
++        loop.run_until_complete(ext.update_appmenus(dispvm))
++        guivm.run_service_for_stdio.assert_not_called()
++
++        loop.run_until_complete(ext.update_appmenus(named))
++        guivm.run_service_for_stdio.assert_awaited_once_with(
++            'qubes.UpdateAppMenusFor+test-named-dispvm')
++
+     def test_000_templates_dirs(self):
+         self.assertEqual(
+             self.ext.templates_dirs(self.standalone),
+diff --git a/qubesappmenusext/__init__.py b/qubesappmenusext/__init__.py
+index 50a521f..da7e5e1 100644
+--- a/qubesappmenusext/__init__.py
++++ b/qubesappmenusext/__init__.py
+@@ -57,6 +57,9 @@ class AppmenusExtension(qubes.ext.Extension):
+             self.log.warning('Command \'%s\' failed', ' '.join(command))
+ 
+     async def update_appmenus(self, vm):
++        if vm.klass == 'DispVM' and vm.auto_cleanup:
++            # qvm-appmenus creates no menus for it
++            return
+         guivm = vm.guivm
+         if not guivm:
+             self.log.warning("VM for '%s' does not have GUI VM, not updating menu", vm.name)

@@ -12,7 +12,7 @@ The `-b` help line still says "always block on vchan I/O". `-b` still waits for 
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I ran this on bare-metal Qubes OS 4.3.2 with PipeWire 1.2.8 in dom0. I installed dom0 packages from `main`, this tree and `main` again, in that order. A test program replaced the qube's audio agent and read slowly or not at all while dom0 played marker bytes before and after `qvm-device mic detach`. The qube's own PipeWire agent (record, play, detach, attach, a 30 s stop), `-n`, a PipeWire restart in dom0 and the repository's microphone tests (9 of 9) behaved the same on both builds. I didn't test the older PulseAudio agent itself (only its ring sizes), an AudioVM other than dom0, or `qubes.tests.integ.audio`; full logs are at PROOF_URL.
+I ran this on bare-metal Qubes OS 4.3.2 with PipeWire 1.2.8 in dom0. I installed dom0 packages from `main`, this tree and `main` again, in that order. A test program replaced the qube's audio agent and read slowly or not at all while dom0 played marker bytes before and after `qvm-device mic detach`. The qube's own PipeWire agent (record, play, detach, attach, a 30 s stop), `-n`, a PipeWire restart in dom0 and the repository's microphone tests (9 of 9) behaved the same on both builds. I didn't test the older PulseAudio agent itself (only its ring sizes), an AudioVM other than dom0, or `qubes.tests.integ.audio`; full logs are at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4b5e2d2c3b9da8642dcf2c1923f594a9c1d7a086/proofs/QubesOS__qubes-gui-daemon__198-revision/README.md.
 
 | Case | `main` | this change | `main` again |
 |---|---|---|---|

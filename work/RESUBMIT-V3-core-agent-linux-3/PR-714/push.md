@@ -18,7 +18,7 @@
 2. Fetch the bundle ref, check the tree and identity against the table.
 3. Sign (`git commit --amend --no-edit -S`); the tree must stay `ed6659f6`.
 4. `git push --force-with-lease=fix/ipv6-meta-l4proto:0392af3d18f251f41b12b4a0ad4bf0bc27465ed8 <fork> HEAD:fix/ipv6-meta-l4proto`
-5. Publish `proof-for-publish/QubesOS__qubes-core-agent-linux__714-ipv6-l4proto-v3/`, replace PROOF_URL in the body
+5. Publish `proof-for-publish/QubesOS__qubes-core-agent-linux__714-ipv6-l4proto-v3/`, replace https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4872a54013cf1b2509de51922a2f3137e8c1f1fa/proofs/QubesOS__qubes-core-agent-linux__714-ipv6-l4proto-v3/README.md in the body
    with its permalink, then edit title and body in one PATCH. No comment on the PR.
 6. Don't apply `SEC-KIND-XFAM-QubesOS-qubes-core-agent-linux-714` (retitle plus paragraph) as well: this item
    carries the `[sec:low]` title and a body that already opens with the grounds.

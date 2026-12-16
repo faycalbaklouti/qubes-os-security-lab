@@ -38,7 +38,7 @@ Kind changes from `[bug:mid]` to `[sec:low]` (DECISION.md, plan round 2). QubesO
 
 3. Sign the commits without changing them (keep author, dates and message bytes), then check the tree again: it must still be `6481b6cfc5c12111088e94703c57c7fae01bc475`.
 4. Push once, with `--force-with-lease=fix/dispvm-sync-audiovm-guivm-tags:2e89e6fd39d43f5c2b0946dc061078a65109c60f`.
-5. Publish the proof folder named in the item's `proof`, which puts the README permalink where `body.md` says PROOF_URL.
+5. Publish the proof folder named in the item's `proof`, which puts the README permalink where `body.md` says https://github.com/faycalbaklouti/qubes-os-security-lab/blob/97ee1688903b584eee2f43ebc568de025760d07d/proofs/QubesOS__qubes-core-admin__1014-r2/README.md.
 6. Set the title from `title.txt` and the body from `body.md`. No comment goes with the push.
 
 ## Checks already done

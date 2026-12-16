@@ -1,0 +1,46 @@
+From bbf2b2044ffdef22a4a169c67f47bbcaa0e11942 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 05:25:29 +0000
+Subject: [PATCH] find_wl_compositor: validate runtime dir and Wayland socket
+
+A newline in the compositor's XDG_RUNTIME_DIR or Wayland socket name
+adds another assignment to /run/kloak_wl_compositor_data, which
+kloak.service reads as an EnvironmentFile.
+
+Only collect values made of characters systemd reads literally, and
+keep scanning for another socket when one is skipped.
+
+Fixes #59
+---
+ usr/libexec/kloak/find_wl_compositor | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/usr/libexec/kloak/find_wl_compositor b/usr/libexec/kloak/find_wl_compositor
+index 48a47f8..b37a2ca 100755
+--- a/usr/libexec/kloak/find_wl_compositor
++++ b/usr/libexec/kloak/find_wl_compositor
+@@ -283,7 +283,9 @@ def scan(do_log: bool) -> bool:
+                 ## Logging not desirable here, process may have invalid text
+                 ## in its environment file.
+                 continue
+-            if current_process_env_str != "":
++            ## The runtime dir and the socket name end up in a systemd
++            ## EnvironmentFile, so only accept characters it reads literally.
++            if re.fullmatch(r"/[A-Za-z0-9._/-]+", current_process_env_str):
+                 xdg_runtime_dir_set.add(current_process_env_str)
+ 
+     wayland_socket_list: list[tuple[str, str]] = []
+@@ -299,7 +301,9 @@ def scan(do_log: bool) -> bool:
+                     ## attempt to determine the file type of a FUSE
+                     ## mountpoint.
+                     continue
+-                if not xdg_runtime_dir_entry.name.startswith("wayland-"):
++                if not re.fullmatch(
++                    r"wayland-[A-Za-z0-9._-]+", xdg_runtime_dir_entry.name
++                ):
+                     continue
+                 wayland_socket_list.append(
+                     (str(xdg_runtime_dir), xdg_runtime_dir_entry.name)
+-- 
+2.43.0
+

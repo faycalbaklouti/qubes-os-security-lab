@@ -10,7 +10,7 @@ Template tag changes remain unhandled, the other half of QubesOS/qubes-issues#11
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested on nested Qubes OS 4.3.2 with `preload-dispvm-max=1` on the disposable template. I ran the signed `qubes-core-dom0` 4.3.53-1, then 4.3.53 with this change, then the signed package again. With `drop` first, the next request used the waiting disposable on stock (3 of 3 pings answered) and a new one with the fix (0 of 3). An unchanged template still hands out its preloaded disposable and refills, a property change still replaces it, and the new integration test (in dom0) and unit test fail on the stock code and pass with the change. I didn't test on real hardware or run the integration test with templates other than fedora-44-xfce; full logs: PROOF_URL
+I tested on nested Qubes OS 4.3.2 with `preload-dispvm-max=1` on the disposable template. I ran the signed `qubes-core-dom0` 4.3.53-1, then 4.3.53 with this change, then the signed package again. With `drop` first, the next request used the waiting disposable on stock (3 of 3 pings answered) and a new one with the fix (0 of 3). An unchanged template still hands out its preloaded disposable and refills, a property change still replaces it, and the new integration test (in dom0) and unit test fail on the stock code and pass with the change. I didn't test on real hardware or run the integration test with templates other than fedora-44-xfce; full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b244e9075741dbbd6c13e3f68684053025325560/proofs/QubesOS__qubes-core-admin__1015-r2/README.md
 
 </details>
 

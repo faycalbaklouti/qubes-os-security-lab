@@ -14,3 +14,11 @@ guide read: qubes-manager (qubes-code-quality/references/repos/qubes-manager.md,
 - #488 v3/488: fix 7f3095d (utils/backup/restore/template files and the commit message taken unchanged from 0c8d0eab, written by Claude Fable 5.2 in EXP-U38-FABLE-PATCH: 545 Fable 5.2 assistant messages, no other family) + tests 981181f; tree d9ac6b060d33fa877824d5f762662afb4c1da910 = PR head tree.
 - #487 v3/487: fix cff0537 + tests 11e5e16, code from 54f38f00 (Claude Opus 5.5, EXP-U14-VER-R2: 177 Opus 5.5 assistant messages, no other family) with the code comment and two test comments rewritten; tree 558af08178009df6ab6bc78b5044353e039092b6. samecode.py (Python 3.13.9, CI image): settings.py and test_vm_settings.py compile to the same code objects as the PR head (line numbers and docstrings ignored); settings.py differs from main (control).
 - #484: rewrite in progress (the PR's code: original commit by Gemini 4 Carbon; the 10 Dec revision and the RESUBMIT-CODE-manager draft have no transcript on aws2).
+
+## Final state (2026-12-16T05:20:06Z)
+
+- Queue items written: RESUBMIT-V3-manager-PR-484 (pr-revision, reply), -485 (pr-revision), -486 (pr-revision), -488 (pr-keep, closed by marmarta 2026-12-15T16:12:45Z).
+- #487 held after shape round 3 (PR-487/HOLD.md); nothing queued or pushed.
+- Final trees: 484 88d84766, 485 8c730e3f, 486 41c8d2aa, 487 a481f96a (held), 488 7373e724; each commit's tree equals the tree CI ran on.
+- perf2bm: three #484 live runs (exit 1 harness stop, exit 0 previous revision, exit 0 final code); stock packages restored, rpm -V clean, qubes removed each time.
+- No compaction in this session, so no skill reload was needed.
