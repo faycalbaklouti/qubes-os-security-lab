@@ -2,7 +2,7 @@
 
 Untrusted software in a named disposable, for example a document opened there, controls only that disposable. The net qube should still enforce the firewall rules the user set on the disposable template. With the signed package, the named disposable loses those rules at the next qubesd restart and gets the default rule, which accepts everything. A named disposable goes through a qubesd restart at every reboot and at every update of `qubes-core-dom0`. I showed this on Qubes OS 4.3.2. The change in QubesOS/qubes-core-admin#1000 keeps the rules. For QubesOS/qubes-issues#11318.
 
-**Result: the bug reproduces on Qubes OS 4.3.2, the change fixes it, and it comes back when the change is taken out.** A disposable template had the single firewall rule `drop`. With the signed package, its disposables had no `firewall.xml`, and after a qubesd restart they listed `accept`. The named one then started with `accept` in its firewall qube, and its pings got out. With the change, they kept `drop`.
+**Result: the bug reproduces on Qubes OS 4.3.2, the change fixes it, and it comes back when the change is taken out.** The live test of 14 Dec ran the earlier form of the change, which differs in one comparison line (see What ships). A disposable template had the single firewall rule `drop`. With the signed package, its disposables had no `firewall.xml`, and after a qubesd restart they listed `accept`. The named one then started with `accept` in its firewall qube, and its pings got out. With the change, they kept `drop`.
 
 ## What ships
 
@@ -11,15 +11,17 @@ Untrusted software in a named disposable, for example a document opened there, c
 | Base | qubes-core-admin `main` 54618967 |
 | Commit 1 | `Save firewall rules cloned from the disposable template` |
 | Commit 2 | `tests: firewall rules cloned for a disposable are saved` |
-| Tree of commit 2 | `f8a23152675d8f26384a7054a3f8053ad809068f` |
+| Tree of commit 2 | `4a031e1883fe1fc82abddb701e2534179a0dd2a3` |
 
-Commit 1 changes 10 lines of `qubes/vm/dispvm.py`. Commit 2 adds one test of 16 lines. Signing the commits changes their hashes but not the tree. The live test of 14 Dec ran on this tree, so it covers the code that ships. Both commits are in `commits.patch`.
+Commit 1 changes 10 lines of `qubes/vm/dispvm.py`. Commit 2 adds one test of 16 lines. Signing the commits changes their hashes but not the tree. Both commits are in `commits.patch`.
+
+The live test of 14 Dec used the earlier form of commit 1, which had `self.firewall != qubes.firewall.Firewall(self)`. After review, commit 1 compares the rule lists directly: `self.firewall.rules != qubes.firewall.Firewall(self).rules`. Two firewalls are equal when their rules are equal ([`Firewall.__eq__`](https://github.com/QubesOS/qubes-core-admin/blob/54618967645f712a6cab3f412b29584d8a2a75d1/qubes/firewall.py#L460-L463)), so both forms decide the same way. That comes from the source, not from a new live run. The new unit test runs the line that ships (`ci.md`).
 
 ## The live test of 14 Dec
 
 The full record with scripts and logs is [proofs/QubesOS__qubes-core-admin__1000-r2](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/README.md).
 
-| Disposable template with the single rule `drop` | Signed 4.3.55-1 | With the change | Signed 4.3.55-1 again |
+| Disposable template with the single rule `drop` | Signed 4.3.55-1 | With the change, earlier form | Signed 4.3.55-1 again |
 |---|---|---|---|
 | `firewall.xml` of the named disposable and of a `qvm-run --dispvm` disposable | none, none | 166 bytes, 166 bytes | none, none |
 | `qvm-firewall <disposable> list` for both after a qubesd restart | `accept` | `drop` | `accept` |
@@ -35,7 +37,7 @@ The decisive lines come from `logs/run1/` of that record, after `systemctl resta
   test-named:
 0   accept  -     -         -        -               -          -       -
       0000 = action=accept
-# with the change
+# with the change, earlier form
   test-named:
 0   drop    -     -         -        -               -          -       -
       0000 = action=drop
@@ -45,7 +47,7 @@ These kept working with the change. A template with the default rules and its di
 
 ## Checks on each commit, 16 Dec
 
-The commands of the repository's CI ran in a Fedora 41 container on the base and on each commit. They are the test suite, pylint, mypy and black. The results are in `ci.md`.
+The commands of the repository's CI ran in a Fedora 41 container on the base and on each commit of the tree that ships. They are the test suite, pylint, mypy and black. The results are in `ci.md`.
 
 | Commit | Tests | pylint, mypy, black |
 |---|---|---|
@@ -55,7 +57,7 @@ The commands of the repository's CI ran in a Fedora 41 container on the base and
 
 The 50 ids are storage and pool tests. They need loop devices, LVM or ZFS, which the container lacks. Their list is in `failed-ids-base.txt`.
 
-The new test fails on the base with only the test added. It passes on commit 2 and fails again with the fix reverted, as `arms.txt` shows. The branch merges into `main` fb2b66d8 without conflict, and its test module passes on the merged tree.
+The new test fails on the base with only the test added. It passes on commit 2 and fails again with the fix reverted, as `arms.txt` shows for the earlier form of commit 1. The arms without the fix have the same tree for both forms. With the fix that ships, the test passes on commit 2 (`ci.md`). The branch that ships merges into `main` fb2b66d8 without conflict. On the merged tree, the disposable and firewall test modules give the results of `main` plus the new test (`merge-tests.txt`).
 
 ## Not covered
 
@@ -66,26 +68,9 @@ The new test fails on the base with only the test added. It passes on commit 2 a
 
 ## Files
 
-- `commits.patch`: the two commits, as `git format-patch` writes them.
-- `ci.md` and `failed-ids-base.txt`: the CI commands on the base and on each commit.
-- `arms.txt`: the three arms of the new test.
-
-Models used: finding by a model the records don't name, the replaced first commit by a model the records don't name, patch by Claude Fable 5.2, split into two commits and the tests commit message by Claude Opus 5.5, live test by Claude Opus 5.5 and Claude Fable 5.2, unit arms and CI by Claude Fable 5.2 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, kind and priority by a judge on Claude Opus 5.5, the PR text by Claude Fable 5.1, this page by Claude Opus 5.5, cut-only text review and reader test by GPT 6.3 Astra.
+- [`commits.patch`](commits.patch): the two commits, as `git format-patch` writes them.
+- [`ci.md`](ci.md) and [`failed-ids-base.txt`](failed-ids-base.txt): the CI commands on the base and on each commit.
+- [`arms.txt`](arms.txt): the three arms of the new test, for the earlier form of commit 1.
+- [`merge-tests.txt`](merge-tests.txt): the merge into `main` and the two test modules on the merged tree.
 
 Written with AI assistance: AI models found the bug, wrote the patch and this page and ran the tests, with no check by hand.
-
-<!-- models: QubesOS/qubes-core-admin#1000 -->
-## Models used for each step of QubesOS/qubes-core-admin#1000
-
-From the lanes' transcripts and records, refusal fallbacks included.
-
-| Step | Model |
-|---|---|
-| finding | not named in the records for this PR (issue QubesOS/qubes-issues#11318 comes from the audit) |
-| patch | Claude Fable 5.2 (fix, test, fix commit message; lane RESUBMIT-CODE-core-admin, 14 Dec); the .rules line of this revision by Claude Opus 5.5 (this lane, 16 Dec) |
-| save analysis and scratch check | Claude Opus 5.5 (FACTS-save.md, expire_demo.py) |
-| ci per commit | Claude Opus 5.5 (16 Dec, Fedora 41 container) |
-| live test | unchanged from the posted PR: Claude Opus 5.5 and Claude Fable 5.2 (14 Dec), proof r3; behaviour is identical, so not re-run |
-| shape review | openai/gpt-6.3-astra (RESUBMIT-V3-core-admin-PR-1000-rules-shape round 1, ship) |
-| text | body unchanged (Claude Fable 5.1, posted 16 Dec 08:15Z); reply by Claude Fable 5.1 (prose_writer.py), cut-only round by GPT 6.3 Astra |
-<!-- /models: QubesOS/qubes-core-admin#1000 -->
