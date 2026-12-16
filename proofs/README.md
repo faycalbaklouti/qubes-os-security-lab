@@ -409,3 +409,31 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-gentoo#41 | QubesOS/qubes-gentoo#41: Portage builds an older signed release under the requested version | see README | [README.md](QubesOS__qubes-gentoo__41-tagcheck-20261216/README.md) |
 | QubesOS/qubes-gui-daemon#190 | qubes-gui-daemon#190, revision: pasting a large image into a qube | see README | [README.md](QubesOS__qubes-gui-daemon__190-revision/README.md) |
 | QubesOS/qubes-gui-daemon#193 | qubes-gui-daemon#193: a window in a window manager's frame keeps its frame | see README | [README.md](QubesOS__qubes-gui-daemon__193-r3/README.md) |
+| Kicksecure/privleap#11 | privleap: `StreamStdin` carries over to the next action, and duplicate keys are accepted | see README | [README.md](Kicksecure__privleap__issue-11-v3/README.md) |
+| QubesOS/qubes-issues#11330 | qubes-guid aborts on a `-p` cardinal list with an empty element or 1000 values (Qubes OS 4.3) | see README | [README.md](QubesOS__qubes-issues__11330__stock-4.3.20/README.md) |
+| QubesOS/qubes-issues#11331 | qrexec-daemon logs the wrong identifier for an unmatched connect message (Qubes OS 4.3) | see README | [README.md](QubesOS__qubes-issues__11331__stock-4.3.15/README.md) |
+| Kicksecure/systemcheck#8 | systemcheck: remove unused sudoers rules for boot logs and anondate | see README | [README.md](Kicksecure__systemcheck__8-v3/README.md) |
+| Whonix/kloak#60 | Whonix/kloak#60: end-to-end test of the revised fix | see README | [README.md](Whonix__kloak__60-r2/README.md) |
+| QubesOS/qubes-antievilmaid#49 | qubes-antievilmaid#49: end-to-end test in a TPM 2.0 VM (16 Dec 2026) | see README | [README.md](QubesOS__qubes-antievilmaid__49-rework/README.md) |
+| QubesOS/qubes-app-linux-img-converter#27 | qvm-convert-img: don't move the image into a `<file>-untrusted` directory | see README | [README.md](QubesOS__qubes-app-linux-img-converter__mv-no-target-dir-v3/README.md) |
+| QubesOS/qubes-builder-gentoo#15 | QubesOS/qubes-builder-gentoo#15: the stage3 is checked against its detached signature | see README | [README.md](QubesOS__qubes-builder-gentoo__15-detached-signature/README.md) |
+| codewhitesec/qubes-keepass#14 | qubes-keepass: re-check of the Xfce window id fix (16 Dec 2026) | see README | [README.md](codewhitesec__qubes-keepass__xfce-window-id-recheck/README.md) |
+| QubesOS/qubes-core-admin-client#543 | qubes-core-admin-client#543: restore-only tags removed from restored qubes | see README | [README.md](QubesOS__qubes-core-admin-client__543-rework/README.md) |
+| QubesOS/qubes-core-admin-client#544 | qubes-core-admin-client#544: no GUI checks in an audio-only qube | see README | [README.md](QubesOS__qubes-core-admin-client__544-rework/README.md) |
+| QubesOS/qubes-core-admin-client#545 | qubes-core-admin-client#545: restore exits with an error when extraction fails | see README | [README.md](QubesOS__qubes-core-admin-client__545-rework/README.md) |
+| QubesOS/qubes-core-admin-client#547 | qubes-core-admin-client#547: dom0 klass without a cached class | see README | [README.md](QubesOS__qubes-core-admin-client__547-rework/README.md) |
+| QubesOS/qubes-core-admin-client#541 | Fill empty power state caches from admin.vm.List | see README | [README.md](QubesOS__qubes-core-admin-client__541-r3/README.md) |
+| QubesOS/qubes-core-admin-client#546 | qvm-template: allow only regular files and directories | see README | [README.md](QubesOS__qubes-core-admin-client__546-r3/README.md) |
+| QubesOS/qubes-core-qrexec#257 | QubesOS/qubes-core-qrexec#257: the retry and its tests in separate commits | see README | [README.md](QubesOS__qubes-core-qrexec__257-v3/README.md) |
+| QubesOS/qubes-core-qrexec#259 | QubesOS/qubes-core-qrexec#259: qrexec-agent stops waking up every second when idle | see README | [README.md](QubesOS__qubes-core-qrexec__259-v3/README.md) |
+| QubesOS/qubes-core-qrexec#262 | QubesOS/qubes-core-qrexec#262: policy.RegisterArgument checks the rule before writing it | see README | [README.md](QubesOS__qubes-core-qrexec__262-v3/README.md) |
+| QubesOS/qubes-core-qrexec#263 | QubesOS/qubes-core-qrexec#263: the fix and its tests in separate commits | see README | [README.md](QubesOS__qubes-core-qrexec__263-v3/README.md) |
+| QubesOS/qubes-manager#484 | qubes-manager: a copy from Log Viewer leaves an older image on the global clipboard (QubesOS/qubes-manager#484) | see README | [README.md](QubesOS__qubes-manager__484-v3/README.md) |
+| QubesOS/qubes-manager#485 | qubes-manager: crash when a thread finishes during a message box (QubesOS/qubes-manager#485), the split commits | see README | [README.md](QubesOS__qubes-manager__485-v3/README.md) |
+| QubesOS/qubes-manager#486 | qubes-manager: dots in the clone name and search fields (QubesOS/qubes-manager#486), the split commits | see README | [README.md](QubesOS__qubes-manager__486-v3/README.md) |
+| QubesOS/qubes-manager#488 | qubes-manager: show text from other qubes as plain text (QubesOS/qubes-manager#488), the split commits | see README | [README.md](QubesOS__qubes-manager__488-v3/README.md) |
+| QubesOS/qubes-mgmt-salt-dom0-virtual-machines#101 | qubes-mgmt-salt-dom0-virtual-machines#101: quote the password hash in the sys-gui pillars | see README | [README.md](QubesOS__qubes-mgmt-salt-dom0-virtual-machines__101-quote-hash/README.md) |
+| mirage/mirage-qubes#84 | mirage/mirage-qubes#84: end-to-end test of the revised branch | see README | [README.md](mirage__mirage-qubes__84-rework/README.md) |
+| reynir/qubes-mirage-ssh-agent#20 | reynir/qubes-mirage-ssh-agent#20: end-to-end test on bare-metal Qubes OS 4.3.2 [bug:mid] | see README | [README.md](reynir__qubes-mirage-ssh-agent__20-v3/README.md) |
+| robur-coop/qubes-miragevpn#25 | qubes-miragevpn#25: proof for the revised branch | see README | [README.md](robur-coop__qubes-miragevpn__25-rework/README.md) |
+| QubesOS/rust-vmm#1 | QubesOS/rust-vmm#1: lazy Xen grant memory accesses (rework of 16 Dec 2026) | see README | [README.md](QubesOS__rust-vmm__1__rework/README.md) |

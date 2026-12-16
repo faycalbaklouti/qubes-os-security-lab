@@ -1,5 +1,5 @@
-# sourced by run.sh and the scen-*.sh scripts; run.sh holds flock /root/e2e/LOCK
-D=/root/e2e/RESUBMIT-CODE-dlc-w2; LANE=RESUBMIT-CODE-desktop-linux-common-w2
+# sourced by run.sh and the scen-*.sh scripts; run.sh runs under flock /root/e2e/LOCK
+D=/root/e2e/RESUBMIT-V3-dlc83; LANE=RESUBMIT-V3-desktop-linux-common
 A=/home/user/.local/share/qubes-appmenus
 log(){ echo "[$(date -u +%H:%M:%S)] $*"; }
 swaplog(){ echo "$(date -u +%FT%TZ) $LANE $*" >> /root/e2e/SWAP.log; }

@@ -5,6 +5,7 @@ PR head tested: `c37142d9310e5473ce3d1d963b9fa8be015506cc` (base `02d51a15`, mai
 ## Environment
 - Bare-metal Qubes OS 4.3.2, Xen 4.19.6 (`xen-hypervisor-4.19.6-7.fc41`), dom0 kernel 6.18.64-1.qubes.fc41, `qubes-core-dom0-4.3.53`. No KSM in dom0. dom0 boot_id `2b9452b8-8c8e-474c-81a2-e988c10e27da`.
 - Windows qube `e2e-l7-win`: Windows 11 Enterprise Evaluation 10.0.26300.9457, stock Qubes Windows Tools `qubes-windows-tools-4.3.0-1` (built from this PR's base). No `FileEditor` value set, so the PR uses the default editor.
+- `release4.3` points to the commit tagged `v4.2.2`. Its file editor sources match `main` (see `release-check.txt`).
 - Calling qube `e2e-l7-mgmt` (Fedora 44), `qvm-open-in-vm e2e-l7-win <file>` (qubes.OpenInVM, policy allow).
 - PR build: `vm-file-editor.exe` built with the EWDK through qubes-builderv2's local Windows build script, installed over the stock file by a SYSTEM task, qube rebooted, hashes logged (`runs/l7b-seq-pr21.txt`); stock restored afterwards (`runs/l7b-seq-stockA.txt`).
 

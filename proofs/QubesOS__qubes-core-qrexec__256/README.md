@@ -1,26 +1,64 @@
-# QubesOS/qubes-core-qrexec#256: policy_pending bounds and signal-killed policy handlers
+# qrexec-daemon: refused call after a killed policy handler, and the ident in the unmatched-connect log line
 
-PR head: `0bc12b62`. Tested code: the PR commit applied to `v4.3.15` (lab commit `0ffb72a2`, `git patch-id` identical to the PR commit), built as `qubes-core-qrexec-dom0-4.3.15-1.fc41.l3pr256`. Stock: the official `qubes-core-qrexec-dom0-4.3.15-1.fc41`. See `BUILD.md`.
+Proof for [QubesOS/qubes-core-qrexec#256](https://github.com/QubesOS/qubes-core-qrexec/pull/256), revision of 16 Dec 2026. It fixes two bugs in `qrexec-daemon`:
 
-Environment: bare-metal Qubes OS 4.3.2, Xen 4.19.6, dom0 kernel 6.18.64-1.qubes.fc41, Fedora 44 qubes with the stock agent. Date: 2026-12-12.
+- [QubesOS/qubes-issues#11399](https://github.com/QubesOS/qubes-issues/issues/11399): when the process the daemon forks to get a call's policy decision is killed by a signal, the calling qube gets no answer.
+- [QubesOS/qubes-issues#11331](https://github.com/QubesOS/qubes-issues/issues/11331): for a `MSG_SERVICE_CONNECT` whose ident matches no pending call, the error line names the wrong ident (usually an empty one).
 
-KSM: off (dom0 `/sys/kernel/mm/ksm/run` = 0 during the runs; Xen does not merge guest pages).
+Both need something in dom0, so neither is a security issue.
 
-## Setup
+## What was tested
 
-Script `t256.sh`, raw output `run.log`, daemon log excerpts `daemon-log-*.txt`, package swap log `swaplog-qrexec-256.log`.
-
-- `e2e-l3-s256s` runs under the stock `qrexec-daemon` (`a6f5ca99...`); `e2e-l3-s256p` under the PR daemon (`099522ec...`, the hash of the binary in the PR RPM, read from `/proc/<pid>/exe`). The PR package was installed for 9 s under the host lock while `e2e-l3-s256p` started; stock was reinstalled (`rpm -V` clean).
-- Both qubes have `guivm` set to `e2e-l3-gui`, whose `policy.Ask` service is a script that only sleeps, so a call with an `ask` rule (`test.L3Ask * @tag:e2e-l3 @tag:e2e-l3 ask`) stays pending and its handler process (forked by the qube's `qrexec-daemon`) stays alive. No dialog appears on the screen.
-
-## Result
-
-| Check | Stock 4.3.15 daemon | PR daemon |
+| Branch | Commits | Tree |
 |---|---|---|
-| A: `qrexec-client-vm e2e-l3-b test.L3Ask` from the qube, then `kill -9` of the daemon's handler processes after 5 s | the caller is still waiting at 60 s (exit 124); nothing in the daemon log | the caller gets `Request refused` after 4 s (exit 126); log: `Handler for connection SOCKET13 killed by signal 9` |
-| later normal call from the same qube | works | works |
-| B: a dom0 client connects to `/var/run/qubes/qrexec.<qube>` and sends `MSG_SERVICE_CONNECT` with the unknown ident `L3UNMATCHED` (22 / 1 calls pending) | logs `Connection with ident SOCKET196 not requested or already handled`: the ident of an unrelated slot, not the one received | logs `Connection with ident L3UNMATCHED not requested or already handled` |
+| `main` (base) | `af105736` | |
+| PR (pushed) | 4 commits, head `a4bc35d6` | `561e65a3fab7a62049d6cac4690373265d8ca408` |
+| dom0 test build | the same 4 commits cherry-picked on `v4.3.15` (`205db68a`) | daemon change identical (same `git patch-id`) |
+| reverted build | the dom0 test build with both fixes reverted | |
 
-The second handler killed in A belonged to an earlier allowed call of the qube; the PR daemon logs it as `killed by signal 9, but the response (allow) was already sent`, stock says nothing.
+## Results on Qubes OS 4.3.2
 
-Not covered: the out-of-bounds read itself needs all 256 `policy_pending` slots in use. Holding 256 `ask` calls open this way is not possible on a default dom0: each pending ask keeps a dom0 -> GuiVM `policy.Ask` connection, and dom0's `xen_gntalloc` limit (1024 pages, 33 per connection) is reached after about 30. B therefore ran with 22 (stock) and 1 (PR) pending calls, which shows the wrong-ident log line but not the read past the array. That case is covered by the PR's socket-backend tests only. While B ran, dom0's grant limit was exhausted for about 3 minutes (11:04 to 11:07 UTC), which may have made other dom0 -> qube calls on the host fail in that window.
+The machine ran bare-metal Qubes OS 4.3.2 with Xen 4.19.6 and dom0 kernel 6.18.64. Three throwaway qubes were used, one per daemon build. Each was started while its build was installed, so its daemon ran that build for the qube's whole life. In the run log, the qube ending in `-s` runs the official 4.3.15 RPM, `-p` the PR and `-r` the build with both fixes reverted. The log also prints the hash of each running daemon next to the binary in each RPM. The GuiVM's ask service only sleeps, so an `ask` call stays pending without a dialog on screen.
+
+| Case | Stock 4.3.15 | PR | Fixes reverted |
+|---|---|---|---|
+| Handler of a call waiting at `ask` killed with SIGKILL | `caller exit=124 after 60 s` (still waiting when `timeout 60` ended it) | `caller exit=126 after 2 s`, `Request refused` | `caller exit=124 after 60 s` |
+| Handler of an already allowed call killed | nothing logged | `exited with code 137, but the response (allow) was already sent` | nothing logged |
+| `MSG_SERVICE_CONNECT` with ident `RV3UNMATCHED` | `Connection with ident  not requested or already handled` | `Connection with ident RV3UNMATCHED not requested or already handled` | `Connection with ident  not requested or already handled` |
+| Allowed call before and after | `ok exit=0` | `ok exit=0` | `ok exit=0` |
+| Call with no policy | `Request refused exit=126` | `Request refused exit=126` | `Request refused exit=126` |
+| Daemon at the end | alive | alive | alive |
+
+The script kills every child of the qube's daemon. In case A that included a second child whose call had already been allowed (`SOCKET12` in the PR's log). The PR daemon logged the "already sent" line for it and sent nothing.
+
+Two things were not tested. One is a real confirmation dialog left open. The other is the read past the end of the pending-call table, which needs 256 pending calls. Dom0's grant limit stops pending `ask` calls at about 30: in the [run of 12 Dec](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8d7f70736332e801560d76c60da0e96a92df698a/proofs/QubesOS__qubes-core-qrexec__256/traces/04-before-and-after-unmatched-msg-service-c.txt), 256 calls were started and only 22 stayed pending. The second fix removes that read because the log line no longer indexes the table.
+
+The full run is in [e2e/run.log](e2e/run.log). The package swaps, with the signature check of the official RPMs and a clean `rpm -V` after each swap, are in [e2e/swap.log](e2e/swap.log). The scripts are in [e2e/](e2e/) and the package hashes in [rpms.sha256](rpms.sha256).
+
+## Unit tests
+
+The tests ran in a Fedora 41 container with the socket vchan library. They used the commands the repository's CI runs: the test suite, the suite under ASan and UBSan, the vim and fuzz tests, and black and pylint.
+
+| Commit | Suite | Lint |
+|---|---|---|
+| 1 `daemon: refuse a call whose policy handler was killed` | 404 passed | black and pylint pass |
+| 2 `tests: check refusal after the policy handler is killed` | 405 passed | pass |
+| 3 `daemon: log the ident of an unexpected service connection` | 405 passed | pass |
+| 4 `tests: check the ident logged for an unexpected connection` | 405 passed | pass |
+| head, ASan/UBSan | 405 passed | |
+| head, vim and fuzz tests | pass | |
+
+Each new test, run alone:
+
+| Test | `main` plus the test | PR | fix reverted |
+|---|---|---|---|
+| `test_trigger_service_handler_killed` | fails (`TimeoutError: timed out` after 10 s) | passes in 0.36 s | fails (`TimeoutError`) |
+| `test_client_service_connect_unexpected` | fails (log has an empty ident) | passes | fails (empty ident) |
+
+Logs: [unit-tests/](unit-tests/) and [unit-tests/ci-summary.txt](unit-tests/ci-summary.txt).
+
+## How the packages were built
+
+The build script in [build/](build/) archives the tested commit and builds the RPMs from the repository's own spec files. It runs in a Fedora 41 container that takes build dependencies from the signed Qubes R4.3 `current` repository. The dist tag names each build (`.fc41.rv3pr256` and `.fc41.rv3rev256`). The dom0 packages were installed without scriptlets, which only restart dom0's shared policy daemon. The official signed 4.3.15 RPMs were put back right after each qube started.
+
+Written with AI assistance: AI models ran these tests and wrote this page, with nothing checked by hand.

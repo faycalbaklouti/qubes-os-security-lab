@@ -1,0 +1,14 @@
+FROM registry.fedoraproject.org/fedora:latest
+RUN dnf install -y python3-black python3-pylint python3-pip patch curl git && dnf clean all
+RUN file_to_patch=$(python3 -c 'import astroid.builder;print(astroid.builder.__file__)') && \
+    patch_url=https://github.com/QubesOS/qubes-continuous-integration/raw/main/scripts/pylint-astroid-workaround-2190.patch && \
+    if grep -q 'from_node, global_names' "$file_to_patch"; then patch_url=${patch_url/.patch/-4.0.1.patch}; fi && \
+    curl -sSL "$patch_url" | patch "$file_to_patch" && \
+    patch_url=https://github.com/QubesOS/qubes-continuous-integration/raw/main/scripts/python-astroid-brain_gi.patch && \
+    curl -sSL "$patch_url" | patch -d /usr/lib/python3.*/site-packages -p 1
+RUN dnf install -y python3-gobject gtk3 python3-pytest python3-coverage python3-devel pam-devel gcc make \
+        python3-pytest-asyncio python3-inotify python3-gbulb && dnf clean all
+COPY requirements.txt /tmp/requirements.txt
+RUN useradd -m tester
+USER tester
+RUN pip3 install --user --quiet -r /tmp/requirements.txt

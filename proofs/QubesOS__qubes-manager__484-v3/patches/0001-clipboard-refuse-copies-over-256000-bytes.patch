@@ -1,0 +1,59 @@
+From a19cb56eeb8179af259754f905bfc5e8b34e1c56 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 04:24:00 +0000
+Subject: [PATCH 1/3] clipboard: refuse copies over 256000 bytes
+
+Log Viewer can copy up to 1 MiB of log, and qubes-guid pastes the
+whole file into the qube. With QubesOS/qubes-gui-agent-linux#278, the
+GUI agent exits when it receives more than 256000 bytes of text, the
+GUI protocol's limit.
+
+Refuse longer text, as QubesOS/qubes-desktop-linux-manager#361 does
+for copies from qui-clipboard, and write the encoded text.
+---
+ qubesmanager/clipboard.py | 16 +++++++++++++---
+ 1 file changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/qubesmanager/clipboard.py b/qubesmanager/clipboard.py
+index eccd810..f646db3 100644
+--- a/qubesmanager/clipboard.py
++++ b/qubesmanager/clipboard.py
+@@ -31,12 +31,23 @@ APPVIEWER_LOCK = "/var/run/qubes/appviewer.lock"
+ CLIPBOARD_CONTENTS = "/var/run/qubes/qubes-clipboard.bin"
+ CLIPBOARD_SOURCE = CLIPBOARD_CONTENTS + ".source"
+ 
++MAX_CLIPBOARD_BUFFER_SIZE = 256000
++
+ 
+ def do_dom0_copy():
+     copy_text_to_qubes_clipboard(QApplication.clipboard().text())
+ 
+ 
+ def copy_text_to_qubes_clipboard(text):
++    text_enc = text.encode("utf-8")
++    if len(text_enc) > MAX_CLIPBOARD_BUFFER_SIZE:
++        QMessageBox.warning(
++            None,
++            QCoreApplication.translate("Clipboard", "Warning!"),
++            QCoreApplication.translate(
++                "Clipboard", "Text is too big for Qubes clipboard!"))
++        return
++
+     # inter-appviewer lock
+ 
+     try:
+@@ -58,9 +69,8 @@ def copy_text_to_qubes_clipboard(text):
+                     "Clipboard", "Error while locking Qubes clipboard!"))
+         else:
+             try:
+-                with open(CLIPBOARD_CONTENTS, "w", encoding='utf-8') \
+-                        as contents:
+-                    contents.write(text)
++                with open(CLIPBOARD_CONTENTS, "wb") as contents:
++                    contents.write(text_enc)
+                 with open(CLIPBOARD_SOURCE, "w", encoding='utf-8') as source:
+                     source.write("dom0")
+             except Exception:  # pylint: disable=broad-except
+-- 
+2.43.0
+
