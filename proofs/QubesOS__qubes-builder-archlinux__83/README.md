@@ -87,3 +87,18 @@ The make-target builds are in `logs/build-*.log`, the builderv2 run in `logs/qb-
 Models used: the finding (9 Dec) by an AI audit lane, reviewed by Claude Fable 5.2 and Gemini 4 Carbon; the live check of the published template (12 Dec, QubesOS/qubes-issues#11350) with tests by Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5, and review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon; this revision, its patch, builds, boot tests and this page by Claude Opus 5.5; review of the plan and the patch, and the removal-only review of the final tree, by GPT 6.3 Astra; the pull request text by Claude Opus 5.5 in a clean context, with a cut-only review by GPT 6.3 Astra.
 
 Written with AI assistance: AI models found the bug, wrote the patch and this page, and ran all builds and boot tests, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-builder-archlinux#83 -->
+## Models used for each step of QubesOS/qubes-builder-archlinux#83
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding (9 Dec) | an AI audit lane (E4); findings reviewed by Claude Fable 5.2 and Gemini 4 Carbon |
+| decision, plan, patch, commit message, builds, boot tests, proof page | Claude Opus 5.5 (anthropic/claude-opus-5-5), this lane |
+| plan, patch and shape reviews | GPT 6.3 Astra (openai/gpt-6.3-astra) |
+| PR body | Claude Opus 5.5 in a clean context (prose_writer.py; text taken from the writer session transcript after the tool timed out, see body-writer.source.txt) |
+| prose cut and reader review | GPT 6.3 Astra |
+| disclosure sentence | added by this lane from its records |
+<!-- /models: QubesOS/qubes-builder-archlinux#83 -->
