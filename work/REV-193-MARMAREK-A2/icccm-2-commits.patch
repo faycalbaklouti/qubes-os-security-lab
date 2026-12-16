@@ -1,0 +1,104 @@
+From b3116024a8a4c83a9791c2ef69e71908a7a56a06 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 13:12:18 +0000
+Subject: [PATCH 1/2] xside: move MSG_UNMAP handling to handle_unmap()
+
+Keep the dispatcher short, as for the map and dock messages. No
+functional change.
+---
+ gui-daemon/xside.c | 29 ++++++++++++++++++-----------
+ 1 file changed, 18 insertions(+), 11 deletions(-)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index 606c7ac..6862721 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -3893,6 +3893,23 @@ static void handle_map(Ghandles * g, struct windowdata *vm_window)
+     }
+ }
+ 
++/* handle VM message: MSG_UNMAP
++ * Unmap the window */
++static void handle_unmap(Ghandles * g, struct windowdata *vm_window)
++{
++    /*
++     * Mapping/unmapping of a docked window should be done via setting
++     * _XEMBED_INFO property. Consider doing this in the future, but definitely
++     * avoid direct action behind embedder backs.
++     */
++    if (vm_window->is_docked)
++        return;
++    vm_window->is_mapped = 0;
++    (void) XUnmapWindow(g->display, vm_window->local_winid);
++    if (vm_window->remote_winid != FULLSCREEN_WINDOW_ID)
++        release_mapped_mfns(g, vm_window);
++}
++
+ /* handle VM message: MSG_DOCK
+  * Try to dock window in the tray
+  * Rest of XEMBED protocol is catched in VM */
+@@ -4309,17 +4326,7 @@ static void handle_message(Ghandles * g)
+         break;
+     case MSG_UNMAP:
+         CHECK_LEN(0, UNMAP);
+-        /*
+-         * Mapping/unmapping of a docked window should be done via setting
+-         * _XEMBED_INFO property. Consider doing this in the future, but definitely
+-         * avoid direct action behind embedder backs.
+-         */
+-        if (vm_window->is_docked)
+-            break;
+-        vm_window->is_mapped = 0;
+-        (void) XUnmapWindow(g->display, vm_window->local_winid);
+-        if (vm_window->remote_winid != FULLSCREEN_WINDOW_ID)
+-            release_mapped_mfns(g, vm_window);
++        handle_unmap(g, vm_window);
+         break;
+     case MSG_CONFIGURE:
+         CHECK_LEN(sizeof(struct msg_configure), CONFIGURE);
+-- 
+2.43.0
+
+
+From b128b31c58d19af43a468af31fc06114b90a201e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 13:12:38 +0000
+Subject: [PATCH 2/2] xside: withdraw the window on MSG_UNMAP
+
+XUnmapWindow() does nothing to a window that the window manager has
+already unmapped (minimized). When the VM then unmaps it, the window
+manager keeps it in its frame. ICCCM 4.1.4 requires a client that
+withdraws a window to follow the unmap with a synthetic UnmapNotify sent
+to the root window. Use XWithdrawWindow(), which does both.
+---
+ gui-daemon/xside.c | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index 6862721..d2897d3 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -3894,7 +3894,7 @@ static void handle_map(Ghandles * g, struct windowdata *vm_window)
+ }
+ 
+ /* handle VM message: MSG_UNMAP
+- * Unmap the window */
++ * Withdraw the window */
+ static void handle_unmap(Ghandles * g, struct windowdata *vm_window)
+ {
+     /*
+@@ -3905,7 +3905,10 @@ static void handle_unmap(Ghandles * g, struct windowdata *vm_window)
+     if (vm_window->is_docked)
+         return;
+     vm_window->is_mapped = 0;
+-    (void) XUnmapWindow(g->display, vm_window->local_winid);
++    /* Unmap the window and send the synthetic UnmapNotify that ICCCM 4.1.4
++     * requires for the transition to the Withdrawn state, so that the window
++     * manager releases the window even if it is already unmapped (iconic). */
++    (void) XWithdrawWindow(g->display, vm_window->local_winid, g->screen);
+     if (vm_window->remote_winid != FULLSCREEN_WINDOW_ID)
+         release_mapped_mfns(g, vm_window);
+ }
+-- 
+2.43.0
+

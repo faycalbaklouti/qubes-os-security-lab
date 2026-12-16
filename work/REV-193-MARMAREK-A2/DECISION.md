@@ -18,3 +18,14 @@ Differences from tree 1310f3d9, none in behaviour:
 Result: commit c56d250fd9ccd7c2ae46bdba533788c34dcdacdf, tree acc76afad3e954f63625a59c3c0e0649288f4e60, on main 4d8c2519. The commit message is commit-msg.txt, written by this lane in an earlier Claude session, and still true. Author and committer are faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>. It is unsigned, with no trailers, and still cherry-picks cleanly onto release4.3 0542143e.
 
 Because the tree changed, the build, the shape round and the live test ran again on this tree (SUMMARY.md). The tree 1310f3d9 artefacts are kept in superseded-tree1310f3d9/ and are not part of the item.
+
+
+## 16 Dec, from 13:05Z: marmarek's ICCCM request (session 01a27ef5, Claude Opus 5.5)
+
+marmarek's second comment (4946180773) named the cause of the interaction and asked for two things: the synthetic UnmapNotify of ICCCM 4.1.4 after the unmap, and a new handle_unmap() for the MSG_UNMAP handling. Choices, each with the council's agreement (plan round, patch rounds 1-2, shape round 1 on tree 04b30a80):
+
+- XWithdrawWindow() rather than an explicit XSendEvent(): it is Xlib's function for exactly this transition (unmap plus the synthetic UnmapNotify with the spec's fields), one line, and the file already uses its counterpart XIconifyWindow() for the minimize request. The comment above the call names ICCCM 4.1.4 and says why the plain unmap isn't enough.
+- Two commits on top of the signed PR head e8336df4, not one: the move is a pure move (b3116024, no behaviour change) and the withdraw is a one-line change plus its comment (b128b31c), so a reviewer can see the functional difference directly. Nothing in the first commit changed, so the push extends the remote head (no history rewrite).
+- Nothing else: the other two XUnmapWindow() calls are not withdraws, the pending flag and the override-redirect check stay, no test commit because the repository has no C test harness (the proof is the live run).
+
+Written in this session by hand (commit messages reworded after the critics' points; "VM" kept as the repository's commits say). The live run on bare-metal Qubes OS 4.3.2 compared main, the PR head, this tree, the PR head again (reverted) and stock in one session; the must-keep list ran in a second pass with qvm-start-daemon under the name dom0 (that host's local name falls back to its hostname, so qvm-start-daemon skips every qube there). The PR body and the reply were written by Claude Fable 5.1 through prose_writer.py (the writer gate's first choice today), with placement fixes by this session, and cut-only rounds.

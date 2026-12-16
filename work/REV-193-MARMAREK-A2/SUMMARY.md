@@ -69,3 +69,32 @@ The pre-judge held REV-193-MARMAREK-A2-revision (automatic round 1) because two 
 - Queue item updated in place (07:27Z, newer than its hold): planned_sha256 of body.md, council_record, models.hold_fix and models.hold_fix_plan_review, notes. Code, tree acc76afa, bundle e65a38f7, title, commit message, proof README and the reply item are unchanged. Thread re-checked: nothing newer than 4928925920.
 
 Files written in this session: the three RESPONSES.md files, PLAN.md (hold-fix section and decision), PLAN-holdfix.md, council-holdfix-r1.log, body.md, round4-texts/body-before-holdfix-602e733b.md, tmp/holdfix_item.py, tmp-revision-item-before-holdfix-*.json, the queue item, this section, NOTES.md and STATUS. No off-Claude turn in this session (PI_MODEL claude-opus-5-5).
+
+
+## 16 Dec, from 13:05Z: marmarek's ICCCM request answered (session 01a27ef5, Claude Opus 5.5)
+
+marmarek's inline comment 4946180773 (12:56Z) asked to add the ICCCM 4.1.4 synthetic UnmapNotify after the unmap and to move the MSG_UNMAP handling into a new handle_unmap(). Done and queued:
+
+| Item | Kind | What the judge does |
+|---|---|---|
+| REV-193-MARMAREK-A2-revision-icccm | pr-revision | publish proof-for-publish/QubesOS__qubes-gui-daemon__193-r4 as proofs/QubesOS__qubes-gui-daemon__193-r4, replace TRACKER_SHA in body-icccm.md and reply-icccm.md, sign the two new commits (trees unchanged) and push them on top of e8336df4 (a normal push), set the body (title unchanged) |
+| REV-193-MARMAREK-A2-reply-icccm | reply, in_reply_to 4946180773, depends_on the revision | after the push, post reply-icccm.md in his thread |
+
+| Part | State | Where |
+|---|---|---|
+| Patch | two commits on the signed PR head e8336df4: b3116024 moves the MSG_UNMAP body into handle_unmap() (pure move, +18/-11), b128b31c calls XWithdrawWindow() instead of XUnmapWindow() with an ICCCM 4.1.4 comment (+5/-2); tree 04b30a80; noreply author and committer, unsigned, no trailers | qubes-gui-daemon-193-icccm.bundle, icccm-2-commits.patch, commit-msg-icccm-{1,2}.txt |
+| Council | plan round 1 (4 blocking points on verification and publication, answered; code choices agreed), patch round 1 (blocking: wrong series exported) and round 2 (clean), shape round 1 on tree 04b30a80: ship from Gemini 4 Neon (GPT 6.3 Astra failed after 9 s); RESPONSES.md in every round | COUNCIL/REV-193-MARMAREK-A2-icccm-{plan,patch,shape} |
+| Build | make all -Werror 0 warnings and black clean on both commits (check-icccm-20261216.log); RPMs rmwd from the spec; debugsource xside.c identical to tree 04b30a80 | /srv/rev193m-a2/rpms/rmwd, kit/rpms/rmwd |
+| Live test | run 7 on bare-metal Qubes OS 4.3.2 (xfwm4 4.18.0, KSM off, boot_id 7824a2b8), in one session: main, PR head (acc76afa), this tree, PR head again (reverted), stock. Withdraw check after MSG_UNMAP of a minimized window: main 0/5 withdrawn (kept in frame, Iconic, in the client list), PR head 0/5, this tree 5/5 withdrawn (root parent, WithdrawnState, out of the client list and the taskbar), reverted 0/2, stock 0/2; remap shown 5/5; override-redirect reuse at once and after 1.5 s: popup on every build, BAD 0. Reproducer on this tree: minimized 0/5, race 0/105, quick managed 5 then popup 5, reuse managed 5 and 5 (the redundant-map case). Must-keep 13/13 (second pass, qvm-start-daemon under the name dom0). Stock restored each time, rpm -V clean, qube removed, locks free | proof-for-publish/QubesOS__qubes-gui-daemon__193-r4 (README 0 FAIL, 20 WARN), raw-logs/run-7 |
+| Body | written by Claude Fable 5.1 through prose_writer.py from the rewritten FACTS.md, four placement fixes, cut-only round clean (18 cuts taken, the "I reproduced this" ground restored); pr-body 0 FAIL, 2 WARN; 378 visible words; TRACKER_SHA in 3 URLs for the executor | body-icccm.md, COUNCIL/REV-193-MARMAREK-A2-icccm-body |
+| Reply | written by Claude Fable 5.1 through prose_writer.py, cut-only round clean (6 cuts taken, one skimmed clause deleted), disclosure names the writer; reply 0 FAIL, 1 WARN | reply-icccm.md, COUNCIL/REV-193-MARMAREK-A2-icccm-reply |
+
+What the maintainer gets: with the withdraw, xfwm4 drops a window the qube unmaps after minimizing it (the taskbar entry goes away), which is the ICCCM behaviour he named; the override-redirect check stays, because a map with override-redirect that arrives before xfwm4 processes the withdraw still finds the frame or the pending request (the race tries all end managed).
+
+Things that went wrong and were fixed, all recorded on the proof page: the first live start used the old guest program without the new MAP command (stopped, stock restored, started again); the must-keep list didn't run in the main pass because qvm-start-daemon on that host skips every qube (its local name falls back to the hostname), so a second script started it under the name dom0 in a UTS namespace (two false starts of that script, each restoring stock); the patch round's first export took the wrong two commits.
+
+Screenshots: another lane's qube window was open behind the test windows on that shared display. Its name and the test qube's lab name in the title bars are blacked out in the published captures (tmp/redact_shots.py, template matching; README says so).
+
+Models: Claude Opus 5.5 wrote the code, the commit messages, the test driver and the guest program's MAP command, FACTS.md, the proof README and the notes; Claude Fable 5.1 wrote the body and the reply (prose_writer.py); GPT 6.3 Astra critiqued the plan, the patch and both texts; Gemini 4 Neon did the shape review. Every turn of this session ran on Claude Opus 5.5 (PI_MODEL claude-opus-5-5).
+
+Follow-ups for the orchestrator: perf3bm's qubesadmin local_name is "perf3bm" (dom0's qubesdb /name isn't readable or set), so qvm-start-daemon skips every qube there; kit/t193wd-mk.sh has the workaround. The body's prose round was started with --author claude-opus-5-5 before the writer log showed claude-fable-5-1; the record and the item say so.

@@ -1,0 +1,1 @@
+Tree under review: 04b30a8074be6f0fd1779143ac06015719b30f0e (branch fix/keep-managed-windows-non-or in the lane clone, two commits on the signed PR head e8336df4 of QubesOS/qubes-gui-daemon#193). The diff is gh/pr193..HEAD. Reviewer: remove only; answer the five shape questions.

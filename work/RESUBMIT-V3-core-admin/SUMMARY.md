@@ -65,3 +65,30 @@ The earlier councils of 14 Dec (GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, C
 - QubesOS/qubes-issues#11372 asks for firewall and tags. Once #1015 is updated, the issue text should say the firewall half is fixed at hand-out time.
 - QubesOS/qubes-issues#11318 still carries `[sec:high]` in its title; the priority judge's verdict moves it to `[sec:mid]` together with #1000 (an issue edit, not part of this lane's items).
 - Tracker notes still open: `TRACKER-NOTE-api-internal-suspend-test-order.md` (on `main`, `test_001_suspend_post` depends on the file `test_000` writes), the client's handling of `backup-restore-` tags (limit of #1032), tags of preloaded disposables and discarding one that is still starting (#1015), and the timer of a removed disposable (#1000).
+
+## Maintainer replies (16 Dec, after the PR items)
+
+| thread | question | answer | queue item | models |
+|---|---|---|---|---|
+| [#1000 review comment 4946685083](https://github.com/QubesOS/qubes-core-admin/pull/1000#discussion_r4946685083) (ben-grande, 13:34Z) | "`isinstance`?" on `qubes/vm/dispvm.py:655` | The line compares rules, not types (`Firewall.__eq__`, `Firewall(self)` loads from disk), and the reply offers to spell out `.rules`. No code change. | `RESUBMIT-V3-core-admin-PR-1000-reply-ben`, reply, council round 1 clean | facts: Claude Opus 5.5; text: Claude Fable 5.1; cut: Gemini 4 Neon |
+| [#1029 comment 7773044561](https://github.com/QubesOS/qubes-core-admin/pull/1029#issuecomment-7773044561) (ben-grande, 13:54Z) | "Interested in doing that?" (the real fix in libxl and the stubdomain) | Yes to a separate qubes-vmm-xen-stubdom-linux PR tested end to end; we can't send patches to xen-devel, so he chooses between a xen-devel report without a patch and a qubes-vmm-xen patch. Sized in `PR-1029/reply-ben/FACTS-libxl.md`. | `RESUBMIT-V3-core-admin-PR-1029-reply-ben`, comment, council round 1 clean (7 cuts taken) | source reading and facts: Claude Opus 5.5; text: Claude Fable 5.1; cut and reader: GPT 6.3 Astra |
+
+style-check --kind reply on the #1029 reply: 0 failures, 0 warnings. Neither the stubdomain nor the libxl change has been started: they wait for ben's answer, and `TRACKER-NOTES.md` holds the plan for the follow-up lane (where each change goes, the PCI precedent in libxl, the gateway channel the stubdomain needs, and the test arms). No VM or throwaway qube was started in this session.
+
+
+## Resume 16 Dec 14:08-14:25 UTC: #1000 revision after ben-grande's ".rules / Firewall.save" comments
+
+skills loaded: qubes-code-quality (repo guide qubes-core-admin.md), qubes-description-quality 2026-12-16T14:12Z. Lane model this run: Claude Opus 5.5 (PI_MODEL=claude-opus-5-5).
+
+| PR | keep or rewrite | commits | diff before and after | tests | proof | queue item |
+|---|---|---|---|---|---|---|
+| #1000 | rewrite of one line: compare `.rules` in dispvm.py; Firewall.save() left as is | 99466c34 fix, 9c1a42fd tests; tree 4a031e1883fe | 26 insertions, 2 files -> 26 insertions, 2 files | CI commands per commit in the Fedora 41 container: failing ids identical to base (50); pylint, mypy, black 0; new test fails on base, passes on head (PR-1000/rules/ci.md) | r3 still holds: behaviour identical (Firewall.__eq__ compares .rules) | RESUBMIT-V3-core-admin-PR-1000-rules (pr-revision) and RESUBMIT-V3-core-admin-PR-1000-rules-reply (reply, in_reply_to 4946685083, depends_on the revision) |
+
+Why not inside Firewall.save(): Firewall._expire_rules() (qubes/firewall.py:510-515) calls load() and then save(); an expired rule still compares equal (Rule.__eq__ uses api_rule, None after expiry), so the skip would leave expired rules in firewall.xml and never fire firewall-changed. Shown by a scratch run (PR-1000/rules/FACTS-save.md, expire_demo.py). The body has no sentence about the comparison, so it is unchanged.
+
+Councils: shape RESUBMIT-V3-core-admin-PR-1000-rules-shape round 1, GPT 6.3 Astra, ship, 0 blocking; reply RESUBMIT-V3-core-admin-PR-1000-rules-reply round 1 (cut-only), GPT 6.3 Astra, clean. RESPONSES.md in both round dirs.
+style-check: shape 0/0, commit-msg 0/0, reply 0 failures and 2 W11 warnings (identifiers are the answer to his code question; RESPONSES-reply.md).
+
+Models: .rules change, FACTS-save.md, scratch check, CI, queue items: Claude Opus 5.5. Fix and test commits otherwise from Claude Fable 5.2 (14 Dec). Reply text: Claude Fable 5.1 (prose_writer.py). Shape and cut reviews: GPT 6.3 Astra.
+The #1029 reply to ben (RESUBMIT-V3-core-admin-PR-1029-reply-ben) was already queued by the previous run and is unchanged.
+No VMs or labs were started in this run.

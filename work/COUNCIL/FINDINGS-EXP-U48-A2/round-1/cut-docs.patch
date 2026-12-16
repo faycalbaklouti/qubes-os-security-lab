@@ -1,0 +1,289 @@
+diff --git a/advisories/04-community-projects/08-LOW-fwupd-contrib-qubes-update-heads-unsigned-metadata.md b/advisories/04-community-projects/08-LOW-fwupd-contrib-qubes-update-heads-unsigned-metadata.md
+new file mode 100644
+index 000000000..9da8af261
+--- /dev/null
++++ b/advisories/04-community-projects/08-LOW-fwupd-contrib-qubes-update-heads-unsigned-metadata.md
+@@ -0,0 +1,82 @@
++# fwupd Qubes tools: `update-heads` accepts firmware metadata without a signature
++
++A compromised UpdateVM can make the dom0 part of upstream fwupd's Qubes tools accept forged firmware metadata that has a SHA-256 checksum and no signature. With that metadata, `qubes-fwupdmgr update-heads` puts a ROM chosen by the attacker into `/boot/updates` in dom0 and offers to restart. This needs a dom0 that runs the upstream `contrib/qubes` code of fwupd 2.1.1 to 2.1.10, on a Heads machine where the user runs the experimental `update-heads` command. In a test on Qubes OS 4.3.2 in a virtual machine, the upstream code accepted the forged metadata and wrote the attacker's ROM into the folder that stood in for `/boot/updates`. The Qubes OS 4.3.2 package rejected the same input.
++
++dom0 doesn't trust the UpdateVM, so the dom0 tools must check a signature on what it passes along. Heads doesn't flash the file by itself: at commit `ca3541e` no Heads code reads `/boot/updates`. The test stopped once the file was written.
++
++Rating: low. Qubes OS 4.3.2 doesn't ship this code, and `update-heads` is experimental and needs a Heads machine. On 16 December 2026 neither the stable nor the testing metadata of LVFS had a Heads component, so the command has no real update to fetch. The attacker doesn't need one, because the forged metadata can name any release.
++
++[fwupd](https://github.com/fwupd/fwupd) is a third-party project, and this page is not a Qubes Security Bulletin. The test ran fwupd `main` at `d6f859f12d` with one change, explained below. The release range comes from the tagged source.
++
++## What happens
++
++dom0 copies the metadata and its jcat file from the UpdateVM and checks them with `jcat-tool verify` ([source][src-jcat]). Exit status 0 counts as a valid signature. But that command checks whatever entries the jcat file holds and doesn't require a signature among them. So a jcat file with only a SHA-256 of the forged file passes.
++
++For `qubes-fwupdmgr refresh`, the fwupd daemon checks the metadata again and requires a signature, as the [earlier proof of the check][pjcat] notes. `update-heads` has no such second check. It takes the Heads release and its archive checksum from the metadata, downloads the archive through the UpdateVM, and writes the ROM from it to `/boot/updates/<version>/firmware.rom`.
++
++A separate bug on fwupd `main` prevents all downloads ([audit notes][audit]). The test added the missing wait to reach this path. The releases 2.1.1 to 2.1.10 don't have that bug, and they already have the jcat check.
++
++## Qubes OS
++
++Qubes OS 4.3.2 ships `fwupd-qubes-dom0` 2.0.16 from [QubesOS/qubes-fwupd][qfwupd]. Its patch [`0011-qubes-replace-PGP-with-PKCS-7-verification.patch`][p0011] checks a detached PKCS#7 signature against the exact metadata bytes with `openssl cms`. That check rejected all three forged inputs of the test. A Qubes OS release that moves dom0 to fwupd 2.1 or later would lose this protection unless it keeps the patch.
++
++## Am I affected?
++
++Only if dom0 runs upstream fwupd's `contrib/qubes` code and you use `qubes-fwupdmgr update-heads`. Check in dom0:
++
++```sh
++grep -c '_p7b_verification' /usr/share/qubes-fwupd/src/fwupd_receive_updates.py
++```
++
++On Qubes OS 4.3.2 it prints a number above 0: dom0 has the PKCS#7 check of patch 0011 and isn't affected. It prints 0 for the upstream code, which relies on `jcat-tool verify` alone.
++
++## Workaround
++
++Keep dom0 on the Qubes OS build of `fwupd-qubes-dom0`. If dom0 runs the upstream code, don't run `qubes-fwupdmgr update-heads` until its check requires a signature. No other workaround was tested.
++
++## How to check a fix
++
++A fixed check rejects a jcat file that holds only a SHA-256. The [earlier proof][pjcat] has a script that builds such a file (its case B) and runs the dom0 check on it, which must then print REJECTED. In the [end-to-end proof][proof], a fix makes case F1 fail like cases F2 and F3.
++
++## Fix state
++
++On 16 December 2026, the main branch of fwupd (585094d5) still accepts a jcat file without a signature. As of 14 December no upstream issue or pull request covered it. This tracker didn't file an issue, because fwupd's issue forms ask the reporter to confirm that no AI agent filed it. 
++
++## Evidence
++
++Run 4 of the test, with the dom0 side in a terminal ([log][run4]):
++
++| Input from the UpdateVM | Qubes OS 4.3.2 package | upstream `main` with the wait |
++|---|---|---|
++| G: genuine metadata, signed by the test CA | accepted | accepted |
++| F1: forged metadata, jcat file with only a SHA-256 | rejected | **accepted, attacker's ROM written** |
++| F2: forged metadata with the signature of G | rejected | rejected |
++| F3: forged metadata signed by an untrusted CA | rejected | rejected |
++
++A test CA took the place of the LVFS CA. One more F1 run used dom0's real `/etc/pki/fwupd` and gave the same result, because F1 has no signature to check. F1 output:
++
++```text
++firmware.xml.xz:
++    PASSED sha256: OK
++...
++Heads Update == 0.2.9 available at <dom0-workdir>/m5/scratch/boot-updates/0.2.9
++
++An update requires a reboot to complete.
++Do you want to restart now? (Y|N)
++RESULT=returned rc=0
++WRITTEN <dom0-workdir>/m5/scratch/boot-updates/0.2.9/firmware.rom sha256=1eb56a2b59b9bdcc99d6a41df540df4f99b4ef3dee1e7e33493a9bb634f59523 content=b'EVIL-ROM-ATTACKER-CONTROLLED\n'
++```
++
++A second test system confirmed that the upstream check accepts a jcat file with only a SHA-256 when it uses dom0's real `/etc/pki/fwupd`. On the same system the shipped check refused a bogus signature. The [proof folder][proof] has the setup, all runs, the scripts and the stand-in certificates. See the [audit notes][audit] for other findings.
++
++[audit]: ../../docs/audits/exp-u48-2026-12-14.md
++[p0011]: https://github.com/QubesOS/qubes-fwupd/blob/6029cc32f93ce0031c886dd0c4478e65bf4a2e24/0011-qubes-replace-PGP-with-PKCS-7-verification.patch
++[pjcat]: ../../proofs/fwupd__fwupd__contrib-qubes-jcat-unsigned/README.md
++[proof]: ../../proofs/fwupd__fwupd__update-heads-e2e/README.md
++[qfwupd]: https://github.com/QubesOS/qubes-fwupd
++[run4]: ../../proofs/fwupd__fwupd__update-heads-e2e/logs/matrix-run4.log
++[src-jcat]: https://github.com/fwupd/fwupd/blob/d6f859f12d/contrib/qubes/src/fwupd_receive_updates.py
++
++Models used: finding and runs by Claude Opus 5.5, verification by Gemini 4 Neon, text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/advisories/04-community-projects/09-LOW-heads-unsigned-trigger-file-softens-tamper-warning.md b/advisories/04-community-projects/09-LOW-heads-unsigned-trigger-file-softens-tamper-warning.md
+new file mode 100644
+index 000000000..6c436ef3a
+--- /dev/null
++++ b/advisories/04-community-projects/09-LOW-heads-unsigned-trigger-file-softens-tamper-warning.md
+@@ -0,0 +1,58 @@
++# Heads: an unsigned file on `/boot` turns the tamper warning into a package-update notice
++
++Someone with offline write access to the unencrypted boot partition of a Heads machine can change the warning that Heads shows when the boot partition no longer matches its signed hashes. With an unsigned two-line file `/boot/kexec_package_trigger_post.txt` next to a tampered initramfs, Heads drops "This could indicate a compromise!" and blames package triggers instead. The owner still has to enter the PIN of their GPG card to re-sign `/boot`. In a test with Heads at commit `ca3541e` booting an installed Qubes OS 4.3.2 in QEMU with swtpm, the warning changed as described. Heads maintainers have tracked this since February 2024 as [linuxboot/heads#1600][i1600].
++
++The integrity check still catches the change, and nothing boots until the owner acts. Heads suggests a package update caused the mismatch and tells the owner to update the checksums. An owner who follows it would sign the tampered initramfs, and later boots would run it.
++
++Rating: low. It needs physical access while the machine is off, and the owner must choose to re-sign and enter the card PIN. 
++
++[Heads](https://github.com/linuxboot/heads) is a third-party project, and this page is not a Qubes Security Bulletin.
++
++## What happens
++
++Heads copies its signed configuration files from `/boot` before it checks the signature ([source][src-copy]). When it finds a post-update trigger file among them, it picks the text for changes made by a package update ([lines 981 to 997][src-text]). The trigger file is meant to come from the package manager on the running system, but nothing on `/boot` proves where it came from.
++
++The file's values appeared only in the dialog. Testing found no way to run commands through it. The signature check before boot still runs, so the owner must re-sign with the card before the tampered files can boot.
++
++## Am I affected?
++
++Heads at commit ca3541e behaves this way, and the master branch of 16 December 2026 (159aefd6) has the same code for this dialog. If a Boot Hash Mismatch dialog mentions package updates, Heads read a trigger file from `/boot`. The dialog then says "This is likely due to package triggers" or "This might be due to the following package updates".
++
++## Workaround
++
++No workaround was tested. Treat every Boot Hash Mismatch as a possible compromise, whatever the dialog says about package updates. Re-sign only when you know of an update you ran that explains each listed file.
++
++## How to check a fix
++
++Add an unsigned `kexec_package_trigger_post.txt` next to a changed file in `/boot`. With a fix, Heads still shows "This could indicate a compromise!". The case `initramfs-trigger` of the [tamper script][proof] runs this test in QEMU.
++
++## Fix state
++
++A Heads maintainer opened [linuxboot/heads#1600][i1600] on 1 February 2024, and it was still open on 16 December 2026.  No duplicate report was filed.
++
++## Evidence
++
++Full VM screenshots of the same tampered initramfs, without and with the unsigned trigger file:
++
++![Boot Hash Mismatch for the tampered initramfs, with the line "This could indicate a compromise!"](../../proofs/linuxboot__heads__qubes-432-e2e/shots/038-tamper-initramfs.png)
++
++![The same mismatch with the trigger file added: "AFTER package updates ran", "This is likely due to package triggers", and no compromise line](../../proofs/linuxboot__heads__qubes-432-e2e/shots/039-tamper-initramfs-plus-trigger.png)
++
++Second dialog ([serial log][log], line 13123):
++
++```text
++[   10.189256] DEBUG: whiptail_error: whiptail --background-gradient 0 0 0 150 0 0 --title ERROR: Boot Hash Mismatch --menu The following files failed the verification process AFTER package updates ran:\n./initramfs-6.18.64-1.qubes.fc41.x86_64.img\n\nThis is likely due to package triggers indracut.\n\nYou will need to update your checksums for all files in /boot.\n\nWould you like to update your checksums now?\n\nChoose an action: 0 80 3 i  Investigate discrepancies --> u  Update checksums now m  Return to main menu
++```
++
++The [proof folder][proof] has the setup, the other tamper cases and the logs. See the [audit notes][audit] for the other findings of this audit.
++
++[audit]: ../../docs/audits/exp-u48-2026-12-14.md
++[i1600]: https://github.com/linuxboot/heads/issues/1600
++[log]: ../../proofs/linuxboot__heads__qubes-432-e2e/logs/heads-serial-no-trace.log
++[proof]: ../../proofs/linuxboot__heads__qubes-432-e2e/README.md
++[src-copy]: https://github.com/linuxboot/heads/blob/ca3541e7732ad35e13051deec83ab9b9541d0553/initrd/etc/gui_functions.sh#L919-L926
++[src-text]: https://github.com/linuxboot/heads/blob/ca3541e7732ad35e13051deec83ab9b9541d0553/initrd/etc/gui_functions.sh#L981-L997
++
++Models used: finding and run by Claude Opus 5.5, verification by Gemini 4 Neon, text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/docs/audits/exp-u48-2026-12-14.md b/docs/audits/exp-u48-2026-12-14.md
+new file mode 100644
+index 000000000..9b4c3696a
+--- /dev/null
++++ b/docs/audits/exp-u48-2026-12-14.md
+@@ -0,0 +1,131 @@
++# Audit of Heads, the fwupd Heads updater and Anti Evil Maid on Qubes OS 4.3.2, 14 December 2026
++
++The audit booted an installed Qubes OS 4.3.2 through Heads in QEMU with an emulated TPM 2.0 and changed its disk offline in nine ways. It also fed the fwupd Heads updater forged metadata and followed the Anti Evil Maid documentation with an emulated TPM 2.0. Heads stopped every offline change to `/boot` and the LUKS header, and an older signed `/boot` played back.  Upstream fwupd's Qubes tools accept metadata without a signature ([advisory 08][adv08]). An unsigned file on `/boot` softens the Heads tamper warning ([advisory 09][adv09]). A third issue, rated high, is [linuxboot/heads#2280][i2280], which this tracker reported on 11 December. This audit reached it through the default menus. Six findings have no security impact.
++
++Nothing new went upstream. The two Heads issues are already open there, and fwupd's issue forms exclude reports filed by AI agents. 
++
++## Findings
++
++| What breaks | Verdict | Tag | Where it went | Record |
++|---|---|---|---|---|
++| A crafted initrd on an unsigned ISO overwrites `/bin/lock_chip.sh` when the owner picks the recommended "Verify ISO compatibility" | confirmed through the default menus on `ca3541e` | `sec:high` | already reported as [linuxboot/heads#2280][i2280] | [advisory 59][adv59], [this run][ph-iso] |
++| Upstream fwupd's Qubes tools accept metadata without a signature, so a compromised UpdateVM can put a ROM into `/boot/updates` through `update-heads` | confirmed | `sec:low` | not reported: fwupd's issue forms exclude AI-filed reports | [advisory 08][adv08], [proof][pf] |
++| An unsigned file on `/boot` turns the Heads tamper warning into a package-update notice | confirmed | `sec:low` | known as [linuxboot/heads#1600][i1600] | [advisory 09][adv09], [proof][ph] |
++| fwupd `main` fails every `qubes-fwupdmgr` download with "is not running!!" | confirmed on `main`, refuted for 2.1.8 to 2.1.10 | `bug:low` | this tracker, with a tested patch | [below][s-main], [proof][pf] |
++| `qubes-fwupdmgr` downloads fail when the output isn't a terminal, in Qubes OS 4.3.2 and upstream | confirmed | `bug:low` | this tracker | [below][s-tty], [proof][pf] |
++| Heads highlights Yes in its "Missing File!" dialog | confirmed | `bug:low` | this tracker | [below][s-yes], [proof][ph] |
++| Heads shows the old Boot Hash Mismatch dialog again after re-signing through "Investigate discrepancies" | confirmed; proposed fix unsafe | `bug:low` | this tracker | [below][s-old], [proof][ph] |
++| The Anti Evil Maid documentation says TPM 1.2 only, a README step fails on TPM 2.0, and the journal lacks the reason a seal failed | confirmed | `bug:low` | the documentation part is in the open [QubesOS/qubes-doc#1774][d1774]; the rest stays here | [below][s-aem], [proof][pa] |
++| After a dom0 kernel update, Heads lists only file names and doesn't show the Xen command line before re-signing | confirmed as a design limit | `feat:low` | this tracker | [below][s-xen], [proof][ph] |
++
++### What verification changed
++
++- The first pass said the early return in `_check_updatevm()` shipped in fwupd 2.1.8 to 2.1.10 and kept the unsigned metadata out of reach there. The release tags show that the commit is only on `main`, so the releases 2.1.1 to 2.1.10 reach the unsigned path. That raised the unsigned metadata finding to `sec:low`. An earlier test of the check alone had rated it `bug:low`.
++- The first pass suggested `investigate_integrity_discrepancies && return 0` to fix the old dialog. That function also returns 0 when the owner picks "Continue", so the fix would mark a tampered `/boot` as verified.
++- Both earlier summaries incorrectly named `/boot/updates` as the destination. The test wrote to a scratch folder instead.
++- Verification reclassified the kernel update finding from informational to a design limit.
++
++## fwupd main fails every download
++
++`_check_updatevm()` starts `xl list` and reads its exit status before the command has finished. The status is still unset, so the function always reports the UpdateVM as not running, and every download on fwupd `main` stops with `<UpdateVM> is not running!!`. Commit [`3b632568a`][c3b6] removed the line that waited, in a cleanup of unused variables. The [patch][patch02] puts the wait back. With a fake `xl` that sleeps 0.3 seconds and exits 0, the check gives False on `main`, True with the patch and False again with the patch reverted, in two separate runs.
++
++No release has this bug, and Qubes OS 4.3.2 ships 2.0.16. It reaches dom0 only if a later release or a Qubes OS package takes the code from `main`, which still had it on 16 December 2026.
++
++## Downloads fail when the output isn't a terminal
++
++The download step asks `qvm-run` for coloured output but doesn't pass `--filter-escape-chars`. `qvm-run` in Qubes OS 4.3.2 accepts colour output only together with that filter, which it turns on by itself only when its output is a terminal. So `qubes-fwupdmgr` downloads fail with `--color-output must be used with --filter-escape-chars` when run from a script or with the output in a pipe. Interactive use works.
++
++Adding `--filter-escape-chars` fixes it. The metadata download on the main branch already passes it. The bug is in `fwupd-qubes-dom0-2.0.16-3` of Qubes OS 4.3.2, in every fwupd release from 2.0.16 to 2.1.10, and in `main` on 16 December 2026. No user has reported it.
++
++## Heads highlights Yes when integrity files are missing
++
++When the integrity files of `/boot` are missing, Heads asks "Would you like to create the missing files now?" with Yes highlighted ([source][src-963]). The dialog says that missing files could indicate a compromise, but Enter accepts the default, and after the card PIN Heads signs whatever `/boot` it found. In the test, a second disk with an unsigned copy of `/boot` sat before the real disk, and Heads mounted the copy and showed this dialog ([screenshot][shot043]).
++
++QEMU boards can't store the chosen boot device. On hardware that stores it, the attacker's disk would have to take over that device name, which wasn't tested. A possible fix is to make No the default (`--defaultno`), which wasn't tested either. The master branch of Heads at 159aefd6 still highlights Yes.
++
++## Heads shows the old dialog after re-signing
++
++After "Investigate discrepancies" and "Update checksums now", Heads signs `/boot` and then shows the Boot Hash Mismatch dialog again, still listing the files it just signed ([source][src-1036], [screenshot][shot050]). The menu loop doesn't recheck `/boot` after the investigation. The owner must dismiss it again. This is confusing but safe.
++
++The first pass suggested `investigate_integrity_discrepancies && return 0` as a fix. That function also returns 0 when the owner picks "Continue" ([source][src-690]). Its caller treats 0 as a verified `/boot`, through `verify_global_hashes && valid_global_hash="y"`. A safe fix checks `/boot` again after the investigation, or returns a separate status only after a successful re-sign. The master branch of Heads at 159aefd6 still has the bug.
++
++## Heads shows no Xen command line before re-signing
++
++After a dom0 kernel update Heads shows which files changed, not how. Its boot confirmation shows the dom0 kernel command line but not the Xen one, because `parse_option()` ignores the Xen field ([source][src-parse], [screenshot][shot053]). In the test, a kernel update plus a change from `smt=off` to `smt=on` on the Xen line gave the same seven files as an update alone would. dom0 is trusted under the Qubes OS threat model, and Heads caught every offline change, so this is not a security issue. Showing the Xen command line, or what changed in `grub.cfg`, would help owners check what they sign.
++
++## Anti Evil Maid with a TPM 2.0
++
++Both the documentation and README require TPM 1.2 for Anti Evil Maid. With an emulated TPM 2.0, setup and installation worked, the initramfs extended PCR 13 with the LUKS header hash, and the seal refused, as it should, because there was no measured launch. The open [QubesOS/qubes-doc#1774][d1774] corrects the documentation, so no duplicate change was submitted.
++
++ README step 2b, `cat /sys/class/tpm/tpm0/pcrs`, fails on a TPM 2.0 with `No such file or directory`. When the seal fails at boot, its reason goes to plymouth and the journal shows only the failed service. A real Intel TXT launch wasn't tested.
++
++## What was audited
++
++| Component | Version |
++|---|---|
++| Heads | [`linuxboot/heads`][heads] `ca3541e7732a` (11 December 2026), board `qemu-coreboot-fbwhiptail-tpm2` |
++| fwupd | `fwupd/fwupd` `main` at `d6f859f12d` for the runs and `735f9a6f355a` for the verification; the release tags 2.0.16 to 2.1.10 in the source |
++| Qubes OS fwupd | `fwupd-qubes-dom0-2.0.16-3.fc41`, built from [QubesOS/qubes-fwupd][qfwupd] |
++| Anti Evil Maid | `anti-evil-maid-4.2.1-1.fc41` and `tboot-1.11.2-7.fc41`, from `QubesOS/qubes-antievilmaid` `c085d776` |
++| Documentation | `QubesOS/qubes-doc` `43dfee9c`, page `anti-evil-maid.rst` |
++| Qubes OS | 4.3.2 with Xen 4.19.6 and dom0 kernels 6.18.64-1 and 6.18.66-2 |
++
++## How
++
++| Method | Kind of evidence |
++|---|---|
++| A Heads ROM built in the CI container booted an installed Qubes OS 4.3.2 in QEMU with swtpm as a TPM 2.0 and an emulated CanoKey. Full-screen captures and the serial console record each step. | live, in a virtual machine |
++| The fwupd dom0 code ran in a Qubes OS 4.3.2 test system under KVM, with a throwaway UpdateVM, a local stand-in for `fwupd.org` and a test CA. | live, lab-assisted |
++| The Anti Evil Maid packages ran on Qubes OS 4.3.2 in a virtual machine with swtpm as a TPM 2.0 and no Intel TXT. | live, in a virtual machine |
++| Verification read the source at the commits above, checked the release tags and repeated the fwupd checks on a second Qubes OS test system. It also compared the screenshots with the logs. | source and live |
++
++All KVM hosts had KSM on. None of the results depend on timing or memory.
++
++## Checked and found clean
++
++- Heads checks `/boot` against its signed hashes. Changes to `grub.cfg`, the Xen command line, Xen, the dom0 kernel and the initramfs, and an added file, each stopped the boot with a warning naming the file.
++- An older signed `/boot` passed the signature and hash checks, and the TPM rollback counter then stopped it, before the disk key was unsealed. Heads enforces the counter even with `CONFIG_BOOT_REQ_ROLLBACK=n`, because the counter file is part of the signed set.
++- The TPM disk key is sealed with the LUKS header hash in PCR 6. A changed header stopped the key before any passphrase prompt, and restoring it made the key work again. Heads extends PCR 4 before it starts the OS, so the running system can't unseal the key again. After a legitimate kernel update the key still unsealed.
++- The TOTP secret is sealed to PCRs 0 to 4 and 7 and unsealed on every boot with the unchanged ROM.
++- The Qubes OS 4.3.2 package `fwupd-qubes-dom0` rejected all three forged inputs end to end. On a second test system it refused a bogus signature.
++- The version in the metadata can't move the ROM out of `/boot/updates/<version>/`. A version that contains `../` or starts with a slash fails the version comparison. A version like `99/../..` passes it, but its folder can't be created while no folder named 99 exists.
++- Heads at `ca3541e` has no code that reads `/boot/updates`, so it doesn't flash a ROM from there by itself.
++- Without a measured launch, `anti-evil-maid-seal` refused to seal, so Anti Evil Maid didn't claim a verified boot.
++
++## Not tested
++
++- Hardware: SPI flash protection, physical GPG cards and security keys, hardware TPMs and Intel TXT launches.
++- A flash write after the `lock_chip.sh` overwrite, and flashing a ROM from `/boot/updates`.
++- fwupd 2.1.x release packages, and real LVFS Heads releases, of which there were none.
++
++[adv08]: ../../advisories/04-community-projects/08-LOW-fwupd-contrib-qubes-update-heads-unsigned-metadata.md
++[adv09]: ../../advisories/04-community-projects/09-LOW-heads-unsigned-trigger-file-softens-tamper-warning.md
++[adv59]: ../../advisories/02-outside-threat-model-worth-fixing/59-HIGH-SIBLING-linuxboot-heads-boot-media-eval-cpio-and-restricted-boot.md
++[c3b6]: https://github.com/fwupd/fwupd/commit/3b632568af4561ff26df6693f0aa6cbb4e587c70
++[d1774]: https://github.com/QubesOS/qubes-doc/pull/1774
++[heads]: https://github.com/linuxboot/heads/tree/ca3541e7732ad35e13051deec83ab9b9541d0553
++[i1600]: https://github.com/linuxboot/heads/issues/1600
++[i2280]: https://github.com/linuxboot/heads/issues/2280
++[pa]: ../../proofs/QubesOS__qubes-antievilmaid__tpm2-walkthrough/README.md
++[patch02]: ../../proofs/fwupd__fwupd__update-heads-e2e/patch/0001-qubes-wait-for-xl-list-in-_check_updatevm.diff
++[pf]: ../../proofs/fwupd__fwupd__update-heads-e2e/README.md
++[ph]: ../../proofs/linuxboot__heads__qubes-432-e2e/README.md
++[ph-iso]: ../../proofs/linuxboot__heads__qubes-432-e2e/README.md#iso-compatibility-check
++[qfwupd]: https://github.com/QubesOS/qubes-fwupd
++[s-aem]: #anti-evil-maid-with-a-tpm-20
++[s-main]: #fwupd-main-fails-every-download
++[s-old]: #heads-shows-the-old-dialog-after-re-signing
++[s-tty]: #downloads-fail-when-the-output-isnt-a-terminal
++[s-xen]: #heads-shows-no-xen-command-line-before-re-signing
++[s-yes]: #heads-highlights-yes-when-integrity-files-are-missing
++[shot043]: ../../proofs/linuxboot__heads__qubes-432-e2e/shots/043-tamper-second-disk-default-boot.png
++[shot050]: ../../proofs/linuxboot__heads__qubes-432-e2e/shots/050-resign-after-pin.png
++[shot053]: ../../proofs/linuxboot__heads__qubes-432-e2e/shots/053-resign-confirm-new-entry.png
++[src-1036]: https://github.com/linuxboot/heads/blob/ca3541e7732ad35e13051deec83ab9b9541d0553/initrd/etc/gui_functions.sh#L1034-L1040
++[src-690]: https://github.com/linuxboot/heads/blob/ca3541e7732ad35e13051deec83ab9b9541d0553/initrd/etc/gui_functions.sh#L690-L704
++[src-963]: https://github.com/linuxboot/heads/blob/ca3541e7732ad35e13051deec83ab9b9541d0553/initrd/etc/gui_functions.sh#L961-L974
++[src-parse]: https://github.com/linuxboot/heads/blob/ca3541e7732ad35e13051deec83ab9b9541d0553/initrd/bin/kexec-select-boot.sh#L383-L401
++
++Models used: runs and the fwupd patch by Claude Opus 5.5, tamper case 9 by Gemini 4 Neon, first-pass reports by both, verification by Gemini 4 Neon, text by Claude Opus 5.5.
++
++Written with AI assistance.
