@@ -140,3 +140,55 @@ A Windows guest; the MiniOS stubdomain (not installed on the host, opt-in; libxl
 Models used: users found the bug (QubesOS/qubes-issues#6829). Claude Fable 5.1 wrote the design, both patches, the test scripts, the fact sheets, this page and the PR texts, and read the live runs. Claude Opus 5.5 placed the queue items, checked file names and made the last fixes to the PR texts and to this line, from 21:27 UTC, after the Fable 5.1 routes stopped answering. GPT 6.3 Astra did every critique round (plan, patch, final tree, cut-only text). No refusal fallback answered any step.
 
 Written with AI assistance: users reported the bug, and AI models wrote the patches, the tests and this page and ran the tests on a bare-metal Qubes OS 4.3.2 host, with no check by hand.
+
+<!-- models: QubesOS/qubes-vmm-xen-stubdom-linux -->
+## Models used for each step of QubesOS/qubes-vmm-xen-stubdom-linux
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | users (QubesOS/qubes-issues#6829) |
+| design | Claude Fable 5.1 (anthropic/claude-fable-5-1) |
+| patch | Claude Fable 5.1 (anthropic/claude-fable-5-1) |
+| tests | Claude Fable 5.1 wrote the test scripts; the scripts ran on the bare-metal host and Claude Fable 5.1 read the runs |
+| review | GPT 6.3 Astra (openai/gpt-6.3-astra): plan, patch and shape rounds |
+| text | Claude Fable 5.1 via prose_writer.py; hold fixes by Claude Opus 5.5 (anthropic/claude-opus-5-5, this hold-fix session) |
+| text review | GPT 6.3 Astra (openai/gpt-6.3-astra): cut-only prose rounds 1 and 2 (/srv/qubes-lab/runs/completion-20261212/COUNCIL/RESUBMIT-V3-core-admin-1029-stubdom-body/round-2) |
+| holdfix plan review | GPT 6.3 Astra (openai/gpt-6.3-astra): /srv/qubes-lab/runs/completion-20261212/COUNCIL/RESUBMIT-V3-core-admin-1029-holdfix-plan/round-1 and round-2 |
+| proof page | Claude Fable 5.1; the model line fixed by Claude Opus 5.5 |
+| queueing | Claude Opus 5.5 (anthropic/claude-opus-5-5): the closing span of the first session from 21:27 UTC, after both Fable 5.1 routes returned 404 (availability fallback, not a refusal), and this hold-fix session |
+| refusal fallback | none answered any step |
+<!-- /models: QubesOS/qubes-vmm-xen-stubdom-linux -->
+
+<!-- models: QubesOS/qubes-vmm-xen -->
+## Models used for each step of QubesOS/qubes-vmm-xen
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | users (QubesOS/qubes-issues#6829) |
+| design | Claude Fable 5.1 (anthropic/claude-fable-5-1) |
+| patch | Claude Fable 5.1 (anthropic/claude-fable-5-1) |
+| tests | Claude Fable 5.1 wrote the test scripts; the scripts ran on the bare-metal host and Claude Fable 5.1 read the runs |
+| review | GPT 6.3 Astra (openai/gpt-6.3-astra): plan, patch and shape rounds |
+| text | Claude Fable 5.1 via prose_writer.py; hold fixes by Claude Opus 5.5 (anthropic/claude-opus-5-5, this hold-fix session) |
+| text review | GPT 6.3 Astra (openai/gpt-6.3-astra): cut-only prose rounds 1 and 2 (/srv/qubes-lab/runs/completion-20261212/COUNCIL/RESUBMIT-V3-core-admin-1029-vmm-xen-body/round-2) |
+| holdfix plan review | GPT 6.3 Astra (openai/gpt-6.3-astra): /srv/qubes-lab/runs/completion-20261212/COUNCIL/RESUBMIT-V3-core-admin-1029-holdfix-plan/round-1 and round-2 |
+| proof page | Claude Fable 5.1; the model line fixed by Claude Opus 5.5 |
+| queueing | Claude Opus 5.5 (anthropic/claude-opus-5-5): the closing span of the first session from 21:27 UTC, after both Fable 5.1 routes returned 404 (availability fallback, not a refusal), and this hold-fix session |
+| refusal fallback | none answered any step |
+<!-- /models: QubesOS/qubes-vmm-xen -->
+
+<!-- models: QubesOS/qubes-core-admin#1029 -->
+## Models used for each step of QubesOS/qubes-core-admin#1029
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| patches, tests, facts | anthropic/claude-fable-5-1 |
+| reply text | anthropic/claude-fable-5-1 (prose_writer.py) |
+| cut-only round 1 (cut and reader) | openai/gpt-6.3-astra |
+<!-- /models: QubesOS/qubes-core-admin#1029 -->
