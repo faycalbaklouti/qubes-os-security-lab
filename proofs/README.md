@@ -361,3 +361,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-gui-daemon#193 | qubes-gui-daemon#193: a window in a window manager's frame keeps its frame | see README | [README.md](QubesOS__qubes-gui-daemon__193-r2/README.md) |
 | QubesOS/qubes-issues#11386 | Steps of qubes-issues#11386, run on 16 Dec 2026 | see README | [README.md](QubesOS__qubes-issues__11386-steps-20261216/README.md) |
 | QubesOS/qubes-issues#11387 | Steps of qubes-issues#11387, run on 16 Dec 2026 | see README | [README.md](QubesOS__qubes-issues__11387-steps-20261216/README.md) |
+| QubesOS/qubes-issues#11320 | A net qube forwards new connections between two interfaces that don't lead to a qube (Qubes OS 4.3) | see README | [README.md](QubesOS__qubes-issues__11320__stock-4.3.48/README.md) |
