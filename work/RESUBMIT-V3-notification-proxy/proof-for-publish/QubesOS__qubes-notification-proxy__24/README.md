@@ -40,7 +40,7 @@ $N e2e 0 '' 'test 3' 'normal notification' '[]' '{}' 8000                 # a fe
 | 3rd call | returns ID 2, shown | returns ID 3, shown | returns ID 2, shown |
 
 The screenshots are full-screen captures of the dom0 display, taken 2 s after the second call. In
-`revision-2026-12-16/screenshots/patched-fullscreen.png` the pop-up "e2e-rv3n24: test 2 (patched)" is visible. The stock and
+`revision-2026-12-16/screenshots/patched-fullscreen.png` the pop-up "test 2 (patched)" from the test qube is visible. The stock and
 reverted captures have no "test 2" pop-up. The `*-regression-fullscreen.png` captures show call 3 in every arm. Other tests
 on the same shared machine left the dialog and windows in the middle of the screen.
 
@@ -56,9 +56,33 @@ Files in `revision-2026-12-16/`:
 | `cargo-test.log` | the repository's tests |
 | `build.log`, `SOURCE_COMMIT` | the RPM build |
 | `screenshots/` | the six captures |
+| `main-repro/` | the source check of `main` and the commit under `dbus-run-session` |
 
-Not covered: the `main` head (1.2.0) as a package, because Qubes OS 4.3 ships 1.1.2 and the commit applies to it unchanged.
-Notification actions and replies were not exercised.
+### The same failure on `main`
+
+The run above uses 1.1.2, the version Qubes OS 4.3 ships. To check `main` (`b8c3dd971f21`, 1.2.0) and the commit as source,
+the real `notification-proxy-client` built from each ran under `dbus-run-session` in a `fedora:41` container. The script
+`main-repro/fake_server.py` stands in for the server: it answers the first Notify call with `UnknownError` and the next one
+with an ID. Commands: `main-repro/inner.sh`; full output: `main-repro/repro-main-vs-commit.log`.
+
+```
+=== b8c3dd971f219fd2beb415570d39f15a9eb5e05f ...
+call 1 (server answers UnknownError): Error: GDBus.Error:org.freedesktop.DBus.Error.NoReply: Message recipient disconnected from message bus without replying
+client pid 1550: exited, status 0
+call 2 (server answers Id): Error: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name org.freedesktop.Notifications was not provided by any .service files
+thread 'main' (1550) panicked at src/bin/notification-proxy-client.rs:334:63:
+not yet implemented
+=== fix/notification-category-panic c2bb0bf04f4af8d61f3111113d2645bddf5cfcc7 tree 259f669e78fe761f9aff01808541f0b0db41f881
+call 1 (server answers UnknownError): Error: GDBus.Error:org.freedesktop.DBus.Error.Failed: failed
+client pid 1618: running
+call 2 (server answers Id): (uint32 102,)
+client pid 1618: running
+```
+
+In the container no systemd restarts the client, so the second call on `main` finds no one owning the name.
+
+Not covered: the `main` head (1.2.0) as an installed package in a qube; several notifications pending at once; notification
+actions and replies.
 
 ## First head `ba5b801d`, 12 Dec 2026
 
@@ -68,6 +92,6 @@ a throwaway clone of fedora-44-xfce, next to a clone with the official agent. Wi
 the agent kept running, and the second notification was shown. The files are `raw/run-n24.log`, `traces.md`, `traces/` and
 `screenshots/`.
 
-Models used: finding: an earlier AI audit session whose model isn't recorded; first patch and its end-to-end test: Claude Opus 5.5; reviews of the first patch: Gemini 4 Carbon and Claude Opus 5.5; current commit, build, tests, bare-metal run and this page: Claude Opus 5.5; code review of the current commit: GPT 6.3 Astra (it asked to drop the made-up message, then approved tree `259f669e`); PR description: Claude Opus 5.5 (written in a clean context from the fact sheet), with cuts suggested by GPT 6.3 Astra.
+Models used: finding: an earlier AI audit session whose model isn't recorded; first patch and its end-to-end test: Claude Opus 5.5; reviews of the first patch: Gemini 4 Carbon and Claude Opus 5.5; current commit, build, tests, bare-metal run and this page: Claude Opus 5.5; code review of the current commit: GPT 6.3 Astra (it asked to drop the made-up message, then approved tree `259f669e` twice, the second time after the plan review); plan review: GPT 6.3 Astra; source check of `main` and the commit: Claude Opus 5.5; PR description: Claude Fable 5.1 (written in a clean context from the fact sheet), with cuts suggested by GPT 6.3 Astra and one sentence joined by Claude Opus 5.5.
 
 Written with AI assistance: an AI found the bug, wrote the fix, ran the tests and wrote this page, and the commands and output above are copied from the run log.

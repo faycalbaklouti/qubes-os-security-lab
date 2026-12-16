@@ -1,0 +1,12 @@
+A compromised disposable can add files to the output directory in dom0 even when the SHA-256 check passes. The disposable controls the tar stream that dom0 unpacks. On Qubes OS 4.3.2, `--sha256` saved an extra file alongside the verified file and exited 0.
+
+The [README](https://github.com/arkenoi/qubes-dispvm-fetch/blob/1cb87db8c9d99a9aa984a6075c7d78198fe61e3a/README.md) says the tool brings the file into dom0 "without letting the disposable write anything else in dom0". In `--file` mode, `receive()` accepts every regular file but checks only the requested file's hash:
+https://github.com/arkenoi/qubes-dispvm-fetch/blob/1cb87db8c9d99a9aa984a6075c7d78198fe61e3a/qubes-dispvm-fetch#L132-L141
+
+The extra files stay in the new output directory under `~/QubesIncoming/dispvm-fetch/` with mode 0644, and the tool doesn't execute them, so the priority is low. Until fixed, check that the requested file is alone in the output directory before using it.
+
+PR #2 fixes it. Test setup and all commands: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/538c83c044c5158cf0adcac72f94a49eb42a9aa5/proofs/arkenoi__qubes-dispvm-fetch__2/README.md
+
+[collapsed: Decisive lines]
+
+Written with AI assistance: AI models found the bug, ran the test in a Qubes OS 4.3.2 dom0 and wrote this text, without a manual re-run.

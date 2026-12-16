@@ -1,0 +1,1 @@
+I read this as a council review task - I will read `PROMPT.md`, inspect all referenced artifacts, skills, and repository context, and deliver a review containing only the requested sections. I'll stop when the full review matching `PROMPT.md` is delivered.

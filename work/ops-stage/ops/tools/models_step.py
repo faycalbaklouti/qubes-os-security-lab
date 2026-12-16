@@ -66,30 +66,57 @@ def repoint(text, folder, sha):
                   rf'\g<1>{sha}\g<2>', text)
 
 
-def list_models(item_id):
-    item = json.loads(ssh('aws', f'cat {Q}/items/{item_id}.json').stdout)
-    m = PROOF.search(item.get('proof', ''))
-    if not m:
-        return f'MODELS-SKIP {item_id}: proof is not a tracker proof page'
-    folder, target = m.group(1), item['target']
+def list_models(item_ids):
+    """One tracker push for every changed proof page, then each item points at it. Returns True when a push of several
+    items failed, so the caller can retry them one by one and isolate the page the gate refuses."""
+    ready = []
+    for item_id in item_ids:
+        item = json.loads(ssh('aws', f'cat {Q}/items/{item_id}.json').stdout)
+        m = PROOF.search(item.get('proof', ''))
+        if m:
+            ready.append((item_id, item, m.group(1)))
+        else:
+            print(f'MODELS-SKIP {item_id}: proof is not a tracker proof page', flush=True)
+    if not ready:
+        return False
     with open(LOCK, 'w') as lockf:
         fcntl.flock(lockf, fcntl.LOCK_EX)
         if ssh('aws', f'cd {TRACKER} && git status --porcelain').stdout.strip():
-            return f'MODELS-SKIP {item_id}: tracker checkout has uncommitted changes'
+            print('MODELS-SKIP: tracker checkout has uncommitted changes', flush=True)
+            return False
         ssh('aws', f'cd {TRACKER} && git fetch -q origin && git merge -q --ff-only origin/main')
-        readme_path = f'{TRACKER}/proofs/{folder}/README.md'
-        readme = ssh('aws', f'cat {readme_path}').stdout
-        if not readme:
-            return f'MODELS-SKIP {item_id}: {folder}/README.md is not in the tracker'
-        new = with_section(readme, target, models_section(target, item['models']))
-        if new != readme:
-            ssh('aws', f'cat > {readme_path}', inp=new)
-            g = subprocess.run(['python3', GATE, f'proofs: list the models for each step of {target}'], capture_output=True, text=True,
+        listed, changed = [], []
+        for item_id, item, folder in ready:
+            readme_path = f'{TRACKER}/proofs/{folder}/README.md'
+            readme = ssh('aws', f'cat {readme_path}').stdout
+            if not readme:
+                print(f'MODELS-SKIP {item_id}: {folder}/README.md is not in the tracker', flush=True)
+                continue
+            new = with_section(readme, item['target'], models_section(item['target'], item['models']))
+            if new != readme:
+                ssh('aws', f'cat > {readme_path}', inp=new)
+                changed.append(item['target'])
+            listed.append((item_id, item, folder))
+        if changed:
+            what = ', '.join(changed) if len(changed) <= 3 else f'{len(changed)} items'
+            g = subprocess.run(['python3', GATE, f'proofs: list the models for each step of {what}'], capture_output=True, text=True,
                                timeout=1200, env=dict(os.environ, TRACKER_LOCK_HELD='1'))
             if 'PUSHED_COMMIT' not in g.stdout + g.stderr:
                 ssh('aws', UNDO)
-                return f'MODELS-FAIL {item_id}: gate push failed: ' + (g.stdout + g.stderr).strip()[-300:].replace('\n', ' | ')
-        sha = ssh('aws', f'cd {TRACKER} && git log -1 --format=%H origin/main -- proofs/{folder}/README.md').stdout.strip()
+                error = (g.stdout + g.stderr).strip()[-300:].replace('\n', ' | ')
+                if len(listed) > 1:
+                    print(f'MODELS-BATCH-FAIL {len(listed)} items: gate push failed, retrying one by one: {error}', flush=True)
+                    return True
+                print(f'MODELS-FAIL {listed[0][0]}: gate push failed: {error}', flush=True)
+                return False
+        shas = {folder: ssh('aws', f'cd {TRACKER} && git log -1 --format=%H origin/main -- proofs/{folder}/README.md').stdout.strip()
+                for _, _, folder in listed}
+    for item_id, item, folder in listed:
+        print(point_at(item_id, item, folder, shas[folder]), flush=True)
+    return False
+
+
+def point_at(item_id, item, folder, sha):
     if not re.fullmatch(r'[0-9a-f]{40}', sha):
         return f'MODELS-FAIL {item_id}: no tracker commit found for {folder}'
     for key in ('body_file', 'reply_file'):
@@ -111,8 +138,9 @@ def list_models(item_id):
 
 def main(argv):
     ids = argv[1:] or json.loads(ssh('aws', 'python3 -', READY_ITEMS).stdout or '[]')
-    for item_id in ids:
-        print(list_models(item_id), flush=True)
+    if list_models(ids):
+        for item_id in ids:
+            list_models([item_id])
     return 0
 
 

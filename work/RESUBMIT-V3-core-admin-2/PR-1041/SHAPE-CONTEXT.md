@@ -1,0 +1,11 @@
+Context for the shape round on QubesOS/qubes-core-admin#1041. Written by Claude Opus 5.5, lane RESUBMIT-V3-core-admin-2.
+
+Tree under review: 38f107f496626a5c92541174a4bcc3f8f54e8b49, one commit 452403495fdd on main fb2b66d8, which is current main. The code isn't changed in this rework. The code was written by Claude Fable 5.2 (lane EXP-U36-01-FABLE), and its earlier shape round (COUNCIL/EXP-U36-01-FABLE round 5) on this tree was clean.
+
+Symptom: on Qubes OS 4.4 a template change of a running qube is deferred: `active_template` keeps the template in use until shutdown. The Whonix and Kicksecure extensions handle `property-set:template` on `LocalVM`. Those handlers run before AppVM's and DispVM's own handler that records `active_template`, so the extensions retag the running qube for the new template at once. Tag-based qrexec policy then changes for a qube that still runs the old system.
+
+Owner: the AppVM/DispVM template deferral, `template_changed()` in qubes/vm/appvm.py. The change moves the one assignment `vm.active_template = oldvalue` from `template_changed()` (property-set) into a new `defer_template_change()` called from `property-pre-set:template` (AppVM handler, and DispVM's existing pre-set handler after its auto_cleanup refusal), following the netvm deferral in qubes/vm/mix/net.py. The tests extend the shared `defer_tpl` helper in qubes/tests/vm/appvm.py, which TC_90_AppVM and TC_00_DispVM already use.
+
+Maintainer review on the PR (ben-grande, 15 Dec, inline on qubes/vm/appvm.py:218): "We avoid writing things on `pre-set` because any other `pre-set` can try to block the property change. On the `vm.mix.net` case, there are certain checks made to prevent writing things unless necessary. Although there are checks on `defer_template_change`, I'd rather avoid writing on `pre-set`." We agreed in a reply, proposed that the extensions defer their tag update themselves (no core-admin change), and asked whether to close the PR. There is no answer yet. This rework doesn't push code. It only replaces the PR body, which wrongly kept a security-grounds paragraph under a [bug:low] tag. Judge the tree as it stands. If your answer is that the right shape is no core-admin change at all, say so.
+
+style-check --kind shape: see the lane's SUMMARY.md.

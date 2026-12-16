@@ -1,0 +1,1 @@
+I read this as a council review ask — read `PROMPT.md` and the referenced artifacts/skills, inspect everything thoroughly, and deliver a review-only final response matching the exact sections requested. I'll stop when all required checks and repository verifications are done and the review sections are returned.

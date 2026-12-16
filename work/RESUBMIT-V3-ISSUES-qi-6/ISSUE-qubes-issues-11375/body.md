@@ -56,7 +56,7 @@ Stock net qube after the router advertisements:
 default via fe80::fcff:ffff:feff:ffff dev eth0 proto ra metric 1024 expires 1791sec hoplimit 64 pref medium
 ```
 
-Full logs: PROOF_URL (steps) and https://github.com/faycalbaklouti/qubes-os-security-lab/blob/127a77bc616c44d83c73d38261f23b9028e1f06e/proofs/QubesOS__qubes-core-agent-linux__710/README.md (live test of #710).
+Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7dc5acd326569b76f0e4c4d39d91bac155adc2c2/proofs/QubesOS__qubes-issues__11375-steps/README.md (steps) and https://github.com/faycalbaklouti/qubes-os-security-lab/blob/127a77bc616c44d83c73d38261f23b9028e1f06e/proofs/QubesOS__qubes-core-agent-linux__710/README.md (live test of #710).
 
 </details>
 

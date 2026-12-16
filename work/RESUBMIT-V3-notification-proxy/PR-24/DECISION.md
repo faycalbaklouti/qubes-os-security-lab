@@ -54,3 +54,29 @@ from `main` (Claude Opus 5.5, 16 Dec), first identical to the PR (tree b6d90005)
 - Body: rewritten by prose_writer.py from FACTS.md. End-to-end proof re-run on the new tree (the D-Bus message changed).
 
 Kind: `pr-revision`.
+
+## Plan council and order of the rounds (answer to the pre-judge's hold, 16 Dec ~05:00Z)
+
+The pre-judge held the item because there was no PLAN.md and no plan round. The real order was: code written, shape rounds 1
+and 2 (02:49-02:53Z), then PLAN.md and the plan council (from ~05:00Z), then shape round 3 on the same tree, then the body
+written again.
+
+- `PLAN.md`: options A (keep the PR head's made-up message), B (answer the call with a plain error; the current tree), C (server
+  sends `DBusError`), D (accept `x-vendor.` categories), E (helper for the three reply arms), with the trade-offs of each and
+  the maintainers' preference with evidence (the `Id` and `DBusError` arms in Demi's `be249891`; `ServerRestart`'s generic
+  `Err(("Server died".to_string(), None))` reaching callers as `Failed: failed` through :218).
+- Plan council (`COUNCIL/RESUBMIT-V3-notification-proxy-PR-24-plan/`, GPT 6.3 Astra each round): every round chose B. Round 1
+  blocked on order, test assertions and text structure. Round 2 blocked on a behaviour check of `main`, the folds, a visible
+  overstatement, the disclosure and the order of text and review. Round 3 blocked on separate folds per run and the
+  screenshots in the spoiler. Every point is answered in each round's RESPONSES.md, and all of round 3's points were accepted
+  and applied. Because round 3 is the last round, the plan record ends `blocking`: a confirming round 4 needs the
+  orchestrator's GRANT-ROUND-4.
+- New proof from round 2: `main` (`b8c3dd97`) and the commit as source, with the real client under `dbus-run-session` and a
+  stand-in server answering `UnknownError` (proof page `revision-2026-12-16/main-repro/`). `main` panics at :334 and exits,
+  and the next call gets `ServiceUnknown`. With the commit, the call gets `Failed: failed`, the client keeps running, and the
+  next call returns `(uint32 102,)`.
+- Shape round 3 (`COUNCIL/RESUBMIT-V3-notification-proxy-PR-24/round-3/`, GPT 6.3 Astra): `ship`, no blocking points, tree
+  `259f669e78fe761f9aff01808541f0b0db41f881` (TREE recorded). The code and commit are unchanged; `git diff --shortstat`
+  stays 8+/1-.
+- Body: written again by prose_writer.py from the new FACTS.md after shape round 3 (the writer ran on Claude Fable 5.1), then
+  prose round 2 (`COUNCIL/RESUBMIT-V3-notification-proxy-PR-24-body/round-2/`).

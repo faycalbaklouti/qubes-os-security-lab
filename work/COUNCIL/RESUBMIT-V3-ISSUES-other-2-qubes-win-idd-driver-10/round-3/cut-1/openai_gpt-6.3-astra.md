@@ -1,0 +1,9 @@
+REPLACE "This only affects users who installed the optional testbed scripts in dom0." WITH "Only users who installed the optional testbed scripts in dom0 are affected." because this puts the scope first.
+REPLACE "Tests on Qubes OS 4.3.2 with main at `6fc67415` showed both. The management qube tagged an unrelated qube, then opened a shell in it." WITH "On Qubes OS 4.3.2 (main `6fc67415`), the management qube tagged an unrelated qube, then opened a shell in it." because the observed results already show what the tests confirmed.
+DELETE "There are two bugs:" because the numbered list makes the count clear.
+REPLACE "After a qube gets the `win-idd-testbed` tag, the same policy allows `qubes.VMShell` in it." WITH "The same policy allows `qubes.VMShell` in any qube tagged `win-idd-testbed`." because this states the condition directly.
+DELETE "So it returns any dom0 window whose title contains the qube's name." because the opening already describes the screenshot exposure and the preceding sentence explains its cause.
+REPLACE "To reproduce, install the testbed policy, then run this from `win-idd-mgmt`:" WITH "Install the testbed policy, then run from `win-idd-mgmt`:" because the commands make their purpose clear.
+REPLACE "Until this is fixed, you can delete the `@anyvm` `admin.vm.tag.Set` line from the installed policy." WITH "Until fixed, delete the `@anyvm` `admin.vm.tag.Set` line from the installed policy." because the workaround reads more directly as an instruction.
+REPLACE "While the screenshot service is installed, don't keep dom0 windows open whose title names a testbed qube." WITH "While the screenshot service is installed, close dom0 windows whose titles name a testbed qube." because this gives the same precaution in fewer words.
+REPLACE "Full logs are on the [proof page]" WITH "Full logs: [proof page]" because the link needs no introductory sentence.

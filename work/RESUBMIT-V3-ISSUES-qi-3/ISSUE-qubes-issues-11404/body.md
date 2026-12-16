@@ -4,7 +4,7 @@ Qubes OS 4.3.2, fresh install from the ISO (`qubes-release-4.3-6`, `anaconda-41.
 
 ### Brief summary
 
-A compromised UpdateVM can get dom0 to accept dom0 packages signed with the Qubes devel key. The UpdateVM can't sign anything, but it chooses which files dom0 receives as updates. For many dom0 packages, Qubes has already signed devel builds newer than the R4.3 builds. On a default R4.3.2 install, dom0 accepted a devel build of `qubes-rpm-oxide` sent this way and offered it as an upgrade. I did not install it.
+A compromised UpdateVM can get dom0 to accept dom0 packages signed with the Qubes devel key. The UpdateVM can't sign packages but chooses which ones dom0 receives. Many dom0 packages already have newer Qubes-signed devel builds than their R4.3 versions. On a default R4.3.2 install, dom0 accepted a devel build of `qubes-rpm-oxide` sent this way and offered it as an upgrade. I did not install it.
 
 A fresh R4.3 dom0 trusts two keys no dom0 repository uses: the devel host packages key `1cbe626c` and the R4.3 community templates key `b8d0b898`. On R4.3, dom0 accepts an update package signed by any key in its RPM database.
 
@@ -16,7 +16,7 @@ A fresh R4.3 dom0 trusts two keys no dom0 repository uses: the devel host packag
    #!/bin/sh
    exec /usr/lib/qubes/qrexec-client-vm dom0 qubes.ReceiveUpdates /usr/lib/qubes/qfile-agent /tmp/qubes-rpm-oxide-0.2.9-1.1.fc41.x86_64.rpm
    ```
-   Then bind-mount it over the real script:
+   Bind-mount it over the real script:
    ```
    chmod +x /tmp/fake-updates.sh
    sudo mount --bind /tmp/fake-updates.sh /usr/lib/qubes/qubes-download-dom0-updates.sh

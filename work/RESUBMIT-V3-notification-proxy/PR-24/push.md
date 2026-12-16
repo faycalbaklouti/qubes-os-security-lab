@@ -35,7 +35,9 @@ existing conversion. The commit message lost the `Co-authored-by: sisyphus-dev-a
 5. Publish `proof-for-publish/QubesOS__qubes-notification-proxy__24/` over `proofs/QubesOS__qubes-notification-proxy__24/`.
    Against the published copy (tracker `f2c4e6f9`) it adds `revision-2026-12-16/` (run log, script, cargo test log, RPM build
    log, six full-screen captures) and a new README.md that leads with the 16 Dec run and keeps the 12 Dec record at the end.
-   The PNGs go through the tracker's LFS rules. Put the permalink of its README.md where body.md says https://github.com/faycalbaklouti/qubes-os-security-lab/blob/417546a1f6055909646bfe9f7b3b8125e1709801/proofs/QubesOS__qubes-notification-proxy__24/README.md.
+   The PNGs go through the tracker's LFS rules. Since the copy published at `417546a1`, it also adds `revision-2026-12-16/main-repro/` (the `dbus-run-session` source check
+   of `main` and the commit), a README section for it, KSM state, and an updated model record. Put the permalink of its
+   README.md where body.md says PROOF_URL. The two screenshots in body.md are already published (tracker `2bbaf7ab`).
 6. Replace the title with `PR-24/pr-title.txt` and the body with `PR-24/body.md` in one edit. No comment: nobody asked anything.
 
 ## Checks done in this lane
@@ -45,4 +47,9 @@ existing conversion. The commit message lost the `Co-authored-by: sisyphus-dev-a
 - Bare-metal run (stock, patched, reverted agent), 16 Dec 02:59-03:01 UTC; the throwaway qubes `e2e-rv3n24` and
   `e2e-rv3n24-tpl` were removed at the end (log line "0 left").
 - style-check: commit-msg 0 FAIL 0 WARN; shape 0 FAIL 0 WARN; body and proof README in SUMMARY.md.
-- Shape rounds: COUNCIL/RESUBMIT-V3-notification-proxy-PR-24 round 1 (shrink, answered) and round 2 (ship, tree recorded).
+- Plan council: COUNCIL/RESUBMIT-V3-notification-proxy-PR-24-plan rounds 1-3 (option B each time; round 3's two points,
+  separate trace folds and screenshots in the spoiler, accepted and applied; no clean plan round, see the item's notes).
+- Shape rounds: COUNCIL/RESUBMIT-V3-notification-proxy-PR-24 round 1 (shrink, answered), round 2 (ship) and round 3 after
+  the plan (ship, tree `259f669e` recorded).
+- Body: prose_writer.py (Claude Fable 5.1) after shape round 3; prose rounds 2 and 3 in
+  COUNCIL/RESUBMIT-V3-notification-proxy-PR-24-body (clean); body.md is round 3's cut text byte for byte.

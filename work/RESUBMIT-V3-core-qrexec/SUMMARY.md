@@ -1,0 +1,39 @@
+# RESUBMIT-V3-core-qrexec: summary
+
+Lane model: Claude Opus 5.5 (anthropic/claude-opus-5-5, all 94 assistant messages of this session's transcript). The PR body was written by Claude Fable 5.1 through prose_writer.py.
+
+| PR | keep or rewrite | commits | diff vs main before -> after | tests | proof | queue item |
+|---|---|---|---|---|---|---|
+| [QubesOS/qubes-core-qrexec#256](https://github.com/QubesOS/qubes-core-qrexec/pull/256) | rewrite (kind `pr-revision`) | 1 -> 4 (fix #11399, its test, fix #11331, its test) | 3 files, +204 -25 -> 2 files, +42 -8 | each commit: suite (404/405 passed) and black/pylint pass; head: ASan 405 passed, vim, fuzz; both new tests fail on main and with the fix reverted, pass with the fix; Qubes OS 4.3.2 dom0 run of stock, PR and reverted daemons | proof-for-publish/QubesOS__qubes-core-qrexec__256/ | JUDGE-QUEUE/items/RESUBMIT-V3-core-qrexec-PR-256.json |
+
+## PR-256
+
+- Decision: PR-256/DECISION.md. The old patch was Gemini-written and did far more than the two bugs need, so it was rewritten in this lane. The earlier rework (RESUBMIT-CODE-core-qrexec-w2) was not reused: it has no transcript on aws2, and it dropped #11331, which the queued issue edits still name as fixed by #256.
+- Final tree `561e65a3fab7a62049d6cac4690373265d8ca408`, head `a4bc35d605f0a677bef0163e7b30d34852b0d914` (unsigned; the judge signs), branch `fix/qrexec-daemon-policy-pending`, base `main` `af105736`.
+- Council: plan round 1 blocking (3 points, answered: 1 rejected with the evidence of qrexec #164 and #138, 1 rejected with reason, 1 fixed); shape round 2 shrink (duplicate policy-program write in the test, fixed: +45 -8 -> +42 -8); shape round 3 ship; body prose round 1 clean (11 cuts taken). All rounds by GPT 6.3 Astra; RESPONSES.md in each round.
+- End to end: bare-metal Qubes OS 4.3.2 (perf2bm, KSM run=0), the four commits on v4.3.15 as the dom0 RPM next to the official 4.3.15 daemon and a fixes-reverted build. Stock and reverted: caller still waiting at 60 s, empty ident logged; PR: `Request refused` after 2 s, ident `RV3UNMATCHED` logged; normal allowed and denied calls the same on all three. Throwaway qubes removed, official RPMs back, `rpm -V` clean (SWAP.log END line 05:02:37Z). An earlier attempt on perf3bm waited on another lane's host lock and was stopped before any package swap; its qubes were removed (SWAP.log 04:57:16Z).
+- Untested: a real confirmation dialog left open; the read past the array with 256 pending calls.
+
+## Style check, one sentence per WARN
+
+- shape `old-tests` (4 lines removed from existing test files): the signatures of `start_daemon()`, `start_daemon_with_agent()` and the call in `test_client_service_connect_unexpected()` gain an optional `stderr` argument, the way `TestClient.start_client()` has it; no test logic was removed.
+- body `long_sentence` line 1: the council's cut text, taken unchanged.
+- body `long_sentence` disclosure line: the required one-sentence disclosure.
+- proof README `identifier_density` line 21: the `-s`, `-p`, `-r` suffixes map the qube names in the run log to the three daemon builds.
+- commit messages: 0 failures, 0 warnings.
+
+## Model record
+
+| Step | Model | Source |
+|---|---|---|
+| finding | Gemini 4 Neon | RESUBMIT-ATTRIB/attribution.json (hunt lanes, 2 Dec) |
+| verification | Claude Opus 5.5 (L3-e2e-ipc, 12 Dec), Gemini 4 Neon (2 Dec); Claude Opus 5.5 (this lane, 16 Dec) | attribution.json; this transcript |
+| code | Claude Opus 5.5 (this lane) | this transcript |
+| review | Claude Opus 5.5 (CJ-256, 12 Dec); GPT 6.3 Astra (all council rounds of this lane) | attribution.json; council SUMMARY.md files |
+| text | Claude Fable 5.1 (body, prose_writer.py), GPT 6.3 Astra (cuts), Claude Opus 5.5 (disclosure, commit messages, proof README) | prose_writer output line; council; this transcript |
+| kind judgement | Claude Opus 5.5 ([bug:low] kept), GPT 6.3 Astra agreed | council round 1 |
+
+## Not done here
+
+- GitHub API quota was used up, so the three example bodies came from RESUBMIT-V3-core-qrexec-2/examples (qrexec #242, #230, #220, all merged maintainer PRs).
+- Tracker note (not a submission): `connect_daemon_socket()` logs `waitpid: No child processes` when `qrexec-policy-exec` is killed by a signal; the call is still refused. Cosmetic, no user report.

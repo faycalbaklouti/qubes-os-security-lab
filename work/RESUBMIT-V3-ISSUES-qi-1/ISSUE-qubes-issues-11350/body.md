@@ -1,14 +1,12 @@
 ### Qubes OS release
 
-R4.3, community template `qubes-template-archlinux-4.3.0-202608190001`. The R4.2 image 4.2.0-202309141139 contains the same file.
+R4.3, community template `qubes-template-archlinux-4.3.0-202608190001`
 
 ### Brief summary
 
-An attacker who controls one of the Arch Linux template's update mirrors can get pacman to accept packages they signed. Anyone can copy pacman's master secret key from the public template RPM. A package signed with it can compromise the template and every qube based on it. I tested this on Qubes OS 4.3.2: pacman in the published R4.3 template installed a package signed with the copied key from a test repository with `SigLevel = Required`. A package signed with an unrelated key was refused.
+An attacker controlling an Arch Linux template update mirror can get pacman to accept packages they signed. Anyone can copy pacman's master secret key from the public template RPM. A package signed with it can compromise the template and every qube based on it. I tested this on Qubes OS 4.3.2: pacman in the published R4.3 template installed a package signed with the copied key from a test repository with `SigLevel = Required`. A package signed with an unrelated key was refused.
 
-This affects community Arch Linux templates built since f077e5e (January 2021), and clones or standalones made from them. The default mirror uses HTTPS, which is the remaining protection.
-
-The build omits the chroot path when calling the keyring ramfs helper ([arch-chroot-lite#L82](https://github.com/QubesOS/qubes-builder-archlinux/blob/f077e5ea333915223cfb546d13b72785774976bd/scripts/arch-chroot-lite#L82)). So the ramfs is mounted on the build host, and `pacman-key --init` writes the key into the image. In a running template the ramfs hides the file.
+This needs the community Arch Linux template, or a clone or standalone made from it. HTTPS on the default mirror is the remaining protection.
 
 ### Steps to reproduce
 
@@ -26,19 +24,19 @@ No output. The directory's README says the master secret key must exist only in 
 
 ### Actual behavior
 
-One 3789-byte key file matches the fingerprint of the key in the public RPM (`3FF9 24EE A035 1AFC 5418 560C 1EFE B636 D533 71BA`).
+One 3789-byte key file matches the public RPM key's fingerprint (`3FF9 24EE A035 1AFC 5418 560C 1EFE B636 D533 71BA`).
 
 ### Additional information
 
-All 8 published Arch template RPMs for R4.2, R4.3 and devel contain a key in their disk images. I installed and booted only the R4.3 template.
+The build omits the chroot path when calling the keyring ramfs helper ([arch-chroot-lite#L82](https://github.com/QubesOS/qubes-builder-archlinux/blob/f077e5ea333915223cfb546d13b72785774976bd/scripts/arch-chroot-lite#L82)). This mounts the ramfs on the build host, so `pacman-key --init` writes the key into the image. In a running template the ramfs hides the file. An Arch Linux maintainer [confirmed](https://github.com/QubesOS/qubes-issues/issues/11350#issuecomment-7584528188) that f077e5e (January 2021) introduced this, so templates built since then can have such a key. I installed and booted only the R4.3 template.
 
 Workaround: run the re-key commands in the [first comment](https://github.com/QubesOS/qubes-issues/issues/11350#issuecomment-7547642774), then restart the template. The key file disappears, pacman refuses the test package, and an official Arch package still verifies.
 
 Fixes: QubesOS/qubes-builder-archlinux#83 keeps the key out of newly built templates. QubesOS/qubes-core-agent-linux#712 removes it from installed templates on upgrade.
 
-Full logs are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a18ea57333890d8027991ad04661aba2d8d53831/proofs/QubesOS__qubes-issues__11350/README.md).
+The [proof page](PROOF_URL) shows each claim's evidence and links the full logs.
 
-<details><summary>Decisive lines of the test run</summary>
+<details><summary>Test results</summary>
 
 ```
 # template as published
@@ -56,4 +54,4 @@ rc=1
 
 </details>
 
-Written with AI assistance: the AI ran the tests and wrote this text. An Arch Linux maintainer confirmed the regression in this thread, and no person re-ran the steps by hand.
+Written with AI assistance: the AI ran the tests and wrote this text, an Arch Linux maintainer confirmed the regression in this thread, and no person re-ran the steps by hand.

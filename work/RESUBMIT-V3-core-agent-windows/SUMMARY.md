@@ -38,3 +38,7 @@ See `MODEL-RECORD.md` (per PR and step, from the transcripts and the council rec
 
 - #19 requires QubesOS/qubes-windows-utils#11, which lane RESUBMIT-V3-windows-utils queued as `RESUBMIT-V3-windows-utils-PR-11` (comment-only code change), so the DLL code tested here is what ships.
 - Possible pre-existing issue, not part of any PR and not tested: `update-time.bat` passes three `|`-separated arguments where qrexec-client-vm reads four (read from the code only; tracker material at most).
+
+## Hold fix, 16 Dec 04:51Z
+
+- PR-21 comment: the pre-judge held it only because council round 2 had no RESPONSES.md. That file is now written (COUNCIL/RESUBMIT-V3-core-agent-windows-PR-21/round-2/RESPONSES.md, copy in PR-21/round-2-RESPONSES.md). Reader answer 5 is recorded in PR-21/DECISION.md under Next revision. reply.txt is unchanged (sha256 96b01260...). The item file was updated in place so it gets judged again. Written by Claude Opus 5.5.

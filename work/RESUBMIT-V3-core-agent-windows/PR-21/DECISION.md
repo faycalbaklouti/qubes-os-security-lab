@@ -26,6 +26,8 @@ The current head passes received files to the configured editor (Notepad by defa
 - Live: an approved document type opens in its handler, a program or script type and an unapproved type open in the text editor, a type registered after the list was built isn't approved, and saved edits come back to the caller after a launcher that starts a child and exits (runs 2 and 4 of the earlier rework don't show this).
 - Stock, patched and stock again, plus the normal-use checks of the earlier proof.
 
+- Added from council round 2, reader answer 5: the setup option must say whose handlers elevated setup reads on a machine with several users, and either option must say how a user changes the list after changing a default application. Test the first setup and later opens separately, with UAC on.
+
 ## Records
 
 - Plan: `PLAN.md`; council: `COUNCIL/RESUBMIT-V3-core-agent-windows-PR-21/`.

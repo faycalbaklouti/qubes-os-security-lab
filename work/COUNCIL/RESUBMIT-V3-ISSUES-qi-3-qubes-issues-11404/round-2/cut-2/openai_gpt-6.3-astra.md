@@ -1,0 +1,8 @@
+REPLACE "The UpdateVM can't sign anything, but it chooses which files dom0 receives as updates." WITH "The UpdateVM can't sign packages but chooses which ones dom0 receives." because the preceding sentence establishes the update context.
+REPLACE "For many dom0 packages, Qubes has already signed devel builds newer than the R4.3 builds." WITH "Many dom0 packages already have newer Qubes-signed devel builds than their R4.3 versions." because the comparison needs fewer words.
+REPLACE "On R4.3, dom0 accepts an update package signed by any key in its RPM database." WITH "Dom0 accepts updates signed by any key in its RPM database." because the preceding sentence establishes the release.
+REPLACE "In the UpdateVM, set up a stand-in for a compromised UpdateVM. Download" WITH "In the UpdateVM, download" because the following instructions describe the simulation.
+REPLACE "Then bind-mount it over the real script:" WITH "Bind-mount it over the real script:" because the order is clear.
+REPLACE "This is #8632 again: `qubes-release` now imports keys by name, but the installer still uses the glob." WITH "Since #8632, `qubes-release` imports keys by name, but the installer still uses the glob." because the contrast explains the recurrence.
+REPLACE "It limits dom0's package signature checks to keys from the repositories used for that update." WITH "It limits dom0's signature checks to keys from that update's repositories." because the surrounding text establishes that the signatures are on packages.
+REPLACE "With the two keys removed, dom0 refused the same devel build and still accepted the normal R4.3 build." WITH "After removal, dom0 refused the same devel build and accepted the normal R4.3 build." because the preceding commands identify both keys.

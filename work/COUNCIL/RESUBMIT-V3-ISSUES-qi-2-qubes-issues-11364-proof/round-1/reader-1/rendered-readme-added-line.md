@@ -1,0 +1,1 @@
+- `release4.3` points to the commit tagged `v4.2.2`. Its file editor sources match `main` (see `release-check.txt`).

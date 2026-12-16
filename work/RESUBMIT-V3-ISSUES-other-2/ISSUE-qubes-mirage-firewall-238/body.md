@@ -12,12 +12,12 @@
    echo test > /dev/udp/198.51.100.7/9999
    ```
 
-   I sent the same UDP packet with Python instead of bash.
+   In my test a Python probe sent UDP to the same address and port.
 
    Expected: only DNS to the Qubes DNS addresses on port 53 leaves the firewall.
    Actual: the packet to 198.51.100.7:9999 leaves the firewall.
 
-   With `proto=`, `matches_proto` checks only the protocol and ports, ignoring `specialtarget`: https://github.com/mirage/qubes-mirage-firewall/blob/80bdb88499771ed74fbeae001f24b58643a2acbb/rules.ml#L36-L41
+   When a rule has `proto=`, the rule check ignores `specialtarget`: https://github.com/mirage/qubes-mirage-firewall/blob/80bdb88499771ed74fbeae001f24b58643a2acbb/rules.ml#L36-L41
 
    Workaround: use `accept specialtarget=dns` without `proto=`.
 
@@ -25,7 +25,7 @@
 
 2. For traffic between client qubes behind the same Mirage firewall, only the sender's rules apply. The default `accept` rule forwards it. The Linux sys-firewall behaves differently. The Qubes docs say "Normally any networking traffic between qubes is prohibited for security reasons" (https://doc.qubes-os.org/en/latest/user/security-in-qubes/firewall.html#enabling-networking-between-two-qubes). In #243, palainp wrote that this traffic should probably be denied unless explicitly allowed. That needs a separate PR because it changes behaviour for users. I didn't test it.
 
-Results table and all raw logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/538c83c044c5158cf0adcac72f94a49eb42a9aa5/proofs/mirage__qubes-mirage-firewall__243-244/243.md
+Test results and links to the raw logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/538c83c044c5158cf0adcac72f94a49eb42a9aa5/proofs/mirage__qubes-mirage-firewall__243-244/README.md
 
 <details><summary>Decisive lines (net qube capture on the firewall's vif, client probe results)</summary>
 

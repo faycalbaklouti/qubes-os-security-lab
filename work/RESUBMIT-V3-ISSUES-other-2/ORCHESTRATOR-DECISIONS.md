@@ -1,0 +1,2 @@
+- RESUBMIT-V3-ISSUES-other-2-qubes-mirage-firewall-238 (2026-12-16T05:13Z, GRANT-ROUND-4): round 3 was the plan round the pre-judge asked for (its points are answered); run the prose round on title.txt and body.md together as round 4.
+- RESUBMIT-V3-ISSUES-other-2-qubes-dispvm-fetch-1 (2026-12-16T05:13Z, GRANT-ROUND-4): round 3 blocked only on 'what does the change do', which `--kind issue` doesn't gate; run round 4 on the exact round-3 text.

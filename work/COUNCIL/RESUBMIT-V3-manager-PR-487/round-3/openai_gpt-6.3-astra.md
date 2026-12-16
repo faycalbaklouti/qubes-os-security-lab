@@ -1,0 +1,12 @@
+BLOCKING:
+- `qubesmanager/settings.py:1705-1706` | Recording a device-specific exception by port alone changes the default for a replacement device. `RESPONSES.md` confirms this happened live. At lines 1637-1649, the old assignment does not match the replacement, but the new assignment inherits its `no-strict-reset` option. Apply does not require opening the reset dialog (`settings.py:377-409`). The fact that Manager creates port-based assignments does not make an existing device-specific exception port-based. | Removing the raw-port change alone restores the original bug. No deletion preserves the fix and prevents this regression. Hold this tree.
+
+NON-BLOCKING:
+- The smallest fix is to read the stored option correctly, match the assigned device in the dialog, remove the option when cleared and remember successful changes for the next Apply. The diff goes beyond that by transferring an exception to a different device. | Keep the parsing, removal and successful-Apply update.
+- `VMSettingsWindow` owns the state. `qubesmanager/settings.py:1697-1706` loads it; `device_list.py:46-56,61-65` displays and edits it; `settings.py:1640-1641,1650-1659` checks membership for new and existing assignments; line 1667 updates the baseline. | The membership checks serve distinct assignment paths. There is one parser and no duplicate scheduling.
+- I searched `qubesmanager/` for `strict_reset`, `no-strict-reset`, boolean parsers, option readers and PCI fixtures. `utils.py:149-156` reads VM features using Python truthiness, which would misread `"False"`. `tests/test_vm_settings.py:123-162` already supplies two device identities at the same port. | Keep the option parser and reuse of `settings_fixture`. The helper at lines 2371-2373 replaces the fixture's two assignments with one, so neither new test covers the reported regression.
+- `qubesmanager/tests/test_vm_settings.py:2382-2426` checks selection and both Apply calls. Lines 2431-2436 check stored `"False"` through the window's state rather than the displayed selection. | Keep both tests. Neither merely exercises a guard. No existing test changes.
+- `qubesmanager/settings.py:1703-1704` replaces truthiness with explicit accepted values. Lines 1656-1659 replace writing `False` with deleting the option. | Keep both changes. The documented discrepancy for stored `"False"` on qubesd before 4.3.54 remains. No unrelated operator or UI changes.
+
+CHOICE: n/a
+VERDICT: shrink

@@ -1,0 +1,94 @@
+From 507d7797323a4ba9ae84ef17436bfcee19fcd2e6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 04:12:47 +0000
+Subject: [PATCH 2/2] tests: cover a thread that finishes during a message box
+
+The mocked message box calls clear_threads() again, as the nested
+event loop of a real one can when another thread finishes.
+---
+ qubesmanager/tests/test_qube_manager.py | 27 ++++++++++++++++++++++
+ qubesmanager/tests/test_vm_settings.py  | 30 +++++++++++++++++++++++++
+ 2 files changed, 57 insertions(+)
+
+diff --git a/qubesmanager/tests/test_qube_manager.py b/qubesmanager/tests/test_qube_manager.py
+index 1026444..49cb9db 100644
+--- a/qubesmanager/tests/test_qube_manager.py
++++ b/qubesmanager/tests/test_qube_manager.py
+@@ -1126,6 +1126,33 @@ def test_320_clear_threads(mock_warning, mock_info, qubes_manager):
+     assert len(qubes_manager.threads_list) == 3
+ 
+ 
++@mock.patch('PyQt6.QtWidgets.QMessageBox.warning')
++def test_321_clear_threads_nested(mock_warning, qubes_manager):
++    # a message box runs a nested event loop, which can deliver the finished
++    # signal of another thread and call clear_threads() again
++    mock_thread_1 = mock.Mock(
++        spec=['isFinished', 'msg', 'msg_is_success'],
++        msg=("Error", "First"), msg_is_success=False,
++        **{'isFinished.return_value': True})
++    mock_thread_2 = mock.Mock(
++        spec=['isFinished', 'msg', 'msg_is_success'],
++        msg=("Error", "Second"), msg_is_success=False,
++        **{'isFinished.return_value': True})
++
++    def deliver_second_signal(*_args):
++        if mock_warning.call_count == 1:
++            qubes_manager.clear_threads()
++
++    mock_warning.side_effect = deliver_second_signal
++    qubes_manager.threads_list = [mock_thread_1, mock_thread_2]
++
++    qubes_manager.clear_threads()
++
++    assert [call.args[2] for call in mock_warning.call_args_list] == \
++        ["First", "Second"]
++    assert not qubes_manager.threads_list
++
++
+ @pytest.mark.asyncio(loop_scope="module")
+ async def test_400_domain_added(qubes_manager):
+     initial_vms = _get_current_vms(qubes_manager)
+diff --git a/qubesmanager/tests/test_vm_settings.py b/qubesmanager/tests/test_vm_settings.py
+index 6a6e317..4dca970 100644
+--- a/qubesmanager/tests/test_vm_settings.py
++++ b/qubesmanager/tests/test_vm_settings.py
+@@ -829,6 +829,36 @@ def test_113_change_netvm_anon(mock_warning, settings_fixture):
+     assert change_netvm_call in settings_window.qubesapp.actual_calls
+ 
+ 
++@mock.patch("PyQt6.QtWidgets.QMessageBox.warning")
++@pytest.mark.parametrize("settings_fixture", ["test-vm-set"], indirect=True)
++def test_114_clear_threads_nested(mock_warning, settings_fixture):
++    # a message box runs a nested event loop, which can deliver the finished
++    # signal of another thread and call clear_threads() again
++    settings_window, _, _ = settings_fixture
++
++    def deliver_second_signal(*_args):
++        if mock_warning.call_count == 1:
++            settings_window.clear_threads()
++
++    mock_warning.side_effect = deliver_second_signal
++    settings_window.threads_list = [
++        mock.Mock(
++            spec=["isFinished", "msg"],
++            msg=("Error", text),
++            **{"isFinished.return_value": True},
++        )
++        for text in ("First", "Second")
++    ]
++
++    settings_window.clear_threads()
++
++    assert [call.args[2] for call in mock_warning.call_args_list] == [
++        "First",
++        "Second",
++    ]
++    assert not settings_window.threads_list
++
++
+ # ADVANCED TAB
+ 
+ 
+-- 
+2.43.0
+

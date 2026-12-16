@@ -1,0 +1,800 @@
+diff --git a/advisories/04-community-projects/01-MEDIUM-qubes-bsd-guests-openbsd-drop1-base-errata.md b/advisories/04-community-projects/01-MEDIUM-qubes-bsd-guests-openbsd-drop1-base-errata.md
+index 171d59fed..d63d5027c 100644
+--- a/advisories/04-community-projects/01-MEDIUM-qubes-bsd-guests-openbsd-drop1-base-errata.md
++++ b/advisories/04-community-projects/01-MEDIUM-qubes-bsd-guests-openbsd-drop1-base-errata.md
+@@ -1,18 +1,20 @@
+-# OpenBSD 8.0 template for Qubes OS, tester drops 1 and 2: the base system ships without OpenBSD's security patches
++# OpenBSD 8.0 template for Qubes OS, tester drops 1 and 2: nothing prompts the template's first update, so its qubes run without OpenBSD's security patches
+ 
+-A malicious net qube can attempt to exploit a known buffer overflow in the DNS resolver of qubes made from tester drops 1 and 2 of the community OpenBSD template. Both drops ship without OpenBSD's fix for that bug, and the net qube supplies the DNS replies that the resolver parses. Qubes OS treats a net qube as untrusted. A file comparison shows the missing fix in both images. In drop 1 the template's update service installed the OpenBSD fix in both live tests, and qubes made from the template will get the patched library when they restart. The audit did not disassemble the libc that the update installed. Drop 2 was read from its image and not updated. No exploit was written or run.
++A malicious net qube can attempt to exploit a known buffer overflow in the DNS resolver of qubes made from tester drops 1 and 2 of the community OpenBSD template.  Its tester guide says that OpenBSD's errata come through `syspatch` in the template, and until that first update its qubes have the bug. With dom0's defaults, the template's update check doesn't start, so dom0 never records pending updates. The dom0 code suggests that its update tools then don't point the user to the template. The audit didn't check that on screen.
++
++Both drops ship a libc without OpenBSD's fix for that bug. The net qube supplies the DNS replies that the resolver parses, and Qubes OS treats a net qube as untrusted. In drop 1 the template's update service installed the fix in both live tests, and qubes made from the template will get the patched library when they restart. The audit did not disassemble the libc that the update installed. Drop 2 was installed and started live, and it offered the same fix. Its update service was not run. No exploit was written or run.
+ 
+ The resolver is one case of a wider gap. Neither image records any of the 35 patches that OpenBSD had published for 8.0 by 14 December 2026. The release notes of both list OpenBSD as "8.0, errata up to 035". By the build record of the kernel package, that level holds for the Xen kernel only. Three static helper programs of the GUI agent keep their own copy of library code even after the update.
+ 
+-The template is a test release of the community project [`Nio692001/qubes-bsd-guests`](https://github.com/Nio692001/qubes-bsd-guests/releases) and is not part of Qubes OS. This page is not a Qubes security bulletin. The missing patches are OpenBSD's own public errata, and no new vulnerability is claimed.
++The template is a test release of the community project [`Nio692001/qubes-bsd-guests`](https://github.com/Nio692001/qubes-bsd-guests/releases) and is not part of Qubes OS. This page is not a Qubes security bulletin. The missing patches are OpenBSD's own public errata, and no new vulnerability is claimed. The audit reported this to the project as [Nio692001/qubes-bsd-guests#1](https://github.com/Nio692001/qubes-bsd-guests/issues/1) on 15 December 2026.
+ 
+ | | |
+ |---|---|
+ | Tag | `[sec:mid]` |
+ | Affected | `qubes-template-openbsd-8-8.0.1-1` (drop 1) and `qubes-template-openbsd-8-8.0.2-1` (drop 2), the two packages the project has released |
+ | Source | release `openbsd-drop1`, commit `2394eb61`; release `openbsd-drop2`, commit `7824c4da` |
+-| Checked | drop 1 live on Qubes OS 4.3.2 on 14 December 2026; drop 2 from its image and source on 15 December 2026 |
+-| Fix | None in the project as of 15 December 2026. In drop 1 the template's update service installed the patches. |
++| Checked | drop 1 live on Qubes OS 4.3.2 on 14 December 2026; drop 2 from its image and source, and live on Qubes OS 4.3.2, on 15 December 2026 |
++| Fix | None in the project as of 16 December 2026. Reported in the project's [issue 1](https://github.com/Nio692001/qubes-bsd-guests/issues/1). In drop 1 the template's update service installed the patches. |
+ 
+ ## On what grounds this is a security issue
+ 
+@@ -20,11 +22,12 @@ The template is a test release of the community project [`Nio692001/qubes-bsd-gu
+ |---|---|
+ | Attacker | A malicious net qube, or whoever can answer or spoof the DNS replies that reach the OpenBSD qube through it. |
+ | Boundary | The net qube supplies the DNS replies that the resolver inside the OpenBSD qube parses. Qubes OS treats a net qube as untrusted. |
+-| Precondition | An OpenBSD qube from either drop whose template has not been updated. None of the tester guide's numbered steps runs `syspatch`. With the default settings in dom0, the automatic update check of drop 1 did not start, so the update flag that dom0 keeps for the template stayed unset. Drop 2 tests the same service key. |
++| Precondition | An OpenBSD qube from either drop whose template has not been updated since its install. The tester guide leaves the template in that state, because none of its numbered steps runs `syspatch`. With the default settings in dom0, the automatic update check did not start in drop 1 or in drop 2, so the update flag that dom0 keeps for the template stayed unset. |
+ | Shown | In the drop 1 template `syspatch -l` listed no installed patch and `syspatch -c` 35 missing ones. The libc of both images compares a name length against `0x402` where OpenBSD's patched libc uses `0x100`, and OpenBSD describes erratum 015 as the fix for a buffer overflow in the resolver. In drop 1 the update service installed all 35 patches, in two tests. |
+-| Not shown | No exploit was written or run, and what the overflow allows was not analyzed. No effect on dom0 or on other qubes was shown or is claimed. Drop 2 was not booted. |
++| Shown in drop 2 | The running drop 2 template listed no installed patches, and its update service was not run. `syspatch -c` offered 17, among them the nine patches outside the kernel. The [proof page](../../proofs/Nio692001__qubes-bsd-guests__openbsd-base-errata/README.md#the-missing-userland-errata) says why drop 2 offered fewer than the 35 of drop 1. |
++| Not shown | No exploit was written or run, and what the overflow allows was not analyzed. No effect on dom0 or on other qubes was shown or is claimed.  |
+ 
+-In drop 1 the automatic check [did not start](../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-update-check/README.md) with dom0's default settings. That is a separate bug, and it is why dom0 showed no pending update for the template in drop 1.
++In both drops the automatic check [did not start](../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-update-check/README.md) with dom0's default settings. That is a separate bug, and it is why dom0 showed no pending update for the template.
+ 
+ ## What is missing
+ 
+@@ -42,7 +45,7 @@ OpenBSD's errata list for 8.0 had 35 entries on 14 December 2026. The build reco
+ | `015_libcasr` | Security. "Fix a buffer overflow in the libc stub DNS resolver." |
+ | `020_xfontlibs` | Security. X server font and encoding libraries. |
+ 
+-In drop 1, `syspatch -c` listed all nine as missing, and the update installed them. For drop 2, each regular file in the nine archives was compared with the image.  48 differ, and 18 are not in the image: nine patch signature files under `/var/syspatch`, six static libraries, two manual pages and the `dbupdate` program. A different hash shows that the files differ, but not which change is missing. For the resolver and for zlib the disassembly shows the unpatched code itself.
++In drop 1, `syspatch -c` listed all nine as missing, and the update installed them. In a running drop 2 template it offered all nine too. For drop 2, each regular file in the nine archives was also compared with the image. Of 66 files, none equals the copy in the archive. 48 differ, and 18 are not in the image: nine patch signature files under `/var/syspatch`, six static libraries, two manual pages and the `dbupdate` program. A different hash rules out an identical copy of the file in the archive, but it does not show which change is missing. For the resolver and for zlib the disassembly shows the unpatched code itself.
+ 
+ Qubes made from the template before its update inherit these files. The grounds above rest on the resolver only. For the X and zlib fixes the audit named no program that takes data from another qube or from the network.
+ 
+@@ -58,7 +61,7 @@ It prints `installed patches:` and a count. `0` means that `syspatch` records no
+ 
+ ## Workaround
+ 
+-The second run used these steps on drop 1, on a virtualized Qubes OS 4.3.2 system, up to the check of the result. The first run, on another virtualized system, ran the same update service without the waiting step. The four update scripts of drop 2 differ from drop 1 in one comment line each ([log](../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/logs/drop2-03-source-check.log)), so they will probably behave the same, but drop 2 was not updated.
++The second run used these steps on drop 1, on a virtualized Qubes OS 4.3.2 system, up to the check of the result. The first run, on another virtualized system, ran the same update service without the waiting step. The four update scripts of drop 2 differ from drop 1 in one comment line each ([log](../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/logs/drop2-03-source-check.log)), so they will probably behave the same, but drop 2 was not updated. In a drop 2 template, `syspatch -c` from a root login shell reached OpenBSD's mirror through the updates proxy ([log](../../proofs/Nio692001__qubes-bsd-guests__openbsd-base-errata/logs/drop2-template-checks.log)).
+ 
+ Start the template in dom0, if it is not running yet:
+ 
+@@ -146,11 +149,11 @@ $ objdump -d --disassemble=unpack_dname ./work/sp-ext/syspatch80-015_libcasr/usr
+ 
+ The `cmp` line is the bound. It is `0x402` in the shipped file and `0x100` in the patched one.
+ 
+-Both images show the same state when they are read without booting. `/var/syspatch` is empty, and the 785 regular files in the base program and library directories are dated 7 October 2026. The drop 2 libc has the same hash as the drop 1 libc and the same `cmp` line. A bare-metal Qubes OS 4.3.2 system showed no installed patch in drop 1 either. The [drop 1 proof folder](../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-base-errata/README.md) says which log shows which claim, and the [drop 2 proof folder](../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/README.md) holds the image and archive comparison.
++Both images show the same state when they are read without booting. `/var/syspatch` is empty, and the 785 regular files in the base program and library directories are dated 7 October 2026. The drop 2 libc has the same hash as the drop 1 libc and the same `cmp` line. A bare-metal Qubes OS 4.3.2 system showed no installed patch in drop 1 either. A drop 2 template, installed and started on Qubes OS 4.3.2 in a KVM virtual machine, showed none as well. The [drop 1 proof folder](../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-base-errata/README.md) says which log shows which claim, and the [drop 2 proof folder](../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/README.md) holds the image and archive comparison. The [proof folder of the report](../../proofs/Nio692001__qubes-bsd-guests__openbsd-base-errata/README.md) has the live drop 2 logs.
+ 
+ ## Fix state
+ 
+-The project had not fixed this on 15 December 2026. Tester drop 2 followed drop 1 by a day. Its release notes again list OpenBSD as "8.0, errata up to 035", its image build recipe has no `syspatch` line at either tag, and its image has the same unpatched files. On 15 December 2026 the project's `main` branch was at the drop 2 commit. The project asks for private security reports through GitHub's "Report a vulnerability" form, and that form was switched off for the repository when the audit checked on 14 and 15 December 2026. The project had no issue and no pull request on 15 December 2026. No report had been sent to the project by this audit when this page was written.
++The project had not fixed this on 16 December 2026, when its `main` branch was still at the drop 2 commit. The release notes of drop 2 again list OpenBSD as "8.0, errata up to 035", its image build recipe has no `syspatch` line at either tag, and its image has the same unpatched files. The project asks for private security reports through GitHub's "Report a vulnerability" form, and that form was switched off for the repository when the audit checked on 14 and 15 December 2026. So the audit reported the issue in public, as [Nio692001/qubes-bsd-guests#1](https://github.com/Nio692001/qubes-bsd-guests/issues/1), on 15 December 2026. It had no reply on 16 December 2026.
+ 
+ Three separate changes would address this. None of them was built or tested here.
+ 
+@@ -166,8 +169,10 @@ The patch state of drop 1 was read from the image and observed live in three pla
+ 
+ The update ran on the two virtualized systems only, because qubes on the bare-metal host have no network. The libc comparison is between the shipped file and OpenBSD's archive. The check inside the qube returned no disassembly, so the audit did not see the bound in the libc that the update installed.
+ 
+-Drop 2 was read from its package and source on a Linux host. It was not installed, booted or updated.
++Drop 2 was read from its package and source on a Linux host. Two later runs installed and started it on Qubes OS 4.3.2 in KVM virtual machines, with KSM on at the KVM hosts. Its update service was not run.
++
++The other results are in the audit notes for [drop 1](../../docs/audits/openbsd-drop1-2026-12-14.md) and for the [live drop 2 runs](../../docs/audits/exp-u66-2026-12-15.md).
+ 
+-The other results of the same audit are in the [audit notes](../../docs/audits/openbsd-drop1-2026-12-14.md).
++Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2, Claude Fable 5.1 and Claude Opus 5.5, drop 2 live runs by Gemini 4 Neon and Claude Opus 5.5, update for those runs and the report by Claude Opus 5.5.
+ 
+-Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2, Claude Fable 5.1 and Claude Opus 5.5.
++Written with AI assistance.
+diff --git a/docs/audits/exp-u66-2026-12-15.md b/docs/audits/exp-u66-2026-12-15.md
+new file mode 100644
+index 000000000..1c105297f
+--- /dev/null
++++ b/docs/audits/exp-u66-2026-12-15.md
+@@ -0,0 +1,124 @@
++# Audit notes: OpenBSD 8.0 template for Qubes OS, tester drop 2 run live, and the paths that drop 1's audit left out (15 December 2026)
++
++Qubes made from tester drop 2 of the community OpenBSD template still run without OpenBSD's base patches until the template is updated. With the default settings of dom0, the update check of the template doesn't start, so dom0 never records that updates are waiting. The missing patches are the one security issue, the same as in drop 1. They have an [advisory][adv01] and were reported to the project as [Nio692001/qubes-bsd-guests#1][issue1].
++
++The other seven findings make no security claim. One of them is that update check, which the same report covers.
++
++Clipboard, audio and USB attach, which the drop 1 audit didn't run, worked in drop 2.
++
++## Findings
++
++| What breaks | Verdict | Tag | Where it went | Record |
++|---|---|---|---|---|
++| Qubes made from the template run without OpenBSD's base patches until the template is updated, and nothing prompts that update | confirmed by both runs, live and in the image | `sec:mid` | [advisory][adv01], reported as [Nio692001/qubes-bsd-guests#1][issue1] | [proof][be] |
++| With the default settings of dom0 the update check doesn't start, so dom0 never records that updates are waiting | confirmed by both runs | `bug:mid` | part of the same report | [proof][uc] |
++| The net qube reaches the SSH daemon and user listeners of an app qube, and app qubes share their template's SSH host key | confirmed by both runs; no login tried | `bug:mid` | this tracker | [proof][ssh] |
++| The updates proxy of an OpenBSD net qube forwards a bare line feed, misses IPv4-mapped addresses, reads a body of any size and runs as root | mechanism confirmed; scope narrowed by the second run | `bug:low` | this tracker | [proof][upx] |
++| `qvm-open-in-vm` with a URL fails when root runs it | confirmed by both runs | `bug:low` | this tracker | [proof][url] |
++| The USB driver can probably complete a transfer twice when a reply meets its timeout | read in the unchanged source and the new kernel; not reproduced | `bug:low` | this tracker | [proof][usb] |
++| On a slow host the install returns success without the `qrexec` feature, and in one run the template never came up again | confirmed by both runs | `bug:low` | this tracker | [proof][it] |
++| Packaging: the repository file is enabled, an old lab kernel sits in the new fallback slot, the description names an older GUI agent, and a flag file is never made | confirmed | `bug:low` | this tracker | [proof][hyg], [repository][rk] |
++
++The updates proxy is new in drop 2.
++
++## Why only one security issue
++
++- The SSH daemon. The net qube got the banner and reached a listener of the user, but every account has a locked password and no key is authorized. No login was tried, so no way in was shown. A Linux app qube drops such connections in its [input chain][nft].
++- The updates proxy. Its caller is a template, which can send any request through the proxy anyway, so a line feed in its own request crosses no boundary. The forged log line is in the net qube's own log. The address gap needs IPv4 mapping, which OpenBSD doesn't have and FreeBSD turns off by default. The project excludes the net qube role from drop 2.
++- The USB race. Only the USB qube that serves the device could aim at it, and the likely effect is a crash of the OpenBSD qube. Qubes OS doesn't count a denial of service as a security issue.
++- `qvm-open-in-vm` as root, the install and the packaging items. None of them involves an attacker.
++
++## Where the second run corrected the first
++
++Where the runs disagree, these pages follow the independent second run.
++
++- The static helpers of the GUI agent. The first run said that they carry unpatched zlib and X library code. Its logs show only the old resolver bound in both helpers. The image converter is the same file as in drop 1, so the drop 1 comparison of its zlib code still holds. The other helper has only the resolver result.
++- The updates proxy. The first run called the line feed "request smuggling" and said that a FreeBSD net qube with IPv4 mapping would reach loopback services. The second run showed that the template only injects a header line into its own request, and that FreeBSD has the mapping off by default.
++- The shared SSH host key. The first run printed only the app qube's key. The second confirmed it matched the template's.
++- The install. The second run found the worse effect: after dom0 stopped the template's first boot, the template never reached the qrexec agent again, until a reinstall with `--skip-start`.
++- The fallback kernel. The second run noted that drop 2 now documents `/bsd.xen.prev` as the slot for the previous kernel, while the image fills it with a lab build from 1 December.
++- The flag file `/etc/qubes-root-trim`. Nothing else in the image reads it, so its absence has no effect today.
++
++The first run's logs narrow four more claims:
++
++- The first run reported 54 matching agent files. Its log shows 53 matches and one empty file it couldn't recover.
++- It reported that `doas` refused all six calls. Five failed. The rules explicitly allow the sixth, `qubes.GetDate` to `@default`, which ran.
++- It took a recording without a microphone as proof that no audio from dom0 leaks. The recording was all zero, which is what the project's notes predict. It shows nothing about a dom0 with a live microphone.
++- It said that the project's fix for its first security finding retries 11 times and then panics. No saved log shows that. Only the call to the new unload function in the stop path was checked.
++
++## Checked and found clean
++
++The [drop 2 logs][lc] document each result under the conditions shown.
++
++| Area | Result |
++|---|---|
++| Release files and package | good signatures by the project key; dom0 refused the package without it; no package scripts |
++| dom0 after the install | RPM key ring and package repositories unchanged |
++| Image against source | 53 of 54 agent files and 9 of 9 overlay files identical; the 54th is an empty file that wasn't recovered |
++| Updates proxy for the template | requests from a login shell reached the updates qube; app qubes have no proxy set; the template refuses to serve updates |
++| User calls through `doas` | on in the GUI app qube only; bad commands and targets refused |
++| `qvm-copy` as the user | worked with no service switched on |
++| Services for opening files and URLs from other qubes | absent |
++| Terminal at start | none opens |
++| Disk trim tool | refuses a disk mounted read-write |
++| The project's fix for its security finding 2 | re-running the network setup in a net qube left the packet filter rules unchanged |
++| Clipboard | both directions between an OpenBSD and a Fedora qube, including the case that the new GUI agent fixes |
++| Audio | playback reached dom0; a recording without a microphone gave only zeros |
++| USB storage | attached, read and detached cleanly |
++
++## Not covered
++
++- FreeBSD, OPNsense and Redox, which have no release yet.
++- Drop 1 itself. The clipboard, audio and USB tests ran on drop 2, and drop 1 has the same sound and USB source, so those results probably hold for it.
++- The update service of drop 2. Its patch list was read, but the patches weren't installed.
++- Any exploit of the missing patches, and what the resolver overflow allows.
++- IPv6 probes of the app qube, and the net qube role beyond the updates proxy.
++- Bare metal. Both live runs used Qubes OS in KVM virtual machines.
++- The network back-end and Xen device patches of the kernel, which the first run read without a saved log.
++- The update widget's behavior for the template was inferred from dom0 code, not observed on screen.
++
++## What was audited, and how
++
++| Component | Version |
++|---|---|
++| Release | [`openbsd-drop2`][rel2], source commit `7824c4da`, the head of `main` on 16 December 2026 |
++| Package | `qubes-template-openbsd-8-8.0.2-1`, full hash below |
++| Inside the image | the OpenBSD 8.0 base system, Xen kernel 8.0.35.11, Qubes agent 0.1.6.20, GUI agent 0.1.0.12 |
++| Qubes OS, first run | 4.3.2: `qubes-core-dom0` 4.3.53-1, `qubes-core-admin-client` 4.3.36-1, Xen 4.19.6-7, dom0 kernel 6.18.64-1 |
++| Qubes OS, second run | 4.3.2: the same core packages, Xen 4.19.6-7, dom0 kernel 6.18.66-2 |
++
++```text
++commit   7824c4da4eaa4ec72137f46003bce1b0fcde88e0
++sha256   c72c80da073f683843b7efb3fff7e4b983e866f044cc8b1d1918f95b1289fde8  qubes-template-openbsd-8-8.0.2-1.noarch.rpm
++```
++
++| Test level | KSM | Used for |
++|---|---|---|
++| Ubuntu analysis host, image read without booting, `objdump`, and a Python harness in a private network namespace | not applicable | signatures, the image, the kernel and helper disassembly, the updates proxy under Linux |
++| First run: Qubes OS 4.3.2 in a KVM virtual machine | on at the host | install, template, app qube, net qube, clipboard, audio, USB |
++| Second run: another Qubes OS 4.3.2 system in a KVM virtual machine | on at the host | install, template, app qube, net qube, the updates proxy through qrexec |
++
++Only the install finding depends on timing: it needs a first boot longer than the 120 seconds that dom0 waits. Both virtualized hosts were that slow, and bare metal started drop 1 in about 40 seconds. Whether dom0 had the newest packages from the `security-testing` repository was not checked.
++
++## Reports to the project
++
++This audit reported the security issue as [Nio692001/qubes-bsd-guests#1][issue1] on 15 December 2026, and it had no reply on 16 December 2026. The project asks for private reports through GitHub's form, which was switched off for the repository, so the report is public. The other findings are published here only.
++
++[adv01]: ../../advisories/04-community-projects/01-MEDIUM-qubes-bsd-guests-openbsd-drop1-base-errata.md
++[issue1]: https://github.com/Nio692001/qubes-bsd-guests/issues/1
++[be]: ../../proofs/Nio692001__qubes-bsd-guests__openbsd-base-errata/README.md
++[uc]: ../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-update-check/README.md#tester-drop-2
++[ssh]: ../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-inbound-ssh/README.md#tester-drop-2
++[upx]: ../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-updates-proxy/README.md
++[url]: ../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-open-url-as-root/README.md
++[usb]: ../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-usb-double-completion/README.md#tester-drop-2
++[it]: ../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-install-timeout/README.md#tester-drop-2
++[hyg]: ../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-image-hygiene/README.md#tester-drop-2
++[rk]: ../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-repo-key-scope/README.md
++[lc]: ../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/README.md
++[rel2]: https://github.com/Nio692001/qubes-bsd-guests/releases/tag/openbsd-drop2
++[nft]: https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/network/qubes-ipv4.nft#L10-L19
++
++Models used: finding and first run by Gemini 4 Neon, second run by Claude Opus 5.5, text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/docs/audits/openbsd-drop1-2026-12-14.md b/docs/audits/openbsd-drop1-2026-12-14.md
+index 67cf3c3a8..f3b863619 100644
+--- a/docs/audits/openbsd-drop1-2026-12-14.md
++++ b/docs/audits/openbsd-drop1-2026-12-14.md
+@@ -116,7 +116,7 @@ The second run had three limits. Its bare-metal qubes have no network, so the up
+ 
+ ## Tester drop 2
+ 
+-The project released tester drop 2 on 15 December 2026, one commit after drop 1. Its package is `qubes-template-openbsd-8-8.0.2-1`, from commit `7824c4da`. The table covers only the package, image and source inspected on Linux before drop 2 was installed or booted. The [drop 2 folder](../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/README.md) has the logs and a longer table.
++The project released tester drop 2 on 15 December 2026, one commit after drop 1. Its package is `qubes-template-openbsd-8-8.0.2-1`, from commit `7824c4da`. The package, the image and the source were read on a Linux host, and drop 2 was not installed or booted. So each row below is image or source evidence only. Two later runs installed drop 2 and ran it live, and the [drop 2 audit notes](exp-u66-2026-12-15.md) have their results. The [drop 2 folder](../../proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/README.md) has the logs and a longer table.
+ 
+ | # | In drop 2 |
+ |---|---|
+@@ -171,6 +171,6 @@ The logs also show things that the audit did not look into. The folder of checks
+ 
+ ## Reports to the project
+ 
+-This audit had sent no report to the project when these notes were written on 15 December 2026, and the project had no issue and no pull request then. The project asks for private security reports through GitHub's "Report a vulnerability" form, which was switched off for the repository. This audit publishes findings 2 to 8 here only.
++This audit had sent no report to the project when these notes were written on 15 December 2026, and the project had no issue and no pull request then. The project asks for private security reports through GitHub's "Report a vulnerability" form, which was switched off for the repository. This audit publishes findings 3 to 8 here only. Later on 15 December 2026, it reported findings 1 and 2 in public, as [Nio692001/qubes-bsd-guests#1](https://github.com/Nio692001/qubes-bsd-guests/issues/1).
+ 
+-Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5.
++Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5, pointers to the drop 2 notes and the report by Claude Opus 5.5.
+diff --git a/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-image-hygiene/README.md b/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-image-hygiene/README.md
+index d03d2cc56..750e7fb5f 100644
+--- a/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-image-hygiene/README.md
++++ b/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-image-hygiene/README.md
+@@ -78,9 +78,25 @@ Three GUI helpers in `/usr/local/libexec/qubes` are static binaries of 2.1, 1.7
+ 
+ ## Tester drop 2
+ 
+-Drop 2 was read from its image and source, and not booted ([drop 2 check](../Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/README.md)). The three scripts are now part of the agent package in the source. All 53 package files recovered from the image match the source. The 54th is an empty file in the source, and the image lists it with 0 bytes. No recovered text file under `/etc` or `/usr/local` names the old helper path any more.
++Drop 2 was read from its image and source. Two later runs also installed it and ran it ([checks that held](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/README.md)). The three scripts are now part of the agent package in the source. 53 files of that package were recovered from the image, and all 53 are identical to the source. The 54th is an empty file in the source, and the image lists it with 0 bytes. No recovered text file under `/etc` or `/usr/local` names the old helper path any more.
+ 
+-These build leftovers remain: the two older kernels, the unused fork server, the deleted helper directory and the build name. A mail file for root is there too, and its contents were not read. The drop 2 log does not show whether the deleted entry in `/etc/qubes-rpc` remains.
++These build leftovers remain: the two older kernels, the unused fork server, the deleted helper directory and the build name. A mail file for root is there too, and its contents were not read. The first of those runs listed both deleted entries, the service file in `/etc/qubes-rpc` and the helper directory ([image-inspection.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/image-inspection.log), lines 438 to 441).
++
++The drop 2 [release notes](https://github.com/Nio692001/qubes-bsd-guests/blob/7824c4da4eaa4ec72137f46003bce1b0fcde88e0/docs/CHANGES-DROP2.md?plain=1#L22-L23) say that the new kernel keeps the kernel the qube was running as `/bsd.xen.prev` across updates. In the image that file is a lab build from 1 December, the same file as in drop 1, and not the kernel of drop 1 ([drop2-kernels-in-image.log](logs/drop2-kernels-in-image.log)):
++
++```text
++bfd95071c9b395f0212b3d5a8297da0641d9bfbad99dfe77015bbb33476015cf  bsd.xen.prev
++bsd.xen.prev:     @(#)OpenBSD 8.0 (GENERIC.MP) #0: Tue Dec  1 23:57:24 CST 2026
++```
++
++A tester who boots that file as a fallback gets a build older than the kernels of both drops.
++
++
++
++- The package description, which dom0 shows as the template's `template-description` feature, names GUI agent 0.1.0.11. The image has 0.1.0.12 (lines 76 to 79 of the [static check log](../Nio692001__qubes-bsd-guests__openbsd-base-errata/logs/drop2-static-checks.log), and line 56 of the [template checks](../Nio692001__qubes-bsd-guests__openbsd-base-errata/logs/drop2-template-checks.log)).
++- The flag file `/etc/qubes-root-trim` is never made. `rc.local` runs the setup script that makes it on its first line, before the line that starts qubesdb, so the script's `qubesdb-read` fails ([image-inspection.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/image-inspection.log), lines 28 to 34). Both live runs confirmed the file was missing. Nothing else in the image reads it ([base errata static log](../Nio692001__qubes-bsd-guests__openbsd-base-errata/logs/drop2-static-checks.log), lines 168 to 173), so its absence changes nothing today.
++- The audio agent runs as root ([drop2-app-qube-checks.log](../Nio692001__qubes-bsd-guests__openbsd-drop1-inbound-ssh/logs/drop2-app-qube-checks.log), line 69). The project's [audio notes](https://github.com/Nio692001/qubes-bsd-guests/blob/7824c4da4eaa4ec72137f46003bce1b0fcde88e0/common/audio-sndio/README.md?plain=1#L50-L51) give the reason and list dropping root as a follow-up.
++- The tester guide still says that per-application window icons need a helper that is switched off ([line 82](https://github.com/Nio692001/qubes-bsd-guests/blob/7824c4da4eaa4ec72137f46003bce1b0fcde88e0/docs/TESTER-GUIDE.md?plain=1#L82)). In a drop 2 app qube the icon sender ran as the user ([app-qube-continued.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/app-qube-continued.log), line 76). Whether icons appeared in dom0 was not checked.
+ 
+ ## What was not tested
+ 
+@@ -92,6 +108,8 @@ No binary was rebuilt from the source, so the comparison covers scripts and pinn
+ - [first-run-02-image-inspection.log](../Nio692001__qubes-bsd-guests__openbsd-drop1-base-errata/logs/first-run-02-image-inspection.log), sections "kernels", "image against the published source" and "leftovers". Its script is `first-run-inspect-image.sh` in the [folder of checks that held](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/README.md).
+ - [first-run-12-template.log](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/logs/first-run-12-template.log), last lines: the feature request log.
+ 
+-The log in this folder is one section of the second run's file comparison log. Its heading was reworded and one host name replaced. [How the logs were prepared](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/README.md#how-the-logs-were-prepared) lists every change.
++- [logs/drop2-kernels-in-image.log](logs/drop2-kernels-in-image.log): drop 2, the hashes and build strings of the three kernels and the release note line about `/bsd.xen.prev`. It is a cut of the static check log of the second drop 2 run. Markers name the sections left out.
++
++The log in this folder is one section of the second run's file comparison log. Its heading was reworded and one host name replaced. [How the logs were prepared](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/README.md#how-the-logs-were-prepared) lists every change. The drop 2 logs were prepared as the [drop 2 notes](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/README.md#how-the-logs-were-prepared) say.
+ 
+-Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5.
++Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5, drop 2 live runs by Gemini 4 Neon and Claude Opus 5.5, drop 2 live text by Claude Opus 5.5.
+diff --git a/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-inbound-ssh/README.md b/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-inbound-ssh/README.md
+index 466f1be3d..7bb72de10 100644
+--- a/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-inbound-ssh/README.md
++++ b/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-inbound-ssh/README.md
+@@ -129,7 +129,29 @@ The bare-metal run made both changes before it probed again, and both connection
+ 
+ ## Tester drop 2
+ 
+-Drop 2 was read from its image and source, and not booted ([drop 2 check](../Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/README.md)). Its configuration still enables the SSH daemon at boot and sets no listen address, so the daemon would use the default of all addresses. The packet filter file is still OpenBSD's stock rule set, so inbound IPv4 would pass as in drop 1. IPv6 changed. The network setup script was rewritten. In an app qube that gets no IPv6 address from dom0, it would [load extra rules](https://github.com/Nio692001/qubes-bsd-guests/blob/7824c4da4eaa4ec72137f46003bce1b0fcde88e0/openbsd/agent/qubes-vm-agent/files/usr/local/sbin/qubes-setup-network#L53-L71) that drop inbound IPv6 on the uplink. Some ICMPv6 messages, such as neighbor discovery, would still pass. That script was read and not run. The image holds no host key and no authorized key, and the three accounts with a login shell have locked password fields.
++Drop 2 was installed and tested live in two runs, each on Qubes OS 4.3.2 in a KVM virtual machine. KSM was on at both KVM hosts, and no result here depends on timing or memory. Each run made an app qube from the template as shipped, behind a Fedora 44 net qube without an uplink of its own.
++
++In both runs the net qube reached the app qube's SSH daemon and a listener started by the normal user. The second run, from [drop2-app-qube-checks.log](logs/drop2-app-qube-checks.log), lines 78 and 79:
++
++```text
++net qube -> B:22 CONNECTED, first bytes b'SSH-2.0-OpenSSH_10.6\r\n'
++net qube -> B:8001 CONNECTED, first bytes b'TEST02-USER-LISTENER-OK\n'
++```
++
++The daemon listened on all IPv4 and IPv6 addresses, and the packet filter held OpenBSD's stock rules (same log, lines 50 to 64). The first run got the same banner and reached a user listener too ([app-qube-continued.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/app-qube-continued.log), line 67, and [usb-read-and-listener.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/usb-read-and-listener.log), line 14).
++
++ In the second run the template made its keys at its first boot, at 06:11 ([drop2-template-checks.log](../Nio692001__qubes-bsd-guests__openbsd-base-errata/logs/drop2-template-checks.log), lines 71 to 85). The app qube showed the same ED25519 key, from a file with the same time (lines 45 to 47 of the app qube log):
++
++```text
++256 SHA256:2PJdGJhYcFPq450bZM3dZHzLmldX8OqUzU4OevXPrl4 root@obsd-img5b (ED25519)
++-rw-------  1 root  wheel  411 Dec 15 06:11 /etc/ssh/ssh_host_ed25519_key
++```
++
++All app qubes from that installed template will present this key.
++
++In the first run the app qube had loaded extra rules that drop inbound IPv6 on its uplink, apart from neighbor discovery, router advertisements, echo replies and ICMPv6 errors ([app-qube.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/app-qube.log), lines 114 to 128). The second run's check showed only the stock rules. It probably ran before the network setup had loaded the extra ones. Neither run sent an IPv6 probe.
++
++The image still has locked password fields, empty `authorized_keys` files and no host key ([image-inspection.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/image-inspection.log), lines 7 to 21). No login was attempted, so the tag stays `[bug:mid]`.
+ 
+ ## What was not tested
+ 
+@@ -149,9 +171,11 @@ The shipped configuration also leaves OpenBSD's `ntpd` on. The agent stopped it
+ - [second-run-04-bare-metal-complete.log](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/logs/second-run-04-bare-metal-complete.log), sections "inbound exposure before fix", "shared host key across second AppVM" and "runtime fix & outbound check".
+ - [first-run-02-image-inspection.log](../Nio692001__qubes-bsd-guests__openbsd-drop1-base-errata/logs/first-run-02-image-inspection.log): `rc.conf.local`, the stock `pf.conf`, the accounts and the SSH files in the image.
+ - [first-run-11-guide-as-written.log](../Nio692001__qubes-bsd-guests__openbsd-drop1-install-timeout/logs/first-run-11-guide-as-written.log): the template's first complete boot, between 11:32 and 11:37.
++- [logs/drop2-app-qube-checks.log](logs/drop2-app-qube-checks.log): drop 2, second run. It has the host key, sockets and rules of the app qube, the probes from the net qube, and `qvm-open-in-vm` as root and as user. Its script is [scripts/drop2-app-qube-checks.sh](scripts/drop2-app-qube-checks.sh).
++- The first drop 2 run's logs are with the [drop 2 checks that held](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/README.md).
+ 
+ The scripts are kept as they ran on a throwaway test system. Don't run them on a system you use: they create, start and change qubes with fixed names. The qubes were removed in a separate step, in the [cleanup log](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/logs/first-run-19-cleanup.log).
+ 
+-Qube names in the logs are role names. [How the logs were prepared](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/README.md#how-the-logs-were-prepared) lists every change.
++Qube names in the logs are role names. [How the logs were prepared](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/README.md#how-the-logs-were-prepared) lists every change. The drop 2 logs were prepared as the [drop 2 notes](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/README.md#how-the-logs-were-prepared) say.
+ 
+-Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5.
++Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5, drop 2 live runs by Gemini 4 Neon and Claude Opus 5.5, drop 2 live text by Claude Opus 5.5.
+diff --git a/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-install-timeout/README.md b/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-install-timeout/README.md
+index 67d2e332f..c45e26a6c 100644
+--- a/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-install-timeout/README.md
++++ b/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-install-timeout/README.md
+@@ -136,9 +136,29 @@ With the service on, the root shell that was tried, `doas -n /bin/ksh -c id`, wa
+ 
+ ## Tester drop 2
+ 
+-Drop 2 was read from its image and source, and not installed ([drop 2 check](../Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/README.md)). Its template configuration has the same entries as drop 1, and none of them sets a start-up time. So whether its first start fits into dom0's limit is open.
++Drop 2 was installed in two runs, each on Qubes OS 4.3.2 in a KVM virtual machine. KSM was on at both KVM hosts, so the start times below are probably longer than on real hardware. Its template configuration still sets no start-up time, and in both runs the template got 120 seconds as its own `qrexec_timeout`.
+ 
+-Its setup script for user calls now counts a missing service key as on in app qubes and disposables with a GUI that provide no network. Its release notes say that the calls are on by default in app qubes. So `qvm-copy` as the normal user probably works in a drop 2 app qube with a GUI, without switching the service on. That was not tested.
++Both installs exited 0 but left the template without its `qrexec` feature. The logs show this in lines 49 to 89 for the [second run](logs/drop2-install.log), and in lines 140 and 157 to 172 for the [first run](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/install.log). The `qubesd` journal of the second run has the reason ([drop2-install-journal.log](logs/drop2-install-journal.log)):
++
++```text
++Dec 15 05:35:02 dom0 qubesd[395267]: INFO: vm.openbsd-8: Activating qube
++Dec 15 05:37:02 dom0 qubesd[395267]: ERROR: vm.openbsd-8: Start failed: Cannot connect to qrexec agent for 120 seconds, see /var/log/xen/console/guest-openbsd-8.log for details
++```
++
++In the second run the template didn't come up again after that. The feature was set by hand, and a start with a 600-second limit then failed after 604 seconds ([drop2-start-600s.log](logs/drop2-start-600s.log)). Neither the 3600-second start nor the debug start reached the qrexec agent before the test stopped them ([drop2-start-3600s.log](logs/drop2-start-3600s.log), [drop2-debug-start.log](logs/drop2-debug-start.log)).
++
++Read in dom0 without starting the template, its root volume was marked as not cleanly unmounted (`fs is active`). It had no SSH host keys and no Qubes logs, and `/var/run` had last changed at 05:36:27, inside the start that the install had stopped ([drop2-root-volume-after-killed-boots.log](logs/drop2-root-volume-after-killed-boots.log)). So no later boot reached a writable root file system. That fits OpenBSD stopping at its boot-time file system check, but the template's console was not seen.
++
++A reinstall with `qvm-template install --skip-start` kept the `qrexec` feature. With a 3600-second limit and 1024 MB of memory, its first, uninterrupted boot reached the qrexec agent in 136 seconds ([drop2-reinstall.log](../Nio692001__qubes-bsd-guests__openbsd-base-errata/logs/drop2-reinstall.log) and [drop2-template-checks.log](../Nio692001__qubes-bsd-guests__openbsd-base-errata/logs/drop2-template-checks.log), line 49). The first run's template, whose install start had also failed, did come up later in that run ([template.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/template.log)). So the outcome probably depends on how far the first boot got when dom0 stopped it.
++
++On a slow machine, a tester can avoid this:
++
++1. Install with `qvm-template install --skip-start`.
++2. Raise the template's `qrexec_timeout`.
++3. Set the `qrexec` feature if it is missing.
++4. Start the template once and let its first boot finish.
++
++In a drop 2 app qube, `qvm-copy` as the normal user worked without switching a service on ([app-qube-continued.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/app-qube-continued.log), lines 25 to 30).
+ 
+ ## What was not tested, and one open point
+ 
+@@ -155,8 +175,13 @@ Its setup script for user calls now counts a missing service key as on in app qu
+ - [second-run-04-bare-metal-complete.log](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/logs/second-run-04-bare-metal-complete.log), tests 1 and 2, and the section "qvm-copy as user & Clean filecopy".
+ - [second-run-05-full-update.log](../Nio692001__qubes-bsd-guests__openbsd-drop1-base-errata/logs/second-run-05-full-update.log) and [second-run-03-update-right-after-boot.log](../Nio692001__qubes-bsd-guests__openbsd-drop1-base-errata/logs/second-run-03-update-right-after-boot.log): the two installs with `--skip-start`.
+ 
++- [logs/drop2-install.log](logs/drop2-install.log) and [logs/drop2-install-journal.log](logs/drop2-install-journal.log): drop 2, second run, the install and the `qubesd` journal. Script: [scripts/drop2-install.sh](scripts/drop2-install.sh).
++- [logs/drop2-start-600s.log](logs/drop2-start-600s.log) and [logs/drop2-start-3600s.log](logs/drop2-start-3600s.log): the two later starts. They came from the template check script in the [base errata folder](../Nio692001__qubes-bsd-guests__openbsd-base-errata/scripts/drop2-template-checks.sh), and they end where the run stopped the start.
++- [logs/drop2-debug-start.log](logs/drop2-debug-start.log): the start in debug mode. Script: [scripts/drop2-debug-start.sh](scripts/drop2-debug-start.sh).
++- [logs/drop2-root-volume-after-killed-boots.log](logs/drop2-root-volume-after-killed-boots.log): the root volume read in dom0. Script: [scripts/drop2-root-volume.sh](scripts/drop2-root-volume.sh).
++
+ The script is kept as it ran on a throwaway test system. Don't run it on a system you use: it changes files in dom0 and installs a template with a fixed name.
+ 
+-Qube names in the logs are role names. [How the logs were prepared](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/README.md#how-the-logs-were-prepared) lists every change.
++Qube names in the logs are role names. [How the logs were prepared](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/README.md#how-the-logs-were-prepared) lists every change. The drop 2 logs were prepared as the [drop 2 notes](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/README.md#how-the-logs-were-prepared) say.
+ 
+-Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5.
++Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5, drop 2 live runs by Gemini 4 Neon and Claude Opus 5.5, drop 2 live text by Claude Opus 5.5.
+diff --git a/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-update-check/README.md b/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-update-check/README.md
+index d9a36c03f..d488fb0f5 100644
+--- a/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-update-check/README.md
++++ b/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-update-check/README.md
+@@ -82,7 +82,17 @@ That was tested on app qubes in both runs.
+ 
+ ## Tester drop 2
+ 
+-Drop 2 tests the key the same way, in its rc script on line 13 and in its late-start script on line 23 ([drop 2 check](../Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/logs/drop2-02-image-check.log)). So the check probably stays off with dom0's default settings there too. Drop 2 was read from its image and not booted.
++Drop 2 tests the key the same way. Its two scripts changed in one comment line each ([source comparison](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/static-source-and-parity.log), lines 22 to 71). Both live drop 2 runs used dom0's defaults, with `check_updates_vm` set to `True`. The key was absent, the check didn't start, and dom0 showed no `updates-available` feature for the template. From [drop2-template-checks.log](../Nio692001__qubes-bsd-guests__openbsd-base-errata/logs/drop2-template-checks.log), lines 64 to 68:
++
++```text
++== update check: qubesdb key and process
++Failed to read /qubes-service/qubes-update-check
++qdb_rc=2
++pgrep_rc=1
++Tue Dec 15 06:11:37 UTC 2026 qubes_update_check: the qubes-update-check service is off for this qube: not started
++```
++
++The other run shows the same for the template and for an app qube (lines 119 to 130 and 184 to 185 of [template.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/template.log), and line 169 of [app-qube.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/app-qube.log)).
+ 
+ ## What was not tested
+ 
+@@ -101,4 +111,4 @@ The scripts are kept as they ran on a throwaway test system. Don't run them on a
+ 
+ Qube names in the logs are role names. [How the logs were prepared](../Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/README.md#how-the-logs-were-prepared) lists every change.
+ 
+-Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5.
++Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5, drop 2 live runs by Gemini 4 Neon and Claude Opus 5.5, drop 2 live text by Claude Opus 5.5.
+diff --git a/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-usb-double-completion/README.md b/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-usb-double-completion/README.md
+index ed338fa45..082b8bb80 100644
+--- a/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-usb-double-completion/README.md
++++ b/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-usb-double-completion/README.md
+@@ -2,7 +2,7 @@
+ 
+ The source of the USB host controller driver in the template suggests that the driver could complete the same transfer twice. The driver is `qvhci(4)`. Both a reply from the USB qube and a timeout can finish a transfer. The disassembly of the shipped kernel suggests that a second completion would write through an invalid pointer, so the OpenBSD qube would probably crash.
+ 
+-This was read in the published source and in the disassembly of the shipped kernel. No transfer was run, and no crash was observed. The race needs a USB device attached to the OpenBSD qube with `qvm-usb`, and the worst effect that the analysis supports is a crash of that qube. So it is tagged `[bug:low]` and is not a security claim.
++This was read in the published source and in the disassembly of the shipped kernel. No run tried to hit the race, and no crash was observed. The race needs a USB device attached to the OpenBSD qube with `qvm-usb`, and the worst effect that the analysis supports is a crash of that qube. So it is tagged `[bug:low]` and is not a security claim.
+ 
+ ## Setup
+ 
+@@ -90,11 +90,24 @@ The write handler and the read handler would complete the transfer before they l
+ 
+ ## Tester drop 2
+ 
+-The driver and its kernel patch did not change between the two tags ([drop 2 source check](../Nio692001__qubes-bsd-guests__openbsd-drop2-image-check/logs/drop2-03-source-check.log)). Drop 2 has a new kernel build, and it was not disassembled.
++The driver and kernel patch are unchanged between tags, but drop 2 ships a new kernel build ([drop2-usb-driver.log](logs/drop2-usb-driver.log)). The write handler lowers the interrupt level before it converts the reply status and completes the transfer. The completion function still writes -1 into both link fields:
++
++```text
++ffffffff81cc343d:	call   ffffffff8190d250 <spllower>
++ffffffff81cc345e:	call   ffffffff8190d250 <spllower>
++ffffffff81cc346f:	call   ffffffff81cc34b0 <qvhci_status>
++ffffffff81cc3482:	call   ffffffff81cc2b00 <qvhci_complete>
++ffffffff81cc2b62:	movq   $0xffffffffffffffff,0x110(%r14)
++ffffffff81cc2b6d:	movq   $0xffffffffffffffff,0x108(%r14)
++```
++
++So the suspected race and its likely effect are unchanged in drop 2. This log covers the write handler and the completion function only.
++
++In a live drop 2 test, a virtual storage device from a Fedora qube attached, read and detached cleanly ([checks that held](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/README.md)). 
+ 
+ ## What was not tested
+ 
+-- Nothing was run. There is no live reproduction and no crash log.
++- No run tried to hit the race. There is no live reproduction and no crash log.
+ - Whether the race can be hit in practice was not measured.
+ - Any effect beyond the fault described above was not analyzed.
+ 
+@@ -104,6 +117,8 @@ The length checks on data from the USB qube were read in the same pass and held.
+ 
+ - [The disassembly log](logs/second-run-02-usb-driver-disassembly.log) has the commands and their output for six kernel functions. They are the write handler (its last 35 lines), the completion function, the timeout handler, the timer setup, the soft clock code and the function that lowers the interrupt level.
+ 
++- [The drop 2 disassembly log](logs/drop2-usb-driver.log) has the calls in the drop 2 write handler, the stores in the completion function and the source comparison of the two tags. It is a cut of the static check log of the second drop 2 run. Markers name the sections left out, and the log was prepared as the [drop 2 notes](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/README.md#how-the-logs-were-prepared) say.
++
+ The order of the steps in the write handler comes from the source, because the log holds only the end of that function. The log is one section of the second run's file comparison log, with its heading reworded. The earlier sections are in the [base patches folder](../Nio692001__qubes-bsd-guests__openbsd-drop1-base-errata/README.md).
+ 
+-Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5.
++Models used: finding by Claude Fable 5.2, verification by Gemini 4 Neon, drop 2 check by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5, drop 2 live runs by Gemini 4 Neon and Claude Opus 5.5, drop 2 live text by Claude Opus 5.5.
+diff --git a/proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/README.md b/proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/README.md
+new file mode 100644
+index 000000000..1c67c3e05
+--- /dev/null
++++ b/proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/README.md
+@@ -0,0 +1,108 @@
++# OpenBSD template, tester drop 2: the checks that held, with clipboard, audio and USB
++
++In tester drop 2 of the community OpenBSD template, the clipboard worked both ways between an OpenBSD qube and a Fedora qube. Sound from the OpenBSD qube reached dom0, and a recording without an attached microphone gave only silence. A USB storage device was attached, read and detached cleanly. The audit of drop 1 didn't run these three paths.
++
++Drop 2 enables `doas` by default in app qubes. It refused every bad command and target tested. dom0 refused the package without the project's key, and the install changed nothing in dom0 beyond the new template.  See the [audit notes](../../docs/audits/exp-u66-2026-12-15.md).
++
++## Setup
++
++| | |
++|---|---|
++| Release | [`openbsd-drop2`](https://github.com/Nio692001/qubes-bsd-guests/releases/tag/openbsd-drop2), source commit `7824c4da` |
++| Package | `qubes-template-openbsd-8-8.0.2-1`, SHA-256 `c72c80da...fde8`: kernel 8.0.35.11, Qubes agent 0.1.6.20, GUI agent 0.1.0.12 |
++| First run | Qubes OS 4.3.2 in a KVM virtual machine: `qubes-core-dom0` 4.3.53-1, `qubes-core-admin-client` 4.3.36-1, `qubes-core-dom0-linux` 4.4.1-1 (a local build on that system), Xen 4.19.6-7, dom0 kernel 6.18.64-1 |
++| Second run | another Qubes OS 4.3.2 system in a KVM virtual machine: the same core packages, `qubes-core-dom0-linux` 4.3.26-1, dom0 kernel 6.18.66-2 |
++| Other qubes | Fedora 44 qubes from `fedora-44-xfce`. The test's net qube had no uplink, and it was also the Linux end of the clipboard test and the source of the USB device. |
++
++KSM was on at both KVM hosts. No result here depends on timing or memory. Whether dom0 had the newest packages from the `security-testing` repository was not checked.
++
++The first run put the project's repository file and key into dom0 for the install, as the tester guide says, and removed them right after it. The second run installed with `qvm-template --keyring` and placed no file. The cleanup logs of the runs aren't published, because they list other work on the shared systems.
++
++## Results
++
++Logs are in `logs/` unless linked elsewhere. The second run's logs accompany their main findings.
++
++| Area | What was done | Result | Log |
++|---|---|---|---|
++| Release files | second run: signed checksum list, package hash, package signature with and without the key; first run: repository metadata | good signatures by the project key, `SIGNATURES NOT OK` without it, metadata hashes match | [base errata log](../Nio692001__qubes-bsd-guests__openbsd-base-errata/logs/drop2-static-checks.log), lines 39 to 73; [image-inspection.log](logs/image-inspection.log), lines 2 to 5 |
++| Install without the key | both runs: `qvm-template install` with dom0's own key ring | refused, `digests SIGNATURES NOT OK` | [install.log](logs/install.log), lines 93 to 97; [second run](../Nio692001__qubes-bsd-guests__openbsd-drop1-install-timeout/logs/drop2-install.log) |
++| dom0 after the install | both runs | RPM key ring and package repositories unchanged; the package is not in dom0's RPM database | [install.log](logs/install.log), lines 210 to 214; [second run](../Nio692001__qubes-bsd-guests__openbsd-drop1-install-timeout/logs/drop2-install.log) |
++| Package scripts | second run: `rpm -qp --scripts --triggers` | none | [base errata log](../Nio692001__qubes-bsd-guests__openbsd-base-errata/logs/drop2-static-checks.log), lines 74 and 75 |
++| Image against source | first run: every file of the agent package and its overlay; second run: the 8 files behind this audit's findings | 53 of 54 agent files and 9 of 9 overlay files identical. The 54th is an empty file that the extraction tool didn't recover. 8 of 8 identical. | [image-inspection.log](logs/image-inspection.log), lines 433 to 436; [static-source-and-parity.log](logs/static-source-and-parity.log), lines 73 to 81 |
++| Updates proxy for the template | first run: a login shell in the template, then `pkg_add -u` and `syspatch -c`, with a recording qube as the updates qube | the proxy variables point to the local forwarder, three requests to `cdn.openbsd.org` reached the recording qube, and the template refused to serve the updates proxy itself | [template.log](logs/template.log), lines 139 to 160 |
++| The same in an app qube | first run | both proxy variables empty | [app-qube.log](logs/app-qube.log), lines 225 and 226 |
++| User calls through `doas` | first run: the rules file in three kinds of qube | present in the GUI app qube and equal to the shipped rule set, absent in the template and in a net qube | [app-qube.log](logs/app-qube.log), lines 149 to 151; [template.log](logs/template.log), lines 96 and 97; [proxy-in-net-qube.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-updates-proxy/logs/proxy-in-net-qube.log), lines 84 to 89 |
++| Calls that must fail | first run, as the user: a root shell, the file-copy wrapper with another service, the open wrapper with three bad targets | refused: `Operation not permitted` twice, `refused: bad qube name` twice, `refused: bad disposable template name` | [app-qube.log](logs/app-qube.log), lines 227 to 237 |
++| A fixed call | first run, as the user: `qrexec-client-vm @default qubes.GetDate` through `doas` | ran, exit code 0. The [rule set](https://github.com/Nio692001/qubes-bsd-guests/blob/7824c4da4eaa4ec72137f46003bce1b0fcde88e0/openbsd/agent/qubes-vm-agent/overlay-0618/usr/local/share/qubes/doas.conf.qubes#L8) allows exactly this command line. | [app-qube.log](logs/app-qube.log), lines 238 and 239 |
++| `qvm-copy` as the user | first run, without switching any service on | the file arrived in the Fedora qube | [app-qube-continued.log](logs/app-qube-continued.log), lines 25 to 30 |
++| Opening files and URLs from other qubes | first run: `qubes.OpenInVM` and `qubes.OpenURL` called from the Fedora qube | both exit 127, so the services are absent | [app-qube-continued.log](logs/app-qube-continued.log), lines 31 to 35 |
++| No terminal at start | first run: the process list of a running app qube | no `xterm`; a placeholder `sleep` holds the session | [app-qube-continued.log](logs/app-qube-continued.log), lines 73 to 77 |
++| Disk trim tool | first run: `qubes-fstrim` on the mounted private disk | refused with `mounted read-write`, exit code 1 | [app-qube-continued.log](logs/app-qube-continued.log), lines 89 to 92 |
++| The project's fix for its security finding 2 | first run: in an OpenBSD net qube, the network setup script run a second time | packet filter rules have the same SHA-256 before and after, and the script logged that it left them to the net qube script | [proxy-in-net-qube.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-updates-proxy/logs/proxy-in-net-qube.log), lines 93 to 98 |
++| The project's fix for its security finding 1 | first run: disassembly of the drop 2 kernel | the stop path of the block device driver calls `xen_bus_dmamap_tryunload`. The rest of the fix was read in its patch only. | [kernel-disassembly-excerpts.txt](logs/kernel-disassembly-excerpts.txt), line 52 |
++| Clipboard, OpenBSD to Fedora | first run: a 25-byte text in the OpenBSD qube's clipboard, then `Ctrl+Shift+C` on its window and `Ctrl+Shift+V` on the Fedora window, sent as key events in dom0 | the text arrived, and dom0 emptied its clipboard after the paste | [clipboard.log](logs/clipboard.log), lines 18 to 51 |
++| Clipboard, Fedora to OpenBSD | first run: the same the other way, after a short-lived clipboard owner had exited in the OpenBSD qube | the text arrived | [clipboard.log](logs/clipboard.log), lines 56 to 73 |
++| Audio playback | first run: a 2.5-second 440 Hz tone played with `aucat -i`, recorded from dom0's dummy output | silence before; during playback a peak of 15999, with magnitude 7782.0 at 440 Hz against 33.5 at 880 Hz and 27.5 at 1000 Hz | [audio-and-usb.log](logs/audio-and-usb.log), lines 58 to 66 |
++| Audio capture without a microphone | first run: two seconds of `aucat -o` in the OpenBSD qube | 65,760 frames, all zero | [audio-and-usb.log](logs/audio-and-usb.log), lines 68 and 69 |
++| USB attach and detach | first run: a virtual 8 MB storage device from the Fedora qube, attached with `qvm-usb` | the driver node appeared, the disk showed up as `sd3`, and after the detach the import helper had exited and its state file was gone | [audio-and-usb.log](logs/audio-and-usb.log), lines 93 to 168 |
++| USB read | first run: the same device attached again, first sector read from the raw disk | the marker text written into that sector came back | [usb-read-and-listener.log](logs/usb-read-and-listener.log), lines 18 to 35 |
++
++The Fedora-to-OpenBSD test covers the case fixed by drop 2's GUI agent patch. A [comment in the patch](https://github.com/Nio692001/qubes-bsd-guests/blob/7824c4da4eaa4ec72137f46003bce1b0fcde88e0/common/gui-agent-bsd/0001-gui-agent-drivers-build-on-OpenBSD.patch#L115-L122) explains that after an earlier clipboard owner had exited, a paste from dom0 could leave the guest with no owner.
++
++The project's [audio notes](https://github.com/Nio692001/qubes-bsd-guests/blob/7824c4da4eaa4ec72137f46003bce1b0fcde88e0/common/audio-sndio/README.md) say that a recording without an attached microphone gets no data from the audio qube. The all-zero recording fits that. The test says nothing about a live microphone in dom0.
++
++## Tries that failed, and why
++
++These tries failed because of the test setup and are not used as evidence:
++
++- The clipboard tries in [app-qube-continued.log](logs/app-qube-continued.log), [audio-and-usb.log](logs/audio-and-usb.log) and [usb-read-and-listener.log](logs/usb-read-and-listener.log) left dom0's clipboard empty. The run in [clipboard.log](logs/clipboard.log) first turned off dom0's screen saver, which was active then, and passed. A fourth try with an empty clipboard is not published.
++- The first sound try in [app-qube-continued.log](logs/app-qube-continued.log) failed because the tone file was never written.
++- The USB read in [audio-and-usb.log](logs/audio-and-usb.log) picked an empty disk name, `sd2`, and read nothing. [usb-read-and-listener.log](logs/usb-read-and-listener.log) read `sd3`.
++- In [app-qube.log](logs/app-qube.log) `qvm-copy` was refused, and the Linux app qube had not started. [app-qube-continued.log](logs/app-qube-continued.log) repeated the copy with the Fedora net qube as the target.
++
++## Not covered
++
++- A real microphone, a webcam, and USB devices other than storage.
++- Images on the clipboard.
++- Whether window icons appear in dom0. The icon sender ran as the user in the app qube.
++- The kernel's network back-end and Xen device patches. The first run read them without saving a log.
++- Drop 1.  Drop 1 has the same sound and USB source, by the [source check](logs/static-source-and-parity.log) and the [comparison of the two tags](https://github.com/Nio692001/qubes-bsd-guests/compare/openbsd-drop1...openbsd-drop2), so those results probably hold for it.
++
++## Files
++
++| File | What it holds |
++|---|---|
++| [logs/install.log](logs/install.log) | first run: the install, the refusal without the key, and dom0 before and after |
++| [logs/template.log](logs/template.log) | first run: the template, its update check, the updates proxy and the recording qube |
++| [logs/app-qube.log](logs/app-qube.log) | first run: an app qube, its rules, sockets and logs, and the calls that must fail |
++| [logs/app-qube-continued.log](logs/app-qube-continued.log) | first run: `qvm-copy`, the absent services, `qvm-open-in-vm` as root and as user, the trim tool, and failed clipboard, sound and USB tries |
++| [logs/audio-and-usb.log](logs/audio-and-usb.log) | first run: sound playback and capture, USB attach and detach |
++| [logs/usb-read-and-listener.log](logs/usb-read-and-listener.log) | first run: the USB read and a probe of a user listener |
++| [logs/clipboard.log](logs/clipboard.log) | first run: both clipboard directions |
++| [logs/image-inspection.log](logs/image-inspection.log) | first run: the image read on an analysis host |
++| [logs/kernel-disassembly-excerpts.txt](logs/kernel-disassembly-excerpts.txt) | first run: calls in six functions of the drop 2 kernel |
++| [logs/static-source-and-parity.log](logs/static-source-and-parity.log) | second run: source changes between the tags, and the files behind the findings compared with the image |
++| `scripts/` | the first run's scripts behind these logs |
++
++Despite its heading, the image-inspection log shows a call to `inflate_fast`, not a comparison with a patched zlib. The zlib comparison of the [advisory](../../advisories/04-community-projects/01-MEDIUM-qubes-bsd-guests-openbsd-drop1-base-errata.md) comes from drop 1, whose image converter has the same hash. The first run's release check isn't published, because its repository metadata lines compared the files with the wrong checksum. The image-inspection log repeats that check correctly in its first section.
++
++The scripts are kept as they ran on throwaway test systems. Don't run them on a system you use: they install a template and create, start and remove qubes with fixed names.
++
++## How the logs were prepared
++
++The logs are as the scripts printed them, with these replacements:
++
++| In the run | Here |
++|---|---|
++| the qube names of the runs | `obsd-app` for the OpenBSD app qube, `obsd-net` for the OpenBSD net qube, `test-net` for the Fedora net qube, `linux-app` for the Linux app qube, `proxy-observer` for the recording qube, `other-qube` for a qube of other work on the same system |
++| internal run names in test markers, window names and file names | `TEST-01` and `TEST-02`, which keep the length of the markers |
++| the policy file of the test | `29-test.policy` |
++| local paths | `./` and `./work/` |
++| host names of the analysis hosts | `analysis-host` |
++| boot IDs | `<boot-id removed>` |
++
++Qube names became shorter, so in the clipboard log the 16-byte size of dom0's source file no longer matches the name shown.
++
++Models used: finding and first run by Gemini 4 Neon, second run by Claude Opus 5.5, text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-open-url-as-root/README.md b/proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-open-url-as-root/README.md
+new file mode 100644
+index 000000000..c4d833ba1
+--- /dev/null
++++ b/proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-open-url-as-root/README.md
+@@ -0,0 +1,77 @@
++# OpenBSD template, tester drop 2: `qvm-open-in-vm` with a URL fails when root runs it
++
++In a drop 2 OpenBSD app qube, `qvm-open-in-vm` exits 1 with `doas: Operation not permitted` when root sends a URL. The normal user gets past that step. For a file, the same tool checks for root and makes the call directly, but the URL path sends every caller through `doas`, whose rules name only the user.
++
++Root rarely needs this path, and no boundary is crossed (`[bug:low]`).
++
++## Setup
++
++| | |
++|---|---|
++| Package | `qubes-template-openbsd-8-8.0.2-1`, SHA-256 `c72c80da...fde8`, Qubes agent 0.1.6.20 |
++| First run | Qubes OS 4.3.2 in a KVM virtual machine, `qubes-core-dom0` 4.3.53-1, `qubes-core-admin-client` 4.3.36-1, Xen 4.19.6-7 |
++| Second run | another Qubes OS 4.3.2 system in a KVM virtual machine with the same packages |
++| Qubes | an OpenBSD app qube from the drop 2 template, and a Fedora 44 qube as its net qube, which got a recording `qubes.OpenURL` handler and a policy line for the test |
++
++KSM was on at both KVM hosts. Nothing here depends on timing.
++
++## How to reproduce
++
++In dom0, with an OpenBSD app qube and a target qube that the qrexec policy lets it send URLs to, here `obsd-app` and `test-net`:
++
++```sh
++qvm-run -p -u root obsd-app /usr/local/bin/qvm-open-in-vm test-net https://example.com/test-from-root
++qvm-run -p -u user obsd-app /usr/local/bin/qvm-open-in-vm test-net https://example.com/test-from-user
++```
++
++## Observation
++
++First run, from [app-qube-continued.log](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/app-qube-continued.log), lines 37 to 44:
++
++```text
++$ qvm-run -p -u root obsd-app /usr/local/bin/qvm-open-in-vm test-net https://example.com/from-root
++doas: Operation not permitted
++[rc=1]
++$ qvm-run -p -u user obsd-app /usr/local/bin/qvm-open-in-vm test-net https://example.com/from-user
++[rc=0]
++$ qvm-run -p -u root test-net cat /tmp/openurl-seen.txt 2>&1 || echo NO_URL
++https://example.com/from-user
++[rc=0]
++```
++
++Second run, from [drop2-app-qube-checks.log](../Nio692001__qubes-bsd-guests__openbsd-drop1-inbound-ssh/logs/drop2-app-qube-checks.log), lines 88 to 94:
++
++```text
++$ qvm-run -p -u root obsd-app /usr/local/bin/qvm-open-in-vm test-net https://example.com/test-from-root
++doas: Operation not permitted
++[rc=1]
++$ qvm-run -p -u user obsd-app /usr/local/bin/qvm-open-in-vm test-net https://example.com/test-from-user
++2026-12-15 06:19:25.458 qrexec-client-vm[7247]: /qubes/agents/qubes-core-qrexec/libqrexec/vchan_timeout.c:46:qubes_wait_for_vchan_connection_with_timeout: vchan connection timeout
++2026-12-15 06:19:25.460 qrexec-client-vm[7247]: /qubes/agents/qubes-core-qrexec/agent/qrexec-agent-data.c:375:handle_data_client: Data vchan connection failed
++```
++
++| Caller | First run | Second run |
++|---|---|---|
++| root | `doas: Operation not permitted`, exit code 1, no call made | the same |
++| user | URL arrived in the target qube, exit code 0 | passed `doas`, then the qrexec data connection to the Fedora qube timed out |
++
++## Cause
++
++[`qvm-open-in-vm`](https://github.com/Nio692001/qubes-bsd-guests/blob/7824c4da4eaa4ec72137f46003bce1b0fcde88e0/openbsd/agent/qubes-vm-agent/overlay-0618/usr/local/bin/qvm-open-in-vm) at the drop 2 commit sends a URL through `doas` on [lines 77 to 80](https://github.com/Nio692001/qubes-bsd-guests/blob/7824c4da4eaa4ec72137f46003bce1b0fcde88e0/openbsd/agent/qubes-vm-agent/overlay-0618/usr/local/bin/qvm-open-in-vm#L77-L80), for any user. The test for root comes after that, on [lines 82 to 84](https://github.com/Nio692001/qubes-bsd-guests/blob/7824c4da4eaa4ec72137f46003bce1b0fcde88e0/openbsd/agent/qubes-vm-agent/overlay-0618/usr/local/bin/qvm-open-in-vm#L82-L84), and serves only the file path. The [rule set](https://github.com/Nio692001/qubes-bsd-guests/blob/7824c4da4eaa4ec72137f46003bce1b0fcde88e0/openbsd/agent/qubes-vm-agent/overlay-0618/usr/local/share/qubes/doas.conf.qubes#L16) lets only `user` run the URL wrapper. Both files in the image are the same as at the tag ([parity check](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/logs/static-source-and-parity.log)).
++
++## What would help
++
++For root, the URL path could call directly, as the file path does. No change was written or tested.
++
++## What was not tested
++
++- A disposable as the target, `qvm-open-in-dvm`, and a file instead of a URL as root.
++- The cause of the data connection timeout in the second run.
++
++## Files
++
++The scripts for the two logs linked above are [app-qube-continued.sh](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/scripts/app-qube-continued.sh) and [drop2-app-qube-checks.sh](../Nio692001__qubes-bsd-guests__openbsd-drop1-inbound-ssh/scripts/drop2-app-qube-checks.sh). Qube names in the logs are role names.
++
++Models used: finding by Gemini 4 Neon, verification by Claude Opus 5.5, text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-updates-proxy/README.md b/proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-updates-proxy/README.md
+new file mode 100644
+index 000000000..9d58b258b
+--- /dev/null
++++ b/proofs/Nio692001__qubes-bsd-guests__openbsd-drop2-updates-proxy/README.md
+@@ -0,0 +1,130 @@
++# OpenBSD template, tester drop 2: the updates proxy of an OpenBSD net qube passes a bare line feed and misses IPv4-mapped addresses
++
++In drop 2, an OpenBSD net qube can serve the updates proxy to templates. The proxy forwards a bare line feed in the request line and splits its log entry there. Its filter for loopback and Qubes addresses doesn't list IPv4-mapped IPv6 addresses. On OpenBSD those addresses don't connect at all, so a request for `[::ffff:127.0.0.1]` ended with `502 Bad Gateway`. Under Linux, where the mapping is on, the same script let such a request reach a loopback listener.
++
++The project excludes the net qube role from drop 2. The caller is a template, which can already send any request through the proxy, so a line feed in its own request crosses no boundary. The address gap needs IPv4 mapping, which OpenBSD doesn't have and which FreeBSD turns off by default. So this is tagged `[bug:low]` and makes no security claim.
++
++## Setup
++
++| | |
++|---|---|
++| Package | `qubes-template-openbsd-8-8.0.2-1`, SHA-256 `c72c80da...fde8`, Qubes agent 0.1.6.20 |
++| Proxy | `qubes-updates-proxy` from the drop 2 tag, SHA-256 `43a31da2...ac2c`. It is the same file in the image. |
++| Second run | Qubes OS 4.3.2 in a KVM virtual machine. dom0 has `qubes-core-dom0` 4.3.53-1 and `qubes-core-admin-client` 4.3.36-1, Xen 4.19.6-7 and kernel 6.18.66-2. |
++| First run | another Qubes OS 4.3.2 system in a KVM virtual machine, with the same core packages and kernel 6.18.64-1 |
++| Harness | the same script under Python 3.12.3 in a private network namespace on an Ubuntu host |
++
++KSM was on at both KVM hosts. No result here depends on timing or memory.
++
++In the second run an OpenBSD app qube from the drop 2 template got `provides_network` and the Qubes service `qubes-updates-proxy`. Its uplink was a Fedora 44 qube without an uplink of its own, which played the upstream server on the documentation address `198.51.100.1`. The Fedora qube also made the calls, through `qrexec-client-vm` and a policy line for the test. The proxy service doesn't look at its caller, so a template gets the same answers.
++
++## How to reproduce
++
++In dom0, with an OpenBSD qube named `obsd-net` and a test qube named `test-net`:
++
++```sh
++qvm-prefs obsd-net provides_network True
++qvm-service obsd-net qubes-updates-proxy on
++echo 'qubes.UpdatesProxy * test-net obsd-net allow' > /etc/qubes/policy.d/29-test.policy
++```
++
++Start `obsd-net`, then send two requests from `test-net`:
++
++```sh
++printf 'GET http://[::ffff:127.0.0.1]:22/ HTTP/1.1\r\nHost: x\r\n\r\n' | qrexec-client-vm obsd-net qubes.UpdatesProxy
++printf 'GET http://198.51.100.1:18080/p\nX-Injected:yes HTTP/1.1\r\nHost: 198.51.100.1\r\n\r\n' | qrexec-client-vm obsd-net qubes.UpdatesProxy
++```
++
++The second request needs a listener on `198.51.100.1:18080` behind `obsd-net`. [scripts/proxy-through-qrexec.sh](scripts/proxy-through-qrexec.sh) sets one up in `test-net` and records what arrives. Remove the policy file afterwards.
++
++## Observation
++
++Calls through `qubes.UpdatesProxy` in the second run, from [logs/proxy-through-qrexec.log](logs/proxy-through-qrexec.log):
++
++```text
++GET http://127.0.0.1:22/ (control)       -> HTTP/1.0 403 Filtered
++GET http://[::ffff:127.0.0.1]:22/        -> HTTP/1.0 502 Bad Gateway
++CONNECT [::ffff:127.0.0.1]:443           -> HTTP/1.0 502 Bad Gateway
++GET http://198.51.100.1:18080/ok (control) -> HTTP/1.0 200 OK
++bare LF in request line                  -> HTTP/1.0 200 OK
++```
++
++The upstream listener received the line feed inside the request line:
++
++```text
++b'GET /p\nX-Injected:yes HTTP/1.0\r\nHost: 198.51.100.1\r\nConnection: close\r\n\r\n'
++```
++
++The net qube's proxy log shows the connection error and split entry:
++
++```text
++2026-12-15T06:26:46 error ('127.0.0.1', 35807) [Errno 49] Can't assign requested address
++2026-12-15T06:26:50 GET http://198.51.100.1:18080/p
++X-Injected:yes -> 198.51.100.1
++```
++
++The same script in the Linux harness, where a socket accepts IPv4-mapped addresses by default, from [logs/proxy-harness.log](logs/proxy-harness.log):
++
++```text
++netns v6only default: 0
++control GET http://127.0.0.1:18001/          -> b'HTTP/1.0 403 Filtered' | body tail b'3 Filtered\n'
++GET http://[::ffff:127.0.0.1]:18001/         -> b'HTTP/1.0 200 OK' | body tail b'LOOPBACK-OK'
++CONNECT [::ffff:127.0.0.1]:443               -> b'HTTP/1.0 200 Connection established' | body tail b'LOOP443-OK.'
++duplicate Content-Length (0 then 5)          -> b'HTTP/1.0 200 OK' | body tail b'UPSTREAM-OK'
++```
++
++| Request | OpenBSD net qube | Linux harness |
++|---|---|---|
++| loopback and Qubes addresses | `403 Filtered` for `127.0.0.1`, `[::1]` and `10.137.255.254` | `403 Filtered` for `127.0.0.1` and `localhost` |
++| `[::ffff:127.0.0.1]` with GET or CONNECT | `502`, connect fails with `Errno 49` | reaches the loopback listener |
++| a bare line feed in the request line | forwarded, and the log line splits | forwarded |
++| two `Content-Length` headers | not tried | both forwarded |
++
++The first run sent the same kinds of request from inside the net qube to the proxy's port and got the same answers ([logs/proxy-in-net-qube.log](logs/proxy-in-net-qube.log), section 4). It also denied `CONNECT` to port 22 with `403 Forbidden`. A call through qrexec from another qube got `403 Filtered` for `127.0.0.1`. That log calls the line feed "smuggling". The second run narrowed that: the template injects a header line into its own request, which it controls anyway.
++
++## Cause
++
++In the [proxy script](https://github.com/Nio692001/qubes-bsd-guests/blob/7824c4da4eaa4ec72137f46003bce1b0fcde88e0/openbsd/agent/qubes-vm-agent/files/usr/local/libexec/qubes/qubes-updates-proxy) at the drop 2 commit:
++
++- The list of denied networks on [lines 24 to 26](https://github.com/Nio692001/qubes-bsd-guests/blob/7824c4da4eaa4ec72137f46003bce1b0fcde88e0/openbsd/agent/qubes-vm-agent/files/usr/local/libexec/qubes/qubes-updates-proxy#L24-L26) has no entry for `::ffff:0:0/96`. The check resolves the host and tests every address, and the proxy then connects to the address it checked. So there is no window between check and use.
++- The request head is split only on CR LF, on [line 91](https://github.com/Nio692001/qubes-bsd-guests/blob/7824c4da4eaa4ec72137f46003bce1b0fcde88e0/openbsd/agent/qubes-vm-agent/files/usr/local/libexec/qubes/qubes-updates-proxy#L91). The path goes into the new request line unchanged, on [line 111](https://github.com/Nio692001/qubes-bsd-guests/blob/7824c4da4eaa4ec72137f46003bce1b0fcde88e0/openbsd/agent/qubes-vm-agent/files/usr/local/libexec/qubes/qubes-updates-proxy#L111).
++- The proxy reads the caller's stated body length without a size limit ([lines 121 to 129](https://github.com/Nio692001/qubes-bsd-guests/blob/7824c4da4eaa4ec72137f46003bce1b0fcde88e0/openbsd/agent/qubes-vm-agent/files/usr/local/libexec/qubes/qubes-updates-proxy#L121-L129)). Each read has a 60-second timeout.
++- The net qube script starts the proxy from its watch loop ([qubes-xnb-net lines 238 to 242](https://github.com/Nio692001/qubes-bsd-guests/blob/7824c4da4eaa4ec72137f46003bce1b0fcde88e0/openbsd/agent/qubes-vm-agent/files/usr/local/sbin/qubes-xnb-net#L238-L242)), which `rc.local` starts as root. So the proxy runs as root.
++
++OpenBSD has no IPv4-mapped addresses, which is why the connect failed with `Errno 49`. FreeBSD can map them, but its [inet6(4)](https://man.freebsd.org/cgi/man.cgi?query=inet6&sektion=4) manual says that `ip6.v6only` is on by default. So the loopback result needs a FreeBSD net qube with that setting turned off.
++
++For comparison, the Linux updates proxy of Qubes OS filters by host name, with a [list of two hosts](https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/network/updates-blacklist): `10.137.255.254` and `127.0.0.1`. The OpenBSD proxy's filter checks resolved addresses and is not weaker than that list. No claim is made about the Linux proxy.
++
++## What would help
++
++None was written, built or tested.
++
++- Refuse a request whose request line or headers hold a bare CR or LF.
++- Add `::ffff:0:0/96` to the denied networks, or check the embedded IPv4 address of a mapped address.
++- Cap the request body at a size that package managers need.
++- Run the proxy as an unprivileged user.
++
++## What was not tested
++
++- A real template as the caller. A Fedora app qube stood in for it.
++- A FreeBSD net qube, which drop 2 doesn't include.
++- What a large `Content-Length` does to the net qube's memory.
++- How a real upstream server handles the injected header line or the two length headers.
++- Any effect of the root privileges. 
++
++## Files
++
++| File | What it holds |
++|---|---|
++| [logs/proxy-through-qrexec.log](logs/proxy-through-qrexec.log) | second run: the net qube, the calls through qrexec, what the upstream received, and the proxy log |
++| [logs/proxy-harness.log](logs/proxy-harness.log) | the harness with the drop 2 script under Linux |
++| [logs/proxy-in-net-qube.log](logs/proxy-in-net-qube.log) | first run: the net qube, the requests sent inside it, and one call through qrexec. Its section 3 belongs to the [checks that held](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/README.md). |
++| [scripts/proxy-through-qrexec.sh](scripts/proxy-through-qrexec.sh), [scripts/proxy-harness.sh](scripts/proxy-harness.sh), [scripts/proxy-in-net-qube.sh](scripts/proxy-in-net-qube.sh) | the scripts behind the three logs |
++
++The scripts are kept as they ran on throwaway test systems. Don't run the dom0 scripts on a system you use: they create, start and reconfigure qubes with fixed names. A first try of the second run had no upstream listener and is not published.
++
++The logs are as the scripts printed them, with the replacements that the [drop 2 notes](../Nio692001__qubes-bsd-guests__openbsd-drop2-live-checks/README.md#how-the-logs-were-prepared) list. In this folder, `obsd-net` is the OpenBSD net qube and `test-net` the Fedora qube.
++
++Models used: finding by Gemini 4 Neon, verification by Claude Opus 5.5, text by Claude Opus 5.5.
++
++Written with AI assistance.

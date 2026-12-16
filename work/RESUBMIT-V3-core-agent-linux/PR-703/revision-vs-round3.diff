@@ -1,0 +1,48 @@
+diff --git a/qubes-rpc/connect-udp/src/bin/qvm-connect-udp.rs b/qubes-rpc/connect-udp/src/bin/qvm-connect-udp.rs
+index 3e822bc2..9a1d0bd7 100644
+--- a/qubes-rpc/connect-udp/src/bin/qvm-connect-udp.rs
++++ b/qubes-rpc/connect-udp/src/bin/qvm-connect-udp.rs
+@@ -228,8 +228,6 @@ async fn to_target(udp: &UdpSocket, mut call: OwnedWriteHalf, senders: &Mutex<Se
+                 }
+             }
+         } else {
+-            // The timer has gone off: set it again, even to the same time.
+-            armed = None;
+             for id in senders.lock().unwrap().expire(Instant::now()) {
+                 put_frame(&mut out, CONTROL, &id.to_be_bytes());
+             }
+diff --git a/qubes-rpc/connect-udp/src/lib.rs b/qubes-rpc/connect-udp/src/lib.rs
+index 3bd11997..95b47985 100644
+--- a/qubes-rpc/connect-udp/src/lib.rs
++++ b/qubes-rpc/connect-udp/src/lib.rs
+@@ -484,7 +484,7 @@ fn secs(s: f64) -> Duration {
+ 
+ /// "bytes" in "time", per second.
+ fn rate(bytes: u64, time: Duration) -> f64 {
+-    bytes as f64 / time.as_secs_f64().max(1e-6)
++    bytes as f64 / time.as_secs_f64()
+ }
+ 
+ /// Sleeps for "d" without holding up the other tasks of the runtime.
+@@ -823,14 +823,14 @@ mod tests {
+     fn a_pace_learned_long_ago_is_not_used_again() {
+         let (t, ms) = (Instant::now(), Duration::from_millis);
+         let first = told(130_000, 130_000);
+-        // Its buffer is found full again after a silence of "gap".
+-        let pace_after = |gap: Duration| {
+-            let mut room = room_after(&first, t, 10e6);
+-            assert!(room.answer(&first, t + gap, 3_000, unneeded, &mut Wait::default()).is_some());
+-            room.pace
++        // Its buffer is found full again after a silence of "gap". At the
++        // pace it had, reading up to the kernel's next release takes about
++        // 3 ms; with its pace unknown, the first pause is FIRST_PAUSE.
++        let pause_after = |gap: Duration| {
++            room_after(&first, t, 10e6).answer(&first, t + gap, 3_000, unneeded, &mut Wait::default()).unwrap()
+         };
+-        assert_eq!(pace_after(PATIENCE - ms(1)), 10e6);
+-        assert_eq!(pace_after(PATIENCE), 0.0);
++        assert!(pause_after(PATIENCE - ms(1)) > FIRST_PAUSE);
++        assert_eq!(pause_after(PATIENCE), FIRST_PAUSE);
+     }
+ 
+     #[test]

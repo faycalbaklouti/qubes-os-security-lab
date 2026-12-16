@@ -32,3 +32,8 @@
 | Disclosure sentence | this lane (Claude Opus 5.5) |
 
 No subagents. No VM or qube was started by this lane.
+
+
+## Hold round 1 answer (16 Dec)
+
+The pre-judge held PR-11 because shape round 3 (ship, tree be4cfa3e) had no RESPONSES.md. It is now at COUNCIL/RESUBMIT-V3-windows-utils-PR-11/round-3/RESPONSES.md, with a copy at PR-11/round-3-RESPONSES.md. All five points are non-blocking and agreed or kept as intended. No code, commit or text changed: tree be4cfa3e, head 03109e5b, 2 files and 45 insertions against 4bc6bebc. The item notes now say to push this together with QubesOS/qubes-core-agent-windows#19, whose check must compare tree be4cfa3e instead of head 69793a08. This lane didn't edit the #19 item. Model for this step: Claude Opus 5.5.

@@ -1,0 +1,48 @@
+# RESUBMIT-V3-linux-utils - SUMMARY (16 Dec 2026)
+
+Lane model: Claude Opus 5.5 (PI_MODEL=claude-opus-5-5). No VM, qube or lab was started.
+
+| PR | keep or rewrite | commits | diff before -> after | tests | proof | queue item |
+|---|---|---|---|---|---|---|
+| [QubesOS/qubes-linux-utils#156](https://github.com/QubesOS/qubes-linux-utils/pull/156) | rewrite (zlib `crc32_z()` in place of the hand-written slicing-by-4 table) | 3: test, checksum with zlib, 64 KiB chunks (head 442aee14, tree 04cb1399, on main 3272160) | 5 files +531/-9 -> 7 files +41/-105 | CI commands (imgconverter, qrexec-lib check with coverage flags, gptfixer) pass on main and on every commit; new test passes on main's code and fails without the empty-buffer guard; gcc ASan+UBSan pass | proof-for-publish/QubesOS__qubes-linux-utils__156 (bare-metal Qubes OS 4.3.2 run of 15 Dec reused: same library byte for byte) | JUDGE-QUEUE/items/RESUBMIT-V3-linux-utils-PR-156.json (pr-revision) |
+
+## #156 in short
+
+- Decision (PR-156/DECISION.md): the old head kept a second CRC-32 implementation (142 lines of tables) next to zlib,
+  which the repository already uses (gptfixer) for the same CRC-32, plus a 382-line test, tests inside the fix
+  commits and `Co-authored-by` trailers. The revision makes `Crc32_ComputeBuf()` call `crc32_z()`, keeps the 64 KiB
+  buffer as its own commit and puts a 22-line test first.
+- An earlier rework (RESUBMIT-CODE-linux-utils-w2, 15 Dec) chose the same design, but its transcript is not on aws2,
+  so I wrote every line again in this session. Built from both trees, libqubes-rpc-filecopy.so.2, crc32.o and
+  copy-file.o have the same sha256, so its bare-metal proof applies (PR-156/unit/compare.log).
+- Council: plan round 1 blocking (5 points, all answered from evidence), patch round 2 clean, shape round 3 `ship`
+  on tree 04cb1399, prose round clean (cut text taken). All rounds have RESPONSES.md on the lab host.
+- Title: `Faster file copy checksum and 64 KiB chunks [perf:low]` (was `qrexec-lib: ... [perf:mid]`): prefix dropped
+  to match this directory's commit style, priority lowered to match the maintainer's "Low priority" label.
+- No reply file: no maintainer asked for the change.
+
+## Style-check WARNs answered
+
+- shape `size`: 134 changed non-test lines; 102 of them delete the hand-written table and byte loop, 17 non-test lines
+  are added. No smaller change removes the second CRC-32.
+- Commit messages, PR body, proof README: 0 FAIL, 0 WARN.
+
+## Found while working (tracker note, not a PR)
+
+- The earlier rework's proof had a "revision-clang-werror" log that actually ran gcc (the Makefile sets `CC=gcc`). I
+  removed it from this lane's proof copy and its traces. clang can't build qrexec-lib at all, on main too, because
+  the Makefile passes `-pie` in compile steps; no user impact.
+
+## Models (step -> model)
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution.json after DEEP-ATTRIB); the problem was reported by users (QubesOS/qubes-issues#5866) |
+| verification | Claude Opus 5.5 (RESUBMIT-CODE-linux-utils-w2, 15 Dec, bare-metal runs, by its notes); Claude Opus 5.5 (this lane: CI per commit, arms, same-library check) |
+| code and tests | Claude Opus 5.5 (this lane) |
+| review | GPT 6.3 Astra (this lane's plan, patch, shape and prose rounds); GPT 6.3 Astra (earlier rework rounds, 15 Dec); original pre-posting review unknown |
+| text | Claude Fable 5.1 (prose_writer.py draft), GPT 6.3 Astra (cut round), Claude Opus 5.5 (structural edits, evidence narrowing, disclosure, commit messages, title, proof README edits) |
+| kind judgement | Claude Opus 5.5 with GPT 6.3 Astra: perf:low |
+
+This session's transcript: /srv/lanes/RESUBMIT-V3-linux-utils/out.jsonl on aws2 (all assistant messages
+anthropic/claude-opus-5-5).

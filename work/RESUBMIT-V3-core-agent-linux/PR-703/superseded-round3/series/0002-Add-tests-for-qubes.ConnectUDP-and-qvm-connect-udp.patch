@@ -1,0 +1,1248 @@
+From 3f7b3cb4dfe96808fc3fb78e16cbf13ef99be19b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 01:56:20 +0000
+Subject: [PATCH 2/2] Add tests for qubes.ConnectUDP and qvm-connect-udp
+
+Unit tests for the frames, the pacer and the batched system calls, doc
+tests that a plain descriptor number does not compile where a socket is
+expected, and qubesagent/test_connect_udp.py, which runs both programs
+on real UDP sockets with qrexec-client-vm replaced by a shim. run-tests
+runs all of them and stops when the Rust tests fail. The test file is
+installed with the package, as the other tests are.
+---
+ qubes-rpc/Makefile                            |   5 +-
+ qubes-rpc/connect-udp/src/batch.rs            | 109 ++++
+ .../connect-udp/src/bin/qvm-connect-udp.rs    | 104 +++
+ qubes-rpc/connect-udp/src/lib.rs              | 329 ++++++++++
+ qubesagent/test_connect_udp.py                | 590 ++++++++++++++++++
+ rpm_spec/core-agent.spec.in                   |   1 +
+ run-tests                                     |   1 +
+ 7 files changed, 1138 insertions(+), 1 deletion(-)
+ create mode 100644 qubesagent/test_connect_udp.py
+
+diff --git a/qubes-rpc/Makefile b/qubes-rpc/Makefile
+index 61ab27de..f2407f3e 100644
+--- a/qubes-rpc/Makefile
++++ b/qubes-rpc/Makefile
+@@ -28,7 +28,7 @@ export CARGO_TARGET_DIR
+ RUSTFLAGS += --remap-path-prefix=$(CURDIR)=.
+ export RUSTFLAGS
+ 
+-.PHONY: all clean install connect-udp
++.PHONY: all clean install connect-udp check-connect-udp
+ 
+ all:	vm-file-editor vm-log qopen-in-vm qfile-agent qfile-unpacker tar2qfile qubes-fs-tree-check bin-qfile-unpacker \
+ 	connect-udp
+@@ -36,6 +36,9 @@ all:	vm-file-editor vm-log qopen-in-vm qfile-agent qfile-unpacker tar2qfile qube
+ connect-udp:
+ 	$(CARGO) build $(CARGO_OFFLINE) --release --manifest-path connect-udp/Cargo.toml
+ 
++check-connect-udp:
++	$(CARGO) test $(CARGO_OFFLINE) --release --manifest-path connect-udp/Cargo.toml
++
+ ifdef DEVEL_BUILD
+ # Ensure that these programs can find their shared libraries,
+ # even when installed in e.g. a TemplateBasedVM to somewhere other
+diff --git a/qubes-rpc/connect-udp/src/batch.rs b/qubes-rpc/connect-udp/src/batch.rs
+index 87129e68..b70e3dcf 100644
+--- a/qubes-rpc/connect-udp/src/batch.rs
++++ b/qubes-rpc/connect-udp/src/batch.rs
+@@ -66,6 +66,15 @@ impl Inbox {
+ 
+     /// Receives what has arrived, up to "count" datagrams, without waiting.
+     /// Returns how many.
++    ///
++    /// ```
++    /// let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
++    /// assert!(connect_udp::batch::Inbox::new(1).recv(&udp).is_err()); // nothing yet
++    /// ```
++    /// ```compile_fail,E0308
++    /// // The socket must be borrowed, so that it stays open: not a number.
++    /// let _ = connect_udp::batch::Inbox::new(1).recv(0);
++    /// ```
+     pub fn recv(&mut self, socket: &impl Udp) -> io::Result<usize> {
+         let mut iovecs: Vec<libc::iovec> = self.slots.chunks_exact_mut(SLOT)
+             .map(|slot| libc::iovec { iov_base: slot.as_mut_ptr().cast(), iov_len: SLOT })
+@@ -213,6 +222,15 @@ pub fn charge(to: SocketAddr, len: usize) -> u64 {
+ 
+ /// Sends datagrams from "socket" to "to", without waiting. Returns how many
+ /// were sent, from the first.
++///
++/// ```
++/// let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
++/// assert_eq!(connect_udp::batch::send(&udp, udp.local_addr().unwrap(), &[b"x"]).unwrap(), 1);
++/// ```
++/// ```compile_fail,E0308
++/// // The socket must be borrowed, so that it stays open: not a number.
++/// let _ = connect_udp::batch::send(0, "127.0.0.1:9".parse().unwrap(), &[]);
++/// ```
+ pub fn send(socket: &impl Udp, to: SocketAddr, datagrams: &[&[u8]]) -> io::Result<usize> {
+     match send_as(socket, to, datagrams, |len| segmented(to, len)) {
+         Err(e) if !datagrams.is_empty() && segmented(to, datagrams[0].len())
+@@ -285,3 +303,94 @@ fn send_as(socket: &impl Udp, to: SocketAddr, datagrams: &[&[u8]], segment: impl
+     }
+     Ok(messages[..n as usize].iter().map(|&(_, count, _)| count).sum())
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn pairs() -> impl Iterator<Item = (UdpSocket, UdpSocket)> {
++        // Some build environments have no IPv6.
++        ["127.0.0.1:0", "[::1]:0"].into_iter().filter_map(|local| UdpSocket::bind(local).ok().zip(UdpSocket::bind(local).ok()))
++    }
++
++    #[test]
++    fn datagrams_go_and_come_in_batches() {
++        for (rx, tx) in pairs() {
++            let big = vec![7; 65507];
++            assert_eq!(send(&tx, rx.local_addr().unwrap(), &[b"", b"two", &big]).unwrap(), 3);
++            let mut inbox = Inbox::new(4);
++            assert_eq!(inbox.recv(&rx).unwrap(), 3);
++            let from = Some(tx.local_addr().unwrap());
++            assert_eq!(inbox.get(0), (&b""[..], from));
++            assert_eq!(inbox.get(1), (&b"two"[..], from));
++            assert_eq!(inbox.get(2), (&big[..], from));
++            assert_eq!(inbox.recv(&rx).unwrap_err().kind(), io::ErrorKind::WouldBlock);
++        }
++    }
++
++    /// Both ways where the kernel keeps the bounds of segments, else as
++    /// plain datagrams only.
++    fn ways() -> Vec<bool> {
++        if probe().unwrap_or_default() {
++            vec![true, false]
++        } else {
++            eprintln!("this kernel does not keep the bounds of segments");
++            vec![false]
++        }
++    }
++
++    #[test]
++    fn datagrams_keep_their_bounds_in_runs() {
++        // A full message of 46, one of 14, a lone one, two more, and seven
++        // whose message is longer than loopback's MTU with an IPv6 header.
++        let mut sent: Vec<Vec<u8>> = (0..60).map(|i| vec![i as u8; 1400]).collect();
++        sent.extend([vec![1; 3], vec![2; 1400], vec![3; 1400]]);
++        sent.extend((0..7).map(|i| vec![i as u8; 9358]));
++        let slices: Vec<&[u8]> = sent.iter().map(|d| &d[..]).collect();
++        for segmenting in ways() {
++            for (rx, tx) in pairs() {
++                socket2::SockRef::from(&rx).set_recv_buffer_size(1 << 20).unwrap();
++                let to = rx.local_addr().unwrap();
++                assert_eq!(send_as(&tx, to, &slices, |len| segmenting && fits(to, len)).unwrap(), sent.len());
++                let mut inbox = Inbox::new(sent.len() + 1);
++                assert_eq!(inbox.recv(&rx).unwrap(), sent.len());
++                for (i, datagram) in sent.iter().enumerate() {
++                    assert_eq!(inbox.get(i).0, &datagram[..], "datagram {i} to {to}, segmenting {segmenting}");
++                }
++            }
++        }
++    }
++
++    #[test]
++    fn charges_cover_what_the_kernel_charges() {
++        let mut pacer = crate::Pacer::new();
++        if pacer.diag.is_none() {
++            eprintln!("no udp_diag: charges not checked");
++            return;
++        }
++        let mut buf = vec![0; 65536];
++        for segmenting in ways() {
++            for (rx, tx) in pairs() {
++                socket2::SockRef::from(&rx).set_recv_buffer_size(1 << 20).unwrap();
++                let (from, to) = (tx.local_addr().unwrap(), rx.local_addr().unwrap());
++                for size in [0, 1, 100, 1400, 4000, 8192, 16000, 16384, 30000, 65488, 65489, crate::MAX_PAYLOAD] {
++                    let segmented = segmenting && fits(to, size);
++                    // Alone, then two in one message where they can be.
++                    for count in [1, 2] {
++                        let datagrams = vec![vec![1; size]; count];
++                        let slices: Vec<&[u8]> = datagrams.iter().map(|d| &d[..]).collect();
++                        let before = pacer.receiver(from, to).unwrap().used;
++                        assert_eq!(send_as(&tx, to, &slices, |_| segmented).unwrap(), count);
++                        let used = pacer.receiver(from, to).unwrap().used - before;
++                        assert!(used <= count as u64 * cost(size, segmented),
++                                "{to}, {count} x {size} bytes, segmented {segmented}: {used} > {count} x {}",
++                                cost(size, segmented));
++                        for _ in 0..count {
++                            assert_eq!(rx.recv(&mut buf).unwrap(), size);
++                        }
++                    }
++                }
++            }
++        }
++    }
++}
+diff --git a/qubes-rpc/connect-udp/src/bin/qvm-connect-udp.rs b/qubes-rpc/connect-udp/src/bin/qvm-connect-udp.rs
+index b2962c0c..3e822bc2 100644
+--- a/qubes-rpc/connect-udp/src/bin/qvm-connect-udp.rs
++++ b/qubes-rpc/connect-udp/src/bin/qvm-connect-udp.rs
+@@ -338,3 +338,107 @@ async fn main() -> ExitCode {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn addr(port: u16) -> SocketAddr {
++        SocketAddr::from(([127, 0, 0, 1], port))
++    }
++
++    #[test]
++    fn a_new_sender_takes_the_place_of_one_quiet_for_a_second() {
++        let t = Instant::now();
++        let mut s = Senders::new(2);
++        assert_eq!(s.admit(addr(1), t), Some((1, None)));
++        assert_eq!(s.admit(addr(2), t + Duration::from_millis(500)), Some((2, None)));
++        assert_eq!(s.admit(addr(1), t + Duration::from_millis(600)), Some((1, None)));
++        // Both were heard from within the last second.
++        assert_eq!(s.admit(addr(3), t + Duration::from_millis(1400)), None);
++        assert_eq!(s.admit(addr(4), t + Duration::from_millis(1499)), None);
++        // Sender 2 has been quiet for a second: sender 3 takes its place with a new id.
++        assert_eq!(s.admit(addr(3), t + Duration::from_millis(1500)), Some((3, Some(2))));
++        assert_eq!(s.reply_to(2, t + Duration::from_millis(1500)), None);
++        assert_eq!(s.reply_to(3, t + Duration::from_millis(1500)), Some(addr(3)));
++    }
++
++    #[test]
++    fn replies_keep_a_sender_and_idle_senders_expire() {
++        let t = Instant::now();
++        let mut s = Senders::new(256);
++        s.admit(addr(1), t);
++        s.admit(addr(2), t);
++        assert_eq!(s.reply_to(1, t + Duration::from_secs(30)), Some(addr(1)));
++        assert_eq!(s.expire(t + Duration::from_secs(60)), vec![2]);
++        assert_eq!(s.expire(t + Duration::from_secs(90)), vec![1]);
++        assert_eq!(s.due, None);
++        // Back after it expired: a new id.
++        assert_eq!(s.admit(addr(2), t + Duration::from_secs(91)), Some((3, None)));
++    }
++
++    #[test]
++    fn the_expiry_timer_runs_only_while_there_are_senders() {
++        let t = Instant::now();
++        let mut s = Senders::new(256);
++        assert_eq!(s.due, None);
++        s.admit(addr(1), t);
++        s.admit(addr(2), t + Duration::from_secs(10));
++        assert_eq!(s.due, Some(t + IDLE));
++        s.reply_to(1, t + Duration::from_secs(30));
++        // Early is harmless: nothing expires, and the timer moves on.
++        assert_eq!(s.expire(t + IDLE), vec![]);
++        assert_eq!(s.due, Some(t + Duration::from_secs(10) + IDLE));
++        assert_eq!(s.expire(t + Duration::from_secs(10) + IDLE), vec![2]);
++        assert_eq!(s.due, Some(t + Duration::from_secs(30) + IDLE));
++        assert_eq!(s.expire(t + Duration::from_secs(30) + IDLE), vec![1]);
++        assert_eq!(s.due, None);
++    }
++
++    #[test]
++    fn ids_skip_0_and_ids_in_use() {
++        let t = Instant::now();
++        let mut s = Senders::new(256);
++        s.admit(addr(1), t);
++        s.last_id = u32::MAX;
++        assert_eq!(s.admit(addr(2), t), Some((2, None)));
++    }
++
++    #[test]
++    fn options() {
++        let parse = |a: &[&str]| parse_args(a.iter().map(|s| s.to_string()));
++        let args = parse(&["1053:vm:53"]).unwrap();
++        assert_eq!((args.bind, args.max_senders, args.target.as_str()), ("127.0.0.1".parse().unwrap(), 256, "1053:vm:53"));
++        let args = parse(&["--bind", "::", "--max-senders", "4096", "1053:vm:53"]).unwrap();
++        assert_eq!((args.bind, args.max_senders), ("::".parse().unwrap(), 4096));
++        for bad in [&[][..], &["--bind", "localhost", "1053:vm:53"], &["--max-senders", "0", "1053:vm:53"],
++                    &["--max-senders", "4097", "1053:vm:53"], &["--max-senders"], &["-x", "1053:vm:53"],
++                    &["1053:vm:53", "1054:vm:54"]] {
++            assert!(parse(bad).is_err(), "{bad:?}");
++        }
++    }
++
++    #[test]
++    fn large_rings_only_where_the_gntalloc_limit_was_raised() {
++        let large = Some("--buffer-size=1048576");
++        assert_eq!(ring_option(None), None);
++        assert_eq!(ring_option(Some("1024\n")), None);
++        assert_eq!(ring_option(Some("-1\n")), None);
++        assert_eq!(ring_option(Some("")), None);
++        assert_eq!(ring_option(Some("16383")), None);
++        assert_eq!(ring_option(Some("16384\n")), large);
++        assert_eq!(ring_option(Some("1073741824\n")), large);
++        assert_eq!(ring_option(Some("many")), None);
++    }
++
++    #[test]
++    fn targets() {
++        assert_eq!(parse_target("1053:resolver:53").unwrap(), (1053, "resolver", 53));
++        assert_eq!(parse_target(":resolver:53").unwrap(), (53, "resolver", 53));
++        assert_eq!(parse_target("::53").unwrap(), (53, "", 53));
++        assert_eq!(parse_target("53:@dispvm:dvm:53").unwrap(), (53, "@dispvm:dvm", 53));
++        for bad in ["53", "resolver:53", "1053:resolver:", "0:resolver:53", "1053:resolver:65536"] {
++            assert!(parse_target(bad).is_err(), "{bad}");
++        }
++    }
++}
+diff --git a/qubes-rpc/connect-udp/src/lib.rs b/qubes-rpc/connect-udp/src/lib.rs
+index 73579eb8..3bd11997 100644
+--- a/qubes-rpc/connect-udp/src/lib.rs
++++ b/qubes-rpc/connect-udp/src/lib.rs
+@@ -533,3 +533,332 @@ fn u16_at(b: &[u8], at: usize) -> u16 {
+ fn u32_at(b: &[u8], at: usize) -> u32 {
+     u32::from_ne_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use tokio_util::codec::Decoder;
++
++    #[test]
++    fn frames_round_trip() {
++        let mut stream = BytesMut::new();
++        put_frame(&mut stream, 70000, b"");
++        put_frame(&mut stream, 1, &[7; MAX_PAYLOAD]);
++        let mut codec = codec();
++        let (id, payload) = split_frame(codec.decode(&mut stream).unwrap().unwrap());
++        assert_eq!((id, &payload[..]), (70000, &b""[..]));
++        let (id, payload) = split_frame(codec.decode(&mut stream).unwrap().unwrap());
++        assert_eq!((id, payload.len()), (1, MAX_PAYLOAD));
++        assert!(codec.decode(&mut stream).unwrap().is_none());
++    }
++
++    #[test]
++    fn oversized_frames_are_invalid() {
++        let mut stream = BytesMut::new();
++        stream.put_u32(1);
++        stream.put_u16(MAX_PAYLOAD as u16 + 1);
++        assert!(codec().decode(&mut stream).is_err());
++    }
++
++    #[test]
++    fn frames_before_an_error_still_come() {
++        let mut stream = BytesMut::new();
++        put_frame(&mut stream, 1, b"a");
++        put_frame(&mut stream, 2, b"b");
++        stream.put_u32(3);
++        stream.put_u16(MAX_PAYLOAD as u16 + 1);
++        let mut frames = Frames::new(&stream[..]);
++        let mut taken = Vec::new();
++        tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {
++            assert!(frames.next_batch(&mut taken).await.unwrap());
++            assert_eq!(taken.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [1, 2]);
++            assert!(frames.next_batch(&mut taken).await.is_err());
++        });
++    }
++
++    #[test]
++    fn the_kernel_reports_a_receivers_buffer() {
++        let mut pacer = Pacer::new();
++        // Without udp_diag the pacer is off, and there is nothing to test.
++        if pacer.diag.is_none() {
++            return;
++        }
++        let rx = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
++        let tx = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
++        let (from, to) = (tx.local_addr().unwrap(), rx.local_addr().unwrap());
++        let empty = pacer.receiver(from, to).unwrap();
++        assert_eq!((empty.used, empty.queued, empty.size), (0, 0, SockRef::from(&rx).recv_buffer_size().unwrap() as u64));
++        tx.send_to(&[1; 1000], to).unwrap();
++        tx.send_to(&[1; 1000], to).unwrap();
++        let two = pacer.receiver(from, to).unwrap();
++        assert!(two.queued > 2000 && two.queued <= two.used && two.cookie == empty.cookie);
++        // A read shows in the queue at once.
++        rx.recv(&mut [0; 2000]).unwrap();
++        assert!(pacer.receiver(from, to).unwrap().queued < two.queued);
++        drop(rx);
++        assert!(pacer.receiver(from, to).is_none());
++    }
++
++    #[test]
++    fn a_receiver_with_room_is_not_asked_before_every_run() {
++        let mut pacer = Pacer::new();
++        if pacer.diag.is_none() {
++            return;
++        }
++        let rx = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
++        SockRef::from(&rx).set_recv_buffer_size(256 * 1024).unwrap();
++        rx.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
++        let to = rx.local_addr().unwrap();
++        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
++        let sends = 100;
++        let (asked, elapsed) = runtime.block_on(async {
++            let tx = tokio::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
++            let from = tx.local_addr().unwrap();
++            let run = [(1, BytesMut::from(&b"x"[..]))];
++            let (before, started) = (pacer.seq, Instant::now());
++            for _ in 0..sends {
++                pacer.send(&tx, from, to, &run).await;
++            }
++            (u64::from(pacer.seq.wrapping_sub(before)), started.elapsed())
++        });
++        let mut buf = [0; 8];
++        for _ in 0..sends {
++            assert_eq!(rx.recv(&mut buf).unwrap(), 1);
++        }
++        // At most once per FRESH, however slow the machine.
++        let bound = (elapsed.as_micros() / FRESH.as_micros()) as u64 + 2;
++        assert!(asked <= bound, "asked {asked} times in {elapsed:?}");
++    }
++
++    #[test]
++    fn a_receiver_that_reads_again_soon_gets_more() {
++        let room_with = |pace| Room { free: 0, used: 0, queued: 0, asked: Instant::now(), stalled: None, shared: None, pace };
++        let (size, missing) = (212_992, 106_496);
++        // While a receiver reads nothing, the pauses grow, but no further
++        // than the time it would take to read half its buffer at its pace
++        // (about 1 ms at 100 MB/s), or BLIND_PAUSE while its pace is unknown.
++        for (pace, longest) in [(100e6, Duration::from_micros(1065)), (0.0, BLIND_PAUSE)] {
++            let (room, mut pause) = (room_with(pace), Duration::ZERO);
++            for _ in 0..30 {
++                pause = room.pause(size, missing, pause, false);
++                assert!(pause <= longest, "{pause:?} at {pace} B/s");
++            }
++        }
++        // Started over, the pauses are short again, as a receiver seen
++        // reading again may read its whole buffer in less than the pause
++        // reached.
++        assert_eq!(room_with(0.0).pause(size, missing, Duration::from_micros(400), true), FIRST_PAUSE);
++        assert_eq!(room_with(0.0).pause(size, missing, Duration::from_micros(400), false), Duration::from_micros(800));
++        // A slow one gets long pauses.
++        assert_eq!(room_with(100e3).pause(size, missing, Duration::ZERO, false), MAX_PAUSE);
++    }
++
++    #[test]
++    fn the_pace_is_measured_over_spans_of_2_ms_and_a_sixteenth_of_the_buffer() {
++        let ms = Duration::from_millis;
++        let size = 212_992;
++        let mut room = Room { free: 0, used: 0, queued: 0, asked: Instant::now(), stalled: None, shared: None, pace: 0.0 };
++        // Neither a few datagrams nor a burst read at once is a pace.
++        assert!(!room.learn(1_000, ms(4), size));
++        assert!(!room.learn(100_000, ms(1), size));
++        assert_eq!(room.pace, 0.0);
++        // 100 kB in 4 ms is.
++        assert!(room.learn(100_000, ms(4), size));
++        assert_eq!(room.pace.round(), 25e6);
++        // 20 kB in the next 20 ms, as when the receiver was not scheduled:
++        // the pace hardly falls.
++        assert!(room.learn(20_000, ms(20), size));
++        assert_eq!(room.pace.round(), 21.875e6);
++        // Of a large buffer, 64 KiB is enough.
++        let mut room = Room { free: 0, used: 0, queued: 0, asked: Instant::now(), stalled: None, shared: None, pace: 0.0 };
++        assert!(!room.learn(60_000, ms(300), 8 << 20));
++        assert!(room.learn(65_536, ms(300), 8 << 20));
++    }
++
++    /// What the kernel tells of a receiver with a buffer of 128 KiB: "used"
++    /// by the count that decides whether a datagram fits, "queued" still to
++    /// be read.
++    fn told(used: u64, queued: u64) -> Receiver {
++        Receiver { used, queued, size: 131_072, cookie: 1 }
++    }
++
++    /// What the pacer knows of a receiver after its first answer "r".
++    fn room_after(r: &Receiver, now: Instant, pace: f64) -> Room {
++        Room { free: 0, used: r.used, queued: r.queued, asked: now, stalled: None, shared: None, pace }
++    }
++
++    /// What the rest of the run takes, which must not be needed.
++    fn unneeded() -> u64 {
++        panic!("the rest of the run was summed without need")
++    }
++
++    #[test]
++    fn while_its_pace_is_unknown_a_reader_does_not_start_the_pauses_over_every_time() {
++        let (t, us) = (Instant::now(), Duration::from_micros);
++        let (need, first) = (3_000, told(130_000, 130_000));
++        let (mut room, mut wait) = (room_after(&first, t, 0.0), Wait::default());
++        assert_eq!(room.answer(&first, t, need, unneeded, &mut wait), Some(FIRST_PAUSE));
++        // It reads a datagram before every answer, but the kernel frees
++        // nothing before a quarter of the buffer is read: the pauses start
++        // over once, then double, up to BLIND_PAUSE.
++        let (mut now, mut queued, mut pauses) = (t, 130_000, Vec::new());
++        for _ in 0..7 {
++            now += wait.pause;
++            queued -= 1_000;
++            pauses.push(room.answer(&told(130_000, queued), now, need, unneeded, &mut wait).unwrap());
++        }
++        assert_eq!(pauses, [100, 200, 400, 800, 1600, 2000, 2000].map(us));
++    }
++
++    #[test]
++    fn once_its_pace_is_known_the_pauses_start_over_whenever_it_read() {
++        let (t, ms) = (Instant::now(), Duration::from_millis);
++        let (need, first) = (3_000, told(130_000, 130_000));
++        let (mut room, mut wait) = (room_after(&first, t, 10e6), Wait::default());
++        // The first answer of a wait needs room for this datagram only, so the
++        // rest of the run is not summed. It pauses about as long as it takes
++        // to read up to the kernel's next release.
++        let full = room.answer(&first, t, need, unneeded, &mut wait).unwrap();
++        // Nothing read: the pause doubles.
++        let none = room.answer(&told(130_000, 130_000), t + full, need, || need, &mut wait).unwrap();
++        assert!(none > full, "{none:?} {full:?}");
++        // Read: it starts over, from what is left to read, each time.
++        let read = room.answer(&told(130_000, 128_000), t + full + none, need, || need, &mut wait).unwrap();
++        assert!(read < full, "{read:?} {full:?}");
++        let again = room.answer(&told(130_000, 126_000), t + full + none + read, need, || need, &mut wait).unwrap();
++        assert!(again < read, "{again:?} {read:?}");
++        assert!(room.pace > 0.0);
++        // Once it has read enough, the wait is over, and the room found, less
++        // the datagram's, is taken.
++        assert_eq!(room.answer(&told(97_000, 95_000), t + ms(20), need, || need, &mut wait), None);
++        assert_eq!((room.free, room.stalled), (131_072 - 97_000 - need, None));
++        // Found with nothing left to read, it may have been idle: its pace
++        // is unknown again. An empty buffer takes even a datagram larger
++        // than it is.
++        assert_eq!(room.answer(&told(0, 0), t + ms(30), 140_000, unneeded, &mut Wait::default()), None);
++        assert_eq!(room.pace, 0.0);
++    }
++
++    #[test]
++    fn the_pace_is_measured_from_when_a_wait_first_sees_reading() {
++        let (t, ms) = (Instant::now(), Duration::from_millis);
++        let (need, first) = (3_000, told(130_000, 130_000));
++        let (mut room, mut wait) = (room_after(&first, t, 0.0), Wait::default());
++        assert!(room.answer(&first, t, need, || need, &mut wait).is_some());
++        // Stopped for 100 ms, then 10 kB in 4 ms: 2.5 MB/s, not 11 kB in
++        // 105 ms. The kernel frees nothing before a quarter of the buffer is
++        // read, so the buffer stays as full.
++        for (at, queued) in [(100, 130_000), (101, 129_000), (105, 119_000)] {
++            assert!(room.answer(&told(130_000, queued), t + ms(at), need, || need, &mut wait).is_some(), "{at}");
++        }
++        assert_eq!(room.pace.round(), 2.5e6);
++        // The next span starts at that answer: 20 kB in 4 ms.
++        assert!(room.answer(&told(130_000, 99_000), t + ms(109), need, || need, &mut wait).is_some());
++        assert_eq!(room.pace.round(), 5e6);
++    }
++
++    #[test]
++    fn what_another_sender_adds_is_not_counted_against_the_receiver() {
++        let (t, ms) = (Instant::now(), Duration::from_millis);
++        let (need, first) = (3_000, told(130_000, 130_000));
++        let (mut room, mut wait) = (room_after(&first, t, 0.0), Wait::default());
++        assert!(room.answer(&first, t, need, || need, &mut wait).is_some());
++        assert!(room.answer(&told(130_000, 129_000), t + ms(1), need, || need, &mut wait).is_some());
++        // Another sender adds 1,000 bytes while the receiver reads 2,000: the
++        // queue got shorter, but the buffer fuller. The span starts over there.
++        assert!(room.answer(&told(131_000, 128_000), t + ms(2), need, || need, &mut wait).is_some());
++        assert_eq!(room.shared, Some(t + ms(2)));
++        // 10 kB in the 4 ms since then.
++        assert!(room.answer(&told(131_000, 118_000), t + ms(6), need, || need, &mut wait).is_some());
++        assert_eq!(room.pace.round(), 2.5e6);
++    }
++
++    #[test]
++    fn another_sender_filling_the_buffer_is_remembered_for_a_while() {
++        let (t, ms) = (Instant::now(), Duration::from_millis);
++        let need = 3_000;
++        // What the pacer itself sent before the first answer of a wait is
++        // no other sender's; a fuller buffer after a pause is.
++        let first = told(130_000, 130_000);
++        let (mut room, mut wait) = (room_after(&told(100_000, 100_000), t, 10e6), Wait::default());
++        let pause = room.answer(&first, t, need, || 100_000, &mut wait).unwrap();
++        assert_eq!(room.shared, None);
++        assert!(room.answer(&told(131_000, 131_000), t + pause, need, || 100_000, &mut wait).is_some());
++        assert_eq!(room.shared, Some(t + pause));
++        // An answer "r" after the kernel freed what was read, in a wait for a
++        // long run, with another sender last seen "ago".
++        let at_release = |r: Receiver, ago: Option<Duration>| {
++            let now = t + SHARED + ms(10);
++            let mut room = Room { free: 0, used: 130_000, queued: 98_000, asked: now - ms(1),
++                                  stalled: Some(now - ms(1)), shared: ago.map(|ago| now - ago), pace: 10e6 };
++            room.answer(&r, now, need, || 100_000, &mut Wait { span: None, pause: ms(1) })
++        };
++        // Alone, it waits for room for half the buffer...
++        assert!(at_release(told(97_000, 97_000), None).is_some());
++        // ... but with another sender, half of it may never be free: what
++        // fits goes, for SHARED.
++        assert_eq!(at_release(told(97_000, 97_000), Some(ms(1))), None);
++        assert_eq!(at_release(told(97_000, 97_000), Some(SHARED - ms(1))), None);
++        assert!(at_release(told(97_000, 97_000), Some(SHARED)).is_some());
++        // Another sender shows in the queue too: longer after the release
++        // than before it.
++        assert_eq!(at_release(told(100_000, 100_000), None), None);
++        // A run longer than half the buffer needs room for half of it.
++        assert_eq!(at_release(told(62_000, 62_000), None), None);
++        // Alone, it pauses until the receiver will have read enough for half
++        // the buffer; with another sender, only until the kernel's next
++        // release.
++        let pause_after_reading = |shared: Option<Instant>| {
++            let now = t + ms(10);
++            let mut room = Room { free: 0, used: 130_000, queued: 120_000, asked: now - ms(1),
++                                  stalled: Some(now - ms(1)), shared, pace: 10e6 };
++            room.answer(&told(130_000, 118_000), now, need, || 100_000, &mut Wait { span: None, pause: ms(1) })
++                .unwrap()
++        };
++        let (alone, shared) = (pause_after_reading(None), pause_after_reading(Some(t + ms(9))));
++        assert!(alone > shared, "{alone:?} {shared:?}");
++    }
++
++    #[test]
++    fn a_pace_learned_long_ago_is_not_used_again() {
++        let (t, ms) = (Instant::now(), Duration::from_millis);
++        let first = told(130_000, 130_000);
++        // Its buffer is found full again after a silence of "gap".
++        let pace_after = |gap: Duration| {
++            let mut room = room_after(&first, t, 10e6);
++            assert!(room.answer(&first, t + gap, 3_000, unneeded, &mut Wait::default()).is_some());
++            room.pace
++        };
++        assert_eq!(pace_after(PATIENCE - ms(1)), 10e6);
++        assert_eq!(pace_after(PATIENCE), 0.0);
++    }
++
++    #[test]
++    fn a_slow_reader_is_given_up_on_only_after_reading_nothing_for_patience() {
++        let (t, ms) = (Instant::now(), Duration::from_millis);
++        let (need, first) = (3_000, told(130_000, 130_000));
++        let (mut room, mut wait) = (room_after(&first, t, 0.0), Wait::default());
++        assert!(room.answer(&first, t, need, unneeded, &mut wait).is_some());
++        // One datagram every 100 ms, which the kernel does not free before a
++        // quarter of the buffer is read, so the buffer stays as full.
++        let mut queued = 130_000;
++        for i in 1..=5 {
++            queued -= 1_400;
++            let r = told(130_000, queued);
++            assert!(room.answer(&r, t + ms(100 * i), need, unneeded, &mut wait).is_some(), "read {i}");
++        }
++        // Then nothing more.
++        let r = told(130_000, queued);
++        assert!(room.answer(&r, t + ms(500) + PATIENCE - ms(1), need, unneeded, &mut wait).is_some());
++        assert_eq!(room.answer(&r, t + ms(500) + PATIENCE, need, unneeded, &mut wait), None);
++    }
++
++    #[test]
++    fn ports_are_plain_decimal() {
++        assert_eq!(parse_port("53").unwrap(), 53);
++        assert_eq!(parse_port("65535").unwrap(), 65535);
++        for bad in ["", "0", "053", "+53", "65536", "5x"] {
++            assert!(parse_port(bad).is_err(), "{bad}");
++        }
++    }
++}
+diff --git a/qubesagent/test_connect_udp.py b/qubesagent/test_connect_udp.py
+new file mode 100644
+index 00000000..000f0f6a
+--- /dev/null
++++ b/qubesagent/test_connect_udp.py
+@@ -0,0 +1,590 @@
++"""Tests for qubes.ConnectUDP and qvm-connect-udp.
++
++Both programs run as subprocesses and exchange datagrams with real UDP
++sockets. On the qrexec stream a frame is a 4-byte association id, a 2-byte
++payload length (both big-endian) and the payload. Id 0 is for control: its
++payload is the id of an association the listener has dropped.
++
++For qvm-connect-udp only qrexec-client-vm is replaced: a shim first in PATH
++checks its arguments and runs qubes.ConnectUDP with the port, as qrexec
++would.
++
++In a source tree the programs built by "make -C qubes-rpc" are tested, and
++the installed ones otherwise.
++"""
++
++import os
++import resource
++import select
++import signal
++import socket
++import struct
++import subprocess
++import tempfile
++import threading
++import time
++import unittest
++
++ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++BUILT = os.environ.get(
++    "CARGO_TARGET_DIR", os.path.join(ROOT, "qubes-rpc", "connect-udp", "target")
++)
++if os.path.isdir(os.path.join(ROOT, "qubes-rpc", "connect-udp")):
++    SERVICE = os.path.join(BUILT, "release", "connect-udp-service")
++    CLIENT = os.path.join(BUILT, "release", "qvm-connect-udp")
++else:
++    SERVICE = "/etc/qubes-rpc/qubes.ConnectUDP"
++    CLIENT = "/usr/bin/qvm-connect-udp"
++LOCALHOST = "127.0.0.1"
++MAX_PAYLOAD = 65507
++MAX_ASSOCIATIONS = 4096
++TIMEOUT = 10
++
++
++def frame(sid, payload):
++    return struct.pack(">IH", sid, len(payload)) + payload
++
++
++def close_frame(sid):
++    return frame(0, struct.pack(">I", sid))
++
++
++def pattern(size, seed=0):
++    return bytes((i + seed) % 251 for i in range(size))
++
++
++def wakeups(pid):
++    """How often the threads of a process have gone to sleep."""
++    total = 0
++    for tid in os.listdir(f"/proc/{pid}/task"):
++        try:
++            with open(f"/proc/{pid}/task/{tid}/status", encoding="ascii") as status:
++                for line in status:
++                    if line.startswith("voluntary_ctxt_switches:"):
++                        total += int(line.split()[1])
++        except FileNotFoundError:
++            pass
++    return total
++
++
++def cpu_seconds(pid):
++    """The processor time a process and its threads have used, in seconds."""
++    with open(f"/proc/{pid}/stat", encoding="ascii") as stat:
++        fields = stat.read().rsplit(")", 1)[1].split()
++    return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
++
++
++def ring_option():
++    """The ring size option qvm-connect-udp passes in this qube: the largest
++    rings only where the gntalloc limit has been raised far above the
++    kernel's default, to at least 16384."""
++    try:
++        with open("/sys/module/xen_gntalloc/parameters/limit", encoding="ascii") as limit:
++            large = int(limit.read()) >= 16384
++    except (OSError, ValueError):
++        large = False
++    return "--buffer-size=1048576 " if large else ""
++
++
++def free_port():
++    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
++        sock.bind((LOCALHOST, 0))
++        return sock.getsockname()[1]
++
++
++class Service:
++    """qubes.ConnectUDP with its stdin and stdout on a socket, as qrexec runs
++    services."""
++
++    def __init__(self, testcase, *args):
++        self.stream, theirs = socket.socketpair()
++        self.proc = subprocess.Popen(
++            [SERVICE, *args], stdin=theirs, stdout=theirs, stderr=subprocess.PIPE
++        )
++        theirs.close()
++        testcase.addCleanup(self.proc.wait)
++        testcase.addCleanup(self.proc.kill)
++        testcase.addCleanup(self.proc.stderr.close)
++        testcase.addCleanup(self.stream.close)
++
++    def send(self, data):
++        self.stream.sendall(data)
++
++    def end(self):
++        self.stream.shutdown(socket.SHUT_WR)
++
++    def read_exact(self, size, timeout=TIMEOUT):
++        data = b""
++        deadline = time.monotonic() + timeout
++        while len(data) < size:
++            left = deadline - time.monotonic()
++            if left <= 0 or not select.select([self.stream], [], [], left)[0]:
++                return None
++            chunk = self.stream.recv(size - len(data))
++            if not chunk:
++                return None
++            data += chunk
++        return data
++
++    def read_frame(self, timeout=TIMEOUT):
++        head = self.read_exact(6, timeout)
++        if head is None:
++            return None
++        sid, size = struct.unpack(">IH", head)
++        return sid, self.read_exact(size)
++
++
++class UdpTestCase(unittest.TestCase):
++    def udp_socket(self, address=LOCALHOST):
++        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
++        self.addCleanup(sock.close)
++        sock.settimeout(TIMEOUT)
++        sock.bind((address, 0))
++        return sock
++
++
++@unittest.skipUnless(os.path.exists(SERVICE), "qubes.ConnectUDP not built")
++class TestService(UdpTestCase):
++    def setUp(self):
++        self.target = self.udp_socket()
++        self.port = self.target.getsockname()[1]
++        self.service = Service(self, str(self.port))
++
++    def test_00_round_trip(self):
++        for size in (0, 3, MAX_PAYLOAD):
++            self.service.send(frame(1, pattern(size)))
++            data, source = self.target.recvfrom(65536)
++            self.assertEqual(data, pattern(size))
++            self.target.sendto(pattern(size, 1), source)
++            self.assertEqual(self.service.read_frame(), (1, pattern(size, 1)))
++
++    def test_01_each_association_has_its_own_port(self):
++        ids = (1, 2, 300, 70000)
++        sources = {}
++        for sid in ids:
++            self.service.send(frame(sid, b"%d" % sid))
++            data, source = self.target.recvfrom(65536)
++            sources[int(data)] = source
++        self.assertEqual(len(set(sources.values())), len(ids))
++        for sid in reversed(ids):
++            self.target.sendto(b"reply %d" % sid, sources[sid])
++        replies = [self.service.read_frame() for _ in ids]
++        self.assertCountEqual(replies, [(sid, b"reply %d" % sid) for sid in ids])
++
++    def test_02_control_frame_closes_an_association(self):
++        self.service.send(frame(5, b"a"))
++        _, closed = self.target.recvfrom(65536)
++        self.service.send(close_frame(5) + frame(6, b"b"))
++        _, source = self.target.recvfrom(65536)
++        self.target.sendto(b"to 6", source)
++        self.assertEqual(self.service.read_frame(), (6, b"to 6"))
++        # The close was handled before the datagram after it.
++        self.target.sendto(b"to 5", closed)
++        self.assertIsNone(self.service.read_frame(timeout=0.5))
++
++    def test_03_only_the_target_port_replies(self):
++        self.service.send(frame(1, b"a"))
++        _, source = self.target.recvfrom(65536)
++        self.udp_socket().sendto(b"not from the target", source)
++        self.target.sendto(b"reply", source)
++        self.assertEqual(self.service.read_frame(), (1, b"reply"))
++
++    def test_04_nothing_listening(self):
++        port = free_port()
++        service = Service(self, str(port))
++        service.send(frame(1, b"lost") + frame(2, b"lost"))
++        time.sleep(0.2)
++        self.assertIsNone(service.proc.poll())
++        target = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
++        self.addCleanup(target.close)
++        target.settimeout(TIMEOUT)
++        target.bind((LOCALHOST, port))
++        service.send(frame(1, b"found"))
++        self.assertEqual(target.recv(65536), b"found")
++
++    def test_05_end_of_input_ends_the_service(self):
++        self.service.end()
++        self.assertEqual(self.service.proc.wait(TIMEOUT), 0)
++
++    def test_06_invalid_input(self):
++        for args in ((), ("0",), ("053",), ("65536",), ("53", "54")):
++            with self.subTest(args=args):
++                self.assertEqual(Service(self, *args).proc.wait(TIMEOUT), 1)
++        for data in (
++            struct.pack(">IH", 1, MAX_PAYLOAD + 1),
++            frame(0, b"abc"),
++        ):
++            with self.subTest(data=data):
++                service = Service(self, str(self.port))
++                service.send(data)
++                service.end()
++                self.assertEqual(service.proc.wait(TIMEOUT), 1)
++
++    def test_07_slow_receiver_loses_nothing(self):
++        # A buffer that holds only a few of these, whatever the system default.
++        self.target.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
++        count, size = 200, 8192
++        writer = threading.Thread(
++            target=self.service.send,
++            args=(b"".join(frame(1, pattern(size, i)) for i in range(count)),),
++        )
++        writer.start()
++        self.addCleanup(writer.join)
++        for i in range(count):
++            self.assertEqual(self.target.recv(65536), pattern(size, i))
++            time.sleep(0.001)
++
++    def test_08_associations_per_call_are_limited(self):
++        if resource.getrlimit(resource.RLIMIT_NOFILE)[1] < MAX_ASSOCIATIONS + 64:
++            self.skipTest("hard limit of open files too low")
++        writer = threading.Thread(
++            target=self.service.send,
++            args=(b"".join(frame(sid, b"") for sid in range(1, MAX_ASSOCIATIONS + 2)),),
++        )
++        writer.start()
++        self.addCleanup(writer.join)
++        sources = set()
++        for _ in range(MAX_ASSOCIATIONS):
++            sources.add(self.target.recvfrom(65536)[1])
++        self.assertEqual(len(sources), MAX_ASSOCIATIONS)
++        self.target.settimeout(0.5)
++        self.assertRaises(socket.timeout, self.target.recvfrom, 65536)
++
++    def test_09_replies_queued_at_the_end_of_input_still_come(self):
++        # More replies than the stream's buffer holds, then the end of input.
++        count, size = 40, 8192
++        self.service.send(frame(1, b"start"))
++        _, source = self.target.recvfrom(65536)
++        for i in range(count):
++            self.target.sendto(pattern(size, i), source)
++            time.sleep(0.001)
++        time.sleep(0.2)
++        self.service.end()
++        for i in range(count):
++            self.assertEqual(self.service.read_frame(), (1, pattern(size, i)))
++        self.assertEqual(self.service.proc.wait(TIMEOUT), 0)
++
++    def test_10_slow_receiver_wakes_the_service_rarely(self):
++        # The service has to wait for room again and again. It should sleep
++        # until the receiver has had time to make room, not look again every
++        # millisecond.
++        self.target.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
++        self.service.send(frame(1, b"started"))
++        self.assertEqual(self.target.recv(65536), b"started")
++        count, size = 150, 1400
++        writer = threading.Thread(
++            target=self.service.send,
++            args=(b"".join(frame(1, pattern(size, i)) for i in range(count)),),
++        )
++        pid = self.service.proc.pid
++        before, cpu, started = wakeups(pid), cpu_seconds(pid), time.monotonic()
++        writer.start()
++        self.addCleanup(writer.join)
++        for i in range(count):
++            self.assertEqual(self.target.recv(65536), pattern(size, i))
++            time.sleep(0.01)
++        # Looking every millisecond would take hundreds of wake-ups a
++        # second, and looking without sleeping would take processor time
++        # instead; sleeping until the receiver has made room, a few dozen.
++        elapsed = time.monotonic() - started
++        self.assertLess(wakeups(pid) - before, 50 + 100 * elapsed)
++        self.assertLess(cpu_seconds(pid) - cpu, elapsed / 10)
++
++    def test_10a_slow_reader_is_not_given_up_on(self):
++        # The kernel frees what a receiver read a quarter of its buffer at a
++        # time: here every 8 to 14 reads, 320 to 560 ms, longer than the
++        # 250 ms after which a receiver that reads nothing is given up on.
++        self.target.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
++        count, size = 80, 1400
++        writer = threading.Thread(
++            target=self.service.send,
++            args=(b"".join(frame(1, pattern(size, i)) for i in range(count)),),
++        )
++        writer.start()
++        self.addCleanup(writer.join)
++        for i in range(count):
++            self.assertEqual(self.target.recv(65536), pattern(size, i))
++            time.sleep(0.04)
++
++
++@unittest.skipUnless(os.path.exists(CLIENT), "qvm-connect-udp not built")
++class TestClient(UdpTestCase):
++    def setUp(self):
++        self.target = self.udp_socket()
++        self.port = self.target.getsockname()[1]
++        self.local = free_port()
++        tmp = tempfile.TemporaryDirectory()
++        self.addCleanup(tmp.cleanup)
++        self.calls = os.path.join(tmp.name, "calls")
++        self.pids = os.path.join(tmp.name, "pids")
++        self.shim = os.path.join(tmp.name, "qrexec-client-vm")
++        self.write_shim(
++            f"""[ "$*" = "{ring_option()}--use-stdin-socket -- target-vm qubes.ConnectUDP+{self.port}" ] || exit 1
++exec {SERVICE} {self.port} >&0"""
++        )
++
++    def write_shim(self, body):
++        with open(self.shim, "w", encoding="ascii") as shim:
++            shim.write(
++                f'#!/bin/sh\necho "$*" >>{self.calls}\necho $$ >>{self.pids}\n{body}\n'
++            )
++        os.chmod(self.shim, 0o755)
++
++    def start(self, *options, target=None):
++        if target is None:
++            target = f"{self.local}:target-vm:{self.port}"
++        env = dict(os.environ)
++        env["PATH"] = os.path.dirname(self.shim) + os.pathsep + env["PATH"]
++        proc = subprocess.Popen(
++            [CLIENT, *options, target],
++            env=env,
++            stdin=subprocess.DEVNULL,
++            stdout=subprocess.DEVNULL,
++            stderr=subprocess.PIPE,
++        )
++        self.addCleanup(proc.wait)
++        self.addCleanup(proc.kill)
++        self.addCleanup(proc.stderr.close)
++        return proc
++
++    def listen(self, *options):
++        proc = self.start(*options)
++        self.assertIn(b"Forwarding UDP", proc.stderr.readline())
++        return proc
++
++    def calls_made(self):
++        try:
++            with open(self.calls, encoding="ascii") as calls:
++                return calls.read().splitlines()
++        except FileNotFoundError:
++            return []
++
++    def echo(self, count=1):
++        """Echoes "count" datagrams, adding where they came from."""
++        sources = []
++        for _ in range(count):
++            data, source = self.target.recvfrom(65536)
++            self.target.sendto(data, source)
++            sources.append(source)
++        return sources
++
++    def test_10_round_trip(self):
++        self.listen()
++        senders = [self.udp_socket() for _ in range(2)]
++        for size in (0, 3, MAX_PAYLOAD):
++            for i, sender in enumerate(senders):
++                sender.sendto(pattern(size, i), (LOCALHOST, self.local))
++            sources = self.echo(2)
++            for i, sender in enumerate(senders):
++                data, source = sender.recvfrom(65536)
++                self.assertEqual((data, source), (pattern(size, i), (LOCALHOST, self.local)))
++        # Each sender has its own source port in the target.
++        self.assertEqual(len(set(sources)), 2)
++        self.assertEqual(len(self.calls_made()), 1)
++
++    def test_11_bind_to_all_addresses(self):
++        self.listen("--bind", "0.0.0.0")
++        sender = self.udp_socket("127.0.0.2")
++        sender.sendto(b"hello", ("127.0.0.2", self.local))
++        self.echo()
++        data, (_, port) = sender.recvfrom(65536)
++        self.assertEqual((data, port), (b"hello", self.local))
++
++    def test_12_more_than_256_senders(self):
++        self.listen("--max-senders", "300")
++        senders = [self.udp_socket() for _ in range(300)]
++        for i, sender in enumerate(senders):
++            sender.sendto(b"%d" % i, (LOCALHOST, self.local))
++        self.assertEqual(len(set(self.echo(300))), 300)
++        for i, sender in enumerate(senders):
++            self.assertEqual(sender.recv(65536), b"%d" % i)
++
++    def test_13_new_sender_waits_for_a_quiet_place(self):
++        self.listen("--max-senders", "2")
++        first, second, third = (self.udp_socket() for _ in range(3))
++        for sender in (first, second):
++            sender.sendto(b"x", (LOCALHOST, self.local))
++            self.echo()
++            sender.recv(65536)
++        third.sendto(b"refused", (LOCALHOST, self.local))
++        self.target.settimeout(0.5)
++        self.assertRaises(socket.timeout, self.target.recvfrom, 65536)
++        self.target.settimeout(TIMEOUT)
++        time.sleep(1.1)
++        third.sendto(b"admitted", (LOCALHOST, self.local))
++        self.echo()
++        self.assertEqual(third.recv(65536), b"admitted")
++
++    def test_14_slow_sender_gets_every_reply(self):
++        self.listen()
++        sender = self.udp_socket()
++        # A buffer that holds only a few of these, whatever the system default.
++        sender.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
++        sender.sendto(b"start", (LOCALHOST, self.local))
++        _, source = self.target.recvfrom(65536)
++        count, size = 40, 8192
++        for i in range(count):
++            self.target.sendto(pattern(size, i), source)
++            time.sleep(0.001)
++        for i in range(count):
++            self.assertEqual(sender.recv(65536), pattern(size, i))
++            time.sleep(0.002)
++
++    def test_15_new_call_after_the_last_one_ended(self):
++        proc = self.listen()
++        sender = self.udp_socket()
++        sender.sendto(b"first", (LOCALHOST, self.local))
++        self.target.recvfrom(65536)
++        # The shim runs the service in its own process.
++        with open(self.pids, encoding="ascii") as pids:
++            os.kill(int(pids.read()), signal.SIGKILL)
++        self.assertIn(b"ended", proc.stderr.readline())
++        sender.sendto(b"second", (LOCALHOST, self.local))
++        self.echo()
++        self.assertEqual(sender.recv(65536), b"second")
++        self.assertEqual(len(self.calls_made()), 2)
++
++    def test_15a_new_call_at_once_after_a_long_one(self):
++        proc = self.listen()
++        sender = self.udp_socket()
++        sender.sendto(b"first", (LOCALHOST, self.local))
++        self.target.recvfrom(65536)
++        time.sleep(1.1)
++        killed = time.monotonic()
++        with open(self.pids, encoding="ascii") as pids:
++            os.kill(int(pids.read()), signal.SIGKILL)
++        self.assertIn(b"ended", proc.stderr.readline())
++        sender.sendto(b"second", (LOCALHOST, self.local))
++        self.echo()
++        # Only a call that ended within a second of starting delays the next:
++        # this one lasted longer.
++        self.assertLess(time.monotonic() - killed, 0.9)
++        self.assertEqual(sender.recv(65536), b"second")
++
++    def test_15b_call_that_ends_at_once_delays_the_next(self):
++        failed = os.path.join(os.path.dirname(self.shim), "failed")
++        self.write_shim(f"[ -e {failed} ] || {{ : >{failed}; exit 1; }}\nexec {SERVICE} {self.port} >&0")
++        proc = self.listen()
++        sender = self.udp_socket()
++        sent = time.monotonic()
++        sender.sendto(b"first", (LOCALHOST, self.local))
++        self.assertIn(b"ended", proc.stderr.readline())
++        sender.sendto(b"second", (LOCALHOST, self.local))
++        self.assertEqual(self.target.recvfrom(65536)[0], b"second")
++        # A call that fails at once is not retried in a tight loop.
++        self.assertGreaterEqual(time.monotonic() - sent, 1.0)
++        self.assertEqual(len(self.calls_made()), 2)
++
++    def test_15c_idle_listener_sleeps(self):
++        proc = self.listen()
++        sender = self.udp_socket()
++        sender.sendto(b"hello", (LOCALHOST, self.local))
++        self.echo()
++        self.assertEqual(sender.recv(65536), b"hello")
++        # The call stays open; without traffic nothing should wake the
++        # listener up.
++        time.sleep(0.2)
++        before, cpu = wakeups(proc.pid), cpu_seconds(proc.pid)
++        time.sleep(2.5)
++        self.assertLessEqual(wakeups(proc.pid) - before, 1)
++        self.assertLess(cpu_seconds(proc.pid) - cpu, 0.05)
++
++    def test_16_refused_call_ends_the_listener(self):
++        self.write_shim("exit 126")
++        proc = self.listen()
++        self.udp_socket().sendto(b"x", (LOCALHOST, self.local))
++        self.assertEqual(proc.wait(TIMEOUT), 1)
++        self.assertIn(b"refused", proc.stderr.read())
++
++    def test_16a_sender_that_reads_nothing_holds_up_no_other(self):
++        self.listen()
++        stuck, other = self.udp_socket(), self.udp_socket()
++        stuck.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
++        stuck.sendto(b"stuck", (LOCALHOST, self.local))
++        other.sendto(b"other", (LOCALHOST, self.local))
++        sources = dict(self.target.recvfrom(65536) for _ in range(2))
++        started = time.monotonic()
++        for i in range(30):
++            self.target.sendto(pattern(8192, i), sources[b"stuck"])
++            self.target.sendto(b"%d" % i, sources[b"other"])
++        for i in range(30):
++            self.assertEqual(other.recv(65536), b"%d" % i)
++        # About one wait of 250 ms for the stuck sender, not one per reply.
++        self.assertLess(time.monotonic() - started, 2)
++
++    def test_17_invalid_arguments(self):
++        for args in (
++            ("53",),
++            ("vm:53",),
++            ("1053:vm:",),
++            ("1053:vm:0",),
++            ("0:vm:53",),
++            ("1053:vm:65536",),
++            ("--max-senders", "0", "1053:vm:53"),
++            ("--max-senders", "4097", "1053:vm:53"),
++            ("--bind", "localhost", "1053:vm:53"),
++            ("1053:vm:53", "extra"),
++        ):
++            with self.subTest(args=args):
++                proc = self.start(*args[:-1], target=args[-1])
++                self.assertNotEqual(proc.wait(TIMEOUT), 0)
++        self.assertEqual(self.calls_made(), [])
++
++    def test_18_a_burst_of_mixed_sizes(self):
++        # Sent at once, so that the listener reads them in batches and the
++        # service sends each run of one size in one message.
++        self.listen()
++        senders = [self.udp_socket() for _ in range(2)]
++        sizes = [1400] * 30 + [0, 3, 3, 8192, 8192, 1]
++        for i, size in enumerate(sizes):
++            for n, sender in enumerate(senders):
++                sender.sendto(pattern(size, 2 * i + n), (LOCALHOST, self.local))
++        received = {}
++        for _ in range(len(sizes) * len(senders)):
++            data, source = self.target.recvfrom(65536)
++            received.setdefault(source, []).append(data)
++            self.target.sendto(data, source)
++        sent = [[pattern(size, 2 * i + n) for i, size in enumerate(sizes)] for n in range(len(senders))]
++        self.assertCountEqual(received.values(), sent)
++        for sender, datagrams in zip(senders, sent):
++            self.assertEqual([sender.recv(65536) for _ in sizes], datagrams)
++
++    def test_19_frames_have_room_for_bursts(self):
++        # The fake qrexec-client-vm reads nothing until the listener has put
++        # frames for one and a half times the default buffer size into the
++        # call, or the time is up, and reports how much it found.
++        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
++            default = probe.getsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF)
++            probe.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4 * 1024 * 1024)
++            raised = probe.getsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF)
++        if raised < 2 * default:
++            self.skipTest("the kernel allows no send buffer twice the default")
++        enough = default * 3 // 2
++        tmp = os.path.dirname(self.shim)
++        seen = os.path.join(tmp, "seen")
++        check = os.path.join(tmp, "check.py")
++        with open(check, "w", encoding="ascii") as script:
++            script.write(
++                f"""import fcntl, struct, termios, time
++queued, deadline = 0, time.monotonic() + {TIMEOUT / 2}
++while queued <= {enough} and time.monotonic() < deadline:
++    time.sleep(0.01)
++    queued = struct.unpack("i", fcntl.ioctl(0, termios.FIONREAD, bytes(4)))[0]
++print(queued)
++"""
++            )
++        self.write_shim(f"python3 {check} >{seen}\nexec {SERVICE} {self.port} >&0")
++        self.listen()
++        sender = self.udp_socket()
++        count = enough // 8192 + 6
++        for i in range(count):
++            sender.sendto(pattern(8192, i), (LOCALHOST, self.local))
++            time.sleep(0.001)
++        for i in range(count):
++            self.assertEqual(self.target.recv(65536), pattern(8192, i))
++        with open(seen, encoding="ascii") as queued:
++            self.assertGreater(int(queued.read()), enough)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/rpm_spec/core-agent.spec.in b/rpm_spec/core-agent.spec.in
+index 1782447a..c0b1eeeb 100644
+--- a/rpm_spec/core-agent.spec.in
++++ b/rpm_spec/core-agent.spec.in
+@@ -1120,6 +1120,7 @@ rm -f %{name}-%{version}
+ %dir %{python3_sitelib}/qubesagent
+ %{python3_sitelib}/qubesagent/__init__.py*
+ %{python3_sitelib}/qubesagent/firewall.py*
++%{python3_sitelib}/qubesagent/test_connect_udp.py*
+ %{python3_sitelib}/qubesagent/test_firewall.py*
+ %{python3_sitelib}/qubesagent/vmexec.py*
+ %{python3_sitelib}/qubesagent/test_vmexec.py*
+diff --git a/run-tests b/run-tests
+index f578d9b4..80f5a198 100755
+--- a/run-tests
++++ b/run-tests
+@@ -10,6 +10,7 @@ export PYTHONPATH
+ make=( make -C "${ROOTDIR}"/qubes-rpc all )
+ "${make[@]}" ||
+ { sudo dnf -y install qubes-utils-libs qubes-utils-devel && "${make[@]}"; }
++make -C "${ROOTDIR}"/qubes-rpc check-connect-udp || exit
+ 
+ [ -r version ] || ln -s "${ROOTDIR}/version" ./
+ [ -r setup.py ] || ln -s "${ROOTDIR}/setup.py" ./
+-- 
+2.43.0
+

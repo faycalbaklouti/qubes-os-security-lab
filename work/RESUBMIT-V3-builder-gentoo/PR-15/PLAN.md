@@ -54,6 +54,10 @@ Reply to DemiMarie: what changed in one sentence, then one direct question: does
 - No run with modified code counts as proof of the submitted tree.
 - Reply: one factual update, the change and why GnuPG stays, no repeated question, then the comment disclosure.
 
+## Decision after shape round 1 (Gemini 4 Neon; answers in shape/round-1/RESPONSES.md)
+
+The stage3 file name comes from the unverified stage3 list, so the gpg line passes full paths, `"${STAGE_DIR}/${STAGE_FILE}.asc" "${STAGE_DIR}/${STAGE_FILE}"`, as the tar line does. Without them a list naming the stage3 `-h` or `--help` turns the check into gpg's help output (exit 0). `pushd`/`popd` go too. One more sentence in the commit message says why. The diff is now +2/-8. Next: shape round 2 on tree `b6937a1`.
+
 ## Found while verifying (VERIFY-SUMMARY.md)
 
 In a new builderv2 Fedora executor container, gpg 2.4 creates root's home with `use-keyboxd` on the key import and then ignores `--keyring`, so the stage3 check fails for every stage3, on `main` and with the fix. The bypass therefore needs a build where the check works at all: root's GnuPG home existing before the build, or a gpg without the keyboxd default (Ubuntu's, where QubesOS/qubes-issues#11386 was reproduced). This is a separate, fail-closed, non-security bug: a tracker note, not part of this PR. The security grounds in the text state the precondition, and the tag stays `[sec:low]`.

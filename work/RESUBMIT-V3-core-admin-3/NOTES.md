@@ -20,3 +20,46 @@ GitHub snapshot taken 2026-12-16T03:03:15Z (INDEX.json), fork heads read again w
 | #1014 | fix/dispvm-sync-audiovm-guivm-tags | 2e89e6fd | see PR-1014 | 1 | none (codecov bot only) |
 
 Upstream main fb2b66d8, release4.3 d092db8b (git fetch at 03:47Z).
+
+## The four PRs that are queued
+
+All four kept or reused code written by Claude models (checked in the earlier lanes' transcripts on aws2, see each DECISION.md) and got their tests into separate commits. Shape rounds (one critic each, GPT 6.3 Astra) said ship on the final trees; prose rounds (cut-only, GPT 6.3 Astra) were clean. The PR bodies were written by prose_writer.py in a clean context; its writer gate picked Claude Fable 5.1 every time (MODEL.txt), so the text model is Claude Fable 5.1, with cuts by GPT 6.3 Astra and the disclosure sentence by Claude Opus 5.5.
+
+| PR | queue item | kind | tree | commits | diff against the base, before / after |
+|---|---|---|---|---|---|
+| #999 | RESUBMIT-V3-core-admin-3-PR-999 | pr-revision | 66e8a93b (= 31f22512) | d888a220 tests, eb0875cb fix, 645f3835 tests | +111 -14 / +111 -14 |
+| #1042 | RESUBMIT-V3-core-admin-3-PR-1042 | pr-revision | 4477a14e (= 167f7fd1) | d70f1eb0 fix, b2fcac11 tests | +153 -5 / +153 -5 |
+| #1014 | RESUBMIT-V3-core-admin-3-PR-1014 | pr-revision | 6481b6cf (= held rework cd7808ed) | 01382c70 fix, 083173d3 tests | +63 -1 / +46 -1 |
+| #997 | RESUBMIT-V3-core-admin-3-PR-997 | pr-revision | 0a3e698a (= held rework e3e4525e) | e3e4525e | +7 / +4 |
+
+No diff grew.
+
+### Duplication counts (C3.7), base / head
+
+- #999: `for rule in self.rules` in `qubes/firewall.py` 1 / 2 (the `min()` in the new helper: `load()` and `clone()` don't go through `save()`'s loop); removed-qube check 0 / 1 (disposables now get timers and are usually removed before their rule expires); `except Exception` 0 / 1 (a damaged `firewall.xml` raises five exception types, and qubesd must still start); `domain-load` handlers in `qubes/vm/mix/net.py` 1 / 2 (the existing one checks for netvm loops and returns early without a net qube). Timer armed (`call_later(`) 1 / 1, earliest expiry computed 1 / 1, `firewall-changed` fired 1 / 1.
+- #1042: QubesDB writes for a qube's rules 1 / 1 (`reload_firewall_for_vm()`, now with a drop-all mode); `if newvalue != self.netvm:` 0 / 2: one in the early-return branch for a paused qube, one after `detach_network()`, which can still raise; merging them would rewrite `on_property_pre_set_netvm()`.
+- #1014: `clone-properties` handlers 0 / 2, one per extension, each calling the function of its own extension that already sets the tag; the tag logic stays in one place per extension.
+- #997: default deny lines for `qubes.Connect*` 1 / 2, one per service, as the file has one block per service.
+
+### style-check WARNs, one sentence each
+
+- #999 commit-msg `prefix`: kept; 11 subjects in the history of `qubes/firewall.py` start with `firewall:`, 8 of them by marmarek.
+- #999 shape `size` (44 changed non-test lines): the fix needs three call sites, one helper (four of its lines are main's scheduling code moved), the callback change and the `domain-load` handler with its error path; calling `save()` from `load()` and `clone()` instead doesn't work, because a new disposable has no directory yet and every qubesd start would rewrite the files.
+- #999 shape `old-tests` (2 lines removed): both are in `test_006_auto_expire_rules`, which never ran its timer on main and compared a list with itself.
+- #1042 shape `size` (46 changed non-test lines): `block_in_netvm()` with its docstring and error path, the drop-all mode of `reload_firewall_for_vm()` with the check for a running qube that shares the address (manually set IPs, QubesOS/qubes-issues#11365), and three call sites; a version without the shared-address check would cut a running qube's rules.
+- #1014 body `lead` (the first sentence names the `guivm-<name>` tag): the security grounds must say what the attacker controls, and that is defined by the tag, the term the maintainers use.
+- #997 body `T1 framing_opener`: the condition (the service of #703 installed) is why the problem exists at all; leading with it keeps a reader from taking it for a bug in shipped Qubes OS, and the cut round kept it.
+- #1014 proof README `W11` and `S6` on two lines of the file list, whose names are the content.
+- #997 proof README `lead`: a proof page names its PR first.
+
+### CI note
+
+The first whole-suite runs of #1042 ran three containers side by side and hit the host's inotify instance limit (`EMFILE`, max_user_instances 1024 shared by every lane's processes), which made 16 to 18 storage tests fail differently in each run. They were repeated one at a time (base, fix, tests): 50 failing IDs each, identical to main's, no `EMFILE`. Only the serial runs are in the proof folder.
+
+### Kind of #1014
+
+Changed from `[bug:mid]` to `[sec:low]` on the live result of 14 Dec (DECISION.md of #1014); GPT 6.3 Astra, asked in plan round 2, chose the same. Follow-up for the orchestrator: QubesOS/qubes-issues#11371 (ours) still says `[bug:mid]`; its title and Brief summary need the same change (D4.9).
+
+### Merge order
+
+#999 and #1042 both add a test after `test_180_shutdown` in `qubes/tests/vm/mix/net.py`, so whichever is merged second needs a rebase (`git merge-tree` conflict); each merges into main fb2b66d8 cleanly on its own.

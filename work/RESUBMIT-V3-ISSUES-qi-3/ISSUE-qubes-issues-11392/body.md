@@ -18,7 +18,7 @@ An attacker controlling the GitHub repository the installer clones or a spoofed 
 
 ### Expected behavior
 
-The installer rejects `HEAD` without a maintainer signature and copies nothing to dom0.
+The installer checks the signature of `HEAD` and copies nothing to dom0 when that commit is unsigned.
 
 ### Actual behavior
 
@@ -28,7 +28,7 @@ The installer rejects `HEAD` without a maintainer signature and copies nothing t
 
 The check is `git verify-commit $(git rev-list --max-parents=0 HEAD)`: https://github.com/QubesOS/qvm-create-windows-qube/blob/3da35c5dba0de1ba081d6803a5ab701513223972/install.sh#L119
 
-QubesOS/qvm-create-windows-qube#102 fixes it by verifying `HEAD` instead. The fix rejected the same tampered copy but installed the signed upstream tip 3da35c5. The fix rejects tips without a signature from a key in `maintainers.asc`, including GitHub web UI merges.
+QubesOS/qvm-create-windows-qube#102 fixes it by verifying `HEAD` instead. The fix rejected the same tampered copy but installed the signed upstream tip 3da35c5. The fixed installer rejects tips not signed by a key in `maintainers.asc`, including GitHub web UI merges. But it reads that file from the same clone, so an attacker controlling the repository can add their own key and sign `HEAD` with it. The user still has to check the key gpg prints out of band, as the installer asks.
 
 Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4c3b8f40a74b86e591e74c98368af9da4e930ce2/proofs/QubesOS__qvm-create-windows-qube__102/README.md
 

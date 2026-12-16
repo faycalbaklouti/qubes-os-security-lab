@@ -1,0 +1,12 @@
+BLOCKING:
+- `salt/sys-wireguard/files/admin/bin/qvm-wireguard:73` | The error prints the rejected value from the WireGuard qube to dom0's stderr. The character checks just failed, so the value is unsafe to display. The existing [address validators](https://github.com/ben-grande/qusal/blob/ec65bd82b62600d336563e4462609b6831d3f84b/salt/dom0/files/bin/qvm-port-forward#L40-L62) omit rejected input. | Remove `: ${endpoint}` from the message. Keep the diagnostic and exit status.
+
+NON-BLOCKING:
+- The smallest fix for the three reported symptoms is to validate one endpoint before changing the firewall, restrict the no-DNS drop to client DNS traffic, and allow audio assignment events. | Keep those three changes. Only the rejected-value diagnostic goes beyond them.
+- `qvm-wireguard:52-56` reads the endpoint, `:57-63` splits it, and `:65-75` validates it once before both firewall rules. | Keep both address forms. I searched `salt/` for endpoint parsing, address validators and port limits. `qvm-port-forward:40-62,361-374` and `qusal.ConnectTCP:21-36` have local checks, but neither provides a reusable endpoint parser.
+- `50-sys-wireguard-var:33-36` repeats the match from `set_nft_dnat():20-27` for four distinct protocol and address-family combinations. | Keep all four. `set_nft()` already writes the rules, and `set_nft_dnat()` requires a destination. `60-sys-wireguard-nat:15-18` owns their replacement on reload. The namespace trace shows no accumulation or stale drops.
+- `salt/sys-audio/files/admin/policy/default.policy:23-26` and `salt/sys-usb/files/admin/policy/default.policy:78-81` filter the same four events for different audio qubes. | Keep both blocks. The [USB policy explicitly requires synchronization](https://github.com/ben-grande/qusal/blob/ec65bd82b62600d336563e4462609b6831d3f84b/salt/sys-usb/files/admin/policy/default.policy#L63-L65). The existing tag restriction and catch-all deny remain.
+- The parser now selects the first active endpoint, lowercases it and accepts compact assignments. No command defaults, firewall protocols or existing tests change. | Delete no tests or branches. The external fixture checks firewall arguments and the absence of accept rules on rejection, rather than merely reaching a guard. The policy parser checks syntax and rule presence, not event delivery. The revised live run remains outstanding in `DECISION.md`.
+
+CHOICE: n/a
+VERDICT: shrink

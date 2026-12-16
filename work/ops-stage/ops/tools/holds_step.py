@@ -1,14 +1,36 @@
 #!/usr/bin/env python3
-"""Once per hold verdict, resume a finished lane with its pre-judges' reasons, at most MAX_ROUNDS times per item."""
+"""Once per hold verdict, resume a finished lane with its pre-judges' reasons, at most MAX_ROUNDS times per item.
+Also starts the resumes the orchestrator granted (REQUESTS/<name>.json: lane, model, note, max_wait), each once."""
+import glob
 import json
 import os
 import subprocess
 import sys
+import time
 
 L = '/home/user/sec/ledger'
 R = '/srv/qubes-lab/runs/completion-20261212'
+REQUESTS = f'{L}/resume-requests'
 SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
 MAX_ROUNDS = 2
+GIVE_UP_AFTER = 4 * 3600
+# A resume moves the lane's STATUS aside, and the pre-judge launcher skips the items of a lane without a done STATUS, so a
+# granted resume waits until no queue item of the lane is still waiting for a pre-judge (or until its max_wait).
+UNCLAIMED = r'''
+import glob, json, os, sys
+Q, lane = sys.argv[1], sys.argv[2]
+waiting = []
+for p in sorted(glob.glob(f'{Q}/items/*.json')):
+    try:
+        if json.load(open(p)).get('lane') != lane:
+            continue
+    except ValueError:
+        continue
+    i = os.path.basename(p)[:-5]
+    if not any(os.path.exists(f'{Q}/{d}/{i}{s}') for d, s in (('prejudge', ''), ('verdicts', '.json'), ('held', '.md'), ('done', '.md'))):
+        waiting.append(i)
+print(json.dumps(waiting))
+'''
 HELD_ITEMS = r'''
 import json, os, glob, re, sys
 Q = sys.argv[1] if len(sys.argv) > 1 else '/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE'
@@ -31,18 +53,17 @@ for p in sorted(glob.glob(f'{Q}/verdicts/*.json')):
     kind = 'reauthor' if re.search(r'lanes4', reason) and re.search(r'transcript|author', reason, re.I) else 'fix'
     noted = f'{RUNS}/{lane}/holds-orchestrator-{i}.noted'
     decisions = f'{RUNS}/{lane}/ORCHESTRATOR-DECISIONS.md'
-    if kind == 'fix' and re.search(r'orchestrator', reason, re.I):
-        decided = [ln.strip() for ln in (open(decisions).read().splitlines() if os.path.exists(decisions) else []) if i in ln]
-        if decided and os.path.getmtime(decisions) >= os.path.getmtime(p):
-            reason += ' The orchestrator decided (' + decisions + '): ' + ' '.join(decided)
-        else:
-            if not (os.path.exists(noted) and os.path.getmtime(noted) >= os.path.getmtime(p)):
-                open(noted, 'w').close()
-                tag_question = bool(re.search(r'\[(bug|sec|perf|feat):(low|mid|high)\]|\btag\b|\bpriority', reason, re.I))
-                target = json.load(open(item)).get('target') or ''
-                out['orchestrator'].append([i, lane, reason, target if tag_question else ''])
-            if not re.search(r'\b[Ll]ane [A-Z][A-Za-z0-9-]+ (should|must|needs)', reason):
-                continue
+    decided = [ln.strip() for ln in (open(decisions).read().splitlines() if os.path.exists(decisions) else []) if i in ln]
+    if kind == 'fix' and re.search(r'orchestrator', reason, re.I) and not (decided and os.path.getmtime(decisions) >= os.path.getmtime(p)):
+        if not (os.path.exists(noted) and os.path.getmtime(noted) >= os.path.getmtime(p)):
+            open(noted, 'w').close()
+            tag_question = bool(re.search(r'\[(bug|sec|perf|feat):(low|mid|high)\]|\btag\b|\bpriority', reason, re.I))
+            target = json.load(open(item)).get('target') or ''
+            out['orchestrator'].append([i, lane, reason, target if tag_question else ''])
+        if not re.search(r'\b[Ll]ane [A-Z][A-Za-z0-9-]+ (should|must|needs)', reason):
+            continue
+    if decided:
+        reason += ' The orchestrator decided (' + decisions + '): ' + ' '.join(decided)
     markers = sorted(glob.glob(f'{RUNS}/{lane}/holdfix-{i}-*.requested'))
     if any(os.path.getmtime(m) >= os.path.getmtime(p) for m in markers):
         continue
@@ -96,6 +117,28 @@ def ask_priority_judge(item, target, reason):
     return (out.stdout.strip().splitlines() or [out.stderr.strip()[:200]])[-1]
 
 
+def granted_resumes(now=None):
+    now = now or time.time()
+    for path in sorted(glob.glob(f'{REQUESTS}/*.json')):
+        done, gave_up = path[:-5] + '.done', path[:-5] + '.gaveup'
+        if os.path.exists(done) or os.path.exists(gave_up):
+            continue
+        req = json.load(open(path))
+        age = now - os.path.getmtime(path)
+        check = ssh('aws', f'python3 - {R}/JUDGE-QUEUE {req["lane"]}', UNCLAIMED)
+        if check.returncode != 0 or (json.loads(check.stdout or '[]') and age < req.get('max_wait', 3600)):
+            continue
+        out = subprocess.run(['bash', f'{L}/remote_resume.sh', req['lane'], req['model'], 'high', req['note']],
+                             capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
+        last = (out.stdout.strip().splitlines() or [out.stderr.strip()[:200]])[-1]
+        if 'REMOTE-RESUMED' in last:
+            open(done, 'w').write(last + '\n')
+            print(f'HOLDS-GRANTED-RESUME {req["lane"]}: {last}', flush=True)
+        elif age >= GIVE_UP_AFTER:
+            open(gave_up, 'w').write(last + '\n')
+            print(f'HOLDS-GRANTED-GAVE-UP {req["lane"]} after {GIVE_UP_AFTER // 3600} hours: {last}', flush=True)
+
+
 def main():
     found = json.loads(ssh('aws', f'python3 - {R}/JUDGE-QUEUE {MAX_ROUNDS}', HELD_ITEMS).stdout or '{}')
     for i, lane, reason, target in found.get('orchestrator', []):
@@ -113,6 +156,7 @@ def main():
         if 'REMOTE-RESUMED' in last:
             ssh('aws', ' && '.join(f'touch {R}/{lane}/holdfix-{i}-{n}.requested' for i, _, _, n in items))
         print(f'HOLDS-RESUME {lane} items={",".join(f"{i}:{k}" for i, k, _, _ in items)}: {last}', flush=True)
+    granted_resumes()
     return 0
 
 

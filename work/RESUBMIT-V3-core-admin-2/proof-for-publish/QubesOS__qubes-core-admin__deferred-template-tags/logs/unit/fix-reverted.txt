@@ -1,0 +1,94 @@
+losetup: /tmp/tmp.Bzr9vGvYyH: failed to set up loop device: No such file or directory
+losetup: device node /dev/loop0 (7:0) is lost. You may use mknod(1) to recover it.
+running egg_info
+creating test-packages/qubes.egg-info
+writing test-packages/qubes.egg-info/PKG-INFO
+writing dependency_links to test-packages/qubes.egg-info/dependency_links.txt
+writing entry points to test-packages/qubes.egg-info/entry_points.txt
+writing top-level names to test-packages/qubes.egg-info/top_level.txt
+writing manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+reading manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+adding license file 'LICENSE'
+writing manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+============================= test session starts ==============================
+platform linux -- Python 3.13.9, pytest-8.3.4, pluggy-1.5.0
+rootdir: /work/fix-reverted
+configfile: setup.cfg
+plugins: platformdirs-4.14.10
+collected 42 items
+
+qubes/tests/vm/appvm.py ...F..                                           [ 14%]
+qubes/tests/vm/dispvm.py .......F............................            [100%]
+
+=================================== FAILURES ===================================
+_________________ TC_90_AppVM.test_003_template_change_running _________________
+
+    def test_003_template_change_running(self):
+        vm = self.get_vm()
+        self.assertEqual(vm.template, self.template)
+        self.assertEqual(vm.template, vm.active_template)
+>       defer_tpl(self=self, qube=vm, template_alt=self.template_alt)
+
+qubes/tests/vm/appvm.py:267: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+qubes/tests/vm/appvm.py:127: in defer_tpl
+    self.assertEqual(active_seen, [template_orig] * 3)
+E   AssertionError: Lists differ: [<Tem[16 chars]8a05ace10 name='test-inst-template-alt' qid=20[2206 chars]one>] != [<Tem[16 chars]8a05af110 name='test-inst-template' qid=1 allo[2196 chars]one>]
+E   
+E   First differing element 0:
+E   <Temp[15 chars]8a05ace10 name='test-inst-template-alt' qid=20[688 chars]None>
+E   <Temp[15 chars]8a05af110 name='test-inst-template' qid=1 allo[683 chars]None>
+E   
+E   Diff is 3805 characters long. Set self.maxDiff to None to see it.
+____________________ TC_00_DispVM.test_007_template_change _____________________
+
+    @mock.patch("qubes.vm.qubesvm.QubesVM.start")
+    @mock.patch("os.symlink")
+    @mock.patch("os.makedirs")
+    def test_007_template_change(
+        self,
+        _mock_makedirs,
+        _mock_symlink,
+        mock_start,
+    ):
+        mock_start.side_effect = self.mock_coro
+        self.appvm.template_for_dispvms = True
+        self.appvm_alt.template_for_dispvms = True
+        orig_getitem = self.app.domains.__getitem__
+        with mock.patch.object(
+            self.app, "domains", wraps=self.app.domains
+        ) as mock_domains:
+            mock_domains.configure_mock(
+                **{
+                    "get_new_unused_dispid": mock.Mock(return_value=42),
+                    "__getitem__.side_effect": orig_getitem,
+                }
+            )
+            dispvm = self.app.add_new_vm(
+                qubes.vm.dispvm.DispVM, name="test-dispvm", template=self.appvm
+            )
+>           qubes.tests.vm.appvm.defer_tpl(
+                self=self, qube=dispvm, template_alt=self.appvm_alt
+            )
+
+qubes/tests/vm/dispvm.py:378: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+qubes/tests/vm/appvm.py:127: in defer_tpl
+    self.assertEqual(active_seen, [template_orig] * 3)
+E   AssertionError: Lists differ: [<AppVM at 0x7c38a00b3890 name='test-vm-alt' qid=3 allowed_rebo[2370 chars]ate>] != [<AppVM at 0x7c38a00b3390 name='test-vm' qid=2 allowed_reboots_[2362 chars]ate>]
+E   
+E   First differing element 0:
+E   <AppVM at 0x7c38a00b3890 name='test-vm-alt' qid=3 allowed_rebo[745 chars]late>
+E   <AppVM at 0x7c38a00b3390 name='test-vm' qid=2 allowed_reboots_[741 chars]late>
+E   
+E   Diff is 4073 characters long. Set self.maxDiff to None to see it.
+=============================== warnings summary ===============================
+qubes/tests/vm/appvm.py::TC_90_AppVM::test_000_init
+  /work/fix-reverted/qubes/tests/__init__.py:516: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED qubes/tests/vm/appvm.py::TC_90_AppVM::test_003_template_change_running
+FAILED qubes/tests/vm/dispvm.py::TC_00_DispVM::test_007_template_change - Ass...
+=================== 2 failed, 40 passed, 1 warning in 2.74s ====================

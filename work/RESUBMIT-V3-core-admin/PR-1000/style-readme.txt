@@ -1,7 +1,7 @@
 WARN models-line: the per-step model list belongs on the proof page, not in the body
 INFO title: no --title given; title checks skipped
-INFO words: 928 visible words; human bug reports: median 144, p75 225 (information, never a gate)
-INFO S2 heavy_subject: [low] line 3: "Untrusted software in a disposable, for example a document opened t..." -> start with a short subject; move the detail after the verb or into its own sentence
+INFO words: 950 visible words; human bug reports: median 144, p75 225 (information, never a gate)
+INFO S2 heavy_subject: [low] line 3: "Untrusted software in a named disposable, for example a document op..." -> start with a short subject; move the detail after the verb or into its own sentence
 INFO S3 agentless_passive: [low] line 5: "is taken" -> name the actor as subject: `qubesd removes the rule`
 INFO S2 heavy_subject: [low] line 16: "The live test of 14 Dec ran on this tree" -> start with a short subject; move the detail after the verb or into its own sentence
 INFO S9 cleft_existential: [low] line 29: "It is a functional test, so KSM, which" -> make the focused phrase the subject: `The timer fails`

@@ -1,3 +1,8 @@
+**Resolved 16 Dec 2026 05:2x UTC:** the orchestrator granted round 4 (GRANT-ROUND-4, 03:39Z). Points 1 and 2 were applied
+and point 3 rewritten (test asserts on `answer()`'s pause), CI passed on both commits, the live run was repeated on the new
+tree (bare metal, 16 Dec), and shape round 4 on tree `87e1e5f6` came back clean (ship). Queued as
+`JUDGE-QUEUE/items/RESUBMIT-V3-core-agent-linux-703.json`. The record below is kept as it was written.
+
 # QubesOS/qubes-core-agent-linux#703: held for the orchestrator (RESUBMIT-V3, 16 Dec 2026)
 
 **Status: held. No queue item.** The council RV3CAL-703 reached its last round (3) with blocking points, so this lane stops

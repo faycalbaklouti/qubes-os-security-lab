@@ -10,7 +10,7 @@ start). Nothing was pushed, posted or mailed. Upstream main is still `573c5c05` 
 | [#712](https://github.com/QubesOS/qubes-core-agent-linux/pull/712) `[sec:high]` | rewrite: the w2b rework reused as is; one sentence of its commit message narrowed after the shape review | 1: `b073a3fa` (tree `a65edfa3`) | 4 files +740 -1 -> 1 file +27 | `./run-tests` 35 OK and CI's shellcheck line on main and on the tree; container cases on the R4.3 and R4.2 keyrings and live arms on Qubes OS 4.3.2 from lane w2b, same tree | `proof-for-publish/QubesOS__qubes-core-agent-linux__712-arch-keyring/` (to publish) | `JUDGE-QUEUE/items/RESUBMIT-V3-core-agent-linux-712.json`, pr-revision, new title = commit subject |
 | [#704](https://github.com/QubesOS/qubes-core-agent-linux/pull/704) `[sec:mid]` | rewrite | 3: `6c057e91` track the ICMP type, `c4df40b5` fix, `107e4926` tests (tree `d043d638`) | 2 files +309 -62 -> 2 files +120 -26 | per commit 35, 35, 38 OK; the three new tests fail by assertion on main and with the fix reverted; live on bare-metal Qubes OS 4.3.2, six arms (Fedora 44 RPMs and Debian 13 file, stock, patched, reverted) | `proof-for-publish/QubesOS__qubes-core-agent-linux__704-conntrack/` (new, to publish) | `JUDGE-QUEUE/items/RESUBMIT-V3-core-agent-linux-704.json`, pr-revision |
 | [#715](https://github.com/QubesOS/qubes-core-agent-linux/pull/715) `[sec:mid]` | keep: same tree; the commit only loses its tool trailer | 1: `032b7322` (tree `ed0ed97a`) | 1 file +8 -> the same | `./run-tests` 35 OK and CI's shellcheck line on main and on the commit; the live proof of 12 Dec is for this tree | `proof-for-publish/QubesOS__qubes-core-agent-linux__qubes-open-desktop-entry/` (README update, to publish) | `JUDGE-QUEUE/items/RESUBMIT-V3-core-agent-linux-715.json`, pr-revision |
-| [#703](https://github.com/QubesOS/qubes-core-agent-linux/pull/703) `[feat:mid]` | held: council stopped at round 3 (shrink, three points) | 2, not queued: `dd1751c0` feature, `3f7b3cb4` tests (tree `740a0bed`) | 17 files +2924 -6 -> 17 files +2907 -6 (5 files +22 -39 against the posted head) | commit 1: 35 OK, the crate builds; commit 2: 25 Rust unit, 4 doc and 61 Python tests OK; shellcheck clean; `run-tests` now fails when a Rust test fails (it didn't) | published proof of 12 Dec on the posted head (forwarding code unchanged); the updated README is a draft in `PR-703/proof-draft-...`, not to publish while held | none: `PR-703/HOLD.md` (what's open and what would unblock it) |
+| [#703](https://github.com/QubesOS/qubes-core-agent-linux/pull/703) `[feat:mid]` | rewrite (small): tests split into their own commit; after the hold and the orchestrator's round-4 grant, two redundant runtime lines removed and one test rewritten to assert on public behaviour | 2: `e1822e24` programs (tree `82ea2f5b`), `b2c60a4f` tests (tree `87e1e5f6`) | 17 files +2924 -6 -> 17 files +2905 -6 (5 files +30 -49 against the posted head) | commit 1: 35 OK, the crate builds; commit 2: 25 Rust unit, 4 doc and 61 Python tests OK; shellcheck clean; the rewritten test fails without the pace reset; live on bare-metal Qubes OS 4.3.2, 16 Dec, on the new tree: refused without a rule, 200/200 DNS, other port refused, WireGuard 5/5, qvm-connect-tcp ok | `proof-for-publish/QubesOS__qubes-core-agent-linux__703/` (updated, to publish; 12 Dec logs under `logs/2026-12-12/`) | `JUDGE-QUEUE/items/RESUBMIT-V3-core-agent-linux-703.json`, pr-revision, title unchanged |
 
 ## Councils
 
@@ -19,7 +19,8 @@ start). Nothing was pushed, posted or mailed. Upstream main is still `573c5c05` 
 | RV3CAL-712 | 1 | shape | `a65edfa3` | clean, ship (after RCALW2B-712 rounds 1-6 of lane w2b, shape round 6 on the same tree: clean) |
 | RV3CAL-715 | 1 | shape | `ed0ed97a` | clean, ship (RCALW2B-715 round 1 on the same tree: clean) |
 | RV3CAL-704 | 1 / 2 / 3 | plan / patch / shape | - / `38dd6f69` / `d043d638` | blocking (2, fixed) / blocking (2, fixed) / clean, ship |
-| RV3CAL-703 | 1 / 2 / 3 | shape / patch / shape | `e3fc0db6` / `21593b1e` / `740a0bed` | shrink (2, fixed) / blocking (3: 2 to the tracker, 1 is the maintainers' design question) / shrink (3, open) |
+| RV3CAL-703 | 1 / 2 / 3 / 4 | shape / patch / shape / shape (granted) | `e3fc0db6` / `21593b1e` / `740a0bed` / `87e1e5f6` | shrink (2, fixed) / blocking (3: 2 to the tracker, 1 is the maintainers' design question) / shrink (3: applied in round 4 as the orchestrator decided) / clean, ship (1 non-blocking doc point to TRACKER-NOTES item 6) |
+| RV3CAL-703-PROSE | 1 | prose (cut and reader, title included) | - | clean (12 cuts, 0 in the title); body.md is the cut text |
 | RV3CAL-712-PROSE | 1 / 2 / 3 | prose (cut and reader) | - | clean (11 cuts) / clean (10) / clean (6); body.md is the round-3 cut text |
 | RV3CAL-715-PROSE | 1 / 2 | prose (cut and reader) | - | clean (15 cuts) / clean (8); body.md is the round-2 cut text with two restorations |
 | RV3CAL-704-PROSE | 1 / 2 | prose (cut and reader) | - | clean (11 cuts) / clean (6); body.md is the round-2 cut text |
@@ -97,3 +98,23 @@ wrote the draft and MODEL.txt normally. A fix: read the event stream and stop at
 - aws3 and aws4 didn't answer ssh at 00:54 UTC; nothing ran there. No other lab host was used.
 - aws2 keeps the lane's checkout and worktrees and the CI image `localhost/rv3cal-ci-f44-rust` (Fedora 44 CI image plus CI's
   Rust packages) for the #703 follow-up.
+
+## #703 after the round-4 grant (16 Dec, 04:51-05:30 UTC)
+
+- Model: this session ran on Claude Opus 5.5 (PI_MODEL `claude-opus-5-5`); prose_writer's session for the #703 body ran on
+  Claude Fable 5.1 (MODEL.txt `claude-fable-5-1`). Steps: code edits, commit layout, CI, RPM build, live run, fact sheet,
+  disclosure sentence, proof README, item: Claude Opus 5.5. Body draft: Claude Fable 5.1. Shape round 4 and prose cut/reader:
+  GPT 6.3 Astra. First version of the code: GPT 6.2 Astra; 4-9 Dec revisions: unknown (not in our records), stated so in the
+  item and on the proof page.
+- Live run: perf2bm (bare metal, KSM off, boot_id 2b9452b8), 04:59-05:00 UTC, under `/root/e2e/LOCK` with START/END lines in
+  SWAP.log; no dom0 package changed. `rpm -V qubes-core-dom0 qubes-core-qrexec-dom0` printed `.M....... /var/run/qubes`,
+  the mode drift of a runtime directory that other lanes logged before (12 Dec); a correction line in SWAP.log says so.
+  Qubes `e2e-rv3cal703-uc`, `-us` and template `-t` removed (`qvm-ls`: 0 left), policy files removed.
+- Style checks: body 0 FAIL, 2 WARN: `lead` (the first sentence names `qvm-connect-tcp`: the feature is defined as its UDP
+  counterpart, and the council's cut chose that sentence) and one S6 semicolon (the packaging sentence pairs the offline
+  build with Arch's exception; cut text kept as returned). Commit messages 0 FAIL: the programs message keeps the wording
+  maintainers read since 9 Dec (4 WARN), the tests message 1 S6. Shape 0 FAIL: `size` (a new 2k-line program, the PR's
+  subject; maintainers already reviewed it), `prod-copy` on the two `main()` functions (each program's own error prefix
+  and exit; the service also treats a closed call as success), `prod-copy`/`same-stmt` in test setup lines (per-test
+  fixtures of three to four lines, as before). Proof README 0 FAIL, 6 WARN, all on the one `Models used:` line the proof
+  page must carry.

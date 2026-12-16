@@ -80,10 +80,11 @@ def hold(i, why):
     print(f'PROOF-HELD {i}: {why}', flush=True)
 
 
-def publish(i):
+def prepare(i):
+    """The publish of one item's proof folder, or None when it has nothing to publish or was held."""
     item = json.loads(ssh('aws', f'cat {Q}/items/{i}.json').stdout)
     if str(item.get('proof') or '').startswith('http'):
-        return
+        return None
     m = FOLDER_RE.search(str(item.get('proof')))
     if not m:
         return hold(i, 'proof names no proof-for-publish folder')
@@ -101,20 +102,55 @@ def publish(i):
     title = next((ln.lstrip('# ').strip() for ln in readme.splitlines() if ln.startswith('#')), name)
     target = str(item.get('target') or name).split(' ')[0]
     row = f'| {target} | {title.replace("|", "/")} | see README | [README.md]({name}/README.md) |'
-    p = subprocess.run(['python3', PUBLISH, '--src', folder, '--name', name, '--row', row,
-                        '--msg', f'proofs: add {name} (proof for {target})'], capture_output=True, text=True, timeout=1800)
+    return {'i': i, 'item': item, 'folder': folder, 'name': name, 'row': row, 'target': target}
+
+
+def push(batch):
+    """Publish the batch's folders in one tracker push: ({folder name: (README url, sha)}, output), urls None on failure."""
+    folders = {}
+    for b in batch:
+        folders.setdefault(b['name'], b)
+    args = [a for b in folders.values() for a in ('--src', b['folder'], '--name', b['name'], '--row', b['row'])]
+    first = batch[0]
+    msg = f'proofs: add {first["name"]} (proof for {first["target"]})' if len(folders) == 1 else f'proofs: add {len(folders)} proof folders'
+    p = subprocess.run(['python3', PUBLISH, *args, '--msg', msg], capture_output=True, text=True, timeout=1800)
     out = p.stdout + p.stderr
-    url = next((ln.split('=', 1)[1] for ln in out.splitlines() if ln.startswith('README=')), '')
-    sha = next((ln.split('=', 1)[1] for ln in out.splitlines() if ln.startswith('TRACKER_SHA=')), '')
-    if p.returncode != 0 or not url:
-        return hold(i, 'publish_and_push.py failed: ' + out.strip()[-300:].replace('\n', ' | '))
+    urls = {}
+    for line in out.splitlines():
+        m = re.fullmatch(r'README=(https://\S+/blob/([0-9a-f]{40})/proofs/([A-Za-z0-9._-]+)/README\.md)', line.strip())
+        if m:
+            urls[m.group(3)] = (m.group(1), m.group(2))
+    if p.returncode != 0 or any(name not in urls for name in folders):
+        return None, out
+    return urls, out
+
+
+def point_at(b, url, sha):
+    item = b['item']
     files = [f for f in (item.get('planned') or []) if isinstance(f, str)] + [item.get(k) for k in ('body_file', 'reply_file', 'title_file') if item.get(k)]
-    args = {'item': f'{Q}/items/{i}.json', 'url': url, 'sha': sha, 'files': files,
+    args = {'item': f'{Q}/items/{b["i"]}.json', 'url': url, 'sha': sha, 'files': files,
             'placeholders': list(PLACEHOLDERS), 'runs_dir': R}
     rw = ssh('aws', f'python3 -c {shell_quote(REWRITE)}', inp=json.dumps(args))
     if rw.returncode != 0:
-        return hold(i, 'published, but updating the item failed: ' + rw.stderr.strip()[-300:])
-    print(f'PROOF-PUBLISHED {i} {url} replaced={rw.stdout.strip()[:200]}', flush=True)
+        return hold(b['i'], 'published, but updating the item failed: ' + rw.stderr.strip()[-300:])
+    print(f'PROOF-PUBLISHED {b["i"]} {url} replaced={rw.stdout.strip()[:200]}', flush=True)
+
+
+def publish(batch):
+    """One push for the whole batch; if the gate refuses it, one push per item, so only the refused item is held."""
+    urls, out = push(batch)
+    if urls is None and len(batch) > 1:
+        print(f'PROOF-BATCH-FAIL {len(batch)} items: publishing one by one: ' + out.strip()[-300:].replace('\n', ' | '), flush=True)
+        for b in batch:
+            publish([b])
+        return
+    if urls is None:
+        return hold(batch[0]['i'], 'publish_and_push.py failed: ' + out.strip()[-300:].replace('\n', ' | '))
+    for b in batch:
+        try:
+            point_at(b, *urls[b['name']])
+        except Exception as err:
+            print(f'PROOF-FAIL {b["i"]}: {type(err).__name__}: {err}', flush=True)
 
 
 def shell_quote(s):
@@ -124,11 +160,22 @@ def shell_quote(s):
 def main():
     with open(PROOF_LOCK, 'w') as lf:
         fcntl.flock(lf, fcntl.LOCK_EX)
+        batch, sources = [], {}
         for i in json.loads(ssh('aws', 'python3 -', LIST).stdout or '[]'):
             try:
-                publish(i)
+                b = prepare(i)
             except Exception as err:
                 print(f'PROOF-FAIL {i}: {type(err).__name__}: {err}', flush=True)
+                continue
+            if not b:
+                continue
+            # Two lanes may use one folder name for different folders: each version gets its own commit, so its permalink stays.
+            if sources.setdefault(b['name'], b['folder']) != b['folder']:
+                print(f'PROOF-DEFERRED {i}: proofs/{b["name"]} is published from another folder in this pass', flush=True)
+                continue
+            batch.append(b)
+        if batch:
+            publish(batch)
 
 
 if __name__ == '__main__':

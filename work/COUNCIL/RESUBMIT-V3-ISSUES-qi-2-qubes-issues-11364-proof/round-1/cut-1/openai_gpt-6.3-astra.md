@@ -1,0 +1,1 @@
+REPLACE "Releases: `release-check.txt` shows that the file editor sources are identical on `main` and in the `v4.2.2` tag, which `release4.3` points to." WITH "`release4.3` points to the commit tagged `v4.2.2`. Its file editor sources match `main` (see `release-check.txt`)." because this states both findings directly and keeps the proof reference.

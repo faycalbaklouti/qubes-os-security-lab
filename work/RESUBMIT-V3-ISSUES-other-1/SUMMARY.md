@@ -33,3 +33,21 @@ prose_writer.py timed out twice for every item: omo doesn't exit after the write
 | prose council, 2 rounds | GPT 6.3 Astra | GPT 6.3 Astra | GPT 6.3 Astra | GPT 6.3 Astra |
 
 Earlier steps are from R/RESUBMIT-ATTRIB/attribution.json (bsd-guests from its filed body's own model line). No refusal fallback answered for any text that was written. This lane ran on Claude Opus 5.5 throughout (Fable unavailable, family.note).
+
+
+## Hold fixes, 16 Dec ~05:15Z (this session, Claude Opus 5.5)
+
+| item | hold | what changed | council | queue item |
+|---|---|---|---|---|
+| quBSD#13 | proof page model list left out GPT 6.3 Astra | `models` gains prose_council (GPT 6.3 Astra cuts are in the text), fact_sheet_plan_and_edits_after_council, hold_fix_plan_review; body and title unchanged; models_step.py must regenerate the section and repoint the link from 6a2a079 | text unchanged (prose rounds 1-2 clean) | items/RESUBMIT-V3-ISSUES-other-1-quBSD-13.json (updated) |
+| qubes-os-helper#1 | PROOF_URL placeholder; order after #2 | body written again from corrected FACTS.md (writer Claude Fable 5.1); fold links the published r3 proof (1036fbe); steps use a scratch folder; Salt claim limited to the documented sync with no highstate run; order condition on #2 tree cf56cba5 | new prose rounds 1-2 clean (GPT 6.3 Astra; title critic Gemini 4 Neon, 0 cuts); style-check 0 FAIL, 7 WARN answered in style-check.txt. Hold-fix plan council round 3 ended blocking on two points, both fixed as asked (said in the item notes for the judge) | items/RESUBMIT-V3-ISSUES-other-1-qubes-os-helper-1.json (updated) |
+| onion-grater#15 | #16 revision not yet posted | text unchanged; notes carry an order condition (apply only once #16 shows head e86e28f and the new HS_DESC title), `depends_on` set; models gains the same three keys | text unchanged (prose rounds 1-2 clean) | items/RESUBMIT-V3-ISSUES-other-1-onion-grater-15.json (updated) |
+
+Plan and its council: HOLDFIX-PLAN.md, COUNCIL/RESUBMIT-V3-ISSUES-other-1-holdfix/round-1..3 with RESPONSES.md. New helper text: COUNCIL/RESUBMIT-V3-ISSUES-other-1-qubes-os-helper-1-v2/round-1..2. The previous helper body is kept as ISSUE-qubes-os-helper-1/body.v1-20261216T0325Z.md.
+
+Model record for this session: plan, FACTS.md corrections, edits after the council and the item updates, Claude Opus 5.5 (PI_MODEL, no refusal fallback answered). Helper body, Claude Fable 5.1 (prose_writer.py MODEL.txt). Critics: GPT 6.3 Astra (plan and prose), Gemini 4 Neon (title critic only, cut nothing).
+
+Follow-ups for the orchestrator:
+- qubes-bsd-guests#1 was already posted (done/). Its proof page model list names GPT 6.3 Astra among the reviewers, but not as the author of the prose cuts in the posted text. Add a prose_council row to that page; the issue text doesn't change.
+- onion-grater#15: its model list is in proofs/Whonix__onion-grater__16/README.md, while the body links the qubes-whonix/README.md run page in the same folder, which has no list of its own.
+- heads#2280 stays stopped (ISSUE-heads-2280/STOPPED.md).

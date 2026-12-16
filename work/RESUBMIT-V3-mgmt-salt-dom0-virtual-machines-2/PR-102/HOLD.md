@@ -1,5 +1,7 @@
 # QubesOS/qubes-mgmt-salt-dom0-virtual-machines#102: held for the orchestrator (RESUBMIT-V3, 16 Dec 2026)
 
+**Resolved 16 Dec 2026, 05:00Z:** the orchestrator granted round 4. It came back clean (GPT 6.3 Astra, cuts and reader; `round-4/RESPONSES.md`), and the item is queued as `JUDGE-QUEUE/items/RESUBMIT-V3-mgmt-salt-dom0-virtual-machines-2-PR-102.json`. The commit-message decision below is still open for the orchestrator. The rest of this note is the record of the hold.
+
 **Status: held, no queue item.** Council round 3, the cut-only prose round, ended blocking with one reader gap. Round 3 is the last round, so this lane stops here, as the brief and `council.py` require. Nothing was pushed or posted.
 
 ## Where it stands

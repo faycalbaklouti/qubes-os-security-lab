@@ -5,18 +5,18 @@ skills loaded: qubes-description-quality, clear-human-communication, qubes-submi
 
 | issue | written or skipped and why | council result | queue item |
 |---|---|---|---|
-| [QubesOS/qubes-issues#11321](https://github.com/QubesOS/qubes-issues/issues/11321) | written; new title without the component prefix | clean in round 2 (COUNCIL/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11321/round-1..2) | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11321.json |
+| [QubesOS/qubes-issues#11321](https://github.com/QubesOS/qubes-issues/issues/11321) | written; new title without the component prefix; held for the title, now fixed | title and body clean in round 3 (COUNCIL/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11321/round-1..3) | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11321.json |
 | [QubesOS/qubes-issues#11363](https://github.com/QubesOS/qubes-issues/issues/11363) | **skipped, writer declined**: prose_writer.py on Claude Opus 5.5 was refused four times by the provider's cyber-content safeguard ("Cyber safeguards flagged this message", sessions at 01:47, 02:08, 02:38 and 02:47 UTC). The fourth try used a fact sheet without the memory-handling detail. No Fable route was available, and no other family may write submitted prose. | not run (no body) | none. Needs a Claude Fable writer when the gate has one; FACTS.md is ready |
-| [QubesOS/qubes-issues#11364](https://github.com/QubesOS/qubes-issues/issues/11364) | written; title kept; the Expected sentence that Atrate quoted is kept word for word | clean in round 3 (COUNCIL/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11364/round-1..3) | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11364.json |
-| [QubesOS/qubes-issues#11366](https://github.com/QubesOS/qubes-issues/issues/11366) | written; new title without the component prefix | clean in round 1 (COUNCIL/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11366/round-1) | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11366.json |
+| [QubesOS/qubes-issues#11364](https://github.com/QubesOS/qubes-issues/issues/11364) | written; title kept; the Expected sentence that Atrate quoted is kept word for word; held for the v4.2.2 claim, now shown on the proof page | body clean in round 3 (COUNCIL/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11364/round-1..3); the README line clean in COUNCIL/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11364-proof/round-1 | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11364.json |
+| [QubesOS/qubes-issues#11366](https://github.com/QubesOS/qubes-issues/issues/11366) | written; new title without the component prefix; held for the title, now fixed | title and body clean in round 2 (COUNCIL/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11366/round-1..2) | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11366.json |
 | [QubesOS/qubes-issues#11368](https://github.com/QubesOS/qubes-issues/issues/11368) | written; title kept | clean in round 2 (COUNCIL/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11368/round-1..2) | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11368.json |
 
 Plan: work/PLAN.md (option B, regenerate from a fact list and point to the open PR). The plan council ran as RESUBMIT-V3-ISSUES-qi-2-plan, rounds 1-2, with every point answered in RESPONSES.md.
 
 ## Titles
 
-- #11321: "Tightened firewall rules don't cut a qube's open port-range or ICMP connections [sec:mid]" (was "qubesagent/firewall.py: runtime firewall tightening compares port ranges as strings and skips portless conntrack flows [sec:mid]")
-- #11366: "split-gpg2 lets a client qube sign with the signing subkey without the signing prompt [sec:mid]" (was "split-gpg2: missing OpenPGP key-usage check allows signing with RSA [S] subkey via PKDECRYPT [sec:mid]")
+- #11321: "Existing connections survive a new firewall rule blocking a port range or ICMP [sec:mid]" (was "qubesagent/firewall.py: runtime firewall tightening compares port ranges as strings and skips portless conntrack flows [sec:mid]")
+- #11366: "split-gpg2 lets a client qube sign with an RSA subkey by requesting decryption [sec:mid]" (was "split-gpg2: missing OpenPGP key-usage check allows signing with RSA [S] subkey via PKDECRYPT [sec:mid]")
 - #11364 and #11368: unchanged. The kinds stay sec:mid, as confirmed by SEC-KIND-XFAM and PRIORITY-REJUDGE-20261215.
 
 ## Style check: 0 failures on all four; one sentence per WARN
@@ -46,5 +46,30 @@ Plan: work/PLAN.md (option B, regenerate from a fact list and point to the open 
 | plan critique | GPT 6.3 Astra | GPT 6.3 Astra | GPT 6.3 Astra | GPT 6.3 Astra |
 
 For #11364 round 2, an interrupted first attempt (where Gemini 4 Neon also answered) was set aside unused on aws2 as /srv/lanes/council/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11364/round-2.interrupted-20261216T0228. Round 2 then ran with FACTS.md passed as a second artifact by mistake, which caused its only block. Round 3 judged body.md alone and is clean.
+
+Lab VMs, builds and campaigns: none started. Nothing was posted.
+
+## Hold fixes (16 Dec, after the pre-judge holds of 03:56Z)
+
+skills loaded: qubes-description-quality clear-human-communication qubes-submission-council (resume, session on claude-opus-5-5) 2026-12-16T04:50Z
+
+Plan: PLAN-holdfix.md, plan council round 3 (the last plan round). It blocked with 3 points, all answered in COUNCIL/RESUBMIT-V3-ISSUES-qi-2-plan/round-3/RESPONSES.md. As a result, both titles were revised before their rounds, the README line got its own round, and the reasoning about v4.2.2 was corrected (the body names the Windows agent tag, not the R4.2 release).
+
+- #11321: title.txt and body.md went through round 3 together and came back clean. Final title "Existing connections survive a new firewall rule blocking a port range or ICMP [sec:mid]". The body is the cut text plus the two "Reproduced on bare-metal..." sentences, restored word for word from round 2 because the cut removed what was shown. Style check: 0 failures; the same W11 on the release line, answered above.
+- #11366: title.txt and body.md went through round 2 together and came back clean. Final title "split-gpg2 lets a client qube sign with an RSA subkey by requesting decryption [sec:mid]". The body is the cut text plus the lead sentence and the "Reproduced on..." sentence, restored word for word from round 1, because style-check failed the cut text on the security grounds. Style check: 0 failures; S11 and W11 as answered above.
+- #11364: ran the release check on the lab host's clone. release4.3 is the v4.2.2 commit f79d290a. src/qubes-rpc-services/vm-file-editor/ shows no diff between v4.2.2 and main 02d51a15, and vm-file-editor.c is the same blob at both. proof-for-publish/QubesOS__qubes-core-agent-windows__21/ holds release-check.txt and the README with one added line, which is the clean cut text of item RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11364-proof round 1. The body's link is now PROOF_URL, and no other part of the body changed. The README line adds no warning. The README's 16 existing FAILs (lab qube names, the model table) are on the published page and are unchanged.
+- Items rewritten in place at 04:59Z, with new council_record entries and the model keys title_round, holdfix_plan_and_restorations and proof_addition.
+
+Model record for the hold fixes: plan, restorations, release check, README line and items by Claude Opus 5.5 (this lane). Plan critique and the cut-only rounds with reader tests by GPT 6.3 Astra. No refusal fallback answered.
+
+Final table:
+
+| issue | written or skipped and why | council result | queue item |
+|---|---|---|---|
+| QubesOS/qubes-issues#11321 | written; hold answered (title in a round) | clean, round 3 (title and body) | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11321.json |
+| QubesOS/qubes-issues#11363 | skipped: the writer declined it four times (provider safeguard); no Fable route | not run | none |
+| QubesOS/qubes-issues#11364 | written; hold answered (v4.2.2 check on the proof page, link set to PROOF_URL) | body clean, round 3; README line clean, round 1 | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11364.json |
+| QubesOS/qubes-issues#11366 | written; hold answered (title in a round) | clean, round 2 (title and body) | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11366.json |
+| QubesOS/qubes-issues#11368 | written; judged "post" at 04:00Z, unchanged | clean, round 2 | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11368.json |
 
 Lab VMs, builds and campaigns: none started. Nothing was posted.

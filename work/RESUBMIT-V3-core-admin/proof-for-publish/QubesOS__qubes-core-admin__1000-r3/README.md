@@ -1,6 +1,6 @@
 # QubesOS/qubes-core-admin#1000: a disposable keeps the firewall rules of its disposable template after a qubesd restart
 
-Untrusted software in a disposable, for example a document opened there, controls only that disposable. The net qube should still enforce the firewall rules the user set on the disposable template. With the signed package, the disposable loses those rules at the next qubesd restart and gets the default rule, which accepts everything. A named disposable goes through a qubesd restart at every reboot and at every update of `qubes-core-dom0`. I showed this on Qubes OS 4.3.2. The change in QubesOS/qubes-core-admin#1000 keeps the rules. For QubesOS/qubes-issues#11318.
+Untrusted software in a named disposable, for example a document opened there, controls only that disposable. The net qube should still enforce the firewall rules the user set on the disposable template. With the signed package, the named disposable loses those rules at the next qubesd restart and gets the default rule, which accepts everything. A named disposable goes through a qubesd restart at every reboot and at every update of `qubes-core-dom0`. I showed this on Qubes OS 4.3.2. The change in QubesOS/qubes-core-admin#1000 keeps the rules. For QubesOS/qubes-issues#11318.
 
 **Result: the bug reproduces on Qubes OS 4.3.2, the change fixes it, and it comes back when the change is taken out.** A disposable template had the single firewall rule `drop`. With the signed package, its disposables had no `firewall.xml`, and after a qubesd restart they listed `accept`. The named one then started with `accept` in its firewall qube, and its pings got out. With the change, they kept `drop`.
 
@@ -70,6 +70,6 @@ The new test fails on the base with only the test added. It passes on commit 2 a
 - `ci.md` and `failed-ids-base.txt`: the CI commands on the base and on each commit.
 - `arms.txt`: the three arms of the new test.
 
-Models used: finding by a model the records don't name, the replaced first commit by a model the records don't name, patch by Claude Fable 5.2, split into two commits and the tests commit message by Claude Opus 5.5, live test by Claude Opus 5.5 and Claude Fable 5.2, unit arms and CI by Claude Fable 5.2 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Opus 5.5, cut-only text review and reader test by GPT 6.3 Astra.
+Models used: finding by a model the records don't name, the replaced first commit by a model the records don't name, patch by Claude Fable 5.2, split into two commits and the tests commit message by Claude Opus 5.5, live test by Claude Opus 5.5 and Claude Fable 5.2, unit arms and CI by Claude Fable 5.2 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, kind and priority by a judge on Claude Opus 5.5, the PR text by Claude Fable 5.1, this page by Claude Opus 5.5, cut-only text review and reader test by GPT 6.3 Astra.
 
 Written with AI assistance: AI models found the bug, wrote the patch and this page and ran the tests, with no check by hand.

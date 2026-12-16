@@ -83,6 +83,46 @@ def test_a_recorded_orchestrator_decision_sends_the_hold_back_to_its_lane(queue,
     assert (i, kind, n) == ('E', 'fix', 1) and 'tag [sec:mid]' in reason
 
 
+def test_a_recorded_decision_travels_with_every_later_hold_of_its_item(queue, tmp_path):
+    add, run = queue
+    add('G', reason='Lane L1 should get a cross-family confirmation.')
+    (tmp_path / 'L1' / 'ORCHESTRATOR-DECISIONS.md').write_text('- G: the sweep by GPT confirmed it.\n- H: unrelated.\n')
+    [[i, kind, reason, n]] = run()['lanes']['L1']
+    assert (i, kind) == ('G', 'fix') and 'the sweep by GPT confirmed it' in reason and 'unrelated' not in reason
+
+
+def test_only_the_lanes_items_that_no_judge_has_yet_are_waiting(queue, tmp_path):
+    q = tmp_path / 'JUDGE-QUEUE'
+    (q / 'prejudge').mkdir()
+    for i, lane in (('a', 'L1'), ('b', 'L1'), ('c', 'L1'), ('d', 'L1'), ('e', 'L2')):
+        (q / 'items' / f'{i}.json').write_text(json.dumps({'id': i, 'lane': lane}))
+    (q / 'prejudge' / 'a').mkdir()
+    (q / 'verdicts' / 'b.json').write_text('{}')
+    (q / 'held' / 'c.md').write_text('')
+    out = subprocess.run([sys.executable, '-', str(q), 'L1'], input=hs.UNCLAIMED, capture_output=True, text=True, check=True)
+    assert json.loads(out.stdout) == ['d']
+
+
+def test_a_granted_resume_waits_for_the_judges_then_starts_once(tmp_path, monkeypatch):
+    requests = tmp_path / 'resume-requests'
+    requests.mkdir()
+    (requests / 'r1.json').write_text(json.dumps({'lane': 'L1', 'model': 'm', 'note': 'n.md', 'max_wait': 3600}))
+    waiting, resumes = [['L1-a']], []
+    monkeypatch.setattr(hs, 'REQUESTS', str(requests))
+    monkeypatch.setattr(hs, 'ssh', lambda host, cmd, inp=None: subprocess.CompletedProcess(cmd, 0, json.dumps(waiting[0]), ''))
+
+    def resume(args, **kwargs):
+        resumes.append(args[2])
+        return subprocess.CompletedProcess(args, 0, 'REMOTE-RESUMED L1 (aws2: m high)\n', '')
+    monkeypatch.setattr(hs.subprocess, 'run', resume)
+    start = os.path.getmtime(requests / 'r1.json')
+    hs.granted_resumes(start + 60)
+    assert resumes == []
+    hs.granted_resumes(start + 3600)
+    hs.granted_resumes(start + 3700)
+    assert resumes == ['L1'] and (requests / 'r1.done').exists()
+
+
 def test_the_note_carries_each_kind_with_its_reasons():
     note = hs.note_for('L1', [['A1', 'reauthor', LANES4, 1], ['A2', 'fix', TITLE, 2]])
     assert 'A1 (automatic round 1)' in note and 'A2 (automatic round 2)' in note

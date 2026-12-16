@@ -1,0 +1,57 @@
+From e63e968efefba722a2a17768d717acbd7558268a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 04:38:47 +0000
+Subject: [PATCH] firewall: match IPv6 protocol with meta l4proto
+
+"ip6 nexthdr" compares only the Next Header field of the fixed IPv6
+header. When a packet carries an extension header, such as Destination
+Options, that field holds the type of the extension header. A rule with
+proto= then doesn't match the packet: "drop proto=udp" lets it through
+to a later accept, and "accept proto=udp dstports=N" drops it.
+
+"meta l4proto" matches the transport protocol after the extension
+headers, as qubes-ipv6.nft already does.
+---
+ qubesagent/firewall.py      | 2 +-
+ qubesagent/test_firewall.py | 8 ++++----
+ 2 files changed, 5 insertions(+), 5 deletions(-)
+
+diff --git a/qubesagent/firewall.py b/qubesagent/firewall.py
+index b7b8c013..7b162a9a 100755
+--- a/qubesagent/firewall.py
++++ b/qubesagent/firewall.py
+@@ -546,7 +546,7 @@ class NftablesWorker(FirewallWorker):
+                 elif family == 6:
+                     proto = 'icmpv6' if rule['proto'] == 'icmp' \
+                         else rule['proto']
+-                    nft_rule += ' ip6 nexthdr {}'.format(proto)
++                    nft_rule += ' meta l4proto {}'.format(proto)
+ 
+             if 'dst4' in rule:
+                 nft_rule += ' ip daddr {}'.format(rule['dst4'])
+diff --git a/qubesagent/test_firewall.py b/qubesagent/test_firewall.py
+index 2afafa55..0d9ab304 100644
+--- a/qubesagent/test_firewall.py
++++ b/qubesagent/test_firewall.py
+@@ -277,14 +277,14 @@ class TestNftablesWorker(TestCase, WorkerCommon):
+             'flush chain ip6 qubes-firewall chain\n'
+             'table ip6 qubes-firewall {\n'
+             '  chain chain {\n'
+-            '    ip6 nexthdr tcp ip6 daddr a::b/128 tcp dport 80 accept\n'
+-            '    ip6 nexthdr tcp ip6 daddr { 2001:67c:2e8:25::c100:b33/128 } '
++            '    meta l4proto tcp ip6 daddr a::b/128 tcp dport 80 accept\n'
++            '    meta l4proto tcp ip6 daddr { 2001:67c:2e8:25::c100:b33/128 } '
+             'accept\n'
+             '    ip6 daddr @dns-addr tcp dport 53 accept\n'
+             '    ip6 daddr @dns-addr udp dport 53 accept\n'
+-            '    ip6 nexthdr udp ip6 daddr @dns-addr '
++            '    meta l4proto udp ip6 daddr @dns-addr '
+             'udp dport 53 reject with icmpv6 type admin-prohibited\n'
+-            '    ip6 nexthdr icmpv6 icmpv6 type 128 reject with icmpv6 type '
++            '    meta l4proto icmpv6 icmpv6 type 128 reject with icmpv6 type '
+             'admin-prohibited\n'
+             '    reject with icmpv6 type admin-prohibited\n'
+             '  }\n'
+-- 
+2.43.0
+

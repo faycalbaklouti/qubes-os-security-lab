@@ -1,0 +1,17 @@
+mount-dirs: do not reload systemd configuration
+
+The reload came with 91d312a ("custom-persist: disable /home and
+/usr/local mounts"), when disable_persistent_home() and
+disable_persistent_usrlocal() wrote runtime drop-ins that systemd reads
+only on a reload. Since 0a8274b they only create flag files, which
+ConditionPathExists= in home.mount and usr-local.mount checks when these
+units start, after qubes-mount-dirs.service.
+
+So the reload only makes PID 1 re-run all generators and reload all
+units at every qube boot, while local-fs.target waits for this service.
+Its one side effect: it ran after /rw was mounted, so it also loaded
+units that a template links into /rw. Nothing in this repository
+creates such links.
+
+Keep "exit 0": without systemd, the command before it returns 1, and
+vm-init.d/qubes-core-early checks the exit status of the script.

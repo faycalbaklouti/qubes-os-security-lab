@@ -1,0 +1,12 @@
+# Responses, council RESUBMIT-V3-core-admin-PR-1000-prose round 2 (prose, cut-only)
+
+Written by Claude Opus 5.5, 2026-12-16. Why a second round: after round 1, the skeptical priority judge decided `[sec:mid]` for QubesOS/qubes-issues#11318 and this PR (PRIORITY-11318/VERDICT.md; ORCHESTRATOR-DECISIONS.md in the lane dir). The verdict also requires that titles and leads say "named disposables", because only named disposables were shown to lose the rules in the firewall qube. The round-1 text opened with "Untrusted software in a disposable". So the fact sheet was corrected (the tag; "named disposable" in the attacker, the boundary, the precondition and the first sentence; no claim about other disposables), and `prose_writer.py` wrote the text again (Claude Fable 5.1, MODEL.txt `claude-fable-5-1`). The queued item was taken out of `items/` while this ran, unclaimed.
+
+Result: clean. Cut by GPT 6.3 Astra (7 cuts applied, 0 not found); fresh reader GPT 6.3 Astra restated what goes wrong and what the change does.
+
+What the author did with the cut text, as the round's next step says:
+- Took `cut-body-round2.md` as the text. No cut removed a required fact: the first sentence still says "named disposable", and the security grounds (attacker, what it controls, boundary, precondition, what was shown) stay in the first paragraph. The limit (disposables created before the fix keep no `firewall.xml`) stays. "not real hardware" left the first testing sentence but stays in the last one. The cut dropped the literal `systemctl restart qubesd` from the lead; the decisive-lines fold still quotes it.
+- Of the three sentences the reader would skip (answer 6), two stay because they are the "what was shown" part of the security grounds: the setup with a single `drop` rule, and what the named disposable listed, what QubesDB had and how many pings got out. "With this change: `drop`, `action=drop`, 0 of 3." was deleted: it is the after-result, which the Testing fold gives (3, 0 and 3 replies in the three runs).
+- Added the disclosure sentence last, after `Fixes QubesOS/qubes-issues#11318`.
+
+`style-check --kind pr-body --title "Save firewall rules cloned from the disposable template [sec:mid]"` on the result (`PR-1000/style-body.txt`): 0 failures, 2 warnings, both in cut text this round may only take: W12 on "clones the template's rules" (one possessive, naming whose rules are cloned) and S6 on the semicolon of the limit sentence.

@@ -1,85 +1,92 @@
 # FACTS: QubesOS/qubes-notification-proxy#24, revision of 16 Dec 2026
 
 Kind: [bug:low] (no security claim). Title: "Return an error instead of exiting on UnknownError [bug:low]".
-Reader: the package maintainer (Marek); keep it short, like the repository's own PR bodies (median 29 visible words, p90 65;
-single-commit PRs reuse the commit message).
+Reader: the package maintainer (Marek). Keep the visible text short, like the repository's own PR bodies (plain paragraphs, an
+issue line; PR #22). The structure below was decided in the plan council (PLAN.md) and is required.
 
-## Symptom
+## Symptom (visible text, first)
 
-- `notification-proxy-client` (the `qubes-notification-agent` service in a qube) reaches `todo!()` when the notification server
-  answers a call with `ReplyMessage::UnknownError`. The agent panics ("not yet implemented") and exits.
-- The call that triggered it gets `org.freedesktop.DBus.Error.NoReply: Remote peer disconnected`. Every other notification still
-  waiting for an answer is lost. A notification sent right after (0.5 s) fails with `NameHasNoOwner ... unit is invalid` and is
-  not shown. systemd restarts the agent (NRestarts 0 -> 1), and later notifications work again.
+- The notification agent in a qube exits when the server returns an unknown error. One trigger is the category hint
+  `x-gnome.music` (the `x-vendor.` form of the Desktop Notifications Specification): the server's category check accepts only
+  `[a-z.]`, so it rejects it, and the server reports that, like any `zbus` error that is not a D-Bus method error, as
+  `ReplyMessage::UnknownError`.
+- The client's arm for that reply was `todo!()`, so the agent panics ("not yet implemented"). The caller gets `NoReply`. Other
+  pending calls can lose their replies (inferred from the exit, not tested). New notifications can fail until systemd restarts
+  the agent: in the test, one sent 0.5 s later failed with `NameHasNoOwner` and was not shown.
+- Reported as QubesOS/qubes-issues#11355. Qubes OS 4.3 ships agent 1.1.2, which has the same `todo!()`.
 
-## Who is affected, when
+## The change (visible text, second)
 
-- Any qube whose applications send a notification that the server can't pass on. One trigger: a vendor category hint such as
-  `x-gnome.music` (the `x-vendor.` form of the Desktop Notifications Specification). The server's category check accepts only
-  `[a-z.]`, so it rejects it with `zbus::Error::MissingParameter("Invalid category")`, which the server sends back as
-  `UnknownError`. The server also sends `UnknownError` for other `zbus` errors that are not D-Bus method errors.
-- Reported as QubesOS/qubes-issues#11355 (opened by us). Qubes OS 4.3 ships agent 1.1.2, which has the same `todo!()`.
+- Return a D-Bus error to the caller and keep the agent running: the `UnknownError` arm in `client_server()`
+  (`src/bin/notification-proxy-client.rs`) takes the waiting call for that sequence number out of the map and answers it with
+  an error, as the `Id` and `DBusError` arms do for their replies.
+- The server gives no reason, so the agent returns a generic D-Bus error: `org.freedesktop.DBus.Error.Failed: failed`, through
+  the existing conversion in `Server::notify()`. The server's log has the reason.
+- Whether vendor categories should be accepted is a separate question; this PR only stops the crash. One file, 8 lines added,
+  1 removed.
 
-## Cause
+## Testing and verification (bold spoiler: three to five sentences, the proof link, two screenshots)
 
-`client_server()` in `src/bin/notification-proxy-client.rs` handles each `ReplyMessage`; the `UnknownError` arm was `todo!()`.
+- Bare-metal Qubes OS 4.3.2, KSM off in dom0, dom0 kept its stock `qubes-notification-daemon-1.1.2-1.fc41`. The commit was
+  cherry-picked onto `v1.1.2-r4.3` (what 4.3 ships), built as the fc44 RPM and installed in a throwaway fedora-44-xfce qube.
+  Three agents in turn: stock 1.1.2, with this change, and rebuilt without it (reverted, same result as stock).
+- Each arm: Notify with category `x-gnome.music`, a plain Notify 0.5 s later, a plain Notify a few seconds later.
+- Before: NoReply, panic, restart, and the 0.5 s call fails and is not shown. After: `Failed: failed`, same PID, no restart, and
+  both later calls are shown.
+- Source check of `main` (1.2.0, `b8c3dd971f21`) and the commit: the real client under `dbus-run-session` with a stand-in server
+  that answers `UnknownError`. `main` panics and exits; with the commit the call gets `Failed: failed` and the next call
+  returns an ID.
+- Not tested: 1.2.0 as an installed package; several notifications pending at once; notification actions and replies.
+- Proof page (full logs, all six screenshots, the source check, build record): PROOF_URL
+- Screenshots to embed in the spoiler (full dom0 screen 2 s after the 0.5 s call; captions as given):
+  - Stock 1.1.2: no "test 2" pop-up.
+    `![Stock 1.1.2: no pop-up for the second notification](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/2bbaf7abf506be5cb5f281c78c035cf53bf22b2d/proofs/QubesOS__qubes-notification-proxy__24/revision-2026-12-16/screenshots/stock-fullscreen.png)`
+  - With this change: the "test 2 (patched)" pop-up is shown.
+    `![With this change: the second notification is shown](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/2bbaf7abf506be5cb5f281c78c035cf53bf22b2d/proofs/QubesOS__qubes-notification-proxy__24/revision-2026-12-16/screenshots/patched-fullscreen.png)`
 
-## The change
+## Decisive lines (four plain folds below the spoiler, verbatim, nothing else)
 
-The `UnknownError` arm now does what the `DBusError` arm does: it takes the waiting call for that sequence number out of the
-map and answers it with an error. It sends no name or message, so `Server::notify()` turns it into
-`org.freedesktop.DBus.Error.Failed` with the message `failed`, as for any error without a message. Only that call fails; the
-agent keeps running and other pending calls are unaffected. 8 lines added, 1 removed, one file.
+Commands, in the qube (`$N` is `gdbus call --session --dest org.freedesktop.Notifications --object-path
+/org/freedesktop/Notifications --method org.freedesktop.Notifications.Notify`; agent state is
+`systemctl --user show -p MainPID,NRestarts --value qubes-notification-agent`):
 
-## Why this design
+```
+$N e2e 0 '' 'test 1' 'category x-gnome.music' '[]' "{'category': <'x-gnome.music'>}" 8000
+$N e2e 0 '' 'test 2' 'plain notification right after' '[]' '{}' 8000      # 0.5 s later
+$N e2e 0 '' 'test 3' 'normal notification' '[]' '{}' 8000                 # a few seconds later
+```
 
-- The reply loop owns the map of pending calls, and the arm next to it already answers a call with an error; no new helper.
-- `UnknownError` carries only the sequence number, so the client doesn't know why the server failed; it doesn't make up a reason.
-- Whether vendor categories should be accepted is a separate question; this PR only stops the crash.
+Fold 1, stock 1.1.2 (before):
 
-## Verification
+```
+[stock] agent before the test: active 675 0
+Error: GDBus.Error:org.freedesktop.DBus.Error.NoReply: Remote peer disconnected
+thread 'main' (683) panicked at src/bin/notification-proxy-client.rs:356:63:
+not yet implemented
+Error: GDBus.Error:org.freedesktop.DBus.Error.NameHasNoOwner: Could not activate remote peer 'org.freedesktop.Notifications': activation request failed: unit is invalid
+[stock] agent after: active 943 1
+```
 
-- Where: bare-metal Qubes OS 4.3.2 test machine (Xen 4.19.6, KSM off in dom0), 16 Dec 2026. dom0 kept its stock
-  `qubes-notification-daemon-1.1.2-1.fc41`. The commit was cherry-picked onto `v1.1.2-r4.3` (what 4.3 ships), built as the fc44
-  RPM, and installed in a throwaway clone of the fedora-44-xfce template. Three agents in turn in one qube: the official agent
-  (stock), the agent with this commit (patched), and the agent rebuilt from `v1.1.2-r4.3` without it (reverted).
-- In each, three `gdbus` Notify calls: one with category `x-gnome.music`, a plain one 0.5 s later, a plain one a few seconds later.
-- Results (from the run log, 16 Dec 02:59-03:01 UTC):
+Fold 2, with this change (after):
 
-  | | stock agent 1.1.2 | with this change | reverted |
-  |---|---|---|---|
-  | 1st call (category rejected) | `NoReply: Remote peer disconnected`; agent panics, restarted | `org.freedesktop.DBus.Error.Failed: failed`; same PID, no restart | as stock |
-  | 2nd call, 0.5 s later | `NameHasNoOwner ... unit is invalid`; not shown | returns ID 2; shown in dom0 | as stock |
-  | 3rd call | shown | shown | shown |
+```
+[patched] agent before the test: active 640 0
+Error: GDBus.Error:org.freedesktop.DBus.Error.Failed: failed
+(uint32 2,)
+[patched] agent after: active 640 0
+```
 
-- Decisive verbatim lines, patched arm:
+Fold 3, normal use (third call, a few seconds later): stock `(uint32 2,)`, with this change `(uint32 3,)`, reverted
+`(uint32 2,)`; shown in dom0 in every arm.
 
-  ```
-  Error: GDBus.Error:org.freedesktop.DBus.Error.Failed: failed
-  (uint32 2,)
-  [patched] agent after: active 640 0
-  ```
+Fold 4, the repository's tests (`cargo test` in a fedora:41 container, qubes-utils-devel 4.3.17), on `main` and on the commit:
 
-  Stock arm:
+```
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+```
 
-  ```
-  Error: GDBus.Error:org.freedesktop.DBus.Error.NoReply: Remote peer disconnected
-  thread 'main' (683) panicked at src/bin/notification-proxy-client.rs:356:63:
-  not yet implemented
-  Error: GDBus.Error:org.freedesktop.DBus.Error.NameHasNoOwner: Could not activate remote peer 'org.freedesktop.Notifications': activation request failed: unit is invalid
-  ```
+They cover the library (serialization and validation), not the client's reply loop.
 
-- Full-screen dom0 screenshots on the proof page show the second notification only with this change.
-- `cargo test`: 8 passed on `main` and on the commit (fedora:41 container with qubes-utils-devel 4.3.17);
-  `RUSTFLAGS="-D warnings" cargo build --release` passes on both.
-- Not tested: the `main` head (1.2.0) as a package, because 4.3 ships 1.1.2 and the commit applies to it unchanged; notification
-  actions and replies.
-- Proof page (full log, screenshots, build record): PROOF_URL
+## End of the body
 
-## Limits
-
-The caller sees the generic message `failed`; the server's log says what went wrong.
-
-## References
-
-Fixes QubesOS/qubes-issues#11355
+`Fixes QubesOS/qubes-issues#11355`, then the disclosure sentence, which the lane adds (not the writer).

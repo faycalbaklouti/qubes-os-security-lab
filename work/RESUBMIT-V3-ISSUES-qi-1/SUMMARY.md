@@ -5,16 +5,34 @@ Rework of our open issues QubesOS/qubes-issues#11318, #11319, #11325, #11350 and
 | issue | written or skipped and why | council result | queue item |
 |---|---|---|---|
 | [#11318](https://github.com/QubesOS/qubes-issues/issues/11318) | written; new title without prefix, points to qubes-core-admin#1000; then, as the orchestrator's priority judge decided (PRIORITY-11318/VERDICT.md), tag [sec:mid] and "named disposables" in title and lead | round 1 clean (GPT 6.3 Astra cut + reader); round 2 on the changed text clean | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-1-qubes-issues-11318.json |
-| [#11319](https://github.com/QubesOS/qubes-issues/issues/11319) | written; new title, [sec:mid] kept, points to qubes-core-admin#999 | round 1 clean | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-1-qubes-issues-11319.json |
+| [#11319](https://github.com/QubesOS/qubes-issues/issues/11319) | written; hold of 16 Dec answered: PLAN.md, new proof page QubesOS__qubes-issues__11319-v3, steps numbered, fold under Additional information, workaround limited to after expiry; title "Firewall rules still apply after they expire if qubesd restarts first [sec:mid]" | round 1 clean, round 2 (plan) blocking with 3 points all answered, round 3 (body and title) clean | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-1-qubes-issues-11319.json (updated 05:07 UTC) |
 | [#11325](https://github.com/QubesOS/qubes-issues/issues/11325) | skipped: prose_writer.py returned no text in four runs (empty, two hangs, then a 1800 s timeout on the first route that crashed the script before its route retry, because `run_writer` doesn't catch `subprocess.TimeoutExpired`); the current body stays; see ISSUE-qubes-issues-11325/STOPPED.md | not run | none |
-| [#11350](https://github.com/QubesOS/qubes-issues/issues/11350) | written; nobody quoted the body; marmarek's last word (no QSB for community templates) noted, kind stays sec | round 1 clean | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-1-qubes-issues-11350.json |
-| [#11351](https://github.com/QubesOS/qubes-issues/issues/11351) | written; new title, [sec:high] kept, points to qubes-gui-daemon#193 | round 1 blocking (what the change does), round 2 clean | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-1-qubes-issues-11351.json |
+| [#11350](https://github.com/QubesOS/qubes-issues/issues/11350) | written; nobody quoted the body; marmarek's last word (no QSB for community templates) noted, kind stays sec; hold of 16 Dec answered: the R4.2 and 8-RPM sentences dropped (no public log), PLAN.md, new proof page QubesOS__qubes-issues__11350-v3; title "Published Arch Linux template contains its pacman master secret key [sec:high]" | round 1 clean, round 2 (plan) blocking with 4 points all answered, round 3 (body and title) clean | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-1-qubes-issues-11350.json (updated 05:07 UTC) |
+| [#11351](https://github.com/QubesOS/qubes-issues/issues/11351) | written; hold of 16 Dec answered: PLAN.md, new proof page QubesOS__qubes-issues__11351-v3, "official 4.3.20-1 binary" corrected; title "A qube can cover its own window's title bar and coloured frame [sec:high]". No plan-kind round: council.py caps at round 3 (orchestrator may grant round 4, see item notes) | round 1 blocking, round 2 clean, round 3 (body and title, PLAN.md as context) clean | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-1-qubes-issues-11351.json (updated 05:07 UTC) |
 
 Council records: /srv/qubes-lab/runs/completion-20261212/COUNCIL/RESUBMIT-V3-ISSUES-qi-1-qubes-issues-<N>/ (each round has SUMMARY.md and RESPONSES.md). After each clean round I restored only required facts the cuts removed (the D4.1 grounds "what was shown" and, on #11351, "what they control"); every restoration is quoted in that round's RESPONSES.md.
 
+## Holds of 16 Dec (pre-judge round 1) on #11319, #11350, #11351
+
+skills loaded again: qubes-description-quality, clear-human-communication, qubes-submission-council 2026-12-16 04:55 UTC.
+
+- PLAN.md is in each ISSUE folder, with the decision after the council recorded at its end.
+- The title went through a prose round with the body in round 3 of each item (all clean). Restorations after the cuts are quoted in each round-3/RESPONSES.md.
+- Proof pages: I didn't republish the PR proof folders, because publish_proof.py replaces a whole folder and other lanes have pending copies (REV-999-DEDUP for QubesOS__qubes-core-admin__999; RESUBMIT-CODE-gui-daemon and REV-193-MARMAREK-A2 for #193). Instead each issue gets a small page that quotes the lines behind each claim, links the full logs at their existing permalinks and ends with the per-step `Models used:` line for the issue text. The bodies link them through PROOF_URL.
+- #11350 point (c): the R4.2 and 8-RPM sentences were dropped; the claim now rests on the cause and the Arch maintainer's confirmation in the thread.
+- #11325 is unchanged from the earlier run (STOPPED.md).
+
+### Proof folders for the publisher
+
+- proof-for-publish/QubesOS__qubes-issues__11319-v3/ (README.md by Claude Opus 5.5)
+- proof-for-publish/QubesOS__qubes-issues__11350-v3/ (README.md by Claude Opus 5.5)
+- proof-for-publish/QubesOS__qubes-issues__11351-v3/ (README.md by Claude Opus 5.5)
+
+Style check of the pages (`--kind issue`, outputs in proof-for-publish/style-check-*-v3.txt): 0 FAIL. Their WARNs are all on the `Models used:` line (models-line, S6 long sentence and semicolons), which is where the hold asked for the per-step list, and on the one-sentence disclosure, whose form is required.
+
 ## Style checker
 
-All four queued bodies: 0 FAIL. WARNs: #11318, #11319, #11350 none. #11351 one, W11 on step 3: it names the three GUI protocol messages a tester has to send, so the identifiers stay.
+All four queued bodies: 0 FAIL. WARNs: #11318 none. #11319 and #11350 one each, S6 on the disclosure sentence, which the 15 Dec rule requires to be one sentence. #11351 two: the same S6, and W11 on step 3, which names the three GUI protocol messages a tester has to send, so the identifiers stay.
 
 ## Checks done
 
@@ -34,5 +52,6 @@ All four queued bodies: 0 FAIL. WARNs: #11318, #11319, #11350 none. #11351 one, 
 |---|---|
 | fact sheets, checks, restorations, queue items | Claude Opus 5.5 (this session; part of it ran through the ai-gateway route of the same model after a provider retry) |
 | issue text | Claude Opus 5.5 via prose_writer.py (MODEL.txt: claude-opus-5-5) |
-| cut and reader rounds | GPT 6.3 Astra |
+| cut and reader rounds, plan critiques (round 2 of #11319 and #11350) | GPT 6.3 Astra |
+| hold fixes of 16 Dec: plans, body edits, restorations, the three proof pages | Claude Opus 5.5 (this session) |
 | earlier steps | from RESUBMIT-ATTRIB/attribution.json, in each item's models field |

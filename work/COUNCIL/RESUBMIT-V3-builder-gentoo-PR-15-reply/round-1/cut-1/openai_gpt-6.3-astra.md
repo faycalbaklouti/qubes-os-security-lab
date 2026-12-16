@@ -1,0 +1,3 @@
+REPLACE "This revision keeps gpg and moves the stage3 check to Gentoo's detached signature, the same way the script already verifies the Portage snapshot, so the `.DIGESTS` parsing is gone." WITH "I kept gpg and switched the stage3 check from parsing `.DIGESTS` to verifying Gentoo's detached signature, as for the Portage snapshot." because this states the decision and the behavior change directly.
+DELETE ", which is a change in another repository" because naming qubes-builderv2 already makes that clear.
+REPLACE "The PR is now down to that one change; the HTTPS default and the other two items are dropped." WITH "I dropped the HTTPS default and the other two items, leaving only the stage3 change." because this states the remaining scope in fewer words.

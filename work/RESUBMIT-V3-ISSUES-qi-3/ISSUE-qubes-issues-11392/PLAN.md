@@ -12,3 +12,18 @@ Maintainers' preference: ben, 12 Dec: "sometimes an issue is better explained wi
 Title: changes to `install.sh of qvm-create-windows-qube installs unsigned commits into dom0 after "Good signature" [sec:mid]` (no component prefix, symptom first).
 The stale "not run in dom0" note goes; the proof is a bare-metal dom0 run.
 Choice: option 2.
+
+## Hold fix, 16 Dec (pre-judge round 1)
+
+Problem: the judge held the body because the round-1 cut turned the limitation into "The fix rejects tips without a signature from a key in `maintainers.asc`", which reads as if the fix proves the code came from a maintainer. But `install.sh` imports `maintainers.asc` from the same clone the attacker controls (install.sh line 119), and PR QubesOS/qvm-create-windows-qube#102 says so in its own caveat. The new title was also in no round.
+
+Options:
+1. Restore the caveat in one or two sentences in Additional information, worded as PR #102 words it: an attacker who controls the repository can add their own key to `maintainers.asc` and sign `HEAD` with it, so the user still compares the printed key out of band, as the installer asks. Word Expected behavior so it doesn't promise more than the fix does. Then one prose round on the exact title and body. Chosen.
+2. Drop the limitation sentence entirely and let PR #102 carry it. Shorter, but Expected and Additional information would still imply the fix proves maintainer origin; the judge asked to restore it.
+3. Rewrite the whole body with a new writer run. Not needed: the judge found the rest of the body accurate.
+
+Maintainers' preference: ben, 12 Dec, "sometimes an issue is better explained with a PR", so the issue stays short, points to #102 and carries only the limitation that changes how a reader judges the fix (D3.7; D4.3: limits as precise as the impact).
+
+Facts used: PR #102 body, paragraph 4 ("Because `maintainers.asc` comes from the same clone, an attacker controlling the repository can add their own key and sign HEAD with it. The check passes, and gpg prints that key for the user to verify out of band."); the install.sh#L119 permalink already in the body.
+Title: unchanged from title.txt; it goes into the prose round with the body.
+Choice: option 1.

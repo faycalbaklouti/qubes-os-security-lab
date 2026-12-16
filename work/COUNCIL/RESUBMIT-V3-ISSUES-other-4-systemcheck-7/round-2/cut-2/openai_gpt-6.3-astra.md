@@ -1,0 +1,1 @@
+REPLACE "user can read the full boot journal through leftover sudoers rules" WITH "leftover sudoers rules let user read the full boot journal" because naming the cause first shortens the title without losing the affected account or scope of access.

@@ -41,6 +41,10 @@ The two new tests in `TC_00_VMCollection` ran in a copy of the CI image: `qubeso
 
 Both CI jobs, pylint and the full test suite, ran on `main` and on each of the three commits, with the commands and settings of the repository's CI ([scripts/ci_job.sh](scripts/ci_job.sh)). The logs are `logs/ci-*.log`. pylint rated the code 10.00/10 everywhere. The suite had the same 2 errors everywhere: `test_300_r4_no_space` mounts a tmpfs with `sudo mount`, which the container can't do. One run of the fix commit also errored in `test_071_validators`, which asks the X server about colour names, while two other CI containers ran at the same time ([logs/ci-541-c2-fix.log](logs/ci-541-c2-fix.log)). Run alone, that commit shows only the 2 errors `main` has ([logs/ci-541-c2-fix-solo.log](logs/ci-541-c2-fix-solo.log)).
 
+## Not tested
+
+Qube Manager didn't run. Release 4.3 isn't changed: it makes the same calls, but its `VMCollection` and power events differ, so this change is for `main` only.
+
 ## Commits and trees
 
 | commit in the logs | tree | subject |

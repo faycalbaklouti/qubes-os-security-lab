@@ -1,12 +1,11 @@
 diff --git a/vmupdate/qube_connection.py b/vmupdate/qube_connection.py
-index 2f7bf8a..2ac7873 100644
+index fa8d580..0533158 100644
 --- a/vmupdate/qube_connection.py
 +++ b/vmupdate/qube_connection.py
-@@ -339,16 +339,12 @@ def _collect_stderr(self, proc: subprocess.Popen) -> bytes:
-             if not line:
+@@ -346,15 +346,14 @@ def _collect_stderr(self, proc: subprocess.Popen) -> bytes:
                  continue
              if not progress_finished:
--                try:
+                 try:
 -                    progress = float(line)
 -                except ValueError:
 -                    try:
@@ -16,8 +15,10 @@ index 2f7bf8a..2ac7873 100644
 -                            FormatedLine(self.qube.name, "err", line)
 -                        )
 -                        continue
-+                progress = self._parse_progress(line)
-+                if progress is None:
++                    progress = float(line.split()[-1])
++                    if not 0.0 <= progress <= 100.0:
++                        raise ValueError
++                except (IndexError, ValueError):
 +                    self.status_notifier.put(
 +                        FormatedLine(self.qube.name, "err", line)
 +                    )
@@ -25,32 +26,8 @@ index 2f7bf8a..2ac7873 100644
  
                  if progress == 100.0:
                      progress_finished = True
-@@ -365,6 +361,23 @@ def _collect_stderr(self, proc: subprocess.Popen) -> bytes:
- 
-         return b""
- 
-+    @staticmethod
-+    def _parse_progress(line: str) -> Optional[float]:
-+        """
-+        Return the percentage at the end of a line from the qube, or None if
-+        the line does not end with a number from 0 to 100.
-+        """
-+        words = line.split()
-+        if not words:
-+            return None
-+        try:
-+            progress = float(words[-1])
-+        except ValueError:
-+            return None
-+        if not 0.0 <= progress <= 100.0:
-+            return None
-+        return progress
-+
-     def _collect_stdout(self, proc: subprocess.Popen) -> bytes:
-         if proc.stdout is None:
-             return b""
 diff --git a/vmupdate/tests/test_qube_connection.py b/vmupdate/tests/test_qube_connection.py
-index 1ebf340..16a225a 100644
+index 5513214..debcad8 100644
 --- a/vmupdate/tests/test_qube_connection.py
 +++ b/vmupdate/tests/test_qube_connection.py
 @@ -21,6 +21,9 @@
@@ -63,7 +40,7 @@ index 1ebf340..16a225a 100644
  from vmupdate.qube_connection import QubeConnection
  
  
-@@ -117,6 +120,44 @@ def test_limited_lines_last_line_without_newline():
+@@ -111,6 +114,44 @@ def test_limited_lines_last_line_without_newline():
      assert lines == [b"a\n", b"b"]
  
  
@@ -84,16 +61,16 @@ index 1ebf340..16a225a 100644
 +    ids=["numbers", "text"],
 +)
 +def test_only_numbers_from_0_to_100_are_progress(stderr, progress, text):
-+    qube = Mock()
-+    qube.name = "untrusted"
-+    qube.klass = "TemplateVM"
++    vm = Mock()
++    vm.name = "template"
++    vm.klass = "TemplateVM"
 +    proc = Mock(stdout=io.BytesIO(b""), stderr=io.BytesIO(stderr))
 +    proc.wait.return_value = 0
-+    qube.run_service.return_value = proc
++    vm.run_service.return_value = proc
 +    status_notifier = Mock()
 +    qconn = QubeConnection(
-+        qube,
-+        "/run/qubes-update/",
++        vm,
++        "/tmp/qubes-update",
 +        cleanup=False,
 +        logger=Mock(),
 +        show_progress=True,
@@ -108,316 +85,3 @@ index 1ebf340..16a225a 100644
  @patch.object(QubeConnection, "MAX_OUTPUT_BYTES", 4)
  def test_read_limited():
      assert QubeConnection._read_limited(io.BytesIO(b"abcd")) == b"abcd"
-diff --git a/vmupdate/tests/test_vmupdate.py b/vmupdate/tests/test_vmupdate.py
-index 7b0b4d5..ebb7a99 100644
---- a/vmupdate/tests/test_vmupdate.py
-+++ b/vmupdate/tests/test_vmupdate.py
-@@ -20,14 +20,18 @@
- # USA.
- import itertools
- 
--from unittest.mock import patch
-+from unittest.mock import Mock, patch
- 
- import pytest
- 
- import qubesadmin
- from vmupdate.agent.source.common.exit_codes import EXIT
- from vmupdate.tests.conftest import generate_vm_variations, TestVM, Features
--from vmupdate.agent.source.status import FinalStatus
-+from vmupdate.agent.source.status import FinalStatus, StatusInfo
-+from vmupdate.update_manager import (
-+    MultipleUpdateMultipleProgressBar,
-+    SimpleTerminalBar,
-+)
- from vmupdate.vmupdate import main
- from vmupdate import vmupdate
- 
-@@ -53,7 +57,93 @@ def wait(self):
-         pass
- 
- 
--@patch("vmupdate.update_manager.TerminalMultiBar.print")
-+@pytest.mark.parametrize("download_only", [False, True])
-+@patch("multiprocessing.Pool")
-+@patch("multiprocessing.Manager")
-+def test_progress_printed_once_per_whole_percent(
-+    mp_manager, mp_pool, test_manager, test_pool, capsys, download_only
-+):
-+    # what --just-print-progress prints when 6 qubes report 200 steps each
-+    mp_manager.return_value = test_manager
-+    mp_pool.return_value = test_pool
-+    qubes = []
-+    for i in range(6):
-+        qube = Mock()
-+        qube.name = f"vm{i}"
-+        qubes.append(qube)
-+    SimpleTerminalBar.reinit_class(download_only)
-+    progress_bar = MultipleUpdateMultipleProgressBar(
-+        dummy=False,
-+        output=SimpleTerminalBar,
-+        max_concurrency=1,
-+        printer=None,
-+    )
-+    try:
-+        for qube in qubes:
-+            progress_bar.add_bar(qube.name)
-+        for step in range(1, 201):
-+            for qube in qubes:
-+                progress_bar.status_notifier.put(
-+                    StatusInfo.updating(qube, step / 2)
-+                )
-+        for qube in qubes:
-+            progress_bar.status_notifier.put(
-+                StatusInfo.done(qube, FinalStatus.SUCCESS)
-+            )
-+        progress_bar.feeding()
-+    finally:
-+        progress_bar.close()
-+        SimpleTerminalBar.reinit_class()
-+    lines = capsys.readouterr().err.splitlines()
-+    # each qube: its own line at 0, 1, ..., 100 % and, unless it only
-+    # downloads, its final status; no other and no empty lines
-+    done = [] if download_only else ["done success"]
-+    assert len(lines) == 6 * (101 + len(done))
-+    for qube in qubes:
-+        own = [line for line in lines if line.startswith(f"{qube.name} ")]
-+        assert own == [
-+            f"{qube.name} updating {float(percent)}" for percent in range(101)
-+        ] + [f"{qube.name} {status}" for status in done]
-+
-+
-+@patch("multiprocessing.Pool")
-+@patch("multiprocessing.Manager")
-+def test_reset_bar_starts_at_first_value(
-+    mp_manager, mp_pool, test_manager, test_pool, capsys
-+):
-+    # dom0's bar is reset as in UpdateManager.run(): its progress continues
-+    # that of another process, so it must not print 0 % first
-+    mp_manager.return_value = test_manager
-+    mp_pool.return_value = test_pool
-+    dom0 = Mock()
-+    dom0.name = "dom0"
-+    SimpleTerminalBar.reinit_class()
-+    progress_bar = MultipleUpdateMultipleProgressBar(
-+        dummy=False,
-+        output=SimpleTerminalBar,
-+        max_concurrency=1,
-+        printer=None,
-+    )
-+    try:
-+        progress_bar.add_bar(dom0.name)
-+        progress_bar.progress_bars[dom0.name].reset()
-+        for value in (55.0, 55.5, 70.25, 100.0):
-+            progress_bar.status_notifier.put(StatusInfo.updating(dom0, value))
-+        progress_bar.status_notifier.put(
-+            StatusInfo.done(dom0, FinalStatus.SUCCESS)
-+        )
-+        progress_bar.feeding()
-+    finally:
-+        progress_bar.close()
-+    assert capsys.readouterr().err.splitlines() == [
-+        "dom0 pending None",
-+        "dom0 updating 55.0",
-+        "dom0 updating 70.25",
-+        "dom0 updating 100.0",
-+        "dom0 done success",
-+    ]
-+
-+
- @patch("os.chmod")
- @patch("os.chown")
- @patch("logging.FileHandler")
-@@ -71,7 +161,6 @@ def test_preselection(
-     _log_file,
-     _chmod,
-     _chown,
--    _print,
-     test_qapp,
-     test_manager,
-     test_pool,
-@@ -284,7 +373,6 @@ def test_preselection(
-     assert not fails
- 
- 
--@patch("vmupdate.update_manager.TerminalMultiBar.print")
- @patch("os.chmod")
- @patch("os.chown")
- @patch("logging.FileHandler")
-@@ -302,7 +390,6 @@ def test_selection(
-     _log_file,
-     _chmod,
-     _chown,
--    _print,
-     test_qapp,
-     test_manager,
-     test_pool,
-@@ -375,7 +462,6 @@ def test_selection(
-     assert not fails
- 
- 
--@patch("vmupdate.update_manager.TerminalMultiBar.print")
- @patch("os.chmod")
- @patch("os.chown")
- @patch("logging.FileHandler")
-@@ -395,7 +481,6 @@ def test_restarting(
-     _log_file,
-     _chmod,
-     _chown,
--    _print,
-     test_qapp,
-     test_manager,
-     test_pool,
-@@ -512,7 +597,6 @@ def test_restarting(
- stat = FinalStatus
- 
- 
--@patch("vmupdate.update_manager.TerminalMultiBar.print")
- @patch("os.chmod")
- @patch("os.chown")
- @patch("logging.FileHandler")
-@@ -629,7 +713,6 @@ def test_return_codes(
-     _log_file,
-     _chmod,
-     _chown,
--    _print,
-     test_qapp,
-     test_manager,
-     test_pool,
-@@ -669,7 +752,6 @@ def test_return_codes(
-     assert retcode == expected_retcode
- 
- 
--@patch("vmupdate.update_manager.TerminalMultiBar.print")
- @patch("os.chmod")
- @patch("os.chown")
- @patch("logging.FileHandler")
-@@ -685,7 +767,6 @@ def test_error(
-     _log_file,
-     _chmod,
-     _chown,
--    _print,
-     test_qapp,
-     test_manager,
-     test_pool,
-@@ -714,7 +795,6 @@ def test_error(
-     assert retcode == EXIT.ERR
- 
- 
--@patch("vmupdate.update_manager.TerminalMultiBar.print")
- @patch("os.chmod")
- @patch("os.chown")
- @patch("logging.FileHandler")
-@@ -734,7 +814,6 @@ def test_error_apply(
-     _log_file,
-     _chmod,
-     _chown,
--    _print,
-     test_qapp,
-     monkeypatch,
-     action,
-@@ -773,7 +852,6 @@ def raiser(*_args, **_kwargs):
-     assert retcode == code
- 
- 
--@patch("vmupdate.update_manager.TerminalMultiBar.print")
- @patch("os.chmod")
- @patch("os.chown")
- @patch("logging.FileHandler")
-@@ -783,7 +861,6 @@ def test_error_usage_wrong_param(
-     _log_file,
-     _chmod,
-     _chown,
--    _print,
-     test_qapp,
- ):
-     _dom0 = TestVM("dom0", test_qapp, klass="AdminVM")
-diff --git a/vmupdate/update_manager.py b/vmupdate/update_manager.py
-index ac632d7..845fa36 100644
---- a/vmupdate/update_manager.py
-+++ b/vmupdate/update_manager.py
-@@ -172,36 +172,19 @@ def print(self, *args: Any) -> None:
-             print(*args, file=sys.stdout, flush=True)
- 
- 
--class TerminalMultiBar:
--    """
--    Handles multiple progress bars in terminal.
--    """
--
--    def __init__(self) -> None:
--        self.progresses: list[SimpleTerminalBar] = []
--
--    def print(self) -> None:
--        for progress in self.progresses:
--            print(progress, file=sys.stderr, flush=True)
--
--
- class SimpleTerminalBar:
-     """
--    Simple progress bar for terminal output. Could be used by TerminalMultiBar.
-+    Simple progress bar for terminal output, one line per change of the
-+    status or of the whole percent.
-     """
- 
--    PARENT_MULTI_BAR = None
-     DOWNLOAD_ONLY = False
- 
--    def __init__(
--        self, total: int | float, position: int, desc: Optional[str]
--    ) -> None:
--        assert SimpleTerminalBar.PARENT_MULTI_BAR is not None
--        assert position == len(SimpleTerminalBar.PARENT_MULTI_BAR.progresses)
--        SimpleTerminalBar.PARENT_MULTI_BAR.progresses.append(self)
-+    def __init__(self, total: int | float, position: int, desc: str) -> None:
-         self.desc: str = desc
-         self.progress: float | None = 0.0
-         self.total: int | float = total
-+        self._printed: tuple[str, int | None] | None = None
- 
-     def __str__(self) -> str:
-         info = None
-@@ -227,27 +210,36 @@ def reset(self, total: int | float | None = None) -> None:
-         if total is not None:
-             self.total = total
-         self.progress = None
--        assert SimpleTerminalBar.PARENT_MULTI_BAR is not None
--        SimpleTerminalBar.PARENT_MULTI_BAR.print()
-+        self._print()
- 
-     def update(self, progress: float) -> None:
-         if self.progress is None:
-             self.progress = 0.0
-         self.progress += progress
--        assert SimpleTerminalBar.PARENT_MULTI_BAR is not None
--        SimpleTerminalBar.PARENT_MULTI_BAR.print()
-+        self._print()
- 
-     def set_description(self, desc: str) -> None:
-         self.desc = desc
--        assert SimpleTerminalBar.PARENT_MULTI_BAR is not None
--        SimpleTerminalBar.PARENT_MULTI_BAR.print()
-+        self._print()
-+
-+    def _print(self) -> None:
-+        """
-+        Print the line of this bar if its status or its whole percent
-+        changed since it was last printed.
-+        """
-+        percent = None if self.progress is None else int(self.progress)
-+        if (self.desc, percent) == self._printed:
-+            return
-+        self._printed = (self.desc, percent)
-+        line = str(self)
-+        if line:
-+            print(line, file=sys.stderr, flush=True)
- 
-     def close(self) -> None:
-         """Implementation of tqdm API"""
- 
-     @staticmethod
-     def reinit_class(download_only: bool = False) -> None:
--        SimpleTerminalBar.PARENT_MULTI_BAR = TerminalMultiBar()
-         SimpleTerminalBar.DOWNLOAD_ONLY = download_only
- 
- 

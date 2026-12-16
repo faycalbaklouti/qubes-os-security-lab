@@ -27,5 +27,6 @@ WORK, for each issue: R/{LANE}/ISSUE-<repo>-<number>/ with FACTS.md, body.md, ti
     "not_before": "", "notes": "what the judge must know, including quoted sentences you kept word for word"}
 
 DELIVERABLE: lane dir R/{LANE}/ with one folder per issue, SUMMARY.md (table: issue | written or skipped and why | council result | queue item) and a one-line STATUS written last.
+- Every council round (plan, patch, shape, prose, reply) ends with your RESPONSES.md in that round's folder (/srv/lanes/council/<item>/round-<n>/RESPONSES.md), as council.py asks: one answer per BLOCKING and NON-BLOCKING point, and after a cut-only round one line for each fact you restored or word you changed after the cut. The final title and body are the exact files of the last round. The pre-judge holds an item whose record has a round without RESPONSES.md, or whose final title or body was in no round.
 CONSTRAINTS: no GitHub credentials: never post, edit or comment; don't start subagents (council.py and prose_writer.py are allowed); never post on Matrix. If you decline a text, say which.
 STOP WHEN: every listed issue has a council-clean text in a queue item or a recorded reason, and your final message (the table) is sent. Print `WORKING: {LANE} - <phase>` before long passes.

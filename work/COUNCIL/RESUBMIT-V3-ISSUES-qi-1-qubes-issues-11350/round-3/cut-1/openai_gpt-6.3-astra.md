@@ -1,0 +1,7 @@
+REPLACE "An attacker who controls one of the Arch Linux template's update mirrors" WITH "An attacker controlling an Arch Linux template update mirror" because the shorter subject keeps the same precondition.
+REPLACE "I tested this on Qubes OS 4.3.2: pacman in the published R4.3 template" WITH "On Qubes OS 4.3.2, pacman in the published R4.3 template" because the observed result already tells the reader this was tested.
+REPLACE "The default mirror uses HTTPS, which is the remaining protection." WITH "HTTPS on the default mirror is the remaining protection." because the relative clause adds no information.
+REPLACE "One 3789-byte key file matches the fingerprint of the key in the public RPM" WITH "One 3789-byte key file matches the public RPM key's fingerprint" because the shorter wording keeps the file size and fingerprint comparison.
+REPLACE "So the ramfs is mounted on the build host, and" WITH "This mounts the ramfs on the build host, so" because the active wording connects the missing path directly to the misplaced mount.
+REPLACE "The [proof page](PROOF_URL) has the log lines for each claim and links the full logs." WITH "The [proof page](PROOF_URL) shows each claim's evidence and links the full logs." because the shorter sentence preserves both uses of the proof page.
+REPLACE "Decisive lines of the test run" WITH "Test results" because the fold already contains only the decisive lines.

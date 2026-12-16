@@ -51,6 +51,10 @@ The test ran in a copy of the CI image: `qubesos-ci` plus the packages the CI jo
 
 Both CI jobs, pylint and the full test suite, ran on `main` and on each commit, with the commands and settings of the repository's CI ([scripts/ci_job.sh](scripts/ci_job.sh)). The logs are `logs/ci-*.log`. pylint rated the code 10.00/10 everywhere. The suite had the same 2 errors everywhere: `test_300_r4_no_space` mounts a tmpfs with `sudo mount`, which the container can't do.
 
+## Not tested
+
+The Debian and Arch builds of the client didn't run.
+
 ## Commits and trees
 
 The logs name the commits as they were when each run started. Signing changes the commit IDs but not the trees.

@@ -25,3 +25,9 @@ Points found on the way that are not part of the four PRs. None is queued; each 
    `council.py`'s `critique()` does.
 5. **perf2bm and perf3bm hold throwaway templates of another lane**: `e2e-w2acal-*` (RESUBMIT-CODE-core-agent-linux-w2a, 15
    Dec), last SWAP.log entry "START: throwaway templates e2e-w2acal-d703" without an END line. Not removed by this lane.
+6. **#703 man page: the UDP_GRO sentence says more than the code does** (`doc/vm-tools/qvm-connect-udp.rst:48-51`). It
+   says a run of one size goes as one segmentation message and a UDP_GRO reader gets "such a run in one read".
+   `send_as()` in `batch.rs` caps a message at `SEGMENTS` datagrams (and at MAX_PAYLOAD bytes), and `send()` turns
+   segmentation off after a failed send, so a long run arrives in several reads. Wording only, no behaviour. Raised by GPT 6.3
+   Astra in council RV3CAL-703 round 4 (non-blocking); left for the next revision a maintainer's review prompts, since round 4
+   was the last granted shape round on the shipped tree.

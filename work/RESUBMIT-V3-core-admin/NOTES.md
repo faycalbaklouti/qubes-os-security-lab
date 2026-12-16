@@ -110,3 +110,23 @@ body.md is the round-2 cut text with one sentence deleted and the disclosure add
 - Versions: `current` has qubes-core-dom0 4.3.53-1 as newest, `security-testing` has none; `current-testing` has 4.3.54 and 4.3.55, whose changes to internal.py, firewall.py and vm/mix/net.py don't touch SuspendPost or the firewall timer and save code.
 - Harness: the published one (tracker proofs/QubesOS__qubes-core-admin__expire-on-resume, tools/ and tools/final-run/), with lab, qube and lane names changed, the finding-02 tools left out, host names dropped from log lines, and new swap.sh, arm.sh, chain.sh. Arms: stock as installed, patched, signed stock again; each arm: dom0 reboot, bring-up, the no-suspend run (40 s and 70 s rules), the S3 run (rule A 300 s, rule B 405 s, 40 s before the suspend request, wake-up 45 s after A's end, 300 s observed).
 - #999's head 31f22512 (open) merges with this branch without conflict; qubes/tests/api_internal.py and qubes/tests/firewall.py pass on the merged tree (61 passed, 2 xfailed). The three commits cherry-pick onto release4.3 d092db8b without conflict.
+
+
+### #1036, end of the live run and the text (session 2)
+
+- Chain: stock arm 03:02Z to 03:30Z. The first patched attempt stopped at the disk passphrase prompt after its reboot (typed once, before the prompt was drawn; screenshot in the proof folder). It was stopped at 03:50Z, unlocked at 03:52Z, and `unlock-lab.sh` now retries until "Switch Root" shows on the serial console. `chain2.sh` then ran the patched arm (03:53Z to 04:13Z) and the stock-again arm (04:13Z to 04:32Z), each from a fresh reboot. The results are in PR-1036/DECISION.md ("Live run of this tree") and in proof-for-publish/QubesOS__qubes-core-admin__1036-r3/README.md, with every number taken from the runs' summary.json files.
+- `swap.sh` prints "lines of this fix in internal.py: 0" for both packages: the phrase it counts is split over two comment lines. The installed `internal.py` hash identifies the package instead (c95c4324... is v4.3.53 plus the commits, 397d6103... the signed one); the proof page says so.
+- Lab removed at 04:37Z with all its qubes; the run folder on e2e1 keeps the packages and logs.
+- Text: `prose_writer.py` ran on Claude Fable 5.1 (the writer gate had it up at 04:39Z; MODEL.txt `claude-fable-5-1`). Prose round 1 (GPT 6.3 Astra) was clean. One cut stated the bug's extent wrongly, and the reader asked about it, so the correct fact was restored; two skipped sentences without a required fact were deleted; the disclosure was added. `style-check --kind pr-body`: 0 failures, 5 warnings, answered in the round's RESPONSES.md.
+- The #1015 prose round 2 had no RESPONSES.md (the first session stopped first). It is written now and copied to the council record on the lab host.
+- Queued RESUBMIT-V3-core-admin-PR-1036 (pr-revision, tree 4207ceb7, head 2a29fa62, replaces d3b98311).
+
+### Transcript check (before STATUS)
+
+Session 1 (`attempt-1/out.jsonl`): 233 assistant messages, all `claude-opus-5-5`, and 20 that stopped on provider errors. Session 2 (`PI_SESSION_FILE`): 140 assistant messages by 04:44Z, all `claude-opus-5-5`. No refusal fallback answered. The texts' writers are in each PR folder (WRITER-SOURCE.txt, WRITER-MODEL.txt); the critics' models are in each round's SUMMARY.md.
+
+### #1000 after the priority verdict (session 2)
+
+ORCHESTRATOR-DECISIONS.md (03:33Z) and PRIORITY-11318/VERDICT.md: tag `[sec:mid]` for QubesOS/qubes-issues#11318 and #1000, and titles and leads must say "named disposables" (only those were shown to lose the rules in the firewall qube). The queued item RESUBMIT-V3-core-admin-PR-1000 was unclaimed; it was moved out of `items/` (kept as PR-1000/ITEM-before-priority-verdict.json). Then the title went to `[sec:mid]`, FACTS.md was corrected (tag, "named disposable" in the grounds and the first sentence, no claim about other disposables, the commit-split sentence marked X), and the proof README's lead now says "named disposable". `prose_writer.py` wrote the text again (Claude Fable 5.1); prose round 2 (GPT 6.3 Astra) was clean. One skipped sentence (the after-result, which the Testing fold has) was deleted, the disclosure added, and style-check gave 0 failures and 2 warnings (round-2 RESPONSES.md). The item went back into `items/` with the new title, body, council record and notes. Code, commits, tree and bundle are unchanged. The round-1 body is kept as PR-1000/body-before-priority-verdict.md.
+
+Transcript check, final: session 2 has 160 assistant messages by 04:50Z, all `claude-opus-5-5`.

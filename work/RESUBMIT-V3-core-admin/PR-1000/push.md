@@ -18,7 +18,7 @@ Two commits replace the PR's one commit: the fix, then the tests commit that nee
 | Tree that the shape review judged | f8a23152675d8f26384a7054a3f8053ad809068f |
 | Shape review | COUNCIL/RESUBMIT-V3-core-admin-PR-1000-shape/round-1 (shape, clean, GPT 6.3 Astra: ship) |
 | Author and committer | faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com> |
-| New title | `Save firewall rules cloned from the disposable template [sec:high]` |
+| New title | `Save firewall rules cloned from the disposable template [sec:mid]` (the priority judge's verdict of 16 Dec, PRIORITY-11318/VERDICT.md; QubesOS/qubes-issues#11318 gets the same tag) |
 
 ## Steps
 

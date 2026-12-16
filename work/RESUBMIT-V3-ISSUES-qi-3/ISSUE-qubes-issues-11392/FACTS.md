@@ -62,3 +62,6 @@ gpg: Good signature from "Elliot Killick <elliotkillick@zohomail.eu>" [unknown]
 - No mentions of people. No lab or host names, no test qube names.
 - The old body's "Not run in dom0" and mocked-commands results are stale: the current proof is a real dom0 run. Don't mention them.
 - Last line, exactly: Written with AI assistance: AI models found the bug, ran the tests on bare-metal Qubes OS 4.3.2 and wrote this text, with nothing checked by hand.
+
+## Limitation of the fix (restored 16 Dec after the pre-judge hold)
+- `install.sh` imports `maintainers.asc` from the same clone (install.sh line 119), so an attacker who controls the repository can add their own key and sign `HEAD` with it; the check then passes and gpg prints that key, which the user still has to compare out of band, as the installer asks. Source: PR QubesOS/qvm-create-windows-qube#102, paragraph 4.

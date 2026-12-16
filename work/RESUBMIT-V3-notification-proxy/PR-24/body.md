@@ -1,34 +1,77 @@
-The server in dom0 replies with `UnknownError` when it can't forward a notification, for example when it rejects the category hint `x-gnome.music`. The agent hit `todo!()` and exited, dropping all pending notifications. New notifications also failed until systemd restarted the agent.
+The notification agent in a qube exits when the server returns an unknown error. The server allows only `[a-z.]` in category hints, so it rejects `x-gnome.music`. It reports this as `UnknownError`, like any `zbus` error other than a D-Bus method error. That reply triggers a panic in `todo!()`. The caller gets `NoReply`, and new notifications can fail until systemd restarts the agent. Qubes OS 4.3 ships agent 1.1.2, which has the same `todo!()`.
 
-Return a D-Bus error to the application as for `DBusError`. `UnknownError` carries no reason, so the application gets `org.freedesktop.DBus.Error.Failed: failed`. The server logs the reason.
+On `UnknownError`, the agent now removes the matching call from the map, replies with a D-Bus error and keeps running. The server logs the reason but doesn't send it, so the caller gets a generic `org.freedesktop.DBus.Error.Failed: failed`.
+
+Vendor category support is a separate question.
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested on Qubes OS 4.3.2 with the stock 1.1.2 daemon in dom0. The commit was cherry-picked onto v1.1.2-r4.3 and installed in a fedora-44-xfce qube. Before, `x-gnome.music` triggered `NoReply`, an agent panic and a restart. A plain notification sent 0.5 s later failed with `NameHasNoOwner` and was not shown. After, the call returned `Failed: failed`, the agent kept its PID and dom0 showed the next notification. I didn't test the main head (1.2.0) as a package, several notifications pending at once, or notification actions and replies. Full log and screenshots: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2bbaf7abf506be5cb5f281c78c035cf53bf22b2d/proofs/QubesOS__qubes-notification-proxy__24/README.md
+I ran it on bare-metal Qubes OS 4.3.2 with the stock dom0 daemon: the commit cherry-picked onto `v1.1.2-r4.3`, built as the fc44 RPM and installed in a throwaway fedora-44-xfce qube, next to the stock 1.1.2 agent and a rebuild without the change. Each agent got `x-gnome.music` as the category, then plain notifications 0.5 s and a few seconds later. Stock: `NoReply`, panic, restart, and the 0.5 s call fails and is not shown; with this change: `Failed: failed`, same PID, no restart, and both later calls are shown. Under `dbus-run-session`, the client built from `main` (1.2.0) panics when a stand-in server replies `UnknownError`, and with the fix the call gets `Failed: failed` and the next returns an ID. Untested: installed 1.2.0, concurrent pending notifications, and notification actions and replies.
+
+Full logs, all six screenshots, the source check and the build record: PROOF_URL
+
+Stock 1.1.2: no "test 2" pop-up.
+
+![Stock 1.1.2: no pop-up for the second notification](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/2bbaf7abf506be5cb5f281c78c035cf53bf22b2d/proofs/QubesOS__qubes-notification-proxy__24/revision-2026-12-16/screenshots/stock-fullscreen.png)
+
+With this change: the "test 2 (patched)" pop-up is shown.
+
+![With this change: the second notification is shown](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/2bbaf7abf506be5cb5f281c78c035cf53bf22b2d/proofs/QubesOS__qubes-notification-proxy__24/revision-2026-12-16/screenshots/patched-fullscreen.png)
 
 </details>
 
-<details><summary>Decisive lines</summary>
+<details><summary>Stock 1.1.2 (before)</summary>
 
-With this change:
+In the qube, `$N` is `gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications --method org.freedesktop.Notifications.Notify`; agent state is `systemctl --user show -p MainPID,NRestarts --value qubes-notification-agent`.
 
 ```
+$N e2e 0 '' 'test 1' 'category x-gnome.music' '[]' "{'category': <'x-gnome.music'>}" 8000
+$N e2e 0 '' 'test 2' 'plain notification right after' '[]' '{}' 8000      # 0.5 s later
+$N e2e 0 '' 'test 3' 'normal notification' '[]' '{}' 8000                 # a few seconds later
+```
+
+```
+[stock] agent before the test: active 675 0
+Error: GDBus.Error:org.freedesktop.DBus.Error.NoReply: Remote peer disconnected
+thread 'main' (683) panicked at src/bin/notification-proxy-client.rs:356:63:
+not yet implemented
+Error: GDBus.Error:org.freedesktop.DBus.Error.NameHasNoOwner: Could not activate remote peer 'org.freedesktop.Notifications': activation request failed: unit is invalid
+[stock] agent after: active 943 1
+```
+
+</details>
+
+<details><summary>With this change (after)</summary>
+
+Same commands.
+
+```
+[patched] agent before the test: active 640 0
 Error: GDBus.Error:org.freedesktop.DBus.Error.Failed: failed
 (uint32 2,)
 [patched] agent after: active 640 0
 ```
 
-Stock 1.1.2:
+</details>
+
+<details><summary>Normal use</summary>
+
+Third call, a few seconds later: stock `(uint32 2,)`, with this change `(uint32 3,)`, reverted `(uint32 2,)`; shown in dom0 in every arm.
+
+</details>
+
+<details><summary>Repository tests</summary>
+
+`cargo test` in a fedora:41 container (qubes-utils-devel 4.3.17), on `main` and on the commit:
 
 ```
-Error: GDBus.Error:org.freedesktop.DBus.Error.NoReply: Remote peer disconnected
-thread 'main' (683) panicked at src/bin/notification-proxy-client.rs:356:63:
-not yet implemented
-Error: GDBus.Error:org.freedesktop.DBus.Error.NameHasNoOwner: Could not activate remote peer 'org.freedesktop.Notifications': activation request failed: unit is invalid
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 ```
+
+They cover the library (serialization and validation), not the client's reply loop.
 
 </details>
 
 Fixes QubesOS/qubes-issues#11355
 
-Written with AI assistance: AI models found the bug, wrote the patch and this text, and ran the tests on bare-metal Qubes OS 4.3.2 and in containers, with nothing checked by hand.
+Written with AI assistance: AI found the bug, wrote the patch and description, and ran the tests without manual verification.

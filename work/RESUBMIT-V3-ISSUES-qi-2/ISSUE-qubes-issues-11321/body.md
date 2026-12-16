@@ -4,7 +4,7 @@ R4.3 (`qubes-core-agent-4.3.48` in `sys-firewall`), and the same code is on `mai
 
 ### Brief summary
 
-Malware in a compromised qube can keep network access the user just revoked in dom0, over connections it opened before and keeps sending on. When a new rule blocks a TCP port range or ICMP, `sys-firewall` blocks only new connections. Reproduced on bare-metal Qubes OS 4.3.2: the existing TCP connection to port 18080 still carried data and ping still got replies. A new connection to the same port was refused.
+Malware in a compromised qube can keep sending on connections it opened before the user revoked network access in dom0. When a new rule blocks a TCP port range or ICMP, `sys-firewall` blocks only new connections. Reproduced on bare-metal Qubes OS 4.3.2: the existing TCP connection to port 18080 still carried data and ping still got replies. A new connection to the same port was refused.
 
 ### Steps to reproduce
 
@@ -18,7 +18,7 @@ Malware in a compromised qube can keep network access the user just revoked in d
 
 ### Expected behavior
 
-The existing TCP connection and ping stop, as new connections do.
+The existing TCP connection and ping stop.
 
 ### Actual behavior
 
@@ -28,7 +28,7 @@ Both conntrack entries remain in `sys-firewall`. The server still receives data 
 
 The firewall agent compares the port and range bounds as strings (`'2000' <= '18080'` is false). It skips conntrack entries without a destination port, such as ICMP: https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/qubesagent/firewall.py#L206-L255
 
-The forward chain accepts established connections before the per-qube rules, so the agent must delete those entries. QubesOS/qubes-core-agent-linux#704 compares ports numerically and deletes ICMP and other entries without a port.
+The agent must delete these entries because established connections bypass the per-qube rules. QubesOS/qubes-core-agent-linux#704 compares ports numerically and deletes ICMP and other entries without a port.
 
 Workaround: restart the qube after tightening its rules to end old connections.
 

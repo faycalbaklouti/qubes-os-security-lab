@@ -88,3 +88,17 @@ The pre-judge held the item because part of the code came from lane RESUBMIT-COD
 - To publish: proof-for-publish/Gizooyx__qubes-os-helper__2-r3/ (README by Claude Opus 5.5).
 - Superseded files are kept with the suffix `prev-d4677e2d` (bundle, patches, diff, tree hash, FACTS, push, DECISION, arms, lint, style outputs, queue item).
 - Models for this step: the code, the tests, the test and live runs, the proof README, FACTS, DECISION and the queue item were all done by Claude Opus 5.5 (claude-opus-5-5, this session, no fallback); the shape review was by GPT 6.3 Astra.
+
+
+## Pre-judge hold, round 1 (16 Dec 04:48 UTC): title and shape tree
+
+The pre-judge held RESUBMIT-V3-Gizooyx-qubes-os-helper-2 because the item had no title_file, so the live title written by Gemini 4 Neon would have stayed, and the shape round folder had no TREE file. Both are fixed, and nothing else changed (code, commits, tree cf56cba5, head 9b94005d, bundle, body and proof are the same).
+
+- PR-2/pr-title.txt: `Copy only the requested folder or formula from a qube [sec:high]`, the fix commit's subject plus the tag (D6 check 11). Written by Claude Opus 5.5 (claude-opus-5-5) in this session. Plan: PR-2/PLAN-title.md; plan round COUNCIL/RESUBMIT-V3-Gizooyx-qubes-os-helper-2-title round 1 by GPT 6.3 Astra, clean (0 blocking), points answered in its RESPONSES.md; cut-only prose round COUNCIL/RESUBMIT-V3-Gizooyx-qubes-os-helper-2-title-prose round 1 by GPT 6.3 Astra, clean, 0 cuts.
+- COUNCIL/RESUBMIT-V3-Gizooyx-qubes-os-helper-2-code-v4/round-1/TREE: cf56cba5ea1b05585bf85f11b8e9682cb06c2303 (the item's tree_hash and PR-2/TREE_HASH).
+- style-check --kind pr-body --repo Gizooyx/qubes-os-helper --title "<title>" body.md: 0 failures, 2 warnings (S11 on "Affected actions", W5 on "underscores"), the same two answered above (PR-2/evidence/style-pr-body-title.txt).
+- Queue item updated in place: title_file set and listed in planned, records and the models key "title" added, and the notes say what changed.
+
+| PR | keep or rewrite | commits | diff before and after | tests | proof | queue item |
+|---|---|---|---|---|---|---|
+| #2 [sec:high] | rewrite (tree cf56cba5 unchanged by this hold answer) | fix, then tests | 1 file +8/-4 -> 3 files +70/-8 | three arms as before | proofs/Gizooyx__qubes-os-helper__2-r3 | JUDGE-QUEUE/items/RESUBMIT-V3-Gizooyx-qubes-os-helper-2.json (pr-revision, title_file added) |
