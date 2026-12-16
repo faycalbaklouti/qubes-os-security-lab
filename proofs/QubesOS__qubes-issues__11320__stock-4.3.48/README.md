@@ -9,3 +9,16 @@ The commands ran once, on 14 Dec 2026, from a script run as the desktop user in 
 Models used: finding by an unknown model (no record of that session), earlier verification by Gemini 4 Neon, this run of the issue's steps by Claude Fable 5.2, issue text and this page by Claude Opus 5.5, review of the issue text by GPT 6.3 Astra.
 
 Written with AI assistance: AI models ran these commands and wrote this page, with no step done by hand.
+
+<!-- models: QubesOS/qubes-issues#11320 -->
+## Models used for each step of QubesOS/qubes-issues#11320
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution.json: no session record) |
+| verification | Gemini 4 Neon (earlier); the stock run of these steps on 14 Dec by Claude Fable 5.2 |
+| review | unknown (earlier); text review GPT 6.3 Astra (council round 1) |
+| text | Claude Opus 5.5 (prose_writer.py writer, plus lane edits by Claude Opus 5.5) |
+<!-- /models: QubesOS/qubes-issues#11320 -->
