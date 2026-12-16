@@ -10,7 +10,8 @@ Q = f'{R}/JUDGE-QUEUE'
 PUBLISH = '/tmp/opencode/completion-20261212/publish_and_push.py'
 PROOF_LOCK = '/tmp/opencode/completion-20261212/.proof_step.lock'
 SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
-POST_KINDS = ('comment', 'reply', 'comment-edit', 'issue-edit', 'body-edit', 'new-issue', 'new-pr', 'pr-revision', 'pr-keep', 'pr-body-edit', 'mail')
+POST_KINDS = ('comment', 'reply', 'comment-edit', 'issue-edit', 'body-edit', 'new-issue', 'new-pr', 'pr-revision', 'pr-keep', 'pr-body-edit', 'mail',
+              'close-with-comment', 'pr-withdraw')
 PLACEHOLDERS = ('<PROOF_URL>', 'PROOF_PERMALINK', 'TRACKER_PROOF_URL', 'PROOF_URL', '<PROOF>')
 FOLDER_RE = re.compile(r'(/srv/qubes-lab/runs/completion-20261212/[A-Za-z0-9._-]+/proof-for-publish/([A-Za-z0-9._-]+))/?')
 

@@ -81,12 +81,13 @@ def utcnow():
     return datetime.datetime.now(datetime.timezone.utc)
 
 
-# CI accounts that post or edit result summaries. qubesos-bot is a User account on GitHub, so the Bot type alone misses it.
-CI_ACCOUNTS = {"qubesos-bot"}
+# CI accounts that post or edit result summaries. Some are User accounts on GitHub, so the Bot type alone misses them.
+CI_ACCOUNTS = {"qubesos-bot", "codecov-commenter"}
 
 
 def is_bot(user):
-    return (user or {}).get("type") == "Bot" or (user or {}).get("login") in CI_ACCOUNTS
+    login = (user or {}).get("login") or ""
+    return (user or {}).get("type") == "Bot" or login in CI_ACCOUNTS or login.endswith("[bot]")
 
 
 def parse_time(s):

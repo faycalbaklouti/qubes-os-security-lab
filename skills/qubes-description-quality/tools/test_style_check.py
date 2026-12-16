@@ -95,9 +95,10 @@ def test_disclosure_must_be_last(tmp_path):
     assert rc == 1 and failed(out, "disclosure"), out
 
 
-def test_models_line_is_required(tmp_path):
+def test_a_disclosure_is_required(tmp_path):
+    # Since 15 Dec a body without a model line must end with the one-sentence disclosure instead.
     rc, out = pr(tmp_path, GOOD_PR.replace(MODELS + "\n\n", ""))
-    assert rc == 1 and failed(out, "models-line"), out
+    assert rc == 1 and failed(out, "disclosure"), out
 
 
 def test_models_line_needs_real_model_names(tmp_path):
@@ -116,12 +117,16 @@ def test_model_name_outside_trailer_fails(tmp_path):
     assert rc == 1 and failed(out, "model-name"), out
 
 
-def test_other_projects_need_models_line_but_not_qubes_disclosure(tmp_path):
+def test_other_projects_need_a_disclosure_but_not_the_qubes_line(tmp_path):
     text = GOOD_PR.replace("\n\n" + DISCLOSURE, "")
     rc, out = pr(tmp_path, text, repo="mirage/qubes-mirage-firewall")
     assert rc == 0, out
-    rc, out = pr(tmp_path, text.replace("\n\n" + MODELS, ""), repo="mirage/qubes-mirage-firewall")
-    assert rc == 1 and failed(out, "models-line"), out
+    bare = text.replace("\n\n" + MODELS, "")
+    rc, out = pr(tmp_path, bare, repo="mirage/qubes-mirage-firewall")
+    assert rc == 1 and failed(out, "disclosure"), out
+    rc, out = pr(tmp_path, bare + "\n\nWritten with AI assistance: AI models wrote the patch and this text, with nothing checked by hand.",
+                 repo="mirage/qubes-mirage-firewall")
+    assert rc == 0, out
 
 
 def test_comment_needs_models_in_parentheses(tmp_path):
