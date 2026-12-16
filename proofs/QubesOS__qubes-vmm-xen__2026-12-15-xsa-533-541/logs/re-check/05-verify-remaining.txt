@@ -1,0 +1,272 @@
+TIMESTAMP_UTC: 2026-12-15T13:02:07.288198+00:00
+
+=== 1. XSA-534: mapcache_domain_init (R4.3 & R4.4) ===
+--- ./work/trees/q-release4.3/xen/arch/x86/domain_page.c:220-265 ---
+  220:         set_bit(idx, dcache->garbage);
+  221:     }
+  222: 
+  223:     local_irq_restore(flags);
+  224: }
+  225: 
+  226: int mapcache_domain_init(struct domain *d)
+  227: {
+  228:     struct mapcache_domain *dcache = &d->arch.pv.mapcache;
+  229:     unsigned int bitmap_pages;
+  230: 
+  231:     ASSERT(is_pv_domain(d));
+  232: 
+  233: #ifdef NDEBUG
+  234:     if ( !mem_hotplug && max_page <= PFN_DOWN(__pa(HYPERVISOR_VIRT_END - 1)) )
+  235:         return 0;
+  236: #endif
+  237: 
+  238:     BUILD_BUG_ON(MAPCACHE_VIRT_END + PAGE_SIZE * (3 +
+  239:                  2 * PFN_UP(BITS_TO_LONGS(MAPCACHE_ENTRIES) * sizeof(long))) >
+  240:                  MAPCACHE_VIRT_START + (PERDOMAIN_SLOT_MBYTES << 20));
+  241:     bitmap_pages = PFN_UP(BITS_TO_LONGS(MAPCACHE_ENTRIES) * sizeof(long));
+  242:     dcache->inuse = (void *)MAPCACHE_VIRT_END + PAGE_SIZE;
+  243:     dcache->garbage = dcache->inuse +
+  244:                       (bitmap_pages + 1) * PAGE_SIZE / sizeof(long);
+  245: 
+  246:     spin_lock_init(&dcache->lock);
+  247: 
+  248:     return create_perdomain_mapping(d, (unsigned long)dcache->inuse,
+  249:                                     2 * bitmap_pages + 1,
+  250:                                     NIL(l1_pgentry_t *), NULL);
+  251: }
+  252: 
+  253: int mapcache_vcpu_init(struct vcpu *v)
+  254: {
+  255:     struct domain *d = v->domain;
+  256:     struct mapcache_domain *dcache = &d->arch.pv.mapcache;
+  257:     unsigned long i;
+  258:     unsigned int ents = d->max_vcpus * MAPCACHE_VCPU_ENTRIES;
+  259:     unsigned int nr = PFN_UP(BITS_TO_LONGS(ents) * sizeof(long));
+  260: 
+  261:     if ( !is_pv_vcpu(v) || !dcache->inuse )
+  262:         return 0;
+  263: 
+  264:     if ( ents > dcache->entries )
+  265:     {
+--- ./work/trees/q-main/xen/arch/x86/domain_page.c:220-265 ---
+  220:         set_bit(idx, dcache->garbage);
+  221:     }
+  222: 
+  223:     local_irq_restore(flags);
+  224: }
+  225: 
+  226: int mapcache_domain_init(struct domain *d)
+  227: {
+  228:     struct mapcache_domain *dcache = &d->arch.pv.mapcache;
+  229:     unsigned int bitmap_pages;
+  230: 
+  231:     ASSERT(is_pv_domain(d));
+  232: 
+  233: #ifdef NDEBUG
+  234:     if ( !mem_hotplug && max_page <= PFN_DOWN(__pa(HYPERVISOR_VIRT_END - 1)) )
+  235:         return 0;
+  236: #endif
+  237: 
+  238:     BUILD_BUG_ON(MAPCACHE_VIRT_END + PAGE_SIZE * (3 +
+  239:                  2 * PFN_UP(BITS_TO_LONGS(MAPCACHE_ENTRIES) * sizeof(long))) >
+  240:                  MAPCACHE_VIRT_START + (PERDOMAIN_SLOT_MBYTES << 20));
+  241:     bitmap_pages = PFN_UP(BITS_TO_LONGS(MAPCACHE_ENTRIES) * sizeof(long));
+  242:     dcache->inuse = (void *)MAPCACHE_VIRT_END + PAGE_SIZE;
+  243:     dcache->garbage = dcache->inuse +
+  244:                       (bitmap_pages + 1) * PAGE_SIZE / sizeof(long);
+  245: 
+  246:     spin_lock_init(&dcache->lock);
+  247: 
+  248:     return create_perdomain_mapping(d, (unsigned long)dcache->inuse,
+  249:                                     2 * bitmap_pages + 1,
+  250:                                     NIL(l1_pgentry_t *), NULL);
+  251: }
+  252: 
+  253: int mapcache_vcpu_init(struct vcpu *v)
+  254: {
+  255:     struct domain *d = v->domain;
+  256:     struct mapcache_domain *dcache = &d->arch.pv.mapcache;
+  257:     unsigned long i;
+  258:     unsigned int ents = d->max_vcpus * MAPCACHE_VCPU_ENTRIES;
+  259:     unsigned int nr = PFN_UP(BITS_TO_LONGS(ents) * sizeof(long));
+  260: 
+  261:     if ( !is_pv_vcpu(v) || !dcache->inuse )
+  262:         return 0;
+  263: 
+  264:     if ( ents > dcache->entries )
+  265:     {
+
+=== 2. XSA-538: CHECK SHADOW PAGING / INTEL BOUNDARY ===
+--- ./work/trees/q-release4.3/xen/arch/x86/mm/p2m-ept.c:660-740 ---
+  660:                     e.emt = epte_get_entry_emt(p2m->domain, _gfn(gfn + i),
+  661:                                                _mfn(e.mfn), 0, &ipat,
+  662:                                                e.sa_p2mt);
+  663:                     e.ipat = ipat;
+  664: 
+  665:                     nt = p2m_recalc_type(e.recalc, e.sa_p2mt, p2m, gfn + i);
+  666:                     if ( nt != e.sa_p2mt )
+  667:                     {
+  668:                         e.sa_p2mt = nt;
+  669:                         ept_p2m_type_to_flags(p2m, &e);
+  670:                     }
+  671:                     e.recalc = 0;
+  672:                     wrc = atomic_write_ept_entry(p2m, &epte[i], e, level);
+  673:                     ASSERT(wrc == 0);
+  674:                 }
+  675:             }
+  676:             else
+  677:             {
+  678:                 int emt = epte_get_entry_emt(p2m->domain, _gfn(gfn),
+  679:                                              _mfn(e.mfn),
+  680:                                              level * EPT_TABLE_ORDER, &ipat,
+  681:                                              e.sa_p2mt);
+  682:                 bool recalc = e.recalc;
+  683: 
+  684:                 if ( recalc && p2m_is_changeable(e.sa_p2mt) )
+  685:                 {
+  686:                     unsigned long mask = ~0UL << (level * EPT_TABLE_ORDER);
+  687: 
+  688:                     ASSERT(e.sa_p2mt != p2m_ioreq_server);
+  689:                     switch ( p2m_is_logdirty_range(p2m, gfn & mask,
+  690:                                                    gfn | ~mask) )
+  691:                     {
+  692:                     case 0:
+  693:                          e.sa_p2mt = p2m_ram_rw;
+  694:                          e.recalc = 0;
+  695:                          break;
+  696:                     case 1:
+  697:                          e.sa_p2mt = p2m_ram_logdirty;
+  698:                          e.recalc = 0;
+  699:                          break;
+  700:                     default: /* Force split. */
+  701:                          emt = -1;
+  702:                          break;
+  703:                     }
+  704:                 }
+  705:                 if ( unlikely(emt < 0) )
+  706:                 {
+  707:                     if ( ept_split_super_page(p2m, &e, level, level - 1) )
+  708:                     {
+  709:                         wrc = atomic_write_ept_entry(p2m, &epte[i], e, level);
+  710:                         ASSERT(wrc == 0);
+  711:                         unmap_domain_page(epte);
+  712:                         mfn = e.mfn;
+  713:                         continue;
+  714:                     }
+  715:                     ept_free_entry(p2m, &e, level);
+  716:                     rc = -ENOMEM;
+  717:                     break;
+  718:                 }
+  719:                 e.emt = emt;
+  720:                 e.ipat = ipat;
+  721:                 e.recalc = 0;
+  722:                 if ( recalc && p2m_is_changeable(e.sa_p2mt) )
+  723:                     ept_p2m_type_to_flags(p2m, &e);
+  724:                 wrc = atomic_write_ept_entry(p2m, &epte[i], e, level);
+  725:                 ASSERT(wrc == 0);
+  726:             }
+  727: 
+  728:             rc = 1;
+  729:             break;
+  730:         }
+  731: 
+  732:         if ( e.emt == MTRR_NUM_TYPES )
+  733:         {
+  734:             ASSERT(is_epte_present(&e));
+  735:             ept_invalidate_emt_subtree(p2m, _mfn(e.mfn), e.recalc, level);
+  736:             smp_wmb();
+  737:             e.emt = 0;
+  738:             e.recalc = 0;
+  739:             wrc = atomic_write_ept_entry(p2m, &epte[i], e, level);
+  740:             ASSERT(wrc == 0);
+set_entry refs:
+xen/arch/x86/mm/mm-locks.h:259: * altp2ms synchronously in ept_set_entry().  At that point, we will hold
+xen/arch/x86/mm/p2m-ept.c:786: * ept_set_entry() computes 'need_modify_vtd_table' for itself,
+xen/arch/x86/mm/p2m-ept.c:792:ept_set_entry(struct p2m_domain *p2m, gfn_t gfn_, mfn_t mfn,
+xen/arch/x86/mm/p2m-ept.c:1442:    p2m->set_entry = ept_set_entry;
+xen/arch/x86/mm/p2m-pt.c:565:p2m_pt_set_entry(struct p2m_domain *p2m, gfn_t gfn_, mfn_t mfn,
+xen/arch/x86/mm/p2m-pt.c:1167:    p2m->set_entry = p2m_pt_set_entry;
+
+=== 3. rdevel-gap FULL RECHECK (XSA-524, 525, 535, 543) ===
+--- XSA-524 ---
+  xsa524.patch                 ([['4.17.x', 'xen-unstable']]) on R4.3: fwd=FAIL rev=OK
+  xsa524.patch                 ([['4.17.x', 'xen-unstable']]) on R4.4: fwd=OK rev=FAIL
+  xsa524-fix.patch             ([['4.17.x', 'xen-unstable']]) on R4.3: fwd=FAIL rev=OK
+  xsa524-fix.patch             ([['4.17.x', 'xen-unstable']]) on R4.4: fwd=FAIL rev=FAIL
+--- XSA-525 ---
+  xsa525/xsa525-1.patch        ([['4.21.x', 'xen-unstable']]) on R4.3: fwd=FAIL rev=FAIL
+  xsa525/xsa525-1.patch        ([['4.21.x', 'xen-unstable']]) on R4.4: fwd=OK rev=FAIL
+  xsa525/xsa525-2.patch        ([['4.21.x', 'xen-unstable']]) on R4.3: fwd=FAIL rev=FAIL
+  xsa525/xsa525-2.patch        ([['4.21.x', 'xen-unstable']]) on R4.4: fwd=OK rev=FAIL
+  xsa525/xsa525-3.patch        ([['4.21.x', 'xen-unstable']]) on R4.3: fwd=FAIL rev=FAIL
+  xsa525/xsa525-3.patch        ([['4.21.x', 'xen-unstable']]) on R4.4: fwd=FAIL rev=FAIL
+  xsa525/xsa525-4.18-1.patch   ([['4.17.x', '4.18.x']]) on R4.3: fwd=FAIL rev=FAIL
+  xsa525/xsa525-4.18-1.patch   ([['4.17.x', '4.18.x']]) on R4.4: fwd=OK rev=FAIL
+  xsa525/xsa525-4.18-2.patch   ([['4.17.x', '4.18.x']]) on R4.3: fwd=FAIL rev=FAIL
+  xsa525/xsa525-4.18-2.patch   ([['4.17.x', '4.18.x']]) on R4.4: fwd=FAIL rev=FAIL
+  xsa525/xsa525-4.18-3.patch   ([['4.17.x', '4.18.x']]) on R4.3: fwd=FAIL rev=FAIL
+  xsa525/xsa525-4.18-3.patch   ([['4.17.x', '4.18.x']]) on R4.4: fwd=FAIL rev=FAIL
+  xsa525/xsa525-4.19-1.patch   ([['4.19.x']]) on R4.3: fwd=FAIL rev=FAIL
+  xsa525/xsa525-4.19-1.patch   ([['4.19.x']]) on R4.4: fwd=OK rev=FAIL
+  xsa525/xsa525-4.19-2.patch   ([['4.19.x']]) on R4.3: fwd=FAIL rev=FAIL
+  xsa525/xsa525-4.19-2.patch   ([['4.19.x']]) on R4.4: fwd=FAIL rev=FAIL
+  xsa525/xsa525-4.19-3.patch   ([['4.19.x']]) on R4.3: fwd=FAIL rev=OK
+  xsa525/xsa525-4.19-3.patch   ([['4.19.x']]) on R4.4: fwd=FAIL rev=FAIL
+  xsa525/xsa525-4.20-1.patch   ([['4.20.x']]) on R4.3: fwd=FAIL rev=FAIL
+  xsa525/xsa525-4.20-1.patch   ([['4.20.x']]) on R4.4: fwd=OK rev=FAIL
+  xsa525/xsa525-4.20-2.patch   ([['4.20.x']]) on R4.3: fwd=FAIL rev=FAIL
+  xsa525/xsa525-4.20-2.patch   ([['4.20.x']]) on R4.4: fwd=FAIL rev=FAIL
+  xsa525/xsa525-4.20-3.patch   ([['4.20.x']]) on R4.3: fwd=FAIL rev=FAIL
+  xsa525/xsa525-4.20-3.patch   ([['4.20.x']]) on R4.4: fwd=FAIL rev=FAIL
+--- XSA-535 ---
+  xsa535/xsa535-1.patch        ([['4.19.x', 'xen-unstable']]) on R4.3: fwd=FAIL rev=OK
+  xsa535/xsa535-1.patch        ([['4.19.x', 'xen-unstable']]) on R4.4: fwd=OK rev=FAIL
+  xsa535/xsa535-2.patch        ([['4.19.x', 'xen-unstable']]) on R4.3: fwd=FAIL rev=OK
+  xsa535/xsa535-2.patch        ([['4.19.x', 'xen-unstable']]) on R4.4: fwd=OK rev=FAIL
+  xsa535/xsa535-3.patch        ([['4.19.x', 'xen-unstable']]) on R4.3: fwd=FAIL rev=OK
+  xsa535/xsa535-3.patch        ([['4.19.x', 'xen-unstable']]) on R4.4: fwd=OK rev=FAIL
+  xsa535/xsa535-4.18-1.patch   ([['4.17.x', '4.18.x']]) on R4.3: fwd=FAIL rev=OK
+  xsa535/xsa535-4.18-1.patch   ([['4.17.x', '4.18.x']]) on R4.4: fwd=OK rev=FAIL
+  xsa535/xsa535-4.18-2.patch   ([['4.17.x', '4.18.x']]) on R4.3: fwd=FAIL rev=FAIL
+  xsa535/xsa535-4.18-2.patch   ([['4.17.x', '4.18.x']]) on R4.4: fwd=FAIL rev=FAIL
+  xsa535/xsa535-4.18-3.patch   ([['4.17.x', '4.18.x']]) on R4.3: fwd=FAIL rev=FAIL
+  xsa535/xsa535-4.18-3.patch   ([['4.17.x', '4.18.x']]) on R4.4: fwd=FAIL rev=FAIL
+--- XSA-543 ---
+  xsa543.patch                 ([['4.17.x', 'xen-unstable']]) on R4.3: fwd=FAIL rev=OK
+  xsa543.patch                 ([['4.17.x', 'xen-unstable']]) on R4.4: fwd=OK rev=FAIL
+
+=== 4. LINUX UPSTREAM TAGS v7.3.9, v6.18.68, v6.12.122 (XSA-544..547) ===
+fetch rc=0
+
+--- Linux v7.3.9: error: unable to normalize alternate object path: ./ref/linux.git/.git/objects
+d88db0afbbce4f1e9d73fcd16ec4ed872b6a5bc5 ---
+  recent xen commits:
+    error: unable to normalize alternate object path: ./ref/linux.git/.git/objects
+    d2807c769 mptcp: drain the queues of a listen() that fails
+  XSA-544 xsa544-linux-1.patch  : rev=OK fwd=FAIL
+  XSA-544 xsa544-linux-2.patch  : rev=OK fwd=FAIL
+  XSA-545 xsa545-linux.patch    : rev=OK fwd=FAIL
+  XSA-546 xsa546-linux.patch    : rev=OK fwd=FAIL
+  XSA-547 xsa547-linux.patch    : rev=OK fwd=FAIL
+
+--- Linux v6.18.68: error: unable to normalize alternate object path: ./ref/linux.git/.git/objects
+a3c82e3f4eda6662daba4bc5b67b4078cc76aa60 ---
+  recent xen commits:
+    error: unable to normalize alternate object path: ./ref/linux.git/.git/objects
+    5d3668e35 vsock/bpf: release sock lock while waiting for data in recvmsg
+  XSA-544 xsa544-linux-1.patch  : rev=OK fwd=FAIL
+  XSA-544 xsa544-linux-2.patch  : rev=OK fwd=FAIL
+  XSA-545 xsa545-linux.patch    : rev=OK fwd=FAIL
+  XSA-546 xsa546-linux.patch    : rev=OK fwd=FAIL
+  XSA-547 xsa547-linux.patch    : rev=OK fwd=FAIL
+
+--- Linux v6.12.122: error: unable to normalize alternate object path: ./ref/linux.git/.git/objects
+d55bde4653692400e0cbb40c5400b295da34bf82 ---
+  recent xen commits:
+    error: unable to normalize alternate object path: ./ref/linux.git/.git/objects
+    3a091e641 workqueue: fix cancel_work_sync() on ordered workqueues
+  XSA-544 xsa544-linux-1.patch  : rev=OK fwd=FAIL
+  XSA-544 xsa544-linux-2.patch  : rev=OK fwd=FAIL
+  XSA-545 xsa545-linux.patch    : rev=OK fwd=FAIL
+  XSA-546 xsa546-linux.patch    : rev=OK fwd=FAIL
+  XSA-547 xsa547-linux.patch    : rev=OK fwd=FAIL
