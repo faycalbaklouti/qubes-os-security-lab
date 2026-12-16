@@ -100,5 +100,5 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | e2e | anthropic/claude-opus-5-5, this lane: RPM build, CI runs and the bare-metal run of 16 Dec on tree 7a92541d |
 | proof page | anthropic/claude-opus-5-5, this lane |
 | priority | claude-opus-5-5, lane PRIORITY-qubes-desktop-linux-common-83 (VERDICT.md: [perf:low]) |
-| title | anthropic/claude-opus-5-5, lane RESUBMIT-V3-desktop-linux-common, session of 16 Dec from 10:21 UTC (plan, title.txt); cut by openai/gpt-6.3-astra (COUNCIL/RESUBMIT-V3-desktop-linux-common-PR-83-title round 2), cut taken as is |
+| title | anthropic/claude-opus-5-5, lane RESUBMIT-V3-desktop-linux-common, session of 16 Dec from 11:56 UTC: title.txt is the posted title with only its tag changed to [perf:low] (orchestrator decision 11:02Z); title plan round 1 and cut round 2 by openai/gpt-6.3-astra (COUNCIL/RESUBMIT-V3-desktop-linux-common-PR-83-title), round-2 cut not taken, answered in round-2/RESPONSES.md |
 <!-- /models: QubesOS/qubes-desktop-linux-common#83 -->
