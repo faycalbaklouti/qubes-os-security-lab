@@ -39,3 +39,17 @@ The throwaway qubes, template and policy file were removed after the run (see th
 `setup-once.sh`, `lib.sh`, `phase.sh`, `swap.sh`, `bypass.sh`, `selfcheck.sh` (corrected check), `oldcheck.sh` (published check), the four `phase-*.log` files, and `tracker-correction.md`. `setup-attempts/phase-shipped-attempt1.log` is an earlier run in which git was missing (template not restarted after installing it) and the third-party key had no encryption subkey; its poisoning steps match the final run.
 
 `patch/0001-Disallow-trusted-key.patch`: the patch exactly as tested (applies with `git am`). `traces.md`: the full traces of the runs, as quoted in the submission.
+
+<!-- models: QubesOS/qubes-issues#11398 -->
+## Models used for each step of QubesOS/qubes-issues#11398
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution.json and DEEP-ATTRIB.md: no record names the finder) |
+| verification | Gemini 4 Carbon ('Cross-family QA of stage-userspace/out', 5 Dec, DEEP-ATTRIB) |
+| review | unknown (before the first posting); GPT 6.3 Astra (council round 1 of the 16 Dec rework, cut and reader); GPT 6.3 Astra (16 Dec hold: plan round 1, prose rounds 2 and 3 on title and body); Claude Opus 5.5 (pre-judge, 16 Dec) |
+| text | Claude Opus 5.5 (original body, K1a-sub, 12 Dec); Claude Opus 5.5 (body by prose_writer.py in a clean context, 16 Dec; plan, council answers, restorations and the 16 Dec hold changes by Claude Opus 5.5, this lane, 0 fallback messages); title by Claude Opus 5.5, this lane |
+| kind judgement | sec at filing (model of that judgement not recorded); Claude Opus 5.5 (SEC-GROUNDS-20261214, left as is); Claude Opus 5.5 (pre-judge priority check, 16 Dec) |
+<!-- /models: QubesOS/qubes-issues#11398 -->
