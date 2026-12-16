@@ -482,3 +482,7 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-app-linux-pdf-converter#67 | qvm-convert-pdf: archiving originals from another filesystem (proof for the revised PR) | see README | [README.md](QubesOS__qubes-app-linux-pdf-converter__archive-exdev-revision/README.md) |
 | mirage/shared-memory-ring#47 | mirage/shared-memory-ring#47: retest of the #45 and #46 cases | see README | [README.md](mirage__shared-memory-ring__47-retest/README.md) |
 | v4l2loopback/v4l2loopback#685 | v4l2loopback: reading a frame whose bytesused exceeds its buffer (PR #685) | see README | [README.md](v4l2loopback__v4l2loopback__685/README.md) |
+| FINDINGS-EXP-U58 | SecureDrop export: a drive label with " at " sends the export to the wrong place | see README | [README.md](freedomofpress__securedrop-client__export-drive-label-with-at/README.md) |
+| FINDINGS-EXP-U58 | SecureDrop Inbox against a hostile server: three minor bugs, four known gaps, and the checks that held | see README | [README.md](freedomofpress__securedrop-client__hostile-server-sync/README.md) |
+| FINDINGS-EXP-U58 | SecureDrop Workstation, live checks of 15 December 2026: admin qubes, preloaded viewers, the updater window, and two repeats | see README | [README.md](freedomofpress__securedrop-workstation__live-checks-2026-12-15/README.md) |
+| FINDINGS-EXP-U58 | SecureDrop sd-viewer: `.sd-export` files default to the export tool | see README | [README.md](freedomofpress__securedrop-workstation__sd-viewer-export-file-type/README.md) |

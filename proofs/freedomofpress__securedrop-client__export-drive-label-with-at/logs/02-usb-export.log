@@ -1,0 +1,396 @@
+
+==================== ITEM 2: REAL FILE EXPORT TO EMULATED USB THROUGH SD-DEVICES (SECUREDOP-EXPORT) ====================
+timestamp=2026-12-15T06:04:44Z host=dom0 boot_id=0d7a7263-cea7-42e8-817b-716e9a0669dd dom0_ksm=0 l0_ksm=on
+
+--- Disk image creation in sys-usb (rc=0) ---
+total 200M
+-rw-r--r--. 1 root root 16M Dec 15 06:04 f04_backing.img
+-rw-r--r--. 1 root root 32M Dec 15 06:04 luks_ext4.img
+-rw-r--r--. 1 root root 32M Dec 15 06:04 luks_label_dot.img
+-rw-r--r--. 1 root root 32M Dec 15 06:04 luks_label_home.img
+-rw-r--r--. 1 root root 32M Dec 15 06:04 luks_vfat.img
+-rw-r--r--. 1 root root 24M Dec 15 06:04 plain_ext4.img
+-rw-r--r--. 1 root root 32M Dec 15 06:04 tcrypt.img
+
+Expected payload SHA-256: dee365da271445ea6c4f152625922913ba474003895b2a067b6818e78c09bb9c
+
+=== 2a. Unencrypted ext4 USB (must be rejected) ===
+plug rc=0
+Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+Bus 001 Device 002: ID 0627:0001 Adomax Technology Co., Ltd QEMU Tablet
+Bus 002 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+Bus 002 Device 018: ID 1d6b:0104 Linux Foundation Multifunction Composite Gadget
+qvm-usb list:
+sys-usb:2-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  sd-devices (attached)
+
+sd-devices view:
+MODEL                     REVISION  SERIAL               DEVICE
+--------------------------------------------------------------------------
+Linux File-Stor Gadget    0618      U58TEST001           sda     
+NAME    RO TYPE MOUNTPOINT FSTYPE
+sda      0 disk            
+└─sda1   0 part            
+xvda     0 disk            
+├─xvda1  0 part            vfat
+├─xvda2  0 part            
+└─xvda3  0 part /          ext4
+xvdb     0 disk /rw        ext4
+xvdc     0 disk            
+├─xvdc1  0 part [SWAP]     swap
+└─xvdc3  0 part            
+
+sd-app -> sd-devices usb-test:
+QREXEC_RC=0
+STDOUT=''
+STDERR='Unrecognized value "gl-disable". Try GDK_DEBUG=help\nUnrecognized value "vulkan-disable". Try GDK_DEBUG=help\nINVALID_DEVICE_DETECTED\n'
+
+
+=== 2b. LUKS2 + ext4 USB (normal label SDEXPORT) ===
+plug rc=0
+qvm-usb list:
+sys-usb:2-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  sd-devices (attached)
+
+sd-devices view:
+MODEL                     REVISION  SERIAL               DEVICE
+--------------------------------------------------------------------------
+Linux File-Stor Gadget    0618      U58TEST001           sda     
+NAME    RO TYPE MOUNTPOINT FSTYPE
+sda      0 disk            
+└─sda1   0 part            crypto_LUKS
+xvda     0 disk            
+├─xvda1  0 part            vfat
+├─xvda2  0 part            
+└─xvda3  0 part /          ext4
+xvdb     0 disk /rw        ext4
+xvdc     0 disk            
+├─xvdc1  0 part [SWAP]     swap
+└─xvdc3  0 part            
+
+1) usb-test:
+QREXEC_RC=0
+STDOUT=''
+STDERR='Unrecognized value "gl-disable". Try GDK_DEBUG=help\nUnrecognized value "vulkan-disable". Try GDK_DEBUG=help\nDEVICE_LOCKED\n'
+
+2) export wrong passphrase:
+QREXEC_RC=0
+STDOUT=''
+STDERR='Unrecognized value "gl-disable". Try GDK_DEBUG=help\nUnrecognized value "vulkan-disable". Try GDK_DEBUG=help\nERROR_UNLOCK_LUKS\n'
+
+3) export correct passphrase:
+QREXEC_RC=0
+STDOUT=''
+STDERR='Unrecognized value "gl-disable". Try GDK_DEBUG=help\nUnrecognized value "vulkan-disable". Try GDK_DEBUG=help\nSUCCESS_EXPORT\n'
+
+sd-devices after export (must be unmounted & locked):
+NAME    RO TYPE MOUNTPOINT FSTYPE
+sda      0 disk            
+└─sda1   0 part            crypto_LUKS
+xvda     0 disk            
+├─xvda1  0 part            vfat
+├─xvda2  0 part            
+└─xvda3  0 part /          ext4
+xvdb     0 disk /rw        ext4
+xvdc     0 disk            
+├─xvdc1  0 part [SWAP]     swap
+└─xvdc3  0 part            
+total 72
+drwx------ 13 user user 4096 Dec 15 06:05 .
+drwxr-xr-x  3 root root 4096 Dec 15 05:34 ..
+-rw-r--r--  1 user user  220 May  9  2026 .bash_logout
+-rw-r--r--  1 user user 3526 May  9  2026 .bashrc
+drwx------  3 user user 4096 Dec 15 06:04 .config
+drwxr-xr-x  2 user user 4096 Dec 15 06:04 Desktop
+drwxr-xr-x  2 user user 4096 Dec 15 06:04 Documents
+drwxr-xr-x  2 user user 4096 Dec 15 06:04 Downloads
+drwxr-xr-x  4 user user 4096 Dec 15 05:37 .local
+lrwxrwxrwx  1 user user   24 Dec 15 05:34 .mailcap -> /opt/sdw/mailcap.default
+drwxr-xr-x  2 user user 4096 Dec 15 06:04 Music
+drwxr-xr-x  2 user user 4096 Dec 15 06:04 Pictures
+-rw-r--r--  1 user user  807 May  9  2026 .profile
+drwxr-xr-x  2 user user 4096 Dec 15 06:04 Public
+drwx------  3 user user 4096 Dec 15 06:05 .securedrop_export
+drwxr-xr-x  2 user user 4096 Dec 15 06:04 Templates
+drwxr-xr-x  2 user user 4096 Dec 15 06:04 Videos
+-rw-------  1 user user 7367 Dec 15 06:06 .xsession-errors
+
+LUKS2 ext4 disk contents verified in dom0:
+
+
+=== 2c. LUKS2 + FAT32 (vfat) USB (normal label SDVFAT) ===
+plug rc=0
+qvm-usb list:
+sys-usb:2-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  sd-devices (attached)
+
+export to LUKS2+vfat:
+QREXEC_RC=0
+STDOUT=''
+STDERR='Unrecognized value "gl-disable". Try GDK_DEBUG=help\nUnrecognized value "vulkan-disable". Try GDK_DEBUG=help\nSUCCESS_EXPORT\n'
+
+sd-devices export.log tail:
+2026-12-15 06:06:47,373 - securedrop_export.archive:37(validate) INFO: Parsing archive metadata
+2026-12-15 06:06:47,373 - securedrop_export.archive:41(validate) INFO: Command: disk
+2026-12-15 06:06:47,373 - securedrop_export.archive:49(validate) DEBUG: Validate export action
+2026-12-15 06:06:47,373 - securedrop_export.main:66(entrypoint) INFO: Archive extraction and metadata validation successful
+2026-12-15 06:06:47,373 - securedrop_export.main:72(entrypoint) INFO: Start disk service
+2026-12-15 06:06:47,373 - securedrop_export.disk.cli:47(get_volume) INFO: Checking connected volumes
+2026-12-15 06:06:47,561 - securedrop_export.disk.cli:97(get_volume) DEBUG: Checking removable, writable device /dev/sda
+2026-12-15 06:06:47,561 - securedrop_export.disk.cli:112(get_volume) DEBUG: Checking partition {child}
+2026-12-15 06:06:47,561 - securedrop_export.disk.cli:157(_get_supported_volume) DEBUG: sda1 is LUKS-encrypted
+2026-12-15 06:06:47,561 - securedrop_export.disk.cli:196(_get_supported_volume) DEBUG: /dev/sda1 is supported export target
+2026-12-15 06:06:47,561 - securedrop_export.disk.cli:126(get_volume) DEBUG: Export target is /dev/sda1
+2026-12-15 06:06:47,561 - securedrop_export.disk.service:62(export) DEBUG: Volume is locked, try unlocking
+2026-12-15 06:06:47,561 - securedrop_export.disk.cli:244(unlock_volume) DEBUG: Unlocking volume /dev/sda1
+2026-12-15 06:06:47,771 - securedrop_export.disk.cli:274(unlock_volume) DEBUG: Passing key
+2026-12-15 06:06:55,543 - securedrop_export.disk.cli:282(unlock_volume) DEBUG: Device is unlocked as /dev/dm-0
+2026-12-15 06:06:55,654 - securedrop_export.disk.cli:345(_mount_volume) DEBUG: Check to make sure udisks identified /dev/sda1 (unlocked as /dev/dm-0)
+2026-12-15 06:06:56,001 - securedrop_export.disk.cli:358(_mount_volume) DEBUG: udisks found /dev/sda1
+2026-12-15 06:06:56,001 - securedrop_export.disk.cli:361(_mount_volume) INFO: Mount /dev/dm-0 using udisksctl
+2026-12-15 06:07:01,033 - securedrop_export.disk.cli:370(_mount_volume) INFO: Successfully mounted device at /media/user/SDVFAT
+2026-12-15 06:07:01,034 - securedrop_export.disk.cli:382(_mount_volume) DEBUG: Close pexpect process
+2026-12-15 06:07:01,139 - securedrop_export.disk.service:65(export) DEBUG: Export to device
+2026-12-15 06:07:01,170 - securedrop_export.disk.cli:417(write_data_to_device) DEBUG: Copying file to sd-export-20261215-060647
+2026-12-15 06:07:01,341 - securedrop_export.disk.cli:420(write_data_to_device) INFO: File copied successfully to /media/user/SDVFAT/sd-export-20261215-060647
+2026-12-15 06:07:01,379 - securedrop_export.disk.cli:423(write_data_to_device) INFO: Read permissions granted on /media/user/SDVFAT/sd-export-20261215-060647
+2026-12-15 06:07:01,381 - securedrop_export.disk.cli:453(cleanup) DEBUG: Syncing filesystems
+2026-12-15 06:07:01,550 - securedrop_export.disk.cli:518(_remove_temp_directory) DEBUG: Deleting temporary directory /tmp/tmptw06z79v
+2026-12-15 06:07:01,586 - securedrop_export.disk.cli:470(_close_volume) DEBUG: Unmounting drive /dev/dm-0 from /media/user/SDVFAT
+2026-12-15 06:07:06,790 - securedrop_export.disk.cli:491(_close_volume) DEBUG: Closing drive /dev/sda1
+2026-12-15 06:07:08,291 - securedrop_export.main:74(entrypoint) INFO: Status: SUCCESS_EXPORT
+2026-12-15 06:07:08,297 - securedrop_export.main:176(_write_status) INFO: Write status SUCCESS_EXPORT
+
+LUKS2 vfat disk contents verified in dom0:
+
+
+=== 2d. TCRYPT / VeraCrypt USB (locked then unlocked) ===
+plug rc=0
+qvm-usb list:
+sys-usb:2-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  sd-devices (attached)
+
+1) locked TCRYPT usb-test (expected INVALID_DEVICE_DETECTED):
+QREXEC_RC=0
+STDOUT=''
+STDERR='Unrecognized value "gl-disable". Try GDK_DEBUG=help\nUnrecognized value "vulkan-disable". Try GDK_DEBUG=help\nINVALID_DEVICE_DETECTED\n'
+
+2) unlock TCRYPT in sd-devices via udisksctl (rc=0):
+EXPECT_PASS_IDX= 0
+OUT=  
+Unlocked /dev/sda1 as /dev/dm-0.
+
+    IdType:                     crypto_TCRYPT
+    IdUsage:                    crypto
+    PreferredDevice:            /dev/sda1
+NAME            RO TYPE  MOUNTPOINT FSTYPE
+sda              0 disk             
+└─sda1           0 part             
+  └─tcrypt-2049  0 crypt            ext4
+xvda             0 disk             
+├─xvda1          0 part             vfat
+├─xvda2          0 part             
+└─xvda3          0 part  /          ext4
+xvdb             0 disk  /rw        ext4
+xvdc             0 disk             
+├─xvdc1          0 part  [SWAP]     swap
+└─xvdc3          0 part             
+
+3) unlocked TCRYPT usb-test:
+QREXEC_RC=0
+STDOUT=''
+STDERR='Unrecognized value "gl-disable". Try GDK_DEBUG=help\nUnrecognized value "vulkan-disable". Try GDK_DEBUG=help\nDEVICE_WRITABLE\n'
+
+4) export to unlocked TCRYPT:
+QREXEC_RC=0
+STDOUT=''
+STDERR='Unrecognized value "gl-disable". Try GDK_DEBUG=help\nUnrecognized value "vulkan-disable". Try GDK_DEBUG=help\nSUCCESS_EXPORT\n'
+
+sd-devices after TCRYPT export:
+NAME    RO TYPE MOUNTPOINT FSTYPE
+sda      0 disk            
+└─sda1   0 part            
+xvda     0 disk            
+├─xvda1  0 part            vfat
+├─xvda2  0 part            
+└─xvda3  0 part /          ext4
+xvdb     0 disk /rw        ext4
+xvdc     0 disk            
+├─xvdc1  0 part [SWAP]     swap
+└─xvdc3  0 part            
+2026-12-15 06:07:58,338 - securedrop_export.main:62(entrypoint) DEBUG: Extract tarball
+2026-12-15 06:07:58,339 - securedrop_export.archive:71(extract_tarball) INFO: Extracting tarball /tmp/sd-app-Swbi59/archive.sd-export into /tmp/tmp0ps233ss
+2026-12-15 06:07:58,345 - securedrop_export.main:64(entrypoint) DEBUG: Validate metadata
+2026-12-15 06:07:58,345 - securedrop_export.archive:37(validate) INFO: Parsing archive metadata
+2026-12-15 06:07:58,345 - securedrop_export.archive:41(validate) INFO: Command: disk
+2026-12-15 06:07:58,346 - securedrop_export.archive:49(validate) DEBUG: Validate export action
+2026-12-15 06:07:58,346 - securedrop_export.main:66(entrypoint) INFO: Archive extraction and metadata validation successful
+2026-12-15 06:07:58,346 - securedrop_export.main:72(entrypoint) INFO: Start disk service
+2026-12-15 06:07:58,346 - securedrop_export.disk.cli:47(get_volume) INFO: Checking connected volumes
+2026-12-15 06:07:58,548 - securedrop_export.disk.cli:97(get_volume) DEBUG: Checking removable, writable device /dev/sda
+2026-12-15 06:07:58,548 - securedrop_export.disk.cli:112(get_volume) DEBUG: Checking partition {child}
+2026-12-15 06:07:58,548 - securedrop_export.disk.cli:209(_is_it_veracrypt) DEBUG: Check if /dev/sda1 is an unlocked VeraCrypt device
+2026-12-15 06:07:58,698 - securedrop_export.disk.cli:179(_get_supported_volume) DEBUG: /dev/sda1 encryption scheme is supported
+2026-12-15 06:07:58,701 - securedrop_export.disk.cli:182(_get_supported_volume) DEBUG: /dev/sda1 is mounted
+2026-12-15 06:07:58,701 - securedrop_export.disk.cli:126(get_volume) DEBUG: Export target is /dev/sda1
+2026-12-15 06:07:58,701 - securedrop_export.disk.service:55(export) DEBUG: Mounted volume detected, exporting files
+2026-12-15 06:07:58,751 - securedrop_export.disk.cli:417(write_data_to_device) DEBUG: Copying file to sd-export-20261215-060758
+2026-12-15 06:07:58,789 - securedrop_export.disk.cli:420(write_data_to_device) INFO: File copied successfully to /media/user/SDTCRYPT/sd-export-20261215-060758
+2026-12-15 06:07:58,825 - securedrop_export.disk.cli:423(write_data_to_device) INFO: Read permissions granted on /media/user/SDTCRYPT/sd-export-20261215-060758
+2026-12-15 06:07:58,825 - securedrop_export.disk.cli:453(cleanup) DEBUG: Syncing filesystems
+2026-12-15 06:07:59,241 - securedrop_export.disk.cli:518(_remove_temp_directory) DEBUG: Deleting temporary directory /tmp/tmp0ps233ss
+2026-12-15 06:07:59,279 - securedrop_export.disk.cli:470(_close_volume) DEBUG: Unmounting drive /dev/mapper/tcrypt-2049 from /media/user/SDTCRYPT
+2026-12-15 06:08:04,306 - securedrop_export.disk.cli:491(_close_volume) DEBUG: Closing drive /dev/sda1
+2026-12-15 06:08:05,569 - securedrop_export.main:74(entrypoint) INFO: Status: SUCCESS_EXPORT
+2026-12-15 06:08:05,569 - securedrop_export.main:176(_write_status) INFO: Write status SUCCESS_EXPORT
+
+TCRYPT disk contents verified in dom0 (rc=0):
+
+
+=== 2e. Hostile USB filesystem label 'USB at .' (LUKS2 + ext4) - 3-ARM LIVE TEST ===
+sd-devices installed cli.py: /opt/venvs/securedrop-export/lib/python3.13/site-packages/securedrop_export/disk/cli.py
+
+--- 2e ARM STOCK_BEFORE (plug rc=0) ---
+qvm-usb:
+sys-usb:2-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  sd-devices (attached)
+export result:
+QREXEC_RC=0
+STDOUT=''
+STDERR='Unrecognized value "gl-disable". Try GDK_DEBUG=help\nUnrecognized value "vulkan-disable". Try GDK_DEBUG=help\nSUCCESS_EXPORT\n'
+sd-devices local disk:
+--- /home/user/sd-export-* ---
+/home/user/sd-export-20261215-060831:
+total 12
+drwxr--r--  3 user user 4096 Dec 15 06:08 .
+drwx------ 14 user user 4096 Dec 15 06:08 ..
+drwxr--r--  3 user user 4096 Dec 15 06:08 export_data
+--- export.log tail ---
+2026-12-15 06:08:31,907 - securedrop_export.disk.cli:126(get_volume) DEBUG: Export target is /dev/sda1
+2026-12-15 06:08:31,907 - securedrop_export.disk.service:62(export) DEBUG: Volume is locked, try unlocking
+2026-12-15 06:08:31,907 - securedrop_export.disk.cli:244(unlock_volume) DEBUG: Unlocking volume /dev/sda1
+2026-12-15 06:08:32,095 - securedrop_export.disk.cli:274(unlock_volume) DEBUG: Passing key
+2026-12-15 06:08:39,966 - securedrop_export.disk.cli:282(unlock_volume) DEBUG: Device is unlocked as /dev/dm-0
+2026-12-15 06:08:40,088 - securedrop_export.disk.cli:345(_mount_volume) DEBUG: Check to make sure udisks identified /dev/sda1 (unlocked as /dev/dm-0)
+2026-12-15 06:08:40,400 - securedrop_export.disk.cli:358(_mount_volume) DEBUG: udisks found /dev/sda1
+2026-12-15 06:08:40,401 - securedrop_export.disk.cli:361(_mount_volume) INFO: Mount /dev/dm-0 using udisksctl
+2026-12-15 06:08:47,176 - securedrop_export.disk.cli:370(_mount_volume) INFO: Successfully mounted device at .
+2026-12-15 06:08:47,176 - securedrop_export.disk.cli:382(_mount_volume) DEBUG: Close pexpect process
+2026-12-15 06:08:47,283 - securedrop_export.disk.service:65(export) DEBUG: Export to device
+2026-12-15 06:08:47,338 - securedrop_export.disk.cli:417(write_data_to_device) DEBUG: Copying file to sd-export-20261215-060831
+2026-12-15 06:08:47,384 - securedrop_export.disk.cli:420(write_data_to_device) INFO: File copied successfully to ./sd-export-20261215-060831
+2026-12-15 06:08:47,441 - securedrop_export.disk.cli:423(write_data_to_device) INFO: Read permissions granted on ./sd-export-20261215-060831
+2026-12-15 06:08:47,442 - securedrop_export.disk.cli:453(cleanup) DEBUG: Syncing filesystems
+2026-12-15 06:08:47,769 - securedrop_export.disk.cli:518(_remove_temp_directory) DEBUG: Deleting temporary directory /tmp/tmp3ywmzycl
+2026-12-15 06:08:47,814 - securedrop_export.disk.cli:470(_close_volume) DEBUG: Unmounting drive /dev/dm-0 from .
+2026-12-15 06:08:52,829 - securedrop_export.disk.cli:491(_close_volume) DEBUG: Closing drive /dev/sda1
+2026-12-15 06:08:54,217 - securedrop_export.main:74(entrypoint) INFO: Status: SUCCESS_EXPORT
+2026-12-15 06:08:54,218 - securedrop_export.main:176(_write_status) INFO: Write status SUCCESS_EXPORT
+LUKS disk contents:
+
+Applied mount-regex fix in sd-devices: PATCHED_CLI_OK
+
+
+--- 2e ARM PATCHED (plug rc=0) ---
+qvm-usb:
+sys-usb:2-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  sd-devices (attached)
+export result:
+QREXEC_RC=0
+STDOUT=''
+STDERR='/opt/venvs/securedrop-export/lib/python3.13/site-packages/securedrop_export/disk/cli.py:336: SyntaxWarning: invalid escape sequence \'\\S\'\n  "Mounted /dev/\\S+ at (/[^\\r\\n]+)[\\r\\n]",\nUnrecognized value "gl-disable". Try GDK_DEBUG=help\nUnrecognized value "vulkan-disable". Try GDK_DEBUG=help\nSUCCESS_EXPORT\n'
+sd-devices local disk:
+--- /home/user/sd-export-* ---
+--- export.log tail ---
+2026-12-15 06:09:21,007 - securedrop_export.disk.cli:126(get_volume) DEBUG: Export target is /dev/sda1
+2026-12-15 06:09:21,007 - securedrop_export.disk.service:62(export) DEBUG: Volume is locked, try unlocking
+2026-12-15 06:09:21,007 - securedrop_export.disk.cli:244(unlock_volume) DEBUG: Unlocking volume /dev/sda1
+2026-12-15 06:09:21,205 - securedrop_export.disk.cli:274(unlock_volume) DEBUG: Passing key
+2026-12-15 06:09:28,099 - securedrop_export.disk.cli:282(unlock_volume) DEBUG: Device is unlocked as /dev/dm-0
+2026-12-15 06:09:28,215 - securedrop_export.disk.cli:345(_mount_volume) DEBUG: Check to make sure udisks identified /dev/sda1 (unlocked as /dev/dm-0)
+2026-12-15 06:09:28,497 - securedrop_export.disk.cli:358(_mount_volume) DEBUG: udisks found /dev/sda1
+2026-12-15 06:09:28,501 - securedrop_export.disk.cli:361(_mount_volume) INFO: Mount /dev/dm-0 using udisksctl
+2026-12-15 06:09:34,032 - securedrop_export.disk.cli:370(_mount_volume) INFO: Successfully mounted device at /media/user/USB at .
+2026-12-15 06:09:34,034 - securedrop_export.disk.cli:382(_mount_volume) DEBUG: Close pexpect process
+2026-12-15 06:09:34,137 - securedrop_export.disk.service:65(export) DEBUG: Export to device
+2026-12-15 06:09:34,195 - securedrop_export.disk.cli:417(write_data_to_device) DEBUG: Copying file to sd-export-20261215-060920
+2026-12-15 06:09:34,239 - securedrop_export.disk.cli:420(write_data_to_device) INFO: File copied successfully to /media/user/USB at ./sd-export-20261215-060920
+2026-12-15 06:09:34,283 - securedrop_export.disk.cli:423(write_data_to_device) INFO: Read permissions granted on /media/user/USB at ./sd-export-20261215-060920
+2026-12-15 06:09:34,283 - securedrop_export.disk.cli:453(cleanup) DEBUG: Syncing filesystems
+2026-12-15 06:09:34,687 - securedrop_export.disk.cli:518(_remove_temp_directory) DEBUG: Deleting temporary directory /tmp/tmpa4ylrv7d
+2026-12-15 06:09:34,735 - securedrop_export.disk.cli:470(_close_volume) DEBUG: Unmounting drive /dev/dm-0 from /media/user/USB at .
+2026-12-15 06:09:39,701 - securedrop_export.disk.cli:491(_close_volume) DEBUG: Closing drive /dev/sda1
+2026-12-15 06:09:41,071 - securedrop_export.main:74(entrypoint) INFO: Status: SUCCESS_EXPORT
+2026-12-15 06:09:41,081 - securedrop_export.main:176(_write_status) INFO: Write status SUCCESS_EXPORT
+LUKS disk contents:
+
+
+--- 2e ARM REVERTED (plug rc=0) ---
+qvm-usb:
+sys-usb:2-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  sd-devices (attached)
+export result:
+QREXEC_RC=0
+STDOUT=''
+STDERR='Unrecognized value "gl-disable". Try GDK_DEBUG=help\nUnrecognized value "vulkan-disable". Try GDK_DEBUG=help\nSUCCESS_EXPORT\n'
+sd-devices local disk:
+--- /home/user/sd-export-* ---
+/home/user/sd-export-20261215-061005:
+total 12
+drwxr--r--  3 user user 4096 Dec 15 06:10 .
+drwx------ 14 user user 4096 Dec 15 06:10 ..
+drwxr--r--  3 user user 4096 Dec 15 06:10 export_data
+--- export.log tail ---
+2026-12-15 06:10:05,865 - securedrop_export.disk.cli:126(get_volume) DEBUG: Export target is /dev/sda1
+2026-12-15 06:10:05,865 - securedrop_export.disk.service:62(export) DEBUG: Volume is locked, try unlocking
+2026-12-15 06:10:05,865 - securedrop_export.disk.cli:244(unlock_volume) DEBUG: Unlocking volume /dev/sda1
+2026-12-15 06:10:06,043 - securedrop_export.disk.cli:274(unlock_volume) DEBUG: Passing key
+2026-12-15 06:10:13,041 - securedrop_export.disk.cli:282(unlock_volume) DEBUG: Device is unlocked as /dev/dm-0
+2026-12-15 06:10:13,153 - securedrop_export.disk.cli:345(_mount_volume) DEBUG: Check to make sure udisks identified /dev/sda1 (unlocked as /dev/dm-0)
+2026-12-15 06:10:13,493 - securedrop_export.disk.cli:358(_mount_volume) DEBUG: udisks found /dev/sda1
+2026-12-15 06:10:13,493 - securedrop_export.disk.cli:361(_mount_volume) INFO: Mount /dev/dm-0 using udisksctl
+2026-12-15 06:10:18,903 - securedrop_export.disk.cli:370(_mount_volume) INFO: Successfully mounted device at .
+2026-12-15 06:10:18,903 - securedrop_export.disk.cli:382(_mount_volume) DEBUG: Close pexpect process
+2026-12-15 06:10:19,017 - securedrop_export.disk.service:65(export) DEBUG: Export to device
+2026-12-15 06:10:19,071 - securedrop_export.disk.cli:417(write_data_to_device) DEBUG: Copying file to sd-export-20261215-061005
+2026-12-15 06:10:19,115 - securedrop_export.disk.cli:420(write_data_to_device) INFO: File copied successfully to ./sd-export-20261215-061005
+2026-12-15 06:10:19,158 - securedrop_export.disk.cli:423(write_data_to_device) INFO: Read permissions granted on ./sd-export-20261215-061005
+2026-12-15 06:10:19,160 - securedrop_export.disk.cli:453(cleanup) DEBUG: Syncing filesystems
+2026-12-15 06:10:19,294 - securedrop_export.disk.cli:518(_remove_temp_directory) DEBUG: Deleting temporary directory /tmp/tmpmar5q4mc
+2026-12-15 06:10:19,336 - securedrop_export.disk.cli:470(_close_volume) DEBUG: Unmounting drive /dev/dm-0 from .
+2026-12-15 06:10:23,835 - securedrop_export.disk.cli:491(_close_volume) DEBUG: Closing drive /dev/sda1
+2026-12-15 06:10:25,231 - securedrop_export.main:74(entrypoint) INFO: Status: SUCCESS_EXPORT
+2026-12-15 06:10:25,231 - securedrop_export.main:176(_write_status) INFO: Write status SUCCESS_EXPORT
+LUKS disk contents:
+
+
+=== 2f. Benign USB filesystem label 'Work at Home' (LUKS2 + ext4) ===
+plug rc=0
+qvm-usb list:
+sys-usb:2-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  sd-devices (attached)
+
+export to 'Work at Home' USB:
+QREXEC_RC=0
+STDOUT=''
+STDERR='Unrecognized value "gl-disable". Try GDK_DEBUG=help\nUnrecognized value "vulkan-disable". Try GDK_DEBUG=help\nmkdir: cannot create directory ‘Home/sd-export-20261215-061050’: No such file or directory\nERROR_EXPORT\n'
+
+sd-devices export.log tail:
+2026-12-15 06:10:50,134 - securedrop_export.disk.cli:47(get_volume) INFO: Checking connected volumes
+2026-12-15 06:10:50,358 - securedrop_export.disk.cli:97(get_volume) DEBUG: Checking removable, writable device /dev/sda
+2026-12-15 06:10:50,371 - securedrop_export.disk.cli:112(get_volume) DEBUG: Checking partition {child}
+2026-12-15 06:10:50,374 - securedrop_export.disk.cli:157(_get_supported_volume) DEBUG: sda1 is LUKS-encrypted
+2026-12-15 06:10:50,374 - securedrop_export.disk.cli:196(_get_supported_volume) DEBUG: /dev/sda1 is supported export target
+2026-12-15 06:10:50,374 - securedrop_export.disk.cli:126(get_volume) DEBUG: Export target is /dev/sda1
+2026-12-15 06:10:50,374 - securedrop_export.disk.service:62(export) DEBUG: Volume is locked, try unlocking
+2026-12-15 06:10:50,374 - securedrop_export.disk.cli:244(unlock_volume) DEBUG: Unlocking volume /dev/sda1
+2026-12-15 06:10:50,561 - securedrop_export.disk.cli:274(unlock_volume) DEBUG: Passing key
+2026-12-15 06:10:58,244 - securedrop_export.disk.cli:282(unlock_volume) DEBUG: Device is unlocked as /dev/dm-0
+2026-12-15 06:10:58,411 - securedrop_export.disk.cli:345(_mount_volume) DEBUG: Check to make sure udisks identified /dev/sda1 (unlocked as /dev/dm-0)
+2026-12-15 06:10:58,713 - securedrop_export.disk.cli:358(_mount_volume) DEBUG: udisks found /dev/sda1
+2026-12-15 06:10:58,713 - securedrop_export.disk.cli:361(_mount_volume) INFO: Mount /dev/dm-0 using udisksctl
+2026-12-15 06:11:06,424 - securedrop_export.disk.cli:370(_mount_volume) INFO: Successfully mounted device at Home
+2026-12-15 06:11:06,424 - securedrop_export.disk.cli:382(_mount_volume) DEBUG: Close pexpect process
+2026-12-15 06:11:06,613 - securedrop_export.disk.service:65(export) DEBUG: Export to device
+2026-12-15 06:11:06,770 - securedrop_export.disk.cli:426(write_data_to_device) ERROR: Command '['mkdir', 'Home/sd-export-20261215-061050']' returned non-zero exit status 1.
+2026-12-15 06:11:06,787 - securedrop_export.disk.cli:453(cleanup) DEBUG: Syncing filesystems
+2026-12-15 06:11:07,614 - securedrop_export.disk.cli:518(_remove_temp_directory) DEBUG: Deleting temporary directory /tmp/tmpjx2tjkmb
+2026-12-15 06:11:07,703 - securedrop_export.disk.cli:470(_close_volume) DEBUG: Unmounting drive /dev/dm-0 from Home
+2026-12-15 06:11:15,139 - securedrop_export.disk.cli:491(_close_volume) DEBUG: Closing drive /dev/sda1
+2026-12-15 06:11:17,459 - securedrop_export.disk.service:80(export) DEBUG: 
+2026-12-15 06:11:17,460 - securedrop_export.disk.service:82(export) ERROR: Enountered ERROR_EXPORT while trying to export
+2026-12-15 06:11:17,460 - securedrop_export.main:74(entrypoint) INFO: Status: ERROR_EXPORT
+2026-12-15 06:11:17,460 - securedrop_export.main:176(_write_status) INFO: Write status ERROR_EXPORT
+
