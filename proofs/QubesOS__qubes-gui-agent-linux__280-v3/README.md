@@ -49,3 +49,15 @@ The earlier head `595931b` of this PR carried a stub-based unit test of the pixm
 Models used: first patch of 8 Dec not recorded (that session's transcript is missing, so the code was rewritten); rework of the patch and commit message, test scripts, test runs and this page by Claude Opus 5.5 (anthropic/claude-opus-5-5); plan, patch and final-tree reviews by GPT 6.3 Astra (openai/gpt-6.3-astra); PR description by Claude Opus 5.5, cut by GPT 6.3 Astra.
 
 Written with AI assistance: AI agents rewrote the patch, ran every test and wrote this page, and nothing was checked by hand.
+
+<!-- models: QubesOS/qubes-gui-agent-linux#280 -->
+## Models used for each step of QubesOS/qubes-gui-agent-linux#280
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| code | anthropic/claude-opus-5-5 (lane RESUBMIT-V3-gui-agent-linux; code rewritten, nothing reused from 595931b) |
+| text | anthropic/claude-opus-5-5 via prose_writer.py (WRITER-OUT model=claude-opus-5-5); cut by openai/gpt-6.3-astra; disclosure sentence by the lane |
+| review | openai/gpt-6.3-astra: plan round 1, patch round 2, shape round 3 (ship, tree b69eff53), openai/gpt-6.3-astra: prose cut and reader round 1 (clean) |
+<!-- /models: QubesOS/qubes-gui-agent-linux#280 -->
