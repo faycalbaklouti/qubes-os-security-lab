@@ -360,3 +360,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | FINDINGS-EXP-U32 | A card with 120 partitions kept udev in dom0 busy for 11 minutes in one test | see README | [README.md](QubesOS__qubes-linux-utils__udev-block-many-partitions/README.md) |
 | QubesOS/qubes-gui-daemon#193 | qubes-gui-daemon#193: a window in a window manager's frame keeps its frame | see README | [README.md](QubesOS__qubes-gui-daemon__193-r2/README.md) |
 | QubesOS/qubes-issues#11386 | Steps of qubes-issues#11386, run on 16 Dec 2026 | see README | [README.md](QubesOS__qubes-issues__11386-steps-20261216/README.md) |
+| QubesOS/qubes-issues#11387 | Steps of qubes-issues#11387, run on 16 Dec 2026 | see README | [README.md](QubesOS__qubes-issues__11387-steps-20261216/README.md) |
