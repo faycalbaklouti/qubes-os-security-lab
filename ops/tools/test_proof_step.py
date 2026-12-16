@@ -11,11 +11,14 @@ RUNS = ps.R
 @pytest.fixture
 def lab(monkeypatch, tmp_path):
     files, pushes, held, rewrites, ready, checks = {}, [], {}, [], [], []
+    rechecks, released, verdicts = [], [], {}
 
     def ssh(host, cmd, inp=None, timeout=300):
         out, code = '', 0
         if cmd == 'python3 -':
-            out = json.dumps(ready)
+            out = json.dumps(rechecks if inp == ps.HELD_AUTHORSHIP else ready)
+        elif 'held-archive' in cmd:
+            released.append(cmd)
         elif cmd.startswith('cat > '):
             held[cmd[6:]] = inp
         elif cmd.startswith('cat '):
@@ -27,7 +30,7 @@ def lab(monkeypatch, tmp_path):
             out = '[]'
         elif cmd.startswith('python3 - ') and 'README.md' in cmd:
             checks.append(cmd)
-            out = 'OK'
+            out = verdicts.get(cmd.split(' ')[2].strip("'"), 'OK')
         return subprocess.CompletedProcess(cmd, code, out, '')
 
     def run(args, **kwargs):
@@ -54,7 +57,7 @@ def lab(monkeypatch, tmp_path):
     def main(ids):
         ready[:] = ids
         ps.main()
-    main.checks = checks
+    main.checks, main.rechecks, main.released, main.verdicts = checks, rechecks, released, verdicts
     return add, main, pushes, held, rewrites
 
 
@@ -86,6 +89,18 @@ def test_the_authorship_check_gets_only_the_lane_name_quoted(lab):
     main(['A', 'B'])
     assert [c.split(' ')[2] for c in main.checks] == ["'RESUBMIT-V3-vmm-xen'", "'RESUBMIT-CODE-w2'"]
     assert all(c.count("'") == 4 for c in main.checks)
+
+
+def test_an_authorship_hold_is_released_once_the_lane_wrote_its_own_readme(lab, capsys):
+    add, main, pushes, held, rewrites = lab
+    add('A', 'L1', 'mine', author='L1')
+    add('B', 'L2', 'lost', author='OLD-LANE')
+    main.rechecks[:] = ['A', 'B']
+    main.verdicts['OLD-LANE'] = 'FAIL no transcript of OLD-LANE on this host'
+    main([])
+    out = capsys.readouterr().out
+    assert 'PROOF-UNHELD A' in out and 'PROOF-UNHELD B' not in out
+    assert len(main.released) == 1 and 'held/A.md' in main.released[0]
 
 
 def test_a_refused_folder_holds_only_its_own_item(lab, capsys):
