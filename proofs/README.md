@@ -497,3 +497,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | FINDINGS-EXP-U48-A2 | Anti Evil Maid on Qubes OS 4.3.2 with an emulated TPM 2.0 | see README | [README.md](QubesOS__qubes-antievilmaid__tpm2-walkthrough/README.md) |
 | FINDINGS-EXP-U48-A2 | fwupd `update-heads` with forged metadata from the UpdateVM, on Qubes OS 4.3.2 | see README | [README.md](fwupd__fwupd__update-heads-e2e/README.md) |
 | FINDINGS-EXP-U48-A2 | Heads booting an installed Qubes OS 4.3.2: owner setup, tamper cases, a kernel update and the ISO check | see README | [README.md](linuxboot__heads__qubes-432-e2e/README.md) |
+| QubesOS/qubes-app-linux-usb-proxy#65 | qubes-app-linux-usb-proxy#65: what the attachment cache misses, and a review of the cache commits | see README | [README.md](QubesOS__qubes-app-linux-usb-proxy__65-cache-review/README.md) |

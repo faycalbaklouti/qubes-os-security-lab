@@ -1,0 +1,101 @@
+Unit test arms, qubesusbproxy TC_30_USBProxy_core3
+Build host: Ubuntu, Python 3.12.3, qubes-core-admin main fb2b66d and qubes-core-qrexec main af10573 on PYTHONPATH. No qube involved.
+Branch head 59d32b4, tree 30078581ca317da59eab9275ae63d926fcf9a918.
+Run: 2026-12-16T18:22:40.624Z
+
+## A. Reverted cache code (4591e95) with only the new tests
+$ git checkout 4591e95 && git checkout -q 59d32b4 -- qubesusbproxy/tests.py
+$ python3 -m unittest -v qubesusbproxy.tests.TC_30_USBProxy_core3
+head: 4591e95 Merge remote-tracking branch 'origin/pr/58'
+qubesusbproxy.tests/TC_30_USBProxy_core3/test_030_on_domain_shutdown_frontend ... ok
+qubesusbproxy.tests/TC_30_USBProxy_core3/test_031_detach_from_backend ... ERROR
+qubesusbproxy.tests/TC_30_USBProxy_core3/test_032_failed_attach_not_listed ... FAIL
+qubesusbproxy.tests/TC_30_USBProxy_core3/test_033_failed_detach_still_listed ... FAIL
+ERROR: qubesusbproxy.tests/TC_30_USBProxy_core3/test_031_detach_from_backend
+  File "/tmp/arm/qubesusbproxy/tests.py", line 1045, in test_031_detach_from_backend
+qubesusbproxy.core3ext.QubesUSBException: Device sys-usb:1-1 not connected to VM front-vm
+FAIL: qubesusbproxy.tests/TC_30_USBProxy_core3/test_032_failed_attach_not_listed
+  File "/tmp/arm/qubesusbproxy/tests.py", line 1074, in test_032_failed_attach_not_listed
+AssertionError: Lists differ: [(front-vm+1-1:0000:0000::?******, {})] != []
+FAIL: qubesusbproxy.tests/TC_30_USBProxy_core3/test_033_failed_detach_still_listed
+  File "/tmp/arm/qubesusbproxy/tests.py", line 1096, in test_033_failed_detach_still_listed
+AssertionError: Lists differ: [front-vm+1-1] != [sys-usb+1-1]
+Ran 18 tests in 0.716s
+FAILED (failures=2, errors=1)
+
+## B. Branch head: cache, both fixes, tests
+$ git checkout cache-restore
+$ python3 -m unittest -v qubesusbproxy.tests.TC_30_USBProxy_core3
+head: 59d32b4 q-dev: add tests for attachments listed from the cache
+qubesusbproxy.tests/TC_30_USBProxy_core3/test_030_on_domain_shutdown_frontend ... ok
+qubesusbproxy.tests/TC_30_USBProxy_core3/test_031_detach_from_backend ... ok
+qubesusbproxy.tests/TC_30_USBProxy_core3/test_032_failed_attach_not_listed ... ok
+qubesusbproxy.tests/TC_30_USBProxy_core3/test_033_failed_detach_still_listed ... ok
+Ran 18 tests in 0.757s
+OK
+
+## C. Head with fix 2 (undo on failure) reverted
+$ git checkout cache-restore && git revert --no-edit -n 55f67c5
+$ python3 -m unittest -v qubesusbproxy.tests.TC_30_USBProxy_core3
+head: 59d32b4 q-dev: add tests for attachments listed from the cache
+qubesusbproxy.tests/TC_30_USBProxy_core3/test_030_on_domain_shutdown_frontend ... ok
+qubesusbproxy.tests/TC_30_USBProxy_core3/test_031_detach_from_backend ... ok
+qubesusbproxy.tests/TC_30_USBProxy_core3/test_032_failed_attach_not_listed ... FAIL
+qubesusbproxy.tests/TC_30_USBProxy_core3/test_033_failed_detach_still_listed ... FAIL
+FAIL: qubesusbproxy.tests/TC_30_USBProxy_core3/test_032_failed_attach_not_listed
+  File "/tmp/arm/qubesusbproxy/tests.py", line 1074, in test_032_failed_attach_not_listed
+AssertionError: Lists differ: [(sys-usb+1-1:1a0a:badd:Device:uffff00u020600u0a0000, {})] != []
+FAIL: qubesusbproxy.tests/TC_30_USBProxy_core3/test_033_failed_detach_still_listed
+  File "/tmp/arm/qubesusbproxy/tests.py", line 1096, in test_033_failed_detach_still_listed
+AssertionError: Lists differ: [] != [sys-usb+1-1]
+Ran 18 tests in 0.740s
+FAILED (failures=2)
+
+## D. Head with fix 1 (backend in Port) reverted
+$ git checkout cache-restore && git revert --no-edit -n d6a5723
+$ python3 -m unittest -v qubesusbproxy.tests.TC_30_USBProxy_core3
+head: 59d32b4 q-dev: add tests for attachments listed from the cache
+qubesusbproxy.tests/TC_30_USBProxy_core3/test_030_on_domain_shutdown_frontend ... ok
+qubesusbproxy.tests/TC_30_USBProxy_core3/test_031_detach_from_backend ... ERROR
+qubesusbproxy.tests/TC_30_USBProxy_core3/test_032_failed_attach_not_listed ... ok
+qubesusbproxy.tests/TC_30_USBProxy_core3/test_033_failed_detach_still_listed ... FAIL
+ERROR: qubesusbproxy.tests/TC_30_USBProxy_core3/test_031_detach_from_backend
+  File "/tmp/arm/qubesusbproxy/tests.py", line 1045, in test_031_detach_from_backend
+qubesusbproxy.core3ext.QubesUSBException: Device sys-usb:1-1 not connected to VM front-vm
+FAIL: qubesusbproxy.tests/TC_30_USBProxy_core3/test_033_failed_detach_still_listed
+  File "/tmp/arm/qubesusbproxy/tests.py", line 1096, in test_033_failed_detach_still_listed
+AssertionError: Lists differ: [front-vm+1-1] != [sys-usb+1-1]
+Ran 18 tests in 0.690s
+FAILED (failures=1, errors=1)
+
+## E. Commit 1 (fbe494a, cherry-picked unchanged) on its own
+$ git checkout 76f979f
+$ python3 -m unittest -v qubesusbproxy.tests.TC_30_USBProxy_core3
+head: 76f979f Query attachments from cache
+qubesusbproxy.tests/TC_30_USBProxy_core3/test_030_on_domain_shutdown_frontend ... ok
+Ran 15 tests in 0.606s
+OK
+
+## E. Commit 2 (fix 1) on its own
+$ git checkout d6a5723
+$ python3 -m unittest -v qubesusbproxy.tests.TC_30_USBProxy_core3
+head: d6a5723 q-dev: list cached attachments with the backend qube
+qubesusbproxy.tests/TC_30_USBProxy_core3/test_030_on_domain_shutdown_frontend ... ok
+Ran 15 tests in 0.583s
+OK
+
+## E. Commit 3 (fix 2) on its own
+$ git checkout 55f67c5
+$ python3 -m unittest -v qubesusbproxy.tests.TC_30_USBProxy_core3
+head: 55f67c5 q-dev: undo the cache update when attach or detach fails
+qubesusbproxy.tests/TC_30_USBProxy_core3/test_030_on_domain_shutdown_frontend ... ok
+Ran 15 tests in 0.772s
+OK
+
+## F. main 9d4e53d (cache reverted), existing tests
+$ git checkout 9d4e53d
+$ python3 -m unittest -v qubesusbproxy.tests.TC_30_USBProxy_core3
+head: 9d4e53d Revert "Query attachments from cache"
+qubesusbproxy.tests/TC_30_USBProxy_core3/test_030_on_domain_shutdown_frontend ... ok
+Ran 15 tests in 0.601s
+OK

@@ -1,0 +1,60 @@
+From 55f67c541ec9d7362ccce64bd6b00f1dfaab7906 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 17:48:27 +0000
+Subject: [PATCH 3/4] q-dev: undo the cache update when attach or detach fails
+
+The attach and detach handlers update the cache before calling the
+qrexec service, to avoid duplicated events. Attached devices are now
+listed from the cache. A failed attach, for example to a qube without
+qubes-usb-proxy, left the device listed as attached to that qube. A
+failed detach hid a device that was still attached, and it could not
+be detached again. Set the entry back when the call fails.
+---
+ qubesusbproxy/core3ext.py | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/qubesusbproxy/core3ext.py b/qubesusbproxy/core3ext.py
+index 2849c5e..8d07a48 100644
+--- a/qubesusbproxy/core3ext.py
++++ b/qubesusbproxy/core3ext.py
+@@ -697,7 +697,8 @@ class USBDeviceExtension(qubes.ext.Extension):
+ 
+         # update the cache before the call, to avoid sending duplicated events
+         # (one on qubesdb watch and the other by the caller of this method)
+-        self.devices_cache[device.backend_domain.name][device.port_id] = vm
++        backend_ports = self.devices_cache[device.backend_domain.name]
++        backend_ports[device.port_id] = vm
+ 
+         with allow_usb_service(
+             device.port_id, name, device.backend_domain.name
+@@ -712,6 +713,8 @@ class USBDeviceExtension(qubes.ext.Extension):
+                 )
+             except subprocess.CalledProcessError as e:
+                 # pylint: disable=raise-missing-from
++                # not attached, revert the cache update above
++                backend_ports[device.port_id] = None
+                 if e.returncode == 127:
+                     raise USBProxyNotInstalled(
+                         "qubes-usb-proxy not installed in the VM"
+@@ -738,7 +741,8 @@ class USBDeviceExtension(qubes.ext.Extension):
+         # update the cache before the call, to avoid sending duplicated events
+         # (one on qubesdb watch and the other by the caller of this method)
+         backend = attached.backend_domain
+-        self.devices_cache[backend.name][attached.port_id] = None
++        backend_ports = self.devices_cache[backend.name]
++        backend_ports[attached.port_id] = None
+ 
+         try:
+             await backend.run_service_for_stdio(
+@@ -748,6 +752,8 @@ class USBDeviceExtension(qubes.ext.Extension):
+             )
+         except subprocess.CalledProcessError as e:
+             # pylint: disable=raise-missing-from
++            # still attached, revert the cache update above
++            backend_ports[attached.port_id] = vm
+             raise QubesUSBException(
+                 f"Device detach failed: {sanitize_stderr_for_log(e.output)}"
+                 f" {sanitize_stderr_for_log(e.stderr)}"
+-- 
+2.43.0
+
