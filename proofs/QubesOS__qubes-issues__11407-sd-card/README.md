@@ -154,3 +154,16 @@ These scripts are the versions that ran the arms of `logs/phase-chain4.log`:
 - `u32-p255.sh`
 
 Models used: finding by Claude Opus 5.5 and Gemini 4 Neon, verification by Gemini 4 Neon and Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Opus 5.5, Claude Fable 5.2 and Claude Fable 5.1.
+
+<!-- models: QubesOS/qubes-issues#11407 -->
+## Models used for each step of QubesOS/qubes-issues#11407
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Fable 5.2 |
+| verification | Gemini 4 Carbon |
+| review | Claude Opus 5.5 |
+| text | Claude Opus 5.5 (clean-context writer, prose_writer.py), cut-only edits by GPT 6.3 Astra (council), final edits by Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-issues#11407 -->
