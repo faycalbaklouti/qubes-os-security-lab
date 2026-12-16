@@ -66,3 +66,17 @@ For run 2, the display state was saved first (`raw/run2-display-state-before.txt
 - A second Apply (instead of OK) after the period ended. The code path is the same `apply_rules()` call, but these runs only clicked OK.
 - Traffic from the qube. The net qube has no uplink, so the effect is shown in its nftables rules, not with packets.
 - Upstream `main` (4.4.0) live; only the unchanged code was compared.
+
+<!-- models: QubesOS/qubes-issues#11395 -->
+## Models used for each step of QubesOS/qubes-issues#11395
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | unknown |
+| review | earlier pre-posting review unknown (RESUBMIT-ATTRIB); this lane's council: round 1 plan critique by GPT 6.3 Astra, rounds 2 and 3 cut-only edits and reader by GPT 6.3 Astra |
+| text | Claude Opus 5.5 (clean-context writer, prose_writer.py), cut-only edits by GPT 6.3 Astra (council), fact sheet, plan and restorations by Claude Opus 5.5 (this lane) |
+| kind judgement | Claude Opus 5.5 and GPT 6.3 Astra (SEC-KIND-SWEEP-20261214, as that lane is configured; kept bug:low) |
+<!-- /models: QubesOS/qubes-issues#11395 -->
