@@ -36,3 +36,16 @@ pings were dropped.
 
 ## Not covered
 - `main` itself (needs a 4.4 dom0).
+
+<!-- models: QubesOS/qubes-issues#11372 -->
+## Models used for each step of QubesOS/qubes-issues#11372
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Fable 5.2, Gemini 4 Carbon |
+| review | unknown |
+| text | Claude Opus 5.5 (clean-context writer, prose_writer.py), cut-only edits by GPT 6.3 Astra (council), final restorations by Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-issues#11372 -->
