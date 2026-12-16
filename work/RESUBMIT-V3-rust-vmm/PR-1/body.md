@@ -2,7 +2,7 @@ With `MmapXenFlags::GRANT | NO_ADVANCE_MAP`, a lazy region has no host mapping, 
 
 Copies and atomic loads and stores now map their pages through the existing guard. Array guards are sized in bytes, and an empty access maps nothing. Overlapping copies within one lazy region use a temporary buffer because the two mappings are separate. `get_atomic_ref()`, `aligned_as_ref()` and `aligned_as_mut()` return an `Unsupported` I/O error for lazy memory, because the reference would outlive the mapping. `get_host_address()` returns `HostAddressNotAvailable`. Ordinary mappings behave as before.
 
-The same bug is in rust-vmm main.
+The same code is in rust-vmm main.
 
 <details><summary><strong>Testing and verification</strong></summary>
 

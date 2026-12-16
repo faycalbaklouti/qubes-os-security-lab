@@ -1,0 +1,62 @@
+From 891bfb97e5e1f4d4a161481a96e72a3c65b8898c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 09:42:25 +0000
+Subject: [PATCH] qvm-copy-to-vm.gnome: show qubes-fs-tree-check errors
+
+File managers show no error when the initial check rejects a file
+during a copy or move to another qube. For example, qubes-fs-tree-check
+rejects a symlink to /dev/null before the target prompt and writes the
+reason to stderr, which the file manager doesn't display.
+
+Capture stderr of the check separately, so stdout holds only the size,
+and pass it on to stderr as before. On a rejection, also show the
+message with zenity, or with kdialog for the KDE entry point, and
+return the original error status even if the dialog fails.
+
+Fixes QubesOS/qubes-issues#10621
+---
+ qubes-rpc/qvm-copy-to-vm.gnome | 25 ++++++++++++++++++++-----
+ 1 file changed, 20 insertions(+), 5 deletions(-)
+
+diff --git a/qubes-rpc/qvm-copy-to-vm.gnome b/qubes-rpc/qvm-copy-to-vm.gnome
+index 38e1f6c9..ad9ff0ca 100755
+--- a/qubes-rpc/qvm-copy-to-vm.gnome
++++ b/qubes-rpc/qvm-copy-to-vm.gnome
+@@ -66,14 +66,29 @@ progress_zenity() {
+ }
+ 
+ 
+-if size=$(/usr/lib/qubes/qubes-fs-tree-check \
+-    --allow-symlinks --allow-directories --machine -- "$@"); then
+-    service=qubes.Filecopy
+-else
++# A file manager doesn't show stderr: keep the check's message for a dialog.
++errors=$(mktemp)
++trap 'rm -f -- "$errors"' EXIT
++status=0
++size=$(/usr/lib/qubes/qubes-fs-tree-check \
++    --allow-symlinks --allow-directories --machine -- "$@" 2>"$errors") ||
+     status=$?
+-    if [[ "$status" -ne 2 ]]; then exit "$status"; fi
++cat -- "$errors" >&2 || :
++if [[ "$status" -eq 0 ]]; then
++    service=qubes.Filecopy
++elif [[ "$status" -eq 2 ]]; then
+     service=qubes.Filecopy+allow-all-names
++else
++    message=$(<"$errors")
++    if [[ $0 == *.kde ]] && type kdialog >/dev/null; then
++        kdialog --error "$message" || :
++    elif type zenity >/dev/null; then
++        zenity --error --no-markup --text="$message" || :
++    fi
++    exit "$status"
+ fi
++rm -f -- "$errors"
++trap - EXIT
+ 
+ if [[ ${0##*/} == qvm-move-to-vm.* ]]; then
+     description="Moving files..."
+-- 
+2.43.0
+

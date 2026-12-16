@@ -1,4 +1,4 @@
-You maintain QubesOS/qubes-core-agent-windows. You know its code well and have many open pull requests today. The file /srv/lanes/council/RESUBMIT-V3-core-agent-windows-PR-20-body/round-2/reader-1/rendered-body-draft-r2.md is one text as it renders on GitHub; collapsed sections show only their summary line. You may open files in the repository, but you know nothing else about this change.
+You maintain QubesOS/qubes-core-agent-windows. You know its code well and have many open pull requests today. The file /srv/lanes/council/RESUBMIT-V3-core-agent-windows-PR-20-body/round-2/reader-1/rendered-pr-title.txt is one text as it renders on GitHub; collapsed sections show only their summary line. You may open files in the repository, but you know nothing else about this change.
 
 Read it once, then answer:
 1. In two or three sentences of your own, what is this about?

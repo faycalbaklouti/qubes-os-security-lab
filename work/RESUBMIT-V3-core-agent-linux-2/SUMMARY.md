@@ -11,7 +11,7 @@ has commented on or reviewed any of the five PRs (hourly snapshot of 07:20 UTC, 
 | [#707](https://github.com/QubesOS/qubes-core-agent-linux/pull/707) printer applet `[perf:low]` | rewrite (posted code had no recorded author); drop-in byte-identical | 2: 45cf8725 fix, 880380d0 test | 3 files +67 -> 3 files +42 | three arms: test alone on main fails, fix 35 OK, series 36 OK; shellcheck clean; the published live Debian 13 run covers the identical drop-in | `proof-for-publish/QubesOS__qubes-core-agent-linux__707-v3/` (to publish, links the published live run) | `...-PR-707.json`, pr-revision, tree 39816272 |
 | [#710](https://github.com/QubesOS/qubes-core-agent-linux/pull/710) IPv6-disabled rules `[bug:mid]` | rewrite (posted code by Gemini 4 Carbon), same behaviour | 2: 5bfa518c fix, 2e875228 test | 5 files +129 -1 -> 5 files +63 -1 | three arms: test alone on main fails test_00, fix 35 OK, series 38 OK; shellcheck clean; live on bare-metal Qubes OS 4.3.2: official, control rebuild, patched | `proof-for-publish/QubesOS__qubes-core-agent-linux__710-v3/` (to publish) | `...-PR-710.json`, pr-revision, tree a0eb07b6 |
 | [#711](https://github.com/QubesOS/qubes-core-agent-linux/pull/711) DNS conntrack `[bug:mid]` | rewrite, reusing d11c2dec (Claude Fable 5.2, lane RESUBMIT-CODE-core-agent-linux-w2b) unchanged | 1: d11c2dec | 3 files +263 -2 -> 1 file +11 -1 | `./run-tests` 35 OK, shellcheck clean (16 Dec); live runs of lane w2b on this exact tree | `proof-for-publish/QubesOS__qubes-core-agent-linux__711-dns-conntrack/` (to publish) | `...-PR-711.json`, pr-revision, tree 326210b1, new title |
-| [#716](https://github.com/QubesOS/qubes-core-agent-linux/pull/716) copy errors in a dialog `[bug:mid]` | **held**: rewrite prepared and live-tested, last shape round says shrink | 1: 711bea95 (not queued) | 1 file +18 -3 -> 1 file +12 -1 | `./run-tests` 35 OK, shellcheck clean; live GUI on bare-metal Qubes OS 4.3.2: official, control rebuild, patched | `proof-for-publish/QubesOS__qubes-core-agent-linux__716-v3/` (logs and screenshots, not for publishing yet) | none; reason below |
+| [#716](https://github.com/QubesOS/qubes-core-agent-linux/pull/716) copy errors in a dialog `[bug:mid]` | **withdraw** (last try: candidate 891bfb97, tree c200bd7f; r3 patch round blocks: `mktemp` makes a writable temporary directory a precondition for every copy) | none ship (posted ea469216 stays; rewrites 711bea95, 32140389, 891bfb97 not queued) | 1 file +18 -3 -> nothing pushed (candidate was +20 -5) | candidate: `./run-tests` 35 OK, shellcheck clean; scratch checks `size-check.txt` (posted head reads stderr into the size) and `mktemp-check.txt`; no live run (the round blocked first) | `proof-for-publish/QubesOS__qubes-core-agent-linux__716-withdraw/` (to publish) | `JUDGE-QUEUE/items/RESUBMIT-V3-core-agent-linux-2-PR-716-withdraw.json`, pr-withdraw |
 
 ## Council records (aws: COUNCIL/<item>/round-<n>/, every round with SUMMARY.md and RESPONSES.md)
 
@@ -26,6 +26,7 @@ has commented on or reviewed any of the five PRs (hourly snapshot of 07:20 UTC, 
 | RESUBMIT-V3-core-agent-linux-2-PR-711 | 1 plan (Gemini 4 Neon; GPT failed), 2 shape (TREE.txt 326210b1) | clean, GPT 6.3 Astra: ship |
 | RESUBMIT-V3-core-agent-linux-2-PR-711-body | 1 prose (body and title) | clean |
 | RESUBMIT-V3-core-agent-linux-2-PR-716 | 1 plan, 2 patch, 3 shape (TREE.txt 1ece608c) | blocking: shrink |
+| RESUBMIT-V3-core-agent-linux-2-PR-716-r2-patch | 1 patch (tree c0f2137a) | blocking: 3 points, GPT 6.3 Astra |
 
 Each round had one valid critic from another family than the code's author (OpenAI or Google; the code is Anthropic).
 The final body of each queued PR is the last prose round's cut text, with the changes listed in that round's
@@ -42,15 +43,34 @@ exists. A new design needs a patch round, a new live GUI run and a fourth shape 
 temporary file, (b) the posted tree, (c) this tree: COUNCIL/RESUBMIT-V3-core-agent-linux-2-PR-716/round-3/RESPONSES.md.
 Held item RESUBMIT-CODE-core-agent-linux-w2b-716 stays held.
 
+Resume (orchestrator, 09:13 UTC): option (a). Commit 32140389 (tree c0f2137a, +15 -2) runs the check once with stderr
+in a `mktemp` file, removed by an EXIT trap and explicitly before the move trap. CI is green and the scratch check
+shows the dialog and a clean size. The patch round (RESUBMIT-V3-core-agent-linux-2-PR-716-r2-patch round 1) blocks
+with 3 points: (1) the unguarded `printf` to stderr exits under `set -e` before the dialog when stderr is closed
+(reproduced: no dialog, exit 1); (2) exit 0 and 2 now drop stderr that main printed, such as the checker's loader
+warning (reproduced by counting warning lines); (3) no live GUI run of this tree, which was planned for after the
+shape round. As the resume note says, the lane stopped there: no shape round, no live run, no body, nothing queued.
+The answers are in that round's RESPONSES.md.
+
+For the orchestrator's decision, an unreviewed candidate is ready: commit 891bfb97, tree c200bd7f (branch
+pr716-single-run-cand, PR-716/series-cand/). It takes the status with `|| status=$?`, replays the file to stderr once
+with `|| :`, uses one `if/elif/else` for the three outcomes, and disarms the trap after the `rm`. `./run-tests` gives
+35 OK and shellcheck is clean. The scratch check shows a dialog also with stderr closed, the checker's warning back on
+stderr, status 2 unchanged and no temporary file left. It is the largest tree so far (+20 -5, against +18 -3 posted),
+and it would need a patch round, a shape round (round 4 of the code's council) and the live run. RPMs of
+v4.3.48 + 32140389 and the live script g716a.sh (loader-warning case, leftover temp file count, policy lint before
+use) exist; a run of the candidate needs RPMs rebuilt from it. The orchestrator's other options stand: keep the posted
+code with a body edit, or withdraw.
+
 ## Which model did what (this lane: Claude Opus 5.5 throughout)
 
 | Step | #705 | #707 | #710 | #711 | #716 |
 |---|---|---|---|---|---|
 | finding | unknown (RESUBMIT-ATTRIB) | unknown | unknown | unknown | a person (QubesOS/qubes-issues#10621) |
-| code | Claude Opus 5.5 (this lane) | Claude Opus 5.5 (this lane) | Claude Opus 5.5 (this lane) | Claude Fable 5.2 (lane w2b), reused | Claude Opus 5.5 (this lane, not queued) |
+| code | Claude Opus 5.5 (this lane) | Claude Opus 5.5 (this lane) | Claude Opus 5.5 (this lane) | Claude Fable 5.2 (lane w2b), reused | Claude Opus 5.5 (this lane: 711bea95, 32140389, candidate 891bfb97; none queued) |
 | verification | Claude Opus 5.5 (this lane, live + CI) | Claude Opus 5.5 (L2, live, 12 Dec; this lane, CI) | Claude Opus 5.5 (this lane, live + CI) | Claude Fable 5.2 (w2b, live); Claude Opus 5.5 (this lane, CI) | Claude Opus 5.5 (this lane, live + CI) |
-| review | GPT 6.3 Astra (rounds 1-3, body) | GPT 6.3 Astra (rounds 1-3, body) | GPT 6.3 Astra (rounds 1-3, body) | Gemini 4 Neon (plan), GPT 6.3 Astra (shape, body); RCALW2B-711 earlier | GPT 6.3 Astra (rounds 1-3) |
-| text | Claude Opus 5.5 (prose_writer.py), cut by GPT 6.3 Astra | same | same | same | none |
+| review | GPT 6.3 Astra (rounds 1-3, body) | GPT 6.3 Astra (rounds 1-3, body) | GPT 6.3 Astra (rounds 1-3, body) | Gemini 4 Neon (plan), GPT 6.3 Astra (shape, body); RCALW2B-711 earlier | GPT 6.3 Astra (rounds 1-3; r2-patch round 1) |
+| text | Claude Opus 5.5 (prose_writer.py), cut by GPT 6.3 Astra | same | same | same | closing comment: Claude Opus 5.5 (prose_writer.py), cut by GPT 6.3 Astra |
 | kind judgement | unknown, kept | unknown, kept | unknown, kept | unknown, kept (SEC-KIND-XFAM: bug) | unknown, kept |
 
 Each queue item's `models` field carries the same, with the earlier judge reviews from RESUBMIT-ATTRIB.
@@ -88,3 +108,27 @@ Each queue item's `models` field carries the same, with the earlier judge review
 ## Tracker notes (nothing queued for them)
 
 - TRACKER-NOTES.md.
+
+## #716: withdrawn (16 Dec, after 10:00 UTC)
+
+The orchestrator's last try sent candidate 891bfb97 (tree c200bd7f, +20 -5, Claude Opus 5.5) to a patch round. Round 1
+of RESUBMIT-V3-core-agent-linux-2-PR-716-r3-patch (GPT 6.3 Astra) blocks with one point, which was accepted and
+reproduced. `errors=$(mktemp)` under `set -e` makes a writable temporary directory a precondition for every copy: with
+TMPDIR=/dev/null the script exits 1 before the check, and main has no `mktemp` (PR-716/r3/mktemp-check.txt). As
+decided, there was no further revision, no shape round and no live run. The RPMs of v4.3.48 plus 891bfb97 were built
+on aws2 (BUILD_EXIT 0) but never installed, and perf2bm wasn't touched (read-only check only, no qubes created).
+
+Withdraw item RESUBMIT-V3-core-agent-linux-2-PR-716-withdraw (kind pr-withdraw, schema of RESUBMIT-V3-core-qrexec-2-PR-261).
+The comment PR-716/withdraw/comment.md was written by prose_writer.py (Claude Opus 5.5, clean context), cut in reply
+round 1 of council RESUBMIT-V3-core-agent-linux-2-PR-716-withdraw (GPT 6.3 Astra, clean), and only split into shorter
+sentences afterwards (RESPONSES.md). Style-check --kind comment gives 0 failures and 0 warnings. Its claim rests on the
+scratch check size-check.txt (Fedora 44 CI image, bash 5.3.9): with a loader warning on stderr, the posted head's
+captured size is the warning text and `4`, and the progress expression fails with "arithmetic syntax error in
+expression"; main captures `4`. Proof folder proof-for-publish/QubesOS__qubes-core-agent-linux__716-withdraw/ has a
+README (style-check --kind issue 0 failures, 0 warnings), the script and two logs, and all 4 files pass check-ignore.
+The old folder 716-v3 (tree 1ece608c) is not for publishing.
+
+Style-check WARNs: none on the comment or the README. The r3 patch round's prefix point is answered in its RESPONSES.md.
+
+Model for each step of this resume (transcript out.jsonl): all steps by Claude Opus 5.5; critiques by GPT 6.3 Astra.
+

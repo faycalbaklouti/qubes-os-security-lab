@@ -69,6 +69,25 @@ def test_one_push_lists_every_item_and_each_points_at_it(lab, capsys):
     assert 'MODELS-SKIP C' in capsys.readouterr().out
 
 
+def test_a_lane_change_made_while_the_step_runs_survives(lab, monkeypatch):
+    files, gate_calls, add = lab
+    add('A', 'f', 'o/r#1')
+    real_gate = ms.subprocess.run
+
+    def gate_and_lane_edit(args, **kwargs):
+        # The lane rewrites its item while the push runs; the step must keep that change.
+        it = item(files, 'A')
+        it['notes'] = 'lane: fixed the README'
+        it['title'] = 'new title [bug:low]'
+        files[f'{ms.Q}/items/A.json'] = json.dumps(it)
+        return real_gate(args, **kwargs)
+    monkeypatch.setattr(ms.subprocess, 'run', gate_and_lane_edit)
+    ms.main(['models_step.py', 'A'])
+    after = item(files, 'A')
+    assert after['title'] == 'new title [bug:low]' and after['notes'].startswith('lane: fixed the README')
+    assert 'models_step.py' in after['notes'] and after['proof'] == LINK.format(sha=f'{1:040x}', folder='f')
+
+
 def test_ready_items_include_holds_judged_before_their_table(tmp_path):
     q, runs = tmp_path / 'JUDGE-QUEUE', tmp_path
     for d in ('items', 'verdicts', 'held', 'done', 'prejudge', 'claimed'):

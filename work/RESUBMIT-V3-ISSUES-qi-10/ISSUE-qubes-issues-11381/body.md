@@ -40,6 +40,6 @@ The journal shows 23 such tracebacks.
 
 </details>
 
-Proof, with all four cases before and after the fix on Qubes OS 4.3.2: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-video-companion__49/README.md
+Proof, with all four cases before and after the fix on Qubes OS 4.3.2: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5a91aafd5097a68215bb52ce4666df0394e804a2/proofs/QubesOS__qubes-video-companion__49/README.md
 
 Written with AI assistance: an AI agent ran the test on a Qubes OS 4.3.2 system and wrote this text, and no person checked the results by hand.

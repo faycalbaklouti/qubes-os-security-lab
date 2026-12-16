@@ -1,0 +1,657 @@
+diff --git a/docs/audits/exp-u58-2026-12-15.md b/docs/audits/exp-u58-2026-12-15.md
+new file mode 100644
+index 000000000..d066c56cc
+--- /dev/null
++++ b/docs/audits/exp-u58-2026-12-15.md
+@@ -0,0 +1,135 @@
++# Audit notes: SecureDrop Workstation, the paths that a hostile server, submission or USB drive reaches (15 December 2026)
++
++The audit ran on Qubes OS 4.3 with emulated USB drives. None of the new findings is a security issue. The main bug affects export reliability. When the label of an export drive contains " at ", the tool can report success while the drive stays empty. The files then stay in `sd-devices`.
++
++The other findings are minor. Four gaps in handling server responses were known: three here and one upstream. The repeated checks, including the whole USB device attachment to `sd-devices`, retain the earlier audit's security assessment.
++
++## Findings
++
++| What breaks | Verdict | Tag | Where it went | Record |
++|---|---|---|---|---|
++| An export to a drive whose label contains ` at ` goes into `sd-devices` instead of the drive and reports success, or it fails | confirmed live as installed, with a test change, and with the change undone | `bug:low` | this tracker | [proof][ex] |
++| The Inbox accepts a message or a file that was never encrypted | confirmed with the client code from `main` against a stand-in server, and by a GnuPG check | `bug:low` | this tracker | [proof][hs-enc] |
++| A negative file size from the server fails the download, and a huge one would give it a 1 ms timeout | negative size confirmed live; the huge size shown on Node and Bun only | `bug:low` | this tracker | [proof][hs-size] |
++| A file name with a right-to-left override character is stored, and a gzip header over 1 KB fails the item | confirmed live | `bug:low` | this tracker | [proof][hs-name] |
++| `sd-proxy` reads JSON responses of any size, gunzip output has no cap, and `X-Request-ID` is checked only in lowercase | confirmed live | `bug:low` | already in this tracker: [advisory 55][a55], row 6 | [proof][hs-known] |
++| A streamed response that starts with `{` is buffered and parsed as JSON | confirmed live | `bug:low` | known upstream: [securedrop-client#3734][3734], open proposal [#3660][3660] | [proof][hs-known] |
++| In `sd-viewer`, `.sd-export` files default to the export tool | the default confirmed live; the tool starting was not shown | `bug:low` | this tracker; related to [securedrop-workstation#842][842] | [proof][vw] |
++
++## Repeats of an earlier audit
++
++| What was repeated | What the repeat showed | Record |
++|---|---|---|
++| A USB device with storage and keyboard functions | on the shipped grsec kernel, `sd-devices` got the whole device, and a key press from it arrived there. The user account had no password, and `getty` ran on tty1. The earlier audit's test change refused the device and still attached plain storage. No login was tried. | [live checks][lc-usb] |
++| A qube outside SecureDrop asks dom0 for any disposable | the policy as installed allowed its call, to a new `sd-viewer` disposable, and the earlier audit's test change refused it. SecureDrop's own calls stayed allowed. The marker that the disposable should have sent to `sd-log` arrived in no run. | [live checks][lc-dvm] |
++| A source is deleted and added back with a new key | a reply sent after that could be decrypted with the new key | [proof][hs-key], known upstream: [securedrop-client#3776][3776] |
++| The updater with a network check that returns bytes that aren't UTF-8 | the updater window aborted; the check's output was replaced by the test | [live checks][lc-upd] |
++
++## Why none of the findings is a security issue
++
++- The export bug. The files stay in `sd-devices`, a disposable without a network, which holds the same files in `/tmp` during every export. Whoever chose the label gains nothing. The harm is a lost export: the copy in `sd-devices` is gone when that disposable shuts down, and the journalist may already have deleted the submission.
++- The submissions that were never encrypted. Only the server or `sd-proxy` can send them, and both can already encrypt any content to the public submission key. Upstream added the check of GnuPG's error output as low risk "because the server handles encryption" ([securedrop-client#3161][3161]).
++- The sizes, names and headers. Only a hostile server sends such values. The effect is a failed download, a name shown reversed, one failed item, or more memory and disk use, and a server can refuse to serve a file anyway.
++- The uppercase request ID. It needs code running in `sd-app`, which can send any header anyway.
++- The default for `.sd-export` files. `sd-viewer` disposables are meant for untrusted files, and their disposable template has no network and no devices.
++
++## Where the second review corrected the live run
++
++A second review checked the code and live logs and ran three small checks.
++
++- The export bug is `bug:low`, not `bug:mid`. The export goes to the wrong place only when the text after the last ` at ` names an existing folder in `sd-devices`. Other such labels fail with an error.
++- The live run missed four duplicates: three in [advisory 55][a55], row 6, and its patch, and one trade-off upstream accepted in [#3734][3734].
++- The sync tests used real qubes, qrexec calls, `sd-proxy` and split GPG, but ran the client code in a Bun-built driver rather than the shipped Electron app.
++- The data that was never encrypted is a compressed-data packet around the literal data (first bytes `a3 01`), not a bare literal data packet.
++- The second review confirmed the live run's calculated 1 ms timeout on Node 18.19.1 and Bun 1.4.4.
++- The live run showed the default handler for `.sd-export` files, not the export tool starting.
++
++## Where the raw logs correct both notes
++
++- The admin qubes. Policy refused 92 of 111 calls. Of the 19 allowed, 12 returned 0 rather than the reported 16, 6 returned 1 and one returned 127.
++- The disposable repeat. The live run's notes say that the disposable wrote to `sd-log`, but the log found the marker in no run, and the client timed out where policy allowed the call. So the repeat shows only the policy decisions.
++- The updater. The live run's notes say that the "Network Unavailable" and "All updates complete!" states used the real network check. The script replaced the check and the update steps for both.
++- The viewer log shows that another submission's file content was absent, but not where the opened file landed.
++
++## Checked and found clean
++
++| Area | Result | Record |
++|---|---|---|
++| Export formats | LUKS2 with ext4 or FAT32, and an unlocked VeraCrypt drive, received the export with the expected SHA-256 | [export proof][ex-ok] |
++| Drives that must be refused | an unencrypted drive and a locked VeraCrypt drive were refused, and a wrong LUKS passphrase gave `ERROR_UNLOCK_LUKS` | [export proof][ex-ok] |
++| Archive extraction | names and link targets of the members are checked, read in the [source][dir] | - |
++| Source IDs and designations that hold paths | rejected by schema validation | [sync proof][hs-ok] |
++| File names with `/`, `..`, `.`, control characters, or `...gpg`, which leaves `..` | refused, and nothing was written outside the item's folder | [sync proof][hs-ok] |
++| Malformed encrypted data | corrupt data, a wrong ETag, symmetric encryption and data that isn't gzip each failed cleanly | [sync proof][hs-ok] |
++| Many sources | 500 sources and 500 items synced in 4.8 seconds | [sync proof][hs-ok] |
++| Request size in `sd-proxy` | a request over 5 MB was refused | [sync proof][hs-ok] |
++| Changing a stored source key in place | refused by the database | [sync proof][hs-key] |
++| Files of other submissions in `sd-viewer` | absent in two disposables opened from `sd-app`, and in three preloaded disposables | [viewer proof][vw], [live checks][lc-pre] |
++| Admin qubes | grsec kernel, AppArmor and `paxctld` in all three. Policy refused 92 of 111 calls. Of the rest, 18 are services that every qube may call, and one is a clipboard call that the SecureDrop admin policy allows. | [live checks][lc-adm] |
++| The system after the tests | `rpm -V` clean, and the eight SecureDrop policy files unchanged | [live checks][lc-set] |
++
++## Not covered
++
++- Real USB drives and real hardware. The drives were emulated USB storage in `sys-usb`, and Qubes OS ran in a KVM virtual machine.
++- The shipped Inbox app and a real SecureDrop server. The sync checks ran the client code under Bun against a stand-in server.
++- Electron's own Node, for the 1 ms timeout.
++- What opening an `.sd-export` file in `sd-viewer` leads to: the run sent one there, but the log shows neither the file nor the export tool starting.
++- A login on tty1 of `sd-devices` with the attached keyboard, and root access there.
++- Whether a disposable started for the qube outside SecureDrop, and what it could do.
++- Whether dom0 had the newest packages from the `security-testing` repository.
++
++## What was audited, and how
++
++| Component | Version |
++|---|---|
++| Qubes OS | 4.3: `qubes-core-dom0` 4.3.53-1, `qubes-core-qrexec-dom0` 4.3.15-1, Xen 4.19.6, dom0 kernel 6.18.64-1 |
++| SecureDrop Workstation, dom0 | `securedrop-workstation-dom0-config`, `securedrop-dom0-manager` and `securedrop-admin-dom0-config` 1.10.0~rc1-1, from `securedrop-workstation` `main` |
++| SecureDrop packages in the templates | 1.9.0~alpha.dev20261214061615, from `securedrop-client` `main`, on Debian 13 with `qubes-core-agent` 4.3.48-1 and `udisks2` 2.10.1-12.1 |
++| Kernel of the SecureDrop qubes | 6.18.59-1-grsec-workstation |
++
++```text
++securedrop-client       72630be6f5c6b82df7a14c21273e08b33e7db009
++securedrop-workstation  b7f8edbd553f5f133546ec22c94fc290dfacb87e
++```
++
++Both were the heads of `main` on 15 December 2026.
++
++| Test level | KSM | Used for |
++|---|---|---|
++| SecureDrop Workstation, installed with `make dev-all`, on Qubes OS 4.3 in a KVM virtual machine | on at the host, off in dom0 | every live result |
++| An Ubuntu analysis host | not applicable | the GnuPG, Node, Bun and pexpect checks, and the reading of the source at the commits above |
++
++No result depends on timing or memory.
++
++## Reports to the project
++
++These non-security findings stayed in this tracker. The known parts already have upstream threads: [securedrop-client#3734][3734], [#3660][3660] and [#3776][3776], and [securedrop-workstation#842][842]. Our earlier reports to this project, [securedrop-workstation#2070][2070] and [#2071][2071], are about drive labels with spaces in another tool.
++
++[ex]: ../../proofs/freedomofpress__securedrop-client__export-drive-label-with-at/README.md
++[ex-ok]: ../../proofs/freedomofpress__securedrop-client__export-drive-label-with-at/README.md#normal-exports-in-the-same-run
++[hs-enc]: ../../proofs/freedomofpress__securedrop-client__hostile-server-sync/README.md#a-message-or-a-file-that-was-never-encrypted-is-accepted
++[hs-size]: ../../proofs/freedomofpress__securedrop-client__hostile-server-sync/README.md#a-negative-or-huge-file-size-breaks-the-download-timeout
++[hs-name]: ../../proofs/freedomofpress__securedrop-client__hostile-server-sync/README.md#file-names-with-unicode-format-characters-and-gzip-headers-over-1-kb
++[hs-known]: ../../proofs/freedomofpress__securedrop-client__hostile-server-sync/README.md#already-known
++[hs-key]: ../../proofs/freedomofpress__securedrop-client__hostile-server-sync/README.md#a-repeat-deleting-a-source-and-adding-it-back-with-a-new-key
++[hs-ok]: ../../proofs/freedomofpress__securedrop-client__hostile-server-sync/README.md#checks-that-held
++[vw]: ../../proofs/freedomofpress__securedrop-workstation__sd-viewer-export-file-type/README.md
++[lc-set]: ../../proofs/freedomofpress__securedrop-workstation__live-checks-2026-12-15/README.md#setup
++[lc-adm]: ../../proofs/freedomofpress__securedrop-workstation__live-checks-2026-12-15/README.md#admin-qubes
++[lc-pre]: ../../proofs/freedomofpress__securedrop-workstation__live-checks-2026-12-15/README.md#preloaded-sd-viewer-disposables
++[lc-upd]: ../../proofs/freedomofpress__securedrop-workstation__live-checks-2026-12-15/README.md#the-updater-window
++[lc-dvm]: ../../proofs/freedomofpress__securedrop-workstation__live-checks-2026-12-15/README.md#repeat-a-qube-outside-securedrop-asks-dom0-for-a-disposable
++[lc-usb]: ../../proofs/freedomofpress__securedrop-workstation__live-checks-2026-12-15/README.md#repeat-a-usb-device-with-storage-and-keyboard-functions
++[a55]: ../../advisories/02-outside-threat-model-worth-fixing/55-HIGH-COMMUNITY-wyng-backup-plaintext-downgrade-wyng-util-qubes-securedrop-and-tfc.md
++[dir]: https://github.com/freedomofpress/securedrop-client/blob/72630be6f5c6b82df7a14c21273e08b33e7db009/export/securedrop_export/directory.py#L64-L78
++[3161]: https://github.com/freedomofpress/securedrop-client/pull/3161
++[3660]: https://github.com/freedomofpress/securedrop-client/pull/3660
++[3734]: https://github.com/freedomofpress/securedrop-client/pull/3734
++[3776]: https://github.com/freedomofpress/securedrop-client/issues/3776
++[842]: https://github.com/freedomofpress/securedrop-workstation/issues/842
++[2070]: https://github.com/freedomofpress/securedrop-workstation/issues/2070
++[2071]: https://github.com/freedomofpress/securedrop-workstation/pull/2071
++
++Models used: finding and live run by Gemini 4 Neon, second review by Claude Opus 5.5, text by Claude Opus 5.5, text review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/freedomofpress__securedrop-client__export-drive-label-with-at/README.md b/proofs/freedomofpress__securedrop-client__export-drive-label-with-at/README.md
+new file mode 100644
+index 000000000..9e6fe4c4d
+--- /dev/null
++++ b/proofs/freedomofpress__securedrop-client__export-drive-label-with-at/README.md
+@@ -0,0 +1,121 @@
++# SecureDrop export: a drive label with " at " sends the export to the wrong place
++
++When the label of an encrypted export drive contains " at ", the export tool of SecureDrop Workstation takes the text after the last " at " as the place where the drive is mounted. With `USB at .`, the export went into the home folder of `sd-devices`. The drive stayed empty, and the tool reported success. With `Work at Home`, the export failed. Changing the parsing pattern sent the export to the drive. Reverting the change brought the bug back.
++
++This affects reliability, not security ([audit notes][notes]). It affects journalists whose drive labels end with " at " and the name of a folder that exists in `sd-devices`, such as "." or "Documents". The copy in `sd-devices` disappears when the disposable shuts down.
++
++## Cause
++
++The export tool reads the mount point from the output of `udisksctl mount`, with the pattern `"Mounted .* at (.*)"` ([cli.py line 336][l336]). The first `.*` is greedy, so the match runs to the last " at " on the line. The text after it becomes the mount point ([line 369][l369]). The tool then copies the files into a new folder there ([line 413][l413]).
++
++udisks mounts the drive at `/media/user/<label>`. So the label `USB at .` gives the relative mount point `.`. The tool runs in `/home/user`.
++
++## Results
++
++All four runs used LUKS2 with ext4.
++
++| Run | Drive label | Mount point the tool used | Reported | Where the export was found | Log lines |
++|---|---|---|---|---|---|
++| As installed | `USB at .` | `.` | `SUCCESS_EXPORT` | `/home/user/sd-export-20261215-060831` in `sd-devices`, not on the drive | [export log][log] 249 to 283, [disk check][disk] 25 to 32 |
++| Test change | `USB at .` | `/media/user/USB at .` | `SUCCESS_EXPORT` | on the drive, with the expected SHA-256, and nothing in `sd-devices` | export log 289 to 318, disk check 28 to 32 |
++| Change undone | `USB at .` | `.` | `SUCCESS_EXPORT` | `/home/user/sd-export-20261215-061005` in `sd-devices`, not on the drive | export log 322 to 356, disk check 25 to 32 |
++| As installed | `Work at Home` | `Home` | `ERROR_EXPORT` | nowhere: `mkdir` failed for `Home/sd-export-20261215-061050` | export log 360 to 395 |
++
++After the three `USB at .` runs, only the test change had left an export folder on the drive image: `sd-export-20261215-060920` (export log, line 310).
++
++The test change replaced the pattern with `"Mounted /dev/\S+ at (/[^\r\n]+)[\r\n]"`. Python warned about it with `SyntaxWarning: invalid escape sequence '\S'` (export log, line 295), so a real fix needs a raw string.
++
++With the same `udisksctl` output and patterns from `main`, pexpect returned the full path for `SDEXPORT` but only the suffix after " at " for three other labels ([parse check][parse], lines 2 to 5).
++
++## What a fix has to do
++
++Take the mount point from the end of a line that starts with `Mounted /dev/<device> at /`, require an absolute path, and write the pattern as a raw string.
++
++## How to check it
++
++Without SecureDrop Workstation, run this in a `securedrop-client` checkout with pexpect installed:
++
++```console
++$ python3 scripts/check_f01_mount_parse.py securedrop-client/export/securedrop_export/disk/cli.py
++[...]
++label='USB at .'             index=0 parsed_mountpoint='.' absolute=False
++label='Work at Home'         index=0 parsed_mountpoint='Home' absolute=False
++```
++
++On a SecureDrop Workstation, give an encrypted export drive the file system label `USB at .` and export a file to it. Then, before `sd-devices` shuts down, list the export folders in its home folder from dom0:
++
++```console
++$ qvm-run -p sd-devices 'ls -d /home/user/sd-export-*'
++```
++
++An affected version lists the export folder there, and the drive has none.
++
++## Normal exports in the same run
++
++Export log line 15 gives the expected SHA-256.
++
++| Drive | Result | Log lines |
++|---|---|---|
++| Unencrypted ext4 | refused with `INVALID_DEVICE_DETECTED` | export log 17 to 45 |
++| LUKS2 with ext4, label `SDEXPORT` | `DEVICE_LOCKED`, then `ERROR_UNLOCK_LUKS` with a wrong passphrase, then `SUCCESS_EXPORT`, and the file on the drive has the expected SHA-256 | export log 48 to 115, disk check 2 to 9 |
++| LUKS2 with FAT32, label `SDVFAT` | `SUCCESS_EXPORT` to `/media/user/SDVFAT`, the drive unmounted and closed afterwards, and the expected SHA-256 on the drive | export log 119 to 159, disk check 10 to 16 |
++| VeraCrypt, locked | refused with `INVALID_DEVICE_DETECTED` | export log 169 to 172 |
++| VeraCrypt, unlocked in `sd-devices` | `DEVICE_WRITABLE`, then `SUCCESS_EXPORT`, and the expected SHA-256 on the drive | export log 174 to 241, disk check 17 to 24 |
++
++## Setup
++
++| | |
++|---|---|
++| System | SecureDrop Workstation on Qubes OS 4.3 in a KVM virtual machine, with the versions in the [live checks][setup] |
++| `sd-devices` | template `sd-viewer-debian-13` with `securedrop-export` 1.9.0~alpha.dev20261214061615, `udisks2` 2.10.1-12.1+deb13u2 and kernel 6.18.59-1-grsec-workstation |
++| Code | `securedrop-client` `main` at [`72630be6`][sc] |
++| Drives | disk images in `sys-usb`, offered as a USB storage device by the Linux USB gadget driver |
++| Exports | archives sent from `sd-app` to `sd-devices` with `qubes.OpenInVM` by the script |
++
++KSM was on at the KVM host and off in dom0. No result here depends on timing or memory.
++
++## Not covered
++
++- A real USB drive, and Qubes OS on real hardware.
++- An export started from the SecureDrop Inbox window.
++- A container check of the first run, whose output wasn't saved.
++
++## Files
++
++| File | What it holds |
++|---|---|
++| [logs/02-usb-export.log][log] | the export tool's log for every export |
++| [logs/02b-usb-disk-hashes.log][disk] | the drive images read in dom0 after the run: their files and SHA-256 |
++| [logs/check-f01-mount-parse.log][parse] | the parse check of the second review |
++| [scripts/u58_usb_and_f04.py][script] | the script of the run. It also ran the USB check of the [live checks][usb]. |
++| [scripts/check_f01_mount_parse.py][check] | the parse check |
++
++The scripts are kept as they ran on a throwaway test system. Don't run them on a system you use: they create disk images, attach devices, and change and restore files in dom0 and `sd-devices`.
++
++## How the logs were prepared
++
++The logs are as the scripts printed them, with these replacements:
++
++| In the run | Here |
++|---|---|
++| the work folder in dom0, in the script | `/root/test/` |
++| the path of the second review's checkout, in the parse check log | `securedrop-client/` |
++
++Names with `u58` or `U58`, such as the disk images, the mount folder in dom0, the test passphrases and the device serial, come from the internal name of the audit and stay as they were.
++
++[notes]: ../../docs/audits/exp-u58-2026-12-15.md#why-none-of-the-findings-is-a-security-issue
++[setup]: ../freedomofpress__securedrop-workstation__live-checks-2026-12-15/README.md#setup
++[usb]: ../freedomofpress__securedrop-workstation__live-checks-2026-12-15/README.md#repeat-a-usb-device-with-storage-and-keyboard-functions
++[log]: logs/02-usb-export.log
++[disk]: logs/02b-usb-disk-hashes.log
++[parse]: logs/check-f01-mount-parse.log
++[script]: scripts/u58_usb_and_f04.py
++[check]: scripts/check_f01_mount_parse.py
++[sc]: https://github.com/freedomofpress/securedrop-client/tree/72630be6f5c6b82df7a14c21273e08b33e7db009
++[l336]: https://github.com/freedomofpress/securedrop-client/blob/72630be6f5c6b82df7a14c21273e08b33e7db009/export/securedrop_export/disk/cli.py#L336
++[l369]: https://github.com/freedomofpress/securedrop-client/blob/72630be6f5c6b82df7a14c21273e08b33e7db009/export/securedrop_export/disk/cli.py#L369
++[l413]: https://github.com/freedomofpress/securedrop-client/blob/72630be6f5c6b82df7a14c21273e08b33e7db009/export/securedrop_export/disk/cli.py#L413
++
++Models used: finding and live run by Gemini 4 Neon, second review by Claude Opus 5.5, text by Claude Opus 5.5, text review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/freedomofpress__securedrop-client__hostile-server-sync/README.md b/proofs/freedomofpress__securedrop-client__hostile-server-sync/README.md
+new file mode 100644
+index 000000000..90e4e7cc6
+--- /dev/null
++++ b/proofs/freedomofpress__securedrop-client__hostile-server-sync/README.md
+@@ -0,0 +1,137 @@
++# SecureDrop Inbox against a hostile server: three minor bugs, four known gaps, and the checks that held
++
++Inbox code from `main` ran against a stand-in Journalist API serving hostile and malformed data. It accepted an unencrypted message and file. A negative size caused a download to fail. It stored a file name with a right-to-left override character and failed a valid file with a long gzip header. Path checks, malformed encrypted data handling and `sd-proxy`'s 5 MB request limit held.
++
++None of this is a security issue, because only the server or `sd-proxy` can send such data. The [audit notes][notes] give the reason for each finding. The client code ran in a test driver, not in the shipped Inbox app.
++
++## Setup
++
++| | |
++|---|---|
++| System | SecureDrop Workstation on Qubes OS 4.3 in a KVM virtual machine, with the versions in the [live checks][setup] |
++| Client | the Inbox's own modules from `app/src/main` of `securedrop-client` `main` at [`72630be6`][sc], in a test driver |
++| Stand-in server | [scripts/u58_mock_api.py][mock], run in `sd-proxy` on `127.0.0.1:18080`, with `SD_PROXY_ORIGIN` pointed at it |
++| Real parts | the qubes, the qrexec calls from `sd-app` to `sd-proxy` and `sd-gpg`, the `sd-proxy` program, and split GPG |
++| Analysis host | Ubuntu with GnuPG 2.4.4, Node 18.19.1 and Bun 1.4.4, for two small checks |
++
++The driver, [scripts/u58_sync_driver.ts][driver], imports the Inbox's modules for config, crypto, storage, the database, the proxy, sync and the download queue. It was built with Bun into one program and ran in `sd-app`, with the test home folder `/tmp/u58_home`. Split GPG used a throwaway submission key in `sd-gpg`.
++
++KSM was on at the KVM host and off in dom0. No result here depends on timing or memory.
++
++The stand-in server gave its items fixed IDs: `11111111-1111-4111-8111-1111111111NN` for the file name tests and `22222222-2222-4222-8222-2222222222NN` for the malformed data. Items below use the last three characters of each ID. Log status 3 means complete and 7 means failed.
++
++## Findings
++
++### A message or a file that was never encrypted is accepted
++
++GnuPG's `--store` wrapped message `204` and file `205` without encrypting them. Both were stored as complete, with the message text `U58_UNENCRYPTED_LITERAL_MESSAGE_PACKET` ([sync log][sync], lines 1025 and 1026).
++
++The client checks GnuPG's error output only when nonempty ([crypto.ts lines 445 to 449][c445] for messages, [line 640][c640] for files). For the outer layer it reads the `DECRYPTION_KEY` status line but doesn't require it ([line 474][c474]). GnuPG 2.4.4 decrypts such output with exit code 0 and no error output. It emits neither `DECRYPTION_KEY` nor `DECRYPTION_OKAY` ([GnuPG check][gpg], lines 2 to 8). The first bytes, `a3 01`, are a compressed-data packet around the literal data.
++
++A fix must treat empty error output on the outer layer like unexpected output, or require a `DECRYPTION_KEY` status line there.
++
++### A negative or huge file size breaks the download timeout
++
++Item `209` claimed a size of -1000000000 bytes. Its download failed with `RangeError: The value of "timeout" is out of range. It must be an unsigned integer. Received -29975000` (sync log, lines 1712 and 1030).
++
++The schema accepts any number as a size ([schemas.ts lines 72 and 83][schema]). `getRealisticTimeout()` turns it into milliseconds ([timeouts.ts lines 21 to 29][timeout]). The result sets the download process's `timeout` ([queue.ts line 471][queue], [proxy.ts line 216][p216]).
++
++A size above about 71.6 GB gives a timeout over 2^31 - 1 milliseconds. Node and Bun set such a timer to 1 ms. In the [timeout check][spawn], a child process got SIGTERM after 9 ms on Node 18.19.1 and after 14 ms on Bun 1.4.4. Electron's own Node was not run.
++
++A fix must accept only non-negative integer sizes and clamp the computed timeout.
++
++### File names with Unicode format characters, and gzip headers over 1 KB
++
++Item `107` was stored as `report\u202efdp.txt`, with the right-to-left override U+202E (sync log, line 621). Item `10c` is a valid gzip file whose 1020-byte extra field pushes the file name past the first 1024 bytes. It failed (line 626).
++
++The path check rejects control characters but not format characters such as U+202E ([storage.ts line 44][storage]). The gzip header reader stops at 1024 bytes ([crypto.ts line 828][c828]). An honest server sends neither. It cleans file names with `secure_filename()` and writes the files with `gzip.GzipFile`, which adds no extra field ([store.py at 69452b5, lines 297 to 330][store]).
++
++A fix must reject both `\p{Cf}` and `\p{Cc}` in file names and read the gzip header through the end of the name.
++
++GitHub warns about bidirectional Unicode text on the sync log, because its line 621 contains U+202E.
++
++## Already known
++
++| What the run showed | Code at `72630be6` | Where it is known |
++|---|---|---|
++| A 20 MB JSON response passed through `sd-proxy` and was stored (sync log, lines 1065 and 1068) | `sd-proxy` reads the whole body ([main.rs line 191][m191]) | this tracker: [advisory 55][a55], row 6, whose [patch][patch] caps such responses at 10 MB |
++| A 28,515-byte file became 20,971,520 bytes after gunzip (line 1028) | no cap on the gunzip output ([crypto.ts lines 783 to 792][c783]) | the same patch, with a 500 MiB cap |
++| `sd-proxy` refused a malformed `x-request-id` but passed the same value as `X-Request-ID` (lines 1069 and 1070) | the header is looked up only under its lowercase name ([main.rs line 120][m120]) | the same patch, which compares the names without case |
++| A streamed 200 response that starts with `{` was parsed as JSON, and the item failed (line 1029) | the first byte decides ([proxy.ts line 234][p234]) | upstream accepted this trade-off in [securedrop-client#3734][3734], and the proposal [#3660][3660] is open |
++
++Upstream's own test of the request ID says "under any header-name casing", but it tries the same lowercase name twice ([main.rs lines 392 and 393][m392]). With the uppercase name, `sd-proxy` logs `-` as the request ID ([line 266][m266]) and forwards the header.
++
++## A repeat: deleting a source and adding it back with a new key
++
++The stand-in server deleted S1 and restored it with a new key. Only the new key could decrypt the next reply (`"decrypted_by_key_b":true`, `"decrypted_by_key_a":false`, sync log, line 1142). Changing the key of a stored source in place was refused with `sources key material is immutable` (line 1158). Upstream tracks the delete-and-add case in [securedrop-client#3776][3776], which is open and which its author calls "not a security issue".
++
++## Checks that held
++
++| Check | Result | Sync log lines |
++|---|---|---|
++| Source IDs and designations that hold paths, in the index | rejected by schema validation | 186 to 197 |
++| The file names `../../escape.txt`, `/etc/u58_abs_escape.txt`, `subdir/nested.txt`, `..`, `.`, a name with an ANSI escape, and `...gpg`, which leaves `..` once `.gpg` is removed | all refused, and no file outside the item's folder | 615 to 620, 625, 627 |
++| Corrupt data, a wrong ETag, symmetric encryption, and data that isn't gzip | each item failed | 1022 to 1024, 1027 |
++| 500 sources and 500 items | synced in 4.8 seconds | 1049 |
++| A request over 5 MB to `sd-proxy` | refused | 1071 |
++
++## Not covered
++
++- The shipped Inbox app, which runs in Electron with its own Node.
++- A real SecureDrop server, and the connection to it over Tor.
++- What the Inbox window shows for these items.
++
++## Files
++
++| File | What it holds |
++|---|---|
++| [logs/01-client-sync-hostile-api.log][sync] | all server scenarios, client output and one result line per item |
++| [logs/check-f02-gpg-literal.log][gpg] | how GnuPG reports `--store` output passed to `--decrypt` |
++| [logs/check-f03-spawn-timeout.log][spawn] | the timeout formula and the timer on Node and Bun |
++| [scripts/u58_item1_runner.py][runner] | the dom0 script that set up and ran the test |
++| [scripts/u58_mock_api.py][mock] | the stand-in server, with every scenario |
++| [scripts/u58_sync_driver.ts][driver] | the client driver |
++| [scripts/check_f02_gpg_literal.sh][gpgsh], [scripts/check_f03_spawn_timeout.js][spawnjs] | the two checks |
++
++The scripts are kept as they ran on a throwaway test system. Don't run them on a system you use: they change settings of `sd-proxy` and run programs in `sd-app`.
++
++## How the logs were prepared
++
++The logs and scripts are as they ran, with one replacement: the work folder in dom0 reads `/root/test/` in the dom0 script. Names with `u58` or `U58`, such as the test markers, the test home folder and the token of the stand-in server, come from the internal name of the audit and stay as they were.
++
++[notes]: ../../docs/audits/exp-u58-2026-12-15.md#why-none-of-the-findings-is-a-security-issue
++[setup]: ../freedomofpress__securedrop-workstation__live-checks-2026-12-15/README.md#setup
++[a55]: ../../advisories/02-outside-threat-model-worth-fixing/55-HIGH-COMMUNITY-wyng-backup-plaintext-downgrade-wyng-util-qubes-securedrop-and-tfc.md
++[patch]: ../../patches/verified/expansion/c1-top-community/freedomofpress__securedrop-client.patch
++[sync]: logs/01-client-sync-hostile-api.log
++[gpg]: logs/check-f02-gpg-literal.log
++[spawn]: logs/check-f03-spawn-timeout.log
++[runner]: scripts/u58_item1_runner.py
++[mock]: scripts/u58_mock_api.py
++[driver]: scripts/u58_sync_driver.ts
++[gpgsh]: scripts/check_f02_gpg_literal.sh
++[spawnjs]: scripts/check_f03_spawn_timeout.js
++[sc]: https://github.com/freedomofpress/securedrop-client/tree/72630be6f5c6b82df7a14c21273e08b33e7db009
++[c445]: https://github.com/freedomofpress/securedrop-client/blob/72630be6f5c6b82df7a14c21273e08b33e7db009/app/src/main/crypto.ts#L445-L449
++[c474]: https://github.com/freedomofpress/securedrop-client/blob/72630be6f5c6b82df7a14c21273e08b33e7db009/app/src/main/crypto.ts#L474
++[c640]: https://github.com/freedomofpress/securedrop-client/blob/72630be6f5c6b82df7a14c21273e08b33e7db009/app/src/main/crypto.ts#L640
++[c783]: https://github.com/freedomofpress/securedrop-client/blob/72630be6f5c6b82df7a14c21273e08b33e7db009/app/src/main/crypto.ts#L783-L792
++[c828]: https://github.com/freedomofpress/securedrop-client/blob/72630be6f5c6b82df7a14c21273e08b33e7db009/app/src/main/crypto.ts#L828
++[schema]: https://github.com/freedomofpress/securedrop-client/blob/72630be6f5c6b82df7a14c21273e08b33e7db009/app/src/schemas.ts#L72-L83
++[timeout]: https://github.com/freedomofpress/securedrop-client/blob/72630be6f5c6b82df7a14c21273e08b33e7db009/app/src/main/timeouts.ts#L21-L29
++[queue]: https://github.com/freedomofpress/securedrop-client/blob/72630be6f5c6b82df7a14c21273e08b33e7db009/app/src/main/fetch/queue.ts#L471
++[p216]: https://github.com/freedomofpress/securedrop-client/blob/72630be6f5c6b82df7a14c21273e08b33e7db009/app/src/main/proxy.ts#L216
++[p234]: https://github.com/freedomofpress/securedrop-client/blob/72630be6f5c6b82df7a14c21273e08b33e7db009/app/src/main/proxy.ts#L234
++[storage]: https://github.com/freedomofpress/securedrop-client/blob/72630be6f5c6b82df7a14c21273e08b33e7db009/app/src/main/storage.ts#L44
++[m120]: https://github.com/freedomofpress/securedrop-client/blob/72630be6f5c6b82df7a14c21273e08b33e7db009/proxy/src/main.rs#L120
++[m191]: https://github.com/freedomofpress/securedrop-client/blob/72630be6f5c6b82df7a14c21273e08b33e7db009/proxy/src/main.rs#L191
++[m266]: https://github.com/freedomofpress/securedrop-client/blob/72630be6f5c6b82df7a14c21273e08b33e7db009/proxy/src/main.rs#L266
++[m392]: https://github.com/freedomofpress/securedrop-client/blob/72630be6f5c6b82df7a14c21273e08b33e7db009/proxy/src/main.rs#L392-L393
++[store]: https://github.com/freedomofpress/securedrop/blob/69452b5/securedrop/store.py#L297-L330
++[3660]: https://github.com/freedomofpress/securedrop-client/pull/3660
++[3734]: https://github.com/freedomofpress/securedrop-client/pull/3734
++[3776]: https://github.com/freedomofpress/securedrop-client/issues/3776
++
++Models used: finding and live run by Gemini 4 Neon, second review by Claude Opus 5.5, text by Claude Opus 5.5, text review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/freedomofpress__securedrop-workstation__live-checks-2026-12-15/README.md b/proofs/freedomofpress__securedrop-workstation__live-checks-2026-12-15/README.md
+new file mode 100644
+index 000000000..f245c73db
+--- /dev/null
++++ b/proofs/freedomofpress__securedrop-workstation__live-checks-2026-12-15/README.md
+@@ -0,0 +1,154 @@
++# SecureDrop Workstation, live checks of 15 December 2026: admin qubes, preloaded viewers, the updater window, and two repeats
++
++All three admin qubes ran the grsec kernel with AppArmor and refused every tested call to the journalist qubes, the USB qube and the other disposables. Three preloaded viewer disposables each held only the submission opened in it. The updater's preflight window opened in dom0 and aborted on non-UTF-8 network check output.
++
++Two checks repeated an earlier audit. Policy allowed a call from a qube outside SecureDrop to a new `sd-viewer` disposable, when the qube asked dom0 for any disposable. A USB device with a storage and a keyboard function was attached whole to `sd-devices`, and its key events reached that qube. The earlier audit's test changes stopped both, and undoing them brought the first behaviour back. See the [audit notes][notes] for the findings of this audit.
++
++## Setup
++
++| | |
++|---|---|
++| System | Qubes OS 4.3 in a KVM virtual machine: `qubes-core-dom0` 4.3.53-1, `qubes-core-qrexec-dom0` 4.3.15-1, Xen 4.19.6, dom0 kernel 6.18.64-1 |
++| SecureDrop Workstation | installed with `make dev-all` from the `main` branches of [`securedrop-workstation`][sw] and [`securedrop-client`][sc] |
++| SecureDrop packages | 1.10.0~rc1-1 in dom0, and 1.9.0~alpha.dev20261214061615 in the templates |
++| SecureDrop qubes | Debian 13 templates with `qubes-core-agent` 4.3.48-1+deb13u1 and kernel 6.18.59-1-grsec-workstation |
++| Test key | a throwaway 4096-bit RSA submission key, `8716C7C602AFA4010A47F328D58ABDAD06F292A9` |
++| Changes for the test | `default_qrexec_timeout` 900, and memory and timeout limits on the `sd-*` qubes and `sys-firewall` |
++
++Versions: [00-versions.log][versions], lines 3 to 19 and 91 to 322. Limits: [lab-tweaks.log][tweaks]. KSM was on at the KVM host and off in dom0. No result here depends on timing or memory. The run didn't check whether dom0 had the latest `security-testing` packages.
++
++`rpm -V` was clean before the tests, in line 21 of [00-versions.log][versions], and after them, in line 3 of [12-final-rpm-verify.log][final]. The eight SecureDrop policy files in dom0 had the same SHA-256 before and after: lines 83 to 90 of the first log, lines 4 to 11 of the second.
++
++## Admin qubes
++
++[03-sd-admin-probes.log][probes]
++
++All three admin qubes ran the grsec kernel `6.18.59-1-grsec-workstation`, with AppArmor enabled and `paxctld` active (lines 186, 197 and 199, then 257, 267 and 269, then 316, 328 and 330). The script made 37 calls as root per qube, 111 in all (lines 205 to 241, 273 to 309 and 334 to 370).
++
++| Calls | Result |
++|---|---|
++| 92 calls: two dom0 services, and calls to the journalist qubes, the other admin qubes, `sys-usb`, four kinds of disposable and `work` | refused, exit code 126 |
++| `qubes.FeaturesRequest`, `qubes.GetRandomizedTime`, `qubes.SyncAppMenus` and `qubes.Notifications` from each qube | exit code 0 |
++| `qubes.NotifyUpdates` and `qubes.ReceiveUpdates` from each qube | exit code 1 |
++| `qubes.ClipboardPaste` from `sd-admin` to `sd-admin-vault` | exit code 127 (line 230) |
++
++The two dom0 services are `securedrop.GetSecretKeys` and `qubes.GetDate`. The default policy of Qubes OS allows the six services of the middle rows from every qube ([90-default.policy][pol], lines 25, 38, 45, 64 and 68, and [90-default-linux.policy][pollinux], line 2). Line 9 of the SecureDrop admin policy, [31-securedrop-admin.policy][admpol], allows the clipboard call.
++
++## Preloaded sd-viewer disposables
++
++[06-preload-two-submission.log][preload]
++
++The script set `preload-dispvm-max` to 1 in dom0 and opened three submissions from `sd-app` in turn. After inspecting the first disposable, it planted markers there and searched the other two's temporary and home folders for those markers and other submissions' content.
++
++| Submission | Disposable | When | What it held | Lines |
++|---|---|---|---|---|
++| `subA.txt` | `disp2753`, preloaded | first | its own file only, mode `-r--------`, in `/tmp/sd-app-2yiJxl/` | 4 to 32 |
++| `subB.txt` | `disp3911`, preloaded | while `disp2753` still ran | its own file only, and no trace of `subA.txt` or the markers | 34 to 64 |
++| `subC.txt` | `disp4042`, preloaded | after `disp2753` and `disp3911` were gone | its own file only, and no trace of the others or the markers | 66 to 97 |
++
++## The updater window
++
++[07-sdw-updater-gui.log][gui]
++
++| Step | What was real | Result | Lines |
++|---|---|---|---|
++| Start of `sdw-updater` on the dom0 display | the updater | it ran until the script stopped it | 67 to 81 |
++| The preflight window | the updater's window in PyQt6 | visible, with the title "SecureDrop Workstation preflight updater" and the headline "Preflight security updates" | 85 |
++| Network check | the check through `sys-net`, where `nmcli` reported `full` | passed | 65, 87 |
++| The "Network Unavailable" and "All updates complete!" states | only the window: the script replaced the network check and the update steps | the window changed state as expected | 86, 88 |
++| A network check that returns bytes that aren't UTF-8 | the window, with the check's output replaced by `b"\xff\xfe\n"` | `Aborted (core dumped)` and exit code 134, before the script's marker; no traceback was captured | 92 to 96 |
++
++The script replaces those parts in [u58_updater_gui.py][guiscript], lines 121 to 149 and 178.
++
++![The whole dom0 screen with the SecureDrop Workstation preflight updater window, headline "Preflight security updates", with the buttons Start Updates and Cancel][shot]
++
++## Repeat: a qube outside SecureDrop asks dom0 for a disposable
++
++[04-finding-01-3arm.log][dvm]
++
++The test qube `non-sd-qube` called `@dispvm`. Dom0's default disposable template was `sd-viewer` ([00-versions.log][versions], line 26).
++
++The earlier audit's test change works on the three `32-securedrop-*.policy` files. After each rule there that refuses calls from any qube to a SecureDrop tag, it adds the same rule for disposables of that tag (lines 254 to 264 of [u58_sd_admin_and_f01_and_preload.py][dvmscript]).
++
++| Run | Call | Policy decision | Lines |
++|---|---|---|---|
++| As installed | `qubes.VMShell` from `non-sd-qube` to `@dispvm` | allowed, to `@dispvm:sd-viewer` | 16 |
++| Test change | the same | refused at line 85 of `32-securedrop-journalist.policy` | 31 |
++| Test change | `qubes.OpenInVM` from `non-sd-qube` to `@dispvm` | refused at line 69 of the same file | 39 |
++| Test change | `qubes.OpenInVM` from `sd-app` and from `sd-devices` to `@dispvm:sd-viewer`, and `qubes.Gpg` from `sd-app` to `sd-gpg` | allowed | 41 to 57 |
++| Change undone | `qubes.VMShell` from `non-sd-qube` to `@dispvm` | allowed, to `@dispvm:sd-viewer` | 71 |
++
++Without a baseline `qubes.OpenInVM` call, the log can't establish what caused that refusal. Where policy allowed the shell call, the client timed out with exit code 124 (lines 6 and 62). No run found the expected marker in `sd-log` (lines 9, 24 and 65). Only the policy decisions were confirmed. `rpm -V` was clean after the restore (line 75).
++
++## Repeat: a USB device with storage and keyboard functions
++
++[05-finding-04-3arm.log][usb]
++
++The repeat used the shipped grsec kernel and a Linux USB gadget in `sys-usb` with storage and keyboard functions. The attach service in dom0 gives a new device to `sd-devices` when one of its interfaces is USB storage ([securedrop-usb-attach.py lines 47 to 76][attach]). The earlier audit's test change attaches a device only when all its interfaces are storage, or, for printers, an allowed set (lines 583 to 590 of [u58_usb_and_f04.py][usbscript]).
++
++| Run | Device | Attached to `sd-devices` | In `sd-devices` | Lines |
++|---|---|---|---|---|
++| As installed | storage and keyboard | yes | `/dev/sda`, `/dev/hidraw0`, and `/dev/input/event1` with `Handlers=sysrq kbd event1`. A key press and release from the device, keycode 30, arrived on `event1`. | 12, 43 to 50, 80 |
++| Test change | storage and keyboard | no: `did not match strict auto-attachment criteria (categories=['Keyboard', 'USB_Storage'])` | no disk, no keyboard | 138 to 140, 153 |
++| Test change | storage only | yes | `/dev/sda`, no keyboard | 195 to 198, 210 |
++| Change undone | storage and keyboard | yes | `/dev/sda`, `/dev/hidraw0` and `/dev/input/event1` again | 252 to 256 |
++
++In every run, `sd-devices` ran the grsec kernel (lines 14, 110, 166 and 223). Its user account had no password, shown as `NP` by `passwd -S` (lines 15, 111, 167 and 224). The console login service `getty@tty1` was active (lines 16, 112, 168 and 225). The template of `sd-devices` has `qubes-core-agent-passwordless-root` ([00-versions.log][versions], line 270). `rpm -V` was clean after the restore (line 272).
++
++Neither tty1 login nor root access was tested. The device was emulated. The security assessment of this finding belongs to the earlier audit.
++
++## Files
++
++| File | What it holds |
++|---|---|
++| [logs/00-versions.log][versions] | versions, settings, the qube list, policy hashes and template packages before the tests |
++| [logs/03-sd-admin-probes.log][probes] | the admin qubes: settings, services, kernel, AppArmor and every call |
++| [logs/04-finding-01-3arm.log][dvm] | the repeat with the disposable |
++| [logs/05-finding-04-3arm.log][usb] | the repeat with the USB device |
++| [logs/06-preload-two-submission.log][preload] | the preloaded disposables |
++| [logs/07-sdw-updater-gui.log][gui] | the updater window |
++| [logs/12-final-rpm-verify.log][final] | `rpm -V` and the policy hashes after the tests |
++| [logs/lab-tweaks.log][tweaks] | the note about the memory and timeout limits |
++| [screenshots/sdw-updater-autolaunch.png][shot] | the dom0 screen with the updater window |
++| [scripts/u58_sd_admin_and_f01_and_preload.py][dvmscript] | the script of the admin, disposable and preload checks |
++| [scripts/u58_updater_gui.py][guiscript] | the script of the updater check |
++
++The USB repeat ran from [u58_usb_and_f04.py][usbscript] in the proof of the export bug. The log names `finding-01` and `finding-04` refer to findings 1 and 4 of the earlier audit.
++
++The scripts are kept as they ran on a throwaway test system. Don't run them on a system you use: they create and remove qubes, change policy files and programs in dom0, and restore them.
++
++## How the logs were prepared
++
++The logs are as the scripts printed them, with these changes:
++
++| In the run | Here |
++|---|---|
++| the name of the test qube outside SecureDrop | `non-sd-qube` |
++| the work folder in dom0, in the scripts | `/root/test/` |
++| six lines of the qube list in `00-versions.log` about qubes of other tests on the same system | removed |
++
++Names with `u58` or `U58` come from the internal name of the audit and stay as they were. They include the test markers, the user ID of the test key and the names of the test USB device.
++
++[notes]: ../../docs/audits/exp-u58-2026-12-15.md
++[versions]: logs/00-versions.log
++[probes]: logs/03-sd-admin-probes.log
++[dvm]: logs/04-finding-01-3arm.log
++[usb]: logs/05-finding-04-3arm.log
++[preload]: logs/06-preload-two-submission.log
++[gui]: logs/07-sdw-updater-gui.log
++[final]: logs/12-final-rpm-verify.log
++[tweaks]: logs/lab-tweaks.log
++[shot]: screenshots/sdw-updater-autolaunch.png
++[dvmscript]: scripts/u58_sd_admin_and_f01_and_preload.py
++[guiscript]: scripts/u58_updater_gui.py
++[usbscript]: ../freedomofpress__securedrop-client__export-drive-label-with-at/scripts/u58_usb_and_f04.py
++[sc]: https://github.com/freedomofpress/securedrop-client/tree/72630be6f5c6b82df7a14c21273e08b33e7db009
++[sw]: https://github.com/freedomofpress/securedrop-workstation/tree/b7f8edbd553f5f133546ec22c94fc290dfacb87e
++[attach]: https://github.com/freedomofpress/securedrop-workstation/blob/b7f8edbd553f5f133546ec22c94fc290dfacb87e/files/securedrop-usb-attach.py#L47-L76
++[admpol]: https://github.com/freedomofpress/securedrop-workstation/blob/b7f8edbd553f5f133546ec22c94fc290dfacb87e/files/31-securedrop-admin.policy#L9
++[pol]: https://github.com/QubesOS/qubes-core-admin/blob/2f4ebb5db6e6ddb1feae186f2f866e3a6a6e1bf0/qubes-rpc-policy/90-default.policy
++[pollinux]: https://github.com/QubesOS/qubes-core-admin-linux/blob/27643ac15de4f4164ddbf8f77c8b0e170a636fe9/qubes-rpc-policy/90-default-linux.policy
++
++Models used: finding and live run by Gemini 4 Neon, second review by Claude Opus 5.5, text by Claude Opus 5.5, text review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/freedomofpress__securedrop-workstation__sd-viewer-export-file-type/README.md b/proofs/freedomofpress__securedrop-workstation__sd-viewer-export-file-type/README.md
+new file mode 100644
+index 000000000..4b782228b
+--- /dev/null
++++ b/proofs/freedomofpress__securedrop-workstation__sd-viewer-export-file-type/README.md
+@@ -0,0 +1,80 @@
++# SecureDrop sd-viewer: `.sd-export` files default to the export tool
++
++ Two `sd-viewer` disposables reported `send-to-usb.desktop` as the default for `application/x-sd-export`. The run didn't show the tool starting.
++
++This is a small configuration gap without a security impact. The `sd-viewer` disposables are meant for untrusted files, and their disposable template has no network and no devices ([sd-viewer.sls lines 35 and 38][v35]).
++
++## Cause
++
++`sd-viewer` shares its template with `sd-devices-dvm` ([sd-viewer.sls lines 32 to 34][v32], [sd-devices.sls lines 24 to 26][d24]). For `sd-devices`, the Salt top file installs the export package in that template, `sd-viewer-debian-13` ([sd-workstation.top lines 28 to 31][top], [sd-devices-files.sls lines 15 to 18][files]). That package registers [`send-to-usb.desktop`][desktop] for the export file type.
++
++The 37-line [`mimeapps.list.sd-viewer`][mime] omits that type, so the template default applies.
++
++## Results
++
++| Disposable | Opened from `sd-app` | Default for `application/x-sd-export` | Export tool log | Log lines |
++|---|---|---|---|---|
++| `disp1290` | `safe_a.txt` | `send-to-usb.desktop` | none | [viewer log][log] 5 to 22 |
++| `disp7379` | `submission.sd-export` | `send-to-usb.desktop` | none | 24 to 41 |
++
++The script searched each disposable's temporary and home folders for the contents of another submission's `secret_b.txt`. Both returned `NO_LEAK_OF_B` (lines 10, 11, 29 and 30). The log doesn't show where the opened file landed, because the script looked for it under a path that didn't exist (lines 8 and 9).
++
++## How to check it
++
++In dom0, with an `sd-viewer` disposable running:
++
++```console
++$ qvm-run -p <DISPOSABLE> 'xdg-mime query default application/x-sd-export'
++send-to-usb.desktop
++```
++
++Replace `<DISPOSABLE>` with the disposable's name.
++
++## What a fix has to do
++
++Give the export file type a harmless handler in `mimeapps.list.sd-viewer`, or remove the association there. Leave `sd-devices` as it is. Upstream tracks consistent file type handling across the SecureDrop qubes in [securedrop-workstation#842][842], which is open.
++
++## Setup
++
++| | |
++|---|---|
++| System | SecureDrop Workstation on Qubes OS 4.3 in a KVM virtual machine, with the versions in the [live checks][setup] |
++| `sd-viewer` | template `sd-viewer-debian-13` with `securedrop-workstation-config` and `securedrop-export` 1.9.0~alpha.dev20261214061615 |
++| Code | `securedrop-client` `main` at [`72630be6`][sc], `securedrop-workstation` `main` at [`b7f8edbd`][sw] |
++
++KSM was on at the KVM host and off in dom0. No result here depends on timing or memory.
++
++## Not covered
++
++- What happened after sending an `.sd-export` file to `sd-viewer`. The log shows neither the file there nor the tool starting.
++
++## Files
++
++| File | What it holds |
++|---|---|
++| [logs/01b-viewer-file-isolation.log][log] | the two disposables: the file search, the default handler and the log folder of the export tool |
++| [scripts/u58_item1b_viewer.py][script] | the dom0 script of the run |
++
++The script is kept as it ran on a throwaway test system. Don't run it on a system you use: it kills running disposables and writes files in `sd-app`.
++
++## How the logs were prepared
++
++The log is as the script printed it. In the script, the work folder in dom0 reads `/root/test/`. Names with `u58` or `U58`, such as the test folder and the file contents, come from the internal name of the audit and stay as they were.
++
++[setup]: ../freedomofpress__securedrop-workstation__live-checks-2026-12-15/README.md#setup
++[log]: logs/01b-viewer-file-isolation.log
++[script]: scripts/u58_item1b_viewer.py
++[sc]: https://github.com/freedomofpress/securedrop-client/tree/72630be6f5c6b82df7a14c21273e08b33e7db009
++[sw]: https://github.com/freedomofpress/securedrop-workstation/tree/b7f8edbd553f5f133546ec22c94fc290dfacb87e
++[v32]: https://github.com/freedomofpress/securedrop-workstation/blob/b7f8edbd553f5f133546ec22c94fc290dfacb87e/securedrop_salt/sd-viewer.sls#L32-L34
++[v35]: https://github.com/freedomofpress/securedrop-workstation/blob/b7f8edbd553f5f133546ec22c94fc290dfacb87e/securedrop_salt/sd-viewer.sls#L35-L38
++[d24]: https://github.com/freedomofpress/securedrop-workstation/blob/b7f8edbd553f5f133546ec22c94fc290dfacb87e/securedrop_salt/sd-devices.sls#L24-L26
++[top]: https://github.com/freedomofpress/securedrop-workstation/blob/b7f8edbd553f5f133546ec22c94fc290dfacb87e/securedrop_salt/sd-workstation.top#L28-L31
++[files]: https://github.com/freedomofpress/securedrop-workstation/blob/b7f8edbd553f5f133546ec22c94fc290dfacb87e/securedrop_salt/sd-devices-files.sls#L15-L18
++[desktop]: https://github.com/freedomofpress/securedrop-client/blob/72630be6f5c6b82df7a14c21273e08b33e7db009/export/files/send-to-usb.desktop
++[mime]: https://github.com/freedomofpress/securedrop-client/blob/72630be6f5c6b82df7a14c21273e08b33e7db009/workstation-config/mimeapps.list.sd-viewer
++[842]: https://github.com/freedomofpress/securedrop-workstation/issues/842
++
++Models used: finding and live run by Gemini 4 Neon, second review by Claude Opus 5.5, text by Claude Opus 5.5, text review by GPT 6.3 Astra.
++
++Written with AI assistance.

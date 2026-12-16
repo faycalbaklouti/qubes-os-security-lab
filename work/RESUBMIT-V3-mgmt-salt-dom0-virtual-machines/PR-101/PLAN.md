@@ -43,3 +43,7 @@ After round 1 (GPT 6.3 Astra, blocking 4, all answered in round-1/RESPONSES.md):
 changed to installed RPMs built from base and branch, the state check to
 `qubesctl state.sls qvm.default-guivm test=True`, one plain fold per run under the bold Testing spoiler,
 `Fixes` kept only with the issue edit applied first (else `Related to`).
+
+## Pre-judge hold, automatic round 2 (16 Dec, after 10:16 UTC)
+
+The disclosure sentence says the AI "built and tested the packages in dom0", but the RPMs were built with rpmbuild in a fedora:41 container (proof README, Build line); only the test ran in dom0. Change: cut "built and" so it says "tested the packages in dom0 of a Qubes OS 4.3.2 test install". Nothing else in the body, the title, the code or the tree changes. The orchestrator decided one cut-only prose round for this (ORCHESTRATOR-DECISIONS.md), so no plan round is run: round 4, granted by that decision. The issue edit of QubesOS/qubes-issues#11389 stays an order dependency (depends_on RESUBMIT-V3-ISSUES-qi-11-qubes-issues-11389-r2).

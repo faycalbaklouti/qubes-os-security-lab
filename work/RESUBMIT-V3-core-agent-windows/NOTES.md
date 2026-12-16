@@ -67,3 +67,8 @@ guide read: qubes-core-agent-windows 2026-12-16T06:22Z (references/repos/qubes-c
 - PR-20: open-url.c written again from main in work/pr20-v3 (commit ab69bc76, tree 8e31a0db, identical to the reviewed and tested tree); new bundle (sha256 527e552d...); proof README with a per-step model table; PROOF_URL put back in body.md and push.md for a new publication. Details in PR-20/DECISION.md, "Hold fix". Duplication counts unchanged (`_strnicmp(` 0 -> 3, `QioReadUntilEof(` 1 -> 1, `ShellExecuteA(` 1 -> 1).
 - Render check of the proof README skipped: /srv/lanes/tools/render_md.py fails on aws2 (no module mdit_py_plugins).
 
+
+## Hold fix session (16 Dec, from 10:00 UTC)
+
+skills loaded: qubes-description-quality qubes-submission-council (read) 2026-12-16T10:03Z
+- Model: claude-opus-5-5. PR-20 switched to a pr-body-edit item (RESUBMIT-V3-core-agent-windows-PR-20-body) on the approved head 5c563688 per ORCHESTRATOR-DECISIONS.md; details in SUMMARY.md. No VM or lab started.

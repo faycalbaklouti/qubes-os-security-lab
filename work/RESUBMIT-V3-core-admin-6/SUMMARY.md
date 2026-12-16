@@ -80,3 +80,20 @@ No refusal-fallback model answered in this lane's session: every assistant messa
 This lane started no VM and no throwaway qube. Its test containers ran with `--rm`. The temporary source copies
 under `/var/tmp/rv3ca6-ci` were removed after each run. Worktrees and scratch files stay under
 `/srv/lanes/RESUBMIT-V3-core-admin-6/work` on aws2.
+
+## Hold answer, 16 Dec (RESUBMIT-V3-core-admin-6-PR-1017)
+
+The pre-judge held PR-1017 because the PR says [sec:low] while our issue QubesOS/qubes-issues#11374 was edited to [bug:low], and because the body cites c62902d2, release4.3 and vm_shutdown without the proof page showing them. The orchestrator kept [sec:low] (ORCHESTRATOR-DECISIONS.md, 16 Dec 09:07Z), and GPT 6.3 Astra, a second family, agreed from the 14 Dec logs in plan round 3.
+
+| Point | What changed |
+|---|---|
+| Tag | Kept [sec:low]; the title and grounds are unchanged. The issue #11374 is left for an issue lane (item notes). |
+| References | The proof page has a new section "Which branches have the bug" and raw/upstream-refs-16dec.txt (git branch --contains, git log -S, the release4.3 handlers, vm_shutdown). The body keeps the references. |
+| Proof README | Wording fixes from plan round 3 ("on main but not on 4.3", "qubesd logs each invalid option", "main at fb2b66d8"). style-check: 0 failures, 2 warnings on the Files list, which has to name the files. |
+| FACTS.md | The date of c62902d2 is 15 Oct 2026, not Aug 2026. |
+| Body | Prose round 3 (body item): 4 cuts taken, "This was shown on a main build in a Qubes OS 4.3.2 dom0" restored (a security ground; style-check FAILs without it). style-check: 0 failures, 0 warnings. PROOF_URL restored for the republish. |
+| Code | Unchanged: tree f2dd29ee, bundle and commits as queued, shape round 2 said ship. |
+
+The hold is not cleared: plan round 3 (the code item's third round) ended blocking. Its points are (1) "only on main" on the proof page, fixed; (2) a per-step model list on the proof page, not done because the pipeline writes it from the models field; (3) the body wasn't in the plan packet, so it went through prose round 3 afterwards. The orchestrator decides on a round 4 or accepts these answers (RESPONSES.md in COUNCIL/RESUBMIT-V3-core-admin-6-PR-1017/round-3).
+
+Models for this answer: Claude Opus 5.5 (this lane: plan, proof README section and fixes, raw file, restoration, item update); GPT 6.3 Astra (plan round 3 critique and kind check, prose round 3 cuts and reader).

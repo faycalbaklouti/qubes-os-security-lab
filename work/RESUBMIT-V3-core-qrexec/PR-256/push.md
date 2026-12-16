@@ -9,6 +9,6 @@
   3. daemon: log the ident of an unexpected service connection (Fixes QubesOS/qubes-issues#11331)
   4. tests: check the ident logged for an unexpected connection
 - Author and committer of each: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>; no trailers.
-- Title: unchanged (`daemon: fix policy_pending bounds and signal cleanup [bug:low]`). Body: replace with body.md, https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0937986807d91d34a0abb2033353fe30b7af645d/proofs/QubesOS__qubes-core-qrexec__256/README.md set to the permalink of proofs/QubesOS__qubes-core-qrexec__256/README.md after publication.
+- Title: change to the line in title.txt (`daemon: free slots for killed policy handlers and log unmatched idents [bug:low]`; the old title named the array and a bounds change this branch no longer has). Body: replace with body.md, https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0937986807d91d34a0abb2033353fe30b7af645d/proofs/QubesOS__qubes-core-qrexec__256/README.md set to the permalink of proofs/QubesOS__qubes-core-qrexec__256/README.md after publication.
 - No maintainer asked for this change, so no reply.
 - Note: the tracker already has a folder proofs/QubesOS__qubes-core-qrexec__256 from 12 Dec (old head). The new folder replaces its README and adds build/, e2e/ and unit-tests/; the old files keep their permalinks in earlier commits (the new README links one of them).

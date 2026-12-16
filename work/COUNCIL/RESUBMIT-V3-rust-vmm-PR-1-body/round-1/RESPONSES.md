@@ -5,6 +5,7 @@ Result clean. All nine cuts are taken as written. The title had no cuts and is u
 Changes after the cut, each with its reason:
 - Restored "Ordinary mappings behave as before." at the end of the second paragraph. It is a required fact: the reader's question 5 asks whether ordinary mapped regions keep their behaviour, so a reviewer would want it stated, and FACTS.md has it.
 - Changed one word: "The same code is in rust-vmm main." became "The same bug is in rust-vmm main." The reader's question 5 found "code" ambiguous between the bug and the fix. The fact (FACTS.md, Limits) is that the unfixed code is upstream.
+  Reverted on 16 Dec after the pre-judge's hold and the orchestrator's decision (RESUBMIT-V3-rust-vmm/ORCHESTRATOR-DECISIONS.md, 09:42Z): the body now has the cut text's "The same code is in rust-vmm main." byte for byte. The only remaining change after the cut is the restored sentence above (plus the publisher's PROOF_URL permalink).
 
 Reader answers:
 - Q2, which backends use the mode: not stated in the text because no shipped Qubes OS 4.3.2 component uses it. The testing fold says why the PR stays a draft.

@@ -59,6 +59,17 @@ Every round has RESPONSES.md. Critic: GPT 6.3 Astra in every round.
 | #366 | unknown | Claude Opus 5.5 (12 and 15 Dec lanes; this lane CI and arms) | Claude Opus 5.5 (this lane; same tree as the 15 Dec Opus revision; original author unknown) | GPT 6.3 Astra (3 rounds + 2 body); earlier GPT 6.3 Astra and Gemini 4 Neon (RCODE-dlm-366), Claude Opus 5.5 (JQ4-L2b) | Claude Opus 5.5, cuts by GPT 6.3 Astra | unknown, kept |
 | #368 | a person (qubes-issues#10117); Gemini 4 Neon finder lane | Gemini 4 Carbon (13 Dec live run), Claude Fable 5.2 (self-report), Claude Opus 5.5 (this lane CI, arms, screenshot check) | Claude Opus 5.5 (this lane; head by Gemini 4 Carbon and Fable 5.2 lanes, retyped) | GPT 6.3 Astra (3 rounds + 1 body); earlier Claude Opus 5.5 (judge JQ-IF6) | Claude Opus 5.5, cuts by GPT 6.3 Astra | unknown, kept |
 
+## Pre-judge holds of 16 Dec, answered ~10:10Z (Claude Opus 5.5, this session)
+
+skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council (from the lane rules in context) 2026-12-16T10:01Z
+
+All four holds said body.md wasn't the last prose round's cut text. Following ORCHESTRATOR-DECISIONS.md (09:42Z), each body.md is now that round's `cut-body.md` byte for byte (sha256 equal): #363 body round 2, #365 body round 1, #366 body round 2, #368 body round 1. The titles equal `cut-title.txt` where the title changes. The earlier post-cut edits are withdrawn, and an addendum in each round's RESPONSES.md (aws2 and lab COUNCIL copies) records this. The held bodies are kept as `PR-<n>/body.md.held-20261216T0953Z`. Code, commits, bundles and trees are unchanged.
+
+- PROOF_URL is back in body.md and push.md. Each item's `proof` points at its proof-for-publish folder again, and `proof_placeholders_replaced` is removed, so the publisher republishes and replaces the placeholder.
+- Body style-check: 0 FAIL on all four. WARN S6 on every body is the disclosure sentence. #363 W12 and #365 lead/T1/W12 come from the cut text's wording and stay, because no edit is allowed after a cut. A reworded #365 lead would need prose_writer.py again as `<item>-body-r2`, which the judge may ask for.
+- #363 (non-blocking point): the lead's clause "A broken or hostile template can send infinity" only says who can trigger the bug. The body claims no security impact, the tag stays [bug:low], and the clause stays unchanged in the cut text.
+- #368 (non-blocking point): proof page 368-r2 now holds copies of screenshots 01-04 and the before, after and regression logs from the 13 Dec run (check-ignore clean), and links only those, not the 13 Dec README a Gemini 4 Carbon lane wrote. README style-check `--kind issue`: 0 FAIL, 0 WARN. The body's two image URLs still open the raw PNGs at c897057c (screen captures, not that README), because the body is the cut text byte for byte. The judge may repoint them at the 368-r2 copies once that folder has a permalink.
+
 ## Cleanup
 
 No VM or qube of this lane is left: e2e-rv3dlm-tpl, -a and -b were removed at 07:37Z (SWAP.log END line, 0 left), official packages restored with rpm -V clean. The test RPM on perf2bm was removed afterwards; the run's scripts and logs stay in /root/e2e/RV3DLM365 and in the proof folder.

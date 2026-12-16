@@ -48,6 +48,15 @@ for p in sorted(glob.glob(f'{Q}/items/*.json')):
     if i.startswith('RESUBMIT-V3-') and isinstance(item.get('models'), dict) and TRACKER_PROOF.search(str(item.get('proof') or '')) \
             and 'models_step.py' not in str(item.get('notes') or ''):
         continue
+    # An item that must follow another queue item (depends_on, after) is judged once that one is posted: judged earlier,
+    # it is held for the order and its automatic rounds run out. An item id that isn't queued yet waits too; free text
+    # (with spaces) names no item and is left to the judge.
+    deps = []
+    for key in ('depends_on', 'after'):
+        v = item.get(key)
+        deps += v if isinstance(v, list) else [v] if v else []
+    if any(isinstance(d, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', d) and not os.path.exists(f'{Q}/done/{d}.md') for d in deps):
+        continue
     lane = item.get('lane') or ''
     if lane:
         try:

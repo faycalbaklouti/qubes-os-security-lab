@@ -55,3 +55,7 @@ skills loaded: qubes-description-quality, clear-human-communication, qubes-submi
 |---|---|
 | text edits, plan, responses | Claude Opus 5.5 |
 | review (plan round 2, prose round 3) | GPT 6.3 Astra |
+
+## Hold fix, 16 Dec (pre-judge round 2)
+
+Model: Claude Opus 5.5. No refusal fallback answered. The pre-judge held body.md because its lead had a word order that was in no cut round. Following ORCHESTRATOR-DECISIONS.md (09:42Z), line 1 is back to the cut's order, keeping only the restored fact: "In dom0 on Qubes OS 4.3, Ctrl+Alt+L opens the logout dialog instead of locking the screen." Apart from that line, body.md equals -body round 3 cut-body.md, except for the proof commit 238befc8 that the pipeline set. Round 3 RESPONSES.md is updated to say so. style-check --kind pr-body: 0 FAIL, 1 WARN (T1 on the cut's own lead, which the orchestrator accepted as non-blocking). The non-blocking "nested Qubes OS 4.3.2" wording is left as it is, because changing it would need a new writer and cut round (noted in the item). Code, commits, bundle and tree 838f32e1 are unchanged.

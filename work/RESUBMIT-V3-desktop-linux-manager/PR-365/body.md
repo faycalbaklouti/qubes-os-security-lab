@@ -1,4 +1,4 @@
-A text copy from Global Config or the updater can paste an old image: after a qube copied an image, the next paste into another qube sends that image instead of the text. This happens with the image clipboard from `main`. Both buttons use a helper that replaces the text but keeps the old metadata. qubes-guid uses it to choose between text and image. Released 4.3 only copies text.
+With `main`'s image clipboard, copying text from Global Config or the updater after a qube copied an image leaves the next paste into another qube sending the image instead of the text. Both buttons use a helper that replaces the text but keeps the old metadata. qubes-guid uses it to choose between text and image. Released 4.3 only copies text.
 
 The helper now writes dom0 text metadata using qui-clipboard's existing writer, moved to `gtk_utils` for both to share. Deleting the metadata would also fix the paste, but qubes-guid uses its timestamp to discard replies to older copy requests.
 
@@ -6,7 +6,7 @@ qui-clipboard now reads the record instead of guessing from file sizes. A dom0 c
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested on bare-metal Qubes OS 4.3.2 with qubes-gui-daemon and qubes-gui-agent built from `main`, in dom0 and two throwaway qubes. A dom0 package built from `main` doesn't install on 4.3, so I backported the `gtk_utils` part onto `v4.3.26`, copied an image in one qube and pressed Global Config's copy button. The other qube received the image with official 4.3.26-1 and the text with the fix, and text copies between qubes, a second dom0 copy and qui-clipboard's notification still worked. I didn't test the updater's button, copies of 65,000 bytes or more, or qui-clipboard's own copy and clear live, but in the CI image those two wrote byte-identical records before and after the move. The new test fails without the fix, both commits pass the suite, pylint, mypy and black. Screenshots and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/QubesOS__qubes-desktop-linux-manager__365-r2/README.md
+I tested on bare-metal Qubes OS 4.3.2 with qubes-gui-daemon and qubes-gui-agent built from `main`, in dom0 and two throwaway qubes. A dom0 package built from `main` doesn't install on 4.3, so I backported the `gtk_utils` part onto `v4.3.26`, copied an image in one qube and pressed Global Config's copy button. The other qube received the image with official 4.3.26-1 and the text with the fix. Text copies between qubes, a second dom0 copy and qui-clipboard's notification still worked. I didn't test the updater's button, copies of 65,000 bytes or more, or qui-clipboard's own copy and clear live. In the CI image, copy and clear wrote byte-identical records before and after the move. The new test fails without the fix. Both commits pass the suite, pylint, mypy and black. Screenshots and logs: PROOF_URL
 
 </details>
 

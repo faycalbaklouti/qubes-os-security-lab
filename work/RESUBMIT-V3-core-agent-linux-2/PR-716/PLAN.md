@@ -43,3 +43,23 @@ Preferred: option 1, written by prose_writer.py from FACTS.md. Title becomes the
 ## Decision (after the plan round)
 
 To be filled from round 1.
+
+## Decision of the orchestrator after round 3 (16 Dec, 09:13 UTC): option (a)
+
+Rounds 1 to 3 blocked both earlier trees: 236b1bcf captures stderr with the size, and 1ece608c runs the checker a
+second time after a refusal. The orchestrator picked a single run with the check's stderr in a private temporary
+file. Written by Claude Opus 5.5 in this lane as commit 32140389, tree c0f2137a:
+
+- `errors=$(mktemp)` (mode 0600, `$TMPDIR` or `/tmp`, as the plain `mktemp` calls in qubes.ShowInTerminal and
+  qubes.RestoreById), an EXIT trap that removes it, and an explicit `rm` right after the check block, before the
+  move name's EXIT trap replaces ours.
+- The check runs once with `2>"$errors"`; stdout (the size) is captured as on main.
+- On a refusal (status other than 0 and 2), the message is read once, printed to stderr as main does, and shown with
+  kdialog for the `.kde` name or zenity, inline, keeping the exit status.
+- Behaviour change beyond the bug: none from the checker itself. In `--machine` mode it writes to stderr only when it
+  refuses a path (`warnx` for unsafe names runs only without `--machine`, qubes-fs-tree-check.c:101-111), so on exit 0
+  or 2 the file holds only what other code writes there (a loader warning), which main printed and this drops.
+- Size: posted +18 -3, 1ece608c +12 -1, this +15 -2. The three extra lines against 1ece608c are the price of the
+  single run (mktemp, trap, rm), which is what rounds 1 to 3 asked for.
+- Tests: no unit test, as before (the wrapper calls the checker and qrexec-client-vm by absolute path; no test in
+  the repository covers it); a scratch check in the CI image and a live GUI run.

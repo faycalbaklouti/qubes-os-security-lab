@@ -32,3 +32,17 @@ All four have 0 FAIL. Each has two WARNs on the last line (S6 long sentence, S6 
 Council records: `/srv/qubes-lab/runs/completion-20261212/COUNCIL/RESUBMIT-V3-ISSUES-qi-9-qubes-issues-<number>/round-N/` (SUMMARY.md, critiques, RESPONSES.md).
 ## Resume, 16 Dec 2026 09:38Z: #11362 writer run 5 failed
 prose_writer.py ran once more with the gate on Claude Fable 5.1. Fable 5.1 returned `400 Operation not allowed` three times. The fallback, Claude Opus 5.5, wrote only a preamble line, then got a 404 and a cyber-safeguard decline (09:40:01Z). Nothing was queued, and the issue stays as first posted. Details: `ISSUE-qubes-issues-11362/STOPPED.md`.
+
+## Resume, 16 Dec 2026 10:0xZ: #11374 moves to [sec:low]
+This follows the priority verdict R/PRIORITY-qubes-core-admin-1017/VERDICT.md (line 1 `tag: [sec:low]`). The issue and its fix PR QubesOS/qubes-core-admin#1017 share one tag, so one more issue edit is queued.
+
+| Issue | Written or skipped, and why | Council result | Queue item |
+|---|---|---|---|
+| [QubesOS/qubes-issues#11374](https://github.com/QubesOS/qubes-issues/issues/11374) `[bug:low]` -> `[sec:low]` | Written. The title tag becomes [sec:low], and the council cut "suffixes". The Brief summary opens with the four grounds: an attacker in a qube the policy allows to call the method controls the argument; dom0's qrexec policy for the Admin API is the boundary; the precondition is rare (a hand-written per-feature deny list with a wildcard allow, main/R4.4 only); it was shown on an R4.3.2 dom0 with a main build, on both methods. Facts changed two posted lines: the "Limitation" line is gone, because the 14 Dec policy test ran both methods, and the Fix line no longer quotes the old error text. One line links the policy-test proof page. Everything else is as posted. Facts: `ISSUE-qubes-issues-11374/FACTS-sec.md`; text: `ISSUE-qubes-issues-11374/sec/`. | Issue round 1 clean (GPT 6.3 Astra, cut and reader); two restorations and one possessive fix recorded in round-1/RESPONSES.md | `JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-9-qubes-issues-11374-sec.json` |
+
+Style check (`--kind issue`, title as queued): 0 FAIL, 4 WARN. The two S6 WARNs are on the one-sentence disclosure, which the standard requires as a single sentence. W11 line 7 names the deny-rule arguments (`+NAME`, `+NAME+deferred`, `*`, `+NAME+x`); the boundary ground can't be stated without them. W11 line 11 lists the tested arguments, which are the "what was shown" ground word for word from the proof page. The draft first FAILed security-grounds (attacker and what was shown missing). The restorations fixed it: "An attacker in a qube ..." and "This was tested on an R4.3.2 dom0 with a main build."
+
+Checked claim: "No shipped policy has one" holds. The only shipped per-feature CheckWithTemplate rules are allow rules (qubes-mgmt-salt-dom0-virtual-machines e0836d5, qvm/sys-audio.sls lines 58-59), and this bug doesn't widen them.
+
+Models for this step: body by prose_writer.py on Claude Opus 5.5 (the writer gate named Opus 5.5; Fable 5.1 wasn't offered at 10:0xZ). Cuts and reader by GPT 6.3 Astra. Facts, restorations, RESPONSES and the queue item by Claude Opus 5.5 (this session, PI_MODEL=claude-opus-5-5). Kind judgement by the priority judge, Claude Opus 5.5 (PRIORITY-qubes-core-admin-1017), which is not a second-family check, as its verdict says.
+

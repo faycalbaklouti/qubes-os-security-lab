@@ -1,0 +1,1 @@
+- RESUBMIT-V3-ISSUES-qi-11-qubes-issues-11389-r2 (2026-12-16T10:16Z): queue one more edit of QubesOS/qubes-issues#11389 that drops the sentence saying #101 'also gives `!` instead of the hash of `123456` for an empty field', because the revision of QubesOS/qubes-mgmt-salt-dom0-virtual-machines#101 no longer does that; nothing else changes.

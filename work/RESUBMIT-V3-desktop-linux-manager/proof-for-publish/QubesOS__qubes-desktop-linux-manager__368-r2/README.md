@@ -6,14 +6,14 @@ The branch has two commits, the fix and then the tests. Its tree is `7774fe9a318
 
 ## Live run on Qubes OS 4.3.2 (13 Dec)
 
-The full run is on its own page: [QubesOS__qubes-desktop-linux-manager__updater-selection-details](../QubesOS__qubes-desktop-linux-manager__updater-selection-details/README.md). It ran on Qubes OS 4.3.2 in a virtual machine, without a separate GUI qube, with the released `qubes-desktop-linux-manager-4.3.26-1.fc41` and then the same version rebuilt from `release4.3` with this change. The progress page file it installed has the same code as this branch, which only rewords the docstring of the row-activated handler afterwards.
+The screenshots and logs of that run are copied into this folder: [before-run.log](before-run.log), [after-run.log](after-run.log) and [regression-run.log](regression-run.log). The run was on Qubes OS 4.3.2 in a virtual machine, without a separate GUI qube, with the released `qubes-desktop-linux-manager-4.3.26-1.fc41` and then the same version rebuilt from `release4.3` with this change. The progress page file it installed has the same code as this branch, which only rewords the docstring of the row-activated handler afterwards.
 
 | Clicks on dom0's display (`xdotool`) | released 4.3.26 | with the change |
 |---|---|---|
 | press on `test-vm-b`, release over `test-vm-a` | `test-vm-b` highlighted, pane shows `test-vm-a` | pane shows `test-vm-b` |
 | summary sorted by name (descending), click the top row `test-vm-b` | back on the progress page, `test-vm-b` highlighted, pane shows `test-vm-a` | pane shows `test-vm-b` |
 
-The screenshots of the released package are [01](../QubesOS__qubes-desktop-linux-manager__updater-selection-details/01-before-rapid-click-mismatch.png) and [02](../QubesOS__qubes-desktop-linux-manager__updater-selection-details/02-before-sorted-summary-mismatch.png). Those with the change are [03](../QubesOS__qubes-desktop-linux-manager__updater-selection-details/03-after-rapid-click-synced.png) and [04](../QubesOS__qubes-desktop-linux-manager__updater-selection-details/04-after-sorted-summary-synced.png). The test qubes failed to start in that test system, so each log only holds the start error. The header and the log still show which qube the pane follows. With the change, "Copy details to global clipboard" copied the shown log, and Next and Finish closed the updater normally.
+The screenshots of the released package are [01](01-before-rapid-click-mismatch.png) and [02](02-before-sorted-summary-mismatch.png). Those with the change are [03](03-after-rapid-click-synced.png) and [04](04-after-sorted-summary-synced.png). The test qubes failed to start in that test system, so each log only holds the start error. The header and the log still show which qube the pane follows. With the change, "Copy details to global clipboard" copied the shown log, and Next and Finish closed the updater normally.
 
 ## Unit tests and CI
 

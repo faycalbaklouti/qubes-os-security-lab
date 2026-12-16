@@ -118,14 +118,18 @@ def list_models(item_ids):
         # The newest commit that touched any file of the folder: a later commit may add files without touching the README.
         shas = {folder: ssh('aws', f'cd {TRACKER} && git log -1 --format=%H origin/main -- proofs/{folder}/').stdout.strip()
                 for _, _, folder in listed}
-    for item_id, item, folder in listed:
-        print(point_at(item_id, item, folder, shas[folder]), flush=True)
+        # Still under the lock, so no other publish lands between the commit read above and the links written here.
+        for item_id, _item, folder in listed:
+            print(point_at(item_id, folder, shas[folder]), flush=True)
     return False
 
 
-def point_at(item_id, item, folder, sha):
+def point_at(item_id, folder, sha):
     if not re.fullmatch(r'[0-9a-f]{40}', sha):
         return f'MODELS-FAIL {item_id}: no tracker commit found for {folder}'
+    # Read the item again: its lane or another step may have changed it since it was listed, and only the proof link,
+    # the body hash and the note are ours to change.
+    item = json.loads(ssh('aws', f'cat {Q}/items/{item_id}.json').stdout)
     for key in ('body_file', 'reply_file'):
         if not item.get(key):
             continue

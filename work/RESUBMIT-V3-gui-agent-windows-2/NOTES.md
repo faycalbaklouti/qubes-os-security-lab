@@ -29,3 +29,6 @@ guide read: qubes-gui-agent-windows (references/repos/qubes-gui-agent-windows.md
 - Correction found by the live run: on stock the same GUI daemon window got the keys typed after the agent restarted, so "the GUI connection drops" (old FACTS and the first commit-message draft) was cut.
 - 07:47 Shape round 2 (GPT 6.3 Astra): ship, 0 blocking, tree 28c40f81. One wording point accepted (no claim about which key 256 presses).
 - 07:5x prose_writer (claude-opus-5-5): commit message and body. Trace placeholders replaced by the verbatim log lines, and the disclosure sentence added (both mine, recorded in the prose round's RESPONSES.md).
+
+## Resume 16 Dec (pr-body-edit hold)
+skills loaded: qubes-submission-council, qubes-description-quality, clear-human-communication, qubes-code-quality 2026-12-16T10:02Z

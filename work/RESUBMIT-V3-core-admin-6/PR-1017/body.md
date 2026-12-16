@@ -1,18 +1,18 @@
 A malicious qube that dom0's policy allows to call admin.vm.feature.CheckWithTemplate or admin.vm.feature.CheckWithTemplateAndAdminVM can bypass a deny rule for "+NAME" and read the feature by asking for "+NAME+x". This was shown on a main build in a Qubes OS 4.3.2 dom0: the policy refused "+test-secret", but "+test-secret+x" returned the secret value.
 
-Both methods accept "+deferred" after the feature name. The parser ignores unknown options. Both methods now reject unknown options with ProtocolError, as vm_shutdown does.
+Both methods accept "+deferred" after the feature name. Like vm_shutdown, both methods now raise ProtocolError for unknown options instead of ignoring them.
 
 Policies must still deny both "+NAME" and "+NAME+deferred". No shipped policy denies single features of these methods. Only main is affected: release4.3 lacks the parser introduced in c62902d2.
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I installed qubes-core-dom0 built from main d6f47cb4 in a Qubes OS 4.3.2 dom0 under KVM, and ran it without the fix, with it, then without it again. A management qube called both methods under a policy that denies "+test-secret" and "+test-secret+deferred": "+test-secret+x" and two similar arguments returned the secret without the fix and ended with ProtocolError with it. Other lookups, qvm-features, qvm-ls and restarting the management qube worked the same in all three runs. The new test fails without the fix and passes with it, including on today's main. I didn't install today's main or run the client code that asks for deferred features. Proof: PROOF_URL
+In a Qubes OS 4.3.2 dom0 under KVM, I tested qubes-core-dom0 from main d6f47cb4 without the fix, with it, then without it again. A management qube called both methods under a policy that denies "+test-secret" and "+test-secret+deferred": "+test-secret+x" and two similar arguments returned the secret without the fix and ended with ProtocolError with it. Other lookups, qvm-features, qvm-ls and restarting the management qube worked the same in all three runs. The new test fails without the fix and passes with it, including on today's main. I didn't install today's main or run the client code that asks for deferred features. Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5a91aafd5097a68215bb52ce4666df0394e804a2/proofs/QubesOS__qubes-core-admin__1017-r2/README.md
 
 </details>
 
 <details><summary>Decisive lines</summary>
 
-Without the fix (run 1; run 3 was the same):
+Without the fix (runs 1 and 3):
 
 ```
 admin.vm.feature.CheckWithTemplate+test-secret

@@ -29,7 +29,7 @@ Without `DNS=`, should the net qube drop only DNS from clients and forward every
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-On bare-metal Qubes OS 4.3.2, I used throwaway qubes to compare `main`, the posted head, this branch and each single-commit revert. On `main`, `Endpoint = 0.0.0.0/0:1-65535` became accept rules for every host and port, a client of a net qube without `DNS=` got no ping replies, and the audio qube got no `audiovm` events. On this branch, that endpoint is refused and the firewall stays unchanged, the client reaches ping and TCP/443 but not DNS, and the audio qube gets the events when a client joins, is reset and leaves. I didn't test a real WireGuard tunnel, a running audio qube or IPv6 traffic, and the stand-ins and full logs are documented at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/ben-grande__qusal__148-v3/README.md.
+On bare-metal Qubes OS 4.3.2, I used throwaway qubes to compare `main`, the posted head, this branch and each single-commit revert. On `main`, `Endpoint = 0.0.0.0/0:1-65535` became accept rules for every host and port, a client of a net qube without `DNS=` got no ping replies, and the audio qube got no `audiovm` events. On this branch, that endpoint is refused and the firewall stays unchanged, the client reaches ping and TCP/443 but not DNS, and the audio qube gets the events when a client joins, is reset and leaves. I didn't test a real WireGuard tunnel, a running audio qube or IPv6 traffic, and the stand-ins and full logs are documented at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/83fd2d5a8f96a93ace0ff0e9cb964a57db52dc87/proofs/ben-grande__qusal__148-v3/README.md.
 
 </details>
 

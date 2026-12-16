@@ -83,3 +83,7 @@ Each item revises its own open PR. No other open queue item targets #257, #259, 
 
 - perf2bm: no test qubes, policy files or RPC wrappers left; dom0 runs the official qrexec 4.3.15-1.fc41 packages with `rpm -V` clean; SWAP.log has this lane's START, SWAP and END lines; /root/e2e/RV3QR2 removed.
 - aws2: worktrees and /var/tmp/rv3qr2-* removed. The container images localhost/rv3qr2-ci-f41, rv3qr2-lint, rv3qr2-build-f41 and rv3qr2-build-f44 (3.6 GB) were removed with `podman rmi` after the #261 withdrawal was decided.
+
+## Hold answer, 16 Dec 10:23 UTC (Claude Opus 5.5)
+
+RESUBMIT-V3-core-qrexec-2-PR-257: the pre-judge held it because round-3 had no RESPONSES.md and the withdraw points of plan round 1 had no orchestrator decision. The orchestrator decided keep (10:16 UTC). COUNCIL/RESUBMIT-V3-core-qrexec-2-PR-257/round-3/RESPONSES.md now answers the ship round and records the decision. The item notes and models.review were updated in place. No code, commit, body or title change: bundle head 23c6ff5a, tree babe5c6d.

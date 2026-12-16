@@ -44,3 +44,19 @@ Lane model: Claude Opus 5.5 (anthropic/claude-opus-5-5, all 94 assistant message
 
 - GitHub API quota was used up, so the three example bodies came from RESUBMIT-V3-core-qrexec-2/examples (qrexec #242, #230, #220, all merged maintainer PRs).
 - Tracker note (not a submission): `connect_daemon_socket()` logs `waitpid: No child processes` when `qrexec-policy-exec` is killed by a signal; the call is still refused. Cosmetic, no user report.
+
+## Pre-judge hold 2 (answered 16 Dec 10:11 UTC)
+
+- Hold: sentence 1 named `policy_pending`; the Fixes lines sat above the folds; the title named `policy_pending` too.
+- Text plan: PR-256/holdfix-2/PLAN.md. Council round 1 of RESUBMIT-V3-core-qrexec-PR-256-body-plan (GPT 6.3 Astra) had 4 blocking points. I accepted 2: the bug-1 cause sentence now carries the slot left in use, and the title uses the critic's wording. I rejected extra trace folds, because of the 15 Dec "decisive lines only" standard and the pre-judge's pass of the folds. On the fact source I agreed in part: the facts come from FACTS.md, and the body keeps the checked proof link instead of PROOF_URL. All 10 points are answered in its RESPONSES.md.
+- Revision: prose_writer.py ran on Claude Opus 5.5 (the writer gate answered there) and wrote the bug-1 paragraph, the backticks in paragraph 2, the Fixes lines below the folds and the new title.
+- Body round 2 (cut-only with reader, body and title.txt): clean, with 7 body cuts and 0 title cuts, all taken. No fact was restored and no words were changed after the cut. PR-256/body.md and PR-256/title.txt are byte for byte that round's cut-body.md and cut-title.txt.
+- New title: `daemon: free slots for killed policy handlers and log unmatched idents [bug:low]`. The item now has title_file, and push.md says the title changes.
+- Code, commits, bundle and tree 561e65a3 are unchanged, so no new shape round was needed. The proof link stays at 0f1c6ba9.
+- style-check pr-body: 0 failures and 1 WARN. The WARN is `long_sentence` on the disclosure line, which is the required one-sentence disclosure. The INFO on "It" in line 1: its antecedent, "The daemon", is the subject of the previous sentence.
+
+| Step (hold 2) | Model |
+|---|---|
+| text plan, responses, item update | Claude Opus 5.5 (this lane) |
+| plan critique, cuts, reader | GPT 6.3 Astra |
+| body revision and title | Claude Opus 5.5 (prose_writer.py) |

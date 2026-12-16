@@ -23,7 +23,7 @@ import sys
 import time
 
 from resubmit_apply import (ID_RE, ME, REPLY_DISCLOSURE, TITLE_TAG, Applier, Config, Hold, Refused, disclosure_problems,
-                            parse_time, sha256, utcnow)
+                            is_bot, parse_time, sha256, utcnow)
 
 KINDS = ("comment", "reply", "comment-edit", "issue-edit", "new-issue", "new-pr", "close-with-comment")
 COMMENT_KINDS = ("comment", "reply", "comment-edit", "close-with-comment")
@@ -233,7 +233,7 @@ class Poster(Applier):
         events = [(c["user"], max(c["created_at"], c.get("updated_at") or c["created_at"]))
                   for c in self.comments + self.review_comments]
         events += [(r["user"], r["submitted_at"]) for r in reviews if r.get("submitted_at")]
-        return [(parse_time(t), user.get("type") == "Bot") for user, t in events
+        return [(parse_time(t), is_bot(user)) for user, t in events
                 if user and user.get("login") != ME]
 
     def step2_numbered(self):

@@ -50,3 +50,21 @@ See `MODEL-RECORD.md` (per PR and step, from the transcripts and the council rec
 ## Hold fix, 16 Dec 04:51Z
 
 - PR-21 comment: the pre-judge held it only because council round 2 had no RESPONSES.md. That file is now written (COUNCIL/RESUBMIT-V3-core-agent-windows-PR-21/round-2/RESPONSES.md, copy in PR-21/round-2-RESPONSES.md). Reader answer 5 is recorded in PR-21/DECISION.md under Next revision. reply.txt is unchanged (sha256 96b01260...). The item file was updated in place so it gets judged again. Written by Claude Opus 5.5.
+
+## Hold fix, 16 Dec 10:2x UTC (Claude Opus 5.5)
+
+Current state per PR:
+
+| PR | keep or rewrite | commits | diff vs `main` | tests | proof | queue item |
+|---|---|---|---|---|---|---|
+| #20 `[sec:mid]` | keep omeg's approved head (orchestrator, 16 Dec 09:42Z); body only | unchanged (1, `5c563688`); nothing pushed | +72 -10 (unchanged) | existing live proof of this head (12 Dec: stock and this head, normal use) | `proof-for-publish/QubesOS__qubes-core-agent-windows__20/` (tracker 65c536021 copy, README fixed to 0 FAIL) | `RESUBMIT-V3-core-agent-windows-PR-20-body` (pr-body-edit, new) |
+| #21 `[sec:mid]` | unchanged; comment posted 07:28Z | 2, `c37142d9` | +110 -26 | none new | none new | `RESUBMIT-V3-core-agent-windows-PR-21-comment` (done) |
+| #19 `[bug:low]` | rewrite, pushed 08:17Z as `f4d2d685` (tree `3c528710`) | 1 | +134 -27 -> +105 -30 | five live arms (earlier session) | `proof-for-publish/QubesOS__qubes-core-agent-windows__19-rev/` | `RESUBMIT-V3-core-agent-windows-PR-19-revision` (done) |
+
+- PR-20: as the orchestrator decided, the approved commit stays and nothing is pushed. The pr-revision item `RESUBMIT-V3-core-agent-windows-PR-20-revision` stays held, and I didn't touch its file, so it won't be judged again. The new item `RESUBMIT-V3-core-agent-windows-PR-20-body` is a pr-body-edit with pr_head_seen `5c563688` and no title_file (title unchanged). Its record: `PR-20-body/PLAN.md`, a plan round (round 1, GPT 6.3 Astra, 3 blocking points, all accepted in RESPONSES.md), FACTS.md, prose_writer.py (claude-opus-5-5), and a cut-only prose round on the title and the body (round 2, GPT 6.3 Astra, clean, RESPONSES.md). body.md is the cut text minus two sentences the reader skimmed (sha256 `81154f6f...`). style-check pr-body: 0 FAIL, 4 WARN, each answered in round-2/RESPONSES.md.
+- PR-20 council folders: the two body rounds of the superseded revision moved to `COUNCIL/RESUBMIT-V3-core-agent-windows-PR-20-revision-body/`, and `MOVED.md` in the item's folder says so.
+- PR-20 defect check: I read head `5c563688` in full and found no defect users would hit, so there is no FACTS-defect.md. One cosmetic point stays: a request with a NUL byte is logged as "empty or oversized URL request".
+- PR-20 proof: the body links PROOF_URL. The folder is the tracker's page for head `5c563688`, with two README changes for style-check `--kind issue` (from 3 FAIL to 0): I removed a KSM sentence that backs no timing claim and added a short "Who did what" with the disclosure sentence. The per-step models are in the item's `models` record for models_step.py.
+- PR-21 and PR-19: their hold answers were written earlier today, and both items have been posted since (done records 07:28Z and 08:17Z). Nothing changed.
+- No VM, lab or build was started in this session.
+- Models in this session: every step by Claude Opus 5.5 (PI_MODEL claude-opus-5-5; prose_writer.py also claude-opus-5-5); critiques, cuts and reader tests by GPT 6.3 Astra.

@@ -1,17 +1,13 @@
-1. A compromised qube can use `qubes.OpenURL` to launch a local program in a Windows qube with the logged-on user's privileges. The patch restricts what the Windows agent passes to `ShellExecuteA()` and fixes how it reports failures.
+1. This restricts which URLs `open-url` will open and limits the length of an input line. The author classifies it as a medium-priority security fix.
 
-2. Anyone who allows an affected Windows qube to open URLs from a compromised qube is at risk. The default policy asks for confirmation without showing the URL. In qubes created by `qvm-create-windows-qube`, the program runs as an administrator. A request without a terminating NUL can also cause a read past the input buffer.
+2. Not stated.
 
-3. The service checks the request length, takes the first line, and accepts only HTTP, HTTPS and FTP URLs. It rejects characters that need percent-encoding and reports an error when `ShellExecuteA()` fails without setting one.
+3. It allows only HTTP, HTTPS and FTP URLs and sets a maximum line length.
 
-4. The scheme list matches the Linux implementation. The character restrictions account for how Windows passes URLs to handlers. Reusing the existing reader keeps the patch small, and the only caller closes its end immediately after sending the line.
+4. Not stated.
 
-5. I'd check that the string passed to `ShellExecuteA()` is always NUL-terminated, including at the 4096-byte limit, and how embedded NULs and additional lines are handled. I'd also check whether ordinary URLs with percent-encoded spaces and non-ASCII characters still open correctly, and whether the change from the approved version affects any callers.
+5. Which inputs are accepted today, who controls them, and what security impact follows? Why retain FTP? What is the length limit, and does the handler reject an overlong URL rather than open a truncated one?
 
-6. I skimmed these sentences:
-   - “I tested this on Qubes OS 4.3.2 with stock Qubes Windows Tools 4.3.0: `C:\Windows\System32\calc.exe` followed by a NUL byte started Calculator, and `C:\Windows\System32\cmd.exe` followed by a NUL byte started an administrator command prompt.”
-   - “Literal spaces and non-ASCII characters are now refused.”
-   - “This keeps the refusals and `DWORD err = win_perror(...)` line from the larger version omeg approved on 10 Dec.”
-   - “Reusing the reader from `main` and checking the request inline cuts the diff from 82 lines to 39.”
+6. None.
 
-7. Yes. The visible text describes the original failure, but I'd want to see the patched Windows agent reject the same requests and still open legitimate URLs. I'd also want to know whether the tests covered the revised reader.
+7. Yes. I'd want to see that disallowed schemes and overlong URLs are rejected and ordinary URLs still open. No “Testing and verification” section is visible in the supplied text.

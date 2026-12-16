@@ -16,3 +16,7 @@ guide read: qubes-core-qrexec 2026-12-16T04:42Z (references/repos/qubes-core-qre
 ## Duplicate check
 
 - docs/submissions.md: #256 is our only PR for #11331 and #11399. No other open PR on either issue (issue snapshots show only #256 linked). Not a duplicate.
+
+- 2026-12-16T08:13:53Z resume: pre-judge hold 1 answered (per-commit ASan/UBSan added to proof folder; item notes updated). Model claude-opus-5-5.
+- skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council 2026-12-16T10:03:05Z (resume for pre-judge hold 2)
+- 2026-12-16T10:11:36Z resume: pre-judge hold 2 answered (sentence 1, Fixes placement, new title; plan round + body round 2 clean). Model claude-opus-5-5.

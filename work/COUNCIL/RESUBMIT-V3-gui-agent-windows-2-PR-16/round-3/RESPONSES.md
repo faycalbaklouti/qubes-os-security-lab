@@ -1,0 +1,18 @@
+# RESPONSES, plan round 3, RESUBMIT-V3-gui-agent-windows-2-PR-16 (body edit, no push)
+
+Written by Claude Opus 5.5 (lane RESUBMIT-V3-gui-agent-windows-2), 16 Dec 2026. Critic: GPT 6.3 Astra. RESULT blocking (4 points). Every point is answered below. The body changes go through prose round 3 of RESUBMIT-V3-gui-agent-windows-2-PR-16-body. Because this round ended blocking, the item's notes say so for the pre-judge and the orchestrator.
+
+## BLOCKING
+1. Title belongs to the abandoned commit. Agreed on the rule: D2.1 and D6 row 11 make the PR title the subject of the commit that stays, `vchan-handlers: ignore keycodes outside the keymap tables`, which is the current title. But the orchestrator decided in ORCHESTRATOR-DECISIONS.md (16 Dec 09:42Z) to queue "a title_file for the new title". That decision is the orchestrator's to change, so the item keeps `title_file` as decided. Its notes state this conflict and the one-line fix (remove `title_file`; the body needs no other change). Left for the orchestrator.
+2. Disclosure repeats the test environment. Rejected. The lane brief says the disclosure sentence "must be true for this PR: say who found the bug, who wrote the patch and the text, and who ran the tests and where". "On bare-metal Qubes OS 4.3.2" is the "where". The sentence stays one sentence.
+3. Trace fold combines three runs. Partly accepted. D2.6 asks for one plain fold per run, so the "Agent log lines" fold is split into three folds (stock, master, this branch) with the same lines and no others. Adding commands and extra regression lines is rejected: the user's 15 Dec standard is "Decisive lines only", and the brief limits the folds to the decisive verbatim lines. The test has no shell command. The action is the logged key press (`key F12 (sent to the qube as the test keycode)`), which each fold already quotes. The Notepad and CapsLock regression check is one sentence of the Testing fold and shown in the screenshots on the proof page.
+4. Model record against the immutable proof link. Accepted. The `models` field no longer credits this lane with a commit message: `code` says dc8ae589's code and commit message have no recorded writer (RESUBMIT-ATTRIB/attribution.json), and `text` drops "commit message". The pipeline writes the model table from that field into a new proof-page commit and points the body's proof link at that commit before the pre-judge (lane brief: "points the body's proof links at that commit"). The pre-judge checks the final permalink.
+
+## NON-BLOCKING
+1. Keep the approved head, body-only, no reply. Agreed, that is the plan.
+2. "force-pushed" against "unpushed". Fixed in PLAN-body-edit.md: "would force-push".
+3. Long subject in sentence 1 (S2). Accepted: "The Windows GUI agent reads past its 256-entry keymap tables when a keypress message from the GUI daemon has a keycode of 256 or more." Sentence 1 still names no code.
+4. "This happens before ..." hides the action and overstates (W2, S3, T7). Accepted: "It does this before syncing CapsLock, synthesizing the key or checking Ctrl+Shift+Del, so an invalid message has no other effect in the qube."
+5. Keep the stock-daemon limit and `[bug:low]`. Agreed, unchanged.
+6. Split the untested-scope and proof-link sentence, embed screenshots. Rejected. The brief limits the Testing fold to three to five sentences, and it has five now. The two clauses are one closing pointer: what wasn't tested, and where the rest is. Screenshots stay on the proof page for the same reason.
+7. Prose review and D6 on the outgoing text. Agreed: prose round 3 on the exact body and title, then style-check, with each finding answered.

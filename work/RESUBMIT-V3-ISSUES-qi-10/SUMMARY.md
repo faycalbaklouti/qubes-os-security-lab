@@ -67,3 +67,14 @@ Style check: #11377 body, 0 failures and 0 warnings. Proof README, 0 failures an
 Lab: perf2bm (bare metal). The test qubes caller and target and the test policy were removed afterwards (`CLEAN`, no daemons left).
 
 Models for this step: Claude Opus 5.5 (this session, anthropic/claude-opus-5-5) did the re-run, the proof README, the body edit, DECISION.md and the item update. prose_writer.py made a draft (claude-opus-5-5), which is not used.
+
+
+## Pre-judge holds answered (16 Dec, 10:01 UTC)
+
+| item | hold | answer |
+|---|---|---|
+| RESUBMIT-V3-ISSUES-qi-10-qubes-issues-11381 | the proof page's text row says Gemini 4 Neon made round-3 cuts, which were reverted | Fixed as the orchestrator decided at 09:42Z. `models.text` now says the text is Claude Opus 5.5's with GPT 6.3 Astra's round-2 cuts, and that both of Gemini 4 Neon's round-3 cuts were reverted. I checked this with a diff: the final body.md differs from body.round3-input.md only in the proof permalink. Gemini 4 Neon stays in the review key as the round-3 critic and reader. The body, the title and the council record are unchanged, so no new council round was run. The item is updated in place (10:01:21Z, newer than the 08:19Z hold). Orchestrator action: run models_step.py for this id to rewrite the proof page's model table and repoint the link. |
+| RESUBMIT-V3-ISSUES-qi-10-qubes-issues-11388 | proof page had no per-step model list | Already answered at 07:30Z. The verdict says `post` (07:28:52Z). No change. |
+| RESUBMIT-V3-ISSUES-qi-10-qubes-issues-11377 | proof README and run came from a lane with no transcript | Already answered at 07:30Z (re-run and README rewritten in this lane). The orchestrator accepted the evidence-only edits at 09:20Z, and the verdict says `post` (09:48:27Z). No change. |
+
+Models for this step: Claude Opus 5.5 (this session, anthropic/claude-opus-5-5) checked the hold against the council files and corrected the item's record.

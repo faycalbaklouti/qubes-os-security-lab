@@ -1,0 +1,58 @@
+From 32140389e01d1e3fde4f6882fc18578f0b05fce6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 09:42:25 +0000
+Subject: [PATCH] qvm-copy-to-vm.gnome: show qubes-fs-tree-check errors
+
+File managers show nothing when a file can't be copied or moved to
+another qube. The script runs qubes-fs-tree-check before it asks dom0
+for a target. When the check refuses a file, for example a symlink to
+/dev/null, the script exits and the message goes only to stderr, which
+the file manager doesn't display.
+
+Send the check's stderr to a temporary file, so it stays apart from
+the size on stdout. On a refusal, print the message to stderr as
+before and show it with zenity, or with kdialog for the KDE entry
+point. The exit status stays as it is.
+
+Fixes QubesOS/qubes-issues#10621
+---
+ qubes-rpc/qvm-copy-to-vm.gnome | 17 +++++++++++++++--
+ 1 file changed, 15 insertions(+), 2 deletions(-)
+
+diff --git a/qubes-rpc/qvm-copy-to-vm.gnome b/qubes-rpc/qvm-copy-to-vm.gnome
+index 38e1f6c9..148bd88e 100755
+--- a/qubes-rpc/qvm-copy-to-vm.gnome
++++ b/qubes-rpc/qvm-copy-to-vm.gnome
+@@ -66,14 +66,27 @@ progress_zenity() {
+ }
+ 
+ 
++# A file manager doesn't show stderr: keep the check's message for a dialog.
++errors=$(mktemp)
++trap 'rm -f -- "$errors"' EXIT
+ if size=$(/usr/lib/qubes/qubes-fs-tree-check \
+-    --allow-symlinks --allow-directories --machine -- "$@"); then
++    --allow-symlinks --allow-directories --machine -- "$@" 2>"$errors"); then
+     service=qubes.Filecopy
+ else
+     status=$?
+-    if [[ "$status" -ne 2 ]]; then exit "$status"; fi
++    if [[ "$status" -ne 2 ]]; then
++        message=$(<"$errors")
++        printf '%s\n' "$message" >&2
++        if [[ $0 == *.kde ]] && type kdialog >/dev/null; then
++            kdialog --error "$message" || :
++        elif type zenity >/dev/null; then
++            zenity --error --no-markup --text="$message" || :
++        fi
++        exit "$status"
++    fi
+     service=qubes.Filecopy+allow-all-names
+ fi
++rm -f -- "$errors"
+ 
+ if [[ ${0##*/} == qvm-move-to-vm.* ]]; then
+     description="Moving files..."
+-- 
+2.43.0
+

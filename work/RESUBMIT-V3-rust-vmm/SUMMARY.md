@@ -9,7 +9,7 @@ Writer and lane model: Claude Opus 5.5 (`anthropic/claude-opus-5-5`; Fable 5.2 a
 ## Council record
 
 - `COUNCIL/RESUBMIT-V3-rust-vmm-PR-1`: round 1 plan (blocking, 8 points answered), round 2 patch (blocking, 4 points: 2 fixed, 2 rejected with evidence), round 3 shape on the final tree (ship, 0 blocking). Critic in every round: GPT 6.3 Astra.
-- `COUNCIL/RESUBMIT-V3-rust-vmm-PR-1-body`: round 1 prose, cut-only, clean. Body = cut text plus one restored sentence ("Ordinary mappings behave as before.") and one word changed ("code" -> "bug"), both recorded in RESPONSES.md. Title = cut text, unchanged.
+- `COUNCIL/RESUBMIT-V3-rust-vmm-PR-1-body`: round 1 prose, cut-only, clean. Body = cut text byte for byte plus one restored sentence ("Ordinary mappings behave as before."), recorded in RESPONSES.md. An earlier one-word change ("code" -> "bug") was reverted on 16 Dec after the pre-judge hold, as ORCHESTRATOR-DECISIONS.md asks. Title = cut text, unchanged.
 - Every round has its RESPONSES.md.
 
 ## Steps and models

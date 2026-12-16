@@ -7,3 +7,4 @@ Examples for the writer: qubes-issues #11298, #11250, #10819 (human reports, Min
 Duplicate check: JUDGE-QUEUE has only CT-20261214-...-11365 (done, title-only edit) and RESUBMIT-ISSUES-qi-4-...-11374 (held, superseded by this lane). No other open item for these five issues.
 skills loaded: qubes-description-quality, clear-human-communication, qubes-submission-council 2026-12-16T06:21:23Z (resume, round 4)
 skills loaded: qubes-description-quality, qubes-submission-council, clear-human-communication 2026-12-16T09:38:54Z (resume, writer run 5 for 11362; gate: up 1797413712 anthropic/claude-fable-5-1)
+skills loaded: qubes-description-quality, qubes-submission-council, clear-human-communication 2026-12-16T10:06:05Z (resume, 11374 sec edit after PRIORITY-qubes-core-admin-1017)

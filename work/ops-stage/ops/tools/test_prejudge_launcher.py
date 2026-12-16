@@ -51,6 +51,30 @@ def test_holds_stay_until_the_lane_has_finished_a_newer_item(queue, kwargs):
     assert (q / 'verdicts' / 'B.json').exists()
 
 
+def test_an_item_waits_until_the_items_it_follows_are_posted(tmp_path):
+    q = tmp_path / 'JUDGE-QUEUE'
+    for d in ('items', 'verdicts', 'prejudge', 'held', 'done', 'claimed'):
+        (q / d).mkdir(parents=True)
+    (tmp_path / 'L1').mkdir()
+    (tmp_path / 'L1' / 'STATUS').write_text('done\n')
+    items = {'FIRST': {}, 'AFTER': {'after': ['FIRST']}, 'DEP': {'depends_on': 'FIRST'}, 'FREE': {'depends_on': ['an edit not queued yet']},
+             'GONE': {'depends_on': 'NO-SUCH-ITEM'}}
+    for i, extra in items.items():
+        (q / 'items' / f'{i}.json').write_text(json.dumps({'id': i, 'lane': 'L1', 'kind': 'comment', 'target': 'o/r#1',
+                                                          'body_file': '/b', **extra}))
+    script = pl.LIST_READY.replace('/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE', str(q)).replace(
+        '/srv/qubes-lab/runs/completion-20261212', str(tmp_path)) % (('comment',), True)
+
+    def ready():
+        out = subprocess.run([sys.executable, '-'], input=script, capture_output=True, text=True, check=True)
+        return sorted(i for i, _lane in json.loads(out.stdout))
+    assert ready() == ['FIRST', 'FREE']
+    (q / 'done' / 'FIRST.md').write_text('posted\n')
+    assert ready() == ['AFTER', 'DEP', 'FREE']
+    (q / 'done' / 'NO-SUCH-ITEM.md').write_text('posted\n')
+    assert ready() == ['AFTER', 'DEP', 'FREE', 'GONE']
+
+
 def test_an_orchestrator_hold_or_done_item_is_never_requeued(queue):
     q, add, run = queue
     add('C')

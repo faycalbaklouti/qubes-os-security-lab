@@ -1,0 +1,1 @@
+- RESUBMIT-V3-notification-proxy-PR-24 (2026-12-16T10:16Z): plan round 3's applied points are accepted (no round 4). Add RESPONSES.md for body rounds 2 and 3, keep body.md equal to cut-body-r3.md, and on round 3's quoted sentence keep it only if it holds a required fact, saying which in RESPONSES.md. Requeue.

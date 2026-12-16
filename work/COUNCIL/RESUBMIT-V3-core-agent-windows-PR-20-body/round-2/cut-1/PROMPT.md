@@ -1,6 +1,6 @@
 Below are a draft and the fact sheet it was written from. Make the draft shorter without changing what it says.
 
-- draft: /srv/lanes/council/RESUBMIT-V3-core-agent-windows-PR-20-body/round-2/inputs/body-draft-r2.md
+- draft: /srv/lanes/council/RESUBMIT-V3-core-agent-windows-PR-20-body/round-2/inputs/pr-title.txt
 - fact sheet or context: /srv/lanes/council/RESUBMIT-V3-core-agent-windows-PR-20-body/round-2/inputs/FACTS.md
 
 Return a list of edits, one per line:

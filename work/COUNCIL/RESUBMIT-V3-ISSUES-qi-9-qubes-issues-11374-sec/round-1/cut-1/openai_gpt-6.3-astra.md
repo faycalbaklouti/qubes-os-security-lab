@@ -1,0 +1,8 @@
+REPLACE "A qube that dom0's qrexec policy allows to check features of another qube, for example a management qube, can read a feature value that the policy denies it." WITH "A qube allowed by dom0's qrexec policy to check another qube's features can read a value the policy denies it." because the management qube is only an example.
+REPLACE "It controls the argument of the call." WITH "The caller controls the argument." because this names the actor directly.
+REPLACE "I think this is rare. It needs a hand-written per-feature deny list with a wildcard allow, and no shipped policy has one." WITH "This is likely rare: it requires a hand-written per-feature deny list with a wildcard allow. No shipped policy has one." because the precondition explains the estimate.
+REPLACE "The effect is limited to reading one denied feature value. The caller can't write anything or run code." WITH "The caller can only read one denied feature value, not write or run code." because one sentence covers both limits.
+DELETE "On an R4.3.2 dom0 with a main build, " because the release section already identifies the build and test environment.
+REPLACE "They silently ignore unknown options after the feature name. Only `+deferred` is valid." WITH "Only `+deferred` is valid." because the summary and linked cause already explain that unknown options are ignored.
+REPLACE "In test-mgmt, run a plain lookup:" WITH "In test-mgmt:" because the command shows the plain lookup and the wording matches step 4.
+REPLACE "Admin API answers with main, before the fix" WITH "Admin API responses before the fix" because the release section identifies the tested branch.
