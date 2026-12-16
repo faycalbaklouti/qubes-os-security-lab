@@ -1,0 +1,3 @@
+- RESUBMIT-V3-ISSUES-qi-8-qubes-issues-11330 (2026-12-16T04:26Z, GRANT-ROUND-4): no decision beyond the grant.
+- RESUBMIT-V3-ISSUES-qi-8-qubes-issues-11331 (2026-12-16T04:26Z, GRANT-ROUND-4): no decision beyond the grant.
+- RESUBMIT-V3-ISSUES-qi-8-qubes-issues-11391 (2026-12-16T04:26Z, GRANT-ROUND-4): tag [sec:high]: the cross-family kind review confirmed it (R/SEC-KIND-XFAM/final/QubesOS-qubes-issues-11391.json, `confirmed [sec:high]`) and the maintainers set `security` and `P: major`. Keep the body written for [sec:high] with the four grounds first; title.txt ends with [sec:high]. Our QubesOS/qubes-builderv2#273 shares the tag through its own v3 lane (RESUBMIT-V3-builderv2-2, brief updated). The body keeps pointing to fepitre's QubesOS/qubes-builderv2#275.

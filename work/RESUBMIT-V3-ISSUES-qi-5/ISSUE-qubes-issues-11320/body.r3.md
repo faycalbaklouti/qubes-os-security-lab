@@ -1,0 +1,64 @@
+### Qubes OS release
+
+R4.3 (qubes-core-agent-networking-4.3.48-1.fc44 in sys-firewall)
+
+### Brief summary
+
+The Qubes firewall of a net qube lets new, unsolicited packets from its uplink out of any interface that doesn't lead to a downstream qube. Examples include a VPN tunnel, a container bridge or a second network card. Downstream interfaces (vif*) are filtered.
+
+### Steps to reproduce
+
+Run these in dom0, with sys-net as the net qube of sys-firewall. 
+
+1. ```
+   qvm-run -p -u root sys-firewall 'ip link add wg_test0 type dummy && ip addr add 10.200.0.1/24 dev wg_test0 && ip link set wg_test0 up && ip neigh replace 10.200.0.2 lladdr 02:00:00:00:00:02 dev wg_test0 nud permanent'
+   ```
+2. ```
+   qvm-run -p -u root sys-firewall 'nft add chain ip qubes trace_out { type filter hook postrouting priority srcnat + 10\; policy accept\; } && nft add rule ip qubes trace_out oifname "wg_test0" ip saddr 10.200.0.1 ip daddr 10.200.0.2 counter'
+   ```
+3. ```
+   qvm-run -p -u root sys-net "ip route replace 10.200.0.2/32 via $(qvm-prefs sys-firewall ip) && ping -c 3 -W 1 -n 10.200.0.2 || true"
+   ```
+4. ```
+   qvm-run -p -u root sys-firewall 'nft list chain ip qubes trace_out'
+   ```
+5. Clean up:
+   ```
+   qvm-run -p -u root sys-firewall 'nft flush chain ip qubes trace_out && nft delete chain ip qubes trace_out; ip link del wg_test0'
+   qvm-run -p -u root sys-net 'ip route del 10.200.0.2/32'
+   ```
+
+### Expected behavior
+
+sys-firewall drops the pings, and the counter stays at 0 packets.
+
+### Actual behavior
+
+The counter on wg_test0 recorded all 3 packets:
+```
+		oifname "wg_test0" ip saddr 10.200.0.1 ip daddr 10.200.0.2 counter packets 3 bytes 252
+```
+
+### Additional information
+
+- Cause: the `qubes-firewall` table drops forwarded packets by default, but it exempts packets that don't arrive on a vif interface. The `qubes` table accepts them by default, so nothing stops these packets. Code: https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/qubesagent/firewall.py#L658-L664
+- A fix must keep container bridges and NetworkManager shared hotspots working (see #3644 and #8222).
+- Fix: QubesOS/qubes-core-agent-linux#705 (open).
+- Proof (a run of these steps on stock packages, 14 Dec 2026): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c100ab1e7dc8ea4840ef75446a3cde03839721e9/proofs/QubesOS__qubes-issues__11320__stock-4.3.48/README.md
+
+<details><summary>Decisive lines from the run</summary>
+
+Nothing behind the dummy interface replies, so check the counter. Masquerading sets the source on wg_test0 to sys-firewall’s address, 10.200.0.1.
+
+```
+$ qvm-run -p sys-firewall 'rpm -q qubes-core-agent-networking'
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+$ qvm-run -p -u root sys-net "ip route replace 10.200.0.2/32 via $(qvm-prefs sys-firewall ip) && ping -c 3 -W 1 -n 10.200.0.2 || true"
+3 packets transmitted, 0 received, 100% packet loss, time 2054ms
+$ qvm-run -p -u root sys-firewall 'nft list chain ip qubes trace_out'
+		oifname "wg_test0" ip saddr 10.200.0.1 ip daddr 10.200.0.2 counter packets 3 bytes 252
+```
+
+</details>
+
+Written with AI assistance: AI models found the bug, ran the steps on Qubes OS 4.3.2 and wrote this text, with no step done by hand.

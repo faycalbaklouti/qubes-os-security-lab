@@ -30,3 +30,5 @@ Trade-offs: E is the shortest, but HW42 has already discussed the cause in the c
 Title C and body D, unless the plan round decides otherwise. Next: a prose round on the exact title and body.
 
 After the plan round (round 2, GPT 6.3 Astra, choice B with "unsolicited" and body D): the title is "Net qubes forward unsolicited uplink packets to non-vif interfaces [bug:mid]" (66 characters), and the body follows its three blocking points: the Qubes firewall as the subject of the scope sentence, the #3644/#8222 constraint without the history, and the fix point reduced to the PR link. The workaround point is gone. Every answer is in round-2/RESPONSES.md. Round 3 is a prose round on the exact title and body, the last allowed.
+
+Round 3 (prose, GPT 6.3 Astra) ended blocking. The title was read alone (2 points, a setup mistake), and the body reader found the fix point empty (1 point). The candidate text in body.r4-candidate.md answers them (round-3/RESPONSES.md). Held for the orchestrator: round 4 needs GRANT-ROUND-4.

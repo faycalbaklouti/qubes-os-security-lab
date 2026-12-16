@@ -30,3 +30,5 @@ Trade-offs: E is shorter, but a `sec` issue needs all four grounds in its lead (
 Title A and body D, unless the plan round decides otherwise. Next: a prose round on the exact title and body.
 
 After the plan round (round 2, GPT 6.3 Astra, choice A and a revised D): the title stays A. The mechanism sentences moved out of the grounds into Additional information, with permalinks for `finalize_tags()` and `clear_old_tags()`. The patched-result claim was left to #543 and the proof page, and "The same code is on main" was removed. The release gate with #543 goes to the orchestrator. Every answer is in round-2/RESPONSES.md. Round 3 is a prose round on the exact title and body, the last allowed.
+
+Round 3 (prose, GPT 6.3 Astra) ended blocking only because the title was read alone (2 points, a setup mistake). The body reader was clean. Candidate: body.r4-candidate.md (the council's cuts, one reverted for W11). Held for the orchestrator: round 4 needs GRANT-ROUND-4, and the release gate with #543 is still open.

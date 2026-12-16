@@ -1,0 +1,66 @@
+diff --git a/usr/lib/python3/dist-packages/sdwdate/sdwdate.py b/usr/lib/python3/dist-packages/sdwdate/sdwdate.py
+index 1c66439..3e59619 100755
+--- a/usr/lib/python3/dist-packages/sdwdate/sdwdate.py
++++ b/usr/lib/python3/dist-packages/sdwdate/sdwdate.py
+@@ -31,6 +31,7 @@ from sdwdate.config import time_human_readable
+ from sdwdate.config import time_replay_protection_file_read
+ from sdwdate.config import randomize_time_config
+ from sdwdate.remote_times import get_time_from_servers
++from sdwdate.timesanitycheck import get_consensus_valid_range_unixtime
+ from sanitize_string.sanitize_string_lib import sanitize_string
+ 
+ 
+@@ -343,6 +344,21 @@ class SdwdateClass(object):
+         # Hence rounding and converting to integer.
+         time_now_utc_unixtime = round(time_now_utc_unixtime)
+         time_now_utc_unixtime = int(time_now_utc_unixtime)
++        # Do not persist an unverified future timestamp above Tor's authority-signed
++        # consensus/valid-after into /var/lib/sdwdate: CONSENSUS_FAST_GRACE_SECONDS
++        # (+8h past valid-until, up to +11h ahead of real UTC) tolerates consensus
++        # gaps at runtime, but ratcheting the persistent replay floor above
++        # valid-after lets colluding onion servers lock out honest time servers
++        # across reboots via static_time_sanity_check.
++        valid_after_unixtime, _vu = get_consensus_valid_range_unixtime()
++        if valid_after_unixtime is not None and time_now_utc_unixtime > valid_after_unixtime:
++            time_now_utc_unixtime = valid_after_unixtime
++        try:
++            existing_floor = int(Path(sdwdate_time_replay_protection_utc_unixtime).read_text().strip())
++            if time_now_utc_unixtime < existing_floor:
++                return
++        except (OSError, ValueError):
++            pass
+         # Example time_now_utc_unixtime:
+         # 1611095028
+         with open(sdwdate_time_replay_protection_utc_unixtime, "w") \
+diff --git a/usr/lib/python3/dist-packages/sdwdate/timesanitycheck.py b/usr/lib/python3/dist-packages/sdwdate/timesanitycheck.py
+index fb8680d..e0304c5 100644
+--- a/usr/lib/python3/dist-packages/sdwdate/timesanitycheck.py
++++ b/usr/lib/python3/dist-packages/sdwdate/timesanitycheck.py
+@@ -26,6 +26,27 @@ time.tzset()
+ CONSENSUS_FAST_GRACE_SECONDS = 8 * 60 * 60
+ 
+ 
++def get_consensus_valid_range_unixtime():
++    try:
++        controller = connect()
++    except BaseException:
++        return None, None
++    try:
++        va_str = controller.get_info("consensus/valid-after")
++        vu_str = controller.get_info("consensus/valid-until")
++    except BaseException:
++        return None, None
++    finally:
++        try:
++            controller.close()
++        except BaseException:
++            pass
++    try:
++        return int(parse(va_str).strftime('%s')), int(parse(vu_str).strftime('%s'))
++    except BaseException:
++        return None, None
++
++
+ def time_consensus_sanity_check(unixtime):
+     error = ""
+     status = "ok"

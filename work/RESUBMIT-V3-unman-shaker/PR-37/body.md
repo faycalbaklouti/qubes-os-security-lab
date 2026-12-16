@@ -8,7 +8,7 @@ Replace both gh.asc files with https://cli.github.com/packages/githubcli-archive
 
 I applied qubes-doc.install and qubes-builder.install with qubesctl to throwaway Fedora 44 qubes on Qubes OS 4.3.2. On main both fail at gh with "Signature verification failed". With this branch both install gh 2.107.0 and import the new key, as do the formula's rpm --import and dnf install steps in Fedora 42, 43 and 44 containers. On Fedora 44 each state still reports one failed package, nodejs for qubes-doc and pacman-key for qubes-builder; those are package-name problems unrelated to the key. I didn't test the formulas' own templates live or run the create and clone states.
 
-Proof and full logs: PROOF_URL
+Proof and full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c0e3bac089a79ddf08a399f352ebb3d844fa1eec/proofs/unman__shaker__gh-signing-key/README.md
 
 </details>
 

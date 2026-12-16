@@ -37,6 +37,6 @@ dom0 journal: qrexec: qubes.VMRootShell+: disp-mgmt-work -> work: allowed to wor
 - The attack requires a rare, command-line-only paranoid-mode restore and a later qubesctl run that includes the target.
 - Check: run `qvm-ls --raw-list | grep '^disp-mgmt-'` when qubesctl is idle. qubesctl removes its own management DispVM after each run. Check each result and remove the qube if needed before the next run. The test listed the restored qube.
 - Fix: QubesOS/qubes-mgmt-salt#50 makes qubesctl always create a new management DispVM.
-- Proof (scripts and full logs): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cb6b764d49b4a3563a71780db4242607d4289d9c/proofs/QubesOS__qubes-mgmt-salt__unique-disp-mgmt-qube/README.md
+- Proof (scripts and full logs): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/79d7f33886b5c5d1e66406860a5f2ae21809b77a/proofs/QubesOS__qubes-mgmt-salt__unique-disp-mgmt-qube/README.md
 
 Written with AI assistance: an AI agent found the bug, ran the test and wrote this text, and no person checked them by hand.

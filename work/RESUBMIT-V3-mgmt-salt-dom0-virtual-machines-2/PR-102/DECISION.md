@@ -19,7 +19,7 @@ Lane EXP-U51-01-FABLE wrote the patch on Claude Fable 5.2. Its transcripts are o
 ## Owner note (C1.2)
 
 1. Owner: the `gui_common(vmname)` macro in `qvm/template-gui.jinja`. It is the only place in the formula that writes an interface qube's entries into `/etc/qubes/policy.d/include/admin-global-ro` and `admin-global-rwx`, from the pillar key `qvm:<name>:admin-global-permissions`. `qvm/sys-gui.sls`, `qvm/sys-gui-gpu.sls` and `qvm/sys-gui-vnc.sls` call it.
-2. Existing idioms: `file.append` (already used for these entries), `file.replace` with `pattern` and `repl` (already used in `qvm/usb-keyboard.sls`), Salt's `regex_escape` Jinja filter. No helper in the formula removes lines it appended.
+2. Existing idioms: `file.append` (already used for these entries), `file.replace` with `pattern` and `repl` (used in `qvm/usb-keyboard.sls` by Marek to substitute a kernel option), Salt's `regex_escape` Jinja filter. `file.line` appears only in a comment (`qvm/hide-usb-from-dom0.sls`); `file.blockreplace`, `file.absent` and `mode: delete` don't appear. No state in the formula removes lines it appended.
 3. Siblings: `50-gui-<name>.policy` is written with `file.managed`, so the state owns that whole file and it follows pillar. `admin-local-rwx` doesn't depend on pillar. The global include files are shared: other qubes and the user's own rules live there, and their header asks users to add entries. So the state may own only its own lines, never the file.
 4. Places this patch changes: the two global-permission states of `gui_common`, and nothing else.
 
@@ -34,7 +34,8 @@ Alternatives I weighed and rejected:
 - `file.line` with `mode: delete`: one state per line, six states per qube.
 - `file.managed` for the include files: not possible, the files are shared.
 
-Duplication counts (C3.7), `qvm/template-gui.jinja`, base `main` / head:
+Duplication counts (C3.7), `qvm/template-gui.jinja`, base `main` / head. These are source occurrences: inside the loop the lookup still runs once per iteration.
+
 
 | Expression | main | head |
 |---|---|---|

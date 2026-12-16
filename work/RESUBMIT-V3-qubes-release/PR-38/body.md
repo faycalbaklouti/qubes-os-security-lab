@@ -14,7 +14,7 @@ The intended R4.3 backport cherry-picks onto `release4.3` unchanged. Only `main`
 
 I ran this on a Qubes OS 4.3.2 dom0 in a KVM virtual machine, with the keys of a fresh install and the package built with this repository's CI job from `release4.3` plus this commit. A script in the UpdateVM sent a chosen signed RPM through the normal qubes.ReceiveUpdates path, and dom0 ran `qubes-dom0-update --clean --downloadonly -y`. After the real timer removed `b8d0b898` and `1cbe626c`, dom0 refused the devel build and still accepted the R4.3 build and a Fedora 41 package. qubes-repo-devel installed during the 5-minute delay kept the devel key. I didn't test a devel dom0 live, only its build and its scriptlet in a container, and I didn't test a real system upgraded from R4.2.
 
-Full logs, scripts and build logs: PROOF_URL
+Full logs, scripts and build logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/aea13ad8cae230e510224cd80ef34cc4aff23eb9/proofs/QubesOS__qubes-qubes-release__38/README.md
 
 </details>
 

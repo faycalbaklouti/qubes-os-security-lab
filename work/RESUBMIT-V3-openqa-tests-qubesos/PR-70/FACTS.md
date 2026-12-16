@@ -6,11 +6,20 @@ Input for the prose step, not a text to post. Written 16 Dec 2026 by Claude Opus
 
 The PR description, written from scratch. It replaces the whole current body. The title stays `api: refuse unexpected symlinks in a repo artifact [sec:low]` (the commit subject plus the tag), so write no title. There is no issue, so there is no `Fixes` line. Write no AI-disclosure line: that sentence is added after the text is written. Where the proof link goes, write the literal placeholder PROOF_URL.
 
-The reader is marmarek, who wrote this API and runs the openQA server. Don't explain openQA, GitLab pipelines or `openQArun` to him.
+The reader is marmarek, who wrote this API and runs the openQA server. Don't explain openQA, GitLab pipelines or `openQArun` to him. Keep each sentence to one idea, under 30 words, with no semicolons. Keep the visible text, outside the folds, under about 220 words.
 
 ## How the text opens (required)
 
-The first sentence gives the security grounds: the attacker (the author of a pull request, who needs no write access), what they control (the repo archive that the API unpacks) and the boundary (the published build directory against the other files of the openQA server). The next sentences give the precondition and what was shown. Don't open with a code name. Don't make the PR or the change the subject of a sentence ("This PR", "The change ensures").
+The first sentence gives the security grounds: the attacker (the author of a pull request, who needs no write access), what they control (the repo archive that the API unpacks) and the boundary (the published build directory against the other files of the openQA server). Name the attacker with one of the words "untrusted", "malicious" or "attacker" (for example "An untrusted pull request author, who needs no write access, ..."), and the boundary with the word "boundary" or "across" (for example "... reach files of the openQA server across the boundary of the published build directory"). The next sentences give the precondition and what was shown. Say what was shown with the word "showed" or "shown" (for example "On a test openQA instance I showed ..."), in the first or second paragraph. Don't open with a code name. Don't make the PR or the change the subject of a sentence ("This PR", "The change ensures").
+
+## Required wording (keep these qualifiers; each one is where the evidence stops)
+
+1. That the author controls the archive is inferred. So the sentence that says what the author can do carries the condition or the hedge itself: "if they control the repo archive" or "probably". Don't state the capability first and hedge only in the next sentence.
+2. The GitLab reason keeps its scope: "in the three projects I checked".
+3. 500709b: say only the commit's own reason, that it switched to `unzip` because `zipfile` creates no symlinks. Don't say what those symlinks were for: the commit doesn't say.
+4. Why not keep `unzip` and check afterwards: say it as the proof shows it, "a walk over the unpacked tree misses a symlink below a directory that the archive stores with mode 0311". Don't write "a check" or "any check": the proof shows only the walk.
+5. Two people are in the precondition sentence, so write "a commit pushed after the requester's review", not "their review".
+6. At most two code identifiers in one sentence, counting repeats. Two places need care. The cause takes two sentences: first that `unzip` restores the symlinks stored in the archive, then that the loop moving the content of `repo/` follows a symlink named `repo`. The reason for `unzip` takes two sentences too: first that this code used `zipfile` until 500709b, then that this commit switched to `unzip` because `zipfile` creates no symlinks.
 
 ## Security grounds (V, first)
 
@@ -35,16 +44,16 @@ The first sentence gives the security grounds: the attacker (the author of a pul
 - Where: a test openQA instance in openSUSE's openQA container image (Leap 15.6) with PostgreSQL, Apache and two nginx configurations, and the API under uwsgi as its unit file starts it. GitHub and GitLab were local stand-ins. Requests came as signed `openQArun` webhooks and as the CI job's call.
 - Before: on `main`, three crafted archives got HTTP 200 and moved server files into the build or published symlinks to files outside it. Apache and both nginx configurations served the moved files. Both nginx configurations also served `openqa.ini` and `etc/passwd` through the published symlinks, and Apache answered 403 for them. Two more crafted archives make the unpack fail. They got HTTP 500 on `main` too, but left a partial build behind, in one case with a symlink to `openqa.ini` that nginx served.
 - After: with the fix the API refused all five crafted archives with HTTP 500, and nothing was moved, published or left behind. No job was scheduled.
-- Normal use: three real archives (qubes-core-admin, qubes-core-qrexec with its two Arch symlinks, qubes-continuous-integration) were published with the fix with the same hash over file contents, and the same hash over type, mode, path and symlink target of every entry, as on `main`, and one job was scheduled for each. An `openQArun` that arrives while the build still runs was queued and ran when the pipeline finished, on both.
+- Normal use: three real archives (qubes-core-admin, qubes-core-qrexec and qubes-continuous-integration; the last two carry the two Arch symlinks) were published with the fix with the same hash over file contents, and the same hash over type, mode, path and symlink target of every entry, as on `main`, and one job was scheduled for each. An `openQArun` that arrives while the build still runs was queued and ran when the pipeline finished, on both.
 - Reverted [T in one clause, the lines in its fold]: with the fix reverted, every case gave the result of `main` again.
-- Function-level check [T in one clause, the line in its fold]: the unpack code of `main` and the new helper, run on 59 archives (six real, 53 built for one property each), gave the expected result for all 59.
+- Function-level check [T in one clause, the line in its fold]: the check ran the unpack code of `main` and the new helper on the same 59 archives (six real, 53 built for one property each). The new helper gave the expected result for all 59 ("0 not as expected with the patched code"). Don't write that both versions, or `main`'s code, gave the expected result: on `main` the crafted archives were published.
 - Not covered: no pull request was opened and no GitLab pipeline ran; nothing was sent to the API on openqa.qubes-os.org; no worker ran the scheduled jobs.
 - Proof link: PROOF_URL (full logs, scripts, the function-check table and the environment).
 - [P] The repository has no CI and no tests. `py_compile` passes, and pyflakes prints the same single warning as on `main`.
 
 ## Decisive lines (F: one plain fold per run, lines copied exactly, nothing added)
 
-In these logs, `comment 1` is the run script's function that sends the signed webhook of an `openQArun` comment, and `http` prints the status code from Apache and from the two nginx configurations. Before each crafted case, the run had queued the `openQArun` command of another pull request in `/var/lib/openqa/db`.
+In these logs, `comment N` is the run script's function that sends the signed webhook of an `openQArun` comment on pull request N, and `http` prints the status code that Apache and the two nginx configurations return for a path. Only the first crafted archive below ran with a queued command: just before it, `comment 2` was sent while the build of pull request 2 still ran, so the API had stored that command in `/var/lib/openqa/db`. The second crafted archive ran without one.
 
 Fold "Before: `main`", two crafted archives. First, an archive whose only entry is the symlink `repo -> /var/lib/openqa/db`:
 

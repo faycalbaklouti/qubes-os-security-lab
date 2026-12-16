@@ -1,0 +1,1 @@
+- RESUBMIT-V3-ISSUES-qi-7-qubes-issues-11382 (2026-12-16T04:26Z, GRANT-ROUND-4): the round-4 input is body.round3-cut.md plus the restorations you recorded (body.md was the round-3 input).

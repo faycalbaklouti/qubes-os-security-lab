@@ -1,5 +1,66 @@
 # RESUBMIT-V3-ISSUES-qi-5: issue bodies brought to the 15/16 Dec standard
 
+Update of 16 Dec, about 04:30 UTC (round 4, granted by the orchestrator): #11320, #11354 and #11358 ran council round 4 as `--kind issue` on the exact title and body. All three came back clean, and all three are requeued in place. #11416 stays queued and #11413 stays skipped, as before. This lane posted, edited and commented nothing.
+
+| Issue | Written or skipped, and why | Council result | Queue item |
+|---|---|---|---|
+| [QubesOS/qubes-issues#11413](https://github.com/QubesOS/qubes-issues/issues/11413) `[sec:low]` | **Skipped: writer declined** (unchanged, see below) | none | none |
+| [QubesOS/qubes-issues#11416](https://github.com/QubesOS/qubes-issues/issues/11416) `[sec:low]` | Written; unchanged since the earlier hold answer | round 3 clean | `RESUBMIT-V3-ISSUES-qi-5-qubes-issues-11416.json` |
+| [QubesOS/qubes-issues#11320](https://github.com/QubesOS/qubes-issues/issues/11320) `[bug:mid]` | Written; title "Net qubes forward unsolicited uplink packets to non-vif interfaces [bug:mid]". Round 4's cut text unchanged (4 cuts kept). | **round 4 clean** (GPT 6.3 Astra; 0 open points) | `RESUBMIT-V3-ISSUES-qi-5-qubes-issues-11320.json`, requeued |
+| [QubesOS/qubes-issues#11354](https://github.com/QubesOS/qubes-issues/issues/11354) `[bug:low]` | Written; title "Xen toolstack hangs when domain IDs run out on R4.3 [bug:low]" (round 4 cut "The"). Round 4's cut text unchanged (6 body cuts kept). Publish its proof folder first (PROOF_URL). | **round 4 clean** (GPT 6.3 Astra; 0 open points) | `RESUBMIT-V3-ISSUES-qi-5-qubes-issues-11354.json`, requeued |
+| [QubesOS/qubes-issues#11358](https://github.com/QubesOS/qubes-issues/issues/11358) `[sec:low]` | Written; title "Paranoid backup restore can leave backup-restore-mgmt on a restored qube [sec:low]". Round 4's cut text with one cut reverted (W11). #543's own v3 rework sets the shared tag. | **round 4 clean** (GPT 6.3 Astra; 0 open points) | `RESUBMIT-V3-ISSUES-qi-5-qubes-issues-11358.json`, requeued |
+
+## Round 4 details
+- Inputs: the round-3 candidates (`body.r4-candidate.md`; the round-3 cut titles, and `title.r4-candidate.txt` for #11354). For #11320 and #11358 the proof permalinks were updated to the tracker commits the publisher used at 04:20Z (c100ab1e7, e6eca9895), which only add the per-step model list.
+- Restorations: none. One revert in #11358: the merged sentence "The restored qube has no `backup-restore-mgmt` tag and gets `Request refused` from `admin.vm.List`." triggered style-check W11 [high], so the body keeps the input's two sentences. #11354's cut of "Recovery: reboot." stays, because the lead says the hang lasts "until reboot".
+- Style check on each final body with its title: 0 failures, 0 warnings (`ISSUE-qubes-issues-<n>/style-check.txt`).
+- Answers: `COUNCIL/RESUBMIT-V3-ISSUES-qi-5-qubes-issues-<n>/round-4/RESPONSES.md`. Round-3 inputs kept as `body.r3.md` and `title.r3.txt`.
+- Each item now holds `planned_body_sha256` for the new body (checked against the file on the lab host), the title file matching the title, council rounds 1 to 4, and a `models.round4` entry. `lane_hold` and `round4_candidate` are removed.
+- For the judge: the published proof pages of #11320 and #11358 say "council rounds 1 to 3". Round 4 used the same critic model, so their model lists are right and only the round count is one short.
+
+## Model record (round 4)
+| Step | Model |
+|---|---|
+| Round-4 inputs, RESPONSES.md, the #11358 revert, item updates, this summary | Claude Opus 5.5 (this lane) |
+| Round-4 cut and reader critics, body and title | GPT 6.3 Astra |
+
+---
+
+# Earlier summary (before round 4)
+
+Update of 16 Dec, about 04:10 UTC (answers to the pre-judges' holds): #11416 stays queued as answered before. #11320, #11354 and #11358 now each have a PLAN.md and two more council rounds, with the title in those rounds. Round 3, the last round allowed, ended blocking on all three, so they are **held for the orchestrator**. The texts that answer every round-3 point are ready as round-4 candidates. #11413 is still skipped. This lane posted, edited and commented nothing.
+
+| Issue | Written or skipped, and why | Council result | Queue item |
+|---|---|---|---|
+| [QubesOS/qubes-issues#11413](https://github.com/QubesOS/qubes-issues/issues/11413) `[sec:low]` | **Skipped: writer declined** (Claude Opus 5.5 x3, Claude Fable 5.1 x1, under the cyber-safeguard filter; Gemini may not write it). `ISSUE-qubes-issues-11413/SKIPPED.md`. | none | none |
+| [QubesOS/qubes-issues#11416](https://github.com/QubesOS/qubes-issues/issues/11416) `[sec:low]` | Written; title unchanged. Answered its hold earlier (PLAN.md, plan round 2, prose round 3). | round 3 clean (GPT 6.3 Astra) | `RESUBMIT-V3-ISSUES-qi-5-qubes-issues-11416.json`, ready for re-judge |
+| [QubesOS/qubes-issues#11320](https://github.com/QubesOS/qubes-issues/issues/11320) `[bug:mid]` | Written; new title "Net qubes forward unsolicited uplink packets to non-vif interfaces [bug:mid]". PLAN.md, then plan round 2: 3 blocking points, all accepted after checking HW42's comments (scope, history as reconstruction, fix point). | round 3 **blocking**: title read alone (2), body fix point empty (1, answered in the candidate) | item **held for the orchestrator** (needs GRANT-ROUND-4) |
+| [QubesOS/qubes-issues#11354](https://github.com/QubesOS/qubes-issues/issues/11354) `[bug:mid]` -> `[bug:low]` | Written; tag per the priority judge and ORCHESTRATOR-DECISIONS.md. PLAN.md, a revised proof page (Qubes dom0 run, main check with permalinks, a build command I checked by compiling, the per-step model list with the finding marked unknown), body pointing at PROOF_URL. | round 3 (plan with title and proof page) **blocking**: 4 points, 3 accepted, 1 rejected with the reason | item **held for the orchestrator** (needs GRANT-ROUND-4) |
+| [QubesOS/qubes-issues#11358](https://github.com/QubesOS/qubes-issues/issues/11358) `[bug:mid]` -> `[sec:low]` | Written; title kept (critic's choice). PLAN.md, then plan round 2: 3 blocking points (grounds interrupted, patched claim without a fold, release gate); two fixed, the gate passed to the orchestrator. | round 3 **blocking** only on the title read alone (2); body reader clean | item **held for the orchestrator** (needs GRANT-ROUND-4 and the #543 tag gate) |
+
+## Decisions only the orchestrator can make
+
+1. **GRANT-ROUND-4 for #11320, #11354 and #11358.** I set up round 3 wrong: `title.txt` went in as its own prose artifact, and the reader test, reading a title alone, answers "not stated" for who is affected and what the fix does. That alone blocks #11358 (its body reader was clean). A round 4 should give one file holding the title line and the candidate body. Candidates: `ISSUE-qubes-issues-<n>/body.r4-candidate.md` (and `title.r4-candidate.txt` for #11354, "The Xen toolstack hangs when domain IDs run out on R4.3 [bug:low]"). Each passes style-check with 0 failures and 0 warnings. The queued body.md and title.txt stay as the exact round-3 inputs.
+2. **#11358 release gate.** QubesOS/qubes-core-admin-client#543 is still `[bug:mid]`, and its retitle item SEC-KIND-XFAM-QubesOS-qubes-core-admin-client-543 waits on a tracker fix of its proof README's "Not covered" line (not landed at tracker HEAD 590a2b0f, 16 Dec 03:41 UTC). QubesOS/qubes-core-admin#1032 is `[sec:low]`.
+3. **#11354 proof page** to publish: `proof-for-publish/QubesOS__qubes-issues__11354/`, a full copy of the published folder with a revised README written by Claude Opus 5.5 (style-check: 0 failures, 1 WARN `models-line`, which is expected on the proof page that holds the list). Its relative link to `../QubesOS__qubes-vmm-xen__226/` resolves in the tracker.
+
+## Notes for the judge
+- Item fields: `planned_body_sha256` is recomputed for the round-3 inputs. `proof_placeholders_replaced` in the #11320 and #11358 items still holds the hashes of the bodies from before round 2, which have since been edited (their permalinks were already in place).
+- No sentence of any current body is quoted in a comment. Only #11320 has comments, and HW42 quotes only his own text and an older body.
+- Every critic point is answered in `COUNCIL/RESUBMIT-V3-ISSUES-qi-5-qubes-issues-<n>/round-{2,3}/RESPONSES.md`.
+
+## Model record (this pass)
+| Step | Model |
+|---|---|
+| PLAN.md for #11320, #11354, #11358, the edits after rounds 2 and 3, the candidates, the #11354 proof README revision, the probe compile check, item updates and this summary | Claude Opus 5.5 (this lane; the lane transcript is all anthropic/claude-opus-5-5) |
+| Council critics for rounds 2 and 3 (plan critique, cuts, reader) | GPT 6.3 Astra |
+| Earlier steps | as in each item's `models` field (from RESUBMIT-ATTRIB/attribution.json; #11354's finding is unknown) |
+
+---
+
+# Earlier summary (before the 16 Dec hold answers)
+
+
 Four of the five issues have a new body in the judge queue. #11413 has none: every writer declined it. This lane posted, edited and commented nothing.
 
 | Issue | Written or skipped, and why | Council result | Queue item |

@@ -1,0 +1,27 @@
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.highstate 2>&1 | tee /root/gui-permissions-test/2-rwx-to-ro.log; echo "exit code: ${PIPESTATUS[0]}"
+[...]
+Succeeded: 8 (changed=2)
+Failed:    0
+------------
+Total states run:     8
+Total run time: 884.451 ms
+exit code: 0
+$ qubesctl top.disable qvm.sys-gui > /dev/null
+$ grep -n '^sys-gui ' /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro
+/etc/qubes/policy.d/include/admin-global-ro:14:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:15:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:16:sys-gui sys-gui allow target=dom0
+entries for sys-gui: admin-global-rwx 0, admin-global-ro 3, admin-local-rwx 2
+$ printf '%s' '' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.vm.List' 2>&1 | tr '\0' ' ' | sed -n 1p
+0 dom0 class=AdminVM state=Running uuid=00000000-0000-0000-0000-000000000000
+exit code of the call: 0
+$ printf '%s' '' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.property.Get+default_kernel' 2>&1 | tr '\0' ' ' | sed -n 1p
+0 default=False type=str 6.18.64-1.fc41exit code of the call: 0
+$ printf '%s' 'name=created-from-gui label=red' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.vm.Create.AppVM+fedora-44-xfce' 2>&1 | tr '\0' ' ' | sed -n 1p
+Request refused
+exit code of the call: 126
+dom0: no qube created-from-gui
+$ printf '%s' '6' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.property.Set+stats_interval' 2>&1 | tr '\0' ' ' | sed -n 1p
+Request refused
+exit code of the call: 126
+dom0: stats_interval is 3 (was 3)

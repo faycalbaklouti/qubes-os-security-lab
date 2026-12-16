@@ -12,7 +12,7 @@ qrexec-wrapper matches accounts by name alone, so a domain account with the same
 
 I replaced only `qrexec-agent.exe` and `windows-utils.dll`, built with the EWDK from this commit and QubesOS/qubes-windows-utils#11, in a Windows 11 qube with stock Qubes Windows Tools 4.3.0 on Qubes OS 4.3.2. Without this commit (stock, `main` with the windows-utils#11 DLL, and `main` again afterwards), the logged-on admin and a standard user got a SYSTEM handler by asking for `(null)` through `qubes.NotifyTools` to dom0. With this commit, only SYSTEM clients chose the account: the admin's requests ran as the admin, a standard user's went on under its own name, and an account named `(null)` was refused. `qubes.VMShell`, the boot-time call that advertise-tools makes as SYSTEM, and a Notepad window started with `qvm-run` worked in every run. I didn't test a logged-on standard user, a domain account, UAC on, Windows 10, or a full installer built from these branches.
 
-Proof: all nine cases across five runs, scripts, build logs and binary hashes: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/601fa7fe1f790917b11bb16e7d90ab8d444535a9/proofs/QubesOS__qubes-core-agent-windows__19-rev/README.md
+Proof: all nine cases across five runs, scripts, build logs and binary hashes: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c8453a7d314619bae0d60d4b63a8cef6f766a0db/proofs/QubesOS__qubes-core-agent-windows__19-rev/README.md
 
 </details>
 

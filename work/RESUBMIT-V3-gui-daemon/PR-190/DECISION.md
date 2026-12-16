@@ -39,11 +39,11 @@ Marek's own commit for this limit, 8126dae (2012, "dom0: Increase limit of send 
 
 - Tests in their own commits: no test is added; the repository has no C test harness, so it stays one commit.
 - The commit builds and passes on its own: `make all BACKEND_VMM=xen` exit 0, 12 compiler calls with `-Werror`, 0 warnings; black 4 files unchanged; microphone tests 9 of 9, on `main` and on `fb77e144` (`work/logs/ci-checks.txt`, `work/logs/lint-tests.txt`).
-- End-to-end proof: the 15 Dec runs on Qubes OS 4.3.2 with RPMs built from `main`, from tree `c1befca7` and from `main` again (lane RESUBMIT-CODE-gui-daemon-w2a, `evidence/lab2/logs/t190w.log` and `t190f.log`). Same tree, so no new run.
+- End-to-end proof: run `t190v3e.sh` of 16 Dec on Qubes OS 4.3.2 with dom0 RPMs built from `main`, from tree `c1befca7` and from `main` again, asked for by council round 2 (B1, B2). The 2560x1600 paste ends the target qube's `qubes-guid` on `main` and on `main` again and arrives with the revision; with the revision text, 400x300 and 4096x4096 (67,108,864 bytes, source limit raised) arrive; a target qube that stops reading ends `qubes-guid` on paste 2 on `main` and on paste 13 with the revision. Full-screen screenshots of each case. The 15 Dec runs of the same tree (lane RESUBMIT-CODE-gui-daemon-w2a) are kept on the proof page.
 
 ## Must keep working (C1.5)
 
-Text paste, a small image paste, normal window use, copying from a qube to dom0, and `qubes-guid` still ending when a qube stops reading (the limit stays, only higher). Text and a 400x300 image were checked on the revision in the 15 Dec runs.
+Text paste, a small image paste, normal window use, copying from a qube to dom0, and `qubes-guid` still ending when a qube stops reading (the limit stays, only higher). All five were checked on the revision in the 16 Dec run (`t190v3e.sh`): text and a 400x300 image arrive, both qubes' windows stay on screen (screenshots), every copy to dom0 worked, and `qubes-guid` ended on the 13th 6,400,000-byte paste into a qube that stopped reading.
 
 ## Size
 

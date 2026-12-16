@@ -1,0 +1,45 @@
+From 08a4d7ec2d8cd020cd0e47357e0565c4cab6c40c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 04:05:54 +0000
+Subject: [PATCH] qubes.eclass: check the signed release name on HEAD
+
+A Git server can make Portage build an older signed release under the
+requested version. The server points the requested tag ref at the old
+commit or at its signed tag object. qubes_verify_sources_git() then
+finds a trusted tag on that object, the old release's own tag, and
+accepts it without comparing its name.
+
+Require a trusted tag on the checked-out commit. For releases, its
+signed name must match the requested version. Live ebuilds
+(EGIT_COMMIT=HEAD) still accept any trusted tag on HEAD.
+
+Fixes QubesOS/qubes-issues#11387
+---
+ eclass/qubes.eclass | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/eclass/qubes.eclass b/eclass/qubes.eclass
+index 51e76ed..933791e 100644
+--- a/eclass/qubes.eclass
++++ b/eclass/qubes.eclass
+@@ -10,9 +10,15 @@ qubes_verify_sources_git() {
+     # Trust Qubes Master Signing Key
+     echo '427F11FD0FAA4B080123F01CDDFA1A3E36879494:6:' | gpg --import-ownertrust
+ 
++    # Only tags on the checked-out commit count. A release also needs a tag
++    # signed under the requested name: the signature covers the name inside
++    # the tag object, not the name of the ref pointing to it.
+     VALID_TAG_FOUND=0
+-    for tag in $(git tag --points-at="$1"); do
+-        if git verify-tag --raw "$tag" 2>&1 | grep -q '^\[GNUPG:\] TRUST_\(FULLY\|ULTIMATE\)'; then
++    for tag in $(git tag --points-at=HEAD); do
++        if [ "$1" != HEAD ] && [ "$(git for-each-ref --format='%(tag)' "refs/tags/$tag")" != "$1" ]; then
++            continue
++        fi
++        if git verify-tag --raw "refs/tags/$tag" 2>&1 | grep -q '^\[GNUPG:\] TRUST_\(FULLY\|ULTIMATE\)'; then
+             VALID_TAG_FOUND=1
+         fi
+     done
+-- 
+2.43.0
+

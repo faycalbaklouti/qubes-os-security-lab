@@ -1,0 +1,6 @@
+REPLACE "The Xen toolstack hangs after Xen fails to create a domain in either of two ways." WITH "The Xen toolstack hangs after either of two domain creation failures." because the repeated subject adds nothing.
+REPLACE "The two failures are the 32,752nd domain creation since boot, and a creation request with an explicit ID." WITH "Xen fails on the 32,752nd domain creation since boot or on a request with an explicit ID." because this names both failures directly.
+REPLACE "Each new domain, including a stubdomain, uses one ID." WITH "Each domain, including a stubdomain, uses one ID." because the preceding sentence already establishes creation.
+DELETE "- Recovery: reboot." because the summary already says the hang lasts until reboot.
+REPLACE "Three of its error paths return without releasing `domctl_lock`." WITH "Three error paths leave `domctl_lock` held." because this states the cause directly.
+REPLACE "In a Qubes OS 4.3.2 dom0 with RPMs built from the PR, a qube started and ran after the explicit-ID case. The exhaustion case ran only on the bare hypervisor." WITH "With the PR's RPMs in Qubes OS 4.3.2 dom0, a qube started and ran after the explicit-ID case. Only the bare hypervisor was tested for exhaustion." because this shortens the testing account while preserving the result and its scope.

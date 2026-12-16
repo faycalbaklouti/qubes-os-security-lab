@@ -29,7 +29,7 @@ The first call gets `NoReply` and the agent panics with `not yet implemented`. T
 - Cause: the reply for a rejected notification reaches a `todo!()` in the client: https://github.com/QubesOS/qubes-notification-proxy/blob/3000dbc0f3dfdf1b0540cc5b70c50d2f74538853/src/bin/notification-proxy-client.rs#L356
 - The agent's systemd unit is configured to restart it after one second: https://github.com/QubesOS/qubes-notification-proxy/blob/3000dbc0f3dfdf1b0540cc5b70c50d2f74538853/src/qubes-notification-agent.service#L9-L12 In my test, a call failed 0.5 s after the panic and succeeded a few seconds later.
 - Fix: QubesOS/qubes-notification-proxy#24. The client returns a D-Bus error for this reply as it does for other error replies.
-- Proof (bare-metal Qubes OS 4.3.2, with stock, patched and reverted agents): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/aaf9a9ed5c59e68d9af139408155b97bbd3bdddb/proofs/QubesOS__qubes-notification-proxy__24/README.md
+- Proof (bare-metal Qubes OS 4.3.2, with stock, patched and reverted agents): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c8a72cd3f7728aa5e78e35ed78a4926c3bb4d618/proofs/QubesOS__qubes-notification-proxy__24/README.md
 
 <details><summary>Notification errors and agent restart</summary>
 

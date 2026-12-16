@@ -6,7 +6,7 @@ The check precedes the hashing loop because errors in the loop's pipe to gpg don
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I used `qubesos-ci:latest` (Fedora 45) with the local executor, not a disposable. I built example-advanced and dummy-psu for host-fc41 on `main`, then ran `./qb package sign` on artifact copies with both branches. When I added `../(...)/host-secret.txt` or `..` to a real buildinfo, `main` signed the entry (rc=0), but this branch failed the sign stage without signing the buildinfo (rc=1). On both branches, dummy-psu signs as built, signing twice and publishing exit 0, and all 10 published RPMs and `repomd.xml.asc` verify. The new test fails on `main` and passes with the fix.  Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4d60bdfcd069db8ae4177929e0381cfe784ff28a/proofs/QubesOS__qubes-builderv2__272-r2/README.md
+I used `qubesos-ci:latest` (Fedora 45) with the local executor, not a disposable. I built example-advanced and dummy-psu for host-fc41 on `main`, then ran `./qb package sign` on artifact copies with both branches. When I added `../(...)/host-secret.txt` or `..` to a real buildinfo, `main` signed the entry (rc=0), but this branch failed the sign stage without signing the buildinfo (rc=1). On both branches, dummy-psu signs as built, signing twice and publishing exit 0, and all 10 published RPMs and `repomd.xml.asc` verify. The new test fails on `main` and passes with the fix.  Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/985bc6678cee2b076ec5c2c9a0942fa2ab8e2cc8/proofs/QubesOS__qubes-builderv2__272-r2/README.md
 
 </details>
 

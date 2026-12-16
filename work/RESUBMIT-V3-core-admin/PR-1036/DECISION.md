@@ -1,4 +1,4 @@
-# QubesOS/qubes-core-admin#1036: rewrite (fold the save into the resume loop), held for its live run
+# QubesOS/qubes-core-admin#1036: rewrite (fold the save into the resume loop), live-tested on this tree
 
 Decision by the code author of this round, Claude Opus 5.5, 16 Dec 2026. Opus writes because Fable access is constrained (writer gate, `family.note`). The first form of the hook and the commit message are Claude Fable 5.2's (lane EXP-U27-ver); this round moved the hook into the resume loop, added the fixture commit and changed the test.
 
@@ -42,3 +42,22 @@ The published live proof (`proofs/QubesOS__qubes-core-admin__expire-on-resume`, 
 ## Not part of this PR
 
 `test_001_suspend_post` fails when run alone on `main`, because it reads the file `test_000_suspend_pre` writes (`/tmp/qubes-previously-paused.tmp`). That order dependency is on `main`: its own tracker note.
+
+
+## Live run of this tree (16 Dec, second session)
+
+The run HOLD.md asked for ran on a private nested lab on the lab host (4 vCPUs, 12 GiB, KSM on in the host, off in dom0), with `qubes-core-dom0-4.3.53-4.rv3ca`: tag v4.3.53 plus the three commits cherry-picked, fix hunk identical to the one on `main`. Three arms, each from a fresh dom0 boot, each with a no-suspend run and an S3 run (rule A 300 s, rule B 405 s, wake-up 45 s after A's end, 300 s observed after it):
+
+| Arm | asleep | rule A had left at sleep | A left the firewall qube's QubesDB | A left its nftables | packets only A allowed, after A's end | B left QubesDB |
+|---|---|---|---|---|---|---|
+| signed 4.3.53-1 as installed | 205.5 s | 159.3 s | wake-up +157.8 s | wake-up +171.2 s | 655 UDP, 132 SYN | its end +101.7 s |
+| this tree | 192.0 s | 146.5 s | wake-up +1.1 s | wake-up +29.1 s | 26 UDP, 5 SYN | its end +0.1 s |
+| signed 4.3.53-1 again (`rpm -K` signatures OK, `rpm -V` clean) | 177.8 s | 131.3 s | wake-up +131.0 s | wake-up +155.1 s | 238 UDP, 51 SYN | its end +74.0 s |
+
+Must keep working, with this tree: rule B kept working after the wake-up (66 packets) and left QubesDB 0.1 s after its end; 826 packets of the permanent allowed flow after the wake-up and 0 forbidden packets in the last 237 s; the three test qubes `Running` after the wake-up; the halted qube with a truncated `firewall.xml` logged `Failed to expire firewall rules: Premature end of data ...` and the resume went on, the file untouched; without a suspend, rules of 40 s and 70 s left QubesDB 0.0 s and 0.1 s after their ends. Each run's tcpdump capture and dom0's decoded log agree (`pcap-check.txt`).
+
+The first attempt of the patched arm stopped at the disk passphrase prompt after its reboot (typed before the prompt was drawn). The unlock script now types again until the system switches to its real root, and the patched and stock-again arms ran again from a fresh reboot. The stock arm is from the first attempt's chain; nothing of the patched arm ran before the stop.
+
+Also checked: the branch merges with the open head of QubesOS/qubes-core-admin#999 (31f22512) without conflict, and `qubes/tests/api_internal.py` and `qubes/tests/firewall.py` pass on the merged tree (61 passed, 2 xfailed); the commits cherry-pick onto `release4.3` d092db8b.
+
+Proof folder: `proof-for-publish/QubesOS__qubes-core-admin__1036-r3/`. The lab and its qubes were removed at 04:37Z. The item is no longer held: FACTS.md, the body and the queue item follow.

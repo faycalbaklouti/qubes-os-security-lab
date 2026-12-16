@@ -1,0 +1,14 @@
+# Prose round 1 responses, lane RESUBMIT-V3-gentoo (Claude Opus 5.5)
+
+Text author: Claude Fable 5.1, through prose_writer.py in a clean context (second run; the first draft failed the security-grounds check and was replaced). Cut critic and reader: GPT 6.3 Astra. RESULT: clean. The reader restated what goes wrong and what the change does, and the title had 0 cuts.
+
+The final body is `cut-body.md` with these differences, and nothing else:
+
+1. Restored a removed fact (security grounds, "what was shown"). The cut replaced the writer's two sentences "I showed this with a Portage build of ... from a server that served `v4.2.5` as a lightweight tag on the 4.2.2 commit. In a qube from the gentoo-minimal template on Qubes OS 4.3.2, stock `release4.2` installed it with the 4.2.2 header (protocol 1.6 instead of 1.7)." with a shorter sentence. That dropped how the server set up the attack and the word that marks the demonstration, and `style-check` failed with "security-grounds ... missing: what was shown". I put back the writer's two original sentences unchanged.
+2. Restored a removed fact (no behaviour change for live ebuilds). The cut dropped "still" from "Live ebuilds still accept any trusted tag on HEAD.". Without it, the sentence reads as new behaviour. The word is back.
+3. Deleted a sentence the reader skimmed (answer 6) that holds no required fact: "The same trust check applies.". The diff shows the unchanged trust line. The reader's other skimmed sentences stay. The shown result and "No R4.3 template repository lists a Gentoo template." are security grounds (what was shown, and how common the precondition is), and the disclosure sentence always stays.
+4. Cut one clause whose claim the proof page doesn't support as written: "and the issue's reproducer on qubes-core-agent-linux is refused with this change and accepted with the genuine `v4.2.38`". The proof (`issue-repro.log`) shows the upstream `v4.2.38` accepted only when it is checked out. With the issue's steps as written, the fix refuses it too. The fold now ends that sentence after "live `-9999` builds give the same result as stock". The reproducer results stay on the proof page.
+
+After these changes, `style-check --kind pr-body --repo QubesOS/qubes-gentoo --title "qubes.eclass: check the signed release name on HEAD [sec:low]"` gives 0 failures and 0 warnings. All 35 lines in the body's code blocks are verbatim in the published `template-run.log`. The title is unchanged from `cut-title.txt`.
+
+Reader answer 5 asks whether a release still builds when several tags point to the same commit. The check skips tags whose signed name differs and accepts the one with the requested name. The proof's unmodified sources pass, and the issue reproducer's upstream `v4.2.38` passes when checked out. Nothing changes for it.

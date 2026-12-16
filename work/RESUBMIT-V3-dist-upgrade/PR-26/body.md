@@ -14,7 +14,7 @@ Between the stage 3 package swap and stage 5, dom0 still has neither the R4.2 fi
 
 I tested the in-place R4.2.4 to R4.3.2 upgrade with both QSB-078 setups: sys-net and `work` (on a file pool) each wrote a volume group to their volatile volume at every boot. I ran stages 4 to 6 from the same saved disk with official 4.2.5-1 and with this commit built as an RPM. Stage 5 added 3 devices before and only dom0's LUKS PV after, with `qubes_dom0` blocking qube startup and creation in all 3 tries before and none after. The unattended upgrade finished, and checks passed for qube creation, startup, resizing, cloning, backup and removal, disposable startup, importing a second LUKS volume group and a Btrfs install. I didn't test the interactive path, UEFI, real hardware, Debian and Whonix templates, or a full upgrade of a system whose root device the R4.2 default rejects.
 
-Proof page with full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a2c2f870a2e1b887a277f446fed20c1e3fa9c481/proofs/QubesOS__qubes-dist-upgrade__26/README.md
+Proof page with full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/af7154107ef702b08beb0324a8806ad1ea276903/proofs/QubesOS__qubes-dist-upgrade__26/README.md
 
 </details>
 

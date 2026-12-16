@@ -11,7 +11,7 @@ Graphical setup ticks the box when it detects a USB keyboard. Text mode has no k
 ### Steps to reproduce
 
 1. Install Qubes OS 4.3.2 with a USB keyboard attached.
-2. In graphical initial setup, on the Qubes OS screen, keep "Use a qube to hold all USB controllers" ticked and untick "Automatically accept USB keyboard" ([screenshot](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/608db4e1a692fb2e5a9c656d9f091b597d67a3da/proofs/QubesOS__qubes-anaconda-addon__usb-keyboard/screenshots/02-stock-spoke-box-unticked.png)).
+2. In graphical initial setup, on the Qubes OS screen, keep "Use a qube to hold all USB controllers" ticked and untick "Automatically accept USB keyboard" ([screenshot](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/4f52c2c5d6b297079c4e566d034585b07b53b100/proofs/QubesOS__qubes-anaconda-addon__usb-keyboard/screenshots/02-stock-spoke-box-unticked.png)).
 3. Finish setup and reboot.
 4. In dom0, run:
    ```
@@ -37,7 +37,7 @@ qubes.InputKeyboard * sys-usb dom0 allow
 - Fix: QubesOS/qubes-anaconda-addon#30 (full explanation and before/after test).
 - The fix only affects initial setup. Existing installs with the box unticked need manual changes to the allow line and kernel options.
 - Workaround: in dom0, change the line in `/etc/qubes/policy.d/50-config-input.policy` to `qubes.InputKeyboard * sys-usb dom0 deny`. On the fixed install, dom0 denied the request (`sys-usb -> dom0: denied: denied by policy /etc/qubes/policy.d/50-config-input.policy:2`). Changing the rule alone wasn't tested.
-- Proof (logs, scripts, screenshots): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/608db4e1a692fb2e5a9c656d9f091b597d67a3da/proofs/QubesOS__qubes-anaconda-addon__usb-keyboard/README.md
+- Proof (logs, scripts, screenshots): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4f52c2c5d6b297079c4e566d034585b07b53b100/proofs/QubesOS__qubes-anaconda-addon__usb-keyboard/README.md
 
 <details><summary>Decisive trace (stock install, box unticked)</summary>
 

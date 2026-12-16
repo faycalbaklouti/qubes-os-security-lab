@@ -1,0 +1,4 @@
+REPLACE "The Qubes firewall lets a net qube forward new, unsolicited uplink packets through any non-vif interface. A VPN tunnel is one example." WITH "The Qubes firewall lets a net qube forward new, unsolicited uplink packets through any non-vif interface, including a VPN tunnel." because the example fits in the first sentence.
+REPLACE "sys-firewall drops the pings, and the counter stays at 0 packets." WITH "sys-firewall drops the pings. The counter stays at 0." because the counter already identifies what it counts.
+REPLACE "The counter on wg_test0 recorded all 3 packets:" WITH "The wg_test0 counter recorded all 3 packets:" because the shorter wording preserves the observed result.
+REPLACE "Check the counter because the dummy interface has no responder." WITH "Use the counter because the dummy interface has no responder." because the shorter instruction keeps the reason for checking the counter.

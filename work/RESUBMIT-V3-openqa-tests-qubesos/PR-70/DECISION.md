@@ -52,7 +52,7 @@ Duplication counts (C3.7), `git show <ref>:api/gitlab_api.py | grep -c -F`:
 
 ## What changes
 
-- The description only. The current body has 608 visible words, a table of test results in the visible text, four folds with the full logs and the older `Models used:` line. It is written again by `prose_writer.py` from FACTS.md, with a testing fold of a few sentences, a fold with the decisive lines only, the full logs on the proof page, and the one-sentence disclosure.
+- The description only. The current body has 608 visible words, a table of test results in the visible text, four folds with the full logs and the older `Models used:` line. It is written again by `prose_writer.py` from FACTS.md: the security grounds first, a bold testing fold of five sentences, one plain fold per run (before, after, a real archive, reverted, function check) with the decisive lines only, the full logs on the proof page, and the one-sentence disclosure.
 - The title stays `api: refuse unexpected symlinks in a repo artifact [sec:low]`, the commit subject plus the tag.
 - The tag stays `[sec:low]`: the independent review (EXP-U46-PR-REVIEW, Claude Opus 5.5) judged it, the judge agreed on 14 Dec, and nothing found since changes the grounds. The tracker advisory sits in folder 02, but a folder never changes the kind.
 - The proof page stays as published at tracker commit `4c136ed641f0215b16a3496d547ee3b059851530`. Its README is byte-identical on the lab host today. The pipeline adds the per-step model table before the pre-judge.

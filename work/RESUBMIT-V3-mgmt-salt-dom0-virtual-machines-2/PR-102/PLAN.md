@@ -36,3 +36,10 @@ The title stays `Remove stale global permissions of interface qubes [sec:low]`: 
 Disclosure, added by this lane after the writer: `Written with AI assistance: AI models found the bug, wrote the patch and this text, and ran the tests on Qubes OS 4.3.2 in a virtual machine, with nothing checked by hand.`
 
 Questions for the critic: is keeping the code right? Should the upgrade note stay visible? Should "Decisive output" be one fold or two (before and after)?
+
+## Decision after round 1 (GPT 6.3 Astra; answers in COUNCIL/RESUBMIT-V3-mgmt-salt-dom0-virtual-machines-2-PR-102/round-1/RESPONSES.md)
+
+- Code: A, unchanged. The critic agreed. The last code review is the shape round on tree af8ca7f5 (round 2). One correction: `qvm/usb-keyboard.sls` uses `file.replace` with `pattern` and `repl` to substitute a kernel option (Marek's code, by `git blame`), not to remove lines. So it shows the idiom, not an earlier removal.
+- Text: T1, revised. Lead: "An interface qube keeps global write access to the Admin API after you lower its permissions in pillar and apply the state again." The security grounds follow, with one clause of what was shown and on what. Then the cause and fix, with the qualification "The state removes only lines in the exact form it writes, whoever added them", the both-sets rule (no key, another value, disabled pillar top), and the commit's upgrade sentence.
+- Folds: the bold Testing and verification fold (three to five sentences: dom0-only state run on Qubes OS 4.3.2, before and after, the release4.3 cherry-pick, the two variants only rendered, proof link). Then three plain folds: before (main step 2), after (this commit step 2, with the read calls that still work) and regression (this commit step 3, unchanged pillar, plus `checks: 15, failed: 0`).
+- Disclosure: unchanged (the brief asks for who ran the tests and where). The proof page's per-PR model table comes from the pipeline.

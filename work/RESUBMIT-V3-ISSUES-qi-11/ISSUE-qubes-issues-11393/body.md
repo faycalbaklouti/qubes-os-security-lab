@@ -44,6 +44,6 @@ Workaround: copy the PDF into the home directory first.
 
 QubesOS/qubes-app-linux-pdf-converter#67 fixes this by moving the original with `shutil.move()`.
 
-Proof page: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/be0f65d1017cbe70dd27891d4e2fac7c36bfb9d2/proofs/QubesOS__qubes-app-linux-pdf-converter__archive-exdev/README.md
+Proof page: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5eafd3b0422fd595b86fd53547278c7ba931453d/proofs/QubesOS__qubes-app-linux-pdf-converter__archive-exdev/README.md
 
 Written with AI assistance: AI models found the bug, ran the steps on Qubes OS 4.3.2 and wrote this report, with nothing checked by hand.

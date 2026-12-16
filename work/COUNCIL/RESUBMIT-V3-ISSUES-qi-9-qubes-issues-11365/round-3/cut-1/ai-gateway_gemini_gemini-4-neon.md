@@ -1,0 +1,8 @@
+DELETE "in dom0" because the package name qubes-core-dom0 already identifies dom0.
+DELETE "for that IP" because the first sentence of Brief summary already states that both qubes share that IP, making this trailing qualifier redundant.
+DELETE "usually" because it hedges on frequency without evidence while the sentence already describes a real trigger shown in the steps.
+DELETE "on the same net qube" because the occurrence in Expected behavior repeats Brief summary and steps 1 and 4 (which already put both qubes on sys-firewall) and brings the 36-word sentence under 35 words; also note that this sentence carries three backticked identifiers, so splitting it or removing backticks from the qube names would resolve that too.
+DELETE "- In my test, 3 pings from `work-a` left the net qube after `work-b` started, even though the only rule on `work-a` is drop." because it puts testing details outside the fold, gives a second example of the firewall-rule replacement already shown in Actual behavior and the folded stock trace, and carries three code identifiers in one sentence.
+DELETE "(`/qubes-firewall/<ip>/`)" because step 6 and the folded trace already show that QubesDB path and explaining it restates how Qubes OS works.
+DELETE "(open)" because GitHub displays the live PR state next to the linked PR reference and a hardcoded status goes stale.
+DELETE "Halted qubes may still share an address, but a qube won't start or connect while another running qube uses the same address on that net qube." because the first clause reassures the reader about unchanged behavior already covered by Expected behavior and the second restates the linked PR's diff inside an issue body that only needs the PR link.

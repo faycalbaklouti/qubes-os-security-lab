@@ -1,0 +1,9 @@
+Context for the shape round on QubesOS/qubes-core-admin#1006 (written by Claude Opus 5.5, lane RESUBMIT-V3-core-admin-3).
+
+The tree under review is the rebase of the PR onto main e4f81ba1 prepared on 14 Dec (two commits, d5ecd3e8 then 556875ea, tree 1f3fc017789b505de7c40f643511b36e269c3287). It was not pushed. The PR on GitHub (head 8b194aea) conflicts with main. Nothing in qubes/qmemman, qubes/tools/qmemmand.py or qubes/tests/qmemman.py changed on main after e4f81ba1.
+
+The symptom: qmemmand runs a full balance on every meminfo update a qube sends, while holding its global lock, and rewrites memory/target of every running qube each time; with free memory to spare and a few qubes whose memory use moves, that is several balances per second (QubesOS/qubes-issues#11121 log: 4.3 balances/s). A KSM-free bare-metal run on Qubes OS 4.3.2 counted per 240 s: main 1902 and 1803 balances, 21119 and 20243 memory/target writes; the PR head 85 and 22 balances, 581 and 168 writes. With four idle test qubes main still rebalanced 762 and 770 times per 240 s and wrote 3812 and 3860 targets, none of them a new value.
+
+The only maintainer comment (ben-grande, 10 Dec): "Please split the commit into separate ones. - one for the tests before your change - one for the changes you made, including relevant tests." and "Could you please write the PR description and commit messages instead of making AI do it? It is pretty hard to read those things as it is." His inline question "When does this happen?" (on the check for domains Xen has but qmemman doesn't know yet) was answered. Nobody asked for more tests.
+
+style-check --kind shape on this tree: FAIL test-ratio (785 test code lines for 151 non-test lines, 5.2), WARN size (266 changed non-test code lines), WARN test-copy four times (blocks written 7 times), WARN same-stmt four times.

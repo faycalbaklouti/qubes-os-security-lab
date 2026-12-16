@@ -1,0 +1,7 @@
+# Tracker notes from the rework of arkenoi/qubes-dispvm-fetch#2 (not part of the PR)
+
+1. README wording, "How it works", step 2: the list of rules is introduced with "The script parses it itself and, before writing anything:". `receive()` streams, so entries accepted before a rejected one are already written into the hidden staging directory, which the script deletes on any rejection; nothing reaches the output directory. "Before publishing the result" would describe it exactly. This is the maintainer's existing text and covers all his rules, so it was left out of the PR (council round 3, point N3). Minor, documentation only, not a bug.
+
+2. Auto mode by design: in auto mode the disposable decides whether a URL is a git repository, so a compromised disposable can always return a directory tree there (commit 86300f7 made auto the default). The `--file` rule of PR #2 doesn't change that, and the README already says the result is untrusted content. No action proposed.
+
+3. The queued issue rework for #1 (`RESUBMIT-V3-ISSUES-other-2-qubes-dispvm-fetch-1`) quotes the lines of the PR's first head `76afb78` and links the first proof page. Both stay true for that head and the rejection message is unchanged, but once this revision is pushed the PR's own proof is `proofs/arkenoi__qubes-dispvm-fetch__2-r2/`. Its sentence "PR #2 rejects `--file` transfers containing anything besides the requested file before writing anything" is also not exact: entries before the offending one reach only the hidden staging directory, which is deleted.

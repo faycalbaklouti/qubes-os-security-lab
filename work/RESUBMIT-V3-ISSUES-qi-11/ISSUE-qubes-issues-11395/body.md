@@ -64,6 +64,6 @@ Full-screen video: Apply, the wait at 10x speed, then OK.
 
 https://github.com/user-attachments/assets/e475a0ac-d343-41ad-8ef2-2ae3ddd23c7c
 
-Proof page with logs, screenshots and video: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/fd0959715f83237f18e7fee24bd16f20c56a1c2c/proofs/QubesOS__qubes-manager__fw-apply-ok/README.md
+Proof page with logs, screenshots and video: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d0b6293acefa1946d546fbfee32fc2adad4cc9e6/proofs/QubesOS__qubes-manager__fw-apply-ok/README.md
 
 Written with AI assistance: AI models found the bug, ran the test in dom0 on bare-metal Qubes OS 4.3.2 and wrote this report, with nothing checked by hand.

@@ -29,7 +29,7 @@ Steps 3 and 4 both return `0`, then `on-vm`.
 - Cause: the code drops everything after the first `+` unless it is exactly `deferred`: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/api/admin.py#L1425-L1433
 - Fix: QubesOS/qubes-core-admin#1017 (open) rejects unknown options with `ProtocolError("Invalid feature option")`.
 - Limitation: I tested only `CheckWithTemplate` live. I expect the same behavior from `CheckWithTemplateAndAdminVM` because both use the same parser.
-- Proof (bare-metal 4.3.2 dom0, main before the fix and the PR after): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/aaf9a9ed5c59e68d9af139408155b97bbd3bdddb/proofs/QubesOS__qubes-core-admin__1017/README.md
+- Proof (bare-metal 4.3.2 dom0, main before the fix and the PR after): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/94ef341adecb128d2fc673666f5fc181a1ff067f/proofs/QubesOS__qubes-core-admin__1017/README.md
 
 <details><summary>Admin API answers with main, before the fix</summary>
 

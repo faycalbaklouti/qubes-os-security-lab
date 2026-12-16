@@ -1,0 +1,2 @@
+- RESUBMIT-V3-ISSUES-qi-6-qubes-issues-11359 (2026-12-16T04:26Z, GRANT-ROUND-4): the round-3 reader's note about how the script parses the values is about PR #251's internals, not the issue: leave it out and answer it in RESPONSES.md.
+- RESUBMIT-V3-ISSUES-qi-6-qubes-issues-11371 (2026-12-16T04:26Z, GRANT-ROUND-4): keep round 1's decision: no policy consequence that no run showed. The reader's note "the practical effect beyond incorrect tags is not stated" stays a note; answer it in RESPONSES.md.

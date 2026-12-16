@@ -1,0 +1,48 @@
+From e8f26a1448eb14132c8e668d3867a74acb9b1a92 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 04:01:03 +0000
+Subject: [PATCH] prepare-chroot-base: verify the stage3 detached signature
+
+Anyone who can change the plain-HTTP download could make the build
+extract a stage3 tarball of their own as root. The stage3 check
+verified the signature of the clearsigned .DIGESTS file, but then took
+SHA512 lines from the whole file, so a hash line appended after the
+signature was trusted.
+
+Verify the tarball against the detached signature that Gentoo
+publishes next to it, as the script already does for the Portage
+snapshot.
+
+Fixes QubesOS/qubes-issues#11386
+---
+ prepare-chroot-base | 8 ++------
+ 1 file changed, 2 insertions(+), 6 deletions(-)
+
+diff --git a/prepare-chroot-base b/prepare-chroot-base
+index c724d33..672fe3f 100755
+--- a/prepare-chroot-base
++++ b/prepare-chroot-base
+@@ -44,18 +44,14 @@ if ! [ -f "${INSTALLDIR}/etc/.prepared_base" ]; then
+ 
+         # Download the stage3
+         echo "  --> Downloading Gentoo $DISTRO stage3..."
+-        wget -q -N -P "${STAGE_DIR}" "${STAGE_URL}"{,.DIGESTS}
++        wget -q -N -P "${STAGE_DIR}" "${STAGE_URL}"{,.asc}
+ 
+         echo "  --> Verifying Gentoo $DISTRO stage3..."
+         pushd "$STAGE_DIR" || exit 1
+-        if ! gpg $GPG_OPTS --verify "$STAGE_FILE.DIGESTS"; then
++        if ! gpg $GPG_OPTS --verify "$STAGE_FILE.asc" "$STAGE_FILE"; then
+             echo "    --> Wrong signature for $STAGE_FILE"
+             exit 1
+         fi
+-        if ! awk '/SHA512 HASH/{getline;print}' "$STAGE_FILE.DIGESTS" | sed '/CONTENTS/d' | sha512sum -c; then
+-            echo "    --> Wrong checksum for $STAGE_FILE"
+-            exit 1
+-        fi
+         popd
+ 
+         # Extract the stage3
+-- 
+2.43.0
+

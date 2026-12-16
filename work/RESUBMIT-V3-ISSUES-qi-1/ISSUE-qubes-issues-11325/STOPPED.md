@@ -1,10 +1,11 @@
 # QubesOS/qubes-issues#11325: no text, stopped
 
-The body must come from /srv/lanes/prose_writer.py in a clean context. Three runs on Claude Opus 5.5 (the writer gate's model; Fable 5.2 is constrained) gave no text:
+The body must come from /srv/lanes/prose_writer.py in a clean context. Four runs on Claude Opus 5.5 (the writer gate's model; Fable 5.2 is constrained) gave no text:
 
 1. 01:40 UTC: exit 3, `WRITER-FAILED ... no text` (the assistant turn ended with no text).
 2. 02:15 UTC (retry): no output until the eval cell's 30-minute limit killed it.
 3. 02:47 UTC (task reframed as a defensive bug report for the maintainers): no output in 20 minutes, killed.
+4. 02:48 UTC (prose_writer.py with the route retry): the first attempt on `anthropic/claude-opus-5-5` gave no output within its 1800 s limit; `subprocess.TimeoutExpired` is not caught in `run_writer`, so the script exited 1 at 03:18 without trying `ai-gateway-anthropic/claude-opus-5-5`.
 
 No transcript is kept by prose_writer.py, so the cause (provider decline of a Xen page-lifetime text, or a hung session) is not visible; #11351 (GUI) failed once the same way and then wrote normally. I did not write the text myself, because the standard requires the clean-context writer.
 

@@ -1,0 +1,19 @@
+Use capture size for screen grants
+
+Windows of a qube in seamless mode go blank in dom0 after the resolution
+is changed inside Windows, and the GUI daemon logs "xcb_shm_attach_fd
+failed" and BadAccess. A mode change restarts capture, which
+shares a framebuffer and a grant list sized for the new desktop. But the
+size sent with the grants comes from two globals that only the agent's
+own mode switch updates. After an in-guest change they retain the
+old size, so the agent announces that size and its grant count:
+on a shrink it reads past the new grant list, on a grow it sends too few
+grants.
+
+Set the active size at capture start and send it with that capture's
+grants and the full-screen window, since all three must describe the
+same framebuffer. SetVideoMode no longer sets the active size, but still
+saves the mode to the registry for the next start. In seamless mode the
+agent now sees an in-guest change and asks for the host size again, as
+it did for its own changes. Replace the local page-count macros with
+NUM_PAGES from qubes-gui-protocol.h.

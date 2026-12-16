@@ -1,0 +1,56 @@
+From 714f8ec8387bfdac9841c13996f960ca8f1db35d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 16:17:16 +0000
+Subject: [PATCH] Emergency restore v4: extract only verified parts
+
+Steps 6 and 8 extract the data of a backup part before scrypt has
+verified it. scrypt checks a part only after writing out all of its
+data, and both steps pipe that output into gzip and tar. So whoever
+can modify the backup file can get changed data into qubes.xml or
+private.img. When the modified part is the last one, the pipeline can
+still exit with status 0.
+
+Decrypt each part to a temporary file and pass it to gzip and tar only
+if scrypt succeeds, as qvm-backup-restore does. mktemp creates the
+file, so nothing extracted from the backup can already exist under its
+name. ef940956 introduced the pipe to avoid storing all decrypted
+parts as files. Step 8 now stores one of them at a time.
+---
+ user/how-to-guides/backup-emergency-restore-v4.rst | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/user/how-to-guides/backup-emergency-restore-v4.rst b/user/how-to-guides/backup-emergency-restore-v4.rst
+index f8f1763..7df7681 100644
+--- a/user/how-to-guides/backup-emergency-restore-v4.rst
++++ b/user/how-to-guides/backup-emergency-restore-v4.rst
+@@ -141,9 +141,11 @@ Emergency recovery instructions
+ 
+    .. code:: console
+ 
++         [user@restore ~]$ tmp=$(mktemp)
+          [user@restore ~]$ echo "$backup_id!qubes.xml.000!$backup_pass" |\
+-             scrypt dec -P qubes.xml.000.enc | gzip -d | tar -xv
++             scrypt dec -P qubes.xml.000.enc "$tmp" && gzip -d < "$tmp" | tar -xv
+          qubes.xml
++         [user@restore ~]$ rm "$tmp"
+ 
+ 
+ 
+@@ -192,11 +194,13 @@ Emergency recovery instructions
+ 
+    .. code:: console
+ 
++         [user@restore ~]$ tmp=$(mktemp)
+          [user@restore ~]$ find vm123/ -name 'private.img.*.enc' | sort -V | while read f_enc; do \
+              f_dec=${f_enc%.enc}; \
+-             echo "$backup_id!$f_dec!$backup_pass" | scrypt dec -P $f_enc || break; \
++             echo "$backup_id!$f_dec!$backup_pass" | scrypt dec -P $f_enc "$tmp" && cat "$tmp" || break; \
+              done | gzip -d | tar -xv
+          vm123/private.img
++         [user@restore ~]$ rm "$tmp"
+ 
+ 
+    If this pipeline fails, it is likely that the backup is corrupted or has been tampered with.
+-- 
+2.43.0
+

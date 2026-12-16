@@ -35,3 +35,5 @@ Revise proofs/QubesOS__qubes-issues__11354/README.md, published from proof-for-p
 
 ## Choice
 Title B, body D and the revised proof page, unless the plan round decides otherwise. Next: a prose round on the exact title and body.
+
+After the plan rounds (round 3, GPT 6.3 Astra, choice B symptom-first, E with one scope sentence, and the revised proof page): title "The Xen toolstack hangs when domain IDs run out on R4.3 [bug:low]", and the body follows its blocking points: no unshown "stop" claim, a build step checked by compiling, and a proof page that matches its trace. Candidate: body.r4-candidate.md and title.r4-candidate.txt. Round 3 was the last round allowed, so the item is held for the orchestrator: a prose round 4 needs GRANT-ROUND-4.

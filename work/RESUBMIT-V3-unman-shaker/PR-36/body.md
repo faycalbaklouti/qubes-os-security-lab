@@ -8,7 +8,7 @@ Reapply `git.install` after upgrading sys-git because `git.spec` applies it only
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested on Qubes OS 4.3.2 with sys-git and a client on debian-13-xfce, using `git.install` and `git.install_client`. On `main` and with the revert, the client read `key.txt` from `secret` and replaced its history with a force-push. With this commit both were refused, and with the default `ask` rule on bare metal, allowing the `qubes.Git+public` prompt no longer served `secret`. Clone, commit, push and pull of `public` still work, as does the README's any-repository rule. I didn't test `git.create` or the package's `%post`. Proof: PROOF_URL
+I tested on Qubes OS 4.3.2 with sys-git and a client on debian-13-xfce, using `git.install` and `git.install_client`. On `main` and with the revert, the client read `key.txt` from `secret` and replaced its history with a force-push. With this commit both were refused, and with the default `ask` rule on bare metal, allowing the `qubes.Git+public` prompt no longer served `secret`. Clone, commit, push and pull of `public` still work, as does the README's any-repository rule. I didn't test `git.create` or the package's `%post`. Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/868a61c2c078482f899c5e6df427bedfebdbd78e/proofs/unman__shaker__git-repo-argument-debian/README.md
 
 </details>
 

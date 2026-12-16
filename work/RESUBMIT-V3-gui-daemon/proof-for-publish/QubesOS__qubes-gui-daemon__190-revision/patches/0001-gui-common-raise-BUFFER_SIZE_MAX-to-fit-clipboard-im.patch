@@ -1,0 +1,45 @@
+From a1ecf0e930d0ae06eee8105b68b2ac81d3feb522 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 00:55:38 +0000
+Subject: [PATCH] gui-common: raise BUFFER_SIZE_MAX to fit clipboard images
+
+Pasting an image larger than about 10 MB into a qube makes its
+qubes-guid exit, and all windows of that qube disappear. write_data()
+queues the whole image at once, and the send buffer refuses more than
+10000000 bytes (BUFFER_SIZE_MAX). Clipboard images are raw RGBA, so a
+2560x1440 screenshot already takes about 15 MB. The image size limit
+allows 32 MiB by default and 64 MiB at most
+(MAX_CLIPBOARD_IMAGE_BUFFER_SIZE).
+
+Add the largest image size to the old limit, so that the largest image
+fits next to as much other queued data as before. This raises the send
+buffer limit for all traffic from 10 MB to about 77 MB, also when the
+qube stops reading.
+---
+ gui-common/double-buffer.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/gui-common/double-buffer.c b/gui-common/double-buffer.c
+index c635096..b1a4920 100644
+--- a/gui-common/double-buffer.c
++++ b/gui-common/double-buffer.c
+@@ -24,6 +24,7 @@
+ #include <stdlib.h>
+ #include <stdio.h>
+ 
++#include <qubes-gui-protocol.h>
+ #include <double-buffer.h>
+ 
+ static char *buffer;
+@@ -31,7 +32,7 @@ static int buffer_size;
+ static int data_offset;
+ static int data_count;
+ #define BUFFER_SIZE_MIN 8192
+-#define BUFFER_SIZE_MAX 10000000
++#define BUFFER_SIZE_MAX (MAX_CLIPBOARD_IMAGE_BUFFER_SIZE + 10000000)
+ void double_buffer_init(void)
+ {
+     buffer = malloc(BUFFER_SIZE_MIN);
+-- 
+2.43.0
+

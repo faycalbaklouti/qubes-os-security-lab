@@ -48,7 +48,7 @@ Left out of the rewrite, with the reason:
 - The separate `HEAD == refs/tags/<tag>^{commit}` comparison: taking the candidates from `git tag --points-at=HEAD` binds the tag to the checked-out commit in the same loop (round 1, point B2), so no second comparison is needed.
 - `local` variables, `--batch --quiet`, an empty-argument `die`, new `die` messages: style changes beyond the bug. The file uses global variables and one `die` message today.
 
-Size: e122cb9 changes 113 lines in 2 files (`git diff --shortstat b166e17 e122cb9`: 2 files changed, 81 insertions(+), 32 deletions(-)). The rewrite is expected at about 10 lines in 1 file; the exact numbers go in SUMMARY.md.
+Size (`git diff --shortstat` against `b166e17`): e122cb9 gives 2 files changed, 81 insertions(+), 32 deletions(-); the rewrite `10ff3f4` gives 1 file changed, 8 insertions(+), 2 deletions(-).
 
 ## Tests
 

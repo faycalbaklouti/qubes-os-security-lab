@@ -30,7 +30,7 @@ qubes-guid logs `ErrorHandler: BadValue` for `X_GetProperty` and exits with stat
 - `update_work_area()` already handles short work areas. It logs "Invalid _NET_WORKAREA property (window manager bug?)" and keeps the old values, but this case never reaches that path: https://github.com/QubesOS/qubes-gui-daemon/blob/0542143e1bafbab52230feb8bed8433d86672ff2/gui-daemon/xside.c#L526-L536
 - Fix: QubesOS/qubes-gui-daemon#196 (open). It reads from the start of the property so short work areas reach that error path. In the same run, the PR build logged that message and kept the window.
 - I set the properties directly with xprop. I know of no window manager that produces this state.
-- Proof (dom0 display of Qubes OS 4.3.2 on hardware, xfwm4 4.18, with full-screen captures before and after): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/aaf9a9ed5c59e68d9af139408155b97bbd3bdddb/proofs/QubesOS__qubes-issues__11356/README.md
+- Proof (dom0 display of Qubes OS 4.3.2 on hardware, xfwm4 4.18, with full-screen captures before and after): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/82f6ee277632b27f03536f6677635cba2e29a678/proofs/QubesOS__qubes-issues__11356/README.md
 
 <details><summary>qubes-guid 4.3.20 stderr after steps 3 and 4</summary>
 

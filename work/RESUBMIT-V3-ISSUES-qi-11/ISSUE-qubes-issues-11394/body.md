@@ -27,7 +27,7 @@ The conversion fails with `invalid literal for int()`, exits 1 and writes no tru
 
 The server in the disposable reads every `pdfinfo` line containing `Pages:` as a page count, including the title: https://github.com/QubesOS/qubes-app-linux-pdf-converter/blob/7ea66b6b668d1005ca8bac66e4110803795a97ef/qubespdfconverter/server.py#L146 (main has the same code).
 
-Matching only the line that starts with `Pages:` fixes it. With the one-line fix built as an RPM on Qubes OS 4.3.2, the same PDF converts to a one-page trusted PDF. A plain PDF, a three-page PDF and a password-protected PDF with `--password` still convert. I tested only the title field and no workaround. Patch, unit test and full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/be0f65d1017cbe70dd27891d4e2fac7c36bfb9d2/proofs/QubesOS__qubes-app-linux-pdf-converter__pages-metadata/README.md
+Matching only the line that starts with `Pages:` fixes it. With the one-line fix built as an RPM on Qubes OS 4.3.2, the same PDF converts to a one-page trusted PDF. A plain PDF, a three-page PDF and a password-protected PDF with `--password` still convert. I tested only the title field and no workaround. Patch, unit test and full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/81548b6a1aa29eb1bdefc6b10b36b5514f85e261/proofs/QubesOS__qubes-app-linux-pdf-converter__pages-metadata/README.md
 
 <details><summary>Output before and after the change</summary>
 

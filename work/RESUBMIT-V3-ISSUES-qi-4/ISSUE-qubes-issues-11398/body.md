@@ -41,8 +41,8 @@ $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc
 - Cause: `--trusted-key` is allowed for sops via `qubes-gpg-client-wrapper` (d1b3dff, #5595). Each such run leaves the recipients ultimately trusted in the backend.
 - Persistence: the trust survives `gpg --update-trustdb` and `gpg --check-trustdb` in the backend. `gpg --export-ownertrust` omits the key.
 - Workaround: in the backend, reset that key's ownertrust, for example with `echo <fpr>:2: | gpg --import-ownertrust`.
-- Patch: [0001-Disallow-trusted-key.patch](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4d2d04ed392a8d3df8d9d85b4969076a5cfca147/proofs/QubesOS__qubes-app-linux-split-gpg__trusted-key/patch/0001-Disallow-trusted-key.patch). It blocks `--trusted-key` and switches the wrapper to `--always-trust`. The patched backend rejects the request (`Forbidden option: --trusted-key`) even from an unpatched client. sops 3.13.3 still encrypts and decrypts through the wrapper, and no trust is left behind.
-- Logs, scripts and the same run on main: [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4d2d04ed392a8d3df8d9d85b4969076a5cfca147/proofs/QubesOS__qubes-app-linux-split-gpg__trusted-key/README.md)
+- Patch: [0001-Disallow-trusted-key.patch](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4c0ba0bce3d57926929375fe2ed5ae2d12b3c315/proofs/QubesOS__qubes-app-linux-split-gpg__trusted-key/patch/0001-Disallow-trusted-key.patch). It blocks `--trusted-key` and switches the wrapper to `--always-trust`. The patched backend rejects the request (`Forbidden option: --trusted-key`) even from an unpatched client. sops 3.13.3 still encrypts and decrypts through the wrapper, and no trust is left behind.
+- Logs, scripts and the same run on main: [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4c0ba0bce3d57926929375fe2ed5ae2d12b3c315/proofs/QubesOS__qubes-app-linux-split-gpg__trusted-key/README.md)
 
 Would you accept this approach as a PR?
 

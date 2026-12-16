@@ -8,7 +8,7 @@ Please check that only `qubesdb_write()` and `qubesdb_remove()` add or free entr
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I ran this on bare-metal Qubes OS 4.3.2 with Fedora 44 qubes. One qube ran `main`, the other this branch, each with the matching daemon in dom0. As root in each qube, I wrote 40,000 entries of 3,000 bytes. With `main`, dom0's daemon grew from 2,196 to 124,072 KiB RSS and kept all 40,000 entries. With this branch, it stopped at 5,418 entries and 18,716 KiB. Both builds behaved alike before and after the flood: start, a dom0 write reaching the qube, `qubesdb-rm`, watches, `systemctl restart qubes-db` in the qube, and shutdown. I neither built the Windows target nor demonstrated a dom0 out-of-memory failure. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5238280092d1f9cd487da684f32199292045e990/proofs/QubesOS__qubes-core-qubesdb__88-rev2/README.md
+I ran this on bare-metal Qubes OS 4.3.2 with Fedora 44 qubes. One qube ran `main`, the other this branch, each with the matching daemon in dom0. As root in each qube, I wrote 40,000 entries of 3,000 bytes. With `main`, dom0's daemon grew from 2,196 to 124,072 KiB RSS and kept all 40,000 entries. With this branch, it stopped at 5,418 entries and 18,716 KiB. Both builds behaved alike before and after the flood: start, a dom0 write reaching the qube, `qubesdb-rm`, watches, `systemctl restart qubes-db` in the qube, and shutdown. I neither built the Windows target nor demonstrated a dom0 out-of-memory failure. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/13126cebda215952d9f80cde9cb8b9cdf37c2e55/proofs/QubesOS__qubes-core-qubesdb__88-rev2/README.md
 
 </details>
 

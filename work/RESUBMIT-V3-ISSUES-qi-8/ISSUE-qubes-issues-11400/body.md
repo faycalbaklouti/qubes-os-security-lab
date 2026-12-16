@@ -33,7 +33,7 @@ qubesd [rejects an empty payload](https://github.com/QubesOS/qubes-core-admin/bl
 
 After clone and restore, I checked only the rule lists. Without a net qube, I couldn't test traffic.
 
-Full output and the before/after table are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/19e5bebabf5ae3c9e7f31ae73afb4b4c6f660f6d/proofs/QubesOS__qubes-core-admin__empty-payload-set/README.md). Below, qube names and paths are shortened and tracebacks cut; I read the restored qube's rules after dom0 returned to 4.3.53 (`restore-check.txt`).
+Full output and the before/after table are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/41ee18b120dedbb91467188101b4c73139be144e/proofs/QubesOS__qubes-core-admin__empty-payload-set/README.md). Below, qube names and paths are shortened and tracebacks cut; I read the restored qube's rules after dom0 returned to 4.3.53 (`restore-check.txt`).
 
 <details><summary>Clone and restore of a qube with an empty rule list, main d6f47cb4</summary>
 

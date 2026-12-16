@@ -4,7 +4,7 @@ R4.3 (qubes-core-dom0 4.3.53-1 from current, 4.3.55-1 from current-testing)
 
 ### Brief summary
 
-Software in a compromised disposable can bypass the firewall rules the user set on its disposable template. The firewall qube enforces those rules, but the disposable keeps its copy only in memory. After qubesd restarts, the disposable falls back to the default accept rule without warning. qubesd restarts on every reboot and every qubes-core-dom0 update. Restoring a backup of a named disposable also loses the rules. I tested this on Qubes OS 4.3.2 with the signed 4.3.55-1: a named disposable whose template had a single drop rule listed accept after a qubesd restart. All 3 pings reached the upstream qube.
+Software in a compromised named disposable can bypass the firewall rules set on its template. The firewall qube enforces those rules, but the named disposable keeps its copy only in memory. When qubesd restarts, including on every reboot and qubes-core-dom0 update, the disposable silently falls back to the default accept rule. Restoring a backup of a named disposable also loses the rules. I tested this on Qubes OS 4.3.2 with the signed 4.3.55-1. With a single drop rule on the template, all 3 pings reached the upstream qube after the restart.
 
 ### Steps to reproduce
 
@@ -27,7 +27,7 @@ After the restart, work-disp still lists the drop rule from work-dvm.
 
 ### Actual behavior
 
-After the restart, work-disp lists the default accept rule, and once it starts the firewall qube enforces accept.
+After the restart, work-disp lists the default accept rule. The firewall qube enforces it when work-disp starts.
 
 ### Additional information
 
@@ -35,9 +35,9 @@ The disposable copies the template's rules but never saves them to firewall.xml:
 
 QubesOS/qubes-core-admin#1000 fixes this by saving the copied rules when the disposable is created.
 
-Workaround: set the rules on the disposable itself with `qvm-firewall`, which saves firewall.xml. Disposables created before the fix remain affected. Set their rules again.
+Workaround: set the rules on the disposable itself with `qvm-firewall`, which saves firewall.xml. Reapply the rules to disposables created before the fix, which remain affected.
 
-I tested only on nested Qubes OS 4.3.2, not on real hardware or other releases. I did not test traffic from a disposable that kept running across the restart. Live runs and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a18ea57333890d8027991ad04661aba2d8d53831/proofs/QubesOS__qubes-core-admin__1000-r2/README.md
+I tested only on nested Qubes OS 4.3.2, not on real hardware. I did not test traffic from a disposable that kept running across the restart. Live runs and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a18ea57333890d8027991ad04661aba2d8d53831/proofs/QubesOS__qubes-core-admin__1000-r2/README.md
 
 <details><summary>Signed 4.3.55-1 vs. the fix commit</summary>
 

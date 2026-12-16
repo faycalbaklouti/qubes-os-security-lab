@@ -4,11 +4,11 @@ R4.3 (qubes-core-agent-networking-4.3.48-1.fc44 in sys-firewall)
 
 ### Brief summary
 
-The Qubes firewall of a net qube lets new, unsolicited packets from its uplink out of any interface that doesn't lead to a downstream qube. Examples include a VPN tunnel, a container bridge or a second network card. Downstream interfaces (vif*) are filtered.
+The Qubes firewall lets a net qube forward new, unsolicited uplink packets through any non-vif interface, including a VPN tunnel. Downstream interfaces (vif*) are filtered.
 
 ### Steps to reproduce
 
-Run these in dom0, with sys-net as the net qube of sys-firewall. 
+Run in dom0 with sys-net as sys-firewall's net qube. 
 
 1. ```
    qvm-run -p -u root sys-firewall 'ip link add wg_test0 type dummy && ip addr add 10.200.0.1/24 dev wg_test0 && ip link set wg_test0 up && ip neigh replace 10.200.0.2 lladdr 02:00:00:00:00:02 dev wg_test0 nud permanent'
@@ -30,25 +30,25 @@ Run these in dom0, with sys-net as the net qube of sys-firewall.
 
 ### Expected behavior
 
-sys-firewall drops the pings, and the counter stays at 0 packets.
+sys-firewall drops the pings. The counter stays at 0.
 
 ### Actual behavior
 
-The counter on wg_test0 recorded all 3 packets:
+The wg_test0 counter recorded all 3 packets:
 ```
 		oifname "wg_test0" ip saddr 10.200.0.1 ip daddr 10.200.0.2 counter packets 3 bytes 252
 ```
 
 ### Additional information
 
-- Cause: the `qubes-firewall` table drops forwarded packets by default, but it exempts packets that don't arrive on a vif interface. The `qubes` table accepts them by default, so nothing stops these packets. Code: https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/qubesagent/firewall.py#L658-L664
+- Cause: `qubes-firewall` drops forwarded packets by default but exempts those arriving on non-vif interfaces. `qubes` accepts them by default. Code: https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/qubesagent/firewall.py#L658-L664
 - A fix must keep container bridges and NetworkManager shared hotspots working (see #3644 and #8222).
-- Fix: QubesOS/qubes-core-agent-linux#705 (open).
-- Proof (a run of these steps on stock packages, 14 Dec 2026): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2bf6355e689efe19b9218464c5a6989d1f0a7025/proofs/QubesOS__qubes-issues__11320__stock-4.3.48/README.md
+- Fix: QubesOS/qubes-core-agent-linux#705 (open) makes the `qubes` table drop unsolicited forwarding from uplinks by default.
+- Proof (stock packages, 14 Dec 2026): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c100ab1e7dc8ea4840ef75446a3cde03839721e9/proofs/QubesOS__qubes-issues__11320__stock-4.3.48/README.md
 
 <details><summary>Decisive lines from the run</summary>
 
-Nothing behind the dummy interface replies, so check the counter. Masquerading sets the source on wg_test0 to sys-firewall’s address, 10.200.0.1.
+Use the counter because the dummy interface has no responder. Masquerading sets the source on wg_test0 to sys-firewall’s address, 10.200.0.1.
 
 ```
 $ qvm-run -p sys-firewall 'rpm -q qubes-core-agent-networking'

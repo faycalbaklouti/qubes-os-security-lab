@@ -1,0 +1,44 @@
+# RESUBMIT-V3-ISSUES-qi-10
+
+Rework of our open issues QubesOS/qubes-issues#11377, #11380, #11381, #11384 and #11388 to the 15/16 Dec standard, as their author. skills loaded: qubes-description-quality, clear-human-communication, qubes-submission-council (writer card /srv/lanes/WRITER-CARD.md) 2026-12-16 03:50 UTC; no context compaction happened in this lane.
+
+| issue | written or skipped and why | council result | queue item |
+|---|---|---|---|
+| [#11377](https://github.com/QubesOS/qubes-issues/issues/11377) | written; new title "A qube loses qrexec after a call with a long service argument [bug:low]"; points to qubes-core-qrexec#261; carries PROOF_URL for proof-for-publish/QubesOS__qubes-issues__11377-steps/ | round 1 plan blocking (answered), round 2 body clean, title reader rejected (D3.3), round 3 clean | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-10-qubes-issues-11377.json |
+| [#11380](https://github.com/QubesOS/qubes-issues/issues/11380) | written; new title "Qubes Video Companion streams video for an unsupported webcam port [bug:low]"; points to qubes-video-companion#48 | same pattern; round 3 clean | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-10-qubes-issues-11380.json |
+| [#11381](https://github.com/QubesOS/qubes-issues/issues/11381) | written; new title "qvm-device webcam list fails on a malformed entry [bug:low]"; points to qubes-video-companion#49 | same pattern; round 3 clean (critic Gemini 4 Neon, council fallback) | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-10-qubes-issues-11381.json |
+| [#11384](https://github.com/QubesOS/qubes-issues/issues/11384) | written; new title "Devices widget shows an empty row for device names with & [bug:low]"; one checked full-screen screenshot; points to qubes-desktop-linux-manager#366 | same pattern; round 3 clean | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-10-qubes-issues-11384.json |
+| [#11388](https://github.com/QubesOS/qubes-issues/issues/11388) | written; new title "Copying from a Wayland qube can corrupt the text or close its windows [bug:low]"; points to qubes-gui-agent-wayland#1 | same pattern; round 3 clean | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-10-qubes-issues-11388.json |
+
+Council records: /srv/qubes-lab/runs/completion-20261212/COUNCIL/RESUBMIT-V3-ISSUES-qi-10-qubes-issues-<N>/round-{1,2,3}/ (SUMMARY.md and RESPONSES.md each). In round 2 the title readers blocked on "what does the change do / who is affected", which an issue title must not state (D3.3, "Never the fix"); the point is rejected with that reason in each round-2 RESPONSES.md, and round 3 judged the final body alone. Every restoration after a cut is quoted in that round's RESPONSES.md.
+
+## Proof to publish
+
+- /srv/qubes-lab/runs/completion-20261212/RESUBMIT-V3-ISSUES-qi-10/proof-for-publish/QubesOS__qubes-issues__11377-steps/ (steps of #11377 run as written on 14 Dec on a Qubes OS 4.3.2 test system; copied from the held RESUBMIT-ISSUES-qi-4 proof folder, old "Models used" line removed). Every file passed `git check-ignore`. Its README permalink replaces PROOF_URL in #11377's body.
+- The other four bodies link proof pages already published in the tracker.
+
+## Style checker (no FAIL anywhere)
+
+- #11377: 0 warnings.
+- #11380: WARN lead (names `dev-video0`): the port is what the user types in the call, so it stays. WARN W11 in step 1: the qube name, package and device path are what the reader has to create and type.
+- #11381: WARN lead (names `qvm-device webcam list`): it is the command the user runs and the symptom itself.
+- #11384: WARN lead (names `&`): the character is the trigger, not code.
+- #11388: WARN W12 twice ("the app's window ... the app's text"): the round-3 cut chose this wording, the possessives are on a plain noun, and no program or file name takes one.
+
+## Checks done
+
+- No duplicates: these are edits of our own open issues. The only other issue-edit items for them, RESUBMIT-ISSUES-qi-4-qubes-issues-11377 and -11380, are held and never posted (orchestrator, 16 Dec 00:01 UTC); these items supersede them. RESUBMIT-CODE-desktop-linux-manager-366 is the PR revision, not an issue edit.
+- None of the five issues has a comment (snapshot 2026-12-16T03:03Z): no quoted sentence, no dispute. No mentions added.
+- Kinds: all stay [bug:low]; no SEC-KIND-XFAM verdict exists for them, and the shown effects are DoS or same-qube effects (reasons in each item's notes). No tag change proposed.
+- Fresh live runs were not possible today (aws3 and aws4 lab dom0s unreachable; e2e1 labs about 145 MB free and locked), so the bodies use the published runs of 12, 14 and 15 Dec; every number in each body is on the page it links, and qube names in quoted lines are replaced by roles or `<qube>`.
+- Two of my own fact-sheet claims were corrected before the council saw the text: "for any device name with & or <" (#11384, a lone "<" was not tested) and "no R4.3 package ships the Wayland compositor" (#11388, only some repositories checked).
+
+## Models (this lane)
+
+| step | model |
+|---|---|
+| fact sheets, plans, checks, restorations, queue items | Claude Opus 5.5 (this session; 85 assistant messages, all anthropic/claude-opus-5-5) |
+| issue texts | Claude Opus 5.5 via prose_writer.py (WRITER-OUT model=claude-opus-5-5, five runs) |
+| plan critiques (round 1) | GPT 6.3 Astra |
+| cut and reader rounds | GPT 6.3 Astra (rounds 2 and 3); Gemini 4 Neon through ai-gateway for #11381 round 3 (council.py fallback) |
+| earlier steps | from RESUBMIT-ATTRIB/attribution.json, in each item's models field |

@@ -1,0 +1,15 @@
+# Responses, council RESUBMIT-V3-core-admin-client-PR-546 round 2 (patch, series 01acc65..0757ba1)
+
+Author: Claude Opus 5.5. Critics: GPT 6.3 Astra failed (empty answer after 10 s, not counted). Gemini 4 Neon (ai-gateway/gemini/gemini-4-neon) answered: 3 blocking and 3 non-blocking points. The revised series is 9a2fd02 (fix) and aadbe6a (test). `git diff --shortstat` against main e0746d6: 46 insertions before this round, 52 after. The 6 added lines are the regular-file case that blocking point 1 asks for (test code only; the fix commit's code is byte-identical, `git diff r546-v1 HEAD -- qubesadmin/tools/qvm_template.py` is empty).
+
+## Blocking
+
+1. No unit test puts a regular file in the extracted tree, so dropping the `S_ISREG` clause would keep CI green while breaking every install. Accepted (C4.5), fixed in the test commit. `test_012_extract_rpm_symlink` became `test_012_extract_rpm_file_types` with three cases: a regular `root.img.part.00` in a 0o755 directory (accepted, and `truncate` runs), a symlink in 0o755, and a symlink in 0o300 (both refused, nothing runs after `tar`). `test_010` is untouched. Unit arms in the CI image (logs/unit-arms-gitlab-runner.log, logs/unit-arms-root.log): the test fails on main and with the fix reverted (both symlink cases); it fails with `S_ISDIR(mode) or S_ISREG(mode)` changed to `S_ISDIR(mode)` (the regular-file case, `False != True`); it passes on the branch. On the PR head's code it fails the 0o300 case as `gitlab-runner` and passes as root.
+2. Commit 1, second sentence: three propositions, five identifiers, a long subject. Accepted and rewritten. The body now has short sentences with at most two identifiers each, and the unlistable-directory reason is its own sentence. `style-check --kind commit-msg`: 0 failures, 0 warnings (it had 1 S6 warning before).
+3. Commit 2 body: three identifiers in one sentence, and the second condition is loosely attached. Accepted. New subject `tests: check which files qvm-template accepts in a package`. Its body has three short checks (a symlink refused before `truncate`, the same in a directory that can't be listed, a regular file still accepted). `style-check`: 0 failures, 0 warnings.
+
+## Non-blocking
+
+4. Assert the refusal messages on stderr. Rejected: the messages are prose for the user, and this workspace's test rule is to test machine-consumed values, never wording (C4.5: no asserts that restate the code). The behaviour is asserted instead: the return value and that `truncate` never runs on a link. The root/non-root difference is covered by running the arms both ways (above), not by branching on `os.geteuid()` inside the test.
+5. Commit 1, paragraph 2: one mood per sentence, and the 33-word sentence split. Accepted, part of the rewrite in point 2.
+6. The subject omits directories. Kept as is. "accept only regular files" is the rule as a maintainer reads it (directories hold the files), it keeps the wording the PR has had since 12 Dec, and the body names directories. The critic marked this point optional.

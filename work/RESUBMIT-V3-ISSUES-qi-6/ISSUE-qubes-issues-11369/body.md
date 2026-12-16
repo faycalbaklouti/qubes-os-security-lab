@@ -10,7 +10,7 @@ Unless noted, tests ran on one bare-metal Intel Xeon E-2386G with `smt=off`, Qub
 3. Speculation on locks (XSA-453): Xen builds in lock hardening but defaults it off. `spec-ctrl=lock-harden` enables it. My cost test was inconclusive.
 4. CPU clock (HWP): two cooperating qubes on different cores passed data through clock changes at 5 bit/s. They got 63 or 64 of 64 bits in 18 runs with the default HWP request. Neither `cpufreq=hwp:hdc=no` nor the HWP `performance` preset closed the channel. With a fixed `xenpm set-cpufreq-cppc desired:35`, neither receiver decoded the payload. I tested one level and didn't measure power use.
 
-The measurements are in [this comment](https://github.com/QubesOS/qubes-issues/issues/11369#issuecomment-7690500383). The [re-check record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/16daf53b4c9db97dfa199ef2c0cb858d319ee1fb/proofs/QubesOS__qubes-issues__11369-recheck/README.md) has every log, the probe sources and the commands. It supersedes the original figures for the HWP `performance` preset and lock hardening.
+The measurements are in [this comment](https://github.com/QubesOS/qubes-issues/issues/11369#issuecomment-7690500383). The [re-check record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fef3fa60984942e3e2e2c991d43e81e361beda/proofs/QubesOS__qubes-issues__11369-recheck/README.md) has every log, the probe sources and the commands. It supersedes the original figures for the HWP `performance` preset and lock hardening.
 
 <details><summary>Decisive lines from the re-check</summary>
 
