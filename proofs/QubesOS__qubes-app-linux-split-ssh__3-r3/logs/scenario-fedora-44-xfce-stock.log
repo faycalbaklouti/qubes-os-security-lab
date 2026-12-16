@@ -1,0 +1,225 @@
+## scenario: template fedora-44-xfce, build in the template: stock qubes-split-ssh-1.1.0-1.fc44.noarch.rpm 2026-12-16T10:04:16Z  dom0: Qubes release 4.3.2 (R4.3), qubes-core-dom0-4.3.53-1.fc41.noarch, Xen 4.19.6, dom0 KSM run=0, boot_id 74fcff74-1fce-493a-b555-1a9074ccaa7b
+$ cat /etc/qubes/policy.d/30-split-ssh-proof.policy
+qubes.SshAgent +work ssh-client ssh-vault allow
+
+### S1. vault: five keys and the boot hook of the split_ssh Ansible role
+  total 56
+  -rw-r--r--. 1 user user   3 Dec 16 10:07 confirm-options
+  -rw-------. 1 user user 411 Dec 16 10:07 id_confirm
+  -rw-r--r--. 1 user user  98 Dec 16 10:07 id_confirm.pub
+  -rw-r--r--. 1 user user   3 Dec 16 10:07 id_confirm.ssh-add-option
+  -rw-------. 1 user user 399 Dec 16 10:07 id_dest
+  -rw-r--r--. 1 user user  93 Dec 16 10:07 id_dest.pub
+  -rw-r--r--. 1 user user  14 Dec 16 10:07 id_dest.ssh-add-option
+  -rw-------. 1 user user 399 Dec 16 10:07 id_life
+  -rw-r--r--. 1 user user  94 Dec 16 10:07 id_life.pub
+  -rw-r--r--. 1 user user   6 Dec 16 10:07 id_life.ssh-add-option
+  -rw-------. 1 user user 411 Dec 16 10:07 id_link
+  -rw-r--r--. 1 user user  96 Dec 16 10:07 id_link.pub
+  lrwxrwxrwx. 1 user user  15 Dec 16 10:07 id_link.ssh-add-option -> confirm-options
+  -rw-------. 1 user user 399 Dec 16 10:07 id_plain
+  -rw-r--r--. 1 user user  92 Dec 16 10:07 id_plain.pub
+id_confirm.ssh-add-option: -c
+id_life.ssh-add-option: -t 60
+id_dest.ssh-add-option: -h github.com
+id_link.ssh-add-option: -c
+#!/bin/sh
+systemctl --no-block restart split-ssh-agent@work.service
+active
+
+### S2. the vault boots, the boot hook restarts split-ssh-agent@work.service, the service loads the keys
+service timeline (each ssh-add runs in its own runuser session):
+Dec 16 10:16:50.310835 ssh-vault systemd[1]: Started split-ssh-agent@work.service - split-SSH agent for work.
+Dec 16 10:18:32.725109 ssh-vault runuser[635]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
+client: forwarder active, now 10:24:05
+$ ssh-add -l
+key 'confirm-each-use': not offered by the agent
+key 'lifetime-60s': not offered by the agent
+key 'only-github': not offered by the agent
+key 'linked-options': not offered by the agent
+key 'no-options': not offered by the agent
+
+### S3. 130 s after the service started (the -t 60 key should be gone)
+vault: qubes-split-ssh-1.1.0-1.fc44.noarch, agent service active, active for 628 s, restarts 0, now 10:27:19
+$ split-ssh list work
+The agent has no identities.
+SELinux Enforcing; start-agent AVC denials this boot: 0
+client: forwarder active, now 10:28:58
+$ ssh-add -l
+key 'confirm-each-use': not offered by the agent
+key 'lifetime-60s': not offered by the agent
+key 'only-github': not offered by the agent
+key 'linked-options': not offered by the agent
+key 'no-options': not offered by the agent
+
+### E1. split-ssh reload work with an option file the vault user can't read (mode 000)
+----------. 1 user user 3 Dec 16 10:07 id_confirm.ssh-add-option
+$ split-ssh reload work
+Identity added: /home/user/.ssh/identities.d/work/id_confirm (confirm-each-use)
+Identity added: /home/user/.ssh/identities.d/work/id_dest (only-github)
+Identity added: /home/user/.ssh/identities.d/work/id_life (lifetime-60s)
+Lifetime set to 00:01:00
+Identity added: /home/user/.ssh/identities.d/work/id_link (linked-options)
+The user must confirm each use of the key
+Identity added: /home/user/.ssh/identities.d/work/id_plain (no-options)
+(exit 0)
+$ split-ssh list work
+256 SHA256:7ep16H/RzWv2HZEhajPueaRAN4tUWrPXVe4l11EwJMk confirm-each-use (ED25519)
+256 SHA256:tN3oRndKON/fa9V3NDgQBqiOT8/ifIQav9lqS/5jCM8 only-github (ED25519)
+256 SHA256:ANuarsbKoDYqtyXoCTPIRL+GnkvMK8MtlzqasJ/gapw lifetime-60s (ED25519)
+256 SHA256:iIhVowI98bPPJxa8Ssrh6fQeSA8MMMn4wiRWrQ1FpW8 linked-options (ED25519)
+256 SHA256:1ZM61kKULWiRojPjCIEq5MD39coR3qFjwSsf3yMZ1sY no-options (ED25519)
+(exit 0)
+client: forwarder active, now 10:30:54
+$ ssh-add -l
+256 SHA256:7ep16H/RzWv2HZEhajPueaRAN4tUWrPXVe4l11EwJMk confirm-each-use (ED25519)
+256 SHA256:tN3oRndKON/fa9V3NDgQBqiOT8/ifIQav9lqS/5jCM8 only-github (ED25519)
+256 SHA256:ANuarsbKoDYqtyXoCTPIRL+GnkvMK8MtlzqasJ/gapw lifetime-60s (ED25519)
+256 SHA256:iIhVowI98bPPJxa8Ssrh6fQeSA8MMMn4wiRWrQ1FpW8 linked-options (ED25519)
+256 SHA256:1ZM61kKULWiRojPjCIEq5MD39coR3qFjwSsf3yMZ1sY no-options (ED25519)
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'confirm-each-use'
+Signing file m
+Write signature to m.sig
+  => SIGNED for the client
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'lifetime-60s'
+Signing file m
+Write signature to m.sig
+  => SIGNED for the client
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'only-github'
+Signing file m
+Couldn't sign message (signer): agent refused operation
+Signing m failed: agent refused operation
+  => refused
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'linked-options'
+Signing file m
+Couldn't sign message (signer): agent refused operation
+Signing m failed: agent refused operation
+  => refused
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'no-options'
+Signing file m
+Write signature to m.sig
+  => SIGNED for the client
+
+### E1b. the option file readable again; split-ssh add work (no arguments) scans the directory
+-rw-------. 1 user user 3 Dec 16 10:07 id_confirm.ssh-add-option
+$ split-ssh add work
+Identity added: /home/user/.ssh/identities.d/work/id_confirm (confirm-each-use)
+The user must confirm each use of the key
+Identity added: /home/user/.ssh/identities.d/work/id_dest (only-github)
+Identity added: /home/user/.ssh/identities.d/work/id_life (lifetime-60s)
+Lifetime set to 00:01:00
+Identity added: /home/user/.ssh/identities.d/work/id_link (linked-options)
+The user must confirm each use of the key
+Identity added: /home/user/.ssh/identities.d/work/id_plain (no-options)
+(exit 0)
+$ split-ssh list work
+256 SHA256:7ep16H/RzWv2HZEhajPueaRAN4tUWrPXVe4l11EwJMk confirm-each-use (ED25519)
+256 SHA256:tN3oRndKON/fa9V3NDgQBqiOT8/ifIQav9lqS/5jCM8 only-github (ED25519)
+256 SHA256:ANuarsbKoDYqtyXoCTPIRL+GnkvMK8MtlzqasJ/gapw lifetime-60s (ED25519)
+256 SHA256:iIhVowI98bPPJxa8Ssrh6fQeSA8MMMn4wiRWrQ1FpW8 linked-options (ED25519)
+256 SHA256:1ZM61kKULWiRojPjCIEq5MD39coR3qFjwSsf3yMZ1sY no-options (ED25519)
+client: forwarder active, now 10:31:07
+$ ssh-add -l
+256 SHA256:7ep16H/RzWv2HZEhajPueaRAN4tUWrPXVe4l11EwJMk confirm-each-use (ED25519)
+256 SHA256:tN3oRndKON/fa9V3NDgQBqiOT8/ifIQav9lqS/5jCM8 only-github (ED25519)
+256 SHA256:ANuarsbKoDYqtyXoCTPIRL+GnkvMK8MtlzqasJ/gapw lifetime-60s (ED25519)
+256 SHA256:iIhVowI98bPPJxa8Ssrh6fQeSA8MMMn4wiRWrQ1FpW8 linked-options (ED25519)
+256 SHA256:1ZM61kKULWiRojPjCIEq5MD39coR3qFjwSsf3yMZ1sY no-options (ED25519)
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'confirm-each-use'
+Signing file m
+Couldn't sign message (signer): agent refused operation
+Signing m failed: agent refused operation
+  => refused
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'lifetime-60s'
+Signing file m
+Write signature to m.sig
+  => SIGNED for the client
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'only-github'
+Signing file m
+Couldn't sign message (signer): agent refused operation
+Signing m failed: agent refused operation
+  => refused
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'linked-options'
+Signing file m
+Couldn't sign message (signer): agent refused operation
+Signing m failed: agent refused operation
+  => refused
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'no-options'
+Signing file m
+Write signature to m.sig
+  => SIGNED for the client
+
+### E2. the service restarted while one option file is a dangling link
+lrwxrwxrwx. 1 user user 12 Dec 16 10:31 id_confirm.ssh-add-option -> /nonexistent
+     Active: active (running) since Wed 2026-12-16 10:31:27 UTC; 12s ago
+restarts: 0
+client: forwarder active, now 10:31:43
+$ ssh-add -l
+256 SHA256:7ep16H/RzWv2HZEhajPueaRAN4tUWrPXVe4l11EwJMk confirm-each-use (ED25519)
+256 SHA256:tN3oRndKON/fa9V3NDgQBqiOT8/ifIQav9lqS/5jCM8 only-github (ED25519)
+256 SHA256:ANuarsbKoDYqtyXoCTPIRL+GnkvMK8MtlzqasJ/gapw lifetime-60s (ED25519)
+256 SHA256:iIhVowI98bPPJxa8Ssrh6fQeSA8MMMn4wiRWrQ1FpW8 linked-options (ED25519)
+256 SHA256:1ZM61kKULWiRojPjCIEq5MD39coR3qFjwSsf3yMZ1sY no-options (ED25519)
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'confirm-each-use'
+Signing file m
+Write signature to m.sig
+  => SIGNED for the client
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'lifetime-60s'
+Signing file m
+Write signature to m.sig
+  => SIGNED for the client
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'only-github'
+Signing file m
+Write signature to m.sig
+  => SIGNED for the client
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'linked-options'
+Signing file m
+Write signature to m.sig
+  => SIGNED for the client
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'no-options'
+Signing file m
+Write signature to m.sig
+  => SIGNED for the client
+
+### E3. the option file fixed again; the next automatic restart loads the keys
+-rw-r--r--. 1 user user 3 Dec 16 10:32 id_confirm.ssh-add-option
+vault: qubes-split-ssh-1.1.0-1.fc44.noarch, agent service active, active for 47 s, restarts 0, now 10:32:14
+$ split-ssh list work
+256 SHA256:7ep16H/RzWv2HZEhajPueaRAN4tUWrPXVe4l11EwJMk confirm-each-use (ED25519)
+256 SHA256:tN3oRndKON/fa9V3NDgQBqiOT8/ifIQav9lqS/5jCM8 only-github (ED25519)
+256 SHA256:ANuarsbKoDYqtyXoCTPIRL+GnkvMK8MtlzqasJ/gapw lifetime-60s (ED25519)
+256 SHA256:iIhVowI98bPPJxa8Ssrh6fQeSA8MMMn4wiRWrQ1FpW8 linked-options (ED25519)
+256 SHA256:1ZM61kKULWiRojPjCIEq5MD39coR3qFjwSsf3yMZ1sY no-options (ED25519)
+SELinux Enforcing; start-agent AVC denials this boot: 6
+      2   avc:  denied  { read } for  comm="start-agent" name="id_confirm.ssh-add-option" dev="xvdb" scontext=system_u:system_r:init_t:s0 tcontext=unconfined_u:object_r:ssh_home_t:s0 tclass=lnk_file permissive=0
+      1   avc:  denied  { read } for  comm="start-agent" name="id_dest.ssh-add-option" dev="xvdb" scontext=system_u:system_r:init_t:s0 tcontext=unconfined_u:object_r:ssh_home_t:s0 tclass=file permissive=0
+      1   avc:  denied  { read } for  comm="start-agent" name="id_life.ssh-add-option" dev="xvdb" scontext=system_u:system_r:init_t:s0 tcontext=unconfined_u:object_r:ssh_home_t:s0 tclass=file permissive=0
+      2   avc:  denied  { read } for  comm="start-agent" name="id_link.ssh-add-option" dev="xvdb" scontext=system_u:system_r:init_t:s0 tcontext=unconfined_u:object_r:ssh_home_t:s0 tclass=lnk_file permissive=0
+client: forwarder active, now 10:32:25
+$ ssh-add -l
+256 SHA256:7ep16H/RzWv2HZEhajPueaRAN4tUWrPXVe4l11EwJMk confirm-each-use (ED25519)
+256 SHA256:tN3oRndKON/fa9V3NDgQBqiOT8/ifIQav9lqS/5jCM8 only-github (ED25519)
+256 SHA256:ANuarsbKoDYqtyXoCTPIRL+GnkvMK8MtlzqasJ/gapw lifetime-60s (ED25519)
+256 SHA256:iIhVowI98bPPJxa8Ssrh6fQeSA8MMMn4wiRWrQ1FpW8 linked-options (ED25519)
+256 SHA256:1ZM61kKULWiRojPjCIEq5MD39coR3qFjwSsf3yMZ1sY no-options (ED25519)
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'confirm-each-use'
+Signing file m
+Write signature to m.sig
+  => SIGNED for the client
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'lifetime-60s'
+Signing file m
+Write signature to m.sig
+  => SIGNED for the client
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'only-github'
+Signing file m
+Write signature to m.sig
+  => SIGNED for the client
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'linked-options'
+Signing file m
+Write signature to m.sig
+  => SIGNED for the client
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'no-options'
+Signing file m
+Write signature to m.sig
+  => SIGNED for the client
+## scenario done 2026-12-16T10:33:43Z  dom0: Qubes release 4.3.2 (R4.3), qubes-core-dom0-4.3.53-1.fc41.noarch, Xen 4.19.6, dom0 KSM run=0, boot_id 74fcff74-1fce-493a-b555-1a9074ccaa7b
