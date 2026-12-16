@@ -72,7 +72,7 @@ From the lanes' transcripts and records, refusal fallbacks included.
 |---|---|
 | finding | unknown (RESUBMIT-ATTRIB) |
 | verification | Claude Opus 5.5 |
-| review | this rework: plan and prose council by GPT 6.3 Astra; earlier reviews: unknown (RESUBMIT-ATTRIB: no pre-posting review record) |
-| text | this rework: drafted by Claude Fable 5.1 (prose_writer), pre-council fixes by Claude Opus 5.5, cuts by GPT 6.3 Astra; earlier versions: Gemini 4 Neon (first body), Claude Opus 5.5 (12 Dec edit) |
+| review | this rework: plan round 1 and prose rounds 2 and 3 by GPT 6.3 Astra; earlier reviews: unknown (RESUBMIT-ATTRIB: no pre-posting review record) |
+| text | this rework: drafted by Claude Fable 5.1 (prose_writer); opening paragraph redrafted for the 16 Dec hold by Claude Opus 5.5 (prose_writer, which fell back to it); edits before council by Claude Opus 5.5 (this lane); cuts by GPT 6.3 Astra; earlier versions: Gemini 4 Neon (first body), Claude Opus 5.5 (12 Dec edit) |
 | kind judgement | Claude Opus 5.5 (SEC-KIND-XFAM: keep bug:low) |
 <!-- /models: Whonix/qubes-whonix#10 -->
