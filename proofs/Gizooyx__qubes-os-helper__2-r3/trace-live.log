@@ -1,0 +1,80 @@
+=== Gizooyx/qubes-os-helper#2 end-to-end run ===
+Date (UTC): 2026-12-16T03:06:37Z
+Qubes release 4.3.2 (R4.3)
+kernel: 6.18.66-2.qubes.fc41.x86_64
+xen_version            : 4.19.6
+tar-1.35-4.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+python3-3.13.9-1.fc41.x86_64
+bash-5.2.32-1.fc41.x86_64
+KSM in dom0: run=0
+source qube: e2e-rv3gz4-src (fedora-44-xfce, netvm='')
+Fedora release 44 (Forty Four)
+/usr/local/bin/tar
+tar (GNU tar) 1.35
+
+------------------------------------------------------------
+VARIANT: stock  core.py sha256 ed5498b3fc3e6151  git blob 98d2c472b1b315d5d584aeecf953258baa90ee0d
+------------------------------------------------------------
+[stock] TEST 1 Salt tab Detect over qvm-run -> names=['_grains', '_modules', 'my-valid-formula', 'top.sls'] err=None
+[stock] REGRESSION Salt tab local list of /srv/salt -> names=['_foo', 'local-formula'] err=None
+[stock] TEST 2 Fetch 'payload' into ~, the qube adds .bashrc -> rc=0; ~/.bashrc: 'echo written by the qube'; ~/payload/notes.txt: 'requested folder'
+[stock] TEST 3 Copy formula 'myformula' into /srv/salt, the qube adds top.sls and _modules/ -> rc=0; top.sls: '# written by the qube'; _modules/qube_module.py: '# written by the qube' (uid 0); myformula/init.sls: 'myformula: {}'
+[stock] TEST 4a Fetch 'payload', truncated archive with a symlink -> rc=2; ~/payload/link: symlink -> ../../outside
+[stock] TEST 4b Fetch 'payload' again, archive has payload/link/planted.txt -> rc=0; outside/planted.txt: 'written outside the destination'; ~/payload/link/planted.txt: via the symlink
+[stock] TEST 5.1 Fetch 'payload', symlink then 100,000 entries -> rc=0; payload/a_link: symlink -> ../../outside; 
+[stock] TEST 5.2 Fetch 'payload', symlink then 100,000 entries -> rc=0; payload/a_link: symlink -> ../../outside; 
+[stock] TEST 5.3 Fetch 'payload', symlink then 100,000 entries -> rc=0; payload/a_link: symlink -> ../../outside; 
+[stock] TEST 6a Fetch 'payload', notes.txt is a hard link to .bash_history -> rc=0; ~/payload/notes.txt: "stand-in for dom0's shell history" (same file as ~/.bash_history); 
+[stock] TEST 6b File transfer tab sends ~/payload to the qube -> rc=0; the qube reads payload/notes.txt: "stand-in for dom0's shell history"
+[stock] TEST 7 Fetch a folder named '--to-command=touch PWNED' -> rc=0; PWNED created in dom0: False; folder extracted: True
+[stock] REGRESSION Fetch plain folder -> rc=0; sha256 match 2/2
+[stock] REGRESSION Fetch folder with a space -> rc=0; sha256 match 1/1
+[stock] CHANGED Fetch a folder holding two names for one file -> rc=0; sha256 match 2/2; links of one.txt=2
+[stock] REGRESSION Fetch a single file -> rc=0; sha256 match 1/1
+[stock] REGRESSION Copy formula 'my-valid-formula' -> rc=0; sha256 match 2/2; owner uid 1000
+
+------------------------------------------------------------
+VARIANT: patched  core.py sha256 a1d9f04855bf4330  git blob 47194da735c4a43dcff1a1ec052cacb34d69e894
+------------------------------------------------------------
+[patched] TEST 1 Salt tab Detect over qvm-run -> names=['my-valid-formula'] err=None
+[patched] REGRESSION Salt tab local list of /srv/salt -> names=['_foo', 'local-formula'] err=None
+[patched] TEST 2 Fetch 'payload' into ~, the qube adds .bashrc -> rc=0; ~/.bashrc: "dom0's own .bashrc"; ~/payload/notes.txt: 'requested folder'
+[patched] TEST 3 Copy formula 'myformula' into /srv/salt, the qube adds top.sls and _modules/ -> rc=0; top.sls: "# dom0's own top file"; _modules/qube_module.py: absent; myformula/init.sls: 'myformula: {}'
+[patched] TEST 4a Fetch 'payload', truncated archive with a symlink -> rc=2; ~/payload/link: absent
+[patched] TEST 4b Fetch 'payload' again, archive has payload/link/planted.txt -> rc=0; outside/planted.txt: absent; ~/payload/link/planted.txt: inside ~ as a plain file
+[patched] TEST 5.1 Fetch 'payload', symlink then 100,000 entries -> rc=1; payload/a_link: absent; [!] Refusing to extract: archive from 'e2e-rv3gz4-src' contains a symlink, hard link or special file
+[patched] TEST 5.2 Fetch 'payload', symlink then 100,000 entries -> rc=1; payload/a_link: absent; [!] Refusing to extract: archive from 'e2e-rv3gz4-src' contains a symlink, hard link or special file
+[patched] TEST 5.3 Fetch 'payload', symlink then 100,000 entries -> rc=1; payload/a_link: absent; [!] Refusing to extract: archive from 'e2e-rv3gz4-src' contains a symlink, hard link or special file
+[patched] TEST 6a Fetch 'payload', notes.txt is a hard link to .bash_history -> rc=1; ~/payload/notes.txt: absent; [!] Refusing to extract: archive from 'e2e-rv3gz4-src' contains a symlink, hard link or special file
+[patched] TEST 6b File transfer tab sends ~/payload to the qube -> skipped, ~/payload doesn't exist
+[patched] TEST 7 Fetch a folder named '--to-command=touch PWNED' -> rc=0; PWNED created in dom0: False; folder extracted: True
+[patched] REGRESSION Fetch plain folder -> rc=0; sha256 match 2/2
+[patched] REGRESSION Fetch folder with a space -> rc=0; sha256 match 1/1
+[patched] CHANGED Fetch a folder holding two names for one file -> rc=1; refused, ~/hl exists: False; [!] Refusing to extract: archive from 'e2e-rv3gz4-src' contains a symlink, hard link or special file
+[patched] REGRESSION Fetch a single file -> rc=0; sha256 match 1/1
+[patched] REGRESSION Copy formula 'my-valid-formula' -> rc=0; sha256 match 2/2; owner uid 1000
+
+------------------------------------------------------------
+VARIANT: reverted  core.py sha256 ed5498b3fc3e6151  git blob 98d2c472b1b315d5d584aeecf953258baa90ee0d
+------------------------------------------------------------
+[reverted] TEST 1 Salt tab Detect over qvm-run -> names=['_grains', '_modules', 'my-valid-formula', 'top.sls'] err=None
+[reverted] REGRESSION Salt tab local list of /srv/salt -> names=['_foo', 'local-formula'] err=None
+[reverted] TEST 2 Fetch 'payload' into ~, the qube adds .bashrc -> rc=0; ~/.bashrc: 'echo written by the qube'; ~/payload/notes.txt: 'requested folder'
+[reverted] TEST 3 Copy formula 'myformula' into /srv/salt, the qube adds top.sls and _modules/ -> rc=0; top.sls: '# written by the qube'; _modules/qube_module.py: '# written by the qube' (uid 0); myformula/init.sls: 'myformula: {}'
+[reverted] TEST 4a Fetch 'payload', truncated archive with a symlink -> rc=2; ~/payload/link: symlink -> ../../outside
+[reverted] TEST 4b Fetch 'payload' again, archive has payload/link/planted.txt -> rc=0; outside/planted.txt: 'written outside the destination'; ~/payload/link/planted.txt: via the symlink
+[reverted] TEST 5.1 Fetch 'payload', symlink then 100,000 entries -> rc=0; payload/a_link: symlink -> ../../outside; 
+[reverted] TEST 5.2 Fetch 'payload', symlink then 100,000 entries -> rc=0; payload/a_link: symlink -> ../../outside; 
+[reverted] TEST 5.3 Fetch 'payload', symlink then 100,000 entries -> rc=0; payload/a_link: symlink -> ../../outside; 
+[reverted] TEST 6a Fetch 'payload', notes.txt is a hard link to .bash_history -> rc=0; ~/payload/notes.txt: "stand-in for dom0's shell history" (same file as ~/.bash_history); 
+[reverted] TEST 6b File transfer tab sends ~/payload to the qube -> rc=0; the qube reads payload/notes.txt: "stand-in for dom0's shell history"
+[reverted] TEST 7 Fetch a folder named '--to-command=touch PWNED' -> rc=0; PWNED created in dom0: False; folder extracted: True
+[reverted] REGRESSION Fetch plain folder -> rc=0; sha256 match 2/2
+[reverted] REGRESSION Fetch folder with a space -> rc=0; sha256 match 1/1
+[reverted] CHANGED Fetch a folder holding two names for one file -> rc=0; sha256 match 2/2; links of one.txt=2
+[reverted] REGRESSION Fetch a single file -> rc=0; sha256 match 1/1
+[reverted] REGRESSION Copy formula 'my-valid-formula' -> rc=0; sha256 match 2/2; owner uid 1000
+
+=== END 2026-12-16T03:07:08Z ===

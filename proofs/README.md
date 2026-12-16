@@ -364,3 +364,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-issues#11320 | A net qube forwards new connections between two interfaces that don't lead to a qube (Qubes OS 4.3) | see README | [README.md](QubesOS__qubes-issues__11320__stock-4.3.48/README.md) |
 | QubesOS/qubes-issues#11358 | A qube restored in paranoid mode keeps backup-restore-mgmt and its Admin API rights (Qubes OS 4.3) | see README | [README.md](QubesOS__qubes-issues__11358/README.md) |
 | QubesOS/qvm-create-windows-qube#102 | QubesOS/qvm-create-windows-qube#102, revised: install.sh checks the signature of the commit it installs | see README | [README.md](QubesOS__qvm-create-windows-qube__102-revision/README.md) |
+| Gizooyx/qubes-os-helper#2 | Gizooyx/qubes-os-helper#2, revised: copy only the requested folder or formula from a qube | see README | [README.md](Gizooyx__qubes-os-helper__2-r3/README.md) |
