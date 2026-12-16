@@ -14,7 +14,7 @@ STATE = '/home/user/sec/ledger/manual_github_state.json'
 ACTIONS = '/tmp/opencode/completion-20261212/ACTIONS.md'
 LOG_ACTION = '/tmp/opencode/completion-20261212/log_action.sh'
 SINCE = sys.argv[1] if len(sys.argv) > 1 else '2026-12-15T23:00:00Z'
-SKIP_REPO_PREFIXES = ('faycalbaklouti/github-work-ui-check-',)
+SKIP_REPO_PREFIXES = ('faycalbaklouti/github-work-',)  # the user's test repositories for their own GitHub client
 # Every pipeline text carries an AI disclosure; the user's own comments never do (user, 15 Dec).
 PIPELINE_DISCLOSURE = re.compile(r'(?i)\bAI[- ]assist')
 

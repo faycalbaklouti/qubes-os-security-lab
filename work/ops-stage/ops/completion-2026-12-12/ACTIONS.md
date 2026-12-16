@@ -605,3 +605,5 @@
 - 2026-12-15 23:19 UTC retitled (title only) https://github.com/QubesOS/qubes-core-admin/pull/1041: [sec:low] -> [bug:low], pairs with qubes-issues#11418 (REV-1041-BEN-retitle-1041; head 452403495fdd unchanged; readback exact)
 - 2026-12-15 23:38 UTC https://github.com/freedomofpress/securedrop-workstation/pull/2071: pushed signed 73e75e307195 (tree a5cf1f564d0a) and set the body and title (resubmit_apply, verdict REV-2071-DEEPLOW.json)
 - 2026-12-15 23:44 UTC (posted manually by the user, own GitHub client) comment https://github.com/QubesOS/qubes-core-admin/pull/1041#issuecomment-7753553696
+- 2026-12-16 00:04 UTC (posted manually by the user, own GitHub client) opened https://github.com/faycalbaklouti/github-work-comment-check-b5085924c0/issues/1
+- 2026-12-16 00:04 UTC (posted manually by the user, own GitHub client) opened https://github.com/faycalbaklouti/github-work-comment-check-b5085924c0/pull/2

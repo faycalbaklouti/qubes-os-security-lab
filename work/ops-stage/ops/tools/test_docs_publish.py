@@ -18,7 +18,7 @@ def test_credits_only_the_reviewed_draft_authors(author: str, credit: str) -> No
     summary = (f"# Council DOCS-PAGES, round 2 (prose, owner/repo), author {author}\n"
                "| ai-gateway/gemini/gemini-4-neon | ok | 0 | ready |\n"
                "RESULT: clean (3 valid critiques, 0 blocking points)\n")
-    message = docs_publish.commit_message("DOCS-PAGES", summary)
+    message = docs_publish.commit_message("DOCS-PAGES", {"DOCS-PAGES": summary})
     assert message == f"docs: rewrite pages for clarity\n\nModels used: reviewed draft by {credit}."
 
 
@@ -26,7 +26,7 @@ def test_findings_keep_the_section_and_credit_each_writer_once() -> None:
     summary = ("# Council FINDINGS-FORUM-GUIDES, round 4 (prose, owner/repo), author "
                "anthropic/claude-opus-5-5 (pages 1-3), ai-gateway-anthropic/claude-opus-5-5 (page 4)\n"
                "RESULT: clean\n")
-    assert docs_publish.commit_message("FINDINGS-FORUM-GUIDES", summary) == (
+    assert docs_publish.commit_message("FINDINGS-FORUM-GUIDES", {"FINDINGS-FORUM-GUIDES": summary}) == (
         "findings: write up forum-guides\n\nModels used: reviewed draft by Claude Opus 5.5."
     )
 
@@ -41,7 +41,39 @@ def test_findings_keep_the_section_and_credit_each_writer_once() -> None:
 def test_no_commit_for_unsupported_credit_or_missing_approval(kind: str, author: str, result: str) -> None:
     summary = (f"# Council DOCS-PAGES, round 2 ({kind}, owner/repo), author {author}\n"
                f"RESULT: {result}\n")
-    assert docs_publish.commit_message("DOCS-PAGES", summary) is None
+    assert docs_publish.commit_message("DOCS-PAGES", {"DOCS-PAGES": summary}) is None
+
+
+def part_record(name: str, result: str, author: str = "anthropic/claude-opus-5-5") -> str:
+    return f"# Council {name}, round 9 (prose, owner/repo), author {author}\nRESULT: {result}\n"
+
+
+@pytest.mark.parametrize("status, results, approved", [
+    ("done", {"": "incomplete", "A": "clean", "B": "clean"}, ["DOCS-ADV-A", "DOCS-ADV-B"]),
+    ("done: docs.patch holds part E (clean in round 9); parts A to D held",
+     {"": "incomplete", "A": "blocking", "E": "clean"}, ["DOCS-ADV-E"]),
+    ("done: docs.patch holds parts A to C", {"A": "clean", "B": "clean", "C": "clean", "D": "blocking"},
+     ["DOCS-ADV-A", "DOCS-ADV-B", "DOCS-ADV-C"]),
+    ("done", {"": "clean", "A": "blocking"}, ["DOCS-ADV"]),
+])
+def test_part_councils_approve_the_parts_the_patch_holds(status, results, approved):
+    records = {"DOCS-ADV" + (f"-{p}" if p else ""): part_record("DOCS-ADV" + (f"-{p}" if p else ""), r)
+               for p, r in results.items()}
+    chosen = docs_publish.reviewed_parts("DOCS-ADV", status, records)
+    assert sorted(chosen) == approved
+    assert docs_publish.commit_message("DOCS-ADV", chosen) == (
+        "docs: rewrite adv for clarity\n\nModels used: reviewed draft by Claude Opus 5.5.")
+
+
+@pytest.mark.parametrize("status, results", [
+    ("done", {"": "incomplete", "A": "clean", "B": "blocking"}),
+    ("done: docs.patch holds part E", {"A": "clean"}),
+    ("done", {"": "incomplete"}),
+])
+def test_no_commit_when_a_held_or_missing_part_is_not_clean(status, results):
+    records = {"DOCS-ADV" + (f"-{p}" if p else ""): part_record("DOCS-ADV" + (f"-{p}" if p else ""), r)
+               for p, r in results.items()}
+    assert docs_publish.commit_message("DOCS-ADV", docs_publish.reviewed_parts("DOCS-ADV", status, records)) is None
 
 
 @pytest.mark.parametrize("names, record", [

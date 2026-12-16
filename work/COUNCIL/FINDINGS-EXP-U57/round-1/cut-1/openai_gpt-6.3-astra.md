@@ -1,0 +1,14 @@
+DELETE "The signal also shows activity, not data." because the security grounds and classification already state this limit.
+DELETE "R4.4 isn't affected, because its Xen 4.22 has no lazy mode." because the Affected row immediately below gives the same conclusion and reason.
+REPLACE "The runs, probes and source lines are in the [re-check record][re], and the [audit notes][notes] list every result of the re-check." WITH "The [re-check record][re] lists runs, probes and source lines. The [audit notes][notes] cover all results." because both links can be introduced directly.
+REPLACE "When Xen switches a CPU core from one vCPU to another, it can restore the full FPU and vector register state of the next vCPU right away. That is eager switching." WITH "With eager switching, Xen immediately restores the next vCPU's full FPU and vector register state." because one sentence defines eager switching.
+DELETE "The probes read no register contents." because the security grounds, classification and final limitations already say this.
+DELETE "The cost on a CPU that switches lazily by default wasn't measured." because the same limitation appears under What was not tested.
+DELETE "This audit checked those results." because the title and opening paragraph already establish the audit's purpose.
+REPLACE "The cross-qube tests ran between two throwaway PVH qubes that took part on purpose." WITH "Two throwaway PVH qubes cooperated in the cross-qube tests." because the shorter wording preserves the cooperation requirement.
+REPLACE "Pooled over the boots that ran each receiver, without the turbo-off runs, they got this many of the 64 bits right:" WITH "Correct bits out of 64, pooled across boots for each receiver, excluding turbo-off runs:" because the table needs only the measure and inclusion criteria.
+DELETE "So the receiver a test uses decides whether `performance` looks like a fix." because the opening paragraph already states this conclusion and the table demonstrates it.
+REPLACE "The re-check had no Intel hybrid CPU, so it measured nothing for this item." WITH "Without an Intel hybrid CPU, we made no topology measurements." because the shorter sentence names the untested item directly.
+REPLACE "That confirms the point of the item, but the evidence we gave for it doesn't show it." WITH "The source confirms the claim, but the nested tests don't." because naming the two evidence sources makes the distinction clearer.
+DELETE "Below it, this page keeps its own numbers as measured." because the original measurements remain visible and the preceding sentence points to the corrections.
+REPLACE "The source answers the question instead: `detect_extended_topology()` reads only leaf 0xB." WITH "In the source, `detect_extended_topology()` reads only leaf 0xB." because the preceding sentences already explain why the nested observations are inconclusive.

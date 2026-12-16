@@ -1,0 +1,685 @@
+diff --git a/advisories/02-outside-threat-model-worth-fixing/77-LOW-qubesd-net-qube-keeps-old-firewall-rules.md b/advisories/02-outside-threat-model-worth-fixing/77-LOW-qubesd-net-qube-keeps-old-firewall-rules.md
+new file mode 100644
+index 000000000..98b36f8d6
+--- /dev/null
++++ b/advisories/02-outside-threat-model-worth-fixing/77-LOW-qubesd-net-qube-keeps-old-firewall-rules.md
+@@ -0,0 +1,160 @@
++# Firewall: a net qube applies old rules for seconds when an address it served connects again
++
++Security grounds: software in a qube with restrictive firewall rules can send packets to destinations that those
++rules block. This works for a few seconds after the qube connects to a net qube that still holds older, less strict
++rules for its address. The software needs to control only its own traffic, and it doesn't have to be malicious.
++Packets from software that isn't malicious are an unintentional leak, which the [Qubes documentation][leaks] says the
++firewall "can fully protect against" (type 3 there). The boundary is the firewall rules of the qube, which
++`qubes-firewall` enforces in the net qube, `sys-firewall` in a default installation. The precondition is a running
++net qube that holds older rules for the address. That happens after the user tightens the rules of a halted qube or
++of a qube behind another net qube, and when a new qube gets the address of a removed one. The old rules apply until
++`qubes-firewall` has loaded the new ones. That takes seconds when a `dsthost=` rule needs a slow DNS lookup, or when
++the service is busy with another qube. A test on a bare-metal Qubes OS 4.3.2 system with stock packages showed this
++in four such cases. In each, 235 to 435 blocked packets got through, over 2.2 to 4.0 seconds.
++
++If you restrict qubes with firewall rules, run the check under "Am I affected?" after you tighten rules or remove a
++qube. Until a release has the fix, use the workaround. The fix doesn't close every case, and going by the code the
++workaround covers the rest too ([Fix state](#fix-state)).
++
++| | |
++|---|---|
++| **Classification** | Folder `02`, LOW (`sec:low`). The leak breaks a documented protection, but it is too narrow for the security bulletin folder `01`: a window of seconds, after a net qube held older rules for the same address. |
++| **Affected version** | Qubes OS 4.3.2 with `qubes-core-dom0` 4.3.53-1, tested. Upstream `main` of qubes-core-admin had the same code on 15 December 2026. [QubesOS/qubes-issues#6733][i6733] reported the left-behind rules on Qubes OS 4.0 in 2021. Other releases were not tested. |
++| **How it was proven** | Live on one bare-metal Qubes OS 4.3.2 system: the stock package, the same version rebuilt with the fix, then stock again. |
++| **Verified fix** | One commit in qubes-core-admin. See [Fix state](#fix-state) for the remaining gaps. |
++| **Upstream** | Pull request [QubesOS/qubes-core-admin#1042][pr1042], open on 15 December 2026. A bot closed the earlier report [QubesOS/qubes-issues#6733][i6733] as not planned in 2023, after Qubes OS 4.0 reached end of life. |
++
++See the [proof folder][proof] for runs, scripts and logs, and the [audit notes][notes] for how the finding came up.
++
++## Impact
++
++When a qube starts or connects to a net qube, qubesd writes the firewall rules of the qube into the QubesDB of that
++net qube, under the address of the qube. `qubes-firewall` in the net qube turns them into an nftables chain for that
++address. When the qube stops, moves to another net qube or is removed, qubesd leaves the entries in place, and the
++chain stays. The next qube that connects to that net qube with the same address meets that chain first. It can be
++the same qube, after the user tightened its rules while it was halted or while it used another net qube. It can
++also be a new qube that got the address of a removed qube, because new qubes take the lowest free number and the
++address follows from it.
++
++The old chain stays until `qubes-firewall` replaces it. The service resolves `dsthost=` names
++before it replaces an existing chain, and it handles one qube at a time. So when a lookup takes seconds, or while
++the service works on another qube, the old rules apply for that long. A net qube that never served the address has
++no chain for it, and its default drop applies until the rules load.
++
++| Case | Stock 4.3.53-1 | With the fix | Stock again |
++|---|---|---|---|
++| Rules tightened behind another net qube, then moved back (hostname rule, 2.5 s lookup) | 262 in 2.42 s | 0 | 262 in 2.42 s |
++| Same switch with IP rules while `qubes-firewall` resolves another qube's hostname rule (3 s) | 286 in 2.65 s | 0 | 297 in 2.75 s |
++| Rules tightened while the qube was halted, then `qvm-start` (hostname rule, about 10 s lookup) | 428 in 3.99 s | 0 | 435 in 4.04 s |
++| Qube removed, a new qube gets its address (hostname rule, 2.5 s lookup) | 242 in 2.24 s | 0 | 235 in 2.18 s |
++| The qube leaves and comes back while `qubes-firewall` stays busy the whole time | 246 in 2.28 s | 242 in 2.24 s | 244 in 2.26 s |
++
++Each count is the number of packets that the rules of the qube block and that reached the qube upstream of the net
++qube: UDP to two addresses, and TCP SYNs to one of them. Time runs from the first packet to the last. A net
++qube that never served the address let none through, in all three arms. With IPv6 on both net qubes, 848 blocked
++packets passed in 5.78 s on the stock package and none with the fix. With a lookup of about 0.1 s, none passed in
++five runs on either package.
++
++## Am I affected?
++
++In dom0, for a qube `work` that is halted and last used `sys-firewall`:
++
++```sh
++qubesdb-multiread -d sys-firewall /qubes-firewall/$(qvm-prefs work ip)/
++```
++
++If this prints rules, the net qube still holds them. They apply when `work` connects again, until the firewall
++service has loaded its current rules. Compare them with `qvm-firewall work list`. In the test the qube had
++the default rules, was shut down, and got stricter rules while halted. The command still printed the old ones
++([workaround-check.txt][wa]):
++
++```text
++0000 = action=accept
++policy = drop
++```
++
++For a new qube, run the command with its address before it first connects. In the test with a removed qube, the
++net qube still held the open rules of that qube. The new qube got the same address (case F2-5 in the
++[events of the stock run][f2events]).
++
++Going by the code, qubesd in Qubes OS 4.3.2 never removes these entries. Whether packets get through depends on
++how long `qubes-firewall` takes to load the new rules.
++
++## Workaround
++
++Restart the old net qube before a qube connects to it with that address again. Do it after you tighten the rules
++of a halted qube or of a qube behind another net qube, and after you remove a qube. After a restart, the net qube holds no
++rules for addresses whose qubes aren't running. The restart briefly disconnects the qubes behind it.
++
++After the restart in the test, the command printed nothing, and the net qube had no chain for the address.
++When the qube started, it got its new rules ([workaround-check.txt][wa]).
++
++## Verify the fix
++
++Run the command under "Am I affected?" again. After a restart of the net qube it prints nothing. With the fix
++installed, once the qube has stopped, the command prints only `policy = drop`, unless another running qube behind
++that net qube has the same manually set IP.
++
++That command shows the rules that qubesd published. The chain that the net qube enforces can lag behind them while
++`qubes-firewall` is busy. To see the chain, run this in dom0:
++
++```sh
++qvm-run -p -u root sys-firewall "nft list chain ip qubes-firewall qbs-$(qvm-prefs work ip | tr . -)"
++```
++
++On an affected system it lists the old rules, `accept` in the test. After a restart of the net qube it fails with
++`Error: No such file or directory`, because the net qube has no chain for the address ([workaround-check.txt][wa]).
++With the fix installed and the qube stopped, the chain holds only `reject with icmp admin-prohibited`
++([key lines of the proof][keylines]).
++
++## Fix state
++
++[QubesOS/qubes-core-admin#1042][pr1042] changes qubesd, the only program that writes these entries. When a qube
++shuts down or changes its net qube, qubesd replaces its rules in the old net qube with rules that drop everything. It keeps the rules if another running qube
++behind that net qube has the same address, which a manually set IP allows. In the test the fix stopped the four
++cases above. Two gaps remain:
++
++- A qube that leaves and comes back while `qubes-firewall` stays busy the whole time still meets its old chain. The
++  service reads the drop-all rules only after its current work ends. Closing this needs a change in
++  `qubes-firewall` too. Going by the code, the workaround covers this case, but it wasn't tested there.
++- Rules published before the fix was installed stay until the qube stops again or the net qube restarts.
++
++## Technical details
++
++The links point at qubes-core-admin v4.3.53 and qubes-core-agent-linux v4.3.48, the versions in Qubes OS 4.3.2.
++
++| What happens | Code |
++|---|---|
++| qubesd writes the rules of a qube under its address in the QubesDB of the net qube | `reload_firewall_for_vm()`, [net.py, lines 506-525][reload] |
++| The shutdown handler detaches connected qubes but leaves the stopped qube's rules in its net qube. | `on_domain_shutdown_net()`, [net.py, lines 313-330][shutdown] |
++| A change of net qube attaches the interface first and loads the rules after it. The old net qube gets only the new list of connected addresses. | `on_property_set_netvm()`, [net.py, lines 634-655][setnetvm] |
++| New qubes take the lowest free number, and the address follows from it | `get_new_unused_qid()`, [app.py, lines 607-612][qid]; `get_ip_for_vm()`, [net.py, lines 216-225][ip] |
++| `qubes-firewall` builds the new rules, with the DNS lookups of `dsthost=` rules, before it replaces an existing chain | `apply_rules_family()`, [firewall.py, lines 619-636][apply] |
++
++## What was not tested
++
++- qubes-mirage-firewall.
++- Four cases where the code can leave rules behind even with the fix:
++  - a start that fails after the rules were published
++  - an address changed by hand on a running qube
++  - `ipv6` switched off on a running qube before it stops
++  - a qube that stops while qubesd isn't running
++
++[leaks]: https://doc.qubes-os.org/en/latest/user/security-in-qubes/data-leaks.html#types-of-data-leaks
++[proof]: ../../proofs/QubesOS__qubes-core-admin__stale-firewall-rules/README.md
++[wa]: ../../proofs/QubesOS__qubes-core-admin__stale-firewall-rules/workaround-check.txt
++[keylines]: ../../proofs/QubesOS__qubes-core-admin__stale-firewall-rules/README.md#key-lines
++[f2events]: ../../proofs/QubesOS__qubes-core-admin__stale-firewall-rules/traces/stock-before/f2/events.log
++[notes]: ../../docs/audits/exp-11352-order-2026-12-14.md
++[pr1042]: https://github.com/QubesOS/qubes-core-admin/pull/1042
++[i6733]: https://github.com/QubesOS/qubes-issues/issues/6733
++[reload]: https://github.com/QubesOS/qubes-core-admin/blob/16d5a7333423497c0dcfd4ced50a69e958b0743b/qubes/vm/mix/net.py#L506-L525
++[shutdown]: https://github.com/QubesOS/qubes-core-admin/blob/16d5a7333423497c0dcfd4ced50a69e958b0743b/qubes/vm/mix/net.py#L313-L330
++[setnetvm]: https://github.com/QubesOS/qubes-core-admin/blob/16d5a7333423497c0dcfd4ced50a69e958b0743b/qubes/vm/mix/net.py#L634-L655
++[qid]: https://github.com/QubesOS/qubes-core-admin/blob/16d5a7333423497c0dcfd4ced50a69e958b0743b/qubes/app.py#L607-L612
++[ip]: https://github.com/QubesOS/qubes-core-admin/blob/16d5a7333423497c0dcfd4ced50a69e958b0743b/qubes/vm/mix/net.py#L216-L225
++[apply]: https://github.com/QubesOS/qubes-core-agent-linux/blob/e1cf5585c03149ec9e331983515b0431779f2da0/qubesagent/firewall.py#L619-L636
++
++Models used: finding by Claude Opus 5.5 and Gemini 4 Neon, verification by Gemini 4 Neon, Claude Fable 5.2 and Claude Opus 5.5, patch by Claude Fable 5.2 and Claude Opus 5.5, review of the patch by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, review of this text by GPT 6.3 Astra, text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/docs/audits/exp-11352-order-2026-12-14.md b/docs/audits/exp-11352-order-2026-12-14.md
+new file mode 100644
+index 000000000..9da999887
+--- /dev/null
++++ b/docs/audits/exp-11352-order-2026-12-14.md
+@@ -0,0 +1,150 @@
++# sys-firewall start-up, shutdown and left-behind rules audit, 14 December 2026
++
++Firewall rules held while sys-firewall started up or shut down, in every case tested where its firewall service started on the first try. dom0 doesn't order these starts and stops. The order of two services inside the firewall qube keeps the rules in force. ryrona2 asked about this on [QubesOS/qubes-issues#11352][i11352], and our [reply of 15 December 2026][reply] gives the answer.
++
++The audit also found a security issue. A net qube keeps the rules of a qube after the qube stops, moves to another net qube or is removed. When a qube connects again with that address, the old rules apply for a few seconds, until `qubes-firewall` has loaded the new ones. [Advisory 77][adv77] describes it, and [QubesOS/qubes-core-admin#1042][pr1042] has a fix.
++
++Two bugs without security impact stay in this tracker. Our first answer on the issue also said that no connected qube can make `qubes-firewall` fail. The runs don't show that, and the reply of 15 December takes it back.
++
++## Results
++
++| Result | Verdict | Kind | Where it went |
++|---|---|---|---|
++| [Firewall rules hold while sys-firewall starts up or shuts down, if `qubes-firewall` starts on the first try][startup] | confirmed by the verification pass | answer to a question, no tag | [reply][reply] on QubesOS/qubes-issues#11352 |
++| [A net qube applies old rules for seconds when an address it served connects again][adv77] | first pass: not observed; verification pass: confirmed | `sec:low` | [advisory 77][adv77]; fix in [QubesOS/qubes-core-admin#1042][pr1042], open |
++| [A qube started while its net qube shuts down fails with "Got empty response from qubesd"][f1] | confirmed | `bug:low` | tracker only |
++| [A failed start of `qubes-firewall` still turns forwarding on][fwd] | confirmed, known | `bug:low` | tracker only; open request [QubesOS/qubes-issues#2248][i2248] |
++| [A stop or restart of `qubes-firewall` by hand turns its rules off][adv05] | confirmed again, known | no security impact | [advisory 05][adv05]; QubesOS/qubes-issues#11352 |
++| [After `kill -9` of `qubes-firewall`, the restarted service adds a second copy of its base rules][p11352] | seen again, known | no security impact | [earlier proof][p11352] |
++| "No connected qube can make `qubes-firewall` fail" | not shown, withdrawn | n/a | [reply][reply]; [Claims that didn't hold up](#claims-that-didnt-hold-up) |
++
++## What was audited
++
++The audit checked whether blocked traffic could get through while a firewall qube started, shut down or gained a client on Qubes OS 4.3.2.
++
++| Repository | Tag | Commit | Shipped as | `main`, checked on 14 December |
++|---|---|---|---|---|
++| qubes-core-agent-linux | v4.3.48 | `e1cf5585c031` | qubes-core-agent 4.3.48 in the firewall qube | `573c5c057134` |
++| qubes-core-admin | v4.3.53 | `16d5a7333423` | qubes-core-dom0 4.3.53 | `a9419362d5b9` |
++| qubes-core-admin-client | v4.3.36 | `57a4b6c6baff` | qubes-core-admin-client 4.3.36 | `1fa992e94c71` |
++| qubes-core-qrexec | v4.3.15 | `205db68abd6d` | qubes-core-qrexec 4.3.15 | `af105736920a` |
++| qubes-core-admin-linux | v4.3.26 | `261db2ec539d` | qubes-core-dom0-linux 4.3.26 | `f2120f69f8fa` |
++| qubes-core-qubesdb | v4.3.3 | `aeb3c8d84866` | qubes-db 4.3.3 | `ec6e82998c4a` |
++
++
++The tests ran on two bare-metal Qubes OS 4.3.2 machines with stock dom0 packages, `qubes-core-dom0` 4.3.53-1.fc41 and `xen-runtime` 4.19.6-7.fc41. KSM (kernel samepage merging) was off on both. The test qubes used a clone of the stock fedora-44-xfce template, with `qubes-core-agent` 4.3.48-1.fc44. On the second machine a firewall qube also used debian-13-xfce, with `qubes-core-agent-networking` 4.3.47-1+deb13u1.
++
++## How
++
++| Method | Kind of evidence |
++|---|---|
++| 77 runs in which a qube sent allowed and blocked IPv4 packets while its firewall qube started, stopped or changed, and the net qube of the firewall qube counted what arrived | live, first machine, [proof page][startup] |
++| Faults injected inside the firewall qube: a delayed start, a failing import, SIGKILL, a malformed rule | live, same proof page |
++| Verification pass: a Debian 13 firewall qube, the IPv6 state, starts while the net qube shuts down, repeats of Fedora 44 cases, cases with left-behind rules | live, second machine; [second check][second] and [qubesd proof][f1], the other logs not published |
++| Left-behind rules: stock package, fixed package, then stock again | live, second machine, [proof of the fix][sr] |
++| Two separate recounts of all 77 runs from their logs, and source review of the cited code | logs and source |
++
++Where the two passes disagree, the independent verification pass takes precedence.
++
++## Findings
++
++### Start-up and shutdown
++
++Inside the firewall qube, `qubes-firewall` creates its tables, which drop forwarded traffic by default, before `qubes-network` turns forwarding on. At shutdown, `qubes-network` turns forwarding off before `qubes-firewall` deletes the tables. dom0 guarantees neither order between the two qubes. A booting firewall qube already counts as running, and a forced shutdown or a poweroff inside the firewall qube skips the check for connected qubes. In 16 starts of a qube while its firewall qube booted, and in 23 forced stops, poweroffs and kills, no blocked packet got through. The [proof page][startup] has every run, the code links and the limits.
++
++Blocked packets got through in two cases. One is a `qubes-firewall` that fails before it creates its tables, described below. The other is a stop or restart of the service by hand, which is what QubesOS/qubes-issues#11352 reports.
++
++Both recounts of the 77 runs matched the proof page. The verification pass also repeated the Fedora 44 start-up, shutdown, restart and SIGKILL cases on the second machine, with the same results. The repeats and their counts aren't in this tracker.
++
++### Left-behind rules of a qube
++
++[Advisory 77][adv77] has the security grounds, the check, the workaround and the fix state.
++
++In 10 first-pass runs, a qube returned to a firewall qube that still held its old accept-all chain. Its new rules named IP addresses only, and the firewall qube was idle. No blocked packet got through after the switch ([proof page, row 15][row15]).
++
++The verification pass covered four other cases:
++
++- a hostname rule with a slow DNS lookup
++- a firewall qube busy with the rules of another qube
++- a start after the user tightened the rules of the halted qube
++- a new qube that got the address of a removed one
++
++Blocked packets got through for seconds in all four cases. A firewall qube that never served the address let none through. So the verdict changed to a security issue, `sec:low`.
++
++Advisory 77 and this verdict rest on the [proof of the fix][sr], because the logs of the verification pass aren't public.
++
++### qubesd error when a qube starts while its net qube shuts down
++
++`qvm-start` can fail with "Got empty response from qubesd". qubesd logs an unhandled `qubesdb.Error` and keeps running. The qube doesn't start and sends nothing, so this isn't a security issue. The first pass saw it in 3 of 7 such starts, and the verification pass in 5 of 5. The [proof][f1] has the logs and the cause.
++
++### Failed start of `qubes-firewall`
++
++When `qubes-firewall` fails before it creates its tables, `qubes-network` still turns forwarding on, and the base table then lets forwarded traffic through. With an injected failure, 133 / 133 / 27 blocked packets got through until systemd started the service again. When the service failed on every start, 1768 / 1768 / 353 got through, all that were sent ([proof page, rows 8 and 9][rows89]). An [earlier proof][fwd] has a tested fix that keeps forwarding off until the firewall is up.
++
++The open request [QubesOS/qubes-issues#2248][i2248] asks to fail closed in such cases, and the maintainers labelled it `security`. This page rates the case `bug:low`, because the failure was injected inside the firewall qube. Nothing that a connected qube does was shown to cause it.
++
++### Known issues seen again
++
++A stop or restart of `qubes-firewall` by hand deletes its tables while forwarding stays on. In 5 restarts, 15 / 15 / 5 blocked packets got through ([proof page, row 10][rows89]). It isn't a security issue, because only root in the firewall qube can stop or restart the service. [Advisory 05][adv05] covers it as a mismatch with the documentation, which says that a stopped service fails closed.
++
++After `kill -9` of `qubes-firewall`, systemd starts it again, and the released package then adds a second copy of its base rules and of every jump. This is a side effect, not a leak. The [earlier #11352 proof][p11352] shows it, and the verification pass saw it again.
++
++## Claims that didn't hold up
++
++| Claim | What the logs show |
++|---|---|
++| No connected qube can make `qubes-firewall` fail ([first answer][first], [counts page][counts], [forwarding proof][fwd]). | The daemon reads nothing from connected qubes before it reports ready, and the stress runs didn't make it fail. They show only what was tried. The [reply of 15 December][reply] takes the claim back. |
++| A qube moved back to a firewall qube that still holds its old chain gets no blocked packet through (first pass, from 10 runs). | This held only for rules that name IP addresses, on an idle firewall qube. With a slow hostname lookup or a busy firewall qube, blocked packets got through ([advisory 77][adv77]). |
++| All 20 start-up runs requested the start while the firewall qube booted (a draft of the proof page). | 16 did. In the other 4, the request came 1.1 to 5.1 s after `qubes-network` had finished ([start-timing.txt][timing]). |
++| `qubes-firewall` failed to start twice (a draft of the proof page). | Two runs injected a failure. In one, every start failed. |
++| QubesOS/qubes-issues#6733 was closed on 18 January 2025 (the verification pass). | A bot closed [it][i6733] on 5 August 2023. Its last update was on 18 January 2025. |
++
++## Checked and found clean
++
++| Case | Runs | Blocked packets that got through |
++|---|---|---|
++| Start of a qube requested while its firewall qube booted | 16 | 0 / 0 / 0 |
++| Start of a qube while its firewall qube was halted, so dom0 started the firewall qube first and waited | 8 | 0 / 0 / 0 |
++| Firewall qube started again while the qube ran | 18 | 0 / 0 / 0 |
++| Firewall qube stopped by force, poweroff or kill while the qube sent | 23 | 0 / 0 / 0 |
++| Plain `qvm-shutdown` of the firewall qube while the qube ran | 1 | refused |
++| `qubes-firewall` killed with SIGKILL, 3 times | 1 | 0 / 0 / 0, tables kept |
++| `qubes-firewall` crashing on every start for about 30 s | 1 | 0 / 0 / 0, tables kept |
++| `systemctl reload qubes-firewall`, 10 times | 1 | 0 / 0 / 0 |
++| Qube switched to a firewall qube that never served it | 5 | 0 / 0 / 0 |
++| Debian 13 firewall qube: one delayed start and one forced shutdown | 2 | 0 / 0 / 0 |
++
++The counts are UDP to 198.51.100.77 / UDP to 198.51.100.78 / TCP SYN to 198.51.100.77:80, as on the [proof page][startup]. Four of the 16 starts used a named disposable as firewall qube. The odd traffic of the stress runs didn't stop or restart `qubes-firewall`, but those runs don't test whether the rules held. In the IPv6 check, the IPv6 table of the firewall qube dropped forwarded traffic by default.
++
++## Not covered
++
++- IPv6 traffic during start-up and shutdown, where only the state of a firewall qube with IPv6 was checked. The cases with left-behind rules did send IPv6 traffic ([advisory 77][adv77]).
++- A real `qvm-shutdown --all` or system shutdown. Forced stops of a qube and its firewall qube in one call take the same path.
++- A qube that exhausts the memory of its firewall qube.
++- Whether a connected qube can make `qubes-firewall` fail.
++- qubes-mirage-firewall, VPN qubes and Whonix gateways.
++- Templates other than Fedora 44 and Debian 13.
++- Fuzzing.
++
++[i11352]: https://github.com/QubesOS/qubes-issues/issues/11352
++[first]: https://github.com/QubesOS/qubes-issues/issues/11352#issuecomment-7695607994
++[reply]: https://github.com/QubesOS/qubes-issues/issues/11352#issuecomment-7752658628
++[i2248]: https://github.com/QubesOS/qubes-issues/issues/2248
++[i6733]: https://github.com/QubesOS/qubes-issues/issues/6733
++[pr1042]: https://github.com/QubesOS/qubes-core-admin/pull/1042
++[startup]: ../../proofs/QubesOS__qubes-issues__11352__start-up-and-shutdown/README.md
++[row15]: ../../proofs/QubesOS__qubes-issues__11352__start-up-and-shutdown/README.md#switching-the-net-qube-and-odd-traffic-rows-14-to-16
++[rows89]: ../../proofs/QubesOS__qubes-issues__11352__start-up-and-shutdown/README.md#when-qubes-firewall-fails-restarts-crashes-or-reloads-rows-8-to-13
++[second]: ../../proofs/QubesOS__qubes-issues__11352__start-up-and-shutdown/README.md#second-check-debian-13-and-ipv6
++[timing]: ../../proofs/QubesOS__qubes-issues__11352__start-up-and-shutdown/start-timing.txt
++[f1]: ../../proofs/QubesOS__qubes-core-admin__start-while-net-qube-shuts-down/README.md
++[sr]: ../../proofs/QubesOS__qubes-core-admin__stale-firewall-rules/README.md
++[fwd]: ../../proofs/QubesOS__qubes-core-agent-linux__forwarding-waits-for-firewall/README.md
++[counts]: ../../proofs/QubesOS__qubes-core-agent-linux__forwarding-waits-for-firewall/startup-shutdown-counts.md
++[p11352]: ../../proofs/QubesOS__qubes-issues__11352/README.md
++[adv77]: ../../advisories/02-outside-threat-model-worth-fixing/77-LOW-qubesd-net-qube-keeps-old-firewall-rules.md
++[adv05]: ../../advisories/02-outside-threat-model-worth-fixing/05-LOW-qubes-firewall-stop-and-restart-ip-leak.md
++
++Models used: code analysis and the first test runs by Claude Opus 5.5, the verification pass and its test runs by Gemini 4 Neon, recounts of the runs by Gemini 4 Neon and Claude Fable 5.2, the fix and its test runs by Claude Fable 5.2 and Claude Opus 5.5, fact checks against the raw logs by Claude Opus 5.5, review of this text by GPT 6.3 Astra, text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-core-admin__start-while-net-qube-shuts-down/README.md b/proofs/QubesOS__qubes-core-admin__start-while-net-qube-shuts-down/README.md
+new file mode 100644
+index 000000000..771b12c8f
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__start-while-net-qube-shuts-down/README.md
+@@ -0,0 +1,75 @@
++# qubesd: a qube started while its net qube shuts down fails with "Got empty response from qubesd"
++
++**This bug has no security impact.** On stock Qubes OS 4.3.2, all 5 attempts to start a qube while its net qube shut down failed with this message:
++
++```text
++Error: Got empty response from qubesd. See journalctl in dom0 for details.
++```
++
++qubesd logs an unhandled exception, `qubesdb.Error: (104, 'Connection reset by peer')`, and keeps running. The qube doesn't start, so it sends nothing. The user gets an internal error instead of a message about the net qube.
++
++## Cause
++
++A net qube counts as running during shutdown, so dom0 proceeds with the start. Before the qube starts, qubesd writes the connected addresses to the net qube's QubesDB. `on_pre_spawn()` calls `reload_connected_ips()` for this ([net.py, lines 767-775](https://github.com/QubesOS/qubes-core-admin/blob/16d5a7333423497c0dcfd4ced50a69e958b0743b/qubes/vm/mix/net.py#L767-L775) and [lines 548-565](https://github.com/QubesOS/qubes-core-admin/blob/16d5a7333423497c0dcfd4ced50a69e958b0743b/qubes/vm/mix/net.py#L548-L565)). While the net qube shuts down, that connection is gone, and the write raises `qubesdb.Error`. The handler of the admin API logs it as unhandled ([api/\_\_init\_\_.py, lines 393-402](https://github.com/QubesOS/qubes-core-admin/blob/16d5a7333423497c0dcfd4ced50a69e958b0743b/qubes/api/__init__.py#L393-L402)), and the client prints the empty-response error.
++
++The links point at qubes-core-admin v4.3.53, the version in Qubes OS 4.3.2. On 15 December 2026, upstream `main` had the same code at fb2b66d8: [net.py, lines 764-772](https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/vm/mix/net.py#L764-L772) and [lines 544-561](https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/vm/mix/net.py#L544-L561).
++
++## Test
++
++The test ran on bare-metal Qubes OS 4.3.2 with stock packages. KSM (kernel samepage merging) was off, though no result here depends on timing or memory. [dom0-env.txt](dom0-env.txt) records the system details and four package versions, including qubes-core-dom0 4.3.53-1.fc41.
++
++Both test qubes used the stock fedora-44-xfce template. The test starts `c1` behind `fw1`, an app qube providing its network. The test ran these steps in dom0 once for each delay in the table below ([run-start-while-shutdown.sh](tools/run-start-while-shutdown.sh)):
++
++1. Start `fw1`, with `c1` halted.
++2. Start `qvm-shutdown --force fw1` in the background.
++3. After the delay, run `qvm-start c1`.
++
++| Delay | State of `fw1` at the start request | `qvm-start c1` |
++|---|---|---|
++| 0.2 s | Transient | exit code 1, "Got empty response from qubesd" |
++| 0.5 s | Transient | exit code 1, "Got empty response from qubesd" |
++| 0.7 s | Transient | exit code 1, "Got empty response from qubesd" |
++| 0.9 s | Transient | exit code 1, "Got empty response from qubesd" |
++| 1.1 s | Transient | exit code 1, "Got empty response from qubesd" |
++
++All five starts produced the same traceback, and qubesd remained active after the last one (`S3: qubesd active=active` in [events.log](events.log)). First traceback excerpt, without the journal prefix ([qubesd-journal.txt](qubesd-journal.txt) has it in full):
++
++```text
++ERROR: vm.c1: Start failed: (104, 'Connection reset by peer')
++ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.vm.Start' dest=b'c1' arg=b'' len(untrusted_payload)=0
++  File "/usr/lib/python3.13/site-packages/qubes/vm/mix/net.py", line 773, in on_pre_spawn
++  File "/usr/lib/python3.13/site-packages/qubes/vm/mix/net.py", line 564, in reload_connected_ips
++qubesdb.Error: (104, 'Connection reset by peer')
++```
++
++## First observation
++
++The main runs of the start-up and shutdown tests, on another bare-metal Qubes OS 4.3.2 machine, requested 7 starts while the firewall qube shut down. 3 of them failed with the same error and traceback: [A4-d1](../QubesOS__qubes-issues__11352__start-up-and-shutdown/runs/A4-d1/events.log), with the firewall qube in the Dying state, and [A4b-d0.6](../QubesOS__qubes-issues__11352__start-up-and-shutdown/runs/A4b-d0.6/events.log) and [A4b-d0.9](../QubesOS__qubes-issues__11352__start-up-and-shutdown/runs/A4b-d0.9/events.log), in the Transient state. The traceback is in [a4-qubesd-exception.txt](../QubesOS__qubes-issues__11352__start-up-and-shutdown/a4-qubesd-exception.txt). 3 other starts failed with a libxl error, A4-d0, A4b-d0 and A4b-d0.3. In the 7th, A4b-d1.2, dom0 started the firewall qube again first and then the qube.
++
++## Related
++
++The test of the fix for [advisory 77](../../advisories/02-outside-threat-model-worth-fixing/77-LOW-qubesd-net-qube-keeps-old-firewall-rules.md) saw a similar failure when the net qube of a qube changes. `qvm-prefs` set a new net qube while the old one shut down and answered `qvm-prefs: error: Failed to access 'netvm' property`. qubesd logged an unhandled exception from the property setter, with the stock package and with the fix. The change took effect anyway ([events.log, line 4](../QubesOS__qubes-core-admin__stale-firewall-rules/traces/stock-before/regress2/events.log), [journal excerpt](../QubesOS__qubes-core-admin__stale-firewall-rules/traces/stock-before/regress2/s01-journal-excerpt.txt), [result](../QubesOS__qubes-core-admin__stale-firewall-rules/traces/stock-before/regress2/results.txt)). The excerpt omits the last exception line, so the cause may differ.
++
++## Not covered
++
++- Starts at system start-up or shutdown, and qubes that start automatically.
++- A disposable as the started qube.
++- Other kinds of net qube, such as sys-net or a VPN qube.
++- No fix was written or tested.
++
++## Files
++
++| File | Content |
++|---|---|
++| [events.log](events.log) | test steps with dom0 timestamps and each `qvm-start` result |
++| [qubesd-journal.txt](qubesd-journal.txt) | the qubesd journal from the first start request to the end of the test |
++| [dom0-env.txt](dom0-env.txt) | dom0 of the test machine: host name, boot ID, kernel, Xen, the value of `/sys/kernel/mm/ksm/run`, packages |
++| [tools/run-start-while-shutdown.sh][driver] | the test driver excerpt for these starts |
++
++[driver]: tools/run-start-while-shutdown.sh
++
++Only the test qube names changed in these files, to `c1` and `fw1`, and both logs cover only this test. The script needs two shell variables: `EV`, the event log, and `LOGDIR`, a folder for its output. It also needs a qube `c1` whose net qube is `fw1`.
++
++Models used: finding by Claude Opus 5.5, reproduction by Gemini 4 Neon, review of this text by GPT 6.3 Astra, text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-core-admin__start-while-net-qube-shuts-down/dom0-env.txt b/proofs/QubesOS__qubes-core-admin__start-while-net-qube-shuts-down/dom0-env.txt
+new file mode 100644
+index 000000000..6ccab477d
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__start-while-net-qube-shuts-down/dom0-env.txt
+@@ -0,0 +1,9 @@
++dom0
++2b9452b8-8c8e-474c-81a2-e988c10e27da
++6.18.64-1.qubes.fc41.x86_64
++xen_version            : 4.19.6
++0
++qubes-core-dom0-4.3.53-1.fc41.noarch
++qubes-core-admin-client-4.3.36-1.fc41.noarch
++qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
++xen-runtime-4.19.6-7.fc41.x86_64
+diff --git a/proofs/QubesOS__qubes-core-admin__start-while-net-qube-shuts-down/events.log b/proofs/QubesOS__qubes-core-admin__start-while-net-qube-shuts-down/events.log
+new file mode 100644
+index 000000000..87c3a02c3
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__start-while-net-qube-shuts-down/events.log
+@@ -0,0 +1,22 @@
++1797276708.612 19:31:48.617 === SUITE 3 START ===
++1797276712.860 19:31:52.863 S3-d0.2: shutting down fw1, sleeping 0.2s then starting c1
++1797276713.197 19:31:53.201 S3-d0.2: qvm-start c1 (fw1 state=Transient)
++1797276716.915 19:31:56.918 S3-d0.2: qvm-start c1 rc=1 out=Error: Got empty response from qubesd. See journalctl in dom0 for details. 
++1797276719.064 19:31:59.066 S3-d0.2: end
++1797276727.999 19:32:08.002 S3-d0.5: shutting down fw1, sleeping 0.5s then starting c1
++1797276728.639 19:32:08.642 S3-d0.5: qvm-start c1 (fw1 state=Transient)
++1797276732.151 19:32:12.155 S3-d0.5: qvm-start c1 rc=1 out=Error: Got empty response from qubesd. See journalctl in dom0 for details. 
++1797276734.285 19:32:14.288 S3-d0.5: end
++1797276743.007 19:32:23.010 S3-d0.7: shutting down fw1, sleeping 0.7s then starting c1
++1797276743.816 19:32:23.819 S3-d0.7: qvm-start c1 (fw1 state=Transient)
++1797276747.764 19:32:27.766 S3-d0.7: qvm-start c1 rc=1 out=Error: Got empty response from qubesd. See journalctl in dom0 for details. 
++1797276749.899 19:32:29.902 S3-d0.7: end
++1797276758.347 19:32:38.350 S3-d0.9: shutting down fw1, sleeping 0.9s then starting c1
++1797276759.360 19:32:39.363 S3-d0.9: qvm-start c1 (fw1 state=Transient)
++1797276763.651 19:32:43.653 S3-d0.9: qvm-start c1 rc=1 out=Error: Got empty response from qubesd. See journalctl in dom0 for details. 
++1797276765.797 19:32:45.800 S3-d0.9: end
++1797276774.310 19:32:54.313 S3-d1.1: shutting down fw1, sleeping 1.1s then starting c1
++1797276775.520 19:32:55.523 S3-d1.1: qvm-start c1 (fw1 state=Transient)
++1797276779.318 19:32:59.321 S3-d1.1: qvm-start c1 rc=1 out=Error: Got empty response from qubesd. See journalctl in dom0 for details. 
++1797276781.442 19:33:01.445 S3-d1.1: end
++1797276781.626 19:33:01.629 S3: qubesd active=active
+diff --git a/proofs/QubesOS__qubes-core-admin__start-while-net-qube-shuts-down/qubesd-journal.txt b/proofs/QubesOS__qubes-core-admin__start-while-net-qube-shuts-down/qubesd-journal.txt
+new file mode 100644
+index 000000000..1aabd9cd6
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__start-while-net-qube-shuts-down/qubesd-journal.txt
+@@ -0,0 +1,201 @@
++Dec 14 19:31:53 dom0 qubesd[1773944]: INFO: vm.c1: Starting qube c1
++Dec 14 19:31:55 dom0 qubesd[1773944]: ERROR: vm.c1: Start failed: (104, 'Connection reset by peer')
++Dec 14 19:31:56 dom0 qubesd[1773944]: ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.vm.Start' dest=b'c1' arg=b'' len(untrusted_payload)=0
++Dec 14 19:31:56 dom0 qubesd[1773944]: Traceback (most recent call last):
++Dec 14 19:31:56 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 339, in respond
++Dec 14 19:31:56 dom0 qubesd[1773944]:     response = await self.mgmt.execute(
++Dec 14 19:31:56 dom0 qubesd[1773944]:                ^^^^^^^^^^^^^^^^^^^^^^^^
++Dec 14 19:31:56 dom0 qubesd[1773944]:         untrusted_payload=untrusted_payload
++Dec 14 19:31:56 dom0 qubesd[1773944]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++Dec 14 19:31:56 dom0 qubesd[1773944]:     )
++Dec 14 19:31:56 dom0 qubesd[1773944]:     ^
++Dec 14 19:31:56 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/api/admin.py", line 967, in vm_start
++Dec 14 19:31:56 dom0 qubesd[1773944]:     await self.dest.start()
++Dec 14 19:31:56 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/vm/qubesvm.py", line 1479, in start
++Dec 14 19:31:56 dom0 qubesd[1773944]:     await self.fire_event_async(
++Dec 14 19:31:56 dom0 qubesd[1773944]:         "domain-pre-spawn", pre_event=True, start_guid=start_guid
++Dec 14 19:31:56 dom0 qubesd[1773944]:     )
++Dec 14 19:31:56 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 235, in fire_event_async
++Dec 14 19:31:56 dom0 qubesd[1773944]:     sync_effects, async_effects = self._fire_event(
++Dec 14 19:31:56 dom0 qubesd[1773944]:                                   ~~~~~~~~~~~~~~~~^
++Dec 14 19:31:56 dom0 qubesd[1773944]:         event, kwargs, pre_event=pre_event
++Dec 14 19:31:56 dom0 qubesd[1773944]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++Dec 14 19:31:56 dom0 qubesd[1773944]:     )
++Dec 14 19:31:56 dom0 qubesd[1773944]:     ^
++Dec 14 19:31:56 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 170, in _fire_event
++Dec 14 19:31:56 dom0 qubesd[1773944]:     effect = func(self, event, **kwargs)
++Dec 14 19:31:56 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/vm/mix/net.py", line 773, in on_pre_spawn
++Dec 14 19:31:56 dom0 qubesd[1773944]:     self.netvm.reload_connected_ips()
++Dec 14 19:31:56 dom0 qubesd[1773944]:     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
++Dec 14 19:31:56 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/vm/mix/net.py", line 564, in reload_connected_ips
++Dec 14 19:31:56 dom0 qubesd[1773944]:     self.untrusted_qdb.write("/connected-ips", " ".join(connected_ips))
++Dec 14 19:31:56 dom0 qubesd[1773944]:     ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++Dec 14 19:31:56 dom0 qubesd[1773944]: qubesdb.Error: (104, 'Connection reset by peer')
++Dec 14 19:31:59 dom0 qubesd[1773944]: INFO: vm.fw1: Starting qube fw1
++Dec 14 19:32:01 dom0 qubesd[1773944]: INFO: vm.fw1: Setting Qubes DB info for the qube
++Dec 14 19:32:01 dom0 qubesd[1773944]: INFO: vm.fw1: Starting Qubes DB
++Dec 14 19:32:01 dom0 runuser[2190000]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
++Dec 14 19:32:01 dom0 runuser[2190000]: pam_unix(runuser:session): session closed for user user
++Dec 14 19:32:01 dom0 qubesd[1773944]: INFO: vm.fw1: Activating qube
++Dec 14 19:32:01 dom0 runuser[2190010]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
++Dec 14 19:32:06 dom0 runuser[2190010]: pam_unix(runuser:session): session closed for user user
++Dec 14 19:32:06 dom0 qubesd[1773944]: WARNING: protocol error for call b'admin.vm.device.webcam.Attached'+b'' (b'dom0' → b'fw1') with payload of 0 bytes
++Dec 14 19:32:08 dom0 qubesd[1773944]: INFO: vm.c1: Starting qube c1
++Dec 14 19:32:10 dom0 qubesd[1773944]: ERROR: vm.c1: Start failed: (104, 'Connection reset by peer')
++Dec 14 19:32:12 dom0 qubesd[1773944]: ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.vm.Start' dest=b'c1' arg=b'' len(untrusted_payload)=0
++Dec 14 19:32:12 dom0 qubesd[1773944]: Traceback (most recent call last):
++Dec 14 19:32:12 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 339, in respond
++Dec 14 19:32:12 dom0 qubesd[1773944]:     response = await self.mgmt.execute(
++Dec 14 19:32:12 dom0 qubesd[1773944]:                ^^^^^^^^^^^^^^^^^^^^^^^^
++Dec 14 19:32:12 dom0 qubesd[1773944]:         untrusted_payload=untrusted_payload
++Dec 14 19:32:12 dom0 qubesd[1773944]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++Dec 14 19:32:12 dom0 qubesd[1773944]:     )
++Dec 14 19:32:12 dom0 qubesd[1773944]:     ^
++Dec 14 19:32:12 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/api/admin.py", line 967, in vm_start
++Dec 14 19:32:12 dom0 qubesd[1773944]:     await self.dest.start()
++Dec 14 19:32:12 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/vm/qubesvm.py", line 1479, in start
++Dec 14 19:32:12 dom0 qubesd[1773944]:     await self.fire_event_async(
++Dec 14 19:32:12 dom0 qubesd[1773944]:         "domain-pre-spawn", pre_event=True, start_guid=start_guid
++Dec 14 19:32:12 dom0 qubesd[1773944]:     )
++Dec 14 19:32:12 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 235, in fire_event_async
++Dec 14 19:32:12 dom0 qubesd[1773944]:     sync_effects, async_effects = self._fire_event(
++Dec 14 19:32:12 dom0 qubesd[1773944]:                                   ~~~~~~~~~~~~~~~~^
++Dec 14 19:32:12 dom0 qubesd[1773944]:         event, kwargs, pre_event=pre_event
++Dec 14 19:32:12 dom0 qubesd[1773944]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++Dec 14 19:32:12 dom0 qubesd[1773944]:     )
++Dec 14 19:32:12 dom0 qubesd[1773944]:     ^
++Dec 14 19:32:12 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 170, in _fire_event
++Dec 14 19:32:12 dom0 qubesd[1773944]:     effect = func(self, event, **kwargs)
++Dec 14 19:32:12 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/vm/mix/net.py", line 773, in on_pre_spawn
++Dec 14 19:32:12 dom0 qubesd[1773944]:     self.netvm.reload_connected_ips()
++Dec 14 19:32:12 dom0 qubesd[1773944]:     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
++Dec 14 19:32:12 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/vm/mix/net.py", line 564, in reload_connected_ips
++Dec 14 19:32:12 dom0 qubesd[1773944]:     self.untrusted_qdb.write("/connected-ips", " ".join(connected_ips))
++Dec 14 19:32:12 dom0 qubesd[1773944]:     ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++Dec 14 19:32:12 dom0 qubesd[1773944]: qubesdb.Error: (104, 'Connection reset by peer')
++Dec 14 19:32:14 dom0 qubesd[1773944]: INFO: vm.fw1: Starting qube fw1
++Dec 14 19:32:16 dom0 qubesd[1773944]: INFO: vm.fw1: Setting Qubes DB info for the qube
++Dec 14 19:32:16 dom0 qubesd[1773944]: INFO: vm.fw1: Starting Qubes DB
++Dec 14 19:32:16 dom0 runuser[2190253]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
++Dec 14 19:32:16 dom0 runuser[2190253]: pam_unix(runuser:session): session closed for user user
++Dec 14 19:32:16 dom0 qubesd[1773944]: INFO: vm.fw1: Activating qube
++Dec 14 19:32:16 dom0 runuser[2190262]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
++Dec 14 19:32:21 dom0 runuser[2190262]: pam_unix(runuser:session): session closed for user user
++Dec 14 19:32:22 dom0 qubesd[1773944]: WARNING: protocol error for call b'admin.vm.device.webcam.Attached'+b'' (b'dom0' → b'fw1') with payload of 0 bytes
++Dec 14 19:32:23 dom0 qubesd[1773944]: INFO: vm.c1: Starting qube c1
++Dec 14 19:32:25 dom0 qubesd[1773944]: ERROR: vm.c1: Start failed: (104, 'Connection reset by peer')
++Dec 14 19:32:27 dom0 qubesd[1773944]: ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.vm.Start' dest=b'c1' arg=b'' len(untrusted_payload)=0
++Dec 14 19:32:27 dom0 qubesd[1773944]: Traceback (most recent call last):
++Dec 14 19:32:27 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 339, in respond
++Dec 14 19:32:27 dom0 qubesd[1773944]:     response = await self.mgmt.execute(
++Dec 14 19:32:27 dom0 qubesd[1773944]:                ^^^^^^^^^^^^^^^^^^^^^^^^
++Dec 14 19:32:27 dom0 qubesd[1773944]:         untrusted_payload=untrusted_payload
++Dec 14 19:32:27 dom0 qubesd[1773944]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++Dec 14 19:32:27 dom0 qubesd[1773944]:     )
++Dec 14 19:32:27 dom0 qubesd[1773944]:     ^
++Dec 14 19:32:27 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/api/admin.py", line 967, in vm_start
++Dec 14 19:32:27 dom0 qubesd[1773944]:     await self.dest.start()
++Dec 14 19:32:27 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/vm/qubesvm.py", line 1479, in start
++Dec 14 19:32:27 dom0 qubesd[1773944]:     await self.fire_event_async(
++Dec 14 19:32:27 dom0 qubesd[1773944]:         "domain-pre-spawn", pre_event=True, start_guid=start_guid
++Dec 14 19:32:27 dom0 qubesd[1773944]:     )
++Dec 14 19:32:27 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 235, in fire_event_async
++Dec 14 19:32:27 dom0 qubesd[1773944]:     sync_effects, async_effects = self._fire_event(
++Dec 14 19:32:27 dom0 qubesd[1773944]:                                   ~~~~~~~~~~~~~~~~^
++Dec 14 19:32:27 dom0 qubesd[1773944]:         event, kwargs, pre_event=pre_event
++Dec 14 19:32:27 dom0 qubesd[1773944]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++Dec 14 19:32:27 dom0 qubesd[1773944]:     )
++Dec 14 19:32:27 dom0 qubesd[1773944]:     ^
++Dec 14 19:32:27 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 170, in _fire_event
++Dec 14 19:32:27 dom0 qubesd[1773944]:     effect = func(self, event, **kwargs)
++Dec 14 19:32:27 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/vm/mix/net.py", line 773, in on_pre_spawn
++Dec 14 19:32:27 dom0 qubesd[1773944]:     self.netvm.reload_connected_ips()
++Dec 14 19:32:27 dom0 qubesd[1773944]:     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
++Dec 14 19:32:27 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/vm/mix/net.py", line 564, in reload_connected_ips
++Dec 14 19:32:27 dom0 qubesd[1773944]:     self.untrusted_qdb.write("/connected-ips", " ".join(connected_ips))
++Dec 14 19:32:27 dom0 qubesd[1773944]:     ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++Dec 14 19:32:27 dom0 qubesd[1773944]: qubesdb.Error: (104, 'Connection reset by peer')
++Dec 14 19:32:29 dom0 qubesd[1773944]: INFO: vm.fw1: Starting qube fw1
++Dec 14 19:32:31 dom0 qubesd[1773944]: INFO: vm.fw1: Setting Qubes DB info for the qube
++Dec 14 19:32:31 dom0 qubesd[1773944]: INFO: vm.fw1: Starting Qubes DB
++Dec 14 19:32:31 dom0 runuser[2190508]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
++Dec 14 19:32:31 dom0 runuser[2190508]: pam_unix(runuser:session): session closed for user user
++Dec 14 19:32:31 dom0 qubesd[1773944]: INFO: vm.fw1: Activating qube
++Dec 14 19:32:31 dom0 runuser[2190516]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
++Dec 14 19:32:37 dom0 runuser[2190516]: pam_unix(runuser:session): session closed for user user
++Dec 14 19:32:37 dom0 qubesd[1773944]: WARNING: protocol error for call b'admin.vm.device.webcam.Attached'+b'' (b'dom0' → b'fw1') with payload of 0 bytes
++Dec 14 19:32:39 dom0 qubesd[1773944]: INFO: vm.c1: Starting qube c1
++Dec 14 19:32:41 dom0 qubesd[1773944]: ERROR: vm.c1: Start failed: (104, 'Connection reset by peer')
++Dec 14 19:32:43 dom0 qubesd[1773944]: ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.vm.Start' dest=b'c1' arg=b'' len(untrusted_payload)=0
++Dec 14 19:32:43 dom0 qubesd[1773944]: Traceback (most recent call last):
++Dec 14 19:32:43 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 339, in respond
++Dec 14 19:32:43 dom0 qubesd[1773944]:     response = await self.mgmt.execute(
++Dec 14 19:32:43 dom0 qubesd[1773944]:                ^^^^^^^^^^^^^^^^^^^^^^^^
++Dec 14 19:32:43 dom0 qubesd[1773944]:         untrusted_payload=untrusted_payload
++Dec 14 19:32:43 dom0 qubesd[1773944]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++Dec 14 19:32:43 dom0 qubesd[1773944]:     )
++Dec 14 19:32:43 dom0 qubesd[1773944]:     ^
++Dec 14 19:32:43 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/api/admin.py", line 967, in vm_start
++Dec 14 19:32:43 dom0 qubesd[1773944]:     await self.dest.start()
++Dec 14 19:32:43 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/vm/qubesvm.py", line 1479, in start
++Dec 14 19:32:43 dom0 qubesd[1773944]:     await self.fire_event_async(
++Dec 14 19:32:43 dom0 qubesd[1773944]:         "domain-pre-spawn", pre_event=True, start_guid=start_guid
++Dec 14 19:32:43 dom0 qubesd[1773944]:     )
++Dec 14 19:32:43 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 235, in fire_event_async
++Dec 14 19:32:43 dom0 qubesd[1773944]:     sync_effects, async_effects = self._fire_event(
++Dec 14 19:32:43 dom0 qubesd[1773944]:                                   ~~~~~~~~~~~~~~~~^
++Dec 14 19:32:43 dom0 qubesd[1773944]:         event, kwargs, pre_event=pre_event
++Dec 14 19:32:43 dom0 qubesd[1773944]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++Dec 14 19:32:43 dom0 qubesd[1773944]:     )
++Dec 14 19:32:43 dom0 qubesd[1773944]:     ^
++Dec 14 19:32:43 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 170, in _fire_event
++Dec 14 19:32:43 dom0 qubesd[1773944]:     effect = func(self, event, **kwargs)
++Dec 14 19:32:43 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/vm/mix/net.py", line 773, in on_pre_spawn
++Dec 14 19:32:43 dom0 qubesd[1773944]:     self.netvm.reload_connected_ips()
++Dec 14 19:32:43 dom0 qubesd[1773944]:     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
++Dec 14 19:32:43 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/vm/mix/net.py", line 564, in reload_connected_ips
++Dec 14 19:32:43 dom0 qubesd[1773944]:     self.untrusted_qdb.write("/connected-ips", " ".join(connected_ips))
++Dec 14 19:32:43 dom0 qubesd[1773944]:     ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++Dec 14 19:32:43 dom0 qubesd[1773944]: qubesdb.Error: (104, 'Connection reset by peer')
++Dec 14 19:32:45 dom0 qubesd[1773944]: INFO: vm.fw1: Starting qube fw1
++Dec 14 19:32:47 dom0 qubesd[1773944]: INFO: vm.fw1: Setting Qubes DB info for the qube
++Dec 14 19:32:47 dom0 qubesd[1773944]: INFO: vm.fw1: Starting Qubes DB
++Dec 14 19:32:47 dom0 runuser[2190757]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
++Dec 14 19:32:47 dom0 runuser[2190757]: pam_unix(runuser:session): session closed for user user
++Dec 14 19:32:47 dom0 qubesd[1773944]: INFO: vm.fw1: Activating qube
++Dec 14 19:32:47 dom0 runuser[2190765]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
++Dec 14 19:32:53 dom0 runuser[2190765]: pam_unix(runuser:session): session closed for user user
++Dec 14 19:32:53 dom0 qubesd[1773944]: WARNING: protocol error for call b'admin.vm.device.webcam.Attached'+b'' (b'dom0' → b'fw1') with payload of 0 bytes
++Dec 14 19:32:55 dom0 qubesd[1773944]: INFO: vm.c1: Starting qube c1
++Dec 14 19:32:57 dom0 qubesd[1773944]: ERROR: vm.c1: Start failed: (104, 'Connection reset by peer')
++Dec 14 19:32:59 dom0 qubesd[1773944]: ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.vm.Start' dest=b'c1' arg=b'' len(untrusted_payload)=0
++Dec 14 19:32:59 dom0 qubesd[1773944]: Traceback (most recent call last):
++Dec 14 19:32:59 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 339, in respond
++Dec 14 19:32:59 dom0 qubesd[1773944]:     response = await self.mgmt.execute(
++Dec 14 19:32:59 dom0 qubesd[1773944]:                ^^^^^^^^^^^^^^^^^^^^^^^^
++Dec 14 19:32:59 dom0 qubesd[1773944]:         untrusted_payload=untrusted_payload
++Dec 14 19:32:59 dom0 qubesd[1773944]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++Dec 14 19:32:59 dom0 qubesd[1773944]:     )
++Dec 14 19:32:59 dom0 qubesd[1773944]:     ^
++Dec 14 19:32:59 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/api/admin.py", line 967, in vm_start
++Dec 14 19:32:59 dom0 qubesd[1773944]:     await self.dest.start()
++Dec 14 19:32:59 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/vm/qubesvm.py", line 1479, in start
++Dec 14 19:32:59 dom0 qubesd[1773944]:     await self.fire_event_async(
++Dec 14 19:32:59 dom0 qubesd[1773944]:         "domain-pre-spawn", pre_event=True, start_guid=start_guid
++Dec 14 19:32:59 dom0 qubesd[1773944]:     )
++Dec 14 19:32:59 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 235, in fire_event_async
++Dec 14 19:32:59 dom0 qubesd[1773944]:     sync_effects, async_effects = self._fire_event(
++Dec 14 19:32:59 dom0 qubesd[1773944]:                                   ~~~~~~~~~~~~~~~~^
++Dec 14 19:32:59 dom0 qubesd[1773944]:         event, kwargs, pre_event=pre_event
++Dec 14 19:32:59 dom0 qubesd[1773944]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++Dec 14 19:32:59 dom0 qubesd[1773944]:     )
++Dec 14 19:32:59 dom0 qubesd[1773944]:     ^
++Dec 14 19:32:59 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 170, in _fire_event
++Dec 14 19:32:59 dom0 qubesd[1773944]:     effect = func(self, event, **kwargs)
++Dec 14 19:32:59 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/vm/mix/net.py", line 773, in on_pre_spawn
++Dec 14 19:32:59 dom0 qubesd[1773944]:     self.netvm.reload_connected_ips()
++Dec 14 19:32:59 dom0 qubesd[1773944]:     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
++Dec 14 19:32:59 dom0 qubesd[1773944]:   File "/usr/lib/python3.13/site-packages/qubes/vm/mix/net.py", line 564, in reload_connected_ips
++Dec 14 19:32:59 dom0 qubesd[1773944]:     self.untrusted_qdb.write("/connected-ips", " ".join(connected_ips))
++Dec 14 19:32:59 dom0 qubesd[1773944]:     ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++Dec 14 19:32:59 dom0 qubesd[1773944]: qubesdb.Error: (104, 'Connection reset by peer')
+diff --git a/proofs/QubesOS__qubes-core-admin__start-while-net-qube-shuts-down/tools/run-start-while-shutdown.sh b/proofs/QubesOS__qubes-core-admin__start-while-net-qube-shuts-down/tools/run-start-while-shutdown.sh
+new file mode 100644
+index 000000000..d9332e483
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__start-while-net-qube-shuts-down/tools/run-start-while-shutdown.sh
+@@ -0,0 +1,26 @@
++ev() {
++    printf '%.3f %s %s\n' "$(date +%s.%3N)" "$(date -u +%H:%M:%S.%3N)" "$*" | tee -a "$EV"
++}
++
++# ==========================================================
++# SUITE 3: Finding 1 (start c1 while fw1 shuts down -> qubesd unhandled exception)
++# ==========================================================
++ev "=== SUITE 3 START ==="
++qvm-shutdown --wait --force c1 || true
++for d in 0.2 0.5 0.7 0.9 1.1; do
++    qvm-start fw1 >/dev/null 2>&1 || true
++    sleep 1
++    ev "S3-d$d: shutting down fw1, sleeping ${d}s then starting c1"
++    qvm-shutdown --force fw1 >/dev/null 2>&1 &
++    sleep "$d"
++    FW_ST=$(qvm-ls --raw-data -O STATE fw1 2>/dev/null | tr -d '\n')
++    ev "S3-d$d: qvm-start c1 (fw1 state=$FW_ST)"
++    qvm-start c1 > "$LOGDIR/s3-d$d-c1start.txt" 2>&1
++    RC=$?
++    ev "S3-d$d: qvm-start c1 rc=$RC out=$(tr '\n' ' ' < "$LOGDIR/s3-d$d-c1start.txt")"
++    sleep 2
++    qvm-shutdown --wait --force c1 fw1 >/dev/null 2>&1 || true
++    ev "S3-d$d: end"
++done
++journalctl -u qubesd --since "3 minutes ago" --no-pager > "$LOGDIR/s3-qubesd-journal.txt" 2>&1 || true
++ev "S3: qubesd active=$(systemctl is-active qubesd)"

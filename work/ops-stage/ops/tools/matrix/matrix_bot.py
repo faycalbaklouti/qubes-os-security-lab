@@ -389,14 +389,153 @@ def strip_lane_ids(text):
     return re.sub(rf'\s*\[{_LANE}\]$', '', text)
 
 
+# Digest items say in plain words what we did, where, and what it says (user, 16 Dec: the updates had become "too technical",
+# "just shows link with internal identifiers no one cares about"): the thread's title and the first sentence of our text
+# come from GitHub, and hashes, tool names and verdict files never reach the room.
+GH_ME = 'faycalbaklouti'
+GH_TOKEN_FILE = '/home/user/ghub'
+GH_REF = re.compile(r'https://github\.com/([\w.-]+)/([\w.-]+)/(pull|issues)/(\d+)'
+                    r'(?:#(?:issuecomment-(\d+)|discussion_r(\d+)|pullrequestreview-(\d+)))?')
+KIND_WORDS = {'sec': ('security fix', 'security issue'), 'bug': ('bug fix', 'bug report'),
+              'perf': ('performance fix', 'performance issue'), 'feat': ('feature', 'feature request')}
+TECH_BITS = re.compile(r'\s*\((?:head|tree|signed|COMMENT|APPROVE|post_apply|resubmit_apply|judge|lane|text by|council)\b[^()]*\)'
+                       r'|\b(?:signed|tree|head) [0-9a-f]{7,40}\b,?|\s*verdict [\w.-]+\.json|;?\s*item [\w.-]+'
+                       r'|[,;]?\s*(?:Message-ID|In-Reply-To) <[^>]*>|[,;]?\s*refused=\{[^}]*\}|[,;]?\s*Sent uid \d+'
+                       r'|\s*\(To [^()]*\)')
+
+
+def gh_get(path):
+    req = urllib.request.Request('https://api.github.com' + path, headers={
+        'Authorization': 'Bearer ' + open(GH_TOKEN_FILE).read().strip(), 'Accept': 'application/vnd.github+json',
+        'User-Agent': 'qubes-audit-status-digest'})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.load(r)
+
+
+def lead_sentence(md, limit=200):
+    """The first sentence a reader meets: the issue template's brief summary, else the first plain paragraph."""
+    md = re.sub(r'<details>.*?</details>|<!--.*?-->', '', md or '', flags=re.S | re.I)
+    m = re.search(r'^#+\s*Brief summary\s*$(.*?)(?=^#|\Z)', md, re.S | re.M | re.I)
+    for para in re.split(r'\n\s*\n', m.group(1) if m else md):
+        p = re.sub(r'\s+', ' ', para).strip()
+        if (not p or p[0] in '>#|<' or p.startswith(('```', '- [', 'Written with AI assistance', 'Models used'))
+                or re.match(r'(?i)(fixes|closes|resolves|related to|part of|follow-up to)\b', p) and len(p) < 120):
+            continue
+        p = re.sub(r'\[([^\]]+)\]\([^)]*\)', r'\1', p).replace('**', '')
+        sentences = re.split(r'(?<=[.!?])\s+(?=[A-Z`"(@])', p)
+        s = sentences[0] if len(sentences[0]) >= 60 or len(sentences) == 1 else ' '.join(sentences[:2])
+        s = s if len(s) <= limit else s[:limit].rsplit(' ', 1)[0] + '...'
+        return s.replace('`', '') if s.count('`') % 2 else s
+    return ''
+
+
+def thread_ref(owner, repo, _kind, num, url):
+    it = gh_get(f'/repos/{owner}/{repo}/issues/{num}')
+    m = re.search(r'\s*\[(bug|sec|perf|feat):(?:low|mid|high)\]\s*$', it.get('title') or '')
+    title = (it.get('title') or '')[:m.start()] if m else it.get('title') or ''
+    name = repo if owner == 'QubesOS' else f'{owner}/{repo}'
+    return it, f'[{name}#{num}]({url})', '*' + title.strip().replace('*', '\\*') + '*', m.group(1) if m else None
+
+
+def answered(owner, repo, num, before, is_pr):
+    """Login of the last person other than us (and not a bot) who wrote in the thread before our comment."""
+    base = f'/repos/{owner}/{repo}'
+    events = [(c['created_at'], c['user']) for c in gh_get(f'{base}/issues/{num}/comments?per_page=100')]
+    if is_pr:
+        events += [(r.get('submitted_at') or '', r['user']) for r in gh_get(f'{base}/pulls/{num}/reviews?per_page=100')]
+        events += [(c['created_at'], c['user']) for c in gh_get(f'{base}/pulls/{num}/comments?per_page=100')]
+    others = [(t, u['login']) for t, u in events
+              if u and t and t < before and u.get('login') != GH_ME and u.get('type') != 'Bot']
+    return max(others)[1] if others else None
+
+
+def describe_comment(m):
+    owner, repo, kind, num, issue_c, review_c, review = m.groups()
+    _it, ref, title, _tag = thread_ref(owner, repo, kind, num, m.group(0))
+    base = f'/repos/{owner}/{repo}'
+    if issue_c:
+        c = gh_get(f'{base}/issues/comments/{issue_c}')
+        who = answered(owner, repo, num, c['created_at'], kind == 'pull')
+        label = f'**Reply** to {who} on' if who else '**Comment** on'
+    elif review_c:
+        c = gh_get(f'{base}/pulls/comments/{review_c}')
+        who = c.get('in_reply_to_id') and gh_get(f'{base}/pulls/comments/{c["in_reply_to_id"]}')['user']['login']
+        label = f"**Reply** to {who}'s review comment on" if who else '**Review comment** on'
+    else:
+        c = gh_get(f'{base}/pulls/{num}/reviews/{review}')
+        label = '**Review** of'
+    lead = lead_sentence(c.get('body'))
+    addressed = re.match(r'@([\w-]+),?\s+(.*)', lead)
+    if addressed and issue_c:
+        label, lead = f'**Reply** to {addressed.group(1)} on', addressed.group(2)[:1].upper() + addressed.group(2)[1:]
+    return f'{label} {ref}, {title}' + (f': {lead}' if lead else '')
+
+
+def describe_action(line, reply_line=None):
+    """One plain item for a public ACTIONS.md line; falls back to the cleaned line when GitHub can't be read."""
+    t = re.sub(r'^\d{2}:\d{2} UTC\s+', '', line)
+    try:
+        if t.startswith('mail:'):
+            return '**Mail** ' + TECH_BITS.sub('', t[5:].strip())
+        rev = re.match(r'(https://github\.com/\S+?/pull/\d+): pushed\b', t)
+        if rev:
+            m = GH_REF.match(rev.group(1))
+            _it, ref, title, _tag = thread_ref(*m.groups()[:4], m.group(0))
+            what = 'the code and the description' if 'set the body' in t else 'the code'
+            s = f'**Updated PR** {ref}, {title}: new version of {what}'
+            rm = reply_line and next((x for x in GH_REF.finditer(reply_line) if x.group(5)), None)
+            if rm:
+                lead = lead_sentence(gh_get(f'/repos/{rm.group(1)}/{rm.group(2)}/issues/comments/{rm.group(5)}').get('body'))
+                s += f'. [Reply]({rm.group(0)})' + (f': {lead}' if lead else '')
+            return s
+        comment = next((x for x in GH_REF.finditer(t) if any(x.groups()[4:])), None)
+        if comment:
+            return describe_comment(comment)
+        new = re.search(r'\bopened (https://github\.com/\S+)', t)
+        m = new and GH_REF.match(new.group(1))
+        if m:
+            it, ref, title, tag = thread_ref(*m.groups()[:4], m.group(0))
+            is_pr = m.group(3) == 'pull'
+            label = '**New PR**' if is_pr else '**New issue**'
+            what = f', a {KIND_WORDS[tag][0 if is_pr else 1]}' if tag else ''
+            fixes = re.search(r'(?im)^(?:fixes|closes|resolves):?\s+(\S+#\d+)', it.get('body') or '')
+            lead = lead_sentence(it.get('body'))
+            return (f'{label} {ref}{what}: {title}.' + (f' {lead}' if lead else '')
+                    + (f' It fixes {fixes.group(1)}.' if fixes and is_pr else ''))
+    except Exception as err:
+        print(f'digest: no GitHub details for {t[:90]!r}: {type(err).__name__}: {err}', file=sys.stderr)
+    return re.sub(r'\s{2,}', ' ', strip_lane_ids(TECH_BITS.sub('', t))).strip()
+
+
+def describe_actions(lines):
+    """Describe each line; a PR revision and the reply posted with it become one item."""
+    out, used = [], set()
+    for i, line in enumerate(lines):
+        if i in used:
+            continue
+        rev = re.match(r'(?:\d{2}:\d{2} UTC\s+)?(https://github\.com/\S+?/pull/\d+): pushed\b', line)
+        reply = None
+        if rev:
+            j = next((j for j in range(i + 1, len(lines)) if j not in used
+                      and re.sub(r'^\d{2}:\d{2} UTC\s+', '', lines[j]).startswith(rev.group(1) + ': posted the reply ')), None)
+            if j is not None:
+                used.add(j)
+                reply = lines[j]
+        out.append(describe_action(line, reply))
+    return out
+
+
 def cmd_digest():
     require_orchestrator()
     s = load()
     lines = open(ACTIONS).read().splitlines()
     start = s.get('actions_seen', len(lines))
     acts = [l[2:] for l in lines[start:] if l.startswith('- ')]
-    acts = [l for l in acts if PUBLIC_ACTION.search(l) and NEW_ARTIFACT.search(l) and not INTERNAL.search(l)
-            and not re.search(r'\b(edited|retitled|published)\b', l, re.I)]
+    # The user's own posts (user, 16 Dec: "don't send status update on matrix about manual comments") and private
+    # mail are not status items.
+    acts = [l for l in acts if PUBLIC_ACTION.search(l) and (NEW_ARTIFACT.search(l) or re.search(r'/pull/\d+: pushed\b', l))
+            and not INTERNAL.search(l) and not re.search(r'\b(edited|retitled|published)\b', l, re.I)
+            and 'posted manually by the user' not in l and not re.search(r'\bprivate (?:reply|mail|message)\b', l, re.I)]
     queued = [json.loads(l) for l in open(QUEUE)] if os.path.exists(QUEUE) else []
     seen = set(s.get('posted_keys', []))
     groups = {'finished': [], 'started': [], 'note': [], 'posted': []}
@@ -406,7 +545,7 @@ def cmd_digest():
             continue
         seen.add(k)
         if kind == 'posted':
-            text = strip_lane_ids(re.sub(r'([\w.-]+/[\w.-]+)__(\d+)', r'\1#\2', re.sub(r'^\d{4}-\d{2}-\d{2} ', '', text)))
+            text = re.sub(r'([\w.-]+/[\w.-]+)__(\d+)', r'\1#\2', re.sub(r'^\d{4}-\d{2}-\d{2} ', '', text))
         groups[kind].append(text)
     now = time.time()
     recent = {r: t for r, t in s.get('posted_refs', {}).items() if now - t < 6 * 3600}
@@ -419,7 +558,7 @@ def cmd_digest():
             continue  # already announced in this update or in the last 6 hours
         batch_refs |= r
         fresh.append(t)
-    groups['posted'] = fresh
+    groups['posted'] = describe_actions(fresh)
     parts = []
     for kind in ('finished', 'started', 'note'):
         parts += [f'- {t}' for t in groups[kind]]

@@ -1,0 +1,34 @@
+1. The audit found that firewall rules held during normal `sys-firewall` startup and shutdown in the cases tested. It also found a separate security issue: a net qube can briefly enforce outdated rules when an address reconnects. The change documents both findings and a separate qube startup failure.
+
+2. Users who tighten firewall rules while a qube is halted or connected elsewhere, or whose new qube inherits an old address, can have traffic reach destinations they blocked. Separately, users starting a qube while its net qube shuts down can get an unexplained “Got empty response from qubesd” error.
+
+3. This change adds an advisory, audit notes, and evidence for the startup failure. The linked upstream fix replaces obsolete firewall rules with a drop-all policy when a qube disconnects, unless another running qube shares its address. It stopped four tested cases but left one confirmed case open.
+
+4. `qubesd` is the only writer of these rules, so it can clear them when a qube disconnects. The remaining case requires a change in `qubes-firewall` because publishing a replacement policy doesn't guarantee that the service has applied it.
+
+5. I'd check three things before merging:
+   - Does the advisory distinguish clearly enough between the four cases the fix stopped and the fifth that still leaked? The opening says “one case open,” but the fix section lists two gaps and the final section lists four more untested cases.
+   - Does the evidence justify saying the entries stay on *every* Qubes OS 4.3.2 system, given the configurations excluded from testing?
+   - Why does the audit describe a manual firewall restart as “not a leak” immediately after reporting that blocked packets got through? The distinction between observed traffic and security classification needs to be clear.
+
+6. I would have skimmed these sentences:
+
+   > The precondition is a running net qube that holds older rules for the address.
+
+   > So it doesn't meet the bar of folder `01`.
+
+   > KSM was off, and the results differ by seconds, so they don't rest on sub-second timing.
+
+   > The verification pass also checked the cited code at the upstream `main` commits listed above.
+
+   > Where the two passes disagree, the independent verification pass takes precedence.
+
+   > Both recounts of the 77 runs matched the proof page.
+
+   > KSM (kernel samepage merging) was off, though no result here depends on timing or memory.
+
+   > The same machine and session ran the second check of the start-up and shutdown tests.
+
+   > Both logs cover only this test.
+
+7. Yes, but there is no collapsed “Testing and verification” section in the supplied text. I'd open the linked proof of the fix to check the packet counts, especially the case that still leaked with the fix installed. The visible comparison table already tells me what to look for.

@@ -47,3 +47,73 @@ Result: agrees with ANALYSIS-REV-193-MARMAREK.md; no code change. The round-5 cr
 
 perf2bm's /root/e2e/LOCK and LOCK.display are held since about 16:24 UTC by RESUBMIT-CODE-core-admin-client-w2a: its e541.sh (pid 3089793) started `qvm-start-daemon --all --watch` (pid 3089795), which inherited both lock descriptors and still runs. Not ours; left alone. Follow-up for the orchestrator: that lane's daemon keeps perf2bm's lock until it is stopped.
 So the run uses perf3bm: kit /root/e2e/REV193MA2 (copied from /root/e2e/REV193M on perf2bm, with m193a2.py adding the next remap after each reuse try, pkg.sh pointing at this kit, t193a2.sh as the run script); stock RPMs identical to perf2bm's /root/e2e/L2/stock; throwaway qube e2e-r193a2-gui (fedora-44-xfce, no network). Started 2026-12-15T21:42:54Z with both perf3bm locks.
+
+
+## Live runs of this lane (raw logs: raw-logs/; scrubbed copies in the proof folder, logs/run-N.log)
+
+| Run (proof label) | Host | What | Result |
+|---|---|---|---|
+| 1 (t193a2.sh) | perf3bm, bare-metal Qubes OS 4.3.2, KSM off, boot_id 7824a2b8, 21:42-21:53 UTC | xfwm4: stock 4.3.20, main, tree 1310f3d9 (5 minimized, 105 race, 5 reuse tries plus the next remap), stock again (5 minimized, 30 race) | stock 5/5, 87/105; main 5/5, 88/105; this tree 0/5, 0/105; reuse: main popup 5/5 then popup 5/5, this tree managed 5/5 then popup 5/5; stock again 5/5, 28/30. Must-keep list did not run (qvm-start-daemon on perf3bm takes the hostname as dom0's name, QubesDB has no /name, so it skipped the qube). Stock restored, rpm -V clean, qube removed. |
+| 2 (t193a2b.sh) | perf3bm, same boot | must-keep list via qvm-start-daemon in its own UTS namespace | aborted before any test: qubes-guid could not open the display (X cookie bound to the hostname). Stopped by the lane (qvm-start-daemon and its audio child killed), stock restored, rpm -V clean, qube removed. |
+| - (t193a2c.sh, first try) | perf3bm | - | never started: another lane (REV-2071-DEEPLOW) took both perf3bm locks at 22:10; stopped by the lane while waiting, nothing changed |
+| 3 (t193a2c.sh) | e2e1 lab3 dom0, Qubes OS 4.3.2 in KVM, KSM off in dom0, boot_id 33e4926b, 22:17-22:30 UTC | xfwm4: main and this tree (1 minimized try for the screenshots, 5 quick tries plus the next remap, must-keep list), main again (5 minimized, 30 race, 5 quick); i3 4.25.1: main and this tree, 105 race tries each | quick: main unmapped on root 5/5 then popup 5/5, this tree managed 5/5 then popup 5/5; main again 5/5, 30/30; i3: main 101/105, this tree 0/105. Must-keep: main 12 pass + one read before mapping; this tree stopped at the first check (xterm not found in 20 s). Stock restored, rpm -V clean, i3 removed, qube removed. |
+| 4 (t193a2d.sh) | lab3, same boot, 22:39-22:47 UTC | must-keep list (mk193a2.py) | main: xterm not found (list stopped); this tree: all pass except orclient menu not found, orclient quick unmapped (read too early), zenity read too early; large and GTK menu (full 209x393 menu) pass. Stock restored, rpm -V clean, qube removed. |
+| 5 (t193a2e.sh) | lab3, same boot, 22:51-23:01 UTC | must-keep list (mk193b.py: waits for each state, starts an app once more) | main: xterm opened no window in two starts (list stopped); this tree: every check passes except large (not found: the windows opened after the check gave up, while qrexec calls timed out); quick 5/5 managed. Stock restored, rpm -V clean. The qube's shutdown timed out; removed by the lane at 23:03 UTC under the lock (SWAP.log note). |
+
+Shared-host notes: perf2bm's LOCK and LOCK.display are held since about 16:24 UTC by RESUBMIT-CODE-core-admin-client-w2a (its e541.sh started `qvm-start-daemon --all --watch`, which inherited both lock fds); not touched, follow-up for the orchestrator. On lab3 another lane (EXP-U50-01-FABLE) uses a qube named `untrusted-test` too; my run 3 used that name before it, and runs 4 and 5 used `test-qube`.
+
+Evidence used in the texts: xfwm4 counts and the redundant-map case from run 1; quick case, main again, i3 and the screenshot pair from run 3; must-keep for this tree from run 5 (large and GTK menu also from run 4); must-keep baseline for main from the earlier bare-metal run (REV-193-MARMAREK run 1, logs/earlier/t193m.log, 13/13).
+
+## Council records
+
+| Item | Round | Kind | Critics (valid) | Result |
+|---|---|---|---|---|
+| REV-193-MARMAREK (old lane) | 1 | plan | GPT 6.3 Astra, Gemini 4 Neon | blocking (2), answered |
+| REV-193-MARMAREK | 2, 3 | patch | GPT 6.3 Astra | incomplete (Gemini timed out), answered |
+| REV-193-MARMAREK | 4 | shape, tree 1310f3d9 | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon | clean, ship x3; RESPONSES.md written by this lane |
+| REV-193-MARMAREK | 5 | reply (old draft) | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon | blocking (6); RESPONSES.md written by this lane, answered by the new reply item |
+| REV-193-MARMAREK-A2 | 1 | plan | GPT 6.3 Astra, Gemini 4 Neon | blocking (6), answered; decisions in PLAN.md |
+| REV-193-MARMAREK-A2 | 2 | prose (body, title, commit message) | GPT 6.3 Astra | blocking (7), answered |
+| REV-193-MARMAREK-A2 | 3 | prose | GPT 6.3 Astra | blocking (4 blocking, 9 non-blocking), all answered on 16 Dec in round-3/RESPONSES.md; the last round council.py allows, so the item is held for the orchestrator (needs GRANT-ROUND-4) |
+| REV-193-MARMAREK-A2-reply | 1, 2 | reply | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon | blocking (7, 6), answered |
+| REV-193-MARMAREK-A2-reply | 3 | reply | GPT 6.3 Astra | incomplete (both Gemini critics empty), answered |
+| REV-193-MARMAREK-A2-reply | 4 | reply | GPT 6.3 Astra (one critic per round since council.py changed about 23:00 UTC) | clean; posted text = round-4 artifact, sha256 8c3314595ebe5e196727ee6f1e1437dda8bc5d759f82baab57f260ba7b34c5dd |
+
+## Mechanical checks (D6, C8), with one sentence per WARN
+
+- commit-msg (73b5b928, 16 Dec; 16e60321 before): 0 failures, 0 warnings.
+- shape (tree 1310f3d9, base origin/main 4d8c2519): 0 failures, 1 WARN size (32 changed non-test lines): the rule is two lines, and main has no pending-map tracking, so the two fields, the helper that replaces both XMapWindow() calls and the clearing in the MapNotify handler are needed; 11 of the 32 lines are comments.
+- pr-body (body-assembled.md sha256 f9097bee with title.txt, 16 Dec): 0 failures, 1 WARN S6 on the `Models used:` line, which is one sentence by the disclosure rule.
+- reply (reply.md): 0 failures, 0 warnings.
+- proof README (--kind issue, sha256 9ed811bb, 16 Dec): 0 failures, 1 WARN S6 on the `Models used:` line (same reason).
+- C8 rows: guide read 21:30:46 before the only edit (the message amend at about 22:20); allowed (demonstrated security issue, maintainer labels security and P: major on qubes-issues#11351; this answers the open review); reproduced on main 4d8c2519 (runs 1 and 3); owner note in PLAN-REV-193-MARMAREK.md (validate_override_redirect()); duplication counts above; review findings triaged in every RESPONSES.md; size reason above; build and lint pass on main and the branch (build/ in the proof); three arms live (main bad, this tree good, main again bad: run 3; stock again bad: run 1); built as shipped and run in dom0 before and after, must-keep list passed (runs 4 and 5, earlier run); one commit, author and committer noreply identity, no trailers; shape review ship on 1310f3d9; signing and tree check left to the executor (notes in the queue item); the revision is smaller than the reviewed head (123+/7- -> 27+/5-) and does only what was asked.
+
+## Publishing notes for the executor
+
+- Proof: publish proof-for-publish/QubesOS__qubes-gui-daemon__193/ to the tracker as proofs/QubesOS__qubes-gui-daemon__193-r2/ (proofs/QubesOS__qubes-gui-daemon__193/ already holds the proof of the first head, 63761e0a, linked from earlier posts), PNGs through Git LFS. Then replace every `TRACKER_SHA` in body-assembled.md (three full permalinks: the README blob and the two screenshot raw URLs under proofs/QubesOS__qubes-gui-daemon__193-r2/) with that tracker commit, and check that both screenshots render. post_apply.py refuses a body with `TRACKER_SHA` left in it (16 Dec; the earlier `<PROOF_URL_RAW>` token would have passed its check).
+- The `[untrusted-test]` title bar in the screenshot pair is the role-named throwaway qube of run 3.
+
+
+## 16 Dec: resumed as Claude after a fallback span (this session)
+
+Session 01a27c26 on qubes-lab-aws2, model anthropic/claude-opus-5-5 (PI_MODEL claude-opus-5-5, PI_PROVIDER anthropic), started 2026-12-15T23:59:58Z.
+
+skills loaded: qubes-code-quality/SKILL.md debe010d, qubes-code-quality/references/repos/qubes-gui-daemon.md 91c202f6, qubes-description-quality/SKILL.md 05feccfa, clear-human-communication/SKILL.md ce0062ea, qubes-maintainer-review/SKILL.md cac13d2e, qubes-submission-council/SKILL.md cbac893b 2026-12-16T00:03Z (checked identical to the files at 00:28Z)
+guide read: qubes-gui-daemon 2026-12-16T00:03Z, before the only edit of this session (the message amend at 00:14Z)
+
+Fallback span: attempt-1/out.jsonl shows the last Claude turn (23:24:55Z, ai-gateway-anthropic route of Claude Opus 5.5) ended on a gateway ECONNRESET after 10 retries; after the 23:57Z nudge the chain moved to openai/gpt-6.3-astra at 23:58:55Z (lines 108417-110159). Its 7 tool calls (3 eval reads, 1 ssh ls/find on aws, 3 todo updates) wrote no file: `find -newermt 2026-12-15T23:58:55` lists only runner files (attempt-1/, prompt.md, family.note, started.at, err.log, out.jsonl) on aws2 and nothing on aws. So no file needed a rewrite; everything written after that is from this session.
+
+Council round 3 of REV-193-MARMAREK-A2 (prose) was blocking (4) and is the last round council.py allows (MAX_ROUND 3, no GRANT-ROUND-4). Answered every point in round-3/RESPONSES.md (copied to aws COUNCIL and here as council-a2-round-3-RESPONSES.md) and revised the texts so one granted round can check them:
+- impact narrowed to what was measured (the qube name and most of the frame; a thin strip stays visible) in the body, the commit message, the screenshot caption and the proof README;
+- security grounds right after the symptom, the fix and the two compatibility cases rewritten, the normal-use results split by run;
+- trace folds cut to the decisive lines (user rule of 15 Dec), with the trial lines the SUMMARY lines don't show; body 52,697 -> 28,959 characters;
+- build fold with exact commands: check.sh re-run on 16 Dec 00:15Z in the same Fedora 41 image on origin/main and on 73b5b928 (both: 12 compiler calls with -Werror, 0 warnings; black 4 files unchanged), scrubbed log in the proof as build/check-rerun.log; the duplicate RPM list is gone;
+- "an interface qube other than dom0": the Qubes glossary calls "GUI domain" an outdated term, so the round-2 rejection of that point was wrong;
+- proof links as full permalinks with one `TRACKER_SHA` token, which post_apply.py refuses to post unreplaced;
+- README: the sentence that contradicted the compatibility table is replaced.
+
+Commit: message-only amend 16e60321 -> 73b5b928 (tree 1310f3d9 unchanged, author and committer faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>, unsigned, no trailers; `git diff 16e60321 73b5b928` empty). Patch files and bundle regenerated (bundle heads: fix/keep-managed-windows-non-or 73b5b928, origin/main 4d8c2519). The commit still cherry-picks cleanly onto release4.3 0542143e (checked 00:22Z in a temporary worktree, removed). Upstream main is still 4d8c2519.
+
+Thread and queue, 2026-12-16 about 00:10Z (anonymous API): #193 open, head 63761e0a on faycalbaklouti/qubes-gui-daemon fix/keep-managed-windows-non-or, base main 4d8c2519, one review (marmarek, COMMENTED, 11:53:17Z) with the one inline comment 4928925920, no issue comments, nothing newer. JUDGE-QUEUE: no REV-193-MARMAREK or REV-193-MARMAREK-A2 item in items/, held/ or done/; held/RESUBMIT-CODE-gui-daemon-193.md still holds the older revision.
+
+Held, not queued: both queue items are written as drafts in queue-drafts/ (REV-193-MARMAREK-A2-revision.json, REV-193-MARMAREK-A2-reply.json) with planned_sha256 of the revised files. The reply's own council is clean (round 4) and reply.md is unchanged (sha256 8c331459), but it describes the pushed change, so it waits with the revision.

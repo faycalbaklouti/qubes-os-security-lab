@@ -1,0 +1,334 @@
+diff --git a/advisories/02-outside-threat-model-worth-fixing/77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md b/advisories/02-outside-threat-model-worth-fixing/77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md
+new file mode 100644
+index 000000000..aa572e0ce
+--- /dev/null
++++ b/advisories/02-outside-threat-model-worth-fixing/77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md
+@@ -0,0 +1,109 @@
++# Xen in R4.3: with lazy FPU switching, a qube can see when the qube before it on the same core used AVX
++
++Security grounds: an unprivileged process in a qube can tell whether the qube that ran just before it on the same physical core left AVX register state in use. It can't read what those registers held. The boundary is the isolation between qubes. The precondition is lazy FPU switching in Xen 4.19.6. Going by the Xen source, R4.3 uses it by default on AMD CPUs, on Intel CPUs outside Family 6 and on some Intel Atom and Knights models. It was shown on a bare-metal Intel Xeon E-2386G with lazy switching forced on and both qubes pinned to one core. There, the observing qube told AVX2 and OpenSSL SHA-512 bursts in the other qube apart from idle windows in 20 of 20 windows per run, in four runs, with no false positives. Nothing was measured on AMD hardware.
++
++The Qubes OS [Data leaks][leaks] page treats side channels between qubes as a known limit: it says the only full protection is probably to pause or shut down the other qubes during sensitive work. So this page is in folder `02`, outside the Qubes OS threat model.
++
++| | |
++|---|---|
++| **Classification** | Folder `02`, LOW (`sec:low`). Only activity shows, no register contents. The observer learns about whichever vCPU ran before it on that core, and the default case on AMD wasn't measured. |
++| **Affected** | R4.3 (Xen 4.19.6) on CPUs where Xen chooses lazy switching, which `xl dmesg` shows (see below). Not R4.4: Xen 4.22.0 always switches eagerly. |
++| **How it was proven** | Bare metal: an Intel Xeon E-2386G with KSM off, two boots with `spec-ctrl=eager-fpu=0` and two stock boots with eager switching as the control. The [first record][first] agrees, and so does its nested boot with an Intel Family 15 CPU model (KSM on at the outer host). |
++| **Verified fix** | No patch. The workaround below, `spec-ctrl=eager-fpu=1`, removed the signal in that nested boot. Eager switching cost nothing measurable on the Xeon. |
++| **Upstream** | Part of the feature request [QubesOS/qubes-issues#11369][i11369]. Our [comment][c] there gives these results. |
++
++The [re-check record][re] lists runs, probes and source lines. The [audit notes][notes] cover all results.
++
++[first]: ../../proofs/QubesOS__qubes-issues__11369-xen-mitigations/README.md
++[re]: ../../proofs/QubesOS__qubes-issues__11369-recheck/README.md
++[notes]: ../../docs/audits/exp-u57-2026-12-15.md
++[i11369]: https://github.com/QubesOS/qubes-issues/issues/11369
++[c]: https://github.com/QubesOS/qubes-issues/issues/11369#issuecomment-7690500383
++[leaks]: https://doc.qubes-os.org/en/latest/user/security-in-qubes/data-leaks.html
++[commit]: https://xenbits.xen.org/gitweb/?p=xen.git;a=commit;h=70a6abd2cd17f11b8de29ca5782233e430e97d9a
++[xsa]: https://github.com/QubesOS/qubes-vmm-xen/compare/9a0e6ec386ae5e0960a63c665147bf8c67abe0b7...60777e871b5ad8871caacfd3199f9fceec5b7fde
++
++## Impact
++
++With eager switching, Xen immediately restores the next vCPU's full FPU and vector register state. With lazy switching, Xen restores at most a small part and leaves the rest until that vCPU next uses the FPU. So the AVX registers still hold the state that the previous vCPU left. An ordinary program reads the `XINUSE` bits with an unprivileged instruction (`XGETBV` with ECX set to 1), and those bits show whether that state is in use.
++
++Qubes that put PKRU state in XCR0 see the signal too, and the tested Fedora 44 qubes did, with `XCR0=0x2e7`. For such a vCPU, Xen restores the full state only from a compacted save area, which guests never get. So it restores only the PKRU and MPX state ([source lines](../../proofs/QubesOS__qubes-issues__11369-recheck/README.md#what-the-xen-source-says)).
++
++What limits it:
++
++- The signal is one bit of activity: whether AVX state was in use.
++- The observer learns only about the vCPU that ran before it on that core. The tests pinned both qubes to one core, so they don't show how often a given qube runs just before the observer on a system with other load.
++- Many programs use AVX, so the signal shows bursts of such work, not what the work computed.
++
++## Am I affected?
++
++Run these in dom0, soon after a boot, because `xl dmesg` keeps only the newest part of Xen's log. First the Xen version:
++
++```sh
++xl info | grep xen_version
++```
++
++Only Xen 4.19 (R4.3) has lazy switching. Then the protections that Xen listed at boot:
++
++```sh
++xl dmesg | grep 'Support for'
++```
++
++If the command prints both lines and neither contains `EAGER_FPU`, Xen switches lazily and this page applies. If it prints nothing, the start of the log is gone, so run it again right after the next boot. On the tested Xeon, which gets eager switching by default, a [stock boot](../../proofs/QubesOS__qubes-issues__11369-recheck/logs/b5-xen-dmesg-fpu.txt) printed:
++
++```text
++(XEN)   Support for HVM VMs: MSR_SPEC_CTRL MSR_VIRT_SPEC_CTRL RSB EAGER_FPU BHB-entry
++(XEN)   Support for PV VMs: MSR_SPEC_CTRL EAGER_FPU BHB-entry
++```
++
++A [nested boot](../../proofs/QubesOS__qubes-issues__11369-xen-mitigations/logs/nested-amd-fam25/amd-fam25-arm1-meta.log) with an AMD Family 25 CPU model printed these lines, without `EAGER_FPU`:
++
++```text
++(XEN)   Support for HVM VMs: MSR_SPEC_CTRL MSR_VIRT_SPEC_CTRL RSB IBPB-entry
++(XEN)   Support for PV VMs: MSR_SPEC_CTRL IBPB-entry
++```
++
++The other words in these lines depend on the CPU.
++
++## Workaround
++
++On R4.3, turn on eager switching with the Xen option `spec-ctrl=eager-fpu=1`. In dom0, add it inside `GRUB_CMDLINE_XEN_DEFAULT="..."` in `/etc/default/grub`, then regenerate the GRUB configuration and reboot:
++
++```sh
++sudo grub2-mkconfig -o /boot/grub2/grub.cfg
++sudo reboot
++```
++
++[WORKAROUNDS.md, section 15](../WORKAROUNDS.md#15-optional-cpu-side-channel-hardening-boot-options) describes the same steps for other Xen options, including older UEFI installations. Don't carry the option over to R4.4: going by the source, Xen 4.22 reports it as an invalid value.
++
++Eager switching is the default on the tested Xeon. There, a boot with lazy switching saved no measurable time in hypercall loops, qrexec calls, 1 GiB transfers, qube starts or two qubes running AVX2 on one core. The cost on a CPU that switches lazily by default wasn't measured. Upstream Xen removed lazy switching for 4.22 (commit [70a6abd2cd][commit]).
++
++## Verify the fix
++
++After the reboot, both `Support for` lines should contain `EAGER_FPU`, and Xen should report no invalid option:
++
++```sh
++xl dmesg | grep 'Support for'
++xl dmesg | grep 'has invalid value'    # prints nothing when Xen accepted every option
++```
++
++For a direct test, the [re-check record](../../proofs/QubesOS__qubes-issues__11369-recheck/README.md#reproduce) has the probes and the scripts that pin two throwaway qubes to one core and count the reads that show AVX state in use. With eager switching on the Xeon, none of 7,954,615,477 reads in 18 runs showed it. The first record has a [nested boot with an Intel Family 15 CPU model](../../proofs/QubesOS__qubes-issues__11369-xen-mitigations/README.md#nested-runs-stock-boots-and-one-eager-fpu-boot), where lazy switching is the default. There, 63,722 of 698,813 reads showed it in the covert test, and with `spec-ctrl=eager-fpu=1` none of 8,031,080 reads did.
++
++## Fix state
++
++No patch was sent. [QubesOS/qubes-issues#11369][i11369] asks which of four Xen settings Qubes OS should change, and eager switching in R4.3 is one of them. A default would belong in the R4.3 build only, in its built-in command line or its GRUB default, because Xen 4.22 doesn't accept the option. The issue has the `security` label, and no maintainer had answered it by 15 December 2026.
++
++The qubes-vmm-xen `release4.3` branch moved to Xen 4.19.6-9 on 15 December 2026. Its [new patches][xsa], for XSA-537, XSA-538 and XSA-552, don't change the FPU code.
++
++## What was not tested
++
++- AMD hardware, where R4.3 switches lazily by default.
++- The cost of eager switching on a CPU that switches lazily by default.
++- Qubes that aren't pinned to one core, on a system with other load.
++- Register contents: the probes read only the `XINUSE` bits.
++
++An earlier source review in this tracker describes the same code as finding 04 of [its report](../../audit/tcb/novel-microarchitectural-flaws-qubes-xen.md). Its statements beyond the `XINUSE` bits were not tested.
++
++Models used: first measurements by Gemini 4 Neon, re-check measurements, source reading and this text by Claude Opus 5.5, a source check by Claude Fable 5.2, review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/docs/audits/exp-u57-2026-12-15.md b/docs/audits/exp-u57-2026-12-15.md
+new file mode 100644
+index 000000000..6b0c57a3c
+--- /dev/null
++++ b/docs/audits/exp-u57-2026-12-15.md
+@@ -0,0 +1,106 @@
++# Audit notes: re-check of our Xen mitigation measurements for qubes-issues#11369, 15 December 2026
++
++Setting HWP to its performance preset doesn't close the clock channel between qubes on separate cores, although our first measurements and our first comment on [QubesOS/qubes-issues#11369][i11369] said it does. A re-check on the same machine found that the result depends on how the receiving qube samples its clock. It confirmed the lazy FPU results, which now have [an advisory][adv], and found that R4.4 isn't affected by that item. The lock-hardening costs we reported can't be told apart from differences between boots. Two observations we gave as evidence for the topology item don't show it, and one inference about E-cores isn't supported.
++
++## What was audited
++
++[QubesOS/qubes-issues#11369][i11369] asks whether Qubes OS should change four Xen defaults on modern x86 CPUs: lazy FPU switching, lock hardening, HWP with Hardware Duty Cycling (HDC), and the topology of Intel hybrid CPUs. On 14 December 2026 we measured all four and posted the results in [a comment][c] on the issue, backed by [the first record][first].
++
++| Component | Read at | Installed on the test machine |
++|---|---|---|
++| Xen for R4.3 | qubes-vmm-xen `release4.3` at `9a0e6ec` (Xen 4.19.6, rel 7) | `xen-hypervisor-4.19.6-7.fc41` |
++| Xen for R4.4 | qubes-vmm-xen `main` at `9b0525d` (Xen 4.22.0); upstream tag `RELEASE-4.22.0` | not installed |
++| Default Xen command line | qubes-anaconda `e2a5faf`; the built-in command line of both qubes-vmm-xen branches | the stock line with `smt=off` |
++| dom0 | | `qubes-core-dom0-4.3.53-1.fc41`, kernel 6.18.66-2.qubes.fc41 |
++| Test qubes | | template `fedora-44-xfce`, kernel 6.18.66-2.fc41, `openssl-libs-3.5.9-1.fc44` |
++
++On 15 December 2026 `release4.3` moved to Xen 4.19.6-9. Its [new patches][xsa], for XSA-537, XSA-538 and XSA-552, don't touch the FPU, lock-hardening, HWP or topology code.
++
++## How
++
++The re-check ran on bare metal: an Intel Xeon E-2386G (Rocket Lake) with six cores and `smt=off`, the machine that was host B of the first record. KSM was off in dom0 on every boot. There were six boots: a stock boot that had been up 21 hours, a fresh stock boot, and four one-shot boots with one extra Xen option each. Two throwaway PVH qubes cooperated in the cross-qube tests.
++
++The new probes were written from the first record's description before its sources were read. Then the first record's frequency pair was rebuilt from its sources and run next to them as a control. The decoding rules were fixed before the runs, and the source of both Xen versions was read for every item. Nothing was fuzzed. The [re-check record][re] has the logs, probes and commands.
++
++## Findings
++
++| # | Finding | Verdict | Kind | Where it went |
++|---|---|---|---|---|
++| 1 | With lazy FPU switching, a qube can see whether the qube that ran before it on the same core used AVX registers, also with PKRU state in XCR0 | confirmed on bare metal with lazy switching forced; R4.4 not affected | `sec:low` | [advisory][adv]; results in our [comment][c] on #11369 |
++| 2 | Two cooperating qubes on separate cores pass data through clock changes under the default HWP request, also with `cpufreq=hwp:hdc=no` | confirmed | `feat:mid`, part of #11369 | [comment][c] and [re-check record][re] |
++| 3 | The HWP `performance` preset closes that channel | refuted | correction | comment corrected in place on 15 December 2026; note on the [first record][first] |
++| 4 | A fixed `desired:35` closes it | holds for the payload: neither receiver decoded it, though one run got 42 of 64; one value tested | `feat:mid`, part of #11369 | [comment][c] and [re-check record][re] |
++| 5 | Lock hardening costs 0.9% to 1.4% in dom0 hypercall loops, 0.5% on qrexec calls and 1.2% on qube starts | not separable from differences between boots | correction | comment corrected in place; note on the [first record][first] |
++| 6 | Xen ignores CPUID leaf 0x1F, and a nested boot shows it | confirmed by source; the nested observations don't show it | correction | note on the [first record][first] |
++| 7 | The shared-L3 channel is a lower bound for E-core clusters | not supported | correction | dropped from the comment; note on the [first record][first] |
++| 8 | Our issue body names only `CR4.PKE=0` guests as able to see the FPU signal, and lists qubes-vmm-xen `main` for that item | incomplete, and `main` has no lazy mode | correction | not corrected yet |
++
++## Finding 1: lazy FPU switching
++
++With `spec-ctrl=eager-fpu=0` on two boots, two cooperating qubes on one core passed 64 of 64 bits at 20 bit/s in four runs. At 200 bit/s they passed 60 and 62 of 64 with a sender that stays runnable, like the first record's. With a sender that sleeps for a 0 bit, only 38 and 18 of 64 got through at 200 bit/s. The receiver then often got no read at all during a busy slot. An observing qube told AVX2 and OpenSSL SHA-512 bursts from idle windows in 20 of 20 windows in all four passive runs, with no false positives. The guest's XCR0 was `0x2e7`, with PKRU state, in every run. With eager switching, the default on this CPU, none of 7,954,615,477 reads in 18 runs showed AVX state in use.
++
++The source explains the PKRU case and the defaults. In Xen 4.19.6, lazy switching is the default on AMD and other non-Intel CPUs, on Intel outside Family 6, and on the Intel Family 6 Atom and Knights models that `should_use_eager_fpu()` lists. Our first record named only the first two groups. Xen 4.22.0 has no lazy mode since upstream commit [70a6abd2cd][commit], so the item applies to R4.3 only. The [advisory][adv] has the check, the workaround and its limits.
++
++## Findings 2 to 4: the clock channel
++
++The sender ran on one core and the receiver on another, at 5 bit/s with a 64-bit payload. The new receiver sleeps between short reads: it runs about 86 microseconds of register adds, then sleeps for 0.9 or 4 ms. The first record's receiver keeps its core busy through a 150 ms window per bit and averages the clock over it. Correct bits out of 64, pooled across boots for each receiver, excluding turbo-off runs:
++
++| HWP request | Receiver that sleeps between short reads | First record's receiver |
++|---|---|---|
++| default (EPP 128) | 63 or 64 in 18 runs | 59 to 64 in 4 runs |
++| `performance` | 59 to 64 in 9 runs | 34 in 2 runs |
++| `desired:35` | 25 to 33 in 8 runs, 42 in 1 | 28 and 29 |
++
++Chance is 32 of 64. Under `performance`, the sleeping receiver's clock averaged 4.63 to 4.73 GHz per slot with the sender busy and 3.54 to 4.29 GHz with it asleep, so the channel stays open. Under `desired:35` the clock stayed at 3.43 to 3.45 GHz either way. A third receiver that never sleeps saw 4.65 GHz in every slot under the default request and under `performance`, and decoded at chance, 23 to 38 of 64 in nine runs.
++
++The clock channel isn't a security issue under the Qubes OS threat model, because it needs a cooperating sender, and the [Data leaks][leaks] page says Qubes OS can't prevent cooperative covert channels. Only a fixed `desired:35` kept both receivers from decoding the payload. Its power cost and other fixed levels weren't measured. Whether a qube can tell from its own clock when a non-cooperating qube is busy wasn't tested either.
++
++## Finding 5: lock hardening
++
++With lock hardening, the fastest of seven one-thread `sched_yield` runs took 2515.9 ns. That is 30.8 ns (1.2%) more than on a fresh stock boot, which matches our first figure. But it is only 1.0 ns more than on a stock boot that had been up 21 hours with an idle qube from another test. The two stock boots differ by as much as the cost we reported, so these runs can't attribute it to lock hardening.
++
++With four threads, lock hardening fell between the two stock boots under the default HWP request. Under `performance` it was 2.7 to 2.9% slower than both, but a boot with lazy FPU and no lock hardening was slower than both there too, by 1.7 to 1.9%. The ranges of qrexec calls, 1 GiB transfers and qube starts overlapped those of the two stock boots.
++
++## Findings 6 and 7: topology
++
++Without an Intel hybrid CPU, we made no topology measurements. In Xen 4.19.6 and 4.22.0, `detect_extended_topology()` reads only leaf 0xB. No code under `xen/arch/x86` reads basic leaf 0x1F. The source confirms the claim, but the nested tests don't. Xen keeps basic CPUID leaves only up to 0xd in its policy, so `xen-cpuid -p` never lists leaf 0x1F on any CPU. Credit2 groups CPUs into runqueues by socket by default, so one runqueue for eight cores in one socket says nothing about leaf 0x1F either.
++
++The first record also called its shared-L3 channel between separate P-cores "probably a conservative lower bound" for E-core clusters. An L3 run between P-cores says nothing about E-cores that share an L2 cache, so we dropped that inference from the comment.
++
++## Finding 8: our issue body
++
++The body of #11369 names only one kind of guest: "A `CR4.PKE=0` guest can read the prior vCPU's `XINUSE` bits". Guests with PKRU in XCR0 read them too, as finding 1 shows. The body also lists the qubes-vmm-xen `main` branch for all four items. But that branch builds Xen 4.22.0, which has no lazy FPU mode. As of 15 December 2026 the body hadn't been corrected, and the corrected comment states both facts.
++
++## Smaller corrections
++
++- Our first comment explained slow stock lock-hardening runs with clock dips under the default HWP request. The re-check's runs under `performance` spread less, which fits that explanation but doesn't prove it, so the corrected comment leaves it out.
++- The first record took the HDC state from Xen's boot log with `loglvl=all`. The re-check's boot with `cpufreq=hwp:verbose,hdc=no` ran without it, so its log has no HDC line. Xen printed no warning for the option, as it does for an option it doesn't know.
++
++## Checked and found clean
++
++- Eager FPU switching, the default on the tested Xeon: none of 7,954,615,477 reads in 18 runs on two stock boots showed AVX state in use.
++- Xen 4.22.0 has no lazy FPU mode on any CPU (source).
++- Eager switching cost nothing measurable on the tested Xeon: no consistent difference in hypercall loops, qrexec calls, 1 GiB transfers, qube starts or two qubes running AVX2 on one core.
++- Lock hardening is compiled in and off by default in both Xen versions. `LOCK_HARDEN` appeared in Xen's settings only on the boot with `spec-ctrl=lock-harden`.
++- Lock hardening made no consistent difference to qrexec calls, transfers and qube starts.
++
++## Not covered
++
++- AMD hardware, where R4.3 switches FPU state lazily by default. The first record's nested boot with an AMD Family 25 CPU model shows only the boot setting.
++- Intel hybrid CPUs of the 12th generation and later, including whether their leaf 0x1F reports a module level at all.
++- Power use under the performance preset or a fixed desired level, and desired levels other than 35.
++- Whether a qube can tell from its own clock when another, non-cooperating qube is busy.
++- The first record's runs on machine A, its nested boots and its shared-L3 run.
++
++[adv]: ../../advisories/02-outside-threat-model-worth-fixing/77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md
++[first]: ../../proofs/QubesOS__qubes-issues__11369-xen-mitigations/README.md
++[re]: ../../proofs/QubesOS__qubes-issues__11369-recheck/README.md
++[i11369]: https://github.com/QubesOS/qubes-issues/issues/11369
++[c]: https://github.com/QubesOS/qubes-issues/issues/11369#issuecomment-7690500383
++[leaks]: https://doc.qubes-os.org/en/latest/user/security-in-qubes/data-leaks.html
++[commit]: https://xenbits.xen.org/gitweb/?p=xen.git;a=commit;h=70a6abd2cd17f11b8de29ca5782233e430e97d9a
++[xsa]: https://github.com/QubesOS/qubes-vmm-xen/compare/9a0e6ec386ae5e0960a63c665147bf8c67abe0b7...60777e871b5ad8871caacfd3199f9fceec5b7fde
++
++Models used: first measurements by Gemini 4 Neon, re-check and text by Claude Opus 5.5, a source check by Claude Fable 5.2, review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-issues__11369-xen-mitigations/README.md b/proofs/QubesOS__qubes-issues__11369-xen-mitigations/README.md
+index 884bbc3eb..4f6dc8ed9 100644
+--- a/proofs/QubesOS__qubes-issues__11369-xen-mitigations/README.md
++++ b/proofs/QubesOS__qubes-issues__11369-xen-mitigations/README.md
+@@ -1,5 +1,14 @@
+ # qubes-issues#11369: measurements of the default Xen mitigations on Qubes OS 4.3.2
+ 
++> A re-check on 15 December 2026 repeated the bare-metal tests on machine B and read the Xen source. It confirmed the lazy FPU results and the clock channel under the default HWP request and with `hdc=no`. It disagrees with this page in four places:
++>
++> - The HWP `performance` preset (`EPP=0`) doesn't close the clock channel. The receiver used here keeps its core busy through a 150 ms window per bit and decodes at chance under that preset. A receiver that sleeps between short reads still decoded 59 to 64 of 64 bits in nine runs.
++> - The lock-hardening costs under Item 3 can't be told apart from differences between two stock boots.
++> - The nested `xen-cpuid -p` listing and the single Credit2 runqueue under Item 1 say nothing about leaf `0x1F`. The Xen source shows that Xen reads only leaf `0xB`.
++> - The shared-L3 run isn't a lower bound for E-cores that share an L2 cache.
++>
++> It also found that the lazy FPU item doesn't apply to R4.4, because Xen 4.22 has no lazy mode. The [re-check section](#re-check-of-15-december-2026) gives every verdict with its evidence.
++
+ Two qubes that share a CPU core passed bits to each other through the FPU state when eager FPU switching was off, on physical hardware with Qubes OS 4.3.2. Xen 4.19.6 turns eager FPU off by default on AMD CPUs and on Intel CPUs that are not Family 6. The nested runs confirm that boot setting, and on Intel Family 15 they showed the channel too.
+ 
+ Two qubes on separate cores passed bits through the clock speed under the default HWP setting. With eager FPU on, the runs detected no FPU channel. With `EPP=0` or a fixed `desired` target they detected no clock channel, but turning off HDC alone left it intact. The logs are in [`logs/`](logs/), and the probes are in [`src/`](src/).
+@@ -15,6 +24,35 @@ These measurements back up [QubesOS/qubes-issues#11369](https://github.com/Qubes
+ | 3. Lock hardening | overhead only | the `lock-harden` boot option |
+ | 1. Hybrid E-core topology | no hybrid CPU here, so the shared L3 was measured instead | none |
+ 
++## Re-check of 15 December 2026
++
++A second audit repeated the bare-metal tests on machine B in six boots, with the same Qubes OS 4.3.2 packages and KSM off in dom0. It ran its own probes and, as a control, this page's frequency pair, rebuilt from [`src/hwp_rx.c`](src/hwp_rx.c) and [`src/hwp_tx.c`](src/hwp_tx.c). It also read the source of Xen 4.19.6 as built for R4.3, and of Xen 4.22.0, which qubes-vmm-xen `main` builds for the next release. It didn't repeat the runs on machine A, the nested boots or the shared-L3 run. Where it disagrees with this page, its result stands. The [re-check record](../QubesOS__qubes-issues__11369-recheck/README.md) has its logs, probes and commands.
++
++| Claim on this page | Re-check | Verdict |
++|---|---|---|
++| Lazy FPU forced: 64/64 bits at 20 bps, 61/64 at 200 bps | 64/64 at 20 bit/s in four runs; 60 and 62/64 at 200 bit/s with a sender that stays runnable, like this page's | confirmed (bare metal) |
++| Lazy FPU forced: passive AVX2 and SHA-512 20/20, no false positives | 20/20 in all four passive runs, no false positives | confirmed (bare metal) |
++| The signal also reaches qubes with PKRU in XCR0 (`0x2e7`) | XCR0 was `0x2e7` in all 18 runs with lazy switching; the source explains why | confirmed (bare metal, source) |
++| Eager FPU on: 0 of 674,916,958 reads | 0 of 7,954,615,477 reads in 18 runs on two stock boots | confirmed (bare metal) |
++| Eager FPU costs about 0% | no consistent difference in hypercall loops, qrexec calls, 1 GiB transfers, qube starts or two qubes running AVX2 on one core | confirmed (bare metal) |
++| Xen 4.19.6 switches lazily by default on AMD and on Intel outside Family 6 | also on the Intel Family 6 Atom and Knights models that `should_use_eager_fpu()` lists | confirmed, one group added (source) |
++| R4.4: not covered on this page | Xen 4.22.0 has no lazy FPU mode and reports `spec-ctrl=eager-fpu=` as an invalid value | new: R4.4 isn't affected (source) |
++| HWP with the default `EPP=128`, HDC on or off: 64/64 at 5 bps | this page's receiver: 59 to 64/64 in four runs; the re-check's receiver: 63 or 64/64 in 18 runs | confirmed (bare metal) |
++| `EPP=0` (`performance`): 35/64 and 33/64, no channel | this page's receiver: 34/64 twice; the re-check's receiver: 59 to 64/64 in nine runs | different: the channel stays open (bare metal) |
++| `desired:35`: 32/64, no channel | this page's receiver: 28 and 29/64; the re-check's receiver: 25 to 33/64 in eight runs, 42/64 in one | confirmed for this value: neither receiver decoded the payload (bare metal) |
++| Lock hardening: +0.9% to +1.4% on dom0 `sched_yield` loops | as large as the difference between two stock boots, except four threads under `performance` | not separable from boot-to-boot differences (bare metal) |
++| Lock hardening: +0.5% on qrexec calls, +1.2% on qube starts | within the ranges of the two stock boots | no consistent change (bare metal) |
++| Xen 4.19.6 skips leaf `0x1F`, shown by the nested `xen-cpuid -p` listing and one runqueue | topology detection reads only leaf `0xB`, in Xen 4.19.6 and 4.22.0; the listing and the runqueue can't show this | confirmed by source; the nested observations aren't evidence |
++| The shared L3 is probably a lower bound for E-core clusters | not measured | not supported |
++
++The frequency result depends on how the receiver samples its clock. The re-check's receiver runs about 86 microseconds of register adds and then sleeps for 0.9 or 4 ms. Under the default request, its clock averaged 4.56 to 4.65 GHz per slot with the sender busy and 1.09 to 1.36 GHz with the sender asleep. Under `performance` the two were 4.63 to 4.73 GHz and 3.54 to 4.29 GHz, still far enough apart to decode. This page's receiver keeps its core busy for 150 ms per bit. Under `performance` its difference shrank to +13.8 and +0.5 MHz. Under `desired:35` the clock stayed at 3.43 to 3.45 GHz either way, and neither receiver decoded the payload. Other fixed levels and the power cost weren't measured. With `hdc=no` and turbo off, the re-check's receiver still got 62 to 64 of 64 bits in three runs.
++
++With lock hardening, the fastest of seven one-thread `sched_yield` runs took 2515.9 ns. That is 30.8 ns (1.2%) more than the 2485.1 ns of a fresh stock boot. But it is only 1.0 ns more than a stock boot that had been up 21 hours with an idle qube from another test. With four threads and the default HWP request, it fell between the two stock boots: 627.5 ns against 618.6 and 627.7. Under `performance`, its fastest four-thread run was 2.7 to 2.9% slower than both stock boots, 631.4 ns against 613.9 and 615.0. But the boot with `spec-ctrl=eager-fpu=0` and no lock hardening was slower than both there too, at 625.5 ns.
++
++For topology, Xen keeps basic CPUID leaves only up to 0xd in its policy (`CPUID_GUEST_NR_BASIC`). So `xen-cpuid -p` never lists leaf 0x1F, whatever the CPU reports. Credit2 groups CPUs into runqueues by socket by default, with a limit on CPUs per runqueue (`cpu_add_to_runqueue()` in `xen/common/sched/credit2.c`). So one runqueue for eight cores in one socket says nothing about leaf 0x1F either. In the source, `detect_extended_topology()` reads only leaf 0xB.
++
++Like this page, the re-check had no AMD or Intel hybrid hardware, and every frequency run used a cooperating sender.
++
+ ## Environment
+ 
+ All tests ran on shipped Qubes OS 4.3.2 binaries. Xen is `xen-hypervisor-4.19.6-7.fc41.x86_64`, with build-id `0a1946ddbfd092648ea4b98ef1a4d8e6ab115733`. Its built-in command line is `ept=exec-sp spec-ctrl=unpriv-mmio`. dom0 has `qubes-core-dom0-4.3.53-1.fc41.noarch`.
+@@ -131,12 +169,16 @@ The idle and busy means in MHz, with the log of each row:
+ 
+ On the Rocket Lake Xeon E-2386G, in the 200 ms runs with turbo on and the default energy setting, the clock jump across cores was +359 to +389 MHz. The runs point to HWP autonomous P-state scaling under the default `EPP=128` (`balance`) as its cause, not to HDC alone or to package turbo throttling. Turning off HDC alone (`cpufreq=hwp:hdc=no`) left the 100% channel at 5 bps intact. With `EPP=0`, which is `performance`, the runs showed no channel. This probably costs power: on machine B with `hdc=no`, the idle clock rose from 4261.15 to 4691.51 MHz. With a fixed `desired` target the runs showed no channel either.
+ 
++The [re-check](#re-check-of-15-december-2026) found that `EPP=0` doesn't close the channel for a receiver that sleeps between short reads, which decoded 59 to 64 of 64 bits.
++
+ ## Item 3: `spec-ctrl=lock-harden` (XSA-453)
+ 
+ In stock `xl dmesg`, `HARDEN_LOCK` is compiled in. But `LOCK_HARDEN` is absent from `Xen settings:`. With `spec-ctrl=lock-harden`, `LOCK_HARDEN` is present there.
+ 
+ On machine B, `lock-harden` cost +0.9% to +1.4% against stock on tight dom0 hypercalls that take the Credit2 scheduler lock. That is +24 to +31 ns on `sched_yield` 1T, and the 4T minimum went from 615.3 to 623.7 ns. The option cost +0.5% on 30x `qrexec`, from 136.41 to 137.09 ms, and +1.2% on 3x qube boot, from 6.925 to 7.008 s. On guest syscalls, context switches and hackbench the cost was about 0%.
+ 
++The [re-check](#re-check-of-15-december-2026) couldn't separate these costs from differences between two stock boots.
++
+ ## Overhead on machine B
+ 
+ These are clean boots on the same Xeon E-2386G, with `smt=off`, KSM off and no extra background qubes. Under each measure, the tables give one row per boot:
+@@ -182,6 +224,8 @@ The values are minimum / median in ns. Boot A is a second stock boot.
+ 
+ Against stock, lock hardening adds +1.2% to the minimum of `sched_yield` 1T. On the means of the five runs it adds +0.94% against boot A: 2541.6 against 2518.0 ns, from [`bootd-lock-harden-overhead.log`](logs/bare-metal-b/bootd-lock-harden-overhead.log) and [`stock-overhead.log`](logs/bare-metal-b/stock-overhead.log). It adds +1.4% to the minimum of `sched_yield` 4T.
+ 
++The [re-check](#re-check-of-15-december-2026) couldn't separate these figures from differences between two stock boots.
++
+ ### Guest microbenchmarks
+ 
+ The values are the medians of the five runs in each log. The changes against stock in parentheses are computed from these medians, and the logs don't print them.
+@@ -242,6 +286,8 @@ Under `smt=off`, three tools show all 8 cores flattened into one unit:
+ - `xl cpupool-list -c`: one `Pool-0`.
+ - `xl debug-keys r`: one `Runqueue 0`.
+ 
++The [re-check](#re-check-of-15-december-2026) found that only the Xen source, not the listing or the single runqueue, shows how Xen handles leaf `0x1F`.
++
+ ### Shared L3 on physical machine A
+ 
+ The logs are `logs/bare-metal-a/llc-*.log`, in [this folder](logs/bare-metal-a/). The test ran on the Xeon E-2386G with KSM off and `smt=off`, from pCPU 2 to pCPU 6, over the 12 MiB shared L3.
+@@ -257,6 +303,8 @@ The 100 ms and 50 ms runs are preamble-calibrated.
+ 
+ On Intel hybrid CPUs, a cluster of 4 E-cores shares 2-4 MiB of L2. That cache is smaller, faster and lower-noise than a 12 MiB L3. So this L3 channel is probably a conservative lower bound for E-core clusters, an inference from the cache sizes and not a measurement on a hybrid CPU.
+ 
++The [re-check](#re-check-of-15-december-2026) doesn't support this inference: an L3 run between separate P-cores says nothing about E-cores that share an L2 cache.
++
+ Separating the cores would take manual `xl cpupool` setup or core pinning. Another way is Xen support for the `Module` level of leaf `0x1F`. Neither is patched here, and this item is an evaluation measurement with no overhead number.
+ 
+ ## Not covered
+@@ -290,6 +338,6 @@ gcc -O2 -Wall -Wextra -static -o xen_overhead_bench src/xen_overhead_bench.c -lp
+ - [`logs/nested-topo-leaf1f/`](logs/nested-topo-leaf1f/): the nested topology run.
+ - [`src/`](src/): the probes and benchmarks.
+ 
+-Models used: tests by Gemini 4 Neon, text by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
++Models used: tests by Gemini 4 Neon, text by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon. Re-check: measurements, source reading and its record by Claude Opus 5.5, with a source check by Claude Fable 5.2. Its notes on this page: text by Claude Opus 5.5, review by GPT 6.3 Astra.
+ 
+ Written with AI assistance.

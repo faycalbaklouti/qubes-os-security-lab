@@ -1,0 +1,590 @@
+diff --git a/advisories/02-outside-threat-model-worth-fixing/77-LOW-UPSTREAM-xen-422-fred-page-fault-address-leak.md b/advisories/02-outside-threat-model-worth-fixing/77-LOW-UPSTREAM-xen-422-fred-page-fault-address-leak.md
+new file mode 100644
+index 000000000..a12144c0a
+--- /dev/null
++++ b/advisories/02-outside-threat-model-worth-fixing/77-LOW-UPSTREAM-xen-422-fred-page-fault-address-leak.md
+@@ -0,0 +1,96 @@
++# Xen 4.22 with FRED: a PV guest can receive page-fault addresses of dom0 and other PV domains
++
++On a CPU with FRED, Xen 4.22 can give a 64-bit PV guest the page-fault address of another PV domain on the same CPU, dom0 included. Qubes OS R4.4, which is still in development, runs dom0 and the stub domains in PV mode. So an attacker who controls the kernel of a PV qube or of a stub domain could learn page-fault addresses of dom0. Only an emulator showed this; no test CPU had FRED.
++
++The attacker needs the kernel of an unprivileged 64-bit PV guest with one vCPU, its own LDT and the iret hypercall, and no privileges in Xen. The boundary is Xen's isolation between domains. The precondition is Xen 4.22.0, 4.22.1, `stable-4.22` or staging with FRED in use, or Xen 4.21.1 to 4.21.3 with `fred=1`, and the attacker and the victim on the same physical CPU. Xen uses FRED by default on AMD CPUs that have it, and on Intel only with `fred=1`. In the emulator, an unprivileged PV guest received 12 page-fault addresses of dom0 in 250,000 returns. Ten were dom0 kernel addresses, and one was in a randomized mapping of a dom0 process.
++
++Kind and priority: `sec:low`, below the QSB bar of this repository. No released Qubes OS version is affected, CPUs with FRED are recent, and the evidence comes from an emulator.
++
++## Impact
++
++Xen leaks event data, never memory contents. For page faults, that's the fault address. Xen can reflect a page fault on the return to a PV guest. It then hands the guest the event data of the last entry into Xen from ring 3 on that CPU, instead of the address of this fault. A 64-bit PV kernel runs in ring 3 too. Usually that entry is the guest's own system call for the iret hypercall. It belongs to another domain when the guest's vCPU was descheduled between that call and the return, and another PV vCPU took a page fault in ring 3 meanwhile. Which addresses arrive depends on timing.
++
++Page-fault addresses reveal where dom0 stores kernel data and maps process memory, including randomized mappings. On their own they give no access to dom0. They can help another attack bypass dom0's randomized memory layout.
++
++HVM and PVH qubes take part on neither side, because they enter Xen through VM exits, which don't write the data involved. The device model of an HVM qube runs as a user-space process in its stub domain. Only a PV guest kernel triggered the leak in tests. User space wasn't tested.
++
++The same bug causes a page fault when a PV guest returns to a valid LDT code segment whose page Xen hasn't mapped yet.
++
++## Am I affected?
++
++Qubes OS R4.3 isn't affected: it ships Xen 4.19.6, which has no FRED code. On an R4.4 development system, run this in dom0:
++
++```sh
++sudo xl info | grep xen_version
++sudo xl dmesg | grep 'event delivery'
++```
++
++If the version is 4.22 and the second command prints `Using FRED event delivery`, Xen takes the affected path. `Using IDT event delivery` means it doesn't. No output is inconclusive: the boot messages may have expired. [Xen's documentation](https://github.com/xen-project/xen/blob/0de4c39a865c09a6d3abaefcd7424434cd238065/docs/misc/xen-command-line.pandoc#L1259-L1268) names the CPUs that have FRED: AMD Zen 6, and Intel Panther Lake and Diamond Rapids. Xen 4.21.1 to 4.21.3 have the same code but use FRED only with `fred=1`.
++
++## Workaround
++
++Add `fred=0` to the Xen command line, in dom0, as [the workarounds page](../WORKAROUNDS.md#15-optional-cpu-side-channel-hardening-boot-options) describes for other Xen options:
++
++```sh
++sudo nano /etc/default/grub # or any editor: append fred=0 inside GRUB_CMDLINE_XEN_DEFAULT="..."
++sudo grub2-mkconfig -o /boot/grub2/grub.cfg
++sudo reboot
++```
++
++Xen then uses IDT event delivery, which takes the fault address from the CPU's `%cr2` register. In the emulator, stock Xen 4.22.0 with `fred=0` passed all four tests. The option wasn't tried on an installed Qubes system.
++
++## Verify
++
++After the reboot, run this in dom0:
++
++```sh
++sudo xl dmesg | grep 'event delivery' # should print: Using IDT event delivery
++sudo xl info | grep xen_commandline # should contain: fred=0
++```
++
++## Fix state
++
++As of 15 December 2026 there is no upstream fix. The faulty line was still in staging at 63ff34b475b8, in `stable-4.22` at 59e7e3917930 and in `stable-4.21` at 5304bfb1577b. It is in `handle_eretu_event()` in `xen/arch/x86/traps.c`, which copies the event data in the wrong direction. A fix has to copy it from the fault frame to the guest frame, the way the four assignments after it copy the other fields.
++
++A report for xen-devel, copied to the Xen security team, was ready but unsent at publication. The report describes the fix in words and carries no patch, because the Xen project accepts only patches with a sign-off by a real person ([xen-devel, 15 December](https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg01088.html)). No Qubes OS issue has been filed.
++
++## What was not shown
++
++- A real CPU with FRED. The emulator, Bochs, calls its FRED support experimental.
++- AMD. The emulated CPU is an Intel model, run with `fred=1`. By reading the code, AMD takes the same path.
++- An installed Qubes OS R4.4 system with FRED. The emulator ran the R4.4 development hypervisor with the R4.4 dom0 kernel and toolstack, not a whole system.
++- A trigger from user space in a PV guest, for example from the device model in a stub domain.
++- Which other kinds of event data can reach the guest. One run with the R4.4 hypervisor got one value, 0x22f59000, that stays unexplained.
++
++## Evidence
++
++The [proof folder](../../proofs/xen__x86-fred-eretu-event-leak/README.md) has the tests, the scripts and the logs of every run, in two sets. A second model family built Xen and the tests independently for the second set:
++
++| Test | Stock, FRED | Line swapped, FRED | Swapped back, FRED | Stock, `fred=0` |
++|---|---|---|---|---|
++| one vCPU | FAILURE, `%cr2` 0 | SUCCESS, `%cr2` 0x110000 | FAILURE, `%cr2` 0 | SUCCESS, `%cr2` 0x110000 |
++| two vCPUs: returns with the address of vCPU1 | 375 of 20,000 | 0 (no faults) | 375 of 20,000 | 0 (no faults) |
++| two guests: returns with the marker of the other guest | 409 of 50,000 | 0 (no faults) | 206 of 50,000 | 0 (no faults) |
++| dom0 test: dom0 addresses received | 12 of 250,000 | 0 (no faults) | 14 of 250,000 | 0 (no faults) |
++
++"Line swapped" is a test build with the two sides of the faulty assignment exchanged, and "swapped back" restores it. With FRED, the R4.4 development hypervisor failed all four tests. In its dom0 test the guest got 64 non-zero values in 250,000 returns, and the 32 values that the test recorded were all dom0 addresses.
++
++This excerpt comes from [the serial log](../../proofs/xen__x86-fred-eretu-event-leak/verification/runs/dom0v2-4.22.0-stock-fred1/serial.log) of the dom0 test on stock Xen 4.22.0 with FRED. `[...]` marks left-out lines.
++
++```text
++(XEN) [0000000043e4090c] Using FRED event delivery
++[...]
++dom0-victim: pid=175 demand-faulting fixed=0x2cafe0000000..0x2cafe1000000 aslr=0x7d2624400000..0x7d2625400000
++[...]
++  250000 returns, 250000 faults: cr2==0: 249988, cr2!=0: 12 (12 distinct)
++    leaked[0]: cr2=00007d2624b05000 count=1
++    leaked[1]: cr2=ffff888006dff9c8 count=1
++[...]
++Test result: FAILURE
++```
++
++See the [full audit](../../docs/audits/exp-u56-2026-12-15.md).
++
++Models used: finding, tests and emulator runs by Claude Opus 5.5, log recheck by Gemini 4 Neon, verification and the dom0 test by Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
++
++Written with AI assistance.
+diff --git a/docs/audits/exp-u56-2026-12-15.md b/docs/audits/exp-u56-2026-12-15.md
+new file mode 100644
+index 000000000..9759fe221
+--- /dev/null
++++ b/docs/audits/exp-u56-2026-12-15.md
+@@ -0,0 +1,92 @@
++# Xen 4.22 for Qubes OS R4.4: audit of 15 December 2026
++
++The Xen 4.22 code that Qubes OS R4.4 will ship has one new security issue on the paths that qubes and stub domains reach. On a CPU with FRED, a PV guest can receive page-fault addresses of other PV domains, dom0 included. This was shown only in an emulator, because no test system here has a CPU with FRED. The audit also found two non-security bugs in Xen and one in a Xen test harness, and that the R4.4 development build lacks fixes that upstream released after Xen 4.22.0. Fuzzing found no crash, and Xen's own test suite gives the same results on the R4.3 and the R4.4 hypervisor.
++
++The unreleased R4.4 builds Xen 4.22.0. R4.3 ships Xen 4.19.6, which has no FRED code. So the security issue concerns testers of R4.4 and the Xen 4.22 release that R4.4 is built on.
++
++## Findings
++
++| Finding | Verdict | Rating | Where it went |
++|---|---|---|---|
++| [With FRED, a PV guest can receive page-fault addresses of dom0 and other PV domains][f01] | Shown in an emulator, on Xen 4.22.0 and on the R4.4 development hypervisor. The second reading reproduced it, with dom0 as the victim and on staging. | `sec:low` | [Advisory 77][f01]. A report for xen-devel and the Xen security team was prepared, not yet sent on 15 December. |
++| [The `r_pw` access setting lets EPT page walks write to read-only pages][n01] | Confirmed in the source by both readings. Qubes enables neither of the two interfaces that set it, so no qube can reach it. Nothing was run, because no test system has EPT paging-write. | `bug:low` | Stays in this tracker. |
++| [The R4.4 development Xen lacks 4.22.1 and five later stable fixes][n02] | Confirmed by comparing the source trees and the packaging. | `bug:low` | Stays in this tracker. The [earlier record][d04] already covered the four XSAs that the Qubes XSA tracker rates as affecting Qubes. |
++| [The CPU-policy fuzz harness leaks 48 bytes per input][n03] | Confirmed by LeakSanitizer on both versions and by the second reading. It is test code that no qube can reach, and it explains the 16 out-of-memory stops of the fuzzing. | `bug:low` | Stays in this tracker. |
++| [A multicall continuation cuts a count above 2^32 entries to 32 bits][n04] | Confirmed in the source by both readings. Only the calling guest's own batch is affected. | `bug:low` | Stays in this tracker. |
++
++The second reading confirmed each of these findings. Four results were already recorded:
++
++| Result | Earlier record |
++|---|---|
++| `stime2tsc()` still doesn't saturate a large positive delta, in 4.22.0 and in staging at e1b61f9f54 | [the stime2tsc() record][d01] |
++| Xen can send requests to an ioreq server whose pages aren't mapped yet, fixed on `stable-4.22` after 4.22.1 by 00e7dfe520 | [the XSA-542 to 551 mapping][d02] |
++| A special p2m entry could be replaced, fixed in 4.22.1 by 8d8d8662dd | [the same mapping][d02] |
++| The R4.4 development Xen lacks the fixes for XSA-524, 525, 535 and 543 | [the earlier record][d04] |
++
++[f01]: ../../advisories/02-outside-threat-model-worth-fixing/77-LOW-UPSTREAM-xen-422-fred-page-fault-address-leak.md
++[n01]: ../../proofs/xenproject__xen__4.22-guest-reachable-source-review/README.md#not-reachable-in-qubes-ept-paging-write-with-the-r_pw-access-setting
++[n02]: ../../proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/stable-4.22-comparison-2026-12-15/README.md
++[n03]: ../../proofs/xenproject__xen__4.22-fuzzing-emulator-and-cpu-policy/README.md#the-cpu-policy-harness-leaks-memory
++[n04]: ../../proofs/xenproject__xen__4.22-guest-reachable-source-review/README.md#non-security-a-multicall-continuation-cuts-a-large-count-to-32-bits
++[d01]: ../../proofs/xenproject__xen__stime2tsc-overflow/README.md
++[d02]: ../../verification/xen-recheck-2026-12-12/xsa-542-551-mapping.md
++[d04]: ../../proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/README.md
++
++## Claims that were narrowed or dropped
++
++- Thirteen inputs that timed out while fuzzing each finished in under 0.031 seconds when run alone on both builds. They probably came from load on the host ([fuzzing record][fuzz]).
++
++- Of the 39 PV64 tests in the emulator, 29 passed, 6 were skipped and 4 failed, with FRED and without it alike. `pv-iopl` and `xsa-296` passed once they got the variation and the second vCPU they need. `xsa-316` and `debug-regs` weren't looked into, because they fail the same way without FRED ([XTF record][xtf-sweep]).
++
++
++- A restored state of the 8259 interrupt controller can make Xen shift by a negative amount. Only dom0 can supply such a state, so it isn't a security issue.
++- After the removal of lazy FPU switching, a new Intel HVM vCPU can get CR0.TS set in its host state. That needs CR0.TS set in the dom0 vCPU that creates it, which a Linux dom0 keeps clear. Upstream fixed it after 4.22.1 with ab1acd95f4, which the [N02 record][n02] lists.
++
++## What was audited
++
++| Part | Version | Source |
++|---|---|---|
++| Xen of R4.3 | 4.19.6, package `xen-hypervisor-4.19.6-7` | `RELEASE-4.19.6` at 54ee7c511ae7 |
++| Xen of the R4.4 development version | 4.22.0, package `xen-hypervisor-4.22.0-1.18` | `RELEASE-4.22.0` at d45d5687f144, with the Qubes patches of qubes-vmm-xen `main` at 9b0525d |
++| Later upstream trees | 4.22.1, `stable-4.22` and staging | fca4befacbcc, 0de4c39a865c and e1b61f9f54f7. The FRED line was checked again at 59e7e3917930 and 63ff34b475b8. |
++| Build configuration | the `config` file of qubes-vmm-xen `main`, through `olddefconfig` | qubes-vmm-xen at 9b0525d |
++
++The review covered all 1,337 changed functions in 194 files that Qubes builds and qubes or stub domains can reach. It considered HVM, PVH and PV qubes as attackers, and a stub domain, which runs the device model of an HVM qube.
++
++## How each result was verified
++
++- The source review gave a verdict for each file ([record][src]). A second model family re-read the FRED code on every release branch and on staging, the code behind the bugs, and three of the per-file verdicts.
++- Fuzzing used Xen's own harnesses for the instruction emulator and the CPU-policy code, with libFuzzer and ASan. Each campaign ran about six hours on a KVM host with KSM on ([record][fuzz]).
++- XTF ran on two installed systems: Qubes OS 4.3.2, and a copy of an R4.4 development system. Each ran in a KVM virtual machine, with KSM on at the host ([record][xtf]).
++- No CPU here has FRED, so the FRED results come from Bochs, which emulates it. The runs used Xen 4.22.0 built from source three times: stock, with the faulty line swapped as a test-only change, and swapped back. They also used the hypervisor of the R4.4 development package, with the R4.4 dom0 kernel and toolstack. The second reading rebuilt Xen and the tests itself, ran staging as well, and added the test with dom0 as the victim.
++
++- Nothing ran on bare metal.
++
++## Checks that found no problem
++
++| Check | Result | Record |
++|---|---|---|
++| Fuzzing of the instruction emulator | no crash in 301,589,323 runs on 4.19.6 and 360,715,999 on 4.22.0 | [fuzzing][fuzz] |
++| Fuzzing of the CPU-policy code | no crash in 3,782,575,727 runs on 4.19.6 and 3,710,613,219 on 4.22.0 | [fuzzing][fuzz] |
++| XTF on the installed systems | the same result for each of the 147 test instances on 4.19.6-7 and 4.22.0-1.18 | [XTF][xtf] |
++| PV64 tests in the emulator | the same result for each of the 39 tests with FRED on and off | [XTF][xtf-sweep] |
++| Properties across files | No problem in the removal of lazy FPU switching, deferred page scrubbing, the domctls without the domctl lock, PV cache attributes, the mitigation defaults, the new `XENVER` sub-ops or vPCI. FRED dispatch checks a guest `INT n` against the guest's trap table. | [source review][src-props] |
++
++[src]: ../../proofs/xenproject__xen__4.22-guest-reachable-source-review/README.md
++[src-props]: ../../proofs/xenproject__xen__4.22-guest-reachable-source-review/README.md#properties-checked-across-files
++[fuzz]: ../../proofs/xenproject__xen__4.22-fuzzing-emulator-and-cpu-policy/README.md
++[xtf]: ../../proofs/xenproject__xen__4.22-xtf-runs/README.md
++[xtf-sweep]: ../../proofs/xenproject__xen__4.22-xtf-runs/README.md#the-pv64-tests-with-fred-on-and-off
++
++## What was not covered
++
++- Real CPUs with FRED, and AMD with FRED in the emulator.
++- An installed R4.4 system with FRED, and a trigger of the FRED leak from user space in a PV guest.
++- The 14 MSI, MSI-X and IOMMU files covered by an earlier audit.
++- A line-by-line reading of the 68 files that were read by hunk or commit list.
++- Other fuzz harnesses, UBSan, and fuzzing of hypercalls on a running Xen.
++- The HVM tests of XTF as HVM guests, and its tests still in development.
++
++Models used: finding, source review, fuzzing, XTF runs and emulator runs by Claude Opus 5.5, log recheck by Gemini 4 Neon, verification by Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/stable-4.22-comparison-2026-12-15/README.md b/proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/stable-4.22-comparison-2026-12-15/README.md
+new file mode 100644
+index 000000000..1faff2e53
+--- /dev/null
++++ b/proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/stable-4.22-comparison-2026-12-15/README.md
+@@ -0,0 +1,77 @@
++# R4.4 development Xen: the fixes it lacks from 4.22.1 and later
++
++The Qubes OS R4.4 development build lacks most upstream hypervisor fixes since Xen 4.22.0. Its package, `xen-hypervisor-4.22.0-1.18`, is Xen 4.22.0 with the Qubes patch queue and three XSA patches: XSA-515 and the two patches of XSA-523. Updating to 4.22.1 supplies most missing fixes. Six XSA fixes and five other fixes are newer than 4.22.1, so they need the later stable branch or a backport.
++
++This is a non-security bug report for a version in development, rated `bug:low`. It stays in this tracker. [The parent record](../README.md) covers the four XSAs that the Qubes XSA tracker rates as affecting Qubes. It belongs to the [audit of 15 December 2026](../../../docs/audits/exp-u56-2026-12-15.md).
++
++## What was compared
++
++- The packaging: the `main` branch of qubes-vmm-xen at 9b0525d, of 8 December 2026. A clone fetched at 23:19 UTC on 15 December still had that head.
++- The upstream branch: the 129 commits on `stable-4.22` from 4.22.0 to 0de4c39a865c, which was committed on 11 December. The release commit of 4.22.1 is row 105 of that list ([`stable-4.22-after-4.22.0.tsv`](stable-4.22-after-4.22.0.tsv)).
++
++[`stable-4.22-detail.txt`](stable-4.22-detail.txt) has each commit's subject, XSA and CVE numbers, `Fixes:` tags and files. [A third list](fixes-new-code.tsv) holds the fixes whose `Fixes:` tag points at code that is new since 4.19.6, made by [a script](fixes-map.py). Only source trees were compared. No live tests ran.
++
++## Missing XSA fixes
++
++The list covers x86 hypervisor fixes, excluding XSA-512 and 514 (xenstore daemons) and XSA-519 and 520 (code absent from x86 builds).
++
++| XSA fixes missing from 4.22.0-1.18 | In 4.22.1 | Rated as affecting Qubes on the Qubes XSA tracker |
++|---|---|---|
++| XSA-509, 510, 511, 516, 517, 518, 524, 525, 535 | yes | XSA-524 and 525 (QSB-123), XSA-535 (QSB-125) |
++| XSA-542, 543, 548, 549, 550, 551 | no | XSA-543 (QSB-126) |
++
++The Qubes XSA tracker rates the other XSAs as not affecting Qubes, but the R4.4 build still needs them.
++
++## Non-advisory fixes newer than 4.22.1
++
++These five commits came to `stable-4.22` on 10 December. "Same bug in 4.19.6" means that the commit named in the fix's `Fixes:` tag is part of 4.19.6.
++
++| Commit | What it fixes | Who can reach it | Same bug in 4.19.6 |
++|---|---|---|---|
++| `ab1acd95f4` | On Intel, a new HVM vCPU can get CR0.TS set in its host state, so Xen runs with TS set after that vCPU's VM exits. | Only if the dom0 vCPU that creates the HVM vCPU has CR0.TS set. A Linux dom0 keeps it clear. | No, the code is new in 4.22 |
++| `00e7dfe520` | Xen can send requests to an ioreq server whose pages aren't mapped yet. | A stub domain, through its device-model calls | Yes, see the [XSA-542 to 551 mapping][mapping] |
++| `2c73a56c35` | Emulated RDRAND and RDSEED don't write their result. | The qube itself | Yes |
++| `8d6db324a9` | Emulated FEMMS runs without preparing the FPU state first. | The qube itself, on CPUs with 3DNow! | Yes |
++| `0f978ed374` | XSAVES is now hidden from guests by default. | No bug for qubes. Hyper-V refused XSAVES without the matching VMX control. | No `Fixes:` tag |
++
++[mapping]: ../../../verification/xen-recheck-2026-12-12/xsa-542-551-mapping.md
++
++[collapsed: Non-advisory x86 fixes that come with 4.22.1]
++
++## Fix state
++
++R4.4 isn't released, and the development repository carries no security support. The Qubes maintainers take XSA fixes through upstream point releases, so the fix is the move to 4.22.1 or later.
++
++## Files
++
++| Path | What it is |
++|---|---|
++| [`stable-4.22-after-4.22.0.tsv`][f-list] | the commits on `stable-4.22` after 4.22.0, in branch order |
++| [`stable-4.22-detail.txt`][f-detail] | subject, XSA, `Fixes:` tags and files of each of those commits |
++| [`fixes-new-code.tsv`][f-new], [`fixes-map.py`][f-map] | the fixes for code that is new since 4.19.6, and the script that found them |
++
++[f-list]: stable-4.22-after-4.22.0.tsv
++[f-detail]: stable-4.22-detail.txt
++[f-new]: fixes-new-code.tsv
++[f-map]: fixes-map.py
++
++Models used: source comparison by Claude Opus 5.5, check by Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
++
++Written with AI assistance.
+diff --git a/proofs/xenproject__xen__4.22-fuzzing-emulator-and-cpu-policy/README.md b/proofs/xenproject__xen__4.22-fuzzing-emulator-and-cpu-policy/README.md
+new file mode 100644
+index 000000000..65872b755
+--- /dev/null
++++ b/proofs/xenproject__xen__4.22-fuzzing-emulator-and-cpu-policy/README.md
+@@ -0,0 +1,98 @@
++# Xen 4.19.6 and 4.22.0: fuzzing the instruction emulator and the CPU-policy code
++
++About six hours of fuzzing per campaign found no crash in Xen's x86 instruction emulator or in its CPU-policy code. Qubes OS R4.3 ships Xen 4.19.6, and the R4.4 development build uses Xen 4.22.0. The only defect was a 48-byte leak per input in the CPU-policy test harness. That code isn't part of the hypervisor, and no qube can reach it.
++
++This folder belongs to the [audit of 15 December 2026](../../docs/audits/exp-u56-2026-12-15.md).
++
++## What ran
++
++The harnesses come from Xen's own `tools/fuzz` directory, in the release trees of 4.19.6 and 4.22.0. [`scripts/fuzz-build.sh`](scripts/fuzz-build.sh) builds them with clang 18.1.3, libFuzzer and AddressSanitizer, without UBSan.
++
++- The emulator harness is upstream's `libfuzzer-harness`. Xen 4.19.6 predates its make rule, so the build script adds the same rule there.
++- The CPU-policy harness is a small libFuzzer entry point that the build script writes. It calls `check_policy()` from upstream's AFL harness, `afl-policy-fuzzer.c`, once per input.
++
++[`scripts/fuzz-run.sh`](scripts/fuzz-run.sh) runs libFuzzer in fork mode. The emulator campaigns used 7 jobs and the policy campaigns 1 job. Each input had 10 seconds and each job 2,560 MB of memory. Crashes, timeouts and out-of-memory stops were saved as artifacts, and fuzzing went on after them.
++
++All four campaigns ran on one KVM host. KSM was on there, which doesn't change what a fuzzer finds.
++
++## Timeline
++
++All four campaigns started at 02:48:29 UTC on 15 December 2026.
++
++1. The first segment of every campaign ended at 03:20 or 03:21 UTC, after 1,921 to 1,959 seconds of fuzzing. libFuzzer reported `MERGE: failed to parse the control file` because its temporary files had disappeared ([log of one campaign](campaigns/run-emul-4.22.0/fuzz-seg1.log)).
++2. At 03:40:21 UTC the campaigns resumed from their saved corpora, for the rest of their six hours, with each temporary directory inside its run directory.
++3. At 05:51:41 UTC the emulator campaigns restarted with `-close_fd_mask=1` because logging every emulator callback was filling the host disk. The option discards harness stdout but keeps sanitizer reports.
++
++Each campaign's `meta-*.txt` files record its segments, binary hash and options.
++
++## Results
++
++[`stats.md`](stats.md), made by [`scripts/fuzz-stats.py`](scripts/fuzz-stats.py) from the last status line of each segment:
++
++| Campaign | Fuzzing time (s) | Executions | Coverage (`cov`) | Features (`ft`) | Crashes | Timeouts | Out of memory |
++|---|---:|---:|---:|---:|---:|---:|---:|
++| emulator, 4.19.6 | 21,570 | 301,589,323 | 17,567 | 18,260 | 0 | 3 | 0 |
++| emulator, 4.22.0 | 21,570 | 360,715,999 | 18,381 | 18,662 | 0 | 4 | 0 |
++| CPU policy, 4.19.6 | 21,620 | 3,782,575,727 | 367 | 289 | 0 | 0 | 10 |
++| CPU policy, 4.22.0 | 21,656 | 3,710,613,219 | 354 | 274 | 0 | 0 | 6 |
++
++The emulator campaigns kept 5 and 8 timeout artifacts across their segments. Both policy campaigns saved the empty input as their out-of-memory artifact. [`scripts/fuzz-triage.sh`](scripts/fuzz-triage.sh) ran each artifact alone, three times, on both builds. Every run exited with code 0 in at most 0.031 seconds and printed no sanitizer report ([`triage/final/summary.txt`](triage/final/summary.txt)). Parallel jobs probably caused the timeouts through host load.
++
++## The CPU-policy harness leaks memory
++
++This is a non-security bug in a test harness, rated `bug:low`. It stays in this tracker, because the audit sends no non-security reports upstream.
++
++`check_policy()` in `tools/fuzz/cpu-policy/afl-policy-fuzzer.c` allocates two buffers and frees only one of them. Line 86 frees `leaves` but never the MSR buffer allocated at line 25. The code is unchanged from 4.19.6 to staging, and the [second reading](../xenproject__xen__4.22-guest-reachable-source-review/source-audit-second-family.txt) quotes it in its section N03.
++
++The original AFL harness runs each input in a fresh process, so the leak doesn't accumulate. A libFuzzer job runs many inputs in one process, so its memory grows with every input until it reaches the RSS limit. This caused all 16 out-of-memory stops. The replays in [`triage/oom/`](triage/oom/) show both parts:
++
++| Replay of the empty input | 4.19.6 | 4.22.0 |
++|---|---|---|
++| leak detection on, `-runs=200000` | LeakSanitizer: `Direct leak of 48 byte(s)` from `check_policy` at `afl-policy-fuzzer.c:25`, exit 77 | the same |
++| `-runs=1`, peak RSS | 32,036 kB | 32,160 kB |
++| `-runs=2000000`, peak RSS | 499,444 kB | 499,020 kB |
++
++A fix would free that buffer as well, next to `free(leaves)`.
++
++## Reproduce
++
++The scripts run in `/work/fuzz`, with one Xen tree per version in a directory named after it. In this folder, `/work` replaces the lab path that the runs used.
++
++```sh
++sh scripts/fuzz-build.sh 4.22.0 # writes build-4.22.0.log
++sh scripts/fuzz-run.sh 4.22.0 emul 7 21600 # or: policy 1 21600
++```
++
++To replay a saved artifact, turn its hex dump back into bytes and run the harness on it, as the triage script does:
++
++```sh
++xxd -r artifacts/run-emul-4.22.0/timeout-e9add377d0e2b2fb704be1772e63951593c27847.hex > input
++ASAN_OPTIONS=abort_on_error=1:detect_leaks=0 \
++  xen-4.22.0/tools/fuzz/x86_instruction_emulator/libfuzzer-harness -runs=3 -timeout=60 -close_fd_mask=1 input
++```
++
++The empty files `oom-da39...hex` and the two empty `timeout-*.hex` files stand for zero-byte inputs.
++
++## What was not covered
++
++- UBSan, and other sanitizers than ASan.
++- Other harnesses than these two, and any fuzzing of hypercalls on a running Xen.
++- The corpora, which are binary files and not published here (9,396 and 9,703 emulator inputs, 47 and 48 policy inputs).
++
++## Files
++
++| Path | What it is |
++|---|---|
++| [`scripts/`](scripts/) | build, run, restart, triage and statistics scripts |
++| [`build-4.19.6.log`](build-4.19.6.log), [`build-4.22.0.log`](build-4.22.0.log) | build logs |
++| [`campaigns/`](campaigns/) | libFuzzer output (`fuzz-*.log`) and metadata (`meta-*.txt`) of each segment |
++| [`stats.md`](stats.md), [`stats-detail.txt`](stats-detail.txt), [`fuzz-final.log`](fuzz-final.log) | statistics and the end-of-run log |
++| [`artifacts/`](artifacts/) | every saved artifact, as an `xxd` hex dump |
++| [`triage/final/`](triage/final/) | the replay of each artifact on both builds |
++| [`triage/oom/`](triage/oom/) | the replays of the leak |
++
++The host name in the metadata is replaced by `emulation-host`, and its boot ID by `<removed>`. Nothing else was changed.
++
++Models used: fuzzing and triage by Claude Opus 5.5, check of the statistics, the triage and the leak by Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
++
++Written with AI assistance.
+diff --git a/proofs/xenproject__xen__4.22-guest-reachable-source-review/README.md b/proofs/xenproject__xen__4.22-guest-reachable-source-review/README.md
+new file mode 100644
+index 000000000..64980de9c
+--- /dev/null
++++ b/proofs/xenproject__xen__4.22-guest-reachable-source-review/README.md
+@@ -0,0 +1,109 @@
++# Xen 4.19.6 to 4.22.0: source review of the code that qubes and stub domains can reach
++
++The review covers every changed file reachable by qubes or stub domains in the Qubes build. Qubes OS R4.3 ships 4.19.6; R4.4 development builds use 4.22.0. It found one security issue, the FRED leak in [advisory 77](../../advisories/02-outside-threat-model-worth-fixing/77-LOW-UPSTREAM-xen-422-fred-page-fault-address-leak.md). It also found two bugs without security impact. An EPT access setting that Qubes doesn't use can let page walks write to read-only pages. A multicall continuation cuts a count above 2^32 entries to 32 bits.
++
++This folder belongs to the [audit of 15 December 2026](../../docs/audits/exp-u56-2026-12-15.md).
++
++## Scope
++
++| Item | Value |
++|---|---|
++| Trees | `RELEASE-4.19.6` (54ee7c511ae7) and `RELEASE-4.22.0` (d45d5687f144). Later checks used `RELEASE-4.22.1` (fca4befacbcc), `stable-4.22` at 0de4c39a865c and staging at e1b61f9f54f7. |
++| Build configuration | the `config` file of qubes-vmm-xen `main` at 9b0525d, through `olddefconfig`. `PV32`, `HVM_FEP`, `SHADOW_PAGING`, `MEM_PAGING` and `MEM_SHARING` are off. `ALTP2M`, `VM_EVENT`, `VIRIDIAN`, `VMTRACE` and `EVTCHN_FIFO` are on. |
++| Code in scope | 1,337 changed functions in 194 files that this configuration builds, +12,960 and -6,845 lines ([files][scope-files], [functions][scope-functions]) |
++| Attackers considered | HVM, PVH and PV qubes, and a stub domain, which runs the device model of an HVM qube |
++
++[scope-files]: scope/scope-files.tsv
++[scope-functions]: scope/changed-functions.tsv
++
++[`per-file-verdicts.md`](per-file-verdicts.md) has one row per file: how far it was read, who reaches it, and the verdict with line numbers in 4.22.0.
++
++| How the file was read | Files |
++|---|---:|
++| diff read in full | 64 |
++| changed hunks, commit list or entry check read | 68 |
++| not reachable from a qube or a stub domain in the Qubes build | 36 |
++| MSI, MSI-X and IOMMU code that an earlier audit read line by line against staging fd1959f8f6f5, not read again | 14 |
++| code moves and new helpers, compared with their 4.19.6 origin | 12 |
++
++[`scope/`](scope/) lists the commits reviewed by area.
++
++## Properties checked across files
++
++| Property | Result |
++|---|---|
++| Xen 4.22 removed lazy FPU switching. No vCPU may see another vCPU's FPU registers or its CR0.TS state. | Holds. A stale TS can reach only the VMX host state when a VMCS is built, which stable-4.22 fixed after 4.22.1 (ab1acd95f4). That case needs CR0.TS set in the dom0 vCPU that creates the HVM vCPU, and a Linux dom0 keeps it clear. |
++| Pages are scrubbed before another domain can map them, now that scrubbing can be deferred. | Holds. Pages stay unassigned until they are scrubbed. |
++| The domctls that no longer take the domctl lock keep their own XSM checks. | Holds. |
++| PV page tables get the same cache-attribute checks as before. | Holds. The conditions are equivalent. |
++| Defaults of the speculation mitigations | None was weakened. |
++| The new `XENVER` sub-ops | The new command-line sub-op needs the same privilege as the old one. |
++| vPCI | Only a PVH hardware domain gets it. dom0 in Qubes is PV, so no qube can reach it. |
++| FRED event delivery, on by default on AMD CPUs that have FRED | A guest `INT n` is checked against the guest's trap table, and a PV64 guest can't forge an event type. The fault path of the ERETU instruction has the defect of advisory 77. |
++
++## Not reachable in Qubes: EPT paging-write with the `r_pw` access setting
++
++This is a non-security bug for Qubes OS, rated `bug:low`.
++
++Since Xen 4.20, the memory-access setting `r_pw` turns on Intel's EPT paging-write bit for a page. That bit lets the CPU's page walker set the accessed and dirty flags of guest page tables even where the EPT entry is read-only. Xen sets the bit from the access setting alone, after the permissions of the p2m type, and doesn't look at why the page is read-only. So a page that a guest maps read-only from another domain through a grant would become writable to the page walker once `r_pw` is applied to it. The same holds for read-only RAM and read-only passthrough MMIO.
++
++Only two interfaces set `r_pw`:
++
++- the memory-access hypercall, which needs the device-model privilege and a VM introspection ring for the domain;
++- the altp2m operations. In altp2m "mixed" mode the guest itself may call them, and in "external" mode its device model.
++
++Qubes enables neither VM introspection nor altp2m for any qube. Xen's `SUPPORT.md` lists altp2m as a Tech Preview and VM introspection as not security supported. Xen on the R4.4 test system doesn't list EPT paging-write among its VMX features ([`vmx-features-4.22.0-1.18.txt`](../xenproject__xen__4.22-xtf-runs/qubes-labs/vmx-features-4.22.0-1.18.txt)), and the other test systems run Xen 4.19, which predates the feature. So nothing was run.
++
++In 4.22.0, the code is `ept_p2m_type_to_flags()` in `xen/arch/x86/mm/p2m-ept.c`. It sets the permissions of the type from line 83, clears the paging-write bit at line 152, and sets it again for the access setting at lines 159 and 160. The feature came with ff10aa9d8f ("x86: Add Support for Paging-Write Feature"). A fix would grant paging-write only where the p2m type itself allows writes, so that an access setting can only remove permissions.
++
++This stays in the tracker because it has no Qubes security impact. Xen also asks for a reproducer, which no test system here could run.
++
++## Non-security: a multicall continuation cuts a large count to 32 bits
++
++This is a non-security bug, rated `bug:low`. It stays in this tracker.
++
++In `xen/common/multicall.c`, the count of calls in a multicall batch became `unsigned long` with d2bbb0d455. The continuation at line 124 still passes the remaining count with the format `"hi"`. The continuation code reads an `i` argument as `unsigned int`. So when more than 2^32 entries remain at the first preemption, the batch continues with its count cut to 32 bits. Only the calling guest's batch is affected. The commit calls such counts bogus. Staging has the same code.
++
++## Other observations
++
++The 8259 interrupt controller emulation of HVM guests computes priorities with `ror8()`, which shifts by a negative amount for a restored `priority_add` of 9 to 15. Only a saved state that the toolstack restores can carry such a value, because `vpic_load()` doesn't check that field, and every use masks the result. This is input from dom0, so it isn't a security issue.
++
++## The second reading
++
++A second model family confirmed these verdicts against the same trees:
++
++- the FRED line on every release branch and on staging;
++- the code behind the two bugs above and behind the fuzz-harness leak of the [fuzzing record](../xenproject__xen__4.22-fuzzing-emulator-and-cpu-policy/README.md#the-cpu-policy-harness-leaks-memory);
++- three per-file verdicts: the FPU switch, the 8259 priority code and the vPCI check.
++
++[Its command output](source-audit-second-family.txt) covers the first two items. For the third it recorded only its verdict. It did not re-read all 194 files.
++
++## Reproduce the scope lists
++
++[`scripts/changed-functions.py`](scripts/changed-functions.py) runs `git diff -U0 RELEASE-4.19.6 RELEASE-4.22.0` on each built file in scope and counts the changed lines per function. It takes the file list from the Qubes-configured 4.22.0 build. Its paths start with `/work`, which replaces the lab path.
++
++## What was not covered
++
++- The 14 MSI, MSI-X and IOMMU files from the earlier audit.
++- Code that the Qubes configuration doesn't build, such as 32-bit PV, shadow paging and Arm.
++- A line-by-line reading of the 68 files read by hunk or commit list.
++
++## Files
++
++| Path | What it is |
++|---|---|
++| [`per-file-verdicts.md`][f-ledger] | the reviewer's ledger, one row per file |
++| [`scope/`][f-scope] | files and functions in scope, and the commit lists per area |
++| [`scripts/changed-functions.py`][f-script] | the script that made the function list |
++| [`source-audit-second-family.txt`][f-second] | the second reading's commands and output |
++
++[f-ledger]: per-file-verdicts.md
++[f-scope]: scope/
++[f-script]: scripts/changed-functions.py
++[f-second]: source-audit-second-family.txt
++
++The ledger has three replacements: A label of the earlier IOMMU audit became "an earlier audit of the MSI and IOMMU code", in 14 rows. A queue label in the `time.c` row became a link to [the stime2tsc() record](../xenproject__xen__stime2tsc-overflow/README.md). In the `traps.c` row, "finding-01, held private for the Xen security team" became "the FRED finding of this audit (advisory 77)", because the finding is now public.
++
++Models used: source review by Claude Opus 5.5, second reading by Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
++
++Written with AI assistance.
+diff --git a/proofs/xenproject__xen__4.22-xtf-runs/README.md b/proofs/xenproject__xen__4.22-xtf-runs/README.md
+new file mode 100644
+index 000000000..3ac94bfee
+--- /dev/null
++++ b/proofs/xenproject__xen__4.22-xtf-runs/README.md
+@@ -0,0 +1,99 @@
++# Xen 4.19.6-7 and 4.22.0-1.18: XTF on installed Qubes systems, and the PV64 tests with and without FRED
++
++All 147 Xen test instances gave identical results on the R4.3 and R4.4 development hypervisors. XTF ran on `xen-hypervisor-4.19.6-7` and `xen-hypervisor-4.22.0-1.18`. In the emulator, all 39 PV64 tests built here gave identical results with FRED on and off. Only the audit's own FRED tests behave differently, as [advisory 77](../../advisories/02-outside-threat-model-worth-fixing/77-LOW-UPSTREAM-xen-422-fred-page-fault-address-leak.md) describes.
++
++This folder belongs to the [audit of 15 December 2026](../../docs/audits/exp-u56-2026-12-15.md).
++
++## Setup
++
++| Run | Xen | Where it ran |
++|---|---|---|
++| XTF, R4.3 | `xen-hypervisor-4.19.6-7.fc41`, dom0 kernel `6.18.66-2.qubes.fc41` | a Qubes OS 4.3.2 test system in a KVM virtual machine, 10 vCPUs |
++| XTF, R4.4 | `xen-hypervisor-4.22.0-1.18.fc41`, dom0 kernel `6.18.66-2.qubes.33.fc41` | a copy of an installed R4.4 development system in a KVM virtual machine, 4 vCPUs |
++| PV64 tests with and without FRED | Xen 4.22.0 built from `RELEASE-4.22.0` with the R4.4 package configuration | Bochs at commit 1a795b1c94c3 with its `wildcat_lake` CPU model, which emulates FRED, and 1 CPU |
++
++KSM was on at each host. It affects timing and memory results, not these functional tests. All XTF binaries came from one XTF clone at commit 453490df6f65 of 29 August 2025, the base that the build record of the FRED tests names ([excerpt](fred-pv64-sweep/build-record-excerpt.txt)). The Xen image of the third row is the stock image of the [FRED proof folder](../xen__x86-fred-eretu-event-leak/README.md), and the metadata of each run records its hash.
++
++## XTF on the two installed systems
++
++[`qubes-labs/xtf-run.py`](qubes-labs/xtf-run.py) creates one domain per test with `xl`, waits for its result line and destroys it. It ran the categories functional, utility, special and xsa, and left out the tests still in development. In this folder the test domains are named `xtf-test-<environment>-<test>`, which replaces a lab-specific prefix.
++
++dom0 in Qubes has no QEMU for domains that `xl` creates, so the HVM tests were booted as PVH guests. A first run on the R4.3 system booted them as HVM, and 52 of its 63 tests couldn't be created. Its results are in [`results-4.19.6-7-run1-hvm-as-hvm.json`](qubes-labs/results-4.19.6-7-run1-hvm-as-hvm.json).
++
++| Result | R4.3, 4.19.6-7 | R4.4, 4.22.0-1.18 |
++|---|---:|---:|
++| SUCCESS | 88 | 88 |
++| SKIP | 27 | 27 |
++| CREATE-FAILED | 27 | 27 |
++| NO-RESULT | 3 | 3 |
++| FAILURE | 1 | 1 |
++| ERROR | 1 | 1 |
++
++Every instance has the same result on both systems ([`results-4.19.6-7.json`](qubes-labs/results-4.19.6-7.json), [`results-4.22.0-1.18.json`](qubes-labs/results-4.22.0-1.18.json)). Non-SUCCESS results had the same causes on both systems, mostly the Qubes build configuration:
++
++| Tests | Result | What the output shows |
++|---|---|---|
++| 22 tests of the `pv32pae` environment | CREATE-FAILED | `cannot (re-)build domain: -3`. The Qubes build has no 32-bit PV support (`CONFIG_PV32` is off). |
++| 5 tests with the `shadow` variation | CREATE-FAILED | `domain creation fail: Operation not supported`. Shadow paging is off (`CONFIG_SHADOW_PAGING`). |
++| `hvm32-fep` | FAILURE | The forced-emulation prefix is unavailable (`CONFIG_HVM_FEP` is off). |
++| `pv64-xsa-255` | ERROR | `Error initialising grant table: -19` |
++| `hvm32-xsa-472-1`, `-2` and `-3` | NO-RESULT | An unhandled `#GP` inside the test, booted as PVH. The tests are about the Viridian reference TSC page, which a PVH guest doesn't have, so this is probably the reason. |
++| 23 tests | SKIP | They mention the forced-emulation prefix. |
++| 4 tests | SKIP | No PV superpages (`xsa-167`), no linear page tables (`xsa-182`), no working HPET (`xsa-261`), no DBEXT (`xsa-444`). |
++
++### The FRED test of advisory 77 on the installed systems
++
++The audit's test `pv-ldt-return` passed on both systems ([R4.3](qubes-labs/probe-pv-ldt-return-4.19.6-7.json), [R4.4](qubes-labs/probe-pv-ldt-return-4.22.0-1.18.json)). Xen 4.19.6 has no FRED code. On the R4.4 system, Xen printed `Using IDT event delivery`, because the host CPU has no FRED ([console excerpt](qubes-labs/probe-pv-ldt-return-4.22.0-1.18-console-excerpt.txt)). So the test fails only when Xen uses FRED.
++
++### EPT paging-write on the R4.4 system
++
++[A filtered boot log](qubes-labs/vmx-features-4.22.0-1.18.txt) holds the lines of `xl dmesg` on the R4.4 system about VMX features, EPT and HAP. EPT is the only advanced VMX feature that Xen lists, with no `EPT Paging-Write`. So the EPT gap in the [source review](../xenproject__xen__4.22-guest-reachable-source-review/README.md#not-reachable-in-qubes-ept-paging-write-with-the-r_pw-access-setting) couldn't be exercised on this system.
++
++## The PV64 tests with FRED on and off
++
++[The sweep script](fred-pv64-sweep/scripts/bochs-sweep.sh) booted each of the 39 PV64 tests as dom0, once with `fred=1` and once with `fred=0`, through [the run script](fred-pv64-sweep/scripts/bochs-run.sh). Every run confirmed FRED with `fred=1` or IDT with `fred=0`. Every test gave the same result in both modes ([`sweep-results.txt`](fred-pv64-sweep/sweep-results.txt)):
++
++| Result in both modes | Tests |
++|---|---:|
++| SUCCESS | 29 |
++| SKIP | 6 |
++| ERROR | 3 |
++| crash of the test | 1 |
++
++Failures in both modes:
++
++- `pv-iopl` printed `Unknown test to run`. It needs a variation on its command line.
++- `xsa-296` printed `Error: Insufficient vcpus`. It needs two vCPUs.
++- `xsa-316` printed `Error: Unexpected result: 0/0`.
++- `debug-regs` stopped with an unhandled `#GP` inside the test.
++
++In both modes, `pv-iopl` passed with either variation and `xsa-296` passed with two vCPUs. The [runs](fred-pv64-sweep/runs/) whose names start with `stock-test` and the [batch log](fred-pv64-sweep/batch-r44.log) show these reruns. The audit didn't investigate `xsa-316` or `debug-regs` further because both failed identically with FRED on and off.
++
++## Reproduce
++
++XTF on a Qubes system: copy an XTF build and `xtf-run.py` to dom0, then run the line below. It creates and destroys test domains, so use a test system.
++
++```sh
++python3 xtf-run.py <xtf install dir> functional,utility,special,xsa <output dir> pvh
++```
++
++The sweep: build Bochs and a Xen 4.22.0 image as steps 1 and 2 of the [FRED proof folder](../xen__x86-fred-eretu-event-leak/README.md#reproduce) describe, and the PV64 tests from XTF 453490df6f65. Then run `sh scripts/bochs-sweep.sh`. Both scripts run in `/work/bochs`, which replaces the lab path here and in the Bochs configurations in `runs/`.
++
++## What was not covered
++
++- Real hardware, and FRED hardware in particular. No CPU in the labs has FRED.
++- The HVM tests as HVM guests, and the XTF tests still in development.
++- A closer look at `xsa-316`, `debug-regs` and the NO-RESULT tests.
++
++## Files
++
++| Path | What it is |
++|---|---|
++| [`qubes-labs/`](qubes-labs/) | the XTF runner, result files and console logs of both systems, the probe results and the VMX feature lines |
++| [`fred-pv64-sweep/`](fred-pv64-sweep/) | the sweep scripts, test list and results, the batch log with the reruns, and one folder per run with its serial log, Bochs configuration, Bochs output and metadata |
++
++Boot IDs are replaced by `<removed>` and the host name in the metadata by `emulation-host`. Nothing else was changed.
++
++Models used: XTF runs, the PV64 runs and their reruns by Claude Opus 5.5, check of the XTF comparison by Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
++
++Written with AI assistance.
