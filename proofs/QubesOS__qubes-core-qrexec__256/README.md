@@ -61,3 +61,18 @@ Logs: [unit-tests/](unit-tests/) and [unit-tests/ci-summary.txt](unit-tests/ci-s
 The build script in [build/](build/) archives the tested commit and builds the RPMs from the repository's own spec files. It runs in a Fedora 41 container that takes build dependencies from the signed Qubes R4.3 `current` repository. The dist tag names each build (`.fc41.rv3pr256` and `.fc41.rv3rev256`). The dom0 packages were installed without scriptlets, which only restart dom0's shared policy daemon. The official signed 4.3.15 RPMs were put back right after each qube started.
 
 Written with AI assistance: AI models ran these tests and wrote this page, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-core-qrexec#256 -->
+## Models used for each step of QubesOS/qubes-core-qrexec#256
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Neon (fourth-pass hunt lanes, 2 Dec; RESUBMIT-ATTRIB/attribution.json) |
+| verification | Claude Opus 5.5 (L3-e2e-ipc, 12 Dec; attribution.json), Gemini 4 Neon (fourth-pass hostile verifiers, 2 Dec; attribution.json), Claude Opus 5.5 (this lane RESUBMIT-V3-core-qrexec, 16 Dec: unit-test arms, per-commit CI and the Qubes OS 4.3.2 dom0 run; transcript /srv/lanes/RESUBMIT-V3-core-qrexec/out.jsonl, 94 of 94 assistant messages anthropic/claude-opus-5-5), Claude Opus 5.5 (this lane, resume of 16 Dec 08:05 UTC: ASan/UBSan suite on commits 1 to 3; transcript /srv/lanes/RESUBMIT-V3-core-qrexec/out.jsonl) |
+| code | Claude Opus 5.5 (this lane RESUBMIT-V3-core-qrexec, every changed line written on 16 Dec; replaces the Gemini 4 Carbon patch of the old head; transcript /srv/lanes/RESUBMIT-V3-core-qrexec/out.jsonl) |
+| review | Claude Opus 5.5 (CJ-256, 12 Dec, earlier body review; attribution.json), GPT 6.3 Astra (council plan round 1, shape rounds 2 and 3, prose cut and reader round 1 of RESUBMIT-V3-core-qrexec-PR-256-body) |
+| text | Claude Fable 5.1 (prose_writer.py, PR body), cuts by GPT 6.3 Astra (prose round), disclosure sentence, commit messages and proof README by Claude Opus 5.5 (this lane) |
+| kind judgement | Claude Opus 5.5 (this lane: [bug:low] kept, both bugs need a dom0 process); GPT 6.3 Astra agreed in council round 1 |
+<!-- /models: QubesOS/qubes-core-qrexec#256 -->
