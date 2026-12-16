@@ -6,7 +6,8 @@ The cause is in steps 6 and 8 of `user/how-to-guides/backup-emergency-restore-v4
 
 ```
 tested tree   3f3e1257c7e07ff2a71bfd1fc1ed93860aee9a83
-commit        8fd757e103c1065026e206fa4858e3090180e784 (one commit)
+commit        8fd757e103c1065026e206fa4858e3090180e784 (one commit, as tested)
+on the PR     714f8ec8387bfdac9841c13996f960ca8f1db35d (the same tree and message, signed)
 base          qubes-doc main 43dfee9c459220c6460312505deecd9e7cc1e681
 ```
 
@@ -90,6 +91,4 @@ The backups were made on a test host that other tests share, where the qube had 
 - `scripts/`: what ran. One script made the backups in dom0 (`backups.sh`). The numbered scripts ran on the restore host, started by `run-all.sh`. Two more ran inside the container. `design/` has the scripts of the design checks.
 - `patch/`: the change.
 
-Models used: finding by a Claude model whose version the record doesn't name, verification by Claude Fable 5.2, patch by Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5, text by Claude Fable 5.2.
-
-Written with AI assistance.
+Written with AI assistance: AI models did every step on this page, and no one checked the results by hand.
