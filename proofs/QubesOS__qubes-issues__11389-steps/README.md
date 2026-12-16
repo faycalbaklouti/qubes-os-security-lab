@@ -26,7 +26,7 @@ From the lanes' transcripts and records, refusal fallbacks included.
 |---|---|
 | finding | unknown |
 | verification | Claude Opus 5.5 (earlier proof run); steps re-run on 14 Dec by Claude Fable 5.2 (RESUBMIT-ISSUES-qi-5 proof README) |
-| review | earlier pre-posting review unknown (RESUBMIT-ATTRIB); this lane's council: round 1 plan critique by GPT 6.3 Astra, rounds 2 and 3 cut-only edits and reader by GPT 6.3 Astra |
-| text | Claude Opus 5.5 (clean-context writer, prose_writer.py), cut-only edits by GPT 6.3 Astra (council), fact sheet, plan and restorations by Claude Opus 5.5 (this lane) |
+| review | earlier pre-posting review unknown (RESUBMIT-ATTRIB); first rework's council: round 1 plan critique, rounds 2 and 3 cut-only edits and reader by GPT 6.3 Astra; this edit's council (r2 round 1, --kind issue): cut and reader by GPT 6.3 Astra, reader clean, all 4 cuts rejected |
+| text | Claude Opus 5.5 (clean-context writer, prose_writer.py), cut-only edits by GPT 6.3 Astra (council), fact sheet, plan and restorations by Claude Opus 5.5; this edit is a one-sentence deletion by Claude Opus 5.5 |
 | kind judgement | Claude Opus 5.5 and GPT 6.3 Astra (SEC-KIND-SWEEP-20261214, as that lane is configured; kept bug:low) |
 <!-- /models: QubesOS/qubes-issues#11389 -->
