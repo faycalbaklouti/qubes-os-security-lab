@@ -158,3 +158,17 @@ digits>` and removes it when the run ends; `journalctl -u qubesd | grep disp-mgm
 - [logs/](logs/): every run, in the order of [logs/all.log](logs/all.log) and [logs/after.log](logs/after.log); the lab boot in
   [logs/lab-boot.log](logs/lab-boot.log).
 - [scripts/](scripts/): every script that ran in dom0.
+
+<!-- models: QubesOS/qubes-issues#11412 -->
+## Models used for each step of QubesOS/qubes-issues#11412
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (EXP-U17, 12 Dec) |
+| verification | Claude Opus 5.5 (EXP-U17-REV2); Claude Opus 5.5 and Gemini 4 Neon as refusal fallback (EXP-U17-rev); Gemini 4 Neon (EXP-U17-ver) |
+| review | Claude Opus 5.5 (judges JQ-EXP-U17-REV2 and JQ-11412-CLARITY, 14 Dec); GPT 6.3 Astra (council rounds 1-2 of the 16 Dec rework, cut and reader); Gemini 4 Neon (16 Dec hold: plan round 1, after GPT 6.3 Astra failed); GPT 6.3 Astra (16 Dec hold: prose rounds 2 and 3 on title and body); Claude Opus 5.5 (pre-judge, 16 Dec) |
+| text | Claude Opus 5.5 (original body and edits, EXP-U17-REV2, JQ-EXP-U17-REV2, JQ-11412-CLARITY, 14 Dec); Claude Opus 5.5 (body by prose_writer.py in a clean context, 16 Dec; plan, council answers, restorations and the 16 Dec hold changes by Claude Opus 5.5, this lane, 0 fallback messages); title by Claude Opus 5.5, this lane |
+| kind judgement | sec at filing by EXP-U17-REV2 (Claude Opus 5.5); Claude Opus 5.5 (pre-judge priority check, 16 Dec) |
+<!-- /models: QubesOS/qubes-issues#11412 -->
