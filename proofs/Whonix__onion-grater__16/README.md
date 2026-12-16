@@ -107,3 +107,16 @@ The non-existent onion `am55b27i...` is a valid v3 address from a freshly genera
 
 The "after" code is commit `aecec285eff460ff3c7ee934ba6c7378755ced05` on the PR branch: the tested commit
 `2e04319` (`0001-*.patch`) re-signed, with the same tree (`baac9fdd2c9d48d2f7261130415aed85a507d898`).
+
+<!-- models: Whonix/onion-grater#15 -->
+## Models used for each step of Whonix/onion-grater#15
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon |
+| verification | unknown (attribution.json); Qubes-Whonix live run in the #16 proof |
+| review | Claude Opus 5.5 (SEC-KIND-XFAM kind check) |
+| text | Claude Opus 5.5 (prose_writer.py, this lane) |
+<!-- /models: Whonix/onion-grater#15 -->
