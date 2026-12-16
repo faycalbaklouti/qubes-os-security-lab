@@ -35,3 +35,15 @@ The test of 12 Dec ran in a Windows 11 qube on bare-metal Qubes OS 4.3.2, with `
 Models used: finding, patch, build and end-to-end test, the 16 Dec commit message, comment cuts and decision by Claude Opus 5.5; token access rights proposed by Gemini 4 Carbon; first commit message and PR description by Gemini 4 Carbon; new PR description by Claude Opus 5.5; plan review, code reviews and the cut-only text review by GPT 6.3 Astra.
 
 Written with AI assistance: AI models did every step on this page, and nothing was checked by hand.
+
+<!-- models: QubesOS/qubes-windows-utils#11 -->
+## Models used for each step of QubesOS/qubes-windows-utils#11
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| code | Claude Opus 5.5 (lane S7, 4 Dec, 30 of 31 added lines, transcript ses_dbedee76bffe1POZsCi9TRI45i per RESUBMIT-ATTRIB; token access mask proposed by Gemini 4 Carbon in its 4 Dec review and re-decided by Claude Opus 5.5 in this lane; two comment cuts and the commit message by Claude Opus 5.5 in this lane, /srv/lanes/RESUBMIT-V3-windows-utils/out.jsonl) |
+| text | Claude Opus 5.5 (prose_writer.py, clean context), cut-only round GPT 6.3 Astra; disclosure sentence by this lane |
+| review | GPT 6.3 Astra: plan round 1, GPT 6.3 Astra: shape round 2 (shrink), GPT 6.3 Astra: shape round 3 (ship, tree be4cfa3e), GPT 6.3 Astra: prose round 1 (cut-only, clean) |
+<!-- /models: QubesOS/qubes-windows-utils#11 -->
