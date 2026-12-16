@@ -119,3 +119,17 @@ These notes are here so that nothing is mistaken for a manual result.
 Models used: finding by a source-audit lane configured for Gemini 4 Carbon, whose answering model no record names (30 Nov, verification/adversarial-review/02-gemini-carbon-remaining-dom0-code.md), patch by Claude Opus 5.5 (12 Dec) and written again from main with the same bytes by Claude Fable 5.2 (14 Dec), end-to-end runs and the first version of this page by Claude Opus 5.5 (12 Dec), answer in the PR's review thread by Claude Opus 5.5 (12 Dec), security-grounds edit of the PR description by Claude Opus 5.5 (14 Dec), reviews of the final tree by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5 (15 Dec) and by GPT 6.3 Astra (16 Dec), the 16 Dec re-check of the unchanged PR and this page by Claude Opus 5.5, PR description by Claude Opus 5.5 with cuts and a reader check by GPT 6.3 Astra in two rounds (16 Dec).
 
 Written with AI assistance: AI models found the bug, wrote the patch, the PR text and this page, and ran the tests on Qubes OS 4.3.2 in a nested VM, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-issues#11408 -->
+## Models used for each step of QubesOS/qubes-issues#11408
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution.json and DEEP-ATTRIB.md: no record names the finder) |
+| verification | Claude Opus 5.5 ('I3-e2e: nested first-boot USB keyboard test', 12 Dec, DEEP-ATTRIB) |
+| review | Claude Opus 5.5 (SEC-GROUNDS-20261214, 14 Dec); GPT 6.3 Astra (council round 1 of the 16 Dec rework, cut and reader); GPT 6.3 Astra (16 Dec hold: plan round 1, prose round 2); Claude Opus 5.5 (pre-judge, 16 Dec) |
+| text | Claude Opus 5.5 (original body, JQ23-I3, 12 Dec; edit by SEC-GROUNDS-20261214, 14 Dec); Claude Opus 5.5 (body by prose_writer.py in a clean context, 16 Dec; plan, council answers, restorations and the 16 Dec hold changes by Claude Opus 5.5, this lane, 0 fallback messages) |
+| kind judgement | sec at filing (model of that judgement not recorded); Claude Opus 5.5 (SEC-GROUNDS-20261214, grounds rewritten, sec:mid kept); Claude Opus 5.5 (pre-judge priority check, 16 Dec) |
+<!-- /models: QubesOS/qubes-issues#11408 -->
