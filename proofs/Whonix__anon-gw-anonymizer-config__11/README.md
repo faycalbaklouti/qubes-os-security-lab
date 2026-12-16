@@ -60,3 +60,18 @@ python3 /tmp/og_probe.py "$gw"
 - [`logs/before-base.log`](logs/before-base.log): live Qubes-Whonix gateway + workstation run on base `d498a4a6` DEB.
 - [`logs/after-head.log`](logs/after-head.log): live Qubes-Whonix gateway + workstation run on PR #11 `149e7a22` DEB.
 - [`logs/unit-ci.log`](logs/unit-ci.log): YAML schema parse check of `30_whonix-default.yml` on base vs head.
+
+<!-- models: Whonix/anon-gw-anonymizer-config#11 and Whonix/anon-gw-anonymizer-config#10 -->
+## Models used for each step of Whonix/anon-gw-anonymizer-config#11 and Whonix/anon-gw-anonymizer-config#10
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB attribution.json has no finding record for #11) |
+| verification | original L5b live runs (13 Dec): Gemini 4 Carbon (attribution.json); withdrawal evidence (matcher check, source reading): Claude Opus 5.5 (this lane) |
+| code | none ships; the withdrawn commit 149e7a22 was written by Gemini 4 Carbon (attribution.json, lane-26) |
+| review | earlier review: none recorded (attribution.json), this lane's plan round 1 and shape round 2: GPT 6.3 Astra, reply rounds of both comments: GPT 6.3 Astra |
+| text | Claude Opus 5.5 (prose_writer.py for both comments, the writer gate ran on Opus); fact sheets and disclosure sentence by Claude Opus 5.5 |
+| kind judgement | unchanged [bug:low] (original judgement unknown); no re-judge for a withdrawal |
+<!-- /models: Whonix/anon-gw-anonymizer-config#11 and Whonix/anon-gw-anonymizer-config#10 -->

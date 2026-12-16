@@ -46,3 +46,17 @@ Who can plant: anything that can write a file into the folder the installer is s
 - The `msiexec.exe` change: not exercised with a stand-in (in the base runs the `VBoxManage.exe` stand-in or the failed VirtualBox step came first); the PR run installed Whonix-Starter successfully (`C:\Program Files\WhonixStarter\WhonixStarter.exe` present).
 - The `StreamSaveToFile` error-propagation change (write failure) was not triggered live.
 - Windows 10.
+
+<!-- models: Whonix/Whonix-Installer#4 -->
+## Models used for each step of Whonix/Whonix-Installer#4
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (audit of the Whonix and Kicksecure repositories, 12 Dec) |
+| verification | Claude Opus 5.5 (12 Dec); the session that made the Windows 11 runs kept no model record |
+| review | GPT 6.3 Astra (critique of the plan, then cut and reader checks of this text, 16 Dec); no review before the first posting is recorded |
+| text | Claude Fable 5.1 wrote this text (16 Dec) and GPT 6.3 Astra's cuts were taken unchanged; Claude Opus 5.5 wrote the fact sheet and plan and answered the critiques; earlier versions by Claude Opus 5.5 and Gemini 4 Neon |
+| kind judgement | Claude Opus 5.5 (cross-family kind check, 14 Dec: stays [bug:low] until a run with UAC on exists) |
+<!-- /models: Whonix/Whonix-Installer#4 -->

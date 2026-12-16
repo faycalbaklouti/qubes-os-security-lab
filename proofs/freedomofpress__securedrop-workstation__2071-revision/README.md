@@ -74,3 +74,17 @@ The drives were loop devices inside `vault`, not USB drives passed through from 
 Models used: finding by unknown, verification by Claude Opus 5.5, patch by Claude Opus 5.5, review by Claude Fable 5.2, Gemini 4 Carbon, GPT 6.3 Astra and Gemini 4 Neon, text by Claude Opus 5.5.
 
 Written with AI assistance.
+
+<!-- models: freedomofpress/securedrop-workstation#2070 -->
+## Models used for each step of freedomofpress/securedrop-workstation#2070
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB) |
+| verification | Claude Opus 5.5 |
+| review | this rework: plan and prose council by GPT 6.3 Astra; earlier reviews: unknown (RESUBMIT-ATTRIB: no pre-posting review record) |
+| text | this rework: drafted by Claude Fable 5.1 (prose_writer), pre-council fixes by Claude Opus 5.5, cuts by GPT 6.3 Astra; earlier versions: Gemini 4 Neon (first body), Claude Opus 5.5 (12 Dec edit) |
+| kind judgement | unknown for the original tag; kept bug:low by this lane (Claude Opus 5.5) |
+<!-- /models: freedomofpress/securedrop-workstation#2070 -->

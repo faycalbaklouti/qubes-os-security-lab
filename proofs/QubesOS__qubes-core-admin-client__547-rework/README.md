@@ -46,3 +46,18 @@ The CI runs used commits `8aabb40` and `106ffb6`, which have the same trees as t
 - Bare metal; `main` (4.4) only through the unit tests.
 
 Written with AI assistance: AI models ran these tests and wrote this page, and nothing on it was checked by hand.
+
+<!-- models: QubesOS/qubes-core-admin-client#547 -->
+## Models used for each step of QubesOS/qubes-core-admin-client#547
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | none (problem reported by a person, QubesOS/qubes-issues#10926) |
+| verification | Claude Opus 5.5 (IF1, 12-13 Dec live run of the 4.3.36 backport); Claude Opus 5.5 (lane RESUBMIT-V3-core-admin-client-2, 16 Dec; transcript /srv/lanes/RESUBMIT-V3-core-admin-client-2/out.jsonl on aws2): unit test arms and CI jobs |
+| code | Claude Opus 5.5 (IF1, posted commit c12b4e7f; the fix is kept byte-identical); Claude Opus 5.5 (lane RESUBMIT-V3-core-admin-client-2, 16 Dec; transcript /srv/lanes/RESUBMIT-V3-core-admin-client-2/out.jsonl on aws2): test fixture order, commit split and messages |
+| review | Claude Opus 5.5 (judge JQ-IF1, 13 Dec, self-report), GPT 6.3 Astra (this lane: plan round 1, patch round 2, shape round 1, prose cut and reader round 1) |
+| text | Claude Fable 5.1 (prose_writer.py), cut by GPT 6.3 Astra in the prose round; lead rewrite, trace fold and disclosure sentence by Claude Opus 5.5 (this lane). Earlier body: Claude Opus 5.5 (IF1), replaced |
+| kind judgement | [bug:low] kept from the posted title by Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-core-admin-client#547 -->

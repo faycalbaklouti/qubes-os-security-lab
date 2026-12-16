@@ -75,3 +75,18 @@ The repository's CI runs the dist-ai `systemcheck-tests` suites. They ran in a `
 The 13 Dec logs come from `proofs/Kicksecure__systemcheck__8/logs/`, with lab qube names replaced by role names. The README in that folder says all five removed commands returned exit 0 on master. The table above gives the exact results from the log.
 
 Written with AI assistance: AI agents found the leftover rules, rewrote the commit, ran every test on the lab and wrote this page; nothing was re-run by hand.
+
+<!-- models: Kicksecure/systemcheck#8 -->
+## Models used for each step of Kicksecure/systemcheck#8
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (attribution.json, session ses_d97d750e3ffeJMrD6uHXSsFVVX) |
+| verification | Gemini 4 Carbon (lane L5b, 13 Dec Qubes-Whonix 18 end-to-end run); Claude Fable 5.2 and Gemini 4 Carbon (advisory review, attribution.json); this rework: dist-ai suites on master and branch and log checks by Claude Opus 5.5 |
+| code | original patch Gemini 4 Neon and Gemini 4 Carbon (attribution.json, session ses_da7909c37ffe5Dsrj3QQ4YhLsW); rewritten by hand in lane RESUBMIT-V3-Kicksecure-systemcheck by Claude Opus 5.5 (same tree), commit message by Claude Opus 5.5 |
+| review | earlier pre-posting review: unknown (attribution.json, lane JQ-L5b has no session record), this rework: plan critique Gemini 4 Neon (council round 1; GPT 6.3 Astra returned empty), shape review GPT 6.3 Astra (council round 2, ship, tree bac8eb6d), prose cut and reader rounds 1-3 GPT 6.3 Astra |
+| text | original body Gemini 4 Neon; 13 Dec body edit drafted by Gemini 4 Carbon (lane L5b) and applied by lane JQ-L5b (model unknown); this rewrite: Claude Opus 5.5 (prose_writer.py, clean context; writer gate, Fable unavailable), cuts by GPT 6.3 Astra; disclosure sentence, title and proof README by Claude Opus 5.5 |
+| kind judgement | original tag: unknown (no record in attribution.json); [bug:low] kept by Claude Opus 5.5 in this rework, same as issue #7 |
+<!-- /models: Kicksecure/systemcheck#8 -->

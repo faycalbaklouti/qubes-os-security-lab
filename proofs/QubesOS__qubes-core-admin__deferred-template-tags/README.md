@@ -131,3 +131,17 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | text | PR body by Claude Fable 5.1 through prose_writer.py (clean context), keeping sentences of the earlier body by Claude Opus 5.5 that ben-grande quoted; cuts by GPT 6.3 Astra; FACTS.md, plan, disclosure sentence and the proof README correction by Claude Opus 5.5 (this lane) |
 | kind judgement | [bug:low] by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon (COUNCIL/REV-1041-BEN-kind round 1), proposed by Claude Opus 5.5 |
 <!-- /models: QubesOS/qubes-core-admin#1041 -->
+
+<!-- models: QubesOS/qubes-issues#11418 -->
+## Models used for each step of QubesOS/qubes-issues#11418
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Fable 5.2, Gemini 4 Neon and Gemini 4 Carbon (lanes EXP-U36, EXP-U36-01-FABLE; from the issue's and proof page's Models used line: the item is newer than RESUBMIT-ATTRIB/attribution.json, generated 2026-12-14T14:51Z, which has no entry for it) |
+| verification | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, Claude Fable 5.2 and Claude Opus 5.5 (same source) |
+| review | earlier: GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 (same source); this council: GPT 6.3 Astra (round 1 plan critique, rounds 2 and 3 cut and reader) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, then this lane: the disclosure form, fold markers, the fix-pointer sentences, two post-cut word changes), with cuts proposed by GPT 6.3 Astra in the council and taken by this lane; title unchanged (Claude Opus 5.5, lane REV-1041-BEN). Earlier text of the issue: Claude Opus 5.5 |
+| kind judgement | GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon (COUNCIL/REV-1041-BEN-kind, all bug:low after ben-grande's review of #1041), applied by Claude Opus 5.5 (lane REV-1041-BEN); first filed as sec:low by the EXP-U36 lanes |
+<!-- /models: QubesOS/qubes-issues#11418 -->

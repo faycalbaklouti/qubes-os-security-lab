@@ -69,3 +69,18 @@ Reverting the fix from the final tree gives the same tree as `main` plus the tes
 The test machine is shared, so the throwaway qubes had a lane prefix there. The logs and scripts here use role names instead, such as `qube-stock` and `qube-change`. They don't name the build host, and the working directories of the scripts are shortened.
 
 Written with AI assistance: AI models rewrote the patch, ran every test on this page and wrote it, and nothing was checked by hand.
+
+<!-- models: QubesOS/qubes-core-qrexec#259 -->
+## Models used for each step of QubesOS/qubes-core-qrexec#259
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB: no lane or session record names the finder) |
+| verification | Claude Opus 5.5 (lane L3-e2e-ipc, bare-metal run of 12 Dec, per RESUBMIT-ATTRIB); unit checks, arms, lint and the bare-metal run of 16 Dec: Claude Opus 5.5 (lane RESUBMIT-V3-core-qrexec-2, /srv/lanes/RESUBMIT-V3-core-qrexec-2/out.jsonl) |
+| code | Claude Opus 5.5 (lane RESUBMIT-V3-core-qrexec-2: every changed line written again on 16 Dec, transcript /srv/lanes/RESUBMIT-V3-core-qrexec-2/out.jsonl); the posted commit 5bd47686 was also Claude Opus 5.5's (session 01a25998-f576-7f69-91f2-8cec161619e5, per RESUBMIT-ATTRIB) and is replaced; the 15 Dec rework of lanes4 is not reused |
+| review | Claude Opus 5.5 before posting (CJ-PX1, per RESUBMIT-ATTRIB), GPT 6.3 Astra: this lane's plan round 1 and patch round 2 (blocking, answered), shape round 3 (ship on d1bfa463), GPT 6.3 Astra: prose cut and reader rounds 1 and 2 (clean) |
+| text | Claude Opus 5.5 via prose_writer.py (WRITER-OUT model=claude-opus-5-5), cut by GPT 6.3 Astra in two rounds; FACTS.md, the verbatim trace fold, the restored SIGCHLD clause and the disclosure sentence by Claude Opus 5.5 (this lane); proof README by Claude Opus 5.5 |
+| kind judgement | perf:mid as judged before posting (no record names the judge: unknown); kept by this lane (Claude Opus 5.5): a measured idle-wakeup change with no security claim |
+<!-- /models: QubesOS/qubes-core-qrexec#259 -->

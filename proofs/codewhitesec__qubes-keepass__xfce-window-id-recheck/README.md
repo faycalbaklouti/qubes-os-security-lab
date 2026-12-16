@@ -35,3 +35,18 @@ podman run --rm -v "$PWD":/work registry.fedoraproject.org/fedora:44 bash -c \
 `shellcheck.log`: shellcheck 0.9.0 reports the same 10 findings on upstream and on the fix, so the change adds none.
 
 KSM doesn't affect anything here: there are no timing or memory measurements.
+
+<!-- models: codewhitesec/qubes-keepass#14 -->
+## Models used for each step of codewhitesec/qubes-keepass#14
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | none (problem reported by a person: n1ete in codewhitesec/qubes-keepass#10) |
+| verification | earlier real-hardware end-to-end run: Claude Fable 5.2 and Gemini 4 Carbon (RESUBMIT-ATTRIB); this lane's tree-equality check and Fedora 44 container re-check: Claude Opus 5.5 |
+| code | Claude Opus 5.5 (written again in lane RESUBMIT-V3-codewhitesec-qubes-keepass, transcript /srv/lanes/RESUBMIT-V3-codewhitesec-qubes-keepass/out.jsonl on aws2; the earlier patch author is unknown per RESUBMIT-ATTRIB, and none of its code was reused, although the rewrite gives the same tree) |
+| review | earlier pre-posting review: unknown (RESUBMIT-ATTRIB), council plan, patch and shape rounds 1-3: GPT 6.3 Astra, body prose rounds 1-2 (cut and reader): GPT 6.3 Astra |
+| text | Claude Opus 5.5 (prose_writer.py, then the lane's edits and the disclosure sentence); cuts by GPT 6.3 Astra |
+| kind judgement | Claude Opus 5.5 (this lane), with GPT 6.3 Astra agreeing in plan round 1 |
+<!-- /models: codewhitesec/qubes-keepass#14 -->

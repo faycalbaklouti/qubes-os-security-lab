@@ -66,3 +66,18 @@ The raw qubesd journals, the daemon logs and the screen captures of the widget m
 Test qubes, paths and package release tags carry neutral names here, such as `test-qube` and `t541`. Boot IDs read `<boot-id>`.
 
 Written with AI assistance: AI agents found the problem, wrote the change, the tests and this page, and ran every test here without a check by hand.
+
+<!-- models: QubesOS/qubes-core-admin-client#541 -->
+## Models used for each step of QubesOS/qubes-core-admin-client#541
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB: found in the 9-12 Dec expansion passes; no record ties it to a session) |
+| verification | Claude Opus 5.5 (L1-e2e-dom0, the 12 Dec bare-metal run, per RESUBMIT-ATTRIB); Claude Opus 5.5 (this lane: unit arms and CI jobs in the CI image, live run on bare-metal Qubes OS 4.3.2) |
+| code | Claude Opus 5.5 (this lane wrote every line of 84517bc, ed67ba4 and 39e87cb; the posted 873d64a was Claude Opus 5.5, per RESUBMIT-ATTRIB) |
+| review | Claude Opus 5.5 (judge JQ2-L1, 12 Dec, per RESUBMIT-ATTRIB), GPT 6.3 Astra (this council: plan round 1, patch rounds 2 and 3, shape round on tree c92aa706, prose cut and reader test) |
+| text | Claude Fable 5.1 (PR body, written by prose_writer.py from FACTS.md, the final patches and three maintainer PR bodies), shortened by the cut-only prose round (cuts by GPT 6.3 Astra); Claude Opus 5.5 (commit messages, which give the title, FACTS.md, the disclosure sentence and the proof README) |
+| kind judgement | unknown for the original [perf:low] (RESUBMIT-ATTRIB records no kind step); this lane, Claude Opus 5.5, kept it: fewer Admin API calls at reconnect, no functional change |
+<!-- /models: QubesOS/qubes-core-admin-client#541 -->

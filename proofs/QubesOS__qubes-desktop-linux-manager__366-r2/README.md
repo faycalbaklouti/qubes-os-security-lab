@@ -44,3 +44,17 @@ The two run logs are `run2.log` and `run3.log`. The four screenshots above are f
 Models used: verification by Claude Opus 5.5, patch by Claude Opus 5.5 (production lines unchanged from the first version, whose author model is not on record), text by Claude Opus 5.5.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-issues#11384 -->
+## Models used for each step of QubesOS/qubes-issues#11384
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Opus 5.5 (attribution.json; the #366-r2 proof by Claude Opus 5.5) |
+| review | earlier review: unknown (attribution.json); this lane's council: GPT 6.3 Astra (round 1 plan critic; round 2 cut and reader on body and title), GPT 6.3 Astra (round 3 cut and reader) |
+| text | earlier: Claude Opus 5.5 and Gemini 4 Neon (attribution.json); this rewrite: Claude Opus 5.5 (prose_writer.py draft from FACTS.md; fact sheet, plan, restorations and wording fixes by Claude Opus 5.5 in this lane), cuts by GPT 6.3 Astra |
+| kind judgement | unknown (original tag); kept unchanged by Claude Opus 5.5 in this lane, no SEC-KIND-XFAM verdict exists for this issue |
+<!-- /models: QubesOS/qubes-issues#11384 -->

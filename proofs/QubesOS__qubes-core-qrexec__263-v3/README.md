@@ -60,3 +60,18 @@ Reverting the fix from the final tree gives the same tree as `main` plus the tes
 The logs don't name the build host, and the working directories of the scripts are shortened.
 
 Written with AI assistance: the commit split, the checks and this page are AI work, and none of it was checked by hand.
+
+<!-- models: QubesOS/qubes-core-qrexec#263 -->
+## Models used for each step of QubesOS/qubes-core-qrexec#263
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (the redirect case: audit session 'Deep audit h02 qrexec policy engine' ses_dcd871c12ffepFeNnd5RNmPt1K, 1 Dec, per RESUBMIT-ATTRIB/attribution.json); the @default symptom was reported by a person, marmarek, in QubesOS/qubes-issues#10914 |
+| verification | Claude Fable 5.2 (lanes ADV20-REMOTEVM and RESUBMIT-CODE-core-qrexec, live runs on bare-metal Qubes OS 4.3.2, 14 Dec); per-commit unit tests and lint of this split: Claude Opus 5.5 (lane RESUBMIT-V3-core-qrexec-2, 16 Dec) |
+| code | Claude Fable 5.2 (lane RESUBMIT-CODE-core-qrexec, transcript /srv/lanes/RESUBMIT-CODE-core-qrexec/out.jsonl on aws2; tree ce404c67 reused unchanged); commit split and tests-commit message: Claude Opus 5.5 (lane RESUBMIT-V3-core-qrexec-2, /srv/lanes/RESUBMIT-V3-core-qrexec-2/out.jsonl) |
+| review | Claude Opus 5.5: judge JQ-ADV20-REMOTEVM (14 Dec) and SEC-GROUNDS-20261214 (14 Dec), per RESUBMIT-ATTRIB, GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5: council RESUBMIT-CODE-core-qrexec-263 rounds 1-4 (14 Dec), round 4 shape ship on ce404c67, GPT 6.3 Astra: this lane's plan round 1 (blocking, answered) and shape round 2 (ship on ce404c67), GPT 6.3 Astra: prose cut and reader round 1 (clean) |
+| text | Claude Fable 5.1 via prose_writer.py (WRITER-OUT model=claude-fable-5-1), cut by GPT 6.3 Astra; FACTS.md, the restored shown-fact sentence and the disclosure sentence by Claude Opus 5.5 (this lane); proof README by Claude Opus 5.5 |
+| kind judgement | sec:mid, set on 14 Dec by the SEC-GROUNDS-20261214 judge (Claude Opus 5.5) with the four grounds; unchanged here |
+<!-- /models: QubesOS/qubes-core-qrexec#263 -->

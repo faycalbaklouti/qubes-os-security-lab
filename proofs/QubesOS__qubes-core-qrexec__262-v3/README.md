@@ -83,3 +83,18 @@ An earlier version of this pull request was tested on 12 December ([record](http
 The test machine is shared, so the throwaway qubes had a lane prefix there. The logs and scripts here use role names instead, such as `qube-backend` and `qube-frontend`. They don't name the build host, and the working directories of the scripts are shortened.
 
 Written with AI assistance: AI models rewrote the patch, ran every test on this page and wrote it, and nothing was checked by hand.
+
+<!-- models: QubesOS/qubes-core-qrexec#262 -->
+## Models used for each step of QubesOS/qubes-core-qrexec#262
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB: found in the 9-12 Dec expansion passes; no record ties it to the session that found it) |
+| verification | Claude Opus 5.5 (lane L3-e2e-ipc), Claude Fable 5.2 and Gemini 4 Carbon (advisory record), per RESUBMIT-ATTRIB; unit checks, arms, lint, the argument-character check and the bare-metal run of 16 Dec: Claude Opus 5.5 (lane RESUBMIT-V3-core-qrexec-2, /srv/lanes/RESUBMIT-V3-core-qrexec-2/out.jsonl) |
+| code | Claude Opus 5.5 (lane RESUBMIT-V3-core-qrexec-2: every changed line written again on 16 Dec, transcript /srv/lanes/RESUBMIT-V3-core-qrexec-2/out.jsonl); the posted commit b63afa9a was Gemini 4 Carbon's (session ses_d9bde0061ffelPHT5qMUavtH1u, per RESUBMIT-ATTRIB) and is replaced; the 15 Dec rework of lanes4 is not reused |
+| review | Claude Opus 5.5 before posting (JQ7-QIfix, per RESUBMIT-ATTRIB), Gemini 4 Neon: this lane's plan round 1 (GPT 6.3 Astra failed in that round; blocking, answered), GPT 6.3 Astra: patch round 2 (blocking, answered), shape round 3 (ship on bd0f8992), GPT 6.3 Astra: prose cut and reader rounds 1 and 2 (clean) |
+| text | Claude Opus 5.5 via prose_writer.py (WRITER-OUT model=claude-opus-5-5), cut by GPT 6.3 Astra in two rounds; FACTS.md, title, the place of the Fixes line and the disclosure sentence by Claude Opus 5.5 (this lane); proof README by Claude Opus 5.5. The posted text (Claude Opus 5.5 and Gemini 4 Neon, per RESUBMIT-ATTRIB) is replaced |
+| kind judgement | bug:mid as judged before posting (no record names the judge: unknown); kept by this lane (Claude Opus 5.5): qrexec denies calls (a denial of service, which the project doesn't count as security), and it needs a policy that allows registering arguments for any service |
+<!-- /models: QubesOS/qubes-core-qrexec#262 -->

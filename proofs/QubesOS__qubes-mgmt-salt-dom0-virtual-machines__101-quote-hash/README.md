@@ -54,3 +54,18 @@ pillar files.
 - `final.diff`: the PR diff.
 
 Written with AI assistance: AI models built the packages, ran the test in dom0 of a Qubes OS 4.3.2 test install and wrote this page, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-mgmt-salt-dom0-virtual-machines#101 -->
+## Models used for each step of QubesOS/qubes-mgmt-salt-dom0-virtual-machines#101
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json: found in the 9-12 Dec expansion passes, no record ties it to a session) |
+| verification | Claude Opus 5.5 (earlier live render run, lane L2-e2e-gui, 12 Dec); this revision's RPM builds and end-to-end run in dom0 of bare-metal Qubes OS 4.3.2 by Claude Opus 5.5 (this lane, 16 Dec) |
+| code | Claude Opus 5.5 wrote every line of the new commit in this lane (16 Dec, edit calls in /srv/lanes/RESUBMIT-V3-mgmt-salt-dom0-virtual-machines/out.jsonl); the earlier commit 400dd3cb was partly written by Claude Opus 5.5 (attribution: 3 of 5 added lines) and is replaced |
+| review | earlier reviews: Claude Fable 5.2 (C1-review-fable), Gemini 4 Carbon (C2-review-carbon), Claude Opus 5.5 (judge JQ4-L2b), per RESUBMIT-ATTRIB/attribution.json, COUNCIL round 1 (plan, 16 Dec): GPT 6.3 Astra, 4 blocking points, all accepted (RPM build and installed-package test, state.sls check, Fixes order, one fold per run), COUNCIL round 2 (removal-only shape round on tree 56868d63, 16 Dec): GPT 6.3 Astra, ship, COUNCIL round 3 (prose, cut-only with reader test, 16 Dec): GPT 6.3 Astra, clean, 6 cuts taken |
+| text | PR description by Claude Opus 5.5 through prose_writer.py (clean context); wording cuts by GPT 6.3 Astra (council round 3, removal and shortening only); fact sheet, commit message, plan, title and the disclosure sentence by Claude Opus 5.5 in this lane; earlier body (replaced) by Gemini 4 Neon and Claude Opus 5.5 |
+| kind judgement | [bug:low] kept by Claude Opus 5.5 in this lane; same tag as QubesOS/qubes-issues#11389 (P: minor set by the maintainers; SEC-KIND-SWEEP-20261214 kept bug:low) |
+<!-- /models: QubesOS/qubes-mgmt-salt-dom0-virtual-machines#101 -->

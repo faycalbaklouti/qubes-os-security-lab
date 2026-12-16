@@ -82,3 +82,18 @@ The first attempt stopped at its first paste. The script searched for the helper
 | `scripts/` | the live script, the CI and RPM build scripts and their container files |
 
 Written with AI assistance: AI models wrote the change, ran these tests and wrote this page, and nothing was checked by hand.
+
+<!-- models: QubesOS/qubes-manager#484 -->
+## Models used for each step of QubesOS/qubes-manager#484
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/DEEP-ATTRIB: the finder is not identified; the earliest write-up with the item's identifiers is the AI session 'Adversarial review PR #361', a review session, not the finder) |
+| verification | Claude Opus 5.5 (lane L2-e2e-gui: the 12 Dec live proof of the old head); this lane, Claude Opus 5.5: CI jobs and test arms on the three new commits, three live runs on bare-metal Qubes OS 4.3.2, the last on the final clipboard.py (exit 0) |
+| code | Claude Opus 5.5 in this lane wrote the three commits from scratch (transcript /srv/lanes/RESUBMIT-V3-manager/out.jsonl). The PR's original commit was by Gemini 4 Carbon (DEEP-ATTRIB) and its 10 Dec revision has no transcript; no line of either is reused |
+| review | Claude Opus 5.5: judge JQ4-L2b on the old head (12 Dec, RESUBMIT-ATTRIB), GPT 6.3 Astra: council RESUBMIT-V3-manager-PR-484, plan round 1 (blocking, answered), patch round 2 (blocking, fixed), shape round 3 (ship, tree 88d84766), GPT 6.3 Astra: prose round RESUBMIT-V3-manager-PR-484-body and reply round RESUBMIT-V3-manager-PR-484-reply, both clean |
+| text | Claude Fable 5.1 (prose_writer.py, body and reply, chosen by the writer gate); Claude Opus 5.5 (mechanical fixes before the round, one fact correction after it, the disclosure sentences); cut by GPT 6.3 Astra. The old body: Claude Opus 5.5 and Gemini 4 Carbon (RESUBMIT-ATTRIB) |
+| kind judgement | [bug:mid] kept as filed (the original priority judgement is not in RESUBMIT-ATTRIB); re-checked by Claude Opus 5.5 in this lane: functional bug, no security claim |
+<!-- /models: QubesOS/qubes-manager#484 -->

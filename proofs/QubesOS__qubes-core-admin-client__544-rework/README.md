@@ -49,3 +49,18 @@ Three arms (`logs/unit-arms-544.log`): `test_043_domain_spawn_audiovm_only` fail
 - A combined GUI and audio qube live (that code path is unchanged).
 
 Written with AI assistance: AI models ran these tests and wrote this page, and nothing on it was checked by hand.
+
+<!-- models: QubesOS/qubes-core-admin-client#544 -->
+## Models used for each step of QubesOS/qubes-core-admin-client#544
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB: found in the 9-12 Dec expansion passes, no session record); the problem and its cause were reported earlier by a person in QubesOS/qubes-issues#10534 |
+| verification | Claude Opus 5.5 (L2-e2e-gui, bare-metal live run, 12 Dec); Claude Opus 5.5 (lane RESUBMIT-V3-core-admin-client-2, 16 Dec; transcript /srv/lanes/RESUBMIT-V3-core-admin-client-2/out.jsonl on aws2): unit test arms and CI jobs on every commit |
+| code | Claude Opus 5.5 (posted commit 9b36a8a3, session 'Opus prep 3 gui-daemon PRs+CI'; the two code lines are kept byte-identical); Claude Opus 5.5 (lane RESUBMIT-V3-core-admin-client-2, 16 Dec; transcript /srv/lanes/RESUBMIT-V3-core-admin-client-2/out.jsonl on aws2): test changes, commit split and messages |
+| review | unknown (RESUBMIT-ATTRIB: no pre-posting review recorded), GPT 6.3 Astra (this lane: plan round 1, patch round 2, shape round 1, prose cut and reader round 1) |
+| text | Claude Fable 5.1 (prose_writer.py), cut by GPT 6.3 Astra in the prose round; lead sentence, trace fold and disclosure sentence by Claude Opus 5.5 (this lane). Earlier bodies: Claude Opus 5.5 and Gemini 4 Neon, replaced |
+| kind judgement | [bug:low] kept from the posted title by Claude Opus 5.5 (this lane): no security impact claimed |
+<!-- /models: QubesOS/qubes-core-admin-client#544 -->

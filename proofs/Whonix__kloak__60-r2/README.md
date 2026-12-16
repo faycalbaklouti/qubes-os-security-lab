@@ -102,3 +102,18 @@ A physical keyboard, VT switching and multi-seat setups weren't tested. The runt
 - [`kloak-e2e.sh`](kloak-e2e.sh): the test script
 
 Written with AI assistance: the AI rewrote the fix, ran these tests and wrote this page from the logs.
+
+<!-- models: Whonix/kloak#60 -->
+## Models used for each step of Whonix/kloak#60
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json, DEEP-ATTRIB: no record ties the finding to a session) |
+| verification | Claude Opus 5.5 (this lane: .deb builds and base/head/revert runs in a Debian 13.8 guest, 16 Dec); earlier proof of the old commit by Claude Opus 5.5 (lane L5-e2e-whonix) and Gemini 4 Carbon (lane L5b); advisory reviewers Claude Fable 5.2 and Gemini 4 Carbon |
+| code | Claude Opus 5.5 (this lane RESUBMIT-V3-Whonix-kloak, transcript /srv/lanes/RESUBMIT-V3-Whonix-kloak/out.jsonl: every assistant message claude-opus-5-5, direct Anthropic route then the AI-gateway Anthropic route after a provider failover; no refusal fallback). Replaces commit 2c0d2db6, whose author session is unknown per attribution.json |
+| review | GPT 6.3 Astra: council round 1 plan, round 2 patch, round 3 shape (ship, tree 63321de2), GPT 6.3 Astra: body council round 1 (cut and reader), no earlier pre-posting review recorded (attribution.json) |
+| text | Claude Opus 5.5 in prose_writer.py's clean session (writer gate fell through to Opus 5.5); cuts by GPT 6.3 Astra (body round 1); checklist removal, trailer order and the disclosure sentence by Claude Opus 5.5 (this lane); earlier body texts by Gemini 4 Neon and an unknown session |
+| kind judgement | [bug:low] kept as filed; the judge of the held #59 issue-edit (Claude Opus 5.5) agreed; this lane (Claude Opus 5.5) found no new impact |
+<!-- /models: Whonix/kloak#60 -->

@@ -95,3 +95,19 @@ the agent kept running, and the second notification was shown. The files are `ra
 Models used: finding: an earlier AI audit session whose model isn't recorded; first patch and its end-to-end test: Claude Opus 5.5; reviews of the first patch: Gemini 4 Carbon and Claude Opus 5.5; current commit, build, tests, bare-metal run and this page: Claude Opus 5.5; code review of the current commit: GPT 6.3 Astra (it asked to drop the made-up message, then approved tree `259f669e` twice, the second time after the plan review); plan review: GPT 6.3 Astra; source check of `main` and the commit: Claude Opus 5.5; PR description: Claude Fable 5.1 (written in a clean context from the fact sheet), with cuts suggested by GPT 6.3 Astra and one sentence joined by Claude Opus 5.5.
 
 Written with AI assistance: an AI found the bug, wrote the fix, ran the tests and wrote this page, and the commands and output above are copied from the run log.
+
+<!-- models: QubesOS/qubes-notification-proxy#24 -->
+## Models used for each step of QubesOS/qubes-notification-proxy#24
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | an earlier AI audit session (9-12 Dec); the attribution record has no entry for its model |
+| code | Claude Opus 5.5 (this lane, 16 Dec): arm written again from main, then reduced after shape round 1; the first head ba5b801d was by Claude Opus 5.5 (session ses_da129a3ddffegzxfKTUxPNwvpC, per RESUBMIT-ATTRIB) |
+| plan | Claude Opus 5.5 (this lane, PLAN.md and RESPONSES.md of all rounds) |
+| verification | Claude Opus 5.5 (12 Dec first head, lane L1-e2e-dom0); Claude Opus 5.5 (16 Dec, this lane: cargo test in fedora:41, fc44 RPM build, bare-metal stock/patched/reverted run on perf2bm, dbus-run-session source check of main and the commit) |
+| review | GPT 6.3 Astra (plan rounds 1-3; shape rounds 1, 2 and 3; prose rounds 2 and 3, 16 Dec), Gemini 4 Carbon and Claude Opus 5.5 (reviews of the first head, 10 Dec) |
+| text | Claude Fable 5.1 (prose_writer.py, clean context, after shape round 3); cuts and reader test by GPT 6.3 Astra (prose rounds 2 and 3); one sentence joined between rounds 2 and 3 and the disclosure sentence by Claude Opus 5.5 (this lane) |
+| decision facts push item proof readme | Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-notification-proxy#24 -->

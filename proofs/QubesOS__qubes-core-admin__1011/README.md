@@ -33,3 +33,17 @@ original kept `drop`, and the clone started normally (with `accept`) once the or
 ## Not covered
 - Online `ip`/`netvm` changes on a running qube and the IPv6 path (unit tests only).
 - `main` itself (needs a 4.4 dom0).
+
+<!-- models: QubesOS/qubes-issues#11365 -->
+## Models used for each step of QubesOS/qubes-issues#11365
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution.json: no session record of the finder) |
+| verification | Claude Opus 5.5 and Gemini 4 Carbon (second-pass hostile review, 30 Nov, per attribution.json) |
+| review | Claude Opus 5.5 (JQ-COMMENTS-20261214, earlier); this rework: plan council round 1 Gemini 4 Neon (GPT 6.3 Astra returned nothing), prose round 2 GPT 6.3 Astra, rounds 3 and 4 Gemini 4 Neon (round 4 clean) |
+| text | Claude Opus 5.5 (prose_writer.py clean-context writer, then lane edits by Claude Opus 5.5), cuts by GPT 6.3 Astra (round 2) and Gemini 4 Neon (rounds 3 and 4); earlier versions Claude Opus 5.5 and Gemini 4 Carbon |
+| kind judgement | unknown (original tag); kept [bug:low] by Claude Opus 5.5 in this lane, not disputed by the council critics |
+<!-- /models: QubesOS/qubes-issues#11365 -->

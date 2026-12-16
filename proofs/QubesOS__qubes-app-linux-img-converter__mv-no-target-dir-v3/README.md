@@ -36,3 +36,18 @@ Decisive lines from the log:
 - `qvm-convert-img-gnome` (without the dot) isn't installed by the Makefile or the packaging, so it wasn't changed.
 
 Written with AI assistance: an AI model wrote the patch and this page and ran the tests, and each result here was checked against the raw log.
+
+<!-- models: QubesOS/qubes-app-linux-img-converter#27 -->
+## Models used for each step of QubesOS/qubes-app-linux-img-converter#27
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (lane EXP-U13, per RESUBMIT-ATTRIB/attribution.json) |
+| verification | Claude Opus 5.5 and Gemini 4 Neon (lane EXP-U13-ver, 12 Dec live run, per attribution.json), Claude Opus 5.5 (this lane: package build and stock/patched/reverted live run on Qubes OS 4.3.2, 16 Dec) |
+| code | Claude Opus 5.5 (this lane RESUBMIT-V3-app-linux-img-converter; every changed line rewritten here, transcript /srv/lanes/RESUBMIT-V3-app-linux-img-converter/out.jsonl; the earlier EXP-U13-ver patch by Claude Opus 5.5 and Gemini 4 Neon is not reused) |
+| review | Claude Opus 5.5 (judge JQ21-U13, 12 Dec, per attribution.json), GPT 6.3 Astra (council: plan round 1, patch round 2, shape round 3 'ship' on tree 8ac32095, prose round 1 on body and title) |
+| text | Claude Opus 5.5 (prose_writer.py, model=claude-opus-5-5, from FACTS.md by Claude Opus 5.5 in this lane), cut by GPT 6.3 Astra in the prose round; commit message and disclosure sentence by Claude Opus 5.5 (this lane) |
+| kind judgement | Claude Opus 5.5 (judge JQ21-U13, 12 Dec: bug:low, not sec; kept by this lane, Claude Opus 5.5) |
+<!-- /models: QubesOS/qubes-app-linux-img-converter#27 -->

@@ -57,3 +57,18 @@ The first suite run on the retry-only commit failed `test_service_close_stdout_s
 The logs don't name the build host, and the working directories of the scripts are shortened.
 
 Written with AI assistance: the commit split, the checks and this page are AI work, and none of it was checked by hand.
+
+<!-- models: QubesOS/qubes-core-qrexec#257 -->
+## Models used for each step of QubesOS/qubes-core-qrexec#257
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB: item opened before 9 Dec 01:33 UTC; no lane record names the finder) |
+| verification | Claude Opus 5.5 (lane L3-e2e-ipc, bare-metal run of 12 Dec, per RESUBMIT-ATTRIB); per-commit unit tests, lint and the flaky-test repeats of this revision: Claude Opus 5.5 (lane RESUBMIT-V3-core-qrexec-2, 16 Dec) |
+| code | Claude Opus 5.5 (the retry and tests: OpenCode session ses_db22eea24ffehu7pH2980DG7r1, 7 Dec, per RESUBMIT-ATTRIB/DEEP-ATTRIB, kept byte for byte); commit split, narrowed usage line and manpage, commit messages: Claude Opus 5.5 (lane RESUBMIT-V3-core-qrexec-2, /srv/lanes/RESUBMIT-V3-core-qrexec-2/out.jsonl) |
+| review | unknown before posting (RESUBMIT-ATTRIB: no pre-posting review recorded), GPT 6.3 Astra: this lane's plan round 1 (blocking: recommends withdrawal, answered), shape round 2 (shrink, done), shape round 3 (ship on babe5c6d), GPT 6.3 Astra: prose cut and reader rounds 1 and 2 (clean) |
+| text | Claude Fable 5.1 via prose_writer.py (WRITER-OUT model=claude-fable-5-1), cut by GPT 6.3 Astra in two rounds; FACTS.md, title and disclosure sentence by Claude Opus 5.5 (this lane); proof README by Claude Opus 5.5 |
+| kind judgement | bug:low as judged before (maintainer label Low priority); the plan critic's feat reading is recorded in DECISION.md |
+<!-- /models: QubesOS/qubes-core-qrexec#257 -->

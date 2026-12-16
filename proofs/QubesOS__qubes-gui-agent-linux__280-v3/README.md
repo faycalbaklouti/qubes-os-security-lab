@@ -59,5 +59,6 @@ From the lanes' transcripts and records, refusal fallbacks included.
 |---|---|
 | code | anthropic/claude-opus-5-5 (lane RESUBMIT-V3-gui-agent-linux; code rewritten, nothing reused from 595931b) |
 | text | anthropic/claude-opus-5-5 via prose_writer.py (WRITER-OUT model=claude-opus-5-5); cut by openai/gpt-6.3-astra; disclosure sentence by the lane |
-| review | openai/gpt-6.3-astra: plan round 1, patch round 2, shape round 3 (ship, tree b69eff53), openai/gpt-6.3-astra: prose cut and reader round 1 (clean) |
+| review | openai/gpt-6.3-astra: plan round 1, patch round 2, shape round 3 (ship, tree b69eff53), openai/gpt-6.3-astra: prose cut and reader round 1 (clean), openai/gpt-6.3-astra: hold-fix plan round 1 (clean, commit-message rewrap only) |
+| commit message rewrap | anthropic/claude-opus-5-5 (lane RESUBMIT-V3-gui-agent-linux, hold fix 16 Dec) |
 <!-- /models: QubesOS/qubes-gui-agent-linux#280 -->

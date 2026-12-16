@@ -30,3 +30,17 @@ Not covered: a broken archive of another kind (for example a private volume), an
 Models used: verification by Claude Fable 5.2, text by Claude Fable 5.2 and Claude Opus 5.5.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-issues#11402 -->
+## Models used for each step of QubesOS/qubes-issues#11402
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Opus 5.5 (12 Dec, QubesOS/qubes-core-admin-client#545 record); the 14 Dec run of these exact steps by Claude Fable 5.2 (proof README) |
+| review | earlier pre-posting review unknown (RESUBMIT-ATTRIB); this lane's council: round 1 plan critique by GPT 6.3 Astra (failed) and Gemini 4 Neon, which answered, round 2 cut-only edits and reader by GPT 6.3 Astra, title reader Gemini 4 Neon |
+| text | Claude Fable 5.1 (clean-context writer, prose_writer.py), cut-only edits by GPT 6.3 Astra (council); fact sheet, plan, small author fixes and restorations by Claude Opus 5.5 (this lane) |
+| kind judgement | Claude Opus 5.5 and GPT 6.3 Astra (SEC-KIND-SWEEP-20261214, as that lane is configured; kept bug:low) |
+<!-- /models: QubesOS/qubes-issues#11402 -->

@@ -64,3 +64,18 @@ Xen, a hardware TPM, and booting from the AEM stick itself. In the VM the kernel
 - The top folder holds the shellcheck output, the signature check and the LUKS setup log.
 
 Written with AI assistance: an AI model rewrote the patch, ran both test runs and wrote this page.
+
+<!-- models: QubesOS/qubes-antievilmaid#49 -->
+## Models used for each step of QubesOS/qubes-antievilmaid#49
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB: found in the 9-12 Dec expansion passes; no record names the session or model) |
+| verification | unknown for the 12 Dec run (RESUBMIT-ATTRIB), Claude Opus 5.5 (lane RESUBMIT-V3-antievilmaid, 16 Dec: rebuilt test VM, stock and branch runs, payload comparison) |
+| code | Claude Opus 5.5 (lane RESUBMIT-V3-antievilmaid, 16 Dec: every changed line rewritten; the earlier head bb057f9 by Gemini 4 Neon is fully replaced, no line reused) |
+| review | Claude Fable 5.2 (C1-review-fable, earlier head), Gemini 4 Carbon (C2-review-carbon, earlier head), GPT 6.3 Astra (council rounds 1-3 on this revision: plan, patch, shape), GPT 6.3 Astra (prose rounds 1-2 on this body and title) |
+| text | Claude Opus 5.5 (prose_writer.py session, then cut-only prose rounds by GPT 6.3 Astra; proof README and commit messages by Claude Opus 5.5 in this lane) |
+| kind judgement | Claude Opus 5.5 (SEC-KIND-XFAM, 14 Dec: stays [bug:mid]) |
+<!-- /models: QubesOS/qubes-antievilmaid#49 -->

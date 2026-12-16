@@ -44,4 +44,5 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | finding | unknown |
 | verification | Claude Opus 5.5 |
 | text | Claude Opus 5.5 (body written by prose_writer.py, which reported model=claude-opus-5-5; facts list and restorations by this lane on Claude Opus 5.5); cut-only council rounds and reader test by GPT 6.3 Astra; earlier body text, replaced by this one: see RESUBMIT-ATTRIB/attribution.json |
+| proof addition | Claude Opus 5.5 (release check run and README line); cut-only round on the README line by GPT 6.3 Astra |
 <!-- /models: QubesOS/qubes-issues#11364 -->

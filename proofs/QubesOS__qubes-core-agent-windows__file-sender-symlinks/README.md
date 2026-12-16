@@ -18,3 +18,17 @@ No security boundary was crossed in live testing because `file-receiver.exe` con
 - `t5-filesender-before-after.log`: live before/after run on Windows 11 with shipped QWT 4.3.0-1 `file-sender.exe` vs the reference `mingw-w64` build.
 - `t5b-filesender-regression.log`: live link-free nested-folder regression run.
 - `reference-skip-reparse-links.patch`: 8-line reference diff skipping name-surrogate reparse points during directory walks.
+
+<!-- models: QubesOS/qubes-issues#11405 -->
+## Models used for each step of QubesOS/qubes-issues#11405
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Fable 5.2 (lane EXP-U11) |
+| verification | Gemini 4 Carbon (lane EXP-U11-ver, the live Windows 11 run) |
+| review | Claude Opus 5.5 (judge JQ11-U11, which filed the issue); held rework RESUBMIT-ISSUES-qi-7 council: GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, Claude Opus 5.5; this council: GPT 6.3 Astra (round 1 plan critique, round 2 cut and reader) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, then this lane: role names, the disclosure form, two post-cut edits), with cuts proposed by GPT 6.3 Astra in the council and taken by this lane; title by Claude Opus 5.5 (this lane). Earlier text of the issue: Gemini 4 Carbon and Claude Opus 5.5 |
+| kind judgement | Claude Opus 5.5 (judge JQ11-U11 filed it bug:low with the Minor template); kept bug:low by SEC-KIND-SWEEP-20261214 (model not recorded in its SWEEP.md) |
+<!-- /models: QubesOS/qubes-issues#11405 -->

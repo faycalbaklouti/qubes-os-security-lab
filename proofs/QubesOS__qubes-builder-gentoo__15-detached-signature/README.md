@@ -85,3 +85,18 @@ The qb runs ([main](logs/qb-main-new-container.log), [fix](logs/qb-fix-new-conta
 - An older stage3 that Gentoo signed, served with its own `.asc`: the fix accepts it, like any detached-signature check. `02_install_groups.sh` then updates all packages (`emerge --update --deep @world`).
 
 Written with AI assistance: an AI agent ran these tests and wrote this page, and no step was checked by hand.
+
+<!-- models: QubesOS/qubes-builder-gentoo#15 -->
+## Models used for each step of QubesOS/qubes-builder-gentoo#15
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json, updated by DEEP-ATTRIB: found in the 9-12 Dec audit passes; no record ties the finding to a session) |
+| verification | Claude Opus 5.5 (lane L8-e2e-build-boot, proof folder proofs/QubesOS__qubes-builder-gentoo__15, 12 Dec, per attribution.json); Claude Opus 5.5 (lane RESUBMIT-V3-builder-gentoo, 16 Dec: every run on the final tree in qubes-builderv2's Fedora executor image, proof folder QubesOS__qubes-builder-gentoo__15-detached-signature) |
+| code | Claude Opus 5.5 (lane RESUBMIT-V3-builder-gentoo: commit b13bab7, tree b6937a1, and its commit message; every assistant message of the lane transcript /srv/lanes/RESUBMIT-V3-builder-gentoo/out.jsonl is anthropic/claude-opus-5-5, no fallback). No line of the earlier patch by Gemini 4 Neon and Gemini 4 Carbon (attribution.json) is kept. |
+| review | unknown (no pre-posting review of the original PR, attribution.json), GPT 6.3 Astra (this lane's council: plan round 1, patch round 2, shape round 2 = ship on tree b6937a1), Gemini 4 Neon (shape round 1: shrink on the earlier tree 3d495b3, the dash-name bypass; GPT 6.3 Astra's answer in that round was empty and is not counted), GPT 6.3 Astra (prose round 1 on body and title, reply round 1: cuts and reader) |
+| text | Claude Fable 5.1 (body: third prose_writer.py draft in a clean context; reply), cut by GPT 6.3 Astra; Claude Opus 5.5 (fact sheets, two restorations and one deletion after the cut round, the disclosure sentences, proof page). Replaces the earlier body by Gemini 4 Neon (11 Dec), Gemini 4 Carbon (12 Dec) and Claude Opus 5.5 (security-grounds paragraph, 14 Dec). |
+| kind judgement | GPT 6.3 Astra with Gemini 4 Neon as refusal fallback (SEC-KIND-SWEEP-20261214 proposed sec:mid; its transcript has 72 GPT 6.3 Astra and 129 Gemini 4 Neon messages); Claude Opus 5.5 (SEC-KIND-XFAM confirmed sec:low, 14 Dec); Claude Opus 5.5 (this lane, 16 Dec: kept sec:low after the narrower precondition found on re-proof) |
+<!-- /models: QubesOS/qubes-builder-gentoo#15 -->

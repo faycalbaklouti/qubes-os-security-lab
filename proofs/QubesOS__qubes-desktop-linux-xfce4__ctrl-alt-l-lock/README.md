@@ -35,3 +35,18 @@ The stock RPM is the signed package from `yum.qubes-os.org/r4.3/current/host/fc4
 ## Not covered
 
 The VM templates that also get this package (Xfce in a qube) were not tested. The `release4.3` branch was not built: the commit doesn't cherry-pick onto it directly because `release4.3` lacks the Super+M step (`df3423e`), and it applies cleanly after that commit. The issue title says Ctrl+Shift+L; that key is not bound at all, before or after the change (checked on stock).
+
+<!-- models: QubesOS/qubes-desktop-linux-xfce4#39 -->
+## Models used for each step of QubesOS/qubes-desktop-linux-xfce4#39
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | none: reported by a user (QubesOS/qubes-issues#10688). The cause was traced by Claude Opus 5.5 in lane IF9 (self-report, no transcript). |
+| verification | Claude Opus 5.5 in lane IF9, end-to-end nested-lab proof (self-report, no transcript). The proof is reused because the tree is byte-identical. Tree identity and CI (GitLab pipeline 3192441411, 23/23) were checked by Claude Opus 5.5 in lane RESUBMIT-V3-desktop-linux-xfce4. |
+| code | Claude Opus 5.5 in lane RESUBMIT-V3-desktop-linux-xfce4 (this session, /srv/lanes/RESUBMIT-V3-desktop-linux-xfce4/out.jsonl): written again from main. The lines and tree are the same as IF9's earlier commit, also Claude Opus 5.5 by self-report. |
+| review | Claude Opus 5.5: judge JQ-IF9, 13 Dec, GPT 6.3 Astra: council plan round 1 and shape round 2 (ship, tree 838f32e1) in this lane, GPT 6.3 Astra: prose cut and reader round, body round 1, in this lane |
+| text | Claude Opus 5.5: prose_writer.py draft and the edits after the cut. GPT 6.3 Astra made the cut-only round. |
+| kind judgement | Claude Opus 5.5: judge JQ-IF9 set [bug:mid] on 13 Dec, kept by Claude Opus 5.5 in this lane. |
+<!-- /models: QubesOS/qubes-desktop-linux-xfce4#39 -->

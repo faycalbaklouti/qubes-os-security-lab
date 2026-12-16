@@ -43,3 +43,18 @@ Each module variant was built and installed in the guest via `make && make insta
 - A kernel compiled with `CONFIG_HARDENED_USERCOPY=n` (only runtime `hardened_usercopy=off` on Ubuntu's `6.8.0-147-generic` kernel was tested, and whether partial bytes past the frame buffer were copied into userspace before `EFAULT` on stock `main` was not checked).
 - Note on GStreamer 1.24.2 `v4l2sink`: `gst-launch-1.0 ... ! v4l2sink` rejected buffer negotiation against both stock `main` and the patched build alike (`ffmpeg -f v4l2` raw YUYV and MJPEG writers, `writer.c`, and upstream `tests/producer` all streamed cleanly).
 - All temporary VM disk images were deleted after the tests.
+
+<!-- models: v4l2loopback/v4l2loopback#685 -->
+## Models used for each step of v4l2loopback/v4l2loopback#685
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json: no lane or judge-queue record names the finder) |
+| verification | Claude Fable 5.2 (12 Dec, tracker advisory 39 review field, DEEP-ATTRIB document evidence); the model that ran the 12 Dec end-to-end VM runs is not named in attribution.json; 16 Dec rebuild of main and the branch against 6.8.0-155 headers and the CI clang-format check: Claude Opus 5.5 (this lane) |
+| code | Claude Opus 5.5 (patch, 12 Dec, session ses_d96e78124ffepBXtHHkopN4abk 'L3b: kits community misc repos', OpenCode store, DEEP-ATTRIB transcript evidence, share 1.0); commit subject shortened 61 -> 57 characters on 16 Dec by Claude Opus 5.5 (this lane), tree unchanged |
+| review | 12 Dec pre-posting review: unknown (attribution.json), 16 Dec plan round 1: Gemini 4 Neon (ai-gateway); GPT 6.3 Astra returned no critique, 16 Dec shape round 2 on tree 5337f421: Gemini 4 Neon (ai-gateway), ship; GPT 6.3 Astra failed, 16 Dec body prose round 1 (cut and reader): GPT 6.3 Astra |
+| text | Claude Opus 5.5 (16 Dec body by /srv/lanes/prose_writer.py, model=claude-opus-5-5; disclosure sentence and one restored fact by this lane, Claude Opus 5.5); replaces the 12 Dec body written by Gemini 4 Carbon |
+| kind judgement | 12 Dec tag [bug:mid]: unknown model; kept on 16 Dec by this lane (Claude Opus 5.5) per the orchestrator note: a kernel BUG that kills the reading process, no memory disclosure shown |
+<!-- /models: v4l2loopback/v4l2loopback#685 -->

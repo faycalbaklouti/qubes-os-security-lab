@@ -29,3 +29,17 @@ Bare-metal Qubes OS 4.3.2, Xen 4.19.6, dom0 kernel `6.18.64-1.qubes.fc41`, qube 
 ## Not covered
 
 XWayland apps; the other two changes in the PR (`memcpy` with length 0 in `qubes_data_source.c`, the NULL parent in `qubes_xwayland.c`) were not exercised live.
+
+<!-- models: QubesOS/qubes-issues#11388 -->
+## Models used for each step of QubesOS/qubes-issues#11388
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon |
+| verification | Gemini 4 Carbon (attribution.json, issue); the bare-metal proof of the fix PR #1 by Claude Opus 5.5 |
+| review | earlier review: unknown (attribution.json); this lane's council: GPT 6.3 Astra (round 1 plan critic; round 2 cut and reader on body and title), GPT 6.3 Astra (round 3 cut and reader) |
+| text | earlier: Claude Opus 5.5 and Gemini 4 Neon (attribution.json); this rewrite: Claude Opus 5.5 (prose_writer.py draft from FACTS.md; fact sheet, plan, restorations and wording fixes by Claude Opus 5.5 in this lane), cuts by GPT 6.3 Astra |
+| kind judgement | unknown (original tag); kept unchanged by Claude Opus 5.5 in this lane, no SEC-KIND-XFAM verdict exists for this issue |
+<!-- /models: QubesOS/qubes-issues#11388 -->

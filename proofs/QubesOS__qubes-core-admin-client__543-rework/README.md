@@ -57,3 +57,18 @@ The CI runs used commits `ac0a717` and `88a3c18`, which have the same trees as t
 An earlier record of the posted commit (12 Dec, same scenario) is at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/fd4738b4c79bb6e577852dd62aece31ed8cc2d2c/proofs/QubesOS__qubes-core-admin-client__543/README.md. Its "Not covered" line about a backup whose qubes.xml carries the tag was wrong: that is the backup it used.
 
 Written with AI assistance: AI models ran these tests and wrote this page, and nothing on it was checked by hand.
+
+<!-- models: QubesOS/qubes-core-admin-client#543 -->
+## Models used for each step of QubesOS/qubes-core-admin-client#543
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Opus 5.5 and Gemini 4 Neon (EXP-U23, shared with QubesOS/qubes-issues#11358, RESUBMIT-ATTRIB) |
+| verification | Claude Opus 5.5 (L1-e2e-dom0, 12 Dec live run; second-pass hostile review 30 Nov with Gemini 4 Carbon); Claude Opus 5.5 (lane RESUBMIT-V3-core-admin-client-2, 16 Dec; transcript /srv/lanes/RESUBMIT-V3-core-admin-client-2/out.jsonl on aws2): bare-metal live run of the 4.3.36 backport (stock, fix, stock again), unit test arms and CI jobs |
+| code | Claude Opus 5.5 (lane RESUBMIT-V3-core-admin-client-2, 16 Dec; transcript /srv/lanes/RESUBMIT-V3-core-admin-client-2/out.jsonl on aws2): finalize_tags() written again to reuse its tag list (the posted commit 8df821b6 by Claude Opus 5.5 discarded both tags unconditionally), test change and commit split |
+| review | Gemini 4 Carbon, Claude Opus 5.5 (earlier reviews and judge JQ2-L1, RESUBMIT-ATTRIB), GPT 6.3 Astra (this lane: plan round 1, patch round 2, shape round 1, prose cut and reader round 1) |
+| text | Claude Opus 5.5 (prose_writer.py ran on Claude Opus 5.5 this time), cut by GPT 6.3 Astra in the prose round; lead order, the restored 'shown' ground, trace fold and disclosure sentence by Claude Opus 5.5 (this lane). Earlier bodies: Claude Opus 5.5, replaced |
+| kind judgement | SEC-KIND-XFAM cross-family kind review (verdict confirmed [sec:low], R/SEC-KIND-XFAM/final/QubesOS-qubes-core-admin-client-543.json); applied here by Claude Opus 5.5 |
+<!-- /models: QubesOS/qubes-core-admin-client#543 -->

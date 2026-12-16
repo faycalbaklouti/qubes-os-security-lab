@@ -61,3 +61,17 @@ curl --max-time 180 -sS https://check.torproject.org/api/ip
 - [`logs/after-head.log`](logs/after-head.log): live Qubes-Whonix run on PR #22 `ce33b36f` DEB showing local `EPERM` rejection and `0` packets reaching the gateway `vif`.
 - [`logs/regression-tor-https.log`](logs/regression-tor-https.log): `whonix-firewall` reload and live Tor HTTPS check from the workstation.
 - [`logs/unit-ci.log`](logs/unit-ci.log): upstream `test_firewall_dry_run.sh` (`95 passed, 0 failed`) and `test_reloadfirewall_errexit.sh` output.
+
+<!-- models: Whonix/whonix-firewall#21 -->
+## Models used for each step of Whonix/whonix-firewall#21
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon |
+| verification | unknown (RESUBMIT-ATTRIB) |
+| review | this rework: plan and prose council by GPT 6.3 Astra; earlier reviews: unknown (RESUBMIT-ATTRIB: no pre-posting review record) |
+| text | this rework: drafted by Claude Fable 5.1 (prose_writer), pre-council fixes by Claude Opus 5.5, cuts by GPT 6.3 Astra; earlier versions: Gemini 4 Neon (first body) |
+| kind judgement | unknown for the original tag; kept bug:low by this lane (Claude Opus 5.5) |
+<!-- /models: Whonix/whonix-firewall#21 -->

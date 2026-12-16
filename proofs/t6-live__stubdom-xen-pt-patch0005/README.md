@@ -67,3 +67,17 @@ The qube's own view of its own device only. Linux disables decode around 64-bit 
 Not covered: the `main` branch (QEMU 11.1.3 stubdomain) was not built or booted; the code line is identical there. The Windows/NVIDIA scenario of `qubes-issues#9003` was not retried.
 
 Host cleanup: `00:14.0` returned to dom0's `xhci_hcd` (both root hubs in `lsusb`), qube removed. Note for others: `xl pci-assignable-remove -r` did not rebind it (`driver_override` stayed `pciback`); clearing `driver_override` and binding by hand did.
+
+<!-- models: QubesOS/qubes-issues#11403 -->
+## Models used for each step of QubesOS/qubes-issues#11403
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Opus 5.5 (bare-metal runs of 12 Dec, proof record) |
+| review | earlier pre-posting review unknown (RESUBMIT-ATTRIB); this lane's council: round 1 plan critique by GPT 6.3 Astra, round 2 cut-only edits and reader by GPT 6.3 Astra |
+| text | Claude Fable 5.1 (clean-context writer, prose_writer.py), cut-only edits by GPT 6.3 Astra (council); fact sheet, plan, small author fixes and restorations by Claude Opus 5.5 (this lane) |
+| kind judgement | Claude Opus 5.5 and GPT 6.3 Astra (SEC-KIND-SWEEP-20261214, as that lane is configured; kept bug:low) |
+<!-- /models: QubesOS/qubes-issues#11403 -->

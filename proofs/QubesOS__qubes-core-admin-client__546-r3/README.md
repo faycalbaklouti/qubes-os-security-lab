@@ -80,3 +80,18 @@ In [logs/run.log](logs/run.log) the arm labelled "branch 0757ba1" ran the source
 Test qubes, paths and package release tags carry neutral names here, such as `t546-*` and `/home/user/t546`. Boot IDs read `<boot-id>`.
 
 Written with AI assistance: AI agents found the bug, wrote the fix, the tests and this page, and ran every test here without a check by hand.
+
+<!-- models: QubesOS/qubes-core-admin-client#546 -->
+## Models used for each step of QubesOS/qubes-core-admin-client#546
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (EXP-U1b, the original finding, per RESUBMIT-ATTRIB/attribution.json). The gap in the posted check (a template directory the dom0 user can't list) was first recorded by lane RESUBMIT-CODE-core-admin-client on Claude Fable 5.2 (its NOTES.md; its transcript is not on aws2) and reproduced in this lane by Claude Opus 5.5. |
+| verification | Claude Opus 5.5 (EXP-U1b-ver, the 12 Dec live run, per RESUBMIT-ATTRIB); Claude Opus 5.5 (this lane: tar reproduction, unit arms and CI jobs in the CI image, live run on Qubes OS 4.3.2, template header check) |
+| code | Claude Opus 5.5 (this lane wrote every line of b81ae05 and 539765f; the posted 1657a8a was Claude Opus 5.5, EXP-U1b-ver, per RESUBMIT-ATTRIB) |
+| review | Claude Opus 5.5 (judge JQ12-U1b, 12 Dec, per RESUBMIT-ATTRIB), GPT 6.3 Astra (this council: plan round 1, patch round 3, shape round on tree d3341bcf, prose cut and reader test), Gemini 4 Neon (this council: patch round 2; GPT 6.3 Astra failed that round with an empty answer) |
+| text | Claude Fable 5.1 (PR body, written by prose_writer.py from FACTS.md, the final patches and three maintainer PR bodies), shortened by the cut-only prose round (cuts by GPT 6.3 Astra); Claude Opus 5.5 (commit messages, which give the title, FACTS.md, the disclosure sentence and the proof README) |
+| kind judgement | Claude Opus 5.5 (judge JQ12-U1b set [sec:low] on 12 Dec, per its done record; this lane, Claude Opus 5.5, kept it after checking the four grounds again) |
+<!-- /models: QubesOS/qubes-core-admin-client#546 -->

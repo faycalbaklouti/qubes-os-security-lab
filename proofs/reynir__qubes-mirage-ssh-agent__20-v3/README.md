@@ -90,3 +90,18 @@ replies: none
   buffer it, as on master.
 
 Written with AI assistance: an AI model wrote the patch and this page and ran the builds and tests, and every result above was checked against the raw logs.
+
+<!-- models: reynir/qubes-mirage-ssh-agent#20 -->
+## Models used for each step of reynir/qubes-mirage-ssh-agent#20
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json: found in the 9-12 Dec expansion passes, no record ties it to a session) |
+| verification | Claude Opus 5.5 (earlier runs: L6-e2e-mirage, MV2, REYNIR-19-REPLY; this tree: lane RESUBMIT-V3-reynir-qubes-mirage-ssh-agent, build and bare-metal Qubes OS 4.3.2 run) |
+| code | Claude Opus 5.5 (prefix hunks first by lane MV2; rebase by lane REYNIR-19-REPLY, transcript /srv/lanes/REYNIR-19-REPLY/out.jsonl, 195 of 195 assistant messages claude-opus-5-5; delimiter check by this lane) |
+| review | Claude Opus 5.5 (earlier: JQ-MV2 judge, MV review lane), GPT 6.3 Astra (this council: plan round 1, shape round 2, shape round 3 ship on tree 5233894b), GPT 6.3 Astra (body prose round 1: cut and reader on body.md); Gemini 4 Neon via ai-gateway (body prose round 1: cut and reader on title.txt, no cuts) |
+| text | Claude Opus 5.5 (prose_writer.py, WRITER-OUT model=claude-opus-5-5; disclosure sentence and lead-sentence reorder by this lane on Claude Opus 5.5); cuts by GPT 6.3 Astra in the body prose round, taken unchanged |
+| kind judgement | unknown ([bug:mid] carried from issue #19 and the open PR; not re-judged in this lane, no security claim) |
+<!-- /models: reynir/qubes-mirage-ssh-agent#20 -->

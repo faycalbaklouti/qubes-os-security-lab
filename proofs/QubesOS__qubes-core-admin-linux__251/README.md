@@ -27,3 +27,17 @@ Tested across real dom0 `dracut` initramfs rebuilds and reboots in a nested Qube
 
 - `e2e-pr251-before-stock.log`
 - `e2e-pr251-after.log`
+
+<!-- models: QubesOS/qubes-issues#11359 -->
+## Models used for each step of QubesOS/qubes-issues#11359
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution) |
+| verification | Claude Fable 5.2 (attribution; the end-to-end reboot test of QubesOS/qubes-core-admin-linux#251 on the proof page) |
+| review | earlier: unknown (attribution); this text: GPT 6.3 Astra (council rounds 1 to 3, round-4 title reader), Gemini 4 Neon through ai-gateway, the council's fallback (round-3 and round-4 body cut and reader) |
+| text | Claude Opus 5.5 (clean-context writer, prose_writer.py; writer.log model=claude-opus-5-5), cut-only edits by GPT 6.3 Astra (round 2) and Gemini 4 Neon (rounds 3 and 4, cut only, no text that ships was written by it), fact sheet, plan and restorations by Claude Opus 5.5 (this lane); the earlier body it replaces was written by Claude Opus 5.5 (attribution) |
+| kind judgement | unchanged [bug:mid]; no kind-judge record (unknown in attribution) |
+<!-- /models: QubesOS/qubes-issues#11359 -->

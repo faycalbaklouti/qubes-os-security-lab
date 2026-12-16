@@ -59,3 +59,18 @@ The CI run of the fix commit used `b43bb9e`, which has the same tree (`8f45f6b5`
 - The forced-termination condition in `cleanup_tar2()` has no test of its own.
 
 Written with AI assistance: AI models ran these tests and wrote this page, and nothing on it was checked by hand.
+
+<!-- models: QubesOS/qubes-core-admin-client#545 -->
+## Models used for each step of QubesOS/qubes-core-admin-client#545
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB: found in the 9-12 Dec expansion passes, no session record) |
+| verification | Claude Opus 5.5 (EXP-U8-sub and L1-e2e-dom0, 12 Dec, earlier code); Claude Opus 5.5 (lane RESUBMIT-V3-core-admin-client-2, 16 Dec; transcript /srv/lanes/RESUBMIT-V3-core-admin-client-2/out.jsonl on aws2): live runs of the 4.3.36 + #520 backport with and without the fix on a Qubes OS 4.3.2 dom0, unit test arms and CI jobs |
+| code | Claude Opus 5.5 (lane RESUBMIT-V3-core-admin-client-2, 16 Dec; transcript /srv/lanes/RESUBMIT-V3-core-admin-client-2/out.jsonl on aws2): all code and tests written again (the posted code by Claude Opus 5.5, EXP-U8-sub, is replaced) |
+| review | Claude Opus 5.5 (JQ2-L1, 12 Dec, earlier code), GPT 6.3 Astra (this lane: plan round 1, patch rounds 2 and 3, shape rounds 1 and 2, prose cut and reader round 1) |
+| text | Claude Fable 5.1 and Claude Opus 5.5 (prose_writer.py), cut by GPT 6.3 Astra in the prose round; trace fold and disclosure sentence by Claude Opus 5.5 (this lane). Earlier bodies: Claude Opus 5.5 and Gemini 4 Neon, replaced |
+| kind judgement | [bug:low], the tag of QubesOS/qubes-issues#11402 that this PR now fixes alone, by Claude Opus 5.5 (this lane); was [bug:mid] when the PR covered five changes |
+<!-- /models: QubesOS/qubes-core-admin-client#545 -->

@@ -75,3 +75,17 @@ I didn't test a physical keyboard or switching between VTs on a multi-seat setup
 - [`logs/regression-wayland.log`](logs/regression-wayland.log): real `labwc` on `tty1` with the `uinput` grab check
 - [`logs/unit-ci.log`](logs/unit-ci.log): syntax and regex validation checks
 - [`kloak-e2e.sh`](kloak-e2e.sh): the script that runs every step above
+
+<!-- models: Whonix/kloak#59 -->
+## Models used for each step of Whonix/kloak#59
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (no record names the session that found it) |
+| verification | Claude Opus 5.5 (harness runs, 12 Dec); Gemini 4 Carbon (Debian 13 VM run); Claude Fable 5.2 and Gemini 4 Carbon (reviews of the AppArmor advisory) |
+| review | GPT 6.3 Astra (critique of the plan, then cut and reader checks of this text and title, 16 Dec); no review before the first posting is recorded |
+| text | Claude Fable 5.1 wrote this text (16 Dec) and GPT 6.3 Astra's cuts were taken unchanged; Claude Opus 5.5 wrote the fact sheet and plan and answered the critiques; earlier versions by Claude Opus 5.5 and Gemini 4 Neon |
+| kind judgement | unknown (the tag was kept as filed; no kind check names this issue) |
+<!-- /models: Whonix/kloak#59 -->

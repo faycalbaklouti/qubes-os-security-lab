@@ -45,3 +45,17 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | text | earlier: Gemini 4 Neon (original body) and Claude Opus 5.5 (12 Dec edit) per attribution.json; this body: Claude Fable 5.1 (prose_writer.py, MODEL.txt claude-fable-5-1), arranged (folds split, Fixes line moved, disclosure added) and one fact restored after cuts by Claude Opus 5.5, cuts by GPT 6.3 Astra |
 | kind judgement | [bug:low] unchanged; original tag unknown per attribution.json; confirmed by Claude Opus 5.5 in this lane and agreed by the GPT 6.3 Astra critic (round 1 and 2) |
 <!-- /models: QubesOS/qubes-video-companion#48 -->
+
+<!-- models: QubesOS/qubes-issues#11380 -->
+## Models used for each step of QubesOS/qubes-issues#11380
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon |
+| verification | Claude Opus 5.5 (attribution.json; the #48 bare-metal proof by Claude Opus 5.5) |
+| review | earlier review: unknown (attribution.json); this lane's council: GPT 6.3 Astra (round 1 plan critic; round 2 cut and reader on body and title), GPT 6.3 Astra (round 3 cut and reader) |
+| text | earlier: Claude Opus 5.5 and unknown (original) (attribution.json); this rewrite: Claude Opus 5.5 (prose_writer.py draft from FACTS.md; fact sheet, plan, restorations and wording fixes by Claude Opus 5.5 in this lane), cuts by GPT 6.3 Astra |
+| kind judgement | unknown (original tag); kept unchanged by Claude Opus 5.5 in this lane, no SEC-KIND-XFAM verdict exists for this issue |
+<!-- /models: QubesOS/qubes-issues#11380 -->

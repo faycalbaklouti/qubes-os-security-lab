@@ -43,3 +43,18 @@ Six tests in the existing `mmap::xen` test module, using its mocked gntdev ioctl
 [ci-base.log](ci-base.log) and [ci-branch.log](ci-branch.log) run the commands from the repository's `.buildkite` files on both trees (rustc 1.100.1, [harness/ci.sh](harness/ci.sh)). The format check is clean and the test runs pass. Seven other steps already fail on `os-handle` itself: the release build, clippy, rustdoc, the Windows check, the non-xen feature sets, virtio-queue and Miri. The causes are unused imports and an import that only exists with the xen feature. The branch log has the same findings, apart from line numbers. [nonxen-base.log](nonxen-base.log) and [nonxen-branch.log](nonxen-branch.log) add the missing import in a scratch copy. The build then stops at a type mismatch that is also on `os-handle`, so those feature sets couldn't be tested on either tree.
 
 Written with AI assistance: AI models wrote the patch, the tests, the harness and this page, and ran every test listed here. The logs were not checked by hand.
+
+<!-- models: QubesOS/rust-vmm#1 -->
+## Models used for each step of QubesOS/rust-vmm#1
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/DEEP-ATTRIB: no record ties the finding to a session) |
+| verification | Claude Opus 5.5 (earlier live run, lane L8-e2e-build-boot); Claude Opus 5.5 (this lane: unit arms, CI, live two-domain run on bare-metal Qubes OS 4.3.2) |
+| code | Claude Opus 5.5 (this lane, every line rewritten; the earlier PR code by Gemini 4 Carbon is not reused) |
+| review | unknown (earlier pre-posting review, per DEEP-ATTRIB), GPT 6.3 Astra (council plan round 1, patch round 2, shape round 3: ship; body prose round 1) |
+| text | Claude Opus 5.5 (prose_writer.py body; cut by GPT 6.3 Astra in the prose round; disclosure sentence by this lane) |
+| kind judgement | Claude Opus 5.5 (this lane, bug:mid, agreeing with the orchestrator note and GPT 6.3 Astra in rounds 2 and 3) |
+<!-- /models: QubesOS/rust-vmm#1 -->

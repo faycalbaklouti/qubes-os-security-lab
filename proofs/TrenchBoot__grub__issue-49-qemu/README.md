@@ -33,3 +33,18 @@ Both `multiboot /boot/kernel-normal.elf; boot` (`MB_TEST_KERNEL_OK magic=0x2badb
 - Per-run serial + QEMU monitor `xp /16wx` logs: `tbdev-{stock,patched}-{filesz,wrap}.log`, `sl16-{stock,patched}-{filesz,wrap}.log`
 - Full-screen QEMU VGA PNG captures (720x400): `tbdev-{stock,patched}-{filesz,wrap}.png`, `sl16-{stock,patched}-{filesz,wrap}.png`
 - `mk_variants.c`, `16-grub-tbdev.diff`, `16b-grub-aem.diff`
+
+<!-- models: TrenchBoot/grub#49 -->
+## Models used for each step of TrenchBoot/grub#49
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (no record names the session that found it) |
+| verification | Gemini 4 Carbon, Gemini 4 Neon and Claude Opus 5.5 (QEMU runs on both branches, 12 Dec); Claude Opus 5.5 (ASan harness, 12 Dec) |
+| patch | not recorded (the two diffs on the proof page were written before the QEMU runs, and no record names the session) |
+| review | Claude Opus 5.5 (review before the 12 Dec edit); GPT 6.3 Astra (critique of the plan, then cut and reader checks of this text and title, 16 Dec) |
+| text | Claude Fable 5.1 wrote this text (16 Dec) and GPT 6.3 Astra's cuts were taken unchanged; Claude Opus 5.5 wrote the fact sheet and plan and answered the critiques; earlier versions by Gemini 4 Carbon, Gemini 4 Neon and Claude Opus 5.5 |
+| kind judgement | Claude Opus 5.5 (priority re-judge, 14 Dec: [bug:low] kept) |
+<!-- /models: TrenchBoot/grub#49 -->

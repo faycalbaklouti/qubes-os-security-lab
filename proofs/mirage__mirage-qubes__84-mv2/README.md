@@ -67,3 +67,31 @@ between the builds. This branch doesn't touch that path (a positive size passes 
 
 The `badport` and `exit0` cases of the earlier record test code that is no longer changed here, so they were
 not run.
+
+<!-- models: mirage/mirage-qubes#83 -->
+## Models used for each step of mirage/mirage-qubes#83
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB) |
+| verification | Claude Opus 5.5 |
+| review | this rework: plan round 1 by Gemini 4 Neon (GPT 6.3 Astra returned no critique), prose rounds 2 and 3 by GPT 6.3 Astra; pre-judge 16 Dec: Claude Opus 5.5; earlier reviews: unknown (RESUBMIT-ATTRIB: no pre-posting review record) |
+| text | this rework: drafted by Claude Fable 5.1 (prose_writer), pre-council fixes and the round-3 lead by Claude Opus 5.5, cuts by GPT 6.3 Astra; earlier versions: Gemini 4 Neon (first body), Claude Opus 5.5 (12 Dec edit) |
+| kind judgement | unknown for the original tag; kept bug:low by this lane (Claude Opus 5.5) |
+<!-- /models: mirage/mirage-qubes#83 -->
+
+<!-- models: mirage/mirage-qubes#85 -->
+## Models used for each step of mirage/mirage-qubes#85
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB) |
+| verification | Claude Opus 5.5 |
+| review | this rework: plan and prose council by GPT 6.3 Astra; earlier: Claude Opus 5.5 (judge JQ-MV2); pre-judge 16 Dec: Claude Opus 5.5 |
+| text | this rework: drafted by Claude Fable 5.1 (prose_writer), pre-council fixes by Claude Opus 5.5, cuts by GPT 6.3 Astra; earlier versions: Claude Opus 5.5 (13 Dec body) |
+| kind judgement | unknown for the original tag; kept feat:low by this lane (Claude Opus 5.5) |
+<!-- /models: mirage/mirage-qubes#85 -->

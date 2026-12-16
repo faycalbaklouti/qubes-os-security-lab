@@ -28,3 +28,17 @@ Bare-metal Qubes OS 4.3.2, `qubes-core-dom0-4.3.53`, Xen 4.19.6, dom0 kernel `6.
 ## Not covered
 
 Attaching such a device to a qube (the attach attempt in the log targets a halted qube and says so); a real webcam backend.
+
+<!-- models: QubesOS/qubes-issues#11381 -->
+## Models used for each step of QubesOS/qubes-issues#11381
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon |
+| verification | Claude Opus 5.5 (attribution.json; the #49 bare-metal proof by Claude Opus 5.5) |
+| review | earlier review: unknown (attribution.json); this lane's council: GPT 6.3 Astra (round 1 plan critic; round 2 cut and reader on body and title), Gemini 4 Neon through ai-gateway (round 3 cut and reader, council.py's fallback critic) |
+| text | earlier: Claude Opus 5.5 and Gemini 4 Neon (attribution.json); this rewrite: Claude Opus 5.5 (prose_writer.py draft from FACTS.md; fact sheet, plan, restorations and wording fixes by Claude Opus 5.5 in this lane), cuts by GPT 6.3 Astra (round 2) and Gemini 4 Neon (round 3) |
+| kind judgement | unknown (original tag); kept unchanged by Claude Opus 5.5 in this lane, no SEC-KIND-XFAM verdict exists for this issue |
+<!-- /models: QubesOS/qubes-issues#11381 -->

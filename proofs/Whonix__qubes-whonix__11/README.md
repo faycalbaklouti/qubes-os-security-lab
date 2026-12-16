@@ -62,3 +62,17 @@ qvm-run -p -u root e2e-l5-ws 'systemctl status qubes-whonix-postinit; sha256sum 
 - [`logs/after-head.log`](logs/after-head.log): live boot trace on PR #11 `b392e8c9` DEB showing symlink and FIFO rejected safely.
 - [`logs/regression-normal-files.log`](logs/regression-normal-files.log): live boot regression showing regular user-owned `~/.xchat2/xchat.conf` and `/etc/resolv.conf` updated on IP change.
 - [`logs/unit-ci.log`](logs/unit-ci.log): `9/9` `secure_update_open()` edge-case checks (regular read/write, leaf symlink, intermediate directory symlink, FIFO read/write, root-owned file under `/home`, and `..` component).
+
+<!-- models: Whonix/qubes-whonix#10 -->
+## Models used for each step of Whonix/qubes-whonix#10
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB) |
+| verification | Claude Opus 5.5 |
+| review | this rework: plan and prose council by GPT 6.3 Astra; earlier reviews: unknown (RESUBMIT-ATTRIB: no pre-posting review record) |
+| text | this rework: drafted by Claude Fable 5.1 (prose_writer), pre-council fixes by Claude Opus 5.5, cuts by GPT 6.3 Astra; earlier versions: Gemini 4 Neon (first body), Claude Opus 5.5 (12 Dec edit) |
+| kind judgement | Claude Opus 5.5 (SEC-KIND-XFAM: keep bug:low) |
+<!-- /models: Whonix/qubes-whonix#10 -->

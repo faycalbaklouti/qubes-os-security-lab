@@ -86,3 +86,17 @@ Time: this PR claims no speed-up. "Output after" is the time until `qvm-run -p -
 Models used: an earlier audit run found the problem and wrote the first version of the PR, and its model isn't in the records this page was made from. GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon critiqued the plan on 15 Dec. Claude Opus 5.5 answered those points on 16 Dec. Claude Opus 5.5 wrote the code, the tests and the commit messages, built the packages, ran the CI jobs and the end-to-end run, and wrote this page. GPT 6.3 Astra critiqued the patch and the final tree. Claude Opus 5.5 wrote the PR text through a separate writer, and GPT 6.3 Astra cut it.
 
 Written with AI assistance: AI models wrote the patch, the tests and this page and ran every test listed here, and nothing was checked by hand.
+
+<!-- models: QubesOS/qubes-desktop-linux-common#83 -->
+## Models used for each step of QubesOS/qubes-desktop-linux-common#83
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| code | anthropic/claude-opus-5-5, lane RESUBMIT-V3-desktop-linux-common, session of 16 Dec from 04:49 UTC (transcript /srv/lanes/RESUBMIT-V3-desktop-linux-common/out.jsonl on aws2): both commits written again in this session, nothing reused from RESUBMIT-CODE-desktop-linux-common-w2 |
+| text | claude-opus-5-5 via prose_writer.py (body-v4-draft.md), cut by openai/gpt-6.3-astra (round 3), whitespace and one fact restored by anthropic/claude-opus-5-5; disclosure sentence added by this lane |
+| review | openai/gpt-6.3-astra: patch round 1, shape round 2 (ship, tree 7a92541d), prose round 3 (COUNCIL/RESUBMIT-V3-desktop-linux-common-PR-83-v4), plan rounds of 15 Dec: openai/gpt-6.3-astra, gemini-4-neon, gemini-4-carbon (COUNCIL/RESUBMIT-CODE-dlc-w2-83); round-2 points answered by anthropic/claude-opus-5-5 in this lane (round-2/RESPONSES.md) |
+| e2e | anthropic/claude-opus-5-5, this lane: RPM build, CI runs and the bare-metal run of 16 Dec on tree 7a92541d |
+| proof page | anthropic/claude-opus-5-5, this lane |
+<!-- /models: QubesOS/qubes-desktop-linux-common#83 -->

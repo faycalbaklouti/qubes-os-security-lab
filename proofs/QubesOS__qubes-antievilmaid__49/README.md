@@ -53,3 +53,17 @@ hardware TPM, and booting from the AEM stick itself. The PR does not change thos
   later steps.
 - `scripts/`: everything that was run; `rpms/`: spec used and commit ids; `luksroot.log`: VM preparation
 - `harness-install-rename.log`: the earlier harness run of the same install lines against a fake root
+
+<!-- models: QubesOS/qubes-issues#11382 -->
+## Models used for each step of QubesOS/qubes-issues#11382
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Opus 5.5 (TR-issues: the Fedora 41 VM run with an emulated TPM 2.0, proof folder QubesOS__qubes-antievilmaid__49) |
+| review | earlier review unknown; this council: GPT 6.3 Astra (round 1 plan critique; round 2 cut and reader; round 4 cut and reader), Gemini 4 Neon via ai-gateway (round 3 cut and reader) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, then this lane taking the council cuts); cuts by GPT 6.3 Astra (rounds 2 and 4) and Gemini 4 Neon (round 3); title wording Claude Opus 5.5. Earlier versions of the live text: Claude Opus 5.5 and Gemini 4 Neon |
+| kind judgement | Claude Opus 5.5 (SEC-KIND-XFAM: needs evidence, stays bug) |
+<!-- /models: QubesOS/qubes-issues#11382 -->

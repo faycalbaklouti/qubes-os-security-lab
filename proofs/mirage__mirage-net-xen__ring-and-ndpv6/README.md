@@ -80,3 +80,17 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | text | Claude Fable 5.1 (prose_writer.py, clean context, writer gate: Fable 5.2 constrained) wrote the draft; Claude Opus 5.5 (this lane) wrote the fact sheet and made the edits after the writer and after the cut, recorded in RESPONSES.md |
 | kind judgement | [bug:mid] kept from the original filing (judge unknown in attribution.json); confirmed as bug by the round-1 critic GPT 6.3 Astra (harness-only reliability bug, no security claim) |
 <!-- /models: mirage/mirage-net-xen#128 -->
+
+<!-- models: mirage/mirage-tcpip#545 -->
+## Models used for each step of mirage/mirage-tcpip#545
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (EXP-U8) |
+| verification | Gemini 4 Neon and Claude Opus 5.5 (EXP-U8-ver, dune harness) |
+| review | earlier: unknown (RESUBMIT-ATTRIB/attribution.json records no pre-posting review); this rework: GPT 6.3 Astra (council plan round 1, prose rounds 2 and 3), Gemini 4 Neon via ai-gateway (council issue round 4: cuts and reader) |
+| text | earlier text: Claude Opus 5.5 (EXP-U8-sub); this body: Claude Fable 5.1 (draft via prose_writer.py), Claude Opus 5.5 (facts, sentence edits, responses), GPT 6.3 Astra and Gemini 4 Neon (council cuts, taken as applied) |
+| kind judgement | unknown for the original [bug:low] tag (no record in RESUBMIT-ATTRIB or SEC-KIND-XFAM/final); this lane (Claude Opus 5.5) kept it unchanged |
+<!-- /models: mirage/mirage-tcpip#545 -->

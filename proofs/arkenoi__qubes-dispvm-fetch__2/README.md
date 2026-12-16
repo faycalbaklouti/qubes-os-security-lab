@@ -33,6 +33,6 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | earlier text | Gemini 4 Neon (original body), Claude Opus 5.5 (later edits) |
 | plan | Claude Opus 5.5 (this lane, 16 Dec) |
 | plan critique | GPT 6.3 Astra (council round 2) |
-| text | Claude Opus 5.5 (prose_writer.py in a clean context, then revisions by Claude Opus 5.5 in this lane after the plan round) |
-| text critique | GPT 6.3 Astra (round 1 on the body, round 3 on title and body) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, then revisions and the round-4 cut text by Claude Opus 5.5 in this lane) |
+| text critique | GPT 6.3 Astra (round 1 on the body, round 3 and round 4 on title and body) |
 <!-- /models: arkenoi/qubes-dispvm-fetch#1 -->

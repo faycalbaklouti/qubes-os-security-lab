@@ -37,3 +37,17 @@ Component: `QubesOS/qubes-app-linux-pdf-converter`, upstream main `7ea66b6b668d1
 - Debian templates: package metadata only (no `qpdf` in `Depends:` of 2.2.1 for Debian 12/13 or 2.2.2 in Debian 13 `security-testing`).
 - The password prompt of the file-manager action, which calls the same client code.
 - The template had no network, so its packages are as installed in `fedora-44-xfce`, not freshly updated.
+
+<!-- models: QubesOS/qubes-issues#11397 -->
+## Models used for each step of QubesOS/qubes-issues#11397
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Opus 5.5 (bare-metal runs of 12 Dec, proof record) |
+| review | earlier pre-posting review unknown (RESUBMIT-ATTRIB); this lane's council: round 1 plan critique by GPT 6.3 Astra, round 2 cut-only edits and reader by GPT 6.3 Astra |
+| text | Claude Fable 5.1 (clean-context writer, prose_writer.py), cut-only edits by GPT 6.3 Astra (council); fact sheet, plan, small author fixes and restorations by Claude Opus 5.5 (this lane) |
+| kind judgement | Claude Opus 5.5 and GPT 6.3 Astra (SEC-KIND-SWEEP-20261214, as that lane is configured; kept bug:low) |
+<!-- /models: QubesOS/qubes-issues#11397 -->

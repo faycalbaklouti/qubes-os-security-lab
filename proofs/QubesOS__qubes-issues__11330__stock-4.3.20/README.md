@@ -11,3 +11,17 @@ The commands in [run.txt](run.txt) ran once on 14 Dec 2026, as the desktop user 
 | `_TEST=c:1,...,1000` (1000 values) | `Fatal glibc error: malloc.c:2599 (sysmalloc): assertion failed`, exit status 134 |
 
 The exit status 1 of the control is expected, because domain 9999 doesn't exist. KSM was off in dom0 (`/sys/kernel/mm/ksm/run` = 0); nothing here depends on it. [run.txt](run.txt) is the complete output.
+
+<!-- models: QubesOS/qubes-issues#11330 -->
+## Models used for each step of QubesOS/qubes-issues#11330
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Neon (fourth-pass hunt lanes, 2 Dec; attribution.json) |
+| verification | Gemini 4 Neon (fourth-pass hostile verifiers, 2 Dec; attribution.json); stock 4.3.20 dom0 re-run in the proof folder by Claude Opus 5.5 (lane RESUBMIT-ISSUES-qi-1, 14 Dec) |
+| review | earlier review: unknown (attribution.json); this rework: GPT 6.3 Astra (this lane's council: round 1 plan critic, rounds 2-4 cuts and readers) |
+| text | earlier text: Claude Opus 5.5 and Gemini 4 Argon (attribution.json); this rework: Claude Opus 5.5 (prose_writer.py, writer gate; Fable 5.2 access constrained), cuts by GPT 6.3 Astra, restorations by Claude Opus 5.5 (no restoration in round 4) |
+| kind judgement | [bug:low] kept from the filed issue (earlier judge model unknown, attribution.json); unchanged by this lane (Claude Opus 5.5) |
+<!-- /models: QubesOS/qubes-issues#11330 -->

@@ -77,8 +77,8 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | earlier text | Gemini 4 Carbon (original body), Claude Opus 5.5 (later edits) |
 | plan | Claude Opus 5.5 (this lane, 16 Dec) |
 | plan critique | GPT 6.3 Astra (council round 3) |
-| text | Claude Opus 5.5 (prose_writer.py in a clean context, then revisions by Claude Opus 5.5 in this lane after the plan round) |
-| text critique | Gemini 4 Neon via ai-gateway (round 1), GPT 6.3 Astra (round 2); the title has had no prose round yet |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, then revisions and the round-4 cut text by Claude Opus 5.5 in this lane) |
+| text critique | Gemini 4 Neon via ai-gateway (round 1, body), GPT 6.3 Astra (round 2, body), GPT 6.3 Astra (round 4, body), Gemini 4 Neon via ai-gateway (round 4, title) |
 <!-- /models: mirage/qubes-mirage-firewall#238 -->
 
 <!-- models: mirage/qubes-mirage-firewall#239 -->

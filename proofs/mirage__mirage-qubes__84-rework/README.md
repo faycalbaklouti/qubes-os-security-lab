@@ -66,3 +66,18 @@ The clipboard case was sent by the test peer in gui-daemon's wire format, not by
 Earlier records of the same tests: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c3e82c0e8fc3087f0211b5ea65fa0f8423a4489e/proofs/mirage__mirage-qubes__84-mv2/README.md
 
 Written with AI assistance: AI models wrote the patch, built it and ran these tests on bare-metal Qubes OS 4.3.2, and wrote this page, with no step done by hand.
+
+<!-- models: mirage/mirage-qubes#84 -->
+## Models used for each step of mirage/mirage-qubes#84
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json after DEEP-ATTRIB: found in the 9-12 Dec expansion passes, no record ties the item to the session that found it) |
+| verification | Claude Opus 5.5: earlier bare-metal runs by lanes L6-e2e-mirage and MV2 (attribution.json); the new bare-metal run on the final tree, the per-commit builds and the unikernel builds by Claude Opus 5.5 (this lane, all 508 assistant messages claude-opus-5-5, no refusal fallback) |
+| code | Claude Opus 5.5 (this lane, every changed line written in this session; replaces the MV2 commits, also Claude Opus 5.5 per attribution.json but with no transcript on aws2). read_line now uses the existing split helper after shape round 2 |
+| review | earlier: Claude Opus 5.5 (review lane MV and judge JQ-MV2, per attribution.json), council (this lane): plan round 1, shape rounds 2 and 3, and the cut-only prose round with reader test, all by GPT 6.3 Astra (openai/gpt-6.3-astra) |
+| text | body drafted by Claude Opus 5.5 through prose_writer.py (clean context, WRITER-OUT model=claude-opus-5-5), cut by GPT 6.3 Astra in the prose round; FACTS.md, commit messages, the fold lines from the new run, the disclosure sentence and the proof README by Claude Opus 5.5 (this lane). The original 11 Dec body was by Gemini 4 Neon (attribution.json) and is fully replaced |
+| kind judgement | [bug:low] kept: judge JQ-MV2 (Claude Opus 5.5) found no security impact (DB and GUI peers are dom0; for qrexec the change only swaps the exception); the round-1 critic GPT 6.3 Astra agreed |
+<!-- /models: mirage/mirage-qubes#84 -->
