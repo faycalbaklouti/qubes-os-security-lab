@@ -47,3 +47,17 @@ Client `main`: new `test_022_del_last_rule` (expects payload `b''`) passes.
 - `unit-core-admin.txt`, `unit-core-admin-full.txt`, `unit-client.txt`: unit test output.
 - `unit-core-admin-main.log`, `unit-core-admin-fix.log`, `failed-core-admin-*.txt`: full `api_admin.py` + `api.py` runs on main and main + fix (36 vs 34 failures; the two extra on main are the new tests).
 - `0001-api-admin-allow-empty-payload-firewall-notes-Set.patch`: the fix as tested.
+
+<!-- models: QubesOS/qubes-issues#11400 -->
+## Models used for each step of QubesOS/qubes-issues#11400
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution.json) |
+| verification | unknown (attribution.json) |
+| review | unknown for earlier steps (attribution.json); this rework: GPT 6.3 Astra (council round 1 plan critic, rounds 2-3 cut and reader) |
+| text | Claude Opus 5.5 (prose_writer.py, writer gate; Fable 5.2 access constrained), cuts by GPT 6.3 Astra, fix-sentence and semicolon splits by Claude Opus 5.5 |
+| kind judgement | unknown for the original tag; kept [bug:mid] in this rework (Claude Opus 5.5) |
+<!-- /models: QubesOS/qubes-issues#11400 -->
