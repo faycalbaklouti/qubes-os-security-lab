@@ -1,0 +1,54 @@
+# qtwebengine-chromium 55749ed0 chromium/third_party/pdfium/core/fxcodec/jpeg/jpegmodule.cpp (excerpt): the const_cast write that CVE-2026-121113 removed
+   143    // Patch up the in-memory JPEG header for known bad JPEGs.
+   144    void PatchUpKnownBadHeaderWithInvalidHeight(size_t dimension_offset);
+   145  
+   146    // Patch up the JPEG trailer, even if it is correct.
+   147    void PatchUpTrailer();
+   148  
+   149    uint8_t* GetWritableSrcData();
+   150  
+   151    // For a given invalid height byte offset in
+   152    // |kKnownBadHeaderWithInvalidHeightByteOffsetStarts|, the SOFn marker should
+   153    // be this many bytes before that.
+...
+   238    m_SrcSpan = JpegScanSOI(src_span);
+   239    if (m_SrcSpan.size() < 2)
+   240      return false;
+   241  
+   242    PatchUpTrailer();
+   243  
+   244    m_Jerr.error_exit = error_fatal;
+   245    m_Jerr.emit_message = error_do_nothing_int;
+   246    m_Jerr.output_message = error_do_nothing;
+...
+   358  
+   359  void JpegDecoder::PatchUpKnownBadHeaderWithInvalidHeight(
+   360      size_t dimension_offset) {
+   361    DCHECK(m_SrcSpan.size() > dimension_offset + 1u);
+   362    uint8_t* pData = GetWritableSrcData() + dimension_offset;
+   363    pData[0] = (m_OrigHeight >> 8) & 0xff;
+   364    pData[1] = m_OrigHeight & 0xff;
+   365  }
+   366  
+   367  void JpegDecoder::PatchUpTrailer() {
+   368    uint8_t* pData = GetWritableSrcData();
+   369    pData[m_SrcSpan.size() - 2] = 0xff;
+   370    pData[m_SrcSpan.size() - 1] = 0xd9;
+   371  }
+   372  
+   373  uint8_t* JpegDecoder::GetWritableSrcData() {
+   374    return const_cast<uint8_t*>(m_SrcSpan.data());
+   375  }
+   376  
+   377  }  // namespace
+   378  
+...
+   482          }
+   483        }
+   484        row_pointer[0] = line_buf;
+   485      } else {
+   486        row_pointer[0] = const_cast<uint8_t*>(src_scan.data());
+   487      }
+   488      row = cinfo.next_scanline;
+   489      jpeg_write_scanlines(&cinfo, row_pointer, 1);
+   490      if (cinfo.next_scanline == row) {
