@@ -106,6 +106,6 @@ The scripts remove the test qubes, `/srv/salt/git` and the temporary policy file
 | `shots/ask-dialog-*.png` | the dom0 prompt for each tree, whole screen |
 | `scripts/` | every script these logs came from |
 
-Models used: finding and patch by an unrecorded model, verification by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Claude Fable 5.1 and Claude Opus 5.5, text by Claude Opus 5.5.
+Models used: finding and patch (commit `45a0870`, 12 Dec) by models that weren't recorded. Claude Opus 5.5 wrote the same check again from `main` on 15 Dec and kept the posted commit. Tests of 12 Dec and on this page by Claude Opus 5.5. Review on 12 Dec by Claude Fable 5.2 and Gemini 4 Carbon. Review of the plan on 15 Dec by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5. Review of the final tree on 15 Dec by GPT 6.3 Astra, Gemini 4 Neon, Claude Fable 5.1 and Claude Opus 5.5. Review of the same tree on 16 Dec by GPT 6.3 Astra. Text of the PR description by Claude Opus 5.5, with three rounds of cut and reader review by GPT 6.3 Astra. Text of this page by Claude Opus 5.5.
 
 Written with AI assistance.
