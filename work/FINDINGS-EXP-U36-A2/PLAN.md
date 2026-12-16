@@ -44,4 +44,8 @@ render_md.py `--check` plus desktop and phone renders, style-check `--kind issue
 
 ## Maintainer preference (evidence)
 
-The tracker's published audit pages (exp-u52, exp-u53, exp-u58, 16 Dec) use this structure and the "Models used:" plus "Written with AI assistance." trailer. marmarek asked for issues users reported over code-analysis findings (qubes-devel msg06016), so 2-6 stay in the tracker.
+The tracker's published audit pages use this structure and the "Models used:" plus "Written with AI assistance." trailer: [exp-u58](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9f3c4103a345b1e0b711872b3d3bea1721fba8b6/docs/audits/exp-u58-2026-12-15.md) (per-finding proof folders plus a live-checks folder), [exp-u53](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9f3c4103a345b1e0b711872b3d3bea1721fba8b6/docs/audits/exp-u53-2026-12-14.md), [exp-u52](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9f3c4103a345b1e0b711872b3d3bea1721fba8b6/docs/audits/exp-u52-2026-12-14.md). marmarek asked for issues users reported over code-analysis findings ([qubes-devel msg06016](https://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html)), so 2-6 stay in the tracker.
+
+## Decision after council round 1 (GPT 6.3 Astra, blocking, 4 points answered in round-1/RESPONSES.md)
+
+Option A stays. Changes: the READMEs don't print the substitution map (one general sentence instead; the map stays in NOTES.md). Each finding gets its own reason why the tests showed no security impact. A fact sheet (FACTS.md) maps every claim to file, line, command and return code before the prose round. Each README ends with a per-step model table and the statement that nothing was checked by hand. The section is called "Checks that passed". The audit page opens with the worst observed effect. The file name `docs/audits/exp-u36-2026-12-14.md` stays as the brief prescribes.

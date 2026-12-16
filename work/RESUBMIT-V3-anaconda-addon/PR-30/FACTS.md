@@ -4,7 +4,7 @@ How to use this sheet: write the PR description from these facts only. Describe 
 
 Title (the judge keeps it; not part of the body): `Save the USB keyboard choice in initial setup [sec:mid]`
 
-The branch has one commit on `main`, `Save the USB keyboard choice in initial setup`. It adds one statement (three lines as black wraps it) to `QubesOsSpoke.apply()` in `org_qubes_os_initial_setup/gui/spokes/qubes_os.py`. Its commit message:
+The branch has one commit on `main`, `Save the USB keyboard choice in initial setup`. It adds one statement, on one line like its neighbours since the 16 Dec amend that fepitre asked for, to `QubesOsSpoke.apply()` in `org_qubes_os_initial_setup/gui/spokes/qubes_os.py`. Its commit message:
 
 ```
 apply() saved every option of the Qubes OS screen except "Automatically

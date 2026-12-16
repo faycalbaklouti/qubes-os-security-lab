@@ -1,0 +1,9 @@
+REPLACE "Yes, with one update to point 1 since your #47 landed." WITH "Yes. Your #47 changed only point 1." because this also confirms that points 2 and 3 still hold.
+REPLACE "The only peer value that still does is a TX response status the code doesn't know:" WITH "Only an unknown TX response status still ends `listen`:" because this names the remaining failure directly.
+REPLACE "from inside `Lwt_ring.Front.poll` in `listen`" WITH "from `Lwt_ring.Front.poll` in `listen`" because “inside” adds nothing.
+REPLACE "Point 2: right. On the failed grant copy the backend writes an ERROR response for that fragment and then fails, so the `Lwt_list.iter_s` in `assemble_packet` stops there and the second fragment never gets a response." WITH "Point 2: when the grant copy fails, the backend replies ERROR for that fragment, then fails. This stops `Lwt_list.iter_s` in `assemble_packet`, leaving the second fragment unanswered." because the opening already confirms point 2 and two sentences make the failure sequence easier to follow.
+DELETE "Still happens with #47." because both occurrences repeat the opening's confirmation that only point 1 changed.
+DELETE " (the same line 114)" because point 1 already links to that line.
+REPLACE "DROPPED is matched explicitly: `check_reply` calls failwith on DROPPED, NULL and ERROR" WITH "`check_reply` explicitly matches DROPPED, NULL and ERROR and calls failwith" because this states the match and its consequence without naming DROPPED twice.
+REPLACE "which is what puts it into `Lwt.async_exception_hook`" WITH "which sends it to `Lwt.async_exception_hook`" because the shorter clause preserves the exception path.
+REPLACE "When yours is up, we can run these reproducers against it as we did on mirage/shared-memory-ring#47." WITH "We can run these reproducers against your PR as we did for mirage/shared-memory-ring#47." because the offer already implies waiting for the PR.

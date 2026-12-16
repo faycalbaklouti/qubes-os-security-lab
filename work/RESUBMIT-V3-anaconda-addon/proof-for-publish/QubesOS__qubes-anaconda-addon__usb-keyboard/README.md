@@ -114,8 +114,22 @@ These notes are here so that nothing is mistaken for a manual result.
 - Real hardware, a real YubiKey or wireless receiver, and UEFI boot weren't tested. The detected device was the emulated USB keyboard of QEMU.
 - No keystrokes from the USB keyboard were typed into a dom0 window. The proof of the security-relevant behaviour is the qrexec policy decision, `allowed to dom0` or `denied`, that dom0 logged when the input sender of sys-usb connected.
 
+## The one-line revision of 16 Dec
+
+A maintainer asked to put the added statement on one line, because this repository doesn't enforce a line limit ([review comment](https://github.com/QubesOS/qubes-anaconda-addon/pull/30#discussion_r4946199391)). The amended commit drops the wrapping parentheses and changes nothing else, so the diff against `main` shrinks from 3 added lines to 1. The tested commit was `10761f1d`. The amended tree is `543bd61259c6f61196a34863846694f77c2e7501`, and signing it at push time gives it a new commit hash.
+
+The Python syntax tree of the changed file is identical before and after the amend, so the end-to-end runs above still hold for the amended tree. [ast_check.py](ast_check.py), run from a checkout of the branch, compares `ast.dump()` of `org_qubes_os_initial_setup/gui/spokes/qubes_os.py` at the old and the new head ([logs/50](logs/50-oneline-ast-check.txt)):
+
+```
+old head 10761f1d38a72fb4e28b0c4fc748de4ecdbb5215 ast.dump sha256 4fd127d82b4160e47fb78cf34debdf37ac2ffadb5e1d3b6360fd2a23e58a4f99
+new head 675ffc75414308667f57788009266df3a0eacaf8 ast.dump sha256 4fd127d82b4160e47fb78cf34debdf37ac2ffadb5e1d3b6360fd2a23e58a4f99
+ast.dump equal: True
+```
+
+Every Python file of the addon compiles with `python3 -m py_compile` ([logs/51](logs/51-oneline-py-compile.txt)). The noarch RPM builds from the amended tree with `rpmbuild` in the Qubes builder container ([logs/52](logs/52-oneline-rpm-build.txt)). That container runs Fedora 42 with `dist .fc41`, while CI builds for host-fc41 with qubes-builderv2.
+
 ## Models used
 
-Models used: finding by a source-audit lane configured for Gemini 4 Carbon, whose answering model no record names (30 Nov, verification/adversarial-review/02-gemini-carbon-remaining-dom0-code.md), patch by Claude Opus 5.5 (12 Dec) and written again from main with the same bytes by Claude Fable 5.2 (14 Dec), end-to-end runs and the first version of this page by Claude Opus 5.5 (12 Dec), answer in the PR's review thread by Claude Opus 5.5 (12 Dec), security-grounds edit of the PR description by Claude Opus 5.5 (14 Dec), reviews of the final tree by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5 (15 Dec) and by GPT 6.3 Astra (16 Dec), the 16 Dec re-check of the unchanged PR and this page by Claude Opus 5.5, PR description by Claude Opus 5.5 with cuts and a reader check by GPT 6.3 Astra in two rounds (16 Dec).
+Models used: finding by a source-audit lane configured for Gemini 4 Carbon, whose answering model no record names (30 Nov, verification/adversarial-review/02-gemini-carbon-remaining-dom0-code.md), patch by Claude Opus 5.5 (12 Dec) and written again from main with the same bytes by Claude Fable 5.2 (14 Dec), end-to-end runs and the first version of this page by Claude Opus 5.5 (12 Dec), answer in the PR's review thread by Claude Opus 5.5 (12 Dec), security-grounds edit of the PR description by Claude Opus 5.5 (14 Dec), reviews of the final tree by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5 (15 Dec) and by GPT 6.3 Astra (16 Dec), the 16 Dec re-check of the unchanged PR and this page by Claude Opus 5.5, PR description by Claude Opus 5.5 with cuts and a reader check by GPT 6.3 Astra in two rounds (16 Dec), the one-line amend, its checks and the 16 Dec revision section of this page by Claude Opus 5.5, the review of the amended tree by GPT 6.3 Astra, and the reply to the maintainer drafted by Claude Fable 5.1 with a cut by GPT 6.3 Astra (16 Dec).
 
 Written with AI assistance: AI models found the bug, wrote the patch, the PR text and this page, and ran the tests on Qubes OS 4.3.2 in a nested VM, with nothing checked by hand.

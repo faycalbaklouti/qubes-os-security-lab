@@ -1,0 +1,3 @@
+I agree that this would be a very small change to the PR; pro is that it avoids any issues we might encounter with the current implementation (but as it’s limited to just 3 small functions, I’m pretty confident the implementation is good), and con is an additional dependency (I'm not sure to what extent callers already have stdint in their list of dependencies, and I don't know how to check).
+
+I'm not sold on any position (but I’d prefer to avoid adding dependencies; e.g., qubes-mirage-firewall doesn’t have stdint in its duniverse folder :) ).

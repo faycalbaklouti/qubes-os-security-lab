@@ -71,3 +71,35 @@ All five items were held at 04:52Z for one reason: the linked proof page had no 
 | rust-vmm/rust-vmm#221 | proof now names proofs/rust-vmm__rust-vmm__issue-221/README.md (the issue's own page) instead of the QubesOS/rust-vmm#1 PR page, so the section lands on the issue's page; body unchanged | RESUBMIT-V3-ISSUES-other-3-rust-vmm-221 |
 
 Models for this step: Claude Opus 5.5 (this lane's transcript), no fallback.
+
+
+## Reply to palainp on mirage/mirage-net-xen#128, 2026-12-16T13:05Z
+
+All five issue edits above were posted at 08:07Z (JUDGE-QUEUE/done), so the earlier holds are closed.
+
+palainp asked at 12:48 UTC whether his three-point summary is right, and said he will write the PR himself. All three points are right. His shared-memory-ring#47, merged at 12:30 UTC, changed point 1. I re-ran the harness with stock mirage-net-xen 03d7ac1 and shared-memory-ring main 554881e. The RX overflow no longer happens (T1 consumed=256, was 512), and req_prod = 9999 no longer ends listen (T4 PASS). T2, T3 and T5 still fail. Point 3 is neither of his guesses: status 2 is not a defined netif status, so TX.Response.read calls failwith (tX.ml L114), and DROPPED is matched explicitly in check_reply (netif.ml L238-245) and re-raised from Lwt.on_failure (L826-829).
+
+| item | written or skipped and why | council result | queue item |
+|---|---|---|---|
+| reply on mirage/mirage-net-xen#128 | written: says yes with the #47 update, one line per point, no PR from us, offers to run our reproducers against his PR | round 1 (cut-only) clean, RESPONSES.md present | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-other-3-reply-128.json |
+
+Files: REPLY-128/ (FACTS-reply.md, reply.writer.md, reply.md, style-check.txt, writer.log). Council: COUNCIL/RESUBMIT-V3-ISSUES-other-3-reply-128/round-1. Proof folder to publish: proof-for-publish/mirage__mirage-net-xen__128-ring47-rerun/ (README.md and the run log; host name removed; style-check 0 FAIL; tracker check-ignore clean).
+
+Style-check WARNs on the reply, one sentence each:
+- S11 and W11, line 3: the brief asks for the function and file that raise, so the two links and identifiers stay.
+- W11, line 5: point 3 asks which match is involved, and check_reply with its three statuses is that answer.
+- S6 semicolons, line 9: the disclosure sentence lists the steps and their models, and the rule asks for one sentence.
+
+Proof README WARNs: the lead names versions because the page compares exactly two ring versions, and the parenthetical holds the commit that includes #47.
+
+Models for this step: Claude Opus 5.5 did the code reading, the harness re-run, the fact sheet, the edits and the queue item. Claude Fable 5.1 wrote the draft (prose_writer.py). GPT 6.3 Astra did the council cut and reader. No refusal fallback answered.
+
+Cleanup: no VMs or labs started. The harness build ran in /srv/lanes/RESUBMIT-V3-ISSUES-other-3/scratch on aws2.
+
+## Reply to palainp on mirage/mirage-net-xen#128, round 2 (16 Dec 13:18 UTC)
+
+| item | result | council | queue item |
+|---|---|---|---|
+| reply to palainp's 12:48 UTC question | rewritten for the hold: mirage/shared-memory-ring#47 is written in full, and no bare #47 is left | round 2, cut-only, clean (4 cuts, 0 reader points); RESPONSES.md written | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-other-3-reply-128.json (updated in place) |
+
+Models for this step: Claude Opus 5.5 (this lane) changed the references and wrote RESPONSES.md. GPT 6.3 Astra was the cut and reader critic. The text was originally written by Claude Fable 5.1. PLAN.md is waived per ORCHESTRATOR-DECISIONS.md. Style check: 0 FAIL, 5 WARN; each WARN is answered in the item notes.

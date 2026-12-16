@@ -72,3 +72,22 @@ No Gemini model wrote anything that ships from this lane. The finding's first-pa
 ## Resources
 
 No VM, qube, lab or lock was started or taken by this lane. GitHub data came from the snapshot (taken 00:55 and 03:03 UTC) and anonymous `git ls-remote`/`git clone`; no GitHub API call. GitLab's public API gave the CI record.
+
+
+## Revision of 16 Dec: one-line statement (fepitre's review)
+
+fepitre (maintainer) asked on 16 Dec 12:58 UTC, in review comment 4946199391 (ryrona2's thread on qubes_os.py line 759): "Please amend or add black lint job like other repos but definitively as different PR when it comes to reformatting." This repository doesn't enforce a line limit, so the amend puts our statement on one line like its neighbours in `apply()` and changes nothing else. No black lint job: he wants reformatting in a different PR, and non-security PRs are stopped.
+
+| PR | keep or rewrite | commits | diff before and after | tests | proof | queue item |
+|---|---|---|---|---|---|---|
+| [QubesOS/qubes-anaconda-addon#30](https://github.com/QubesOS/qubes-anaconda-addon/pull/30) `[sec:mid]` | amend as asked: the statement joined to one line, nothing else | one commit, `675ffc75` (unsigned) on `main` `d19b7de`, tree `543bd61259c6f61196a34863846694f77c2e7501`, same message, author date kept; no test suite in the repository, so no test commit | 1 file changed, 3 insertions(+) -> 1 file changed, 1 insertion(+) | `ast.dump` identical at both heads (sha256 4fd127d8...); `py_compile` OK on every file; noarch RPM builds (Fedora 42 builder image, dist .fc41); commit-msg and shape checks 0/0; shape round ship | the 12 Dec end-to-end proof still holds (AST-identical tree); proof folder adds the section "The one-line revision of 16 Dec" with logs/50-52 and ast_check.py (47 files) | `items/RESUBMIT-V3-anaconda-addon-PR-30-oneline.json` (pr-revision) and `items/RESUBMIT-V3-anaconda-addon-PR-30-oneline-reply.json` (reply, in_reply_to 4946199391, depends_on the revision) |
+
+- Body and title unchanged: no sentence in `PR-30/body.md` describes the wrapping (sha256 782adff5..., the posted body).
+- Shape round: `COUNCIL/RESUBMIT-V3-anaconda-addon-PR-30-oneline-shape/round-1`, GPT 6.3 Astra (actual gpt-6.3-astra), ship, 0 blocking; TREE.txt and RESPONSES.md written. Duplication count `self.qubes_data.allow_usb_keyboard =`: 0 on base, 1 on head.
+- Reply: "Amended: the statement is on one line like its neighbours, and the PR reformats nothing else." plus `Written with AI assistance (amend and checks by Claude Opus 5.5, reply drafted by Claude Fable 5.1, both reviewed by GPT 6.3 Astra).` Written by prose_writer.py (MODEL claude-fable-5-1) with the qrexec#154 revision reply and "Done." as examples (a third example would have been made up, so I left it out). Round `COUNCIL/RESUBMIT-V3-anaconda-addon-PR-30-oneline-reply/round-1`: clean, one cut ("now "), and the final text is the cut text byte for byte. style-check --kind reply: 0 failures, 0 warnings.
+- Proof README: style-check --kind issue gives 0 failures and 3 warnings, the same three as before, all on the per-step models line (models-line, S11, S6); the page needs that line. The two FAILs in my first draft ("the judge", "shape review") were reworded.
+- FACTS.md: "three lines as black wraps it" updated to the one-line form.
+
+Models for this revision (this session's transcript, `anthropic/claude-opus-5-5`, no fallback): amend, AST check, py_compile, RPM build, push.md, proof README section, RESPONSES.md, queue items: Claude Opus 5.5. Reply text: Claude Fable 5.1 via prose_writer.py. Shape review and reply cut/reader round: GPT 6.3 Astra.
+
+Comment-checker hook: it fired on `shape-inputs/head-gui_spokes_qubes_os.py`, a verbatim `git show` of the upstream file; the comments were already there, nothing was edited.

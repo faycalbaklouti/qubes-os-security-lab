@@ -1,0 +1,770 @@
+diff --git a/docs/audits/exp-u36-2026-12-14.md b/docs/audits/exp-u36-2026-12-14.md
+new file mode 100644
+index 000000000..fba252014
+--- /dev/null
++++ b/docs/audits/exp-u36-2026-12-14.md
+@@ -0,0 +1,132 @@
++# Audit notes: Qubes OS 4.4 deferred template changes, preloaded disposables, vm-config and qubes.Log (14 December 2026)
++
++On Qubes OS 4.4, starting a disposable or refilling a preload while its disposable template runs with a pending template change fails and leaves `qubes.xml` unreadable by qubesd. Live tests of new Qubes OS 4.4.1 (development) features found this bug, four smaller ones and the early Whonix and Kicksecure tag change reported upstream. The tests showed no security impact for any of them.
++
++A second run in a fresh lab retested each finding with controls. It refuted one claim and left two unconfirmed. Its results take precedence here.
++
++## Findings
++
++| What breaks | Verdict | Tag | Where it went | Record |
++|---|---|---|---|---|
++| 1. A running qube's Whonix or Kicksecure tags, and so its qrexec policy, change as soon as its template changes, while it still runs the old template | confirmed; first tagged `sec:low`, `bug:low` since the maintainer's review | `bug:low` | [qubes-issues#11418][11418], fix under review in [qubes-core-admin#1041][1041] | [proof][p-tags] |
++| 2. A disposable started while its disposable template runs with a pending template change fails, and qubesd can't load `qubes.xml` afterwards | confirmed in both runs, for a direct request and for the refill of a preloaded disposable | `bug:mid` | this tracker | [proof][p-disp] |
++| 3. A qube that halts right at its shutdown timeout stays "Running" in qubesd until qubesd restarts | confirmed once naturally and once with forced timing; all 7 early power-offs ended Halted | `bug:mid` | this tracker | [proof][p-stale] |
++| 4. A `vm-config` value of 3,072 bytes or more makes a halted qube fail to start and leaves a paused domain; on a running qube the value stays set despite the error | confirmed in both runs; an ordinary start failure on a fresh qube left no domain | `bug:mid` | this tracker | [proof][p-config] |
++| 5. The system information that qrexec policy reads keeps a named disposable's old default disposable template until it starts, and a 4,500-digit `qubes.NotifyUpdates` count raises an unhandled error | confirmed; the claim that non-ASCII digits pass the count check was refuted | `bug:low` | this tracker | [proof][p-cache] |
++| 6. `qubes.Log` with the file back end: lines of two senders can mix, and every line gets "OK" when the disk is full | confirmed; two more first-run observations weren't confirmed | `bug:mid` | this tracker | [proof][p-log] |
++
++## Why the tests showed no security impact
++
++- Finding 1. Only dom0, or a management qube with that right, can change a qube's template. The qube gets the same policy decisions when it next starts on the new template. ben-grande's review of [#1041][1041] called the change that isn't deferred "mostly usability". In the same thread, ArrayBolt3 [wrote][arraybolt] that they were "struggling to think of a situation where this bug has any meaningful security impact".
++- Finding 2. Only dom0 or an authorized management qube can change the template. A qube whose disposables come from that disposable template can then trigger the failure. The effect is lost management after the next qubesd restart, not access to another qube.
++- Finding 3. The wrong state belongs to the qube that halted, and restarting qubesd clears it.
++- Finding 4. Only dom0, or a management qube allowed to set the qube's features, can set the value. The qube can't set it on itself.
++- Finding 5. In the run, the cache caught up when the qube started, and a halted qube makes no calls. The long count fails only the call that sends it.
++- Finding 6. Only qubes allowed by policy can send, and no qube is by default. No line started with a false sender name, and a full disk loses lines only inside the log qube.
++
++## Where the second run changed the first
++
++- Finding 4. In the second run, a 1-second qrexec timeout also left the same qube paused. Cleanup had ignored return codes, so the control used a fresh qube. Its failed start left no domain.
++- Finding 5. The first run read the count check as letting non-ASCII digits through. The second run sent U+0662 and got "Update count is not a digit". The check runs on bytes, so only ASCII digits pass.
++- Finding 6. In the first run, one sender's flood cost another 39 of 150 journal lines. An emergency-priority line appeared on a log-qube terminal. The second run kept all 200 lines of the other sender under its own flood, and it didn't check a terminal.  The share of mixed lines differed too, 40 of 150 against 1 of 400, under different loads.
++
++## Checks that passed
++
++| Area | What was checked | Record |
++|---|---|---|
++| Deferred template changes | for an app qube and a named disposable, the root volume, `/qubes-base-template` and the OS stayed on the old template until shutdown and then switched. A firewall rule and a tag stayed across the change, changing back cleared the pending change, and the Admin API refused to set `active_template` | [lab record][p-lab] |
++| A clone of a qube with a pending change | created halted on the new template, and it booted that template | [lab record][p-lab] |
++| A qube with Admin API rights over one other qube | the protected properties, features and tag prefixes were refused, and so was `volume.Clear` on the running qube. `vm.Stats` showed only dom0 and the other qube | [d5b_target_dom0.py.log][d5b], line 16 |
++| Calls outside those rights | `vm.List` on a third qube and an ungranted `backup.Info` were refused | [d5_admin_matrix.py.log][d5], line 84 |
++| Features of the pending template | `CheckWithTemplate` gave the active template's value and `+deferred` the pending one. The probe logged as using a narrow policy refused `+deferred`. Unknown options are already reported, in [qubes-issues#11374][11374] and [qubes-core-admin#1017][1017] | [d5b_target_dom0.py.log][d5b], lines 16-17 |
++| The system-info cache | refreshed when a qube was removed (commit 01972b6d). The creation check reused an existing qube, so it didn't test creation | [d5_admin_matrix.py.log][d5], lines 4-10 |
++| Memory reports from a qube | XenStore refused a 4,305-digit memory value, so the value never reached qubesd's 4,300-digit conversion limit. A 2,000-digit value reached qubesd's statistics | [d5b_target_dom0.py.log][d5b], section 2 |
++| Preloaded disposables | a preload waited paused and hidden, was handed to the next `qvm-run --dispvm`, and was refilled. `qvm-shutdown --wait` without `--force` removed a paused preload. `ephemeral-storage` gave read-only root and private volumes with a separate writable one | [p1_preload_main.py.log][p1], sections 1, 2 and 5 |
++| Preloads and template changes | a new template on the halted disposable template replaced the waiting preload, and so did the shutdown of a running disposable template with a pending change. An ordinary feature change kept the waiting preload, which is already reported in [qubes-issues#11372][11372] | [p1_preload_main.py.log][p1], sections 2, 3 and 4a |
++| `vm-config` names and values | only `vm-config.*` features reached `/vm-config/` in QubesDB, and changes and removals showed at once. A name with `/` was refused | [v1_vm_config.py.log][v1], sections 1 and 2 |
++| `vm-config` between qubes | a template's `vm-config` didn't reach its app qubes, and a disposable template's did reach its disposables. A qube's own `qubes.FeaturesRequest` call and its own QubesDB writes changed nothing in dom0 | [v1b_template_noninherit.log][v1b]; [p1_preload_main.py.log][p1], section 2; [v1_vm_config.py.log][v1], sections 4c-4d |
++| `qubes.Log` | no policy allows it by default. The sender name comes from qrexec, not from the line. A halted log qube starts or refuses as the policy says. A sanitizer build of `vm-log.c` ran 3,986 times with no ASan or UBSan report | [qubes.Log proof][p-log-checks] |
++
++The logs don't print the test policy files of the three Admin API rows. Before them, the other qube got the tag `guivm-work-test` ([d5b_target_dom0.py.log][d5b], line 6).
++
++## Other observations
++
++These aren't findings.
++
++- A running named disposable's feature lookup for the active template follows its disposable template. Changing a named disposable's template keeps the features and tags it copied at creation. Both are in the [lab record][p-lab-obs].
++- A relative `qubes.Log` file path writes to the log qube's home directory. In the first run, one sender wrote 603 MB to the log file in 25 seconds, with no size limit or rotation. Both are in the [qubes.Log proof][p-log-obs].
++- The `vm-config` name error gives a 46-byte limit, but the check allows 52 ([vm-config proof][p-config]).
++
++## Not covered
++
++- Qubes OS 4.3. Findings 1, 2, 3 and 6 need 4.4 code: 4.3 refuses a template change while the qube runs, and it has neither `qubes.Log` nor the power-state cache. The missing size check of finding 4 and the code behind finding 5 are also on `release4.3`, but no 4.3 system was run.
++- Real hardware.
++- Fixes for findings 2 to 6. No patch was written or tested.
++- The refill path of finding 2 alone across a qubesd restart.
++- How often findings 3 and 6 occur.
++- Cache refresh when a qube is created.
++- A sender daemon or a log-qube setup for `qubes.Log`, because none is shipped yet.
++- Newer packages than those of the 14 December image. The `current-testing` and `security-testing` repositories weren't checked.
++
++## What was audited, and how
++
++| Component | Version |
++|---|---|
++| Qubes OS | 4.4.1 (development), from the 14 December 2026 image: `qubes-core-dom0` 4.4.1-1.96, `qubes-core-qrexec-dom0` 4.4.2-1.23, Xen 4.22.0, dom0 kernel 6.18.66 |
++| Whonix and Kicksecure extensions | `qubes-core-admin-addon-whonix` 4.4.0-1.4, `qubes-core-admin-addon-kicksecure` 4.3.2-1.6 |
++| Templates | Fedora 44 with `qubes-core-agent` 4.4.2-1.42, Debian 13, Whonix 18 |
++
++The source read was qubes-core-admin `main` at e4f81ba1 (the installed files) and fb2b66d8, with `release4.3` at d092db8b for comparison. It also covered qubes-core-agent-linux `main` at 573c5c05, and the Whonix and Kicksecure extensions at `main` cc2b3689 and a889f199.
++
++| Test level | KSM | Used for |
++|---|---|---|
++| Qubes OS 4.4.1 in a KVM virtual machine, two runs in fresh copies of the same image | on in the host, off in dom0 | every live result |
++| An ASan and UBSan build of `vm-log.c` from `main`, on an Ubuntu analysis host | not applicable | the `qubes.Log` input checks |
++| The source at the commits above | not applicable | the causes, and which code is 4.4 only |
++
++No result depends on memory. Findings 3 and 6 depend on the order of events.
++
++## Reports to the project
++
++Finding 1 went upstream as [qubes-issues#11418][11418] with the fix [qubes-core-admin#1041][1041]. The discussion on #1041 points to a fix in the Whonix and Kicksecure extensions instead, which would delay their tag update. The pull request is open.
++
++Findings 2 to 6 stayed in this tracker because the audit found no user reports and marmarek asked to prioritize user-reported problems ([qubes-devel][msg06016]). Related upstream threads:
++
++- [qubes-issues#7276][7276], open: switching a qube to a Whonix template didn't add `anon-vm`.
++- [qubes-issues#11182][11182], closed: a deferred template change of a disposable template and its named disposables.
++- [qubes-core-admin#941][941], closed: the shutdown wait and its timeout.
++
++This tracker also has a fix for checking the `vm-config` name only after storing the feature ([patch 1/7 of advisory 42][a42p]).
++
++[p-tags]: ../../proofs/QubesOS__qubes-core-admin__deferred-template-tags/README.md
++[p-disp]: ../../proofs/QubesOS__qubes-core-admin__disposable-copies-active-template/README.md
++[p-stale]: ../../proofs/QubesOS__qubes-core-admin__shutdown-timeout-stale-running-state/README.md
++[p-config]: ../../proofs/QubesOS__qubes-core-admin__vm-config-large-value-failed-start/README.md
++[p-cache]: ../../proofs/QubesOS__qubes-core-admin__system-info-cache-and-notify-updates/README.md
++[p-log]: ../../proofs/QubesOS__qubes-core-agent-linux__qubes-log-service/README.md
++[p-log-checks]: ../../proofs/QubesOS__qubes-core-agent-linux__qubes-log-service/README.md#checks-that-passed
++[p-log-obs]: ../../proofs/QubesOS__qubes-core-agent-linux__qubes-log-service/README.md#other-observations
++[p-lab]: ../../proofs/QubesOS__qubes-core-admin__r4.4-live-checks-2026-12-14/README.md
++[p-lab-obs]: ../../proofs/QubesOS__qubes-core-admin__r4.4-live-checks-2026-12-14/README.md#two-observations
++[d5]: ../../proofs/QubesOS__qubes-core-admin__system-info-cache-and-notify-updates/logs/first-run/d5_admin_matrix.py.log
++[d5b]: ../../proofs/QubesOS__qubes-core-admin__system-info-cache-and-notify-updates/logs/first-run/d5b_target_dom0.py.log
++[p1]: ../../proofs/QubesOS__qubes-core-admin__disposable-copies-active-template/logs/first-run/p1_preload_main.py.log
++[v1]: ../../proofs/QubesOS__qubes-core-admin__vm-config-large-value-failed-start/logs/first-run/v1_vm_config.py.log
++[v1b]: ../../proofs/QubesOS__qubes-core-admin__vm-config-large-value-failed-start/logs/first-run/v1b_template_noninherit.log
++[a42p]: ../../patches/verified/saturation/s5-admin-salt-ansible-aem/qubes-core-admin-s5b-main.patch
++[11418]: https://github.com/QubesOS/qubes-issues/issues/11418
++[1041]: https://github.com/QubesOS/qubes-core-admin/pull/1041
++[arraybolt]: https://github.com/QubesOS/qubes-core-admin/pull/1041#issuecomment-7753200583
++[11372]: https://github.com/QubesOS/qubes-issues/issues/11372
++[11374]: https://github.com/QubesOS/qubes-issues/issues/11374
++[1017]: https://github.com/QubesOS/qubes-core-admin/pull/1017
++[7276]: https://github.com/QubesOS/qubes-issues/issues/7276
++[11182]: https://github.com/QubesOS/qubes-issues/issues/11182
++[941]: https://github.com/QubesOS/qubes-core-admin/pull/941
++[msg06016]: https://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html
++
++Nothing on these pages was checked by hand.
++
++Models used: the first run by Claude Fable 5.2, Gemini 4 Neon and Gemini 4 Carbon, the second run by Gemini 4 Neon and Gemini 4 Carbon with its review by GPT 6.3 Astra, the source check, log clean-up and these pages by Claude Opus 5.5, the review of their plan by GPT 6.3 Astra, and the review of the pages by Gemini 4 Neon.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-core-admin__disposable-copies-active-template/README.md b/proofs/QubesOS__qubes-core-admin__disposable-copies-active-template/README.md
+new file mode 100644
+index 000000000..a14065c82
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__disposable-copies-active-template/README.md
+@@ -0,0 +1,99 @@
++# A disposable started while its disposable template runs with a pending template change stops qubesd from starting
++
++On Qubes OS 4.4 (development), a disposable fails to start if its running disposable template has a pending template change. The failed disposable stays in `qubes.xml` with the old TemplateVM as its `active_template`. qubesd can't load the file, so restarting qubesd or the computer fails until someone repairs the entry by hand. The automatic refill after a preloaded disposable is used breaks the same way.
++
++When an administrator changes a running disposable template's template, Qubes OS 4.4 defers the change until shutdown. Every disposable request before then hits the bug. Qubes OS 4.3 refuses the template change while the qube runs ([appvm.py on `release4.3`][r43]).
++
++The tests showed no security impact. Only dom0, or a management qube allowed to change properties, can make the template change. After it, a qube whose disposables come from that disposable template can trigger the failure, for example by opening a link in a disposable. The result is lost management after the next qubesd restart. No qube gained access to another.
++
++## Result
++
++| Run | How the disposable was requested | Start | Left in `qubes.xml` | qubesd restart |
++|---|---|---|---|---|
++| Second | a preloaded disposable was used, so qubesd started a refill | the refill failed | `disp1057` with `active_template` `fedora-44-xfce` | failed, with both entries in place |
++| Second | `qvm-run --dispvm` | failed | `disp1772` with `active_template` `fedora-44-xfce` | (same restart) |
++| First | `qvm-run --dispvm`, twice | failed | two entries of the same kind | failed five times |
++
++Both first-run controls worked before the change: a disposable from the halted disposable template and one from it running with no change pending. Both runs had to repair `qubes.xml` before qubesd started again. The first run deleted the two `active_template` lines, and the second removed the two entries.
++
++## The decisive lines
++
++From [the second run](logs/verification/f02.log): The change stays pending in lines 26-30, and the direct request fails in lines 95 and 187. The new entry keeps the TemplateVM in line 148, and qubesd can't load the file or restart in lines 241-245.
++
++```text
++$ qvm-start ver-dvm-tpl  [rc=0]
++$ qvm-prefs ver-dvm-tpl template debian-13-xfce  [rc=0]
++$ qvm-prefs ver-dvm-tpl template; qvm-prefs ver-dvm-tpl active_template  [rc=0]
++  OUT: debian-13-xfce
++  OUT: fedora-44-xfce
++[...]
++$ qvm-run -p --dispvm=ver-dvm-tpl 'echo DIRECT_SPAWN'  [rc=1]
++[...]
++  OUT: Dec 14 19:59:17 dom0 qubesd[1992]: AttributeError: 'TemplateVM' object has no attribute 'template_for_dispvms'
++[...]
++  OUT: 296:        <property name="active_template">fedora-44-xfce</property>
++[...]
++  ERR: qubes.exc.QubesPropertyValueError: template for disposable must have template_for_dispvms=True
++
++>>> VERIFY systemctl restart qubesd fails on persisted qubes.xml:
++$ systemctl restart qubesd  [rc=1]
++  ERR: Job for qubesd.service failed because the control process exited with error code.
++```
++
++The refill path is in lines 33-84 of the same log. The preloaded disposable answers, and the refill keeps the TemplateVM as its `active_template` in line 46. The refill then fails in line 84, because a TemplateVM has no `get_feat_preload`.
++
++## Cause
++
++The copy is inferred from `main` [fb2b66d8][main]. The traces show the failure, not the copy. A new disposable copies the clonable properties of its disposable template, except `template` ([dispvm.py, lines 425-439][clone]). While the disposable template runs with a pending change, its `active_template` is set to its old TemplateVM, so the disposable copies that value. The copy stores it directly, without the property's setter ([__init__.py, line 785][init]). That setter allows only a disposable template, and it runs when qubesd loads `qubes.xml` ([dispvm.py, lines 86-94][setter]).
++
++## What ran where
++
++Qubes OS 4.4.1 (development) ran in a KVM virtual machine with `qubes-core-dom0` 4.4.1-1.96, from the 14 December 2026 image. The installed files involved here match qubes-core-admin `main` at e4f81ba1, and they are unchanged on `main` at fb2b66d8. KSM was on in the host and off in dom0, and no result depends on timing or memory. The [lab record][lab] has the versions, hashes and times of both runs.
++
++## How to reproduce
++
++Run this only on a test system: afterwards qubesd doesn't start until you repair `qubes.xml`. In dom0:
++
++```sh
++cp /var/lib/qubes/qubes.xml /root/qubes.xml.bak
++qvm-create --class AppVM --template fedora-44-xfce --label red --property template_for_dispvms=True dvm-test
++qvm-start dvm-test
++qvm-prefs dvm-test template debian-13-xfce
++qvm-run -p --dispvm=dvm-test 'echo test'
++grep -n active_template /var/lib/qubes/qubes.xml
++systemctl restart qubesd
++```
++
++The `qvm-run` call fails. The new disposable's entry gets an `active_template` line naming `fedora-44-xfce`, and the restart fails. To repair, delete that line in each new disposable's entry or put the backup back. Then run `systemctl reset-failed qubesd; systemctl start qubesd`. For the refill path, run `qvm-features dvm-test preload-dispvm-max 1` while the disposable template is halted. Wait for the preloaded disposable, then use it after the template change.
++
++## The first run
++
++[d3_dvm_running.py.log](logs/first-run/d3_dvm_running.py.log) has the two controls and the failed request. [d3b_leftover.py.log](logs/first-run/d3b_leftover.py.log) has a second request, and a restart with only these direct-request entries in `qubes.xml`: qubesd failed five starts in a row (lines 73-123). [d3c_recover.log](logs/first-run/d3c_recover.log) shows the repair: with the two `active_template` lines deleted, qubesd started. Section 4b of [p1_preload_main.py.log](logs/first-run/p1_preload_main.py.log) hit the bug through the refill of a preloaded disposable. The [audit notes][audit] list the passing preload checks in that log.
++
++## Not covered
++
++- The refill path alone across a restart. The first run removed its refill entry before any restart, and the second run restarted qubesd with entries from both paths in place.
++- Qubes OS 4.3.
++- Real hardware.
++- A fix.
++
++## Files
++
++- [logs/verification/f02.log](logs/verification/f02.log): the second run.
++- [logs/first-run/](logs/first-run/): the first run.
++
++The logs shorten test qube, feature and file names and omit private host names and paths. No other edits were made. The scripts aren't included. The logs show commands, return codes and output. Steps performed directly by the scripts show only a result or nothing.  `$` marks dom0 commands; `IN <qube> $` marks commands inside that qube.
++
++[main]: https://github.com/QubesOS/qubes-core-admin/tree/fb2b66d8a11b8d11ded97decce978ce9b18c6f28
++[clone]: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/vm/dispvm.py#L425-L439
++[init]: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/__init__.py#L785
++[setter]: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/vm/dispvm.py#L86-L94
++[r43]: https://github.com/QubesOS/qubes-core-admin/blob/d092db8bd99f77b08eefa6e63e39b3313c26db34/qubes/vm/appvm.py#L131-L139
++[lab]: ../QubesOS__qubes-core-admin__r4.4-live-checks-2026-12-14/README.md
++[audit]: ../../docs/audits/exp-u36-2026-12-14.md
++
++Nothing on this page was checked by hand.
++
++Models used: the finding by Claude Fable 5.2 for the direct request and by Gemini 4 Carbon for the refill path, the second run by Gemini 4 Neon and Gemini 4 Carbon, its review by GPT 6.3 Astra, the source check, log clean-up and this page by Claude Opus 5.5, the review of the plan for these pages by GPT 6.3 Astra, and the review of this page by Gemini 4 Neon.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-core-admin__r4.4-live-checks-2026-12-14/README.md b/proofs/QubesOS__qubes-core-admin__r4.4-live-checks-2026-12-14/README.md
+new file mode 100644
+index 000000000..0ff5d3b7c
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__r4.4-live-checks-2026-12-14/README.md
+@@ -0,0 +1,83 @@
++# Qubes OS 4.4 development lab of 14 December 2026: versions, and the deferred-template checks that passed
++
++Both runs used Qubes OS 4.4.1 (development). The [audit notes][audit] link each finding's proof folder.
++
++## The two runs
++
++| Run | Logs from (UTC, 14 December 2026) | dom0 boot ID | Purpose |
++|---|---|---|---|
++| First | 17:09 to 19:29 | `dd0eb0cf-7552-4e84-ad92-4d162043bd03` | the audit's tests |
++| Second | 19:49 to 20:18 | `08909bdd-6fa8-4040-9589-b14b2d54e843` | the findings again, in a fresh copy of the same image, with controls |
++
++Both runs installed Qubes OS 4.4.1 (Rdevel) from the 14 December 2026 development image in a KVM virtual machine with 16 GiB of memory. KSM was off in dom0 in both runs, and on in the host, as the second run recorded. No result here depends on timing or memory. Both runs used the image's packages without checking `current-testing` or `security-testing` for newer ones.
++
++| Package | Version, both runs |
++|---|---|
++| `qubes-core-dom0` | 4.4.1-1.96 |
++| `qubes-core-dom0-linux` | 4.4.1-1.30 |
++| `qubes-core-qrexec-dom0` | 4.4.2-1.23 |
++| `python3-qubesadmin` | 4.4.3-1.64 |
++| `qubes-core-admin-addon-whonix` | 4.4.0-1.4 |
++| `qubes-core-admin-addon-kicksecure` | 4.3.2-1.6 |
++| `xen-hypervisor` | 4.22.0-1.18 |
++| dom0 kernel | 6.18.66-2.qubes.33 |
++| `qubes-core-agent` in `fedora-44-xfce` | 4.4.2-1.42 |
++
++The templates were Fedora 44 Xfce, Debian 13 Xfce and Whonix 18 Gateway and Workstation.
++
++## Installed files and upstream
++
++The second run hashed the installed Python files that the findings involve and the same files on upstream `main` ([lab-probe.txt](logs/verification/lab-probe.txt), [source-hashes.txt](logs/verification/source-hashes.txt)). All of them match, except `qubes/vm/qubesvm.py`. The installed copy is the file from qubes-core-admin `main` at e4f81ba1. Upstream `main` then got one more commit to it, 54618967, which renames a call made when a qube asks to reboot. The proof pages link the source on `main` at [fb2b66d8][main], which has the same files apart from that commit.
++
++| Repository | Revision read |
++|---|---|
++| qubes-core-admin | `main` e4f81ba1 (installed) and fb2b66d8; `release4.3` d092db8b for comparison |
++| qubes-core-agent-linux | `main` 573c5c05 |
++| qubes-core-admin-addon-whonix | `main` cc2b3689 |
++| qubes-core-admin-addon-kicksecure | `main` a889f199 |
++
++## Deferred template changes: checks that passed
++
++Only the first run performed these checks. The second re-read the clone log.
++
++| Check | Result | Record |
++|---|---|---|
++| An app qube's template changed while it runs | its root volume, `/qubes-base-template` and the OS stayed on the old template until shutdown; the next start used the new one | [d1_appvm.py.log](logs/first-run/d1_appvm.py.log), lines 12-56 |
++| Changed, then changed back while running | `active_template` went back to its default, and a third change pinned it again | same log, lines 35-44 |
++| Firewall rules and own tags across the change | the firewall rule was still listed after the change (line 24), and the qube's own tag stayed in every state, through the shutdown and the next start (lines 12-55) | same log |
++| `active_template` through the Admin API | setting and resetting it are refused, from dom0 too | same log, lines 30-34 |
++| A named disposable's template changed while it runs | its root and private volumes and its default disposable template switched at shutdown, and it booted the new template | [d2_disp.py.log](logs/first-run/d2_disp.py.log), section A |
++| A halted disposable template changed while a named disposable on it runs | the running named disposable kept its root volume until its own shutdown | same log, section B |
++| A running qube with a pending change, cloned | the clone was created halted on the new template and booted it | [d4_clone.py.log](logs/first-run/d4_clone.py.log), lines 15-36 |
++
++## Two observations
++
++Neither is classified as a bug.
++
++- While a named disposable runs, its feature lookup for the active template follows its disposable template. When the halted disposable template got a new template, the running named disposable, still on Debian, answered `fedora` (line 55 of [d2_disp.py.log](logs/first-run/d2_disp.py.log)).
++- Changing a named disposable's template doesn't remove the features and tags it copied from its first disposable template (line 41 of the same log). The copy happens once, when the disposable is created ([dispvm.py, lines 425-445][copy]).
++
++## Not covered
++
++- Qubes OS 4.3, which refuses a template change while the qube runs.
++- Real hardware.
++- Newer packages than those of the 14 December image.
++
++## Files
++
++- [logs/first-run/00-lab-versions.log](logs/first-run/00-lab-versions.log): the first run's versions, qubes, global properties and storage.
++- [logs/verification/lab-probe.txt](logs/verification/lab-probe.txt): the second run's versions, KSM state, installed-file hashes, qubes and the Whonix policy.
++- [logs/verification/source-hashes.txt](logs/verification/source-hashes.txt): the same files on upstream `main`, and the commits after e4f81ba1.
++- [logs/first-run/](logs/first-run/): the deferred-template checks.
++
++The logs use short names for the test qubes, features and files, and leave out private host names and paths. Nothing else in them was changed. The scripts that drove the runs are not included. The logs show the commands with their return codes and output, but the scripts did some steps directly, and those show only as a result line or not at all. Lines starting with `$` ran in dom0, and `IN <qube> $` lines ran inside that qube.
++
++[main]: https://github.com/QubesOS/qubes-core-admin/tree/fb2b66d8a11b8d11ded97decce978ce9b18c6f28
++[copy]: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/vm/dispvm.py#L425-L445
++[audit]: ../../docs/audits/exp-u36-2026-12-14.md
++
++Nothing on this page was checked by hand.
++
++Models used: the lab, versions and deferred-template checks of the first run by Claude Fable 5.2, the lab, versions and hashes of the second run by Gemini 4 Neon and Gemini 4 Carbon, the review of both runs by GPT 6.3 Astra, the source check, log clean-up and this page by Claude Opus 5.5, the review of the plan for these pages by GPT 6.3 Astra, and the review of this page by Gemini 4 Neon.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-core-admin__shutdown-timeout-stale-running-state/README.md b/proofs/QubesOS__qubes-core-admin__shutdown-timeout-stale-running-state/README.md
+new file mode 100644
+index 000000000..436eba690
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__shutdown-timeout-stale-running-state/README.md
+@@ -0,0 +1,94 @@
++# A qube that halts right at its shutdown timeout stays "Running" in qubesd
++
++On Qubes OS 4.4 (development), qubesd can keep showing a qube as Running if it halts just as the shutdown wait times out. Xen then has no domain, and libvirt reports "shut off", but `qvm-ls` shows Running. `qvm-start` answers "Domain is already running" and `qvm-remove` refuses. Neither `qvm-shutdown` nor `qvm-kill` clears the state. It lasts until qubesd restarts. In the first run, a qrexec call to that qube was refused as well.
++
++Any qube whose shutdown takes about as long as its `shutdown_timeout` (60 seconds by default) can hit it.
++
++The tests showed no security impact. The wrong state belongs to the qube that halted, and restarting qubesd clears it. A qube that delays its own shutdown only blocks its own management.
++
++## Result
++
++| Run | Shutdown | Halted at | qubesd afterwards |
++|---|---|---|---|
++| Second | qubesd's shutdown with wait, `shutdown_timeout=3` | 2.2 s, by `poweroff -f` in the qube | Running; Xen has no domain, libvirt "shut off" |
++| Second, control | `qvm-shutdown --wait --timeout=1`, `shutdown_timeout` not set | 0.2 to 1.4 s, by `poweroff -f` in the qube | Halted in 7 of 7 attempts |
++| First | `qvm-shutdown --wait` of a log qube, `shutdown_timeout` 60 s (default) | about 60 s, by itself | Running 14 minutes later; Xen has no domain |
++
++In both runs, `systemctl restart qubesd` restored Halted.
++
++## The decisive lines
++
++From [the second run](logs/verification/f03b.log), lines 9-31 and 56-60:
++
++```text
++--- Attempt 1 (admin.vm.Shutdown+wait, shutdown_timeout=3, guest poweroff -f at 2.2s) ---
++$ qvm-start ver-f03  [rc=0]
++qubesd_call raised after 3.03s QubesVMShutdownTimeoutError: Domain shutdown timed out: 'ver-f03'
++After attempt 1: xl='NO_XL_DOMAIN' virsh='shut off' qvm-ls='ver-f03|Running'
++[...]
++  OUT: ver-f03  Running  AppVM  green  fedora-44-xfce   fedora-44-xfce  -
++[...]
++  ERR: Error: Starting qube failed: ver-f03: Domain is already running
++[...]
++  ERR: qvm-remove: error: Domain is not powered off: 'ver-f03'
++[...]
++>>> RESTARTING qubesd TO RECOVER:
++$ systemctl restart qubesd  [rc=0]
++$ qvm-ls ver-f03  [rc=0]
++  OUT: NAME     STATE   CLASS  LABEL  ACTIVE-TEMPLATE  TEMPLATE        NETVM
++  OUT: ver-f03  Halted  AppVM  green  fedora-44-xfce   fedora-44-xfce  -
++```
++
++The qubesd journal in the same log has the halt 3 seconds after "Begin shutting down" (lines 47-48). Later shutdowns run `xl shutdown` on a domain that no longer exists (lines 50 and 52). The control runs are in [f03.log](logs/verification/f03.log).
++
++ In section 4 of [l3_log_edge.py.log][l3], `qvm-shutdown --wait logvm` reported "Retrying shutdown of qubes that timed out", and libvirt reported the halt at 18:38:28. A `qubes.Log` call to the qube was then refused, and dom0 found no qrexec socket for it (section 4a). `qvm-start logvm` answered "Domain is already running". In section 0 of [l3b_log_enospc.py.log][l3b], the qube was still Running in qubesd while `xl list logvm` answered "invalid domain identifier", and it was Halted after `systemctl restart qubesd`.
++
++## Cause
++
++The source on `main` [fb2b66d8][main] matches the logged sequence. `shutdown()` saves the power state, sets "Halting" and waits for the stop event, with the shutdown timeout as its limit. When the wait times out, the `except` block puts the saved state, "Running", back ([qubesvm.py, lines 2044-2104][shutdown]). If the qube stopped during the wait, that overwrites the "Halted" that the stop handler set ([lines 1923-1929][stopped]). qubesd reads the state from libvirt only when no state is cached ([lines 3034-3035][cached]), so the wrong state stays. The cache came with commit [bec21370] ("Cache libvirt domain state"), which is on `main` only, not on `release4.3`. A closed pull request, [qubes-core-admin#941], was about the same wait and its timeout.
++
++## What ran where
++
++Qubes OS 4.4.1 (development) ran in a KVM virtual machine, installed from the 14 December 2026 development image, with `qubes-core-dom0` 4.4.1-1.96. The installed `qubes/vm/qubesvm.py` is the file from qubes-core-admin `main` at e4f81ba1. `main` at fb2b66d8 differs from it only by 54618967, which renames a call made when a qube asks to reboot. None of these runs rebooted a qube. KSM was on in the host and off in dom0. The runs establish neither duration nor frequency. The [lab record][lab] has the versions and hashes.
++
++## How to reproduce
++
++In dom0, with a test qube:
++
++```sh
++qvm-create --class AppVM --template fedora-44-xfce --label green --property shutdown_timeout=3 test-shutdown
++qvm-start test-shutdown
++```
++
++Then make the qube power off by itself a little before the timeout while dom0 asks for a shutdown and waits, for example `qvm-run -u root test-shutdown 'sleep 2.2; poweroff -f' &` followed at once by `qvm-shutdown --wait test-shutdown`. Check `qvm-ls test-shutdown` and `xl list test-shutdown`. This sequence wasn't run as written. The second run asked qubesd directly for the shutdown with wait, and its log doesn't show how it started the power-off in the qube. The race may take several attempts. `systemctl restart qubesd` clears the state.
++
++## Not covered
++
++- How often a natural shutdown lands on the timeout.
++- Qubes OS 4.3.
++- Real hardware.
++- A fix.
++
++## Files
++
++- [logs/verification/f03b.log](logs/verification/f03b.log): the second run's reproduction.
++- [logs/verification/f03.log](logs/verification/f03.log): the second run's control, in which the qube powered off 0.2 to 1.4 seconds after the shutdown request.
++- The first run's case: [l3_log_edge.py.log][l3] and [l3b_log_enospc.py.log][l3b] in the qubes.Log proof folder.
++
++The logs use short names for the test qubes, features and files, and leave out private host names and paths. Nothing else in them was changed. The scripts that drove the runs are not included. The logs show the commands with their return codes and output, but the scripts did some steps directly, and those show only as a result line or not at all. This page says where that matters. Lines starting with `$` ran in dom0, and `IN <qube> $` lines ran inside that qube.
++
++[main]: https://github.com/QubesOS/qubes-core-admin/tree/fb2b66d8a11b8d11ded97decce978ce9b18c6f28
++[shutdown]: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/vm/qubesvm.py#L2044-L2104
++[stopped]: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/vm/qubesvm.py#L1923-L1929
++[cached]: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/vm/qubesvm.py#L3034-L3035
++[bec21370]: https://github.com/QubesOS/qubes-core-admin/commit/bec21370
++[qubes-core-admin#941]: https://github.com/QubesOS/qubes-core-admin/pull/941
++[l3]: ../QubesOS__qubes-core-agent-linux__qubes-log-service/logs/first-run/l3_log_edge.py.log
++[l3b]: ../QubesOS__qubes-core-agent-linux__qubes-log-service/logs/first-run/l3b_log_enospc.py.log
++[lab]: ../QubesOS__qubes-core-admin__r4.4-live-checks-2026-12-14/README.md
++
++Nothing on this page was checked by hand.
++
++Models used: the finding and its cause by Gemini 4 Neon, the first run's recovery by Gemini 4 Carbon, the second run by Gemini 4 Neon and Gemini 4 Carbon, its review by GPT 6.3 Astra, the source check, log clean-up and this page by Claude Opus 5.5, the review of the plan for these pages by GPT 6.3 Astra, and the review of this page by Gemini 4 Neon.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-core-admin__system-info-cache-and-notify-updates/README.md b/proofs/QubesOS__qubes-core-admin__system-info-cache-and-notify-updates/README.md
+new file mode 100644
+index 000000000..4fba0478c
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__system-info-cache-and-notify-updates/README.md
+@@ -0,0 +1,83 @@
++# qubesd keeps a named disposable's old default disposable template in its system-info cache, and a 4,500-digit update count raises an unhandled error
++
++Two small qubesd bugs on Qubes OS 4.4 (development):
++
++- Changing a halted named disposable's template also changes its default disposable template. The qrexec policy call `internal.GetSystemInfo` kept the old value until the qube started.
++- A `qubes.NotifyUpdates` call with a count of 4,500 digits makes qubesd log an unhandled `ValueError`. The call fails, and qubesd keeps running.
++
++The first run also claimed that the count check lets non-ASCII digits through. The second run refuted that. A UTF-8 U+0662 (Arabic-Indic digit two) got "Update count is not a digit".
++
++The tests showed no security impact. Only dom0, or a management qube allowed to change properties, changes the template. In the run, the cache caught up when the qube started, and a halted qube makes no calls. The default policy lets any qube call `qubes.NotifyUpdates` in dom0. The long count only fails that call and adds a traceback to dom0's journal.
++
++## Result
++
++| Check | First run | Second run |
++|---|---|---|
++| Halted named disposable's template changed: `default_dispvm` in the cache | old value, while the property had the new one | old value until the qube started, then the new one |
++| `qubes.NotifyUpdates` with 4,500 ASCII digits | unhandled `ValueError` | unhandled `ValueError` |
++| `qubes.NotifyUpdates` with a non-ASCII digit | claimed from the source, not sent | refused: "Update count is not a digit" |
++
++## The decisive lines
++
++From [the second run](logs/verification/f05.log), lines 11-32:
++
++```text
++BEFORE template change -> GetSystemInfo default_dispvm: ver-dvm1 power: Halted
++[...]
++$ qvm-prefs ver-named-disp template ver-dvm2  [rc=0]
++AFTER template change (halted) -> GetSystemInfo default_dispvm: ver-dvm1
++$ qvm-prefs ver-named-disp default_dispvm  [rc=0]
++  OUT: ver-dvm2
++$ qvm-start ver-named-disp  [rc=0]
++AFTER domain-start -> GetSystemInfo default_dispvm: ver-dvm2
++[...]
++  OUT: Dec 14 20:14:05 dom0 qubesd[18615]: ERROR app[18615]: failed call b'qubes.NotifyUpdates'+b'' (b'ver-named-disp' → b'dom0') with payload of 4500 bytes due to 'unhandled exception'
++  OUT: Dec 14 20:14:05 dom0 qubesd[18615]: ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 4500 digits; use sys.set_int_max_str_digits() to increase the limit
++[...]
++  OUT: Dec 14 20:14:07 dom0 qubesd[18615]: qubes.exc.ProtocolError: Update count is not a digit
++```
++
++The log shows only the `internal.GetSystemInfo` results, not the call. See the `BEFORE` and `AFTER` lines.
++
++## Cause
++
++This is a reading of the source on `main` [fb2b66d8][main]. The system-info cache refreshes on `domain-start` and `property-set:default_dispvm`, but not on a disposable's template change ([internal.py, lines 41-66][events]). A disposable's `default_dispvm` defaults to its active template ([dispvm.py, lines 319-327][default]), so a template change changes it without one of those events. The update notification checks the count with `isdigit()` and converts it with `int()`, with no length limit ([misc.py, lines 140-146][notify]). The byte payload's `isdigit()` accepts only ASCII digits, so it rejected U+0662. Python refuses to convert more than 4,300 digits by default.
++
++## What ran where
++
++Qubes OS 4.4.1 (development) ran in a KVM virtual machine with `qubes-core-dom0` 4.4.1-1.96, from the 14 December 2026 image. The installed files involved here match qubes-core-admin `main` at e4f81ba1, and they are unchanged on `main` at fb2b66d8. KSM was on in the host and off in dom0, and no result depends on timing or memory. The [lab record][lab] has the versions and hashes.
++
++## How to reproduce
++
++The second run's commands are in lines 8-27 of [its log](logs/verification/f05.log). They create two disposable templates and a named disposable, change its template while it is halted, and send the two counts from the named disposable. To see the cache, compare `qvm-prefs <named disposable> default_dispvm` with the default disposable template that qubesd's system-info call returns for that qube.
++
++## The first run
++
++[d5_admin_matrix.py.log](logs/first-run/d5_admin_matrix.py.log) has the stale cache entry in section 1 (lines 11-21) and the 4,500-digit count in section 3. Its section 1 also shows the cache right after a switch to the Whonix disposable template. That switch changes the qube's tags, and tag events are on the refresh list. [d5b_target_dom0.py.log](logs/first-run/d5b_target_dom0.py.log) has the checks of a qube with Admin API rights over one other qube, and the memory reports from a qube. The [audit notes][audit] list those passing checks.
++
++## Not covered
++
++- Whether a wrong `@dispvm` target can follow from the stale entry.
++- Qubes OS 4.3. The same count check and the same cache event list are on `release4.3`, but no 4.3 system was run.
++- Real hardware.
++- A fix.
++
++## Files
++
++- [logs/verification/f05.log](logs/verification/f05.log): the second run.
++- [logs/first-run/](logs/first-run/): the first run, with the Admin API checks.
++
++The logs use short names for the test qubes, features and files, and leave out private host names and paths. Nothing else in them was changed. The scripts that drove the runs are not included. The logs show the commands with their return codes and output, but the scripts did some steps directly, and those show only as a result line or not at all. This page says where that matters. Lines starting with `$` ran in dom0, and `IN <qube> $` lines ran inside that qube.
++
++[main]: https://github.com/QubesOS/qubes-core-admin/tree/fb2b66d8a11b8d11ded97decce978ce9b18c6f28
++[events]: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/api/internal.py#L41-L66
++[default]: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/vm/dispvm.py#L319-L327
++[notify]: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/api/misc.py#L140-L146
++[lab]: ../QubesOS__qubes-core-admin__r4.4-live-checks-2026-12-14/README.md
++[audit]: ../../docs/audits/exp-u36-2026-12-14.md
++
++Nothing on this page was checked by hand.
++
++Models used: the finding by Gemini 4 Carbon, the second run by Gemini 4 Neon and Gemini 4 Carbon, its review by GPT 6.3 Astra, the source check, log clean-up and this page by Claude Opus 5.5, the review of the plan for these pages by GPT 6.3 Astra, and the review of this page by Gemini 4 Neon.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-core-admin__vm-config-large-value-failed-start/README.md b/proofs/QubesOS__qubes-core-admin__vm-config-large-value-failed-start/README.md
+new file mode 100644
+index 000000000..baa0a107e
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__vm-config-large-value-failed-start/README.md
+@@ -0,0 +1,105 @@
++# A vm-config value of 3,072 bytes or more makes the qube fail to start and leaves a paused domain
++
++On Qubes OS 4.4 (development), qubesd accepts `vm-config.*` values that QubesDB can't store. On a halted qube, a 4,096-byte value was accepted. The next start failed with an unhandled QubesDB error. It left a paused Xen domain behind, which `qvm-ls` showed as Transient until `xl destroy` removed it. On a running qube, setting 3,072 bytes returned an error but left the feature set. A 3,071-byte value worked in both cases.
++
++Only dom0, or a management qube allowed to set that qube's features, can set `vm-config.*`. The qube itself can't: its own `qubes.FeaturesRequest` call doesn't change `vm-config.*` (section 4c of [v1_vm_config.py.log](logs/first-run/v1_vm_config.py.log)). The tests showed no security impact: the failure stays with the qube whose configuration was set, and nothing crosses to another qube.
++
++The error message for a config name that is too long also gives the wrong limit. It says "must not exceed 46 bytes", while the check allows 52 ([vm_config.py, lines 54-57][name]). Checking the config name only after the feature is stored is already in this tracker: [patch 1/7 of advisory 42][a42p].
++
++## Result
++
++| Qube | Value | Setting it | Starting the qube |
++|---|---|---|---|
++| running | 3,071 bytes | works, the qube reads it | (already running) |
++| running | 3,072 bytes | error, but the value stays set | not tried |
++| halted | 4,096 bytes | works | fails, leaves a paused domain shown as Transient |
++| fresh, halted | 3,071 bytes | works | works |
++| fresh, halted | none, with a 1-second qrexec timeout as a start failure | (no value) | fails, and the domain is removed |
++
++## The decisive lines
++
++From [the second run](logs/verification/f04.log), lines 22-42 and 69-78:
++
++```text
++>>> 3. Set 4096-byte vm-config.oversize on HALTED ver-f04 -> qvm-start crash + cancel_start orphan:
++[...]
++  OUT: halted_set_rc= 0 err=
++[...]
++$ qvm-start ver-f04  [rc=1]
++  ERR: Error: Starting qube failed: ver-f04: Got empty response from qubesd. See journalctl in dom0 for details.
++[...]
++  OUT: ver-f04  Transient  AppVM  purple  fedora-44-xfce   fedora-44-xfce  -
++[...]
++  OUT: ver-f04                                     30   400     1     --p---       0.0
++[...]
++  OUT: Dec 14 20:13:07 dom0 qubesd[18615]: qubesdb.Error: (0, 'Error')
++[...]
++  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:     cancelled_start = await self.cancel_start()
++[...]
++  OUT: Dec 14 20:13:07 dom0 qubesd[18615]:     await self.startup_task
++  OUT: Dec 14 20:13:07 dom0 qubesd[18615]: qubesdb.Error: (0, 'Error')
++```
++
++The running-qube case is in lines 9-16 of the same log. `qvm-features` returned 1 for the 3,072-byte value, and reading the feature back still gave 3,073 characters with the newline.
++
++The control on a fresh qube is in part A of [the follow-up log](logs/verification/followup.log), lines 7-45. An ordinary start failure, a 1-second qrexec timeout, ended with "Cancelling domain startup", "Complete kill" and no Xen domain. A 3,071-byte value then booted normally. Part B contains the second run's checks described in the [qubes.Log proof][log].
++
++In the second run, the failed qube's next start with a 1-second qrexec timeout also left a paused domain (lines 88-97). Cleanup ignored return codes, so that start can't establish the cause. The control used a fresh qube.
++
++## Cause
++
++The source on `main` [fb2b66d8][main] matches the tracebacks. When the qube starts, the extension writes each `vm-config.*` feature to QubesDB with no size check ([vm_config.py, lines 35-43][write]). The QubesDB daemon refuses a value of 3,072 bytes or more ([qubesdb.h, line 93][qdbmax] and [db-cmds.c, line 127][qdb] in qubes-core-qubesdb). The failed start then calls `kill()`, which waits for the startup task in `cancel_start()`. That wait raises the QubesDB error again. `cancel_start()` catches only `QubesVMError` and cancellation ([qubesvm.py, lines 1516-1529][cancel]). So `kill()` stops before it destroys the domain. `cancel_start()` came with commit [9bb1f6d8] ("Cancel startup on request for domain to stop"), which is on `main` only.
++
++## What ran where
++
++Qubes OS 4.4.1 (development) ran in a KVM virtual machine with `qubes-core-dom0` 4.4.1-1.96, from the 14 December 2026 image. The installed files involved here match qubes-core-admin `main` at e4f81ba1. On `main` at fb2b66d8 they are the same, except one renamed call in `qubesvm.py` (54618967) outside these lines. KSM was on in the host and off in dom0, and no result depends on timing or memory. The [lab record][lab] has the versions and hashes.
++
++## How to reproduce
++
++These dom0 commands are lines 6, 27, 31, 35 and 39 of [the second run](logs/verification/f04.log). Between the first two, the run started the qube, set other values and shut it down again.
++
++```sh
++qvm-create --class AppVM --template fedora-44-xfce --label purple --property netvm= --property memory=400 --property maxmem=500 --property vcpus=1 ver-f04
++python3 -c 'import subprocess; p=subprocess.run(["qvm-features", "ver-f04", "vm-config.oversize", "C"*4096], text=True, capture_output=True); print("halted_set_rc=", p.returncode, "err=", p.stderr.strip())'
++qvm-start ver-f04
++qvm-ls ver-f04
++xl list | grep ver-f04 || echo NO_XL_DOMAIN
++```
++
++The start fails. `qvm-ls` then shows Transient, and `xl list` shows a paused domain. The run cleaned up with `xl destroy ver-f04` and `qvm-features --unset ver-f04 vm-config.oversize` (lines 81-86).
++
++## The first run
++
++[v1_vm_config.py.log](logs/first-run/v1_vm_config.py.log) has the same size limits: 3,071 bytes worked and 3,072 failed on a running qube. It also has a 5,000-byte value on a halted qube that broke the start. [v1b_template_noninherit.log](logs/first-run/v1b_template_noninherit.log) shows that qube still Transient before the clean-up. The [audit notes][audit] list the passing `vm-config` checks in both logs.
++
++## Not covered
++
++- Qubes OS 4.3. The same extension code is on `release4.3`, but no 4.3 system was run.
++- Real hardware.
++- A fix.
++
++## Files
++
++- [logs/verification/f04.log](logs/verification/f04.log): the second run.
++- [logs/verification/followup.log](logs/verification/followup.log): the fresh-qube control (part A) and the qubes.Log checks (part B).
++- [logs/first-run/](logs/first-run/): the first run.
++
++The logs use short names for the test qubes, features and files, and leave out private host names and paths. Nothing else in them was changed. The scripts that drove the runs are not included. The logs show the commands with their return codes and output, but the scripts did some steps directly, and those show only as a result line or not at all. This page says where that matters. Lines starting with `$` ran in dom0, and `IN <qube> $` lines ran inside that qube.
++
++[main]: https://github.com/QubesOS/qubes-core-admin/tree/fb2b66d8a11b8d11ded97decce978ce9b18c6f28
++[write]: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/ext/vm_config.py#L35-L43
++[name]: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/ext/vm_config.py#L54-L57
++[cancel]: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/vm/qubesvm.py#L1516-L1529
++[qdbmax]: https://github.com/QubesOS/qubes-core-qubesdb/blob/ec6e82998c4a86d99ad7bd0ba1173a75c0029ba9/include/qubesdb.h#L93
++[qdb]: https://github.com/QubesOS/qubes-core-qubesdb/blob/ec6e82998c4a86d99ad7bd0ba1173a75c0029ba9/daemon/db-cmds.c#L127
++[9bb1f6d8]: https://github.com/QubesOS/qubes-core-admin/commit/9bb1f6d8
++[a42p]: ../../patches/verified/saturation/s5-admin-salt-ansible-aem/qubes-core-admin-s5b-main.patch
++[lab]: ../QubesOS__qubes-core-admin__r4.4-live-checks-2026-12-14/README.md
++[log]: ../QubesOS__qubes-core-agent-linux__qubes-log-service/README.md
++[audit]: ../../docs/audits/exp-u36-2026-12-14.md
++
++Nothing on this page was checked by hand.
++
++Models used: the finding by Gemini 4 Carbon, the second run by Gemini 4 Neon and Gemini 4 Carbon, its review by GPT 6.3 Astra, the source check, log clean-up and this page by Claude Opus 5.5, the review of the plan for these pages by GPT 6.3 Astra, and the review of this page by Gemini 4 Neon.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-core-agent-linux__qubes-log-service/README.md b/proofs/QubesOS__qubes-core-agent-linux__qubes-log-service/README.md
+new file mode 100644
+index 000000000..0729b84f9
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-agent-linux__qubes-log-service/README.md
+@@ -0,0 +1,132 @@
++# qubes.Log: lines of two senders can mix in the log file, and every line gets "OK" when the disk is full
++
++Qubes OS 4.4 adds `qubes.Log` for sending lines to a log qube. With the file back end, concurrent senders' lines can overlap. When the disk is full, the service still answers "OK" for every line while nothing reaches the file. Nothing uses it by default: no shipped policy allows it, and no sender or log-qube setup ships yet.
++
++The tests showed no security impact. Only qubes that an administrator allows by policy can send. In the second run, no line in the file started with a false sender name, and a full disk only loses lines inside the log qube.
++
++## Result
++
++| Behaviour | First run | Second run |
++|---|---|---|
++| File back end, two senders at once: a line inside another sender's line | 40 of the second sender's 150 lines, while the first sent 16,994 lines of about 4,000 bytes | 1 of the second sender's 400 lines, while the first sent 6,000; no line started with the wrong sender's name |
++| File back end, full disk: "OK" replies while the file stays empty | yes, and the journal had none of the lines either | yes |
++| Journal back end: lines of a second sender lost while another sender floods | 39 of 150 lost; journald reported "Suppressed 68169 messages from session-1.scope" | not reproduced: all 200 kept while another sender sent 40,000 |
++| Journal back end: a line with priority `<0>` shown on the log qube's terminals | yes, in a pseudo-terminal opened in the log qube | not checked on a terminal; the line was stored with priority 0, and journald's `ForwardToWall` default is on |
++
++Only the two file-back-end results were reproduced and count as findings. The journal observations come from the first run alone.
++
++## The decisive lines
++
++The second run's mixed line, from part B of [the follow-up log][followup] (lines 60-64):
++
++```text
++file:// concurrent: ver-a OKs=6001 err='' | ver-b OKs=401 err=''
++[...]
++  OUT: total=6400 verb_clean=399 verb_midline=1 col0_forged=0 unprefixed=1
++  OUT: SAMPLE verb_midline: 'ver-a <6> <6>AAAAAAAAAAAAAAAAAAAAAAAAAAA ... BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBver-b <6> <6>REAL_VERB_SEQ_0341\n'
++```
++
++The check joined the mixed line's start and end with ` ... `.
++
++The full disk, from [the second run](logs/verification/f06.log) (lines 61-71). Two lines were sent to a file on a full 1 MiB tmpfs, and the sender got three "OK" replies, one when the service started and one per line:
++
++```text
++  OUT: tmpfs            1048576 1048576         0 100% /tmp/fullfs
++$ qvm-features ver-logvm vm-config.log-backend 'file:///tmp/fullfs/drop.log'  [rc=0]
++[...]
++  OUT: OK
++  OUT: OK
++  OUT: OK
++$ qvm-run -p ver-logvm 'ls -la /tmp/fullfs/drop.log; journalctl -n 20 --no-pager | grep ENOSPC-CHECK || echo ZERO_JOURNAL_HITS'  [rc=0]
++  OUT: -rw-r--r--. 1 user user 0 Dec 14 20:16 /tmp/fullfs/drop.log
++```
++
++ In the first concurrent check, the second sender's script failed (lines 37-55). In the first journal check, the second sender sent no lines (line 89). The follow-up log repeats both. In the first run, the mixed lines are in section 2 of [l3c_log_rest.py.log](logs/first-run/l3c_log_rest.py.log), and the full disk in section 3. The journal losses are in section A of [l2_log_flood.py.log](logs/first-run/l2_log_flood.py.log), and the terminal message in [l1_log_identity.py.log](logs/first-run/l1_log_identity.py.log) (line 35).
++
++## Cause
++
++This is a reading of the source on `main` [573c5c05][main]. The file back end opens the file for appending and turns off stdio buffering ([vm-log.c, lines 117-136][open]). The log qube lacked `strace`, so the writes weren't traced and the split remains unexplained. The service writes each line with `fprintf` and doesn't check the result ([lines 164-170][write]). It then answers "OK" after every line ([lines 289-293][ok]).
++
++## Checks that passed
++
++| Check | Result | Record |
++|---|---|---|
++| Default policy | no policy allows `qubes.Log`: refused for every pair tried in the first run, and refused in the second | first run [l0_probe.py.log][l0]; second run [f06.log][f06], lines 13-23 |
++| Sender name | taken from qrexec, not from the line: a line that starts with another qube's name was stored under the real sender | [l1_log_identity.py.log][l1], line 55; journald fields in [l3_log_edge.py.log][l3], line 11 |
++| A qube without an allow rule | refused | [l1_log_identity.py.log][l1], line 37 |
++| Log qube halted, policy with autostart | the log qube started and stored the line | [l3b_log_enospc.py.log][l3b], section 1 |
++| Log qube halted, `autostart=no` | refused, and the log qube stayed halted | [l3c_log_rest.py.log][l3c], section 5 |
++| Log qube killed mid-stream | the sender's call ended with "vchan connection closed early", exit code 255 | [l3c_log_rest.py.log][l3c], section 4 |
++| Input handling in a sanitizer build | 3,986 runs and 33,631 output lines with no ASan or UBSan report. Unset and 9 invalid sender names were refused, a line with every byte value gave only printable output, and lines over 4,096 bytes were cut and marked with `...` | [harness-output.txt][harness] |
++
++The sanitizer build compiled `qubes-rpc/vm-log.c` from `main` at 573c5c05, byte for byte, with QubesDB and syslog replaced by stubs, on an Ubuntu analysis host. Only the output is included, not the harness.
++
++## Other observations
++
++- A relative path such as `file://relative.log` writes to the log qube's home directory, in both runs. The path comes from dom0, through the `vm-config.log-backend` feature.
++- In the first run, one sender filled 603 MB of the file in 25 seconds (section B of [l2_log_flood.py.log](logs/first-run/l2_log_flood.py.log)). The service has no size limit or rotation. Neither run counts this as a bug in itself.
++
++## What ran where
++
++Qubes OS 4.4.1 (development) ran in a KVM virtual machine, installed from the 14 December 2026 development image. The log qube and the senders were Fedora 44 qubes with `qubes-core-agent` 4.4.2-1.42 and `qubes-utils-libs` 4.4.0-1.20. The service binary has the same sha256 in both runs, `34af42e69741c614ae7cd2034fb42b96fa794e09a7822f7cecadc7a1fd6ea26b`. The second run's logs omit the dom0 policies allowing `qubes.Log` for the test qubes. The follow-up log shows one removed (line 72). The first run prints its policies. KSM was on in the host and off in dom0. The flooding rows depend on load and timing, and neither run measured a rate. The [lab record][lab] has the dom0 versions.
++
++## How to reproduce
++
++In dom0, allow the service for two test sender qubes and a test log qube in a policy file, for example `/etc/qubes/policy.d/30-test-log.policy`:
++
++```text
++qubes.Log * sender-a logvm allow
++qubes.Log * sender-b logvm allow
++qubes.Log * @anyvm @anyvm deny
++```
++
++For the mixed lines, select the file back end with `qvm-features logvm vm-config.log-backend file:///home/user/test.log`. Then pipe lines into `qrexec-client-vm logvm qubes.Log` from both senders at the same time, and look for a line in `/home/user/test.log` that holds both senders' text. These steps follow both runs but weren't run as written, because the runs' scripts sent the lines.
++
++For the full disk, these are the second run's dom0 commands, lines 62-70 of [its log][f06]. Its log qube was `ver-logvm`, and `ver-s2` was an allowed sender.
++
++```sh
++qvm-run -u root -p ver-logvm 'mkdir -p /tmp/fullfs && mount -t tmpfs -o size=1m tmpfs /tmp/fullfs && chmod 777 /tmp/fullfs && dd if=/dev/zero of=/tmp/fullfs/fill bs=4096 2>/dev/null || true; df -B1 /tmp/fullfs'
++qvm-features ver-logvm vm-config.log-backend 'file:///tmp/fullfs/drop.log'
++qvm-run -p ver-s2 'printf "<6>ENOSPC-CHECK-1\n<6>ENOSPC-CHECK-2\n" | qrexec-client-vm ver-logvm qubes.Log'
++qvm-run -p ver-logvm 'ls -la /tmp/fullfs/drop.log; journalctl -n 20 --no-pager | grep ENOSPC-CHECK || echo ZERO_JOURNAL_HITS'
++```
++
++Remove the policy file afterwards.
++
++## Not covered
++
++- A rate for the mixed lines: the two runs used different loads.
++- The journal losses under the second run's own load, and the terminal message in the second run.
++- A sender daemon or a log-qube setup.
++- Real hardware.
++- A fix.
++
++## Files
++
++- [logs/verification/f06.log](logs/verification/f06.log): the second run. The follow-up checks are in part B of [followup.log][followup], in the vm-config proof folder.
++- [logs/first-run/](logs/first-run/): the first run. `l3_log_edge.py.log` and `l3b_log_enospc.py.log` also hold the first run's case of [the stale "Running" state][stale].
++- [logs/sanitizer/harness-output.txt](logs/sanitizer/harness-output.txt): the sanitizer run.
++- [logs/first-run/src-grep-qubes-log.txt](logs/first-run/src-grep-qubes-log.txt): a search of 204 QubesOS repositories for code that uses the service.
++
++The logs use short names for the test qubes, features and files, and leave out private host names and paths. Nothing else in them was changed. The scripts that drove the runs are not included. The logs show the commands with their return codes and output, but the scripts did some steps directly, and those show only as a result line or not at all. This page says where that matters. Lines starting with `$` ran in dom0, and `IN <qube> $` lines ran inside that qube.
++
++[l0]: logs/first-run/l0_probe.py.log
++[l1]: logs/first-run/l1_log_identity.py.log
++[l3]: logs/first-run/l3_log_edge.py.log
++[l3b]: logs/first-run/l3b_log_enospc.py.log
++[l3c]: logs/first-run/l3c_log_rest.py.log
++[f06]: logs/verification/f06.log
++[harness]: logs/sanitizer/harness-output.txt
++[main]: https://github.com/QubesOS/qubes-core-agent-linux/tree/573c5c057134b6966c2d507e671d7f55dfbd5e1b
++[open]: https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/qubes-rpc/vm-log.c#L117-L136
++[write]: https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/qubes-rpc/vm-log.c#L164-L170
++[ok]: https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/qubes-rpc/vm-log.c#L289-L293
++[followup]: ../QubesOS__qubes-core-admin__vm-config-large-value-failed-start/logs/verification/followup.log
++[stale]: ../QubesOS__qubes-core-admin__shutdown-timeout-stale-running-state/README.md
++[lab]: ../QubesOS__qubes-core-admin__r4.4-live-checks-2026-12-14/README.md
++
++Nothing on this page was checked by hand.
++
++Models used: the service, identity, journal and flood tests and the first sanitizer build by Claude Fable 5.2, the sanitizer fix, its 3,986 runs and the journald fields by Gemini 4 Neon, the mixed-line, full-disk and log-qube-down tests by Gemini 4 Carbon, the second run by Gemini 4 Neon and Gemini 4 Carbon, its review by GPT 6.3 Astra, the source check, log clean-up and this page by Claude Opus 5.5, the review of the plan for these pages by GPT 6.3 Astra, and the review of this page by Gemini 4 Neon.
++
++Written with AI assistance.

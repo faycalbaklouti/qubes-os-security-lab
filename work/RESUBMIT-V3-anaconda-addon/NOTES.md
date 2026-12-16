@@ -65,3 +65,11 @@ The hook fired on files this lane copied for reading or as review context: the 1
 - Round 2 (03:16-03:18 UTC): clean, 7 cuts, reader restated the lead. Final `PR-30/body.md` = cut text plus two restored security-grounds wordings and two skimmed sentences deleted (round-2 RESPONSES.md). style-check --kind pr-body: 0 failures, 1 warning (W12, answered in RESPONSES.md).
 - Live check before queueing (03:23:48 UTC): `main` d19b7de, refs/pull/30/head 10761f1d; snapshot taken 03:03:15Z shows the PR still updated 2026-12-14T04:37:21Z.
 - Transcript model mix of this lane (out.jsonl): 91 assistant messages at 03:2x UTC and 100 when SUMMARY.md was written, all anthropic/claude-opus-5-5. The 14 Dec Fable 5.2 step is taken from the RESUBMIT-CODE-anaconda-addon lane's NOTES.md and DECISION.md; that lane's transcript is on aws4, which didn't answer ssh at 03:2x UTC.
+
+## Oneline revision (fepitre review 4946199391, 16 Dec)
+
+skills loaded: qubes-code-quality qubes-description-quality clear-human-communication qubes-submission-council 2026-12-16T13:07:14Z
+guide read: qubes-anaconda-addon 2026-12-16T13:07:14Z
+Writer model: Claude Opus 5.5 (this session, anthropic/claude-opus-5-5).
+
+Oneline revision done 16 Dec: amend 675ffc75 / tree 543bd612; AST equal; shape ship (GPT 6.3 Astra); reply round clean; items RESUBMIT-V3-anaconda-addon-PR-30-oneline(-reply) queued. Duplication: `self.qubes_data.allow_usb_keyboard =` 0 on base, 1 on head. shortstat 3 -> 1 insertions.

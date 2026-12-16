@@ -1,0 +1,1 @@
+stdint: I have no experience with that package, and since it is really only 3 functions here, IMHO it is fine to have without the additional dependency.

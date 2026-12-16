@@ -1,0 +1,4 @@
+REPLACE "Only an unknown TX response status still ends `listen`:" WITH "Only an unknown TX response status still does:" because the preceding sentence already names the effect on `listen`.
+REPLACE "when the grant copy fails, the backend replies ERROR for that fragment, then fails." WITH "on a grant copy failure, the backend replies ERROR for that fragment, then fails." because the shorter opening preserves the order of events.
+REPLACE "`check_reply` explicitly matches DROPPED, NULL and ERROR and calls failwith" WITH "`check_reply` matches DROPPED, NULL and ERROR and calls failwith" because naming the three matches makes “explicitly” redundant.
+REPLACE "We can run these reproducers against your PR as we did for mirage/shared-memory-ring#47. Log of today's run against it:" WITH "We can run these reproducers against your PR too. Today's run against mirage/shared-memory-ring#47:" because the proof link already documents the earlier run.

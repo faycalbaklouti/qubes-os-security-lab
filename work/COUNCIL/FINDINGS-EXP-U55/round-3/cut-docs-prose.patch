@@ -1,0 +1,502 @@
+diff --git a/advisories/02-outside-threat-model-worth-fixing/85-MEDIUM-xen-msix-descriptor-race-crashes-host.md b/advisories/02-outside-threat-model-worth-fixing/85-MEDIUM-xen-msix-descriptor-race-crashes-host.md
+new file mode 100644
+index 000000000..3b5eeeb5f
+--- /dev/null
++++ b/advisories/02-outside-threat-model-worth-fixing/85-MEDIUM-xen-msix-descriptor-race-crashes-host.md
+@@ -0,0 +1,98 @@
++# Xen: a compromised sys-net or sys-usb can crash the whole machine through an MSI-X table race
++
++Security grounds: an attacker with root in an HVM qube that holds a PCI device with MSI-X can crash Xen, and with it every qube on the machine. The race uses two vCPUs, the default for both `sys-net` and `sys-usb`. One vCPU reads the MSI-X table of the device while another turns MSI-X off and on. Xen walks the list of MSI descriptors of the device without a lock while the device model tears the vectors down, and it follows a node that was already unlinked. Both default qubes crashed the host on the shipped Qubes OS 4.3.2 hypervisor.
++
++Qubes OS excludes denial of service from its threat model, so this gets no Qubes OS issue. Xen treats a guest crashing the host as a security issue. Only the crash was shown, not a read or write of freed memory.
++
++No Xen release has a fix, and no workaround was tested ([Workaround](#workaround)). Test builds with a [prototype fix](#fix-state) didn't crash.
++
++| | |
++|---|---|
++| **Classification** | Folder `02`, MEDIUM. Xen: `sec:mid`, an unprivileged guest crashes the host. Qubes OS: `bug:mid`, a denial of service, which is below the QSB bar. |
++| **Affected version** | Qubes OS 4.3.2 with `xen-hypervisor-4.19.6-7.fc41`, tested. Xen 4.22.0 and upstream `staging` at `e1b61f9f54f7` (14 December 2026) have the same code, by source reading. |
++| **How it was proven** | Live on a Qubes OS 4.3.2 test system nested under KVM with emulated VT-d: the shipped hypervisor crashed from both default qubes. Xen built from source crashed the same way in debug and release builds. Bare metal wasn't tested. |
++| **Verified fix** | None released. In test builds, a change that frees descriptors only after an RCU grace period ran without a crash. |
++| **Upstream** | Xen bug report written without a patch, not yet sent. |
++
++See the [proof][proof], the [runs on Xen built from source][src] and the [audit notes][notes].
++
++## Impact
++
++The general protection fault costs all qubes their unsaved work.
++
++Qubes OS assumes the default `sys-net` and `sys-usb` can be compromised because they handle untrusted network traffic and USB devices. The reproducer needs no stub domain compromise and no raw hypercalls. It unbinds the driver of the device in the qube, turns MSI-X Enable on and off from one thread and reads the table from another.
++
++| Run | Qube (defaults) | Device, vectors | Harness time (`wall_sec`) |
++|---|---|---|---|
++| 1 | `sys-usb`, HVM, 2 vCPUs | NEC xHCI, 16 | 143 s |
++| 2 | `sys-net`, HVM, 2 vCPUs | Intel 82574L, 5 | 15 s |
++
++Both runs show the same Xen fault (run 1 below):
++
++```text
++(XEN) RIP:    e008:[<ffff82d0402c87ad>] vmsi.c#msixtbl_addr_to_desc+0x4d/0x70
++(XEN) RFLAGS: 0000000000010286   CONTEXT: hypervisor (d1v1)
++(XEN) rdx: 0100100100100100   rsi: 000000000000000f   rdi: ffff83047c93ada0
++(XEN)    [<ffff82d0402c9180>] S vmsi.c#msixtbl_range+0x100/0x1c0
++(XEN) Panic on CPU 5:
++(XEN) GENERAL PROTECTION FAULT
++```
++
++`rdx` holds the poison value that `list_del()` writes into a node it unlinks, and the context is vCPU 1 of the qube. The outer KVM host emulated both devices with KSM on. The times show only that the race was easy to hit there.
++
++## Am I affected?
++
++In dom0:
++
++```sh
++rpm -q xen-hypervisor
++qvm-pci
++qvm-prefs sys-net virt_mode
++qvm-prefs sys-net vcpus
++```
++
++On Qubes OS 4.3.2, `xen-hypervisor-4.19.6-7.fc41.x86_64` is affected. `qvm-pci` lists devices and their qubes. Repeat the two `qvm-prefs` commands for each such qube: `hvm` and two or more vCPUs mean that the qube can run the race. To see whether a device has MSI-X, run the command below with its address from that list. For example, `dom0:00_14.0` in the list is `00:14.0` here:
++
++```sh
++sudo lspci -vv -s 00:14.0 | grep MSI-X
++```
++
++`MSI-X: Enable` indicates MSI-X support.
++
++## Workaround
++
++No workaround was tested. A qube with one vCPU probably can't race itself, because its only vCPU waits while the device model handles the write that turns MSI-X off. That would also make the qube slower.
++
++## Verify the fix
++
++When a fixed Xen package is released, `rpm -q xen-hypervisor` in dom0 shows whether it is installed. The reproducer in the [proof folder][proof] crashes an affected host, so run it only on a test system.
++
++## Fix state
++
++ The test build in the [proof folder][proof] unlinks descriptors with `list_del_rcu()`, frees them after an RCU grace period and walks the list with `list_for_each_entry_rcu()`. With it, a 1,200-second run didn't crash. The prototype fix of the [source builds][src] also makes `msixtbl_write()` check that the IRQ still belongs to the descriptor, and two 180-second runs with it didn't crash.
++
++[Advisory 45][a45] listed this race on 5 December 2026 as item `0013`, from source review.
++
++## Technical details
++
++| What happens | Code, the same in Xen 4.19.6, 4.22.0 and `staging` |
++|---|---|
++| `msi_free_irq()` unlinks the descriptor with `list_del()` and frees it with `xfree()` | `xen/arch/x86/msi.c`, lines 564-565 |
++| `msixtbl_addr_to_desc()` walks the descriptor list of the device without a lock that the free path also takes | `xen/arch/x86/hvm/vmsi.c`, line 216 |
++| The only lock of the MSI-X table handlers, `msixtbl_rcu_lock`, protects the list of table entries, not the descriptor list | `xen/arch/x86/hvm/vmsi.c` |
++| When the guest turns MSI-X off, QEMU 9.0.2 in the stub domain unbinds and unmaps the vectors one at a time. Xen keeps the table entry until the last vector is unbound, so the table handlers still run while descriptors are freed | `xen_pt_msix_disable()` in the stub domain QEMU, `msixtbl_pt_unregister()` in `xen/arch/x86/hvm/vmsi.c` |
++
++## What was not tested
++
++- Real hardware. Both devices were emulated, behind emulated VT-d.
++- Any effect beyond the crash, such as a read or write of freed or reused memory.
++- A qube with a single vCPU.
++
++[proof]: ../../proofs/xenproject__xen__msix-desc-free-race/README.md
++[src]: ../../proofs/xenproject__xen__msix-desc-free-race/source-build-runs/README.md
++[notes]: ../../docs/audits/exp-u55-2026-12-15.md
++[a45]: 45-MEDIUM-xen-r43-hvm-vioapic-mmio-straddle-crash-and-hypervisor-hardening.md
++
++Models used: first found in an earlier audit (Gemini 4 Neon, Gemini 4 Carbon, Kimi K3.1, Claude Opus 5.5 and Claude Fable 5.2), runs on Xen built from source by Gemini 4 Neon, runs on the shipped hypervisor and the reproducer by Claude Opus 5.5, later runs and test builds in the proof folder by Claude Opus 5.5 and Claude Fable 5.2, text by Claude Opus 5.5, review of this text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/advisories/02-outside-threat-model-worth-fixing/86-LOW-xen-msix-stale-entry-after-forced-pci-detach.md b/advisories/02-outside-threat-model-worth-fixing/86-LOW-xen-msix-stale-entry-after-forced-pci-detach.md
+new file mode 100644
+index 000000000..1505515e5
+--- /dev/null
++++ b/advisories/02-outside-threat-model-worth-fixing/86-LOW-xen-msix-stale-entry-after-forced-pci-detach.md
+@@ -0,0 +1,75 @@
++# Xen: after a forced PCI detach, the old guest can still mask the device's interrupts
++
++Security grounds: an attacker with root in an HVM guest that owns an MSI-X device can keep control of the interrupt masks of that device after it moves to another domain. An administrator must run `xl pci-detach -f` on the running guest while it still has a vector bound. They must then reassign the device while the guest keeps running. The old guest can then read one mask bit per vector of the new owner and mask or unmask those vectors in hardware. On the shipped Qubes OS 4.3.2 hypervisor, the old guest (the default `sys-usb`) masked an interrupt of the dom0 USB controller, and dom0 missed a USB device until the guest unmasked it.
++
++Qubes OS 4.3.2 doesn't reach this with its own tools. [`qvm-pci detach` leaves the device of a running HVM qube in place][livedetach], and a qube that shuts down leaves no stale entry. Qubes OS needs no action. The Xen Project counts a guest that acts on another domain as a security issue, so the bug goes to Xen.
++
++| | |
++|---|---|
++| **Classification** | Folder `02`, LOW. Xen: `sec:low`, a guest acts on the interrupts of another domain after a forced detach by an administrator. Qubes OS: not reachable with the Qubes OS tools. |
++| **Affected version** | Qubes OS 4.3.2 with `xen-hypervisor-4.19.6-7.fc41`, tested with `xl` by hand. Xen 4.22.0 and upstream `staging` at `e1b61f9f54f7` (14 December 2026) have the same code, by source reading. |
++| **How it was proven** | Live on a Qubes OS 4.3.2 test system nested under KVM with emulated VT-d, with `sys-usb` as the old owner and dom0 as the new one, plus a negative control. Source builds reproduced it with two HVM guests. |
++| **Verified fix** | None released. A prototype fix stopped the effect in a debug and a release build. |
++| **Upstream** | Xen bug report written without a patch, not yet sent. |
++
++See the [proof][proof], the [runs on Xen built from source][src] and the [audit notes][notes].
++
++## Impact
++
++dom0 detected the USB tablet only after the old guest unmasked the interrupt. Nothing beyond the mask bits was shown.
++
++| Run | Old owner at the forced detach | The old guest reads | After its mask write | dom0 sees the tablet |
++|---|---|---|---|---|
++| Stale entry | one vector bound | `entry0=0x0 entry1=0x1 entry2=0x1`, the dom0 state | dom0 IRQ 40 at `mask=1/ G/1` | only after the unmask |
++| Negative control | MSI-X turned off by the guest | `entry0=0x1 entry1=0x1 entry2=0x1`, its own values | dom0 vector unchanged at `mask=1/  /0` | at once |
++
++## Am I affected?
++
++You are affected only if you run `xl pci-detach -f` yourself on a running HVM domain whose device still has MSI-X vectors bound. The domain must keep running during reassignment to dom0 or another domain. The Qubes OS tools never do this.
++
++To see whether a device still carries vectors of an old owner, run this in dom0 after the detach and before you give the device away, with the address of your device:
++
++```sh
++sudo xl debug-key Q
++sudo xl dmesg | grep '0000:00:11.0'
++```
++
++A line like `0000:00:11.0 - DomIO:8005 - node -1  - MSIs < 39 >` means that vectors of the old owner are still on the device. Without an `MSIs` list, as in `0000:00:11.0 - DomIO:8005 - node -1`, none are left.
++
++## Workaround
++
++Don't force a detach from a running HVM domain. Shut down the domain before reassigning the device. Source review shows that Xen removes all the domain's MSI-X table entries on shutdown.
++
++## Verify
++
++After a shutdown, the `xl debug-key Q` check above should show the device without an `MSIs` list. This wasn't tested live.
++
++## Fix state
++
++No Xen release has a fix. The prototype fix of the [source builds][src] drops the table entries of the old owner when a device is deassigned, and makes the table lookup check that the device still belongs to the domain. It leaves the vectors of the old owner on the device. With this fix, the second guest was unaffected in both debug and release builds.
++
++If Qubes OS later adds a live detach for HVM qubes, that detach must not be forced while the device model still has vectors bound.
++
++## Technical details
++
++| What happens | Code, the same in Xen 4.19.6, 4.22.0 and `staging` |
++|---|---|
++| `deassign_device()` moves the device to the quarantine domain or to dom0. It leaves the MSI-X table entry of the old owner, and the MSI descriptors and pirqs of the old owner stay on the device | `xen/drivers/passthrough/pci.c`, lines 894-959 on `staging` |
++| `msixtbl_find_entry()` matches only the guest address, and doesn't check that the device still belongs to the domain | `xen/arch/x86/hvm/vmsi.c`, lines 187-199 |
++| With `-f`, libxl deassigns the device after the unplug timeout, even when the device model didn't unbind its vectors. On Qubes OS HVM qubes it does so at once, because libxl finds no PCI backend for them | `tools/libs/light/libxl_pci.c` |
++| When a domain is destroyed, `msixtbl_pt_cleanup()` removes every table entry of the domain | called from `hvm_domain_destroy()` in `xen/arch/x86/hvm/hvm.c` |
++
++## What was not tested
++
++- Hot removal of the device. `pci_remove_device()` frees the device structure while the stale entry still points at it, which the source suggests is a use-after-free.
++- Whether the leftover descriptor can redirect interrupts of the new owner.
++- Real hardware. The device was emulated, behind emulated VT-d.
++
++[proof]: ../../proofs/xenproject__xen__msix-stale-entry-after-forced-detach/README.md
++[src]: ../../proofs/xenproject__xen__msix-stale-entry-after-forced-detach/source-build-runs/README.md
++[notes]: ../../docs/audits/exp-u55-2026-12-15.md
++[livedetach]: ../../proofs/QubesOS__qubes-core-admin__pci-live-detach/README.md
++
++Models used: first found in an earlier audit (Gemini 4 Neon, Gemini 4 Carbon, Kimi K3.1, Claude Opus 5.5 and Claude Fable 5.2), runs on Xen built from source by Gemini 4 Neon, runs on the shipped hypervisor and the helper by Claude Opus 5.5, text by Claude Opus 5.5, review of this text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/docs/audits/exp-u55-2026-12-15.md b/docs/audits/exp-u55-2026-12-15.md
+new file mode 100644
+index 000000000..e3a99267b
+--- /dev/null
++++ b/docs/audits/exp-u55-2026-12-15.md
+@@ -0,0 +1,85 @@
++# Xen MSI-X audit: descriptor race and stale table entry, 15 December 2026
++
++Both Xen bugs reproduced on the shipped Qubes OS 4.3.2 hypervisor. A compromised `sys-net` or `sys-usb` can crash the whole machine through a race in the MSI-X table emulation ([advisory 85][adv85]). After a forced PCI detach, the old guest keeps control of the interrupt masks of the device ([advisory 86][adv86]). Xen classifies both as security issues. Both Xen reports are written without patches and remain unsent. Under the Qubes OS threat model the first is a denial of service, and the Qubes OS tools can't reach the second, so neither gets a Qubes OS issue.
++
++An earlier audit downgraded both bugs after observing no live effect.
++
++## Results
++
++| Result | Verdict | Kind | Where it went |
++|---|---|---|---|
++| [A guest can crash Xen through the MSI-X table race][adv85] | confirmed on the shipped hypervisor from the default `sys-usb` and `sys-net`, and on source builds | Xen `sec:mid`; Qubes OS `bug:mid`, denial of service only | [advisory 85][adv85] and its [proof][p08]; bug report for Xen written, not sent |
++| [The old guest keeps MSI-X masking after a forced detach][adv86] | confirmed on the shipped hypervisor with dom0 as the new owner; the first pass missed a precondition | Xen `sec:low`; Qubes OS: not reachable with the Qubes OS tools | [advisory 86][adv86] and its [proof][p09]; bug report for Xen written, not sent |
++| The same with a second HVM guest as the new owner | shown only on source builds, in the first pass | part of the row above | [source-build runs][p09s] |
++| A read of freed memory after the race (first pass: "potential use-after-free") | not shown; only the crash on the list poison value was observed | not judged | this page |
++| Qubes OS classification of the stale entry (first pass: `sec:low`) | downgraded: the Qubes OS tools can't reach it | n/a | this page |
++| Hot removal of a device while a stale entry points at it | not tested; a use-after-free by source reading | not judged | this page |
++| The leftover descriptor redirecting interrupts of the new owner | not tested | not judged | this page |
++| A stale entry reaching device registers that share the page of the MSI-X table | not tested; needs a device that dom0 set up with `PHYSDEVOP_prepare_msix` | not judged | this page |
++| Other users of the descriptor list, error paths, domain teardown and the MSI-X patches of the stub domain QEMU | clean | n/a | [this page](#checked-and-found-clean) |
++
++## What was audited
++
++| Tree | Source |
++|---|---|
++| Qubes OS 4.3.2 hypervisor | `xen-hypervisor-4.19.6-7.fc41`, from `QubesOS/qubes-vmm-xen` `release4.3` at `9a0e6ec`: Xen 4.19.6 with 80 Qubes OS patches |
++| Qubes OS 4.3.2 stub domain | QEMU 9.0.2 in `xen-hvm-stubdom-linux-4.3.4-1.fc41`, from `QubesOS/qubes-vmm-xen-stubdom-linux` `release4.3` at `45b6b86` |
++| Xen 4.22.0 | `RELEASE-4.22.0` at `d45d5687f144` |
++| Upstream Xen | `staging` at `e1b61f9f54f7`, 14 December 2026 |
++
++- MSI and MSI-X handling in `xen/arch/x86/msi.c`
++- the MSI-X table emulation in `xen/arch/x86/hvm/vmsi.c`
++- PCI passthrough in `xen/drivers/passthrough/pci.c`
++- the MSI-X path of the stub domain QEMU
++
++## How
++
++| Method | Kind of evidence |
++|---|---|
++| Source reading of the four trees | source |
++| First pass: Xen 4.19.6 with the Qubes OS patches, built from source as stock, prototype-fixed and reverted builds, in debug and release. It ran in an Ubuntu 24.04 dom0 with the `xl` toolstack of Xen, QEMU in dom0 and small test guests, nested under KVM with emulated VT-d | live, on source builds |
++| Verification: the shipped hypervisor in a Qubes OS 4.3.2 test system nested under KVM with emulated VT-d. The default `sys-usb` and `sys-net` ran the reproducers of this pass, with their stub domains | live, on the shipped binary |
++| A read-only look at two bare-metal Qubes OS hosts | no runs |
++
++Both outer KVM hosts had KSM on. Timings show only that the race was easy to hit there.
++
++The first pass also had assisted runs, with a test-only change to Xen that adds delays to widen the window, and a trace run of one MSI-X disable. They aren't published because the unassisted runs show the same crash.
++
++Verification corrected the first pass:
++
++- The first pass mislabeled source builds as shipped.
++- Only a crash was shown, not the suspected use-after-free.
++
++- The first pass gave a forced detach as the precondition. The negative control showed that a vector must also still be bound when the device is deassigned.
++
++
++## Checked and found clean
++
++The first pass reviewed Xen 4.19.6. Verification rechecked only domain teardown and found the reference count fix below.
++
++- All other descriptor list walks hold `pcidevs_lock()`: MSI lookup, device removal cleanup, MSI state restore and the debug dump.
++- The error paths of `msix_capability_init()` free an entry before it is on the descriptor list, so these frees can't race the table handlers.
++- The unmapping in `msi_free_irq()` doesn't race the table handlers. The read handler never uses the mapping, and the write handler uses it only after it checks the descriptor under the lock of the IRQ descriptor.
++- `msix_write_completion()` uses the pointer it looks up only inside the RCU read section. It still inherits the race of advisory 85.
++- Domain teardown removes every MSI-X table entry of the domain (`msixtbl_pt_cleanup()` from `hvm_domain_destroy()`), so a qube that shuts down leaves no stale entry.
++- The stub domain QEMU patches 0006 and 0007 add no MSI-X lifetime flaw. Xen 4.19.6 advertises `XENFEAT_dm_msix_all_writes`, so 0007 leaves MSI-X enabled for HVM qubes, and 0006 keeps the order of the disable path.
++- The prototype stale-entry fix calls a per-device table cleanup from `deassign_device()`. That follows the existing lock order of `pcidevs_lock()` before `d->event_lock`, and the debug build raised no lock-order assertion.
++- Xen 4.19.6 already has the fixed reference count check in `msixtbl_pt_unregister()` (stable backport `3d932ff970`), so a table entry stays until its last vector is unbound.
++
++## Earlier work and duplicates
++
++[Advisory 45][adv45] listed the race as item `0013` from source review on 5 December 2026. The [race proof][p08] includes this audit's runs, later runs on the shipped build and tests of the fix. See the [first-pass source builds][p08s].
++
++Neither bug appears in an earlier Xen report or published XSA: the newest checked was XSA-552, on 16 December 2026, and XSA-549 is a different IO-APIC MMIO bug.
++
++[adv85]: ../../advisories/02-outside-threat-model-worth-fixing/85-MEDIUM-xen-msix-descriptor-race-crashes-host.md
++[adv86]: ../../advisories/02-outside-threat-model-worth-fixing/86-LOW-xen-msix-stale-entry-after-forced-pci-detach.md
++[adv45]: ../../advisories/02-outside-threat-model-worth-fixing/45-MEDIUM-xen-r43-hvm-vioapic-mmio-straddle-crash-and-hypervisor-hardening.md
++[p08]: ../../proofs/xenproject__xen__msix-desc-free-race/README.md
++[p08s]: ../../proofs/xenproject__xen__msix-desc-free-race/source-build-runs/README.md
++[p09]: ../../proofs/xenproject__xen__msix-stale-entry-after-forced-detach/README.md
++[p09s]: ../../proofs/xenproject__xen__msix-stale-entry-after-forced-detach/source-build-runs/README.md
++
++Models used: source reading, lab runs, scripts and test guests of the first pass by Gemini 4 Neon, source reading, runs on the shipped hypervisor and reproducers of the verification by Claude Opus 5.5, text by Claude Opus 5.5, review of this text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/xenproject__xen__msix-desc-free-race/source-build-runs/README.md b/proofs/xenproject__xen__msix-desc-free-race/source-build-runs/README.md
+new file mode 100644
+index 000000000..5518869c9
+--- /dev/null
++++ b/proofs/xenproject__xen__msix-desc-free-race/source-build-runs/README.md
+@@ -0,0 +1,71 @@
++# MSI-X descriptor race: runs on Xen built from source
++
++A small test guest crashed both debug and release builds of Xen 4.19.6 with both test devices. The same runs didn't crash with a prototype fix. The [main proof](../README.md) shows the shipped binary crashing.
++
++## Results
++
++| Build | Device, test mode | Result | Harness time (`wall_sec`) | Log |
++|---|---|---|---|---|
++| `stock-rel` | xHCI `00:05.0`, reads | crash | 30 s | `logs/step3-unassist-stock-rel-0000_00_05_0-r.log` |
++| `stock-rel` | e1000e `00:04.0`, reads and writes | crash | 110 s | `logs/step3-unassist-stock-rel-0000_00_04_0-m.log` |
++| `stock-dbg` | xHCI, reads | crash | 75 s | `logs/step3-unassist-stock-dbg-0000_00_05_0-r.log` |
++| `stock-dbg` | e1000e, reads and writes | crash | 180 s | `logs/step3-unassist-stock-dbg-0000_00_04_0-m.log` |
++| `h3fixed-rel` | xHCI, reads | no crash within the 180-second budget, 504,150 reads | 194 s | `logs/step3-unassist-h3fixed-rel-0000_00_05_0-r.log` |
++| `h3fixed-rel` | e1000e, reads and writes | no crash within the 180-second budget, 462,561 reads and 43,565 writes | 194 s | `logs/step3-unassist-h3fixed-rel-0000_00_04_0-m.log` |
++
++All crashes show the same fault in the descriptor walk during the MSI-X table range check. Each `-serial.log` contains the full Xen console. From `logs/step3-unassist-stock-rel-0000_00_05_0-r-serial.log`:
++
++```text
++(XEN) RIP:    e008:[<ffff82d0402c68dd>] vmsi.c#msixtbl_addr_to_desc+0x4d/0x70
++(XEN) RFLAGS: 0000000000010282   CONTEXT: hypervisor (d1v1)
++(XEN) rdx: 0100100100100100   rsi: 000000000000000f   rdi: ffff830171150010
++(XEN)    [<ffff82d0402c72a0>] S vmsi.c#msixtbl_range+0x100/0x1c0
++(XEN) Panic on CPU 2:
++(XEN) GENERAL PROTECTION FAULT
++```
++
++`rdx` holds the poison value that `list_del()` writes into a node it unlinks. The debug builds fault at `msixtbl_addr_to_desc+0x54` with the same value in `rdx`. `wall_sec` measures time until the harness SSH session to dom0 ended, after the fault in crash runs.
++
++All builds are Xen 4.19.6 with the Qubes OS patches. The `stock` builds have no other change, and the `h3fixed` builds have a prototype fix. The prototype fix frees descriptors only after an RCU grace period and walks their list under RCU. It also makes `msixtbl_write()` check that the IRQ it found still belongs to the descriptor.
++
++## Normal use with the fix
++
++The test runs three boot, ping and shutdown cycles on a Linux HVM guest, then six e1000e assignment and deassignment cycles. Each boot cycle has 60 seconds (`timeout 60 xl create -c` in `scripts/run_step5_regression.sh`). The `xl dmesg` error check at the end of each log printed nothing. No build without the fix ran this check.
++
++| Build | Boot, ping and shutdown | Assign and deassign | Log |
++|---|---|---|---|
++| `h3fixed-dbg` | 3 of 3, no packet loss | 6 of 6 | `logs/step5-reg-h3fixed-dbg.log` |
++| `h3fixed-rel` | 2 of 3; in cycle 2 the link came up, but no ping result was printed within the 60 seconds | 6 of 6 | `logs/step5-reg-h3fixed-rel.log` |
++| `bothfixed-rel`, with this fix and the [stale-entry fix][stale] | 3 of 3, no packet loss | 6 of 6 | `logs/step5-reg-bothfixed-rel.log` |
++
++## Setup
++
++- The dom0 ran Ubuntu 24.04 with the `xl` toolstack of Xen 4.19.6. It was nested under KVM with emulated Intel VT-d. KSM was on in the outer host, so the crash times only show that the window is easy to hit there. QEMU ran in dom0, not in a stub domain.
++- Xen 4.19.6 with the patch series and configuration of `QubesOS/qubes-vmm-xen` `release4.3`, built with gcc 13.3. Xen ran with `dom0_mem=1536M,max:1536M dom0_max_vcpus=2 console=com1 com1=115200,8n1 loglvl=all guest_loglvl=all iommu=force,verbose noreboot`.
++- The devices were an emulated e1000e at `00:04.0` with 5 vectors and an emulated xHCI controller at `00:05.0` with 16 vectors. The test guest is a Xen Test Framework guest with 4 vCPUs, built from `poc/msix-race-xtf-main.c`. One vCPU turns MSI-X Enable on and off, and the others read the MSI-X table, or read and write it in mode `m`.
++
++## Scripts
++
++- `scripts/build_and_setup.sh` builds the Xen variants and the image of the nested dom0. It also builds variants for runs that aren't published here (see below).
++- `scripts/vm_ctl.sh` starts and stops the nested test system.
++- `scripts/prep-dom0.sh` prepares its dom0, with the output in `logs/prep-dom0.log`.
++- `scripts/run_step3_unassisted_08.sh <build> <port> <budget> <device> <mode>` runs one crash run, and `scripts/run_step3_all.sh` runs all six.
++- `scripts/run_step5_regression.sh <build> <port>` runs the normal-use check, and `scripts/run_step5_all.sh` runs it for every build.
++
++The stale-entry runs in the [other proof folder](../../xenproject__xen__msix-stale-entry-after-forced-detach/source-build-runs/README.md) use the same lab scripts.
++
++## Not published
++
++- Both prototype patches.
++- Assisted runs, with a test-only change to Xen that adds delays to widen the window. The runs above show the same crash without that change.
++- A trace run of a single MSI-X disable.
++
++## Notes on the logs
++
++The logs use `<lab>` for paths, `<lab-host>` for the lab host and `<builder>` for the build host. The test guest got a plain name (`msix-race-xtf`), and its output tags start with `MSIX_RACE_`.
++
++[stale]: ../../xenproject__xen__msix-stale-entry-after-forced-detach/source-build-runs/README.md
++
++Models used: runs, scripts and the test guest by Gemini 4 Neon, prototype fixes from an earlier audit (Gemini 4 Neon, Gemini 4 Carbon, Kimi K3.1, Claude Opus 5.5 and Claude Fable 5.2), text by Claude Opus 5.5, review of this text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/xenproject__xen__msix-stale-entry-after-forced-detach/README.md b/proofs/xenproject__xen__msix-stale-entry-after-forced-detach/README.md
+new file mode 100644
+index 000000000..902896b1a
+--- /dev/null
++++ b/proofs/xenproject__xen__msix-stale-entry-after-forced-detach/README.md
+@@ -0,0 +1,88 @@
++# Xen: after a forced PCI detach, the old guest can still mask the device's interrupts
++
++An HVM guest whose MSI-X device is taken away by a forced detach keeps access to the interrupt masks of that device. After `xl pci-detach -f`, Xen leaves the MSI-X table entry of the guest in place. So when the device goes to another domain, the old guest can read the mask bit of each vector of the new owner and set or clear it in hardware. While the old guest held the interrupt of the dom0 USB controller masked, dom0 didn't see a USB tablet being plugged in.
++
++Under the security rules of the Xen Project this is a guest acting on the interrupts of another domain. It needs an administrator who force-detaches the device while the old guest still has a vector bound. The administrator must then give the device away while that guest keeps running. Qubes OS 4.3.2 doesn't do this with its own tools, because [`qvm-pci detach` leaves the device of a running HVM qube in place][livedetach]. Only the effect on interrupt delivery and the read of one mask bit per vector were shown.
++
++## Results
++
++The default `sys-usb` initially owned the USB controller. The table shows `xl debug-key Q` output and dom0 observations from `logs/run02-stale-entry.log`.
++
++| Step | Xen's view of the device, or what dom0 saw |
++|---|---|
++| `sys-usb` binds one vector (entry 15) | `0000:00:11.0 - d1 - ... MSIs < 39 >`, and IRQ 39 is bound to `d1: 55` |
++| `xl pci-detach -f sys-usb 0000:00:11.0`, while `sys-usb` keeps running | `0000:00:11.0 - DomIO:8005 - ... MSIs < 39 >` |
++| dom0 takes the device and binds `xhci_hcd` | `MSIs < 39 40 41 48 ... 54 >`. IRQ 39 still belongs to `d1: 55`, and the live dom0 vector is IRQ 40 with `mask=1/  /0` |
++| `sys-usb` reads entries 0-2 at its old table address | `entry0=0x0 entry1=0x1 entry2=0x1`, the mask state of the dom0 vectors |
++| `sys-usb` writes mask=1 to entries 0-2 | IRQ 40 becomes `mask=1/ G/1`, masked in hardware |
++| A USB tablet is plugged in | dom0 logs nothing for 10 seconds, and its xHCI interrupt count stays at 41 |
++| `sys-usb` writes mask=0 to entries 0-2 | the count goes to 79, and dom0 logs `usb 1-2: Product: QEMU USB Tablet` |
++
++Before masking, dom0 detected the tablet normally (`usb 1-1: Product: QEMU USB Tablet`).
++
++In the negative control, `logs/run03-negative-control.log`, `sys-usb` turned MSI-X off itself before the forced detach. No vector stayed on the device (`0000:00:11.0 - DomIO:8005 -`). After dom0 took the device, the old guest read only the values of its own device model (`entry0=0x1 entry1=0x1 entry2=0x1`). Its write left the dom0 vector at `mask=1/  /0`, and dom0 saw the tablet at once (`usb 1-3`). So the access needs a vector that is still bound when the device is deassigned.
++
++The [first-pass source builds](source-build-runs/README.md) reproduced the effect with a second HVM guest as the new owner. A prototype fix stopped it.
++
++## Setup
++
++- Qubes OS 4.3.2 nested under KVM, with emulated Intel VT-d and interrupt remapping (`scripts/start-lab.sh`). KSM was on in the outer host. No result here depends on timing, and bare metal wasn't tested.
++- The shipped hypervisor of `xen-hypervisor-4.19.6-7.fc41`. Its files matched the package, as `RPM_V_XEN_HYPERVISOR_CLEAN` in the log shows. Xen ran with the Qubes OS default options plus `console=vga,com1 com1=115200,8n1 noreboot`.
++- The default `sys-usb` had an emulated NEC xHCI controller with 16 vectors. It ran as an HVM qube with its device model in a stub domain.
++- The tablet was plugged in and removed through the QMP socket of the outer QEMU (`scripts/qmp_cmd.py`).
++
++## Reproduce
++
++Build the helper with `gcc -O2 -Wall -Wextra -Werror -static -o msix-stale poc/msix-stale.c`. In the old owner, as root:
++
++```sh
++echo 0000:00:06.0 > /sys/bus/pci/drivers/xhci_hcd/unbind
++./msix-stale setup 0000:00:06.0 15
++```
++
++In dom0:
++
++```sh
++xl pci-detach -f sys-usb 0000:00:11.0
++xl pci-assignable-remove 0000:00:11.0
++echo 0000:00:11.0 > /sys/bus/pci/drivers/xhci_hcd/bind
++```
++
++In the old owner again, with `xl debug-key M` and `xl dmesg` in dom0 after each step:
++
++```sh
++./msix-stale read  0000:00:06.0 0 0x3000 0 3
++./msix-stale write 0000:00:06.0 0 0x3000 0 3 1
++./msix-stale write 0000:00:06.0 0 0x3000 0 3 0
++```
++
++The controller is `0000:00:06.0` inside the qube and `0000:00:11.0` in dom0. `scripts/run_02.sh` is the exact script of the run, and `scripts/run_03.sh` is the negative control. `scripts/d0` runs a command in the dom0 of the test system.
++
++## Where the bug is
++
++Source review found both functions identical in Xen 4.19.6, 4.22.0 and `staging` at `e1b61f9f54f7` (14 December 2026).
++
++`deassign_device()` moves the device to the quarantine domain or to dom0 (`xen/drivers/passthrough/pci.c`, lines 894-959 on the staging branch). It leaves the MSI-X table entry of the old owner, which points at the device, on the list of that owner. It also leaves the MSI descriptors and pirqs of the old owner on the device (`MSIs < 39 >` above).
++
++`msixtbl_find_entry()` in `xen/arch/x86/hvm/vmsi.c` (lines 187-199) matches only the guest address. It never checks that the device still belongs to the domain. So the lookup for the old owner finds the descriptors of the new owner: reads return their mask bit, and writes reach the mask in hardware.
++
++With upstream `xl`, `-f` reaches this state when the device model doesn't finish the unplug in time. On Qubes OS 4.3.2, `xl pci-detach -f` on an HVM qube goes straight to the forced path, because libxl finds no PCI backend for the HVM domain.
++
++A fix has to drop the table entry of the old owner when the device leaves the domain. The table lookups need to check that the device still belongs to the domain that accesses the table. Xen also shouldn't leave the vectors of the old owner on the device. It could refuse the deassignment while vectors are bound, or tear them down.
++
++## Not tested
++
++- Hot removal of the device. `pci_remove_device()` frees the device structure while the stale entry still points at it. The source suggests a use-after-free.
++- Whether the leftover descriptor of the old owner can redirect interrupts of the new owner when both use the same entry number.
++- Real hardware. Only the emulated xHCI behind emulated VT-d was used.
++
++## Notes on the logs
++
++- Lab paths appear as `<lab>`. The helper got a plain name for publication (`msix-stale`), and its output tags start with `MSIX_`. The binary that ran has sha256 `577dd62f8d7e36a7ee7fae7c7fd99a0a73fb14fc46d5033107d06148179bd509`, from the lab build before the rename.
++- The logs include full Xen debug output for keys Q, M and i at each step.
++
++[livedetach]: ../QubesOS__qubes-core-admin__pci-live-detach/README.md
++
++Models used: first found in an earlier audit (Gemini 4 Neon, Gemini 4 Carbon, Kimi K3.1, Claude Opus 5.5 and Claude Fable 5.2), runs on Xen built from source by Gemini 4 Neon, runs on the shipped hypervisor and the helper by Claude Opus 5.5, text by Claude Opus 5.5, review of this text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/xenproject__xen__msix-stale-entry-after-forced-detach/source-build-runs/README.md b/proofs/xenproject__xen__msix-stale-entry-after-forced-detach/source-build-runs/README.md
+new file mode 100644
+index 000000000..1078e23de
+--- /dev/null
++++ b/proofs/xenproject__xen__msix-stale-entry-after-forced-detach/source-build-runs/README.md
+@@ -0,0 +1,49 @@
++# Stale MSI-X table entry: runs on Xen built from source
++
++After a forced detach, the test guest kept access to the MSI-X masks of the new owner, a second HVM guest. The prototype fix protected the second guest. The [main runs](../README.md) used the shipped binary with dom0 as the new owner.
++
++## Results
++
++Guest A owns the device and binds one vector. Then `xl pci-detach -f` moves the device to Guest B while Guest A keeps running. Guest A writes mask=1 and later mask=0 to entries 0-2 at its old table address.
++
++| Build | Guest A reads before its write | Vectors of Guest B after the mask write | Guest B reads its own table |
++|---|---|---|---|
++| `stock-dbg` | `[0x0,0x0,0x0]` | IRQs 36, 37 and 42 at `mask=1/ G/1` | `[0x1,0x1,0x1,0x0,0x0]` |
++| `stock-rel` | `[0x0,0x0,0x0]` | IRQs 39, 40 and 42 at `mask=1/ G/1` | `[0x1,0x1,0x1,0x0,0x0]` |
++| `c10reverted-dbg` | `[0x0,0x0,0x0]` | IRQs 40, 41 and 42 at `mask=1/ G/1` | `[0x1,0x1,0x1,0x0,0x0]` |
++| `c10fixed-dbg` | `[0x1,0x1,0x1]` | unchanged | `[0x0,0x0,0x0,0x0,0x0]` |
++| `c10fixed-rel` | `[0x1,0x1,0x1]` | unchanged | `[0x0,0x0,0x0,0x0,0x0]` |
++
++Without the fix, Guest A read Guest B's mask state. After the unmask write of Guest A, Guest B read `[0x0,0x0,0x0,0x0,0x0]` again. These logs end with `VERDICT: CROSS_DOMAIN_MASK_CONFIRMED`. With the fix, Guest A read only the values of its own device model, and the logs end with `VERDICT: ISOLATED_NO_CROSS_DOMAIN_EFFECT`. The logs are `logs/step4-c10-<build>.log`, with the full Xen console in `logs/step4-c10-<build>-serial.log`.
++
++All builds are Xen 4.19.6 with the Qubes OS patches. The `stock` builds have no other change, and the `c10fixed` builds have the prototype fix. `c10reverted` had the fix applied, then reverted. The prototype fix drops the table entries of the old owner when a device is deassigned, and makes the table lookup check that the device still belongs to the domain. It leaves the vectors of the old owner on the device. The patch is unpublished.
++
++## Normal use with the fix
++
++The test runs three boot, ping and shutdown cycles on a Linux HVM guest, then six e1000e assignment and deassignment cycles. Each boot cycle has 60 seconds (`timeout 60 xl create -c` in the script). Both logs that reached the `xl dmesg` check showed no errors. No build without the fix ran this check.
++
++| Build | Boot, ping and shutdown | Assign and deassign | Log |
++|---|---|---|---|
++| `c10fixed-dbg` | 3 of 3, no packet loss | the log ends before this part | `logs/step5-reg-c10fixed-dbg.log` |
++| `c10fixed-rel` | 1 of 3; cycles 1 and 2 printed no guest output within their 60 seconds | 6 of 6 | `logs/step5-reg-c10fixed-rel.log` |
++| both prototype fixes, release | 3 of 3, no packet loss | 6 of 6 | [`step5-reg-bothfixed-rel.log`][bothfixed] |
++
++## Setup
++
++- An Ubuntu 24.04 dom0 with the `xl` toolstack of Xen 4.19.6, nested under KVM with emulated Intel VT-d. KSM was on in the outer host. No result here depends on timing. QEMU ran in dom0, not in a stub domain.
++- Xen 4.19.6 with the patch series and configuration of `QubesOS/qubes-vmm-xen` `release4.3`, built with gcc 13.3. Xen ran with `dom0_mem=1536M,max:1536M dom0_max_vcpus=2 console=com1 com1=115200,8n1 loglvl=all guest_loglvl=all iommu=force,verbose noreboot`.
++- The device was an emulated e1000e at `00:04.0` with 5 vectors. Guest A has 1 vCPU and Guest B has 2. Both are small Xen Test Framework guests built from `poc/msix-stale-xtf-main.c`.
++
++## Reproduce
++
++`scripts/run_step4_c10_09.sh <build> <port>` runs one build, and `scripts/run_step4_all.sh` runs all five. They use the lab scripts in the [other proof folder](../../xenproject__xen__msix-desc-free-race/source-build-runs/README.md#scripts), which build Xen and the lab image and start the nested test system.
++
++## Notes on the logs
++
++The logs use `<lab>` for paths and `<lab-host>` for the lab host. The test guest got a plain name (`msix-stale-xtf`), and its output tags start with `MSIX_STALE_`.
++
++[bothfixed]: ../../xenproject__xen__msix-desc-free-race/source-build-runs/logs/step5-reg-bothfixed-rel.log
++
++Models used: runs, scripts and the test guest by Gemini 4 Neon, prototype fix from an earlier audit (Gemini 4 Neon, Gemini 4 Carbon, Kimi K3.1, Claude Opus 5.5 and Claude Fable 5.2), text by Claude Opus 5.5, review of this text by GPT 6.3 Astra.
++
++Written with AI assistance.
