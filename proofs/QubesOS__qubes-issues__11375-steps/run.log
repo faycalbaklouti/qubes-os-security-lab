@@ -1,0 +1,25 @@
+# 2026-12-15T10:26:14Z QubesOS/qubes-issues#11375: steps run as written, as the dom0 user
+# Qubes release 4.3.2 (R4.3); qubes-core-dom0-4.3.53-1.fc41.noarch ; xen 4.19.6
+# test system setup, not part of the steps: timeout 120 qvm-run -p sys-firewall true || { qvm-shutdown --wait --timeout 180 sys-firewall; qvm-start sys-firewall; }
+# 1. Check that IPv6 is off for sys-firewall and its net qube (no output and exit status 1 mean the feature is not set, which is the default)
+$ qvm-features sys-firewall ipv6
+[exit status 1]
+$ qvm-features sys-net ipv6
+[exit status 1]
+# 2. List the IPv6 tables and base chains in sys-firewall
+$ qvm-run -u root -p sys-firewall 'nft list ruleset ip6 | grep -E "^table|type filter hook (input|forward)"'
+table ip6 qubes {
+		type filter hook input priority filter; policy drop;
+		type filter hook forward priority filter; policy accept;
+table ip6 qubes-firewall {
+		type filter hook forward priority filter; policy drop;
+# check, not part of the steps: $ qvm-run -u root -p sys-firewall 'rpm -q qubes-core-agent-networking; qubesdb-read /qubes-ip6; ls /etc/qubes/qubes-ipv6*.nft'
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+Failed to read /qubes-ip6
+/etc/qubes/qubes-ipv6-disabled.nft
+/etc/qubes/qubes-ipv6.nft
+# check, not part of the steps: $ qvm-prefs sys-firewall template; qvm-prefs sys-firewall provides_network; qvm-service sys-firewall qubes-firewall
+default-dvm
+True
+[exit status 1]
+# 2026-12-15T10:26:17Z end
