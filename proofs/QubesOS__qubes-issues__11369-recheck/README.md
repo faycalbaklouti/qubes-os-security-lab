@@ -196,3 +196,17 @@ python3 src/make_tables.py logs .
 I built the first record's frequency pair from its two `hwp_*.c` sources with the flags its README gives. In the qubes they are `f_hwp_rx` and `f_hwp_tx`.
 
 Models used: measurements, decoder, source reading and text by Claude Opus 5.5, with a source check by Claude Fable 5.2. The first record's measurements and its 150 ms receiver were by Gemini 4 Neon.
+
+<!-- models: QubesOS/qubes-issues#11369 -->
+## Models used for each step of QubesOS/qubes-issues#11369
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json) |
+| verification | first version: unknown (attribution); figures in this body: re-check measurements and source reading by Claude Opus 5.5, first measurements by Gemini 4 Neon, source check by Claude Fable 5.2 (model line of the re-check README at 16daf53b) |
+| review | earlier: Gemini 4 Neon and Claude Opus 5.5 (JQ-11369, attribution); this text: GPT 6.3 Astra (council rounds 1 to 3) |
+| text | Claude Opus 5.5 (clean-context writer, prose_writer.py; writer.log model=claude-opus-5-5), cut-only edits by GPT 6.3 Astra (council rounds 2 and 3), fact sheet, plan and restorations by Claude Opus 5.5 (this lane; from round 3 on through the ai-gateway-anthropic route of the same model); the title stays as first written by Gemini 4 Neon (attribution) |
+| kind judgement | unchanged [feat:mid]; kept by Claude Opus 5.5 in this lane with the reason in notes; no earlier kind-judge record (attribution has none) |
+<!-- /models: QubesOS/qubes-issues#11369 -->
