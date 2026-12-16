@@ -72,6 +72,13 @@ gpg also refuses its revocation certificate: "no public key - can't apply revoca
 this run is made the way the template builder makes it, with `pacman-key --init` on disk and then the ramfs. It ran
 in an Arch container with pacman 7.1.0 and gnupg 2.4.9, from `scripts/reimport.sh`.
 
+This holds for pacman's default trust level, TrustedOnly, which every repository of the template uses. The Qubes
+repository files set no SigLevel, and the builder adds `SigLevel = PackageRequired` for multilib. Under TrustAll,
+which accepts any key in the keyring without a trust level, a re-imported copy would pass and a revoked one would
+be refused. TrustAll doesn't stop a mirror operator either way: any key in the keyring passes, and pacman offers to
+import an unknown signing key from WKD or a keyserver, which `--noconfirm` accepts. This paragraph comes from reading
+the pacman 7.1.0 and qubes-builder-archlinux sources, not from a test.
+
 ## Not covered
 
 - No R4.2 template ran live. Its keyring ran in the container cases, with current pacman and gnupg.
@@ -88,20 +95,6 @@ in an Arch container with pacman 7.1.0 and gnupg 2.4.9, from `scripts/reimport.s
 - The container cases, the builds and the repository's checks have their own folders under `logs/`.
 - `scripts/` has everything that ran.
 
-Models used: finding by a model that is not recorded, first patch (the posted four-file version, replaced) by Gemini 4 Neon, this patch by Claude Fable 5.2 (design, the block, its comments) and Claude Opus 5.5 (later changes and the commit message), container cases, package builds and live arms by Claude Fable 5.2 (until 14 Dec, 22:05 UTC) and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 (14-15 Dec) and GPT 6.3 Astra (final tree, 16 Dec), text of this page and of the PR by Claude Opus 5.5, the re-import check and its section by Claude Opus 5.5 (16 Dec).
+Models used: finding by a model that is not recorded, first patch (the posted four-file version, replaced) by Gemini 4 Neon, this patch by Claude Fable 5.2 (design, the block, its comments) and Claude Opus 5.5 (later changes and the commit message), container cases, package builds and live arms by Claude Fable 5.2 (until 14 Dec, 22:05 UTC) and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 (14-15 Dec) and GPT 6.3 Astra (final tree, 16 Dec), text of this page and of the PR by Claude Opus 5.5, the re-import check, the trust-level paragraph and their section by Claude Opus 5.5 (16 Dec), reviewed by GPT 6.3 Astra.
 
 Written with AI assistance: AI models did every step on this page, from the patch to the tests and the text, and no step was done by hand.
-
-<!-- models: QubesOS/qubes-core-agent-linux#712 -->
-## Models used for each step of QubesOS/qubes-core-agent-linux#712
-
-From the lanes' transcripts and records, refusal fallbacks included.
-
-| Step | Model |
-|---|---|
-| sources and decision | Claude Opus 5.5 (this lane, transcript of session 01a27fcd) |
-| container check | Claude Opus 5.5 (this lane) |
-| text | Claude Fable 5.1 (prose_writer.py, MODEL.txt) |
-| cut and reader round | GPT 6.3 Astra (council round 1) |
-| proof page section | Claude Opus 5.5 |
-<!-- /models: QubesOS/qubes-core-agent-linux#712 -->
