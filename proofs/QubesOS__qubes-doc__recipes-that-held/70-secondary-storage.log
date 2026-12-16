@@ -1,0 +1,96 @@
+=== 70-secondary-storage 2026-12-14T12:14:27Z host=dom0 dom0_boot_id=c23bb9db-a6e7-4fe0-ac53-279b693b9ebc (nested Qubes OS 4.3.2 lab, KSM on at L0)
+### second disk: /dev/sdb
+NAME SIZE SERIAL
+sdb   40G TESTSECONDDISK
+### LVM devices file before (installer-created, LVM install)
+HOSTNAME=dom0
+VERSION=1.1.5
+IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-40b2c2969944486cb67c261fef8c126e-luks-40b2c296-9944-486c-b67c-261fef8c126e DEVNAME=/dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e PVID=s6wpbXBH5xKBB0uo2Z0kzaVPuAIKTcIL
+### page: cryptsetup luksFormat --sector-size=512 /dev/sdb ; blkid /dev/sdb (passphrase = the main disk's, as the page advises)
+rc=0
+/dev/sdb: UUID="1fc93d06-aed7-494d-b985-e534bc737fba" TYPE="crypto_LUKS"
+### page: /etc/crypttab line
+luks-1fc93d06-aed7-494d-b985-e534bc737fba UUID=1fc93d06-aed7-494d-b985-e534bc737fba none
+### (lab) reboot step deferred to the end of the run; open the device under the crypttab name instead
+lrwxrwxrwx 1 root root 8 Dec 14 12:14 /dev/mapper/luks-1fc93d06-aed7-494d-b985-e534bc737fba -> ../dm-59
+### page: sudo pvs; sudo lvs
+  PV                                                    VG         Fmt  Attr PSize   PFree 
+  /dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e qubes_dom0 lvm2 a--  118.98g <9.54g
+  qubes_dom0 root                                            
+  qubes_dom0 root-pool                                       
+  qubes_dom0 swap                                            
+  qubes_dom0 vm-anon-whonix-private                          
+  qubes_dom0 vm-anon-whonix-private-1796780840-back          
+### page LVM: pvcreate, vgcreate qubes, lvcreate -T -n poolhd0 -l +100%FREE qubes, qvm-pool add
+  Physical volume "/dev/mapper/luks-1fc93d06-aed7-494d-b985-e534bc737fba" successfully created.
+  Volume group "qubes" successfully created
+  Thin pool volume with chunk size 64.00 KiB can address at most <15.88 TiB of data.
+  Logical volume "poolhd0" created.
+### devices file after pvcreate/vgcreate
+HOSTNAME=dom0
+VERSION=1.1.7
+IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-40b2c2969944486cb67c261fef8c126e-luks-40b2c296-9944-486c-b67c-261fef8c126e DEVNAME=/dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e PVID=s6wpbXBH5xKBB0uo2Z0kzaVPuAIKTcIL
+IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-1fc93d06aed7494db985e534bc737fba-luks-1fc93d06-aed7-494d-b985-e534bc737fba DEVNAME=/dev/mapper/luks-1fc93d06-aed7-494d-b985-e534bc737fba PVID=LASozTCSVBrFIpUPKQ7LbjnU5PLreoDZ
+pool add rc=0
+NAME           DRIVER
+varlibqubes    file
+linux-kernel   linux-kernel
+vm-pool        lvm_thin
+poolhd0_qubes  lvm_thin
+name                poolhd0_qubes
+driver              lvm_thin
+ephemeral_volatile  False
+revisions_to_keep   2
+size                42844815360
+thin_pool           poolhd0
+usage               0
+volume_group        qubes
+### page: qvm-create -P poolhd0_qubes --label red <name>
+pool               poolhd0_qubes
+vid                qubes/vm-test-hdd-private
+pool               poolhd0_qubes
+vid                qubes/vm-test-hdd-volatile
+### the qube writes LVM metadata (a VG named qubes_dom0, an LV named root) over its whole volatile volume
+/bin/bash: line 1: pvcreate: command not found
+### dom0 view (devices file in effect) vs the same scan with the devices file disabled
+  PV                                                    VG         Fmt  Attr PSize   PFree 
+  /dev/mapper/luks-1fc93d06-aed7-494d-b985-e534bc737fba qubes      lvm2 a--   39.98g     0 
+  /dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e qubes_dom0 lvm2 a--  118.98g <9.54g
+--- pvs --devicesfile "" (what LVM would see without the devices file)
+  PV                                                    VG         Fmt  Attr PSize   PFree 
+  /dev/mapper/luks-1fc93d06-aed7-494d-b985-e534bc737fba qubes      lvm2 a--   39.98g     0 
+  /dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e qubes_dom0 lvm2 a--  118.98g <9.54g
+--- dom0 still works with its own VG name
+  root qubes_dom0 Vwi-aotz-- 20.00g root-pool        37.51                                  
+test-hdd|Running
+##### Btrfs variant on the same disk (page: mkfs.btrfs, mount -o compress, subvolume, qvm-pool add file-reflink)
+  Logical volume "poolhd0" successfully removed.
+  Volume group "qubes" successfully removed
+  Labels on physical volume "/dev/mapper/luks-1fc93d06-aed7-494d-b985-e534bc737fba" successfully wiped.
+### devices file after vgremove/pvremove
+HOSTNAME=dom0
+VERSION=1.1.8
+IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-40b2c2969944486cb67c261fef8c126e-luks-40b2c296-9944-486c-b67c-261fef8c126e DEVNAME=/dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e PVID=s6wpbXBH5xKBB0uo2Z0kzaVPuAIKTcIL
+IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-1fc93d06aed7494db985e534bc737fba-luks-1fc93d06-aed7-494d-b985-e534bc737fba DEVNAME=/dev/mapper/luks-1fc93d06-aed7-494d-b985-e534bc737fba PVID=.
+Create subvolume '/mnt/new_qube_storage/qubes'
+pool add rc=0
+### qube volumes as dom0 loop devices
+2
+/dev/loop8: [0063]:264 (/mnt/new_qube_storage/qubes/appvms/test-hdd/volatile-dirty.img)
+/dev/loop5: [0063]:263 (/mnt/new_qube_storage/qubes/appvms/test-hdd/private-dirty.img)
+/bin/bash: line 1: pvcreate: command not found
+### dom0 view (devices file) vs devices file disabled
+  PV                                                    VG         Fmt  Attr PSize   PFree 
+  /dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e qubes_dom0 lvm2 a--  118.98g <9.54g
+--- pvs --devicesfile ""
+  PV                                                    VG         Fmt  Attr PSize   PFree 
+  /dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e qubes_dom0 lvm2 a--  118.98g <9.54g
+  root qubes_dom0 Vwi-aotz-- 20.00g root-pool        37.51                                  
+##### cleanup (pool, mount, LUKS mapping, crypttab line); devices file compared with the original
+2c2
+< VERSION=1.1.5
+---
+> VERSION=1.1.8
+3a4
+> IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-1fc93d06aed7494db985e534bc737fba-luks-1fc93d06-aed7-494d-b985-e534bc737fba DEVNAME=/dev/mapper/luks-1fc93d06-aed7-494d-b985-e534bc737fba PVID=.
+=== END 70-secondary-storage 2026-12-14T12:19:08Z

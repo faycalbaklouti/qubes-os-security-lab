@@ -1,0 +1,29 @@
+set -u
+T=test-tpl2
+S=test-svc2
+W=$(mktemp -d /tmp/test-XXXX)
+echo "=== 87b-vmupdate-restart-clean (continuation of 87 after ARM B; pending() now waits for the template to halt) $(date -u +%FT%TZ) host=$(hostname) boot_id=$(cat /proc/sys/kernel/random/boot_id) (shared nested lab, KSM on at L0)"
+rpm -q qubes-core-dom0-linux | head -1
+ids() { printf '%s domid=%s state=%s root is_outdated=%s\n' $S "$(xl domid $S 2>/dev/null || echo -)" "$(qvm-ls --raw-data -O state $S)" "$(qvm-volume info $S:root is_outdated 2>/dev/null)"; }
+pending() {
+  qvm-shutdown --wait --timeout 300 $T >/dev/null 2>&1; for i in $(seq 1 90); do [ "$(qvm-ls --raw-data -O state $T)" = Halted ] && break; sleep 2; done; echo "$T state before the downgrade: $(qvm-ls --raw-data -O state $T)"
+  echo "--- make an update pending in $T (downgrade tzdata), then shut the template down"
+  timeout 1500 qvm-run -p --no-gui -u root $T 'dnf -q -y downgrade tzdata >/dev/null 2>&1; rpm -q tzdata; dnf -q check-update tzdata | grep tzdata' 2>&1
+  qvm-shutdown --wait --timeout 300 $T >/dev/null 2>&1 || qvm-kill $T >/dev/null 2>&1
+  for i in $(seq 1 60); do [ "$(qvm-features $T updates-available 2>/dev/null)" = 1 ] && break; sleep 5; done
+  echo "$T updates-available=$(qvm-features $T updates-available)"
+}
+arm() {
+  echo "##### $1"; pending
+  echo "before: $(ids)"
+  echo "+ $2"; T0=$(date +%s); timeout 2400 $2 > $W/out 2>&1; rc=$?
+  tr '\r' '\n' < $W/out | grep -v -E '^\s*$|[0-9]+%\|' | tail -n 8; echo "rc=$rc after $(( $(date +%s) - T0 ))s"
+  echo "after:  $(ids)"
+  echo "update log: $(grep -E 'tzdata .* -> ' /var/log/qubes/update-$T.log | tail -n 1 | cut -c1-120)"
+}
+arm "ARM P: patched page (--restart)" "qubes-vm-update --targets $T --restart"
+arm "ARM R: patch reverted (no --restart again)" "qubes-vm-update --targets $T"
+echo "### cleanup"; qvm-shutdown --wait --timeout 300 $S >/dev/null 2>&1 || qvm-kill $S >/dev/null 2>&1; qvm-remove -f $S 2>&1 | tail -1
+qvm-shutdown --wait --timeout 300 $T >/dev/null 2>&1; qvm-remove -f $T 2>&1 | tail -1
+echo "test qubes left: $(qvm-ls --raw-data -O name | grep -c test)"; rm -rf $W
+echo "=== END 87b-vmupdate-restart-clean $(date -u +%FT%TZ)"

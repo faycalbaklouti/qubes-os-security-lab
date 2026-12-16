@@ -1,0 +1,192 @@
+=== source, repository and bare-metal checks 2026-12-14T15:29:18.108602+00:00 ===
+
+--- qubes-doc main HEAD (rc=0) ---
+43dfee9c459220c6460312505deecd9e7cc1e681 2026-12-09 18:30:38 +0800 Remove Fedora 43 from supported templates (EOL)
+
+--- qubes-mgmt-salt-dom0-virtual-machines main HEAD (rc=0) ---
+e0836d5424d984fa4e3ba69509889efd44bb7dfe 2026-10-26 18:57:45 +0100 version 4.4.0
+
+--- template-gui.jinja lines 55-84 (rc=0) ---
+55	# GuiVM (AdminVM) with local 'rwx' permissions
+    56	{{ vmname }}-admin-local-rwx:
+    57	  file.append:
+    58	    - name: /etc/qubes/policy.d/include/admin-local-rwx
+    59	    - text: |
+    60	        {{ vmname }} @tag:guivm-{{ vmname }} allow target=dom0
+    61	        {{ vmname }} {{ vmname }} allow target=dom0
+    62	
+    63	# GuiVM (AdminVM) with global 'ro' permissions
+    64	{% if salt['pillar.get']('qvm:' + vmname + ':admin-global-permissions') == 'ro' %}
+    65	{{ vmname }}-admin-global-ro:
+    66	  file.append:
+    67	    - name: /etc/qubes/policy.d/include/admin-global-ro
+    68	    - text: |
+    69	        {{ vmname }} @adminvm allow target=dom0
+    70	        {{ vmname }} @tag:guivm-{{ vmname }} allow target=dom0
+    71	        {{ vmname }} {{ vmname }} allow target=dom0
+    72	{% endif %}
+    73	
+    74	{% if salt['pillar.get']('qvm:' + vmname + ':admin-global-permissions') == 'rwx' %}
+    75	# GuiVM (AdminVM) with global 'rwx' permissions
+    76	{{ vmname }}-admin-global-rwx:
+    77	  file.append:
+    78	    - name: /etc/qubes/policy.d/include/admin-global-rwx
+    79	    - text: |
+    80	        {{ vmname }} @adminvm allow target=dom0
+    81	        {{ vmname }} @tag:guivm-{{ vmname }} allow target=dom0
+    82	        {{ vmname }} {{ vmname }} allow target=dom0
+    83	{% endif %}
+    84	{%- endmacro %}
+
+--- sys-gui-gpu.sls policy/input files (rc=0) ---
+20-
+21-{% from "qvm/template.jinja" import load -%}
+22:{% from "qvm/template-gui.jinja" import gui_common -%}
+23-
+24-{% load_yaml as defaults -%}
+--
+49-
+50-# set GuiVM target for input-proxy-sender of dom0 attached input devices (not USB)
+51:/etc/qubes/input-proxy-target:
+52-  file.managed:
+53-    - contents: "TARGET_DOMAIN=sys-gui-gpu"
+--
+72-sys-usb-input-proxy:
+73-  file.managed:
+74:    - name: /etc/qubes/policy.d/45-sys-gui-gpu.policy
+75-    - contents: |
+76-        qubes.InputMouse * {{ salt['pillar.get']('qvm:sys-usb:name', 'sys-usb') }} dom0 {{ mouse_action }}
+--
+82-
+83-{{ load(defaults) }}
+84:{{ gui_common(defaults.name) }}
+
+--- gui-domain.rst lines 9 and 195-212 (rc=0) ---
+9	On this page, we describe how to set up a `GUI domain <https://www.qubes-os.org/news/2020/03/18/gui-domain/>`__. In all the cases, the base underlying TemplateVM used is ``Fedora`` with ``XFCE`` flavor to match current desktop choice in ``dom0``. That can be adapted very easily for other desktops and templates. By default, the configured GUI domain is a management qube with global admin permissions ``rwx`` but can be adjusted to ``ro`` (see `Introducing the Qubes Admin API <https://www.qubes-os.org/news/2017/06/27/qubes-admin-api/>`__) in pillar data of the corresponding GUI domain to setup. For example, pillar data for ``sys-gui`` located at ``/srv/pillar/base/qvm/sys-gui.sls``. Please note that each GUI domain has no ``NetVM``.
+   195	.. code:: console
+   196	
+   197	      $ qvm-prefs personal guivm dom0
+   198	
+   199	
+   200	You are now able to delete the GUI domain, for example ``sys-gui-gpu``:
+   201	
+   202	.. code:: console
+   203	
+   204	      $ qvm-remove -f sys-gui-gpu
+   205	
+   206	
+   207	.. |sys-gui| image:: /attachment/posts/guivm-hybrid.png
+   208	
+   209	
+   210	.. |sys-gui-gpu| image:: /attachment/posts/guivm-gpu.png
+   211	
+   212
+
+--- qubes-anaconda-addon tasks.py top.disable (rc=0) ---
+256	        if self.usbvm:
+   257	            states.append("qvm.sys-usb")
+   258	        if self.usbvm_with_netvm:
+   259	            states.append("pillar.qvm.sys-net-as-usbvm")
+   260	        if self.allow_usb_mouse:
+   261	            states.append("pillar.qvm.sys-usb-allow-mouse")
+   262	        if self.allow_usb_keyboard:
+   263	            states.append("pillar.qvm.usb-keyboard")
+   264	
+   265	        try:
+   266	            # get rid of initial entries (from package installation time)
+   267	            os.rename("/var/log/salt/minion", "/var/log/salt/minion.install")
+   268	        except OSError:
+   269	            pass
+   270	
+   271	        # Refresh minion configuration to make sure all installed formulas are included
+   272	        self.run_command(["qubesctl", "saltutil.clear_cache"])
+   273	        self.run_command(["qubesctl", "saltutil.sync_all"])
+   274	
+   275	        for state in states:
+   276	            print("Setting up state: {}".format(state))
+   277	            if state.startswith("pillar."):
+   278	                self.run_command(
+   279	                    ["qubesctl", "top.enable", state[len("pillar.") :], "pillar=True"]
+   280	                )
+   281	            else:
+   282	                self.run_command(["qubesctl", "top.enable", state])
+   283	
+   284	        try:
+   285	            self.run_command(["qubesctl", "--all", "state.highstate"])
+   286	            # After successful call disable all the states to not leave them
+   287	            # enabled, to not interfere with later user changes (like assigning
+   288	            # additional PCI devices)
+   289	            for state in states:
+   290	                if not state.startswith("pillar."):
+   291	                    self.run_command(["qubesctl", "top.disable", state])
+   292	            for pillar in post_disabled_pillars:
+   293	                self.run_command(["qubesctl", "top.disable", pillar, "pillar=True"])
+   294	        except Exception:
+   295	            raise Exception(
+   296	                (
+   297	                    "Qubes initial configuration failed. Login to the system and "
+   298	                    + "check /var/log/salt/minion for details. "
+   299	                    + "You can retry configuration by calling "
+   300	                    + "'sudo qubesctl --all state.highstate' in dom0 (you will get "
+   301	                    + "detailed state there)."
+   302	                )
+   303	            )
+   304
+
+--- bare-metal system 1: /srv/salt/_tops/base (rc=0) ---
+dom0
+2b9452b8-8c8e-474c-81a2-e988c10e27da
+/srv/pillar/_tops/base/:
+total 8
+drwxr-xr-x 2 root root 4096 Dec 12 12:36 .
+drwxr-xr-x 3 root root 4096 Dec 10 11:15 ..
+lrwxrwxrwx 1 root root   29 Dec 10 11:15 qvm.top -> /srv/pillar/base/qvm/init.top
+
+/srv/salt/_tops/base/:
+total 8
+drwxr-xr-x 2 root root 4096 Dec 12 16:54 .
+drwxr-xr-x 3 root root 4096 Dec 12 11:05 ..
+
+--- bare-metal system 2: /srv/salt/_tops/base (rc=0) ---
+bare-metal-2
+3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d
+/srv/pillar/_tops/base/:
+total 8
+drwxr-xr-x 2 root root 4096 Dec 12 13:11 .
+drwxr-xr-x 3 root root 4096 Dec 12 13:11 ..
+lrwxrwxrwx 1 root root   29 Dec 12 13:11 qvm.top -> /srv/pillar/base/qvm/init.top
+
+/srv/salt/_tops/base/:
+total 8
+drwxr-xr-x 2 root root 4096 Dec 12 16:50 .
+drwxr-xr-x 3 root root 4096 Dec 12 13:13 ..
+
+--- another nested lab: read-only HVM sys-usb PCI address check (rc=0) ---
+ad2c0b25-3d68-41b2-aed9-295fd7370e9e
+hvm
+00:00.0 Host bridge [0600]: Intel Corporation 82G33/G31/P35/P31 Express DRAM Controller [8086:29c0]
+00:01.0 VGA compatible controller [0300]: Device [1234:1111] (rev 02)
+00:02.0 SCSI storage controller [0100]: Red Hat, Inc. Virtio SCSI [1af4:1004]
+00:03.0 Ethernet controller [0200]: Intel Corporation 82574L Gigabit Network Connection [8086:10d3]
+00:04.0 Communication controller [0780]: Red Hat, Inc. Virtio console [1af4:1003]
+00:1f.0 ISA bridge [0601]: Intel Corporation 82801IB (ICH9) LPC Interface Controller [8086:2918] (rev 02)
+00:1f.2 SATA controller [0106]: Intel Corporation 82801IR/IO/IH (ICH9R/DO/DH) 6 port SATA Controller [AHCI mode] [8086:2922] (rev 02)
+00:1f.3 SMBus [0c05]: Intel Corporation 82801I (ICH9 Family) SMBus Controller [8086:2930] (rev 02)
+Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+Bus 001 Device 002: ID 0627:0001 Adomax Technology Co., Ltd QEMU Tablet
+00:00.0 Host bridge [0600]: Intel Corporation 440FX - 82441FX PMC [Natoma] [8086:1237] (rev 02)
+00:01.0 ISA bridge [0601]: Intel Corporation 82371SB PIIX3 ISA [Natoma/Triton II] [8086:7000]
+00:01.1 IDE interface [0101]: Intel Corporation 82371SB PIIX3 IDE [Natoma/Triton II] [8086:7010]
+00:01.3 Bridge [0680]: Intel Corporation 82371AB/EB/MB PIIX4 ACPI [8086:7113] (rev 03)
+00:02.0 Unassigned class [ff80]: XenSource, Inc. Xen Platform Device [5853:0001] (rev 01)
+00:04.0 VGA compatible controller [0300]: Device [1234:1111] (rev 02)
+00:05.0 USB controller [0c03]: Intel Corporation 82801DB/DBM (ICH4/ICH4-M) USB2 EHCI Controller [8086:24cd] (rev 10)
+/bin/bash: line 1: ../../../devices/pci0000:00/0000:00:05.0/usb1: No such file or directory
+
+--- git apply --check of the audit's patches on qubes-doc main 43dfee9c ---
+0002-gui-domain-say-how-to-take-a-GUI-domain-s-admin-righ.patch: rc=0 
+0001-how-to-use-usb-devices-map-the-USB-qube-s-controller.patch: rc=0 
+0003-templates-the-updates-proxy-does-not-limit-templates.patch: rc=0 
+0004-how-to-update-qubes-vm-update-restarts-nothing-unles.patch: rc=0 
+0005-managing-vm-kernels-name-the-packages-that-provide-p.patch: rc=0 
+0006-managing-vm-kernels-say-where-an-in-VM-kernel-takes-.patch: rc=0 
