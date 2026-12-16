@@ -1,6 +1,6 @@
-From ba3f8d44399e722762665cd705c2c443cf5c3a09 Mon Sep 17 00:00:00 2001
+From b9ded034c0cd52002c6618f9ecc2023cabfaf69c Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
-Date: Wed, 16 Dec 2026 18:34:44 +0000
+Date: Wed, 16 Dec 2026 20:26:05 +0000
 Subject: [PATCH 1/2] settings: show and clear the PCI no-strict-reset option
 
 Qube Settings never shows which PCI devices have no-strict-reset
@@ -9,37 +9,29 @@ turn the option off. The window stores the port ids of those
 devices as 00:1f.3 and compares them with 00_1f.3, so nothing
 matches.
 
-Keep the choice per device instead of per port: use the device of
-each row when comparing selections, as Apply already does when it
+Keep the choice per device instead of per port: the window marks
+the rows whose assignment has the option, and the dialog and Apply
+compare the devices of the rows, as Apply already does when it
 removes assignments. A device added in place of a missing one then
-doesn't inherit the missing device's option, and a device-only
-assignment that matches more than one device marks all of them.
+doesn't inherit the missing device's option, missing devices at one
+port keep their own choice, and a device-only assignment that
+matches more than one device marks all of them.
 
-Build the row of a missing device from its assignment's port and
-device id. The client's lookup gives a placeholder id when the port
-is empty, so Apply didn't find the assignment again and wrote a new
-one for the port. Such a row stands for its own assignment only; a
-present device stands for every assignment that matches it. Apply
-uses that rule to find, rewrite and remove assignments. A changed
-row is written to each of its assignments whose stored option
-differs, so a device-only assignment with several devices is
-written once, and only assignments that existed before the Apply
-can be removed, so one that the same Apply wrote stays.
-
-Interpret stored values as qubes-core-admin 4.3.54 and later do, so
-that "False" shows as off. When the user turns the option off,
-remove it instead of storing "False", which older qubesd reads as
-on. After Apply, read the choice back, so that a second Apply in
-the same window works.
+A changed choice is written to each assignment of the device whose
+stored option differs. Turning the option off removes it instead of
+storing "False", which qubesd before qubes-core-admin 4.3.54 reads
+as on, and a stored value is read the way qubesd reads it. After
+Apply, read the choice back, so that a second Apply in the same
+window works.
 
 Fixes QubesOS/qubes-issues#5554
 ---
- qubesmanager/device_list.py | 18 ++++----
- qubesmanager/settings.py    | 91 +++++++++++++++++++++++++++----------
- 2 files changed, 76 insertions(+), 33 deletions(-)
+ qubesmanager/device_list.py | 18 +++++-----
+ qubesmanager/settings.py    | 69 ++++++++++++++++++++++++++-----------
+ 2 files changed, 57 insertions(+), 30 deletions(-)
 
 diff --git a/qubesmanager/device_list.py b/qubesmanager/device_list.py
-index 45fc0cf..1b1a5b0 100644
+index 45fc0cf..25414dc 100644
 --- a/qubesmanager/device_list.py
 +++ b/qubesmanager/device_list.py
 @@ -40,26 +40,24 @@ class PCIDeviceListWindow(ui_devicelist.Ui_Dialog, QtWidgets.QDialog):
@@ -50,7 +42,7 @@ index 45fc0cf..1b1a5b0 100644
          self.fill_device_list()
  
      def fill_device_list(self):
-+        # one row per item of dev_list.selected_list, in the same order
++        # the rows follow dev_list.selected_list, so a row's index finds its device
          self.device_list.clear()
  
          for i in range(self.dev_list.selected_list.count()):
@@ -78,56 +70,42 @@ index 45fc0cf..1b1a5b0 100644
 +            for item in self.device_list.selectedItems())
          self.done(0)
 diff --git a/qubesmanager/settings.py b/qubesmanager/settings.py
-index bcc4be9..63ba455 100644
+index bcc4be9..1823b23 100644
 --- a/qubesmanager/settings.py
 +++ b/qubesmanager/settings.py
-@@ -64,6 +64,23 @@ INTERNAL_SERVICE_FEATURES = [IDLE_SERVICE]
+@@ -64,6 +64,21 @@ INTERNAL_SERVICE_FEATURES = [IDLE_SERVICE]
  INTERNAL_SUPPORTED_FEATURES = [IDLE_SUPPORTED_SERVICE]
  
  
-+def assignment_has_row(assignment, dev):
-+    """Does the row of the devices tab for dev stand for the assignment? A
-+    present device stands for every assignment that matches it; the row of a
-+    missing device stands for its own assignment only."""
-+    if isinstance(dev, device_protocol.UnknownDevice):
-+        return dev == assignment
-+    return assignment.matches(dev)
-+
-+
 +def no_strict_reset(assignment):
-+    """Is the no-strict-reset option of the assignment on? The option is
-+    stored as a string; qubesd (qubes-core-admin 4.3.54 and later) reads these
-+    values as on, and the window shows the same."""
++    # the option is stored as a string; these are the values qubesd reads as on
 +    value = str(assignment.options.get("no-strict-reset", "")).lower()
 +    return value in ("1", "yes", "true", "on")
++
++
++def strict_reset_assignments(assignments, dev):
++    # the assignments that carry the device's strict reset choice: every one
++    # that matches a present device, but only the own assignment of a missing
++    # device, since a port-wide assignment of its port is the present device's
++    if isinstance(dev, device_protocol.UnknownDevice):
++        return [ass for ass in assignments if ass == dev]
++    return [ass for ass in assignments if ass.matches(dev)]
 +
 +
  def get_default_bootmode_name(vm, bootmode):
      if bootmode == "default":
          return vm.features.check_with_template("boot-mode.name.default", "")
-@@ -1591,8 +1608,13 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
-                 self.dev_list.available_list.addItem(DevListWidgetItem(dev))
-         for ass in attached:
-             if not any(ass.matches(dev) for dev in dom0_devs):
-+                # a row with the port and device id of the assignment, so that
-+                # Apply finds the assignment again (ass.device gives a
-+                # placeholder device id when the port is empty)
-                 self.dev_list.selected_list.addItem(
--                    DevListWidgetItem(ass.device)
-+                    DevListWidgetItem(
-+                        device_protocol.UnknownDevice.from_device(ass.virtual_device)
-+                    )
-                 )
- 
-         if (
-@@ -1634,10 +1656,12 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
-             ]
- 
-             for dev in new_devs:
--                old_assignments = [old for old in old_devs if old.matches(dev)]
-+                old_assignments = [
-+                    old for old in old_devs if assignment_has_row(old, dev)
-+                ]
+@@ -260,8 +275,6 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
+         self.__init_devices_tab__()
+         self.dev_list.selectedChanged.connect(self.devices_selection_changed)
+         self.no_strict_reset_button.clicked.connect(self.strict_reset_button_pressed)
+-        self.current_strict_reset_list = []
+-        self.new_strict_reset_list = []
+         self.define_strict_reset_devices()
+         self.device_radio_buttons = {
+             self.dev_network: DeviceCategory.Network,
+@@ -1637,7 +1650,7 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
+                 old_assignments = [old for old in old_devs if old.matches(dev)]
                  if not old_assignments:
                      options = {}
 -                    if dev.port_id in self.new_strict_reset_list:
@@ -135,7 +113,7 @@ index bcc4be9..63ba455 100644
                          options["no-strict-reset"] = True
                      ass = device_protocol.DeviceAssignment.new(
                          backend_domain=self.vm.app.domains["dom0"],
-@@ -1647,22 +1671,39 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
+@@ -1647,22 +1660,33 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
                          options=options,
                      )
                      self.vm.devices["pci"].assign(ass)
@@ -152,43 +130,34 @@ index bcc4be9..63ba455 100644
 -                    )
 -
 -                    self.vm.devices["pci"].assign(current_assignment)
--
--            for ass in self.vm.devices["pci"].get_assigned_devices(required_only=True):
--                if ass.device not in new_devs:
-+                    # the row stands for all of old_assignments: rewrite each
-+                    # one whose stored option differs from the new choice (an
-+                    # assignment shared by two rows is written once, since its
-+                    # options are updated in place)
-+                    for current_assignment in old_assignments:
++                    for current_assignment in strict_reset_assignments(
++                        old_assignments, dev
++                    ):
++                        # skip an assignment that already stores the new choice
 +                        if no_strict_reset(current_assignment) == (
 +                            dev in self.new_strict_reset_list
 +                        ):
 +                            continue
 +                        self.vm.devices["pci"].unassign(current_assignment)
-+
-+                        # an absent option means off on every qubesd version;
-+                        # a stored "False" meant on before qubes-core-admin
-+                        # 4.3.54
 +                        if dev in self.new_strict_reset_list:
 +                            current_assignment.options["no-strict-reset"] = True
 +                        else:
++                            # remove the option rather than store "False", which
++                            # qubesd before 4.3.54 reads as on
 +                            current_assignment.options.pop("no-strict-reset", None)
-+
 +                        self.vm.devices["pci"].assign(current_assignment)
-+
-+            # only assignments stored before this Apply can have lost their row
-+            for ass in old_devs:
-+                if not any(assignment_has_row(ass, dev) for dev in new_devs):
+ 
+             for ass in self.vm.devices["pci"].get_assigned_devices(required_only=True):
+                 if ass.device not in new_devs:
                      self.vm.devices["pci"].unassign(ass)
  
-+            # read the applied choice back, so that a second Apply sees a change
-+            self.current_strict_reset_list = []
++            # read the choice back, so that a second Apply sees a change
 +            self.define_strict_reset_devices()
 +
          except qubesadmin.exc.QubesException as ex:
              if utils.is_debug():
                  traceback.print_exc()
-@@ -1692,13 +1733,17 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
+@@ -1692,13 +1716,18 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
              self.pvh_dont_support_devs.setVisible(False)
  
      def define_strict_reset_devices(self):
@@ -200,15 +169,16 @@ index bcc4be9..63ba455 100644
 -                    assignment.port_id.replace("_", ":")
 -                )
 +        with_option = [
-+            assignment
-+            for assignment in self.vm.devices["pci"].get_assigned_devices(
-+                required_only=True
-+            )
-+            if no_strict_reset(assignment)
++            ass
++            for ass in self.vm.devices["pci"].get_assigned_devices(required_only=True)
++            if no_strict_reset(ass)
 +        ]
++        # the devices of the rows whose assignment has the option; the dialog
++        # and Apply compare devices too
++        self.current_strict_reset_list = []
 +        for i in range(self.dev_list.selected_list.count()):
 +            dev = self.dev_list.selected_list.item(i).dev
-+            if any(assignment_has_row(a, dev) for a in with_option):
++            if strict_reset_assignments(with_option, dev):
 +                self.current_strict_reset_list.append(dev)
          self.new_strict_reset_list = self.current_strict_reset_list.copy()
  
@@ -217,41 +187,38 @@ index bcc4be9..63ba455 100644
 2.43.0
 
 
-From 242218e545705882d0be4e4ea4f0e4790f417c28 Mon Sep 17 00:00:00 2001
+From 32ab22db83053c2cbd3f68294672fecb6d3a9d13 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
-Date: Wed, 16 Dec 2026 19:32:04 +0000
+Date: Wed, 16 Dec 2026 20:26:05 +0000
 Subject: [PATCH 2/2] tests: cover the PCI no-strict-reset option in Qube
  Settings
 
 ---
- qubesmanager/tests/test_vm_settings.py | 193 +++++++++++++++++++++++++
- 1 file changed, 193 insertions(+)
+ qubesmanager/tests/test_vm_settings.py | 172 +++++++++++++++++++++++++
+ 1 file changed, 172 insertions(+)
 
 diff --git a/qubesmanager/tests/test_vm_settings.py b/qubesmanager/tests/test_vm_settings.py
-index 6a6e317..56c7a80 100644
+index 6a6e317..a68f852 100644
 --- a/qubesmanager/tests/test_vm_settings.py
 +++ b/qubesmanager/tests/test_vm_settings.py
-@@ -2356,3 +2356,196 @@ def test_604_device_filter(settings_fixture):
+@@ -2356,3 +2356,175 @@ def test_604_device_filter(settings_fixture):
          if not item.isHidden():
              for i in item.dev.interfaces:
                  assert i.category not in settings_window.device_radio_buttons.values()
 +
 +
-+
-+
 +def _set_assigned(qubesapp, *assigned):
-+    # qubesd's answer to the reads of the assignments: one for every read, or
-+    # one per read (the state before an Apply, the state it reads back)
++    # qubesd's answer to the reads of the assignments: the same for every
++    # read, or one answer per read in the order of the reads
 +    answers = [b"0\x00" + a for a in assigned]
 +    key = ("test-pci-dev", "admin.vm.device.pci.Assigned", None, None)
 +    qubesapp.expected_calls[key] = answers if len(answers) > 1 else answers[0]
 +
 +
 +def _reopen_with_assigned(settings_fixture, qapp, assigned):
-+    old_window, _page, vm_name = settings_fixture
-+    _set_assigned(old_window.qubesapp, assigned)
-+    return vm_settings.VMSettingsWindow(
-+        old_window.qubesapp.domains[vm_name], "devices", qapp, old_window.qubesapp)
++    window = settings_fixture[0]
++    _set_assigned(window.qubesapp, assigned)
++    return vm_settings.VMSettingsWindow(window.vm, "devices", qapp, window.qubesapp)
 +
 +
 +def _assignment(device_id, port_id, options=b""):
@@ -276,6 +243,8 @@ index 6a6e317..56c7a80 100644
 +
 +
 +PRESENT_DEV = "0x8008:0x1234::p040000"
++PRESENT_ARG = "dom0+00_04.3+0x8008+0x1234++p040000"
++PRESENT = _assignment(PRESENT_DEV, "00_04.3")
 +LOST_DEV = "0x8008:0x6789::p050000"
 +NO_STRICT_RESET = b" _no-strict-reset='True'"
 +
@@ -283,18 +252,51 @@ index 6a6e317..56c7a80 100644
 +@check_errors
 +@pytest.mark.parametrize("settings_fixture", ["test-pci-dev"], indirect=True)
 +def test_605_device_no_strict_reset(settings_fixture, qapp):
-+    # the device is shown as selected; unselecting it removes the option from
-+    # the assignment that has it, while the port-wide assignment of the same
-+    # port, which doesn't have it, is left alone (the mock refuses any call
-+    # for it)
-+    assignment = _assignment(PRESENT_DEV, "00_04.3")
++    # the device is shown as selected; unselecting it and Apply remove the
++    # option; selecting it again and Apply in the same window set it again
++    with_option = b"dom0+00_04.3 " + PRESENT + NO_STRICT_RESET + b"\n"
++    without_option = b"dom0+00_04.3 " + PRESENT + b"\n"
++    settings_window = _reopen_with_assigned(settings_fixture, qapp, with_option)
++    qubesapp = settings_window.qubesapp
++    strict_call = _call("Assign", PRESENT_ARG, PRESENT)
++    no_strict_call = _call("Assign", PRESENT_ARG, PRESENT + NO_STRICT_RESET)
++    unassign_call = _call("Unassign", PRESENT_ARG)
++    qubesapp.expected_calls.update(
++        dict.fromkeys((strict_call, no_strict_call, unassign_call), b"0\x00"))
++
++    dialog = _strict_reset_dialog(settings_window, qapp)
++    assert _selected_rows(dialog) == [0]
++    dialog.device_list.clearSelection()
++    dialog.save_and_apply()
++    # Apply reads the assignments three times: before its changes, for the
++    # removal of unselected devices, and to read the choice back
++    _set_assigned(qubesapp, with_option, without_option, without_option)
++    settings_window.apply()
++    assert strict_call in qubesapp.actual_calls
++
++    dialog = _strict_reset_dialog(settings_window, qapp)
++    assert _selected_rows(dialog) == []
++    dialog.device_list.selectAll()
++    dialog.save_and_apply()
++    _set_assigned(qubesapp, without_option, with_option, with_option)
++    settings_window.apply()
++    assert no_strict_call in qubesapp.actual_calls
++
++
++@check_errors
++@pytest.mark.parametrize("settings_fixture", ["test-pci-dev"], indirect=True)
++def test_606_device_no_strict_reset_two_assignments(settings_fixture, qapp):
++    # a port-wide assignment without the option and a device-specific one with
++    # it: the device is shown as selected, and unselecting it and Apply rewrite
++    # only the assignment that has the option (the mock refuses any call for
++    # the port-wide one)
 +    settings_window = _reopen_with_assigned(
 +        settings_fixture, qapp,
 +        b"dom0+00_04.3 " + _assignment("*", "00_04.3") + b"\n"
-+        b"dom0+00_04.3 " + assignment + NO_STRICT_RESET + b"\n")
++        b"dom0+00_04.3 " + PRESENT + NO_STRICT_RESET + b"\n")
 +    qubesapp = settings_window.qubesapp
-+    strict_call = _call("Assign", "dom0+00_04.3+0x8008+0x1234++p040000", assignment)
-+    unassign_call = _call("Unassign", "dom0+00_04.3+0x8008+0x1234++p040000")
++    strict_call = _call("Assign", PRESENT_ARG, PRESENT)
++    unassign_call = _call("Unassign", PRESENT_ARG)
 +    qubesapp.expected_calls.update({strict_call: b"0\x00", unassign_call: b"0\x00"})
 +    dialog = _strict_reset_dialog(settings_window, qapp)
 +    assert _selected_rows(dialog) == [0]
@@ -307,127 +309,74 @@ index 6a6e317..56c7a80 100644
 +@check_errors
 +@pytest.mark.parametrize("settings_fixture", ["test-pci-dev"], indirect=True)
 +def test_607_device_no_strict_reset_replaced(settings_fixture, qapp):
-+    # the option belongs to the device it was set for, not to its port
++    # the option belongs to the device it was set for, not to its port: the
++    # device added in place of a missing one gets an assignment without it
 +    settings_window = _reopen_with_assigned(
 +        settings_fixture, qapp,
 +        b"dom0+00_04.3 " + _assignment(LOST_DEV, "00_04.3", NO_STRICT_RESET) + b"\n")
 +    qubesapp = settings_window.qubesapp
-+    qubesapp.expected_calls[("dom0", "admin.deviceclass.List", "details", None)] = (
-+        b"0\x00pci assignment_modes=required\n")
 +    new_call = _call("Assign", "dom0+00_04.3+_", _assignment("*", "00_04.3"))
 +    old_call = _call("Unassign", "dom0+00_04.3+0x8008+0x6789++p050000")
 +    qubesapp.expected_calls.update({new_call: b"0\x00", old_call: b"0\x00"})
++    assert _selected_rows(_strict_reset_dialog(settings_window, qapp)) == [0]
 +
-+    # replace the lost device with the device now at the same port
 +    dev_list = settings_window.dev_list
 +    dev_list.selected_list.item(0).setSelected(True)
 +    dev_list.remove_selected_button.click()
 +    dev_list.available_list.findItems(
 +        "Important Device", QtCore.Qt.MatchFlag.MatchContains)[0].setSelected(True)
 +    dev_list.add_selected_button.click()
-+
 +    assert _selected_rows(_strict_reset_dialog(settings_window, qapp)) == []
 +    settings_window.apply()
 +    assert new_call in qubesapp.actual_calls
-+    assert old_call in qubesapp.actual_calls
 +
 +
 +@check_errors
 +@pytest.mark.parametrize("settings_fixture", ["test-pci-dev"], indirect=True)
 +def test_608_device_no_strict_reset_device_only(settings_fixture, qapp):
-+    # a device-only assignment that matches two devices marks both; the
-+    # option belongs to the one assignment, so clearing one row clears it,
-+    # and a change of both rows writes the assignment once
++    # a device-only assignment that matches two devices marks both
 +    MockDevice(settings_fixture[0].qubesapp, dev_class="pci", backend_vm="dom0",
 +               device_id=PRESENT_DEV, port="00_05.3", product="Twin", vendor="Test")
-+    assignment = _assignment(PRESENT_DEV, "*")
-+    with_option = b"dom0+* " + assignment + NO_STRICT_RESET + b"\n"
-+    without_option = b"dom0+* " + assignment + b"\n"
-+    settings_window = _reopen_with_assigned(settings_fixture, qapp, with_option)
-+    qubesapp = settings_window.qubesapp
-+    device = "dom0+_+0x8008+0x1234++p040000"
-+    strict_call = _call("Assign", device, assignment)
-+    no_strict_call = _call("Assign", device, assignment + NO_STRICT_RESET)
-+    unassign_call = _call("Unassign", device)
-+    qubesapp.expected_calls.update(
-+        dict.fromkeys((strict_call, no_strict_call, unassign_call), b"0\x00"))
-+    dialog = _strict_reset_dialog(settings_window, qapp)
-+    assert _selected_rows(dialog) == [0, 1]
-+    dialog.device_list.item(0).setSelected(False)
-+    dialog.save_and_apply()
-+    _set_assigned(qubesapp, with_option, without_option)
-+    settings_window.apply()
-+    assert strict_call in qubesapp.actual_calls
-+    dialog = _strict_reset_dialog(settings_window, qapp)
-+    assert _selected_rows(dialog) == []
-+    dialog.device_list.selectAll()
-+    dialog.save_and_apply()
-+    _set_assigned(qubesapp, without_option, with_option)
-+    settings_window.apply()
-+    assert no_strict_call in qubesapp.actual_calls
-+    assert qubesapp.actual_calls.count(unassign_call) == 2
++    settings_window = _reopen_with_assigned(
++        settings_fixture, qapp,
++        b"dom0+* " + _assignment(PRESENT_DEV, "*") + NO_STRICT_RESET + b"\n")
++    assert _selected_rows(_strict_reset_dialog(settings_window, qapp)) == [0, 1]
 +
 +
 +@check_errors
 +@pytest.mark.parametrize("settings_fixture", ["test-pci-dev"], indirect=True)
 +def test_609_device_no_strict_reset_lost(settings_fixture, qapp):
-+    # two lost devices at one port share a label but keep their own choice; a
-+    # lost device at a port with no device keeps its assignment on Apply; a
-+    # stored "False" shows as off, as qubesd 4.3.54 and later read it; the
-+    # row of a lost device doesn't keep a port-wide assignment of its port
-+    settings_window = _reopen_with_assigned(
-+        settings_fixture, qapp,
-+        b"dom0+00_04.3 " + _assignment("*", "00_04.3") + b"\n"
-+        b"dom0+00_04.3 " + _assignment(LOST_DEV, "00_04.3", NO_STRICT_RESET) + b"\n"
-+        b"dom0+00_04.3 " + _assignment("0x8008:0x1111::p050000", "00_04.3") + b"\n"
-+        b"dom0+00_06.0 " + _assignment(LOST_DEV, "00_06.0", NO_STRICT_RESET) + b"\n"
-+        b"dom0+00_07.0 "
-+        + _assignment(LOST_DEV, "00_07.0", b" _no-strict-reset='False'\n"))
++    # three missing devices at one port share a label but keep their own
++    # choice, and a stored "False" shows as off, as qubesd reads it; selecting
++    # one of them writes its own assignment, not the port-wide assignment of
++    # the present device (the mock refuses any call for it), and the choice
++    # read back marks that row only
++    lost = _assignment("0x8008:0x1111::p050000", "00_04.3")
++
++    def state(lost_options):
++        return (
++            b"dom0+00_04.3 " + _assignment("*", "00_04.3") + b"\n"
++            b"dom0+00_04.3 " + _assignment(LOST_DEV, "00_04.3", NO_STRICT_RESET) + b"\n"
++            b"dom0+00_04.3 " + lost + lost_options + b"\n"
++            b"dom0+00_04.3 " + _assignment(
++                "0x8008:0x2222::p050000", "00_04.3", b" _no-strict-reset='False'")
++            + b"\n")
++
++    settings_window = _reopen_with_assigned(settings_fixture, qapp, state(b""))
 +    qubesapp = settings_window.qubesapp
++    device = "dom0+00_04.3+0x8008+0x1111++p050000"
++    no_strict_call = _call("Assign", device, lost + NO_STRICT_RESET)
++    qubesapp.expected_calls.update(
++        {no_strict_call: b"0\x00", _call("Unassign", device): b"0\x00"})
 +    dialog = _strict_reset_dialog(settings_window, qapp)
-+    assert dialog.device_list.count() == 5
-+    assert dialog.device_list.item(1).text() == dialog.device_list.item(2).text()
-+    assert _selected_rows(dialog) == [1, 3]
++    assert len({dialog.device_list.item(i).text() for i in range(1, 4)}) == 1
++    assert _selected_rows(dialog) == [1]
++    dialog.device_list.item(2).setSelected(True)
 +    dialog.save_and_apply()
++    _set_assigned(qubesapp, state(b""), state(NO_STRICT_RESET), state(NO_STRICT_RESET))
 +    settings_window.apply()
-+    assert not [c for c in qubesapp.actual_calls if c[1].endswith(".Assign")]
-+
-+    # removing the present device removes the port-wide assignment only
-+    port_call = _call("Unassign", "dom0+00_04.3+_")
-+    qubesapp.expected_calls[port_call] = b"0\x00"
-+    settings_window.dev_list.selected_list.item(0).setSelected(True)
-+    settings_window.dev_list.remove_selected_button.click()
-+    settings_window.apply()
-+    unassigns = [c for c in qubesapp.actual_calls if c[1].endswith("Unassign")]
-+    assert unassigns == [port_call]
-+
-+
-+@check_errors
-+@pytest.mark.parametrize("settings_fixture", ["test-pci-dev"], indirect=True)
-+def test_610_device_no_strict_reset_added_back(settings_fixture, qapp):
-+    # the row of a lost device at an empty port is removed and applied, then
-+    # added back and applied: the assignment written for the port stays (the
-+    # mock refuses the call that would remove it)
-+    settings_window = _reopen_with_assigned(
-+        settings_fixture, qapp,
-+        b"dom0+00_06.0 " + _assignment(LOST_DEV, "00_06.0") + b"\n")
-+    qubesapp = settings_window.qubesapp
-+    qubesapp.expected_calls[("dom0", "admin.deviceclass.List", "details", None)] = (
-+        b"0\x00pci assignment_modes=required\n")
-+    new_call = _call("Assign", "dom0+00_06.0+_", _assignment("*", "00_06.0"))
-+    lost_call = _call("Unassign", "dom0+00_06.0+0x8008+0x6789++p050000")
-+    qubesapp.expected_calls.update({new_call: b"0\x00", lost_call: b"0\x00"})
-+    dev_list = settings_window.dev_list
-+    dev_list.selected_list.item(0).setSelected(True)
-+    dev_list.remove_selected_button.click()
-+    settings_window.apply()
-+
-+    # the second Apply finds nothing stored and reads its own assignment back
-+    _set_assigned(qubesapp, b"", b"dom0+00_06.0 " + _assignment("*", "00_06.0") + b"\n")
-+    dev_list.available_list.item(dev_list.available_list.count() - 1).setSelected(True)
-+    dev_list.add_selected_button.click()
-+    settings_window.apply()
-+    assert new_call in qubesapp.actual_calls
++    assert no_strict_call in qubesapp.actual_calls
++    assert _selected_rows(_strict_reset_dialog(settings_window, qapp)) == [1, 2]
 -- 
 2.43.0
 

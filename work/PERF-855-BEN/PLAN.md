@@ -59,14 +59,25 @@ C. #855 as it is: per-qube XML result caches (`_attachments`, `_attachments_with
    has them); the draft also keys `_attachments` by port_id in one handler and by vm in another, and calls `.append()` on
    a dict in `on_device_attach`. ben rejects this direction himself.
 
+## Revision after round 1 (critic gpt-6.3-astra; answers in COUNCIL round-1/RESPONSES.md)
+
+A is revised to A': no authoritative cache. `BlockDevice.attachment` stays a live libvirt read (through the one XML
+parser `get_device_attachments()`, `_is_attached_to` deleted); the `device-list:block` handler computes that map once per
+listing and hands each device its frontend, so `Available` makes one XMLDesc per running qube instead of one per device
+per running qube; the two callers that enumerate devices for the event cache (`domain-load`, `domain-qdb-change`) take
+the frontend from the listed devices instead of computing the map a second time. PCI: no lifetime object reuse; ben's
+node-XML memo per object stays and his `_all_devices`/`_attached` lifetime caches go, so a listing reads each node XML
+once and still enumerates live. Tests assert behaviour and a bound of N XMLDesc per listing. The proof separates
+in-process arms (main, #855 rebased, prototype) from shipped-package arms (stock 4.3.53, 4.3.53 + backport,
+interleaved), diffs the tool outputs between arms, and the comment quotes measured numbers only.
+
 ## Maintainers' preference
 
-ben: "I don't like caching the libvirt XMLDesc at all" (#855, 16 Dec) and his hint "see the events to invalidate the
-cache" names the events that maintain `devices_cache` (domain-shutdown, domain-load, domain-qdb-change, attach, detach);
-his usb-proxy design reads attachments from that same kind of cache (fbe494a "Query attachments from cache"; marmarek
-reverted it only for the port bug and said #65 is fine to reopen). marmarek on #999: no extra passes, no duplication;
-`_cache_get` and its FIXME are his. So A, as separate commits on top of ben's four (he asked not to squash), with the
-benchmark method and numbers in the proof folder and the summary in the comment. The comment also says plainly that the
-client tool, not qubesd, is most of a `qvm-block ls` here, and that the per-qube Attached caches of #855 buy about 5 ms.
+ben: "I don't like caching the libvirt XMLDesc at all" (#855, 16 Dec) and he suggested checking the invalidation
+events after the usb-proxy work; his TODO lists `virsh`/`xl` changes as something the implementation must support.
+marmarek on #999: no extra passes, no duplication. A' keeps every read live, adds no state beyond one map per listing,
+and removes the draft's four caches. Separate commits on top of ben's four (rebased on main, authorship kept), with the
+benchmark method and raw numbers in the proof folder; the comment gives the design, the decisive measurement, its
+limitation (the client accounted for about 270 ms of the 431 ms stock `qvm-block ls`) and one link.
 
-Choice: A.
+Choice: A'.

@@ -2,8 +2,8 @@
 
 Title stays: `settings: show and clear the PCI no-strict-reset option [bug:low]`. Kind bug, no security claim.
 Audience: the package maintainer (marmarta), who closed the PR for an unreadable description and an
-incomprehensible code comment. Short, plain, no headings, no bold-label lists. Tree that ships: 50328dfe (two
-commits on upstream `main` 55a87fe7ae5d: the fix, then the tests).
+incomprehensible code comment. Short, plain, no headings, no bold-label lists. Tree that ships: 3152a54e (two
+commits on upstream `main` 55a87fe7ae5d: the fix, then the tests). The fix commit changes 2 files, +57/-30.
 
 ## Visible (V)
 
@@ -14,18 +14,19 @@ commits on upstream `main` 55a87fe7ae5d: the fix, then the tests).
 - Cause: the window stores the port ids of those devices as `00:1f.3` and compares them with the `00_1f.3` form the
   device list uses, so nothing ever matches.
 - Change: keep the choice per device instead of per port. The window marks the rows of the devices tab whose
-  assignment has the option, the dialog and Apply compare devices (as Apply already does when it removes
-  assignments), Apply removes the option instead of storing `False` (qubesd before qubes-core-admin 4.3.54 reads a
-  stored `False` as on), and after Apply the window reads the choice back, so a second change in the same window
-  works. A stored value is read the way qubesd reads it, so a `False` written by another tool shows as off.
+  assignment has the option, the dialog and Apply compare the devices of the rows (as Apply already does when it
+  removes assignments), Apply writes the choice to each assignment of the device whose stored option differs,
+  removes the option instead of storing `False` (qubesd before qubes-core-admin 4.3.54 reads a stored `False` as
+  on), and reads the choice back after Apply, so a second change in the same window works. A stored value is read
+  the way qubesd reads it, so a `False` written by another tool shows as off.
 - Why per device (one clause): a device added in place of a missing one doesn't inherit the missing device's
-  choice, and a device-only assignment that matches two devices marks both.
-- One more sentence of what the change does: the row of a missing device is built from its assignment's port and
-  device id, and one rule says which assignments a row stands for (a present device: every assignment that matches
-  it; a missing device's row: its own only). Apply uses it to find, rewrite and remove assignments: a changed row is
-  written to each of its assignments whose stored option differs (a port-wide assignment and a device-specific one
-  for the same device both follow the row; a device-only assignment with two rows is written once), and only
-  assignments that existed before the Apply can be removed, so one the same Apply created stays.
+  choice, missing devices at one port keep their own choice, and a device-only assignment that matches two
+  devices marks both.
+- One rule says which assignments carry a device's choice: a present device has every assignment that matches
+  it; the row of a missing device has its own assignment only, because a port-wide assignment of its port
+  belongs to the device now at that port (so choosing the option for a missing device never turns it on for the
+  present one).
+- What the change doesn't touch: how assignments are created and removed on Apply (unchanged from `main`).
 - Trailer: `Fixes QubesOS/qubes-issues#5554`, then the one-sentence disclosure naming the models.
 
 ## Testing and verification spoiler (T)
@@ -37,18 +38,20 @@ commits on upstream `main` 55a87fe7ae5d: the fix, then the tests).
   option, selecting and Apply set it again, and a second Apply in the same window works. With a port-wide
   assignment without the option and a device-specific one with it for the same device, the row shows selected and
   unselecting it removes the option from the device-specific assignment and leaves the port-wide one as it was. A
-  device added in place of a missing one gets no option; a device-only assignment that matches two identical
-  network controllers shows both rows selected (the official package shows neither). The row of a missing device
-  removed and applied, then added back and applied, ends with an assignment for its port (ADDED_BACK_RESULT).
-  Adding a device with "no strict reset" chosen, removing it, and saving the Advanced tab work the same with both
-  packages. Official again: the same as the first run; stock package restored, `rpm -V` clean.
+  device added in place of a missing one gets no option; with a port-wide assignment of a present device and the
+  assignment of a missing device at the same port, choosing the option for the missing device writes its own
+  assignment and leaves the present device's alone (the official package writes the present device's assignment
+  and then shows both selected); a device-only assignment that matches two identical network controllers shows
+  both rows selected (the official package shows neither). Adding a device with "no
+  strict reset" chosen, removing it, and saving the Advanced tab work the same with both packages. Official again:
+  the same as the first run; stock package restored, `rpm -V` clean.
 - Unit: the repository's CI jobs in a container: pylint 10.00/10; 427 passed, 1 skipped (`main`: 422). Five new
-  tests; three fail on `main`; one fails with the closed head's per-port code; each rule of the change has a
-  one-line mutant that fails a test.
+  tests; all five fail on `main`; four fail with the closed head's per-port code.
 - Not tested: starting a qube with the device attached (the assignment was read back from qubesd), and pointer input
-  (a script pressed the buttons). Apply with a device-only assignment that matches several devices, and the row of a
-  missing device at a port that no longer exists (qubesd refuses to create such an assignment on this host), are
-  covered by unit tests only.
+  (a script pressed the buttons). Not changed and not covered: Apply with a device-only assignment that matches
+  several devices (the existing removal pass can't map it to one device), and a missing device at a port with no
+  device (the client gives its row a placeholder id, so Apply doesn't find its assignment); both behave as on
+  `main`.
 - Known limit (one clause, in the fold): with qubesd before qubes-core-admin 4.3.54 a stored `False` shows as off
   here while that qubesd applies the option; selecting the device and Apply writes `True`, which every version
   reads as on.
@@ -65,15 +68,15 @@ commits on upstream `main` 55a87fe7ae5d: the fix, then the tests).
 One fold each, decisive lines only (the command and the few output lines), full logs on the proof page:
 - "Official package": the strict-off lines (dialog shows False; option still True after Apply).
 - "With the commits": the strict-off lines (dialog True; option gone after Apply), the strict-on second Apply, the
-  two-assignments lines, the replacement lines, the device-only lines, the added-back lines.
+  two-assignments lines, the replacement lines, the lost-at-port lines, the device-only lines.
 - "Official package again": the strict-off lines.
 - "Unit tests": the pylint score and the pytest totals on the branch and on `main`.
 In the folds the qube is "test-hvm" (named `e2e-v3487-hvm` in the raw logs on the proof page).
 
 ## Not in the body (X)
 
-Host name, boot ids, lane names, the council rounds, the closed head's behaviour, the earlier runs, the screensaver,
-KSM (not a timing claim), the libvirt refusal of a non-existent port.
+Host name, boot ids, lane names, the council rounds, the closed head's behaviour, the earlier runs and trees, the
+screensaver, KSM (not a timing claim), the libvirt refusal of a non-existent port.
 
 ## Models (for the disclosure sentence; from the proof page table)
 

@@ -79,6 +79,7 @@ FILES = {  # local path -> repo path
     f'{HOME}/sec/ledger/radicle/sync-tracker.sh': 'ops/tools/radicle/sync-tracker.sh',
     f'{HOME}/sec/ledger/radicle/sync-lfs.sh': 'ops/tools/radicle/sync-lfs.sh',
     f'{HOME}/sec/ledger/radicle/sync-backups.sh': 'ops/tools/radicle/sync-backups.sh',
+    f'{HOME}/sec/ledger/radicle/sync-perf-review.sh': 'ops/tools/radicle/sync-perf-review.sh',
     f'{HOME}/sec/ledger/run_lane2.sh': 'ops/tools/run_lane2.sh',
     f'{HOME}/sec/ledger/briefs/SEC-WRITER.template.md': 'ops/tools/SEC-WRITER.template.md',
     f'{HOME}/sec/ledger/resume_when_idle.sh': 'ops/tools/resume_when_idle.sh',

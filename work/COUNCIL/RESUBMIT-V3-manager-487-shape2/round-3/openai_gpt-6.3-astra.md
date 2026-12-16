@@ -1,0 +1,12 @@
+BLOCKING:
+- `qubesmanager/settings.py:77-79,1666-1668,1729`: Narrow the exact-match restriction to missing devices with an explicit device ID. | An empty port with a port-wide assignment produces an `UnknownDevice` without an explicit ID. The assignment matches that row but does not equal it. I ran the base and final dialog and Apply methods with the real client lookup and mocked writes. Selecting the row on `main` issued one Unassign and one Assign with `no-strict-reset=True`. Tree `3152a54e` issued neither and returned no error. A stored option also disappears from the dialog. This is a regression distinct from the documented missing device-specific assignment case. | Keep exact matching for identified missing devices, including `test_609`, and retain the existing wildcard matching for an empty port's own assignment.
+
+NON-BLOCKING:
+- Smallest fix | Use the same device identity when reading, displaying and applying the option, remove the option when cleared, and refresh the saved choice after Apply. The diff goes beyond that by excluding the empty-port case above.
+- State ownership | `VMSettingsWindow.define_strict_reset_devices()` owns both lists at `settings.py:1718-1731`, called at `:278,1688`. `device_list.py:45-53,58-62` displays and edits the pending choice. `settings.py:67-70,1670,1722` interprets the option. `:73-79,1650,1666-1668,1729` filters assignments. `:1653,1663-1664,1671,1675` repeats the pending membership check. The present-device path at `:1666` repeats `matches()` on assignments already filtered at `:1650`.
+- Existing helpers | I searched Manager and the client for strict reset handling, assignment matching, equality, boolean conversion and PCI fixtures. `DeviceAssignment.matches()`, `DeviceAssignment.__eq__()`, `VirtualDevice.is_device_id_set`, `DevListWidgetItem.dev` and `settings_fixture` already supply the relevant distinctions. `qbool()` raises on unknown strings.
+- Tests | Keep `test_605` through `test_609`. Each checks visible selection or an assignment write. None merely exercises a guard. The supplied logs show all five fail on the base and pass on this tree. `test_609` also fails on the previous tree.
+- Scope | Existing tests, assignment creation defaults and the removal pass are unchanged. The option reader now accepts four affirmative strings, clearing removes the key, and Apply updates every differing matching assignment and rereads the result. The live device-only case verified display, not Apply.
+
+CHOICE: n/a
+VERDICT: shrink

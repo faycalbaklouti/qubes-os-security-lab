@@ -1,44 +1,61 @@
-# Context for the shape round of QubesOS/qubes-manager#487 (rewrite, lane RESUBMIT-V3-manager-487; council item RESUBMIT-V3-manager-487-shape2, round 1)
+# Context for the shape round of QubesOS/qubes-manager#487 (rewrite, lane RESUBMIT-V3-manager-487; council item RESUBMIT-V3-manager-487-shape2, round 3, the cap)
 
-- The exact tree that would ship: 50328dfe375887401acb708d9e81d9994bb2f337 (TREE.txt), two commits on upstream
-  `main` 55a87fe7ae5d: fix ba3f8d4 (`qubesmanager/settings.py`, `qubesmanager/device_list.py`), tests 242218e. A
-  checkout of exactly that tree: /srv/lanes/RESUBMIT-V3-manager-487/work/qm (branch `v3/487`;
+- The exact tree that would ship: 3152a54e64916d7acb9bda7a7c82220e595b2737 (TREE.txt), two commits on upstream
+  `main` 55a87fe7ae5d: fix b9ded03 (`qubesmanager/settings.py`, `qubesmanager/device_list.py`), tests 32ab22d
+  (`qubesmanager/tests/test_vm_settings.py`). A checkout of exactly that tree:
+  /srv/lanes/RESUBMIT-V3-manager-487/work/qm (branch `v3/487-r2`;
   `git -C /srv/lanes/RESUBMIT-V3-manager-487/work/qm diff main`). Read the whole repository there. Do not edit it.
   The qubesadmin client: /srv/lanes/RESUBMIT-V3-manager-487/work/cac (`qubesadmin/device_protocol.py`,
   `qubesadmin/devices.py`).
-- Why a new council item: the previous item (RESUBMIT-V3-manager-487) used its four rounds. Its shape round 4 (GPT 6.3
-  Astra, on tree 03259baa) found two regressions in the rewrite, both reproduced by the critic; the orchestrator
-  ordered both fixed and one fresh shape review on the new tree. What changed since round 4, and the author's answer
-  to every round-4 point: RESPONSES-round-4.md (the answers) and the diff of this tree against 03259baa
-  (`git -C /srv/lanes/RESUBMIT-V3-manager-487/work/qm diff v3/487-r4 v3/487`):
-  1. Apply rewrote only the first matching assignment (`old_assignments[0]`) while the reader marks a row when any
-     matching assignment has the option. Now the toggle branch rewrites each assignment the row stands for whose
-     stored option differs from the new choice, through the same read rule as the reader (`no_strict_reset()`,
-     one function, two callers). The `rewritten` list is gone: an assignment shared by two rows is written once
-     because its options are updated in place, so the second row sees the value it wants and skips it (`test_608`,
-     mutant `arm-no-value-check`).
-  2. The removal pass read `get_assigned_devices()` again, so it saw and unassigned an assignment the same Apply had
-     just created (a missing device's row at an empty port, removed, applied, added back, applied). Now it iterates
-     over `old_devs`, the assignments stored before this Apply.
-- Plan and the earlier answers: PLAN.md, RESPONSES-round-1.md, RESPONSES-round-2.md, RESPONSES-round-3.md.
-- Tests (Fedora 41 CI image, as `.gitlab-ci.yml`): ci-final.log on this tree (pylint 10.00/10, 427 passed, 1 skipped,
-  screenshots job), ci-main.log (422 passed on `main`), arms.log on this tree: `605`, `608`, `609` fail on `main` and
-  with the fix reverted; the round-4 tree with these tests fails `605` (port-wide assignment rewritten instead of
-  the one with the option), `608` and `610` (the new port assignment unassigned in the same Apply); the closed
-  head's per-port code fails `605`, `607`, `608`, `609`; one single-point mutant per rule: `arm-first-only` (`605`),
-  `arm-fresh-removal` (`608`, `610`), `arm-no-value-check` (`605`, `608`), `arm-truthiness` (`609`),
-  `arm-lost-row-placeholder` (`609`), `arm-matches-only` (`609`), `arm-no-readback` (`608`).
-- style-shape.txt: 0 failures; WARN size 109 changed non-test lines; WARN same-stmt on a loop the file already
-  writes twice. Reasons: the per-device record touches the reader, the three comparisons and the write in Apply,
-  the lost-row construction, the removal loop and the read-back; the dialog loses its text-keyed dict. Test lines
-  137 for 47 non-test lines (within the 3:1 rule). Five tests for the behaviours the commit message names, each with
-  a mutant that fails it.
-- Live: bare-metal Qubes OS 4.3.2 (KSM off, real Xorg :0), run 6 on this tree (out/run6/): official package,
-  package from the tag plus these two commits (same added and removed lines as on `main`), official again. Seven
-  of its eight scenarios ran, including the round-4 case `two-assignments` (a port-wide assignment without the
-  option and a device-specific one with it: the row shows selected, unselecting it removes the option from the
-  device-specific assignment and leaves the port-wide one alone). The `added-back` scenario did not run: its setup
-  command (an assignment at a port that does not exist on the host) was refused by qubesd, so that case is covered
-  by `test_610` only; the corrected scenario (a lost device at a present port) is prepared for the next run.
+- What this round is: round 2 of this item (GPT 6.3 Astra, on tree fdaffcde) blocked on one point, which the
+  orchestrator allowed one final round for: a port-wide assignment matches every missing device at its port, so
+  with a port-wide assignment and lost-device assignments at one port, selecting a lost row and Apply rewrote the
+  port-wide assignment and the read-back then marked the present device too. The answer to every round-2 point:
+  RESPONSES-shape2-round-2.md. What changed since round 2 (`git -C work/qm diff 1881fa5 v3/487-r2`):
+  - one module function next to the option reader, `strict_reset_assignments(assignments, dev)`: the assignments
+    that carry a row's strict reset choice are every one that matches a present device, but only the own
+    assignment of a missing device (an `UnknownDevice` row: `ass == dev`, port and device id), since a port-wide
+    assignment of its port is the present device's. The reader (`define_strict_reset_devices()`) and the rewrite
+    loop of Apply use it; the creation decision (`if not old_assignments`, `matches()`) and the removal pass
+    stay `main`'s. Fix commit +57/-30 in 2 files (was +46/-30; the old tree 50328dfe was +76/-33).
+  - `test_609` extended through save, Apply and read-back: select the second lost row, Apply; expected `Assign`
+    of that row's own assignment with the option; the mock refuses any call for the port-wide assignment; the
+    mock's answers after the Apply carry the option on that assignment, and the dialog opened again shows rows
+    1 and 2 selected and not row 0 (the present device). arm-prev-tree-609.log: with the final test file, the
+    round-2 tree's code fails `test_609` ("Unexpected call ... dom0+00_04.3+_"), the other nine pass; the surplus
+    blank line is gone.
+  - the live driver got the scenario `lost-at-port` (a port-wide assignment of the SMBus controller and the
+    assignment of a device that is gone from the same port; select only the row of the device that is gone,
+    Apply, read the assignments back from qubesd, open the dialog again).
+- Still deliberately not changed (stock behaviour, out of this PR's scope): (1) the row of a missing device at a
+  port with no device carries the client's placeholder device id (`DeviceCollection.__getitem__` returns
+  `UnknownDevice` without an id), so Apply doesn't find its assignment and writes a port-wide one, as on `main`;
+  such a row isn't shown as selected either, consistently with Apply; (2) Apply's removal pass calls
+  `ass.device`, which raises `ProtocolError` for a device-only assignment that matches several devices, as on
+  `main`; the reader of this tree doesn't call `ass.device`, so the window opens and the dialog marks both
+  devices (`test_608`); the live `device-only` scenario presses Cancel for that reason.
+- Tests (tests commit, next to `test_604`; `settings_fixture`'s `test-pci-dev` qube, the mock's expected-calls
+  store): `605` the device shows selected, unselecting and Apply remove the option, selecting again and Apply in
+  the same window set it (the read-back); `606` a port-wide assignment without the option next to a
+  device-specific one with it: the row shows selected and clearing rewrites only the one with the option; `607`
+  the device added in place of a missing one gets an assignment without the option; `608` a device-only
+  assignment matching two devices marks both (the window opens); `609` three missing devices at one port share a
+  label and keep their own choice, a stored `False` shows as off, selecting one of them writes its own assignment
+  and the read-back marks that row only. arms5.log: all five fail on `main` with these tests and pass on this
+  tree; the closed head's per-port code fails `606`-`609`. ci-final5.log: the repository's CI jobs in the Fedora
+  41 image (pylint 10.00/10, run-tests.sh 427 passed 1 skipped, screenshots) on this tree.
+- style-shape.txt: 0 failures, 3 warnings. Size 87 changed non-test lines: the record moves from port ids to
+  devices in the reader, the dialog (two methods) and the three comparisons of Apply, plus the rewrite loop, the
+  option removal, the read-back and the one-function rule above; nothing else is touched. Test ratio 120 lines
+  for 35: five behaviours named in the commit message, each with its own qubesd state (the mock's `Assigned`
+  answer) and expected calls; the helpers are shared. same-stmt: the loop over `selected_list` is the file's own
+  idiom (written twice on `main`).
+- Live: bare-metal Qubes OS 4.3.2 (KSM off, real Xorg :0), run 8 on this exact tree (out/run8/; package
+  1.0.v3487r9 = tag v4.3.25-1 plus these two commits, same added and removed lines as on `main`): official
+  package 4.3.25-1, the package from the tree, official again; eight scenarios per arm, the driver fails closed
+  (a setup command that fails or leaves fewer assignments than the scenario needs, or a driver exit, fails the
+  run). Run 7 (out/run7/) ran the same fix code before the one-function change with seven scenarios.
+- Plan and the earlier answers: PLAN.md (option A; its removal and creation parts no longer apply),
+  RESPONSES-round-1..4.md of the first item, RESPONSES-shape2-round-1.md, RESPONSES-shape2-round-2.md.
 - The problem: QubesOS/qubes-issues#5554, filed by marmarek. The PR is closed; the body is edited in place and the
   maintainer is asked to reopen; the branch gets these commits only after a reopen.

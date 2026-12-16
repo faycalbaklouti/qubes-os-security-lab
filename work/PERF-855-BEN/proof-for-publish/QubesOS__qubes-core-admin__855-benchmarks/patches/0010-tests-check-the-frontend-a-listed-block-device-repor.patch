@@ -1,0 +1,60 @@
+From 0702f8f23782303be14c3fedf4e6ae589f16b77f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 20:36:20 +0000
+Subject: [PATCH 10/10] tests: check the frontend a listed block device reports
+
+The backend lists the frontend after attachment and omits it after
+detachment, in the device object and in its serialized form. Checked
+in the existing attach, detach and reattach subtests.
+---
+ qubes/tests/integ/devices_block.py | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/qubes/tests/integ/devices_block.py b/qubes/tests/integ/devices_block.py
+index ccd746a4..7f5e87bf 100644
+--- a/qubes/tests/integ/devices_block.py
++++ b/qubes/tests/integ/devices_block.py
+@@ -401,6 +401,7 @@ class AttachMixin:
+             self.loop.run_until_complete(
+                 self.frontend.run_for_stdio("ls /dev/xvdi")
+             )
++            self.assertListedAttachment(self.frontend)
+ 
+         with self.subTest("detach"):
+             self.loop.run_until_complete(
+@@ -416,6 +417,7 @@ class AttachMixin:
+             self.assertIsNone(
+                 self.device.data.get("test_frontend_domain", None)
+             )
++            self.assertListedAttachment(None)
+ 
+         with self.subTest("reattach"):
+             self.loop.run_until_complete(
+@@ -427,6 +429,24 @@ class AttachMixin:
+             self.loop.run_until_complete(
+                 self.frontend.run_for_stdio("ls /dev/xvdi")
+             )
++            self.assertListedAttachment(self.frontend)
++
++    def assertListedAttachment(self, frontend):
++        """The backend's listing reports the device attached to ``frontend``
++        (None: to nobody), also in its serialized form."""
++        for dev in self.backend.devices["block"]:
++            if dev.port_id == self.device_ident:
++                break
++        else:
++            self.fail("Device {} not listed".format(self.device_ident))
++        self.assertEqual(dev.attachment, frontend)
++        if frontend is None:
++            self.assertNotIn(b"attachment=", dev.serialize())
++        else:
++            self.assertIn(
++                "attachment='{}'".format(frontend.name).encode(),
++                dev.serialize(),
++            )
+ 
+ 
+ def create_testcases_for_templates():
+-- 
+2.43.0
+

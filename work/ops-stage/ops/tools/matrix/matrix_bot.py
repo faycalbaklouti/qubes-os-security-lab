@@ -401,7 +401,16 @@ KIND_WORDS = {'sec': ('security fix', 'security issue'), 'bug': ('bug fix', 'bug
 TECH_BITS = re.compile(r'\s*\((?:head|tree|signed|COMMENT|APPROVE|post_apply|resubmit_apply|judge|lane|text by|council)\b[^()]*\)'
                        r'|\b(?:signed|tree|head) [0-9a-f]{7,40}\b,?|\s*verdict [\w.-]+\.json|;?\s*item [\w.-]+'
                        r'|[,;]?\s*(?:Message-ID|In-Reply-To) <[^>]*>|[,;]?\s*refused=\{[^}]*\}|[,;]?\s*Sent uid \d+'
-                       r'|\s*\(To [^()]*\)')
+                       r'|\s*\(To [^()]*\)|[;,]?\s*(?:judged \w+ in )?verdict [\w.-]+')
+
+
+def mail_recipients(text):
+    """The recipients of a sent mail in plain words, without addresses: the room needs who was written to, not where."""
+    text = re.sub(r'\s*<[^>]+>', '', text)
+    text = text.replace('security@xenproject.org', 'the Xen security team')
+    text = re.sub(r'\b([\w.-]+)@lists\.[\w.-]+', r'the \1 list', text)
+    text = re.sub(r'\(Cc ([^()]*)\)', r'(copy to \1)', text)
+    return re.sub(r'\b[\w.+-]+@[\w.-]+\.\w+', 'a maintainer', text)
 
 
 def gh_get(path):
@@ -492,6 +501,11 @@ def describe_action(line, reply_line=None):
     try:
         if t.startswith('mail:'):
             return '**Mail** ' + TECH_BITS.sub('', t[5:].strip())
+        # The send log's own form (mailed <recipients>: "<subject>" (<internal references>)): the room gets who was
+        # written to and the subject, never the references (16 Dec: three digests carried verdict names).
+        mailed = re.match(r'mailed (.+?): "([^"]+)"', t)
+        if mailed:
+            return f'**Mail** to {mail_recipients(mailed.group(1))}: "{mailed.group(2)}"'
         rev = re.match(r'(https://github\.com/\S+?/pull/\d+): (?:pushed|set the body)\b', t)
         if rev:
             m = GH_REF.match(rev.group(1))

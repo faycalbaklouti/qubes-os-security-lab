@@ -1,0 +1,20 @@
+libxl: add and remove the stubdomain's vif on NIC hotplug
+
+An HVM using an emulated NIC in a stubdomain can keep sending through
+its old backend after a live backend change.  The emulated NIC sends
+through the vif of the stubdomain.  libxl creates that vif only when
+it starts the stubdomain, and hotplug updates only the guest's vif.
+Qubes OS hits this when the user changes the net qube of a running HVM
+whose guest drives the emulated NIC (guests that unplug it at boot use
+their PV vif instead):
+https://github.com/QubesOS/qubes-issues/issues/6829
+
+Remove the matching stubdomain vif, looked up in xenstore, before the
+guest's vif.  On a hotplug add, copy the NIC to the stubdomain after
+libxl assigns the guest's devid, replacing any vif an older toolstack
+left at that devid.  The stubdomain's operations do not update the
+JSON config, since a stubdomain has none of its own.  If adding the
+stubdomain vif fails, try to remove the vifs this operation created
+and return the original error.  Domain creation and destruction are
+unchanged.
+

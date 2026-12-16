@@ -29,6 +29,17 @@ SPARE=$(qvm-run -u root -p "$BACK" "losetup -j /rw/p855/disk6.img | cut -d: -f1 
 echo "== spare device for attach/detach timing: $BACK:$SPARE"
 python3 $D/bench.py --label "$LABEL" --out "$D/results" --attach-device "$BACK:$SPARE" --restart
 cp "$D/results/$LABEL.json" "$D/results/$LABEL.json.bak" 2>/dev/null
+bash $D/checks.sh "$LABEL"
+
+if [ -n "${INTEG:-}" ]; then
+    echo "== integration test $INTEG with qubesd stopped $(date -u +%FT%TZ)"
+    systemctl stop qubesd
+    (cd / && timeout 1500 python3 -m qubes.tests.run -v "$INTEG" > "$D/results/integ-$LABEL.log" 2>&1; echo "integ exit=$?")
+    systemctl start qubesd
+    for i in $(seq 120); do qvm-ls --raw-list >/dev/null 2>&1 && break; sleep 1; done
+    tail -15 "$D/results/integ-$LABEL.log"
+    echo "test qubes left: $(qvm-ls --raw-list | grep -c '^test-')"
+fi
 
 if [ -n "$RPM" ]; then
     rpm -Uvh --oldpackage --replacepkgs "$STOCK" || echo "RESTORE FAILED"
