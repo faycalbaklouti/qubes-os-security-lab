@@ -1,0 +1,50 @@
+=== tor-control-panel#6 reproducer 2026-12-16T04:41:45Z, qube from the PR #7 test template, base build of master 1c65cc0f installed with dpkg --force-depends --force-breaks
+f700d81057b7ef30477302c2200a7a04964715d41175b3b5468101ccdb962c1a  privleap_7.2-1_all.deb
+40de7f994bd7a573cc009308d3dd797c2e691245c09b2a4aa743ffb29943e1ff  tor-control-panel_8.9-1_all.deb
+232dee96dbb9316fe115f3c56b831a6d79b7f1f35df893c404b9d2d3d5c70355  tcp6-repro.sh
+privleap-dpkg-exit=0
+ tor-control-panel breaks anon-connection-wizard (<< 1:11.5-1)
+dpkg: warning: ignoring breakage, may proceed anyway!
+ tor-control-panel depends on python3-pyqt6; however:
+/etc/privleap/conf.d/anon-connection-wizard.conf:21:error:Duplicate action found: 'tor-config-sane'
+[31m[1mWARNING: privleap configuration invalid. Not restarting privleapd. Run configuration check using: privleapd --check-config[0m
+Warning: The unit file, source configuration file or drop-ins of privleapd.service changed on disk. Run 'systemctl daemon-reload' to reload units.
+moving aside the old anon-connection-wizard privleap file (duplicate action tor-config-sane)
+check-config-exit=0
+0
+105
+106
+helper-scripts	3:52.6-1
+privleap	3:7.2-1
+tor-control-panel	1:8.9-1
+632557d20807b20d54ce161dd81031625c81daeca4d4f378a0498b391f59a80f  /usr/libexec/tor-control-panel/tcp-write-torrc
+uid=1000(user) gid=1000(user) groups=1000(user),991(qubes),116(debian-tor)
+--- as user: bash /tmp/tcp6-repro.sh
+fifo=/run/tor-control-panel/tcp-write-torrc.fifo
+conf=/usr/local/etc/torrc.d/40_tor_control_panel.conf
+send() {
+  leaprun tcp-write-torrc & pid=$!
+  until [ -p "$fifo" ] && [ -w "$fifo" ]; do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.1
+  done
+  printf '%s\n' "$1" > "$fifo"
+  wait "$pid"; echo "exit $?"
+  cat "$conf"
+}
+send 'NotATorOption 1'
+send 'DisableNetwork 0'
+-----
+/usr/libexec/tor-control-panel/tcp-write-torrc: ERROR: Tor configuration contains potentially malicious Unicode!
+/usr/libexec/tor-control-panel/tcp-write-torrc: ERROR: Could not parse torrc: 'Unrecognized config command 'NotATorOption'!'
+mode of '/usr/local/etc/torrc.d/40_tor_control_panel.conf' retained as 0644 (rw-r--r--)
+exit 0
+NotATorOption 1
+/usr/libexec/tor-control-panel/tcp-write-torrc: ERROR: Tor configuration contains potentially malicious Unicode!
+mode of '/usr/local/etc/torrc.d/40_tor_control_panel.conf' retained as 0644 (rw-r--r--)
+exit 0
+DisableNetwork 0
+--- tor --verify-config (as root):
+Dec 16 04:43:13.112 [warn] Failed to parse/validate config: Unknown option 'NotATorOption'.  Failing.
+tor --verify-config with that file: exit 1
+removed tcp6-repro-rv3e
