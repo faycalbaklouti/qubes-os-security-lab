@@ -488,3 +488,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | FINDINGS-EXP-U58 | SecureDrop sd-viewer: `.sd-export` files default to the export tool | see README | [README.md](freedomofpress__securedrop-workstation__sd-viewer-export-file-type/README.md) |
 | QubesOS/qubes-core-agent-linux#716 | QubesOS/qubes-core-agent-linux#716: why the pull request was withdrawn | see README | [README.md](QubesOS__qubes-core-agent-linux__716-withdraw/README.md) |
 | QubesOS/qubes-core-qrexec#261 | QubesOS/qubes-core-qrexec#261: long qrexec requests, why the pull request was withdrawn | see README | [README.md](QubesOS__qubes-core-qrexec__261-v3/README.md) |
+| QubesOS/qubes-core-admin#1006 | QubesOS/qubes-core-admin#1006: why it was withdrawn, and the open cases | see README | [README.md](QubesOS__qubes-core-admin__1006-withdraw/README.md) |
