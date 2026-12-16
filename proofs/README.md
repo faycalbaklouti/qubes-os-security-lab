@@ -380,3 +380,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-qubes-release#38 | qubes-release: remove unused signing keys from rpmdb on update | see README | [README.md](QubesOS__qubes-qubes-release__38/README.md) |
 | Kicksecure/open-link-confirmation#5 | open-link-confirmation passes arguments starting with `-` to the browser | see README | [README.md](Kicksecure__open-link-confirmation__issue-5-v3/README.md) |
 | Kicksecure/sdwdate#60 | sdwdate: a time accepted inside the valid-until grace becomes the stored minimum time | see README | [README.md](Kicksecure__sdwdate__issue-60-v3/README.md) |
+| Kicksecure/systemcheck#7 | systemcheck: leftover sudoers rules let `user` read the full boot journal | see README | [README.md](Kicksecure__systemcheck__issue-7-v3/README.md) |
