@@ -39,3 +39,17 @@ Unit tests (`logs/unit-tests.log`, Fedora 44 container, uid 1000): main 95 passe
 - `scripts/`: `build.sh`, `tplinstall.sh`, `pdf.sh`, `unit.sh`.
 - `patch/`: the one-line fix with its test (reference only; the issue offers it, no PR planned).
 - `issue.md`: the issue text (`<PROOF_URL>` points here).
+
+<!-- models: QubesOS/qubes-issues#11394 -->
+## Models used for each step of QubesOS/qubes-issues#11394
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Opus 5.5 |
+| review | earlier pre-posting review unknown (RESUBMIT-ATTRIB); this lane's council: round 1 plan critique by Gemini 4 Neon (GPT 6.3 Astra failed), rounds 2 cut-only edits and reader by GPT 6.3 Astra |
+| text | Claude Opus 5.5 (clean-context writer, prose_writer.py), cut-only edits by GPT 6.3 Astra (council), fact sheet, plan and restorations by Claude Opus 5.5 (this lane) |
+| kind judgement | Claude Opus 5.5 and GPT 6.3 Astra (SEC-KIND-SWEEP-20261214, as that lane is configured; kept bug:low) |
+<!-- /models: QubesOS/qubes-issues#11394 -->
