@@ -1,0 +1,3 @@
+# RESPONSES, prose round 2 (cut and reader GPT 6.3 Astra), draft by Claude Fable 5.1, revisions by Claude Opus 5.5
+
+Result clean, 0 open reader points. I took the cut body and the cut title (no title cut) byte for byte as body.md and title.txt. 6 cuts: the lead split into three short sentences, "brings back" -> "restores", "qrexec service" -> "service", and two testing-fold sentences reworded; every fact of FACTS.md that was in the text is still there (symptom, both failure paths, both fixes, stock/cache-only/branch arms, unit and revert results, mypy, scope and forced failures). Restored after the cut: nothing. Words changed after the cut: none.

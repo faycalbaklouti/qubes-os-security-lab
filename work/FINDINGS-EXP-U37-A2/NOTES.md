@@ -13,3 +13,7 @@ Tracker clone fast-forwarded to 15424e2ad1408a1f65bab963a2f99026d1b88466 (BASE.t
 This turn runs on anthropic/claude-opus-5-5 (refusal fallback, retry 1).
 skills loaded: qubes-description-quality (with references doc-style, security-writing), clear-human-communication, qubes-code-quality 2026-12-16T17:53:00Z
 Tracker clone fast-forwarded to 7fb56b4f40f5121adcdd6678dc46c94781dd313e (BASE.txt).
+
+## Delivery (2026-12-16T18:50:30Z)
+Pages: advisory 10 (advisories/04-community-projects/), docs/audits/exp-u37-2026-12-14.md, two proof folders (52 files). Style check 0 FAIL, render check 0 errors on all four. Council prose rounds 1-3 clean (GPT 6.3 Astra, GPT 6.3 Astra, Gemini 4 Neon). docs.patch applies on BASE 026faa37 and on the lab tracker HEAD 473d4fc8 at delivery time. Details in SUMMARY.md. Tracker clone and scratch on aws2 removed.
+

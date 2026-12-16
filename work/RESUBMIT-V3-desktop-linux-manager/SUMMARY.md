@@ -97,3 +97,22 @@ The judge posted it at 17:56:43Z: https://github.com/QubesOS/qubes-desktop-linux
 ## Resume of 16 Dec 18:13 UTC (Claude Opus 5.5): nothing open
 
 The lane was started again with an empty resume note. Checked against the lab host's records and the GitHub snapshot of 18:08Z: all five items of this lane are in JUDGE-QUEUE/done/ (four PR revisions posted 10:55-11:04Z, the reply posted 17:56Z); the four PR heads on GitHub equal the heads the judges pushed (3b77f21f, 8f33cf98, 810f446b, 106a39c9); no human comment or review on #363, #365 or #368 since the pushes (their 13:20-13:39Z updates carry no new comment); the newest comment on #366 is our answer to ben. No item to requeue, no text to write, no VM to remove.
+
+
+## Resume of 16 Dec 18:25 UTC (Claude Opus 5.5): marmarek's 18:21 UTC answer on #366, shell callers
+
+skills loaded: qubes-submission-council, qubes-description-quality, clear-human-communication 2026-12-16T18:36Z
+
+marmarek (comment 7781186467) said escaping at display is the right approach, so no PR that removes characters from descriptions globally was prepared, and the earlier safe-set plan is dropped. What was left of ben's point (comment 7780867867) was the shell question.
+
+- Search: 20 Qubes repositories at main (the lab host's clone directory was empty, so shallow clones of 16 Dec were used). Searched for shell=True, os.system and os.popen, VMShell, shell and udev scripts, service-call stdin, scripts that parse qvm-device output, log calls, and Salt and libvirt templates. **No caller passes a device name or description to a shell.** Attach and detach send only the backend qube name and the validated port id. Details and line citations: FACTS-366.md (lane dir root, and PR-366/reply-shell/).
+- Applying marmarek's principle turned up two markup sinks that #366 doesn't cover, both in this repository: the devices widget's seven notifications (emit_notification -> Gio.Notification.set_body; dom0's xfce4-notifyd 0.9.6 advertises body-markup and body-hyperlinks, checked live on bare-metal Qubes OS 4.3.2 via gdbus) and Global Config's device-attachment rows (device_description() -> set_markup). On-screen rendering was not captured: the dom0 screenshots came out black. Runs were under LOCK.display with screensaver and DPMS restored (SWAP.log 18:31-18:34Z). No VM or qube was created.
+- No code was written, as the note asked. PLAN.md (plan round RESUBMIT-V3-desktop-linux-manager-PR-366-reply-shell round 1, GPT 6.3 Astra, 4 blocking points all accepted) recommends, if the maintainers want it, escaping once in emit_notification plus escaping long_name in device_description(). Tracker note: PR-366/reply-shell/tracker-note-qui-markup-sinks.md (Global Config stays tracker-only, since nobody asked).
+
+| Item | Kind | Text | Council | Queue item |
+|---|---|---|---|---|
+| Answer to ben-grande (18:09Z) and marmarek (18:21Z) on #366 | comment, priority maintainer | PR-366/reply-shell/reply.txt | -reply-shell r1 (plan), r2 (cut by Gemini 4 Neon, text replaced because of an unclear "it"), -reply-shell-r2 r1 (cut by GPT 6.3 Astra: clean); every round has RESPONSES.md | JUDGE-QUEUE/items/RESUBMIT-V3-desktop-linux-manager-PR-366-reply-shell.json |
+
+reply.txt is the last cut text with only the disclosure line corrected to name the real cut critic. style-check --kind reply: 0 FAIL, 1 WARN (S6, a semicolon from the writer's wording; kept because no edits are allowed after a cut).
+
+Models: code search, live check, facts, plan, responses Claude Opus 5.5; reply text Claude Fable 5.1 (prose_writer.py); critics GPT 6.3 Astra (plan, final cut and reader) and Gemini 4 Neon (first cut and reader).

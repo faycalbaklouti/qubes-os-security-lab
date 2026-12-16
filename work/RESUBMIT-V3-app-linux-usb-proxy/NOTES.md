@@ -21,7 +21,15 @@ skills loaded: qubes-code-quality qubes-description-quality qubes-submission-cou
 - ben's other commits: a9dc337 AST-identical; c607f41 same usb.ids table (3423 vendors, 20464 devices); a0f4b05 no problem.
 - Replies queued: JUDGE-QUEUE/items/RESUBMIT-V3-app-linux-usb-proxy-PR-65-ben-inline.json (reply, in_reply_to 4950078642) and -ben-comment.json (comment, post after the inline reply).
 
-## Continuation: ready, not queued (waits for ben's answer to the design question)
+## Resume 16 Dec ~18:40 UTC: ben answered, continuation queued (Claude Opus 5.5)
+skills loaded: qubes-code-quality qubes-description-quality qubes-submission-council clear-human-communication (in context from the earlier attempt; rules re-read in the brief) 2026-12-16T18:40Z
+- ben 17:20 UTC (review 6376499969): fine to reopen and continue; 18:31 UTC on qubes-core-admin#855: take the cache events from #65. Orchestrator held -ben-comment (question answered) and reopened #65. #65 read anonymously ~18:40 UTC: open, head a6c13960, updated 18:36:41Z.
+- Bundle re-verified in the checkout (prerequisite 9d4e53d = origin/main, head 59d32b4, tree 30078581, sha256 ec43f62c... same on aws2 and the lab host).
+- mypy (CI command, mypy 2.5.0) clean on 9d4e53d and 59d32b4; mypy.log added to the proof folder, README got two sentences (also the proof of the revision; mypy line).
+- Body: prose_writer.py ran on Claude Fable 5.1 (WRITER-OUT model=claude-fable-5-1), plan rounds 1-3 and prose rounds on it (COUNCIL/...-PR-65-cont-plan, ...-PR-65-cont-body). Comment -ben-comment-2: prose_writer on Claude Fable 5.1, reply round 1 clean (GPT 6.3 Astra), final = cut text.
+- Queue items: -PR-65-cont (pr-revision, priority maintainer), -PR-65-ben-comment-2 (comment, depends_on -PR-65-cont).
+
+## Continuation: queued 16 Dec (was: ready, not queued, waiting for ben's answer)
 - Branch cache-restore on main 9d4e53d, bundle PR-65/cache-restore.bundle (origin/main..cache-restore):
   76f979f Query attachments from cache (ben's fbe494a cherry-picked unchanged, author Ben Grande)
   d6a5723 q-dev: list cached attachments with the backend qube (Fixes QubesOS/qubes-issues#11379)

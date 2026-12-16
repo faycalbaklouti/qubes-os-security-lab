@@ -14,9 +14,9 @@ C. Re-add the cache with a different design (event-driven invalidation in core-a
 - Size: 2 files, +75 -16 against main; the old PR head was +40 -2 against 4591e95, but it fixed code main no longer has. Most of the +75 is ben's commit and the 60-line test commit.
 
 ## Text
-- Title: `q-dev: list attachments from the cache again, with fixes [bug:mid]` (tag kept; the fixes are functional bugs, no security impact).
+- Title: `q-dev: restore the attachment cache with backend and rollback fixes [bug:mid]` (title.txt) (tag kept; the fixes are functional bugs, no security impact).
 - Body by prose_writer.py from FACTS.md, the diff and three maintainer bodies of this repo (#55, #62, #64): short what and why (cache back as ben said, the two fixes), then the bold Testing and verification fold (3-5 sentences, perf3bm runs), then plain folds with the decisive lines, then `Related to QubesOS/qubes-issues#11379`, then the disclosure sentence added by me.
-- A reply_file is not needed: ben's questions get their own items (inline reply already queued; a follow-up comment queued after the push).
+- A reply_file is not needed: ben's questions get their own items (inline reply queued as -PR-65-ben-inline; a follow-up comment -PR-65-ben-comment-2 posted after the push). The event answer stays in his review thread, not in the body.
 
 ## Risks
 - Force-push replaces history on an open PR: GitHub keeps the old commits; the push note says so. The base is unchanged (main).

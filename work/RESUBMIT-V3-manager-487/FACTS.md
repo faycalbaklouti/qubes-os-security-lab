@@ -19,6 +19,10 @@ incomprehensible code comment. Short, plain, no headings, no bold-label lists.
   works. A stored value is read the way qubesd reads it, so a `False` written by another tool shows as off.
 - Why per device (one clause): a device added in place of a missing one doesn't inherit the missing device's
   choice, and a device-only assignment that matches two devices marks both.
+- One more sentence of what the change does: the row of a missing device is built from its assignment's port and
+  device id, and one rule says which assignments a row stands for (a present device: every assignment that matches
+  it; a missing device's row: its own only), so Apply finds a missing device's assignment again instead of writing
+  a new port assignment, and a device-only assignment with several devices no longer makes Apply raise.
 - Trailer: `Fixes QubesOS/qubes-issues#5554`, then the one-sentence disclosure naming the models.
 
 ## Testing and verification spoiler (T)
@@ -32,12 +36,14 @@ incomprehensible code comment. Short, plain, no headings, no bold-label lists.
   package shows neither). Adding a device with "no strict reset" chosen, removing it, and saving the Advanced tab
   work the same with both packages. Official again: the same as the first run; stock package restored, `rpm -V`
   clean.
-- Unit: the repository's CI jobs in a container: pylint 10.00/10; 427 passed, 1 skipped (`main`: 422). Five new
-  tests; `test_605`, `test_608`, `test_609` fail on `main`; the others fail with the closed head's per-port code or
-  with a plain truthiness read.
+- Unit: the repository's CI jobs in a container: pylint 10.00/10; 426 passed, 1 skipped (`main`: 422). Four new
+  tests; three fail on `main`; the fourth fails with the closed head's per-port code.
 - Not tested: starting a qube with the device attached (the assignment was read back from qubesd), and pointer input
-  (a script pressed the buttons). Apply with a device-only assignment that matches several devices raises
-  `ProtocolError` on `main` as well (not changed here).
+  (a script pressed the buttons). Apply with a device-only assignment that matches several devices is covered by a
+  unit test only.
+- Known limit (one clause, in the fold): with qubesd before qubes-core-admin 4.3.54 a stored `False` shows as off
+  here while that qubesd applies the option; selecting the device and Apply writes `True`, which every version
+  reads as on.
 - Screenshots, one pair: the dialog for a device whose assignment has the option, official package (not selected)
   and with the commits (selected). Embedded from the proof folder at a commit permalink (the publisher fills the
   URL): `shots/stock1-strict-off-strict-reset-dialog-1.png`, `shots/v3-strict-off-strict-reset-dialog-1.png`.
@@ -63,6 +69,5 @@ screenshots, the screensaver, KSM (not a timing claim).
 
 ## Models (for the disclosure sentence; from the proof page table)
 
-Code and tests: Claude Fable 5.1. Text: PROSE_WRITER. Reviews: plan GPT 6.3 Astra; patch PATCH_REVIEWER; shape
-SHAPE_REVIEWER; prose PROSE_CRITIC. The finding came from a Gemini 4 Carbon audit lane (the problem was reported by
+Code and tests: Claude Fable 5.1. Text: Claude Fable 5.1 (prose_writer). Reviews of code and text: GPT 6.3 Astra. The finding came from a Gemini 4 Carbon audit lane (the problem was reported by
 marmarek).

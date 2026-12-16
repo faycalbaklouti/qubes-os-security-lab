@@ -15,3 +15,11 @@ Model: anthropic/claude-opus-5-5 (writer gate: Fable 5.2 unavailable at start, s
 - Duplication counts base -> head (from SHAPE-CONTEXT.md, re-checked with git grep): building the disp-mgmt- name 1 -> 1; app.domains.get(<management name>) 1 -> 0; dispvm.kill() 1 -> 1; _remove_rpc_policies() calls 1 -> 1; shutil.rmtree(self.temp_dir) 1 -> 1.
 - Duplicate search (2026-12-15T22:06:15Z): tracker docs/submissions.md (21:47 UTC) has only qubes-issues#11412 and qubes-mgmt-salt#50 (qubesctl); JUDGE-QUEUE has no EXP-U45-01-FABLE item (only the finder's EXP-U45-qubes-ansible-unique-mgmt-dispvm-pr, held); RESUBMIT-20261214/ACTIONS.md has nothing on qubes-ansible; GitHub search repo:QubesOS/qubes-ansible disp-mgmt finds only #15 (the strategy's original PR, closed); the PR list page shows 59 PRs, newest #59 (merged 6 Nov), none on this. The API list call hit the anonymous rate limit. Snapshot 21:43 UTC: #11412 last updated 14 Dec 14:59, qubes-mgmt-salt#50 14 Dec 04:28.
 - qubesd and failed starts (source, qubes-core-admin): v4.3.53 DispVM.start() calls cleanup() on failure, and cleanup() skips an auto_cleanup DispVM that never ran; v4.3.55 (3b2dcc1b, "Skip cleanup of named disposables") deletes it.
+
+## Resume on aws2, attempt 4 (session on claude-fable-5-1, PI_MODEL; writer gate: Fable 5.2 unavailable, Fable 5.1 answered) 2026-12-16T19:14:15Z
+- skills loaded: qubes-submission-council, qubes-description-quality (full), qubes-code-quality (C4, C5, C6, C8), clear-human-communication (sections 2 and 7) 2026-12-16T19:14:15Z
+- guide read: qubes-ansible (references/repos/qubes-ansible.md) 2026-12-16T19:14:15Z
+- State found: the e2e run of 15 Dec on perf3bm is complete (logs intact under /root/e2e/U45A2/logs, copied to logs/perf3bm-run/ here); perf3bm restored and LOCK free since 2026-12-16T07:51:20Z (attempt 3). The aws lane dir lost its logs/ copy (all files re-stamped 16:54 UTC), so the copy was taken again from perf3bm.
+- Council: round 1 (plan) answered; round 2 (prose) blocked with 14 points, never answered (attempt 2 was killed at 23:56 UTC while reading them). MAX_ROUND is 3, so round 3 is the last and must be clean.
+- WORKING: EXP-U45-01-FABLE - texts and proof (2026-12-16T19:14:15Z)
+

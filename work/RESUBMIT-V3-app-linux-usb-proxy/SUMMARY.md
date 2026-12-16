@@ -1,33 +1,37 @@
-# SUMMARY: RESUBMIT-V3-app-linux-usb-proxy (resume of 16 Dec: ben-grande's questions on #65)
+# SUMMARY: RESUBMIT-V3-app-linux-usb-proxy (resume of 16 Dec ~18:40 UTC: ben answered, #65 continues)
 
-ben-grande asked on QubesOS/qubes-app-linux-usb-proxy#65 (closed by us at 10:24 UTC after marmarek's revert 9d4e53d) whether the attachment cache misses domain-delete and other events (inline 4950078642, 17:16 UTC), whether his other changes here caused problems (review 6376499969, 17:20 UTC), and said it's fine to reopen and continue. Two reply items are queued; the continuation branch is ready and tested but not queued, because it depends on ben's answer to the design question.
+ben-grande said on QubesOS/qubes-app-linux-usb-proxy#65 (review 6376499969, 17:20 UTC) that it is fine to reopen and continue, and on qubes-core-admin#855 (18:31 UTC) that the cache events are to be taken from #65. The orchestrator reopened #65 and held our earlier comment (its question was answered). This run queued the revision that brings the cache back with the two fixes, and a new comment without the question.
 
 | PR | keep or rewrite | commits | diff before and after | tests | proof | queue item |
 |---|---|---|---|---|---|---|
-| [#65](https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65) `[bug:mid]` (closed) | rewrite, prepared not queued: restore ben's cache with two fixes | 76f979f (fbe494a unchanged), d6a5723 backend fix, 55f67c5 undo-on-failure fix, 59d32b4 tests | old PR head a6c13960 vs 4591e95: 2 files, +40 -2; continuation vs main 9d4e53d: 2 files, +75 -16 (tree 3007858) | TC_30: 3 new tests fail on 4591e95, 18/18 on head, each commit 15/15 on its own, revert arms fail their tests; bare-metal Qubes 4.3.2: cache-only fails, head works (4 cases) | proof-for-publish/QubesOS__qubes-app-linux-usb-proxy__65-cache-review/ | RESUBMIT-V3-app-linux-usb-proxy-PR-65-ben-inline (reply, in_reply_to 4950078642), RESUBMIT-V3-app-linux-usb-proxy-PR-65-ben-comment (comment); no pr-revision yet |
+| [#65](https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65) `[bug:mid]` (reopened) | rewrite: restore ben's cache with two fixes | 76f979f (fbe494a unchanged, author Ben Grande), d6a5723 backend fix, 55f67c5 rollback fix, 59d32b4 tests | old head a6c13960 vs 4591e95: 2 files, +40 -2 (code main no longer has); new head vs main 9d4e53d: 2 files, +75 -16, tree 30078581 | TC_30: 3 new tests fail on 4591e95, 18/18 on head, each commit 15/15 on its own, rollback-revert and backend-revert arms fail their tests; mypy clean on 9d4e53d and head; bare-metal Qubes 4.3.2 (perf3bm): cache-only fails, head works like stock in all four cases | proof-for-publish/QubesOS__qubes-app-linux-usb-proxy__65-cache-review/ (gained mypy.log and two README sentences since tracker 75eac08e) | JUDGE-QUEUE/items/RESUBMIT-V3-app-linux-usb-proxy-PR-65-cont.json (pr-revision, priority maintainer); -PR-65-ben-comment-2.json (comment, priority maintainer, depends_on -PR-65-cont); -PR-65-ben-inline.json (reply, queued earlier) |
 
-## Findings (FACTS-65-ben.md)
-- domain-delete needs no handling: core-admin deletes only halted qubes, so domain-shutdown has already cleared both sides.
-- Missing in fbe494a: the listed Port named the frontend (the #65 bug); a failed attach stayed listed; a failed detach hid a still-attached device.
-- ben's other commits: a9dc337 AST-identical, c607f41 same parse result, a0f4b05 no problem found. Solicited review (he asked).
+New title: `q-dev: list attachments from the cache again [bug:mid]` (old: `ext: pass backend VM to Port in on_device_list_attached [bug:mid]`). Item id is -PR-65-cont because -PR-65 is the done close-with-comment item.
 
-## Councils
-- ben-inline reply, round 1: clean, critic GPT 6.3 Astra, 4 cuts taken, nothing restored; final text = cut text byte for byte.
-- ben-comment reply, round 1: clean, critic Gemini 4 Neon (GPT 6.3 Astra returned an empty answer); 2 deletions taken, 3 facts restored (RESPONSES.md). A first attempt of both rounds was killed by a 120 s command deadline; its partial folders are kept in lane tmp/council-killed, outside the record.
-- Continuation shape: round 1 shrink (1 blocking point, fixed), round 2 ship on tree 30078581ca317da59eab9275ae63d926fcf9a918.
-- Every round has RESPONSES.md. No plan round for the replies: the brief fixed the decision (answer in place, ask one question); PLAN.md in PR-65/ben records that.
+## Councils (every round has RESPONSES.md; records in COUNCIL/ on the lab host and /srv/lanes/council/ on aws2)
+- Shape on the code: -PR-65-cont round 1 shrink (1 point, fixed), round 2 ship on tree 30078581ca317da59eab9275ae63d926fcf9a918 (earlier run, unchanged tree).
+- Plan on code and text: -PR-65-cont-plan round 1 blocking (case D in folds, per-step model record, mypy), round 2 blocking (4 body points), round 3 clean. One round-3 suggestion not taken: the sentence "This restores fbe494a ... with two fixes" stays, since the PR's first commit is ben's reverted commit.
+- Prose on body and title: -PR-65-cont-body round 1 clean (then revised for plan round 2), round 2 clean; final body.md and title.txt are its cut files byte for byte.
+- Comment: -PR-65-ben-comment-2 round 1 clean (7 cuts, taken byte for byte).
+- Critic in every round of this run: GPT 6.3 Astra.
 
 ## style-check
-- reply-inline.final.md and comment.final.md (--kind reply): 0 failures, 0 warnings.
-- Proof README (--kind issue): 0 failures, 0 warnings. Commit messages: 0/0 each. Branch (--kind shape): 0/0.
+- body.md (--kind pr-body, with the title): 0 failures, 1 warning, "lead: the first sentence names code". The first word is the failing command `qvm-usb detach`, which is the symptom; kept.
+- comment-2.final.md (--kind comment and --kind reply): 0 failures, 0 warnings.
+- Proof README (--kind issue): 0 failures, 0 warnings. Commit messages and branch: 0/0 (earlier run, tree unchanged).
+- mypy.log passes `git check-ignore` in the tracker (matched only by the `!proofs/**/*.log` allow rule).
 
-## Models, per step (from this lane's transcript and the council records)
-- Event review, finding of the three missing cases, review of ben's commits, tests, branch code, unit and end-to-end runs, FACTS, proof README, responses, queue items: Claude Opus 5.5 (every assistant message in out.jsonl is claude-opus-5-5).
-- Reply texts: prose_writer.py on Claude Opus 5.5 (WRITER-OUT model=claude-opus-5-5), edits after the cut by Claude Opus 5.5.
-- Critiques: GPT 6.3 Astra (inline reply round, shape rounds 1-2), Gemini 4 Neon (comment reply round, critique only).
-- Cherry-picked commit 76f979f is ben-grande's fbe494a, unchanged.
+## Models, per step (from this lane's transcripts and the council records)
+- Finding: frontend in the listed Port: unknown (RESUBMIT-ATTRIB); the two failure-path problems: Claude Opus 5.5 (this lane).
+- Code: commit 1 is ben-grande's fbe494a, unchanged; the two fixes and the tests: Claude Opus 5.5 (attempt-2/out.jsonl, every assistant message claude-opus-5-5). None of the old Gemini-written head a6c13960 ships.
+- Verification (unit arms, mypy, end-to-end runs on perf3bm): Claude Opus 5.5.
+- Texts: body and comment drafted by Claude Fable 5.1 through prose_writer.py (WRITER-OUT model=claude-fable-5-1); revisions, folds, title and disclosure sentences by Claude Opus 5.5; cut-only edits by GPT 6.3 Astra.
+- Reviews: GPT 6.3 Astra (shape 1-2, plan 1-3, prose 1-2, reply 1).
+- Kind judgement: [bug:mid] kept; re-checked by Claude Opus 5.5 and GPT 6.3 Astra (plan round 1).
+- This run's session: Claude Opus 5.5 throughout (out.jsonl).
 
 ## For the orchestrator
-- Post the inline reply before the comment (the comment refers to it). Both target the closed #65; PROOF_URL is the proof folder above.
-- Continuation details and what to do for each answer from ben: NOTES.md, section "Continuation".
-- perf3bm left clean: stock qubes-usb-proxy-dom0-4.3.6 with rpm -V clean, 0 throwaway qubes, LOCK released.
+- Order: -PR-65-ben-inline, then -PR-65-cont (force-push with lease against a6c13960, new title and body; push.md), then -PR-65-ben-comment-2.
+- The publisher must republish the proof folder (new mypy.log, README sentences) and replace PROOF_URL in body.md and comment-2.final.md with that permalink.
+- Hold -PR-65-cont if main moved from 9d4e53d or someone asked for something else on #65 after 17:20 UTC (push.md).
+- No VM or throwaway qube was started in this run; perf3bm was left clean by the earlier run (stock package, rpm -V clean, lock released).

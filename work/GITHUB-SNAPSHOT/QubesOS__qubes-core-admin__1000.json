@@ -2,10 +2,10 @@
  "__typename": "PullRequest",
  "number": 1000,
  "title": "Save firewall rules cloned from the disposable template [sec:mid]",
- "body": "Untrusted software in a named disposable controls only what runs there, yet after a qubesd restart it bypasses the firewall rules the user set on the disposable template. The net qube then enforces the default rule, which accepts everything. qubesd restarts at every reboot and every `qubes-core-dom0` update. On Qubes OS 4.3.2 I showed this with a single `drop` rule on the disposable template. After the restart, its named disposable listed `accept`, the firewall qube's QubesDB had `action=accept` for it, and 3 of 3 pings to the upstream qube got replies.\n\n`DispVM.__init__()` clones the template's rules in memory before the disposable's directory exists. Nothing writes `firewall.xml` later. So the next load of `qubes.xml` gives the disposable the default rule, and a backup of the disposable has no `firewall.xml` either.\n\nOnce its directory exists, the disposable saves the cloned rules unless they match what it loads from disk. With default template rules, creating a disposable still neither writes `firewall.xml` nor fires `firewall-changed`. Disposables created before the fix have no `firewall.xml`; their rules have to be set again.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI ran this on a nested Qubes OS 4.3.2 test system in three runs: the signed `qubes-core-dom0` 4.3.55-1, a package built from `release4.3` plus this change, and the signed package again. After a qubesd restart the named disposable of a `drop` template listed `accept`, `drop` and `accept`, and its pings got 3, 0 and 3 replies. A template with the default rules still gets no `firewall.xml`, a rule change on a disposable is saved, backup and restore keep `drop`, and the new unit test and CI's commands give each commit the same results as `main`. I did not test real hardware, or the traffic of a disposable that keeps running across the restart. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-core-admin__1000-r3/README.md\n\n</details>\n\n<details><summary>Decisive lines</summary>\n\nSigned 4.3.55-1, after `systemctl restart qubesd`, then the firewall qube's QubesDB once the named disposable starts:\n\n```\n  test-named:\n0   accept  -     -         -        -               -          -       -\n      0000 = action=accept\n```\n\nWith this change, the same steps:\n\n```\n  test-named:\n0   drop    -     -         -        -               -          -       -\n      0000 = action=drop\n```\n\n</details>\n\nFixes QubesOS/qubes-issues#11318\n\nWritten with AI assistance: AI models found the bug, wrote the patch and this text and ran the tests on a nested Qubes OS 4.3.2 system, with no check by hand.\n",
+ "body": "Untrusted software in a named disposable can reach the network as if the user had set no firewall rules on its disposable template. It controls only what runs in that disposable. After qubesd restarts, the firewall qube enforces the named disposable's default rule, which accepts everything, instead of the user's rules. qubesd restarts on every reboot and `qubes-core-dom0` update. The bypass was shown for pings on Qubes OS 4.3.2.\n\nThe disposable clones the rules of its template in `DispVM.__init__()`, before its directory exists, and never saves them. The rules are lost at the next load of `qubes.xml`, and a backup of the disposable has no `firewall.xml` either.\n\nNow the disposable saves the cloned rules once its directory exists (`domain-create-on-disk`), unless loading them from disk already gives the same rules. This avoids creating `firewall.xml` and firing `firewall-changed` for the default rules. \n\nReapply any non-default rules to existing disposables without a saved `firewall.xml`.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI ran this on a nested Qubes OS 4.3.2 test system, not real hardware, in three runs: the signed `qubes-core-dom0` 4.3.55-1, a package built from `release4.3` plus the earlier form of this change, and the signed package again. The earlier form compared firewall objects. `Firewall.__eq__` compares their rule lists, so the result is the same. The new unit test covers the direct rule list comparison.\n\nThe disposable template had the single rule `drop`. After `systemctl restart qubesd`, its named disposable listed `accept`, `drop` and `accept` in the three runs, the firewall qube's QubesDB had `action=accept`, `action=drop` and `action=accept` for it, and 3, 0 and 3 of 3 pings to the upstream qube got replies.\n\nNormal use, with the earlier form: a disposable inheriting the default rules still gets no `firewall.xml`. A rule change on a disposable is saved. The restored named disposable kept `drop` even after a qubesd restart (proof page). A disposable now inherits a temporary rule's timer too. If removed before expiry, it triggers one `firewall save error` in qubesd, as for any qube removed with a pending temporary rule (proof page).\n\nI ran CI's commands in the repository's local Fedora 41 test container, not upstream. All three runs had the same 14 failures and 36 errors, in storage and pool tests that need loop devices, LVM or ZFS, which the container lacks. The new test passes on the tests commit. pylint, mypy and black exit 0 on all three.\n\nNot tested: real hardware or traffic from a disposable running through the restart.\n\nThe folds below quote the run script and its output. test-named is the named disposable and test-fw its firewall qube; test-dvm0 is a disposable template with the default rules and test-named0 its named disposable. The script's helpers: `restart_qubesd` restarts qubesd and waits for it, `startq` starts a qube, `qdbfw` reads the firewall rules for the qube from the QubesDB of its firewall qube, `probe` sends 3 pings from the qube to the upstream qube, and `fwxml` checks for `/var/lib/qubes/appvms/<qube>/firewall.xml`. Left out of the folds: the nft error lines between `qdbfw` and `probe`, which come from a packet counter the script never created, so the second count on each PROBE line always reads 0 and nothing uses it; and the listing of an unnamed disposable that the same script line prints after test-named.\n\nFull logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/fd9b51a70cb383f669517a95c43d5c81a3be95f0/proofs/QubesOS__qubes-core-admin__1000-r3/README.md\n\n</details>\n\n<details><summary>Before: signed 4.3.55-1</summary>\n\n```\n# restart_qubesd\n    qubesd active\n# echo \"  test-named:\"; qvm-firewall test-named list\n  test-named:\nNO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   accept  -     -         -        -               -          -       -\n# startq test-named; qdbfw test-named; probe test-named\n    QubesDB of test-fw for test-named (/qubes-firewall/10.138.28.72/):\n      0000 = action=accept\n      policy = drop\n    PROBE test-named -> upstream 10.137.0.23: 3 received; echo requests that left the firewall qube: 0\n```\n\n</details>\n\n<details><summary>After: the earlier form of this change</summary>\n\n```\n# restart_qubesd\n    qubesd active\n# echo \"  test-named:\"; qvm-firewall test-named list\n  test-named:\nNO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   drop    -     -         -        -               -          -       -\n# startq test-named; qdbfw test-named; probe test-named\n    QubesDB of test-fw for test-named (/qubes-firewall/10.138.6.247/):\n      0000 = action=drop\n      policy = drop\n    PROBE test-named -> upstream 10.137.0.23: 0 received; echo requests that left the firewall qube: 0\n```\n\n</details>\n\n<details><summary>Normal use, with the earlier form of this change</summary>\n\n```\n# fwxml test-dvm0; fwxml test-named0\n    test-dvm0: no firewall.xml\n    test-named0: no firewall.xml\n# qvm-firewall test-named0 add --before 0 action=drop; qvm-firewall test-named0 list; fwxml test-named0; probe test-named0\nNO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   drop    -     -         -        -               -          -       -\n1   accept  -     -         -        -               -          -       -\n    test-named0: firewall.xml present (278 bytes)\n    PROBE test-named0 -> upstream 10.137.0.23: 0 received; echo requests that left the firewall qube: 0\n```\n\n</details>\n\n<details><summary>CI's commands on each commit</summary>\n\nBase 54618967:\n\n```\n14 failed, 1072 passed, 126 skipped, 3 xfailed, 49 warnings, 36 errors in 234.58s (0:03:54)\n```\n\nFix commit 99466c34:\n\n```\n14 failed, 1072 passed, 126 skipped, 3 xfailed, 49 warnings, 36 errors in 292.17s (0:04:52)\nTESTS exit=1\nPYLINT exit=0\nMYPY exit=0\nBLACK exit=0\n```\n\nTests commit 9c1a42fd:\n\n```\n14 failed, 1073 passed, 126 skipped, 3 xfailed, 49 warnings, 36 errors in 320.75s (0:05:20)\nTESTS exit=1\nPYLINT exit=0\nMYPY exit=0\nBLACK exit=0\n```\n\n</details>\n\nFixes QubesOS/qubes-issues#11318\n\nWritten with AI assistance: Gemini 4 Carbon found the bug, Claude Fable 5.2 wrote the patch and Claude Opus 5.5 its `.rules` line, Claude Fable 5.1 wrote this text, GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 reviewed the code and the text, and Claude Opus 5.5 and Claude Fable 5.2 ran the tests on a nested Qubes OS 4.3.2 system, with no check by hand.\n",
  "state": "OPEN",
  "createdAt": "2026-12-04T16:54:05Z",
- "updatedAt": "2026-12-16T14:05:06Z",
+ "updatedAt": "2026-12-16T19:00:51Z",
  "url": "https://github.com/QubesOS/qubes-core-admin/pull/1000",
  "author": {
   "login": "faycalbaklouti"
@@ -29,7 +29,7 @@
  },
  "isDraft": false,
  "headRefName": "fix/dispvm-persist-firewall",
- "headRefOid": "04f9be8b0c1f7d0fbd56b4de1dfc47d020bde8b0",
+ "headRefOid": "e8e2776588af2ac81fabe4a480da6ed751362033",
  "baseRefName": "main",
  "mergeable": "MERGEABLE",
  "reviews": {
@@ -47,7 +47,7 @@
      "nodes": [
       {
        "path": "qubes/vm/dispvm.py",
-       "line": 655,
+       "line": null,
        "originalLine": 655,
        "body": "`isinstance`?",
        "createdAt": "2026-12-16T13:34:09Z",
@@ -72,7 +72,7 @@
      "nodes": [
       {
        "path": "qubes/vm/dispvm.py",
-       "line": 655,
+       "line": null,
        "originalLine": 655,
        "body": "It is not a type check. `Firewall.__eq__` compares `.rules`, and `Firewall(self)` loads this qube's rules from disk. If you find it clearer, I can spell it out as `if self.firewall.rules != qubes.firewall.Firewall(self).rules:`.\n\nWritten with AI assistance (code checked by Claude Opus 5.5, reply drafted by Claude Fable 5.1, trimmed by Gemini 4 Neon).\n",
        "createdAt": "2026-12-16T13:55:33Z",
@@ -97,7 +97,7 @@
      "nodes": [
       {
        "path": "qubes/vm/dispvm.py",
-       "line": 655,
+       "line": null,
        "originalLine": 655,
        "body": "Yes, it would be better to use `.rules`.",
        "createdAt": "2026-12-16T14:03:51Z",
@@ -122,7 +122,7 @@
      "nodes": [
       {
        "path": "qubes/vm/dispvm.py",
-       "line": 655,
+       "line": null,
        "originalLine": 655,
        "body": "On the other hand, such check could be inside `Firewall.save`.",
        "createdAt": "2026-12-16T14:05:06Z",
@@ -133,6 +133,31 @@
       }
      ]
     }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "CONTRIBUTOR",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-16T19:00:51Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-admin/pull/1000#pullrequestreview-6378183866",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubes/vm/dispvm.py",
+       "line": null,
+       "originalLine": 655,
+       "body": "Now comparing `.rules`. I left the check out of `Firewall.save()` because it would skip the write in `_expire_rules()` right after `load()`: even expired rules match those on disk (`Rule.__eq__` compares `api_rule`, which is `None` after expiry). In a scratch run, the check in `save()` left the expired rule in `firewall.xml` and `firewall-changed` didn't fire. The stock code removed the rule and fired the event.\n\nWritten with AI assistance (code change and the scratch check by Claude Opus 5.5, reply drafted by Claude Fable 5.1, trimmed by GPT 6.3 Astra).\n",
+       "createdAt": "2026-12-16T19:00:51Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-admin/pull/1000#discussion_r4951519200"
+      }
+     ]
+    }
    }
   ]
  },
@@ -140,7 +165,7 @@
   "nodes": [
    {
     "commit": {
-     "oid": "22ff0cad561f566d73ea2bf1aed6711b5e42a01e",
+     "oid": "a0301b0aee06064be4c0ed08716cbd63a53238f2",
      "messageHeadline": "Save firewall rules cloned from the disposable template",
      "message": "Save firewall rules cloned from the disposable template\n\nA disposable loses the firewall rules cloned from its disposable\ntemplate when qubesd restarts, and has the default rule instead,\nwhich accepts everything. The clone happens in memory before the\ndisposable's directory exists, and nothing writes firewall.xml later.\n\nSave the rules once the directory exists, unless loading them from\ndisk already gives the same rules. So a disposable whose template has\nthe default rules still gets no firewall.xml.\n\nFixes QubesOS/qubes-issues#11318",
      "authoredDate": "2026-12-14T16:11:05Z",
@@ -152,7 +177,7 @@
    },
    {
     "commit": {
-     "oid": "04f9be8b0c1f7d0fbd56b4de1dfc47d020bde8b0",
+     "oid": "e8e2776588af2ac81fabe4a480da6ed751362033",
      "messageHeadline": "tests: firewall rules cloned for a disposable are saved",
      "message": "tests: firewall rules cloned for a disposable are saved",
      "authoredDate": "2026-12-16T00:55:25Z",

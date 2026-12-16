@@ -1,0 +1,1 @@
+- 2026-12-16 19:15Z RESUBMIT-V3-manager-487 (shape round 4 on 03259baa: two reproduced regressions): fix both with tests in their own commit, re-run CI and the bare-metal run, then one fresh final shape review on the new exact tree under council item RESUBMIT-V3-manager-487-shape2 (round 1), because the code changes; the old item's round cap stands.

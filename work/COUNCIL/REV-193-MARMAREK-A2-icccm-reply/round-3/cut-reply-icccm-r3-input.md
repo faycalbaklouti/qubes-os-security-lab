@@ -1,0 +1,5 @@
+I added the missing SendEvent. 2931bcdb only moves `MSG_UNMAP` handling into a new `handle_unmap()`. cd07eadd replaces `XUnmapWindow()` with `XWithdrawWindow()`. It unmaps the window and sends a synthetic UnmapNotify to the root window, as ICCCM 4.1.4 requires.
+
+On Qubes OS 4.3.2, xfwm4 now withdraws a window when the qube minimizes then unmaps it (parent back on the root window, WM_STATE WithdrawnState, gone from the client list and the taskbar), 5/5. On the reviewed head and main, it stayed iconic in its frame, 5/5 each. The qube's next map restores window management. None of 110 override-redirect runs ended inside a frame. All normal-use checks with the qube's own GUI agent passed. I tested only xfwm4. Logs and commands: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/1229df2587836343fd383a3546045f5b52830c8e/proofs/QubesOS__qubes-gui-daemon__193-r4/README.md
+
+Written with AI assistance (patches, tests and this reply by Claude Fable 5.1, edits by Claude Opus 5.5, reviews by GPT 6.3 Astra and Gemini 4 Neon).

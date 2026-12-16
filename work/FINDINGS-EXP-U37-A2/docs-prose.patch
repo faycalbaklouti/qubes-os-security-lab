@@ -1,0 +1,509 @@
+diff --git a/advisories/04-community-projects/10-MEDIUM-securedrop-workstation-usb-keyboard-root-in-sd-devices.md b/advisories/04-community-projects/10-MEDIUM-securedrop-workstation-usb-keyboard-root-in-sd-devices.md
+new file mode 100644
+index 000000000..ad99c3723
+--- /dev/null
++++ b/advisories/04-community-projects/10-MEDIUM-securedrop-workstation-usb-keyboard-root-in-sd-devices.md
+@@ -0,0 +1,92 @@
++# SecureDrop Workstation: a USB drive with a keyboard function can get root in `sd-devices`
++
++Someone who gets a USB device plugged into a SecureDrop Workstation can get root in the qube that writes exported files to USB drives. That qube is `sd-devices`. The attacker controls what the device presents, for example an export drive that is also a keyboard. SecureDrop's attach service in dom0 gives each new USB device with a storage interface to `sd-devices`, without a prompt, and it passes the whole device. So the keyboard function crosses from `sys-usb` into `sd-devices` too. There a login prompt runs on tty1, the account `user` has no password, and `sudo` asks for none. A compromised `sys-usb` can present such a device as well.
++
++In a test lab, an emulated device with a storage and a keyboard function was attached this way. Its keyboard logged in on tty1 and ran `sudo` as root. The template of `sd-devices` was built from the `debian-13-minimal` template of Qubes OS with the provisioning steps of SecureDrop, and it ran the stock Qubes kernel for qubes. A later run on a full install with SecureDrop's own kernel showed the attach and a key event arriving in `sd-devices`, without trying the login.
++
++Rating: medium. The attacker needs a device plugged into the workstation, or control of `sys-usb`. The result is root in a qube without network that handles every export, until `sd-devices` restarts. SecureDrop rated the reverse case high severity in [GHSA-mp93-xwqc-7rm5][ghsa]: there a compromised `sd-devices` or `sd-printers` could attach any device ([SecureDrop's advisory][fpf-adv]).
++
++SecureDrop Workstation is the Freedom of the Press Foundation's project for Qubes OS. This isn't a Qubes Security Bulletin. The rating is this tracker's. The audit covered the head of the main branch of SecureDrop Workstation on 14 December 2026, commit [`b7f8edbd55`][sw].
++
++## Why the keyboard gets root
++
++The [attach service][attach] collects the interface types of a new device in `sys-usb`. If any of them is USB storage, it attaches the whole device to `sd-devices`, and a printer interface sends it to `sd-printers`. A [preset][preset] enables the service for the dom0 user.
++
++Three defaults in `sd-devices` complete the path:
++
++- Debian starts a login prompt on tty1. Qubes ships a switch for these prompts, but [its drop-in][getty] only applies to a unit named `getty@tty.service`, not to `getty@tty1.service`. The [audit notes][notes-getty] track that part as a Qubes bug.
++- The upgrade of `qubes-core-agent` during SecureDrop's provisioning removes the locked password of `user` on purpose ([preinst][preinst], [qubes-issues#1130][1130]). After it, `passwd -S` shows `NP`, no password.
++- SecureDrop's templates install `qubes-vm-recommended`, which brings passwordless `sudo`.
++
++## What root in `sd-devices` reaches, and what it doesn't
++
++`sd-devices` receives each file the journalist exports, and it unlocks and writes the export drive. Policy lets it write to `sd-log`. The real qube may also open files in new viewer disposables, a known upstream issue ([securedrop-workstation#1238][1238]). A test from root in a copy of the qube found every other call to the SecureDrop qubes refused ([log][devices-log]). It is a named disposable, so a restart begins again from its template.
++
++The test stopped at `uid=0`. Reading exports, the export drive or its passphrase wasn't tried.
++
++## Am I affected?
++
++In dom0, run:
++
++```sh
++systemctl --user is-enabled securedrop-usb-attach.service
++qvm-run -p -u root sd-devices 'systemctl is-active getty@tty1.service; passwd -S user'
++```
++
++You're affected only when both commands show the state that the test used. The first prints `enabled`. The second prints `active` and a line that starts with `user NP`. The second command starts `sd-devices` if it isn't running. The commands weren't run in this form. The runs read the same values with their own scripts, and the [repeat][repeat] found `NP` and an active `getty@tty1` on a full install.
++
++## Workaround
++
++No configuration change was tested as a workaround. Until SecureDrop changes how the service picks devices, plug only export drives that never left your control into the workstation, and no other USB device. The service runs in the dom0 user session, so a locked screen probably doesn't stop it. That wasn't tested.
++
++## How to check a fix
++
++The [repeat][repeat] tested one direction for a fix. With it, the service attaches a device only when all its interfaces are storage, or, for printers, an allowed set. The device with storage and keyboard functions then stayed in `sys-usb`, and a plain storage device still reached `sd-devices`.
++
++After a fix, plug in a device with both functions and run in dom0:
++
++```sh
++qvm-device usb list
++```
++
++The device shouldn't show `sd-devices` in the last column. The [lab log][f04] shows the line before a fix.
++
++## Fix state
++
++On 16 December 2026, the main branch of SecureDrop Workstation, at `979de2f5`, had the same attach service and Salt states. No upstream issue or pull request was about this. The project's [SECURITY.md][secmd] asks for private reports to security@freedom.press, not public issues. No report had been sent from this tracker by then. A related open issue upstream, [securedrop-workstation#1481][1481], is about rethinking the attach logic for Qubes OS 4.3.
++
++## Evidence
++
++From the login run, [f04d.log][f04d], lines 58, 63, 71 and 76:
++
++```text
++2026-12-15T03:55:56+00:00 dom0 securedrop-usb-attach.py[22408]: Attached 'USB_Storage: Linux Foundation ...' to 'sd-devices'
++getty@tty1: active
++/tmp/test-kbd-sudo.txt: uid=0(root) gid=0(root) groups=0(root)
++2026-12-15T03:56:08+00:00 sd-devices login[845]: pam_unix(login:auth): user [user] has blank password; authenticated without it
++```
++
++The [proof page][proof] covers the setup, every run, test changes and limitations. The [audit notes][notes] cover the other findings.
++
++[ghsa]: https://github.com/freedomofpress/securedrop-workstation/security/advisories/GHSA-mp93-xwqc-7rm5
++[fpf-adv]: https://securedrop.org/news/advisory-compromised-qube-could-attach-any-device/
++[sw]: https://github.com/freedomofpress/securedrop-workstation/tree/b7f8edbd553f5f133546ec22c94fc290dfacb87e
++[attach]: https://github.com/freedomofpress/securedrop-workstation/blob/b7f8edbd553f5f133546ec22c94fc290dfacb87e/files/securedrop-usb-attach.py#L47-L77
++[preset]: https://github.com/freedomofpress/securedrop-workstation/blob/b7f8edbd553f5f133546ec22c94fc290dfacb87e/files/95-securedrop-systemd-user.preset#L6
++[secmd]: https://github.com/freedomofpress/securedrop-workstation/blob/b7f8edbd553f5f133546ec22c94fc290dfacb87e/SECURITY.md
++[1481]: https://github.com/freedomofpress/securedrop-workstation/issues/1481
++[1238]: https://github.com/freedomofpress/securedrop-workstation/issues/1238
++[getty]: https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/vm-systemd/getty@tty.service.d/30_qubes.conf
++[preinst]: https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/debian/qubes-core-agent.preinst#L73-L77
++[1130]: https://github.com/QubesOS/qubes-issues/issues/1130
++[proof]: ../../proofs/freedomofpress__securedrop-workstation__usb-attach-composite-keyboard/README.md
++[f04]: ../../proofs/freedomofpress__securedrop-workstation__usb-attach-composite-keyboard/logs/f04.log
++[f04d]: ../../proofs/freedomofpress__securedrop-workstation__usb-attach-composite-keyboard/logs/f04d.log
++[devices-log]: ../../proofs/freedomofpress__securedrop-workstation__installed-checks-2026-12-14/logs/07-attacker-sd-devices.log
++[repeat]: ../../proofs/freedomofpress__securedrop-workstation__live-checks-2026-12-15/README.md#repeat-a-usb-device-with-storage-and-keyboard-functions
++[notes]: ../../docs/audits/exp-u37-2026-12-14.md
++[notes-getty]: ../../docs/audits/exp-u37-2026-12-14.md#a-side-finding-in-qubes-the-tty1-login-prompt
++
++Models used: finding by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, verification and login runs by Claude Opus 5.5, kind review by Gemini 4 Neon, repeat on the full install by Gemini 4 Neon, this page by Claude Opus 5.5, text review and cuts by GPT 6.3 Astra and Gemini 4 Neon.
++
++Written with AI assistance.
+diff --git a/docs/audits/exp-u37-2026-12-14.md b/docs/audits/exp-u37-2026-12-14.md
+new file mode 100644
+index 000000000..c0ddb1755
+--- /dev/null
++++ b/docs/audits/exp-u37-2026-12-14.md
+@@ -0,0 +1,124 @@
++# Audit notes: SecureDrop Workstation as installed, checked from the inside (14 December 2026)
++
++The audit checked SecureDrop Workstation from inside its qubes on Qubes OS 4.3. One finding is a security issue. A USB device that is both a storage device and a keyboard is attached whole to `sd-devices`, and in a test lab its keyboard logged in there and got root. It has its own [advisory][adv].
++
++The other five findings have no security impact. One was already open upstream. A side finding in Qubes, a tty1 login prompt that the Qubes switch for such prompts doesn't cover, matters only together with the USB finding.
++
++## Findings
++
++| What breaks | Verdict | Tag | Where it went | Record |
++|---|---|---|---|---|
++| A USB device with a storage and a keyboard function is attached whole to `sd-devices`, and its keyboard logged in on tty1 and got root | confirmed in a test lab, and raised from `bug:low` by the verifier | `sec:mid` | this tracker, [advisory 10][adv]; no report sent to the project yet | [proof][p04] |
++| A qube outside SecureDrop can start an `sd-viewer` disposable through `@dispvm` and write from it to `sd-log` | confirmed as a policy gap, without security impact | `bug:low` | this tracker | [proof][p01] |
++| Salt copies the onion address and the client-auth key of the Journalist Interface into every management disposable | confirmed as an exposure; no break shown | `bug:low` | this tracker | [proof][p02] |
++| dom0 policy lets `sd-gpg` write to `sd-log` | confirmed, defence in depth | `bug:low` | this tracker | [proof][p03] |
++| `sdw-updater` stops on progress values `inf` or `nan`, on progress for an unknown qube and on network-check output that isn't UTF-8, and it can hang | confirmed | `bug:low` | this tracker | [proof][p05] |
++| A source that a sync deleted comes back with a new key, and replies then go to that key | confirmed; the part about items refuted | `bug:low` | known upstream: [securedrop-client#3776][3776] | [proof][p06] |
++| The Qubes switch for login prompts on virtual consoles doesn't cover tty1 | side finding of the verifier | `bug:low` | this tracker | [below](#a-side-finding-in-qubes-the-tty1-login-prompt) |
++
++## Why the other findings aren't security issues
++
++- The disposable through `@dispvm`. It holds no submissions or keys and has no network. Its one extra right is writing to `sd-log`, and its lines land in a folder named after the disposable, so they can't pass as another qube's log. SecureDrop's threat model already counts filling the storage of the log qube among what a compromised `sd-viewer` can do. SecureDrop makes `sd-viewer` the default disposable template on purpose, "in case someone creates their own VMs" ([sd-viewer.sls][sdviewer]).
++- The key in the Salt tree. Using it would need a compromised target qube to take over its management disposable during the next Salt run, and that wasn't shown. The key opens only the login page of the Journalist Interface, which still asks for the journalist's password and two-factor code. The project removed the far more sensitive submission key from the Salt tree in a public pull request ([securedrop-workstation#2026][2026]).
++- `sd-gpg` writing to `sd-log`. It needs code running in `sd-gpg` first, and the gain is a write channel into `sd-log`. The project documents that `sd-gpg` doesn't log ([securedrop-workstation#796][796]).
++- The updater. The bad input comes from a template being updated or from `sys-net`, and either can already stop updates.
++- The source key. The maintainer filed it as [securedrop-client#3776][3776] and wrote that it isn't a security issue. A compromised `sd-proxy` could do it too. But with trust on first use, it can already swap the key of every source it sees first, and the project's threat model doesn't promise reply confidentiality against `sd-proxy`.
++
++## Where the verifier corrected the first run
++
++A verifier checked every finding, partly in its own lab. Its results take precedence here.
++
++- The USB finding is a security issue. In the first run, `sd-devices` didn't start in time, so no key press was seen arriving, and the finder rated it `bug:low`. The verifier's runs showed the login and root.
++- The `@dispvm` finding is narrower than first reported. SecureDrop wants qubes that users create themselves to use `sd-viewer` disposables, so only the SecureDrop rights of those disposables look unintended. The first run's test change also took away the default disposable of those qubes: under it, `sys-net` couldn't open a file in a disposable ([final.log][final], lines 9 to 15).
++- The updater can also hang, not only crash ([f05-check.log][f05c], line 33).
++- The first run missed the existing upstream source-key issue.
++- Re-adding a deleted item has no effect. A sync that deletes an item removes its row, its text and its files, so a re-added item starts empty, like a new one.
++- The first run's notes say that `sd-log` stored a 1,200-byte line whole. Its own log shows it stored as two lines of 1,000 and 217 bytes, so nothing is lost and the line is split ([05-attacker-sd-viewer.log][viewer], lines 89 to 90).
++
++## Where the raw logs correct the notes
++
++- The first run's notes count the disposable `disp1217` as one that wrote to `sd-log`. That run's read-back from `sd-log` timed out ([03-attacker-non-sdw-dispvm.log][f01a], lines 15 to 17). The marker of the second run, from `disp8544`, did arrive ([verify-finding-01.log][f01b], line 8).
++- The verifier's logs for findings 01 to 03 were lost before publication. For those findings these pages use the logs of the first run and the notes of the verifier. The verifier's USB logs survive in full.
++
++## A side finding in Qubes: the tty1 login prompt
++
++`qubes-core-agent` has a switch for login prompts on virtual consoles: they should run only when the qube has the service `getty@tty` turned on. Its [drop-in][getty] is installed for a unit named `getty@tty.service` ([install list, line 94][install]). systemd applies it only to a unit with that name, but the prompt runs as `getty@tty1.service`, so the switch never applies. The shipped `debian-13-minimal` template enables the prompt on tty1 ([template log][tpl], lines 9 to 10). In a running qube, that unit has no Qubes drop-in, only the plain unit of systemd ([f04b.log][f04b], line 4).
++
++Alone this matters little. tty1 takes input only from a keyboard attached to the qube, and attaching a device to a qube already means trusting it there. It matters together with a tool that attaches untrusted devices on its own, like SecureDrop's service in the [advisory][adv]. The verifier found no qubes-issues report about it on 15 December. It stays here because non-security bugs found by code reading go to this tracker first.
++
++## Checked and found clean
++
++| Area | Result | Record |
++|---|---|---|
++| Installed policy | every allow from a less trusted SecureDrop qube to a more trusted one or to dom0 matches the design, except findings 01 and 03 | [proof][clean] |
++| Root in copies of `sd-proxy` and `sd-devices`, and in an `sd-viewer` disposable | only `securedrop.Log` to `sd-log` and stock dom0 services were allowed; a viewer disposable couldn't start further disposables | [proof][clean] |
++| `sd-log` storage | each caller gets its own folder, control bytes are neutralised, and long lines are split at 1,000 bytes | [proof][clean] |
++| Preloaded viewer disposables | each served one call | [proof][clean] |
++| vm-config values | only `sd-proxy` sees the onion origin and its key | [proof][clean] |
++| Root in `sd-gpg` | allowed were fetching its own key from dom0, writing to `sd-log` (finding 03) and stock dom0 services | [proof][clean] |
++| The system after the tests | `rpm -V` clean for all five SecureDrop packages in dom0 | [proof][clean] |
++
++## Not covered
++
++- The USB login on the kernel that SecureDrop ships, a template made by the SecureDrop installer, real hardware and a real USB device.
++- What root in `sd-devices` can reach, and `sd-printers`, which the attach service treats the same way for printers.
++- A client sync against a server, the export of a real file, and probes from `sd-admin`.
++- Whether dom0 had the newest packages from the `security-testing` repository.
++
++## What was audited, and how
++
++| Component | Version |
++|---|---|
++| Qubes OS | 4.3.2: `qubes-core-dom0` 4.3.53, `qubes-core-qrexec-dom0` 4.3.15, Xen 4.19.6, dom0 kernel 6.18.64-1 |
++| SecureDrop Workstation, dom0 | `securedrop-workstation-dom0-config`, `securedrop-dom0-manager` and `securedrop-admin-dom0-config` 1.10.0~rc1, built from `securedrop-workstation` `main` |
++| SecureDrop packages in the templates | built from `securedrop-client` `main`, with the kernel 6.18.59-1-grsec-workstation |
++
++```text
++securedrop-client       72630be6f5c6b82df7a14c21273e08b33e7db009
++securedrop-workstation  b7f8edbd553f5f133546ec22c94fc290dfacb87e
++qubes-core-agent-linux  573c5c057134b6966c2d507e671d7f55dfbd5e1b
++```
++
++The two SecureDrop commits were the heads of `main` on 14 December 2026. The side finding cites the `qubes-core-agent-linux` commit above.
++
++| Test level | KSM | Used for |
++|---|---|---|
++| SecureDrop Workstation installed with `make dev-all`, on Qubes OS 4.3.2 in a KVM virtual machine | on at the host, off in dom0 | the first run: every finding, the attacker positions and the clean checks |
++| SecureDrop's policy files and attach service with stand-in qubes, on Qubes OS 4.3.2 in a KVM virtual machine | on at the host, off in dom0 | the verifier's runs of findings 01 to 04 |
++| An Ubuntu analysis host | not applicable | the checks of findings 05 and 06, and the reading of the source |
++
++No result depends on timing or memory. A later audit repeated the USB and `@dispvm` checks on a full install and kept the security assessment here, see its [audit notes][u58].
++
++## Reports to the projects
++
++SecureDrop asks for private reports of security issues in its [SECURITY.md][secmd]. On 16 December 2026, no report of the USB finding had been sent from this tracker. The source-key finding is already open upstream as [securedrop-client#3776][3776]. The other non-security findings, and the side finding in Qubes, came from code reading and test runs rather than from user reports, so they stay in this tracker. Our earlier reports to this project, [securedrop-workstation#2070][2070] and [#2071][2071], are about export paths with spaces in another tool.
++
++[adv]: ../../advisories/04-community-projects/10-MEDIUM-securedrop-workstation-usb-keyboard-root-in-sd-devices.md
++[p04]: ../../proofs/freedomofpress__securedrop-workstation__usb-attach-composite-keyboard/README.md
++[p01]: ../../proofs/freedomofpress__securedrop-workstation__installed-checks-2026-12-14/README.md#a-qube-outside-securedrop-starts-an-sd-viewer-disposable-finding-01
++[p02]: ../../proofs/freedomofpress__securedrop-workstation__installed-checks-2026-12-14/README.md#the-journalist-interface-key-in-the-salt-tree-finding-02
++[p03]: ../../proofs/freedomofpress__securedrop-workstation__installed-checks-2026-12-14/README.md#sd-gpg-writes-to-sd-log-finding-03
++[p05]: ../../proofs/freedomofpress__securedrop-workstation__installed-checks-2026-12-14/README.md#the-updater-on-malformed-progress-values-finding-05
++[p06]: ../../proofs/freedomofpress__securedrop-workstation__installed-checks-2026-12-14/README.md#a-source-deleted-by-a-sync-comes-back-with-a-new-key-finding-06
++[clean]: ../../proofs/freedomofpress__securedrop-workstation__installed-checks-2026-12-14/README.md#checked-and-found-clean
++[final]: ../../proofs/freedomofpress__securedrop-workstation__usb-attach-composite-keyboard/logs/final.log
++[f05c]: ../../proofs/freedomofpress__securedrop-workstation__installed-checks-2026-12-14/logs/rerun-2026-12-16/f05-check.log
++[viewer]: ../../proofs/freedomofpress__securedrop-workstation__installed-checks-2026-12-14/logs/05-attacker-sd-viewer.log
++[f01a]: ../../proofs/freedomofpress__securedrop-workstation__installed-checks-2026-12-14/logs/03-attacker-non-sdw-dispvm.log
++[f01b]: ../../proofs/freedomofpress__securedrop-workstation__installed-checks-2026-12-14/logs/verify-finding-01.log
++[tpl]: ../../proofs/freedomofpress__securedrop-workstation__usb-attach-composite-keyboard/logs/template-debian-13-minimal-offline.log
++[f04b]: ../../proofs/freedomofpress__securedrop-workstation__usb-attach-composite-keyboard/logs/f04b.log
++[u58]: exp-u58-2026-12-15.md
++[getty]: https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/vm-systemd/getty@tty.service.d/30_qubes.conf
++[install]: https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/debian/qubes-core-agent.install#L94
++[sdviewer]: https://github.com/freedomofpress/securedrop-workstation/blob/b7f8edbd553f5f133546ec22c94fc290dfacb87e/securedrop_salt/sd-viewer.sls#L60-L65
++[secmd]: https://github.com/freedomofpress/securedrop-workstation/blob/b7f8edbd553f5f133546ec22c94fc290dfacb87e/SECURITY.md
++[2026]: https://github.com/freedomofpress/securedrop-workstation/pull/2026
++[796]: https://github.com/freedomofpress/securedrop-workstation/issues/796
++[3776]: https://github.com/freedomofpress/securedrop-client/issues/3776
++[2070]: https://github.com/freedomofpress/securedrop-workstation/issues/2070
++[2071]: https://github.com/freedomofpress/securedrop-workstation/pull/2071
++
++Models used: finding and first run by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, verification by Claude Opus 5.5, kind review of the USB finding by Gemini 4 Neon, re-runs of two checks and this page by Claude Opus 5.5, text review and cuts by GPT 6.3 Astra and Gemini 4 Neon.
++
++Written with AI assistance.
+diff --git a/proofs/freedomofpress__securedrop-workstation__installed-checks-2026-12-14/README.md b/proofs/freedomofpress__securedrop-workstation__installed-checks-2026-12-14/README.md
+new file mode 100644
+index 000000000..f7c57c2b7
+--- /dev/null
++++ b/proofs/freedomofpress__securedrop-workstation__installed-checks-2026-12-14/README.md
+@@ -0,0 +1,170 @@
++# SecureDrop Workstation, installed and checked from the inside (14 and 15 December 2026)
++
++These logs back five findings without security impact and the clean results of one audit run. A qube outside SecureDrop could start an `sd-viewer` disposable and write from it to `sd-log`. `sd-gpg` could write to `sd-log`. Salt copied the Journalist Interface's client-auth key into management disposables. The updater crashed on malformed progress values. A source that a sync deleted could come back with a new key. The [audit notes][notes] explain the verdicts. The security finding of the same audit, a USB device with a keyboard function, has its [own proof page][usb].
++
++## Setup
++
++| | |
++|---|---|
++| System | Qubes OS 4.3.2 in a KVM virtual machine: Xen 4.19.6, dom0 kernel 6.18.64-1, `qubes-core-dom0` 4.3.53, `qubes-core-qrexec-dom0` 4.3.15, `qubes-mgmt-salt-dom0` 4.2.4 ([00-versions.log][versions], lines 10, 37 and 51 to 54) |
++| SecureDrop in dom0 | `securedrop-workstation-dom0-config`, `securedrop-dom0-manager` and `securedrop-admin-dom0-config` 1.10.0~rc1-0.20261214061347, built from [`securedrop-workstation` at `b7f8edbd55`][sw], and the keyring 0.3.0 (lines 58 to 62) |
++| SecureDrop in the templates | packages built from [`securedrop-client` at `72630be6f5`][sc], and the kernel 6.18.59-1-grsec-workstation (lines 474 to 534) |
++| Install | the project's development target `make dev-all`, run as the dom0 user |
++| Test data | a throwaway submission key and onion values, no SecureDrop server |
++| KSM | on at the KVM host, off in dom0 |
++| Re-runs on 16 December | the verifier's scripts for findings 05 and 06, run again against the same commits on an Ubuntu analysis host, with Python 3.12.3 and SQLite 3.45.1 |
++
++Both commits were the heads of `main` on 14 December 2026. No result here depends on timing or memory.
++
++## A qube outside SecureDrop starts an `sd-viewer` disposable (finding 01)
++
++SecureDrop sets `sd-viewer` as the default disposable template of the system ([default-dispvm-listing.log][listing], lines 2 to 3). So qubes without their own setting get such a disposable when they ask for `@dispvm`.
++
++| Check | Result | Log and lines |
++|---|---|---|
++| The test qube calls `sd-log` directly | `Request refused` | [03-attacker-non-sdw-dispvm.log][f01a], 5 |
++| The test qube calls `@dispvm` | allowed; the disposable `disp1217` reports `VM_CONFIG_MIME=sd-viewer`, and its `securedrop.Log` call returns 0. The read-back from `sd-log` timed out. | [03-attacker-non-sdw-dispvm.log][f01a], 7 to 17 |
++| The same call repeated | the marker arrives in `sd-log` under `QubesIncomingLogs/disp8544/` | [verify-finding-01.log][f01b], 2 to 8 |
++| With the test change | `Request refused`, and no marker | [verify-finding-01.log][f01b], 11 to 17 |
++| SecureDrop's own call with the test change | `sd-app` to `@dispvm:sd-viewer` is accepted; the viewer didn't open within the timeout (`OPEN_RC=124`) | [verify-finding-01.log][f01b], 20 |
++| Policy matrix | a simulated `sd-viewer` disposable has 10 grants, and the only one that `sys-net` lacks is `securedrop.Log` to `sd-log` | [matrix-diff.txt][mdiff], 1 to 3 |
++
++The arm with the test change undone didn't run here. The verifier repeated this finding with all three arms and with `sys-net` as the caller, but those logs were lost before publication. Only its [final.log][final01] survives, which shows `sys-net` refused under the test change (lines 9 to 15). The test change is [01-dispvm-tag-policy-denies.patch][p01].
++
++## The Journalist Interface key in the Salt tree (finding 02)
++
++| Check | Result | Log and lines |
++|---|---|---|
++| dom0's Salt tree | `/srv/salt/securedrop_salt/config.json` holds the onion address and the client-auth key | [04-salt-config-leak.log][f02a], 2 to 18 |
++| The function that stages Salt files for a management disposable | the staged copy has the key for each target it was called with: `sys-usb`, two SecureDrop templates and `untrusted` | [04-salt-config-leak.log][f02a], 22 to 27 |
++| The target qubes afterwards | no copy of the file is left in them | [04-salt-config-leak.log][f02a], 30 to 36 |
++| Three arms | key staged, then not staged with the test change (`keys=['environment']`), then staged again | [verify-finding-02.log][f02b], 2 to 21, 24 to 31 and 54 to 73 |
++| Values that `sd-proxy` and `sd-app` need, with the test change | both still set | [verify-finding-02.log][f02b], 51 to 52 |
++
++`untrusted` was a test target: SecureDrop itself stages files for its own qubes and `sys-usb`. The script's check of four Salt states didn't run, because `qubesctl` rejected one of its options (lines 35 to 50). The verifier ran a real Salt state for `sd-log` and found the key rendered inside the management disposable `disp-mgmt-sd-log`. That log was lost before publication, and the result comes from the verifier's notes. The test change is [02-no-hidserv-secret-in-salt-tree.patch][p02].
++
++## `sd-gpg` writes to `sd-log` (finding 03)
++
++| Arm | Result | Lines of [verify-finding-03.log][f03] |
++|---|---|---|
++| As installed | `sd-gpg -> sd-log rc=0`, and the marker is stored under `QubesIncomingLogs/sd-gpg/` | 2 to 4 |
++| Test change | `Request refused`, and no marker | 7 to 9 |
++| Must keep working, with the test change | `sd-app` still logs, and `sd-gpg` still gets its key from dom0 | 12 to 14 |
++| Test change undone | allowed and stored again | 16 to 18 |
++
++The test change is [03-deny-sd-gpg-to-sd-log.patch][p03].
++
++## The updater on malformed progress values (finding 05)
++
++| Check | Result | Log and lines |
++|---|---|---|
++| Progress `inf`, progress `nan`, a line for an unknown qube | `OverflowError`, `ValueError`, `KeyError` | [10-sdw-updater.log][f05a], 4 to 6, and [verify-finding-05.log][f05b], 3 to 5 |
++| A network check returning invalid UTF-8 | `UnicodeDecodeError` | [10-sdw-updater.log][f05a], 7, and [verify-finding-05.log][f05b], 7 |
++| Test change, then undone | each call returns, then each crashes again | [verify-finding-05.log][f05b], 11 to 20 and 23 to 29 |
++| Re-run of the whole template update with a stand-in `qubes-vm-update` | normal progress returns `UPDATES_OK`; `inf` with no later output returns `UPDATES_FAILED`; `inf` followed by 200,000 bytes of output was still running after 45 seconds | [f05-check.log][f05c], 30 to 33 |
++
++The first run called the updater's functions in dom0 on the installed module, not through its window. The re-run used the module from the audited commit, with stand-in `qubes-vm-update` and `qvm-run` programs, and no Qubes system. The test change is [05-sdw-updater-defensive-parsing.patch][p05].
++
++## A source deleted by a sync comes back with a new key (finding 06)
++
++| Check | Result | Log and lines |
++|---|---|---|
++| In `sd-app`, with the shipped migrations and a scratch database | changing a key in place is blocked; deleting and re-adding the source with a new key is accepted | [verify-finding-06.log][f06a], 1 to 8 |
++| Test change, then undone | blocked, then accepted again | [verify-finding-06.log][f06a], 9 to 18 |
++| The client's real schema in SQLite | the stored key after the re-add is the new one | [verify-finding-06-sqlite-harness.log][f06b], 4 to 9 |
++| Re-run with the client's statements in sync order | a reply would be encrypted to the new key | [f06-check.log][f06c], 1 to 9 |
++
++Line 7 of [verify-finding-06.log][f06a] also reports a re-added item as a bypass. The verifier found no effect there: a sync that deletes an item removes its row, its text and its files, so a re-added item starts empty, like a new one. The test change is [06-securedrop-client-pin-source-keys-and-items.patch][p06]. The same issue is open upstream as [securedrop-client#3776][3776].
++
++## Checked and found clean
++
++| Area | Result | Log and lines |
++|---|---|---|
++| Installed policy | 3003 allow, 4883 ask and 474562 deny decisions over every service, source and target | [01-policy-matrix.log][matrix], 2 to 5, and [matrix-u37.json][matrixjson] |
++| Root in a copy of `sd-proxy` | 28 calls; only `securedrop.Log` to `sd-log` and stock dom0 services allowed | [06-attacker-sd-proxy.log][proxy] |
++| Root in a copy of `sd-devices` | the same 28 calls, the same result | [07-attacker-sd-devices.log][devices] |
++| Root in an `sd-viewer` disposable | the same 28 calls, the same result; AppArmor enforces 26 profiles | [05-attacker-sd-viewer.log][viewer], 44 to 46 |
++| `sd-log` storage | a forged syslog line lands in the sender's own folder, escape bytes are stored as `.`, and a 1,200-byte line is stored as lines of 1,000 and 217 bytes | [05-attacker-sd-viewer.log][viewer], 84 to 90 and 104 |
++| Preloaded viewer disposables | each served one call; a new one was preloaded after each use | [05-attacker-sd-viewer.log][viewer], 114 to 126, and [verify-finding-01.log][f01b], 2 and 11 |
++| Root in `sd-gpg` | 28 calls; allowed were fetching its key from dom0 (`securedrop.GetSecretKeys`, by design), `securedrop.Log` (finding 03) and stock dom0 services | [08-sd-gpg-and-vaults.log][gpg], 5 and 21 |
++| vm-config values | only `sd-proxy` sees the origin and its key; `sd-app` sees the key fingerprint, not the key | [02b-vm-config-multiread.log][vmc2], and [02-vm-config-dump.log][vmc] |
++| dom0 package files | owned by root, none writable by others | [pkg-repo-audit.log][pkgs], from lines 109 and 166 |
++| After the tests | `rpm -V` clean for all five SecureDrop packages in dom0 | [12-final-rpm-verify.log][rpmv] |
++
++## Not completed in this run
++
++- A sync of the client against a stand-in server: the export of the public key from `sd-gpg` timed out ([11-e2e-lifecycle.log][e2e], line 3).
++- An export of a real file to a USB drive, and probes from `sd-admin`, which didn't start in the remaining memory.
++- A check that opened two submissions and compared which disposable got which.
++- The updater through its window. See the later audit's [live checks][u58].
++
++## Files
++
++| Folder | What it holds |
++|---|---|
++| `logs/` | the run's logs, named by step, linked from the sections above; `rerun-2026-12-16/` holds the two re-runs |
++| `scripts/` | the policy-matrix scripts ([u37_policy_matrix.py][s1], [u37_matrix_report.py][s2]) and the SQLite harness of the first run ([f06_sqlite_harness.py][s3]), by the finder, and the two check scripts of the verifier ([f05_check.py][scripts], [f06_check.py][s4]) |
++| `test-changes/` | the finder's prototype changes used in the "test change" arms, linked from the sections above; they are test material, not proposed fixes |
++
++The two check scripts need only a checkout of the project and touch no Qubes system. The policy-matrix scripts read the policy in dom0.
++
++## How the logs were prepared
++
++The logs retain the original output except for these changes:
++
++| In the run | Here |
++|---|---|
++| five qube names and one policy filename from other tests on the same system | `other-test-1` to `other-test-6`; some columns of `00-versions.log` shift because the new names are longer |
++| the build folder on the analysis host | `<build dir>` |
++| the name and boot ID of the analysis host | `<analysis host>`, `<removed>` |
++| the checkout path in the tracebacks of the re-run | `<checkout dir>` |
++| an internal lane name at the start of the docstring of `f05_check.py` | removed |
++
++Names containing `u37` or `U37` retain the audit's internal name.
++
++[notes]: ../../docs/audits/exp-u37-2026-12-14.md
++[usb]: ../freedomofpress__securedrop-workstation__usb-attach-composite-keyboard/README.md
++[u58]: ../freedomofpress__securedrop-workstation__live-checks-2026-12-15/README.md#the-updater-window
++[final01]: ../freedomofpress__securedrop-workstation__usb-attach-composite-keyboard/logs/final.log
++[versions]: logs/00-versions.log
++[listing]: logs/default-dispvm-listing.log
++[f01a]: logs/03-attacker-non-sdw-dispvm.log
++[f01b]: logs/verify-finding-01.log
++[mdiff]: logs/matrix-diff.txt
++[f02a]: logs/04-salt-config-leak.log
++[f02b]: logs/verify-finding-02.log
++[f03]: logs/verify-finding-03.log
++[f05a]: logs/10-sdw-updater.log
++[f05b]: logs/verify-finding-05.log
++[f05c]: logs/rerun-2026-12-16/f05-check.log
++[f06a]: logs/verify-finding-06.log
++[f06b]: logs/verify-finding-06-sqlite-harness.log
++[f06c]: logs/rerun-2026-12-16/f06-check.log
++[matrix]: logs/01-policy-matrix.log
++[matrixjson]: logs/matrix-u37.json
++[proxy]: logs/06-attacker-sd-proxy.log
++[devices]: logs/07-attacker-sd-devices.log
++[viewer]: logs/05-attacker-sd-viewer.log
++[gpg]: logs/08-sd-gpg-and-vaults.log
++[vmc]: logs/02-vm-config-dump.log
++[vmc2]: logs/02b-vm-config-multiread.log
++[pkgs]: logs/pkg-repo-audit.log
++[rpmv]: logs/12-final-rpm-verify.log
++[e2e]: logs/11-e2e-lifecycle.log
++[scripts]: scripts/f05_check.py
++[s1]: scripts/u37_policy_matrix.py
++[s2]: scripts/u37_matrix_report.py
++[s3]: scripts/f06_sqlite_harness.py
++[s4]: scripts/f06_check.py
++[p01]: test-changes/01-dispvm-tag-policy-denies.patch
++[p02]: test-changes/02-no-hidserv-secret-in-salt-tree.patch
++[p03]: test-changes/03-deny-sd-gpg-to-sd-log.patch
++[p05]: test-changes/05-sdw-updater-defensive-parsing.patch
++[p06]: test-changes/06-securedrop-client-pin-source-keys-and-items.patch
++[3776]: https://github.com/freedomofpress/securedrop-client/issues/3776
++[sw]: https://github.com/freedomofpress/securedrop-workstation/tree/b7f8edbd553f5f133546ec22c94fc290dfacb87e
++[sc]: https://github.com/freedomofpress/securedrop-client/tree/72630be6f5c6b82df7a14c21273e08b33e7db009
++
++Models used: finding, live runs and test changes by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, verification and the two check scripts by Claude Opus 5.5, re-runs and this page by Claude Opus 5.5, text review and cuts by GPT 6.3 Astra and Gemini 4 Neon.
++
++Written with AI assistance.
+diff --git a/proofs/freedomofpress__securedrop-workstation__usb-attach-composite-keyboard/README.md b/proofs/freedomofpress__securedrop-workstation__usb-attach-composite-keyboard/README.md
+new file mode 100644
+index 000000000..ba2314403
+--- /dev/null
++++ b/proofs/freedomofpress__securedrop-workstation__usb-attach-composite-keyboard/README.md
+@@ -0,0 +1,99 @@
++# SecureDrop Workstation: a USB device with storage and keyboard functions is attached whole to `sd-devices`
++
++SecureDrop's USB attach service in dom0 passed a USB device with a storage function and a keyboard function, keyboard included, to the qube that handles exports, without a prompt. That qube is `sd-devices`. Its template was built from the `debian-13-minimal` template of Qubes OS with the provisioning steps of SecureDrop. There the keyboard of the device logged in on tty1 as `user` with no password, and `sudo` then ran as root. That run used the stock Qubes kernel for qubes, and the device was emulated in `sys-usb`.
++
++The [advisory][adv] has the impact, a check for your own system and the fix state. A later audit repeated the attach on a full install with SecureDrop's own kernel: see [the repeat][repeat].
++
++## What the logs show
++
++| Step | Result | Log and lines |
++|---|---|---|
++| The attach service gives the device to `sd-devices` | `sys-usb:2-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  sd-devices (attached)` | [f04.log][f04], 106 to 107 |
++| The service logs it | `Attached 'USB_Storage: Linux Foundation ...' to 'sd-devices'` | [f04.log][f04], 110 and 113, and [f04-daemon.out][daemon] |
++| A login prompt runs on tty1 of `sd-devices` | `getty@tty1: active` | [f04.log][f04], 128, and [f04d.log][f04d], 63 |
++| The account `user` has no password after the upgrade step of SecureDrop's provisioning | `user NP 2026-07-18 0 99999 7 -1` | [f04d.log][f04d], 24 and 60 |
++| The keyboard logs in | `pam_unix(login:auth): user [user] has blank password; authenticated without it` | [f04d.log][f04d], 76 to 77 |
++| `sudo` runs as root | `uid=0(root) gid=0(root) groups=0(root)` | [f04d.log][f04d], 71 and 79 |
++
++The same login worked on a stand-in template based on `debian-13-xfce` ([f04c.log][f04c], lines 26 to 27).
++
++## Setup
++
++| | |
++|---|---|
++| System | Qubes OS 4.3.2 in a KVM virtual machine: Xen 4.19.6-7, dom0 kernel 6.18.64-1, `qubes-core-dom0` 4.3.53, `qubes-core-qrexec-dom0` 4.3.15, `qubes-usb-proxy-dom0` 4.3.6 ([setup.log][setup], lines 3 to 18) |
++| SecureDrop parts | the eight dom0 policy files and `files/securedrop-usb-attach.py` from [`securedrop-workstation` at `b7f8edbd55`][sw], the head of `main` on 14 December 2026; the policy hashes are in [setup.log][setup], lines 28 to 35 |
++| Qubes | stand-in qubes with SecureDrop's names, tags and properties; `sd-devices` is a named disposable of `sd-devices-dvm`, as in SecureDrop's [Salt state][sls] ([f04.log][f04], lines 7 to 9) |
++| Template of the login run | built from Qubes' `debian-13-minimal` 4.3.0-202607181310 with the steps of SecureDrop's [`sd-base-template-packages.sls`][pkgsls] ([f04d.log][f04d], lines 2 to 38) |
++| Kernel of the login run | the stock Qubes kernel for qubes, 6.18.64-1 ([f04d.log][f04d], line 53) |
++| USB device | a Linux USB gadget in `sys-usb` (`dummy_hcd`) with one mass-storage function and one keyboard function |
++
++The template steps were the package repository of SecureDrop, then `apt-get dist-upgrade`, which upgraded `qubes-core-agent` from 4.3.46 to 4.3.48 ([f04d.log][f04d], lines 21 to 22). Then came `qubes-vm-recommended`, which pulled in the package for passwordless root (lines 35 to 38). The last step installed `securedrop-workstation-config` 1.8.0+trixie.
++
++SecureDrop Workstation itself wasn't installed for these runs. The setup script of `securedrop-workstation-config` stopped when it tried to restart `paxctld` ([final.log][final], lines 2 to 7). That service comes with the kernel package of SecureDrop, which this run didn't install. The rest of that script only copies desktop and MIME files.
++
++KSM was on at the KVM host and off in dom0. No result depends on memory. The only timing problem was a late key release.
++
++## Changes for the test
++
++The autorepeat delay of the test keyboard in `sd-devices` was raised to 3 seconds. Key releases arrived about half a second late through the USB proxy of the virtual machine, and without the change the keys repeated ([f04b.log][f04b]). The lab also stopped `sys-whonix`, raised the qrexec timeout of lab qubes and turned off the update check ([setup.log][setup], lines 27, 37 and 60).
++
++## The first run
++
++The first run used a full install from `make dev-all`. The attach service was enabled ([09-usb-composite-and-export.log][first09], line 5). But `sd-devices` didn't start within 1800 seconds (lines 20 to 21). A later attach attempt failed with a qrexec timeout ([verify-finding-04.log][first04], line 8). So that run showed no key reaching `sd-devices`. The runs above replace it.
++
++## How to reproduce
++
++Plug a USB device that has both a storage function and a keyboard function into the workstation while the attach service runs. In dom0, `qvm-device usb list` then shows it attached to `sd-devices`, as in [f04.log][f04], lines 106 to 107. To see the other conditions on your own system without a test device, use the checks in the [advisory][adv-check].
++
++The logs record what the unpublished device and typing scripts did.
++
++## Not tested
++
++- SecureDrop's own kernel with the login. Its package was read offline: `CONFIG_VT=y`, `CONFIG_USB_HID=m`, and the grsecurity option that blocks new USB devices built in but not forced on ([grsec-kernel-package-offline.log][grsec], lines 4 to 8, 23, 26 and 30 to 31). The [repeat][repeat] booted that kernel on a full install and saw the attach and a key event in `sd-devices`, but it tried no login.
++- A template made by SecureDrop's installer, `sdw-admin --apply`. The template here was built by hand with the same steps.
++- Real hardware and a real USB device.
++- What root in `sd-devices` can reach, such as exported files, the export drive or its passphrase.
++- `sd-printers`, which the service treats the same way for printer interfaces.
++- Releases before 1.9.1, which attached devices with a udev rule instead of this service.
++
++## Files
++
++| File | What it holds |
++|---|---|
++| [logs/setup.log][setup] | dom0 versions, default disposables, policy hashes and the stand-in qubes |
++| [logs/f04.log][f04] | the attach with a stand-in template based on `debian-13-xfce`, the device list, the service output and the state of `getty@tty1` |
++| [logs/f04b.log][f04b] | the first login attempt with the default autorepeat, and the unit file behind `getty@tty1` |
++| [logs/f04c.log][f04c] | the login on the stand-in template |
++| [logs/f04d.log][f04d] | the template built from `debian-13-minimal`, the attach, the login and `sudo` |
++| [logs/f04-daemon.out][daemon] | the output of the attach service |
++| [logs/f04-evread.out][evread] | key events read in `sd-devices` |
++| [logs/final.log][final] | the packages left half configured in the built template, a policy check of another finding, and the stock policy restored |
++| [logs/grsec-kernel-package-offline.log][grsec] | SecureDrop's kernel package, read offline |
++| [logs/template-debian-13-minimal-offline.log][tpl] | Qubes' `debian-13-minimal` template, read offline: `getty@tty1` is enabled (lines 9 to 10) |
++| [logs/first-run/09-usb-composite-and-export.log][first09] and [logs/first-run/verify-finding-04.log][first04] | the first run on a full install |
++
++The logs are unchanged from the runs.
++
++[adv]: ../../advisories/04-community-projects/10-MEDIUM-securedrop-workstation-usb-keyboard-root-in-sd-devices.md
++[adv-check]: ../../advisories/04-community-projects/10-MEDIUM-securedrop-workstation-usb-keyboard-root-in-sd-devices.md#am-i-affected
++[repeat]: ../freedomofpress__securedrop-workstation__live-checks-2026-12-15/README.md#repeat-a-usb-device-with-storage-and-keyboard-functions
++[f04]: logs/f04.log
++[f04b]: logs/f04b.log
++[f04c]: logs/f04c.log
++[f04d]: logs/f04d.log
++[daemon]: logs/f04-daemon.out
++[evread]: logs/f04-evread.out
++[final]: logs/final.log
++[setup]: logs/setup.log
++[grsec]: logs/grsec-kernel-package-offline.log
++[tpl]: logs/template-debian-13-minimal-offline.log
++[first09]: logs/first-run/09-usb-composite-and-export.log
++[first04]: logs/first-run/verify-finding-04.log
++[sw]: https://github.com/freedomofpress/securedrop-workstation/tree/b7f8edbd553f5f133546ec22c94fc290dfacb87e
++[sls]: https://github.com/freedomofpress/securedrop-workstation/blob/b7f8edbd553f5f133546ec22c94fc290dfacb87e/securedrop_salt/sd-devices.sls#L15-L55
++[pkgsls]: https://github.com/freedomofpress/securedrop-workstation/blob/b7f8edbd553f5f133546ec22c94fc290dfacb87e/securedrop_salt/sd-base-template-packages.sls
++
++Models used: finding by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, verification, login runs and offline checks by Claude Opus 5.5, kind review by Gemini 4 Neon, repeat on the full install by Gemini 4 Neon, this page by Claude Opus 5.5, text review and cuts by GPT 6.3 Astra and Gemini 4 Neon.
++
++Written with AI assistance.

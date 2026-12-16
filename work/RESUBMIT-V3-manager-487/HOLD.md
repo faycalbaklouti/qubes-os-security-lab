@@ -44,7 +44,12 @@ ships, so the new tree needs a shape review, which is round 4.
 - style-check shape: 0 failures (84 changed non-test lines, 119 test lines, one `same-stmt` warning on a loop the
   file already writes twice). Commit messages: 0 failures, 0 warnings.
 - Live, bare-metal Qubes OS 4.3.2 (perf3bm, KSM off, Xorg :0, boot_id 7824a2b8-eb42-41a8-83e8-a7c58072aefd):
-  run 4 (tree 1d667fb1, package 1.0.v3487r2) and run 5 (tree 03259baa, package 1.0.v3487r3) with the six
-  scenarios in the official, patched and official-again arms, whole-screen shots visually checked; stock restored
-  with `rpm -V` clean and the throwaway qube removed each time (SWAP.log). The proof folder holds the run on the
-  final tree.
+  run 5 (18:38-18:42 UTC, tree 03259baa, package 1.0.v3487r3, exit 0) with the six scenarios in the official,
+  patched and official-again arms, whole-screen shots visually checked (the dialog shows the device selected with
+  the commits and unselected with the official package); stock restored with `rpm -V` clean and the throwaway qube
+  removed (SWAP.log). The proof folder holds that run; its README passes style-check (0 failures).
+- Texts: body.md and reply.txt are written from the final diff by prose_writer.py (Claude Fable 5.1), cut-only
+  reviewed by GPT 6.3 Astra (both rounds clean) and style-checked (0 failures). The two judge items are ready in
+  `queue-ready/` here (RESUBMIT-V3-manager-487-body.json, RESUBMIT-V3-manager-487-reopen-ask.json): after a round 4
+  that says ship on tree 03259baa, move them to JUDGE-QUEUE/items/. If round 4 shrinks the tree, the texts are
+  written again from the new diff.

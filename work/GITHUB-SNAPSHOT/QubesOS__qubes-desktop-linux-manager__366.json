@@ -5,7 +5,7 @@
  "body": "The devices tray menu in dom0 treats device names as Pango markup. A provider qube such as sys-usb can make dom0 display \"FAKE DOM0\" in large red letters. A bare `&` leaves the label empty. The usb.ids name for 046a:002a is \"Mouse: CHERRY Wireless Mouse & Keyboard\", and its row and submenu header are blank.\n\nEscape device data with `GLib.markup_escape_text()` in the device row, submenu header, parent line and detach row. Plain-text labels would lose the bold detach text and the NEW marker. Escaping in the device object would change the name used for sorting.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI tested a v4.3.26 backport in a Qubes OS 4.3.2 VM because the package built from `main` doesn't install on 4.3. Root in a throwaway qube wrote two USB devices into its own QubesDB. The released package left the CHERRY row and header empty and displayed \"FAKE DOM0\" in large red letters. The patched package showed both names as text followed by the NEW marker, and an ordinary block device, a microphone and the attach submenu looked unchanged. dom0 rejects parent IDs with markup before they reach the menu, so only the unit test covers the \"child of\" line. Logs, screenshots and CI runs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/56781a775c8319190b30d95b70f4d8878af8d86f/proofs/QubesOS__qubes-desktop-linux-manager__366-r3/README.md\n\n![Released 4.3.26: the CHERRY row is empty and the markup name shows FAKE DOM0 in large red letters](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-desktop-linux-manager__366-r2/366-official-menu.png)\n\n![With the change: both names are shown as text](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-desktop-linux-manager__366-r2/366-patched-menu.png)\n\n</details>\n\n<details><summary>Released package log</summary>\n\n```\nFailed to set text 'Mouse: CHERRY Wireless Mouse & Keyboard' from markup due to error parsing markup: Error on line 1: Entity did not end with a semicolon\n```\n\nThe patched package logs no `Failed to set text` line.\n\n</details>\n\n<details><summary>Unit test and CI</summary>\n\n```\n# fix commit alone, then with the test commit (run-tests.sh)\n================ 446 passed, 1 skipped, 357 warnings in 47.12s =================\n================ 447 passed, 1 skipped, 357 warnings in 48.28s =================\n# the new test on main's code, on the branch, with the fix commit reverted\n================= 1 failed, 447 deselected, 1 warning in 0.33s =================\n================= 1 passed, 447 deselected, 1 warning in 0.31s =================\n================= 1 failed, 447 deselected, 1 warning in 0.32s =================\n```\n\n</details>\n\nFixes QubesOS/qubes-issues#11384\n\nWritten with AI assistance: AI models found the bug, wrote the patch, the test and this text, ran all tests and reviewed the code, with nothing checked by hand.\n",
  "state": "OPEN",
  "createdAt": "2026-12-11T20:39:08Z",
- "updatedAt": "2026-12-16T17:56:41Z",
+ "updatedAt": "2026-12-16T19:01:05Z",
  "url": "https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366",
  "author": {
   "login": "faycalbaklouti"
@@ -64,6 +64,36 @@
     "updatedAt": "2026-12-16T17:56:41Z",
     "url": "https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366#issuecomment-7780496333",
     "body": "Both, but the client still needs to escape markup. `qubes/ext/block.py` already replaces characters outside a safe set. The USB proxy does too, but allows all printable ASCII. Dropping `<` and `>` in qubes-app-linux-usb-proxy makes sense and would cover every client. Keep `&`, though: it appears on 175 lines in usb.ids (\"AT&T Paradyne\"), and those strings come from dom0's hwdata, not from the qube. `Pango.parse_markup()` rejects a plain `&`, and `set_markup()` leaves the label empty on failure. On `main`, a device with `&` in its usb.ids name probably shows an empty row. GTK's usual rule is to escape all text just before `set_markup()`. I'd keep this PR as is and tighten the safe set separately.\n\nWritten with AI assistance (Claude Opus 5.5 read the code and ran the Pango check, Claude Fable 5.1 drafted the reply, GPT 6.3 Astra cut it for length).\n"
+   },
+   {
+    "author": {
+     "login": "ben-grande"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-16T18:09:58Z",
+    "updatedAt": "2026-12-16T18:24:03Z",
+    "url": "https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366#issuecomment-7780867867",
+    "body": "> I'd keep this PR as is and tighten the safe set separately.\r\n\r\nThat is fine. Stricter safe set than all printable ASCII. Possibly only letters, numbers and some symbols. Note that if things are passed to a shell, some symbols shouldn't be interpreted differently also, so `&` should be sanitized also, even if it ends up becoming `AT_T`."
+   },
+   {
+    "author": {
+     "login": "marmarek"
+    },
+    "authorAssociation": "MEMBER",
+    "createdAt": "2026-12-16T18:21:22Z",
+    "updatedAt": "2026-12-16T18:21:22Z",
+    "url": "https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366#issuecomment-7781186467",
+    "body": "Excluding `<` and `>` from device descriptions globally is probably too far, those are valid characters to use there. Escaping when displaying them is IMO the correct approach."
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-16T19:01:05Z",
+    "updatedAt": "2026-12-16T19:01:05Z",
+    "url": "https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366#issuecomment-7782273446",
+    "body": "@ben-grande @marmarek I checked device code in eight Qubes repositories and found no code passing a device name or description to a shell. Attach and detach don't send the description to the qube's service; for USB they send the backend qube name and the port id (https://github.com/QubesOS/qubes-app-linux-usb-proxy/blob/9d4e53d72a82f9a7f2f65bea5c2ec9037e78d6c2/qubesusbproxy/core3ext.py#L714-L719). This PR leaves descriptions unescaped in the devices widget's notifications. `emit_notification` passes the text to `Gio.Notification.set_body()` (https://github.com/QubesOS/qubes-desktop-linux-manager/blob/364dc8a94d3d22c4073ce9b1b4dc08d3e1d7e9f2/qui/devices/device_widget.py#L860-L870), and dom0's notification daemon advertises body markup. Should #366 or a separate PR escape the description in the devices widget's notifications?\n\nWritten with AI assistance (Claude Opus 5.5 searched the code, Claude Fable 5.1 drafted the reply, GPT 6.3 Astra reviewed the plan and cut the text).\n"
    }
   ]
  },
