@@ -1,0 +1,328 @@
+From df528493de007404f13ffb2caec1ebccdef87b34 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 04:13:23 +0000
+Subject: [PATCH 1/2] Show text from other qubes as plain text
+
+A compromised UpdateVM can make dom0 decode an image of its choice
+with Qt's image plugins, SVG and PDF included, and so can a
+compromised qube that holds a backup. The Template Manager reads the
+selected template's description as Qt rich text, and the output of a
+failed template operation as well. The backup and restore dialogs read
+errors that quote the backup qube's stderr the same way. That text
+only needs one <img> tag with a data: URL.
+
+Escape that text with the new utils.escape_for_rich_text(). Where Qt
+guesses the format, escaped text alone can pass for plain text and
+show "&amp;" as typed. So the helper wraps it in a pre-wrap span: Qt
+reads that as rich text, and descriptions and restore errors keep the
+line breaks and spaces they used to lose. When a template operation
+fails, the dialog now appends its red error line to the plain-text
+output instead of converting that output to HTML.
+---
+ qubesmanager/backup.py           |  4 ++--
+ qubesmanager/qvm_template_gui.py |  7 +++----
+ qubesmanager/restore.py          | 11 +++++------
+ qubesmanager/utils.py            | 12 ++++++++++++
+ 4 files changed, 22 insertions(+), 12 deletions(-)
+
+diff --git a/qubesmanager/backup.py b/qubesmanager/backup.py
+index 6cd385a..3c7ad36 100644
+--- a/qubesmanager/backup.py
++++ b/qubesmanager/backup.py
+@@ -454,8 +454,8 @@ class BackupVMsWindow(ui_backupdlg.Ui_Backup, QtWidgets.QWizard):
+             self.progress_status.setText(self.tr("Backup error"))
+             QtWidgets.QMessageBox.warning(
+                 self, self.tr("Backup error"),
+-                self.tr("ERROR: {}").format(
+-                    self.thread.msg))
++                utils.escape_for_rich_text(
++                    self.tr("ERROR: {}").format(self.thread.msg)))
+             self.button(self.WizardButton.CancelButton).setEnabled(False)
+             self.button(self.WizardButton.FinishButton).setEnabled(True)
+             self.cleanup_temporary_files()
+diff --git a/qubesmanager/qvm_template_gui.py b/qubesmanager/qvm_template_gui.py
+index d3333f5..f32f848 100644
+--- a/qubesmanager/qvm_template_gui.py
++++ b/qubesmanager/qvm_template_gui.py
+@@ -211,7 +211,7 @@ class Template(TreeItem):
+             text += tr("<b>Install time:</b> ") + self.install_time.strftime(
+                 "%Y-%m-%d %H:%M") + "<br>"
+         text += "<br>"
+-        text += self._description
++        text += utils.escape_for_rich_text(self._description)
+         return text
+ 
+     @property
+@@ -620,9 +620,8 @@ class TemplateInstallProgressDialog(
+                 self.textEdit.setPlainText(status_text)
+             result = await proc.wait() == 0
+             if not result:
+-                self.textEdit.setHtml(
+-                    status_text.replace("\n", "<br />") +
+-                    "<br /><font color='red'>ERROR PERFORMING OPERATION</font>")
++                self.textEdit.append(
++                    "<font color='red'>ERROR PERFORMING OPERATION</font>")
+             self.add_ok_button(error=not result)
+             self.progressBar.setMaximum(100)
+             self.progressBar.setValue(100 if result else 0)
+diff --git a/qubesmanager/restore.py b/qubesmanager/restore.py
+index f168ee1..c383a8c 100644
+--- a/qubesmanager/restore.py
++++ b/qubesmanager/restore.py
+@@ -77,7 +77,7 @@ class RestoreThread(QtCore.QThread):
+                         "~/QubesIncoming/backup#restore-*, "
+                         "investigate them and/or clean them up"))
+         if err_msg:
+-            self.msg = '<br />'.join(err_msg)
++            self.msg = utils.escape_for_rich_text('\n'.join(err_msg))
+             self.msg = '<b><font color="red">{0}</font></b><br />'.format(
+                 self.tr("Finished with errors!")) + self.msg
+         else:
+@@ -203,7 +203,8 @@ class RestoreVMsWindow(ui_restoredlg.Ui_Restore, QtWidgets.QWizard):
+                 self.select_vms_widget.available_list.addItem(vmname)
+         except (exc.QubesException, OSError) as ex:
+             QtWidgets.QMessageBox.warning(
+-                self, self.tr("Restore error!"), str(ex))
++                self, self.tr("Restore error!"),
++                utils.escape_for_rich_text(str(ex)))
+             self.backup_restore = None
+             self.vms_to_restore = None
+             self.restart()
+@@ -287,11 +288,9 @@ class RestoreVMsWindow(ui_restoredlg.Ui_Restore, QtWidgets.QWizard):
+         try:
+             log_record = self.feedback_queue.get_nowait()
+             while log_record:
++                output = utils.escape_for_rich_text(log_record.getMessage())
+                 if log_record.levelno in (logging.ERROR, logging.CRITICAL):
+-                    output = '<font color="red">{0}</font>'.format(
+-                        log_record.getMessage())
+-                else:
+-                    output = log_record.getMessage()
++                    output = '<font color="red">{0}</font>'.format(output)
+                 self.append_output(output)
+                 log_record = self.feedback_queue.get_nowait()
+         except Empty:
+diff --git a/qubesmanager/utils.py b/qubesmanager/utils.py
+index c0dc3b0..7816f90 100644
+--- a/qubesmanager/utils.py
++++ b/qubesmanager/utils.py
+@@ -22,6 +22,7 @@
+ # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ #
+ 
++import html
+ import itertools
+ import os
+ import re
+@@ -497,6 +498,17 @@ def get_path_from_vm(vm, service_name):
+         "ManagerUtils", 'Unexpected characters in path.'))
+ 
+ 
++def escape_for_rich_text(untrusted_text: str) -> str:
++    """Return rich text that shows untrusted_text the way plain text would.
++
++    Where Qt guesses the format it looks at the first line only, so start
++    the text with this span or with another tag. The span also keeps line
++    breaks and spaces.
++    """
++    return '<span style="white-space: pre-wrap">{}</span>'.format(
++        html.escape(untrusted_text))
++
++
+ def format_dependencies_list(dependencies):
+     """Given a list of tuples representing properties, formats them in
+     a readable list."""
+-- 
+2.43.0
+
+
+From f91a9e80180bb95b4e3b355f3bbcb04e5c5b2f0c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 04:13:23 +0000
+Subject: [PATCH 2/2] tests: show text from other qubes as plain text
+
+Each test passes text with markup and text without it, and checks that
+the dialog shows both exactly as given.
+---
+ debian/install                     |  1 +
+ qubesmanager/tests/conftest.py     | 21 ++++++++
+ qubesmanager/tests/test_backup.py  | 12 +++++
+ qubesmanager/tests/test_restore.py | 82 ++++++++++++++++++++++++++++++
+ rpm_spec/qmgr.spec.in              |  1 +
+ 5 files changed, 117 insertions(+)
+ create mode 100644 qubesmanager/tests/test_restore.py
+
+diff --git a/debian/install b/debian/install
+index f849084..8c3b17b 100644
+--- a/debian/install
++++ b/debian/install
+@@ -65,6 +65,7 @@
+ /usr/lib/*/dist-packages/qubesmanager/tests/test_clone_vm.py
+ /usr/lib/*/dist-packages/qubesmanager/tests/test_utils.py
+ /usr/lib/*/dist-packages/qubesmanager/tests/test_refused_calls.py
++/usr/lib/*/dist-packages/qubesmanager/tests/test_restore.py
+ 
+ /usr/lib/*/dist-packages/qubesmanager-*.egg-info/*
+ 
+diff --git a/qubesmanager/tests/conftest.py b/qubesmanager/tests/conftest.py
+index 17487b3..d47c1ad 100644
+--- a/qubesmanager/tests/conftest.py
++++ b/qubesmanager/tests/conftest.py
+@@ -19,6 +19,7 @@
+ #
+ 
+ import pytest
++from PyQt6 import QtWidgets
+ from qubesadmin.tests.mock_app import MockQubesComplete
+ 
+ 
+@@ -32,3 +33,23 @@ def test_qubes_app():
+     test_qapp.update_vm_calls()
+ 
+     return test_qapp
++
++
++@pytest.fixture(params=[
++    'tar: <b>read</b> error &amp; exit\n  second line',
++    "tar: can't read 'R&D' -> exit 2",
++], ids=['markup', 'no-markup'])
++def untrusted_text(request):
++    """Text from another qube, which dialogs have to show as it is"""
++    return request.param
++
++
++@pytest.fixture
++def shown_text(qapp):
++    """Return what a widget that guesses the text format shows for a text"""
++    def shown(text):
++        # QTextEdit.setText() guesses the format like a message box does
++        widget = QtWidgets.QTextEdit()
++        widget.setText(text)
++        return widget.toPlainText()
++    return shown
+diff --git a/qubesmanager/tests/test_backup.py b/qubesmanager/tests/test_backup.py
+index 6b9218c..b26082a 100644
+--- a/qubesmanager/tests/test_backup.py
++++ b/qubesmanager/tests/test_backup.py
+@@ -450,6 +450,18 @@ def test_24_cancel_in_progress(mock_write, mock_warning,
+         assert expected_call in backup_dlg.qubes_app.actual_calls
+ 
+ 
++@mock.patch('os.remove')
++@mock.patch('PyQt6.QtWidgets.QMessageBox.warning')
++def test_25_error_shown_as_plain_text(
++        mock_warning, _mock_remove, backup_dlg, untrusted_text, shown_text):
++    backup_dlg.thread = mock.Mock(msg=untrusted_text)
++
++    backup_dlg.backup_finished()
++
++    message = shown_text(mock_warning.call_args[0][2])
++    assert message == 'ERROR: ' + untrusted_text
++
++
+ def test_101_backup_thread_vm_on():
+     vm = unittest.mock.Mock(spec=['is_running', 'app'],
+                             **{'is_running.return_value': True})
+diff --git a/qubesmanager/tests/test_restore.py b/qubesmanager/tests/test_restore.py
+new file mode 100644
+index 0000000..cc2cc60
+--- /dev/null
++++ b/qubesmanager/tests/test_restore.py
+@@ -0,0 +1,82 @@
++# The Qubes OS Project, https://www.qubes-os.org/
++#
++# This program is free software; you can redistribute it and/or modify
++# it under the terms of the GNU General Public License as published by
++# the Free Software Foundation; either version 2 of the License, or
++# (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++#
++# You should have received a copy of the GNU General Public License along
++# with this program; if not, write to the Free Software Foundation, Inc.,
++# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
++#
++import logging
++import queue
++from unittest import mock
++
++import pytest
++from PyQt6 import QtGui
++from qubesadmin import exc
++from qubesmanager import restore
++
++
++@pytest.fixture
++def restore_dlg(qapp, test_qubes_app):
++    logger = logging.getLogger('qubesadmin.backup')
++    handlers, level = logger.handlers[:], logger.level
++    with mock.patch('sys.argv', ['qubes-backup-restore']):
++        dlg = restore.RestoreVMsWindow(qapp, test_qubes_app)
++    # the wizard has no current page until it is shown
++    dlg.show()
++    yield dlg
++    dlg.close()
++    # the window adds a handler to this logger and sets its level
++    logger.handlers[:] = handlers
++    logger.setLevel(level)
++
++
++@mock.patch('PyQt6.QtWidgets.QMessageBox.warning')
++def test_00_unreadable_backup_shown_as_plain_text(
++        mock_warning, restore_dlg, untrusted_text, shown_text):
++    with mock.patch('qubesadmin.backup.restore.BackupRestore',
++                    side_effect=exc.QubesException(untrusted_text)):
++        restore_dlg.next()
++
++    assert shown_text(mock_warning.call_args[0][2]) == untrusted_text
++
++
++@mock.patch('PyQt6.QtWidgets.QMessageBox.warning')
++def test_01_restore_error_shown_as_plain_text(
++        mock_warning, restore_dlg, untrusted_text, shown_text):
++    backup_restore = mock.Mock()
++    backup_restore.restore_do.side_effect = exc.QubesException(untrusted_text)
++    restore_dlg.thread = restore.RestoreThread(backup_restore, {})
++    restore_dlg.thread.run()
++
++    restore_dlg.thread_finished()
++
++    expected = 'Finished with errors!\n' + untrusted_text + '\n'
++    assert shown_text(mock_warning.call_args[0][2]).startswith(expected)
++    assert restore_dlg.commit_text_edit.toPlainText().startswith(expected)
++
++
++def test_02_log_shown_as_plain_text(restore_dlg, untrusted_text):
++    # a record put on the window's multiprocessing queue can't be read at once
++    restore_dlg.feedback_queue = queue.Queue()
++    for level in (logging.INFO, logging.ERROR):
++        restore_dlg.feedback_queue.put(logging.makeLogRecord(
++            {'levelno': level, 'msg': untrusted_text}))
++
++    restore_dlg.update_log()
++
++    log = restore_dlg.commit_text_edit
++    assert log.toPlainText() == untrusted_text + '\n' + untrusted_text
++    # only the error is red
++    first, last = QtGui.QTextCursor(log.document()), log.textCursor()
++    last.movePosition(QtGui.QTextCursor.MoveOperation.End)
++    assert first.charFormat().foreground().color().name() != '#ff0000'
++    assert last.charFormat().foreground().color().name() == '#ff0000'
+diff --git a/rpm_spec/qmgr.spec.in b/rpm_spec/qmgr.spec.in
+index 1f72c6a..0705234 100644
+--- a/rpm_spec/qmgr.spec.in
++++ b/rpm_spec/qmgr.spec.in
+@@ -126,6 +126,7 @@ rm -rf $RPM_BUILD_ROOT
+ %{python3_sitelib}/qubesmanager/tests/test_clone_vm.py
+ %{python3_sitelib}/qubesmanager/tests/test_utils.py
+ %{python3_sitelib}/qubesmanager/tests/test_refused_calls.py
++%{python3_sitelib}/qubesmanager/tests/test_restore.py
+ 
+ %dir %{python3_sitelib}/qubesmanager-*.egg-info
+ %{python3_sitelib}/qubesmanager-*.egg-info/*
+-- 
+2.43.0
+
