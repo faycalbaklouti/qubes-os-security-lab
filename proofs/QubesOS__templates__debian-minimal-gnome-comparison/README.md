@@ -124,12 +124,36 @@ In both, the Qubes firewall, iptables and network services were active, forwardi
 
 The traffic part of this test is inconclusive. The uplink qube captured no packet at all, not even the allowed ones, so the capture says nothing about filtering. The run notes call the test system CPU-starved at that time, and the firewall qube needed 186 seconds to start from the Debian clone and 99 seconds from the Fedora clone.
 
+A bare-metal test on 15 December 2026 captured the traffic. In normal use every allowed flow arrived and no forbidden packet did, and two known failure cases leaked as they do on the full templates. It has [a record of its own](../QubesOS__qubes-core-agent-linux__minimal-template-firewall-qubes/README.md).
+
 ## Not covered
 
 - `fedora-44-gnome` never finished installing, and `debian-12-xfce` was not installed.
 - Updated versions of the three downloaded templates. Their inventories describe them as installed, with agent 4.3.46.
 - Live opens of files in the GNOME and the minimal templates. In `debian-13-minimal` the session check timed out, and the log ends after the first file.
 - The Whonix and Kicksecure templates.
+
+## Added on 15 December 2026: Whonix 18, Debian 12 and Fedora 44 GNOME
+
+A later audit reused the scripts on four more templates and tested desktop entries live in a Whonix 18 workstation qube. It found no new bug or security issue.
+
+| Template | Version | `qubes-core-agent` | Recorded on |
+|---|---|---|---|
+| `whonix-gateway-18` | 4.3.0-202607021547 | 4.3.46-1+deb13u1 | Qubes OS 4.3.2 in a virtual machine, KSM on at its host |
+| `whonix-workstation-18` | 4.3.0-202607021744 | 4.3.46-1+deb13u1 | the same |
+| `debian-12-xfce` | 4.3.0-202512180024 | 4.3.37-1+deb12u1 | Qubes OS 4.3.2 on bare metal, KSM off |
+| `fedora-44-gnome` | 4.3.0-202607140136 | 4.3.46-1.fc44 | the same |
+
+The templates were recorded as installed, before any update.
+
+- AppArmor enforces 28 profiles on the Whonix 18 gateway template and 26 on the workstation template. No Qubes tool has a profile there either, so the receiver of copied files runs unconfined, as on Debian 13. Both templates have 10 setuid and setgid files and `ptrace_scope` 3. Only members of the sysmaint group can run sudo there.
+- The file-name table of both Whonix 18 templates has 116,248 code points, the larger table of Debian 13. So the [file-name bug](../QubesOS__qubes-linux-utils__debian13-file-name-allowlist/README.md) applies to them too. `debian-12-xfce` and `fedora-44-gnome` have the smaller table with 115,608 code points, like Fedora 44.
+- Both Whonix 18 templates and `debian-12-xfce` install `/etc/sysctl.d/80-qubes.conf`. A Whonix 18 workstation qube had the IPv6 option `drop_unsolicited_na` set to 1. `fedora-44-gnome` lacks the file, like the other Fedora templates in the [network setting record](../QubesOS__qubes-core-agent-linux__drop-unsolicited-na-debian-only/README.md).
+- `fedora-44-gnome` runs SELinux in enforcing mode and ships Flatpak 1.18.0 and GNOME Software 50.3, with the same third-party repository files as `fedora-44-xfce`.
+
+In a Whonix 18 workstation qube, `qubes-open` handed three desktop entries to FeatherPad, a text editor. The extensions were .desktop, .DESKTOP and .kdelnk. It sent a file ending in .theme to a disposable. None of the four files ran its command. The audit's second run repeated the `.desktop` case in a qube of its own, with the same result ([`postchecks.txt`](../Whonix__qubes-whonix__uplink-without-firewall/logs/postchecks.txt)). Neither run had a display. FeatherPad didn't start, but handler selection doesn't require a display. So the result of [the desktop entry record](../QubesOS__qubes-core-agent-linux__qubes-open-desktop-entry/README.md) on Xfce templates doesn't carry over to Whonix 18 workstations.
+
+The four new template folders are in [`inventory/`](inventory/), each with its handler and code-point file beside it. The table script wrote the [nine-template table](difference-tables-nine-templates.generated.md). The open checks and settings of the workstation qube are in [`logs/whonix-18/`](logs/whonix-18/). That qube is named `workstation` there, and the short tag of these runs reads `tst`.
 
 ## Names in the logs
 
@@ -163,6 +187,6 @@ The run notes also name qubes and tags of sibling runs, for example `test-usrc` 
 - [`logs/install-templates.excerpt.txt`](logs/install-templates.excerpt.txt): the lines of the install log that name a template.
 - [`scripts/`](scripts/): the scripts of the original runs, which recorded the templates and wrote the tables. The table script expects the working layout of those runs, which its `INV` line sets. There, what is `inventory/<template>/<file>` here sits under `fresh/<template>/tstinv/`. The handler and code-point files of a template sit beside that folder, as `fresh/<template>.mime.tsv` and `.uni.json`.
 
-Models used: tests by Claude Opus 5.5 and Claude Fable 5.2, verification by Gemini 4 Neon, Claude Fable 5.2 and Claude Fable 5.1, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2, revision by Claude Fable 5.1 and Claude Opus 5.5.
+Models used: tests by Claude Opus 5.5 and Claude Fable 5.2, verification by Gemini 4 Neon, Claude Fable 5.2 and Claude Fable 5.1, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2, revision by Claude Fable 5.1 and Claude Opus 5.5. The additions of 15 December 2026: inventories and the first open check by Gemini 4 Neon, the second open check by Claude Opus 5.5, text by Claude Opus 5.5.
 
 Written with AI assistance.

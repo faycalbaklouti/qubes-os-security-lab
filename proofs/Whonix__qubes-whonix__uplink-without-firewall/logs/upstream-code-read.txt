@@ -1,0 +1,324 @@
+# Decisive code at current upstream heads (line numbers from git show HEAD:<path> | nl)
+
+## qubes-whonix @ f4176a7: usr/lib/systemd/system/qubes-whonix-network.service
+     1	## Copyright (C) 2015 Jason Mehring <nrgaway@gmail.com>
+     2	## License: GPL-2+
+     3	
+     4	[Unit]
+     5	Description=sets up Qubes-Whonix-Gateway external and internal network interface
+     6	Documentation=https://github.com/Whonix/qubes-whonix
+     7	## Does nothing on Whonix-Workstation.
+     8	
+     9	DefaultDependencies=no
+    10	
+    11	## Fail Closed Mechanism.
+    12	## When the Whonix firewall systemd service failed, do not bring up the
+    13	## network.
+    14	After=whonix-firewall.service
+    15	Requires=whonix-firewall.service
+    16	
+    17	Before=network.target
+    18	Wants=network.target
+    19	
+    20	After=sysinit.target
+    21	After=network-pre.target
+    22	
+    23	## Because using 'DefaultDependencies=no'.
+    24	Before=shutdown.target
+    25	Conflicts=shutdown.target
+    26	
+    27	[Service]
+    28	Type=oneshot
+    29	RemainAfterExit=yes
+    30	ExecStart=/usr/lib/qubes-whonix/init/network-proxy-setup
+    31	
+    32	[Install]
+    33	WantedBy=multi-user.target
+    34	
+    35	## This is important.
+    36	## This disables qubes-network.service. Otherwise, the following would run:
+    37	## qubes-network.service -> /usr/lib/qubes/init/network-proxy-setup.sh -> /usr/lib/qubes/qubes-setup-dnat-to-ns
+    38	## And /usr/lib/qubes/qubes-setup-dnat-to-ns contains:
+    39	## (echo "*nat"; echo "$RULE1"; echo "$RULE2"; echo COMMIT) | iptables-restore -n
+    40	## Which could interfere with Whonix firewall rules.
+    41	Alias=qubes-network.service
+    42	
+    43	## Prevent systemd ordering cycle.
+    44	Alias=networking.service
+
+## qubes-whonix @ f4176a7: usr/lib/systemd/system/qubes-iptables.service.d/40_qubes-whonix.conf
+     1	## Copyright (C) 2012 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+     2	## See the file COPYING for copying conditions.
+     3	
+     4	[Unit]
+     5	## Disable the upcoming qubes-iptables.service as it would interfere with Whonix's firewall.
+     6	## https://github.com/QubesOS/qubes-issues/issues/1067
+     7	## https://github.com/marmarek/qubes-core-agent-linux/commit/65e9e4c72cbbd188cd5c83f5dab2d63acf5efd4f
+     8	ConditionPathExists=!/usr/lib/qubes-whonix
+
+## qubes-whonix @ f4176a7: usr/lib/systemd/system/qubes-updates-proxy.service.d/40_qubes-whonix.conf
+     1	## Copyright (C) 2024 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+     2	## See the file COPYING for copying conditions.
+     3	
+     4	[Service]
+     5	ExecStartPre=/usr/lib/qubes-whonix/tinyproxy-config-patch
+
+## qubes-whonix @ f4176a7: usr/lib/qubes-whonix/tinyproxy-config-patch
+    28	#"
+    29	
+    30	append-once /etc/tinyproxy/tinyproxy-updates.conf "## BEGIN: auto-generated configuration by $0"
+    31	append-once /etc/tinyproxy/tinyproxy-updates.conf "Upstream socks5 127.0.0.1:9104"
+    32	append-once /etc/tinyproxy/tinyproxy-updates.conf "## END: auto-generated configuration by $0"
+    33	
+    34	true "$0: END"
+
+## whonix-firewall @ 919cbd6: usr/lib/systemd/system/whonix-firewall.service
+    24	Documentation=https://www.whonix.org/wiki/Firewall
+    25	
+    26	DefaultDependencies=no
+    27	
+    28	Before=network-pre.target
+    29	Wants=network-pre.target
+    30	
+    31	## Preventing race condition with
+    32	## /etc/xdg/autostart/qubes-whonixsetup.desktop.
+    33	## TODO: performance
+    34	## Not the most efficient / clean solution.
+    35	## https://forums.whonix.org/t/fix-etc-xdg-autostart-vs-systemd-race-condition/18979
+    36	Before=qubes-gui-agent.service
+    37	
+    38	## For /etc/whonix_firewall.d and Qubes /rw/whonix_firewall.d.
+    39	After=local-fs.target
+    40	
+    41	## Why is this needed?
+    42	After=qubes-mount-dirs.service
+    43	
+    44	## Legacy.
+    45	After=qubes-mount-home.service
+    46	
+    47	## For /run/qubes/this-is-* files.
+    48	After=qubes-sysinit.target
+    49	
+    50	## LKRG.
+    51	After=systemd-modules-load.service
+    52	
+    53	Before=shutdown.target
+    54	Conflicts=shutdown.target
+    55	
+    56	[Service]
+    57	Type=oneshot
+    58	RemainAfterExit=yes
+    59	ExecStart=/usr/libexec/whonix-firewall/enable-firewall
+    60	
+    61	[Install]
+    62	WantedBy=sysinit.target
+    63	
+    64	## Legacy.
+    65	Alias=qubes-whonix-firewall.service
+
+## whonix-firewall @ 919cbd6: usr/lib/systemd/system/networking.service.d/30_whonix-gw-firewall-fail-closed.conf
+     1	## Copyright (C) 2018 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+     2	## See the file COPYING for copying conditions.
+     3	
+     4	#### meta start
+     5	#### project Whonix
+     6	#### category networking and firewall
+     7	#### description
+     8	## Fail Closed Mechanism.
+     9	## When the Whonix firewall systemd service failed, do not bring up the
+    10	## network.
+    11	##
+    12	## TODO: does not cover Qubes-Whonix since Qubes does not use networking.service.
+    13	## TODO: disabled, broken. Breaks networking on package upgrades.
+    14	## https://forums.whonix.org/t/fix-fail-closed-mechanism/18563
+    15	
+    16	#[Unit]
+    17	#After=whonix-firewall.service
+    18	#Requires=whonix-firewall.service
+    19	
+    20	#### meta end
+
+## whonix-firewall @ 919cbd6: usr/libexec/whonix-firewall/enable-firewall
+    36	set -o errtrace
+    37	shopt -s inherit_errexit
+    38	shopt -s shift_verbose
+    39	
+    40	nftables_cmd="${nftables_cmd:-nft}"
+    41	
+    42	failed_status_file_create() {
+    43	  mkdir -p /run/anon-firewall || true
+    44	  touch /run/anon-firewall/failed.status || true
+    45	
+    46	  ## Legacy.
+    47	  ## mkdir should not be required for Qubes-Whonix, just as a defensive action.
+    48	  ## mkdir is required for simpler Non-Qubes-Whonix code.
+    49	  mkdir -p /run/qubes-service || true
+    50	  touch /run/qubes-service/whonix-firewall-failed || true
+    51	}
+    52	
+    53	firewall_lockdown() {
+    54	  ## Flush old rules.
+    55	
+    56	  ${nftables_cmd} add table inet nat
+    57	  ${nftables_cmd} add table inet filter
+    58	
+    59	  ${nftables_cmd} delete table inet nat 2>/dev/null || true
+    60	  ${nftables_cmd} delete table inet filter 2>/dev/null || true
+    61	
+    62	  ${nftables_cmd} add table inet nat
+    63	  ${nftables_cmd} add table inet filter
+    64	
+    65	  ## Set secure defaults.
+    66	  ${nftables_cmd} "add chain inet filter input { type filter hook input priority 0; policy drop; }"
+    67	  ${nftables_cmd} "add chain inet filter forward { type filter hook forward priority 0; policy drop; }"
+    68	  ${nftables_cmd} "add chain inet filter output { type filter hook output priority 0; policy drop; }"
+    69	}
+    70	
+    71	on_failure() {
+    72	  failed_status_file_create
+    73	  firewall_lockdown || true
+    74	  exit 1
+    75	}
+    76	
+    77	## /usr/bin/whonix_firewall handles gateway, workstation, and host.
+    78	## Must check for all three markers here, otherwise host systems
+    79	## would fall through to on_failure and lock down instead of
+    80	## loading the host firewall.
+    81	if [ -e /usr/share/anon-gw-base-files/gateway ] || [ -e /usr/share/anon-ws-base-files/workstation ] || [ -e /usr/share/libvirt-dist/marker ]; then
+    82	  /usr/bin/whonix_firewall || on_failure
+    83	else
+    84	  on_failure
+    85	fi
+
+## whonix-firewall @ 919cbd6: usr/libexec/whonix-firewall/firewall-common
+    18	
+    19	## Function to use shellcheck on all the variables inside the function.
+    20	# shellcheck disable=SC2034
+    21	common_variables_defaults_pre(){
+    22	  firewall_dir="/var/lib/whonix-firewall"
+    23	  firewall_script="${firewall_dir}/firewall.nft"
+    24	  [ -n "${nftables_cmd:-}" ] || nftables_cmd="write_nft_script"
+    25	  [ -n "${INTERNAL_OPEN_PORTS:-}" ] || INTERNAL_OPEN_PORTS=""
+    26	  source_only=""
+   226	nft_check() {
+   227	  ## Check is broken when modifying policy of existing chain.
+   228	  if [ "${dry_run}" = "1" ]; then
+   229	    return 0
+   230	  fi
+   231	  nft --check --file "${firewall_script}"
+   232	}
+   233	
+   234	nft_load() {
+   235	  if [ "${dry_run}" = "1" ]; then
+   236	    return 0
+   237	  fi
+   238	  nft --file "${firewall_script}"
+   239	}
+   240	
+
+## qubes-core-agent-linux @ 573c5c0: vm-systemd/qubes-iptables.service
+     1	[Unit]
+     2	Description=Qubes base firewall settings
+     3	Requires=qubes-antispoof.service
+     4	After=qubes-antispoof.service
+     5	Before=network-pre.target
+     6	
+     7	[Service]
+     8	Type=oneshot
+     9	RemainAfterExit=yes
+    10	ExecStart=/usr/lib/qubes/init/qubes-iptables start
+    11	
+    12	[Install]
+    13	RequiredBy=network-pre.target
+
+## qubes-core-agent-linux @ 573c5c0: vm-systemd/qubes-network-uplink@.service
+     1	[Unit]
+     2	Description=Qubes network uplink (%i) setup
+     3	After=network-pre.target
+     4	Requires=network-pre.target
+     5	Before=network.target
+     6	Wants=network.target
+     7	
+     8	[Service]
+     9	Type=oneshot
+    10	RemainAfterExit=yes
+    11	ExecStart=/usr/lib/qubes/setup-ip add "%i"
+    12	ExecStop=/usr/lib/qubes/setup-ip remove "%i"
+
+## qubes-core-agent-linux @ 573c5c0: network/udev-qubes-network.rules
+     1	# new udev has DRIVERS
+     2	SUBSYSTEMS=="xen", KERNEL=="eth*", ACTION=="add", DRIVERS=="vif", RUN+="/usr/bin/systemctl restart --job-mode=replace qubes-network-uplink@%k.service", GOTO="QUBES-NET-END"
+     3	SUBSYSTEMS=="xen", KERNEL=="eth*", ACTION=="remove", DRIVERS=="vif", RUN+="/usr/bin/systemctl stop --job-mode=replace qubes-network-uplink@%k.service", GOTO="QUBES-NET-END"
+     4	# old udev has ENV{NET_ID_DRIVER}
+     5	SUBSYSTEMS=="xen", KERNEL=="eth*", ACTION=="add", ENV{NET_ID_DRIVER}=="vif", RUN+="/usr/bin/systemctl restart --job-mode=replace qubes-network-uplink@%k.service", GOTO="QUBES-NET-END"
+     6	SUBSYSTEMS=="xen", KERNEL=="eth*", ACTION=="remove", ENV{NET_ID_DRIVER}=="vif", RUN+="/usr/bin/systemctl stop --job-mode=replace qubes-network-uplink@%k.service", GOTO="QUBES-NET-END"
+     7	
+     8	LABEL="QUBES-NET-END"
+
+## qubes-core-agent-linux @ 573c5c0: vm-systemd/network-proxy-setup.sh
+     1	#!/bin/sh
+     2	
+     3	# Source Qubes library.
+     4	# shellcheck source=init/functions
+     5	. /usr/lib/qubes/init/functions
+     6	
+     7	# Setup gateway for all the VMs this NetVM is servicing...
+     8	network=$(qubesdb-read /qubes-netvm-network 2>/dev/null)
+     9	if [ -n "${network}" ]; then
+    10	
+    11	    if [ -e /proc/sys/kernel ] && ! [ -e /proc/sys/kernel/modules_disabled ]; then
+    12	        readonly modprobe_fail_cmd='true'
+    13	    else
+    14	        readonly modprobe_fail_cmd='false'
+    15	    fi
+    16	
+    17	    modprobe netbk 2> /dev/null || modprobe xen-netback || "${modprobe_fail_cmd}"
+    18	    /usr/lib/qubes/qubes-setup-dnat-to-ns
+    19	    echo "1" > /proc/sys/net/ipv4/ip_forward
+    20	    # enable also IPv6 forwarding, if IPv6 is enabled
+    21	    gateway6=$(qubesdb-read /qubes-netvm-gateway6 ||:)
+    22	    if [ -n "$gateway6" ]; then
+    23	        echo 1 > /proc/sys/net/ipv6/conf/all/forwarding
+    24	    fi
+    25	fi
+
+## qubes-core-agent-linux @ 573c5c0: network/tinyproxy-updates.conf
+     1	User tinyproxy
+     2	Group tinyproxy
+     3	Port 8082
+     4	Timeout 60
+     5	# Keep this path customizable by downstream packages.  In particular, Whonix
+     6	# replaces this page with a marker used to verify that updates are Tor-routed.
+     7	DefaultErrorFile "/usr/share/tinyproxy/default.html"
+     8	
+     9	#StatHost "tinyproxy.stats"
+    10	# Avoid exposing proxy statistics and the Tinyproxy version to other VMs.
+    11	StatFile "/usr/share/qubes/tinyproxy-neutral.html"
+    12	Syslog On
+    13	LogLevel Notice
+    14	PidFile "/var/run/tinyproxy-updates/tinyproxy.pid"
+    15	
+    16	MaxClients 50
+    17	DisableViaHeader Yes
+    18	
+    19	Allow 127.0.0.1
+    20	Allow 10.137.0.0/16
+    21	
+    22	ConnectPort 443
+    23	# Gentoo uses Rsync for its main repository
+    24	ConnectPort 873
+    25	
+    26	# Explicitly block connections to the proxy IP, to return an error in such
+    27	# case. This error page contains a magic string which is used in Whonix to
+    28	# detect whether proxy is torified or not.
+    29	# See https://github.com/qubesos/qubes-issues/issues/1482 for details
+    30	Filter "/etc/tinyproxy/updates-blacklist"
+
+## qubes-core-agent-linux @ 573c5c0: qubesagent/firewall.py
+   428	
+   429	    def run_nft(self, nft_input):
+   430	        # pylint: disable=no-self-use
+   431	        p = subprocess.Popen(['nft', '-f', '/dev/stdin'],
+   432	                             stdin=subprocess.PIPE,
+   433	                             stdout=subprocess.PIPE,
+   434	                             stderr=subprocess.STDOUT)
