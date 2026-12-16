@@ -1,0 +1,155 @@
+=== COMMIT 035b40401f8fda8059ee9408fd4ad0df9fb5513f
+Author: guptapratykshh <180039440+guptapratykshh@users.noreply.github.com>
+Date: 2026-12-14 13:58:44 +0530
+Committer: guptapratykshh 2026-12-14 13:58:44 +0530
+
+packaging: require qpdf for PDF password support
+
+Signed-off-by: guptapratykshh <180039440+guptapratykshh@users.noreply.github.com>
+
+
+diff --git a/archlinux/PKGBUILD.in b/archlinux/PKGBUILD.in
+index 23053e6..d0e2cf5 100644
+--- a/archlinux/PKGBUILD.in
++++ b/archlinux/PKGBUILD.in
+@@ -9,6 +9,7 @@ makedepends=(git python-sphinx python-setuptools)
+ depends=(
+     graphicsmagick
+     poppler
++    qpdf
+     python-click
+     python-pillow
+     python-tqdm
+diff --git a/debian/control b/debian/control
+index a818b5c..c9019da 100644
+--- a/debian/control
++++ b/debian/control
+@@ -18,6 +18,7 @@ Architecture: any
+ Depends:
+  poppler-utils,
+  graphicsmagick,
++ qpdf,
+  python3 (>= 3.7.0),
+  python3-click,
+  python3-magic,
+diff --git a/rpm_spec/qpdf-converter.spec.in b/rpm_spec/qpdf-converter.spec.in
+index cf9088b..a8f0abf 100644
+--- a/rpm_spec/qpdf-converter.spec.in
++++ b/rpm_spec/qpdf-converter.spec.in
+@@ -47,6 +47,7 @@ BuildRequires: qubes-core-qrexec
+ %{?python_disable_dependency_generator}
+ 
+ Requires:	poppler-utils GraphicsMagick
++Requires:	qpdf
+ %if 0%{?is_opensuse}
+ Recommends:	(python-nautilus-common-files if nautilus)
+ %else
+=== COMMIT cec0b171153473b2994447a8fb4bda5377ac3a97
+Author: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: 2026-12-16 08:08:33 +0000
+Committer: faycalbaklouti 2026-12-16 11:24:08 +0100
+
+client: archive originals stored on another filesystem
+
+Job._archive() moves the original with Path.rename(). That fails with
+EXDEV when the original PDF is on another filesystem than
+~/QubesUntrustedPDFs, for example in /tmp (a tmpfs in Fedora
+templates) or on a mounted drive. The trusted PDF is already written
+by then, but the job is reported as failed and the untrusted original
+is left next to it.
+
+When the rename fails with EXDEV, move the file into the archive
+directory with shutil.move(), which copies and deletes. It gets the
+directory, so a file or directory of the same name already there is
+never replaced or moved into. Any other rename error still fails the
+job as before.
+
+Fixes QubesOS/qubes-issues#11393
+
+
+diff --git a/qubespdfconverter/client.py b/qubespdfconverter/client.py
+index 5074371..8417d48 100644
+--- a/qubespdfconverter/client.py
++++ b/qubespdfconverter/client.py
+@@ -23,6 +23,7 @@
+ 
+ import asyncio
+ import click
++import errno
+ import functools
+ import logging
+ import os
+@@ -802,7 +803,12 @@ class Job:
+     def _archive(self, archive):
+         """Move original file into an archival directory"""
+         Path.mkdir(archive, exist_ok=True)
+-        self.path.rename(Path(archive, self.path.name))
++        try:
++            self.path.rename(Path(archive, self.path.name))
++        except OSError as e:
++            if e.errno != errno.EXDEV:
++                raise
++            shutil.move(self.path, archive)
+ 
+ 
+     async def _receive_video_output(self):
+=== COMMIT 4ba540ac9e61e3abb85dea8d6a8bc77ba53672e3
+Author: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: 2026-12-16 08:08:33 +0000
+Committer: faycalbaklouti 2026-12-16 11:24:08 +0100
+
+tests: archive an original from another filesystem
+
+Make os.rename() fail with EXDEV, as it does across filesystems. The
+original must still end up in the archive directory. With any other
+rename error, the job must fail and leave both files as they were.
+
+
+diff --git a/qubespdfconverter/tests/test_client.py b/qubespdfconverter/tests/test_client.py
+index c889fbf..070414f 100644
+--- a/qubespdfconverter/tests/test_client.py
++++ b/qubespdfconverter/tests/test_client.py
+@@ -1,6 +1,7 @@
+ #!/usr/bin/python3
+ 
+ import asyncio
++import errno
+ import os
+ import signal
+ import subprocess
+@@ -354,6 +355,35 @@ class TC_ClientCancel(unittest.IsolatedAsyncioTestCase):
+ 
+         self.assertEqual(result, FFMPEG_MISSING_EXIT_CODE)
+ 
++    def test_014_archive_from_other_filesystem(self):
++        with tempfile.TemporaryDirectory() as tmpdir:
++            source = Path(tmpdir, "test.pdf")
++            source.write_bytes(b"untrusted")
++            archive = Path(tmpdir, "QubesUntrustedPDFs")
++            exdev = OSError(errno.EXDEV, os.strerror(errno.EXDEV))
++            with mock.patch("os.rename", side_effect=exdev):
++                Job(source, 0)._archive(archive)
++
++            self.assertFalse(source.exists())
++            self.assertEqual(
++                Path(archive, "test.pdf").read_bytes(), b"untrusted"
++            )
++
++    def test_015_archive_keeps_other_rename_errors(self):
++        with tempfile.TemporaryDirectory() as tmpdir:
++            source = Path(tmpdir, "test.pdf")
++            source.write_bytes(b"new")
++            archive = Path(tmpdir, "QubesUntrustedPDFs")
++            archive.mkdir()
++            Path(archive, "test.pdf").write_bytes(b"old")
++            eacces = PermissionError(errno.EACCES, os.strerror(errno.EACCES))
++            with mock.patch("os.rename", side_effect=eacces):
++                with self.assertRaises(PermissionError):
++                    Job(source, 0)._archive(archive)
++
++            self.assertEqual(source.read_bytes(), b"new")
++            self.assertEqual(Path(archive, "test.pdf").read_bytes(), b"old")
++
+ 
+ class TC_ExpandDir(unittest.TestCase):
+     def setUp(self):

@@ -1,0 +1,522 @@
+=== COMMIT 91c85a58c2fda79d6ea14c064b36fbde7d358a48
+Author: hippalectryon <6502864+hippalectryon-0@users.noreply.github.com>
+Date: 2026-11-25 13:21:05 +0900
+Committer: hippalectryon 2026-11-25 13:21:05 +0900
+
+backup: get the dom0 size from admin.backup.Dom0HomeSize
+
+The selection page showed the used space of the whole filesystem
+holding the dom0 home, not the size of the home itself, and computed it
+locally, which is wrong when the manager runs outside dom0. Ask qubesd
+instead; show "size unavailable" if the call fails.
+
+Fixes QubesOS/qubes-issues#5699
+
+
+diff --git a/qubesmanager/backup.py b/qubesmanager/backup.py
+index 6cd385a..6d70fda 100644
+--- a/qubesmanager/backup.py
++++ b/qubesmanager/backup.py
+@@ -33,8 +33,6 @@ from qubesmanager import multiselectwidget
+ from qubesmanager import backup_utils
+ from qubesmanager import utils
+ 
+-import grp
+-import pwd
+ import os
+ import shutil
+ 
+@@ -300,10 +298,9 @@ class BackupVMsWindow(ui_backupdlg.Ui_Backup, QtWidgets.QWizard):
+             self.vm = vm
+             if vm.klass == 'AdminVM':
+                 try:
+-                    local_user = grp.getgrnam('qubes').gr_mem[0]
+-                    home_dir = pwd.getpwnam(local_user).pw_dir
+-                    self.size = shutil.disk_usage(home_dir)[1]
+-                except KeyError:
++                    self.size = int(vm.app.qubesd_call(
++                        'dom0', 'admin.backup.Dom0HomeSize').decode())
++                except (exc.QubesException, ValueError):
+                     self.size = None
+             else:
+                 try:
+diff --git a/qubesmanager/tests/test_backup.py b/qubesmanager/tests/test_backup.py
+index 6b9218c..599647b 100644
+--- a/qubesmanager/tests/test_backup.py
++++ b/qubesmanager/tests/test_backup.py
+@@ -29,6 +29,15 @@ from qubesadmin.tests.mock_app import MockAsyncDispatcher, MockQube, \
+ from qubesmanager import backup
+ 
+ 
++DOM0_HOME_SIZE_CALL = ('dom0', 'admin.backup.Dom0HomeSize', None, None)
++
++
++@pytest.fixture(autouse=True)
++def dom0_home_size(test_qubes_app):
++    test_qubes_app.expected_calls[DOM0_HOME_SIZE_CALL] = b'0\x00' + \
++        str(2**20).encode()
++
++
+ @pytest.fixture
+ def backup_dlg(qapp, test_qubes_app):
+     test_qubes_app._qubes['test-backup'] = MockQube(
+@@ -192,6 +201,33 @@ def test_04_vm_size(qapp, test_qubes_app):
+     assert backup_dlg.total_size == expected_total
+ 
+ 
++def _get_dom0_item(qapp, test_qubes_app):
++    dispatcher = MockAsyncDispatcher(test_qubes_app)
++    backup_dlg = backup.BackupVMsWindow(qapp, test_qubes_app, dispatcher)
++    widget = backup_dlg.select_vms_widget
++    for lst in (widget.selected_list, widget.available_list):
++        for i in range(lst.count()):
++            if lst.item(i).vm.name == 'dom0':
++                return lst.item(i)
++    raise AssertionError('dom0 not listed')
++
++
++def test_05_dom0_size(qapp, test_qubes_app):
++    """dom0 size comes from admin.backup.Dom0HomeSize"""
++    item = _get_dom0_item(qapp, test_qubes_app)
++    assert item.size == 2**20
++    assert item.text().endswith("(1.0 MiB)")
++    assert DOM0_HOME_SIZE_CALL in test_qubes_app.actual_calls
++
++
++def test_06_dom0_size_unavailable(qapp, test_qubes_app):
++    """dom0 size is shown as unavailable when the call is denied"""
++    test_qubes_app.expected_calls[DOM0_HOME_SIZE_CALL] = b''
++    item = _get_dom0_item(qapp, test_qubes_app)
++    assert item.size == 0
++    assert item.text().endswith("(size unavailable)")
++
++
+ @mock.patch('builtins.open', new_callable=mock.mock_open)
+ def test_10_do_backup(mock_open, backup_dlg):
+ 
+=== COMMIT 40bd4d65425ff51787d921fd358b72e27d7fb7af
+Author: hippalectryon <6502864+hippalectryon-0@users.noreply.github.com>
+Date: 2026-11-26 16:12:09 +0900
+Committer: hippalectryon 2026-11-27 10:07:29 +0900
+
+backup: select path in a qube without blocking the UI
+
+Selecting a backup or restore path in a qube waited for the qube's
+dialog in the Qt UI thread. Qube Manager runs the backup and restore
+wizards in its own process, so it stopped redrawing and reacting until
+that dialog was closed.
+
+Run the qrexec call in a thread and keep the Qt event loop running
+meanwhile. The wizard is disabled until the path comes back.
+
+Fixes QubesOS/qubes-issues#9954
+
+
+diff --git a/qubesmanager/backup_utils.py b/qubesmanager/backup_utils.py
+index 51fc136..b7718c8 100644
+--- a/qubesmanager/backup_utils.py
++++ b/qubesmanager/backup_utils.py
+@@ -20,7 +20,7 @@
+ import re
+ import socket
+ 
+-from PyQt6 import QtWidgets  # pylint: disable=import-error
++from PyQt6 import QtCore, QtWidgets  # pylint: disable=import-error
+ 
+ import subprocess
+ from . import utils
+@@ -62,6 +62,44 @@ def enable_dir_line_edit(dialog, boolean):
+     dialog.select_path_button.setEnabled(boolean)
+ 
+ 
++# pylint: disable=too-few-public-methods
++class PathFromVMThread(QtCore.QThread):
++    def __init__(self, vm, service_name):
++        super().__init__()
++        self.vm = vm
++        self.service_name = service_name
++        self.path = None
++        self.error = None
++
++    def run(self):
++        try:
++            self.path = utils.get_path_from_vm(self.vm, self.service_name)
++        except Exception as ex:  # pylint: disable=broad-except
++            self.error = ex
++
++
++def get_path_from_vm(dialog, vm, service_name):
++    """
++    Same as utils.get_path_from_vm, but keeps the Qt event loop running
++    while the qube shows its dialog, so other windows still work. The given
++    dialog is disabled until the path is selected.
++    """
++    thread = PathFromVMThread(vm, service_name)
++    loop = QtCore.QEventLoop()
++    thread.finished.connect(loop.quit)
++    was_enabled = dialog.isEnabled()
++    dialog.setEnabled(False)
++    try:
++        thread.start()
++        loop.exec()
++        thread.wait()
++    finally:
++        dialog.setEnabled(was_enabled)
++    if thread.error:
++        raise thread.error
++    return thread.path
++
++
+ def select_path_button_clicked(dialog, select_file=False, read_only=False):
+     """
+     Helper function that displays a file/directory selection wizard. Used by
+@@ -98,8 +136,8 @@ def select_path_button_clicked(dialog, select_file=False, read_only=False):
+                 new_path = result
+         else:
+             try:
+-                new_path = utils.get_path_from_vm(
+-                    vm,
++                new_path = get_path_from_vm(
++                    dialog, vm,
+                     "qubes.SelectFile" if select_file
+                     else "qubes.SelectDirectory")
+             except ValueError:
+diff --git a/qubesmanager/tests/test_backup_utils.py b/qubesmanager/tests/test_backup_utils.py
+index afd4a88..4950986 100644
+--- a/qubesmanager/tests/test_backup_utils.py
++++ b/qubesmanager/tests/test_backup_utils.py
+@@ -17,7 +17,11 @@
+ # with this program; if not, write to the Free Software Foundation, Inc.,
+ # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ #
+-from PyQt6 import QtWidgets
++import subprocess
++import threading
++from unittest import mock
++
++from PyQt6 import QtCore, QtWidgets
+ 
+ from qubesmanager import backup_utils
+ 
+@@ -46,3 +50,64 @@ def test_01_fill_apvms(qapp, test_qubes_app):
+ 
+     assert sorted(expected_vm_list) == sorted(received_vm_list), \
+         "VM list not filled correctly"
++
++
++def make_path_dialog(qubes_app, vm_name):
++    dialog = QtWidgets.QDialog()
++    dialog.qubes_app = qubes_app
++    dialog.dir_line_edit = QtWidgets.QLineEdit(dialog)
++    dialog.select_path_button = QtWidgets.QPushButton(dialog)
++    dialog.appvm_combobox = QtWidgets.QComboBox(dialog)
++    dialog.appvm_combobox.addItem(vm_name)
++    return dialog
++
++
++def test_02_select_path_keeps_event_loop(qapp, test_qubes_app):
++    """Qt events still run while the qube's path dialog is open."""
++    dialog = make_path_dialog(test_qubes_app, 'test-vm')
++    timer_fired = threading.Event()
++    enabled_while_waiting = []
++
++    def on_timer():
++        enabled_while_waiting.append(dialog.isEnabled())
++        timer_fired.set()
++
++    def fake_get_path(_vm, _service_name):
++        return '/home/user/backups' if timer_fired.wait(5) else None
++
++    QtCore.QTimer.singleShot(0, on_timer)
++    with mock.patch('qubesmanager.utils.get_path_from_vm', fake_get_path):
++        backup_utils.select_path_button_clicked(dialog)
++
++    assert dialog.dir_line_edit.text() == '/home/user/backups'
++    assert enabled_while_waiting == [False]
++    assert dialog.isEnabled()
++
++
++def test_03_select_path_error_from_qube(qapp, test_qubes_app):
++    """An error in the qube's path dialog is shown to the user."""
++    dialog = make_path_dialog(test_qubes_app, 'test-vm')
++    error = subprocess.CalledProcessError(2, 'qubes.SelectDirectory')
++
++    with mock.patch('qubesmanager.utils.get_path_from_vm',
++                    side_effect=error), \
++            mock.patch.object(QtWidgets.QMessageBox, 'warning') as warning:
++        backup_utils.select_path_button_clicked(dialog)
++
++    warning.assert_called_once()
++    assert dialog.dir_line_edit.text() == ''
++    assert dialog.isEnabled()
++
++
++def test_04_select_path_cancel_read_only(qapp, test_qubes_app):
++    """Cancelling the qube's dialog in read-only mode shows no warning."""
++    dialog = make_path_dialog(test_qubes_app, 'test-vm')
++    error = subprocess.CalledProcessError(1, 'qubes.SelectDirectory')
++
++    with mock.patch('qubesmanager.utils.get_path_from_vm',
++                    side_effect=error), \
++            mock.patch.object(QtWidgets.QMessageBox, 'warning') as warning:
++        backup_utils.select_path_button_clicked(dialog, read_only=True)
++
++    warning.assert_not_called()
++    assert dialog.isEnabled()
+=== COMMIT f1180b08b62779038b5ac367fa8f8b2be2e0cf07
+Author: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: 2026-12-16 04:12:14 +0000
+Committer: faycalbaklouti 2026-12-16 09:20:15 +0100
+
+Fix crash when a thread finishes during a message box
+
+clear_threads() removed a finished thread from threads_list only
+after its message box was closed. QMessageBox runs a nested event
+loop. When another thread finished while the box was open,
+clear_threads() ran again. It found the same thread still in the
+list, showed its message a second time and removed it. Closing the first
+box then raised "ValueError: list.remove(x): x not in list", and
+Qube Manager aborted.
+
+Remove the thread from the list before showing its message. Qube
+Settings has the same code, so change it there too.
+
+Fixes QubesOS/qubes-issues#10996
+
+
+diff --git a/qubesmanager/qube_manager.py b/qubesmanager/qube_manager.py
+index 37ee81a..8d6ead2 100644
+--- a/qubesmanager/qube_manager.py
++++ b/qubesmanager/qube_manager.py
+@@ -1264,6 +1264,10 @@ class VmManagerWindow(ui_qubemanager.Ui_VmManagerWindow, QMainWindow):
+                     self.progress.hide()
+                     self.progress = None
+ 
++                # remove the thread first: the message box below runs a nested
++                # event loop that can call this method for another thread
++                self.threads_list.remove(thread)
++
+                 if thread.msg:
+                     (title, msg) = thread.msg
+                     if thread.msg_is_success:
+@@ -1277,7 +1281,6 @@ class VmManagerWindow(ui_qubemanager.Ui_VmManagerWindow, QMainWindow):
+                             title,
+                             msg)
+ 
+-                self.threads_list.remove(thread)
+                 return
+ 
+         raise RuntimeError(self.tr('No finished thread found'))
+diff --git a/qubesmanager/settings.py b/qubesmanager/settings.py
+index bcc4be9..4142ec7 100644
+--- a/qubesmanager/settings.py
++++ b/qubesmanager/settings.py
+@@ -337,12 +337,14 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
+                     self.progress.hide()
+                     self.progress = None
+ 
++                # remove the thread first: the message box below runs a nested
++                # event loop that can call this method for another thread
++                self.threads_list.remove(thread)
++
+                 if thread.msg:
+                     (title, msg) = thread.msg
+                     QtWidgets.QMessageBox.warning(self, title, msg)
+ 
+-                self.threads_list.remove(thread)
+-
+                 if self.thread_closes:
+                     self.done(0)
+ 
+=== COMMIT 37b2732b7c2a3afd5e13be0c9aae90b5aae4f089
+Author: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: 2026-12-16 04:12:47 +0000
+Committer: faycalbaklouti 2026-12-16 09:20:15 +0100
+
+tests: cover a thread that finishes during a message box
+
+The mocked message box calls clear_threads() again, as the nested
+event loop of a real one can when another thread finishes.
+
+
+diff --git a/qubesmanager/tests/test_qube_manager.py b/qubesmanager/tests/test_qube_manager.py
+index 1026444..49cb9db 100644
+--- a/qubesmanager/tests/test_qube_manager.py
++++ b/qubesmanager/tests/test_qube_manager.py
+@@ -1126,6 +1126,33 @@ def test_320_clear_threads(mock_warning, mock_info, qubes_manager):
+     assert len(qubes_manager.threads_list) == 3
+ 
+ 
++@mock.patch('PyQt6.QtWidgets.QMessageBox.warning')
++def test_321_clear_threads_nested(mock_warning, qubes_manager):
++    # a message box runs a nested event loop, which can deliver the finished
++    # signal of another thread and call clear_threads() again
++    mock_thread_1 = mock.Mock(
++        spec=['isFinished', 'msg', 'msg_is_success'],
++        msg=("Error", "First"), msg_is_success=False,
++        **{'isFinished.return_value': True})
++    mock_thread_2 = mock.Mock(
++        spec=['isFinished', 'msg', 'msg_is_success'],
++        msg=("Error", "Second"), msg_is_success=False,
++        **{'isFinished.return_value': True})
++
++    def deliver_second_signal(*_args):
++        if mock_warning.call_count == 1:
++            qubes_manager.clear_threads()
++
++    mock_warning.side_effect = deliver_second_signal
++    qubes_manager.threads_list = [mock_thread_1, mock_thread_2]
++
++    qubes_manager.clear_threads()
++
++    assert [call.args[2] for call in mock_warning.call_args_list] == \
++        ["First", "Second"]
++    assert not qubes_manager.threads_list
++
++
+ @pytest.mark.asyncio(loop_scope="module")
+ async def test_400_domain_added(qubes_manager):
+     initial_vms = _get_current_vms(qubes_manager)
+diff --git a/qubesmanager/tests/test_vm_settings.py b/qubesmanager/tests/test_vm_settings.py
+index 6a6e317..4dca970 100644
+--- a/qubesmanager/tests/test_vm_settings.py
++++ b/qubesmanager/tests/test_vm_settings.py
+@@ -829,6 +829,36 @@ def test_113_change_netvm_anon(mock_warning, settings_fixture):
+     assert change_netvm_call in settings_window.qubesapp.actual_calls
+ 
+ 
++@mock.patch("PyQt6.QtWidgets.QMessageBox.warning")
++@pytest.mark.parametrize("settings_fixture", ["test-vm-set"], indirect=True)
++def test_114_clear_threads_nested(mock_warning, settings_fixture):
++    # a message box runs a nested event loop, which can deliver the finished
++    # signal of another thread and call clear_threads() again
++    settings_window, _, _ = settings_fixture
++
++    def deliver_second_signal(*_args):
++        if mock_warning.call_count == 1:
++            settings_window.clear_threads()
++
++    mock_warning.side_effect = deliver_second_signal
++    settings_window.threads_list = [
++        mock.Mock(
++            spec=["isFinished", "msg"],
++            msg=("Error", text),
++            **{"isFinished.return_value": True},
++        )
++        for text in ("First", "Second")
++    ]
++
++    settings_window.clear_threads()
++
++    assert [call.args[2] for call in mock_warning.call_args_list] == [
++        "First",
++        "Second",
++    ]
++    assert not settings_window.threads_list
++
++
+ # ADVANCED TAB
+ 
+ 
+=== COMMIT 9164738a154f12198c312c25283eb867e309f4d1
+Author: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: 2026-12-16 04:13:01 +0000
+Committer: faycalbaklouti 2026-12-16 09:20:39 +0100
+
+Accept dots in the clone name and search fields
+
+Qube names may contain dots, but the name field of the clone dialog
+and the Qube Manager search box only accept letters, digits, "_" and
+"-". When the source qube's name has a dot, the suggested name of the
+clone (for example "my.vm-clone-1") is already invalid. So the dialog
+refuses any edit that keeps the dot, and typing a dot in the search
+box does nothing.
+
+Add "." to both validators.
+
+Fixes QubesOS/qubes-issues#10433
+
+
+diff --git a/qubesmanager/clone_vm.py b/qubesmanager/clone_vm.py
+index ffbf724..960cea9 100644
+--- a/qubesmanager/clone_vm.py
++++ b/qubesmanager/clone_vm.py
+@@ -80,7 +80,7 @@ class CloneVMDlg(QtWidgets.QDialog, Ui_CloneVMDlg):
+ 
+         self.name.setValidator(QtGui.QRegularExpressionValidator(
+             QtCore.QRegularExpression(
+-                "[a-zA-Z0-9_-]*",
++                "[a-zA-Z0-9_.-]*",
+                 QtCore.QRegularExpression.PatternOption.CaseInsensitiveOption),
+             None))
+         self.name.selectAll()
+diff --git a/qubesmanager/qube_manager.py b/qubesmanager/qube_manager.py
+index 37ee81a..256f6cc 100644
+--- a/qubesmanager/qube_manager.py
++++ b/qubesmanager/qube_manager.py
+@@ -865,7 +865,7 @@ class VmManagerWindow(ui_qubemanager.Ui_VmManagerWindow, QMainWindow):
+         self.searchbox = SearchBox()
+         self.searchbox.setValidator(QRegularExpressionValidator(
+             QRegularExpression(
+-                "[a-zA-Z0-9_-]*",
++                "[a-zA-Z0-9_.-]*",
+                 QRegularExpression.PatternOption.CaseInsensitiveOption),
+             None))
+         self.searchbox.textChanged.connect(self.do_search)
+=== COMMIT be9d8440c23aa996eed58acf28285d804570548a
+Author: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: 2026-12-16 04:13:23 +0000
+Committer: faycalbaklouti 2026-12-16 09:20:39 +0100
+
+tests: cover dots in the clone name and search fields
+
+
+diff --git a/qubesmanager/tests/test_clone_vm.py b/qubesmanager/tests/test_clone_vm.py
+index b094fa9..7978c0b 100644
+--- a/qubesmanager/tests/test_clone_vm.py
++++ b/qubesmanager/tests/test_clone_vm.py
+@@ -21,6 +21,7 @@
+ from unittest import mock
+ import pytest
+ 
++from qubesadmin.tests.mock_app import MockQube
+ from qubesmanager import clone_vm
+ 
+ # empty entry means the cloneVM dialog was called without specifying source VM
+@@ -208,3 +209,18 @@ def test_07_launch_settings(mock_subprocess, _mock_info, _mock_progress,
+         clone_dlg.buttonBox.StandardButton.Ok).click()
+ 
+     mock_subprocess(['qubes-vm-settings', "clone-test"])
++
++
++def test_08_edit_name_with_dot(qapp, test_qubes_app, qtbot):
++    # qube names may contain dots, so the suggested clone name can too
++    test_qubes_app._qubes["test.dot"] = MockQube(
++        name="test.dot", qapp=test_qubes_app, template="fedora-36")
++    test_qubes_app.update_vm_calls()
++    clone_dlg = clone_vm.CloneVMDlg(
++        qapp, test_qubes_app, src_vm=test_qubes_app.domains["test.dot"])
++    assert clone_dlg.name.text() == 'test.dot-clone-1'
++
++    clone_dlg.name.end(False)
++    qtbot.keyClicks(clone_dlg.name, '0')
++
++    assert clone_dlg.name.text() == 'test.dot-clone-10'
+diff --git a/qubesmanager/tests/test_qube_manager.py b/qubesmanager/tests/test_qube_manager.py
+index 1026444..ffcc3ae 100644
+--- a/qubesmanager/tests/test_qube_manager.py
++++ b/qubesmanager/tests/test_qube_manager.py
+@@ -741,6 +741,13 @@ def test_236_clear_searchbox(qubes_manager, qtbot):
+     assert expected_number == actual_number
+ 
+ 
++def test_237_searchbox_dot(qubes_manager, qtbot):
++    # qube names may contain dots
++    qtbot.keyClicks(qubes_manager.searchbox, 'sys.')
++
++    assert qubes_manager.searchbox.text() == 'sys.'
++
++
+ ### Test right click menus - template and netvm
+ 
+ 

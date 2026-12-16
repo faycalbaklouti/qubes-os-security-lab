@@ -673,6 +673,8 @@ def test_template_outside_qubes_issues_refused(env, capsys):
     ("new-pr", PR_BODY.replace("Written with AI assistance.\n", ""), {}, "the last line is neither"),
     ("comment", COMMENT.replace("Written with AI assistance", "Thanks"), {}, "does not start with"),
     ("comment", COMMENT.replace("covered", "covered (PROOF_URL)"), {}, "placeholder (PROOF_URL)"),
+    ("comment", COMMENT.replace("covered", "covered (STUBDOM_PR_URL)"), {}, "placeholder (STUBDOM_PR_URL)"),
+    ("new-issue", ISSUE_BODY.replace("### Additional information", "### Additional information\n\nSee UPSTREAM_ARCHIVE_URL."), {}, "placeholder (UPSTREAM_ARCHIVE_URL)"),
     ("issue-edit", PR_BODY, {"title": "core: clearer title"}, "[kind:priority]"),
 ])
 def test_mechanical_text_checks_hold(env, kind, body, over, reason):

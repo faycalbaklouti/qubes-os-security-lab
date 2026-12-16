@@ -1,0 +1,112 @@
+From 6451561a2f273aace5d1ad4681ceeb5c2991684d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 07:19:17 +0000
+Subject: [PATCH 1/2] qui-devices: escape device names before Pango markup
+
+The devices widget interprets device names from a qube as Pango
+markup. Tags in a name change how the label looks, and a bare "&"
+leaves the label empty, as in "Wireless Mouse & Keyboard".
+
+Escape the text that comes from the device, so the menu keeps its own
+formatting.
+
+Fixes QubesOS/qubes-issues#11384
+
+(cherry picked from commit 3e6e05494b505cd0da7fe6630c12587ab0e6597f)
+---
+ qui/devices/actionable_widgets.py | 13 +++++++++----
+ 1 file changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/qui/devices/actionable_widgets.py b/qui/devices/actionable_widgets.py
+index 468e0c4..a536b14 100644
+--- a/qui/devices/actionable_widgets.py
++++ b/qui/devices/actionable_widgets.py
+@@ -267,7 +267,10 @@ class DetachWithWidget(ActionableWidget, SimpleActionWidget):
+ 
+     def __init__(self, vm: backend.VM, device: backend.Device, variant: str = "dark"):
+         second_device_names = ", ".join(
+-            [dev.name for dev in device.devices_to_attach_with_me]
++            [
++                GLib.markup_escape_text(dev.name)
++                for dev in device.devices_to_attach_with_me
++            ]
+         )
+         super().__init__(
+             "detach",
+@@ -483,7 +486,7 @@ class DeviceHeaderWidget(Gtk.Box, ActionableWidget):
+         a button to rename the device."""
+         super().__init__(orientation=Gtk.Orientation.VERTICAL)
+         self.device_label = Gtk.Label()
+-        self.device_label.set_markup(device.name)
++        self.device_label.set_markup(GLib.markup_escape_text(device.name))
+         self.device_label.get_style_context().add_class("device_name")
+         self.device_label.set_xalign(Gtk.Align.CENTER)
+         self.device_label.set_halign(Gtk.Align.CENTER)
+@@ -498,7 +501,9 @@ class DeviceHeaderWidget(Gtk.Box, ActionableWidget):
+             parent_label = Gtk.Label()
+             parent_label.set_halign(Gtk.Align.CENTER)
+             parent_label.set_markup(
+-                "This device is a child of <b>" + str(device.parent) + "</b>"
++                "This device is a child of <b>"
++                + GLib.markup_escape_text(str(device.parent))
++                + "</b>"
+             )
+             self.add(parent_label)
+ 
+@@ -549,7 +554,7 @@ class MainDeviceWidget(ActionableWidget, Gtk.Grid):
+ 
+         self.device_label = Gtk.Label(xalign=0)
+ 
+-        label_markup = device.name
++        label_markup = GLib.markup_escape_text(device.name)
+         if (
+             device.connection_timestamp
+             and int(time.monotonic() - device.connection_timestamp) < 120
+-- 
+2.43.0
+
+
+From 465123755c309c2289559f1165971c9a96100645 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 20:19:17 +0000
+Subject: [PATCH 2/2] qui-devices: escape device descriptions in notifications
+
+The notification body carries the device description as is, and the
+qube that provides the device sets that description. The notification
+daemon in dom0 renders markup in the body, so tags in a description
+show as formatting and disappear from the text. Escape the message
+once where emit_notification builds the notification. Every caller
+passes plain text.
+
+QubesOS/qubes-issues#11384
+
+(cherry picked from commit 66b05afec67944a9c8cf0f7a33154ba95675cf14)
+---
+ qui/devices/device_widget.py | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/qui/devices/device_widget.py b/qui/devices/device_widget.py
+index d5f8fe7..70a8c63 100644
+--- a/qui/devices/device_widget.py
++++ b/qui/devices/device_widget.py
+@@ -42,7 +42,7 @@ import qui.utils
+ import gi
+ 
+ gi.require_version("Gtk", "3.0")  # isort:skip
+-from gi.repository import Gtk, Gdk, Gio  # isort:skip
++from gi.repository import Gtk, Gdk, Gio, GLib  # isort:skip
+ 
+ try:
+     from gi.events import GLibEventLoopPolicy
+@@ -764,7 +764,7 @@ class DevicesTray(Gtk.Application):
+         self, title, message, priority, error=False, notification_id=None
+     ):
+         notification = Gio.Notification.new(title)
+-        notification.set_body(message)
++        notification.set_body(GLib.markup_escape_text(message))
+         notification.set_priority(priority)
+         if error:
+             notification.set_icon(Gio.ThemedIcon.new("dialog-error"))
+-- 
+2.43.0
+

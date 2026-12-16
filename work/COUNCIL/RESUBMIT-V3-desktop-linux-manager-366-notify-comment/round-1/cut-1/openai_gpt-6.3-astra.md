@@ -1,0 +1,5 @@
+REPLACE "It's added in this PR as two new commits:" WITH "I added two commits to this PR:" because active voice answers marmarek directly.
+REPLACE "the device widget now escapes the message once, where it builds every device notification" WITH "the device widget now escapes each message once when building notifications" because the shorter wording keeps the scope and timing of the fix.
+REPLACE "I tested it on bare-metal Qubes OS 4.3.2 with the change backported onto 4.3.26, where" WITH "I tested the backport to 4.3.26 on bare-metal Qubes OS 4.3.2, where" because this keeps both versions and the test environment without repeating “the change”.
+REPLACE "showed that text in bold and underline" WITH "showed the text bold and underlined" because this describes the same formatting more directly.
+REPLACE "With the change, it shows the tags as text, and ordinary device names look the same as before" WITH "With the fix, it shows the tags literally, and ordinary device names look the same" because the preceding sentence already establishes the comparison.

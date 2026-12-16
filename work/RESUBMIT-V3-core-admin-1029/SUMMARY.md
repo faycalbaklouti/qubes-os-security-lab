@@ -1,6 +1,6 @@
 # SUMMARY: RESUBMIT-V3-core-admin-1029 (16 Dec 2026)
 
-Lane model: Claude Fable 5.1 (anthropic/claude-fable-5-1, PI_MODEL=claude-fable-5-1; the writer gate ran this Fable lane on Fable 5.1). Transcript: /srv/lanes/RESUBMIT-V3-core-admin-1029/out.jsonl on aws2; every assistant message in it is claude-fable-5-1 (593 of 593). Every council critic ran on openai/gpt-6.3-astra (actual: gpt-6.3-astra in every council log); no refusal fallback answered any step.
+Lane model: Claude Fable 5.1 (anthropic/claude-fable-5-1, PI_MODEL=claude-fable-5-1; the writer gate ran this Fable lane on Fable 5.1). Transcript: /srv/lanes/RESUBMIT-V3-core-admin-1029/out.jsonl on aws2: 813 assistant messages on anthropic/claude-fable-5-1, then a provider failure moved the session to ai-gateway-anthropic/claude-fable-5-1 (3 messages) and to anthropic/claude-opus-5-5 (35 messages, the last ones). The Opus span did only verification and bookkeeping after every submitted artifact was final: the proof-folder ignore check, placing the three queue items, and this file's model record; it wrote no code and no submitted text. Every council critic ran on openai/gpt-6.3-astra (actual: gpt-6.3-astra in every council log).
 
 The proper fix marmarek asked for on QubesOS/qubes-core-admin#1029 (comment 7776100555, 16 Dec 15:27 UTC) exists, is tested end to end on bare metal, and is queued as two new-pr items plus the rewritten #1029 reply.
 
@@ -41,6 +41,7 @@ Three arms of the proof: fails on stock, passes with both changes, fails again w
 | review: plan round, 5 patch rounds on the libxl patch, 2 on the stubdomain, 3 shape rounds, 3 cut-only prose rounds | GPT 6.3 Astra |
 | PR bodies and the #1029 reply | Claude Fable 5.1 (prose_writer.py, MODEL claude-fable-5-1), cut by GPT 6.3 Astra, placeholders and disclosure by this lane |
 | package builds and live runs | scripts by Claude Fable 5.1 (Fedora 41 containers on aws2; bare-metal host) |
+| proof-folder ignore check, queue placement, final model record | Claude Opus 5.5 (fallback after a provider failure; no code or submitted text) |
 
 ## Council notes for the judge
 
@@ -59,4 +60,4 @@ Three arms of the proof: fails on stock, passes with both changes, fails again w
 - Builds on aws2 in containers (fedora:41 for xen, the existing expu31-fc41 image for the stubdomain), at nice 19, 6 and 8 CPUs.
 - Duplicate check: docs/submissions.md and the JUDGE-QUEUE have no item for a libxl or stubdomain fix of #6829; our open qubes-vmm-xen PRs (#224, #226) are unrelated; nobody else has an open PR for this (the issue has no linked PR besides #1029).
 
-STATUS: STATUS_PLACEHOLDER
+STATUS: done: proper fix for QubesOS/qubes-core-admin#1029 built, tested end to end on bare metal (two runs, three arms each), and queued as RESUBMIT-V3-core-admin-1029-vmm-xen-pr and RESUBMIT-V3-core-admin-1029-stubdom-pr (new-pr, priority maintainer, waiting for the release of the pause on new submissions) and RESUBMIT-V3-core-admin-PR-1029-reply-ben (comment, depends on both PRs; its old hold marker must be released by the orchestrator)

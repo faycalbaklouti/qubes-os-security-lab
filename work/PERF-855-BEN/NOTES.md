@@ -60,3 +60,8 @@ asked for, 11 lines of explicit parameter and docstring). Shape round 3: ship.
   for devices behind a bridge (pre-existing, unused by the listing paths).
 - qubesd load still reads one XML per running qube per running backend (26 here, was 312); one pass for all backends at
   load would need an "all loaded" hook.
+
+## Resume 16 Dec (ben asked at 21:53 UTC: "Link the PR here once it is done.")
+skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council 2026-12-16T21:59:27Z
+guide read: qubes-core-admin 2026-12-16T21:59:27Z
+model: anthropic/claude-opus-5-5 (PI_MODEL of this session; Fable unavailable at start, family.note)

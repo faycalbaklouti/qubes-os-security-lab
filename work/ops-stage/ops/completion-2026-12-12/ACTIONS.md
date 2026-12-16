@@ -1012,3 +1012,5 @@
 - 2026-12-16 20:14 UTC mailed win-pv-devel@lists.xenproject.org (Cc Owen Smith <owen.smith@citrix.com>, Tu Dinh <ngoc-tu.dinh@vates.tech>): "xenvbd: raising sector-size on a live disk can leak guest pages to the backend" (Message-ID <179745204360.496930.15359470236582554014@proton.me>; patchless bug report, public from the start; judged send in verdict EXP-U33-F01-mail)
 - 2026-12-16 20:17 UTC posted the comment https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65#issuecomment-7784405875 (post_apply, verdict RESUBMIT-V3-app-linux-usb-proxy-PR-65-ben-comment-2.json)
 - 2026-12-16 20:49 UTC opened https://github.com/QubesOS/qubes-ansible/pull/60 (head 8c83103e2a33, tree 556e3130667b) (post_apply, verdict EXP-U45-01-FABLE-A2.json)
+- 2026-12-16 21:10 UTC posted the comment https://github.com/QubesOS/qubes-core-admin/pull/855#issuecomment-7785901957 (post_apply, verdict PERF-855-BEN-comment-855.json)
+- 2026-12-16 21:13 UTC opened https://github.com/QubesOS/qubes-issues/issues/11420 with the Bug report (Markdown template) (post_apply, verdict EXP-U33-F01-issue.json)

@@ -1,0 +1,66 @@
+=== COMMIT 13be98fc97e6ead16693ffdbaa445b6a0ea83b3f
+Author: Janik Besendorf <janik@besendorf.org>
+Date: 2026-12-15 13:41:32 +0100
+Committer: Janik Besendorf 2026-12-15 13:41:32 +0100
+
+archlinux: make python-nautilus an optional dependency
+
+python-nautilus is only needed by the Nautilus context menu extension.
+qvm-convert-img, and the Thunar and PCManFM-Qt actions that call it,
+work without it. On Arch, nautilus-python depends on nautilus, so the
+hard dependency installs the whole Nautilus file manager, even in
+templates that use Thunar.
+
+This matches qubes-pdf-converter, which already lists python-nautilus
+as an optional dependency on Arch, and the Debian package, which does
+not depend on it at all.
+
+
+diff --git a/archlinux/PKGBUILD.in b/archlinux/PKGBUILD.in
+index 82caae0..56c7c72 100644
+--- a/archlinux/PKGBUILD.in
++++ b/archlinux/PKGBUILD.in
+@@ -6,10 +6,12 @@ pkgdesc=$(grep "Summary:" ./rpm_spec/qimg-converter.spec.in | sed 's/Summary://'
+ url="https://www.qubes-os.org/"
+ license=(GPL)
+ depends=(
+-    python-nautilus
+     #python-qubesimgconverter (included in Arch's qubes-vm-utils)
+     qubes-vm-utils
+ )
++optdepends=(
++    'python-nautilus: Nautilus context menu integration'
++)
+ _pkgnvr="${pkgname}-${pkgver}-${pkgrel}"
+ source=("${_pkgnvr}.tar.gz")
+ sha256sums=(SKIP)
+=== COMMIT bff28bc2a66e5e42ec6a7f8828c25a7764c98560
+Author: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: 2026-12-16 05:59:01 +0000
+Committer: faycalbaklouti 2026-12-16 09:12:54 +0100
+
+Don't move the image into a <file>-untrusted directory
+
+The file manager action renames the image to "<file>-untrusted" with
+"mv -f" before converting it. If that name is already a directory, or
+a symlink to one unpacked from an archive, mv moves the image into it
+and replaces any file of the same name there. The conversion then
+fails.
+
+With -T, mv replaces the symlink itself. If the destination is a
+directory, mv fails and leaves the image in place.
+
+
+diff --git a/qvm-convert-img.gnome b/qvm-convert-img.gnome
+index f21a549..5dda2a9 100755
+--- a/qvm-convert-img.gnome
++++ b/qvm-convert-img.gnome
+@@ -6,7 +6,7 @@ if  [ $# -ne 1 ] ; then
+ exit 1
+ fi
+ 
+-mv -f "${1}" "${1}-untrusted"
++mv -fT "${1}" "${1}-untrusted"
+ 
+ exec /usr/lib/qubes/qrexec-client-vm '@dispvm' qubes.GetImageRGBA \
+ 	/usr/lib/qubes/qimg-convert-client "${1}-untrusted" "${1}" \

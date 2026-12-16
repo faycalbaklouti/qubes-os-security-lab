@@ -108,6 +108,8 @@ FILES = {  # local path -> repo path
     f'{HOME}/sec/ledger/hold_marta_repos.sh': 'ops/tools/hold_marta_repos.sh',
     f'{HOME}/sec/ledger/egress_allow.py': 'ops/tools/egress_allow.py',
     f'{HOME}/sec/ledger/models_step.py': 'ops/tools/models_step.py',
+    f'{HOME}/sec/ledger/links_step.py': 'ops/tools/links_step.py',
+    f'{HOME}/sec/ledger/test_links_step.py': 'ops/tools/test_links_step.py',
     f'{HOME}/sec/ledger/test_models_step.py': 'ops/tools/test_models_step.py',
     f'{HOME}/sec/ledger/holds_step.py': 'ops/tools/holds_step.py',
     f'{HOME}/sec/ledger/briefs/PRIORITY.template.md': 'ops/tools/PRIORITY.template.md',

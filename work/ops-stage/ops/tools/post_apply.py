@@ -35,7 +35,8 @@ BUG_ISSUE_TYPE_ID = "IT_kwDOAJvXVc4AEsbi"
 BUG_TEMPLATE = "Bug report (Markdown template)"
 MINOR_TEMPLATE = "Minor bug report (Markdown template)"
 FEATURE_TEMPLATE = "Feature request (Markdown template)"
-PLACEHOLDER = re.compile(r"\b(?:TRACKER_SHA|TRACKER_PROOF_URL|PROOF_URL)\b|<PROOF>")
+# Proof links, and links to companion PRs or list archives that a lane leaves for after another post (16 Dec, #1029 and #11420).
+PLACEHOLDER = re.compile(r"\b(?:TRACKER_SHA|TRACKER_PROOF_URL|PROOF_URL)\b|<PROOF>|\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_(?:PR|ARCHIVE)_URL\b")
 # ben-grande asked (status room, 14 Dec 21:22 UTC) to be mentioned on new qubes-issues issues about these topics.
 BEN_TOPICS = re.compile(r"\b(?:disposables?|dispvms?|preload(?:ed|s|ing)?|deferred[- ]templates?)\b", re.I)
 BRANCH_RE = re.compile(r"^(?![-/.])(?!.*\.\.)(?!.*//)[A-Za-z0-9._/-]+(?<![/.])$")
@@ -336,6 +337,8 @@ class Poster(Applier):
         problems = []
         if PLACEHOLDER.search(self.body):
             problems.append("the body still has a placeholder (%s)" % PLACEHOLDER.search(self.body).group(0))
+        if self.item.get("fill_links"):
+            problems.append("its links to %s aren't filled yet" % ", ".join(sorted(self.item["fill_links"].values())))
         if self.kind in COMMENT_KINDS:
             if disclose and not last.startswith(REPLY_DISCLOSURE):
                 problems.append("the last line does not start with '%s'" % REPLY_DISCLOSURE)
