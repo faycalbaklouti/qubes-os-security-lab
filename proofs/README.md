@@ -377,3 +377,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-core-agent-windows#20 | QubesOS/qubes-core-agent-windows#20: end-to-end test of the rewritten commit | see README | [README.md](QubesOS__qubes-core-agent-windows__20-rewrite/README.md) |
 | QubesOS/qubes-core-qubesdb#88 | QubesOS/qubes-core-qubesdb#88: limit how much a qube can store in dom0 | see README | [README.md](QubesOS__qubes-core-qubesdb__88-rev2/README.md) |
 | QubesOS/qubes-gui-agent-linux#280 | qubes-gui-agent-linux#280: dummyqbs shares grant pages only for window pixmaps | see README | [README.md](QubesOS__qubes-gui-agent-linux__280-v3/README.md) |
+| QubesOS/qubes-qubes-release#38 | qubes-release: remove unused signing keys from rpmdb on update | see README | [README.md](QubesOS__qubes-qubes-release__38/README.md) |

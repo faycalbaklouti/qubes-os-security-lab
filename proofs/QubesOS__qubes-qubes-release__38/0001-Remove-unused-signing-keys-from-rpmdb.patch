@@ -1,0 +1,66 @@
+From 82e72a9d52d1a1c5ffa53a408cdb663ffe5e2a0e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 02:06:06 +0000
+Subject: [PATCH] Remove unused signing keys from rpmdb
+
+A fresh R4.3 dom0 trusts the community templates key, and since R4.3.2
+also the devel host key, because the installer imports every file in
+/etc/pki/rpm-gpg into rpmdb. A default R4.3 install needs neither key
+there: qvm-template checks templates with its own key files, and
+qubes-repo-devel imports the devel host key itself.
+
+Remove the R4.2, R4.3 and devel community templates keys on update.
+The R4.2 one may be left on systems upgraded from R4.2. On a release,
+remove the devel host key too, unless qubes-repo-devel is installed
+when the timer fires.
+
+Remove the keys one by one. One "rpm -e" removes nothing if any of its
+keys is missing, and fresh R4.3 installs have none of the old ones.
+
+QubesOS/qubes-issues#11404
+---
+ qubes-release.spec.in | 16 +++++++++++++---
+ 1 file changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/qubes-release.spec.in b/qubes-release.spec.in
+index 154789a..9ccbe3b 100644
+--- a/qubes-release.spec.in
++++ b/qubes-release.spec.in
+@@ -103,7 +103,7 @@ install -d $RPM_BUILD_ROOT%{_sysusersdir}
+ install -m0644 sysusers-qubes.conf $RPM_BUILD_ROOT%{_sysusersdir}/qubes.conf
+ 
+ %posttrans
+-# Remove old keys
++# Remove old keys, and keys that dom0 doesn't need
+ remove_keys="gpg-pubkey-fdb19c98-56fd6333 \
+              gpg-pubkey-12c944d0-5d5156ab \
+              gpg-pubkey-03fa5082-546c9ad2 \
+@@ -114,13 +114,23 @@ remove_keys="gpg-pubkey-fdb19c98-56fd6333 \
+              gpg-pubkey-7bb6de87-593f289b \
+              gpg-pubkey-8e34d89f-633c3eb9 \
+              gpg-pubkey-5323552a-6112bcdc \
+-             gpg-pubkey-beb24936-659c9647"
++             gpg-pubkey-beb24936-659c9647 \
++             gpg-pubkey-6d5c71b3-64108638 \
++             gpg-pubkey-b8d0b898-663c8aa7 \
++             gpg-pubkey-9f30ddd4-6a884ae5"
++%if "%{dist_version}" != "devel"
++# Only qubes-repo-devel needs the devel key on a release. Check for it when
++# the timer fires, as it may be installed after this update.
++remove_keys="\$(rpm -q --quiet qubes-repo-devel || echo gpg-pubkey-1cbe626c-6942a63f) $remove_keys"
++%endif
+ # Import all keys b/c rpm won't do it automatically (as opposite to yum)
+ import_keys="/etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-41-primary \
+              /etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-4.3-primary \
+              /etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-4.3-unstable"
+ 
+-systemd-run --on-active=5min sh -c "rpm -e $remove_keys; rpm --import $import_keys"
++# One rpm -e removes nothing if any key is missing, so remove them one by one
++systemd-run --on-active=5min sh -c "for k in $remove_keys; do \
++    rpm -q --quiet \$k && rpm -e \$k; done; rpm --import $import_keys"
+ 
+ 
+ %clean
+-- 
+2.43.0
+
