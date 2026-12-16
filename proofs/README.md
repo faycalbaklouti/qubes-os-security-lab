@@ -392,3 +392,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-issues#11383 | qubes-issues#11383: the steps, run on 14 Dec 2026 | see README | [README.md](QubesOS__qubes-issues__11383-steps-20261214/README.md) |
 | QubesOS/qubes-ansible-collections#5 | QubesOS/qubes-ansible-collections#5: revision of 16 Dec 2026 | see README | [README.md](QubesOS__qubes-ansible-collections__5-rev/README.md) |
 | arkenoi/qubes-dispvm-fetch#2 | arkenoi/qubes-dispvm-fetch#2: end-to-end proof | see README | [README.md](arkenoi__qubes-dispvm-fetch__2-r2/README.md) |
+| arkenoi/qubes-win-idd-driver#11 | arkenoi/qubes-win-idd-driver#11: end-to-end test of the 16 Dec rework | see README | [README.md](arkenoi__qubes-win-idd-driver__11-r2/README.md) |
