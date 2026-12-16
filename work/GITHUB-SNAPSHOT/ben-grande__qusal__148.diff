@@ -13,19 +13,6 @@ index 292c55ec..15cff442 100644
  admin.Events * @tag:audiovm   @anyvm deny
  
  admin.vm.CurrentState * {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
-diff --git a/salt/sys-bitcoin/files/admin/policy/default.policy b/salt/sys-bitcoin/files/admin/policy/default.policy
-index 6206bd9c..b24637d9 100644
---- a/salt/sys-bitcoin/files/admin/policy/default.policy
-+++ b/salt/sys-bitcoin/files/admin/policy/default.policy
-@@ -13,7 +13,7 @@ qusal.BitcoinAuthGet * @anyvm              @anyvm   deny
- qubes.ConnectTCP +8332 @tag:bitcoin-client @default allow target=sys-bitcoin
- qubes.ConnectTCP +8333 @tag:bitcoin-client @default allow target=sys-bitcoin
- qubes.ConnectTCP +8433 @tag:bitcoin-client @default allow target=sys-bitcoin
--qubes.ConnectTCP *     @tag:bitcoin-clinet @anyvm   deny
-+qubes.ConnectTCP *     @tag:bitcoin-client @anyvm   deny
- 
- qubes.UpdatesProxy * @tag:updatevm-sys-bitcoin-gateway @default allow target=sys-bitcoin-gateway
- qubes.UpdatesProxy * @tag:updatevm-sys-bitcoin-gateway @anyvm   deny
 diff --git a/salt/sys-usb/files/admin/policy/default.policy b/salt/sys-usb/files/admin/policy/default.policy
 index d1b299bf..cf068b68 100644
 --- a/salt/sys-usb/files/admin/policy/default.policy
@@ -42,10 +29,10 @@ index d1b299bf..cf068b68 100644
  
  admin.vm.CurrentState * {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
 diff --git a/salt/sys-wireguard/files/admin/bin/qvm-wireguard b/salt/sys-wireguard/files/admin/bin/qvm-wireguard
-index 77310a5b..1f05dda5 100755
+index 77310a5b..e4f5e9cd 100755
 --- a/salt/sys-wireguard/files/admin/bin/qvm-wireguard
 +++ b/salt/sys-wireguard/files/admin/bin/qvm-wireguard
-@@ -50,20 +50,39 @@ qvm-run --no-gui -u root -- "${qube}" cp -- "${user_conf}" "${system_conf}"
+@@ -50,18 +50,25 @@ qvm-run --no-gui -u root -- "${qube}" cp -- "${user_conf}" "${system_conf}"
  ## TOFU
  # shellcheck disable=SC2016
  endpoint="$(qvm-run --no-gui -p -u root -- "${qube}" \
@@ -58,44 +45,32 @@ index 77310a5b..1f05dda5 100755
 -  ip="${endpoint%%:*}"
 -  port="${endpoint##*:}"
 -fi
-+  awk -- 'BEGIN{IGNORECASE=1} /^[[:space:]]*Endpoint[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); sub(/[[:space:]#].*$/, ""); print; exit}' "${system_conf}")"
++  awk -- 'tolower($0) ~ /^[[:space:]]*endpoint[[:space:]]*=/ {
++    sub(/#.*/, ""); sub(/^[^=]*=/, ""); gsub(/[[:space:]]/, "")
++    print tolower($0); exit
++  }' "${system_conf}")"
 +case "${endpoint}" in
 +  "["*"]:"*)
-+    ip="${endpoint#\[}"
-+    ip="${ip%%\]*}"
-+    port="${endpoint##*\]:}"
-+    if ! printf '%s\n' "${ip}" | grep -Eq '^[0-9A-Fa-f:]+$'; then
-+      printf '%s\n' "Invalid IPv6 Endpoint address: ${ip}" >&2
-+      exit 1
-+    fi
-+    ;;
++    ip="${endpoint%%\]:*}"; ip="${ip#\[}"; port="${endpoint#*\]:}"
++    case "${ip}" in *[!0-9a-f:]*) ip="";; *) ;; esac;;
 +  *:*)
-+    ip="${endpoint%:*}"
-+    port="${endpoint##*:}"
-+    if ! printf '%s\n' "${ip}" | grep -Eq '^[a-z0-9.-]+$'; then
-+      printf '%s\n' "Invalid Endpoint host/IPv4 address: ${ip}" >&2
-+      exit 1
-+    fi
-+    ;;
-+  *)
-+    ip=""
-+    port=""
-+    ;;
++    ip="${endpoint%:*}"; port="${endpoint##*:}"
++    case "${ip}" in *[!0-9a-z.-]*) ip="";; *) ;; esac;;
++  *) ip=""; port="";;
 +esac
++case "${port}" in *[!0-9]*|??????*) port="";; *) ;; esac
  
- if test -z "${ip}" || test -z "${port}";then
-   printf '%s\n' "Endpoint (IP:Port) not found: ${system_conf}" >&2
+-if test -z "${ip}" || test -z "${port}";then
+-  printf '%s\n' "Endpoint (IP:Port) not found: ${system_conf}" >&2
++if test -z "${ip}" || test -z "${port}" ||
++  test "${port}" -lt 1 || test "${port}" -gt 65535
++then
++  printf '%s\n' "Endpoint (IP:Port) not found or invalid: ${system_conf}" >&2
    exit 1
  fi
-+if ! printf '%s\n' "${port}" | grep -Eq '^[0-9]+$' || test "${port}" -lt 1 || test "${port}" -gt 65535; then
-+  printf '%s\n' "Invalid Endpoint port: ${port}" >&2
-+  exit 1
-+fi
  
- if qvm-check -q --running -- "${qube}" >/dev/null 2>&1; then
-   qvm-pause --verbose -- "${qube}"
 diff --git a/salt/sys-wireguard/files/server/qubes-firewall.d/50-sys-wireguard-var b/salt/sys-wireguard/files/server/qubes-firewall.d/50-sys-wireguard-var
-index 4a75649a..0703e9b5 100755
+index 4a75649a..c84c3b02 100755
 --- a/salt/sys-wireguard/files/server/qubes-firewall.d/50-sys-wireguard-var
 +++ b/salt/sys-wireguard/files/server/qubes-firewall.d/50-sys-wireguard-var
 @@ -30,8 +30,10 @@ dns="$(grep -s -e "^\s*DNS\s*=\s*\S\+" -- "${wg_conf}" |
@@ -104,10 +79,10 @@ index 4a75649a..0703e9b5 100755
  if test -z "${dns}"; then
 -  set_nft "insert rule ip  qubes custom-dnat drop"
 -  set_nft "insert rule ip6 qubes custom-dnat drop"
-+  set_nft "insert rule ip  qubes custom-forward iifgroup 2 udp dport 53 drop"
-+  set_nft "insert rule ip  qubes custom-forward iifgroup 2 tcp dport 53 drop"
-+  set_nft "insert rule ip6 qubes custom-forward iifgroup 2 udp dport 53 drop"
-+  set_nft "insert rule ip6 qubes custom-forward iifgroup 2 tcp dport 53 drop"
++  set_nft "insert rule ip  qubes custom-dnat iifgroup 2 udp dport 53 drop"
++  set_nft "insert rule ip  qubes custom-dnat iifgroup 2 tcp dport 53 drop"
++  set_nft "insert rule ip6 qubes custom-dnat iifgroup 2 udp dport 53 drop"
++  set_nft "insert rule ip6 qubes custom-dnat iifgroup 2 tcp dport 53 drop"
    exit
  fi
  

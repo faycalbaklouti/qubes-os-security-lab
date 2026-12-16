@@ -1,0 +1,12 @@
+REPLACE "Thanks for the offer, but I have no test for your laptop yet." WITH "Thanks for offering. I have no test for your laptop yet." because the shorter answer keeps the acknowledgment and the timing.
+REPLACE "You're right that the text was hard to follow." WITH "You're right, it was hard to follow." because the reader knows which text they meant.
+REPLACE "the lock-hardening cost I gave" WITH "my reported lock-hardening cost" because it says the same thing in fewer words.
+REPLACE "In one, the load on one core changes the clock of another core." WITH "In one, load on one core changes another core's clock." because it removes unnecessary words.
+REPLACE "I tested that only between two cooperating qubes." WITH "I tested this only with two cooperating qubes." because the shorter wording keeps the test's scope.
+REPLACE "So this issue asks whether Xen can wall off CPU resources that qubes share when they're risky for side channels." WITH "So this issue asks whether Xen can isolate shared CPU resources that pose a side-channel risk." because it states the proposal directly.
+REPLACE "says Qubes OS can't prevent all leaks between qubes." WITH "says it can't prevent all leaks between qubes." because the linked documentation already names Qubes OS.
+REPLACE "Xen switches FPU state eagerly by default on the Xeon I tested, so I turned lazy switching on for the test." WITH "Xen defaults to eager FPU switching on the tested Xeon, so I enabled lazy switching." because the test context is already clear.
+REPLACE "A qube could also tell when another qube on that core was running AVX2 or OpenSSL SHA-512 work and when it was idle." WITH "A qube could also distinguish AVX2 or OpenSSL SHA-512 work from idle time in another qube on that core." because it keeps both workloads and the distinction measured.
+REPLACE "The E-cores in your laptop share an L2 cache within each cluster, and `smt=off` doesn't keep two qubes off one cluster at the same time." WITH "Your laptop's E-cores share an L2 cache per cluster, and `smt=off` still lets two qubes run on the same cluster simultaneously." because it removes the double negative while preserving the scheduling condition.
+REPLACE "So that shared cache is probably another risk area." WITH "That cache is probably another risk." because the preceding sentence establishes that the cache is shared.
+DELETE "at all" because "no Hyper-Threading" already states the absence without qualification.

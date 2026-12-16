@@ -1,0 +1,63 @@
+# Kicksecure/open-link-confirmation#6: refuse arguments that start with `-`
+
+With the stock package, a link argument that starts with a dash reaches Tor Browser as an option, so Tor Browser creates a new profile. This revision of [#6](https://github.com/Kicksecure/open-link-confirmation/pull/6) refuses such arguments with an error dialog, and no browser or Qubes tool runs. Normal links still open as before.
+
+| | |
+|---|---|
+| Base | `master` `064fb33cfbbfd9559f4fcdc9e07a482280eff0c3` |
+| Revision | commit `41ff6c8e465c6ae383313b63783859d38c14015d`, tree `85d1885197c24e7147d31867289de7e482fe67f8` (+19/-1, one file) |
+| Previous PR head | `8342bc5541e3d5b89f6940d4abe7a580aac7bc37` (+24/-1), replaced |
+
+## Results
+
+| Check | Stock (base) | Patched (revision) | Reverted (base again) |
+|---|---|---|---|
+| Qubes: `link_confirmation_for_links=0 x-www-browser -CreateProfile <name>` | exit 0, profile created | refused, no profile | exit 0, profile created |
+| Qubes: `x-www-browser https://check.torproject.org/ -CreateProfile <name>` | not run | refused, no profile | not run |
+| Qubes: default settings, `-CreateProfile <name>` | Confirm Open dialog offers to open it (screenshot 1) | refusal dialog (screenshot 2) | not run |
+| Qubes: normal URL | | Confirm Open dialog (screenshot 3); with the dialog off, Tor Browser starts with the URL | |
+| Container: 7 argument cases, recording stand-in browser | all 7 reach the browser unchanged | 3 `-` cases refused (exit 1, browser not called); 4 others reach it unchanged | |
+| Container: TemplateVM redirect, recording stand-in `qvm-open-in-dvm` | `-CreateProfile x` passed to the tool | refused, tool not called; normal URL passed unchanged | |
+| Container: dist-ai suite (the repository's CI tests) | 63/63, 5/5, 1/1 | 63/63, 5/5, 1/1 | |
+
+The patched Qubes refusals show exit code 124, not 1. The refusal dialog waits for OK, so the 120 second timeout of the harness ended each run. In the container the stand-in dialog returns at once, and the exit code is 1.
+
+## Where it ran
+
+- Qubes OS 4.3.2 with `qubes-core-dom0-4.3.53-1.fc41` and Xen 4.19.6, in a virtual machine. Versions and host details are in [`environment.txt`](environment.txt).
+- A throwaway qube based on `whonix-workstation-18` (Debian 13.5) with no net qube. The logs call it `test-ws`, and the title bars in the screenshots show its lab name. It was removed after the run.
+- Packages built with `dpkg-buildpackage` in a Debian trixie container, one from the base and one from the revision. Their script hashes are in the log and in [`environment.txt`](environment.txt).
+- The same dependencies in all three arms: current upstream `helper-scripts` and `msgcollector`. The template's own `msgcollector` is too old for this script, because it has no `generic_gui_message.py`.
+- Tor Browser came from the template. Three libraries that the newer `helper-scripts` needs came from Debian trixie, since the qube has no network.
+
+## Screenshots (full dom0 screen, 1280x800)
+
+1. Stock, default settings: the Confirm Open dialog offers to open `-CreateProfile olcv3_base_gui` in Tor Browser as a link.
+
+   ![Stock: Confirm Open dialog for -CreateProfile](screens/1-base-dialog.png)
+
+2. Patched: the refusal dialog for the same kind of input.
+
+   ![Patched: Link Confirm Open ERROR refusing -CreateProfile](screens/2-head-refusal.png)
+
+3. Patched, normal URL: the usual Confirm Open dialog.
+
+   ![Patched: Confirm Open dialog for https://check.torproject.org/](screens/3-head-normal-confirm.png)
+
+The taskbar in screenshots 2 and 3 also shows "open-link-confirmation bug" windows. They come from the harness: it closes each dialog with `pkill`, and the script's error handler then opens its bug dialog. The base script does the same (`pkill-dialog-check.sh`: a killed Confirm Open dialog is followed by the bug dialog).
+
+## Not covered
+
+- The TemplateVM step on Qubes captured no stand-in output, because the script stores the tool's output in a variable. The container check `templatevm-redirect-check.sh` covers that path instead.
+- I didn't run the real `qvm-open-in-dvm`, a Whonix-Gateway or a plain Kicksecure install. The new check runs before the script chooses between those paths.
+- I ran no browser other than Tor Browser here. Issue [#5](https://github.com/Kicksecure/open-link-confirmation/issues/5) shows with Debian's own browsers why `--` isn't enough.
+
+## Files
+
+- [`logs/e2e-qubes.log`](logs/e2e-qubes.log): the full Qubes run (stock, patched, regression, reverted), from [`e2e-driver.sh`](e2e-driver.sh).
+- [`logs/argument-cases-container.log`](logs/argument-cases-container.log): the seven argument cases, from [`argument-cases-harness.sh`](argument-cases-harness.sh).
+- [`logs/templatevm-redirect-container.log`](logs/templatevm-redirect-container.log): the TemplateVM redirect, from [`templatevm-redirect-check.sh`](templatevm-redirect-check.sh).
+- The repository's CI test suite from `org-ai-assisted/dist-ai` on the base, this revision and the previous head: [base](logs/dist-ai-suite-base.log), [revision](logs/dist-ai-suite-head.log), [previous head](logs/dist-ai-suite-old-head.log).
+- [`pkill-dialog-check.sh`](pkill-dialog-check.sh): the base script's error handler after a killed dialog.
+
+Written with AI assistance: an AI agent built the packages, ran every test above, checked the screenshots and wrote this page.

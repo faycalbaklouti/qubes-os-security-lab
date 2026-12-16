@@ -89,3 +89,23 @@ No VM, lab boot, package swap, lock or monitor was used by this lane, and none w
 ## Files (lab host, `/srv/qubes-lab/runs/completion-20261212/EXP-U57-11369-FABLE-A2/`)
 
 PLAN.md, NOTES.md, SUMMARY.md, STATUS; `texts/` (comment.md, reply.md, CLAIMS.md, sources.md, user-steer.md, ryrona2-comment.md, issue-body-11369.md); `proof-for-publish/QubesOS__qubes-issues__11369-recheck/`; `tracker-fix/` (tracker-fix.diff, base-head.txt, base/, files/, tracker-fix.diff.r12); `queue/` (copies of both manifests); `tools/folds.py`, `work-folds/`, recount.sh, make_proof.sh.
+
+
+## Hold fix, 16 Dec (2026-12-16T12:15:20Z): reply.md written again in a readable session
+
+The pre-judges held EXP-U57-11369-FABLE-A2-reply because most of the earlier reply.md came from the unreadable lanes4 transcript. This session (aws2, every assistant message anthropic/claude-opus-5-5; the writer gate found Fable unavailable) wrote reply.md again from CLAIMS.md, user-steer.md and @ryrona2's comment. No fact changed, so the proof folder, CLAIMS.md and the posted comment edit stay as they are. Kind and priority are unchanged ([feat:mid]); the reply makes no new security claim.
+
+| Step | Model |
+|---|---|
+| First measurements (EXP-11369-SIDECHAN) | Gemini 4 Neon |
+| Bare-metal re-check, source reading (EXP-U57) | Claude Opus 5.5 |
+| First plan, Xen source check | Claude Fable 5.2 |
+| Plan revisions | Claude Opus 5.5 |
+| This reply text (16 Dec) | Claude Opus 5.5 |
+| Cut and reader review of this text, rounds 1 and 2 | GPT 6.3 Astra |
+
+Council: COUNCIL/EXP-U57-11369-FABLE-A2-reply/round-1 (clean; 12 cuts taken, 2 repaired) and round-2 on the final bytes (clean; 9 rewordings rejected with reasons). The final reply.md has sha256 d279c940..., byte-identical to round-2/inputs/reply.md. The old text is kept as texts/reply.lanes4-38d7b99a.md, for the record only.
+
+Style check (--kind reply and --kind comment, QubesOS/qubes-issues): 0 failures. WARN S6 on the disclosure line: it stays one sentence, as the disclosure form requires. INFO W3 on "have no test": the noun is the test he offered to run, so no verb fits better.
+
+Thread check at 2026-12-16T12:15:20Z: two comments only (ours 7690500383, edited 15 Dec 22:34:54Z; @ryrona2 7728989667). Queue item updated in place: JUDGE-QUEUE/items/EXP-U57-11369-FABLE-A2-reply.json (planned_sha256 d279c940...). Reasons: DECISION.md.

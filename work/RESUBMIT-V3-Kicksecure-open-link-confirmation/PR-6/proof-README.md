@@ -16,7 +16,7 @@ With the stock package, a link argument that starts with a dash reaches Tor Brow
 | Qubes: `x-www-browser https://check.torproject.org/ -CreateProfile <name>` | not run | refused, no profile | not run |
 | Qubes: default settings, `-CreateProfile <name>` | Confirm Open dialog offers to open it (screenshot 1) | refusal dialog (screenshot 2) | not run |
 | Qubes: normal URL | | Confirm Open dialog (screenshot 3); with the dialog off, Tor Browser starts with the URL | |
-| Container: 7 argument cases, recording stand-in browser | all 7 reach the browser unchanged | 3 `-` cases refused (exit 1, browser not called); 4 others reach it unchanged | |
+| Container: 8 argument cases, recording stand-in browser | all 8 reach the browser unchanged | 4 `-` cases refused (exit 1, browser not called), `--new-window https://example.org/` among them; 4 others reach it unchanged | |
 | Container: TemplateVM redirect, recording stand-in `qvm-open-in-dvm` | `-CreateProfile x` passed to the tool | refused, tool not called; normal URL passed unchanged | |
 | Container: dist-ai suite (the repository's CI tests) | 63/63, 5/5, 1/1 | 63/63, 5/5, 1/1 | |
 
@@ -55,7 +55,7 @@ The taskbar in screenshots 2 and 3 also shows "open-link-confirmation bug" windo
 ## Files
 
 - [`logs/e2e-qubes.log`](logs/e2e-qubes.log): the full Qubes run (stock, patched, regression, reverted), from [`e2e-driver.sh`](e2e-driver.sh).
-- [`logs/argument-cases-container.log`](logs/argument-cases-container.log): the seven argument cases, from [`argument-cases-harness.sh`](argument-cases-harness.sh).
+- [`logs/argument-cases-container.log`](logs/argument-cases-container.log): the eight argument cases, from [`argument-cases-harness.sh`](argument-cases-harness.sh).
 - [`logs/templatevm-redirect-container.log`](logs/templatevm-redirect-container.log): the TemplateVM redirect, from [`templatevm-redirect-check.sh`](templatevm-redirect-check.sh).
 - The repository's CI test suite from `org-ai-assisted/dist-ai` on the base, this revision and the previous head: [base](logs/dist-ai-suite-base.log), [revision](logs/dist-ai-suite-head.log), [previous head](logs/dist-ai-suite-old-head.log).
 - [`pkill-dialog-check.sh`](pkill-dialog-check.sh): the base script's error handler after a killed dialog.

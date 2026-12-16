@@ -1,0 +1,20 @@
+REPLACE "Built with Linux 6.18.62, the kernel of the development branch `main`, the R4.3 package answered them too." WITH "The R4.3 package also answered them with Linux 6.18.62, the kernel of `main`." because the branch name identifies the development branch.
+REPLACE "Built with Linux 6.6.164, it stopped after eight tags." WITH "With Linux 6.6.164, it stopped after eight tags." because the preceding sentence identifies the package.
+REPLACE "on the kernel command line of the stubdomain" WITH "on the stubdomain kernel command line" because the shorter phrase names the same command line.
+REPLACE "The USB detach was inconclusive on the nested system" WITH "USB detach was inconclusive on the nested system" because the article adds nothing.
+REPLACE "Test build of the R4.3 package with the kernel version of `main`" WITH "R4.3 test build with the kernel of `main`" because the adjacent column gives the kernel version.
+REPLACE "the last run on each system installs the shipped package again." WITH "the last run on each system restores the shipped package." because restoring the package means installing it again.
+REPLACE "the role names below replace the names unique to each run" WITH "the role names below replace each run's unique names" because the shorter wording preserves the scope of the replacements.
+REPLACE "Bare metal only. An HVM that provides networking in place of a service qube." WITH "Bare metal only. HVM providing networking in place of a service qube." because the table needs only the role.
+REPLACE "nested runs used test qubes that existed before them, and the topology logs list their settings. For example," WITH "nested runs used existing test qubes. The topology logs list their settings:" because the colon introduces both examples without a separate transition.
+REPLACE "Every kernel answered the frames with 0, 2 and 8 tags and the last frame without tags." WITH "Every kernel answered the 0-, 2- and 8-tag frames and the final untagged frame." because the shorter wording preserves all four controls.
+DELETE "Notes on these runs:" because the bullets already follow the results and reproduction steps.
+REPLACE "The net qube's kernel refused to send the first frame of the script, a 6-byte one (`errno=22`)." WITH "The net qube's kernel refused to send the first frame (6 bytes, `errno=22`)." because the preceding instructions identify the script.
+REPLACE "Without the parameter, QEMU in the stubdomain reports an ioreq server creation failure at lines 4-6 of" WITH "Without the parameter, QEMU in the stubdomain fails to create an ioreq server (lines 4-6 of" because the direct verb matches the quoted error.
+REPLACE "[`nested-6.6.164-no-param-dm-console.log`](live/nested-6.6.164-no-param-dm-console.log):" WITH "[`nested-6.6.164-no-param-dm-console.log`](live/nested-6.6.164-no-param-dm-console.log)):" because this closes the preceding citation.
+REPLACE "The driver's 6.6.129 history has neither commit" WITH "Neither commit appears in 6.6.129" because the preceding sentence identifies both driver commits.
+REPLACE "The 6.6.44 listing is of a rebuild from the R4.3 sources, whose file the log names at line 3." WITH "The 6.6.44 listing comes from an R4.3 source rebuild (file named at line 3)." because the shorter wording retains the distinction between the rebuild and the shipped kernel.
+REPLACE "the VLAN check after the shipped package was installed again." WITH "the VLAN check after restoring the shipped package." because the file entry needs only the test and its condition.
+REPLACE "the regression checks on the nested system." WITH "the nested regression checks." because the shorter wording identifies the same run.
+REPLACE "the repository checks by the verification, lines 1-57 of its log." WITH "the verifier's repository checks, log lines 1-57." because the shorter wording retains the source and excerpt range.
+REPLACE "A Windows HVM. The emulated-card case used the small Linux guest." WITH "A Windows HVM." because the qube table already identifies the small Linux guest used for the emulated-card test.

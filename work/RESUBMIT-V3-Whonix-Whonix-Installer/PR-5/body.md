@@ -8,7 +8,7 @@ On Windows, the installer installs its own copy of VirtualBox or Whonix-Starter 
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested on Windows 11 Enterprise Evaluation in a KVM guest with UAC off. I built master and this branch with build.sh and the official Whonix LXQt release payloads. Each run used the same snapshot without VirtualBox and stand-ins in Downloads that logged their invocation. I ran the wizard from Downloads in Explorer. On master, the stand-ins ran elevated. On this branch, no stand-in ran: VirtualBox, both Whonix VMs and Whonix-Starter were installed, Whonix-Gateway started, and the Hyper-V option also completed. I didn't test UAC prompts, a stand-in msiexec.exe or Windows 10. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2f4c05e448120ee5d1c819772ad9be04be251792/proofs/Whonix__Whonix-Installer__5__rework/README.md
+I tested on Windows 11 Enterprise Evaluation in a KVM guest with UAC off. I built master and this branch with build.sh and the official Whonix LXQt release payloads. Each run used the same snapshot without VirtualBox and stand-ins in Downloads that logged their invocation. I ran the wizard from Downloads in Explorer. On master, the stand-ins ran elevated. On this branch, no stand-in ran: VirtualBox, both Whonix VMs and Whonix-Starter were installed, Whonix-Gateway started, and the Hyper-V option also completed. I didn't test UAC prompts, a stand-in msiexec.exe or Windows 10. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3fe7441b1b79f0bb3729bd89f9a6155ba9bc03bc/proofs/Whonix__Whonix-Installer__5__rework/README.md
 
 </details>
 

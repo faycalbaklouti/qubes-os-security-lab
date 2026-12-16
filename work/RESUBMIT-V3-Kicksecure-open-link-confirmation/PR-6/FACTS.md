@@ -16,7 +16,7 @@ Kind: bug, low. No security claim.
 
 ## The change
 - `preparation()`, which reads the arguments, now refuses any argument that starts with `-`. It shows a `Link Confirm Open ERROR` dialog and exits with 1 before the confirmation dialog, the Qubes TemplateVM redirect or any browser or editor runs.
-- Trade-off: browser options passed on purpose (`x-www-browser --new-window <url>`) and relative file names starting with `-` are refused too. An absolute path (`/home/user/-file`) still works.
+- Trade-off: browser options passed on purpose (`x-www-browser --new-window <url>`) and relative file names starting with `-` are refused too. An absolute path (`/home/user/-file`) still works. Shown in the container run below: on the base `--new-window https://example.org/` reaches the browser as `[--new-window] [https://example.org/]`; with this commit it is refused (exit 1, browser not called).
 - One commit, one file, +19/-1 (the previous head was +24/-1). The error dialog adds "For a file, use its absolute path." The repository keeps its tests in `org-ai-assisted/dist-ai`, so the PR adds no test.
 
 ## Why this design
@@ -29,7 +29,7 @@ After (this commit): the same command with `olcv3_head` -> no profile (`NO_PROFI
 Reverted (stock reinstalled): `Name=olcv3_revert`, exit 0.
 Default settings, before: the Confirm Open dialog offers to open `-CreateProfile olcv3_base_gui` in Tor Browser as a link (screenshot). After: the refusal dialog (screenshot).
 Regression on this commit: a normal URL with the dialog off starts Tor Browser (`firefox.real --allow-remote https://check.torproject.org/`). With default settings it shows the usual Confirm Open dialog (screenshot).
-Container (Debian trixie, stand-in browser that records its arguments): base passes all 7 cases unchanged. With this commit, the 3 cases with a `-` argument are refused (exit 1, browser not called): a leading `-`, a `-` after a URL, and a relative `-file.txt`. Two URLs, one URL, `/home/t/-file.txt` and `plain.txt` reach the browser with their arguments kept separate.
+Container (Debian trixie, stand-in browser that records its arguments): base passes all 8 cases unchanged. With this commit, the 4 cases with a `-` argument are refused (exit 1, browser not called): a leading `-`, a `-` after a URL, a browser option passed on purpose (`--new-window https://example.org/`), and a relative `-file.txt`. Two URLs, one URL, `/home/t/-file.txt` and `plain.txt` reach the browser with their arguments kept separate.
 Container, TemplateVM redirect (stand-in for qvm-open-in-dvm): base passes `-CreateProfile x` to the tool. This commit refuses it without calling the tool and passes a normal URL unchanged.
 The repository's CI suite (org-ai-assisted/dist-ai `open-link-confirmation-tests`): 63/63, 5/5, 1/1 on base and on this commit. CI skips fork PRs (the fork-PR guard in org-ai-assisted/developer-meta-files `reusable-dist-ai-tests.yml`), so it never ran on this PR.
 Untested: the real qvm-open-in-dvm, a Whonix-Gateway, a plain Kicksecure install, and browsers other than Tor Browser (issue #5 has the Debian chromium/firefox-esr container tests).

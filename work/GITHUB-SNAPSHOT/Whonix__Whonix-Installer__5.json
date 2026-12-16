@@ -2,10 +2,10 @@
  "__typename": "PullRequest",
  "number": 5,
  "title": "Run VBoxManage.exe, cmd.exe and msiexec.exe only from fixed paths [bug:low]",
- "body": "The installer runs as Administrator, and it can run a `VBoxManage.exe` or `cmd.exe` that sits next to it, for example in Downloads, with those rights. When VirtualBox isn't installed yet, `EnsureExePath` looks for `VBoxManage.exe` with `FindDefaultExecutablePath()`, which on Windows also checks the current directory. The installer also starts `cmd.exe` and `msiexec` by bare name, so `CreateProcess` looks in the installer's own folder first.\n\nThis PR:\n\n- uses only the fixed default VirtualBox / Whonix-Starter paths in `EnsureExePath` (no current-directory, `PATH` or `where /r C:\\` lookup);\n- starts `cmd.exe` and `msiexec.exe` from `%SystemRoot%\\System32` and quotes the `VBoxManage.exe` path;\n- re-raises write errors in `StreamSaveToFile`.\n\nCorrection to #4: the removed `where /r C:\\` branch can't return a planted file today. `Execute()` writes `Execute: where ...` as the first output line, so `sl.Strings[0]` is never a path. A `VBoxManage.exe` planted in `C:\\Tools` by a standard user was not run in the live test. The branch is removed because it is dead code that would become a disk-wide search if `Execute()` changed. Only a file in the folder the installer is started from is picked up, so this is not a cross-user privilege escalation on a default system.\n\n### Tested\n\nTested end to end on Windows 11 (a KVM guest with nested VT-x) with installers built from `master` and from this branch with `build.sh`, using the payloads of the official 18.1.4.2 release (VirtualBox 7.2.6). Each run started from the same snapshot without VirtualBox. The installer was started from Downloads and clicked through as a user would (Full Installation).\n\n| Started from Downloads with | `master` | This branch |\n|---|---|---|\n| `VBoxManage.exe` + `cmd.exe` next to the installer | `Downloads\\VBoxManage.exe` runs elevated (`list vms`, `import`); VirtualBox not installed; wizard reports success | both ignored; VirtualBox 7.2.6, Whonix-Starter and both VMs installed; Whonix-Gateway starts |\n| only `cmd.exe` next to it | `Downloads\\cmd.exe` runs elevated for `vcredist.exe` and `vbox.exe`; \"VirtualBox could not be installed\" | (covered by the run above: ignored) |\n\nThe stand-in programs only log who ran them. What they logged with `master`:\n\n```text\nplanted C:\\Users\\user\\Downloads\\VBoxManage.exe ran as user=user elevated=yes cmdline=C:\\Users\\user\\Downloads\\VBoxManage.exe list vms\nplanted C:\\Users\\user\\Downloads\\cmd.exe ran as user=user elevated=yes cmdline=cmd.exe /c \"\"C:\\Users\\user\\AppData\\Local\\WhonixInstaller-base\\vcredist.exe\"\" /install /quiet /norestart\n```\n\n`master`: the installer log runs `C:\\Users\\user\\Downloads\\VBoxManage.exe`.\n\n![master: VBoxManage.exe from Downloads is used](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/9ba29f701c28bb17036287cf097173d31aa28f1f/proofs/Whonix__Whonix-Installer__5/shots/base-both-w08.png)\n\nThis branch: `\"C:\\WINDOWS\\System32\\cmd.exe\"` installs VC++ and VirtualBox.\n\n![this branch: System32 cmd.exe and the real VirtualBox install](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/9ba29f701c28bb17036287cf097173d31aa28f1f/proofs/Whonix__Whonix-Installer__5/shots/pr5-both-w08.png)\n\nNot covered: the UAC consent prompt (the test VM has UAC off; the installer is elevated either way), a stand-in `msiexec.exe`, a failing write for `StreamSaveToFile`, and Windows 10.\n\nFull traces, build logs, scripts, input-event logs and all screenshots: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9ba29f701c28bb17036287cf097173d31aa28f1f/proofs/Whonix__Whonix-Installer__5/README.md\n\n<details><summary>master: stand-ins next to the installer</summary>\n\nBoth `VBoxManage.exe` and `cmd.exe` in Downloads:\n\n```text\n=== base-both 2026-12-12T15:36:33Z\nPLANTED BINARY RAN: \n2026-12-12T15:34:23Z planted C:\\Users\\user\\Downloads\\VBoxManage.exe ran as user=user elevated=yes cmdline=C:\\Users\\user\\Downloads\\VBoxManage.exe list vms\n2026-12-12T15:34:35Z planted C:\\Users\\user\\Downloads\\VBoxManage.exe ran as user=user elevated=yes cmdline=C:\\Users\\user\\Downloads\\VBoxManage.exe import \"C:\\Users\\user\\AppData\\Local\\WhonixInstaller-base\\whonix.ova\" --vsys 0 --eula accept --vsys 1 --eula accept\nThe system cannot find the path specified.\nThe system cannot find the path specified.\nWhonixStarter.exe\nVBoxManage.exe\n```\n\nOnly `cmd.exe` in Downloads:\n\n```text\n=== base-cmd 2026-12-12T16:05:53Z\nPLANTED BINARY RAN: \n2026-12-12T15:30:39Z planted C:\\Users\\user\\Downloads\\cmd.exe ran as user=user elevated=yes cmdline=cmd.exe /c \"\"C:\\Users\\user\\AppData\\Local\\WhonixInstaller-base\\vcredist.exe\"\" /install /quiet /norestart\n2026-12-12T15:30:44Z planted C:\\Users\\user\\Downloads\\cmd.exe ran as user=user elevated=yes cmdline=cmd.exe /c \"\"C:\\Users\\user\\AppData\\Local\\WhonixInstaller-base\\vbox.exe\"\" --silent --ignore-reboot\nThe system cannot find the path specified.\nThe system cannot find the path specified.\nVBoxManage.exe\n```\n\n</details>\n\n<details><summary>This branch: both stand-ins next to the installer, then start Whonix-Gateway</summary>\n\nInstall with both stand-ins in Downloads. The first line means no stand-in wrote the shared marker file (its wording comes from the `C:\\Tools` check):\n\n```text\n=== pr5-both 2026-12-12T15:46:01Z\nplanted C:\\Tools\\VBoxManage.exe was not run: no C:\\Users\\Public\\l7b-planted-ran.txt\n7.2.6r172322\n\"Whonix-Gateway-LXQt\" {dc67651b-2559-4c8e-b6db-686783d6740f}\n\"Whonix-Workstation-LXQt\" {c4e06a26-3330-495c-bee7-de6b1f4bb528}\nWhonixStarter.exe\nVBoxManage.exe\n```\n\nStart Whonix-Gateway after the install:\n\n```text\n=== start Whonix-Gateway-LXQt headless 2026-12-12T15:46:04Z\nWaiting for VM \"Whonix-Gateway-LXQt\" to power on...\nVM \"Whonix-Gateway-LXQt\" has been successfully started.\nhwvirtex=\"on\"\nparavirtprovider=\"default\"\neffparavirtprovider=\"kvm\"\nVMState=\"running\"\n0%...10%...20%...30%...40%...50%...60%...70%...80%...90%...100%\n```\n\n</details>\n\nFixes #4\n\nWritten with AI assistance.",
+ "body": "The Windows installer runs VBoxManage.exe or cmd.exe from its launch folder, such as Downloads, as Administrator instead of the real program while VirtualBox is not installed yet. With VBoxManage.exe there, the wizard skips installing VirtualBox but still reports \"Installation of Whonix has been completed\". With only cmd.exe there, the installer stops with \"VirtualBox could not be installed.\"\n\nIf VirtualBox is missing from its default path, `EnsureExePath()` also searches the current directory on Windows. For bare cmd.exe and msiexec names, Windows searches the installer's directory first.\n\n`EnsureExePath()` no longer searches on Windows. Elsewhere it searches only PATH. All four cmd.exe and msiexec calls now use `%SystemRoot%\\System32`.\n\nOn Windows, the installer installs its own copy of VirtualBox or Whonix-Starter if the existing copy is outside its default folder.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI tested on Windows 11 Enterprise Evaluation in a KVM guest with UAC off. I built master and this branch with build.sh and the official Whonix LXQt release payloads. Each run used the same snapshot without VirtualBox and stand-ins in Downloads that logged their invocation. I ran the wizard from Downloads in Explorer. On master, the stand-ins ran elevated. On this branch, no stand-in ran: VirtualBox, both Whonix VMs and Whonix-Starter were installed, Whonix-Gateway started, and the Hyper-V option also completed. I didn't test UAC prompts, a stand-in msiexec.exe or Windows 10. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3fe7441b1b79f0bb3729bd89f9a6155ba9bc03bc/proofs/Whonix__Whonix-Installer__5__rework/README.md\n\n</details>\n\n<details><summary>master, VBoxManage.exe and cmd.exe stand-ins</summary>\n\n```\nplanted C:\\Users\\user\\Downloads\\VBoxManage.exe ran as user=user elevated=yes cmdline=C:\\Users\\user\\Downloads\\VBoxManage.exe list vms\n```\n\nVirtualBox was not installed, but the wizard said \"Installation of Whonix has been completed\".\n</details>\n\n<details><summary>master, cmd.exe stand-in only</summary>\n\n```\nplanted C:\\Users\\user\\Downloads\\cmd.exe ran as user=user elevated=yes cmdline=cmd.exe /c \"\"C:\\Users\\user\\AppData\\Local\\WhonixInstaller-base\\vcredist.exe\"\" /install /quiet /norestart\nError : VirtualBox could not be installed.\n```\n</details>\n\n<details><summary>this branch, both stand-ins</summary>\n\n```\nExecute: \"C:\\WINDOWS\\System32\\cmd.exe\" /c \"\"C:\\Users\\user\\AppData\\Local\\WhonixInstaller-pr5\\vcredist.exe\"\" /install /quiet /norestart\nExecute: C:\\Program Files\\Oracle\\VirtualBox\\VBoxManage.exe list vms\n```\n\nWhonix-Gateway-LXQt, Whonix-Workstation-LXQt and WhonixStarter.exe were installed.\n</details>\n\n<details><summary>normal use</summary>\n\n```\nVBoxManage startvm Whonix-Gateway-LXQt --type headless\nVM \"Whonix-Gateway-LXQt\" has been successfully started.\nVMState=\"running\"\nhwvirtex=\"on\"\n```\n</details>\n\n<details><summary>CI</summary>\n\ntest.sh, build-dummy.sh and ShellCheck pass on each commit in debian:stable, and a Linux build compiles.\n</details>\n\nFixes #4\n\nWritten with AI assistance: AI agents found the bug, wrote both commits and this text, and ran the Windows 11 tests above, which no person repeated.\n",
  "state": "OPEN",
  "createdAt": "2026-12-12T04:29:56Z",
- "updatedAt": "2026-12-12T19:39:33Z",
+ "updatedAt": "2026-12-16T12:27:40Z",
  "url": "https://github.com/Whonix/Whonix-Installer/pull/5",
  "author": {
   "login": "faycalbaklouti"
@@ -18,7 +18,7 @@
  },
  "isDraft": false,
  "headRefName": "fix/harden-exe-lookup-and-process-args",
- "headRefOid": "0c6ed98ba6d4843985590d9adb4cc488d253dadc",
+ "headRefOid": "08b2aff813a15c226837c77c1444894ac3571d2c",
  "baseRefName": "master",
  "mergeable": "MERGEABLE",
  "reviews": {
@@ -28,10 +28,22 @@
   "nodes": [
    {
     "commit": {
-     "oid": "0c6ed98ba6d4843985590d9adb4cc488d253dadc",
-     "messageHeadline": "Avoid recursive C:\\ search for VBoxManage.exe and quote args",
-     "message": "Avoid recursive C:\\ search for VBoxManage.exe and quote args\n\nFixes #4: removes CWD/`%PATH%`/recursive `where /r C:\\` lookup in `EnsureExePath` (using fixed default VirtualBox / System32 paths), replaces deprecated unquoted `TProcess.CommandLine`, and checks write errors in `StreamSaveToFile`.\n\nVerified with `lazbuild` cross-builds for both `win64` and Linux plus FreePascal unit tests (not executed on live Windows).\n\nFixes #4",
-     "authoredDate": "2026-12-12T04:29:54Z",
+     "oid": "911e11fb2774ded8bfbda0c4918da8760aea5a87",
+     "messageHeadline": "Do not search for VBoxManage or Whonix-Starter on Windows",
+     "message": "Do not search for VBoxManage or Whonix-Starter on Windows\n\nThe installer can run a VBoxManage.exe from its current directory as\nAdministrator when VirtualBox is not installed yet. EnsureExePath()\nthen falls back to FindDefaultExecutablePath(), which on Windows also\nsearches the current directory, and that is Downloads when the\ninstaller is started from there. Keep the search on other systems,\nwhere it only uses PATH. On Windows, a VirtualBox or Whonix-Starter\noutside its default folder is no longer found.\n\nThe 'where /r C:\\' and 'which' fallback checks the first output line,\nwhich is always the \"Execute: ...\" line that Execute() adds, so it\nnever found anything. On Windows it still scanned the whole drive.\nDrop it.\n\nRelated to #4",
+     "authoredDate": "2026-12-16T05:43:35Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   },
+   {
+    "commit": {
+     "oid": "08b2aff813a15c226837c77c1444894ac3571d2c",
+     "messageHeadline": "Start cmd.exe and msiexec.exe from System32",
+     "message": "Start cmd.exe and msiexec.exe from System32\n\nThe installer can run a cmd.exe from its own directory as Administrator.\nFor a bare program name, CreateProcess searches the directory of the\ncalling program first, so a cmd.exe saved next to the installer, for\nexample in Downloads, ran instead of the system one. Use the full path\nunder %SystemRoot%\\System32.\n\nFixes #4",
+     "authoredDate": "2026-12-16T05:38:49Z",
      "author": {
       "name": "faycalbaklouti",
       "email": "133955468+faycalbaklouti@users.noreply.github.com"
@@ -45,12 +57,12 @@
    {
     "path": "src/whonixinstaller_main.pas",
     "additions": 6,
-    "deletions": 6
+    "deletions": 5
    },
    {
     "path": "src/whonixutils.pas",
-    "additions": 19,
-    "deletions": 27
+    "additions": 15,
+    "deletions": 23
    }
   ]
  },

@@ -25,6 +25,7 @@ for t in "$@"; do
   done <<'CASES'
 -CreateProfile olc_a
 https://example.org/ -CreateProfile olc_b
+--new-window https://example.org/
 https://example.org/a https://example.org/b
 https://example.org/
 -file.txt
