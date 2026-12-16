@@ -502,3 +502,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | xenproject/win-pv-drivers | xenvbd: the `sector-size` change under Driver Verifier | see README | [README.md](xenproject__xenvbd__sector-size-and-sg-bounds/README.md) |
 | win-pv-devel@lists.xenproject.org | xenvbd: a block backend can read Windows guest memory by raising `sector-size` on a connected disk | see README | [README.md](xenproject__xenvbd__live-sector-size-memory-leak/README.md) |
 | QubesOS/qubes-ansible | qubes-ansible: the proxy strategy runs plays in an existing `disp-mgmt-<target>` qube | see README | [README.md](QubesOS__qubes-ansible__unique-mgmt-dispvm/README.md) |
+| QubesOS/qubes-core-admin#855 | Device listing speed in qubesd: benchmarks and a prototype for QubesOS/qubes-core-admin#855 | see README | [README.md](QubesOS__qubes-core-admin__855-benchmarks/README.md) |
