@@ -71,18 +71,3 @@ Logs: `raw/live/out/{back,front}-{base,pr47}/run.txt` and `fw-console.txt`.
 Block rings (`blkfront`/`blkback`) use the same `Ring.Rpc` code but weren't fault-injected. 32-bit OCaml wasn't compiled or run.
 
 Written with AI assistance: an AI model built and ran the unit, wraparound and live tests and wrote this page. The results above are quoted from the logs in this folder.
-
-<!-- models: mirage/shared-memory-ring#47 -->
-## Models used for each step of mirage/shared-memory-ring#47
-
-From the lanes' transcripts and records, refusal fallbacks included.
-
-| Step | Model |
-|---|---|
-| finding | palainp (human maintainer) asked for the retest on #47; the bug of #45/#46 itself: unknown (RESUBMIT-ATTRIB/attribution.json: found in the 9-12 Dec expansion passes, no session record ties it to a model) |
-| verification | Claude Opus 5.5, this lane (session 2026-12-16T08-35-43 on aws2, every assistant message claude-opus-5-5): dune runtest on #47 head f1f4c823 and two comparison arms, the in-process 2^32 wrap run on #47's ring.ml, the firewall build pinned to #47, and the live bare-metal Qubes OS 4.3.2 runs (main vs #47, boot_id 2b9452b8-8c8e-474c-81a2-e988c10e27da, KSM off) |
-| code | none submitted (the item posts a comment only); test harness reused from the #46 proof (written by Claude Opus 5.5 in this lane and lane L6-e2e-mirage), small additions (CPU-time sample, client check) by Claude Opus 5.5 in this session |
-| review | GPT 6.3 Astra (openai/gpt-6.3-astra): cut-only and reader reply round 1 of RESUBMIT-V3-mirage-shared-memory-ring-reply-47 (clean) |
-| text | Claude Opus 5.5 (prose_writer.py, clean context) wrote the reply from FACTS-reply-47.md; GPT 6.3 Astra cut it; Claude Opus 5.5 (this lane) wrote the fact sheet, the disclosure sentence, the one post-cut deletion (RESPONSES.md) and the proof README |
-| kind judgement | n/a for a comment; the thread carries [bug:mid] (denial of service only, not sec), unchanged |
-<!-- /models: mirage/shared-memory-ring#47 -->

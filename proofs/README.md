@@ -486,3 +486,5 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | FINDINGS-EXP-U58 | SecureDrop Inbox against a hostile server: three minor bugs, four known gaps, and the checks that held | see README | [README.md](freedomofpress__securedrop-client__hostile-server-sync/README.md) |
 | FINDINGS-EXP-U58 | SecureDrop Workstation, live checks of 15 December 2026: admin qubes, preloaded viewers, the updater window, and two repeats | see README | [README.md](freedomofpress__securedrop-workstation__live-checks-2026-12-15/README.md) |
 | FINDINGS-EXP-U58 | SecureDrop sd-viewer: `.sd-export` files default to the export tool | see README | [README.md](freedomofpress__securedrop-workstation__sd-viewer-export-file-type/README.md) |
+| QubesOS/qubes-core-agent-linux#716 | QubesOS/qubes-core-agent-linux#716: why the pull request was withdrawn | see README | [README.md](QubesOS__qubes-core-agent-linux__716-withdraw/README.md) |
+| QubesOS/qubes-core-qrexec#261 | QubesOS/qubes-core-qrexec#261: long qrexec requests, why the pull request was withdrawn | see README | [README.md](QubesOS__qubes-core-qrexec__261-v3/README.md) |

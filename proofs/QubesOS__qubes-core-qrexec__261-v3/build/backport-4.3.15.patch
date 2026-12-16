@@ -1,0 +1,78 @@
+From c0ac81a7d5045169101ab922699f51e60cca84e0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 04:31:41 +0000
+Subject: [PATCH] daemon, agent: read and write long requests in parts
+
+The control vchan has 4096-byte rings, while a service name with its
+argument can be up to 65000 bytes and a command line up to 65535. A
+single libvchan_recv() or libvchan_send() of a longer message fails
+with Xen and blocks with the socket backend. The agent already sends a
+long trigger request in parts, but qrexec-daemon read it in one call,
+failed and exited, so the calling qube lost qrexec until it restarted.
+Forwarding a long command line to the agent had the same problem on
+both sides.
+
+Use read_vchan_all() and write_vchan_all() for the trigger parameters
+and the command line. Headers and the other fixed-size parts fit in the
+ring and stay as they are.
+
+Fixes QubesOS/qubes-issues#11377
+---
+ agent/qrexec-agent.c   |  2 +-
+ daemon/qrexec-daemon.c | 11 +++++------
+ 2 files changed, 6 insertions(+), 7 deletions(-)
+
+diff --git a/agent/qrexec-agent.c b/agent/qrexec-agent.c
+index ffdbdf1..9102bac 100644
+--- a/agent/qrexec-agent.c
++++ b/agent/qrexec-agent.c
+@@ -603,7 +603,7 @@ static void handle_server_exec_request_init(struct msg_header *hdr)
+     params = malloc(hdr->len);
+     if (params == NULL)
+         handle_vchan_error("buffer alloc");
+-    if (libvchan_recv(ctrl_vchan, params, hdr->len) != (int)hdr->len)
++    if (!read_vchan_all(ctrl_vchan, params, hdr->len))
+         handle_vchan_error("read exec params");
+     params->cmdline[buf_len - 1] = 0;
+ 
+diff --git a/daemon/qrexec-daemon.c b/daemon/qrexec-daemon.c
+index f8d4812..40cf4d4 100644
+--- a/daemon/qrexec-daemon.c
++++ b/daemon/qrexec-daemon.c
+@@ -674,11 +674,11 @@ static int handle_cmdline_body_from_client(int fd, struct msg_header *hdr)
+         if (libvchan_send(vchan, default_user, send_len) != send_len)
+             handle_vchan_error("send default_user");
+         send_len = len-default_user_keyword_len_without_colon;
+-        if (libvchan_send(vchan, buf+default_user_keyword_len_without_colon,
+-                    send_len) != send_len)
++        if (!write_vchan_all(vchan, buf+default_user_keyword_len_without_colon,
++                    send_len))
+             handle_vchan_error("send buf");
+     } else {
+-        if (libvchan_send(vchan, params, hdr->len) != (int)hdr->len)
++        if (!write_vchan_all(vchan, params, hdr->len))
+             handle_vchan_error("send buf");
+     }
+     free(params);
+@@ -1503,8 +1503,7 @@ void handle_message_from_agent(void)
+             if (!untrusted_params3)
+                 handle_vchan_error("malloc(service_name)");
+ 
+-            if (libvchan_recv(vchan, untrusted_params3, hdr.len)
+-                    != (int)hdr.len) {
++            if (!read_vchan_all(vchan, untrusted_params3, hdr.len)) {
+                 free(untrusted_params3);
+                 handle_vchan_error("recv params3(service_name)");
+             }
+@@ -1549,7 +1548,7 @@ fail3:
+             if (!untrusted_params4)
+                 handle_vchan_error("malloc(service_name)");
+ 
+-            if (libvchan_recv(vchan, untrusted_params4, hdr.len) != (int)hdr.len) {
++            if (!read_vchan_all(vchan, untrusted_params4, hdr.len)) {
+                 free(untrusted_params4);
+                 handle_vchan_error("recv params4(service_name)");
+             }
+-- 
+2.43.0
+
