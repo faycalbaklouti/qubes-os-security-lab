@@ -112,6 +112,8 @@ The logs name the commit that carried the tree when they ran. The commit message
 
 In the logs, the paths of the build and test directories are shortened to `/work` and `/lab`. The names of the test VMs and local branches are shortened too, and the name of the test host is removed. Nothing else is changed. One line of `first-boot/boot/input.log` says which screenshot is left out.
 
-Models used: finding by Claude Fable 5.2, verification by Gemini 4 Carbon on 12 December and by Claude Fable 5.2 for these runs, with Claude Opus 5.5 and Claude Fable 5.1 for parts of the first boot, patch by Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5.
+AI models did every step, and nothing was checked by hand.
+
+Models used: finding by Claude Fable 5.2, first verification by Gemini 4 Carbon on 12 December, patch and commit message by Claude Fable 5.2, review of the plan and the patch by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5, the three installs, the container test and the build job by Claude Fable 5.2, the first boot by Claude Fable 5.2, Claude Opus 5.5 and Claude Fable 5.1, review of the final tree on 16 December by GPT 6.3 Astra, text of the PR description by Claude Opus 5.5 with a cut-only review by GPT 6.3 Astra, text of this page by Claude Fable 5.2 and Claude Opus 5.5, and one read-only turn each by Gemini 4 Neon and GPT 6.3 Astra on 14 December, which changed nothing.
 
 Written with AI assistance.
