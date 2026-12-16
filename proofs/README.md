@@ -349,3 +349,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | new | Xen: an HVM guest with a passed-through MSI-X device can crash the host | see README | [README.md](xenproject__xen__msix-desc-free-race/README.md) |
 | freedomofpress/securedrop-workstation#2071 | Live check: securedrop-workstation#2071 after review | see README | [README.md](freedomofpress__securedrop-workstation__2071-revision/README.md) |
 | QubesOS/qubes-issues#11399 | qubes-issues#11399: a qrexec call waits when its policy handler is killed | see README | [README.md](QubesOS__qubes-issues__11399/README.md) |
+| QubesOS/qubes-issues#11401 | qubes-issues#11401: backup verification spends minutes on a crafted scrypt header | see README | [README.md](QubesOS__qubes-issues__11401/README.md) |
