@@ -1,0 +1,122 @@
+diff --git a/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py b/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
+index eb0e57f..b9bf8ad 100644
+--- a/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
++++ b/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
+@@ -48,6 +48,7 @@ from ansible.utils.display import Display
+ from ansible.plugins.vars.host_group_vars import VarsModule
+ from ansible.parsing.dataloader import DataLoader
+ from ansible.parsing.yaml.dumper import AnsibleDumper
++from ansible.utils.unsafe_proxy import AnsibleUnsafeBytes, AnsibleUnsafeText
+ 
+ DOCUMENTATION = r"""
+ ---
+@@ -91,50 +92,59 @@ def run_play_executor(host):
+     return QUBES_PLAY_EXECUTORS[host].run()
+ 
+ 
+-def filter_control_chars(text: bytes):
+-    """Filter control chars from bytes, keep only foreground colors"""
+-    new_buff = b""
+-    while len(text) > 0:
+-        # Allow SGR Reset
+-        if text[:4] == b"\x1b[0m":
+-            new_buff += text[:4]
+-            text = text[4:]
+-            continue
++if isinstance(AnsibleDumper, type):
+ 
+-        # Allow setting foreground colors
+-        if (
+-            # starts with ESC [ ends with m
+-            text[:2] == b"\x1b["
+-            and text[6:7] == b"m"
+-            and
+-            # normal (0), bold (1)
+-            text[2] in (0x30, 0x31)
+-            and
+-            # comma
+-            text[3] == 0x3B
+-            and
+-            # 30-37
+-            text[4] == 0x33
+-            and 0x30 <= text[5] <= 0x37
+-        ):
+-            new_buff += text[:7]
+-            text = text[7:]
+-            continue
++    class QubesProxyDumper(AnsibleDumper):
++        pass
++
++    def _represent_unsafe_text(dumper, data):
++        return dumper.represent_scalar("!unsafe", str.__str__(data))
++
++    def _represent_unsafe_bytes(dumper, data):
++        return dumper.represent_scalar(
++            "!unsafe", data.decode("utf-8", errors="surrogateescape")
++        )
+ 
+-        # Filter other control chars
+-        current_byte = text[:1]
+-        if b"\040" <= current_byte <= b"\176" or current_byte in (
+-            b"\a",
+-            b"\b",
+-            b"\n",
+-            b"\r",
+-            b"\t",
+-        ):
+-            new_buff += current_byte
++    QubesProxyDumper.add_representer(AnsibleUnsafeText, _represent_unsafe_text)
++    QubesProxyDumper.add_representer(
++        AnsibleUnsafeBytes, _represent_unsafe_bytes
++    )
++else:
++    QubesProxyDumper = AnsibleDumper
++
++
++def filter_control_chars(text: bytes):
++    new_buff = bytearray()
++    n = len(text)
++    i = 0
++    while i < n:
++        b = text[i]
++        if b == 0x1B:
++            if i + 4 <= n and text[i : i + 4] == b"\x1b[0m":
++                new_buff.extend(b"\x1b[0m")
++                i += 4
++                continue
++            if (
++                i + 7 <= n
++                and text[i + 1] == 0x5B
++                and text[i + 2] in (0x30, 0x31)
++                and text[i + 3] == 0x3B
++                and text[i + 4] == 0x33
++                and 0x30 <= text[i + 5] <= 0x37
++                and text[i + 6] == 0x6D
++            ):
++                new_buff.extend(text[i : i + 7])
++                i += 7
++                continue
++            new_buff.append(0x5F)
++            i += 1
++            continue
++        if 0x20 <= b <= 0x7E or b in (0x09, 0x0A):
++            new_buff.append(b)
+         else:
+-            new_buff += b"_"
+-        text = text[1:]
+-    return new_buff
++            new_buff.append(0x5F)
++        i += 1
++    return bytes(new_buff)
+ 
+ 
+ class QubesProxyError(AnsibleError):
+@@ -255,7 +265,7 @@ class QubesPlayExecutor:
+                 yaml.dump(
+                     target_vars,
+                     host_vars_file,
+-                    Dumper=AnsibleDumper,
++                    Dumper=QubesProxyDumper,
+                     default_flow_style=False,
+                 )
+ 

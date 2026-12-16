@@ -1,0 +1,341 @@
+=== 03 ARM 1: main (81a852b) -> 1 baseline PASS, 3 security FAIL ===
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /srv/work/venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /srv/work/qa-test-run
+plugins: platformdirs-4.14.10
+collecting ... collected 4 items
+
+tests/qubes/test_proxy_dispvm_units.py::test_never_reuses_preexisting_disp_mgmt_domain FAILED [ 25%]
+tests/qubes/test_proxy_dispvm_units.py::test_shared_21char_prefix_hosts_get_distinct_dispvms FAILED [ 50%]
+tests/qubes/test_proxy_dispvm_units.py::test_manage_policies_rejects_appvm_even_from_dom0 FAILED [ 75%]
+tests/qubes/test_proxy_dispvm_units.py::test_manage_policies_allows_valid_internal_offline_dispvm PASSED [100%]
+
+=================================== FAILURES ===================================
+________________ test_never_reuses_preexisting_disp_mgmt_domain ________________
+
+    def test_never_reuses_preexisting_disp_mgmt_domain():
+        mgmt_dvm = MagicMock()
+        mgmt_dvm.label = "black"
+        target = MagicMock()
+        target.name = "vault"
+        planted = MagicMock()
+        planted.name = "disp-mgmt-vault"
+        planted.klass = "AppVM"
+        planted.is_running.return_value = True
+        domains = {"vault": target, "disp-mgmt-vault": planted}
+    
+        ex, created = _make_executor("vault", domains, mgmt_dvm)
+        dispvm = ex._start_mgmt_disp_vm()
+    
+>       assert dispvm is not planted
+E       AssertionError: assert <MagicMock id='132279936233936'> is not <MagicMock id='132279936233936'>
+
+tests/qubes/test_proxy_dispvm_units.py:88: AssertionError
+_____________ test_shared_21char_prefix_hosts_get_distinct_dispvms _____________
+
+    def test_shared_21char_prefix_hosts_get_distinct_dispvms():
+        mgmt_dvm = MagicMock()
+        mgmt_dvm.label = "black"
+        h1 = "shared-twentyone-pref-a"
+        h2 = "shared-twentyone-pref-b"
+        t1 = MagicMock(name=h1)
+        t2 = MagicMock(name=h2)
+        domains = {h1: t1, h2: t2}
+    
+        ex1, _ = _make_executor(h1, domains, mgmt_dvm)
+        ex2, _ = _make_executor(h2, domains, mgmt_dvm)
+    
+>       assert ex1.dispvm_mgmt_name != ex2.dispvm_mgmt_name
+E       AssertionError: assert 'disp-mgmt-shared-twentyone-pref' != 'disp-mgmt-shared-twentyone-pref'
+E        +  where 'disp-mgmt-shared-twentyone-pref' = <ansible_collections.qubesos.security.plugins.strategy.qubes_proxy.QubesPlayExecutor object at 0x784ed2861820>.dispvm_mgmt_name
+E        +  and   'disp-mgmt-shared-twentyone-pref' = <ansible_collections.qubesos.security.plugins.strategy.qubes_proxy.QubesPlayExecutor object at 0x784ed2841be0>.dispvm_mgmt_name
+
+tests/qubes/test_proxy_dispvm_units.py:110: AssertionError
+______________ test_manage_policies_rejects_appvm_even_from_dom0 _______________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x784ed28434d0>
+tmp_path = PosixPath('/srv/work/pytest-of-root/pytest-4/test_manage_policies_rejects_a0')
+
+    def test_manage_policies_rejects_appvm_even_from_dom0(monkeypatch, tmp_path):
+        mod = _load_manage_policies()
+        pol_file = tmp_path / "30-qubes-ansible.policy"
+        monkeypatch.setattr(mod, "QUBES_ANSIBLE_POLICY_FILE", str(pol_file))
+    
+        planted = MagicMock()
+        planted.klass = "AppVM"
+        planted.features = {"internal": "1"}
+        planted.netvm = None
+        planted.tags = set()
+        target = MagicMock()
+    
+        fake_app = MagicMock()
+        fake_app.domains = {"disp-mgmt-vault": planted, "vault": target}
+        monkeypatch.setattr(
+            mod.qubesadmin, "Qubes", lambda: fake_app, raising=False
+        )
+        monkeypatch.setenv("QREXEC_REMOTE_DOMAIN", "dom0")
+        monkeypatch.setenv("QREXEC_REQUESTED_TARGET", "vault")
+        monkeypatch.setenv(
+            "QREXEC_SERVICE_FULL_NAME",
+            "ansible.CreateManagementPolicies+disp-mgmt-vault",
+        )
+        argv = ["qubes-ansible-manage-policies", "disp-mgmt-vault"]
+        monkeypatch.setattr(mod.sys, "argv", argv)
+    
+>       with pytest.raises(SystemExit) as excinfo:
+E       Failed: DID NOT RAISE SystemExit
+
+tests/qubes/test_proxy_dispvm_units.py:141: Failed
+=============================== warnings summary ===============================
+../venv/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18
+  /srv/work/venv/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18: CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
+    from cryptography.hazmat.primitives.asymmetric.dsa import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/qubes/test_proxy_dispvm_units.py::test_never_reuses_preexisting_disp_mgmt_domain
+FAILED tests/qubes/test_proxy_dispvm_units.py::test_shared_21char_prefix_hosts_get_distinct_dispvms
+FAILED tests/qubes/test_proxy_dispvm_units.py::test_manage_policies_rejects_appvm_even_from_dom0
+==================== 3 failed, 1 passed, 1 warning in 0.41s ====================
+=== 03 ARM 2: patched -> 30/30 PASS + black -l80 clean ===
+All done! ✨ 🍰 ✨
+27 files would be left unchanged.
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /srv/work/venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /srv/work/qa-test-run
+plugins: platformdirs-4.14.10
+collecting ... collected 30 items
+
+tests/qubes/test_proxy_dispvm_units.py::test_never_reuses_preexisting_disp_mgmt_domain PASSED [  3%]
+tests/qubes/test_proxy_dispvm_units.py::test_shared_21char_prefix_hosts_get_distinct_dispvms PASSED [  6%]
+tests/qubes/test_proxy_dispvm_units.py::test_manage_policies_rejects_appvm_even_from_dom0 PASSED [ 10%]
+tests/qubes/test_proxy_dispvm_units.py::test_manage_policies_allows_valid_internal_offline_dispvm PASSED [ 13%]
+tests/qubes/test_module_dom0_update_units.py::test_call_qubes_dom0_update_default_options PASSED [ 16%]
+tests/qubes/test_module_dom0_update_units.py::test_call_qubes_dom0_opts_force_xen_upgrade PASSED [ 20%]
+tests/qubes/test_module_dom0_update_units.py::test_call_qubes_dom0_opts_skip_boot_check PASSED [ 23%]
+tests/qubes/test_module_dom0_update_units.py::test_call_qubes_dom0_update_with_options_and_args PASSED [ 26%]
+tests/qubes/test_module_dom0_update_units.py::test_run_fails_when_not_root PASSED [ 30%]
+tests/qubes/test_module_dom0_update_units.py::test_run_rejects_glob_with_state_present PASSED [ 33%]
+tests/qubes/test_module_dom0_update_units.py::test_run_rejects_glob_with_state_installed PASSED [ 36%]
+tests/qubes/test_module_dom0_update_units.py::test_run_rejects_glob_with_other_packages PASSED [ 40%]
+tests/qubes/test_module_dom0_update_units.py::test_process_install_nothing_to_do PASSED [ 43%]
+tests/qubes/test_module_dom0_update_units.py::test_process_install_installs_missing_package PASSED [ 46%]
+tests/qubes/test_module_dom0_update_units.py::test_process_install_multiple_missing_packages PASSED [ 50%]
+tests/qubes/test_module_dom0_update_units.py::test_process_install_exits_on_command_failure PASSED [ 53%]
+tests/qubes/test_module_dom0_update_units.py::test_process_update_nothing_to_do PASSED [ 56%]
+tests/qubes/test_module_dom0_update_units.py::test_process_update_fails_on_qubes_error PASSED [ 60%]
+tests/qubes/test_module_dom0_update_units.py::test_process_update_returns_transaction_history PASSED [ 63%]
+tests/qubes/test_module_dom0_update_units.py::test_process_update_returns_multiple_package_changes PASSED [ 66%]
+tests/qubes/test_module_dom0_update_units.py::test_process_update_returns_empty_changes_when_no_packages PASSED [ 70%]
+tests/qubes/test_module_dom0_update_units.py::test_process_remove_nothing_to_do PASSED [ 73%]
+tests/qubes/test_module_dom0_update_units.py::test_process_remove_success PASSED [ 76%]
+tests/qubes/test_module_dom0_update_units.py::test_process_remove_fails_on_transaction_run_error PASSED [ 80%]
+tests/qubes/test_module_dom0_update_units.py::test_process_remove_fails_on_goal_resolve_error PASSED [ 83%]
+tests/qubes/test_module_dom0_update_units.py::test_process_remove_fails_on_add_remove_error PASSED [ 86%]
+tests/qubes/test_module_dom0_update_units.py::test_switch_audio_server_pipewire_nothing_to_do PASSED [ 90%]
+tests/qubes/test_module_dom0_update_units.py::test_switch_audio_server_pulseaudio_nothing_to_do PASSED [ 93%]
+tests/qubes/test_module_dom0_update_units.py::test_switch_audio_server_success PASSED [ 96%]
+tests/qubes/test_module_dom0_update_units.py::test_switch_audio_server_command_fails PASSED [100%]
+
+=============================== warnings summary ===============================
+../venv/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18
+  /srv/work/venv/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18: CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
+    from cryptography.hazmat.primitives.asymmetric.dsa import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 30 passed, 1 warning in 0.47s =========================
+=== 03 ARM 3: reverted -> 1 baseline PASS, 3 security FAIL ===
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /srv/work/venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /srv/work/qa-test-run
+plugins: platformdirs-4.14.10
+collecting ... collected 4 items
+
+tests/qubes/test_proxy_dispvm_units.py::test_never_reuses_preexisting_disp_mgmt_domain FAILED [ 25%]
+tests/qubes/test_proxy_dispvm_units.py::test_shared_21char_prefix_hosts_get_distinct_dispvms FAILED [ 50%]
+tests/qubes/test_proxy_dispvm_units.py::test_manage_policies_rejects_appvm_even_from_dom0 FAILED [ 75%]
+tests/qubes/test_proxy_dispvm_units.py::test_manage_policies_allows_valid_internal_offline_dispvm PASSED [100%]
+
+=================================== FAILURES ===================================
+________________ test_never_reuses_preexisting_disp_mgmt_domain ________________
+
+    def test_never_reuses_preexisting_disp_mgmt_domain():
+        mgmt_dvm = MagicMock()
+        mgmt_dvm.label = "black"
+        target = MagicMock()
+        target.name = "vault"
+        planted = MagicMock()
+        planted.name = "disp-mgmt-vault"
+        planted.klass = "AppVM"
+        planted.is_running.return_value = True
+        domains = {"vault": target, "disp-mgmt-vault": planted}
+    
+        ex, created = _make_executor("vault", domains, mgmt_dvm)
+        dispvm = ex._start_mgmt_disp_vm()
+    
+>       assert dispvm is not planted
+E       AssertionError: assert <MagicMock id='133511543978896'> is not <MagicMock id='133511543978896'>
+
+tests/qubes/test_proxy_dispvm_units.py:88: AssertionError
+_____________ test_shared_21char_prefix_hosts_get_distinct_dispvms _____________
+
+    def test_shared_21char_prefix_hosts_get_distinct_dispvms():
+        mgmt_dvm = MagicMock()
+        mgmt_dvm.label = "black"
+        h1 = "shared-twentyone-pref-a"
+        h2 = "shared-twentyone-pref-b"
+        t1 = MagicMock(name=h1)
+        t2 = MagicMock(name=h2)
+        domains = {h1: t1, h2: t2}
+    
+        ex1, _ = _make_executor(h1, domains, mgmt_dvm)
+        ex2, _ = _make_executor(h2, domains, mgmt_dvm)
+    
+>       assert ex1.dispvm_mgmt_name != ex2.dispvm_mgmt_name
+E       AssertionError: assert 'disp-mgmt-shared-twentyone-pref' != 'disp-mgmt-shared-twentyone-pref'
+E        +  where 'disp-mgmt-shared-twentyone-pref' = <ansible_collections.qubesos.security.plugins.strategy.qubes_proxy.QubesPlayExecutor object at 0x796d9410a150>.dispvm_mgmt_name
+E        +  and   'disp-mgmt-shared-twentyone-pref' = <ansible_collections.qubesos.security.plugins.strategy.qubes_proxy.QubesPlayExecutor object at 0x796d9411a570>.dispvm_mgmt_name
+
+tests/qubes/test_proxy_dispvm_units.py:110: AssertionError
+______________ test_manage_policies_rejects_appvm_even_from_dom0 _______________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x796d9411be90>
+tmp_path = PosixPath('/srv/work/pytest-of-root/pytest-6/test_manage_policies_rejects_a0')
+
+    def test_manage_policies_rejects_appvm_even_from_dom0(monkeypatch, tmp_path):
+        mod = _load_manage_policies()
+        pol_file = tmp_path / "30-qubes-ansible.policy"
+        monkeypatch.setattr(mod, "QUBES_ANSIBLE_POLICY_FILE", str(pol_file))
+    
+        planted = MagicMock()
+        planted.klass = "AppVM"
+        planted.features = {"internal": "1"}
+        planted.netvm = None
+        planted.tags = set()
+        target = MagicMock()
+    
+        fake_app = MagicMock()
+        fake_app.domains = {"disp-mgmt-vault": planted, "vault": target}
+        monkeypatch.setattr(
+            mod.qubesadmin, "Qubes", lambda: fake_app, raising=False
+        )
+        monkeypatch.setenv("QREXEC_REMOTE_DOMAIN", "dom0")
+        monkeypatch.setenv("QREXEC_REQUESTED_TARGET", "vault")
+        monkeypatch.setenv(
+            "QREXEC_SERVICE_FULL_NAME",
+            "ansible.CreateManagementPolicies+disp-mgmt-vault",
+        )
+        argv = ["qubes-ansible-manage-policies", "disp-mgmt-vault"]
+        monkeypatch.setattr(mod.sys, "argv", argv)
+    
+>       with pytest.raises(SystemExit) as excinfo:
+E       Failed: DID NOT RAISE SystemExit
+
+tests/qubes/test_proxy_dispvm_units.py:141: Failed
+=============================== warnings summary ===============================
+../venv/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18
+  /srv/work/venv/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18: CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
+    from cryptography.hazmat.primitives.asymmetric.dsa import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/qubes/test_proxy_dispvm_units.py::test_never_reuses_preexisting_disp_mgmt_domain
+FAILED tests/qubes/test_proxy_dispvm_units.py::test_shared_21char_prefix_hosts_get_distinct_dispvms
+FAILED tests/qubes/test_proxy_dispvm_units.py::test_manage_policies_rejects_appvm_even_from_dom0
+==================== 3 failed, 1 passed, 1 warning in 0.42s ====================
+=== 04 THREE-ARM PYTEST ===
+--- 04 ARM 1: main (81a852b) -> 2 FAIL ---
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /srv/work/venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /srv/work/qa-test-run
+plugins: platformdirs-4.14.10
+collecting ... collected 2 items
+
+tests/qubes/test_proxy_dumper_filter_units.py::test_host_vars_dump_preserves_ansible_unsafe FAILED [ 50%]
+tests/qubes/test_proxy_dumper_filter_units.py::test_filter_control_chars_strips_cr_bs_bel_and_runs_linear FAILED [100%]
+
+=================================== FAILURES ===================================
+_________________ test_host_vars_dump_preserves_ansible_unsafe _________________
+
+tmp_path = PosixPath('/srv/work/pytest-of-root/pytest-7/test_host_vars_dump_preserves_0')
+
+    def test_host_vars_dump_preserves_ansible_unsafe(tmp_path):
+        host = MagicMock()
+        host.name = "work"
+        iterator = MagicMock()
+        iterator._play.hosts = [host]
+        loader = DataLoader()
+        iterator._variable_manager._loader = loader
+        iterator._variable_manager._get_magic_variables.return_value = {}
+        iterator._variable_manager.get_vars.return_value = {
+            "untrusted_val": wrap_var("{{ lookup('pipe', 'echo EVALUATED') }}")
+        }
+    
+        ex = qubes_proxy.QubesPlayExecutor(iterator, MagicMock(), {})
+        ex.temp_dir = tmp_path
+        ex._add_host_vars()
+    
+        dumped = (tmp_path / "host_vars" / "work.yaml").read_text()
+        reloaded = DataLoader().load(dumped)
+>       assert isinstance(reloaded["untrusted_val"], AnsibleUnsafeText)
+E       assert False
+E        +  where False = isinstance("{{ lookup('pipe', 'echo EVALUATED') }}", AnsibleUnsafeText)
+
+tests/qubes/test_proxy_dumper_filter_units.py:36: AssertionError
+__________ test_filter_control_chars_strips_cr_bs_bel_and_runs_linear __________
+
+    def test_filter_control_chars_strips_cr_bs_bel_and_runs_linear():
+        raw = (
+            b"hello\rFAKE\b\b\a\x1b]0;TITLE\x07\x1b[0;32mGREEN\x1b[0m\tOK\n"
+            + b"A" * 300_000
+        )
+        t0 = time.monotonic()
+        cleaned = qubes_proxy.filter_control_chars(raw)
+        elapsed = time.monotonic() - t0
+>       assert b"\r" not in cleaned
+E       AssertionError: assert b'\r' not in b'hello\rFAKE\x08\x08\x07_]0;TITLE\x07\x1b[0;32mGREEN\x1b[0m\tOK\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA...AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+
+tests/qubes/test_proxy_dumper_filter_units.py:52: AssertionError
+=============================== warnings summary ===============================
+../venv/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18
+  /srv/work/venv/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18: CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
+    from cryptography.hazmat.primitives.asymmetric.dsa import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/qubes/test_proxy_dumper_filter_units.py::test_host_vars_dump_preserves_ansible_unsafe
+FAILED tests/qubes/test_proxy_dumper_filter_units.py::test_filter_control_chars_strips_cr_bs_bel_and_runs_linear
+========================= 2 failed, 1 warning in 1.52s =========================
+--- 04 ARM 2: patched -> 2/2 PASS + black -l80 clean ---
+All done! ✨ 🍰 ✨
+27 files would be left unchanged.
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /srv/work/venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /srv/work/qa-test-run
+plugins: platformdirs-4.14.10
+collecting ... collected 0 items / 1 error
+
+==================================== ERRORS ====================================
+________ ERROR collecting tests/qubes/test_proxy_dumper_filter_units.py ________
+tests/qubes/test_proxy_dumper_filter_units.py:15: in <module>
+    from ansible_collections.qubesos.security.plugins.strategy import qubes_proxy
+ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py:95: in <module>
+    class QubesProxyDumper(AnsibleDumper):
+E   TypeError: function() argument 'code' must be code, not str
+=============================== warnings summary ===============================
+../venv/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18
+  /srv/work/venv/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18: CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
+    from cryptography.hazmat.primitives.asymmetric.dsa import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+ERROR tests/qubes/test_proxy_dumper_filter_units.py - TypeError: function() a...
+!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+========================= 1 warning, 1 error in 0.43s ==========================
+
+Command exited with code 2
