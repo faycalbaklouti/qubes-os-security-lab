@@ -1,6 +1,6 @@
 # qubes-app-linux-usb-proxy#65: what the attachment cache misses, and a review of the cache commits
 
-Answers to ben-grande's questions on [QubesOS/qubes-app-linux-usb-proxy#65](https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65), 16 Dec 2026. Commit fbe494a, "Query attachments from cache", was reverted on `main` as 9d4e53d on 15 Dec. These checks use 4591e95, the last commit that had it, and a branch that restores it with two fixes.
+Answers to ben-grande's questions on [QubesOS/qubes-app-linux-usb-proxy#65](https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65), 16 Dec 2026. Commit fbe494a, "Query attachments from cache", was reverted on `main` as 9d4e53d on 15 Dec. These checks use 4591e95, the last commit that had it, and a branch that restores it with two fixes. That branch is now the content of #65, so this page is also its proof.
 
 ## Results
 
@@ -30,6 +30,8 @@ The attach and detach handlers update the cache before the qrexec call and never
 | head with the backend fix reverted | 031 and 033 fail |
 | each branch commit on its own; `main` 9d4e53d | 15/15 pass |
 
+The CI's mypy command finds no issues on `main` 9d4e53d or on the branch head ([mypy.log](mypy.log)).
+
 ## End to end (bare-metal Qubes OS 4.3.2)
 
 Xen 4.19.6 with `qubes-core-dom0-4.3.53`. Two throwaway AppVMs from the Fedora 44 template run the 4.3.6 VM package. The backend has a USB mass-storage gadget made with `dummy_hcd` and configfs ([e2e/gadget.sh](e2e/gadget.sh)), and the other qube is the frontend. The dom0 packages were built from the repository's spec in a `fedora:41` container. [e2e/run-v3.sh](e2e/run-v3.sh) runs four cases per package, and [e2e/all-v3.sh](e2e/all-v3.sh) swaps the packages under the lab lock.
@@ -50,18 +52,3 @@ Not covered: only one backend and one device were used, and no GUI widget was cl
 - [parse_cmp.py](parse_cmp.py), [test_delete_scratch.py](test_delete_scratch.py): the scratch checks behind the two logs above.
 
 Written with AI assistance: Claude Opus 5.5 did every step on this page, and nothing was checked by hand.
-
-<!-- models: QubesOS/qubes-app-linux-usb-proxy#65 -->
-## Models used for each step of QubesOS/qubes-app-linux-usb-proxy#65
-
-From the lanes' transcripts and records, refusal fallbacks included.
-
-| Step | Model |
-|---|---|
-| finding | Claude Opus 5.5 (this lane: cache event review and the three missing cases, review of ben-grande's commits) |
-| verification | Claude Opus 5.5 (this lane: unit-test arms on a build host; end-to-end run on bare-metal Qubes OS 4.3.2) |
-| code | Claude Opus 5.5 (tests and the prepared continuation branch; nothing in this item ships code) |
-| kind judgement | none (reply to a maintainer, no title tag) |
-| review | GPT 6.3 Astra (council round 1, cut and reader) |
-| text | Claude Opus 5.5 (prose_writer.py, MODEL claude-opus-5-5; two factual slips fixed by Claude Opus 5.5 before the round) |
-<!-- /models: QubesOS/qubes-app-linux-usb-proxy#65 -->
