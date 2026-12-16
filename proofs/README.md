@@ -367,3 +367,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | Gizooyx/qubes-os-helper#2 | Gizooyx/qubes-os-helper#2, revised: copy only the requested folder or formula from a qube | see README | [README.md](Gizooyx__qubes-os-helper__2-r3/README.md) |
 | QubesOS/qubes-core-admin-linux#250 | QubesOS/qubes-core-admin-linux#250: only numbers from 0 to 100 count as progress | see README | [README.md](QubesOS__qubes-core-admin-linux__250-progress-values/README.md) |
 | QubesOS/qubes-desktop-linux-common#83 | QubesOS/qubes-desktop-linux-common#83: proof for the revised branch | see README | [README.md](QubesOS__qubes-desktop-linux-common__83-revision/README.md) |
+| QubesOS/qubes-windows-utils#11 | QubesOS/qubes-windows-utils#11: revision of 16 Dec 2026 | see README | [README.md](QubesOS__qubes-windows-utils__11-rev/README.md) |
