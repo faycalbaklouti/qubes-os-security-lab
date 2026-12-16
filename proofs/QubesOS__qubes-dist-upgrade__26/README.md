@@ -128,3 +128,18 @@ Lines marked "lab transport" in the scripts only keep the console and the networ
 Models used: finding by Claude Opus 5.5, verification by Claude Fable 5.2 and Gemini 4 Neon on 13 Dec and by Claude Fable 5.2 and Claude Opus 5.5 for this record, patch by Claude Fable 5.2 with the last wording of its commit message by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5, last review of the code on 16 Dec by GPT 6.3 Astra, text of this page by Claude Fable 5.2 and Claude Opus 5.5, pull request description by Claude Opus 5.5 with cuts by GPT 6.3 Astra.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-dist-upgrade#26 -->
+## Models used for each step of QubesOS/qubes-dist-upgrade#26
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Opus 5.5 (lane EXP-U25, 13 Dec, its own statement in EXP-U25/SUMMARY.md) |
+| verification | Claude Fable 5.2 and Gemini 4 Neon (EXP-U25-ver, 13 Dec); the proof runs of the revision by Claude Fable 5.2 (LVM upgrade runs, 14 Dec) and Claude Opus 5.5 (Btrfs runs and the container test, 14-15 Dec), lane RESUBMIT-CODE-dist-upgrade |
+| code | Claude Fable 5.2 (code, tree d307e4e6, and the commit message); Claude Opus 5.5 applied the last wording of the commit message (14 Dec 23:10 UTC, as Fable's fallback); unchanged in this lane |
+| text | Claude Opus 5.5 (prose_writer.py, clean context, /srv/prose-writer/RESUBMIT-V3-dist-upgrade-PR-26/MODEL.txt), five mechanical lane edits by Claude Opus 5.5 (PR-26/PLAN.md), cuts by GPT 6.3 Astra in prose rounds 1-3; the disclosure sentence by this lane (Claude Opus 5.5) |
+| review | GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5 (code council rounds 1-4, 14-15 Dec), GPT 6.3 Astra (shape rounds 1-2 on tree d307e4e6, 16 Dec), GPT 6.3 Astra (prose rounds 1-3: cuts and reader tests, 16 Dec) |
+| lane | Claude Opus 5.5 only (both attempts of this lane; attempt 1: 43 answered messages, attempt 2: all answered messages on anthropic/claude-opus-5-5) |
+<!-- /models: QubesOS/qubes-dist-upgrade#26 -->
