@@ -39,6 +39,7 @@ MODEL_RE = re.compile(
     r"\b(?:claude|anthropic|gemini|openai|chatgpt|gpt[- ]?[3456][\w.]*|kimi|moonshot|deepseek|qwen|mistral|grok|copilot|"
     r"llama[- ]?[234][\w.]*|(?:opus|sonnet|haiku|fable)[- ]?[3456][\w.]*)\b", re.I)
 MODELS_LINE = re.compile(r"^Models used: .+\.$")
+BODY_DISCLOSURE = re.compile(r"^Written with AI assistance: \S.*[.)]$")
 STEP_RE = re.compile(r"\b(?:finding|reproduction|verification|patch|code|review|reviews|text|prose|testing|tests|"
                      r"analysis|critique|council)\b[^,.]* by \S", re.I)
 PLACEHOLDER = re.compile(r"<(?:model|models|steps and models|repo|title)>")
@@ -200,9 +201,13 @@ def check_trailer(text, kind, repo, rep):
         rep.add("FAIL", "placeholder", "unfilled %s at line %d" % (m.group(0), line_of(text, m.start())))
     if kind in ("pr-body", "issue"):
         models = [(i, ln) for i, ln in lines if ln.startswith("Models used:")]
-        if not models:
-            rep.add("FAIL", "models-line", "no 'Models used: finding by <model>, ..., text by <model>.' line "
-                    "(every issue and PR; D2.1)")
+        if BODY_DISCLOSURE.match(last):
+            # The user's 15 Dec form: one sentence on what the AI did and what was checked by hand, models on the proof page.
+            if models:
+                rep.add("WARN", "models-line", "the per-step model list belongs on the proof page, not in the body")
+        elif not models:
+            rep.add("FAIL", "disclosure", "end with one sentence 'Written with AI assistance: <what the AI did and what "
+                    "was checked by hand>.' (the model for each step goes on the proof page)")
         else:
             i, ml = models[-1]
             if not (MODELS_LINE.match(ml) and STEP_RE.search(ml) and MODEL_RE.search(ml)):
@@ -214,8 +219,8 @@ def check_trailer(text, kind, repo, rep):
                 rep.add("FAIL", "models-line", "the model line must come last, right before the disclosure line")
             if expected_last is None and last != ml and last != DISCLOSURE:
                 rep.add("FAIL", "models-line", "the model line must be the last line")
-        if repo.needs_disclosure and last != DISCLOSURE:
-            rep.add("FAIL", "disclosure", "the last line must be exactly '%s' on %s" % (DISCLOSURE, repo.slug))
+        if repo.needs_disclosure and last != DISCLOSURE and not BODY_DISCLOSURE.match(last):
+            rep.add("FAIL", "disclosure", "the last line must be 'Written with AI assistance: <one sentence>.' on %s" % repo.slug)
     elif kind in ("comment", "reply"):
         m = COMMENT_DISCLOSURE.match(last)
         if repo.needs_disclosure and not m:
@@ -383,7 +388,8 @@ def run_linguistics(rep, text, kind="markdown", text_type=None, subject=None, li
         found = detectors.commit_subject(subject) if subject is not None else \
             detectors.detect_all(text, kind=kind, text_type=text_type)
     except (ImportError, OSError) as err:
-        rep.add("INFO", "linguistics", "detectors skipped (%s); install with: pip install 'spacy>=3.7,<3.9' && "
+        rep.add("FAIL", "linguistics", "detectors skipped (%s), so the text is unchecked; run the check where spaCy is "
+                "installed (aws2, or ledger/style_check_remote.sh here) or install it with: pip install 'spacy>=3.7,<3.9' && "
                 "python -m spacy download en_core_web_sm" % str(err).split("\n")[0][:80])
         return
     source = subject if subject is not None else text

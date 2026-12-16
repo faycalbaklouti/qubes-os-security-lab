@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import argparse
-import concurrent.futures
 import fcntl
 import json
 import os
@@ -238,6 +237,126 @@ def critique(model, think, prompt_path, out):
     return {'model': model, 'actual_models': seen_models, 'ok': ok, 'code': code, 'seconds': int(time.time() - started), 'text': text}
 
 
+# One critic per round from a family other than the author's; the next one steps in only when a critic fails or refuses. The user
+# (15 Dec ~23:0xZ): "tone down the multi model verification abit, right now it's using too many models and back and forths".
+MAX_ROUND = 3
+
+
+def pick_critics(author):
+    author_family = family(author)
+    return [m for m in POOL if family(m[0]) != author_family and m[0].split('/')[-1] != author.split('/')[-1]]
+
+
+def council_result(valid, blocking_points, author_family):
+    if not any(family(r['model']) != author_family for r in valid):
+        return 'incomplete'
+    return 'blocking' if blocking_points else 'clean'
+
+
+# Prose, replies and mail (user, 15 Dec: "Cut-only + reader test"): a critic may only cut, a script applies the cuts, and a
+# fresh reader on the same outside family restates the cut text; a lead the reader can't restate is the only thing that blocks.
+PROSE_KINDS = ('prose', 'reply', 'mail')
+FOLD = re.compile(r'<details>\s*<summary>(.*?)</summary>.*?</details>', re.S | re.I)
+EDIT = re.compile(r'^(DELETE|REPLACE)\s+"(.+?)"(?:\s+WITH\s+"(.*?)")?\s+because\b', re.M)
+GATED = {'prose': (2, 3), 'mail': (2,), 'reply': ()}
+
+
+def collapse_folds(text):
+    return FOLD.sub(lambda m: '[collapsed: ' + re.sub(r'<[^>]+>', '', m.group(1)).strip() + ']', text)
+
+
+def apply_edits(text, edits):
+    applied, skipped = [], []
+    for kind, old, new in edits:
+        if old in text:
+            text = text.replace(old, '' if kind == 'DELETE' else new, 1)
+            applied.append((kind, old, new))
+        else:
+            skipped.append((kind, old, new))
+    return re.sub(r'\n{3,}', '\n\n', text), applied, skipped
+
+
+def reader_gaps(answer, kind):
+    gaps = []
+    for q in GATED[kind]:
+        m = re.search(rf'(?ms)^\W*{q}[.)]\s*(.*?)(?=^\W*{q + 1}[.)]|\Z)', answer)
+        if not m or re.search(r'(?i)\bnot stated\b', m.group(1)):
+            gaps.append(q)
+    return gaps
+
+
+def write_prompt(path, lines):
+    open(path, 'w').write('\n'.join(lines) + '\n')
+    return path
+
+
+def cut_prompt(draft, facts, path):
+    return write_prompt(path, [
+        'Below are a draft and the fact sheet it was written from. Make the draft shorter without changing what it says.', '',
+        f'- draft: {draft}', *[f'- fact sheet or context: {f}' for f in facts], '',
+        'Return a list of edits, one per line:', 'DELETE "<exact text from the draft>" because <reason>',
+        'REPLACE "<exact text>" WITH "<shorter plain text>" because <reason>', '',
+        'Look for sentences that restate the title or the diff, explain how Qubes OS works, give a second example of the same point, tell how the '
+        'bug was found, put testing details outside the testing fold, reassure the reader about what was kept or left unchanged, hedge without a '
+        'reason, or carry more than two code names.', '',
+        'Each edit removes or shortens text, and every claim stays as it is. Never cut the security grounds, a behaviour change, the issue line, '
+        'the proof link or the final disclosure line. If nothing should go, return NO EDITS.'])
+
+
+def reader_prompt(rendered, repo, path):
+    return write_prompt(path, [
+        f'You maintain {repo}. You know its code well and have many open pull requests today. The file {rendered} is one text as it renders on '
+        'GitHub; collapsed sections show only their summary line. You may open files in the repository, but you know nothing else about this change.', '',
+        'Read it once, then answer:', '1. In two or three sentences of your own, what is this about?',
+        '2. What goes wrong today, and for whom? Write "not stated" if the text doesn\'t say.',
+        '3. What does the change do? Write "not stated" if the text doesn\'t say.', '4. Why this approach? "Not stated" is a fine answer.',
+        '5. What would you check or ask before merging?', '6. Quote each sentence you skimmed or would have skipped.',
+        '7. Would you open "Testing and verification"? Why or why not?', '', 'Answer only these questions; leave the text as it is.'])
+
+
+def first_ok(critics, prompt_path, out):
+    results = []
+    while critics and not any(r['ok'] for r in results):
+        m = critics.pop(0)
+        results.append(run_critic(m[0], m[1], prompt_path, out))
+    return results
+
+
+def prose_round(args, artifacts, context, out):
+    """Cut pass, then reader test, for each text. Returns the table rows, the result, the open points and notes for the author."""
+    rows, notes, points, ok_any = [], [], 0, False
+    for n, art in enumerate(artifacts, 1):
+        name = os.path.basename(art)
+        cut_out, read_out = os.path.join(out, f'cut-{n}'), os.path.join(out, f'reader-{n}')
+        os.makedirs(cut_out, exist_ok=True)
+        os.makedirs(read_out, exist_ok=True)
+        cut = first_ok(pick_critics(args.author), cut_prompt(art, context, os.path.join(cut_out, 'PROMPT.md')), cut_out)
+        good = next((r for r in cut if r['ok']), None)
+        if not good:
+            rows += [f"| cut {name}: {r['model']} | failed or refused ({r['code']}) | - | - | {r['seconds']} s |" for r in cut]
+            continue
+        edits = [] if re.search(r'(?m)^\s*NO EDITS\s*$', good['text']) else [(k, o, w or '') for k, o, w in EDIT.findall(good['text'])]
+        text, applied, skipped = apply_edits(open(art).read(), edits)
+        cut_path = os.path.join(out, f'cut-{name}')
+        open(cut_path, 'w').write(text)
+        rendered = os.path.join(read_out, f'rendered-{name}')
+        open(rendered, 'w').write(collapse_folds(text))
+        rd = first_ok([m for m in pick_critics(args.author) if m[0] == good['model']] + pick_critics(args.author),
+                      reader_prompt(rendered, args.repo, os.path.join(read_out, 'PROMPT.md')), read_out)
+        reader = next((r for r in rd if r['ok']), None)
+        gaps = reader_gaps(reader['text'], args.kind) if reader else list(GATED[args.kind]) or [0]
+        ok_any = ok_any or bool(reader)
+        points += len(gaps)
+        rows.append(f"| cut {name}: {good['model']} | {len(applied)} cuts applied, {len(skipped)} not found | - | - | {good['seconds']} s |")
+        rows.append(f"| reader {name}: {reader['model'] if reader else '-'} | {'ok' if reader else 'failed or refused'} | {len(gaps)} | "
+                    f"{'lead restated' if not gaps else 'not stated: ' + ', '.join(map(str, gaps))} | {reader['seconds'] if reader else '-'} s |")
+        notes += ['', f'## {name}', '', f'Cut text: `{cut_path}` ({len(applied)} cuts applied, {len(skipped)} not found in the text).',
+                  '', '### Cuts', '', *([f'- {k} "{o}"' + (f' WITH "{w}"' if k == 'REPLACE' else '') for k, o, w in applied] or ['- none']),
+                  '', '### Reader', '', (reader['text'] if reader else 'no reader answer')]
+    result = 'incomplete' if not ok_any else 'blocking' if points else 'clean'
+    return rows, result, points, notes
+
+
 def blocking(text):
     m = re.search(r'BLOCKING:(.*?)(?:\nNON-BLOCKING:|\Z)', text, re.S)
     if not m or re.match(r'\s*none\b', m.group(1), re.I):
@@ -260,43 +379,52 @@ def main():
     ITEM = args.item
     if not re.fullmatch(r'[A-Za-z0-9._-]+', args.item):
         sys.exit('bad item id')
+    # The orchestrator, deciding a held item, can allow one more round by writing GRANT-ROUND-<n> in the item's folder.
+    if args.round > MAX_ROUND and not os.path.exists(os.path.join(HOME, args.item, f'GRANT-ROUND-{args.round}')):
+        print(f'COUNCIL-ROUND-CAP {args.item} round {args.round}: no critics run; councils stop after round {MAX_ROUND}. '
+              'Hold the item for the orchestrator with the open points of the last round in SUMMARY.md and STATUS.')
+        sys.exit(4)
     out = os.path.join(HOME, args.item, f'round-{args.round}')
     os.makedirs(os.path.join(out, 'inputs'), exist_ok=True)
     artifacts = [fetch(a, os.path.join(out, 'inputs')) for a in args.artifacts]
     context = [fetch(c, os.path.join(out, 'inputs')) for c in args.context]
     guide_files = guides(args.repo, os.path.join(out, 'inputs'))
-    prompt_path = prompt(args, artifacts, context, guide_files, out)
     author_family = family(args.author)
-    queue = [m for m in POOL if m[0].split('/')[-1] != args.author.split('/')[-1]]
-    first = [m for m in queue if family(m[0]) != author_family][:2]
-    first += [m for m in queue if family(m[0]) == 'anthropic' and m not in first][:1]
-    first += [m for m in queue if m not in first][:max(0, 3 - len(first))]
-    spare = [m for m in queue if m not in first]
-    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
-        results = list(ex.map(lambda m: run_critic(m[0], m[1], prompt_path, out), first))
-    while sum(r['ok'] for r in results) < 3 and spare:
-        nxt = spare.pop(0)
-        results.append(run_critic(nxt[0], nxt[1], prompt_path, out))
-    valid = [r for r in results if r['ok']]
-    families = {family(r['model']) for r in valid if family(r['model']) != author_family}
-    rows = []
-    total = 0
-    for r in results:
-        b = blocking(r['text']) if r['ok'] else []
-        total += len(b)
-        verdict = re.search(r'VERDICT:\s*(.+)', r['text'])
-        am = ', '.join(r.get('actual_models') or []) or '-'
-        rows.append(f"| {r['model']} (actual: {am}) | {'ok' if r['ok'] else 'failed or refused (' + str(r['code']) + ')'} | {len(b)} | {verdict.group(1).strip() if verdict else '-'} | {r['seconds']} s |")
-    result = 'incomplete' if len(families) < 2 else 'blocking' if total else 'clean'
+    last_round = args.round >= MAX_ROUND
+    if args.kind in PROSE_KINDS:
+        rows, result, total, notes = prose_round(args, artifacts, context, out)
+        tally = f'{total} open reader points'
+        nxt = ('Next step for the author: take each cut text as your text, restoring only a required fact a cut removed (the security grounds, a '
+               'behaviour change, the one case a reviewer would assume was tested), and delete the sentences the reader quoted in answer 6 unless they '
+               'hold such a fact. ' + ('Done: the text is clean.' if result == 'clean' else
+               'The reader could not restate what goes wrong or what the change does: rewrite the lead and run the next round.' if not last_round else
+               f'Don\'t run another round: this was round {args.round}, so hold the item for the orchestrator with the reader\'s gaps.'))
+    else:
+        prompt_path = prompt(args, artifacts, context, guide_files, out)
+        results = first_ok(pick_critics(args.author), prompt_path, out)
+        valid = [r for r in results if r['ok']]
+        rows, notes = [], []
+        total = 0
+        for r in results:
+            b = blocking(r['text']) if r['ok'] else []
+            total += len(b)
+            verdict = re.search(r'VERDICT:\s*(.+)', r['text'])
+            am = ', '.join(r.get('actual_models') or []) or '-'
+            rows.append(f"| {r['model']} (actual: {am}) | {'ok' if r['ok'] else 'failed or refused (' + str(r['code']) + ')'} | {len(b)} | {verdict.group(1).strip() if verdict else '-'} | {r['seconds']} s |")
+        result = council_result(valid, total, author_family)
+        tally = f'{len(valid)} valid critiques, {total} blocking points'
+        nxt = ('Next step for the author: answer every BLOCKING and NON-BLOCKING point in RESPONSES.md in this folder '
+               '(fixed in the owner, fixed with a new branch only if reproduced, out of scope as its own tracker item, or rejected with the reason and its evidence), ' +
+               ('revise, and run the next round.' if not last_round or result != 'blocking' else
+                f'and don\'t run another round: this was round {args.round}, so hold the item for the orchestrator with these '
+                'blocking points in your SUMMARY.md and STATUS.'))
     summary = [f'# Council {args.item}, round {args.round} ({args.kind}, {args.repo}), author {args.author}', '',
                '| critic | state | blocking points | verdict | time |', '|---|---|---|---|---|', *rows, '',
-               f'RESULT: {result} ({len(valid)} valid critiques, {total} blocking points)', '',
-               'Next step for the author: answer every BLOCKING and NON-BLOCKING point in RESPONSES.md in this folder '
-               '(fixed in the owner, fixed with a new branch only if reproduced, out of scope as its own tracker item, or rejected with the reason and its evidence), revise, and run the next round.']
+               f'RESULT: {result} ({tally})', '', nxt, *notes]
     open(os.path.join(out, 'SUMMARY.md'), 'w').write('\n'.join(summary) + '\n')
     subprocess.run(f'tar cf - -C {HOME} {args.item}/round-{args.round} | ' + ' '.join(x for x in SSH if x != '-n') + f' "mkdir -p {RUNS}/COUNCIL && tar xf - -C {RUNS}/COUNCIL"',
                    shell=True, timeout=300)
-    print('\n'.join(summary[4:4 + len(rows)] + [summary[-3]]))
+    print('\n'.join(summary[4:4 + len(rows)] + [f'RESULT: {result} ({tally})']))
     print(f'COUNCIL-RESULT {args.item} round {args.round}: {result}; files in {out} and {RUNS}/COUNCIL/{args.item}/round-{args.round}')
     sys.exit(0 if result == 'clean' else 2 if result == 'blocking' else 3)
 

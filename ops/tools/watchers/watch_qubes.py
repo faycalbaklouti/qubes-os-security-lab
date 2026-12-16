@@ -322,8 +322,14 @@ CI_QUERY = """query($after: String) {
 }"""
 
 NOISY_CHECKS = {"codecov/project"}
-# Repository owners of the account's separate graphics project, which another session handles.
+# Repository owners of the account's separate graphics project, which another session handles, and the user's own
+# test repositories for their GitHub client (15 Dec), which aren't audit threads.
 OTHER_PROJECT_OWNERS = {"boykopovar", "dfmbrollins", "flightlessmango"}
+OTHER_PROJECT_REPO_PREFIXES = ("faycalbaklouti/github-work-ui-check-",)
+
+
+def other_project(key):
+    return key.split("/", 1)[0] in OTHER_PROJECT_OWNERS or key.startswith(OTHER_PROJECT_REPO_PREFIXES)
 
 
 def post_graphql(token, query, variables=None):
@@ -546,7 +552,7 @@ def fetch_snapshot(token):
         if not node or "repository" not in node:
             continue
         key = f"{node['repository']['nameWithOwner']}#{node['number']}"
-        if key in EXPLICIT_KEYS or key.split("/", 1)[0] in OTHER_PROJECT_OWNERS:
+        if key in EXPLICIT_KEYS or other_project(key):
             continue
         reviews = node.get("reviews") or {"totalCount": 0, "nodes": []}
         activity = [
@@ -593,7 +599,7 @@ def fetch_ci(token):
                 and (c.get("context") or c.get("name")) not in NOISY_CHECKS
             )
             key = f"{pr['repository']['nameWithOwner']}#{pr['number']}"
-            if key.split("/", 1)[0] in OTHER_PROJECT_OWNERS:
+            if other_project(key):
                 continue
             ci[key] = {"failing": failing, "conflict": pr["mergeable"] == "CONFLICTING"}
         if not page["pageInfo"]["hasNextPage"]:

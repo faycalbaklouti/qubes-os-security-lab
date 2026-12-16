@@ -10,6 +10,9 @@ RUNNER_HOSTS = ('aws2', 'lanes4')
 RUNS = '/srv/qubes-lab/runs/completion-20261212'
 SSH = ['ssh', '-n', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
 DONE = set()
+# Lanes remote_lane.sh refused because lane_hosts.map places them on the other runner, which can't be reached (lanes4,
+# 15 Dec): they need a successor, and retrying them first every pass kept the rest of the queue from ever starting.
+SKIP = set()
 GATE = '/home/user/sec/ledger/fable.state'
 
 
@@ -55,16 +58,23 @@ while True:
         continue
     running = [lane for lane in lanes if state[lane] == 'running']
     waiting = [e for e in entries if state[e['lane']] == 'waiting']
-    ready = [e for e in waiting if all(d in DONE for d in e['after'])]
+    ready = [e for e in waiting if all(d in DONE for d in e['after']) and e['lane'] not in SKIP]
     if fable_down():
         ready = [e for e in ready if 'fable' not in e['args'][1]]
-    for entry in ready[:max(0, max_running - len(running))]:
+    slots = max(0, max_running - len(running))
+    for entry in ready:
+        if slots <= 0:
+            break
         env = dict(os.environ, LANE_HOST=target_host)
         if entry['writer']:
             env['WRITER_LANE'] = '1'
         launch = subprocess.run(['bash', '/home/user/sec/ledger/remote_lane.sh', *entry['args']], capture_output=True, text=True, env=env, timeout=300)
         line = (launch.stdout.strip().splitlines() or [launch.stderr.strip()[:160]])[-1]
         print(f'QUEUE-{"LAUNCHED" if launch.returncode == 0 else "ERROR"} {entry["lane"]}: {line}', flush=True)
+        if launch.returncode != 0 and 'lane_hosts.map places it there' in line:
+            SKIP.add(entry['lane'])
+            continue
+        slots -= 1
     if not waiting and not running:
         print(f'QUEUE-DONE {queue_file}: {len(lanes)} lanes finished', flush=True)
         break

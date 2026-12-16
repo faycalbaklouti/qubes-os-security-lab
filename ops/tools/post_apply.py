@@ -21,7 +21,7 @@ import shutil
 import sys
 import time
 
-from resubmit_apply import (DISCLOSURE, ID_RE, ME, REPLY_DISCLOSURE, TITLE_TAG, Applier, Config, Hold, Refused,
+from resubmit_apply import (ID_RE, ME, REPLY_DISCLOSURE, TITLE_TAG, Applier, Config, Hold, Refused, disclosure_problems,
                             parse_time, sha256, utcnow)
 
 KINDS = ("comment", "reply", "comment-edit", "issue-edit", "new-issue", "new-pr")
@@ -308,10 +308,7 @@ class Poster(Applier):
             if disclose and not last.startswith(REPLY_DISCLOSURE):
                 problems.append("the last line does not start with '%s'" % REPLY_DISCLOSURE)
         else:
-            if not re.search(r"^Models used:", self.body, re.M):
-                problems.append("no line starting 'Models used:'")
-            if disclose and last != DISCLOSURE:
-                problems.append("the last line is not '%s'" % DISCLOSURE)
+            problems += disclosure_problems(self.body, disclose)
             if not TITLE_TAG.search(self.title):
                 problems.append("the title does not end with [kind:priority]")
             if (self.kind == "new-issue" and self.slug.lower() == QUBES_ISSUES and BEN_TOPICS.search(self.title)
