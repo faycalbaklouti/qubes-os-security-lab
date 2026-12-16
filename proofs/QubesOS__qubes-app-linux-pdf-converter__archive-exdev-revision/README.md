@@ -55,3 +55,18 @@ pylint with the repository's settings reports the same single warning in the ser
 - Debian templates.
 
 Written with AI assistance: AI wrote the code and this page, built the RPMs and ran every test, with no manual checks.
+
+<!-- models: QubesOS/qubes-app-linux-pdf-converter#67 -->
+## Models used for each step of QubesOS/qubes-app-linux-pdf-converter#67
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json: no record names the finder) |
+| verification | Claude Opus 5.5 (live RPM runs of 12 Dec, session K2 ses_d96880f39ffeIyPxPJjRGgaz6V); Claude Opus 5.5 (this lane: unit-test arms, collision checks, RPM builds and live RPM runs on bare-metal Qubes OS 4.3.2 for trees 3129662 and 3d0ea89) |
+| code | Claude Opus 5.5 (this lane, transcript /srv/lanes/RESUBMIT-V3-app-linux-pdf-converter/out.jsonl and attempt-*/out.jsonl: the EXDEV-only fallback and both tests, written fresh from main in round 4; in round 5 the one-line change shutil.move(self.path, archive) that GPT 6.3 Astra proposed in shape round 4 and the orchestrator chose, applied in this session). The first version of 12 Dec (Claude Opus 5.5, session L1c) is no longer in the tree. |
+| review | earlier pre-posting review unknown (RESUBMIT-ATTRIB), GPT 6.3 Astra: plan round 1, shape rounds 2-5 (round 5 ship on tree 3d0ea89), GPT 6.3 Astra: body round 1 cut and reader |
+| text | Claude Opus 5.5 (clean-context writer, prose_writer.py); cut-only edits and reader by GPT 6.3 Astra (body round 1); fact sheet, one corrected collision sentence, trailer order, disclosure sentence and one whitespace fix by Claude Opus 5.5 (this lane) |
+| kind judgement | Claude Opus 5.5 and GPT 6.3 Astra (SEC-KIND-SWEEP-20261214, kept bug:low) |
+<!-- /models: QubesOS/qubes-app-linux-pdf-converter#67 -->

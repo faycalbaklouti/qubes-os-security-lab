@@ -72,3 +72,19 @@ No bare-metal machine ran the changed hypervisor. The 32,752 creations came from
 - `build/`: patch 1011 as built, the release4.3 commits built, the RPM hashes and the build log lines that show patch 1011 being used.
 
 Written with AI assistance: AI models found the bug, wrote the patch and this page, and ran the builds and tests, with no step checked by hand.
+
+<!-- models: QubesOS/qubes-vmm-xen#226 -->
+## Models used for each step of QubesOS/qubes-vmm-xen#226
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json after DEEP-ATTRIB: no record ties the finding to its session) |
+| verification | Claude Opus 5.5 (L8-e2e-build-boot and TR2a, 12 Dec, first version); Claude Opus 5.5 (RESUBMIT-CODE-vmm-xen-w2, 15 Dec: builds and boots of tree 4e0ce031, reused here; its transcript on the host then reached as aws4 couldn't be read on 16 Dec) |
+| code | Claude Opus 5.5 (this lane, 16 Dec: the three-exit edit of patch 1011 and the commit message written again; writer gate pick while Fable 5.2 access is constrained; transcript /srv/lanes/RESUBMIT-V3-vmm-xen-2/out.jsonl on aws2). The PR's first version: Claude Opus 5.5 (session 'Prepare & CI-verify all remaining QubesOS PR branches on aws'). No code of the w2 lane is taken over. |
+| tests | none added: the repository has no unit tests; verified by building and booting the package |
+| review | Gemini 4 Carbon and Claude Opus 5.5: pre-posting reviews of the first version (attribution.json), GPT 6.3 Astra: plan round 1, 16 Dec (blocking, 5 points answered), Gemini 4 Neon (ai-gateway/gemini/gemini-4-neon): patch round 2, 16 Dec, clean (GPT 6.3 Astra failed with an empty answer), GPT 6.3 Astra: shape round 3, 16 Dec, VERDICT ship, tree 4e0ce031, GPT 6.3 Astra: prose round (cut and reader), body item round 1, clean |
+| text | Claude Opus 5.5 (prose_writer.py, clean context, WRITER-OUT model=claude-opus-5-5), lane edits for style-check warnings and trimming by Claude Opus 5.5, cut-only edits by GPT 6.3 Astra, one whitespace fix and the disclosure sentence by Claude Opus 5.5 (this lane) |
+| kind judgement | Claude Opus 5.5 (skeptical priority judge, PRIORITY-qubes-issues-11354, 16 Dec: [bug:low], shared with QubesOS/qubes-issues#11354) |
+<!-- /models: QubesOS/qubes-vmm-xen#226 -->
