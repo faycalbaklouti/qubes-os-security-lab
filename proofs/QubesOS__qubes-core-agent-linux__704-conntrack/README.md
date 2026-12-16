@@ -73,3 +73,18 @@ branch, `test_011`, `test_012` and `test_013` fail by assertion. Shellcheck is c
 Models used: finding by Gemini 4 Carbon, first patch (replaced) by Gemini 4 Carbon, this patch, its tests and its commit messages by Claude Opus 5.5, package builds, live runs and repository checks by Claude Opus 5.5, review by GPT 6.3 Astra, text of this page and of the PR by Claude Opus 5.5.
 
 Written with AI assistance: AI models did every step on this page, from the patch to the tests and the text, and no step was done by hand.
+
+<!-- models: QubesOS/qubes-core-agent-linux#704 -->
+## Models used for each step of QubesOS/qubes-core-agent-linux#704
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (attribution.json) |
+| first patch replaced | Gemini 4 Carbon |
+| patch | Claude Opus 5.5 (candidate c3d9c2da of lane RESUBMIT-CODE-core-agent-linux, 15 Dec; this lane's tests, commit layout and messages, 16 Dec) |
+| verification | Claude Opus 5.5 (RPM builds, six live arms on bare-metal Qubes OS 4.3.2, CI on every commit and both control arms) |
+| review | GPT 6.3 Astra (RCAL-704 rounds 1-2; RV3CAL-704 rounds 1-3) |
+| text | Claude Opus 5.5 (prose_writer and this lane); cut and reader rounds by GPT 6.3 Astra |
+<!-- /models: QubesOS/qubes-core-agent-linux#704 -->
