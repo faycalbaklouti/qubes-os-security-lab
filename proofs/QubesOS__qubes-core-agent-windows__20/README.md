@@ -60,9 +60,9 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | build and live tests | Claude Opus 5.5 (lane L7-e2e-windows, 12 Dec, bare-metal Qubes OS 4.3.2; proof tracker 65c536021) |
 | proof page text | Claude Opus 5.5 (lane L7-e2e-windows, 12 Dec); two edits on 16 Dec by Claude Opus 5.5 (this lane) |
 | defect check of approved code | Claude Opus 5.5 (this lane, PLAN.md: no defect users would hit, so no FACTS-defect.md) |
-| plan and facts | Claude Opus 5.5 (this lane) |
-| plan critique | GPT 6.3 Astra (council round 1, plan) |
-| text | Claude Opus 5.5 (prose_writer.py, claude-opus-5-5, clean context); cuts and reader test GPT 6.3 Astra (council round 2, prose, clean); disclosure sentence Claude Opus 5.5 (this lane) |
-| title | Gemini 4 Carbon (posted 10 Dec, unchanged; prose round 2 made no cut) |
+| plan and facts | Claude Opus 5.5 (this lane; FACTS.md corrected for the hold on 16 Dec 11:05 UTC) |
+| plan critique | GPT 6.3 Astra (council PR-20-body round 1, plan; hold fix: council PR-20-body-r2-plan round 1, plan, 16 Dec 11:0x UTC) |
+| text | Claude Opus 5.5 (prose_writer.py, claude-opus-5-5, clean context, 16 Dec 11:12 UTC); cuts and reader test GPT 6.3 Astra (council PR-20-body-r2 rounds 1 and 2, prose, both clean); disclosure sentence and the two restorations after round 2 Claude Opus 5.5 (this lane) |
+| title | Gemini 4 Carbon (posted 10 Dec, unchanged; prose round PR-20-body-r2 round 1 made no cut) |
 | kind judgement | SEC-KIND-XFAM-QubesOS-qubes-core-agent-windows-20 (14 Dec), unchanged |
 <!-- /models: QubesOS/qubes-core-agent-windows#20 -->

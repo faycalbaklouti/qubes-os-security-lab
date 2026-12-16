@@ -49,3 +49,19 @@ Nothing in qmemman's existing thresholds gives the 5 s interval or the 300 MiB g
 - [repro-round3.txt](repro-round3.txt) and [repro-round3.py](repro-round3.py): the open timeout case above.
 
 Written with AI assistance: the cases were found by AI review rounds and reproduced by the AI in the CI container with mocked Xen, and nothing was checked by hand.
+
+<!-- models: QubesOS/qubes-core-admin#1006 -->
+## Models used for each step of QubesOS/qubes-core-admin#1006
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution record: no lane or session ties the original finding to a model) |
+| verification | Claude Opus 5.5 and Gemini 4 Neon before posting (attribution record: L1-e2e-dom0, EXP-U17-ver), Claude Opus 5.5 (this lane, 16 Dec: CI container runs, mutation arms, the reproduction of the open timeout case with mocked Xen; transcripts out.jsonl and attempt-*/out.jsonl on aws2 show only Claude Opus 5.5) |
+| code | original PR code by Claude Opus 5.5 (attribution record, DEEP-ATTRIB transcript match); the unshipped rework 8bfe8b2b by Claude Opus 5.5 in this lane; nothing is pushed |
+| review | Claude Opus 5.5 before posting (attribution record: JQ8-1006), GPT 6.3 Astra (this lane: plan round 1, patch rounds 1-3, shape rounds 1-2, r2-patch rounds 1-3, all blocking; withdraw reply round 1: cut and reader, clean) |
+| text | withdraw comment by Claude Opus 5.5 (prose_writer.py --kind reply, clean context, model=claude-opus-5-5; Fable unavailable at the writer gate), one factual correction and the disclosure by Claude Opus 5.5 (this lane), cuts by GPT 6.3 Astra; public page of open cases and tracker notes by Claude Opus 5.5 (this lane) |
+| kind judgement | [perf:mid] stays on the title; no security claim (Claude Opus 5.5, this lane) |
+| decision | withdrawal decided by the orchestrator on 16 Dec 10:43Z (ORCHESTRATOR-DECISIONS.md), after r2-patch round 3 blocked on a new case reproduced in this lane |
+<!-- /models: QubesOS/qubes-core-admin#1006 -->
