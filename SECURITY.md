@@ -1,19 +1,75 @@
-# Security and Publication Policy
+# Security and publication policy
 
-> **⚠️ CONFIDENTIALITY & AI-INFERENCE EXPOSURE WARNING:**
-> Because this security audit was executed using commercial and third-party AI model APIs, **all vulnerability information, source analysis, reproduction details, and patches in this repository have likely already been exposed to OpenRouter and its downstream inference providers, DeepSeek, Google, OpenAI, and Anthropic.** There is **absolutely no confidentiality guarantee** for any finding discovered in this audit. For that reason, all verified findings, immediate user workarounds, and minimal defensive patches are published openly here so Qubes OS, Xen, Linux, and QEMU users and maintainers can apply mitigations immediately.
+This audit publishes its verified findings, traces, patches and retractions here. None of it is confidential, and none of it is official. Qubes Security Bulletins always take precedence over this repository, so install the [official Qubes updates](README.md#1a-official-qubes-updates-for-issues-listed-here) first.
 
-This repository preserves reported findings, traces, verified patches, and explicit retractions at **clearly labeled evidence levels**. For active fixes and user mitigations, start with the **[ranked root overview](README.md)**, **[tested self-checks & workarounds](advisories/WORKAROUNDS.md)**, and **[405-file verified patch suite (`patches/verified/`)](patches/verified/README.md)** (backed by `-Werror` builds, sanitizer/`qtest`/container suites, and live Qubes OS 4.3.2 and upstream verification [Traces 26–56](traces/README.md), of which Traces 40 and 48 ran in isolated nested-Xen test machines and Traces 49–50 ran compiled Win64/QEMU-master binaries rather than Qubes VMs); never apply historical withdrawn bundles listed in [`patches/WITHDRAWN.md`](patches/WITHDRAWN.md).
+> **Confidentiality:** This audit ran on commercial and third-party AI model APIs. All vulnerability information, source analysis, reproduction details and patches in this repository have likely already been exposed to OpenRouter and its downstream inference providers, DeepSeek, Google, OpenAI and Anthropic.
 
-## Why Everything Is Published Openly
+## Where to start
 
-- **Zero confidentiality across AI inference providers:** Every discovery, verification pass, and patch generation step ran through external LLM APIs (including OpenRouter and its inference providers, DeepSeek, Google, OpenAI, and Anthropic). Treating any finding as embargoed or secret after it has traversed third-party inference infrastructure would leave users and maintainers at a disadvantage relative to anyone with access to provider logs.
-- **Defensive utility with limits:** The [workaround index](advisories/WORKAROUNDS.md), [reproducers](reproducers/README.md) (including one **isolated NetVM crash trigger** with strict safety conditions), and [verified patch suite](patches/verified/README.md) (superseding historical [fourth-pass](patches/fourth-pass/README.md) / [third-pass](patches/third-pass/README.md) drafts) separate live Qubes OS 4.3.2 tests from source-bound compiler/sanitizer proofs; historical withdrawn patches in [`patches/WITHDRAWN.md`](patches/WITHDRAWN.md) must never be applied (especially fully withdrawn third-pass patches 03 and 05 and fourth-pass patches 10, 16, 17, 22, 24, and 25). Read each page's explicit evidence boundary first.
+| If you want to | Go to |
+|---|---|
+| See the most important findings | [Ranked overview](README.md) |
+| Check your system and apply a workaround | [Tested self-checks and workarounds](advisories/WORKAROUNDS.md) |
+| Apply a verified patch | [Verified patch suite](patches/verified/README.md): the 405 patch files of 10 December, and later bundles beside them |
+| Read the recorded test output | [Traces](traces/README.md) |
+| Reproduce a finding | [Reproducers](reproducers/README.md). One of them crashes an isolated net qube on purpose, so read its safety conditions first. |
+| See what was sent upstream | [Submissions](docs/submissions.md) |
 
-## Scope & Hygiene
+## Why everything is published
 
-- The [maintainer-triage matrix](verification/maintainer-triage/README.md) separates actually observed live effects from model/static analysis, and source-bound before/after tests from application-only patches. A successful dry-run, a sanitizer model, or a parameter self-check is **not** proof of a deployed fix. Earlier withdrawn patches remain listed in [`patches/WITHDRAWN.md`](patches/WITHDRAWN.md).
-- All 35 tracked upstream issues (`QubesOS/qubes-issues` [`#9717`](https://github.com/QubesOS/qubes-issues/issues/9717), [`#11308`](https://github.com/QubesOS/qubes-issues/issues/11308), `#11315`–`#11331`, [`#11348`](https://github.com/QubesOS/qubes-issues/issues/11348), [`#11350`](https://github.com/QubesOS/qubes-issues/issues/11350), [`#11351`](https://github.com/QubesOS/qubes-issues/issues/11351), [`#11354`](https://github.com/QubesOS/qubes-issues/issues/11354)–[`#11366`](https://github.com/QubesOS/qubes-issues/issues/11366)) and all 36 PGP-signed `QubesOS/*` security/bugfix pull requests (including merged `qubes-core-qubesdb#86` in `v4.3.4`, merged [`qubes-linux-kernel#1426`](https://github.com/QubesOS/qubes-linux-kernel/pull/1426) + `XSA-546` in `6.18.66-2`, merged [`qubes-fwupd#12`](https://github.com/QubesOS/qubes-fwupd/pull/12), [`qubes-app-linux-split-gpg2#43`](https://github.com/QubesOS/qubes-app-linux-split-gpg2/pull/43), [`qubes-core-admin#1011`](https://github.com/QubesOS/qubes-core-admin/pull/1011), [`qubes-core-admin-addon-whonix#32`](https://github.com/QubesOS/qubes-core-admin-addon-whonix/pull/32), [`qubes-desktop-linux-manager#365`](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/365), and the CI-verified Qubes Windows Tools PRs) are inventoried in the [upstream issue & PR tracker](verification/maintainer-triage/README.md) ([10 Dec JSON snapshot](verification/maintainer-triage/github-issues-2026-12-10.json)), including closed/retracted `#11323`. **Do not send new security-team mail unless an actual issue is demonstrated end to end, or exact verification steps let maintainers independently establish precisely the claimed impact.**
-- Claims that do not survive hostile verification are transparently documented as refuted, downgraded, or scope-bounded in [`verification/adversarial-review/09-fourth-pass-memory-corruption-ledger.md`](verification/adversarial-review/09-fourth-pass-memory-corruption-ledger.md), [`08-third-pass-deep-hunt-ledger.md`](verification/adversarial-review/08-third-pass-deep-hunt-ledger.md), [`07-second-pass-hostile-review.md`](verification/adversarial-review/07-second-pass-hostile-review.md), the 3–4 December 2026 cross-family patch & saturation ledgers under [`verification/verified-patches/`](verification/verified-patches/saturation/README.md), the 5–9 December 2026 [post-saturation ledger](verification/verified-patches/post-saturation/README.md), and the 9–10 December 2026 [204-repo & 34-community-repo expansion ledger](verification/verified-patches/expansion/README.md), which also list every review and lane run that a provider output filter stopped.
-- Credentials, API keys, SSH private keys, and private host access material are never stored or committed in this repository.
-- Official Qubes Security Bulletins always take precedence over this repository. [QSB-128](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-128-2026.txt) (`#11316` window-border bypass, crediting `faycalbaklouti`) and [QSB-127](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-127-2026.txt) (global clipboard injection, crediting `hippalecryon` then `faycalbaklouti`) are fixed in `qubes-gui-daemon` `4.3.20`; XSA-543 / [QSB-126](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-126-2026.txt) (4 December 2026; fixed in Xen `4.19.6-7`) covers the same Xen grant-unmap check as this repository's `11327-01` (this repository never demonstrated `11327-01` and makes no claim about who reported it).
+An embargo would only leave users and maintainers behind anyone who can read the logs of the AI providers this audit used.
+
+## Evidence levels
+
+The [maintainer-triage matrix](verification/maintainer-triage/README.md) separates effects that were observed live from model and static analysis, and source-bound before-and-after tests from patches that were only applied. A deployed fix is **not** proven by a successful dry run, a sanitizer model or a parameter self-check.
+
+The verified patch suite is backed by `-Werror` builds, by sanitizer, `qtest` and container suites, and by live Qubes OS 4.3.2 and upstream verification in [Traces 26 to 66](traces/README.md). Traces 57 to 66 ran on bare metal. Traces 40, 48 and 53 ran in isolated nested-Xen test machines, and 46 and 47 are harness runs on the build host. Traces 49 and 50 ran compiled Win64 and QEMU `master` binaries outside Qubes.
+
+## Withdrawn patches
+
+Never apply a patch that [`patches/WITHDRAWN.md`](patches/WITHDRAWN.md) marks as withdrawn. All 18 historical third-pass and fourth-pass bundles there are withdrawn in full, and so are the two second-pass patches that it lists as still withdrawn.
+
+The verified patch suite replaces the historical [third-pass](patches/third-pass/README.md) and [fourth-pass](patches/fourth-pass/README.md) drafts.
+
+## Refuted and downgraded claims
+
+A claim that does not survive hostile verification stays on record as refuted, downgraded or limited in scope. Retracted advisories are kept in [`advisories/retracted/`](advisories/retracted/README.md). These ledgers hold the records, and they also list every review and audit run that a provider output filter stopped.
+
+| Ledger | Pass or period |
+|---|---|
+| [Second-pass hostile review](verification/adversarial-review/07-second-pass-hostile-review.md) | Second pass |
+| [Third-pass deep-hunt ledger](verification/adversarial-review/08-third-pass-deep-hunt-ledger.md) | Third pass |
+| [Fourth-pass memory-corruption ledger](verification/adversarial-review/09-fourth-pass-memory-corruption-ledger.md) | Fourth pass |
+| [Patch and saturation ledgers](verification/verified-patches/saturation/README.md) | Cross-family reviews, 3 and 4 December 2026 |
+| [Post-saturation ledger](verification/verified-patches/post-saturation/README.md) | 5 to 9 December 2026 |
+| [Expansion ledger](verification/verified-patches/expansion/README.md) | The 204 repositories and 34 community repositories, 9 and 10 December 2026 |
+
+## Reports sent upstream
+
+The [submissions page](docs/submissions.md) lists every issue and pull request this audit opened, with its current state.
+
+The [issue and PR tracker for maintainers](verification/maintainer-triage/README.md) holds the inventory of 11 December 2026 ([JSON snapshot of 10 December](verification/maintainer-triage/github-issues-2026-12-10.json)), with a newer count of 14 December at its top.
+
+## Contacting the Qubes security team
+
+This audit contacts the Qubes security team only when an issue is demonstrated end to end, or when exact verification steps let the maintainers establish the claimed impact on their own.
+
+## Official Qubes bulletins
+
+Five Qubes Security Bulletins cover issues that this repository also describes.
+
+| Bulletin | What it covers, and the fixed version |
+|---|---|
+| [QSB-126](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-126-2026.txt)<br> 4 December 2026 | XSA-543, the same Xen grant-unmap check as the `11327-01` patch of this repository. The audit never demonstrated `11327-01` and makes no claim about who reported it. Fixed in Xen `4.19.6-7`. |
+| [QSB-127](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-127-2026.txt)<br> 5 December 2026 | Global clipboard injection. It credits `hippalecryon`, then `faycalbaklouti`. Fixed in `qubes-gui-daemon` `4.3.20`. |
+| [QSB-128](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-128-2026.txt)<br> 5 December 2026 | The `#11316` window-border bypass. It credits `faycalbaklouti`. Fixed in `qubes-gui-daemon` `4.3.20`. |
+| [QSB-129](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-129-2026.txt)<br> 11 December 2026 | XSA-544 and XSA-546, the Linux backend bugs of `#11315` and `#11328`. This audit claims no credit for either. Fixed in the dom0 kernels `7.3.7-2`, `6.18.66-2` and `6.12.120-2`. |
+| [QSB-130](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-130-2026.txt)<br> 15 December 2026 | XSA-537 and XSA-538, found by the Xen Project and described in [80-HIGH-UPSTREAM](advisories/02-outside-threat-model-worth-fixing/80-HIGH-UPSTREAM-xen-xsa-537-iommu-flush-pci-qubes.md) and [81-HIGH-UPSTREAM](advisories/02-outside-threat-model-worth-fixing/81-HIGH-UPSTREAM-xen-xsa-538-amd-npt-gfn-truncation.md). Fixed in Xen `4.19.6-8`. |
+
+## Credentials
+
+This repository never holds credentials, API keys, SSH private keys or private host access material in readable form. One encrypted archive, `ops/secrets/resume-secrets.tar.gpg`, holds such material so that the work can continue on a new workstation. It is encrypted with GnuPG (AES-256), and its passphrase is not in this repository, as [its documentation](ops/secrets/README.md) explains.
+
+Models used: text of this page by Claude Fable 5.2 and Claude Fable 5.1, with edits by Claude Opus 5.5 and cuts by Gemini 4 Neon. Review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5.
+
+Written with AI assistance.
