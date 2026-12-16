@@ -117,3 +117,19 @@ AI models did every step, and nothing was checked by hand.
 Models used: finding by Claude Fable 5.2, first verification by Gemini 4 Carbon on 12 December, patch and commit message by Claude Fable 5.2, review of the plan and the patch by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5, the three installs, the container test and the build job by Claude Fable 5.2, the first boot by Claude Fable 5.2, Claude Opus 5.5 and Claude Fable 5.1, review of the final tree on 16 December by GPT 6.3 Astra, text of the PR description by Claude Opus 5.5 with a cut-only review by GPT 6.3 Astra, text of this page by Claude Fable 5.2 and Claude Opus 5.5, and one read-only turn each by Gemini 4 Neon and GPT 6.3 Astra on 14 December, which changed nothing.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-anaconda#42 -->
+## Models used for each step of QubesOS/qubes-anaconda#42
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Fable 5.2 (12 Dec) |
+| first verification | Gemini 4 Carbon (12 Dec) |
+| code | Claude Fable 5.2 (14 Dec, lane RESUBMIT-CODE-anaconda): the commit and its message, reused unchanged |
+| tests | Claude Fable 5.2 (14 Dec: three installs of the R4.3.2 ISO in KVM, the container test of the key import, CI's build job); first boot by Claude Fable 5.2, Claude Opus 5.5 and Claude Fable 5.1 (14 and 15 Dec) |
+| text | Claude Opus 5.5 (prose_writer.py, clean context, 16 Dec); disclosure sentence, fact sheet, decision, push notes and proof README update by Claude Opus 5.5 (this lane, 16 Dec, transcripts all claude-opus-5-5) |
+| review | GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5: plan, patch and shape rounds 1 to 6 (14 Dec), GPT 6.3 Astra: shape round on the final tree (16 Dec), GPT 6.3 Astra: cut-only prose rounds 1 and 2 with reader test (16 Dec) |
+| fallback turns | Gemini 4 Neon and GPT 6.3 Astra each ran one read-only turn on 14 Dec in lane RESUBMIT-CODE-anaconda; neither wrote anything |
+<!-- /models: QubesOS/qubes-anaconda#42 -->
