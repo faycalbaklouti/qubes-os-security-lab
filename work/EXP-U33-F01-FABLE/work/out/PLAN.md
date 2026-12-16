@@ -70,3 +70,12 @@ Master df4cd2c55715 was read, not built or run (the same four code places). The 
 - Decision 6: two pages. The second one says that its middle arm ran an earlier prototype which is not published.
 - Decision 7: as planned; the texts say that the request carried seven further pages, of which 20,495 bytes were non-zero.
 - Added after the critics asked: an online resize and a Driver Verifier run with the reference build, so that the mail states results instead of leaving them untested.
+
+## Update, 2026-12-16 (Claude Opus 5.5)
+
+Newer evidence of the maintainers' preference: on 16 Dec, Tu Dinh answered our xenvif mail of 14 Dec on win-pv-devel (2026-12 msg00082). They "cannot accept patches without S-o-b, nor to adopt them in any way", and they "welcome bug reports without a patch, ideally with a short description and a reproducer".
+
+- Decision 1 stands: a plain bug report with no diff in the mail.
+- Decision 4 changes: the mail no longer mentions the diff and has no sentence on the missing Signed-off-by. `reference-change.diff` stays in the proof folder only as the definition of the test build, and the proof README says it isn't a patch submission.
+- Decision 3: the mail now ends with what was tested and what wasn't, the proof link and the disclosure. Its subject since round 3 is "xenvbd: raising sector-size on a live disk can leak guest pages to the backend".
+- Decision 5: the issue ends with the one-sentence disclosure (qubes-description-quality D2.1), and the proof page lists the model for each step.

@@ -39,7 +39,7 @@ Xen 4.19.6 with `qubes-core-dom0-4.3.53`. Two throwaway AppVMs from the Fedora 4
 | dom0 package | A. attach, detach | B. detach after qubesd restart | C. failed attach | D. failed detach, then detach |
 |---|---|---|---|---|
 | stock 4.3.6 | works | works | not listed | still listed; detach works |
-| cache commit only (76f979f) | detach refused, stick stays | detach refused | listed as attached | detach refused both times |
+| first commit only (76f979f) | detach refused, stick stays | detach refused | listed as attached | detach refused both times |
 | branch head (59d32b4) | works | works | not listed | still listed; detach works |
 
 Logs: [e2e/v3-stock.txt](e2e/v3-stock.txt), [e2e/v3-cacheonly.txt](e2e/v3-cacheonly.txt), [e2e/v3-head2.txt](e2e/v3-head2.txt). An earlier head, fd734a3, rolled back a failed detach through a second cache lookup and gave the same results ([e2e/v3-head.txt](e2e/v3-head.txt)). Afterwards the stock 4.3.6 package was back in place with `rpm -V` clean, and both qubes were removed after each run ([e2e/restore.txt](e2e/restore.txt), [e2e/restore2.txt](e2e/restore2.txt)). Its signature was checked before the swap ([e2e/stock-sig.txt](e2e/stock-sig.txt)).
@@ -48,7 +48,9 @@ Not covered: only one backend and one device were used, and no GUI widget was cl
 
 ## Files
 
-- [branch-patches/](branch-patches/): the four commits of the branch (fbe494a unchanged, the backend fix, the undo-on-failure fix, the tests). Branch head 59d32b4, tree 3007858.
+- [branch-patches/](branch-patches/): the four commits of the branch (a revert of 9d4e53d that brings fbe494a back unchanged, the backend fix, the undo-on-failure fix, the tests). Branch tree 3007858.
+
+The runs and logs on this page name the commits as they were before the branch was rebuilt: 76f979f, d6a5723, 55f67c5 and 59d32b4. The rebuilt commits have the same four trees (e8a8f17, 226df63, fa74a88, 3007858), so every result above applies to them unchanged.
 - [parse_cmp.py](parse_cmp.py), [test_delete_scratch.py](test_delete_scratch.py): the scratch checks behind the two logs above.
 
 Written with AI assistance: Claude Opus 5.5 did every step on this page, and nothing was checked by hand.

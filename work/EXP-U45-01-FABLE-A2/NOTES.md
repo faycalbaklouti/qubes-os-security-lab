@@ -23,3 +23,9 @@ Model: anthropic/claude-opus-5-5 (writer gate: Fable 5.2 unavailable at start, s
 - Council: round 1 (plan) answered; round 2 (prose) blocked with 14 points, never answered (attempt 2 was killed at 23:56 UTC while reading them). MAX_ROUND is 3, so round 3 is the last and must be clean.
 - WORKING: EXP-U45-01-FABLE - texts and proof (2026-12-16T19:14:15Z)
 
+
+## Attempt 4 continued on anthropic/claude-opus-5-5 (refusal fallback: claude-fable-5-1 declined at about 2026-12-16T19:22Z while the proof folder was being built) 2026-12-16T19:28:08Z
+- skills loaded: qubes-submission-council, qubes-description-quality (full), qubes-code-quality (C4, C5, C8), clear-human-communication (sections 2 and 7) 2026-12-16T19:28:08Z
+- guide read: qubes-ansible (references/repos/qubes-ansible.md) 2026-12-16T19:28:08Z
+- State found: branch fix/unique-mgmt-dispvm split by the Fable 5.1 turn into fix 22ddad8a (tree 4fe7da51) and tests b95c8ffa (tree 556e3130, the shape-reviewed tree); bundle and two patches in work/out on aws2; proof folder half built.
+- WORKING: EXP-U45-01-FABLE-A2 - proof folder, texts, council round 3 (2026-12-16T19:28:08Z)

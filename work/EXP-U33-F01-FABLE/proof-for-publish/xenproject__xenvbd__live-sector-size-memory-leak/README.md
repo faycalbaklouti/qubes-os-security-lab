@@ -39,13 +39,13 @@ REGION W1PAGE-unshifted(lba512=2048) off=0x100000 len=4096 nonzero=4096 trigger_
 REGION W1PAGE-shifted-x8(lba512=2048) off=0x800000 len=32768 nonzero=0 trigger_bytes=0 other_nonzero=0 victim_secret_hits=0
 ```
 
-The scan checks, for each write of the test, the range where the write belongs and the range at 8 times its offset. `trigger_bytes` are the bytes the test program wrote. `other_nonzero` counts every other non-zero byte in the range, so it is a lower bound for the memory that leaked. `victim_secret_hits` counts 64-byte lines of a marked 256 MiB buffer that a second Windows process keeps writing to C:. The test starts that process only so that I can recognize a leaked page. What the extra pages held varied between runs.
+The scan checks, for each write of the test, the range where the write belongs and the range at 8 times its offset. `trigger_bytes` counts the bytes of the test's own marked data. That can be more than one request wrote: in run 2, a 512-byte write left 4096 such bytes in the range at 8 times its offset (lines 82 and 129 of [02](logs/02-shipped-driver.log)). `other_nonzero` counts every other non-zero byte in the range, so it is a lower bound for the memory that leaked. `victim_secret_hits` counts 64-byte lines of a marked 256 MiB buffer that a second Windows process keeps writing to C:. The test starts that process only so that I can recognize a leaked page. What the extra pages held varied between runs.
 
 With the shipped driver Windows reported the 4 KiB write as successful. A 512-byte write from the end of a page leaked as well (3,584 other bytes in run 2). Reads returned data of the storage qube from 8 times the requested offset, and a 16 KiB write failed with Windows error 1117. The second process checked its buffer after every pass and found it unchanged in every run.
 
 ## Why it happens
 
-While the disk is active, the backend watch thread `FrontendBackend()` calls `FrontendReadDiskInfo()` on watch events. That function reads `sector-size` again and recomputes the sector shift. xenvbd doesn't notify StorPort of the change, so Windows learns the new size only when it next reads the disk capacity. Until then it goes on sending requests in 512-byte blocks. `TargetReadWrite()` checks a request against the size of the disk but not against its data buffer. `BlkifRingPrepareReadWrite()` then turns the 8 blocks of a 4 KiB write into 8 << 3 = 64 blkif sectors, while the scatter-gather list describes one page. `AdapterGetNextSGEntry()` checks its index only with `ASSERT3U`, so a release build walks past the last entry and takes page numbers from the memory behind the list. For a write, the driver grants those pages to the backend or copies them into a bounce page for it. For a read, the code grants them writable or copies the backend's data into them afterwards. No run showed that happening.
+While the disk is active, the backend watch thread `FrontendBackend()` calls `FrontendReadDiskInfo()` on watch events. That function reads `sector-size` again and recomputes the sector shift. xenvbd doesn't notify StorPort of the change. The next capacity request returns the new size, but Windows still sized the 4 KiB write in 512-byte blocks, as its position and size in the image show. `TargetReadWrite()` checks a request against the size of the disk but not against its data buffer. `BlkifRingPrepareReadWrite()` then turns the 8 blocks of a 4 KiB write into 8 << 3 = 64 blkif sectors, while the scatter-gather list describes one page. `AdapterGetNextSGEntry()` checks its index only with `ASSERT3U`, so a release build walks past the last entry and takes page numbers from the memory behind the list. For a write, the driver grants those pages to the backend or copies them into a bounce page for it. For a read, the code grants them writable or copies the backend's data into them afterwards. No run showed that happening.
 
 The code is at these lines of upstream master `df4cd2c55715`, and the build in Qubes Windows Tools 4.3.0-1 has the same code:
 
@@ -71,7 +71,7 @@ Two more builds leave parts out, to show what each part is for:
 
 | Build | Parts | Result after the sector size change | Log |
 |---|---|---|---|
-| 9.1.0.301 | 1, 2, 3 | The driver ignores the new value. Every write and read completes at the right offset. | [04](logs/04-reference-build.log) |
+| 9.1.0.301 | 1, 2, 3 | The driver ignores the new value. Every write and read completes at once, at the right offset. | [04](logs/04-reference-build.log) |
 | 9.1.0.302 | 2, 3 | Every write and read after the change fails at once with Windows error 1. | [07](logs/07-length-check-and-sg-bound.log) |
 | 9.1.0.303 | 3 | The first three writes retry for about 25 seconds each and then fail with error 1117, because a failed prepare is reported as busy. After that the 16 KiB write lands at the right offset and a 512-byte read fails with error 87, which fits Windows having switched to 4096-byte blocks. | [08](logs/08-sg-bound-only.log) |
 
@@ -141,5 +141,5 @@ Two earlier test runs found the same behaviour.
 - `reference-change.diff`: the change built as 9.1.0.301.
 - `earlier-run/`: three logs of the earlier run on the same machine, with the same replacement.
 
-Models used: finding by Gemini 4 Carbon and Gemini 4 Neon, verification by Claude Opus 5.5 and Gemini 4 Neon, test programs by Claude Opus 5.5, reference change and test runs by Claude Fable 5.2, test setup by Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
+Models used: finding by Gemini 4 Carbon and Gemini 4 Neon, verification by Claude Opus 5.5 and Gemini 4 Neon, test programs by Claude Opus 5.5, reference change and test runs by Claude Fable 5.2, test setup by Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5.
 Written with AI assistance.

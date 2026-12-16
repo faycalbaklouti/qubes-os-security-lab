@@ -28,3 +28,22 @@ There is no critique to answer: one routing line and one empty answer. Not run a
 ## A point from issue round 5 that also concerns the mail
 
 In issue round 5, GPT 6.3 Astra showed that `trigger_bytes` isn't the number of bytes that a request wrote. In 02, a 512-byte write (line 82) shows `trigger_bytes=4096` at 8 times its offset (line 129). The scanner counts the bytes of the test's own marked 64-byte lines (`poc/backend_scan.py`, line 8). When the driver reads past a request's data, more of the test's buffer can land than the request asked for. The mail's legend ("trigger_bytes counts the bytes that the test writes") explains the two lines that the mail quotes, where the value is the 4 KiB written in step 4, and 0 at 1 MiB. The leak count `other_nonzero` is the non-zero count minus `trigger_bytes` (`poc/backend_scan.py`, lines 19-20), so the reading of the decisive number doesn't change. I left the mail unchanged, for the reason above, and the proof page now gives the exact meaning.
+
+## Revision for round 9, 2026-12-16 (Claude Opus 5.5)
+
+This section replaces the decision above to queue `mail-r8.txt` unchanged, for two reasons.
+
+A newer message from the maintainers changes the mail. On 16 Dec at 13:28 UTC, after round 8, Tu Dinh answered our xenvif mail of 14 Dec on win-pv-devel (2026-12 msg00082): they "cannot accept patches without S-o-b, nor to adopt them in any way", and they "welcome bug reports without a patch, ideally with a short description and a reproducer". Also, round 8's SUMMARY.md says `RESULT: incomplete`, and judges post only when the last round says `clean`.
+
+So the text for the next round is `mail-r9.txt` (sha256 `2d6639c3ed5549d1f055f475b3063d2dcc9f163ec2f993f946263e6af33a2399`), with four changes against `mail-r8.txt`:
+
+1. The sentence that pointed to `reference-change.diff` and the sentence on the missing Signed-off-by are gone. The maintainers can't adopt a patch in any form, and the mail is now the kind of report they asked for. The diff stays in the proof folder, whose README says it documents the test build and isn't a patch submission.
+2. GPT 6.3 Astra's W4/T7 point is applied: "I know the read side only from the code." is now "I didn't observe writes to unrelated guest memory." The read test is an observation, so the old sentence said less than the mail shows.
+3. `trigger_bytes` is defined as in the issue: "the bytes of the test's own marked data". The proof page gives the 512-byte example (lines 82 and 129 of 02).
+4. The Linux blkfront comparison and its footnote are cut, as GPT 6.3 Astra suggested "if space is needed". Commit ff333379afaa in xenvbd is the stronger precedent and stays.
+
+The mail has 1,128 words now, against 1,170 before. `style-check --kind mail --repo xen-project/win-pv-drivers mail-r9.txt` on 2026-12-16: 0 failures, 1 warning (S6 on the one-line `Models used:` disclosure, kept on one line as in rounds 7 and 8).
+
+Two proof-page changes that this file and RESPONSES-issue-round-5.md announced on 15 Dec weren't made then, because the run stopped first. They are on the page now: the build table says that every write and read with 9.1.0.301 completes at once (in 04, each one finishes within about 2 ms), and the legend gives the exact meaning of `trigger_bytes` with the 512-byte example.
+
+council.py refuses rounds above 3 unless the orchestrator has written `GRANT-ROUND-9` in `/srv/lanes/council/EXP-U33-F01/`, so round 9 waits for that grant.

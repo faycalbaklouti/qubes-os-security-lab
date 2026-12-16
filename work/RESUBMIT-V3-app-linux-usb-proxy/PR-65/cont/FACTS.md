@@ -39,7 +39,8 @@ reuse the map it updated, and it does).
 - Where: bare-metal Qubes OS 4.3.2 (Xen 4.19.6, qubes-core-dom0-4.3.53, KSM off). Two throwaway AppVMs from the
   Fedora 44 template with the 4.3.6 VM package; the backend has a USB mass-storage gadget made with dummy_hcd and
   configfs. dom0 packages built from the repository's spec for: stock 4.3.6, the cache commit alone (76f979f), and this
-  branch's head (59d32b4). Four cases each: A attach then detach, B detach after a qubesd restart, C failed attach,
+  branch's head (59d32b4); the branch was later rebuilt with a revert of 9d4e53d as its first commit, and its
+  four commits have the same trees as 76f979f, d6a5723, 55f67c5 and 59d32b4. Four cases each: A attach then detach, B detach after a qubesd restart, C failed attach,
   D failed detach then detach.
 - Before (cache commit alone): detach is refused in A, B and D; in C the device is listed as attached after the failed
   attach.

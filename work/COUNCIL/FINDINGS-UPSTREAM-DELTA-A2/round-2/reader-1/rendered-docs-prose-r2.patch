@@ -1,0 +1,415 @@
+diff --git a/docs/audits/upstream-delta-2026-12-14.md b/docs/audits/upstream-delta-2026-12-14.md
+new file mode 100644
+index 000000000..71cb96bfd
+--- /dev/null
++++ b/docs/audits/upstream-delta-2026-12-14.md
+@@ -0,0 +1,131 @@
++# Audit notes: upstream changes of 12 to 14 December 2026 in four Qubes OS repositories
++
++Sixteen commits reached four default branches between 12 December 07:00 UTC and 14 December 05:48 UTC. None gives a qube a new way to read or change another qube or dom0. A second pass confirmed two reliability bugs live, with packages built from the new commits on a Qubes OS 4.3.2 test system. Neither crosses a qube boundary, so neither is a security issue under the Qubes threat model. The maintainers partly fixed the guest-reboot bug that day, before our review. The vchan death watch bug remains upstream. Nothing was posted for either.
++
++## Results
++
++| Finding | Verdict | Kind | Where it went |
++|---|---|---|---|
++| [A rebooting qube is left as a dead Xen domain and can't start again][p810] | confirmed live in three arms | `bug:mid` | tracker only. Upstream fixed the method name ([54618967][fix1]) and the integration test ([fb2b66d8][fix2]), and the other two slips are still on `main` |
++| [A qube can leave a dom0 vchan call stuck after it is destroyed][p48] | confirmed live in three arms | `bug:low` | tracker only, and `main` is unchanged at `866285a` |
++| The other commits | read line by line, no security relevance ([every commit](#every-commit-and-its-verdict)) | none | nothing |
++
++## What was audited
++
++| Repository | Default branch before | After | Commits |
++|---|---|---|---|
++| qubes-core-admin | `d6f47cb426` | `e4f81ba169` | 11 (PRs #810, #919 and #1028, with two merge commits) |
++| qubes-core-vchan-xen | `6a629c8bd9` | `866285adb8` | 2 (PR #48) |
++| qubes-desktop-linux-manager | `c3585049d5` | `364dc8a94d` | 2 (PR #367 and its merge) |
++| qubes-mirage-firewall | `1c582c82f6` | `80bdb88499` | 1 (our mirage/qubes-mirage-firewall#241, squash-merged) |
++
++GitHub's push records for all 204 default branches match the clone reflogs since the 12 December 07:07 UTC fetch. `git log --since` alone finds only 13 of the 16. Two vchan commits dated 28 November were pushed on 13 December. The manager commit dated 11 December was merged on 12 December. A `git ls-remote` of all 204 default branches matched the clones when the list was made, and again at 05:48 UTC on 14 December. The raw lists are in [the checks folder][checks].
++
++See [Other branches](#other-branches) for the 62 qubes-core-admin `release4.3` commits (versions 4.3.54 and 4.3.55).
++
++## How
++
++| Pass | Method | Evidence |
++|---|---|---|
++| first | Every commit read line by line against the Qubes threat model. The unit tests of qubes-core-admin run on the old and the new tip, in a container built from the project's CI image. Each of our open PRs merged into the new tip, and the test files of 16 of them run on the head and on the merge | source and container runs, in [the checks folder][checks] |
++| verification | Both leads reproduced live on a throwaway Qubes OS 4.3.2 system, with packages built from the new tips, in three arms: the tip, the tip with a test patch, and the tip again. A regression list on the patched arm, a spot-check of the commits outside the two leads, and the merge conflicts checked again | the two proof pages below |
++
++Where the passes disagree, the verification pass wins.
++
++## Findings
++
++### Guest reboot on qubes-core-admin main
++
++[QubesOS/qubes-core-admin#810][pr810] lets qubesd start a qube again after the qube asks for a reboot, counted against a new `allowed_reboots` property. It also changes the libvirt template so that a rebooting domain is kept for qubesd to destroy, instead of being destroyed by libxl. As merged, the stop handler called a nonexistent method. With a libvirt that reports the reboot reason, every guest reboot raised `AttributeError` before the domain was destroyed. The domain stayed in `xl list` and `qvm-ls` showed the qube as Halted. `qvm-kill` exited 0 without doing anything, `qvm-start` failed because the volatile volume was still in use, and a disposable was not removed. This affects every qube, regardless of `allowed_reboots`.
++
++Three smaller bugs affect the same path. qmemman can never reserve memory for a rebooting qube. It compares a string domid with an integer, then indexes a list with a key, and a log line formats the string with `%d`. The `default_allowed_reboots` reset event names `netvm`. The integration test waited for the wrong event name.
++
++The live runs confirmed this on `e4f81ba1` with the upstream reboot-reason patch applied to the libvirt of Qubes OS 4.3. A six-line test patch restored the behaviour the PR describes. With `allowed_reboots` 0 a reboot destroys the domain, and with 1 the qube restarts once and halts on the second reboot. A disposable is removed, and the memory reservation works. The unit tests miss this branch: the libvirt stub lacks a reboot reason and no test supplies one. Qubes OS 4.3 is not affected. Proof: [QubesOS__qubes-core-admin__810-reboot-followup][p810].
++
++marmarek reported the `AttributeError` from his own test on #810 at 11:38 UTC on 14 December and pushed the method-name fix to `main` ([54618967][fix1]). ben-grande fixed the integration test the same evening ([fb2b66d8][fix2]). Both the qmemman and reset-event bugs remained on `main` at `fb2b66d8` on 16 December. We held our #810 note because marmarek reported it first. Neither remaining bug is user-visible on its own. Without a reservation, the restart requests memory as usual.
++
++### vchan death watch on qubes-core-vchan-xen main
++
++[QubesOS/qubes-core-vchan-xen#48][pr48] makes the blocking vchan calls of dom0 return when the other domain dies. They wait on a xenstore watch together with the event channel, and call libxenvchan only when the call can complete at once. The wrapper checks the ring indices, then libxenvchan checks them again from the shared page, and the qube owns half of them. A qube that changes its index between the two checks sends libxenvchan into its own wait on the event channel, which the watch doesn't end. Destroying the qube then leaves the process there, with a `(null)` domain in `xl list`.
++
++The live runs showed this on the stock qrexec-daemon of 4.3.2. It was parked within 0.6 s and was still parked 10 s after `qvm-kill`. The `(null)` domain stayed until the process was killed by hand. In a test program all four blocking calls entered that wait, and three of them were still blocked 10 s after `qvm-kill` in at least one arm. A test build that waits only in the wrapper exited cleanly in every case. The regression checks on that build passed: `qvm-run`, a 50 MiB transfer both ways, pause and unpause during a call, the client timeout against a paused agent, and `qvm-shutdown`. Proof: [QubesOS__qubes-core-vchan-xen__48-blocking-toctou][p48].
++
++It takes a qube that misbehaves on purpose against its own dom0 helper. It is not a regression either, because before #48 any blocking call could be left this way. marmarek also reported two problems in his review of #48 that he couldn't reproduce later, and both were tried on Xen 4.19. Shutting down another qube didn't make the daemon spin, and pause and unpause left it healthy.
++
++## Hardening notes from the first pass
++
++Code review only, without live tests.
++
++| Note | Where |
++|---|---|
++| The libvirt template now keeps every rebooting domain, so teardown after a guest reboot depends on qubesd reaching its own destroy call. Keeping that only for qubes with `allowed_reboots` set would leave the teardown by libxl in place for everyone else | `templates/libvirt/xen.xml:114` |
++| Besides the slip that was fixed, the stop handler can still end before it fires `domain-stopped` and `domain-shutdown`: when qmemman is unreachable, when the domain is already gone, and when `start()` handled the stop first. The cached xid is reset only after those points | `qubes/vm/qubesvm.py:1941-1981` at `e4f81ba1` |
++| A qube with `allowed_reboots` set can answer `qvm-shutdown` with a reboot and come back, but `qvm-kill` still ends it. This is by design and worth a sentence in the documentation of the property | `qubesvm.py:1951-1975` |
++| The rebase left two identical prohibited-property checks in the Admin API extension | `qubes/ext/admin.py:67-79,95-107` |
++| Each dom0 vchan now holds a second xenstore connection, a watch and an epoll descriptor, and libxenstore runs a reader thread for the watch. On Xen before 4.22 every domain release wakes every dom0 vchan once. The verification pass measured two threads and four extra descriptors on one qrexec-daemon | `vchan/io.c:112-133` |
++
++## Every commit and its verdict
++
++| Repository | Commit | What it does | Verdict |
++|---|---|---|---|
++| qubes-core-admin | `d51ff4a3` (#810) | one log line when a qube has started | no behaviour change |
++| qubes-core-admin | `a51e30c2` (#810) | renames a template-default helper so the disposable code can use it. The "name protection" in the subject is the leading underscore of a Python name | nothing about qube names changes, and none of our open PRs used the old name |
++| qubes-core-admin | `56b3b941`, `465ea49c`, `7b50ef36` (#810) | the reboot feature, the reboot reason from libvirt, the template change and the qmemman commands | the finding above. The qmemman socket is dom0-only, so the new commands take no guest input |
++| qubes-core-admin | `4db39d6c` (#810) | thousands separators in qmemman log lines | cosmetic, though one of the slips above sits in this commit |
++| qubes-core-admin | `12745f48`, `085fd868`, `0f4b0adb` (#919) | a postponed template change of a disposable template now reaches halted disposables at once and running ones at their shutdown, with tests | only admin actions and power states feed it, and `release4.3` has no postponed template change |
++| qubes-core-admin | `0958ccbc`, `e4f81ba1` (#1028) | moves the reboot-reason check inside the `try` | with a libvirt module that lacks the constant, every stop still skips both events. Upstream discussed and accepted this for the upgrade window |
++| qubes-core-vchan-xen | `4a64dca0` (#48) | the death watch | the finding above |
++| qubes-core-vchan-xen | `866285ad` (#48) | per-domain watch when built against Xen 4.22 or newer | build-time selection only |
++| qubes-desktop-linux-manager | `d667b3d2`, `364dc8a9` (#367) | the disk-space widget clears its cached qube list on each refresh | runs in dom0 or the GUI qube and reads the Admin API only |
++| qubes-mirage-firewall | `80bdb884` (mirage/qubes-mirage-firewall#241) | NAT and DNS source ports come from the seeded random generator | no new path |
++
++We ran the qubes-core-admin unit tests on both tips in a container built from the project's CI image. The same 38 tests fail on both, 34 because the container has no `testclass` device class and 4 because they need a loop device. The new tip passes 548 tests, against 540 on the old one ([details][checks]).
++
++## Our open pull requests
++
++We merged all 25 of our open PRs into the new tips of their base branches with `git merge-tree`. For 16 qubes-core-admin PRs, the affected tests failed identically on the PR head and the merge. Two PRs conflicted ([details][checks]).
++
++| PR | What the delta did | Since then |
++|---|---|---|
++| [QubesOS/qubes-core-admin#1006][pr1006] | one conflicting hunk in `qubes/qmemman/systemstate.py`, in code that the PR reworks | withdrawn on 16 December for unrelated reasons ([why][w1006]) |
++| [QubesOS/qubes-core-vchan-xen#49][pr49] | conflicts in `vchan/io.c` and `vchan/libvchan_private.h` | revised on 16 December on top of the new tip ([proof][p49]) |
++
++## Other branches
++
++Of the 62 commits on `release4.3` of qubes-core-admin, 18 have no patch-identical commit on `main`. We compared each with its original by added and removed lines ([details][checks]). 8 add and remove the same lines, and 5 differ only in tests, packaging or a type annotation. 4 exist only on the release branch: two version bumps, a missing import and one of our fixes. Only `bf614886` differs in behaviour. It escapes the exception text at two of the five places on `release4.3` that put it into `domain-start-failed`. On `main`, all five use one helper that escapes it. The same batch runs qubesd in the C.UTF-8 locale, which makes non-ASCII text at the other three places unlikely.
++
++## Claims that didn't hold up
++
++- The first pass predicted that `qvm-kill` would refuse with "not started" on the dead qube. Live, `qvm-kill` exited 0 and destroyed nothing, because the qube was cached as Halted, and the Xen domain stayed. 
++- The verification draft claimed a stubdom compile check and a clean sanitizer build. The log shows no stubdom build. The sanitizer build compiled but failed to link because the container lacked `libasan`. 
++- The summary of the verification pass said the qmemman release line "raises TypeError". Python's logging module reports the bad format argument and drops the line without raising an exception in the caller.
++
++[p810]: ../../proofs/QubesOS__qubes-core-admin__810-reboot-followup/README.md
++[p48]: ../../proofs/QubesOS__qubes-core-vchan-xen__48-blocking-toctou/README.md
++[checks]: ../../proofs/QubesOS__qubes-core-admin__upstream-delta-2026-12-14/README.md
++[p49]: ../../proofs/QubesOS__qubes-core-vchan-xen__49-rev-866285a/README.md
++[pr810]: https://github.com/QubesOS/qubes-core-admin/pull/810
++[pr48]: https://github.com/QubesOS/qubes-core-vchan-xen/pull/48
++[pr1006]: https://github.com/QubesOS/qubes-core-admin/pull/1006
++[pr49]: https://github.com/QubesOS/qubes-core-vchan-xen/pull/49
++[fix1]: https://github.com/QubesOS/qubes-core-admin/commit/54618967645f712a6cab3f412b29584d8a2a75d1
++[fix2]: https://github.com/QubesOS/qubes-core-admin/commit/fb2b66d8a11b8d11ded97decce978ce9b18c6f28
++[w1006]: ../../proofs/QubesOS__qubes-core-admin__1006-withdraw/README.md
++
++<a id="models"></a>
++<!-- models: upstream-delta-2026-12-14 -->
++[collapsed: Models by step, including refusal fallbacks, from transcripts and review records]
++<!-- /models: upstream-delta-2026-12-14 -->
++
++Written with AI assistance: AI models read the commits, ran the tests and the live arms and wrote this page, and nothing was checked by hand.
+diff --git a/proofs/QubesOS__qubes-core-admin__810-reboot-followup/README.md b/proofs/QubesOS__qubes-core-admin__810-reboot-followup/README.md
+new file mode 100644
+index 000000000..352881710
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__810-reboot-followup/README.md
+@@ -0,0 +1,117 @@
++# QubesOS/qubes-core-admin#810: a qube that reboots itself is left as a dead Xen domain on main, 14 December 2026
++
++A qube that reboots itself is neither restarted nor cleaned up on the qubes-core-admin main branch as merged on 13 December, when libvirt reports the reboot reason. The qubesd stop handler calls a nonexistent method, leaving the shut-down domain in Xen. `qvm-ls` then reports the qube as Halted and `qvm-kill` does nothing. `qvm-start` fails because the old domain still holds the volatile volume of the qube, and a disposable that reboots is not removed. [QubesOS/qubes-core-admin#810][pr810] added the reboot feature. The bug affects every qube regardless of `allowed_reboots`, because the libvirt template now keeps every rebooting domain instead of destroying it.
++
++marmarek reported the same failure from his own test on #810 at 11:38 UTC on 14 December, before these runs. He fixed the method name on `main` the same day in [54618967][fix1], and ben-grande fixed the integration test that evening in [fb2b66d8][fix2]. Two of the four slips remained on `main` at `fb2b66d8` on 16 December. qmemman can never hold the memory of a rebooting qube, and the `default_allowed_reboots` reset event names the wrong property. Qubes OS 4.3 is not affected. Its branch, `release4.3` at `d092db8b`, still destroys a rebooting domain and has no reboot counter.
++
++We posted nothing upstream because marmarek had already reported the failure and neither remaining slip is user-visible on its own. Rating: [`bug:mid`](#models).
++
++## Why this is not a security issue
++
++Any qube can trigger it: a reboot request is one hypercall, or `reboot` in a shell. Only that qube is affected. Its old domain lingers with its memory until someone runs `xl destroy` in dom0, and a disposable isn't removed. A shut-down domain runs no code, so nothing here reads or changes another qube or dom0. A running qube can hold the same memory. Under the Qubes threat model this is a functional regression on the unreleased 4.4 line, not a vulnerability.
++
++## Setup
++
++| Item | Value |
++|---|---|
++| System | Qubes OS 4.3.2 in a nested VM, dom0 Fedora 41, Linux `6.18.64-1.qubes.fc41.x86_64`, Xen 4.19.6 |
++| Package under test | `qubes-core-dom0` built from `main` `e4f81ba169bc` as `4.4.1.e4f81ba1-1.fc41`, and the same with `fix.patch` as `4.4.1.e4f81ba1.fix-1.fc41`, installed in place over the 4.3.53 package |
++| libvirt | 10.5.0-3 rebuilt with `0020-libxl-Propagate-reboot-stopped-reason.patch` from qubes-core-libvirt, which adds `VIR_DOMAIN_EVENT_STOPPED_REBOOT = 8`. The 4.4 line ships the patch in 12.8.0-2 (qubes-core-libvirt `7f449469`) |
++| Test qubes | one AppVM (`work`, fedora-44-xfce) and disposables from `default-dvm` |
++| KSM | on in the host that ran the nested VM; no timing or memory figure is claimed |
++| Date | 14 December 2026, 12:02 to 12:20 UTC, one boot (`boot_id` in each log) |
++
++The logs and scripts were edited only to give the qubes role names, such as `work` and `disp-test1`, and to call the scratch directory `/root/repro`.
++
++## The four slips
++
++| # | Where (at `e4f81ba1`) | What happens | State on `main` at `fb2b66d8`, 16 December |
++|---|---|---|---|
++| 1 | `qubes/vm/qubesvm.py:1952` | the stop handler calls `_check_reboot_counter()`; only `_check_and_increment_reboot_counter()` exists, so every guest reboot raises `AttributeError` before the domain is destroyed and before `domain-stopped` and `domain-shutdown` fire | fixed by [54618967][fix1] |
++| 2 | `qubes/qmemman/systemstate.py:99,102,138` | `save_mem()` compares the integer domid from Xen with the string domid from the socket, so it always answers "domain was removed before saving memory"; past that line it indexes the result list with a key, and the release log line formats the string domid with `%d` | still there |
++| 3 | `qubes/app.py:2087` | changing `default_allowed_reboots` fires `property-reset:allowed_reboots` with `name="netvm"` | still there |
++| 4 | `qubes/tests/integ/misc.py:75` | the reboot test waits for `event[0]`, the first character of a string, instead of `start_events[0]` | fixed by [fb2b66d8][fix2] |
++
++## Three arms
++
++Each arm installed the package, restarted qubesd and ran five unit tests against the installed code ([`test_reboot_followup.py`](test_reboot_followup.py)). Then it ran `reboot` as root inside the qube and read the journal, `xl list`, `qvm-ls` and `qvm-prefs xid`.
++
++| Arm | Package | Guest `reboot` | Unit tests |
++|---|---|---|---|
++| 1, before | `4.4.1.e4f81ba1-1` | `AttributeError` for the AppVM with `allowed_reboots` 0 and 1 and for the disposable. All three domains stay in `xl list`, `qvm-ls` says Halted, `qvm-kill` does nothing, `qvm-start` fails and the disposable stays listed ([`arm1-baseline.log`](arm1-baseline.log)) | 5 of 5 fail |
++| 2, with `fix.patch` | `4.4.1.e4f81ba1.fix-1` | With `allowed_reboots` 0 the domain is destroyed. With 1 the qube restarts once, and the second reboot is skipped and the domain destroyed. The disposable is removed, and qmemman holds the old memory for the restart ([`arm2-patched.log`](arm2-patched.log)) | 5 of 5 pass |
++| 3, back to the first package | `4.4.1.e4f81ba1-1` | `AttributeError` again, domain 17 stays as `---sr-`, `xid` stays 17, `qvm-kill` exits 0 ([`arm3-revert.log`](arm3-revert.log)) | 5 of 5 fail |
++
++From arm 1:
++
++```text
++Dec 14 12:03:34 dom0 qubesd[8424]: AttributeError: 'AppVM' object has no attribute '_check_reboot_counter'
++work                                5   784     1     ---sr-      47.8
++work  Halted  AppVM  red    fedora-44-xfce  -
++QVM_KILL_RC=0
++Error:   Logical Volume "vm-work-volatile" already exists in volume group "qubes_dom0"
++QVM_START_RC=1
++```
++
++From arm 2, with `allowed_reboots` 1:
++
++```text
++after reboot #1: restarted=YES new_xid=10 new_start_time=1797250119 counter=1
++Dec 14 12:08:36 dom0 qmemmand[11919]: INFO qmemman.systemstate[11919 systemstate.save_mem:103]: domain '9' holds 839,909,376)
++Dec 14 12:09:26 dom0 qubesd[11924]: WARNING vm.AppVM.work[11924]: Skipping reboot as 'allowed_reboots_counter' (2) exceeded 'allowed_reboots' (1)
++after reboot #2: xid=-1 counter=0
++```
++
++The three unit-only runs gave fail, pass, fail ([`unit-3arms.log`](unit-3arms.log)). In arm 1 a direct request to qmemman to hold the memory of domain 5 failed with the "domain was removed" warning. In arm 2 the same request for domain 12 succeeded, and after the 15 s hold the daemon logged `releasing reserved domain 12`.
++
++## Regression checks in arm 2
++
++Results in [`arm2-patched.log`](arm2-patched.log):
++
++- `qvm-shutdown --wait` leaves the qube Halted with `xid` -1
++- a start, then `poweroff` inside the qube, leaves it Halted with `xid` -1
++- `qvm-kill` leaves it Halted with `xid` -1
++- a disposable with `auto_cleanup` is removed after a normal `poweroff`
++- the qmemman unit tests of the repository pass, 7 of 7 (`python3 -m unittest qubes.tests.qmemman`)
++
++## How to repeat it
++
++Build `qubes-core-dom0` from `main` as a package, and build libvirt with the `0020` patch. Install both in a throwaway Qubes OS 4.3.2 dom0 and restart libvirtd, qmemman and qubesd. Then run the three scripts in `scripts/` in order from dom0. They expect the packages and the test file under `/root/repro`. The user-visible check is `qvm-run -u root work reboot`, then `xl list` and `qvm-ls work`.
++
++## What was not tested
++
++- A full Qubes OS 4.4 installation with libvirt 12.8.0-2. The runs used a 4.3.2 dom0 upgraded in place, with the libvirt of Qubes OS 4.3 rebuilt with the reboot-reason patch.
++- Upstream's own integration test `qubes/tests/integ/misc.py` end to end. The unit tests checked the installed file for slip 4. Arm 2 showed the expected restart live.
++- Other stop-handler exits found in the first code review. They are a memory request that fails because qmemman is unreachable, a destroy call on a domain that is already gone, and the assertion that fires when the start path handled the stop first.
++- Timing. The runs had KSM on in the host and claim no durations beyond the 15 s hold.
++
++## Files
++
++- [`fix.patch`](fix.patch): the six-line change the patched arm ran, across the four files above. We never submitted this test patch. Upstream has since fixed the slips in `qubesvm.py` and `misc.py`.
++- [`test_reboot_followup.py`](test_reboot_followup.py): five unit tests, one per slip plus the two reboot scenarios, run against the installed package.
++- [`arm1-baseline.log`](arm1-baseline.log), [`arm2-patched.log`](arm2-patched.log), [`arm3-revert.log`](arm3-revert.log), [`unit-3arms.log`](unit-3arms.log): the runs, with the package versions, file hashes and `boot_id` at the top of each.
++- [`scripts/`](scripts/): the three arm scripts as they ran, with the qube names mapped to roles.
++
++A second review saw the same failure on a bare-metal Qubes OS 4.3.2 host with KSM off while rebasing another PR. See the [unreviewed working note](../../work/REBASE-1006/followup-main-reboot-path.md).
++
++[pr810]: https://github.com/QubesOS/qubes-core-admin/pull/810
++[fix1]: https://github.com/QubesOS/qubes-core-admin/commit/54618967645f712a6cab3f412b29584d8a2a75d1
++[fix2]: https://github.com/QubesOS/qubes-core-admin/commit/fb2b66d8a11b8d11ded97decce978ce9b18c6f28
++
++<a id="models"></a>
++<!-- models: QubesOS/qubes-core-admin#810-reboot-followup -->
++[collapsed: Models by step, including refusal fallbacks, from transcripts and review records]
++<!-- /models: QubesOS/qubes-core-admin#810-reboot-followup -->
++
++Written with AI assistance: AI models found the slips by reading the merged commits, confirmed them in the runs above and wrote this page, and nothing was checked by hand.
+diff --git a/proofs/QubesOS__qubes-core-admin__upstream-delta-2026-12-14/README.md b/proofs/QubesOS__qubes-core-admin__upstream-delta-2026-12-14/README.md
+new file mode 100644
+index 000000000..ba6de008a
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__upstream-delta-2026-12-14/README.md
+@@ -0,0 +1,71 @@
++# Upstream changes of 12 to 14 December 2026: commit list, unit tests and merge checks
++
++These files back the general checks of the [audit notes](../../docs/audits/upstream-delta-2026-12-14.md). The qubes-core-admin unit tests fail the same way before and after the new commits, and two of our 25 open pull requests conflicted with them.
++
++These checks used git clones and a container built from the project's CI image, not Qubes OS, and they make no timing or memory claim. The logs were edited only to rename the build host to `build-host` and the container image to `core-admin-ci`. Both findings were tested live. See [QubesOS__qubes-core-admin__810-reboot-followup](../QubesOS__qubes-core-admin__810-reboot-followup/README.md) and [QubesOS__qubes-core-vchan-xen__48-blocking-toctou](../QubesOS__qubes-core-vchan-xen__48-blocking-toctou/README.md).
++
++## Which branches moved
++
++[`delta.txt`](delta.txt) lists every branch of the 204 audited repositories that moved after the fetch of 12 December 07:07 UTC. The clone reflogs show sixteen commits across four default branches.
++
++[`activity.json`](activity.json) is GitHub's record of pushes to the same 204 default branches since 07:00 UTC. It names the same four repositories and final commits. A `git ls-remote` of all 204 default branches matched the clones when the list was made, and again at 05:48 UTC on 14 December ([`freshness-recheck.txt`](freshness-recheck.txt)).
++
++## Unit tests of qubes-core-admin
++
++The container used the Qubes CI image `sha256:01037ac4` and the repository's test requirements. It reports Fedora 45, Python 3.15.2 and pytest 9.1.1 ([`build-img.log`](build-img.log)). It ran the tests under `qubes/tests/vm` and four more test modules on the old and the new tip of `main`.
++
++| Tree | Passed | Failed | Log |
++|---|---|---|---|
++| old tip `d6f47cb4` | 540 | 38 | [`base.log`](base.log) |
++| new tip `e4f81ba1` | 548 | 38 | [`tip.log`](tip.log) |
++
++The same 38 tests fail on both trees. 34 device tests find no `testclass` device class in the container, and 4 storage-pool tests can't set up a loop device. 
++
++## Our open pull requests
++
++[`mergecheck.txt`](mergecheck.txt) has one line for each of our 25 open pull requests in these repositories on 14 December. Each one was merged with `git merge-tree` into the new tip of its base branch, and two conflicted:
++
++| Pull request | Conflicting files |
++|---|---|
++| QubesOS/qubes-core-admin#1006 | `qubes/qmemman/systemstate.py` ([`pr1006-merge-conflict.diff`](pr1006-merge-conflict.diff)) |
++| QubesOS/qubes-core-vchan-xen#49 | `vchan/io.c`, `vchan/libvchan_private.h` |
++
++For 16 qubes-core-admin PRs, we ran the affected test files on each PR head and its merge into the new tip. See [`runtests.out`](runtests.out) for results and [`tests.json`](tests.json) for failed tests. Each PR had the same failures before and after the merge. Only #1014, #1017, #1019, #1022 and #1029 had failures, all from the container limits above.
++
++## release4.3 against main
++
++qubes-core-admin `release4.3` advanced 62 commits to version 4.3.55. Of these, 18 have no patch-identical commit on `main`. [`release43-backport-compare.txt`](release43-backport-compare.txt) compares each of the 18 with its original by the lines it adds and removes.
++
++| Result | Commits |
++|---|---|
++| same added and removed lines | 8 |
++| differ only in tests, packaging or a type annotation | 5 |
++| only on the release branch: two version bumps, a missing import, one of our fixes | 4 |
++| differ in behaviour | 1 (`bf614886`) |
++
++On `release4.3`, five places report an exception text in the `domain-start-failed` event. `bf614886` escapes the text at two of them. On `main` all five go through one helper, which escapes it.
++
++## How to repeat it
++
++The [`scripts/`](scripts/) files were changed only to shorten lab paths to `/work` and `/repos` and remove the build host's name from three comments. `delta.py` reads the reflogs and `build-img.sh` builds the container. `runtests.py` runs the tests and `mergecheck.py` does the merges. `backport-compare.py` compares the release branch. They expect repository clones with the PR heads fetched.
++
++## What was not checked
++
++- The integration tests of qubes-core-admin, which need a Qubes OS system. 
++- Test runs for 4 of the qubes-core-admin pull requests. #1006 conflicted, #1018 targets `release4.3`, and #997 and #1026 got the merge check only.
++- Tests beyond merge checks for PRs in the other three repositories.
++
++<a id="models"></a>
++<!-- models: QubesOS/qubes-core-admin-upstream-delta-2026-12-14 -->
++[collapsed: Models used for each step, from the transcripts and records of the passes, refusal fallbacks included]
++<!-- /models: QubesOS/qubes-core-admin-upstream-delta-2026-12-14 -->
++
++Written with AI assistance: AI models ran the checks and wrote this page from their output, and nothing was checked by hand.
+diff --git a/proofs/QubesOS__qubes-core-vchan-xen__48-blocking-toctou/README.md b/proofs/QubesOS__qubes-core-vchan-xen__48-blocking-toctou/README.md
+new file mode 100644
+index 000000000..b7435c804
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-vchan-xen__48-blocking-toctou/README.md
+@@ -0,0 +1,113 @@
++# QubesOS/qubes-core-vchan-xen#48: a qube that rewrites its ring indices can still leave a dom0 vchan call stuck after it dies, 14 December 2026
++
++A qube that changes its vchan ring indices at the right moment can leave a dom0 vchan call blocked after the qube is destroyed. The dead domain then stays in `xl list` as `(null)` until the dom0 process is killed by hand. The death watch that [QubesOS/qubes-core-vchan-xen#48][pr48] added on 13 December, fixing [QubesOS/qubes-issues#9884][i9884], doesn't reach this case.
++
++With #48, a blocking call in dom0 waits on the event channel and on a `@releaseDomain` xenstore watch together. It calls libxenvchan only when the call can complete at once. To decide that, the wrapper reads the ring indices, and libxenvchan then reads the same indices again from the shared page. The qube owns half of those indices. If it changes them between the two reads, libxenvchan sees nothing to do and waits on the event channel alone, where the watch can't reach it.
++
++The runs show it on the stock Qubes OS 4.3.2 qrexec-daemon and all four blocking calls, with libvchan built from `main` at `866285a`. A test build that waits only in the wrapper removes it. `main` was still at `866285a` on 16 December. Nothing was posted upstream. The bug has no security impact, and non-security findings made by reading code stay in this tracker unless a user reports the problem ([judged `bug:low`](#models)).
++
++## Why this is not a security issue
++
++The vchan peer is a compromised qube. It controls its side of the shared ring page and can send event-channel notifications at will. It can affect only its own dom0 helper during a blocking call. That helper doesn't exit when the qube is destroyed, and the dead domain shows as `(null)` until `kill -9`. Nothing here reads another qube's data or writes anything in dom0, and the qube could already leave such a process behind before #48 by other means. The Qubes threat model excludes this kind of denial of service.
++
++## Setup
++
++| Item | Value |
++|---|---|
++| System | Qubes OS 4.3.2 in a nested VM, dom0 Fedora 41, Linux `6.18.64-1.qubes.fc41.x86_64`, Xen 4.19.6 (`xen-hypervisor-4.19.6-7.fc41`) |
++| Stock packages | `qubes-core-dom0-4.3.53-1.fc41`, `qubes-core-qrexec-dom0-4.3.15-1.fc41` |
++| Package under test | `qubes-libvchan-xen` built from `main` `866285adb878` as `4.2.8.866285a-1.fc41`, and the same with `fix.patch` as `4.2.8.866285a.fix-1.fc41`; the SHA-256 of the installed `libvchan-xen.so.1` is at the top of each arm |
++| Test qubes | `work` (the peer under test) and `peer` (a second qube, only shut down to check the watch) |
++| KSM | on in the host that ran the nested VM; the checks use bounds of seconds, no timing figure is claimed |
++| Date | 14 December 2026, 09:55 to 12:00 UTC, two boots (`boot_id` in each log) |
++
++The logs and scripts were edited only to give the qubes role names and to call the scratch directory `/root/repro`. In two logs, script output also names `work` as `v1` and `peer` as `v2`.
++
++## Three arms against the real qrexec-daemon
++
++The guest side was a small program that replaces the qrexec agent on port 512, sends valid connection headers and moves its producer index back and forth while the daemon is in its blocking receive. The daemon is the stock `qubes-core-qrexec-dom0-4.3.15-1` binary. All three arms are in [`qrexec-daemon-3arms.log`](qrexec-daemon-3arms.log).
++
++| Arm | Package | Before `qvm-kill work` | 10 s after `qvm-kill work` |
++|---|---|---|---|
++| 1, before | `4.2.8.866285a-1` | the daemon (pid 4072) is parked in `evtchn_read` within 0.6 s | still parked; `(null)` domain 1 in `xl list` until `kill -9` |
++| 2, with `fix.patch` | `4.2.8.866285a.fix-1` | the daemon (pid 4806) never enters `evtchn_read`; it waits in `poll` | exited with "Error while vchan recv params, exiting"; no `(null)` domain |
++| 3, back to the first package | `4.2.8.866285a-1` | parked in `evtchn_read` within 3.1 s (pid 6030) | still parked; `(null)` domain 3 until `kill -9` |
++
++From arms 1 and 2:
++
++```text
++AFTER_10S_BASELINE: REAL_QREXEC_DAEMON=STUCK pid=4072 wchan=evtchn_read
++(null)                                       1     0     2     --p--d      46.4
++AFTER_10S_PATCHED: REAL_QREXEC_DAEMON=EXITED
++2026-12-14 11:58:26.993 qrexec-daemon[4806]: qrexec-daemon.c:184:handle_vchan_error: Error while vchan recv params, exiting
++```
++
++## Three arms against the four blocking calls
++
++A dom0 test program made each of the four blocking calls on its own vchan, against a guest program that flips the matching index. The calls are `libvchan_send`, `libvchan_write`, `libvchan_recv` and `libvchan_read`.
++
++| Arm | Package | Result | Log |
++|---|---|---|---|
++| control, before | `4.2.8.866285a-1` | an honest peer that just stops reading: the blocked `send` returned -1 2.4 s after `qvm-kill`, no `(null)` domain. This is the case #48 fixed | [`arm1-direct-baseline.log`](arm1-direct-baseline.log) |
++| 1, before | `4.2.8.866285a-1` | all four calls entered `evtchn_read` at some point; after `qvm-kill`, `send` and `read` were still there 10 s later and domain 12 stayed as `(null)` until `kill -9`, while `write` and `recv` had returned -1 | same log |
++| 2, with `fix.patch` | `4.2.8.866285a.fix-1` | none of the four entered `evtchn_read`; all four, the control case and the daemon had exited 5 s after `qvm-kill`; no `(null)` domain | [`arm2-direct-patched.log`](arm2-direct-patched.log) |
++| 3, back to the first package | `4.2.8.866285a-1` | `send` and `recv` entered `evtchn_read`; `recv` was still there 10 s after `qvm-kill` and domain 18 stayed as `(null)` until `kill -9` | [`arm3-direct-revert.log`](arm3-direct-revert.log) |
++
++Whether a run sticks depends on where the index flip lands, so the four calls don't all stick in every arm. Each arm on the unpatched package left at least one process and one `(null)` domain behind. The patched arm left none.
++
++## Other checks
++
++While reviewing #48, marmarek reported two problems he couldn't reproduce later: every qrexec-daemon spinning in `ppoll()` after one qube shut down, and a daemon that exited early. Both were tried on Xen 4.19, where the plain `@releaseDomain` watch fires for every domain. Shutting down the second qube left the daemon of `work` with no CPU time used (`cpu_ticks_delta=0`). That daemon also kept serving commands after a pause and unpause ([`arm1-direct-baseline.log`](arm1-direct-baseline.log)). With #48 the daemon had two threads, including libxenstore's watch reader. Besides its event channel and grant descriptors, it held an epoll descriptor, a pipe pair and a second xenstore socket ([`qrexec-daemon-3arms.log`](qrexec-daemon-3arms.log)).
++
++Regression checks on the patched package ([`arm2-direct-patched.log`](arm2-direct-patched.log)):
++
++- `qvm-run` and the `qubes.WaitForSession` service
++- a 50 MiB transfer into the qube and back, with the same SHA-256 at both ends
++- `qvm-pause` and `qvm-unpause` during a running `qvm-run`
++- `qvm-shutdown --wait`
++
++The `qrexec-client -w 5` check against a qube whose agent is stopped first ran after the daemon had already exited, so it only hit a missing socket. Repeated before the revert with the agent paused, it timed out after 5 s with "vchan connection timeout" and exit code 125 ([`arm3-direct-revert.log`](arm3-direct-revert.log), first lines).
++
++Compile checks of the patched tree with the repository's `-Wall -Wextra -Werror`: clean with the default Xen 4.21 headers and with `-DHAVE_RELEASE_DOMAIN_DOMID_WATCH` (the Xen 4.22 watch path). The sanitizer build compiled but did not link because the container had no `libasan` ([`compile-matrix.log`](compile-matrix.log)).
++
++## How to repeat it
++
++Build `qubes-libvchan-xen` from `main` as a package, with and without `fix.patch`. Put both packages and the compiled test programs under `/root/repro` in a throwaway Qubes OS 4.3.2 dom0. The scripts in `scripts/` run the arms from dom0 and copy the guest program into the qube. `03a`, `03b` and `03c` are the direct-call arms, and `03e` runs the qrexec-daemon arms. The user-visible check in every arm is `xl list` ten seconds after `qvm-kill work`.
++
++## What was not tested
++
++- Xen 4.22 and its `@releaseDomain/<domid>` watch: compile-checked only.
++- The other dom0 vchan users: qubesdb-daemon, qubes-guid and pacat-simple-vchan. The verification pass found nothing in their use of the select descriptor and `fork()` but ran no guest program against them.
++- The logs show no stubdom build.
++- Timing. KSM was on in the host, and the 0.6 s and 3.1 s above are the moments the probe saw the daemon parked, not a measurement of the window.
++
++## Files
++
++- [`fix.patch`](fix.patch): the change the patched arm ran. It calls libxenvchan with `blocking` cleared so the call returns 0 instead of waiting, and loops in the wait of the wrapper. The verification pass used it only for testing and never submitted it.
++- [`repro/`](repro/): the test programs.
++  - `vchan_dom0_test.c` is the dom0 side, one blocking call per run.
++  - `vchan_guest_flipper.c` is the guest side.
++  - `qrexec_recv_probe.c` is the guest side for the qrexec-daemon arms.
++- [`qrexec-daemon-3arms.log`](qrexec-daemon-3arms.log), [`arm1-direct-baseline.log`](arm1-direct-baseline.log), [`arm2-direct-patched.log`](arm2-direct-patched.log), [`arm3-direct-revert.log`](arm3-direct-revert.log), [`compile-matrix.log`](compile-matrix.log): the runs, with the package versions, library hashes and `boot_id` at the top of each.
++- [`scripts/`](scripts/): the four arm scripts as they ran, with the qube names mapped to roles.
++
++[pr48]: https://github.com/QubesOS/qubes-core-vchan-xen/pull/48
++[i9884]: https://github.com/QubesOS/qubes-issues/issues/9884
++
++<a id="models"></a>
++<!-- models: QubesOS/qubes-core-vchan-xen#48-blocking-toctou -->
++[collapsed: Models used for each step, from the transcripts and records of the passes, refusal fallbacks included]
++<!-- /models: QubesOS/qubes-core-vchan-xen#48-blocking-toctou -->
++
++Written with AI assistance: AI models found the gap by reading the merged commit, confirmed it in the runs above and wrote this page, and nothing was checked by hand.

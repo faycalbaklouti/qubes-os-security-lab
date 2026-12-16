@@ -35,3 +35,12 @@ New title: `q-dev: list attachments from the cache again [bug:mid]` (old: `ext: 
 - The publisher must republish the proof folder (new mypy.log, README sentences) and replace PROOF_URL in body.md and comment-2.final.md with that permalink.
 - Hold -PR-65-cont if main moved from 9d4e53d or someone asked for something else on #65 after 17:20 UTC (push.md).
 - No VM or throwaway qube was started in this run; perf3bm was left clean by the earlier run (stock package, rpm -V clean, lock released).
+
+## Rebuild after the signing refusal (16 Dec ~19:40 UTC)
+
+| PR | keep or rewrite | commits | diff before and after | tests | proof | queue item |
+|---|---|---|---|---|---|---|
+| #65 | rewrite (cache restored with two fixes), first commit now `git revert 9d4e53d` by us | 8104741 reapply fbe494a, bdab1e7 backend fix, dfdb090 rollback fix, 1beca7a tests | vs main 9d4e53d: 2 files, +75 -16 (unchanged); tree 30078581 unchanged | TC_30 per commit 15/15/15/18 (same trees), mypy clean | perf3bm runs unchanged (same trees); proof folder updated, needs republish | items/RESUBMIT-V3-app-linux-usb-proxy-PR-65-cont.json (pr-revision, priority maintainer; held file from the refusal left for the orchestrator) |
+
+Style-check WARN answered: pr-body lead names `qvm-usb detach`: the symptom is the command a maintainer types, kept since prose round 1.
+Models for this step: revert commit, message, body edits, proof README edits: Claude Opus 5.5 (this lane); prose round 3 cuts and reader: GPT 6.3 Astra.
