@@ -355,3 +355,6 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-app-linux-split-gpg2#43 | split-gpg2: key usage checks for PKSIGN and PKDECRYPT | see README | [README.md](QubesOS__qubes-app-linux-split-gpg2__43-revision/README.md) |
 | Gizooyx/qubes-os-helper#2 | Gizooyx/qubes-os-helper#2, revised: copy only the requested folder or formula from a qube | see README | [README.md](Gizooyx__qubes-os-helper__2-r2/README.md) |
 | DOCS-WORKAROUNDS | Undo steps of the workarounds page, run on Qubes OS 4.3.2 | see README | [README.md](faycalbaklouti__qubes-os-security-lab__workarounds-undo-steps/README.md) |
+| FINDINGS-EXP-U32 | dom0 acts on the contents of an SD card in a PCI card reader, and a udev rule stops that (QubesOS/qubes-issues#2055) | see README | [README.md](QubesOS__qubes-issues__2055-sd-udev/README.md) |
+| FINDINGS-EXP-U32 | dom0 did not enumerate four hot-added PCIe devices (Qubes OS 4.3.2) | see README | [README.md](QubesOS__qubes-linux-kernel__pcie-hot-add-dom0/README.md) |
+| FINDINGS-EXP-U32 | A card with 120 partitions kept udev in dom0 busy for 11 minutes in one test | see README | [README.md](QubesOS__qubes-linux-utils__udev-block-many-partitions/README.md) |
