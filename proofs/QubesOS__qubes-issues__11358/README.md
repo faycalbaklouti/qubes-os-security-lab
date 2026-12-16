@@ -60,6 +60,8 @@ From the lanes' transcripts and records, refusal fallbacks included.
 |---|---|
 | finding | Claude Opus 5.5, Gemini 4 Neon |
 | verification | Gemini 4 Neon, Claude Fable 5.2, Claude Opus 5.5, Gemini 4 Carbon |
-| review | Claude Opus 5.5 (earlier), kind review Claude Opus 5.5 (SEC-KIND-XFAM, sec:low); text review GPT 6.3 Astra (council round 1) |
-| text | Claude Opus 5.5 (prose_writer.py writer, plus lane edits by Claude Opus 5.5) |
+| review | Claude Opus 5.5 (earlier), kind review Claude Opus 5.5 (SEC-KIND-XFAM, sec:low); text review GPT 6.3 Astra (council rounds 1 to 3) |
+| text | Claude Opus 5.5 (prose_writer.py writer, plus lane edits by Claude Opus 5.5 after each council round) |
+| plan | Claude Opus 5.5 (PLAN.md); plan critique GPT 6.3 Astra (council round 2) |
+| cuts | GPT 6.3 Astra (council cut passes) |
 <!-- /models: QubesOS/qubes-issues#11358 -->
