@@ -1,26 +1,74 @@
-# End-to-End Proof: QubesOS/qubes-vmm-xen#226
+# QubesOS/qubes-vmm-xen#226: failed domain creation leaves the domctl lock held
 
-PR head tested: `efc337f0f399a4e03fb4512f8fa8554d9cdbcef3` (base `release4.3`: `9a0e6ec386ae5e0960a63c665147bf8c67abe0b7`)
+On R4.3, one failed domain creation can hang every later qube start until dom0 reboots. The cause is in patch 1011, which makes Xen hand out domain IDs in sequence. Its createdomain code in `do_domctl()` has three error exits: an explicit domain ID, no domain IDs left, and a domain ID that is still in use. Each one returns straight from the function and skips the release of `domctl_lock` at its end. Once one of them runs, every later domctl that needs the lock waits forever. That includes starting a qube, so dom0 has to be rebooted. The commit in this PR sets `ret` and leaves with `break` on those three exits, so the normal unlock runs.
 
-## Environment
+This page holds the builds, the test scripts and the full output behind the PR's testing section.
 
-- Nested Qubes OS 4.3.2 dom0 (`Xen 4.19.6`, dom0 kernel `6.18.64-1.qubes.fc41.x86_64`, 8 vCPU / 12 GiB QEMU/KVM lab, KSM on at L0)
-- Full RPM sets built from `release4.3` base `9a0e6ec386ae` (`xen-hypervisor-4.19.6-7.stock.9a0e6ec386ae.fc41.x86_64` + `xen-libs` + `xen-runtime` + `xen-licenses`) and PR #226 head `efc337f0f399` (`xen-hypervisor-4.19.6-7.pr226.efc337f0f399.fc41.x86_64` + `xen-libs` + `xen-runtime` + `xen-licenses`), installed in `/boot/xen-4.19.6.gz` and booted in Qubes OS 4.3.2 dom0
-- Probe binary: `probe226.c` (`XEN_DOMCTL_createdomain` with explicit `domain=123` -> contrast lock-free `XEN_DOMCTL_getdomaininfo(0)` -> locked auto-allocated `XEN_DOMCTL_createdomain(0xFFFF)` + `XEN_DOMCTL_destroydomain`)
-- Companion bare-hypervisor proof covering both the explicit-domid (`-EINVAL`) and 32,752-domain exhaustion (`-ENOMEM`) paths on shipped Qubes `xen-hypervisor-4.19.6-7.fc41`: `proofs/QubesOS__qubes-issues__11354/README.md` (commit `dea665bf92126e1ef60cc28555806bb69fbb4b59`)
+## What was tested
 
-## Results
+The branch is one commit on release4.3 `b65c59ed05bc` (4.19.6-8), tree `4e0ce03140b6cd7158336905a6c688f6b7093753`. The patch 1011 file used for the fixed build, `build/1011-Always-allocate-domid-sequentially-and-do-not-reuse-.patch`, is byte for byte the branch's version.
 
-| Qubes OS 4.3.2 dom0 hypervisor boot | `XEN_DOMCTL_createdomain(domain=123)` | Follow-up locked `XEN_DOMCTL_createdomain(0xFFFF)` | Normal Qubes PVH guest lifecycle (`qvm-create` / `qvm-start` / `qvm-run` / `qvm-shutdown`) |
+release4.3 has since moved to 4.19.6-9 (`60777e871b5a`), which adds only the XSA-552 patches 0513 and 0514. They don't touch `xen/common/domctl.c`, and the branch merges into 4.19.6-9 without conflicts. That merge wasn't built or booted.
+
+| Hypervisor in dom0 | Explicit domain ID 5, then a locked createdomain | Domain IDs used up, then a locked createdomain | `qvm-start` after the explicit trigger |
 |---|---|---|---|
-| Stock `release4.3` (`9a0e6ec386ae`) | `ret=-1 errno=22 (Invalid argument)` | **Hung indefinitely in hypercall** (`domctl_lock` leaked; did not return within 90 s) | Blocked once `domctl_lock` leaked (32,752-domain `-ENOMEM` trigger also verified in `dea665bf92`) |
-| PR #226 (`efc337f0f399`) | `ret=-1 errno=22 (Invalid argument)` | `ret=0` (`allocated_domid=1`), `XEN_DOMCTL_destroydomain(d1) -> ret=0` | `qvm-start` booted PVH guest `d2` (`6.18.64-1.qubes.fc41.x86_64`), `qvm-run` succeeded, `qvm-shutdown --wait` clean |
+| xen-hypervisor-4.19.6-7.fc41 as shipped | -22, no return in 20 s | -12, no return in 20 s | not run |
+| release4.3 b65c59ed built as is | -22, no return in 20 s | -12, no return in 20 s | exit 124, not started after 120 s |
+| release4.3 b65c59ed with this commit | -22, then create 0 and destroy 0 | -12, then -12 again at once | exit 0, the qube runs |
 
-## Scope Not Covered
+No return within 20 seconds means the lock is still held. The fixed build also passed a full qube lifecycle (create, start, `qvm-run`, shutdown, remove) after the trigger. The unpatched 4.19.6-8 build passed the same lifecycle before its trigger.
 
-The 32,752-domain exhaustion (`-ENOMEM`) trigger was verified in the companion nested-Xen run (`dea665bf92`, 11 s for 32,751 PV creates/destroys) rather than by starting 32,752 full Qubes VMs through `qubesd`. Bare-metal dom0 was not rebooted onto a custom hypervisor RPM.
+## Decisive lines
 
-## Raw Files
+release4.3 built as is (`traces/run-reverted8-explicit.log`, `traces/run-reverted8-qvm-start.log`, `traces/run-reverted8-exhaust.log`):
 
-- `e2e-pr226-live-xen-reboot.log`
-- `probe226.c`
+```
+-- xen-hypervisor-4.19.6-8.fc41.rcw2stock8.x86_64; /boot/xen-4.19.6.gz sha256 79c2605c4a3f696a; rpm -V xen-hypervisor: clean
+[probe] XEN_DOMCTL_createdomain(explicit domid 5) -> -22
+[probe] after explicit-domid create: RESULT locked domctl did NOT return within 20 s -> domctl lock leaked
+qvm-start exit=124 (124 = still not started after 120 s)
+[probe] createdomain #32752 failed with -12; last domid handed out was d32751 (5s)
+[probe] after domid exhaustion: RESULT locked domctl did NOT return within 20 s -> domctl lock leaked
+```
+
+release4.3 with this commit (`traces/run-after8-explicit.log`, `traces/run-after8-qvm-start.log`, `traces/run-after8-lifecycle.log`, `traces/run-after8fresh-exhaust.log`):
+
+```
+-- xen-hypervisor-4.19.6-8.fc41.rcw2merge8.x86_64; /boot/xen-4.19.6.gz sha256 1f48b865fd95a6b7; rpm -V xen-hypervisor: clean
+[probe] XEN_DOMCTL_createdomain(explicit domid 5) -> -22
+[probe] after explicit-domid create: locked XEN_DOMCTL_createdomain -> 0 (d1)
+[probe] after explicit-domid create: XEN_DOMCTL_destroydomain(d1) -> 0
+qvm-start exit=0 (124 = still not started after 120 s)
+lifecycle: OK
+[probe] createdomain #32752 failed with -12; last domid handed out was d32751 (5s)
+[probe] after domid exhaustion: locked XEN_DOMCTL_createdomain -> -12 (d65535)
+[probe] after domid exhaustion: RESULT domctl lock free (locked domctl completed)
+```
+
+The shipped 4.19.6-7 hypervisor fails the same way (`traces/run-before-explicit.log`, `traces/run-before-exhaust.log`). The same pair of builds on the PR's earlier base, 4.19.6-7 rebuilt without and with the change, gives the same results (`traces/run-reverted7-*`, `traces/run-after7-*`).
+
+## Setup
+
+Every run is on Qubes OS 4.3.2 installed in a QEMU/KVM virtual machine, with dom0 on kernel 6.18.64-1.qubes.fc41. KSM was on at the host. The only timing in these tests is the probe's 20-second wait, so KSM doesn't change a result.
+
+`scripts/domctl-probe.c` calls domctls through `/dev/xen/privcmd` (binary hash in `scripts/domctl-probe.sha256`). `explicit` mode asks for domain ID 5. `exhaust` mode creates and destroys domains until creation fails. After the failure the probe makes one call that doesn't take the lock (`XEN_DOMCTL_getdomaininfo(0)`, which works in every run). A child process then tries a plain `XEN_DOMCTL_createdomain`, which does take it. The probe waits up to 20 seconds for that call to return.
+
+`scripts/t226.sh` runs the probe and records the package, the hypervisor hash, `rpm -V` and `xl info` at the top of each trace. `scripts/t226hang.sh` creates `test-qube2` and runs `timeout 120 qvm-start` after a trigger. `scripts/t226life.sh` runs the qube lifecycle check.
+
+The 4.19.6-7 builds (`scripts/build-4.19.6-7.sh`) come from the official xen-4.19.6-7.fc41 source RPM, built with rpmbuild in a Fedora 41 container, once as is and once with patch 1011 replaced. `scripts/build-4.19.6-8.sh` built release4.3 at `b65c59ed` once as is and once with the commit merged. The two commits built are in `build/stock8-qubes-vmm-xen-commit.txt` and `build/merge8-qubes-vmm-xen-commit.txt`. `scripts/swap.sh` installed each set of xen, xen-hypervisor, xen-libs, xen-licenses, xen-runtime and python3-xen packages. `rpm -V xen-hypervisor` was clean on every boot.
+
+Each trigger ran on a fresh dom0 boot, with the boot ID at the top of each trace. Two exhaust runs on fixed builds are the exceptions: `traces/run-after8-exhaust.log` and `traces/run-after7-exhaust.log` ran in the same boot as their explicit test, so domain IDs ran out at creation 32,749 and 32,750 instead of 32,752. `traces/run-after8fresh-exhaust.log` repeats the 4.19.6-8 run on a fresh boot. With the lock held, dom0 can't shut its qubes down, so the boots after a failing run were forced with sysrq after `sync`.
+
+In `traces/run-after8-qvm-start.log`, `qvm-create` reports that `test-qube2` already exists. The unpatched boot had created it before its start hung.
+
+## Not covered
+
+No bare-metal machine ran the changed hypervisor. The 32,752 creations came from the probe, not from qubes started through qubesd. The third exit, a domain ID that is still in use (-EEXIST), gets the same change but wasn't triggered: sequential allocation never hands out such an ID. The merge into 4.19.6-9 wasn't built.
+
+## Files
+
+- `traces/`: the full output of every run.
+- `scripts/`: the probe source and hash, the three test scripts, the package swap and both container builds.
+- `build/`: patch 1011 as built, the release4.3 commits built, the RPM hashes and the build log lines that show patch 1011 being used.
+
+Written with AI assistance: AI models found the bug, wrote the patch and this page, and ran the builds and tests, with no step checked by hand.

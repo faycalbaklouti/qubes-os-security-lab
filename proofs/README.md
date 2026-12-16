@@ -478,3 +478,6 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-gui-daemon#201 | qubes-gui-daemon#201: qube popups and a screensaver window, on `main` | see README | [README.md](QubesOS__qubes-gui-daemon__201-stacking/README.md) |
 | QubesOS/qubes-linux-utils#157 | Proof for qubes-linux-utils#157: the refused link is named, not its target | see README | [README.md](QubesOS__qubes-linux-utils__157/README.md) |
 | mirage/shared-memory-ring#46 | mirage/shared-memory-ring#46: end-to-end proof for the revised branch | see README | [README.md](mirage__shared-memory-ring__46-v3/README.md) |
+| Kicksecure/open-link-confirmation#6 | Kicksecure/open-link-confirmation#6: refuse arguments that start with `-` | see README | [README.md](Kicksecure__open-link-confirmation__6-v3/README.md) |
+| QubesOS/qubes-app-linux-pdf-converter#67 | qvm-convert-pdf: archiving originals from another filesystem (proof for the revised PR) | see README | [README.md](QubesOS__qubes-app-linux-pdf-converter__archive-exdev-revision/README.md) |
+| mirage/shared-memory-ring#47 | mirage/shared-memory-ring#47: retest of the #45 and #46 cases | see README | [README.md](mirage__shared-memory-ring__47-retest/README.md) |

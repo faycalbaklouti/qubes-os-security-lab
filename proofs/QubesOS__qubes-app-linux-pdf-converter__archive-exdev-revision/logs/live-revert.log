@@ -1,0 +1,237 @@
+## phase revert  Wed Dec 16 08:17:47 AM UTC 2026
+## dom0: Qubes release 4.3.2 (R4.3); xen-hypervisor-4.19.6-7.fc41.x86_64 qubes-core-dom0-4.3.53-1.fc41.noarch ; boot_id 2b9452b8-8c8e-474c-81a2-e988c10e27da; KSM run=0
+## client e2e-rv3pdf-c template=e2e-rv3pdf-tpl default_dispvm=e2e-rv3pdf-dvm netvm=; e2e-rv3pdf-dvm template=e2e-rv3pdf-tpl template_for_dispvms=True
+## package in client (the disposable uses the same template e2e-rv3pdf-tpl):
+$ rpm -q qubes-pdf-converter poppler-utils python3; echo "/tmp: $(findmnt -n -o FSTYPE -T /tmp)  /home: $(findmnt -n -o FSTYPE,SOURCE -T /home/user)"
+qubes-pdf-converter-2.2.2-1.v5a.main.fc44.noarch
+poppler-utils-26.01.0-6.fc44.x86_64
+python3-3.14.10-2.fc44.x86_64
+/tmp: tmpfs  /home: ext4 /dev/xvdb[/home]
+$ sha256sum src-*.pdf
+eff88092547da0397df493d7a7f2bee93784ce6c572402e9cd4c734231a1870c  src-plain.pdf
+82a0a57171c95c3ffc8b9ce764eed7647685b26d51326d041a72eeaebb4cbaf8  src-three.pdf
+/mnt/disk ext4 /dev/loop0
+
+### A1: PDF in /tmp (tmpfs)
+$ cp src-plain.pdf /tmp/doc.pdf; qvm-convert-pdf /tmp/doc.pdf; echo "exit code: $?"; echo "-- /tmp:"; ls -1 /tmp/doc*; echo "-- ~/QubesUntrustedPDFs:"; ls -1 ~/QubesUntrustedPDFs 2>&1
+Sending file to Disposable VM...
+ /tmp/doc.pdf...0/?
+ /tmp/doc.pdf...0/?
+ /tmp/doc.pdf...0/?
+ /tmp/doc.pdf...1/1
+ /tmp/doc.pdf...1/1
+ /tmp/doc.pdf...fail
+ /tmp/doc.pdf...fail
+ /tmp/doc.pdf...fail
+error: doc.pdf: [Errno 18] Invalid cross-device link: '/tmp/doc.pdf' -> '/home/user/QubesUntrustedPDFs/doc.pdf'
+Total Sanitized Files:  0/1
+exit code: 1
+-- /tmp:
+/tmp/doc.pdf
+/tmp/doc.trusted.pdf
+-- ~/QubesUntrustedPDFs:
+
+### A2: PDF on another mounted filesystem (/mnt/disk, loop-mounted ext4)
+$ cp src-plain.pdf /mnt/disk/report.pdf; qvm-convert-pdf /mnt/disk/report.pdf; echo "exit code: $?"; echo "-- /mnt/disk:"; ls -1 /mnt/disk/*.pdf; echo "-- ~/QubesUntrustedPDFs:"; ls -1 ~/QubesUntrustedPDFs 2>&1
+Sending file to Disposable VM...
+ /mnt/disk/report.pdf...0/?
+ /mnt/disk/report.pdf...0/?
+ /mnt/disk/report.pdf...0/?
+ /mnt/disk/report.pdf...1/1
+ /mnt/disk/report.pdf...1/1
+ /mnt/disk/report.pdf...fail
+ /mnt/disk/report.pdf...fail
+ /mnt/disk/report.pdf...fail
+error: report.pdf: [Errno 18] Invalid cross-device link: '/mnt/disk/report.pdf' -> '/home/user/QubesUntrustedPDFs/report.pdf'
+Total Sanitized Files:  0/1
+exit code: 1
+-- /mnt/disk:
+/mnt/disk/report.pdf
+/mnt/disk/report.trusted.pdf
+-- ~/QubesUntrustedPDFs:
+
+### R1: PDF in the home directory
+$ cp src-plain.pdf ~/home.pdf; qvm-convert-pdf ~/home.pdf; echo "exit code: $?"; ls -1 ~/home*.pdf ~/QubesUntrustedPDFs/home.pdf
+Sending file to Disposable VM...
+ /home/user/home.pdf...0/?
+ /home/user/home.pdf...0/?
+ /home/user/home.pdf...0/?
+ /home/user/home.pdf...1/1
+ /home/user/home.pdf...1/1
+ /home/user/home.pdf...done
+ /home/user/home.pdf...done
+ /home/user/home.pdf...done
+Total Sanitized Files:  1/1
+exit code: 0
+/home/user/QubesUntrustedPDFs/home.pdf
+/home/user/home.trusted.pdf
+
+### R2: --in-place on a /tmp file
+$ cp src-plain.pdf /tmp/inplace.pdf; qvm-convert-pdf --in-place /tmp/inplace.pdf; echo "exit code: $?"; ls -1 /tmp/inplace*; ls ~/QubesUntrustedPDFs/inplace.pdf 2>&1 | head -1; pdfinfo /tmp/inplace.pdf | grep -E "^(Producer|Creator|Pages)"
+Sending file to Disposable VM...
+ /tmp/inplace.pdf...0/?
+ /tmp/inplace.pdf...0/?
+ /tmp/inplace.pdf...0/?
+ /tmp/inplace.pdf...1/1
+ /tmp/inplace.pdf...1/1
+ /tmp/inplace.pdf...done
+ /tmp/inplace.pdf...done
+ /tmp/inplace.pdf...done
+Total Sanitized Files:  1/1
+exit code: 0
+/tmp/inplace.trusted.pdf
+ls: cannot access '/home/user/QubesUntrustedPDFs/inplace.pdf': No such file or directory
+I/O Error: Couldn't open file '/tmp/inplace.pdf': No such file or directory.
+
+### R3: --archive to a custom directory, file in /tmp
+$ cp src-plain.pdf /tmp/custom.pdf; qvm-convert-pdf --archive ~/myarchive /tmp/custom.pdf; echo "exit code: $?"; ls -1 /tmp/custom*; ls -1 ~/myarchive
+Sending file to Disposable VM...
+ /tmp/custom.pdf...0/?
+ /tmp/custom.pdf...0/?
+ /tmp/custom.pdf...0/?
+ /tmp/custom.pdf...1/1
+ /tmp/custom.pdf...1/1
+ /tmp/custom.pdf...fail
+ /tmp/custom.pdf...fail
+ /tmp/custom.pdf...fail
+error: custom.pdf: [Errno 18] Invalid cross-device link: '/tmp/custom.pdf' -> '/home/user/myarchive/custom.pdf'
+Total Sanitized Files:  0/1
+exit code: 1
+/tmp/custom.pdf
+/tmp/custom.trusted.pdf
+
+### R4: same name already in the archive (home file, then /tmp file)
+$ echo old > ~/QubesUntrustedPDFs/dup.pdf; cp src-plain.pdf ~/dup.pdf; qvm-convert-pdf ~/dup.pdf; echo "exit code: $?"; sha256sum ~/QubesUntrustedPDFs/dup.pdf; echo old > ~/QubesUntrustedPDFs/dup2.pdf; cp src-plain.pdf /tmp/dup2.pdf; qvm-convert-pdf /tmp/dup2.pdf; echo "exit code: $?"; sha256sum ~/QubesUntrustedPDFs/dup2.pdf; ls -1 /tmp/dup2*
+Sending file to Disposable VM...
+ /home/user/dup.pdf...0/?
+ /home/user/dup.pdf...0/?
+ /home/user/dup.pdf...0/?
+ /home/user/dup.pdf...1/1
+ /home/user/dup.pdf...1/1
+ /home/user/dup.pdf...done
+ /home/user/dup.pdf...done
+ /home/user/dup.pdf...done
+Total Sanitized Files:  1/1
+exit code: 0
+eff88092547da0397df493d7a7f2bee93784ce6c572402e9cd4c734231a1870c  /home/user/QubesUntrustedPDFs/dup.pdf
+Sending file to Disposable VM...
+ /tmp/dup2.pdf...0/?
+ /tmp/dup2.pdf...0/?
+ /tmp/dup2.pdf...0/?
+ /tmp/dup2.pdf...1/1
+ /tmp/dup2.pdf...1/1
+ /tmp/dup2.pdf...fail
+ /tmp/dup2.pdf...fail
+ /tmp/dup2.pdf...fail
+error: dup2.pdf: [Errno 18] Invalid cross-device link: '/tmp/dup2.pdf' -> '/home/user/QubesUntrustedPDFs/dup2.pdf'
+Total Sanitized Files:  0/1
+exit code: 1
+01d09d19c2139a46aebfb577780d123d7396e97201bc7ead210a2ebff8239dee  /home/user/QubesUntrustedPDFs/dup2.pdf
+/tmp/dup2.pdf
+/tmp/dup2.trusted.pdf
+
+### R5: two files and a directory in one call
+$ mkdir -p ~/dir && cp src-plain.pdf ~/dir/d1.pdf && cp src-three.pdf ~/dir/d2.pdf && cp src-plain.pdf ~/m1.pdf && cp src-plain.pdf /tmp/m2.pdf; qvm-convert-pdf ~/m1.pdf /tmp/m2.pdf ~/dir; echo "exit code: $?"; ls -1 ~/m1* /tmp/m2* ~/dir
+Sending files to Disposable VMs...
+ /home/user/m1.pdf...0/?
+ /tmp/m2.pdf...0/?[A
+ /home/user/dir/d1.pdf...0/?[A[A
+ /home/user/dir/d2.pdf...0/?[A[A[A
+ /home/user/m1.pdf...0/?
+ /home/user/m1.pdf...0/?
+ /home/user/m1.pdf...1/1
+ /home/user/m1.pdf...1/1
+ /home/user/m1.pdf...done
+ /home/user/m1.pdf...done
+ /home/user/dir/d2.pdf...0/?[A[A[A
+ /home/user/dir/d2.pdf...0/?[A[A[A
+ /home/user/dir/d2.pdf...1/3[A[A[A
+ /home/user/dir/d2.pdf...1/3[A[A[A
+ /home/user/dir/d2.pdf...1/3[A[A[A
+ /home/user/dir/d2.pdf...2/3[A[A[A
+ /home/user/dir/d2.pdf...2/3[A[A[A
+ /home/user/dir/d2.pdf...2/3[A[A[A
+ /home/user/dir/d2.pdf...3/3[A[A[A
+ /home/user/dir/d2.pdf...3/3[A[A[A
+ /home/user/dir/d2.pdf...done[A[A[A
+ /home/user/dir/d2.pdf...done[A[A[A
+ /home/user/dir/d1.pdf...0/?[A[A
+ /home/user/dir/d1.pdf...0/?[A[A
+ /home/user/dir/d1.pdf...1/1[A[A
+ /home/user/dir/d1.pdf...1/1[A[A
+ /home/user/dir/d1.pdf...done[A[A
+ /home/user/dir/d1.pdf...done[A[A
+ /tmp/m2.pdf...0/?[A
+ /tmp/m2.pdf...0/?[A
+ /tmp/m2.pdf...1/1[A
+ /tmp/m2.pdf...1/1[A
+ /tmp/m2.pdf...fail[A
+ /tmp/m2.pdf...fail[A
+ /home/user/m1.pdf...done
+ /tmp/m2.pdf...fail
+ /home/user/dir/d1.pdf...done
+ /home/user/dir/d2.pdf...done
+error: m2.pdf: [Errno 18] Invalid cross-device link: '/tmp/m2.pdf' -> '/home/user/QubesUntrustedPDFs/m2.pdf'
+Total Sanitized Files:  3/4
+exit code: 1
+/home/user/m1.trusted.pdf
+/tmp/m2.pdf
+/tmp/m2.trusted.pdf
+/home/user/dir:
+d1.trusted.pdf
+d2.trusted.pdf
+
+### R6: read-only archive directory that already holds a file of the same name (home file)
+$ mkdir ~/roarch; echo old > ~/roarch/ro.pdf; chmod 555 ~/roarch; cp src-plain.pdf ~/ro.pdf; qvm-convert-pdf --archive ~/roarch ~/ro.pdf; echo "exit code: $?"; echo "-- first bytes of ~/roarch/ro.pdf: $(head -c 4 ~/roarch/ro.pdf)"; ls -1 ~/ro*.pdf; chmod 755 ~/roarch
+Sending file to Disposable VM...
+ /home/user/ro.pdf...0/?
+ /home/user/ro.pdf...0/?
+ /home/user/ro.pdf...0/?
+ /home/user/ro.pdf...1/1
+ /home/user/ro.pdf...1/1
+ /home/user/ro.pdf...fail
+ /home/user/ro.pdf...fail
+ /home/user/ro.pdf...fail
+error: ro.pdf: [Errno 13] Permission denied: '/home/user/ro.pdf' -> '/home/user/roarch/ro.pdf'
+Total Sanitized Files:  0/1
+exit code: 1
+-- first bytes of ~/roarch/ro.pdf: old
+/home/user/ro.pdf
+/home/user/ro.trusted.pdf
+
+### R7: directory of the same name already in the archive (home file)
+$ mkdir -p ~/QubesUntrustedPDFs/sub.pdf; cp src-plain.pdf ~/sub.pdf; qvm-convert-pdf ~/sub.pdf; echo "exit code: $?"; ls -1 ~/sub*.pdf; echo "-- inside ~/QubesUntrustedPDFs/sub.pdf:"; ls -A ~/QubesUntrustedPDFs/sub.pdf
+Sending file to Disposable VM...
+ /home/user/sub.pdf...0/?
+ /home/user/sub.pdf...0/?
+ /home/user/sub.pdf...0/?
+ /home/user/sub.pdf...1/1
+ /home/user/sub.pdf...1/1
+ /home/user/sub.pdf...fail
+ /home/user/sub.pdf...fail
+ /home/user/sub.pdf...fail
+error: sub.pdf: [Errno 21] Is a directory: '/home/user/sub.pdf' -> '/home/user/QubesUntrustedPDFs/sub.pdf'
+Total Sanitized Files:  0/1
+exit code: 1
+/home/user/sub.pdf
+/home/user/sub.trusted.pdf
+-- inside ~/QubesUntrustedPDFs/sub.pdf:
+
+### R8: directory of the same name already in the archive (/tmp file)
+$ mkdir -p ~/QubesUntrustedPDFs/nest.pdf; cp src-plain.pdf /tmp/nest.pdf; qvm-convert-pdf /tmp/nest.pdf; echo "exit code: $?"; ls -1 /tmp/nest*; echo "-- inside ~/QubesUntrustedPDFs/nest.pdf:"; ls -A ~/QubesUntrustedPDFs/nest.pdf
+Sending file to Disposable VM...
+ /tmp/nest.pdf...0/?
+ /tmp/nest.pdf...0/?
+ /tmp/nest.pdf...0/?
+ /tmp/nest.pdf...1/1
+ /tmp/nest.pdf...1/1
+ /tmp/nest.pdf...fail
+ /tmp/nest.pdf...fail
+ /tmp/nest.pdf...fail
+error: nest.pdf: [Errno 18] Invalid cross-device link: '/tmp/nest.pdf' -> '/home/user/QubesUntrustedPDFs/nest.pdf'
+Total Sanitized Files:  0/1
+exit code: 1
+/tmp/nest.pdf
+/tmp/nest.trusted.pdf
+-- inside ~/QubesUntrustedPDFs/nest.pdf:
+## done Wed Dec 16 08:19:56 AM UTC 2026
