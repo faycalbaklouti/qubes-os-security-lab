@@ -4,6 +4,8 @@ PR: https://github.com/QubesOS/qubes-gui-daemon/pull/198. Tested: tree `8d6de2cc
 
 A qube that has the microphone attached can stop reading the recorded audio, or read it slowly. On `main`, `pacat-simple-vchan` then waits inside a vchan write and doesn't notice `qvm-device mic detach`: the recording stream stays connected, and audio recorded after the detach reaches the qube. With the revision the stream is disconnected within 30 ms of the detach, and no audio recorded after it arrives.
 
+Qubes OS 4.3 is affected too. The [first record](../QubesOS__qubes-gui-daemon__198/README.md) of this PR shows the late detach with the official 4.3.20 packages.
+
 ## Result: three runs
 
 Bare-metal Qubes OS 4.3.2. RPMs built from `main`, from the revision, and from `main` again were installed in dom0 one after the other. dom0 plays bytes `0x11` into the recorded source before `qvm-device mic detach` and bytes `0x5A` after it. A test program in the qube takes the place of the audio agent and counts both. `/audio-input/<qube>` is the state `pacat-simple-vchan` reports in QubesDB. The run reads it every 20 ms.

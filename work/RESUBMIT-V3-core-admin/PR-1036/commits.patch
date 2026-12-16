@@ -1,0 +1,126 @@
+From 9a518573802dd964bccea75b1f4ca0d3c50fa1b8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 01:25:26 +0000
+Subject: [PATCH 1/3] tests: give the mock qubes a firewall without rules
+
+The mock qubes use LocalVM as their spec, and LocalVM has no firewall
+attribute, so code that reads the firewall rules of each qube fails on
+them. Give them an empty rule list.
+---
+ qubes/tests/api_internal.py | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/qubes/tests/api_internal.py b/qubes/tests/api_internal.py
+index 96ed4dd0..cc68129f 100644
+--- a/qubes/tests/api_internal.py
++++ b/qubes/tests/api_internal.py
+@@ -73,6 +73,7 @@ class TC_00_API_Misc(qubes.tests.QubesTestCase):
+             is_running=mock.Mock(),
+             get_power_state=mock.Mock(),
+             remove_preload_excess=mock.Mock(),
++            firewall=mock.Mock(rules=[]),
+         )
+         vm.features.check_with_template.side_effect = features.get
+         vm.features.get.side_effect = features.get
+-- 
+2.43.0
+
+
+From 534bc99e258d46e2394b6e930ce946592d9afcf8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 01:26:00 +0000
+Subject: [PATCH 2/3] Drop expired firewall rules on resume
+
+A timer on the event loop removes temporary (expire=) firewall rules,
+and its clock stops while the system is suspended. After a resume the
+net qube keeps enforcing such a rule for as long as the system slept,
+at most the time the rule had left. qvm-firewall already hides it as
+expired.
+
+Save the firewall of every qube that has expiring rules before the
+qubes are resumed. Saving skips expired rules, updates the net qube's
+QubesDB for a running qube and schedules the timer for the rules that
+are still valid.
+---
+ qubes/api/internal.py | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/qubes/api/internal.py b/qubes/api/internal.py
+index 884a72a2..90848045 100644
+--- a/qubes/api/internal.py
++++ b/qubes/api/internal.py
+@@ -410,6 +410,15 @@ class QubesInternalAPI(qubes.api.AbstractQubesAPI):
+                 continue
+             if not isinstance(vm, qubes.vm.LocalVM):
+                 continue
++            # The timer that ends temporary (expire=) firewall rules stops
++            # while the system sleeps. Saving drops the rules that expired
++            # meanwhile and re-arms the timer for the others. The resume
++            # tasks start after this loop, so every save comes first.
++            try:
++                if any(rule.expire for rule in vm.firewall.rules):
++                    vm.firewall.save()
++            except Exception as e:  # pylint: disable=broad-except
++                vm.log.warning("Failed to expire firewall rules: %s", str(e))
+             if vm.name in previously_paused:
+                 continue
+             if vm.get_power_state() in ["Paused", "Suspended"]:
+-- 
+2.43.0
+
+
+From 2a29fa62d835c3d3dcd7d2ece3ee6c5b496955b6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 01:26:30 +0000
+Subject: [PATCH 3/3] tests: drop expired firewall rules on resume
+
+---
+ qubes/tests/api_internal.py | 32 ++++++++++++++++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/qubes/tests/api_internal.py b/qubes/tests/api_internal.py
+index cc68129f..47613c5d 100644
+--- a/qubes/tests/api_internal.py
++++ b/qubes/tests/api_internal.py
+@@ -219,6 +219,38 @@ class TC_00_API_Misc(qubes.tests.QubesTestCase):
+         )
+         self.assertNotIn(("resume", (), {}), paused_vm.mock_calls)
+ 
++    def test_002_suspend_post_expire_firewall_rules(self):
++        plain_vm = self.create_mockvm()
++        plain_vm.get_power_state.return_value = "Paused"
++        plain_vm.firewall.rules = [mock.Mock(expire=None)]
++
++        expiring_vm = self.create_mockvm()
++        expiring_vm.get_power_state.return_value = "Paused"
++        expiring_vm.firewall.rules = [
++            mock.Mock(expire=None),
++            mock.Mock(expire="2099450306"),
++        ]
++
++        saved_when_resumed = []
++        plain_vm.resume.side_effect = lambda: saved_when_resumed.append(
++            expiring_vm.firewall.save.called
++        )
++
++        self.domains.update({"plain": plain_vm, "expiring": expiring_vm})
++
++        with mock.patch.object(
++            qubes.api.internal,
++            "PREVIOUSLY_PAUSED",
++            "/tmp/qubes-previously-paused.tmp",
++        ):
++            ret = self.call_mgmt_func(b"internal.SuspendPost")
++        self.assertIsNone(ret)
++        expiring_vm.firewall.save.assert_called_once_with()
++        plain_vm.firewall.save.assert_not_called()
++        expiring_vm.resume.assert_awaited_once_with()
++        # the first qube runs again only after the later one was saved
++        self.assertEqual(saved_when_resumed, [True])
++
+     def test_010_get_system_info(self):
+         self.dom0.name = "dom0"
+         self.dom0.features = {}
+-- 
+2.43.0
+

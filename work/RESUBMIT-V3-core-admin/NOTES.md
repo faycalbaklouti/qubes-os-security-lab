@@ -1,0 +1,56 @@
+# RESUBMIT-V3-core-admin lane notes
+
+Lane host: aws2 (qubes-lab-aws2, boot_id e8ad5338-df7d-4ce8-b79d-67546ebeb636). Lab host for the lane dir: aws (lab host, boot_id 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725).
+Model: anthropic/claude-opus-5-5 for every step of this lane (PI_MODEL; family.note: the writer gate moved the lane from Fable 5.2 to Opus 5.5 at 2026-12-16T00:39:15Z because Fable access is constrained). The transcript check before queueing is recorded at the end of this file.
+
+skills loaded: qubes-code-quality debe010d, qubes-description-quality 05feccfa, clear-human-communication ce0062ea, qubes-submission-council cbac893b, qubes-maintainer-review cac13d2e 2026-12-16T00:49:02Z
+guide read: qubes-core-admin (references/repos/qubes-core-admin.md e20b9509, references/families/core-admin.md 657e667a) 2026-12-16T00:49:02Z
+Also read before the first repository read: /srv/lanes/rules/{PROOF-RULES,REVIEW-RULES,CLARITY-RULES}.md, the RESUBMIT/queue parts of BRIEF.md, DUP-999-ROOTCAUSE/INSTRUCTIONS.md, JUDGE-QUEUE/README.md, the executor's contract (tracker ops/tools/resubmit_apply.py of 2026-12-16T00:23Z: pr-revision and pr-keep keys, the one-sentence disclosure form), ops/tools/proof_step.py (proof_author_lane, the Gemini-text check), council.py, prose_writer.py.
+
+## State read (GitHub snapshot taken 2026-12-15T23:51:22Z; fork heads read again with git ls-remote at 00:50Z)
+
+| PR | head on GitHub | parent | commits | review or comment by a person |
+|---|---|---|---|---|
+| #1000 | 50ef69c4 | 73933dd1 | 1 | none (codecov bot only) |
+| #1015 | cf724bf8 | d6f47cb4 | 1 | none (codecov bot only; title and grounds paragraph edited by our judge 14 Dec 21:05Z) |
+| #1029 | 639dab77 | d6f47cb4 | 1 | none (codecov bot only) |
+| #1032 | 7b820853 | e4f81ba1 | 1 | none (codecov bot only) |
+| #1036 | d3b98311 | e4f81ba1 | 1 | none (codecov bot only) |
+
+Every head is the one the earlier reworks read on 14 Dec, so their decisions, proofs and facts still match the branches. Nobody asked for a change, so no reply is owed and no item has `reply_file`.
+Upstream `main` is fb2b66d8 (5 commits after 54618967: events.py, two integ test files, setup.cfg); none touches a file of these PRs. `release4.3` is d092db8b.
+
+Duplicate check (00:58Z): JUDGE-QUEUE has no open item for these five PRs. RESUBMIT-CODE-core-admin-{1000,1029,1032,1036}, RESUBMIT-CODE-core-admin-w2b-1015, SEC-KIND-SWEEP-...-1015 and TIGHTEN-POSTS-...-{1029,1032,1036} are held; SEC-KIND-XFAM-...-1015 is done. docs/submissions.md lists the five PRs as ours, open. This lane's items supersede the held RESUBMIT-CODE ones, as the orchestrator's hold notes of 2026-12-16T00:01Z say.
+
+## Reused from the earlier reworks
+
+The bundles of the held items, checked: `git bundle verify` ok, and each head and tree as recorded.
+
+| PR | earlier commit | base | tree | bundle sha256 |
+|---|---|---|---|---|
+| #1000 | 7c22a020 | 54618967 | f8a23152675d8f26384a7054a3f8053ad809068f | d5a3c630... |
+| #1015 | cc29073e | 54618967 | e5f5982c9f76e4bcc771abc1b3c15f988cb38728 | c49b8aab... |
+| #1029 | bb91b99f | 54618967 | 655b64f80aa12ca887177435cf811490ce41c748 | f0a34589... |
+| #1032 | db5f38c6 | 54618967 | a9842ffcd18a276c3b8606cc6e85fb6a8835e157 | 9cbcafa6... |
+| #1036 | e5cb6ef3 | e4f81ba1 | dbab1ff64554b1127b77c81dad792e62ac75a9d6 | 2c9dc160... |
+
+## The split (qubes-code-quality C4.7)
+
+Each earlier commit became two on the same base: the fix commit with the non-test files and the earlier commit's message unchanged (author date kept), then a `tests:` commit with the test files. The new tests fail without the fix, so they come after it. The final tree of every branch is byte-identical to the earlier tree (`git rev-parse HEAD^{tree}` equal), so the live proofs ran on the code that ships and are not repeated.
+
+## Duplication counts (C3.7) and style-check WARNs on the final trees
+
+- #1000: `os.path.join(<dir_path>, <firewall_conf>)` 3 places on base, 3 on head; `os.path.exists(firewall_conf)` 2 and 2. No WARN.
+- #1015: a firewall comparison in `qubes/vm`: 0 on base, 1 on head. WARN `test-copy` twice (qubes/tests/integ/dispvm.py 1838-1843 and 1846-1852): the new integration test has the set-up of its three siblings test_019 to test_021, one copy per reason as that file does; a shared helper would rewrite the three existing tests.
+- #1029: the filter `hasattr(vm, "netvm") and vm.property_is_default("netvm")` 2 on base, 2 on head. WARN `size` (54 changed non-test lines): 31 of them are the existing loop body of `on_property_pre_set_default_netvm` re-indented, `git diff -w` shows 9 added and 2 removed lines in qubes/app.py; the alternative writes the filter a third time. WARN `prod-copy` (qubes/app.py 2059-2062 and qubes/vm/mix/net.py 575): that is the existing `fire_event("property-pre-set:netvm", ...)` call, re-indented, not new code.
+- #1032: `startswith(PROTECTED_TAG_PREFIXES)` 1 on base, 1 on head. No WARN.
+- #1036: the loop over `self.app.domains` with the two `isinstance` filter lines, 4 on base, 5 on head. WARN `same-stmt`: every save must finish before the first qube runs again, so it is a step of its own before the resume loop, in the form of the function's other steps; without the filter lines every resume would log a warning for dom0, which has no firewall.
+
+Commit messages: `style-check --kind commit-msg --repo QubesOS/qubes-core-admin` on all ten: 0 failures, 0 warnings (`scratch/style-round0.txt`; INFO only).
+
+## Lab capacity for the #1036 S3 re-run (private nested lab, 12 GB)
+
+- 2026-12-16T01:46:01Z e2e1: CAPACITY WAIT host=e2e1 private_labs=0/1 load=9.63/6 mem_avail=17G need=12G reason: load>=6 mem_after<6G
+- 2026-12-16T01:46:04Z aws3: ssh: connect to host <lab host> port 22: Connection timed out
+- 2026-12-16T01:46:14Z aws4: ssh: connect to host <lab host> port 22: Connection timed out
+- Earlier checks: 01:13Z e2e1 CAPACITY WAIT (24 GB: mem_avail 20G), 01:26Z e2e1 CAPACITY WAIT (13 GB: load 7.06/6, mem_avail 16G); aws3 and aws4 ssh timed out at 01:13Z. A monitor re-checks every 10 minutes and reports only CAPACITY OK.

@@ -1,0 +1,2086 @@
+From dd1751c0f63a123535129cac1cd7903cbd7a3d06 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 01:56:20 +0000
+Subject: [PATCH 1/2] Add qubes.ConnectUDP and qvm-connect-udp
+
+Forward UDP datagrams between two qubes, as qubes.ConnectTCP does for
+TCP. "qvm-connect-udp [--bind ADDRESS] [--max-senders N]
+[LOCALPORT]:QUBE:PORT" listens on ADDRESS:LOCALPORT, 127.0.0.1 by
+default. It carries all senders over one qrexec call to
+qubes.ConnectUDP+PORT, which sends to 127.0.0.1:PORT in the target. The
+port comes only from the service argument, which dom0 policy authorizes.
+No allow rule is installed.
+
+On the qrexec stream each datagram is a frame: a 32-bit association id,
+a 16-bit length and the payload. Each sender is an association with its
+own source port in the target. Id 0 tells the service that the listener
+dropped an association. Up to N senders (256 by default, at
+most 4096) have a place at a time. A sender quiet for a minute loses its
+place. When all places are taken, a new sender takes the place of one
+that has been quiet for at least a second.
+
+UDP on loopback drops a datagram when the receiving socket's buffer is
+full, and qrexec delivers datagrams in bursts. So before sending to a
+local receiver, both ends ask the kernel how full that socket's buffer
+is and how much of it the receiver has still to read. They use
+sock_diag, which needs no privilege, and an answer serves for 200 us.
+While the buffer is full, they sleep, and the datagrams of the call's
+other senders wait too. A pause lasts as long as the receiver would take
+to make room at the pace it has been reading, at most 20 ms. It never
+lasts longer than the receiver would take to read half its buffer, so
+that a receiver that reads again gets more before it runs out. A
+receiver whose pace is not known yet may wait about 3 ms. A receiver
+that reads nothing for 250 ms gets datagrams without waiting until it
+reads again. Datagrams that other programs send to the same socket are
+not held back.
+
+The listener's socket into qrexec gets a 4 MiB send buffer, capped at
+net.core.wmem_max. So while qrexec stalls for a moment, the listener
+goes on reading datagrams instead of leaving them to overflow its UDP
+socket.
+
+A gigabit of small datagrams is too many for one system call each. The
+listener receives up to 64 datagrams per call (recvmmsg), and each end
+sends a sender's datagrams with one call (sendmmsg). A run of one size
+to a local receiver goes as one UDP segmentation message, which the
+receiving socket splits into the separate datagrams again.
+
+A call uses qrexec's 1 MiB rings, for throughput, only where the qube's
+gntalloc limit has been raised far above the kernel's default of 1024
+pages. The Qubes GUI agent raises it to 2^30. Otherwise a call uses
+qrexec's default rings: a call with 1 MiB rings takes 513 of those
+pages, so at the default limit a second one would fail to start.
+
+Both programs are in Rust (qubes-rpc/connect-udp), on tokio, tokio-util,
+bytes, futures-util, socket2 and libc, built offline from the
+distribution's crates; Arch Linux fetches the crates locked in
+archlinux/Cargo.lock. They need rustc 1.63 or later. The build keeps its
+directory out of the binaries, so that builds reproduce.
+
+Fixes QubesOS/qubes-issues#11335
+---
+ .gitignore                                    |   2 +
+ .gitlab-ci.yml                                |   6 +
+ README.md                                     |   4 +-
+ archlinux/Cargo.lock                          | 200 +++++++
+ archlinux/PKGBUILD.in                         |  11 +-
+ debian/control                                |   8 +
+ debian/qubes-core-agent.install               |   3 +
+ doc/vm-tools/qvm-connect-udp.rst              |  97 ++++
+ qubes-rpc/Makefile                            |  29 +-
+ qubes-rpc/connect-udp/Cargo.toml              |  26 +
+ qubes-rpc/connect-udp/src/batch.rs            | 287 ++++++++++
+ .../src/bin/connect-udp-service.rs            | 208 +++++++
+ .../connect-udp/src/bin/qvm-connect-udp.rs    | 340 +++++++++++
+ qubes-rpc/connect-udp/src/lib.rs              | 535 ++++++++++++++++++
+ rpm_spec/core-agent.spec.in                   |  20 +
+ 15 files changed, 1770 insertions(+), 6 deletions(-)
+ create mode 100644 archlinux/Cargo.lock
+ create mode 100644 doc/vm-tools/qvm-connect-udp.rst
+ create mode 100644 qubes-rpc/connect-udp/Cargo.toml
+ create mode 100644 qubes-rpc/connect-udp/src/batch.rs
+ create mode 100644 qubes-rpc/connect-udp/src/bin/connect-udp-service.rs
+ create mode 100644 qubes-rpc/connect-udp/src/bin/qvm-connect-udp.rs
+ create mode 100644 qubes-rpc/connect-udp/src/lib.rs
+
+diff --git a/.gitignore b/.gitignore
+index 9a4af864..3c2dad38 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -16,6 +16,8 @@ pkgs
+ # Compiled binaries
+ /qubes-rpc/bin-qfile-unpacker
+ /qubes-rpc/qubes-fs-tree-check
++/qubes-rpc/connect-udp/target/
++/qubes-rpc/connect-udp/Cargo.lock
+ # SELinux stuff
+ /selinux/*.if
+ /selinux/*.pp
+diff --git a/.gitlab-ci.yml b/.gitlab-ci.yml
+index c478e8cb..bba8f3d1 100644
+--- a/.gitlab-ci.yml
++++ b/.gitlab-ci.yml
+@@ -4,6 +4,12 @@ checks:tests:
+   before_script:
+   - sudo dnf install -y python3-pip python3-gobject-base ShellCheck
+       'pkgconfig(icu-uc)' sequoia-sqv GraphicsMagick librsvg2-tools
++      cargo rust rust-bytes-devel rust-futures-util-devel rust-libc-devel
++      rust-socket2-devel
++      rust-tokio-devel rust-tokio+io-util-devel rust-tokio+macros-devel
++      rust-tokio+net-devel rust-tokio+process-devel rust-tokio+rt-devel
++      rust-tokio+sync-devel rust-tokio+time-devel rust-tokio-util-devel
++      rust-tokio-util+codec-devel
+   - pip3 install --quiet -r ci/requirements.txt
+   - git clone https://github.com/QubesOS/qubes-linux-utils ~/qubes-linux-utils
+   - make -C ~/qubes-linux-utils/qrexec-lib all
+diff --git a/README.md b/README.md
+index c9082963..7ff2b655 100644
+--- a/README.md
++++ b/README.md
+@@ -18,6 +18,8 @@ See the [Qubes OS documentation](https://www.qubes-os.org/doc/) for more.
+   They cover file copy, open in VM, start apps, run commands, backup and restore, clock sync, suspend, app menus and more.
+   It also has the tools that call such services from inside the qube, like `qvm-copy`, `qvm-move`, `qvm-open-in-vm`, `qvm-open-in-dvm` and `qvm-run-vm`.
+   The C helpers that send and receive copied files are here too.
++  `qvm-connect-udp` forwards a local UDP port to a loopback service in another qube using `qubes.ConnectUDP`; both are in Rust, in `qubes-rpc/connect-udp/`.
++  See the [manual](doc/vm-tools/qvm-connect-udp.rst) for a per-port policy example.
+   Most of it is in the main package.
+   - `qubes-rpc/nautilus/`, `caja/`, `thunar/`, `pcmanfm-qt/`, `kde/`: file manager menu entries to copy or move files to another qube, or open them in a disposable.
+     Nautilus, Caja and Thunar each have their own package.
+@@ -61,7 +63,7 @@ See the [Qubes OS documentation](https://www.qubes-os.org/doc/) for more.
+   a udev rule that brings hot-plugged memory online,
+   and the Qubes master signing key.
+ - `selinux/`: SELinux policy for the agent tools (`qubes-core-agent-selinux`, RPM only).
+-- `doc/`: man pages for `qvm-copy`, `qvm-move`, `qvm-open-in-vm`, `qvm-open-in-dvm` and `qvm-run-vm`.
++- `doc/`: man pages for `qvm-copy`, `qvm-move`, `qvm-open-in-vm`, `qvm-open-in-dvm`, `qvm-run-vm` and `qvm-connect-udp`.
+ 
+ Build and test files:
+ 
+diff --git a/archlinux/Cargo.lock b/archlinux/Cargo.lock
+new file mode 100644
+index 00000000..b4074a6f
+--- /dev/null
++++ b/archlinux/Cargo.lock
+@@ -0,0 +1,200 @@
++# This file is automatically @generated by Cargo.
++# It is not intended for manual editing.
++version = 3
++
++[[package]]
++name = "bytes"
++version = "1.12.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
++
++[[package]]
++name = "errno"
++version = "0.3.15"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
++dependencies = [
++ "libc",
++ "windows-sys",
++]
++
++[[package]]
++name = "futures-core"
++version = "0.3.34"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "92d699e522242e69e3003b94ecc1f960f3a5e015aa7c5d7486e65ad01dd94f5e"
++
++[[package]]
++name = "futures-sink"
++version = "0.3.34"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1944426bf7d03f1d14f708785e4b33efd750b36d48a157b836b3efc15ede8e1d"
++
++[[package]]
++name = "futures-task"
++version = "0.3.34"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cd417de3d1d015fc3bfd2b1ea46dfc7bab72ef86f1cc7cc9c78e728b34a6d1fd"
++
++[[package]]
++name = "futures-util"
++version = "0.3.34"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0d50a92467f8ba5dd6e3ee5d4bd04d73ab2e4e1c44474a0674821dfce14b79bc"
++dependencies = [
++ "futures-core",
++ "futures-task",
++ "pin-project-lite",
++]
++
++[[package]]
++name = "libc"
++version = "0.2.191"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
++
++[[package]]
++name = "mio"
++version = "1.2.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "20521a903f02b0a573cd6840e9d0a5a0cc043d361fe924092cd70f8556cc9c4a"
++dependencies = [
++ "libc",
++ "wasi",
++ "windows-sys",
++]
++
++[[package]]
++name = "pin-project-lite"
++version = "0.2.19"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
++
++[[package]]
++name = "proc-macro2"
++version = "1.0.107"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
++dependencies = [
++ "unicode-ident",
++]
++
++[[package]]
++name = "qubes-connect-udp"
++version = "1.0.0"
++dependencies = [
++ "bytes",
++ "futures-util",
++ "libc",
++ "socket2",
++ "tokio",
++ "tokio-util",
++]
++
++[[package]]
++name = "quote"
++version = "1.0.47"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
++dependencies = [
++ "proc-macro2",
++]
++
++[[package]]
++name = "signal-hook-registry"
++version = "1.4.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e8688983a5d291cd2220e0f2823aa7b29a2c221ae7066b5815408ea3a3808a34"
++dependencies = [
++ "errno",
++ "libc",
++]
++
++[[package]]
++name = "socket2"
++version = "0.6.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
++dependencies = [
++ "libc",
++ "windows-sys",
++]
++
++[[package]]
++name = "syn"
++version = "3.0.10"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "unicode-ident",
++]
++
++[[package]]
++name = "tokio"
++version = "1.54.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3"
++dependencies = [
++ "bytes",
++ "libc",
++ "mio",
++ "pin-project-lite",
++ "signal-hook-registry",
++ "socket2",
++ "tokio-macros",
++ "windows-sys",
++]
++
++[[package]]
++name = "tokio-macros"
++version = "2.7.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "78773a2a397f451582ce068015985c33193cf6dea8b74d2a639fe457b2f07b0e"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn",
++]
++
++[[package]]
++name = "tokio-util"
++version = "0.7.20"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e464cf451ba96ebfc6f9b6542f17ee8b8956e33f1e40d9690624e59d7a7f8a4b"
++dependencies = [
++ "bytes",
++ "futures-core",
++ "futures-sink",
++ "libc",
++ "pin-project-lite",
++ "tokio",
++]
++
++[[package]]
++name = "unicode-ident"
++version = "1.0.27"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
++
++[[package]]
++name = "wasi"
++version = "0.11.1+wasi-snapshot-preview1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
++
++[[package]]
++name = "windows-link"
++version = "0.2.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
++
++[[package]]
++name = "windows-sys"
++version = "0.61.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
++dependencies = [
++ "windows-link",
++]
+diff --git a/archlinux/PKGBUILD.in b/archlinux/PKGBUILD.in
+index 2954543c..e3e5f8f4 100644
+--- a/archlinux/PKGBUILD.in
++++ b/archlinux/PKGBUILD.in
+@@ -8,6 +8,7 @@ arch=("x86_64")
+ url="https://qubes-os.org/"
+ license=('GPL-2.0-or-later')
+ makedepends=(
++    cargo
+     gcc
+     make
+ 
+@@ -28,6 +29,14 @@ _pkgnvr="${pkgname}-${pkgver}-${pkgrel}"
+ source=("${_pkgnvr}.tar.gz")
+ sha256sums=(SKIP)
+ 
++prepare() {
++    cd "${_pkgnvr}"
++    # Arch Linux ships no Rust crates as packages: fetch the locked ones.
++    mv archlinux/Cargo.lock qubes-rpc/connect-udp/
++    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')" \
++        --manifest-path qubes-rpc/connect-udp/Cargo.toml
++}
++
+ build() {
+     cd "${_pkgnvr}"
+ 
+@@ -39,7 +48,7 @@ build() {
+     sed 's:/usr/sbin/ntpdate:/usr/bin/ntpdate:g' -i qubes-rpc/sync-ntp-clock
+ 
+     for dir in qubes-rpc misc; do
+-        make -C "$dir" VERSION=${pkgver}
++        make -C "$dir" VERSION=${pkgver} CARGO_OFFLINE=--frozen
+     done
+ }
+ 
+diff --git a/debian/control b/debian/control
+index c3ba57a6..7020f943 100644
+--- a/debian/control
++++ b/debian/control
+@@ -3,6 +3,7 @@ Section: admin
+ Priority: extra
+ Maintainer: unman <unman@thirdeyesecurity.org>
+ Build-Depends:
++    cargo,
+     config-package-dev,
+     debhelper,
+     desktop-file-utils,
+@@ -10,6 +11,12 @@ Build-Depends:
+     libpam0g-dev,
+     libqubes-pure-dev (>= 4.3.2),
+     libqubes-rpc-filecopy-dev (>= 4.3.2),
++    librust-bytes-dev (>= 1.2),
++    librust-futures-util-dev (>= 0.3.21),
++    librust-libc-dev (>= 0.2.139),
++    librust-socket2-dev (>= 0.4.4),
++    librust-tokio-dev (>= 1.24),
++    librust-tokio-util-dev (>= 0.7.3),
+     libvchan-xen-dev,
+     libxen-dev,
+     lsb-release,
+@@ -19,6 +26,7 @@ Build-Depends:
+     python3-setuptools,
+     qubesdb-dev,
+     quilt,
++    rustc (>= 1.63),
+     shared-mime-info,
+     xserver-xorg-dev,
+ Standards-Version: 4.4.0.1
+diff --git a/debian/qubes-core-agent.install b/debian/qubes-core-agent.install
+index 25c21ee4..9733e5b1 100644
+--- a/debian/qubes-core-agent.install
++++ b/debian/qubes-core-agent.install
+@@ -35,6 +35,7 @@ etc/qubes-rpc/qubes.SuspendPostAll
+ etc/qubes-rpc/qubes.SuspendPre
+ etc/qubes-rpc/qubes.SuspendPreAll
+ etc/qubes-rpc/qubes.ConnectTCP
++etc/qubes-rpc/qubes.ConnectUDP
+ etc/qubes-rpc/qubes.VMShell
+ etc/qubes-rpc/qubes.VMRootShell
+ etc/qubes-rpc/qubes.VMExec
+@@ -163,6 +164,7 @@ usr/bin/qvm-open-in-dvm
+ usr/bin/qvm-open-in-vm
+ usr/bin/qvm-run-vm
+ usr/bin/qvm-connect-tcp
++usr/bin/qvm-connect-udp
+ usr/bin/qvm-sync-clock
+ usr/lib/environment.d/60-gnome-software-fix.conf
+ usr/lib/dracut/dracut.conf.d/30-qubes.conf
+@@ -181,6 +183,7 @@ usr/lib/qubes/init/qubes-sysinit.sh
+ usr/lib/qubes/init/resize-rootfs-if-needed.sh
+ usr/lib/qubes/init/setup-rw.sh
+ usr/lib/qubes/init/setup-rwdev.sh
++usr/lib/qubes/connect-udp-service
+ usr/lib/qubes/prepare-suspend
+ usr/lib/qubes/qfile-agent
+ usr/lib/qubes/qfile-unpacker
+diff --git a/doc/vm-tools/qvm-connect-udp.rst b/doc/vm-tools/qvm-connect-udp.rst
+new file mode 100644
+index 00000000..fb71b960
+--- /dev/null
++++ b/doc/vm-tools/qvm-connect-udp.rst
+@@ -0,0 +1,97 @@
++==================
++qvm-connect-udp(1)
++==================
++
++NAME
++====
++qvm-connect-udp - forward a local UDP port to a UDP port in another qube
++
++SYNOPSIS
++========
++| qvm-connect-udp [--bind ADDRESS] [--max-senders N] [LOCALPORT]:QUBE:PORT
++
++DESCRIPTION
++===========
++Listen on ADDRESS:LOCALPORT and forward the datagrams to 127.0.0.1:PORT in
++QUBE, using the qubes.ConnectUDP+PORT service, and send the replies back to
++the sender they answer. If LOCALPORT is empty, PORT is used. If QUBE is
++empty, the qrexec policy chooses the target. No NetVM is needed for this.
++
++All senders share one qrexec call, which the first datagram starts. Each
++sender (address and port) gets its own source port in QUBE, so the service
++there can tell the senders apart. A sender that sends and receives nothing
++for 60 seconds loses its place. When every place is taken, a new sender
++gets the place of the sender that has been quiet the longest, if that one
++has been quiet for at least a second. Otherwise the datagram is dropped.
++
++When the call ends, the next datagram starts a new one. If the policy
++refuses the call, qvm-connect-udp exits.
++
++The call uses qrexec's largest buffers, 1 MiB each way, only if the qube's
++gntalloc limit (/sys/module/xen_gntalloc/parameters/limit) has been raised
++far above the kernel's default of 1024 pages, to at least 16384, as the
++Qubes GUI agent does when it starts. Otherwise the call uses qrexec's
++default buffers, which are slower: a call with the largest buffers takes
++513 of those pages, so at the default limit a second one would fail to
++start. The size is chosen when a call starts, and a call keeps it until it
++ends.
++
++UDP on the loopback interface drops a datagram when the receiving socket's
++buffer is full, and qrexec delivers datagrams in bursts. So in both qubes
++the forwarder checks how full the receiving socket is (sock_diag) and,
++while it is full, waits for as long as the receiver keeps reading;
++meanwhile the datagrams of the call's other senders wait too. A receiver
++that reads nothing for 250 ms gets datagrams without waiting, as with
++plain UDP, until it reads again. Datagrams that other programs send to
++the same socket are not held back, so its buffer can still overflow.
++
++Datagrams of one size in a row go to a local receiver as one UDP
++segmentation message, which the receiving socket splits into the original
++datagrams. A program that enabled the UDP_GRO socket option instead gets
++such a run in one read, as it would from a network card.
++
++OPTIONS
++=======
++--bind ADDRESS
++    Listen on ADDRESS instead of 127.0.0.1, for example 0.0.0.0 for all IPv4
++    addresses or :: for all addresses. Anyone who can reach the address can
++    use the forwarder. Replies leave from the address the kernel chooses for
++    the sender.
++
++--max-senders N
++    Forward for at most N senders at a time, from 1 to 4096. The default is
++    256. QUBE needs a free source port for each. A client that uses a new
++    source port for each query, as most DNS resolvers do, takes a place per
++    query, so the default handles about 256 new senders a second.
++
++EXAMPLE
++=======
++To let ``work`` use a DNS resolver listening on 127.0.0.1:53 in ``resolver``,
++put this rule in ``/etc/qubes/policy.d/30-connect-udp.policy`` in dom0::
++
++    qubes.ConnectUDP +53 work resolver allow
++
++Then run in ``work``::
++
++    qvm-connect-udp 1053:resolver:53
++
++and query it with ``dig @127.0.0.1 -p 1053 example.org``. This forwards UDP
++only, not DNS over TCP.
++
++POLICY
++======
++The default policy denies qubes.ConnectUDP. Allow only the port needed: a
++wildcard argument would expose every UDP service on 127.0.0.1 in the
++target. The policy is checked once per call, not once per sender. An ``ask``
++rule prompts when a call starts, and a target of ``@dispvm`` starts one
++disposable for all senders of the call.
++
++WIRE FORMAT
++===========
++Each datagram is a frame: a 4-byte association id and a 2-byte payload
++length, both in network byte order, then the payload, at most 65507 bytes.
++The listener ignores replies whose association id is no longer in use. Id 0
++is for control: its 4-byte payload is the id of an association the listener
++has dropped, and the service then closes that association's socket. The
++service keeps at most 4096 associations per call. The destination port comes
++only from the service argument.
+diff --git a/qubes-rpc/Makefile b/qubes-rpc/Makefile
+index e43987d5..61ab27de 100644
+--- a/qubes-rpc/Makefile
++++ b/qubes-rpc/Makefile
+@@ -15,9 +15,26 @@ CFLAGS := $(DEBUG_FLAGS) -O2 -Wall -Wextra -Werror -fPIC -pie $(CFLAGS)
+ LDFLAGS := $(DEBUG_FLAGS) -pie $(LDFLAGS)
+ LDLIBS := -lqubes-rpc-filecopy -lqubes-pure
+ 
+-.PHONY: all clean install
++# qvm-connect-udp and qubes.ConnectUDP are in Rust. By default cargo uses the
++# crates the distribution ships in /usr/share/cargo/registry and never the
++# network; set CARGO_OFFLINE= to fetch them from crates.io instead.
++CARGO ?= cargo
++CARGO_REGISTRY ?= /usr/share/cargo/registry
++CARGO_OFFLINE ?= --offline --config 'source.system.directory="$(CARGO_REGISTRY)"' \
++	--config 'source.crates-io.replace-with="system"'
++CARGO_TARGET_DIR ?= $(CURDIR)/connect-udp/target
++export CARGO_TARGET_DIR
++# Keeps the build directory out of the binaries, so that builds reproduce.
++RUSTFLAGS += --remap-path-prefix=$(CURDIR)=.
++export RUSTFLAGS
+ 
+-all:	vm-file-editor vm-log qopen-in-vm qfile-agent qfile-unpacker tar2qfile qubes-fs-tree-check bin-qfile-unpacker
++.PHONY: all clean install connect-udp
++
++all:	vm-file-editor vm-log qopen-in-vm qfile-agent qfile-unpacker tar2qfile qubes-fs-tree-check bin-qfile-unpacker \
++	connect-udp
++
++connect-udp:
++	$(CARGO) build $(CARGO_OFFLINE) --release --manifest-path connect-udp/Cargo.toml
+ 
+ ifdef DEVEL_BUILD
+ # Ensure that these programs can find their shared libraries,
+@@ -42,12 +59,14 @@ tar2qfile: tar2qfile.o gui-fatal.o
+ 
+ clean:
+ 	-$(RM) -- qopen-in-vm qfile-agent qfile-unpacker tar2qfile vm-file-editor vm-log qubes-fs-tree-check bin-qfile-unpacker *.o
++	-$(RM) -r -- connect-udp/target connect-udp/Cargo.lock
+ 
+ install:
+ 	install -d $(DESTDIR)$(BINDIR)
+ 	install -t $(DESTDIR)$(BINDIR) \
+ 		qubes-open \
+-		qvm-open-in-vm qvm-run-vm qvm-sync-clock
++		qvm-open-in-vm qvm-run-vm qvm-sync-clock \
++		$(CARGO_TARGET_DIR)/release/qvm-connect-udp
+ 	$(LN) qvm-open-in-vm $(DESTDIR)$(BINDIR)/qvm-open-in-dvm
+ 	install -t $(DESTDIR)$(BINDIR) qvm-copy
+ 	$(LN) qvm-copy $(DESTDIR)$(BINDIR)/qvm-move-to-vm
+@@ -63,7 +82,8 @@ install:
+ 		prepare-suspend resize-rootfs \
+ 		qfile-agent qopen-in-vm qrun-in-vm qubes-sync-clock \
+ 		tar2qfile vm-file-editor xdg-icon qvm-template-repo-query \
+-		qubes-fs-tree-check vm-log
++		qubes-fs-tree-check vm-log \
++		$(CARGO_TARGET_DIR)/release/connect-udp-service
+ 	# Install qfile-unpacker as SUID, because it will fail to receive
+ 	# files from other vm.
+ 	install -t $(DESTDIR)$(QUBESLIBDIR) -m 4755 qfile-unpacker
+@@ -100,6 +120,7 @@ install:
+ 		qubes.TemplateDownload
+ 	$(LN) qubes.VMExec $(DESTDIR)$(QUBESRPCCMDDIR)/qubes.VMExecGUI
+ 	$(LN) $(QUBESLIBDIR)/vm-log $(DESTDIR)$(QUBESRPCCMDDIR)/qubes.Log
++	$(LN) $(QUBESLIBDIR)/connect-udp-service $(DESTDIR)$(QUBESRPCCMDDIR)/qubes.ConnectUDP
+ 	$(LN) /dev/tcp/127.0.0.1 $(DESTDIR)$(QUBESRPCCMDDIR)/qubes.ConnectTCP
+ 	$(LN) /dev/tcp/127.0.0.1/8082 $(DESTDIR)$(QUBESRPCCMDDIR)/qubes.UpdatesProxy
+ 	for config in *.config; do \
+diff --git a/qubes-rpc/connect-udp/Cargo.toml b/qubes-rpc/connect-udp/Cargo.toml
+new file mode 100644
+index 00000000..574f18e1
+--- /dev/null
++++ b/qubes-rpc/connect-udp/Cargo.toml
+@@ -0,0 +1,26 @@
++[package]
++name = "qubes-connect-udp"
++version = "1.0.0"
++edition = "2021"
++rust-version = "1.63"
++license = "GPL-2.0-or-later"
++description = "UDP forwarding over qrexec: qvm-connect-udp and qubes.ConnectUDP"
++publish = false
++
++[lib]
++name = "connect_udp"
++
++# The oldest versions are those of Debian 12. Distributions ship socket2 0.4
++# to 0.6, which do not differ in what is used here.
++[dependencies]
++bytes = "1.2"
++futures-util = { version = "0.3.21", default-features = false }
++libc = "0.2.139"
++socket2 = ">= 0.4.4, < 0.7"
++tokio = { version = "1.24", default-features = false, features = ["io-util", "macros", "net", "process", "rt", "sync", "time"] }
++tokio-util = { version = "0.7.3", features = ["codec"] }
++
++[profile.release]
++# A failure in one task ends the program instead of leaving a forwarder that
++# no longer forwards in one direction.
++panic = "abort"
+diff --git a/qubes-rpc/connect-udp/src/batch.rs b/qubes-rpc/connect-udp/src/batch.rs
+new file mode 100644
+index 00000000..87129e68
+--- /dev/null
++++ b/qubes-rpc/connect-udp/src/batch.rs
+@@ -0,0 +1,287 @@
++//! Many datagrams per system call (recvmmsg, sendmmsg), and datagrams of one
++//! size in a row through the network stack as one (UDP segmentation): a pass
++//! per datagram costs too much at a gigabit of small datagrams. Neither
++//! tokio nor the socket2 versions the distributions ship offer these.
++
++use std::io;
++use std::mem::{size_of, zeroed};
++use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6, UdpSocket};
++use std::os::unix::io::AsRawFd;
++use std::ptr::null_mut;
++use std::sync::atomic::{AtomicBool, Ordering};
++use std::sync::Once;
++use std::time::Duration;
++
++/// Room for a datagram of any size.
++const SLOT: usize = 65536;
++/// UDP segmentation: a message whose control message gives a segment size
++/// carries datagrams of that size, and the receiving socket gets them as the
++/// datagrams they were. Not in the libc crate of every distribution.
++const SOL_UDP: libc::c_int = 17;
++const UDP_SEGMENT: libc::c_int = 103;
++/// Datagrams per message that every such kernel takes.
++const SEGMENTS: usize = 64;
++const LOOPBACK_MTU: usize = 65536;
++/// False where the kernel does not keep the bounds of segments, or refused
++/// segmentation.
++static SEGMENTING: AtomicBool = AtomicBool::new(true);
++static PROBE: Once = Once::new();
++
++/// A UDP socket, of std or of tokio, which recv() and send() borrow for the
++/// call, so that it stays open: never a bare descriptor number. (BorrowedFd
++/// would do, but tokio before 1.27 has no AsFd.)
++pub trait Udp: AsRawFd + sealed::Sealed {}
++impl Udp for std::net::UdpSocket {}
++impl Udp for tokio::net::UdpSocket {}
++
++mod sealed {
++    pub trait Sealed {}
++    impl Sealed for std::net::UdpSocket {}
++    impl Sealed for tokio::net::UdpSocket {}
++}
++
++/// The control message of a segmented message, with its padding spelled out
++/// so that no uninitialised byte goes to the kernel.
++#[repr(C)]
++struct Segment {
++    header: libc::cmsghdr,
++    size: u16,
++    padding: [u8; PADDING],
++}
++/// glibc aligns the control message's data to size_t.
++const PADDING: usize = (size_of::<usize>() - size_of::<u16>()) % size_of::<usize>();
++
++/// Buffers for receiving up to "count" datagrams at once.
++pub struct Inbox {
++    slots: Vec<u8>,
++    lens: Vec<usize>,
++    names: Vec<libc::sockaddr_storage>,
++}
++
++impl Inbox {
++    pub fn new(count: usize) -> Self {
++        // SAFETY: sockaddr_storage is plain data; all zeros is a valid value.
++        Self { slots: vec![0; count * SLOT], lens: vec![0; count], names: vec![unsafe { zeroed() }; count] }
++    }
++
++    /// Receives what has arrived, up to "count" datagrams, without waiting.
++    /// Returns how many.
++    pub fn recv(&mut self, socket: &impl Udp) -> io::Result<usize> {
++        let mut iovecs: Vec<libc::iovec> = self.slots.chunks_exact_mut(SLOT)
++            .map(|slot| libc::iovec { iov_base: slot.as_mut_ptr().cast(), iov_len: SLOT })
++            .collect();
++        let mut msgs: Vec<libc::mmsghdr> = iovecs.iter_mut().zip(self.names.iter_mut())
++            .map(|(iov, name)| {
++                // SAFETY: mmsghdr is plain data; all zeros is a valid value.
++                let mut msg: libc::mmsghdr = unsafe { zeroed() };
++                msg.msg_hdr.msg_name = (name as *mut libc::sockaddr_storage).cast();
++                msg.msg_hdr.msg_namelen = size_of::<libc::sockaddr_storage>() as libc::socklen_t;
++                msg.msg_hdr.msg_iov = iov;
++                msg.msg_hdr.msg_iovlen = 1;
++                msg
++            })
++            .collect();
++        // SAFETY: every header points at a slot and a name of self, which
++        // outlive the call and which &mut self keeps from other use, and
++        // gives their sizes; the socket is borrowed, so open.
++        let n = unsafe {
++            libc::recvmmsg(socket.as_raw_fd(), msgs.as_mut_ptr(), msgs.len() as libc::c_uint, libc::MSG_DONTWAIT,
++                           null_mut())
++        };
++        if n < 0 {
++            return Err(io::Error::last_os_error());
++        }
++        for (len, msg) in self.lens.iter_mut().zip(&msgs) {
++            *len = msg.msg_len as usize;
++        }
++        Ok(n as usize)
++    }
++
++    /// Datagram "i" of the last recv() and its sender.
++    pub fn get(&self, i: usize) -> (&[u8], Option<SocketAddr>) {
++        (&self.slots[i * SLOT..i * SLOT + self.lens[i]], address(&self.names[i]))
++    }
++}
++
++fn address(name: &libc::sockaddr_storage) -> Option<SocketAddr> {
++    let family = i32::from(name.ss_family);
++    let name: *const libc::sockaddr_storage = name;
++    match family {
++        libc::AF_INET => {
++            // SAFETY: the storage is initialised and has room and alignment
++            // for a sockaddr_in, which is plain data; the family says that it
++            // holds one.
++            let a = unsafe { &*name.cast::<libc::sockaddr_in>() };
++            Some(SocketAddr::from((Ipv4Addr::from(u32::from_be(a.sin_addr.s_addr)), u16::from_be(a.sin_port))))
++        }
++        libc::AF_INET6 => {
++            // SAFETY: as above, for a sockaddr_in6.
++            let a = unsafe { &*name.cast::<libc::sockaddr_in6>() };
++            Some(SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::from(a.sin6_addr.s6_addr), u16::from_be(a.sin6_port),
++                                                  a.sin6_flowinfo, a.sin6_scope_id)))
++        }
++        _ => None,
++    }
++}
++
++/// "addr" as the kernel takes it.
++fn sockaddr(addr: SocketAddr) -> (libc::sockaddr_storage, libc::socklen_t) {
++    // SAFETY: sockaddr_storage is plain data; all zeros is a valid value.
++    let mut name: libc::sockaddr_storage = unsafe { zeroed() };
++    let storage: *mut libc::sockaddr_storage = &mut name;
++    let len = match addr {
++        SocketAddr::V4(a) => {
++            // SAFETY: sockaddr_storage has room and alignment for a
++            // sockaddr_in, which is plain data; nothing else uses name until
++            // it is returned.
++            let sin = unsafe { &mut *storage.cast::<libc::sockaddr_in>() };
++            sin.sin_family = libc::AF_INET as libc::sa_family_t;
++            sin.sin_port = a.port().to_be();
++            sin.sin_addr.s_addr = u32::from(*a.ip()).to_be();
++            size_of::<libc::sockaddr_in>()
++        }
++        SocketAddr::V6(a) => {
++            // SAFETY: as above, for a sockaddr_in6.
++            let sin6 = unsafe { &mut *storage.cast::<libc::sockaddr_in6>() };
++            sin6.sin6_family = libc::AF_INET6 as libc::sa_family_t;
++            sin6.sin6_port = a.port().to_be();
++            sin6.sin6_flowinfo = a.flowinfo();
++            sin6.sin6_addr.s6_addr = a.ip().octets();
++            sin6.sin6_scope_id = a.scope_id();
++            size_of::<libc::sockaddr_in6>()
++        }
++    };
++    (name, len as libc::socklen_t)
++}
++
++/// Whether a datagram of "len" bytes to "to" can go as a segment, which the
++/// kernel puts in pages: one to loopback that fits its MTU. Elsewhere a
++/// segment would have to fit the path's MTU.
++fn fits(to: SocketAddr, len: usize) -> bool {
++    let to = crate::unmap(to);
++    let headers = if to.is_ipv6() { 48 } else { 28 };
++    to.ip().is_loopback() && (1..=crate::MAX_PAYLOAD).contains(&len) && headers + len <= LOOPBACK_MTU
++}
++
++/// Whether this kernel keeps the bounds of segments: Linux before 4.18
++/// merges them into one datagram, and before 5.4 drops one sent alone.
++fn probe() -> io::Result<bool> {
++    let rx = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
++    let tx = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
++    rx.set_read_timeout(Some(Duration::from_secs(1)))?;
++    let sent: [&[u8]; 3] = [b"1", b"22", b"33"];
++    if send_as(&tx, rx.local_addr()?, &sent, |_| true)? != sent.len() {
++        return Ok(false);
++    }
++    let mut buf = [0; 8];
++    for datagram in sent {
++        let n = rx.recv(&mut buf)?;
++        if buf[..n] != *datagram {
++            return Ok(false);
++        }
++    }
++    Ok(true)
++}
++
++/// Whether send() sends a datagram of "len" bytes to "to" as a segment.
++fn segmented(to: SocketAddr, len: usize) -> bool {
++    PROBE.call_once(|| {
++        if !probe().unwrap_or_default() {
++            SEGMENTING.store(false, Ordering::Relaxed);
++        }
++    });
++    SEGMENTING.load(Ordering::Relaxed) && fits(to, len)
++}
++
++/// At least what the kernel charges a receive buffer for a datagram of "len"
++/// bytes: a segment takes its size and a little more, another datagram up
++/// to twice its size (one buffer rounded up to a power of two, or IPv6
++/// fragments).
++fn cost(len: usize, segmented: bool) -> u64 {
++    if segmented {
++        len as u64 + 2048
++    } else {
++        2 * len as u64 + 2048
++    }
++}
++
++/// At least what the kernel charges the receive buffer of a loopback socket
++/// "to" for a datagram of "len" bytes from send().
++pub fn charge(to: SocketAddr, len: usize) -> u64 {
++    cost(len, segmented(to, len))
++}
++
++/// Sends datagrams from "socket" to "to", without waiting. Returns how many
++/// were sent, from the first.
++pub fn send(socket: &impl Udp, to: SocketAddr, datagrams: &[&[u8]]) -> io::Result<usize> {
++    match send_as(socket, to, datagrams, |len| segmented(to, len)) {
++        Err(e) if !datagrams.is_empty() && segmented(to, datagrams[0].len())
++            && matches!(e.raw_os_error(), Some(libc::EINVAL | libc::EIO | libc::EMSGSIZE | libc::EOPNOTSUPP
++                                                | libc::ENOPROTOOPT)) => {
++            SEGMENTING.store(false, Ordering::Relaxed);
++            send(socket, to, datagrams)
++        }
++        sent => sent,
++    }
++}
++
++/// send(), with "segment" telling which sizes go as segments.
++fn send_as(socket: &impl Udp, to: SocketAddr, datagrams: &[&[u8]], segment: impl Fn(usize) -> bool)
++           -> io::Result<usize> {
++    // The first datagram of each message, how many it carries, and whether
++    // it goes segmented.
++    let mut messages = Vec::new();
++    let mut first = 0;
++    while first < datagrams.len() {
++        let size = datagrams[first].len();
++        let segmented = size > 0 && segment(size);
++        let count = if segmented {
++            datagrams[first..].iter().take(SEGMENTS.min(crate::MAX_PAYLOAD / size))
++                .take_while(|d| d.len() == size).count()
++        } else {
++            1
++        };
++        messages.push((first, count, segmented));
++        first += count;
++    }
++    let mut iovecs: Vec<libc::iovec> = datagrams.iter()
++        .map(|d| libc::iovec { iov_base: d.as_ptr() as *mut libc::c_void, iov_len: d.len() })
++        .collect();
++    let mut segments: Vec<Segment> = messages.iter()
++        .map(|&(first, _, _)| {
++            // SAFETY: cmsghdr is plain data; all zeros is a valid value.
++            let mut header: libc::cmsghdr = unsafe { zeroed() };
++            header.cmsg_len = (size_of::<libc::cmsghdr>() + size_of::<u16>()) as _;
++            header.cmsg_level = SOL_UDP;
++            header.cmsg_type = UDP_SEGMENT;
++            Segment { header, size: datagrams[first].len() as u16, padding: [0; PADDING] }
++        })
++        .collect();
++    let (mut name, name_len) = sockaddr(to);
++    let (name, iovec, segment) = (&mut name as *mut libc::sockaddr_storage, iovecs.as_mut_ptr(), segments.as_mut_ptr());
++    let mut msgs: Vec<libc::mmsghdr> = messages.iter().enumerate()
++        .map(|(i, &(first, count, segmented))| {
++            // SAFETY: mmsghdr is plain data; all zeros is a valid value.
++            let mut msg: libc::mmsghdr = unsafe { zeroed() };
++            msg.msg_hdr.msg_name = name.cast();
++            msg.msg_hdr.msg_namelen = name_len;
++            msg.msg_hdr.msg_iov = iovec.wrapping_add(first);
++            msg.msg_hdr.msg_iovlen = count as _;
++            if segmented {
++                msg.msg_hdr.msg_control = segment.wrapping_add(i).cast();
++                msg.msg_hdr.msg_controllen = size_of::<Segment>() as _;
++            }
++            msg
++        })
++        .collect();
++    // SAFETY: every header points at the address, its iovecs, and those at
++    // datagrams, and at its control message, all of which outlive the call;
++    // the kernel only reads them. The socket is borrowed, so open.
++    let n = unsafe {
++        libc::sendmmsg(socket.as_raw_fd(), msgs.as_mut_ptr(), msgs.len() as libc::c_uint, libc::MSG_DONTWAIT)
++    };
++    if n < 0 {
++        return Err(io::Error::last_os_error());
++    }
++    Ok(messages[..n as usize].iter().map(|&(_, count, _)| count).sum())
++}
+diff --git a/qubes-rpc/connect-udp/src/bin/connect-udp-service.rs b/qubes-rpc/connect-udp/src/bin/connect-udp-service.rs
+new file mode 100644
+index 00000000..b4556998
+--- /dev/null
++++ b/qubes-rpc/connect-udp/src/bin/connect-udp-service.rs
+@@ -0,0 +1,208 @@
++//! qubes.ConnectUDP+PORT: sends the datagrams of a qvm-connect-udp call to
++//! 127.0.0.1:PORT and returns the replies. Each association gets a socket of
++//! its own, so the receiver sees one source port per sender of the listener.
++
++use bytes::BytesMut;
++use connect_udp::{parse_port, put_frame, runs, set_recv_buffer, Frames, Pacer, BATCH, CONTROL, MAX_ASSOCIATIONS};
++use std::cell::RefCell;
++use std::collections::HashMap;
++use std::io::{self, ErrorKind};
++use std::net::{Ipv4Addr, SocketAddr};
++use std::os::unix::io::AsFd;
++use std::process::ExitCode;
++use std::sync::Arc;
++use std::time::Duration;
++use tokio::io::AsyncWriteExt;
++use tokio::net::{UdpSocket, UnixStream};
++use tokio::sync::mpsc;
++use tokio::task::JoinHandle;
++
++/// Framed replies waiting for the qrexec stream, up to about 128 KiB each.
++const QUEUE: usize = 128;
++
++struct Association {
++    udp: Arc<UdpSocket>,
++    local: SocketAddr,
++    replies: JoinHandle<()>,
++}
++
++impl Association {
++    fn open(id: u32, target: SocketAddr, replies: mpsc::Sender<BytesMut>) -> io::Result<Self> {
++        let udp = match std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))? {
++            // Connected to its own port, a socket would get its own
++            // datagrams back. The first one stays bound, so this one differs.
++            first if first.local_addr()?.port() == target.port() => std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?,
++            udp => udp,
++        };
++        set_recv_buffer(&udp)?;
++        udp.connect(target)?;
++        udp.set_nonblocking(true)?;
++        let udp = Arc::new(UdpSocket::from_std(udp)?);
++        let local = udp.local_addr()?;
++        let replies = tokio::spawn(read_replies(id, Arc::clone(&udp), target, replies));
++        Ok(Self { udp, local, replies })
++    }
++}
++
++impl Drop for Association {
++    fn drop(&mut self) {
++        self.replies.abort();
++    }
++}
++
++/// Frames the datagrams that come back from the target to association "id".
++async fn read_replies(id: u32, udp: Arc<UdpSocket>, target: SocketAddr, replies: mpsc::Sender<BytesMut>) {
++    while udp.readable().await.is_ok() {
++        // While the queue is full, replies wait in the socket rather than
++        // in memory of each association.
++        let place = match replies.reserve().await {
++            Ok(place) => place,
++            Err(_) => return,
++        };
++        let frames = receive(&udp, id, target);
++        if !frames.is_empty() {
++            place.send(frames);
++        }
++    }
++}
++
++thread_local! {
++    /// The receive buffer of the replies, one per thread rather than one
++    /// per association.
++    static BUF: RefCell<Vec<u8>> = RefCell::new(vec![0; 65536]);
++}
++
++/// The replies that have come, framed: up to 64, and about 64 KiB.
++fn receive(udp: &UdpSocket, id: u32, target: SocketAddr) -> BytesMut {
++    BUF.with(|buf| {
++        let mut buf = buf.borrow_mut();
++        let mut frames = BytesMut::new();
++        for _ in 0..64 {
++            match udp.try_recv_from(&mut buf) {
++                Ok((n, from)) if from == target => put_frame(&mut frames, id, &buf[..n]),
++                Err(e) if e.kind() == ErrorKind::WouldBlock => break,
++                // Sent by another socket before connect(), or the error
++                // (such as a refusal) of an earlier datagram.
++                _ => {}
++            }
++            if frames.len() >= 65536 {
++                break;
++            }
++        }
++        frames
++    })
++}
++
++/// qrexec gives a service sockets as its stdin and stdout.
++fn stdio(fd: impl AsFd) -> io::Result<UnixStream> {
++    let stream = std::os::unix::net::UnixStream::from(fd.as_fd().try_clone_to_owned()?);
++    stream.set_nonblocking(true)?;
++    UnixStream::from_std(stream)
++}
++
++async fn write_replies(mut replies: mpsc::Receiver<BytesMut>) -> io::Result<()> {
++    let mut stdout = stdio(io::stdout())?;
++    let mut out = BytesMut::with_capacity(BATCH + 65536);
++    while let Some(frames) = replies.recv().await {
++        out.extend_from_slice(&frames);
++        while out.len() < BATCH {
++            match replies.try_recv() {
++                Ok(frames) => out.extend_from_slice(&frames),
++                Err(_) => break,
++            }
++        }
++        stdout.write_all(&out).await?;
++        out.clear();
++    }
++    Ok(())
++}
++
++async fn forward(target: SocketAddr, replies: mpsc::Sender<BytesMut>) -> io::Result<()> {
++    let mut frames = Frames::new(stdio(io::stdin())?);
++    let mut associations: HashMap<u32, Association> = HashMap::new();
++    let mut pacer = Pacer::new();
++    let mut warned = false;
++    let mut taken = Vec::new();
++    // The listener sends the datagrams of a sender together.
++    while frames.next_batch(&mut taken).await? {
++        for run in runs(&taken) {
++            let id = run[0].0;
++            if id == CONTROL {
++                for (_, closed) in run {
++                    let closed: [u8; 4] = closed[..].try_into()
++                        .map_err(|_| io::Error::new(ErrorKind::InvalidData, "invalid control frame"))?;
++                    associations.remove(&u32::from_be_bytes(closed));
++                }
++                continue;
++            }
++            if !associations.contains_key(&id) {
++                // The datagrams are lost, as ones that find no socket would be.
++                let opened = if associations.len() < MAX_ASSOCIATIONS {
++                    Association::open(id, target, replies.clone())
++                } else {
++                    Err(io::Error::new(ErrorKind::Other, "too many senders"))
++                };
++                match opened {
++                    Ok(a) => {
++                        associations.insert(id, a);
++                    }
++                    Err(e) => {
++                        if !warned {
++                            eprintln!("qubes.ConnectUDP: no socket for a sender: {e}");
++                            warned = true;
++                        }
++                        continue;
++                    }
++                }
++            }
++            let a = &associations[&id];
++            pacer.send(&a.udp, a.local, target, run).await;
++        }
++    }
++    Ok(())
++}
++
++/// Each association needs a socket: allows enough open files for all.
++fn raise_open_files_limit() {
++    let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
++    // SAFETY: both calls only access the struct passed to them.
++    unsafe {
++        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 {
++            limit.rlim_cur = limit.rlim_cur.max((MAX_ASSOCIATIONS + 64) as libc::rlim_t).min(limit.rlim_max);
++            libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
++        }
++    }
++}
++
++async fn run() -> io::Result<()> {
++    let mut args = std::env::args().skip(1);
++    let port = match (args.next(), args.next()) {
++        (Some(port), None) => parse_port(&port)?,
++        _ => return Err(io::Error::new(ErrorKind::InvalidInput, "expected one port")),
++    };
++    raise_open_files_limit();
++    let target = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
++    let (replies, queued) = mpsc::channel(QUEUE);
++    let mut writer = tokio::spawn(write_replies(queued));
++    tokio::select! {
++        r = forward(target, replies) => r?,
++        r = &mut writer => return r?,
++    }
++    // The input has ended. Replies already queued still go out, if the
++    // caller takes them soon.
++    let _ = tokio::time::timeout(Duration::from_secs(1), writer).await;
++    Ok(())
++}
++
++#[tokio::main(flavor = "current_thread")]
++async fn main() -> ExitCode {
++    match run().await {
++        // The call is over.
++        Err(e) if matches!(e.kind(), ErrorKind::BrokenPipe | ErrorKind::ConnectionReset) => ExitCode::SUCCESS,
++        Ok(()) => ExitCode::SUCCESS,
++        Err(e) => {
++            eprintln!("qubes.ConnectUDP: {e}");
++            ExitCode::FAILURE
++        }
++    }
++}
+diff --git a/qubes-rpc/connect-udp/src/bin/qvm-connect-udp.rs b/qubes-rpc/connect-udp/src/bin/qvm-connect-udp.rs
+new file mode 100644
+index 00000000..b2962c0c
+--- /dev/null
++++ b/qubes-rpc/connect-udp/src/bin/qvm-connect-udp.rs
+@@ -0,0 +1,340 @@
++//! qvm-connect-udp: forwards the datagrams sent to a local UDP port to a UDP
++//! port in another qube, over one qubes.ConnectUDP call for all senders, and
++//! sends the replies back to each sender.
++
++use bytes::BytesMut;
++use connect_udp::batch::Inbox;
++use connect_udp::{parse_port, put_frame, runs, set_recv_buffer, set_send_buffer, Frames, Pacer, BATCH, CONTROL,
++                  MAX_ASSOCIATIONS, MAX_PAYLOAD};
++use std::collections::HashMap;
++use std::io::{self, ErrorKind};
++use std::net::{IpAddr, SocketAddr};
++use std::os::unix::io::OwnedFd;
++use std::process::{ExitCode, Stdio};
++use std::sync::atomic::{AtomicBool, Ordering};
++use std::sync::{Arc, Mutex};
++use std::time::{Duration, Instant};
++use tokio::io::{AsyncWriteExt, Interest};
++use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
++use tokio::net::{UdpSocket, UnixStream};
++use tokio::process::Command;
++
++/// A sender that sends and gets nothing for this long loses its place.
++const IDLE: Duration = Duration::from_secs(60);
++/// When every place is taken, a new sender gets the place of the sender
++/// quiet the longest, if that one has been quiet this long.
++const QUIET: Duration = Duration::from_secs(1);
++/// Datagrams received with one call.
++const INBOX: usize = 64;
++/// qrexec's largest rings, for throughput. A call with them shares 513 pages
++/// through gntalloc (two rings of 256 and a control page); a call with the
++/// default rings shares 33.
++const LARGE_RINGS: &str = "--buffer-size=1048576";
++/// The limit on the pages that the programs of a qube share through gntalloc.
++/// At the kernel's default of 1,024, a second call with the largest rings
++/// would fail to start, so a call uses them only if the limit has been raised
++/// far above that, as the Qubes GUI agent does (to 2^30).
++const GNTALLOC_LIMIT: &str = "/sys/module/xen_gntalloc/parameters/limit";
++const LARGE_RINGS_FROM: u64 = 16384;
++
++const USAGE: &str = "usage: qvm-connect-udp [--bind ADDRESS] [--max-senders N] [LOCALPORT]:QUBE:PORT";
++
++struct Args {
++    bind: IpAddr,
++    max_senders: usize,
++    target: String,
++}
++
++fn parse_args(mut args: impl Iterator<Item = String>) -> io::Result<Args> {
++    let usage = || io::Error::new(ErrorKind::InvalidInput, USAGE);
++    let mut parsed = Args { bind: [127, 0, 0, 1].into(), max_senders: 256, target: String::new() };
++    while let Some(arg) = args.next() {
++        match arg.as_str() {
++            "--bind" => parsed.bind = args.next().and_then(|a| a.parse().ok()).ok_or_else(usage)?,
++            "--max-senders" => {
++                parsed.max_senders = args.next().and_then(|n| n.parse().ok())
++                    .filter(|n| (1..=MAX_ASSOCIATIONS).contains(n)).ok_or_else(usage)?;
++            }
++            _ if parsed.target.is_empty() && !arg.starts_with('-') => parsed.target = arg,
++            _ => return Err(usage()),
++        }
++    }
++    if parsed.target.is_empty() {
++        return Err(usage());
++    }
++    Ok(parsed)
++}
++
++/// The senders of one call and their association ids.
++struct Senders {
++    ids: HashMap<SocketAddr, u32>,
++    senders: HashMap<u32, (SocketAddr, Instant)>,
++    last_id: u32,
++    max: usize,
++    /// While every place is taken: no sender has been quiet for QUIET
++    /// before this.
++    full_until: Option<Instant>,
++    /// No sender expires before this; None while there are none.
++    due: Option<Instant>,
++}
++
++impl Senders {
++    fn new(max: usize) -> Self {
++        Self { ids: HashMap::new(), senders: HashMap::new(), last_id: 0, max, full_until: None, due: None }
++    }
++
++    /// The id for a datagram from "addr", and the id of a sender that lost
++    /// its place to it. None if every place is taken by a recent sender.
++    fn admit(&mut self, addr: SocketAddr, now: Instant) -> Option<(u32, Option<u32>)> {
++        if let Some(&id) = self.ids.get(&addr) {
++            self.senders.insert(id, (addr, now));
++            return Some((id, None));
++        }
++        let mut replaced = None;
++        if self.senders.len() >= self.max {
++            if self.full_until.map_or(false, |t| now < t) {
++                return None;
++            }
++            let (&id, &(_, last)) = self.senders.iter().min_by_key(|(_, (_, last))| *last)?;
++            if now.saturating_duration_since(last) < QUIET {
++                self.full_until = Some(last + QUIET);
++                return None;
++            }
++            self.remove(id);
++            replaced = Some(id);
++        }
++        loop {
++            self.last_id = self.last_id.wrapping_add(1).max(1);
++            if !self.senders.contains_key(&self.last_id) {
++                break;
++            }
++        }
++        self.ids.insert(addr, self.last_id);
++        self.senders.insert(self.last_id, (addr, now));
++        self.due.get_or_insert(now + IDLE);
++        Some((self.last_id, replaced))
++    }
++
++    /// Where a reply to "id" goes, if its sender still has a place.
++    fn reply_to(&mut self, id: u32, now: Instant) -> Option<SocketAddr> {
++        let (addr, last) = self.senders.get_mut(&id)?;
++        *last = now;
++        Some(*addr)
++    }
++
++    /// Removes the senders quiet for IDLE and returns their ids.
++    fn expire(&mut self, now: Instant) -> Vec<u32> {
++        let idle: Vec<u32> = self.senders.iter()
++            .filter(|(_, (_, last))| now.saturating_duration_since(*last) >= IDLE)
++            .map(|(&id, _)| id)
++            .collect();
++        for &id in &idle {
++            self.remove(id);
++        }
++        self.due = self.senders.values().map(|&(_, last)| last + IDLE).min();
++        idle
++    }
++
++    fn remove(&mut self, id: u32) {
++        if let Some((addr, _)) = self.senders.remove(&id) {
++            self.ids.remove(&addr);
++        }
++    }
++}
++
++/// The ring size option for a call, given the gntalloc limit (None if it is
++/// unknown).
++fn ring_option(limit: Option<&str>) -> Option<&'static str> {
++    match limit.and_then(|l| l.trim().parse::<u64>().ok()) {
++        Some(limit) if limit >= LARGE_RINGS_FROM => Some(LARGE_RINGS),
++        _ => None,
++    }
++}
++
++/// LOCALPORT, QUBE and PORT. QUBE may hold a colon, as in @dispvm:NAME.
++fn parse_target(s: &str) -> io::Result<(u16, &str, u16)> {
++    let usage = || io::Error::new(ErrorKind::InvalidInput, "expected [LOCALPORT]:QUBE:PORT");
++    let (local, rest) = s.split_once(':').ok_or_else(usage)?;
++    let (qube, port) = rest.rsplit_once(':').ok_or_else(usage)?;
++    let port = parse_port(port)?;
++    let local = if local.is_empty() { port } else { parse_port(local)? };
++    Ok((local, qube, port))
++}
++
++/// Frames the first "count" datagrams of "inbox" whose sender gets a place,
++/// those of a sender together and in order, so that the service can send
++/// them in one call.
++fn add(out: &mut BytesMut, inbox: &Inbox, count: usize, senders: &Mutex<Senders>) {
++    let now = Instant::now();
++    let mut ids = Vec::with_capacity(count);
++    let mut senders = senders.lock().unwrap();
++    for i in 0..count {
++        let (data, from) = inbox.get(i);
++        let from = match from {
++            // Port 0 cannot be answered.
++            Some(from) if data.len() <= MAX_PAYLOAD && from.port() != 0 => from,
++            _ => continue,
++        };
++        if let Some((id, replaced)) = senders.admit(from, now) {
++            if let Some(old) = replaced {
++                put_frame(out, CONTROL, &old.to_be_bytes());
++            }
++            ids.push((id, i));
++        }
++    }
++    drop(senders);
++    ids.sort_by_key(|&(id, _)| id);
++    for (id, i) in ids {
++        put_frame(out, id, inbox.get(i).0);
++    }
++}
++
++/// Forwards the datagrams of the listening socket into the call.
++async fn to_target(udp: &UdpSocket, mut call: OwnedWriteHalf, senders: &Mutex<Senders>) -> io::Result<()> {
++    let mut inbox = Inbox::new(INBOX);
++    let mut out = BytesMut::with_capacity(BATCH);
++    // A timer for when a sender can have expired, armed only while there are
++    // senders, and set again only when that time changes.
++    let expiry = tokio::time::sleep(Duration::ZERO);
++    tokio::pin!(expiry);
++    let mut armed = None;
++    loop {
++        let due = senders.lock().unwrap().due;
++        if due != armed {
++            // A second later, so that one wake-up takes all that expire
++            // within that second.
++            if let Some(due) = due {
++                expiry.as_mut().reset(tokio::time::Instant::from_std(due + QUIET));
++            }
++            armed = due;
++        }
++        let readable = tokio::select! {
++            r = udp.readable() => {
++                r?;
++                true
++            }
++            _ = &mut expiry, if due.is_some() => false,
++        };
++        if readable {
++            // Whatever has arrived, in a few calls of up to INBOX datagrams.
++            for _ in 0..16 {
++                if out.len() >= BATCH {
++                    break;
++                }
++                match udp.try_io(Interest::READABLE, || inbox.recv(udp)) {
++                    Ok(count) => add(&mut out, &inbox, count, senders),
++                    Err(e) if e.kind() == ErrorKind::WouldBlock => break,
++                    Err(e) => return Err(e),
++                }
++            }
++        } else {
++            // The timer has gone off: set it again, even to the same time.
++            armed = None;
++            for id in senders.lock().unwrap().expire(Instant::now()) {
++                put_frame(&mut out, CONTROL, &id.to_be_bytes());
++            }
++        }
++        if !out.is_empty() {
++            call.write_all(&out).await?;
++            out.clear();
++        }
++    }
++}
++
++/// Sends the replies of the call to their senders. Sets "answered" once
++/// anything came from the target.
++async fn from_target(udp: Arc<UdpSocket>, call: OwnedReadHalf, senders: Arc<Mutex<Senders>>,
++                     answered: Arc<AtomicBool>) -> io::Result<()> {
++    let local = udp.local_addr()?;
++    let mut pacer = Pacer::new();
++    let mut frames = Frames::new(call);
++    let mut taken = Vec::new();
++    while frames.next_batch(&mut taken).await? {
++        answered.store(true, Ordering::Relaxed);
++        // The replies to a sender together, in order, to send them at once.
++        taken.sort_by_key(|&(id, _)| id);
++        for run in runs(&taken) {
++            let to = senders.lock().unwrap().reply_to(run[0].0, Instant::now());
++            if let Some(to) = to {
++                // Bound to all addresses, the socket sends from an address
++                // that the kernel picks; the sender's own address will do
++                // to look up the sender's socket.
++                let from = if local.ip().is_unspecified() { SocketAddr::new(to.ip(), local.port()) } else { local };
++                pacer.send(&udp, from, to, run).await;
++            }
++        }
++    }
++    Ok(())
++}
++
++async fn run() -> io::Result<()> {
++    let args = parse_args(std::env::args().skip(1))?;
++    let (local, qube, port) = parse_target(&args.target)?;
++    let udp = std::net::UdpSocket::bind((args.bind, local))?;
++    set_recv_buffer(&udp)?;
++    udp.set_nonblocking(true)?;
++    let udp = Arc::new(UdpSocket::from_std(udp)?);
++    let service = format!("qubes.ConnectUDP+{port}");
++    eprintln!("Forwarding UDP {} to {}:{port}", udp.local_addr()?, if qube.is_empty() { "@default" } else { qube });
++    loop {
++        // A call starts with the first datagram.
++        udp.readable().await?;
++        let started = tokio::time::Instant::now();
++        // qrexec-client-vm uses one socket for both directions; the frames go
++        // in with room for bursts. The limit can rise once the GUI agent
++        // starts, so it is read for each call.
++        let (call, theirs) = std::os::unix::net::UnixStream::pair()?;
++        set_send_buffer(&call)?;
++        let limit = std::fs::read_to_string(GNTALLOC_LIMIT).ok();
++        let mut child = Command::new("qrexec-client-vm")
++            .args(ring_option(limit.as_deref()))
++            .args(["--use-stdin-socket", "--", qube, &service])
++            .stdin(Stdio::from(OwnedFd::from(theirs)))
++            .stdout(Stdio::null())
++            .kill_on_drop(true)
++            .spawn()?;
++        call.set_nonblocking(true)?;
++        let (from_call, to_call) = UnixStream::from_std(call)?.into_split();
++        let senders = Arc::new(Mutex::new(Senders::new(args.max_senders)));
++        let answered = Arc::new(AtomicBool::new(false));
++        let mut replies = tokio::spawn(from_target(Arc::clone(&udp), from_call, Arc::clone(&senders),
++                                                   Arc::clone(&answered)));
++        let ended = tokio::select! {
++            r = to_target(&udp, to_call, &senders) => r,
++            r = &mut replies => r.unwrap_or_else(|e| Err(e.into())),
++        };
++        replies.abort();
++        // A broken or reset stream just means that the call is over.
++        if let Err(e) = ended {
++            if !matches!(e.kind(), ErrorKind::BrokenPipe | ErrorKind::ConnectionReset) {
++                eprintln!("qvm-connect-udp: {e}");
++            }
++        }
++        let status = match tokio::time::timeout(Duration::from_secs(1), child.wait()).await {
++            Ok(status) => status?,
++            Err(_) => {
++                child.kill().await?;
++                child.wait().await?
++            }
++        };
++        // qrexec-client-vm exits with 126 when the policy refuses the call.
++        if status.code() == Some(126) && !answered.load(Ordering::Relaxed) {
++            return Err(io::Error::new(ErrorKind::PermissionDenied, format!("{service} was refused")));
++        }
++        eprintln!("qvm-connect-udp: {service} ended ({status}), the next datagram starts a new call");
++        // At most one call a second, so that a call that fails at once is not
++        // retried in a tight loop.
++        tokio::time::sleep_until(started + Duration::from_secs(1)).await;
++    }
++}
++
++#[tokio::main(flavor = "current_thread")]
++async fn main() -> ExitCode {
++    match run().await {
++        Ok(()) => ExitCode::SUCCESS,
++        Err(e) => {
++            eprintln!("qvm-connect-udp: {e}");
++            ExitCode::FAILURE
++        }
++    }
++}
+diff --git a/qubes-rpc/connect-udp/src/lib.rs b/qubes-rpc/connect-udp/src/lib.rs
+new file mode 100644
+index 00000000..73579eb8
+--- /dev/null
++++ b/qubes-rpc/connect-udp/src/lib.rs
+@@ -0,0 +1,535 @@
++//! What qvm-connect-udp and qubes.ConnectUDP share: the frames on the qrexec
++//! stream, and pacing of the datagrams they send to local receivers.
++//!
++//! Each frame carries one UDP datagram: an association id (u32), the payload
++//! length (u16), both big-endian, and the payload. Each sender of the
++//! listener is an association, with its own source port in the target qube.
++//! Id 0 is for control: its payload is the id of an association the listener
++//! has dropped.
++
++use bytes::{Buf, BufMut, BytesMut};
++use futures_util::{FutureExt, StreamExt};
++use socket2::{Domain, Protocol, SockRef, Socket, Type};
++use std::collections::HashMap;
++use std::io::{self, ErrorKind, Read};
++use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
++use std::time::{Duration, Instant};
++use tokio::io::{AsyncRead, Interest};
++use tokio_util::codec::{FramedRead, LengthDelimitedCodec};
++
++pub mod batch;
++
++/// The largest UDP payload over IPv4.
++pub const MAX_PAYLOAD: usize = 65507;
++/// The id of control frames.
++pub const CONTROL: u32 = 0;
++/// Frames written to the qrexec stream at once.
++pub const BATCH: usize = 256 * 1024;
++/// Most associations of one call. Each takes a source port in the target.
++pub const MAX_ASSOCIATIONS: usize = 4096;
++
++fn codec() -> LengthDelimitedCodec {
++    LengthDelimitedCodec::builder()
++        .length_field_offset(4)
++        .length_field_length(2)
++        .length_adjustment(6)
++        .num_skip(0)
++        .max_frame_length(MAX_PAYLOAD)
++        .new_codec()
++}
++
++pub fn put_frame(out: &mut BytesMut, id: u32, payload: &[u8]) {
++    out.reserve(6 + payload.len());
++    out.put_u32(id);
++    out.put_u16(payload.len() as u16);
++    out.put_slice(payload);
++}
++
++/// The id and payload of a frame from codec().
++fn split_frame(mut frame: BytesMut) -> (u32, BytesMut) {
++    let id = frame.get_u32();
++    frame.advance(2);
++    (id, frame)
++}
++
++/// A port given in decimal, from 1 to 65535.
++pub fn parse_port(s: &str) -> io::Result<u16> {
++    match s.parse::<u16>() {
++        Ok(port) if port != 0 && port.to_string() == s => Ok(port),
++        _ => Err(io::Error::new(ErrorKind::InvalidInput, format!("invalid port: {s}"))),
++    }
++}
++
++/// Lets datagrams wait in the socket while the qrexec stream is busy. Linux
++/// caps the size at net.core.rmem_max.
++pub fn set_recv_buffer(udp: &UdpSocket) -> io::Result<()> {
++    SockRef::from(udp).set_recv_buffer_size(4 * 1024 * 1024)
++}
++
++/// Room for bursts on the stream socket into qrexec: while qrexec stalls for
++/// a moment, the listener goes on reading datagrams instead of leaving them
++/// to overflow its UDP socket. The default, about 200 KB, lasts a couple of
++/// milliseconds at a gigabit. The kernel caps the size at net.core.wmem_max.
++pub fn set_send_buffer(stream: &std::os::unix::net::UnixStream) -> io::Result<()> {
++    SockRef::from(stream).set_send_buffer_size(4 * 1024 * 1024)
++}
++
++/// How long a receiver that reads nothing is waited for.
++const PATIENCE: Duration = Duration::from_millis(250);
++/// How long an answer of the kernel holds: within it, datagrams that fit in
++/// the room it reported, less what was sent since, go without asking again.
++/// Short, because other programs may send to the same socket meanwhile.
++const FRESH: Duration = Duration::from_micros(200);
++/// The pauses while a receiver is full: the shortest and the longest, and
++/// the first and the longest while its pace is not known.
++const MIN_PAUSE: Duration = Duration::from_micros(50);
++const MAX_PAUSE: Duration = Duration::from_millis(20);
++const FIRST_PAUSE: Duration = Duration::from_micros(100);
++const BLIND_PAUSE: Duration = Duration::from_millis(2);
++/// The most a receiver must read for its pace to be measured.
++const LEARN: u64 = 64 * 1024;
++/// How long another sender seen filling a receiver's buffer is remembered.
++/// Only an answer that shows the buffer fuller renews it, and while what
++/// fits goes at each release, few do.
++const SHARED: Duration = Duration::from_secs(2);
++/// tokio's timer counts whole milliseconds: pauses under 2 ms sleep on a
++/// thread of the blocking pool instead.
++const TIMER: Duration = Duration::from_millis(2);
++const SOCK_DIAG_BY_FAMILY: u16 = 20;
++const INET_DIAG_SKMEMINFO: u16 = 7;
++const LOOPBACK_IFINDEX: u32 = 1;
++
++/// What the kernel tells of a receiving socket: how full its buffer is, by
++/// the count that decides whether a datagram fits, and how much of that the
++/// receiver has still to read. A read shows in the latter at once, but the
++/// kernel frees the memory only a quarter of the buffer at a time.
++struct Receiver {
++    used: u64,
++    queued: u64,
++    size: u64,
++    cookie: u64,
++}
++
++/// What the pacer knows of a receiving socket.
++struct Room {
++    /// The room the kernel last reported, less what was sent to it since.
++    free: u64,
++    /// The receiver's "used" and "queued" then.
++    used: u64,
++    queued: u64,
++    /// When the kernel last reported them.
++    asked: Instant,
++    /// While it is full: since when it has read nothing.
++    stalled: Option<Instant>,
++    /// When another sender was last seen filling its buffer.
++    shared: Option<Instant>,
++    /// How fast it reads, in bytes per second; 0 while unknown.
++    pace: f64,
++}
++
++/// What a wait for room has seen of the receiver so far.
++#[derive(Default)]
++struct Wait {
++    /// Since when, and from what queue, the receiver has been seen reading.
++    span: Option<(Instant, u64)>,
++    /// The last pause, zero before the first.
++    pause: Duration,
++}
++
++impl Room {
++    /// Learns that the receiver read "read" bytes in "time", counted from
++    /// when it was first seen reading in a wait, so that a stop before then
++    /// does not count. The pace is measured over spans of at least
++    /// BLIND_PAUSE in which it read at least a sixteenth of its buffer of
++    /// "size", as a few datagrams read at once are no pace, but no more than
++    /// LEARN, so that a slow reader of a large buffer has a pace soon. As it
++    /// cannot read more than its buffer holds, the longest pause while it
++    /// reads nothing, the time it takes to read half its buffer, is then at
++    /// least half of BLIND_PAUSE. The pace falls by only an eighth for each
++    /// slower span, as a receiver that was not scheduled for part of a span
++    /// must not seem slow. True when the span ended.
++    fn learn(&mut self, read: u64, time: Duration, size: u64) -> bool {
++        if read < (size / 16).min(LEARN) || time < BLIND_PAUSE {
++            return false;
++        }
++        self.pace = rate(read, time).max(self.pace * 0.875);
++        true
++    }
++
++    /// The next pause while the receiver, with a buffer of "size" bytes, has
++    /// "missing" bytes to read before there is room, after a "last" pause
++    /// (zero before the first). The first pause, and one that is to
++    /// "restart", lasts as long as the receiver would take to read them at
++    /// its pace (FIRST_PAUSE while that is unknown); after that the pauses
++    /// double. But a pause never lasts longer than the receiver would take
++    /// to read half its buffer at its pace (BLIND_PAUSE while that is
++    /// unknown): as the kernel frees memory a quarter of the buffer at a
++    /// time, one that is full holds about three quarters to read, so one
++    /// that reads again soon gets more before it runs out, instead of
++    /// staying idle while datagrams back up in qrexec.
++    fn pause(&self, size: u64, missing: u64, last: Duration, restart: bool) -> Duration {
++        let (next, longest) = if self.pace > 0.0 {
++            (secs(missing as f64 / self.pace), secs(size as f64 / 2.0 / self.pace))
++        } else {
++            (FIRST_PAUSE, BLIND_PAUSE)
++        };
++        let pause = if last.is_zero() || restart { next } else { last * 2 };
++        pause.clamp(MIN_PAUSE, longest.max(MIN_PAUSE))
++    }
++
++    /// Takes the kernel's answer "r", given at "now" during "wait", a wait
++    /// for room for "need" bytes; "want" tells what the rest of the run
++    /// takes. Returns how long to pause before asking again, or None when
++    /// the wait is over: there is room, or the receiver has read nothing for
++    /// PATIENCE. Once the buffer is full and the receiver's pace is known, it
++    /// waits for room for the rest of the run, up to half the buffer, so that
++    /// each wake-up sends a good part of it, unless another sender filled the
++    /// buffer within SHARED: then half the buffer may never be free.
++    fn answer(&mut self, r: &Receiver, now: Instant, need: u64, want: impl FnOnce() -> u64, wait: &mut Wait)
++              -> Option<Duration> {
++        // A pace learned long ago, or over a time in which the receiver ran
++        // out of things to read, says little about now.
++        if r.queued == 0 || now.duration_since(self.asked) >= PATIENCE {
++            self.pace = 0.0;
++            wait.span = None;
++        }
++        // During a pause nothing was sent here: a fuller buffer means another
++        // sender.
++        let read = r.queued < self.queued;
++        let fuller = !wait.pause.is_zero() && (r.used > self.used || r.queued > self.queued);
++        // Once the pace is known, the pauses start over whenever the receiver
++        // read; until then, only when this wait first sees it read, as it may
++        // then read its whole buffer in less than the pause reached, while a
++        // slow reader must not start them over with every datagram.
++        let restart = read && (self.pace > 0.0 || wait.span.is_none());
++        if fuller {
++            self.shared = Some(now);
++            // What another sender added is not what this receiver did not
++            // read: measure from here.
++            wait.span = wait.span.map(|_| (now, r.queued));
++        } else if !wait.pause.is_zero() && read && r.queued > 0 {
++            match wait.span {
++                None => wait.span = Some((now, r.queued)),
++                Some((since, was)) => {
++                    if self.learn(was.saturating_sub(r.queued), now.duration_since(since), r.size) {
++                        wait.span = Some((now, r.queued));
++                    }
++                }
++            }
++        }
++        (self.used, self.queued, self.asked) = (r.used, r.queued, now);
++        let shared = self.shared.map_or(false, |since| now.duration_since(since) < SHARED);
++        // An empty buffer takes a datagram of any size.
++        let wanted = if wait.pause.is_zero() || shared || self.pace == 0.0 {
++            need
++        } else {
++            want().min(r.size / 2).max(need)
++        };
++        if r.used == 0 || r.used + wanted <= r.size {
++            self.free = r.size.saturating_sub(r.used + need);
++            self.stalled = None;
++            return None;
++        }
++        self.free = 0;
++        if read || self.stalled.is_none() {
++            self.stalled = Some(now);
++        }
++        if self.stalled.map_or(false, |since| now.duration_since(since) >= PATIENCE) {
++            return None;
++        }
++        // Room comes when the kernel frees what was read, a quarter of the
++        // buffer at a time, or all of it once the queue is read.
++        let to_step = (r.size / 4).saturating_sub(r.used.saturating_sub(r.queued));
++        let to_fit = (r.queued + wanted).saturating_sub(r.size);
++        wait.pause = self.pause(r.size, to_step.max(to_fit).min(r.queued), wait.pause, restart);
++        Some(wait.pause)
++    }
++}
++
++/// Loopback UDP has no flow control: a datagram for a socket whose receive
++/// buffer is full is dropped. Qrexec delivers datagrams in bursts, which
++/// would overflow the buffer of a receiver that keeps up with the rate they
++/// were sent at. So datagrams to a receiver on the loopback interface go
++/// only while that socket's buffer has room for them: the pacer asks the
++/// kernel (sock_diag, which needs no privilege) how full it is, and once the
++/// room it reported is used up, waits and asks again. It waits asleep, for
++/// as long as the receiver would take to make room at the pace it has read
++/// (see Room::pause), rather than asking again and again. A receiver that
++/// reads nothing for PATIENCE gets datagrams without waiting, as with plain
++/// UDP, until it reads again.
++pub struct Pacer {
++    diag: Option<Socket>,
++    seq: u32,
++    /// The socket that receives from a source and destination, by cookie:
++    /// many sources can send to one receiver.
++    cookies: HashMap<(SocketAddr, SocketAddr), u64>,
++    /// What is known of each receiving socket, by cookie.
++    rooms: HashMap<u64, Room>,
++}
++
++impl Pacer {
++    pub fn new() -> Self {
++        let mut pacer = Self { diag: None, seq: 0, cookies: HashMap::new(), rooms: HashMap::new() };
++        pacer.diag = Socket::new(Domain::from(libc::AF_NETLINK), Type::DGRAM,
++                                 Some(Protocol::from(libc::NETLINK_SOCK_DIAG)))
++            .and_then(|s| s.set_read_timeout(Some(Duration::from_millis(100))).map(|_| s))
++            .ok();
++        // Without udp_diag the kernel finds no socket at all, after trying
++        // to load the module every time: then the pacer is off.
++        let probe = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0));
++        let own = probe.as_ref().ok().and_then(|s| s.local_addr().ok());
++        if own.and_then(|own| pacer.receiver(own, own)).is_none() {
++            pacer.diag = None;
++        }
++        pacer
++    }
++
++    /// Sends a run of datagrams from "udp", bound to "from", to "to", in as
++    /// few calls as the receiver has room for.
++    pub async fn send(&mut self, udp: &tokio::net::UdpSocket, from: SocketAddr, to: SocketAddr,
++                      run: &[(u32, BytesMut)]) {
++        let mut ready: Vec<&[u8]> = Vec::with_capacity(run.len());
++        for (i, (_, datagram)) in run.iter().enumerate() {
++            let need = batch::charge(to, datagram.len());
++            if !self.reserve(from, to, need) {
++                send_now(udp, to, &ready).await;
++                ready.clear();
++                self.wait(from, to, need, &run[i..]).await;
++            }
++            ready.push(datagram);
++        }
++        send_now(udp, to, &ready).await;
++    }
++
++    /// Takes room for "need" bytes from "from" to "to" from what the kernel's
++    /// last answer, if recent, left. False if that is not enough or not
++    /// known: then wait() asks.
++    fn reserve(&mut self, from: SocketAddr, to: SocketAddr, need: u64) -> bool {
++        if self.diag.is_none() || !unmap(to).ip().is_loopback() {
++            return true;
++        }
++        let cookie = match self.cookies.get(&(from, to)) {
++            Some(&cookie) => cookie,
++            None => return false,
++        };
++        match self.rooms.get_mut(&cookie) {
++            Some(room) if room.asked.elapsed() < FRESH && room.free >= need => {
++                room.free -= need;
++                true
++            }
++            _ => false,
++        }
++    }
++
++    /// Waits until "need" bytes from "from" to "to" fit into the buffer of the
++    /// socket that receives them, and takes that room; "rest" is the rest of
++    /// the run, which it may wait to have room for too (see Room::answer).
++    async fn wait(&mut self, from: SocketAddr, to: SocketAddr, need: u64, rest: &[(u32, BytesMut)]) {
++        // What the rest of the run takes, once needed.
++        let (mut wait, mut total) = (Wait::default(), None::<u64>);
++        while let Some(r) = self.receiver(from, to) {
++            let now = Instant::now();
++            // Full maps start again before a new key goes in, never in a
++            // wait on one that is there.
++            if !self.cookies.contains_key(&(from, to)) && self.cookies.len() >= MAX_ASSOCIATIONS {
++                self.cookies.clear();
++            }
++            self.cookies.insert((from, to), r.cookie);
++            if !self.rooms.contains_key(&r.cookie) && self.rooms.len() >= MAX_ASSOCIATIONS {
++                self.rooms.clear();
++            }
++            let room = self.rooms.entry(r.cookie)
++                .or_insert(Room { free: 0, used: r.used, queued: r.queued, asked: now, stalled: None, shared: None,
++                                  pace: 0.0 });
++            let want = || *total.get_or_insert_with(|| rest.iter().map(|(_, d)| batch::charge(to, d.len())).sum());
++            match room.answer(&r, now, need, want, &mut wait) {
++                Some(pause) => sleep(pause).await,
++                None => return,
++            }
++        }
++    }
++
++    /// The local socket that receives UDP datagrams from "from" to "to", if
++    /// there is one and the kernel tells.
++    fn receiver(&mut self, from: SocketAddr, to: SocketAddr) -> Option<Receiver> {
++        let diag = self.diag.as_ref()?;
++        let (family, src, dst) = match (unmap(from), unmap(to)) {
++            (SocketAddr::V4(f), SocketAddr::V4(t)) => (libc::AF_INET, f.ip().octets().to_vec(), t.ip().octets().to_vec()),
++            (SocketAddr::V6(f), SocketAddr::V6(t)) => (libc::AF_INET6, f.ip().octets().to_vec(), t.ip().octets().to_vec()),
++            _ => return None,
++        };
++        self.seq = self.seq.wrapping_add(1);
++        // struct nlmsghdr, then struct inet_diag_req_v2 asking for the
++        // socket's memory use (INET_DIAG_SKMEMINFO).
++        let mut req = Vec::with_capacity(72);
++        req.extend_from_slice(&72u32.to_ne_bytes());
++        req.extend_from_slice(&SOCK_DIAG_BY_FAMILY.to_ne_bytes());
++        req.extend_from_slice(&(libc::NLM_F_REQUEST as u16).to_ne_bytes());
++        req.extend_from_slice(&self.seq.to_ne_bytes());
++        req.extend_from_slice(&0u32.to_ne_bytes());
++        req.extend_from_slice(&[family as u8, libc::IPPROTO_UDP as u8, 1 << (INET_DIAG_SKMEMINFO - 1), 0]);
++        req.extend_from_slice(&u32::MAX.to_ne_bytes());
++        // struct inet_diag_sockid: the kernel finds the socket a datagram
++        // from src to dst reaches, as when it delivers one.
++        req.extend_from_slice(&from.port().to_be_bytes());
++        req.extend_from_slice(&to.port().to_be_bytes());
++        for addr in [src, dst] {
++            let mut field = [0u8; 16];
++            field[..addr.len()].copy_from_slice(&addr);
++            req.extend_from_slice(&field);
++        }
++        req.extend_from_slice(&LOOPBACK_IFINDEX.to_ne_bytes());
++        req.extend_from_slice(&[0xff; 8]);
++        diag.send(&req).ok()?;
++        let mut buf = [0u8; 512];
++        loop {
++            let n = (&*diag).read(&mut buf).ok()?;
++            let msg = &buf[..n];
++            // An answer that came after an earlier question timed out.
++            if n >= 16 && u32_at(msg, 8) != self.seq {
++                continue;
++            }
++            // Anything else is an error, such as ENOENT for no socket.
++            if n < 88 || u16_at(msg, 4) != SOCK_DIAG_BY_FAMILY {
++                return None;
++            }
++            // struct inet_diag_msg holds the socket's cookie and the length
++            // of its queue; its attributes follow it.
++            let cookie = u64::from(u32_at(msg, 60)) | u64::from(u32_at(msg, 64)) << 32;
++            let queued = u32_at(msg, 72).into();
++            let mut at = 88;
++            while at + 12 <= n {
++                let len = usize::from(u16_at(msg, at));
++                if len < 4 {
++                    return None;
++                }
++                if u16_at(msg, at + 2) == INET_DIAG_SKMEMINFO && len >= 12 {
++                    // SK_MEMINFO_RMEM_ALLOC and SK_MEMINFO_RCVBUF.
++                    return Some(Receiver { used: u32_at(msg, at + 4).into(), queued, size: u32_at(msg, at + 8).into(), cookie });
++                }
++                at += (len + 3) & !3;
++            }
++            return None;
++        }
++    }
++}
++
++impl Default for Pacer {
++    fn default() -> Self {
++        Self::new()
++    }
++}
++
++/// The frames of a qrexec stream, taken in batches.
++pub struct Frames<S> {
++    stream: FramedRead<S, LengthDelimitedCodec>,
++    error: Option<io::Error>,
++}
++
++impl<S: AsyncRead + Unpin> Frames<S> {
++    pub fn new(stream: S) -> Self {
++        Self { stream: FramedRead::with_capacity(stream, codec(), BATCH), error: None }
++    }
++
++    /// Waits for a frame, then takes the frames that have come after it, up
++    /// to 256 or BATCH bytes, into "taken". False at the end of the stream.
++    /// An error after some frames comes with the next call, so that those
++    /// frames still go out.
++    pub async fn next_batch(&mut self, taken: &mut Vec<(u32, BytesMut)>) -> io::Result<bool> {
++        taken.clear();
++        if let Some(e) = self.error.take() {
++            return Err(e);
++        }
++        let mut bytes = match self.stream.next().await {
++            Some(frame) => {
++                let frame = frame?;
++                let len = frame.len();
++                taken.push(split_frame(frame));
++                len
++            }
++            None => return Ok(false),
++        };
++        while taken.len() < 256 && bytes < BATCH {
++            match self.stream.next().now_or_never() {
++                Some(Some(Ok(frame))) => {
++                    bytes += frame.len();
++                    taken.push(split_frame(frame));
++                }
++                Some(Some(Err(e))) => {
++                    self.error = Some(e);
++                    break;
++                }
++                _ => break,
++            }
++        }
++        Ok(true)
++    }
++}
++
++/// The frames, in runs of one id.
++pub fn runs(frames: &[(u32, BytesMut)]) -> impl Iterator<Item = &[(u32, BytesMut)]> {
++    let mut rest = frames;
++    std::iter::from_fn(move || {
++        let id = rest.first()?.0;
++        let (run, after) = rest.split_at(rest.iter().take_while(|(i, _)| *i == id).count());
++        rest = after;
++        Some(run)
++    })
++}
++
++/// "s" seconds, but at most MAX_PAUSE.
++fn secs(s: f64) -> Duration {
++    Duration::from_secs_f64(s.min(MAX_PAUSE.as_secs_f64()))
++}
++
++/// "bytes" in "time", per second.
++fn rate(bytes: u64, time: Duration) -> f64 {
++    bytes as f64 / time.as_secs_f64().max(1e-6)
++}
++
++/// Sleeps for "d" without holding up the other tasks of the runtime.
++async fn sleep(d: Duration) {
++    if d >= TIMER {
++        tokio::time::sleep(d).await;
++    } else {
++        let _ = tokio::task::spawn_blocking(move || std::thread::sleep(d)).await;
++    }
++}
++
++async fn send_now(udp: &tokio::net::UdpSocket, to: SocketAddr, datagrams: &[&[u8]]) {
++    let (mut sent, mut failed) = (0, false);
++    while sent < datagrams.len() {
++        match udp.try_io(Interest::WRITABLE, || batch::send(udp, to, &datagrams[sent..])) {
++            Ok(n) => (sent, failed) = (sent + n, false),
++            Err(e) if e.kind() == ErrorKind::WouldBlock => {
++                if udp.writable().await.is_err() {
++                    return;
++                }
++            }
++            // An error (such as a refusal) can be that of an earlier
++            // datagram, and then this one is not sent yet: it is tried
++            // again once. Lost, as with plain UDP, if nothing listens.
++            Err(_) if !failed => failed = true,
++            Err(_) => (sent, failed) = (sent + 1, false),
++        }
++    }
++}
++
++/// An IPv4-mapped IPv6 address as the IPv4 address it is.
++pub(crate) fn unmap(addr: SocketAddr) -> SocketAddr {
++    match addr {
++        SocketAddr::V6(a) => match a.ip().to_ipv4_mapped() {
++            Some(ip) => SocketAddr::new(ip.into(), a.port()),
++            None => addr,
++        },
++        _ => addr,
++    }
++}
++
++fn u16_at(b: &[u8], at: usize) -> u16 {
++    u16::from_ne_bytes([b[at], b[at + 1]])
++}
++
++fn u32_at(b: &[u8], at: usize) -> u32 {
++    u32::from_ne_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
++}
+diff --git a/rpm_spec/core-agent.spec.in b/rpm_spec/core-agent.spec.in
+index faa5cb55..1782447a 100644
+--- a/rpm_spec/core-agent.spec.in
++++ b/rpm_spec/core-agent.spec.in
+@@ -193,6 +193,23 @@ Requires(post): dosfstools
+ Requires(pre): shadow
+ Requires(pre): qubes-db
+ BuildRequires: gcc
++# qvm-connect-udp and qubes.ConnectUDP
++BuildRequires: cargo
++BuildRequires: rust >= 1.63
++BuildRequires: rust-bytes-devel
++BuildRequires: rust-futures-util-devel
++BuildRequires: rust-libc-devel
++BuildRequires: rust-socket2-devel
++BuildRequires: rust-tokio-devel
++BuildRequires: rust-tokio+io-util-devel
++BuildRequires: rust-tokio+macros-devel
++BuildRequires: rust-tokio+net-devel
++BuildRequires: rust-tokio+process-devel
++BuildRequires: rust-tokio+rt-devel
++BuildRequires: rust-tokio+sync-devel
++BuildRequires: rust-tokio+time-devel
++BuildRequires: rust-tokio-util-devel
++BuildRequires: rust-tokio-util+codec-devel
+ BuildRequires: desktop-file-utils
+ BuildRequires: pandoc
+ BuildRequires: xen-devel
+@@ -924,6 +941,7 @@ rm -f %{name}-%{version}
+ %config(noreplace) /etc/qubes-rpc/qubes.OpenURL
+ %config(noreplace) /etc/qubes-rpc/qubes.GetAppmenus
+ %config(noreplace) /etc/qubes-rpc/qubes.ConnectTCP
++%config(noreplace) /etc/qubes-rpc/qubes.ConnectUDP
+ %config(noreplace) /etc/qubes-rpc/qubes.VMShell
+ %config(noreplace) /etc/qubes-rpc/qubes.VMExec
+ %config(noreplace) /etc/qubes-rpc/qubes.VMExecGUI
+@@ -1035,8 +1053,10 @@ rm -f %{name}-%{version}
+ %_bindir/qubes-open
+ %_bindir/qubes-session-autostart
+ %_bindir/qvm-connect-tcp
++%_bindir/qvm-connect-udp
+ %_bindir/qubes-vmexec
+ %dir /usr/lib/qubes
++/usr/lib/qubes/connect-udp-service
+ /usr/lib/qubes/prepare-suspend
+ /usr/lib/qubes/qfile-agent
+ %attr(4755,root,root) /usr/lib/qubes/qfile-unpacker
+-- 
+2.43.0
+

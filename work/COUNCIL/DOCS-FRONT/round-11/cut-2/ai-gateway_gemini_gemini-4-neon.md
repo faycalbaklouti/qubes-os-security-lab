@@ -1,0 +1,1 @@
+DELETE "There is no confidentiality guarantee for any finding of this audit." because it restates "None of it is confidential" from the preceding paragraph and repeats the exposure already stated in the previous sentence.

@@ -1,0 +1,6 @@
+REPLACE "they can use those qubes to get root in an existing qube that was never in the backup." WITH "they can use restored qubes to get root in an existing qube outside the backup." because this keeps the security boundary explicit in fewer words.
+REPLACE "I reproduced this on 4.3.2: the restored qube's own" WITH "On 4.3.2, the restored qube's own" because the observed result already establishes reproduction.
+REPLACE "These are the decisive lines, with the test qubes renamed to their roles:" WITH "Test qubes are shown by role:" because only the renaming needs explanation.
+DELETE "This bug breaks that promise." because the demonstrated result already contradicts the quoted documentation.
+REPLACE "It also needs a later qubesctl run that includes the target, for example one with `--all`." WITH "A later qubesctl run must include the target." because step 3 already gives the `--all` example.
+REPLACE "qubesctl removes its own management DispVM when a run ends, so check any name this prints, and remove it if needed, before the next run." WITH "qubesctl removes its own management DispVM after each run. Before the next run, check each listed qube and remove it if needed." because two shorter sentences separate the reason from the action.

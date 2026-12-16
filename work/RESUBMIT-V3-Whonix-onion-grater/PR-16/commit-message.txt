@@ -1,0 +1,34 @@
+Restrict HS_DESC events to the client's onions and lookups
+
+A Whonix-Workstation can see which onion services the other
+Workstations behind the same Whonix-Gateway publish and look up, once
+the gateway has the opt-in Bisq, Cwtch, Haveno or OnionShare profile.
+Tor sends every HS_DESC event to every control connection that
+subscribed to HS_DESC, and onion-grater passed them all on.
+
+For remote clients, pass on the upload events of an onion service
+(CREATED, UPLOAD, UPLOADED) only to the connection that added it with
+ADD_ONION. Pass on lookup events (REQUESTED, RECEIVED, HS_DESC_CONTENT)
+only for addresses that the connection looked up with an HSFETCH that
+tor accepted. A FAILED event goes by its reason: UPLOAD_REJECTED to the
+owner, the lookup reasons to the asker, and UNEXPECTED, which tor uses
+for both, to both. Other actions reach no remote client. Loopback
+clients and --complain are unchanged, and the default profile allows
+neither HS_DESC nor HSFETCH.
+
+The state lives in the session, like client_streams for
+tor-browser-mode. So a second connection of the same Workstation
+doesn't get the first connection's events. A service leaves the set
+when its DEL_ONION succeeds, and the session keeps the last 1000
+lookups.
+
+The session drops an event that reaches event_cb() before it has read
+the reply from tor. Bisq 2, Haveno and OnionShare wait only for events
+that tor sends after a network round trip. The one event that tor
+writes together with a reply is REQUESTED, which no shipped profile
+passes.
+
+Remaining limit: tor doesn't say which connection caused a lookup. So a
+client that looked up an address also sees later lookups of it by other
+Workstations, for example after SIGNAL NEWNYM clears the descriptor
+cache.

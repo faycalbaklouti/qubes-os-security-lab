@@ -23,6 +23,9 @@ for v in ${VARIANTS:-stock patched reverted}; do
     echo "dom0's own .bashrc" > "$S/$v/home/.bashrc"
     echo "stand-in for dom0's shell history" > "$S/$v/alias-home/.bash_history"
     echo "# dom0's own top file" > "$S/$v/salt/top.sls"
+    mkdir -p "$S/$v/salt/_foo" "$S/$v/salt/local-formula"
+    : > "$S/$v/salt/_foo/clone.top"
+    : > "$S/$v/salt/local-formula/clone.top"
     chown -R user:user "$S/$v" && chown -R root:root "$S/$v/salt"
     runuser -u user -- python3 "$S/harness/run_variant.py" "$v" "$S/core/$v/core.py" "$Q" "$S/$v"
 done

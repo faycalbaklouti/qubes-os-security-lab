@@ -1,0 +1,57 @@
+Add qubes.ConnectUDP and qvm-connect-udp
+
+Forward UDP datagrams between two qubes, as qubes.ConnectTCP does for
+TCP. "qvm-connect-udp [--bind ADDRESS] [--max-senders N]
+[LOCALPORT]:QUBE:PORT" listens on ADDRESS:LOCALPORT, 127.0.0.1 by
+default. It carries all senders over one qrexec call to
+qubes.ConnectUDP+PORT, which sends to 127.0.0.1:PORT in the target. The
+port comes only from the service argument, which dom0 policy authorizes.
+No allow rule is installed.
+
+On the qrexec stream each datagram is a frame: a 32-bit association id,
+a 16-bit length and the payload. Each sender is an association with its
+own source port in the target. Id 0 tells the service that the listener
+dropped an association. Up to N senders (256 by default, at
+most 4096) have a place at a time. A sender quiet for a minute loses its
+place. When all places are taken, a new sender takes the place of one
+that has been quiet for at least a second.
+
+UDP on loopback drops a datagram when the receiving socket's buffer is
+full, and qrexec delivers datagrams in bursts. So before sending to a
+local receiver, both ends ask the kernel how full that socket's buffer
+is and how much of it the receiver has still to read. They use
+sock_diag, which needs no privilege, and an answer serves for 200 us.
+While the buffer is full, they sleep, and the datagrams of the call's
+other senders wait too. A pause lasts as long as the receiver would take
+to make room at the pace it has been reading, at most 20 ms. It never
+lasts longer than the receiver would take to read half its buffer, so
+that a receiver that reads again gets more before it runs out. A
+receiver whose pace is not known yet may wait about 3 ms. A receiver
+that reads nothing for 250 ms gets datagrams without waiting until it
+reads again. Datagrams that other programs send to the same socket are
+not held back.
+
+The listener's socket into qrexec gets a 4 MiB send buffer, capped at
+net.core.wmem_max. So while qrexec stalls for a moment, the listener
+goes on reading datagrams instead of leaving them to overflow its UDP
+socket.
+
+A gigabit of small datagrams is too many for one system call each. The
+listener receives up to 64 datagrams per call (recvmmsg), and each end
+sends a sender's datagrams with one call (sendmmsg). A run of one size
+to a local receiver goes as one UDP segmentation message, which the
+receiving socket splits into the separate datagrams again.
+
+A call uses qrexec's 1 MiB rings, for throughput, only where the qube's
+gntalloc limit has been raised far above the kernel's default of 1024
+pages. The Qubes GUI agent raises it to 2^30. Otherwise a call uses
+qrexec's default rings: a call with 1 MiB rings takes 513 of those
+pages, so at the default limit a second one would fail to start.
+
+Both programs are in Rust (qubes-rpc/connect-udp), on tokio, tokio-util,
+bytes, futures-util, socket2 and libc, built offline from the
+distribution's crates; Arch Linux fetches the crates locked in
+archlinux/Cargo.lock. They need rustc 1.63 or later. The build keeps its
+directory out of the binaries, so that builds reproduce.
+
+Fixes QubesOS/qubes-issues#11335

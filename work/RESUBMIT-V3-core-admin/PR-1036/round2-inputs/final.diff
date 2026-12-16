@@ -1,0 +1,70 @@
+diff --git a/qubes/api/internal.py b/qubes/api/internal.py
+index 884a72a2..90848045 100644
+--- a/qubes/api/internal.py
++++ b/qubes/api/internal.py
+@@ -410,6 +410,15 @@ class QubesInternalAPI(qubes.api.AbstractQubesAPI):
+                 continue
+             if not isinstance(vm, qubes.vm.LocalVM):
+                 continue
++            # The timer that ends temporary (expire=) firewall rules stops
++            # while the system sleeps. Saving drops the rules that expired
++            # meanwhile and re-arms the timer for the others. The resume
++            # tasks start after this loop, so every save comes first.
++            try:
++                if any(rule.expire for rule in vm.firewall.rules):
++                    vm.firewall.save()
++            except Exception as e:  # pylint: disable=broad-except
++                vm.log.warning("Failed to expire firewall rules: %s", str(e))
+             if vm.name in previously_paused:
+                 continue
+             if vm.get_power_state() in ["Paused", "Suspended"]:
+diff --git a/qubes/tests/api_internal.py b/qubes/tests/api_internal.py
+index 96ed4dd0..b8594aab 100644
+--- a/qubes/tests/api_internal.py
++++ b/qubes/tests/api_internal.py
+@@ -73,6 +73,7 @@ class TC_00_API_Misc(qubes.tests.QubesTestCase):
+             is_running=mock.Mock(),
+             get_power_state=mock.Mock(),
+             remove_preload_excess=mock.Mock(),
++            firewall=mock.Mock(rules=[]),
+         )
+         vm.features.check_with_template.side_effect = features.get
+         vm.features.get.side_effect = features.get
+@@ -218,6 +219,37 @@ class TC_00_API_Misc(qubes.tests.QubesTestCase):
+         )
+         self.assertNotIn(("resume", (), {}), paused_vm.mock_calls)
+ 
++    def test_002_suspend_post_expire_firewall_rules(self):
++        plain_vm = self.create_mockvm()
++        plain_vm.get_power_state.return_value = "Paused"
++        plain_vm.firewall.rules = [mock.Mock(expire=None)]
++
++        expiring_vm = self.create_mockvm()
++        expiring_vm.get_power_state.return_value = "Paused"
++        expiring_vm.firewall.rules = [
++            mock.Mock(expire=None),
++            mock.Mock(expire="2099450306"),
++        ]
++
++        saved_when_resumed = []
++        plain_vm.resume.side_effect = lambda: saved_when_resumed.append(
++            expiring_vm.firewall.save.called
++        )
++
++        self.domains.update({"plain": plain_vm, "expiring": expiring_vm})
++
++        with mock.patch.object(
++            qubes.api.internal,
++            "PREVIOUSLY_PAUSED",
++            "/tmp/qubes-previously-paused.tmp",
++        ):
++            ret = self.call_mgmt_func(b"internal.SuspendPost")
++        self.assertIsNone(ret)
++        expiring_vm.firewall.save.assert_called_once_with()
++        plain_vm.firewall.save.assert_not_called()
++        # the first qube runs again only after the later one was saved
++        self.assertEqual(saved_when_resumed, [True])
++
+     def test_010_get_system_info(self):
+         self.dom0.name = "dom0"
+         self.dom0.features = {}

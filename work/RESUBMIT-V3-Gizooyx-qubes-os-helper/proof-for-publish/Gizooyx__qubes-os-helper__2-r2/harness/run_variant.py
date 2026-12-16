@@ -5,6 +5,7 @@
 # Scratch folders stand in for ~ and /srv/salt.
 import hashlib
 import importlib.util
+import inspect
 import os
 import subprocess
 import sys
@@ -54,9 +55,14 @@ def qube_sha(path):
     return {line.split(None, 1)[1][2:]: line.split()[0] for line in r.stdout.splitlines()}
 
 
+# Each version's Salt tab calls detect_formulas() with the arguments its own code passes.
+remote_kw = {"untrusted": True} if "untrusted" in inspect.signature(core.detect_formulas).parameters else {}
 inner = core.formula_scan_snippet(core._shquote("/home/user/formulas"))
-names, err = core.detect_formulas([], ["bash", "-c", f"qvm-run -p {core._shquote(qube)} {core._shquote(inner)}"])
+names, err = core.detect_formulas([], ["bash", "-c", f"qvm-run -p {core._shquote(qube)} {core._shquote(inner)}"], **remote_kw)
 say(f"TEST 1 Salt tab Detect over qvm-run -> names={names} err={err}")
+
+names, err = core.detect_formulas(["sudo", "bash", "-c"], [core.formula_scan_snippet(core._shquote(salt))])
+say(f"REGRESSION Salt tab local list of /srv/salt -> names={names} err={err}")
 
 rc, log = fetch("/home/user/crafted/extra_home", "payload", home)
 say(f"TEST 2 Fetch 'payload' into ~, the qube adds .bashrc -> rc={rc}; ~/.bashrc: {first_line(home + '/.bashrc')}; "

@@ -1,0 +1,76 @@
+From 1270e00f693cc3b27e409c782e17d6944d59f5d4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 16:11:05 +0000
+Subject: [PATCH 1/2] Let only dom0 change backup-restore-* tags
+
+The disposable of a paranoid backup restore sets the tags listed in
+the untrusted backup on the qubes it restores. So a backup can give a
+restored qube backup-restore-mgmt. The tag stays after the restore
+and gives that qube the rights of 85-admin-backup-restore.policy: it
+can list all qubes and create new ones.
+
+Add backup-restore- to the protected tag prefixes. qvm-backup-restore
+in dom0 still sets and removes these tags, and qubesd still adds
+backup-restore-in-progress itself. qubesd now refuses these tag
+changes from any other qube, even where policy allows them.
+qvm-backup-restore doesn't skip these tags, so a paranoid restore of
+a backup that carries one stops with "Request refused" at that tag.
+
+QubesOS/qubes-issues#11358
+---
+ qubes/ext/admin.py | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/qubes/ext/admin.py b/qubes/ext/admin.py
+index 08047ca2..2c3b2436 100644
+--- a/qubes/ext/admin.py
++++ b/qubes/ext/admin.py
+@@ -50,7 +50,13 @@ class JustEvaluateAllowResolution(parser.AllowResolution):
+         pass
+ 
+ 
+-PROTECTED_TAG_PREFIXES = ("created-by-", "guivm-", "audiovm-", "relayvm-")
++PROTECTED_TAG_PREFIXES = (
++    "created-by-",
++    "guivm-",
++    "audiovm-",
++    "relayvm-",
++    "backup-restore-",
++)
+ 
+ 
+ class AdminExtension(qubes.ext.Extension):
+-- 
+2.43.0
+
+
+From e8be0adf0dc149f88a459a0180b951b31cdf86e7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 01:23:51 +0000
+Subject: [PATCH 2/2] tests: only dom0 can change backup-restore-* tags
+
+---
+ qubes/tests/ext_admin.py | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/qubes/tests/ext_admin.py b/qubes/tests/ext_admin.py
+index 9f80610c..66ec1958 100644
+--- a/qubes/tests/ext_admin.py
++++ b/qubes/tests/ext_admin.py
+@@ -70,7 +70,12 @@ class TC_50_Admin(qubes.tests.QubesTestCase):
+ 
+     def test_001_derived_tags_permission(self):
+         dom0 = mock.MagicMock(spec=qubes.vm.adminvm.AdminVM)
+-        for tag in ("guivm-sys-gui", "audiovm-sys-audio", "relayvm-sys-relay"):
++        for tag in (
++            "guivm-sys-gui",
++            "audiovm-sys-audio",
++            "relayvm-sys-relay",
++            "backup-restore-mgmt",
++        ):
+             for event in (
+                 "admin-permission:admin.vm.tag.Set",
+                 "admin-permission:admin.vm.tag.Remove",
+-- 
+2.43.0
+

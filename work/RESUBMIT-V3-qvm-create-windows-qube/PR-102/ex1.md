@@ -1,0 +1,1 @@
+Win10 seems to work, seamless mode is properly enabled too. Win11 install does not work, due to hardware requirements. This will require either some magic in the answers xml file, or adjusting emulated hardware in qubes.

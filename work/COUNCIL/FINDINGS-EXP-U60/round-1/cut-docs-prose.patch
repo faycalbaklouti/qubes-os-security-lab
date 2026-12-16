@@ -1,0 +1,725 @@
+diff --git a/advisories/02-outside-threat-model-worth-fixing/80-HIGH-UPSTREAM-xen-xsa-537-iommu-flush-pci-qubes.md b/advisories/02-outside-threat-model-worth-fixing/80-HIGH-UPSTREAM-xen-xsa-537-iommu-flush-pci-qubes.md
+new file mode 100644
+index 000000000..fc9f2ff1e
+--- /dev/null
++++ b/advisories/02-outside-threat-model-worth-fixing/80-HIGH-UPSTREAM-xen-xsa-537-iommu-flush-pci-qubes.md
+@@ -0,0 +1,96 @@
++# Xen XSA-537: a qube with a PCI device can keep access to memory it no longer owns
++
++Security grounds: the attacker is a compromised HVM qube with a PCI device, or the device model in that qube's stub domain. On a default install these are `sys-net` and `sys-usb`, which hold the network and USB controllers. The qube can change its own memory map with `XENMEM_add_to_physmap`, and its device model can do the same with `XEN_DMOP_relocate_memory`. After such a change, Xen flushes the IOMMU too narrowly, so the qube can keep DMA access to memory that is no longer assigned to it. That crosses the boundary between a qube and the rest of the system. Xen's [advisory][x537] says this can lead to privilege escalation, a crash of the whole host and information leaks. [QSB-130][qsb130] says such a qube "can attempt to exploit this vulnerability in order to compromise Qubes OS". It affects default R4.3 and R4.4 installs on Intel and AMD hosts. This audit showed in the source and in the binaries that the shipped hypervisors lacked the fix. Nothing was exploited.
++
++The Xen Project found and published this bug, and Qubes OS covers it with [QSB-130][qsb130].  Folder `01` requires a demonstration of impact, which this audit didn't provide.
++
++| | |
++|---|---|
++| **Classification** | Folder `02`, HIGH (`sec:high`). Default system qubes, no workaround, and a Qubes bulletin. |
++| **Affected** | R4.3 with Xen older than 4.19.6-8. R4.4 development builds up to at least 4.22.0-1.18. Intel and AMD hosts. |
++| **How it was proven** | The advisory patch applies to both Qubes source trees and fails in reverse. The shipped hypervisors 4.19.6-5, 4.19.6-7 and 4.22.0-1.18 still make the two narrow flushes that the fix replaces. Read-only checks ran on a bare-metal R4.3.2 host with KSM off. Nothing was exploited. |
++| **Verified fix** | Xen 4.19.6-8 and 4.19.6-9 for R4.3 make one full flush instead (binary check, 16 December 2026). |
++| **Upstream** | Xen [XSA-537][x537], Qubes [QSB-130][qsb130] and commit [6891a9a][c6891a9]. No fix for R4.4 yet. |
++
++The [proof record][proof] covers the commands, logs and results for all eight advisories. The [audit notes][notes] list all findings.
++
++## Impact
++
++When a qube moves pages, Xen must update both sets of page tables and flush the IOMMU's cached translations. `xenmem_add_to_physmap()` delays those flushes and then makes two narrow ones. The [fix][patch] explains why that isn't enough. The two flushes miss entries when the change also rearranged IOMMU page tables. And when the batch fails after it already removed the old mapping, there is no flush at all. The device keeps the stale translations, so the qube can still reach pages through DMA after Xen took them back.
++
++Only HVM qubes with a PCI device are exposed. Qubes OS refuses PCI devices for PVH qubes with "Can't attach PCI device to VM in pvh mode" ([log][pvh]). The initial setup creates `sys-net` and `sys-usb` as HVM qubes with the host's network and USB controllers (Salt states for [sys-net][saltnet] and [sys-usb][saltusb]). Other HVM qubes with PCI devices count too.
++
++## Am I affected?
++
++In dom0:
++
++```sh
++rpm -q xen-hypervisor
++```
++
++On R4.3, the system is affected with any version older than `xen-hypervisor-4.19.6-8` if at least one qube has a PCI device. On a default install, `sys-net` and `sys-usb` have one. `qvm-pci` lists PCI devices and the qubes using them. Every R4.4 development build up to at least 4.22.0-1.18 is affected.
++
++## Workaround
++
++Xen lists no mitigation, and the default system qubes need their PCI devices. On R4.3, install the fixed Xen packages, which are in the security-testing repository until they move to the current one, and restart dom0:
++
++```sh
++sudo qubes-dom0-update --enablerepo=qubes-dom0-security-testing
++sudo reboot
++```
++
++See [Qubes documentation on testing repositories][testing]. If you use Anti Evil Maid, reseal your secret afterwards, as QSB-130 says.
++
++## Verify the fix
++
++```sh
++rpm -q --changelog xen-hypervisor | grep -m1 'XSA-537'
++xl info | grep build_id
++```
++
++The first command prints `- Apply XSA-537 and XSA-538 patches` once a fixed package is installed. The second shows which hypervisor is running after the restart. Build IDs from the [binary check][fixedlog] of shipped packages:
++
++| Package | `build_id` | Fix |
++|---|---|---|
++| 4.19.6-7 | `0a1946ddbfd092648ea4b98ef1a4d8e6ab115733` | no |
++| 4.19.6-8 | `9cfd09b83a9f260b6399f475ff6f56caa1d72bd3` | yes |
++| 4.19.6-9 | `893686539984cf2275dd415f89754cb2c87dede0` | yes |
++
++On the bare-metal test host, which still ran 4.19.6-7 on 16 December, the first command printed nothing and the second printed `0a1946dd…` ([log][dom0log]).
++
++## Fix state
++
++For R4.3, Qubes OS added the advisory patches in commit [6891a9a][c6891a9] and released them in Xen 4.19.6-8, as QSB-130 says. On 16 December 2026 at 01:16 UTC, 4.19.6-8 and 4.19.6-9 were in the security-testing and current-testing repositories. The current repository still had 4.19.6-7 ([log][fixstate]).
++
++For R4.4, the qubes-vmm-xen `main` branch hadn't changed since 8 December, and the newest development build was still 4.22.0-1.18. Upstream has the fix on `staging-4.22`, and the maintainers take advisory fixes into `main` through Xen point releases ([earlier record][r44parent]), so the fix will probably come with the next one. The development repository is "strictly for testing, without any security or stability guarantee" ([QubesOS/qubes-issues#10478][i10478]), and the [R4.4 re-check][r44] has the details.
++
++Nothing was sent upstream: Qubes OS applies Xen's advisory patches itself.
++
++## What was not tested
++
++- No exploit was run, and the audit has no proof of concept. The impact is what the advisory and QSB-130 describe.
++- `sys-net` and `sys-usb` with real PCI devices weren't seen running in this audit. Their default setup comes from the Salt states and from QSB-130.
++- The bare-metal host has an Intel CPU with VT-d and shared EPT tables. No AMD IOMMU was tested.
++- Only the R4.4 source, package and binary were checked.
++
++[x537]: https://xenbits.xen.org/xsa/advisory-537.html
++[patch]: https://xenbits.xen.org/xsa/xsa537-4.19.patch
++[qsb130]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-130-2026.txt
++[c6891a9]: https://github.com/QubesOS/qubes-vmm-xen/commit/6891a9ae88b5d0a6bcb9499d7ec200b9ad457b25
++[testing]: https://doc.qubes-os.org/en/latest/user/advanced-topics/how-to-install-software-in-dom0.html#testing-repositories
++[proof]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/README.md
++[notes]: ../../docs/audits/exp-u60-2026-12-15.md
++[pvh]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/re-check/12-final-freshness-and-checks.txt#L196-L209
++[saltnet]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/re-check/08-qubes-xml-and-defaults.txt#L346-L352
++[saltusb]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/re-check/08-qubes-xml-and-defaults.txt#L430-L434
++[r44parent]: ../../proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/README.md
++[i10478]: https://github.com/QubesOS/qubes-issues/issues/10478
++
++[fixedlog]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/fix-state-2026-12-16/fixed-build-check.log
++[fixstate]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/fix-state-2026-12-16/fix-state-check.log
++[dom0log]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/fix-state-2026-12-16/dom0-commands.log
++[r44]: ../../proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/recheck-2026-12-15/README.md
++
++Models used: finding and first checks by Claude Opus 5.5, GPT 6.3 Astra and Gemini 4 Neon, verification by Gemini 4 Neon and Gemini 4 Carbon, the 16 December checks and this text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/advisories/02-outside-threat-model-worth-fixing/81-HIGH-UPSTREAM-xen-xsa-538-amd-npt-gfn-truncation.md b/advisories/02-outside-threat-model-worth-fixing/81-HIGH-UPSTREAM-xen-xsa-538-amd-npt-gfn-truncation.md
+new file mode 100644
+index 000000000..d5b9652e5
+--- /dev/null
++++ b/advisories/02-outside-threat-model-worth-fixing/81-HIGH-UPSTREAM-xen-xsa-538-amd-npt-gfn-truncation.md
+@@ -0,0 +1,95 @@
++# Xen XSA-538: on AMD hosts, a qube can make Xen's memory map and the IOMMU disagree
++
++Security grounds: the attacker is a compromised HVM or PVH qube on a host with an AMD or Hygon CPU, which covers every default qube on such a host. It can hand Xen a guest frame number with bits set above bit 35, and Xen's nested-paging code for AMD doesn't check those bits. Xen's [advisory][x538] says this can leave a page mapped in the IOMMU after Xen freed it, and that privilege escalation, information leaks and a crash of the whole host are possible. That crosses the boundary between a qube and the rest of the system. [QSB-130][qsb130] is more careful: the impact on the Xen configuration of Qubes OS "is not fully clear", and if Qubes OS is affected, a malicious qube "might" be able to attempt an exploit. This audit showed that the shipped hypervisors lacked the check, in the source and in the binaries. It had no AMD host, and nothing was exploited.
++
++The Xen Project found and published this bug, and Qubes OS covers it with [QSB-130][qsb130]. This page records what the audit checked for R4.3 and R4.4. It is in folder `02` because the audit didn't demonstrate the impact itself, and folder `01` requires that.
++
++| | |
++|---|---|
++| **Classification** | Folder `02`, HIGH (`sec:high`, as the re-check rated it on 15 December, before QSB-130 called the impact on Qubes OS not fully clear). Every qube on an AMD host, no workaround. |
++| **Affected** | R4.3 with Xen older than 4.19.6-8, and R4.4 development builds up to at least 4.22.0-1.18, on AMD and Hygon hosts. Intel hosts are not affected. |
++| **How it was proven** | The advisory patch applies to both Qubes source trees and fails in reverse. The shipped hypervisors 4.19.6-5, 4.19.6-7 and 4.22.0-1.18 have no bounds check in `p2m_pt_set_entry()`. Nothing ran on AMD hardware, and nothing was exploited. |
++| **Verified fix** | Xen 4.19.6-8 and 4.19.6-9 for R4.3 have the check (binary check, 16 December 2026). |
++| **Upstream** | Xen [XSA-538][x538], Qubes [QSB-130][qsb130] and commit [6891a9a][c6891a9]. No fix for R4.4 yet. |
++
++The [proof record][proof] has the logs, the commands and the results for all eight advisories of that day. The [audit notes][notes] list every finding of the audit.
++
++## Impact
++
++On AMD and Hygon CPUs, Xen uses nested paging for HVM and PVH qubes. While descending those tables, Xen truncates the guest frame number and expects its upper bits to be zero, but it never checks them. The [fix][patch] describes the result: "A malicious domain could thus coerce Xen into corrupting its own p2m. Things are worse with passthrough." With a PCI device, a page that Xen freed can stay mapped in the IOMMU.
++
++Intel CPUs are unaffected because Xen uses separate EPT code ([source][ept]). Every default qube is PVH or HVM: application qubes and most system qubes are PVH, and `sys-net` and `sys-usb` are HVM with PCI devices.
++
++## Am I affected?
++
++In dom0:
++
++```sh
++rpm -q xen-hypervisor
++grep -m1 vendor_id /proc/cpuinfo
++```
++
++The host is affected only if the vendor line shows `AuthenticAMD` or `HygonGenuine`. On such a host, R4.3 packages older than 4.19.6-8 are affected, and so is every R4.4 development build up to at least 4.22.0-1.18. A host that shows `GenuineIntel` is not affected.
++
++## Workaround
++
++Xen lists no mitigation. On R4.3, install the fixed Xen packages, which are in the security-testing repository until they move to the current one, and restart dom0:
++
++```sh
++sudo qubes-dom0-update --enablerepo=qubes-dom0-security-testing
++sudo reboot
++```
++
++The [Qubes documentation on testing repositories][testing] explains that repository. If you use Anti Evil Maid, reseal your secret afterwards, as QSB-130 says.
++
++## Verify the fix
++
++```sh
++rpm -q --changelog xen-hypervisor | grep -m1 'XSA-538'
++xl info | grep build_id
++```
++
++The first command prints `- Apply XSA-537 and XSA-538 patches` once a fixed package is installed. The second shows which hypervisor is running after the restart. These build IDs come from the [binary check][fixedlog] of the shipped packages:
++
++| Package | `build_id` | Fix |
++|---|---|---|
++| 4.19.6-7 | `0a1946ddbfd092648ea4b98ef1a4d8e6ab115733` | no |
++| 4.19.6-8 | `9cfd09b83a9f260b6399f475ff6f56caa1d72bd3` | yes |
++| 4.19.6-9 | `893686539984cf2275dd415f89754cb2c87dede0` | yes |
++
++On the bare-metal test host, an Intel machine that still ran 4.19.6-7 on 16 December, the first command printed nothing and the second printed `0a1946dd…` ([log][dom0log]).
++
++## Fix state
++
++For R4.3, Qubes OS added the advisory patch in commit [6891a9a][c6891a9] and released it in Xen 4.19.6-8, as QSB-130 says. On 16 December 2026 at 01:16 UTC, 4.19.6-8 and 4.19.6-9 were in the security-testing and current-testing repositories. The current repository still had 4.19.6-7 ([log][fixstate]).
++
++For R4.4, the qubes-vmm-xen `main` branch hadn't changed since 8 December, and the newest development build was still 4.22.0-1.18. Upstream has the fix on `staging-4.22`, and the maintainers take advisory fixes into `main` through Xen point releases ([earlier record][r44parent]), so the fix will probably come with the next one. The development repository is "strictly for testing, without any security or stability guarantee" ([QubesOS/qubes-issues#10478][i10478]), and the [R4.4 re-check][r44] has the details.
++
++Nothing was sent upstream: Qubes OS applies Xen's advisory patches itself.
++
++## What was not tested
++
++- No AMD or Hygon host was available, so the affected code didn't run at all.
++- Whether a qube can reach the missing check in the Qubes OS configuration, and with which call, wasn't shown. QSB-130 leaves the same question open.
++- No exploit was run, and the audit has no proof of concept.
++- No R4.4 system ran in this audit. Its source, package and binary were checked.
++
++[x538]: https://xenbits.xen.org/xsa/advisory-538.html
++[patch]: https://xenbits.xen.org/xsa/xsa538.patch
++[qsb130]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-130-2026.txt
++[c6891a9]: https://github.com/QubesOS/qubes-vmm-xen/commit/6891a9ae88b5d0a6bcb9499d7ec200b9ad457b25
++[testing]: https://doc.qubes-os.org/en/latest/user/advanced-topics/how-to-install-software-in-dom0.html#testing-repositories
++[i10478]: https://github.com/QubesOS/qubes-issues/issues/10478
++[proof]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/README.md
++[notes]: ../../docs/audits/exp-u60-2026-12-15.md
++[ept]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/re-check/04-inspect-details.txt#L250-L253
++[fixedlog]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/fix-state-2026-12-16/fixed-build-check.log
++[fixstate]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/fix-state-2026-12-16/fix-state-check.log
++[dom0log]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/fix-state-2026-12-16/dom0-commands.log
++
++[r44parent]: ../../proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/README.md
++[r44]: ../../proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/recheck-2026-12-15/README.md
++
++Models used: finding and first checks by Claude Opus 5.5, GPT 6.3 Astra and Gemini 4 Neon, verification by Gemini 4 Neon and Gemini 4 Carbon, the 16 December checks and this text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/advisories/02-outside-threat-model-worth-fixing/82-LOW-OPTIN-UPSTREAM-xen-xsa-534-and-xsa-540-non-default-hosts.md b/advisories/02-outside-threat-model-worth-fixing/82-LOW-OPTIN-UPSTREAM-xen-xsa-534-and-xsa-540-non-default-hosts.md
+new file mode 100644
+index 000000000..eec10dd53
+--- /dev/null
++++ b/advisories/02-outside-threat-model-worth-fixing/82-LOW-OPTIN-UPSTREAM-xen-xsa-534-and-xsa-540-non-default-hosts.md
+@@ -0,0 +1,95 @@
++# Xen XSA-534 and XSA-540: unfixed in Qubes OS, but only hosts with a non-default setup are exposed
++
++Security grounds for XSA-534: the attacker is a compromised 64-bit PV guest. On Qubes OS that is the stub domain that runs the device model of an HVM qube, or a qube whose `virt_mode` was set to `pv`. The Xen [advisory][x534] says that such a guest may infer the contents of host memory, including the memory of other qubes. The reason is that XPTI, the Meltdown protection of Xen, leaves part of the memory of Xen mapped. The precondition is rare: an Intel host that uses XPTI and has RAM above the 5 TiB address boundary.
++
++Security grounds for XSA-540: the attacker is any compromised qube, on a host where the administrator turned grant tables version 2 back on with `gnttab=max-ver:2` on the Xen command line. Xen's [advisory][x540] says the qube can keep access to grant status pages after Xen frees them, which can lead to privilege escalation, a crash of the whole host and information leaks. Qubes OS turns grant tables version 2 off by default.
++
++Both cross the boundary between qubes, but no default install meets either precondition. This audit showed that both fixes are missing from R4.3 and R4.4, in the source and in the binaries, and that the defaults that protect a normal host are in place. Nothing was exploited.
++
++| | |
++|---|---|
++| **Classification** | Folder `02`, LOW (`sec:low`). Real boundary breaks when the precondition holds, but a default install doesn't meet it, and Qubes OS [lists both][xsapage] as not affecting it. |
++| **Affected** | R4.3 up to at least Xen 4.19.6-9 and R4.4 development builds up to at least 4.22.0-1.18, only on hosts that meet one of the preconditions above. |
++| **How it was proven** | Both advisory patches apply to the Qubes source trees, except for one hunk of XSA-540 explained in the [proof record][proof]. Source, build configuration and binaries show the defaults: no `CONFIG_BIGMEM`, release builds, and grant tables limited to version 1. Read-only checks ran on a bare-metal R4.3.2 host with KSM off. Nothing was exploited. |
++| **Verified fix** | None in a Qubes package yet. |
++| **Upstream** | Xen [XSA-534][x534] and [XSA-540][x540]. Xen has both fixes on `staging` and on the staging branches for 4.19 to 4.22. |
++
++The [proof record][proof] has the logs, the commands and the results for all eight advisories of that day. The [audit notes][notes] list every finding of the audit.
++
++## Impact
++
++XSA-534: with XPTI, a 64-bit PV guest runs on minimal page tables, so that it can't learn other guests' data by speculation. But those page tables still map the mapcache, where Xen keeps short-lived mappings of pages from any owner. In release builds without `CONFIG_BIGMEM`, which is how Qubes OS builds Xen, Xen maps pages below 5 TiB directly and uses the mapcache only for pages above that boundary ([source][mapdomain], [build configuration][config]). So a host with less RAM has nothing to leak there.
++
++XSA-540: only grant tables version 2 has status pages. When a qube switches back to version 1, Xen frees those pages but the qube retains access. Qubes patch 1015 limits grant tables to version 1 by default ([patch][p1015]). All three examined builds store that limit ([binary check][limit]). On both test systems, `xl info` lists only `gnttab-v1` ([log][xlinfo]).
++
++## Am I affected?
++
++In dom0:
++
++```sh
++xl info | grep -E '^(virt_caps|total_memory)'
++xl dmesg | grep XPTI
++```
++
++XSA-540 applies only if `virt_caps` lists `gnttab-v2`. A default host lists only `gnttab-v1`, like the bare-metal host here:
++
++```text
++virt_caps              : pv hvm hvm_directio pv_directio hap iommu_hap_pt_share vmtrace gnttab-v1
++```
++
++XSA-534 needs RAM above the 5 TiB boundary, and a host with less than 5 TiB in total (`total_memory` below 5242880, in MiB) normally has none there. It also needs XPTI. If the XPTI line says `DomU disabled` and the Xen command line has no `xpti=` option, the CPU doesn't need XPTI, and XSA-534 doesn't apply. The bare-metal host printed:
++
++```text
++(XEN)   XPTI (64-bit PV only): Dom0 disabled, DomU disabled (with PCID)
++```
++
++`xl dmesg` keeps only the newest part of the Xen log, so run it soon after a boot. The bare-metal host printed the same lines again on 16 December ([log][dom0log]).
++
++## Workaround
++
++For XSA-540, remove `gnttab=max-ver:2` from the Xen command line. In dom0, delete it from `GRUB_CMDLINE_XEN_DEFAULT="..."` in `/etc/default/grub`, then regenerate the GRUB configuration and reboot, as [WORKAROUNDS.md, section 15][wa] shows for other Xen options. Removing the option restores the version 1 limit. Only qubes that need version 2 break; default qubes don't.
++
++For XSA-534 there is no practical workaround on an affected host. Xen's mitigation is to run no 64-bit PV guests, and on Qubes OS that would rule out every HVM qube, because its stub domain is one ([log][stubdom]).
++
++## Verify the fix
++
++After the reboot without the option:
++
++```sh
++xl info | grep virt_caps
++```
++
++The line should list `gnttab-v1` and no `gnttab-v2`. For XSA-534 nothing changes on a host below 5 TiB.
++
++## Fix state
++
++No Qubes package has either fix. In R4.3, the patches that Qubes OS added on 15 December, in Xen 4.19.6-8 and 4.19.6-9, are for XSA-537, XSA-538 and XSA-552 only. The R4.4 branch `main` hadn't changed since 8 December ([log][fixstate]). The Qubes [XSA tracker][xsapage] lists both advisories as not affecting Qubes OS, which matches the default setup. Xen has both fixes on `staging` and on the staging branches for 4.19 to 4.22 ([log][upstream]). So they will probably reach Qubes OS with a later Xen update.
++
++Nothing was sent upstream: Qubes OS applies Xen's advisory patches itself, and its default setup isn't affected.
++
++## What was not tested
++
++- No host had RAM above 5 TiB, and no host was booted with `gnttab=max-ver:2`. Both cases come from the advisories, the source and the build configuration.
++- No qube ran with `virt_mode` set to `pv`.
++- No exploit was run, and the audit has no proof of concept.
++- No R4.4 system ran in this audit. Its source, package and binary were checked.
++
++[x534]: https://xenbits.xen.org/xsa/advisory-534.html
++[x540]: https://xenbits.xen.org/xsa/advisory-540.html
++[xsapage]: https://www.qubes-os.org/security/xsa/
++[proof]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/README.md
++[notes]: ../../docs/audits/exp-u60-2026-12-15.md
++[wa]: ../WORKAROUNDS.md#15-optional-cpu-side-channel-hardening-boot-options
++[mapdomain]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/re-check/03-inspect-code.txt#L717-L738
++[config]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/re-check/02-verify-trees.txt#L159-L161
++[p1015]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/re-check/02-verify-trees.txt#L152-L157
++[limit]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/re-check/09-binary-disasm.txt
++[xlinfo]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/re-check/06-live-and-qubes-repos.txt#L15
++[stubdom]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/re-check/11-stubdom-and-freshness.txt
++[fixstate]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/fix-state-2026-12-16/fix-state-check.log
++[upstream]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/re-check/02-verify-trees.txt#L24-L120
++[dom0log]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/fix-state-2026-12-16/dom0-commands.log
++
++Models used: finding and first checks by Claude Opus 5.5, GPT 6.3 Astra and Gemini 4 Neon, verification by Gemini 4 Neon and Gemini 4 Carbon, the 16 December checks and this text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/docs/audits/exp-u60-2026-12-15.md b/docs/audits/exp-u60-2026-12-15.md
+new file mode 100644
+index 000000000..5e29ccfb7
+--- /dev/null
++++ b/docs/audits/exp-u60-2026-12-15.md
+@@ -0,0 +1,114 @@
++# Audit notes: the Xen advisories of 15 December 2026 on Qubes OS R4.3 and R4.4
++
++The Xen Project published eight advisories at 12:00 UTC on 15 December 2026: XSA-533, XSA-534 and XSA-536 to XSA-541. XSA-537 and XSA-538 affect default Qubes OS systems. Between 12:17 and 13:22 UTC that day, neither R4.3 nor the R4.4 development packages had the fixes. Qubes OS fixed both for R4.3 the same day, with [QSB-130][qsb130] and Xen 4.19.6-8. The R4.4 development builds still lack them. XSA-534 and XSA-540 are unfixed in both releases, but only hosts with a non-default setup are exposed, and the other four advisories don't apply to Qubes OS. The audit found no new security issue of its own.
++
++ None of the eight advisories fixes the bug of [QubesOS/qubes-issues#11325][i11325]. Qubes OS dropped its copies of two Linux advisory patches on the same day, and the new upstream kernels already contain them. The R4.4 development Xen still lacks four older fixes, as an earlier record found.
++
++## What was audited
++
++| Part | Version |
++|---|---|
++| Advisories | XSA-533, 534 and 536 to 540 in version 2, XSA-541 in version 3; every patch file matched the sum in its advisory |
++| Xen for R4.3 | qubes-vmm-xen `release4.3` at `9a0e6ec` (4.19.6-7); packages 4.19.6-5 (`current`) and 4.19.6-7 (`security-testing`) |
++| Xen for R4.4 | qubes-vmm-xen `main` at `9b0525d` (4.22.0-1); package 4.22.0-1.18 (`rdevel/current-testing`) |
++| Upstream Xen | xen.git `staging` at `217b999d`, `staging-4.19` at `d2c562f7`, `staging-4.22` at `1d52afd7` |
++| Linux kernels | qubes-linux-kernel `main` at `869282a` (7.3.9), `stable-6.18` at `bca48be` (6.18.68), `stable-6.12` at `5c1ab40` (6.12.122), and the upstream tags |
++| Code that decides who is affected | PCI device handling and the domain template in qubes-core-admin, the Salt states for `sys-net` and `sys-usb`, the stub domain kernel, the libxl driver of libvirt 10.5.0-3 and 12.8.0-2.6 |
++| Running systems | Bare-metal R4.3.2 with an Intel CPU, `xen-hypervisor-4.19.6-7` and `qubes-core-dom0-4.3.53-1`; a nested R4.3.2 system |
++| Fix state on 16 December | packages 4.19.6-7, 4.19.6-8 and 4.19.6-9; the repositories, the branches, QSB-130, QSB-131 and the Qubes XSA tracker |
++
++## How
++
++The first pass ran on 15 December from 12:05 to 12:51 UTC. It fetched the advisories and checked their patch files. It built the Qubes source tree of each release from the upstream Xen tag and every patch in the branch's `xen.spec.in`, and applied each advisory patch forward and in reverse. It also read the package lists of the Qubes repositories and the Qubes security pages, queried the bare-metal host, and checked the commits on xen.git and the kernel tags.
++
++A re-check ran from 12:53 to 13:24 UTC. It repeated the patch checks on freshly built trees and downloaded the shipped `xen-hypervisor` and libvirt packages. It disassembled the functions that each fix changes. It also read the installed files on the bare-metal host, the qube settings on the nested system and the Qubes code that decides which qubes are affected. It corrected the first pass in three places, listed under the findings.
++
++On 16 December, the binary check covered the fixed packages 4.19.6-8 and 4.19.6-9 and repeated the check on 4.19.6-7. The fix state was read from the repositories, the branches, the bulletins and the XSA tracker. The check commands on the pages were run as written: the source and kernel checks on the build host, and the dom0 commands read-only on the bare-metal host, which still ran 4.19.6-7.
++
++The checks were read-only. Nothing was exploited or fuzzed, and no qube was created or changed. KSM was off in dom0 on the bare-metal host and on at the outer host of the nested system. No timing or memory figure is claimed. Nothing went upstream, because Qubes OS applies Xen's advisory patches itself.
++
++The re-check used a different model family for the first two parts, but the same model for the last part, so that part wasn't independently verified. The model that wrote these pages compared every statement with the raw logs. 
++
++All logs, scripts and commands are in the [proof record][proof].
++
++## Findings
++
++| # | Finding | Verdict | Kind | Where it went |
++|---|---|---|---|---|
++| 1 | The XSA-537 fix is missing from the R4.3 and R4.4 Xen packages | confirmed, with the scope corrected (row 4) | `sec:high` | [advisory 80][adv537]; R4.3 fixed by Qubes OS in 4.19.6-8 ([QSB-130][qsb130]) |
++| 2 | The XSA-538 fix is missing from the same packages | confirmed | `sec:high` | [advisory 81][adv538]; R4.3 fixed in 4.19.6-8 |
++| 3 | The XSA-534 and XSA-540 fixes are missing, and only hosts with a non-default setup are exposed | confirmed | `sec:low` | [advisory 82][adv534]; Qubes OS lists both as not affecting it |
++| 4 | First pass: XSA-537 reaches "any HVM or PVH qube with PCI devices" | corrected: Qubes OS gives PCI devices only to HVM qubes; the stub domain path through `XEN_DMOP_relocate_memory` was added | correction | [advisory 80][adv537] |
++| 5 | First pass: every finding marked as reproduced | corrected: only the missing fix was reproduced; no advisory was exercised | correction | this page |
++| 6 | XSA-533, XSA-536, XSA-539 and XSA-541 don't apply to Qubes OS | confirmed | clean | this page |
++| 7 | None of the eight fixes covers QubesOS/qubes-issues#11325 | confirmed | n/a | [#11325][i11325] stays open |
++| 8 | Dropping the XSA-544 and XSA-546 patches from kernels 7.3.9, 6.18.68 and 6.12.122 loses no fix | confirmed | clean | [kernel record][kernel] |
++| 9 | The R4.4 development Xen still lacks the fixes for XSA-524, XSA-525, XSA-535 and XSA-543 | known finding, seen again | `bug:low`, as before | [R4.4 re-check][r44]; nothing sent |
++| 10 | Re-check: the four older patch series all apply in sequence to the R4.4 source | not supported by its own log for XSA-524 and XSA-525 | correction | [R4.4 re-check][r44] |
++
++## The two advisories that affect default systems
++
++XSA-537 lets a qube with a PCI device keep DMA access to memory that it no longer owns, because Xen can flush the IOMMU too narrowly after a memory map change. On Qubes OS only HVM qubes can have PCI devices, and by default those are `sys-net` and `sys-usb`. It affects Intel and AMD hosts. XSA-538 lets an HVM or PVH qube on an AMD or Hygon host pass a guest frame number that Xen truncates, which can leave a freed page mapped in the IOMMU. QSB-130 says its impact on the Qubes OS configuration "is not fully clear".
++
++For both, the advisory patches apply to the Qubes source trees of 15 December and fail in reverse. The shipped hypervisors 4.19.6-5, 4.19.6-7 and 4.22.0-1.18 have the code that each fix changes. The binary check found the new code in 4.19.6-8 and 4.19.6-9. Advisories [80][adv537] and [81][adv538] give system checks and fix status.
++
++## The two advisories for non-default hosts
++
++XSA-534 needs an Intel host that uses XPTI and has RAM above the 5 TiB boundary, and a 64-bit PV guest. On Qubes OS that guest is the stub domain of an HVM qube. Qubes OS builds Xen as a release build without `CONFIG_BIGMEM`, which maps every page below 5 TiB directly, so a normal host has nothing to leak through this bug. XSA-540 requires grant tables version 2, disabled by Qubes patch 1015 unless the administrator sets `gnttab=max-ver:2`. One hunk of the XSA-540 patch doesn't apply either way, because it changes a comment that the fix for XSA-517 added, and neither Qubes tree has that fix. Qubes OS lists XSA-517 as not affecting it. [Advisory 82][adv534] has the checks.
++
++## Related checks
++
++### QubesOS/qubes-issues#11325
++
++The fixes of the eight advisories change no `ioreq` code, where the bug of [#11325][i11325] is ([advisory 00a][adv00a]). Since 11 December, no commit on the Xen development branch or on the staging branches for 4.19 to 4.22 touched a file whose path contains ioreq, msi, time.c or vpic ([log][commits]). So the advisories also leave alone the code of our other open Xen reports, on MSI-X descriptors, ioreq pages, time conversion and the emulated PIC (the [MSI-X record][msix] and the [kits record][kits]). The issue was still open on 16 December.
++
++### Kernel 7.3.9, 6.18.68 and 6.12.122
++
++On 15 December Qubes OS reverted its XSA-544 and XSA-546 patches on all three kernel branches, with the note "Already included upstream". The XSA-544 patches had come from our pull request [QubesOS/qubes-linux-kernel#1426][pr1426]. All five patch files of XSA-544 to XSA-547 apply in reverse to the three upstream tags, and their commits are in each tag's history. None of the eight Xen advisories of 15 December has a Linux patch. The [kernel record][kernel] lists the commits.
++
++### R4.4 development Xen and the older advisories
++
++The R4.4 development repository still offers `xen-hypervisor-4.22.0-1.18`, the same package, by SHA-256, that the [earlier record][r44parent] examined, and `main` hasn't changed since 8 December. So that record's result stands: the build lacks the fixes for XSA-524, XSA-525, XSA-535 and XSA-543. The re-check's summary says that all four patch series apply in sequence to the R4.4 source, but its own log shows the XSA-524 and XSA-525 series failing. The XSA-524 failure was expected; the XSA-525 failure wasn't investigated. The [R4.4 re-check][r44] explains both.
++
++## A claim this page doesn't rely on
++
++The re-check says that xen.git commit `1c07278d9083` of 11 December ("xen/mm: refuse to deal with special pages in guest_remove_page()") doesn't cover #11325. Its log shows the commit, but no check of the bug against it, so the question stays open here.
++
++## Checked and found clean
++
++- XSA-533: Qubes OS builds Xen without stub domains and runs Xenstore as the `xenstored` daemon in dom0. The R4.3 Xen 4.19 is older than the bug, and nothing on the bare-metal host runs the packaged `xen-9pfsd`.
++- XSA-536 and XSA-541: both are Arm only, and the `init-dom0less` helper of XSA-536 isn't installed.
++- XSA-539: the domain template of Qubes OS never asks for a VM Generation ID. The libxl driver of libvirt has no `genid` strings or symbols, in version 10.5.0-3 for R4.3 and in 12.8.0-2.6 for R4.4.
++- XSA-534 and XSA-540 on default hosts: release builds without `CONFIG_BIGMEM`, and grant tables limited to version 1 in the source, the binaries and `xl info` on both running systems.
++
++
++
++## Not covered
++
++- No advisory was exercised, and the audit has no proof of concept.
++- No AMD or Hygon host, so the code of XSA-538 didn't run.
++- No host with RAM above 5 TiB, no boot with `gnttab=max-ver:2`, no qube in PV mode.
++- No R4.4 system ran. R4.4 was checked in its source, package and binary.
++- `sys-net` and `sys-usb` with real PCI devices weren't seen running.
++- XSA-552 came out at 19:21 UTC on 15 December, after this audit. [QSB-131][qsb131] covers it, and the [kits record][kits] has our runs of that bug.
++
++[qsb130]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-130-2026.txt
++[qsb131]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-131-2026.txt
++[i11325]: https://github.com/QubesOS/qubes-issues/issues/11325
++[pr1426]: https://github.com/QubesOS/qubes-linux-kernel/pull/1426
++[proof]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/README.md
++[commits]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/re-check/02-verify-trees.txt#L24-L120
++[kernel]: ../../proofs/QubesOS__qubes-linux-kernel__2026-12-15-xsa-544-547-reverts/README.md
++[r44]: ../../proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/recheck-2026-12-15/README.md
++[r44parent]: ../../proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/README.md
++[kits]: ../../proofs/xenproject__xen__kits-2026-12-15/README.md
++[msix]: ../../proofs/xenproject__xen__msix-desc-free-race/README.md
++
++[adv00a]: ../../advisories/01-in-qubes-threat-model-qsb/00a-HIGH-xen-ioreq-p2m-host-page-uaf.md
++[adv537]: ../../advisories/02-outside-threat-model-worth-fixing/80-HIGH-UPSTREAM-xen-xsa-537-iommu-flush-pci-qubes.md
++[adv538]: ../../advisories/02-outside-threat-model-worth-fixing/81-HIGH-UPSTREAM-xen-xsa-538-amd-npt-gfn-truncation.md
++[adv534]: ../../advisories/02-outside-threat-model-worth-fixing/82-LOW-OPTIN-UPSTREAM-xen-xsa-534-and-xsa-540-non-default-hosts.md
++
++Models used: finding and first checks by Claude Opus 5.5, GPT 6.3 Astra and Gemini 4 Neon, verification by Gemini 4 Neon and Gemini 4 Carbon, the 16 December checks and this text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-linux-kernel__2026-12-15-xsa-544-547-reverts/README.md b/proofs/QubesOS__qubes-linux-kernel__2026-12-15-xsa-544-547-reverts/README.md
+new file mode 100644
+index 000000000..905e04632
+--- /dev/null
++++ b/proofs/QubesOS__qubes-linux-kernel__2026-12-15-xsa-544-547-reverts/README.md
+@@ -0,0 +1,61 @@
++# Kernels 7.3.9, 6.18.68 and 6.12.122: removing the XSA-544 and XSA-546 patches drops no fix (15 December 2026)
++
++On 15 December 2026, Qubes OS removed its own copies of the XSA-544 and XSA-546 patches from the three kernel branches of qubes-linux-kernel, with the note "Already included upstream".  The upstream kernels 7.3.9, 6.18.68 and 6.12.122, which these branches now build, contain the fixes for all four December advisories against Linux, XSA-544 to XSA-547. 
++
++The removed XSA-544 patches came from our pull request [QubesOS/qubes-linux-kernel#1426][pr1426], merged on 10 December. None of the eight Xen advisories of 15 December has a Linux patch ([record of those advisories][xsa15]).
++
++## What was shown
++
++| Branch | Kernel | Reverts, merged in | Upstream tag |
++|---|---|---|---|
++| `main` | 7.3.9 | `18a5b15` (XSA-544) and `0e2a15b` (XSA-546), in `869282a` | `v7.3.9` at `d88db0afbbce` |
++| `stable-6.18` | 6.18.68 | `3c5360d` and `ada3d61`, in `bca48be` | `v6.18.68` at `a3c82e3f4eda` |
++| `stable-6.12` | 6.12.122 | `7a05b74` and `5d1d6b9`, in `5c1ab40` | `v6.12.122` at `d55bde465369` |
++
++All five patches apply in reverse and fail forward on all three tags. Each tag's history contains every fix:
++
++| Advisory | Fix | `v7.3.9` | `v6.18.68` | `v6.12.122` |
++|---|---|---|---|---|
++| XSA-544, patch 1 | xen/events: take xenbus device reference for events | `5c1bc78775` | `32f2d674c0` | `16c47eb5ad` |
++| XSA-544, patch 2 | xen/blkback: avoid freeing xenbus-device before end of use | `17982623c0` | `2f5d0c6f88` | `fe8d74082f` |
++| XSA-545 | xen/pciback: fix config space access validation | `6e96eea17a` | `9c77dbde5e` | `97fed5b967` |
++| XSA-546 | xen-netback: serialise multicast filter list updates across queues | `5b8278bd00` | `9d9c2bcfca` | `74f80df37c` |
++| XSA-547 | xen-netback: reset the hash configuration when the control ring goes away | `3aa9fd6ae6` | `b3ac1cb3df` | `a030d0a7f5` |
++
++The first pass ran `git apply --cached --check -R` on each tag ([log](logs/upstream-tags-check.txt)). The re-check repeated the patch checks and read the commits from each tag's history ([log 05, lines 238 onwards][log05], [log 10, lines 106 to 131][log10]). It also read the revert commits and their message ([log 04, lines 900 to 1090][log04]).
++
++## How to check
++
++```sh
++git clone --depth 1 --branch v6.18.68 https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git
++cd linux
++curl -sO https://xenbits.xen.org/xsa/xsa546-linux.patch
++git apply --check -R xsa546-linux.patch && echo "reverse-applies: the fix is in v6.18.68"
++```
++
++These commands ran as written on 16 December and printed the last line ([log][howto]). The other patch files are on the advisory pages of [XSA-544][x544], [XSA-545][x545], [XSA-546][x546] and [XSA-547][x547].
++
++## What was not tested
++
++- The kernel packages built from these branches weren't downloaded, installed or booted. The check covers the upstream tags and the packaging branches.
++- The check verified the fixes' presence only. No runtime test ran.
++
++## Files
++
++- [logs/upstream-tags-check.txt](logs/upstream-tags-check.txt): the first pass on 15 December at 12:48 UTC, with the revert commits of the three branches and the results on each tag.
++- The re-check logs are in the [record of the 15 December advisories][xsa15]. Their lines `error: unable to normalize alternate object path` come from a missing reference clone on the build host and don't change the results.
++
++The log keeps the command output except that the lab host reads `build-host`.
++
++[pr1426]: https://github.com/QubesOS/qubes-linux-kernel/pull/1426
++[xsa15]: ../QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/README.md
++[log04]: ../QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/re-check/04-inspect-details.txt#L900-L1090
++[log05]: ../QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/re-check/05-verify-remaining.txt#L238
++[log10]: ../QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/re-check/10-final-checks.txt#L106-L131
++[x544]: https://xenbits.xen.org/xsa/advisory-544.html
++[x545]: https://xenbits.xen.org/xsa/advisory-545.html
++[x546]: https://xenbits.xen.org/xsa/advisory-546.html
++[x547]: https://xenbits.xen.org/xsa/advisory-547.html
++[howto]: ../QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/fix-state-2026-12-16/how-to-check.log
++
++Models used: first checks by GPT 6.3 Astra and Gemini 4 Neon, verification by Gemini 4 Neon and Gemini 4 Carbon, the 16 December check and this text by Claude Opus 5.5.
+diff --git a/proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/README.md b/proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/README.md
+new file mode 100644
+index 000000000..02d124bea
+--- /dev/null
++++ b/proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/README.md
+@@ -0,0 +1,169 @@
++# Xen advisories of 15 December 2026 on Qubes OS R4.3 and R4.4
++
++Two of the eight Xen advisories published at 12:00 UTC on 15 December 2026 affect default Qubes OS systems: XSA-537 and XSA-538. Between 12:17 and 13:22 UTC that day, the R4.3 and R4.4 development packages and their hypervisor binaries lacked both fixes. Qubes OS published [QSB-130][qsb130] later that day, and its Xen 4.19.6-8 package for R4.3 has both fixes. The R4.4 development packages still had neither on 16 December at 01:16 UTC.
++
++XSA-534 and XSA-540 are unfixed in both releases too, but they matter only on hosts with a non-default setup. XSA-533, XSA-536, XSA-539 and XSA-541 don't apply to Qubes OS. Nothing was exploited: the results come from the Qubes source trees, the shipped packages and read-only checks of two running R4.3.2 systems.
++
++| Advisory | Who it affects on Qubes OS | Fixed in |
++|---|---|---|
++| [XSA-537][x537] | Qubes with a PCI device, by default `sys-net` and `sys-usb`, on Intel and AMD | R4.3: Xen 4.19.6-8. R4.4: not yet |
++| [XSA-538][x538] | HVM and PVH qubes on AMD and Hygon hosts | R4.3: Xen 4.19.6-8. R4.4: not yet |
++| [XSA-534][x534] | Only Intel hosts that use XPTI, Xen's Meltdown protection, and have RAM above the 5 TiB boundary | neither release yet |
++| [XSA-540][x540] | Only hosts booted with `gnttab=max-ver:2` on the Xen command line | neither release yet |
++| [XSA-533][x533] | Nobody: it needs Xenstore in a stub domain, and Qubes OS runs it in dom0 | not needed |
++| [XSA-536][x536] | Nobody: Arm only | not needed |
++| [XSA-539][x539] | Nobody: it needs a VM Generation ID, which Qubes OS never sets up | not needed |
++| [XSA-541][x541] | Nobody: Arm only | not needed |
++
++On 16 December at 01:16 UTC, Xen 4.19.6-8 and 4.19.6-9 were in the R4.3 security-testing and current-testing repositories. The current repository still had 4.19.6-7, which has neither fix. The advisory pages for [XSA-537][adv537], [XSA-538][adv538] and [XSA-534 with XSA-540][adv534] say how to check a system.
++
++## Setup
++
++| What | Version |
++|---|---|
++| R4.3 source | qubes-vmm-xen `release4.3` at [`9a0e6ec`][q43]: Xen 4.19.6, release 7, 80 patches |
++| R4.4 source | qubes-vmm-xen `main` at [`9b0525d`][q44]: Xen 4.22.0, release 1, 64 patches |
++| Packages examined | `xen-hypervisor` 4.19.6-5 (R4.3 `current` at the time), 4.19.6-7 (`security-testing`), 4.22.0-1.18 (R4.4 `rdevel/current-testing`); on 16 December also 4.19.6-7, 4.19.6-8 and 4.19.6-9 |
++| Bare-metal R4.3.2 | Intel CPU with VT-d and shared EPT tables, KSM off, `xen-hypervisor-4.19.6-7`, `qubes-core-dom0-4.3.53-1`, dom0 kernel 6.18.66-2 |
++| Nested R4.3.2 | KSM on at the outer host, `xen-hypervisor-4.19.6-7`, default system qubes |
++
++The audit built each source tree from the upstream Xen tag and every patch that the branch lists in its spec file, in order. All 80 and all 64 patches applied ([log 02, lines 321 to 331][l02-build]). Each package's SHA-256 matched the Qubes repository metadata ([log 07][l07]). The sums of 16 December are in [fixed-build-check.log][fbc] and [fix-state-check.log][fsc]. The audit only read the two running systems: package versions, the settings and boot log of Xen, installed files and qube settings. No timing or memory figure is claimed.
++
++## How to check
++
++The patch check on the R4.3 source as of 15 December:
++
++```sh
++git clone https://github.com/QubesOS/qubes-vmm-xen.git
++git -C qubes-vmm-xen checkout 9a0e6ec386ae
++git clone --depth 1 --branch RELEASE-4.19.6 https://xenbits.xen.org/git-http/xen.git xen-4.19.6
++cd xen-4.19.6
++for p in $(sed -n 's/^Patch[0-9]*:[[:space:]]*//p' ../qubes-vmm-xen/xen.spec.in); do
++    patch -p1 -s --fuzz=0 < ../qubes-vmm-xen/"$p"
++done
++curl -sO https://xenbits.xen.org/xsa/xsa537-4.19.patch
++git apply --check xsa537-4.19.patch && echo "applies: the fix is missing"
++git apply --check -R xsa537-4.19.patch || echo "does not apply in reverse: the fix is not there"
++```
++
++These commands ran as written on 16 December and printed both lines ([how-to-check.log][howto]).
++
++To check the binaries, put the R4.3 security-testing RPMs in one directory and run [fixed-build-check.sh](logs/fix-state-2026-12-16/fixed-build-check.sh) there. It needs `rpm2cpio` and the cpio and binutils tools.
++
++## Results
++
++### The fixes are missing from the source
++
++Every advisory patch applies forward to both Qubes trees and fails in reverse ([re-check log, lines 333 to 351][l02-apply]). The first pass found the same ([xen-patchtest.json](logs/first-pass/xen-patchtest.json)). Upstream has no XSA-533 patch for Xen 4.19, because Xen 4.20 and older aren't vulnerable.
++
++One XSA-540 hunk is the exception: it applies neither way. That hunk changes a comment in `map_grant_ref()` that [commit e0a0823ee0][e0a0823], the fix for XSA-517, added. Neither tree has that fix ([tree code][l03-gnt]), and Qubes OS [lists XSA-517][xsapage] as not affecting it. All other hunks apply forward and fail in reverse: 10 of 11 on R4.3 and 9 of 10 on R4.4 ([hunk check](logs/first-pass/xsa540-hunk-check.txt)).
++
++### The shipped binaries confirm it
++
++The XSA-537 fix makes `xenmem_add_to_physmap()` call `iommu_iotlb_flush_all()` instead of making two narrower flushes. The XSA-538 fix adds a check to `p2m_pt_set_entry()`. It returns an error when a guest frame number has bits above bit 35 set, and it compiles to a shift right by `0x24`. 
++
++| Package | Build ID | Flush calls in `xenmem_add_to_physmap()` | Shift by `0x24` in `p2m_pt_set_entry()` |
++|---|---|---|---|
++| 4.19.6-5 (R4.3) | `28e51afa` | 2 × `iommu_iotlb_flush` | none |
++| 4.19.6-7 (R4.3) | `0a1946dd` | 2 × `iommu_iotlb_flush` | none |
++| 4.22.0-1.18 (R4.4) | `0996e8ad` | 2 × `iommu_iotlb_flush` | none |
++| 4.19.6-8 (R4.3) | `9cfd09b8` | 1 × `iommu_iotlb_flush_all` | 1 |
++| 4.19.6-9 (R4.3) | `89368653` | 1 × `iommu_iotlb_flush_all` | 1 |
++
++The first three rows come from the re-check on 15 December ([log 09][l09] and [log 12][l12-bin]). The last two come from 16 December ([fixed-build-check.log][fbc]), when 4.19.6-7 gave the same result again. On the bare-metal host, the hypervisor image in `/boot` has the same SHA-256 and build ID as the one in the 4.19.6-7 package ([log 09][l09-live]). Its running Xen reports the build date of that package, 4 December ([log 06][l06-date]).
++
++### The Qubes defaults that decide who is affected
++
++| Setting | Effect | Evidence |
++|---|---|---|
++| Qubes OS refuses PCI devices for PVH qubes, with "Can't attach PCI device to VM in pvh mode" | XSA-537 reaches only HVM qubes, the ones that can have PCI devices | [source][d-pci-src], [installed dom0 package][d-pci-live] |
++| The installer's Salt states create `sys-net` and `sys-usb` as HVM qubes with the host's network and USB controllers | Both have PCI devices by default | [sys-net][d-net], [sys-usb][d-usb] |
++| The device model of each HVM qube runs in its own 64-bit PV stub domain | Such stub domains are the 64-bit PV guests that XSA-534 needs | [log 11][d-stub] |
++| Qubes patch 1015 limits grant tables to version 1 | Default hosts are safe from XSA-540; all three builds store `opt_gnttab_max_version = 1`, and `xl info` on both systems lists only `gnttab-v1` | [patch][d-1015], [builds][d-1015-bin], [bare metal][d-v1-bm], [nested][d-v1-nested] |
++| Release builds without `CONFIG_BIGMEM` map pages below 5 TiB directly | The mapcache of XSA-534 holds only pages above 5 TiB | [config][d-bigmem], [source 1][d-mapdom], [source 2][d-mapinit], [binary][d-mapbin] |
++| Xenstore runs as the `xenstored` daemon in dom0, and the package is built without stub domains | XSA-533 doesn't apply | [spec][d-stubdom0], [bare metal][d-xenstored] |
++| The Qubes domain template never asks for a VM Generation ID, and the libxl driver of libvirt has no `genid` strings or symbols | XSA-539 can't be reached | [template][d-genid-xml], [libvirt builds][d-genid-lv] |
++
++On the bare-metal host, Xen ran with XPTI off for dom0 and guests, and its command line doesn't turn XPTI off ([log 06, lines 18 to 21][l06-xpti]). Xen chooses that by default on CPUs that aren't vulnerable to Meltdown.
++
++### What the re-check corrected
++
++The first pass said that XSA-537 reaches "any HVM or PVH qube with PCI devices". Qubes OS doesn't give PCI devices to PVH qubes, so the re-check narrowed it to HVM qubes with PCI devices. The first pass also left out the second path that the advisory names, `XEN_DMOP_relocate_memory`. The device model in the stub domain of such a qube uses it ([log 12, lines 143 to 195][l12-dmop]). The first pass marked the findings as reproduced, but only the missing fixes were verified. No advisory was exercised. 
++
++### Fix state on 16 December 2026
++
++Qubes OS added both patches to the R4.3 branch in [commit 6891a9a][c6891a9] and released them as 4.19.6-8. Version 4.19.6-9 added XSA-552. The R4.4 branch was still at `9b0525d`, and the newest R4.4 development build was still 4.22.0-1.18 ([fix-state-check.log][fsc]). The Qubes [XSA tracker][xsapage] marks XSA-537 and XSA-538 "Yes | QSB-130" and the other six "No". Xen has the four fixes that matter here on `staging` and on the staging branches for 4.19 to 4.22 ([log 02, lines 24 to 120][l02-commits]).
++
++## What was not tested
++
++- No advisory was exercised and no proof of concept was produced. Impact comes from the Xen advisories and QSB-130.
++- No AMD or Hygon host was available, so the code path of XSA-538 didn't run. QSB-130 says that the impact of XSA-538 on the Qubes OS configuration "is not fully clear".
++- No host had more than 5 TiB of RAM, and no host was booted with `gnttab=max-ver:2`. Those cases come from the advisories, the source and the build configuration.
++- `sys-net` and `sys-usb` with real PCI devices weren't seen running. The bare-metal host has no such qubes, and on the nested system they have no PCI devices ([log 06, lines 75 to 86][l06-qubes]). Their default setup comes from the Salt states and from QSB-130.
++- No R4.4 system ran during this audit. For R4.4, the source, the package and its binary were checked, and the [earlier record of an installed R4.4 system][r44installed] shows that it boots this same build.
++- XSA-552 came out at 19:21 UTC on 15 December, after this audit ([fix-state-check.log][fsc]). [QSB-131][qsb131] covers it, and the [record of our Xen kits][kits] has our runs of that bug.
++
++## Files
++
++- `logs/first-pass/`: the first pass on 15 December, 12:17 to 12:48 UTC. It holds the advisory checksums, the patch checks, the package lists from the Qubes repositories, the bare-metal check, the Qubes security pages and the Xen commits checked for qubes-issues#11325.
++- `logs/re-check/`: the re-check on 15 December, 12:56 to 13:22 UTC, numbered in the order it ran. Log 04 ends with an error of its own script, and log 05 repeats that step.
++- `logs/fix-state-2026-12-16/`: the binary check of 4.19.6-7, 4.19.6-8 and 4.19.6-9, and the repositories, branches, bulletins and XSA tracker as of 16 December. It also has the dom0 commands of the advisory pages, run read-only on the bare-metal host, and the scripts that produced these logs.
++- `scripts/`: the scripts behind the first-pass and re-check logs, where they were kept.
++
++The logs keep the command output with a few substitutions. Lab host names read as roles, such as `build-host` and `baremetal-r4.3-dom0`. Work directories read `./work` and similar. Six test qubes on the nested system read `lab-qube-1` to `lab-qube-6`, and internal run names were replaced. In the first pass, `earlier-record/xsa-running-hypervisor.log` is [this log of the earlier record][r44log].
++
++[qsb130]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-130-2026.txt
++[qsb131]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-131-2026.txt
++[xsapage]: https://www.qubes-os.org/security/xsa/
++[x533]: https://xenbits.xen.org/xsa/advisory-533.html
++[x534]: https://xenbits.xen.org/xsa/advisory-534.html
++[x536]: https://xenbits.xen.org/xsa/advisory-536.html
++[x537]: https://xenbits.xen.org/xsa/advisory-537.html
++[x538]: https://xenbits.xen.org/xsa/advisory-538.html
++[x539]: https://xenbits.xen.org/xsa/advisory-539.html
++[x540]: https://xenbits.xen.org/xsa/advisory-540.html
++[x541]: https://xenbits.xen.org/xsa/advisory-541.html
++[q43]: https://github.com/QubesOS/qubes-vmm-xen/tree/9a0e6ec386ae5e0960a63c665147bf8c67abe0b7
++[q44]: https://github.com/QubesOS/qubes-vmm-xen/tree/9b0525df4bcc56954bce94730ff4021fa9b9393a
++[c6891a9]: https://github.com/QubesOS/qubes-vmm-xen/commit/6891a9ae88b5d0a6bcb9499d7ec200b9ad457b25
++[e0a0823]: https://xenbits.xen.org/gitweb/?p=xen.git;a=commit;h=e0a0823ee0a97f7e3c43dd7307b008eeb6120cbf
++[adv537]: ../../advisories/02-outside-threat-model-worth-fixing/80-HIGH-UPSTREAM-xen-xsa-537-iommu-flush-pci-qubes.md
++[adv538]: ../../advisories/02-outside-threat-model-worth-fixing/81-HIGH-UPSTREAM-xen-xsa-538-amd-npt-gfn-truncation.md
++[adv534]: ../../advisories/02-outside-threat-model-worth-fixing/82-LOW-OPTIN-UPSTREAM-xen-xsa-534-and-xsa-540-non-default-hosts.md
++[r44installed]: ../QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/installed-system-2026-12-14/README.md
++[r44log]: ../QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/installed-system-2026-12-14/xsa-running-hypervisor.log
++[kits]: ../xenproject__xen__kits-2026-12-15/README.md
++[fbc]: logs/fix-state-2026-12-16/fixed-build-check.log
++[howto]: logs/fix-state-2026-12-16/how-to-check.log
++[fsc]: logs/fix-state-2026-12-16/fix-state-check.log
++[l02-build]: logs/re-check/02-verify-trees.txt#L321-L331
++[l02-apply]: logs/re-check/02-verify-trees.txt#L333-L351
++[l02-commits]: logs/re-check/02-verify-trees.txt#L24-L120
++[l03-gnt]: logs/re-check/03-inspect-code.txt#L903-L944
++[l06-date]: logs/re-check/06-live-and-qubes-repos.txt#L19
++[l06-xpti]: logs/re-check/06-live-and-qubes-repos.txt#L18-L21
++[l06-qubes]: logs/re-check/06-live-and-qubes-repos.txt#L75-L86
++[l07]: logs/re-check/07-shipped-binaries.txt
++[l09]: logs/re-check/09-binary-disasm.txt
++[l09-live]: logs/re-check/09-binary-disasm.txt#L386-L392
++[l12-bin]: logs/re-check/12-final-freshness-and-checks.txt#L135-L141
++[l12-dmop]: logs/re-check/12-final-freshness-and-checks.txt#L143-L195
++[d-pci-src]: logs/re-check/08-qubes-xml-and-defaults.txt#L287
++[d-pci-live]: logs/re-check/12-final-freshness-and-checks.txt#L196-L209
++[d-net]: logs/re-check/08-qubes-xml-and-defaults.txt#L346-L352
++[d-usb]: logs/re-check/08-qubes-xml-and-defaults.txt#L430-L434
++[d-stub]: logs/re-check/11-stubdom-and-freshness.txt
++[d-1015]: logs/re-check/02-verify-trees.txt#L152-L157
++[d-1015-bin]: logs/re-check/09-binary-disasm.txt
++[d-v1-bm]: logs/re-check/06-live-and-qubes-repos.txt#L15
++[d-v1-nested]: logs/re-check/06-live-and-qubes-repos.txt#L55
++[d-bigmem]: logs/re-check/02-verify-trees.txt#L159-L161
++[d-mapdom]: logs/re-check/03-inspect-code.txt#L717-L738
++[d-mapinit]: logs/re-check/05-verify-remaining.txt#L1-L50
++[d-mapbin]: logs/re-check/12-final-freshness-and-checks.txt#L46-L60
++[d-stubdom0]: logs/re-check/02-verify-trees.txt#L149
++[d-xenstored]: logs/re-check/06-live-and-qubes-repos.txt#L32-L34
++[d-genid-xml]: logs/re-check/12-final-freshness-and-checks.txt#L196-L213
++[d-genid-lv]: logs/re-check/07-shipped-binaries.txt
++
++Models used: finding and first checks by Claude Opus 5.5, GPT 6.3 Astra and Gemini 4 Neon, verification by Gemini 4 Neon and Gemini 4 Carbon, the 16 December checks and this text by Claude Opus 5.5.
+diff --git a/proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/recheck-2026-12-15/README.md b/proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/recheck-2026-12-15/README.md
+new file mode 100644
+index 000000000..9231779a2
+--- /dev/null
++++ b/proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/recheck-2026-12-15/README.md
+@@ -0,0 +1,53 @@
++# R4.4 development Xen on 15 and 16 December 2026: the same build, still without the four fixes
++
++On 16 December 2026 at 01:16 UTC, the R4.4 development repository still offered the same Xen build that the [parent record](../README.md) examined. That build is `xen-hypervisor-4.22.0-1.18`, and the qubes-vmm-xen `main` branch that it comes from hadn't changed since 8 December. So the parent record's result still holds: this build lacks the fixes for XSA-524, XSA-525, XSA-535 and XSA-543, which R4.3 has. It also lacks the fixes for XSA-537 and XSA-538 of 15 December ([record of that day's advisories][xsa15]).
++
++The audit confirmed the known `bug:low` finding and sent nothing. The development repository is "strictly for testing, without any security or stability guarantee" ([QubesOS/qubes-issues#10478][i10478]). The maintainers take advisory fixes into `main` through Xen point releases, as the parent record explains.
++
++## What was shown
++
++| Check | Result | Log |
++|---|---|---|
++| Same package | The `xen-hypervisor-4.22.0-1.18.fc41` RPM downloaded on 15 December has SHA-256 `c6203f00…e456`, the sum that the parent record lists. | [log 07][log07] |
++| Newest build | 4.22.0-1.18 was still the newest in `rdevel/current-testing` on 16 December, and `main` was still at `9b0525d`. | [fix-state-check.log][fixstate] |
++| Running build | An installed R4.4 system boots this build: its build ID `0996e8ad…` is the one in the package. | [earlier record][installed], [log 09][log09] |
++| Patch sets, first pass | On the R4.4 source tree, the patch sets for all four advisories apply forward and fail in reverse. | [patch-apply-recheck.txt](patch-apply-recheck.txt) |
++| Patch sets, re-check | One by one, `xsa524.patch`, `xsa525-1.patch`, `xsa525-2.patch`, `xsa535-1.patch` to `xsa535-3.patch` and `xsa543.patch` apply forward and fail in reverse. As series, XSA-535 and XSA-543 apply, while the XSA-524 and XSA-525 series stop at `iommu_init.c:80` and `spec_ctrl.c:2265`. | [log 05][log05], [log 10][log10] |
++
++The re-check's summary says that all four series apply in sequence, but its own log shows the XSA-524 and XSA-525 series failing.  The XSA-524 series ends with a follow-up fix, `xsa524-fix.patch`. The current [XSA-524 patch][x524] already contains that follow-up, so that failure is expected. The XSA-525 failure wasn't investigated. The conclusion rests on the parent record's binary check of the unchanged build.
++
++## How to check a system
++
++In dom0 of a development install:
++
++```sh
++rpm -q xen-hypervisor
++xl info | grep build_id
++```
++
++`xen-hypervisor-4.22.0-1.18.fc41` with build ID `0996e8ad9f9b3b3cc52d4f59fe29404eec3576d5` is the build examined here. For a newer build, the [installed-system record][installed] explains how to repeat the source check.
++
++## What was not tested
++
++- No R4.4 system ran in this audit. The installed-system link comes from the earlier record.
++- None of the six advisories was exercised against this build.
++- AMD hardware, which part of XSA-524, XSA-525 and XSA-538 concerns.
++
++## Files
++
++- [patch-apply-recheck.txt](patch-apply-recheck.txt): the first pass on 15 December at 12:48 UTC, after checking the SHA-256 of each advisory patch. It also covers the R4.3 tree, where XSA-524, XSA-535 and XSA-543 apply in reverse because R4.3 has them.
++- The re-check logs and the 16 December checks are in the [record of the 15 December advisories][xsa15].
++
++The log keeps the command output except that the lab host reads `build-host`.
++
++[xsa15]: ../../QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/README.md
++[x524]: https://xenbits.xen.org/xsa/xsa524.patch
++[i10478]: https://github.com/QubesOS/qubes-issues/issues/10478
++[installed]: ../installed-system-2026-12-14/README.md
++[log05]: ../../QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/re-check/05-verify-remaining.txt#L190-L236
++[log07]: ../../QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/re-check/07-shipped-binaries.txt
++[log09]: ../../QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/re-check/09-binary-disasm.txt#L260-L261
++[log10]: ../../QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/re-check/10-final-checks.txt#L92-L104
++[fixstate]: ../../QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/fix-state-2026-12-16/fix-state-check.log
++
++Models used: first checks by Gemini 4 Neon, verification by Gemini 4 Neon and Gemini 4 Carbon, the 16 December check and this text by Claude Opus 5.5.

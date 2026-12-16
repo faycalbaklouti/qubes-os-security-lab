@@ -117,3 +117,36 @@ Commit: message-only amend 16e60321 -> 73b5b928 (tree 1310f3d9 unchanged, author
 Thread and queue, 2026-12-16 about 00:10Z (anonymous API): #193 open, head 63761e0a on faycalbaklouti/qubes-gui-daemon fix/keep-managed-windows-non-or, base main 4d8c2519, one review (marmarek, COMMENTED, 11:53:17Z) with the one inline comment 4928925920, no issue comments, nothing newer. JUDGE-QUEUE: no REV-193-MARMAREK or REV-193-MARMAREK-A2 item in items/, held/ or done/; held/RESUBMIT-CODE-gui-daemon-193.md still holds the older revision.
 
 Held, not queued: both queue items are written as drafts in queue-drafts/ (REV-193-MARMAREK-A2-revision.json, REV-193-MARMAREK-A2-reply.json) with planned_sha256 of the revised files. The reply's own council is clean (round 4) and reply.md is unchanged (sha256 8c331459), but it describes the pushed change, so it waits with the revision.
+
+## 16 Dec: council round 4 under the 15 Dec standard (session 01a27c75)
+
+Session 01a27c75 on qubes-lab-aws2, model anthropic/claude-opus-5-5 (PI_MODEL claude-opus-5-5, PI_PROVIDER anthropic), started 2026-12-16T01:26:32Z after the orchestrator's GRANT-ROUND-4 (01:23Z). Transcript model mix (out.jsonl of this attempt): 63 assistant turns, all anthropic claude-opus-5-5; no fallback turn, so nothing from this session needs a rewrite.
+
+skills loaded: qubes-code-quality/SKILL.md debe010d, qubes-code-quality/references/repos/qubes-gui-daemon.md 91c202f6, qubes-description-quality/SKILL.md 05feccfa, clear-human-communication/SKILL.md 48a0aab9, qubes-maintainer-review/SKILL.md 0215ed8f, qubes-submission-council/SKILL.md cbac893b 2026-12-16T01:35Z
+guide read: qubes-gui-daemon 2026-12-16T01:35Z (no code edit in this session)
+
+Checks before writing and before queuing: #193 open, head 63761e0a, one review (marmarek, 2026-12-15T11:53:17Z) with the one inline comment 4928925920, no issue comments, nothing newer (API at 01:27Z; PR page HTML at 02:05Z, after the anonymous API limit ran out). Upstream main 4d8c2519 and release4.3 0542143e (git ls-remote 02:06Z), so the base and the cherry-pick check still hold. JUDGE-QUEUE had no REV-193 item in items/, held/, done/, claimed/, verdicts/ or prejudge/ before queuing. REV-193-MARMAREK's own STATUS still says it moved here; left alone.
+
+PR body:
+- FACTS.md written again, facts only. The round-3 fixes are in it as facts: the measured impact (the qube name and most of the frame, a thin strip stays visible), real proof and screenshot links on the path the proof is published to, the compatibility facts as the README states them, and decisive log lines only. The round-3 versions are in round3-texts/.
+- `prose_writer.py --item REV-193-MARMAREK-A2-body --kind pr-body`: writer claude-opus-5-5 (MODEL.txt), examples marmarek's merged #177, #173 and #168 (examples/). Output body-writer.md (sha256 32f22fa5).
+- style-check on the writer's output: 3 FAIL (disclosure form twice, security grounds without "what was shown"), 2 WARN (proof links in the visible lead, two parentheticals). Four placement fixes before the round, none of which a cut-only round can make: the one-sentence disclosure, `Fixes` below the folds, the screenshot links into the testing fold, "I reproduced this" before the shown clause. Result body-r4-input.md (21a0b8d0): 0 FAIL, 2 WARN.
+- Round 4 (granted), cut-only with a reader test: GPT 6.3 Astra, 10 cuts, the reader restated what goes wrong and what the change does: RESULT clean. Final body.md (05bfc481) is the cut text with "I reproduced this" restored (security grounds) and the sentence the reader skimmed deleted. Details: COUNCIL/REV-193-MARMAREK-A2/round-4/RESPONSES.md.
+- style-check pr-body: 0 FAIL, 1 WARN. The WARN is S6 on the disclosure sentence, which the rule requires as one sentence.
+
+Reply:
+- `council.py --item REV-193-MARMAREK-A2-reply-v2 --round 1 --kind reply` on reply.md (8c331459): GPT 6.3 Astra, 6 cuts, reader ok: RESULT clean. Final reply.md (63f6a6b3) is the cut text without "Yes." (the reader skimmed it) and with "As with the reviewed version" restored (the cut "As before" could be read as "as on main"). style-check reply: 0 FAIL, 0 WARN.
+- A new council item because council.py keeps one folder per item and round: REV-193-MARMAREK-A2-reply already has rounds 1 to 4, and a round 5 there would need its own grant.
+- The claims "removing the X server queries" and "I kept the request serial" were checked against the reviewed head 63761e0a (its diff has map_request_serial, and its handle_map() decided with XQueryTree() and XGetWindowAttributes()).
+
+Commit and tests:
+- Bundle unchanged (085591cb): 73b5b928 on main 4d8c2519, tree 1310f3d9, author and committer faycalbaklouti noreply, unsigned, no trailers (checked from the bundle at 01:38Z).
+- Build and lint re-run at 01:53Z in the Fedora 41 image localhost/rcgd-f41b on /srv/rev193m-a2 (check-rerun-20261216-session3.log): main and 73b5b928 both `make all BACKEND_VMM=xen` with -Werror, 12 compiler calls, 0 warnings; black 4 files unchanged.
+- The branch is one commit, the fix. The repository has no test harness for the C daemon (guide), so there is no test commit and none is mixed into the fix (C4.7 holds).
+- style-check commit-msg: 0 FAIL, 0 WARN. style-check shape on /srv/rev193m-a2/qubes-gui-daemon against origin/main: tree 1310f3d9, 0 FAIL, 1 WARN. The WARN is the size, 32 changed non-test lines (21 code, 11 comment): marmarek's condition needs the pending flag set at both XMapWindow() sites (one helper) and cleared by serial on MapNotify, plus the two fields, and the comments explain the X protocol case. It is the tree the round-4 shape review of REV-193-MARMAREK said `ship` to.
+
+Proof README: the `Models used:` line now lists each step (finding, both patch versions, code review, tests, tracker advisory review, texts, text review, the fallback turns). A first edit of the sentence on what the logs replace was reverted: the published build/check-rerun.log is scrubbed (`/srv/build` and `localhost/fedora41-gui-daemon-build` stand for /srv/rev193m-a2 and localhost/rcgd-f41b), so that sentence was true. style-check issue: 0 FAIL, 1 WARN (S6 on the one-line model list, which the checker needs on one line).
+
+Queue (02:08Z): JUDGE-QUEUE/items/REV-193-MARMAREK-A2-revision.json (sha256 27fb786a) and REV-193-MARMAREK-A2-reply.json (38110c8f). The revision has no reply_file: resubmit_apply.py (also its 16 Dec ops/tools copy) posts reply_file as a top-level comment (POST /issues/N/comments), while post_apply.py kind reply with in_reply_to posts inside the review thread, as REV-2071-DEEPLOW-reply did. The 16 Dec appliers accept the one-sentence disclosure.
+
+Files written in this session: FACTS.md, body-writer.md, body-r4-input.md, body.md, reply.md, examples/, round3-texts/ (the round-3 FACTS.md, body.md, body-assembled.md, assemble_body.py, reply.md and queue drafts), the proof README, check-rerun-20261216-session3.log, prose-writer.log, council-a2-r4.log, council-reply-v2-r1.log, tmp/queue_items.py, COUNCIL/REV-193-MARMAREK-A2/round-4/RESPONSES.md, COUNCIL/REV-193-MARMAREK-A2-reply-v2/round-1/RESPONSES.md, both queue items, this section, SUMMARY.md and STATUS. Moved into round3-texts/ on both hosts: body-assembled.md, assemble_body.py, queue-drafts/.

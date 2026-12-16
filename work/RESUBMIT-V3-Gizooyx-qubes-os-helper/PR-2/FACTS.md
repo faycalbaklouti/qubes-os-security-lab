@@ -1,6 +1,6 @@
 # FACTS: Gizooyx/qubes-os-helper#2 (for the prose step)
 
-Written from the final diff (base `main` 53da352; commits `Copy only the requested folder or formula from a qube` and `Test what a qube's archive can add to dom0`) and the proof page PROOF_URL. Write the body again from this list: nothing of the current body is reused, because it describes a first version of the code that this revision replaces.
+Written after the shape review said ship, from the final diff (base `main` 53da352; commits `Copy only the requested folder or formula from a qube` and `Test what a qube's archive can add to dom0`; tree d4677e2d) and the proof page https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8f07a2360cfacf0c2b1bc95f99e79d1a26d82ee2/proofs/Gizooyx__qubes-os-helper__2-r2/README.md. Write the body again from this list: nothing of the current body is reused, because it describes a first version of the code that this revision replaces.
 
 Placement: V = visible text; T = inside the bold `<details><summary><strong>Testing and verification</strong></summary>` fold; F = a lower plain fold under it, decisive lines only; P = proof page only (don't write it); X = leave out.
 
@@ -35,7 +35,8 @@ Title (for reference, not part of the body): `Copy only the requested folder or 
 
 ## Limits and behaviour changes
 
-- V (changes the merge decision): a folder that holds two names for one file (hard-linked files, for example a `cp -al` backup) is now refused with the message; the old code copied it.
+- V (changes the merge decision): a folder that holds two names for one file (hard-linked files, for example a `cp -al` backup), or any special file, is now refused with the message; the old code copied it.
+- V (changes the merge decision): a formula folder in a qube whose name doesn't fit the rule (for example one with a dot, or one starting with `_`) is no longer offered for copying.
 - V, one clause (issue #1 lists setuid bits, and this PR closes it): copied formula files keep the owner and mode bits from the archive, as before, because only root can enter `/srv/salt` (`drwxr-x--- root:root` as packaged), so those bits give no one else access.
 - P: the refusal message no longer ends with the CVE reference, which fits symlinks only; the docstring keeps it.
 
@@ -46,12 +47,12 @@ Title (for reference, not part of the body): `Copy only the requested folder or 
 - Normal use: a plain folder, a folder with a space in its name, a single file and a valid formula copied with matching SHA-256; the local formula list still showed every formula in the Salt folder; a folder named `--to-command=touch PWNED` copied as a folder and ran nothing.
 - Unit tests: `pytest tests/` passes 119 tests on `main`, 119 at the fix commit and 123 with the tests commit; the 4 new tests fail on `main` and with the fix reverted.
 - Not tested: the GUI itself (the run calls the same functions with the same arguments and runs the scripts the way the GUI's runner does).
-- Proof page with the full logs, the harness and the per-step model list: PROOF_URL
+- Proof page with the full logs, the harness and the per-step model list: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8f07a2360cfacf0c2b1bc95f99e79d1a26d82ee2/proofs/Gizooyx__qubes-os-helper__2-r2/README.md
 
 ## Decisive lines (F, one plain fold, verbatim, nothing else)
 
 ```
-$ sudo bash run_all.sh      # dom0, once per version of core.py
+$ sudo bash run_all.sh      # in dom0: every case, for main ([stock]) and this branch ([patched])
 [stock] TEST 1 Salt tab Detect over qvm-run -> names=['_grains', '_modules', 'my-valid-formula', 'top.sls'] err=None
 [patched] TEST 1 Salt tab Detect over qvm-run -> names=['my-valid-formula'] err=None
 [stock] TEST 2 Fetch 'payload' into ~, the qube adds .bashrc -> rc=0; ~/.bashrc: 'echo written by the qube'; ~/payload/notes.txt: 'requested folder'

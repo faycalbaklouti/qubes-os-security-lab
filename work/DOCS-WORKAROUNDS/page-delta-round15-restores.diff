@@ -1,0 +1,160 @@
+--- advisories/WORKAROUNDS.md (round-15 cut text)
++++ advisories/WORKAROUNDS.md (final)
+@@ -92,11 +92,11 @@
+ 
+ ### <a id="candidate-exposure-reduction-for-m4-01-and-m4-04-only-provides_xdp_headroom0-does-not-block-m4-03"></a>Workaround
+ 
+-Install the QSB-129 kernel update in dom0 and restart dom0. By default, qubes use the kernel that dom0 provides. A qube that boots its own distribution's kernel needs that distribution's update. After the restart, check the packages in dom0 with `rpm -q kernel kernel-latest kernel-612`, and run `uname -r` in both net qubes.
++Install the QSB-129 kernel update in dom0 and restart dom0. By default, qubes use the kernel that dom0 provides. A qube that boots the kernel of its own distribution needs the update of that distribution. After the restart, check the packages in dom0 with `rpm -q kernel kernel-latest kernel-612`, and run `uname -r` in both net qubes.
+ 
+ If you can't update yet, `max_queues=1` and `hash_cache_size=0` gate the multicast race and the hash cache bug in the source code. They take effect only when the module is loaded. The two settings took effect on a live test net qube ([record](../proofs/faycalbaklouti__qubes-os-security-lab__workarounds-undo-steps/README.md)). No test showed that they prevent either crash, and only a kernel patch stops the `xdp-headroom` loop.
+ 
+-> **Corrected 2 December 2026:** earlier versions of this section also offered `xen_netback.provides_xdp_headroom=0` against the `xdp-headroom` loop.  The driver uses this parameter only to announce a feature, and it still accepts the value 4096 from a qube.
++> **Corrected 2 December 2026:** earlier versions of this section also offered `xen_netback.provides_xdp_headroom=0` against the `xdp-headroom` loop. That was wrong and is retracted. The driver uses this parameter only to announce a feature, and it still accepts the value 4096 from a qube.
+ 
+ <details>
+ <summary>Source lines behind this correction</summary>
+@@ -181,7 +181,7 @@
+ 
+ ## <a id="0c-retracted-reverse-boundary-frontend-claims-w2-6-0105"></a>0C. Frontend driver claims (retracted)
+ 
+-An earlier version of this page claimed bugs in the network, block and USB drivers inside qubes. Trace 20 used `-DFIXED=0` before the fix, but `#ifdef FIXED` selected the fixed code with either value, 0 or 1. So no unfixed model ever ran, and no kernel corruption in a real qube was observed.
++An earlier version of this page claimed bugs in the network, block and USB drivers inside qubes. The evidence was invalid. Trace 20 built the model with `-DFIXED=0` for the run before the fix, but the code tested `#ifdef FIXED`. That selected the fixed code, just as `-DFIXED=1` did. So no unfixed model ever ran, and no kernel corruption in a real qube was observed.
+ 
+ [Patches 18 to 21 are withdrawn](../patches/WITHDRAWN.md) for missing proof or known regressions. Don't install patch 20, which this page once recommended. Don't read the output of `uname -r` or `lsmod` as a diagnosis. Keeping unknown devices in less trusted qubes is good practice in general, but it isn't a verified mitigation for these claims.
+ 
+@@ -206,7 +206,7 @@
+ qvm-ls --fields NAME,VCPUS
+ ```
+ 
+-A missing `EAGER_FPU` matches the first candidate's condition but doesn't prove your hardware is vulnerable. For the second, XSA-552 says that Xen 4.18 and later are vulnerable on x86. It adds that PV, HVM and PVH guests are all believed to be able to use the bug if they have more than one vCPU. Qubes OS 4.3 uses Xen 4.19. So you are affected if the second command lists a qube other than dom0 with `VCPUS >= 2`, and dom0 doesn't run `xen-hypervisor` 4.19.6-9 or later yet. 
++A missing `EAGER_FPU` matches the first candidate's condition but doesn't prove your hardware is vulnerable. For the second, XSA-552 says that Xen 4.18 and later are vulnerable on x86. It adds that PV, HVM and PVH guests are all believed to be able to use the bug if they have more than one vCPU. Qubes OS 4.3 uses Xen 4.19. So you are affected if the second command lists a qube other than dom0 with `VCPUS >= 2`, and dom0 doesn't run `xen-hypervisor` 4.19.6-9 or later yet.
+ 
+ ### <a id="workaround-status-do-not-change-xen-boot-or-vm-settings-on-model-evidence"></a>Workaround
+ 
+@@ -328,7 +328,7 @@
+ 
+ ## 0G. Xen keeps a freed memory page mapped for a device-model stubdomain
+ 
+-A compromised device-model stubdomain can keep read and write access to a memory page after Xen freed it and gave it to another qube. On a default install the stubdomains are `sys-net-dm` and `sys-usb-dm`.  No Qubes OS 4.3 package up to `xen-hypervisor` 4.19.6-9 fixes this. Upstream Xen `staging` still had the bug on 12 December 2026, by source reading.
++A compromised device-model stubdomain can keep read and write access to a memory page after Xen freed it and gave it to another qube. On a default install the stubdomains are `sys-net-dm` and `sys-usb-dm`. No Qubes OS 4.3 package up to `xen-hypervisor` 4.19.6-9 fixes this. Upstream Xen `staging` still had the bug on 12 December 2026, by source reading.
+ 
+ This was shown live on Qubes OS 4.3.2 with lab assistance ([Trace 23](../traces/23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt)). We gave ourselves root in `sys-usb-dm` and triggered the bug there. Afterwards `sys-usb` could read and write a marker in the memory of `sys-net` through the freed page. Running code in dom0 needed pages that we placed by hand. No way from a qube into its stubdomain was shown. Details: [advisory](01-in-qubes-threat-model-qsb/00a-HIGH-xen-ioreq-p2m-host-page-uaf.md).
+ 
+@@ -377,7 +377,7 @@
+ 
+ ### <a id="immediate-workaround-1"></a>Workaround
+ 
+-Install the QSB-129 kernel update in dom0 with the Qubes Update tool, then restart dom0.  The update reaches `security-testing` first and moves to `current` after community testing. On 15 December 2026 it was still only in the two testing repositories. [Install the official updates first](#install-the-official-updates-first) shows how to enable a testing repository for one update. If you use Anti Evil Maid, reseal afterwards, as the bulletin explains.
++Install the QSB-129 kernel update in dom0 with the Qubes Update tool, then restart dom0. The update reaches `security-testing` first and moves to `current` after community testing. On 15 December 2026 it was still only in the two testing repositories. [Install the official updates first](#install-the-official-updates-first) shows how to enable a testing repository for one update. If you use Anti Evil Maid, reseal afterwards, as the bulletin explains.
+ 
+ Nothing else closes this bug: no `sysctl` setting, no Xen boot option and no qrexec policy. Until you can update, you can only lower the exposure. Don't attach block devices to untrusted qubes unless you need to. Shut untrusted qubes down when you don't use them. Avoid long-lived untrusted qubes with much storage attached.
+ 
+@@ -593,7 +593,7 @@
+ qvm-ls --raw-data --fields NAME,IP | awk -F'|' '$2 != "-" && $2 != "" { c[$2]++; v[$2]=v[$2]" "$1 } END { for (ip in c) if (c[ip]>1) print "DUP IP", ip, ":", v[ip] }'
+ ```
+ 
+-`qubes-policy-lint` must exit `0` with no errors. The two checks after it should print nothing. The loop hides error messages like check 2, so first make sure in the same way that its reads work for each restored qube. There are two exceptions: a qube that keeps `tag-created-vm-with` on purpose, and a qube with `backup-restore-in-progress`, from a restore that is still running or didn't finish. Look again at any other qube they print. The loop doesn't read `set-created-guivm`. On each qube where you removed `set-created-guivm`, `qvm-features <vm> set-created-guivm` should print nothing and exit with status 1. 
++`qubes-policy-lint` must exit `0` with no errors. The two checks after it should print nothing. The loop hides error messages like check 2, so first make sure in the same way that its reads work for each restored qube. There are two exceptions: a qube that keeps `tag-created-vm-with` on purpose, and a qube with `backup-restore-in-progress`, from a restore that is still running or didn't finish. Look again at any other qube they print. The loop doesn't read `set-created-guivm`. On each qube where you removed `set-created-guivm`, `qvm-features <vm> set-created-guivm` should print nothing and exit with status 1.
+ 
+ ### Undo
+ 
+@@ -815,7 +815,7 @@
+ 
+ Some open connections of a running qube keep working after you tighten its firewall rules. The same happens when a temporary rule ends. You are affected if you change `qvm-firewall` rules while the qube runs.
+ 
+-The firewall service compares ports as text, so `'2000' <= '18080'` is false. It also skips protocols without ports (ICMP, ICMPv6, GRE, IPIP and 6in4) and DNS flows to the virtual address `10.139.1.1:53`. In [Trace 12](../traces/12-live-firewall-runtime-tightening-port-string-and-icmp.txt), connections to TCP port 18080 stayed after a drop rule for a port range, and a running `ping` kept getting replies after a `0 drop` rule. The UDP, ICMPv6, tunnel and DNS cases were verified in source and unit tests. Details: [advisory](01-in-qubes-threat-model-qsb/07-MEDIUM-firewall-runtime-tightening-port-and-icmp.md).
++The firewall service compares port ranges as text, so `'2000' <= '18080'` and `'80' <= '443'` are both false. It also skips protocols without ports (ICMP, ICMPv6, GRE, IPIP and 6in4) and DNS flows to the virtual address `10.139.1.1:53`. In [Trace 12](../traces/12-live-firewall-runtime-tightening-port-string-and-icmp.txt), connections to TCP port 18080 stayed after a drop rule for a port range, and a running `ping` kept getting replies after a `0 drop` rule. The UDP, ICMPv6, tunnel and DNS cases were verified in source and unit tests. Details: [advisory](01-in-qubes-threat-model-qsb/07-MEDIUM-firewall-runtime-tightening-port-and-icmp.md).
+ 
+ ### Am I affected?
+ 
+@@ -1032,7 +1032,7 @@
+ 
+ The [firewall documentation](https://doc.qubes-os.org/en/latest/user/security-in-qubes/firewall.html#where-are-the-rules) says a stopped service fails closed, and the service doesn't. So either the code or the documentation is wrong, and which one is for the maintainers to decide ([QubesOS/qubes-issues#11352](https://github.com/QubesOS/qubes-issues/issues/11352#issuecomment-7687829732)). Until 14 December 2026 this section called the behavior a leak. Details: [firewall advisory](02-outside-threat-model-worth-fixing/05-LOW-qubes-firewall-stop-and-restart-ip-leak.md).
+ 
+-The tested version is `qubes-core-agent-networking-4.3.48`. To see yours, run `rpm -q qubes-core-agent-networking` in the firewall qube on Fedora. On Debian the command is `dpkg -l qubes-core-agent-networking`. 
++The tested version is `qubes-core-agent-networking-4.3.48`. To see yours, run `rpm -q qubes-core-agent-networking` in the firewall qube on Fedora. On Debian the command is `dpkg -l qubes-core-agent-networking`.
+ 
+ ### Step 1: see what happens when the service stops (three terminals)
+ 
+@@ -1134,7 +1134,7 @@
+ 
+ ### Permanent fix
+ 
+- Commit 10/12 of [`pass2-unified/qubes-core-agent-linux-main.patch`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-main.patch) and its [`-r43`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-r43.patch) version keep forwarding filtered while the service is stopped, and they replace its tables in one step on start. The patch offered on #11352 does the same. With it, stopping the service blocks new connections from every qube behind the firewall qube.
++Commit 10/12 of [`pass2-unified/qubes-core-agent-linux-main.patch`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-main.patch) and its [`-r43`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-r43.patch) version keep forwarding filtered while the service is stopped, and they replace its tables in one step on start. The patch offered on #11352 does the same. With it, stopping the service blocks new connections from every qube behind the firewall qube.
+ 
+ Built as an RPM, it let 0 packets through after a stop and during restarts on bare-metal Qubes OS 4.3.2. The released package let through 6 of 6 after a stop and 8 during restarts ([proof](../proofs/QubesOS__qubes-issues__11352/README.md)).
+ 
+@@ -1372,7 +1372,7 @@
+ 2. Avoid `Ctrl+Shift+C` in qubes you don't trust. The attack needs one earlier copy request in the qube of the attacker.
+ 3. Shut down an untrusted qube after you copied from it. The pending request belongs to the GUI process of that qube in dom0 and ends with it.
+ 
+-Keep these habits at least until 4.3.20 or later is installed. They stay useful after that. Our test harness was run against 4.3.20 on 11 December 2026 ([advisory](02-outside-threat-model-worth-fixing/04-MEDIUM-gui-daemon-stale-clipboard-injection.md)). 8 of the 13 cases that apply to it pass. One of the five that fail is a clipboard case: 4.3.20 still accepts a reply that arrives one hour after the copy request, because upstream added no time limit for a pending request. The other four concern window properties and window management, not the clipboard. The upstream changes fix the stale replies across copy and paste that the harness tests. 
++Keep these habits at least until 4.3.20 or later is installed. They stay useful after that. Our test harness was run against 4.3.20 on 11 December 2026 ([advisory](02-outside-threat-model-worth-fixing/04-MEDIUM-gui-daemon-stale-clipboard-injection.md)). 8 of the 13 cases that apply to it pass. One of the five that fail is a clipboard case: 4.3.20 still accepts a reply that arrives one hour after the copy request, because upstream added no time limit for a pending request. The other four concern window properties and window management, not the clipboard. The upstream changes fix the stale replies across copy and paste that the harness tests.
+ 
+ ### Permanent fix
+ 
+@@ -2078,7 +2078,7 @@
+ 
+ ### <a id="189-re-run-the-repositorys-standalone-pc--rip-and-multi-step-chain-models"></a>18.9 For developers: re-run the model tests of this repository
+ 
+-These tests ask whether a bug could give an attacker control of the program counter (`RIP` or `EIP` on x86). They are C and Python models bound to the real source, checks of chains across several steps, and static disassembly. It does not scan a running Qubes installation.
++The command below re-runs the model tests of this repository. These tests ask whether a bug could give an attacker control of the program counter (`RIP` or `EIP` on x86). They are C and Python models bound to the real source, checks of chains across several steps, and static disassembly. It does not scan a running Qubes installation.
+ 
+ Run it as a normal user, not as root, on an x86-64 Linux machine or in a disposable development qube. It needs gcc, clang, binutils, python3, pytest, dash, libglib2.0-dev and libjcat-dev.
+ 
+@@ -2221,7 +2221,7 @@
+ 
+ ## <a id="21-user-created-sys-dns-qube-13749--no-template-edit-vpn-drop-ins-50-sys-dns-fail-closed--50-vpn-fail-closed"></a>21. `sys-dns` qube from a forum guide, and a VPN kill switch without a template edit
+ 
+-Use these steps if you followed forum guide #13749 for a `sys-dns` qube, or guide #3354 for OpenVPN with firewall rules from the GUI.  Both parts normally use a file in `/rw/config/qubes-firewall.d/` inside one qube, and the steps say where it goes with `custom-persist` or in a named disposable. Reference files and their notes: [reference folder](03-community-vpn-guides-leaks/reference/README.md).
++Use these steps if you followed forum guide #13749 for a `sys-dns` qube, or guide #3354 for OpenVPN with firewall rules from the GUI. Both parts normally use a file in `/rw/config/qubes-firewall.d/` inside one qube, and the steps say where it goes with `custom-persist` or in a named disposable. Reference files and their notes: [reference folder](03-community-vpn-guides-leaks/reference/README.md).
+ 
+ Tested live on Qubes OS 4.3.2 in round 2 of Trace 45: [`45-live-forum-guide-13749-sys-dns-and-3354-openvpn-tcpdump.txt`](../traces/45-live-forum-guide-13749-sys-dns-and-3354-openvpn-tcpdump.txt) ([`.cast`](../traces/45-live-forum-guide-13749-sys-dns-and-3354-openvpn-tcpdump.cast)). Also run in more than 250 phases of a Linux network-namespace model with `qubes-core-agent-linux` `v4.3.48`, with IPv6 off and on.
+ 
+@@ -2296,7 +2296,7 @@
+ sudo nft list chain ip qubes custom-input      # must show comment "sysdns-failclosed"
+ ```
+ 
+-Then repeat the tcpdump check from above in `sys-net` while a qube behind `sys-dns` sends queries. Include a direct query with `dig @8.8.8.8 example.com`. Repeat it after you attached `sys-dns` to `sys-net` again. Repeat it once more after you stopped `dnscrypt-proxy`, where lookups must fail, and start `dnscrypt-proxy` again afterwards. No cleartext DNS packet from the qubes behind `sys-dns` should leave `sys-net`. 
++Then repeat the tcpdump check from above in `sys-net` while a qube behind `sys-dns` sends queries. Include a direct query with `dig @8.8.8.8 example.com`. Repeat it after you attached `sys-dns` to `sys-net` again. Repeat it once more after you stopped `dnscrypt-proxy`, where lookups must fail, and start `dnscrypt-proxy` again afterwards. No cleartext DNS packet from the qubes behind `sys-dns` should leave `sys-net`.
+ 
+ The resolver itself may send its own bootstrap queries from `sys-dns` when it starts, if its bootstrap resolvers use UDP port 53. That is the case for `dnscrypt-proxy`.
+ 
+@@ -2340,7 +2340,7 @@
+ 
+ If you used a template or a disposable template, shut it down. Then shut down the qubes that use the VPN qube and restart it. The test copied the file before it applied layer 1 ([record](../proofs/faycalbaklouti__qubes-os-security-lab__workarounds-undo-steps/README.md)). If the file is in `/rw` of the VPN qube itself, running `sudo systemctl restart qubes-firewall` there works too. It was run live with new connections only.
+ 
+-Only the model tested open connections. The file cleared existing forwarded connections so they couldn't keep using the `qubes-accel` fast path. It keeps the connection of the VPN client to its server. Also in the model, if nft rejects the `VPN_IF` value, the first stage `inet vpn-failclosed-guard` stays loaded and blocks all forwarding for clients. In the model, forgetting took about one second per 200 open connections to different hosts, and those connections could still send during that time.
++Only the model tested open connections. In the model, the file forgets existing forwarded connections so that they can't keep using the `qubes-accel` fast path. It keeps the connection of the VPN client to its server. Also in the model, if nft rejects the `VPN_IF` value, the first stage `inet vpn-failclosed-guard` stays loaded and blocks all forwarding for clients. In the model, forgetting took about one second per 200 open connections to different hosts, and those connections could still send during that time.
+ 
+ #### Verify
+ 
+@@ -2385,7 +2385,7 @@
+ 
+ ### Workaround
+ 
+-Until Wyng is patched, manually check archives on untrusted storage before every Wyng run, including `wyng receive`, `wyng send` and backups or restores with `wyng-util-qubes`. Run `wyng arch-check --dest=<URL>` or `wyng list --dest=<URL>` first, in dom0 or wherever you run Wyng. Go on only if it asks for your passphrase and never prints `Un-encrypted archive`. That checks the archive only as the storage presents it at that moment, and the storage can still swap it before the next command. Always spell `--dest=<URL>` the same way.
++Until Wyng is patched, check the archive by hand before every Wyng run against storage you don't trust. That means before `wyng receive` and `wyng send`. It also means before a backup or restore with `wyng-util-qubes`. Run `wyng arch-check --dest=<URL>` or `wyng list --dest=<URL>` first, in dom0 or wherever you run Wyng. Go on only if it asks for your passphrase and never prints `Un-encrypted archive`. That checks the archive only as the storage presents it at that moment, and the storage can still swap it before the next command. Always spell `--dest=<URL>` the same way.
+ 
+ ### Permanent fix
+ 
+@@ -2543,7 +2543,7 @@
+ 
+ ### 24.2 Prompts in an interface qube list every allowed target (not a bug)
+ 
+- An interface qube such as `sys-gui` or `sys-gui-gpu` shows every target that the policy allows when it prompts. marmarek closed [#11367](https://github.com/QubesOS/qubes-issues/issues/11367) on 11 December 2026: you limit the prompt by writing a narrower policy. PR [`qubes-core-qrexec#260`](https://github.com/QubesOS/qubes-core-qrexec/pull/260) was closed, so don't install its diff. Background: [`20-MEDIUM-OPTIN`](02-outside-threat-model-worth-fixing/20-MEDIUM-OPTIN-qrexec-policy-remotevm-guivm-dispvm.md) and bare-metal [Trace 59](../traces/59-baremetal-track04-gui-mfndump-and-sysgui-h02.txt).
++An interface qube such as `sys-gui` or `sys-gui-gpu` shows every target that the policy allows when it prompts. marmarek closed [#11367](https://github.com/QubesOS/qubes-issues/issues/11367) on 11 December 2026: you limit the prompt by writing a narrower policy. PR [`qubes-core-qrexec#260`](https://github.com/QubesOS/qubes-core-qrexec/pull/260) was closed, so don't install its diff. Background: [`20-MEDIUM-OPTIN`](02-outside-threat-model-worth-fixing/20-MEDIUM-OPTIN-qrexec-policy-remotevm-guivm-dispvm.md) and bare-metal [Trace 59](../traces/59-baremetal-track04-gui-mfndump-and-sysgui-h02.txt).
+ 
+ To see which qubes use an interface qube other than dom0, run this in dom0:
+ 
+@@ -2551,7 +2551,7 @@
+ qvm-ls -O NAME,GUIVM | grep -Ev '^(NAME|dom0)\b|\bdom0$'
+ ```
+ 
+- Before you edit a policy file in dom0, keep a copy of it. Then write `ask` rules whose targets are only the qubes the interface qube should handle. An example is `<service> * @tag:guivm-sys-gui @tag:guivm-sys-gui ask` in place of `@anyvm @anyvm ask`.
++Before you edit a policy file in dom0, keep a copy of it. Then write `ask` rules whose targets are only the qubes the interface qube should handle. An example is `<service> * @tag:guivm-sys-gui @tag:guivm-sys-gui ask` in place of `@anyvm @anyvm ask`.
+ 
+ You can also protect high-trust qubes that dom0 manages with explicit `deny` rules. An example is `* * @tag:guivm-sys-gui vault deny` in `/etc/qubes/policy.d/30-guivm-protect-vault.policy`.
+ 

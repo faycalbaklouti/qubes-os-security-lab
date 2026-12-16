@@ -1,0 +1,17 @@
+firewall: fix port-range check and portless conntrack drop
+
+A qube can keep using some established connections after a firewall
+rule blocks them. The forward chain accepts established traffic before
+any per-qube rule, so qubes-firewall deletes the conntrack entries of
+connections that the new rules block. It compares the bounds of a port
+range as strings, so a connection to port 18080 does not match
+2000-20000. And it skips entries without a destination port, such as
+ICMP, GRE or ESP.
+
+Compare the bounds as numbers. Keep entries without a port and handle
+them the way the nft rules do: port and DNS rules never match them,
+and an "icmp" rule also covers ICMPv6. Use the original destination,
+and select entries that conntrack lists as "unknown" by protocol
+number.
+
+Fixes QubesOS/qubes-issues#11321

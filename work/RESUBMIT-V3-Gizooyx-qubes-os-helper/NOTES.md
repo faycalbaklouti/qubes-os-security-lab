@@ -21,12 +21,37 @@ guide read: none exists for Gizooyx/qubes-os-helper (no references/repos/qubes-o
 - style-check: commit-msg 1 and 2 0 failures, 0 warnings (msg 2 rewritten once for an S6 warning); shape 0 failures, 0 warnings, 28 changed non-test lines, 42 test code lines for 20 non-test lines.
 - `git diff --shortstat` against main: PR head `ddc2c72` 1 file changed, 8 insertions(+), 4 deletions(-); revision 2 files changed, 73 insertions(+), 7 deletions(-) (`core.py` +21/-7: 6 code lines, the rest docstring and the message; tests +52). No maintainer commented on size or duplication; the growth is the tests C4.2 and C4.3 require and the docstring lines that say why.
 
+## Council and revisions (00:58-01:35 UTC)
+
+Code council item `RESUBMIT-V3-Gizooyx-qubes-os-helper-PR-2` (rounds in `/srv/lanes/council/` on aws2 and `COUNCIL/` on the lab host; every point answered in each round's RESPONSES.md). Each round had one critic, GPT 6.3 Astra; the transcript of each critic reports that model only (`actual:` column of SUMMARY.md).
+
+| Round | Kind | Tree reviewed | Result | Triage (C3.8) |
+|---|---|---|---|---|
+| 1 | plan | (plan; code at afb571a8) | 3 blocking | (a) fail-closed type check, fixed in the owner; (d) owner/permission flags rejected with `dom0-facts.out`; formula filter scope rejected (reversed in round 2); non-blocking: message, docstring accepted; hard-link content assertion rejected |
+| 2 | patch | 822074b7 | 1 blocking | (b) qube-only formula filter, a new branch, after reproducing the hidden local formula (`local-list-check.out`); commit messages rewritten per the non-blocking points |
+| 3 | shape | d4677e2d | clean, verdict ship, 0 blocking | non-blocking point 5 (state both compatibility costs) taken into FACTS.md; no code change |
+
+`git diff --shortstat main`: PR head ddc2c72 1 file, +8/-4; 15 Dec rewrite afb571a8 2 files, +73/-7; after round 1 822074b7 2 files, +73/-7; after round 2 d4677e2d 3 files, +74/-8 (29 changed non-test lines, 15 of them code).
+
+Live runs on perf3bm (bare-metal Qubes OS 4.3.2, KSM off, dom0 boot_id 7824a2b8-eb42-41a8-83e8-a7c58072aefd), throwaway qube `e2e-rcgz-src` (left by the earlier lane; reused, halted after each run, removed at the end of this lane), scratch `/var/tmp/rv3gz-e2e`; no dom0 package swapped, so no lock: 01:18 UTC on the round-1 code (blob 6da50be, superseded) and 01:31 UTC on the final code (blob a851199, `PR-2/evidence/e2e/raw/trace.log`). Both: stock and reverted let every crafted case through, the revision blocked all of them, regressions matched.
+
+## Text (01:35-01:52 UTC)
+
+- FACTS.md written after the shape round said ship. Examples for the writer: three merged QubesOS PR bodies about untrusted files crossing into a trusted domain (`PR-2/examples/SOURCES.md`), because Gizooyx/qubes-os-helper has no merged PR.
+- `prose_writer.py` wrote `body-writer.md` on Claude Opus 5.5 (MODEL.txt `claude-opus-5-5`; `.fable.state` named Opus 5.5 as the writer).
+- Before the prose rounds the lane moved `Fixes #1` below the folds and added the closing sentence (Claude Opus 5.5, this lane). The first form named models and failed `style-check` (`model-name`), so it was rewritten without model names (FOLLOW-UPS.md item 4).
+- Prose council item `RESUBMIT-V3-Gizooyx-qubes-os-helper-PR-2-body`, three cut-only rounds, each with cuts and a reader check by GPT 6.3 Astra: round 1 19 cuts, round 2 8 cuts, round 3 15 cuts, every round clean (lead restated). Restorations and deletions after each round are in each round's RESPONSES.md. Round 3 was needed to bring the testing fold to five sentences.
+- Final `body.md`: `style-check --kind pr-body` 0 failures, 4 warnings (answered in SUMMARY.md).
+- Proof folder `proof-for-publish/Gizooyx__qubes-os-helper__2-r2/`: README written by Claude Opus 5.5; `style-check --kind issue` 0 failures, 1 warning; `render_md.py --check` 0 errors, 0 warnings; desktop render looked at.
+- Cleanup 01:54 UTC on perf3bm: `qvm-remove --force e2e-rcgz-src` (left by the earlier lane, reused here), `/var/tmp/rv3gz-e2e` and `/var/tmp/rcgz-e2e` removed; no qube named for either lane remains.
+- Transcript of this lane (`out.jsonl` on aws2): 145 assistant messages, all `claude-opus-5-5`; no refusal fallback answered.
+
 ## Owner note (C1.2)
 
 - Owner: `build_safe_remote_tar_extract_script()` in `qubes_helper/core.py` decides what of a qube's tar stream reaches dom0. Both callers use it: Fetch in `tabs/file_transfer.py` (line 417, `use_sudo=False`, the user's destination) and Copy in `tabs/salt_formulas.py` (line 189, `use_sudo=True`, `/srv/salt`). `detect_formulas()` parses the names both formula-detection paths print (the qube's scan over `qvm-run`, and dom0's own `/srv/salt`).
 - Existing helpers and fixtures: `_shquote()`; the stock listing check (rewritten in place); `FORMULA_STATE_RE` and `FORMULA_TARGET_RE` (the new pattern sits beside them); `TestSafeRemoteTarExtractScript._run_against_local_archive()`; `TestFormulaScanSnippet`'s temp-dir plus real-shell pattern.
 - Siblings: the dom0 -> qube direction (`file_transfer.py` lines 392-394) extracts inside the qube, not in dom0: not touched. `RemoteBrowseDialog` only lists names for the user to pick.
-- Places this patch changes: the listing check, its message, the `tar xzf` line and the docstring of `build_safe_remote_tar_extract_script()`; the name filter and docstring of `detect_formulas()`; one constant. Tests in `TestSafeRemoteTarExtractScript` and `TestFormulaScanSnippet`.
+- Places this patch changes: the listing check, its message, the `tar xzf` line and the docstring of `build_safe_remote_tar_extract_script()`; the `untrusted` argument, its filter and the docstring of `detect_formulas()`; one constant; the one remote call in `_run_detect()` (`tabs/salt_formulas.py`). Tests in `TestSafeRemoteTarExtractScript` and `TestFormulaScanSnippet`.
 
 ## Duplication counts (C3.7; core.py code, docstrings and comments left out)
 
@@ -44,3 +69,5 @@ guide read: none exists for Gizooyx/qubes-os-helper (no references/repos/qubes-o
 | `Refusing to extract` | 1 | 1 |
 
 `_shquote(remote_name)` goes from 1 to 2 because the extraction now names the member that `remote_cmd` asks the qube for. No second place does the same job: the listing check, the extraction and the name filter each stay in their one function, and the tests reuse `_run_against_local_archive()` and the scan-snippet pattern.
+
+- skills loaded: qubes-description-quality clear-human-communication 2026-12-16T02:13Z (body fix after pre-judge hold PREJUDGE-20261216-0201-1, model claude-opus-5-5)

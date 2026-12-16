@@ -1,0 +1,16 @@
+BLOCKING:
+- `qubes-rpc/connect-udp/src/bin/qvm-connect-udp.rs:231-232` | Delete the comment and `armed = None`. The timer fires at `due + QUIET` (207). `expire()` removes every sender whose deadline has passed and computes the next deadline from the survivors (126-135). That deadline must be later or absent. | The existing comparison at 203 rearms the timer when needed.
+- `qubes-rpc/connect-udp/src/lib.rs:485-488` | Remove the redundant `.max(1e-6)` from `rate()`. Its only caller, `Room::learn()` (151-155), already rejects intervals shorter than `BLIND_PAUSE`, which is 2 ms (88). | One minimum measurement interval, owned by `Room::learn()`.
+- `qubes-rpc/connect-udp/src/lib.rs:822-834` | Delete `a_pace_learned_long_ago_is_not_used_again`. It checks the private `room.pace` field on either side of the reset guard at 192, without checking whether the resulting pause changes. | The tests at 695-740 and 836-854 still exercise pause selection, resumed reading and the decision to stop waiting.
+
+NON-BLOCKING:
+- The smallest feature is a UDP listener and a service that preserve datagram boundaries and route replies to the right sender over one authorized qrexec call. The series also adds pacing, batching and ring sizing. | Keep those mechanisms in this revision. The supplied evidence does not establish that removing any of them preserves the intended throughput and delivery behavior.
+- `qvm-connect-udp.rs:88-115,119-142,193-235` | `Senders` owns admission, activity and expiry. `admit()` finds the oldest sender for replacement; `expire()` filters idle senders and computes the next deadline. `to_target()` owns the timer. Keep the distinct one-second replacement and 60-second expiry rules.
+- `connect-udp-service.rs:120-159` and `lib.rs:151-245,289-350` | `forward()` owns the target sockets and enforces the service limit independently. `Pacer` owns the receiver cache; `Room::answer()` decides whether to wait. Both directions use the same implementation.
+- `batch.rs:169-172,196-203,219-220,234-240,255-258` | Segmentation eligibility is shared by accounting and transmission. Keep the separate kernel probe and fallback. They establish capability and handle a failed send, respectively.
+- `network/qvm-connect-tcp:5-39`, `qubes-rpc/Makefile:126-127`, `qubesagent/test_connect_udp.py:77-86,137-143` | Searched for `ConnectTCP`, `SOCK_DGRAM`, `recvmmsg`, `sendmmsg`, `UDP_SEGMENT`, `NETLINK_SOCK_DIAG`, `gntalloc`, `free_port` and `udp_socket`. The TCP tool supplies the CLI precedent, but no existing UDP forwarding helper turned up. Keep the shared `UdpTestCase` fixture and the independent check of the ring option passed to qrexec.
+- `run-tests:13` | Keep `|| exit`. `CI.md:29` shows the posted runner returned success after a Rust test failed. The revision propagates failure. No existing test is changed.
+- `DECISION.md:3-14,41-47` | Remove the claim that the final tree equals the posted tree. `CI.md:15` identifies the reviewed tree as `740a0bedbead566fae681a89fc440c6e0c175ca2`. The December 12 live run covered the posted head. The revision changes documentation, tests and failure propagation, with no change to the release forwarding logic, listener defaults or policy.
+
+CHOICE: n/a
+VERDICT: shrink

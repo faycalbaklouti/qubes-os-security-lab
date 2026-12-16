@@ -1,0 +1,35 @@
+From 45a08709459b30a9d7b90869b3eef21c7cba59ee Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 07:37:06 +0000
+Subject: [PATCH] git: serve only the repository named in the qrexec call
+
+git-qrexec calls qubes.Git+REPO so that dom0 policy can limit a qube to
+one repository, as the README describes. qubes.Git ignores that argument
+and serves whatever repository name the client writes on stdin. A qube
+allowed only qubes.Git+REPO can therefore clone or push any repository
+in sys-git.
+
+Refuse the request when the name on stdin differs from
+QREXEC_SERVICE_ARGUMENT. The shipped git-qrexec already sends the same
+name in both places, so normal use does not change.
+---
+ git/qubes.Git | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/git/qubes.Git b/git/qubes.Git
+index f38d632..6cc93c8 100644
+--- a/git/qubes.Git
++++ b/git/qubes.Git
+@@ -7,6 +7,9 @@ echo "Params: $service $rel $repo" >&2
+ # Adjust regexps if needed
+ echo "$repo" | grep -q '^[A-Za-z0-9-]\+$' || exit 1
+ echo "$rel" | grep -q '^[0-9.]\+$' || exit 1
++# The repository must be the one named in the qrexec call, which is what
++# the policy (and the confirmation prompt) allowed.
++[ "$repo" = "$QREXEC_SERVICE_ARGUMENT" ] || exit 1
+ path="/home/user/repos/$repo"
+ case $service in
+     git-receive-pack|git-upload-pack)
+-- 
+2.43.0
+

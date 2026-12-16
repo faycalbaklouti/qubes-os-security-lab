@@ -488,6 +488,11 @@ def describe_action(line, reply_line=None):
                 lead = lead_sentence(gh_get(f'/repos/{rm.group(1)}/{rm.group(2)}/issues/comments/{rm.group(5)}').get('body'))
                 s += f'. [Reply]({rm.group(0)})' + (f': {lead}' if lead else '')
             return s
+        iss = re.search(r'set the body( and title)? of (https://github\.com/\S+?/issues/\d+)', t)
+        if iss:
+            m = GH_REF.match(iss.group(2))
+            _it, ref, title, _tag = thread_ref(*m.groups()[:4], m.group(0))
+            return f'**Updated issue** {ref}, {title}: new version of the description' + (' and title' if iss.group(1) else '')
         comment = next((x for x in GH_REF.finditer(t) if any(x.groups()[4:])), None)
         if comment:
             return describe_comment(comment)
@@ -533,7 +538,8 @@ def cmd_digest():
     acts = [l[2:] for l in lines[start:] if l.startswith('- ')]
     # The user's own posts (user, 16 Dec: "don't send status update on matrix about manual comments") and private
     # mail are not status items.
-    acts = [l for l in acts if PUBLIC_ACTION.search(l) and (NEW_ARTIFACT.search(l) or re.search(r'/pull/\d+: (?:pushed|set the body)\b', l))
+    acts = [l for l in acts if PUBLIC_ACTION.search(l) and (NEW_ARTIFACT.search(l) or re.search(r'/pull/\d+: (?:pushed|set the body)\b', l)
+                                                          or re.search(r'set the body(?: and title)? of https://github\.com/\S+/issues/\d+', l))
             and not INTERNAL.search(l) and not re.search(r'\b(edited|retitled|published)\b', l, re.I)
             and 'posted manually by the user' not in l and not re.search(r'\bprivate (?:reply|mail|message)\b', l, re.I)]
     queued = [json.loads(l) for l in open(QUEUE)] if os.path.exists(QUEUE) else []

@@ -40,5 +40,5 @@ partial() {
 partial "name-only (extract every member again)" -e 's/ --no-unquote -C {_shquote(local_dest_dir)} -- {_shquote(remote_name)}/ -C {_shquote(local_dest_dir)}/'
 partial "listing-first (check inside the if condition again)" -e '/^OTHER=\$(tar tvzf/d' -e "s/^if \[ -n \"\$OTHER\" \]; then/if tar tvzf \"\$TMP\" | cut -c1 | grep -qv '^[-d]'; then/"
 partial "allow-list (refuse symlinks only)" -e "s/tr -d 'd\[:space:\]-'/tr -cd 'l'/"
-partial "formula-names (list every name again)" -e 's/if FORMULA_NAME_RE.match(l.strip())})/if l.strip()})/'
+partial "formula-names (keep every name from a qube again)" -e 's/^    if untrusted:$/    if False:/'
 echo "   worktree after the arms: $(git status --porcelain | wc -l) changes, HEAD $(git rev-parse --short HEAD)"

@@ -1,0 +1,30 @@
+qrexec-agent: don't let any local user choose who runs the service handler
+
+The qrexec_trigger pipe is writable by Everyone. A request sent there
+contains the user name and command line of the local service handler,
+and once dom0 allows the call (for example qubes.NotifyTools to dom0,
+which the default policy allows without asking), qrexec-wrapper starts
+that command line as the requested user, or as SYSTEM if the user is
+"(null)". Any local user could therefore run any command as SYSTEM.
+
+Only allow SYSTEM clients to choose the user; run the handlers of
+other clients as the client's own account. The client is identified
+with the token captured by the pipe server, and identification-level
+tokens are refused because a client can hold such a token for anyone
+who connected to the client's own pipe. The client's name is taken
+with GetUserName() while impersonating its token, which is how
+qrexec-wrapper gets the name of the logged-on user it compares with
+(falling back to LookupAccountSid()), and names are compared
+case-insensitively.
+
+Also check that the user name and command line received from the
+client are null-terminated and not oversized, terminate the fixed
+size service and domain names before using them, and release the
+pipe client on every error path (it leaked before when reading the
+request failed).
+
+Requires QpsGetClientToken() from qubes-windows-utils.
+
+Fixes QubesOS/qubes-issues#11362
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+

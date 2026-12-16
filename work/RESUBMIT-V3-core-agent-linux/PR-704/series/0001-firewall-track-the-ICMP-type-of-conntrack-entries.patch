@@ -1,0 +1,131 @@
+From 6c057e91caf994a90992e0290557a7eedd5202fb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 01:16:34 +0000
+Subject: [PATCH 1/3] firewall: track the ICMP type of conntrack entries
+
+Keep the ICMP type of a tracked connection next to its destination
+port, compare it with the icmptype of a rule, and pass it to
+conntrack -D. A rule can block one ICMP type while allowing another.
+The parser still skips entries without a destination port.
+---
+ qubesagent/firewall.py      | 20 ++++++++++++++++----
+ qubesagent/test_firewall.py | 32 ++++++++++++++++----------------
+ 2 files changed, 32 insertions(+), 20 deletions(-)
+
+diff --git a/qubesagent/firewall.py b/qubesagent/firewall.py
+index b7b8c013..e6b0ec4b 100755
+--- a/qubesagent/firewall.py
++++ b/qubesagent/firewall.py
+@@ -198,8 +198,13 @@ class FirewallWorker(object):
+         return set(t.split('/')[2] for t in self.qdb.list('/qubes-firewall/'))
+ 
+     def conntrack_drop(self, src, con):
+-        subprocess.run(['conntrack', '-D', '--src', src, '--dst', con[1],
+-                        '--proto', con[0], '--dport', con[2]],
++        proto, dst, dport, icmptype = con
++        cmd = ['conntrack', '-D', '--src', src, '--dst', dst, '--proto', proto]
++        if dport:
++            cmd += ['--dport', dport]
++        if icmptype:
++            cmd += ['--{}-type'.format(proto), icmptype]
++        subprocess.run(cmd,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL)
+ 
+@@ -220,22 +225,26 @@ class FirewallWorker(object):
+                 proto = line_split[0]
+                 dst = None
+                 dport = None
++                icmptype = None
+                 for i in line_split:
+                     if i.startswith('dst='):
+                         dst = i[len('dst='):]
+                     elif i.startswith('dport='):
+                         dport = i[len('dport='):]
+                         break
++                    elif i.startswith('type='):
++                        icmptype = i[len('type='):]
++                        break
+ 
+                 if not dst or not dport:
+                     continue
+ 
+-                connections.add((proto, dst, dport))
++                connections.add((proto, dst, dport, icmptype))
+ 
+         return connections
+ 
+     def is_blocked(self, rules, con, dns):
+-        con_proto, con_dst, con_dport = con
++        con_proto, con_dst, con_dport, con_icmptype = con
+ 
+         family = 6 if self.is_ip6(con_dst) else 4
+         dns_servers = list(self.dns_addresses(family))
+@@ -255,6 +264,9 @@ class FirewallWorker(object):
+                     if con_dport != rule['dstports']:
+                         continue
+ 
++            if rule.get('icmptype') and rule['icmptype'] != con_icmptype:
++                continue
++
+             if family == 4 and rule.get('dst6') or \
+                family == 6 and rule.get('dst4'):
+                 continue
+diff --git a/qubesagent/test_firewall.py b/qubesagent/test_firewall.py
+index 2afafa55..7007d079 100644
+--- a/qubesagent/test_firewall.py
++++ b/qubesagent/test_firewall.py
+@@ -530,8 +530,8 @@ class TestFirewallWorker(TestCase):
+         mock_subprocess().__enter__().stdout = BytesIO(conntrack_stdout)
+         ret = self.obj.conntrack_get_connections(4, "10.138.38.13")
+         self.assertEqual(ret, {
+-            ('udp', '10.139.1.1', '53'),
+-            ('tcp', '1.1.1.1', '443')
++            ('udp', '10.139.1.1', '53', None),
++            ('tcp', '1.1.1.1', '443', None)
+         })
+ 
+     def test_is_blocked(self):
+@@ -554,25 +554,25 @@ class TestFirewallWorker(TestCase):
+             {'action': 'accept'},
+         ]
+ 
+-        self.assertTrue(self.obj.is_blocked({}, ("tcp", "1.1.1.1", "123"), dns))
++        self.assertTrue(self.obj.is_blocked({}, ("tcp", "1.1.1.1", "123", None), dns))
+ 
+-        self.assertFalse(self.obj.is_blocked(rules, ("tcp", "10.0.0.1", "443"), dns))
+-        self.assertFalse(self.obj.is_blocked(rules, ("udp", "10.0.0.1", "80"), dns))
+-        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "10.0.0.1", "80"), dns))
+-        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "10.0.0.1", "91"), dns))
+-        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "1.2.3.4", "123"), dns))
+-        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "4.3.2.1", "123"), dns))
+-        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "2003::2", "123"), dns))
+-        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "3.3.3.3", "123"), dns))
+-        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "4.4.4.8", "123"), dns))
+-        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "2002::3", "123"), dns))
+-        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "2003::5", "123"), dns))
++        self.assertFalse(self.obj.is_blocked(rules, ("tcp", "10.0.0.1", "443", None), dns))
++        self.assertFalse(self.obj.is_blocked(rules, ("udp", "10.0.0.1", "80", None), dns))
++        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "10.0.0.1", "80", None), dns))
++        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "10.0.0.1", "91", None), dns))
++        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "1.2.3.4", "123", None), dns))
++        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "4.3.2.1", "123", None), dns))
++        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "2003::2", "123", None), dns))
++        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "3.3.3.3", "123", None), dns))
++        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "4.4.4.8", "123", None), dns))
++        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "2002::3", "123", None), dns))
++        self.assertTrue(self.obj.is_blocked(rules, ("tcp", "2003::5", "123", None), dns))
+ 
+         for server in dns_servers_ipv4:
+-            self.assertTrue(self.obj.is_blocked(rules, ("udp", server, "53"), dns))
++            self.assertTrue(self.obj.is_blocked(rules, ("udp", server, "53", None), dns))
+ 
+         for server in dns_servers_ipv6:
+-            self.assertTrue(self.obj.is_blocked(rules, ("udp", server, "53"), dns))
++            self.assertTrue(self.obj.is_blocked(rules, ("udp", server, "53", None), dns))
+ 
+     def test_main_blocks_signals_during_qdb_operations(self):
+         #Test that signals are blocked during qdb operations and only unblocked during read_watch().
+-- 
+2.43.0
+

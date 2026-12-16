@@ -1,0 +1,57 @@
+# RESUBMIT-V3-Gizooyx-qubes-os-helper: summary
+
+Lane on aws2, 16 Dec 2026 00:39-01:56 UTC. Writer: Claude Opus 5.5 (the writer gate moved the lane off Fable 5.2, whose access is constrained). Every step this lane did ran on Claude Opus 5.5: 145 assistant messages in its transcript, all `claude-opus-5-5`, no refusal fallback.
+
+| PR | Keep or rewrite | Commits | Diff against main, before and after | Tests | Proof | Queue item |
+|---|---|---|---|---|---|---|
+| [Gizooyx/qubes-os-helper#2](https://github.com/Gizooyx/qubes-os-helper/pull/2) `[sec:high]` | rewrite (adopts and revises the 15 Dec Opus 5.5 rewrite; the current head's code is by Gemini 4 Carbon) | `9b70bae` "Copy only the requested folder or formula from a qube" (core.py, one line of the Salt tab), then `704a5c7` "Test what a qube's archive can add to dom0" (tests only); tree `d4677e2d1546220b235631e313ba10b034bcf2d6`, unsigned | before (head ddc2c72): 1 file, +8/-4; after: 3 files, +74/-8 (29 non-test lines changed, 15 of them code; tests +53) | pytest: main 119 passed, fix commit 119, tests commit 123; the 4 new tests fail on main and with the fix reverted; each partial revert fails only its own test; live run on bare-metal Qubes OS 4.3.2 for main, the revision and the revert, 01:31 UTC: every crafted case through on main and the revert, all blocked by the revision, regressions matched | `proof-for-publish/Gizooyx__qubes-os-helper__2-r2/` (README by Claude Opus 5.5; to be published as `proofs/Gizooyx__qubes-os-helper__2-r2/`; PROOF_URL in body.md) | `JUDGE-QUEUE/items/RESUBMIT-V3-Gizooyx-qubes-os-helper-2.json` (kind `pr-revision`, no reply_file: nobody asked for the change) |
+
+## Decision (PR-2/DECISION.md)
+
+Keeping ddc2c72 isn't allowed: Gemini 4 Carbon wrote its code (RESUBMIT-ATTRIB), it adds flags and guards the bug doesn't need, and it has no test. The revision changes only the two functions both tabs call. The script extracts only the requested name, taken literally (`--`, `--no-unquote`). It collects the member types before checking them, so a failing tar stops the script. It accepts only plain files and folders. The qube's formula list keeps only plain names, through `detect_formulas(..., untrusted=True)`, which `_run_detect()` passes, and the local list is unchanged. The tests are in their own commit, in the existing test classes. No maintainer has commented, and nobody is owed a reply.
+
+## Councils
+
+| Item | Round | Kind | Critic (actual model) | Result | What changed |
+|---|---|---|---|---|---|
+| `RESUBMIT-V3-Gizooyx-qubes-os-helper-PR-2` | 1 | plan | GPT 6.3 Astra | 3 blocking | fail-closed type check (accepted, same lines); owner/permission flags (rejected with dom0-facts.out); remote-only filter (rejected, then reversed in round 2) |
+| same | 2 | patch | GPT 6.3 Astra | 1 blocking | qube-only formula filter, a new branch after reproducing the hidden local `_foo` (local-list-check.out); commit messages rewritten |
+| same | 3 | shape | GPT 6.3 Astra | clean, ship, tree d4677e2d | none |
+| `RESUBMIT-V3-Gizooyx-qubes-os-helper-PR-2-body` | 1 | prose | GPT 6.3 Astra (cut, reader) | clean | 19 cuts |
+| same | 2 | prose | GPT 6.3 Astra (cut, reader) | clean | 8 cuts; "I showed this" restored |
+| same | 3 | prose | GPT 6.3 Astra (cut, reader) | clean | 15 cuts; "I showed this" restored again, "disposable" undone, one skimmed bullet deleted |
+
+Every point is answered in the round's RESPONSES.md (aws2 `/srv/lanes/council/`, copies in the lab host's `COUNCIL/`). `git diff --shortstat` per round is in NOTES.md and the code rounds' RESPONSES.md.
+
+## Mechanical checks and the warnings they left
+
+- Commit messages: `style-check --kind commit-msg` 0 failures, 0 warnings on both.
+- Branch: `style-check --kind shape` 0 failures, 0 warnings (29 changed non-test lines, 43 test code lines for 20 non-test lines); tree d4677e2d.
+- body.md: `style-check --kind pr-body` 0 failures, 4 warnings. W11 (three file names in "I showed this ... `.bashrc` ... `top.sls` and `_modules/qube_module.py`"): they are what was shown, part of the security grounds, and the cut rounds kept them. W12 (two possessives in "the qube's commands in dom0's next terminal"): they name the two sides of the boundary; the cut-only rounds kept the sentence. S11 (two parentheticals in "Affected actions: ..."): the precondition as the round-3 cut wrote it. W5 on "underscores": a false positive, since the word is the noun for the `_` character.
+- Proof README: `style-check --kind issue` 0 failures, 1 warning, S6 on the `Models used:` line. The line has to name every step and model, and the checker accepts the model names only in that one line. `render_md.py --check`: 0 errors, 0 warnings.
+- Lint as the repository pins it: ruff 0.6.9 reports the same 3 E741 on main and the branch. black already fails on main, so the new lines match the file (`evidence/lint.out`).
+
+## Model record (for the `Written with AI assistance` sentence and the proof page)
+
+| Step | Model | Source |
+|---|---|---|
+| Finding | not recorded (an AI model in the 9-12 Dec passes) | RESUBMIT-ATTRIB item for #2 |
+| First version of the patch (ddc2c72, replaced) | Gemini 4 Carbon | RESUBMIT-ATTRIB |
+| First live verification of that version, 12 Dec | Claude Opus 5.5 | RESUBMIT-ATTRIB (lane L8) |
+| Patch rewrite, tests and the 15 Dec live run | Claude Opus 5.5 | RESUBMIT-CODE-Gizooyx-qubes-os-helper/NOTES.md |
+| This revision: type check, message, docstrings, qube-only filter, commit split and messages, unit-test arms, both live runs of 16 Dec, DECISION, PLAN, FACTS, proof page, push.md, bundle, queue item | Claude Opus 5.5 | this lane's transcript |
+| Plan, patch and shape reviews | GPT 6.3 Astra | COUNCIL/RESUBMIT-V3-Gizooyx-qubes-os-helper-PR-2 |
+| PR text | Claude Opus 5.5 (prose_writer, MODEL.txt) | /srv/prose-writer/RESUBMIT-V3-Gizooyx-qubes-os-helper-PR-2/MODEL.txt |
+| Cuts and reader checks of the text | GPT 6.3 Astra | COUNCIL/RESUBMIT-V3-Gizooyx-qubes-os-helper-PR-2-body |
+| Closing sentence, restorations and deletions after the rounds | Claude Opus 5.5 | this lane |
+
+The body's last sentence: "Written with AI assistance: AI models found the bug, wrote the patch, tests and text, and ran the tests on Qubes OS 4.3.2, with nothing checked by hand." The proof page names the model for each step in its `Models used:` line.
+
+## Notes for the judge
+
+- prose_writer's examples are three merged QubesOS PR bodies (`PR-2/examples/SOURCES.md`): this repository has no merged PR.
+- Signing changes the two commit IDs but not the trees; push.md lists both trees to check (fix `35c94233`, final `d4677e2d`).
+- The live runs used the bare-metal dom0 without a package swap, so no lock was taken. The throwaway qube (`e2e-rcgz-src`, left by the earlier lane and reused) and both scratch folders were removed at 01:54 UTC.
+- Follow-ups outside this PR are in `notes/FOLLOW-UPS.md`: issue #1's body describes the replaced first version; the qube-side archive command lacks `--`; the state-shadowing idea; and a checker gap (the one-sentence body disclosure isn't treated as a disclosure line).
+
+STATUS: done

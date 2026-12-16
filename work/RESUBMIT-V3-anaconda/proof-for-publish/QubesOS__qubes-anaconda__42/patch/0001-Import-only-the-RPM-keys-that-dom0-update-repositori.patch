@@ -1,0 +1,78 @@
+From f779c62d15d153ba98283b482c27aa765aae0755 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 14:57:14 +0000
+Subject: [PATCH] Import only the RPM keys that dom0 update repositories use
+
+A fresh R4.3 dom0 trusts the devel host key and the community templates
+key, although no dom0 update repository uses them. The signature check
+for dom0 updates trusts every key in the dom0 RPM database. The
+50-qubes.ks post-script imports every file in /etc/pki/rpm-gpg, so a
+fresh dom0 trusts any key file that qubes-release installs there for
+another purpose.
+
+Anaconda already imports the keys that the Qubes OS profile lists. Add
+the unstable key to that list, because the qubes-dom0-unstable
+repository needs it, and drop the post-script. The community templates
+key isn't needed, because qvm-template checks templates with its own
+key files. Anaconda replaces $releasever with VERSION_ID, so a devel
+install gets the devel host key. On a devel install Anaconda also logs
+one failed import and continues, because qubes-release ships no devel
+unstable key.
+
+QubesOS/qubes-issues#11404
+---
+ 50-qubes.ks      | 5 -----
+ anaconda.spec.in | 3 +--
+ qubesos.conf     | 3 ++-
+ 3 files changed, 3 insertions(+), 8 deletions(-)
+ delete mode 100644 50-qubes.ks
+
+diff --git a/50-qubes.ks b/50-qubes.ks
+deleted file mode 100644
+index 1b9238b..0000000
+--- a/50-qubes.ks
++++ /dev/null
+@@ -1,5 +0,0 @@
+-%post
+-
+-rpm --import /etc/pki/rpm-gpg/*
+-
+-%end
+diff --git a/anaconda.spec.in b/anaconda.spec.in
+index ddd0878..77c208f 100644
+--- a/anaconda.spec.in
++++ b/anaconda.spec.in
+@@ -22,7 +22,6 @@ Source4: QubesPlaceholder.html
+ Source5: QubesPlaceholderWithLinks.html
+ Source6: 30-qubes-templates.ks
+ Source7: 40-set-hostname.ks
+-Source8: 50-qubes.ks
+ Source9: 60-systemd-preset.ks
+ 
+ Patch0001: 0001-profile-add-Qubes-OS.patch
+@@ -434,7 +433,7 @@ mkdir %{buildroot}%{_datadir}/anaconda/addons
+ mkdir %{buildroot}%{_datadir}/anaconda/post-scripts
+ 
+ # Copy Qubes OS post-install scripts
+-cp -r %{SOURCE6} %{SOURCE7} %{SOURCE8} %{SOURCE9} %{buildroot}%{_datadir}/anaconda/post-scripts
++cp -r %{SOURCE6} %{SOURCE7} %{SOURCE9} %{buildroot}%{_datadir}/anaconda/post-scripts
+ 
+ # Inject Qubes OS documentation directly
+ mkdir -p %{buildroot}%{_datadir}/anaconda/help/qubesos/en-US
+diff --git a/qubesos.conf b/qubesos.conf
+index c391904..bfc420d 100644
+--- a/qubesos.conf
++++ b/qubesos.conf
+@@ -37,7 +37,8 @@ can_configure_network = False
+ ignored_packages = chrony
+ default_rpm_gpg_keys =
+     /etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-41-primary
+-    /etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-4.3-primary
++    /etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-$releasever-primary
++    /etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-$releasever-unstable
+ 
+ [Network]
+ default_on_boot = NONE
+-- 
+2.43.0
+

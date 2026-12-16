@@ -1,0 +1,23 @@
+qrexec-agent: restrict handler account selection to SYSTEM
+
+The qrexec_trigger pipe is writable by Everyone. Each request on it
+names the account that runs its local handler, and "(null)" means
+SYSTEM. Once dom0 allows the call, qrexec-wrapper starts the handler
+as that account. So any local user could run a command as SYSTEM or
+as another user, for example through qubes.NotifyTools to dom0, which
+the default policy allows without asking.
+
+Let only SYSTEM clients choose the account. Other clients get their
+own account, taken from the token the pipe server captured, in the
+exact spelling qrexec-wrapper compares with. Refuse identification
+level tokens, which a client can hold for anyone who connected to its
+own pipe, and refuse an account named "(null)".
+
+Read the user name and the command line with one helper that checks
+their size and terminating NUL, because the agent now compares the
+user name. Release the pipe client in the cleanup that every path
+reaches, so that a refused request doesn't leak it.
+
+Requires QpsGetClientToken() from qubes-windows-utils.
+
+Fixes QubesOS/qubes-issues#11362

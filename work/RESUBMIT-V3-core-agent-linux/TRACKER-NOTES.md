@@ -1,0 +1,18 @@
+# Tracker notes from RESUBMIT-V3-core-agent-linux (16 Dec 2026)
+
+Points found on the way that are not part of the four PRs. None is queued; each is for the tracker.
+
+1. **#703: the Python contract tests assume UDP socket diagnostics.** `qubesagent/test_connect_udp.py` expects lossless
+   delivery to deliberately small receive buffers (tests 07, 10, 10a, 14), which holds only while the forwarder's pacing is
+   on. The forwarder turns pacing off when the kernel has no `udp_diag`; the Rust tests skip their pacing checks then, the
+   Python tests don't. Effect: false failures on a kernel without `udp_diag`; none seen in CI images. Raised by GPT 6.3 Astra
+   in council RV3CAL-703 round 2.
+2. **`run-tests` doesn't stop when `make -C qubes-rpc all` fails** (main as well). The retry group
+   `"${make[@]}" || { sudo dnf ... && "${make[@]}"; }` ends without `|| exit`, so the Python tests run, and the result can be
+   green, after a failed build of the C helpers. On main nothing else depends on those binaries; with #703 the contract tests
+   skip when the binaries are missing. A fix is one `|| exit`, in its own PR if anyone wants it.
+3. **#704 harness lesson (our tooling, not upstream):** `qvm-remove` refuses a net qube that another qube still names as its
+   net qube, even when both are halted; a script that recreates a firewall qube must clear the client's `netvm` first. The
+   first live run of this lane hit it; the script now checks the firewall.py hash of each arm.
+4. **perf2bm and perf3bm hold throwaway templates of another lane**: `e2e-w2acal-*` (RESUBMIT-CODE-core-agent-linux-w2a, 15
+   Dec), last SWAP.log entry "START: throwaway templates e2e-w2acal-d703" without an END line. Not removed by this lane.

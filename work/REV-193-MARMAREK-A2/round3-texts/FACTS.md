@@ -1,0 +1,29 @@
+# REV-193-MARMAREK-A2: fact list for the PR text and the reply (D1.1), internal
+
+Placement: V visible, T bold Testing and verification spoiler, F plain trace folds, P proof folder, X drop.
+
+- V Symptom: a malicious qube can cover the qube name in the title bar of its own window, and most of the colored frame that dom0 draws around it, with its own pixels. Measured on `main` (run 3, minimized case after MSG_CONFIGURE): 70.8% of the 408x24 title band covered, its upper 7 rows uncovered, the sides and bottom of the frame covered; the screenshot shows a thin red strip left at the top. Drawing a title bar naming another qube was not shown (round-2 point 2), so no text claims it.
+- V Security grounds (D4.1): attacker: a malicious qube; controls: the GUI messages its agent sends to qubes-guid; boundary: the window decoration that dom0 draws to show which qube a window belongs to; precondition: default desktop with xfwm4, no user action (the qube can minimize its own window, or time map and unmap); shown on Qubes OS 4.3.2 (its window covered its own title bar).
+- V Cause: qubes-guid accepts an override-redirect change of a window that the qube has unmapped, although the window manager can still hold it in a frame (xfwm4 keeps a minimized window framed) or frame it later (a MapRequest still pending).
+- V Change: keep override-redirect unchanged also while the window is in a frame or a MapRequest from qubes-guid may still be pending, in `validate_override_redirect()` next to the mapped-window rule; such a window is mapped as a managed window. The pending request is tracked by its serial, so an older MapNotify can't clear it.
+- V Behaviour changes (both measured): (1) a window withdrawn and mapped again with override-redirect at once, while the window manager still holds it, is mapped as a managed window; (2) after the user restores a window that the qube unmapped while it was minimized, the next remap of that window with override-redirect is managed. In both cases the remap after that is a popup again.
+- T Where: built as shipped (RPMs of main and of the commit from the package spec, Fedora 41 container, make all with -Werror clean, black clean), installed in dom0 over the stock 4.3.20 packages, stock restored after each run with rpm -V clean. Bare-metal Qubes OS 4.3.2 for the xfwm4 counts and the redundant-map case (run 1); a Qubes OS 4.3.2 dom0 in a KVM virtual machine for the screenshots, the quick case, main again and i3 (run 3) and the must-keep list (runs 4 and 5). Run 2 was aborted before any test. Built commit 756687c8 and the queued commit 73b5b928 (unsigned; the executor's signature changes the hash, not the tree) have the same tree 1310f3d9 (message-only amends; 16e60321 was the round-3 message). Build and lint re-checked on 16 Dec on origin/main and 73b5b928 with exact commands (build/check-rerun.log).
+- T Results table (3 rows): xfwm4 minimized 5/5 stock, 5/5 main, 0/5 commit (run 1, bare metal); xfwm4 race 87/105, 88/105, 0/105 (run 1); i3 race (run 3, VM) main 101/105, commit 0/105. main again after the commit (run 3): minimized 5/5, race 30/30. Stock again (run 1): minimized 5/5, race 28/30.
+- T Behaviour changes with numbers: redundant map (run 1): main popup 5/5 then popup 5/5; commit managed 5/5 then popup 5/5. Quick, test program (run 3): main stayed unmapped on the root window 5/5 (main again 5/5), then popup 5/5; commit managed 5/5, then popup 5/5. Quick, real client (orclient quick): commit managed 5/5 (run 5); main popup (1 try each in the earlier bare-metal run and in run 3).
+- T Must-keep list with the qube's own agent: commit, run 5 (VM, waiting kit): all pass except the large window, which opened after its check gave up while qrexec calls timed out; it passed in run 4. GTK menu also passed in run 4 with the real 209x393 menu. main: earlier bare-metal run 13/13; run 5 stopped on main because the xterm opened no window in two starts; run 3 main 12 pass and one early read.
+- T Untested: KDE and other window managers, an interface qube other than dom0 (the Qubes glossary calls "GUI domain" an outdated term for it). The commit cherry-picks cleanly onto release4.3 (0542143e).
+- T Screenshot pair (run 3): main and the commit, the minimized case after MSG_CONFIGURE to 0,0.
+- T Proof link: <PROOF_URL>.
+- F One fold per run: run 1 summary lines (stock, main, commit, stock again); run 3 (quick, main again, must-keep, i3); build and lint.
+- P Full logs, qubes-guid -v -v logs, kit, screenshots, the earlier runs on another bare-metal host with their scope, the aborted run 2.
+- X Lab host names, lane IDs, KSM, council rounds, earlier heads.
+- V Trailers: `Fixes QubesOS/qubes-issues#11351`, `Models used: ...`, `Written with AI assistance.`
+
+## Models (from the records)
+
+- finding: Gemini 4 Carbon (RESUBMIT-ATTRIB/attribution.json, items QubesOS/qubes-gui-daemon#193 and qubes-issues#11351, session "Deep audit h03 gui-daemon C & X11", 1 Dec).
+- verification: Claude Opus 5.5 (the first proof folder, lane L2-e2e-gui; the runs of REV-193-MARMAREK and of this lane); Claude Fable 5.2 and Gemini 4 Carbon reviewed the advisory placement (attribution.json).
+- patch: Claude Opus 5.5 (REV-193-MARMAREK: all kept turns claude-opus-5-5 per its FACTS.md; this lane: the commit message rewording). The first version, 63761e0a, was by Gemini 4 Carbon (attribution.json, patch step); the revision keeps its pending-map idea and field name, written again.
+- review: GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon (councils REV-193-MARMAREK rounds 1-5 and REV-193-MARMAREK-A2).
+- text: Claude Opus 5.5 (this lane).
+- not kept: one turn of REV-193-MARMAREK (15 Dec 14:34 UTC) ran on GPT 6.3 Astra as a refusal fallback and wrote nothing that is kept (its FACTS.md); its transcript is on a host that is unreachable since 19:59 UTC.
