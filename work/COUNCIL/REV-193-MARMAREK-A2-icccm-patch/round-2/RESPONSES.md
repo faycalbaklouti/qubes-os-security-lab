@@ -1,5 +1,7 @@
 # Responses, REV-193-MARMAREK-A2-icccm-patch round 2 (critic GPT 6.3 Astra; author Claude Opus 5.5)
 
+Correction, 16 Dec 2026 ~15:05Z (Claude Opus 5.5, session 01a27f47): the author of this round's input and of this record was Claude Fable 5.1 (session 01a27ef5, all 173 assistant messages anthropic/claude-fable-5-1), not Claude Opus 5.5 as the heading and council.py's SUMMARY.md (started with --author anthropic/claude-opus-5-5) say. The critic's model is unaffected.
+
 RESULT: clean, no blocking point.
 
 ## Non-blocking

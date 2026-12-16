@@ -20,7 +20,9 @@ Result: commit c56d250fd9ccd7c2ae46bdba533788c34dcdacdf, tree acc76afad3e954f636
 Because the tree changed, the build, the shape round and the live test ran again on this tree (SUMMARY.md). The tree 1310f3d9 artefacts are kept in superseded-tree1310f3d9/ and are not part of the item.
 
 
-## 16 Dec, from 13:05Z: marmarek's ICCCM request (session 01a27ef5, Claude Opus 5.5)
+## 16 Dec, from 13:05Z: marmarek's ICCCM request (session 01a27ef5, Claude Fable 5.1)
+
+Correction (16 Dec ~15:05Z, Claude Opus 5.5, session 01a27f47): this section first said Claude Opus 5.5. Session 01a27ef5 called itself that, but its session file has all 173 assistant messages on anthropic/claude-fable-5-1 (one model_change event, to claude-fable-5-1, at 13:05:47Z). Everything below that it says "this session" did, the two commits, their messages, run 7, the kit changes, the proof page, FACTS.md and the placement fixes of the texts, was done by Claude Fable 5.1. The text is otherwise as that session wrote it.
 
 marmarek's second comment (4946180773) named the cause of the interaction and asked for two things: the synthetic UnmapNotify of ICCCM 4.1.4 after the unmap, and a new handle_unmap() for the MSG_UNMAP handling. Choices, each with the council's agreement (plan round, patch rounds 1-2, shape round 1 on tree 04b30a80):
 
@@ -29,3 +31,14 @@ marmarek's second comment (4946180773) named the cause of the interaction and as
 - Nothing else: the other two XUnmapWindow() calls are not withdraws, the pending flag and the override-redirect check stay, no test commit because the repository has no C test harness (the proof is the live run).
 
 Written in this session by hand (commit messages reworded after the critics' points; "VM" kept as the repository's commits say). The live run on bare-metal Qubes OS 4.3.2 compared main, the PR head, this tree, the PR head again (reverted) and stock in one session; the must-keep list ran in a second pass with qvm-start-daemon under the name dom0 (that host's local name falls back to its hostname, so qvm-start-daemon skips every qube there). The PR body and the reply were written by Claude Fable 5.1 through prose_writer.py (the writer gate's first choice today), with placement fixes by this session, and cut-only rounds.
+
+## 16 Dec, from 14:35Z: the pre-judge's hold on REV-193-MARMAREK-A2-revision-icccm (session 01a27f47, Claude Opus 5.5)
+
+The hold had two points: the model record (above), and the body round's RESPONSES.md, which said the reader quoted no sentence although it quoted five. The code, the commits, the bundle and tree 04b30a80 are unchanged. Plan PLAN-holdfix-icccm.md went through council REV-193-MARMAREK-A2-icccm-holdfix: rounds 1 and 2 blocked, and round 3 was clean. The choices:
+
+- Body, paragraph 4: "XWithdrawWindow() does both." and the xfwm4 reparent sentence are deleted. The identifier sentence is rewritten to say what the call does ("The new handle_unmap() sends that event with XWithdrawWindow()."), after the ICCCM sentence. That sentence is now worded the way the commit message states the requirement. The taskbar sentence is shortened to the new behaviour. The attacker sentence and the disclosure stay. I chose this over keeping the paragraph, which repeats the commit and the trace, and over deleting only, which loses the link between the spec and the call.
+- Reply: only the disclosure changes, to "patches, tests and this reply by Claude Fable 5.1, edits by Claude Opus 5.5".
+- Proof page: only its model line changes. It is republished by the executor (the tracker is read-only for lanes), and all four links in the texts go back to TRACKER_SHA so they name one tracker commit.
+- Records: the author lines in the icccm round records, this file, FACTS-reply-icccm.md and both queue items name the model the session files show.
+
+No new code round or live run, because the tree didn't change. Prose round 2 (body with the title) and reply round 2 ran on the changed texts.

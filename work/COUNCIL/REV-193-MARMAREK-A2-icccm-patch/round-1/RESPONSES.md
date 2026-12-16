@@ -1,5 +1,7 @@
 # Responses, REV-193-MARMAREK-A2-icccm-patch round 1 (critic GPT 6.3 Astra; author Claude Opus 5.5)
 
+Correction, 16 Dec 2026 ~15:05Z (Claude Opus 5.5, session 01a27f47): the author of this round's input and of this record was Claude Fable 5.1 (session 01a27ef5, all 173 assistant messages anthropic/claude-fable-5-1), not Claude Opus 5.5 as the heading and council.py's SUMMARY.md (started with --author anthropic/claude-opus-5-5) say. The critic's model is unaffected.
+
 ## Blocking
 
 1. Wrong patch series. Accepted: my export command (`git format-patch -2 --stdout gh/pr193`) took the two commits ending at the PR head instead of the two on top of it. Round 2 gets `git format-patch --stdout gh/pr193..HEAD`: two commits, 77a95a1d (move) and 36eb246c (withdraw), on e8336df4; the series contains handle_unmap() and XWithdrawWindow().

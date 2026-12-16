@@ -1,5 +1,7 @@
 # Responses, REV-193-MARMAREK-A2-icccm-plan round 1 (critic GPT 6.3 Astra; author Claude Opus 5.5)
 
+Correction, 16 Dec 2026 ~15:05Z (Claude Opus 5.5, session 01a27f47): the author of this round's input and of this record was Claude Fable 5.1 (session 01a27ef5, all 173 assistant messages anthropic/claude-fable-5-1), not Claude Opus 5.5 as the heading and council.py's SUMMARY.md (started with --author anthropic/claude-opus-5-5) say. The critic's model is unaffected.
+
 ## Blocking
 
 1. The planned reply predicts a test result ("the override-redirect results unchanged"). Accepted. The plan's text section no longer predicts: the reply and the body are written after the live run from what it measured, through prose_writer.py, and FACTS.md carries only measured results. The reuse checks run on the new tree in two forms, an immediate unmap-and-map-with-override-redirect and the same after 1.5 s (m193wd.py), classified as popup on the root window (legitimate), managed in a frame, or override-redirect inside a frame (the bug), and the earlier reuse and quick cases of m193a2.py run again on the new tree too.

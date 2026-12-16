@@ -1,0 +1,7 @@
+DELETE "At boot the journal records the seal failure without a reason." because the results table states this and the paragraph below explains why.
+REPLACE "The kernel support check in the README fails on TPM 2.0." WITH "The README's kernel check fails on TPM 2.0." because the table gives the exact check.
+REPLACE "KSM was on in the KVM host. The results are independent of timing and memory." WITH "The KVM host had KSM on. Neither timing nor memory affects these results." because this states the same limitation more directly.
+REPLACE "unsealing the freshness token failed, as expected on a first boot" WITH "the freshness token failed to unseal, as expected on first boot" because the shorter wording keeps the expected failure explicit.
+REPLACE "While plymouth runs, [`message`][lib] sends the seal failure reason to plymouth instead of the boot journal." WITH "When running, plymouth receives the seal failure reason from [`message`][lib] instead of the boot journal." because this avoids repeating plymouth.
+REPLACE "The open pull request [QubesOS/qubes-doc#1774][d1774] updates the documentation page, but not the README of the package." WITH "Open PR [QubesOS/qubes-doc#1774][d1774] updates the documentation page but not the package README." because the shorter wording keeps the link, status and scope.
+DELETE " on TXT hardware" because a real Intel TXT launch already requires TXT hardware.

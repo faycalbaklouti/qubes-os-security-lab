@@ -1,0 +1,3 @@
+I guess the important thing to check is that leaks cannot happen during sys-firewall start-up and shutdown. Ie that the firewall service really is started before any follow-up qube is, and that all qubes using sys-firewall are fully shut down before this service stops, even in corner-cases.
+
+If it is leak safe, whether it is fail open or closed does not really matter, even if fail closed sounds safer in case of regression in above shutdown sequence.

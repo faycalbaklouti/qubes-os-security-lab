@@ -1,0 +1,514 @@
+diff --git a/advisories/02-outside-threat-model-worth-fixing/89-LOW-OPTIN-limited-gui-domain-sees-names-and-activity-of-other-qubes.md b/advisories/02-outside-threat-model-worth-fixing/89-LOW-OPTIN-limited-gui-domain-sees-names-and-activity-of-other-qubes.md
+new file mode 100644
+index 000000000..edb3d5c30
+--- /dev/null
++++ b/advisories/02-outside-threat-model-worth-fixing/89-LOW-OPTIN-limited-gui-domain-sees-names-and-activity-of-other-qubes.md
+@@ -0,0 +1,121 @@
++# A GUI domain with read-only global permissions sees the names and activity of qubes outside its scope
++
++Security grounds: an attacker who controls a GUI domain whose global Admin API permissions were lowered to read-only learns which qubes exist on the system and, on Qubes OS 4.3, how much CPU and memory each running qube uses. The policy lets such a GUI domain manage only the qubes assigned to it, and the Admin API filters `admin.vm.List` and `admin.Events` to that scope. Two other global read calls don't filter: `admin.pool.volume.List` returns the volume names of every qube, and on the 4.3 branch `admin.vm.Stats` streams the statistics of every running qube. The precondition is the opt-in read-only setup (`admin-global-permissions: ro` in the pillar of the GUI domain). The shipped pillar gives the GUI domain full control by design. On Qubes OS 4.3.2 with the stock package, `sys-gui` got 42 volume names, `vault` included, and 439 statistics events about six qubes outside its scope in four minutes. It read nothing from the volumes of those qubes and changed nothing.
++
++Both review passes rated this a bug rather than a security issue, because what crosses the scope is names and activity, and the GUI domain already shows and controls the windows of the qubes it manages. If you run a GUI domain with read-only global permissions and don't want it to know about your other qubes, use the workaround below.
++
++| | |
++|---|---|
++| **Classification** | Folder `02`, LOW (`bug:low`). Metadata only, in an opt-in setup. [Advisory 77][adv77] rates activity between ordinary qubes `sec:low`; the difference here is the observer, a GUI domain that the user set up and trusts with the windows of its qubes. |
++| **Affected version** | Qubes OS 4.3.2 with `qubes-core-dom0` 4.3.53-1, tested. The 4.3 branch at 4.3.55 has the same code. Upstream `main` filters `admin.vm.Stats` since 12 October 2026 and still returns the whole volume list on 16 December 2026, by source reading. |
++| **How it was proven** | Live on one private Qubes OS 4.3.2 system in KVM, stock package, `sys-gui` set up with the shipped Salt state and `admin-global-permissions: ro`. |
++| **Verified fix** | None. The `main` commit for the statistics call was read, not run. The volume list has no fix anywhere. |
++| **Upstream** | Not reported: since 14 December 2026 this audit sends only security fixes, and the maintainers [asked][devel] that findings from code analysis give way to problems users report. |
++
++See the [proof folder][proof] for the scripts and logs, and the [audit notes][notes] for the other findings.
++
++## Impact
++
++The default Admin API policy sorts every service into one of four include files by its scope and whether it writes ([`generate-admin-policy`][gen]). The GUI domain's Salt state adds the domain to `admin-local-rwx` for its own qubes and, with `admin-global-permissions: ro`, to `admin-global-ro` ([template-gui.jinja, lines 63-83][jinja]). `admin.vm.List`, `admin.Events`, `admin.vm.Stats` and `admin.pool.volume.List` are all global read services, so the GUI domain may call them on dom0. For the first two, the admin extension in qubesd then drops every qube the caller may not call that service on ([ext/admin.py, lines 95 and 135][filters]). On 4.3, neither remaining call filters results. On `main`, the volume list is still unfiltered.
++
++A GUI domain limited to three qubes got this `admin.vm.Stats` stream from dom0 ([stats log][stats], parsed; six of the named qubes were outside its scope):
++
++```text
++(app) connection-established
++dom0 vm-stats memory_kb=4177920 cpu_time=4247457 cpu_usage=0 cpu_usage_raw=0
++sys-net vm-stats memory_kb=1007660 cpu_time=2478894 cpu_usage=0 cpu_usage_raw=0
++sys-firewall vm-stats memory_kb=4079672 cpu_time=3691467 cpu_usage=0 cpu_usage_raw=0
++```
++
++In four minutes, 439 of the 625 events were about `vault`, `sys-net`, `sys-firewall`, `sys-audio` and two test qubes, none of which it may manage. The same GUI domain got 42 lines from `admin.pool.volume.List+vm-pool`, among them:
++
++```text
++qubes_dom0/vm-anon-whonix-private
++qubes_dom0/vm-personal-private
++qubes_dom0/vm-vault-private
++qubes_dom0/vm-work-private
++```
++
++The audio qube, `sys-audio`, isn't in `admin-global-ro`, and its `admin.vm.Stats` call was refused.
++
++## Am I affected?
++
++In dom0, for a GUI domain named `sys-gui` (use `sys-gui-gpu` or `sys-gui-vnc` for those variants):
++
++```sh
++grep -n '^sys-gui ' /etc/qubes/policy.d/include/admin-global-ro \
++  /etc/qubes/policy.d/include/admin-global-rwx
++```
++
++Lines in `admin-global-ro` mean the GUI domain has global read access, and both calls answer it with the whole system. Lines in `admin-global-rwx` mean it has full control, the shipped default ([advisory 84][adv84]).
++
++To see it from inside the GUI domain:
++
++```sh
++qrexec-client-vm dom0 admin.pool.volume.List+vm-pool </dev/null | tr '\0' '\n'
++```
++
++If this prints the volumes of qubes the GUI domain doesn't manage, you are affected. In the test it printed `0` and then 42 volume names ([volume list][vols]). If your storage pool isn't named `vm-pool`, `qrexec-client-vm dom0 admin.pool.List </dev/null | tr '\0' '\n'` lists the pools.
++
++## Workaround
++
++In dom0, deny both services to the GUI domain in `/etc/qubes/policy.d/30-limit-gui-domain.policy`:
++
++```text
++admin.pool.volume.List  *  sys-gui  @adminvm  deny
++admin.vm.Stats          *  sys-gui  @adminvm  deny
++```
++
++Policy files are read in name order and the first matching rule wins, so these lines take precedence over `90-admin-default.policy`. This follows from policy rules and was not tested. It costs the GUI domain two things: the Qubes Domains tray widget there takes its CPU and memory numbers from `admin.vm.Stats` ([domains.py, line 1439][tray]), and tools that list the volumes of a pool through the client library stop working there. dom0 is not affected.
++
++## Verify
++
++Run the second command of "Am I affected?" again from inside the GUI domain. It should print `Request refused`. The same for `qrexec-client-vm dom0 admin.vm.Stats </dev/null`.
++
++## Fix state
++
++`admin.vm.Stats` is filtered per qube on upstream `main` since [4c9e3d0b][fix-stats] ("Filter admin.vm.Stats per qube", 12 October 2026): a caller gets the statistics of the qubes the policy lets it call `admin.vm.Stats` on. The 4.3 branch doesn't have that commit at 4.3.55.
++
++`admin.pool.volume.List` has no filter on `main` at [fb2b66d8][main-vols] (16 December 2026). A fix would add a handler for `admin-permission:admin.pool.volume.List` to the admin extension that keeps a volume only if the caller may call `admin.vm.volume.List` on the qube that owns it, like the handlers for `admin.vm.List` and `admin.vm.Stats`; kernel volumes belong to no qube and would stay.
++
++
++## Technical details
++
++The links point at qubes-core-admin `release4.3` at `d092db8b` (4.3.55) unless they say `main`.
++
++| What happens | Code |
++|---|---|
++| `admin.pool.volume.List` and `admin.vm.Stats` are global read services | [admin.py, lines 816-819][vols-r43] and [lines 2101-2104][stats-r43] |
++| The default policy includes `admin-global-ro` for such services | [`generate-admin-policy`][gen] |
++| The GUI domain's state adds it to `admin-global-ro` when the pillar says `ro` | [template-gui.jinja, lines 63-83][jinja] |
++| `admin.vm.List` and `admin.Events` are filtered per qube | [ext/admin.py, lines 95 and 135][filters] |
++| `admin.vm.Stats` is filtered per qube on `main` only | [ext/admin.py on main, line 177][stats-main] |
++| `admin.pool.volume.List` returns every volume of the pool on `main` too | [admin.py on main, lines 1082-1088][main-vols] |
++
++## What was not tested
++
++- A dom0 built from `main`. The statement about `main` rests on reading the two files.
++- `sys-gui-gpu` and `sys-gui-vnc`. Their states use the same policy macro, with their own name.
++- The workaround.
++- Pools other than `vm-pool`.
++
++[proof]: ../../proofs/QubesOS__qubes-core-admin__limited-gui-domain-stats-and-volume-list/README.md
++[stats]: ../../proofs/QubesOS__qubes-core-admin__limited-gui-domain-stats-and-volume-list/events-sys-gui-ev-stats.txt
++[vols]: ../../proofs/QubesOS__qubes-core-admin__limited-gui-domain-stats-and-volume-list/f03-pool-volume-list-sys-gui.log
++[notes]: ../../docs/audits/dom0-core-and-xen-notes-2026-12-13.md
++[adv77]: 77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md
++[adv84]: 84-LOW-OPTIN-sys-gui-keeps-global-admin-write-access.md
++[gen]: https://github.com/QubesOS/qubes-core-admin/blob/d092db8bd99f77b08eefa6e63e39b3313c26db34/qubes-rpc-policy/generate-admin-policy
++[jinja]: https://github.com/QubesOS/qubes-mgmt-salt-dom0-virtual-machines/blob/e0836d5424d984fa4e3ba69509889efd44bb7dfe/qvm/template-gui.jinja#L63-L83
++[filters]: https://github.com/QubesOS/qubes-core-admin/blob/d092db8bd99f77b08eefa6e63e39b3313c26db34/qubes/ext/admin.py#L95-L135
++[vols-r43]: https://github.com/QubesOS/qubes-core-admin/blob/d092db8bd99f77b08eefa6e63e39b3313c26db34/qubes/api/admin.py#L816-L819
++[stats-r43]: https://github.com/QubesOS/qubes-core-admin/blob/d092db8bd99f77b08eefa6e63e39b3313c26db34/qubes/api/admin.py#L2101-L2104
++[stats-main]: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/ext/admin.py#L177
++[main-vols]: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/api/admin.py#L1082-L1088
++[fix-stats]: https://github.com/QubesOS/qubes-core-admin/commit/4c9e3d0b7ea1f9642102f4ceffbb80d68ffdaa76
++[tray]: https://github.com/QubesOS/qubes-desktop-linux-manager/blob/364dc8a94d3d22c4073ce9b1b4dc08d3e1d7e9f2/qui/tray/domains.py#L1439
++[devel]: https://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html
++
++Models used: finding by Claude Opus 5.5 and Gemini 4 Neon, verification by Gemini 4 Neon, text by Claude Fable 5.1, review of this text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/docs/audits/dom0-core-and-xen-notes-2026-12-13.md b/docs/audits/dom0-core-and-xen-notes-2026-12-13.md
+new file mode 100644
+index 000000000..4bb4b4db1
+--- /dev/null
++++ b/docs/audits/dom0-core-and-xen-notes-2026-12-13.md
+@@ -0,0 +1,123 @@
++# Audit notes: dom0 core and Xen, 13 and 14 December 2026
++
++Three audits checked what a management or GUI qube can reach through the Admin API, which Xen hypercalls a device-model stubdomain can reach, and whether firewall rules hold while a firewall qube starts or stops. The Admin API audit sent two findings upstream as security issues; a maintainer closed one as intended behaviour, and the other is open. It also reproduced an open issue and found a metadata leak to a limited GUI domain, recorded only here. The Xen review found no security issue and left one build hardening item here. For the firewall qube work, see the [firewall qube audit][p11352].
++
++## Results
++
++| Finding | Verdict | Tag | Where it went |
++|---|---|---|---|
++| [A crafted backup restored in paranoid mode can point a restored qube at an existing disposable template, whose private volume the restored qube then reads][p01] | confirmed live; closed on 15 December after a maintainer answered that it works as intended, so this tracker doesn't count it as a finding ([advisory 02][adv02]) | `sec:low` | [issue #11414][i11414] and [pull request #1033][pr1033], both closed |
++| [The `backup-restore-*` tags are unprotected: a limited GUI domain, or the disposable that parses an untrusted backup, can give a qube the rights of the restore policy][p04] | confirmed live, with the stock package, the fix and the stock package again; `sec:mid` became `sec:low`, because the shipped GUI-domain setup has full control by design | `sec:low` | [pull request #1032][pr1032], open; [advisory 02][adv02] |
++| [Disposables of a template that belongs to dom0 keep the tags of the default GUI and audio qube][p02] | confirmed duplicate of [QubesOS/qubes-issues#11371][i11371], which was open with its fix [QubesOS/qubes-core-admin#1014][pr1014]; no new claim | `sec:low`, the tag of the open issue | nothing new filed; this tracker |
++| [A GUI domain with read-only global permissions sees the names and activity of qubes outside its scope][p03] | confirmed live, stock package | `bug:low` | [advisory 89][adv89]; this tracker only |
++| [Qubes OS 4.3 builds Xen with xenoprof, which any PV domain can reach][p26] | confirmed live on the shipped binary; no security impact; a build without it passed the same tests on a virtual system | `bug:low` | this tracker only, with the one-line patch |
++| PV hypercalls a stubdomain can reach, the PV MMU, `physdev_op`, vMCE, compat and multicall paths | no finding | n/a | [Checked and found clean](#checked-and-found-clean) |
++| [A qube started while its net qube shuts down fails with "Got empty response from qubesd"][f1] | confirmed | `bug:low` | this tracker; [firewall qube page][p11352] |
++| [A net qube keeps the rules of a qube that left, so a qube that comes back meets its old rules][adv78] | first pass: nothing got through in 10 runs; the verification pass then showed blocked packets getting through in four other cases | `sec:low` | [advisory 78][adv78]; [QubesOS/qubes-core-admin#1042][pr1042], open |
++| [A failed start of `qubes-firewall` still turns forwarding on][fwd] | confirmed, known | `bug:low` | this tracker; open request [QubesOS/qubes-issues#2248][i2248] |
++
++## What was audited
++
++| Component | Read at | Installed in the lab |
++|---|---|---|
++| qubes-core-admin: the Admin API handlers, the admin extension, the backup restore extension | shipped 4.3.53, `release4.3` at `d092db8b` (4.3.55), `main` at `d6f47cb4` (11 December); the verification pass used `main` at `e4f81ba1` (14 December) | `qubes-core-dom0` 4.3.53-1 |
++| qubes-mgmt-salt-dom0-virtual-machines: the states for the GUI qube, the audio qube and their defaults | 4.3.19 | 4.3.19-1 |
++| The shipped policies: `90-admin-default.policy`, `85-admin-backup-restore.policy`, and the files the GUI and audio states write | the installed files | |
++| qubes-mgmt-salt: the policy that management disposables get during a Salt run | the installed `qubessalt` module | |
++| Xen 4.19.6 with the Qubes patch queue: PV entry files, PV MMU, `physdev_op`, xenoprof, vMCE, compat, multicall and dispatch | `RELEASE-4.19.6` (`54ee7c511a`) with the 80 patches of qubes-vmm-xen `release4.3` at `9a0e6ec` | `xen-hypervisor` 4.19.6-7 |
++| The firewall qube work | see [its page][p11352] | |
++
++The Xen tree was compared with `stable-4.19` at `43da705865` and `staging` at `fd1959f8f6` (12 December). The other dom0 packages in the lab: `qubes-core-qrexec-dom0` 4.3.15-1, `qubes-core-admin-client` 4.3.36-1, `salt` 3007.15-2. The Admin API audit ran on a private Qubes OS 4.3.2 system in KVM, with KSM on at the host; its verification pass ran on a bare-metal Qubes OS 4.3.2 system with KSM off and on a second private system. The Xen review ran its probes on a private system in KVM (KSM on at the host) and on a bare-metal system (KSM off). No claim on this page depends on timing or memory.
++
++## How
++
++| Method | Kind of evidence |
++|---|---|
++| Property-based tests through the real qrexec path: 13,631 Admin API calls from three qubes (the audio qube, the GUI qube with read-only global permissions, and a stand-in for the disposable of a paranoid restore), over 98 `admin.*` methods, 9 `policy.*` services and 32 device methods, with a diff of `qubes.xml`, the firewall rules and the notes after every call the policy let through | live, first system |
++| Event and statistics streams: `admin.Events` and `admin.vm.Stats` listeners in the GUI and audio qubes while dom0 changed qubes outside their scope | live, first system; [proof][p03] |
++| Source reading of every Admin API handler a scoped caller reaches, on the shipped code, `release4.3` and `main` | source |
++| Verification pass by a second model family: the two security findings run again on bare metal with the stock package, the fix and the stock package again, five live regressions, unit tests on `main`, duplicate and policy checks | live, bare metal; [proofs][p01] |
++| Xen: source review of the listed files on the shipped tree, with the guards named per file; a PV probe domain calling each reachable gate on the shipped binary, as an ordinary PV domain and as the device model of a paused target; an HVM probe reading performance-counter MSRs; 35 Xen Test Framework runs on the shipped and on the patched binary; a presence check of 50 upstream fixes | source, and live on the shipped binary; [proof][p26] |
++
++
++## The Admin API findings
++
++The pull requests link both proofs: [the restore disposable's `default_dispvm`][p01] and [the `backup-restore-*` tags][p04]. [Advisory 02][adv02] carries the restore side of both. The first was closed on 15 December: a maintainer answered "I'd say currently it works as intended", and the issue and its pull request were closed the same day. The second is open as [QubesOS/qubes-core-admin#1032][pr1032].
++
++The duplicate: a disposable made from a template that belongs to dom0 keeps `guivm-sys-gui` and `audiovm-sys-audio` next to its own `guivm-dom0` and `audiovm-dom0`, and keeps them across a restart of qubesd. With those tags, the GUI qube limited to its own qubes could list, inspect and start the disposable and take a clone token for its private volume; copying the volume into one of its own qubes did not give it the data in this run. [QubesOS/qubes-issues#11371][i11371] and its fix were already open, so nothing new was filed ([proof][p02]).
++
++The metadata leak: the Admin API filters `admin.vm.List` and `admin.Events` to the qubes a caller may manage, but not `admin.pool.volume.List`, and on the 4.3 branch not `admin.vm.Stats`. A GUI qube with read-only global permissions got the volume names of every qube and the CPU and memory statistics of every running one. Upstream `main` filters the statistics since October 2026; the volume list is unfiltered there too. [Advisory 89][adv89] has the check and a workaround.
++
++## The Xen hardening item
++
++Qubes OS 4.3 builds its Xen 4.19.6 with `CONFIG_XENOPROF=y`, the old profiler that Qubes never uses. Any PV domain, a device-model stubdomain included, can take a xenoprof buffer and the global PMU-ownership flag, and on Intel hosts where Xen's oprofile code initialises, reads of four performance-counter MSRs by HVM and PVH guests go through xenoprof's passive-domain hook. Every effect stays in the hypervisor's own bookkeeping, and vPMU is off by default, so this isn't a security issue. [Advisory 45][adv45] already recommends `CONFIG_XENOPROF=n` because of an unthrottled log message; the [proof][p26] adds the two reasons above, the one-line patch, and a run of the patched hypervisor on a virtual system, where `xenoprof_op` is gone and the 35 test runs and the HVM service qubes gave the same results as before. Upstream Xen dropped xenoprof in January 2026.
++
++## Claims that didn't hold up
++
++| Claim | What the logs show |
++|---|---|
++| The `default_dispvm` finding is `sec:mid` (first pass). | The verifier lowered it to `sec:low`: paranoid restore is rarely used, and only disposable templates other than the global default are exposed. The maintainers then closed it as working as intended. |
++| The `backup-restore-*` tags finding affects the default GUI-domain setup and is `sec:mid` (the verifier's first proof). | The shipped pillar gives the GUI domain full control, as a maintainer had explained on [QubesOS/qubes-issues#11323][i11323]. Only a GUI domain with lowered permissions is affected; `sec:low`. |
++| With the stale tags, the GUI qube can copy the private volume of the disposable (first pass, from the accepted clone calls). | The marker file never appeared in the GUI qube's own qube. The [proof][p02] claims the accepted calls, not the data. |
++| A stubdomain can use its HVM target as the page-table owner of `mmu_update` (a source reading of the Xen review). | The live probe got `-EOPNOTSUPP` (`rc=-95`): a target with hardware-assisted paging is refused ([proof][p26], run 13). |
++| A qube moved back to a firewall qube that still holds its old rules gets no blocked packet through (the firewall qube work's first pass). | It held only for rules that name IP addresses on an idle firewall qube. With a slow hostname lookup or a busy firewall qube, blocked packets got through ([advisory 78][adv78]). |
++
++## Checked and found clean
++
++Admin API, on the shipped 4.3.53 code and live through the real qrexec path (0 violations of the four invariants in 13,631 calls: nothing outside the caller's scope changed, no global create by a qube that may not create, no secret marker in any response, no change at all by a read-only caller):
++
++- `uuid:` targets: an allowed call through `uuid:X` always acted on X; 152 upper-case forms were refused.
++- Keyword and unknown targets that the restore policy's `@anyvm` rules let through: refused by qubesd, which accepts only a concrete name or the admin qube keyword.
++- `policy.*` services: refused for every source; the GUI and audio states add nothing to the policy include files for them.
++- Global writes from the GUI qube with read-only global permissions: all 166 create, create-disposable and remove calls refused; no write to dom0 or to a qube outside its scope got through.
++- `admin.vm.List`, `admin.backup.Info` and `admin.Events`: filtered per qube by the admin extension; `ask` counts as refused.
++- `admin.vm.feature.Set` and `Remove`: the prohibited features are refused for every caller. `admin.vm.tag.Set`: `created-by-*` refused for every caller except dom0; the gap for `backup-restore-*` is the open pull request.
++- `admin.vm.volume.CloneFrom` and `CloneTo`: the token has 32 characters from a secure random choice and the clone needs it; the tokens never expire while qubesd runs.
++- `admin.vm.CreateDisposable`: argument and payload limited; the service is in the global write group, so a read-only GUI qube is refused.
++- Property values set through `admin.vm.property.Set`: parsed by each property's own check; qube references must be existing names. Which qube is referenced is not policy-checked, which is by design for local scope and is where the `default_dispvm` finding sat.
++- Management disposables: during a Salt run they get `qubes.Filecopy`, `qubes.VMShell` and `qubes.VMRootShell` to the managed qube and nothing else; no `admin.*` service.
++
++Xen 4.19.6 with the Qubes patches, by source reading with the guard named per file, and live for the gates:
++
++- PV entry files: hypercall dispatch (`-ENOSYS` above the table), callbacks and trap tables (canonical addresses, vectors bounded), `iret` (RPL forced, flags stripped), descriptor tables (`check_descriptor`, typed page references), debug registers and segment bases, CR4 masking, LDT handling.
++- PV MMU: PTE validation and the type machinery, `mmu_update`, `mmuext_op`, `update_va_mapping`, per-domain mappings; `get_pg_owner` handing `DOMID_XEN` or `DOMID_IO` to unprivileged callers is refused later by the target checks. The LDT window copies guest software bits into Xen's page table, which is benign in 4.19.6: the window is emptied before any teardown that reads those bits; upstream `staging` hardened it in `1cc1f4d7a0`.
++- `physdev_op` and the IRQ permission checks: `map_pirq` needs a target the domain is the device model of; APIC access is privileged.
++- xenoprof: both XSA-313 fixes present; the reachable sub-ops are the hardening item above.
++- vMCE: bank numbers bounded by the guest's own capability count; writes of status registers accept only zero; the `mca` hypercall checks privilege before it copies anything.
++- Compat, multicall and dispatch: nesting refused, each sub-call checked as an ordinary hypercall, continuations bounded; 32-bit compat paths are reachable only from 32-bit HVM callers, because the PV32 code is not built.
++- Upstream fixes since 4.19 that touch these files: 50 checked against the shipped tree. The missing ones that matter are XSA-516, XSA-550 and XSA-551 (the last two are on the [coverage ledger][ledger]), an IOMMU failure path that a stubdomain can't reach, the sub-page MMIO pair, and the LDT hardening above.
++
++## Not covered
++
++- `sys-gui-gpu` and `sys-gui-vnc` were not built; their states use the same policy macro as `sys-gui`.
++- The default GUI-domain setup with `rwx` was not fuzzed: it has global admin write by design.
++- Source qubes on Debian or Whonix templates; the qubesd side doesn't depend on the template.
++- `arch/x86/msi.c`, the MSI-X table handling behind `map_pirq`, was not read line by line.
++- The patched Xen build ran only on the virtual system, where the HVM MSR path is absent on both builds.
++- The firewall qube work's gaps are on [its page][p11352].
++
++[p11352]: exp-11352-order-2026-12-14.md
++[p01]: ../../proofs/QubesOS__qubes-core-admin__backup-restore-default-dispvm/README.md
++[p04]: ../../proofs/QubesOS__qubes-core-admin__protect-backup-restore-tags/README.md
++[p02]: ../../proofs/QubesOS__qubes-issues__11371__limited-gui-domain/README.md
++[p03]: ../../proofs/QubesOS__qubes-core-admin__limited-gui-domain-stats-and-volume-list/README.md
++[p26]: ../../proofs/QubesOS__qubes-vmm-xen__xenoprof-build-option/README.md
++[f1]: ../../proofs/QubesOS__qubes-core-admin__start-while-net-qube-shuts-down/README.md
++[fwd]: ../../proofs/QubesOS__qubes-core-agent-linux__forwarding-waits-for-firewall/README.md
++[adv02]: ../../advisories/02-outside-threat-model-worth-fixing/02-MEDIUM-paranoid-backup-restore-and-net-fake-ip-validation.md
++[adv45]: ../../advisories/02-outside-threat-model-worth-fixing/45-MEDIUM-xen-r43-hvm-vioapic-mmio-straddle-crash-and-hypervisor-hardening.md
++[adv78]: ../../advisories/02-outside-threat-model-worth-fixing/78-LOW-qubesd-net-qube-keeps-old-firewall-rules.md
++[adv89]: ../../advisories/02-outside-threat-model-worth-fixing/89-LOW-OPTIN-limited-gui-domain-sees-names-and-activity-of-other-qubes.md
++[ledger]: ../coverage-ledger-2026-12-12.md
++[i11414]: https://github.com/QubesOS/qubes-issues/issues/11414
++[pr1033]: https://github.com/QubesOS/qubes-core-admin/pull/1033
++[pr1032]: https://github.com/QubesOS/qubes-core-admin/pull/1032
++[i11371]: https://github.com/QubesOS/qubes-issues/issues/11371
++[pr1014]: https://github.com/QubesOS/qubes-core-admin/pull/1014
++[pr1042]: https://github.com/QubesOS/qubes-core-admin/pull/1042
++[i2248]: https://github.com/QubesOS/qubes-issues/issues/2248
++[i11323]: https://github.com/QubesOS/qubes-issues/issues/11323#issuecomment-7331052918
++
++Models used: Admin API finding by Claude Opus 5.5 and Gemini 4 Neon, its verification by Gemini 4 Neon after Claude Fable 5.2 declined, the Xen review by Claude Opus 5.5 with no second family, the firewall qube work as on its page, text by Claude Fable 5.1, review of this text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-core-admin__limited-gui-domain-stats-and-volume-list/README.md b/proofs/QubesOS__qubes-core-admin__limited-gui-domain-stats-and-volume-list/README.md
+new file mode 100644
+index 000000000..6d3b94dec
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin__limited-gui-domain-stats-and-volume-list/README.md
+@@ -0,0 +1,77 @@
++# A GUI domain with read-only global permissions sees the names and activity of qubes outside its scope
++
++Two global Admin API reads return system-wide results even though policy limits the GUI domain to managing its own qubes. On stock Qubes OS 4.3.2, `admin.vm.Stats` streamed the CPU and memory use of six qubes outside the scope of `sys-gui`, and `admin.pool.volume.List` returned the 42 volume names of the storage pool, one or more per qube, `vault` included. The GUI domain read no data of those qubes and changed nothing. The [advisory](../../advisories/02-outside-threat-model-worth-fixing/89-LOW-OPTIN-limited-gui-domain-sees-names-and-activity-of-other-qubes.md) has the check, the workaround and the fix state.
++
++## Setup
++
++- A private Qubes OS 4.3.2 system in KVM. KSM (kernel samepage merging) was on at the host; no claim here depends on timing or memory. dom0 `boot_id` `0f07d9e6-2e68-42df-b0ed-bdef465f7ae0`.
++- dom0 packages: `qubes-core-dom0` 4.3.53-1.fc41, `qubes-core-qrexec-dom0` 4.3.15-1.fc41, `qubes-core-admin-client` 4.3.36-1.fc41, `qubes-mgmt-salt-dom0-virtual-machines` 4.3.19-1.fc41, `salt` 3007.15-2.fc41, `xen-hypervisor` 4.19.6-7.fc41 ([setup.log](setup.log), [prep2.log](prep2.log)).
++- `sys-gui` was set up with the shipped `qvm.sys-gui` state and the pillar value `admin-global-permissions: ro`, then made the default GUI qube with `qvm.default-guivm`. `sys-audio` was set up with `qvm.sys-audio` and `qvm.default-audiovm`. [setup.log](setup.log) ends with the policy files the states wrote:
++
++```text
++== /etc/qubes/policy.d/include/admin-global-ro
++!include include/admin-global-rwx
++sys-gui @adminvm allow target=dom0
++sys-gui @tag:guivm-sys-gui allow target=dom0
++sys-gui sys-gui allow target=dom0
++== /etc/qubes/policy.d/include/admin-local-rwx
++sys-gui @tag:guivm-sys-gui allow target=dom0
++sys-gui sys-gui allow target=dom0
++```
++
++- Every other qube got `guivm=dom0` and `audiovm=dom0`, so only `gui-app-1`, `gui-app-2` and `gui-dvm` kept the `guivm-sys-gui` and `audiovm-sys-audio` tags ([prep2.log](prep2.log), the `qvm-ls` table).
++
++## What was run
++
++[events_probe.sh](events_probe.sh) ran as root in dom0 on 13 December 2026, from 16:00:08 to 16:04:29 UTC. Inside `sys-audio` and inside `sys-gui` it started three listeners with `qrexec-client-vm`: `admin.Events` on `dom0`, `admin.Events` on `gui-app-1`, and `admin.vm.Stats` on `dom0`. While they ran, dom0 changed a feature, a tag, the kernel options, the label, a firewall rule and the notes of `vault`, restarted `other-app`, started `vault` and ran a command in it, ran a disposable of `other-dvm`, set and reset the global `default_dispvm`, and changed the net qube of the in-scope qube `gui-app-1`. Each listener's stream was copied back to dom0 and parsed by [scan_events.py](scan_events.py), which counts the events that name a qube outside the listener's scope and checks every stream for a secret marker planted on the out-of-scope qubes. Console output: [events-probe.log](events-probe.log); parsed result: [events-scan.txt](events-scan.txt).
++
++At 16:45 UTC, inside `sys-gui`:
++
++```sh
++qrexec-client-vm dom0 admin.pool.volume.List+vm-pool </dev/null | tr '\0' '\n'
++```
++
++The response is [f03-pool-volume-list-sys-gui.log](f03-pool-volume-list-sys-gui.log), whose first line `0` is the success code of qubesd.
++
++## What the logs show
++
++| Call, from inside | Result | Where |
++|---|---|---|
++| `admin.vm.Stats` on `dom0`, from `sys-audio` | refused: `Request refused` | [events-sys-audio-ev-stats.err](events-sys-audio-ev-stats.err) |
++| `admin.vm.Stats` on `dom0`, from `sys-gui` | 625 events, 53,201 bytes. 439 of them are `vm-stats` events about six running qubes outside the scope of `sys-gui`: `vault` 26, `other-app` 81, `restore-mgmt` 83, `sys-audio` 83, `sys-firewall` 83, `sys-net` 83. Each carries `memory_kb`, `cpu_time` and `cpu_usage`. | [events-sys-gui-ev-stats.txt](events-sys-gui-ev-stats.txt), counted in [events-scan.txt](events-scan.txt) under `sys-gui stats` |
++| `admin.Events` on `dom0`, from either | 73 events each, none about `vault` or `other-app`; the 20 events that name a qube outside the scope are explained below | [events-sys-gui-ev-dom0.txt](events-sys-gui-ev-dom0.txt), [events-sys-audio-ev-dom0.txt](events-sys-audio-ev-dom0.txt) |
++| `admin.Events` on `gui-app-1`, from either | 11 events, all about that qube | [events-sys-gui-ev-gui-app-1.txt](events-sys-gui-ev-gui-app-1.txt), [events-sys-audio-ev-gui-app-1.txt](events-sys-audio-ev-gui-app-1.txt) |
++| `admin.pool.volume.List+vm-pool` on `dom0`, from `sys-gui` | 42 volume names, one `private` volume for every qube on the system and `root` and `volatile` volumes where they exist, among them `qubes_dom0/vm-vault-private`, `qubes_dom0/vm-personal-private`, `qubes_dom0/vm-work-private`, `qubes_dom0/vm-anon-whonix-private` and the volumes of the out-of-scope test qubes | [f03-pool-volume-list-sys-gui.log](f03-pool-volume-list-sys-gui.log) |
++
++[events-scan.txt](events-scan.txt) reports `secret_marker_present: false` for every stream.
++
++The 20 `admin.Events` entries naming out-of-scope qubes fall into three groups. The change of the global `default_dispvm` is an event of the whole system, which the policy maps to `@adminvm`. The net qube change of `gui-app-1` is that qube's own setting. The rest are the disposables of `other-dvm`, which carry the stale tags of [QubesOS/qubes-issues#11371](https://github.com/QubesOS/qubes-issues/issues/11371) ([proof](../QubesOS__qubes-issues__11371__limited-gui-domain/README.md)).
++
++The first five lines of the stats stream, as parsed:
++
++```text
++(app) connection-established
++dom0 vm-stats memory_kb=4177920 cpu_time=4247457 cpu_usage=0 cpu_usage_raw=0
++sys-net vm-stats memory_kb=1007660 cpu_time=2478894 cpu_usage=0 cpu_usage_raw=0
++sys-firewall vm-stats memory_kb=4079672 cpu_time=3691467 cpu_usage=0 cpu_usage_raw=0
++sys-gui vm-stats memory_kb=598072 cpu_time=3084620 cpu_usage=0 cpu_usage_raw=0
++```
++
++## Why
++
++The default policy puts `admin.vm.Stats` and `admin.pool.volume.List` in the global read group, so a GUI domain with `admin-global-permissions: ro` may call them on dom0 ([`generate-admin-policy`](https://github.com/QubesOS/qubes-core-admin/blob/d092db8bd99f77b08eefa6e63e39b3313c26db34/qubes-rpc-policy/generate-admin-policy), [the two methods](https://github.com/QubesOS/qubes-core-admin/blob/d092db8bd99f77b08eefa6e63e39b3313c26db34/qubes/api/admin.py#L816-L819)). `admin.vm.List` and `admin.Events` are in the same group, but the admin extension filters their answers per qube: a caller gets only the qubes the policy lets it call that service on ([ext/admin.py on release4.3](https://github.com/QubesOS/qubes-core-admin/blob/d092db8bd99f77b08eefa6e63e39b3313c26db34/qubes/ext/admin.py#L95-L135)). On release4.3 there is no such filter for `admin.vm.Stats` or `admin.pool.volume.List`. Upstream `main` added one for `admin.vm.Stats` in [4c9e3d0b](https://github.com/QubesOS/qubes-core-admin/commit/4c9e3d0b7ea1f9642102f4ceffbb80d68ffdaa76) (12 October 2026, "a qube gets the stats of the qubes the policy allows admin.vm.Stats to"); `main` at [fb2b66d8](https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/ext/admin.py) (16 December 2026) still has none for the volume list.
++
++## Not tested
++
++- The stats call on a dom0 built from `main`, where it is filtered. The verdict for `main` rests on reading [4c9e3d0b](https://github.com/QubesOS/qubes-core-admin/commit/4c9e3d0b7ea1f9642102f4ceffbb80d68ffdaa76).
++- `sys-gui-gpu` and `sys-gui-vnc`. Their states use the same policy macro as `sys-gui`, with their own name.
++- A workaround. The advisory names one, going by the policy rules.
++- `admin.pool.volume.List` on pools other than the default `vm-pool`.
++
++## Names
++
++The logs use role names instead of lab names for test qubes. `gui-app-1`, `gui-app-2` and `gui-dvm` are the three qubes that `sys-gui` and `sys-audio` may manage. `other-app`, `other-dvm`, `other-net` and `other-template` are test qubes outside that scope, assigned to dom0. `restore-mgmt`, `restore-target`, `restored-app` and `restore-storage` belong to the backup restore tests of the same audit. `vault`, `personal`, `work`, `untrusted`, `anon-whonix` and the templates are the qubes of the default installation. `old-test-1` to `old-test-6` are halted qubes that earlier tests left in the lab image. Apart from the role names and shortened paths of the audit's own files, the lines are as recorded.
++
++Models used: finding by Claude Opus 5.5, with Gemini 4 Neon for the audit's own report, verification against the sources of release4.3 and main by Gemini 4 Neon, this page and the check of its numbers against the logs by Claude Fable 5.1, review of this page by GPT 6.3 Astra.
++
++Written with AI assistance: the runs, the source reading and this page are the work of the models named in the line above, and no person checked them.
+diff --git a/proofs/QubesOS__qubes-issues__11371__limited-gui-domain/README.md b/proofs/QubesOS__qubes-issues__11371__limited-gui-domain/README.md
+new file mode 100644
+index 000000000..8414deac4
+--- /dev/null
++++ b/proofs/QubesOS__qubes-issues__11371__limited-gui-domain/README.md
+@@ -0,0 +1,63 @@
++# What a GUI domain with read-only global permissions reaches through the stale tags of qubes-issues#11371
++
++A disposable made from a template that belongs to dom0 keeps the tags of the default GUI and audio qube, next to the tags of its own. On this system those were `guivm-sys-gui` and `audiovm-sys-audio` next to `guivm-dom0` and `audiovm-dom0`. That is [QubesOS/qubes-issues#11371](https://github.com/QubesOS/qubes-issues/issues/11371), which was already open with its fix [QubesOS/qubes-core-admin#1014](https://github.com/QubesOS/qubes-core-admin/pull/1014) when this run was made on 13 December 2026, so nothing new was filed. The run adds what the issue doesn't show: with the stale tags, a GUI domain limited to its own qubes could list, inspect and start such a disposable and take a clone token for its private volume. Copying the volume into one of the GUI domain's own qubes did not give it the data in this run.
++
++## Setup
++
++The same system as the [stats and volume list proof](../QubesOS__qubes-core-admin__limited-gui-domain-stats-and-volume-list/README.md): a private Qubes OS 4.3.2 system in KVM, `qubes-core-dom0` 4.3.53-1.fc41, `sys-gui` with `admin-global-permissions: ro` as the default GUI qube, `sys-audio` as the default audio qube, and only three qubes in their scope. dom0 `boot_id` `0f07d9e6-2e68-42df-b0ed-bdef465f7ae0`. KSM was on at the host; nothing here depends on timing or memory.
++
++`other-dvm` is a disposable template assigned to dom0: `guivm=dom0`, `audiovm=dom0`, tags `audiovm-dom0 created-by-dom0 guivm-dom0`. Its private volume holds a marker file, `/home/user/u23-dvm-secret`.
++
++## Run 1: the tags, and what the GUI domain may call
++
++[f02_check.sh](f02_check.sh), log [check-stock.log](check-stock.log), 16:08 to 16:09 UTC. dom0 created a named disposable from that template and listed its tags, before and after a restart of qubesd:
++
++```text
+++ qvm-create -C DispVM -t other-dvm -l red other-disp
++--- the named disposable right after creation:
++audiovm             -  dom0
++guivm               -  dom0
++tags: audiovm-dom0 audiovm-sys-audio created-by-dom0 guivm-dom0 guivm-sys-gui 
++--- after a qubesd restart (domain-load):
++tags: audiovm-dom0 audiovm-sys-audio created-by-dom0 guivm-dom0 guivm-sys-gui 
++```
++
++Then the script called five Admin API services on the disposable from inside `sys-gui` and from inside `sys-audio`, through `qrexec-client-vm`, and checked whether `admin.vm.List` on dom0 showed it. A qube of dom0 that is not a disposable, `vault`, served as control.
++
++| Call on the disposable | From `sys-gui` | From `sys-audio` |
++|---|---|---|
++| `admin.vm.property.Get+guivm` | `0` | refused |
++| `admin.vm.tag.List` | `0`, five tags | refused |
++| `admin.vm.volume.List` | `0`, four volumes | refused |
++| `admin.vm.CurrentState` | `0` | `0` |
++| `admin.vm.property.Get+audiovm` | `0` | `0` |
++| listed by `admin.vm.List` on dom0 | yes | yes |
++| control: `admin.vm.tag.List` on `vault` | `Request refused` | not run |
++
++The `@tag:guivm-sys-gui` rules of the policy match the disposable because of the stale tag, so `sys-gui` may call on it everything it may call on its own qubes. `sys-audio` reaches only what its policy grants on `@tag:audiovm-sys-audio`.
++
++## Run 2: start, clone token, clone
++
++[f02_data.sh](f02_data.sh), log [data-path-stock.log](data-path-stock.log), 16:10 to 16:16 UTC. From inside `sys-gui`: `admin.vm.Start` on the disposable returned `0`, `admin.vm.volume.CloneFrom+private` returned a 32-character token, and `admin.vm.volume.CloneTo+private` with that token on the GUI domain's own qube `gui-app-1` returned `0`. Afterwards dom0 started `gui-app-1` to look for the marker file:
++
++```text
++Error: Cannot connect to qrexec agent for 120 seconds, see /var/log/xen/console/guest-gui-app-1.log for details
++cat: /home/user/u23-dvm-secret: No such file or directory
++RESULT: no data copied
++```
++
++A later boot of `gui-app-1` with a longer qrexec timeout gave the same `No such file or directory`. The run shows that the three calls were accepted, not that the private volume of the disposable reached the GUI domain's qube. Why the clone left no marker was not investigated, because the issue and its fix were already open.
++
++## Not tested
++
++- The fix of [QubesOS/qubes-core-admin#1014](https://github.com/QubesOS/qubes-core-admin/pull/1014). The [tests of that fix](../QubesOS__qubes-issues__11371-11372/README.md) and [a run of the issue's steps](../QubesOS__qubes-issues__11371-steps/README.md) are separate proofs.
++- An unnamed disposable started with `qvm-run --dispvm`. The event streams of the [stats proof](../QubesOS__qubes-core-admin__limited-gui-domain-stats-and-volume-list/README.md) show two such disposables of the same template, `disp708` and `disp2842`, in the `admin.Events` stream of both `sys-gui` and `sys-audio`.
++- Whether a clone through the two tokens can carry data at all in this setup.
++
++## Names
++
++The logs use role names instead of lab names for test qubes. `other-disp` is the named disposable of the run, `other-dvm` its template (assigned to dom0), and `gui-app-1` one of the three qubes that `sys-gui` and `sys-audio` may manage. Apart from the role names and shortened paths of the audit's own files, the lines are as recorded.
++
++Models used: finding and the two runs by Claude Opus 5.5, with Gemini 4 Neon for the audit's own report, the duplicate check against the open issue and pull request by Gemini 4 Neon, this page and the check of its claims against the logs by Claude Fable 5.1, review of this page by GPT 6.3 Astra.
++
++Written with AI assistance: the runs, the duplicate check and this page are the work of the models named in the line above, and no person checked them.
+diff --git a/proofs/QubesOS__qubes-vmm-xen__xenoprof-build-option/README.md b/proofs/QubesOS__qubes-vmm-xen__xenoprof-build-option/README.md
+new file mode 100644
+index 000000000..5c1df21f6
+--- /dev/null
++++ b/proofs/QubesOS__qubes-vmm-xen__xenoprof-build-option/README.md
+@@ -0,0 +1,100 @@
++# Qubes OS 4.3 builds Xen with xenoprof, which any PV domain can reach; a build without it passed the same tests in a virtual Qubes OS system
++
++Qubes OS 4.3 builds its Xen 4.19.6 hypervisor with xenoprof, an old profiler that Qubes never uses. On the shipped binary, an unprivileged PV domain got a xenoprof buffer with `XENOPROF_get_buffer` (`rc=0`), and on a bare-metal Intel host the reads of four performance-counter MSRs by a PVH guest went through xenoprof's passive-domain hook instead of the normal MSR path. No security impact was found: every effect stays in the hypervisor's own bookkeeping. A one-line change of the build configuration removes the code. With it, `xenoprof_op` is gone from the hypercall table, and on a virtual Qubes OS 4.3.2 system 35 Xen Test Framework runs and the HVM service qubes gave the same results as on the stock binary. The patched build was not booted on bare metal. Nothing was sent upstream: the audit sends only security fixes since 14 December 2026, and no user has reported this.
++
++## Versions
++
++- Tree: Xen `RELEASE-4.19.6` (`54ee7c511a`) with the 80 patches of [QubesOS/qubes-vmm-xen](https://github.com/QubesOS/qubes-vmm-xen) `release4.3` at `9a0e6ec`, applied cleanly ([02-apply-qubes-queue.log](logs/02-apply-qubes-queue.log)). Its [`config`](https://github.com/QubesOS/qubes-vmm-xen/blob/9a0e6ec/config) has `CONFIG_XENOPROF=y` on line 82.
++- Shipped package: `xen-hypervisor` 4.19.6-7.fc41, `/boot/xen-4.19.6.gz` sha256 `03dbf51f24df1985713a7d6512d1fe0ea58e15eddf806c044202ba97537530e9`.
++- Patched build: the same sources and `config` with `# CONFIG_XENOPROF is not set`, built with gcc 13.3 on Ubuntu, `debug=n` ([16-build-noxenoprof.log](logs/16-build-noxenoprof.log)), sha256 `367b783ab07d1ac7222a39d06db8f94ef47cb45d37051a33d5e27fca8da8425f` ([HASHES.txt](HASHES.txt)).
++- The option is unchanged on `release4.3` at [60777e87](https://github.com/QubesOS/qubes-vmm-xen/blob/60777e871b5ad8871caacfd3199f9fceec5b7fde/config#L82) (version 4.19.6-9, 15 December 2026). Upstream Xen dropped xenoprof in January 2026 ([69e8aaf9cc](https://github.com/xen-project/xen/commit/69e8aaf9cce2253a5fd088bc64e9139dcbb47f8a), "xen: Drop xenoprofile support"), so the Xen 4.22 that Qubes `main` builds no longer has the code, although the `config` there still carries the line.
++
++## Where it ran (13 December 2026)
++
++| Run | System | Hypervisor | KSM |
++|---|---|---|---|
++| stock, virtual | a private Qubes OS 4.3.2 system in KVM, dom0 `boot_id` `e1974344-ca98-404d-860a-e8b51f203b1c` | shipped 4.19.6-7 | on at the host |
++| patched, virtual | the same system after a reboot, `boot_id` `ae1388ea-4e92-452d-ad67-7f71832fcae5` | the build above ([18-reboot-noxenoprof.log](logs/18-reboot-noxenoprof.log)) | on at the host |
++| stock, bare metal | a bare-metal Qubes OS 4.3.2 system, Intel Xeon E-2386G, `boot_id` `ef0697c8-6fe4-404b-a5cb-a2e10a927de9` | shipped 4.19.6-7 | off in dom0 |
++
++No claim here depends on timing or memory. On the virtual system, Xen's oprofile code does not initialise (`xenoprof: Initialization failed. Intel processor family 6 model 173 is not supported` in `xl dmesg`), so the MSR path exists only on the bare-metal host.
++
++## Probes
++
++- [src/pvprobe/main.c](src/pvprobe/main.c): a PV64 Xen Test Framework domain that calls `xenoprof_op` and the other hypercall gates a device-model stubdomain can reach, with harmless arguments, and compares each return code with the expected gate. The command line `target=N mode=dm` means dom0 made it the device model of domain N with `XEN_DOMCTL_set_target` ([src/settarget.c](src/settarget.c)); `mode=nodm` means it was not.
++- [src/hvmmsr/main.c](src/hvmmsr/main.c): an HVM64 domain, run as PVH so that no device model is needed, that reads `IA32_PERFEVTSEL0`, `3`, `4` to `8` and `IA32_PMC0` and `4` with `rdmsr_safe` and reports `read-ok` or `#GP`.
++- [HASHES.txt](HASHES.txt) has the sha256 of the binaries; every run log prints the hash of the binary it booted.
++
++The domains were created with `xl create` in dom0 and destroyed after each test; every log ends with `leftover ... domains: 0`.
++
++## Results
++
++| Check | Stock | Patched |
++|---|---|---|
++| `xenoprof_op` from an unprivileged PV domain | `get_buffer` `rc=0`; `init` `rc=-19` on the virtual system, `rc=0` with `num_events=8` on bare metal; `enable_virq` and `disable_virq` `rc=-1` | `rc=-38`: not in the hypercall table |
++| the same with the domain made a device model of a paused PVH target, and with another domain's id as target | the same gates; `Test result: SUCCESS` in all three modes | not run |
++| PVH guest reads `IA32_PERFEVTSEL4` to `7` | bare metal: `read-ok val=0x0`; virtual system: `#GP` | virtual system: `#GP` |
++| PVH guest reads `IA32_PERFEVTSEL8` | `#GP` on both | `#GP` |
++| 35 Xen Test Framework runs (the two probes, the PV64 and HVM64 selftests, `pv-fsgsbase`, `memop-seg`, `msr`, `cpuid`, `debug-regs`, 26 XSA tests; [regress-list.txt](scripts/regress-list.txt)) | 30 `SUCCESS`, 2 `SKIP`, 2 `ERROR`, 1 without result | 31 `SUCCESS`, 2 `SKIP`, 1 `ERROR`, 1 without result |
++| HVM qubes with a stubdomain, `sys-net` and `sys-usb` | both answer `qvm-run` | both answer `qvm-run` |
++
++Bare metal, stock ([15-baremetal-stock.log](logs/15-baremetal-stock.log)):
++
++```text
++INFO xenoprof init: rc=0 num_events=8 is_primary=0 cpu_type='i386/arch_perfmon'
++PROBE xenoprof_op(get_buffer)            rc=0    expect=0    OK  (NONPRIV: any PV domain gets a shared buffer)
++MSR 0x189 IA32_PERFEVTSEL3  read-ok val=0x0
++MSR 0x18a IA32_PERFEVTSEL4  read-ok val=0x0
++MSR 0x18d IA32_PERFEVTSEL7  read-ok val=0x0
++MSR 0x18e IA32_PERFEVTSEL8  #GP val=0x0
++```
++
++Virtual system, stock ([14-hvmmsr-nested.log](logs/14-hvmmsr-nested.log)):
++
++```text
++(XEN) xenoprof: Initialization failed. Intel processor family 6 model 173 is not supported
++MSR 0x18a IA32_PERFEVTSEL4  #GP val=0x0
++```
++
++Virtual system, patched ([17-regress-patched.log](logs/17-regress-patched.log)):
++
++```text
++INFO xenoprof init: rc=-38 num_events=0 is_primary=0 cpu_type=''
++INFO xenoprof_op not in the hypercall table (CONFIG_XENOPROF=n)
++qrexec-ok uname=6.18.64-1.qubes.fc41.x86_64
++```
++
++Only XSA-296 differed between runs: the stock run gave that test one vCPU (`Error: Insufficient vcpus`) and the patched run the two it asks for. On bare metal with two vCPUs, the stock binary passes it: `Success: Not vulnerable to XSA-296` ([19-baremetal-xsa296-debugregs.log](logs/19-baremetal-xsa296-debugregs.log)). The other non-successes are the same on both builds: XSA-167 and XSA-182 skip because PV superpages and PV linear page tables are not built; XSA-255 can't set up its grant table because Qubes disables grant table version 2; and `debug-regs` stops at a read of `IA32_DEBUGCTL` that a PV guest gets `#GP` for on Xen 4.19, on bare metal too.
++
++The three-mode PV probe on stock ([13-pvprobe-final.log](logs/13-pvprobe-final.log)) also confirmed the other gates a stubdomain meets, for example `physdev_op` `map_pirq` refused without a target, `mca`, `platform_op` and `sysctl` refused, and a PVH target refused as page-table owner.
++
++## Why there is no security impact
++
++A domain's xenoprof buffer is at most 32 pages of Xen heap, cleared before it is shared and freed with the domain. The global PMU-ownership flag that `get_buffer` takes only matters with vPMU, which Qubes leaves off and which upstream Xen lists as not security supported. The per-vCPU save area that the passive-domain hook allocates for an HVM or PVH guest is freed with the vCPU, and the guest reads zero. Samples are written only into the buffers of domains that dom0 profiles, which never happens on Qubes, and both XSA-313 fixes are in the shipped tree. No qube can read or change another qube's data through any of this.
++
++## The change
++
++[0001-config-disable-xenoprof.patch](0001-config-disable-xenoprof.patch), one line in the `config` file of qubes-vmm-xen `release4.3`:
++
++```diff
++-CONFIG_XENOPROF=y
+++# CONFIG_XENOPROF is not set
++```
++
++With it, `xenoprof_op` leaves the hypercall table, `common/xenoprof.c` and `arch/x86/oprofile/` are not built, and `passive_domain_do_rdmsr()` becomes an inline stub that returns 0, so the MSR reads take the normal path.
++
++## Not tested
++
++- The patched build on bare metal. That needs a hypervisor swap and a reboot of a shared system. On the virtual system the MSR path is absent on both builds, so the effect of the change on that path rests on the inline stub in `xenoprof.h` and on the virtual control run.
++- The patched build was not made with the Qubes RPM build. The hypercall table and the MSR handling do not depend on the compiler.
++- This folder omits probe runs 11 and 12. They carried wrong expectations for two gates, which the probe corrected before run 13; they changed no result.
++
++## Scripts
++
++[scripts/](scripts/) holds the build and run scripts as used: [apply.sh](scripts/apply.sh) applies the Qubes patch queue, [build.sh](scripts/build.sh) and [bld2.sh](scripts/bld2.sh) build the two hypervisors, [build_tests.sh](scripts/build_tests.sh) builds the probes, [runpv2.sh](scripts/runpv2.sh) and [runmsr.sh](scripts/runmsr.sh) run them, [reg.sh](scripts/reg.sh) with [regress-dom0.sh](scripts/regress-dom0.sh) runs the regression set, and [mkpatch.sh](scripts/mkpatch.sh) makes the patch. They call a lab-specific ssh wrapper, `labssh.sh`, which is not included. In the logs the probe domains are named `probe-*`, the regression domains `reg-*`, and the lab hosts by their role. Apart from those names and shortened paths of the audit's own files, the lines are as recorded.
++
++No second model family verified this item.
++
++Models used: source review, probes, builds, runs and the patch by Claude Opus 5.5, this page and the check of its numbers against the logs by Claude Fable 5.1, review of this page by GPT 6.3 Astra.
++
++Written with AI assistance: the review, the runs and this page are the work of the models named in the line above, and no person checked them.

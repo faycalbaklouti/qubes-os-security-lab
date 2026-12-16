@@ -1,0 +1,5 @@
+REPLACE "The first commit moved MSG_UNMAP handling into a new `handle_unmap()` without changing behaviour." WITH "The first commit only moved MSG_UNMAP handling into a new `handle_unmap()`." because "only moved" conveys that behaviour stayed the same.
+REPLACE "This Xlib function unmaps the window and sends the synthetic UnmapNotify to the root window as ICCCM 4.1.4 requires." WITH "It unmaps the window and sends the synthetic UnmapNotify to the root window required by ICCCM 4.1.4." because the preceding sentence names the function.
+DELETE "The override-redirect check is unchanged." because it reassures the reader about unchanged code, and the reply already gives the override-redirect regression result.
+REPLACE "On both the reviewed head and main, it stayed iconic in its frame, 5 of 5." WITH "On the reviewed head and main, it stayed iconic in its frame, 5/5 each." because the shorter wording makes the count for each version explicit.
+REPLACE "The qube's next map restores it as a managed window." WITH "The next map by the qube restores window management." because the window is already identified.

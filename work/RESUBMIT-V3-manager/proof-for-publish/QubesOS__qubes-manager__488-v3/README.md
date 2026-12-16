@@ -4,7 +4,7 @@ The pull request now has two commits: the fix, then the tests in their own commi
 
 The commits differ from the commit tested there in one place: the warning box "Failed to fetch template list" is no longer escaped. Qt guesses the format of a message box from its first line, and that line is a constant string, so the box stays plain text without the change. The earlier record shows this box as text in all three runs, with and without the change, so none of its results depends on the removed lines.
 
-The two commits together have tree `7373e7247d0015fd3c6944c898d9a2a1a139b81d`. They are in [`patches/`](patches).
+The two commits together have tree `7373e7247d0015fd3c6944c898d9a2a1a139b81d`. They are in [`patches/`](patches), and both in one file in [`final.patch`](final.patch).
 
 ## Results
 

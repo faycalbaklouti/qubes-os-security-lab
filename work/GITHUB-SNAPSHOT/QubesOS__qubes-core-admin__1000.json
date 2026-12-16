@@ -5,7 +5,7 @@
  "body": "Untrusted software in a named disposable controls only what runs there, yet after a qubesd restart it bypasses the firewall rules the user set on the disposable template. The net qube then enforces the default rule, which accepts everything. qubesd restarts at every reboot and every `qubes-core-dom0` update. On Qubes OS 4.3.2 I showed this with a single `drop` rule on the disposable template. After the restart, its named disposable listed `accept`, the firewall qube's QubesDB had `action=accept` for it, and 3 of 3 pings to the upstream qube got replies.\n\n`DispVM.__init__()` clones the template's rules in memory before the disposable's directory exists. Nothing writes `firewall.xml` later. So the next load of `qubes.xml` gives the disposable the default rule, and a backup of the disposable has no `firewall.xml` either.\n\nOnce its directory exists, the disposable saves the cloned rules unless they match what it loads from disk. With default template rules, creating a disposable still neither writes `firewall.xml` nor fires `firewall-changed`. Disposables created before the fix have no `firewall.xml`; their rules have to be set again.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI ran this on a nested Qubes OS 4.3.2 test system in three runs: the signed `qubes-core-dom0` 4.3.55-1, a package built from `release4.3` plus this change, and the signed package again. After a qubesd restart the named disposable of a `drop` template listed `accept`, `drop` and `accept`, and its pings got 3, 0 and 3 replies. A template with the default rules still gets no `firewall.xml`, a rule change on a disposable is saved, backup and restore keep `drop`, and the new unit test and CI's commands give each commit the same results as `main`. I did not test real hardware, or the traffic of a disposable that keeps running across the restart. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-core-admin__1000-r3/README.md\n\n</details>\n\n<details><summary>Decisive lines</summary>\n\nSigned 4.3.55-1, after `systemctl restart qubesd`, then the firewall qube's QubesDB once the named disposable starts:\n\n```\n  test-named:\n0   accept  -     -         -        -               -          -       -\n      0000 = action=accept\n```\n\nWith this change, the same steps:\n\n```\n  test-named:\n0   drop    -     -         -        -               -          -       -\n      0000 = action=drop\n```\n\n</details>\n\nFixes QubesOS/qubes-issues#11318\n\nWritten with AI assistance: AI models found the bug, wrote the patch and this text and ran the tests on a nested Qubes OS 4.3.2 system, with no check by hand.\n",
  "state": "OPEN",
  "createdAt": "2026-12-04T16:54:05Z",
- "updatedAt": "2026-12-16T13:34:10Z",
+ "updatedAt": "2026-12-16T14:05:06Z",
  "url": "https://github.com/QubesOS/qubes-core-admin/pull/1000",
  "author": {
   "login": "faycalbaklouti"
@@ -55,6 +55,81 @@
         "login": "ben-grande"
        },
        "url": "https://github.com/QubesOS/qubes-core-admin/pull/1000#discussion_r4946685083"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "CONTRIBUTOR",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-16T13:55:33Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-admin/pull/1000#pullrequestreview-6372576423",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubes/vm/dispvm.py",
+       "line": 655,
+       "originalLine": 655,
+       "body": "It is not a type check. `Firewall.__eq__` compares `.rules`, and `Firewall(self)` loads this qube's rules from disk. If you find it clearer, I can spell it out as `if self.firewall.rules != qubes.firewall.Firewall(self).rules:`.\n\nWritten with AI assistance (code checked by Claude Opus 5.5, reply drafted by Claude Fable 5.1, trimmed by Gemini 4 Neon).\n",
+       "createdAt": "2026-12-16T13:55:33Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-admin/pull/1000#discussion_r4946974610"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "ben-grande"
+    },
+    "authorAssociation": "CONTRIBUTOR",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-16T14:03:51Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-admin/pull/1000#pullrequestreview-6372722705",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubes/vm/dispvm.py",
+       "line": 655,
+       "originalLine": 655,
+       "body": "Yes, it would be better to use `.rules`.",
+       "createdAt": "2026-12-16T14:03:51Z",
+       "author": {
+        "login": "ben-grande"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-admin/pull/1000#discussion_r4947095277"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "ben-grande"
+    },
+    "authorAssociation": "CONTRIBUTOR",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-16T14:05:06Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-admin/pull/1000#pullrequestreview-6372744509",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubes/vm/dispvm.py",
+       "line": 655,
+       "originalLine": 655,
+       "body": "On the other hand, such check could be inside `Firewall.save`.",
+       "createdAt": "2026-12-16T14:05:06Z",
+       "author": {
+        "login": "ben-grande"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-admin/pull/1000#discussion_r4947112519"
       }
      ]
     }

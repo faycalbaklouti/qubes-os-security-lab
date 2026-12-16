@@ -98,3 +98,16 @@ Screenshots: another lane's qube window was open behind the test windows on that
 Models: Claude Opus 5.5 wrote the code, the commit messages, the test driver and the guest program's MAP command, FACTS.md, the proof README and the notes; Claude Fable 5.1 wrote the body and the reply (prose_writer.py); GPT 6.3 Astra critiqued the plan, the patch and both texts; Gemini 4 Neon did the shape review. Every turn of this session ran on Claude Opus 5.5 (PI_MODEL claude-opus-5-5).
 
 Follow-ups for the orchestrator: perf3bm's qubesadmin local_name is "perf3bm" (dom0's qubesdb /name isn't readable or set), so qvm-start-daemon skips every qube there; kit/t193wd-mk.sh has the workaround. The body's prose round was started with --author claude-opus-5-5 before the writer log showed claude-fable-5-1; the record and the item say so.
+
+
+## 16 Dec, 14:35Z-14:54Z: pre-judge hold on REV-193-MARMAREK-A2-revision-icccm (session 01a27f47, Claude Opus 5.5)
+
+Skills in force from the earlier sessions of this lane (qubes-code-quality and its gui-daemon guide, qubes-description-quality, clear-human-communication, qubes-maintainer-review, qubes-submission-council); no code was touched.
+
+The hold had two points. (1) Session 01a27ef5 (13:05Z-14:13Z) called itself Claude Opus 5.5, but its session file has 173 of 173 assistant messages on anthropic/claude-fable-5-1, so the ICCCM commits, their messages, run 7, the kit changes, FACTS.md, the proof page r4 and the texts' placement fixes are Claude Fable 5.1's. This session's file shows only anthropic/claude-opus-5-5. The earlier sessions (01a27b98, 01a27c26, 01a27c75, 01a27cc4, 01a27db7) are Opus 5.5, as recorded. (2) Body round 1 RESPONSES.md said the reader quoted no sentence, but the reader quoted five.
+
+Plan PLAN-holdfix-icccm.md, council REV-193-MARMAREK-A2-icccm-holdfix: round 1 blocked on 5 points and round 2 on 2 (both answered), round 3 was clean. Then body prose round 2 with the title (clean: 7 of 8 cuts taken, the security-grounds sentence restored, title cut declined because it changes the meaning) and reply round 2 (clean: 5 cuts). style-check: body pr-body 0 FAIL/2 WARN, reply 0 FAIL/1 WARN, proof README issue 0 FAIL.
+
+Files rewritten in this span (old copies in holdfix-icccm-before-20261216T145244Z/): body-icccm.md, reply-icccm.md, proof-for-publish/QubesOS__qubes-gui-daemon__193-r4/README.md (Models used line only), DECISION.md (correction and hold-fix section), FACTS-reply-icccm.md (disclosure fact), COUNCIL RESPONSES.md of icccm-body r1 (corrected) and r2 (new), icccm-reply r1 (correction line) and r2 (new), icccm-plan r1, icccm-patch r1-r2, icccm-shape r1 (correction line each), icccm-holdfix r1-r3 (new), both queue items, this file and SUMMARY.md. New: PLAN-holdfix-icccm.md, holdfix-icccm-context.md, body-icccm-r2-input.md, reply-icccm-r2-input.md, title-icccm.txt.
+
+Unchanged: tree 04b30a80, commits b3116024 and b128b31c, the bundle (sha256 5ca6c628), the commit messages, icccm-2-commits.patch, the title, the live results. The four links in the texts are back on TRACKER_SHA for the executor's republish (the tracker is read-only for lanes). #193 at 2026-12-16T14:54:23Z: head e8336df4, nothing newer than 4946180773.

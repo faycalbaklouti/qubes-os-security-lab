@@ -1,0 +1,5 @@
+REPLACE "The four test certificates aren't published, because the tracker keeps no `.pem` files, and neither are their private keys." WITH "The tracker excludes `.pem` files, including the four test certificates. Their private keys are unpublished." because this states the exclusion directly.
+REPLACE "The table lists each certificate's SHA-256 fingerprint and the `scripts/build.sh` line that made it. `build.sh` makes new keys on every run, so a rerun gives new fingerprints." WITH "Each `scripts/build.sh` run generates new keys, so the fingerprints change." because the table headings already describe its contents.
+REPLACE "What it was" WITH "Role" because the column describes each certificate's role.
+REPLACE "SHA-256 fingerprint of the certificate" WITH "Certificate SHA-256 fingerprint" because the shorter heading identifies the same value.
+REPLACE "second self-signed CA certificate with the same name, which dom0 doesn't trust (case F3)" WITH "second self-signed CA with the same name, untrusted by dom0 (case F3)" because the table already identifies the files as certificates.

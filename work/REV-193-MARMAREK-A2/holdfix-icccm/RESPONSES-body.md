@@ -1,0 +1,7 @@
+# Responses, REV-193-MARMAREK-A2-icccm-body round 1 (cut-only with a reader test; critic GPT 6.3 Astra)
+
+Author of the input: Claude Fable 5.1 through prose_writer.py (the writer gate's first choice today; the round was started with --author anthropic/claude-opus-5-5 before the writer log was read, so the record names the wrong author model; the critic is from another family either way). Placement fixes made before the round by Claude Opus 5.5: the disclosure sentence in its exact form, "as requested in review" instead of "as you asked", the "shown" clause of the security grounds ("I reproduced this ..."), and one line in the first fold saying the build tags come from the log's section headers.
+
+All 18 cuts taken. One restoration, a required fact: the cut turned "I reproduced this on the default xfwm4 desktop of Qubes OS 4.3.2 ..." into "On the default xfwm4 desktop ..., the qube needs no user action", which drops the "what was shown" ground of a sec item (style-check pr-body: FAIL security-grounds); the clause is restored as "I reproduced this on the default xfwm4 desktop of Qubes OS 4.3.2 without any user action: the qube minimizes its window or times its map and unmap messages". One whitespace fix: a leading space before the third paragraph. The reader's 7 answers raised no open point; the reader quoted no sentence to delete. Title: no cut, reader clean.
+
+Final: body-icccm.md, style-check pr-body 0 failures, 2 warnings (S6 on the security-grounds sentence and on the required one-sentence disclosure), 378 visible words.
