@@ -67,3 +67,18 @@ workflow installs. A Linux build of both commits compiles with the same compiler
 - Windows 10.
 
 Written with AI assistance: an AI agent built both installers, ran the Windows 11 tests and wrote this page, and no person repeated the runs.
+
+<!-- models: Whonix/Whonix-Installer#5 -->
+## Models used for each step of Whonix/Whonix-Installer#5
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (RESUBMIT-ATTRIB/attribution.json, DEEP-ATTRIB: audit session 'Carbon audit Kicksecure+Whonix remaining repos' ses_d97d750e3ffeJMrD6uHXSsFVVX, inherited from issue #4) |
+| verification | Claude Opus 5.5 (this lane: installers built from master and tree 0d03a08, Windows 11 runs stock/branch/Gateway/Hyper-V on the lab host, 16 Dec); earlier proof of the old head 0c6ed98 by Claude Opus 5.5 (lane L7b) |
+| code | Claude Opus 5.5 (this lane RESUBMIT-V3-Whonix-Whonix-Installer, transcript /srv/lanes/RESUBMIT-V3-Whonix-Whonix-Installer/out.jsonl: 228 assistant messages, all anthropic/claude-opus-5-5, no refusal fallback); every changed line rewritten. Replaces commit 0c6ed98, 13 of whose 18 added lines came from Claude Opus 5.5 and which was committed in a Gemini 4 Neon session (attribution.json) |
+| review | GPT 6.3 Astra: council round 1 plan, round 2 patch, round 3 shape (ship, tree 0d03a08e), GPT 6.3 Astra: body council round 1 (cut and reader), earlier: Claude Opus 5.5 (judge JQ20-L7b, edit of the old body, 12 Dec) |
+| text | Claude Opus 5.5 in prose_writer.py's clean session (writer.log model=claude-opus-5-5); cuts by GPT 6.3 Astra (body round 1); fold layout, one verbatim log line, the 'usually' wording, two deletions after the cut and the disclosure sentence by Claude Opus 5.5 (this lane); earlier body texts by Gemini 4 Neon and Claude Opus 5.5 (attribution.json) |
+| kind judgement | [bug:low] kept: SEC-KIND-XFAM cross-family check (Claude Opus 5.5, 14 Dec) said stays bug until a cross-user path exists; this lane found no new impact |
+<!-- /models: Whonix/Whonix-Installer#5 -->
