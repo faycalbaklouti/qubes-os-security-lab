@@ -388,3 +388,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-issues#11373 | qubes-issues#11373: the steps of the issue, run as written | see README | [README.md](QubesOS__qubes-issues__11373-steps/README.md) |
 | QubesOS/qubes-issues#11375 | qubes-issues#11375: the steps of the issue, run as written | see README | [README.md](QubesOS__qubes-issues__11375-steps/README.md) |
 | QubesOS/qubes-issues#11376 | qubes-issues#11376: the steps, run on 15 Dec 2026 | see README | [README.md](QubesOS__qubes-issues__11376-steps-20261215/README.md) |
+| QubesOS/qubes-issues#11378 | qubes-issues#11378: the steps, run on 14 Dec 2026 | see README | [README.md](QubesOS__qubes-issues__11378-steps-20261214/README.md) |
