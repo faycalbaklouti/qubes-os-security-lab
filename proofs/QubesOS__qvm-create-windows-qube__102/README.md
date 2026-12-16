@@ -42,3 +42,16 @@ Those post steps end in `|| true`, and `qvm-run` exits with a status rather than
 - Real GitHub as the clone source (this host has no uplink; the genuine upstream history was served from a local mirror, the same commits and signatures).
 - R4.0 code paths (`/etc/qubes-rpc/policy/qubes.Filecopy`).
 - `install.sh` run as the dom0 user instead of root (both are how the README's `sudo`-based steps work; root was used here).
+
+<!-- models: QubesOS/qubes-issues#11392 -->
+## Models used for each step of QubesOS/qubes-issues#11392
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Opus 5.5 |
+| review | unknown |
+| text | Claude Opus 5.5 (clean-context writer, prose_writer.py), cut-only edits by GPT 6.3 Astra (council), final restorations by Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-issues#11392 -->
