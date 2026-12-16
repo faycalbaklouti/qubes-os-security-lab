@@ -50,3 +50,16 @@ The complete log is [`raw/run-c543c.log`](https://github.com/faycalbaklouti/qube
 Models used: finding by Claude Opus 5.5 and Gemini 4 Neon, verification including this run by Gemini 4 Neon, Claude Fable 5.2, Claude Opus 5.5 and Gemini 4 Carbon, earlier review and kind review by Claude Opus 5.5, issue text and this page by Claude Opus 5.5, review of the issue text by GPT 6.3 Astra.
 
 Written with AI assistance: AI models ran the restores and wrote this page, with no step done by hand.
+
+<!-- models: QubesOS/qubes-issues#11358 -->
+## Models used for each step of QubesOS/qubes-issues#11358
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Opus 5.5, Gemini 4 Neon |
+| verification | Gemini 4 Neon, Claude Fable 5.2, Claude Opus 5.5, Gemini 4 Carbon |
+| review | Claude Opus 5.5 (earlier), kind review Claude Opus 5.5 (SEC-KIND-XFAM, sec:low); text review GPT 6.3 Astra (council round 1) |
+| text | Claude Opus 5.5 (prose_writer.py writer, plus lane edits by Claude Opus 5.5) |
+<!-- /models: QubesOS/qubes-issues#11358 -->
