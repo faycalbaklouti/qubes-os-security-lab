@@ -77,3 +77,33 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | text | Claude Opus 5.5 (prose_writer.py, both comments; fact sheet and disclosure lines by Claude Opus 5.5 in this lane) |
 | kind judgement | unchanged [bug:low] (Claude Opus 5.5, SEC-KIND-XFAM); no re-judge for a withdrawal |
 <!-- /models: Kicksecure/tor-control-panel#7 and Kicksecure/tor-control-panel#6 -->
+
+<!-- models: Kicksecure/tor-control-panel#6 -->
+## Models used for each step of Kicksecure/tor-control-panel#6
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (RESUBMIT-ATTRIB/attribution.json item 163) |
+| verification | original: Gemini 4 Carbon (L5b), Claude Fable 5.2 and Gemini 4 Carbon (advisory 51 review); duplicate check against org-ai-assisted/tor-control-panel#18: Claude Opus 5.5 (this lane) |
+| code | none ships; the withdrawn patch 7d03d493 was written by Claude Opus 5.5 (6 of 9 added lines), the other 3 lines unattributed, committed in a Gemini 4 Neon session (RESUBMIT-ATTRIB item 163) |
+| review | reply round 1 of comment-7.md: GPT 6.3 Astra, reply round 1 of comment-6.md: GPT 6.3 Astra |
+| text | Claude Opus 5.5 (prose_writer.py, both comments; fact sheet and disclosure lines by Claude Opus 5.5 in this lane) |
+| kind judgement | unchanged [bug:low] (Claude Opus 5.5, SEC-KIND-XFAM); no re-judge for a withdrawal |
+<!-- /models: Kicksecure/tor-control-panel#6 -->
+
+<!-- models: Kicksecure/tor-control-panel#7 -->
+## Models used for each step of Kicksecure/tor-control-panel#7
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (RESUBMIT-ATTRIB/attribution.json item 163) |
+| verification | original: Gemini 4 Carbon (L5b), Claude Fable 5.2 and Gemini 4 Carbon (advisory 51 review); duplicate check against org-ai-assisted/tor-control-panel#18: Claude Opus 5.5 (this lane) |
+| code | none ships; the withdrawn patch 7d03d493 was written by Claude Opus 5.5 (6 of 9 added lines), the other 3 lines unattributed, committed in a Gemini 4 Neon session (RESUBMIT-ATTRIB item 163) |
+| review | reply round 1 of comment-7.md: GPT 6.3 Astra, reply round 1 of comment-6.md: GPT 6.3 Astra |
+| text | Claude Opus 5.5 (prose_writer.py, both comments; fact sheet and disclosure lines by Claude Opus 5.5 in this lane) |
+| kind judgement | unchanged [bug:low] (Claude Opus 5.5, SEC-KIND-XFAM); no re-judge for a withdrawal |
+<!-- /models: Kicksecure/tor-control-panel#7 -->

@@ -73,3 +73,18 @@ The 12 Dec logs and scripts have these changes: In the logs, the test VM's hostn
 The omitted host scripts only booted a fresh VM per run and changed the GRUB command line for runs D and E. The VM disk images were deleted after the tests.
 
 Written with AI assistance: AI models wrote the reproducer and test scripts, ran the VM tests and wrote this page, and no step was checked by hand.
+
+<!-- models: v4l2loopback/v4l2loopback#685 -->
+## Models used for each step of v4l2loopback/v4l2loopback#685
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json: no lane or judge-queue record names the finder) |
+| verification | Claude Fable 5.2 (12 Dec, tracker advisory 39 review field, DEEP-ATTRIB document evidence); the model that ran the 12 Dec end-to-end VM runs is not named in attribution.json; 16 Dec rebuild of main and the branch against 6.8.0-155 headers and the CI clang-format check: Claude Opus 5.5 (this lane) |
+| code | Claude Opus 5.5 (patch, 12 Dec, session ses_d96e78124ffepBXtHHkopN4abk 'L3b: kits community misc repos', OpenCode store, DEEP-ATTRIB transcript evidence, share 1.0); commit subject shortened 61 -> 57 characters on 16 Dec by Claude Opus 5.5 (this lane), tree unchanged |
+| review | 12 Dec pre-posting review: unknown (attribution.json), 16 Dec plan round 1: Gemini 4 Neon (ai-gateway); GPT 6.3 Astra returned no critique, 16 Dec shape round 2 on tree 5337f421: Gemini 4 Neon (ai-gateway), ship; GPT 6.3 Astra failed, 16 Dec body prose round 1 (cut and reader): GPT 6.3 Astra, 16 Dec proof README plan round 1 and prose round 2 (cut and reader): GPT 6.3 Astra |
+| text | Claude Opus 5.5 (16 Dec body by /srv/lanes/prose_writer.py, model=claude-opus-5-5; disclosure sentence and one restored fact by this lane, Claude Opus 5.5); replaces the 12 Dec body written by Gemini 4 Carbon; proof README (16 Dec, replaces the 12 Dec Gemini 4 Carbon README): Claude Opus 5.5 (this lane), plan round 1 and prose round 2 critic GPT 6.3 Astra |
+| kind judgement | 12 Dec tag [bug:mid]: unknown model; kept on 16 Dec by this lane (Claude Opus 5.5) per the orchestrator note: a kernel BUG that kills the reading process, no memory disclosure shown |
+<!-- /models: v4l2loopback/v4l2loopback#685 -->

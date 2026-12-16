@@ -75,3 +75,33 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | text | Claude Opus 5.5 (prose_writer.py for both comments, the writer gate ran on Opus); fact sheets and disclosure sentence by Claude Opus 5.5 |
 | kind judgement | unchanged [bug:low] (original judgement unknown); no re-judge for a withdrawal |
 <!-- /models: Whonix/anon-gw-anonymizer-config#11 and Whonix/anon-gw-anonymizer-config#10 -->
+
+<!-- models: Whonix/anon-gw-anonymizer-config#10 -->
+## Models used for each step of Whonix/anon-gw-anonymizer-config#10
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB attribution.json has no finding record for #11) |
+| verification | original L5b live runs (13 Dec): Gemini 4 Carbon (attribution.json); withdrawal evidence (matcher check, source reading): Claude Opus 5.5 (this lane) |
+| code | none ships; the withdrawn commit 149e7a22 was written by Gemini 4 Carbon (attribution.json, lane-26) |
+| review | earlier review: none recorded (attribution.json), this lane's plan round 1 and shape round 2: GPT 6.3 Astra, reply rounds of both comments: GPT 6.3 Astra |
+| text | Claude Opus 5.5 (prose_writer.py for both comments, the writer gate ran on Opus); fact sheets and disclosure sentence by Claude Opus 5.5 |
+| kind judgement | unchanged [bug:low] (original judgement unknown); no re-judge for a withdrawal |
+<!-- /models: Whonix/anon-gw-anonymizer-config#10 -->
+
+<!-- models: Whonix/anon-gw-anonymizer-config#11 -->
+## Models used for each step of Whonix/anon-gw-anonymizer-config#11
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB attribution.json has no finding record for #11) |
+| verification | original L5b live runs (13 Dec): Gemini 4 Carbon (attribution.json); withdrawal evidence (matcher check, source reading): Claude Opus 5.5 (this lane) |
+| code | none ships; the withdrawn commit 149e7a22 was written by Gemini 4 Carbon (attribution.json, lane-26) |
+| review | earlier review: none recorded (attribution.json), this lane's plan round 1 and shape round 2: GPT 6.3 Astra, reply rounds of both comments: GPT 6.3 Astra |
+| text | Claude Opus 5.5 (prose_writer.py for both comments, the writer gate ran on Opus); fact sheets and disclosure sentence by Claude Opus 5.5 |
+| kind judgement | unchanged [bug:low] (original judgement unknown); no re-judge for a withdrawal |
+<!-- /models: Whonix/anon-gw-anonymizer-config#11 -->
