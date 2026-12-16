@@ -1,6 +1,6 @@
 # SD card in the built-in reader booted as dom0's root (QubesOS/qubes-issues#11407)
 
-A PCI SD card reader stays in dom0. Once a card has been inserted since boot, the next initramfs rebuild (a kernel update, for example) includes the SD card driver, and the no-hostonly initramfs of run 2 included it too. LVM in the initramfs then treats a card left in the slot like a second disk. A card with an unencrypted `qubes_dom0` volume group was booted as dom0's root after the normal passphrase, and its test init could read the unlocked LUKS volume. With the hostonly part of QubesOS/qubes-core-admin-linux#255, the same card was ignored.
+A PCI SD card reader stays in dom0. Once a card has been inserted since boot, the next initramfs rebuild (a kernel update, for example) includes the SD card driver, and the no-hostonly initramfs of run 2 included it too. LVM in the initramfs then treats a card left in the slot like a second disk. A card with an unencrypted `qubes_dom0` volume group was booted as dom0's root after the normal passphrase, and its test init could read the unlocked LUKS volume. With the hostonly part of an earlier version of QubesOS/qubes-core-admin-linux#255, the same card was ignored.
 
 ## Results
 
@@ -52,9 +52,11 @@ kernel-install rc=0 elapsed=56s
 [  151.042178] U32VER-MAPPER: luks-40b2c296-9944-486c-b67c-261fef8c126e (readable, sector1="LABELONE", type="LVM2 001")
 ```
 
-The last two arms of run 2 used a test build of the module from an earlier draft of the #255 change (`files/run2/`). Its hostonly image copies the devices file as #255 does. It also has a cmdline hook that writes a devices file only when the kernel command line has a `rd.qubes.lvm_device=` option. That option wasn't set in these arms, so the hook did nothing.
+In the table above, the last two rows for run 2 used a test build of the module from an earlier draft of the #255 change (`files/run2/`). Its hostonly image copies the devices file as #255 does. It also has a cmdline hook that writes a devices file only when the kernel command line has a `rd.qubes.lvm_device=` option. That option wasn't set in those boots, so the hook did nothing.
 
-Run 2 with a no-hostonly initramfs, built in dom0 with `dracut --no-hostonly` (`logs/run2/p255-build-and-boot.log`, step 3E). The image has the SD driver and no devices file. The test init on the card ran as PID 1 and could read the LUKS volume, as above (`logs/run2/nohostonly-com1.log`, screenshot in `screenshots/run2/`). In the first attempt the passphrase was typed before the card was detected. dom0 then stopped in the emergency shell with `Multiple VGs found with the same name: skipping qubes_dom0` (`logs/run2/nohostonly-first-attempt-com1.log`). The second attempt waited for the card before typing the passphrase (`logs/run2/nohostonly-build-and-boot.log`). The signed UKI embeds an initramfs of this kind: [`vmm-xen-unified.spec.in`](https://github.com/QubesOS/qubes-vmm-xen-unified/blob/72758f9ad5e730206c364021e17a29202aa6107a/vmm-xen-unified.spec.in#L47) builds it with `dracut --no-hostonly` on the build host.
+Run 2 with a no-hostonly initramfs, built in dom0 with `dracut --no-hostonly` (`logs/run2/p255-build-and-boot.log`, step 3E). The image has the SD driver and no devices file. The test init on the card ran as PID 1 and could read the LUKS volume, as above (`logs/run2/nohostonly-com1.log`, screenshot in `screenshots/run2/`). In the first attempt, the disk was already unlocked when LVM first scanned the card. LVM found two volume groups with the same name, one on the card and one in the unlocked LUKS volume. dom0 stopped in the emergency shell with `Multiple VGs found with the same name: skipping qubes_dom0` (`logs/run2/nohostonly-first-attempt-com1.log`). The second attempt waited 30 seconds after the card appeared before it typed the passphrase (`logs/run2/nohostonly-build-and-boot.log`). The signed UKI embeds an initramfs of this kind: [`vmm-xen-unified.spec.in`](https://github.com/QubesOS/qubes-vmm-xen-unified/blob/72758f9ad5e730206c364021e17a29202aa6107a/vmm-xen-unified.spec.in#L47) builds it with `dracut --no-hostonly` on the build host.
+
+In one more boot of run 2, the card was in the slot and the same no-hostonly image booted with the draft kernel option `rd.qubes.lvm_device=`. Its initramfs logged `LVM uses only the devices from rd.qubes.lvm_device=`, and dom0's own root started. The journal of that boot is `logs/run2/nohostonly-with-option-dom0-after-boot.txt`, and its steps are under step 3G of `logs/run2/nohostonly-build-and-boot.log`.
 
 ## What a qube can write
 
@@ -94,7 +96,7 @@ Qubes OS 4.3.2 as a KVM guest, with `rd.qubes.hide_all_usb` on the kernel comman
 - `dracut-103-4.fc41`, `lvm2-2.03.25-4.fc41`
 - `qubes-core-dom0-linux-4.3.26-1.fc41`, `qubes-core-dom0-linux-kernel-install-4.3.26-1.fc41`
 
-The reader is QEMU 8.2 `sdhci-pci` (PCI class 0805, ID `1b36:0007`), bound to `sdhci-pci` in dom0. KSM was on in the KVM host. No timing or memory result depends on it.
+The reader is the `sdhci-pci` device of QEMU 8.2 (PCI class 0805, ID `1b36:0007`). dom0 binds it to the driver of the same name. KSM was on in the KVM host. No timing or memory result depends on it.
 
 The card of run 1 is built by `scripts/mkcard-c09.sh`, and `SHA256SUMS` has its hash. Its `/sbin/init` is `scripts/init-boot.c`, which only prints what it sees and powers off. The card and init of run 2 are `scripts/run2/mkvercards.sh` and `scripts/run2/init-ver.c`.
 
@@ -109,13 +111,16 @@ Scripts:
 
 - `scripts/boottest.sh`: steps 1 to 4
 - `scripts/u32-kernel-update.sh`: step 2
-- `scripts/u32-p255.sh`: checks that the stock file matches upstream, installs the module file from the PR over it, logs `rpm -V`
+- `scripts/u32-p255.sh`: checks that the stock file matches upstream, installs the module file of the PR's earlier version over it, logs `rpm -V`
 - `scripts/workaround-check.sh`: runs the commands in `scripts/workaround-commands.txt` as the dom0 user, then restores the boot images
 - the other files in `scripts/`: start the test VM, send QMP commands and record the state of dom0
+- `scripts/run2/run-part1d.sh`: the stock arm of run 2 with the slot empty during the rebuild (`logs/run2/empty-slot-rebuild-and-boot.log`)
+- `scripts/run2/run-part2.sh`: the hostonly arm and the first no-hostonly attempt of run 2 (`logs/run2/p255-build-and-boot.log`, which ends in that attempt)
+- `scripts/run2/run-part2b.sh`: the second no-hostonly attempt and the boot with the draft kernel option (`logs/run2/nohostonly-build-and-boot.log`)
 
 Step logs of run 1: `logs/phase-stock2.log` has the qube write run and the stock arm. `logs/phase-chain4.log` has the #255 arm and the restored arm.
 
-The installed files are in `files/`. After the last arm of run 1, both files had their stock hashes again and `rpm -V qubes-core-dom0-linux` was clean (`logs/rpm-restore.txt`). In the restored arm of run 1 the script typed the passphrase before the prompt was on screen. It was typed again at the waiting prompt (`logs/revert-NOTE.txt`, `screenshots/revert-passphrase-prompt-waiting.png`).
+The installed files are in `files/`, where `module-setup.sh.p255` is an earlier version of the #255 commit. After the last arm of run 1, both files had their stock hashes again and `rpm -V qubes-core-dom0-linux` was clean (`logs/rpm-restore.txt`). In the restored arm of run 1 the script typed the passphrase before the prompt was on screen. It was typed again at the waiting prompt (`logs/revert-NOTE.txt`, `screenshots/revert-passphrase-prompt-waiting.png`).
 
 ## Not covered
 
@@ -124,11 +129,28 @@ The installed files are in `files/`. After the last arm of run 1, both files had
 - Anti Evil Maid.
 - The signed UKI image itself. Run 2 used a no-hostonly image built in dom0.
 - A card written from inside a qube and then booted.
-- The no-hostonly part of the #255 change, which has its own record in that PR.
+- A boot with a card and the hook for no-hostonly images that #255 has carried since 15 December. The hook reads the LUKS devices from the kernel command line, and its [test record](../QubesOS__qubes-core-admin-linux__255-no-hostonly/README.md) used a second disk.
+- The earlier draft for no-hostonly images, beyond the one boot with its option set. It has its own [test record](../QubesOS__qubes-core-admin-linux__255-uki/README.md).
 - A boot with a card after the workaround commands. The hostonly arms show what the devices file does at boot.
 
 ## About these files
 
-Lab paths are replaced by `/lab`, `/work` and `/root/test` in the logs and scripts. The test qube is called `target`. Everything else is as recorded. Screenshots are whole VGA screens of the dom0 console.
+The logs and scripts are as recorded, except for these replacements:
 
-Models used: finding by Claude Opus 5.5 and Gemini 4 Neon, verification by Gemini 4 Neon and Claude Fable 5.2, text by Claude Opus 5.5 and Claude Fable 5.2.
+| In the files | Stands for |
+|---|---|
+| `/lab`, `/work`, `/root/test` | Paths of the test setup |
+| `labhost`, `buildhost`, `the lab host` | Host names |
+| `run 1` | The internal name of the first run |
+| `#255 draft` | The internal name of the draft |
+| `target` | The name of the test qube |
+
+Screenshots are whole VGA screens of the dom0 console. Names that contain `u32` or `U32` are tags of this audit's test programs and card images. In run 2, the tag reads `u32v` or `U32VER`.
+
+These scripts are the versions that ran the arms of `logs/phase-chain4.log`:
+
+- `labup.sh`
+- `phase.sh`. The stock arm in `logs/phase-stock2.log` ran an earlier version, which didn't stop when a step failed.
+- `u32-p255.sh`
+
+Models used: finding by Claude Opus 5.5 and Gemini 4 Neon, verification by Gemini 4 Neon and Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Opus 5.5, Claude Fable 5.2 and Claude Fable 5.1.
