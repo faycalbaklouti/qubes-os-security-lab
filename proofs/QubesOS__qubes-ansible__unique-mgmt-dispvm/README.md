@@ -2,7 +2,7 @@
 
 The proxy strategy of qubes-ansible runs a play in any existing qube named `disp-mgmt-<target>`, as if it were the target's management disposable. When dom0 runs the play, that qube gets qrexec rules to run commands as root in the target and receives the play with the target's variables. Whoever prepares an untrusted backup controls the names and private volumes of its qubes, and `qvm-backup-restore` keeps the names even in paranoid mode. So a restored qube with that name gets root in the target, a qube outside the backup. The runs below showed this with qubes-ansible 1.4.3 and with main. They also showed that the pull request stops it: the proxy then creates a new disposable with a random suffix on every run and never uses an existing qube.
 
-The tested branch has two commits on main `81a852b5`: the fix `cc211e60` and its tests `ada8572d`. Its tree is `556e3130`. The test packages of the branch were built from commit `4812a535`, which has the same tree. Both commits are in `patches/`.
+The tested branch has two commits on main `81a852b5`: the fix `825bc805` and its tests `23a74686`. Its tree is `556e3130`. The test packages of the branch were built from commit `4812a535`, which has the same tree. Both commits are in `patches/`.
 
 ## Result
 
@@ -60,7 +60,7 @@ The tests ran in dom0 with `management_dispvm` set to `mgmt-dvm` for the test ru
 | the two new tests | 2 failed | 2 failed | 2 passed | 2 failed |
 | all of `tests/qubes/test_proxy.py` | | 16 passed, the 2 new failed | 18 passed | |
 
-The fix commit alone has the test file of main, and those 16 tests passed with the `qubes_proxy.py` of this branch. `black -l80 -v --diff --color --check --extend-exclude artifacts/ .` passes on main and on both commits of the branch, as `logs/black.log` shows.
+The fix commit alone has the test file of main, and those 16 tests passed with the `qubes_proxy.py` of this branch. `black -l80 -v --diff --color --check --extend-exclude artifacts/ .` passes on main and on both commits of the branch, as `logs/black.log` shows. A second check outside Qubes OS ran black and the second new test on each commit, as `logs/per-commit.log` shows. That test uses no qube. It fails with main plus the tests commit and passes with the branch.
 
 ## Not covered
 
@@ -79,5 +79,9 @@ The packages, qubes, policy files and `qubes-prefs` went back to their state bef
 - `logs/earlier-tries/` holds runs that were repeated. `backup-restore.log` called the restore with an empty backup location, which failed with `Backup source registration failed - got invalid id`. `restore.first-backup.log` and `arm-shipped.first-try.log` used a first backup whose service left its log empty, so the service was changed and the backup made again. `template.log` stopped on a missing dependency and was rerun as `logs/template-retry.log`. `mgmt-teardown.first-try.log` stopped because `managed` was still running.
 - `build/` holds the container scripts and logs that built the test packages.
 - `patches/` holds the two commits of the pull request.
+
+## Models
+
+Models used: finding the bug by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5; checking the finding by Claude Opus 5.5, Claude Fable 5.2 and GPT 6.3 Astra; fix and tests by Claude Opus 5.5; commit messages by Claude Fable 5.1 and Claude Opus 5.5; test runs and this page by Claude Opus 5.5, with Claude Fable 5.1 for a first version of the script that built this folder; pull request text by Claude Opus 5.5; reviews of the code and the texts by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, with the last review of the final tree by GPT 6.3 Astra.
 
 Written with AI assistance: AI models found the bug, wrote the fix, the tests and this page, and ran every test above, with no step checked by hand.
