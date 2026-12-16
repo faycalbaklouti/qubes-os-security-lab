@@ -64,3 +64,16 @@ remove them in dom0 (`qvm-template` does not use dom0's RPM database for templat
 sudo rpm -e gpg-pubkey-1cbe626c-6942a63f
 sudo rpm -e gpg-pubkey-b8d0b898-663c8aa7
 ```
+
+<!-- models: QubesOS/qubes-issues#11404 -->
+## Models used for each step of QubesOS/qubes-issues#11404
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Fable 5.2 |
+| verification | Claude Opus 5.5, Gemini 4 Carbon |
+| review | Claude Opus 5.5 |
+| text | Claude Opus 5.5 (clean-context writer, prose_writer.py), cut-only edits by GPT 6.3 Astra (council), final restorations by Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-issues#11404 -->
