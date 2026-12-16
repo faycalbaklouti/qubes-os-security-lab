@@ -352,3 +352,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-issues#11401 | qubes-issues#11401: backup verification spends minutes on a crafted scrypt header | see README | [README.md](QubesOS__qubes-issues__11401/README.md) |
 | QubesOS/qubes-issues#11402 | qubes-issues#11402: a restore that can't extract one archive still exits 0 | see README | [README.md](QubesOS__qubes-issues__11402/README.md) |
 | QubesOS/qubes-issues#11405 | qubes-issues#11405: the test packer for the steps | see README | [README.md](QubesOS__qubes-issues__11405/README.md) |
+| QubesOS/qubes-app-linux-split-gpg2#43 | split-gpg2: key usage checks for PKSIGN and PKDECRYPT | see README | [README.md](QubesOS__qubes-app-linux-split-gpg2__43-revision/README.md) |

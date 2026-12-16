@@ -1,0 +1,63 @@
+From d7b8296d4c4f4c15f69a934abe446fdf36cb127e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 01:19:13 +0000
+Subject: [PATCH 3/3] tests: check key usage for PKSIGN and PKDECRYPT
+
+Send the requests over raw Assuan. Decrypting with the signing key
+must get "Wrong key usage" before any prompt, also when SIGKEY selects
+that key after SETKEY selected the encryption subkey. Signing with the
+encryption subkey must get the same error. The connection must stay
+open after each refusal, and after RESET PKSIGN must reach gpg-agent
+again.
+---
+ splitgpg2/test_server.py | 34 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 34 insertions(+)
+
+diff --git a/splitgpg2/test_server.py b/splitgpg2/test_server.py
+index 01004ad..8018c93 100644
+--- a/splitgpg2/test_server.py
++++ b/splitgpg2/test_server.py
+@@ -600,6 +600,40 @@ Name-Email: {}
+             await writer.wait_closed()
+         self.loop.run_until_complete(go())
+ 
++    def test_015_key_usage(self) -> None:
++        # the primary key may certify and sign, the subkey may only encrypt
++        fpr, _ = self.generate_key('RSA', 'RSA', 2048, 2048, client=False)
++        sign_grip, encrypt_grip = [
++            line.split(b':')[9] for line in subprocess.check_output(
++                [b'gpg', b'--with-colons', b'--with-keygrip', b'-K', fpr]).split(b'\n')
++            if line.startswith(b'grp:')]
++        wrong_usage = b'ERR 67108989 Wrong key usage\n'
++
++        async def go() -> None:
++            reader, writer = await asyncio.open_unix_connection(self.socket_path)
++            try:
++                self.assertEqual((await reader.readline()).rstrip(b'\n').split(b' ')[0], b'OK')
++                # gpg tries the next key after a refusal, so it must not
++                # close the connection
++                for command, response in (
++                        (b'SETKEY ' + sign_grip, b'OK\n'),
++                        (b'PKDECRYPT', wrong_usage),
++                        (b'SETKEY ' + encrypt_grip, b'OK\n'),
++                        (b'SIGKEY ' + sign_grip, b'OK\n'),
++                        (b'PKDECRYPT', wrong_usage),
++                        (b'SIGKEY ' + encrypt_grip, b'OK\n'),
++                        (b'SETHASH 8 ' + b'0' * 64, b'OK\n'),
++                        (b'PKSIGN', wrong_usage),
++                        (b'RESET', b'OK\n'),
++                        (b'PKSIGN', b'ERR 67108881 No secret key <GPG Agent>\n')):
++                    writer.write(command + b'\n')
++                    self.assertEqual(await reader.readline(), response)
++            finally:
++                writer.close()
++                await writer.wait_closed()
++        self.loop.run_until_complete(go())
++        self.request_timer_mock.assert_called_once_with('PKSIGN')
++
+     def test_016_key_usage_restricted_encryption(self) -> None:
+         fpr, _ = self.generate_key('RSA', 'RSA', 2048, 2048, client=False)
+         if subprocess.run([b'gpg', b'--batch', b'--passphrase', b'', b'--quick-add-key',
+-- 
+2.43.0
+
