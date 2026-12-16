@@ -1,0 +1,172 @@
+diff --cc qubes/qmemman/systemstate.py
+index 769f55e8,19242d0d..00000000
+--- a/qubes/qmemman/systemstate.py
++++ b/qubes/qmemman/systemstate.py
+@@@ -85,60 -100,18 +101,70 @@@ class SystemState
+  
+      def del_domain(self, domid) -> None:
+          self.log.debug("del_domain(domid={!r})".format(domid))
+ +        dom = self.dom_dict[domid]
+ +        if dom.reserved:
+ +            self.log.info(
+ +                "skipping domain {!r} deletion as it will reboot".format(domid)
+ +            )
+ +            return
+          self.dom_dict.pop(domid)
++         self.last_balance_used.pop(domid, None)
++         self.last_balance_max.pop(domid, None)
++ 
++     def has_unknown_domains(self) -> bool:
++         """Does Xen run a domain that was not added with add_domain()?"""
++         return any(
++             str(domain["domid"]) not in self.dom_dict
++             for domain in self.xc.domain_getinfo()
++             if not domain["dying"]
++         )
+  
+ +    def save_mem(self, domid) -> bool:
+ +        self.log.debug("save_mem(domid={!r})".format(domid))
+ +        info = self.xc.domain_getinfo(int(domid), 1)
+ +        if not info or info[0]["domid"] != domid:
+ +            self.log.warning("domain was removed before saving memory")
+ +            return False
+ +        mem_size = info["maxmem_kb"] * 1024
+ +        self.log.info("domain {!r} holds {:,})".format(domid, mem_size))
+ +        dom = self.dom_dict[domid]
+ +        dom.reserved = time.monotonic()
+ +        dom.paused = True
+ +        dom.no_progress = True
+ +        dom.mem_current = 0
+ +        dom.mem_actual = mem_size
+ +        dom.mem_max = mem_size
+ +        dom.mem_used = mem_size
+ +        dom.last_target = mem_size
+ +        return True
+ +
+ +    def claim_mem(self, old_domid, mem_size) -> bool:
+ +        self.log.debug(
+ +            "claim_mem(old_domid={!r}, mem_size={:,})".format(
+ +                old_domid, mem_size
+ +            )
+ +        )
+ +        # Not in dictionary means the domain never existed or doesn't exist
+ +        # anymore, due to it being previously reserved, and stayed
+ +        # unclaimed for too long, until it was released.
+ +        if old_domid in self.dom_dict:
+ +            self.dom_dict[old_domid].reserved = 0.0
+ +            self.del_domain(old_domid)
+ +        # Borrowing memory can happen in case domain stopped with very few
+ +        # memory, due to already existent memory pressure.
+ +        return self.do_balloon(mem_size=mem_size)
+ +
+ +    def release_unclaimed_mem(self) -> None:
+ +        self.log.debug("release_unclaimed_mem()")
+ +        now = time.monotonic()
+ +        for dom in list(self.dom_dict.values()):
+ +            if not dom.reserved:
+ +                continue
+ +            if now - dom.reserved >= UNCLAIMED_EXPIRATION_S:
+ +                self.log.debug("releasing reserved domain %d", dom.domid)
+ +                dom.reserved = 0.0
+ +                self.del_domain(dom.domid)
+ +
+      def get_free_xen_mem(self) -> int:
+          xen_free = int(
+              self.xc.physinfo()["free_memory"] * 1024 * MEM_OVERHEAD_FACTOR
+@@@ -461,17 -422,9 +487,23 @@@
+          )
+          self.do_balance()
+  
+++<<<<<<< HEAD
+ +    # Is the computed balance request big enough so that we do not trash with
+ +    # small adjustments.
+ +    def is_balance_req_significant(self, memset_reqs, xenfree) -> bool:
+ +        self.log.debug(
+ +            "is_balance_req_significant(memset_reqs={}, xenfree={:,})".format(
+ +                memset_reqs, xenfree
+ +            )
+ +        )
+ +
+ +        total_mem_transfer = 0
+ +
+++=======
++     # Does the computed balance request give memory to a domain below its
++     # preferred memory, or is Xen free memory too low?
++     def is_balance_req_urgent(self, memset_reqs, xenfree) -> bool:
+++>>>>>>> refs/remotes/pr/1006
+          # If xenfree to low, return immediately.
+          if XEN_FREE_MEM_LEFT - xenfree > MIN_MEM_CHANGE_WHEN_UNDER_PREF:
+              self.log.debug("xenfree is too low, returning")
+@@@ -499,8 -476,71 +555,72 @@@
+          self.log.debug("is_balance_req_significant return {}".format(ret))
+          return ret
+  
++     def postpone_balance(self, xenfree) -> bool:
++         """Rate limit balances that only redistribute surplus memory.
++ 
++         Every meminfo update changes the proportional share of every domain,
++         so without a limit memory is moved back and forth between all domains
++         several times per second. Such a balance is postponed until
++         :py:data:`MIN_SURPLUS_BALANCE_INTERVAL_S` after the previous balance
++         (later updates do not move that time) and recomputed then from the
++         current state, see :py:attr:`deferred_balance_time`. The caller must
++         not postpone requests that give memory to a domain below its preferred
++         memory or that are needed because Xen free memory is too low; requests
++         made when there is not enough memory for every domain's preferred
++         memory, after a domain's used memory grew by more than
++         :py:data:`MAX_GROWTH_WITHOUT_BALANCE`, or after a domain reported its
++         used memory for the first time, are not postponed either. A request
++         that uses a maximum raised by dom0 is not postponed by the caller,
++         see :py:meth:`is_balance_req_for_raised_max`.
++         """
++         if self.last_balance_time is None:
++             return False
++         now = time.monotonic()
++         due = self.last_balance_time + MIN_SURPLUS_BALANCE_INTERVAL_S
++         if now >= due:
++             return False
++         for domid, dom in self.dom_dict.items():
++             if dom.mem_used is None or dom.mem_max is None:
++                 continue
++             used = self.last_balance_used.get(domid)
++             # A new domain should get its share at once.
++             if used is None:
++                 return False
++             # A growing domain's target is not raised until it is below its
++             # preferred memory, by then a fast growing domain could run out
++             # of it. Count the growth only up to maxmem (the reported value
++             # is not trusted) and only while the domain can get more memory.
++             if dom.last_target < dom.mem_max and (
++                 min(dom.mem_used, dom.mem_max) - min(used, dom.mem_max)
++                 > MAX_GROWTH_WITHOUT_BALANCE
++             ):
++                 return False
++         mem_dict = qubes.qmemman.algo.mem_info(
++             xenfree - XEN_FREE_MEM_LEFT, self.dom_dict
++         )
++         if mem_dict["total_available_mem"] <= 0:
++             return False
++         if self.deferred_balance_time is None:
++             self.deferred_balance_time = due
++         self.log.debug("balance postponed by {:.1f}s".format(due - now))
++         return True
++ 
++     def is_balance_req_for_raised_max(self, memset_reqs) -> bool:
++         """Does the request give a domain more than its maximum memory at
++         the last balance?
++ 
++         With enough memory no target is above the domain's maximum. So
++         dom0 raised that maximum since (``memory/hotplug-max`` or
++         ``memory/static-max``), and the old one held the domain back. Its
++         new share is not surplus moved around, so it is not postponed.
++         """
++         return any(
++             memset > self.last_balance_max.get(domid, memset)
++             for domid, memset in memset_reqs
++         )
++ 
+      def print_stats(self, xenfree, memset_reqs) -> None:
+ +        memset = dict(memset_reqs)
+          for domid, dom in self.dom_dict.items():
+              if dom.mem_used is not None:
+                  self.log.info(
