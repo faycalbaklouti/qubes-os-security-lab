@@ -81,3 +81,19 @@ Every step was done by AI models, and nothing was checked by hand. Which model f
 Models used: verification by Claude Opus 5.5, patch by Claude Opus 5.5 (the first commit it replaces partly by Gemini 4 Carbon), build and tests by Claude Opus 5.5, review by GPT 6.3 Astra, text of this page by Claude Opus 5.5, PR text by Claude Opus 5.5 and shortened by GPT 6.3 Astra.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-core-agent-windows#19 -->
+## Models used for each step of QubesOS/qubes-core-agent-windows#19
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | not recorded (AI audit; RESUBMIT-ATTRIB: finding by unknown) |
+| verification | Claude Opus 5.5 (RESUBMIT-ATTRIB) |
+| patch | Claude Opus 5.5 (this lane, 16 Dec; ReadClientString() from the Claude Opus 5.5 audit lane of 4 Dec); the posted commit it replaces was partly written by Gemini 4 Carbon |
+| build and live tests | Claude Opus 5.5 (this lane, EWDK build and five arms on Qubes OS 4.3.2) |
+| review | GPT 6.3 Astra (round 1 plan, round 2 patch, round 3 shape: ship) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, claude-opus-5-5); cut-only round and reader test: GPT 6.3 Astra (round 1 clean) |
+| decision facts push proof readme | Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-core-agent-windows#19 -->
