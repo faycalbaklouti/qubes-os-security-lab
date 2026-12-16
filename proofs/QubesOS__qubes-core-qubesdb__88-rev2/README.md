@@ -71,3 +71,16 @@ warning count is 37 before and after. Windows was not built here. Upstream CI bu
 The model for each step is listed in [MODELS.md](MODELS.md).
 
 Written with AI assistance: the code, tests, runs and this page were produced by AI, and the results above are copied verbatim from the run logs.
+
+<!-- models: QubesOS/qubes-core-qubesdb#88 -->
+## Models used for each step of QubesOS/qubes-core-qubesdb#88
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| code | anthropic/claude-opus-5-5 (lane RESUBMIT-V3-core-qubesdb; transcript /srv/lanes/RESUBMIT-V3-core-qubesdb/out.jsonl, 278 of 278 assistant messages claude-opus-5-5; no code reused from the old head or other lanes) |
+| text | anthropic/claude-opus-5-5 (prose_writer.py, reported model=claude-opus-5-5), cut by openai/gpt-6.3-astra (prose round); disclosure line added by the lane |
+| review | openai/gpt-6.3-astra: plan round 1 (blocking, answered), openai/gpt-6.3-astra: patch round 2 (blocking, fixed), openai/gpt-6.3-astra: shape round 3 on tree f8f46463, ship, openai/gpt-6.3-astra: prose round 1, clean |
+| finding | original PR lane: model not on record |
+<!-- /models: QubesOS/qubes-core-qubesdb#88 -->
