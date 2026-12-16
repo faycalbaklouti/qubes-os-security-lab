@@ -383,3 +383,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | Kicksecure/systemcheck#7 | systemcheck: leftover sudoers rules let `user` read the full boot journal | see README | [README.md](Kicksecure__systemcheck__issue-7-v3/README.md) |
 | Kicksecure/tor-control-panel#6 | tcp-write-torrc saves Tor configurations that fail validation and returns success | see README | [README.md](Kicksecure__tor-control-panel__issue-6-v3/README.md) |
 | QubesOS/qubes-issues#11377 | qubes-issues#11377: the steps of the issue, run as written | see README | [README.md](QubesOS__qubes-issues__11377-steps/README.md) |
+| QubesOS/qubes-issues#11389 | QubesOS__qubes-issues__11389-steps | see README | [README.md](QubesOS__qubes-issues__11389-steps/README.md) |
