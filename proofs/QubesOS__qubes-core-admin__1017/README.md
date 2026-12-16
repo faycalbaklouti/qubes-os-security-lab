@@ -40,3 +40,17 @@ The real caller of `+deferred` (`main`'s client code paths that ask for deferred
 the test calls the Admin API method directly from a qube, which is the path the PR changes.
 
 Files: `raw/run-1017.log` (complete log), `traces.md` (the same, split per run, ready for the PR body).
+
+<!-- models: QubesOS/qubes-issues#11374 -->
+## Models used for each step of QubesOS/qubes-issues#11374
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution.json: no session record of the finder) |
+| verification | Claude Opus 5.5 (unit tests and the bare-metal run with main packages, 12 Dec) |
+| review | unknown (earlier, no pre-posting review recorded); this rework: plan and prose council by GPT 6.3 Astra (rounds 1 and 2) |
+| text | Claude Opus 5.5 (prose_writer.py clean-context writer, then lane edits by Claude Opus 5.5), cuts by GPT 6.3 Astra; earlier versions Claude Opus 5.5 and Gemini 4 Neon |
+| kind judgement | sweep GPT 6.3 Astra and Gemini 4 Neon; cross-family check Claude Opus 5.5 (SEC-KIND-XFAM: stays bug) |
+<!-- /models: QubesOS/qubes-issues#11374 -->
