@@ -1,0 +1,105 @@
+From c7bb75c19e8a0dc6d79d5cfa3dfd5fb597ff2f4a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 19:47:40 +0000
+Subject: [PATCH 2/2] rootfs: bridge a vif that appears after boot
+
+The companion libxl change replaces both vifs when a running HVM
+changes net qube. The stubdomain only bridges eth0 at boot. Use the
+same setup when mdev reports the replacement vif, so the emulated NIC
+follows the guest to the new net qube.
+
+Drop the new vif if the guest unplugged the emulated NIC or started
+without one, as qemu-ifdown does on unplug. Otherwise the net qube may
+prefer the route through the stubdomain over the guest's own vif.
+
+QubesOS/qubes-issues#6829
+---
+ Makefile.stubdom   |  1 +
+ rootfs/gen         |  2 ++
+ rootfs/init        |  5 +----
+ rootfs/qemu-ifdown |  1 +
+ rootfs/vif-ifup    | 19 +++++++++++++++++++
+ 5 files changed, 24 insertions(+), 4 deletions(-)
+ create mode 100755 rootfs/vif-ifup
+
+diff --git a/Makefile.stubdom b/Makefile.stubdom
+index 33bcf13..f332a75 100644
+--- a/Makefile.stubdom
++++ b/Makefile.stubdom
+@@ -15,6 +15,7 @@ STUBDOM_DISK_FILE= \
+   rootfs/init \
+   rootfs/qemu-ifup \
+   rootfs/qemu-ifdown \
++  rootfs/vif-ifup \
+   helpers/add-fd \
+   helpers/vchan-socket-proxy
+ 
+diff --git a/rootfs/gen b/rootfs/gen
+index 1bafdbe..3f43d81 100755
+--- a/rootfs/gen
++++ b/rootfs/gen
+@@ -106,6 +106,8 @@ done
+ 
+ inst "rootfs/qemu-ifup" "/etc/qemu-ifup"
+ inst "rootfs/qemu-ifdown" "/etc/qemu-ifdown"
++inst "rootfs/vif-ifup" "/etc/vif-ifup"
++echo "eth[0-9]* 0:0 660 @/etc/vif-ifup \$MDEV" >> "$rootfs_dir"/etc/mdev.conf
+ inst "rootfs/init" "/init"
+ 
+ mkdir -p "$rootfs_dir"/etc/qubes-rpc
+diff --git a/rootfs/init b/rootfs/init
+index 87e6911..0698f8b 100755
+--- a/rootfs/init
++++ b/rootfs/init
+@@ -72,11 +72,8 @@ get_net_arg() {
+ }
+ 
+ if test -e /sys/class/net/eth0; then
+-    ip link set eth0 address fe:ff:ff:ff:ff:fe
+-    ip addr flush eth0
+-    ip link set eth0 up
+     brctl addbr br0
+-    brctl addif br0 eth0
++    /etc/vif-ifup eth0
+     ip link set br0 up
+     net_dns_0=$(get_net_arg "dns_0")
+     net_dns_1=$(get_net_arg "dns_1")
+diff --git a/rootfs/qemu-ifdown b/rootfs/qemu-ifdown
+index 4b0961e..aaaa81c 100755
+--- a/rootfs/qemu-ifdown
++++ b/rootfs/qemu-ifdown
+@@ -2,5 +2,6 @@
+ 
+ echo "$0 $*"
+ 
++touch /tmp/nic0-deleted
+ echo vif-0 > /sys/bus/xen/drivers/vif/unbind
+ xenstore-rm device/vif/0
+diff --git a/rootfs/vif-ifup b/rootfs/vif-ifup
+new file mode 100755
+index 0000000..cd4a3bf
+--- /dev/null
++++ b/rootfs/vif-ifup
+@@ -0,0 +1,19 @@
++#!/bin/sh
++
++set -e
++
++# Only the vif of the emulated NIC (nic0) belongs in br0.
++nodename=$(cat "/sys/class/net/$1/device/nodename")
++test "$nodename" = device/vif/0 || exit 0
++
++# Without an emulated NIC to serve (the guest unplugged it, or the qube
++# started without a net qube), the net qube may route the guest's IP to
++# this vif instead of the guest's own: drop it, as on unplug.
++if test -e /tmp/nic0-deleted || ! test -e /sys/class/net/br0; then
++    exec /etc/qemu-ifdown
++fi
++
++ip link set "$1" address fe:ff:ff:ff:ff:fe
++ip addr flush "$1"
++ip link set "$1" up
++brctl addif br0 "$1"
+-- 
+2.43.0
+

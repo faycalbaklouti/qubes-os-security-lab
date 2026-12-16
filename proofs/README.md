@@ -503,3 +503,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | win-pv-devel@lists.xenproject.org | xenvbd: a block backend can read Windows guest memory by raising `sector-size` on a connected disk | see README | [README.md](xenproject__xenvbd__live-sector-size-memory-leak/README.md) |
 | QubesOS/qubes-ansible | qubes-ansible: the proxy strategy runs plays in an existing `disp-mgmt-<target>` qube | see README | [README.md](QubesOS__qubes-ansible__unique-mgmt-dispvm/README.md) |
 | QubesOS/qubes-core-admin#855 | Device listing speed in qubesd: benchmarks and a prototype for QubesOS/qubes-core-admin#855 | see README | [README.md](QubesOS__qubes-core-admin__855-benchmarks/README.md) |
+| QubesOS/qubes-vmm-xen-stubdom-linux | The proper fix behind QubesOS/qubes-core-admin#1029: libxl and the Linux stubdomain move the emulated NIC's vif with the guest's | see README | [README.md](QubesOS__qubes-vmm-xen__stubdom-nic-hotplug/README.md) |
