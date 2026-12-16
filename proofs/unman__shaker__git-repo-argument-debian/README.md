@@ -109,3 +109,17 @@ The scripts remove the test qubes, `/srv/salt/git` and the temporary policy file
 Models used: finding and patch (commit `45a0870`, 12 Dec) by models that weren't recorded. Claude Opus 5.5 wrote the same check again from `main` on 15 Dec and kept the posted commit. Tests of 12 Dec and on this page by Claude Opus 5.5. Review on 12 Dec by Claude Fable 5.2 and Gemini 4 Carbon. Review of the plan on 15 Dec by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5. Review of the final tree on 15 Dec by GPT 6.3 Astra, Gemini 4 Neon, Claude Fable 5.1 and Claude Opus 5.5. Review of the same tree on 16 Dec by GPT 6.3 Astra. Text of the PR description by Claude Opus 5.5, with three rounds of cut and reader review by GPT 6.3 Astra. Text of this page by Claude Opus 5.5.
 
 Written with AI assistance.
+
+<!-- models: unman/shaker#36 -->
+## Models used for each step of unman/shaker#36
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | not recorded (RESUBMIT-ATTRIB/attribution.json, entry unman/shaker#36) |
+| code | commit 45a0870 by an unrecorded model (12 Dec); written again from main with the same line by Claude Opus 5.5 on 15 Dec and kept unchanged by Claude Opus 5.5 on 16 Dec |
+| verification | tests of 12 Dec (earlier proof page) and of 15 Dec (this proof page) by Claude Opus 5.5; reviews by Claude Fable 5.2 and Gemini 4 Carbon (12 Dec, advisory 56) |
+| text | PR body by Claude Opus 5.5 through prose_writer.py (MODEL.txt and writer session: claude-opus-5-5), cut and reader review by GPT 6.3 Astra in three rounds; fact sheet, disclosure sentence, proof README, the per-run fold split and the changes recorded in each round's RESPONSES.md by Claude Opus 5.5 |
+| review | shape round 16 Dec on tree bf2de574: GPT 6.3 Astra (ship, 0 blocking), prose rounds 1 to 3: GPT 6.3 Astra (cut and reader, all clean), 15 Dec plan and shape rounds: GPT 6.3 Astra, Gemini 4 Neon, Claude Fable 5.1, Claude Opus 5.5, 12 Dec: Claude Fable 5.2 and Gemini 4 Carbon (advisory 56) |
+<!-- /models: unman/shaker#36 -->
