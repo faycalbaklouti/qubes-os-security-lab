@@ -100,3 +100,19 @@ AI models did every step, and nothing was checked by hand.
 Models used: finding by Claude Fable 5.2, first verification and the first version of the patch by Gemini 4 Carbon on 12 December, the patch as it is now (written again from the stock scripts), its description and the commit message by Claude Fable 5.2, review of the plan and the patch by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5 and in one round also by Gemini 4 Carbon, the 15 boots and the build job by Claude Fable 5.2, review of the final tree on 16 December by GPT 6.3 Astra, text of the PR description by Claude Opus 5.5 with a cut-only review by GPT 6.3 Astra, text of this page by Claude Fable 5.2 and Claude Opus 5.5, and one read-only turn each by Gemini 4 Neon and GPT 6.3 Astra on 14 December, which changed nothing.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-anaconda#43 -->
+## Models used for each step of QubesOS/qubes-anaconda#43
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Fable 5.2 (12 Dec) |
+| first verification and first patch | Gemini 4 Carbon (12 Dec); its hunks were written again, see code |
+| code | Claude Fable 5.2 (14 Dec, lane RESUBMIT-CODE-anaconda): the two deletions written again from the stock scripts (byte-identical to the first version), the patch description and both commit messages, reused unchanged |
+| tests | Claude Fable 5.2 (14 Dec: 15 boots of the R4.3.2 ISO's Xen, kernel and initrd in KVM, CI's build job, static checks) |
+| text | Claude Opus 5.5 (prose_writer.py, clean context, 16 Dec); disclosure sentence, fact sheet, decision, push notes and proof README update by Claude Opus 5.5 (this lane, 16 Dec, transcripts all claude-opus-5-5) |
+| review | GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5: plan, patch and shape rounds 1 to 6, and Gemini 4 Carbon in round 5 (14 Dec), GPT 6.3 Astra, a family that wrote neither version of the hunks: shape round on the final tree (16 Dec), GPT 6.3 Astra: cut-only prose rounds 1 and 2 with reader test (16 Dec) |
+| fallback turns | Gemini 4 Neon and GPT 6.3 Astra each ran one read-only turn on 14 Dec in lane RESUBMIT-CODE-anaconda; neither wrote anything |
+<!-- /models: QubesOS/qubes-anaconda#43 -->
