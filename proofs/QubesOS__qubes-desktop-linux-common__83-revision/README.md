@@ -96,7 +96,9 @@ From the lanes' transcripts and records, refusal fallbacks included.
 |---|---|
 | code | anthropic/claude-opus-5-5, lane RESUBMIT-V3-desktop-linux-common, session of 16 Dec from 04:49 UTC (transcript /srv/lanes/RESUBMIT-V3-desktop-linux-common/out.jsonl on aws2): both commits written again in this session, nothing reused from RESUBMIT-CODE-desktop-linux-common-w2 |
 | text | claude-opus-5-5 via prose_writer.py (body-v4-draft.md), cut by openai/gpt-6.3-astra (round 3), whitespace and one fact restored by anthropic/claude-opus-5-5; disclosure sentence added by this lane |
-| review | openai/gpt-6.3-astra: patch round 1, shape round 2 (ship, tree 7a92541d), prose round 3 (COUNCIL/RESUBMIT-V3-desktop-linux-common-PR-83-v4), plan rounds of 15 Dec: openai/gpt-6.3-astra, gemini-4-neon, gemini-4-carbon (COUNCIL/RESUBMIT-CODE-dlc-w2-83); round-2 points answered by anthropic/claude-opus-5-5 in this lane (round-2/RESPONSES.md) |
+| review | openai/gpt-6.3-astra: patch round 1, shape round 2 (ship, tree 7a92541d), prose round 3 (COUNCIL/RESUBMIT-V3-desktop-linux-common-PR-83-v4), plan rounds of 15 Dec: openai/gpt-6.3-astra, gemini-4-neon, gemini-4-carbon (COUNCIL/RESUBMIT-CODE-dlc-w2-83); round-2 points answered by anthropic/claude-opus-5-5 in this lane (round-2/RESPONSES.md), openai/gpt-6.3-astra: title plan round 1 (clean, 2 non-blocking points answered in RESPONSES.md) and title cut round 2 (clean), COUNCIL/RESUBMIT-V3-desktop-linux-common-PR-83-title |
 | e2e | anthropic/claude-opus-5-5, this lane: RPM build, CI runs and the bare-metal run of 16 Dec on tree 7a92541d |
 | proof page | anthropic/claude-opus-5-5, this lane |
+| priority | claude-opus-5-5, lane PRIORITY-qubes-desktop-linux-common-83 (VERDICT.md: [perf:low]) |
+| title | anthropic/claude-opus-5-5, lane RESUBMIT-V3-desktop-linux-common, session of 16 Dec from 10:21 UTC (plan, title.txt); cut by openai/gpt-6.3-astra (COUNCIL/RESUBMIT-V3-desktop-linux-common-PR-83-title round 2), cut taken as is |
 <!-- /models: QubesOS/qubes-desktop-linux-common#83 -->

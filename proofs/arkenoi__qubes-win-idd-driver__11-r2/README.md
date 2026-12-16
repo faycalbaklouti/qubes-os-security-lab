@@ -130,3 +130,22 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | kind judgement | [sec:low]: GPT 6.3 Astra and Gemini 4 Neon (SEC-KIND-SWEEP-20261214; its transcript has 72 and 129 messages), confirmed by Claude Opus 5.5 (SEC-KIND-XFAM, 14 Dec); unchanged here |
 | tests | Claude Opus 5.5 (this lane: driver scripts, runs, screenshots and their blurring, proof folder) |
 <!-- /models: arkenoi/qubes-win-idd-driver#11 -->
+
+<!-- models: arkenoi/qubes-win-idd-driver#10 -->
+## Models used for each step of arkenoi/qubes-win-idd-driver#10
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB attribution.json) |
+| verification | Claude Opus 5.5 (12 Dec run, lane L7-e2e-windows; 16 Dec three-arm bare-metal Qubes OS 4.3.2 run on main 8f8725a5 and tree 378c6916, lane RESUBMIT-V3-arkenoi-qubes-win-idd-driver) |
+| fix | Claude Opus 5.5 (PR #11 live head 1bd07fbc, tree 378c6916; replaced the first patch 66b6a872 by Gemini 4 Neon) |
+| review | GPT 6.3 Astra (PR #11 plan and shape rounds), Gemini 4 Neon (PR #11 patch round) |
+| kind judgement | GPT 6.3 Astra and Gemini 4 Neon (SEC-KIND-SWEEP), Claude Opus 5.5 (SEC-KIND-XFAM, PRIORITY-qubes-win-idd-driver-10): [sec:low] |
+| earlier text | Gemini 4 Neon (original body), Claude Opus 5.5 (later edits) |
+| plan | Claude Opus 5.5 (this lane, PLAN.md and its 16 Dec addendum) |
+| plan critique | GPT 6.3 Astra (council round 2) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, model claude-opus-5-5, from FACTS.md updated to PR #11 live head; four restorations of cut facts, in the writer own words, by Claude Opus 5.5 in this lane) |
+| text critique | Gemini 4 Neon via ai-gateway (round 1), GPT 6.3 Astra (rounds 3, 4 and after-11 round 1) |
+<!-- /models: arkenoi/qubes-win-idd-driver#10 -->

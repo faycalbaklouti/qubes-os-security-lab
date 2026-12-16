@@ -45,3 +45,24 @@ Logs: `pr20-before2/run.log` and `pr20-before-stock-final/run.log` (stock), `pr2
 AI models found the bug, wrote the patch, ran the build and the tests on this page, and wrote this page. Nobody checked a step by hand. The maintainer reviewed the code on the PR.
 
 Written with AI assistance: AI models found the bug, wrote the patch and this page, and ran the build and the tests on Qubes OS 4.3.2, with no manual check.
+
+<!-- models: QubesOS/qubes-core-agent-windows#20 -->
+## Models used for each step of QubesOS/qubes-core-agent-windows#20
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | not recorded (AI audit of qubes-issues#11363; RESUBMIT-ATTRIB has no record of the finding session) |
+| patch | Gemini 4 Carbon (first version eedc8c3, 10 Dec, RESUBMIT-ATTRIB transcript match); applying omeg's one-line suggestion into head 5c563688: not recorded |
+| pre posting review | not recorded (RESUBMIT-ATTRIB) |
+| maintainer review | omeg (human), changes requested 2026-12-10T17:53:43Z, approved 2026-12-10T18:49:24Z |
+| build and live tests | Claude Opus 5.5 (lane L7-e2e-windows, 12 Dec, bare-metal Qubes OS 4.3.2; proof tracker 65c536021) |
+| proof page text | Claude Opus 5.5 (lane L7-e2e-windows, 12 Dec); two edits on 16 Dec by Claude Opus 5.5 (this lane) |
+| defect check of approved code | Claude Opus 5.5 (this lane, PLAN.md: no defect users would hit, so no FACTS-defect.md) |
+| plan and facts | Claude Opus 5.5 (this lane) |
+| plan critique | GPT 6.3 Astra (council round 1, plan) |
+| text | Claude Opus 5.5 (prose_writer.py, claude-opus-5-5, clean context); cuts and reader test GPT 6.3 Astra (council round 2, prose, clean); disclosure sentence Claude Opus 5.5 (this lane) |
+| title | Gemini 4 Carbon (posted 10 Dec, unchanged; prose round 2 made no cut) |
+| kind judgement | SEC-KIND-XFAM-QubesOS-qubes-core-agent-windows-20 (14 Dec), unchanged |
+<!-- /models: QubesOS/qubes-core-agent-windows#20 -->
