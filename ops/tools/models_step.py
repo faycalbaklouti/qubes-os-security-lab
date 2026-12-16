@@ -23,11 +23,17 @@ Q = "/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE"; R = "/srv/qubes-lab/r
 out = []
 for p in sorted(glob.glob(Q + "/items/RESUBMIT-V3-*.json")):
     i = os.path.basename(p)[:-5]
-    if any(os.path.exists(f"{Q}/{d}/{i}{s}") for d, s in (("verdicts", ".json"), ("held", ".md"), ("done", ".md"), ("prejudge", ""), ("claimed", ""))):
+    if any(os.path.exists(f"{Q}/{d}/{i}{s}") for d, s in (("held", ".md"), ("done", ".md"), ("claimed", ""))):
         continue
     try:
         it = json.load(open(p)); status = open(f"{R}/{it.get('lane')}/STATUS").readline().strip().lower()
+        verdict = json.load(open(f"{Q}/verdicts/{i}.json")) if os.path.exists(f"{Q}/verdicts/{i}.json") else None
     except (ValueError, OSError):
+        continue
+    # A judge that ran before the table existed held the item for it; list it now so the requeue step sends it back.
+    if verdict is not None and (verdict.get("decision") != "hold" or "models_step.py" in str(it.get("notes") or "")):
+        continue
+    if verdict is None and os.path.exists(f"{Q}/prejudge/{i}"):
         continue
     if status.startswith(("done", "blocked")) and isinstance(it.get("models"), dict) and str(it.get("proof", "")).startswith("http"):
         out.append(i)

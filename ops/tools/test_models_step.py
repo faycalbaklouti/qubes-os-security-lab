@@ -69,6 +69,30 @@ def test_one_push_lists_every_item_and_each_points_at_it(lab, capsys):
     assert 'MODELS-SKIP C' in capsys.readouterr().out
 
 
+def test_ready_items_include_holds_judged_before_their_table(tmp_path):
+    q, runs = tmp_path / 'JUDGE-QUEUE', tmp_path
+    for d in ('items', 'verdicts', 'held', 'done', 'prejudge', 'claimed'):
+        (q / d).mkdir(parents=True)
+    (runs / 'L').mkdir()
+    (runs / 'L' / 'STATUS').write_text('done\n')
+    proof = LINK.format(sha='1' * 40, folder='f')
+    cases = {'fresh': (None, ''), 'judging': ('claim', ''), 'held-early': ('hold', ''), 'held-listed': ('hold', 'models_step.py'),
+             'posted': ('post', ''), 'orchestrator-hold': ('held', '')}
+    for name, (state, notes) in cases.items():
+        i = f'RESUBMIT-V3-{name}'
+        (q / 'items' / f'{i}.json').write_text(json.dumps({'lane': 'L', 'models': {'text': 'x'}, 'proof': proof, 'notes': notes}))
+        if state in ('hold', 'post'):
+            (q / 'verdicts' / f'{i}.json').write_text(json.dumps({'decision': state}))
+            (q / 'prejudge' / i).mkdir()
+        elif state == 'claim':
+            (q / 'prejudge' / i).mkdir()
+        elif state == 'held':
+            (q / 'held' / f'{i}.md').write_text('')
+    script = ms.READY_ITEMS.replace('/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE', str(q)).replace('/srv/qubes-lab/runs/completion-20261212', str(runs))
+    out = subprocess.run(['python3', '-'], input=script, capture_output=True, text=True, check=True)
+    assert sorted(json.loads(out.stdout)) == ['RESUBMIT-V3-fresh', 'RESUBMIT-V3-held-early']
+
+
 def test_a_page_the_gate_refuses_holds_back_only_its_own_item(lab, capsys):
     files, gate_calls, add = lab
     add('A', 'good', 'o/r#1')
