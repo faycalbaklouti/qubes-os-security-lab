@@ -121,3 +121,33 @@ $ git grep -n _get_template_feature_options origin/release4.3 -- qubes/api/admin
 - `scripts/`: the scripts as they ran.
 
 Written with AI assistance: an AI model ran the tests and wrote this page from their logs.
+
+<!-- models: QubesOS/qubes-issues#11374 -->
+## Models used for each step of QubesOS/qubes-issues#11374
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json names no session for the finding) |
+| verification | Claude Opus 5.5 (12 Dec bare-metal run with main packages, lane TR-issues; attribution.json); Claude Fable 5.2 (14 Dec policy test with per-feature deny rules on both methods, lane RESUBMIT-CODE-core-admin-w2b) |
+| review | unknown (no pre-posting review of the first version recorded); GPT 6.3 Astra (plan round 1 and prose round 2 of RESUBMIT-V3-ISSUES-qi-9-qubes-issues-11374, 16 Dec); GPT 6.3 Astra (cut and reader, issue round 1 of RESUBMIT-V3-ISSUES-qi-9-qubes-issues-11374-sec, 16 Dec) |
+| text | Claude Opus 5.5 (prose_writer.py clean-context writer, MODEL claude-opus-5-5, the writer gate named Opus 5.5); cuts by GPT 6.3 Astra; lane restorations and the possessive fix by Claude Opus 5.5 (this lane); earlier versions Claude Opus 5.5 and Gemini 4 Neon |
+| kind judgement | sec:low: priority judge Claude Opus 5.5 (PRIORITY-qubes-core-admin-1017/VERDICT.md, 16 Dec), after GPT 6.3 Astra and Claude Opus 5.5 (lane RESUBMIT-V3-core-admin-6) from the 14 Dec live policy test; this supersedes SEC-KIND-XFAM's earlier 'stays bug' (sweep GPT 6.3 Astra and Gemini 4 Neon, check Claude Opus 5.5), written before that test |
+<!-- /models: QubesOS/qubes-issues#11374 -->
+
+<!-- models: QubesOS/qubes-core-admin#1017 -->
+## Models used for each step of QubesOS/qubes-core-admin#1017
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json names no session for the finding) |
+| verification | Claude Opus 5.5 (12 Dec live run of the original commit, lane L1-e2e-dom0; attribution.json); Claude Fable 5.2 (14 Dec live run of this tree and unit arms, lane RESUBMIT-CODE-core-admin-w2b); Claude Opus 5.5 (this lane, RESUBMIT-V3-core-admin-6, 16 Dec): unit arms and CI commands on the split commits |
+| code | Gemini 4 Carbon and Claude Opus 5.5 wrote the PR's original commit fc22566c (replaced; attribution.json); Claude Fable 5.2 wrote the fix and the test (lane RESUBMIT-CODE-core-admin-w2b, attempt 2, transcript /srv/lanes/RESUBMIT-CODE-core-admin-w2b/attempt-2/out.jsonl on aws2); Claude Opus 5.5 (this lane, RESUBMIT-V3-core-admin-6, 16 Dec): the split into two commits and the tests commit message |
+| review | unknown (no pre-posting review recorded in attribution.json), GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5 (council RCW2B-1017, rounds 1-3, 14 Dec), GPT 6.3 Astra (this lane: plan round 1, shape round 2 on tree f2dd29ee, prose rounds 1-2), GPT 6.3 Astra (this lane, hold answer, 16 Dec: plan round 3 on the hold plan and proof README, blocking; prose round 3 on the body) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context; the writer gate ran it on Opus 5.5 because Fable is constrained); cuts and reader check by GPT 6.3 Astra; the lane's edits before and after the cut and the disclosure sentence by Claude Opus 5.5 (this lane, RESUBMIT-V3-core-admin-6, 16 Dec); hold answer (16 Dec): cuts of prose round 3 by GPT 6.3 Astra, one restoration by Claude Opus 5.5 |
+| kind judgement | sec:low: GPT 6.3 Astra (plan round 1, and plan round 3 from the 14 Dec logs raw/00-setup.log, 01-base.log, 02-with-commit.log) and Claude Opus 5.5 (this lane, and the priority judge PRIORITY-qubes-core-admin-1017/VERDICT.md, 16 Dec); orchestrator decision of 16 Dec 09:07Z |
+| proof readme | Claude Opus 5.5 (this lane, RESUBMIT-V3-core-admin-6, 16 Dec), written from the 14 Dec raw logs and this lane's runs; section 'Which branches have the bug', raw/upstream-refs-16dec.txt and the round-3 wording fixes by Claude Opus 5.5 (this lane, 16 Dec) |
+<!-- /models: QubesOS/qubes-core-admin#1017 -->
