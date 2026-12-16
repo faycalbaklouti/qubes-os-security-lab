@@ -1,0 +1,134 @@
+=== UPSTREAM_LS_REMOTE (rc=0) ===
+3bf9c085c87d00513ada798bb54d894cf2250393	HEAD
+3bf9c085c87d00513ada798bb54d894cf2250393	refs/heads/for-contrib
+3bf9c085c87d00513ada798bb54d894cf2250393	refs/heads/main
+3bf9c085c87d00513ada798bb54d894cf2250393	refs/heads/master
+---
+3bf9c085c87d00513ada798bb54d894cf2250393	HEAD
+3bf9c085c87d00513ada798bb54d894cf2250393	refs/heads/master
+
+
+=== HARNESS_3ARM_AND_SHELLCHECK (rc=0) ===
+--- STOCK ---
+[FAIL] U1_sb_js_principal: getSystemPrincipal still present
+[FAIL] U2_bookmark_add_rejects_bad_schemes: persisted 9 bad lines
+[FAIL] U3_bookmark_get_filters_poisoned_store: opened=['newtab about:config', 'newtab file:///etc/passwd', 'newtab https://www.qubes-os.org/security/']
+[FAIL] U4_sanitize_utf8_controls_bidi_cr: leaked=['\r', '\x1b', '\x7f', '\x85', '\u061c', '\u200e', '\u200f', '\u202e', '\u2066', '\u2028', '\u2029'] lf_lines=1 out='bookmark\tadd\thttps://evil.example/\r\x1b[2J\x7f\x85\u061c\u200e\u200f\u202e\u2066\u2028\u2029moc.knab//:sptth\tTitle\n'
+[PASS] U4b_sanitize_utf8_rejects_invalid_utf8: rc=1
+[FAIL] U5a_login_rejects_non_http_scheme: rofi_invoked=True rc=1
+[PASS] U5_regression_valid_urls_roundtrip: 4/4 round-tripped
+TOTAL_FAILURES=5
+STOCK_RC=1
+--- APPLY ---
+patching file vm/qubes-split-browser-disp/usr/share/split-browser-disp/firefox/sb.js
+patching file vm/qubes-split-browser/usr/bin/split-browser
+patching file vm/qubes-split-browser/usr/bin/split-browser-bookmark
+patching file vm/qubes-split-browser/usr/bin/split-browser-login
+--- PATCHED ---
+[PASS] U1_sb_js_principal: createNullPrincipal used
+[PASS] U2_bookmark_add_rejects_bad_schemes: all 9 bad URLs rejected
+[PASS] U3_bookmark_get_filters_poisoned_store: only https URL sent
+[PASS] U4_sanitize_utf8_controls_bidi_cr: single LF line, clean 'bookmark\tadd\thttps://evil.example/__[2J_________moc.knab//:sptth\tTitle'
+[PASS] U4b_sanitize_utf8_rejects_invalid_utf8: rc=1
+[PASS] U5a_login_rejects_non_http_scheme: rejected before rofi (rc=1)
+[PASS] U5_regression_valid_urls_roundtrip: 4/4 round-tripped
+TOTAL_FAILURES=0
+SHELLCHECK_RC=0
+--- REVERT ---
+patching file vm/qubes-split-browser-disp/usr/share/split-browser-disp/firefox/sb.js
+patching file vm/qubes-split-browser/usr/bin/split-browser
+patching file vm/qubes-split-browser/usr/bin/split-browser-bookmark
+patching file vm/qubes-split-browser/usr/bin/split-browser-login
+[FAIL] U1_sb_js_principal: getSystemPrincipal still present
+[FAIL] U2_bookmark_add_rejects_bad_schemes: persisted 9 bad lines
+[FAIL] U3_bookmark_get_filters_poisoned_store: opened=['newtab about:config', 'newtab file:///etc/passwd', 'newtab https://www.qubes-os.org/security/']
+[FAIL] U4_sanitize_utf8_controls_bidi_cr: leaked=['\r', '\x1b', '\x7f', '\x85', '\u061c', '\u200e', '\u200f', '\u202e', '\u2066', '\u2028', '\u2029'] lf_lines=1 out='bookmark\tadd\thttps://evil.example/\r\x1b[2J\x7f\x85\u061c\u200e\u200f\u202e\u2066\u2028\u2029moc.knab//:sptth\tTitle\n'
+[PASS] U4b_sanitize_utf8_rejects_invalid_utf8: rc=1
+[FAIL] U5a_login_rejects_non_http_scheme: rofi_invoked=True rc=1
+[PASS] U5_regression_valid_urls_roundtrip: 4/4 round-tripped
+TOTAL_FAILURES=5
+REVERT_RC=1
+
+
+=== PACKAGE_DIFF_AND_SHA256 (rc=0) ===
+08b92d8ccb05d1cd4a2ab2f3cfe2573c1985eb5c0ba9f302af17b9762340ac68  stock-packages/usr/share/split-browser-disp/firefox/sb.js
+58f6e5b0770a02e7c47a13c0162ab718fc4e70823031881d6d5b8aefb4ef4624  patched-packages/usr/share/split-browser-disp/firefox/sb.js
+08b92d8ccb05d1cd4a2ab2f3cfe2573c1985eb5c0ba9f302af17b9762340ac68  upstream-3bf9c08/vm/qubes-split-browser-disp/usr/share/split-browser-disp/firefox/sb.js
+diff -ruN stock-packages/usr/bin/split-browser patched-packages/usr/bin/split-browser
+--- stock-packages/usr/bin/split-browser	2026-12-14 11:09:27.000000000 +0000
++++ patched-packages/usr/bin/split-browser	2026-12-14 13:30:03.000000000 +0000
+@@ -62,10 +62,18 @@
+     LC_ALL=C stdbuf -oL tr -c '\040-\176\t\n' _
+ }
+ 
+-sanitize_utf-8() {  # replace null byte with _; then validate as UTF-8
+-    LC_ALL=C stdbuf -oL tr '\0' _ |
++sanitize_utf-8() {  # validate UTF-8; replace controls and BiDi/line-sep chars with _
+     LC_ALL=C PYTHONIOENCODING=utf-8:strict \
+-    python3 -Suc 'import sys; sys.stdout.writelines(sys.stdin)'
++    python3 -Suc '
++import sys
++sys.stdin.reconfigure(newline="\n")
++bad = dict.fromkeys((*range(0x00, 0x09), *range(0x0B, 0x20), 0x7F,
++                     *range(0x80, 0xA0), 0x061C, 0x200E, 0x200F,
++                     *range(0x2028, 0x202F), *range(0x2066, 0x206A)), "_")
++for line in sys.stdin:
++    sys.stdout.write(line.translate(bad))
++    sys.stdout.flush()
++'
+ }
+ 
+ 
+diff -ruN stock-packages/usr/bin/split-browser-bookmark patched-packages/usr/bin/split-browser-bookmark
+--- stock-packages/usr/bin/split-browser-bookmark	2026-12-14 11:09:27.000000000 +0000
++++ patched-packages/usr/bin/split-browser-bookmark	2026-12-14 13:30:03.000000000 +0000
+@@ -39,6 +39,8 @@
+     sync --file-system -- "$SB_BOOKMARK_FILE"
+ fi
+ 
++url_re='^https?://[^[:space:][:cntrl:]/]+([/?#][^[:cntrl:]]*)?$'
++
+ case "$1" in
+     get)
+         [[ $# == 1 ]]
+@@ -57,12 +59,15 @@
+         } |
+         SB_SCREEN=bookmarks sb_dmenu -i -l 20 |
+         split-browser-bookmark-pretty2url |
+-        while IFS= read -r url; do ${url:+split-browser-cmd newtab "$url"}; done
++        while IFS= read -r url; do
++            [[ ! $url =~ $url_re ]] || split-browser-cmd newtab "$url"
++        done
+     ;;
+     add)
+         [[ $# == 3 ]]
+         url=$2
+         title=$3
++        [[ $url =~ $url_re ]]
+ 
+         date=$(date --rfc-3339=seconds)
+ 
+diff -ruN stock-packages/usr/bin/split-browser-login patched-packages/usr/bin/split-browser-login
+--- stock-packages/usr/bin/split-browser-login	2026-12-14 11:09:27.000000000 +0000
++++ patched-packages/usr/bin/split-browser-login	2026-12-14 13:30:03.000000000 +0000
+@@ -36,6 +36,7 @@
+ 
+ [[ $1 == get && $# == [23] ]]
+ url=$2
++[[ $url =~ ^https?://[^[:space:][:cntrl:]/]+([/?#][^[:cntrl:]]*)?$ ]]
+ #title=$3
+ 
+ urls_textfile=urls.txt
+diff -ruN stock-packages/usr/share/split-browser-disp/firefox/sb.js patched-packages/usr/share/split-browser-disp/firefox/sb.js
+--- stock-packages/usr/share/split-browser-disp/firefox/sb.js	2026-12-14 11:09:27.000000000 +0000
++++ patched-packages/usr/share/split-browser-disp/firefox/sb.js	2026-12-14 13:30:03.000000000 +0000
+@@ -212,7 +212,7 @@
+       const browser = WindowMediator.getMostRecentBrowserWindow().gBrowser;
+       const params  = {
+         skipAnimation: urls.length > 1,
+-        triggeringPrincipal: ScriptSecurity.getSystemPrincipal(),
++        triggeringPrincipal: ScriptSecurity.createNullPrincipal({}),
+         fromExternal: true
+       };
+ 
+

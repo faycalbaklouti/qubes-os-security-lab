@@ -1,0 +1,44 @@
+From f678421521dff5082a615dde69c03e2f2a10f157 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 11:57:58 +0000
+Subject: [PATCH 3/3] split-browser: Replace controls and bidi marks in UTF-8
+ mode
+
+UTF-8 mode replaced only NUL, so carriage returns, escape sequences, C1
+controls, line separators and bidi overrides from the disposable
+reached bookmarks.tsv, rofi and notifications. A carriage return in a
+title hides the bookmark's URL in rofi. Replace these characters with
+_, as sanitize_ascii does in the default mode.
+---
+ vm/qubes-split-browser/usr/bin/split-browser | 14 +++++++++++---
+ 1 file changed, 11 insertions(+), 3 deletions(-)
+
+diff --git a/vm/qubes-split-browser/usr/bin/split-browser b/vm/qubes-split-browser/usr/bin/split-browser
+index 92d803c..2d42066 100755
+--- a/vm/qubes-split-browser/usr/bin/split-browser
++++ b/vm/qubes-split-browser/usr/bin/split-browser
+@@ -62,10 +62,18 @@ sanitize_ascii() {  # replace any byte with _ but printable ASCII, tab, newline
+     LC_ALL=C stdbuf -oL tr -c '\040-\176\t\n' _
+ }
+ 
+-sanitize_utf-8() {  # replace null byte with _; then validate as UTF-8
+-    LC_ALL=C stdbuf -oL tr '\0' _ |
++sanitize_utf-8() {  # validate UTF-8; replace controls and BiDi/line-sep chars with _
+     LC_ALL=C PYTHONIOENCODING=utf-8:strict \
+-    python3 -Suc 'import sys; sys.stdout.writelines(sys.stdin)'
++    python3 -Suc '
++import sys
++sys.stdin.reconfigure(newline="\n")
++bad = dict.fromkeys((*range(0x00, 0x09), *range(0x0B, 0x20), 0x7F,
++                     *range(0x80, 0xA0), 0x061C, 0x200E, 0x200F,
++                     *range(0x2028, 0x202F), *range(0x2066, 0x206A)), "_")
++for line in sys.stdin:
++    sys.stdout.write(line.translate(bad))
++    sys.stdout.flush()
++'
+ }
+ 
+ 
+-- 
+2.43.0
+
