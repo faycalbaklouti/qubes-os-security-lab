@@ -1,6 +1,6 @@
-From c4df40b5c23a16c7f9f3c8c6a59ec9f84282a3ff Mon Sep 17 00:00:00 2001
+From 2e5c5bd15dad0d233e58f39d249d389dad04e1a4 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
-Date: Wed, 16 Dec 2026 01:16:34 +0000
+Date: Wed, 16 Dec 2026 06:22:51 +0000
 Subject: [PATCH 2/3] firewall: fix port-range check and portless conntrack
  drop
 
@@ -14,20 +14,19 @@ ICMP, GRE or ESP.
 
 Compare the bounds as numbers. Keep entries without a port and handle
 them the way the nft rules do: port and DNS rules never match them,
-and an "icmp" rule also covers ICMPv6. Use the original destination,
-and select entries that conntrack lists as "unknown" by protocol
-number.
+and an "icmp" rule also covers ICMPv6. Select entries that conntrack
+lists as "unknown" by protocol number.
 
 Fixes QubesOS/qubes-issues#11321
 ---
- qubesagent/firewall.py | 18 ++++++++++++------
- 1 file changed, 12 insertions(+), 6 deletions(-)
+ qubesagent/firewall.py | 20 ++++++++++++++------
+ 1 file changed, 14 insertions(+), 6 deletions(-)
 
 diff --git a/qubesagent/firewall.py b/qubesagent/firewall.py
-index e6b0ec4b..2cf783ab 100755
+index 39f9069b..0d89d51e 100755
 --- a/qubesagent/firewall.py
 +++ b/qubesagent/firewall.py
-@@ -220,14 +220,16 @@ class FirewallWorker(object):
+@@ -220,9 +220,12 @@ class FirewallWorker(object):
                  if not line:
                      break
  
@@ -35,36 +34,35 @@ index e6b0ec4b..2cf783ab 100755
 +                line_split = line.decode().split()
  
                  proto = line_split[0]
++                # conntrack -D takes the number of an 'unknown' protocol
 +                if proto == 'unknown':
 +                    proto = line_split[1]
-                 dst = None
-                 dport = None
-                 icmptype = None
+                 # fields of the original direction, up to the reply's src=
+                 orig = {}
                  for i in line_split:
--                    if i.startswith('dst='):
-+                    if i.startswith('dst=') and not dst:
-                         dst = i[len('dst='):]
-                     elif i.startswith('dport='):
-                         dport = i[len('dport='):]
-@@ -236,7 +238,7 @@ class FirewallWorker(object):
-                         icmptype = i[len('type='):]
+@@ -233,16 +236,19 @@ class FirewallWorker(object):
                          break
+                     orig[key] = value
  
--                if not dst or not dport:
-+                if not dst:
+-                if 'dst' not in orig or 'dport' not in orig:
++                if 'dst' not in orig:
                      continue
  
-                 connections.add((proto, dst, dport, icmptype))
-@@ -245,6 +247,8 @@ class FirewallWorker(object):
+-                connections.add((proto, orig['dst'], orig['dport'],
++                connections.add((proto, orig['dst'], orig.get('dport'),
+                                  orig.get('type')))
+ 
+         return connections
  
      def is_blocked(self, rules, con, dns):
          con_proto, con_dst, con_dport, con_icmptype = con
++        # rules call ICMPv6 'icmp' too, see prepare_rules()
 +        if con_proto == 'icmpv6':
 +            con_proto = 'icmp'
  
          family = 6 if self.is_ip6(con_dst) else 4
          dns_servers = list(self.dns_addresses(family))
-@@ -255,10 +259,12 @@ class FirewallWorker(object):
+@@ -253,10 +259,12 @@ class FirewallWorker(object):
                  continue
  
              if rule.get('dstports'):
@@ -79,7 +77,7 @@ index e6b0ec4b..2cf783ab 100755
                          continue
                  else:
                      if con_dport != rule['dstports']:
-@@ -280,7 +286,7 @@ class FirewallWorker(object):
+@@ -278,7 +286,7 @@ class FirewallWorker(object):
                      continue
  
              if rule.get('specialtarget') == 'dns':

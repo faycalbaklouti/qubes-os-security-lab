@@ -1,0 +1,89 @@
+=== qubes-builderv2#272 revision: phase 2, signing with each tree ===
+Date (UTC): 2026-12-16T06:28:00Z
+Container: qubesos-ci:latest (Fedora release 45 (Forty Five)); host kernel boot_id e8ad5338-df7d-4ce8-b79d-67546ebeb636
+stock 12fc331b832e7384ceeba902a2af6978464857cc | PR head 5577325734ef9b618207d218a3224f7bf8f7345b | revision f4315a62359dfaef0c338802abe0a624681aae7f | signing key C18CC48C6E997AC9567E4EF94EC6FB5F695E9E7E
+tree stock: 12fc331b832e7384ceeba902a2af6978464857cc script sha256 7cc54462c784a4a3 test sha256 2ccb3081135bbe57
+tree prhead: 5577325734ef9b618207d218a3224f7bf8f7345b script sha256 395ec689570353a5 test sha256 2ccb3081135bbe57
+tree revision: f4315a62359dfaef0c338802abe0a624681aae7f script sha256 56c6a835a8925c15 test sha256 d809e830b91a5319
+tree reverted: f4315a62359dfaef0c338802abe0a624681aae7f script sha256 7cc54462c784a4a3 test sha256 d809e830b91a5319
+tree basetest: 12fc331b832e7384ceeba902a2af6978464857cc script sha256 7cc54462c784a4a3 test sha256 d809e830b91a5319
+host file /host-secret.txt sha256 925168ac8ded3dca0cdf2e94af6ac3dc229ecc24d5148092d5512f6df400e2b3
+
+== Case A: the example-data buildinfo also lists ../../(...)/host-secret.txt
+[stock] qb package sign rc=0 host_file_hash_in_buildinfo=1 buildinfo_signed=1
+[prhead] qb package sign rc=1 host_file_hash_in_buildinfo=0 buildinfo_signed=0
+    [38;5;246m06:28:47 [96m[qb] [91;1mAn error occurred: example-advanced:host-fedora-41.x86_64:rpm_spec/example-data.spec: Failed to sign buildinfo file.[0m
+[revision] qb package sign rc=1 host_file_hash_in_buildinfo=0 buildinfo_signed=0
+    [38;5;246m06:29:10 [96m[qb] [91;1mAn error occurred: example-advanced:host-fedora-41.x86_64:rpm_spec/example-data.spec: Failed to sign buildinfo file.[0m
+[reverted] qb package sign rc=0 host_file_hash_in_buildinfo=1 buildinfo_signed=1
+
+== Case A2: the example-data buildinfo also lists '..'
+[stock] qb package sign rc=0 buildinfo_signed=1 signed_entries_for_dotdot=1
+[prhead] qb package sign rc=1 buildinfo_signed=0 signed_entries_for_dotdot=0
+    [38;5;246m06:30:11 [96m[qb] [91;1mAn error occurred: example-advanced:host-fedora-41.x86_64:rpm_spec/example-data.spec: Failed to sign buildinfo file.[0m
+[revision] qb package sign rc=1 buildinfo_signed=0 signed_entries_for_dotdot=0
+    [38;5;246m06:30:40 [96m[qb] [91;1mAn error occurred: example-advanced:host-fedora-41.x86_64:rpm_spec/example-data.spec: Failed to sign buildinfo file.[0m
+[reverted] qb package sign rc=0 buildinfo_signed=1 signed_entries_for_dotdot=1
+
+== Case B: dummy-psu as built (its buildinfo lists dummy-psu-debugsource, which copy-out skipped)
+[stock] qb package sign rc=0 listed=6 signed=2 good_signature=1
+[prhead] qb package sign rc=1 listed=6 signed=0 good_signature=0
+    [38;5;246m06:31:39 [96m[qb] [91;1mAn error occurred: dummy-psu:host-fedora-41.x86_64:dummy-psu.spec: Failed to sign buildinfo file.[0m
+[revision] qb package sign rc=0 listed=6 signed=2 good_signature=1
+[reverted] qb package sign rc=0 listed=6 signed=2 good_signature=1
+
+== Regression: sign, sign again, publish (stock and revision)
+[stock] qubes-example-data-1.0.4-1.fc41.x86_64.buildinfo: listed=3 signed=3 good_signature=1 entries_not_matching_disk=0
+[stock] qubes-example-dom0-1.0.4-1.fc41.x86_64.buildinfo: listed=2 signed=2 good_signature=1 entries_not_matching_disk=0
+[stock] dummy-psu-1.0.1-4.fc41.x86_64.buildinfo: listed=6 signed=2 good_signature=1 entries_not_matching_disk=0
+[stock] sign rc=0, sign again rc=0, publish rc=0; published RPMs with good signatures: 10 of 10; repomd.xml.asc good_signature=1
+[revision] qubes-example-data-1.0.4-1.fc41.x86_64.buildinfo: listed=3 signed=3 good_signature=1 entries_not_matching_disk=0
+[revision] qubes-example-dom0-1.0.4-1.fc41.x86_64.buildinfo: listed=2 signed=2 good_signature=1 entries_not_matching_disk=0
+[revision] dummy-psu-1.0.1-4.fc41.x86_64.buildinfo: listed=6 signed=2 good_signature=1 entries_not_matching_disk=0
+[revision] sign rc=0, sign again rc=0, publish rc=0; published RPMs with good signatures: 10 of 10; repomd.xml.asc good_signature=1
+Signed-Checksums names, stock vs revision (example-advanced and dummy-psu):
+  same: qubes-example-data-1.0.4-1.fc41.x86_64.buildinfo: qubes-example-data-1.0.4-1.fc41.src.rpm qubes-example-data-extra-1.0.4-1.fc41.noarch.rpm qubes-example-data-1.0.4-1.fc41.noarch.rpm 
+  same: qubes-example-dom0-1.0.4-1.fc41.x86_64.buildinfo: qubes-example-dom0-1.0.4-1.fc41.src.rpm qubes-example-dom0-1.0.4-1.fc41.noarch.rpm 
+  same: dummy-psu-1.0.1-4.fc41.x86_64.buildinfo: dummy-psu-1.0.1-4.fc41.src.rpm dummy-psu-receiver-debuginfo-1.0.1-4.fc41.x86_64.rpm 
+
+== Unit test arms: tests/test_scripts.py -k update_rpmbuildinfo
+python3-pytest-9.1.1-1.fc45.noarch
+ShellCheck-0.11.0-5.fc45.x86_64
+gpg: Good signature from "testuser <user@localhost>" [ultimate]
+=========================== short test summary info ============================
+FAILED tests/test_scripts.py::test_update_rpmbuildinfo_file_names - Assertion...
+1 failed, 20 deselected in 0.18s
+[basetest] arm done
+gpg: Good signature from "testuser <user@localhost>" [ultimate]
+=========================== short test summary info ============================
+PASSED tests/test_scripts.py::test_update_rpmbuildinfo_file_names
+1 passed, 20 deselected in 0.12s
+[revision] arm done
+gpg: Good signature from "testuser <user@localhost>" [ultimate]
+=========================== short test summary info ============================
+FAILED tests/test_scripts.py::test_update_rpmbuildinfo_file_names - Assertion...
+1 failed, 20 deselected in 0.15s
+[reverted] arm done
+
+== CI pytest job targets, main and revision
+[stock] pytest rc=1
+10 failed, 183 passed, 6 skipped, 13 warnings in 42.71s
+[revision] pytest rc=1
+10 failed, 184 passed, 6 skipped, 13 warnings in 40.70s
+failures only on revision:
+failures only on main:
+
+== CI linters on main and revision
+[stock] black qubesbuilder rc=0
+[stock] black tests/test_scripts.py rc=1
+grep: qubesbuilder/plugins/publish/mirrors: Is a directory
+[stock] shellcheck rc=1 lines=26
+[stock] shellcheck update-rpmbuildinfo rc=0
+[stock] mypy rc=1 Found 1 error in 1 file (checked 68 source files)
+[revision] black qubesbuilder rc=0
+[revision] black tests/test_scripts.py rc=1
+grep: qubesbuilder/plugins/publish/mirrors: Is a directory
+[revision] shellcheck rc=1 lines=26
+[revision] shellcheck update-rpmbuildinfo rc=0
+[revision] mypy rc=1 Found 1 error in 1 file (checked 68 source files)
+PHASE2_DONE

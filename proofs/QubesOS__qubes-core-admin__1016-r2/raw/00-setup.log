@@ -1,0 +1,50 @@
+== 2026-12-14T22:43:39Z setup for the clockvm test; installed qubes-core-dom0-4.3.53-1.fc41.noarch; dom0 boot_id ab8a79d7-5106-4087-a919-95f8741d249d
+clockvm before the test: [sys-net]
+dom0 limit of grant pages for vchan servers: 1024
+(the test system is a small nested one: its service qubes are paused during this test, which needs no network)
+service qubes: sys-firewall|Paused sys-net|Paused sys-usb|Paused 
+qvm-create test-clock rc=0
+qvm-create test-call1 rc=0
+(the two qubes have no net qube and a fixed 800 MB, so that memory balancing stays out of the test)
+qvm-start test-clock rc=0
+qvm-start test-call1 rc=0
+(dom0 of the test system has no user session, so the notification agent of a qube can't reach dom0 and restarts
+ in a loop; it is masked in the two qubes, and their user manager is kept running, as in a qube with a session)
+--- /usr/local/etc/qubes-rpc/qubes.GetDate in test-clock (the mode is read from /home/user/clock-mode)
+#!/bin/sh
+case "$(cat /home/user/clock-mode)" in
+  silent) exec sleep 100000 ;;
+  stall) date -u -Ins -d '+120 seconds'; exec sleep 100000 ;;
+  flood) date -u -Ins -d '+120 seconds'; exec head -c 200000 /dev/zero ;;
+  *) exec /etc/qubes-rpc/qubes.GetDate "$@" ;;
+esac
+--- /home/user/normal-in.sh in test-clock (back to normal mode after N seconds, without a new call from dom0)
+#!/bin/sh
+python3 -c "import time; time.sleep($1)"
+echo normal > /home/user/clock-mode
+--- /home/user/call.sh in test-call1 (N calls at once; a line feed in the answer is shown as $)
+#!/bin/bash
+n=$1; arg=${2:-}
+for i in $(seq "$n"); do
+  (
+    s=$(date +%s%N)
+    out=$(timeout 90 qrexec-client-vm @default "qubes.GetDate$arg" 2>/dev/null | head -c 64 | tr '\n' '$'; echo " rc=${PIPESTATUS[0]}")
+    echo "$(( ($(date +%s%N) - s) / 1000000 )) ms: $out"
+  ) &
+done
+wait
+--- /home/user/two-batches.sh in test-call1 (N1 calls at once, and N2 more after a pause)
+#!/bin/bash
+n1=$1; pause=$2; n2=$3
+one() {
+  s=$(date +%s%N)
+  out=$(timeout 90 qrexec-client-vm @default qubes.GetDate+nanoseconds 2>/dev/null | head -c 64 | tr '\n' '$'; echo " rc=${PIPESTATUS[0]}")
+  echo "$1 $(( ($(date +%s%N) - s) / 1000000 )) ms: $out"
+}
+for i in $(seq "$n1"); do one first & done
+sleep "$pause"
+for i in $(seq "$n2"); do one later & done
+wait
+clockvm for the test: [test-clock]; policy: qubes.GetDate * @tag:anon-vm @anyvm deny;qubes.GetDate * @anyvm @anyvm allow target=dom0;
+running: test-call1|Running test-clock|Running ; user manager in test-clock: State=active Linger=yes 
+[rc=0]

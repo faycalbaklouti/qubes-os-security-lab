@@ -1,0 +1,77 @@
+== 2026-12-14T22:55:52Z arm: 2 of 3, 4.3.53 with the commit (qubes-core-dom0-4.3.53-1.pr1016); installed qubes-core-dom0-4.3.53-1.pr1016.fc41.noarch; dom0 boot_id ab8a79d7-5106-4087-a919-95f8741d249d
+ab7230183c936412cf2b823d359f38440edb54bf6db007041fe47ccc47235f35  /etc/qubes-rpc/qubes.GetDate
+901a552256aab5c64240b7358ee459b67e9cd8cfc1ae4a67076045e1edde818c  /usr/bin/qvm-sync-clock
+clockvm=[test-clock] state=Running
+--- 1. the clockvm answers: one call without and one with +nanoseconds (must keep working)
+      508 ms: 2026-12-14T22:55:56+00:00$ rc=0
+      531 ms: 2026-12-14T22:55:57,253978173+00:00$ rc=0
+    CPU use of test-clock over 4 s: 5.1 %
+--- 2. the clockvm answers: qvm-sync-clock in dom0, after the clock of dom0 was set 90 s ahead (must keep working)
+    dom0 clock minus the clock of test-call1: 90 s
+    $ qvm-sync-clock -> rc=0 after 850 ms (124 = still running after 60 s and stopped by the test) 
+    dom0 clock minus the clock of test-call1: -1 s
+--- 3. the clockvm answers: 24 calls at once (must keep working)
+    answers with a date: 18 of 24; slowest: 90805 ms:  rc=124
+--- 4. the clockvm accepts the call and never answers: one call from a qube
+      20120 ms:  rc=1
+    qrexec-client processes in dom0 for test-clock afterwards: 0
+    service processes left in test-clock: 1
+    CPU use of test-clock over 4 s: 6.0 %
+--- 5. the same, 6 calls at once; processes in dom0 after 30 s
+    qrexec-client processes in dom0 for test-clock after 30 s: 0
+      20176 ms:  rc=1
+      20200 ms:  rc=1
+      20190 ms:  rc=1
+      20282 ms:  rc=1
+      20358 ms:  rc=1
+      20349 ms:  rc=1
+    qrexec-client processes in dom0 for test-clock after the callers gave up: 0
+    CPU use of test-clock over 4 s: 6.6 %
+--- 6. the same, qvm-sync-clock in dom0
+    $ qvm-sync-clock -> rc=1 after 20080 ms (124 = still running after 45 s and stopped by the test) ClockVM test-clock timed out, aborting! 
+    qrexec-client processes in dom0 for test-clock afterwards: 0
+--- 7. the clockvm sends a date that is 120 s ahead and then stalls: qvm-sync-clock in dom0
+    $ qvm-sync-clock -> rc=1 after 20140 ms (124 = still running after 45 s and stopped by the test) ClockVM test-clock timed out, aborting! 
+    qrexec-client processes in dom0 for test-clock afterwards: 0
+    dom0 clock minus the clock of test-call1: 0 s
+--- 7a. the same, one call from a qube
+      20113 ms: 2026-12-14T23:01:32,549151341+00:00$ rc=1
+    qrexec-client processes in dom0 for test-clock afterwards: 0
+--- 7b. the clockvm sends a date that is 120 s ahead and then 200000 more bytes: qvm-sync-clock in dom0
+    $ qvm-sync-clock -> rc=1 after 20070 ms (124 = still running after 45 s and stopped by the test) ClockVM test-clock timed out, aborting! 
+    qrexec-client processes in dom0 for test-clock afterwards: 1
+    dom0 clock minus the clock of test-call1: -1 s
+    (clock set again from the clockvm in normal mode)
+    $ qvm-sync-clock -> rc=0 after 520 ms (124 = still running after 60 s and stopped by the test) 
+    dom0 clock minus the clock of test-call1: -1 s
+    lines 'clockvm timed out' in the journal of dom0 since 2026-12-14 22:55:52: 0
+--- 8. clockvm unset (must keep working)
+      122 ms:  rc=0
+    $ qvm-sync-clock -> rc=0 after 70 ms (124 = still running after 60 s and stopped by the test) 
+--- 9. clockvm set and halted (must keep working)
+    test-clock is Halted
+      113 ms: 2026-12-14T23:00:29,265465154+00:00$ rc=0
+    $ qvm-sync-clock -> rc=0 after 70 ms (124 = still running after 60 s and stopped by the test) ClockVM test-clock is not running, aborting! 
+    qvm-start test-clock rc=0
+--- 10. clockvm paused: qrexec-client gives up by itself after its 10 s connection timeout (must keep working)
+    test-clock is Paused
+      10165 ms:  rc=0
+    $ qvm-sync-clock -> rc=1 after 10110 ms (124 = still running after 60 s and stopped by the test) Invalid date length (expected 26 or 36 bytes, got 0), aborting! 
+    journal of dom0 since the pause: 0 lines 'qrexec connection timeout', 0 lines 'clockvm timed out'
+    test-clock is Running
+      477 ms: 2026-12-14T23:01:35,760961922+00:00$ rc=0
+--- 11. 36 calls at once while the clockvm doesn't answer; it answers again 12 s later; 24 more calls 28 s after the first
+    qrexec-client processes in dom0 for test-clock after 10 s: 29
+    results (count, batch, answer; <date> stands for a date in the answer):
+            5 first  rc=0
+           29 first  rc=1
+            2 first  rc=124
+           24 later  rc=1
+    slowest of the first batch: first 90522 ms:  rc=124; slowest of the later batch: later 21847 ms:  rc=1
+    qrexec-client processes in dom0 for test-clock afterwards: 0
+    CPU use of test-clock over 4 s: 3.5 %
+--- end
+    CPU use of test-clock over 4 s: 4.6 %
+    clockvm=[test-clock]; qrexec-client processes in dom0 for test-clock: 0
+qubesd journal since 2026-12-14 22:55:52: 0 'unhandled exception' lines
+[rc=0]

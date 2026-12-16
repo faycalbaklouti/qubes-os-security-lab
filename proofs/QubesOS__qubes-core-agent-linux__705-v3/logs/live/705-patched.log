@@ -1,0 +1,64 @@
+
+### run 705-patched: net qube template e2e-rv3cal2-t-705  [2026-12-16T07:48:09Z]
+qubes-core-dom0-4.3.53-1.fc41.noarch
+xen-runtime-4.19.6-7.fc41.x86_64
+
+### packages and files under test  [2026-12-16T07:48:34Z]
+qubes-core-agent-networking-4.3.48-1.rv2p705.fc44.noarch
+qubes-core-agent-network-manager-4.3.48-1.rv2p705.fc44.noarch
+NetworkManager-1.56.1-2.fc44.x86_64
+nftables-1.1.6-2.fc44.x86_64
+219a06e5d35eb7831385cd08016a143188b5a5bfe3bcab22a78c40b27903358b  /etc/qubes/qubes-ipv4.nft
+8ac64c5b9d2b6cf9bd713911ee882e57ba582dc502225be837a5e314556008cd  /etc/qubes/qubes-ipv6.nft
+73ad47f24863f716c3d95abd6ced2a974ff1dc5086ac1aac4c5cabdbb54aaefa  /etc/NetworkManager/dispatcher.d/qubes-nmhook
+table ip qubes {
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		jump custom-forward
+		ct state invalid counter packets 0 bytes 0 drop
+		ct state established,related accept
+		oifgroup 2 counter packets 0 bytes 0 drop
+		iifgroup { 2, 3 } accept
+		iifgroup "default" meta iifkind "bridge" accept
+		counter packets 0 bytes 0
+	}
+}
+
+### emulated interfaces in e2e-rv3cal2-net  [2026-12-16T07:48:34Z]
+isp0 group 0
+wl0 group 0
+tun9 group 0
+br-t group 0
+
+### new connections from the uplink (should be dropped with the change)  [2026-12-16T07:48:35Z]
+uplink isp0 -> inner interface 10.200.0.2:              0 received
+uplink isp0 -> second NIC 198.51.100.2:                 0 received
+uplink isp0 -> bridge 10.88.0.2:                        0 received
+
+### forwarding that must keep working  [2026-12-16T07:48:41Z]
+bridge 10.88.0.2 -> uplink 192.0.2.2:                   4 received
+downstream qube -> uplink 192.0.2.2:                    4 received
+uplink -> 10.200.0.2 with a custom-forward rule:        4 received
+
+### NetworkManager shared connection on veth hs0  [2026-12-16T07:48:45Z]
+hs0 group after up (shared): 3
+hotspot client 10.42.9.2 -> uplink 192.0.2.2:           4 received
+applied method:  profile method: shared
+hs0 group after nmcli device modify to method disabled (profile still shared): 0
+hs0 group after nmcli device modify back to shared: 3
+hotspot client 10.42.9.2 -> uplink 192.0.2.2 again:     4 received
+hs0 group after down: 0
+[forward chain]
+		type filter hook forward priority filter; policy drop;
+		ct state invalid counter packets 0 bytes 0 drop
+		oifgroup 2 counter packets 0 bytes 0 drop
+		iifgroup { 2, 3 } accept
+		iifgroup "default" meta iifkind "bridge" accept
+		counter packets 12 bytes 1008
+active
+active
+active
+[dispatcher journal lines about errors]
+(end)
+
+### end 705-patched  [2026-12-16T07:49:25Z]

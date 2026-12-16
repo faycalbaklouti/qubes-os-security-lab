@@ -1,0 +1,76 @@
+
+### run debian-patched: firewall qube template e2e-rv3cal-d704  [2026-12-16T01:50:18Z]
+qubes-core-dom0-4.3.53-1.fc41.noarch
+xen-runtime-4.19.6-7.fc41.x86_64
+xen_version            : 4.19.6
+KSM run=0
+server ip (as seen by the firewall qube): 10.137.0.20; client ip: 10.137.0.21
+
+### firewall qube: package and file under test  [2026-12-16T01:50:45Z]
+package qubes-core-agent is not installed
+package conntrack-tools is not installed
+conntrack	1:1.4.8-2
+qubes-core-agent-networking	4.3.47-1+deb13u1
+PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+82a5ba45e542022febdc4349e75a2eb3104b7016916d151f59da261734e6a836  /usr/lib/python3/dist-packages/qubesagent/firewall.py
+active
+2
+connected 18080 sport 33418
+connected 30000 sport 33198
+
+### before any change (rules: accept)  [2026-12-16T01:50:55Z]
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+icmp src=10.137.0.21 dst=10.137.0.20 type=8 code=0 id=15390 src=10.137.0.20
+tcp dst=10.137.0.20 sport=33198 dport=30000 src=10.137.0.20 dst=10.137.0.22 sport=30000
+tcp dst=10.137.0.20 sport=33418 dport=18080 src=10.137.0.20 dst=10.137.0.22 sport=18080
+
+### step 1: drop tcp 2000-20000 and drop icmp type 13 (ping uses type 8)  [2026-12-16T01:50:55Z]
+NO  ACTION  HOST  PROTOCOL  PORT(S)     SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     tcp       2000-20000  -               -          -       -
+1   drop    -     icmp      -           -               13         -       -
+2   accept  -     -         -           -               -          -       -
+server bytes on the old connection to port 18080: 0
+server bytes on the old connection to port 30000: 4900
+ping replies (ping1): 49
+[conntrack in the firewall qube]
+icmp src=10.137.0.21 dst=10.137.0.20 type=8 code=0 id=15390 src=10.137.0.20
+tcp dst=10.137.0.20 sport=33198 dport=30000 src=10.137.0.20 dst=10.137.0.22 sport=30000
+
+### step 2: drop icmp type 8 instead of type 13  [2026-12-16T01:51:11Z]
+NO  ACTION  HOST  PROTOCOL  PORT(S)     SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     tcp       2000-20000  -               -          -       -
+1   drop    -     icmp      -           -               8          -       -
+2   accept  -     -         -           -               -          -       -
+server bytes on the old connection to port 18080: 0
+server bytes on the old connection to port 30000: 5000
+ping replies (ping1): 0
+[conntrack in the firewall qube]
+tcp dst=10.137.0.20 sport=33198 dport=30000 src=10.137.0.20 dst=10.137.0.22 sport=30000
+
+### step 3: reset, a new ping, then drop all icmp  [2026-12-16T01:51:27Z]
+25
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     icmp      -        -               -          -       -
+1   accept  -     -         -        -               -          -       -
+server bytes on the old connection to port 18080: 0
+server bytes on the old connection to port 30000: 5000
+ping replies (ping2): 0
+[conntrack in the firewall qube]
+tcp dst=10.137.0.20 sport=33198 dport=30000 src=10.137.0.20 dst=10.137.0.22 sport=30000
+tcp dst=10.137.0.20 sport=33418 dport=18080 src=10.137.0.20 dst=10.137.0.22 sport=18080
+
+### step 4: reset, then new connections  [2026-12-16T01:51:48Z]
+new connection to 18080 opened
+3 packets transmitted, 3 received, 0% packet loss, time 2073ms
+server bytes on the old connection to port 18080: 5000
+server bytes on the old connection to port 30000: 5000
+ping replies (ping2): 0
+
+### client and firewall qube at the end  [2026-12-16T01:52:06Z]
+connected 18080 sport 33418
+connected 30000 sport 33198
+active
+(qubes-firewall journal errors end)
+
+### end debian-patched  [2026-12-16T01:52:07Z]

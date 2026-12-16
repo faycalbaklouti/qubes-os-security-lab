@@ -1,83 +1,122 @@
 # unman/shaker sys-git: `git-qrexec` loses git's data on clients whose `/bin/sh` is bash
 
-On a client whose `/bin/sh` is bash (every Fedora template), `git clone`, `git pull` and `git push` through shaker's sys-git usually hang or fail. `git-qrexec` starts its logging pipeline in the background, and under bash that pipeline's `cat` reads part of git's stdin, so those bytes never reach `qrexec-client-vm`. dash gives the background job `/dev/null` as stdin (as POSIX asks when job control is off), so Debian clients work. The one-line fix gives the logging pipeline `</dev/null` explicitly.
+On a client qube whose `/bin/sh` is bash (every Fedora template), `git clone`, `git pull` and `git push` through
+shaker's sys-git can hang or fail. `git-qrexec` starts a logging pipeline in the background, and that pipeline runs
+its own `exec cat`. Under dash, that `cat` reads `/dev/null`, so Debian clients work. Under bash it reads the same
+input as the forwarding line, and the bytes it takes never reach the server. The fix drops the `cat` from the logging
+line, which then logs only the request line, as it already does under dash.
 
-Upstream base: `https://github.com/unman/shaker` `main` `963a992539822518245dfb40533f909e33cac51e` (still the head on 12 Dec 2026). The open PR `unman/shaker#36` changes only `git/qubes.Git` (server side) and doesn't touch this line. No existing issue or PR about it.
+Upstream base: `https://github.com/unman/shaker` `main` `963a992539822518245dfb40533f909e33cac51e`. PR:
+https://github.com/unman/shaker/pull/38, commit `3f3ae124fe583fb54d4c7583b944bd31585c921f` (tree `3ba53389`).
 
-Patch: [`0001-git-keep-git-qrexec-s-logging-line-off-git-s-stdin.patch`](0001-git-keep-git-qrexec-s-logging-line-off-git-s-stdin.patch)
+Patch: [`0001-Sys-git-fix-clone-and-push-hanging-on-Fedora-clients.patch`](0001-Sys-git-fix-clone-and-push-hanging-on-Fedora-clients.patch)
 
 ```diff
 -( echo $GIT_EXT_SERVICE $2 $3; exec cat)| tee -a  /home/user/log > /home/user/log2 &
-+( echo $GIT_EXT_SERVICE $2 $3; exec cat) </dev/null | tee -a  /home/user/log > /home/user/log2 &
++echo $GIT_EXT_SERVICE $2 $3 | tee -a  /home/user/log > /home/user/log2 &
 ```
-
-## Environment (live, bare metal)
-
-| Component | Version |
-|---|---|
-| Host | Qubes OS 4.3.2 on bare metal, Xen 4.19.6, dom0 kernel `6.18.64-1.qubes.fc41.x86_64`, Xen page sharing off (`sharing_used_memory: 0`; no KSM in dom0) |
-| dom0 packages | `qubes-core-dom0-4.3.53-1.fc41`, `qubes-core-qrexec-4.3.15-1.fc41`, `qubes-mgmt-salt-dom0-4.2.4-1.fc41`, `salt-3007.15-2.fc41` |
-| Server qube `e2e-sg-git` | AppVM on `debian-13-xfce`, prefs as `git/create.sls` sets them (no netvm, 400/800 MB, 2 vcpus, cups off), `git 2.47.3`; `git.install` applied with `qubesctl` |
-| Fedora client `e2e-sg-fc` | AppVM on stock `fedora-44-xfce`, `/bin/sh` -> `bash 5.3.9`, `git-core 2.56.1` (the template has no git; installed from the Fedora 44 RPM); `git.install_client` applied with `qubesctl` |
-| Debian client `e2e-sg-deb` | AppVM on `debian-13-xfce`, `/bin/sh` -> `dash`, `git 2.47.3`; `git.install_client` applied with `qubesctl` |
-| `git-qrexec` SHA-256 | main: `d5dea509c0dbb99275e592c536ceae9e8111cc11c6aed0f0ff97fc2a0c451be5`; patched: `21437f180087a89e38cc6adedada8a9ca2c32da6fbda1fbf4aa879395fa9a239` |
-| Policy | `qubes.Git * <client> @anyvm allow target=e2e-sg-git` (the README rule, with `allow` instead of `ask`) |
-
-Details: `logs/env.log`, `logs/setup.log`, `logs/apply-stock.log`, `logs/apply-fixed.log`.
-
-## How it was run
-
-`scripts/sg.sh` (dom0 driver) and `scripts/client-test.sh` (runs in each client as `user`):
-
-1. Copied shaker's `git/` directory (main, then patched) to `/srv/salt/git` in dom0, as the `3isec-qubes-git` RPM does, and ran the real states: `qubesctl --skip-dom0 --targets=e2e-sg-git state.apply git.install` and `qubesctl --skip-dom0 --targets=e2e-sg-fc,e2e-sg-deb state.apply git.install_client`.
-2. In the server: bare repos `big` (5 commits of 20 random 100 kB files, 9.7 MB), `small` (one README) and `push` (empty) under `/home/user/repos` (`logs/repos.log`).
-3. In each client, 5 times each, with a 60 s timeout: `git clone ext::git-qrexec e2e-sg-git 3 big`, the same for `small`, and `git push` of a new 4 MB commit into `push` from a repo set up like the README (`git init; git remote add sg 'ext::git-qrexec e2e-sg-git 3 push'`). Then the README's "existing repository" flow on `small` (`git init`, remote, `git pull sg master`). After each run the script prints how many bytes the logging pipeline wrote to `~/log2`.
-4. `scripts/loop.sh`: 30 clones of `big` (15 s timeout each), each checked with `git fsck`.
-5. `scripts/anatomy.sh`: one clone of `small`, snapshot of the process tree and `~/log2` after 5 s.
 
 ## Results
 
-| Client, operation | main (`logs/test-stock.log`, `logs/loop-stock.log`) | patched (`logs/test-fixed.log`, `logs/loop-fixed.log`) |
-|---|---|---|
-| Fedora 44 (bash): clone `big`, 5 runs | 1 ok, 4 hung | 5 ok, `git fsck` clean |
-| Fedora 44 (bash): clone `small`, 5 runs | 1 ok, 4 hung | 5 ok |
-| Fedora 44 (bash): push 4 MB, 5 runs | 0 ok (4 `remote end hung up`, 1 `unpacker error`); no refs on the server | 5 ok, all 5 refs on the server |
-| Fedora 44 (bash): README flow `git pull sg master` | hung | ok |
-| Fedora 44 (bash): 30 clones of `big` | 2 of 30 ok | 30 of 30 ok |
-| Debian 13 (dash): all 16 operations above | 16 ok | 16 ok |
+Run of 16 Dec 2026 on Qubes OS 4.3.2, bare metal, three arms of shaker's `git/` directory: main, this patch, and
+this patch reverted (`git revert`, byte-identical to main). Logs in [`rerun-d516f94/logs/`](rerun-d516f94/logs/).
 
-What the logging pipeline read from git's stdin during a hung clone on main (`logs/anatomy-stock.log`). These are git's `want`/`done` lines, which `qrexec-client-vm` never got:
+| Client, operation | main | patched | reverted |
+|---|---|---|---|
+| Fedora 44 (bash): clone `big`, 5 runs | 0 ok, 5 hung | 5 ok, `git fsck` clean | 0 ok, 5 hung |
+| Fedora 44 (bash): clone `small`, 5 runs | 0 ok, 5 hung | 5 ok | 1 ok, 4 hung |
+| Fedora 44 (bash): push 4 MB, 5 runs | 0 ok (`remote end hung up`), no refs on the server | 5 ok, all 5 refs on the server | 0 ok, no refs on the server |
+| Fedora 44 (bash): README flow `git pull sg master` | hung | ok | ok |
+| Fedora 44 (bash): 30 clones of `big` | 4 of 30 ok | 30 of 30 ok | 1 of 30 ok; rerun 0 of 30 (see below) |
+| Debian 13 (dash): all 16 operations above | 16 ok | 16 ok | 16 ok |
+
+Files: `test-stock.log`, `test-fixed.log`, `test-reverted.log`, `loop-*.log`.
+
+The log keeps working. After 30 patched clones, `~/log` has exactly 30 lines, all `git-upload-pack 3 big`
+(`loop-fixed.log`). That is what a Debian client logs on main too.
+
+What the logging pipeline read during a clone of `small` on main, 5 seconds in (`anatomy-stock.log`). These are git's
+`want` and `done` lines, which the server never got:
 
 ```
 $ cat ~/log2     # what the logging pipeline read from git's stdin
 git-upload-pack 3 small
-00a2want 0e1bb9773e919207cd217304500a25add98b32c1 multi_ack_detailed side-band-64k thin-pack no-progress ofs-delta deepen-since deepen-not agent=git/2.56.1-Linux
-0032want 0e1bb9773e919207cd217304500a25add98b32c1
+00a2want 9d91d12721bf21f9dbd7d3b2f448e9ea07e46b58 multi_ack_detailed side-band-64k thin-pack no-progress ofs-delta deepen-since deepen-not agent=git/2.56.1-Linux
+0032want 9d91d12721bf21f9dbd7d3b2f448e9ea07e46b58
 00000009done
 ```
 
-With the patch (`logs/anatomy-fixed.log`) `~/log2` holds only the request line `git-upload-pack 3 small` and the clone finishes. On main, a failed 4 MB push leaves 3,739,577 bytes of git's pack in `~/log2` (`logs/test-stock.log`), and `~/log` grows by the same amount each time.
+With the patch (`anatomy-fixed.log`), `~/log2` holds only `git-upload-pack 3 small`, and the clone has already
+finished when the snapshot is taken. The reverted arm looks like main again (`anatomy-reverted.log`).
 
-The log keeps working: after 30 patched clones `~/log` has exactly 30 lines, all `git-upload-pack 3 big` (`logs/loop-fixed.log`), which is what the Debian client logs on main too.
+## Environment
 
-## Container matrix (supporting, not live)
+| Component | Version |
+|---|---|
+| Host | Qubes OS 4.3.2 on bare metal, Xen 4.19.6, dom0 kernel `6.18.64-1.qubes.fc41.x86_64`, Xen page sharing off (`sharing_used_memory: 0`) |
+| dom0 packages | `qubes-core-dom0-4.3.53-1.fc41`, `qubes-core-qrexec-4.3.15-1.fc41`, `qubes-mgmt-salt-dom0-4.2.4-1.fc41`, `salt-3007.15-2.fc41` |
+| Server qube | AppVM on `debian-13-xfce`, prefs as `git/create.sls` sets them (no netvm, 400/800 MB, 2 vcpus, cups off); `git.install` applied with `qubesctl` |
+| Fedora client | AppVM on stock `fedora-44-xfce`, `/bin/sh` -> bash 5.3.9, `git-core` 2.56.1 (installed from the Fedora 44 RPM, the template has no git); `git.install_client` applied with `qubesctl` |
+| Debian client | AppVM on `debian-13-xfce`, `/bin/sh` -> dash, git 2.47.3; `git.install_client` applied with `qubesctl` |
+| `git-qrexec` SHA-256 | main and reverted: `d5dea509c0dbb99275e592c536ceae9e8111cc11c6aed0f0ff97fc2a0c451be5`; patched: `9297a8ecbe5543c14079e6fb67418c88369d94a289840ecc2ba8a070c948aca5` |
+| Policy | `qubes.Git * CLIENT @anyvm allow target=SERVER` (the README rule, with `allow` instead of `ask`) |
 
-`container-matrix/run.sh` runs the logging line plus the forwarding line from `git-qrexec`, with `wc -c` in place of `qrexec-client-vm`, 20 times per shell, on 108,917 bytes of input (`container-matrix/matrix.log`). Podman on the AWS lab host, `--network none`.
+In the logs, the three throwaway qubes carry this run's own names, ending in `-git`, `-fc` and `-deb`.
 
-| Image | `/bin/sh` | main: runs that got every byte (`/bin/sh` / `bash` / `bash --posix` / `dash`) | patched |
+Details: `rerun-d516f94/logs/env.log`, `setup.log`, `apply-*.log`. qubesd kept the same start time through the whole
+run (`qubesd.log`).
+
+## How it was run
+
+[`rerun-d516f94/scripts/run-all.sh`](rerun-d516f94/scripts/run-all.sh) drives [`sg.sh`](rerun-d516f94/scripts/sg.sh)
+in dom0; [`client-test.sh`](rerun-d516f94/scripts/client-test.sh), [`loop.sh`](rerun-d516f94/scripts/loop.sh) and
+[`anatomy.sh`](rerun-d516f94/scripts/anatomy.sh) run in the Fedora client as `user`.
+
+1. For each arm, shaker's `git/` directory was copied to `/srv/salt/git` in dom0 and the real states were applied:
+   `qubesctl --skip-dom0 --targets=SERVER state.apply git.install` (main only) and
+   `qubesctl --skip-dom0 --targets=CLIENTS state.apply git.install_client`. The directory was removed after each
+   apply.
+2. In the server: bare repositories `big` (5 commits of 20 random 100 kB files), `small` (one README) and `push`
+   (empty) under `/home/user/repos` (`repos.log`).
+3. In each client, 5 times each with a 60 s timeout: `git clone -q "ext::git-qrexec SERVER 3 big"`, the same for
+   `small`, and `git push` of a new 4 MB commit into `push` from a repository set up like the README. Then the
+   README's flow for an existing repository on `small` (`git init`, remote, `git pull sg master`). After each
+   operation the script prints how many bytes the logging pipeline wrote to `~/log2`.
+4. `loop.sh`: 30 clones of `big` in the Fedora client, 15 s timeout each, each checked with `git fsck`.
+5. `anatomy.sh`: one clone of `small`, then the process tree and `~/log2` after 5 s.
+
+## The same lines without Qubes
+
+[`rerun-d516f94/logs/stdin-three-arms.log`](rerun-d516f94/logs/stdin-three-arms.log) runs the real `git-qrexec` of
+each arm, with `wc -c` in place of `qrexec-client-vm`, 20 times per shell on 108,917 bytes of input (Ubuntu 24.04,
+bash 5.2.21, dash 0.5.12). It is supporting evidence, not a live run.
+
+| Arm | bash | `bash --posix` | dash |
 |---|---|---|---|
-| Fedora 42 | bash 5.2.37 | 2 / 5 / 4 / - of 20 | 20 of 20 for every shell |
-| Fedora 43 | bash 5.3.0 | 2 / 1 / 5 / - of 20 | 20 of 20 for every shell |
-| Fedora 44 | bash 5.3.9 | 3 / 1 / 0 / - of 20 | 20 of 20 for every shell |
-| Debian 12 | dash (bash 5.2.15) | 20 / 2 / 2 / 20 of 20 | 20 of 20 for every shell |
-| Debian 13 | dash (bash 5.2.37) | 20 / 2 / 5 / 20 of 20 | 20 of 20 for every shell |
-
-On main, the runs that lost data passed on only 23 to 106,519 of the 108,917 bytes. So it isn't tied to one bash release: any bash, including `bash --posix`, loses data, and dash never does.
+| main | 0 of 20 got every byte | 3 of 20 | 20 of 20 |
+| patched | 20 of 20 | 20 of 20 | 20 of 20 |
+| reverted | 1 of 20 | 0 of 20 | 20 of 20 |
 
 ## What was not covered
 
-- The qube was named `e2e-sg-git`, not `sys-git`, and was created with the same prefs as `git/create.sls` instead of by running `git.create` (which also prepends a global rule to `30-user.policy` on the host). Because `add-remote` hard-codes `sys-git`, the client remotes were written by hand in the same format `add-remote` uses: `ext::git-qrexec <qube> 3 <repo>`.
+- The server was a throwaway qube with the prefs of `git/create.sls`, not a qube named `sys-git` created by
+  `git.create`. Because `add-remote` hard-codes `sys-git`, the client remotes were written by hand in the format
+  `add-remote` uses: `ext::git-qrexec QUBE 3 REPO`.
 - The policy used `allow` instead of the README's `ask`, so no confirmation dialog was clicked.
-- No Fedora 43 or Whonix client, and no client with a network connection. Only the client side changes; `qubes.Git` in the server was main's in every run.
-- Other test runs on the same host restarted qubesd twice during this run. Those interrupted logs are kept in `logs/supporting/` (`test-stock-qubesd-down.log`, `test-stock-run2-qubesd-restart.log`) and are not counted. `logs/supporting/test-stock-run1.log` is an earlier full run on main with the same Fedora result (0 of 5 big clones, 1 of 5 small clones, 0 of 5 pushes); its `fsck` column is wrong (a harness bug, `git fsck -q` isn't a valid option), which was fixed before the counted runs. `logs/supporting/loop-fixed-t60.log` is the patched loop with a 60 s timeout (30 of 30).
-- All test qubes, `/srv/salt/git` and the policy file were removed afterwards.
+- No Fedora 43 or Whonix client, and no client with a network connection. Only the client side changes, so
+  `qubes.Git` in the server was main's in every arm.
+- During the reverted arm's 30-clone loop, another test on the same host left a broken policy file for 30 s. dom0
+  couldn't load its policy then and refused three of the 30 calls (`policy-refusals.log`). Those three don't count as results. The loop was run again right after, still on the
+  reverted file: 0 of 30 (`loop-reverted-rerun.log`).
+- All test qubes, `/srv/salt/git` and the policy file were removed afterwards (`cleanup.log`).
+
+## Earlier run
+
+`logs/`, `scripts/`, `container-matrix/` and
+[`0001-git-keep-git-qrexec-s-logging-line-off-git-s-stdin.patch`](0001-git-keep-git-qrexec-s-logging-line-off-git-s-stdin.patch)
+are from the run of 12 Dec on the same host. That run tested the PR's first version of the fix. That version gave the
+logging line `</dev/null` as input instead of dropping its `cat`. The result was the same. On the Fedora 44 client, 2
+of 30 clones worked on main and 30 of 30 with that version. The Debian 13 client passed all 16 operations on both. The
+container matrix there ran that version on Fedora 42, 43 and 44 and Debian 12 and 13.
+
+Written with AI assistance: AI models found the bug, wrote the patch and this page, and ran the tests on Qubes OS 4.3.2.

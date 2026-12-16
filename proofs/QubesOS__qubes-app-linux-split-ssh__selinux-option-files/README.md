@@ -5,7 +5,7 @@ Fix tested: `patch/0001-start-agent-read-.ssh-add-option-without-a-r-test.patch`
 
 In a Fedora-based vault (SELinux enforcing), `split-ssh-agent@<agent>.service` runs `/usr/lib/split-ssh/start-agent` as `init_t`. The script's `[ -r "${key}.ssh-add-option" ]` test is denied on `ssh_home_t` files, so every key is loaded without its `-c` / `-t` / `-h` option. The fix drops the `-r` test and lets `cat` (which runs as `unconfined_service_t`) read the file.
 
-Not a qube-isolation break: the client is already allowed by policy to use the agent. It loses the restrictions the user configured. Opt-in package, Fedora vaults only.
+Security grounds: a compromised client qube can get signatures from keys held in the vault qube without the limits the user set for them. Policy lets the client use the agent, and the per-key limits are what still restrict it. The bug needs the opt-in qubes-split-ssh package, a Fedora-based vault with SELinux enforcing, and keys with option files. The agent service drops the limits each time it loads the keys. The Results table below shows it on Qubes OS 4.3.2 with the shipped 1.1.0.
 
 ## Environment
 

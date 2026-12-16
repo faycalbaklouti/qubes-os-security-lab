@@ -450,3 +450,31 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-gui-daemon#199 | qubes-gui-daemon#199: qube windows on an X server that can't open privcmd | see README | [README.md](QubesOS__qubes-gui-daemon__199-revision/README.md) |
 | QubesOS/qubes-mgmt-salt-dom0-qvm#43 | qvm.prefs and qvm.devices change qubes during a Salt dry run | see README | [README.md](QubesOS__qubes-mgmt-salt-dom0-qvm__pr-43-test-mode/README.md) |
 | nil0x42/qubes-screenshooter#4 | qubes-screenshooter: don't send the screenshot if stripping fails (end-to-end proof) | see README | [README.md](nil0x42__qubes-screenshooter__unstripped-send-v3/README.md) |
+| Whonix/whonix-firewall#23 | Whonix/whonix-firewall#23: the lockdown in one nft transaction | see README | [README.md](Whonix__whonix-firewall__23-one-transaction/README.md) |
+| Whonix/whonix-firewall#22 | Whonix/whonix-firewall#22: the workstation firewall rejects IPv6 non-TCP output too | see README | [README.md](Whonix__whonix-firewall__22-rework/README.md) |
+| ben-grande/qusal#148 | ben-grande/qusal#148: test record for the revision of 16 Dec | see README | [README.md](ben-grande__qusal__148-v3/README.md) |
+| QubesOS/qubes-builderv2#272 | QubesOS/qubes-builderv2#272: refuse buildinfo file names that point outside the build directory | see README | [README.md](QubesOS__qubes-builderv2__272-r3/README.md) |
+| QubesOS/qubes-core-admin#1016 | qubes-core-admin#1016: dom0 stops waiting for a clockvm that never answers | see README | [README.md](QubesOS__qubes-core-admin__1016-r2/README.md) |
+| QubesOS/qubes-core-admin#1019 | qubes-core-admin#1019: the fix and its tests as two commits, checked one by one | see README | [README.md](QubesOS__qubes-core-admin__1019-commits/README.md) |
+| QubesOS/qubes-core-admin#1022 | qubes-core-admin#1022: the fix and its test as two commits, checked one by one | see README | [README.md](QubesOS__qubes-core-admin__1022-commits/README.md) |
+| QubesOS/qubes-core-admin#1024 | qubes-core-admin#1024: two fixes and their tests as five commits, checked one by one | see README | [README.md](QubesOS__qubes-core-admin__1024-commits/README.md) |
+| QubesOS/qubes-core-admin#1025 | qubes-core-admin#1025: the fix and its tests as two commits, checked one by one | see README | [README.md](QubesOS__qubes-core-admin__1025-commits/README.md) |
+| QubesOS/qubes-core-admin-client#548 | qubes-core-admin-client#548: list only the selected qubes' device assignments | see README | [README.md](QubesOS__qubes-core-admin-client__548-rework/README.md) |
+| QubesOS/qubes-core-agent-linux#705 | Net qubes stop forwarding new connections from their uplink (QubesOS/qubes-core-agent-linux#705) | see README | [README.md](QubesOS__qubes-core-agent-linux__705-v3/README.md) |
+| QubesOS/qubes-core-agent-linux#707 | The printer applet starts only with the cups service (QubesOS/qubes-core-agent-linux#707) | see README | [README.md](QubesOS__qubes-core-agent-linux__707-v3/README.md) |
+| QubesOS/qubes-core-agent-linux#710 | Qubes with IPv6 off load the IPv6-disabled rules again (QubesOS/qubes-core-agent-linux#710) | see README | [README.md](QubesOS__qubes-core-agent-linux__710-v3/README.md) |
+| QubesOS/qubes-core-agent-linux#711 | Old DNS servers stay in use after a net qube's DNS changes (QubesOS/qubes-core-agent-linux#711) | see README | [README.md](QubesOS__qubes-core-agent-linux__711-dns-conntrack/README.md) |
+| QubesOS/qubes-core-qubesdb#89 | QubesOS/qubes-core-qubesdb#89: check the value allocation before copying into it | see README | [README.md](QubesOS__qubes-core-qubesdb__89-rev2/README.md) |
+| QubesOS/qubes-desktop-linux-common#84 | qubes-desktop-linux-common#84: icons stay inside the qube's icons directory | see README | [README.md](QubesOS__qubes-desktop-linux-common__84-revision/README.md) |
+| QubesOS/qubes-desktop-linux-manager#363 | qubes-desktop-linux-manager#363: Qubes Update after an infinite progress value | see README | [README.md](QubesOS__qubes-desktop-linux-manager__363-r3/README.md) |
+| QubesOS/qubes-desktop-linux-manager#365 | qubes-desktop-linux-manager#365: a dom0 text copy pastes an old image | see README | [README.md](QubesOS__qubes-desktop-linux-manager__365-r2/README.md) |
+| QubesOS/qubes-desktop-linux-manager#366 | qubes-desktop-linux-manager#366: device names in the devices menu | see README | [README.md](QubesOS__qubes-desktop-linux-manager__366-r3/README.md) |
+| QubesOS/qubes-desktop-linux-manager#368 | qubes-desktop-linux-manager#368: which qube the updater's details pane shows | see README | [README.md](QubesOS__qubes-desktop-linux-manager__368-r2/README.md) |
+| QubesOS/qubes-gui-agent-windows#16 | QubesOS/qubes-gui-agent-windows#16: invalid keycodes, live in a Windows 11 qube | see README | [README.md](QubesOS__qubes-gui-agent-windows__16/README.md) |
+| QubesOS/qubes-gui-daemon#191 | qubes-gui-daemon#191, revision of 16 Dec 2026: `-p` cardinal values in qubes-guid | see README | [README.md](QubesOS__qubes-gui-daemon__191-revision/README.md) |
+| QubesOS/qubes-gui-daemon#195 | qubes-gui-daemon#195, revision: the SELinux module in dom0 | see README | [README.md](QubesOS__qubes-gui-daemon__195-revision/README.md) |
+| QubesOS/qubes-gui-daemon#196 | qubes-gui-daemon#196, 16 Dec 2026: which work area qubes-guid uses on a nonzero desktop | see README | [README.md](QubesOS__qubes-gui-daemon__196-revision/README.md) |
+| QubesOS/qubes-gui-daemon#200 | qubes-gui-daemon#200, revision of 16 Dec 2026: the audio daemon and cork commands | see README | [README.md](QubesOS__qubes-gui-daemon__200-revision/README.md) |
+| QubesOS/qubes-gui-daemon#201 | qubes-gui-daemon#201: qube popups and a screensaver window, on `main` | see README | [README.md](QubesOS__qubes-gui-daemon__201-stacking/README.md) |
+| QubesOS/qubes-linux-utils#157 | Proof for qubes-linux-utils#157: the refused link is named, not its target | see README | [README.md](QubesOS__qubes-linux-utils__157/README.md) |
+| mirage/shared-memory-ring#46 | mirage/shared-memory-ring#46: end-to-end proof for the revised branch | see README | [README.md](mirage__shared-memory-ring__46-v3/README.md) |

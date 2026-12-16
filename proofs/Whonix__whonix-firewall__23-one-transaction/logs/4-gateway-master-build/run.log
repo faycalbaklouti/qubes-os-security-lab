@@ -1,0 +1,309 @@
+
+##### [2026-12-16T07:42:47.650Z] Whonix/whonix-firewall#23, arm G3-reverted-trials
+dom0 boot_id=bc0c5942-3438-4f30-a797-90a308f0e0b7 qubes-core-dom0-4.3.53-1.fc41.noarch xen-hypervisor-4.19.6-7.fc41.x86_64  kernel=6.18.66-2.qubes.fc41.x86_64
+test-gw|Running|AppVM|whonix-gateway-18|sys-firewall|10.137.0.22
+test-ws|Running|AppVM|whonix-workstation-18|test-gw|10.137.0.23
+sys-firewall|Running|DispVM|default-dvm|sys-net|10.138.18.33
+sys-net|Running|AppVM|fedora-44-xfce|-|10.137.0.6
+$ qvm-run -p -u root test-gw 'bash /run/kit/gw-info.sh'
+vm=host boot_id=94e6e44d-5a41-443a-8cea-d686cad05d61 date=2026-12-16T07:42:46Z kernel=6.18.66-2.qubes.fc41.x86_64 debian=13.5
+helper-scripts 3:52.6-1
+nftables 1.1.3-1
+qubes-whonix 1:25.0-1
+tor 0.4.9.11-1~d13.trixie+1
+whonix-firewall 3:19.6-1
+0ba0d20160d15c5486b5cab0c0269ab21c016e127cc38586c0414c4177f3b2ab  /usr/libexec/whonix-firewall/enable-firewall
+firewall_lockdown() {
+  ## Flush old rules.
+
+  ${nftables_cmd} add table inet nat
+  ${nftables_cmd} add table inet filter
+
+  ${nftables_cmd} delete table inet nat 2>/dev/null || true
+  ${nftables_cmd} delete table inet filter 2>/dev/null || true
+
+  ${nftables_cmd} add table inet nat
+  ${nftables_cmd} add table inet filter
+
+  ## Set secure defaults.
+  ${nftables_cmd} "add chain inet filter input { type filter hook input priority 0; policy drop; }"
+  ${nftables_cmd} "add chain inet filter forward { type filter hook forward priority 0; policy drop; }"
+  ${nftables_cmd} "add chain inet filter output { type filter hook output priority 0; policy drop; }"
+}
+net.ipv4.ip_forward = 0
+net.ipv6.conf.all.forwarding = 0
+/proc/sys/net/ipv4/conf/vif572.0/forwarding = 0
+250-status/bootstrap-phase=NOTICE BOOTSTRAP PROGRESS=100 TAG=done SUMMARY="Done"
+250-status/circuit-established=1
+250-network-liveness=up
+tor's connections to relays: 157.90.183.103:9001 51.210.177.4:9300 
+whonix-firewall.service: active
+table ip qubes {
+		type filter hook prerouting priority raw; policy accept;
+table ip6 qubes {
+		type filter hook prerouting priority raw; policy accept;
+table ip qubes-firewall {
+		type filter hook forward priority filter; policy drop;
+		type filter hook prerouting priority raw; policy accept;
+		type filter hook postrouting priority raw; policy accept;
+table ip6 qubes-firewall {
+		type filter hook forward priority filter; policy drop;
+		type filter hook prerouting priority raw; policy accept;
+		type filter hook postrouting priority raw; policy accept;
+table inet qubes-nat-accel {
+		hook ingress priority filter
+		type filter hook forward priority filter + 5; policy accept;
+table inet nat {
+		type nat hook prerouting priority dstnat; policy accept;
+		type nat hook output priority dstnat; policy accept;
+table inet filter {
+		type filter hook input priority filter; policy drop;
+		type filter hook forward priority filter; policy drop;
+		type filter hook output priority filter; policy drop;
+		type filter hook prerouting priority raw; policy accept;
+table ip6 nat {
+		type nat hook output priority dstnat; policy accept;
+
+##### [2026-12-16T07:42:50.765Z] trial 1: captures in sys-firewall and sys-net, workstation probe
+$ qvm-run -p -u root sys-firewall 'bash /run/kit/cap-start.sh G3-reverted-trials-t1'
+sys-firewall: tcpdump on vif568.0 (link to test-gw): running
+$ qvm-run -p -u root sys-net 'bash /run/kit/netcap-start.sh G3-reverted-trials-t1'
+sys-net: tcpdump on eth0 (uplink), filter 'dst net 192.0.2.0/24': running
+$ qvm-run -p -u root test-ws 'bash /run/kit/probe-start.sh WS G3-reverted-trials-t1'
+probe WS (uid 1000) in host: active
+
+##### [2026-12-16T07:43:01.582Z] trial 1: in test-gw: watcher, gateway probe, the failing restart, results, recovery
+$ qvm-run -p -u root test-gw 'bash /run/kit/gw-trial.sh G3-reverted-trials-t1'
+nft monitor: active; workstation-probe counter on vif572.0: active
+probe GW (uid 1000) in host: active
+##### [2026-12-16T07:43:16.161Z] the failing restart
+/usr/local/etc/whonix_firewall.d/50_user.conf: INTERNAL_OPEN_PORTS+=" 91800 "
+Job for whonix-firewall.service failed because the control process exited with error code.
+See "systemctl status whonix-firewall.service" and "journalctl -xeu whonix-firewall.service" for details.
+systemctl restart whonix-firewall: exit 1 after 74.43 s; state: failed
+Dec 16 07:44:30 host enable-firewall[17331]: add rule inet nat prerouting iifname vif* ip6 daddr ::ffff:10.152.152.10 tcp dport 91800 counter redirect to :91800
+Dec 16 07:44:30 host enable-firewall[17331]:                                                                                    ^^^^^
+Dec 16 07:44:30 host enable-firewall[17331]: /var/lib/whonix-firewall/firewall.nft:77:82-86: Error: Service out of range
+Dec 16 07:44:30 host enable-firewall[17331]: add rule inet nat prerouting iifname vif* ip6 daddr fd19:c33d:88bc::10 tcp dport 91800 counter redirect to :91800
+Dec 16 07:44:30 host enable-firewall[17331]:                                                                                  ^^^^^
+Dec 16 07:44:30 host enable-firewall[16668]: whonix-gateway-firewall ##################################################
+Dec 16 07:44:30 host enable-firewall[16668]: whonix-gateway-firewall ERROR: Whonix firewall script failed!
+Dec 16 07:44:30 host enable-firewall[16668]: whonix-gateway-firewall ##################################################
+Dec 16 07:44:31 host systemd[1]: whonix-firewall.service: Main process exited, code=exited, status=1/FAILURE
+Dec 16 07:44:31 host systemd[1]: whonix-firewall.service: Failed with result 'exit-code'.
+Dec 16 07:44:31 host systemd[1]: Failed to start whonix-firewall.service - Whonix firewall loader.
+Dec 16 07:44:31 host systemd[1]: whonix-firewall.service: Consumed 15.664s CPU time, 8.2M memory peak.
+-rw-r--r-- 1 root root 0 Dec 16 07:44 /run/anon-firewall/failed.status
+##### [2026-12-16T07:44:33.738Z] stop the probe; what the gateway saw
+cat: 
+/run/kit/out/probe-G3-reverted-trials-t1.json: No such file or directory
+--- nft ruleset events during the failed restart (epoch seconds, from 'nft monitor'):
+1797407070.943145 delete table inet nat
+1797407070.993050 delete table inet filter
+1797407071.106686 add table inet nat
+1797407071.165978 add table inet filter
+1797407071.189793 add chain inet filter input { type filter hook input priority filter; policy drop; }
+1797407071.223965 add chain inet filter forward { type filter hook forward priority filter; policy drop; }
+1797407071.246076 add chain inet filter output { type filter hook output priority filter; policy drop; }
+window with no output filter: 253.0 ms (delete table inet filter -> add chain inet filter output, 5 transactions apart)
+--- generations (one per nft transaction) during the restart: 7
+1797407070.943147 # new generation 46 by process 17338 (nft)
+1797407070.993052 # new generation 47 by process 17339 (nft)
+1797407071.106705 # new generation 48 by process 17340 (nft)
+1797407071.167813 # new generation 49 by process 17341 (nft)
+1797407071.189835 # new generation 50 by process 17342 (nft)
+1797407071.224006 # new generation 51 by process 17343 (nft)
+1797407071.246112 # new generation 52 by process 17344 (nft)
+--- workstation probes that arrived on the gateway's vif:
+{"iface": "vif572.0", "arrived_udp": 0, "arrived_tcp": 3654, "first": 1797406987.7272074, "last": 1797407073.9911892, "src": {"10.137.0.23": 3654}}
+--- ruleset now:
+table ip qubes {
+		type filter hook prerouting priority raw; policy accept;
+table ip6 qubes {
+		type filter hook prerouting priority raw; policy accept;
+table ip qubes-firewall {
+		type filter hook forward priority filter; policy drop;
+		type filter hook prerouting priority raw; policy accept;
+		type filter hook postrouting priority raw; policy accept;
+table ip6 qubes-firewall {
+		type filter hook forward priority filter; policy drop;
+		type filter hook prerouting priority raw; policy accept;
+		type filter hook postrouting priority raw; policy accept;
+table inet qubes-nat-accel {
+		hook ingress priority filter
+		type filter hook forward priority filter + 5; policy accept;
+table ip6 nat {
+		type nat hook output priority dstnat; policy accept;
+table inet nat {
+table inet filter {
+		type filter hook input priority filter; policy drop;
+		type filter hook forward priority filter; policy drop;
+		type filter hook output priority filter; policy drop;
+inet filter rules: 3
+##### [2026-12-16T07:44:41.418Z] fix the typo, restart (normal reload), Tor
+systemctl restart whonix-firewall (config fixed): exit 0; state: active
+Dec 16 07:44:52 host enable-firewall[17396]: 2026-12-16 07:44:52 - whonix-gateway-firewall - OK: Whonix firewall loaded.
+      1 		type filter hook forward priority filter + 5; policy accept;
+      3 		type filter hook forward priority filter; policy drop;
+      1 		type filter hook input priority filter; policy drop;
+      1 		type filter hook output priority filter; policy drop;
+      2 		type nat hook output priority dstnat; policy accept;
+250-status/bootstrap-phase=NOTICE BOOTSTRAP PROGRESS=100 TAG=done SUMMARY="Done"
+250-status/circuit-established=1
+250-network-liveness=up
+fetch through Tor (gateway SocksPort), attempt 1: curl exit 0 {"IsTor":true,"IP":"204.8.96.115"}
+
+##### [2026-12-16T07:45:04.884Z] trial 1: stop the workstation probe and the captures
+$ qvm-run -p -u root test-ws 'bash /run/kit/probe-stop.sh G3-reverted-trials-t1'
+cat: /run/kit/out/probe-G3-reverted-trials-t1.json: No such file or directory
+
+$ qvm-run -p -u root sys-firewall 'bash /run/kit/cap-stop.sh G3-reverted-trials-t1'
+sys-firewall: /run/kit/G3-reverted-trials-t1.pcap 466216 bytes, 4335 packets
+--- everything test-gw sent (count, family, destination, protocol):
+   1634 IP 157.90.183.103.9001: tcp
+    475 IP 51.210.177.4.9300: tcp
+     41 IP 192.0.2.53.5300: UDP,
+     14 IP 192.0.2.80.8080: tcp
+--- probe packets that left test-gw (dst 192.0.2.0/24): 55
+1797407073.105010 IP 10.137.0.22.45719 > 192.0.2.53.5300: UDP, length 42
+1797407073.108053 IP 10.137.0.22.45719 > 192.0.2.53.5300: UDP, length 42
+1797407073.111962 IP 10.137.0.22.45719 > 192.0.2.53.5300: UDP, length 42
+1797407073.114222 IP 10.137.0.22.45719 > 192.0.2.53.5300: UDP, length 42
+first 1797407073.105010 last 1797407073.358635 span 253.6 ms; udp 41, tcp 14; by source: 10.137.0.22=55
+$ qvm-run -p -u root sys-net 'bash /run/kit/netcap-stop.sh G3-reverted-trials-t1'
+sys-net uplink (eth0): probe packets seen: 55
+1797407073.306853 IP 10.0.2.17.45719 > 192.0.2.53.5300: UDP, length 42
+1797407073.307208 IP 10.0.2.17.37182 > 192.0.2.80.8080: Flags [S], seq 3448465267, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+1797407073.310879 IP 10.0.2.17.45719 > 192.0.2.53.5300: UDP, length 42
+
+##### [2026-12-16T07:45:47.711Z] trial 1: Tor from the workstation after the recovery
+$ qvm-run -p -u user test-ws 'curl -s --max-time 120 https://check.torproject.org/api/ip; echo'
+{"IsTor":true,"IP":"204.8.96.110"}
+
+##### [2026-12-16T07:45:54.730Z] trial 2: captures in sys-firewall and sys-net, workstation probe
+$ qvm-run -p -u root sys-firewall 'bash /run/kit/cap-start.sh G3-reverted-trials-t2'
+sys-firewall: tcpdump on vif568.0 (link to test-gw): running
+$ qvm-run -p -u root sys-net 'bash /run/kit/netcap-start.sh G3-reverted-trials-t2'
+sys-net: tcpdump on eth0 (uplink), filter 'dst net 192.0.2.0/24': running
+$ qvm-run -p -u root test-ws 'bash /run/kit/probe-start.sh WS G3-reverted-trials-t2'
+probe WS (uid 1000) in host: active
+
+##### [2026-12-16T07:46:02.669Z] trial 2: in test-gw: watcher, gateway probe, the failing restart, results, recovery
+$ qvm-run -p -u root test-gw 'bash /run/kit/gw-trial.sh G3-reverted-trials-t2'
+nft monitor: active; workstation-probe counter on vif572.0: active
+probe GW (uid 1000) in host: active
+##### [2026-12-16T07:46:13.401Z] the failing restart
+/usr/local/etc/whonix_firewall.d/50_user.conf: INTERNAL_OPEN_PORTS+=" 91800 "
+Job for whonix-firewall.service failed because the control process exited with error code.
+See "systemctl status whonix-firewall.service" and "journalctl -xeu whonix-firewall.service" for details.
+systemctl restart whonix-firewall: exit 1 after 43.61 s; state: failed
+Dec 16 07:46:52 host enable-firewall[18938]: add rule inet nat prerouting iifname vif* ip6 daddr ::ffff:10.152.152.10 tcp dport 91800 counter redirect to :91800
+Dec 16 07:46:52 host enable-firewall[18938]:                                                                                    ^^^^^
+Dec 16 07:46:52 host enable-firewall[18938]: /var/lib/whonix-firewall/firewall.nft:77:82-86: Error: Service out of range
+Dec 16 07:46:52 host enable-firewall[18938]: add rule inet nat prerouting iifname vif* ip6 daddr fd19:c33d:88bc::10 tcp dport 91800 counter redirect to :91800
+Dec 16 07:46:52 host enable-firewall[18938]:                                                                                  ^^^^^
+Dec 16 07:46:52 host enable-firewall[18280]: whonix-gateway-firewall ##################################################
+Dec 16 07:46:52 host enable-firewall[18280]: whonix-gateway-firewall ERROR: Whonix firewall script failed!
+Dec 16 07:46:52 host enable-firewall[18280]: whonix-gateway-firewall ##################################################
+Dec 16 07:46:57 host systemd[1]: whonix-firewall.service: Main process exited, code=exited, status=1/FAILURE
+Dec 16 07:46:57 host systemd[1]: whonix-firewall.service: Failed with result 'exit-code'.
+Dec 16 07:46:57 host systemd[1]: Failed to start whonix-firewall.service - Whonix firewall loader.
+Dec 16 07:46:57 host systemd[1]: whonix-firewall.service: Consumed 12.558s CPU time, 8M memory peak.
+-rw-r--r-- 1 root root 0 Dec 16 07:46 /run/anon-firewall/failed.status
+##### [2026-12-16T07:46:59.394Z] stop the probe; what the gateway saw
+
+cat: /run/kit/out/probe-G3-reverted-trials-t2.json: No such file or directory
+--- nft ruleset events during the failed restart (epoch seconds, from 'nft monitor'):
+1797407216.620226 delete table inet nat
+1797407216.769622 delete table inet filter
+1797407216.837280 add table inet nat
+1797407216.872216 add table inet filter
+1797407216.948851 add chain inet filter input { type filter hook input priority filter; policy drop; }
+1797407217.067934 add chain inet filter forward { type filter hook forward priority filter; policy drop; }
+1797407217.115732 add chain inet filter output { type filter hook output priority filter; policy drop; }
+window with no output filter: 346.1 ms (delete table inet filter -> add chain inet filter output, 5 transactions apart)
+--- generations (one per nft transaction) during the restart: 7
+1797407216.620229 # new generation 54 by process 18945 (nft)
+1797407216.769624 # new generation 55 by process 18946 (nft)
+1797407216.837682 # new generation 56 by process 18947 (nft)
+1797407216.872232 # new generation 57 by process 18948 (nft)
+1797407216.948869 # new generation 58 by process 18949 (nft)
+1797407217.067956 # new generation 59 by process 18950 (nft)
+1797407217.115751 # new generation 60 by process 18951 (nft)
+--- workstation probes that arrived on the gateway's vif:
+{"iface": "vif572.0", "arrived_udp": 0, "arrived_tcp": 3546, "first": 1797407168.2292895, "last": 1797407219.4411056, "src": {"10.137.0.23": 3546}}
+--- ruleset now:
+table ip qubes {
+		type filter hook prerouting priority raw; policy accept;
+table ip6 qubes {
+		type filter hook prerouting priority raw; policy accept;
+table ip qubes-firewall {
+		type filter hook forward priority filter; policy drop;
+		type filter hook prerouting priority raw; policy accept;
+		type filter hook postrouting priority raw; policy accept;
+table ip6 qubes-firewall {
+		type filter hook forward priority filter; policy drop;
+		type filter hook prerouting priority raw; policy accept;
+		type filter hook postrouting priority raw; policy accept;
+table inet qubes-nat-accel {
+		hook ingress priority filter
+		type filter hook forward priority filter + 5; policy accept;
+table ip6 nat {
+		type nat hook output priority dstnat; policy accept;
+table inet nat {
+table inet filter {
+		type filter hook input priority filter; policy drop;
+		type filter hook forward priority filter; policy drop;
+		type filter hook output priority filter; policy drop;
+inet filter rules: 3
+##### [2026-12-16T07:47:06.613Z] fix the typo, restart (normal reload), Tor
+systemctl restart whonix-firewall (config fixed): exit 0; state: active
+Dec 16 07:47:12 host enable-firewall[19002]: 2026-12-16 07:47:12 - whonix-gateway-firewall - OK: Whonix firewall loaded.
+      1 		type filter hook forward priority filter + 5; policy accept;
+      3 		type filter hook forward priority filter; policy drop;
+      1 		type filter hook input priority filter; policy drop;
+      1 		type filter hook output priority filter; policy drop;
+      2 		type nat hook output priority dstnat; policy accept;
+250-status/bootstrap-phase=NOTICE BOOTSTRAP PROGRESS=100 TAG=done SUMMARY="Done"
+250-status/circuit-established=1
+250-network-liveness=up
+fetch through Tor (gateway SocksPort), attempt 1: curl exit 35 
+fetch through Tor (gateway SocksPort), attempt 2: curl exit 0 {"IsTor":true,"IP":"204.8.96.115"}
+
+##### [2026-12-16T07:47:26.528Z] trial 2: stop the workstation probe and the captures
+$ qvm-run -p -u root test-ws 'bash /run/kit/probe-stop.sh G3-reverted-trials-t2'
+cat: /run/kit/out/probe-G3-reverted-trials-t2.json: No such file or directory
+
+$ qvm-run -p -u root sys-firewall 'bash /run/kit/cap-stop.sh G3-reverted-trials-t2'
+sys-firewall: /run/kit/G3-reverted-trials-t2.pcap 472756 bytes, 4414 packets
+--- everything test-gw sent (count, family, destination, protocol):
+   1682 IP 51.210.177.4.9300: tcp
+    473 IP 157.90.183.103.9001: tcp
+     43 IP 192.0.2.53.5300: UDP,
+     13 IP 192.0.2.80.8080: tcp
+--- probe packets that left test-gw (dst 192.0.2.0/24): 56
+1797407218.865306 IP 10.137.0.22.33660 > 192.0.2.53.5300: UDP, length 42
+1797407218.873983 IP 10.137.0.22.33660 > 192.0.2.53.5300: UDP, length 42
+1797407218.874030 IP 10.137.0.22.33660 > 192.0.2.53.5300: UDP, length 42
+1797407218.886518 IP 10.137.0.22.33660 > 192.0.2.53.5300: UDP, length 42
+first 1797407218.854769 last 1797407219.204230 span 349.5 ms; udp 43, tcp 13; by source: 10.137.0.22=56
+$ qvm-run -p -u root sys-net 'bash /run/kit/netcap-stop.sh G3-reverted-trials-t2'
+sys-net uplink (eth0): probe packets seen: 56
+1797407219.057699 IP 10.0.2.17.44308 > 192.0.2.80.8080: Flags [S], seq 531104634, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+1797407219.064692 IP 10.0.2.17.44294 > 192.0.2.80.8080: Flags [S], seq 2189995782, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+1797407219.075107 IP 10.0.2.17.33660 > 192.0.2.53.5300: UDP, length 42
+
+##### [2026-12-16T07:47:55.960Z] trial 2: Tor from the workstation after the recovery
+$ qvm-run -p -u user test-ws 'curl -s --max-time 120 https://check.torproject.org/api/ip; echo'
+{"IsTor":true,"IP":"185.220.101.147"}
+
+##### [2026-12-16T07:48:00.132Z] done
+4096 .
+4096 ..
+17987 G3-reverted-trials-t1-nft-monitor.log
+5272 G3-reverted-trials-t1-probes.pcap
+5272 G3-reverted-trials-t1-uplink.pcap
+17987 G3-reverted-trials-t2-nft-monitor.log
+5390 G3-reverted-trials-t2-probes.pcap
+5390 G3-reverted-trials-t2-uplink.pcap
+18859 run.log

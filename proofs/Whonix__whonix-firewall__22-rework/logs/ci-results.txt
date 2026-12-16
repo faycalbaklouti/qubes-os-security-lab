@@ -1,0 +1,117 @@
+old head 03a5eb8d72059330864f13aeece99f055fd62e5a tree 935a8d0e49190ebb2a38e5c01f7e57108cf8bf2f
+new head dbf0f906707fe71ace07a7fa6a7cec5f49a81bc7 tree 935a8d0e49190ebb2a38e5c01f7e57108cf8bf2f
+--- arm reverted vs n3
+396,398c396
+<       ## Accept ICMPv6 neighbor discovery, which IPv6 needs to reach the gateway.
+<       ${nftables_cmd} add rule inet filter output icmpv6 type "{ nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert }" counter accept
+<       ${nftables_cmd} add rule inet filter output meta l4proto != tcp counter reject
+---
+>       ${nftables_cmd} add rule inet filter output ip protocol != tcp counter reject
+--- arm swapped vs n3
+397d396
+<       ${nftables_cmd} add rule inet filter output icmpv6 type "{ nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert }" counter accept
+398a398
+>       ${nftables_cmd} add rule inet filter output icmpv6 type "{ nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert }" counter accept
+--- arm below-accept vs n3
+397,398c397
+<       ${nftables_cmd} add rule inet filter output icmpv6 type "{ nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert }" counter accept
+<       ${nftables_cmd} add rule inet filter output meta l4proto != tcp counter reject
+---
+>       true
+426a426,427
+>         ${nftables_cmd} add rule inet filter output icmpv6 type "{ nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert }" counter accept
+>         ${nftables_cmd} add rule inet filter output meta l4proto != tcp counter reject
+--- arm nd-drop vs n3
+397c397
+<       ${nftables_cmd} add rule inet filter output icmpv6 type "{ nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert }" counter accept
+---
+>       ${nftables_cmd} add rule inet filter output icmpv6 type "{ nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert }" counter drop
+--- arm nd-no-advert vs n3
+397c397
+<       ${nftables_cmd} add rule inet filter output icmpv6 type "{ nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert }" counter accept
+---
+>       ${nftables_cmd} add rule inet filter output icmpv6 type "{ nd-router-solicit, nd-neighbor-solicit }" counter accept
+--- arm nd-five vs n3
+397c397
+<       ${nftables_cmd} add rule inet filter output icmpv6 type "{ nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert }" counter accept
+---
+>       ${nftables_cmd} add rule inet filter output icmpv6 type "{ nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, nd-redirect }" counter accept
+=== suite
+base: dry-run rc=0 95 passed, 0 failed (14 tests)
+base: reloadfirewall_errexit rc=0
+n1: dry-run rc=0 95 passed, 0 failed (14 tests)
+n1: reloadfirewall_errexit rc=0
+n2: dry-run rc=0 95 passed, 0 failed (14 tests)
+n2: reloadfirewall_errexit rc=0
+n3: dry-run rc=0 95 passed, 0 failed (14 tests)
+n3: reloadfirewall_errexit rc=0
+reverted: dry-run rc=1 94 passed, 1 failed (14 tests)
+  reverted ./tests/test_firewall_dry_run.sh: FAIL: workstation-default: ND accept, non-TCP reject, accept not in order
+reverted: reloadfirewall_errexit rc=0
+swapped: dry-run rc=1 94 passed, 1 failed (14 tests)
+  swapped ./tests/test_firewall_dry_run.sh: FAIL: workstation-default: ND accept, non-TCP reject, accept not in order
+swapped: reloadfirewall_errexit rc=0
+below-accept: dry-run rc=1 94 passed, 1 failed (14 tests)
+  below-accept ./tests/test_firewall_dry_run.sh: FAIL: workstation-default: ND accept, non-TCP reject, accept not in order
+below-accept: reloadfirewall_errexit rc=0
+nd-drop: dry-run rc=1 94 passed, 1 failed (14 tests)
+  nd-drop ./tests/test_firewall_dry_run.sh: FAIL: workstation-default: ND accept, non-TCP reject, accept not in order
+nd-drop: reloadfirewall_errexit rc=0
+nd-no-advert: dry-run rc=1 94 passed, 1 failed (14 tests)
+  nd-no-advert ./tests/test_firewall_dry_run.sh: FAIL: workstation-default: ND accept, non-TCP reject, accept not in order
+nd-no-advert: reloadfirewall_errexit rc=0
+nd-five: dry-run rc=1 94 passed, 1 failed (14 tests)
+  nd-five ./tests/test_firewall_dry_run.sh: FAIL: workstation-default: ND accept, non-TCP reject, accept not in order
+nd-five: reloadfirewall_errexit rc=0
+=== modes
+base full: nft --check ok
+base allow-udp: nft --check ok
+base timesync: nft --check ok
+base ip-list: nft --check ok
+base tunnel: nft --check ok
+n3 full: nft --check ok
+n3 allow-udp: nft --check ok
+n3 timesync: nft --check ok
+n3 ip-list: nft --check ok
+n3 tunnel: nft --check ok
+CHANGED: full
+38c38,39
+< add rule inet filter output ip protocol != tcp counter reject
+---
+> add rule inet filter output icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } counter accept
+> add rule inet filter output meta l4proto != tcp counter reject
+IDENTICAL: allow-udp
+CHANGED: timesync
+76c76,77
+< add rule inet filter output ip protocol != tcp counter reject
+---
+> add rule inet filter output icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } counter accept
+> add rule inet filter output meta l4proto != tcp counter reject
+CHANGED: ip-list
+38c38,39
+< add rule inet filter output ip protocol != tcp counter reject
+---
+> add rule inet filter output icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } counter accept
+> add rule inet filter output meta l4proto != tcp counter reject
+IDENTICAL: tunnel
+=== generated vs tracked
+workstation-default: same (skuid lines excluded)
+workstation-ip-list: same (skuid lines excluded)
+workstation-timesync: same (skuid lines excluded)
+=== build
+container: Debian GNU/Linux 13 (trixie) debhelper=13.24.2
+BUILD_OK base: 3:19.6-1 99a34c49b92a6a519a54daef86e7745d9eea322e9f088f92eb8c5b31b330f069
+BUILD_OK n3: 3:19.6-1 be20fec0f02d00c81ca03cdd74d475fceeadec9b4ff4c597ad537d428c9e5453
+--- stock vs fix (files that differ):
+8c8
+< 45af2b0d240db7c45f385fb46a75211ae565ae306346fae2ddcff007d347946d  ./usr/bin/whonix-workstation-firewall
+---
+> c3f1557e041075793a59710ca269725d1227bff3d030a4c487d52d9f2fb34039  ./usr/bin/whonix-workstation-firewall
+=== shortstat
+ 5 files changed, 20 insertions(+), 6 deletions(-)
+2	1	test-output/new/workstation-default.nft
+2	1	test-output/new/workstation-ip-list.nft
+2	1	test-output/new/workstation-timesync.nft
+11	2	tests/test_firewall_dry_run.sh
+3	1	usr/bin/whonix-workstation-firewall
+R4_VERIFY_DONE
