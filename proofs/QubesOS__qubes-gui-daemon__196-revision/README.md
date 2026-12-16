@@ -40,3 +40,18 @@ A window manager that produces this state; none is known. qubes-guid at start-up
 - `logs/196b-guid-<build>.log` and `logs/196b-xephyr-<build>.log`: the output of qubes-guid and Xephyr; the second `main` run overwrote the first `main` files.
 
 Written with AI assistance: AI agents ran these tests and wrote this page, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-gui-daemon#196 -->
+## Models used for each step of QubesOS/qubes-gui-daemon#196
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution: found in the 9-12 Dec expansion passes) |
+| verification | Claude Opus 5.5: bare-metal run of 12 Dec of this tree (lane L2-e2e-gui; published proof proofs/QubesOS__qubes-gui-daemon__196) and the issue record (lane TR2a); entry-selection run of 16 Dec on real hardware (this lane); advisory reviewers Claude Fable 5.2, Claude Opus 5.5 and Gemini 4 Carbon (document) |
+| code | Claude Opus 5.5 (this lane, RESUBMIT-V3-gui-daemon-2; every changed line written in this session with the edit tool; transcript /srv/lanes/RESUBMIT-V3-gui-daemon-2/out.jsonl on aws2); the PR's code: Claude Opus 5.5 (attribution), same tree |
+| review | GPT 6.3 Astra (actual model gpt-6.3-astra): this lane's plan round 1 and shape round 2 (COUNCIL/RESUBMIT-V3-gui-daemon-2-PR-196), Gemini 4 Carbon and Claude Opus 5.5: branch reviews of 9-10 Dec (attribution) |
+| text | Claude Opus 5.5 (prose_writer.py, clean context, from FACTS.md, the final diff and three merged maintainer PR bodies); cuts and reader test by GPT 6.3 Astra (COUNCIL/RESUBMIT-V3-gui-daemon-2-PR-196-body round 1); the disclosure sentence and the edits listed in that round's RESPONSES.md by Claude Opus 5.5 (this lane); the old body (Claude Opus 5.5, attribution) is replaced |
+| kind judgement | [bug:low] from the orchestrator's brief (16 Dec); this lane's critics (GPT 6.3 Astra) agreed |
+<!-- /models: QubesOS/qubes-gui-daemon#196 -->

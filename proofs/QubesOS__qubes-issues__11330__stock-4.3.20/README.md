@@ -21,7 +21,7 @@ From the lanes' transcripts and records, refusal fallbacks included.
 |---|---|
 | finding | Gemini 4 Neon (fourth-pass hunt lanes, 2 Dec; attribution.json) |
 | verification | Gemini 4 Neon (fourth-pass hostile verifiers, 2 Dec; attribution.json); stock 4.3.20 dom0 re-run in the proof folder by Claude Opus 5.5 (lane RESUBMIT-ISSUES-qi-1, 14 Dec) |
-| review | earlier review: unknown (attribution.json); this rework: GPT 6.3 Astra (this lane's council: round 1 plan critic, rounds 2-4 cuts and readers) |
-| text | earlier text: Claude Opus 5.5 and Gemini 4 Argon (attribution.json); this rework: Claude Opus 5.5 (prose_writer.py, writer gate; Fable 5.2 access constrained), cuts by GPT 6.3 Astra, restorations by Claude Opus 5.5 (no restoration in round 4) |
+| review | earlier review: unknown (attribution.json); this rework: GPT 6.3 Astra (this lane's council: round 1 plan critic, rounds 2-4 cuts and readers; hold-fix plan critic and title cut and reader), Gemini 4 Neon (hold-fix round 2 body cut and reader) |
+| text | earlier text: Claude Opus 5.5 and Gemini 4 Argon (attribution.json); this rework: Claude Opus 5.5 (prose_writer.py, writer gate; Fable 5.2 access constrained; hold-fix release-line edit and two whitespace fixes), cuts by GPT 6.3 Astra (rounds 2-4) and Gemini 4 Neon (hold-fix round 2, deletions only) |
 | kind judgement | [bug:low] kept from the filed issue (earlier judge model unknown, attribution.json); unchanged by this lane (Claude Opus 5.5) |
 <!-- /models: QubesOS/qubes-issues#11330 -->

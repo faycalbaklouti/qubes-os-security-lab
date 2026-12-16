@@ -86,3 +86,18 @@ builds are at the end of the log.
 The script calls the receiving qube `test-x1`. On 16 Dec no qube with that name exists on the host.
 
 Written with AI assistance: an AI agent ran the builds and the tests and wrote this page from their logs.
+
+<!-- models: QubesOS/qubes-linux-utils#157 -->
+## Models used for each step of QubesOS/qubes-linux-utils#157
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | none: reported by a person (unman) in QubesOS/qubes-issues#10936 (RESUBMIT-ATTRIB/attribution.json) |
+| verification | Claude Opus 5.5 (lane IF2, 13 Dec: nested-lab before/after and regression runs, attribution.json); Claude Opus 5.5 (lane RESUBMIT-CODE-linux-utils-w2, 15 Dec: bare-metal official, fixed and reverted runs, by its notes, transcript not on aws2); Claude Opus 5.5 (this lane, 16 Dec: CI test commands on main and on the commit, transcript /srv/lanes/RESUBMIT-V3-linux-utils-2/out.jsonl on aws2) |
+| code | Claude Opus 5.5 (lane IF2, 13 Dec, attribution.json); re-derived in this lane by Claude Opus 5.5 on a fresh branch from main, giving the identical tree cd173011 (DECISION.md) |
+| review | unknown: pre-posting review by judge JQ-IF2 (attribution.json, no session record), GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon: earlier rework council rounds 1-3, 15 Dec (shape: ship), GPT 6.3 Astra: this lane's plan round 1 (1 blocking point, answered), Gemini 4 Neon: this lane's shape round 2 (ship, tree cd173011); GPT 6.3 Astra failed in that round, not counted, GPT 6.3 Astra: this lane's prose round (cut and reader) |
+| text | Claude Opus 5.5 (prose_writer.py draft, WRITER-OUT model=claude-opus-5-5); GPT 6.3 Astra (cut round); Claude Opus 5.5 (this lane: fold split, Fixes line, disclosure sentence, one restored fold summary) |
+| kind judgement | Claude Opus 5.5 (this lane: bug:low kept), GPT 6.3 Astra agreed in plan round 1 |
+<!-- /models: QubesOS/qubes-linux-utils#157 -->

@@ -74,3 +74,18 @@ Not tested: the `release4.3` branch, which has the same code but isn't part of t
 (unchanged).
 
 Written with AI assistance: an AI agent wrote this page and ran every test on it, with no manual check.
+
+<!-- models: QubesOS/qubes-desktop-linux-common#84 -->
+## Models used for each step of QubesOS/qubes-desktop-linux-common#84
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json: found in the 9-12 Dec expansion passes, no record ties it to a session) |
+| verification | Claude Opus 5.5, lane L1-e2e-dom0 (first end-to-end proof of the old head, 12 Dec, attribution.json), anthropic/claude-opus-5-5, this lane: CI arms (main, fix, final, base, reverted, basename variant), RPM builds and the bare-metal end-to-end run of 16 Dec on tree 6a89d029 |
+| code | anthropic/claude-opus-5-5, lane RESUBMIT-V3-desktop-linux-common-2, session of 16 Dec from 07:42 UTC (transcript /srv/lanes/RESUBMIT-V3-desktop-linux-common-2/out.jsonl on aws2, all 254 assistant messages claude-opus-5-5): both commits written in this session; nothing reused from RESUBMIT-CODE-desktop-linux-common-w2 (its transcript is missing). The old head 4f674781 was written by Claude Opus 5.5 (attribution.json). |
+| review | earlier reviews of the old head: Gemini 4 Carbon and Claude Opus 5.5 (two sessions) (attribution.json), openai/gpt-6.3-astra: plan round 1, patch round 2 (clean), shape round 3 (ship, tree 6a89d029) (/srv/qubes-lab/runs/completion-20261212/COUNCIL/RESUBMIT-V3-desktop-linux-common-2-PR-84), openai/gpt-6.3-astra: body prose rounds 1-3, cut-only with reader check, all clean (/srv/qubes-lab/runs/completion-20261212/COUNCIL/RESUBMIT-V3-desktop-linux-common-2-PR-84-body) |
+| text | body: claude-opus-5-5 via prose_writer.py (body-draft.md), cut by openai/gpt-6.3-astra in three rounds; issue line moved below the folds, Testing fold merged to five sentences and the disclosure sentence written by anthropic/claude-opus-5-5 (this lane), each before a cut round; commit messages and proof README: anthropic/claude-opus-5-5 (this lane) |
+| kind judgement | unknown for the original [bug:low] (attribution.json lists none); kept by anthropic/claude-opus-5-5 in this lane: only dom0 or a management qube can set menu-items, so no qube boundary is crossed (qubes-issues#11324 closed as not planned) |
+<!-- /models: QubesOS/qubes-desktop-linux-common#84 -->

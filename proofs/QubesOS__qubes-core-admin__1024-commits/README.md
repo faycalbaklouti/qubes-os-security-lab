@@ -46,3 +46,20 @@ Only `TC_20_BackupTarget` in `qubes/tests/backup.py` ran:
 Each folder in `ci/` holds one run: `env.txt` (commit, tree, time, image), `exit-codes.txt`, `tests.log`, `failed-ids.txt`, and for whole-suite runs `versions.txt`, `pylint.log`, `mypy.log` and `black.log`. `scripts/ci-run.sh` and `scripts/jobs.sh` ran them.
 
 Written with AI assistance: a user reported the bug, and AI models wrote the patch and this page and ran the tests in a container, with no check by hand.
+
+<!-- models: QubesOS/qubes-core-admin#1024 -->
+## Models used for each step of QubesOS/qubes-core-admin#1024
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | a person (rustybird, QubesOS/qubes-issues#9739) for the reported hang; the full-queue hang seen by Claude Opus 5.5 (12 Dec) and reproduced live by Claude Fable 5.2 (14 Dec) |
+| verification | Claude Opus 5.5 (live run of the first version, 12 Dec); Claude Fable 5.2 (live run of the two fixes, the probe and unit arms, 14 Dec, lane RESUBMIT-CODE-core-admin-w2c); Claude Opus 5.5 (this lane: CI on main and each of the five commits, unit arms per fix, tests on the merge with main, patch-to-commit check) |
+| code | Claude Fable 5.2 (both fixes, all tests and both fix messages, 14 Dec, lane RESUBMIT-CODE-core-admin-w2c; the first fix's deletion is the same change as in the 12 Dec patch by Claude Opus 5.5); Claude Opus 5.5 (this lane: the five-commit layout, the first fix message without its test paragraph, and the three tests commits' messages) |
+| review | none recorded before the PR was opened (attribution.json), Gemini 4 Neon, Claude Opus 5.5, Gemini 4 Carbon, GPT 6.3 Astra (council RESUBMIT-CODE-core-admin-w2c-PR1024, rounds 1-5, 14-15 Dec; shape round 5 all ship), GPT 6.3 Astra (this lane: plan round 1, shape round 2 and shape round 3 on the final series, prose cut and reader round 1 on body and title) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context; its writer gate chose Opus 5.5 because Fable access is constrained, MODEL.txt); cuts by GPT 6.3 Astra; the disclosure sentence by Claude Opus 5.5 (this lane); the title cut by GPT 6.3 Astra |
+| kind judgement | bug:mid kept: Claude Opus 5.5 (this lane); GPT 6.3 Astra agreed in plan round 1 |
+| proof readme | Claude Opus 5.5 (this lane: the per-commit page; the live page is the published one of 14 Dec by Claude Fable 5.2) |
+| decision facts push item | Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-core-admin#1024 -->

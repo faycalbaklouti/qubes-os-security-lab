@@ -70,3 +70,18 @@ Qubes OS 4.3.2 on real hardware, dom0 kernel 6.18.66-2.qubes.fc41, Xen 4.19.6, P
 The abort and flood cases are in `logs/t200w.log`, with the daemon's log of each case beside it. The three flood logs are cut to their first and last lines, since they have one line per command. The normal-use runs are in `logs/t200r.log` and `logs/t200r-first.log`. Build logs are in `build/`, scripts in `kit/`, checksums in `SHA256SUMS`.
 
 Written with AI assistance: AI agents ran these tests and wrote this page, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-gui-daemon#200 -->
+## Models used for each step of QubesOS/qubes-gui-daemon#200
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution: found in the 9-12 Dec expansion passes; no record names the session) |
+| verification | Claude Opus 5.5: bare-metal run of 15 Dec of this tree (lane RESUBMIT-CODE-gui-daemon-w2b, Claude Opus 5.5 by its notes; its transcript isn't on aws2) and of 12 Dec of the old head (lane L2-e2e-gui, session counts); binary match of the tested RPM with this tree on 16 Dec (this lane) |
+| code | Claude Opus 5.5 (this lane, RESUBMIT-V3-gui-daemon-2; every changed line written in this session with the edit tool; transcript /srv/lanes/RESUBMIT-V3-gui-daemon-2/out.jsonl on aws2); design and test plan from lane RESUBMIT-CODE-gui-daemon-w2b; the old head's code: Claude Opus 5.5 (attribution, 36 of 45 added lines matched), replaced |
+| review | GPT 6.3 Astra (actual model gpt-6.3-astra): this lane's plan, patch and shape rounds 1-3 (COUNCIL/RESUBMIT-V3-gui-daemon-2-PR-200), GPT 6.3 Astra and Gemini 4 Neon: lane w2b's councils of 15 Dec (by its proof README), Claude Opus 5.5: judge JQ3-L2a, 12 Dec (old head) |
+| text | Claude Opus 5.5 (prose_writer.py, clean context, from FACTS.md, the final diff and three merged maintainer PR bodies); cuts and reader test by GPT 6.3 Astra (COUNCIL/RESUBMIT-V3-gui-daemon-2-PR-200-body round 1); the disclosure sentence and the edits listed in that round's RESPONSES.md by Claude Opus 5.5 (this lane); the old body (Gemini 4 Neon and Claude Opus 5.5, attribution) is replaced |
+| kind judgement | [bug:mid] from the orchestrator's brief (16 Dec); this lane's plan critic (GPT 6.3 Astra) agreed: bug, DoS only, no isolation break |
+<!-- /models: QubesOS/qubes-gui-daemon#200 -->

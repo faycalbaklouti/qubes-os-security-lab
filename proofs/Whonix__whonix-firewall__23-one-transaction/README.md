@@ -133,3 +133,18 @@ How long the lockdown takes, five runs each (`function/timing.log`). The host wa
 - `kit/`: the dom0 scripts and the scripts that ran in the qubes.
 
 Written with AI assistance: an AI model wrote the change, ran every test on this page and wrote the page, and the results are the logged command output.
+
+<!-- models: Whonix/whonix-firewall#23 -->
+## Models used for each step of Whonix/whonix-firewall#23
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Neon (lane EXP-U15, RESUBMIT-ATTRIB attribution.json, session counts); the bug was first reported by the user viajred on the Whonix forum (https://forums.whonix.org/t/23583) |
+| verification | Claude Fable 5.2 (lane EXP-U15-ver, 13 Dec live proof; attribution.json: self-report, no session record), Claude Opus 5.5 (this lane: dry-run suite, function-level arms, timing, .deb builds, live run on Qubes OS 4.3.2 on 16 Dec; 439 assistant messages, all anthropic/claude-opus-5-5, no refusal fallback) |
+| code | Claude Opus 5.5 (this lane wrote every changed line and the commit message in this session). Replaces 2b646a40, whose patch attribution.json records as Claude Fable 5.2 (lane EXP-U15-ver, self-report, no session record). The earlier rework RESUBMIT-CODE-Whonix-whonix-firewall-w2 left no transcript on aws2, so none of its code was reused; only its test-kit scripts (harness, not submitted) were adapted. |
+| review | Claude Opus 5.5 (judge JQ-EXP-U15-ver before the 13 Dec post, attribution.json session counts), GPT 6.3 Astra (council RESUBMIT-V3-Whonix-whonix-firewall-2-PR-23: round 1 plan, round 2 patch, round 3 shape on tree 1d327263 = ship), GPT 6.3 Astra (council RESUBMIT-V3-Whonix-whonix-firewall-2-PR-23-body round 1: cut-only prose round and reader test on body and title, clean) |
+| text | PR body: Claude Opus 5.5 in the clean-context prose_writer.py session (FACTS.md, final diff, merged Whonix/whonix-firewall #10, #9, #8 as examples), then this lane (Claude Opus 5.5) replaced the template checklist and the testing folds with a five-sentence fold and three decisive-line folds and added the disclosure; cut-only round by GPT 6.3 Astra, all cuts taken. Commit message and title: Claude Opus 5.5 (this lane). Proof README: Claude Opus 5.5 (this lane). |
+| kind judgement | [bug:low], kept from the skeptical verifier of lane EXP-U15-ver (Claude Fable 5.2, self-report); confirmed by this lane (Claude Opus 5.5) and by the round-1 plan critic GPT 6.3 Astra |
+<!-- /models: Whonix/whonix-firewall#23 -->

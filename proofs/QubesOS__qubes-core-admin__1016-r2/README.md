@@ -107,3 +107,20 @@ Only `qubes/tests/rpc_getdate.py` ran:
 - `ci/`: one folder per run of the CI commands or the unit arms: `env.txt` (commit, tree, time, image), `exit-codes.txt`, `tests.log`, `failed-ids.txt`, and for whole-suite runs `versions.txt`, `pylint.log`, `mypy.log` and `black.log`.
 
 Written with AI assistance: AI models found the bug in a code audit, wrote the patch and this page, and ran the tests on Qubes OS 4.3.2 and in a container, with no check by hand.
+
+<!-- models: QubesOS/qubes-core-admin#1016 -->
+## Models used for each step of QubesOS/qubes-core-admin#1016
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution.json: found in the 9-12 Dec expansion passes; no lane or record names the finder) |
+| verification | Claude Fable 5.2 (first live set, unit arms and CI, 14 Dec, lane RESUBMIT-CODE-core-admin-w2b); Claude Opus 5.5 (later live sets, bare-metal bursts and probes, 15 Dec, same lane); Claude Opus 5.5 (this lane: CI on main and each commit, unit arms, tests on the merge with main) |
+| code | Claude Fable 5.2 (the time limit in both scripts, the tests, the load_tests and %files lines, lane RESUBMIT-CODE-core-admin-w2b, 14 Dec); Claude Opus 5.5 (the tests' skip condition and the fix commit's message, same lane, 15 Dec); Claude Opus 5.5 (this lane: the split into two commits and the tests commit's message). It replaces the PR's commits, which Gemini 4 Carbon wrote |
+| review | Claude Fable 5.2 and Gemini 4 Carbon (reviews of the first version, C1-review-fable and C2-review-carbon; attribution.json), GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 (council RCW2B-1016, rounds 1-10, 14-15 Dec; last shape round clean), GPT 6.3 Astra (this lane: plan round 1, shape round 2, prose cut and reader round 1 on body and title) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context; its writer gate chose Opus 5.5 because Fable access is constrained, MODEL.txt); cuts by GPT 6.3 Astra; the disclosure sentence and one whitespace fix after the cut by Claude Opus 5.5 (this lane) |
+| kind judgement | bug:mid kept: Claude Opus 5.5 (this lane); GPT 6.3 Astra agreed in plan round 1 |
+| proof readme | Claude Opus 5.5 (this lane, written from the raw logs; the earlier README is not used) |
+| decision facts push item | Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-core-admin#1016 -->

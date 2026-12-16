@@ -55,3 +55,18 @@ Qubes OS 4.3.2 on real hardware, dom0 kernel 6.18.66-2.qubes.fc41, Xen 4.19.6, X
 The whole run is in `logs/t201x.log`, with the logs of the nested X server, the stand-in window and `qubes-guid` of each arm beside it. Build logs are in `build/`, scripts in `kit/`, checksums in `SHA256SUMS`.
 
 Written with AI assistance: AI agents ran these tests and wrote this page, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-gui-daemon#201 -->
+## Models used for each step of QubesOS/qubes-gui-daemon#201
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | none (problem reported by a person: QubesOS/qubes-issues#10465) |
+| verification | Claude Opus 5.5: lock-screen frame captures on 4.3.20 (lane IF9, self-report, no transcript on aws2; published proof at tracker 135db2a4); stacking run on main on real hardware, 15 Dec (lane w2b, Claude Opus 5.5 by its notes); .text identity of the final tree with the tested head, 16 Dec (this lane) |
+| code | Claude Opus 5.5 (this lane, RESUBMIT-V3-gui-daemon-2; every changed line written in this session with the edit tool; transcript /srv/lanes/RESUBMIT-V3-gui-daemon-2/out.jsonl on aws2); the PR's code: Claude Opus 5.5 (lane IF9, self-report), same machine code |
+| review | GPT 6.3 Astra (actual model gpt-6.3-astra): this lane's plan, patch and shape rounds 1-3 (COUNCIL/RESUBMIT-V3-gui-daemon-2-PR-201), GPT 6.3 Astra and Gemini 4 Neon: lane w2b's councils of 15 Dec (by its proof README), Claude Opus 5.5: judge JQ-IF9, 13 Dec |
+| text | Claude Opus 5.5 (prose_writer.py, clean context, from FACTS.md, the final diff and three merged maintainer PR bodies); cuts and reader test by GPT 6.3 Astra (COUNCIL/RESUBMIT-V3-gui-daemon-2-PR-201-body round 1); the disclosure sentence and the edits listed in that round's RESPONSES.md by Claude Opus 5.5 (this lane); the old body (Claude Opus 5.5, lane IF9 and judge JQ-IF9) is replaced |
+| kind judgement | [bug:mid]: the 14 Dec kind check SEC-KIND-SWEEP-20261214 refused a retitle to sec (held); this lane's plan critic (GPT 6.3 Astra) agreed; the orchestrator's brief says [bug:mid] |
+<!-- /models: QubesOS/qubes-gui-daemon#201 -->

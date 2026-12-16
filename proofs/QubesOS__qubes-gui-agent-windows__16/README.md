@@ -70,3 +70,18 @@ What `0x100` presses on master depends on what follows the table in that build.
 - A real GUI daemon never sends these keycodes. The hook in the test daemon only replaces the keycode of F12.
 
 Written with AI assistance: AI models found the bug, wrote the patch, ran the builds, the live runs and the harness, and wrote this page, with no step checked by hand.
+
+<!-- models: QubesOS/qubes-gui-agent-windows#16 -->
+## Models used for each step of QubesOS/qubes-gui-agent-windows#16
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Neon (fourth-pass hunt lanes of 2 Dec; RESUBMIT-ATTRIB/attribution.json, evidence: document) |
+| verification | Gemini 4 Neon (fourth-pass hostile verifiers of 2 Dec, attribution.json); this lane's EWDK builds, live three-arm run on bare-metal Qubes OS 4.3.2 and Wine harness re-run: Claude Opus 5.5 (transcript /srv/lanes/RESUBMIT-V3-gui-agent-windows-2/out.jsonl on aws2, 550 of 550 assistant messages claude-opus-5-5); the test qubes-guid build and the Wine driver reused from earlier lanes (L7, Trace 49) as harness code |
+| code | first version bf24f56ad4 by Claude Opus 5.5 (Lane S7, 4 Dec, attribution.json); the commit of 10 Dec created in a Gemini 4 Carbon session; revision dc8ae589 writer not recorded; this tree written again in this lane by Claude Opus 5.5 and byte-identical to the approved tree; commit message by Claude Opus 5.5 (prose_writer) with cuts by GPT 6.3 Astra |
+| review | omeg (maintainer) reviewed and approved tree 28c40f81 on 10 Dec, CI comment of 14 Dec judged by Claude Opus 5.5 (JQ-COMMENTS-20261214, attribution.json), council RESUBMIT-V3-gui-agent-windows-2-PR-16 round 1 plan: GPT 6.3 Astra, council RESUBMIT-V3-gui-agent-windows-2-PR-16 round 2 shape on tree 28c40f81: GPT 6.3 Astra (ship), council RESUBMIT-V3-gui-agent-windows-2-PR-16-body rounds 1-2 cut and reader: GPT 6.3 Astra |
+| text | PR body, title and commit message by Claude Opus 5.5 (prose_writer, clean context) with cuts by GPT 6.3 Astra; FACTS.md, the verbatim trace lines, the disclosure sentence and the proof README by Claude Opus 5.5 (this lane); the replaced original body by Gemini 4 Carbon and its 10 Dec revision and the 14 Dec CI comment by Claude Opus 5.5 (attribution.json) |
+| kind judgement | Claude Opus 5.5 (this lane, [bug:low] kept on the maintainer's words 'Input source is gui daemon, so the impact is limited'), agreed by GPT 6.3 Astra in plan round 1 |
+<!-- /models: QubesOS/qubes-gui-agent-windows#16 -->

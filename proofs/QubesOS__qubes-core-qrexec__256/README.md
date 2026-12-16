@@ -71,7 +71,7 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | Step | Model |
 |---|---|
 | finding | Gemini 4 Neon (fourth-pass hunt lanes, 2 Dec; RESUBMIT-ATTRIB/attribution.json) |
-| verification | Claude Opus 5.5 (L3-e2e-ipc, 12 Dec; attribution.json), Gemini 4 Neon (fourth-pass hostile verifiers, 2 Dec; attribution.json), Claude Opus 5.5 (this lane RESUBMIT-V3-core-qrexec, 16 Dec: unit-test arms, per-commit CI and the Qubes OS 4.3.2 dom0 run; transcript /srv/lanes/RESUBMIT-V3-core-qrexec/out.jsonl, 94 of 94 assistant messages anthropic/claude-opus-5-5) |
+| verification | Claude Opus 5.5 (L3-e2e-ipc, 12 Dec; attribution.json), Gemini 4 Neon (fourth-pass hostile verifiers, 2 Dec; attribution.json), Claude Opus 5.5 (this lane RESUBMIT-V3-core-qrexec, 16 Dec: unit-test arms, per-commit CI and the Qubes OS 4.3.2 dom0 run; transcript /srv/lanes/RESUBMIT-V3-core-qrexec/out.jsonl, 94 of 94 assistant messages anthropic/claude-opus-5-5), Claude Opus 5.5 (this lane, resume of 16 Dec 08:05 UTC: ASan/UBSan suite on commits 1 to 3; transcript /srv/lanes/RESUBMIT-V3-core-qrexec/out.jsonl) |
 | code | Claude Opus 5.5 (this lane RESUBMIT-V3-core-qrexec, every changed line written on 16 Dec; replaces the Gemini 4 Carbon patch of the old head; transcript /srv/lanes/RESUBMIT-V3-core-qrexec/out.jsonl) |
 | review | Claude Opus 5.5 (CJ-256, 12 Dec, earlier body review; attribution.json), GPT 6.3 Astra (council plan round 1, shape rounds 2 and 3, prose cut and reader round 1 of RESUBMIT-V3-core-qrexec-PR-256-body) |
 | text | Claude Fable 5.1 (prose_writer.py, PR body), cuts by GPT 6.3 Astra (prose round), disclosure sentence, commit messages and proof README by Claude Opus 5.5 (this lane) |

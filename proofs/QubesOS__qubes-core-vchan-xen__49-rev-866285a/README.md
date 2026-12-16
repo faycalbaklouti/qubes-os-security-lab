@@ -141,7 +141,9 @@ From the lanes' transcripts and records, refusal fallbacks included.
 |---|---|
 | finding | anthropic/claude-fable-5-2 with google gemini-4-neon and gemini-4-carbon (lane EXP-U49) |
 | code | anthropic/claude-opus-5-5 (this lane, every changed line) |
-| text | anthropic/claude-opus-5-5 (prose_writer.py), cuts by openai/gpt-6.3-astra |
+| text | anthropic/claude-opus-5-5 (prose_writer.py, clean context, rewritten 16 Dec from the corrected FACTS.md; author restorations and disclosure by anthropic/claude-opus-5-5) |
 | review | openai/gpt-6.3-astra plan round 1, patch rounds 2-3 (all blocking, answered), openai/gpt-6.3-astra shape round 4 on tree 4871cd114c07bf424dde0f75be859510c9688324: ship, 0 blocking (answered in round-4/RESPONSES.md) |
 | tests | anthropic/claude-opus-5-5 (bare-metal Qubes OS 4.3.2) |
+| text plan review | openai/gpt-6.3-astra (body-plan round 1: 4 blocking, all answered) |
+| text review | body round 1: cuts and reader openai/gpt-6.3-astra, body round 2: body cuts and reader ai-gateway/gemini/gemini-4-neon (GPT cut answer empty), title cuts and reader openai/gpt-6.3-astra: clean |
 <!-- /models: QubesOS/qubes-core-vchan-xen#49 -->

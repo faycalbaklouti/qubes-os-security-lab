@@ -151,3 +151,18 @@ All of this ran in the Debian 13 container of [ci/Containerfile](ci/Containerfil
 These are the packages installed in the live run.
 
 Written with AI assistance: an AI model wrote the patch, the tests and this page, and ran every test shown here.
+
+<!-- models: Whonix/whonix-firewall#22 -->
+## Models used for each step of Whonix/whonix-firewall#22
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (session 'Deep audit h12 networking, firewall & Whonix', 1 Dec; RESUBMIT-ATTRIB, copied from #21) |
+| verification | Gemini 4 Carbon (lane L5b, 13 Dec proof, RESUBMIT-ATTRIB); Claude Opus 5.5 (this lane: dry-run suite per commit, six mutation arms, per-mode rulesets, package builds, live run on Qubes OS 4.3.2 on 16 Dec; transcript out.jsonl, every assistant message claude-opus-5-5) |
+| code | Claude Opus 5.5 (this lane, all three commits written in this lane's sessions; the original ce33b36f had no recorded author, RESUBMIT-ATTRIB patch: unknown, so none of it was kept) |
+| review | earlier review of ce33b36f: unknown (RESUBMIT-ATTRIB review: none recorded), GPT 6.3 Astra, council RESUBMIT-V3-Whonix-whonix-firewall-PR-22: round 1 plan (blocking 3), round 2 patch (blocking 3), round 3 shape (shrink 1), round 4 shape on tree 935a8d0e (ship), GPT 6.3 Astra, council RESUBMIT-V3-Whonix-whonix-firewall-PR-22-body round 1: cut-only prose round and reader test on body and title (clean) |
+| text | PR body: Claude Opus 5.5 in the clean-context prose_writer.py session (writer model claude-opus-5-5), from FACTS.md, the final diff and merged PRs #10, #9, #8; template checklists removed and the disclosure sentence added by Claude Opus 5.5 (this lane); cuts by GPT 6.3 Astra taken as is. Commit messages and title: Claude Opus 5.5 (this lane). Proof README: Claude Opus 5.5 (this lane). Earlier body (being replaced): Gemini 4 Carbon and Gemini 4 Neon (RESUBMIT-ATTRIB). |
+| kind judgement | [bug:low] kept from the earlier record; the judging model is not recorded (RESUBMIT-ATTRIB has no step); re-checked by Claude Opus 5.5 in this lane: no security claim, packets were shown arriving on the gateway's interface only |
+<!-- /models: Whonix/whonix-firewall#22 -->

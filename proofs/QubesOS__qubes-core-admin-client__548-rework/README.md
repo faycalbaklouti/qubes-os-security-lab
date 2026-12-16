@@ -60,3 +60,18 @@ Three arms for the 42 tests of the qvm_device test module (`logs/unit-arms.log`)
 `test_300_r4_no_space` can't mount a tmpfs in the container. The extra error is in the GUI daemon tests, which neither commit touches. That test module passed in 3 of 3 reruns on `d715785` (`logs/ci-test-commit-qvm_start_daemon-rerun.log`).
 
 Written with AI assistance: AI models wrote the fix, the test and this page, and ran every test listed here, with no step checked by hand.
+
+<!-- models: QubesOS/qubes-core-admin-client#548 -->
+## Models used for each step of QubesOS/qubes-core-admin-client#548
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | none (problem reported by a person, QubesOS/qubes-issues#9890) |
+| verification | Claude Opus 5.5 (IF1, 12-13 Dec live run of the earlier version); Claude Opus 5.5 (lane RESUBMIT-V3-core-admin-client-2, 16 Dec; transcript /srv/lanes/RESUBMIT-V3-core-admin-client-2/out.jsonl on aws2): unit test arms, CI jobs per commit, installed-package live run of this code on 4.3.36 |
+| code | Claude Opus 5.5 (lane RESUBMIT-V3-core-admin-client-2, 16 Dec; transcript /srv/lanes/RESUBMIT-V3-core-admin-client-2/out.jsonl on aws2): fix rewritten in _load_devices(), test commit and messages; test_007 kept from the earlier revision by the same lane, first written by Claude Opus 5.5 (IF1) |
+| review | Claude Opus 5.5 (judge JQ-IF1, 13 Dec, self-report), GPT 6.3 Astra (this lane: patch rounds 1-2, shape round 4 'ship', prose round 2 cut and reader), Gemini 4 Neon (this lane: patch round 3, via the ai-gateway; GPT 6.3 Astra failed that round) |
+| text | Claude Opus 5.5 (prose_writer.py, which answered on Opus this time), cut by GPT 6.3 Astra in prose round 2 and taken as cut; fold trace, role names and disclosure sentence by Claude Opus 5.5 (this lane). Earlier body: Claude Opus 5.5 (IF1), replaced |
+| kind judgement | [bug:low] kept from the posted title by Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-core-admin-client#548 -->

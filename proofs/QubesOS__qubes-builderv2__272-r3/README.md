@@ -108,3 +108,16 @@ AI models did every step, and nothing was checked by hand. The bug was found dur
 Models used: finding by a session the records don't name, first patch and first end-to-end run by Claude Opus 5.5, review of the first version by Claude Fable 5.2 and Gemini 4 Carbon, the 15 Dec version and its end-to-end runs by Claude Opus 5.5 (critique of its plan and patch by GPT 6.3 Astra and Gemini 4 Neon), code, test, commit messages, signing runs and per-commit checks of this branch by Claude Opus 5.5, critique of the plan and of the final tree by GPT 6.3 Astra, PR description by Claude Opus 5.5 and cut by GPT 6.3 Astra, this page by Claude Opus 5.5.
 
 Written with AI assistance: AI models found the bug, wrote the fix, the test and this page, and ran every test and signing run in containers, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-builderv2#272 -->
+## Models used for each step of QubesOS/qubes-builderv2#272
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| code | Claude Opus 5.5, lane RESUBMIT-V3-builderv2 (session 3 on aws2, 16 Dec): the fix, the test and both commit messages written again in this session (transcript out.jsonl of this lane); the earlier 15 Dec rework of lanes4 is no longer used |
+| text | Claude Opus 5.5 (prose_writer.py, 16 Dec), cut by GPT 6.3 Astra; text unchanged since, as none of its facts changed; the disclosure sentence added by this lane (Claude Opus 5.5) from its records |
+| review | GPT 6.3 Astra: plan round 1, 16 Dec, GPT 6.3 Astra: shape round 1 on tree d51a9d74, 16 Dec (ship; one test comment corrected), GPT 6.3 Astra: shape round 2 on tree c5e6555f, 16 Dec (clean, ship), GPT 6.3 Astra: prose cut and reader test, 16 Dec (clean) |
+| tests | Claude Opus 5.5, this lane: per-commit CI checks and the signing end-to-end run (qubesos-ci container) on 16 Dec |
+<!-- /models: QubesOS/qubes-builderv2#272 -->

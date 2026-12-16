@@ -73,3 +73,18 @@ Debian, Arch, Ubuntu and Windows were not built here. Upstream CI builds them.
 The throwaway qube was shut down and removed. dom0's packages were not changed.
 
 Written with AI assistance: the patch, the checks, the runs and this page were produced by AI, and the results above are copied from the run logs.
+
+<!-- models: QubesOS/qubes-core-qubesdb#89 -->
+## Models used for each step of QubesOS/qubes-core-qubesdb#89
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json has no finding record for #89) |
+| verification | anthropic/claude-opus-5-5 (this lane, 16 Dec: scratch three-arm check, gcc/clang builds, RPM/make all/fuzz builds, bare-metal Qubes OS 4.3.2 live run); earlier regression run of the old head: Claude Opus 5.5 (lane L3-e2e-ipc, 12 Dec, not reused) |
+| code | anthropic/claude-opus-5-5 (this lane; every shipped line written here; the old head 26bc7ef was Gemini 4 Carbon per DEEP-ATTRIB and is not reused) |
+| review | openai/gpt-6.3-astra: council plan, patch and shape rounds 1-3 (shape: ship, tree 45e5eb1e), openai/gpt-6.3-astra: body prose rounds 1-2 (cut and reader), openai/gpt-6.3-astra: internal review RESUBMIT-CODE-core-qubesdb-w2, 15 Dec, no code |
+| text | anthropic/claude-opus-5-5 via prose_writer.py (body draft), cuts by openai/gpt-6.3-astra; commit message, disclosure sentence and proof README by anthropic/claude-opus-5-5 in this lane |
+| kind judgement | unknown: [bug:low] as set by the orchestrator, unchanged; no security claim |
+<!-- /models: QubesOS/qubes-core-qubesdb#89 -->

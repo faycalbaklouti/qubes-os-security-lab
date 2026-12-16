@@ -66,3 +66,18 @@ On each commit, the repository's CI checks pass: shell-lint (shellcheck with all
 - `qusal-pr148-effefb88.patch`: the three tested commits.
 
 Written with AI assistance: an AI model wrote the patch, the test scripts and this page, and ran the tests on a Qubes OS 4.3.2 system.
+
+<!-- models: ben-grande/qusal#148 -->
+## Models used for each step of ben-grande/qusal#148
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB: found in the 9-12 Dec expansion passes, no session record ties it) |
+| verification | Claude Opus 5.5 (this lane, RESUBMIT-V3-ben-grande-qusal: 22-case harness on effefb88, the posted head and b7df35c0; end-to-end run on bare-metal Qubes OS 4.3.2 on the final tree effefb88, 16 Dec 07:23 UTC, and earlier on 830a88df); earlier: Claude Opus 5.5 (I-qusal148, TR2d), Claude Fable 5.2 and Gemini 4 Carbon (review field of tracker advisory 56) |
+| code | Claude Opus 5.5 (this lane wrote every changed line again, including the round-4 change: case-pattern checks and For: trailers; the original 11 Dec commit ade68792aa was by Gemini 4 Carbon and its 12 Dec amendment by Claude Opus 5.5 in I-qusal148, neither reused as code) |
+| review | GPT 6.3 Astra (council rounds 1 plan, 2 patch, 3 shape, this lane), Gemini 4 Neon via ai-gateway (council round 4 shape on tree b7df35c0; GPT 6.3 Astra returned an empty answer that round), GPT 6.3 Astra (council round 5 shape on tree effefb88: ship), GPT 6.3 Astra (prose round 1 on the body, cut and reader), Claude Opus 5.5 (earlier: CJ-148 judge, 12 Dec) |
+| text | Claude Opus 5.5 (body by prose_writer.py in a clean context, then the cut-only round's text with one fact restored by Claude Opus 5.5 in this lane; proof README and commit messages by Claude Opus 5.5, this lane); earlier body texts by Gemini 4 Neon (11 Dec original) and Claude Opus 5.5 (T3, I-qusal148, CJ-148) |
+| kind judgement | Claude Opus 5.5 (this lane: [bug:mid] kept; ben's review comment that a compromised sys-wireguard can name any single endpoint, so no security impact is shown) |
+<!-- /models: ben-grande/qusal#148 -->

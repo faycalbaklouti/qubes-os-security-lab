@@ -41,3 +41,20 @@ Only `test_278_events_skip_features_request` in `qubes/tests/api_admin.py` ran:
 Each folder in `ci/` holds one run: `env.txt` (commit, tree, time, image), `exit-codes.txt`, `tests.log`, `failed-ids.txt`, and for whole-suite runs `versions.txt`, `pylint.log`, `mypy.log` and `black.log`. `scripts/ci-run.sh` and `scripts/jobs.sh` ran them.
 
 Written with AI assistance: AI models found the bug in a code audit, wrote the patch and this page, and ran the tests in a container, with no check by hand.
+
+<!-- models: QubesOS/qubes-core-admin#1022 -->
+## Models used for each step of QubesOS/qubes-core-admin#1022
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Opus 5.5, Claude Fable 5.2 and Gemini 4 Carbon (lane EXP-U5, 12 Dec; attribution.json) |
+| verification | Claude Opus 5.5 (live run of 12 Dec, lane EXP-U5-ver); Claude Fable 5.2 (unit arms and lint, 14 Dec, lane RESUBMIT-CODE-core-admin-w2c); Claude Opus 5.5 (this lane: CI on main and each commit, unit arms, tests on the merge with main) |
+| code | Claude Opus 5.5 (the production line and the test, 12 Dec, lane EXP-U5-ver); Claude Fable 5.2 (the fix commit's message, 14 Dec, lane RESUBMIT-CODE-core-admin-w2c); Claude Opus 5.5 (this lane: the split and the tests commit's message) |
+| review | Claude Opus 5.5 (judge JQ17-U5, 12 Dec), Gemini 4 Neon, Claude Opus 5.5, Gemini 4 Carbon, GPT 6.3 Astra (council RESUBMIT-CODE-core-admin-w2c-PR1022, rounds 1-4, 14 Dec; shape round 4 all ship), GPT 6.3 Astra (this lane: plan round 1, shape round 2, prose cut and reader round 1 on body and title) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context; its writer gate chose Opus 5.5 because Fable access is constrained, MODEL.txt); cuts by GPT 6.3 Astra; the disclosure sentence by Claude Opus 5.5 (this lane) |
+| kind judgement | bug:mid kept: Claude Opus 5.5 (this lane); GPT 6.3 Astra agreed in plan round 1 |
+| proof readme | Claude Opus 5.5 (this lane: the per-commit page; the live page is the published one of 12 Dec) |
+| decision facts push item | Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-core-admin#1022 -->

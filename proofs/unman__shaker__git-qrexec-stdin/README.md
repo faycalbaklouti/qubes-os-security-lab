@@ -120,3 +120,18 @@ of 30 clones worked on main and 30 of 30 with that version. The Debian 13 client
 container matrix there ran that version on Fedora 42, 43 and 44 and Debian 12 and 13.
 
 Written with AI assistance: AI models found the bug, wrote the patch and this page, and ran the tests on Qubes OS 4.3.2.
+
+<!-- models: unman/shaker#38 -->
+## Models used for each step of unman/shaker#38
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json, DEEP-ATTRIB: no lane or record names the finder of unman/shaker#38) |
+| code | Claude Opus 5.5: commit 3f3ae124 (tree 3ba53389) written in lane RESUBMIT-V3-unman-shaker-2 on 16 Dec (transcript /srv/lanes/RESUBMIT-V3-unman-shaker-2/out.jsonl, 354 of 354 assistant messages claude-opus-5-5); it replaces abb38d44, whose line was written by Claude Opus 5.5 on 12 Dec (session ses_d95ca0105ffeaQQombDVGOzjwd, per DEEP-ATTRIB) |
+| verification | Claude Opus 5.5: live three-arm run on Qubes OS 4.3.2 bare metal (main, patched, reverted; Fedora 44 and Debian 13 clients, formula states via qubesctl) and the shell reproducer on all three arms, 16 Dec, this lane. Earlier, for abb38d4: the 12 Dec live run and container matrix (models not recorded), reviewed by Claude Fable 5.2 and Gemini 4 Carbon (tracker advisory 56) |
+| review | plan round 1, 16 Dec: GPT 6.3 Astra (3 blocking points, all answered), shape round 2, 16 Dec, tree 2e22e0cf: Gemini 4 Neon (shrink: drop the dead exec cat; applied). GPT 6.3 Astra failed after 9 s, not counted, shape round 3, 16 Dec, tree 3ba53389: GPT 6.3 Astra (ship, 0 blocking), prose round 1, 16 Dec: GPT 6.3 Astra (cut and reader, clean), before posting on 12 Dec: unknown (DEEP-ATTRIB) |
+| text | PR body by Claude Opus 5.5 through prose_writer.py (model claude-opus-5-5), cut by GPT 6.3 Astra in prose round 1; fact sheet, one corrected clause, two style rewordings before the round, the disclosure sentence, the commit message, the title and the proof README by Claude Opus 5.5 |
+| kind judgement | bug:mid as set when the PR was opened on 12 Dec (model not recorded) and named by the orchestrator; kept by Claude Opus 5.5 in this lane: a client-side hang with no security claim |
+<!-- /models: unman/shaker#38 -->

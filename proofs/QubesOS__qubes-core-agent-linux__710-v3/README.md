@@ -56,3 +56,18 @@ Repository checks (`logs/ci/`):
   28b95535 dropped those too.
 
 Written with AI assistance: AI models wrote the change, the test and this page and ran the live tests and the repository's checks, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-core-agent-linux#710 -->
+## Models used for each step of QubesOS/qubes-core-agent-linux#710
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB: found in the 9-12 Dec expansion passes; no record ties it to a session) |
+| verification | Claude Opus 5.5 (bare-metal live runs, official/control/patched, ./run-tests, shellcheck and three test arms, this lane, 16 Dec); earlier runs by Claude Opus 5.5 (lane L4-e2e-net), reviews named Claude Fable 5.2 and Gemini 4 Carbon (tracker advisory 49) |
+| code | Claude Opus 5.5 (this lane: every changed line written again, fix and test commits; the posted commit a70960a7 was by Gemini 4 Carbon) |
+| review | Claude Opus 5.5 (judge JQ22-L4, 12 Dec), GPT 6.3 Astra (council of this lane: plan, patch, shape and prose cut/reader rounds), rounds 1-3 and body round 1 |
+| text | Claude Opus 5.5 (prose_writer.py), cut by GPT 6.3 Astra in the prose round; one offer sentence deleted and the trailer lines by Claude Opus 5.5 (this lane) |
+| kind judgement | unknown ([bug:mid] set at creation by an unrecorded session; kept unchanged in this lane) |
+<!-- /models: QubesOS/qubes-core-agent-linux#710 -->

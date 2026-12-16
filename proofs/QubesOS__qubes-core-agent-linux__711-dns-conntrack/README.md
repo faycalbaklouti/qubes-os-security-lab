@@ -90,3 +90,18 @@ server. The logs are `logs/live/dns-debian-*.log`.
 - `scripts/` has everything that ran, in dom0 and in the qubes.
 
 Written with AI assistance: AI models wrote the change and this page and ran the live tests and the repository's checks, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-core-agent-linux#711 -->
+## Models used for each step of QubesOS/qubes-core-agent-linux#711
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB: found in the 9-12 Dec expansion passes; no record ties it to a session) |
+| verification | Claude Fable 5.2 (bare-metal live runs, packages, lane RESUBMIT-CODE-core-agent-linux-w2b, 14 Dec); Claude Opus 5.5 (./run-tests and shellcheck on the commit, this lane, 16 Dec); earlier runs by Claude Opus 5.5 (lane L4-e2e-net) |
+| code | Claude Fable 5.2 (commit d11c2dec, lane RESUBMIT-CODE-core-agent-linux-w2b, transcript /srv/lanes/RESUBMIT-CODE-core-agent-linux-w2b/attempt-2/out.jsonl on aws2), reused unchanged; the posted commit 672cdac4 was by Gemini 4 Carbon |
+| review | Claude Opus 5.5 (judge JQ22-L4, 12 Dec), GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 (council RCALW2B-711, 14 Dec), Gemini 4 Neon (plan round 1, this lane), GPT 6.3 Astra (shape round 2 and body round 1, this lane) |
+| text | Claude Opus 5.5 (prose_writer.py), cut by GPT 6.3 Astra in the prose round; trailer lines and disclosure by Claude Opus 5.5 (this lane) |
+| kind judgement | unknown ([bug:mid] set at creation by an unrecorded session; SEC-KIND-XFAM kept it a bug) |
+<!-- /models: QubesOS/qubes-core-agent-linux#711 -->

@@ -40,3 +40,17 @@ The runner script runs the steps and then the checks as the dom0 user. It prints
 - `run.log`: the steps and their output. `checks.log`: the checks and the restart.
 
 Written with AI assistance: an AI agent ran these steps on a test system and wrote this page, and no person checked them by hand.
+
+<!-- models: QubesOS/qubes-issues#11377 -->
+## Models used for each step of QubesOS/qubes-issues#11377
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Opus 5.5, Claude Fable 5.2 and Gemini 4 Carbon (attribution.json, earlier checks); the issue's steps re-run on 16 Dec on bare-metal Qubes OS 4.3.2 by Claude Opus 5.5 in lane RESUBMIT-V3-ISSUES-qi-10 (this proof); the #261 bare-metal proof by Claude Opus 5.5 |
+| review | earlier review: unknown (attribution.json); this lane's council: GPT 6.3 Astra (round 1 plan critic; round 2 cut and reader on body and title), GPT 6.3 Astra (round 3 cut and reader) |
+| text | earlier: Claude Opus 5.5 and Gemini 4 Neon (attribution.json); this rewrite: Claude Opus 5.5 (prose_writer.py draft from FACTS.md; fact sheet, plan, restorations and wording fixes by Claude Opus 5.5 in this lane), cuts by GPT 6.3 Astra; proof README and the 16 Dec trace-line update by Claude Opus 5.5 in lane RESUBMIT-V3-ISSUES-qi-10 |
+| kind judgement | unknown (original tag); kept unchanged by Claude Opus 5.5 in this lane, no SEC-KIND-XFAM verdict exists for this issue |
+<!-- /models: QubesOS/qubes-issues#11377 -->

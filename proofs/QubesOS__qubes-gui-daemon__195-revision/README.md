@@ -45,3 +45,18 @@ Qubes OS 4.3.2 in a KVM virtual machine, with Xen 4.19.6 and the dom0 kernel `6.
 A full running GUI domain such as sys-gui.
 
 Written with AI assistance: AI agents ran these tests and wrote this page, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-gui-daemon#195 -->
+## Models used for each step of QubesOS/qubes-gui-daemon#195
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | none (problem reported by users: QubesOS/qubes-issues#10373) |
+| verification | Claude Opus 5.5: dom0 install run in a nested lab and Fedora 41 policy comparison of 15 Dec for this tree (lane RESUBMIT-CODE-gui-daemon-w2a, Claude Opus 5.5 by its notes; transcript not on aws2); bare-metal run of 12 Dec for the old head (lane L2-e2e-gui); CIL identity of this lane's tree, 16 Dec (this lane) |
+| code | Claude Opus 5.5 (this lane, RESUBMIT-V3-gui-daemon-2; every changed line written in this session with the edit tool; transcript /srv/lanes/RESUBMIT-V3-gui-daemon-2/out.jsonl on aws2); the old head's code: Claude Opus 5.5 (attribution, transcript match), same compiled module |
+| review | GPT 6.3 Astra (actual model gpt-6.3-astra): this lane's plan, patch and shape rounds 1-3 (COUNCIL/RESUBMIT-V3-gui-daemon-2-PR-195), Gemini 4 Neon: lane w2a's plan critique of 15 Dec (by its notes), Claude Opus 5.5: judge JQ3-L2a, 12 Dec (old head) |
+| text | Claude Opus 5.5 (prose_writer.py, clean context, from FACTS.md, the final diff and three merged maintainer PR bodies); cuts and reader test by GPT 6.3 Astra (COUNCIL/RESUBMIT-V3-gui-daemon-2-PR-195-body round 1); the disclosure sentence and the edits listed in that round's RESPONSES.md by Claude Opus 5.5 (this lane); the old body (Claude Opus 5.5 and Claude Fable 5.2, attribution) is replaced |
+| kind judgement | [bug:low] from the orchestrator's brief (16 Dec); this lane's plan critic (GPT 6.3 Astra) agreed |
+<!-- /models: QubesOS/qubes-gui-daemon#195 -->

@@ -37,3 +37,18 @@ The CI ran on commits `b6207a7` and `e942a20`. Their messages were reworded afte
 A real update with network access. Finite values outside 0-100 aren't part of this change, and they don't stop the reader.
 
 Written with AI assistance: AI models found the bug, wrote the patch and this page, and ran the tests, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-desktop-linux-manager#363 -->
+## Models used for each step of QubesOS/qubes-desktop-linux-manager#363
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json after DEEP-ATTRIB: found in the 9-12 Dec expansion passes, no session on record) |
+| verification | Claude Opus 5.5 (lane L2-e2e-gui, 12 Dec proof); Claude Opus 5.5 (lane RESUBMIT-CODE-desktop-linux-manager, 15 Dec live run 363-r2 on the same tree); Claude Opus 5.5 (this lane, 16 Dec: CI per commit and three arms in the CI image) |
+| code | Claude Opus 5.5 (this lane: every changed line typed in this session, same tree as the 15 Dec revision by Claude Opus 5.5 in lane RESUBMIT-CODE-desktop-linux-manager; original version by Claude Opus 5.5 per attribution.json) |
+| review | Claude Opus 5.5 (judge JQ4-L2b, 12 Dec, earlier body), GPT 6.3 Astra and Gemini 4 Neon (council RCODE-dlm-363, 15 Dec, shape ship on the same tree), GPT 6.3 Astra (this lane's council: round 1 plan, round 2 patch clean, round 3 shape ship on f9766858; body rounds 1-2 clean) |
+| text | Claude Opus 5.5 (this lane: FACTS.md, prose_writer.py draft, restorations after the cuts, disclosure sentence); cuts by GPT 6.3 Astra (body rounds 1-2) |
+| kind judgement | unknown (original tag [bug:low]; marmarek labelled it Low priority on 9 Dec); kept unchanged by Claude Opus 5.5 in this lane |
+<!-- /models: QubesOS/qubes-desktop-linux-manager#363 -->

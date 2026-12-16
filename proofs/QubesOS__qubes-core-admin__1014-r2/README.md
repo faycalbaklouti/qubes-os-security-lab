@@ -119,3 +119,17 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | proof readme | Claude Opus 5.5 (this lane, written from the raw logs of 14 Dec) |
 | decision facts push item | Claude Opus 5.5 (this lane) |
 <!-- /models: QubesOS/qubes-core-admin#1014 -->
+
+<!-- models: QubesOS/qubes-issues#11371 -->
+## Models used for each step of QubesOS/qubes-issues#11371
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution.json names no session for the finding) |
+| verification | Claude Opus 5.5 (live run of 12 Dec, lane L1-e2e-dom0; attribution.json); Claude Fable 5.2 (policy and tag run of 14 Dec, lane RESUBMIT-CODE-core-admin-w2b); Claude Opus 5.5 (the issue's steps on stock 4.3.53, 16 Dec, lane RESUBMIT-V3-ISSUES-qi-6); Claude Opus 5.5 (this lane: case 3 lines matched to raw/01-base.log and raw/02-with-commit.log, boot_id ab8a79d7) |
+| review | unknown (earlier reviews of the issue; attribution.json), GPT 6.3 Astra (lane RESUBMIT-V3-ISSUES-qi-6, council rounds 1-4 on the [bug:mid] text this edit starts from), GPT 6.3 Astra (this lane: plan round 1, issue round 2 with cuts on body and title) |
+| text | Claude Opus 5.5 (the [bug:mid] base text, prose_writer.py in a clean context, lane RESUBMIT-V3-ISSUES-qi-6); Claude Opus 5.5 (this lane: security-grounds paragraph, the policy-test paragraph, the combined fold, title and disclosure); cuts by GPT 6.3 Astra (round 2, taken as is) |
+| kind judgement | sec:low, changed from bug:mid to match PR #1014: Claude Opus 5.5 (lane RESUBMIT-V3-core-admin-3) from the live result of 14 Dec; GPT 6.3 Astra chose the same in PR-1014 plan round 2 and confirmed it for the issue in this item's plan round 1 |
+<!-- /models: QubesOS/qubes-issues#11371 -->

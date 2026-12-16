@@ -61,3 +61,18 @@ control build it reads `policy accept`. `./run-tests` passes 35 tests and CI's s
   port, now needs a rule in the custom-forward chain. A bridge in group 0 stays accepted whatever it is used for.
 
 Written with AI assistance: AI models wrote the change and this page and ran the live tests and the repository's checks, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-core-agent-linux#705 -->
+## Models used for each step of QubesOS/qubes-core-agent-linux#705
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB: item opened before session records begin; no lane record names the finder) |
+| verification | Claude Opus 5.5 (bare-metal live runs, official/control/patched, ./run-tests and shellcheck, this lane, 16 Dec); Claude Opus 5.5 (earlier live runs, lane L4-e2e-net, 12 Dec) |
+| code | Claude Opus 5.5 (this lane: every changed line written again; the posted commit 64d6fd7d was by Gemini 4 Carbon) |
+| review | Claude Opus 5.5 (judge JQ22-L4, 12 Dec), GPT 6.3 Astra (council of this lane: plan, patch, shape and prose cut/reader rounds), rounds 1-3 and body round 1 |
+| text | Claude Opus 5.5 (prose_writer.py), cut by GPT 6.3 Astra in the prose round; trailer lines and disclosure by Claude Opus 5.5 (this lane) |
+| kind judgement | unknown ([bug:mid] set at creation by an unrecorded session; kept unchanged in this lane) |
+<!-- /models: QubesOS/qubes-core-agent-linux#705 -->

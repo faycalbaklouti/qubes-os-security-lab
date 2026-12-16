@@ -48,3 +48,18 @@ The traces are [trace-1-before.txt](https://github.com/faycalbaklouti/qubes-os-s
   system entry and its drop-ins, so it keeps starting the applet.
 
 Written with AI assistance: AI models wrote the change, the test and this page and ran the live run and the repository's checks, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-core-agent-linux#707 -->
+## Models used for each step of QubesOS/qubes-core-agent-linux#707
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB: found in the 9-12 Dec expansion passes; no record ties it to a session) |
+| verification | Claude Opus 5.5 (live Debian 13 run, lane L2-e2e-gui, 12 Dec, same drop-in bytes); Claude Opus 5.5 (./run-tests, shellcheck and three test arms, this lane, 16 Dec) |
+| code | Claude Opus 5.5 (this lane: drop-in and test written again, test in its own commit; the posted commit 584cd300 had no recorded author) |
+| review | GPT 6.3 Astra (council of this lane: plan, patch, shape and prose cut/reader rounds), rounds 1-3 and body round 1 |
+| text | Claude Opus 5.5 (prose_writer.py), cut by GPT 6.3 Astra in the prose round; one number corrected to the final log and the disclosure by Claude Opus 5.5 (this lane) |
+| kind judgement | unknown ([perf:low] set at creation by an unrecorded session; kept unchanged in this lane) |
+<!-- /models: QubesOS/qubes-core-agent-linux#707 -->

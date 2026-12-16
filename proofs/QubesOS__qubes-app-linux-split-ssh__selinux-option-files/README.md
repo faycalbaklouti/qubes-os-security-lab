@@ -76,8 +76,8 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | Step | Model |
 |---|---|
 | finding | unknown (attribution.json) |
-| verification | Claude Opus 5.5 |
-| review | unknown for earlier steps (attribution.json); this rework: GPT 6.3 Astra (council round 1 plan critic, rounds 2-3 cut and reader) |
-| text | Claude Opus 5.5 (prose_writer.py, writer gate; Fable 5.2 access constrained), cuts by GPT 6.3 Astra, restorations by Claude Opus 5.5 |
-| kind judgement | Claude Opus 5.5 (SEC-KIND-XFAM: confirmed [sec:mid], held); this lane kept [bug:mid] as the brief requires (Claude Opus 5.5) |
+| verification | Claude Opus 5.5 (lane K4, 12 Dec) |
+| review | earlier reviews unknown (attribution.json); this rework: GPT 6.3 Astra (council plan critic for [bug:mid] round 1 and for [sec:mid] sec-plan round 1; cuts and readers rounds 2-4) |
+| text | Claude Opus 5.5 (original body, 12 Dec; prose_writer.py body and the [sec:mid] grounds, proof README security-grounds line, restorations), cuts by GPT 6.3 Astra |
+| kind judgement | [sec:mid]: SEC-KIND sweep (GPT 6.3 Astra, Gemini 4 Neon), SEC-KIND-XFAM (Claude Opus 5.5), post-judge; decided by the orchestrator 2026-12-16T06:41Z (ORCHESTRATOR-DECISIONS.md) |
 <!-- /models: QubesOS/qubes-issues#11396 -->
