@@ -2,7 +2,7 @@
 
 With stock Qubes Windows Tools 4.3.0, a qube that may open URLs in a Windows qube made it start Calculator and an administrator command prompt. With this commit the Windows qube refuses those requests, and web addresses still open in Edge.
 
-The commit tested is `ff064ef2a31b084205bca752202b890c8fb1a9e4`, on top of the main branch at `02d51a15`. Its tree is `8e31a0db68ea83db4edcb7db0c7487eb33b067a0`. The commit pushed to the PR, `feeff7069b990967d3cf9ed579bea2c88dd58d01`, has the same tree; only its commit message is reworded. It replaces the PR's earlier head `5c563688`, whose record is in [the earlier proof folder](../QubesOS__qubes-core-agent-windows__20/README.md).
+The commit tested is `ff064ef2a31b084205bca752202b890c8fb1a9e4`, on top of the main branch at `02d51a15`. Its tree is `8e31a0db68ea83db4edcb7db0c7487eb33b067a0`. The commit pushed to the PR, `feeff7069b990967d3cf9ed579bea2c88dd58d01`, has the same tree. Only its commit message differs. It replaces the PR's earlier head `5c563688`, whose record is in [the earlier proof folder](../QubesOS__qubes-core-agent-windows__20/README.md).
 
 ## Environment
 
@@ -22,7 +22,7 @@ A SYSTEM script in the Windows qube replaced only `open-url.exe`, and put the st
 
 ## How it was run
 
-The test ran on a lab machine shared with other tests, so the scripts and raw logs name the two throwaway qubes `e2e-rcaw-win` (the Windows qube) and `e2e-rcaw-mgmt` (the calling Fedora qube); excerpts in the PR call them `win11` and `fedora`. [`scripts/run-pr20.sh`](scripts/run-pr20.sh) runs in dom0. First it opens https://www.qubes-os.org/ the normal way, with `qvm-open-in-vm` in the Fedora qube. Then it sends the 22 requests in [`requests/`](requests/), each with `qrexec-client-vm`. After each request it lists the processes that request started in the Windows qube and ends them. [`scripts/pr20-arms.sh`](scripts/pr20-arms.sh) ran it three times on the same qube: stock, this commit, stock again.
+The test ran on a machine shared with other tests. So the scripts and raw logs use that machine's names for the two throwaway qubes, and excerpts in the PR call them `win11` and `fedora`. The name and boot ID of the host and the paths of the lab are scrubbed from the logs and scripts. [`scripts/run-pr20.sh`](scripts/run-pr20.sh) runs in dom0. First it opens https://www.qubes-os.org/ the normal way, with `qvm-open-in-vm` in the Fedora qube. Then it sends the 22 requests in [`requests/`](requests/), each with `qrexec-client-vm`. After each request it lists the processes that request started in the Windows qube and ends them. [`scripts/pr20-arms.sh`](scripts/pr20-arms.sh) ran it three times on the same qube: stock, this commit, stock again.
 
 ## Results
 
@@ -66,13 +66,8 @@ The full output of each run is in the [`runs/`](runs/) folder, and [`traces.md`]
 
 ## Who did what
 
-Every step was done by AI models; nothing was checked by hand.
+Every step was done by AI models, and nothing was checked by hand. Which model found the bug isn't recorded. The PR's first commit was written by another model and is replaced by the commit tested here.
 
-| Step | Model |
-|---|---|
-| Finding the bug (QubesOS/qubes-issues#11363) | not recorded |
-| The commit in this PR | Claude Opus 5.5; it replaces the PR's first commit, written by Gemini 4 Carbon |
-| Build and the three live runs above | Claude Opus 5.5 |
-| Reviews of the commit | GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon |
-| This page | Claude Opus 5.5 |
-| The PR description | Claude Opus 5.5, shortened by GPT 6.3 Astra |
+Models used: patch by Claude Opus 5.5 (the first commit it replaces by Gemini 4 Carbon), build and tests by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text of this page by Claude Opus 5.5, PR text by Claude Opus 5.5 and shortened by GPT 6.3 Astra.
+
+Written with AI assistance.

@@ -1,0 +1,9 @@
+REPLACE "Creating and destroying domains need that lock, so qubes can't start or stop until reboot." WITH "Qubes can't start or stop until reboot." because the preceding sentence already explains the lock dependency.
+REPLACE "Xen rejects the 32,752nd domain creation since boot or a toolstack request to create a domain with an explicit ID." WITH "Xen rejects the 32,752nd domain creation since boot or any creation request with an explicit ID." because the toolstack context is already clear.
+REPLACE "On a system running xen-hypervisor-4.19.6-7.fc41, build" WITH "Build" because the release section already specifies the exact package.
+REPLACE "In dom0, as root, run" WITH "As root in dom0, run" because the shorter wording preserves both requirements.
+DELETE "A reboot clears it." because the summary already states that the hang lasts until reboot.
+REPLACE "three domain-create error paths return with `domctl_lock` held instead of breaking out to unlock it." WITH "three domain-create error paths return without releasing `domctl_lock`." because the following sentence already explains how `break` avoids the leak.
+REPLACE "Fix: QubesOS/qubes-vmm-xen#226. Only patch 1011 changes." WITH "Fix: QubesOS/qubes-vmm-xen#226 (patch 1011 only)." because the scope fits beside the PR reference.
+REPLACE "With the PR's patch, both cases return the error and the next locked domctl completes." WITH "With the fix, both cases return the error and the next locked domctl completes." because the preceding fix link identifies the patch.
+REPLACE "In Qubes OS 4.3.2 dom0, I installed RPMs built from the PR and ran the explicit-ID case. A qube then started and ran." WITH "In Qubes OS 4.3.2 dom0 with RPMs built from the PR, a qube started and ran after the explicit-ID test." because one sentence preserves the environment, test scope and result.

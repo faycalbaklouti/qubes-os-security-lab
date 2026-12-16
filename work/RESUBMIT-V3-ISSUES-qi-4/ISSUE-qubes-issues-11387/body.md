@@ -43,7 +43,7 @@ rc=0
 - Fix: QubesOS/qubes-gentoo#41 requires a signature on the requested tag itself. At e122cb9, the check rejects the moved tag and accepts the signed release tag.
 - Only Portage builds from the Gentoo overlay are affected. Neither R4.3 template repository lists a Gentoo template ([templates-community](https://yum.qubes-os.org/r4.3/templates-community/rpm/), [templates-community-testing](https://yum.qubes-os.org/r4.3/templates-community-testing/rpm/)).
 - This issue covers only the tag check. The PR also covers the `gentoo-minimal` net qube problem.
-- Proof (steps and full logs): PROOF_URL
+- Proof (steps and full logs): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/538c83c044c5158cf0adcac72f94a49eb42a9aa5/proofs/QubesOS__qubes-issues__11387-steps-20261216/README.md
 
 <details><summary>Decisive lines</summary>
 

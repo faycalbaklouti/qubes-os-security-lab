@@ -1,10 +1,10 @@
 #!/bin/bash
 # run-pr20.sh <tag>: qubes.OpenURL requests from e2e-rcaw-mgmt to e2e-rcaw-win; after each request the processes it started
 # are listed and ended, so each line shows what that request did. Ends with a full-screen capture.
-T=$1; D=/root/e2e/RESUBMIT-CODE-core-agent-windows; R=$D/runs/pr20-$T; rm -rf $R; mkdir -p $R/p
+T=$1; D=/root/e2e/test; R=$D/runs/pr20-$T; rm -rf $R; mkdir -p $R/p
 exec > >(tee $R/run.log) 2>&1
 W() { bash $D/wrun.sh "$@" | grep -v -E '^(Microsoft Windows|\(c\) Microsoft|C:\\Windows\\System32>|<Objs|$)'; }
-echo "=== pr20 $T $(date -u +%FT%TZ) dom0 boot_id=$(cat /proc/sys/kernel/random/boot_id)"
+echo "=== pr20 $T $(date -u +%FT%TZ)"
 bash $D/guistart.sh >/dev/null
 W SYSTEM $D/ps/procs.ps1 kill | grep -E 'killed'
 W SYSTEM $D/ps/hash.ps1 | grep -E 'sha256'

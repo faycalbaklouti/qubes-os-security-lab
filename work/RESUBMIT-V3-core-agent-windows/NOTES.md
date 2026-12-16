@@ -42,3 +42,10 @@ guide read: qubes-core-agent-windows 2026-12-16T00:42:59Z (references/repos/qube
 - Queued: RESUBMIT-V3-core-agent-windows-PR-20-revision (pr-revision), RESUBMIT-V3-core-agent-windows-PR-21-comment (comment).
 - PR #19: commit b4d92080 (tree eb976ca2) built (EWDK, 0 warnings; build19/); live arms running on perf3bm in /root/e2e/RV3W (runs/1-stock.log done; arms 2-upstream, 3-pr19, 4-upstream-again, 5-stock-again running in sequence). Next: read the arms, finish proof19/README.md, council round 2 (patch) and round 3 (shape) on tree eb976ca2, body via prose_writer.py, queue pr-revision.
 - To clean up at the end: qvm-remove e2e-rv3w-win on perf3bm (and its qubes-guid), SWAP.log END line; C:\rv3 in the build VM.
+
+## Resumed session (16 Dec, from 02:37 UTC)
+
+skills loaded: qubes-code-quality qubes-description-quality clear-human-communication qubes-submission-council qubes-maintainer-review 2026-12-16T02:56:44Z
+guide read: qubes-core-agent-windows 2026-12-16T02:56:44Z (references/repos/qubes-core-agent-windows.md and families/windows.md)
+- Model: claude-opus-5-5 (PI_MODEL of this session).
+- State found: #20 and #21 items queued; #19 patch round 2 blocking (2 points), five arms of tree 6bc95868 done; qube e2e-rv3w-win still running on perf3bm; EWDK build VM up on the lab host.

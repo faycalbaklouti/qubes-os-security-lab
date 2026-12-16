@@ -1,20 +1,20 @@
-A compromised qube controls the archive and formula names when you copy a folder or Salt formula from it. Its tar archive can add files beside a folder fetched into dom0's `~` or as root in `/srv/salt`. I showed this on Qubes OS 4.3.2: the test qube replaced dom0's `.bashrc` and wrote `top.sls` and `_modules/qube_module.py` as root. A replaced `~/.bashrc` will run the qube's commands in dom0's next terminal.
+A compromised qube controls the archive and formula names when you copy a folder or Salt formula from it. Its tar archive can add files beside a folder fetched into dom0's `~` or as root in `/srv/salt`. I showed this on Qubes OS 4.3.2: a test qube replaced dom0's `.bashrc`. It also wrote `top.sls` and `_modules/qube_module.py` as root. The next dom0 terminal will run the qube's commands.
 
-The qube can leave a symlink that redirects a later fetch of the same folder outside the destination. A hard link can add dom0's `~/.bash_history` to the folder, exposing it when you later send the folder to a qube. Affected actions: File transfer (qube to dom0) and Salt formulas (Detect then Copy).
+The qube can leave a symlink to redirect a later fetch of that folder outside the destination. A hard link can add dom0's `~/.bash_history` to the folder, exposing it when you later send the folder to a qube. Affected actions: File transfer (qube to dom0) and Salt formulas (Detect then Copy).
 
-- Formula detection accepted any name the qube returned, including Salt's own directories and `top.sls`.
+Formula detection on `main` accepts any name the qube returns, including Salt's own directories and `top.sls`. With this change:
 
-- Tar extracts only the requested name literally, without decoding it or parsing options.
-- The script collects member types first, so a tar failure stops extraction. It accepts only plain files and folders because the listing can't distinguish internal hard links from links to existing dom0 files.
+- Tar extracts only the requested name without decoding it or treating it as an option.
+- The script lists member types first and stops if tar fails. It accepts only plain files and folders because the listing can't distinguish internal hard links from links to existing dom0 files.
 - Because the qube runs the scan, dom0 accepts only names starting with a letter or digit and containing only letters, digits, hyphens or underscores.
 
-The helper now rejects folders containing hard links (such as `cp -al` backups) or special files with an error. It no longer offers formulas with invalid names, including dotted names.
+The helper now reports an error and rejects folders containing hard links or special files. It hides invalid formula names, including dotted ones.
 
 Copied formulas keep archive ownership and modes, including the setuid bits in #1, which grant no extra access because only root can enter `/srv/salt` (`drwxr-x--- root:root` as packaged).
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-On bare-metal Qubes OS 4.3.2, a throwaway offline Fedora 44 qube returned prepared archives. In dom0 I ran the helper functions with the tabs' arguments through `bash -c`, as the GUI does. `main` and the revert let every crafted case through; this branch blocked them all. A plain folder, a folder with a space in its name, a file and a valid formula copied with matching SHA-256; the local formula list stayed complete and copying `--to-command=touch PWNED` as a folder ran nothing. I didn't test the GUI itself.
+On bare-metal Qubes OS 4.3.2, a throwaway offline Fedora 44 qube returned prepared archives. In dom0 I ran the helper functions with the tabs' arguments through `bash -c`, as the GUI does. `main` and the revert let every crafted case through; this branch blocked them all. Two folders (one with a space in its name), a file and a valid formula copied with matching SHA-256. The local formula list stayed complete. Copying the folder `--to-command=touch PWNED` ran nothing. I didn't test the GUI itself.
 
 Full logs and the harness: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8f07a2360cfacf0c2b1bc95f99e79d1a26d82ee2/proofs/Gizooyx__qubes-os-helper__2-r2/README.md
 

@@ -8,7 +8,9 @@ The PR description, rewritten from scratch. It replaces the whole current body, 
 
 ## How the text opens (required)
 
-The first paragraph gives the security grounds in the project's form. Its first sentence names the attacker with one of the words "untrusted", "malicious" or "attacker" (for example: "Untrusted content or code in a disposable ..."), says what it controls and which boundary it crosses. The same paragraph says what was shown with the word "shown" or "showed" (for example "On Qubes OS 4.3.2 I showed ..."). Don't open with code names. Don't make the PR or the change the subject of a sentence ("The PR is two commits"): say "The first commit is the fix; the second adds its test." instead.
+Write every issue or PR reference with its repository, for example `QubesOS/qubes-issues#11372` or `QubesOS/qubes-core-admin#1000`; a bare `#N` links to the wrong repository.
+
+The first paragraph gives the security grounds in the project's form. Its first sentence names the attacker with one of the words "untrusted", "malicious" or "attacker" (for example: "Untrusted content or code in a disposable ..."), says what it controls and which boundary it crosses. For this PR the first sentence must contain the words "controls what runs in that disposable" (for example: "Untrusted content or code in a disposable, such as a file or link the user opens there, controls what runs in that disposable."). The same paragraph says what was shown with the word "shown" or "showed" (for example "On Qubes OS 4.3.2 I showed ..."). Don't open with code names. Don't make the PR or the change the subject of a sentence ("The PR is two commits"): say "The first commit is the fix. The second adds its test." instead.
 
 ## Security grounds (V, first)
 
@@ -21,8 +23,8 @@ The first paragraph gives the security grounds in the project's form. Its first 
 
 - [V] Cause: a preloaded disposable copies its disposable template's firewall rules when it is created. `is_preload_outdated()` compares volumes, one feature and properties with the disposable template, not the firewall, so `request_preload()` hands the disposable out.
 - [V] Change: `is_preload_outdated()` also reports a firewall that differs from the disposable template's. `request_preload()` already discards an outdated preloaded disposable and takes another one or, if none is current, starts a normal one.
-- [V, one sentence] Behaviour beyond the fix: a firewall change doesn't replace waiting preloaded disposables at once, as a property change does; the next request discards them. The refresh path also discards disposables that are still starting or already requested.
-- [V, the one limit] Tags of the disposable template are still not followed. A disposable can carry tags its disposable template doesn't have (`tag-created-vm-with`), so comparing tags needs a decision on which ones count. That is the other half of #11372.
+- [V, two short sentences] Behaviour beyond the fix: a firewall change doesn't replace waiting preloaded disposables at once, as a property change does. The next request discards them instead, because the existing refresh would also discard disposables that are still starting or already requested (on the stock package a request that waited for such a disposable stalled).
+- [V, the one limit] Tags of the disposable template are still not followed. A disposable can carry tags its disposable template doesn't have (`tag-created-vm-with`), so comparing tags needs a decision on which ones count. That is the other half of QubesOS/qubes-issues#11372.
 - [V, one sentence] The PR is two commits: the fix, then its tests (a unit check in `test_024_is_preload_outdated` and an integration test next to its siblings). Don't list more.
 
 ## Testing and verification (T: at most five plain sentences in all; the proof page has the rest)

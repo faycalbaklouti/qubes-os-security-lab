@@ -1,0 +1,1 @@
+I read this as a review task - read PROMPT.md and every referenced artifact, then deliver the exact review sections requested. I'll stop when the review is complete and verified against all referenced sources.

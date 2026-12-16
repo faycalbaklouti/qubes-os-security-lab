@@ -54,3 +54,34 @@ Commit messages: `style-check --kind commit-msg --repo QubesOS/qubes-core-admin`
 - 2026-12-16T01:46:04Z aws3: ssh: connect to host <lab host> port 22: Connection timed out
 - 2026-12-16T01:46:14Z aws4: ssh: connect to host <lab host> port 22: Connection timed out
 - Earlier checks: 01:13Z e2e1 CAPACITY WAIT (24 GB: mem_avail 20G), 01:26Z e2e1 CAPACITY WAIT (13 GB: load 7.06/6, mem_avail 16G); aws3 and aws4 ssh timed out at 01:13Z. A monitor re-checks every 10 minutes and reports only CAPACITY OK.
+
+## Transcript check (before queueing)
+
+This session's transcript (`PI_SESSION_FILE`) and the lane's out.jsonl at 02:05Z: 187 assistant messages, all `claude-opus-5-5` (00:39:50Z to 02:04:41Z); no refusal-fallback model answered. The writer runs of prose_writer.py record their own model in MODEL.txt; the critics of council.py record theirs in each round's SUMMARY.md ("actual" column).
+
+## Shape rounds, triage (C3.8) and sizes
+
+| PR | shape verdict on the final tree | triage | `git diff --shortstat` against the base: PR head, earlier rework, this revision |
+|---|---|---|---|
+| #1000 | ship (GPT 6.3 Astra, round 1) | no finding to fix | +219; +26; +26 |
+| #1015 | ship (GPT 6.3 Astra, round 1) | no finding to fix; the comment-only rule change point accepted as a consequence of reusing `Firewall.__eq__` | +88; +32; +32 |
+| #1029 | ship (GPT 6.3 Astra, round 1) | no finding to fix | +169 -12; +109 -12; +109 -12 |
+| #1032 | shrink (round 1), then ship (rework round 3) | (a) the copied test folded into `test_001`'s tuple; two commit-message sentences corrected | +28 -1; +18 -1; +13 -2 |
+| #1036 | shrink (round 1), then ship (rework round 3) | (a) the save folded into the resume loop, the fixture commit added, the cross-qube order test and the resume assertion; (c) the test order dependency on `main` (TRACKER-NOTE-api-internal-suspend-test-order.md); live proof of the new tree still owed | +42; +42; +42 |
+
+No revision grew. #1036's non-test lines went from 15 to 9.
+
+## style-check WARNs on the final branches, one sentence each
+
+- #1015 `test-copy` (twice): the new integration test repeats the set-up of its siblings test_019 to test_021, one copy per reason, as that file does; a shared helper would rewrite three existing tests.
+- #1029 `size`: 31 of the 54 changed non-test lines are the existing loop body of `on_property_pre_set_default_netvm` re-indented (`git diff -w`: 9 added, 2 removed); the alternative writes the filter a third time.
+- #1029 `prod-copy`: the repeated block is the existing `fire_event("property-pre-set:netvm", ...)` call, re-indented, not new code.
+- #1032 `old-tests`: the one removed line is the tag tuple of `test_001_derived_tags_permission`, which black splits into one tag per line once `backup-restore-mgmt` joins it; no assertion changed, and the test checks the protected prefixes, which is the behaviour the fix extends.
+- #1036: none on the final branch (the earlier `same-stmt` warning went away with the separate loop).
+- Commit messages: 0 failures, 0 warnings on all eleven final commits (`style-commit-msg.txt` in each PR folder).
+
+## Earlier tracker notes still open (not folded in)
+
+- The timer callback after a disposable is removed with a pending temporary rule (earlier lane's TRACKER-NOTE-firewall-timer-removed-qube.md), seen again in #1000's second run.
+- The client must skip `backup-restore-` tags on restore (earlier lane's TRACKER-NOTE-client-restore-backup-restore-tags.md), the limit of #1032.
+- Tags of preloaded disposables (the other half of qubes-issues#11372), and discarding a preload that is still starting (earlier lane's TRACKER-NOTES.md for #1015).

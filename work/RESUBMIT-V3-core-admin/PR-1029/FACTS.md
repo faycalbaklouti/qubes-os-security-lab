@@ -8,7 +8,7 @@ The PR description, rewritten from scratch. It replaces the whole current body. 
 
 ## How the text opens (required)
 
-The first paragraph gives the security grounds in the project's form. Its first sentence names the attacker with one of the words "untrusted", "malicious" or "attacker" (for example: "Untrusted software in an HVM whose guest has no Xen PV network driver ..."), says what it controls and which boundary it crosses. The same paragraph says what was shown with the word "shown" or "showed" (for example "On Qubes OS 4.3.2 I showed ..."). Don't open with code names. Don't make the PR or the change the subject of a sentence ("The PR is two commits"): say "The first commit is the fix; the second adds its test." instead.
+The first paragraph gives the security grounds in the project's form. Its first sentence names the attacker with one of the words "untrusted", "malicious" or "attacker" (for example: "Untrusted software in an HVM whose guest has no Xen PV network driver ..."), says what it controls and which boundary it crosses. The same paragraph says what was shown with the word "shown" or "showed" (for example "On Qubes OS 4.3.2 I showed ..."). Don't open with code names. Don't make the PR or the change the subject of a sentence ("The PR is two commits"): say "The first commit is the fix. The second adds its test." instead.
 
 ## Security grounds (V, first)
 

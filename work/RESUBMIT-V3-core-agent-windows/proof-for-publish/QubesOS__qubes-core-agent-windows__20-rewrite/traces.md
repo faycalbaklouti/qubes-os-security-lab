@@ -6,7 +6,7 @@ Each fold is the complete output of one run in dom0, as the PR body carries them
 
 ```
 $ bash run-pr20.sh stock3
-=== pr20 stock3 2026-12-15T13:37:37Z dom0 boot_id=7824a2b8-eb42-41a8-83e8-a7c58072aefd
+=== pr20 stock3 2026-12-15T13:37:37Z
 killed test processes and removed markers
 open-url.exe sha256: d7932fa1e25a7541a1ec841e10b2bd3835becc37c4e66ca18c83adb37f3cfd42 ver=4.2.2.0
 vm-file-editor.exe sha256: b697880d6a25251223b3c21157140e17d46c33d9af97437184f24a3bec2759ca ver=4.2.2.0
@@ -207,7 +207,7 @@ cmd.exe             pid=1612   started=13:40:26 title='' cmdline="C:\Windows\Sys
 WindowsTerminal.exe pid=2704   started=13:40:27 title='Administrator: C:\Windows\System32\cmd.exe' cmdline="C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.18.10301.0_x64__8wekyb3d8bbwe\Windo
 killed test processes and removed markers
 --- the qube still answers: 2
-/root/e2e/RESUBMIT-CODE-core-agent-windows/runs/pr20-stock3/screen.png (1024, 768) colours(64x48): 206
+/root/e2e/test/runs/pr20-stock3/screen.png (1024, 768) colours(64x48): 206
 === done 2026-12-15T13:48:01Z
 ```
 
@@ -217,7 +217,7 @@ killed test processes and removed markers
 
 ```
 $ bash run-pr20.sh patched3
-=== pr20 patched3 2026-12-15T13:48:03Z dom0 boot_id=7824a2b8-eb42-41a8-83e8-a7c58072aefd
+=== pr20 patched3 2026-12-15T13:48:03Z
 killed test processes and removed markers
 open-url.exe sha256: 0565403a57af033b8a05dd901f37a3d894aeb94c2d6ecc7d947e34d46d9a3bcb ver=4.2.2.0
 vm-file-editor.exe sha256: b697880d6a25251223b3c21157140e17d46c33d9af97437184f24a3bec2759ca ver=4.2.2.0
@@ -362,7 +362,7 @@ killed test processes and removed markers
    qrexec-client-vm exit code: 87 after 67 ms
 killed test processes and removed markers
 --- the qube still answers: 2
-/root/e2e/RESUBMIT-CODE-core-agent-windows/runs/pr20-patched3/screen.png (1024, 768) colours(64x48): 206
+/root/e2e/test/runs/pr20-patched3/screen.png (1024, 768) colours(64x48): 206
 === done 2026-12-15T13:53:17Z
 ```
 
@@ -372,7 +372,7 @@ killed test processes and removed markers
 
 ```
 $ bash run-pr20.sh stock3-again
-=== pr20 stock3-again 2026-12-15T13:53:20Z dom0 boot_id=7824a2b8-eb42-41a8-83e8-a7c58072aefd
+=== pr20 stock3-again 2026-12-15T13:53:20Z
 killed test processes and removed markers
 open-url.exe sha256: d7932fa1e25a7541a1ec841e10b2bd3835becc37c4e66ca18c83adb37f3cfd42 ver=4.2.2.0
 vm-file-editor.exe sha256: b697880d6a25251223b3c21157140e17d46c33d9af97437184f24a3bec2759ca ver=4.2.2.0
@@ -573,7 +573,7 @@ cmd.exe             pid=8304   started=13:56:05 title='' cmdline="C:\Windows\Sys
 WindowsTerminal.exe pid=6232   started=13:56:05 title='Administrator: C:\Windows\System32\cmd.exe' cmdline="C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.18.10301.0_x64__8wekyb3d8bbwe\Windo
 killed test processes and removed markers
 --- the qube still answers: 2
-/root/e2e/RESUBMIT-CODE-core-agent-windows/runs/pr20-stock3-again/screen.png (1024, 768) colours(64x48): 206
+/root/e2e/test/runs/pr20-stock3-again/screen.png (1024, 768) colours(64x48): 206
 === done 2026-12-15T13:56:13Z
 ```
 
@@ -582,7 +582,7 @@ killed test processes and removed markers
 <details><summary>EWDK build of this commit</summary>
 
 ```
-WORKING: RESUBMIT-CODE-core-agent-windows - EWDK builds round 3 2026-12-15T13:29:47Z
+WORKING: test - EWDK builds round 3 2026-12-15T13:29:47Z
 pr20r3
 === 2026-12-15T13:29:56Z variant pr20r3 Release
 BUILD agent-pr20r3-Release cfg=Release rc=0 warnings=0 errors=0 seconds=117

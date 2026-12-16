@@ -1,7 +1,7 @@
 #!/bin/bash
 # shot.sh <out.png> [title]: full-screen PNG of dom0 :0, after raising windows whose title matches (caller holds LOCK.display)
 out=$1; title=${2:-}
-. /root/e2e/RESUBMIT-CODE-core-agent-windows/session.sh
+. /root/e2e/test/session.sh
 X "timeout 5 xfce4-screensaver-command -d; timeout 5 xset s reset; timeout 5 xset dpms force on" >/dev/null 2>&1
 if [ -n "$title" ]; then
   for wid in $(X "timeout 5 xdotool search --onlyvisible --name '$title'" 2>/dev/null); do

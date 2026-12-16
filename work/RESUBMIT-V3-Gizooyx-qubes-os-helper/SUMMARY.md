@@ -55,3 +55,17 @@ The body's last sentence: "Written with AI assistance: AI models found the bug, 
 - Follow-ups outside this PR are in `notes/FOLLOW-UPS.md`: issue #1's body describes the replaced first version; the qube-side archive command lacks `--`; the state-shadowing idea; and a checker gap (the one-sentence body disclosure isn't treated as a disclosure line).
 
 STATUS: done
+
+
+## Body revision after the pre-judge hold (16 Dec, 02:21 UTC)
+
+The pre-judge (PREJUDGE-20261216-0201-1) approved code, tests, commits, councils, proof and tree d4677e2d1546220b235631e313ba10b034bcf2d6, and held only the visible body. Only PR-2/body.md changed (previous text kept as PR-2/body-prejudge-hold-v1.md).
+
+| PR | keep or rewrite | commits | diff before and after | tests | proof | queue item |
+|---|---|---|---|---|---|---|
+| #2 [sec:high] | rewrite (unchanged since the hold; body only) | 2 (fix, then tests), head 704a5c7 | 1 file +8/-4 -> 3 files +74/-8 (unchanged) | unchanged | proofs/Gizooyx__qubes-os-helper__2-r2 (unchanged) | JUDGE-QUEUE/items/RESUBMIT-V3-Gizooyx-qubes-os-helper-2.json (pr-revision, same tree, notes updated) |
+
+- Change: the stray past-tense bullet "Formula detection accepted any name..." is now a present-tense prose sentence ("Formula detection on `main` accepts any name the qube returns ...") with the lead-in "With this change:" before the three change bullets; the tar bullet says "without decoding it or treating it as an option" again.
+- Prose round: council RESUBMIT-V3-Gizooyx-qubes-os-helper-2-body-v2 round 1, cut-only, critic GPT 6.3 Astra (openai/gpt-6.3-astra), clean, 0 open reader points. All 9 cuts taken; one required fact restored ("I showed this on Qubes OS 4.3.2", the security grounds' what was shown), see that round's RESPONSES.md.
+- style-check --kind pr-body: 0 failures (PR-2/evidence/style-pr-body-v2.txt). WARN S11 on "Affected actions: File transfer (qube to dom0) and Salt formulas (Detect then Copy)": the two parentheticals name the exact tab and direction the user acts in, kept. WARN W5 on "underscores": a detector false positive (the character class of the name rule), kept.
+- Models: text revision and restoration by Claude Opus 5.5 (claude-opus-5-5, this session, no fallback); cut and reader by GPT 6.3 Astra.

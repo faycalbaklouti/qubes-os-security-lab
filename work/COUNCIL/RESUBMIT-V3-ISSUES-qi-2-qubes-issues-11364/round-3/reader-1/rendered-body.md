@@ -1,0 +1,47 @@
+### Qubes OS release
+
+R4.3, with Qubes Windows Tools 4.3.0-1. The same code is on `main` and in `v4.2.2`.
+
+### Brief summary
+
+A compromised qube can run commands in a Windows qube by sending it a batch file or a program to open. The sender controls the file name and content. The Windows qube runs the file sent through `qubes.OpenInVM` instead of opening it to view or edit. In the test, `payload.bat` sent from a Fedora qube ran in Windows 11.
+
+This requires the optional Qubes Windows Tools. The default policy prompts without showing the file name, except for `@dispvm`, which it allows silently. This reaches Windows only if the caller's default disposable template is a Windows qube.
+
+### Steps to reproduce
+
+1. Install Qubes Windows Tools 4.3.0 in a Windows qube `win`.
+2. In a qube `work`, create the batch file:
+   ```
+   cat > payload.bat <<'EOF'
+   whoami > C:\Users\Public\payload-ran.txt
+   start calc.exe
+   EOF
+   ```
+3. In `work`, run `qvm-open-in-vm win payload.bat` and approve the prompt.
+
+### Expected behavior
+
+The service refuses executables and scripts and saves accepted files inside their temporary directory.
+
+### Actual behavior
+
+The batch file runs in `win`: Calculator starts and `C:\Users\Public\payload-ran.txt` holds the `whoami` output.
+
+### Additional information
+
+`vm-file-editor.exe` saves the file under the supplied name and opens it with `ShellExecuteEx("open")`, which runs programs and scripts: https://github.com/QubesOS/qubes-core-agent-windows/blob/02d51a15f681ffc9207e2c02d823126c672c105d/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c#L239-L266
+
+On Linux qubes with Xfce templates, `*.desktop` files sent this way run too (QubesOS/qubes-core-agent-linux#715).
+
+The service writes files beside the temporary directory, leaving it empty. `notes.txt` lands at `%TEMP%\<guid>notes.txt`.
+
+To deny `qubes.OpenInVM` to Windows qubes, add a rule such as `qubes.OpenInVM * @anyvm win deny` to `/etc/qubes/policy.d/30-user.policy`. Copy files with `qvm-copy` instead.
+
+QubesOS/qubes-core-agent-windows#21 fixes the temporary path and stops received programs and scripts from running. How to keep documents opening in their usual applications remains under review.
+
+[collapsed: Stock Qubes Windows Tools 4.3.0-1 in a Windows 11 qube]
+
+The [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0d5031a459726f832f57aa89424d7d95289a023d/proofs/QubesOS__qubes-core-agent-windows__21/README.md) has the full log, the full-screen screenshots and the run with the PR.
+
+Written with AI assistance: AI models found the bug, ran the tests in a Windows 11 qube on bare-metal Qubes OS 4.3.2 and wrote this text, with nothing checked by hand.

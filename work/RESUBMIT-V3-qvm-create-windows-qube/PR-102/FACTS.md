@@ -45,8 +45,9 @@ the decisive lines, P = proof page only (don't put it in the text), X = leave ou
 
 ## Testing and verification (T: three to five plain sentences)
 
-- Where: dom0 of a bare-metal Qubes OS 4.3.2 system (Xen 4.19.6). `install.sh` ran unchanged, as root, once with a
-  Fedora 44 and once with a Debian 13 default template. The test host has no internet for qubes, so the clone URL was
+- Where: dom0 of a bare-metal Qubes OS 4.3.2 system (Xen 4.19.6). `install.sh` ran unchanged, as root, six times: with
+  a Fedora 44 default template (`master`, this branch, and this branch with the fix reverted) and with a Debian 13
+  default template (this branch). The test host has no internet for qubes, so the clone URL was
   pointed at local mirrors: the upstream history (tip `3da35c5`, signed by Marek), and the same history plus one
   unsigned commit that adds a marker line to `qvm-create-windows-qube`.
 - Before and after: with the tampered mirror, `install.sh` from `master` printed "Good signature" for the 2019 commit,
@@ -59,9 +60,10 @@ the decisive lines, P = proof page only (don't put it in the text), X = leave ou
   with the installed program (the program is unchanged), and starting `install.sh` as the dom0 user with `sudo`.
 - Proof page with all logs and scripts: PROOF_URL
 
-## Decisive lines (F: one plain fold per run, these lines only; qube names are role names, the logs use unique names)
+## Decisive lines (F: one plain fold per run, these lines only, copied from the logs with long hashes cut to "...";
+## the lines starting with "---" are written by the test script; qube names are role names, the logs use unique names)
 
-Before, `master`, tampered clone:
+Before, `master`, tampered clone (Fedora 44):
 
 ```text
 dom0# RESOURCES_QUBE=windows-mgmt bash install.sh test-net
@@ -69,12 +71,12 @@ gpg: Signature made Sat Nov 30 07:48:44 2019 UTC
 gpg: Good signature from "Elliot Killick <elliotkillick@zohomail.eu>" [unknown]
 [+] Installation complete!
 --- install.sh exit code: 0
---- /usr/bin/qvm-create-windows-qube, first 2 lines:
+--- after: install.sh wrote /usr/bin/qvm-create-windows-qube, sha256 f54dd83e... (upstream file at 3da35c5: edda09be...); first 2 lines:
 #!/bin/bash
 # TEST-TAMPERED: this line was added by an unsigned commit on top of the signed history
 ```
 
-After, this branch, tampered clone (Fedora 44; Debian 13 gives the same lines):
+After, this branch, tampered clone (Fedora 44; Debian 13 gives the same result):
 
 ```text
 dom0# RESOURCES_QUBE=windows-mgmt bash install.sh test-net
@@ -82,10 +84,10 @@ dom0# RESOURCES_QUBE=windows-mgmt bash install.sh test-net
 gpg: Total number processed: 3
 [!] An unexpected error has occurred! Exiting...
 --- install.sh exit code: 1
---- /usr/bin/qvm-create-windows-qube: not written
+--- after: install.sh wrote no /usr/bin/qvm-create-windows-qube
 ```
 
-Normal use, this branch, upstream clone (Fedora 44; Debian 13 gives the same lines):
+Normal use, this branch, upstream clone (Fedora 44; Debian 13 gives the same result):
 
 ```text
 dom0# RESOURCES_QUBE=windows-mgmt bash install.sh test-net
@@ -93,7 +95,7 @@ gpg: Signature made Fri Dec 11 12:46:12 2026 UTC
 gpg: Good signature from "Marek Marczykowski-Górecki (Qubes OS signing key) <marmarek@invisiblethingslab.com>" [unknown]
 [+] Installation complete!
 --- install.sh exit code: 0
---- /usr/bin/qvm-create-windows-qube sha256 edda09bee06a... (upstream file at 3da35c5: edda09bee06a...)
+--- after: install.sh wrote /usr/bin/qvm-create-windows-qube, sha256 edda09be... (upstream file at 3da35c5: edda09be...)
 ```
 
 ## Leave out (X)

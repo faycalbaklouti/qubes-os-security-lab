@@ -1,0 +1,21 @@
+arch-chroot-lite: keep the pacman secret key out of the image
+
+arch-chroot-lite mounts the ramfs for the pacman secret key on the
+build host instead of in the chroot. f077e5e ("extract creating
+volatile private-keys-v1.d to a function") dropped the chroot argument
+to setup_volatile_secret_key_dir. pacman-key then writes the secret key
+it creates in the bootstrap to disk, and pacstrap copies it into the
+template image.
+
+Pass the chroot path again. Each new secret key then lasts for one
+arch-chroot-lite call. So populate the keyring of the template right
+after pacstrap, because the install script of archlinux-keyring can't
+sign keys without the secret key. Also create the key in the same call
+that signs the Qubes repository key.
+
+arch-chroot-lite now also marks the key directory of the bootstrap
+immutable. Clear that flag when prepare-chroot-base exits, so the
+builder can remove the cached bootstrap.
+
+QubesOS/qubes-issues#11350
+

@@ -45,6 +45,6 @@ After extraction, the missing `etc` makes `touch` fail and the script exit 1.
 - Cause: https://github.com/QubesOS/qubes-builder-gentoo/blob/c668a7141f33dcf48314ce69541f9b95260cad68/prepare-chroot-base#L51-L58
 - Fix: QubesOS/qubes-builder-gentoo#15 downloads over HTTPS and reads hashes only from verified signed output, ignoring appended lines. At 5c2610a, the same script stops with `--> Wrong checksum for stage3-amd64-systemd-20261213T170451Z.tar.xz` and extracts nothing.
 - Only users building their own Gentoo template are affected. Neither R4.3 template repository lists a Gentoo template ([templates-community](https://yum.qubes-os.org/r4.3/templates-community/rpm/), [templates-community-testing](https://yum.qubes-os.org/r4.3/templates-community-testing/rpm/)).
-- Proof (script and both logs, run on 16 Dec 2026 on Ubuntu 24.04 with GnuPG 2.4.4): PROOF_URL
+- Proof (script and both logs, run on 16 Dec 2026 on Ubuntu 24.04 with GnuPG 2.4.4): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2c82605bf2b9a55c29ad146c0cfe5b9cd8a3c4d0/proofs/QubesOS__qubes-issues__11386-steps-20261216/README.md
 
 Written with AI assistance: an AI agent ran the steps and wrote this text, and no person checked them by hand.

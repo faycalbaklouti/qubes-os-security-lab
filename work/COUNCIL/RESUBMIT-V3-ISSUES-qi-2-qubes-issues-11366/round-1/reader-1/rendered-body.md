@@ -1,0 +1,37 @@
+### Qubes OS release
+
+R4.3 (split-gpg2 `main` at `c72f19ce`)
+
+### Brief summary
+
+A compromised client qube allowed by policy to use split-gpg2 can get signatures from the vault qube's RSA signing subkey without signing confirmation. With `pkdecrypt_autoaccept = yes` no prompt appears. Otherwise the user sees a decryption prompt. On bare-metal Qubes OS 4.3.2, the signing subkey produced a valid signature over a message nobody approved. The vault only logged "command PKDECRYPT automatically allowed".
+
+### Steps to reproduce
+
+1. In a vault qube, create an RSA key with a signing (`[S]`) subkey and an encryption (`[E]`) subkey. Set `pkdecrypt_autoaccept = yes` and `pksign_autoaccept = no` in the split-gpg2 config.
+2. In a client qube with the `split-gpg2-client` service, run [`sg2_probe.py`](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cc5270ef7a6f99666c54e84cf9bf13555341dbfc/proofs/QubesOS__qubes-app-linux-split-gpg2__43/sg2_probe.py). It sends `SETKEY <keygrip of the [S] subkey>`, then `PKDECRYPT` with a PKCS#1 v1.5 SHA-256 encoding of a message as the ciphertext.
+3. The probe checks the result with the `[S]` subkey's public key using `pow(result, e, n)`.
+
+### Expected behavior
+
+split-gpg2 refuses `SETKEY`/`PKDECRYPT` for a key that can't encrypt and `SIGKEY`/`PKSIGN` for a key that can't sign, before it asks the user or calls `gpg-agent`.
+
+### Actual behavior
+
+`PKDECRYPT` returns a valid RSA signature by the `[S]` subkey, and no signing prompt appears.
+
+### Additional information
+
+In the same run, `SIGKEY` followed by `PKSIGN` signed with the encryption subkey after prompt approval.
+
+split-gpg2 reads each key's usage flags from `gpg --with-colons` but never checks them when a client selects a key. `gpg-agent` doesn't know the OpenPGP usage flags, so it can't refuse either: https://github.com/QubesOS/qubes-app-linux-split-gpg2/blob/c72f19ce425e16f5120322422c52ad1568ffcbb2/splitgpg2/__init__.py#L811-L819
+
+Until this is fixed, keep `pkdecrypt_autoaccept` off and deny unexpected decryption requests.
+
+The fix is in QubesOS/qubes-app-linux-split-gpg2#43.
+
+[collapsed: Stock split-gpg2 vault, raw Assuan probe from the client qube]
+
+The [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cc5270ef7a6f99666c54e84cf9bf13555341dbfc/proofs/QubesOS__qubes-app-linux-split-gpg2__43/README.md) has the full log, the other two cases and the run with the fix.
+
+Written with AI assistance: AI models found the bug, ran the tests on bare-metal Qubes OS 4.3.2 and wrote this text, with nothing checked by hand.

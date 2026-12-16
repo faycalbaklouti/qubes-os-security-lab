@@ -27,3 +27,17 @@ WORKING: RESUBMIT-V3-app-linux-split-gpg2 - decision, branch, councils, text, qu
 - Body: prose_writer.py (model record claude-opus-5-5) from FACTS.md, the final series and maintainer bodies #24, #25 (HW42) and #26 (marmarek); disclosure sentence added by this lane; prose round 1 (cut-only + reader, GPT 6.3 Astra) clean; two security-grounds facts restored, two skimmed sentences deleted (body round-1/RESPONSES.md).
 - Checker: body 0 failures, 2 warnings; commit messages 0/0 each; shape 0/0; proof README 0 failures, 3 warnings (PR-43/style-check.txt, PR-43/style-check-proof-readme.txt).
 - Lab use: none. No VM or qube was created; perf3bm was only read (scripts copied from /root/e2e/sg2test/); its LOCK was not touched.
+
+## Session of 16 Dec 02:33 UTC: code written again
+
+WORKING: RESUBMIT-V3-app-linux-split-gpg2 - rewrite of PR #43's code (resume note: earlier author transcript unrecoverable)
+model: Claude Opus 5.5 (PI_MODEL=claude-opus-5-5, provider anthropic); no fallback turn in this session.
+skills loaded: qubes-code-quality, qubes-submission-council, qubes-description-quality, clear-human-communication 2026-12-16T02:35:00Z
+guide read: qubes-app-linux-split-gpg2 2026-12-16T02:35:00Z
+- Fresh clone of main c72f19ce in work/rewrite; every changed line typed with the edit tool in this session; commits af0e9d26 (tree 3e6bc24d), 2c78db34 (tree 349e0464), 506a97aa (tree cebb9a7e); messages from PR-43/commit-N.txt (this lane, 01:19 UTC).
+- shortstat c72f19ce..HEAD: 3 files changed, 93 insertions(+), 1 deletion(-) (unchanged).
+- Duplication (C3.7): keygrip lookup with refresh 1 on base, 1 on head; open-connection error reply 1 on base, 2 on head (one helper, two callers); keygrip listing in tests 0 on base, 2 on head (one per test commit).
+- CI commands on main and each commit: logs/verify-rewrite (tests OK, pylint 10.00, mypy clean; setup.py build 0 with system Python, venv lacks setuptools on every tree). Three arms and two mutation arms as expected.
+- Shape: COUNCIL/RESUBMIT-V3-app-linux-split-gpg2-PR-43-rewrite/round-1, Gemini 4 Neon ship, GPT 6.3 Astra failed (not done). style-check --kind shape 0/0; commit-msg 0/0 on all three.
+- No e2e rerun: same tree as the 15 Dec RPM build. No prose round: no body fact changed; body.md keeps PROOF_URL for the republished proof.
+- Proof folder: patches/ replaced with the new commits; README model line updated (style-check --kind issue: 0 failures, the 3 known warnings).

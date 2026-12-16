@@ -12,7 +12,7 @@ tree is `f339f4f9c6df4af35fefbef0603ef7ad4ade1b9d`, and signing the commit for t
 ## How it was run
 
 - dom0 is a bare-metal Qubes OS 4.3.2 install on a shared test host, with Xen 4.19.6, kernel 6.18.64 and
-  qubes-core-dom0 4.3.53. Kernel samepage merging is off in dom0, as every log records.
+  qubes-core-dom0 4.3.53 (`dom0-env.log`). Kernel samepage merging is off in dom0, as every log records.
 - Each run started an installer script unchanged, as root in dom0, with a throwaway net qube as its argument. Three
   versions of the script ran: the one on `master`, the revised one, and the revised one with its commit reverted.
   Their sha256 sums start with `2dad6b91`, `af253044` and `2dad6b91`: the reverted file is byte-identical to the one
@@ -79,13 +79,14 @@ Both shellcheck commands of the CI of the repository give the same result on `ma
   `master`, `fix` for the revision and `revert` for the revision with its commit reverted.
 - `logs/prep-*.log`: the mirror set up in the template for each run.
 - `logs/verify-cmd-check.log`, `logs/key-cases.log`, `logs/master-signatures.log`, `logs/lint.log`,
-  `logs/make-mirrors.log` and `logs/prep-pkgs.log`: the other checks.
+  `logs/make-mirrors.log`, `logs/prep-pkgs.log` and `logs/dom0-env.log`: the other checks and the versions.
 - `harness/`: the scripts behind the logs. The published copies name the dom0 working directory
   `/root/e2e/install-sh-test`.
 
 Qube names in the logs are the unique names of this test on a shared host. They name the two template clones, the net
 qube, and one resources qube for each run, after its template, version and clone. That resources qube is the one the
-installer calls `windows-mgmt` by default.
+installer calls `windows-mgmt` by default. The excerpts in the pull request use role names instead: `windows-mgmt` for
+the resources qube and `test-net` for the net qube. They also shorten the long hashes to their first eight characters.
 
 Models used: finding by an unrecorded model, first patch (replaced) by Gemini 4 Neon and Gemini 4 Carbon, first description (replaced) by Gemini 4 Neon, first end-to-end test on 12 Dec by Claude Opus 5.5, kind and priority confirmed by Claude Opus 5.5, this patch, its commit message, the test scripts, the runs and this page by Claude Opus 5.5, review of the plan and the patch by GPT 6.3 Astra, review of the final tree by MODEL_SHAPE, text of the PR description by MODEL_WRITER with a cut review by MODEL_CRITIC.
 
