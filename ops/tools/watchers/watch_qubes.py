@@ -325,7 +325,7 @@ NOISY_CHECKS = {"codecov/project"}
 # Repository owners of the account's separate graphics project, which another session handles, and the user's own
 # test repositories for their GitHub client (15 Dec), which aren't audit threads.
 OTHER_PROJECT_OWNERS = {"boykopovar", "dfmbrollins", "flightlessmango"}
-OTHER_PROJECT_REPO_PREFIXES = ("faycalbaklouti/github-work-ui-check-",)
+OTHER_PROJECT_REPO_PREFIXES = ("faycalbaklouti/github-work-",)
 
 
 def other_project(key):

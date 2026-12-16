@@ -180,15 +180,15 @@ def acquire_slot():
         time.sleep(15)
 
 
-def run_critic(model, think, prompt_path, out):
+def run_critic(model, think, prompt_path, out, accept=lambda text: 'VERDICT:' in text):
     slot = acquire_slot()
     try:
-        return critique(model, think, prompt_path, out)
+        return critique(model, think, prompt_path, out, accept)
     finally:
         slot.close()
 
 
-def critique(model, think, prompt_path, out):
+def critique(model, think, prompt_path, out, accept=lambda text: 'VERDICT:' in text):
     tag = model.replace('/', '_')
     work = os.path.join(out, f'work-{tag}')
     os.makedirs(os.path.join(work, 'tmp'), exist_ok=True)
@@ -233,7 +233,7 @@ def critique(model, think, prompt_path, out):
     open(os.path.join(out, f'{tag}.md'), 'w').write(text + '\n')
     shutil.rmtree(work, ignore_errors=True)
     matched = {name.split('/')[-1] for name in seen_models} == {model.split('/')[-1]}
-    ok = matched and code == 0 and 'VERDICT:' in text and not (len(text) < 400 and REFUSAL.search(text))
+    ok = matched and code == 0 and accept(text) and not (len(text) < 400 and REFUSAL.search(text))
     return {'model': model, 'actual_models': seen_models, 'ok': ok, 'code': code, 'seconds': int(time.time() - started), 'text': text}
 
 
@@ -314,12 +314,20 @@ def reader_prompt(rendered, repo, path):
         '7. Would you open "Testing and verification"? Why or why not?', '', 'Answer only these questions; leave the text as it is.'])
 
 
-def first_ok(critics, prompt_path, out):
+def first_ok(critics, prompt_path, out, accept=lambda text: 'VERDICT:' in text):
     results = []
     while critics and not any(r['ok'] for r in results):
         m = critics.pop(0)
-        results.append(run_critic(m[0], m[1], prompt_path, out))
+        results.append(run_critic(m[0], m[1], prompt_path, out, accept))
     return results
+
+
+def is_cut_answer(text):
+    return bool(re.search(r'(?m)^\s*(?:DELETE|REPLACE)\s+"|^\s*NO EDITS\s*$', text))
+
+
+def is_reader_answer(text):
+    return bool(re.search(r'(?m)^\W*2[.)]', text) and re.search(r'(?m)^\W*3[.)]', text))
 
 
 def prose_round(args, artifacts, context, out):
@@ -330,7 +338,7 @@ def prose_round(args, artifacts, context, out):
         cut_out, read_out = os.path.join(out, f'cut-{n}'), os.path.join(out, f'reader-{n}')
         os.makedirs(cut_out, exist_ok=True)
         os.makedirs(read_out, exist_ok=True)
-        cut = first_ok(pick_critics(args.author), cut_prompt(art, context, os.path.join(cut_out, 'PROMPT.md')), cut_out)
+        cut = first_ok(pick_critics(args.author), cut_prompt(art, context, os.path.join(cut_out, 'PROMPT.md')), cut_out, is_cut_answer)
         good = next((r for r in cut if r['ok']), None)
         if not good:
             rows += [f"| cut {name}: {r['model']} | failed or refused ({r['code']}) | - | - | {r['seconds']} s |" for r in cut]
@@ -342,7 +350,7 @@ def prose_round(args, artifacts, context, out):
         rendered = os.path.join(read_out, f'rendered-{name}')
         open(rendered, 'w').write(collapse_folds(text))
         rd = first_ok([m for m in pick_critics(args.author) if m[0] == good['model']] + pick_critics(args.author),
-                      reader_prompt(rendered, args.repo, os.path.join(read_out, 'PROMPT.md')), read_out)
+                      reader_prompt(rendered, args.repo, os.path.join(read_out, 'PROMPT.md')), read_out, is_reader_answer)
         reader = next((r for r in rd if r['ok']), None)
         gaps = reader_gaps(reader['text'], args.kind) if reader else list(GATED[args.kind]) or [0]
         ok_any = ok_any or bool(reader)
@@ -396,7 +404,7 @@ def main():
         tally = f'{total} open reader points'
         nxt = ('Next step for the author: take each cut text as your text, restoring only a required fact a cut removed (the security grounds, a '
                'behaviour change, the one case a reviewer would assume was tested), and delete the sentences the reader quoted in answer 6 unless they '
-               'hold such a fact. ' + ('Done: the text is clean.' if result == 'clean' else
+               'hold such a fact; the AI disclosure sentence always stays. ' + ('Done: the text is clean.' if result == 'clean' else
                'The reader could not restate what goes wrong or what the change does: rewrite the lead and run the next round.' if not last_round else
                f'Don\'t run another round: this was round {args.round}, so hold the item for the orchestrator with the reader\'s gaps.'))
     else:

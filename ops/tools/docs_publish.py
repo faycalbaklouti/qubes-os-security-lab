@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import fcntl
 import inspect
+import json
 import os
 import re
 import subprocess
@@ -33,15 +34,34 @@ def round_order(path):
     return (int(m[1]), 0 if m[2] else 1, int(m[2] or 0))
 
 
-COUNCIL_RECORD = 'import glob, os, re\n' + inspect.getsource(round_order) + r'''
-rounds = []
-for base in ("/srv/lanes/council/%(lane)s", "/srv/qubes-lab/runs/completion-20261212/COUNCIL/%(lane)s"):
-    rounds += [d for d in glob.glob(base + "/round-*") if os.path.isfile(d + "/SUMMARY.md")]
-if not rounds:
-    print("none")
-else:
-    print(open(max(rounds, key=round_order) + "/SUMMARY.md").read())
+# The newest review record of the lane's own council and of each part council (<lane>-A, <lane>-B, ...), as JSON.
+COUNCIL_RECORD = 'import glob, json, os, re\n' + inspect.getsource(round_order) + r'''
+rounds = {}
+for base in ("/srv/lanes/council", "/srv/qubes-lab/runs/completion-20261212/COUNCIL"):
+    for d in glob.glob(base + "/%(lane)s") + glob.glob(base + "/%(lane)s-[A-Z]"):
+        rounds.setdefault(os.path.basename(d), []).extend(
+            r for r in glob.glob(d + "/round-*") if os.path.isfile(r + "/SUMMARY.md"))
+print(json.dumps({n: open(max(rs, key=round_order) + "/SUMMARY.md").read() for n, rs in rounds.items() if rs}))
 '''
+PARTS = re.compile(r'holds parts? ([A-Z](?:(?:, | and | to |-)[A-Z])*)')
+
+
+def reviewed_parts(lane: str, status: str, records: dict) -> dict | None:
+    """The records that approve docs.patch: the lane's own clean council, else the part councils its STATUS says the
+    patch holds ("done: docs.patch holds part E ..."), or every part council when STATUS names none."""
+    if re.findall(r'^RESULT: (\S+)', records.get(lane, ''), re.MULTILINE) == ['clean']:
+        return {lane: records[lane]}
+    parts = {n[-1] for n in records if n.startswith(lane + '-') and len(n) == len(lane) + 2}
+    named = PARTS.search(status)
+    wanted = set(parts)
+    if named:
+        wanted = set(re.findall(r'[A-Z]', named[1]))
+        for first, last in re.findall(r'([A-Z])(?: to |-)([A-Z])', named[1]):
+            wanted |= {chr(c) for c in range(ord(first), ord(last) + 1)}
+    if not wanted or not wanted <= parts:
+        return None
+    return {f'{lane}-{p}': records[f'{lane}-{p}'] for p in sorted(wanted)}
+
 WRITERS = {
     'claude-fable-5-1': 'Claude Fable 5.1',
     'claude-fable-5-2': 'Claude Fable 5.2',
@@ -49,20 +69,23 @@ WRITERS = {
 }
 
 
-def commit_message(lane: str, summary: str) -> str | None:
-    """Credit the approved draft, not the model requested when the job started."""
-    header = re.match(rf'# Council {re.escape(lane)}, round \d+ \(prose, [^)\n]+\), author (.+)', summary)
-    if not header or re.findall(r'^RESULT: (\S+)', summary, re.MULTILINE) != ['clean']:
-        return None
+def commit_message(lane: str, summaries: dict | None) -> str | None:
+    """Credit the approved drafts, not the model requested when the job started; every record must be clean."""
     writers = []
-    for entry in header.group(1).split(', '):
-        # A draft can credit different writers for different pages.
-        model = re.fullmatch(r'(?:(?:ai-gateway-)?anthropic/)?([\w-]+)(?: \([^()]*\))?', entry)
-        if not model or model[1] not in WRITERS:
+    for council, summary in (summaries or {}).items():
+        header = re.match(rf'# Council {re.escape(council)}, round \d+ \(prose, [^)\n]+\), author (.+)', summary)
+        if not header or re.findall(r'^RESULT: (\S+)', summary, re.MULTILINE) != ['clean']:
             return None
-        name = WRITERS[model[1]]
-        if name not in writers:
-            writers.append(name)
+        for entry in header.group(1).split(', '):
+            # A draft can credit different writers for different pages.
+            model = re.fullmatch(r'(?:(?:ai-gateway-)?anthropic/)?([\w-]+)(?: \([^()]*\))?', entry)
+            if not model or model[1] not in WRITERS:
+                return None
+            name = WRITERS[model[1]]
+            if name not in writers:
+                writers.append(name)
+    if not writers:
+        return None
     if lane.startswith('FINDINGS-'):
         subject = f"findings: write up {lane.removeprefix('FINDINGS-').lower()}"
     else:
@@ -96,12 +119,13 @@ def main(lane):
     gchk = ssh(rhost, f'python3 - {lane} {d}/docs.patch patch', GEMINI_TEXT_CHECK).stdout.strip()
     if gchk != 'OK':
         return fail(lane, f'on {rhost}: {gchk or "authorship check failed"}; needs a Claude rewrite first')
-    council = ''
+    records = {}
     for host in (rhost, 'aws2', 'aws'):
-        council = ssh(host, 'python3 -', COUNCIL_RECORD % {'lane': lane}).stdout.strip()
-        if council != 'none':
+        out = ssh(host, 'python3 -', COUNCIL_RECORD % {'lane': lane}).stdout.strip()
+        records = json.loads(out) if out.startswith('{') else {}
+        if records:
             break
-    msg = commit_message(lane, council)
+    msg = commit_message(lane, reviewed_parts(lane, head[0], records))
     if not msg:
         return fail(lane, 'missing clean prose review or unrecognized draft author')
     check = subprocess.run([STYLE_CHECK, '--kind', 'commit-msg', '--repo',
