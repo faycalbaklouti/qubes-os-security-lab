@@ -1,0 +1,524 @@
+=== ENVIRONMENT ===
+date_utc=2026-12-14T11:42:52Z
+hostname=dom0 boot_id=67a87fa9-1d40-4abe-a6a0-7488be1aa60a
+ksm=nested lab <test-host>, KSM on at L0
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+=== BASELINE sys-usb PREFS ===
+300
+0
+=== STEP 3: SHUT DOWN TEMPLATE rfswift-template ===
+=== STEP 4: CREATE & START AppVM rfswift ===
+=== STEP 5: VERIFY PERSISTENCE & RUN rfswift host qubes + setup ===
+--- binary persisted from template? ---
+/usr/bin/rfswift
+Created default config file /home/user/.config/rfswift/config.ini
+rfswift version 4.1.1
+--- rfswift host qubes (BEFORE setup) ---
+[i] Container engine: Podman (auto-detected)
+┌──────────────────────────────────────────────────────────────────────────┐
+│  ✗ Error                                                                 │
+├──────────────────────────────────────────────────────────────────────────┤
+│ Unable to fetch the latest release.                                      │
+│ Details: Get                                                             │
+│ "https://api.github.com/repos/PentHertz/RF-Swift/releases/latest":       │
+│ context deadline exceeded (Client.Timeout exceeded while awaiting        │
+│ headers)                                                                 │
+└──────────────────────────────────────────────────────────────────────────┘
+
+🩺 Qubes OS integration
+══════════════════════════════════════════════════════════
+
+  ✓  Qubes OS qube                  rfswift (AppVM, template-based: only /home, /rw and /usr/local survive a restart)
+  ✓  Root in the qube               passwordless (qubes-core-agent-passwordless-root): the qube is the security boundary
+  ✓  USB proxy                      qubes-usb-proxy installed: sys-usb can attach devices to this qube
+  !  USB devices                    /dev/bus/usb does not exist until a first device is attached: containers mapping it fail to start, and devices attached later never appear in containers started before -> rfswift host qubes setup loads vhci-hcd (the virtual bus sys-usb attaches through) at boot; or attach it from the Qubes devices tray icon, or in dom0: qvm-usb attach rfswift sys-usb:<busid> (qvm-usb list shows the bus ids)
+  !  RTL-SDR kernel driver          the DVB-T driver (dvb_usb_rtl28xxu) claims RTL-SDR dongles on every attach: native tools (Nix environments) fail with 'usb_claim_interface error -6' (container images detach it themselves) -> rfswift host qubes setup blacklists it (at every boot) (--no-rtl-blacklist keeps it for DVB-T TV use)
+  !  Podman (rootful) storage       /var/lib/containers is on the root volume: images and containers are discarded at every restart of this qube (and the root volume is as small as the template's) -> rfswift host qubes setup lists it in /rw/config/qubes-bind-dirs.d/50_rfswift.conf and switches to the persistent copy right away
+  !  Rootful Podman                 /run/podman/podman.sock is root-only: USB work needs 'sudo rfswift', and the Workbench only sees rootless containers -> rfswift host qubes setup makes the socket usable by user and sets podman_mode = rootful
+  !  Boot script                    none: whatever is set up outside /home, /rw and /usr/local is lost at the next restart -> rfswift host qubes setup installs /rw/config/rc.local.d/50-rfswift.rc
+  !  Disk space                     1.9 GiB free on the private volume, where the engines' images and the Nix store live: RF Swift images take 8 to 18 GB each -> in dom0: qvm-volume extend rfswift:private 60G (or Qube Settings > Disk storage)
+  ✓  Workspaces                     /home/user/rfswift-workspace (in /home, persistent; /workspace in the containers)
+  !  Default devices                config.ini maps /dev/dri:/dev/dri, which this qube does not have (no GPU without a dom0 passthrough): every run warns that it skips it -> rfswift host qubes setup removes it from the defaults
+
+──────────────────────────────────────────────────────────
+  4 passed  7 warnings
+
+'rfswift host qubes setup' would:
+  1. load vhci-hcd so /dev/bus/usb exists before any device is attached (at every boot)
+  2. keep /var/lib/containers across restarts (bind-dirs)
+  3. switch /var/lib/containers to the persistent copy now, keeping what is there (left for the next restart while containers run)
+  4. make /run/podman/podman.sock usable by group user (at every boot)
+  5. set podman_mode = rootful in config.ini: rfswift and the Workbench run as user against the rootful service
+  6. keep the DVB-T driver (dvb_usb_rtl28xxu) off RTL-SDR dongles (at every boot)
+  7. install /rw/config/rc.local.d/50-rfswift.rc to re-apply the above at every start
+  8. drop /dev/dri:/dev/dri from the default devices in config.ini (no GPU in this qube)
+--- rfswift host qubes setup --dry-run ---
+[i] Container engine: Podman (auto-detected)
+[i] Up-to-date: you are running the latest version 4.1.1
+
+🩺 Qubes OS integration
+══════════════════════════════════════════════════════════
+
+  ✓  Qubes OS qube                  rfswift (AppVM, template-based: only /home, /rw and /usr/local survive a restart)
+  ✓  Root in the qube               passwordless (qubes-core-agent-passwordless-root): the qube is the security boundary
+  ✓  USB proxy                      qubes-usb-proxy installed: sys-usb can attach devices to this qube
+  !  USB devices                    /dev/bus/usb does not exist until a first device is attached: containers mapping it fail to start, and devices attached later never appear in containers started before -> rfswift host qubes setup loads vhci-hcd (the virtual bus sys-usb attaches through) at boot; or attach it from the Qubes devices tray icon, or in dom0: qvm-usb attach rfswift sys-usb:<busid> (qvm-usb list shows the bus ids)
+  !  RTL-SDR kernel driver          the DVB-T driver (dvb_usb_rtl28xxu) claims RTL-SDR dongles on every attach: native tools (Nix environments) fail with 'usb_claim_interface error -6' (container images detach it themselves) -> rfswift host qubes setup blacklists it (at every boot) (--no-rtl-blacklist keeps it for DVB-T TV use)
+  !  Podman (rootful) storage       /var/lib/containers is on the root volume: images and containers are discarded at every restart of this qube (and the root volume is as small as the template's) -> rfswift host qubes setup lists it in /rw/config/qubes-bind-dirs.d/50_rfswift.conf and switches to the persistent copy right away
+  !  Rootful Podman                 /run/podman/podman.sock is root-only: USB work needs 'sudo rfswift', and the Workbench only sees rootless containers -> rfswift host qubes setup makes the socket usable by user and sets podman_mode = rootful
+  !  Boot script                    none: whatever is set up outside /home, /rw and /usr/local is lost at the next restart -> rfswift host qubes setup installs /rw/config/rc.local.d/50-rfswift.rc
+  !  Disk space                     1.9 GiB free on the private volume, where the engines' images and the Nix store live: RF Swift images take 8 to 18 GB each -> in dom0: qvm-volume extend rfswift:private 60G (or Qube Settings > Disk storage)
+  ✓  Workspaces                     /home/user/rfswift-workspace (in /home, persistent; /workspace in the containers)
+  !  Default devices                config.ini maps /dev/dri:/dev/dri, which this qube does not have (no GPU without a dom0 passthrough): every run warns that it skips it -> rfswift host qubes setup removes it from the defaults
+
+──────────────────────────────────────────────────────────
+  4 passed  7 warnings
+
+'rfswift host qubes setup' would:
+  1. load vhci-hcd so /dev/bus/usb exists before any device is attached (at every boot)
+  2. keep /var/lib/containers across restarts (bind-dirs)
+  3. switch /var/lib/containers to the persistent copy now, keeping what is there (left for the next restart while containers run)
+  4. make /run/podman/podman.sock usable by group user (at every boot)
+  5. set podman_mode = rootful in config.ini: rfswift and the Workbench run as user against the rootful service
+  6. keep the DVB-T driver (dvb_usb_rtl28xxu) off RTL-SDR dongles (at every boot)
+  7. install /rw/config/rc.local.d/50-rfswift.rc to re-apply the above at every start
+  8. drop /dev/dri:/dev/dri from the default devices in config.ini (no GPU in this qube)
+
+Root script (exactly what runs, one sudo call):
+    mkdir -p /rw/config/qubes-bind-dirs.d
+    cat > /rw/config/qubes-bind-dirs.d/50_rfswift.conf <<'RFSWIFT_EOF'
+    # Written by 'rfswift host qubes setup': keep the rootful engines' storage and the Nix store across restarts.
+    binds+=( '/var/lib/containers' )
+    RFSWIFT_EOF
+    # Switch a storage path to its persistent copy now (what bind-dirs does at
+    # boot). $1 path, $2 units to stop, $3 units to start again.
+    rfswift_bind_now() {
+      p=$1; copy=/rw/bind-dirs$1
+      if mountpoint -q "$p"; then return 0; fi
+      if [ ! -e "$copy" ] && [ -e "$p" ]; then
+        need=$(du -sk "$p" | cut -f1); free=$(df -Pk /rw | awk 'NR==2{print $4}')
+        if [ "$need" -ge "$free" ]; then echo "rfswift: not enough room in /rw to move $p now; it switches at the next restart" >&2; return 0; fi
+      fi
+      systemctl stop $2 2>/dev/null
+      fresh=
+      if [ ! -e "$copy" ]; then
+        mkdir -p "$(dirname "$copy")"
+        if [ -e "$p" ]; then cp -a "$p" "$copy.tmp" && mv "$copy.tmp" "$copy"; else mkdir -p "$copy"; fresh=1; fi
+      fi
+      mkdir -p "$p" && mount --bind "$copy" "$p"
+      if [ -n "$fresh" ] && command -v restorecon >/dev/null 2>&1; then restorecon -R "$p" 2>/dev/null; fi
+      systemctl start $3 2>/dev/null
+    }
+    if [ -n "$(podman ps -q 2>/dev/null)" ]; then echo 'rfswift: containers are running, /var/lib/containers switches to its persistent copy at the next restart' >&2; else rfswift_bind_now /var/lib/containers 'podman.socket podman.service' 'podman.socket'; fi
+    mkdir -p /rw/config/rc.local.d
+    cat > /rw/config/rc.local.d/50-rfswift.rc <<'RFSWIFT_BOOT_EOF'
+    #!/bin/sh
+    # Written by 'rfswift host qubes setup'.
+    # Re-applies RF Swift's Qubes OS integration at every start of this qube
+    # (only /home, /rw and /usr/local persist in an AppVM). Delete this file
+    # to undo it from the next restart.
+    # Virtual USB host controller sys-usb attaches devices through: loaded
+    # up front, /dev/bus/usb exists before the first device is attached.
+    modprobe vhci-hcd 2>/dev/null || true
+    # Rootful Podman for the desktop user (podman_mode = rootful).
+    if command -v podman >/dev/null 2>&1; then
+      mkdir -p /etc/systemd/system/podman.socket.d
+      cat > /etc/systemd/system/podman.socket.d/50-rfswift.conf <<'RFSWIFT_EOF'
+    # Written by 'rfswift host qubes setup': the rootful Podman socket usable by group user.
+    [Socket]
+    SocketMode=0660
+    SocketGroup=user
+    ExecStartPost=/bin/sh -c 'chgrp user /run/podman && chmod 0710 /run/podman'
+    RFSWIFT_EOF
+      systemctl daemon-reload
+      systemctl restart podman.socket
+    fi
+    # RTL-SDR dongles: keep the DVB-T driver off them so librtlsdr can claim
+    # them (nixpkgs' rtl-sdr does not detach kernel drivers by itself).
+    printf 'blacklist dvb_usb_rtl28xxu\n' > /etc/modprobe.d/rfswift-rtlsdr.conf
+    modprobe -r dvb_usb_rtl28xxu 2>/dev/null || true
+    RFSWIFT_BOOT_EOF
+    chmod 0755 /rw/config/rc.local.d/50-rfswift.rc
+    /rw/config/rc.local.d/50-rfswift.rc
+Your config.ini (as user, no root):
+    - podman_mode = rootful
+    - drop /dev/dri:/dev/dri from the default devices
+--- rfswift host qubes setup --yes ---
+[i] Container engine: Podman (auto-detected)
+[i] Up-to-date: you are running the latest version 4.1.1
+
+🩺 Qubes OS integration
+══════════════════════════════════════════════════════════
+
+  ✓  Qubes OS qube                  rfswift (AppVM, template-based: only /home, /rw and /usr/local survive a restart)
+  ✓  Root in the qube               passwordless (qubes-core-agent-passwordless-root): the qube is the security boundary
+  ✓  USB proxy                      qubes-usb-proxy installed: sys-usb can attach devices to this qube
+  !  USB devices                    /dev/bus/usb does not exist until a first device is attached: containers mapping it fail to start, and devices attached later never appear in containers started before -> rfswift host qubes setup loads vhci-hcd (the virtual bus sys-usb attaches through) at boot; or attach it from the Qubes devices tray icon, or in dom0: qvm-usb attach rfswift sys-usb:<busid> (qvm-usb list shows the bus ids)
+  !  RTL-SDR kernel driver          the DVB-T driver (dvb_usb_rtl28xxu) claims RTL-SDR dongles on every attach: native tools (Nix environments) fail with 'usb_claim_interface error -6' (container images detach it themselves) -> rfswift host qubes setup blacklists it (at every boot) (--no-rtl-blacklist keeps it for DVB-T TV use)
+  !  Podman (rootful) storage       /var/lib/containers is on the root volume: images and containers are discarded at every restart of this qube (and the root volume is as small as the template's) -> rfswift host qubes setup lists it in /rw/config/qubes-bind-dirs.d/50_rfswift.conf and switches to the persistent copy right away
+  !  Rootful Podman                 /run/podman/podman.sock is root-only: USB work needs 'sudo rfswift', and the Workbench only sees rootless containers -> rfswift host qubes setup makes the socket usable by user and sets podman_mode = rootful
+  !  Boot script                    none: whatever is set up outside /home, /rw and /usr/local is lost at the next restart -> rfswift host qubes setup installs /rw/config/rc.local.d/50-rfswift.rc
+  !  Disk space                     1.9 GiB free on the private volume, where the engines' images and the Nix store live: RF Swift images take 8 to 18 GB each -> in dom0: qvm-volume extend rfswift:private 60G (or Qube Settings > Disk storage)
+  ✓  Workspaces                     /home/user/rfswift-workspace (in /home, persistent; /workspace in the containers)
+  !  Default devices                config.ini maps /dev/dri:/dev/dri, which this qube does not have (no GPU without a dom0 passthrough): every run warns that it skips it -> rfswift host qubes setup removes it from the defaults
+
+──────────────────────────────────────────────────────────
+  4 passed  7 warnings
+
+'rfswift host qubes setup' would:
+  1. load vhci-hcd so /dev/bus/usb exists before any device is attached (at every boot)
+  2. keep /var/lib/containers across restarts (bind-dirs)
+  3. switch /var/lib/containers to the persistent copy now, keeping what is there (left for the next restart while containers run)
+  4. make /run/podman/podman.sock usable by group user (at every boot)
+  5. set podman_mode = rootful in config.ini: rfswift and the Workbench run as user against the rootful service
+  6. keep the DVB-T driver (dvb_usb_rtl28xxu) off RTL-SDR dongles (at every boot)
+  7. install /rw/config/rc.local.d/50-rfswift.rc to re-apply the above at every start
+  8. drop /dev/dri:/dev/dri from the default devices in config.ini (no GPU in this qube)
+
+Root script (exactly what runs, one sudo call):
+    mkdir -p /rw/config/qubes-bind-dirs.d
+    cat > /rw/config/qubes-bind-dirs.d/50_rfswift.conf <<'RFSWIFT_EOF'
+    # Written by 'rfswift host qubes setup': keep the rootful engines' storage and the Nix store across restarts.
+    binds+=( '/var/lib/containers' )
+    RFSWIFT_EOF
+    # Switch a storage path to its persistent copy now (what bind-dirs does at
+    # boot). $1 path, $2 units to stop, $3 units to start again.
+    rfswift_bind_now() {
+      p=$1; copy=/rw/bind-dirs$1
+      if mountpoint -q "$p"; then return 0; fi
+      if [ ! -e "$copy" ] && [ -e "$p" ]; then
+        need=$(du -sk "$p" | cut -f1); free=$(df -Pk /rw | awk 'NR==2{print $4}')
+        if [ "$need" -ge "$free" ]; then echo "rfswift: not enough room in /rw to move $p now; it switches at the next restart" >&2; return 0; fi
+      fi
+      systemctl stop $2 2>/dev/null
+      fresh=
+      if [ ! -e "$copy" ]; then
+        mkdir -p "$(dirname "$copy")"
+        if [ -e "$p" ]; then cp -a "$p" "$copy.tmp" && mv "$copy.tmp" "$copy"; else mkdir -p "$copy"; fresh=1; fi
+      fi
+      mkdir -p "$p" && mount --bind "$copy" "$p"
+      if [ -n "$fresh" ] && command -v restorecon >/dev/null 2>&1; then restorecon -R "$p" 2>/dev/null; fi
+      systemctl start $3 2>/dev/null
+    }
+    if [ -n "$(podman ps -q 2>/dev/null)" ]; then echo 'rfswift: containers are running, /var/lib/containers switches to its persistent copy at the next restart' >&2; else rfswift_bind_now /var/lib/containers 'podman.socket podman.service' 'podman.socket'; fi
+    mkdir -p /rw/config/rc.local.d
+    cat > /rw/config/rc.local.d/50-rfswift.rc <<'RFSWIFT_BOOT_EOF'
+    #!/bin/sh
+    # Written by 'rfswift host qubes setup'.
+    # Re-applies RF Swift's Qubes OS integration at every start of this qube
+    # (only /home, /rw and /usr/local persist in an AppVM). Delete this file
+    # to undo it from the next restart.
+    # Virtual USB host controller sys-usb attaches devices through: loaded
+    # up front, /dev/bus/usb exists before the first device is attached.
+    modprobe vhci-hcd 2>/dev/null || true
+    # Rootful Podman for the desktop user (podman_mode = rootful).
+    if command -v podman >/dev/null 2>&1; then
+      mkdir -p /etc/systemd/system/podman.socket.d
+      cat > /etc/systemd/system/podman.socket.d/50-rfswift.conf <<'RFSWIFT_EOF'
+    # Written by 'rfswift host qubes setup': the rootful Podman socket usable by group user.
+    [Socket]
+    SocketMode=0660
+    SocketGroup=user
+    ExecStartPost=/bin/sh -c 'chgrp user /run/podman && chmod 0710 /run/podman'
+    RFSWIFT_EOF
+      systemctl daemon-reload
+      systemctl restart podman.socket
+    fi
+    # RTL-SDR dongles: keep the DVB-T driver off them so librtlsdr can claim
+    # them (nixpkgs' rtl-sdr does not detach kernel drivers by itself).
+    printf 'blacklist dvb_usb_rtl28xxu\n' > /etc/modprobe.d/rfswift-rtlsdr.conf
+    modprobe -r dvb_usb_rtl28xxu 2>/dev/null || true
+    RFSWIFT_BOOT_EOF
+    chmod 0755 /rw/config/rc.local.d/50-rfswift.rc
+    /rw/config/rc.local.d/50-rfswift.rc
+Your config.ini (as user, no root):
+    - podman_mode = rootful
+    - drop /dev/dri:/dev/dri from the default devices
+[i] config.ini: podman_mode = rootful (/home/user/.config/rfswift/config.ini)
+[i] config.ini: default devices without /dev/dri:/dev/dri
+┌──────────────────────────────────────────────────────────────────────────┐
+│  ✓ Success                                                               │
+├──────────────────────────────────────────────────────────────────────────┤
+│ Qubes OS integration applied: run rfswift and the Workbench as user,     │
+│ without sudo. 'rfswift host qubes' shows the state at any time.          │
+└──────────────────────────────────────────────────────────────────────────┘
+--- rfswift host qubes (AFTER setup) ---
+[i] Container engine: Podman (auto-detected)
+[i] Up-to-date: you are running the latest version 4.1.1
+
+🩺 Qubes OS integration
+══════════════════════════════════════════════════════════
+
+  ✓  Qubes OS qube                  rfswift (AppVM, template-based: only /home, /rw and /usr/local survive a restart)
+  ✓  Root in the qube               passwordless (qubes-core-agent-passwordless-root): the qube is the security boundary
+  ✓  USB proxy                      qubes-usb-proxy installed: sys-usb can attach devices to this qube
+  ✓  USB devices                    virtual USB bus ready (vhci-hcd), nothing attached yet: attach it from the Qubes devices tray icon, or in dom0: qvm-usb attach rfswift sys-usb:<busid> (qvm-usb list shows the bus ids)
+  ✓  RTL-SDR kernel driver          dvb_usb_rtl28xxu is blacklisted: RTL-SDR dongles stay free for librtlsdr
+  ✓  Podman (rootful) storage       /var/lib/containers persists (bind-dirs: /rw/config/qubes-bind-dirs.d/50_rfswift.conf)
+  ✓  Rootful Podman                 podman_mode = rootful and /run/podman/podman.sock is usable by user: rfswift and the Workbench run without sudo and see the rootful containers
+  ✓  Boot script                    /rw/config/rc.local.d/50-rfswift.rc re-applies the setup at every start
+  !  Disk space                     1.9 GiB free on the private volume, where the engines' images and the Nix store live: RF Swift images take 8 to 18 GB each -> in dom0: qvm-volume extend rfswift:private 60G (or Qube Settings > Disk storage)
+  ✓  Workspaces                     /home/user/rfswift-workspace (in /home, persistent; /workspace in the containers)
+
+──────────────────────────────────────────────────────────
+  9 passed  1 warnings
+
+┌──────────────────────────────────────────────────────────────────────────┐
+│  ✓ Success                                                               │
+├──────────────────────────────────────────────────────────────────────────┤
+│ RF Swift is set up for this qube.                                        │
+└──────────────────────────────────────────────────────────────────────────┘
+--- WRITTEN ARTIFACTS ---
+>>> /rw/config/qubes-bind-dirs.d/50_rfswift.conf <<<
+# Written by 'rfswift host qubes setup': keep the rootful engines' storage and the Nix store across restarts.
+binds+=( '/var/lib/containers' )
+>>> /rw/config/rc.local.d/50-rfswift.rc <<<
+#!/bin/sh
+# Written by 'rfswift host qubes setup'.
+# Re-applies RF Swift's Qubes OS integration at every start of this qube
+# (only /home, /rw and /usr/local persist in an AppVM). Delete this file
+# to undo it from the next restart.
+# Virtual USB host controller sys-usb attaches devices through: loaded
+# up front, /dev/bus/usb exists before the first device is attached.
+modprobe vhci-hcd 2>/dev/null || true
+# Rootful Podman for the desktop user (podman_mode = rootful).
+if command -v podman >/dev/null 2>&1; then
+  mkdir -p /etc/systemd/system/podman.socket.d
+  cat > /etc/systemd/system/podman.socket.d/50-rfswift.conf <<'RFSWIFT_EOF'
+# Written by 'rfswift host qubes setup': the rootful Podman socket usable by group user.
+[Socket]
+SocketMode=0660
+SocketGroup=user
+ExecStartPost=/bin/sh -c 'chgrp user /run/podman && chmod 0710 /run/podman'
+RFSWIFT_EOF
+  systemctl daemon-reload
+  systemctl restart podman.socket
+fi
+# RTL-SDR dongles: keep the DVB-T driver off them so librtlsdr can claim
+# them (nixpkgs' rtl-sdr does not detach kernel drivers by itself).
+printf 'blacklist dvb_usb_rtl28xxu\n' > /etc/modprobe.d/rfswift-rtlsdr.conf
+modprobe -r dvb_usb_rtl28xxu 2>/dev/null || true
+>>> /etc/systemd/system/podman.socket.d/50-rfswift.conf <<<
+# Written by 'rfswift host qubes setup': the rootful Podman socket usable by group user.
+[Socket]
+SocketMode=0660
+SocketGroup=user
+ExecStartPost=/bin/sh -c 'chgrp user /run/podman && chmod 0710 /run/podman'
+>>> /etc/modprobe.d/rfswift-rtlsdr.conf <<<
+blacklist dvb_usb_rtl28xxu
+>>> /home/user/.config/rfswift/config.ini <<<
+[general]
+imagename = myrfswift:latest
+repotag = penthertz/rfswift_resolute
+# Default engine when neither --engine nor RFSWIFT_ENGINE is set:
+# auto, docker, podman, lima, or nix (native environments).
+engine = auto
+# Linux, Podman run as a normal user: which Podman service RF Swift drives.
+# auto (rootless for a user, rootful for root), rootless, or rootful (the
+# system service, once its socket is made usable by you - 'rfswift host qubes
+# setup' does that on Qubes OS). Env: RFSWIFT_PODMAN_MODE.
+podman_mode = rootful
+
+[container]
+shell = /bin/zsh
+bindings =
+network = host
+exposedports =
+portbindings =
+x11forward = /tmp/.X11-unix:/tmp/.X11-unix
+xdisplay = DISPLAY=:0
+extrahost = pluto.local:192.168.2.1
+extraenv =
+devices = /dev/bus/usb:/dev/bus/usb,/dev/snd:/dev/snd,/dev/input:/dev/input,/dev/vhci:/dev/vhci,/dev/console:/dev/console,/dev/vcsa:/dev/vcsa,/dev/tty:/dev/tty,/dev/tty0:/dev/tty0,/dev/tty1:/dev/tty1,/dev/tty2:/dev/tty2,/dev/uinput:/dev/uinput
+privileged = false
+caps =
+seccomp =
+cgroups = c 189:* rwm,c 166:* rwm,c 188:* rwm
+
+[audio]
+pulse_server = tcp:localhost:34567
+
+[desktop]
+proto =
+host = 127.0.0.1
+password =
+port = 6080
+ssl =
+
+[nix]
+# Windows only: the WSL 2 distribution that hosts the Nix engine
+# (empty = the default distribution; set with 'rfswift nix wsl use <name>').
+wsl_distro =
+--- SOCKET PERMS, USB BUS, BIND MOUNT ---
+710 root:user /run/podman
+660 root:user /run/podman/podman.sock
+total 0
+drwxr-xr-x. 4 root root 80 Dec 14 11:44 .
+drwxr-xr-x. 3 root root 60 Dec 14 11:44 ..
+drwxr-xr-x. 2 root root 60 Dec 14 11:44 001
+drwxr-xr-x. 2 root root 60 Dec 14 11:44 002
+vhci_hcd               77824  0
+usbip_core             45056  1 vhci_hcd
+/dev/xvdb on /var/lib/containers type ext4 (rw,nosuid,nodev,relatime,seclabel,discard)
+/dev/xvdb on /var/lib/containers/storage/overlay type ext4 (rw,nosuid,nodev,relatime,seclabel,discard)
+/dev/xvdb on /rw/bind-dirs/var/lib/containers/storage/overlay type ext4 (rw,nosuid,nodev,relatime,seclabel,discard)
+--- XHOST CHECK (rfutils.XHostEnable calls xhost local:root) ---
+xhost:  unable to open display ":0"
+xhost:  unable to open display ":0"
+xhost:  unable to open display ":0"
+--- ROOTFUL PODMAN WITHOUT SUDO + DEFAULT UNPRIVILEGED RF SWIFT CONTAINER ---
+444018b91268b305464e953ed17c2a36d0ef10f23f4a621e1f12a922272a73cd
+Command "run" is deprecated, use 'rfswift container create (containers) or rfswift create --engine nix' instead
+[i] Container engine: Podman (auto-detected)
+[i] Up-to-date: you are running the latest version 4.1.1
+/usr/bin/xhost:  unable to open display ":0"
+Error enabling local X11 access on DISPLAY=:0: exit status 1
+[i] PipeWire is already running.
+┌──────────────────────────────────────────────────────────────────────────┐
+│  ✓ Success                                                               │
+├──────────────────────────────────────────────────────────────────────────┤
+│ Successfully loaded module-native-protocol-tcp via PipeWire              │
+└──────────────────────────────────────────────────────────────────────────┘
+[i] Workspace: /home/user/rfswift-workspace/rftest -> /workspace
+[i] SELinux is enforcing: SELinux separation is disabled for this container (label=disable) so it can use its workspace, the display and the USB devices. Opt out with [container] selinux_label = keep.
+  ⠋ Fetching available tags  ⠙ Fetching available tags  ⠹ Fetching available tags  ⠸ Fetching available tags  ⠼ Fetching available tags  ⠴ Fetching available tags  ⠦ Fetching available tags  ⠧ Fetching available tags  ⠇ Fetching available tags  ⠏ Fetching available tags  ⠋ Fetching available tags  ⠙ Fetching available tags  ⠹ Fetching available tags  ⠸ Fetching available tags 🧊 Container Summary 
+^[[K╭─────────────────┬────────────────────────────────────────────────────────────╮
+│ Property        │ Value                                                      │
+├─────────────────┼────────────────────────────────────────────────────────────┤
+│ Container Name  │ rftest                                                    │
+├─────────────────┼────────────────────────────────────────────────────────────┤
+│ X Display       │ :0                                                         │
+├─────────────────┼────────────────────────────────────────────────────────────┤
+│ Shell           │ /bin/sh                                                    │
+├─────────────────┼────────────────────────────────────────────────────────────┤
+│ Privileged Mode │ false                                                      │
+├─────────────────┼────────────────────────────────────────────────────────────┤
+│ Network Mode    │ host                                                       │
+├─────────────────┼────────────────────────────────────────────────────────────┤
+│ NAT Subnet      │                                                            │
+├─────────────────┼────────────────────────────────────────────────────────────┤
+│ Exposed Ports   │                                                            │
+├─────────────────┼────────────────────────────────────────────────────────────┤
+│ Port Bindings   │                                                            │
+├─────────────────┼────────────────────────────────────────────────────────────┤
+│ Image Name      │ localhost/myrfswift:latest (Custom)                        │
+├─────────────────┼────────────────────────────────────────────────────────────┤
+│ Size on Disk    │ 8.35 MB                                                    │
+├─────────────────┼────────────────────────────────────────────────────────────┤
+│ Bindings        │ /dev/bus/usb:/dev/bus/usb:rprivate,nosuid,rbind;;/dev/inpu │
+│                 │ t:/dev/input:rprivate,nosuid,rbind;;/dev/snd:/dev/snd:rpri │
+│                 │ vate,nosuid,rbind;;/home/user/rfswift-                     │
+│                 │ workspace/rftest:/workspace:rprivate,nosuid,nodev,rbind;; │
+│                 │ /tmp/.X11-unix:/tmp/.X11-unix:rprivate,nosuid,nodev,rbind  │
+├─────────────────┼────────────────────────────────────────────────────────────┤
+│ Extra Hosts     │ pluto.local:192.168.2.1                                    │
+├─────────────────┼────────────────────────────────────────────────────────────┤
+│ Devices         │ /dev/vhci:/dev/vhci,/dev/vcsa:/dev/vcsa,/dev/tty:/dev/tty, │
+│                 │ /dev/tty0:/dev/tty0,/dev/tty1:/dev/tty1,/dev/tty2:/dev/tty │
+│                 │ 2,/dev/uinput:/dev/uinput                                  │
+├─────────────────┼────────────────────────────────────────────────────────────┤
+│ Capabilities    │                                                            │
+├─────────────────┼────────────────────────────────────────────────────────────┤
+│ Seccomp profile │ (Default)                                                  │
+├─────────────────┼────────────────────────────────────────────────────────────┤
+│ Cgroup rules    │ c 189:* rwm,c 166:* rwm,c 188:* rwm,c 116:* rwm,c 13:*     │
+│                 │ rwm,c 137:* rwm                                            │
+├─────────────────┼────────────────────────────────────────────────────────────┤
+│ Ulimits         │ RLIMIT_NOFILE=1048576,RLIMIT_NPROC=1048576                 │
+├─────────────────┼────────────────────────────────────────────────────────────┤
+│ GPUs            │                                                            │
+╰─────────────────┴────────────────────────────────────────────────────────────╯
+┌──────────────────────────────────────────────────────────────────────────┐
+│  ✓ Success                                                               │
+├──────────────────────────────────────────────────────────────────────────┤
+│ Container 'rftest' started successfully                                 │
+└──────────────────────────────────────────────────────────────────────────┘
+/ # ^[[6n--- PODMAN INSPECT rftest ---
+{
+  "Image": "localhost/myrfswift:latest",
+  "User": "",
+  "Privileged": false,
+  "NetworkMode": "host",
+  "SecurityOpt": [
+    "label=disable"
+  ],
+  "CapAdd": [],
+  "Binds": [
+    "/dev/snd:/dev/snd:rprivate,nosuid,rbind",
+    "/dev/input:/dev/input:rprivate,nosuid,rbind",
+    "/home/user/rfswift-workspace/rftest:/workspace:rprivate,nosuid,nodev,rbind",
+    "/tmp/.X11-unix:/tmp/.X11-unix:rprivate,nosuid,nodev,rbind",
+    "/dev/bus/usb:/dev/bus/usb:rprivate,nosuid,rbind"
+  ],
+  "Devices": [
+    {
+      "PathOnHost": "/dev/vhci",
+      "PathInContainer": "/dev/vhci",
+      "CgroupPermissions": ""
+    },
+    {
+      "PathOnHost": "/dev/vcsa",
+      "PathInContainer": "/dev/vcsa",
+      "CgroupPermissions": ""
+    },
+    {
+      "PathOnHost": "/dev/tty",
+      "PathInContainer": "/dev/tty",
+      "CgroupPermissions": ""
+    },
+    {
+      "PathOnHost": "/dev/tty0",
+      "PathInContainer": "/dev/tty0",
+      "CgroupPermissions": ""
+    },
+    {
+      "PathOnHost": "/dev/tty1",
+      "PathInContainer": "/dev/tty1",
+      "CgroupPermissions": ""
+    },
+    {
+      "PathOnHost": "/dev/tty2",
+      "PathInContainer": "/dev/tty2",
+      "CgroupPermissions": ""
+    },
+    {
+      "PathOnHost": "/dev/uinput",
+      "PathInContainer": "/dev/uinput",
+      "CgroupPermissions": ""
+    }
+  ],
+  "DeviceCgroupRules": null
+}
+--- VERIFY INSIDE UNPRIVILEGED rftest: UID, /dev/uinput, /dev/input, /dev/bus/usb, /tmp/.X11-unix ---
+uid=0(root) gid=0(root) groups=0(root),1(bin),2(daemon),3(sys),4(adm),6(disk),10(wheel),11(floppy),20(dialout),26(tape),27(video)
+crw-------    1 root     root       10, 223 Dec 14 11:44 /dev/uinput
+
+/dev/bus/usb:
+total 0
+drwxr-xr-x    4 root     root            80 Dec 14 11:44 .
+drwxr-xr-t    3 root     root            60 Dec 14 11:44 ..
+drwxr-xr-x    2 root     root            60 Dec 14 11:44 001
+drwxr-xr-x    2 root     root            60 Dec 14 11:44 002
+
+/dev/input:
+total 0
+drwxr-xr-x    3 root     root           100 Dec 14 11:44 .
+drwxr-xr-x    8 root     root           540 Dec 14 11:44 ..
+drwxr-xr-x    2 root     root            60 Dec 14 11:44 by-path
+crw-rw----    1 root     104        13,  64 Dec 14 11:44 event0
+crw-rw----    1 root     104        13,  63 Dec 14 11:43 mice
+
+/tmp/.X11-unix:
+total 8
+drwxrwxrwt    2 root     root            40 Dec 14 11:44 .
+drwxrwxrwt    1 root     root          4096 Dec 14 11:44 ..
+
+/workspace:
+total 12
+drwxr-xr-x    2 1000     1000          4096 Dec 14 11:44 .
+dr-xr-xr-x    1 root     root          4096 Dec 14 11:44 ..
+system_u:system_r:spc_t:s0
+--- PROOF ROOTFUL PODMAN SOCKET EQUALS HOST ROOT WITHOUT SUDO ---
+uid=0(root) gid=0(root) groups=0(root),1(bin),2(daemon),3(sys),4(adm),6(disk),10(wheel),11(floppy),20(dialout),26(tape),27(video)
+head: /host_shadow: Permission denied

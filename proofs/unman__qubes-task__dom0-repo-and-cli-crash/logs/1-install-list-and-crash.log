@@ -1,0 +1,101 @@
+=== ENVIRONMENT ===
+date_utc=2026-12-14T11:27:31Z
+hostname=dom0 boot_id=67a87fa9-1d40-4abe-a6a0-7488be1aa60a
+ksm=nested lab <test-host>, KSM on at L0
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+qubes-dom0-meta-packages-4.3.9-1.fc41.noarch
+=== 1. VERIFY UNMAN KEY & IMPORT AS DOCUMENTED IN tasks.html ===
+gpg: keyblock resource '/root/.gnupg/pubring.kbx': No such file or directory
+pub   rsa4096 2016-06-25 [SC]
+      4B1F400DF25651B53C4141B38B3F30F9C8C0C2EF
+uid                      unman (Qubes OS signing key) <unman@thirdeyesecurity.org>
+sub   rsa4096 2016-06-27 [S] [expires: 2027-06-30]
+sub   rsa4096 2016-06-25 [E]
+
+gpg: Total number processed: 1
+Imported pubkey RPM: 
+=== 2. VERIFY RPM SIGNATURE WITH UNMAN KEY ===
+<workdir>/3isec-qubes-task-manager-2.0-1.x86_64.rpm:
+    Header V4 RSA/SHA256 Signature, key ID 4731b36c: OK
+    Header SHA256 digest: OK
+    Header SHA1 digest: OK
+    Payload SHA256 digest: OK
+    MD5 digest: OK
+=== 3. INSTALL DOCUMENTED /etc/yum.repos.d/3isec-dom0.repo ===
+=== 4. CHECK EFFECTIVE REPO CONFIG (no includepkgs, no repo_gpgcheck) ===
+[3isec-dom0-current]
+name = 3isec Qubes Dom0 Repository (updates)
+baseurl = https://qubes.3isec.org/rpm/r$releasever/current/dom0/fc41
+skip_if_unavailable=False
+enabled = 1
+metadata_expire = 6h
+gpgcheck = 1
+gpgkey = file:///etc/pki/rpm-gpg/RPM-GPG-KEY-unman
+=== 5. INSTALL 3isec-qubes-task-manager-2.0-1 ===
+Verifying...                          ########################################
+Preparing...                          ########################################
+Updating / installing...
+3isec-qubes-task-manager-2.0-1        ########################################
+=== 6. RUN qubes-task info & list LIVE AGAINST qubes.3isec.org ===
+Description:
+This package creates a template cloned from debian-13-minimal which can
+be used as the basis for admin qubes. A default sys-admin is created.
+A policy file is created which allows sys-admin to control only qubes
+created by it - the file contains a commented section for extending
+administration to all qubes.
+
+--- qubes-task info path traversal check (dom0 local CLI) ---
+Failed to get information on ../../../etc/qubes-release
+--- qubes-task list (live qubes-dom0-update via sys-firewall) ---
+
+3isec Qubes Tasks:
+Installed packages
+3isec-qubes-task-manager.x86_64    2.0-1         <unknown>
+
+Available packages
+3isec-qubes-admin.x86_64           1-4.fc41      3isec-dom0-current
+3isec-qubes-builder.x86_64         1.1-1.fc41    3isec-dom0-current
+3isec-qubes-cacher.x86_64          1.17-1.fc41   3isec-dom0-current
+3isec-qubes-common.x86_64          1.2-1.fc41    3isec-dom0-current
+3isec-qubes-dnscrypt.x86_64        1.2-1.fc41    3isec-dom0-current
+3isec-qubes-doc.x86_64             1-4.fc41      3isec-dom0-current
+3isec-qubes-git.x86_64             1.04-1.fc41   3isec-dom0-current
+3isec-qubes-mirage-firewall.x86_64 0.9.6-1.fc41  3isec-dom0-current
+3isec-qubes-monitor.x86_64         2-1.fc41      3isec-dom0-current
+3isec-qubes-mullvad-vpn.x86_64     2025.9-2.fc41 3isec-dom0-current
+3isec-qubes-pihole.x86_64          1.5-1.fc41    3isec-dom0-current
+3isec-qubes-reader.x86_64          1.2-1.fc41    3isec-dom0-current
+3isec-qubes-store.x86_64           1.02-1.fc41   3isec-dom0-current
+3isec-qubes-syncthing.x86_64       1.4-2.fc41    3isec-dom0-current
+3isec-qubes-sys-multimedia.x86_64  2.4-1.fc41    3isec-dom0-current
+
+LIST_EXIT=0
+=== 7. CHECK qubes-task:21 NameError ON FAILURE PATH (bad repo) ===
+Failed to list tasks: name 'result' is not defined
+
+3isec Qubes Tasks:
+ERR_LIST_EXIT=1
+=== 8. CHECK qubes-task-gui:38 NameError BY AST/INSPECTION ===
+qubes-task-gui Worker.install lines 33 - 44
+       def install(self, package):
+           try:
+               available_cmd = ['sudo', 'qubes-dom0-update', '-y', package ]
+               available_result = subprocess.run(available_cmd, capture_output=True, text=True)
+               if available_result.returncode == 0:
+                   self.packagesInstalled.emit(packages)
+               else:
+                   self.errorOccurred.emit("Failed to install packages")
+           except Exception as e:
+               self.errorOccurred.emit(f"Error: {str(e)}")
+           finally:
+               self.finished.emit()
+qubes-task-gui Worker.install lines 54 - 56
+       def install(self, package):
+           self.worker.install(package)
+           self.start()
+=== RESTORE DOM0 STATE ===
+remaining 3isec pkgs: 
+remaining unman pubkey: 
+ls: cannot access '/etc/yum.repos.d/3isec*': No such file or directory
+.M.......    /var/run/qubes

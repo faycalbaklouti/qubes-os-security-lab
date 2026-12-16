@@ -1,0 +1,113 @@
+=== DIAGNOSE PREVIOUS HANG IN rfswift ===
+=== RUN rfswift host qubes setup --yes UNDER A PTY (matches xfce4-terminal) ===
+echo "SETUP_EXIT=$?"
+
+echo "--- rfswift host qubes (AFTER setup) ---"
+RFSWIFT_NO_BANNER=1 rfswift host qubes 2>&1 || true
+
+echo "--- WRITTEN ARTIFACTS ---"
+for f in /rw/config/qubes-bind-dirs.d/50_rfswift.conf /rw/config/rc.local.d/50-rfswift.rc /etc/systemd/system/podman.socket.d/50-rfswift.conf /etc/modprobe.d/rfswift-rtlsdr.conf /home/user/.config/rfswift/config.ini; do
+    echo ">>> $f <<<"
+    cat "$f" 2>&1 || true
+done
+
+echo "--- SOCKET PERMS, USB BUS, BIND MOUNT ---"
+stat -c "%a %U:%G %n" /run/podman /run/podman/podman.sock 2>&1 || true
+ls -la /dev/bus/usb 2>&1 || true
+lsmod | grep -i vhci || true
+mount | grep /var/lib/containers || true
+
+echo "--- XHOST CHECK (rfutils.XHostEnable calls xhost local:root) ---"
+DISPLAY=:0 xhost 2>&1 || true
+DISPLAY=:0 xhost local:root 2>&1 || true
+DISPLAY=:0 xhost 2>&1 || true
+
+echo "--- ROOTFUL PODMAN WITHOUT SUDO + DEFAULT UNPRIVILEGED RF SWIFT CONTAINER ---"
+podman --url unix:///run/podman/podman.sock pull -q docker.io/library/alpine:latest
+podman --url unix:///run/podman/podman.sock tag docker.io/library/alpine:latest myrfswift:latest
+timeout 25 script -qec "DISPLAY=:0 RFSWIFT_NO_BANNER=1 rfswift run -i myrfswift:latest -n rftest -e /bin/sh" /dev/null </dev/null 2>&1 || true
+
+echo "--- PODMAN INSPECT rftest ---"
+podman --url unix:///run/podman/podman.sock inspect rftest 2>&1 | python3 -c "
+import json, sys
+try:
+    d = json.load(sys.stdin)
+except Exception as e:
+    print(\"INSPECT JSON ERR:\", e)
+    sys.exit(0)
+if d:
+    c = d[0]
+    hc = c.get(\"HostConfig\", {})
+    print(json.dumps({
+        \"Image\": c.get(\"ImageName\"),
+        \"User\": c.get(\"Config\", {}).get(\"User\"),
+        \"Privileged\": hc.get(\"Privileged\"),
+        \"NetworkMode\": hc.get(\"NetworkMode\"),
+        \"SecurityOpt\": hc.get(\"SecurityOpt\"),
+        \"CapAdd\": hc.get(\"CapAdd\"),
+        \"Binds\": hc.get(\"Binds\"),
+        \"Devices\": hc.get(\"Devices\"),
+        \"DeviceCgroupRules\": hc.get(\"DeviceCgroupRules\"),
+    }, indent=2))
+" || true
+
+echo "--- VERIFY INSIDE UNPRIVILEGED rftest ---"
+podman --url unix:///run/podman/podman.sock start rftest >/dev/null 2>&1 || true
+podman --url unix:///run/podman/podman.sock exec rftest sh -c "id; ls -la /dev/uinput /dev/input /dev/bus/usb /tmp/.X11-unix /workspace 2>&1; cat /proc/self/attr/current 2>&1 || true; test -w /dev/uinput && echo UINPUT_WRITABLE=YES || echo UINPUT_WRITABLE=NO" 2>&1 || true
+
+echo "--- PROOF ROOTFUL PODMAN SOCKET EQUALS HOST ROOT WITHOUT SUDO ---"
+podman --url unix:///run/podman/podman.sock run --rm -v /etc/shadow:/host_shadow:ro docker.io/library/alpine:latest sh -c "id; head -n 1 /host_shadow | sed \"s/:.*/:<redacted>/\"" 2>&1 || true; exit
+[i] Container engine: Podman (auto-detected)
+[i] Up-to-date: you are running the latest version 4.1.1
+
+🩺 Qubes OS integration
+══════════════════════════════════════════════════════════
+
+  ✓  Qubes OS qube                  rfswift (AppVM, template-based: only /home, /rw and /usr/local survive a restart)
+  ✓  Root in the qube               passwordless (qubes-core-agent-passwordless-root): the qube is the security boundary
+  ✓  USB proxy                      qubes-usb-proxy installed: sys-usb can attach devices to this qube
+  ✓  USB devices                    virtual USB bus ready (vhci-hcd), nothing attached yet: attach it from the Qubes devices tray icon, or in dom0: qvm-usb attach rfswift sys-usb:<busid> (qvm-usb list shows the bus ids)
+  ✓  RTL-SDR kernel driver          dvb_usb_rtl28xxu is blacklisted: RTL-SDR dongles stay free for librtlsdr
+  ✓  Podman (rootful) storage       /var/lib/containers persists (bind-dirs: /rw/config/qubes-bind-dirs.d/50_rfswift.conf)
+  ✓  Rootful Podman                 podman_mode = rootful and /run/podman/podman.sock is usable by user: rfswift and the Workbench run without sudo and see the rootful containers
+  ✓  Boot script                    /rw/config/rc.local.d/50-rfswift.rc re-applies the setup at every start
+  !  Disk space                     1.9 GiB free on the private volume, where the engines' images and the Nix store live: RF Swift images take 8 to 18 GB each -> in dom0: qvm-volume extend rfswift:private 60G (or Qube Settings > Disk storage)
+  ✓  Workspaces                     /home/user/rfswift-workspace (in /home, persistent; /workspace in the containers)
+
+──────────────────────────────────────────────────────────
+  9 passed  1 warnings
+
+┌──────────────────────────────────────────────────────────────────────────┐
+│  ✓ Success                                                               │
+├──────────────────────────────────────────────────────────────────────────┤
+│ RF Swift is set up for this qube.                                        │
+└──────────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────┐
+│  ✓ Success                                                               │
+├──────────────────────────────────────────────────────────────────────────┤
+│ Nothing to do: RF Swift is already set up for this qube.                 │
+└──────────────────────────────────────────────────────────────────────────┘
+=== STEP 6: VERIFY passwordlessRoot() GUARD WHEN PASSWORDLESS ROOT IS REMOVED ===
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import json,sys; d=json.load(sys.stdin); print("passwordlessRoot=", d["info"]["passwordlessRoot"]); print([c for c in d["checks"] if c["id"]=="root"])
+                       ~~~~~~~~~^^^^^^^^^^^
+  File "/usr/lib64/python3.14/json/__init__.py", line 298, in load
+    return loads(fp.read(),
+        cls=cls, object_hook=object_hook,
+        parse_float=parse_float, parse_int=parse_int,
+        parse_constant=parse_constant, object_pairs_hook=object_pairs_hook, **kw)
+  File "/usr/lib64/python3.14/json/__init__.py", line 352, in loads
+    return _default_decoder.decode(s)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^
+  File "/usr/lib64/python3.14/json/decoder.py", line 345, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.14/json/decoder.py", line 363, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 2 (char 1)
+=== VERIFY sys-usb UNCHANGED ===
+300
+0
+=== CLEANUP RF SWIFT QUBES ===
+RFSWIFT_PART3_CLEANUP_DONE
