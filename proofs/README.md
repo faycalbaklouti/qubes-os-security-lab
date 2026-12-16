@@ -384,3 +384,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | Kicksecure/tor-control-panel#6 | tcp-write-torrc saves Tor configurations that fail validation and returns success | see README | [README.md](Kicksecure__tor-control-panel__issue-6-v3/README.md) |
 | QubesOS/qubes-issues#11377 | qubes-issues#11377: the steps of the issue, run as written | see README | [README.md](QubesOS__qubes-issues__11377-steps/README.md) |
 | QubesOS/qubes-issues#11389 | QubesOS__qubes-issues__11389-steps | see README | [README.md](QubesOS__qubes-issues__11389-steps/README.md) |
+| QubesOS/qubes-issues#11390 | QubesOS__qubes-issues__11390-steps | see README | [README.md](QubesOS__qubes-issues__11390-steps/README.md) |
