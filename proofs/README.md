@@ -354,3 +354,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-issues#11405 | qubes-issues#11405: the test packer for the steps | see README | [README.md](QubesOS__qubes-issues__11405/README.md) |
 | QubesOS/qubes-app-linux-split-gpg2#43 | split-gpg2: key usage checks for PKSIGN and PKDECRYPT | see README | [README.md](QubesOS__qubes-app-linux-split-gpg2__43-revision/README.md) |
 | Gizooyx/qubes-os-helper#2 | Gizooyx/qubes-os-helper#2, revised: copy only the requested folder or formula from a qube | see README | [README.md](Gizooyx__qubes-os-helper__2-r2/README.md) |
+| DOCS-WORKAROUNDS | Undo steps of the workarounds page, run on Qubes OS 4.3.2 | see README | [README.md](faycalbaklouti__qubes-os-security-lab__workarounds-undo-steps/README.md) |

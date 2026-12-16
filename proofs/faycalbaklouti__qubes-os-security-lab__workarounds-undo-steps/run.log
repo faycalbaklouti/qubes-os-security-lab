@@ -1,0 +1,1341 @@
+######## [21:20:24 UTC] Test system
+
+[21:20:24] dom0$ cat /etc/qubes-release; uname -r; xl info | grep -E '^xen_version'; rpm -q qubes-core-dom0 qubes-core-admin-client qubes-core-qrexec-dom0 qubes-gui-daemon xen-hypervisor; cat /sys/kernel/mm/ksm/run; date -u +%FT%TZ
+Qubes release 4.3.2 (R4.3)
+6.18.66-2.qubes.fc41.x86_64
+xen_version            : 4.19.6
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+qubes-gui-daemon-4.3.20-1.fc41.x86_64
+xen-hypervisor-4.19.6-7.fc41.x86_64
+0
+2026-12-14T21:20:24Z
+[exit status 0]
+
+
+######## [21:20:25 UTC] Create the test qubes: a template clone, a net-providing qube, an app qube behind it, an HVM qube and a named disposable
+
+[21:20:25] dom0$ qvm-clone fedora-44-xfce test-template
+test-template: Cloning private volume
+test-template: Cloning root volume
+[exit status 0]
+
+[21:20:59] dom0$ qvm-create --class AppVM --template test-template --label red --prop provides_network=True --prop netvm=sys-firewall test-net
+[exit status 0]
+
+[21:21:08] dom0$ qvm-create --class AppVM --template test-template --label red --prop netvm=test-net test-app
+[exit status 0]
+
+[21:21:14] dom0$ qvm-create --class AppVM --template test-template --label red --prop virt_mode=hvm test-hvm
+[exit status 0]
+
+[21:21:16] dom0$ qvm-prefs test-hvm netvm ''
+[exit status 0]
+
+[21:21:16] dom0$ qvm-create --class DispVM --template default-dvm --label red test-disp
+[exit status 0]
+
+[21:21:17] dom0$ for q in test-template test-net test-app test-hvm; do qvm-prefs $q maxmem 800; qvm-prefs $q qrexec_timeout 300; done
+[exit status 0]
+
+[21:21:18] dom0$ qvm-ls --raw-data --fields NAME,STATE,CLASS,TEMPLATE,NETVM test-template test-net test-app test-hvm test-disp
+test-app|Halted|AppVM|test-template|test-net
+test-net|Halted|AppVM|test-template|sys-firewall
+test-hvm|Halted|AppVM|test-template|-
+test-disp|Halted|DispVM|default-dvm|sys-firewall
+test-template|Halted|TemplateVM|-|-
+[exit status 0]
+
+
+######## [21:21:19 UTC] Section 4 (named disposable, dom0 only): original state
+
+[21:21:19] dom0$ qvm-firewall test-disp list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+[exit status 0]
+
+[21:21:19] dom0$ qvm-prefs test-disp | grep -E '^netvm'
+netvm               -  sys-firewall
+[exit status 0]
+
+[21:21:19] dom0$ ls -l /var/lib/qubes/appvms/test-disp/firewall.xml
+ls: cannot access '/var/lib/qubes/appvms/test-disp/firewall.xml': No such file or directory
+[exit status 2]
+
+
+######## [21:21:19 UTC] Section 4: workaround, Example A and the netvm line
+
+[21:21:19] dom0$ qvm-firewall test-disp reset
+[exit status 0]
+
+[21:21:19] dom0$ qvm-firewall test-disp add drop
+[exit status 0]
+
+[21:21:19] dom0$ qvm-firewall test-disp del --rule-no 0
+[exit status 0]
+
+[21:21:20] dom0$ ls -l /var/lib/qubes/appvms/test-disp/firewall.xml
+-rw-rw-r-- 1 root qubes 166 Dec 14 21:21 /var/lib/qubes/appvms/test-disp/firewall.xml
+[exit status 0]
+
+[21:21:20] dom0$ qvm-firewall test-disp list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+[exit status 0]
+
+[21:21:20] dom0$ qvm-prefs test-disp netvm ''
+[exit status 0]
+
+[21:21:20] dom0$ qvm-prefs test-disp | grep -E '^netvm'
+netvm               -  None
+[exit status 0]
+
+
+######## [21:21:20 UTC] Section 4: undo
+
+[21:21:20] dom0$ qvm-firewall test-disp reset
+[exit status 0]
+
+[21:21:20] dom0$ qvm-prefs -D test-disp netvm
+[exit status 0]
+
+[21:21:21] dom0$ qvm-firewall test-disp list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+[exit status 0]
+
+[21:21:21] dom0$ qvm-prefs test-disp | grep -E '^netvm'
+netvm               D  sys-firewall
+[exit status 0]
+# CHECK fw                 same output as in the original state: yes
+# CHECK netvm              same output as in the original state: NO
+#   1c1
+#   < netvm               -  sys-firewall
+#   ---
+#   > netvm               D  sys-firewall
+
+
+######## [21:21:21 UTC] Section 24.5 (property resets, dom0 only)
+
+[21:21:21] dom0$ qvm-prefs test-disp | grep -E '^audiovm'
+audiovm             D  dom0
+[exit status 0]
+
+[21:21:21] dom0$ qvm-prefs test-disp audiovm ''
+[exit status 0]
+
+[21:21:21] dom0$ qvm-prefs test-disp | grep -E '^audiovm'
+audiovm             -  None
+[exit status 0]
+
+[21:21:22] dom0$ qvm-prefs -D test-disp audiovm
+[exit status 0]
+
+[21:21:22] dom0$ qvm-prefs test-disp | grep -E '^audiovm'
+audiovm             D  dom0
+[exit status 0]
+# CHECK audiovm            same output as in the original state: yes
+
+
+######## [21:21:22 UTC] Boot 1: original state
+
+[21:21:22] dom0$ qvm-start test-app
+[exit status 0]
+
+[21:23:17] dom0$ qvm-ls --raw-data --fields NAME,STATE,CLASS,TEMPLATE,NETVM test-template test-net test-app
+test-app|Running|AppVM|test-template|test-net
+test-net|Running|AppVM|test-template|sys-firewall
+test-template|Halted|TemplateVM|-|-
+[exit status 0]
+
+[21:23:17] test-net (user)$ rpm -q qubes-core-agent nftables systemd; uname -r
+qubes-core-agent-4.3.48-1.fc44.x86_64
+nftables-1.1.6-2.fc44.x86_64
+systemd-259.10-1.fc44.x86_64
+6.18.66-2.qubes.fc41.x86_64
+[exit status 0]
+
+[21:25:06] test-net (root)$ ls -la /rw/config/
+total 20
+drwxr-xr-x. 2 root root 4096 Dec 14 21:21 .
+drwxr-xr-x. 7 root root 4096 Dec 14 21:21 ..
+-rwxr-xr-x. 1 root root  484 Dec 14 21:21 qubes-firewall-user-script
+-rwxr-xr-x. 1 root root  513 Dec 14 21:21 rc.local
+-rw-r--r--. 1 root root  200 Dec 14 21:21 suspend-module-blacklist
+[exit status 0]
+
+[21:25:09] dom0$ qvm-prefs test-net kernelopts
+swiotlb=2048 xen_scrub_pages=0 systemd.journald.forward_to_console=1 systemd.journald.max_level_console=debug sysctl.vm.mem_profiling=1
+[exit status 0]
+
+[21:25:09] dom0$ qvm-prefs test-net | grep -E '^kernelopts'
+kernelopts            D  swiotlb=2048 xen_scrub_pages=0 systemd.journald.forward_to_console=1 systemd.journald.max_level_console=debug sysctl.vm.mem_profiling=1
+[exit status 0]
+
+[21:25:09] dom0$ qvm-firewall test-net list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+[exit status 0]
+
+[21:25:10] dom0$ qvm-features test-net ipv6
+[exit status 1]
+
+[21:25:10] dom0$ qvm-prefs test-app | grep -E '^default_dispvm'
+default_dispvm        D  None
+[exit status 0]
+
+[21:25:10] dom0$ qvm-features test-app gui-override-redirect
+[exit status 1]
+
+[21:25:10] dom0$ qvm-features test-template anon-timezone
+[exit status 1]
+
+[21:25:10] dom0$ f=/var/run/qubes/guid-conf.$(qvm-prefs test-app xid); for i in $(seq 1 60); do [ -e "$f" ] && break; sleep 0.5; done; grep override_redirect "$f"
+grep: /var/run/qubes/guid-conf.157: No such file or directory
+[exit status 2]
+
+[21:25:41] test-net (user)$ cat /sys/module/xen_netback/parameters/max_queues /sys/module/xen_netback/parameters/hash_cache_size
+2
+64
+[exit status 0]
+
+[21:25:42] test-net (user)$ cat /proc/cmdline
+systemd.machine_id=<machine-id> root=/dev/mapper/dmroot ro nomodeset console=hvc0 rd_NO_PLYMOUTH rd.plymouth.enable=0 plymouth.enable=0 clocksource=tsc xen_privcmd.unrestricted xen_scrub_pages=0 swiotlb=2048 xen_scrub_pages=0 systemd.journald.forward_to_console=1 systemd.journald.max_level_console=debug sysctl.vm.mem_profiling=1 selinux=1 security=selinux
+[exit status 0]
+
+[21:25:43] test-net (root)$ nft list tables | sort
+table inet qubes-nat-accel
+table ip qubes
+table ip qubes-firewall
+table ip6 qubes
+table ip6 qubes-firewall
+[exit status 0]
+
+[21:25:43] test-net (user)$ systemctl is-active vpn-failclosed-killswitch.service; systemctl cat vpn-failclosed-killswitch.service 2>&1 | head -n 2; sudo nft list table inet vpn_killswitch 2>&1 | sed "s/packets [0-9]* bytes [0-9]*/packets N bytes N/"
+inactive
+No files found for vpn-failclosed-killswitch.service.
+Error: No such file or directory
+list table inet vpn_killswitch
+                ^^^^^^^^^^^^^^
+[exit status 0]
+
+[21:25:44] test-net (root)$ ls /rw/config/vpn-killswitch.nft /etc/systemd/system/vpn-failclosed-killswitch.service /etc/systemd/system/multi-user.target.wants/vpn-failclosed-killswitch.service /etc/qubes/qubes-firewall-failclosed.nft /etc/systemd/system/qubes-firewall.service.d/fail-closed.conf 2>&1
+ls: cannot access '/rw/config/vpn-killswitch.nft': No such file or directory
+ls: cannot access '/etc/systemd/system/vpn-failclosed-killswitch.service': No such file or directory
+ls: cannot access '/etc/systemd/system/multi-user.target.wants/vpn-failclosed-killswitch.service': No such file or directory
+ls: cannot access '/etc/qubes/qubes-firewall-failclosed.nft': No such file or directory
+ls: cannot access '/etc/systemd/system/qubes-firewall.service.d/fail-closed.conf': No such file or directory
+[exit status 2]
+
+[21:25:44] test-net (root)$ systemctl is-active qubes-firewall; systemctl stop qubes-firewall; nft list table inet qubes-firewall-failclosed 2>&1; systemctl start qubes-firewall; systemctl is-active qubes-firewall; nft list table inet qubes-firewall-failclosed 2>&1
+active
+Error: No such file or directory
+list table inet qubes-firewall-failclosed
+                ^^^^^^^^^^^^^^^^^^^^^^^^^
+active
+Error: No such file or directory
+list table inet qubes-firewall-failclosed
+                ^^^^^^^^^^^^^^^^^^^^^^^^^
+[exit status 1]
+
+[21:25:45] test-app (root)$ sha256sum /etc/qubes-rpc/qubes.StartApp; grep -n 'hash-app-dispvm' /etc/qubes-rpc/qubes.StartApp
+948247b3d89ecf8e34f3473d5ae955bcf4fc23b6b0eafee776175630bc0b9dfa  /etc/qubes-rpc/qubes.StartApp
+24:    if qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg:
+[exit status 0]
+
+[21:25:49] test-app (user)$ qubesdb-read /qubes-timezone
+UTC
+[exit status 0]
+
+[21:25:58] test-app (user)$ getent hosts example.com
+2606:4700:10::6814:179a example.com
+2606:4700:10::ac42:93f3 example.com
+[exit status 0]
+
+[21:26:00] test-app (user)$ if getent hosts example.com >/dev/null; then echo "example.com: resolved"; else echo "example.com: not resolved"; fi
+example.com: resolved
+[exit status 0]
+
+[21:26:01] test-net (root)$ nft list tables | sort
+table inet qubes-nat-accel
+table ip qubes
+table ip qubes-firewall
+table ip6 qubes
+table ip6 qubes-firewall
+[exit status 0]
+
+[21:26:05] test-net (root)$ nft list table inet sysdns-failclosed 2>&1 | sed "s/packets [0-9]* bytes [0-9]*/packets N bytes N/"
+Error: No such file or directory
+list table inet sysdns-failclosed
+                ^^^^^^^^^^^^^^^^^
+[exit status 0]
+
+[21:26:07] test-net (root)$ nft list chain ip qubes custom-input 2>&1 | sed "s/packets [0-9]* bytes [0-9]*/packets N bytes N/"
+table ip qubes {
+	chain custom-input {
+	}
+}
+[exit status 0]
+
+[21:26:08] test-net (root)$ sysctl net.ipv4.conf.all.route_localnet
+net.ipv4.conf.all.route_localnet = 0
+[exit status 0]
+
+[21:26:09] test-net (root)$ nft list table inet vpn-failclosed 2>&1 | sed "s/packets [0-9]* bytes [0-9]*/packets N bytes N/"; nft list table inet vpn-failclosed-guard 2>&1
+Error: No such file or directory
+list table inet vpn-failclosed
+                ^^^^^^^^^^^^^^
+Error: No such file or directory
+list table inet vpn-failclosed-guard
+                ^^^^^^^^^^^^^^^^^^^^
+[exit status 1]
+
+[21:26:10] test-net (root)$ ls -A /rw/config/qubes-firewall.d/ 2>&1
+ls: cannot access '/rw/config/qubes-firewall.d/': No such file or directory
+[exit status 2]
+
+[21:26:10] dom0$ qvm-firewall test-net list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+[exit status 0]
+
+
+######## [21:26:11 UTC] Apply: section 8 layer 2, rule file in the VPN qube
+
+[21:26:11] test-net (user)$ sudo tee /rw/config/vpn-killswitch.nft >/dev/null <<'EOF'
+> table inet vpn_killswitch {}
+> delete table inet vpn_killswitch
+> table inet vpn_killswitch {
+>     chain forward {
+>         type filter hook forward priority filter; policy accept;
+>         meta oifgroup 1 counter drop
+>     }
+> }
+> EOF
+> sudo nft -c -f /rw/config/vpn-killswitch.nft && echo "rule file is valid"
+rule file is valid
+[exit status 0]
+
+
+######## [21:26:15 UTC] Apply: section 0A
+
+[21:26:15] dom0$ for vm in test-net; do
+>   cur=$(qvm-prefs "$vm" kernelopts 2>/dev/null || true)
+>   qvm-prefs "$vm" kernelopts "$cur xen_netback.max_queues=1 xen_netback.hash_cache_size=0"
+> done
+[exit status 0]
+
+[21:26:16] dom0$ qvm-prefs test-net | grep -E '^kernelopts'
+kernelopts            -  swiotlb=2048 xen_scrub_pages=0 systemd.journald.forward_to_console=1 systemd.journald.max_level_console=debug sysctl.vm.mem_profiling=1 xen_netback.max_queues=1 xen_netback.hash_cache_size=0
+[exit status 0]
+
+
+######## [21:26:16 UTC] Apply: section 8 layer 1 in dom0
+# first try to shut the VPN qube down while a qube that uses it is running
+
+[21:26:16] dom0$ qvm-shutdown --wait test-net
+qvm-shutdown: error: Failed to shut down: test-net
+[exit status 1]
+
+[21:26:16] dom0$ qvm-shutdown --wait test-app
+[exit status 0]
+
+[21:26:23] dom0$ VPN_VM=test-net
+> VPN_SERVER_IP=203.0.113.10     # your VPN server's address
+> VPN_PORT=51820                 # your VPN server's port
+> VPN_PROTO=udp                  # udp or tcp
+> 
+> qvm-shutdown --wait "$VPN_VM"
+> qvm-firewall "$VPN_VM" reset
+> qvm-firewall "$VPN_VM" del --rule-no 0
+> qvm-firewall "$VPN_VM" add action=accept dsthost="$VPN_SERVER_IP" proto="$VPN_PROTO" dstports="$VPN_PORT"
+> qvm-firewall "$VPN_VM" list    # one accept line for your server, no dns, no icmp
+> qvm-features "$VPN_VM" ipv6 '' # switch IPv6 off unless your VPN carries it
+NO  ACTION  HOST             PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  203.0.113.10/32  udp       51820    -               -          -       -
+[exit status 0]
+
+
+######## [21:26:30 UTC] Apply: sections 2 and 18.2, 17.2, 23.2 in dom0
+
+[21:26:30] dom0$ qvm-features test-app gui-override-redirect disabled
+[exit status 0]
+
+[21:26:31] dom0$ qvm-prefs test-app default_dispvm ""
+[exit status 0]
+
+[21:26:31] dom0$ qvm-features test-template anon-timezone 1
+[exit status 0]
+
+
+######## [21:26:31 UTC] Apply in the template: section 8 layer 2 unit, section 9, section 10.2
+
+[21:26:31] dom0$ qvm-start test-template
+[exit status 0]
+
+[21:27:10] test-template (user)$ sudo tee /etc/systemd/system/vpn-failclosed-killswitch.service >/dev/null <<'EOF'
+> [Unit]
+> Description=Drop forwarded clearnet traffic before networking starts
+> DefaultDependencies=no
+> ConditionPathExists=/rw/config/vpn-killswitch.nft
+> RequiresMountsFor=/rw
+> Before=network-pre.target qubes-network.service
+> Wants=network-pre.target
+> 
+> [Service]
+> Type=oneshot
+> RemainAfterExit=yes
+> ExecStart=/usr/sbin/nft -f /rw/config/vpn-killswitch.nft
+> 
+> [Install]
+> WantedBy=multi-user.target
+> EOF
+> sudo systemctl daemon-reload
+> sudo systemctl enable vpn-failclosed-killswitch.service
+Created symlink '/etc/systemd/system/multi-user.target.wants/vpn-failclosed-killswitch.service' → '/etc/systemd/system/vpn-failclosed-killswitch.service'.
+[exit status 0]
+
+[21:27:16] test-template (user)$ # 1) A rule file that drops everything forwarded from downstream qubes:
+> sudo tee /etc/qubes/qubes-firewall-failclosed.nft >/dev/null <<'EOF'
+> table inet qubes-firewall-failclosed {}
+> delete table inet qubes-firewall-failclosed
+> table inet qubes-firewall-failclosed {
+>     chain forward {
+>         type filter hook forward priority filter + 1; policy accept;
+>         iifgroup 2 drop
+>     }
+> }
+> EOF
+> sudo nft -c -f /etc/qubes/qubes-firewall-failclosed.nft && echo "rule file is valid"
+> 
+> # 2) Load it whenever qubes-firewall stops; remove it when the service starts:
+> sudo mkdir -p /etc/systemd/system/qubes-firewall.service.d
+> sudo tee /etc/systemd/system/qubes-firewall.service.d/fail-closed.conf >/dev/null <<'EOF'
+> [Service]
+> ExecStopPost=/usr/sbin/nft -f /etc/qubes/qubes-firewall-failclosed.nft
+> ExecStartPre=-/usr/sbin/nft delete table inet qubes-firewall-failclosed
+> EOF
+> sudo systemctl daemon-reload
+rule file is valid
+[exit status 0]
+
+[21:27:18] test-template (root)$ grep -n 'hash-app-dispvm' /etc/qubes-rpc/qubes.StartApp
+24:    if qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg:
+[exit status 0]
+
+[21:27:19] test-template (root)$ rpm -qf /etc/qubes-rpc/qubes.StartApp; sha256sum /etc/qubes-rpc/qubes.StartApp
+qubes-core-agent-4.3.48-1.fc44.x86_64
+948247b3d89ecf8e34f3473d5ae955bcf4fc23b6b0eafee776175630bc0b9dfa  /etc/qubes-rpc/qubes.StartApp
+[exit status 0]
+
+[21:27:20] test-template (root)$ cp -p /etc/qubes-rpc/qubes.StartApp /root/qubes.StartApp.orig
+[exit status 0]
+
+[21:27:21] test-template (root)$ sed -i 's|qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg:|qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg.encode():|' /etc/qubes-rpc/qubes.StartApp
+[exit status 0]
+
+[21:27:22] test-template (root)$ grep -n 'hash-app-dispvm' /etc/qubes-rpc/qubes.StartApp
+24:    if qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg.encode():
+[exit status 0]
+
+[21:27:23] test-template (root)$ sha256sum /etc/qubes-rpc/qubes.StartApp /root/qubes.StartApp.orig; echo "rpm -V lines for the file: $(rpm -Vf /etc/qubes-rpc/qubes.StartApp | grep -cF qubes.StartApp)"
+ddedc4c02df36bdcd51724a1abd1e73dcc2ae01ceb96d7a34710041cd9e32259  /etc/qubes-rpc/qubes.StartApp
+948247b3d89ecf8e34f3473d5ae955bcf4fc23b6b0eafee776175630bc0b9dfa  /root/qubes.StartApp.orig
+rpm -V lines for the file: 1
+[exit status 0]
+
+[21:27:24] dom0$ qvm-shutdown --wait test-template
+[exit status 0]
+
+
+######## [21:27:29 UTC] Boot 2: workarounds applied
+
+[21:27:29] dom0$ qvm-start test-app
+[exit status 0]
+
+[21:28:35] dom0$ qvm-prefs test-net | grep -E '^kernelopts'
+kernelopts            -  swiotlb=2048 xen_scrub_pages=0 systemd.journald.forward_to_console=1 systemd.journald.max_level_console=debug sysctl.vm.mem_profiling=1 xen_netback.max_queues=1 xen_netback.hash_cache_size=0
+[exit status 0]
+
+[21:28:35] dom0$ qvm-firewall test-net list
+NO  ACTION  HOST             PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  203.0.113.10/32  udp       51820    -               -          -       -
+[exit status 0]
+
+[21:28:35] dom0$ qvm-features test-net ipv6
+
+[exit status 0]
+
+[21:28:35] dom0$ qvm-prefs test-app | grep -E '^default_dispvm'
+default_dispvm        -  None
+[exit status 0]
+
+[21:28:35] dom0$ qvm-features test-app gui-override-redirect
+disabled
+[exit status 0]
+
+[21:28:35] dom0$ qvm-features test-template anon-timezone
+1
+[exit status 0]
+
+[21:28:36] dom0$ f=/var/run/qubes/guid-conf.$(qvm-prefs test-app xid); for i in $(seq 1 60); do [ -e "$f" ] && break; sleep 0.5; done; grep override_redirect "$f"
+grep: /var/run/qubes/guid-conf.160: No such file or directory
+[exit status 2]
+
+[21:29:06] test-net (user)$ cat /sys/module/xen_netback/parameters/max_queues /sys/module/xen_netback/parameters/hash_cache_size
+1
+0
+[exit status 0]
+
+[21:29:08] test-net (user)$ cat /proc/cmdline
+systemd.machine_id=<machine-id> root=/dev/mapper/dmroot ro nomodeset console=hvc0 rd_NO_PLYMOUTH rd.plymouth.enable=0 plymouth.enable=0 clocksource=tsc xen_privcmd.unrestricted xen_scrub_pages=0 swiotlb=2048 xen_scrub_pages=0 systemd.journald.forward_to_console=1 systemd.journald.max_level_console=debug sysctl.vm.mem_profiling=1 xen_netback.max_queues=1 xen_netback.hash_cache_size=0 selinux=1 security=selinux
+[exit status 0]
+
+[21:29:08] test-net (root)$ nft list tables | sort
+table inet qubes-nat-accel
+table inet vpn_killswitch
+table ip qubes
+table ip qubes-firewall
+table ip6 qubes
+table ip6 qubes-firewall
+[exit status 0]
+
+[21:29:09] test-net (user)$ systemctl is-active vpn-failclosed-killswitch.service; systemctl cat vpn-failclosed-killswitch.service 2>&1 | head -n 2; sudo nft list table inet vpn_killswitch 2>&1 | sed "s/packets [0-9]* bytes [0-9]*/packets N bytes N/"
+active
+# /etc/systemd/system/vpn-failclosed-killswitch.service
+[Unit]
+table inet vpn_killswitch {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		oifgroup 1 counter packets N bytes N drop
+	}
+}
+[exit status 0]
+
+[21:29:09] test-net (root)$ ls /rw/config/vpn-killswitch.nft /etc/systemd/system/vpn-failclosed-killswitch.service /etc/systemd/system/multi-user.target.wants/vpn-failclosed-killswitch.service /etc/qubes/qubes-firewall-failclosed.nft /etc/systemd/system/qubes-firewall.service.d/fail-closed.conf 2>&1
+/etc/qubes/qubes-firewall-failclosed.nft
+/etc/systemd/system/multi-user.target.wants/vpn-failclosed-killswitch.service
+/etc/systemd/system/qubes-firewall.service.d/fail-closed.conf
+/etc/systemd/system/vpn-failclosed-killswitch.service
+/rw/config/vpn-killswitch.nft
+[exit status 0]
+
+[21:29:10] test-net (root)$ systemctl is-active qubes-firewall; systemctl stop qubes-firewall; nft list table inet qubes-firewall-failclosed 2>&1; systemctl start qubes-firewall; systemctl is-active qubes-firewall; nft list table inet qubes-firewall-failclosed 2>&1
+active
+table inet qubes-firewall-failclosed {
+	chain forward {
+		type filter hook forward priority filter + 1; policy accept;
+		iifgroup 2 drop
+	}
+}
+active
+Error: No such file or directory
+list table inet qubes-firewall-failclosed
+                ^^^^^^^^^^^^^^^^^^^^^^^^^
+[exit status 1]
+
+[21:29:11] test-app (root)$ sha256sum /etc/qubes-rpc/qubes.StartApp; grep -n 'hash-app-dispvm' /etc/qubes-rpc/qubes.StartApp
+ddedc4c02df36bdcd51724a1abd1e73dcc2ae01ceb96d7a34710041cd9e32259  /etc/qubes-rpc/qubes.StartApp
+24:    if qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg.encode():
+[exit status 0]
+
+[21:29:12] test-app (user)$ qubesdb-read /qubes-timezone
+Failed to read /qubes-timezone
+[exit status 2]
+
+
+######## [21:29:13 UTC] Boot 2: the Verify commands of the page
+
+[21:29:13] test-net (user)$ cat /sys/module/xen_netback/parameters/max_queues     /sys/module/xen_netback/parameters/hash_cache_size
+> # Expected:
+> # 1
+> # 0
+1
+0
+[exit status 0]
+
+[21:29:14] test-net (user)$ systemctl is-active vpn-failclosed-killswitch.service   # active
+> sudo nft list table inet vpn_killswitch                 # shows the drop rule and its counter
+active
+table inet vpn_killswitch {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		oifgroup 1 counter packets 0 bytes 0 drop
+	}
+}
+[exit status 0]
+
+[21:29:15] test-net (user)$ sudo systemctl stop qubes-firewall
+[exit status 0]
+
+[21:29:16] test-net (user)$ sudo nft list table inet qubes-firewall-failclosed
+table inet qubes-firewall-failclosed {
+	chain forward {
+		type filter hook forward priority filter + 1; policy accept;
+		iifgroup 2 drop
+	}
+}
+[exit status 0]
+
+[21:29:17] test-net (user)$ sudo systemctl start qubes-firewall
+[exit status 0]
+
+[21:29:18] dom0$ qvm-features test-app gui-override-redirect   # should print: disabled
+> grep override_redirect "/var/run/qubes/guid-conf.$(qvm-prefs test-app xid)"
+> # expected after the qube's GUI daemon has been started again: override_redirect = "disabled";
+disabled
+grep: /var/run/qubes/guid-conf.160: No such file or directory
+[exit status 2]
+
+[21:29:18] test-app (root)$ grep -n 'hash-app-dispvm' /etc/qubes-rpc/qubes.StartApp
+24:    if qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg.encode():
+[exit status 0]
+
+[21:29:19] test-app (user)$ qubesdb-read /qubes-timezone
+Failed to read /qubes-timezone
+[exit status 2]
+
+
+######## [21:29:19 UTC] Undo in the template: section 8 layer 2, section 9, section 10.2
+
+[21:29:19] dom0$ qvm-start test-template
+[exit status 0]
+
+[21:29:51] test-template (user)$ sudo systemctl disable vpn-failclosed-killswitch.service
+> sudo rm /etc/systemd/system/vpn-failclosed-killswitch.service
+> sudo systemctl daemon-reload
+Removed '/etc/systemd/system/multi-user.target.wants/vpn-failclosed-killswitch.service'.
+[exit status 0]
+
+[21:29:56] test-template (user)$ sudo rm /etc/systemd/system/qubes-firewall.service.d/fail-closed.conf
+> sudo rm /etc/qubes/qubes-firewall-failclosed.nft
+> sudo systemctl daemon-reload
+[exit status 0]
+
+[21:29:57] test-template (root)$ cp -p /root/qubes.StartApp.orig /etc/qubes-rpc/qubes.StartApp
+[exit status 0]
+
+[21:29:58] test-template (root)$ grep -n 'hash-app-dispvm' /etc/qubes-rpc/qubes.StartApp
+24:    if qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg:
+[exit status 0]
+
+[21:29:59] test-template (root)$ sha256sum /etc/qubes-rpc/qubes.StartApp; echo "rpm -V lines for the file: $(rpm -Vf /etc/qubes-rpc/qubes.StartApp | grep -cF qubes.StartApp)"
+948247b3d89ecf8e34f3473d5ae955bcf4fc23b6b0eafee776175630bc0b9dfa  /etc/qubes-rpc/qubes.StartApp
+rpm -V lines for the file: 0
+[exit status 0]
+
+[21:30:02] test-template (root)$ ls -la /etc/systemd/system/qubes-firewall.service.d/
+total 8
+drwxr-xr-x.  2 root root 4096 Dec 14 21:29 .
+drwxr-xr-x. 18 root root 4096 Dec 14 21:29 ..
+[exit status 0]
+
+
+######## [21:30:02 UTC] Undo: section 8 layer 2, rule file in the VPN qube
+
+[21:30:02] test-net (user)$ sudo rm /rw/config/vpn-killswitch.nft
+[exit status 0]
+
+[21:30:04] dom0$ qvm-shutdown --wait test-template
+[exit status 0]
+
+
+######## [21:30:08 UTC] Undo in dom0: sections 0A, 8 layer 1, 2 and 18.2, 17.2, 23.2
+
+[21:30:08] dom0$ qvm-prefs -D test-net kernelopts
+[exit status 0]
+
+[21:30:08] dom0$ qvm-firewall test-net reset
+[exit status 0]
+
+[21:30:09] dom0$ qvm-features -D test-net ipv6
+[exit status 0]
+
+[21:30:09] dom0$ qvm-features -D test-app gui-override-redirect
+[exit status 0]
+
+[21:30:09] dom0$ qvm-prefs -D test-app default_dispvm
+[exit status 0]
+
+[21:30:09] dom0$ qvm-features -D test-template anon-timezone
+[exit status 0]
+
+[21:30:09] dom0$ qvm-shutdown --wait test-app
+[exit status 0]
+
+[21:30:14] dom0$ qvm-shutdown --wait test-net
+[exit status 0]
+
+[21:30:20] dom0$ qvm-start test-app
+[exit status 0]
+
+
+######## [21:31:24 UTC] Boot 3: after the undo steps
+
+[21:31:24] dom0$ qvm-prefs test-net | grep -E '^kernelopts'
+kernelopts            D  swiotlb=2048 xen_scrub_pages=0 systemd.journald.forward_to_console=1 systemd.journald.max_level_console=debug sysctl.vm.mem_profiling=1
+[exit status 0]
+
+[21:31:24] dom0$ qvm-firewall test-net list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+[exit status 0]
+
+[21:31:24] dom0$ qvm-features test-net ipv6
+[exit status 1]
+
+[21:31:25] dom0$ qvm-prefs test-app | grep -E '^default_dispvm'
+default_dispvm        D  None
+[exit status 0]
+
+[21:31:25] dom0$ qvm-features test-app gui-override-redirect
+[exit status 1]
+
+[21:31:25] dom0$ qvm-features test-template anon-timezone
+[exit status 1]
+
+[21:31:25] dom0$ f=/var/run/qubes/guid-conf.$(qvm-prefs test-app xid); for i in $(seq 1 60); do [ -e "$f" ] && break; sleep 0.5; done; grep override_redirect "$f"
+grep: /var/run/qubes/guid-conf.163: No such file or directory
+[exit status 2]
+
+[21:31:55] test-net (user)$ cat /sys/module/xen_netback/parameters/max_queues /sys/module/xen_netback/parameters/hash_cache_size
+2
+64
+[exit status 0]
+
+[21:31:57] test-net (user)$ cat /proc/cmdline
+systemd.machine_id=<machine-id> root=/dev/mapper/dmroot ro nomodeset console=hvc0 rd_NO_PLYMOUTH rd.plymouth.enable=0 plymouth.enable=0 clocksource=tsc xen_privcmd.unrestricted xen_scrub_pages=0 swiotlb=2048 xen_scrub_pages=0 systemd.journald.forward_to_console=1 systemd.journald.max_level_console=debug sysctl.vm.mem_profiling=1 selinux=1 security=selinux
+[exit status 0]
+
+[21:31:57] test-net (root)$ nft list tables | sort
+table inet qubes-nat-accel
+table ip qubes
+table ip qubes-firewall
+table ip6 qubes
+table ip6 qubes-firewall
+[exit status 0]
+
+[21:31:58] test-net (user)$ systemctl is-active vpn-failclosed-killswitch.service; systemctl cat vpn-failclosed-killswitch.service 2>&1 | head -n 2; sudo nft list table inet vpn_killswitch 2>&1 | sed "s/packets [0-9]* bytes [0-9]*/packets N bytes N/"
+inactive
+No files found for vpn-failclosed-killswitch.service.
+Error: No such file or directory
+list table inet vpn_killswitch
+                ^^^^^^^^^^^^^^
+[exit status 0]
+
+[21:31:59] test-net (root)$ ls /rw/config/vpn-killswitch.nft /etc/systemd/system/vpn-failclosed-killswitch.service /etc/systemd/system/multi-user.target.wants/vpn-failclosed-killswitch.service /etc/qubes/qubes-firewall-failclosed.nft /etc/systemd/system/qubes-firewall.service.d/fail-closed.conf 2>&1
+ls: cannot access '/rw/config/vpn-killswitch.nft': No such file or directory
+ls: cannot access '/etc/systemd/system/vpn-failclosed-killswitch.service': No such file or directory
+ls: cannot access '/etc/systemd/system/multi-user.target.wants/vpn-failclosed-killswitch.service': No such file or directory
+ls: cannot access '/etc/qubes/qubes-firewall-failclosed.nft': No such file or directory
+ls: cannot access '/etc/systemd/system/qubes-firewall.service.d/fail-closed.conf': No such file or directory
+[exit status 2]
+
+[21:31:59] test-net (root)$ systemctl is-active qubes-firewall; systemctl stop qubes-firewall; nft list table inet qubes-firewall-failclosed 2>&1; systemctl start qubes-firewall; systemctl is-active qubes-firewall; nft list table inet qubes-firewall-failclosed 2>&1
+active
+Error: No such file or directory
+list table inet qubes-firewall-failclosed
+                ^^^^^^^^^^^^^^^^^^^^^^^^^
+active
+Error: No such file or directory
+list table inet qubes-firewall-failclosed
+                ^^^^^^^^^^^^^^^^^^^^^^^^^
+[exit status 1]
+
+[21:32:00] test-app (root)$ sha256sum /etc/qubes-rpc/qubes.StartApp; grep -n 'hash-app-dispvm' /etc/qubes-rpc/qubes.StartApp
+948247b3d89ecf8e34f3473d5ae955bcf4fc23b6b0eafee776175630bc0b9dfa  /etc/qubes-rpc/qubes.StartApp
+24:    if qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg:
+[exit status 0]
+
+[21:32:01] test-app (user)$ qubesdb-read /qubes-timezone
+UTC
+[exit status 0]
+
+[21:32:02] test-app (user)$ getent hosts example.com
+2606:4700:10::6814:179a example.com
+2606:4700:10::ac42:93f3 example.com
+[exit status 0]
+
+[21:32:02] test-app (user)$ if getent hosts example.com >/dev/null; then echo "example.com: resolved"; else echo "example.com: not resolved"; fi
+example.com: resolved
+[exit status 0]
+
+[21:32:03] test-net (root)$ nft list tables | sort
+table inet qubes-nat-accel
+table ip qubes
+table ip qubes-firewall
+table ip6 qubes
+table ip6 qubes-firewall
+[exit status 0]
+
+[21:32:03] test-net (root)$ nft list table inet sysdns-failclosed 2>&1 | sed "s/packets [0-9]* bytes [0-9]*/packets N bytes N/"
+Error: No such file or directory
+list table inet sysdns-failclosed
+                ^^^^^^^^^^^^^^^^^
+[exit status 0]
+
+[21:32:04] test-net (root)$ nft list chain ip qubes custom-input 2>&1 | sed "s/packets [0-9]* bytes [0-9]*/packets N bytes N/"
+table ip qubes {
+	chain custom-input {
+	}
+}
+[exit status 0]
+
+[21:32:04] test-net (root)$ sysctl net.ipv4.conf.all.route_localnet
+net.ipv4.conf.all.route_localnet = 0
+[exit status 0]
+
+[21:32:05] test-net (root)$ nft list table inet vpn-failclosed 2>&1 | sed "s/packets [0-9]* bytes [0-9]*/packets N bytes N/"; nft list table inet vpn-failclosed-guard 2>&1
+Error: No such file or directory
+list table inet vpn-failclosed
+                ^^^^^^^^^^^^^^
+Error: No such file or directory
+list table inet vpn-failclosed-guard
+                ^^^^^^^^^^^^^^^^^^^^
+[exit status 1]
+
+[21:32:05] test-net (root)$ ls -A /rw/config/qubes-firewall.d/ 2>&1
+ls: cannot access '/rw/config/qubes-firewall.d/': No such file or directory
+[exit status 2]
+
+[21:32:06] dom0$ qvm-firewall test-net list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+[exit status 0]
+
+
+######## [21:32:06 UTC] Boot 3 compared with boot 1
+# CHECK gw-kernelopts      same output as in the original state: yes
+# CHECK gw-firewall        same output as in the original state: yes
+# CHECK gw-ipv6            same output as in the original state: yes
+# CHECK app-dispvm         same output as in the original state: yes
+# CHECK app-override       same output as in the original state: yes
+# CHECK tpl-anon           same output as in the original state: yes
+# CHECK app-guidconf       same output as in the original state: NO
+#   1c1
+#   < grep: /var/run/qubes/guid-conf.157: No such file or directory
+#   ---
+#   > grep: /var/run/qubes/guid-conf.163: No such file or directory
+# CHECK gw-netback         same output as in the original state: yes
+# CHECK gw-cmdline         same output as in the original state: yes
+# CHECK gw-tables          same output as in the original state: yes
+# CHECK gw-s8              same output as in the original state: yes
+# CHECK gw-files           same output as in the original state: yes
+# CHECK gw-s9              same output as in the original state: yes
+# CHECK app-startapp       same output as in the original state: yes
+# CHECK app-tz             same output as in the original state: yes
+
+
+######## [21:32:06 UTC] Section 0A, the other undo form: set kernelopts back to the value written down (property only, no restart)
+
+[21:32:06] dom0$ for vm in test-net; do
+>   cur=$(qvm-prefs "$vm" kernelopts 2>/dev/null || true)
+>   qvm-prefs "$vm" kernelopts "$cur xen_netback.max_queues=1 xen_netback.hash_cache_size=0"
+> done
+[exit status 0]
+
+[21:32:06] dom0$ qvm-prefs test-net | grep -E '^kernelopts'
+kernelopts            -  swiotlb=2048 xen_scrub_pages=0 systemd.journald.forward_to_console=1 systemd.journald.max_level_console=debug sysctl.vm.mem_profiling=1 xen_netback.max_queues=1 xen_netback.hash_cache_size=0
+[exit status 0]
+
+[21:32:06] dom0$ qvm-prefs test-net kernelopts "swiotlb=2048 xen_scrub_pages=0 systemd.journald.forward_to_console=1 systemd.journald.max_level_console=debug sysctl.vm.mem_profiling=1"
+[exit status 0]
+
+[21:32:06] dom0$ qvm-prefs test-net kernelopts
+swiotlb=2048 xen_scrub_pages=0 systemd.journald.forward_to_console=1 systemd.journald.max_level_console=debug sysctl.vm.mem_profiling=1
+[exit status 0]
+# CHECK kernelopts equals the value written down: yes
+
+[21:32:07] dom0$ qvm-prefs -D test-net kernelopts
+[exit status 0]
+
+
+######## [21:32:07 UTC] Section 21.1: install the file in the sys-dns qube and restart it
+
+[21:32:07] test-net (user)$ sha256sum 50-sys-dns-fail-closed
+70fcec3369502327a2af5b2f576238423719d370cf5ad8030c6fda4f95283001  50-sys-dns-fail-closed
+[exit status 0]
+
+[21:32:08] test-net (user)$ sudo install -d -m 0755 /rw/config/qubes-firewall.d
+> sudo install -m 0755 50-sys-dns-fail-closed /rw/config/qubes-firewall.d/50-sys-dns-fail-closed
+[exit status 0]
+
+[21:32:09] dom0$ qvm-shutdown --wait test-app
+[exit status 0]
+
+[21:32:14] dom0$ qvm-shutdown --wait test-net
+[exit status 0]
+
+[21:32:20] dom0$ qvm-start test-app
+[exit status 0]
+
+
+######## [21:33:28 UTC] Boot 4: section 21.1 applied
+
+[21:33:28] test-app (user)$ getent hosts example.com
+[exit status 2]
+
+[21:33:35] test-app (user)$ if getent hosts example.com >/dev/null; then echo "example.com: resolved"; else echo "example.com: not resolved"; fi
+example.com: not resolved
+[exit status 0]
+
+[21:33:41] test-net (root)$ nft list tables | sort
+table inet qubes-nat-accel
+table inet sysdns-failclosed
+table ip qubes
+table ip qubes-firewall
+table ip6 qubes
+table ip6 qubes-firewall
+[exit status 0]
+
+[21:33:42] test-net (root)$ nft list table inet sysdns-failclosed 2>&1 | sed "s/packets [0-9]* bytes [0-9]*/packets N bytes N/"
+table inet sysdns-failclosed {
+	chain redirect_dns {
+		type nat hook prerouting priority dstnat - 10; policy accept;
+		iifgroup 2 meta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 counter packets N bytes N dnat ip to 127.0.0.1:53
+	}
+
+	chain drop_forwarded_dns {
+		type filter hook forward priority filter - 10; policy accept;
+		meta l4proto { tcp, udp } th dport 53 counter packets N bytes N drop
+	}
+}
+[exit status 0]
+
+[21:33:42] test-net (root)$ nft list chain ip qubes custom-input 2>&1 | sed "s/packets [0-9]* bytes [0-9]*/packets N bytes N/"
+table ip qubes {
+	chain custom-input {
+		iifgroup 2 ip daddr 127.0.0.1 meta l4proto { tcp, udp } th dport 53 accept comment "sysdns-failclosed"
+	}
+}
+[exit status 0]
+
+[21:33:43] test-net (root)$ sysctl net.ipv4.conf.all.route_localnet
+net.ipv4.conf.all.route_localnet = 1
+[exit status 0]
+
+[21:33:43] test-net (root)$ nft list table inet vpn-failclosed 2>&1 | sed "s/packets [0-9]* bytes [0-9]*/packets N bytes N/"; nft list table inet vpn-failclosed-guard 2>&1
+Error: No such file or directory
+list table inet vpn-failclosed
+                ^^^^^^^^^^^^^^
+Error: No such file or directory
+list table inet vpn-failclosed-guard
+                ^^^^^^^^^^^^^^^^^^^^
+[exit status 1]
+
+[21:33:44] test-net (root)$ ls -A /rw/config/qubes-firewall.d/ 2>&1
+50-sys-dns-fail-closed
+[exit status 0]
+
+[21:33:44] dom0$ qvm-firewall test-net list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+[exit status 0]
+
+[21:33:44] test-net (user)$ sudo nft list table inet sysdns-failclosed     # must show redirect_dns (dnat ip to 127.0.0.1:53) and drop_forwarded_dns
+> sudo nft list chain ip qubes custom-input      # must show comment "sysdns-failclosed"
+table inet sysdns-failclosed {
+	chain redirect_dns {
+		type nat hook prerouting priority dstnat - 10; policy accept;
+		iifgroup 2 meta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 counter packets 19 bytes 1215 dnat ip to 127.0.0.1:53
+	}
+
+	chain drop_forwarded_dns {
+		type filter hook forward priority filter - 10; policy accept;
+		meta l4proto { tcp, udp } th dport 53 counter packets 0 bytes 0 drop
+	}
+}
+table ip qubes {
+	chain custom-input {
+		iifgroup 2 ip daddr 127.0.0.1 meta l4proto { tcp, udp } th dport 53 accept comment "sysdns-failclosed"
+	}
+}
+[exit status 0]
+
+
+######## [21:33:46 UTC] Section 21.1: undo
+
+[21:33:46] test-net (user)$ sudo rm /rw/config/qubes-firewall.d/50-sys-dns-fail-closed
+[exit status 0]
+
+[21:33:47] dom0$ qvm-shutdown --wait test-app
+[exit status 0]
+
+[21:33:53] dom0$ qvm-shutdown --wait test-net
+[exit status 0]
+
+[21:33:59] dom0$ qvm-start test-app
+[exit status 0]
+
+
+######## [21:35:03 UTC] Boot 5: after the undo of 21.1
+
+[21:35:03] test-app (user)$ getent hosts example.com
+2606:4700:10::6814:179a example.com
+2606:4700:10::ac42:93f3 example.com
+[exit status 0]
+
+[21:35:05] test-app (user)$ if getent hosts example.com >/dev/null; then echo "example.com: resolved"; else echo "example.com: not resolved"; fi
+example.com: resolved
+[exit status 0]
+
+[21:35:05] test-net (root)$ nft list tables | sort
+table inet qubes-nat-accel
+table ip qubes
+table ip qubes-firewall
+table ip6 qubes
+table ip6 qubes-firewall
+[exit status 0]
+
+[21:35:06] test-net (root)$ nft list table inet sysdns-failclosed 2>&1 | sed "s/packets [0-9]* bytes [0-9]*/packets N bytes N/"
+Error: No such file or directory
+list table inet sysdns-failclosed
+                ^^^^^^^^^^^^^^^^^
+[exit status 0]
+
+[21:35:07] test-net (root)$ nft list chain ip qubes custom-input 2>&1 | sed "s/packets [0-9]* bytes [0-9]*/packets N bytes N/"
+table ip qubes {
+	chain custom-input {
+	}
+}
+[exit status 0]
+
+[21:35:07] test-net (root)$ sysctl net.ipv4.conf.all.route_localnet
+net.ipv4.conf.all.route_localnet = 0
+[exit status 0]
+
+[21:35:08] test-net (root)$ nft list table inet vpn-failclosed 2>&1 | sed "s/packets [0-9]* bytes [0-9]*/packets N bytes N/"; nft list table inet vpn-failclosed-guard 2>&1
+Error: No such file or directory
+list table inet vpn-failclosed
+                ^^^^^^^^^^^^^^
+Error: No such file or directory
+list table inet vpn-failclosed-guard
+                ^^^^^^^^^^^^^^^^^^^^
+[exit status 1]
+
+[21:35:08] test-net (root)$ ls -A /rw/config/qubes-firewall.d/ 2>&1
+[exit status 0]
+
+[21:35:09] dom0$ qvm-firewall test-net list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+[exit status 0]
+# CHECK d-dns              same output as in the original state: yes
+# CHECK d-tables           same output as in the original state: yes
+# CHECK d-sysdns           same output as in the original state: yes
+# CHECK d-custom-input     same output as in the original state: yes
+# CHECK d-localnet         same output as in the original state: yes
+# CHECK d-vpn              same output as in the original state: yes
+# CHECK d-files            same output as in the original state: NO
+#   1,2c1
+#   < ls: cannot access '/rw/config/qubes-firewall.d/': No such file or directory
+#   < [exit status 2]
+#   ---
+#   > [exit status 0]
+# CHECK d-firewall         same output as in the original state: yes
+
+
+######## [21:35:09 UTC] Section 21.2: layer 2 file in the VPN qube, then layer 1 in dom0
+
+[21:35:10] test-net (user)$ sha256sum 50-vpn-fail-closed; sudo cp 50-vpn-fail-closed /rw/config/qubes-firewall.d/50-vpn-fail-closed && sudo chmod 0755 /rw/config/qubes-firewall.d/50-vpn-fail-closed; ls -l /rw/config/qubes-firewall.d/
+7eefb106bdc080145a070f06abdd32d543a6119e3756ef113734d6e354476fb9  50-vpn-fail-closed
+total 8
+-rwxr-xr-x. 1 root root 4581 Dec 14 21:35 50-vpn-fail-closed
+[exit status 0]
+
+[21:35:11] dom0$ qvm-shutdown --wait test-app
+[exit status 0]
+
+[21:35:16] dom0$ qvm-shutdown --wait test-net
+> qvm-firewall test-net reset
+> qvm-firewall test-net add accept dst4=203.0.113.10/32 proto=udp dstports=51820
+> qvm-firewall test-net del --rule-no 0
+> qvm-firewall test-net list     # verify: ONLY your VPN server line; NO 'dns' line and NO 'icmp' line
+NO  ACTION  HOST             PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  203.0.113.10/32  udp       51820    -               -          -       -
+[exit status 0]
+
+[21:35:22] dom0$ qvm-start test-app
+[exit status 0]
+
+
+######## [21:36:26 UTC] Boot 6: section 21.2 applied
+
+[21:36:26] test-app (user)$ getent hosts example.com
+[exit status 2]
+
+[21:40:48] test-app (user)$ if getent hosts example.com >/dev/null; then echo "example.com: resolved"; else echo "example.com: not resolved"; fi
+Terminated                 getent hosts example.com > /dev/null
+example.com: not resolved
+[exit status 0]
+
+[21:41:27] test-net (root)$ nft list tables | sort
+table inet qubes-nat-accel
+table inet vpn-failclosed
+table ip qubes
+table ip qubes-firewall
+table ip6 qubes
+table ip6 qubes-firewall
+[exit status 0]
+
+[21:41:28] test-net (root)$ nft list table inet sysdns-failclosed 2>&1 | sed "s/packets [0-9]* bytes [0-9]*/packets N bytes N/"
+Error: No such file or directory
+list table inet sysdns-failclosed
+                ^^^^^^^^^^^^^^^^^
+[exit status 0]
+
+[21:41:29] test-net (root)$ nft list chain ip qubes custom-input 2>&1 | sed "s/packets [0-9]* bytes [0-9]*/packets N bytes N/"
+table ip qubes {
+	chain custom-input {
+	}
+}
+[exit status 0]
+
+[21:41:29] test-net (root)$ sysctl net.ipv4.conf.all.route_localnet
+net.ipv4.conf.all.route_localnet = 0
+[exit status 0]
+
+[21:41:30] test-net (root)$ nft list table inet vpn-failclosed 2>&1 | sed "s/packets [0-9]* bytes [0-9]*/packets N bytes N/"; nft list table inet vpn-failclosed-guard 2>&1
+table inet vpn-failclosed {
+	chain tunnel_only {
+		type filter hook forward priority filter - 10; policy accept;
+		iifgroup 2 oifname != "wg0" counter packets N bytes N drop
+		oifgroup 2 iifname != "wg0" counter packets N bytes N drop
+	}
+
+	chain dns_to_vpn {
+		type nat hook prerouting priority dstnat - 10; policy accept;
+	}
+}
+Error: No such file or directory
+list table inet vpn-failclosed-guard
+                ^^^^^^^^^^^^^^^^^^^^
+[exit status 1]
+
+[21:41:30] test-net (root)$ ls -A /rw/config/qubes-firewall.d/ 2>&1
+50-vpn-fail-closed
+[exit status 0]
+
+[21:41:30] dom0$ qvm-firewall test-net list
+NO  ACTION  HOST             PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  203.0.113.10/32  udp       51820    -               -          -       -
+[exit status 0]
+
+[21:41:31] test-net (user)$ # Inside <vpn-qube> (proves the in-qube layer loaded; 0 packets in sys-net alone could just be the dom0 rule!):
+> sudo nft list table inet vpn-failclosed        # must print chain tunnel_only with both iifgroup 2 / oifgroup 2 drop rules
+table inet vpn-failclosed {
+	chain tunnel_only {
+		type filter hook forward priority filter - 10; policy accept;
+		iifgroup 2 oifname != "wg0" counter packets 310 bytes 16804 drop
+		oifgroup 2 iifname != "wg0" counter packets 0 bytes 0 drop
+	}
+
+	chain dns_to_vpn {
+		type nat hook prerouting priority dstnat - 10; policy accept;
+	}
+}
+[exit status 0]
+
+
+######## [21:41:32 UTC] Section 21.2: undo, layer 2 in the VPN qube and layer 1 in dom0
+
+[21:41:32] test-net (user)$ sudo rm /rw/config/qubes-firewall.d/50-vpn-fail-closed
+[exit status 0]
+
+[21:41:33] dom0$ qvm-firewall test-net reset
+[exit status 0]
+
+[21:41:34] dom0$ qvm-shutdown --wait test-app
+[exit status 0]
+
+[21:41:40] dom0$ qvm-shutdown --wait test-net
+[exit status 0]
+
+[21:41:45] dom0$ qvm-start test-app
+[exit status 0]
+
+
+######## [21:42:52 UTC] Boot 7: after the undo of 21.2
+
+[21:42:52] test-app (user)$ getent hosts example.com
+2606:4700:10::6814:179a example.com
+2606:4700:10::ac42:93f3 example.com
+[exit status 0]
+
+[21:42:55] test-app (user)$ if getent hosts example.com >/dev/null; then echo "example.com: resolved"; else echo "example.com: not resolved"; fi
+example.com: resolved
+[exit status 0]
+
+[21:42:56] test-net (root)$ nft list tables | sort
+table inet qubes-nat-accel
+table ip qubes
+table ip qubes-firewall
+table ip6 qubes
+table ip6 qubes-firewall
+[exit status 0]
+
+[21:42:57] test-net (root)$ nft list table inet sysdns-failclosed 2>&1 | sed "s/packets [0-9]* bytes [0-9]*/packets N bytes N/"
+Error: No such file or directory
+list table inet sysdns-failclosed
+                ^^^^^^^^^^^^^^^^^
+[exit status 0]
+
+[21:42:57] test-net (root)$ nft list chain ip qubes custom-input 2>&1 | sed "s/packets [0-9]* bytes [0-9]*/packets N bytes N/"
+table ip qubes {
+	chain custom-input {
+	}
+}
+[exit status 0]
+
+[21:42:58] test-net (root)$ sysctl net.ipv4.conf.all.route_localnet
+net.ipv4.conf.all.route_localnet = 0
+[exit status 0]
+
+[21:42:58] test-net (root)$ nft list table inet vpn-failclosed 2>&1 | sed "s/packets [0-9]* bytes [0-9]*/packets N bytes N/"; nft list table inet vpn-failclosed-guard 2>&1
+Error: No such file or directory
+list table inet vpn-failclosed
+                ^^^^^^^^^^^^^^
+Error: No such file or directory
+list table inet vpn-failclosed-guard
+                ^^^^^^^^^^^^^^^^^^^^
+[exit status 1]
+
+[21:42:59] test-net (root)$ ls -A /rw/config/qubes-firewall.d/ 2>&1
+[exit status 0]
+
+[21:42:59] dom0$ qvm-firewall test-net list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+[exit status 0]
+# CHECK d-dns              same output as in the original state: yes
+# CHECK d-tables           same output as in the original state: yes
+# CHECK d-sysdns           same output as in the original state: yes
+# CHECK d-custom-input     same output as in the original state: yes
+# CHECK d-localnet         same output as in the original state: yes
+# CHECK d-vpn              same output as in the original state: yes
+# CHECK d-files            same output as in the original state: NO
+#   1,2c1
+#   < ls: cannot access '/rw/config/qubes-firewall.d/': No such file or directory
+#   < [exit status 2]
+#   ---
+#   > [exit status 0]
+# CHECK d-firewall         same output as in the original state: yes
+
+[21:43:00] dom0$ qvm-shutdown --wait test-app
+[exit status 0]
+
+[21:43:05] dom0$ qvm-shutdown --wait test-net
+[exit status 0]
+
+
+######## [21:43:11 UTC] Section 18.1: HVM qube, original state
+
+[21:43:11] dom0$ qvm-prefs test-hvm virt_mode
+hvm
+[exit status 0]
+
+[21:43:11] dom0$ qvm-start test-hvm
+[exit status 0]
+
+[21:43:51] test-hvm (user)$ cat /sys/hypervisor/guest_type
+HVM
+[exit status 0]
+
+[21:43:54] dom0$ xl list | awk '{print $1}' | grep -E '^test-hvm' | sort
+test-hvm
+test-hvm-dm
+[exit status 0]
+
+[21:43:54] dom0$ qvm-shutdown --wait test-hvm
+[exit status 0]
+
+
+######## [21:44:10 UTC] Section 18.1: workaround
+
+[21:44:10] dom0$ qvm-prefs test-hvm virt_mode pvh     # then restart the qube
+[exit status 0]
+
+[21:44:10] dom0$ qvm-start test-hvm
+[exit status 0]
+
+[21:44:40] dom0$ qvm-prefs test-hvm virt_mode
+pvh
+[exit status 0]
+
+[21:44:40] test-hvm (user)$ cat /sys/hypervisor/guest_type
+PVH
+[exit status 0]
+
+[21:44:42] dom0$ xl list | awk '{print $1}' | grep -E '^test-hvm' | sort
+test-hvm
+[exit status 0]
+
+[21:44:42] dom0$ qvm-shutdown --wait test-hvm
+[exit status 0]
+
+
+######## [21:44:48 UTC] Section 18.1: undo
+
+[21:44:48] dom0$ qvm-prefs test-hvm virt_mode hvm
+[exit status 0]
+
+[21:44:48] dom0$ qvm-start test-hvm
+[exit status 0]
+
+[21:45:28] dom0$ qvm-prefs test-hvm virt_mode
+hvm
+[exit status 0]
+
+[21:45:28] test-hvm (user)$ cat /sys/hypervisor/guest_type
+HVM
+[exit status 0]
+
+[21:45:31] dom0$ xl list | awk '{print $1}' | grep -E '^test-hvm' | sort
+test-hvm
+test-hvm-dm
+[exit status 0]
+# CHECK guest              same output as in the original state: yes
+# CHECK xl                 same output as in the original state: yes
+
+[21:45:31] dom0$ qvm-shutdown --wait test-hvm
+[exit status 0]
+
+
+######## [21:45:45 UTC] Clean-up: remove the test qubes
+
+[21:45:46] dom0$ qvm-shutdown --wait --timeout 120 test-app || qvm-kill test-app
+[exit status 0]
+
+[21:45:46] dom0$ qvm-shutdown --wait --timeout 120 test-hvm || qvm-kill test-hvm
+[exit status 0]
+
+[21:45:46] dom0$ qvm-shutdown --wait --timeout 120 test-net || qvm-kill test-net
+[exit status 0]
+
+[21:45:46] dom0$ qvm-shutdown --wait --timeout 120 test-template || qvm-kill test-template
+[exit status 0]
+
+[21:45:46] dom0$ qvm-remove -f test-app
+[exit status 0]
+
+[21:45:51] dom0$ qvm-remove -f test-hvm
+[exit status 0]
+
+[21:45:56] dom0$ qvm-remove -f test-net
+[exit status 0]
+
+[21:46:02] dom0$ qvm-remove -f test-disp
+[exit status 0]
+
+[21:46:07] dom0$ qvm-remove -f test-template
+[exit status 0]
+
+[21:46:14] dom0$ qvm-ls --raw-list | grep '^test-' || echo 'no test qubes left'
+no test qubes left
+[exit status 0]
+
+[21:46:15] dom0$ lvs --noheadings -o lv_name qubes_dom0 2>/dev/null | grep -c 'test--' ; dmsetup info -c --noheadings -o name,attr | awk '$2 ~ /s/' | wc -l
+0
+0
+[exit status 0]
