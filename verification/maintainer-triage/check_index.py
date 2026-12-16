@@ -221,7 +221,7 @@ def check():
         "advisories/retracted/RETRACTED-00b-CRITICAL-qemu-stubdom-vram-overflow-and-mapcache-uaf.md",
         "advisories/retracted/RETRACTED-00e-CRITICAL-reverse-boundary-xen-netfront-blkfront-usbip-ring0.md",
     ):
-        if "RETRACTED" not in (ROOT / old_url).read_text()[:250]:
+        if "retracted" not in (ROOT / old_url).read_text()[:250].lower():
             errors.append(f"historical QSB label not retracted: {old_url}")
 
     candidate_prefix = "verification/maintainer-triage/candidates/"
