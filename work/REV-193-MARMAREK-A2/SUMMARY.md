@@ -1,6 +1,6 @@
 # REV-193-MARMAREK-A2: summary
 
-Status: held for the orchestrator. The revision of QubesOS/qubes-gui-daemon#193 (marmarek's rule, tested live) and the inline reply to his comment 4928925920 are ready, but the council for the PR text ended blocking at round 3. That is the last round `council.py` allows without a grant, so nothing was queued. Both queue items are written as drafts in `queue-drafts/`.
+Status: blocked, held for the orchestrator (STATUS starts with `blocked:`, the form the lane runner reads). The revision of QubesOS/qubes-gui-daemon#193 (marmarek's rule, tested live) and the inline reply to his comment 4928925920 are ready, but the council for the PR text ended blocking at round 3. That is the last round `council.py` allows without a grant, so nothing was queued. Both queue items are written as drafts in `queue-drafts/`.
 
 ## What is ready
 

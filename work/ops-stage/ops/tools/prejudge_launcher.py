@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 import json
 import os
+import re
 import subprocess
 import sys
 import time
+import urllib.request
 
 L = '/home/user/sec/ledger'
 B = f'{L}/briefs'
@@ -48,9 +50,101 @@ for p in sorted(glob.glob(f'{Q}/items/*.json')):
                 continue
         except OSError:
             continue
-    out.append([i, lane])
+    out.append([i, lane, tgt])
 print(json.dumps(out))
 '''
+
+
+LIST_INFLIGHT = r'''
+import json, os, glob
+Q = '/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE'
+busy = []
+for p in glob.glob(f'{Q}/items/*.json'):
+    i = os.path.basename(p)[:-5]
+    if any(os.path.exists(f'{Q}/{d}/{i}.md') for d in ('done', 'held')):
+        continue
+    if os.path.exists(f'{Q}/prejudge/{i}') or os.path.exists(f'{Q}/claimed/{i}') or os.path.exists(f'{Q}/verdicts/{i}.json'):
+        try:
+            busy.append(str(json.load(open(p)).get('target') or ''))
+        except ValueError:
+            pass
+print(json.dumps(busy))
+'''
+
+# Rework of our open PRs (user, 15 Dec: "One open per repo"): at most one non-security PR per repository is reworked
+# at a time, until a maintainer answers our last rework push there; security PRs are not paced.
+ACTIONS = '/tmp/opencode/completion-20261212/ACTIONS.md'
+PACING_STATE = f'{L}/pacing.json'
+ME = 'faycalbaklouti'
+MAINTAINER = ('OWNER', 'MEMBER', 'COLLABORATOR')
+REWORK_PUSH = re.compile(r'^- (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) UTC (?:https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+): '
+                         r'(?:pushed|set the body)|set the body\S* (?:and title )?of https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+))')
+
+
+def gh(path):
+    req = urllib.request.Request('https://api.github.com' + path, headers={
+        'Authorization': 'Bearer ' + open('/home/user/ghub').read().strip(), 'Accept': 'application/vnd.github+json'})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.load(r)
+
+
+def split_target(target):
+    m = re.fullmatch(r'([\w.-]+/[\w.-]+)#(\d+)', target.strip())
+    return (m[1], int(m[2])) if m else (None, None)
+
+
+def is_security(repo, num):
+    return bool(re.search(r'\[sec:(?:low|mid|high)\]\s*$', gh(f'/repos/{repo}/issues/{num}').get('title') or ''))
+
+
+def answered_since(repo, num, since):
+    """A maintainer wrote on the PR after `since` (ISO time), or it is closed."""
+    if gh(f'/repos/{repo}/issues/{num}').get('state') != 'open':
+        return True
+    events = gh(f'/repos/{repo}/issues/{num}/comments?since={since}&per_page=100')
+    events += gh(f'/repos/{repo}/pulls/{num}/comments?since={since}&per_page=100')
+    events += [r for r in gh(f'/repos/{repo}/pulls/{num}/reviews?per_page=100') if (r.get('submitted_at') or '') > since]
+    return any((e.get('user') or {}).get('login') != ME and e.get('author_association') in MAINTAINER for e in events)
+
+
+def last_rework_pushes():
+    """{repo: (iso time, number)} of the newest rework push or body rewrite of one of our PRs in each repository."""
+    last = {}
+    for line in open(ACTIONS, encoding='utf-8', errors='replace'):
+        m = REWORK_PUSH.match(line)
+        if m:
+            repo, num = (m[3], m[4]) if m[3] else (m[5], m[6])
+            last[repo] = (f'{m[1]}T{m[2]}:00Z', int(num))
+    return last
+
+
+def pace(ready, targets):
+    """Keep security items and one free item per repository; the rest stay in the queue."""
+    busy = {split_target(t)[0] for t in json.loads(ssh('aws', 'python3 -', LIST_INFLIGHT).stdout or '[]')}
+    pushes, keep, waiting, checked = last_rework_pushes(), [], {}, {}
+    for i, lane in ready:
+        repo, num = split_target(targets.get(i, ''))
+        try:
+            if repo is None or is_security(repo, num):
+                keep.append([i, lane])
+                continue
+            if repo not in checked:
+                prev = pushes.get(repo)
+                checked[repo] = (repo not in busy and (prev is None or prev[1] == num
+                                                       or answered_since(repo, prev[1], prev[0])))
+        except Exception as err:
+            waiting[i] = f'GitHub check failed: {type(err).__name__}'
+            continue
+        if checked[repo]:
+            keep.append([i, lane])
+            checked[repo] = False
+        else:
+            prev = pushes.get(repo)
+            waiting[i] = (f'{repo}: another rework item is in flight' if repo in busy else
+                          f'{repo}: waiting for a maintainer to answer our rework of #{prev[1]} ({prev[0]})' if prev else
+                          f'{repo}: one rework per round')
+    json.dump({'at': time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime()), 'waiting': waiting}, open(PACING_STATE, 'w'), indent=1)
+    return keep
 
 
 def ssh(host, cmd, inp=None):
@@ -68,7 +162,10 @@ def writer_lanes(lanes):
 
 
 def launch(family, spec, header, stamp):
-    ready = json.loads(ssh('aws', 'python3 -', LIST_READY % (spec['kinds'], spec['needs_body'])).stdout or '[]')
+    listed = json.loads(ssh('aws', 'python3 -', LIST_READY % (spec['kinds'], spec['needs_body'])).stdout or '[]')
+    ready = [[i, lane] for i, lane, _tgt in listed]
+    if family == 'rework':
+        ready = pace(ready, {i: tgt for i, _lane, tgt in listed})
     if spec['writer_only']:
         ok = writer_lanes({lane for _, lane in ready if lane})
         ready = [[i, lane] for i, lane in ready if lane in ok]

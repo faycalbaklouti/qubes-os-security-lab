@@ -607,3 +607,4 @@
 - 2026-12-15 23:44 UTC (posted manually by the user, own GitHub client) comment https://github.com/QubesOS/qubes-core-admin/pull/1041#issuecomment-7753553696
 - 2026-12-16 00:04 UTC (posted manually by the user, own GitHub client) opened https://github.com/faycalbaklouti/github-work-comment-check-b5085924c0/issues/1
 - 2026-12-16 00:04 UTC (posted manually by the user, own GitHub client) opened https://github.com/faycalbaklouti/github-work-comment-check-b5085924c0/pull/2
+- 2026-12-16 00:39 UTC https://github.com/QubesOS/qubes-manager/pull/485: set the body (resubmit_apply, verdict MARTA-485-READABLE.json)

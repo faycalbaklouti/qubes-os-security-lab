@@ -1,3 +1,4 @@
+import json
 import subprocess
 
 import pytest
@@ -98,7 +99,7 @@ def tracker(monkeypatch, tmp_path):
         elif cmd.startswith("python3 - DOCS-PAGES"):
             out = "OK\n"
         elif cmd == "python3 -":
-            out = CLEAN_REVIEW
+            out = json.dumps({"DOCS-PAGES": CLEAN_REVIEW})
         elif "git apply" in cmd:
             return subprocess.CompletedProcess(cmd, 1, "", "error: patch failed: README.md:12")
         elif cmd.endswith("git status --porcelain"):
