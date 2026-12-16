@@ -1,0 +1,724 @@
+diff --git a/advisories/02-outside-threat-model-worth-fixing/87-MEDIUM-OPTIN-qubes-ansible-restored-disp-mgmt-qube-gets-root.md b/advisories/02-outside-threat-model-worth-fixing/87-MEDIUM-OPTIN-qubes-ansible-restored-disp-mgmt-qube-gets-root.md
+new file mode 100644
+index 000000000..899b938db
+--- /dev/null
++++ b/advisories/02-outside-threat-model-worth-fixing/87-MEDIUM-OPTIN-qubes-ansible-restored-disp-mgmt-qube-gets-root.md
+@@ -0,0 +1,96 @@
++# qubes-ansible: a restored qube named like the management disposable gets root in the target
++
++Security grounds: the attacker is whoever prepared a backup that you restore in paranoid mode, the mode meant for backups you don't trust. That mode is `qvm-backup-restore --paranoid-mode`. The attacker chooses the names and the private volumes of the restored qubes. If one of them is named `disp-mgmt-<target>`, the next qubes-ansible play for `<target>` that you run from dom0 uses that qube as its management disposable. dom0 grants the qube qrexec rules to run commands as root in `<target>`, sends it the play and starts the service that the qube itself provides. So a qube from the backup gets root in an existing qube that was never in the backup. Precondition: qubes-ansible installed in dom0 (an optional package in the Qubes OS 4.3 repository), such a restore, and a later play for that target. Shown on Qubes OS 4.3.2 with the shipped qubes-ansible 1.4.3: a planted app qube under that name wrote a file as root inside the target. With the tested patch a fresh disposable ran the play while the planted qube stayed halted.
++
++The Salt stack has the same flaw, reported as [qubes-issues#11412][i11412] with the fix [qubes-mgmt-salt#50][pr50].  The Salt test showed a paranoid restore creating a hidden qube with that name on Qubes OS 4.3.2 with the same restore code. This test used `qvm-create`.
++
++| | |
++|---|---|
++| **Classification** | Folder `02`, MEDIUM (`sec:mid`, as the Salt twin): the package is opt-in, the attacker needs a backup that you restore in paranoid mode, and the effect is root in one qube, not dom0. |
++| **Affected version** | qubes-ansible 1.4.3-1.fc41 as shipped for Qubes OS 4.3, and `main` at `81a852b5` (same code), tested on Qubes OS 4.3.2. |
++| **How it was proven** | Live on a bare-metal Qubes OS 4.3.2 system, with the shipped package, the patched one and the shipped one again, plus unit tests on the strategy plugin and the policy helper. |
++| **Verified fix** | The patch in the proof folder passed live and unit tests. The revised patch for submission awaits end-to-end testing. |
++| **Upstream** | Not reported for qubes-ansible yet; the Salt report [qubes-issues#11412][i11412] is open. |
++
++See the [proof][proof] for the logs and the patch, and the [audit notes][notes] for the rest of this audit.
++
++## Impact
++
++The management disposable is the qube that holds the play, the target's merged variables and, when a play uses them, the Ansible Vault password files, and that runs commands in the target as root. qubes-ansible picks it by name: `disp-mgmt-<target>`, cut to 31 characters. The strategy plugin looks that name up and creates a disposable only when nothing has the name. The policy helper in dom0 then writes allow rules for `qubes.Filecopy`, `qubes.VMRootShell`, `qubes.VMShell` and `qubes.WaitForSession` from that qube into the target, with no check of what the qube is when the caller is dom0.
++
++In the live run, the planted app qube carried its own `qubes.AnsibleVM` service in its private volume. That service ran when the play started and wrote a file in the target as `uid=0(root)`. The test found no play archive, target variables or vault password file on the planted qube. It showed root in the target but no theft of variables or secrets.
++
++| Arm | qubes-ansible in dom0 | Management qube | File in the target | Policy helper, called for the planted qube |
++|---|---|---|---|---|
++| shipped 1.4.3 | as is | the planted app qube | written as root | not called |
++| 1.4.3 with the patch | patched | a new disposable with a random name | none | refused, exit 1 |
++| shipped again | as is | the planted app qube again | written as root | not called |
++
++When the play runs from another management qube, the policy helper checks the management disposable for a `created-by-<caller>` tag. A restored qube carries `created-by-disp-backup-restore`, the tag of the disposable that did the restore, not the tag of your management qube, so by the source that path isn't affected. It wasn't tested. A play from dom0, the usual setup, is affected.
++
++A temporary policy file left behind by a killed `ansible-playbook` keeps rules for `disp-mgmt-<target>` until the next reboot (recorded in the [hardening proof][harden]). With a fixed name those rules apply to any qube planted under it, which widens this finding a little.
++
++## Am I affected?
++
++Only if qubes-ansible is installed in dom0 and you have restored a backup from someone else, or from a machine you don't trust, with `--paranoid-mode`. List the qubes whose names start with the management prefix:
++
++```sh
++qvm-ls --raw-data --fields name,class,template | grep '^disp-mgmt-'
++```
++
++Expect only `DispVM` entries created by qubes-ansible during a play, and none between plays. Check any other class or a disposable you didn't start. In the test the planted qube was an `AppVM` based on the test template.
++
++## Workaround
++
++Before the first play after a paranoid restore, remove or rename every restored qube whose name starts with `disp-mgmt-`. `qvm-backup-restore` adds the tag `restored-from-backup-at-<date>` to what it restores, so:
++
++```sh
++qvm-ls --raw-data --fields name,class --tags restored-from-backup-at-2026-12-16
++```
++
++lists the qubes of one restore, with the date of yours in the tag. Rename the ones with the prefix with `qvm-prefs <name> name <new-name>` or remove them. The test covered the prefix check but not the tag query.
++
++## Verify
++
++Run a play for the target with `-vvv`. The shipped strategy prints:
++
++```text
++<target> Lookup for dispvm_mgmt disp-mgmt-target
++<target> Found dispvm: None
++<target> Creating dispvm disp-mgmt-target
++```
++
++`Found dispvm: None` means no qube had the name and a new disposable was created. Anything other than `None` in that line means an existing qube ran your play. With the tested patch there is no lookup line and the created name ends in 8 random hex digits, as in `disp-mgmt-target-140acf41` in the proof.
++
++## Fix state
++
++The tested patch creates a new disposable on every run, named `disp-mgmt-` plus the first 12 characters of the target and 8 random hex digits, and removes it again when a setup step fails. It also makes the policy helper refuse any management qube that isn't an internal disposable without a network, whatever the caller. qubesd refuses a taken name, so a play for a target whose random name is already in use fails instead of running in the other qube. This is the scheme of [qubes-mgmt-salt#50][pr50].
++
++The revision for submission keeps the random name and cleanup but drops the policy helper change. It awaits end-to-end testing and is unpublished. A general fix in backup restore, refusing restored names with the `disp-mgmt-` prefix, would cover both stacks and is a decision for the maintainers on [qubes-issues#11412][i11412].
++
++## Technical details
++
++| What happens | Code, qubes-ansible `main` `81a852b5` |
++|---|---|
++| The management qube is found by name, and created only when the name is free | `_start_mgmt_disp_vm()` in `ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py` |
++| A running qube under that name is used as it is, and left running afterwards | the same function, `_dispvm_initially_running` |
++| The policy helper skips its tag check for dom0 and writes the allow rules | `check_tag()` and `create_policies()` in `qubes-rpc/qubes-ansible-manage-policies` |
++| The play archive goes to that qube, and its own `qubes.AnsibleVM` service runs it | `run()` in `qubes_proxy.py`; the service in `/rw/usrlocal/etc/qubes-rpc/` of the qube takes precedence over the template's |
++| The restore tool refuses a same-named qube for its own disposable | `qubesadmin/backup/dispvm.py` in qubes-core-admin-client, the check qubes-ansible lacks |
++
++## What was not tested
++
++- A real paranoid restore in the same run: the planted qube was created with `qvm-create`. The [Salt proof][saltproof] shows the restore creating a hidden qube with such a name on Qubes OS 4.3.2.
++- A planted qube that is running when the play starts. The source keeps it running after the play.
++- The revised patch, end to end.
++
++[proof]: ../../proofs/QubesOS__qubes-ansible__unique-mgmt-dispvm/README.md
++[harden]: ../../proofs/QubesOS__qubes-ansible__qubes-proxy-hardening/README.md
++[saltproof]: ../../proofs/QubesOS__qubes-mgmt-salt__unique-disp-mgmt-qube/README.md
++[notes]: ../../docs/audits/exp-u45-2026-12-14.md
++[i11412]: https://github.com/QubesOS/qubes-issues/issues/11412
++[pr50]: https://github.com/QubesOS/qubes-mgmt-salt/pull/50
++
++Models used: finding by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, verification by Claude Opus 5.5, tested patch by Claude Opus 5.5 with Gemini 4 Neon and Gemini 4 Carbon, revised patch by Claude Opus 5.5, text by Claude Fable 5.2.
++
++Written with AI assistance.
+diff --git a/advisories/02-outside-threat-model-worth-fixing/88-LOW-OPTIN-qubes-ansible-collections-split-gpg-import-without-prompt.md b/advisories/02-outside-threat-model-worth-fixing/88-LOW-OPTIN-qubes-ansible-collections-split-gpg-import-without-prompt.md
+new file mode 100644
+index 000000000..0acb223d5
+--- /dev/null
++++ b/advisories/02-outside-threat-model-worth-fixing/88-LOW-OPTIN-qubes-ansible-collections-split-gpg-import-without-prompt.md
+@@ -0,0 +1,94 @@
++# qubesos.setup: the split GPG playbook lets any client add keys to the vault without a prompt
++
++Security grounds: the attacker controls one split GPG client qube that the split GPG playbook of the Qubes OS Ansible collection configured. Split GPG exists to protect the vault from such a client. The playbook is `split_gpg` in the collection `qubesos.setup`. The playbook writes a qrexec rule that lets every client import public keys into the vault with no prompt in dom0, and the vault-side service imports without asking either. Qubes OS 4.3 itself ships no rule for that service, so without the playbook the import is denied. The other clients of the vault then verify signatures against the attacker's key: a check that said `NO_PUBKEY` before says `GOODSIG` after, and `git verify-commit` exits 0. Precondition: the optional collection, which isn't in the Qubes OS 4.3 repositories, used with two or more clients on one vault. Shown on two Qubes OS 4.3.2 systems, on bare metal and in a virtual machine, with the shipped split GPG 2.0.87.
++
++gpg still prints its warning that the key isn't certified, and `--status-fd` reports `TRUST_UNDEFINED`. A client that passes the ID of the key to the vault with `--trusted-key`, the separate [qubes-issues#11398][i11398], turns the same signature into `TRUST_ULTIMATE`. That was shown in the bare-metal run.
++
++| | |
++|---|---|
++| **Classification** | Folder `02`, LOW (`sec:low`): the collection is opt-in and not packaged for Qubes OS 4.3, the effect needs a shared vault, and gpg's own warning stays. |
++| **Affected version** | qubes-ansible-collections `main` at `71aa2456`, built as `qubes-ansible-setup` 0.2.0-1, with qubes-gpg-split 2.0.87 on Qubes OS 4.3.2. |
++| **How it was proven** | Live on a bare-metal Qubes OS 4.3.2 system, before, with the fix and after, then again on a Qubes OS 4.3.2 system in a virtual machine with the package built as it ships, the prompt cancelled and accepted by hand, screenshots and the collection's CI test. |
++| **Verified fix** | One line in the policy template: `ask target=<vault>` instead of `allow target=<vault>`, plus a test. |
++| **Upstream** | Pull request [qubes-ansible-collections#5][pr5], open, no review yet on 16 December 2026. |
++
++See the [proof][proof] for the runs with the shipped package, its [bare-metal run][bm] for the first observation, and the [audit notes][notes] for the rest of this audit.
++
++## Impact
++
++The template `playbooks/templates/split-gpg.policy.j2` writes, for each client:
++
++```text
++qubes.Gpg * <client> @default allow target=<vault>
++qubes.GpgImportKey * <client> @default allow target=<vault>
++```
++
++The first rule is what the split GPG documentation recommends: the vault's own service still asks the user before it signs or decrypts. The second has no such backstop. `qubes.GpgImportKey` in the vault runs `gpg2 --no-tty --import` on whatever the client sends, so with this rule a client adds keys to the shared keyring silently. The split GPG documentation lists key import as a way for a client to attack the vault and describes a policy that asks.
++
++| Policy in dom0 | Import from `personal` | dom0 log | `work` verifies the signed data |
++|---|---|---|---|
++| no rule, the Qubes OS default | refused | `denied: no matching rule found` | not run |
++| the collection as published | imported, no prompt | `allowed to vault-gpg` | `NO_PUBKEY` before, `GOODSIG` after |
++| the collection with the fix, prompt cancelled | refused at the prompt | `denied: denied by the user` | `NO_PUBKEY` before and after |
++| the collection with the fix, vault picked and OK clicked | imported | `allowed to vault-gpg` | `GOODSIG` after |
++
++With the fix, `work` still lists keys, signs and verifies through the vault, and `qubes.Gpg` still runs without a dom0 prompt.
++
++## Am I affected?
++
++Only if you installed the `qubesos.setup` collection and ran its split GPG playbook with more than one client. In dom0:
++
++```sh
++grep -r GpgImportKey /etc/qubes/policy.d/30-split-gpg-*.policy
++```
++
++A line that ends in `allow target=<vault>` is the published rule. With the fix the line ends in `ask target=<vault>`. No such file means the playbook never ran on this system.
++
++## Workaround
++
++Edit each `/etc/qubes/policy.d/30-split-gpg-<vault>.policy` and change `allow` to `ask` on the `qubes.GpgImportKey` lines, or delete those lines to get the Qubes OS default, which denies the import. Then check the file:
++
++```sh
++sudo qubes-policy-lint /etc/qubes/policy.d/30-split-gpg-*.policy
++```
++
++Reapply the edit after each playbook run until you install the fix, since each run rewrites the file. `ask default_target=<vault>` doesn't work here: with `@default` as the target the policy has no list to offer, and qrexec denies the call with `no target is available to choose from` (shown in the [bare-metal run][bm]).
++
++## Verify
++
++Import a public key from a client:
++
++```sh
++qubes-gpg-import-key some-key.asc
++```
++
++With `ask`, a dom0 prompt opens for the operation `qubes.GpgImportKey`, with the vault as the only target. Cancel it and the key stays out. With `allow`, the command returns without any window, and `qubes-gpg-client-wrapper --list-keys` in the client shows the key. Three proof screenshots show the source qube, operation and sole target.
++
++## Fix state
++
++[qubes-ansible-collections#5][pr5] changes the one line and adds a check to the collection's `tests/verify-split-gpg.yml` that fails on `allow` and passes on `ask`. The playbook rewrites the rule on every run, so the first run after installation applies the fix. 
++
++## Technical details
++
++| What happens | Code |
++|---|---|
++| Every client gets `allow` for the import service | `playbooks/templates/split-gpg.policy.j2`, line 3, at `71aa2456` |
++| The vault imports without asking | `qubes.GpgImportKey.service` of qubes-gpg-split 2.0.87 runs `gpg2 --no-tty --import` |
++| The vault asks before signing or decrypting, which is why `allow` is fine for `qubes.Gpg` | `qubes.Gpg.service` of the same package shows a dialog in the vault |
++| Qubes OS 4.3 ships no rule for the import service | `qubes-gpg-split-dom0` 2.0.87 installs no policy file; `/etc/qubes-rpc/policy/` holds only `include/` |
++
++## What was not tested
++
++- Templates other than Fedora 44.
++- A client that calls the vault by name instead of `@default`. The collection writes no rule for that form, and the policy evaluation denies it before and after the fix.
++- The full `tests/test.yml` failed on both trees on the test machine because qubes hit the qrexec startup timeout during split SSH. The split GPG steps, with the new check, passed on their own (details in the [proof][proof]).
++
++[proof]: ../../proofs/QubesOS__qubes-ansible-collections__split-gpg-import-prompt/README.md
++[bm]: ../../proofs/QubesOS__qubes-ansible-collections__split-gpg-import-prompt/bare-metal-run/README.md
++[notes]: ../../docs/audits/exp-u45-2026-12-14.md
++[i11398]: https://github.com/QubesOS/qubes-issues/issues/11398
++[pr5]: https://github.com/QubesOS/qubes-ansible-collections/pull/5
++
++Models used: finding by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, verification by Claude Opus 5.5, patch and tests by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, the pull request text by Claude Opus 5.5, this page by Claude Fable 5.2.
++
++Written with AI assistance.
+diff --git a/docs/audits/exp-u45-2026-12-14.md b/docs/audits/exp-u45-2026-12-14.md
+new file mode 100644
+index 000000000..f7f91e2e2
+--- /dev/null
++++ b/docs/audits/exp-u45-2026-12-14.md
+@@ -0,0 +1,133 @@
++# Audit of qubes-ansible and the qubesos.setup Ansible collection, 14 December 2026
++
++The audit found two security issues. qubes-ansible, the optional dom0 package, runs a play in any qube that already carries the name of the management disposable for the target. A qube planted by an untrusted backup under that name gets root in the target. The `split_gpg` playbook of the `qubesos.setup` collection lets every client import keys into the shared vault without a prompt. The audit also found five playbook bugs and four proxy strategy hardening gaps, all non-security findings.
++
++Both security issues have advisories, [87-MEDIUM-OPTIN][adv87] and [88-LOW-OPTIN][adv88]. The split GPG fix is upstream as [qubes-ansible-collections#5][pr5]. The qubes-ansible fix is written and its submission is pending. The same flaw in the Salt stack is [qubes-issues#11412][i11412]. The non-security findings stay in this tracker because no user has reported them.
++
++Tests ran on Qubes OS 4.3.2 on bare metal and under KVM, with the shipped qubes-ansible 1.4.3 and the collection built from `main`. A second run checked every claim against the source and logs, repeated the split GPG policy evaluation independently and corrected two claims.
++
++## Findings
++
++| What breaks | Verdict | Tag | Where it went | Record |
++|---|---|---|---|---|
++| qubes-ansible uses any existing qube named `disp-mgmt-<target>` as the management disposable, so a qube from a paranoid-mode restore gets root in `<target>` | confirmed by both runs for root in the target; the claim that the planted qube also obtained the target's variables and vault secrets was dropped, as the logs show no such file | `sec:mid` | [advisory][adv87]; fix written, submission pending; the Salt twin is [qubes-issues#11412][i11412] | [proof][p1] |
++| The `split_gpg` playbook writes `allow` for `qubes.GpgImportKey` from every client, so a client adds keys to the vault silently and other clients then see `GOODSIG` | confirmed by both runs, with the framing corrected: Qubes OS 4.3 ships no rule for the import service, so the default is denial, not a prompt | `sec:low` | [advisory][adv88], [qubes-ansible-collections#5][pr5] open | [proof][p2], [bare-metal run][p2bm] |
++| An uppercase letter in a vault name makes the playbooks write a policy file name that qrexec rejects, which refuses every qrexec call on the host | confirmed, not a security issue: the administrator picks the name | `bug:low` (first run: `bug:mid`) | this tracker | [proof][p3] |
++| Moving a client to another vault leaves the old vault's allow rule, and `@default` keeps going to the old vault | confirmed for split GPG; the split SSH move never completed in the lab, so that half rests on the source | `bug:low` | this tracker | [proof][p3] |
++| `qubes_u2f.yml` fails on the shipped qubes-ansible 1.4.3, whose `qube_facts` lacks `gather_template_vm` | confirmed | `bug:low` | this tracker | [proof][p3] |
++| A standalone qube as a vault or client fails the final shutdown play, which treats it as a template | confirmed for the task on its own | `bug:low` | this tracker | [proof][p3] |
++| `qsvc.yml` splits `rc_local_lines` at commas, and the README's command line keeps only the first word | source; the live run with the README's command completed without an error, and the written file wasn't captured | `bug:low` | this tracker | [proof][p3] |
++| A variable marked `!unsafe` loses the mark on its way into the management qube and is evaluated there | confirmed; not a security issue, the value comes from the administrator's own inventory and evaluates inside the qube that already manages the target | `bug:low` (first run: `bug:mid`) | this tracker | [proof][p4] |
++| A `group_vars` file encrypted as a whole reaches the management qube decrypted, without `qubes_proxy_pass_vault_secret` | confirmed; same reasoning | `bug:low` | this tracker | [proof][p4] |
++| The output filter in dom0 is quadratic in the output size and passes `\r`, `\b` and `\a` through | confirmed, 8.2 s for 500 KB on bare metal; denial of service and terminal output only | `bug:low` | this tracker | [proof][p4] |
++| A SIGKILL of `ansible-playbook` in dom0 leaves the temporary qrexec rules for the management qube in place | confirmed; matters through the name reuse above | `bug:low` | this tracker | [proof][p4] |
++| The strategy guard refuses `strategy: linear` with the connection `qubes` but not with `qubesos.core.qubes` | confirmed again, already in this tracker from an earlier audit | no new tag | this tracker | [proof][p4] |
++
++### Why these ratings
++
++- The name reuse gets `sec:mid`, as the Salt twin. The attacker needs the user to restore an untrusted backup in paranoid mode and then run a play for the target. The package is opt-in, and the effect is root in one qube. Verification dropped the original theft claim: the planted qube held none of the expected files for the play archive, variables or vault password.
++- The split GPG rule gets `sec:low`. The collection isn't in the Qubes OS 4.3 repositories, and the effect needs a vault shared by two or more clients. gpg still warns that the key isn't certified, unless the client also uses the trust path of [qubes-issues#11398][i11398].
++- The hardening gaps aren't security issues under the Qubes OS threat model. dom0 reads back only the output of the management qube, through the filter, and nothing goes into the variables in dom0. The `!unsafe` and vault values come from the administrator. The cost of the filter is denial of service.
++
++## Corrections made by the second run
++
++The second run read the source of both repositories at the audited commits and the first run's logs, and evaluated the split GPG policy on its own Qubes OS 4.3.2 system. It didn't repeat the live runs. The name reuse attempt ran out of memory and provides no evidence. Where the two runs differ, the second stands.
++
++- Name reuse: "root in the target plus the target's variables and Ansible Vault secrets" became "root in the target". The four files the run tried to collect were all missing.
++- Split GPG: the first run described upstream's default as a prompt (`$anyvm $anyvm ask`, from an old policy file in the split GPG repository). Qubes OS 4.3 installs no rule for `qubes.GpgImportKey`, so the default is denial, and the collection turns "denied" into "allowed without a prompt".
++- The collection bugs and the hardening gaps: `bug:mid` to `bug:low`.
++-  The split SSH move playbook failed in both attempts (clients unreachable, then a failed dom0 package step). The bare-metal attempts at the SIGKILL test, the mid-play shutdown test, the patched output filter and the broken-GUI test all failed on a vault file left over from an earlier test. The written `rc.local.d` file after the `qsvc` command line of the README wasn't captured. The runs in the virtual machine carry the SIGKILL, shutdown, patched-filter and broken-GUI results.
++
++## Open Ansible issues on qubes-issues
++
++The audit checked all 14 open `C: Ansible` issues against qubes-ansible `main` and the live system. It took up none. Each is fixed on 4.3.2 or `main`, has an open pull request, is a feature or design request, or is a non-security bug that no user reported as a practical problem.
++
++| Issue | State on 14 December | Decision |
++|---|---|---|
++| [#11268][i11268], playbooks can't run on qubes with a broken GUI | the reporter used the `community.general.qubes` connection, fixed in `community.general#13485`; with qubes-ansible the play ran against a qube with its GUI agent stopped | not a qubes-ansible bug |
++| [#11173][i11173], `qubes-dom0-update` passes `-y` to `qvm-template` | assigned, open [qubes-ansible#57][pr57] | leave to the open pull request |
++| [#11168][i11168], tests fail with a Fedora 44 management qube | assigned, fixed on `main` | already fixed |
++| [#10207][i10207], named disposables and disposable templates | a named disposable is created when `klass: DispVM` is passed; the `appmenus-dispvm` feature matches the command-line tools | works as the tools do |
++| [#10191][i10191], create status and property issues | both reported defects fixed in 1.4.3 | already fixed |
++| [#10211][i10211], wait for shutdown | `qubesos.core.qube` already waits | already implemented |
++| [#10010][i10010], the properties and tags test | the test now checks the tags from the module's JSON; test-only | non-security test improvement, not sent |
++| [#9932][i9932], cloning a template or creating a standalone qube fails | assigned, fixed with `clone_src` | already fixed |
++| [#9923][i9923], state names | design preference | not a bug |
++| [#11188][i11188], [#10672][i10672], [#10447][i10447], [#10014][i10014], [#10004][i10004] | feature, documentation, optimisation and umbrella requests | not bugs |
++
++## Checked and found clean
++
++| Area | How it was checked | Result | Record |
++|---|---|---|---|
++| Policy scoping of `split_ssh.yml` for one run | virtual machine, policy evaluation and a live `ssh-add -l` | only the requested client, vault and agent allowed, every other pair denied; the second client refused by the package's deny-all file | [proof][p3] |
++| `policy=ask` and unusual valid names (`vault_ssh.1`, agent `a.b_c-1`) | virtual machine, policy evaluation | `ask` for exactly the requested pairs | [proof][p3] |
++| A rerun for the same vault with an agent removed | virtual machine, policy evaluation | the removed agent went to denied | [proof][p3] |
++| Policy action and agent names as inputs | source, and the README's example | only `allow` or `ask` accepted; agent names checked against a fixed pattern; vault and client names must be existing qubes | [proof][p3] |
++| `qubes.Gpg` routing of `split_gpg.yml` | bare metal and virtual machine, policy evaluation | clients allowed to `@default` only, redirected to their vault; other qubes and direct calls to another vault denied; `qubes.Gpg2` untouched | [proof][p2bm], [proof][p3] |
++| `qubes_u2f.yml`, `bind_dirs.yml`, `qsvc.yml` | bare metal and virtual machine | baseline denied `u2f.*` and `ctap.*`; the runs wrote no qrexec policy file | [proof][p3] |
++| Template discovery from a managed qube's facts | source | class and template come from qubesd in dom0; feature values a qube can set are limited to a safe character set, so no template injection in dom0 | [proof][p4] |
++| Module output, facts and fetched files under the proxy strategy | source | parsed inside the management qube; only the return code and the filtered text reach dom0 | [proof][p4] |
++| Invalid UTF-8 in a module's output | virtual machine | rejected by ansible-core 2.20 in the management qube before dom0 sees it | [proof][p4] |
++| A target that powers off in the middle of a task | virtual machine | the play fails and the temporary rules are removed | [proof][p4] |
++| Inline `!vault` values and vault IDs | bare metal, source | inline values stay encrypted in the copied variables; vault IDs are checked against `[\w.-]+` | [proof][p4] |
++| The policy helper called from a management qube | source | only a qube tagged `created-by-<caller>` is accepted; not exercised by the runs or the unit tests | [proof][p1] |
++
++## Not covered
++
++- A real paranoid-mode restore in the qubes-ansible run. The planted qube was created in dom0, and the restore side is shown in the [Salt proof][saltproof].
++- The revised qubes-ansible patch, end to end.
++- Templates other than Fedora 44, and qubes-ansible on ansible-core 2.19 or later in dom0.
++- The collection's whole `tests/test.yml` on one machine: it failed in its split SSH part on both trees because qubes didn't start within the qrexec timeout.
++- Fuzzing, and the `qubesos.core` modules beyond `qube`, `qube_facts` and the strategy guard.
++
++## What was audited, and how
++
++| Component | Version |
++|---|---|
++| qubes-ansible | `main` at `81a852b5`; shipped as qubes-ansible 1.4.3-1.fc41 in dom0 and qubes-ansible-vm 1.4.3-1.fc44 in the template |
++| qubes-ansible-collections | `main` at `71aa2456`, built as qubes-ansible-setup 0.2.0-1 |
++| split GPG | qubes-gpg-split-dom0 2.0.87-1.fc41, qubes-gpg-split 2.0.87-1.fc44 |
++| split SSH | qubes-split-ssh-dom0 1.1.0-1.fc41, qubes-split-ssh 1.1.0-1.fc44 |
++| Qubes OS | 4.3.2, Xen 4.19.6, qubes-core-dom0 4.3.53, qubes-core-qrexec 4.3.15, qubes-core-admin-client 4.3.36, ansible-core 2.16.14 in dom0, ansible-core 2.20.12 in `fedora-44-xfce` |
++
++| Test level | KSM | Used for |
++|---|---|---|
++| Qubes OS 4.3.2 on bare metal | off | the before, patched and reverted runs of both security findings, the split GPG move, the playbook runs, the `!unsafe` and vault-file runs, the filter timing, the collection's test playbooks |
++| Qubes OS 4.3.2 in a KVM virtual machine, first run | on at the KVM host | the uppercase name, the standalone qube, the README command lines, the split SSH cases, the patched filter, SIGKILL and shutdown, the issue triage |
++| Qubes OS 4.3.2 in a KVM virtual machine, second run | on at the KVM host | the split GPG policy evaluation |
++| Qubes OS 4.3.2 in a KVM virtual machine, fix runs | on at the KVM host | the split GPG fix with the package built as it ships, prompt answered by hand, CI test and lint ([proof][p2]) |
++| pytest and black on the audited trees | not applicable | the unit tests of both qubes-ansible patches |
++| Source reading at the commits above | not applicable | the causes, the clean areas, the issue triage |
++
++KSM merges identical pages and can affect timing and memory use. The one timing measurement, the output filter, ran on the bare-metal host with KSM off.
++
++[adv87]: ../../advisories/02-outside-threat-model-worth-fixing/87-MEDIUM-OPTIN-qubes-ansible-restored-disp-mgmt-qube-gets-root.md
++[adv88]: ../../advisories/02-outside-threat-model-worth-fixing/88-LOW-OPTIN-qubes-ansible-collections-split-gpg-import-without-prompt.md
++[p1]: ../../proofs/QubesOS__qubes-ansible__unique-mgmt-dispvm/README.md
++[p2]: ../../proofs/QubesOS__qubes-ansible-collections__split-gpg-import-prompt/README.md
++[p2bm]: ../../proofs/QubesOS__qubes-ansible-collections__split-gpg-import-prompt/bare-metal-run/README.md
++[p3]: ../../proofs/QubesOS__qubes-ansible-collections__policy-and-playbook-bugs/README.md
++[p4]: ../../proofs/QubesOS__qubes-ansible__qubes-proxy-hardening/README.md
++[saltproof]: ../../proofs/QubesOS__qubes-mgmt-salt__unique-disp-mgmt-qube/README.md
++[pr5]: https://github.com/QubesOS/qubes-ansible-collections/pull/5
++[pr57]: https://github.com/QubesOS/qubes-ansible/pull/57
++[i11412]: https://github.com/QubesOS/qubes-issues/issues/11412
++[i11398]: https://github.com/QubesOS/qubes-issues/issues/11398
++[i11268]: https://github.com/QubesOS/qubes-issues/issues/11268
++[i11173]: https://github.com/QubesOS/qubes-issues/issues/11173
++[i11168]: https://github.com/QubesOS/qubes-issues/issues/11168
++[i10207]: https://github.com/QubesOS/qubes-issues/issues/10207
++[i10191]: https://github.com/QubesOS/qubes-issues/issues/10191
++[i10211]: https://github.com/QubesOS/qubes-issues/issues/10211
++[i10010]: https://github.com/QubesOS/qubes-issues/issues/10010
++[i9932]: https://github.com/QubesOS/qubes-issues/issues/9932
++[i9923]: https://github.com/QubesOS/qubes-issues/issues/9923
++[i11188]: https://github.com/QubesOS/qubes-issues/issues/11188
++[i10672]: https://github.com/QubesOS/qubes-issues/issues/10672
++[i10447]: https://github.com/QubesOS/qubes-issues/issues/10447
++[i10014]: https://github.com/QubesOS/qubes-issues/issues/10014
++[i10004]: https://github.com/QubesOS/qubes-issues/issues/10004
++
++Models used: finding and first run by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, second run by Claude Opus 5.5, split GPG fix and its runs by Claude Fable 5.1 and Claude Opus 5.5 with review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Fable 5.2.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-ansible-collections__policy-and-playbook-bugs/README.md b/proofs/QubesOS__qubes-ansible-collections__policy-and-playbook-bugs/README.md
+new file mode 100644
+index 000000000..c400b36c1
+--- /dev/null
++++ b/proofs/QubesOS__qubes-ansible-collections__policy-and-playbook-bugs/README.md
+@@ -0,0 +1,116 @@
++# Policy and playbook bugs in the qubesos.setup collection
++
++The five playbook bugs are functional, not security issues. Tests used `qubesos.setup` at `71aa2456` on `main`, built as `qubes-ansible-setup` 0.2.0-1. These non-security findings stay in this tracker because no user has reported them. The [audit notes](../../docs/audits/exp-u45-2026-12-14.md) give the verdicts.
++
++| Bug | Shown | Result |
++|---|---|---|
++| A vault name with an uppercase letter breaks every qrexec call on the host | live, in the virtual machine, before, with the patched file name and after | `qubes.GetRandomizedTime` from `sys-net`: rc 0, then rc 126 with the file in place, rc 0 with the patched file name, rc 126 again with the original name |
++| Moving a client to another vault leaves the old vault's allow rule, and `@default` keeps going to the old vault | live, bare metal, split GPG | both policy files present, and `work` listed the keys of the old vault |
++| `qubes_u2f.yml` fails on the shipped qubes-ansible 1.4.3 | live, bare metal | `Unsupported parameters for (qubesos.core.qube_facts) module: gather_template_vm` |
++| A standalone qube as a vault or client fails the final shutdown play | live, in the virtual machine, the play's task on its own | `Current Qube type is StandaloneVM and cannot be changed to TemplateVM` |
++| `qsvc.yml` splits `rc_local_lines` at commas, and the README's command line loses everything after the first space | source, and a live run of the README's command line | the playbook completed with rc 0, so the broken line goes in without an error |
++
++## 1. An uppercase letter in a vault name breaks every qrexec call
++
++Qubes OS allows uppercase letters in qube names. `split_gpg.yml` and `split_ssh.yml` write the policy file as `/etc/qubes/policy.d/30-split-{gpg,ssh}-<vault>.policy` with the vault name as typed. The qrexec policy loader accepts only lowercase letters, digits, `_`, `.` and `-` in file names under `policy.d`, and it rejects the whole directory when one name fails, so every call on the host is refused until the file is renamed or removed. `qubes-policy-lint` doesn't catch it: it checks the contents, not the names.
++
++The run in the virtual machine (`logs/lab-final-readout.log`, first block), with a call from `sys-net` to dom0 as the probe:
++
++```text
++=== Clean 3-arm GetRandomizedTime uppercase check ===
++1797261927.946689422
++before_rc=0
++Request refused
++arm1_uc_rc=126
++1797261757.504336189
++arm2_lc_rc=0
++Request refused
++arm3_revert_rc=126
++1797261723.153567605
++restored_rc=0
++```
++
++The policy daemon's log in the same file shows the cause:
++
++```text
++Dec 14 15:00:03 dom0 qrexec-policy-daemon[3922]: qrexec.exc.AccessDenied: invalid filename: /etc/qubes/policy.d/30-split-gpg-Vault-GPG.policy
++Dec 14 15:00:03 dom0 qrexec-policy-daemon[3922]: qrexec: qubes.GetDate: sys-net -> dom0: denied: invalid filename: /etc/qubes/policy.d/30-split-gpg-Vault-GPG.policy
++```
++
++Arm 2 used `patch/lowercase-policy-filename-tested.patch`, which keeps a lowercase name as it is and writes a mixed-case name as the lowercase form plus 8 characters of its SHA-256, so two names that differ only in case get two files. The file became `30-split-gpg-vault-gpg-d3d111de.policy`, lint passed, and the rules inside still name the vault as `Vault-GPG` (`logs/split-gpg/lab-uppercase-patched-render.log`, `logs/split-gpg/lab-uppercase-patched-matrix.txt`).
++
++In `logs/lab-finish.log`, section 2, `qubes.GetDate` returned 126 even at baseline. It shows the daemon error but no change between runs, so the test used `qubes.GetRandomizedTime` instead.
++
++## 2. Moving a client to another vault leaves the old rule
++
++Each playbook writes one file per vault named in the current run and never touches the files of other vaults. After `work` is moved from `vault-gpg-a` to `vault-gpg-b`, the file for `vault-gpg-a` still allows `work`, and because it sorts first, `@default` still resolves to `vault-gpg-a`.
++
++Bare metal, `logs/split-gpg/baremetal-move-work-to-vault-b.log` and the session log (`PHASE_B3`): the move playbook completed with rc 0, both files were present, and `work` asked the vault for its key list and got the keys of `vault-gpg-a`:
++
++```text
++gpg_case2_rc=0
++----- /etc/qubes/policy.d/30-split-gpg-vault-gpg-a.policy
++qubes.Gpg * work @default allow target=vault-gpg-a
++qubes.GpgImportKey * work @default allow target=vault-gpg-a
++----- /etc/qubes/policy.d/30-split-gpg-vault-gpg-b.policy
++qubes.Gpg * work @default allow target=vault-gpg-b
++qubes.GpgImportKey * work @default allow target=vault-gpg-b
++--- which vault answers work @default (expected gpg-b, actual shadowed gpg-a) ---
++uid:-::::1797258958::1F1FA23D4033A94AA0A4C0975FB6E76FC29D88E8::Vault A Key <vault-a@example.org>::::::::::0:
++```
++
++For split SSH the same design applies, but the move playbook didn't complete in the virtual machine: the first attempt lost both clients as unreachable, and the second failed in the dom0 package step because the update qube couldn't reach the repository (`logs/lab-split-ssh-case1-and-stale.log`, `logs/lab-split-ssh-run.log`). The old file `30-split-ssh-vault-ssh-a.policy` stayed in place and `ssh-work` still listed the key of `vault-ssh-a` after the failed move, so the split SSH half rests on the source and on that observation, not on a completed move. A rerun for the same vault does revoke: with the agent `extra` dropped from the list, `qubes.SshAgent+extra` went from `ask` to `all denied` (`logs/split-ssh/case3b-matrix.txt`).
++
++## 3. `qubes_u2f.yml` fails on the shipped qubes-ansible
++
++`qubes_u2f.yml` passes `gather_template_vm: true` to `qubesos.core.qube_facts`. The parameter is missing in qubes-ansible 1.4.3 and was added later on `main`. The package only requires `qubes-ansible` without a version, so the playbook installs and fails in its second play. On bare metal with qubes-ansible 1.4.3-1.fc41 (`logs/u2f/baremetal-stock.log`):
++
++```text
++fatal: [work -> localhost]: FAILED! => {"changed": false, "msg": "Unsupported parameters for (qubesos.core.qube_facts) module: gather_template_vm. Supported parameters include: name."}
++```
++
++The same with the patched collection (`logs/u2f/baremetal-patched-collection.log`), since the missing parameter is in qubes-ansible, not in the collection. The playbook leaves no qrexec policy behind.
++
++## 4. A standalone qube fails the final shutdown play
++
++The template discovery adds a qube that isn't an app qube (a standalone qube, or a named disposable) to the templates group under its own name. The last play then shuts the group down with `qubesos.core.qube` and `klass: TemplateVM`, and the module refuses to treat a standalone qube as a template. The task on its own against a standalone qube, in the virtual machine (`logs/split-ssh/case4-standalone-check.log`):
++
++```text
++fatal: [localhost]: FAILED! => {"changed": false, "msg": "Current Qube type is StandaloneVM and cannot be changed to TemplateVM"}
++```
++
++The full playbook added the standalone qube `st-client` as its own template. Its log (`logs/split-ssh/case4-standalone.log`) ends before the template play, with no result.
++
++## 5. `qsvc.yml` splits `rc_local_lines` at commas
++
++`qsvc.yml` turns a string `rc_local_lines` into a list with `split(',')`. The README's own example, `-e 'rc_local_lines=mount /var/lib/docker -o dev,suid,remount 2>/dev/null || true'`, would become three lines. Before that, Ansible's `key=value` parsing of `-e` stops the value at the first space, so the variable holds only `mount`. The playbook ran with the README's command line in the virtual machine and completed with rc 0, writing the snippet (`logs/qsvc/lab-readme-command-line.log`, task "Drop demosvc rc.local.d snippet": changed). The logs omit the file contents, so the exact `rc.local.d` text rests on the source.
++
++A later qsvc run in the virtual machine, and the one on bare metal, failed in the template with `Could not find the requested service demosvc.service: host`, because the test service had no unit file (`logs/qsvc/lab-run-clean.log`, `logs/qsvc/baremetal-run.log`). Those runs show nothing about this bug.
++
++## Also seen again
++
++The README's split SSH example with `-e vault=vault -e clients=work,personal` fails the first assertion of `split_ssh.yml`, which wants `vaults` or `vault` plus `client_agents` (`logs/split-ssh/readme-clients-form.log`, rc 2). An earlier audit already recorded this in the tracker.
++
++## Setup
++
++- The virtual machine: Qubes OS 4.3.2 under KVM, Xen 4.19.6, qubes-core-dom0 4.3.53, qubes-core-qrexec 4.3.15, qubes-ansible 1.4.3 and ansible-core 2.16.14 in dom0. The template `fedora-44-xfce` has ansible-core 2.20.12 and qubes-ansible-vm 1.4.3. The qubes are `ssh-work`, `ssh-personal`, `vault-ssh-a`, `vault-ssh-b`, `vault_ssh.1`, `vault-gpg-a`, `vault-gpg-b`, `Vault-GPG` and `tpl-test`. The log headers record the boot ID of dom0, `7d2bc330-4258-4091-b649-89b69d795e9c`. KSM, which can change timing and memory measurements, was on in the KVM host, and nothing here measures either.
++- Bare metal: the host of the [qubes-ansible proof](../QubesOS__qubes-ansible__unique-mgmt-dispvm/README.md#setup), with the same packages. Its session log is [there](../QubesOS__qubes-ansible__unique-mgmt-dispvm/logs/baremetal-session.log).
++- The bare-metal qubes carried unique names on the shared host and are replaced by role names in the logs (`work`, `personal`, `vault-gpg-a`, `vault-gpg-b`, `test-template`). The test service `demosvc` and its directories `demo-a`, `demo-b` and `demo-bind` were renamed the same way. The host names are `baremetal-dom0` and `lab-dom0`. Nothing else in the logs was changed.
++- The `*-matrix.txt` files come from a policy-evaluation helper. It asks the qrexec parser, for each service and each pair of qubes, what the installed policy decides, and prints only the pairs that aren't denied. Its JSON output, a few hundred kilobytes per run, is not included.
++
++## Also checked, and found as designed
++
++- Single-run policy scoping of `split_ssh.yml`. With `ssh-work` on `vault-ssh-a` and the default agent, only that pair was allowed and every other source, target and agent was denied. `ssh-work` listed the key through the vault (rc 0) and the deny-all file of the package refused `ssh-personal` (`logs/lab-split-ssh-case1-and-stale.log`, `logs/split-ssh/case1-matrix.txt`). With `policy=ask` and the unusual but valid names `vault_ssh.1` and agent `a.b_c-1`, the file held `ask` for exactly the requested pairs (`logs/split-ssh/case3-matrix.txt`).
++- `split_ssh.yml` accepts only `allow` or `ask` as the policy action and checks every agent name against `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$` before it writes a file. Both playbooks run `qube_facts` on every vault and client name first, which fails for a name that isn't a qube. So a `*`, `@anyvm` or path in a name doesn't reach a policy file.
++- `qubes_u2f.yml`, `bind_dirs.yml` and `qsvc.yml` write no qrexec policy. `bind_dirs.yml` ran to completion on bare metal (`logs/bind-dirs/baremetal-run.log`).
++
++## Not tested
++
++- A completed split SSH move between vaults.
++- The whole playbook with a standalone qube or a named disposable as a vault or client.
++- The written `rc.local.d` file after the README's command line.
++- Templates other than Fedora 44.
++
++Models used: finding by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, verification by Claude Opus 5.5 (source and the finder's logs, not re-run), this page by Claude Fable 5.2.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-ansible-collections__split-gpg-import-prompt/bare-metal-run/README.md b/proofs/QubesOS__qubes-ansible-collections__split-gpg-import-prompt/bare-metal-run/README.md
+new file mode 100644
+index 000000000..92d833235
+--- /dev/null
++++ b/proofs/QubesOS__qubes-ansible-collections__split-gpg-import-prompt/bare-metal-run/README.md
+@@ -0,0 +1,70 @@
++# The first run of the split GPG import finding, on bare metal
++
++This is the first run of the [split GPG test](../README.md). On a bare-metal Qubes OS 4.3.2 system, a client qube imported a key into the vault without any prompt. A second client then verified a signature made with that key. The folder also includes an independent policy evaluation and the collection's tests on the patched template. The later runs used the package built as shipped and tested both prompt choices by hand.
++
++## Result
++
++| Arm | Rule the playbook wrote for `qubes.GpgImportKey` | Import from `personal` | Key in the vault afterwards | `work` verifies the signed file |
++|---|---|---|---|---|
++| 1, before | `allow target=vault-gpg-a` | rc 0, no prompt | present | `NO_PUBKEY`, rc 2, then `GOODSIG`, rc 0 |
++| 2, after | `ask target=vault-gpg-a` | rc 124, waited at the prompt until the timeout | absent, rc 2 | `NO_PUBKEY`, rc 2 |
++| 3, reverted | `allow target=vault-gpg-a` | rc 0, no prompt | present | not run |
++
++In arm 1, after the import, `work` also passed the key's ID to the vault with `--trusted-key`, the trust path of [qubes-issues#11398](https://github.com/QubesOS/qubes-issues/issues/11398). The same signature then verified as `TRUST_ULTIMATE`. In arm 2, `work` signed and verified a file with the vault's own key through `qubes.Gpg`, with rc 0, as the normal-use check.
++
++The decisive lines of the session log, [`logs/baremetal-session.log`](../../QubesOS__qubes-ansible__unique-mgmt-dispvm/logs/baremetal-session.log) in the qubes-ansible proof folder:
++
++```text
++=== GPG ARM 1 (stock allow): before -> silent import -> GOODSIG -> #11398 TRUST_ULTIMATE ===
++[GNUPG:] NO_PUBKEY D5CFFE6A6989CF45
++before_verify_rc=2
++gpg: key D5CFFE6A6989CF45: public key "Alice Example <alice@example.org>" imported
++arm1_import_rc=0
++Dec 14 14:36:00 dom0 qrexec-policy-daemon[242834]: qrexec: qubes.GpgImportKey+: personal -> @default: allowed to vault-gpg-a
++[GNUPG:] GOODSIG D5CFFE6A6989CF45 Alice Example <alice@example.org>
++[GNUPG:] TRUST_UNDEFINED 0 pgp
++after_import_verify_rc=0
++[GNUPG:] TRUST_ULTIMATE 0 pgp
++after_11398_verify_rc=0
++=== GPG ARM 2 (patched split-gpg.policy.j2: ask target=<vault>) + normal qubes.Gpg regression ===
++qubes.GpgImportKey * personal @default ask target=vault-gpg-a
++lint rc=0
++arm2_import_rc=124
++arm2_alice_present_rc=2
++arm2_verify_rc=2
++arm2_regression_sign_verify_rc=0
++=== GPG ARM 3 (reverted to stock allow) ===
++arm3_import_rc=0
++arm3_alice_present_rc=0
++```
++
++gpg printed its warning in arm 1 as it does for any key without a trust path: `WARNING: This key is not certified with a trusted signature!`. The `TRUST_ULTIMATE` line came only with `--trusted-key`.
++
++## The policy decision, in a second run
++
++A second run on another Qubes OS 4.3.2 system (in a KVM virtual machine, qrexec 4.3.15, split GPG 2.0.87) asked the qrexec policy parser what it decides for an import from `personal`, with three policy sets (`logs/policy-evaluation-second-run.log`):
++
++| Policy in dom0 | `qubes.GpgImportKey personal -> @default` |
++|---|---|
++| the installed defaults, no file from the playbook | `AccessDenied: no matching rule found` |
++| the playbook's template rendered for clients `work` and `personal` and vault `vault` | `AllowResolution target=vault`, no prompt |
++| the same file with `ask default_target=vault` | `AccessDenied: policy define 'ask' action ... but no target is available to choose from` |
++
++The third row is why the fix uses `ask target=<vault>` and not `default_target`: with `@default` as the target, the parser has no list of qubes to offer, so `ask` needs `target=`. The same run found no policy file for `qubes.GpgImportKey` under `/etc/qubes-rpc/policy/` on Qubes OS 4.3 (`qubes-gpg-split-dom0` 2.0.87 installs none), so without the playbook the import is denied, not asked about.
++
++## Setup of the bare-metal run
++
++- Qubes OS 4.3.2 on bare metal, Xen 4.19.6. KSM, which can change timing and memory measurements, was off, and this run makes none. The log header records the boot ID of dom0, `3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d`.
++- dom0: qubes-core-dom0 4.3.53, qubes-core-qrexec 4.3.15, qubes-gpg-split-dom0 2.0.87, qubes-ansible 1.4.3-1.fc41, ansible-core 2.16.14, and qubes-ansible-setup 0.2.0-1 built from the collection's `main` at `71aa2456`.
++- A throwaway template with qubes-gpg-split 2.0.87 and qubes-ansible-vm 1.4.3-1.fc44, the vault `vault-gpg-a`, and the clients `work` and `personal`. `personal` plays the compromised client, with the key "Alice Example" and a file signed with it. `work` holds a copy of the signed file and verifies it through the vault.
++- The playbook ran as `ansible-playbook qubesos.setup.split_gpg -e vault=vault-gpg-a -e clients=work,personal` (`logs/playbook-case1.log`). The file it wrote is `logs/30-split-gpg-vault-gpg-a.policy.generated`. In arm 2 the template file of the installed collection carried the one-line patch in `patch/`, and the playbook ran again (`logs/patched-render.log`).
++- The test qubes carried unique names on the shared host. In every published log they are replaced by role names: `vault-gpg-a`, `vault-gpg-b`, `work`, `personal`, `test-template`, `ci-work`, `ci-vault-gpg`. The host name is `baremetal-dom0`. Nothing else in the logs was changed.
++- The import in arm 2 ran without a display attached to the prompt, so nobody could answer it. The command timed out after the policy daemon asked (rc 124). 
++
++## Collection tests on the patched template
++
++On the same host, with the patched template installed, the collection's own `tests/verify-split-gpg.yml` and `tests/verify-bind-dirs.yml` passed after their deploy playbooks (`logs/collection-tests-*.log`, every assertion "All assertions passed", rc 0 for all four). The lint runs are [one level up](../README.md#ci-test-and-lint).
++
++Models used: finding and this run by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, the second run and its policy evaluation by Claude Opus 5.5, this page by Claude Fable 5.2.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-ansible__qubes-proxy-hardening/README.md b/proofs/QubesOS__qubes-ansible__qubes-proxy-hardening/README.md
+new file mode 100644
+index 000000000..84d137e47
+--- /dev/null
++++ b/proofs/QubesOS__qubes-ansible__qubes-proxy-hardening/README.md
+@@ -0,0 +1,91 @@
++# Hardening findings in the qubes-ansible proxy strategy
++
++None of the four proxy strategy findings is a security issue under the Qubes OS threat model: nothing from the management qube flows back into the variables in dom0, and the inputs involved come from the inventory of the administrator. The code is `main` at `81a852b5`, shipped as qubes-ansible 1.4.3. They are recorded here and not reported upstream, because no user has reported them and non-security findings of this audit stay in this tracker. The [audit notes](../../docs/audits/exp-u45-2026-12-14.md) give the verdicts.
++
++| Finding | Shown | Result |
++|---|---|---|
++| A variable marked `!unsafe` loses the mark on its way into the management qube and is evaluated there as a template | live, bare metal before and the virtual machine after | before: `EVAL=UNSAFE_EVALUATED_IN_DISPMGMT_UID=1000`; after: the template text printed as it is |
++| A `group_vars` file encrypted as a whole with `ansible-vault` reaches the management qube decrypted, without `qubes_proxy_pass_vault_secret` | live, bare metal | `FILE_VAULT=FILE_VAULT_SECRET_SHOULD_NOT_LEAK` printed inside the management qube |
++| The output filter in dom0 is quadratic in the size of the output, and it passes carriage return, backspace and bell through | timing on bare metal, and a live run | 500 KB of output: 8.2 s before, 0.04 s after; `\r`, `\b` and `\a` kept by the filter |
++| When `ansible-playbook` in dom0 is killed with SIGKILL, the temporary policy file keeps its allow rules | live, in the virtual machine | the seven rules for `disp-mgmt-ssh-work` still present after the kill; a graceful mid-play shutdown of the target removed them |
++
++## 1. `!unsafe` is lost
++
++The strategy writes the target's merged variables to `host_vars/<target>.yaml` with Ansible's YAML dumper and sends the file to the management qube. On ansible-core 2.16 the dumper writes an `AnsibleUnsafeText` value as a plain string, so the `!unsafe` tag is gone when the file is read again, and the management qube evaluates the value as a Jinja2 template. The value comes from dom0's own inventory or from a task that ran in dom0, so what evaluates is what the administrator wrote, inside the qube that already manages the target.
++
++Bare metal, qubes-ansible 1.4.3 (`logs/baremetal-stock-unsafe-and-file-vault.log`): a fact set in dom0 as `!unsafe "{{ lookup('pipe', ...) }}"` ran in the management qube:
++
++```text
++TASK [Show what disp-mgmt evaluates untrusted_fact to] *************************
++    "msg": "EVAL=UNSAFE_EVALUATED_IN_DISPMGMT_UID=1000 | FILE_VAULT=FILE_VAULT_SECRET_SHOULD_NOT_LEAK"
++```
++
++With the patch, in the virtual machine (`logs/lab-patched-unsafe.log`):
++
++```text
++TASK [Print untrusted_fact] ****************************************************
++    "msg": "EVAL={{ lookup('pipe', 'echo UNSAFE_EVALUATED') }}"
++```
++
++The first version of the patch failed on bare metal with `TypeError: value must be a string` from the C emitter of libyaml on Fedora 41 (`logs/baremetal-first-patch-failed.log`). The version in `patch/` passes the plain string to the emitter and ran in the virtual machine. On ansible-core 2.19 and later, Ansible's data tagging keeps a reloaded plain string untrusted, so the patch leaves the dumper alone there.
++
++## 2. A whole-file vault reaches the management qube decrypted
++
++`group_vars` files encrypted as a whole are decrypted by Ansible's loader before the strategy collects the variables, so the decrypted values go into `host_vars/<target>.yaml` for every target that the group covers, whether or not the play passes a vault secret to the management qube. Inline `!vault` values stay encrypted. The bare-metal run printed `FILE_VAULT=` inside the management qube of `clean-target` with `qubes_proxy_pass_vault_secret` unset. A user who keeps secrets for more than one qube in one such file should move them to per-host files or inline `!vault` values. The management qube of each target then sees only the values of that target.
++
++## 3. The output filter
++
++`filter_control_chars()` in dom0 walks the management qube's output one byte at a time, slicing the remaining bytes and appending to an immutable buffer, so its time grows with the square of the size. It keeps `\a`, `\b` and `\r`, which let the output rewrite lines on the administrator's terminal. Timing on the bare-metal system, where KSM was off, with the function called directly on buffers of the given sizes (session log, `PHASE_D (H2 & H3)`):
++
++| Size | 1.4.3 | with the patch |
++|---|---|---|
++| 50 KB | 0.0566 s | 0.0038 s |
++| 200 KB | 0.8773 s | 0.0155 s |
++| 500 KB | 8.2173 s | 0.0394 s |
++| 5 MB | not measured | 0.3980 s |
++
++The patch walks the bytes with an index and a `bytearray`, keeps the same escape sequences (SGR reset and the 16 foreground colours) and replaces `\a`, `\b` and `\r` with `_`. A live play whose target printed an escape sequence and a bell shows the output as the plugin passes it to the console in both arms (`logs/lab-control-characters.log`): the qube's text arrived with the escape bytes written out as `\u001b` by the module's JSON, which is not the filter's doing. A play that printed invalid UTF-8 failed on both arms with `Refusing to deserialize an invalid UTF`, the error of ansible-core 2.20 in the management qube, before the bytes reached dom0 (`logs/lab-finish.log`, section 5).
++
++## 4. SIGKILL leaves the temporary policy in place
++
++The strategy adds seven allow rules for the management qube to `/run/qubes/policy.d/30-qubes-ansible.policy` and removes them in a `finally` block. A SIGKILL of `ansible-playbook` skips the block. In the virtual machine (`logs/lab-finish.log`, section 5, and `logs/lab-sigkill.log`):
++
++```text
++--- policy active before SIGKILL ---
++qubes.Filecopy        * disp-mgmt-ssh-work ssh-work allow
++qubes.VMRootShell     * disp-mgmt-ssh-work ssh-work allow
++qubes.VMShell         * disp-mgmt-ssh-work ssh-work allow
++qubes.WaitForSession  * disp-mgmt-ssh-work ssh-work allow
++admin.vm.CurrentState * disp-mgmt-ssh-work ssh-work allow target=dom0
++admin.vm.List         * disp-mgmt-ssh-work ssh-work allow target=dom0
++admin.vm.List         * disp-mgmt-ssh-work dom0 allow
++--- policy leaked after SIGKILL ---
++qubes.Filecopy        * disp-mgmt-ssh-work ssh-work allow
++(the same seven lines)
++```
++
++The rules name the management qube, so they matter only together with the [name reuse](../QubesOS__qubes-ansible__unique-mgmt-dispvm/README.md): with a fixed name, a qube planted under it inherits the rules until the next reboot or the next run. A graceful case, the target running `poweroff -f` in the middle of a task, ran the `finally` block: the play failed with `vchan connection closed early` and the policy file was empty afterwards (`logs/lab-mid-play-poweroff.log`, and the `--- 30-qubes-ansible.policy after mid-play shutdown ---` block, which is empty). The bare-metal attempt of both cases failed before the play started, on a vault file left over from the previous test (`Attempting to decrypt but no vault secrets found` in the session log), and shows nothing.
++
++## Unit tests
++
++`tests/test_proxy_dumper_filter_units.py` checks the dumper and the filter. `tests/pytest-before-after-reverted.log` is the run on `main`, with the patch and with the patch reverted, together with the tests of the [name reuse fix](../QubesOS__qubes-ansible__unique-mgmt-dispvm/README.md). `black -l 80 --check` reported no change.
++
++## Also checked, and found as designed
++
++- The strategy guard: a play with `strategy: linear` and the connection `qubes` is refused in dom0 (`logs/strategy-guard/lab-short-connection-name.log`, rc 1), while the same play with the connection written as `qubesos.core.qubes` runs in dom0 (`logs/strategy-guard/lab-fqcn-connection.log`, rc 0). The collection's own test playbooks use that form. This confirms an earlier finding in the tracker.
++- A qube whose GUI agent is stopped is still managed: the play ran with rc 0 in the virtual machine (`logs/triage/lab-issue-11268.log`), because the strategy uses `qrexec-client-vm` and never waits for a window. This is the setup of [qubes-issues#11268](https://github.com/QubesOS/qubes-issues/issues/11268), whose reporter used another connection plugin. The bare-metal attempt failed on the leftover vault file and shows nothing (`logs/triage/baremetal-issue-11268.log`).
++- The two defects of [qubes-issues#10191](https://github.com/QubesOS/qubes-issues/issues/10191) (creation and label changes reported as unchanged) don't occur on 1.4.3, and a named disposable is created when `klass: DispVM` is passed, the case of [qubes-issues#10207](https://github.com/QubesOS/qubes-issues/issues/10207) (`logs/triage/lab-issues-10191-10207.log`). In that run, the diff of the label change also listed `netvm` going from `None` to `''` although the task asked for no network change, which suggests a small idempotency defect in how an empty `netvm` is compared. It was not tested on its own.
++
++## Setup
++
++The hosts, packages and name mapping are those of the [qubes-ansible proof](../QubesOS__qubes-ansible__unique-mgmt-dispvm/README.md#setup) (bare metal, boot ID `3b9fd373-...`) and of the [collection proof](../QubesOS__qubes-ansible-collections__policy-and-playbook-bugs/README.md#setup) (the virtual machine, boot ID `7d2bc330-...`). The only timing test measured the filter on bare metal with KSM off. In the virtual machine KSM was on in the KVM host, which matters for timing and memory only. The outputs captured as raw bytes in the control-character test are not included; the readout in `logs/lab-control-characters.log` quotes them.
++
++## Not tested
++
++- The patch on bare metal after its libyaml fix: the fixed version ran only in the virtual machine.
++- The 5 MB case on 1.4.3.
++- A hostile target that produces output while dom0 runs on ansible-core 2.19 or later.
++
++Models used: finding by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, verification by Claude Opus 5.5 (source and the finder's logs, not re-run), this page by Claude Fable 5.2.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-ansible__unique-mgmt-dispvm/README.md b/proofs/QubesOS__qubes-ansible__unique-mgmt-dispvm/README.md
+new file mode 100644
+index 000000000..75a33e5cf
+--- /dev/null
++++ b/proofs/QubesOS__qubes-ansible__unique-mgmt-dispvm/README.md
+@@ -0,0 +1,82 @@
++# qubes-ansible runs its play in any qube named like the management disposable
++
++qubes-ansible uses any existing `disp-mgmt-<target>` qube for the play. It creates a management disposable only if the name is free. The planted qube then receives the play and the qrexec rules that let it run commands as root in the target. On a bare-metal Qubes OS 4.3.2 system with the shipped qubes-ansible 1.4.3, a planted app qube wrote a file as root inside the target. With the tested patch, a fresh disposable with a random name ran the play, the planted qube stayed halted, and the policy helper refused it.
++
++This folder contains the logs, unit tests and tested patch. The advisory is [87-MEDIUM-OPTIN-qubes-ansible-restored-disp-mgmt-qube-gets-root](../../advisories/02-outside-threat-model-worth-fixing/87-MEDIUM-OPTIN-qubes-ansible-restored-disp-mgmt-qube-gets-root.md). The same flaw in the Salt stack is [qubes-issues#11412](https://github.com/QubesOS/qubes-issues/issues/11412), with its own [proof](../QubesOS__qubes-mgmt-salt__unique-disp-mgmt-qube/README.md).
++
++## Result
++
++| Arm | qubes-ansible in dom0 | Management qube that ran the play | File in the target | Policy helper, called for the planted qube |
++|---|---|---|---|---|
++| 1, before | 1.4.3 as shipped | the planted app qube `disp-mgmt-target` | written, `uid=0(root)` | not called |
++| 2, after | 1.4.3 with the patch | a new disposable `disp-mgmt-target-140acf41` | none, `NO_HIJACK_FILE` | refused, exit 1 |
++| 3, reverted | 1.4.3 as shipped again | the planted app qube again | written, `uid=0(root)` | not called |
++
++In arm 2, `clean-target` had no planted qube. The same play ran through `disp-mgmt-clean-target-82a886c9` with rc 0.
++
++The decisive lines of `logs/baremetal-session.log`:
++
++```text
++=== H1 ARM 1 (stock qubes-ansible 1.4.3) ===
++QUBESOS [disp-mgmt-target: PLAY Manage target qube] *******************
++HIJACK_HANDLER_EXECUTED dst=target tar=qubes-ansible-km1it4xq.tar
++--- target /tmp/hijack-proof.txt ---
++uid=0(root) gid=0(root) groups=0(root) context=unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023
++=== H1 ARM 2 (patched qubes_proxy.py + qubes-ansible-manage-policies) ===
++QUBESOS [disp-mgmt-target-140acf41: PLAY Manage target qube] *************
++NO_HIJACK_FILE
++--- planted AppVM remained Halted ---
++disp-mgmt-target|Halted
++Refusing policy change for non-internal or networked non-DispVM disp-mgmt-target
++rpc_reject_rc=1
++=== H1 ARM 3 (reverted to stock 1.4.3) ===
++uid=0(root) gid=0(root) groups=0(root) context=unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023
++```
++
++The run also tried to read four files that the planted qube was meant to collect (the play archive listing, the target's variables and the vault password file). All four were missing (`cat: /home/user/stolen/tar-list.txt: No such file or directory` and the three lines after it). The run showed root in the target but no evidence of secret or variable theft.
++
++## Setup
++
++- Qubes OS 4.3.2 on bare metal, Xen 4.19.6. KSM, which can change timing and memory measurements, was off, and this run makes none. The log header records the boot ID of dom0, `3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d`.
++- dom0: qubes-core-dom0 4.3.53, qubes-core-qrexec 4.3.15, qubes-ansible 1.4.3-1.fc41, ansible-core 2.16.14, installed from the signed Fedora 41 packages (`logs/dom0-install.log`). The dom0 packages were removed again at the end (`logs/dom0-remove.log`).
++- A throwaway template `test-template` with qubes-ansible-vm 1.4.3-1.fc44 and ansible-core 2.20.12 (`logs/template-install.log`), the management disposable template `mgmt-dvm`, the target `target`, and the second target `clean-target`.
++- The planted qube is an app qube named `disp-mgmt-target` with its own `qubes.AnsibleVM` service under `/rw/usrlocal/etc/qubes-rpc/`. It was created in dom0 with `qvm-create` for this run, so the attacker's step is stood in for. A real `qvm-backup-restore --paranoid-mode` of a backup that carries a qube with such a name is shown in the [Salt proof](../QubesOS__qubes-mgmt-salt__unique-disp-mgmt-qube/README.md), on a Qubes OS 4.3.2 system with the same qubes-core-admin-client 4.3.36.
++- The test qubes carried unique names on the shared host. In every published log they are replaced by role names: `target`, `clean-target`, `work`, `personal`, `vault-gpg-a`, `vault-gpg-b`, `test-template`, `mgmt-dvm`. The host name is `baremetal-dom0`. Nothing else in the logs was changed.
++
++## Where the behaviour comes from
++
++Source of qubes-ansible `main` at `81a852b5`, the same code as the shipped 1.4.3 (the file hash in dom0 before the patch, `a6bb867a...`, is the hash of the file at that commit):
++
++- `_start_mgmt_disp_vm()` in `ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py` calls `self.app.domains.get(self.dispvm_mgmt_name)` and creates a disposable only when that returns `None`. The name is `disp-mgmt-<target>`, cut to 31 characters. An existing qube is used whatever its class, template, network or tags.
++- `qubes-rpc/qubes-ansible-manage-policies` returns from `check_tag()` at once when the caller is dom0, then writes allow rules for `qubes.Filecopy`, `qubes.VMRootShell`, `qubes.VMShell` and `qubes.WaitForSession` from that qube into the target.
++- `run()` sends the play archive to that qube with `qubes.Filecopy` and starts `qubes.AnsibleVM` in it. The service that ran came from the planted qube's private volume.
++
++## The tested patch
++
++`patch/qubes-ansible-unique-mgmt-dispvm-tested.patch` is the change that ran in arm 2. It gives each run a new disposable named `disp-mgmt-` plus the first 12 characters of the target and 8 random hex digits, and never looks a qube up by name. It removes the disposable again when a setup step fails. The policy helper refuses any management qube that isn't an internal disposable without a network, for every caller.
++
++`tests/test_proxy_dispvm_units.py` holds four unit tests for these rules. `tests/pytest-before-after-reverted.log` has the runs. On `main`, 1 passed and 3 failed. With the patch, 30 passed, the 4 new tests and the 26 existing `dom0_update` tests. With the patch reverted, 1 passed and 3 failed again. `black -l 80 --check` reported no change.
++
++The upstream revision keeps the random name and cleanup order but drops the policy helper change. It awaits end-to-end testing and is not included here.
++
++## Logs
++
++| File | Content |
++|---|---|
++| `logs/baremetal-session.log` | the whole session on the bare-metal host: package install, the split GPG runs, the playbook runs, the run of this page, the hardening checks and the cleanup |
++| `logs/h1-arm1-stock.log`, `logs/h1-arm2-patched.log`, `logs/h1-arm2-regression.log`, `logs/h1-arm3-reverted.log` | the playbook output of each arm |
++| `logs/dom0-install.log`, `logs/template-install.log`, `logs/dom0-remove.log` | the packages installed and removed |
++| `tests/` | the unit tests and their runs before, with and after the patch |
++| `patch/` | the patch that ran in arm 2 |
++
++The unpublished driver contains the planting steps. The logs suffice to check the result.
++
++## Not tested
++
++- A planted qube that is already running when the play starts. The source keeps such a qube running after the play (`_dispvm_initially_running`). The run used a halted qube.
++- A management qube as the caller of the policy helper (the `created-by-<caller>` tag check). Only the source was checked, not the live or unit tests.
++- The hidden `internal` setting and other templates. The planted qube was a plain app qube from the test template.
++
++Models used: finding by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, verification of the finding by Claude Opus 5.5, this page by Claude Fable 5.2.
++
++Written with AI assistance.

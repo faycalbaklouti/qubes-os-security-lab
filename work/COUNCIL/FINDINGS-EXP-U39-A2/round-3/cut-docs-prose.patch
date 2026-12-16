@@ -1,0 +1,703 @@
+diff --git a/advisories/02-outside-threat-model-worth-fixing/87-LOW-xen-msi-enable-leaves-next-qube-without-msix.md b/advisories/02-outside-threat-model-worth-fixing/87-LOW-xen-msi-enable-leaves-next-qube-without-msix.md
+new file mode 100644
+index 000000000..5bf6cb35b
+--- /dev/null
++++ b/advisories/02-outside-threat-model-worth-fixing/87-LOW-xen-msi-enable-leaves-next-qube-without-msix.md
+@@ -0,0 +1,90 @@
++# Xen: a compromised qube can leave its PCI device without MSI-X for the next qube
++
++Security grounds: an attacker with root in an HVM qube that holds a PCI device with both MSI and MSI-X can break MSI-X for the next qube that gets the device. The kernel of the qube sets the MSI enable bit of its own device while an MSI-X vector is mapped, and the stock device model passes this on to Xen. After the qube shuts down, Xen refuses every MSI-X mapping for the device, so the next qube gets no interrupts from it. This happened on the shipped Qubes OS 4.3.2 hypervisor with the default `sys-usb` as the first owner.
++
++Qubes OS excludes denial of service from its threat model, so this gets no Qubes OS issue. Xen treats a guest that denies service to another domain as a security issue. Dom0 could still use the device. After dom0 handed it back to pciback, a qube got working MSI-X again.
++
++No Xen release has a fix. See the [one observed recovery](#workaround).
++
++| | |
++|---|---|
++| **Classification** | Folder `02`, LOW. Xen: `sec:low`, a guest denies service to the next owner of its device. Qubes OS: `bug:low`, a denial of service, which is below the QSB bar. |
++| **Affected version** | Qubes OS 4.3.2 with `xen-hypervisor-4.19.6-7.fc41`, tested. Upstream `staging` at `217b999d4264` (15 December 2026) and the branches `stable-4.19` to `stable-4.22` have the same logic, by source reading. |
++| **How it was proven** | Live on a Qubes OS 4.3.2 test system nested under KVM with emulated VT-d: attack runs on the shipped hypervisor, on a rebuild of the same source and on two test builds, and control runs on three of them. Bare metal wasn't tested. |
++| **Verified fix** | None released. In a test build, refusing MSI while MSI-X entries are mapped kept the next qube working. |
++| **Upstream** | Xen bug report written without a patch, not yet sent. |
++
++See the [proof][proof], the [earlier runs from a device model][wp] and the [audit notes][notes].
++
++## Impact
++
++Only the attacking qube's device is affected, and only if it supports both MSI and MSI-X.
++
++| Hypervisor | Control (no MSI enable) | Attack (MSI enable in the first qube) |
++|---|---|---|
++| Shipped `xen-hypervisor-4.19.6-7.fc41` | next qube works | next qube: `err: 61` for every vector, no interrupts, USB tablet not seen |
++| Test build with only the change below | next qube works | next qube works |
++| Test build with that change and six others | next qube works | next qube works |
++| Rebuild of the same source without changes | not run | next qube: no interrupts, USB tablet not seen |
++
++Error 61 is `ENODATA`. The outer host's emulated NEC xHCI has MSI and 16 MSI-X vectors.
++
++## Am I affected?
++
++In dom0:
++
++```sh
++rpm -q xen-hypervisor
++qvm-pci
++```
++
++On Qubes OS 4.3.2, `xen-hypervisor-4.19.6-7.fc41.x86_64` is affected. `qvm-pci` lists devices and the qubes that hold them. Use the address from that list. For example, `dom0:00_14.0` in the list is `00:14.0` here:
++
++```sh
++sudo lspci -vv -s 00:14.0 | grep -E 'MSI:|MSI-X:'
++```
++
++Look for both `MSI:` and `MSI-X:`. The tested qubes were HVM, like the default `sys-usb` and `sys-net`. Check yours with `qvm-prefs <qube> virt_mode`.
++
++## Workaround
++
++No workaround prevents the bug. In one recovery after an attack, dom0 took the device and handed it back to pciback. `sys-usb` then started with the device and got MSI-X interrupts ([`logs/recovery-through-pciback.log`][recovery]). A host reboot should also reset the device, since Xen keeps this state only in memory.
++
++## Verify the fix
++
++When a fixed Xen package is released, `rpm -q xen-hypervisor` in dom0 shows whether it is installed. The reproducer in the [proof folder][proof] breaks the device for its next owner, so run it only on a test system.
++
++## Fix state
++
++The single-change build made `__pci_enable_msi()` return `-EBUSY` while MSI-X entries were mapped.
++
++The [earlier runs][wp] showed a second effect of the same bug: Xen takes the MSI-X table page off its read-only list. With interrupt remapping on, MSIs from rewritten table entries still pass the source-ID check, so that effect gives no reach into other qubes.
++
++## Technical details
++
++| What happens | Code at `staging` `217b999d4264` |
++|---|---|
++| Xen counts the MSI-X users of a device: one reference that pciback takes when it binds the device, plus one per mapped MSI-X entry | `used_entries` in `xen/arch/x86/msi.c` |
++| The stock device model forwards the MSI enable of the guest as a request for MSI, without checking for active MSI-X | QEMU `xen_pt_msgctrl_reg_write()` |
++| `__pci_enable_msi()` turns MSI-X off for an entry that stays mapped, which drops the count once | `xen/arch/x86/msi.c`, lines 1014-1019 and 1082 |
++| The teardown of that entry drops the count again | `unmap_domain_pirq()`, `xen/arch/x86/irq.c` line 2456 |
++| At 0, the cleanup takes the table and PBA off the read-only list and forgets their addresses, while pciback still holds its reference | `xen/arch/x86/msi.c`, lines 1082-1105 |
++| From then on, MSI-X setup returns `-ENODATA` for every request that doesn't come from the hardware domain while it owns the device | `msix_capability_init()`, lines 800-803 and 853-857 |
++
++The `-ENODATA` return came with commit `beb54596cfda` (2020, first in 4.15). The cleanup is byte for byte the same on `staging` and on the stable branches from 4.19 to 4.22. None of the 80 Qubes OS patches of `xen-4.19.6-7` touches these two files.
++
++## What was not tested
++
++- Real hardware. The device was emulated, behind emulated VT-d.
++- A device with a reset method. The tested device has none. So right after an attack, `sys-usb` itself couldn't start with the device again, because the mask-all bit was still set and the assignment returned `-EBUSY`. By source reading, the `-ENODATA` effect on the next qube doesn't depend on the device.
++- A second MSI enable while the entry is still mapped. By source reading, it drops the count to 0 at once, and the recovery through pciback would then fail.
++- Any effect beyond the lost interrupts.
++
++[proof]: ../../proofs/xenproject__xen__msi-enable-breaks-msix-for-next-owner/README.md
++[wp]: ../../proofs/xenproject__xen__msi-enable-breaks-msix-for-next-owner/write-protection-runs/README.md
++[recovery]: ../../proofs/xenproject__xen__msi-enable-breaks-msix-for-next-owner/logs/recovery-through-pciback.log
++[notes]: ../../docs/audits/exp-u39-2026-12-14.md
++
++Models used: first found in an earlier audit (Gemini 4 Neon, Gemini 4 Carbon, Kimi K3.1, Claude Opus 5.5 and Claude Fable 5.2), verification of that finding by Claude Opus 5.5, Claude Fable 5.2 and GPT 6.3 Astra, the effect on the next qube, the runs on the shipped hypervisor and the reproducer by Claude Opus 5.5 and Claude Fable 5.2, text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/docs/audits/exp-u39-2026-12-14.md b/docs/audits/exp-u39-2026-12-14.md
+new file mode 100644
+index 000000000..1ade84021
+--- /dev/null
++++ b/docs/audits/exp-u39-2026-12-14.md
+@@ -0,0 +1,112 @@
++# Xen MSI, MSI-X and IOMMU teardown audit, 14 December 2026
++
++This audit found eleven bugs in how Xen sets up and tears down MSI, MSI-X and IOMMU state for passed-through PCI devices. The faulty code of all eleven is in the hypervisor of Qubes OS 4.3.2 and in upstream Xen. None is a QSB under the Qubes OS threat model: the worst effects are host crashes, and four of the bugs need a compromised stub domain. Three are security issues under Xen's own rules, because a plain HVM guest can trigger them:
++
++- an MSI-X descriptor race crashes the host ([advisory 85][a85]);
++- after a forced detach, the old guest keeps control of the MSI-X masks of the device ([advisory 86][a86]);
++- an MSI enable during MSI-X use leaves the next owner of the device without MSI-X ([advisory 87][a87]).
++
++The three Xen reports are drafted without patches and unsent. The other eight bugs stay in this tracker.
++
++## Results
++
++| # | Bug | Verdict | Kind | Where it went |
++|---|---|---|---|---|
++| 01 | On Intel VT-d, a two-vector MSI request overwrites the interrupt remapping entry of another device | confirmed on the shipped hypervisor and on source builds; needs a compromised stub domain; first labelled `sec:high` | Qubes OS `bug:low`; Xen: ordinary bug | [proof][p01] |
++| 02 | An MSI enable while MSI-X vectors are mapped corrupts the MSI-X count of the device in Xen | confirmed: on the shipped hypervisor, the next guest that gets the device has no MSI-X. The lost write protection of the table page, first labelled `sec:high`, reaches no other qube | Xen `sec:low`; Qubes OS `bug:low` | [advisory 87][a87], [proof][p02], [earlier runs][p02w] |
++| 03 | A multi-vector MSI request with an explicit pirq and zero vectors crashes the host | confirmed on the shipped hypervisor and on source builds; needs a compromised stub domain; first labelled `sec:mid` | Qubes OS `bug:low`; Xen: ordinary bug | [proof][p03] |
++| 04 | Binding a legacy (GSI) pirq as MSI crashes the host | crash on source builds only; the shipped hypervisor refused the bind with `-EBUSY` in three tries; first labelled `sec:mid` | Qubes OS `bug:low`; Xen: ordinary bug | [proof][p45] |
++| 05 | Registering an MSI-X table for a device without MSI-X crashes the host | confirmed on the shipped hypervisor and on source builds; needs a compromised stub domain; first labelled `sec:mid`. Its side issue, an unbalanced reference count, wasn't shown | Qubes OS `bug:low`; Xen: ordinary bug | [proof][p45] |
++| 06 | Basic IOMMU quarantine zeroes host page 0 on the second deassign of an RMRR device | confirmed on source builds with emulated VT-d; AMD has the same code, by source reading; no attacker | `bug:low` | [proof][p06] |
++| 07 | An early MSI-X setup error leaves the device masked until reboot | confirmed on source builds, with emulated VT-d and with AMD under emulation | `bug:low` | [proof][p07] |
++| 08 | MSI descriptors are freed while the MSI-X table handlers walk the list | first pass: no crash on stock source builds. Later: host crash on the shipped hypervisor from the default `sys-usb` and `sys-net` | Xen `sec:mid`; Qubes OS `bug:mid` | [advisory 85][a85], [first stress runs][p08f] |
++| 09 | Deassigning a device leaves the MSI-X table entry of the old owner | first pass: the live attempt never created the second guest. Later: reproduced after a forced detach | Xen `sec:low`; Qubes OS: not reachable with the Qubes OS tools | [advisory 86][a86] |
++| 10 | The dpci teardown can free state while its softirq is still queued | confirmed in source only | `bug:low` | [this page](#source-only-bugs) |
++| 11 | The read-only range for the MSI-X PBA can be one page short | confirmed in source only | `bug:low` | [this page](#source-only-bugs) |
++
++All eleven are on upstream `staging`. Verification checked them at `8deb1ca947a0` on 14 December 2026, and the follow-up checked 02, 08 and 09 again at `217b999d4264` on 15 December.
++
++## What was audited
++
++| Tree | Source |
++|---|---|
++| Qubes OS 4.3.2 hypervisor | `xen-hypervisor-4.19.6-7.fc41`: Xen `RELEASE-4.19.6` (`54ee7c511a`) with the 80 patches of `QubesOS/qubes-vmm-xen` `release4.3` at `9a0e6ec` |
++| Upstream Xen | `staging` at `fd1959f8f6f5` for the first pass, rechecked at `8deb1ca947a0` and `217b999d4264` |
++
++The first pass covered all 17,979 lines in 15 files. No Qubes OS patch touches them.
++
++| Area | Files |
++|---|---|
++| MSI and MSI-X | `xen/arch/x86/msi.c`, `xen/arch/x86/hvm/vmsi.c`, `xen/arch/x86/irq.c`, `xen/drivers/passthrough/msi.c` |
++| PCI passthrough | `pci.c`, `x86/hvm.c` and `x86/iommu.c` in `xen/drivers/passthrough/` |
++| Intel VT-d | `iommu.c`, `intremap.c`, `qinval.c` and `quirks.c` in `xen/drivers/passthrough/vtd/` |
++| AMD IOMMU | `iommu_intr.c`, `iommu_map.c`, `pci_amd_iommu.c` and `iommu_cmd.c` in `xen/drivers/passthrough/amd/` |
++
++## How
++
++| Method | Kind of evidence |
++|---|---|
++| Source reading of the 15 files on both trees | source |
++| First pass: Xen 4.19.6 with the Qubes OS patches, built from source as stock and prototype-fixed builds, in debug and release, nested under QEMU Q35 with KVM and emulated Intel VT-d. A Xen Test Framework PV domain with device-model rights over a test guest stood in for a compromised stub domain | live, on source builds, with the attacker position set up by the lab |
++| The same builds under QEMU with TCG, an emulated EPYC CPU and the emulated AMD IOMMU | live, on source builds and an emulated CPU |
++| Verification: rechecked `staging` and reviewed every line of the first pass logs without new runs | source and logs |
++| Follow-up: the shipped hypervisor in a Qubes OS 4.3.2 test system nested under KVM with emulated VT-d, with a test program in the stub domains of the default `sys-usb` and `sys-net`, guest-driven runs from those qubes, a rebuild of the same source and builds with test changes | live, on the shipped binary |
++
++KSM was on in all outer hosts, which can change timing. No run used bare metal.
++
++## Corrections to the first pass
++
++- The first pass labelled 01 and 02 `sec:high`, and 03, 04, 05 and 08 `sec:mid`. Verification found that 01 and 03 to 05 need a raw hypercall that the stock device model never makes. So the attacker is a compromised stub domain or dom0. The effects are a host crash, or for 01 an overwritten remapping entry that, by the VT-d rules, makes another device lose its interrupts. Under the Qubes OS threat model, both are a denial of service. For 02, the lost write protection of the MSI-X table gave no reach into other qubes, and 08 had no effect on the stock builds. Verification made all eleven `bug:low`.
++- The follow-up showed that a plain guest can trigger 02, 08 and 09 (advisories 85 to 87). It also found that 04 doesn't reproduce on the shipped hypervisor.
++- The first live attempt at 09 never created the second guest, and the MSI-X state was the same before and after the stale write. Its log heading "cross-domain MSI-X masking" names what the run tried, not what it showed. That log is part of the [MSI-X mask-all proof][p07], with a note.
++- Xen rejected the `iommu=` option in 06, so the runs used the build's default quarantine mode, also the shipped default.
++- The reference count side issue of 05, an unbind without a table address, showed the same state before and after on both builds, so it rests on source reading.
++
++## Source-only bugs
++
++- 10: During domain teardown, `pci_clean_dpci_irq()` clears the flags of a pirq before it returns `-ERESTART` for a softirq that is still queued. The function is in `xen/drivers/passthrough/x86/hvm.c`. The retry then skips that pirq, so the dpci structure of the domain can be freed while the softirq is still queued. `free_hvm_irq_dpci()` also leaks the list entries of legacy interrupt bindings. No run reproduced either.
++- 11: `msix_capability_init()` in `xen/arch/x86/msi.c` computes the last page of the PBA by adding a length in longs, not bytes. For a device whose PBA crosses a page boundary, the last PBA page stays writable for a domain with access to it. The PCI specification makes the PBA read-only for software, so the practical effect is small.
++
++## Xen's rules for the stub domain bugs
++
++Xen keeps its guidance for reports in `AGENTS.md` of `xen.git`. As of 15 December 2026, it calls a defect that needs "the privileges of a device-model or stub domain over its target domain" defence in depth, "worth doing, in public, as a bug". By that rule 01, 03, 04 and 05 are ordinary bugs. Two older advisories, XSA-238 and XSA-276, treated a stub domain that crashes the host as a security issue. For now, all four remain in this tracker with the other ordinary bugs.
++
++## Checked and found clean
++
++Only the first source review covered these checks.
++
++- Interrupt remapping on Intel VT-d, apart from 01: entry updates, freeing of entries and the source-ID verification for PCIe endpoints.
++- Interrupt remapping on AMD: the allocator returns an aligned free block, so multi-vector MSI can't overlap live entries.
++- The MSI-X table entries of a domain: they are added and removed with RCU and freed after a grace period, unlike the MSI descriptors of 08.
++- The other checks of `msix_capability_init()`: memory decoding, the number of entries, the refusal of domains other than the hardware domain while the table address is unknown, and the read-only list for the table.
++- The handling of dom0's writes to the MSI-X control register, which keeps the mask-all bit of Xen set while Xen holds it. This is also what makes 07 visible.
++- Pirq mapping: the permission checks of the caller and the range checks of the pirq.
++- The dpci softirq: it holds a reference to the domain while it is queued, and unbinding waits for it, apart from 10.
++- Device reassignment on Intel VT-d and AMD: the context and device table updates, the flushes before page tables are freed, and the rollback on failure.
++- The invalidation queues of both IOMMUs: ring indices and timeouts.
++- The vPCI MSI code, which unprivileged qubes can't reach because they have no vPCI.
++- Upstream fix `ea87662c` for the reference count of MSI-X table entries, which is already in 4.19.6.
++
++## Earlier work and duplicates
++
++[Advisory 45][a45] listed the race of 08 as item `0013` from source review on 5 December 2026. The [audit of 15 December][u55] re-ran 08 and 09 on the shipped hypervisor.
++
++Neither check found a published XSA: the 14 December search covered all eleven in our earlier XSA ledger, and the 15 December search covered 02, 08 and 09 through XSA-552. Verification found no earlier submission of ours for any of them.
++
++[a45]: ../../advisories/02-outside-threat-model-worth-fixing/45-MEDIUM-xen-r43-hvm-vioapic-mmio-straddle-crash-and-hypervisor-hardening.md
++[a85]: ../../advisories/02-outside-threat-model-worth-fixing/85-MEDIUM-xen-msix-descriptor-race-crashes-host.md
++[a86]: ../../advisories/02-outside-threat-model-worth-fixing/86-LOW-xen-msix-stale-entry-after-forced-pci-detach.md
++[a87]: ../../advisories/02-outside-threat-model-worth-fixing/87-LOW-xen-msi-enable-leaves-next-qube-without-msix.md
++[u55]: exp-u55-2026-12-15.md
++[p01]: ../../proofs/xenproject__xen__vtd-multi-msi-irte-overwrite/README.md
++[p02]: ../../proofs/xenproject__xen__msi-enable-breaks-msix-for-next-owner/README.md
++[p02w]: ../../proofs/xenproject__xen__msi-enable-breaks-msix-for-next-owner/write-protection-runs/README.md
++[p03]: ../../proofs/xenproject__xen__multi-msi-explicit-pirq-crash/README.md
++[p45]: ../../proofs/xenproject__xen__pt-irq-msi-type-checks/README.md
++[p06]: ../../proofs/xenproject__xen__quarantine-mfn0-wipe/README.md
++[p07]: ../../proofs/xenproject__xen__msix-host-maskall-leak/README.md
++[p08f]: ../../proofs/xenproject__xen__msix-desc-free-race/first-stress-runs/README.md
++
++Models used: finding, source reading, the runs on source builds and their test programs by Gemini 4 Neon, Gemini 4 Carbon, Kimi K3.1, Claude Opus 5.5 and Claude Fable 5.2, verification by Claude Opus 5.5, Claude Fable 5.2 and GPT 6.3 Astra, the runs on the shipped hypervisor, the stub domain test program and the classification under Xen's rules by Claude Opus 5.5 and Claude Fable 5.2, text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/xenproject__xen__msi-enable-breaks-msix-for-next-owner/write-protection-runs/README.md b/proofs/xenproject__xen__msi-enable-breaks-msix-for-next-owner/write-protection-runs/README.md
+new file mode 100644
+index 000000000..1d2ab57d3
+--- /dev/null
++++ b/proofs/xenproject__xen__msi-enable-breaks-msix-for-next-owner/write-protection-runs/README.md
+@@ -0,0 +1,50 @@
++# Earlier runs: the same bug drops the write protection of the MSI-X table
++
++The 14 December 2026 runs show the [same bug](../README.md) from a device model. When a device model asks for MSI while MSI-X vectors of the device are still mapped, Xen drops the MSI-X table and PBA of the device from its read-only list. A domain with I/O memory access to the table page can then write to it. A prototype change made Xen refuse the request with `-EBUSY`, and the page stayed read-only.
++
++This effect gives no reach into other qubes. With interrupt remapping on, MSIs from rewritten table entries still pass the source-ID check of the IOMMU. Without remapping, the assigned device can already send any MSI by DMA. The main proof shows that the next guest loses MSI-X. See [advisory 87](../../../advisories/02-outside-threat-model-worth-fixing/87-LOW-xen-msi-enable-leaves-next-qube-without-msix.md).
++
++## Results
++
++The emulated e1000e has its MSI-X table at MFN `0xfebd0`. The test domain requests MSI twice while MSI-X vectors are mapped, then tries to write to the table page.
++
++| Build | MSI requests | Write test before | Write test after | Log |
++|---|---|---|---|---|
++| Stock debug | `rc=0` | fault (`rw=0`) | write works (`rw=1`) | `traces/01-before-stock-debug.log` |
++| Prototype debug | `rc=-16` | fault (`rw=0`) | fault (`rw=0`) | `traces/02-after-patched-debug.log` |
++| Stock release | `rc=0` | fault (`rw=0`) | write works (`rw=1`) | `traces/03-before-stock-release.log` |
++| Prototype release | `rc=-16` | fault (`rw=0`) | fault (`rw=0`) | `traces/04-after-patched-release.log` |
++
++## Setup
++
++- Xen 4.19.6 with the 80 Qubes OS patches, built from source in debug and release, stock and with prototype changes for all eleven bugs of this audit.
++- Nested under QEMU Q35 with KVM and emulated Intel VT-d. KSM was on in the outer host, which can change timing but not these results.
++- A small dom0 with the `xl` toolstack and an HVM test guest that holds the e1000e. A Xen Test Framework PV domain played the device model. The lab gave it device-model rights over the test guest with `xc_domain_set_target`. It also gave it I/O memory access to the table page, as `iomem_permission(d2, 0xfebd0, 4) rc=0` in each log shows.
++
++| Source build | Start of the `xen.gz` sha256 |
++|---|---|
++| Stock debug | `6bc2bba551efb759` |
++| Stock release | `bb132c07281e3084` |
++| Prototype debug | `363ab09110edc3ad` |
++| Prototype release | `9a193be6fd3c96b9` |
++
++## Reproduce
++
++`poc/dmprobe-main.c` is the Xen Test Framework domain.
++
++## Must keep working
++
++Linux in an HVM test guest still gets 3 MSI-X vectors on its passed-through e1000e and answers 3 of 3 pings on the prototype release build (`traces/05-regression-patched-release.log`).
++
++## Not tested
++
++- This write-protection effect on the shipped hypervisor. The main proof ran there.
++- Real hardware. These runs used emulated VT-d.
++
++## Notes on the logs
++
++Only internal names changed. Lab paths became `lab`, and the identifiers and keys of the test program use `probe`.
++
++Models used: finding, these runs and their test domain by Gemini 4 Neon, Gemini 4 Carbon, Kimi K3.1, Claude Opus 5.5 and Claude Fable 5.2, review of these logs by Claude Opus 5.5 and Claude Fable 5.2, text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/xenproject__xen__msix-desc-free-race/first-stress-runs/README.md b/proofs/xenproject__xen__msix-desc-free-race/first-stress-runs/README.md
+new file mode 100644
+index 000000000..24e06d29c
+--- /dev/null
++++ b/proofs/xenproject__xen__msix-desc-free-race/first-stress-runs/README.md
+@@ -0,0 +1,40 @@
++# First stress runs of the MSI-X descriptor race: no crash on source builds
++
++On 14 December 2026, stock source builds of Xen 4.19.6 with the Qubes OS patches survived 15,000 map and unmap cycles from a test device model. Three vCPUs of the guest read the MSI-X table during those cycles. The builds also survived 2,500 plus 400 guest-driven teardown cycles. The prototype builds defer freeing MSI descriptors until after an RCU grace period. They passed the same runs and a network regression check.
++
++Later runs in the [main proof](../README.md) crashed the shipped hypervisor from the default `sys-usb` and `sys-net`, with the stock device model. See [advisory 85](../../../advisories/02-outside-threat-model-worth-fixing/85-MEDIUM-xen-msix-descriptor-race-crashes-host.md).
++
++## Results
++
++| Run | Stock debug | Stock release | Prototype debug | Prototype release |
++|---|---|---|---|---|
++| Test device model maps and unmaps a vector while 3 vCPUs read the table | 15,000 of 15,000 cycles, no crash (`traces/01`) | not run | 15,000 of 15,000 cycles (`traces/02`) | not run |
++| Guest turns MSI-X off and on while 3 vCPUs read the table | 2,500 plus 400 cycles, no crash (`traces/05`) | 2,500 plus 400 cycles, 240,057 reads, no crash (`traces/03`) | 2,500 plus 400 cycles (`traces/06`) | 2,500 plus 400 cycles, 240,886 reads (`traces/04`) |
++| Linux guest with 3 MSI-X vectors on a passed-through e1000e | not run | not run | 3 of 3 pings (`traces/07`) | 3 of 3 pings (`traces/08`) |
++
++The guest-driven test starts in `traces/01` but prints no result, so the stock debug figures come from `traces/05`. The crash marker sections at the end of the stock logs are empty.
++
++## Setup
++
++- Xen 4.19.6 with the 80 Qubes OS patches, built from source in debug and release, stock and with prototype changes for all eleven bugs of this audit.
++- Nested under QEMU Q35 with KVM and emulated Intel VT-d. KSM was on in the outer host, which changes timing.
++- A small dom0 with the `xl` toolstack. The guests are Xen Test Framework HVM tests with 4 vCPUs and an emulated e1000e with 5 MSI-X vectors. A Xen Test Framework PV domain played the device model. The lab gave it device-model rights over the guest with `xc_domain_set_target`.
++
++| Source build | Start of the `xen.gz` sha256 |
++|---|---|
++| Stock debug | `6bc2bba551efb759` |
++| Stock release | `bb132c07281e3084` |
++| Prototype debug | `363ab09110edc3ad` |
++| Prototype release | `9a193be6fd3c96b9` |
++
++## Reproduce
++
++`poc/msix-race-main.c` is the guest that turns MSI-X off and on while its other vCPUs read the table. `poc/h3-hammer-main.c` is the guest that only reads the table during the map and unmap cycles of the test device model.
++
++## Notes on the logs
++
++Only lab paths changed, to `/root/lab/`.
++
++Models used: finding, these runs and the test guests by Gemini 4 Neon, Gemini 4 Carbon, Kimi K3.1, Claude Opus 5.5 and Claude Fable 5.2, review of these logs by Claude Opus 5.5 and Claude Fable 5.2, text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/xenproject__xen__msix-host-maskall-leak/README.md b/proofs/xenproject__xen__msix-host-maskall-leak/README.md
+new file mode 100644
+index 000000000..209ef19d8
+--- /dev/null
++++ b/proofs/xenproject__xen__msix-host-maskall-leak/README.md
+@@ -0,0 +1,59 @@
++# Xen: an early MSI-X setup error leaves the device masked until reboot
++
++When MSI-X setup fails early, here because memory decoding of the device was off, Xen leaves its own mask-all flag for the device set. From then on Xen forces MASKALL into every MSI-X control write of the device, and assigning the device to a new guest fails with `-EBUSY` until the host reboots. Stock source builds showed this on emulated Intel VT-d and on AMD under QEMU emulation (TCG). A prototype change that clears the flag on those error paths kept the device clean.
++
++An MSI-X map request from dom0 triggered the error. This is a reliability bug (`bug:low`). See the [audit notes](../../docs/audits/exp-u39-2026-12-14.md).
++
++## Results
++
++| Run | Control write `0x0004` after the error reads back | New assignment of the device | Log |
++|---|---|---|---|
++| VT-d, stock debug | `0x4004`, MASKALL forced | fails, `assign (0000:00:04.0) failed (-16)` | `traces/01-vtd-before-stock-debug.log` |
++| VT-d, debug with only this change | `0x0004` | works (`create_rc=0`) | `traces/02-vtd-after-patched-debug.log` |
++| VT-d, stock release | `0x4004`, MASKALL forced | not tried | `traces/03-vtd-before-stock-release.log`, part 3 |
++| VT-d, prototype release | `0x0004` | not tried | `traces/04-vtd-after-patched-release.log`, part 3 |
++| AMD under TCG, stock debug | `0x4004`, MASKALL forced | not tried | `traces/05-amd-tcg-before-stock-debug.log` |
++| AMD under TCG, prototype debug | `0x0004` | not tried | `traces/06-amd-tcg-after-patched-debug.log` |
++
++## Why it happens
++
++`msix_capability_init()` sets the mask-all flag before it checks memory decoding and the table address. Its early error returns restore the control register of the device but not the flag. Xen then keeps forcing MASKALL on later control writes, and the MSI-X state reset at assignment refuses the device while the flag is set.
++
++## Setup
++
++- Xen 4.19.6 with the 80 Qubes OS patches, built from source. The prototype builds have the changes for all eleven bugs of this audit.
++- VT-d runs: nested under QEMU Q35 with KVM and emulated Intel VT-d. AMD runs: QEMU with TCG, an emulated EPYC CPU and the emulated AMD IOMMU, not hardware. KSM was on in the outer host, which can change timing but not these results.
++- A small dom0 with the `xl` toolstack. The device is an emulated e1000e at `00:04.0`.
++
++| Source build | Start of the `xen.gz` sha256 |
++|---|---|
++| Stock debug | `6bc2bba551efb759` |
++| Stock release | `bb132c07281e3084` |
++| Debug with only this change | `01826132687d9ba7` |
++| Prototype debug | `363ab09110edc3ad` |
++| Prototype release | `9a193be6fd3c96b9` |
++
++## Reproduce
++
++`poc/maskall_leak.py` runs the check in dom0. Run it only on a test system, because the device stays masked until reboot.
++
++## Must keep working
++
++Linux in an HVM test guest still gets 3 MSI-X vectors on its passed-through e1000e and answers 3 of 3 pings on the prototype release build (`traces/07-regression-patched-release.log`).
++
++## Not tested
++
++- The shipped hypervisor and real hardware.
++- Whether a device model can reach the error path. 
++
++## Notes on the logs
++
++Only part 3 of traces `03` and `04` concerns this bug. Part 1 checked a reference count issue of the [passthrough MSI bind proof](../xenproject__xen__pt-irq-msi-type-checks/README.md) and shows the same state before and after on both builds. Part 2 tried the stale MSI-X table entry that [advisory 86](../../advisories/02-outside-threat-model-worth-fixing/86-LOW-xen-msix-stale-entry-after-forced-pci-detach.md) later showed. Its heading says "cross-domain MSI-X masking", but the second guest was never created (`test-c10b is an invalid domain identifier`) and the MSI-X state didn't change, so that part shows nothing about that bug.
++
++The AMD logs also cover the [page 0 quarantine bug](../xenproject__xen__quarantine-mfn0-wipe/README.md), but Xen rejected the IVMD before the test could run.
++
++Only the check script's name changed, to `maskall_leak.py`.
++
++Models used: finding, these runs and the script by Gemini 4 Neon, Gemini 4 Carbon, Kimi K3.1, Claude Opus 5.5 and Claude Fable 5.2, review of these logs by Claude Opus 5.5 and Claude Fable 5.2, text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/xenproject__xen__multi-msi-explicit-pirq-crash/README.md b/proofs/xenproject__xen__multi-msi-explicit-pirq-crash/README.md
+new file mode 100644
+index 000000000..cc221791b
+--- /dev/null
++++ b/proofs/xenproject__xen__multi-msi-explicit-pirq-crash/README.md
+@@ -0,0 +1,77 @@
++# Xen: a multi-vector MSI request with an explicit pirq and zero vectors crashes the host
++
++A device model that asks for a multi-vector MSI with an explicit pirq number skips the vector count check of Xen. With a count of 0, Xen takes a general protection fault and the whole host goes down. This happened on the shipped Qubes OS 4.3.2 hypervisor, from a test program in the stub domain of the default `sys-net`, and on source builds. Builds with a count check refused the request with `-EDOM` (`rc=-33`) and stayed up.
++
++Only a device model can ask for a multi-vector MSI, and the stock device model never does: neither QEMU nor libxc uses that request type. So the requester is a compromised stub domain or dom0. Under the Qubes OS threat model a host crash is a denial of service (`bug:low`). See the [audit notes](../../docs/audits/exp-u39-2026-12-14.md) for the classification under Xen's rules.
++
++## Results
++
++| Hypervisor | Result | Log |
++|---|---|---|
++| Shipped `xen-hypervisor-4.19.6-7.fc41` | host crash, `GENERAL PROTECTION FAULT` in `pci_enable_msi` | `shipped-hypervisor/logs/shipped-build.log` |
++| Rebuild with seven test changes | `rc=-33`, host up | `shipped-hypervisor/logs/test-build-all-seven.log` |
++| The same rebuild without changes | host crash, `GENERAL PROTECTION FAULT` in `pci_enable_msi` | `shipped-hypervisor/logs/reverted-build.log` |
++| Source build, stock debug | host crash, `GENERAL PROTECTION FAULT` | `source-builds/traces/01-before-stock-debug.log` |
++| Source build, prototype debug | host up | `source-builds/traces/02-after-patched-debug.log` |
++| Source build, stock release | host crash, `GENERAL PROTECTION FAULT` | `source-builds/traces/03-before-stock-release.log` |
++| Source build, prototype release | `rc=-33`, host up | `source-builds/traces/04-after-patched-release.log` |
++
++The prototype debug log gives no test domain return code.
++
++## Setup
++
++Runs on the shipped hypervisor, 15 December 2026:
++
++- Qubes OS 4.3.2 nested under KVM with emulated Intel VT-d and interrupt remapping. KSM was on in the outer host (`ksm_run=1` in each log), which can change timing but not these results.
++- Xen options: the Qubes OS defaults plus `console=vga,com1 com1=115200,8n1 noreboot`.
++- The requester is a test program in the stub domain of `sys-net`, standing in for a compromised device model.
++- The device is an emulated MSI-only AHCI controller assigned to `sys-net`, at `00:12.0` in dom0.
++
++| Hypervisor | sha256 of `/boot/xen-4.19.6.gz`, as each log prints it |
++|---|---|
++| Shipped `xen-hypervisor-4.19.6-7.fc41`, a release build | `03dbf51f24df...` |
++| Release rebuild of the same source with seven test changes, one each for bugs 01 to 05, 08 and 09 of this audit | `5cc46915c939...` |
++| The same rebuild without changes | `b026ff7dab26...` |
++
++Runs on source builds, 14 December 2026:
++
++- Xen 4.19.6 with the 80 Qubes OS patches, built from source in debug and release, stock and with prototype changes for all eleven bugs of this audit.
++- Nested under QEMU Q35 with KVM and emulated Intel VT-d. KSM was on in the outer host, which can change timing but not these results.
++- A small dom0 with the `xl` toolstack and an HVM test guest. A Xen Test Framework PV domain played the device model. The lab gave it device-model rights over the test guest with `xc_domain_set_target`, as `set_target(d2 -> d1) rc=0` in each log shows.
++
++| Source build | Start of the `xen.gz` sha256 |
++|---|---|
++| Stock debug | `6bc2bba551efb759` |
++| Stock release | `bb132c07281e3084` |
++| Prototype debug | `363ab09110edc3ad` |
++| Prototype release | `9a193be6fd3c96b9` |
++
++## Reproduce
++
++The request crashes an affected host, so run it only on a test system.
++
++| File | What it does |
++|---|---|
++| `shipped-hypervisor/scripts/dm-install.sh` | adds the test program and a command loop to the Qubes stub domain images, keeps backups, attaches the AHCI controller to `sys-net` and restarts `sys-net` and `sys-usb` |
++| `shipped-hypervisor/scripts/restore-stubdom.sh` | puts the original stub domain images back |
++| `shipped-hypervisor/poc/dmprobe.c` | the test program that runs in the stub domain |
++| `shipped-hypervisor/scripts/dm-run.sh <tag> 03` | issues the request from the stub domain of `sys-net` |
++| `shipped-hypervisor/scripts/dmcmd.sh` | runs one command of the test program in a stub domain, from dom0 |
++| `source-builds/poc/dmprobe-main.c` | the Xen Test Framework domain of the source-build runs |
++
++## Must keep working
++
++Linux in an HVM test guest still gets 3 MSI-X vectors on its passed-through e1000e and answers 3 of 3 pings on the prototype release build (`source-builds/traces/05-regression-patched-release.log`).
++
++## Not tested
++
++- Real hardware. All runs used emulated VT-d.
++- A multi-vector MSI request with an explicit pirq and a count above 0.
++
++## Notes on the logs
++
++Only internal names changed. Lab paths and names became `<lab>` and `lab`. The identifiers and keys of the test program use `probe`.
++
++Models used: finding, the runs on source builds and their test domain by Gemini 4 Neon, Gemini 4 Carbon, Kimi K3.1, Claude Opus 5.5 and Claude Fable 5.2, review of those logs by Claude Opus 5.5 and Claude Fable 5.2, runs on the shipped hypervisor, the stub domain test program and its scripts by Claude Opus 5.5, text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/xenproject__xen__pt-irq-msi-type-checks/README.md b/proofs/xenproject__xen__pt-irq-msi-type-checks/README.md
+new file mode 100644
+index 000000000..2f1f68e10
+--- /dev/null
++++ b/proofs/xenproject__xen__pt-irq-msi-type-checks/README.md
+@@ -0,0 +1,86 @@
++# Xen: two missing checks in the passthrough MSI bind can crash the host
++
++When a device model binds a guest's passed-through interrupt as MSI:
++
++- 04: Xen doesn't check that the pirq is an MSI interrupt. Binding a legacy (GSI) pirq as MSI crashed the source builds. On the shipped Qubes OS 4.3.2 hypervisor, Xen refused all three binds with `-EBUSY` instead of crashing.
++- 05: Xen doesn't check that the device has MSI-X before it registers an MSI-X table. A plain MSI bind with a table address on a device without MSI-X crashed the shipped hypervisor, from a test program in the stub domain of the default `sys-net`, and the source builds.
++
++The stock device model makes neither call: QEMU binds the legacy interrupt of a device first, and it passes a table address only for MSI-X. So the caller is a compromised stub domain or dom0. Under the Qubes OS threat model a host crash is a denial of service (`bug:low` for both). See the [audit notes](../../docs/audits/exp-u39-2026-12-14.md) for the classification under Xen's rules.
++
++## Results
++
++| Bug | Hypervisor | Result | Log |
++|---|---|---|---|
++| 04 | Shipped, from `sys-net` | `rc=-16`, host up | `shipped-hypervisor/logs/04-shipped-build-sys-net.log` |
++| 04 | Shipped, from `sys-usb`, two tries | `rc=-16`, host up | `shipped-hypervisor/logs/04-shipped-build-sys-usb.log` |
++| 04 | Rebuild with seven test changes | `rc=-22`, host up | `shipped-hypervisor/logs/04-test-build-all-seven.log` |
++| 04 | The same rebuild without changes | `rc=-16`, host up | `shipped-hypervisor/logs/04-reverted-build.log` |
++| 04 | Source build, stock debug | host crash, assertion `MSI_IRQ(desc - irq_desc)` failed | `source-builds/traces/01-c5-before-stock-debug.log` |
++| 04 | Source build, stock release | host crash, `FATAL PAGE FAULT` | `source-builds/traces/03-c5-before-stock-release.log` |
++| 04 | Source builds, prototype debug and release | `pt_irq_create_bind failed (-22)`, host up | `source-builds/traces/02-c5-after-patched-debug.log`, `04-c5-after-patched-release.log` |
++| 05 | Shipped `xen-hypervisor-4.19.6-7.fc41` | host crash, `FATAL PAGE FAULT` in `msixtbl_pt_register`, address 0 | `shipped-hypervisor/logs/05-shipped-build.log` |
++| 05 | Rebuild with seven test changes | `rc=-22`, host up | `shipped-hypervisor/logs/05-test-build-all-seven.log` |
++| 05 | The same rebuild without changes | host crash, `FATAL PAGE FAULT` in `msixtbl_pt_register` | `shipped-hypervisor/logs/05-reverted-build.log` |
++| 05 | Source builds, stock debug and release | host crash, `FATAL PAGE FAULT` | `source-builds/traces/05-c6a-before-stock-debug.log`, `07-c6a-before-stock-release.log` |
++| 05 | Source builds, prototype debug and release | `pt_irq_create_bind failed (-22)`, host up | `source-builds/traces/06-c6a-after-patched-debug.log`, `08-c6a-after-patched-release.log` |
++
++In two of the three shipped tries of 04, the test program first unbound the legacy interrupt from the guest (`unbindpci ... rc=0`), and the MSI bind still returned `-EBUSY`. The logs don't show why. Dom0 may still hold the device's legacy interrupt, but that wasn't checked.
++
++## Setup
++
++Runs on the shipped hypervisor, 15 December 2026:
++
++- Qubes OS 4.3.2 nested under KVM with emulated Intel VT-d and interrupt remapping. KSM was on in the outer host (`ksm_run=1` in each log), which can change timing but not these results.
++- Xen options: the Qubes OS defaults plus `console=vga,com1 com1=115200,8n1 noreboot`.
++- The caller is a test program in the stub domain of `sys-net` or `sys-usb`, standing in for a compromised device model.
++- One device is an emulated MSI-only AHCI controller assigned to `sys-net`, at `00:12.0` in dom0. The other is the emulated xHCI of `sys-usb`, at `00:11.0`.
++
++| Hypervisor | sha256 of `/boot/xen-4.19.6.gz`, as each log prints it |
++|---|---|
++| Shipped `xen-hypervisor-4.19.6-7.fc41`, a release build | `03dbf51f24df...` |
++| Release rebuild of the same source with seven test changes, one each for bugs 01 to 05, 08 and 09 of this audit | `5cc46915c939...` |
++| The same rebuild without changes | `b026ff7dab26...` |
++
++Runs on source builds, 14 December 2026:
++
++- Xen 4.19.6 with the 80 Qubes OS patches, built from source in debug and release, stock and with prototype changes for all eleven bugs of this audit.
++- Nested under QEMU Q35 with KVM and emulated Intel VT-d. KSM was on in the outer host, which can change timing but not these results.
++- A small dom0 with the `xl` toolstack and an HVM test guest. A Xen Test Framework PV domain played the device model. The lab gave it device-model rights over the test guest with `xc_domain_set_target`. It also gave it the right to the legacy interrupt of the device, as `irq_permission(d2, gsi 20) rc=0` in each log shows.
++
++| Source build | Start of the `xen.gz` sha256 |
++|---|---|
++| Stock debug | `6bc2bba551efb759` |
++| Stock release | `bb132c07281e3084` |
++| Prototype debug | `dc4311b87880fd2a` and `363ab09110edc3ad` |
++| Prototype release | `fd92b84c80a70322` and `9a193be6fd3c96b9` |
++
++## Reproduce
++
++The 05 bind crashes an affected host, so run it only on a test system.
++
++| File | What it does |
++|---|---|
++| `shipped-hypervisor/scripts/dm-install.sh` | adds the test program and a command loop to the Qubes stub domain images, keeps backups, attaches the AHCI controller to `sys-net` and restarts `sys-net` and `sys-usb` |
++| `shipped-hypervisor/scripts/restore-stubdom.sh` | puts the original stub domain images back |
++| `shipped-hypervisor/poc/dmprobe.c` | the test program that runs in the stub domain |
++| `shipped-hypervisor/scripts/dm-run.sh <tag> 04` or `05` | issues one bind from the stub domain of `sys-net` |
++| `shipped-hypervisor/scripts/dmcmd.sh` | runs one command of the test program in a stub domain, from dom0 |
++| `source-builds/poc/dmprobe-main.c` | the Xen Test Framework domain of the source-build runs |
++
++## Must keep working
++
++Linux in an HVM test guest still gets 3 MSI-X vectors on its passed-through e1000e and answers 3 of 3 pings on the prototype release build (`source-builds/traces/09-regression-patched-release.log`).
++
++## Not tested
++
++- Real hardware. All runs used emulated VT-d.
++- 04 on the shipped hypervisor with a device whose legacy interrupt dom0 doesn't hold.
++- A side issue in the same code: an unbind of a pirq that was bound without a table address still drops the reference count of the table entry, by source reading. The first pass checked it in a combined run, part 1 of traces `03` and `04` in the [MSI-X mask-all proof](../xenproject__xen__msix-host-maskall-leak/README.md). The mask state didn't change on either build, so the check was inconclusive.
++
++## Notes on the logs
++
++Only internal names changed. Lab paths and names became `<lab>` and `lab`. The build path in the assertion line became `...lab/src/`. The identifiers and keys of the test program use `probe`.
++
++Models used: finding, the runs on source builds and their test domain by Gemini 4 Neon, Gemini 4 Carbon, Kimi K3.1, Claude Opus 5.5 and Claude Fable 5.2, review of those logs by Claude Opus 5.5 and Claude Fable 5.2, runs on the shipped hypervisor, the stub domain test program and its scripts by Claude Opus 5.5, text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/xenproject__xen__quarantine-mfn0-wipe/README.md b/proofs/xenproject__xen__quarantine-mfn0-wipe/README.md
+new file mode 100644
+index 000000000..62a0d94e2
+--- /dev/null
++++ b/proofs/xenproject__xen__quarantine-mfn0-wipe/README.md
+@@ -0,0 +1,52 @@
++# Xen: basic IOMMU quarantine zeroes host page 0 on the second deassign of an RMRR device
++
++Basic IOMMU quarantine is the default. On stock debug and release source builds, the start of page 0 (the BIOS interrupt vector table) was intact after the first deassign and all zeros after the second. Prototype builds kept it intact through three deassigns.
++
++No attacker is involved. Stopping a qube with an RMRR USB controller twice can trigger this in normal use. Xen keeps page 0 out of its heap allocator, so the page never belongs to a qube and no qube memory changes. Firmware that later reads page 0, such as legacy BIOS resume, wasn't tested. This is a reliability bug (`bug:low`). See the [audit notes](../../docs/audits/exp-u39-2026-12-14.md).
++
++## Results
++
++| Build | Page 0 at boot | After the first deassign | After the second | After the third | Log |
++|---|---|---|---|---|---|
++| Stock debug | `0xf000ff53f000ff53 ...` | unchanged | all zeros | not read | `traces/01-before-stock-debug.log` |
++| Prototype debug | `0xf000ff53f000ff53 ...` | unchanged | unchanged | unchanged | `traces/02-after-patched-debug.log` |
++| Stock release | `0xf000ff53f000ff53 ...` | unchanged | all zeros | all zeros | `traces/03-before-stock-release.log` |
++| Prototype release | `0xf000ff53f000ff53 ...` | unchanged | unchanged | unchanged | `traces/04-after-patched-release.log` |
++
++The first deassign is `xl pci-assignable-add`, which hands the device to the quarantine. The second and third come from destroying a test guest that held the device.
++
++## Why it happens
++
++On the first deassign of an RMRR device, Xen builds a quarantine page table for the device and keeps it. Basic quarantine allocates no scratch page, so the field for the scratch page stays 0. On the second deassign, Xen sees the existing page table and clears the scratch page without checking that it ever allocated one, which is page 0. Intel VT-d and AMD have the same code, in `intel_iommu_quarantine_init()` and `amd_iommu_quarantine_init()`.
++
++## Setup
++
++- Xen 4.19.6 with the 80 Qubes OS patches, built from source in debug and release, stock and with prototype changes for all eleven bugs of this audit. The prototype change for this bug skips the clear when no scratch page was allocated.
++- Nested under QEMU Q35 with KVM and emulated Intel VT-d. KSM was on in the outer host, which can change timing but not these results.
++- `rmrr=0x7ffd9=00:04.0` on the Xen command line gives the test device an RMRR. Page 0 was read from the monitor of the outer QEMU (`xp /8gx 0x0`), so the logs contain the terminal control characters of that monitor.
++- Xen rejected the `iommu=` option of these runs (`parameter "iommu" has invalid value "force,verbose,quarantine=basic", rc=-22!`). The runs therefore used basic quarantine, the default on both the test builds and the shipped hypervisor.
++
++| Source build | Start of the `xen.gz` sha256 |
++|---|---|
++| Stock debug | `6bc2bba551efb759` |
++| Stock release | `bb132c07281e3084` |
++| Prototype debug | `363ab09110edc3ad` |
++| Prototype release | `9a193be6fd3c96b9` |
++
++## Reproduce
++
++`poc/run_vtd_c7.sh` runs one sequence. Run it only on a test system.
++
++## Must keep working
++
++Linux in an HVM test guest still gets 3 MSI-X vectors on its passed-through e1000e and answers 3 of 3 pings on the prototype release build (`traces/05-regression-patched-release.log`).
++
++## Not tested
++
++- AMD. The emulated AMD IOMMU of QEMU reports no address bits, so Xen rejected the IVMD that would set up the same case (`IVMD: [9ffd9000,9ffda000) is not IOMMU addressable` in the AMD logs of the [MSI-X mask-all proof](../xenproject__xen__msix-host-maskall-leak/README.md)). Page 0 stayed intact there because the case wasn't set up.
++- The shipped hypervisor and real hardware.
++- Anything that reads page 0 after it was cleared.
++
++Models used: finding, these runs and the script by Gemini 4 Neon, Gemini 4 Carbon, Kimi K3.1, Claude Opus 5.5 and Claude Fable 5.2, review of these logs by Claude Opus 5.5 and Claude Fable 5.2, text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/xenproject__xen__vtd-multi-msi-irte-overwrite/README.md b/proofs/xenproject__xen__vtd-multi-msi-irte-overwrite/README.md
+new file mode 100644
+index 000000000..2fd5ead94
+--- /dev/null
++++ b/proofs/xenproject__xen__vtd-multi-msi-irte-overwrite/README.md
+@@ -0,0 +1,83 @@
++# Xen: on Intel VT-d, a two-vector MSI request overwrites another device's interrupt remapping entry
++
++When a device model asks Xen for an MSI with two or more vectors on Intel VT-d, Xen can write the extra vectors into remapping entries that belong to other devices. In these runs, the live entry of a dom0 device took the source ID of the requesting device. This happened on the shipped Qubes OS 4.3.2 hypervisor and on source builds. Builds where the allocator returns the start of the free block kept the dom0 entry intact.
++
++By the VT-d rules, the hardware will then reject the interrupts of the overwritten device, because their source ID no longer matches the entry. The requesting device can only raise its own vector through that entry. So the effect is lost interrupts for another device, not access to its data. The runs didn't check interrupt delivery.
++
++Only a device model can ask for a multi-vector MSI, and the stock device model never does: neither QEMU nor libxc uses that request type. So the requester is a compromised stub domain or dom0, and under the Qubes OS threat model this is a denial of service (`bug:low`). See the [audit notes](../../docs/audits/exp-u39-2026-12-14.md) for the classification under Xen's rules.
++
++## Results
++
++The source ID (SID) identifies the permitted device. The dom0 and xHCI SIDs were `00fa` and `0088` on the shipped hypervisor, `0030` and `0028` on source builds.
++
++| Hypervisor | dom0 entry before | dom0 entry after the request | Log |
++|---|---|---|---|
++| Shipped `xen-hypervisor-4.19.6-7.fc41` | `0x002f`: SID `00fa`, vector `62` | SID `0088`, vector `5b` | `shipped-hypervisor/logs/shipped-build.log` |
++| Rebuild with seven test changes | `0x0032`: SID `00fa`, vector `ed` | unchanged | `shipped-hypervisor/logs/test-build-all-seven.log` |
++| The same rebuild without changes | `0x0032`: SID `00fa`, vector `6c` | SID `0088`, vector `ed` | `shipped-hypervisor/logs/reverted-build.log` |
++| Source build, stock debug | `0027`: SID `0030`, vector `53` | SID `0028`, vector `8b` | `source-builds/traces/01-before-stock-debug.log` |
++| Source build, prototype debug | `0027`: SID `0030`, vector `5b` | unchanged | `source-builds/traces/02-after-patched-debug.log` |
++| Source build, stock release | `0027`: SID `0030`, vector `5b` | SID `0028`, vector `83` | `source-builds/traces/03-before-stock-release.log` |
++| Source build, prototype release | `0027`: SID `0030`, vector `5b` | unchanged | `source-builds/traces/04-after-patched-release.log` |
++
++Each run first leaves a free block of two entries right before the dom0 entry. Then the requester asks for a two-vector MSI. Stock Xen returns the last index of the free block, and the second vector lands on the dom0 entry. With the change, the two vectors take the free block.
++
++## Setup
++
++Runs on the shipped hypervisor, 15 December 2026:
++
++- Qubes OS 4.3.2 nested under KVM with emulated Intel VT-d and interrupt remapping. KSM was on in the outer host (`ksm_run=1` in each log), which can change timing but not these results.
++- Xen options: the Qubes OS defaults plus `console=vga,com1 com1=115200,8n1 noreboot`.
++- The requester is a test program in the stub domain of the default `sys-usb`, standing in for a compromised device model. The device is the emulated NEC xHCI of the outer host, with MSI for 16 vectors and with MSI-X.
++- The dom0 device is the AHCI controller at `00:1f.2`.
++
++| Hypervisor | sha256 of `/boot/xen-4.19.6.gz`, as each log prints it |
++|---|---|
++| Shipped `xen-hypervisor-4.19.6-7.fc41`, a release build | `03dbf51f24df...` |
++| Release rebuild of the same source with seven test changes, one each for bugs 01 to 05, 08 and 09 of this audit | `5cc46915c939...` |
++| The same rebuild without changes | `b026ff7dab26...` |
++
++Runs on source builds, 14 December 2026:
++
++- Xen 4.19.6 with the 80 Qubes OS patches, built from source in debug and release, stock and with prototype changes for all eleven bugs of this audit.
++- Nested under QEMU Q35 with KVM and emulated Intel VT-d. KSM was on in the outer host, which can change timing but not these results.
++- A small dom0 with the `xl` toolstack and an HVM test guest. A Xen Test Framework PV domain played the device model. The lab gave it device-model rights over the test guest with `xc_domain_set_target`, as `set_target(d2 -> d1) rc=0` in each log shows.
++- The requesting device is the emulated NEC xHCI (`00:05.0`) of the test guest. The dom0 device at `00:06.0` supports only MSI.
++
++| Source build | Start of the `xen.gz` sha256 |
++|---|---|
++| Stock debug | `6bc2bba551efb759` |
++| Stock release | `bb132c07281e3084` |
++| Prototype debug | `363ab09110edc3ad` |
++| Prototype release | `9a193be6fd3c96b9` |
++
++## Reproduce
++
++| File | What it does |
++|---|---|
++| `shipped-hypervisor/scripts/dm-install.sh` | adds the test program and a command loop to the Qubes stub domain images, and keeps backups |
++| `shipped-hypervisor/scripts/restore-stubdom.sh` | puts the original stub domain images back |
++| `shipped-hypervisor/poc/dmprobe.c` | the test program that runs in the stub domain |
++| `shipped-hypervisor/scripts/run01.sh <tag>` | runs `dm01.py` in dom0 and keeps its output with the run header |
++| `shipped-hypervisor/scripts/dm01.py` | sends the requests through `dmcmd.sh` and prints the remapping entries before and after |
++| `shipped-hypervisor/scripts/dmcmd.sh` | runs one command of the test program in a stub domain, from dom0 |
++| `source-builds/poc/dmprobe-main.c` | the Xen Test Framework domain of the source-build runs |
++
++## Must keep working
++
++- With the change, the two-vector request still succeeds (`rc=0`) and gets two entries, on the rebuild with the test changes and on the prototype builds.
++- Linux in an HVM test guest still gets 3 MSI-X vectors on its passed-through e1000e and answers 3 of 3 pings on the prototype release build (`source-builds/traces/05-regression-patched-release.log`).
++
++## Not tested
++
++- Real hardware. All runs used emulated VT-d.
++- Interrupt delivery for the overwritten device after the run.
++- AMD IOMMUs. Their allocator returns an aligned free block, by source reading.
++
++## Notes on the logs
++
++Only internal names changed. Lab paths and names became `<lab>` and `lab`. The identifiers and keys of the test program use `probe`.
++
++Models used: finding, the runs on source builds and their test domain by Gemini 4 Neon, Gemini 4 Carbon, Kimi K3.1, Claude Opus 5.5 and Claude Fable 5.2, review of those logs by Claude Opus 5.5 and Claude Fable 5.2, runs on the shipped hypervisor, the stub domain test program and its scripts by Claude Opus 5.5, text by Claude Opus 5.5.
++
++Written with AI assistance.

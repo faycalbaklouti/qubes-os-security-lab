@@ -1,0 +1,3 @@
+DELETE ", so the clone is saved only when it differs from what loading would give" because it restates the two-line diff the reviewer commented on and repeats "loading" right after "loads".
+REPLACE "`.rules`" WITH <a plain-English reference to the rules without a code identifier> because the sentence carries three code names (exceeding the two-code-name limit) and the attribute already appears in the next sentence.
+REPLACE "If you find it clearer, I can spell it out as `if self.firewall.rules != qubes.firewall.Firewall(self).rules:`." WITH <a shorter direct question asking whether the reviewer prefers that same explicit comparison> because the ten-word conditional lead-in hedges a simple choice instead of asking directly while keeping the proposed line.
