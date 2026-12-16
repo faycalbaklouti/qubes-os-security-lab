@@ -140,3 +140,15 @@ A Windows guest; the MiniOS stubdomain (not installed on the host, opt-in; libxl
 Models used: finding by users in QubesOS/qubes-issues#6829, design, both patches, the test scripts, the fact sheets and this page by Claude Fable 5.1 (every assistant message of the lane's transcript), every critique round (plan, patch, final tree, cut-only text) by GPT 6.3 Astra, the PR texts and the reply by Claude Fable 5.1 and cut by GPT 6.3 Astra, the live runs by the scripts on the bare-metal host and read by Claude Fable 5.1; no refusal fallback answered any step.
 
 Written with AI assistance: users reported the bug, and AI models wrote the patches, the tests and this page and ran the tests on a bare-metal Qubes OS 4.3.2 host, with no check by hand.
+
+<!-- models: QubesOS/qubes-core-admin#1029 -->
+## Models used for each step of QubesOS/qubes-core-admin#1029
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| patches, tests, facts | anthropic/claude-fable-5-1 |
+| reply text | anthropic/claude-fable-5-1 (prose_writer.py) |
+| cut-only round 1 (cut and reader) | openai/gpt-6.3-astra |
+<!-- /models: QubesOS/qubes-core-admin#1029 -->
