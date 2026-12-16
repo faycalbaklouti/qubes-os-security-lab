@@ -39,7 +39,7 @@ Xen 4.19.6 with `qubes-core-dom0-4.3.53`. Two throwaway AppVMs from the Fedora 4
 | dom0 package | A. attach, detach | B. detach after qubesd restart | C. failed attach | D. failed detach, then detach |
 |---|---|---|---|---|
 | stock 4.3.6 | works | works | not listed | still listed; detach works |
-| cache commit only (76f979f) | detach refused, stick stays | detach refused | listed as attached | detach refused both times |
+| first commit only (76f979f) | detach refused, stick stays | detach refused | listed as attached | detach refused both times |
 | branch head (59d32b4) | works | works | not listed | still listed; detach works |
 
 Logs: [e2e/v3-stock.txt](e2e/v3-stock.txt), [e2e/v3-cacheonly.txt](e2e/v3-cacheonly.txt), [e2e/v3-head2.txt](e2e/v3-head2.txt). An earlier head, fd734a3, rolled back a failed detach through a second cache lookup and gave the same results ([e2e/v3-head.txt](e2e/v3-head.txt)). Afterwards the stock 4.3.6 package was back in place with `rpm -V` clean, and both qubes were removed after each run ([e2e/restore.txt](e2e/restore.txt), [e2e/restore2.txt](e2e/restore2.txt)). Its signature was checked before the swap ([e2e/stock-sig.txt](e2e/stock-sig.txt)).
@@ -48,22 +48,9 @@ Not covered: only one backend and one device were used, and no GUI widget was cl
 
 ## Files
 
-- [branch-patches/](branch-patches/): the four commits of the branch (fbe494a unchanged, the backend fix, the undo-on-failure fix, the tests). Branch head 59d32b4, tree 3007858.
+- [branch-patches/](branch-patches/): the four commits of the branch (a revert of 9d4e53d that brings fbe494a back unchanged, the backend fix, the undo-on-failure fix, the tests). Branch tree 3007858.
+
+The runs and logs on this page name the commits as they were before the branch was rebuilt: 76f979f, d6a5723, 55f67c5 and 59d32b4. The rebuilt commits have the same four trees (e8a8f17, 226df63, fa74a88, 3007858), so every result above applies to them unchanged.
 - [parse_cmp.py](parse_cmp.py), [test_delete_scratch.py](test_delete_scratch.py): the scratch checks behind the two logs above.
 
 Written with AI assistance: Claude Opus 5.5 did every step on this page, and nothing was checked by hand.
-
-<!-- models: QubesOS/qubes-app-linux-usb-proxy#65 -->
-## Models used for each step of QubesOS/qubes-app-linux-usb-proxy#65
-
-From the lanes' transcripts and records, refusal fallbacks included.
-
-| Step | Model |
-|---|---|
-| finding | frontend in the listed Port (QubesOS/qubes-issues#11379): unknown (RESUBMIT-ATTRIB/attribution.json, no record ties it to a session); the two failure-path problems (failed attach and failed detach not undone): Claude Opus 5.5 (this lane, 16 Dec) |
-| verification | Claude Opus 5.5 (this lane: unit-test arms on a build host, mypy, end-to-end runs on bare-metal Qubes OS 4.3.2 with stock, cache-only and head packages) |
-| code | commit 1 is `git revert 9d4e53d`, which brings ben-grande's fbe494a back unchanged (human code; the revert commit and its message by Claude Opus 5.5, this lane); the two fixes and the tests: Claude Opus 5.5 (this lane, transcript attempt-2/out.jsonl, every assistant message claude-opus-5-5); the earlier PR head a6c13960 (Gemini 4 Carbon per DEEP-ATTRIB) is replaced, none of its lines ship |
-| review | original submission: Claude Opus 5.5 (JQ5-B2B), GPT 6.3 Astra: shape rounds 1-2 on the code (round 2 ship, tree 30078581), 16 Dec, GPT 6.3 Astra: plan rounds 1-3 on code and text (round 3 clean), 16 Dec, GPT 6.3 Astra: prose rounds 1-3 on the body and title (cuts and reader, all clean; round 3 after the rebuild), 16 Dec |
-| text | Claude Fable 5.1 (prose_writer.py, WRITER-OUT model=claude-fable-5-1); revisions for plan rounds 1-3, the trace folds, the title, the disclosure sentence and the rebuild wording by Claude Opus 5.5 (this lane); cut-only edits by GPT 6.3 Astra (prose rounds 1-3) |
-| kind judgement | [bug:mid] kept from the original (original judgement unknown); re-checked by Claude Opus 5.5 and by GPT 6.3 Astra in plan round 1 (functional bug, no security impact) |
-<!-- /models: QubesOS/qubes-app-linux-usb-proxy#65 -->
