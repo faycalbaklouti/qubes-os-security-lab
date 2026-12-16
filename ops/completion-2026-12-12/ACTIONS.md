@@ -611,3 +611,5 @@
 - 2026-12-16 01:32 UTC posted the reply https://github.com/freedomofpress/securedrop-workstation/pull/2071#discussion_r4939505549 (post_apply, verdict REV-2071-DEEPLOW-reply.json)
 - 2026-12-16 01:51 UTC posted the comment https://github.com/QubesOS/qubes-issues/issues/6733#issuecomment-7756262537 (post_apply, verdict EXP-11352-F2-FABLE-6733-comment-v2.json)
 - 2026-12-16 03:12 UTC https://github.com/QubesOS/qubes-app-linux-split-gpg2/pull/43: pushed signed ec918f1642d7 (tree cebb9a7ef9a8) and set the body and title (resubmit_apply, verdict RESUBMIT-V3-app-linux-split-gpg2-PR-43.json)
+- 2026-12-16 03:19 UTC https://github.com/QubesOS/qubes-mgmt-salt/pull/50: pushed signed 68feb57d6806 (tree 2875bb75a128) and set the body (resubmit_apply, verdict RESUBMIT-V3-mgmt-salt-PR-50.json)
+- 2026-12-16 03:46 UTC https://github.com/QubesOS/qvm-create-windows-qube/pull/102: pushed signed acf33b723bf5 (tree f339f4f9c6df) and set the body and title (resubmit_apply, verdict RESUBMIT-V3-qvm-create-windows-qube-PR-102.json)

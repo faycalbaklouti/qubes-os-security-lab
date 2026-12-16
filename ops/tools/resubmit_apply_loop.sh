@@ -22,7 +22,7 @@ while true; do
   # The proof page lists the models of each step before the pre-judge reads it (user, 15 Dec: "One sentence + proof page").
   timeout 1800 python3 "$L/models_step.py"
   python3 "$L/prejudge_launcher.py"
-  timeout 900 python3 "$L/reauthor_step.py"
+  timeout 900 python3 "$L/holds_step.py"
   timeout 120 ssh -n "${SSHO[@]}" aws "python3 -c '$LIST'" 2>/dev/null | while read -r id kind; do
     case "$kind" in
       pr-revision|pr-keep|pr-body-edit) tool=resubmit_apply.py ;;
