@@ -89,3 +89,15 @@ The builds in the logs are commit `7395373bc165`. The commit that is submitted h
 Models used: finding by an earlier audit session whose model is not recorded, verification by Claude Fable 5.2 and Claude Opus 5.5, patch by Claude Opus 5.5 and Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon and Claude Fable 5.2, text by Claude Fable 5.2.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-issues#11368 -->
+## Models used for each step of QubesOS/qubes-issues#11368
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Gemini 4 Carbon (earlier verification); the bare-metal run on the proof page by the QubesOS/qubes-gui-daemon#198 revision lane |
+| text | Claude Opus 5.5 (body written by prose_writer.py, which reported model=claude-opus-5-5; facts list and restorations by this lane on Claude Opus 5.5); cut-only council rounds and reader test by GPT 6.3 Astra; earlier body text, replaced by this one: see RESUBMIT-ATTRIB/attribution.json |
+<!-- /models: QubesOS/qubes-issues#11368 -->
