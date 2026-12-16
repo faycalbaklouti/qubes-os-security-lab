@@ -133,3 +133,17 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | text | Claude Opus 5.5 (original body, JQ23-I3, 12 Dec; edit by SEC-GROUNDS-20261214, 14 Dec); Claude Opus 5.5 (body by prose_writer.py in a clean context, 16 Dec; plan, council answers, restorations and the 16 Dec hold changes by Claude Opus 5.5, this lane, 0 fallback messages) |
 | kind judgement | sec at filing (model of that judgement not recorded); Claude Opus 5.5 (SEC-GROUNDS-20261214, grounds rewritten, sec:mid kept); Claude Opus 5.5 (pre-judge priority check, 16 Dec) |
 <!-- /models: QubesOS/qubes-issues#11408 -->
+
+<!-- models: QubesOS/qubes-anaconda-addon#30 -->
+## Models used for each step of QubesOS/qubes-anaconda-addon#30
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | a source-audit lane configured for Gemini 4 Carbon (30 Nov, DOM0-REM-01 in verification/adversarial-review/02-gemini-carbon-remaining-dom0-code.md); the model that answered isn't recorded, and RESUBMIT-ATTRIB names no finder |
+| code | Claude Opus 5.5 wrote commit 10761f1d (12 Dec); Claude Fable 5.2 wrote the change again from main with the same bytes (14 Dec); kept unchanged |
+| verification | end-to-end runs by Claude Opus 5.5 (12 Dec, RESUBMIT-ATTRIB: all 295 messages anthropic/claude-opus-5-5); checks of the unchanged branch by Claude Opus 5.5 (16 Dec, this lane) |
+| text | PR description by Claude Opus 5.5 through prose_writer.py (clean context, MODEL.txt claude-opus-5-5); cuts and reader check by GPT 6.3 Astra in two rounds; disclosure sentence, restorations and proof README by this lane (Claude Opus 5.5) |
+| review | shape round on tree 51f5b225 by GPT 6.3 Astra, ship (16 Dec), shape round on the same tree by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5, all ship (15 Dec) |
+<!-- /models: QubesOS/qubes-anaconda-addon#30 -->
