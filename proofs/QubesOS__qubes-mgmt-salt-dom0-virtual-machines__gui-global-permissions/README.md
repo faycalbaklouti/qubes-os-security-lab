@@ -252,3 +252,17 @@ exit code: 126
 Models used: finding by Claude Opus 5.5, verification by Gemini 4 Neon and Claude Fable 5.2, patch by Claude Fable 5.2, commit message by Claude Fable 5.2 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5 and Claude Fable 5.2, text by Claude Fable 5.2 and Claude Opus 5.5.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-issues#11416 -->
+## Models used for each step of QubesOS/qubes-issues#11416
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Opus 5.5 |
+| verification | Gemini 4 Neon, Claude Fable 5.2 |
+| review | GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5, Claude Fable 5.2 (earlier); text review GPT 6.3 Astra (council rounds 1 and 3) |
+| text | Claude Opus 5.5 (prose_writer.py writer, plus lane edits by Claude Opus 5.5 after rounds 1, 2 and 3) |
+| plan | Claude Opus 5.5 (PLAN.md); plan critique GPT 6.3 Astra (council round 2) |
+<!-- /models: QubesOS/qubes-issues#11416 -->
