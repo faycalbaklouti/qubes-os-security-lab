@@ -1,0 +1,50 @@
+From 94c5fd2259037939dc91bc4f3f8cd186d8240044 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 18:53:46 +0000
+Subject: [PATCH] network: apply the IPv6 extension header limits of
+ harden-network-interfaces
+
+81-qubes.conf.optional sets net.ipv6.max_hbh_opts_length and
+net.ipv6.max_dst_opts_length under "Must be set system-wide", but since
+cae4590a ("Allow controlling hardening with qvm-service") the file is
+only applied by vif-route-qubes, with --prefix filters that cover
+net/ipv{4,6}/{conf,neigh}/{all,$vif}. Both keys are outside those
+prefixes, so systemd-sysctl silently skips them. The first key also
+does not exist: the kernel calls it net.ipv6.max_hbh_length.
+
+Fix the key name and pass both keys as explicit prefixes, so enabling
+the harden-network-interfaces service applies them as intended.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ network/81-qubes.conf.optional | 2 +-
+ network/vif-route-qubes        | 2 ++
+ 2 files changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/network/81-qubes.conf.optional b/network/81-qubes.conf.optional
+index fe1463a9..efd927d4 100644
+--- a/network/81-qubes.conf.optional
++++ b/network/81-qubes.conf.optional
+@@ -1,5 +1,5 @@
+ # Must be set system-wide
+-net.ipv6.max_hbh_opts_length = 0
++net.ipv6.max_hbh_length = 0
+ net.ipv6.max_dst_opts_length = 0
+ net.ipv6.conf.all.accept_dad = 0
+ net.ipv4.conf.all.accept_redirects = 0
+diff --git a/network/vif-route-qubes b/network/vif-route-qubes
+index 580ddd08..cef0b550 100755
+--- a/network/vif-route-qubes
++++ b/network/vif-route-qubes
+@@ -183,6 +183,8 @@ qubesdb_read_bool () {
+ if [[ "$command" = 'online' ]] &&
+     qubesdb_read_bool /qubes-service/harden-network-interfaces 1; then
+     /usr/lib/systemd/systemd-sysctl \
++        "--prefix=/net/ipv6/max_hbh_length" \
++        "--prefix=/net/ipv6/max_dst_opts_length" \
+         "--prefix=/net/ipv4/conf/all" \
+         "--prefix=/net/ipv4/neigh/all" \
+         "--prefix=/net/ipv6/conf/all" \
+-- 
+2.43.0
+
