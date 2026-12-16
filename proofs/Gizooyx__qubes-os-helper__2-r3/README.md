@@ -71,3 +71,20 @@ The qube and folder names in these files are role names. The run itself used nam
 Models used: finding by an unrecorded model during the audit of 9 to 12 Dec, first version of the patch by Gemini 4 Carbon (replaced by this revision), this revision's code and tests, written again on 16 Dec, by Claude Opus 5.5, unit-test runs, live runs and this page by Claude Opus 5.5, review of the plan, the patch and the final tree by GPT 6.3 Astra, pull request text by Claude Opus 5.5 with cuts and reader checks by GPT 6.3 Astra.
 
 Written with AI assistance.
+
+<!-- models: Gizooyx/qubes-os-helper#2 -->
+## Models used for each step of Gizooyx/qubes-os-helper#2
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | not recorded: an AI model in the 9-12 Dec passes (RESUBMIT-ATTRIB item for #2: "finding by unknown") |
+| first version patch replaced | Gemini 4 Carbon (ddc2c72; RESUBMIT-ATTRIB: 5 of its 8 distinct added lines) |
+| first live verification 12 dec | Claude Opus 5.5 (lane L8, per RESUBMIT-ATTRIB) |
+| this revision code tests commits live runs proof page facts item | Claude Opus 5.5 (this lane): unit-test arms, live runs at 01:31 and 03:06 UTC on 16 Dec, proof pages r2 and r3, FACTS.md, queue item |
+| review | GPT 6.3 Astra: code council rounds 1 (plan), 2 (patch) and 3 (shape) on the earlier tree, and the shape round RESUBMIT-V3-Gizooyx-qubes-os-helper-2-code-v4 round 1 on tree cf56cba5 (ship, 0 blocking; actual model gpt-6.3-astra); the author family is Anthropic |
+| text | Claude Opus 5.5 through prose_writer.py (MODEL.txt claude-opus-5-5), cut in three cut-only rounds with reader checks by GPT 6.3 Astra; closing sentence, restorations and deletions after each round by Claude Opus 5.5 (this lane) |
+| text revision after prejudge hold | Claude Opus 5.5 (this lane, claude-opus-5-5): moved the cause bullet into prose and restored "or treating it as an option"; one cut-only prose round by GPT 6.3 Astra (clean), cuts taken, "I showed this on Qubes OS 4.3.2" restored by Claude Opus 5.5 |
+| code tests written again 16 dec | Claude Opus 5.5 (this lane RESUBMIT-V3-Gizooyx-qubes-os-helper, aws2 session 01a27cc4, claude-opus-5-5): every changed line of core.py, tabs/salt_formulas.py and tests/test_core.py written with its own edits from main, after the pre-judge's authorship hold; the 15 Dec code of lane RESUBMIT-CODE-Gizooyx-qubes-os-helper (no transcript) is no longer in the tree |
+<!-- /models: Gizooyx/qubes-os-helper#2 -->
