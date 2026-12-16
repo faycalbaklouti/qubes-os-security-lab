@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Before a rework item's pre-judge, list the models of each step on the proof page it links (user, 15 Dec: "One sentence +
+proof page"), from the item's `models` record, and point the item's proof links at that tracker commit."""
+import fcntl
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+
+R = '/srv/qubes-lab/runs/completion-20261212'
+Q = f'{R}/JUDGE-QUEUE'
+TRACKER = '/srv/qubes-lab/tracker'
+LOCK = '/tmp/opencode/completion-20261212/.tracker.lock'
+GATE = '/tmp/opencode/completion-20261212/gate_push.py'
+SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
+PROOF = re.compile(r'https://github\.com/faycalbaklouti/qubes-os-security-lab/(?:blob|tree|raw)/[0-9a-f]{7,40}/proofs/([\w.-]+)/')
+UNDO = f'cd {TRACKER} && git reset -q --hard HEAD && git clean -q -fd'
+READY_ITEMS = r'''
+import json, os, glob
+Q = "/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE"; R = "/srv/qubes-lab/runs/completion-20261212"
+out = []
+for p in sorted(glob.glob(Q + "/items/RESUBMIT-V3-*.json")):
+    i = os.path.basename(p)[:-5]
+    if any(os.path.exists(f"{Q}/{d}/{i}{s}") for d, s in (("verdicts", ".json"), ("held", ".md"), ("done", ".md"), ("prejudge", ""), ("claimed", ""))):
+        continue
+    try:
+        it = json.load(open(p)); status = open(f"{R}/{it.get('lane')}/STATUS").readline().strip().lower()
+    except (ValueError, OSError):
+        continue
+    if status.startswith(("done", "blocked")) and isinstance(it.get("models"), dict) and str(it.get("proof", "")).startswith("http"):
+        out.append(i)
+print(json.dumps(out))
+'''
+
+
+def ssh(host, cmd, inp=None, timeout=300):
+    return subprocess.run(SSH + [host, cmd], input=inp, capture_output=True, encoding='utf-8', timeout=timeout)
+
+
+def as_text(value):
+    if isinstance(value, list):
+        return ', '.join(as_text(v) for v in value)
+    if isinstance(value, dict):
+        return '; '.join(f'{k.replace("_", " ")}: {as_text(v)}' for k, v in value.items())
+    return str(value)
+
+
+def models_section(target, models):
+    rows = '\n'.join(f'| {step.replace("_", " ")} | {as_text(model).replace("|", "/")} |' for step, model in models.items())
+    return (f'<!-- models: {target} -->\n## Models used for each step of {target}\n\n'
+            "From the lanes' transcripts and records, refusal fallbacks included.\n\n| Step | Model |\n|---|---|\n"
+            f'{rows}\n<!-- /models: {target} -->\n')
+
+
+def with_section(readme, target, block):
+    start, end = f'<!-- models: {target} -->', f'<!-- /models: {target} -->\n'
+    if start in readme and end in readme:
+        return readme[:readme.index(start)] + block + readme[readme.index(end) + len(end):]
+    return readme.rstrip('\n') + '\n\n' + block
+
+
+def repoint(text, folder, sha):
+    return re.sub(rf'(https://github\.com/faycalbaklouti/qubes-os-security-lab/(?:blob|tree|raw)/)[0-9a-f]{{7,40}}(/proofs/{re.escape(folder)}/)',
+                  rf'\g<1>{sha}\g<2>', text)
+
+
+def list_models(item_id):
+    item = json.loads(ssh('aws', f'cat {Q}/items/{item_id}.json').stdout)
+    m = PROOF.search(item.get('proof', ''))
+    if not m:
+        return f'MODELS-SKIP {item_id}: proof is not a tracker proof page'
+    folder, target = m.group(1), item['target']
+    with open(LOCK, 'w') as lockf:
+        fcntl.flock(lockf, fcntl.LOCK_EX)
+        if ssh('aws', f'cd {TRACKER} && git status --porcelain').stdout.strip():
+            return f'MODELS-SKIP {item_id}: tracker checkout has uncommitted changes'
+        ssh('aws', f'cd {TRACKER} && git fetch -q origin && git merge -q --ff-only origin/main')
+        readme_path = f'{TRACKER}/proofs/{folder}/README.md'
+        readme = ssh('aws', f'cat {readme_path}').stdout
+        if not readme:
+            return f'MODELS-SKIP {item_id}: {folder}/README.md is not in the tracker'
+        new = with_section(readme, target, models_section(target, item['models']))
+        if new != readme:
+            ssh('aws', f'cat > {readme_path}', inp=new)
+            g = subprocess.run(['python3', GATE, f'proofs: list the models for each step of {target}'], capture_output=True, text=True,
+                               timeout=1200, env=dict(os.environ, TRACKER_LOCK_HELD='1'))
+            if 'PUSHED_COMMIT' not in g.stdout + g.stderr:
+                ssh('aws', UNDO)
+                return f'MODELS-FAIL {item_id}: gate push failed: ' + (g.stdout + g.stderr).strip()[-300:].replace('\n', ' | ')
+        sha = ssh('aws', f'cd {TRACKER} && git log -1 --format=%H origin/main -- proofs/{folder}/README.md').stdout.strip()
+    if not re.fullmatch(r'[0-9a-f]{40}', sha):
+        return f'MODELS-FAIL {item_id}: no tracker commit found for {folder}'
+    for key in ('body_file', 'reply_file'):
+        if not item.get(key):
+            continue
+        current = ssh('aws', f'cat {item[key]}')
+        if current.returncode or not current.stdout:
+            return f'MODELS-FAIL {item_id}: could not read {item[key]}'
+        if repoint(current.stdout, folder, sha) != current.stdout:
+            ssh('aws', f'cat > {item[key]}', inp=repoint(current.stdout, folder, sha))
+        if key == 'body_file' and 'body_sha256' in item:
+            item['body_sha256'] = hashlib.sha256(repoint(current.stdout, folder, sha).encode()).hexdigest()
+    item['proof'] = repoint(item['proof'], folder, sha)
+    item['notes'] = ((item.get('notes') or '') + f' Pipeline (models_step.py): the proof page lists the models for each step (tracker '
+                     f'{sha[:12]}); the proof links in the texts now point at that commit, and nothing else changed.')
+    ssh('aws', f'cat > {Q}/items/{item_id}.json', inp=json.dumps(item, indent=1) + '\n')
+    return f'MODELS-LISTED {item_id} {folder} {sha[:12]}'
+
+
+def main(argv):
+    ids = argv[1:] or json.loads(ssh('aws', 'python3 -', READY_ITEMS).stdout or '[]')
+    for item_id in ids:
+        print(list_models(item_id), flush=True)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

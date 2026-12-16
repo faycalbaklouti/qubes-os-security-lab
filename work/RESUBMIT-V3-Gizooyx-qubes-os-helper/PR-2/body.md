@@ -16,7 +16,7 @@ Copied formulas keep archive ownership and modes, including the setuid bits in #
 
 On bare-metal Qubes OS 4.3.2, a throwaway offline Fedora 44 qube returned prepared archives. In dom0 I ran the helper functions with the tabs' arguments through `bash -c`, as the GUI does. `main` and the revert let every crafted case through; this branch blocked them all. Two folders (one with a space in its name), a file and a valid formula copied with matching SHA-256. The local formula list stayed complete. Copying the folder `--to-command=touch PWNED` ran nothing. I didn't test the GUI itself.
 
-Full logs and the harness: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8f07a2360cfacf0c2b1bc95f99e79d1a26d82ee2/proofs/Gizooyx__qubes-os-helper__2-r2/README.md
+Full logs and the harness: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/1036fbe59f8cb79d00b0395d8d2557ab64ef05d3/proofs/Gizooyx__qubes-os-helper__2-r3/README.md
 
 </details>
 

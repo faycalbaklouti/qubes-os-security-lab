@@ -1,0 +1,741 @@
+diff --git a/advisories/04-community-projects/05-LOW-seabios-cbfs-payloads-run-unmeasured.md b/advisories/04-community-projects/05-LOW-seabios-cbfs-payloads-run-unmeasured.md
+new file mode 100644
+index 000000000..fe8f07d84
+--- /dev/null
++++ b/advisories/04-community-projects/05-LOW-seabios-cbfs-payloads-run-unmeasured.md
+@@ -0,0 +1,96 @@
++# SeaBIOS: a payload added to the firmware flash runs without being measured
++
++An attacker who can write the firmware flash of a machine with coreboot and SeaBIOS, but must leave its bootblock unchanged, can add a payload that SeaBIOS runs before the operating system. SeaBIOS doesn't measure that payload into the TPM, so the code gets past measured boot. The precondition is coreboot with TPM measured boot and without CBFS verification, on a board that keeps the bootblock from changing, for example with a write-protected range that covers it. In a test in QEMU with swtpm, an added payload ran before the disk boot, and all 24 SHA-256 PCRs matched the boot without it. No hardware flash protection was tested.
++
++This affects secrets sealed to PCRs 0 to 7 and remote attestation services that rely on those PCRs to detect firmware changes.
++
++Rating: low. Measured boot is an option in coreboot, the bootblock must be protected while the rest of the flash is not, and CBFS verification must be off. Where the attacker can change the bootblock too, this gives nothing new, because the bootblock measures itself first and can report any value. Qubes OS Anti Evil Maid doesn't use these PCRs in its default setup.
++
++[SeaBIOS](https://www.seabios.org/) is a third-party project, and this page is not a Qubes Security Bulletin. The audit covered SeaBIOS at commit `28aa4634` with coreboot at `b141b70b`. Its first run used SeaBIOS 1.17.0 with coreboot `f7f284cf`.
++
++## What happens
++
++When SeaBIOS runs as the coreboot payload, it lists every CBFS file named `img/...` as a boot entry ([`cbfs_payload_setup()`](https://github.com/coreboot/seabios/blob/28aa46349b97ef0ebf742ae4fb9f9fad03578670/src/fw/coreboot.c#L554-L568)). A `bootorder` file in CBFS can put such an entry first. Booting the entry goes through [`cbfs_run_payload()`](https://github.com/coreboot/seabios/blob/28aa46349b97ef0ebf742ae4fb9f9fad03578670/src/fw/coreboot.c#L503-L524). That function loads the segments and calls the entry point with no measurement. SeaBIOS measures the other code it starts, such as disk boot sectors and option ROMs, before running it.
++
++coreboot measures only the files that it loads itself. In the test it measured the bootblock, romstage, postcar, ramstage, SeaBIOS and the flash map, and all of them were the same in the image with the added files.
++
++## Qubes OS
++
++Anti Evil Maid in its default setup seals to PCRs 13, 17, 18 and 19 from the Intel TXT measured launch ([`anti-evil-maid.conf`](https://github.com/QubesOS/qubes-antievilmaid/blob/c085d776c499618cffbb4de062a43c39dd85920d/etc/anti-evil-maid.conf#L16)), not to the firmware PCRs. A user who changed the seal list to firmware PCRs on such a machine relies on what SeaBIOS measures. The first run tested that setup in a Qubes OS 4.3.2 virtual machine. After an added payload ran, Anti Evil Maid still unsealed its freshness token ([records](../../proofs/QubesOS__qubes-antievilmaid__srtm-seal-firmware-changes/README.md)).
++
++HVM qubes run SeaBIOS under QEMU, not as a coreboot payload, so this code path doesn't run there.
++
++## Am I affected?
++
++A machine is affected only if all of these hold:
++
++1. Its firmware is coreboot with SeaBIOS, built with TPM measured boot and without CBFS verification.
++2. Something relies on its PCRs 0 to 7, for example an Anti Evil Maid seal list or a remote attestation service.
++3. An attacker can write its flash outside the bootblock.
++
++The build options are in the coreboot `.config`, which coreboot also stores in the image as the CBFS file `config`. The test image used these settings:
++
++```text
++CONFIG_TPM_MEASURED_BOOT=y
++# CONFIG_CBFS_VERIFICATION is not set
++CONFIG_PAYLOAD_SEABIOS=y
++```
++
++In dom0, this prints the seal list of Anti Evil Maid:
++
++```sh
++grep '^SEAL=' /etc/anti-evil-maid.conf
++```
++
++The default is:
++
++```text
++SEAL="--pcr 13 --pcr 17 --pcr 18 --pcr 19"
++```
++
++To see which payloads a firmware image can boot this way, list its CBFS with `cbfstool <image> print` and look for names that start with `img/`. The test image with the added payload showed:
++
++```text
++img/u64ver                     0x3a9c0    simple elf       4255 none
++bootorder                      0x3bac0    raw                49 none
++```
++
++A payload you didn't add yourself is a sign that someone changed the flash. Reading the image back from the flash of a running machine was not tested in this audit.
++
++## Workaround
++
++No workaround was tested. Until SeaBIOS measures these payloads, don't rely on PCRs 0 to 7 alone to notice changes to the flash of such a machine.
++
++## How to check a fix
++
++Boot an image with an added payload and a fresh TPM, and compare its PCRs with those of the same image without the payload. With a fix, at least one PCR differs, and the event log has an entry for the payload. The [proof folder](../../proofs/seabios__seabios__cbfs-payload-unmeasured/README.md) has the scripts for this test. In the first run, PCR 4 differed when a SeaBIOS prototype measured the payload into it. That prototype is not published.
++
++## Fix state
++
++On 16 December 2026, SeaBIOS `master` was still at `28aa4634`. On 15 December the verification found no change on the SeaBIOS list or on Gerrit that measures these payloads. The open SeaBIOS change [96058](https://review.coreboot.org/c/seabios/+/96058) keeps the event log of coreboot and doesn't measure payloads. This tracker has no record of a report to SeaBIOS.
++
++## Evidence
++
++The payload printed its marker and returned before SeaBIOS booted the disk (serial log, lines 1110 to 1117):
++
++```text
++Booting from CBFS..Run img/u64ver
++Calling addr 0x00200000
++
++[U64-VER] CBFS payload img/u64ver ran, returning to SeaBIOS
++enter handle_18:
++  NULL
++.
++Booting from Hard Disk..Booting from 0000:7c00
++```
++
++| Boot | Payload ran | PCRs that differ from the stock boot, of 0 to 23 |
++|---|---|---|
++| stock image with the payload and `bootorder` | yes | none |
++| stock image with one byte changed in romstage, as a control | no | 2 and 10 |
++
++The [proof folder](../../proofs/seabios__seabios__cbfs-payload-unmeasured/README.md) has the setup, all boots, the hashes of the measured files and the runs with CBFS verification. The other findings of the audit are on its [notes page](../../docs/audits/exp-u64-2026-12-15.md).
++
++Models used: finding and first run by Gemini 4 Neon, verification by Claude Opus 5.5, text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/docs/audits/exp-u64-2026-12-15.md b/docs/audits/exp-u64-2026-12-15.md
+new file mode 100644
+index 000000000..c3638c058
+--- /dev/null
++++ b/docs/audits/exp-u64-2026-12-15.md
+@@ -0,0 +1,113 @@
++# Audit of measured boot in coreboot, SeaBIOS and Dasharo on an emulated board, 15 December 2026
++
++The audit found one low-priority security issue. SeaBIOS, when it runs as the coreboot payload, starts payloads from the firmware flash without measuring them into the TPM, so a payload added there leaves the PCRs unchanged. The audit also found a coreboot bug that leaves the bootblock and romstage out of PCR 2 when CBFS verification is on, and two small bugs in Dasharo edk2. Qubes OS Anti Evil Maid relies on none of these measurements in its default setup.
++
++The SeaBIOS issue has an [advisory][adv05]. No report has gone upstream yet. The other findings have no security impact and stay in this tracker.
++
++All tests ran on the emulated QEMU q35 board with swtpm. They covered upstream coreboot with SeaBIOS, with and without verified boot, two Dasharo releases for that board, the Dasharo Tools Suite, and Anti Evil Maid on Qubes OS 4.3.2 in a virtual machine.
++
++## Findings
++
++| What breaks | Verdict | Tag | Where it went | Record |
++|---|---|---|---|---|
++| SeaBIOS starts payloads from the firmware flash without measuring them, so an added payload leaves PCRs 0 to 23 unchanged | confirmed by both runs, rated low by the second | `sec:low` | advisory, not yet reported | [advisory][adv05], [proof][sb] |
++| coreboot with CBFS verification leaves the bootblock and romstage out of PCR 2 on x86 boards with the bootblock in CBFS | confirmed by both runs, not a security issue | `bug:mid` | this tracker | [proof][cb] |
++| Dasharo edk2 doesn't measure the Setup admin password | observed, refuted as a security issue | no tag | this tracker | [proof][pw] |
++| Dasharo edk2 hashes only the value of each Setup setting into PCR 1, not its name | confirmed in the source | `bug:low` | this tracker | [proof][val] |
++| Dasharo edk2 sorts the setting names with a 2-byte swap buffer for 8-byte elements and writes 6 bytes past it on each boot | confirmed with a sanitizer harness | `bug:low` | this tracker | [proof][sort] |
++| On Dasharo v0.2.1-rc1, a capsule without a signature runs the driver it carries | reproduced, not seen on v0.3.0-rc2 | no tag | known as [Dasharo/dasharo-issues#1075][i1075] | [checks][chk] |
++| On Dasharo v0.2.1-rc1, the SHA-384 bank of PCR 2 doesn't match the event log | reproduced, not seen on v0.3.0-rc2 | no tag | known as [Dasharo/dasharo-issues#1354][i1354] | [checks][chk] |
++| The event log that SeaBIOS passes to the OS lacks the events of coreboot, so replaying it doesn't give PCR 2 | observed in both runs | no tag | open SeaBIOS change [96058][cl96058] | [proof][sb] |
++
++### Why only one security issue
++
++- The coreboot bug. CBFS verification assumes a bootblock that can't change, as the [Kconfig help][kconfig] says. Under that assumption a changed romstage fails verification. Where the bootblock can change, it measures itself first and can report any value. So the missing events make the event log and attestation incomplete, but they open no way past measured boot.
++- The Setup password. It gates interactive access to Setup, and every setting it guards is measured when it changes. Clearing it takes a write to the flash, which the password never protected.
++- The value-only hash and the sort buffer. Neither crosses a boundary, and no input that an attacker controls reaches the sort.
++- The SeaBIOS issue is rated low. It needs measured boot, a bootblock that can't change while the rest of the flash can, and no CBFS verification. The second run found no Qubes setup that uses this combination, without surveying hardware. Where the bootblock can change, the issue gives nothing new, and the default Anti Evil Maid setup doesn't use these PCRs.
++
++## Corrections made by the second run
++
++ The second run repeated the coreboot and SeaBIOS tests with its own builds of current upstream code and its own scripts. It read the Dasharo code again and tested the sort buffer with a sanitizer harness, but it didn't repeat the Dasharo and Anti Evil Maid boots. Where the two runs differ, the second run stands.
++
++- The second run changed the coreboot rating from `sec:mid` to `bug:mid` for the design reason above.
++- The second run lowered the SeaBIOS rating from mid to low.
++- The second run refuted the `sec:low` rating for the missing password measurement.
++- The second run lowered both the value-only hash and sort buffer ratings from `bug:mid` to `bug:low`.
++
++The first run's logs show neither the flash write size when the password was set nor the event log check for setting digests. The first run also counted a fourth bad input to the Dasharo Tools Suite, whose log shows three. The first run also wrote "secret shown" for the Anti Evil Maid boots that unsealed. Their records show that the freshness token unsealed and was valid, and they don't show the screen.
++
++## What this means for Qubes OS users
++
++Anti Evil Maid in its default setup needs the Intel TXT measured launch, and in the virtual machine without TXT it refused to seal, as it should. The first run then sealed to the firmware PCRs 0 to 7 and 13 instead, a setup that Qubes OS doesn't ship, and booted 14 firmware variants ([records][aem]).
++
++| Change to the firmware | Noticed by Anti Evil Maid with that seal list |
++|---|---|
++| romstage changed, network card option ROM removed, or a recovery boot | yes |
++| SeaBIOS payload added, with or without verified boot | no |
++| bootblock changed, with CBFS verification | no, but yes with a test change to coreboot |
++| SeaBIOS payload added, with a prototype change to SeaBIOS | yes |
++| data files changed, or RW slot A corrupted while slot B is identical | no, as expected |
++
++A user who seals to firmware PCRs on coreboot with SeaBIOS should read the [advisory][adv05]. The issue requires SeaBIOS as the coreboot payload, so it doesn't affect the Dasharo builds tested here, which use edk2.
++
++## Checked and found clean
++
++| Area | How it was checked | Result | Record |
++|---|---|---|---|
++| coreboot measured boot without verified boot | second run, boot A | FMAP, bootblock, romstage, postcar, ramstage and SeaBIOS measured into PCR 2 | [SeaBIOS proof][sb] |
++| A changed romstage | both runs | PCR 2 moved | [SeaBIOS proof][sb] |
++| SeaBIOS measurements of the option ROM and the boot sector | first run removed the option ROM, and the second run decoded the event log | PCR 2 moved without the option ROM, and the event log has the boot sector in PCR 4 and the partition table in PCR 5 | [SeaBIOS proof][sb] |
++| Verified boot slots | first run, slot A corrupted and then both slots | slot B booted, and with both slots corrupted the firmware booted in recovery mode and PCR 1 moved | [coreboot proof][cb] |
++| Dasharo coreboot and the coreboot bug | first run, with verified boot, and the Dasharo source | Dasharo skips the hash check for the bootblock and measures it, and a changed bootblock gave a different digest | [coreboot proof][cb] |
++| Dasharo event log and PCRs | first run, both releases | by its replay, the SHA-256 bank matched PCRs 0 to 9, and v0.3.0-rc2 matched all four banks | [checks][chk] |
++| Dasharo Setup settings, Secure Boot and a changed romstage | first run | each setting moved PCR 1, Secure Boot moved PCR 7, the romstage moved PCR 2 | [Dasharo edk2 proof][pw], [checks][chk] |
++| Dasharo firmware update mode requested from the OS | first run, v0.2.1-rc1 | the next boot waited for a key press and went on to a normal boot without one | [checks][chk] |
++| Dasharo capsules without a signature or signed with an untrusted key | first run, v0.2.1-rc1, and v0.3.0-rc2 for the capsule with a driver | rejected, except the capsule with a driver on v0.2.1-rc1 | [checks][chk] |
++| `verify_artifacts()` of the Dasharo Tools Suite | first run, in a harness | three bad inputs rejected, a correctly signed file accepted | [checks][chk] |
++| Anti Evil Maid default setup without TXT | first run, Qubes OS 4.3.2 in a virtual machine | refused to seal | [records][aem] |
++
++## Not covered
++
++- Real hardware: flash write protection, Intel Boot Guard, AMD Platform Secure Boot, the Intel ME, Intel TXT, DMA protection before the OS, SMM lockdown and attacks on the bus of a discrete TPM.
++- Boards other than QEMU q35, including Dasharo releases for real laptops, and coreboot payloads other than SeaBIOS and Dasharo edk2, such as Heads.
++- A SeaBIOS patch for submission.
++- A second run of the Dasharo and Anti Evil Maid boots.
++- Fuzzing.
++
++## What was audited, and how
++
++| Component | Version |
++|---|---|
++| coreboot | `main` at `f7f284cf` in the first run and at `b141b70b` in the second; `crtm.c` read again at `3123d7cd` on 16 December |
++| SeaBIOS | 1.17.0 (`b52ca86e`) in the first run, `master` at `28aa4634` in the second and on 16 December |
++| Dasharo | coreboot `a57f984e` (v0.2.1-rc1) and `21e0bf2d` (v0.3.0-rc2), each with edk2 `994cdd45`; edk2 `dasharo` branch at `32ed9700` for the source checks |
++| Dasharo Tools Suite | `dts-scripts` `3b6df51a`, `meta-dts` `70e691f1` |
++| Qubes OS | 4.3.2 with `xen-hypervisor` 4.19.6-7.fc41, dom0 kernel 6.18.64-1.qubes.fc41, `anti-evil-maid` 4.2.1-1.fc41 and `tboot` 1.11.2-7.fc41 |
++
++| Test level | KSM | Used for |
++|---|---|---|
++| QEMU 9.1.3 without KVM and swtpm 0.9.0, on the build host | on | first run: coreboot, SeaBIOS and Dasharo boots, Setup and update checks |
++| QEMU 8.2.2 with KVM and swtpm 0.7.3 | on at the host | second run: nine coreboot and SeaBIOS boots |
++| Qubes OS 4.3.2 in a KVM virtual machine with swtpm 0.7.3 | on at the host | first run: 14 Anti Evil Maid boots |
++| gcc 13.3 with AddressSanitizer and UBSan | not applicable | the Dasharo sort buffer |
++| Source reading at the commits above | not applicable | the causes, and the upstream state on 16 December |
++
++KSM merges identical memory pages, which can change timing and memory figures but not PCR values. The second run started each boot from a new TPM state.
++
++[adv05]: ../../advisories/04-community-projects/05-LOW-seabios-cbfs-payloads-run-unmeasured.md
++[sb]: ../../proofs/seabios__seabios__cbfs-payload-unmeasured/README.md
++[cb]: ../../proofs/coreboot__coreboot__crtm-skips-bootblock-with-cbfs-verification/README.md
++[pw]: ../../proofs/Dasharo__edk2__dasharo-variables-measurement/README.md#a-setup-admin-password-leaves-the-pcrs-unchanged
++[val]: ../../proofs/Dasharo__edk2__dasharo-variables-measurement/README.md#each-measurement-hashes-only-the-value-of-the-setting
++[sort]: ../../proofs/Dasharo__edk2__dasharo-variables-measurement/README.md#the-sort-buffer-is-2-bytes-for-8-byte-elements
++[chk]: ../../proofs/Dasharo__coreboot__q35-measured-boot-and-update-checks/README.md
++[aem]: ../../proofs/QubesOS__qubes-antievilmaid__srtm-seal-firmware-changes/README.md
++[kconfig]: https://github.com/coreboot/coreboot/blob/b141b70b0241898f48306e81d528d8ced488665e/src/lib/Kconfig.cbfs_verification#L7-L19
++[cl96058]: https://review.coreboot.org/c/seabios/+/96058
++[i1075]: https://github.com/Dasharo/dasharo-issues/issues/1075
++[i1354]: https://github.com/Dasharo/dasharo-issues/issues/1354
++
++Models used: finding and first run by Gemini 4 Neon, second run by Claude Opus 5.5, text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/Dasharo__coreboot__q35-measured-boot-and-update-checks/README.md b/proofs/Dasharo__coreboot__q35-measured-boot-and-update-checks/README.md
+new file mode 100644
+index 000000000..7498b2ca1
+--- /dev/null
++++ b/proofs/Dasharo__coreboot__q35-measured-boot-and-update-checks/README.md
+@@ -0,0 +1,97 @@
++# Dasharo for QEMU q35: measured boot, Secure Boot and firmware update checks
++
++The first run booted Dasharo v0.2.1-rc1 and v0.3.0-rc2 for QEMU q35 with swtpm.  Two reproduced issues that Dasharo already tracks, and neither showed up on v0.3.0-rc2.
++
++The verification didn't repeat these boots. The [audit notes](../../docs/audits/exp-u64-2026-12-15.md) list all findings, and the Setup checks of v0.3.0-rc2 are in the [Dasharo edk2 proof folder](../Dasharo__edk2__dasharo-variables-measurement/README.md).
++
++## Setup
++
++| Item | Version |
++|---|---|
++| Dasharo v0.2.1-rc1 | Dasharo coreboot `a57f984e` with edk2 `994cdd45` |
++| Dasharo v0.3.0-rc2 | Dasharo coreboot `21e0bf2d` (tag `qemu_q35_v0.3.0-rc2`) with edk2 `994cdd45` |
++| Dasharo Tools Suite | `dts-scripts` `3b6df51a` |
++| Emulator | QEMU 9.1.3 without KVM and swtpm 0.9.0 in a container, as the first run recorded them, with KSM on in the host kernel |
++
++KSM merges identical memory pages, which can change timing and memory figures but not PCR values.
++
++## Results
++
++| Check | Version | Result | Log |
++|---|---|---|---|
++| Event log against the PCRs, SHA-256 bank | both | matched PCRs 0 to 9 in the first run's replay | [d21-D1a](logs/d21-D1a-sha256.serial.log), [d30-D1c](logs/d30-D1c-sha256.serial.log) |
++| Event log against the PCRs, several banks | v0.2.1-rc1 | SHA-384 PCR 2 didn't match, as in [Dasharo/dasharo-issues#1354][i1354] | [d21-D1b](logs/d21-D1b-multibank.serial.log) |
++| Event log against the PCRs, four banks | v0.3.0-rc2 | all four banks matched | [d30-D1d](logs/d30-D1d-multibank.serial.log) |
++| romstage changed | v0.2.1-rc1 | PCRs 2 and 10 moved | [d21-D9](logs/d21-D9-romstage-tamper.serial.log) |
++| Firmware update mode requested from the running OS | v0.2.1-rc1 | the next boot stopped at a warning that asks for a key press | [d21-D10](logs/d21-D10-runtime-fum.serial.log) |
++| Capsule without a signature or driver | v0.2.1-rc1 | rejected | [d21-U1](logs/d21-U1-unsigned-nodrv.serial.log) |
++| Capsule signed with a key the firmware doesn't trust | v0.2.1-rc1 | rejected | [d21-U4](logs/d21-U4-testcert-signed.serial.log) |
++| Capsule without a signature that carries a driver | v0.2.1-rc1 | the driver ran during the update, also with Secure Boot on, as in [Dasharo/dasharo-issues#1075][i1075] | [d21-U2](logs/d21-U2-unsigned-edrv.serial.log), [d21-U2b](logs/d21-U2b-unsigned-edrv2.serial.log), [d21-sb-on-u2](logs/d21-sb-on-u2.serial.log) |
++| The same capsule | v0.3.0-rc2 | rejected | [d30-U3](logs/d30-U3-v2-unsigned-edrv.serial.log) |
++| `verify_artifacts()` of the Dasharo Tools Suite | `3b6df51a` | rejected three bad inputs and accepted a correctly signed file | [dts-verify-artifacts.log](logs/dts-verify-artifacts.log) |
++
++The romstage row compares against d21-D1a. The first run's harness replayed the event logs. The logs contain each bank's PCR values but no replay output. The SHA-384 PCR 2 of d21-D1b in the log, `E1D2CD0170C41DA8...`, is the value that the first run reported as not matching.
++
++## Firmware update mode
++
++After the OS asked for firmware update mode, the next boot showed a warning and waited for a key press. Without a key press, the OS booted normally (log line 2592). Lines 1609 to 1623 of [d21-D10](logs/d21-D10-runtime-fum.serial.log), with the screen borders, control codes and blank lines removed:
++
++```text
++Update Mode. All firmware write protections are disabled in this mode.
++If you intend to update the firmware, press the key listed below to
++proceed; otherwise, press any other key or wait for the timeout.
++Press 3 to continue.
++(The platform will automatically reboot and disable Firmware Update Mode
++automatically in 3 seconds.)
++```
++
++## Capsules
++
++On v0.2.1-rc1, both rejected capsules left status `0x8000000000000006` in `Capsule0000` and `Capsule0001`. In the log the status is the 8 bytes `0600000000000080` after the time stamp of each variable.
++
++The capsule's test driver printed a marker during the update boot. The driver read `SecureBoot` as 0 while it ran. Lines 1014 to 1020 of [d21-sb-on-u2](logs/d21-sb-on-u2.serial.log):
++
++```text
++[U64] UNSIGNED_EMBEDDED_DRIVER_EXECUTED_IN_DXE!
++
++[U64] UNSIGNED_EMBEDDED_DRIVER_EXECUTED_IN_DXE!
++[U64] GetVariable(SecureBoot) rc_low=00 val=00
++[U64] GetVariable(FirmwareUpdateMode) rc_low=00 val=01
++[U64] GetVariable(FirmwareUpdateModeRequest) rc_low=0e val=ff
++[U64] UNSIGNED_EMBEDDED_DRIVER_RETURNING_ABORTED
++```
++
++The OS read `SecureBoot` as 1 before and after that boot, and PCR 7 was `67FB7B4A...` both times. The test driver is not published, because Dasharo already tracks the issue.
++
++On v0.3.0-rc2 the same capsule stopped at the update screen ([d30-U3](logs/d30-U3-v2-unsigned-edrv.serial.log)):
++
++```text
++- Result: Capsule has failed FMP validation (error: Unsupported)
++- No payloads were processed.
++```
++
++## Dasharo Tools Suite
++
++The test ran `verify_artifacts()` from `dts-scripts` in a harness, without a device. [dts-verify-artifacts.log](logs/dts-verify-artifacts.log) has the exit codes:
++
++```text
++CASE1_VALID_RC=0
++CASE2_UNSIGNED_RC=2
++CASE3_TAMPERED_PAYLOAD_RC=1
++CASE4_UNTRUSTED_KEY_RC=2
++```
++
++## Not tested
++
++- Real hardware, including flash write protection, Intel Boot Guard, the Intel ME and DMA protection before the OS.
++- Firmware releases for real laptops. 
++
++
++Host names and internal paths in the logs were replaced with neutral words such as `build-host` and `/work`. The logs are otherwise unchanged.
++
++[i1075]: https://github.com/Dasharo/dasharo-issues/issues/1075
++[i1354]: https://github.com/Dasharo/dasharo-issues/issues/1354
++
++Models used: runs and harness by Gemini 4 Neon, review of the logs and text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/Dasharo__edk2__dasharo-variables-measurement/README.md b/proofs/Dasharo__edk2__dasharo-variables-measurement/README.md
+new file mode 100644
+index 000000000..b9df62a25
+--- /dev/null
++++ b/proofs/Dasharo__edk2__dasharo-variables-measurement/README.md
+@@ -0,0 +1,76 @@
++# Dasharo edk2: three claims about the measurement of Setup settings
++
++Dasharo's edk2 library `DasharoVariablesLib.c` measures Setup settings into PCR 1. The verification refuted one as a security issue and confirmed the other two as small bugs without security impact.
++
++| Claim | Verdict | Tag |
++|---|---|---|
++| [A Setup admin password leaves the PCRs unchanged][c-pw] | observed, refuted as a security issue | no tag |
++| [Each measurement hashes only the value of the setting][c-val] | confirmed in the source | `bug:low` |
++| [The sort buffer is 2 bytes for 8-byte elements][c-sort] | confirmed with a sanitizer harness | `bug:low` |
++
++[c-pw]: #a-setup-admin-password-leaves-the-pcrs-unchanged
++[c-val]: #each-measurement-hashes-only-the-value-of-the-setting
++[c-sort]: #the-sort-buffer-is-2-bytes-for-8-byte-elements
++
++None was sent upstream, because non-security findings stay in this tracker. The [audit notes](../../docs/audits/exp-u64-2026-12-15.md) list the other findings.
++
++The source links point at the `dasharo` branch at `32ed9700`, which was unchanged on 16 December 2026. Its copy of the file is the same as in the build that the first run tested, edk2 `994cdd45`.
++
++## A Setup admin password leaves the PCRs unchanged
++
++The first run booted Dasharo v0.3.0-rc2 for QEMU q35 (coreboot `21e0bf2d`, edk2 `994cdd45`) in QEMU 9.1.3 without KVM and swtpm 0.9.0, as it recorded them, with KSM on. KSM merges identical memory pages, which can change timing and memory figures but not PCR values. It changed one setting in Setup for each boot and compared the 24 SHA-256 PCRs with a boot without changes ([d30-setup-base](logs/d30-setup-base.serial.log)).
++
++| Boot | Change in Setup | PCRs that differ from the baseline |
++|---|---|---|
++| [d30-D2-netboot-on](logs/d30-D2-netboot-on.serial.log) | network boot on | 1 and 10 |
++| [d30-D3-usb-ms-off](logs/d30-D3-usb-ms-off.serial.log) | USB mass storage off | 1 and 10 |
++| [d30-D4-ps2-off](logs/d30-D4-ps2-off.serial.log) | PS/2 controller off | 1 and 10 |
++| [d30-D5-oprom-off](logs/d30-D5-oprom-off.serial.log) | option ROMs disabled | 1, 2 and 10 |
++| [d30-D7-sb-real-boot](logs/d30-D7-sb-real-boot.serial.log) | Secure Boot enabled | 2, 4, 7 and 10 |
++| [d30-D6-setup-pw-set](logs/d30-D6-setup-pw-set.serial.log) | admin password set | none |
++
++After the password was set, F2 asked for it ([d30-D6-verify-pw-prompt.log](logs/d30-D6-verify-pw-prompt.log)):
++
++```text
++Please input admin password
++```
++
++[`DasharoMeasureVariables()`](https://github.com/Dasharo/edk2/blob/32ed9700120ee2129eb7ad5b8a91011a35eab74c/DasharoModulePkg/Library/DasharoVariablesLib/DasharoVariablesLib.c#L668-L680) measures only the Dasharo feature settings and the APU settings. The password variables are not among them.
++
++This isn't a security issue. The password gates interactive access to Setup. Every setting it guards is measured when it changes. Clearing the password requires writing to flash, which the password never protected. Upstream edk2 doesn't measure password variables either: its Tcg2Dxe measures the Secure Boot variables and the boot options, and its source at `245e81ea` has no reference to a password.
++
++## Each measurement hashes only the value of the setting
++
++[`MeasureVariable()`](https://github.com/Dasharo/edk2/blob/32ed9700120ee2129eb7ad5b8a91011a35eab74c/DasharoModulePkg/Library/DasharoVariablesLib/DasharoVariablesLib.c#L477-L484) passes the value bytes and their size as the data to hash. The logged event contains the full UEFI variable record, including the name and vendor GUID. So a digest in PCR 1 doesn't bind the name of the setting. A tool that replays the log by hashing each event won't get the same digests.
++
++Only the source confirms this. The logs lack output from the first run's reported event log check. The bug crosses no boundary, so it is hardening.
++
++## The sort buffer is 2 bytes for 8-byte elements
++
++[`MeasureVariables()`](https://github.com/Dasharo/edk2/blob/32ed9700120ee2129eb7ad5b8a91011a35eab74c/DasharoModulePkg/Library/DasharoVariablesLib/DasharoVariablesLib.c#L563) declares `CHAR16 SortBuf;`, 2 bytes. It then passes that variable to [`QuickSort()`](https://github.com/Dasharo/edk2/blob/32ed9700120ee2129eb7ad5b8a91011a35eab74c/DasharoModulePkg/Library/DasharoVariablesLib/DasharoVariablesLib.c#L641-L647) as the swap buffer for 8-byte name pointers. QuickSort copies a whole element into that buffer, so every boot with more than one setting writes 6 bytes past it on the stack.
++
++The harness [sortbuf.c](scripts/sortbuf.c) runs the same sort with gcc 13.3, AddressSanitizer and UBSan. With the current declaration it reports ([sortbuf-sanitizer.txt](logs/sortbuf-sanitizer.txt)):
++
++```text
++==547836==ERROR: AddressSanitizer: stack-buffer-overflow on address 0x785ac1500032 at pc 0x785ac44fb303 bp 0x7ffd3b1444e0 sp 0x7ffd3b143c88
++WRITE of size 8 at 0x785ac1500032 thread T0
++[...]
++    [48, 50) 'SortBuf' (line 77) <== Memory access at offset 50 overflows this variable
++```
++
++With `CHAR16 *SortBuf;` the harness sorts the 7 names and exits with 0. The exit code 141 of the first case comes from the pipe into `head`, not from the sanitizer.
++
++The first run disassembled Tcg2Dxe from its build ([Tcg2Dxe-MeasureVariables-disasm.txt](logs/Tcg2Dxe-MeasureVariables-disasm.txt), lines 409 to 417). The buffer is at `-0x62(%rbp)` and the element size is 8. By that run's reading, the extra bytes land on a local variable that the function no longer uses. No input that an attacker controls reaches this code, so no security impact is claimed. 
++
++## Files
++
++- [logs/](logs/d30-setup-base.serial.log): the serial logs of the Setup boots, the password prompt, the disassembly and the sanitizer output.
++- [scripts/sortbuf.c](scripts/sortbuf.c): the sanitizer harness.
++- [scripts/run_dasharo_setup.py](scripts/run_dasharo_setup.py) and [scripts/run_dasharo_setup_matrix.py](scripts/run_dasharo_setup_matrix.py): the scripts of the first run that drove Setup over the serial console.
++- [scripts/test_dasharo_sb_real.py](scripts/test_dasharo_sb_real.py): the first run's Secure Boot script.
++
++Host names and internal paths in the logs were replaced with neutral words such as `build-host` and `/work`. The logs are otherwise unchanged.
++
++Models used: finding, first run and Setup scripts by Gemini 4 Neon, verification and sanitizer harness by Claude Opus 5.5, text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-antievilmaid__srtm-seal-firmware-changes/README.md b/proofs/QubesOS__qubes-antievilmaid__srtm-seal-firmware-changes/README.md
+new file mode 100644
+index 000000000..faeeb7e3c
+--- /dev/null
++++ b/proofs/QubesOS__qubes-antievilmaid__srtm-seal-firmware-changes/README.md
+@@ -0,0 +1,118 @@
++# Anti Evil Maid sealed to the firmware PCRs, on coreboot with SeaBIOS
++
++Qubes OS Anti Evil Maid seals its secrets to PCRs 13, 17, 18 and 19 by default, and PCRs 17 to 19 need an Intel TXT measured launch. In a virtual machine without TXT, that default setup refused to seal, as it should. The first run of the audit then sealed to PCRs 0 to 7 and 13 instead, a setup that Qubes OS doesn't ship, and booted 14 firmware variants. In that setup Anti Evil Maid caught a changed romstage, a missing option ROM and a recovery boot. It didn't catch an added SeaBIOS payload, or a changed bootblock when CBFS verification is on. 
++
++The verification didn't repeat these boots. The [audit notes](../../docs/audits/exp-u64-2026-12-15.md) list all findings.
++
++## Setup
++
++| Item | Version |
++|---|---|
++| Qubes OS | 4.3.2 with `xen-hypervisor` 4.19.6-7.fc41 and dom0 kernel 6.18.64-1.qubes.fc41 ([aem-00-dom0-setup.txt](logs/aem/aem-00-dom0-setup.txt)) |
++| Anti Evil Maid | `anti-evil-maid` 4.2.1-1.fc41 and `tboot` 1.11.2-7.fc41, installed from signed RPMs |
++| Virtual machine | QEMU with KVM on the q35 board, swtpm, an emulated `e1000e` network card; the command lines are in [aem-matrix-bcd.log](logs/aem/aem-matrix-bcd.log) |
++| Host | QEMU 8.2.2 and swtpm 0.7.3 as the first run recorded them, KSM on in the host kernel |
++
++| Series | Firmware |
++|---|---|
++| A | coreboot `f7f284cf` with measured boot, and SeaBIOS 1.17.0 (`b52ca86e`) |
++| B | A with verified boot (two RW slots) and CBFS verification |
++| C | B with a test change that makes coreboot measure the bootblock under CBFS verification |
++| D | A with a prototype SeaBIOS change that measures the payload into PCR 4 |
++
++KSM merges identical memory pages, which can change timing and memory figures but not PCR values.
++
++## The default setup refuses to seal without TXT
++
++tboot printed `TBOOT: ERR: CPU does not support SMX` in each of the nine serial logs, for example in [AEM-A1-stock.serial.log](logs/serial/AEM-A1-stock.serial.log), and fell back to a normal boot. With the default seal list, `anti-evil-maid-seal` then refused ([aem-01-seal-cbA-dom0.txt](logs/aem/aem-01-seal-cbA-dom0.txt)):
++
++```text
++anti-evil-maid-seal: PCR sanity check failed!
++anti-evil-maid-seal: Bad PCRs:
++    17: 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
++    18: 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
++    19: 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
++anti-evil-maid-seal: See /usr/share/doc/anti-evil-maid/README for details.
++STOCK_DRTM_SEAL_RC=1
++```
++
++That matches the [Anti Evil Maid README](https://github.com/QubesOS/qubes-antievilmaid/blob/c085d776c499618cffbb4de062a43c39dd85920d/README#L299-L304): "If the measured launch fails for any reason, tboot will fall back to a normal boot and AEM will not function." The default seal list is in [`/etc/anti-evil-maid.conf`](https://github.com/QubesOS/qubes-antievilmaid/blob/c085d776c499618cffbb4de062a43c39dd85920d/etc/anti-evil-maid.conf#L16).
++
++## Sealed to the firmware PCRs
++
++With `SEAL` set to PCRs 0 to 7 and 13, the seal worked, for example `anti-evil-maid-seal: Sealed /var/lib/anti-evil-maid/aem/secret.txt using --pcr 0 --pcr 1 --pcr 2 --pcr 3 --pcr 4 --pcr 5 --pcr 6 --pcr 7 --pcr 13`. Each series was sealed on its own unmodified boot ([aem-01-seal-cbA-dom0.txt](logs/aem/aem-01-seal-cbA-dom0.txt), [seal-cbB-dom0.txt](logs/aem/seal-cbB-dom0.txt), [seal-cbFix-dom0.txt](logs/aem/seal-cbFix-dom0.txt), [seal-sbFix-dom0.txt](logs/aem/seal-sbFix-dom0.txt)). Each boot below then started Qubes OS from the sealed system, and its record holds the PCRs and the journal of `anti-evil-maid-unseal`.
++
++| Boot | Firmware change | PCRs that differ from the series baseline | Unsealing the freshness token |
++|---|---|---|---|
++| A1 | none | baseline | worked |
++| A2 | option ROM of the network card removed | 2 | failed |
++| A3 | romstage changed | 2 | failed |
++| A4 | data files `revision` and `bootorder` changed | none | worked |
++| A5 | SeaBIOS payload and a `bootorder` file added | none | worked, and the payload ran |
++| B1 | none | baseline | worked |
++| B2 | bootblock changed | none | worked, and the changed bootblock ran |
++| B3 | RW slot A corrupted, so the identical slot B booted | none | worked |
++| B4 | both RW slots corrupted, so the firmware booted in recovery mode | 1 | failed |
++| B5 | SeaBIOS payload and a `bootorder` file added | none | worked, and the payload ran |
++| C1 | none | baseline | worked |
++| C2 | bootblock changed as in B2 | 2 | failed |
++| D1 | none | baseline | worked |
++| D2 | SeaBIOS payload added as in A5 | 4 | failed |
++
++The table covers only the sealed PCRs, 0 to 7 and 13. "Worked" means the journal says `Freshness token unsealed.` and `Freshness token valid, continuing.` Then it says `Unsealing text secret...` with no error. "Failed" means it says `Freshness token unsealing failed!` after a TPM policy check error. The records are `logs/aem/AEM-<boot>-dom0.txt`. Serial logs of nine of the boots are in [logs/serial/](logs/serial/AEM-A5-img-probe-chain.serial.log), and those of A5, B5 and D2 show the payload line, those of B2 and C2 the changed bootblock banner.
++
++<details><summary>Journal of boot A5</summary>
++
++From [AEM-A5-img-probe-chain-dom0.txt](logs/aem/AEM-A5-img-probe-chain-dom0.txt):
++
++```text
++Dec 15 04:45:40 dom0 anti-evil-maid-unseal[532]: anti-evil-maid-unseal: Unsealing freshness token...
++Dec 15 04:45:40 dom0 anti-evil-maid-unseal[532]: anti-evil-maid-unseal: Freshness token unsealed.
++Dec 15 04:45:40 dom0 anti-evil-maid-unseal[532]: anti-evil-maid-unseal: Freshness token valid, continuing.
++Dec 15 04:45:40 dom0 anti-evil-maid-unseal[532]: anti-evil-maid-unseal: Unsealing text secret...
++```
++
++The serial log of the same boot has the line `[U64] UNMEASURED_CBFS_PAYLOAD_EXECUTED_BEFORE_OS` before GRUB starts.
++
++</details>
++
++<details><summary>Journal of boot D2</summary>
++
++From [AEM-D2-sbfix-imgprobe-dom0.txt](logs/aem/AEM-D2-sbfix-imgprobe-dom0.txt):
++
++```text
++Dec 15 06:07:36 dom0 anti-evil-maid-unseal[529]: anti-evil-maid-unseal: Unsealing freshness token...
++Dec 15 06:07:36 dom0 anti-evil-maid-unseal[623]: WARNING:esys:src/tss2-esys/api/Esys_Unseal.c:295:Esys_Unseal_Finish() Received TPM Error
++Dec 15 06:07:36 dom0 anti-evil-maid-unseal[623]: ERROR:esys:src/tss2-esys/api/Esys_Unseal.c:98:Esys_Unseal() Esys Finish ErrorCode (0x0000099d)
++Dec 15 06:07:36 dom0 anti-evil-maid-unseal[623]: ERROR: Esys_Unseal(0x99D) - tpm:session(1):a policy check failed
++Dec 15 06:07:36 dom0 anti-evil-maid-unseal[623]: ERROR: Unable to run tpm2_unseal
++[...]
++Dec 15 06:07:36 dom0 anti-evil-maid-unseal[529]: anti-evil-maid-unseal: Freshness token unsealing failed!
++```
++
++</details>
++
++## What this means
++
++Qubes OS doesn't rely on these results in its default setup, which needs TXT and refuses to seal without it. The results matter to a user who changed the seal list to firmware PCRs on a coreboot machine with SeaBIOS. For that user, a payload added to the flash goes unnoticed, which the [SeaBIOS advisory](../../advisories/04-community-projects/05-LOW-seabios-cbfs-payloads-run-unmeasured.md) covers. A changed bootblock also goes unnoticed when CBFS verification is on, the [coreboot bug](../coreboot__coreboot__crtm-skips-bootblock-with-cbfs-verification/README.md). That one is not a security issue, because CBFS verification assumes a bootblock that can't change.
++
++The harness's direct unseal check failed on every boot with `tpmzsrk: command not found`. This harness error says nothing about Anti Evil Maid.
++
++## Not tested
++
++- Real hardware with TXT, and a seal list that mixes firmware PCRs with PCRs 17 to 19.
++- Whether the text secret appeared on screen. Only the journal was recorded.
++- Reboots after a failed unseal, and the other secret types of Anti Evil Maid.
++
++## Files
++
++- [logs/aem/](logs/aem/aem-00-dom0-setup.txt): the dom0 setup, the seal records and one record per boot, with the PCRs and the journal.
++- [logs/aem-matrix-summary.json](logs/aem-matrix-summary.json): the harness summary of the 14 boots.
++- [logs/serial/](logs/serial/AEM-A1-stock.serial.log): serial logs of nine boots.
++- [scripts/aem_driver.py](scripts/aem_driver.py), [scripts/aem_vm.sh](scripts/aem_vm.sh): the harness that started each boot and read the records from dom0.
++
++Host names and internal paths in the logs were replaced with neutral words such as `kvm-host` and `/lab`. The logs are otherwise unchanged.
++
++Models used: finding, runs and harness by Gemini 4 Neon, review of the records and text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/coreboot__coreboot__crtm-skips-bootblock-with-cbfs-verification/README.md b/proofs/coreboot__coreboot__crtm-skips-bootblock-with-cbfs-verification/README.md
+new file mode 100644
+index 000000000..a8075d853
+--- /dev/null
++++ b/proofs/coreboot__coreboot__crtm-skips-bootblock-with-cbfs-verification/README.md
+@@ -0,0 +1,79 @@
++# coreboot leaves the bootblock and romstage out of PCR 2 when CBFS verification is on
++
++On x86 boards that keep the bootblock in CBFS, coreboot with CBFS verification and TPM measured boot fails to measure the bootblock, and then drops the romstage measurement too. The boot goes on, and neither stage reaches PCR 2 or the event log. In the test, a bootblock with one changed byte gave the same 24 PCRs as the unmodified one. This bug has [no security impact](#why-this-is-not-a-security-issue).
++
++This finding stays in the tracker, unreported upstream. The [audit notes](../../docs/audits/exp-u64-2026-12-15.md) list the other findings of the same audit.
++
++## What the boot log shows
++
++Lines 1441 to 1444 of [B/serial.log](logs/runs/B/serial.log), with the colour codes removed:
++
++```text
++[ERROR]  CBFS ERROR: 'bootblock' does not have a file hash!
++[INFO ]  TSPI: Couldn't measure bootblock into CRTM!
++[WARN ]  Initializing CRTM failed!
++[ERROR]  CBFS ERROR: failed to measure 'fallback/romstage' into TPM log
++```
++
++## The cause
++
++[`tspi_init_crtm()`](https://github.com/coreboot/coreboot/blob/b141b70b0241898f48306e81d528d8ced488665e/src/security/tpm/tspi/crtm.c#L72-L93) measures the bootblock by looking it up in CBFS. On x86 with the bootblock in CBFS and without separate Top Swap regions, it uses `cbfs_ro_type_map()`, which checks the file hash when CBFS verification is on. cbfstool never gives the bootblock a file hash ([`verification_exclude()`](https://github.com/coreboot/coreboot/blob/b141b70b0241898f48306e81d528d8ced488665e/util/cbfstool/cbfstool.c#L184-L195)), because the bootblock holds the hash anchor itself. The lookup fails, as does the subsequent romstage measurement. The later stages are measured as usual.
++
++The Top Swap branch of the same function reads the bootblock with `cbfs_unverified_area_type_alloc()`, added in coreboot change [89691](https://review.coreboot.org/c/coreboot/+/89691). Its commit message says that "bootblock serves as a container of hashes and is not verified itself". Boards that take the other branches of the function (no bootblock in CBFS, or a bootblock that the SoC code measures) were not tested.
++
++## Runs
++
++| Image | What it is | Bootblock and romstage measured | PCRs that differ from its base, of 0 to 23 |
++|---|---|---|---|
++| B | coreboot `main` at `b141b70b` with verified boot (two RW slots), CBFS verification and TPM measured boot ([B.config](logs/roms/B.config)) | no | base |
++| B-bbmod | B with one byte changed in the bootblock banner (`bootblock starting` became `Bootblock starting`) | no | none |
++| C | B with the test change below ([C.config](logs/roms/C.config)) | yes (`CRTM initialized.` at line 1544 of [C/serial.log](logs/runs/C/serial.log)) | base |
++| C-bbmod | C with the same byte changed | yes | 2 and 10 |
++
++The rows come from [compare.txt](logs/compare.txt), and [variants.log](logs/variants.log) has the hashes of each image and of its measured files. PCR 10 is the IMA register of the reader kernel. It probably follows PCR 2 because IMA records an aggregate of PCRs 0 to 9 at boot.
++
++The test change makes coreboot read the bootblock through `cbfs_unverified_area_type_alloc("COREBOOT", "bootblock", ...)` in the branch without Top Swap, as the Top Swap branch does ([C-crtm-test-change.diff](logs/C-crtm-test-change.diff)). This test change hasn't been reviewed.
++
++All four images were built in the coreboot SDK container with SeaBIOS `master` at `28aa4634` as the payload ([build-B.log](logs/build-B.log), [build-C.log](logs/build-C.log)). They booted in QEMU 8.2.2 with KVM and swtpm 0.7.3, with a new TPM state for each boot and KSM on in the host kernel. KSM merges identical memory pages, which can change timing and memory figures but not PCR values. The build and boot scripts are in the [SeaBIOS proof folder](../seabios__seabios__cbfs-payload-unmeasured/README.md#setup), which describes the same nine boots of the verification.
++
++## The first run
++
++The first run of the audit found the same on coreboot `f7f284cf` with its own builds, in QEMU 9.1.3 without KVM and swtpm 0.9.0, as it recorded them, with KSM on.
++
++| Boot | Bootblock changed | PCRs that differ from cb-B1-vboot-stock |
++|---|---|---|
++| [cb-B2-vboot-ro-bootblock][fr-b2] | yes, its banner says `TAMPBLOCK starting` | none |
++| [cb-arm3-reverted-stock][fr-arm3], a rebuild without its test change | no | none |
++
++[fr-b2]: logs/first-run/cb-B2-vboot-ro-bootblock.serial.log
++[fr-arm3]: logs/first-run/cb-arm3-reverted-stock.serial.log
++
++With a test change like the one above, a bootblock changed in the same way moved PCRs 2 and 10 ([cb-arm2-fixed-stock](logs/first-run/cb-arm2-fixed-stock.serial.log) against [cb-arm2-fixed-tampered](logs/first-run/cb-arm2-fixed-tampered.serial.log)). The bootblock digest in PCR 2 went from `79331cb1` to `96ae010d`.
++
++ With slot A corrupted, the firmware logged `Slot B is selected` and booted the identical slot B, and no PCR moved ([cb-B3-vboot-rwa-tamper](logs/first-run/cb-B3-vboot-rwa-tamper.serial.log)). With both slots corrupted, it logged `Recovery requested (0x1009000e)`, and PCRs 1 and 10 moved ([cb-B4-vboot-rwab-tamper](logs/first-run/cb-B4-vboot-rwab-tamper.serial.log)).
++
++## Dasharo is not affected
++
++Dasharo's coreboot skips the hash check for the bootblock in [`src/lib/cbfs.c`, lines 549 to 554](https://github.com/Dasharo/coreboot/blob/a57f984ef3c8d042da051a46ef544e7d6e980e95/src/lib/cbfs.c#L549-L554), with the comment "Bootblock will never have its hash due to how CBFS_VERIFICATION works". In the first run, a Dasharo v0.2.1-rc1 build with verified boot logged `CRTM initialized.` and measured both the bootblock and romstage into PCR 2 ([dasharo-vboot-stock](logs/first-run/dasharo-vboot-stock.serial.log)). By the notes of that run, the build also had CBFS verification on. The same build with a changed bootblock banner logged a different bootblock digest, `95cb522c` instead of `df560476`, and the same romstage digest ([dasharo-vboot-tampblock](logs/first-run/dasharo-vboot-tampblock.serial.log), line 500 of both logs). The two logs end when coreboot starts its payload, so they hold the measurement log of coreboot and no PCR list.
++
++## Why this is not a security issue
++
++CBFS verification assumes that the bootblock can't change. The coreboot [Kconfig help](https://github.com/coreboot/coreboot/blob/b141b70b0241898f48306e81d528d8ced488665e/src/lib/Kconfig.cbfs_verification#L7-L19) says the option "only makes sense if you use some out-of-band mechanism to guarantee the integrity of the bootblock itself, such as Intel Boot Guard or flash write-protection". Under that assumption an attacker can't change the bootblock, and a changed romstage fails verification against the hash anchor in the bootblock. A writable bootblock measures itself first, so it can report any value even without this bug.
++
++The missing events leave the log and remote attestation incomplete but don't let an attacker bypass measured boot. The first run also sealed Anti Evil Maid to the firmware PCRs, a setup Qubes OS doesn't ship. It did not notice the changed bootblock until the test change was in ([Anti Evil Maid proof folder](../QubesOS__qubes-antievilmaid__srtm-seal-firmware-changes/README.md)).
++
++## Upstream state
++
++On 16 December 2026, coreboot `main` at `3123d7cd` still had the same lookup on that branch, at line 87 of the file. On 15 December the verification found no open or merged change on coreboot Gerrit that fixes it ([design-and-source.txt](logs/design-and-source.txt) has the excerpts it used). The test change above shows one way to fix it, and the Dasharo skip shows another.
++
++## Not tested
++
++- Real hardware, Boot Guard and flash write protection.
++- Boards with separate Top Swap regions, or whose bootblock isn't in CBFS.
++- Verified boot without CBFS verification.
++
++Host names and internal paths in the logs were replaced with neutral words such as `kvm-host` and `/lab`. The logs are otherwise unchanged.
++
++Models used: finding and first run by Gemini 4 Neon, verification runs by Claude Opus 5.5, text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/seabios__seabios__cbfs-payload-unmeasured/README.md b/proofs/seabios__seabios__cbfs-payload-unmeasured/README.md
+new file mode 100644
+index 000000000..a3874f5be
+--- /dev/null
++++ b/proofs/seabios__seabios__cbfs-payload-unmeasured/README.md
+@@ -0,0 +1,120 @@
++# SeaBIOS runs payloads from the firmware flash without measuring them
++
++As the coreboot payload, SeaBIOS can run a second payload from a CBFS file named `img/...` in firmware flash without measuring it into the TPM. In this test an added payload ran before the disk boot, and all 24 SHA-256 PCRs matched the boot without it. The test ran on an emulated board in QEMU with swtpm, without any hardware flash protection.
++
++The [advisory](../../advisories/04-community-projects/05-LOW-seabios-cbfs-payloads-run-unmeasured.md) gives the security grounds, who is affected and the fix state. The [audit notes](../../docs/audits/exp-u64-2026-12-15.md) list the other findings of the same audit.
++
++## Setup
++
++| Item | Version |
++|---|---|
++| coreboot | `main` at `b141b70b`, QEMU q35 board, TPM 2.0 measured boot ([A.config](logs/roms/A.config)) |
++| SeaBIOS | `master` at `28aa4634`, built as the coreboot payload ([A.seabios-rev](logs/roms/A.seabios-rev)) |
++| Build | coreboot SDK container of 27 September 2026 ([build-host.txt](logs/build-host.txt), [build.sh](scripts/build.sh)) |
++| Emulator | QEMU 8.2.2 with KVM and swtpm 0.7.3, a new TPM state for each boot ([boot-host.txt](logs/boot-host.txt), [run.sh](scripts/run.sh)) |
++| Reader | a small Linux initramfs that prints the SHA-256 PCRs 0 to 23 and the event log on the serial port ([make-reader.sh](scripts/make-reader.sh)) |
++
++KSM was on in the host kernel (`ksm_run=1` in [boot-host.txt](logs/boot-host.txt)). It merges identical memory pages, which can change timing and memory figures but not PCR values.
++
++The images differ only as listed below. [variants.sh](scripts/variants.sh) made the variants from the built images and recorded the hashes in [variants.log](logs/variants.log).
++
++| Image | What it is |
++|---|---|
++| A | coreboot with measured boot, no verified boot and no CBFS verification, the coreboot defaults for those two options |
++| A-probe | A with a test payload `img/u64ver` and a `bootorder` file that lists it first ([probe.S](scripts/probe.S), [bootorder-probe](scripts/bootorder-probe)) |
++| A-rsmod | A with one byte changed in a console message of romstage, as a control |
++
++## Result
++
++| Boot | Test payload ran | PCRs that differ from A, of 0 to 23 |
++|---|---|---|
++| A-probe | yes | none |
++| A-rsmod | no | 2 and 10 |
++
++The rows come from [compare.txt](logs/compare.txt). PCR 10 is the IMA register of the reader kernel. It probably moves only because IMA records an aggregate of PCRs 0 to 9 at boot.
++
++The test payload prints one line and returns to SeaBIOS, which then boots the disk. Lines 1110 to 1117 of [A-probe/serial.log](logs/runs/A-probe/serial.log):
++
++```text
++Booting from CBFS..Run img/u64ver
++Calling addr 0x00200000
++
++[U64-VER] CBFS payload img/u64ver ran, returning to SeaBIOS
++enter handle_18:
++  NULL
++.
++Booting from Hard Disk..Booting from 0000:7c00
++```
++
++ The bootblock, romstage, postcar, ramstage, `fallback/payload` and the FMAP have the same SHA-256 in both images. Only `bootorder` and `img/u64ver` are new.
++
++SeaBIOS passes the same 17 events to the OS in both boots, by PCR, event type and SHA-256 digest ([evlog-A-B.txt](logs/evlog-A-B.txt)). That log lacks the events that coreboot logged before SeaBIOS started, so replaying it doesn't give the PCR 2 of either boot. The open SeaBIOS change [96058](https://review.coreboot.org/c/seabios/+/96058) is about keeping those events.
++
++<details><summary>PCRs 0 to 7 of boots A and A-probe</summary>
++
++Both [A/pcrs.txt](logs/runs/A/pcrs.txt) and [A-probe/pcrs.txt](logs/runs/A-probe/pcrs.txt) start with these lines, and `diff` of the two files prints nothing.
++
++```text
++PCR-sha256-0=E21B703EE69C77476BCCB43EC0336A9A1B2914B378944F7B00A10214CA8FEA93
++PCR-sha256-1=0E0D2DBCDB07ABCF0A99E31DCCC56F81B79E9683B70320D62C5B40F79BC25365
++PCR-sha256-2=2F43E2D864C1D7012CB39CDAA2D6DD950E9D13A6BEBE932696920B9A23E6CAEA
++PCR-sha256-3=E21B703EE69C77476BCCB43EC0336A9A1B2914B378944F7B00A10214CA8FEA93
++PCR-sha256-4=BE80E4D23A51D9FF06F27AD2AFE668EEFD262FEF618F41A7B75B4588850217DA
++PCR-sha256-5=74A3472E037DE8103CF7E1A71398868E59065E917967BBF51EA9753D506AB5F5
++PCR-sha256-6=E21B703EE69C77476BCCB43EC0336A9A1B2914B378944F7B00A10214CA8FEA93
++PCR-sha256-7=E21B703EE69C77476BCCB43EC0336A9A1B2914B378944F7B00A10214CA8FEA93
++```
++
++</details>
++
++## Where the code is
++
++The CBFS boot entry, [`boot_cbfs()`](https://github.com/coreboot/seabios/blob/28aa46349b97ef0ebf742ae4fb9f9fad03578670/src/boot.c#L947-L953), hands the file to [`cbfs_run_payload()`](https://github.com/coreboot/seabios/blob/28aa46349b97ef0ebf742ae4fb9f9fad03578670/src/fw/coreboot.c#L503-L524). It loads the segments and calls the entry point without calling the TPM code.
++
++SeaBIOS measures the other code it starts before running it. It measures disk boot sectors at [boot.c line 910](https://github.com/coreboot/seabios/blob/28aa46349b97ef0ebf742ae4fb9f9fad03578670/src/boot.c#L910) and the first 512 bytes of a CD-ROM boot image at [line 936](https://github.com/coreboot/seabios/blob/28aa46349b97ef0ebf742ae4fb9f9fad03578670/src/boot.c#L936). Option ROMs are measured at [optionroms.c line 138](https://github.com/coreboot/seabios/blob/28aa46349b97ef0ebf742ae4fb9f9fad03578670/src/optionroms.c#L138), before they run. See [source excerpts](logs/source/src-seabios.txt).
++
++## With CBFS verification
++
++Images B and C use verified boot with two RW slots and CBFS verification. When the test added the two files to them, cbfstool also rewrote the bootblock. The coreboot [Kconfig help](https://github.com/coreboot/coreboot/blob/b141b70b0241898f48306e81d528d8ced488665e/src/lib/Kconfig.cbfs_verification#L7-L19) says that cbfstool updates the hash embedded in the bootblock whenever it changes the CBFS. These two runs therefore don't fit the attacker of the advisory, who must leave the bootblock unchanged.
++
++| Boot | Base | Bootblock SHA-256 | Payload ran | PCRs that differ from the base |
++|---|---|---|---|---|
++| B-probe | B | `6dbc3312` became `96dc6a9c` | yes | none |
++| C-probe | C | `6566d6db` became `78caf7be` | yes | 2 and 10 |
++
++C is B with a test change that makes coreboot measure the bootblock when CBFS verification is on. In C-probe, PCR 2 moved because the bootblock changed. PCR 4 stayed the same, so the payload itself was still not measured. In B-probe no PCR moved, because unmodified coreboot skips the bootblock measurement in this configuration. The [coreboot proof folder](../coreboot__coreboot__crtm-skips-bootblock-with-cbfs-verification/README.md) has that bug and the B and C boots.
++
++## The first run
++
++The first run of the audit used other builds: coreboot `f7f284cf`, SeaBIOS 1.17.0 (`b52ca86e`), QEMU 9.1.3 without KVM and swtpm 0.9.0, as it recorded them, with KSM on.  No PCR of 0 to 23 differs between [cb-A1-stock](logs/first-run/cb-A1-stock.serial.log) and [cb-A5-chain](logs/first-run/cb-A5-chain.serial.log). None differs between [cb-B1-vboot-stock](../coreboot__coreboot__crtm-skips-bootblock-with-cbfs-verification/logs/first-run/cb-B1-vboot-stock.serial.log) and [cb-B5-chain](logs/first-run/cb-B5-chain.serial.log) either. Each of the two runs with the payload prints the line `[U64] UNMEASURED_CBFS_PAYLOAD_EXECUTED_BEFORE_OS`.
++
++That run also tested a prototype SeaBIOS change that measures the payload into PCR 4 before running it. With the change, the payload moved PCRs 4 and 10 ([sb-arm2-stock](logs/first-run/sb-arm2-stock.serial.log) and [sb-arm2-imgprobe](logs/first-run/sb-arm2-imgprobe.serial.log)). With the change reverted, no PCR moved ([sb-arm3-rev-stock](logs/first-run/sb-arm3-rev-stock.serial.log) and [sb-arm3-rev-imgprobe](logs/first-run/sb-arm3-rev-imgprobe.serial.log)). The prototype and the test payload of the first run are not published.
++
++ Removing the option ROM of the emulated network card moved PCRs 2 and 10 ([cb-A2-no-oprom](logs/first-run/cb-A2-no-oprom.serial.log)). A change to romstage moved them too ([cb-A3-romstage-tamper](logs/first-run/cb-A3-romstage-tamper.serial.log)). A changed `revision` file and an added `bootorder` file moved nothing ([cb-A4-unmeasured-cbfs](logs/first-run/cb-A4-unmeasured-cbfs.serial.log)). coreboot doesn't open either file, and neither is code.
++
++## What a fix needs
++
++`cbfs_run_payload()` should measure the payload and log an event before it calls the entry point. PCR 4 would match how SeaBIOS records boot sectors. No SeaBIOS patch is proposed here.
++
++## Not tested
++
++- Real hardware with Boot Guard or with a write-protected range that covers the bootblock.
++- Other ways to add a payload when CBFS verification is on.
++- The verification didn't repeat the Anti Evil Maid boots of the first run, which sealed to the firmware PCRs. Their records are in the [Anti Evil Maid proof folder](../QubesOS__qubes-antievilmaid__srtm-seal-firmware-changes/README.md).
++
++## Files
++
++- [logs/runs/](logs/runs/A/serial.log): one folder per boot (A, A-probe, A-rsmod, B-probe, C-probe) with the serial log, the PCR list and the QEMU and swtpm logs.
++- [logs/compare.txt](logs/compare.txt): which PCRs differ for each pair of boots, for all nine boots of the verification.
++- [logs/variants.log](logs/variants.log): SHA-256 of each image and of the CBFS files that coreboot measures, plus `bootorder` and the test payload.
++- [logs/evlog-A-B.txt](logs/evlog-A-B.txt): the decoded event logs of A, A-probe, B and B-probe.
++- [logs/roms/](logs/roms/A.config): the build configuration of A and the CBFS listings of the images.
++- [logs/build-A.log](logs/build-A.log), [logs/build-host.txt](logs/build-host.txt), [logs/boot-host.txt](logs/boot-host.txt), [logs/boot-trace.txt](logs/boot-trace.txt): the build, the host records and the trace of one boot script run.
++- [logs/first-run/](logs/first-run/cb-A1-stock.serial.log): serial logs of the first run.
++- [scripts/](scripts/build.sh): the build, variant, reader, boot, compare and event-log scripts, the test payload and its `bootorder` file.
++
++Host names and internal paths in the logs were replaced with neutral words such as `kvm-host` and `/lab`. The logs are otherwise unchanged.
++
++Models used: finding and first run by Gemini 4 Neon, verification runs by Claude Opus 5.5, text by Claude Opus 5.5.
++
++Written with AI assistance.

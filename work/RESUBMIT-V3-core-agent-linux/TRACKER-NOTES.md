@@ -14,5 +14,14 @@ Points found on the way that are not part of the four PRs. None is queued; each 
 3. **#704 harness lesson (our tooling, not upstream):** `qvm-remove` refuses a net qube that another qube still names as its
    net qube, even when both are halted; a script that recreates a firewall qube must clear the client's `netvm` first. The
    first live run of this lane hit it; the script now checks the firewall.py hash of each arm.
-4. **perf2bm and perf3bm hold throwaway templates of another lane**: `e2e-w2acal-*` (RESUBMIT-CODE-core-agent-linux-w2a, 15
+4. **`prose_writer.py` loses finished texts (our tooling, affects every lane; seen 16 Dec 02:03-03:17 UTC).** Three runs
+   for #704 each finished within about two minutes (the writer session's transcript under
+   `/srv/lanes/writer-agent/sessions/` ends with `stopReason: stop` and the full text), but the `omo --mode json -p`
+   process didn't exit afterwards. `run_writer()` waits in `subprocess.run(..., timeout=1800)`, so after 30 minutes it
+   raises `TimeoutExpired`, which nothing catches, and the text is lost; the retry loop added at 02:39 never runs for this
+   case. At 02:44 UTC about 17 other lanes' writer sessions had been running for 20 minutes or more, probably the same hang.
+   Workaround used here: send TERM to the finished `omo` child; `prose_writer.py` then parsed the output it already had and
+   wrote the draft and MODEL.txt normally. A fix in the tool would read the event stream and stop at `agent_end`, as
+   `council.py`'s `critique()` does.
+5. **perf2bm and perf3bm hold throwaway templates of another lane**: `e2e-w2acal-*` (RESUBMIT-CODE-core-agent-linux-w2a, 15
    Dec), last SWAP.log entry "START: throwaway templates e2e-w2acal-d703" without an END line. Not removed by this lane.

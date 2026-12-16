@@ -18,12 +18,12 @@ echo "== arm 1 (base): base core.py with the new tests"
 git show "$BASE:qubes_helper/core.py" > qubes_helper/core.py
 run
 echo "   truncated-archive test, 20 runs:"
-for i in $(seq 20); do one TestSafeRemoteTarExtractScript::test_truncated_archive_with_symlink_is_rejected; done | sort | uniq -c
+for i in $(seq 20); do one TestSafeRemoteTarExtractScript::test_symlink_in_a_truncated_archive_is_not_extracted; done | sort | uniq -c
 git checkout -q -- qubes_helper/core.py
 echo "== arm 2 (fix): branch head"
 run
 echo "   truncated-archive test, 20 runs:"
-for i in $(seq 20); do one TestSafeRemoteTarExtractScript::test_truncated_archive_with_symlink_is_rejected; done | sort | uniq -c
+for i in $(seq 20); do one TestSafeRemoteTarExtractScript::test_symlink_in_a_truncated_archive_is_not_extracted; done | sort | uniq -c
 echo "== arm 3 (reverted): git revert --no-commit $(git rev-parse --short "$FIX"), new tests kept"
 git revert --no-commit "$FIX" >/dev/null && git diff --cached --stat | tail -1
 run
@@ -38,7 +38,7 @@ partial() {
     git checkout -q -- qubes_helper/core.py
 }
 partial "name-only (extract every member again)" -e 's/ --no-unquote -C {_shquote(local_dest_dir)} -- {_shquote(remote_name)}/ -C {_shquote(local_dest_dir)}/'
-partial "listing-first (check inside the if condition again)" -e '/^OTHER=\$(tar tvzf/d' -e "s/^if \[ -n \"\$OTHER\" \]; then/if tar tvzf \"\$TMP\" | cut -c1 | grep -qv '^[-d]'; then/"
-partial "allow-list (refuse symlinks only)" -e "s/tr -d 'd\[:space:\]-'/tr -cd 'l'/"
+partial "listing-first (check inside the if condition again)" -e '/^NOT_PLAIN=\$(tar tvzf/d' -e "s/^if \[ -n \"\$NOT_PLAIN\" \]; then/if tar tvzf \"\$TMP\" | cut -c1 | grep -qv '^[-d]'; then/"
+partial "allow-list (refuse symlinks only)" -e "s/tr -d 'd\\\\\\\\n-'/tr -cd 'l'/"
 partial "formula-names (keep every name from a qube again)" -e 's/^    if untrusted:$/    if False:/'
 echo "   worktree after the arms: $(git status --porcelain | wc -l) changes, HEAD $(git rev-parse --short HEAD)"

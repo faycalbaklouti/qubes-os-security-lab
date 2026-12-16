@@ -32,9 +32,10 @@ after this round: `1 file changed, 1 insertion(+), 1 deletion(-)` both times. Th
 3. Opening sentence too absolute, date adds nothing: accepted, rewritten (blocking point 1).
 4. Subject kept; the two prefix warnings get their precedent in SUMMARY.md: `install.sh:` with a capital after the colon
    in `dfde283` and `80338ee`, and Marek's own `Win11: Create partitions using diskpart.exe` (`cc83cbc`).
-5. `Fixes` only after the issue is narrowed: accepted, with a correction to round 1. The issue-rework lane
-   RESUBMIT-ISSUES-qi-6 already wrote a new body for #11392 that keeps only the signature problem and points to this
-   PR, so this lane queues no second edit (no duplicate submissions). The PR item names that edit as its dependency.
+5. `Fixes` only after the issue is narrowed: accepted, with a correction to round 1. Another lane already queued the
+   rewrite of #11392 (`JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-3-qubes-issues-11392.json`, 16 Dec 02:48 UTC), which keeps
+   only the signature problem and says #102 fixes it by verifying HEAD, so this lane queues no second edit (no duplicate
+   submissions). The PR item names that item; push.md step 8 asks the judge to apply it before or with the revision.
 6. Report the inherited lint result and the missing Windows run: the lint fold shows base and branch side by side
    (SC2317 notes and exit 1 on both); the testing fold says no Windows qube was created, and why.
 7. One commit, signed by the judge, proof and disclosure in the PR only: so planned.

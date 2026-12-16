@@ -1,0 +1,86 @@
+diff --git a/daemon/db-cmds.c b/daemon/db-cmds.c
+index 6ee97c4..e7c6c4d 100644
+--- a/daemon/db-cmds.c
++++ b/daemon/db-cmds.c
+@@ -414,6 +414,20 @@ static int handle_write(struct db_daemon_data *d, struct client *client,
+     }
+ #endif
+ 
++    /* don't let the VM grow dom0's copy of its database without limit */
++    if (client == NULL && d->remote_name &&
++            d->db->size + sizeof(struct qubesdb_entry) + hdr->data_len >
++            QDB_VM_MAX_SIZE) {
++        /* replacing a value frees the old one */
++        struct qubesdb_entry *old = qubesdb_search(d->db, hdr->path, 1);
++
++        if (!old || d->db->size - old->value_len + hdr->data_len >
++                QDB_VM_MAX_SIZE) {
++            fprintf(stderr, "database size limit reached, refusing write from VM\n");
++            return discard_data_and_send_error(d, client, hdr);
++        }
++    }
++
+     if (!read_vchan_or_client(d, client, untrusted_data, hdr->data_len)) {
+         return 0;
+     }
+diff --git a/daemon/db-core.c b/daemon/db-core.c
+index 73b0102..fbe9a29 100644
+--- a/daemon/db-core.c
++++ b/daemon/db-core.c
+@@ -37,6 +37,7 @@ struct qubesdb *qubesdb_init(send_watch_notify_t send_notify_func) {
+     db->watches = NULL;
+ 
+     db->send_watch_notify = send_notify_func;
++    db->size = 0;
+ 
+     return db;
+ }
+@@ -137,8 +138,12 @@ int qubesdb_write(struct qubesdb *db, char *path, char *data, int data_len) {
+         return 0;
+     }
+     if (db_entry->value) {
++        db->size -= db_entry->value_len;
+         buffer_secure_zero(db_entry->value, db_entry->value_len);
+         free(db_entry->value);
++    } else {
++        /* new entry */
++        db->size += sizeof(*db_entry);
+     }
+     if (data_len) {
+         db_entry->value = malloc(data_len);
+@@ -151,6 +156,7 @@ int qubesdb_write(struct qubesdb *db, char *path, char *data, int data_len) {
+         _exit(1);
+     }
+     db_entry->value_len = data_len;
++    db->size += data_len;
+     return 1;
+ }
+ 
+@@ -179,6 +185,7 @@ int qubesdb_remove(struct qubesdb *db, char *path) {
+ 
+         tmp_entry->prev->next = tmp_entry->next;
+         tmp_entry->next->prev = tmp_entry->prev;
++        db->size -= sizeof(*tmp_entry) + tmp_entry->value_len;
+         buffer_secure_zero(tmp_entry->value, tmp_entry->value_len);
+         free(tmp_entry->value);
+         free(tmp_entry);
+diff --git a/daemon/qubesdb_internal.h b/daemon/qubesdb_internal.h
+index a64a45e..e27ae40 100644
+--- a/daemon/qubesdb_internal.h
++++ b/daemon/qubesdb_internal.h
+@@ -50,10 +50,15 @@ struct qubesdb_watch {
+     struct client *client;
+ };
+ 
++/* dom0's daemon refuses writes from the VM that would make the database
++ * size (see struct qubesdb) larger than this */
++#define QDB_VM_MAX_SIZE (16 * 1024 * 1024)
++
+ struct qubesdb {
+     struct qubesdb_entry *entries;
+     struct qubesdb_watch *watches;
+     send_watch_notify_t send_watch_notify;
++    size_t size; /* bytes used by entries and their values */
+ #ifdef _WIN32
+     PIPE_SERVER pipe_server; // needed to communicate with clients
+ #endif

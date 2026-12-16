@@ -76,10 +76,11 @@ name in both places, so normal use does not change.
   `%post`.
 - Proof link: PROOF_URL
 
-## Decisive lines (F, below the testing fold)
+## Decisive lines (F, below the testing fold: one plain fold per run, "Before: main" and "After: this commit")
 
-Qube names in the logs are replaced by their roles, `sys-git` and `client`, and the commands are shortened; the
-full commands and output are on the proof page. `evil-qrexec` is the shipped `git-qrexec` with `secret` on stdin
+Split into the two folds on 16 Dec after the plan round of #37 in this repository (one fold per run, D2.6). Qube
+names in the logs are replaced by their roles, `sys-git` and `client`, and the commands are shortened; the full
+commands and output are on the proof page. `evil-qrexec` is the shipped `git-qrexec` with `secret` on stdin
 and `qubes.Git+public` in the qrexec call.
 
 ```

@@ -1,0 +1,3 @@
+# Responses, RESUBMIT-V3-ISSUES-qi-5-qubes-issues-11358 round 1 (author Claude Opus 5.5)
+
+Took the cut text (9 cuts). Reader point 6: deleted the skimmed sentence about the policy and the Admin API extension (mechanism detail, no required fact; the cause pointer stays). Kept 'The backup lists each qube's tags.', because it is the 'what the attacker controls' ground. Reader point 4 (why two fixes): the text says what each fix does, and #1032 carries its own reasoning. Reader points 5 and 7 (PROOF_URL, no Testing fold): the publisher replaces PROOF_URL; an issue has no Testing fold. Style check after: 0 failures, 1 WARN (S6 semicolon in the Steps intro, added by the cut). The WARN is left as is, so the posted text stays the council artifact.

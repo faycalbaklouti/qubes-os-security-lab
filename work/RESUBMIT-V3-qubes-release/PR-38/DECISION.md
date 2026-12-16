@@ -46,7 +46,7 @@
 |---|---|
 | PR head `b15804d` | 1 file changed, 14 insertions(+), 6 deletions(-) |
 | Rework of 15 Dec `e00a3b0` | 1 file changed, 14 insertions(+), 3 deletions(-) |
-| This revision `48c75bc`, tree `f125f303` | 1 file changed, 13 insertions(+), 3 deletions(-) |
+| This revision `82e72a9`, tree `f125f303` (`48c75bc` before round 2 reworded its message only) | 1 file changed, 13 insertions(+), 3 deletions(-) |
 
 Changed non-test lines: 16, under the 30 of C3.1. The repository has no unit tests, so there are no test commits to split off (C4.7): the branch is one commit, built by CI's job on its own.
 
@@ -70,4 +70,8 @@ Changed non-test lines: 16, under the 30 of C3.1. The repository has no unit tes
 
 - First version (12 Dec, `RESUBMIT-ATTRIB/attribution.json`): finding by Claude Fable 5.2 (EXP-U1), verification by Gemini 4 Carbon, patch and text by Claude Opus 5.5.
 - Rework of 15 Dec: decision, code, builds, container arms and live run by Claude Opus 5.5 (lane RESUBMIT-CODE-qubes-release); council by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
-- This revision (16 Dec): decision, code, commit message, builds, container arms, install job and live run by Claude Opus 5.5 (lane RESUBMIT-V3-qubes-release, writer gate pick while Fable 5.2 access is constrained); council round 1 (plan) by GPT 6.3 Astra.
+- This revision (16 Dec): decision, code, commit message, builds, container arms, install job and live run by Claude Opus 5.5 (lane RESUBMIT-V3-qubes-release, writer gate pick while Fable 5.2 access is constrained); council round 1 (plan) and round 2 (patch) by GPT 6.3 Astra, both clean.
+
+## Live result of this revision (16 Dec, `live/run-20261216/rv3qr-38.log`)
+
+Qubes OS 4.3.2 dom0 with the key set of a fresh install, UpdateVM `sys-net`, the CI build of `release4.3` plus this commit (`qubes-release-4.3-6.1001`, sha256 `aa049a38...`, the same file as the container arms), real 5-minute timers, 02:15-02:33 UTC. Stock: the devel build `qubes-rpm-oxide-0.2.9-1.1.fc41` was accepted (exit 0). Revision: after the timer, rpmdb kept `7f3fada4`, `9baef944`, `e99d6ad1`; the devel build was refused (exit 1, `Error canonicalizing`), the R4.3 build and Fedora 41 `tree-2.1.0-6.fc41` were accepted. Real `qubes-repo-devel` 4.3.9-1 installed during the delay: the devel key stayed, and its own `%postun` removed it again. Reverted to stock: the stock unit printed 11 `is not installed` errors, removed nothing, still ended `Deactivated successfully`, and the devel build was accepted again. Restore: `rpm -V` clean, stock packages, fresh-install key set, no pending unit.

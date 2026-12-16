@@ -25,13 +25,13 @@ LANE = /srv/qubes-lab/runs/completion-20261212/RESUBMIT-V3-qvm-create-windows-qu
 5. Publish `$LANE/proof-for-publish/QubesOS__qvm-create-windows-qube__102-revision/` as
    `proofs/QubesOS__qvm-create-windows-qube__102-revision/` in the tracker. Leave `proofs/QubesOS__qvm-create-windows-qube__102/`
    as it is: issue #11392, the current PR body and the tracker note on the cleanup changes link files there. Put the new
-   README permalink where `body.md` says PROOF_URL.
+   README permalink where `body.md` says https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8f74d31d71bf616603626d4d3f09617c1b3ead0d/proofs/QubesOS__qvm-create-windows-qube__102-revision/README.md.
 6. Set the title to the line in `title.txt` and replace the body in place with `body.md` (one edit). Run
    `style-check --kind pr-body --repo QubesOS/qvm-create-windows-qube --title "<title>" body.md` on the text with the
    permalink in it.
 7. Post no reply: nobody asked for the change.
 8. Issue QubesOS/qubes-issues#11392: the body says `Fixes QubesOS/qubes-issues#11392`, and the issue's live body still
-   describes two cleanup problems this branch no longer touches. Its rewrite, which keeps only the signature problem and
-   points to this PR, was prepared by the issue lane RESUBMIT-ISSUES-qi-6 (`ISSUE-qubes-issues-11392/body.md`; not
-   queued, its council round 4 has one open blocking point). This lane queues no second edit. The PR revision doesn't
-   wait for it, but the issue edit should land before a merge closes the issue.
+   describes two cleanup problems this branch no longer touches. The queued item
+   `JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-3-qubes-issues-11392.json` (02:48 UTC) rewrites the issue to the signature
+   problem only and says #102 "fixes it by verifying `HEAD` instead", which matches this revision. Apply it before or
+   together with this one; this lane queues no second edit of the issue.

@@ -1,0 +1,8 @@
+REPLACE ", because the disposable writes the tar stream that the tool unpacks in dom0." WITH " because it controls the tar stream unpacked in dom0." because the subject is already clear.
+REPLACE "In `--file` mode, `receive()` accepts every regular file in the stream, but it checks the hash of the requested file only:" WITH "In `--file` mode, `receive()` accepts every regular file but checks only the requested file's hash:" because the preceding paragraph identifies the stream.
+REPLACE "so I think the priority is low." WITH "so the priority is low." because the preceding facts justify the rating.
+REPLACE "Until this is fixed, make sure the output directory holds only the requested file before you use it." WITH "Until fixed, check that the output directory contains only the requested file before using it." because the shorter instruction keeps the workaround.
+DELETE "Any code running in the disposable can do that." because the opening already explains who controls the tar stream.
+REPLACE "I used a throwaway disposable template that was set up to add `planted-extra.txt`." WITH "My throwaway disposable template added `planted-extra.txt`." because the setup needs no separate explanation.
+DELETE "Actual: both files are written, and the tool reports success." because the opening gives the same result with the filenames and exit code.
+REPLACE "PR #2 fixes this. In `--file` mode it rejects the transfer when the stream holds anything besides the requested file, so nothing gets written." WITH "PR #2 rejects `--file` transfers containing anything besides the requested file before writing anything." because one sentence states both the rejection condition and its effect.

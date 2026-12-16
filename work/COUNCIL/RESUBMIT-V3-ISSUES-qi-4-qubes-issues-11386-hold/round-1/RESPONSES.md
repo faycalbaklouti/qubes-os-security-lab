@@ -1,0 +1,11 @@
+# Responses, plan round 1 (GPT 6.3 Astra)
+
+B1 "Gemini 4 Carbon found the bug": accepted. attribution.json and DEEP-ATTRIB.md both leave the finding unknown for #11386; the Carbon session's 71% match is on the shared proof folder, which DEEP-ATTRIB counts as verification (on #11388), not discovery. The record does show that the bug came from the 9-12 Dec AI audit passes. Change: disclosure option A, "AI agents found the bug, ran the steps and wrote this text, and no person checked them by hand." The `models` record says finding "unknown model" and names the Carbon session as the earliest record of the bug's test, marked as not the discovery record.
+B2 proof page table: Rejected, with the reason: the orchestrator's resume note (16 Dec, step 2) says this lane must not publish the proof page or a model list; the pipeline writes the 'Models used for each step' table from the item's `models` field, points the body's proof link at that commit, and the pre-judge checks the page at the new permalink before anything is posted. What this lane owns is a complete, transcript-based `models` record, one key per step, with original runs, the 16 Dec re-run, this council and fallbacks kept apart; that is done in the item. The item notes ask the pre-judge to check the generated table against that record.
+B3 security opening unspecified: rejected. The body is unchanged apart from the last sentence, and its Brief summary already opens with the four grounds (attacker on a mirror or network path, what they serve, extraction as root into the template, no key needed, Gentoo builds only, shown with the build script); the 16 Dec pre-judge's grounds check passed on these bytes. Round 2 reviews the whole body anyway.
+N1 #338 repository: accepted, it is qubes-desktop-linux-manager#338; corrected in PLAN.md.
+N2 "an AI agent" singular: accepted ("AI agents").
+N3 "no person checked them by hand": rejected, kept; the same wording is on the other four issues and it names what was not done.
+N4-N7 six headings, steps, Expected, length rationale: accepted as is; the length figure is dropped as a reason.
+N8 review the complete body: accepted; round 2 runs on the whole body.
+Choice: disclosure A as above, body otherwise unchanged, then round 2 (prose) on body.md.

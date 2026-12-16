@@ -1,0 +1,126 @@
+From 9b70bae91048f276d22118bcabdbc33262662c62 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 01:29:48 +0000
+Subject: [PATCH 1/2] Copy only the requested folder or formula from a qube
+
+A compromised qube could write files into dom0 that the user didn't
+ask for. Fetching a folder or copying a Salt formula from it extracted
+every member of the archive it sent: ~/.bashrc next to a folder
+fetched into ~, or top.sls and _modules/ in /srv/salt as root. Pass
+the requested name to tar, taken literally, so tar extracts only that.
+
+The symlink check piped the listing into grep -q. Under pipefail it
+read a failed listing as "no symlink", and tar then extracted the
+link. A truncated archive makes the listing fail, and so does a long
+one once grep has matched and tar gets SIGPIPE. Collect the member
+types first, so a failing tar stops the script.
+
+The check also let hard links through. One in the requested folder
+can name a file dom0 already has in the destination, such as
+~/.bash_history. Sending the folder to a qube then sends that file.
+Accept only plain files and folders, so a folder holding hard-linked
+files is now refused too.
+
+Formula detection listed any name the qube printed, including Salt's
+own _grains, _modules and top.sls. Accept only plain formula names
+from a qube. The list of formulas already in /srv/salt stays as it
+was.
+
+Fixes #1
+---
+ qubes_helper/core.py               | 27 ++++++++++++++++++++-------
+ qubes_helper/tabs/salt_formulas.py |  2 +-
+ 2 files changed, 21 insertions(+), 8 deletions(-)
+
+diff --git a/qubes_helper/core.py b/qubes_helper/core.py
+index 98d2c47..a851199 100644
+--- a/qubes_helper/core.py
++++ b/qubes_helper/core.py
+@@ -66,6 +66,7 @@ def extract_pkg_name(line):
+ # states to run and where; without one, the legacy clone/repo/create
+ # convention is assumed. See the qubes-helper.json section in README.md.
+ 
++FORMULA_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+ FORMULA_STATE_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+ FORMULA_TARGET_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+ 
+@@ -140,10 +141,12 @@ def formula_scan_snippet(base_dir):
+     )
+ 
+ 
+-def detect_formulas(list_cmd_prefix, list_cmd):
++def detect_formulas(list_cmd_prefix, list_cmd, untrusted=False):
+     """Run list_cmd_prefix + list_cmd (a full argv list) and parse one
+     formula name per output line. Shared shape for both the remote (qube)
+-    and local (/srv/salt) detection paths."""
++    and local (/srv/salt) detection paths. Pass untrusted=True for the
++    list from a qube: it keeps only plain formula names, so the qube
++    can't offer Salt's own _grains, _modules or top.sls."""
+     try:
+         r = subprocess.run(list_cmd_prefix + list_cmd, capture_output=True, text=True, timeout=20)
+     except Exception:
+@@ -152,13 +155,15 @@ def detect_formulas(list_cmd_prefix, list_cmd):
+     if r.returncode != 0:
+         return [], (r.stderr.strip() or f"exit code {r.returncode}")
+     names = sorted({l.strip() for l in r.stdout.splitlines() if l.strip()})
++    if untrusted:
++        names = [n for n in names if FORMULA_NAME_RE.match(n)]
+     return names, None
+ 
+ 
+ def build_safe_remote_tar_extract_script(qube, remote_dir, remote_name, local_dest_dir, use_sudo=False):
+     """Fetches remote_dir/remote_name from qube as a tar stream and
+     extracts it into local_dest_dir - but refuses to extract if the
+-    archive contains a symlink member, first.
++    archive contains anything but plain files and folders, first.
+ 
+     GNU tar rejects a literal '..' in a member's own path by default, but
+     CVE-2025-45582 bypasses that with a two-step trick: one archive member
+@@ -167,19 +172,27 @@ def build_safe_remote_tar_extract_script(qube, remote_dir, remote_name, local_de
+     A single archive can order its own members to pull this off without
+     needing two separate extractions. qube is not assumed trustworthy here
+     - it's exactly the untrusted side of this operation, so its tar
+-    stream is inspected before anything touches local_dest_dir."""
++    stream is inspected before anything touches local_dest_dir.
++
++    Hard links and special files are refused too: a hard link can name
++    a file already in local_dest_dir. Under pipefail, a failing tar or
++    grep in an if condition reads as a clean archive, so the member
++    types are collected first and tested as a string. Only remote_name
++    itself is extracted, taken literally, so the qube can't add files
++    beside it."""
+     remote_cmd = f"tar czf - -C {_shquote(remote_dir)} {_shquote(remote_name)}"
+     sudo = "sudo " if use_sudo else ""
+     return f"""set -euo pipefail
+ TMP=$(mktemp /tmp/qh-tar-XXXXXX)
+ trap 'rm -f "$TMP"' EXIT
+ qvm-run --pass-io {_shquote(qube)} {_shquote(remote_cmd)} > "$TMP"
+-if tar tvzf "$TMP" | cut -c1 | grep -q '^l'; then
+-    echo "[!] Refusing to extract: archive from '{qube}' contains a symlink - possible path-traversal attempt (CVE-2025-45582)" >&2
++OTHER=$(tar tvzf "$TMP" | cut -c1 | tr -d 'd[:space:]-')
++if [ -n "$OTHER" ]; then
++    echo "[!] Refusing to extract: archive from '{qube}' contains a symlink, hard link or special file" >&2
+     exit 1
+ fi
+ mkdir -p {_shquote(local_dest_dir)}
+-{sudo}tar xzf "$TMP" -C {_shquote(local_dest_dir)}
++{sudo}tar xzf "$TMP" --no-unquote -C {_shquote(local_dest_dir)} -- {_shquote(remote_name)}
+ """
+ 
+ 
+diff --git a/qubes_helper/tabs/salt_formulas.py b/qubes_helper/tabs/salt_formulas.py
+index 0c5eab2..4d6145f 100644
+--- a/qubes_helper/tabs/salt_formulas.py
++++ b/qubes_helper/tabs/salt_formulas.py
+@@ -151,7 +151,7 @@ class SaltFormulaTab(QtWidgets.QWidget):
+         QtWidgets.QApplication.processEvents()
+         inner = formula_scan_snippet(_shquote(parent))
+         cmd = f"qvm-run -p {_shquote(qube)} {_shquote(inner)}"
+-        names, err = detect_formulas([], ["bash", "-c", cmd])
++        names, err = detect_formulas([], ["bash", "-c", cmd], untrusted=True)
+         self.detect_btn.setEnabled(True)
+         self.detected_list.clear()
+         self.detected_list.addItems(names)
+-- 
+2.43.0
+

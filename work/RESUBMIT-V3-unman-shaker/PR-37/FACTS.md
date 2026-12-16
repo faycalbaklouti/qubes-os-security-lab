@@ -1,95 +1,93 @@
 # Facts for the description of unman/shaker#37
 
 Written by Claude Opus 5.5 on 16 Dec 2026 from the final diff (one commit, unchanged since 12 Dec), the proof page
-and its logs, and the repository at `main` 963a992. Nobody has commented on or reviewed the PR.
+and its logs, and the repository at `main` 963a992. Revised the same day after the plan round
+(`COUNCIL/RESUBMIT-V3-unman-shaker-PR-37-plan/round-1`). Nobody has commented on or reviewed the PR.
 
 PR title (unchanged): `qubes-builder, qubes-doc: update GitHub CLI signing key [bug:mid]`
 
 Proof page (all logs and commands): PROOF_URL. Its tables are A (live runs on Qubes OS) and B (containers).
 
-Placement: V = visible description, T = the bold "Testing and verification" fold, F = the plain fold with the
-decisive lines below it, P = proof page only (leave out of the text).
+Placement: V = visible description, T = the bold "Testing and verification" fold, F = a plain fold below it, P =
+proof page only (leave out of the text).
 
 ## What breaks (V)
 
-- Applying the `qubes-doc.install` or `qubes-builder.install` state fails at `pkg.installed`: dnf rejects the `gh`
-  package with `Transaction failed: Signature verification failed`, and `gh` is not installed. The other states of
-  the step run, so the failure shows up as one failed state.
-- Cause: the bundled `gh.asc` holds only GitHub CLI key `23F3D4EA75716059`, which expired on 2026-09-05. Current
-  `gh` packages are signed with GitHub's newer key `5612B36462313325`. The `gpgkey` line of `gh-cli.repo` names the
-  same expired key on keyserver.ubuntu.com, so dnf's own key import fails as well ("Import of the key didn't help,
-  wrong key?").
+- The qubes-doc and qubes-builder formulas can no longer install the GitHub CLI. When their install states run,
+  dnf rejects the `gh` package with `Transaction failed: Signature verification failed`, and `gh` is not installed.
+- The first sentence of the text names no file, state or variable. The state names (`qubes-doc.install`,
+  `qubes-builder.install`) belong in the traces.
+
+## Cause (V)
+
+- The bundled `gh.asc` holds only GitHub CLI key `23F3D4EA75716059`, which expired on 2026-09-05. GitHub signs
+  current `gh` packages with a different key, `5612B36462313325`, which that file doesn't have.
+- The `gpgkey` line of `gh-cli.repo` names the same old key on keyserver.ubuntu.com. When the signing key is
+  missing, dnf imports the key from that line, and it can't verify the package either: dnf reports "Import of the
+  key didn't help, wrong key?".
 
 ## The change (V)
 
 - Both `gh.asc` files become GitHub's current keyring file,
   https://cli.github.com/packages/githubcli-archive-keyring.asc, and the `gpgkey` line of both `gh-cli.repo` files
-  points at that URL, as the `gh-cli.repo` that GitHub publishes does.
-- Why this way (one clause at most): both files are then exactly the files GitHub publishes, so a reviewer can check
-  each with one sha256. The keyring still carries the old key next to the new one.
-- One way to check the key data without trusting the PR (V, a three-row table at most, or F):
-  - SHA-256 of the new `gh.asc` = GitHub's keyring file: `cec6e9ed82d3949ca5f4428cc968b41ef5e7416cb3653cdfc2a421977663bbfd`
-    (checked 12 and 16 Dec 2026)
-  - old key, still in the keyring, expired 2026-09-05: `2C61 0620 1985 B60E 6C7A  C873 23F3 D4EA 7571 6059`
-  - new key, created 2026-04-07, signs current packages: `7F38 BBB5 9D06 4DBC B3D8  4D72 5612 B364 6231 3325`
-- The `gpgkey` change matters when the key isn't in the rpm database yet: then dnf fetches the key from that line.
-  On `main` that fetch gets the expired key and fails; with the PR it gets GitHub's keyring and works (F, or one
-  clause; table B rows `main-noimport` and `pr-noimport`).
+  points at that URL.
+- Why this way (one clause at most): both files are then exactly the files GitHub publishes, the keyring at that
+  URL and https://cli.github.com/packages/rpm/gh-cli.repo.
 
-## Commit message (the text may reuse it; it is unchanged)
+## Testing and verification (T, three to five plain sentences, then the proof link)
 
-```
-qubes-builder, qubes-doc: update GitHub CLI signing key
-
-The bundled gh.asc only has GitHub CLI key 23F3D4EA75716059, which
-expired on 2026-09-05. Current gh packages are signed with
-5612B36462313325, so rpm rejects them and installing gh fails.
-
-Replace gh.asc with https://cli.github.com/packages/githubcli-archive-keyring.asc
-and point gpgkey in gh-cli.repo at the same URL, matching the
-gh-cli.repo that GitHub publishes.
-```
-
-## Testing and verification (T, three to five plain sentences)
-
-- Where and how: on Qubes OS 4.3.2 (bare metal), both install states applied with `qubesctl` to throwaway
-  Fedora 44 qubes, from `main` and from this branch, gh 2.107.0 (table A).
-- Before and after: on `main` both states fail at `gh` with `Signature verification failed`; with this branch both
-  install `gh` 2.107.0 and import the new key.
-- The formulas' own templates are `fedora-42` (qubes-doc) and `fedora-43-minimal` (qubes-builder). In Fedora 42,
-  43 and 44 containers, the formula's two steps (`rpm --import` of `gh.asc`, then `dnf install gh`) fail on `main`
-  and with this commit reverted, and install gh 2.107.0 with this branch, also without the import step (table B).
-- Caveat a reviewer will see: on Fedora 44 each state still reports one failed package after this change,
-  `nodejs` for qubes-doc and `pacman-key` for qubes-builder. Both are package names, unrelated to the key.
+- Live: on Qubes OS 4.3.2 (bare metal), both install states applied with `qubesctl` to throwaway Fedora 44 qubes.
+  On `main` both fail at `gh` with `Signature verification failed`; with this branch both install `gh` 2.107.0 and
+  import the new key (table A).
+- Containers: in Fedora 42, 43 and 44 containers, the formula's two steps (`rpm --import` of `gh.asc`, then
+  `dnf install gh`) fail on `main` and with this commit reverted, and install gh 2.107.0 with this branch, also
+  without the import step (table B). Fedora 42 and 43 are the releases of the formulas' templates, `fedora-42`
+  (qubes-doc) and `fedora-43-minimal` (qubes-builder).
+- Caveat a reviewer will see: on Fedora 44 each state still reports one failed package with this branch, `nodejs`
+  for qubes-doc and `pacman-key` for qubes-builder. Both are package-name problems, unrelated to the key.
 - Not tested: a live run on the formulas' own templates, and the `create` and `clone` states.
 - Proof link: PROOF_URL
 
-## Decisive lines (F, below the testing fold)
+## Key data (F, a plain fold of its own, the first one below the testing fold)
 
-The formula's two steps in a Fedora 44 qube on Qubes OS 4.3.2 (table A3; commands and output shortened to the
-result lines, full ones on the proof page):
+A three-row table:
+
+| | |
+|---|---|
+| SHA-256 of the new `gh.asc` and of GitHub's keyring file | `cec6e9ed82d3949ca5f4428cc968b41ef5e7416cb3653cdfc2a421977663bbfd` |
+| Old key, still in the keyring, expired 2026-09-05 | `2C61 0620 1985 B60E 6C7A  C873 23F3 D4EA 7571 6059` |
+| New key, created 2026-04-07, signs current packages | `7F38 BBB5 9D06 4DBC B3D8  4D72 5612 B364 6231 3325` |
+
+## Before: `main` (F, a plain fold for this run)
+
+Throwaway Fedora 44 qubes on Qubes OS 4.3.2; commands and output shortened to the result lines (the full ones are on
+the proof page):
 
 ```
-# main
 $ rpm --import /etc/pki/rpm-gpg/gh.asc; dnf -y install gh
 Transaction failed: Signature verification failed.
 OpenPGP check for package "gh-2.107.0-1.x86_64" (...) from repo "gh-cli" has failed: Import of the key didn't help, wrong key?
+$ qubesctl --skip-dom0 --targets=<qube> state.apply qubes-doc.install
+            ID: qubes-doc_install
+        Result: False
+                      Transaction failed: Signature verification failed.
+```
 
-# this branch
+## After: this branch (F, a plain fold for this run)
+
+The same commands with this branch. The state still reports `Result: False`, now for `nodejs` (the caveat above),
+while `gh` is installed and the new key imported:
+
+```
 $ rpm --import /etc/pki/rpm-gpg/gh.asc; dnf -y install gh
 Complete!
 $ gh --version
 gh version 2.107.0 (2026-12-10)
-```
-
-And the state, `qubesctl --skip-dom0 --targets=<qube> state.apply qubes-doc.install` (table A1):
-
-```
-# main
+$ qubesctl --skip-dom0 --targets=<qube> state.apply qubes-doc.install
             ID: qubes-doc_install
         Result: False
-                      Transaction failed: Signature verification failed.
-# this branch
+       Comment: The following packages failed to install/update: nodejs
+$ gh --version; rpm -q gpg-pubkey --qf '%{NAME}-%{VERSION}-%{RELEASE} %{SUMMARY}\n' | grep -i 'GitHub CLI'
 gh version 2.107.0 (2026-12-10)
 gpg-pubkey-7f38bbb59d064dbcb3d84d725612b36462313325-69d4e1f8 GitHub CLI <opensource+cli@github.com> public key
 ```
@@ -99,6 +97,8 @@ gpg-pubkey-7f38bbb59d064dbcb3d84d725612b36462313325-69d4e1f8 GitHub CLI <opensou
 - How the bug was found, and the history of the PR.
 - The test hosts' network setup (a proxy in dom0 stood in for the update proxy) and the qubesd restart during one run.
 - `rpm --import` warns about the expired old certificate and still exits 0 (on the proof page).
+- The `qubes-builder.install` lines: they match the qubes-doc ones, with `pacman-key` instead of `nodejs`.
 - The caching-proxy branch of `install.sls` (it rewrites only `baseurl` and `metalink`).
+- Any claim that dnf will pick up GitHub's next key by itself: not tested.
 - No issue exists, so there is no `Fixes` line.
 - Don't write the AI disclosure sentence: it is added after the text.

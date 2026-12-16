@@ -20,3 +20,20 @@ B. ben-grande (12 Dec): when a PR exists it carries the explanation, so the issu
 
 ## Choice
 B. One cut-only prose council round (council.py --kind prose), at most three.
+
+## Answer to the 16 Dec hold (council item RESUBMIT-V3-ISSUES-qi-4-qubes-issues-11408-hold)
+Hold: the proof page has no per-step model list. Optional: say whether the policy line alone stops sys-usb input, since the Limitation line also names the kernel options.
+
+Facts. The pipeline writes the proof page's model table from the queue item's `models` field and moves the body's links to that commit. In the fixed install, dom0 logged `sys-usb -> dom0: denied: denied by policy /etc/qubes/policy.d/50-config-input.policy:2` when sys-usb's keyboard connected, so the policy line is what made the decision. That run also had `rd.qubes.hide_all_usb`; no run changed the policy alone.
+
+Options:
+A. No body change.
+B. Add one clause to the Workaround line: the policy line is what dom0 checks, with the logged denial as evidence. It answers the reader's question without claiming a run we didn't do.
+C. Explain what `rd.qubes.hide_all_usb` does. Rejected: not tested here, and the open PR carries the explanation.
+
+Preference: Additional information points, it doesn't narrate (D3); a workaround a maintainer can trust needs its evidence next to it.
+
+Choice: B, then one cut-only prose round on body.md (round 2).
+
+
+Decision after round 1 (RESPONSES.md): B, worded as "On the fixed install, dom0 denied the keyboard request under this rule (...). Changing the rule alone wasn't tested."

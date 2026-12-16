@@ -1,0 +1,3 @@
+# Responses, RESUBMIT-V3-ISSUES-qi-5-qubes-issues-11416 round 1 (author Claude Opus 5.5)
+
+Took the cut text (7 cuts), except for one required ground: the reader skimmed 'On Qubes OS 4.3.2 with stock 4.3.19-1.fc41, sys-gui created a qube after the change to ro.', and the cut had dropped the wording the 'what was shown' ground needs (style check: security-grounds FAIL without it). Restored the original two sentences ('I tested the stock ... package on Qubes OS 4.3.2. After I changed the value to ro, sys-gui created a qube with admin.vm.Create.AppVM.'). Reader point 5 (removing the key clears both sets): answered by PR #102's text and proof page. Style check after: 0 failures, 0 warnings.

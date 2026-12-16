@@ -1,0 +1,9 @@
+# Responses, plan round 1 (Gemini 4 Neon; GPT 6.3 Astra failed after 10 s)
+
+B1 title over 70 characters: accepted. New title: "Untrusted backup qube named disp-mgmt-<target> gets root in <target> [sec:mid]" (68 characters before the tag). It keeps the attacker (untrusted backup, user 14 Dec), the name the bug depends on and the effect; the qubesctl trigger is in the summary's first lines. The miscount (85, not 83) is noted.
+B2 proof table: Rejected, with the reason: the orchestrator's resume note (16 Dec, step 2) says this lane must not publish the proof page or a model list; the pipeline writes the 'Models used for each step' table from the item's `models` field, points the body's proof link at that commit, and the pre-judge checks the page at the new permalink before anything is posted. What this lane owns is a complete, transcript-based `models` record, one key per step, with original runs, the 16 Dec re-run, this council and fallbacks kept apart; that is done in the item. The item notes ask the pre-judge to check the generated table against that record.
+N1 canonical doc URL: accepted: https://doc.qubes-os.org/en/latest/user/advanced-topics/salt.html#configuring-a-qube-s-system-from-dom0 (checked 16 Dec: 200, holds the quoted sentence, anchor present).
+N2 lab names: the body already shows test qubes by role (work, disp-mgmt-work) in all sections. The marker path /tmp/u17r2_root_proof stays: it is the file name in the published script and log, so the fold stays verbatim with the proof page.
+N3 live-body checks: the snapshot of 16 Dec 03:03 UTC shows no comments (updatedAt 14 Dec 14:59, our edit); no mention is added. Mixed qube/AppVM/DispVM: left to round 2. "long trace folds" in the problem line refers to the body before the 15 Dec rework; kept.
+N4 possessive chain in PLAN.md: accepted, reworded.
+Choice: the new title above plus the doc link, then round 2 (prose) on title.txt and body.md.

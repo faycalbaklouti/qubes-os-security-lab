@@ -8,7 +8,7 @@ The example configuration now notes that keys flagged for both signing and encry
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested end to end on Qubes OS 4.3.2 on bare metal, with Fedora 44 qubes and GnuPG 2.4.9 over real qrexec, with `pkdecrypt_autoaccept = yes` and `pksign_autoaccept = no`. With the official 1.1.16 package, PKDECRYPT returned a valid signature by the signing subkey, and PKSIGN signed with the encryption subkey. The package built from this branch returned `ERR 67108989 Wrong key usage` without a prompt for both requests. Both packages decrypted normal and `--throw-keyids` messages for RSA and ed25519/cv25519 keys and honored both denial and approval at the RSA signing prompt. The new unit test fails on `main` and passes with the fix, but I didn't test a Debian template end to end; all logs are at PROOF_URL.
+I tested end to end on Qubes OS 4.3.2 on bare metal, with Fedora 44 qubes and GnuPG 2.4.9 over real qrexec, with `pkdecrypt_autoaccept = yes` and `pksign_autoaccept = no`. With the official 1.1.16 package, PKDECRYPT returned a valid signature by the signing subkey, and PKSIGN signed with the encryption subkey. The package built from this branch returned `ERR 67108989 Wrong key usage` without a prompt for both requests. Both packages decrypted normal and `--throw-keyids` messages for RSA and ed25519/cv25519 keys and honored both denial and approval at the RSA signing prompt. The new unit test fails on `main` and passes with the fix, but I didn't test a Debian template end to end; all logs are at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/92943ad75c003518a35a496ffb53ff4a47a30490/proofs/QubesOS__qubes-app-linux-split-gpg2__43-revision/README.md.
 
 </details>
 

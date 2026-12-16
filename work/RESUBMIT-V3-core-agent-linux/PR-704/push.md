@@ -11,12 +11,12 @@ stays `[sec:mid]`.
 
 | | |
 |---|---|
-| Bundle | `PR-704/qubes-core-agent-linux-704.bundle`, ref `refs/heads/fix/firewall-conntrack-tightening`, prerequisite main `573c5c05`, sha256 `94792c3515996b5b...` (full value in the queue item) |
+| Bundle | `PR-704/qubes-core-agent-linux-704.bundle`, ref `refs/heads/fix/firewall-conntrack-tightening`, prerequisite main `573c5c05`, sha256 `94792c3515996b5b80777989a273ab60cb2bd057f507f21049b6071d240f35bb` |
 | Commits (unsigned) | `6c057e91` track the ICMP type (no behaviour change), `c4df40b5` the fix, `107e4926` the tests |
 | Tree, as reviewed in the shape round | `d043d638f57ea4a906011df39d0ece921630d469` |
 | Replaces | the PR's only commit `4278ce10` (2 files, +309 -62, by Gemini 4 Carbon) |
 | Author and committer | faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com> on all three |
-| Body | `PR-704/body.md`; title unchanged: `firewall: fix port-range check and portless conntrack drop [sec:mid]` |
+| Body | `PR-704/body.md`, sha256 `23496d2d85f86e2f61148d832ed63a7bf4a0be0e43479341e8c28e8f9f4602f3`; title unchanged: `firewall: fix port-range check and portless conntrack drop [sec:mid]` |
 
 ## Steps
 
@@ -36,4 +36,4 @@ stays `[sec:mid]`.
 - Council `RV3CAL-704`: round 1 plan (blocking, 2 points, fixed), round 2 patch (blocking, 2 points, fixed), round 3 shape on
   tree `d043d638` (clean, ship); critic GPT 6.3 Astra; every round has RESPONSES.md. Earlier plan rounds: `RCAL-704`.
 - Tests: `ci/logs/` (main, each commit, main plus only the tests, the fix reverted); live: the proof folder's `logs/live/`.
-- Prose: council `RV3CAL-704-PROSE` (see SUMMARY.md for its result).
+- Prose: `body-draft.md` by prose_writer (Claude Opus 5.5), council `RV3CAL-704-PROSE` rounds 1-2 (cut and reader by GPT 6.3 Astra, both clean); `body.md` is the round-2 cut text as it came back. Round 1 got the draft with the disclosure, the grounds clause and a fold condensed to five sentences; the answers are in each round's RESPONSES.md.

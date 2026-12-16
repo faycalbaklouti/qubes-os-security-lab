@@ -71,3 +71,14 @@ Live runs on perf3bm (bare-metal Qubes OS 4.3.2, KSM off, dom0 boot_id 7824a2b8-
 `_shquote(remote_name)` goes from 1 to 2 because the extraction now names the member that `remote_cmd` asks the qube for. No second place does the same job: the listing check, the extraction and the name filter each stay in their one function, and the tests reuse `_run_against_local_archive()` and the scan-snippet pattern.
 
 - skills loaded: qubes-description-quality clear-human-communication 2026-12-16T02:13Z (body fix after pre-judge hold PREJUDGE-20261216-0201-1, model claude-opus-5-5)
+
+## Code written again (16 Dec, 02:53-03:15 UTC, aws2 session 01a27cc4, Claude Opus 5.5)
+
+skills loaded: qubes-code-quality (SKILL.md read again) 2026-12-16T02:56Z; guide read: none exists for Gizooyx/qubes-os-helper (same as above) 2026-12-16T02:56Z
+
+- Reason: the pre-judge's authorship hold (part of tree d4677e2d came from lanes4, which has no transcript). New branch `rewrite-v4` from main 53da352. Every changed line was written with the edit tool in this session: core.py (constant, detect_formulas untrusted filter, NOT_PLAIN type check, name-only extraction, docstrings), tabs/salt_formulas.py (one call), tests/test_core.py (4 new tests written anew).
+- Commits: bb59f34 (fix, tree 72e85519), 9b94005 (tests, tree cf56cba5), with the commit messages of 01:29 UTC. Author and committer noreply, unsigned, no trailers.
+- arms: PR-2/evidence/arms.out, the same arms as before, adapted to the new variable and test names (arms.sh).
+- Shape round: COUNCIL/RESUBMIT-V3-Gizooyx-qubes-os-helper-2-code-v4/round-1, ship, 0 blocking.
+- Live run 03:06 UTC on perf3bm with qube e2e-rv3gz4-src (created and removed by this lane) and scratch /var/tmp/rv3gz4-e2e (removed): PR-2/evidence/e2e-v4/trace.log. Every result line matches the 01:31 UTC run once the qube name is normalised.
+- Transcript model count for this session: {"claude-opus-5-5":49}.

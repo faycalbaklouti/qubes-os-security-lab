@@ -1,0 +1,3 @@
+# Responses, RESUBMIT-V3-ISSUES-qi-5-qubes-issues-11320 round 1 (author Claude Opus 5.5)
+
+Took the cut text (9 cuts) as the text. Reader point 6: deleted the skimmed sentence 'This happens by default in sys-net, sys-firewall or a VPN qube.' (no required fact; the lead already says what net qubes do); the disclosure sentence stays. Reader points 5 and 7 (patched counter, PROOF_URL placeholder, no Testing fold): rejected for the issue. The fix result belongs to PR #705, which carries its own before/after runs; PROOF_URL is replaced by the publisher; an issue has no Testing fold (D3.2 template headings only). Style check after: 0 failures, 0 warnings.

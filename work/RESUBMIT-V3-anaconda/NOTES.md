@@ -32,6 +32,19 @@ guide read: qubes-anaconda 2026-12-16T01:50Z (`qubes-code-quality/references/rep
 - #42: places that import RPM keys into the new dom0 during an install: 2 on `main`, 2 on the PR head, 1 on the revision.
 - #43: places in the dracut stage that act on `LABEL=OEMDRV`: 2 on `main`, 0 on the PR head and on the revision. No expression added.
 
+## Second attempt (16 Dec, from 02:36 UTC)
+
+The first attempt ended at 02:30 UTC after 21 provider errors in a row (`attempt-1/end.reason`), after the shape rounds and the first writer drafts. No VM, lab lock or perf host job of this lane existed; its only background jobs were the two shape rounds, both finished.
+
+skills loaded: qubes-code-quality, qubes-description-quality, qubes-submission-council, clear-human-communication, qubes-maintainer-review 2026-12-16T02:41Z
+guide read: qubes-anaconda 2026-12-16T02:41Z
+
+- State read at 02:40 UTC: `main` 388f85b, PR heads a068a9a and f5dbb1b, fork branches at the same heads (`git ls-remote`). Snapshot of 01:58:57Z: both PRs last updated on 12 Dec, no review, no comment.
+- New since the first attempt's reading: QubesOS/qubes-core-admin-linux#254 (ours) was merged into `main` on 15 Dec 18:51 UTC (merge 3cddca7). core-admin-linux `main` is 4.4.1, `release4.3` is 4.3.26 without it. The R4.3 builder config (`qubes-os-r4.3.yml`) builds anaconda and core-admin-linux from `release4.3`. `PR-42/FACTS.md` now separates R4.3 (shown case) from the devel line (hardening), and `PR-42/DECISION.md` records why the code stays.
+- Release branch checks: #42's commit cherry-picks onto qubes-anaconda `release4.3` e2a5faf unchanged (exit 0, same shortstat). #43's commit conflicts there in `anaconda.spec.in` only (that branch ends at `Patch0045`); its patch file applies unchanged, because patches 0001 to 0045 are identical on both branches and 0046 and 0047 touch other files. Both facts are one clause in the fact sheets.
+- Bundles checked again: trees 28bbc58b and 0b28108a, one unsigned commit each on 388f85b, author and committer `faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>`, messages byte-equal to `commit-message.as-committed.txt`, no trailers.
+- The first attempt's writer drafts were written from the old fact sheets; they are kept as `body.writer.pre-254.md` and `body.draft.pre-254.md`, and both descriptions are written again by `prose_writer.py`.
+
 ## Mechanical checks (02:02 UTC)
 
 - `style-check --kind commit-msg`: #42 0 failures, 0 warnings; #43 outer message 0 and 0; #43 patch description (`inner-commit-message.txt`) 0 and 0.

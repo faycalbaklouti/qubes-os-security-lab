@@ -1,0 +1,6 @@
+# Responses, prose round 2 (GPT 6.3 Astra, cut and reader): RESULT blocking (title reader)
+
+Title reader, answers 3 and 4 'Not stated' (what the change does, why): rejected for the title, with the reason: an issue title on QubesOS/qubes-issues states the symptom, never the fix (ISSUES.md, symptom-first titles; the tracker's own issue-tracking guidance). The body reader restated both from the body. Answer 5's questions are answered in the body's first paragraph. To review the title as maintainers meet it, round 3 runs on the title and body together (issue-as-read.md).
+Body cuts: all 10 taken. Restored: "I reproduced this between real qubes on Qubes OS 4.3.2:" before "after client A's request" (D4 "what was shown", and the evidence tier: real qubes, not a harness). Changed "affecting all clients sharing it" to "affecting all clients of that backend", because "it" could mean the trust database.
+Body reader answer 6: "It prints `TRUST_UNDEFINED`.", "Step 4 prints `TRUST_UNDEFINED`.", "Step 4 prints `TRUST_ULTIMATE`:" stay: they are the expected and actual observations the template asks for.
+Body reader answer 5 (--always-trust scope, old wrapper with patched backend, finding affected keys): the patch line says the patched backend refuses even an unpatched client; the rest is the maintainers' design question the body ends with.

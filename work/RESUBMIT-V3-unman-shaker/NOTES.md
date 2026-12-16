@@ -32,3 +32,29 @@ subject "Update git.spec". No CI, no tests, no CONTRIBUTING, no AI policy.
 unman/shaker has no PR written by its maintainer: unman pushes to `main` directly. The only merged PR is #21 by
 tlaurion. So the three examples are the body of #21 and two of unman's own issue texts (#9 and #34), the closest
 maintainer-written prose in the repository (`examples/`, read with the anonymous API at 01:29Z).
+
+## Resumed session, 16 Dec 02:40Z
+
+The first run ended at 02:30Z after 20 turns in a row failed with provider connection errors (502), before it
+queued anything or wrote STATUS. This session is Claude Opus 5.5 again (`PI_MODEL=claude-opus-5-5`).
+
+skills loaded: qubes-submission-council, qubes-code-quality, qubes-description-quality, clear-human-communication 2026-12-16T02:43Z
+
+- Nothing was left running: no council or writer process of this lane, and no qube, VM or lock of it on either
+  bare-metal host (checks between 02:45Z and 02:50Z; the first run never started a lab, the trees are unchanged).
+- State again: `git ls-remote` 02:44:40Z gives the same heads (#36 45a0870, #37 8958e89, `main` 963a992);
+  GITHUB-SNAPSHOT 03:03:15Z: both open, 0 comments, 0 reviews, no linked issue. Our #38 changes only the tee line
+  of `git-qrexec`, so #36's check holds with it in either merge order (PR-36/DECISION.md).
+- Files the first run had only on aws2 are now in the lane dir: PR-36/PLAN.md, the second #37 writer output, and
+  the scrubbed `containers/` scripts and check log of the #37 proof page (a scratch path and a host name removed).
+- #37 got a PLAN.md and a plan round (`COUNCIL/RESUBMIT-V3-unman-shaker-PR-37-plan/round-1`, GPT 6.3 Astra): it
+  chose to keep the commit, and its three blocking points were about the text. FACTS.md was revised (key table to a
+  fold, one trace fold per run, `Result: False` for nodejs quoted in the after fold, a lead without code names, and
+  the inaccurate "dnf's import also fails" corrected), the body was written again by `prose_writer.py` (item
+  `RESUBMIT-V3-unman-shaker-PR-37-r3`) and cut in prose round 3.
+- #36: its one trace fold was split into before and after folds (the same point), then prose round 3.
+- Both proof pages: the long model sentence became a `Models used:` paragraph of short sentences (a table fails
+  style-check, which accepts model names only on that line); both render cleanly on desktop and phone, light and
+  dark (`render_md.py`, 0 errors).
+- Left as published: the #36 proof scripts and logs of 15 Dec name the lane in comments and in the swap-log line;
+  no secret, host name or address.

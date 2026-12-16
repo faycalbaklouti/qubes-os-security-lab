@@ -103,6 +103,13 @@ FILES = {  # local path -> repo path
     f'{HOME}/sec/ledger/lane_hosts.map': 'ops/state/lane_hosts.map',
     f'{HOME}/sec/ledger/lanes4-paused-monitors.json': 'ops/state/lanes4-paused-monitors.json',
     f'{HOME}/sec/ledger/hold_marta_repos.sh': 'ops/tools/hold_marta_repos.sh',
+    f'{HOME}/sec/ledger/egress_allow.py': 'ops/tools/egress_allow.py',
+    f'{HOME}/sec/ledger/models_step.py': 'ops/tools/models_step.py',
+    f'{HOME}/sec/ledger/reauthor_step.py': 'ops/tools/reauthor_step.py',
+    f'{HOME}/sec/ledger/test_reauthor_step.py': 'ops/tools/test_reauthor_step.py',
+    f'{HOME}/sec/ledger/test_prejudge_launcher.py': 'ops/tools/test_prejudge_launcher.py',
+    f'{HOME}/sec/ledger/restore_lanes4_transcripts.py': 'ops/tools/restore_lanes4_transcripts.py',
+    f'{HOME}/sec/ledger/rework_v3_gates.py': 'ops/tools/rework_v3_gates.py',
     f'{HOME}/sec/ledger/open-prs-20261216.json': 'ops/state/open-prs-20261216.json',
     f'{HOME}/sec/ledger/rework-v3.queue': 'ops/state/rework-v3.queue',
     f'{HOME}/sec/ledger/WRITER-CARD.md': 'ops/tools/WRITER-CARD.md',
@@ -220,6 +227,7 @@ def secret_bundle():
     files = [f'{HOME}/{n}' for n in ('aws', 'aws2', 'ghub', 'hetzner', 'ovh', 'ovh2', 'ovh3', 'ovh4', 'vultr', 'matrix-org-tok', '.proton', '.gitconfig')]
     files += [f'{HOME}/.config/hydroxide/{n}' for n in ('auth.json', 'bridge.pass', 'endpoint.txt')]
     files += [f'{HOME}/.config/qubes-style-denylist']
+    files += [f'{HOME}/sec/ledger/egress.conf']  # lab firewall ids for egress_allow.py
     files += [f'{HOME}/.config/opencode/{n}' for n in ('opencode.json', 'cli.json', 'service.json')]
     files += sorted(p for p in glob.glob(f'{HOME}/.ssh/*') if os.path.isfile(p))
     files += sorted(p for p in glob.glob(f'{HOME}/.radicle-backup/**', recursive=True) if os.path.isfile(p))

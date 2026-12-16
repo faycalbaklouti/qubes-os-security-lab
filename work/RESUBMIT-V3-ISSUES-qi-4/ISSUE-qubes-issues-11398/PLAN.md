@@ -21,3 +21,20 @@ B. ben-grande (12 Dec): when a PR exists it carries the explanation, so the issu
 
 ## Choice
 B. One cut-only prose council round (council.py --kind prose), at most three.
+
+## Answer to the 16 Dec hold (council item RESUBMIT-V3-ISSUES-qi-4-qubes-issues-11398-hold)
+Hold: the proof page has no per-step model list, and the new title went through no council round.
+
+Facts. The pipeline writes the proof page's model table from the queue item's `models` field and moves the body's links to that commit. The body text stays as it is. Live title: "split-gpg: a client can make the backend trust any key in its keyring, for all clients [sec:low]".
+
+Title options:
+A. "A Split GPG client can make the backend trust any key in its keyring for all clients [sec:low]" (84 characters before the tag): the symptom, who does it, and the precondition (the key is already in the backend's keyring), with no component prefix.
+B. "Split GPG client can make the backend ultimately trust any key for all clients [sec:low]": shorter, but drops the keyring precondition, which keeps the claim from reading as "any key at all".
+C. Keep the live title. Rejected: issue titles on qubes-issues carry no component prefix; maintainers set the C: label (style-check WARN).
+
+Preference: maintainers mass-label by the title suffix and read the title as the symptom (ben, marmarek, 12 Dec); human titles on this tracker state the symptom in plain words.
+
+Choice: A, then one prose round on title.txt (round 2).
+
+
+Decision after round 1 (RESPONSES.md): title A, body unchanged; round 2 reviews title and body together.

@@ -69,3 +69,22 @@ The pre-judge (PREJUDGE-20261216-0201-1) approved code, tests, commits, councils
 - Prose round: council RESUBMIT-V3-Gizooyx-qubes-os-helper-2-body-v2 round 1, cut-only, critic GPT 6.3 Astra (openai/gpt-6.3-astra), clean, 0 open reader points. All 9 cuts taken; one required fact restored ("I showed this on Qubes OS 4.3.2", the security grounds' what was shown), see that round's RESPONSES.md.
 - style-check --kind pr-body: 0 failures (PR-2/evidence/style-pr-body-v2.txt). WARN S11 on "Affected actions: File transfer (qube to dom0) and Salt formulas (Detect then Copy)": the two parentheticals name the exact tab and direction the user acts in, kept. WARN W5 on "underscores": a detector false positive (the character class of the name rule), kept.
 - Models: text revision and restoration by Claude Opus 5.5 (claude-opus-5-5, this session, no fallback); cut and reader by GPT 6.3 Astra.
+
+
+## Code written again after the pre-judge's authorship hold (16 Dec, 02:53-03:15 UTC)
+
+The pre-judge held the item because part of the code came from lane RESUBMIT-CODE-Gizooyx-qubes-os-helper on lanes4, which can't be reached and has no transcript. In this aws2 session (01a27cc4), Claude Opus 5.5 wrote every changed line again with its own edits, starting from `main`. The behaviour and the two-commit layout are unchanged (PR-2/DECISION.md, section "Code written again in this session").
+
+| PR | keep or rewrite | commits | diff before and after | tests | proof | queue item |
+|---|---|---|---|---|---|---|
+| [Gizooyx/qubes-os-helper#2](https://github.com/Gizooyx/qubes-os-helper/pull/2) `[sec:high]` | rewrite (written again, same behaviour) | 2: `bb59f34` fix (tree 72e85519), then `9b94005` tests (tree cf56cba5) | PR head 1 file +8/-4; previous revision 3 files +74/-8; now 3 files +70/-8 | main 119 passed, fix commit 119 passed, tests commit 123 passed; the 4 new tests fail on main and on the revert; each partial revert fails exactly its own test (PR-2/evidence/arms.out) | live rerun on bare-metal Qubes OS 4.3.2, 03:06 UTC, same result line for every case; proof-for-publish/Gizooyx__qubes-os-helper__2-r3/ | JUDGE-QUEUE/items/RESUBMIT-V3-Gizooyx-qubes-os-helper-2.json (pr-revision, updated in place: bundle, head 9b94005, tree cf56cba5) |
+
+- Shape round: council RESUBMIT-V3-Gizooyx-qubes-os-helper-2-code-v4 round 1, `--kind shape`, critic GPT 6.3 Astra (actual gpt-6.3-astra), 0 blocking points, verdict ship on tree `cf56cba5ea1b05585bf85f11b8e9682cb06c2303`. RESPONSES.md answers its 5 non-blocking notes; no code changed after it.
+- style-check: shape 0 failures, 0 warnings; both commit messages 0 failures, 0 warnings (the same messages as before); body 0 failures, the same 2 warnings answered above; proof README 0 failures, 1 warning (S6 on the `Models used:` line, which the checker requires as one `<step> by <model>` list).
+- Lint: ruff 0.6.9 shows the same 3 E741 findings as main; `git diff --check` is clean; black already fails on main and isn't run.
+- Live run: perf3bm with KSM off, no package swap and so no lock, throwaway offline Fedora 44 qube `e2e-rv3gz4-src`. It was removed after the run, and its scratch folder too (`qvm-ls` and `/var/tmp` show 0 entries).
+- Body: same text; only the proof link changed, to PROOF_URL (r3 folder), because no fact in it changed. The earlier text is kept as PR-2/body-prev-r2link.md. No new prose round was needed.
+- Not repeated: `render_md.py --check` on the r3 README, because this host has no playwright. The page keeps r2's Markdown structure (r2 rendered with 0 errors), and only words and hashes changed.
+- To publish: proof-for-publish/Gizooyx__qubes-os-helper__2-r3/ (README by Claude Opus 5.5).
+- Superseded files are kept with the suffix `prev-d4677e2d` (bundle, patches, diff, tree hash, FACTS, push, DECISION, arms, lint, style outputs, queue item).
+- Models for this step: the code, the tests, the test and live runs, the proof README, FACTS, DECISION and the queue item were all done by Claude Opus 5.5 (claude-opus-5-5, this session, no fallback); the shape review was by GPT 6.3 Astra.

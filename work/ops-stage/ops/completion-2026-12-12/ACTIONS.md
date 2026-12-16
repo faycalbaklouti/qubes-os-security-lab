@@ -610,3 +610,4 @@
 - 2026-12-16 00:39 UTC https://github.com/QubesOS/qubes-manager/pull/485: set the body (resubmit_apply, verdict MARTA-485-READABLE.json)
 - 2026-12-16 01:32 UTC posted the reply https://github.com/freedomofpress/securedrop-workstation/pull/2071#discussion_r4939505549 (post_apply, verdict REV-2071-DEEPLOW-reply.json)
 - 2026-12-16 01:51 UTC posted the comment https://github.com/QubesOS/qubes-issues/issues/6733#issuecomment-7756262537 (post_apply, verdict EXP-11352-F2-FABLE-6733-comment-v2.json)
+- 2026-12-16 03:12 UTC https://github.com/QubesOS/qubes-app-linux-split-gpg2/pull/43: pushed signed ec918f1642d7 (tree cebb9a7ef9a8) and set the body and title (resubmit_apply, verdict RESUBMIT-V3-app-linux-split-gpg2-PR-43.json)

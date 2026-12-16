@@ -43,6 +43,12 @@ The seven added lines are all in the patch description; the code inside the patc
 - The upstream comment in the `cdrom` case that mentions the "5 sec wait for OEMDRV feature": changing upstream comments the fix doesn't need adds lines to carry.
 - The sentence in our issue text on #11406 that says the `QUBES_OEM` entry isn't affected stays a tracker note (`RESUBMIT-CODE-anaconda/tracker-notes/oemdrv-records-to-correct.md`): the driver-update half also runs with `inst.ks=`. The new PR description states it correctly.
 
+## Re-read on 16 Dec, 02:40 UTC (second attempt of this lane)
+
+- Unchanged: PR head f5dbb1b, `main` 388f85b (`git ls-remote`), no review, review comment or comment on the PR; on QubesOS/qubes-issues#11406 the last comment is still the one of 13 Dec 12:01 UTC by another person, labels `diagnosed` and `pr submitted` (snapshot of 01:58:57Z).
+- Release branch, checked today: `git cherry-pick --no-commit 6f2df22` on `release4.3` e2a5faf conflicts in `anaconda.spec.in` only, because that branch ends at `Patch0045`. The patch file itself applies there unchanged: patches 0001 to 0045 are identical on both branches, and 0046 and 0047 touch only the welcome spoke and the storage platform code. FACTS.md has this as one clause, and the description is written again from it (D2.9).
+- Code decision and title suffix `[sec:mid]` unchanged.
+
 ## Proof page
 
 The published README lists the models in the older one-line form, and its text entry predates the new PR description. This lane adds the steps of 16 Dec (shape round, description, cut and reader check) as a per-step list. The folder is otherwise byte-identical to the published one, in `proof-for-publish/QubesOS__qubes-anaconda__43/`.

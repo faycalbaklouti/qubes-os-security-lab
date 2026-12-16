@@ -1,0 +1,87 @@
+diff --git a/vmupdate/qube_connection.py b/vmupdate/qube_connection.py
+index fa8d580..0533158 100644
+--- a/vmupdate/qube_connection.py
++++ b/vmupdate/qube_connection.py
+@@ -346,15 +346,14 @@ class QubeConnection:
+                 continue
+             if not progress_finished:
+                 try:
+-                    progress = float(line)
+-                except ValueError:
+-                    try:
+-                        progress = float(line.split()[-1])
+-                    except ValueError:
+-                        self.status_notifier.put(
+-                            FormatedLine(self.qube.name, "err", line)
+-                        )
+-                        continue
++                    progress = float(line.split()[-1])
++                    if not 0.0 <= progress <= 100.0:
++                        raise ValueError
++                except (IndexError, ValueError):
++                    self.status_notifier.put(
++                        FormatedLine(self.qube.name, "err", line)
++                    )
++                    continue
+ 
+                 if progress == 100.0:
+                     progress_finished = True
+diff --git a/vmupdate/tests/test_qube_connection.py b/vmupdate/tests/test_qube_connection.py
+index 5513214..debcad8 100644
+--- a/vmupdate/tests/test_qube_connection.py
++++ b/vmupdate/tests/test_qube_connection.py
+@@ -21,6 +21,9 @@
+ import io
+ from unittest.mock import Mock, patch
+ 
++import pytest
++
++from vmupdate.agent.source.status import FormatedLine, StatusInfo
+ from vmupdate.qube_connection import QubeConnection
+ 
+ 
+@@ -111,6 +114,44 @@ def test_limited_lines_last_line_without_newline():
+     assert lines == [b"a\n", b"b"]
+ 
+ 
++@pytest.mark.parametrize(
++    "stderr, progress, text",
++    [
++        (
++            b"0\n10.5\nnan\ninf\n-Infinity\n1e999\n-3\n250\n42\n100\n7\n",
++            [0.0, 10.5, 42.0, 100.0],
++            ["nan", "inf", "-Infinity", "1e999", "-3", "250", "7"],
++        ),
++        (
++            b"dom0 updating 0.0\ngarbage\n   \n12 monkeys\n1.2.3\n0x10\n\x1b[31m5\n50\n",
++            [0.0, 50.0],
++            ["garbage", "   ", "12 monkeys", "1.2.3", "0x10", "[31m5"],
++        ),
++    ],
++    ids=["numbers", "text"],
++)
++def test_only_numbers_from_0_to_100_are_progress(stderr, progress, text):
++    vm = Mock()
++    vm.name = "template"
++    vm.klass = "TemplateVM"
++    proc = Mock(stdout=io.BytesIO(b""), stderr=io.BytesIO(stderr))
++    proc.wait.return_value = 0
++    vm.run_service.return_value = proc
++    status_notifier = Mock()
++    qconn = QubeConnection(
++        vm,
++        "/tmp/qubes-update",
++        cleanup=False,
++        logger=Mock(),
++        show_progress=True,
++        status_notifier=status_notifier,
++    )
++    qconn.run_entrypoint(["entrypoint"], agent_args=None)
++    msgs = [call.args[0] for call in status_notifier.put.call_args_list]
++    assert [m.info for m in msgs if isinstance(m, StatusInfo)] == progress
++    assert [m.message for m in msgs if isinstance(m, FormatedLine)] == text
++
++
+ @patch.object(QubeConnection, "MAX_OUTPUT_BYTES", 4)
+ def test_read_limited():
+     assert QubeConnection._read_limited(io.BytesIO(b"abcd")) == b"abcd"

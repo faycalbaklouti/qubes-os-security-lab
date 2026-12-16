@@ -20,3 +20,17 @@ B. ben-grande (12 Dec): when a PR exists it carries the explanation, so the issu
 
 ## Choice
 B. One cut-only prose council round (council.py --kind prose), at most three.
+
+## Answer to the 16 Dec hold (council item RESUBMIT-V3-ISSUES-qi-4-qubes-issues-11387-hold)
+Hold: the proof page lists only the 16 Dec run and page models, not the model for each step.
+
+Facts. From the queue item's `models` field, the pipeline writes the model table into the proof page and moves the body's proof link to that commit. The record has every step: finding Gemini 4 Carbon, verification Claude Opus 5.5, review Claude Opus 5.5 and GPT 6.3 Astra, text Claude Opus 5.5, kind judgement GPT 6.3 Astra (sweep, Gemini 4 Neon fallback) confirmed by Claude Opus 5.5.
+
+Options:
+A. Complete the `models` record only; title and body stay byte for byte (the proof link is the pipeline's).
+B. Also list the models in the body. Rejected: the 15 Dec rule is one sentence plus the proof page, and the body already says what the AI did.
+
+Choice: A. No prose round, because no text or title changes; the pre-judge said the same.
+
+
+Decision after round 1 (RESPONSES.md): A. The `models` record keeps the original verification, the 16 Dec re-run and the proof page apart.

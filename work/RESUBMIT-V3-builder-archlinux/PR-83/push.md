@@ -13,7 +13,7 @@
 3. Sign without changing the tree or the message: `git checkout pr83 && git commit --amend --no-edit -S<key>`. Then check that `git rev-parse HEAD^{tree}` is still `bccb8e26...`.
 4. `git push --force-with-lease=fix/pacman-master-key-ramfs:620536335c04cfd69aab21931c25321031aadbee <fork> HEAD:fix/pacman-master-key-ramfs`.
 5. Title: replace it with the line in `title.txt`. It changes from `arch-chroot-lite: keep pacman master key out of the image [sec:high]` to `arch-chroot-lite: keep the pacman secret key out of the image [sec:high]`, the new commit subject plus the unchanged tag.
-6. Body: replace it with `body.md`, after the publisher has put the proof permalink in place of `PROOF_URL`.
+6. Body: replace it with `body.md`, after the publisher has put the proof permalink in place of `https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b9f728255137810ddc244d1de4b39f5a2d9d6c43/proofs/QubesOS__qubes-builder-archlinux__83/README.md`.
 7. No reply: nobody asked for this change (no comments, no reviews).
 
 The shape review of this exact tree is in COUNCIL/RESUBMIT-V3-builder-archlinux-PR-83-shape/round-1/.

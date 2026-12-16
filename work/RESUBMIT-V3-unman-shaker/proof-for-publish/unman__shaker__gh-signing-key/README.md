@@ -59,6 +59,8 @@ run it for each file set in `containers/gh-variants/`:
 - `reverted` comes from reverting the commit, so it holds the old files again.
 - `main-noimport` and `pr-noimport` skip the import, so dnf finds the key only through the repo file.
 
+The wrapper scripts show the scratch folder of the test host as `/work`.
+
 | File set | Fedora 42, rpm 4.20.1 | Fedora 43, rpm 6.0.2 | Fedora 44, rpm 6.0.2 |
 |---|---|---|---|
 | `main` | fails | fails | fails |
@@ -92,6 +94,6 @@ expired, and it exits 0. All 18 runs are in `containers/container-matrix-2026121
 | `logs/*.sh`, `logs/dom0-gh-proxy.py`, `logs/setup.log` | the scripts of table A and the proxy setup |
 | `containers/` | table B: the scripts, the file sets, the 18 runs and the checks of 16 Dec |
 
-Models used: finding by an unrecorded model, patch by an unrecorded model (written again from `main` with the same tree by Claude Opus 5.5, which kept the posted commit), testing in table A by an unrecorded model, review by Claude Fable 5.2 and Gemini 4 Carbon on 12 Dec, testing in table B by Claude Opus 5.5 with a check of its results by GPT 6.3 Astra, review of the plan by GPT 6.3 Astra and Gemini 4 Neon on 15 Dec, review of the final tree by GPT 6.3 Astra on 16 Dec, text of the PR description by Claude Opus 5.5 with two rounds of cut and reader review by GPT 6.3 Astra, text of this page by Claude Opus 5.5.
+Models used: finding, patch (commit `8958e893`, 12 Dec) and the table A runs by models that weren't recorded. Claude Opus 5.5 derived the same tree again from `main` on 15 Dec and kept the posted commit. Review on 12 Dec by Claude Fable 5.2 and Gemini 4 Carbon. Table B runs and the checks of 16 Dec by Claude Opus 5.5, with the table B results checked by GPT 6.3 Astra. Review of the plan by GPT 6.3 Astra and Gemini 4 Neon on 15 Dec, and by GPT 6.3 Astra on 16 Dec. Review of the final tree on 16 Dec by GPT 6.3 Astra. Text of the PR description by Claude Opus 5.5, with three rounds of cut and reader review by GPT 6.3 Astra. Text of this page by Claude Opus 5.5.
 
 Written with AI assistance.

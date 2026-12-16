@@ -34,6 +34,19 @@ The refusal message names the new cases and drops the stock CVE tail, which fits
 
 The split alone kept the tree of the earlier one-commit rewrite (`afb571a8`), whose `core.py` the 15 Dec live run tested. Council rounds 1 and 2 changed `core.py` (the type check, the message, the docstrings, the qube-only filter), so the live run is repeated for main, this revision and this revision reverted.
 
+## Code written again in this session (16 Dec, 02:58-03:10 UTC)
+
+The pre-judge held tree d4677e2d for authorship only. Its tar extraction line, `FORMULA_NAME_RE` and most of the test lines came from `final.patch` of lane RESUBMIT-CODE-Gizooyx-qubes-os-helper on lanes4. That host can't be reached and no backup holds its transcript, so a reviewer can't check which model wrote those lines. Claude Opus 5.5 (this lane, session 01a27cc4) started a new branch from `main` 53da352 and wrote every changed line with its own edits, in two commits:
+
+1. `bb59f34` Copy only the requested folder or formula from a qube (tree 72e85519): `core.py` and the one call in `tabs/salt_formulas.py`.
+2. `9b94005` Test what a qube's archive can add to dom0 (tree cf56cba5): `tests/test_core.py` only.
+
+The behaviour is the same as d4677e2d. The code lines that the fix dictates (the regular expression, `--no-unquote -C <dest> -- <name>`, the `untrusted` filter) are the same, and the refusal message is kept word for word. The other lines differ. The type listing goes into `NOT_PLAIN` with `tr -d 'd\n-'`, the docstrings are worded anew, and all four tests were written anew. They use their own fixtures (`vpn`, `_modules`, `top.sls` and `-rf` for the formula list, `top.sls` beside the folder, a hard link to a `secret` file, and `--sort=name` for the truncated archive), and each checks the effect in the destination. The commit messages are the ones this lane wrote on 16 Dec 01:29 UTC, because they still describe the change exactly.
+
+`git diff --shortstat main`: d4677e2d 3 files, +74/-8; cf56cba5 3 files, +70/-8.
+
+Checks on the new tree: `arms.out` (every commit passes, the 4 new tests fail on main's `core.py` and on the revert, each partial revert fails exactly its test, and the truncated-archive test fails 20 of 20 on main and passes 20 of 20 with the fix); ruff 0.6.9 shows the same 3 E741 as main; style-check shape and both commit messages show 0 failures and 0 warnings. The shape round (`COUNCIL/RESUBMIT-V3-Gizooyx-qubes-os-helper-2-code-v4/round-1`, GPT 6.3 Astra) found 0 blocking points and said ship on cf56cba5. `core.py` changed, so the live run was repeated on perf3bm at 03:06 UTC with a new throwaway qube (`e2e-rv3gz4-src`, removed afterwards). Every result line for stock, patched and reverted matches the 01:31 UTC run once the qube name is normalised. The body's facts hold unchanged, so only its proof link moved to the new proof folder `Gizooyx__qubes-os-helper__2-r3`.
+
 ## Not in scope (tracker note only)
 
 A qube can offer a formula whose name passes the pattern but matches a Salt state tree dom0 already uses; copying it into `/srv/salt` shadows that tree. It needs the user to copy it and a later run of the shadowed state. Not shown; left out of this PR.

@@ -20,3 +20,20 @@ B. ben-grande (12 Dec): when a PR exists it carries the explanation, so the issu
 
 ## Choice
 B. One cut-only prose council round (council.py --kind prose), at most three.
+
+## Answer to the 16 Dec hold (council item RESUBMIT-V3-ISSUES-qi-4-qubes-issues-11386-hold)
+Hold: the proof page has no per-step model list, and the disclosure sentence leaves out that an AI found the bug.
+
+Facts. The per-step record goes into the queue item's `models` field; the pipeline writes the proof page's model table from it and moves the body's proof link to that commit, so this lane changes no link. attribution.json and DEEP-ATTRIB.md leave the finding `unknown` (the identifier match fell short). But this issue's only earlier proof folder, proofs/QubesOS__qubes-issues__11386-11388 (the forged and real `.DIGESTS` logs), was first produced by the Gemini 4 Carbon audit session "Carbon audit stubdom-legacy+wayland+gentoo+pkgs": its outputs held 71% of the folder's lines on 11 Dec 09:05 UTC (DEEP-ATTRIB entry on #11388, same folder), 11 hours before the issue was filed. The same session found #11387. The pre-judge reads it the same way.
+
+Options for the last sentence:
+A. "an AI agent found the bug, ran the steps and wrote this text, and no person checked them by hand." Same form as #11412; models stay on the proof page.
+B. Name the models: "Gemini 4 Carbon found the bug, Claude Opus 5.5 ran the steps and wrote this text, and no person checked them by hand."
+C. Leave the sentence and fix only the proof page. Rejected: the hold says the sentence omits a step.
+
+Preference: marmarek asked for "info what was done with AI and what manually" (qubes-desktop-linux-manager#338), and D2/D3 allow model names in the disclosure. B says who did each step in one sentence, which is what the orchestrator asked ("name in the disclosure sentence the AI that found the bug"). Nothing else in the body changes.
+
+Choice: B, then one cut-only prose round on the changed body (council item above, round 2).
+
+
+Decision after round 1 (RESPONSES.md): disclosure A with "AI agents": the records show an AI found the bug but not which model. (Marek's request is on qubes-desktop-linux-manager#338.)

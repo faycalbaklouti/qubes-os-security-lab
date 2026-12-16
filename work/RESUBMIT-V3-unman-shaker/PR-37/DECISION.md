@@ -64,7 +64,8 @@ The subject "qubes-builder, qubes-doc: update GitHub CLI signing key" uses a `co
 
 Nothing to split: one commit, no test; the repository has no test framework or CI. The packages carry exactly
 these files: RPMs built from `qubes-doc.spec` and `qubes-builder.spec` on Fedora 44 (15 Dec, container) have the
-branch's `gh.asc` and `gh-cli.repo` byte for byte (`rpm-payloads.txt` on the proof page).
+branch's `gh.asc` and `gh-cli.repo` byte for byte (`RESUBMIT-CODE-unman-shaker-w2/PR-37/logs/rpm-payloads.txt`
+on the lab host; it is not on the proof page, and the PR text doesn't claim it).
 
 ## Proof
 
@@ -78,7 +79,9 @@ No new end-to-end run: the tree is unchanged. What ran this tree:
   files fail on all three; the branch installs gh 2.107.0 on all three, also without the import step.
 
 Not covered: a live run on the formulas' own templates (the 15 Dec attempt on a nested lab ended without a result:
-qrexec timeouts), and the `create` and `clone` states. The 12 Dec proof page also says the formulas target Fedora
+qrexec timeouts), and the `create` and `clone` states. On 16 Dec neither bare-metal host has `fedora-42` or
+`fedora-43-minimal` installed (`logs/template-check.txt`, 02:50Z), and installing templates on a shared dom0 for a
+body-only rework of an unchanged tree isn't warranted, so this stays untested scope, named in the text. The 12 Dec proof page also says the formulas target Fedora
 43, which is true only for qubes-builder; the new page (`proof-for-publish/unman__shaker__gh-signing-key/`)
 corrects that, adds the container runs and lists the model for each step.
 
@@ -87,6 +90,13 @@ corrects that, adds the container runs and lists the model for each step.
 On Fedora 44 both states still report one failed package name after the fix: `pacman-key` (a command in `pacman`,
 not a package) for qubes-builder, and `nodejs` (only a provide of `nodejs22` on Fedora 44) for qubes-doc. The
 w2 lane's TRACKER-NOTES.md has the details; it is non-security and not user-reported, so it stays in the tracker.
+
+## Plan round of 16 Dec
+
+`COUNCIL/RESUBMIT-V3-unman-shaker-PR-37-plan/round-1` (GPT 6.3 Astra) chose A as well: keep 8958e893, its title and
+tree. Its three blocking points were about the description (the key table belongs in a fold, one trace fold per run,
+the cause must name the new signer) and were taken in FACTS.md; the body was written again from it and cut in prose
+round 3. Answers: that round's RESPONSES.md.
 
 ## Size
 

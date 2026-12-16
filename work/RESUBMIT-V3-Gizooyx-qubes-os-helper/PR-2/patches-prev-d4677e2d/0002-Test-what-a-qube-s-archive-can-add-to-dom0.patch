@@ -1,0 +1,95 @@
+From 704a5c7ab151fd053c57cea49ad8f13b8f150e0b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 01:29:48 +0000
+Subject: [PATCH 2/2] Test what a qube's archive can add to dom0
+
+Each test fails without the previous commit. The archive cases are an
+extra file beside the requested folder, a hard link to a file already
+in the destination and a truncated archive holding a symlink. The
+formula case checks that the list from a qube drops Salt's own folder
+names, and that the local list keeps every name.
+---
+ tests/test_core.py | 53 ++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 53 insertions(+)
+
+diff --git a/tests/test_core.py b/tests/test_core.py
+index 15f97a3..7cbddae 100644
+--- a/tests/test_core.py
++++ b/tests/test_core.py
+@@ -39,6 +39,7 @@ from qubes_helper.core import (
+     build_ephemeralpool_uninstall_service_script,
+     build_formula_commands,
+     build_safe_remote_tar_extract_script,
++    detect_formulas,
+     ephemeralpool_clone_name,
+     extract_pkg_name,
+     format_bytes,
+@@ -211,6 +212,19 @@ class TestFormulaScanSnippet:
+             assert result.returncode == 0
+             assert result.stdout.strip() == "it's a dir"
+ 
++    def test_detect_formulas_skips_salt_special_names(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            for name in ("signal", "_grains", "_modules", "top.sls"):
++                os.makedirs(os.path.join(tmp, name))
++                open(os.path.join(tmp, name, "clone.top"), "w").close()
++
++            inner = formula_scan_snippet(_shquote(tmp))
++            names, err = detect_formulas([], ["bash", "-c", inner], untrusted=True)
++
++            assert err is None
++            assert names == ["signal"]
++            assert detect_formulas([], ["bash", "-c", inner])[0] == ["_grains", "_modules", "signal", "top.sls"]
++
+ 
+ class TestValidateFormulaStep:
+     def test_own_state_ok(self):
+@@ -525,6 +539,45 @@ class TestSafeRemoteTarExtractScript:
+         assert "symlink" in result.stderr.lower()
+         assert not (tmp_path / "dest").exists() or not any((tmp_path / "dest").iterdir())
+ 
++    def test_only_the_requested_name_is_extracted(self, tmp_path):
++        (tmp_path / "payload").mkdir()
++        (tmp_path / "payload" / "clone.sls").write_text("clone: {}")
++        (tmp_path / ".bashrc").write_text("from the qube")
++        archive = tmp_path / "extra.tar.gz"
++        subprocess.run(["tar", "czf", str(archive), "-C", str(tmp_path), "payload", ".bashrc"], check=True)
++
++        result = self._run_against_local_archive(tmp_path, archive)
++        assert result.returncode == 0, result.stderr
++        assert (tmp_path / "dest" / "payload" / "clone.sls").exists()
++        assert not (tmp_path / "dest" / ".bashrc").exists()
++
++    def test_hard_link_to_a_file_in_the_destination_is_rejected(self, tmp_path):
++        (tmp_path / "payload").mkdir()
++        (tmp_path / ".bash_history").write_text("from the qube")
++        os.link(tmp_path / ".bash_history", tmp_path / "payload" / "notes.txt")
++        archive = tmp_path / "hardlink.tar.gz"
++        subprocess.run(["tar", "czf", str(archive), "-C", str(tmp_path), ".bash_history", "payload"], check=True)
++        (tmp_path / "dest").mkdir()
++        (tmp_path / "dest" / ".bash_history").write_text("dom0's own")
++
++        result = self._run_against_local_archive(tmp_path, archive)
++        assert result.returncode != 0
++        assert not (tmp_path / "dest" / "payload").exists()
++
++    def test_truncated_archive_with_symlink_is_rejected(self, tmp_path):
++        (tmp_path / "payload").mkdir()
++        (tmp_path / "payload" / "evil_link").symlink_to("../../../../etc")
++        (tmp_path / "payload" / "zz_big").write_bytes(os.urandom(256 * 1024))
++        archive = tmp_path / "cut.tar.gz"
++        subprocess.run(
++            ["tar", "czf", str(archive), "-C", str(tmp_path), "payload/evil_link", "payload/zz_big"], check=True
++        )
++        archive.write_bytes(archive.read_bytes()[: archive.stat().st_size // 2])
++
++        result = self._run_against_local_archive(tmp_path, archive)
++        assert result.returncode != 0
++        assert not (tmp_path / "dest").exists() or not any((tmp_path / "dest").iterdir())
++
+ 
+ class TestEphemeralpoolCloneName:
+     """qvm-clone rejects names over 31 chars ("VM name must be shorter
+-- 
+2.43.0
+

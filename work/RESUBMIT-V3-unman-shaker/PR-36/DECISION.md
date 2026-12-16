@@ -72,6 +72,12 @@ debian-13-xfce template with the formula's states (three arms), the default `ask
 bare metal (three arms), and normal use. Its model list stops at 15 Dec, so `proof-for-publish/` holds the same page
 with the model list brought up to date (README only; logs, scripts and screenshots unchanged).
 
+## Our other PR on this code
+
+Our unman/shaker#38 (another lane) changes only the logging line of `git/git-qrexec`; the call still writes
+`$GIT_EXT_SERVICE $2 $3` on stdin and calls `qubes.Git+$3`, so the name on stdin and the argument stay equal. The
+check in #36 holds with or without #38, in either merge order (#38's diff in the GitHub snapshot, read 16 Dec).
+
 ## Size
 
 `git diff --shortstat 963a992`: `1 file changed, 3 insertions(+)` before and after (same commit).

@@ -1,6 +1,6 @@
 #!/bin/bash
 set -u
-W=/srv/lanes/RESUBMIT-CODE-unman-shaker-w2/tmp/work
+W=/work
 OUT=$W/gh-matrix; mkdir -p $OUT
 for rel in 42 43 44; do
   ( for spec in reverted:0 main:1 pr:1; do

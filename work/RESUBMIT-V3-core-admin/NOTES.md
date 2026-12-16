@@ -85,3 +85,28 @@ No revision grew. #1036's non-test lines went from 15 to 9.
 - The timer callback after a disposable is removed with a pending temporary rule (earlier lane's TRACKER-NOTE-firewall-timer-removed-qube.md), seen again in #1000's second run.
 - The client must skip `backup-restore-` tags on restore (earlier lane's TRACKER-NOTE-client-restore-backup-restore-tags.md), the limit of #1032.
 - Tags of preloaded disposables (the other half of qubes-issues#11372), and discarding a preload that is still starting (earlier lane's TRACKER-NOTES.md for #1015).
+
+
+## Session 2 (resumed 2026-12-16T02:37Z after the first run ended on provider errors)
+
+skills loaded: qubes-code-quality debe010d, qubes-description-quality 05feccfa, clear-human-communication bb48f5b4, qubes-submission-council cbac893b, qubes-maintainer-review 988273c9 2026-12-16T02:39Z
+guide read: qubes-core-admin (references/repos/qubes-core-admin.md e20b9509, references/families/core-admin.md 657e667a) 2026-12-16T02:39Z
+Model: anthropic/claude-opus-5-5 (PI_MODEL of this session; family.note: writer gate, Fable unavailable at 02:37:00Z).
+
+State found at the start: the first run ended at 02:30:23Z ("20 assistant turns in a row ended in an error": ECONNRESET, then 502 from the provider) while it was building PR-1015/body.md. It had queued #1000, #1029 and #1032. No VM, build or job of this lane was left running; aws3 and aws4 still don't answer ssh.
+
+### The three items queued by the first run, checked again
+
+For #1000, #1029 and #1032: `git bundle verify` ok in the work clone; head and tree equal the item's `head_commit` and `tree_hash`, which are the trees of the clean shape rounds (#1032: rework round 3); every commit authored and committed by faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>, no trailers, unsigned (the judge signs). Bodies: security grounds first, Testing fold of five sentences ending in PROOF_URL, decisive lines folded, the issue line, then the one-sentence disclosure, true for each PR (#1029: users reported the bug, qubes-issues#6829). `style-check --kind pr-body`: 0 failures on all three.
+
+### #1015
+
+body.md is the round-2 cut text with one sentence deleted and the disclosure added. The deletion follows the council's step for the author: the round-2 reader skipped two sentences; the commit-split sentence holds no required fact (and D2.5 keeps a commit recap out of the visible text), so it went; the default-preloading sentence holds the precondition's prevalence (security grounds) and stayed. The fourth draft existed because the third draft's first sentence did not say what the attacker controls in the words the fact sheet requires for this PR. The proof README's model line had the placeholder PROSE_CRITIC; it now names GPT 6.3 Astra, the critic of both prose rounds (round SUMMARY.md files, "actual" column). Queued at 03:0xZ as RESUBMIT-V3-core-admin-PR-1015 (pr-revision, tree e5f5982c, head c4620d81). The GitHub snapshot of 03:03:15Z shows the five PRs unchanged since 14 Dec, no comment or review by a person.
+
+### #1036: the live run of the tree that ships
+
+- Lab: private nested lab lab-rv3ca on e2e1 (`lab-capacity.sh 12`: CAPACITY OK at 02:41Z and 02:43Z, load 2.29 and 2.12 of 6), 4 vCPUs, 12 GiB, overlay on base-20261212.qcow2; dom0 ready after 107 s. KSM on at L0, off in dom0. Access through its own mux master (lab2's mux key, ServerAliveCountMax 60 so an S3 sleep does not end it).
+- Package: qubes-core-dom0-4.3.53-4.rv3ca.fc41 from tag v4.3.53 plus the three commits cherry-picked (clean; the fix hunk is identical to the one on main), `rpmbuild --nodeps` in localhost/rcca-f41-rpm (a9daf8f9; the first image tried had no python3-sphinx for the man pages). sha256 40cfba62eecebe7108b78fb45db0fba9910ce78ab5b827d04195d4ddb72e77e0. Against the signed 4.3.53-1 (a76c08f5...): only internal.py, its test, one man page and .pyc files differ; file list, scriptlets and requires identical.
+- Versions: `current` has qubes-core-dom0 4.3.53-1 as newest, `security-testing` has none; `current-testing` has 4.3.54 and 4.3.55, whose changes to internal.py, firewall.py and vm/mix/net.py don't touch SuspendPost or the firewall timer and save code.
+- Harness: the published one (tracker proofs/QubesOS__qubes-core-admin__expire-on-resume, tools/ and tools/final-run/), with lab, qube and lane names changed, the finding-02 tools left out, host names dropped from log lines, and new swap.sh, arm.sh, chain.sh. Arms: stock as installed, patched, signed stock again; each arm: dom0 reboot, bring-up, the no-suspend run (40 s and 70 s rules), the S3 run (rule A 300 s, rule B 405 s, 40 s before the suspend request, wake-up 45 s after A's end, 300 s observed).
+- #999's head 31f22512 (open) merges with this branch without conflict; qubes/tests/api_internal.py and qubes/tests/firewall.py pass on the merged tree (61 passed, 2 xfailed). The three commits cherry-pick onto release4.3 d092db8b without conflict.

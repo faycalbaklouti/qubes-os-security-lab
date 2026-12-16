@@ -1,0 +1,120 @@
+From 2230c943c7c883d2c708f0e2c6d7f7c61ac35ab8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 02:24:50 +0000
+Subject: [PATCH 1/2] sign_rpm: validate filenames in update-rpmbuildinfo
+
+The build executor writes the buildinfo file, and update-rpmbuildinfo
+hashes every file listed in its Checksums-Sha256 section as
+"$dir/$name" on the signing host. A name like ../../home/user/secret
+puts the hash and size of any file the signing user can read into the
+signed buildinfo.
+
+Refuse the whole buildinfo if a listed name contains '/' or is '..'.
+The check runs before the hashing loop, because that loop sits in a
+pipe to gpg and an error there doesn't stop the script. Listed files
+don't have to exist: mock can build packages that the source stage
+didn't predict (for example dummy-psu-debugsource), and copy-out skips
+them.
+
+Fixes QubesOS/qubes-issues#11390
+---
+ .../plugins/sign_rpm/scripts/update-rpmbuildinfo       | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo b/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo
+index 72bb7c4..9ac6ab2 100755
+--- a/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo
++++ b/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo
+@@ -34,6 +34,14 @@ fi
+ 
+ 
+ dir="$(dirname "$buildinfo")"
++files="$(sed -n '/^Checksums-Sha256:/,/^[^ ]/{ /^ /p}' < "$buildinfo")"
++
++# File names come from the build executor, refuse any pointing outside $dir
++printf '%s\n' "$files" | while read -r _ _ name; do
++    case "$name" in
++        ..|*/*) echo "ERROR: invalid file name in $buildinfo: '$name'"; exit 1;;
++    esac
++done
+ 
+ # Print everything until old Signed-Checksums-Sha256: header, skipping signature
+ # header if any
+@@ -43,7 +51,7 @@ sed -n '/^Format:/,/^Signed-Checksums-Sha256:/{/^Signed-Checksums-Sha256/d; p}'
+ echo "Signed-Checksums-Sha256:"
+ 
+ # Then, for each file listed in Checksums-Sha256, add it to Signed-Checksums-Sha256
+-sed -n '/^Checksums-Sha256:/,/^[^ ]/{ /^ /p}' < "$buildinfo" |\
++[ -z "$files" ] || printf '%s\n' "$files" |\
+ while read -r _ size name; do
+     checksum=$(sha256sum -b "$dir/$name" | cut -c 1-64)
+     size=$(stat -c '%s' "$dir/$name")
+-- 
+2.43.0
+
+
+From 372000e2b6f85f088c3dc592c4c9d7b02d8ffa82 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 02:24:50 +0000
+Subject: [PATCH 2/2] tests: check file names in update-rpmbuildinfo
+
+The script signs a buildinfo that lists a present and a missing
+package, with the present package's digest. It fails on one that lists
+../outside or .., and leaves that file unchanged.
+---
+ tests/test_scripts.py | 38 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+
+diff --git a/tests/test_scripts.py b/tests/test_scripts.py
+index 020c10c..8c46791 100644
+--- a/tests/test_scripts.py
++++ b/tests/test_scripts.py
+@@ -1,3 +1,4 @@
++import hashlib
+ import importlib
+ import random
+ import shutil
+@@ -718,3 +719,40 @@ def test_repository_shallow_clone(temp_directory):
+         == "true"
+     )
+     assert (temp_directory / "version").exists()
++
++
++#
++# update-rpmbuildinfo
++#
++
++
++def test_update_rpmbuildinfo_rejects_file_outside_directory(
++    monkeypatch, home_directory
++):
++    monkeypatch.setenv("GNUPGHOME", str(home_directory / "gnupg"))
++    rpm_dir = home_directory / "rpm"
++    rpm_dir.mkdir()
++    (rpm_dir / "foo.rpm").write_text("foo")
++    (home_directory / "outside").write_text("not part of the build")
++    buildinfo = rpm_dir / "foo.buildinfo"
++    script = "qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo"
++    cmd = [
++        PROJECT_PATH / script,
++        buildinfo,
++        "gpg",
++        "632F8C69E01B25C9E0C3ADF2F360C0D259FB650C",
++    ]
++
++    buildinfo.write_text(
++        "Format: 0.2-rpm\nChecksums-Sha256:\n 0 0 foo.rpm\n 0 0 missing.rpm\n"
++    )
++    subprocess.run(cmd, check=True)
++    subprocess.run(["gpg", "--verify", buildinfo], check=True)
++    digest = hashlib.sha256(b"foo").hexdigest()
++    assert f" {digest} 3 foo.rpm\n" in buildinfo.read_text()
++
++    for name in ("../outside", ".."):
++        content = f"Format: 0.2-rpm\nChecksums-Sha256:\n 0 0 {name}\n"
++        buildinfo.write_text(content)
++        assert subprocess.run(cmd).returncode != 0
++        assert buildinfo.read_text() == content
+-- 
+2.43.0
+

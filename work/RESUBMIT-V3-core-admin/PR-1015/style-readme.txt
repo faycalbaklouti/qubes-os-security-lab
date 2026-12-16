@@ -1,6 +1,6 @@
 WARN models-line: the per-step model list belongs on the proof page, not in the body
 INFO title: no --title given; title checks skipped
-INFO words: 1343 visible words; human bug reports: median 144, p75 225 (information, never a gate)
+INFO words: 1349 visible words; human bug reports: median 144, p75 225 (information, never a gate)
 INFO S2 heavy_subject: [low] line 3: "Untrusted content or code in a disposable, such as a file or link" -> start with a short subject; move the detail after the verb or into its own sentence
 INFO S3 agentless_passive: [low] line 3: "was created" -> name the actor as subject: `qubesd removes the rule`
 INFO S3 agentless_passive: [low] line 5: "being handed" -> name the actor as subject: `qubesd removes the rule`

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Container matrix for unman/shaker#37: the formula's rpm --import and dnf install steps, per Fedora release and key-file variant.
 set -u
-W=/srv/lanes/RESUBMIT-CODE-unman-shaker-w2/tmp/work
+W=/work
 OUT=$W/gh-matrix; mkdir -p $OUT
 echo "host $(hostname) boot_id $(cat /proc/sys/kernel/random/boot_id) start $(date -u +%FT%TZ)" > $OUT/host.txt
 for rel in 42 43 44; do

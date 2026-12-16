@@ -1,6 +1,6 @@
-From 9b70bae91048f276d22118bcabdbc33262662c62 Mon Sep 17 00:00:00 2001
+From bb59f34b20ab4af707cc077a324dc1d424b3fce1 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
-Date: Wed, 16 Dec 2026 01:29:48 +0000
+Date: Wed, 16 Dec 2026 03:01:26 +0000
 Subject: [PATCH 1/2] Copy only the requested folder or formula from a qube
 
 A compromised qube could write files into dom0 that the user didn't
@@ -33,7 +33,7 @@ Fixes #1
  2 files changed, 21 insertions(+), 8 deletions(-)
 
 diff --git a/qubes_helper/core.py b/qubes_helper/core.py
-index 98d2c47..a851199 100644
+index 98d2c47..47194da 100644
 --- a/qubes_helper/core.py
 +++ b/qubes_helper/core.py
 @@ -66,6 +66,7 @@ def extract_pkg_name(line):
@@ -53,9 +53,9 @@ index 98d2c47..a851199 100644
      """Run list_cmd_prefix + list_cmd (a full argv list) and parse one
      formula name per output line. Shared shape for both the remote (qube)
 -    and local (/srv/salt) detection paths."""
-+    and local (/srv/salt) detection paths. Pass untrusted=True for the
-+    list from a qube: it keeps only plain formula names, so the qube
-+    can't offer Salt's own _grains, _modules or top.sls."""
++    and local (/srv/salt) detection paths. untrusted=True is for the
++    list a qube prints: only plain formula names are kept, so a qube
++    can't offer Salt's own _grains, _modules or top.sls for copying."""
      try:
          r = subprocess.run(list_cmd_prefix + list_cmd, capture_output=True, text=True, timeout=20)
      except Exception:
@@ -72,7 +72,7 @@ index 98d2c47..a851199 100644
      """Fetches remote_dir/remote_name from qube as a tar stream and
      extracts it into local_dest_dir - but refuses to extract if the
 -    archive contains a symlink member, first.
-+    archive contains anything but plain files and folders, first.
++    archive holds anything other than plain files and folders, first.
  
      GNU tar rejects a literal '..' in a member's own path by default, but
      CVE-2025-45582 bypasses that with a two-step trick: one archive member
@@ -83,12 +83,12 @@ index 98d2c47..a851199 100644
 -    stream is inspected before anything touches local_dest_dir."""
 +    stream is inspected before anything touches local_dest_dir.
 +
-+    Hard links and special files are refused too: a hard link can name
-+    a file already in local_dest_dir. Under pipefail, a failing tar or
-+    grep in an if condition reads as a clean archive, so the member
-+    types are collected first and tested as a string. Only remote_name
-+    itself is extracted, taken literally, so the qube can't add files
-+    beside it."""
++    Hard links and special files are refused as well, since a hard link
++    can point at a file local_dest_dir already has. The member types are
++    captured in a variable before they are checked: under pipefail, a
++    listing that fails inside an if condition would read as a clean
++    archive, while here a failing tar stops the script. Extraction names remote_name, taken literally, so members
++    the qube adds beside it are left out."""
      remote_cmd = f"tar czf - -C {_shquote(remote_dir)} {_shquote(remote_name)}"
      sudo = "sudo " if use_sudo else ""
      return f"""set -euo pipefail
@@ -97,8 +97,8 @@ index 98d2c47..a851199 100644
  qvm-run --pass-io {_shquote(qube)} {_shquote(remote_cmd)} > "$TMP"
 -if tar tvzf "$TMP" | cut -c1 | grep -q '^l'; then
 -    echo "[!] Refusing to extract: archive from '{qube}' contains a symlink - possible path-traversal attempt (CVE-2025-45582)" >&2
-+OTHER=$(tar tvzf "$TMP" | cut -c1 | tr -d 'd[:space:]-')
-+if [ -n "$OTHER" ]; then
++NOT_PLAIN=$(tar tvzf "$TMP" | cut -c1 | tr -d 'd\\n-')
++if [ -n "$NOT_PLAIN" ]; then
 +    echo "[!] Refusing to extract: archive from '{qube}' contains a symlink, hard link or special file" >&2
      exit 1
  fi

@@ -40,6 +40,14 @@ No maintainer commented on size, so the growth rule (C6.4) doesn't apply; the re
 - The branch name `fix/50-qubes-ks-import-keys`, although it names the deleted post-script: it is only the fork's branch name.
 - The tracker note on qubes-release shipping no devel unstable key (`RESUBMIT-CODE-anaconda/tracker-notes/qubes-release-devel-unstable-key.md`) stays a tracker note.
 
+## Re-read on 16 Dec, 02:40 UTC (second attempt of this lane)
+
+- Unchanged: PR head a068a9a, `main` 388f85b (`git ls-remote`), no review, review comment or comment (snapshot of 01:58:57Z; PR last updated 12 Dec).
+- New: QubesOS/qubes-core-admin-linux#254, our PR, was merged into `main` by marmarek on 15 Dec at 18:51 UTC (merge 3cddca7, commit 07d3c73). With it, `qubes-receive-updates` checks a received package only against the keys of the repositories enabled for that run. core-admin-linux `main` is 4.4.1, the devel line; its `release4.3` is still 4.3.26 without #254. qubes-builderv2's `qubes-os-r4.3.yml` builds both components from `release4.3`, and `qubes-os-main.yml` from `main`.
+- What that changes here: on the devel line the two extra keys no longer decide what dom0 accepts from the UpdateVM. The code decision stays. The post-script is still a second importer that puts every key file into the RPM database of a new install, next to Anaconda's own import. R4.3 installs, built from `release4.3`, are still affected, and this commit cherry-picks there unchanged (checked today: `git cherry-pick --no-commit f779c62` on `release4.3` e2a5faf, exit 0, the same 3 files, 3 insertions and 8 deletions).
+- FACTS.md now says where the change matters (devel: hardening; R4.3: the shown case, through the cherry-pick). The description is written again from it (D2.9), not patched.
+- Title suffix: stays `[sec:mid]`, the tag QubesOS/qubes-issues#11404 carries (maintainers' `security` label, `P: default`; an issue and its fix PRs share the tag). With #254 on `main`, the judge may lower the priority; the issue's tag would then change with it. The queue item says so.
+
 ## Proof page
 
 The published README lists the models in the older one-line form, and its text entry predates the new PR description. This lane adds the steps of 16 Dec (shape round, description, cut and reader check) as a per-step list. The folder is otherwise byte-identical to the published one, in `proof-for-publish/QubesOS__qubes-anaconda__42/`.

@@ -91,6 +91,6 @@ The extended unit test fails on the base, passes on commit 2 and fails again wit
 - `arms.txt`: the three arms of the extended unit test, 16 Dec.
 - `scripts/`: the scripts as they ran.
 
-Models used: finding by a model the records don't name, the replaced first commit by a model the records don't name, patch by Claude Fable 5.2, split into two commits and the tests commit message by Claude Opus 5.5, verification by Claude Fable 5.2 with the qubesd-restart case by Claude Opus 5.5, CI on each commit by Claude Opus 5.5, kind check by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text and this page by Claude Opus 5.5, cut-only text review by PROSE_CRITIC.
+Models used: finding by a model the records don't name, the replaced first commit by a model the records don't name, patch by Claude Fable 5.2, split into two commits and the tests commit message by Claude Opus 5.5, verification by Claude Fable 5.2 with the qubesd-restart case by Claude Opus 5.5, CI on each commit by Claude Opus 5.5, kind check by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text and this page by Claude Opus 5.5, cut-only text review and reader test by GPT 6.3 Astra.
 
 Written with AI assistance: AI models found the bug, wrote the patch and this page and ran the tests, with no check by hand.

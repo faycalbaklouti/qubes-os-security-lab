@@ -32,13 +32,16 @@ Use this first sentence as written (it names the attacker, the boundary between 
 - omeg approved an earlier, larger version of this commit on 10 Dec (name him without an @-mention). This version keeps the same refusals and his `DWORD err = win_perror(...)` line, but reuses the reader that `main` already uses and checks the request inline: 39 changed lines instead of 82. At most two code names per sentence.
 - One difference from the approved version (V or T, one clause): the request ends at EOF as on `main`, not at the first newline; the only caller, `qvm-open-in-vm`, closes its side right after the line.
 
-## Verification (T: three to five plain sentences)
+## Verification (T: the fold holds exactly these five facts, one sentence each, then the proof line; nothing else)
 
-- Built with the EWDK through qubes-builderv2's local Windows build script, Release and Debug, MSVC `/W4 /WX`: 0 warnings.
-- Ran in a Windows 11 qube with stock Qubes Windows Tools 4.3.0 on Qubes OS 4.3.2, called from a Fedora qube: 22 raw requests plus a normal `qvm-open-in-vm` call, on stock, with this commit, and on stock again. Only `open-url.exe` was replaced.
-- Web URLs, with or without a line end, opened in Edge in all three runs. On stock, four requests started Calculator or an administrator command prompt. With this commit, every request that isn't a plain web URL was refused with exit code 87 and started nothing.
-- Not tested: Windows 10 and Windows Server, a full installer built from this branch, and a `ShellExecuteA()` failure for an allowed URL (that branch is checked by reading the code).
-- Proof with all 23 rows for the three runs, the scripts, the build logs and the binary hashes: PROOF_URL
+1. Where: only `open-url.exe` was replaced, in a Windows 11 qube with stock Qubes Windows Tools 4.3.0 on Qubes OS 4.3.2.
+2. What ran: from a Fedora qube, 22 raw requests and one normal `qvm-open-in-vm` call, on stock, with this commit, and on stock again.
+3. Before: on stock, four requests started Calculator or an administrator command prompt.
+4. After, with the normal use: with this commit, web URLs still opened in Edge, and every other request returned exit code 87 and started nothing.
+5. Not tested: Windows 10, Windows Server, a full installer built from this branch, and a `ShellExecuteA()` failure for an allowed URL.
+6. The proof line: "Proof with all 23 rows of the three runs, the scripts, the build logs and the binary hashes: PROOF_URL".
+
+Proof page only (P), not in the body: the EWDK Release and Debug builds (MSVC `/W4 /WX`, 0 warnings); that web URLs opened with or without a line end; that the `ShellExecuteA()` failure branch is checked by reading the code.
 
 ## Decisive lines (F, one plain fold; role names: the Windows qube is `win11`, the caller `fedora`)
 

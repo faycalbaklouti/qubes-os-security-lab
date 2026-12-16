@@ -1,0 +1,37 @@
+From ebb3cfdd22070ddf53414d99b916704edb0f40dd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 02:43:27 +0000
+Subject: [PATCH 1/2] appmenus: skip menu updates for auto-cleanup disposables
+
+qvm-appmenus creates no menu entries or icons for a disposable with
+auto_cleanup set. The extension still asks the GUI qube to update the
+menus of such a disposable when it is created and when it gets the
+menu-items feature of its disposable template. Using a preloaded
+disposable asks once more. qubesd waits for the first of these calls
+before the disposable starts.
+
+Return early from update_appmenus() for such a disposable. This also
+stops qvm-appmenus from setting menu-items from default-menu-items on
+it, which nothing reads for an auto-cleanup disposable. Removing its
+menus stays, because it also deletes what qvm-sync-appmenus stored.
+---
+ qubesappmenusext/__init__.py | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/qubesappmenusext/__init__.py b/qubesappmenusext/__init__.py
+index 50a521f..da7e5e1 100644
+--- a/qubesappmenusext/__init__.py
++++ b/qubesappmenusext/__init__.py
+@@ -57,6 +57,9 @@ class AppmenusExtension(qubes.ext.Extension):
+             self.log.warning('Command \'%s\' failed', ' '.join(command))
+ 
+     async def update_appmenus(self, vm):
++        if vm.klass == 'DispVM' and vm.auto_cleanup:
++            # qvm-appmenus creates no menus for it
++            return
+         guivm = vm.guivm
+         if not guivm:
+             self.log.warning("VM for '%s' does not have GUI VM, not updating menu", vm.name)
+-- 
+2.43.0
+

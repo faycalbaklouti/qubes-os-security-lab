@@ -1,0 +1,51 @@
+From 5737f71ef1b080e1905c7c6c9c9bb1913b94674c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 02:43:27 +0000
+Subject: [PATCH 2/2] tests: check that auto-cleanup disposables get no menu
+ update
+
+Check that the extension requests a menu update only for the named
+disposable.
+---
+ qubesappmenus/tests.py | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/qubesappmenus/tests.py b/qubesappmenus/tests.py
+index 1083f79..c71e60d 100644
+--- a/qubesappmenus/tests.py
++++ b/qubesappmenus/tests.py
+@@ -22,6 +22,7 @@
+ # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301,
+ # USA.
+ 
++import asyncio
+ import io
+ import os
+ import shutil
+@@ -246,6 +247,23 @@ class TC_00_Appmenus(unittest.TestCase):
+             True)
+ 
+ 
++    def test_000_appmenus_ext_auto_cleanup_dispvm_not_updated(self):
++        ext = qubesappmenusext.AppmenusExtension()
++        guivm = TestVM('dom0', 'AdminVM', running=True,
++            run_service_for_stdio=unittest.mock.AsyncMock())
++        dispvm = TestVM('disp1234', 'DispVM', guivm=guivm, auto_cleanup=True)
++        named = TestVM('test-named-dispvm', 'DispVM', guivm=guivm,
++            auto_cleanup=False)
++        loop = asyncio.new_event_loop()
++        self.addCleanup(loop.close)
++
++        loop.run_until_complete(ext.update_appmenus(dispvm))
++        guivm.run_service_for_stdio.assert_not_called()
++
++        loop.run_until_complete(ext.update_appmenus(named))
++        guivm.run_service_for_stdio.assert_awaited_once_with(
++            'qubes.UpdateAppMenusFor+test-named-dispvm')
++
+     def test_000_templates_dirs(self):
+         self.assertEqual(
+             self.ext.templates_dirs(self.standalone),
+-- 
+2.43.0
+

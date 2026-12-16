@@ -1,0 +1,99 @@
+# RESUBMIT-V3-core-agent-linux: summary (16 Dec 2026)
+
+Brief: bring our open PRs QubesOS/qubes-core-agent-linux#712, #704, #715 and #703 up to the standards of 15 Dec, as their
+code author. Everything in this lane was done by Claude Opus 5.5 (the writer gate chose it; Fable was unavailable at lane
+start). Nothing was pushed, posted or mailed. Upstream main is still `573c5c05` (fetched 00:41 UTC); the GitHub snapshot of
+23:51 UTC on 15 Dec shows no comment or review by a person on #712, #704 or #715 since they were opened.
+
+| PR | Keep or rewrite | Commits | Diff against main, before and after | Tests | Proof | Queue item |
+|---|---|---|---|---|---|---|
+| [#712](https://github.com/QubesOS/qubes-core-agent-linux/pull/712) `[sec:high]` | rewrite: the w2b rework reused as is; one sentence of its commit message narrowed after the shape review | 1: `b073a3fa` (tree `a65edfa3`) | 4 files +740 -1 -> 1 file +27 | `./run-tests` 35 OK and CI's shellcheck line on main and on the tree; container cases on the R4.3 and R4.2 keyrings and live arms on Qubes OS 4.3.2 from lane w2b, same tree | `proof-for-publish/QubesOS__qubes-core-agent-linux__712-arch-keyring/` (to publish) | `JUDGE-QUEUE/items/RESUBMIT-V3-core-agent-linux-712.json`, pr-revision, new title = commit subject |
+| [#704](https://github.com/QubesOS/qubes-core-agent-linux/pull/704) `[sec:mid]` | rewrite | 3: `6c057e91` track the ICMP type, `c4df40b5` fix, `107e4926` tests (tree `d043d638`) | 2 files +309 -62 -> 2 files +120 -26 | per commit 35, 35, 38 OK; the three new tests fail by assertion on main and with the fix reverted; live on bare-metal Qubes OS 4.3.2, six arms (Fedora 44 RPMs and Debian 13 file, stock, patched, reverted) | `proof-for-publish/QubesOS__qubes-core-agent-linux__704-conntrack/` (new, to publish) | `JUDGE-QUEUE/items/RESUBMIT-V3-core-agent-linux-704.json`, pr-revision |
+| [#715](https://github.com/QubesOS/qubes-core-agent-linux/pull/715) `[sec:mid]` | keep: same tree; the commit only loses its tool trailer | 1: `032b7322` (tree `ed0ed97a`) | 1 file +8 -> the same | `./run-tests` 35 OK and CI's shellcheck line on main and on the commit; the live proof of 12 Dec is for this tree | `proof-for-publish/QubesOS__qubes-core-agent-linux__qubes-open-desktop-entry/` (README update, to publish) | `JUDGE-QUEUE/items/RESUBMIT-V3-core-agent-linux-715.json`, pr-revision |
+| [#703](https://github.com/QubesOS/qubes-core-agent-linux/pull/703) `[feat:mid]` | held: council stopped at round 3 (shrink, three points) | 2, not queued: `dd1751c0` feature, `3f7b3cb4` tests (tree `740a0bed`) | 17 files +2924 -6 -> 17 files +2907 -6 (5 files +22 -39 against the posted head) | commit 1: 35 OK, the crate builds; commit 2: 25 Rust unit, 4 doc and 61 Python tests OK; shellcheck clean; `run-tests` now fails when a Rust test fails (it didn't) | published proof of 12 Dec on the posted head (forwarding code unchanged); the updated README is a draft in `PR-703/proof-draft-...`, not to publish while held | none: `PR-703/HOLD.md` (what's open and what would unblock it) |
+
+## Councils
+
+| Item | Round | Kind | Tree | Result |
+|---|---|---|---|---|
+| RV3CAL-712 | 1 | shape | `a65edfa3` | clean, ship (after RCALW2B-712 rounds 1-6 of lane w2b, shape round 6 on the same tree: clean) |
+| RV3CAL-715 | 1 | shape | `ed0ed97a` | clean, ship (RCALW2B-715 round 1 on the same tree: clean) |
+| RV3CAL-704 | 1 / 2 / 3 | plan / patch / shape | - / `38dd6f69` / `d043d638` | blocking (2, fixed) / blocking (2, fixed) / clean, ship |
+| RV3CAL-703 | 1 / 2 / 3 | shape / patch / shape | `e3fc0db6` / `21593b1e` / `740a0bed` | shrink (2, fixed) / blocking (3: 2 to the tracker, 1 is the maintainers' design question) / shrink (3, open) |
+| RV3CAL-712-PROSE | 1 / 2 / 3 | prose (cut and reader) | - | clean (11 cuts) / clean (10) / clean (6); body.md is the round-3 cut text |
+| RV3CAL-715-PROSE | 1 / 2 | prose (cut and reader) | - | clean (15 cuts) / clean (8); body.md is the round-2 cut text with two restorations |
+| RV3CAL-704-PROSE | 1 / 2 | prose (cut and reader) | - | clean (11 cuts) / clean (6); body.md is the round-2 cut text |
+
+Critic in every round: GPT 6.3 Astra (the first critic `council.py` picks for a Claude author; no round needed a fallback).
+Every round has RESPONSES.md in `COUNCIL/<item>/round-<n>/`; shape rounds have TREE.txt.
+
+Why the bodies had more than one prose round: the writer's drafts and the first cut texts had testing folds of 7 to 11
+sentences, and the 15 Dec standard asks for three to five. I condensed each fold from its own facts, and the next round ran on
+that text, the last with `PROSE-CONSTRAINTS.md` as context (five-sentence fold, keep the grounds words). After each round I
+took the cut text and restored only security grounds the cuts had dropped ("I showed this on ...", what the attacker controls,
+the mirror the attacker controls); every restoration is listed in that round's RESPONSES.md.
+
+## Which model wrote what
+
+- This lane (decisions, #704's tests and commit layout, #703's split and fixes, the #712 message sentence, fact sheets,
+  push notes, proof READMEs, items): Claude Opus 5.5. The lane's transcript has only `claude-opus-5-5` assistant messages.
+- PR bodies: `/srv/lanes/prose_writer.py` on Claude Opus 5.5 (MODEL.txt of each writer session: `claude-opus-5-5`), then
+  the council's cut and reader rounds by GPT 6.3 Astra. The lane added the disclosure sentence, condensed the testing folds
+  to five sentences before the next round, and restored security grounds that cuts had dropped.
+- Code before this lane: #712 by Claude Fable 5.2 and Claude Opus 5.5 (lane w2b); #704's candidate by Claude Opus 5.5
+  (lane RESUBMIT-CODE-core-agent-linux); #715 by Claude Opus 5.5 (12 Dec); #703's first version by GPT 6.2 Astra, its
+  4-9 Dec revisions by models not in our records (a gap the judge should know about before #703 goes out).
+- The replaced heads: #712 by Gemini 4 Neon, #704 by Gemini 4 Carbon. No Gemini model wrote any part of the queued commits
+  or texts.
+
+## Style checks (every WARN answered)
+
+- Bodies: #712 0 failures, 0 warnings; #715 0 failures, 4 warnings; #704 0 failures, 2 warnings.
+  - `lead` (#715): the first sentence names `qubes.OpenInVM`, because the security grounds must say what the attacker
+    controls; the service name is that.
+  - `W11` (#715, three sentences): the cause is the interplay of named programs and a variable a maintainer has to check.
+  - `S6` (#704, two sentences): the first carries all four grounds the check requires in the lead, and the second lists
+    the two matching rules of one behaviour; the council's cut rounds kept both.
+- Disclosure: each body ends with the same sentence, true for all three: "Written with AI assistance: AI models found the bug,
+  wrote the patch and this description and ran the tests on Qubes OS 4.3.2, and no step was done by hand." The models per step
+  are on each proof page.
+- Commit messages: #712 0 warnings; #715 `qubes-open:` prefix (marmarek's on this file, dca52659, 67964102) and S11 on
+  `--view-only`; #704 `firewall:` prefix on all three (this file's history: f2bd5c5e, 2c80b1c9); #703's feature message keeps
+  the wording maintainers have read since 9 Dec (4 warnings), its tests message has one S6 (held item; for the next writer).
+- Branch shape: #712 and #715 clean. #704: `size` 38 non-test lines (two causes in three functions plus the ICMP type,
+  which council round 1 required), `test-copy` on the assertions of the existing `test_is_blocked` (present on main), and
+  `old-tests` for the fourth `None` in two existing tests (no assertion changed). #703: `size` and the copy warnings are
+  in the posted head as well (held).
+- Proof READMEs (`--kind issue`): 0 failures each; the remaining warnings are the component prefix in the title, the
+  model line on the proof page, and identifier density in file and package lists.
+- Full outputs, in this lane dir: `PR-*/style-check-body.txt`, `PR-*/style-check-proof-readme.txt`,
+  `style-check-commits-and-shape.txt`.
+
+## For the judge
+
+- Publish the three proof folders first and put each README permalink where its body says `PROOF_URL`; the body hashes in
+  the items change then.
+- #715 and #712 supersede the held items `RESUBMIT-CODE-core-agent-linux-w2b-715` and `-712`.
+- No reply is queued: nobody asked anything on #712, #704 or #715, and on #703 every point of valpackett's review has our
+  answer of 9 Dec (PR-703/DECISION.md).
+- Tracker notes, not queued: `TRACKER-NOTES.md` (the contract tests' dependency on `udp_diag`, `run-tests` after a failed
+  `make all` on main, a harness lesson, the `prose_writer.py` hang, another lane's leftover templates on the bare-metal hosts).
+
+## For the orchestrator: `prose_writer.py` loses finished texts
+
+The three writer runs for #704 each finished within about two minutes (the session transcripts under
+`/srv/lanes/writer-agent/sessions/` end with `stopReason: stop` and the full text), but `omo --mode json -p` didn't exit, so
+`prose_writer.py` waited for its 30-minute timeout and crashed with `TimeoutExpired`, twice. The retry loop added at 02:39
+doesn't cover this case. At 02:44 UTC about 17 writer sessions of other lanes had been running for 20 minutes or more, which
+probably is the same hang. What worked here: TERM to the finished `omo` child; `prose_writer.py` then parsed what it had and
+wrote the draft and MODEL.txt normally. A fix: read the event stream and stop at `agent_end`, as `council.py` does
+(TRACKER-NOTES.md, item 4).
+
+## Lab hosts
+
+- perf2bm (bare metal, KSM off): two runs for #704, 01:22-01:35 and 01:40-01:54 UTC, each with NOTE START/END in
+  `/root/e2e/SWAP.log`; no dom0 package change, so no LOCK; 0 qubes of this lane left (`qvm-ls`). The first run had a
+  harness fault (every arm reused the stock firewall qube) and is kept only as `logs/earlier/`.
+- aws3 and aws4 didn't answer ssh at 00:54 UTC; nothing ran there. No other lab host was used.
+- aws2 keeps the lane's checkout and worktrees and the CI image `localhost/rv3cal-ci-f44-rust` (Fedora 44 CI image plus CI's
+  Rust packages) for the #703 follow-up.

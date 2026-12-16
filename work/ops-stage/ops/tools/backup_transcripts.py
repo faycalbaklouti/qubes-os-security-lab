@@ -155,30 +155,41 @@ def main():
                             '--symmetric', '--cipher-algo', 'AES256', '--s2k-mode', '3', '--s2k-count', '65011712',
                             '--s2k-digest-algo', 'SHA512', '--compress-algo', 'none', '-o', '-'],
                            stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-    ssh = subprocess.Popen(AWS + [f'mkdir -p {REMOTE_DIR} && cat > {REMOTE_DIR}/{name}.part && '
-                                  f'mv {REMOTE_DIR}/{name}.part {REMOTE_DIR}/{name} && '
-                                  f'sha256sum {REMOTE_DIR}/{name} && '
-                                  f'ls -1t {REMOTE_DIR}/workstation-transcripts-*.gpg | tail -n +4 | xargs -r rm -f'],
-                           stdin=gpg.stdout, stdout=subprocess.PIPE)
+    # The remote side only receives the stream. It can't tell a cut stream from a finished one (the 15 Dec 17:30Z archive was
+    # renamed and pruned the older ones although a broken pipe had cut it at 2.2 GB), so the rename and prune run afterwards.
+    ssh = subprocess.Popen(AWS + [f'mkdir -p {REMOTE_DIR} && cat > {REMOTE_DIR}/{name}.part'], stdin=gpg.stdout, stdout=subprocess.PIPE)
     tar.stdout.close()
     gpg.stdout.close()
-    pump(zst.stdout, gpg.stdin)
     remote_results = []
-    for rhost in REMOTE_RUNNERS:
-        remote = subprocess.Popen(SSH_BASE + [rhost, remote_part_cmd(rhost)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        rbytes = pump(remote.stdout, gpg.stdin)
-        rrc = remote.wait()
-        remote_results.append((rhost, rrc, rbytes))
-    gpg.stdin.close()
-    out = ssh.communicate()[0].decode()
+    try:
+        pump(zst.stdout, gpg.stdin)
+        for rhost in REMOTE_RUNNERS:
+            remote = subprocess.Popen(SSH_BASE + [rhost, remote_part_cmd(rhost)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            rbytes = pump(remote.stdout, gpg.stdin)
+            rrc = remote.wait()
+            remote_results.append((rhost, rrc, rbytes))
+    except OSError as err:
+        print(f'backup stream broke: {type(err).__name__}: {err}')
+    try:
+        gpg.stdin.close()
+    except OSError:
+        pass
+    ssh.communicate()
     rc = [tar.wait(), zst.wait(), gpg.wait(), ssh.returncode]
     os.remove(snap)
     print('stream rcs (tar may be 1 for changed files):', rc)
     for rhost, rrc, rbytes in remote_results:
         print(f'{rhost} part: rc={rrc} bytes={rbytes}' + ('' if rrc == 0 and rbytes else f' (WARNING: {rhost} transcripts missing from this backup)'))
-    print(out.strip())
-    if rc[1] or rc[2] or rc[3] or rc[0] not in (0, 1):
-        sys.exit('backup stream failed')
+    complete = len(remote_results) == len(REMOTE_RUNNERS)
+    if not complete or rc[1] or rc[2] or rc[3] or rc[0] not in (0, 1):
+        subprocess.run(AWS + [f'rm -f {REMOTE_DIR}/{name}.part'])
+        sys.exit('backup stream failed; the partial archive was removed and older archives kept')
+    # While a runner's part is missing, older archives may hold the only copy of its transcripts: keep them all.
+    prune = all(rrc == 0 and rbytes for _, rrc, rbytes in remote_results)
+    out = subprocess.run(AWS + [f'mv {REMOTE_DIR}/{name}.part {REMOTE_DIR}/{name} && sha256sum {REMOTE_DIR}/{name}'
+                                + (f' && ls -1t {REMOTE_DIR}/workstation-transcripts-*.gpg | tail -n +4 | xargs -r rm -f' if prune else '')],
+                         capture_output=True, text=True, timeout=600).stdout
+    print(out.strip() + ('' if prune else '\n(older archives kept: a runner part is missing from this one)'))
     if '--no-release' in sys.argv:
         return
     upload(name)

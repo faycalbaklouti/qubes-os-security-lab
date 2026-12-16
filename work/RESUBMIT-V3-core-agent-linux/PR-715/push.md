@@ -16,7 +16,7 @@ Fedora 44 and Debian 13 Xfce targets; with the change the file was refused. The 
 | Tree, as reviewed in the shape round | `ed0ed97a857e6f21a25967663a565b6c7331fb69`, the same tree as the PR head `eb8df404` |
 | What differs from the PR head | the commit message only: the `Co-authored-by: sisyphus-dev-ai` trailer is gone |
 | Author and committer | faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com> |
-| Body | `PR-715/body.md`, sha256 `e241e7535ca23977cdcee8d5302bc332c286160569fc121e029fdd31d3d36b0d`; title unchanged |
+| Body | `PR-715/body.md`, sha256 `c5256ccb6c3f02c4cd3c348c16e3de7a15fb45eb92270f07deb15690755f9c88`; title unchanged |
 
 ## Steps
 
@@ -34,9 +34,6 @@ Fedora 44 and Debian 13 Xfce targets; with the change the file was refused. The 
 - Decision: `PR-715/DECISION.md`; facts: `PR-715/FACTS.md`.
 - Shape round: `COUNCIL/RV3CAL-715/round-1/` (GPT 6.3 Astra, ship; TREE.txt, RESPONSES.md). The earlier shape round
   RCALW2B-715 round 1 on the same tree also said ship.
-- Prose: `body-r1.md` (prose_writer, Claude Opus 5.5, plus the disclosure and two lead fixes for the grounds check), council
-  `RV3CAL-715-PROSE` round 1 (cut by GPT 6.3 Astra, 15 cuts; reader GPT 6.3 Astra restated the lead: clean), then `body.md`
-  = the cut text with the "I showed this" clause restored (security grounds), the two sentences the reader skipped deleted,
-  and the launcher reason folded into the GNOME/KDE sentence.
+- Prose: `body-r1.md` (prose_writer, Claude Opus 5.5, plus the disclosure and two lead fixes for the grounds check), council `RV3CAL-715-PROSE` rounds 1-2 (cut and reader by GPT 6.3 Astra, both clean). `body.md` is the round-2 cut text with two restorations (the "I showed this" clause and the joining words a cut broke); the answers are in each round's RESPONSES.md.
 - Checks: `./run-tests` 35 OK and CI's shellcheck line on main and on the commit (`ci/logs/`); `style-check --kind pr-body`
   0 failures (`PR-715/style-check-body.txt`); the proof README 0 failures.

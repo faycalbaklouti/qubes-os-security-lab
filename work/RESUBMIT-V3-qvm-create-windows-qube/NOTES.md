@@ -35,3 +35,8 @@ No (b) entry: the diff did not grow.
 
 Lab: perf2bm (bare metal, KSM run=0, boot_id 2b9452b8). SWAP.log NOTE START 01:46:52Z, NOTE END 02:02:52Z, 0 qubes left.
 No dom0 file or package changed (private mount namespaces, overlays on /usr/bin and /usr/lib/qubes).
+
+Text: prose_writer.py twice (PR-102/writer-record.md: omo hangs on its memory-run supervisor after the reply, so the
+second run's finished text was taken from its session file); disclosure sentence and two one-word grounds fixes by
+this lane; prose round 1 (cut-only + reader, GPT 6.3 Astra): clean, restorations and deletions in its RESPONSES.md;
+prose round 2 for the testing-fold sentence limit.

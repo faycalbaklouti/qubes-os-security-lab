@@ -20,3 +20,22 @@ B. ben-grande (12 Dec): when a PR exists it carries the explanation, so the issu
 
 ## Choice
 B. One cut-only prose council round (council.py --kind prose), at most three.
+
+## Answer to the 16 Dec hold (council item RESUBMIT-V3-ISSUES-qi-4-qubes-issues-11412-hold)
+Hold: the proof page has no per-step model list, and the new title (103 characters before the tag) went through no council round. Optional: link the Salt doc page the quoted sentence comes from.
+
+Facts. From the queue item's `models` field, the pipeline writes the model table into the proof page and moves the body's proof link to that commit. The quoted sentence is on https://www.qubes-os.org/doc/salt/ (checked 16 Dec). Live title: "qubesctl: a qube named disp-mgmt-<target> from an untrusted backup gets root in <target> [sec:mid]".
+
+Title options:
+A. "A disp-mgmt-<target> qube from an untrusted backup gets root in <target> via qubesctl [sec:mid]" (83 before the tag): keeps the attacker (untrusted backup, user 14 Dec), the name the bug depends on, the symptom and the trigger.
+B. "A qube restored from an untrusted backup can get root in other qubes through qubesctl [sec:mid]": plainer, but drops the name and overstates (only the named target is reached).
+C. Keep the 103-character title. Rejected by the hold.
+
+Body: link "Salt documentation" to the doc page and drop the stray trailing space on that line; nothing else changes.
+
+Preference: titles state the symptom with no component prefix, and the security grounds must be clear from title and lead (user, 14 Dec, about this issue).
+
+Choice: A, then one prose round on title.txt and body.md (round 2).
+
+
+Decision after round 1 (RESPONSES.md): title "Untrusted backup qube named disp-mgmt-<target> gets root in <target> [sec:mid]" (68 characters before the tag), and the canonical doc link https://doc.qubes-os.org/en/latest/user/advanced-topics/salt.html#configuring-a-qube-s-system-from-dom0; round 2 reviews title and body together.

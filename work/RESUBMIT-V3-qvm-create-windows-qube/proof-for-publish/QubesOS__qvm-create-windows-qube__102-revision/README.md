@@ -88,6 +88,6 @@ qube, and one resources qube for each run, after its template, version and clone
 installer calls `windows-mgmt` by default. The excerpts in the pull request use role names instead: `windows-mgmt` for
 the resources qube and `test-net` for the net qube. They also shorten the long hashes to their first eight characters.
 
-Models used: finding by an unrecorded model, first patch (replaced) by Gemini 4 Neon and Gemini 4 Carbon, first description (replaced) by Gemini 4 Neon, first end-to-end test on 12 Dec by Claude Opus 5.5, kind and priority confirmed by Claude Opus 5.5, this patch, its commit message, the test scripts, the runs and this page by Claude Opus 5.5, review of the plan and the patch by GPT 6.3 Astra, review of the final tree by MODEL_SHAPE, text of the PR description by MODEL_WRITER with a cut review by MODEL_CRITIC.
+Models used: finding by an unrecorded model, first patch (replaced) by Gemini 4 Neon and Gemini 4 Carbon, first description (replaced) by Gemini 4 Neon, first end-to-end test on 12 Dec by Claude Opus 5.5, kind and priority confirmed by Claude Opus 5.5, this patch, its commit message, the test scripts, the runs and this page by Claude Opus 5.5, review of the plan and the patch by GPT 6.3 Astra, review of the final tree by GPT 6.3 Astra, text of the PR description by Claude Opus 5.5 with two cut reviews and reader checks by GPT 6.3 Astra.
 
 Written with AI assistance: AI models did every step on this page, from the patch to the tests and the text, and no step was done by hand.

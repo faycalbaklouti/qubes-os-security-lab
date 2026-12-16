@@ -16,7 +16,7 @@ refused after it. The tag stays `[sec:high]`.
 | Tree, as reviewed in the shape rounds | `a65edfa3e1f2797cc69a39ff010731d0e4d99625` (also the tree of w2b's `d2ff8498`; only the commit message changed: "Keys added by hand in a running template stay valid.") |
 | Replaces | the PR's only commit `ba4c3a6e` (4 files, +740 -1, by Gemini 4 Neon) |
 | Author and committer | faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com> |
-| Body | `PR-712/body.md`, sha256 `381710f93dd80860db63cbf17ec50c752f7b1acf55d02a8a2bdbec5945c1121b` |
+| Body | `PR-712/body.md`, sha256 `90ca5b3d6af5179569935312702e6507b02693c3a29be0f057cc43cdcc0cb76d` |
 | Title | `PR-712/title.txt`: `archlinux: stop trusting the published pacman master key [sec:high]` (the new commit subject; the tag is unchanged) |
 
 ## Steps
@@ -38,8 +38,6 @@ refused after it. The tag stays `[sec:high]`.
   facts: `PR-712/FACTS.md`.
 - Shape rounds on tree `a65edfa3`: `COUNCIL/RCALW2B-712/round-6/` (GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon: ship) and
   `COUNCIL/RV3CAL-712/round-1/` (GPT 6.3 Astra: ship; its one wording point is fixed in the commit message).
-- Prose: `body-r1.md` (prose_writer, Claude Opus 5.5, plus the disclosure and one lead fix for the grounds check), council
-  `RV3CAL-712-PROSE` round 1 (cut by GPT 6.3 Astra, 11 cuts; reader restated the lead: clean), then `body.md` = the cut text
-  with the "I showed this on Qubes OS 4.3.2 with the published template" clause restored (security grounds).
+- Prose: `body-r1.md` (prose_writer, Claude Opus 5.5, plus the disclosure and one lead fix), council `RV3CAL-712-PROSE` rounds 1-3 (cut and reader by GPT 6.3 Astra, all clean). `body.md` is the round-3 cut text as it came back; the answers are in each round's RESPONSES.md.
 - Checks: `./run-tests` 35 OK and CI's shellcheck line on main and on the tree (`ci/logs/pr712-d2ff8498.txt`, same tree);
   `style-check --kind pr-body` 0 failures (`PR-712/style-check-body.txt`); the proof README 0 failures.

@@ -1,0 +1,5 @@
+REPLACE "I reproduced this on 4.3.2: the restored qube's `qubes.SaltLinuxVM` service wrote a file as root in the target." WITH "On 4.3.2, the restored qube's `qubes.SaltLinuxVM` service wrote a file as root in the target." because the observed result establishes reproduction.
+REPLACE "Test qubes are shown by role:" WITH "Qubes shown by role:" because the surrounding trace identifies the test.
+REPLACE "Limitation: the attack requires a rare, command-line-only paranoid-mode restore and a later qubesctl run that includes the target." WITH "The attack requires a rare, command-line-only paranoid-mode restore and a later qubesctl run targeting that qube." because the sentence states the limitation directly.
+REPLACE "Check each listed qube and remove it if needed before the next run." WITH "Check each result and remove the qube if needed before the next run." because the preceding command already identifies what is listed.
+REPLACE "The check listed the restored qube in testing." WITH "The test listed the restored qube." because the preceding instructions identify the check.

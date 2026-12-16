@@ -75,11 +75,11 @@ apply: that file is unchanged now.
 ## Left out, recorded elsewhere
 
 - Tracker note: the two cleanup traps (what breaks, how to see it, the hunks, the 12 Dec results).
-- Issue #11392's live body still describes the two cleanup problems and the earlier mocked runs. The issue-rework lane
-  RESUBMIT-ISSUES-qi-6 already wrote a new body (`ISSUE-qubes-issues-11392/body.md`, 15 Dec) that keeps only the
-  signature problem and points to this PR, so this lane does not queue a second edit (no duplicate submissions). That
-  body is not queued yet: its council round 4 has one open blocking point. The PR keeps `Fixes QubesOS/qubes-issues#11392`
-  (the issue's title is exactly what this fixes); the queue item names the dependency.
+- Issue #11392's live body still describes the two cleanup problems and the earlier mocked runs. Another lane already
+  queued its rewrite: `JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-3-qubes-issues-11392.json` (16 Dec 02:48 UTC) keeps only
+  the signature problem and says #102 "fixes it by verifying `HEAD` instead" (an earlier draft by RESUBMIT-ISSUES-qi-6 was
+  never queued). So this lane queues no second edit (no duplicate submissions). The PR keeps
+  `Fixes QubesOS/qubes-issues#11392`; the queue item names that item.
 
 ## Who wrote what before today (RESUBMIT-ATTRIB `attribution.json`)
 

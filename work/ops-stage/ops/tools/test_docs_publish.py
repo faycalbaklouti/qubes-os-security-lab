@@ -149,3 +149,42 @@ def test_machine_ids_are_redacted_only_in_the_text_files_the_patch_changed(tmp_p
         assert mid not in text and "systemd.machine_id=<redacted> root=" in text
     assert (tmp_path / "old.log").read_text() == line
     assert (tmp_path / "shot.png").read_bytes() == line.encode()
+
+
+def test_linked_proof_folders_and_their_siblings_are_published_in_one_push_before_the_patch(monkeypatch, tmp_path):
+    calls, runs = [], []
+
+    def fake_ssh(_host, cmd, inp=None, timeout=300):
+        calls.append(cmd)
+        out = ""
+        if cmd.startswith("head -n1"):
+            out = "done\nHASPATCH\n"
+        elif cmd.startswith("python3 - DOCS-PAGES") or cmd.startswith("python3 - DOCS-PAGES "):
+            out = "OK\n"
+        elif cmd == "python3 -":
+            out = json.dumps({"DOCS-PAGES": CLEAN_REVIEW})
+        elif cmd.startswith("cat ") and cmd.endswith("/docs.patch"):
+            out = "+See [the undo runs](../proofs/owner__repo__undo-steps/README.md).\n"
+        elif cmd.startswith("cd ") and "proof-for-publish" in cmd and "README.md" in cmd:
+            out = "owner__repo__undo-steps\nowner__repo__sibling\n"
+        elif cmd.startswith("cat ") and "proof-for-publish/owner__repo__undo-steps/" in cmd:
+            out = "See [the other run](../owner__repo__sibling/README.md).\n"
+        elif cmd.startswith("head -n 5"):
+            out = "# Undo steps, tested\n"
+        return subprocess.CompletedProcess(cmd, 0, out, "")
+
+    def fake_run(args, **kw):
+        runs.append(list(args))
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(docs_publish, "ssh", fake_ssh)
+    monkeypatch.setattr(docs_publish, "lane_host", lambda lane: "aws2")
+    monkeypatch.setattr(docs_publish, "LOCK", str(tmp_path / "tracker.lock"))
+    monkeypatch.setattr(docs_publish.subprocess, "run", fake_run)
+    docs_publish.main("DOCS-PAGES")
+    published = [r for r in runs if docs_publish.PUBLISH in r]
+    assert len(published) == 1
+    assert [published[0][i + 1] for i, a in enumerate(published[0]) if a == "--name"] == ["owner__repo__sibling", "owner__repo__undo-steps"]
+    applied = next(n for n, cmd in enumerate(calls) if "git apply" in cmd)
+    tracker_check = next(n for n, cmd in enumerate(calls) if cmd.startswith("cd /srv/qubes-lab/tracker/proofs"))
+    assert tracker_check < applied

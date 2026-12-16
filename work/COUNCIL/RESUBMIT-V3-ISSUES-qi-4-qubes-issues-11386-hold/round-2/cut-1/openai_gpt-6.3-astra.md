@@ -1,0 +1,6 @@
+REPLACE "I reproduced this on Linux: the build script alone" WITH "On Linux, the build script alone" because the result establishes reproduction without the first-person introduction.
+REPLACE "The default download URL is plain http://distfiles.gentoo.org." WITH "Downloads default to http://distfiles.gentoo.org." because the URL already shows the protocol.
+REPLACE "The build script accepts the unsigned hash and extracts the dummy tarball:" WITH "The script accepts the unsigned hash and extracts the dummy tarball:" because the preceding summary identifies the script.
+REPLACE "After extraction, the missing `etc` makes `touch` fail and the script exit 1." WITH "After extraction, `touch` fails without `etc`, so the script exits 1." because the shorter wording keeps the cause and exit status.
+REPLACE "reads hashes only from verified signed output, ignoring appended lines." WITH "reads hashes only from verified signed output." because the restriction already excludes appended unsigned lines.
+REPLACE "Proof (script and both logs, run on 16 Dec 2026 on Ubuntu 24.04 with GnuPG 2.4.4):" WITH "Proof (script and both logs, 16 Dec 2026, Ubuntu 24.04, GnuPG 2.4.4):" because the date and versions need no introductory words.

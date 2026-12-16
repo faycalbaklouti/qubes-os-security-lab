@@ -1,0 +1,332 @@
+#11358 TITLE: Paranoid backup restore can leave backup-restore-mgmt on a restored qube [bug:mid]
+STATE OPEN created 2026-12-10T11:10:37Z LABELS ['C: core', 'P: default', 'needs diagnosis', 'pr submitted', 'affects-4.3']
+LINKED: [{"source": {"url": "https://github.com/QubesOS/qubes-core-admin-client/pull/543", "state": "OPEN"}}, {"source": {"url": "https://github.com/QubesOS/qubes-core-admin/pull/1026", "state": "OPEN"}}, {"source": {"url": "https://github.com/QubesOS/qubes-issues/issues/11412", "state": "OPEN"}}, {"source": {"url": "https://github.com/QubesOS/qubes-core-admin/pull/1032", "state": "OPEN"}}]
+BODY:
+### Qubes OS release
+
+Qubes OS 4.3.2 (`qubes-core-admin-client-4.3.36`); same code on `qubes-core-admin-client` main.
+
+### Brief summary
+
+After `qvm-backup-restore --paranoid-mode`, a restored qube can keep the `backup-restore-mgmt` tag if the restore DisposableVM added it. That tag grants the restore-only permissions of `85-admin-backup-restore.policy`, such as `admin.vm.List` for all qubes and `admin.vm.Create.*`.
+
+The DisposableVM that reads the untrusted backup may call `admin.vm.tag.Set` on every qube tagged `backup-restore-in-progress`. `AdminExtension` protects only `created-by-*`, `guivm-*`, `audiovm-*` and `relayvm-*`, so it can add `backup-restore-mgmt`. At the end, `RestoreInDisposableVM.finalize_tags()` removes only `backup-restore-in-progress`. The extra tag stays until the next paranoid restore starts and `clear_old_tags()` runs.
+
+### Steps to reproduce
+
+This was found by reading the code; I have not run a restore with a modified DisposableVM. To check:
+
+1. `85-admin-backup-restore.policy`: `admin.vm.tag.Set * @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0`.
+2. `qubesadmin/backup/dispvm.py`, `finalize_tags()`: only `backup-restore-in-progress` is discarded.
+3. The unit test in the PR gives a restored qube `backup-restore-mgmt` and calls `finalize_tags()`; on main the tag is not removed.
+
+### Expected behavior
+
+Restored qubes have no `backup-restore-*` tags after the restore.
+
+### Actual behavior
+
+`backup-restore-mgmt` stays on the restored qube. I have not shown any effect beyond the Admin API permissions this tag grants.
+
+### Additional information
+
+PR: QubesOS/qubes-core-admin-client#543
+
+Live check in dom0 on Qubes OS 4.3.2 (nested KVM lab, `python3-qubesadmin-4.3.36`). This does not use a modified DisposableVM. As a lab step, the backup was made of a qube that already had `backup-restore-mgmt`, so the unmodified restore code in the DisposableVM sets it on the restored qube through `admin.vm.tag.Set`. Tags of the restored qube after `qvm-backup-restore --paranoid-mode`:
+
+| Run | `dispvm.py` | `backup-restore-mgmt` on the restored qube |
+|---|---|---|
+| A | stock 4.3.36 | kept |
+| B | PR file | removed |
+| C | stock 4.3.36 plus only the two `finalize_tags()` lines of the PR | removed |
+
+```text
+######## A. stock dispvm.py: qvm-backup-restore --paranoid-mode --auto-close -p PASS -d t11-store /home/user/t11bk/qubes-backup-2026-12-10T142719
+[...]
+exit code: 0
+audiovm-dom0
+backup-restore-mgmt
+created-by-disp-backup-restore
+guivm-dom0
+restored-from-backup-at-2026-12-10
+```
+
+Full trace (verbatim; only lab host names removed):
+
+<details><summary>Live dom0 on Qubes OS 4.3.2: paranoid-mode restore, stock (A), PR file (B), stock plus only the two PR lines (C)</summary>
+
+The restore DisposableVM is unmodified; the tag came from a backup made of a qube that already had it (lab step, see the header). All three restores complete normally.
+
+```text
+==================== [02-live-dom0-pr543-paranoid-restore.txt] ====================
+# Track 11 / Test 2: live dom0 paranoid-mode backup restore for QubesOS/qubes-core-admin-client#543 (drop restore-only tags from restored qubes)
+# dom0: python3-qubesadmin-4.3.36-1.fc41, qubes-core-dom0-4.3.53-1.fc41; restore DisposableVM from default-mgmt-dvm (fedora-44-xfce); throwaway qubes t11-bk and t11-store (netvm none).
+# Lab step (disclosed): the backup was hand-crafted by tagging the source qube backup-restore-mgmt before qvm-backup. The tag is then set on the restored qube by the qvm-backup-restore code running inside the restore DisposableVM, through admin.vm.tag.Set, the same call a compromised restore DisposableVM can make.
+# The PR file was bind-mounted over the installed dispvm.py for the run and unmounted afterwards (PYTHONDONTWRITEBYTECODE=1, rpm -V clean at the end).
+# Run A = stock installed dispvm.py. Run B = PR #543 head file (origin/main dispvm.py + #543; differs from 4.3.36 by more than the PR, see diff). Run C (second invocation) = installed 4.3.36 dispvm.py + only the two #543 lines.
+
+######## Invocation 1 (runs A and B)
+== 2026-12-10T14:25:29Z python3-qubesadmin-4.3.36-1.fc41.noarch
+qubes-core-dom0-4.3.53-1.fc41.noarch
+== management_dispvm=default-mgmt-dvm, its template=fedora-44-xfce
+== installed dispvm.py vs PR #543 dispvm.py
+--- /usr/lib/python3.13/site-packages/qubesadmin/backup/dispvm.py	2026-11-16 00:00:00.000000000 +0000
++++ /root/t11-pr543/../t11-dispvm-pr543.py	2026-12-10 14:25:04.106945226 +0000
+@@ -105,6 +105,7 @@
+             handle_store_true),
+         'compression': Option(('--compression-filter', '-Z'), handle_store),
+         'appvm': Option(('--dest-vm', '-d'), handle_store),
++        'pool': Option(('--pool', '-P'), handle_store),
+         'pass_file': Option(('--passphrase-file', '-p'), handle_store),
+         'location_is_service': Option(('--location-is-service',),
+             handle_store_true),
+@@ -175,6 +176,8 @@
+ 
+     def transfer_pass_file(self, path: str) -> str:
+         """Copy passhprase file to the DisposableVM"""
++        assert self.dispvm is not None
++
+         subprocess.check_call(
+             ['qvm-copy-to-vm', self.dispvm_name, path],
+             stdout=subprocess.DEVNULL,
+@@ -217,12 +220,16 @@
+ 
+     def invalidate_backup_access(self) -> None:
+         """Revoke access to backup archive"""
++        assert self.storage_access_proc is not None
++
+         self.backup_storage_vm.tags.discard(self.storage_tag)
+         typing.cast(typing.IO, self.storage_access_proc.stdin).close()
+         self.storage_access_proc.wait()
+ 
+     def prepare_inner_args(self) -> list:
+         """Prepare arguments for inner (in-DispVM) qvm-backup-restore command"""
++        assert self.storage_access_id is not None
++
+         new_options = []
+         new_positional_args = []
+ 
+@@ -244,11 +251,14 @@
+     def finalize_tags(self) -> None:
+         """Make sure all the restored VMs are marked with
+         restored-from-backup-xxx tag, then remove backup-restore-in-progress
+-        tag"""
++        tag. Tags giving restore-only permissions are removed too, in case the
++        DisposableVM has set them on a restored VM."""
+         self.app.domains.clear_cache()
+         for domain in self.app.domains:
+             if 'backup-restore-in-progress' not in domain.tags:
+                 continue
++            domain.tags.discard(self.dispvm_tag)
++            domain.tags.discard(self.storage_tag)
+             if not any(t.startswith('restored-from-backup-')
+                        for t in domain.tags):
+                 self.log.warning('Restored domain %s was not tagged with '
+@@ -269,6 +279,8 @@
+ 
+     def extract_log(self) -> bytes:
+         """Extract restore log from the DisposableVM"""
++        assert self.dispvm is not None
++
+         untrusted_backup_log, _ = self.dispvm.run_with_args(
+             'cat', self.backup_log_path,
+             stdout=subprocess.PIPE,
+@@ -278,11 +290,13 @@
+ 
+     def run(self) -> bytes | None:
+         """Run the backup restore operation"""
++
+         lock = qubesadmin.utils.LockFile(LOCKFILE, True)
+         lock.acquire()
+         try:
+             self.app.log.info("Starting restore process in a DisposableVM...")
+             self.create_dispvm()
++            assert self.dispvm is not None
+             self.clear_old_tags()
+             self.register_backup_source()
+             self.dispvm.start()
+@@ -340,6 +354,7 @@
+             return backup_log
+         except subprocess.CalledProcessError as e:
+             if e.returncode == 127:
++                assert self.dispvm is not None
+                 raise qubesadmin.exc.QubesException(
+                     '{} missing in {} template, install it there '
+                     'package there'.format(self.terminal_app[0],
+@@ -362,5 +377,7 @@
+                 except qubesadmin.exc.QubesVMNotStartedError:
+                     # delete it manually
+                     del self.app.domains[self.dispvm]
++            if self.storage_access_proc is not None:
++                self.invalidate_backup_access()
+             self.finalize_tags()
+             lock.release()
+(diff rc=1)
+== lab step: hand-craft the backup by tagging the source qube before backing it up
+audiovm-dom0
+backup-restore-mgmt
+created-by-dom0
+guivm-dom0
+ - work
+
+
+
+== backup file in t11-store: /home/user/t11bk/qubes-backup-2026-12-10T142719
+
+== stock python3-qubesadmin 4.3.36 dispvm.py: 3c98aeab746d9eb1
+
+######## A. stock dispvm.py: qvm-backup-restore --paranoid-mode --auto-close -p PASS -d t11-store /home/user/t11bk/qubes-backup-2026-12-10T142719
+app: Starting restore process in a DisposableVM...
+app: When operation completes, close its window manually.
+qubesadmin.backup.dispvm: Restored domain t11-bk was not tagged with restored-from-backup-* tag
+app: Checking backup content...
+app: The above VMs will be copied and added to your system.
+app: Existing VMs will NOT be removed.
+qubesadmin.backup: -> Restoring t11-bk...
+qubesadmin.backup: Extracting data: 0 to restore
+The following VMs are included in the backup:
+--------+-------+----------------+-------+-------+
+   name |  type |       template | netvm | label |
+--------+-------+----------------+-------+-------+
+ t11-bk | AppVM | fedora-44-xfce |     - |   red |
+qubesadmin.backup: -> Done.
+qubesadmin.backup: -> Please install updates for all the restored templates.
+exit code: 0
+(qvm-backup-restore rc=0)
+-- restored qube tags:
+audiovm-dom0
+backup-restore-mgmt
+created-by-disp-backup-restore
+guivm-dom0
+restored-from-backup-at-2026-12-10
+-- qubes with tag backup-restore-mgmt (granted admin.vm.Create.*/List/property.Set... by 85-admin-backup-restore.policy): t11-bk 
+-- policy evaluation for the restored qube (qrexec-policy-exec --just-evaluate):
+   ALLOW  t11-bk -> dom0  admin.vm.List+
+   ALLOW  t11-bk -> dom0  admin.vm.Create.AppVM+fedora-44-xfce
+   ALLOW  t11-bk -> work  admin.vm.property.Get+provides_network
+-- removed restored t11-bk
+
+== bind-mounted PR #543 dispvm.py over /usr/lib/python3.13/site-packages/qubesadmin/backup/dispvm.py: 0ea7bbbe17a70e38
+
+######## B. PR #543 dispvm.py: qvm-backup-restore --paranoid-mode --auto-close -p PASS -d t11-store /home/user/t11bk/qubes-backup-2026-12-10T142719
+app: Starting restore process in a DisposableVM...
+app: When operation completes, close its window manually.
+qubesadmin.backup.dispvm: Restored domain t11-bk was not tagged with restored-from-backup-* tag
+app: Checking backup content...
+app: The above VMs will be copied and added to your system.
+app: Existing VMs will NOT be removed.
+qubesadmin.backup: -> Restoring t11-bk...
+qubesadmin.backup: Extracting data: 0 to restore
+The following VMs are included in the backup:
+--------+-------+----------------+-------+-------+
+   name |  type |       template | netvm | label |
+--------+-------+----------------+-------+-------+
+ t11-bk | AppVM | fedora-44-xfce |     - |   red |
+qubesadmin.backup: -> Done.
+qubesadmin.backup: -> Please install updates for all the restored templates.
+exit code: 0
+(qvm-backup-restore rc=0)
+-- restored qube tags:
+audiovm-dom0
+created-by-disp-backup-restore
+guivm-dom0
+restored-from-backup-at-2026-12-10
+-- qubes with tag backup-restore-mgmt (granted admin.vm.Create.*/List/property.Set... by 85-admin-backup-restore.policy): 
+-- policy evaluation for the restored qube (qrexec-policy-exec --just-evaluate):
+   DENY  t11-bk -> dom0  admin.vm.List+
+   DENY  t11-bk -> dom0  admin.vm.Create.AppVM+fedora-44-xfce
+   DENY  t11-bk -> work  admin.vm.property.Get+provides_network
+-- removed restored t11-bk
+
+== cleanup
+0
+3c98aeab746d9eb1771c1b2129b225e650d95f832e88d4c6750d2b0f165d42e8  /usr/lib/python3.13/site-packages/qubesadmin/backup/dispvm.py
+rpm -V python3-qubesadmin: clean
+removed t11-store
+qubes with tag backup-restore-mgmt: 
+qubes with tag backup-restore-storage: 
+qubes with tag backup-restore-in-progress: 
+ls: cannot access '/root/t11-pr543': No such file or directory
+20
+
+
+######## Invocation 2 (run C)
+== 2026-12-10T14:44:10Z python3-qubesadmin-4.3.36-1.fc41.noarch
+qubes-core-dom0-4.3.53-1.fc41.noarch
+== management_dispvm=default-mgmt-dvm, its template=fedora-44-xfce
+== installed 4.3.36 dispvm.py + only the two #543 lines:
+--- /usr/lib/python3.13/site-packages/qubesadmin/backup/dispvm.py	2026-11-16 00:00:00.000000000 +0000
++++ /root/t11-pr543/dispvm-pr543.py	2026-12-10 14:44:11.639882617 +0000
+@@ -249,6 +249,8 @@
+         for domain in self.app.domains:
+             if 'backup-restore-in-progress' not in domain.tags:
+                 continue
++            domain.tags.discard(self.dispvm_tag)
++            domain.tags.discard(self.storage_tag)
+             if not any(t.startswith('restored-from-backup-')
+                        for t in domain.tags):
+                 self.log.warning('Restored domain %s was not tagged with '
+== lab step: hand-craft the backup by tagging the source qube before backing it up
+audiovm-dom0
+backup-restore-mgmt
+created-by-dom0
+guivm-dom0
+ - work
+
+
+
+== backup file in t11-store: /home/user/t11bk/qubes-backup-2026-12-10T144555
+
+== stock python3-qubesadmin 4.3.36 dispvm.py: 3c98aeab746d9eb1
+
+== bind-mounted PR #543 dispvm.py over /usr/lib/python3.13/site-packages/qubesadmin/backup/dispvm.py: f39cfeb45d57847f
+
+######## C. installed 4.3.36 dispvm.py + only the two #543 finalize_tags() lines: qvm-backup-restore --paranoid-mode --auto-close -p PASS -d t11-store /home/user/t11bk/qubes-backup-2026-12-10T144555
+app: Starting restore process in a DisposableVM...
+app: When operation completes, close its window manually.
+qubesadmin.backup.dispvm: Restored domain t11-bk was not tagged with restored-from-backup-* tag
+app: Checking backup content...
+app: The above VMs will be copied and added to your system.
+app: Existing VMs will NOT be removed.
+qubesadmin.backup: -> Restoring t11-bk...
+qubesadmin.backup: Extracting data: 0 to restore
+The following VMs are included in the backup:
+--------+-------+----------------+-------+-------+
+   name |  type |       template | netvm | label |
+--------+-------+----------------+-------+-------+
+ t11-bk | AppVM | fedora-44-xfce |     - |   red |
+qubesadmin.backup: -> Done.
+qubesadmin.backup: -> Please install updates for all the restored templates.
+exit code: 0
+(qvm-backup-restore rc=0)
+-- restored qube tags:
+audiovm-dom0
+created-by-disp-backup-restore
+guivm-dom0
+restored-from-backup-at-2026-12-10
+-- qubes with tag backup-restore-mgmt (granted admin.vm.Create.*/List/property.Set... by 85-admin-backup-restore.policy): 
+-- policy evaluation for the restored qube (qrexec-policy-exec --just-evaluate):
+   DENY  t11-bk -> dom0  admin.vm.List+
+   DENY  t11-bk -> dom0  admin.vm.Create.AppVM+fedora-44-xfce
+   DENY  t11-bk -> work  admin.vm.property.Get+provides_network
+-- removed restored t11-bk
+
+== cleanup
+0
+3c98aeab746d9eb1771c1b2129b225e650d95f832e88d4c6750d2b0f165d42e8  /usr/lib/python3.13/site-packages/qubesadmin/backup/dispvm.py
+rpm -V python3-qubesadmin: clean
+removed t11-store
+qubes with tag backup-restore-mgmt: 
+qubes with tag backup-restore-storage: 
+qubes with tag backup-restore-in-progress: 
+ls: cannot access '/root/t11-pr543': No such file or directory
+20
+```
+
+(Excerpt: lines before `==================== [02-live-dom0-pr543` and lines from `==================== [03-live-dom0-pr484` on are omitted here; they are in the full file.)
+
+Full file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/traces/52-live-dom0-open-prs-997-543-484-362-364-193-195-and-kernel-61866.txt
+
+</details>
+
+Written with AI assistance.
