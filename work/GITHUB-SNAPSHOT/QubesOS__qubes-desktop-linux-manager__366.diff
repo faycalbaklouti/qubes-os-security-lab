@@ -43,65 +43,54 @@ index e0741367..61a39bc3 100644
          if (
              device.connection_timestamp
              and int(time.monotonic() - device.connection_timestamp) < 120
-diff --git a/qui/tests/test_device_widget.py b/qui/tests/test_device_widget.py
-index a98bc003..8319a5f7 100644
---- a/qui/tests/test_device_widget.py
-+++ b/qui/tests/test_device_widget.py
-@@ -8,6 +8,11 @@
+diff --git a/qui/tests/test_device_input_warning.py b/qui/tests/test_device_input_warning.py
+index e831393c..b4f57720 100644
+--- a/qui/tests/test_device_input_warning.py
++++ b/qui/tests/test_device_input_warning.py
+@@ -1,5 +1,6 @@
+-"""Devices widget menu tests: input-only device warning, empty sections."""
++"""Devices widget menu tests: input-only warning, empty sections, device names."""
+ 
++import time
+ from unittest import mock
+ 
  import pytest
- 
- from qui.devices.device_widget import DevicesTray, Gio, GLib, MIC_ID
-+from qui.devices.actionable_widgets import (
-+    DetachWithWidget,
-+    DeviceHeaderWidget,
-+    MainDeviceWidget,
-+)
+@@ -29,11 +30,11 @@ def make_vm(name):
+     return backend.VM(make_qube(name))
  
  
- @pytest.fixture
-@@ -111,3 +116,45 @@ def test_attach_mic_no_mic(tray):
-     tray.qapp.domains = mock.MagicMock()
-     DevicesTray.do_attach_mic(tray, None, GLib.Variant.new_string("work"))
-     tray.qapp.domains.__getitem__.assert_not_called()
+-def make_device(interfaces):
++def make_device(interfaces, description="Test device"):
+     dev = mock.MagicMock()
+     dev.interfaces = [DeviceInterface(i) for i in interfaces]
+     dev.devclass = "usb"
+-    dev.description = "Test device"
++    dev.description = description
+     dev.port = "sys-usb:2-1"
+     dev.port_id = "2-1"
+     dev.device_id = "0000:0000::" + "".join(interfaces)
+@@ -138,3 +139,24 @@ def test_filled_sections_have_no_note():
+     )
+ 
+     assert not empty_notes(menu)
 +
 +
-+def _fake_device(name, parent="", aux_names=()):
-+    dev = mock.MagicMock()
-+    dev.name = name
-+    dev.parent = parent
-+    dev.device_icon = "usb"
-+    dev.device_class = "usb"
-+    dev.connection_timestamp = None
-+    dev.attachments = set()
-+    dev.assignments = set()
-+    dev.backend_domain = mock.MagicMock()
-+    dev.backend_domain.name = "sys-usb"
-+    dev.backend_domain.icon_name = "appvm-red"
-+    dev.port = "sys-usb:1-1"
-+    dev.devices_to_attach_with_me = [mock.MagicMock(name=n) for n in aux_names]
-+    for aux, aux_name in zip(dev.devices_to_attach_with_me, aux_names):
-+        aux.name = aux_name
-+    return dev
++def test_device_names_are_shown_as_text():
++    """Names that a qube sets are shown as text, not parsed as markup."""
++    name = '<b>FAKE</b> & "USB"'
++    parent = "<i>hub</i> & port"
++    companion = "<u>cam</u>"
++    device = make_device([MOUSE], name)
++    device.parent = parent
++    device.devices_to_attach_with_me = [make_device([AUDIO], companion)]
++    device.connection_timestamp = time.monotonic()
 +
-+
-+def test_device_markup_escaping():
-+    """Untrusted USB device names with Pango markup render as plain text."""
-+    payload = '<span foreground="red"><b>Fake</b></span> & USB'
-+    parent_payload = "<b>Hub</b> & Co"
-+    aux_payload = "<i>Aux</i> & Cam"
-+    dev = _fake_device(payload, parent=parent_payload, aux_names=(aux_payload,))
-+    fake_vm = mock.MagicMock()
-+    fake_vm.name = "work"
-+
-+    main_w = MainDeviceWidget(dev, variant="dark")
-+    assert main_w.device_label.get_text() == payload
-+
-+    header_w = DeviceHeaderWidget(dev, variant="dark")
-+    assert header_w.device_label.get_text() == payload
-+    child_texts = [
-+        w.get_text() for w in header_w.get_children() if hasattr(w, "get_text")
++    main = actionable_widgets.MainDeviceWidget(device)
++    assert main.device_label.get_text() == f"{name} NEW"
++    header = actionable_widgets.DeviceHeaderWidget(device)
++    assert header.device_label.get_text() == name
++    assert f"This device is a child of {parent}" in [
++        w.get_text() for w in header.get_children() if hasattr(w, "get_text")
 +    ]
-+    assert f"This device is a child of {parent_payload}" in child_texts
-+
-+    detach_w = DetachWithWidget(fake_vm, dev, variant="dark")
-+    assert detach_w.text_label.get_text() == f"Detach from work with {aux_payload}"
++    detach = actionable_widgets.DetachWithWidget(make_vm("work"), device)
++    assert detach.text_label.get_text() == f"Detach from work with {companion}"

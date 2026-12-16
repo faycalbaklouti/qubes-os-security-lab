@@ -26,5 +26,5 @@ Commands, in a clone of faycalbaklouti/qubes-desktop-linux-common with upstream 
         origin HEAD:appmenus-skip-auto-cleanup-dispvm
 
 Then: re-read the PR (head, comments, reviews); replace the body with body.md in place and the title with
-the line in title.txt (`appmenus: skip updates for auto-cleanup disposables [perf:low]`); log each
+the line in title.txt (`appmenus: skip menu updates for auto-cleanup disposables [perf:low]`); log each
 action with log_action.sh. No reply: nobody asked for this change.

@@ -40,7 +40,7 @@ Two commits that replace the PR's one commit (`0c6ed98`). The old commit also qu
    git push --force-with-lease=fix/harden-exe-lookup-and-process-args:0c6ed98ba6d4843985590d9adb4cc488d253dadc origin HEAD:fix/harden-exe-lookup-and-process-args
    ```
 
-5. Publish the proof folder `proof-for-publish/Whonix__Whonix-Installer__5__rework/` from the lane dir and put the permalink of its README where `body.md` says `PROOF_URL`.
+5. Publish the proof folder `proof-for-publish/Whonix__Whonix-Installer__5__rework/` from the lane dir and put the permalink of its README where `body.md` says `https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5256022fb145694cdb628bc66ccd83538d168134/proofs/Whonix__Whonix-Installer__5__rework/README.md`.
 6. Replace the PR body with `body.md`. The title stays. No reply is owed to anyone (no reviews or comments on the PR).
 7. The held issue-edit for #4 (`RESUBMIT-V3-ISSUES-other-5-Whonix-Installer-4`) links the old proof folder `Whonix__Whonix-Installer__5`, which describes the old commit `0c6ed98`. Its stock-side lines still hold (this lane saw the same on `master`); when that item is re-judged, it may point at `Whonix__Whonix-Installer__5__rework` instead.
 

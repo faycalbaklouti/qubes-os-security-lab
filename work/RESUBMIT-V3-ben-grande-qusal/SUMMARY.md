@@ -35,3 +35,7 @@ skills loaded: qubes-code-quality, qubes-description-quality, clear-human-commun
 | review | GPT 6.3 Astra (council rounds 1-3 and 5, body prose rounds 1 and 2); Gemini 4 Neon (round 4); earlier Claude Opus 5.5 (CJ-148) |
 | text | Claude Opus 5.5 (body by prose_writer.py, then the cut texts of prose rounds 1 and 2 with restored wordings, and the checklist removal; proof README, commit messages) |
 | kind judgement | Claude Opus 5.5 (`[bug:mid]` kept) |
+
+## Hold fix, 16 Dec 12:08 UTC (automatic round 2)
+
+The closing disclosure sentence of PR-148/body.md now ends "..., with nothing checked by hand, and the proof page lists the model for each step." That is true: no step of this PR was done or checked by a person. Restored as a required fact after the round-2 cut and recorded in that round's RESPONSES.md (aws2 and lab copies). No other word changed. style-check: 0 FAIL, the same 6 WARN. The item was updated in place. Tree effefb88 and the bundle are unchanged. Step and model: disclosure edit by Claude Opus 5.5 (this lane).

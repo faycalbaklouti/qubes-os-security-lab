@@ -332,7 +332,8 @@ def test_a_note_after_the_seen_time_is_ignored(env):
         ra.parse_time("yesterday")
 
 
-@pytest.mark.parametrize("user", [{"login": "codecov[bot]", "type": "Bot"}, {"login": "qubesos-bot", "type": "User"}])
+@pytest.mark.parametrize("user", [{"login": "codecov[bot]", "type": "Bot"}, {"login": "qubesos-bot", "type": "User"},
+                                  {"login": "codecov-commenter", "type": "User"}])
 def test_a_bot_editing_its_ci_comment_does_not_hold_a_revision(env, user):
     env.stub.comments.append({"user": user, "created_at": iso(-40), "updated_at": iso(-1)})
     env.write_item(last_other_activity_seen=iso(-35))

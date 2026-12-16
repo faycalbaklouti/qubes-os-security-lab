@@ -14,4 +14,10 @@ restated). The cut text cut-comment.md is taken as the final comment, with these
      syntax error." (words changed: "then" -> "and then", "causing" -> "which caused", for the split).
   3. "for every copy; that needs more design" -> "for every copy. That needs more design" (style-check dash_semicolon).
 
+- Disclosure line, changed after the pre-judge's hold of 16 Dec (automatic round 1): GPT 6.3 Astra made the three cuts
+  of cut-1, so the last line now names it, in the same form as the QubesOS/qubes-core-qrexec#261 closing comment:
+  "(the scratch check and this comment by Claude Opus 5.5, nothing checked by hand)" -> "(the scratch check and this
+  comment by Claude Opus 5.5, cuts by GPT 6.3 Astra, nothing checked by hand)". No other word changed. Edit by Claude
+  Opus 5.5 (this lane).
+
 Final file: /srv/qubes-lab/runs/completion-20261212/RESUBMIT-V3-core-agent-linux-2/PR-716/withdraw/comment.md.

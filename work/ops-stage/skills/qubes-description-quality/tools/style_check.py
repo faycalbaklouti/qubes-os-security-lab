@@ -372,6 +372,10 @@ def words_info(text, kind, repo, rep):
         ref = pr.get("reference_typical_long") or repo.overall["pr"]["reference_typical_long"]
         stats = pr.get("nonempty_med_p75_p90") or repo.overall["pr"]["nonempty_med_p75_p90"]
         src = repo.slug if pr else "the project (no repository data)"
+        # A repository with too few merged PRs has no reference numbers (None); the line is information only.
+        if None in tuple(stats) + tuple(ref):
+            rep.add("INFO", "words", "%d visible words; no length reference for %s (information, never a gate)" % (n, src))
+            return
         rep.add("INFO", "words", "%d visible words; %s non-empty merged PRs: median %d, p75 %d, p90 %d; reference "
                 "%d typical, %d long (information, never a gate)" % ((n, src) + tuple(stats) + tuple(ref)))
     elif kind == "issue":

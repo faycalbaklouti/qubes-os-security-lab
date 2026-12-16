@@ -33,4 +33,4 @@ On bare-metal Qubes OS 4.3.2, I used throwaway qubes to compare `main`, the post
 
 </details>
 
-Written with AI assistance: AI models found these bugs, wrote the patch and this text, reviewed both and ran the tests on bare-metal Qubes OS 4.3.2, and the proof page lists the model for each step.
+Written with AI assistance: AI models found these bugs, wrote the patch and this text, reviewed both and ran the tests on bare-metal Qubes OS 4.3.2, with nothing checked by hand, and the proof page lists the model for each step.

@@ -1,11 +1,11 @@
 {
  "__typename": "PullRequest",
  "number": 156,
- "title": "qrexec-lib: faster file copy checksum and 64 KiB chunks [perf:mid]",
- "body": "Cuts the CPU cost of `qrexec-lib` file copies (`qvm-copy`, `qvm-copy-to-vm`, `dom0` updates) with slicing-by-4 CRC-32 and 64 KiB copy chunks (QubesOS/qubes-issues#5866).\n\nCurrently, `Crc32_ComputeBuf()` performs one table lookup per byte (`qrexec-lib/crc32.c:99`) and `copy_file()` uses a 4 KiB buffer (`qrexec-lib/copy-file.c:14`).\n\n### Change\n\n- Commit 1 (CRC-32): Compute the same CRC-32 four bytes per step (portable C, byte loads, no new dependencies). Wire-compatible with unpatched peers in both directions. Table size grows from 2 KiB to 4 KiB; like the existing code, it is not constant-time (QubesOS/qubes-issues#7546), and slicing-by-8 was skipped because half its lookups index directly on plaintext bytes.\n- Commit 2 (64 KiB chunks): Increase the copy buffer from 4 KiB to 64 KiB (up to 16x fewer `read()`/`write()` calls; receiver benefits when paired with a patched sender).\n\n### Verification\n\n- Unit tests (`make check`, new `filecopy-test`): Checks CRC-32 against a bit-wise reference across all table entries, lengths 0\u20134,200, and random splits, plus `copy_file()` EOF/short-read/chunk-count behavior (chunk-count test fails on `main`: 49 chunks vs <= 4 expected for 193 KiB). Clean under ASan/UBSan (gcc & clang) and `-Werror`.\n- Process-level benchmark (x86 cloud VM, packer and unpacker as two processes; the qube-to-qube run on Qubes OS is in the Tested paragraph below):\n\n| Benchmark | `main` | With PR |\n|---|---|---|\n| `read()`+`write()` calls, 64 MiB file (sender / receiver, 5 runs) | 32,778 / 32,777 | 2,058 / 2,057\u20132,101 |\n| CRC-32 alone, CPU s/GiB, median [min-max] of 11 runs | 2.26 [2.25-2.28] | 0.94 [0.92-0.97] |\n| 512 MiB copy CPU s/GiB, both ends patched (sender / receiver, 8 runs) | 2.79 [2.76-2.83] / 2.92 [2.89-2.96] | 1.25 [1.24-1.33] / 1.30 [1.29-1.38] |\n| 512 MiB receiver CPU s/GiB, patched receiver + unpatched sender (8 runs) | 2.92 [2.89-2.96] | 2.08 [2.04-2.13] |\n\n- 4.3 & overlaps: `qrexec-lib/` is identical on `release4.3` (applies cleanly and `make check` passes). `git merge-tree` merges cleanly with #144 on `.gitignore`; I can rebase or split the commits if wanted.\n\nTested end to end on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, Fedora 44 qubes): both commits on top of v4.3.19, built as RPMs and installed in a template clone, against qubes with the stock 4.3.19 packages. Copying a 512 MiB file between two patched qubes used 0.89-0.97 s of sender-qube CPU and 0.99-1.01 s of receiver-qube CPU, against 1.76-1.91 s and 1.76-1.92 s between two stock qubes (3 runs each). With only one side patched, the patched side's CPU drops the same way: a patched receiver used 1.28-1.36 s with a stock sender, and a patched sender used 0.93-1.02 s with a stock receiver. Wall time is noisy at this size (1.77-2.76 s patched vs 2.59-2.90 s stock). Copies between patched and stock qubes in both directions arrived intact, and directory copies, `qvm-move-to-vm` and an interrupted copy behaved as with stock. dom0 file copies (from dom0, dom0 updates) were not run; they use the same `qrexec-lib` code. Commands and raw log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/648727ffe9ab3775fb6fb36eb9007a8f271e721a/proofs/QubesOS__qubes-linux-utils__156/README.md\n\n\nFull traces of the end-to-end runs (verbatim; lab host names removed):\n\n<details><summary>Before and after: 512 MiB copies (stock/stock, PR/PR, mixed)</summary>\n\n```text\n== 512 MiB copy, 3 runs per pair (qube CPU = user+nice+system+irq+softirq jiffies/100 over the copy, whole qube)\ne2e-l3-fs -> e2e-l3-fs2 run 1: exit=0 wall=2.70 s sender_cpu=1.83 s receiver_cpu=1.90 s sha256=b4487f0e150008b8\ne2e-l3-fs -> e2e-l3-fs2 run 2: exit=0 wall=2.59 s sender_cpu=1.76 s receiver_cpu=1.76 s sha256=b4487f0e150008b8\ne2e-l3-fs -> e2e-l3-fs2 run 3: exit=0 wall=2.90 s sender_cpu=1.91 s receiver_cpu=1.92 s sha256=b4487f0e150008b8\ne2e-l3-fp -> e2e-l3-fp2 run 1: exit=0 wall=2.76 s sender_cpu=0.97 s receiver_cpu=1.01 s sha256=3065f4ae5f43f81b\ne2e-l3-fp -> e2e-l3-fp2 run 2: exit=0 wall=1.77 s sender_cpu=0.89 s receiver_cpu=1.00 s sha256=3065f4ae5f43f81b\ne2e-l3-fp -> e2e-l3-fp2 run 3: exit=0 wall=1.82 s sender_cpu=0.94 s receiver_cpu=0.99 s sha256=3065f4ae5f43f81b\ne2e-l3-fs -> e2e-l3-fp2 run 1: exit=0 wall=2.97 s sender_cpu=1.86 s receiver_cpu=1.28 s sha256=b4487f0e150008b8\ne2e-l3-fs -> e2e-l3-fp2 run 2: exit=0 wall=3.09 s sender_cpu=1.98 s receiver_cpu=1.36 s sha256=b4487f0e150008b8\ne2e-l3-fs -> e2e-l3-fp2 run 3: exit=0 wall=2.65 s sender_cpu=1.83 s receiver_cpu=1.32 s sha256=b4487f0e150008b8\ne2e-l3-fp -> e2e-l3-fs2 run 1: exit=0 wall=2.58 s sender_cpu=1.02 s receiver_cpu=2.07 s sha256=3065f4ae5f43f81b\ne2e-l3-fp -> e2e-l3-fs2 run 2: exit=0 wall=2.75 s sender_cpu=0.98 s receiver_cpu=2.03 s sha256=3065f4ae5f43f81b\ne2e-l3-fp -> e2e-l3-fs2 run 3: exit=0 wall=2.67 s sender_cpu=0.93 s receiver_cpu=1.94 s sha256=3065f4ae5f43f81b\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/648727ffe9ab3775fb6fb36eb9007a8f271e721a/proofs/QubesOS__qubes-linux-utils__156/traces/03-before-and-after-512-mib-copies-stock-st.txt\n\n</details>\n\n<details><summary>Regression: directory tree, qvm-move, interrupted copy</summary>\n\n```text\n== regression: directory tree copy, qvm-move, interrupted copy\ne2e-l3-fs -> e2e-l3-fp2 tree: exit=0 digest=57658db75484f97a symlink=f1\n5f05d2e59523decd\nmove-exit=0 source-still-exists=no\n5f05d2e59523decd\n/usr/bin/qvm-copy-to-vm: line 112:  1315 Killed                     \"$scriptdir/qubes/qrexec-client-vm\" --filter-escape-chars-stderr -- \"$VM\" \"$service\" \"$scriptdir/qubes/qfile-agent\" ${ignore_symlinks} -- \"${SOURCE[@]}\"\ninterrupted-copy-exit=0\ne2e-l3-fp -> e2e-l3-fs2 tree: exit=0 digest=9e047381ae939101 symlink=f1\n90e200c9358c1677\nmove-exit=0 source-still-exists=no\n90e200c9358c1677\n/usr/bin/qvm-copy-to-vm: line 112:  1327 Killed                     \"$scriptdir/qubes/qrexec-client-vm\" --filter-escape-chars-stderr -- \"$VM\" \"$service\" \"$scriptdir/qubes/qfile-agent\" ${ignore_symlinks} -- \"${SOURCE[@]}\"\ninterrupted-copy-exit=0\ne2e-l3-fp -> e2e-l3-fp2 tree: exit=0 digest=9e047381ae939101 symlink=f1\nbe9792beb07534be\nmove-exit=0 source-still-exists=no\nbe9792beb07534be\ninterrupted-copy-exit=0\n/usr/bin/qvm-copy-to-vm: line 112:  1362 Killed                     \"$scriptdir/qubes/qrexec-client-vm\" --filter-escape-chars-stderr -- \"$VM\" \"$service\" \"$scriptdir/qubes/qfile-agent\" ${ignore_symlinks} -- \"${SOURCE[@]}\"\n== done 2026-12-12T10:06:46Z\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/648727ffe9ab3775fb6fb36eb9007a8f271e721a/proofs/QubesOS__qubes-linux-utils__156/traces/04-regression-directory-tree-qvm-move-inter.txt\n\n</details>\n\nWritten with AI assistance.\n",
+ "title": "Faster file copy checksum and 64 KiB chunks [perf:low]",
+ "body": "File copies use too much CPU in both qubes. Each side computes the checksum with one table lookup per byte. The copy loop moves 4 KiB at a time. This affects every qvm-copy and qvm-move, copies from dom0 and verification of backups restored from a qube.\n\nUse zlib's crc32_z() for the checksum and copy files in 64 KiB chunks, the largest qrexec data message since R4.1. The checksum stays the same, so old and new versions can exchange files.\n\ngptfixer already uses zlib for the same CRC-32. It's installed in dom0 and the Fedora 44 and Debian 13 templates. Linking zlib adds a runtime dependency to the file copy library.\n\nAn older sender uses more CPU when copying to an updated qube.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI ran this on bare-metal Qubes OS 4.3.2. I built the test packages on top of v4.3.19 and installed them in template clones. For a 512 MiB copy between two Fedora 44 qubes (median of 5 runs), the sender used 1.64 s of CPU and the receiver 1.71 s with the official packages. With both commits they used 0.44 s and 0.60 s, and reverting the commits brought them back to 1.66 s and 1.75 s. With an official sender, an updated receiver cost the sender 2.32 s instead of 1.81 s, but the median copy still finished sooner (1.76 s vs 1.90 s).\n\nThese all worked: copies between updated and official qubes in both directions, Debian 13 <-> Fedora 44, copies from dom0, directory trees with symlinks, qvm-move, and backup restore verification. The new checksum test passes with main's code. I didn't test an Arch Linux template (only the library build and make check, in a container) or a real qubes-dom0-update run.\n\ndom0 used zlib-ng-compat 2.2.3, fedora-44-xfce used 2.3.3 and Debian 13 used zlib 1.3.1.\n\nProof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f01008f98cb90e262d0af660d0822a1123ce2f4b/proofs/QubesOS__qubes-linux-utils__156/README.md\n\n</details>\n\n<details><summary>Before and after, round 1 of 5 (512 MiB, Fedora 44 to Fedora 44)</summary>\n\n```\nstock round 1 s1->s2: exit=0 wall=1.82 s sender_cpu=1.60 s receiver_cpu=1.70 s sha256=match\nboth round 1 b1->b2: exit=0 wall=0.97 s sender_cpu=0.48 s receiver_cpu=0.60 s sha256=match\nreverted round 1 r1->r2: exit=0 wall=2.11 s sender_cpu=1.93 s receiver_cpu=1.93 s sha256=match\n```\n\n</details>\n\n<details><summary>Official sender into each receiver, round 1 of 5</summary>\n\n```\nstock round 1 s1->s2: exit=0 wall=1.90 s sender_cpu=1.75 s receiver_cpu=1.76 s sha256=match\nstock->crc-only round 1 s1->c2: exit=0 wall=1.87 s sender_cpu=2.27 s receiver_cpu=1.32 s sha256=match\nstock->both round 1 s1->b2: exit=0 wall=1.76 s sender_cpu=2.36 s receiver_cpu=1.52 s sha256=match\n```\n\n</details>\n\n<details><summary>CI commands on the last commit (the same result on main and each commit)</summary>\n\n```\npython3 -m coverage run -m unittest discover -v imgconverter -p test.py\nexport CFLAGS=\"--coverage -DCOVERAGE\" LDFLAGS=--coverage\nmake -C qrexec-lib check NO_REBUILD_TABLE=1\ngptfixer/test.sh\n```\n\n```\nRan 14 tests in 0.017s\n\nOK\nLD_LIBRARY_PATH=. ./validator-test\nLD_LIBRARY_PATH=. ./filecopy-test\nmake-check-exit=0\ngptfixer-test-exit=0\n```\n\n</details>\n\nRelated to QubesOS/qubes-issues#5866\n\nWritten with AI assistance: users reported the slow checksum, and AI agents wrote the code and this text and ran the tests on bare-metal Qubes OS and on a build host, with nothing checked by hand.\n",
  "state": "OPEN",
  "createdAt": "2026-12-09T14:57:06Z",
- "updatedAt": "2026-12-12T13:59:56Z",
+ "updatedAt": "2026-12-16T11:04:22Z",
  "url": "https://github.com/QubesOS/qubes-linux-utils/pull/156",
  "author": {
   "login": "faycalbaklouti"
@@ -33,7 +33,7 @@
  },
  "isDraft": false,
  "headRefName": "filecopy-crc-slice4-64k-chunks",
- "headRefOid": "97b92690cc274a8cd0407161711f7d854a051045",
+ "headRefOid": "11ba3658e0dd164953e3e4c8bac08b9930824d37",
  "baseRefName": "main",
  "mergeable": "MERGEABLE",
  "reviews": {
@@ -43,10 +43,10 @@
   "nodes": [
    {
     "commit": {
-     "oid": "75aec4fb11f5e9fa4460f61422bde65d5b0c6ec4",
-     "messageHeadline": "qrexec-lib: compute the CRC-32 four bytes at a time",
-     "message": "qrexec-lib: compute the CRC-32 four bytes at a time\n\nThe programs at both ends of qvm-copy, qvm-move, qvm-copy-to-vm and\ndom0 updates (and tar2qfile for backup restore) pass all file data,\nnames and headers through Crc32_ComputeBuf(), which does one table\nlookup per byte, each one waiting for the previous one.\n\nUse slicing-by-4: four tables of 256 entries and four independent\nlookups per four bytes. The first table is the existing one; table k\ngives the CRC register update for a byte followed by k zero bytes. It\nis still the same CRC-32 in portable C: the data is loaded one byte at\na time, so the result does not depend on endianness or alignment. The\nlast 0 to 3 bytes, and the whole buffer if the previous value does not\nfit in 32 bits (no caller passes such a value), go through the\nexisting byte loop, so the function returns the same value as before\nfor every input and every way of splitting the data, and old and new\nversions of the library keep working together. A zero length still\nreturns the previous value without touching the buffer.\n\nThe table lookups already depend on the data today: each index is a\nbyte of the CRC register XORed with a data byte, so the function is\nnot constant-time (noted in QubesOS/qubes-issues#7546), and this\ncommit does not change that. Slicing-by-4 keeps that form for every\nlookup; its tables take 4 KiB instead of 2 KiB. Slicing by 8 bytes\nwould be faster, but half of its lookups would be indexed by plain\ndata bytes, so the cache lines those lookups touch would depend on\nthe copied data alone; a comment in the code says why not to slice\nwider. No dependency is added.\n\nMeasured in a cloud VM on an x86 server CPU (not in a qube), as the\nmedian [min-max] of interleaved runs, in CPU seconds per GiB: the\nfunction needs 0.94 [0.92-0.97] instead of 2.26 [2.25-2.28] (1 GiB in\n64 KiB pieces, 11 runs each). In a separate 7-run comparison slicing\nby 8 bytes needed 0.53 [0.48-0.61], against 0.95 [0.93-0.99] for this\ncommit. With the packer and the unpacker of the library in two\nprocesses and both ends using this commit (512 MiB file, 8 runs\neach), the CPU time per GiB copied goes from 2.79 [2.76-2.83] to 1.46\n[1.44-1.58] on the sending side and from 2.92 [2.89-2.96] to 1.61\n[1.56-1.66] on the receiving side. The wall-clock time of copies\nbetween qubes was not measured.\n\nAdd filecopy-test (run by \"make check\"), which compares\nCrc32_ComputeBuf() with a bit-at-a-time CRC-32: the check value, a\nzero length with and without a buffer, every byte value at every\nposition of a step (so every table entry is used), every length up to\n4200 at every alignment up to 64, exact-size buffers, previous values\nwider than 32 bits, random data in random pieces and a chained 3 MiB\nrun.\n\nRelated to QubesOS/qubes-issues#5866\n\nCo-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>",
-     "authoredDate": "2026-12-08T02:56:14Z",
+     "oid": "f4eb30350beb0e28d32dc89eafa8dd241450c33a",
+     "messageHeadline": "Add a test for the file copy checksum",
+     "message": "Add a test for the file copy checksum\n\nCheck the standard CRC-32 value of Crc32_ComputeBuf() at every split\nof the input. Also check that a zero-length call with NULL keeps the\nrunning CRC. Run it in \"make check\".",
+     "authoredDate": "2026-12-16T04:45:38Z",
      "author": {
       "name": "faycalbaklouti",
       "email": "133955468+faycalbaklouti@users.noreply.github.com"
@@ -55,10 +55,22 @@
    },
    {
     "commit": {
-     "oid": "97b92690cc274a8cd0407161711f7d854a051045",
-     "messageHeadline": "qrexec-lib: copy file data in 64 KiB chunks",
-     "message": "qrexec-lib: copy file data in 64 KiB chunks\n\ncopy_file() moves the data of every copied file through a 4 KiB\nbuffer (the one pointed at in QubesOS/qubes-issues#5866), so each end\nof a file copy makes at least one read() and one write() per 4 KiB of\ndata. Use a 64 KiB buffer, which needs up to 16 times fewer calls:\nalways when reading a regular file, and on the receiving side as\noften as a read() from the stream fills the buffer.\n\ncopy_file() still reads at most the smaller of the buffer size and the\nnumber of bytes left, so it never reads past the end of the file data\n(the next file header stays in the stream), and the checks that the\nunpacker does before calling it do not change. The buffer is on the\nstack; copy_file() does not recurse, and none of the programs that\ncall it (qfile-agent, qfile-unpacker, qfile-dom0-agent,\nqfile-dom0-unpacker, tar2qfile) starts threads. Progress is now\nreported once per chunk of up to 64 KiB instead of up to 4 KiB;\nqfile-agent only acts on it every 15 MB.\n\nMeasured in the same cloud VM, with the packer and the unpacker of\nthe library in two processes, one 64 MiB file, 5 runs under strace:\nthe sending side makes 2058 read() and write() calls instead of\n32778, and the receiving side 2057 to 2101 instead of 32777 when both\nends use this commit, but still 25711 to 30669 behind a sender\nwithout it. CPU time per GiB copied (512 MiB file, median [min-max]\nof 8 interleaved runs) with both ends using this commit: 1.25\n[1.24-1.33] seconds on the sending side and 1.30 [1.29-1.38] on the\nreceiving side, against 1.46 [1.44-1.58] and 1.61 [1.56-1.66] with\nthe previous commit alone and 2.79 [2.76-2.83] and 2.92 [2.89-2.96]\nwithout either commit. A new receiver behind an old sender needs\n2.08 [2.04-2.13] seconds. The wall-clock time of copies between\nqubes was not measured.\n\nExtend filecopy-test: copy_file() must copy a regular file exactly,\nstop at the end of the file data, give the same CRC as the reference,\nreport every byte to the progress callback in at most one chunk per\n64 KiB (this check fails with the 4 KiB buffer), copy nothing for an\nempty file, report a premature end of the data, and copy data that\narrives from a stream in short pieces of known sizes, reporting each\npiece with its real size. The stream part queues the next piece from\nthe progress callback, so every read() returns a known piece whatever\nthe timing.\n\nRelated to QubesOS/qubes-issues#5866\n\nCo-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>",
-     "authoredDate": "2026-12-09T13:51:13Z",
+     "oid": "73ea2eaa82db19865bc2a59024592ed8968e0c99",
+     "messageHeadline": "Compute the file copy checksum with zlib",
+     "message": "Compute the file copy checksum with zlib\n\nCrc32_ComputeBuf() looks up one table entry per byte, and both ends\nof a file copy run it over all the data. Use crc32_z() from zlib to\nreduce the CPU time spent on the checksum. The checksum stays the\nsame, so old and new versions can exchange files. The library now\nlinks zlib, as gptfixer already does.\n\nQubesOS/qubes-issues#5866",
+     "authoredDate": "2026-12-16T04:46:24Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   },
+   {
+    "commit": {
+     "oid": "11ba3658e0dd164953e3e4c8bac08b9930824d37",
+     "messageHeadline": "Copy file data in 64 KiB chunks",
+     "message": "Copy file data in 64 KiB chunks\n\ncopy_file() reads and writes file data at most 4 KiB at a time. Use\n64 KiB, the maximum qrexec data payload since R4.1, to reduce the\nnumber of read() and write() calls.\n\nQubesOS/qubes-issues#5866",
+     "authoredDate": "2026-12-16T04:46:24Z",
      "author": {
       "name": "faycalbaklouti",
       "email": "133955468+faycalbaklouti@users.noreply.github.com"
@@ -75,9 +87,14 @@
     "deletions": 0
    },
    {
+    "path": "archlinux/PKGBUILD.in",
+    "additions": 2,
+    "deletions": 0
+   },
+   {
     "path": "qrexec-lib/Makefile",
-    "additions": 5,
-    "deletions": 1
+    "additions": 6,
+    "deletions": 2
    },
    {
     "path": "qrexec-lib/copy-file.c",
@@ -86,12 +103,17 @@
    },
    {
     "path": "qrexec-lib/crc32.c",
-    "additions": 142,
-    "deletions": 7
+    "additions": 8,
+    "deletions": 102
    },
    {
     "path": "qrexec-lib/filecopy-test.c",
-    "additions": 382,
+    "additions": 22,
+    "deletions": 0
+   },
+   {
+    "path": "rpm_spec/qubes-utils.spec.in",
+    "additions": 1,
     "deletions": 0
    }
   ]

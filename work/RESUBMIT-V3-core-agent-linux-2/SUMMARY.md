@@ -132,3 +132,7 @@ Style-check WARNs: none on the comment or the README. The r3 patch round's prefi
 
 Model for each step of this resume (transcript out.jsonl): all steps by Claude Opus 5.5; critiques by GPT 6.3 Astra.
 
+
+## Hold fix, 16 Dec 11:39 UTC (RESUBMIT-V3-core-agent-linux-2-PR-716-withdraw)
+
+The pre-judge held the withdraw item because the disclosure line didn't name GPT 6.3 Astra, which made the three cuts in reply round 1. The last line of PR-716/withdraw/comment.md now reads "Written with AI assistance (the scratch check and this comment by Claude Opus 5.5, cuts by GPT 6.3 Astra, nothing checked by hand).", in the form of the #261 closing comment. No other word changed. The change is recorded in COUNCIL/RESUBMIT-V3-core-agent-linux-2-PR-716-withdraw/round-1/RESPONSES.md. style-check --kind comment gave 0 failures and 0 warnings. The item file was updated in place (models.text, notes, requeued_at). Step and model: disclosure edit, RESPONSES.md entry and item update by Claude Opus 5.5 (this lane).

@@ -1,11 +1,11 @@
 {
  "__typename": "PullRequest",
  "number": 256,
- "title": "daemon: fix policy_pending bounds and signal cleanup [bug:low]",
- "body": "This fixes two `qrexec-daemon` bugs in its handling of pending policy calls (`policy_pending`):\n\n- If the policy handler the daemon forks for a call is killed by a signal (SIGKILL, the OOM killer) before it answers, the calling qube never gets an answer and keeps waiting, and the slot is never freed. `reap_children()` skipped every child that didn't exit normally. It now also handles `WIFSIGNALED`: it sends `MSG_SERVICE_REFUSED` if the call is still pending and frees the slot. `connect_daemon_socket()` logs the signal instead of calling `waitpid` again and failing with `ECHILD`.\n- When a dom0 client sends a `MSG_SERVICE_CONNECT` whose ident matches no pending call, the error line logs the ident of the slot after the last one in use instead of the ident it received. With all 256 slots in use, that slot is `policy_pending[256]`, one past the end of the array. The daemon now checks the ident with `validate_request_id_buf()`, compares it with `strcmp()` and logs the ident it received.\n\nBoth need something in dom0 (a killed dom0 process, or a client on the daemon's dom0-only socket), so no security impact is claimed. Regression tests are in `qrexec/tests/socket/daemon.py`.\n\nFixes QubesOS/qubes-issues#11399\nFixes QubesOS/qubes-issues#11331\n\nTested end to end on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, Fedora 44 qubes): this commit on top of v4.3.15, built as the dom0 RPM, with a throwaway qube started under the PR `qrexec-daemon` next to one under the stock daemon. The hung call and the wrong log line were both shown live:\n\n| Case | Stock | With this PR |\n|---|---|---|\n| Handler of a pending `ask` call killed with SIGKILL | caller still waiting after 60 s | `Request refused` after 4 s, signal logged |\n| Unmatched `MSG_SERVICE_CONNECT` (ident `L3UNMATCHED`) | logs an unrelated slot's ident (`SOCKET196`) | logs `L3UNMATCHED` |\n\nLater normal calls work in both. The read past the array was not reached live: dom0's grant limit stops pending `ask` calls at about 30, so the script asked for 256 calls but only 22 were pending in the stock run (the \"all 256 slots in use\" line in trace B is what the script attempted). That case is covered only by `test_policy_pending_full_unmatched_connect` here and by a [UBSan harness](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/verification/verified-patches/userspace-c/11331a-qrexec-build-and-test.log) built around `qrexec-daemon.c`, which reports `index 256 out of bounds` on stock and passes with the fix. Commands and raw log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8d7f70736332e801560d76c60da0e96a92df698a/proofs/QubesOS__qubes-core-qrexec__256/README.md\n\n```text\n# handler killed while the call waits for ask\nstock: caller exit=124 after 60 s (124 = still waiting at 60 s)\nPR:    caller exit=126 after 4 s\n         out: Request refused\n         qrexec-daemon.c:848:reap_children: Handler for connection SOCKET13 killed by signal 9\n# MSG_SERVICE_CONNECT with unknown ident L3UNMATCHED\nstock: Connection with ident SOCKET196 not requested or already handled\nPR:    Connection with ident L3UNMATCHED not requested or already handled\n```\n\n\n\nFull traces of the end-to-end runs (verbatim; lab host names removed):\n\n<details><summary>Before and after: SIGKILL of the policy handler while the call waits for ask</summary>\n\n```text\n== 2026-12-12T11:03:00Z dom0 6.18.64-1.qubes.fc41.x86_64 xen 4.19.6\ntest.L3Ask * @tag:e2e-l3 @tag:e2e-l3 ask\ne2e-l3-s256s: guivm=e2e-l3-gui daemon pid 798790 exe a6f5ca9908311597\ne2e-l3-s256p: guivm=e2e-l3-gui daemon pid 792498 exe 099522ecbb4052fc\nreference: stock daemon a6f5ca9908311597, PR build 099522ecbb4052fc\n\n== A: a policy handler (forked by qrexec-daemon) is killed by SIGKILL while the call waits for 'ask'\ne2e-l3-s256s: daemon 798790 children: 799019 799049 \nkilled handler 799019 at 11:03:28\nkilled handler 799049 at 11:03:28\ncaller exit=124 after 60 s (124 = still waiting at 60 s)\n  daemon log: \n  later normal call: arglen=0 from=e2e-l3-s256s 2 exit=0 \ne2e-l3-s256p: daemon 792498 children: 801033 801039 \nkilled handler 801033 at 11:04:29\nkilled handler 801039 at 11:04:29\ncaller exit=126 after 4 s (124 = still waiting at 60 s)\n  out: Request refused\n  daemon log: 2026-12-12 11:04:29.739 qrexec-daemon[792498]: qrexec-daemon.c:836:reap_children: Handler for connection SOCKET12 killed by signal 9, but the response (allow) was already sent 2026-12-12 11:04:29.744 qrexec-daemon[792498]: qrexec-daemon.c:848:reap_children: Handler for connection SOCKET13 killed by signal 9 \n  later normal call: arglen=0 from=e2e-l3-s256p 2 exit=0 \n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8d7f70736332e801560d76c60da0e96a92df698a/proofs/QubesOS__qubes-core-qrexec__256/traces/03-before-and-after-sigkill-of-the-policy-h.txt\n\n</details>\n\n<details><summary>Before and after: unmatched MSG_SERVICE_CONNECT from a local client</summary>\n\n```text\n== B: all 256 policy_pending slots in use, then a local client sends MSG_SERVICE_CONNECT with an unknown ident\nstarted 256 calls\ne2e-l3-s256s: pending handlers (children of the daemon): 22\nsent MSG_SERVICE_CONNECT ident L3UNMATCHED; daemon closed: True\n  daemon log: 2026-12-12 11:05:43.030 qrexec-daemon[798790]: qrexec-daemon.c:611:handle_cmdline_body_from_client: Connection with ident SOCKET196 not requested or already handled\n  daemon alive\nstarted 256 calls\ne2e-l3-s256p: pending handlers (children of the daemon): 1\nsent MSG_SERVICE_CONNECT ident L3UNMATCHED; daemon closed: True\n  daemon log: 2026-12-12 11:06:56.054 qrexec-daemon[792498]: qrexec-daemon.c:619:handle_cmdline_body_from_client: Connection with ident L3UNMATCHED not requested or already handled\n  daemon alive\n== done 2026-12-12T11:07:14Z\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8d7f70736332e801560d76c60da0e96a92df698a/proofs/QubesOS__qubes-core-qrexec__256/traces/04-before-and-after-unmatched-msg-service-c.txt\n\n</details>\n\nWritten with AI assistance.\n",
+ "title": "daemon: free slots for killed policy handlers and log unmatched idents [bug:low]",
+ "body": "If a signal kills the policy handler before it answers, the calling qube waits for a reply until it gives up. `reap_children()` skips the killed child, so its slot stays in use. The daemon now uses exit status 128 + signal, as libqrexec/process_io.c does, and frees the slot. It refuses unanswered calls. If the handler already replied, it logs the exit status instead.\n\nFor an unmatched `MSG_SERVICE_CONNECT`, the daemon logs the usually empty ident from the slot after the last one in use. When all 256 slots are full, that slot is past the end of `policy_pending`. The daemon now logs the client's ident, already checked for a trailing NUL.\n\nBoth bugs require a dom0 process to kill the handler or connect to the daemon's socket.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nEach commit passes the unit tests in the Fedora 41 CI image, including ASan/UBSan. Both new tests fail on main and pass with their fixes. I tested three daemons end to end on Qubes OS 4.3.2, each with a throwaway qube: official 4.3.15, v4.3.15 built as a dom0 RPM with both fixes, and that build with both fixes reverted. After the pending `ask` handler was killed, the stock caller hit `timeout 60`; the patched daemon refused the call after 2 s. For an unmatched connection, stock logged an empty ident and the patched daemon logged the client's ident. All three allowed the permitted call, refused the call with no policy and stayed up. The GuiVM's policy.Ask only slept, so no real dialog was tested. Dom0's grant limit capped pending `ask` calls at about 30, below the 256 needed for the read past the array. Full logs, scripts and RPM hashes: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5a91aafd5097a68215bb52ce4666df0394e804a2/proofs/QubesOS__qubes-core-qrexec__256/README.md\n\n</details>\n\n<details><summary>Decisive lines</summary>\n\n```\nhandler killed at ask\n  stock:    caller exit=124 after 60 s\n  PR:       caller exit=126 after 2 s    out: Request refused\n  reverted: caller exit=124 after 60 s\n\nunmatched MSG_SERVICE_CONNECT, ident RV3UNMATCHED\n  stock:    Connection with ident  not requested or already handled\n  PR:       Connection with ident RV3UNMATCHED not requested or already handled\n```\n\n</details>\n\nFixes QubesOS/qubes-issues#11399\nFixes QubesOS/qubes-issues#11331\n\nWritten with AI assistance: AI models found both bugs, wrote the patch, the tests and this text, and ran the tests in a container and on a Qubes OS 4.3.2 machine, with nothing checked by hand.\n",
  "state": "OPEN",
  "createdAt": "2026-12-04T13:43:27Z",
- "updatedAt": "2026-12-12T13:43:10Z",
+ "updatedAt": "2026-12-16T11:16:13Z",
  "url": "https://github.com/QubesOS/qubes-core-qrexec/pull/256",
  "author": {
   "login": "faycalbaklouti"
@@ -29,7 +29,7 @@
  },
  "isDraft": false,
  "headRefName": "fix/qrexec-daemon-policy-pending",
- "headRefOid": "0bc12b625f909973464b3412b64ad5d166fede69",
+ "headRefOid": "d5d078f13ce0f72d39327418659b2181dde4abef",
  "baseRefName": "main",
  "mergeable": "MERGEABLE",
  "reviews": {
@@ -39,10 +39,46 @@
   "nodes": [
    {
     "commit": {
-     "oid": "0bc12b625f909973464b3412b64ad5d166fede69",
-     "messageHeadline": "daemon: fix policy_pending bounds and signal cleanup",
-     "message": "daemon: fix policy_pending bounds and signal cleanup\n\n1. Validate MSG_SERVICE_CONNECT ident via validate_request_id_buf() and\n   log the validated ident instead of policy_pending[i].params.ident\n   when the scan misses (avoiding an out-of-bounds read at\n   policy_pending[MAX_CLIENTS] when all 256 slots are occupied).\n2. Handle WIFSIGNALED(status) in reap_children() and\n   connect_daemon_socket() so signal-killed policy helpers send\n   MSG_SERVICE_REFUSED, release their policy_pending slot, and do not\n   loop into waitpid ECHILD.\n\nFixes: QubesOS/qubes-issues#11331\nCo-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>",
-     "authoredDate": "2026-12-10T13:58:52Z",
+     "oid": "8f3b1559549e9a2e978695112368a917ff73f6f8",
+     "messageHeadline": "daemon: refuse a call whose policy handler was killed",
+     "message": "daemon: refuse a call whose policy handler was killed\n\nIf the process that qrexec-daemon forks to get the policy decision for\na call is killed by a signal, reap_children() skips it. The calling\nqube then never gets an answer, and the policy_pending slot stays in\nuse. Count a killed handler as exit status 128 + signal, as\nprocess_io.c does, so the call is refused like any other failed\npolicy check.\n\nFixes QubesOS/qubes-issues#11399",
+     "authoredDate": "2026-12-16T04:45:37Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   },
+   {
+    "commit": {
+     "oid": "2950682f5c20ba8c0992454a81bece52884ec352",
+     "messageHeadline": "tests: check refusal after the policy handler is killed",
+     "message": "tests: check refusal after the policy handler is killed\n\nThe policy program waits like an unanswered prompt. The test kills the\ndaemon's child that runs it and expects MSG_SERVICE_REFUSED.",
+     "authoredDate": "2026-12-16T04:55:36Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   },
+   {
+    "commit": {
+     "oid": "139675e7ffe75718bba6bd3be53fcef994e3948c",
+     "messageHeadline": "daemon: log the ident of an unexpected service connection",
+     "message": "daemon: log the ident of an unexpected service connection\n\nWhen no pending call matches the ident of a MSG_SERVICE_CONNECT, the\nloop leaves i one past policy_pending_max, and the error message\nprinted the ident of that slot instead of the one the client sent.\nWith all MAX_CLIENTS slots in use, that read is past the end of the\narray. Log the ident received, which is already checked to end with\na NUL byte.\n\nFixes QubesOS/qubes-issues#11331",
+     "authoredDate": "2026-12-16T04:48:23Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   },
+   {
+    "commit": {
+     "oid": "d5d078f13ce0f72d39327418659b2181dde4abef",
+     "messageHeadline": "tests: check the ident logged for an unexpected connection",
+     "message": "tests: check the ident logged for an unexpected connection\n\nLet the daemon fixtures capture stderr, as TestClient.start_client()\ndoes, and check that the daemon logs the ident the client sent.",
+     "authoredDate": "2026-12-16T04:48:49Z",
      "author": {
       "name": "faycalbaklouti",
       "email": "133955468+faycalbaklouti@users.noreply.github.com"
@@ -55,13 +91,13 @@
   "nodes": [
    {
     "path": "daemon/qrexec-daemon.c",
-    "additions": 47,
-    "deletions": 20
+    "additions": 5,
+    "deletions": 4
    },
    {
     "path": "qrexec/tests/socket/daemon.py",
-    "additions": 154,
-    "deletions": 0
+    "additions": 37,
+    "deletions": 4
    }
   ]
  },

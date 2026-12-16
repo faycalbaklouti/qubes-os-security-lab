@@ -11,6 +11,8 @@ The final body (PR-148/body.md) is cut-body-r2-input.md of this round, with the 
 - Cut 7: changed "The `qvm-wireguard` network hook" back to "The network hook that `qvm-wireguard` runs", as in round 1. The cut wording reads as if `qvm-wireguard` owned a hook of its own; the hook is `network-hooks.d/50-sys-wireguard`, which `qvm-wireguard` runs.
 - Cut 9: restored "The `bitcoin-clinet` typo fix is dropped because it isn't part of #147." The cut text "Dropped the unrelated `bitcoin-clinet` typo fix from #147's scope" says the fix was in #147's scope, which is wrong; the reason the fix left the PR is that #147 doesn't cover it.
 
+- Pre-judge hold of 16 Dec (automatic round 2), orchestrator decision 11:58Z: restored the required by-hand part of the closing disclosure sentence, which the required form asks for. It now reads "Written with AI assistance: AI models found these bugs, wrote the patch and this text, reviewed both and ran the tests on bare-metal Qubes OS 4.3.2, with nothing checked by hand, and the proof page lists the model for each step." It is true for this PR: no step was done or checked by a person. No other word of the body changed, and no new round was run, as the decision says.
+
 All other cuts were taken as they are.
 
 ## Reader points

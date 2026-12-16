@@ -125,8 +125,11 @@ def main():
         state = json.loads(subprocess.run(SSH + ['aws', 'python3 - ' + "'" + json.dumps(sorted(item_lanes)) + "' '" + json.dumps(cfg['kinds']) + "'"],
                                           input=QUEUE_STATE, capture_output=True, text=True, timeout=300).stdout)
         by_target = {}
-        # The newest item per target counts, except that a closing item replaces any text edit of what it closes.
-        for it in sorted(state['items'], key=lambda x: (x['kind'] in CLOSING, x['mtime'])):
+        # Per target, a closing item replaces any text edit of what it closes; then a delivered item counts over one in
+        # flight, and one in flight over a held one (a revision held as superseded by a body-only edit); then the newest.
+        def rank(x):
+            return (x['kind'] in CLOSING, 2 if x['done'] else 0 if x['held'] is not None else 1, x['mtime'])
+        for it in sorted(state['items'], key=rank):
             for repo, n in REF.findall(str(it['target'])) if it['kind'] in CLOSING else [(None, None)]:
                 by_target[f'{repo}#{n}' if repo else it['target']] = it
         exceptions = json.load(open(EXCEPTIONS)) if os.path.exists(EXCEPTIONS) else {}

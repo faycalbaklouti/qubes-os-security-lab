@@ -92,6 +92,15 @@ for p in sorted(glob.glob(f'{Q}/verdicts/*.json')):
     if os.path.isdir(claim) and not os.listdir(claim):
         os.rmdir(claim)
     print(i)
+# A claim whose judge never wrote a verdict (a launcher killed between the claim and the lane start, a lane that died)
+# would wait forever; judges finish within an hour, so a claim older than three hours is released.
+for d in sorted(glob.glob(f'{Q}/prejudge/*')):
+    i = os.path.basename(d)
+    if os.path.exists(f'{Q}/verdicts/{i}.json') or not os.path.isdir(d) or os.listdir(d):
+        continue
+    if time.time() - os.path.getmtime(d) > 3 * 3600:
+        os.rmdir(d)
+        print('STALE:' + i)
 '''
 
 
@@ -101,7 +110,10 @@ def ssh(host, cmd, inp=None):
 
 def requeue_after_hold():
     for i in ssh('aws', 'python3 -', REQUEUE_AFTER_HOLD).stdout.split():
-        print(f'PREJUDGE-REQUEUE {i}: its lane updated the item after the hold', flush=True)
+        if i.startswith('STALE:'):
+            print(f'PREJUDGE-REQUEUE {i[6:]}: its judge claim had no verdict for 3 h; released for a new judge', flush=True)
+        else:
+            print(f'PREJUDGE-REQUEUE {i}: its lane updated the item after the hold', flush=True)
 
 
 def writer_lanes(lanes):

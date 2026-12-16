@@ -112,3 +112,8 @@ Duplication counts (C3.7), round 2 input / this tree: mem_set() calls in do_bala
 C3.8 triage of r2-patch round 2: both blocking points (a) fixed in the owner, each with a test that fails without it; shortstat c53cff10 +295 -21 -> 8bfe8b2b +368 -25 (4 non-test lines changed, the rest the two tests round 2 asked for).
 r2-patch round 3 blocked on a new case (reproduced, PR-1006/r2c/repro-round3.txt); per the 10:43Z decision: no revision, withdraw queued.
 style-check: commit-msg 0/0 on both commits; shape 0 failures (WARN size 140, WARN old-tests; nothing ships); withdraw comment --kind comment 0/0; public README --kind issue 0/0.
+
+
+## #1006 withdraw comment, hold fix (16 Dec, 11:48-11:53Z)
+
+Model: Claude Opus 5.5 (this lane). The pre-judge held the withdraw comment because "I split the commits as you asked but haven't pushed the rework." was false. The split (6873d571 tests, 8b194aea change) is on the PR and was announced to ben-grande on 10 Dec 18:52:40Z, as the GitHub snapshot of 11:37:48Z shows. FACTS-comment.md is corrected (old copy FACTS-comment.r1-held.md). prose_writer.py --kind reply rewrote the comment (model=claude-opus-5-5), and council reply round 2 (GPT 6.3 Astra, cut and reader) is clean with all 7 cuts taken; RESPONSES.md is in COUNCIL/RESUBMIT-V3-core-admin-3-PR-1006-withdraw/round-2. style-check --kind comment: 0 failures, 0 warnings. The item RESUBMIT-V3-core-admin-3-PR-1006-withdraw was updated in place; the live re-read of #1006 is still for the judge. No plan round: the orchestrator's 11:38Z decision asked only for the rewrite from a corrected fact sheet and round 2 of the reply round, and the plan (option A) is unchanged.
