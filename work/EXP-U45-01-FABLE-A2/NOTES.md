@@ -39,3 +39,4 @@ Model: anthropic/claude-opus-5-5 (writer gate: Fable 5.2 unavailable at start, s
 - skills loaded: qubes-code-quality (full), qubes-description-quality, clear-human-communication 2026-12-16T20:15:25Z
 - guide read: qubes-ansible (references/repos/qubes-ansible.md) 2026-12-16T20:15:25Z
 - WORKING: EXP-U45-01-FABLE-A2 - rewrite of fix and tests in a fresh worktree from 81a852b5 (2026-12-16T20:15:25Z)
+- Done 2026-12-16T20:26:58Z: code written again (825bc805, 23a74686; trees 4fe7da51, 556e3130), per-commit checks pass, shape round EXP-U45-01-FABLE-A2-CODE 1 clean (ship), body reverted to round-3 text plus one security-grounds clause, proof folder and item updated; see DECISION.md.

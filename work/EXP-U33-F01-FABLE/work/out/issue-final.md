@@ -47,7 +47,7 @@ xenvbd [re-reads the sector size](https://xenbits.xen.org/gitweb/?p=pvdrivers/wi
 
 Qubes OS builds the shipped driver from xenvbd commit `db1af4dede92`, which `qubes-vmm-xen-windows-pvdrivers` pins. I checked the affected functions at upstream commit `df4cd2c55715` but didn't run that version.
 
-I filed a normal bug at UPSTREAM_ARCHIVE_URL because Xen's `SUPPORT.md` says the Windows frontend trusts its backend. The report describes a three-part fix. A test build showed no leak in the same test. Its first part is a weaker version that reads the sector size again each time the disk connects.
+I filed a normal bug at https://lists.xenproject.org/archives/html/win-pv-devel/2026-12/msg00083.html because Xen's `SUPPORT.md` says the Windows frontend trusts its backend. The report describes a three-part fix. A test build showed no leak in the same test. Its first part is a weaker version that reads the sector size again each time the disk connects.
 
 <details><summary>Shipped driver: run log up to the end of the write phase</summary>
 

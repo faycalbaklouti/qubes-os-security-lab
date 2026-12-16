@@ -1,0 +1,77 @@
+From b4d737bd2038ffe06bfa5f933e6af23d76a8f310 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 20:32:56 +0000
+Subject: [PATCH 1/2] qui-devices: escape device descriptions in notifications
+
+The notification daemon in dom0 interprets tags in a device
+description as markup, and the qube that provides the device controls
+that text. So tags in a description show as formatting and disappear
+from the notification. Escape the message once where emit_notification
+builds the notification. Every caller passes plain text.
+
+QubesOS/qubes-issues#11384
+---
+ qui/devices/device_widget.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/qui/devices/device_widget.py b/qui/devices/device_widget.py
+index 9e00bbf..f4a1f64 100644
+--- a/qui/devices/device_widget.py
++++ b/qui/devices/device_widget.py
+@@ -861,7 +861,7 @@ class DevicesTray(Gtk.Application):
+         self, title, message, priority, error=False, notification_id=None
+     ):
+         notification = Gio.Notification.new(title)
+-        notification.set_body(message)
++        notification.set_body(GLib.markup_escape_text(message))
+         notification.set_priority(priority)
+         if error:
+             notification.set_icon(Gio.ThemedIcon.new("dialog-error"))
+-- 
+2.43.0
+
+
+From 7a4ef8757560f9ec760178b709a447f890c8d638 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 20:33:12 +0000
+Subject: [PATCH 2/2] qui-devices: test notification bodies with markup
+ characters
+
+Check that the widget escapes tags and ampersands in the notification
+body.
+---
+ qui/tests/test_device_widget.py | 17 ++++++++++++++++-
+ 1 file changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/qui/tests/test_device_widget.py b/qui/tests/test_device_widget.py
+index a98bc00..1defc00 100644
+--- a/qui/tests/test_device_widget.py
++++ b/qui/tests/test_device_widget.py
+@@ -1,4 +1,4 @@
+-"""Devices widget tests for the "microphone not attached" notification."""
++"""Devices widget tests for its notifications."""
+ 
+ # pylint: disable=redefined-outer-name
+ 
+@@ -111,3 +111,18 @@ def test_attach_mic_no_mic(tray):
+     tray.qapp.domains = mock.MagicMock()
+     DevicesTray.do_attach_mic(tray, None, GLib.Variant.new_string("work"))
+     tray.qapp.domains.__getitem__.assert_not_called()
++
++
++def test_emit_notification_escapes_body(tray):
++    """The widget escapes tags and ampersands in the notification body."""
++    with mock.patch.object(Gio.Notification, "set_body") as set_body:
++        DevicesTray.emit_notification(
++            tray,
++            "Device available",
++            "Device <b>x</b> & y is available.",
++            Gio.NotificationPriority.NORMAL,
++        )
++    set_body.assert_called_once_with(
++        "Device &lt;b&gt;x&lt;/b&gt; &amp; y is available."
++    )
++    tray.send_notification.assert_called_once()
+-- 
+2.43.0
+

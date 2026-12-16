@@ -1,6 +1,6 @@
 The proxy strategy accepts any existing qube named `disp-mgmt-<target>` as the target's management disposable. When dom0 runs the play, that qube gets qrexec rules to run commands as root in the target and receives the play with the target's variables.
 
-Security grounds: whoever prepares an untrusted backup controls the names and private volumes of its qubes, and `qvm-backup-restore` keeps the names even with `--paranoid-mode`. So a restored `disp-mgmt-<target>` gets root in `<target>`, an existing qube outside the backup, when dom0 next runs a play for that target. This needs the optional qubes-ansible package in dom0. Plays from a management qube aren't affected: the policy helper grants rules only to disposables it created. On Qubes OS 4.3.2 with qubes-ansible 1.4.3, the restored qube's own service ran a command as root in the target and read its inventory variable.
+Security grounds: whoever prepares an untrusted backup controls the names and private volumes of its qubes, and `qvm-backup-restore` keeps the names even with `--paranoid-mode`. So a restored `disp-mgmt-<target>` gets root in `<target>`, an existing qube outside the backup, when dom0 next runs a play for that target. This needs the optional qubes-ansible package in dom0. Plays from a management qube aren't affected: the policy helper grants rules only to disposables it created. On Qubes OS 4.3.2 with qubes-ansible 1.4.3, the restored qube's own service ran a command as root in the target and read its inventory variable, as shown in the folds below.
 
 The proxy now creates a new disposable on every run, named `disp-mgmt-` plus up to 12 characters of the target name, a hyphen and 8 random hex digits. The random part keeps a leftover disposable from blocking later runs. If the name is already in use, qubesd refuses creation and the play fails for that host. A qrexec policy or script that names `disp-mgmt-<target>` will no longer match.
 
@@ -29,7 +29,7 @@ The two new tests fail on 1.4.3 and both runs of main. All 18 tests in `tests/qu
 
 Not tested: qubesd 4.3.55 (source only: QubesOS/qubes-core-admin@3b2dcc1b) and the other modules of `tests/qubes/`.
 
-Logs, scripts and package hashes: PROOF_URL
+Logs, scripts and package hashes: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/dc9003adb124740daad096f854732d44214b28e7/proofs/QubesOS__qubes-ansible__unique-mgmt-dispvm/README.md
 
 </details>
 
@@ -242,11 +242,11 @@ $ python3 -m pytest -v -p no:cacheprovider tests/qubes/test_proxy.py
 $ black -l80 -v --diff --color --check --extend-exclude artifacts/ .
 BLACK_RC=0
 26 files would be left unchanged.
-=== fix-commit 8d17fe85ce7b
+=== fix-commit 825bc805d06d
 $ black -l80 -v --diff --color --check --extend-exclude artifacts/ .
 BLACK_RC=0
 26 files would be left unchanged.
-=== tests-commit f3a16209284f
+=== tests-commit 23a74686d868
 $ black -l80 -v --diff --color --check --extend-exclude artifacts/ .
 BLACK_RC=0
 26 files would be left unchanged.
