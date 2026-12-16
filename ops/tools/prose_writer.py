@@ -4,7 +4,9 @@ fact sheet, the final diff or commit message and example texts from the target r
 import argparse
 import json
 import os
+import select
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -26,6 +28,52 @@ def writer_model():
     except (OSError, ValueError):
         pass
     return 'anthropic/claude-opus-5-5'
+
+
+def run_writer(route, thinking, prompt_path, work, env):
+    """(text, models that wrote, last provider error) of one clean-context run. `omo -p` can stay alive after its last turn while a
+    kernel the writer started runs (qi-5, 16 Dec: five 1800 s timeouts), so the run ends at the agent's idle event and its whole
+    process group is stopped."""
+    proc = subprocess.Popen([OMO, '--mode', 'json', '-p', '--model', route, '--thinking', thinking, f'Read {prompt_path} and follow it.'],
+                            cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            text=True, start_new_session=True)
+    text, models, error = '', [], ''
+    deadline = time.time() + 1800
+    try:
+        while time.time() < deadline:
+            if not select.select([proc.stdout], [], [], max(0.0, deadline - time.time()))[0]:
+                break
+            line = proc.stdout.readline()
+            if not line:
+                break
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if ev.get('type') == 'agent_idle':
+                break
+            msg = ev.get('message') or {}
+            if ev.get('type') != 'message_end' or msg.get('role') != 'assistant':
+                continue
+            if msg.get('stopReason') == 'error':
+                error = msg.get('errorMessage') or 'provider error'
+                continue
+            if msg.get('model') and msg['model'] not in models:
+                models.append(msg['model'])
+            parts = [c.get('text', '') for c in msg.get('content') or [] if isinstance(c, dict) and c.get('type') == 'text']
+            if any(p.strip() for p in parts):
+                text = '\n'.join(parts).strip()
+    finally:
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(proc.pid, sig)
+                proc.wait(timeout=20)
+                break
+            except ProcessLookupError:
+                break
+            except subprocess.TimeoutExpired:
+                continue
+    return text, models, error
 
 
 def main():
@@ -55,25 +103,17 @@ def main():
     open(prompt_path, 'w').write('\n'.join(prompt) + '\n')
     model = writer_model()
     env = {**os.environ, 'OMO_CODING_AGENT_DIR': AGENT_DIR, 'REFUSAL_FALLBACK_CHAIN': CHAIN, 'TMPDIR': os.path.join(work, 'tmp')}
-    proc = subprocess.run([OMO, '--mode', 'json', '-p', '--model', model, '--thinking', args.thinking,
-                           f'Read {prompt_path} and follow it.'], cwd=work, env=env, stdin=subprocess.DEVNULL,
-                          capture_output=True, text=True, timeout=1800)
-    text, models = '', []
-    for line in proc.stdout.splitlines():
-        try:
-            ev = json.loads(line)
-        except ValueError:
-            continue
-        msg = ev.get('message') or {}
-        if ev.get('type') == 'message_end' and msg.get('role') == 'assistant' and msg.get('stopReason') != 'error':
-            if msg.get('model') and msg['model'] not in models:
-                models.append(msg['model'])
-            parts = [c.get('text', '') for c in msg.get('content') or [] if isinstance(c, dict) and c.get('type') == 'text']
-            if any(p.strip() for p in parts):
-                text = '\n'.join(parts).strip()
+    # A one-shot run ends at its first provider error. The gateway sometimes routes Claude to a cloud project without the model
+    # ("404 Publisher model ... not found", 16 Dec: issues 11325 and 11351 failed 19 times each), so retry on the other route.
+    for attempt, route in enumerate([model, 'ai-gateway-anthropic/claude-opus-5-5', model, 'ai-gateway-anthropic/claude-opus-5-5']):
+        text, models, error = run_writer(route, args.thinking, prompt_path, work, env)
+        if text or 'Cyber safeguards' in error:
+            break
+        print(f'WRITER-RETRY {args.item}: attempt {attempt + 1} on {route} gave no text ({error[:120] or "no error"})', flush=True)
     if not text or any('claude' not in m for m in models):
-        print(f'WRITER-FAILED {args.item}: no text, or a model outside Claude wrote ({", ".join(models) or "none"})', flush=True)
-        sys.exit(3)
+        reason = 'refused by the model\'s cyber safeguards' if 'Cyber safeguards' in error else f'no text ({error[:160] or "no error"})'
+        print(f'WRITER-FAILED {args.item}: {reason}; models {", ".join(models) or "none"}', flush=True)
+        sys.exit(4 if 'Cyber safeguards' in error else 3)
     open(args.out, 'w').write(text + '\n')
     open(os.path.join(work, 'MODEL.txt'), 'w').write(', '.join(models) + '\n')
     print(f'WRITER-OUT {args.out} model={", ".join(models)}', flush=True)

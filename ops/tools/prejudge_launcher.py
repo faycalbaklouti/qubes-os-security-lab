@@ -53,8 +53,39 @@ print(json.dumps(out))
 '''
 
 
+REQUEUE_AFTER_HOLD = r'''
+import json, os, glob, sys, time
+Q = sys.argv[1] if len(sys.argv) > 1 else '/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE'
+RUNS = os.path.dirname(Q)
+stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
+for p in sorted(glob.glob(f'{Q}/verdicts/*.json')):
+    i = os.path.basename(p)[:-5]
+    item = f'{Q}/items/{i}.json'
+    if not os.path.exists(item) or os.path.exists(f'{Q}/claimed/{i}') or any(os.path.exists(f'{Q}/{d}/{i}.md') for d in ('held', 'done')):
+        continue
+    try:
+        decision = json.load(open(p)).get('decision')
+        lane = json.load(open(item)).get('lane') or ''
+        status = open(f'{RUNS}/{lane}/STATUS').readline().strip().lower() if lane else ''
+    except (ValueError, OSError):
+        continue
+    if decision != 'hold' or os.path.getmtime(item) <= os.path.getmtime(p) or not status.startswith(('done', 'blocked')):
+        continue
+    os.rename(p, f'{p}.prev-{stamp}')
+    claim = f'{Q}/prejudge/{i}'
+    if os.path.isdir(claim) and not os.listdir(claim):
+        os.rmdir(claim)
+    print(i)
+'''
+
+
 def ssh(host, cmd, inp=None):
     return subprocess.run(SSH + [host, cmd], input=inp, capture_output=True, text=True, timeout=180)
+
+
+def requeue_after_hold():
+    for i in ssh('aws', 'python3 -', REQUEUE_AFTER_HOLD).stdout.split():
+        print(f'PREJUDGE-REQUEUE {i}: its lane updated the item after the hold', flush=True)
 
 
 def writer_lanes(lanes):
@@ -113,7 +144,7 @@ def main():
 
 if __name__ == '__main__':
     try:
-        main()
+        requeue_after_hold() if sys.argv[1:] == ['--requeue'] else main()
     except Exception as err:
         print(f'PREJUDGE-FAIL {type(err).__name__}: {err}', flush=True)
         sys.exit(0)

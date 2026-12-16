@@ -1,67 +1,60 @@
 import json
+import os
 import subprocess
+import sys
 
 import pytest
 
 import prejudge_launcher as pl
 
-OPEN_BUG = {"state": "open", "title": "Fix a thing [bug:low]"}
-OPEN_SEC = {"state": "open", "title": "Fix a leak [sec:mid]"}
-
 
 @pytest.fixture
-def lab(monkeypatch, tmp_path):
-    """pace() against a fake queue host and a fake GitHub; `answers` maps a PR to its comments after our push."""
-    world = {"inflight": [], "titles": {}, "answers": {}, "actions": ""}
+def queue(tmp_path):
+    q = tmp_path / 'JUDGE-QUEUE'
+    for d in ('items', 'verdicts', 'prejudge', 'held', 'done', 'claimed'):
+        (q / d).mkdir(parents=True)
 
-    def fake_ssh(_host, cmd, inp=None):
-        return subprocess.CompletedProcess(cmd, 0, json.dumps(world["inflight"]), "")
+    def add(i, decision='hold', lane_status='done', item_after_verdict=True, lane='L1'):
+        (tmp_path / lane).mkdir(exist_ok=True)
+        (tmp_path / lane / 'STATUS').write_text(lane_status + '\n')
+        verdict, item = q / 'verdicts' / f'{i}.json', q / 'items' / f'{i}.json'
+        verdict.write_text(json.dumps({'decision': decision}))
+        item.write_text(json.dumps({'id': i, 'lane': lane}))
+        (q / 'prejudge' / i).mkdir()
+        older, newer = (verdict, item) if item_after_verdict else (item, verdict)
+        os.utime(older, (1000, 1000))
+        os.utime(newer, (2000, 2000))
 
-    def fake_gh(path):
-        repo_num = path.split("/repos/")[1]
-        repo = "/".join(repo_num.split("/")[:2])
-        num = int(repo_num.split("/")[3].split("?")[0])
-        if "/comments" in path:
-            return world["answers"].get((repo, num), []) if "/issues/" in path else []
-        if "/reviews" in path:
-            return []
-        return world["titles"].get((repo, num), OPEN_BUG)
-
-    actions = tmp_path / "ACTIONS.md"
-    monkeypatch.setattr(pl, "ssh", fake_ssh)
-    monkeypatch.setattr(pl, "gh", fake_gh)
-    monkeypatch.setattr(pl, "ACTIONS", str(actions))
-    monkeypatch.setattr(pl, "PACING_STATE", str(tmp_path / "pacing.json"))
-
-    def run(ready):
-        actions.write_text(world["actions"])
-        return [i for i, _lane in pl.pace([[i, ""] for i, _t in ready], dict(ready))]
-    world["run"] = run
-    return world
+    def run():
+        out = subprocess.run([sys.executable, '-', str(q)], input=pl.REQUEUE_AFTER_HOLD, capture_output=True, text=True, check=True)
+        return out.stdout.split()
+    return q, add, run
 
 
-def test_security_items_are_not_paced_and_one_other_item_per_repository_goes(lab):
-    lab["titles"][("O/r", 3)] = OPEN_SEC
-    ready = [("A", "O/r#1"), ("B", "O/r#2"), ("C", "O/r#3"), ("D", "O/other#9")]
-    assert lab["run"](ready) == ["A", "C", "D"]
+def test_a_hold_is_judged_again_after_its_lane_updated_the_item(queue):
+    q, add, run = queue
+    add('A')
+    assert run() == ['A']
+    assert not (q / 'verdicts' / 'A.json').exists() and not (q / 'prejudge' / 'A').exists()
+    assert [p.name.split('.prev-')[0] for p in (q / 'verdicts').iterdir()] == ['A.json']
 
 
-def test_an_unanswered_rework_push_holds_the_next_rework_in_that_repository(lab):
-    lab["actions"] = "- 2026-12-15 12:13 UTC https://github.com/O/r/pull/5: pushed signed abc (tree def) and set the body\n"
-    assert lab["run"]([("A", "O/r#1")]) == []
-    assert "waiting for a maintainer to answer our rework of #5" in open(pl.PACING_STATE).read()
+@pytest.mark.parametrize('kwargs', [
+    {'item_after_verdict': False},
+    {'lane_status': 'working'},
+    {'decision': 'post'},
+])
+def test_holds_stay_until_the_lane_has_finished_a_newer_item(queue, kwargs):
+    q, add, run = queue
+    add('B', **kwargs)
+    assert run() == []
+    assert (q / 'verdicts' / 'B.json').exists()
 
 
-def test_a_maintainer_answer_frees_the_repository_but_a_bystander_does_not(lab):
-    lab["actions"] = "- 2026-12-15 12:13 UTC https://github.com/O/r/pull/5: pushed signed abc (tree def) and set the body\n"
-    lab["answers"][("O/r", 5)] = [{"user": {"login": "someone"}, "author_association": "NONE"}]
-    assert lab["run"]([("A", "O/r#1")]) == []
-    lab["answers"][("O/r", 5)].append({"user": {"login": "marmarek"}, "author_association": "MEMBER"})
-    assert lab["run"]([("A", "O/r#1")]) == ["A"]
-
-
-def test_the_same_pr_may_follow_its_own_push_and_in_flight_work_holds_the_repository(lab):
-    lab["actions"] = "- 2026-12-15 12:13 UTC https://github.com/O/r/pull/5: pushed signed abc (tree def) and set the body\n"
-    assert lab["run"]([("A", "O/r#5")]) == ["A"]
-    lab["inflight"] = ["O/other#2"]
-    assert lab["run"]([("B", "O/other#1")]) == []
+def test_an_orchestrator_hold_or_done_item_is_never_requeued(queue):
+    q, add, run = queue
+    add('C')
+    (q / 'held' / 'C.md').write_text('# held\n')
+    add('D')
+    (q / 'done' / 'D.md').write_text('# done\n')
+    assert run() == []

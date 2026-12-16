@@ -5,6 +5,8 @@ WHERE (lab host `ssh aws`, R = /srv/qubes-lab/runs/completion-20261212)
 - The live PR: R/GITHUB-SNAPSHOT/ (INDEX.json `taken_at` says how old it is), then a final anonymous API read of the PR, its comments and reviews just before you write the verdict.
 - Transcripts on both runner hosts (`aws2` and `lanes4`): check local `/srv/lanes/<lane>/out.jsonl` (and `attempt-*/out.jsonl`) AND `ssh aws2` / `ssh lanes4` `/srv/lanes/<lane>/out.jsonl` (plus `body_lane` and `proof_author_lane` when set), the model of every assistant message. Never hold an item for a missing transcript without checking both `aws2` and `lanes4`.
 - Rules: the JUDGE-QUEUE README step 3 checks, the AGENTS.md files in your context, the skills qubes-code-quality (C8 and the repository guide), qubes-description-quality (D0, D2, D4, D6) and qubes-submission-council.
+- Lanes that ran on lanes4 (unreachable since 15 Dec ~19:59Z) left no transcript you can read, and no backup holds them (the 15 Dec 17:30Z archive is cut off before its lanes4 part). Code or text that only such a lane wrote is unverified: hold the item with that reason, and the code lane writes it again in its own session.
+- The proof page's 'Models used for each step of <target>' section is written by the pipeline (models_step.py) from the item's `models` record, which the Claude writer lane filled in; it is the per-step model list the 15 Dec rule asks for. Check its content against the transcripts and RESUBMIT-ATTRIB/attribution.json, not who typed the table.
 
 CHECKS PER ITEM (record each as pass or fail with a one-line note)
 1. The maintainers' latest word wins: read every comment and review; if anyone asked for something the change doesn't do, or the PR moved on, hold.

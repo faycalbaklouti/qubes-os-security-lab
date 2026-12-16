@@ -11,6 +11,9 @@ R = '/srv/qubes-lab/runs/completion-20261212'
 SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
 LOCK = '/tmp/opencode/completion-20261212/.tracker.lock'
 GATE = '/tmp/opencode/completion-20261212/gate_push.py'
+PUBLISH = '/tmp/opencode/completion-20261212/publish_and_push.py'
+PROOF_LINK = re.compile(r'\.\./proofs/([\w.-]+)/')
+SIBLING_LINK = re.compile(r'\.\./([\w.-]+__[\w.-]+)/')
 TRACKER = '/srv/qubes-lab/tracker'
 # The gate stages with `git add -A`, so whatever a failed run leaves behind (tracked or new untracked files)
 # would go out with the next push or poison the checkout for every other publisher.
@@ -97,6 +100,42 @@ def ssh(host, cmd, inp=None, timeout=300):
     return subprocess.run(SSH + [host, cmd], input=inp, capture_output=True, text=True, timeout=timeout)
 
 
+def publish_linked_proofs(lane, rhost):
+    """Publish the lane's own proof folders that docs.patch links to, and the sibling folders they link (they may link each
+    other, so they go out in one push), before the patch: the tracker's index check refuses links to missing folders
+    (DOCS-WORKAROUNDS and FINDINGS-EXP-U32, 16 Dec). Returns an error, or None."""
+    d = f'{R}/{lane}'
+    local = set(ssh('aws', f'cd {d}/proof-for-publish 2>/dev/null && ls -d */README.md 2>/dev/null | cut -d/ -f1').stdout.split())
+    todo = [n for n in sorted(set(PROOF_LINK.findall(ssh('aws', f'cat {d}/docs.patch').stdout))) if n in local]
+    names = []
+    while todo:
+        name = todo.pop()
+        if name not in names:
+            names.append(name)
+            text = ssh('aws', f'cat {d}/proof-for-publish/{name}/*.md 2>/dev/null').stdout
+            todo += [n for n in SIBLING_LINK.findall(text) if n in local and n not in names]
+    if not names:
+        return None
+    published = set(ssh('aws', f'cd {TRACKER}/proofs && for n in {" ".join(names)}; do [ -e $n/README.md ] && echo $n; done').stdout.split())
+    args = []
+    for name in [n for n in sorted(names) if n not in published]:
+        folder = f'{d}/proof-for-publish/{name}'
+        gchk = ssh(rhost, f'python3 - {lane} {folder}/README.md', GEMINI_TEXT_CHECK).stdout.strip()
+        if gchk != 'OK':
+            return f'proof {name} on {rhost}: {gchk or "authorship check failed"}'
+        title = next((ln.lstrip('# ').strip() for ln in ssh('aws', f'head -n 5 {folder}/README.md').stdout.splitlines()
+                      if ln.startswith('#')), name)
+        args += ['--src', folder, '--name', name, '--row', f'| {lane} | {title.replace("|", "/")} | see README | [README.md]({name}/README.md) |']
+    if not args:
+        return None
+    p = subprocess.run(['python3', PUBLISH, *args, '--msg', f'proofs: add the proofs linked from {lane.lower()}'],
+                       capture_output=True, text=True, timeout=1800)
+    if p.returncode != 0:
+        return 'linked proofs: publish_and_push.py failed: ' + (p.stdout + p.stderr).strip()[-300:].replace('\n', ' | ')
+    print(f'DOCS-PROOF-PUBLISHED {lane} {" ".join(args[3::6])}', flush=True)
+    return None
+
+
 def fail(lane, why):
     print(f'DOCS-PUBLISH-FAIL {lane}: {why}', flush=True)
     return 1
@@ -133,6 +172,9 @@ def main(lane):
                            input=msg, capture_output=True, text=True)
     if check.returncode:
         return fail(lane, 'commit message: ' + (check.stdout or check.stderr).strip().replace('\n', ' | '))
+    err = publish_linked_proofs(lane, rhost)
+    if err:
+        return fail(lane, err)
     with open(LOCK, 'w') as lockf:
         fcntl.flock(lockf, fcntl.LOCK_EX)
         dirty = ssh('aws', f'cd {TRACKER} && git status --porcelain')
