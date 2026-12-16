@@ -395,3 +395,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | arkenoi/qubes-win-idd-driver#11 | arkenoi/qubes-win-idd-driver#11: end-to-end test of the 16 Dec rework | see README | [README.md](arkenoi__qubes-win-idd-driver__11-r2/README.md) |
 | QubesOS/qubes-core-admin#1014 | qubes-core-admin#1014: disposables keep the tag of the default GUI or audio qube (live test and per-commit tests) | see README | [README.md](QubesOS__qubes-core-admin__1014-r2/README.md) |
 | QubesOS/qubes-core-admin#1042 | qubes-core-admin#1042: the fix and its tests as two commits, tested one by one | see README | [README.md](QubesOS__qubes-core-admin__1042-commits/README.md) |
+| QubesOS/qubes-core-admin#997 | qubes-core-admin#997: the default deny for qubes.ConnectUDP, checked with the repository's CI commands | see README | [README.md](QubesOS__qubes-core-admin__997-commits/README.md) |
