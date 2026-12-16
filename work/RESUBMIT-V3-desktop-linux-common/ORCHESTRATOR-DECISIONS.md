@@ -1,1 +1,2 @@
 - RESUBMIT-V3-desktop-linux-common-PR-83 (2026-12-16T10:16Z): tag [perf:low] (R/PRIORITY-qubes-desktop-linux-common-83/VERDICT.md): add a title_file whose title ends with [perf:low]; nothing else changes. Requeue.
+- RESUBMIT-V3-desktop-linux-common-PR-83 (2026-12-16T11:02Z): the title is the posted title with only its tag changed to [perf:low]; don't take title round 2's cut ('menu'). Write RESPONSES.md for that round saying the cut isn't taken because only the tag changes, and requeue. No new round.

@@ -68,3 +68,18 @@ Current state per PR:
 - PR-21 and PR-19: their hold answers were written earlier today, and both items have been posted since (done records 07:28Z and 08:17Z). Nothing changed.
 - No VM, lab or build was started in this session.
 - Models in this session: every step by Claude Opus 5.5 (PI_MODEL claude-opus-5-5; prose_writer.py also claude-opus-5-5); critiques, cuts and reader tests by GPT 6.3 Astra.
+
+## Hold fix, 16 Dec 11:0x-11:22 UTC (Claude Opus 5.5)
+
+| PR | keep or rewrite | commits | diff vs `main` | tests | proof | queue item |
+|---|---|---|---|---|---|---|
+| #20 `[sec:mid]` | keep omeg's approved head; body only | unchanged (1, `5c563688`, still the head in the 10:33Z snapshot); nothing pushed | +72 -10 (unchanged) | existing live proof of this head (12 Dec) | tracker permalink `56781a77` (published), linked directly | `RESUBMIT-V3-core-agent-windows-PR-20-body` (pr-body-edit, updated in place 11:22:03Z) |
+| #21 `[sec:mid]` | unchanged | 2, `c37142d9` | +110 -26 | none new | none new | `RESUBMIT-V3-core-agent-windows-PR-21-comment` (done 07:28Z) |
+| #19 `[bug:low]` | rewrite, pushed 08:17Z | 1 (`f4d2d685`, tree `3c528710`) | +134 -27 -> +105 -30 | five live arms | `proof-for-publish/QubesOS__qubes-core-agent-windows__19-rev/` | `RESUBMIT-V3-core-agent-windows-PR-19-revision` (done) |
+
+- PR-20 body hold (pre-judge round 1). Point 1: the body said Calculator and cmd.exe "both ran as Administrator". The before screenshot (checked again in this session) shows only the command prompt, titled `Administrator: C:\Windows\System32\cmd.exe`, and the run logs record no account at all. FACTS.md now says only that the command prompt's title starts with `Administrator:` and nothing about Calculator's account, and the body says the same. Point 2: the testing fold now calls the quoted request and the over-4096-byte request two https requests that were refused. All six refused requests were checked against `pr20-after-pr20-gui/run.log` (exit 87 each).
+- Record: PLAN.md hold-fix section; plan round `COUNCIL/RESUBMIT-V3-core-agent-windows-PR-20-body-r2-plan/round-1` (GPT 6.3 Astra, 5 blocking points: 4 accepted, and 1 accepted in part, since publishing a per-step model list on the proof page stays with the orchestrator); prose_writer.py (claude-opus-5-5, clean context); cut-only prose rounds `COUNCIL/RESUBMIT-V3-core-agent-windows-PR-20-body-r2/round-1` (title and body, clean) and `round-2` (body, clean), with RESPONSES.md in each. Round 2 was needed because round 1 cut the "what was shown" clause of the security grounds, which was restored. body.md is round 2's cut text with that same clause and the word "letter" restored, sha256 `3c8a3afa...`.
+- style-check pr-body: 0 FAIL, 3 WARN. The lead names `qubes.OpenURL`, the permission itself. W11 line 1 names the two requests and the window title that were shown. W11 line 5 is the exact scheme allow-list. The answers are in round-2/RESPONSES.md.
+- The body now links the published proof permalink and screenshots at `56781a77` directly, so `proof_placeholders_replaced` is gone from the item. The earlier PR-20-body prose round 2 reviewed the superseded text and is listed under `council_superseded`.
+- For the orchestrator: the published proof page has "Who did what" but no per-step model table. The item's `models` key has one key per step, updated for this fix.
+- Models in this session: every step by Claude Opus 5.5 (PI_MODEL claude-opus-5-5; prose_writer.py also claude-opus-5-5). The plan critique, cuts and reader tests are by GPT 6.3 Astra. No VM, lab or build was started, and there is nothing to clean up.

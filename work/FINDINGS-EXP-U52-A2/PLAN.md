@@ -10,3 +10,7 @@ Problem: the EXP-U52 audit of five community tools (RF Swift, qubes-terraform-po
 3. Not published: the finder's patches (written by a Gemini model, beyond the bug, unreviewed) and the raw policy matrix JSON (it lists other lanes' qube names on a shared machine; only a derived summary goes in).
 4. Scrubbing: host names to <nested-lab-host> / <bare-metal-host>, work paths to <workdir>, per-run qube names to role names, internal audit IDs to plain words, one NUL byte to a line break; everything else byte for byte. Boot IDs kept, as in proofs/alex-schose__qubes-mcp__audit-runs.
 5. Checks: render_md.py --check, style-check --kind issue on every new page, council prose rounds on docs.patch (author anthropic/claude-opus-5-5: every reply of this session is by Opus 5.5; the three Fable 5.1 attempts returned API errors).
+
+## Decision record (after the prose council)
+
+Options chosen as in the decisions above. Prose council rounds 1 to 3 ran on docs.patch and are all clean; the shipped patch is the round-3 artifact. The moved lane's council critiques were applied as well (round-1 RESPONSES.md).

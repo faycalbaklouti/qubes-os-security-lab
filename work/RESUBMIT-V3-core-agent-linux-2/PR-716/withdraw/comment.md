@@ -8,6 +8,6 @@ LD_PRELOAD=/nonexistent-lib.so: exit 0, captured size: $'ERROR: ld.so: object \'
   4: arithmetic syntax error in expression (error token is ": ld.so: object '/nonexistent-lib.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
 ```
 
-Script and full output: PROOF_URL
+Script and full output: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5e021234ee964f5b47483f99373542c141be0684/proofs/QubesOS__qubes-core-agent-linux__716-withdraw/README.md
 
 Written with AI assistance (the scratch check and this comment by Claude Opus 5.5, nothing checked by hand).

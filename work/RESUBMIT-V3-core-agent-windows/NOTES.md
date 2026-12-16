@@ -72,3 +72,8 @@ guide read: qubes-core-agent-windows 2026-12-16T06:22Z (references/repos/qubes-c
 
 skills loaded: qubes-description-quality qubes-submission-council (read) 2026-12-16T10:03Z
 - Model: claude-opus-5-5. PR-20 switched to a pr-body-edit item (RESUBMIT-V3-core-agent-windows-PR-20-body) on the approved head 5c563688 per ORCHESTRATOR-DECISIONS.md; details in SUMMARY.md. No VM or lab started.
+
+## Hold fix session (16 Dec, from 11:02 UTC)
+
+skills loaded: qubes-submission-council qubes-description-quality 2026-12-16T11:05Z
+- Model: claude-opus-5-5. PR-20 body hold answered (FACTS.md corrected, plan round r2-plan, prose_writer, prose rounds r2 1 and 2, item updated 11:22:03Z). Scratch copies in aws2 /srv/lanes/RESUBMIT-V3-core-agent-windows/r2/. Pre-change copies on aws: PR-20-body/{FACTS,PLAN,body}.pre-r2.md, queue-item.pre-r2.json. No VM or lab started.

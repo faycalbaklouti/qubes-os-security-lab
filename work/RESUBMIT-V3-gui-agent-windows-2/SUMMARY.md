@@ -60,3 +60,11 @@ No duplicate: docs/submissions.md row 87 and the judge queue hold only our 14 De
 - Open point for the orchestrator: the critic blocked the new title, because D2.1 and D6 row 11 want the kept commit's subject (the current title, `vchan-handlers: ignore keycodes outside the keymap tables [bug:low]`). I kept title_file as decided. Removing it from the item keeps the current title, and nothing else changes.
 - style-check pr-body on the final body and title: 0 failures, 0 warnings.
 - Models in this resume: every step by Claude Opus 5.5 (110 of 110 assistant messages claude-opus-5-5, no refusal fallback), with critiques by GPT 6.3 Astra.
+
+## Hold fix, RESUBMIT-V3-gui-agent-windows-2-PR-16-body (16 Dec 11:30Z)
+
+The pre-judge held the body item because the proof page's model table came from the superseded revision item. Following ORCHESTRATOR-DECISIONS.md (11:17Z), the item's `models` field now records only what ships. The commit dc8ae589 is unchanged and keeps its original authorship from attribution.json: Claude Opus 5.5 wrote the first version (Lane S7), the 10 Dec commit was made in a Gemini 4 Carbon session, and the writer of revision dc8ae589 and its message is not recorded. prose_writer wrote the body and title on Claude Opus 5.5, and GPT 6.3 Astra cut them in rounds 1-3 of the -body council item. I dropped the steps that belong only to the revision item. Body, title and proof link are unchanged; the pipeline rewrites the proof page's table from this field.
+
+| Step | Model (this fix) |
+|---|---|
+| models record correction | Claude Opus 5.5 (this lane, transcript out.jsonl on aws2) |

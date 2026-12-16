@@ -1,0 +1,5 @@
+REPLACE "Only the names of the persistent qube and of the disposables are covered, in the window title bars and in the Source field of the copy prompt." WITH "Only the persistent qube and disposable names are covered in window title bars and the copy prompt's Source field." because the repeated prepositions add no detail.
+REPLACE "In ASCII mode, the 0.17.5 chooser lists" WITH "The 0.17.5 ASCII chooser lists" because the shorter wording matches the UTF-8 caption.
+REPLACE "The 0.17.5 UTF-8 chooser shows three spoofed entries and one normal entry." WITH "The 0.17.5 UTF-8 chooser shows three spoofed entries and one normal one." because the second noun repeats the first.
+REPLACE "Picking the carriage-return entry reveals the hidden address in the address bar." WITH "Picking the carriage-return entry reveals the hidden URL in the address bar." because this avoids repeating "address".
+REPLACE "The chooser in front is filtered for the override entry." WITH "The foreground chooser is filtered for the override entry." because one word identifies the window.

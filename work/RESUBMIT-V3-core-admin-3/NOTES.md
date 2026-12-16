@@ -100,3 +100,15 @@ Duplication counts (C3.7), main / head: loops over dom_dict before the donor wai
 C3.8 triage of round 1: both blocking points (b), reproduced by the critic, each with a test that fails without the fix; shortstat cc4fcced +285 -21 -> c53cff10 +295 -21.
 style-check: commit-msg 0/0 on both commits; shape 0 failures, WARN size (131 non-test lines, the reasons of the earlier passes plus the mem_max copy), WARN old-tests (test_250's call follows balance()'s signature).
 Held: patch round 2 blocks on two new points; record PR-1006/r2b/HELD-r2b.md, answers in the round's RESPONSES.md.
+
+
+## #1006 last try (16 Dec, 10:45-11:25Z): withdrawn
+
+skills loaded: qubes-code-quality, qubes-submission-council, qubes-description-quality (style-check) 2026-12-16T10:46:33Z (resume; no compaction before the last edit)
+guide read: qubes-core-admin (references/repos/qubes-core-admin.md) 2026-12-16T10:46:33Z
+Model: Claude Opus 5.5 for every step; critic GPT 6.3 Astra.
+Owner note (C1.2): unchanged; the timeout target now goes through do_balance()'s existing mem_set() and recording lines instead of a second mem_set() call.
+Duplication counts (C3.7), round 2 input / this tree: mem_set() calls in do_balance() 2 / 1; places that record balanced_used/balanced_max 1 / 1.
+C3.8 triage of r2-patch round 2: both blocking points (a) fixed in the owner, each with a test that fails without it; shortstat c53cff10 +295 -21 -> 8bfe8b2b +368 -25 (4 non-test lines changed, the rest the two tests round 2 asked for).
+r2-patch round 3 blocked on a new case (reproduced, PR-1006/r2c/repro-round3.txt); per the 10:43Z decision: no revision, withdraw queued.
+style-check: commit-msg 0/0 on both commits; shape 0 failures (WARN size 140, WARN old-tests; nothing ships); withdraw comment --kind comment 0/0; public README --kind issue 0/0.

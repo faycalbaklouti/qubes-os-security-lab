@@ -3,7 +3,7 @@
 Problem. Audit U53 checked an earlier code-review claim that bookmarks planted by a compromised disposable are a medium security issue in Split Browser 0.17.5. Two live runs and a script test confirmed the behaviour but showed no security impact. The writer lane that drafted the tracker pages stopped on an unreachable host after two council rounds, with six blocking points of the round-2 critic still open. This lane takes over its drafts, recovered byte for byte from that council's inputs, and finishes them.
 
 Facts that bind the plan (checked on 16 Dec, not assumed):
-- Neither finding meets the claim bar for a security issue: no code ran, nothing left the disposable, the package is opt-in and the user has to pick the entry. So no advisory page.
+- Neither finding meets the claim bar for a security issue. The persistent qube saved the planted bookmarks, but the tests showed no script result, and what opened were settings pages and the fresh disposable's own files; the user also has to pick the entry. So no advisory page.
 - No tracker proof folder, `docs/submissions.md` row, GitHub snapshot item or judge-queue item covers split-browser.
 - Two files of the drafts existed only on the lost host: `source-checks.log` and `harness/marionette-snippets.js`.
 - The publisher applies docs.patch with `git apply --3way`, which can store a PNG past the LFS filter (seen by the U34 lane), so images stay in a separate media step.
@@ -31,6 +31,8 @@ Decision 5: corrections. Apply the six blocking points of the round-2 critique, 
 
 Decision 6: the model line keeps the tracker's current form ("Models used: ...", then "Written with AI assistance."), filled from the transcripts and council records, with timed-out critics left out.
 
-Reading order stays: README result first, limits, the UTF-8 part, folded excerpts, what ran where, reproduction, self-check, regression, the prototype patch, not tested, files. Audit page: result, what was audited, how, findings, earlier claims, one section per finding, what the independent check changed, clean list, not assessed.
+Choice after round 1 (GPT 6.3 Astra, 4 blocking points, answered in round-1/RESPONSES.md): 1A, 2B, 3C with the role key in the README, 4A (the four snippets extracted unchanged into `harness/marionette-snippets.md`), 5 with each correction checked against its own source (logs, code or tracker pages), and a final check of the assembled pages on a clean clone, the media step included.
+
+Reading order stays: README result first, limits, the UTF-8 part, folded excerpts, what ran where, reproduction, self-check, regression, the prototype patch, not tested, files. Audit page: result, findings and earlier claims, what was audited, how, one section per finding, what the independent check changed, clean list, not assessed.
 
 What the readers of this tracker prefer: plain English with the outcome first, raw traces one click away, honest scope (tracker AGENTS.md section 4), and no sentence that reads as a security claim without evidence for one. Recent pages written the same way: `docs/audits/exp-u58-2026-12-15.md`.

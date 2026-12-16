@@ -1,12 +1,12 @@
 diff --git a/advisories/04-community-projects/06-MEDIUM-qubes-salt-config-grpc-direct-calls.md b/advisories/04-community-projects/06-MEDIUM-qubes-salt-config-grpc-direct-calls.md
 new file mode 100644
-index 000000000..20c1d3d63
+index 000000000..726ac2990
 --- /dev/null
 +++ b/advisories/04-community-projects/06-MEDIUM-qubes-salt-config-grpc-direct-calls.md
 @@ -0,0 +1,109 @@
 +# qubes-salt-config: an allowed caller can skip the RemoteVM prompts by calling the relay directly
 +
-+A compromised qube that slchris/qubes-salt-config lists as a caller of RemoteVMs can run Exec and FileCopy on any RemoteVM without the dom0 prompt. It can also reach the desktop socket of a RemoteVM without a desktop grant. The qube addresses its call to the relay instead of the RemoteVM, and names the RemoteVM and the service in the argument of the call. The dom0 policy that the Salt state writes allows that direct call to the relay's gRPC transport service, so the rules for calls to a RemoteVM never apply. Qubes Air treats this policy as the only check per caller: the policy file of qubes-air [calls local dom0 the only trusted decision point][air-policy-22]. The tests showed the bypass on bare-metal Qubes OS 4.3.2, with the released v0.2.3 binaries. Four direct calls did what the policy says needs a prompt or is denied. dom0 refused all four once the direct allow rule was gone.
++A compromised qube that slchris/qubes-salt-config lists as a caller of RemoteVMs can run Exec and FileCopy on any RemoteVM without the dom0 prompt. It can also reach the desktop socket of a RemoteVM without a desktop grant. The qube addresses its call to the relay instead of the RemoteVM, and names the RemoteVM and the service in the argument of the call. The dom0 policy that the Salt state writes allows that direct call to the relay's gRPC transport service, so the rules for calls to a RemoteVM never apply. Qubes Air treats this policy as the only check per caller: the policy file of qubes-air [calls local dom0 the only trusted decision point][air-policy-22]. The bypass worked on bare-metal Qubes OS 4.3.2 with the v0.2.3 release binaries. Four direct calls did what the policy says needs a prompt or is denied. dom0 refused all four once the direct allow rule was gone.
 +
 +This needs a qube other than the console in the list of callers, and an agent that allows Exec or FileCopy or runs the remote desktop. The defaults have neither. Their only caller is `qubesair-console`, and their agents allow only Ping, UnlockData and RekeyData ([config.jinja][config-defaults]). The [desktop guide][desktop-guide] adds a work qube to the callers.
 +
@@ -20,16 +20,16 @@ index 000000000..20c1d3d63
 +|---|---|---|---|
 +| Exec on `remote-dev1` | asks first | ran `/usr/bin/id`, exit 0, no prompt | `Request refused`, exit 126 |
 +| FileCopy pull on `remote-dev1` | asks first | returned the test file, exit 0 | `Request refused`, exit 126 |
-+| Exec on `remote-dev2` | no rule, refused | ran `/usr/bin/id`, exit 0 | `Request refused`, exit 126 |
++| Exec on `remote-dev2` | no rule in the test policy; Ping addressed to it was refused | ran `/usr/bin/id`, exit 0 | `Request refused`, exit 126 |
 +| Desktop stream on `remote-dev1` | refused, no desktop grant | the listener on the desktop socket answered, exit 0 | `Request refused`, exit 126 |
 +
-+`remote-dev2` has no tag in the test, so the test policy has no rule for it. In a real setup every RemoteVM carries the tag `remote-zone`. So what a direct call really skips is the prompt and the grants for each target, not a tag.
++`remote-dev2` has no tag in the test, so the test policy has no rule for it. In a real setup every RemoteVM carries the tag `remote-zone`. So a direct call skips the prompt and the grants for each target, not a tag.
 +
-+The agent still applies its own lists. Exec runs only programs on the agent's allow list, and FileCopy works only in its allowed directories. The agent refused UnlockData and RekeyData for the relay's certificate, with "restricted to the console-unlock console identity". The desktop stream is different. The agent opens it for any relay certificate, because [its code relies on dom0's policy][agent-stream] for that check.
++Exec runs only programs on the agent's allow list, and FileCopy works only in its allowed directories. The agent refused UnlockData and RekeyData for the relay's certificate, with "restricted to the console-unlock console identity". The agent opens the desktop stream for any relay certificate, because [its code relies on dom0's policy][agent-stream] for that check.
 +
 +## Why the rule is there
 +
-+qrexec 4.3 looks up the policy once per call. For a RemoteVM the decision names the relay as the target and `<transport>+<RemoteVM>+<service>` as the service. dom0 then runs that service on the relay [without a second lookup][qrexec-one-lookup]. The policy assumed a second lookup of the rewritten call, in [its note `[C1]`][salt-c1], and so it allows the rewritten form for every caller. A legitimate call never needs that rule. It only lets a caller name any RemoteVM and any service itself.
++qrexec 4.3 looks up the policy once per call. For a RemoteVM the decision names the relay as the target and `<transport>+<RemoteVM>+<service>` as the service. dom0 then runs that service on the relay [without a second lookup][qrexec-one-lookup]. The policy assumed a second lookup of the rewritten call, in [its note `[C1]`][salt-c1], and so it allows the rewritten form for every caller. A legitimate call never needs that rule.
 +
 +## Am I affected?
 +
@@ -47,7 +47,7 @@ index 000000000..20c1d3d63
 +qubesair.GrpcProxy * @anyvm @anyvm deny
 +```
 +
-+The first line is the problem. The callers come from the setting `remotevm.grpc.csr.allowed_callers`. The `grep` was not run on an installed system. The form of the lines comes from the rendered policy.
++The first line is the problem. The callers come from the setting `remotevm.grpc.csr.allowed_callers`. The `grep` was not run on an installed system.
 +
 +## Workaround
 +
@@ -56,14 +56,14 @@ index 000000000..20c1d3d63
 +The change was tested as a policy change:
 +
 +- In the live run, a test policy without the direct allow refused the four direct calls. Ping addressed to a RemoteVM still worked. An approved Exec and dom0's menu request still resolved to the relay, checked with `qrexec-policy-exec`.
-+- qrexec's policy parser, version 4.3.15, gives the same decisions on the rendered policy without lines 160-162.
-+- The 141 tests of qubes-salt-config pass with and without those lines.
++- On the rendered policy without lines 160-162, qrexec's policy parser, version 4.3.15, denies the direct calls and resolves the calls addressed to a RemoteVM as before.
++- All 141 tests of qubes-salt-config pass with and without those lines.
 +
 +A full menu sync with `qvm-sync-appmenus` was not run.
 +
 +## How to check a fix
 +
-+After the change, the `grep` above prints only the `@adminvm` line and the deny line. From a qube in the list of callers, a direct call to the relay should now print `Request refused`. Ping is the harmless form of that call:
++After the change, the `grep` above should print only the `@adminvm` line and the deny line. From a qube in the list of callers, a direct call to the relay should now print `Request refused`. Ping is the harmless form of that call:
 +
 +```sh
 +qrexec-client-vm <relay> qubesair.GrpcProxy+<RemoteVM>+qubesair.Ping </dev/null
@@ -95,7 +95,7 @@ index 000000000..20c1d3d63
 +EXIT=126
 +```
 +
-+The [proof page][grpc-proof] has all four calls of the three runs, the parser's decisions and the test results. Its [README][proof-readme] lists the setup, the names and the limits. The agents ran inside the relay qube, with Exec and FileCopy enabled. A listener stood in for Xpra on the desktop socket. The live run used a hand-written test policy, and `qubes.StartApp` was not called.
++The [proof page][grpc-proof] has the four calls in all three runs, the decisions of the parser and the results of the project's tests. Its [README][proof-readme] lists the setup, the names and the limits. The agents ran inside the relay qube, with Exec and FileCopy enabled. A listener stood in for Xpra on the desktop socket. The live run used a hand-written test policy, and `qubes.StartApp` was not called.
 +
 +[air-policy-22]: https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/policy.d/30-qubes-air.policy#L22
 +[config-defaults]: https://github.com/slchris/qubes-salt-config/blob/08470ce01229f97eb4d4c247250c96f5aad9cf15/salt/config.jinja#L659-L719
@@ -115,17 +115,17 @@ index 000000000..20c1d3d63
 +Written with AI assistance.
 diff --git a/advisories/04-community-projects/07-LOW-qubes-air-ssh-direct-calls.md b/advisories/04-community-projects/07-LOW-qubes-air-ssh-direct-calls.md
 new file mode 100644
-index 000000000..38b7817e3
+index 000000000..a2440fd11
 --- /dev/null
 +++ b/advisories/04-community-projects/07-LOW-qubes-air-ssh-direct-calls.md
 @@ -0,0 +1,90 @@
 +# qubes-air: a remote-work qube can skip the RemoteVM prompts by calling the relay's SSH transport directly
 +
-+A compromised qube that may call RemoteVMs under the policy of slchris/qubes-air can send any qrexec service to any RemoteVM over the SSH transport, without the dom0 prompt. In the policy these are the qubes with the tag `remote-work`. The qube addresses its call to the relay instead of the RemoteVM, and names the RemoteVM and the service in the argument of the call. Line 68 of the dom0 policy of qubes-air allows that direct call to the SSH transport service on the relay. So the call skips the prompt that the same file sets for Exec and Deploy, and the deny for every other service. The file itself [calls local dom0 the only trusted decision point][policy-22]. On bare-metal Qubes OS 4.3.2, dom0 let two direct calls through to the SSH transport with no prompt: Exec on a tagged RemoteVM and `qubes.VMRootShell` on an untagged one. It refused both once line 68 was gone. The transport handed the calls to a stub in place of `ssh`, so nothing ran on a remote host.
++A compromised qube that may call RemoteVMs under the policy of slchris/qubes-air can send any qrexec service to any RemoteVM over the SSH transport, without the dom0 prompt. The policy identifies such qubes by the tag `remote-work`. The qube addresses its call to the relay instead of the RemoteVM, and names the RemoteVM and the service in the argument of the call. Line 68 of the dom0 policy of qubes-air allows that direct call to the SSH transport service on the relay. So the call skips the prompt that the same file sets for Exec and Deploy, and the deny for every other service. The file itself [calls local dom0 the only trusted decision point][policy-22]. On bare-metal Qubes OS 4.3.2, dom0 let two direct calls through to the SSH transport with no prompt: Exec on a tagged RemoteVM and `qubes.VMRootShell` on an untagged one. It refused both once line 68 was gone. The transport handed the calls to a stub in place of `ssh`, so nothing ran on a remote host.
 +
 +This needs the policy file in dom0, which `dom0-scripts/init-qubes-air.sh` installs, and the SSH transport service on the relay.
 +
-+Rating: low. No effect on a remote host was shown. The remote Qubes host behind the SSH transport applies its own policy to the call. The readme of qubes-air also points to qubes-salt-config, not to this script, as the current way to install.
++Rating: low. No effect on a remote host was shown. The remote Qubes host applies its own policy to the call. The readme of qubes-air also recommends installing through qubes-salt-config rather than this script.
 +
 +[slchris/qubes-air](https://github.com/slchris/qubes-air) is a community project that runs the RemoteVMs of Qubes OS 4.3 on remote hosts, through a relay qube. It is not part of Qubes OS, and this page is not a Qubes Security Bulletin. The audit covered commit `0fc61e9`, v0.2.3, which was still the head on 16 December 2026. The same mistake in the gRPC policy of qubes-salt-config has [its own page](06-MEDIUM-qubes-salt-config-grpc-direct-calls.md), rated medium.
 +
@@ -141,7 +141,7 @@ index 000000000..38b7817e3
 +grep -n '^qubesair.SSHProxy' /etc/qubes/policy.d/30-qubes-air.policy
 +```
 +
-+The shipped file has two such rules. You may be affected if one of them is this line, which is line 68 of the shipped file:
++You may be affected if the output includes this line:
 +
 +```text
 +qubesair.SSHProxy       *   @tag:remote-work   @tag:relay         allow
@@ -151,13 +151,13 @@ index 000000000..38b7817e3
 +
 +## Workaround
 +
-+Delete that line, and the comments that explain it if you like. Keep the deny that follows it, on line 71.
++Delete line 68 and keep the deny on line 71.
 +
 +qrexec's policy parser, version 4.3.15, shows the effect on the shipped file. Without line 68 the deny refuses both direct calls, and the calls addressed to a RemoteVM resolve as before. In the live run, a test policy without the direct allow refused both direct calls, and Ping addressed to the RemoteVM still reached the SSH transport.
 +
 +## How to check a fix
 +
-+After the change, the `grep` above prints only the deny line. From a qube with the tag `remote-work`, a direct call to the relay should now print `Request refused`. Ping is the harmless form of that call:
++After the change, the `grep` above should print only the deny line. From a qube with the tag `remote-work`, a direct call to the relay should now print `Request refused`. Ping is the harmless form of that call:
 +
 +```sh
 +qrexec-client-vm <relay> qubesair.SSHProxy+<RemoteVM>+qubesair.Ping </dev/null
@@ -211,22 +211,22 @@ index 000000000..38b7817e3
 +Written with AI assistance.
 diff --git a/docs/audits/exp-u52-2026-12-14.md b/docs/audits/exp-u52-2026-12-14.md
 new file mode 100644
-index 000000000..13c77c0b4
+index 000000000..37fad0585
 --- /dev/null
 +++ b/docs/audits/exp-u52-2026-12-14.md
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,137 @@
 +# Audit notes: five community tools for Qubes OS (14 December 2026)
 +
-+The audit of five community tools and template recipes for Qubes OS found one security problem, in the Qubes Air projects, and bugs that are not security issues in the other four. The security problem sits in two policy files of one maintainer, so it has two pages: [Advisory 06][adv-grpc], rated medium, and [Advisory 07][adv-ssh], rated low. On 16 December 2026 neither had been reported to the project. The bugs stay in this tracker.
++The audit of five community tools for Qubes OS found one security problem, in Qubes Air, and non-security bugs in the other four. The security problem sits in two policy files of one maintainer, so it has two pages: [Advisory 06][adv-grpc], rated medium, and [Advisory 07][adv-ssh], rated low. On 16 December 2026 neither had been reported to the project. The bugs stay in this tracker.
 +
 +None of these projects is part of Qubes OS, and nothing on this page is a Qubes Security Bulletin.
 +
 +## What was audited
 +
-+- [RF Swift](https://github.com/PentHertz/RF-Swift) at `52c5281`, release 4.1.1, and its [Qubes OS guide](https://rfswift.io/docs/guide/qubes-os/). It changes nothing in dom0 or `sys-usb`. It installs Podman and RF Swift in a template and writes setup files in the AppVM's `/rw`. It trusts the project's install script, release files and Docker Hub images, fetched over TLS.
-+- [qubes-terraform-poc](https://github.com/deeplow/qubes-terraform-poc) at `5f8494d`, the commit that deeplow/qubes-mgmt-tool-parity pins, and at `2080863`, the head of its main branch. It changes nothing by itself. A management qube manages qubes with it, through the Admin API calls that the administrator grants. It trusts the provider and its Python packages, pinned by SHA-256.
++- [RF Swift](https://github.com/PentHertz/RF-Swift) at `52c5281`, release 4.1.1, and its [Qubes OS guide](https://rfswift.io/docs/guide/qubes-os/). As read from its setup code, it changes nothing in dom0 or `sys-usb`. It installs Podman and RF Swift in a template and writes setup files in the AppVM's `/rw`. It trusts the project's install script, release files and Docker Hub images, fetched over TLS.
++- [qubes-terraform-poc](https://github.com/deeplow/qubes-terraform-poc) at `5f8494d`, the commit that deeplow/qubes-mgmt-tool-parity pins, and at `2080863`, the head of the provider's main branch. It changes nothing by itself. A management qube manages qubes with it, through the Admin API calls that the administrator grants. It trusts the provider and its Python packages, pinned by SHA-256.
 +- [qubes-air](https://github.com/slchris/qubes-air) at `0fc61e9`, v0.2.3, with [qubes-salt-config](https://github.com/slchris/qubes-salt-config) at `08470ce`. They add dom0 policy files, a relay qube with the transport services, a credential vault qube and RemoteVMs. They trust release binaries pinned by SHA-256 and the agent on each remote host.
-+- [qubes-task](https://github.com/unman/qubes-task) at `39e88bd`, with [qubes.3isec.org](https://github.com/unman/qubes.3isec.org) at `8f1a0b3`. It adds unman's key and repository to dom0, and each task package runs Salt as root in dom0. It trusts unman's signing key.
++- [qubes-task](https://github.com/unman/qubes-task) at `39e88bd`, with [qubes.3isec.org](https://github.com/unman/qubes.3isec.org) at `8f1a0b3`. It adds unman's key and repository to dom0, and four of the five task packages that were inspected run Salt as root in dom0. It trusts unman's signing key.
 +- The Kali recipes: [Qubes-Community/Contents](https://github.com/Qubes-Community/Contents) at `bb88fb9`, whose Kali page points to forum topic [19071](https://forum.qubes-os.org/t/19071), and forum topic [43654](https://forum.qubes-os.org/t/43654). Topic 19071 builds a Kali template from the Debian template and trusts Kali's archive key. Topic 43654 installs unman's prebuilt Kali template and puts his key in dom0.
 +
 +On 16 December 2026 every repository was still at the commit audited, except qubes-salt-config. Its head moved to `69a2063`, with no change to the files cited on these pages.
@@ -235,18 +235,18 @@ index 000000000..13c77c0b4
 +
 +The audit ran in three passes on 14 December 2026.
 +
-+1. The first pass read the code of each project and ran each finding live. It used bare-metal Qubes OS 4.3.2, with KSM (Linux memory deduplication) off, for Qubes Air and qubes-terraform-poc. RF Swift, qubes-task and the Kali recipe ran in a nested Qubes OS 4.3.2 test machine, with KSM on at its host. The first pass also evaluated the Qubes Air policy offline with qrexec's parser.
++1. The first pass read the code or the guide of each tool and tested parts of each live. It used bare-metal Qubes OS 4.3.2, with KSM (Linux memory deduplication) off, for Qubes Air and qubes-terraform-poc. RF Swift, qubes-task and the Kali recipe ran in a nested Qubes OS 4.3.2 test machine, with KSM on at its host. The first pass also evaluated the Qubes Air policy offline with qrexec's parser.
 +2. The second pass challenged every finding. It repeated the Qubes Air runs on bare metal with the released v0.2.3 binaries: with the direct allow rules, without them, and with them again. It checked the upstream heads and ran the tests of qubes-salt-config.
-+3. The third pass, called the review on these pages, read the qrexec code, the code of both Qubes Air projects and the bare-metal host's journal of the second pass. It ran the tests of qubes-salt-config again. It ran nothing new on a Qubes OS system. It split the security finding in two and set both ratings.
++3. The third pass, called the review on these pages, read the qrexec code and the code of both Qubes Air projects. On the bare-metal host it read the journal of the second pass and the stock repository files. It ran no new test on a Qubes OS system.
 +
-+The bare-metal machine and the nested test machine ran `qubes-core-dom0` 4.3.53-1 and `qubes-core-qrexec-dom0` 4.3.15-1. No result on these pages depends on memory or timing, so KSM doesn't affect them. For this page, the RF Swift guide, both forum topics, two repository listings and the upstream heads were read again on 16 December 2026.
++The bare-metal machine and the nested test machine ran `qubes-core-dom0` 4.3.53-1 and `qubes-core-qrexec-dom0` 4.3.15-1. No result on these pages depends on memory or timing, so KSM doesn't affect them. The RF Swift guide, both forum topics, two repository listings and the upstream heads were read again on 16 December 2026.
 +
 +## Findings
 +
 +| Finding | What happens | Verdict, kind and priority | Where it went |
 +|---|---|---|---|
 +| Direct calls to the gRPC transport | A qube in the list of callers calls the relay's gRPC transport service directly and skips the prompt and the grants for RemoteVMs. | Confirmed, `sec:mid`. | [Advisory 06][adv-grpc], [proof][p-air] |
-+| Direct calls to the SSH transport | A `remote-work` qube calls the relay's SSH transport service directly. Shown up to the transport. | Confirmed, `sec:low`. Rated medium by the first two passes, lowered by the review. | [Advisory 07][adv-ssh], [proof][p-air] |
++| Direct calls to the SSH transport | A `remote-work` qube calls the relay's SSH transport service directly. Shown up to the transport. | Confirmed, `sec:low`. | [Advisory 07][adv-ssh], [proof][p-air] |
 +| UnlockData and RekeyData | The first pass reported that a direct call runs both on the remote. | Refuted. The released agent refuses both for a relay certificate. | This page |
 +| Input checks of the SSH transport script | The script checks no characters in the target or the service and passes no `--` to `ssh`. | Downgraded to `bug:low`, hardening. | This page |
 +| Raw tunnels for every caller | The gRPC policy lets every caller open a tunnel on the relay to a RemoteVM's GUI ports. | Refuted. This is the documented design. | This page |
@@ -254,8 +254,8 @@ index 000000000..13c77c0b4
 +| qubes-terraform-poc policies and rules | The README policies fail closed, and a newline in a rule field renders a second rule. | Confirmed, `bug:low`. Not a security issue. | This page, [proof][p-tf] |
 +| Tag on a qube that the provider creates | The management qube can tag a qube it created with `backup-restore-mgmt`. | Duplicate. This comes from Qubes OS. | [QubesOS/qubes-core-admin#1032][pr1032], [proof][p-tags] |
 +| qubes-task repository and crashes | The dom0 repository has no package filter and unsigned metadata, and `qubes-task list` crashes on a failed check. | Confirmed, `bug:low`. Not a security issue. | This page, [proof][p-task] |
-+| Older 3isec packages | The repository still offers `3isec-qubes-git` 1.04-1 and `3isec-qubes-mullvad-vpn` 2025.9-2. | Duplicate. | [unman/shaker#36][shaker36], [Advisory 56][adv56] |
-+| Kali guide key | The guide's archive key can't verify Kali's repository, and the guide trusts it for every source. | Confirmed, `bug:low`. Published from an earlier audit, and confirmed here in a template. | [proof][p-kalikey] |
++| Older 3isec packages | The repository still offers `3isec-qubes-git` 1.04-1 and `3isec-qubes-mullvad-vpn` 2025.9-2, with the files that two earlier reports are about. | Possible overlap. The audit kept only their file lists, so it didn't compare the contents. | [unman/shaker#36][shaker36], [Advisory 56][adv56] |
++| Kali guide key | The guide's archive key can't verify Kali's repository, and the guide puts it in the global key directory of apt. | Confirmed, `bug:low`. Published from an earlier audit, and confirmed here in a template. | [proof][p-kalikey] |
 +| Kali guide upgrade, sshd and firewall | A full upgrade would remove Qubes packages, sshd listens on all addresses, and a reply in the topic suggests flushing the firewall. | Confirmed, `bug:low`. Not a security issue. | This page, [proof][p-kali] |
 +| Guide for unman's Kali template | Step 9 imports unman's key into dom0's RPM database, which step 10 doesn't need. | `bug:low`, read from the guide. | This page |
 +
@@ -263,15 +263,15 @@ index 000000000..13c77c0b4
 +
 +### Why the bugs are not security issues
 +
-+For RF Swift, every effect stays inside the RF Swift qube, and on Qubes OS the qube is the boundary. RF Swift's own Qubes check prints that rule. The template download comes over TLS from the project that the user chose to install, and the install script checks the RPM against the checksum file of the same release. RF Swift's [security page](https://rfswift.io/docs/security/) calls device access a balance: the tool "needs certain privileges to work, especially with hardware devices". No escape from a container was shown.
++For RF Swift, the test showed no effect outside the RF Swift template and its AppVM, and on Qubes OS the qube is the boundary. RF Swift's own Qubes check prints that rule. The template download comes over TLS from the project that the user chose to install. As read from [the install script][rf-verify], it checks the RPM against the checksum file of the same release before it installs it. RF Swift's [security page](https://rfswift.io/docs/security/) calls device access a balance: the tool "needs certain privileges to work, especially with hardware devices". No escape from a container was shown.
 +
 +For qubes-terraform-poc, the README policies fail closed. The resources for policies and global properties need Admin API calls that an administrator grants on purpose. So their reach is by design, and the problem is that the README doesn't mention it. `--nogpgcheck` applies to an RPM file that the administrator names. A newline in a rule needs an attacker who writes the Terraform configuration. No attacker crosses a boundary.
 +
-+For qubes-task, adding the repository gives unman's key control of dom0 by design, because every task package runs Salt as root in its install scriptlet. A package filter wouldn't contain a stolen key. Qubes OS's own dom0 repository files don't set `repo_gpgcheck` either. No downgrade to a build with a known flaw was shown. The two `NameError`s are crashes.
++For qubes-task, adding the repository gives unman's key control of dom0 by design. dom0 runs the install scriptlets of every package from it as root, and four of the five task packages that were inspected run Salt there. A package filter wouldn't contain a stolen key. Qubes OS's own dom0 repository files don't set `repo_gpgcheck` either. No downgrade to a build with a known flaw was shown. The two `NameError`s are crashes.
 +
-+The Kali findings are about steps in forum guides, not about code of a project. The old key fails closed. The Qubes sources of the template name their own key with `signed-by=`, so the Kali key in `trusted.gpg.d` doesn't apply to them. sshd listens in a qube whose net qube doesn't forward unsolicited connections by default, and no connection was tried. The removed packages are a functional problem.
++The Kali findings are about steps in forum guides, not about code of a project. The old key fails closed. The Qubes sources of the template name their own key with `signed-by=`, so the Kali key in `trusted.gpg.d` doesn't apply to them. sshd listens in a qube whose net qube doesn't forward unsolicited connections by default, and no connection was tried. The removed packages are a functional problem. The extra key import of topic 43654 is a step that the install doesn't need, because qvm-template [checks the package with the key it is given][qvm-template-verify], in a separate key database. The user already trusts that key for the template.
 +
-+These bugs were found by reading code and guides, not reported by users. So they stay in this tracker and were not sent to the projects.
++They are not security issues, so they stay in this tracker and were not sent to the projects.
 +
 +### The three claims about the transport services
 +
@@ -283,35 +283,41 @@ index 000000000..13c77c0b4
 +
 +## Claims that were corrected
 +
-+- Rating of the SSH finding. The first two passes rated it medium and wrote that the direct calls "invoked" Exec and `qubes.VMRootShell`. The calls reached the relay's SSH transport, which handed them to a stub in place of `ssh`. The review lowered the rating to low.
++These corrections apply to the records of the first two passes, which this repository keeps in its `work` folder.
++
++- Rating of the SSH finding. The first two passes rated it medium, and the second wrote that a caller "invoked" Exec and `qubes.VMRootShell`. The calls reached the relay's SSH transport, which handed them to a stub in place of `ssh`. The review lowered the rating to low.
 +- The desktop call. An earlier text said that it opened the remote Xpra socket. A test listener stood in for Xpra on the socket path.
 +- The RemoteVM tag. The first pass described the bypass as skipping the scope of the tag `remote-zone`. Every RemoteVM gets that tag when it is registered, so a direct call skips the prompt and the grants for each target, not a tag.
 +- Services that were never called. An earlier record listed `qubes.StartApp` and `qubesair.Deploy` as bypassed and said that the agent refuses the bootstrap services. None of them was called.
-+- RF Swift. The first pass reported a check of the Docker Hub images for signatures, but no log of it was kept. Its `xhost local:root` claim is read from the code, and in the run that call failed for lack of a display. The check that the rootful Podman socket gives root on the qube's files got `Permission denied`. "sys-usb unchanged" rests on two settings, `memory` and `maxmem`. The check of the guard for qubes without passwordless root failed to run.
++- RF Swift. The container of the run used a stand-in Alpine image with the default settings of RF Swift. So it shows those settings, not the user that the images of RF Swift run as. The first pass reported a check of the Docker Hub images for signatures, but no log of it was kept. Its `xhost local:root` claim is read from the code, and in the run that call failed for lack of a display. The check that the rootful Podman socket gives root on the qube's files got `Permission denied`. "sys-usb unchanged" rests on two settings, `memory` and `maxmem`. The check of the guard for qubes without passwordless root couldn't read its own output, so the guard wasn't tested.
 +- qubes-terraform-poc. The first pass wrote that a create with tags fails without `admin.vm.tag.Get`. No log line shows that.
 +- qubes-task. The crash of the GUI is read from the code. A comparison of the package contents with the git source left no log. That older builds stay in the repository was confirmed with a listing on 16 December 2026.
 +- Kali. The test template was the Debian 13 template with the sources and the core packages of Kali. The full upgrade ran as a simulation only.
-+- The first pass also wrote patches. They are not published here. They changed more than the bug, their comments described the attack, and no one reviewed them. The fix that was tested is the removal of the direct allow rules, described on the two advisory pages.
++- Patches. The first pass also wrote patches, which its records keep. No one reviewed them, and they changed more than the bugs. The fix that was tested is the removal of the direct allow rules, on the two advisory pages.
 +
 +## Checks that found no further problem
 +
 +| What was checked | How | Result |
 +|---|---|---|
 +| Admin API and policy API calls from the four Qubes Air qubes | Offline policy evaluation with qrexec's parser ([summary][p-airapi]) | None is allowed or asked, in all three policy variants. |
-+| The relay and the credential vault | Read from the scripts and the policy file at `0fc61e9` | The relay is created with `provides_network` off, and the vault without a net qube. The policy denies the relay and every RemoteVM any call to dom0. |
++| The relay and the credential vault | Read from the scripts and `30-qubes-air.policy` at `0fc61e9` | The relay is created with `provides_network` off, and the vault without a net qube. The policy file denies the relay and every RemoteVM any call to dom0. |
 +| Input checks of the gRPC transport script | Read from the script at `0fc61e9` | It checks the target, the service and its argument against fixed patterns and limits the argument to 128 bytes. |
 +| SSH settings of the relay | Read from the templates at `0fc61e9` | Host keys are pinned, the relay's sshd listens only on loopback, runs one fixed command, and allows no forwarding. |
-+| UnlockData and RekeyData through a direct call | Live, released v0.2.3 agent | The agent refused both. |
 +| RF Swift and `sys-usb` | Live, two settings read before and after; the setup code was read by the first pass | `memory` 300 and `maxmem` 0 both times; the setup has no step for dom0 or `sys-usb`. |
 +| The system D-Bus socket in the default RF Swift container | Live, `podman inspect` | Not among the mounts. |
-+| What the provider's management qube sees | Live on bare metal | Only dom0 and its own qube, and a change of a global property was refused. |
++| What the provider's management qube sees | Live on bare metal | Only dom0 and the qube it created, and a change of a global property was refused. |
 +| Signatures of the 3isec packages | `rpm -K` on six downloaded packages, and in dom0 on the task manager | All six carry a signature by unman's subkey `4731b36c`; in dom0, with unman's key imported, the task manager checked `OK`. |
 +| Install scriptlets of the task manager | `rpm -q --scripts` on the downloaded package | Its scriptlets are empty. |
 +| Qubes OS's community templates | Listing of the R4.3 repository on 16 December 2026 | 14 files, Kicksecure 18 and Whonix 18 only, no Kali template. |
 +| Qubes OS's Debian `forky` repository | Live, in the Kali template run | The template fetched `forky` and `forky-securitytesting`. |
 +| Qubes parts of the Kali template | Live, inventories of the template and of the Debian 13 template | The same files in `/etc/qubes-rpc` and `/etc/qubes/rpc-config`, the same sudo and polkit files, and no unit removed. |
 +
-+The first pass also read these and found nothing to report. They were not read again for this page. In RF Swift: the checks of user names, groups and paths in the root setup script, the checks of archive paths and checksums in the install script, and udev rules with mode `0660`. In qubes-terraform-poc: Python packages pinned by SHA-256 and installed offline, and the parse of every policy before the provider sends it. In the Qubes Air agent: allow lists for Exec and FileCopy, programs started without a shell, and size limits. In qubes-salt-config: the artifact download over HTTPS with pinned SHA-256.
++Only the first pass read the following, and it found nothing to report.
++
++- RF Swift: the checks of user names, groups and paths in the root setup script, the checks of archive paths and checksums in the install script, and udev rules with mode `0660`.
++- qubes-terraform-poc: Python packages pinned by SHA-256 and installed offline, and the parse of every policy before the provider sends it.
++- The Qubes Air agent: allow lists for Exec and FileCopy, programs started without a shell, and size limits.
++- qubes-salt-config: the artifact download over HTTPS with pinned SHA-256.
 +
 +## Not covered
 +
@@ -340,21 +346,23 @@ index 000000000..13c77c0b4
 +[air-controls]: https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/docs/security-controls.md?plain=1#L641
 +[salt-connecttcp]: https://github.com/slchris/qubes-salt-config/blob/08470ce01229f97eb4d4c247250c96f5aad9cf15/salt/mgmt/remotevm/grpc-policy.sls#L150-L156
 +[agent-ports]: https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/console/backend/internal/transport/grpc/server.go#L889-L905
++[rf-verify]: https://github.com/PentHertz/RF-Swift/blob/52c5281099878528698dc42eb29803e6b2cec356/get_rfswift.sh#L2290-L2299
++[qvm-template-verify]: https://github.com/QubesOS/qubes-core-admin-client/blob/e0746d6fe3540e4f0e8d62556d931290aa7f1511/qubesadmin/tools/qvm_template.py#L781-L812
 +
 +Models used: audit and first runs by Gemini 4 Neon, verification by Gemini 4 Neon with intake reads by Claude Fable 5.2, review by Claude Opus 5.5, parser run and proof pages of the Qubes Air finding by Claude Fable 5.2 and Claude Opus 5.5, checks of 16 December and this page by Claude Opus 5.5.
 +
 +Written with AI assistance.
 diff --git a/proofs/PentHertz__RF-Swift__qubes-install-and-container-defaults/README.md b/proofs/PentHertz__RF-Swift__qubes-install-and-container-defaults/README.md
 new file mode 100644
-index 000000000..56d8c1da9
+index 000000000..888ec4c6f
 --- /dev/null
 +++ b/proofs/PentHertz__RF-Swift__qubes-install-and-container-defaults/README.md
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,94 @@
 +# RF Swift on Qubes OS: the install stays in the template, and the default container gets the qube's input devices
 +
-+RF Swift's Qubes OS guide runs its install script in a template and says that the RF Swift binary won't stay there. In this run the release RPM, installed in a template the way the script installs it, did stay: an AppVM based on that template had `/usr/bin/rfswift` 4.1.1. The RPM carries no signature. A container with the default settings of RF Swift ran as root. It shared the network of the qube, had no SELinux separation and got the input devices of the qube, `/dev/uinput` among them.
++RF Swift's Qubes OS guide runs its install script in a template and says that the RF Swift binary won't stay there. In this run the release RPM, installed in a template the way the script installs it, did stay: an AppVM based on that template had `/usr/bin/rfswift` 4.1.1. The RPM carries no signature. RF Swift created a container with its default settings, from a stand-in Alpine image. The container shared the network of the qube, had no SELinux separation and got the input devices of the qube, `/dev/uinput` among them. RF Swift set no user for it, so it ran as root, the default user of that image.
 +
-+All of this stays inside the RF Swift qube, and on Qubes OS the qube is the security boundary. RF Swift's own Qubes check prints the same rule. So these are bugs and hardening notes, not a security issue. The [audit notes](../../docs/audits/exp-u52-2026-12-14.md) give the verdict.
++The test showed no effect outside the RF Swift template and its AppVM. So these are bugs and hardening notes, not a security issue. The [audit notes](../../docs/audits/exp-u52-2026-12-14.md) give the verdict.
 +
 +## What the guide says
 +
@@ -364,7 +372,7 @@ index 000000000..56d8c1da9
 +curl -fsSL "https://raw.githubusercontent.com/PentHertz/RF-Swift/refs/heads/main/get_rfswift.sh" | sh
 +```
 +
-+The next sentence is: "The RF Swift binary and images will not persist in the TemplateVM." For containers the guide advises: "Privileged mode: enable it to use the X11 display and USB devices." This run tested the default, which isn't privileged.
++The next sentence is: "The RF Swift binary and images will not persist in the TemplateVM." For containers the guide advises: "Privileged mode: enable it to use the X11 display and USB devices."
 +
 +## Setup
 +
@@ -375,7 +383,7 @@ index 000000000..56d8c1da9
 +| KSM | on at the host that runs the test machine; no result here depends on memory or timing |
 +| Template | a clone of `fedora-44-xfce`, named `rfswift-template` in the logs |
 +| AppVM | `rfswift`, based on that template |
-+| Container image | `alpine:latest`, tagged `myrfswift:latest`; no RF Swift image was pulled |
++| Container image | `alpine:latest`, tagged `myrfswift:latest` as a stand-in; no RF Swift image was pulled |
 +
 +The SHA-256 of the release RPM, as log 1 prints it:
 +
@@ -385,7 +393,7 @@ index 000000000..56d8c1da9
 +
 +## How the run went
 +
-+1. Log 1: in the template, install Podman and then the release RPM with `dnf`. The first pass read in `get_rfswift.sh` that it installs this RPM in the same way. The run didn't execute the script itself.
++1. Log 1: in the template, install Podman and then the release RPM with `dnf`. As read from the install script, it [checks this RPM against the checksum file of the release][rf-verify] and [installs it with `dnf`][rf-install]. The run didn't execute the script itself.
 +2. Log 2: create the AppVM, look for the binary, and run `rfswift host qubes` and `rfswift host qubes setup --yes`. Then create a container with the default configuration and inspect it with `podman inspect`.
 +3. Log 3: run the setup again under a terminal, check the guard for qubes without passwordless root, read two settings of `sys-usb`, and remove the test qubes.
 +
@@ -396,8 +404,8 @@ index 000000000..56d8c1da9
 +| Signature of the release RPM | `rpm -Kv` prints only `Header SHA256 digest: OK` and `Payload SHA256 digest: OK`, with no signature line | 1 |
 +| Binary in an AppVM of the template | `/usr/bin/rfswift`, `rfswift version 4.1.1` | 2 |
 +| Default `config.ini` | `privileged = false`, `network = host`, and a device list with `/dev/input`, `/dev/vcsa`, `/dev/tty0` to `/dev/tty2` and `/dev/uinput` | 2 |
-+| `podman inspect` of the container | `"Privileged": false`, `"NetworkMode": "host"`, `"SecurityOpt": ["label=disable"]`, the devices above, and binds for `/dev/input`, `/dev/bus/usb`, `/dev/snd` and `/tmp/.X11-unix` | 2 |
-+| Inside the container | `uid=0(root)`, SELinux label `system_u:system_r:spc_t:s0`, `/dev/uinput` present | 2 |
++| `podman inspect` of the container | `"Privileged": false`, `"NetworkMode": "host"`, `"SecurityOpt": ["label=disable"]`, devices such as `/dev/uinput` and `/dev/vcsa`, and binds for `/dev/input`, `/dev/bus/usb`, `/dev/snd` and `/tmp/.X11-unix` | 2 |
++| Inside the container | `uid=0(root)`, the default user of the image, since RF Swift set none (`"User": ""`); SELinux label `system_u:system_r:spc_t:s0`; `/dev/uinput` present | 2 |
 +| `sys-usb` | `memory` 300 and `maxmem` 0 before the setup and after the cleanup | 2, 3 |
 +
 +RF Swift announces the SELinux change itself, in log 2:
@@ -414,14 +422,13 @@ index 000000000..56d8c1da9
 +
 +## Not shown
 +
-+- The run installed the RPM with `dnf`. It didn't run `get_rfswift.sh`.
 +- The first log ends during the RPM transaction. The binary in the AppVM, in log 2, shows that the install finished.
 +- RF Swift's code calls `xhost local:root`. In the run that call failed, because the qube had no X display: `unable to open display ":0"`.
 +- One check tried to read a host file of the qube from a container started through the rootful Podman socket. It got `Permission denied`.
 +- The guard check of log 3 couldn't read its own output (`JSONDecodeError`), so the guard for qubes without passwordless root wasn't tested.
 +- Privileged mode, which the guide advises, and a real RF Swift image were not tested.
 +- No escape from a container was tried.
-+- The first pass also reported that the Docker Hub images have no signatures. No log of that check was kept, so nothing here relies on it.
++- A check of the Docker Hub images for signatures left no log, so nothing here relies on it.
 +
 +## Files
 +
@@ -433,7 +440,14 @@ index 000000000..56d8c1da9
 +
 +## Names and edits
 +
-+The machine was shared, so the run used unique names. The logs replace them with the names of the guide: `rfswift-template` for the template, `rfswift` for the AppVM and `rftest` for the container. The host name is replaced with `<test-host>` and the work path with `<workdir>`. In log 2 one NUL byte, which ends the SELinux label that `/proc/self/attr/current` prints, is replaced with a line break, so that GitHub shows the file as text. Nothing else was changed.
++The logs replace the unique names of the run with the names of the guide: `rfswift-template` for the template, `rfswift` for the AppVM and `rftest` for the container. The host name is replaced with `<test-host>` and the work path with `<workdir>`.
++
++Log 2 has two more edits. One NUL byte, which ends the SELinux label that `/proc/self/attr/current` prints, is replaced with a line break, so that GitHub shows the file as text. The two escape bytes of terminal control codes are shown as `^[`. Nothing else was changed.
++
++Lines that start with `===` or `---` are labels that the test script printed before each step. Some of them say what its author expected, for example `PROOF ROOTFUL PODMAN SOCKET EQUALS HOST ROOT WITHOUT SUDO`. The lines after a label are the output, which in that case ended with `Permission denied`.
++
++[rf-verify]: https://github.com/PentHertz/RF-Swift/blob/52c5281099878528698dc42eb29803e6b2cec356/get_rfswift.sh#L2290-L2299
++[rf-install]: https://github.com/PentHertz/RF-Swift/blob/52c5281099878528698dc42eb29803e6b2cec356/get_rfswift.sh#L2114-L2123
 +
 +Models used: test runs by Gemini 4 Neon, verification by Gemini 4 Neon, review by Claude Opus 5.5, check of the guide on 16 December and page by Claude Opus 5.5.
 +
@@ -542,7 +556,7 @@ index 000000000..e6cda8f57
 +[2/3] Prepare transaction               100% |   1.0   B/s |   1.0   B |  00m01s
 diff --git a/proofs/PentHertz__RF-Swift__qubes-install-and-container-defaults/logs/2-appvm-setup-and-container.log b/proofs/PentHertz__RF-Swift__qubes-install-and-container-defaults/logs/2-appvm-setup-and-container.log
 new file mode 100644
-index 000000000..b95af9042
+index 000000000..87454fbb8
 --- /dev/null
 +++ b/proofs/PentHertz__RF-Swift__qubes-install-and-container-defaults/logs/2-appvm-setup-and-container.log
 @@ -0,0 +1,524 @@
@@ -931,7 +945,7 @@ index 000000000..b95af9042
 +[i] Workspace: /home/user/rfswift-workspace/rftest -> /workspace
 +[i] SELinux is enforcing: SELinux separation is disabled for this container (label=disable) so it can use its workspace, the display and the USB devices. Opt out with [container] selinux_label = keep.
 +  ⠋ Fetching available tags  ⠙ Fetching available tags  ⠹ Fetching available tags  ⠸ Fetching available tags  ⠼ Fetching available tags  ⠴ Fetching available tags  ⠦ Fetching available tags  ⠧ Fetching available tags  ⠇ Fetching available tags  ⠏ Fetching available tags  ⠋ Fetching available tags  ⠙ Fetching available tags  ⠹ Fetching available tags  ⠸ Fetching available tags 🧊 Container Summary 
-+[K╭─────────────────┬────────────────────────────────────────────────────────────╮
++^[[K╭─────────────────┬────────────────────────────────────────────────────────────╮
 +│ Property        │ Value                                                      │
 +├─────────────────┼────────────────────────────────────────────────────────────┤
 +│ Container Name  │ rftest                                                    │
@@ -982,7 +996,7 @@ index 000000000..b95af9042
 +├──────────────────────────────────────────────────────────────────────────┤
 +│ Container 'rftest' started successfully                                 │
 +└──────────────────────────────────────────────────────────────────────────┘
-+/ # [6n--- PODMAN INSPECT rftest ---
++/ # ^[[6n--- PODMAN INSPECT rftest ---
 +{
 +  "Image": "localhost/myrfswift:latest",
 +  "User": "",
@@ -1191,10 +1205,10 @@ index 000000000..839f3469c
 +RFSWIFT_PART3_CLEANUP_DONE
 diff --git a/proofs/deeplow__qubes-terraform-poc__readme-policies-and-rule-rendering/README.md b/proofs/deeplow__qubes-terraform-poc__readme-policies-and-rule-rendering/README.md
 new file mode 100644
-index 000000000..adb12c39e
+index 000000000..e4e77a2cf
 --- /dev/null
 +++ b/proofs/deeplow__qubes-terraform-poc__readme-policies-and-rule-rendering/README.md
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,72 @@
 +# qubes-terraform-poc: the README policies are refused, and a newline in a rule field becomes a second rule
 +
 +The minimal qrexec policy in the README of [deeplow/qubes-terraform-poc](https://github.com/deeplow/qubes-terraform-poc) doesn't parse. Its rules have no `allow`, so qrexec's parser stops at `invalid action: target=dom0`. The broader policy in the README puts the rules for the created qubes into the include for global services, and dom0 then refuses to create a qube. Both fail closed: the provider can't do anything with them.
@@ -1229,24 +1243,24 @@ index 000000000..adb12c39e
 +qubes.VMShell	*	work	dom0	allow
 +```
 +
-+The second line came from the text after the newline. Qubes OS parses both lines as rules.
++The second line came from the text after the newline. The provider checks policies with qrexec's parser, which accepted both lines. The [rule renderer][render-rule] joins the fields with tabs and doesn't check them for line breaks.
 +
-+The first attempt at a create, in log 1, stopped at an `ImportError` in the test setup, not at the policy. Log 2 is the run that worked.
++The first attempt at a create, in log 1, stopped at an `ImportError` in the test setup, not at the policy.
 +
 +## Read from the code, not run
 +
-+- For a template from a local RPM file, the provider always passes `--nogpgcheck` to qvm-template.
++- For a template from a local RPM file, the provider [always passes `--nogpgcheck`][tf-origin] to qvm-template.
 +- For a template from a repository, it passes an empty UpdateVM, so the management qube downloads the template itself.
 +- The resources for policies and global properties need the Admin API calls that replace policy files and set global properties. Whoever grants them gives the management qube control of dom0. The README doesn't say so.
 +
 +## The tag on the created qube
 +
-+Log 2 also shows the management qube adding the tag `backup-restore-mgmt` to the qube it created. This comes from Qubes OS itself, not from the provider. It is fixed in [QubesOS/qubes-core-admin#1032](https://github.com/QubesOS/qubes-core-admin/pull/1032), whose [proof](../QubesOS__qubes-core-admin__protect-backup-restore-tags/README.md) covers it.
++Log 2 also shows the management qube adding the tag `backup-restore-mgmt` to the qube it created. This comes from Qubes OS itself, not from the provider. A fix is proposed in [QubesOS/qubes-core-admin#1032](https://github.com/QubesOS/qubes-core-admin/pull/1032), open on 16 December 2026, and [its proof](../QubesOS__qubes-core-admin__protect-backup-restore-tags/README.md) covers the tag.
 +
 +## Not shown
 +
-+- The policy that log 2 ran with isn't in the log.
-+- The first pass also wrote that a create with tags fails without `admin.vm.tag.Get`. No log line shows that, so nothing here relies on it.
++- Log 2 doesn't include the policy it ran with.
++- The first pass also wrote that a create with tags fails without `admin.vm.tag.Get`, but no log line shows that.
 +
 +## Files
 +
@@ -1257,7 +1271,12 @@ index 000000000..adb12c39e
 +
 +## Names and edits
 +
-+The machine was shared, so the run used unique names. The logs replace them with `tf-mgmt` and `tf-vm1`, and the host name with `<bare-metal-host>`. A label in log 2 that named an internal record of this audit now says `related tag finding`. Nothing else was changed.
++The logs replace the unique names of the run with `tf-mgmt` and `tf-vm1`, and the host name with `<bare-metal-host>`. A label in log 2 that named an internal record of this audit now says `related tag finding`. Nothing else was changed.
++
++Labels such as `EXPECTED DENIAL` and `CONFIRMED:` were printed by the test script. The output follows them, on the same line or the next.
++
++[render-rule]: https://github.com/deeplow/qubes-terraform-poc/blob/20808638111d3c1d216fccf4eb79fbbb28297b28/qubes_provider/utils/policy.py#L46-L61
++[tf-origin]: https://github.com/deeplow/qubes-terraform-poc/blob/20808638111d3c1d216fccf4eb79fbbb28297b28/qubes_provider/utils/qubes_adapter.py#L403-L409
 +
 +Models used: test runs by Gemini 4 Neon, verification by Gemini 4 Neon, review by Claude Opus 5.5, page by Claude Opus 5.5.
 +
@@ -1374,13 +1393,13 @@ index 000000000..70bb6faae
 \ No newline at end of file
 diff --git a/proofs/forum__19071__kali-template-upgrade-and-sshd/README.md b/proofs/forum__19071__kali-template-upgrade-and-sshd/README.md
 new file mode 100644
-index 000000000..cda7f266d
+index 000000000..14291c74d
 --- /dev/null
 +++ b/proofs/forum__19071__kali-template-upgrade-and-sshd/README.md
-@@ -0,0 +1,68 @@
-+# Kali template forum guide: a full upgrade would remove Qubes packages, and `kali-linux-core` starts sshd on all addresses
+@@ -0,0 +1,70 @@
++# Kali template forum guide: a full upgrade would remove Qubes packages, and the Kali core packages enable sshd on all addresses
 +
-+This run followed the guide "Creating a Kali Linux TemplateVM", [forum topic 19071](https://forum.qubes-os.org/t/19071), on a clone of the Debian 13 template. Post 4 of the topic suggests `apt full-upgrade`. A simulation of that step would remove five packages that Qubes OS installs in the template, among them the Salt connector and the dom0 update helper. Installing Kali's core packages enabled sshd, which then listened on every IPv4 and IPv6 address in an AppVM of the template. Post 8 of the topic suggests `nft flush ruleset` in the AppVM to let connections in. In the run that command removed all of the qube's firewall rules.
++This run followed the guide "Creating a Kali Linux TemplateVM", [forum topic 19071](https://forum.qubes-os.org/t/19071), on a clone of the Debian 13 template. Post 4 of the topic suggests `apt full-upgrade`. A simulation of that step would remove 17 packages. Three of them are Qubes packages, among them the one that connects the template to Salt management and the one that a qube needs to download dom0 updates. Installing Kali's core packages enabled sshd, which then listened on every IPv4 and IPv6 address in an AppVM of the template. Post 8 of the topic suggests `nft flush ruleset` in the AppVM to let connections in. In the run that command removed all of the qube's firewall rules.
 +
 +No security impact is claimed. These are steps of a forum guide, not code of a project. The net qube doesn't forward unsolicited connections to an AppVM by default, and no connection to sshd was tried. The removed packages are a functional problem. The [audit notes](../../docs/audits/exp-u52-2026-12-14.md) give the verdict.
 +
@@ -1405,28 +1424,28 @@ index 000000000..cda7f266d
 +|---|---|---|
 +| `apt-get update` with the guide's key | `Missing key 827C8569F2518CC677FECA1AED65462EC8D5E4C5`, exit 100 | log, lines 59-64 |
 +| `apt-get update` with Kali's 2025 key, named with `signed-by=` | exit 0 | log, line 76 |
-+| `apt-get -s full-upgrade` | `1486 upgraded, 215 newly installed, 17 to remove`; the 17 include `qubes-core-agent-dom0-updates`, `qubes-mgmt-salt-vm-connector`, `qubes-vm-recommended`, `salt-common` and `salt-ssh` | log, lines 84-103 |
++| `apt-get -s full-upgrade` | `1486 upgraded, 215 newly installed, 17 to remove`; the 17 include `qubes-core-agent-dom0-updates`, `qubes-mgmt-salt-vm-connector`, `qubes-vm-recommended`, `salt-common`, `salt-ssh` and `dnf` | log, lines 84-122 |
 +| Install `kali-linux-core` and `kali-defaults` | exit 0; five more enabled units: `ssh.service`, `sshd-keygen.service`, `regenerate-ssh-host-keys.service`, `rpcbind.socket` and `nfs-client.target` | log, line 274; `inventory/comparison.json` |
 +| Listening sockets in the AppVM | `0.0.0.0:22` and `[::]:22`, both `sshd` | `inventory/kali-app.json` |
 +| `nft flush ruleset` in the AppVM | 112 lines of rules before, none after | `inventory/comparison.json`; log, lines 312-365 |
 +
-+The rules that the flush removed are the qube's own firewall. Their input chain drops every new connection that no rule accepts:
++The rules that the flush removed are the qube's own firewall. Their input chain refuses every new connection that no rule accepts:
 +
 +```text
 +	chain input {
 +		type filter hook input priority filter; policy drop;
 +```
 +
-+The PulseAudio fix of the first post found nothing to fix here. The directories for Kali's PulseAudio files didn't exist, and the template uses `pipewire-qubes`.
++The PulseAudio fix of the first post had nothing to fix: the template uses `pipewire-qubes`, and the directories for Kali's PulseAudio files didn't exist.
 +
 +## Check your own Kali qube
 +
-+These standard commands only read state. In an AppVM, `ss -tlnp` lists the listening sockets, and `sudo nft list ruleset | wc -l` prints 0 when the qube has no firewall rules. In the template, `systemctl is-enabled ssh.service` says whether sshd starts. They are suggestions for readers. The run collected the same facts with its own inventory script.
++These standard commands only read state. In an AppVM, `ss -tlnp` lists the listening sockets, and `sudo nft list ruleset | wc -l` prints 0 when the qube has no firewall rules. In the template, `systemctl is-enabled ssh.service` says whether sshd is enabled. The run collected the same facts with its own inventory script.
 +
 +## Not shown
 +
-+- No connection to sshd was tried, from the net qube or from anywhere else.
-+- The full upgrade was not run for real, so the effect of the removals on Salt management and on updates was not tried.
++- No connection to sshd was tried.
++- The simulated upgrade didn't test how the removals affect Salt management or updates.
 +- The run didn't use unman's prebuilt Kali template, which the topic also mentions in post 9.
 +
 +## Files
@@ -1441,7 +1460,9 @@ index 000000000..cda7f266d
 +
 +## Names and edits
 +
-+The machine was shared, so the run used unique names. The files replace them with `kali-template` and `kali-app`, and the host name with `<test-host>`. Two step titles in the log that named an internal record of this audit now say `PACKAGE INVENTORY`. Nothing else was changed.
++The files replace the unique names of the run with `kali-template` and `kali-app`, and the host name with `<test-host>`. Two step titles in the log that named an internal record of this audit now say `PACKAGE INVENTORY`. Nothing else was changed.
++
++Lines that start with `===` or `---` are labels that the test script printed before each step. So is the line in parentheses after the flush.
 +
 +Models used: test runs by Gemini 4 Neon, verification by Gemini 4 Neon, review by Claude Opus 5.5, check of the forum topic on 16 December and page by Claude Opus 5.5.
 +
@@ -3648,7 +3669,7 @@ index 000000000..83c254f8a
 +KALI_CLEANUP_DONE
 diff --git a/proofs/slchris__qubes-air__admin-api-policy-evaluation/README.md b/proofs/slchris__qubes-air__admin-api-policy-evaluation/README.md
 new file mode 100644
-index 000000000..42c2f3cc1
+index 000000000..4e4b288ad
 --- /dev/null
 +++ b/proofs/slchris__qubes-air__admin-api-policy-evaluation/README.md
 @@ -0,0 +1,28 @@
@@ -3669,13 +3690,13 @@ index 000000000..42c2f3cc1
 +| `qubes_air_25_grpc_stock` | the same, plus the policy that qubes-salt-config renders for the gRPC transport |
 +| `qubes_air_patched_no_direct_proxy` | both, without the rules that allow direct calls to the transport services on the relay |
 +
-+[summary.txt](summary.txt) also lists, for each variant, the Qubes Air services that these qubes may call, marked `allow`, or may call after a prompt, marked `ask`. The direct calls to the transport services on the relay show up as `allow` in the first two variants and are gone in the third. [The proof folder of the two advisories](../slchris__qubes-air__direct-transport-calls/README.md) covers those calls.
++[summary.txt](summary.txt) also lists, for each variant, the Qubes Air services that these qubes may call, marked `allow`, or may call after a prompt, marked `ask`. The direct calls to the transport services on the relay show up as `allow` in the first two variants and are gone in the third. In those service names, `remote-dev1` and `remote-secret2` are the RemoteVM names that the evaluation passed in the argument of a direct call. A rule with `*` as its argument matches any name. [The proof folder of the two advisories](../slchris__qubes-air__direct-transport-calls/README.md) covers those calls.
 +
 +## How it was made
 +
-+The first pass of the audit evaluated the policy offline, with qrexec's own policy parser, on a nested Qubes OS 4.3.2 test machine. KSM, Linux memory deduplication, was on at its host, which can't change an offline evaluation. For every service, source qube and target qube, the tool recorded the calls that the policy doesn't deny. No qube was started and no call was made, so this shows policy decisions only.
++The first pass evaluated the policy offline with qrexec's policy parser, on a nested Qubes OS 4.3.2 test machine. KSM was on at its host. An offline evaluation doesn't depend on memory or timing, so KSM can't change it. For every service, source qube and target qube, the tool recorded the calls that the policy doesn't deny. No qube was started and no call was made, so this shows policy decisions only.
 +
-+That output also names the other qubes of the shared test machine, so it is not published. [summarize.py](summarize.py) reads it and prints only service names and the kinds of decision. Its output is [summary.txt](summary.txt).
++That output also lists the other qubes of the shared test machine, so this folder doesn't copy it. This repository's copy of the lab working files, in the `work` folder, has it as `policy-matrix-results.json`. [summarize.py](summarize.py) reads it and prints only service names and the kinds of decision. Run on that file, it prints [summary.txt](summary.txt) exactly.
 +
 +Models used: policy analysis by Gemini 4 Neon, code of the summary script and text by Claude Opus 5.5.
 +
@@ -3773,15 +3794,15 @@ index 000000000..440e45b42
 +
 diff --git a/proofs/unman__qubes-task__dom0-repo-and-cli-crash/README.md b/proofs/unman__qubes-task__dom0-repo-and-cli-crash/README.md
 new file mode 100644
-index 000000000..101696a81
+index 000000000..b816ce70f
 --- /dev/null
 +++ b/proofs/unman__qubes-task__dom0-repo-and-cli-crash/README.md
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,61 @@
 +# qubes-task: the dom0 repository accepts more than unman's tasks, and `qubes-task list` crashes on a failed check
 +
-+The [setup page](https://qubes.3isec.org/tasks.html) of unman's qubes-task adds a repository to dom0 that isn't limited to his task packages. The repository file has no `includepkgs` line, so dom0 takes any package from it that unman's key signs, not only the `3isec-*` tasks. The repository metadata has no signature either: `repomd.xml.asc` answers 404. Each task package already runs Salt as root in dom0 from its install scriptlet, so unman's key controls dom0 by design, and a filter wouldn't change who is trusted.
++The [setup page](https://qubes.3isec.org/tasks.html) of unman's qubes-task has the user add a repository to dom0 that isn't limited to his task packages. The repository file has no `includepkgs` line, so dom0 takes any package from it that unman's key signs, not only the `3isec-*` tasks. The repository metadata has no signature either: `repomd.xml.asc` answers 404. dom0 runs the install scriptlets of every package from the repository as root, and four of the five task packages that were inspected run Salt there. So unman's key controls dom0 by design, and a filter wouldn't change who is trusted.
 +
-+`qubes-task list` crashes with a `NameError` when the update check fails. None of this is a security issue. The [audit notes](../../docs/audits/exp-u52-2026-12-14.md) give the verdict.
++`qubes-task list` crashes with a `NameError` when its call to qubes-dom0-update fails. None of this is a security issue. The [audit notes](../../docs/audits/exp-u52-2026-12-14.md) give the verdict.
 +
 +## Setup
 +
@@ -3790,7 +3811,6 @@ index 000000000..101696a81
 +| qubes-task | [unman/qubes-task](https://github.com/unman/qubes-task) at `39e88bd8748708b88b3189c0fd3dcb3fb9fe4318`, and the package `3isec-qubes-task-manager-2.0-1` from [qubes.3isec.org](https://qubes.3isec.org/rpm/r4.3/current/dom0/fc41/) |
 +| Qubes OS | 4.3.2 in a nested test machine under KVM, `qubes-core-dom0` 4.3.53-1, `qubes-core-qrexec-dom0` 4.3.15-1, on 14 December 2026 |
 +| KSM | on at the host that runs the test machine; no result here depends on memory or timing |
-+| dom0 changes | made under the host's lock and undone at the end: no `3isec` package, no unman key and no `3isec` repository file were left |
 +
 +## Results
 +
@@ -3800,7 +3820,7 @@ index 000000000..101696a81
 +| Signature of `3isec-qubes-task-manager-2.0-1` | `Header V4 RSA/SHA256 Signature, key ID 4731b36c: OK` | log 1 |
 +| The repository file from the setup page | `enabled = 1` and `gpgcheck = 1`, with no `includepkgs` and no `repo_gpgcheck` | log 1 |
 +| `qubes-task list` | 15 available tasks from `3isec-dom0-current`, exit 0 | log 1 |
-+| `qubes-task list` with an update check that fails | `Failed to list tasks: name 'result' is not defined`, exit 1 | log 1 |
++| `qubes-task list` with a broken repository | `Failed to list tasks: name 'result' is not defined`, exit 1 | log 1 |
 +| Install scriptlets of six packages | four of them run `qubesctl state.apply` in `%post`, and the one for `cacher` also applies a state to every template | list 2 |
 +| Repository metadata, 16 December 2026 | `repomd.xml` 200 and `repomd.xml.asc` 404, both for dom0 and for templates | check 3 |
 +| Package list, 16 December 2026 | older builds stay next to the newer ones, for example `3isec-qubes-admin` 1-3 and 1-4 | check 3 |
@@ -3809,17 +3829,17 @@ index 000000000..101696a81
 +
 +## Why the missing signature matters little here
 +
-+Qubes OS's own dom0 repository files don't set `repo_gpgcheck` either. They fetch the metadata through metalinks (file 4). dom0 checks the signature of every package. Unsigned metadata lets whoever controls the download hold back updates or offer an older signed build, and older builds stay in this repository. No downgrade to a build with a known flaw was tried.
++Qubes OS's own dom0 repository files don't set `repo_gpgcheck` either. They fetch the metadata through metalinks (file 4). dom0 checks the signature of every package. Unsigned metadata lets whoever controls the download hold back updates or offer an older build, and older builds stay in this repository. dom0 would still check the signature of such a build. The older builds were not checked for signatures, and no downgrade was tried.
 +
 +## Read from the code, not run
 +
 +- The install step [passes the package name it gets](https://github.com/unman/qubes-task/blob/39e88bd8748708b88b3189c0fd3dcb3fb9fe4318/qubes-task#L40) to qubes-dom0-update with `--assumeyes --allowerasing`. It doesn't check that the name starts with `3isec-`.
 +- The crash comes from [line 21](https://github.com/unman/qubes-task/blob/39e88bd8748708b88b3189c0fd3dcb3fb9fe4318/qubes-task#L21), which prints `result.stderr` where the command's result is named `available_result`.
-+- In `qubes-task-gui`, the method that installs a package passes the undefined name `packages` to its signal after a successful install. Log 1 prints that method, but the GUI wasn't started.
++- In `qubes-task-gui`, the method that installs a package [passes the undefined name `packages`](https://github.com/unman/qubes-task/blob/39e88bd8748708b88b3189c0fd3dcb3fb9fe4318/qubes-task-gui#L38) to its signal after a successful install. Log 1 prints that method, but the GUI wasn't started.
 +
 +## Related reports
 +
-+The repository still offers `3isec-qubes-git` 1.04-1 and `3isec-qubes-mullvad-vpn` 2025.9-2. Their problems are already covered by [unman/shaker#36](https://github.com/unman/shaker/pull/36) and by [Advisory 56](../../advisories/02-outside-threat-model-worth-fixing/56-MEDIUM-community-shared-folders-shaker-qusal-ansible-qubes-pass-and-split-tools.md), so this audit filed nothing new about them.
++The repository still offers `3isec-qubes-git` 1.04-1 and `3isec-qubes-mullvad-vpn` 2025.9-2. They contain `qubes.Git` and `update_dns.nft`, the files that [unman/shaker#36](https://github.com/unman/shaker/pull/36) and [Advisory 56](../../advisories/02-outside-threat-model-worth-fixing/56-MEDIUM-community-shared-folders-shaker-qusal-ansible-qubes-pass-and-split-tools.md) are about. Only the file lists were saved, so the audit neither compared the contents nor filed a new report.
 +
 +## Files
 +
@@ -3833,6 +3853,8 @@ index 000000000..101696a81
 +## Names and edits
 +
 +The host names are replaced with `<test-host>` and `<bare-metal-host>`, and the work paths with `<workdir>`. File 4 is the part of a longer read-only check that lists the repository files. Nothing else was changed.
++
++File 2 is the capture as it was made, and its file lists of the cacher package and the task manager end in the middle of a path. Lines that start with `===` or `---` are labels that the test script printed before each step.
 +
 +Models used: test runs and package inspection by Gemini 4 Neon, verification by Gemini 4 Neon, review and repository files by Claude Opus 5.5, HTTP check of 16 December and page by Claude Opus 5.5.
 +

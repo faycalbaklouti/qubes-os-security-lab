@@ -7,6 +7,6 @@ qrexec-daemon[3582251]: qrexec-daemon.c:184:handle_vchan_error: Error while vcha
 qrexec-daemon[3581821]: qrexec-daemon.c:184:handle_vchan_error: Error while vchan send buf, exiting
 ```
 
-Full log: PROOF_URL
+Full log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5e021234ee964f5b47483f99373542c141be0684/proofs/QubesOS__qubes-core-qrexec__261-v3/README.md
 
 Written with AI assistance (tests on a bare-metal Qubes OS 4.3.2 machine and this comment by Claude Opus 5.5, cuts by GPT 6.3 Astra, nothing checked by hand).
