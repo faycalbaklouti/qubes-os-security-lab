@@ -86,3 +86,17 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | text | Claude Opus 5.5 (prose_writer.py, clean context); cuts and reader test by GPT 6.3 Astra; one restored untested-scope phrase and the disclosure sentence by Claude Opus 5.5 (this lane) |
 | decision facts push item proof readme | Claude Opus 5.5 (this lane) |
 <!-- /models: QubesOS/qubes-notification-proxy#24 -->
+
+<!-- models: QubesOS/qubes-issues#11355 -->
+## Models used for each step of QubesOS/qubes-issues#11355
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution.json: no session record of the finder) |
+| verification | Claude Fable 5.2 (earlier advisory review); the bare-metal stock, patched and reverted run of 16 Dec quoted here by Claude Opus 5.5 |
+| review | unknown (earlier, no pre-posting review recorded); this rework: plan and prose council by GPT 6.3 Astra (rounds 1 and 2) |
+| text | Claude Opus 5.5 (prose_writer.py clean-context writer, then lane edits by Claude Opus 5.5), cuts by GPT 6.3 Astra; earlier versions Claude Opus 5.5 |
+| kind judgement | unknown (original tag); kept [bug:low] by Claude Opus 5.5 in this lane, not disputed by GPT 6.3 Astra |
+<!-- /models: QubesOS/qubes-issues#11355 -->
