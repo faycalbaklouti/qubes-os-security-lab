@@ -1,27 +1,45 @@
-# Retracted: `sys-gui` device-policy claims (#11323)
+# Retracted: `sys-gui` device-policy claims (qubes-issues#11323)
 
-> **Moved on 12 December 2026** from `advisories/02-outside-threat-model-worth-fixing/19-HIGH-OPTIN-sys-gui-device-backend-domain-check.md` to this `retracted/` folder, so that the ranked advisory folders list only active reports. The text below is unchanged. See the [retracted pages index](README.md).
+**Retracted. No security impact was demonstrated.** A Qubes OS maintainer explained that both reported behaviors are intended, and the issue was closed as not applicable. Don't treat this page as an active advisory, and don't apply a device-policy "fix" based on it.
 
-> **RETRACTED — no security impact demonstrated.** This filename retains its historical `HIGH` label only so links in the already-filed issue remain valid. Do not treat this page as an active advisory or apply a device-policy “fix” based on it.
+The file name keeps its old `HIGH` label, so a search for the old name still finds this page. The page moved here on 12 December 2026 from `advisories/02-outside-threat-model-worth-fixing/19-HIGH-OPTIN-sys-gui-device-backend-domain-check.md`, so that the ranked advisory folders list only active reports. The [retracted pages index](README.md) lists the others.
 
-On **2 December 2026**, Qubes OS maintainer `marmarek` [closed #11323 as not applicable](https://github.com/QubesOS/qubes-issues/issues/11323). The issue had reported a missing `backend_domain` authorization check (`H05A-04`) and an apparent bypass of `devices_denied` by auto-attachment (`H05A-03`). The maintainer explained why these do **not** cross the claimed security boundaries:
+## What was claimed
 
-1. The supplied `sys-gui` setup intentionally delegates full administrative control (`admin-global-permissions: 'rwx'`). A restricted Interface qube should **not** be granted device-modification permissions; use a limited policy rather than relying on a second implicit backend check.
-2. `devices_denied` guards against accidentally *manually* attaching a device in the UI. It is not a general deny policy for automatic assignments or API callers. Its narrower behavior is intentional.
+[qubes-issues#11323](https://github.com/QubesOS/qubes-issues/issues/11323) reported two things in the device handling of the Admin API:
 
-The old unit tests identified these code paths but did not establish a vulnerability. No security impact was demonstrated. **Do not reopen this report without a new, independently verified trust boundary or user-visible correctness regression.**
+1. A missing authorization check on the `backend_domain` of a device.
+2. An apparent bypass of `devices_denied` by automatic attachment.
 
-**Important patch warning:** The historical [`03-qubes-core-admin-firewall-restore-devices.patch`](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) still includes changes to `H05A-03` and `H05A-04`. It must be **split before any upstream proposal**: remove the retracted device-policy changes, then independently test the unrelated firewall/restore changes it contains. A clean `git am` or an old passing test does not make its device changes appropriate.
+## Why it was retracted
 
-This retraction does **not** cover `H05A-05` (`tag-created-vm-with` after paranoid restore), a separate claim assessed under [#11317](https://github.com/QubesOS/qubes-issues/issues/11317) and [its own advisory](RETRACTED-03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md).
+On 2 December 2026 the Qubes OS maintainer marmarek closed the issue as not applicable. He explained why neither point crosses the claimed security boundary:
 
-## Program Counter (`PC` / `RIP`) control proof & verification
+1. The `sys-gui` setup in the report delegates full administrative control on purpose (`admin-global-permissions: 'rwx'`). A restricted interface qube should not be given permission to change devices at all. Use a limited policy for such a qube, and don't rely on a second, implicit backend check.
+2. `devices_denied` guards against attaching a device manually in the UI by accident. It is not a general deny policy for automatic assignments or API callers. Its narrower behavior is intended.
 
-- **Cross-boundary `PC` / `RIP` verdict:** RETRACTED / working as intended upstream (`Class A2` Python device-extension logic: `PC_CONTROLLED = 0`)
-- **What the proof shows:** In plain English: this retracted report concerned Python Admin API device-assignment validation (closed upstream as intended behavior, with no security impact demonstrated). Static Python AST verification (`py_ast_boundary_check.py`) confirms `0` native pointer writes, `0` `eval`/`exec`, and `PC_CONTROLLED = 0`.
-- **Proof artifacts & recorded trace:** [`lane-13-core-admin-restore-dispvm.md`](../../verification/pc-control-proofs/proofs/lane-13-core-admin-restore-dispvm.md) (JSON verdict: [`lane-13-core-admin-restore-dispvm.json`](../../verification/pc-control-proofs/verdicts/lane-13-core-admin-restore-dispvm.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
-- **Reproduce from a clone of this repository:**
-  ```bash
+The old unit tests identified these code paths, but they did not establish a vulnerability. Don't reopen this report without a new, independently verified trust boundary or a user-visible correctness regression.
+
+## The old combined patch is withdrawn
+
+The historical [`03-qubes-core-admin-firewall-restore-devices.patch`](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) changed both device behaviors that this page retracts. It is withdrawn, and the file under that name is now a placeholder without a diff. Don't revive its device-policy changes. A clean `git am` or an old passing test would not make them appropriate.
+
+The old patch also touched unrelated firewall and restore problems. Those now have separate patches that were tested on their own, listed in the [patch index](../../patches/verified/core-python/README.md).
+
+## What this retraction does not cover
+
+A separate claim about `tag-created-vm-with` after a paranoid restore was assessed under [qubes-issues#11317](https://github.com/QubesOS/qubes-issues/issues/11317). [Its own page](RETRACTED-03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md) retracts only the unassisted escalation chain. The narrower defects in tag and feature handling stay documented there and in [`02-MEDIUM`](../02-outside-threat-model-worth-fixing/02-MEDIUM-paranoid-backup-restore-and-net-fake-ip-validation.md).
+
+## Code execution: what was checked
+
+No code execution was demonstrated, and the static check found none in the code it examined. The report concerned device-assignment validation in the Python Admin API. The static check `py_ast_boundary_check.py` reads the Python syntax tree. It found 0 native pointer writes and 0 uses of `eval` or `exec`. The analysis classifies the code as `Class A2`, Python device-extension logic, with `PC_CONTROLLED = 0`.
+
+The [proof notes](../../verification/pc-control-proofs/proofs/lane-13-core-admin-restore-dispvm.md) come with a [JSON verdict](../../verification/pc-control-proofs/verdicts/lane-13-core-admin-restore-dispvm.json). The [proof index](../../verification/pc-control-proofs/README.md) has the matrix of unusual mechanisms `M1` to `M12`. [Trace 46](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt) is the recorded run.
+
+To run the proof from a clone of this repository:
+
+```bash
 PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-13-core-admin-restore-dispvm/tests/run_test.py
-  ```
+```
 
+Models used: finding and verification by one Claude model and one Gemini model, one as hunter and one as verifier. The [third-pass ledger](../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md) records this pairing, with Claude Fable 5.2 or Opus 5.5 on one side and Gemini 4 Carbon or 4 Neon on the other. The ledger does not record which model did which step. Text by Claude Fable 5.2, with edits by Claude Opus 5.5.
