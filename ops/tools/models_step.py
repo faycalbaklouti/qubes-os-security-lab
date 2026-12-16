@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 
@@ -18,7 +19,7 @@ SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMa
 PROOF = re.compile(r'https://github\.com/faycalbaklouti/qubes-os-security-lab/(?:blob|tree|raw)/[0-9a-f]{7,40}/proofs/([\w.-]+)/')
 UNDO = f'cd {TRACKER} && git reset -q --hard HEAD && git clean -q -fd'
 READY_ITEMS = r'''
-import json, os, glob
+import hashlib, json, os, glob
 Q = "/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE"; R = "/srv/qubes-lab/runs/completion-20261212"
 out = []
 for p in sorted(glob.glob(Q + "/items/RESUBMIT-V3-*.json")):
@@ -35,9 +36,35 @@ for p in sorted(glob.glob(Q + "/items/RESUBMIT-V3-*.json")):
         continue
     if verdict is None and os.path.exists(f"{Q}/prejudge/{i}"):
         continue
+    # Listed already and its record unchanged since (16 Dec: an item waiting on another was listed again every pass).
+    if verdict is None and it.get("models_listed") == hashlib.sha256(json.dumps(it.get("models"), sort_keys=True).encode()).hexdigest():
+        continue
     if status.startswith(("done", "blocked")) and isinstance(it.get("models"), dict) and str(it.get("proof", "")).startswith("http"):
         out.append(i)
 print(json.dumps(out))
+'''
+
+
+# The models record of the item that owns a target's body (PR or issue) and links the same proof folder; a not yet
+# delivered one wins over a delivered one, then the newest.
+MAIN_MODELS = r'''
+import json, os, glob, sys
+Q = "/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE"
+target, folder = sys.argv[1], sys.argv[2]
+best = None
+for p in glob.glob(Q + "/items/*.json"):
+    try:
+        it = json.load(open(p))
+    except ValueError:
+        continue
+    if it.get("target") != target or it.get("kind") not in ("pr-revision", "pr-keep", "pr-body-edit", "issue-edit", "body-edit", "new-pr", "new-issue"):
+        continue
+    if not isinstance(it.get("models"), dict) or f"/proofs/{folder}/" not in str(it.get("proof") or ""):
+        continue
+    rank = (not os.path.exists(Q + "/done/" + os.path.basename(p)[:-5] + ".md"), os.path.getmtime(p))
+    if best is None or rank > best[0]:
+        best = (rank, it["models"])
+print(json.dumps(best[1] if best else None))
 '''
 
 
@@ -98,7 +125,13 @@ def list_models(item_ids):
             if not readme:
                 print(f'MODELS-SKIP {item_id}: {folder}/README.md is not in the tracker', flush=True)
                 continue
-            new = with_section(readme, item['target'], models_section(item['target'], item['models']))
+            models = item['models']
+            if item.get('kind') in ('comment', 'reply'):
+                # The table describes the PR or issue; a comment names its models in its own closing line, so it must not
+                # replace the table of the item that owns the body (16 Dec: qubes-manager#488, core-agent-linux#712).
+                owner = ssh('aws', f"python3 - {shlex.quote(item['target'])} {shlex.quote(folder)}", MAIN_MODELS).stdout.strip()
+                models = json.loads(owner or 'null') or models
+            new = with_section(readme, item['target'], models_section(item['target'], models))
             if new != readme:
                 ssh('aws', f'cat > {readme_path}', inp=new)
                 changed.append(item['target'])
@@ -141,8 +174,11 @@ def point_at(item_id, folder, sha):
         if key == 'body_file' and 'body_sha256' in item:
             item['body_sha256'] = hashlib.sha256(repoint(current.stdout, folder, sha).encode()).hexdigest()
     item['proof'] = repoint(item['proof'], folder, sha)
-    item['notes'] = ((item.get('notes') or '') + f' Pipeline (models_step.py): the proof page lists the models for each step (tracker '
-                     f'{sha[:12]}); the proof links in the texts now point at that commit, and nothing else changed.')
+    note = (f' Pipeline (models_step.py): the proof page lists the models for each step (tracker {sha[:12]}); the proof links in '
+            'the texts now point at that commit, and nothing else changed.')
+    if note not in (item.get('notes') or ''):
+        item['notes'] = (item.get('notes') or '') + note
+    item['models_listed'] = hashlib.sha256(json.dumps(item.get('models'), sort_keys=True).encode()).hexdigest()
     ssh('aws', f'cat > {Q}/items/{item_id}.json', inp=json.dumps(item, indent=1) + '\n')
     return f'MODELS-LISTED {item_id} {folder} {sha[:12]}'
 

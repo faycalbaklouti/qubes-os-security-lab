@@ -9,10 +9,13 @@ L = '/home/user/sec/ledger'
 B = f'{L}/briefs'
 R = '/srv/qubes-lab/runs/completion-20261212'
 SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
-MAX_LANES = int(os.environ.get('PREJUDGE_MAX_LANES', '6'))
+MAX_LANES = int(os.environ.get('PREJUDGE_MAX_LANES', '8'))
 BATCH = int(os.environ.get('PREJUDGE_BATCH', '6'))
-JUDGE_HOST = os.environ.get('PREJUDGE_HOST', 'aws2')  # lanes4 unreachable since 15 Dec ~19:59Z
-RUNNER_HOSTS = ('aws2', 'lanes4')
+# Judges of answers to a maintainer's review may start past MAX_LANES by this many (user, 16 Dec: maintainer reviews first).
+MAINTAINER_EXTRA = int(os.environ.get('PREJUDGE_MAINTAINER_EXTRA', '3'))
+JUDGE_HOST = os.environ.get('PREJUDGE_HOST', 'aws2')
+# lanes4 is gone with the old AWS account (15 Dec); every ssh to it cost a 15 s timeout per call and pass.
+RUNNER_HOSTS = tuple(os.environ.get('PREJUDGE_RUNNERS', 'aws2').split(','))
 FAMILIES = {
     'rework': {'kinds': ('pr-revision', 'pr-keep', 'pr-body-edit'), 'prefix': 'PREJUDGE',
                'template': f'{B}/RESUBMIT-PREJUDGE.template.md', 'needs_body': True, 'writer_only': False},
@@ -67,7 +70,7 @@ for p in sorted(glob.glob(f'{Q}/items/*.json')):
                 continue
         except OSError:
             continue
-    out.append([i, lane])
+    out.append([i, lane, item.get('priority') == 'maintainer' or item.get('kind') == 'reply' or bool(item.get('in_reply_to'))])
 print(json.dumps(out))
 '''
 
@@ -132,18 +135,23 @@ def writer_lanes(lanes):
 def launch(family, spec, header, stamp):
     ready = json.loads(ssh('aws', 'python3 -', LIST_READY % (spec['kinds'], spec['needs_body'])).stdout or '[]')
     if spec['writer_only']:
-        ok = writer_lanes({lane for _, lane in ready if lane})
-        ready = [[i, lane] for i, lane in ready if lane in ok]
-    ids = [i for i, _ in ready]
-    if not ids:
+        ok = writer_lanes({lane for _, lane, _ in ready if lane})
+        ready = [r for r in ready if r[1] in ok]
+    if not ready:
         return
+    # Answers to a maintainer's review go first, each in a judge of its own, and may pass the lane cap by MAINTAINER_EXTRA
+    # (user, 16 Dec: "minimize latency on replies to maintainers when they review code ... but don't compromise on the
+    # quality of anything"); the judge and its checks are the same for every item.
+    first = [i for i, _, urgent in ready if urgent]
+    rest = [i for i, _, urgent in ready if not urgent]
+    batches = [[i] for i in first] + [rest[k:k + BATCH] for k in range(0, len(rest), BATCH)]
     running = []
     for rhost in RUNNER_HOSTS:
         running += ssh(rhost, f"for d in /srv/lanes/{spec['prefix']}-*/; do [ -e $d/started.at ] && [ ! -e $d/exit.code ] && echo x; done").stdout.split()
     template = open(spec['template']).read()
-    for k in range(max(0, MAX_LANES - len(running))):
-        batch = ids[k * BATCH:(k + 1) * BATCH]
-        if not batch:
+    started = 0
+    for k, batch in enumerate(batches):
+        if len(running) + started >= MAX_LANES + (MAINTAINER_EXTRA if batch[0] in first else 0):
             break
         lane = f"{spec['prefix']}-{stamp}-{k + 1}"
         claimed = [i for i in batch if ssh('aws', f'mkdir -p {R}/JUDGE-QUEUE/prejudge && mkdir {R}/JUDGE-QUEUE/prejudge/{i}').returncode == 0]
@@ -158,6 +166,7 @@ def launch(family, spec, header, stamp):
             for i in claimed:
                 ssh('aws', f'rmdir {R}/JUDGE-QUEUE/prejudge/{i}')
         else:
+            started += 1
             watch_path = f'{L}/lane_status.watch'
             watched = set(open(watch_path).read().split()) if os.path.exists(watch_path) else set()
             if lane not in watched:

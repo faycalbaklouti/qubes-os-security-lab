@@ -11,7 +11,7 @@ This skill is the process. `qubes-code-quality` and `qubes-description-quality` 
 
 ## Who writes
 
-- Patches and commits: Claude Fable 5.2 (user, 14 Dec). Another model may prototype a fix to test a finding, but the code that is sent is Fable's.
+- Code (patches, commits and every prototype of a fix): Claude only, from the first version on: Fable 5.2, Fable 5.1 or Opus 5.5 (user, 14 and 16 Dec: "it's likely preferable opus 5.5 or fable 5.2 always writes the initial code in the chain", "fable 5.1 too its ok"). Gemini 4 Neon/Carbon and GPT 6.3 Astra/6.2 Sol review, test and analyse, and write no fix code.
 - Prose (PR descriptions, issues, replies, mails): Claude Fable 5.2, the winner of the blind comparison PROSE-AB-20261214 (12 votes to 2 against Opus 5.5, fewer factual errors); Claude Opus 5.5 when Fable declines; never Gemini. Texts are written in remote writer lanes and posted by judges, who don't write.
 - One critic per round, always from a model family other than the author's (the tool picks it: GPT 6.3 Astra first, Gemini 4 Neon or Carbon when a critic fails or refuses). At most three rounds: if round 3 still has blocking points, stop and hold the item for the orchestrator with those points in SUMMARY.md and STATUS; `council.py` refuses rounds above 4. (User, 15 Dec: "tone down the multi model verification abit, right now it's using too many models and back and forths".)
 

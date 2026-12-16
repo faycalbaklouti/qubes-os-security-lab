@@ -68,12 +68,40 @@ def test_an_item_waits_until_the_items_it_follows_are_posted(tmp_path):
 
     def ready():
         out = subprocess.run([sys.executable, '-'], input=script, capture_output=True, text=True, check=True)
-        return sorted(i for i, _lane in json.loads(out.stdout))
+        return sorted(row[0] for row in json.loads(out.stdout))
     assert ready() == ['FIRST', 'FREE']
     (q / 'done' / 'FIRST.md').write_text('posted\n')
     assert ready() == ['AFTER', 'DEP', 'FREE']
     (q / 'done' / 'NO-SUCH-ITEM.md').write_text('posted\n')
     assert ready() == ['AFTER', 'DEP', 'FREE', 'GONE']
+
+
+def test_answers_to_a_maintainer_review_go_first_each_alone_and_past_the_cap(monkeypatch, tmp_path):
+    ready = [['A', 'L1', False], ['B', 'L1', False], ['M1', 'L2', True], ['C', 'L1', False], ['M2', 'L3', True]]
+    template = tmp_path / 'template.md'
+    template.write_text('{ITEMS}')
+    spec = {'kinds': ('comment',), 'prefix': 'POSTJUDGE', 'template': str(template), 'needs_body': False, 'writer_only': False}
+    for name, value in (('B', str(tmp_path)), ('L', str(tmp_path)), ('RUNNER_HOSTS', ('aws2',)), ('MAX_LANES', 3), ('BATCH', 2),
+                        ('MAINTAINER_EXTRA', 1)):
+        monkeypatch.setattr(pl, name, value)
+    judged = []
+
+    def start(args, **kwargs):
+        judged.append(open(args[5]).read())
+        return subprocess.CompletedProcess(args, 0, 'REMOTE-LANE-STARTED x', '')
+    monkeypatch.setattr(pl.subprocess, 'run', start)
+
+    def launch_with(running):
+        judged.clear()
+
+        def ssh(host, cmd, inp=None):
+            out = json.dumps(ready) if inp is not None else 'x\n' * running if cmd.startswith('for d in') else ''
+            return subprocess.CompletedProcess(cmd, 0, out, '')
+        monkeypatch.setattr(pl, 'ssh', ssh)
+        pl.launch('post', spec, '', 'stamp')
+        return list(judged)
+    assert launch_with(0) == ['M1', 'M2', 'A, B']
+    assert launch_with(3) == ['M1']
 
 
 def test_a_claim_without_a_verdict_is_released_after_three_hours(queue):

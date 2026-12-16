@@ -1,5 +1,6 @@
 import json
 import subprocess
+import sys
 
 import pytest
 
@@ -67,6 +68,42 @@ def test_one_push_lists_every_item_and_each_points_at_it(lab, capsys):
     assert item(files, 'A')['proof'] == item(files, 'B')['proof'] == LINK.format(sha=sha, folder='shared')
     assert sha in files[item(files, 'A')['body_file']]
     assert 'MODELS-SKIP C' in capsys.readouterr().out
+
+
+def test_a_comment_keeps_the_table_of_the_item_that_owns_the_body(lab, monkeypatch):
+    files, gate_calls, add = lab
+    add('BODY', 'f', 'o/r#1')
+    add('ASK', 'f', 'o/r#1')
+    body = dict(item(files, 'BODY'), kind='pr-body-edit', models={'code': 'Claude Fable 5.1', 'review': 'GPT 6.3 Astra'})
+    files[f'{ms.Q}/items/BODY.json'] = json.dumps(body)
+    files[f'{ms.Q}/items/ASK.json'] = json.dumps(dict(item(files, 'ASK'), kind='comment', models={'text': 'Claude Opus 5.5'}))
+    inner = ms.ssh
+
+    def ssh(host, cmd, inp=None, timeout=300):
+        if inp == ms.MAIN_MODELS:
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(body['models']), '')
+        return inner(host, cmd, inp, timeout)
+    monkeypatch.setattr(ms, 'ssh', ssh)
+    ms.main(['models_step.py', 'ASK'])
+    readme = files[f'{ms.TRACKER}/proofs/f/README.md']
+    assert 'Claude Fable 5.1' in readme and 'GPT 6.3 Astra' in readme and 'Claude Opus 5.5' not in readme
+    ms.main(['models_step.py', 'ASK'])
+    assert item(files, 'ASK')['notes'].count('Pipeline (models_step.py)') == 1
+    assert item(files, 'ASK')['models_listed']
+
+
+def test_main_models_picks_the_open_body_item_of_the_same_target_and_folder(tmp_path):
+    (tmp_path / 'items').mkdir()
+    (tmp_path / 'done').mkdir()
+    link = LINK.format(sha='2' * 40, folder='f')
+    rows = {'OLD': ('pr-revision', 'o/r#1', {'code': 'old'}), 'NEW': ('pr-body-edit', 'o/r#1', {'code': 'new'}),
+            'ASK': ('comment', 'o/r#1', {'text': 'ask'}), 'OTHER': ('pr-body-edit', 'o/r#2', {'code': 'other'})}
+    for i, (kind, target, models) in rows.items():
+        (tmp_path / 'items' / f'{i}.json').write_text(json.dumps({'kind': kind, 'target': target, 'proof': link, 'models': models}))
+    (tmp_path / 'done' / 'OLD.md').write_text('posted\n')
+    script = ms.MAIN_MODELS.replace('/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE', str(tmp_path))
+    out = subprocess.run([sys.executable, '-', 'o/r#1', 'f'], input=script, capture_output=True, text=True, check=True)
+    assert json.loads(out.stdout) == {'code': 'new'}
 
 
 def test_a_lane_change_made_while_the_step_runs_survives(lab, monkeypatch):
