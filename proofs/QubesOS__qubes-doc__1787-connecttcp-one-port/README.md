@@ -6,7 +6,8 @@ QubesOS/qubes-doc#1787 names the port in the rules of examples 1 and 2 (`+444`),
 
 ```
 tested tree   a21020259af9b1281331ed85d577d952d69df073
-commit        a7918c812f266cea01c90695e00db3c5a89345bb (one commit)
+commit        a7918c812f266cea01c90695e00db3c5a89345bb (one commit, as tested)
+on the PR     d7a88f06d8549fb1d0694e9b298017bcdbd75a06 (the same tree and message, signed)
 base          qubes-doc main 43dfee9c459220c6460312505deecd9e7cc1e681
 ```
 
@@ -76,6 +77,4 @@ The run used a test host that other tests share. The three qubes, the policy fil
 - `scripts/connecttcp.sh`: the steps, run in dom0.
 - `patch/`: the change.
 
-Models used: finding by a Claude model whose version the record doesn't name, verification by Claude Fable 5.2, patch by Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5, text by Claude Fable 5.2.
-
-Written with AI assistance.
+Written with AI assistance: AI models did every step on this page, and no one checked the results by hand.
