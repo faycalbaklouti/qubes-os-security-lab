@@ -20,6 +20,7 @@ THE STANDARD (every text you hand over meets it)
 - Keep the title's `[kind:priority]` tag. If you think it should change, say so with the reason in the item's notes: the orchestrator has it judged, because an issue and its fix PRs share one tag.
 
 WORK, for each issue: R/{LANE}/ISSUE-<repo>-<number>/ with FACTS.md, body.md, title.txt (only when the title changes), the style checker's output (`~/.omo/agent/skills/qubes-description-quality/tools/style-check --kind issue --repo <owner/repo> --title "<title>" body.md`, no FAIL, one sentence per WARN) and the council record path. Then queue one item as R/JUDGE-QUEUE/items/{LANE}-<repo>-<number>.json with these fields (the apply tool refuses an item without them):
+   An item that answers a maintainer's review or question also carries `"priority": "maintainer"`; the pipeline judges and applies those first (user, 16 Dec: maintainer reviews first).
    {"id": "{LANE}-<repo>-<number>", "lane": "{LANE}", "kind": "issue-edit", "target": "<owner>/<repo>#<number>",
     "title": "<the title as it should read>", "planned": ["<absolute path of body.md>", "<absolute path of title.txt, only when the title changes>"],
     "body_file": "<absolute path of body.md>", "title_file": "<absolute path of title.txt, only when the title changes>",

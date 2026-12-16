@@ -1,0 +1,10 @@
+
+
+## 2026-12-16T18:44:43Z: orchestrator decision of 18:25Z, take the icccm-body round-3 cuts (session 01a2801c, Claude Opus 5.5, PI_MODEL=claude-opus-5-5)
+
+- Took all 8 round-3 body cuts (cut text 1d33a889 -> cuts-icccm/). Title kept. Tree 04b30a80, commits, bundle, patch, proof README r4, disclosure sentence and reply unchanged.
+- Plan council REV-193-MARMAREK-A2-icccm-cuts (GPT 6.3 Astra): r1 blocking 4, r2 blocking 2, r3 blocking 1, all answered in RESPONSES.md on both hosts. Changes taken from it: line 1 opens with the symptom and keeps the security grounds as "This was demonstrated on Qubes OS 4.3.2's default xfwm4 desktop without user action: ..." (no first-person verification; the raw cut text FAILs security-grounds); the taskbar screenshots are embedded in the testing fold; the run-7 folds name their command; new plain folds quote run 1's main reproducer lines, the 13 must-keep PASS lines and the build log (all verbatim, checked with grep -F); the main counts 5/5, 88/105 and 70.8% are attributed to run 1 (same host and boot_id 7824a2b8 as run 7).
+- Body: cuts-icccm/body-icccm.md sha256 4e6a6cf3, style-check pr-body 0 FAIL, 6 WARN (all S6 on the required one-sentence disclosure).
+- HELD: round 3 is council.py's last round and it blocked; its one point (run-1 attribution) is fixed but unreviewed. The queued item and body-icccm.md (1d33a889) are NOT changed, so the pipeline doesn't re-judge an item with a blocked council. Ready draft: queue-drafts/REV-193-MARMAREK-A2-revision-icccm.json (body sha 4e6a6cf3, "priority": "maintainer", council record, notes).
+- To unblock: the orchestrator writes GRANT-ROUND-4 in /srv/lanes/council/REV-193-MARMAREK-A2-icccm-cuts/ on aws2; round 4 (--kind plan, same inputs plus RESPONSES-cuts-r3) on body 4e6a6cf3; if clean, copy cuts-icccm/body-icccm.md over body-icccm.md and the draft over JUDGE-QUEUE/items/REV-193-MARMAREK-A2-revision-icccm.json. Or the orchestrator accepts body 4e6a6cf3 as is in ORCHESTRATOR-DECISIONS.md.
+- #193 thread checked at 2026-12-16T18:44:43Z: nothing from anyone but us after marmarek's 12:56:56Z comment (14:21Z and 15:00Z are our own tracker commits).

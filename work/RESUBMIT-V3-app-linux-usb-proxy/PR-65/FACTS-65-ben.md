@@ -41,7 +41,7 @@ Collected by Claude Opus 5.5 (this lane) from the code, not from memory. Every r
 ## Point 2 and the design question
 - ben says it's fine to reopen #65 and continue.
 - The cache is no longer on main, so #65 can go two ways. Question for ben: should #65 bring the cache back with these fixes, or would he rather restore it himself and have #65 rebase on it?
-- Ready, not pushed: a branch on main with his fbe494a unchanged (his authorship), the backend fix, the undo-on-failure fix, and the three tests in their own commit. Diff against main: 2 files changed, 73 insertions(+), 15 deletions(-).
+- Ready, not pushed: a branch on main with his fbe494a unchanged (his authorship), the backend fix, the undo-on-failure fix, and the three tests in their own commit. Diff against main: 2 files changed, 75 insertions(+), 16 deletions(-). The detach rollback writes into the port map it updated, like attach, so a QubesDB refresh during the call is not overwritten (shape round 1).
 
 ## Disclosure
 - Review of the cache code and ben's commits, the tests, the branch: Claude Opus 5.5. Reply texts: prose_writer.py (model in its MODEL.txt). Cut-only check: council.py critic (model in the round's SUMMARY.md).

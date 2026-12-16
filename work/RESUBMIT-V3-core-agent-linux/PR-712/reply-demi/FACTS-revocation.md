@@ -70,22 +70,50 @@ ramfs over `private-keys-v1.d`. A real tzdata package is signed with the publish
   trust check reads `PIPESTATUS[1]` after an `[[ ]]` test has already reset it (v7.1.0 lines 591-603). pacman itself
   refuses the package, so this doesn't change the answer. Tracker note only.
 
-## 5. Decision
+## 5. Decision (corrected 16 Dec after plan round 2)
 
-A revocation adds no protection beyond the PR. The repair deletes the key and gpg clears its ownertrust with it.
-A copy that comes back later, from a keyserver, WKD or a user, is untrusted, and pacman refuses its signatures. A
-revocation certificate can't be applied to a deleted key, and a `-revoked` list only disables keys still in the
-keyring. Keeping the key just to revoke it would add a fingerprint list of every published build, the shape the
-first version of this PR had and that was removed. No code change; no revision item.
+Under pacman's default TrustedOnly policy, which every repository of the template uses (section 6), a revocation
+adds no protection beyond the PR. The repair deletes the key and gpg clears its ownertrust with it. A copy that comes
+back later, from a keyserver, WKD or a user, has no ownertrust and no signature from a trusted key, so its validity
+is not full, and pacman refuses its signatures (container, section 4). A revocation certificate can't be applied to a
+deleted key, and a `-revoked` list only disables keys still in the keyring.
+
+The two other designs are different things and cost different things:
+- B, revoke instead of delete: the repair already knows the template's own key, so this needs no fingerprint list.
+  It needs the revocation made (the old secret key is still on the root volume below the ramfs) or taken from
+  `openpgp-revocs.d`, imported only after the re-signing succeeded, and checked; the revoked public key stays in
+  the keyring. Its gain is under TrustAll only (section 6).
+- C, ship revocations or entries in the repository's existing `archlinux/PKGBUILD-keyring-revoked` (installed as
+  `/usr/share/pacman/keyrings/qubesos-vm-revoked`, today one fingerprint): needs every published build's
+  fingerprint since January 2021, and a `-revoked` entry does nothing for a key that is no longer in the keyring.
+
+No code change; no revision item. B is the alternative if the maintainers want the key kept as revoked.
 
 Evidence tier: source reading plus a container run with a keyring made the builder's way, not the published
 template's own keyring (its extract on the lab host no longer exists). The repair itself ran on the published
 template live and in the container cases on the proof page.
+
+## 6. Other trust policies (added 16 Dec after plan round 2)
+
+- Every repository in the template uses pacman's default trust level: the Qubes repository drop-ins carry no
+  SigLevel (qubes-builder-archlinux 02f6d3b `repos/archlinux-qubes-repo-4.3-current.conf`), the builder adds
+  `SigLevel = PackageRequired` for multilib (`template_archlinux/04_install_qubes.sh` line 28), and the global
+  default is TrustedOnly (pacman.conf(5) 7.1.0, lines 345-362).
+- pacman.conf(5) 7.1.0 line 351: TrustAll requires the key to be in the keyring but no trust level. pacman 7.1.0
+  `lib/libalpm/signing.c` lines 826-861: a VALID signature of unknown validity passes when unknown trust is allowed.
+  So under TrustAll a re-imported published key would be accepted. Lines 676-697 accept only GPG_ERR_NO_ERROR and
+  GPG_ERR_KEY_EXPIRED as good; a revoked key's signature is expected to report a revocation error (gpgme's status for
+  a revoked key, not read in gpgme's source here) and so be refused. Not tested.
+- Under TrustAll the attacker doesn't need the published key: any key in the keyring passes, and for a signature
+  from an unknown key pacman asks to import it from WKD or a keyserver (`signing.c` lines 942-954,
+  `_alpm_key_import` lines 471-500), a question that `--noconfirm` answers with its preset, yes
+  (`src/pacman/util.c` `yesno()` preset 1, `question()` lines 1736-1739). Source reading; not tested.
 
 ## Model record
 
 | Step | Model |
 |---|---|
 | sources, container run, this fact sheet, decision | Claude Opus 5.5 (this session, PI_MODEL=claude-opus-5-5) |
-| reply text | Claude Opus 5.5 via prose_writer.py (see MODEL.txt) |
+| plan review (round 2) | GPT 6.3 Astra (council round 2, --kind plan) |
+| reply text | Claude Fable 5.1 via prose_writer.py (reply-demi/writer-MODEL.txt) |
 | reply cut round | council critic, see COUNCIL/RESUBMIT-V3-core-agent-linux-712-reply-demi/round-1 |

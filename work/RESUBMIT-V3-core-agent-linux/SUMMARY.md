@@ -147,3 +147,20 @@ the proof README are updated. Style checks: commit messages 0 failures (the `fir
 | #712 | no revocation: adds no protection beyond deleting the key (ownertrust cleared; re-imported copy untrusted and refused by pacman; revocation can't apply to a deleted key) | unchanged | PR-712/revocation/reimport-run3.txt, proof page section "If the published key comes back" (republish needed) | RESUBMIT-V3-core-agent-linux-712-reply-demi (comment) |
 
 Models: sources, container check, decision, facts, proof section: Claude Opus 5.5. Reply text: Claude Fable 5.1 (prose_writer). Cut and reader round: GPT 6.3 Astra. style-check: reply 0 FAIL 0 WARN; proof README 0 FAIL, 3 WARN all on the per-step model line, which the rules place on the proof page.
+
+
+## Hold answered 16 Dec 18:37Z: RESUBMIT-V3-core-agent-linux-712-reply-demi (reply to DemiMarie on #712)
+
+| Step | Result | Model |
+|---|---|---|
+| PLAN.md (options A keep/no, B revoke instead of delete, C ship a revoked list, D ask back) | reply-demi/PLAN.md | Claude Opus 5.5 |
+| plan round (council round 2, --kind plan) | blocking 2: narrow to TrustedOnly; B needs no fingerprint list. Both fixed, choice A narrowed (round-2 RESPONSES.md) | GPT 6.3 Astra |
+| source check for the fixes (pacman 7.1.0 signing.c, util.c; qubes-builder-archlinux 02f6d3b repos/) | FACTS-revocation.md sections 5-6 | Claude Opus 5.5 |
+| proof page section: trust-level paragraph (source reading, labelled untested) | style-check --kind issue 0 FAIL, 3 WARN on the per-step model line (belongs on the proof page) | Claude Opus 5.5 |
+| reply text from reply-facts-v2.md | prose_writer.py, writer-v2-MODEL.txt | Claude Fable 5.1 |
+| disclosure sentence (names GPT 6.3 Astra's review and cuts) | added before round 3 | Claude Opus 5.5 |
+| cut-only round (council round 3, --kind reply) | clean, 10 cuts taken, reply-final.txt = cut-reply.txt byte for byte (sha256 e2db0e05...) | GPT 6.3 Astra |
+
+style-check --kind reply: 0 FAIL, 1 WARN (S6 semicolon in the cut text, kept: the second clause is the evidence for
+the first). Item updated in place with "priority": "maintainer"; "proof" now points at the proof-for-publish folder,
+which must be republished (new paragraph) before PROOF_URL is replaced. No revision item: the PR is unchanged.

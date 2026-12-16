@@ -21,6 +21,7 @@ WORK, for each PR
 3. If you keep the code: split the tests into their own commit(s) if needed, check that each commit passes on its own, and run the shape round on the final tree; if it says shrink, go back to step 2. A commit split alone needs no new end-to-end run: the tree is unchanged.
 4. Write PR-<number>/FACTS.md: symptom, who is affected and when, cause, the change, why this design, verification (where it ran, before and after, the decisive lines, untested scope, proof link), limits, references, and the security grounds first for a `[sec:*]` PR. Then run prose_writer.py and the prose round as above, and save the final text as PR-<number>/body.md.
 5. Queue one item per PR as /srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/items/{LANE}-PR-<number>.json with these fields; the apply tool refuses an item without them (JUDGE-QUEUE/README.md, "Adding an item"):
+   An item that answers a maintainer's review or question also carries `"priority": "maintainer"`; the pipeline judges and applies those first (user, 16 Dec: maintainer reviews first).
    {"id": "{LANE}-PR-<number>", "lane": "{LANE}", "kind": "pr-revision" (code or commits changed) or "pr-keep" (code and commits unchanged, new body),
     "target": "{REPO}#<number>", "branch": "<the PR's head branch>", "base": "<the PR's base branch>",
     "tree_hash": "<git rev-parse HEAD^{tree} of the final branch>", "head_commit": "<final commit>", "pr_head_seen": "<the PR head sha you read>",

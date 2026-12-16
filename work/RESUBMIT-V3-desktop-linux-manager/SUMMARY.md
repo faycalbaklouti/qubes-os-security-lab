@@ -86,3 +86,14 @@ The four pre-judge holds (PR-363, 365, 366, 368) were already answered by the ea
 Answer to ben: block devices already replace characters outside a strict set with `_` (qubes/ext/block.py 111-112, 299-311); the USB proxy uses the same mechanism with all printable ASCII (qubesusbproxy/core3ext.py 128-131, 311-319), so `<`, `>`, `&` and quotes pass. Dropping `<` and `>` there is a reasonable separate change, but `&` is on 175 usb.ids lines (dom0 data, e.g. "AT&T Paradyne") and Pango 1.52.1 rejects a bare `&`, so the escaping in #366 stays needed. Full citations: PR-366/reply-ben/FACTS-366-ben.md.
 
 Models for the reply: code reading and Pango check Claude Opus 5.5 (partly on the ai-gateway-anthropic route of the same model after a provider fallback); text Claude Fable 5.1 (prose_writer.py); cut and reader openai/gpt-6.3-astra. style-check --kind reply: 0 FAIL, 1 WARN (W11, answered in RESPONSES.md).
+
+
+## Resume of 16 Dec 17:35 UTC (Claude Opus 5.5): the pre-judge's hold on the reply to ben
+
+The hold asked for one fix: the closing disclosure of PR-366/reply-ben/reply.txt named only Claude Opus 5.5 and Claude Fable 5.1, while GPT 6.3 Astra's seven council cuts reworded most of the reply. Done at 17:37Z: the disclosure line now ends "..., Claude Fable 5.1 drafted the reply, GPT 6.3 Astra cut it for length)."; no other word changed, the body above the trailer is still round-1/cut-reply-r1.txt byte for byte. PLAN.md (options, choice, evidence from FACTS-366-ben.md "Answer and recommendation") was added to PR-366/reply-ben/ and to the council round-1 folder, and the disclosure-only change is recorded in round-1/RESPONSES.md (aws2 and lab COUNCIL copies). style-check --kind reply: 0 FAIL, 1 WARN (W11, answered). The item file was rewritten in place with the `plan` key and the extended `text` key in `models`; no new council round, as the judge said.
+
+The judge posted it at 17:56:43Z: https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366#issuecomment-7780496333 (JUDGE-QUEUE/done/RESUBMIT-V3-desktop-linux-manager-PR-366-reply-ben.md, verdict `post`, body sha256 98d9ee12... equal to reply.txt).
+
+## Resume of 16 Dec 18:13 UTC (Claude Opus 5.5): nothing open
+
+The lane was started again with an empty resume note. Checked against the lab host's records and the GitHub snapshot of 18:08Z: all five items of this lane are in JUDGE-QUEUE/done/ (four PR revisions posted 10:55-11:04Z, the reply posted 17:56Z); the four PR heads on GitHub equal the heads the judges pushed (3b77f21f, 8f33cf98, 810f446b, 106a39c9); no human comment or review on #363, #365 or #368 since the pushes (their 13:20-13:39Z updates carry no new comment); the newest comment on #366 is our answer to ben. No item to requeue, no text to write, no VM to remove.

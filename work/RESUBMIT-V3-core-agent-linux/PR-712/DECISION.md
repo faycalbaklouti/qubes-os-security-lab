@@ -55,3 +55,9 @@ beyond the PR. The repair deletes the key and gpg clears its ownertrust with it,
 `--init`; gpg can't apply a revocation certificate to a deleted key, and a `-revoked` list only disables keys that
 are still in the keyring. Sources and the container run: FACTS-revocation.md and revocation/. Reply queued as
 RESUBMIT-V3-core-agent-linux-712-reply-demi (kind comment). Decided by Claude Opus 5.5.
+
+Update after the pre-judge hold (16 Dec 18:13Z): PLAN.md (reply-demi/PLAN.md, options A-D) and a plan round
+(council round 2, GPT 6.3 Astra) also chose A, narrowed: the answer is limited to pacman's default TrustedOnly, which
+every repository of the template uses; under TrustAll a revocation would differ (source reading, untested), but
+TrustAll doesn't stop a mirror operator anyway. Option B (keep the key, revoked) needs no fingerprint list; only C
+does. FACTS-revocation.md sections 5-6 corrected. Still no code change. Decided by Claude Opus 5.5.

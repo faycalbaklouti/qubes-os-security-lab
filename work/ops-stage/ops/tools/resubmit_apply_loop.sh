@@ -5,6 +5,7 @@ export RESUBMIT_STYLE_CHECK=$L/style_check_remote.sh
 SSHO=(-o BatchMode=yes -o ConnectTimeout=15 -o ControlMaster=no -o ControlPath=none)
 LIST='import json, os, glob
 Q = "/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE"
+rows = []
 for p in sorted(glob.glob(Q + "/verdicts/*.json")):
     i = os.path.basename(p)[:-5]
     if any(os.path.exists(Q + x) for x in ("/held/" + i + ".md", "/done/" + i + ".md", "/claimed/" + i)):
@@ -14,7 +15,10 @@ for p in sorted(glob.glob(Q + "/verdicts/*.json")):
     except (ValueError, OSError):
         continue
     if v.get("decision") == "post":
-        print(i, item.get("kind", ""))'
+        rows.append((0 if item.get("priority") == "maintainer" or item.get("kind") == "reply" else 1, i, item.get("kind", "")))
+# Answers to a maintainer review are applied first (user, 16 Dec: maintainer reviews first).
+for _, i, kind in sorted(rows):
+    print(i, kind)'
 while true; do
   timeout 3000 python3 "$L/proof_step.py"
   # An item its lane updated after a hold is judged again, with its proof page's model list refreshed first.
@@ -37,5 +41,6 @@ while true; do
   # The apply phase can take a quarter of an hour; items that became ready meanwhile get their judges now, not a pass later.
   timeout 1800 python3 "$L/models_step.py"
   python3 "$L/prejudge_launcher.py"
-  sleep 300
+  # Two minutes, not five: a maintainer's reply waits at most one short pass between its stages (16 Dec).
+  sleep 120
 done

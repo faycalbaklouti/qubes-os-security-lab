@@ -14,7 +14,7 @@ import urllib.request
 L = '/home/user/sec/ledger'
 SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
 SETS = {
-    'prs': {'inventory': f'{L}/open-prs-20261216.json', 'queue': f'{L}/rework-v3.queue', 'extra_lanes': ('REV-193-MARMAREK-A2',),
+    'prs': {'inventory': f'{L}/open-prs-20261216.json', 'queue': f'{L}/rework-v3.queue', 'extra_lanes': ('REV-193-MARMAREK-A2', 'RESUBMIT-V3-core-admin-1029'),
             'kinds': ('pr-revision', 'pr-keep', 'pr-body-edit', 'pr-withdraw', 'close-with-comment'), 'out': f'{L}/rework-v3-check-prs.json'},
     'issues': {'inventory': f'{L}/open-issues-20261216.json', 'queue': f'{L}/rework-v3-issues.queue', 'extra_lanes': (),
                'kinds': ('issue-edit', 'body-edit', 'close-with-comment'), 'out': f'{L}/rework-v3-check-issues.json'},
@@ -158,7 +158,12 @@ def main():
                 st = ('ITEM_INCOMPLETE', f"{it['id']}: missing {', '.join(missing_fields(it))}")
             elif it['done']:
                 problems = delivery_problems(it, x['repo'], x['number'], name == 'prs')
-                st = ('DELIVERED', it['id']) if not problems else ('HELD', f"{it['id']} done but {'; '.join(problems)}")
+                # Queue files restored on the new lab host share one mtime, so the item ranked newest may not be the one the
+                # target shows (anaconda-addon#30, 16 Dec): any other delivered item whose judged state is live counts.
+                alt = next((a for a in state['items'] if problems and a is not it and a['done'] and a['target'] == key
+                            and a['kind'] not in CLOSING and not missing_fields(a)
+                            and not delivery_problems(a, x['repo'], x['number'], name == 'prs')), None)
+                st = ('DELIVERED', (alt or it)['id']) if not problems or alt else ('HELD', f"{it['id']} done but {'; '.join(problems)}")
             elif it['held'] is not None:
                 reason = next((ln.strip('- ').strip() for ln in it['held'].splitlines() if ln.strip() and not ln.startswith('#')), 'no reason written')
                 st = ('HELD', f"{it['id']}: {reason[:300]}")

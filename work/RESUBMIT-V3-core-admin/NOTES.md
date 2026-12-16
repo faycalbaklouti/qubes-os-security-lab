@@ -149,3 +149,5 @@ result: 0 failures, 0 warnings
 ## Session 16 Dec 17:08Z (after the lab-host outage): Claude Fable 5.1
 
 skills loaded: qubes-description-quality (D6, tools/style-check) 2026-12-16T17:22Z; no repository edit and no writer run in this session. Model: anthropic/claude-fable-5-1, then ai-gateway-anthropic/claude-fable-5-1 (same model, other route) after a provider failure at about 17:14Z. Work: the #1000-rules hold answered and the item re-touched (17:20Z); the #1029 reply left held by the orchestrator's 17:01Z decision; bundles and proof logs the 16:54Z restore dropped put back from the aws2 mirror with sha256 checks. Details in SUMMARY.md.
+
+- 2026-12-16 18:16Z skills loaded: qubes-description-quality, qubes-code-quality, clear-human-communication (resume, hold of 18:13Z on PR-1000-rules; body corrected, item updated 18:38Z)

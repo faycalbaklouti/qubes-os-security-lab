@@ -14,8 +14,8 @@ HOST=${LANE_HOST:-aws2}
 case "$LANE" in *[!A-Za-z0-9._-]*|'') echo "bad lane name" >&2; exit 2 ;; esac
 # A lane exists once across both runners: a second copy on the other runner wrote into the same lab-host lane dir (15 Dec).
 # When the other runner can't be reached (ssh exit 255), our own launch record decides: lanes4 went away on 15 Dec
-# and blocked every new aws2 lane.
-for h in aws2 lanes4; do
+# and blocked every new aws2 lane. LANE_RUNNERS lists the runners that exist (lanes4 is gone: 15 s timeout per start).
+for h in ${LANE_RUNNERS:-aws2}; do
   [ "$h" = "$HOST" ] && continue
   rc=0
   ssh -n "${SSHO[@]}" "$h" "test ! -e /srv/lanes/$LANE/prompt.md && test ! -e /srv/lanes/$LANE/started.at" || rc=$?

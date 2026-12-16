@@ -73,3 +73,22 @@ Kind prose, author anthropic/claude-fable-5-1, critic and reader GPT 6.3 Astra (
 ## After the round
 
 Edits after the cut text, all by Claude Fable 5.1: the seven replacements above (lead scope, AMD sentence, constant-time row, three skim deletions, one merge), the leading-space cleanup the cut left, one sentence split for the style-check. Final style-check: 0 failures, 6 warnings (citation parentheticals and two enumerations at lines 24, 52, 62, 68, 85, unchanged in kind from before the round). render_md.py --check against tracker main 1229df2: 0 errors, 0 warnings. The final bytes differ from the round-1 cut text by these edits; a judge who wants the council to see the final bytes can run round 2.
+
+
+## Comment, round 2 (16 Dec, after the user's "still chunky to read", comment 7780262763)
+
+Rewrite by Claude Opus 5.5, cut-only from the published page (tracker 7d2a4d7c1, md5 bc36cd5e matches main): 370 words to 233 visible words. No new claims: every row and sentence is in the page's lead, findings table and options table (lines 3, 5, 30-33, 48, 105, 108, 112). The previous text is kept as comment.v1-370w.md.
+
+Council XEN-11369-REVIEW-comment round 2, kind reply, author anthropic/claude-opus-5-5, critic and reader GPT 6.3 Astra: RESULT clean, 6 cuts, 0 open reader points.
+
+| Point | Answer |
+|---|---|
+| Cuts 1-6 (shorter wording for the lead, the FPU sentence, microcode, advisory coverage, the FPU row, the link sentence) | all taken as written |
+| Reader 5: what is COUNCIL_CRITIC? | placeholder for this round's critic, replaced with GPT 6.3 Astra in the disclosure |
+| Reader 5: AMD benchmarks before changing the default | already said in the lead (cost on AMD unmeasured); the page says the same; no new number exists, so nothing added |
+| Reader 5: evidence for "blocks every cross-domain CPU attack covered by a Xen advisory" | on the page (lead and per-advisory findings); the link carries it |
+| Reader 6: the residual-risk sentence | kept: the brief asks for the real residual risk; reworded from "What's left is" to "The residual risk is" (style-check S9) |
+| Reader 6: the disclosure sentence | kept: the AI disclosure always stays |
+| Reader 7: no testing section | a comment on a review of published work; the page's "How" and "Live check" sections hold it |
+
+style-check --kind comment --repo QubesOS/qubes-issues: 0 failures, 0 warnings (out/style-check-comment.txt).

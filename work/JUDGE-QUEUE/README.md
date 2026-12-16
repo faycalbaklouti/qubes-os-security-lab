@@ -51,3 +51,7 @@ asked for the change). Posts (`comment`, `reply`, `comment-edit`, `issue-edit`, 
    `/tmp/opencode/completion-20261212/log_action.sh`.
 5. Write `done/<id>.md` (what was posted, URLs, what you changed and why) or `held/<id>.md` (why not, and what would
    unblock it). Never post on Matrix; the orchestrator does that.
+
+## Field `priority` (16 Dec)
+
+`"priority": "maintainer"` marks an item that answers a maintainer's review or question on our code (user, 16 Dec: "try to minimize latency on replies to maintainers when they review code, like have those tasks on top of the backlog but don't compromise on the quality of anything"). The pre-judge launcher judges those first, each in a judge of its own (and past its lane cap if needed), and the apply loop applies them first. The checks are the same as for every other item.

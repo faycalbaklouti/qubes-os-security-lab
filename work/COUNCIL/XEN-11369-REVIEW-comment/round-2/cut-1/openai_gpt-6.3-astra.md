@@ -1,0 +1,6 @@
+REPLACE "an attack that researchers have shown between VMs" WITH "a demonstrated cross-VM attack" because the researchers' role is implicit.
+REPLACE "Eager FPU switching is the one default change still worth making, though its cost on AMD, where the default would change, is unmeasured." WITH "Only eager FPU switching is worth adopting by default. Its cost on AMD, where the default would change, is unmeasured." because two shorter sentences separate the recommendation from the measurement gap.
+REPLACE "the microcode shipped through dom0 updates" WITH "microcode from dom0 updates" because the delivery method is clear without the extra words.
+REPLACE "already blocks every cross-domain CPU attack that has a Xen advisory" WITH "blocks every cross-domain CPU attack covered by a Xen advisory" because the present tense already describes current protection.
+REPLACE "yes, as Linux did in 2016 and Xen 4.22 did; no cost on the Xeon" WITH "yes, as in Linux since 2016 and Xen 4.22; no cost on the Xeon" because the repeated verb adds nothing.
+REPLACE "Sources and the options with their cost are in" WITH "For sources, options and costs, see" because the shorter introduction preserves what the linked review contains.

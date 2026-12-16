@@ -863,3 +863,4 @@
 - 2026-12-16 17:56 UTC posted the comment https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366#issuecomment-7780496333 (post_apply, verdict RESUBMIT-V3-desktop-linux-manager-PR-366-reply-ben.json)
 - 2026-12-16 18:05 UTC https://github.com/QubesOS/qubes-app-linux-split-ssh/pull/3: pushed signed 612d6d38cf88 (tree e519a7d4912e) and set the body and title (resubmit_apply, verdict RESUBMIT-V3-app-linux-split-ssh-PR-3.json)
 - 2026-12-16 18:05 UTC https://github.com/QubesOS/qubes-app-linux-split-ssh/pull/3: posted the reply https://github.com/QubesOS/qubes-app-linux-split-ssh/pull/3#issuecomment-7780729994 (resubmit_apply, verdict RESUBMIT-V3-app-linux-split-ssh-PR-3.json)
+- 2026-12-16 18:28 UTC https://github.com/QubesOS/qubes-manager/pull/488: set the body (resubmit_apply, verdict RESUBMIT-V3-manager-PR-488-body.json)

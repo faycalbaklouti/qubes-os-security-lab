@@ -1,0 +1,14 @@
+BLOCKING:
+- `qubesmanager/settings.py:1670-1672,1717-1720` | A port-wide assignment matches a missing device's row at the same port. With both assignments present, removing the actual device and keeping the missing one leaves the port-wide assignment in place. I exercised the patched Apply method with the supplied client classes and mock rows: zero Unassign calls, no error. The original removal condition would unassign it. | Shrink the use of `matches()` so a missing row represents its own assignment, without retaining another assignment for the port. Keep the missing device's original identity at `1597-1601`.
+- `qubesmanager/settings.py:1641-1642,1655-1668` | Clearing both rows of one device-only assignment unassigns and reassigns that same assignment twice. I confirmed both pairs of calls with the patched method. `test_vm_settings.py:2487` clears only one row, and the live shared-device run presses Cancel. | Remove the repeated write. One changed assignment needs one Unassign/Assign pair.
+
+NON-BLOCKING:
+- Smallest fix | Keep the selected devices in the same representation throughout the dialog and Apply, remove the option when cleared, and refresh the saved selection after Apply. The diff goes further by changing which assignments survive removal.
+- State ownership | `VMSettingsWindow.define_strict_reset_devices()` owns the saved and pending selections (`qubesmanager/settings.py:1706-1721`). Initialization matches rows at `1587-1601`; Apply matches at `1642,1671`, checks the pending choice at `1645,1655-1656,1663`, and refreshes at `1675-1676`. `qubesmanager/device_list.py:49-53,58-62` displays and edits the pending selection. No scheduling is involved.
+- Existing helpers and fixtures | I searched the manager for strict-reset handling, assignment matching, boolean readers and device fixtures. `DevListWidgetItem.dev`, `DeviceAssignment.matches()`, `VirtualDevice.__eq__`, `UnknownDevice.from_device()`, `settings_fixture` and `MockDevice` cover the relevant operations. `utils.get_boolean_feature()` uses string truthiness and would misread `"False"`.
+- Tests | Keep `test_605`, `607`, `608` and `609`. None merely exercises a guard. They check selection, assignment writes, replacement and missing-device behavior. The supplied mutation runs distinguish these cases.
+- Other behavior | The reader now accepts only `1`, `yes`, `true` and `on`, ignoring case. An existing `"False"` displays as off even on the tested 4.3.53 daemon, which the supplied context says treats it as on. New assignments retain the existing port-wide default. No existing test changes.
+- Evidence | `ci-final.log` records 426 passed and one skipped, not 427. `ci-main.log` ends before the test result. Remove the unsupported baseline count from the verification claims until the complete log is available.
+
+CHOICE: n/a
+VERDICT: shrink

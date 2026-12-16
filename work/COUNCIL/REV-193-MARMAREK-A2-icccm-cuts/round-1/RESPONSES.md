@@ -1,0 +1,17 @@
+# RESPONSES, REV-193-MARMAREK-A2-icccm-cuts round 1 (author Claude Opus 5.5, session 01a2801c, 16 Dec 2026)
+
+## Blocking
+
+1. "I reproduced this" puts verification narration back into the visible description. **Fixed.** Line 1's third sentence is now "This was demonstrated on Qubes OS 4.3.2's default xfwm4 desktop without user action: the qube minimized its window or timed its map and unmap messages." It keeps cut 1's facts (default xfwm4, no user action, the two ways) and the "what was shown" ground the 14 Dec rule asks for in a `sec` item's first lines, with no first person and no test procedure. The critic's wording ("Neither demonstrated case ...") drops which two cases they are, so I kept them after the colon. Counts and procedure stay folded.
+2. The proposed body is not the exact round-3 text. **Fixed by review of the exact text.** Round 2 of this item judges the exact body that will be queued (sha256 recorded in round-2 RESPONSES.md and in the queue item). The round-3 cut text and the diff against it are inputs, so the reviewer sees every byte that differs from the cut text: line 1's third sentence, two paragraph breaks and the embedded screenshots. The patch review, tree 04b30a80 and the bundle are not reopened.
+3. The folds have no commands and no regression or build output. **Rejected, with evidence.** The 15 Dec user rule ("Decisive lines only") puts the full commands, logs and outputs on the proof page and has the folds quote only the lines that prove the before and after results. The proof page pinned at tracker 1229df25 has the commands and both run-7 logs. The testing fold already states the normal-use regression result ("Normal use with the qube's own GUI agent passed 13 of 13 checks: ...") and the build and lint result ("`make all` with `-Werror` and black are clean on both new commits"). The must-keep log has no single summary line to quote; its 13 PASS lines are on the proof page. Adding traces would also go past the hold, which asks only for the round-3 cuts.
+4. The screenshots are bare links. **Fixed.** The two pinned taskbar PNGs (run-7-main-wd-2-after-unmap.png, run-7-final-wd-2-after-unmap.png, tracker 1229df25) are now embedded inside the testing fold with `![alt](url)`, each after a before/after caption. URLs unchanged.
+
+## Non-blocking
+
+- Lead with the symptom instead of "A malicious qube controls every GUI message ...". **Not taken.** The 14 Dec user rule wants a `sec` item's first lines to say who the attacker is and what they control. That sentence carries both, and the symptom follows in the next sentence. It passed icccm-body rounds 1-3 and the pre-judge.
+- Keep cuts 2-6 and the taskbar sentence visible. **Done** (taken as cut).
+- Split the testing paragraph at "The earlier reproducer" and "Normal use". **Done.** Paragraph breaks only, no word changed.
+- Keep title, `Fixes` line, disclosure, tree, bundle and maintainer priority; record the disclosure's S6 WARNs. **Done.** The title stays `xside: do not change override-redirect of a managed window [sec:high]`. The five S6 semicolon WARNs and one S6 long-sentence WARN are on the disclosure sentence, which the 16 Dec rule requires as one sentence naming every writer and reviewer. The queue item keeps tree 04b30a80, bundle sha256 5ca6c628 and gets `"priority": "maintainer"`.
+
+style-check `--kind pr-body` on the round-2 body (sha256 ac32fd1e): 0 FAIL, 6 WARN (all on the disclosure sentence); INFO S3 on "was demonstrated", which is the factual clause point 1 asked for.

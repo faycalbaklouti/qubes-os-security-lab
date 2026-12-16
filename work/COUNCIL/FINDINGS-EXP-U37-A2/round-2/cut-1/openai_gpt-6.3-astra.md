@@ -1,0 +1,22 @@
+REPLACE "SecureDrop Workstation is the Freedom of the Press Foundation's project for Qubes OS." WITH "Freedom of the Press Foundation develops SecureDrop Workstation for Qubes OS." because the active voice is shorter.
+REPLACE "This isn't a Qubes Security Bulletin. The rating is this tracker's." WITH "This tracker assigns the rating. This isn't a Qubes Security Bulletin." because the rating belongs with its source. 
+REPLACE "The audit covered the head of the main branch of SecureDrop Workstation on 14 December 2026, commit [`b7f8edbd55`][sw]." WITH "The audit covered SecureDrop Workstation `main` at [`b7f8edbd55`][sw] on 14 December 2026." because the branch and commit identify the audited version.
+REPLACE "No configuration change was tested as a workaround." WITH "No configuration workaround was tested." because both say what remains untested.
+REPLACE "No upstream issue or pull request was about this." WITH "No upstream issue or pull request covered this." because the shorter verb is more direct.
+REPLACE "The audit checked SecureDrop Workstation from inside its qubes on Qubes OS 4.3." WITH "The audit ran on Qubes OS 4.3." because the title already names the project and the testing perspective.
+DELETE "The USB finding is a security issue." because the opening paragraph and findings table already give that verdict.
+DELETE "The `@dispvm` finding is narrower than first reported." because the next sentence explains exactly how the assessment narrowed.
+REPLACE "The updater can also hang, not only crash" WITH "The updater can hang or crash" because both outcomes remain explicit.
+REPLACE "The first run missed the existing upstream source-key issue." WITH "The first run missed the upstream source-key issue." because an issue that was missed already existed.
+REPLACE "The verifier's logs for findings 01 to 03 were lost before publication. For those findings these pages use the logs of the first run and the notes of the verifier." WITH "The verifier's logs for findings 01 to 03 were lost before publication. These findings rely on the first run's logs and the verifier's notes." because the shorter wording preserves the evidence limitation.
+DELETE "Alone this matters little." because the following sentences explain when the finding matters.
+REPLACE "The other non-security findings, and the side finding in Qubes, came from code reading and test runs rather than from user reports, so they stay in this tracker." WITH "The other non-security findings, including the Qubes finding, stay here because they came from code review and tests rather than user reports." because the reason for keeping them in the tracker needs only one clause.
+REPLACE "These logs back five findings without security impact and the clean results of one audit run." WITH "These logs cover five non-security findings and one audit run's clean results." because the shorter opening identifies the same evidence.
+REPLACE "A source that a sync deleted could come back with a new key." WITH "A source deleted during sync could return with a new key." because the shorter wording preserves the condition and outcome.
+REPLACE "The security finding of the same audit, a USB device with a keyboard function, has its [own proof page][usb]." WITH "The audit's USB security finding has its [own proof page][usb]." because the linked page identifies the device.
+REPLACE "The arm with the test change undone didn't run here." WITH "This run omitted the rollback test." because the shorter wording identifies the missing check.
+REPLACE "That log was lost before publication, and the result comes from the verifier's notes." WITH "That log was lost before publication. The verifier's notes are the source." because the evidence limitation reads more directly.
+REPLACE "The first run called the updater's functions in dom0 on the installed module, not through its window." WITH "The first run called the installed updater's functions in dom0 without opening its window." because the distinction between direct calls and GUI testing remains clear.
+REPLACE "The logs retain the original output except for these changes:" WITH "The only changes to the logs were:" because the table lists every change.
+REPLACE "The [advisory][adv] has the impact, a check for your own system and the fix state." WITH "The [advisory][adv] covers impact, self-checks and fix status." because the link already tells readers where to look.
+REPLACE "The logs are unchanged from the runs." WITH "The logs are unedited." because the shorter sentence preserves the provenance claim.

@@ -1,6 +1,6 @@
 # qubes-app-linux-usb-proxy#65: what the attachment cache misses, and a review of the cache commits
 
-Answers to ben-grande's questions on [QubesOS/qubes-app-linux-usb-proxy#65](https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65), 16 Dec 2026. Commit fbe494a, "Query attachments from cache", was reverted on `main` as 9d4e53d on 15 Dec. These checks use 4591e95, the last commit that had it, and a branch that restores it with two fixes.
+Answers to ben-grande's questions on [QubesOS/qubes-app-linux-usb-proxy#65](https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65), 16 Dec 2026. Commit fbe494a, "Query attachments from cache", was reverted on `main` as 9d4e53d on 15 Dec. These checks use 4591e95, the last commit that had it, and a branch that restores it with two fixes. That branch is now the content of #65, so this page is also its proof.
 
 ## Results
 
@@ -30,6 +30,8 @@ The attach and detach handlers update the cache before the qrexec call and never
 | head with the backend fix reverted | 031 and 033 fail |
 | each branch commit on its own; `main` 9d4e53d | 15/15 pass |
 
+The CI's mypy command finds no issues on `main` 9d4e53d or on the branch head ([mypy.log](mypy.log)).
+
 ## End to end (bare-metal Qubes OS 4.3.2)
 
 Xen 4.19.6 with `qubes-core-dom0-4.3.53`. Two throwaway AppVMs from the Fedora 44 template run the 4.3.6 VM package. The backend has a USB mass-storage gadget made with `dummy_hcd` and configfs ([e2e/gadget.sh](e2e/gadget.sh)), and the other qube is the frontend. The dom0 packages were built from the repository's spec in a `fedora:41` container. [e2e/run-v3.sh](e2e/run-v3.sh) runs four cases per package, and [e2e/all-v3.sh](e2e/all-v3.sh) swaps the packages under the lab lock.
@@ -38,16 +40,15 @@ Xen 4.19.6 with `qubes-core-dom0-4.3.53`. Two throwaway AppVMs from the Fedora 4
 |---|---|---|---|---|
 | stock 4.3.6 | works | works | not listed | still listed; detach works |
 | cache commit only (76f979f) | detach refused, stick stays | detach refused | listed as attached | detach refused both times |
-| branch head (fd734a3) | works | works | not listed | still listed; detach works |
+| branch head (59d32b4) | works | works | not listed | still listed; detach works |
 
-Logs: [e2e/v3-stock.txt](e2e/v3-stock.txt), [e2e/v3-cacheonly.txt](e2e/v3-cacheonly.txt), [e2e/v3-head.txt](e2e/v3-head.txt). Afterwards the stock 4.3.6 package was back in place with `rpm -V` clean, and both qubes were removed ([e2e/restore.txt](e2e/restore.txt)). Its signature was checked before the swap ([e2e/stock-sig.txt](e2e/stock-sig.txt)).
+Logs: [e2e/v3-stock.txt](e2e/v3-stock.txt), [e2e/v3-cacheonly.txt](e2e/v3-cacheonly.txt), [e2e/v3-head2.txt](e2e/v3-head2.txt). An earlier head, fd734a3, rolled back a failed detach through a second cache lookup and gave the same results ([e2e/v3-head.txt](e2e/v3-head.txt)). Afterwards the stock 4.3.6 package was back in place with `rpm -V` clean, and both qubes were removed after each run ([e2e/restore.txt](e2e/restore.txt), [e2e/restore2.txt](e2e/restore2.txt)). Its signature was checked before the swap ([e2e/stock-sig.txt](e2e/stock-sig.txt)).
 
 Not covered: only one backend and one device were used, and no GUI widget was clicked. A failed attach was forced by moving `qubes.USBAttach` away in the frontend. A failed detach was forced by a `qubes.USBDetach` that exits 1.
 
 ## Files
 
-- [branch-patches/](branch-patches/): the four commits of the branch (fbe494a unchanged, the backend fix, the undo-on-failure fix, the tests). Branch head 59a3ea4, tree c81bf03.
-- The logs name the commits before two commit messages were reworded: 6524c38 is now d6a5723, 758a7d4 is 0866015 and fd734a3 is 59a3ea4, with identical trees.
+- [branch-patches/](branch-patches/): the four commits of the branch (fbe494a unchanged, the backend fix, the undo-on-failure fix, the tests). Branch head 59d32b4, tree 3007858.
 - [parse_cmp.py](parse_cmp.py), [test_delete_scratch.py](test_delete_scratch.py): the scratch checks behind the two logs above.
 
 Written with AI assistance: Claude Opus 5.5 did every step on this page, and nothing was checked by hand.
