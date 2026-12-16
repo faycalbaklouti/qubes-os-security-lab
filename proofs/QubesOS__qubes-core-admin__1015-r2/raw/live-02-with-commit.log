@@ -1,0 +1,83 @@
+##### live-02-with-commit.log
+== 2026-12-14T20:19:07Z arm: 2 of 3, 4.3.53 with the commit (qubes-core-dom0-4.3.53-1.pr1015); installed qubes-core-dom0-4.3.53-1.pr1015.fc41.noarch; dom0 boot_id ab8a79d7-5106-4087-a919-95f8741d249d
+47ef6d62a2f1cb106e2d0d262ec97e4ba6bab7e8324e7d91555bb27eea54e3f2  vm/dispvm.py
+e4ff148f315f4ed8257c2a2964264ecefec6ab80b7a6b1e2df368856b17ff811  vm/mix/dvmtemplate.py
+--- start: no preloaded disposables, default firewall, then preload-dispvm-max=1 on test-dvm
+    test-dvm rules: action=accept  vcpus (set explicitly, so that disposables copy it): 2
+    (a preloaded disposable is ready after 48 s)
+    preloaded: disp4857 state=Paused ready=1 rules: action=accept 
+--- 1. nothing changed: the request gets the preloaded disposable (must keep working)
+    $ qvm-run --dispvm=test-dvm 'ping -c 3 -W 2 10.0.2.2' -> ran-in-disp4857 3 packets transmitted, 3 received, 0% packet loss, time 2012ms 
+--- 2. the list refills after use (must keep working)
+    (a preloaded disposable is ready after 60 s)
+    preloaded: disp3103 state=Paused ready=1 rules: action=accept 
+--- 3. a drop rule is put first in the firewall of test-dvm; 5 s later a disposable is requested
+    $ qvm-firewall test-dvm add --before 0 drop    (test-dvm rules now: action=drop action=accept )
+    preloaded: disp3103 state=Paused ready=1 rules: action=accept 
+    disp3103 (10.138.12.55) in the QubesDB of sys-firewall: 0000 = action=accept policy = drop 
+    $ qvm-run --dispvm=test-dvm 'ping -c 3 -W 2 10.0.2.2' -> ran-in-disp9475 3 packets transmitted, 0 received, +3 errors, 100% packet loss, time 2022ms 
+      qubesd: WARNING: vm.disp3103: Discarding preloaded disposable as it has firewall: rules
+      qubesd: WARNING: vm.test-dvm: Found only outdated preloaded qube(s), falling back to normal disposable
+--- 4. the next preloaded disposable was created after the change
+    (a preloaded disposable is ready after 4 s)
+    preloaded: disp8218 state=Paused ready=1 rules: action=drop action=accept 
+    $ qvm-run --dispvm=test-dvm 'ping -c 3 -W 2 10.0.2.2' -> ran-in-disp8218 3 packets transmitted, 0 received, +3 errors, 100% packet loss, time 2015ms 
+--- 5. a property of test-dvm changes (vcpus): the preloaded disposable is replaced (existing behaviour, must keep working)
+    (a preloaded disposable is ready after 56 s)
+    preloaded: disp3583 state=Paused ready=1 rules: action=drop action=accept 
+    $ qvm-prefs test-dvm vcpus 1
+    preloaded disposables of test-dvm: none
+    (a preloaded disposable is ready after 48 s)
+    preloaded: disp6298 state=Paused ready=1 rules: action=drop action=accept 
+--- L1. the firewall of test-dvm changes while a preloaded disposable is still starting; a disposable is requested once it is ready
+    preloaded: disp9854 state=Transient ready= rules: action=drop action=accept 
+    $ qvm-firewall test-dvm del --rule-no 0    (test-dvm rules now: action=accept )
+    8 s later, disposables: disp9854|Transient 
+    preloaded: disp9854 state=Transient ready= rules: action=drop action=accept 
+    qubesd journal since 2026-12-14 20:25:55: 0 lines with ERROR, Traceback or 'never retrieved'
+    (a preloaded disposable is ready after 36 s)
+    preloaded: disp9854 state=Paused ready=1 rules: action=drop action=accept 
+    $ qvm-run --dispvm=test-dvm 'ping -c 3 -W 2 10.0.2.2' -> ran-in-disp7252 3 packets transmitted, 3 received, 0% packet loss, time 2004ms 
+      qubesd: WARNING: vm.disp9854: Discarding preloaded disposable as it has firewall: rules
+      qubesd: WARNING: vm.test-dvm: Found only outdated preloaded qube(s), falling back to normal disposable
+--- L2. the firewall of test-dvm changes while a request waits for a preloaded disposable that is still starting; then one more request
+    preloaded: disp3469 state=Transient ready= rules: action=accept 
+    a request is waiting; disposables now: disp3469|Transient 
+    preloaded disposables of test-dvm: none
+    $ qvm-firewall test-dvm add --before 0 drop    (test-dvm rules now: action=drop action=accept )
+    8 s later, disposables: disp3469|Transient 
+    preloaded disposables of test-dvm: none
+    $ qvm-run --dispvm=test-dvm 'ping -c 3 -W 2 10.0.2.2' -> ran-in-disp3469 3 packets transmitted, 3 received, 0% packet loss, time 2005ms 
+    (the request returned after 38 s)
+    qubesd journal since 2026-12-14 20:27:45: 0 lines with ERROR, Traceback or 'never retrieved'
+    (a preloaded disposable is ready after 52 s)
+    preloaded: disp6026 state=Paused ready=1 rules: action=drop action=accept 
+    $ qvm-run --dispvm=test-dvm 'ping -c 3 -W 2 10.0.2.2' -> ran-in-disp6026 3 packets transmitted, 0 received, +3 errors, 100% packet loss, time 2002ms 
+--- 6. no preloaded disposables: a firewall change on test-dvm, then a normal disposable (must keep working)
+    $ qvm-firewall test-dvm add --before 0 drop    (test-dvm rules now: action=drop action=accept )
+    qubesd journal since 2026-12-14 20:29:40: 0 lines with ERROR, Traceback or 'never retrieved'
+    $ qvm-run --dispvm=test-dvm 'ping -c 3 -W 2 10.0.2.2' -> ran-in-disp3378 3 packets transmitted, 0 received, +3 errors, 100% packet loss, time 2003ms 
+    $ qvm-firewall test-dvm del --rule-no 0    (test-dvm rules now: action=accept )
+    $ qvm-run --dispvm=test-dvm 'ping -c 3 -W 2 10.0.2.2' -> ran-in-disp7757 3 packets transmitted, 3 received, 0% packet loss, time 2007ms 
+--- 7. the firewall of an ordinary qube (must keep working)
+    qvm-start test-app rc=0
+    test-app rules: action=accept -> 3 packets transmitted, 3 received, 0% packet loss, time 2005ms
+    test-app rules: action=drop action=accept -> 3 packets transmitted, 0 received, +2 errors, 100% packet loss, time 2005ms
+    test-app rules: action=accept -> 3 packets transmitted, 3 received, 0% packet loss, time 2004ms
+    qvm-shutdown test-app rc=0
+--- end
+    disposables left: [] preloaded: []
+qubesd journal since 2026-12-14 20:19:07: 2 'never retrieved' lines, 0 'unhandled exception' lines
+[rc=0]
+##### live-02-with-commit-journal.txt
+== qubesd journal from 2026-12-14 20:19:03 to 2026-12-14 20:32:39: lines about failed starts, unretrieved exceptions and discarded preloaded disposables
+2026-12-14T20:21:33+00:00 WARNING: vm.disp3103: Discarding preloaded disposable as it has firewall: rules
+2026-12-14T20:21:33+00:00 WARNING: vm.test-dvm: Found only outdated preloaded qube(s), falling back to normal disposable
+2026-12-14T20:26:44+00:00 WARNING: vm.disp9854: Discarding preloaded disposable as it has firewall: rules
+2026-12-14T20:26:44+00:00 WARNING: vm.test-dvm: Found only outdated preloaded qube(s), falling back to normal disposable
+2026-12-14T20:27:39+00:00 ERROR: vm.disp409: Start failed: Error on call to 'qubes.WaitForRunningSystem' during preload startup. To debug, disable preloading from 'test-dvm' and run the following on a new disposable: systemctl --failed
+2026-12-14T20:27:39+00:00 ERROR: Task exception was never retrieved
+2026-12-14T20:29:36+00:00 ERROR: vm.disp4042: Start failed: Cannot connect to qrexec agent for 240 seconds, see /var/log/xen/console/guest-disp4042.log for details
+2026-12-14T20:29:36+00:00 ERROR: Task exception was never retrieved
+(end)
+[rc=0]
