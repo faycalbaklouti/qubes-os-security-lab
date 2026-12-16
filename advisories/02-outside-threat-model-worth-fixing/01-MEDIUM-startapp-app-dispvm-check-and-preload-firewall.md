@@ -1,24 +1,129 @@
-# Preloaded disposables can keep an old firewall; long app IDs skip "Open in DisposableVM"
+# <a name="preloaded-disposables-can-keep-an-old-firewall-long-app-ids-skip-open-in-disposablevm"></a>Preloaded disposables can keep an old firewall, and long app IDs skip the disposable setting
 
-> **Upstream (checked 12 December 2026):** [`#11372`](https://github.com/QubesOS/qubes-issues/issues/11372) (open); [`QubesOS/qubes-core-admin#1015`](https://github.com/QubesOS/qubes-core-admin/pull/1015) (open); `QubesOS/qubes-issues#10525` (closed, filed by mfc, related upstream request).
+A disposable that dom0 preloaded keeps its old firewall and tags when you later tighten them on its disposable template. The "open in a disposable" setting also silently does nothing for apps whose ID is longer than 37 characters. If you tighten a disposable template, replace the waiting disposables with the commands in [WORKAROUNDS.md, section 10][wa10].
 
-> **Second review pass (30 November 2026): moved out of the Qubes threat-model folder.** `qubes.StartApp` (XSW-05): the check fails only for `.desktop` app IDs longer than 37 characters (no default template ships one, though **opt-in Flatpak and reverse-DNS apps** such as `io.gitlab.librewolf-community.librewolf` are genuinely affected and silently bypass user-configured `service.app-dispvm.<app>` isolation). Preloaded disposables (XSW-06): shown live ([trace 09](../../traces/09-live-preloaded-disposables-keep-old-firewall.txt)): 2 of 2 disposables preloaded before the template's firewall was tightened still reached the network. On fresh Qubes OS 4.3 installs with `>= ~15 GiB` RAM, preloading (`preload-dispvm-max=1`, or `2` at `>= 32 GiB`) is enabled **by default**; it stays outside the threat model because it needs a dom0 settings change and an attacker cannot trigger it (see [Advisory 49](49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md) for proactive refresh and wrong `audiovm-dom0`/`guivm-dom0` DispVM tags). **The workaround in WORKAROUNDS.md section 8 was wrong and has been corrected.** Decisions and evidence for each claim: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
+This audit reports the preloaded-disposable item upstream as a security issue: its issue and pull request have carried the tag `[sec:mid]` since 14 December 2026. No maintainer has answered either yet. The attacker is untrusted content opened in such a disposable, and what it gains is the network that the user had just blocked in the firewall of the disposable template. Two things must hold first: preloading is on, which initial setup enables on machines with about 15 GiB of RAM or more, and the firewall was changed while the disposable waited. On Qubes OS 4.3.2 two disposables were preloaded before such a change, and both still reached a test server ([trace 09](../../traces/09-live-preloaded-disposables-keep-old-firewall.txt)).
 
-## Status after the second review pass
+The second review pass had placed this page outside the Qubes threat model on 30 November 2026, because the gap needs a settings change in dom0. After a later live test, two placement reviews kept it here on 5 to 6 December, before the upstream tag. The path also keeps existing links working.
 
-| | |
+The app-ID item is not a security vulnerability under the Qubes threat model: the check fails only for IDs that no default template ships. It is still worth fixing because it silently drops a restriction the user asked for.
+
+| <a name="status-after-the-second-review-pass"></a>Status | 15 December 2026 |
 |---|---|
-| **Severity** | MEDIUM for the preloaded disposables (XSW-06), the highest rating a reviewer gave; LOW and no security impact demonstrated for `qubes.StartApp` (XSW-05). The first pass rated this HIGH. |
-| **Qubes threat model** | Outside. The preloaded-disposable gap needs a dom0 settings change (tightening the disposable template's firewall or tags), affects only the 1 or 2 disposables preloaded before it, and an attacker cannot trigger it. Both completed placement reviews after live [Trace 41](../../traces/41-live-preload-dispvm-p602-firewall-expire-and-tags-pre-and-post.txt) voted **keep in folder `02`** ([`claude-fable-5-2`](../../verification/verified-patches/post-saturation/reviews/fable-5-2-p6-2-preload-placement-review.md), [`gemini-4-carbon`](../../verification/verified-patches/post-saturation/reviews/gemini-4-carbon-p6-2-preload-placement-review.md)): stock `qubes-core-dom0` 4.3.53 already discards waiting preloads when the template's `netvm` changes (upstream's fix for `QubesOS/qubes-issues#10525`, shipped as an ordinary update in 4.3.40 without a bulletin); this project's `11319` fix on its own already makes a temporary rule expire on a waiting (paused) preload; and `P6-2` is a self-healing lag of the 1 (or 2) waiting disposables after a `dom0` tightening, not a standing default gap that a qube can use at will like QSB-047. The closest upstream precedent is that `netvm` case (`#10525`), which upstream handled as an ordinary feature fix. The `qubes.StartApp` check fails only for app IDs longer than 37 characters, which no default template ships. |
-| **Closest official Qubes bulletins** | Preloaded disposables: [QSB-047](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-047-2019.txt) ("Insecure default DisposableVM networking configuration"). Its fix concerned only `netvm` settings and noted that users must adjust the disposable template's firewall themselves; waiting preloads miss changes to that firewall made after they were started (they do not ignore it). QSB-047 was a standing gap in the default setup that a qube could use at will; this is a one-time lag of the 1 or 2 waiting disposables after a `dom0` change. `qubes.StartApp`: [QSB-104](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-104-2024.txt) (a file opened in the qube that holds it when the user meant to copy or move it to another qube), but here only app IDs longer than 37 characters are affected and no default template ships one. |
-| **How it was shown** | XSW-06 live on Qubes OS 4.3.2: 2 of 2 disposables preloaded before the change reached the test server, and a disposable made after it was blocked ([trace 09](../../traces/09-live-preloaded-disposables-keep-old-firewall.txt)). XSW-05: test harness only. |
-| **Reviews** | XSW-05: both reviewers placed it outside the threat model (LOW). XSW-06: the Claude lane placed it outside the threat model (LOW), and Gemini downgraded it to MEDIUM. The ledger moved both out of the threat-model folder: rows XSW-05 and XSW-06 in the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md). After live Trace 41 (5–6 December 2026), new placement reviews by [`claude-fable-5-2`](../../verification/verified-patches/post-saturation/reviews/fable-5-2-p6-2-preload-placement-review.md) and [`gemini-4-carbon`](../../verification/verified-patches/post-saturation/reviews/gemini-4-carbon-p6-2-preload-placement-review.md) both kept XSW-06 (`P6-2`) here. |
-| **Fix** | [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch) discards preloaded disposables whose firewall or tags are out of date; [`patches/qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch) compares the app ID as bytes. Both were rebuilt and re-tested in the second pass. **Newer, strict-`git am`-verified successors (5 December 2026):** preloaded disposables — commit 1 of [`p6-qubesd-net-whonix/qubes-core-admin-main.patch`](../../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-admin-main.patch) / [`-r43`](../../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-admin-r43.patch), which replaces commit 2/4 of `qubes-core-admin.patch` and also handles GUI/audio-qube settings and expiring rules (Fable + Gemini reviewed; unit tests, and live on stock 4.3.53 (adapted: one `firewall.py` hunk left out, see Advisory 49) in [Trace 41](../../traces/41-live-preload-dispvm-p602-firewall-expire-and-tags-pre-and-post.txt); [Advisory 49](49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md)); `qubes.StartApp` — commit 11/12 of [`pass2-unified/qubes-core-agent-linux-main.patch`](../../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-main.patch) / [`-r43`](../../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-r43.patch) (identical `git patch-id` to commit 12/13 of `qubes-core-agent-linux.patch`). |
-| **Workaround** | [WORKAROUNDS.md, section 10](../WORKAROUNDS.md#10-preloaded-disposables-keeping-old-firewall-and-qubesstartapp-long-app-ids), corrected after a live test |
+| Severity | MEDIUM for the preloaded disposables, LOW for the app IDs |
+| Threat model | Placed outside on 30 November 2026. The upstream report of this audit tags the preload item `[sec:mid]`. |
+| Shown by | Preloaded disposables: live on Qubes OS 4.3.2, stock and with pull request #1015 backported to 4.3.53. App IDs: test harness only. |
+| Upstream | An issue and a pull request for the preloaded disposables, both open, both tagged `[sec:mid]` |
+| Fix | Patches for both parts, see [Fix](#fix) |
+| Workaround | [WORKAROUNDS.md, section 10][wa10] |
+
+## What breaks
+
+### Preloaded disposables keep the firewall they started with
+
+On fresh Qubes OS 4.3 installs with about 15 GiB of RAM or more, preloading is enabled by default. On those installs `preload-dispvm-max` is 1, or 2 with 32 GiB or more. dom0 then keeps one or two disposables started and waiting. If you tighten the firewall or the tags of their disposable template while they wait, they miss the change. A disposable made after the change gets the new settings.
+
+### Long app IDs skip the disposable setting
+
+With `service.app-dispvm.<app>` you tell Qubes OS to open files and links from one app in a disposable. The check for it in `qubes.StartApp` fails only for `.desktop` app IDs longer than 37 characters. No default template ships such an app. Opt-in Flatpak and reverse-DNS apps such as `io.gitlab.librewolf-community.librewolf` are affected: for them the setting is silently bypassed.
+
+## <a name="why-this-is-outside-the-threat-model"></a>Why the second review pass placed this outside the threat model
+
+The second review pass gave weight to what the gap needs: a dom0 settings change that tightens the firewall or the tags of the disposable template. The stale state affects only the 1 or 2 disposables preloaded before that change, and an attacker cannot bring it about. Preloading is on by default on the installs named above, but the dom0 change is still needed. The upstream report weighs the other side: once the state is stale, untrusted content in such a disposable reaches a network the user had just blocked.
+
+MEDIUM is the highest rating a reviewer gave the preloaded disposables. The app-ID bug is LOW, and no security impact was demonstrated for it. After a later live test (Trace 41, 5 to 6 December 2026), two new placement reviews both voted to keep the preloaded-disposable finding in this folder.
+
+The closest official bulletin is [QSB-047](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-047-2019.txt) ("Insecure default DisposableVM networking configuration"). Its fix concerned only `netvm` settings and noted that users must adjust the disposable template's firewall themselves. QSB-047 was a standing gap in the default setup that a qube could use at will. Here, waiting preloads miss changes to that firewall made after they were started (they do not ignore it).
+
+The closest upstream precedent is the `netvm` case, [qubes-issues#10525](https://github.com/QubesOS/qubes-issues/issues/10525), which upstream handled as an ordinary feature fix. Stock `qubes-core-dom0` 4.3.53 already discards waiting preloads when the template's `netvm` changes. That fix shipped as an ordinary update in 4.3.40 without a bulletin. The fix of this audit for expiring firewall rules, issue [qubes-issues#11319](https://github.com/QubesOS/qubes-issues/issues/11319), on its own already makes a temporary rule expire on a waiting, paused preload.
+
+For `qubes.StartApp` the closest bulletin is [QSB-104](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-104-2024.txt). There, a file was opened in the qube that holds it when the user meant to copy or move it to another qube. Here only app IDs longer than 37 characters are affected, and no default template ships one.
+
+[Advisory 49](49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md) covers the proactive refresh and the wrong `audiovm-dom0` and `guivm-dom0` tags of disposables.
+
+## How it was shown
+
+The preloaded-disposable part was shown live on Qubes OS 4.3.2 ([trace 09](../../traces/09-live-preloaded-disposables-keep-old-firewall.txt)). After the only rule of the template was set to `drop`, both disposables preloaded before the change still reached the test server. A disposable made after the change was blocked. These are lines 168, 199 and 218 of the trace:
+
+```text
+RESULT xsw06-req1: answered by disp4710, HTTP=200, listener hit: yes (1), sys-net tcpdump lines: 13
+RESULT xsw06-req2: answered by disp4311, HTTP=200, listener hit: yes (1), sys-net tcpdump lines: 12
+RESULT xsw06-req3: answered by disp7143, HTTP=000, listener hit: no (0), sys-net tcpdump lines: 1
+```
+
+The app-ID part was shown in a test harness only.
+
+## Fix
+
+Upstream has the preloaded-disposable part as issue [qubes-issues#11372][i11372] and pull request [qubes-core-admin#1015][pr1015], both open. The pull request was tested live on a Qubes OS 4.3.2 install in a virtual machine, as a backport to the 4.3 branch. After the template got a `drop` rule, a stale preloaded disposable could still ping out with the stock 4.3.53 package: 3 of 3 pings got replies. With the backport, the preload was replaced by one with the new rules, and none of its pings got through ([proof](../../proofs/QubesOS__qubes-core-admin__1015/README.md)). The related upstream request [qubes-issues#10525](https://github.com/QubesOS/qubes-issues/issues/10525), filed by mfc, is closed.
+
+### Preloaded disposables
+
+Commit 2 of the 4 in [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch), `db6711c`, discards preloaded disposables whose firewall or tags are out of date. It was rebuilt and re-tested in the second review pass.
+
+A newer successor was verified with strict `git am` on 5 December 2026. It is commit 1 of [`p6-qubesd-net-whonix/qubes-core-admin-main.patch`](../../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-admin-main.patch) / [`-r43`](../../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-admin-r43.patch). It replaces commit 2/4 of `qubes-core-admin.patch` and also handles interface-qube and audio-qube settings and expiring rules. It has unit tests, and it ran live on stock 4.3.53 in [Trace 41](../../traces/41-live-preload-dispvm-p602-firewall-expire-and-tags-pre-and-post.txt) (adapted: one `firewall.py` hunk left out, see [Advisory 49](49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md)).
+
+### `qubes.StartApp`
+
+Commit 12 of the 13 in [`patches/qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch), `0d0349d`, compares the app ID as bytes. It was rebuilt and re-tested in the second review pass.
+
+The same change was verified with strict `git am` on 5 December 2026. It is commit 11/12 of [`pass2-unified/qubes-core-agent-linux-main.patch`](../../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-main.patch) / [`-r43`](../../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-r43.patch). It has an identical `git patch-id` to commit 12/13 of `qubes-core-agent-linux.patch`.
+
+## Workaround
+
+[WORKAROUNDS.md, section 10][wa10] has the self-check for both parts and the commands that replace waiting disposables after you tighten a template.
+
+## <a name="program-counter-pc--rip-control-proof--verification"></a>Control-flow check
+
+A separate check asked whether a qube could take over the instruction pointer (`RIP`) of a program in this code, or make it run a command. No tested case did either, before or after the fix (`PC_CONTROLLED = 0` observed). That code is Python 3 logic with XML and tag state, and on the tested Python and shell paths it does no native memory writes. The check consists of standalone test harnesses and static analysis of the code and binaries. No live Qubes OS test was run for it.
+
+<details>
+<summary>What the check covered, the proof files and the command to re-run it</summary>
+
+The check covers the Python code of `qubesd` and the disposable-firewall, backup-restore, memory-manager and app-icon code, which several pages share.
+
+`py_ast_boundary_check.py` scanned all 14 primary modules (`11,532` LOC) and 16 companion modules (`12,300` LOC). It found `0` `ctypes` pointer writes and `0` `eval`/`exec`/`compile`. It also found `0` `pickle`/`marshal` and `0` guest-interpolated `shell=True` calls.
+
+In the mechanism checks `M10`/`M11` ([Proof 17d](../../verification/pc-control-proofs/proofs/lane-17-obscure-m9-m10-m11-env-delegates-fs.md)), no tested template input executed code with Jinja2 `autoescape=True` (SSTI), and `lxml` rejected the tested external entities (`XXE`). In those tests `appicons_create` also rejected `.bashrc` and `/proc/self/mem` symlinks.
+
+All `13/13` adversarial `pytest` suites pass with `0` command executions and `PC_CONTROLLED = 0`, before and after the fix.
+
+The proof index files this result as Class A2 (memory-safe Python 3, Admin API and Pillow PNG logic): `PC_CONTROLLED = 0` on tested paths and `0` command executions, both before and after the fix.
+
+The proof is [`lane-13-core-admin-restore-dispvm.md`](../../verification/pc-control-proofs/proofs/lane-13-core-admin-restore-dispvm.md), with its [JSON verdict](../../verification/pc-control-proofs/verdicts/lane-13-core-admin-restore-dispvm.json). The classes and the mechanism matrix `M1` to `M12` are explained in [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md), and the recorded run is [Trace 46](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt).
+
+To re-run it from a clone of this repository:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-13-core-admin-restore-dispvm/tests/run_test.py
+```
+
+</details>
+
+## Corrections to this page
+
+| Date | Correction |
+|---|---|
+| 30 November 2026 | The second review pass moved this page out of the Qubes threat-model folder. The first pass had rated it HIGH and inside the threat model. |
+| 30 November 2026 | The workaround, then section 8 of WORKAROUNDS.md, was wrong and has been corrected after a live test. |
+
+## Review records
+
+<details>
+<summary>Second-pass ratings and the two placement reviews (links)</summary>
+
+The decisions and the evidence for each claim are in the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md), rows XSW-05 (`qubes.StartApp`) and XSW-06 (preloaded disposables).
+
+XSW-05: both reviewers placed it outside the threat model (LOW). XSW-06: the Claude reviewer placed it outside the threat model (LOW), and Gemini downgraded it to MEDIUM. The ledger moved both out of the threat-model folder. The newer preloaded-disposable patch was reviewed by Fable and Gemini.
+
+The placement reviews after Trace 41 are by [`claude-fable-5-2`](../../verification/verified-patches/post-saturation/reviews/fable-5-2-p6-2-preload-placement-review.md) and [`gemini-4-carbon`](../../verification/verified-patches/post-saturation/reviews/gemini-4-carbon-p6-2-preload-placement-review.md). Both voted **keep in folder `02`** for XSW-06 (`P6-2`).
+
+</details>
 
 ## First-pass text, superseded, kept for the record
 
-> The text below is the first-pass advisory as published before the second review pass. Its ratings, threat-model placement, proof claims and patch descriptions are out of date. Where it disagrees with the status above, the status above is correct.
+<details>
+<summary>The advisory as first published, before the second review pass. Its ratings, placement, proof claims and patch descriptions are out of date. Where it disagrees with the page above, the page above is correct.</summary>
 
 ### First-pass title: Silent Bypass of "Open in DisposableVM" (`qubes.StartApp`) & Stale Preloaded DispVM Firewalls
 
@@ -81,13 +186,10 @@ qvm-features dom0 preload-dispvm-max
   - [`patches/qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch): Compares against `arg.encode()` in `qubes-rpc/qubes.StartApp:24` (proven by `test_xsw05_startapp_long_desktop_id_sets_xdg_override_with_bytes_qubesdb`).
   - [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch): Extends `DispVM.is_preload_outdated()` to detect `firewall.rules` and non-internal `tags` drift against `appvm` (proven by `test_xsw06_preload_dispvm_detects_outdated_firewall_and_tags`).
 
-## Program Counter (`PC` / `RIP`) control proof & verification
+</details>
 
-- **Cross-boundary `PC` / `RIP` verdict:** Class A2 (memory-safe Python 3 / Admin API / Pillow PNG logic — `PC_CONTROLLED = 0` on tested paths and `0` command executions both pre-fix and post-fix)
-- **What the proof shows:** In plain English: these `qubesd`, disposable-firewall, backup-restore, `qmemman`, and app-icon bugs live in Python 3 logic and XML/tag state, so they do not perform native memory writes on the tested Python/shell paths (`PC_CONTROLLED = 0` observed) or hijack `RIP`. `py_ast_boundary_check.py` across all 14 primary modules (`11,532` LOC) and 16 companion modules (`12,300` LOC) confirms **`0` `ctypes` pointer writes, `0` `eval`/`exec`/`compile`, `0` `pickle`/`marshal`, and `0` guest-interpolated `shell=True` calls**, while obscure-mechanism checks ([Proof 17d](../../verification/pc-control-proofs/proofs/lane-17-obscure-m9-m10-m11-env-delegates-fs.md) `M10`/`M11`) confirm Jinja2 `autoescape=True` SSTI immunity, `lxml` external-entity (`XXE`) rejection, and `.bashrc`/`/proc/self/mem` symlink rejection in `appicons_create` (`13/13` adversarial `pytest` suites pass with `0` command executions and `PC_CONTROLLED = 0` pre & post).
-- **Proof artifacts & recorded trace:** [`lane-13-core-admin-restore-dispvm.md`](../../verification/pc-control-proofs/proofs/lane-13-core-admin-restore-dispvm.md) (JSON verdict: [`lane-13-core-admin-restore-dispvm.json`](../../verification/pc-control-proofs/verdicts/lane-13-core-admin-restore-dispvm.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
-- **Reproduce from a clone of this repository:**
-  ```bash
-PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-13-core-admin-restore-dispvm/tests/run_test.py
-  ```
+[wa10]: ../WORKAROUNDS.md#10-preloaded-disposables-keeping-old-firewall-and-qubesstartapp-long-app-ids
+[i11372]: https://github.com/QubesOS/qubes-issues/issues/11372
+[pr1015]: https://github.com/QubesOS/qubes-core-admin/pull/1015
 
+Models used: review by Claude Fable 5.2 and Gemini 4 Carbon, text by Claude Fable 5.2, Claude Fable 5.1 and Claude Opus 5.5, text review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5.

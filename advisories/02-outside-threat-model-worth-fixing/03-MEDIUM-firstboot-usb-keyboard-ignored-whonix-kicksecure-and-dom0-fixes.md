@@ -1,24 +1,138 @@
-# Firstboot ignores the USB-keyboard choice; smaller dom0 packaging and policy fixes
+# <a name="firstboot-ignores-the-usb-keyboard-choice-smaller-dom0-packaging-and-policy-fixes"></a>Initial setup ignores the USB-keyboard choice, plus smaller dom0 packaging and policy fixes
 
-> **Second review pass (30 November 2026): moved out of the Qubes threat-model folder.** The firstboot USB-keyboard choice is really ignored (DOM0-REM-01, MEDIUM), but this was not shown on a live first boot. The other items need dom0 administrator actions or non-default setups, or have no security impact (XSW-04, XSW-08, DOM0-REM-02, DOM0-REM-03, DOM0-BOM-01, DOM0-BOM-03). **The U2F policy claim (XSW-07) is retracted:** it is upstream's intended design, and its patch hunk was removed. The "100%" coverage statements in this file are retracted too. Decisions and evidence for each claim: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
+Initial setup ignores the "Automatically accept USB keyboard" choice when it detects a USB keyboard: unticking the box has no effect. If you don't use a USB keyboard for dom0, check your policy with [WORKAROUNDS.md, section 14][wa14].
 
-> **Corrected 12 Dec: upstream status per patch.** Which fixes on this page went upstream, which are in end-to-end tests, and why the others were not sent: [unsent patches, 12 Dec](../../docs/not-sent-accounting-2026-12-12.md#3-e-qubes-anaconda-addon).
+This audit reports the USB-keyboard item upstream as a security issue, and no maintainer has answered its issue or pull request yet. A compromised USB qube can send keystrokes to dom0 without a prompt, on a system where the user declined exactly that during initial setup. The precondition is that initial setup detected a USB keyboard and the user unticked the box.
 
-## Status after the second review pass
+On 12 December 2026 this was shown in a real Qubes OS 4.3.2 install in a virtual machine. With the box unticked, the stock installer still configured `allow`, and dom0 accepted keyboard input from the USB qube without a prompt ([proof][proof-usb]). The reports are [qubes-issues#11408][i11408] and pull request [qubes-anaconda-addon#30][pr30], both tagged `[sec:mid]` by this audit.
 
-| | |
+The second review pass had placed this page outside the Qubes threat model on 30 November 2026, because the bug had not been shown on a live first boot. The page stays in this folder so that links to it keep working.
+
+The other items on this page are not security vulnerabilities under the Qubes threat model. They need a dom0 administrator action or a non-default setup, or they have no security impact demonstrated. They are still worth fixing: some silently change something an administrator set, one shows text from a less trusted qube with formatting, and one can stop a Salt run.
+
+| <a name="status-after-the-second-review-pass"></a>Status | 15 December 2026 |
 |---|---|
-| **Severity** | MEDIUM for the firstboot USB keyboard (DOM0-REM-01), rated MEDIUM by both reviewers; the other items LOW or no security impact demonstrated. The first pass rated several of them HIGH. |
-| **Qubes threat model** | Outside. The firstboot bug is real but was not shown on a live first boot. XSW-04, DOM0-BOM-01, DOM0-REM-02 and DOM0-REM-03 need a dom0 administrator action or a non-default setup. XSW-08 and DOM0-BOM-03 are styled text with no security impact demonstrated. The U2F policy claim (XSW-07) is retracted. |
-| **How it was shown** | Source reading and unit tests. Nothing on this page was shown on a live system. The first pass's "100%" coverage statement is retracted. |
-| **Reviews** | Both reviewers ([second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md), rows DOM0-REM-01 to DOM0-REM-03, XSW-04, XSW-07, XSW-08, DOM0-BOM-01 and DOM0-BOM-03). Their verdicts agree on every row except XSW-07, which the Claude lane refuted and Gemini rated LOW; it is retracted. |
-| **Fix** | [`qubes-anaconda-addon.patch`](../../patches/qubes-anaconda-addon.patch), [`qubes-core-admin-addon-whonix.patch`](../../patches/qubes-core-admin-addon-whonix.patch) (the same 4 commits are strict-`git am`-verified as [`pass2-unified/…-main`](../../patches/verified/post-saturation/pass2-unified/qubes-core-admin-addon-whonix-main.patch) / [`-r43`](../../patches/verified/post-saturation/pass2-unified/qubes-core-admin-addon-whonix-r43.patch)), [`qubes-desktop-linux-manager.patch`](../../patches/qubes-desktop-linux-manager.patch) (its U2F changes were removed; rebased as commit 1/2 of [`s4 …desktop-linux-manager-main.patch`](../../patches/verified/saturation/s4-dom0-wm-gui/qubes-desktop-linux-manager-main.patch)), [`qubes-mgmt-salt.patch`](../../patches/qubes-mgmt-salt.patch), [`qubes-repo-templates.patch`](../../patches/qubes-repo-templates.patch). The Qubes Manager and Tor patches were withdrawn ([why](../../patches/WITHDRAWN.md)). |
-| **Workaround** | [WORKAROUNDS.md, section 14](../WORKAROUNDS.md#14-firstboot-usb-keyboard-and-optional-e-core-isolation) |
-| **14 December 2026** | `DOM0-REM-02`: the `qubesctl` fix in [`qubes-mgmt-salt#50`](https://github.com/QubesOS/qubes-mgmt-salt/pull/50), sent for a different case ([qubes-issues#11412](https://github.com/QubesOS/qubes-issues/issues/11412)), gives every run its own management disposable. In the live run, two targets that share their first 21 characters each got their own disposable with the fix, while current `main` fails the second one cleanly with `already exists` ([proof](../../proofs/QubesOS__qubes-mgmt-salt__unique-disp-mgmt-qube/README.md)). |
+| Severity | MEDIUM for the USB-keyboard item. LOW or no security impact demonstrated for the others. |
+| Threat model | Placed outside on 30 November 2026. The report of this audit tags the USB-keyboard item `[sec:mid]`. |
+| Shown by | USB keyboard: a Qubes OS 4.3.2 install in a virtual machine. Device names and `qubesctl` names: live runs. The rest: source reading and unit tests. |
+| Upstream | USB keyboard and device names sent, both open. The rest not sent. See [Fix](#fix). |
+| Workaround | [WORKAROUNDS.md, section 14][wa14] |
+
+## The USB-keyboard choice is ignored
+
+The Qubes OS screen of initial setup saves every option except "Automatically accept USB keyboard". When a USB keyboard was detected, unticking the box has no effect. The `usb-keyboard` setting stays on, so the USB qube (`sys-usb`) may still send keystrokes to dom0. Both reviewers rated this MEDIUM. The checkbox hasn't been read back since 2023, and version 4.3.4 of `qubes-anaconda-addon` still has the bug.
+
+The second review pass could not show it live, because its test system was installed with first boot disabled and no USB keyboard. On 12 December 2026 it was run on a real Qubes OS 4.3.2 install from the official ISO, in a virtual machine with an emulated USB keyboard ([proof][proof-usb]). With the box unticked, the stock package still configured `qubes.InputKeyboard * sys-usb dom0 allow`. After the next boot dom0 accepted keyboard input from `sys-usb` without a prompt. The same install with the fix gave `deny`. Leaving the box ticked still gave `allow`.
+
+Real hardware, a real YubiKey or wireless receiver, and UEFI boot were not tested.
+
+## The other items
+
+### Whonix and Kicksecure tags
+
+Two findings are about the `anon-vm` tag when a qube has both the Whonix and the Kicksecure feature, or when its template is switched. Both reviewers found that the first one needs a dom0 administrator action or an unsupported template change, and that stock templates never carry both features. Only a dom0 administrator changing a template triggers the second one. It is a missing safe default, not an attack path.
+
+### Device names and update text shown with formatting
+
+USB device strings with markup characters reach Gtk `set_markup()` in dom0. The effect is styling or a blank label on text the device already controls. On 12 December 2026, on bare-metal Qubes OS 4.3.2, root in a test qube wrote a USB device entry with a markup name into its own QubesDB, where a USB qube publishes its devices. No physical device was used. The Devices Widget of dom0 showed the name as large red bold "FAKE DOM0" with the official 4.3.26 package, and as plain text with pull request #366 backported to 4.3.26 ([proof][proof366]).
+
+The second item is styled text in one template-manager pane, and the update qube already controls that text. No security impact was demonstrated for either item.
+
+### `qubesctl` management disposables with truncated names
+
+`qubesctl` truncates the name of its management disposable to 31 characters and reuses a qube of that name. Both reviewers found the truncation and reuse real. But default updates never use `disp-mgmt-*`.
+
+On 12 December 2026 a live run on bare metal found no mixed-up Salt run. The default Whonix pair can't collide, because `qubesctl` runs template targets before the other targets. In that pair, `whonix-workstation-18` is a template and `whonix-workstation-18-dvm` its disposable template, an app qube. The run used qubes of the same kinds and name lengths. When one `qubesctl` call targets two app qubes in parallel and their names share their first 21 characters, their management disposables do collide. The second target then fails with `already exists`, and the first one is applied correctly ([proof][proof-t6]).
+
+A different case of the same name reuse is a security issue and has its own report, [qubes-issues#11412][i11412], with the fix [`qubes-mgmt-salt#50`][pr50], both tagged `[sec:mid]` by this audit. That fix gives every run its own management disposable, so it also covers the truncation. In a live run in a virtual machine, two targets that share their first 21 characters each got their own disposable with the fix. The tested `main` revision failed on the second one with `already exists` ([proof](../../proofs/QubesOS__qubes-mgmt-salt__unique-disp-mgmt-qube/README.md)).
+
+### Template repository file reset on update
+
+The template repository package installs its repository file without `%config(noreplace)`. This is a packaging bug. `.onion` repositories only work through a Tor update qube, so traffic stays on Tor after the reset.
+
+## Fix
+
+Which fixes went upstream, and why the others were not sent, is recorded in [unsent patches, 12 Dec](../../docs/not-sent-accounting-2026-12-12.md#3-e-qubes-anaconda-addon).
+
+| Item | Upstream |
+|---|---|
+| USB-keyboard choice | Sent: [#11408][i11408], PR [anaconda-addon#30][pr30] |
+| Device names as markup | Sent: [#11384][i11384], PR [desktop-linux-manager#366][pr366], `[bug:low]` |
+| Update text as markup | Not sent: no security impact demonstrated |
+| Whonix and Kicksecure tags | Not sent: every case needs a dom0 user action |
+| `qubesctl` disposables | Not sent for this case. Covered by [`mgmt-salt#50`][pr50]. |
+| Template repository file | Not sent: packaging only |
+
+The USB-keyboard fix is [`qubes-anaconda-addon.patch`](../../patches/qubes-anaconda-addon.patch).
+
+The Whonix and Kicksecure fixes are in [`qubes-core-admin-addon-whonix.patch`](../../patches/qubes-core-admin-addon-whonix.patch). The same 4 commits are also in [`pass2-unified/…-main`](../../patches/verified/post-saturation/pass2-unified/qubes-core-admin-addon-whonix-main.patch) / [`-r43`](../../patches/verified/post-saturation/pass2-unified/qubes-core-admin-addon-whonix-r43.patch). Those two files are verified with strict `git am`.
+
+The device-name fix is in [`qubes-desktop-linux-manager.patch`](../../patches/qubes-desktop-linux-manager.patch). It was rebased as commit 1/2 of [`s4 …desktop-linux-manager-main.patch`](../../patches/verified/saturation/s4-dom0-wm-gui/qubes-desktop-linux-manager-main.patch).
+
+The other two patches are [`qubes-mgmt-salt.patch`](../../patches/qubes-mgmt-salt.patch) and [`qubes-repo-templates.patch`](../../patches/qubes-repo-templates.patch).
+
+## Workaround
+
+[WORKAROUNDS.md, section 14][wa14] has the check for a USB-keyboard rule left by initial setup, and how to change it if you don't use a USB keyboard for dom0.
+
+## <a name="program-counter-pc--rip-control-proof--verification"></a>Control-flow check
+
+A separate check asked whether untrusted input from another qube could take over the instruction pointer (`RIP`) of a program, or reach hidden shell or delegate code execution. No tested case did, before or after the fix (`PC_CONTROLLED = 0`). The fold lists the components it covered. Findings in other components were not part of it. The check consists of standalone test harnesses and static analysis of the code and binaries. No live Qubes OS test was run for it.
+
+<details>
+<summary>What the check covered, the proof files and the command to re-run it</summary>
+
+The check covers `qrexec` policy, U2F/CTAP, the USB proxy, Split-GPG2 and `gpg-sign`, `fwupd`/`jcat`, `qubes-pciback.sh`, `split-ssh`, the PDF and image converters, `qubes-manager`, opt-in YubiKey PAM (`bin/yk-auth`), and Salt/Ansible/AEM.
+
+`elf_cfg_check.py --assert-zero-indirect-calls` found `0` dynamic indirect calls or jumps across all 11 C boundary functions (`qubes-gpg-signer`, `libjcat`, `input-proxy`, `parse_socket_ident`, `qfile-dom0-unpacker`, `tpm_pcr_extend`).
+
+`py_ast_boundary_check.py` scanned 249 Python files (`91,373` LOC). It found `0` `eval`/`exec`/`pickle` and `0` `CFUNCTYPE` callbacks. All 24 shell scripts have `0` `eval` calls.
+
+In the mechanism suite `M9`/`M10` ([Proof 17d](../../verification/pc-control-proofs/proofs/lane-17-obscure-m9-m10-m11-env-delegates-fs.md)), none of the tested Shellshock, `LD_PRELOAD` or GraphicsMagick `msl:`, `ephemeral:` and `-write` inputs had an effect. Neither did the tested `-oProxyCommand=`, `--checkpoint-action=` and Qt/GTK markup-link inputs.
+
+`22/22` `pytest` and `8/8` C `pc_guard` suites pass with `PC_CONTROLLED = 0`.
+
+The proof index files this result as Class A1 / Class A2. It counts `0` indirect calls across 11 C boundary functions, `0` `eval` across 24 shell scripts and `0` dynamic-code sinks across 249 Python files / 91,373 LOC, with `PC_CONTROLLED = 0` before and after the fix.
+
+The proof is [`lane-15-qrexec-u2f-gpg2-frontiers.md`](../../verification/pc-control-proofs/proofs/lane-15-qrexec-u2f-gpg2-frontiers.md), with its [JSON verdict](../../verification/pc-control-proofs/verdicts/lane-15-qrexec-u2f-gpg2-frontiers.json). The classes and the mechanism matrix `M1` to `M12` are explained in [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md), and the recorded run is [Trace 46](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt).
+
+To re-run it from a clone of this repository:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-15-qrexec-u2f-gpg2-frontiers/tests/run_test.py
+```
+
+</details>
+
+On this page the check covered `qubes-manager` and the `qubesctl` Salt code. The other components of this page were not part of it.
+
+## Corrections to this page
+
+| Date | Correction |
+|---|---|
+| 30 November 2026 | The second review pass moved this page out of the Qubes threat-model folder. The first pass had rated several items HIGH. |
+| 30 November 2026 | The U2F policy claim is retracted. It is the intended design upstream: `u2f.Authenticate` only flows from a qube to `sys-usb`. The `deny_all` typo changes nothing, because `90-default.policy` already denies. Its patch hunk was removed from `qubes-desktop-linux-manager.patch`. |
+| 30 November 2026 | The "100%" coverage statements of the first pass are retracted. |
+| 30 November 2026 | The Qube Manager and Tor patches were withdrawn ([why](../../patches/WITHDRAWN.md)). |
+| 12 December 2026 | The upstream status per patch was added. |
+| 14 December 2026 | The page still said that nothing on it was shown on a live system. That is out of date for the USB-keyboard item since the live install of 12 December, and is corrected above. The `qubesctl` note about `qubes-mgmt-salt#50` was added. |
+| 15 December 2026 | The page said that all items other than the USB keyboard rest on source reading and unit tests, and that colliding `qubesctl` names can mix up Salt runs. Live bare-metal runs of 12 December had shown the device-name item, and the `qubesctl` run found nothing mixed up. |
+
+## Review records
+
+<details>
+<summary>Second-pass ledger rows and who rated what (links)</summary>
+
+Both reviewers covered every item. The rows of the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md) are DOM0-REM-01 (USB keyboard), XSW-04 and DOM0-BOM-01 (Whonix and Kicksecure tags), XSW-08 and DOM0-BOM-03 (formatting), DOM0-REM-02 (`qubesctl`), DOM0-REM-03 (repository file) and XSW-07 (U2F policy).
+
+Their verdicts agree on every row except XSW-07, which the Claude reviewer refuted and Gemini rated LOW. It is retracted.
+
+</details>
 
 ## First-pass text, superseded, kept for the record
 
-> The text below is the first-pass advisory as published before the second review pass. Its ratings, threat-model placement, proof claims and patch descriptions are out of date. Where it disagrees with the status above, the status above is correct.
+<details>
+<summary>The advisory as first published, before the second review pass. Its ratings, threat-model placement, proof claims and patch descriptions are out of date. Where it disagrees with the page above, the page above is correct.</summary>
 
 ### First-pass title: Firstboot USB Keyboard Trust Ignored, Whonix/Kicksecure Tag Bail-Out, U2F Policy Scope & Remaining `dom0` Fixes
 
@@ -68,13 +182,17 @@ rpm -q --qf '[%{FILENAMES} flags=%{FILEFLAGS:fflags}\n]' qubes-repo-templates | 
 
 See [`advisories/WORKAROUNDS.md`](../WORKAROUNDS.md) and [`verification/adversarial-review/06-master-adversarial-synthesis.md`](../../verification/adversarial-review/06-master-adversarial-synthesis.md) for step-by-step workarounds and test evidence.
 
-## Program Counter (`PC` / `RIP`) control proof & verification
+</details>
 
-- **Cross-boundary `PC` / `RIP` verdict:** Class A1 / Class A2 (`0` indirect calls across 11 C boundary functions, `0` `eval` across 24 shell scripts, `0` dynamic-code sinks across 249 Python files / 91,373 LOC; `PC_CONTROLLED = 0` pre & post)
-- **What the proof shows:** In plain English: across `qrexec` policy, U2F/CTAP, USB proxy, Split-GPG2/`gpg-sign`, `fwupd`/`jcat`, `qubes-pciback.sh`, `split-ssh`, PDF/image converters, `qubes-manager`, opt-in YubiKey PAM (`bin/yk-auth`), and Salt/Ansible/AEM, untrusted cross-qube inputs cannot hijack `RIP` or trigger hidden shell/delegate code execution. `elf_cfg_check.py --assert-zero-indirect-calls` verified **`0` dynamic indirect calls/jumps** across all 11 C boundary functions (`qubes-gpg-signer`, `libjcat`, `input-proxy`, `parse_socket_ident`, `qfile-dom0-unpacker`, `tpm_pcr_extend`); `py_ast_boundary_check.py` scanned **249 Python files (`91,373` LOC)** (`0` `eval`/`exec`/`pickle`, `0` `CFUNCTYPE` callbacks); all **24 shell scripts** have **`0` `eval` calls**; and obscure-mechanism suite [Proof 17d](../../verification/pc-control-proofs/proofs/lane-17-obscure-m9-m10-m11-env-delegates-fs.md) (`M9`/`M10`) proved immunity to Shellshock/`LD_PRELOAD`, GraphicsMagick `msl:`/`ephemeral:`/`-write`, `-oProxyCommand=`, `--checkpoint-action=`, and Qt/GTK markup links (`22/22` `pytest` + `8/8` C `pc_guard` suites pass with `PC_CONTROLLED = 0`).
-- **Proof artifacts & recorded trace:** [`lane-15-qrexec-u2f-gpg2-frontiers.md`](../../verification/pc-control-proofs/proofs/lane-15-qrexec-u2f-gpg2-frontiers.md) (JSON verdict: [`lane-15-qrexec-u2f-gpg2-frontiers.json`](../../verification/pc-control-proofs/verdicts/lane-15-qrexec-u2f-gpg2-frontiers.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
-- **Reproduce from a clone of this repository:**
-  ```bash
-PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-15-qrexec-u2f-gpg2-frontiers/tests/run_test.py
-  ```
+[wa14]: ../WORKAROUNDS.md#14-firstboot-usb-keyboard-and-optional-e-core-isolation
+[proof-usb]: ../../proofs/QubesOS__qubes-anaconda-addon__usb-keyboard/README.md
+[i11408]: https://github.com/QubesOS/qubes-issues/issues/11408
+[pr30]: https://github.com/QubesOS/qubes-anaconda-addon/pull/30
+[i11384]: https://github.com/QubesOS/qubes-issues/issues/11384
+[pr366]: https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366
+[pr50]: https://github.com/QubesOS/qubes-mgmt-salt/pull/50
+[i11412]: https://github.com/QubesOS/qubes-issues/issues/11412
+[proof366]: ../../proofs/QubesOS__qubes-desktop-linux-manager__366/README.md
+[proof-t6]: ../../proofs/t6-live__mgmt-salt-disp-mgmt-name-collision/README.md
 
+Models used: review by Claude Fable 5.2 and Gemini 4 Carbon, text by Claude Fable 5.2, Claude Fable 5.1 and Claude Opus 5.5, text review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5.
