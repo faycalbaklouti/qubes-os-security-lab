@@ -50,3 +50,18 @@ Not covered: only one backend and one device were used, and no GUI widget was cl
 - [parse_cmp.py](parse_cmp.py), [test_delete_scratch.py](test_delete_scratch.py): the scratch checks behind the two logs above.
 
 Written with AI assistance: Claude Opus 5.5 did every step on this page, and nothing was checked by hand.
+
+<!-- models: QubesOS/qubes-app-linux-usb-proxy#65 -->
+## Models used for each step of QubesOS/qubes-app-linux-usb-proxy#65
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Opus 5.5 (this lane: cache event review and the three missing cases, review of ben-grande's commits) |
+| verification | Claude Opus 5.5 (this lane: unit-test arms on a build host; end-to-end run on bare-metal Qubes OS 4.3.2) |
+| code | Claude Opus 5.5 (tests and the prepared continuation branch; nothing in this item ships code) |
+| kind judgement | none (reply to a maintainer, no title tag) |
+| review | GPT 6.3 Astra (council round 1, cut and reader) |
+| text | Claude Opus 5.5 (prose_writer.py, MODEL claude-opus-5-5; two factual slips fixed by Claude Opus 5.5 before the round) |
+<!-- /models: QubesOS/qubes-app-linux-usb-proxy#65 -->
