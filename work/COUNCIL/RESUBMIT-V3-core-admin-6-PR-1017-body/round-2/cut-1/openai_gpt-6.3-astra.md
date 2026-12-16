@@ -1,0 +1,4 @@
+REPLACE "This was shown on a main build in a Qubes OS 4.3.2 dom0: the policy refused" WITH "The policy refused" because the testing fold already identifies the build and environment, and the observed disclosure stays visible.
+REPLACE "The parser treats any other text there as if no option was given." WITH "The parser ignores unknown options." because both describe the same cause.
+REPLACE "Only main is affected, since the parser came with c62902d2 and release4.3 doesn't have it." WITH "Only main is affected: release4.3 lacks the parser introduced in c62902d2." because this keeps the affected branch and the reason in fewer words.
+REPLACE "in a Qubes OS 4.3.2 dom0 running as a KVM guest" WITH "in a Qubes OS 4.3.2 dom0 under KVM" because the shorter wording identifies the same test environment.

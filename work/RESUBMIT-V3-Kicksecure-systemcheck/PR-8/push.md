@@ -10,6 +10,6 @@
 - Author and committer: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>, unsigned, no
   trailers. Sign it (the signature changes the commit hash, not the tree), check
   `git rev-parse HEAD^{tree}` = `bac8eb6d...`, then `git push --force-with-lease=fix/remove-legacy-log-sudoers-rules:e56b3410f0cb18e8d396b345b0ae0e05a5fc3128`.
-- Then replace the PR title with title.txt and the body with body.md (PROOF_URL replaced by the proof README
+- Then replace the PR title with title.txt and the body with body.md (https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0937986807d91d34a0abb2033353fe30b7af645d/proofs/Kicksecure__systemcheck__8-v3/README.md replaced by the proof README
   permalink).
 - No reply: no maintainer asked for this change (0 comments, 0 reviews).

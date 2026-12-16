@@ -11,7 +11,7 @@ Failing cases:
 
 A dune harness compiles main's IPv6 and checksum code and calls `Ndpv6.handle` with a fresh context per packet. ICMPv6 checksums are valid where applicable.  I didn't test in a unikernel or on Xen. From source alone, mirage-net-xen 2.1.9 runs the receive callback inside `Lwt.catch` and logs "Callback FAILED with exception" (https://github.com/mirage/mirage-net-xen/blob/03d7ac1065c395f7a0e351ac5e2e0a64a0562d1c/lib/netif.ml#L861-L873), so each packet likely logs one error. I didn't check other drivers.
 
-I checked main at 6147c0c, not older releases. The harness (`ndpv6-harness/`) and the full log are in the `ndpv6-*` files at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/714d2dbd0b3e6f7779bdd43cdb80812e223c4570/proofs/mirage__mirage-net-xen__ring-and-ndpv6/README.md.
+I checked main at 6147c0c, not older releases. The harness (`ndpv6-harness/`) and the full log are in the `ndpv6-*` files at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/mirage__mirage-net-xen__ring-and-ndpv6/README.md.
 
 <details><summary>Harness output on main</summary>
 

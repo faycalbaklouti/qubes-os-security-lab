@@ -1,0 +1,4 @@
+Shape round context, QubesOS/qubes-core-admin#1018. Tree 26666fb75658a31a8c70ff140c6c430d47ffd158 (commit ac008e38, unchanged since 12 Dec) on release4.3 a1bc31ab; merges cleanly into release4.3 d092db8b. Commit by Claude Opus 5.5 (12 Dec).
+Owner: the get_power_state() docstring. The nine lines are exactly the ones the release4.3 cherry-pick a1bc31ab removed (git diff 16d5a733 ac008e38 -- qubes/vm/qubesvm.py is empty).
+Docs only, no test commit (a unit test would restate the text). Sphinx 9.2.0 build on d092db8b: malformed-table errors and no table; merged: no message, one table with 10 rows; reverted: errors again.
+style-check --kind shape: 0 failures, 1 WARN same-stmt (the reST table border line appears three times; a simple table needs it three times).

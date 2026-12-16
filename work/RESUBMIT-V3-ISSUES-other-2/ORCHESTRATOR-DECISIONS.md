@@ -1,2 +1,3 @@
 - RESUBMIT-V3-ISSUES-other-2-qubes-mirage-firewall-238 (2026-12-16T05:13Z, GRANT-ROUND-4): round 3 was the plan round the pre-judge asked for (its points are answered); run the prose round on title.txt and body.md together as round 4.
 - RESUBMIT-V3-ISSUES-other-2-qubes-dispvm-fetch-1 (2026-12-16T05:13Z, GRANT-ROUND-4): round 3 blocked only on 'what does the change do', which `--kind issue` doesn't gate; run round 4 on the exact round-3 text.
+- RESUBMIT-V3-ISSUES-other-2-qubes-win-idd-driver-10 (2026-12-16T07:08Z, GRANT-ROUND-4): the writer fixes the _QUBES_VMNAME clause the post-judge named (prose_writer.py, not by hand), then one round as --kind issue on the exact text, RESPONSES.md, style-check, and requeue.

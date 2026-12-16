@@ -30,7 +30,7 @@ Proposed fix in #2071: check the raw path prefix, quote the path only for shell 
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested in dom0 on Qubes OS 4.3.2 with the 1.10.0~rc1 packages. The drives were loop devices mounted with `udisksctl` inside the vault qube, not USB drives passed through from sys-usb. Full transcripts and the vault qube check: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2354e66956ce9fe7770f576b1ccb7ade4e7b1967/proofs/freedomofpress__securedrop-workstation__2071-revision/README.md
+I tested in dom0 on Qubes OS 4.3.2 with the 1.10.0~rc1 packages. The drives were loop devices mounted with `udisksctl` inside the vault qube, not USB drives passed through from sys-usb. Full transcripts and the vault qube check: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/freedomofpress__securedrop-workstation__2071-revision/README.md
 
 ```
 Selected folder is not on a USB drive: '/run/media/user/USB DISK'

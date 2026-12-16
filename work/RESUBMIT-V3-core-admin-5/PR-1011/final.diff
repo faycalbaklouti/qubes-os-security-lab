@@ -1,0 +1,67 @@
+diff --git a/qubes/tests/vm/mix/net.py b/qubes/tests/vm/mix/net.py
+index 9b1f8916..ecb8baf2 100644
+--- a/qubes/tests/vm/mix/net.py
++++ b/qubes/tests/vm/mix/net.py
+@@ -405,6 +405,29 @@ class TC_00_NetVMMixin(
+                 mock_vmm.is_xen = True
+                 self.loop.run_until_complete(vm.netvm.shutdown())
+ 
++    @patch("qubes.vm.qubesvm.QubesVM.is_halted", return_value=False)
++    def test_190_start_with_ip_in_use(self, mock_halted):
++        vm = self.get_vm()
++        self.setup_netvms(vm)
++        other = self.nonetvm
++        vm.fire_event("domain-pre-start", pre_event=True)
++        other.ip = vm.ip
++        with self.assertRaises(qubes.exc.QubesVMError):
++            vm.fire_event("domain-pre-start", pre_event=True)
++        del other.ip
++        vm.ip6 = other.ip6 = "abcd:efff::1"
++        with self.assertRaises(qubes.exc.QubesVMError):
++            vm.fire_event("domain-pre-start", pre_event=True)
++        # a halted qube may have the same address
++        mock_halted.return_value = True
++        vm.fire_event("domain-pre-start", pre_event=True)
++        # so may a qube behind another netvm
++        mock_halted.return_value = False
++        other.netvm = self.netvm2
++        vm.fire_event("domain-pre-start", pre_event=True)
++        # a qube without a netvm
++        self.netvm1.fire_event("domain-pre-start", pre_event=True)
++
+     def test_200_vmid_to_ipv4(self):
+         testcases = (
+             (1, "0.1"),
+diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
+index 8fabb070..bdf00d6c 100644
+--- a/qubes/vm/mix/net.py
++++ b/qubes/vm/mix/net.py
+@@ -761,6 +761,28 @@ class NetVMMixin(qubes.events.Emitter):
+         if self.is_running() and self.netvm:
+             self.netvm.reload_firewall_for_vm(self)  # pylint: disable=no-member
+ 
++    @qubes.events.handler("domain-pre-start")
++    def on_domain_pre_start_net(self, event, **kwargs):
++        """Refuse to start with an IP address that another qube uses.
++
++        The netvm keeps firewall rules per IP address, so the rules of this
++        qube would replace those of the other one.
++        """
++        # pylint: disable=unused-argument
++        if not self.netvm:
++            return
++        addrs = {self.ip, self.ip6} - {None}
++        for vm in self.netvm.connected_vms:
++            if (
++                vm is not self
++                and addrs & {vm.ip, vm.ip6}
++                and not vm.is_halted()
++            ):
++                raise qubes.exc.QubesVMError(
++                    self,
++                    "IP address already in use on {!s}".format(self.netvm),
++                )
++
+     @qubes.events.handler("domain-pre-spawn")
+     def on_pre_spawn(self, event, **kwargs):
+         """Prepare qubesdb in netvm entries before relevant interface

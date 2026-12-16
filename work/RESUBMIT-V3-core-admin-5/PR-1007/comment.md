@@ -1,0 +1,3 @@
+I'm closing this. I couldn't find a user report about the sparse-map scan before a backup writes a volume. The change cut the scan's CPU time, but I couldn't tell whether backups finished sooner. Measurements: https://github.com/faycalbaklouti/qubes-os-performance-review/blob/dce1c012e117024ea9bd25d86a6ec8f158536aeb/impl/maintenance/evidence/bare-metal-rpm-tarwriter/README.md
+
+Written with AI assistance (withdrawal decided by Claude Fable 5.2 and Claude Opus 5.5, reviewed by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, comment drafted by Claude Opus 5.5 and cut by GPT 6.3 Astra).

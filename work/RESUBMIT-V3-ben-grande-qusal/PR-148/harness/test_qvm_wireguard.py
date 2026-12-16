@@ -14,6 +14,8 @@ SCRIPT = os.environ["QVM_WIREGUARD"]
 STUB_RUN = r"""#!/bin/sh
 while test "$#" -gt 0 && test "$1" != "--"; do shift; done
 shift; shift
+# RAW stands for a compromised qube that answers with any bytes it likes.
+test -n "${RAW-}" && test "$1" = awk && { printf '%s' "$RAW"; exit 0; }
 case "$1" in
   awk) shift; shift; prog="$1"; exec "$AWK" -- "$prog" "$CONF";;
   *) exit 0;;
@@ -39,13 +41,13 @@ def run(tmp_path):
         p.write_text(body)
         p.chmod(0o755)
 
-    def _run(conf_text):
+    def _run(conf_text, raw=""):
         conf = tmp_path / "wireguard.conf"
         conf.write_text(conf_text)
         log = tmp_path / "calls.log"
         log.write_text("")
         env = dict(os.environ, PATH=f"{bindir}:/usr/bin:/bin", CONF=str(conf), LOG=str(log),
-                   AWK=os.environ.get("AWK", "awk"))
+                   AWK=os.environ.get("AWK", "awk"), RAW=raw)
         proc = subprocess.run(["sh", SCRIPT], env=env, capture_output=True, text=True)
         accepts = [l for l in log.read_text().splitlines() if " add accept " in l]
         return proc.returncode, accepts, proc.stderr
@@ -117,5 +119,16 @@ def test_commented_endpoint_ignored(run):
 ])
 def test_wide_or_bad_endpoint_rejected(run, endpoint):
     rc, accepts, _ = run(PEER + f"Endpoint = {endpoint}\n")
+    assert rc != 0
+    assert accepts == []
+
+
+@pytest.mark.parametrize("reply", [
+    "198.51.100.7\n0.0.0.0/0:51820\n",
+    "198.51.100.7:51820\nx\n",
+    "[2001:db8::1\n::/0]:51820\n",
+])
+def test_multiline_reply_rejected(run, reply):
+    rc, accepts, _ = run(PEER, raw=reply)
     assert rc != 0
     assert accepts == []

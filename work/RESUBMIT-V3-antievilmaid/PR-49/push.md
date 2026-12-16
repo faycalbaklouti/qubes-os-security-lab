@@ -10,5 +10,5 @@
 - PR head seen: bb057f9352b171f37f8d1bc4dd8ff00379a83632 (open, no reviews or comments); force-push replaces it.
 - Commits are unsigned (the judge signs), author and committer faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>,
   no trailers. Signing changes the commit ids, not the tree.
-- After the push: set the title from title.txt and the body from body.md (PROOF_URL -> the permalink of
+- After the push: set the title from title.txt and the body from body.md (https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0937986807d91d34a0abb2033353fe30b7af645d/proofs/QubesOS__qubes-antievilmaid__49-rework/README.md -> the permalink of
   proofs/QubesOS__qubes-antievilmaid__49-rework/README.md).

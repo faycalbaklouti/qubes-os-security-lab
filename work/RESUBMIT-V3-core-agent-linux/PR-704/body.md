@@ -6,7 +6,7 @@ Compare the bounds as numbers. Check portless entries as nft does: port and DNS 
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-On bare-metal Qubes OS 4.3.2, I tested stock 4.3.48 and this series with and without the fix commit (Fedora 44 RPMs, Debian 13 file copies). With stock and reverted code, the 18080 connection and ping survived every rule change. With this series, the range rule stopped the 18080 connection, and dropping ICMP type 8 or all ICMP stopped ping, but dropping type 13 didn't. The allowed connection to port 30000 survived every run, and after `qvm-firewall reset` new connections worked and qubes-firewall logged no error. DNS rules, GRE, ESP, "unknown" protocols and IPv6 are covered only by the three new unit tests, which fail on main and with the fix reverted (full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b94d38507acc3e2428945c4de2585b7249cbbed2/proofs/QubesOS__qubes-core-agent-linux__704-conntrack/README.md).
+On bare-metal Qubes OS 4.3.2, I tested stock 4.3.48 and this series with and without the fix commit (Fedora 44 RPMs, Debian 13 file copies). With stock and reverted code, the 18080 connection and ping survived every rule change. With this series, the range rule stopped the 18080 connection, and dropping ICMP type 8 or all ICMP stopped ping, but dropping type 13 didn't. The allowed connection to port 30000 survived every run, and after `qvm-firewall reset` new connections worked and qubes-firewall logged no error. DNS rules, GRE, ESP, "unknown" protocols and IPv6 are covered only by the three new unit tests, which fail on main and with the fix reverted (full logs: PROOF_URL).
 
 </details>
 

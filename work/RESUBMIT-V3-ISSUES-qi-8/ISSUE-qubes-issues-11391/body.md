@@ -31,7 +31,7 @@ QubesOS/qubes-builderv2#275 verifies every cached template RPM against the kicks
 
 The embedded template RPMs passed signature checks on the published R4.3.0, R4.3.1 and R4.3.2 ISOs ([comment below](https://github.com/QubesOS/qubes-issues/issues/11391#issuecomment-7649599327)).
 
-I did not run a full ISO build or install. Proof and full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/proofs/QubesOS__qubes-issues__11391/README.md
+I did not run a full ISO build or install. Proof and full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-issues__11391/README.md
 
 <details><summary>Stock <code>make iso-templates-cache</code>, Fedora 41</summary>
 

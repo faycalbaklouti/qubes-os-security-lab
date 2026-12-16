@@ -1,0 +1,14 @@
+REPLACE "`securedrop-submission-key export --target usb` says" WITH "The command says" because the test plan gives the exact command.
+DELETE ", so users with such a label can't export the public key to USB" because the opening sentence already states the failure.
+REPLACE "The prefix check ran on the `shlex.quote()` output, and quoting a path with a space adds a leading quote." WITH "The leading quote that `shlex.quote()` adds to paths with spaces broke the prefix check." because this connects the cause directly to the failure.
+DELETE "Also, " because the unmount error needs no introduction.
+REPLACE "The `/media/` or `/run/media/` prefix check now runs on the unquoted path. The shell commands still get the quoted path." WITH "The script now checks for `/media/` or `/run/media/` before quoting the path for shell commands." because one sentence explains both uses of the path.
+REPLACE "As deeplow suggested in review, the path from vault's folder dialog is now also decoded as strict ASCII, and anything outside printable ASCII is refused." WITH "As deeplow suggested, the script now decodes the path from vault's folder dialog as strict ASCII and rejects control characters." because the following limitation already specifies the printable ASCII requirement.
+REPLACE "Before this, decoding ignored errors, so a folder named `CLÉ` became `CL`." WITH "Ignoring decoding errors turned `CLÉ` into `CL`." because the example already shows how the name changed.
+REPLACE "The key then went to a folder in vault that isn't on the drive, and the export still reported success." WITH "The export reported success but wrote the key to a folder in vault off the drive." because this states the wrong destination and false success together.
+DELETE "One limitation: " because the sentence states the restriction directly.
+REPLACE "The tests are in a second commit because they fail without the fix." WITH "The tests follow the fix because they fail without it." because the commit order needs no further explanation.
+REPLACE "a folder whose path has a non-ASCII character" WITH "a folder with a non-ASCII path" because both describe the same test case.
+REPLACE "The drives were loop images mounted in vault, not USB drives from sys-usb, and I didn't test export to sd-admin." WITH "I used loop images mounted in vault instead of USB drives from sys-usb. I didn't test export to sd-admin." because this separates the two test limitations in fewer words.
+REPLACE "`make lint` and `make test-local` pass on each of the two commits." WITH "`make lint` and `make test-local` pass on both commits." because “both” gives the same count.
+REPLACE "the documentation should say that the whole selected folder path must be printable ASCII" WITH "document that the whole selected folder path must be printable ASCII" because the unchecked box already identifies the outstanding documentation work.

@@ -5,7 +5,7 @@ https://github.com/arkenoi/qubes-dispvm-fetch/blob/1cb87db8c9d99a9aa984a6075c7d7
 
 Priority is low: extra files stay in the new output directory under `~/QubesIncoming/dispvm-fetch/` with mode 0644, and the tool doesn't run them. Until fixed, check the output directory for other files before using the requested file.
 
-PR #2 fixes it. Setup and all commands: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/arkenoi__qubes-dispvm-fetch__2/README.md
+PR #2 fixes it. Setup and all commands: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/arkenoi__qubes-dispvm-fetch__2/README.md
 
 <details><summary>Decisive lines</summary>
 

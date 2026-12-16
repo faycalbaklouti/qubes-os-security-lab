@@ -1,0 +1,36 @@
+From f30ef3e7c3b4798372a81ef4eebbacb78986a8c8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 05:02:44 +0000
+Subject: [PATCH] Count only bytes read as clipboard data
+
+wl_array_add() grows the array and also adds the new space to its
+size. If read() then fails with EAGAIN, the handler returns with that
+space counted as data, and the next call appends after it. The
+unwritten bytes then go to the GUI daemon as part of the clipboard,
+or, when the inflated size is over MAX_CLIPBOARD_MESSAGE_SIZE, the
+assertion at the next call aborts the compositor.
+
+Set the size back after growing the array, so that it only counts
+what read() returned.
+
+Fixes QubesOS/qubes-issues#11388
+---
+ cbits/qubes_clipboard.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/cbits/qubes_clipboard.c b/cbits/qubes_clipboard.c
+index 3a7b65a..0d14094 100644
+--- a/cbits/qubes_clipboard.c
++++ b/cbits/qubes_clipboard.c
+@@ -71,6 +71,8 @@ retry:;
+ 		         QUBES_MIN(size + 0xFF, (size_t)MAX_CLIPBOARD_MESSAGE_SIZE + 1))))
+ 			goto done;
+ 		assert(ptr == (char *)clipboard_data->data + size);
++		/* wl_array_add() counts the new space as data; only read() fills it */
++		clipboard_data->size = size;
+ 	} else {
+ 		ptr = (char *)clipboard_data->data + size;
+ 	}
+-- 
+2.43.0
+

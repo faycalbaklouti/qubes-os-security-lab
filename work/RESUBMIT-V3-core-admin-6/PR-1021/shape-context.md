@@ -1,0 +1,6 @@
+Shape round context, QubesOS/qubes-core-admin#1021. Final tree 3fda70f6aa119a23b20da453999032558d4477e1 (head eef5e6a7, fix 471d013e) on main d6f47cb4; merges cleanly into main fb2b66d8. Written by Claude Fable 5.2 (lane RESUBMIT-CODE-core-admin-w2c); split into two commits and the fix subject reworded by Claude Opus 5.5.
+Owner: the required-device loop of templates/libvirt/xen.xml, the only code between a required assignment and the libvirt config (dynamic attach goes through pre_attachment_internal(), which a required device never reaches). devices/block.xml is untouched because detach renders it too.
+Duplication: device.mode == 'r': 2 places on base (pre_attachment_internal), 3 on head; no Python runs between a required assignment and the config, and the two existing places also set the read-only option the device-attach event carries.
+git diff --shortstat vs base: PR on GitHub 2 files +11 -1; this branch 2 files +56 (3 template lines, 53 test lines).
+Tests: test_617 fails on base (1 failed), passes with fix (103 passed, 7 skipped), fails with fix reverted, passes merged into main (105 passed).
+style-check --kind shape: 0 failures, 1 WARN test-copy (the DeviceAssignment construction inside the loop; three assignments built in one loop, not copies).

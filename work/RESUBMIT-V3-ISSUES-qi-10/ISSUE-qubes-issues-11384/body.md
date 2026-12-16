@@ -25,7 +25,7 @@ The menu shows both device names as plain text.
 
 The Mouse row and its submenu header are empty, and the storage row shows "FAKE DOM0" in large red letters.
 
-![Official 4.3.26: the Mouse row is empty and FAKE DOM0 is large and red](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/e9827506426a759c31e13dc1a6404ad158db5239/proofs/QubesOS__qubes-desktop-linux-manager__366-r2/366-official-menu.png)
+![Official 4.3.26: the Mouse row is empty and FAKE DOM0 is large and red](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-desktop-linux-manager__366-r2/366-official-menu.png)
 
 ### Additional information
 
@@ -47,6 +47,6 @@ qui-devices[141439]: Failed to set text 'Mouse: CHERRY Wireless Mouse & Keyboard
 
 </details>
 
-Test runs, screenshots and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e9827506426a759c31e13dc1a6404ad158db5239/proofs/QubesOS__qubes-desktop-linux-manager__366-r2/README.md
+Test runs, screenshots and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-desktop-linux-manager__366-r2/README.md
 
 Written with AI assistance: an AI agent ran the test, checked the screenshot and wrote this text, and no person checked them by hand.

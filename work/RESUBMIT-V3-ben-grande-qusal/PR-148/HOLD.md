@@ -1,22 +1,26 @@
-# ben-grande/qusal#148: held after council round 3
+# ben-grande/qusal#148: held after council round 4
 
-Status: rewrite done and proven end to end, not queued. Round 3 (shape, GPT 6.3 Astra) on tree `830a88df8325c0607eeb0c0e81eb5e76a6652c2d` said `shrink` with one blocking point. The council allows at most three rounds, so this lane stops here and does not run a fourth.
+Status: not queued. Round 4 (shape, granted by the orchestrator) on the candidate tree `b7df35c0b9ac52dcf1e88d85515d15849ae26baa` said `shrink`, with one blocking point. GPT 6.3 Astra returned an empty answer, so Gemini 4 Neon reviewed. Round 4 is the last round council.py allows, so the new tree needs another grant.
 
-## The open point
+## The open point, now fixed and not reviewed
 
-`qvm-wireguard` printed the rejected Endpoint value, which comes from the WireGuard qube, to dom0's stderr (`Invalid Endpoint (IP:Port): ${endpoint}`). Accepted. The removal is prepared as a candidate, not reviewed:
+The Endpoint checks in `qvm-wireguard` used `printf | grep -qx`, which tests each line on its own. A WireGuard qube that answers with several lines got through. I reproduced it under `dash` and `bash --posix`: `ip` = `198.51.100.7` + newline + `0.0.0.0/0` was accepted, and so was `port` = `51820` + newline + `x`, because both `test` calls failed with status 2. Accepted and fixed in the owner, as the critic asked. `chars` and both `grep` pipelines are gone. Shell `case` patterns now check the whole string, the idiom of `validate_ipv4` and `validate_ipv6` in `qvm-port-forward`, with a five-character port bound as in `qusal.ConnectTCP`. One error path is left, and it doesn't print the value. The commit trailers are now `For: https://github.com/ben-grande/qusal/issues/147` (ben's form; a non-blocking point). The whitespace point was rejected with the wireguard-tools source (round-4 RESPONSES.md).
 
-| | branch | head | tree |
-|---|---|---|---|
-| shape-reviewed (round 3, shrink) | `fix/wireguard-endpoint-ssh-agent-audiovm` | `5e221ad59fae24ba2bf4b4fa90640a115d7f8bca` | `830a88df8325c0607eeb0c0e81eb5e76a6652c2d` |
-| candidate (round-3 point applied) | `fix/wireguard-endpoint-ssh-agent-audiovm-r4` in `qusal-pr148-r4-b7df35c0.bundle` | `186aad2329854225c9ca626c569bf3a9c319bd60` | `b7df35c0b9ac52dcf1e88d85515d15849ae26baa` |
+| | branch | head | tree | vs `main` |
+|---|---|---|---|---|
+| round-4 candidate (shrink) | `fix/wireguard-endpoint-ssh-agent-audiovm-r4`, `qusal-pr148-r4-b7df35c0.bundle` | `186aad2329854225c9ca626c569bf3a9c319bd60` | `b7df35c0b9ac52dcf1e88d85515d15849ae26baa` | 4 files 30+/11- |
+| new tree (not reviewed) | `fix/wireguard-endpoint-ssh-agent-audiovm-r5`, `qusal-pr148-r5-effefb88.bundle` | `bbd72b9c91e155eaef686cb5ef965d0f34079efc` | `effefb8824fdecc07512eacb74ab3761871b7edf` | 4 files 30+/13- |
 
-The two trees differ in one line (`printf '%s\n' "Invalid Endpoint (IP:Port)" >&2`). The candidate passes shellcheck, the repository's shell-lint, gitlint and editorconfig-checker, and the 19-case harness under mawk and gawk.
+Commits on the new tree: `8baf43dd` fix: validate WireGuard Endpoint in qvm-wireguard, `90bd9f55` fix: limit the no-DNS drop to client port 53, `bbd72b9c` fix: let audio qubes receive audiovm events. Only the first one changed code. Author and committer are faycalbaklouti, the commits are unsigned and carry no other trailers.
+
+Checks on the new tree (PR-148/harness-output-r5.txt):
+- The harness grew from 19 to 22 cases; the 3 new ones are a stubbed qube that answers with several lines. effefb88: 22 passed under mawk and gawk. b7df35c0: 3 failed (the new cases), 19 passed. main: 15 failed.
+- On each commit: the repository's shell-lint (shellcheck with `enable=all`, 78 columns), unicode-lint, spell-lint, editorconfig-checker and reuse lint all pass, and gitlint passes on the range.
+- style-check: `--kind shape` gives 0 FAIL and 1 WARN (35 changed non-test lines; the same three fixes as before, and the qvm-wireguard part is 29 lines because it parses, splits and checks one endpoint in two address forms). `--kind commit-msg` gives 0 FAIL and 0 WARN on all three commits.
 
 ## What a continuing lane needs to do
 
-1. A shape round (`--kind shape`) on tree `b7df35c0` (council round 4, the last one council.py allows). This exceeds the three-round limit, so the orchestrator has to allow it first.
-2. prose_writer.py from FACTS.md, final.diff and ex1-ex3.md (ben's #116, #115 and #118), then the prose round. council.py refuses round 5, so this needs a fresh item id or the orchestrator's decision.
-3. Publish the proof folder (harness/: run-e2e.sh, run-harness.sh, test_qvm_wireguard.py, e2e.log, harness-output.txt) and queue a `pr-revision` with the candidate bundle, pr_head_seen `5d329b7a163b64f1c02011f53eee2f5e10adc0e8`, and the models from models.json. The end-to-end run (e2e.log, tree 830a88df) still holds for b7df35c0: only the error text changes. In part C, read the numbers as differences between blocks: the counter reset failed in that run, and run-e2e.sh is now fixed to print the differences.
+1. A shape round (`--kind shape`) on tree `effefb88` with `series-r5.patch`, `harness-output-r5.txt` and DECISION.md. council.py refuses round 5 for this item, so it needs a new item id or the orchestrator's decision.
+2. On `ship`: run `harness/run-e2e.sh` on perf3bm with the arms in `harness/trees-r4/{main,head}` and the effefb88 tree with each commit reverted. `harness/trees-r5/effefb88` is the `new` arm; revA has to be rebuilt from r5, while revB and revC differ from r4 only in qvm-wireguard, which part A takes from revA. The script now prints `boot_id` and each arm's tree. Take the LOCK only if a package swap is needed (none is). Then prose_writer.py from FACTS.md (updated for effefb88), `final-r5.diff` and ex1-ex3.md, the prose round under `RESUBMIT-V3-ben-grande-qusal-PR-148-body`, the proof folder, and the `pr-revision` item with `pr_head_seen` `5d329b7a163b64f1c02011f53eee2f5e10adc0e8`.
 
-No reply is owed to ben: all three of his 11 Dec threads were answered on 12 Dec.
+The end-to-end run was not repeated in this session: the resume note runs it only after a `ship` verdict. Throwaway qubes created in this session: none. No reply is owed to ben.

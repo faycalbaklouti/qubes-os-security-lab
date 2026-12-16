@@ -13,7 +13,7 @@
 3. Sign without changing the tree or the message: `git checkout pr15 && git commit --amend --no-edit -S<key>`. Then check that `git rev-parse HEAD^{tree}` is still `b6937a1a...`.
 4. `git push --force-with-lease=fix/gentoo-digests-gpg-decrypt:5c2610a7e874e20bcc5ab2759721cc1f8283ed2c <fork> HEAD:fix/gentoo-digests-gpg-decrypt`.
 5. Title: replace it with the line in `title.txt`. It changes from `prepare-chroot-base: use HTTPS and parse gpg --decrypt [sec:low]` to `prepare-chroot-base: verify the stage3 detached signature [sec:low]`, the new commit subject plus the unchanged tag.
-6. Body: replace it with `body.md`, after the publisher has put the proof permalink in place of `PROOF_URL`.
+6. Body: replace it with `body.md`, after the publisher has put the proof permalink in place of `https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0937986807d91d34a0abb2033353fe30b7af645d/proofs/QubesOS__qubes-builder-gentoo__15-detached-signature/README.md`.
 7. Reply: post `reply.txt` as a top-level comment after the push. It answers DemiMarie's question of 14 Dec ("Should Sequoia be used instead?"), which our comment of 14 Dec 19:20 UTC turned back to her as a choice she hasn't made. It says which option this revision takes.
 
 The shape review of this exact tree is in COUNCIL/RESUBMIT-V3-builder-gentoo-PR-15-shape/round-2/ (round 1 reviewed an earlier tree and said shrink).

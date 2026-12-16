@@ -48,7 +48,7 @@ QubesOS/qubes-core-admin-client#545 records each failed archive and fails the re
 
 The only workaround is to check the restore output for `unable to extract files`.
 
-Script and full log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0df49308d428d7f8a8ba243b279ab744cae07a5a/proofs/QubesOS__qubes-issues__11402/README.md
+Script and full log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-issues__11402/README.md
 
 <details><summary>Restore command and decisive output lines</summary>
 

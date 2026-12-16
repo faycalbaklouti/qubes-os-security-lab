@@ -1,0 +1,87 @@
+From 787840e7cb07a9de07f7242c92a2f7f5f52c4d07 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:23:56 +0000
+Subject: [PATCH 1/2] Reject unknown CheckWithTemplate options
+
+admin.vm.feature.CheckWithTemplate and CheckWithTemplateAndAdminVM
+accept "+deferred" after the feature name and ignore anything else
+there, so the argument "+secret+x" returns the feature "secret". A
+policy rule that denies "+secret" doesn't match it, and a later allow
+rule lets the call through.
+
+These two methods now accept only "+NAME" or "+NAME+deferred", so a
+policy can deny both forms.
+
+Fixes QubesOS/qubes-issues#11374
+---
+ qubes/api/admin.py | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/qubes/api/admin.py b/qubes/api/admin.py
+index 30e0c679..539448d0 100644
+--- a/qubes/api/admin.py
++++ b/qubes/api/admin.py
+@@ -1426,8 +1426,11 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
+         active = True
+         if "+" in self.arg:
+             untrusted_feature, untrusted_options = self.arg.split("+", 1)
+-            if untrusted_options == "deferred":
+-                active = False
++            self.enforce(
++                untrusted_options == "deferred",
++                reason="Option must match: deferred",
++            )
++            active = False
+         else:
+             untrusted_feature = self.arg
+         return untrusted_feature, active
+-- 
+2.43.0
+
+
+From 7088c12acfabe1cfc7188848d193ff0ad43d7d2b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:23:56 +0000
+Subject: [PATCH 2/2] tests: check the CheckWithTemplate option suffix
+
+Check that admin.vm.feature.CheckWithTemplate and
+CheckWithTemplateAndAdminVM accept "+deferred" and refuse any other
+suffix.
+---
+ qubes/tests/api_admin.py | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/qubes/tests/api_admin.py b/qubes/tests/api_admin.py
+index 7f190d18..a5e9e9da 100644
+--- a/qubes/tests/api_admin.py
++++ b/qubes/tests/api_admin.py
+@@ -2019,6 +2019,26 @@ netvm default=True type=vm \n"""
+             )
+         self.assertFalse(self.app.save.called)
+ 
++    def test_313_feature_checkwithtemplate_options(self):
++        self.vm.active_template = self.app.add_new_vm(
++            "TemplateVM", label="black", name="test-template2"
++        )
++        self.vm.active_template.features["test-feature"] = "active"
++        self.template.features["test-feature"] = "deferred"
++        for method in (
++            b"admin.vm.feature.CheckWithTemplate",
++            b"admin.vm.feature.CheckWithTemplateAndAdminVM",
++        ):
++            value = self.call_mgmt_func(
++                method, b"test-vm1", b"test-feature+deferred"
++            )
++            self.assertEqual(value, "deferred")
++            with self.assertRaises(qubes.exc.ProtocolError):
++                self.call_mgmt_func(
++                    method, b"test-vm1", b"test-feature+invalid"
++                )
++        self.assertFalse(self.app.save.called)
++
+     def test_315_feature_checkwithnetvm(self):
+         self.vm.features["test-feature"] = "some-value"
+         value = self.call_mgmt_func(
+-- 
+2.43.0
+

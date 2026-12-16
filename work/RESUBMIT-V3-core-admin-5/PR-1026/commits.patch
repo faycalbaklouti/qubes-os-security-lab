@@ -1,0 +1,93 @@
+From e0c455bb398be2dcefce10898c96d858370e5d21 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 15:17:49 +0000
+Subject: [PATCH 1/2] Allow reading default templates in paranoid mode restore
+
+A paranoid mode restore fails and restores nothing if a qube's
+template is missing from both the backup and the system, even with
+--ignore-missing or --skip-broken.
+
+For such a qube the restore reads the global property default_template,
+or default_dispvm for a disposable, before it looks at those options.
+The policy refuses that read to the restore disposable. Allow it.
+
+The restore disposable can already list every qube. The two reads tell
+it which of them, if any, are the defaults.
+
+Fixes QubesOS/qubes-issues#8481
+---
+ qubes-rpc-policy/85-admin-backup-restore.policy | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/qubes-rpc-policy/85-admin-backup-restore.policy b/qubes-rpc-policy/85-admin-backup-restore.policy
+index 42b8c333..aedba46b 100644
+--- a/qubes-rpc-policy/85-admin-backup-restore.policy
++++ b/qubes-rpc-policy/85-admin-backup-restore.policy
+@@ -13,6 +13,9 @@ admin.vm.List                              *   @tag:backup-restore-mgmt dom0
+ admin.vm.List                              *   @tag:backup-restore-mgmt @anyvm               allow target=dom0
+ admin.vm.property.Get  +provides_network       @tag:backup-restore-mgmt @anyvm               allow target=dom0
+ admin.vm.property.Get  +template_for_dispvms   @tag:backup-restore-mgmt @anyvm               allow target=dom0
++## Allow checking the default templates, to replace missing ones
++admin.property.Get     +default_template       @tag:backup-restore-mgmt dom0                 allow target=dom0
++admin.property.Get     +default_dispvm         @tag:backup-restore-mgmt dom0                 allow target=dom0
+ 
+ ## Allow it to configure just created qubes
+ admin.vm.feature.Set            *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+-- 
+2.43.0
+
+
+From 40d5aff1c14356ac15a8e92f1452461f0cebbae9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 15:54:52 +0000
+Subject: [PATCH 2/2] tests: paranoid mode restore with a missing template
+
+Back up one qube without its template, remove the test qubes, and
+restore it in paranoid mode with --ignore-missing. Check that it gets
+the default template and its private volume back.
+
+QubesOS/qubes-issues#8481
+---
+ qubes/tests/integ/backupdispvm.py | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/qubes/tests/integ/backupdispvm.py b/qubes/tests/integ/backupdispvm.py
+index 953c0ded..2dd0a839 100644
+--- a/qubes/tests/integ/backupdispvm.py
++++ b/qubes/tests/integ/backupdispvm.py
+@@ -164,6 +164,32 @@ class TC_00_RestoreInDispVM(qubes.tests.integ.backup.BackupTestsMixin):
+                 if volume.save_on_stop:
+                     self.assertEqual(volume.pool, self.pool.name)
+ 
++    def test_020_restore_missing_template(self):
++        self.loop.run_until_complete(self.backupvm.start())
++        vm_name = self.make_vm_name("custom")
++        vms = self.create_backup_vms()
++        vm = self.app.domains[vm_name]
++        try:
++            self.fill_image_vm(vm, "private", 1024 * 1024)
++            orig_hashes = self.vm_checksum([vm])
++            # the template of this qube is left out of the backup
++            self.make_backup(
++                [vm],
++                target="dd of=/var/tmp/backup-test",
++                target_vm=self.backupvm,
++            )
++            self.remove_vms(reversed(vms))
++        finally:
++            del vms, vm
++        self.restore_backup(
++            source="dd if=/var/tmp/backup-test",
++            appvm=self.backupvm.name,
++            options={"ignore_missing": True},
++        )
++        restored_vm = self.app.domains[vm_name]
++        self.assertEqual(restored_vm.template, self.app.default_template)
++        self.assertEqual(self.vm_checksum([restored_vm]), orig_hashes)
++
+ 
+ def create_testcases_for_templates():
+     return qubes.tests.create_testcases_for_templates(
+-- 
+2.43.0
+

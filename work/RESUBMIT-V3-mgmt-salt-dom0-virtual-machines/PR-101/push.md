@@ -26,4 +26,4 @@ Order:
    ```
 3. Fetch the bundle, sign the one commit (tree must stay 56868d63), force-push to the head branch.
 4. Publish the proof folder `proof-for-publish/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__101-quote-hash/`,
-   replace PROOF_URL in the body, then edit the title and body in place. No reply: nobody asked for the change.
+   replace https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0937986807d91d34a0abb2033353fe30b7af645d/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__101-quote-hash/README.md in the body, then edit the title and body in place. No reply: nobody asked for the change.

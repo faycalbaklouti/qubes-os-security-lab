@@ -6,7 +6,7 @@ For a GTK3 window repainting 30 times per second, the qube's Xorg used about a t
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-On bare-metal Qubes OS 4.3.2, I alternated packages built as shipped from 2ff799a and this branch in throwaway fedora-44-xfce and debian-13-xfce AppVMs. I measured Xorg CPU ticks only for the GTK3 repaint; both builds drew about 602 frames in 20 s. Both builds displayed an xterm, a GTK window, an RGBA window, a tray icon and an override-redirect popup in dom0; resize, hide and show worked. The Xorg log had no "can't dump window" or "Failed to allocate" lines. I did not test openQA, Qubes 4.4, glamor in the qube or the Wayland agent. Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/435cd10acdfd23fade390c2e570a630d4c7ec322/proofs/QubesOS__qubes-gui-agent-linux__280-v3/README.md
+On bare-metal Qubes OS 4.3.2, I alternated packages built as shipped from 2ff799a and this branch in throwaway fedora-44-xfce and debian-13-xfce AppVMs. I measured Xorg CPU ticks only for the GTK3 repaint; both builds drew about 602 frames in 20 s. Both builds displayed an xterm, a GTK window, an RGBA window, a tray icon and an override-redirect popup in dom0; resize, hide and show worked. The Xorg log had no "can't dump window" or "Failed to allocate" lines. I did not test openQA, Qubes 4.4, glamor in the qube or the Wayland agent. Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-gui-agent-linux__280-v3/README.md
 
 </details>
 

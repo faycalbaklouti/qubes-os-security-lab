@@ -51,6 +51,6 @@ $ grep 'not requested or already handled' /var/log/qubes/qrexec.sys-firewall.log
 
 </details>
 
-Complete output on PROOF_URL.
+Complete output on https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-issues__11331__stock-4.3.15/README.md.
 
 Written with AI assistance: an AI found the bug, ran the steps and wrote this text, but no person re-ran them.

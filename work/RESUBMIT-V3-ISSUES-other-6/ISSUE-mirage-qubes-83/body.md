@@ -24,7 +24,7 @@ Fatal error: exception Invalid_argument("String.sub / Bytes.sub")
 read_line exn: Invalid_argument("String.sub / Bytes.sub")
 ```
 
-Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c3e82c0e8fc3087f0211b5ea65fa0f8423a4489e/proofs/mirage__mirage-qubes__84-mv2/README.md
+Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/mirage__mirage-qubes__84-mv2/README.md
 
 </details>
 

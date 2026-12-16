@@ -1,0 +1,88 @@
+diff --git a/salt/sys-audio/files/admin/policy/default.policy b/salt/sys-audio/files/admin/policy/default.policy
+index 292c55e..15cff44 100644
+--- a/salt/sys-audio/files/admin/policy/default.policy
++++ b/salt/sys-audio/files/admin/policy/default.policy
+@@ -20,6 +20,10 @@ admin.Events +domain-start    {{ audiovm }} @tag:audiovm-{{ audiovm }} allow tar
+ admin.Events +domain-stopped  {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
+ admin.Events +domain-shutdown {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
+ admin.Events +connection-established {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
++admin.Events +property-pre-set_audiovm {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
++admin.Events +property-set_audiovm {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
++admin.Events +property-pre-reset_audiovm {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
++admin.Events +property-reset_audiovm {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
+ admin.Events * @tag:audiovm   @anyvm deny
+ 
+ admin.vm.CurrentState * {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
+diff --git a/salt/sys-usb/files/admin/policy/default.policy b/salt/sys-usb/files/admin/policy/default.policy
+index d1b299b..cf068b6 100644
+--- a/salt/sys-usb/files/admin/policy/default.policy
++++ b/salt/sys-usb/files/admin/policy/default.policy
+@@ -75,6 +75,10 @@ admin.Events +domain-start    {{ audiovm }} @tag:audiovm-{{ audiovm }} allow tar
+ admin.Events +domain-stopped  {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
+ admin.Events +domain-shutdown {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
+ admin.Events +connection-established {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
++admin.Events +property-pre-set_audiovm {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
++admin.Events +property-set_audiovm {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
++admin.Events +property-pre-reset_audiovm {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
++admin.Events +property-reset_audiovm {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
+ admin.Events * @tag:audiovm   @anyvm deny
+ 
+ admin.vm.CurrentState * {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
+diff --git a/salt/sys-wireguard/files/admin/bin/qvm-wireguard b/salt/sys-wireguard/files/admin/bin/qvm-wireguard
+index 77310a5..e4f5e9c 100755
+--- a/salt/sys-wireguard/files/admin/bin/qvm-wireguard
++++ b/salt/sys-wireguard/files/admin/bin/qvm-wireguard
+@@ -50,18 +50,25 @@ qvm-run --no-gui -u root -- "${qube}" cp -- "${user_conf}" "${system_conf}"
+ ## TOFU
+ # shellcheck disable=SC2016
+ endpoint="$(qvm-run --no-gui -p -u root -- "${qube}" \
+-  awk -- '/Endpoint/{print $3}' "${system_conf}")"
+-if printf '%s\n' "${endpoint}" | grep -qF -e "["; then
+-  ip="${ip##[\[]}"
+-  ip="${ip%%\]*}"
+-  port="${endpoint##*:}"
+-else
+-  ip="${endpoint%%:*}"
+-  port="${endpoint##*:}"
+-fi
++  awk -- 'tolower($0) ~ /^[[:space:]]*endpoint[[:space:]]*=/ {
++    sub(/#.*/, ""); sub(/^[^=]*=/, ""); gsub(/[[:space:]]/, "")
++    print tolower($0); exit
++  }' "${system_conf}")"
++case "${endpoint}" in
++  "["*"]:"*)
++    ip="${endpoint%%\]:*}"; ip="${ip#\[}"; port="${endpoint#*\]:}"
++    case "${ip}" in *[!0-9a-f:]*) ip="";; *) ;; esac;;
++  *:*)
++    ip="${endpoint%:*}"; port="${endpoint##*:}"
++    case "${ip}" in *[!0-9a-z.-]*) ip="";; *) ;; esac;;
++  *) ip=""; port="";;
++esac
++case "${port}" in *[!0-9]*|??????*) port="";; *) ;; esac
+ 
+-if test -z "${ip}" || test -z "${port}";then
+-  printf '%s\n' "Endpoint (IP:Port) not found: ${system_conf}" >&2
++if test -z "${ip}" || test -z "${port}" ||
++  test "${port}" -lt 1 || test "${port}" -gt 65535
++then
++  printf '%s\n' "Endpoint (IP:Port) not found or invalid: ${system_conf}" >&2
+   exit 1
+ fi
+ 
+diff --git a/salt/sys-wireguard/files/server/qubes-firewall.d/50-sys-wireguard-var b/salt/sys-wireguard/files/server/qubes-firewall.d/50-sys-wireguard-var
+index 4a75649..c84c3b0 100755
+--- a/salt/sys-wireguard/files/server/qubes-firewall.d/50-sys-wireguard-var
++++ b/salt/sys-wireguard/files/server/qubes-firewall.d/50-sys-wireguard-var
+@@ -30,8 +30,10 @@ dns="$(grep -s -e "^\s*DNS\s*=\s*\S\+" -- "${wg_conf}" |
+   sed -e "s/.*=//;s/ //g")"
+ 
+ if test -z "${dns}"; then
+-  set_nft "insert rule ip  qubes custom-dnat drop"
+-  set_nft "insert rule ip6 qubes custom-dnat drop"
++  set_nft "insert rule ip  qubes custom-dnat iifgroup 2 udp dport 53 drop"
++  set_nft "insert rule ip  qubes custom-dnat iifgroup 2 tcp dport 53 drop"
++  set_nft "insert rule ip6 qubes custom-dnat iifgroup 2 udp dport 53 drop"
++  set_nft "insert rule ip6 qubes custom-dnat iifgroup 2 tcp dport 53 drop"
+   exit
+ fi
+ 

@@ -34,7 +34,10 @@ date -u
 rpm -q qubes-core-dom0 qubes-core-admin-client qubes-core-qrexec-dom0 xen
 xl info | grep -E '^(xen_version|free_memory)'
 echo "KSM run=$(cat /sys/kernel/mm/ksm/run)"
-for a in main head new revA revB revC; do echo "$a $(cat "$T/$a/REV")"; done
+echo "boot_id $(cat /proc/sys/kernel/random/boot_id)"
+for a in main head new revA revB revC; do
+  echo "$a $(cat "$T/$a/REV") tree $(cat "$T/$a/TREE" 2>/dev/null)"
+done
 
 ########################################################################
 echo; echo "# A. qvm-wireguard"

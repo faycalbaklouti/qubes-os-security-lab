@@ -42,6 +42,6 @@ QubesOS/qubes-video-companion#48 adds the missing exit. With the fix, the normal
 
 </details>
 
-Proof (Qubes OS 4.3.2 on bare metal, before and after the fix, regression check): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/1c4ca704385d90627b0f0ba319b5db6e0a38c78d/proofs/QubesOS__qubes-video-companion__48/README.md
+Proof (Qubes OS 4.3.2 on bare metal, before and after the fix, regression check): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-video-companion__48/README.md
 
 Written with AI assistance: an AI agent ran the test on a Qubes OS 4.3.2 system and wrote this text, and no person checked the results by hand.

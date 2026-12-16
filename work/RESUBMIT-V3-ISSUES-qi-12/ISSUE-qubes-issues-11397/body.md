@@ -18,7 +18,7 @@ error: locked.pdf: [Errno 2] No such file or directory: 'qpdf'
 ```
 
 ### Additional information
-The client runs `qpdf --encrypt` to restore the password (https://github.com/QubesOS/qubes-app-linux-pdf-converter/blob/7ea66b6b668d1005ca8bac66e4110803795a97ef/qubespdfconverter/client.py#L753-L766), but the RPM spec, `debian/control` and the PKGBUILD all omit `qpdf` as a dependency. After installing `qpdf` in the template, the same command succeeds and the result opens only with `secret`. QubesOS/qubes-app-linux-pdf-converter#68 adds `qpdf` to all three package files. I tested only on Fedora and checked only the package metadata on Debian. Runs before and after, with logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7ce19f5e3fc6a3f2cf645dd2bbcb15f14f3af022/proofs/QubesOS__qubes-app-linux-pdf-converter__password-needs-qpdf/README.md
+The client runs `qpdf --encrypt` to restore the password (https://github.com/QubesOS/qubes-app-linux-pdf-converter/blob/7ea66b6b668d1005ca8bac66e4110803795a97ef/qubespdfconverter/client.py#L753-L766), but the RPM spec, `debian/control` and the PKGBUILD all omit `qpdf` as a dependency. After installing `qpdf` in the template, the same command succeeds and the result opens only with `secret`. QubesOS/qubes-app-linux-pdf-converter#68 adds `qpdf` to all three package files. I tested only on Fedora and checked only the package metadata on Debian. Runs before and after, with logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-app-linux-pdf-converter__password-needs-qpdf/README.md
 
 <details><summary>Command and output</summary>
 

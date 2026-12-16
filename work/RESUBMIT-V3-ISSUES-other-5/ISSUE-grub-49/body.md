@@ -25,9 +25,9 @@ Current heads: tb-dev at 7abf7b642e23 (GRUB 2.13) and grub-sl-2.12-v16 at 3be2ff
 
 ## Additional context
 
-Both diffs add both checks: [tb-dev](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b3fd7c9d4596cf400178c0a625cd2f7da5a9e2b4/proofs/TrenchBoot__grub__issue-49-qemu/16-grub-tbdev.diff) and [grub-sl-2.12-v16](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b3fd7c9d4596cf400178c0a625cd2f7da5a9e2b4/proofs/TrenchBoot__grub__issue-49-qemu/16b-grub-aem.diff). Both are unsigned proposals for a maintainer to take over. No PR is open.
+Both diffs add both checks: [tb-dev](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/TrenchBoot__grub__issue-49-qemu/16-grub-tbdev.diff) and [grub-sl-2.12-v16](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/TrenchBoot__grub__issue-49-qemu/16b-grub-aem.diff). Both are unsigned proposals for a maintainer to take over. No PR is open.
 
-Proof page with QEMU runs, screenshots and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b3fd7c9d4596cf400178c0a625cd2f7da5a9e2b4/proofs/TrenchBoot__grub__issue-49-qemu/README.md
+Proof page with QEMU runs, screenshots and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/TrenchBoot__grub__issue-49-qemu/README.md
 
 <details><summary><strong>Testing and verification</strong></summary>
 

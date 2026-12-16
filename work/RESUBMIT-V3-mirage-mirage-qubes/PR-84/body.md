@@ -9,7 +9,7 @@ Message size remains unbounded. #85 covers limits and the remaining #83 question
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I ran a small test unikernel on Qubes OS 4.3.2 (Xen 4.19.6), built against `main` (9196ab9) and this branch. It talks QubesDB, GUI and qrexec over real vchan to a Fedora 44 qube that plays dom0's side. All four cases fail on `main`. On this branch `read_line` returns every line up to EOF, the clipboard text arrives, the 64-byte path syncs, and a negative length fails with the new `Failure`. I built qubes-mirage-firewall 1c582c8 against both revisions. As a ProxyVM both builds sync rules, answer dom0's `qubes.SetDateTime` (which reads with `read_line`) and pass the client's ping, DNS, UDP and HTTP checks. Only the test peer handled clipboard data, not a real gui-daemon. Logs, scripts and build hashes: PROOF_URL
+I ran a small test unikernel on Qubes OS 4.3.2 (Xen 4.19.6), built against `main` (9196ab9) and this branch. It talks QubesDB, GUI and qrexec over real vchan to a Fedora 44 qube that plays dom0's side. All four cases fail on `main`. On this branch `read_line` returns every line up to EOF, the clipboard text arrives, the 64-byte path syncs, and a negative length fails with the new `Failure`. I built qubes-mirage-firewall 1c582c8 against both revisions. As a ProxyVM both builds sync rules, answer dom0's `qubes.SetDateTime` (which reads with `read_line`) and pass the client's ping, DNS, UDP and HTTP checks. Only the test peer handled clipboard data, not a real gui-daemon. Logs, scripts and build hashes: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/mirage__mirage-qubes__84-rework/README.md
 
 </details>
 

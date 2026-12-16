@@ -8,7 +8,7 @@ Which checks do you want before I tackle the rest of #83? #84 proposes fixes for
 
 4. `exec` doesn't check the length of `exec_params` or the port in it, but only dom0's qrexec-daemon sends that message. A `DATA_EXIT_CODE` shorter than 4 bytes from a called service raises in `Client_flow.read`. Handle either case or leave both alone? For a short exit code, log it and return `Eof`?
 
-I reproduced 1 and 3 on bare-metal Qubes OS 4.3.2 with a test unikernel and a peer qube over Xen vchan. With a 100,000-byte qrexec length or a 20 MiB GUI length, the receiver waited for the rest of the message, and an 80 KB line without a newline was buffered. I found 2 and 4 in the code but didn't reproduce them. Logs are at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c3e82c0e8fc3087f0211b5ea65fa0f8423a4489e/proofs/mirage__mirage-qubes__84-mv2/README.md.
+I reproduced 1 and 3 on bare-metal Qubes OS 4.3.2 with a test unikernel and a peer qube over Xen vchan. With a 100,000-byte qrexec length or a 20 MiB GUI length, the receiver waited for the rest of the message, and an 80 KB line without a newline was buffered. I found 2 and 4 in the code but didn't reproduce them. Logs are at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/mirage__mirage-qubes__84-mv2/README.md.
 
 <details><summary>Decisive lines from the live test</summary>
 

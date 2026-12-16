@@ -9,15 +9,15 @@ Log Viewer can copy up to 1 MiB. With QubesOS/qubes-gui-agent-linux#278, a qube'
 
 I ran this on bare-metal Qubes OS 4.3.2 with qubes-manager 4.3.25 rebuilt from release4.3 with the three commits (its clipboard.py is byte-identical to this branch; the package of main needs 4.4 packages), and qubes-gui-daemon and qubes-gui-agent built from main for the image clipboard. After a qube copied a 400x300 image, Log Viewer on 4.3.25-1 updated .bin and .source but left the image and its metadata. Another qube pasted the image. With the fix, .image was empty, the metadata described the 471-byte text copy, and the other qube pasted the log text. With the 4.3 GUI packages, Log Viewer's text pasted normally. With the image clipboard, a qube's text copy after it pasted normally, copies of 65000 and 256000 bytes succeeded, and a 300000-byte copy triggered the warning and left the clipboard files unchanged. Unit tests as .gitlab-ci.yml runs them: 427 passed, 1 skipped, pylint 10.00/10; with the change reverted, 4 of the 5 new tests fail. I didn't test the agent exit itself (#278 isn't merged) or the package of main on a live system.
 
-Full logs: PROOF_URL
+Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-manager__484-v3/README.md
 
 Official 4.3.25-1, after the paste:
 
-![Official 4.3.25-1: the destination shows IMAGE 400x300](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/TRACKER_SHA/proofs/QubesOS__qubes-manager__484-v3/shots/stock-paste.png)
+![Official 4.3.25-1: the destination shows IMAGE 400x300](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-manager__484-v3/shots/stock-paste.png)
 
 With the change, after the paste:
 
-![With the change: the destination shows the log text](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/TRACKER_SHA/proofs/QubesOS__qubes-manager__484-v3/shots/patched-paste.png)
+![With the change: the destination shows the log text](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-manager__484-v3/shots/patched-paste.png)
 
 Window titles identify the source and destination qubes. The qrexec prompt in both screenshots belongs to another test on the same machine.
 

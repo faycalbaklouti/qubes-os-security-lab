@@ -39,7 +39,7 @@ Workaround: use one comma-separated list: `rd.qubes.hide_pci=<A>,<B>`.
 
 QubesOS/qubes-core-admin-linux#251 reads every occurrence. After the same reboot with the fix, both devices showed `pciback`.
 
-Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/127a77bc616c44d83c73d38261f23b9028e1f06e/proofs/QubesOS__qubes-core-admin-linux__251/README.md
+Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin-linux__251/README.md
 
 <details><summary>Stock reboot with both options</summary>
 

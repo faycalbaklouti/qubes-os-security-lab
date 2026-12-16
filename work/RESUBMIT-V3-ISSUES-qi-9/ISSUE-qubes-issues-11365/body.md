@@ -28,7 +28,7 @@ Both qubes run with 10.137.0.250, and step 6 prints `action=accept`.
 - Cause: the net qube stores firewall rules by IP address in QubesDB: https://github.com/QubesOS/qubes-core-admin/blob/d092db8bd99f77b08eefa6e63e39b3313c26db34/qubes/vm/mix/net.py#L515
 - Workaround: run the qubes one at a time, or give the clone a different IP before starting it (untested).
 - Fix: QubesOS/qubes-core-admin#1011.
-- Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/aaf9a9ed5c59e68d9af139408155b97bbd3bdddb/proofs/QubesOS__qubes-core-admin__1011/README.md
+- Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin__1011/README.md
 
 <details><summary>Decisive lines from the stock run (its net qube test-firewall stands in for sys-firewall)</summary>
 

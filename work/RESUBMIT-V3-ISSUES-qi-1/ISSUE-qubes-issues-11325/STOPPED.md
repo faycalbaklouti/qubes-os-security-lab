@@ -1,11 +1,18 @@
 # QubesOS/qubes-issues#11325: no text, stopped
 
-The body must come from /srv/lanes/prose_writer.py in a clean context. Four runs on Claude Opus 5.5 (the writer gate's model; Fable 5.2 is constrained) gave no text:
+The body must come from /srv/lanes/prose_writer.py in a clean context. Five runs on Claude Opus 5.5 (the writer gate's model; Fable 5.2 is constrained) gave no text:
 
 1. 01:40 UTC: exit 3, `WRITER-FAILED ... no text` (the assistant turn ended with no text).
 2. 02:15 UTC (retry): no output until the eval cell's 30-minute limit killed it.
 3. 02:47 UTC (task reframed as a defensive bug report for the maintainers): no output in 20 minutes, killed.
 4. 02:48 UTC (prose_writer.py with the route retry): the first attempt on `anthropic/claude-opus-5-5` gave no output within its 1800 s limit; `subprocess.TimeoutExpired` is not caught in `run_writer`, so the script exited 1 at 03:18 without trying `ai-gateway-anthropic/claude-opus-5-5`.
+5. 06:20 UTC (prose_writer.py, four route attempts): every attempt got `404 Publisher model .../claude-opus-5-5 was not found` from a different cloud project, then exit 3 (`writer5.out`) with this line:
+
+```
+WRITER-FAILED RESUBMIT-V3-ISSUES-qi-1-qubes-issues-11325: no text (404 [{"error":{"code":404,"message":"Publisher model `projects/minifren/locations/europe-west4/publishers/anthropic/models/claude-opus-5-5` was not found or you); models claude-opus-5-5
+```
+
+The heads-2280 writer in RESUBMIT-V3-ISSUES-other-1 failed the same way at the same time, so this run was a provider outage of Opus 5.5, not a decline. A probe at 06:30 UTC (`omo -p --model anthropic/claude-fable-5-1`) got answers from `claude-fable-5-1` between many 404s, but `/srv/lanes/.fable.state` still names Opus 5.5 and `writer_model()` falls back to Opus 5.5 when the state is older than 30 minutes; `ledger/fable_gate.sh` is not present under /srv/lanes. Switching the writer to Fable 5.1 is a change to shared state, so it is left to the orchestrator.
 
 No transcript is kept by prose_writer.py, so the cause (provider decline of a Xen page-lifetime text, or a hung session) is not visible; #11351 (GUI) failed once the same way and then wrote normally. I did not write the text myself, because the standard requires the clean-context writer.
 

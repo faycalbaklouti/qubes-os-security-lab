@@ -37,7 +37,7 @@ existing conversion. The commit message lost the `Co-authored-by: sisyphus-dev-a
    log, six full-screen captures) and a new README.md that leads with the 16 Dec run and keeps the 12 Dec record at the end.
    The PNGs go through the tracker's LFS rules. Since the copy published at `417546a1`, it also adds `revision-2026-12-16/main-repro/` (the `dbus-run-session` source check
    of `main` and the commit), a README section for it, KSM state, and an updated model record. Put the permalink of its
-   README.md where body.md says PROOF_URL. The two screenshots in body.md are already published (tracker `2bbaf7ab`).
+   README.md where body.md says https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0937986807d91d34a0abb2033353fe30b7af645d/proofs/QubesOS__qubes-notification-proxy__24/README.md. The two screenshots in body.md are already published (tracker `2bbaf7ab`).
 6. Replace the title with `PR-24/pr-title.txt` and the body with `PR-24/body.md` in one edit. No comment: nobody asked anything.
 
 ## Checks done in this lane

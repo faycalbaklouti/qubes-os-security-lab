@@ -10,7 +10,7 @@ After `unzip`, a walk over the unpacked tree misses a symlink below a directory 
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I ran the API under uwsgi on a test openQA instance with Apache and two nginx configurations, with local stand-ins for GitHub and GitLab and no worker. On `main` and after reverting the fix, three crafted archives got HTTP 200 and exposed server files, and two more left a partial build behind. With the fix the API refused all five with HTTP 500, and nothing was moved, published or left behind. Three real archives, two with the Arch symlinks, were published with the same files, modes and links as on `main`, and each scheduled one job. The new helper passed all 59 function-level archive checks. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4c136ed641f0215b16a3496d547ee3b059851530/proofs/QubesOS__openqa-tests-qubesos__repo-artifact-symlinks/README.md
+I ran the API under uwsgi on a test openQA instance with Apache and two nginx configurations, with local stand-ins for GitHub and GitLab and no worker. On `main` and after reverting the fix, three crafted archives got HTTP 200 and exposed server files, and two more left a partial build behind. With the fix the API refused all five with HTTP 500, and nothing was moved, published or left behind. Three real archives, two with the Arch symlinks, were published with the same files, modes and links as on `main`, and each scheduled one job. The new helper passed all 59 function-level archive checks. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__openqa-tests-qubesos__repo-artifact-symlinks/README.md
 
 </details>
 

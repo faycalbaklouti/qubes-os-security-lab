@@ -37,3 +37,12 @@ guide read: qubes-core-agent-linux 2026-12-16T00:40:30Z (references/repos/qubes-
 
 skills loaded: qubes-code-quality qubes-description-quality clear-human-communication 2026-12-16T06:21:05Z
 guide read: qubes-core-agent-linux 2026-12-16T06:21:05Z (references/repos/qubes-core-agent-linux.md)
+- 06:21-06:23 #704 hold fix: wrote every firewall.py line again in work/wt-704 (branch rv3-704-own, commits 34ca3d37,
+  2e5c5bd1, e45d1016, tree 3e2c1a38); tests file and commit 3 message unchanged. Duplication: icmp/icmpv6 naming 1 place on
+  base, 2 on head (opposite direction, no shared helper); conntrack field parsing 1 on base, 1 on head. shortstat against
+  main: earlier revision +120 -26, this tree +125 -31 (nobody asked for less; reason in DECISION.md).
+- 06:23-06:24 CI per commit and both arms (ci/logs/pr704-*-{34ca3d37,2e5c5bd1,e45d1016,c5dcd256,5ad76527}.txt).
+- 06:24-06:26 shape round RV3CAL-704-OWN r1: clean, ship (GPT 6.3 Astra); RESPONSES.md written.
+- 06:30-06:45 live run on perf2bm, six arms, same outcome; no dom0 package change (no LOCK), SWAP.log NOTE START/END, 0 qubes left.
+- 06:50 item RESUBMIT-V3-core-agent-linux-704 updated in place; proof folder updated (earlier run in logs/earlier/d043d638/).
+- No context compaction in this session; skills loaded once (line above).

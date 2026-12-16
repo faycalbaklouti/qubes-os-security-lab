@@ -1,0 +1,25 @@
+gui-common: ask for vchan read events only on a full ring
+
+write_data() calls libvchan_buffer_space() for every message the daemon
+sends and before every poll(). With the Xen backend this call always
+asks the agent to signal after its next read from the ring, so after
+every message it reads (mouse motion, keys, focus, ...) the agent sends
+an event that wakes up qubes-guid for nothing. The daemon needs that
+event only while data waits in its double buffer for room in the ring.
+
+Flush the double buffer with a non-blocking libvchan_write() instead.
+libxenvchan then asks for the event only if the data does not fit. It
+re-reads the free space after asking, so no wakeup is lost. As before,
+only what fits is written and the rest stays queued. Return early when
+nothing is queued, without passing the NULL buffer of the flush call to
+double_buffer_append().
+
+A non-blocking write fails on a closed vchan even when the ring is
+full. So when the vchan is closed, write_data() now leaves the EOF to
+the poll path (vchan_at_eof, which restarts qubes-guid), as it already
+did when the ring was full, instead of exiting.
+
+The socket backend has no libvchan_set_blocking() and its
+libvchan_buffer_space() has no side effects, so it keeps checking the
+free space first. gui-daemon/Makefile now defines BACKEND_VMM_<backend>,
+like shmoverride/Makefile.

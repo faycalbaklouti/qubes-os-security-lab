@@ -50,8 +50,8 @@ Related: #11372 covers a different path for preloaded disposables.
 
 QubesOS/qubes-core-admin#1041 records the old template before the extensions update the tags. The review proposes delaying tag updates in the Whonix and Kicksecure extensions instead.
 
-Proof page: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9f1cb76a0ee6c6879a4c73ea7de3e917b08a8e50/proofs/QubesOS__qubes-core-admin__deferred-template-tags/README.md
-Full log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9f1cb76a0ee6c6879a4c73ea7de3e917b08a8e50/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/live/arm-1-stock.sh.log
+Proof page: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin__deferred-template-tags/README.md
+Full log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/live/arm-1-stock.sh.log
 
 <details><summary>Tag events during the change, and the reverse case</summary>
 

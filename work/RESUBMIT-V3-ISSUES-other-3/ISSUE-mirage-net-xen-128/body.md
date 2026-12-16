@@ -4,7 +4,7 @@ If the frontend advances RX `req_prod` again before the backend responds, the ba
 
 I'd expect invalid peer values to be dropped, but some end `Netif.listen` with an exception. From the frontend, rx `req_prod = 9999` ends `listen` once shared-memory-ring#46 is applied (without it the backend spins, mirage/shared-memory-ring#45). A bad grant on the first of two TX fragments leaves the TX ring one response short. From the backend, a TX response with status 2 ends `listen`, and `NETIF_RSP_DROPPED` reaches `Lwt.async_exception_hook`.
 
-I'll send a PR only if you want one. The patches are for discussion and pass all checks. They bound `ack_requests` by the unanswered requests and cap `rx_grants` at the ring size. They log unexpected TX statuses instead of raising and respond to every fragment when assembly fails. Patches, harness, setup and exact commands: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/41496d654fc5c0b4c01e80d49f2f5bc85ae57d26/proofs/mirage__mirage-net-xen__ring-and-ndpv6/README.md
+I'll send a PR only if you want one. The patches are for discussion and pass all checks. They bound `ack_requests` by the unanswered requests and cap `rx_grants` at the ring size. They log unexpected TX statuses instead of raising and respond to every fragment when assembly fails. Patches, harness, setup and exact commands: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/mirage__mirage-net-xen__ring-and-ndpv6/README.md
 
 <details><summary>Harness output, three configurations</summary>
 

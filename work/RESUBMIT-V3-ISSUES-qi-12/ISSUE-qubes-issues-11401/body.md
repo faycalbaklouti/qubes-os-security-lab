@@ -52,7 +52,7 @@ QubesOS/qubes-core-admin-client#545 fixes this by checking the header's scrypt p
 
 I tested only `--verify-only` on a local file in dom0, not a full restore or a backup from a qube.
 
-Script and raw log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d881b5025a354f1b82a12e9e132227469ff2bd6c/proofs/QubesOS__qubes-issues__11401/README.md
+Script and raw log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-issues__11401/README.md
 
 <details><summary>Decisive lines from the log</summary>
 

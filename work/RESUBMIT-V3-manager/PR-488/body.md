@@ -10,7 +10,7 @@ Both the second commit and #451 add `qubesmanager/tests/test_restore.py`. Whiche
 
 I repeated the same steps on Qubes OS 4.3.2 (Qt 6.8.3) with official 4.3.25-1, rebuilt 4.3.25 with the fix, then official 4.3.25-1 again, while the UpdateVM and the backup qube ran stand-in services that send text with `<img src="data:...">`. In both official runs, all six places drew the image and Qt's test SVG crashed the Template Manager. With the fix, all six showed the text as sent and the Template Manager kept running. In normal use (the template list, an installed template, two templates from the real qubes-templates-itl repository, a backup, a verify-only restore, ordinary errors) the screens are the same with both packages, apart from the backup size the restore shows and a description with "<", "&" and a second line, which the commit shows as sent and the official package showed with the angles missing and the lines joined. Unit tests pass under CI settings and pylint scores 10.00/10. Reverting the fix breaks all four new markup tests. I did not test the package built from main on a live system (it needs 4.4 packages), the three Template Manager places in unit tests (qvm_template_gui imports qui, which CI doesn't install), or running code in dom0.
 
-All screenshots and logs: PROOF_URL
+All screenshots and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-manager__488-v3/README.md
 
 Template description from the UpdateVM, official above, with the commit below:
 

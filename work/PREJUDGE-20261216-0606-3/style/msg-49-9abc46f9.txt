@@ -1,0 +1,19 @@
+Defer opening libxenctrl outside dom0
+
+qrexec doesn't start in a qube with restricted privcmd. libvchan opens
+libxenctrl for every connection there, only to check the peer with
+EVTCHNOP_status, and privcmd blocks that hypercall.
+
+Keep the domctl checks and the @releaseDomain watch in dom0
+("control_d" in /proc/xen/capabilities), which opens libxenctrl at
+init as before, and so do stubdomains. Elsewhere, use
+IOCTL_EVTCHN_STATUS on /dev/xen/evtchn when both the build headers and
+the running kernel support it. Otherwise, open libxenctrl on the first
+peer check, and fail the check if that isn't possible.
+
+With restricted privcmd and no status ioctl, libvchan_is_open() can
+only rely on the ring flags, so a caller can keep waiting after the
+peer is destroyed.
+
+QubesOS/qubes-issues#9717
+

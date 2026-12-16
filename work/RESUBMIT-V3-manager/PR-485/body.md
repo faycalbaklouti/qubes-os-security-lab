@@ -14,7 +14,7 @@ On patched 4.3.25, each error showed once and Qube Manager kept running.
 
 With the fix, a single failed start showed one error, a qube started and shut down, and Qube Settings renamed a qube. The reported libxl error wasn't reproduced. Only the unit test covers the nested call in Qube Settings.
 
-Full logs and all screenshots: [proof page](PROOF_URL)
+Full logs and all screenshots: [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-manager__485-v3/README.md)
 
 </details>
 

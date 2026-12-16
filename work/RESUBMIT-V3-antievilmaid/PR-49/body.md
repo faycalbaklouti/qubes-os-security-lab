@@ -10,7 +10,7 @@ Reuse the installer's `-s` check wherever labels enter paths.
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-Both the signed stock anti-evil-maid-4.2.1 package and this branch's RPM ran the same tests in a throwaway Fedora 41 VM configured like dom0 for AEM, with root on LUKS2, a swtpm TPM 2.0 and two USB sticks. Stock reproduced all three failures. The branch refused all three. CI's shellcheck commands pass on each commit. On both builds, `install -s 'a/b'` prints usage, relabelling from aem.b to aem.c moves the secrets, and a normal boot shows the secret and reseals. Not tested: a TXT/tboot launch, booting Xen, a hardware TPM and booting from the AEM media. In the VM the kernel boots directly and sealing uses PCRs 0 and 13. Full logs: PROOF_URL
+Both the signed stock anti-evil-maid-4.2.1 package and this branch's RPM ran the same tests in a throwaway Fedora 41 VM configured like dom0 for AEM, with root on LUKS2, a swtpm TPM 2.0 and two USB sticks. Stock reproduced all three failures. The branch refused all three. CI's shellcheck commands pass on each commit. On both builds, `install -s 'a/b'` prints usage, relabelling from aem.b to aem.c moves the secrets, and a normal boot shows the secret and reseals. Not tested: a TXT/tboot launch, booting Xen, a hardware TPM and booting from the AEM media. In the VM the kernel boots directly and sealing uses PCRs 0 and 13. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-antievilmaid__49-rework/README.md
 
 </details>
 

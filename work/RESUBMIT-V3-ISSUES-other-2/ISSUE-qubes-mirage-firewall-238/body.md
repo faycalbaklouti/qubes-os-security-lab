@@ -25,7 +25,7 @@
 
 2. Between client qubes behind the same Mirage firewall, only the sender's rules apply. The default `accept` rule forwards it. The Qubes docs say "Normally any networking traffic between qubes is prohibited for security reasons" (https://doc.qubes-os.org/en/latest/user/security-in-qubes/firewall.html#enabling-networking-between-two-qubes). In #243, palainp wrote that this traffic should probably be denied unless explicitly allowed. That behaviour change needs a separate PR. I didn't test it.
 
-Results and raw log links: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/mirage__qubes-mirage-firewall__243-244/README.md
+Results and raw log links: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/mirage__qubes-mirage-firewall__243-244/README.md
 
 <details><summary>Decisive lines (net qube capture on the firewall's vif, client probe results)</summary>
 

@@ -8,15 +8,15 @@ Vendor category support is a separate question.
 
 I ran it on bare-metal Qubes OS 4.3.2 with the stock dom0 daemon: the commit cherry-picked onto `v1.1.2-r4.3`, built as the fc44 RPM and installed in a throwaway fedora-44-xfce qube, next to the stock 1.1.2 agent and a rebuild without the change. Each agent got `x-gnome.music` as the category, then plain notifications 0.5 s and a few seconds later. Stock: `NoReply`, panic, restart, and the 0.5 s call fails and is not shown; with this change: `Failed: failed`, same PID, no restart, and both later calls are shown. Under `dbus-run-session`, the client built from `main` (1.2.0) panics when a stand-in server replies `UnknownError`, and with the fix the call gets `Failed: failed` and the next returns an ID. Untested: installed 1.2.0, concurrent pending notifications, and notification actions and replies.
 
-Full logs, all six screenshots, the source check and the build record: PROOF_URL
+Full logs, all six screenshots, the source check and the build record: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-notification-proxy__24/README.md
 
 Stock 1.1.2: no "test 2" pop-up.
 
-![Stock 1.1.2: no pop-up for the second notification](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/2bbaf7abf506be5cb5f281c78c035cf53bf22b2d/proofs/QubesOS__qubes-notification-proxy__24/revision-2026-12-16/screenshots/stock-fullscreen.png)
+![Stock 1.1.2: no pop-up for the second notification](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-notification-proxy__24/revision-2026-12-16/screenshots/stock-fullscreen.png)
 
 With this change: the "test 2 (patched)" pop-up is shown.
 
-![With this change: the second notification is shown](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/2bbaf7abf506be5cb5f281c78c035cf53bf22b2d/proofs/QubesOS__qubes-notification-proxy__24/revision-2026-12-16/screenshots/patched-fullscreen.png)
+![With this change: the second notification is shown](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-notification-proxy__24/revision-2026-12-16/screenshots/patched-fullscreen.png)
 
 </details>
 

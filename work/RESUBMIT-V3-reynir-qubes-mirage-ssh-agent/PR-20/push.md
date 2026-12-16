@@ -7,7 +7,7 @@
   wrapper of the old head is dropped (reynir on #19: the limit "likely belongs to ocaml-ssh-agent").
 - Commit message says `Refs #19`; the body ends `Related to #19` (the length point of #19 stays open).
 - Retitle to `Accept the Qubes 4.1+ service name [bug:mid]` (title.txt) and replace the body with body.md after
-  PROOF_URL is replaced by the permalink of the published proof folder.
+  https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0937986807d91d34a0abb2033353fe30b7af645d/proofs/reynir__qubes-mirage-ssh-agent__20-v3/README.md is replaced by the permalink of the published proof folder.
 
 | | |
 |---|---|

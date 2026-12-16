@@ -8,7 +8,7 @@ start). Nothing was pushed, posted or mailed. Upstream main is still `573c5c05` 
 | PR | Keep or rewrite | Commits | Diff against main, before and after | Tests | Proof | Queue item |
 |---|---|---|---|---|---|---|
 | [#712](https://github.com/QubesOS/qubes-core-agent-linux/pull/712) `[sec:high]` | rewrite: the w2b rework reused as is; one sentence of its commit message narrowed after the shape review | 1: `b073a3fa` (tree `a65edfa3`) | 4 files +740 -1 -> 1 file +27 | `./run-tests` 35 OK and CI's shellcheck line on main and on the tree; container cases on the R4.3 and R4.2 keyrings and live arms on Qubes OS 4.3.2 from lane w2b, same tree | `proof-for-publish/QubesOS__qubes-core-agent-linux__712-arch-keyring/` (to publish) | `JUDGE-QUEUE/items/RESUBMIT-V3-core-agent-linux-712.json`, pr-revision, new title = commit subject |
-| [#704](https://github.com/QubesOS/qubes-core-agent-linux/pull/704) `[sec:mid]` | rewrite | 3: `6c057e91` track the ICMP type, `c4df40b5` fix, `107e4926` tests (tree `d043d638`) | 2 files +309 -62 -> 2 files +120 -26 | per commit 35, 35, 38 OK; the three new tests fail by assertion on main and with the fix reverted; live on bare-metal Qubes OS 4.3.2, six arms (Fedora 44 RPMs and Debian 13 file, stock, patched, reverted) | `proof-for-publish/QubesOS__qubes-core-agent-linux__704-conntrack/` (new, to publish) | `JUDGE-QUEUE/items/RESUBMIT-V3-core-agent-linux-704.json`, pr-revision |
+| [#704](https://github.com/QubesOS/qubes-core-agent-linux/pull/704) `[sec:mid]` | rewrite; after the pre-judges' authorship hold, every firewall.py line written again in this lane (16 Dec 06:21Z), tests and layout kept | 3: `34ca3d37` track the ICMP type, `2e5c5bd1` fix, `e45d1016` tests (tree `3e2c1a38`) | 2 files +309 -62 -> 2 files +125 -31 (earlier revision `d043d638`: +120 -26) | per commit 35, 35, 38 OK; the three new tests fail by assertion on main and with the fix reverted; live on bare-metal Qubes OS 4.3.2 for this tree, six arms (Fedora 44 RPMs and Debian 13 file, stock, patched, reverted), same outcome as before | `proof-for-publish/QubesOS__qubes-core-agent-linux__704-conntrack/` (updated, to publish again) | `JUDGE-QUEUE/items/RESUBMIT-V3-core-agent-linux-704.json`, pr-revision, updated in place 06:50Z |
 | [#715](https://github.com/QubesOS/qubes-core-agent-linux/pull/715) `[sec:mid]` | keep: same tree; the commit only loses its tool trailer | 1: `032b7322` (tree `ed0ed97a`) | 1 file +8 -> the same | `./run-tests` 35 OK and CI's shellcheck line on main and on the commit; the live proof of 12 Dec is for this tree | `proof-for-publish/QubesOS__qubes-core-agent-linux__qubes-open-desktop-entry/` (README update, to publish) | `JUDGE-QUEUE/items/RESUBMIT-V3-core-agent-linux-715.json`, pr-revision |
 | [#703](https://github.com/QubesOS/qubes-core-agent-linux/pull/703) `[feat:mid]` | rewrite (small): tests split into their own commit; after the hold and the orchestrator's round-4 grant, two redundant runtime lines removed and one test rewritten to assert on public behaviour | 2: `e1822e24` programs (tree `82ea2f5b`), `b2c60a4f` tests (tree `87e1e5f6`) | 17 files +2924 -6 -> 17 files +2905 -6 (5 files +30 -49 against the posted head) | commit 1: 35 OK, the crate builds; commit 2: 25 Rust unit, 4 doc and 61 Python tests OK; shellcheck clean; the rewritten test fails without the pace reset; live on bare-metal Qubes OS 4.3.2, 16 Dec, on the new tree: refused without a rule, 200/200 DNS, other port refused, WireGuard 5/5, qvm-connect-tcp ok | `proof-for-publish/QubesOS__qubes-core-agent-linux__703/` (updated, to publish; 12 Dec logs under `logs/2026-12-12/`) | `JUDGE-QUEUE/items/RESUBMIT-V3-core-agent-linux-703.json`, pr-revision, title unchanged |
 
@@ -18,7 +18,8 @@ start). Nothing was pushed, posted or mailed. Upstream main is still `573c5c05` 
 |---|---|---|---|---|
 | RV3CAL-712 | 1 | shape | `a65edfa3` | clean, ship (after RCALW2B-712 rounds 1-6 of lane w2b, shape round 6 on the same tree: clean) |
 | RV3CAL-715 | 1 | shape | `ed0ed97a` | clean, ship (RCALW2B-715 round 1 on the same tree: clean) |
-| RV3CAL-704 | 1 / 2 / 3 | plan / patch / shape | - / `38dd6f69` / `d043d638` | blocking (2, fixed) / blocking (2, fixed) / clean, ship |
+| RV3CAL-704-OWN | 1 | shape | `3e2c1a38` | clean, ship (the rewritten code; critic GPT 6.3 Astra) |
+| RV3CAL-704 | 1 / 2 / 3 | plan / patch / shape | - / `38dd6f69` / `d043d638` | blocking (2, fixed) / blocking (2, fixed) / clean, ship (earlier tree, held) |
 | RV3CAL-703 | 1 / 2 / 3 / 4 | shape / patch / shape / shape (granted) | `e3fc0db6` / `21593b1e` / `740a0bed` / `87e1e5f6` | shrink (2, fixed) / blocking (3: 2 to the tracker, 1 is the maintainers' design question) / shrink (3: applied in round 4 as the orchestrator decided) / clean, ship (1 non-blocking doc point to TRACKER-NOTES item 6) |
 | RV3CAL-703-PROSE | 1 | prose (cut and reader, title included) | - | clean (12 cuts, 0 in the title); body.md is the cut text |
 | RV3CAL-712-PROSE | 1 / 2 / 3 | prose (cut and reader) | - | clean (11 cuts) / clean (10) / clean (6); body.md is the round-3 cut text |
@@ -118,3 +119,22 @@ wrote the draft and MODEL.txt normally. A fix: read the event stream and stop at
   and exit; the service also treats a closed call as success), `prod-copy`/`same-stmt` in test setup lines (per-test
   fixtures of three to four lines, as before). Proof README 0 FAIL, 6 WARN, all on the one `Models used:` line the proof
   page must carry.
+
+## Hold fix for #704 (16 Dec 06:16-06:52Z, Claude Opus 5.5)
+
+The pre-judges held item RESUBMIT-V3-core-agent-linux-704: the firewall.py lines of tree `d043d638` were those of a candidate
+from lane RESUBMIT-CODE-core-agent-linux, whose author can't be shown by a transcript. This session wrote the firewall.py
+change again in the checkout (same behaviour; the parser now reads the original direction into a dict; `is not None`
+checks; two comments), kept the tests and the commit layout, and re-ran: CI's test job on each commit (35, 35, 38 OK) and
+both control arms (3 FAIL by assertion each), shellcheck clean; the shape round RV3CAL-704-OWN round 1 on tree `3e2c1a38`
+(clean, ship); RPM builds from v4.3.48 plus the series; six live arms on perf2bm (bare metal, KSM off, boot_id `2b9452b8`,
+06:30-06:45Z, no dom0 package change, NOTE START/END in SWAP.log, 0 qubes left), same outcome as the earlier run. body.md
+is unchanged except that its proof link is `PROOF_URL` again for the updated proof page; FACTS.md, DECISION.md, push.md and
+the proof README are updated. Style checks: commit messages 0 failures (the `firewall:` prefix WARN, answered above); shape
+0 failures (size 48 non-test lines: reason in DECISION.md; test-copy and old-tests as answered above); body 0 failures,
+2 WARNs as before; proof README 0 failures, 30 WARNs of the kinds the earlier page had (lists of files and versions).
+
+| Step | Model |
+|---|---|
+| firewall.py change written again, commit messages adjusted, CI, builds, live run, records | Claude Opus 5.5 (this session) |
+| shape review | GPT 6.3 Astra |

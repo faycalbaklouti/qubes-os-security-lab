@@ -8,7 +8,7 @@ A failed volume import in _handle_volume_data() is still only logged if tar succ
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested RPMs built from 4.3.36 plus #520 with and without this fix on Qubes OS 4.3.2 dom0. I used backups of a qube (compressed and uncompressed) and of dom0's home, each missing its second data chunk. Before the fix, each restore printed "-> Done." and exited 0; after it, each exited 1. Intact backups still pass --verify-only and restore with exit 0, and the restored files match the originals. The two new unit tests fail on main and with the fix reverted, and pass on this branch. I did not test --paranoid-mode restores or the message in the GUI restore tool. Full logs: PROOF_URL
+I tested RPMs built from 4.3.36 plus #520 with and without this fix on Qubes OS 4.3.2 dom0. I used backups of a qube (compressed and uncompressed) and of dom0's home, each missing its second data chunk. Before the fix, each restore printed "-> Done." and exited 0; after it, each exited 1. Intact backups still pass --verify-only and restore with exit 0, and the restored files match the originals. The two new unit tests fail on main and with the fix reverted, and pass on this branch. I did not test --paranoid-mode restores or the message in the GUI restore tool. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin-client__545-rework/README.md
 
 </details>
 

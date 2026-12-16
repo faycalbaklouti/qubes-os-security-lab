@@ -34,6 +34,6 @@ Both commands exit 0.
 
 </details>
 
-Full log: PROOF_URL
+Full log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/Kicksecure__privleap__issue-11-v3/README.md
 
 Written with AI assistance: AI models found the bug, ran the test on the built package and wrote this text; nobody re-ran the steps by hand.

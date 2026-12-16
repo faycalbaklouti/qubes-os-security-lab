@@ -30,7 +30,7 @@ This is a bug, not a security issue. Changing the label needs write access to th
 
 QubesOS/qubes-antievilmaid#49 fixes this by checking the label in seal, unseal and install.
 
-Xen, a DRTM launch and a hardware TPM were not tested. The scripts, per-boot logs and full serial consoles are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/188922135a5ae3c132b8f35b8982ab7b86999a52/proofs/QubesOS__qubes-antievilmaid__49/README.md). 
+Xen, a DRTM launch and a hardware TPM were not tested. The scripts, per-boot logs and full serial consoles are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-antievilmaid__49/README.md). 
 
 <details><summary>Decisive lines from the stock boot (host name replaced by vm)</summary>
 

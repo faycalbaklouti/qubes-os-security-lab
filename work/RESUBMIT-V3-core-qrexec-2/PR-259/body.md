@@ -6,7 +6,7 @@ Without a timeout, a SIGTERM that arrives just before ppoll() would wait for the
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-On bare-metal Qubes OS 4.3.2, I compared patched and official 4.3.15 agents in a fedora-44-xfce clone and another qube, respectively. The idle main thread had 59 to 60 context switches per minute with the official agent, 0 with the patch and 60 after I restored the official packages. Both agents dropped an incomplete trigger request after 5 s; only the patched agent stopped waking up afterward. Allowed and denied calls, qvm-run, agent restarts and shutdown behaved alike with both agents; unit tests pass on each commit and under ASan and UBSan. I didn't test Debian or Arch templates, 4.4, or power draw; see PROOF_URL for details.
+On bare-metal Qubes OS 4.3.2, I compared patched and official 4.3.15 agents in a fedora-44-xfce clone and another qube, respectively. The idle main thread had 59 to 60 context switches per minute with the official agent, 0 with the patch and 60 after I restored the official packages. Both agents dropped an incomplete trigger request after 5 s; only the patched agent stopped waking up afterward. Allowed and denied calls, qvm-run, agent restarts and shutdown behaved alike with both agents; unit tests pass on each commit and under ASan and UBSan. I didn't test Debian or Arch templates, 4.4, or power draw; see https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-qrexec__259-v3/README.md for details.
 
 </details>
 

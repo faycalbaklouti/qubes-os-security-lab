@@ -4,7 +4,7 @@ Dom0 login passes the YubiKey check without a token if the package is enabled an
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-On real Qubes OS 4.3.2 hardware, I tested the shipped qubes-yubikey-dom0 1.3.1-1.fc41, then this branch's RPM (full logs on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c8e9380799b9b9636e563e3f0e7e6114e2964d9e/proofs/QubesOS__qubes-app-yubikey__empty-key-login/README.md)). I ran `pamtester` on a test PAM service including `yubikey`, with scripts in a throwaway qube in place of `ykchalresp` and `nitropy`. The shipped placeholder, `abc`, `0xINVALIDHEX` and an invalid NitroKey secret were granted before and denied after. Before and after, a valid key required the token, `login-pass` worked, and NitroKey3 accepted only the right OTP. I didn't test lightdm, the screen locker, or a physical YubiKey or NitroKey.
+On real Qubes OS 4.3.2 hardware, I tested the shipped qubes-yubikey-dom0 1.3.1-1.fc41, then this branch's RPM (full logs on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-app-yubikey__empty-key-login/README.md)). I ran `pamtester` on a test PAM service including `yubikey`, with scripts in a throwaway qube in place of `ykchalresp` and `nitropy`. The shipped placeholder, `abc`, `0xINVALIDHEX` and an invalid NitroKey secret were granted before and denied after. Before and after, a valid key required the token, `login-pass` worked, and NitroKey3 accepted only the right OTP. I didn't test lightdm, the screen locker, or a physical YubiKey or NitroKey.
 
 </details>
 

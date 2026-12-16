@@ -40,7 +40,7 @@ Three commits replace the PR's only commit: a test that already passes on `main`
    git push --force-with-lease=power-state-from-vm-list:873d64a6ba3499640297913fd9977a3a45a88e28 origin HEAD:power-state-from-vm-list
    ```
 
-5. Publish `proof-for-publish/QubesOS__qubes-core-admin-client__541-r3/` from the lane dir, and put the permalink of its README where body.md says PROOF_URL.
+5. Publish `proof-for-publish/QubesOS__qubes-core-admin-client__541-r3/` from the lane dir, and put the permalink of its README where body.md says https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0937986807d91d34a0abb2033353fe30b7af645d/proofs/QubesOS__qubes-core-admin-client__541-r3/README.md.
 6. Set the title from title.txt and replace the body with body.md. No reply is owed to anyone.
 
 ## Checks already done on this tree

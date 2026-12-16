@@ -8,7 +8,7 @@ The handler now accepts `+` or a space after the service name. Raw `qrexec-clien
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I built master and this branch for Xen from the same lockfile (mirage 4.11.2, mirage-qubes 2.1.0, ssh-agent 0.5.0). I ran each one as the agent qube on Qubes OS 4.3.2 and called it from a Fedora 44 qube through the repository's socket and service units. On master, `ssh-add` failed, and `user:id` from dom0 raised `Invalid_argument`. This branch passed Ed25519 and RSA key addition, signing after key file deletion, `ssh-add -d`, a call with an argument and the old form from dom0. Both `qubes.SshAgentOther+` and `user:id` got `Wrong prefix`. I didn't run Qubes 4.1 or 4.2. Full logs: PROOF_URL
+I built master and this branch for Xen from the same lockfile (mirage 4.11.2, mirage-qubes 2.1.0, ssh-agent 0.5.0). I ran each one as the agent qube on Qubes OS 4.3.2 and called it from a Fedora 44 qube through the repository's socket and service units. On master, `ssh-add` failed, and `user:id` from dom0 raised `Invalid_argument`. This branch passed Ed25519 and RSA key addition, signing after key file deletion, `ssh-add -d`, a call with an argument and the old form from dom0. Both `qubes.SshAgentOther+` and `user:id` got `Wrong prefix`. I didn't run Qubes 4.1 or 4.2. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/reynir__qubes-mirage-ssh-agent__20-v3/README.md
 
 </details>
 

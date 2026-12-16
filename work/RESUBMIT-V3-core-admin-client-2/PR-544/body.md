@@ -4,7 +4,7 @@ The old on_domain_spawn() check for another GUI qube required the guivm service,
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I ran it on bare-metal Qubes OS 4.3.2 with an audio qube set up like qvm.sys-audio and an HVM qube using it. With stock python3-qubesadmin 4.3.36 in the audio qube, dom0 logged the CheckWithTemplate+gui denial once per start and showed the notification; with the fix installed, neither appeared, and in both runs the audio qube still started pacat-simple-vchan for the HVM. The new test_043 fails on main and passes with the fix, test_044 passes before and after, and pylint and run-tests only fail where main already does. I didn't test sys-audio with a real PCI sound card or a combined GUI and audio qube live. Logs, screenshots and the recording: PROOF_URL
+I ran it on bare-metal Qubes OS 4.3.2 with an audio qube set up like qvm.sys-audio and an HVM qube using it. With stock python3-qubesadmin 4.3.36 in the audio qube, dom0 logged the CheckWithTemplate+gui denial once per start and showed the notification; with the fix installed, neither appeared, and in both runs the audio qube still started pacat-simple-vchan for the HVM. The new test_043 fails on main and passes with the fix, test_044 passes before and after, and pylint and run-tests only fail where main already does. I didn't test sys-audio with a real PCI sound card or a combined GUI and audio qube live. Logs, screenshots and the recording: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin-client__544-rework/README.md
 
 </details>
 

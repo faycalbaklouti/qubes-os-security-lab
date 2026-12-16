@@ -6,7 +6,7 @@ The same bug is in rust-vmm main.
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I ran this on bare-metal Qubes OS 4.3.2 (Xen 4.19.6), with one probe process per case: a Fedora 44 qube exported 16 grant pages through `/dev/xen/gntalloc`, and dom0 mapped them with the lazy grant mapping. Stock `os-handle` and this branch with the fixes reverted fail every case above, but on this branch all cases complete and the guest sees the written bytes. Reading guest memory and `write_obj`/`read_obj` across pages work the same on all builds. All six new unit tests fail on the base and pass here. Each commit passes `cargo test -p vm-memory --all-features`. Qubes OS 4.3.2 has no vhost-user Xen-grant frontend, so I couldn't test a real vhost-user device backend. The PR stays a draft. Full logs: PROOF_URL.
+I ran this on bare-metal Qubes OS 4.3.2 (Xen 4.19.6), with one probe process per case: a Fedora 44 qube exported 16 grant pages through `/dev/xen/gntalloc`, and dom0 mapped them with the lazy grant mapping. Stock `os-handle` and this branch with the fixes reverted fail every case above, but on this branch all cases complete and the guest sees the written bytes. Reading guest memory and `write_obj`/`read_obj` across pages work the same on all builds. All six new unit tests fail on the base and pass here. Each commit passes `cargo test -p vm-memory --all-features`. Qubes OS 4.3.2 has no vhost-user Xen-grant frontend, so I couldn't test a real vhost-user device backend. The PR stays a draft. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__rust-vmm__1__rework/README.md.
 
 </details>
 

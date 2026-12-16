@@ -14,7 +14,7 @@ Body layout: this repository's `.github/pull_request_template.md`, as ben fills 
 
 ## The change
 
-1. `qvm-wireguard`: read the first `Endpoint`, strip comments and whitespace, lowercase it. Accept it only as one host and one port from 1 to 65535: letters, digits, dots and dashes, or hex digits and colons inside brackets. Anything else stops before the qube is paused or its firewall is touched, with "Invalid Endpoint (IP:Port): <value>".
+1. `qvm-wireguard`: read the first `Endpoint`, strip comments and whitespace, lowercase it. Accept it only as one host and one port from 1 to 65535: letters, digits, dots and dashes, or hex digits and colons inside brackets. The checks are shell `case` patterns on the whole string, as `validate_ipv4` and `validate_ipv6` in `qvm-port-forward` do, so a reply of several lines from the qube is refused too. Anything else stops before the qube is paused or its firewall is touched, with "Endpoint (IP:Port) not found or invalid: /etc/wireguard/wireguard.conf". The message doesn't print the rejected value, because it comes from the WireGuard qube and failed the checks. Stripping all whitespace and cutting at `#` matches how wireguard-tools reads the same line (`config_read_line()` in `src/config.c`).
 2. `50-sys-wireguard-var`: without `DNS=`, insert `iifgroup 2 {udp,tcp} dport 53 drop` (ip and ip6) into `custom-dnat`, the same chain and match as the DNAT rules written when `DNS=` is set. `60-sys-wireguard-nat` flushes that chain on every reload, so the rules don't pile up and go away once `DNS=` is added.
 3. sys-audio and sys-usb policies: four `admin.Events` rules for `+property-pre-set_audiovm`, `+property-set_audiovm`, `+property-pre-reset_audiovm`, `+property-reset_audiovm`, same source, target and tag as the existing domain event rules, before the existing deny.
 
@@ -26,12 +26,12 @@ Body layout: this repository's `.github/pull_request_template.md`, as ben fills 
 
 ## Verification (filled in from the final run)
 
-- Where: bare-metal Qubes OS 4.3.2 dom0 (KSM off), qubes-core-dom0 4.3.53, qubes-core-admin-client 4.3.36, qubes-core-qrexec-dom0 4.3.15, xen 4.19.6-7; throwaway qubes from fedora-44-xfce, all removed afterwards. Run of 2026-12-16 04:40 UTC on tree 830a88df (the round-3 tree; the held candidate b7df35c0 differs only in the error message text).
+- Where: bare-metal Qubes OS 4.3.2 dom0 (KSM off), qubes-core-dom0 4.3.53, qubes-core-admin-client 4.3.36, qubes-core-qrexec-dom0 4.3.15, xen 4.19.6-7; throwaway qubes from fedora-44-xfce, all removed afterwards. Run of 2026-12-16 04:40 UTC on tree 830a88df (the round-3 tree). The final tree is effefb88, which changes only the checks in qvm-wireguard: the end-to-end run has to be repeated on it before the body is written (the run-e2e.sh environment block now prints boot_id and each arm's tree).
 - Arms: `main` (ec65bd82), the old PR head (5d329b7a), this branch, and this branch with only the commit under test reverted.
 - qvm-wireguard: `Endpoint = vpn.example.com:51820` gives the same two accept rules plus drop on every arm. `Endpoint=198.51.100.7:51820`: main "Endpoint (IP:Port) not found", branch accept 198.51.100.7/32 udp/tcp 51820. `Endpoint = [2001:db8::1]:51820`: main "line 55: ip: unbound variable", branch accept 2001:db8::1/128. `Endpoint = 0.0.0.0/0:1-65535`: main accept any host udp/tcp 1-65535, branch "Invalid Endpoint (IP:Port)" (830a88df still appended the value; b7df35c0 does not) with the firewall unchanged. The revert arm matches main.
 - audiovm events (subscriber on qubesd's socket as the audio qube): main and revert arm none; branch property-set on join, property-pre-reset on reset, property-set on join again, property-pre-set (newvalue dom0) on leave, none for a qube never assigned. No journal lines for filtered events.
 - No DNS= in a net qube (client: ping, 3x TCP/443, 3x UDP/53, 3x TCP/53; counted as client packets forwarded to a dummy uplink): main and DNS-revert arm 0/2 ping replies and 0 forwarded packets; branch 2/2 ping, 3 TCP/443, 0 DNS, on the network-hook path and after a full reload. After DNS= is added: branch 3/3/3; old head still 0 DNS (its custom-forward drops stay, 4/4 rules after two hook runs).
-- Harness (aws2): pytest of qvm-wireguard with stubbed qvm-* tools, 19 cases: branch 19 passed under mawk and gawk; main 13 failed; old head 3 failed. qrexec policy parser: both rendered policy files parse with the four rules. nft in a network namespace: rule counts on both reload paths as above.
+- Harness (aws2): pytest of qvm-wireguard with stubbed qvm-* tools, 22 cases (3 of them a stubbed qube that answers with several lines): tree effefb88 22 passed under mawk and gawk; main 15 failed; candidate b7df35c0 3 failed (the multi-line cases); old head 3 failed of the first 19 (round-3 run). qrexec policy parser: both rendered policy files parse with the four rules. nft in a network namespace: rule counts on both reload paths as above.
 - CI checks on each commit: shell-lint (shellcheck -o all, 78 columns), unicode-lint, spell-lint, editorconfig-checker; gitlint on the range; reuse lint.
 
 ## Limits
@@ -44,5 +44,5 @@ Body layout: this repository's `.github/pull_request_template.md`, as ben fills 
 
 ## References
 
-- Related to #147 (the SshAgent item of #147 is not in this PR; ben suggested a filter upstream).
+- Related to #147 (the SshAgent item of #147 is not in this PR; ben suggested a filter upstream). The commits end with `For: https://github.com/ben-grande/qusal/issues/147`, ben's own trailer form.
 - Proof page: PROOF_URL

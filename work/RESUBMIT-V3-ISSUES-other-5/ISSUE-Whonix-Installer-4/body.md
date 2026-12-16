@@ -48,6 +48,6 @@ Workaround: start the installer from an otherwise empty folder.
 
 Not tested: UAC on, Windows 10, and the `msiexec.exe` path with a stand-in.
 
-Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b3fd7c9d4596cf400178c0a625cd2f7da5a9e2b4/proofs/Whonix__Whonix-Installer__5/README.md
+Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/Whonix__Whonix-Installer__5/README.md
 
 Written with AI assistance: the AI found the bug, tested it on Windows 11 and wrote this text, with no manual rerun.

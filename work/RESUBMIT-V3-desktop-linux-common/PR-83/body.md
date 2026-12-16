@@ -6,7 +6,7 @@ Before starting a disposable with auto_cleanup, qubesd waits for the GUI qube to
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-In the qubesos-ci image, pylint and all 23 unit tests pass. Reverting the fix fails the new test. On a Qubes OS 4.3.2 machine with dom0 as the GUI qube, I installed packages built from main, then this PR, then main again. Menus for named disposables, app qubes and template clones were created, re-coloured and removed the same way in every round. I claim no speed-up: with dom0 as the GUI qube, the runs were too few and the times too close to show a difference. I didn't test a separate GUI qube or release4.3. Proof, with full logs: PROOF_URL
+In the qubesos-ci image, pylint and all 23 unit tests pass. Reverting the fix fails the new test. On a Qubes OS 4.3.2 machine with dom0 as the GUI qube, I installed packages built from main, then this PR, then main again. Menus for named disposables, app qubes and template clones were created, re-coloured and removed the same way in every round. I claim no speed-up: with dom0 as the GUI qube, the runs were too few and the times too close to show a difference. I didn't test a separate GUI qube or release4.3. Proof, with full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-desktop-linux-common__83-revision/README.md
 
 </details>
 

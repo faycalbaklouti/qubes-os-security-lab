@@ -32,7 +32,7 @@ The file contains the line `KLOAK_WL_INJECTED=from-wayland-socket`. A newline in
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested kloak 0.9.2-1 from master bf7ab356 and PR head 2c0d2db6 in a Debian 13.8 KVM guest. Before, the file held `KLOAK_WL_INJECTED=from-wayland-socket` for the socket case and `KLOAK_XDG_INJECTED=from-user-xdg` for the runtime-dir case. After, both cases ended with `NOT_WRITTEN (/run/kloak_wl_compositor_data absent)`, and the runtime-dir case logged `Unsafe XDG_RUNTIME_DIR value!`. With the fix, real labwc on tty1 still works: the file holds only XDG_RUNTIME_DIR=/run/user/1000, WAYLAND_DISPLAY=wayland-0 and KLOAK_EXIT_ON_WL_CONNECT_FAILURE=1, and kloak and kloakwl are active. I did not test a physical keyboard or multi-seat VT switching. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b3fd7c9d4596cf400178c0a625cd2f7da5a9e2b4/proofs/Whonix__kloak__60/README.md
+I tested kloak 0.9.2-1 from master bf7ab356 and PR head 2c0d2db6 in a Debian 13.8 KVM guest. Before, the file held `KLOAK_WL_INJECTED=from-wayland-socket` for the socket case and `KLOAK_XDG_INJECTED=from-user-xdg` for the runtime-dir case. After, both cases ended with `NOT_WRITTEN (/run/kloak_wl_compositor_data absent)`, and the runtime-dir case logged `Unsafe XDG_RUNTIME_DIR value!`. With the fix, real labwc on tty1 still works: the file holds only XDG_RUNTIME_DIR=/run/user/1000, WAYLAND_DISPLAY=wayland-0 and KLOAK_EXIT_ON_WL_CONNECT_FAILURE=1, and kloak and kloakwl are active. I did not test a physical keyboard or multi-seat VT switching. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/Whonix__kloak__60/README.md
 
 </details>
 

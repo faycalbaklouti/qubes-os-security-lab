@@ -33,7 +33,7 @@ FAIL: PCR18 hashes 0x7801b4900020 instead of MBI 0x40e19000 (40 bytes)
 PASS: PCR18 hashes the complete 40-byte MBI at 0x401b5000
 ```
 
-Harness logs and the build log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b3fd7c9d4596cf400178c0a625cd2f7da5a9e2b4/proofs/TrenchBoot__landing-zone__issue-78/README.md
+Harness logs and the build log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/TrenchBoot__landing-zone__issue-78/README.md
 
 No workaround.
 

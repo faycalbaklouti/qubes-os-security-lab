@@ -40,7 +40,7 @@ Two commits replace the PR's only commit: the fix, then its test, in a separate 
    git push --force-with-lease=qvm-template-regular-files:1657a8a416281ac38c38d1b0cb4538c6babc99b5 origin HEAD:qvm-template-regular-files
    ```
 
-5. Publish `proof-for-publish/QubesOS__qubes-core-admin-client__546-r3/` from the lane dir, and put the permalink of its README where body.md says PROOF_URL.
+5. Publish `proof-for-publish/QubesOS__qubes-core-admin-client__546-r3/` from the lane dir, and put the permalink of its README where body.md says https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0937986807d91d34a0abb2033353fe30b7af645d/proofs/QubesOS__qubes-core-admin-client__546-r3/README.md.
 6. Set the title from title.txt and replace the body with body.md. No reply is owed to anyone.
 
 ## Checks already done on this tree

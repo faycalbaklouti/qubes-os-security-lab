@@ -10,7 +10,7 @@ I tested on real hardware with Qubes OS 4.3.2 and Xfce (xfwm4 4.18.0) in dom0, w
 |---|---|
 | ![before: no prompt with upstream](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/5b3e3b4d4a0ed5e29e2f5946c0091e6de47eb7a8/proofs/codewhitesec__qubes-keepass__xfce-window-id/out/stock-1-after-trigger.png) | ![after: rofi prompt from the vault](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/5b3e3b4d4a0ed5e29e2f5946c0091e6de47eb7a8/proofs/codewhitesec__qubes-keepass__xfce-window-id/out/patched-1-after-trigger.png) |
 
-Proof: [live test with full logs, scripts and a screen recording](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5b3e3b4d4a0ed5e29e2f5946c0091e6de47eb7a8/proofs/codewhitesec__qubes-keepass__xfce-window-id/README.md), [re-check of this commit](PROOF_URL).
+Proof: [live test with full logs, scripts and a screen recording](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5b3e3b4d4a0ed5e29e2f5946c0091e6de47eb7a8/proofs/codewhitesec__qubes-keepass__xfce-window-id/README.md), [re-check of this commit](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/codewhitesec__qubes-keepass__xfce-window-id-recheck/README.md).
 
 </details>
 

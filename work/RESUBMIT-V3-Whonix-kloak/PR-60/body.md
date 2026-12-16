@@ -6,7 +6,7 @@ This also skips socket names like `wayland-seat@1`. The compositors the scanner 
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested on a Debian 13.8 KVM guest with labwc on tty1 and the kloak AppArmor profiles enforcing. I installed kloak built from master bf7ab356, then from this commit, then from master again. On master, a newline in the socket name wrote an extra line to `/run/kloak_wl_compositor_data`, and a newline in `XDG_RUNTIME_DIR` did the same with the scanner's profile in complain mode. With this commit, the file is not written in either case. With real labwc alone or alongside both hostile sockets, kloak still picks `wayland-0`, holds the keyboard and passes typed text to a foot terminal. I used a uinput keyboard. I didn't test a physical keyboard, VT switching or multi-seat. Full logs: PROOF_URL
+I tested on a Debian 13.8 KVM guest with labwc on tty1 and the kloak AppArmor profiles enforcing. I installed kloak built from master bf7ab356, then from this commit, then from master again. On master, a newline in the socket name wrote an extra line to `/run/kloak_wl_compositor_data`, and a newline in `XDG_RUNTIME_DIR` did the same with the scanner's profile in complain mode. With this commit, the file is not written in either case. With real labwc alone or alongside both hostile sockets, kloak still picks `wayland-0`, holds the keyboard and passes typed text to a foot terminal. I used a uinput keyboard. I didn't test a physical keyboard, VT switching or multi-seat. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/Whonix__kloak__60-r2/README.md
 
 </details>
 

@@ -11,5 +11,5 @@ Steps:
 1. `git fetch /srv/qubes-lab/runs/completion-20261212/RESUBMIT-V3-manager/PR-484/qubes-manager-484-v3.bundle refs/heads/fix/dom0-clipboard-limits-and-metadata:refs/heads/rv3-484`
 2. Sign each commit with C639016166787AC6 without changing the tree, then check `git rev-parse rv3-484^{tree}` = 88d847664607b471920300ddf44e0315f9fc0f20.
 3. `git push --force-with-lease=refs/heads/fix/dom0-clipboard-limits-and-metadata:4d4202a404c1db917e308669c5e1c5d368eff2c7 <fork> rv3-484:refs/heads/fix/dom0-clipboard-limits-and-metadata`
-4. Publish proof-for-publish/QubesOS__qubes-manager__484-v3/ and replace PROOF_URL in PR-484/body.md with its README permalink and TRACKER_SHA in the two image links with the tracker commit that publishes it; then set the PR body to PR-484/body.md.
+4. Publish proof-for-publish/QubesOS__qubes-manager__484-v3/ and replace https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0937986807d91d34a0abb2033353fe30b7af645d/proofs/QubesOS__qubes-manager__484-v3/README.md in PR-484/body.md with its README permalink and 0937986807d91d34a0abb2033353fe30b7af645d in the two image links with the tracker commit that publishes it; then set the PR body to PR-484/body.md.
 5. Post PR-484/reply.txt as a top-level comment after the push.

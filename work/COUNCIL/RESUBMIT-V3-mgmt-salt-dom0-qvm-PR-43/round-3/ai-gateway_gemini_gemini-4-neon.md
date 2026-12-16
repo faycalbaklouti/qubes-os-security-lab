@@ -1,0 +1,25 @@
+1. The smallest change that fixes the symptom reported in `QubesOS/qubes-issues#9279` (state runs of `qvm.prefs` mutating the qube under `test=True`) is gating the PCI `unassign`/`assign` and property `delattr`/`setattr` calls in `prefs()` with `if not __opts__['test']:`. The diff does that and also applies the same `if not __opts__['test']:` guard to the only remaining unguarded direct-API sibling in `_modules/ext_module_qvm.py`, `devices()` (including its currently broken `detach` loop), matching how `QubesOS/qubes-mgmt-salt-dom0-qvm` updated `prefs()` and `devices()` together in merged commits https://github.com/QubesOS/qubes-mgmt-salt-dom0-qvm/commit/ea6220ea80607d14477edf7e9aa6acad1f08d863 and https://github.com/QubesOS/qubes-mgmt-salt-dom0-qvm/commit/a6aec5af3bfb886605648fc19cb98db0d91fdd5b.
+
+2. `_modules/ext_module_qvm.py:prefs()` (line 633) and `_modules/ext_module_qvm.py:devices()` (line 1004) own the direct `qubesadmin` mutations; `_states/ext_state_qvm.py:_state_action()` (lines 121–140, called by `prefs()` at line 289 and `devices()` at line 296) only forwards calls and wraps exceptions, and `qubes-mgmt-salt-base` `Status._finalize(test_mode=__opts__['test'])` only formats the return object after the module returns (same layer boundary noted in https://github.com/QubesOS/qubes-mgmt-salt-dom0-qvm/pull/39). Every place in the diff that checks `__opts__['test']` (6 new sites, raising the file total from 11 on `763d186` to 17 on `54b10f4`):
+   - `_modules/ext_module_qvm.py:962` (`prefs()`, PCI option-change `unassign`)
+   - `_modules/ext_module_qvm.py:975` (`prefs()`, PCI `assign`)
+   - `_modules/ext_module_qvm.py:988` (`prefs()`, property `log.info` plus `delattr`/`setattr`)
+   - `_modules/ext_module_qvm.py:1143` (`devices()`, attach option-change `unassign`)
+   - `_modules/ext_module_qvm.py:1162` (`devices()`, attach `assign`)
+   - `_modules/ext_module_qvm.py:1188` (`devices()`, detach `unassign`)
+   None of the six sites can be collapsed into one check without skipping required test-mode validation, `value_combined`/`message_old`/`message_new` bookkeeping, or `status.changes` recording that sits between them.
+
+3. Searched `_modules/ext_module_qvm.py`, `_states/ext_state_qvm.py`, `tests/tests-salt-call`, `tests/init.sls`, `.gitlab-ci.yml`, and `qubes-mgmt-salt-base` (`_modules/module_utils.py` and `_utils/qubes_utils.py`). `ModuleBase.run()` in `qubes-mgmt-salt-base/_modules/module_utils.py` checks `__opts__['test']` only for subprocess commands via `cmd.run_all`, not direct `qubesadmin` API calls, and `Status._finalize(test_mode=__opts__['test'])` in `qubes-mgmt-salt-base/_utils/qubes_utils.py` already handles setting `result=None` while preserving `status.changes`. All four direct-API siblings in `_modules/ext_module_qvm.py` — `service()` (line 1378, introduced in https://github.com/QubesOS/qubes-mgmt-salt-dom0-qvm/commit/e546bf239e7415954db83b8621df068562110a20), `features()` (line 1604), `tags()` (line 1726), and `firewall()` (line 1838) — guard mutations inline with `if not __opts__['test']:` without a wrapper helper. The repository has no automated test suite (`.gitlab-ci.yml` builds only; `tests/tests-salt-call` and `tests/init.sls` are manual live-dom0 scripts with `qvm-prefs` disabled and no `qvm-devices` case), and no tests were added.
+
+4. None are blocking to delete, and no tests were added (so zero tests exercise a guard instead of behaviour). The one optional removal candidate is hunk 6 (`_modules/ext_module_qvm.py:1188–1189` in `devices()` `args.detach`), because lines 1183–1186 call `qubesadmin.device_protocol.DeviceAssignment` with a `devclass=` keyword that `DeviceAssignment.__init__` in `qubes-core-admin-client` does not accept, raising `TypeError` before line 1188 is reached; keeping the one-line guard is low-risk and avoids leaving an unguarded `unassign` in `devices()` once that pre-existing bug is fixed separately.
+
+5. Beyond skipping mutations when `__opts__['test']` is true:
+   - `_modules/ext_module_qvm.py:989`: `log.info("Setting %s to %s", dest, value_new)` is now suppressed in test mode rather than logging a write that did not happen.
+   - `_modules/ext_module_qvm.py:1143–1189`: `devices()` now honors `__opts__['test']` alongside `prefs()`, though `devices()` detach remains blocked upstream of line 1188 by the pre-existing `DeviceAssignment` `TypeError`.
+   - No operators, CLI/state defaults, return schemas, non-test behaviour, packaging files, or existing tests change.
+
+BLOCKING: none
+NON-BLOCKING:
+- `_modules/ext_module_qvm.py:1188-1189` is currently unreachable on `python3-qubesadmin >= 4.4.1` because lines 1183–1186 pass `devclass=` to `DeviceAssignment.__init__` instead of `DeviceAssignment.new`, raising `TypeError` before `unassign()` executes | Either keep the one-line guard for completeness and state clearly in the PR verification note that `devices` detach was not exercised due to that pre-existing `TypeError`, or drop hunk 6 if the commit should touch only reachable paths.
+CHOICE: n/a
+VERDICT: ship

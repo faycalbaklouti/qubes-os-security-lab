@@ -1,0 +1,5 @@
+Shape round context, QubesOS/qubes-core-admin#1023. Final tree 0fb89e09822be47545ee0c3ac2cf9115292731e3 (head 3f8c906b, fix 3dae95f8) on main d6f47cb4; merges cleanly into main fb2b66d8. Written by Claude Fable 5.2 (lane RESUBMIT-CODE-core-admin-w2c, every line written again after a Gemini 4 Carbon original); split into two commits by Claude Opus 5.5.
+Owner: QubesMiscAPI.qubes_features_request, where the list of requested features enters qubesd. One self.enforce() after untrusted_qdb.list(), before any value is read; it bounds both the per-feature reads and what the extension stores.
+git diff --shortstat vs base: PR on GitHub 2 files +33; this branch 2 files +33 (7 in misc.py, 26 in tests).
+Tests: base 2 failed (both new tests), fix 23 passed, reverted 2 failed, merged into main 23 passed. Full suite: same failing ids as base on both commits; black, pylint, mypy exit 0.
+style-check --kind shape: 0 failures, 1 WARN test-copy (test_004/test_005 build entries with configure_qdb like test_002/test_003 beside them).

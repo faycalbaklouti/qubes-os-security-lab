@@ -1,0 +1,9 @@
+DELETE ", for example with "file pool cannot export running volumes"," because the folded trace already shows the exact source error.
+REPLACE "On an error, qubesd waits for the target's `qubes.Backup` service to exit before it closes the service's input." WITH "On error, qubesd waits for the target's `qubes.Backup` service to exit before closing its input." because the subject is already clear.
+REPLACE "The first fix waits for the target only after its input is closed, which is where the code already waits." WITH "The first fix keeps only the existing wait after closing the target's input." because this states the change without describing the same wait twice.
+REPLACE "A failing target is still reported with its error." WITH "qubesd still reports target errors." because the shorter sentence preserves the error reporting guarantee.
+REPLACE "Once the sender has failed, nothing makes room in the full queue, so the error marker can't be queued." WITH "Once the sender fails, no space opens up for the error marker." because the preceding sentence already establishes that the queue is full.
+REPLACE "The second fix queues the error marker in a task and cancels that task when the sender fails." WITH "The second fix queues the error marker in a task and cancels it if the sender fails." because the task is the clear antecedent.
+REPLACE "It uses the helper the function already uses to cancel the producer." WITH "It reuses the helper that cancels the producer." because the original repeats the same verb.
+REPLACE "Both fix commits cherry-pick onto release4.3 without a conflict." WITH "Both fixes cherry-pick cleanly onto release4.3." because cleanly conveys the absence of conflicts.
+REPLACE "The `qubes/backup.py` changes in those builds are the ones from the two fix commits." WITH "The builds used the two fix commits' `qubes/backup.py` changes." because this states the source of the changes directly.

@@ -49,7 +49,7 @@ Should the Windows sender skip directory links, send them as links, or refuse th
 
 I don't think this is a security issue. file-receiver.exe already keeps incoming link targets inside the sender's own incoming folder, so in this test the extra files came from that same folder.
 
-See the full logs and test diff on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b19c7e836d279f8e3d7272b512114522f549c206/proofs/QubesOS__qubes-core-agent-windows__file-sender-symlinks/README.md).
+See the full logs and test diff on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-agent-windows__file-sender-symlinks/README.md).
 
 <details><summary>Decisive lines of the run: installed build and test build (<code>patched</code>)</summary>
 

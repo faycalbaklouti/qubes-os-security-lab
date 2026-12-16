@@ -39,7 +39,7 @@ One commit that replaces the PR's one commit (`2c0d2db6`). The old commit checke
    git push --force-with-lease=fix/validate-wl-compositor-env:2c0d2db6b334e113492f7ebdc0fc529ad5d04fa4 origin HEAD:fix/validate-wl-compositor-env
    ```
 
-5. Publish the proof folder `proof-for-publish/Whonix__kloak__60-r2/` from the lane dir and put the permalink of its README where `body.md` says `PROOF_URL`.
+5. Publish the proof folder `proof-for-publish/Whonix__kloak__60-r2/` from the lane dir and put the permalink of its README where `body.md` says `https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0937986807d91d34a0abb2033353fe30b7af645d/proofs/Whonix__kloak__60-r2/README.md`.
 6. Replace the PR body with `body.md`. The title stays. No reply is owed to anyone (no reviews or comments on the PR).
 7. The held issue-edit for #59 (`RESUBMIT-V3-ISSUES-other-5-kloak-59`) links the old proof folder `Whonix__kloak__60`. That folder describes the old commit `2c0d2db6`; when that item is re-judged, its links should point at `Whonix__kloak__60-r2`, which shows the same base-package lines.
 

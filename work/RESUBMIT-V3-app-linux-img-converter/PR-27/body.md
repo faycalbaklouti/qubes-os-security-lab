@@ -4,7 +4,7 @@ Converting an image from the file manager can replace a file in another director
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-On Qubes OS 4.3.2, I ran Thunar's command in a Fedora 44 app qube: `/usr/lib/qubes/qvm-actions.sh img <file>`. On stock 1.2.19 and a build of `main`, a `photo.png-untrusted` symlink to `~/Documents` made the unconverted image overwrite the user's `~/Documents/photo.png`. With this branch, `~/Documents/photo.png` stayed unchanged and `photo.png` was converted, and with a real directory mv printed "cannot overwrite directory" and left the image in place. A normal conversion, re-conversion over an existing `-untrusted` file, and `qvm-convert-img` on a JPEG all still worked. I couldn't check the zenity progress dialog because the test session had no display access. Full logs: PROOF_URL
+On Qubes OS 4.3.2, I ran Thunar's command in a Fedora 44 app qube: `/usr/lib/qubes/qvm-actions.sh img <file>`. On stock 1.2.19 and a build of `main`, a `photo.png-untrusted` symlink to `~/Documents` made the unconverted image overwrite the user's `~/Documents/photo.png`. With this branch, `~/Documents/photo.png` stayed unchanged and `photo.png` was converted, and with a real directory mv printed "cannot overwrite directory" and left the image in place. A normal conversion, re-conversion over an existing `-untrusted` file, and `qvm-convert-img` on a JPEG all still worked. I couldn't check the zenity progress dialog because the test session had no display access. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-app-linux-img-converter__mv-no-target-dir-v3/README.md
 
 </details>
 

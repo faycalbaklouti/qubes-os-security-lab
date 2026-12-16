@@ -1,0 +1,36 @@
+From 3f04e1ca55a1b7601b3bede7eb7d60cdc1843357 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:00:49 +0000
+Subject: [PATCH] qrexec-lib: name the refused symlink, not its target
+
+When the receiver refuses a symbolic link, it sent back the link's
+target as the name of the failing file. The sender prints that name as
+the link itself, so the error pointed at a file that is not a link and
+was copied fine:
+
+    Cannot verify that link at "/home/user/.local/share/applications/org.qubes-os.vm._Box86.org.gnome.Terminal.desktop" would not be broken by copy
+
+Send the link's own path instead, which is what the sender's message
+expects.
+
+Fixes QubesOS/qubes-issues#10936
+---
+ qrexec-lib/unpack.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/qrexec-lib/unpack.c b/qrexec-lib/unpack.c
+index d4ec192..0b647b3 100644
+--- a/qrexec-lib/unpack.c
++++ b/qrexec-lib/unpack.c
+@@ -315,7 +315,7 @@ static void process_one_file_link(struct file_header *untrusted_hdr,
+                                                   (const uint8_t *)untrusted_content,
+                                                   flags);
+     if (rc != 0)
+-        do_exit(-rc, untrusted_content);
++        do_exit(-rc, untrusted_name);
+ 
+     if ((path_dup = strdup(untrusted_name)) == NULL)
+         do_exit(ENOMEM, untrusted_name);
+-- 
+2.43.0
+

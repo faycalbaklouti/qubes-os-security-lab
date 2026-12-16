@@ -29,6 +29,6 @@ In the live run, the script changed only the existing Whonix IPv4 address in a r
 
 Normal use needs no workaround; just make sure those two paths are regular files or absent.
 
-I have proposed a fix in #11. It opens `/home` paths with `O_NOFOLLOW` and refuses non-regular or root-owned files. It reports an error and skips config paths under `/home/user` that pass through a symlink instead of rewriting them. The live before/after on Qubes OS 4.3.2 and a regression check are on the proof page: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/6231894643f731e1e3cd2fb5de27dd07f67bfc32/proofs/Whonix__qubes-whonix__11/README.md
+I have proposed a fix in #11. It opens `/home` paths with `O_NOFOLLOW` and refuses non-regular or root-owned files. It reports an error and skips config paths under `/home/user` that pass through a symlink instead of rewriting them. The live before/after on Qubes OS 4.3.2 and a regression check are on the proof page: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/Whonix__qubes-whonix__11/README.md
 
 Written with AI assistance: AI models found the bug, ran the tests on Qubes OS 4.3.2 and wrote this text, with nothing checked by hand.

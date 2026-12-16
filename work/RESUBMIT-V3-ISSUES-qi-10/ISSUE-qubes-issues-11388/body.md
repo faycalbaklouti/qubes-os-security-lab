@@ -42,6 +42,6 @@ l2e-comp-wlbase.service: Failed with result 'core-dump'.
 
 </details>
 
-Proof (Qubes OS 4.3.2 on bare metal, both cases before and after the fix, regression check, screenshots): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/af08329cb828f14464e5793646a722e92d8b858c/proofs/QubesOS__qubes-gui-agent-wayland__1/README.md
+Proof (Qubes OS 4.3.2 on bare metal, both cases before and after the fix, regression check, screenshots): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-gui-agent-wayland__1/README.md
 
 Written with AI assistance: an AI agent ran the test on a Qubes OS 4.3.2 system and wrote this text, and no person checked the results by hand.
