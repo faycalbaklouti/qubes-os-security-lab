@@ -63,6 +63,6 @@ sudo rpm -e gpg-pubkey-b8d0b898-663c8aa7
 ```
 With the two keys removed, dom0 refused the same devel build and still accepted the normal R4.3 build.
 
-Proof and full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cf6ee3d1e4d45b9b31d567d5dd03831070008020/proofs/QubesOS__qubes-release-anaconda__extra-rpm-keys/README.md
+Proof and full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-release-anaconda__extra-rpm-keys/README.md
 
 Written with AI assistance: AI models found the bug, ran the tests on Qubes OS 4.3.2 and wrote this text, with nothing checked by hand.

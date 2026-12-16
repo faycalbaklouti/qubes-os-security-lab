@@ -1,0 +1,9 @@
+BLOCKING: none
+NON-BLOCKING:
+- Smallest fix | Compare port ranges numerically and retain portless connections with enough information to match and delete only blocked flows. The production diff does only that.
+- State ownership | `FirewallWorker.is_blocked()` owns the decision (`qubesagent/firewall.py:247-295`). Protocol normalization occurs at 250-251, port matching at 261-271, ICMP type matching at 273-274 and DNS matching at 288-290. `conntrack_get_connections()` extracts the original tuple at 223-243; `conntrack_drop()` builds the deletion command at 201-207. Neither repeats the decision. The existing loop at 656-660 remains the only caller.
+- Reuse | Searched the supplied source and patch for `conntrack`, `is_blocked`, `dstports`, `icmptype`, `icmpv6`, `dns_addresses`, `is_ip6`, `WorkerCommon` and `BytesIO`. `prepare_rules()` at 561-615 translates rules in the opposite direction. It provides no reusable connection matcher. The tests reuse `TestNftablesWorker`, `WorkerCommon` and the existing subprocess fixture pattern.
+- Deletions | None. `qubesagent/test_firewall.py:418-492` checks deletion commands and preservation of allowed flows. The range cases exercise both bounds and an incorrectly accepted low port. The portless cases distinguish ICMP types and protocol numbers. No test exercises only a guard. The supplied CI results show all three tests fail on the base and with the fix reverted, and all 38 pass on the final tree.
+- Scope | Range bounds remain inclusive. DNS compares against `'53'` without converting a missing port to an integer. Existing test changes at `qubesagent/test_firewall.py:609-610,633-651` accommodate the fourth tuple field without changing expected decisions. Rule order, default policy and generated nftables rules remain unchanged. The supplied tests establish command selection, not live deletion.
+CHOICE: n/a
+VERDICT: ship

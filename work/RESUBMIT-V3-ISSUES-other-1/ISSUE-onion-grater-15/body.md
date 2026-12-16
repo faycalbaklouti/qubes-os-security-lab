@@ -39,7 +39,7 @@ onion-grater 3:14.4-1 in whonix-gateway-18 (template 4.3.0-202611100908), and ma
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I ran this on Qubes-Whonix 18 (Qubes OS 4.3.2) with the shipped onion-grater 3:14.4-1 and 40_bisq. Test clients sent the control-port commands above from two workstations on one gateway. I tested the same control commands, not Bisq 2, Haveno, Cwtch or OnionShare themselves. The gateway reached Tor relays through a SOCKS forward, so I didn't test a normal sys-net/sys-firewall uplink. Full logs are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/eba2c8476e1723bda643761dc5c1691e4b07fef5/proofs/Whonix__onion-grater__16/qubes-whonix/README.md).
+I ran this on Qubes-Whonix 18 (Qubes OS 4.3.2) with the shipped onion-grater 3:14.4-1 and 40_bisq. Test clients sent the control-port commands above from two workstations on one gateway. I tested the same control commands, not Bisq 2, Haveno, Cwtch or OnionShare themselves. The gateway reached Tor relays through a SOCKS forward, so I didn't test a normal sys-net/sys-firewall uplink. Full logs are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/Whonix__onion-grater__16/qubes-whonix/README.md).
 
 ```
 ## workstation B

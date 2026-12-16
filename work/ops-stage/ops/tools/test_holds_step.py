@@ -40,8 +40,10 @@ def test_holds_of_a_finished_lane_are_grouped_and_classified(queue):
     add, run = queue
     add('A1', reason=LANES4)
     add('A2', rounds_before=1)
+    add('A3', reason='The code was written only by lane X on aws4, which left no readable transcript.')
     lanes = run()['lanes']
-    assert {lane: [(i, kind, n) for i, kind, _, n in items] for lane, items in lanes.items()} == {'L1': [('A1', 'reauthor', 1), ('A2', 'fix', 2)]}
+    assert {lane: [(i, kind, n) for i, kind, _, n in items] for lane, items in lanes.items()} == {
+        'L1': [('A1', 'reauthor', 1), ('A2', 'fix', 2), ('A3', 'reauthor', 1)]}
 
 
 @pytest.mark.parametrize('kwargs', [

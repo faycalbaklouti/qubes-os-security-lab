@@ -1,0 +1,100 @@
+From cf4342e772b16a6b2a9d6ed24faeade8c4b34d4b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 05:25:45 +0000
+Subject: [PATCH] replace-ips: open /home config paths with O_NOFOLLOW
+
+replace-ips runs as root at boot on Whonix-Workstation. It updates IP
+addresses in the XChat and HexChat config files under /home/user and
+opens them with plain open(), so it follows a symlink that the user put
+in place of either file. Root then rewrites the target of that symlink
+if it contains one of the replaced IP addresses. A FIFO in place of
+either file blocks qubes-whonix-postinit.service.
+
+Open files under /home with O_NOFOLLOW and O_NONBLOCK, and accept only a
+regular file with the same owner as the home directory. A symlinked
+parent directory still works when it leads to the user's own file.
+Truncate the file only after these checks, and never create a missing
+file. Other paths open as before.
+
+Fixes #10
+---
+ usr/lib/qubes-whonix/replace-ips | 42 ++++++++++++++++++++++++++++++--
+ 1 file changed, 40 insertions(+), 2 deletions(-)
+
+diff --git a/usr/lib/qubes-whonix/replace-ips b/usr/lib/qubes-whonix/replace-ips
+index 668f750..388f046 100755
+--- a/usr/lib/qubes-whonix/replace-ips
++++ b/usr/lib/qubes-whonix/replace-ips
+@@ -59,6 +59,7 @@ import sys
+ import re
+ import subprocess
+ import ipaddress
++import stat
+ from typing import Pattern
+ 
+ IP_WAS_REPLACED: bool = False
+@@ -173,6 +174,37 @@ def ip_line_fixup(line: str, last_ip: str, current_ip: str) -> str:
+     return line
+ 
+ 
++def open_config_file(path: str, flags: int) -> int:
++    """Opener for the files that replace_ip() rewrites as root.
++
++    Files under /home belong to an unprivileged user, who can replace them
++    with a symlink or a FIFO. Open those without following a final symlink
++    and without blocking, and only accept a regular file owned by the owner
++    of that home directory.
++    """
++    if not path.startswith("/home/"):
++        return os.open(path, flags, 0o666)
++
++    home: str = "/home/" + path.split("/")[2]
++    fd: int = os.open(
++        path,
++        (flags & ~(os.O_CREAT | os.O_TRUNC)) | os.O_NOFOLLOW | os.O_NONBLOCK,
++    )
++    try:
++        file_stat: os.stat_result = os.fstat(fd)
++        if (
++            not stat.S_ISREG(file_stat.st_mode)
++            or file_stat.st_uid != os.stat(home).st_uid
++        ):
++            raise OSError(f"not a regular file owned by the owner of {home}")
++        if flags & os.O_TRUNC:
++            os.ftruncate(fd, 0)
++    except OSError:
++        os.close(fd)
++        raise
++    return fd
++
++
+ # pylint: disable=too-many-locals,too-many-branches
+ def replace_ip(
+     context: str,
+@@ -231,7 +263,11 @@ def replace_ip(
+             continue
+         try:
+             with open(
+-                filename, "r", encoding="utf-8", errors="surrogateescape"
++                filename,
++                "r",
++                encoding="utf-8",
++                errors="surrogateescape",
++                opener=open_config_file,
+             ) as infile:
+                 text: str = infile.read()
+         except IOError:
+@@ -251,7 +287,9 @@ def replace_ip(
+ 
+         if text != replaced_text:
+             try:
+-                with open(filename, "w", encoding="utf-8") as outfile:
++                with open(
++                    filename, "w", encoding="utf-8", opener=open_config_file
++                ) as outfile:
+                     outfile.write(replaced_text)
+                 replaced = True
+                 print(
+-- 
+2.43.0
+

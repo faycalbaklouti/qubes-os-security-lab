@@ -19,3 +19,7 @@ tmp/scratch/check.py (onion-grater's verbatim match expression): base loopback F
 
 ## Shortstat
 PR head vs base: 1 file changed, 3 insertions(+), 1 deletion(-). After this lane: unchanged (nothing queued).
+
+## Resume (withdraw #11, close #10)
+skills loaded: qubes-submission-council, qubes-description-quality, clear-human-communication 2026-12-16T06:23Z
+Model: Claude Opus 5.5 (PI_MODEL=claude-opus-5-5).

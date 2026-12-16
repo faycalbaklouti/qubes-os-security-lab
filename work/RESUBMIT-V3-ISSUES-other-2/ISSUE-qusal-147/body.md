@@ -45,7 +45,7 @@ No pings or TCP packets leave through `wg0`. Without qusal rules, 3 of each leav
 
 <details><summary><strong>Decisive lines</strong></summary>
 
-The bare-metal Qubes OS 4.3.2 run used a dummy `wg0` instead of a real tunnel. Full logs are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/538c83c044c5158cf0adcac72f94a49eb42a9aa5/proofs/ben-grande__qusal__147/README.md).
+The bare-metal Qubes OS 4.3.2 run used a dummy `wg0` instead of a real tunnel. Full logs are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/ben-grande__qusal__147/README.md).
 
 Item 1 on main: `sys-wireguard` returns `Endpoint = 0.0.0.0/0:1-65535`, then `qvm-firewall <qube> list` shows:
 ```

@@ -1,0 +1,4 @@
+REPLACE "its error line shows an ident left over from another call." WITH "it logs another call's ident." because the shorter wording says what the daemon logs and where the ident came from.
+REPLACE "The ident comes from where the search stopped in the table of pending calls" WITH "The log uses the ident where the pending call search stopped" because the summary already identifies the pending calls.
+REPLACE ", as shown only with a UBSan harness built around R4.3's actual qrexec-daemon.c" WITH ". Only a UBSan harness using R4.3's qrexec-daemon.c showed this" because a separate sentence makes the limit of the evidence clearer.
+REPLACE "Fix: QubesOS/qubes-core-qrexec#256 (also fixes #11399). The fix logs the received ident." WITH "QubesOS/qubes-core-qrexec#256 logs the received ident and also fixes #11399." because one sentence keeps both references and the behavior change without repeating “fix”.

@@ -4,7 +4,7 @@ An attacker who can modify a Qubes 4 backup in storage or transit can alter file
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-In a Debian 13 container without Qubes tools, I restored three backups of one test qube made on Qubes OS 4.3.2 (gzip, bzip2 and uncompressed). With one bit flipped in one part, the original commands extracted changed data in 53 of 56 runs and the new commands in none. Step 8 now stops at the failing part, leaving only earlier parts' unchanged bytes; reverting the change brought back the changed byte and exit status 0. Untouched backups yield the same image and `qubes.xml` as before, and the documentation builds with the Read the Docs settings without warnings. I only tried flipped bits, not a targeted change, and only GNU tar; the full logs are at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a5fad040a82689ae30f7182e67a645d1bd5e55d4/proofs/QubesOS__qubes-doc__1788-extract-only-verified-parts/README.md.
+In a Debian 13 container without Qubes tools, I restored three backups of one test qube made on Qubes OS 4.3.2 (gzip, bzip2 and uncompressed). With one bit flipped in one part, the original commands extracted changed data in 53 of 56 runs and the new commands in none. Step 8 now stops at the failing part, leaving only earlier parts' unchanged bytes; reverting the change brought back the changed byte and exit status 0. Untouched backups yield the same image and `qubes.xml` as before, and the documentation builds with the Read the Docs settings without warnings. I only tried flipped bits, not a targeted change, and only GNU tar; the full logs are at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-doc__1788-extract-only-verified-parts/README.md.
 
 </details>
 
@@ -20,7 +20,7 @@ gzip: stdin: invalid compressed data--crc error
 private.img written, 2147483648 of 2147483648 bytes, 1 byte(s) differ; files inside it:
 ```
 
-Log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f54a159d1a4490aec9cfdd25e8f1f281e6188816/proofs/QubesOS__qubes-doc__1788-extract-only-verified-parts/logs/10-restore.txt#L276-L299
+Log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-doc__1788-extract-only-verified-parts/logs/10-restore.txt#L276-L299
 
 </details>
 
@@ -40,7 +40,7 @@ tar: Error is not recoverable: exiting now
 private.img written, 254120960 of 2147483648 bytes, 0 byte(s) differ
 ```
 
-Log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f54a159d1a4490aec9cfdd25e8f1f281e6188816/proofs/QubesOS__qubes-doc__1788-extract-only-verified-parts/logs/10-restore.txt#L301-L321
+Log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-doc__1788-extract-only-verified-parts/logs/10-restore.txt#L301-L321
 
 </details>
 
@@ -60,7 +60,7 @@ sha256 of the restored private.img: f44528ba294107aaf3670e45024faacb5f89958fcb0a
 qubes.xml identical to the one extracted by the page as written: yes
 ```
 
-Log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f54a159d1a4490aec9cfdd25e8f1f281e6188816/proofs/QubesOS__qubes-doc__1788-extract-only-verified-parts/logs/10-restore.txt#L33-L274
+Log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-doc__1788-extract-only-verified-parts/logs/10-restore.txt#L33-L274
 
 </details>
 
@@ -82,9 +82,9 @@ summary: 16 runs; page as written wrote qubes.xml in 13 and exited 0 in 13; with
 ```
 
 Logs:
-- https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f54a159d1a4490aec9cfdd25e8f1f281e6188816/proofs/QubesOS__qubes-doc__1788-extract-only-verified-parts/logs/20-flips-compressed.txt
-- https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f54a159d1a4490aec9cfdd25e8f1f281e6188816/proofs/QubesOS__qubes-doc__1788-extract-only-verified-parts/logs/21-flips-uncompressed.txt
-- https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f54a159d1a4490aec9cfdd25e8f1f281e6188816/proofs/QubesOS__qubes-doc__1788-extract-only-verified-parts/logs/30-step6.txt
+- https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-doc__1788-extract-only-verified-parts/logs/20-flips-compressed.txt
+- https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-doc__1788-extract-only-verified-parts/logs/21-flips-uncompressed.txt
+- https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-doc__1788-extract-only-verified-parts/logs/30-step6.txt
 
 </details>
 

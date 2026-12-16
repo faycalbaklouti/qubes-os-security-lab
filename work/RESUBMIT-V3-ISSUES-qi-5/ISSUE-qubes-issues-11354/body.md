@@ -33,7 +33,7 @@ Xen returns the error, but the next locked domctl doesn't return within 20 s. Th
 - Cause: release4.3 patch 1011 assigns domain IDs sequentially without reuse. Three error paths leave `domctl_lock` held.
 - main (Xen 4.22) is unaffected: the logic moved to `domid_alloc()`, whose failure triggers `break`.
 - Fix: QubesOS/qubes-vmm-xen#226 (patch 1011 only).
-- Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e29a99830fb92f6e3e46b6ca54169e4ad61ac4af/proofs/QubesOS__qubes-issues__11354/README.md
+- Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-issues__11354/README.md
 
 With the PR's RPMs in Qubes OS 4.3.2 dom0, a qube started and ran after the explicit-ID case. Only the bare hypervisor was tested for exhaustion.
 

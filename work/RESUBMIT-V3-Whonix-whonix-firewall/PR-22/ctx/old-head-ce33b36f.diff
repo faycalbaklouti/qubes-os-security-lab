@@ -1,0 +1,35 @@
+diff --git a/tests/test_firewall_dry_run.sh b/tests/test_firewall_dry_run.sh
+index c1f4741..182ec7d 100755
+--- a/tests/test_firewall_dry_run.sh
++++ b/tests/test_firewall_dry_run.sh
+@@ -353,8 +353,8 @@ test_workstation_default() {
+   assert_contains "workstation-default" "${f}" "ct state established counter accept"
+   ## DNS to gateway.
+   assert_contains "workstation-default" "${f}" "udp dport 53 counter accept"
+-  ## Non-TCP reject (IPv4).
+-  assert_contains "workstation-default" "${f}" "ip protocol != tcp counter reject"
++  ## Non-TCP reject (IPv4 and IPv6).
++  assert_contains "workstation-default" "${f}" "meta l4proto != tcp counter reject"
+   ## Accept all in full mode.
+   assert_contains "workstation-default" "${f}" "counter accept"
+   ## Final reject.
+diff --git a/usr/bin/whonix-workstation-firewall b/usr/bin/whonix-workstation-firewall
+index f140ac3..89cc391 100755
+--- a/usr/bin/whonix-workstation-firewall
++++ b/usr/bin/whonix-workstation-firewall
+@@ -390,10 +390,14 @@ nft_output() {
+     ##     0 packets transmitted, 0 received, +100 errors
+     ##
+     ## The next rule ensures, that only tcp can leave and achieves the desired result from (2).
++    ## Permit link-local ICMPv6 Neighbor Discovery before rejecting non-TCP L4 protocols.
++    ${nftables_cmd} add rule inet filter output icmpv6 type "{ nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert }" counter accept
++
+     if [ "${firewall_allow_udp}" = "true" ]; then
+       true "Allowing UDP."
++      ${nftables_cmd} add rule inet filter output meta l4proto != "{ tcp, udp }" counter reject
+     else
+-      ${nftables_cmd} add rule inet filter output ip protocol != tcp counter reject
++      ${nftables_cmd} add rule inet filter output meta l4proto != tcp counter reject
+     fi
+ 
+     if [ "${firewall_mode_detected}" = "timesync-fail-closed" ]; then

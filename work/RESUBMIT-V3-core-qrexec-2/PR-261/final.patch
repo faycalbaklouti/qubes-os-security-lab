@@ -1,0 +1,171 @@
+From 83d6f887c1806c6d8220ffb37142fae2cd660a96 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 05:13:56 +0000
+Subject: [PATCH 1/2] Read and write long qrexec requests in parts
+
+A long service request makes qrexec-daemon exit, and the calling qube
+loses qrexec until the qube restarts. Both service requests and command
+lines can exceed the 4096-byte control vchan ring, and a single
+libvchan_recv() or libvchan_send() larger than the ring fails with Xen
+and blocks with the socket backend. The agent already sends a long
+request in parts, but the daemon read it in one call. The daemon also
+sends long command lines in one call, and the agent tries to receive
+them in one call.
+
+Use read_vchan_all() and write_vchan_all() for the trigger parameters
+and the command line. Headers and the other fixed-size parts fit in the
+ring and stay as they are.
+
+Fixes QubesOS/qubes-issues#11377
+---
+ agent/qrexec-agent.c   |  2 +-
+ daemon/qrexec-daemon.c | 11 +++++------
+ 2 files changed, 6 insertions(+), 7 deletions(-)
+
+diff --git a/agent/qrexec-agent.c b/agent/qrexec-agent.c
+index 94fa05c..4aed2e2 100644
+--- a/agent/qrexec-agent.c
++++ b/agent/qrexec-agent.c
+@@ -603,7 +603,7 @@ static void handle_server_exec_request_init(struct msg_header *hdr)
+     params = malloc(hdr->len);
+     if (params == NULL)
+         handle_vchan_error("buffer alloc");
+-    if (libvchan_recv(ctrl_vchan, params, hdr->len) != (int)hdr->len)
++    if (!read_vchan_all(ctrl_vchan, params, hdr->len))
+         handle_vchan_error("read exec params");
+     params->cmdline[buf_len - 1] = 0;
+ 
+diff --git a/daemon/qrexec-daemon.c b/daemon/qrexec-daemon.c
+index 31986b7..ec5b2e1 100644
+--- a/daemon/qrexec-daemon.c
++++ b/daemon/qrexec-daemon.c
+@@ -674,11 +674,11 @@ static int handle_cmdline_body_from_client(int fd, struct msg_header *hdr)
+         if (libvchan_send(vchan, default_user, send_len) != send_len)
+             handle_vchan_error("send default_user");
+         send_len = len-default_user_keyword_len_without_colon;
+-        if (libvchan_send(vchan, buf+default_user_keyword_len_without_colon,
+-                    send_len) != send_len)
++        if (!write_vchan_all(vchan, buf+default_user_keyword_len_without_colon,
++                    send_len))
+             handle_vchan_error("send buf");
+     } else {
+-        if (libvchan_send(vchan, params, hdr->len) != (int)hdr->len)
++        if (!write_vchan_all(vchan, params, hdr->len))
+             handle_vchan_error("send buf");
+     }
+     free(params);
+@@ -1498,8 +1498,7 @@ void handle_message_from_agent(void)
+             if (!untrusted_params3)
+                 handle_vchan_error("malloc(service_name)");
+ 
+-            if (libvchan_recv(vchan, untrusted_params3, hdr.len)
+-                    != (int)hdr.len) {
++            if (!read_vchan_all(vchan, untrusted_params3, hdr.len)) {
+                 free(untrusted_params3);
+                 handle_vchan_error("recv params3(service_name)");
+             }
+@@ -1543,7 +1542,7 @@ fail3:
+             if (!untrusted_params4)
+                 handle_vchan_error("malloc(service_name)");
+ 
+-            if (libvchan_recv(vchan, untrusted_params4, hdr.len) != (int)hdr.len) {
++            if (!read_vchan_all(vchan, untrusted_params4, hdr.len)) {
+                 free(untrusted_params4);
+                 handle_vchan_error("recv params4(service_name)");
+             }
+-- 
+2.43.0
+
+
+From 6cdce313ea036c24ac7df895366cf757d9631649 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 05:20:44 +0000
+Subject: [PATCH 2/2] tests: cover control messages larger than the vchan ring
+
+Check both trigger formats, and command forwarding with an explicit or
+default user. Check that the agent runs the full command. Without the
+fix, all five socket tests block.
+---
+ qrexec/tests/socket/agent.py  |  6 +++++
+ qrexec/tests/socket/daemon.py | 48 +++++++++++++++++++++++++++++++++++
+ 2 files changed, 54 insertions(+)
+
+diff --git a/qrexec/tests/socket/agent.py b/qrexec/tests/socket/agent.py
+index f91108d..7113edd 100644
+--- a/qrexec/tests/socket/agent.py
++++ b/qrexec/tests/socket/agent.py
+@@ -1305,6 +1305,12 @@ class TestAgentStreams(TestAgentBase):
+         target = self.connect_target()
+         return target, dom0
+ 
++    def test_exec_cmdline_larger_than_vchan_ring(self):
++        target, dom0 = self.execute("echo " + "a" * 12000)
++        target.send_message(qrexec.MSG_DATA_STDIN, b"")
++        self.assertExpectedStdout(target, b"a" * 12000 + b"\n")
++        self.check_dom0(dom0)
++
+     def test_stdin_stderr(self):
+         target, dom0 = self.execute('echo "stdout"; echo "stderr" >&2')
+         target.send_message(qrexec.MSG_DATA_STDIN, b"")
+diff --git a/qrexec/tests/socket/daemon.py b/qrexec/tests/socket/daemon.py
+index 004a279..01a13ca 100644
+--- a/qrexec/tests/socket/daemon.py
++++ b/qrexec/tests/socket/daemon.py
+@@ -504,6 +504,54 @@ requested_target=anotherdomain
+ 
+         return port
+ 
++    def _test_client_exec_larger_than_vchan_ring(self, user, sent_user):
++        agent = self.start_daemon_with_agent()
++        agent.handshake()
++
++        cmd = ":echo " + "a" * 12000
++        port = self.client_exec(0, user + cmd)
++
++        message_type, data = agent.recv_message()
++        self.assertEqual(message_type, qrexec.MSG_JUST_EXEC)
++        self.assertEqual(
++            data,
++            struct.pack("<LL", 0, port) + (sent_user + cmd).encode() + b"\0",
++        )
++
++    def test_client_exec_larger_than_vchan_ring(self):
++        self._test_client_exec_larger_than_vchan_ring("root", "root")
++
++    def test_client_exec_default_user_larger_than_vchan_ring(self):
++        self._test_client_exec_larger_than_vchan_ring("DEFAULT", "user")
++
++    def test_trigger_service3_larger_than_vchan_ring(self):
++        agent = self.start_daemon_with_agent()
++        agent.handshake(QREXEC_PROTOCOL_V3)
++
++        service_name = "qubes.Service+" + "a" * 12000
++        agent.send_message(
++            qrexec.MSG_TRIGGER_SERVICE3,
++            struct.pack("<64s32s", b"target_domain", b"SOCKET42")
++            + service_name.encode()
++            + b"\0",
++        )
++
++        message_type, _ = agent.recv_message()
++        self.assertEqual(message_type, qrexec.MSG_SERVICE_REFUSED)
++        self.assertListEqual(
++            self.get_policy_program_params(),
++            ["--", self.domain_name, "target_domain", service_name],
++        )
++
++    def test_trigger_service4_larger_than_vchan_ring(self):
++        agent = self.start_daemon_with_agent()
++        agent.handshake()
++
++        message_type, _ = self.trigger_service(
++            agent, "target_domain", "qubes.Service+" + "a" * 12000, "SOCKET42"
++        )
++        self.assertEqual(message_type, qrexec.MSG_SERVICE_REFUSED)
++
+     def test_client_exec_allocates_next_port(self):
+         agent = self.start_daemon_with_agent()
+         agent.handshake()
+-- 
+2.43.0
+

@@ -1,0 +1,553 @@
+diff --git a/advisories/02-outside-threat-model-worth-fixing/36-LOW-qubes-manager-richtext-escaping-and-firewall-editor-fixes.md b/advisories/02-outside-threat-model-worth-fixing/36-LOW-qubes-manager-richtext-escaping-and-firewall-editor-fixes.md
+index 443cfe726..36df7cf4b 100644
+--- a/advisories/02-outside-threat-model-worth-fixing/36-LOW-qubes-manager-richtext-escaping-and-firewall-editor-fixes.md
++++ b/advisories/02-outside-threat-model-worth-fixing/36-LOW-qubes-manager-richtext-escaping-and-firewall-editor-fixes.md
+@@ -18,6 +18,7 @@ In plain English: in Qubes Manager (`dom0`), error messages from a backup/restor
+ 
+ 1. **Unescaped Qt rich-text rendering of VM-supplied strings (`backup.py`, `restore.py`, `qvm_template_gui.py`, `utils.py`):**
+    - Error/description text from a backup source/target VM (e.g. `sys-usb`) or UpdateVM was passed into `QMessageBox` (`openExternalLinks() == True`) and HTML log views without HTML escaping, rendering `<a href=...>`, formatting tags, and numeric bidi entities (`&#x202e;`). Fixed by HTML-escaping VM strings and wrapping in explicit rich-text tags so `&lt;` and entities display literally as plain characters.
++   - dom0 also decodes images in that text with Qt SVG and Qt PDF. [Advisory 83](83-MEDIUM-qubes-manager-qube-text-images-decoded-in-dom0.md) describes that. Its fix was sent as [QubesOS/qubes-manager#488](https://github.com/QubesOS/qubes-manager/pull/488), which was closed without being merged, so no release has it.
+ 2. **Qube Settings Firewall tab state & rule-widening bugs (`firewall.py`, `settings.py`):**
+    - **Temporary full access re-granted on save (`F3` & `QM-1`):** Saving *any* unrelated firewall change restarted or re-granted temporary full network access (`action=accept expire=...`) even after an earlier grant had expired — including across **Apply** followed by **OK** (or **Apply** twice) while the dialog stayed open, and shortening the spinbox duration without editing another rule was ignored. Fixed so expired deadlines are never re-granted unless re-requested.
+    - **Empty address blocking all traffic (`F5`):** Saving a rule with an empty address field wrote an empty `dsthost`, which `qubes-firewall` rejects with `EAI_NONAME` / `RuleParseError`, dropping all traffic for that qube. Fixed by rejecting empty address entries in the dialog.
+diff --git a/advisories/02-outside-threat-model-worth-fixing/83-MEDIUM-qubes-manager-qube-text-images-decoded-in-dom0.md b/advisories/02-outside-threat-model-worth-fixing/83-MEDIUM-qubes-manager-qube-text-images-decoded-in-dom0.md
+new file mode 100644
+index 000000000..684008887
+--- /dev/null
++++ b/advisories/02-outside-threat-model-worth-fixing/83-MEDIUM-qubes-manager-qube-text-images-decoded-in-dom0.md
+@@ -0,0 +1,127 @@
++# Template Manager and backup tools: dom0 decodes images that other qubes put in their text
++
++Security grounds: an attacker who has compromised the UpdateVM, or a qube that stores backups, can make dom0 decode images of its choice. The UpdateVM writes the template descriptions and the error output of template operations, and a backup qube writes the error output of backups and restores. The Template Manager and the backup and restore tools in dom0 lay out this text as Qt rich text. An `<img>` tag with a `data:` URL in it makes dom0 decode the image with Qt's image plugins, among them Qt SVG 6.8.3 and Qt PDF 6.8.3. Both lack published fixes for memory-safety bugs, and Fedora 41, the base of dom0, gets no more updates. So the attacker can attempt to exploit these bugs across the boundary between a qube and dom0.
++
++This works in a default installation, where the UpdateVM is `sys-firewall`. The user has to select a template in the Template Manager, or see a template operation, a backup or a restore fail. On Qubes OS 4.3.2, dom0 drew SVG and PDF images from a stand-in UpdateVM and SVG images from a stand-in backup qube. On bare metal, an SVG from Qt's own tests crashed the Template Manager. Nobody tried to run code in dom0.
++
++Until a fixed `qubes-manager` is released, install templates and handle backups with the command-line tools ([Workaround](#workaround)). The fix shows the text from other qubes as plain text ([Fix state](#fix-state)).
++
++| | |
++|---|---|
++| **Classification** | Folder `02`, MEDIUM (`sec:mid`): data from a qube reaches image decoders in dom0 that have known, unfixed memory-corruption bugs. Under valgrind, with the Qt builds of dom0, one of them showed a use-after-free with invalid writes. That makes it more than a denial of service. Only a crash was shown in dom0, so it falls below the QSB bar of this tracker. |
++| **Affected version** | Qubes OS 4.3.2 with `qubes-manager` 4.3.25-1, tested. Upstream `main` and `release4.3` had the same code on 16 December 2026. |
++| **How it was proven** | The submitted patch ran live in a virtual machine: official package, patched build, official package again. A draft of the fix had the same three runs on bare metal. Qt's test inputs: under valgrind in a container with the Qt builds of dom0. |
++| **Verified fix** | One commit in `qubes-manager` that shows text from other qubes as plain text in all seven places. |
++| **Upstream** | Pull request [QubesOS/qubes-manager#488][pr488], closed without being merged on 15 December 2026. |
++
++See the [audit logs][audit], the [fix and its test logs][fix] and the [audit notes][notes].
++
++## Impact
++
++When the user selects a template, Qt lays out the bold labels from dom0 and the description from the UpdateVM as rich text. For an `<img>` tag with a `data:` URL, Qt decodes the embedded data with the first image plugin that recognizes it. Qt in dom0 lists 16 image format names, among them PDF, SVG, PNG, JPEG and GIF ([log][formats]). `python3-pyqt6`, which the Qubes tools use, requires Qt PDF, so the PDF plugin is always installed. Fonts in such a PDF go to FreeType.
++
++Six more places show text from a qube the same way. The [end-to-end test][fix] counted magenta pixels after a stand-in qube embedded a test image in each place:
++
++| Place | Text from | Official package | With the fix |
++|---|---|---|---|
++| Template description | UpdateVM | SVG and PDF image drawn | text |
++| Output of a failed template installation | UpdateVM | image drawn | text |
++| "Failed to fetch template list" box | UpdateVM | text | text |
++| "Backup error" box | backup qube | image drawn | text |
++| "Restore error!" box | backup qube | image drawn | text |
++| "Restore qubes" result box | backup qube | image drawn | text |
++| Restore log | backup qube | image drawn | text |
++
++The "Failed to fetch template list" box shows plain text with the official package too. Qt guesses the format of a message box from its first line, which dom0 writes there.
++
++The decoders lack these published fixes:
++
++| Code in dom0 | Fix it lacks | Shown here |
++|---|---|---|
++| Qt SVG 6.8.3 | CVE-2026-6210: type confusion and heap overflow | the Template Manager crashed with SIGSEGV |
++| Qt SVG 6.8.3 | CVE-2025-10729: use-after-free | writes into freed memory under valgrind, in a label, a message box and a text view |
++| Qt SVG 6.8.3 | CVE-2025-10728: stack overflow | crash in the container |
++| Qt PDF 6.8.3 (PDFium with Chromium's security patches up to 134.0.6998.89) | CVE-2026-2648, CVE-2026-6305, CVE-2026-121113, CVE-2026-4455, CVE-2026-118345: overflows and bad writes in its OpenJPEG, Little CMS, JPEG and glyph code | the code before the fix is in Qt's copy; not tested |
++
++The audit lists [eight more untested CVEs on this path][reach]. The crash on bare metal shows that an image from the qube reaches these decoders, and the container run shows a use-after-free with invalid writes in the same build of Qt SVG. Effects beyond a crash in dom0 weren't tested.
++
++## Am I affected?
++
++In dom0:
++
++```sh
++rpm -q qubes-manager qt6-qtsvg qt6-qtpdf
++```
++
++On Qubes OS 4.3.2 this prints:
++
++```text
++qubes-manager-4.3.25-1.fc41.noarch
++qt6-qtsvg-6.8.3-1.fc41.x86_64
++qt6-qtpdf-6.8.3-1.fc41.x86_64
++```
++
++No `qubes-manager` release has the fix yet, so with these packages the Template Manager and the backup and restore tools decode such images.
++
++## Workaround
++
++Use the command-line tools in a dom0 terminal instead of the Template Manager and the backup and restore tools. For templates use `qvm-template`. For backups use `qvm-backup` and `qvm-backup-restore`. For example:
++
++```sh
++qvm-template list --available
++qvm-template install <TEMPLATE_NAME>
++```
++
++They print the same text in the terminal, where no image decoder runs. Going by the code, qrexec also filters escape characters from the output of the UpdateVM before it reaches the terminal. The workaround wasn't tested separately.
++
++## Verify the fix
++
++With the patch, the Template Manager shows an `<img>` tag in a description as text instead of drawing the image. On a test system, the [scripts][fix] install stand-in services with a harmless image in the UpdateVM and a backup qube, then compare the screen with both packages.
++
++## Fix state
++
++[QubesOS/qubes-manager#488][pr488] shows the text from other qubes as plain text in all seven places. It was opened on 15 December 2026 and closed the same day without being merged, with a request for a much shorter description. On 16 December 2026 upstream `main` and `release4.3` still had the old code. The [proof folder][fix] has the patch for `main`, its backport to 4.3.25-1, the CI runs and the live test with the official, patched and official packages in that order.
++
++[Advisory 36][a36] covers formatting and link spoofing in the same places.
++
++## Technical details
++
++The links point at `qubes-manager` v4.3.25-1, the version in Qubes OS 4.3.2, which is also the head of `release4.3`.
++
++| What happens | Code |
++|---|---|
++| The Template Manager appends the description from the UpdateVM to the rich text of a template | `Template.description`, [qvm_template_gui.py, line 214][desc]; shown with `setText()` at [line 740][desc2] |
++| A failed template operation shows its output as HTML | [qvm_template_gui.py, lines 624-626][inst] |
++| The "Failed to fetch template list" box adds the error output to a line that dom0 writes | [qvm_template_gui.py, lines 819-823][fetch] |
++| The backup tool shows errors in a message box | [backup.py, lines 451-454][backup] |
++| The restore tool shows backup read errors in the "Restore error!" box | [restore.py, lines 204-205][rerr] |
++| It joins restore errors with `<br />` and shows them in the "Restore qubes" box and its log | [restore.py, lines 72-80][rmsg], [lines 266-267][rres] |
++| The restore log appends each record as rich text | [restore.py, lines 280-290][rlog] |
++
++## What was not tested
++
++- Code execution in dom0.
++- The PDFium bugs, which have no public test inputs.
++- Image formats other than SVG and PDF.
++- The fix for `main` on a live system. It ran only in CI because it requires Qubes OS 4.4 packages.
++
++[pr488]: https://github.com/QubesOS/qubes-manager/pull/488
++[audit]: ../../proofs/QubesOS__dom0__fedora41-third-party-fix-gaps/README.md
++[fix]: ../../proofs/QubesOS__qubes-manager__escape-rich-text-qube-strings/README.md
++[notes]: ../../docs/audits/exp-u38-2026-12-14.md
++[formats]: ../../proofs/QubesOS__dom0__fedora41-third-party-fix-gaps/evidence/live/live-transport.log
++[reach]: ../../proofs/QubesOS__dom0__fedora41-third-party-fix-gaps/README.md#reachable-and-unfixed
++[a36]: 36-LOW-qubes-manager-richtext-escaping-and-firewall-editor-fixes.md
++[desc]: https://github.com/QubesOS/qubes-manager/blob/15f8d8e193098c703ccc703bbf59cc2861ac139f/qubesmanager/qvm_template_gui.py#L214
++[desc2]: https://github.com/QubesOS/qubes-manager/blob/15f8d8e193098c703ccc703bbf59cc2861ac139f/qubesmanager/qvm_template_gui.py#L740
++[inst]: https://github.com/QubesOS/qubes-manager/blob/15f8d8e193098c703ccc703bbf59cc2861ac139f/qubesmanager/qvm_template_gui.py#L624-L626
++[fetch]: https://github.com/QubesOS/qubes-manager/blob/15f8d8e193098c703ccc703bbf59cc2861ac139f/qubesmanager/qvm_template_gui.py#L819-L823
++[backup]: https://github.com/QubesOS/qubes-manager/blob/15f8d8e193098c703ccc703bbf59cc2861ac139f/qubesmanager/backup.py#L451-L454
++[rmsg]: https://github.com/QubesOS/qubes-manager/blob/15f8d8e193098c703ccc703bbf59cc2861ac139f/qubesmanager/restore.py#L72-L80
++[rerr]: https://github.com/QubesOS/qubes-manager/blob/15f8d8e193098c703ccc703bbf59cc2861ac139f/qubesmanager/restore.py#L204-L205
++[rres]: https://github.com/QubesOS/qubes-manager/blob/15f8d8e193098c703ccc703bbf59cc2861ac139f/qubesmanager/restore.py#L266-L267
++[rlog]: https://github.com/QubesOS/qubes-manager/blob/15f8d8e193098c703ccc703bbf59cc2861ac139f/qubesmanager/restore.py#L280-L290
++
++Models used: finding by Claude Opus 5.5, verification by Gemini 4 Neon and Gemini 4 Carbon, patch by Claude Fable 5.2, review of the patch by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5, text by Claude Opus 5.5, review of this text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/docs/audits/exp-u38-2026-12-14.md b/docs/audits/exp-u38-2026-12-14.md
+new file mode 100644
+index 000000000..89ad2ec3b
+--- /dev/null
++++ b/docs/audits/exp-u38-2026-12-14.md
+@@ -0,0 +1,108 @@
++# Audit notes: third-party code in dom0's Fedora 41 base, and the fixes it lacks (14 December 2026)
++
++dom0 in Qubes OS 4.3.2 runs Fedora 41, which has had no updates since 15 December 2025. The [Qubes documentation][eol] considers this safe, because qubes can reach only a few interfaces, such as Xen, device back ends and Qubes tools, and Qubes updates those itself. The audit checked each third-party package in dom0 that handles qube data against that statement.
++
++It holds for most of that code, with two exceptions, where code without fixes fails on text that a qube can send. In both, a Qubes tool passes text from a qube to a markup parser. The Template Manager and the backup and restore tools show text from the UpdateVM or a backup qube as Qt rich text. So dom0 decodes images from those qubes with Qt SVG 6.8.3 and Qt PDF 6.8.3, which lack fixes for memory-safety bugs. That is the one security issue, and it has an [advisory][adv]. Its fix was sent as [QubesOS/qubes-manager#488][pr488], which was closed without being merged.
++
++The other exception is a denial of service: dom0's Pango 1.56.3 turns two known markup bugs into crashes. Both bugs already have fixes, an open pull request for one and a patch in this tracker for the other. The verification refuted the first run's claim about OpenSSL on the firmware update path.
++
++## Findings
++
++| What breaks | Verdict | Tag | Where it went | Record |
++|---|---|---|---|---|
++| dom0 decodes images that the UpdateVM or a backup qube puts in text for the Template Manager and the backup tools, with Qt code that lacks memory-safety fixes | confirmed live on bare metal and in a virtual machine; the verification added the backup and restore tools | `sec:mid` | [advisory][adv]; [QubesOS/qubes-manager#488][pr488], closed unmerged | [audit][audit], [fix][fix] |
++| dom0's Pango 1.56.3 aborts on markup with many font features (CVE-2026-147323), so a qube can crash the Qubes Devices widget or the file-copy error dialog | confirmed in a container, and on bare metal with a direct `zenity` call | `bug:low` | covered by [qubes-issues#11384][i11384], [desktop-linux-manager#366][pr366] and [Finding 03][f03] | [proof][pango] |
++| dom0's base gets no Fedora updates: the X server lacks 21 fixes, GLib 2.82.5 lacks 25 and OpenSSL 3.2.6 lacks 82, none of them on a default path that a qube can use | confirmed | none | this tracker; [qubes-issues#1919][i1919] discusses the base of dom0 | [audit][audit] |
++| OpenSSL's PKCS#7 bugs CVE-2026-22796 and CVE-2026-45447 on the opt-in firmware update path | refuted: the path uses OpenSSL's CMS code | none | this tracker | [log][ossllog] |
++
++## Why only one security issue
++
++- The Template Manager path is a security issue because data from a qube reaches code with memory-corruption bugs. With the Qt builds of dom0, Qt SVG showed a use-after-free with invalid writes under valgrind. The crash alone would only be a denial of service.
++- The Pango crash. The overflow writes fixed values, and the stack protector stops the program, so only a crash was shown. Qubes OS doesn't count a denial of service as a security issue.
++- rpm-sequoia, CVE-2026-2625. A crafted signature can make `rpm` exit while it checks the signature, so the update fails. A compromised UpdateVM can stop updates anyway, by holding them back.
++- lvm2, CVE-2026-19617. Crafted LVM metadata on a qube volume can make the `lvm` command recurse until it crashes. dom0 reads that metadata only on installs without an LVM devices file ([check and repair][walvm]).
++- Qt, CVE-2025-5455. The bug in the decoder of `data:` URLs is an assertion, which Fedora's release builds of Qt leave out.
++- OpenSSL, CVE-2026-35189, on the opt-in firmware path. A certificate with many CRL distribution points makes OpenSSL use a lot of memory. That would be a denial of service at most, and it wasn't tested.
++- The rest of the unfixed code needs input that qubes can't supply, such as a malicious X client or monitor for the X server. The [CVE table][cvetsv] gives the reason for each row.
++
++## Where the verification corrected the first run
++
++Where the runs disagree, the independent second run takes precedence.
++
++- OpenSSL. The first run listed CVE-2026-22796 and CVE-2026-45447 as reachable on the opt-in firmware update path. That path verifies with `openssl cms -verify` ([log][ossllog]). Both bugs are in OpenSSL's PKCS#7 code, as its advisories of [27 January 2026][ossl-jan] and [9 June 2026][ossl-jun] say.
++- Pango. The first run swapped the upstream commits: 8aa2f8e9 fixes CVE-2026-147323, and 25f693e3 fixes CVE-2026-147322.
++- Scope. The verification also found the same rich text in the output of failed template operations and in the backup and restore tools.
++- Depth. The first run tested the installed `Template` class with a label in a virtual machine. The second ran the whole Template Manager on bare metal: the official package, a patched build, then the official package again.
++- Pango, live. The verification reproduced the container crash on bare metal with `zenity`, as the file-copy error dialog calls it.
++
++## Checked and found clean
++
++Sources: the [paths of qube data into dom0][paths] and the [CVE table][cvetsv].
++
++| Path | Why the unfixed CVEs there don't apply |
++|---|---|
++| Window contents | the GUI daemon checks the geometry and forwards pixels; the 21 X.Org fixes all need a malicious X client or monitor |
++| Window titles | printable ASCII only, by default |
++| Window icons | raw pixels, at most 2048 by 2048; no image decoder runs |
++| Application menus | names pass an ASCII allow-list; icons arrive as raw pixels; the synced menu files have no key that reaches the GLib bug CVE-2026-58014 |
++| Notifications | only display-safe characters (Latin, CJK and Hangul) pass, and markup is escaped |
++| Audio | the qube sends only samples, in a fixed format |
++| qrexec, QubesDB and the Admin API | Qubes code checks the strings first; none of the 75 CPython rows and 41 glibc rows is in code used on qube data |
++| dom0 updates | `rpm` reaches the code of these bugs only after the signature check accepted the package; rpm-sequoia contains sequoia-openpgp 1.22.0, which has the fixes for CVE-2023-53160 and CVE-2024-58261 |
++| Backup restore | each chunk is authenticated before anything parses it |
++| Input devices from `sys-usb` | the device name is cut to printable ASCII and gets no physical path, so libinput's CVE-2026-50292 isn't reached |
++| Block devices | `blkid`, `udisks2`, `mdadm` and `btrfs` don't probe qube volumes; `lvm2` is the exception above |
++| `qvm-template` in a terminal | escape characters from the UpdateVM never reach the terminal |
++| The rest of the Template Manager path | Qt's Markdown reader, the recursive XML reader call, libpng's simplified API and PDFium's XFA and JavaScript code don't run; the ICNS image plugin isn't installed |
++
++## Not covered
++
++- Xen, the dom0 kernel, the stubdomain and the code of Qubes itself, which other audits cover.
++- Code execution through any of these bugs. The runs used only the public regression inputs of Qt and Pango, and harmless images.
++- The PDFium bugs, which have no public test inputs, and eight more rows on the Template Manager path.
++- Sixteen rows whose reachability is unclear or not shown, or which have no public description.
++- For the 75 CPython rows, whether Python 3.13.9 has the fix.
++- Whether dom0 had every update from the `security-testing` repository.
++
++## What was audited, and how
++
++| Component | Version |
++|---|---|
++| Qubes OS | 4.3.2: `qubes-manager` 4.3.25-1, `qubes-core-admin-client` 4.3.36-1, Xen 4.19.6, dom0 kernels 6.18.66-2 and 6.18.64-1 |
++| Fedora base | Fedora 41; its archived updates repository was last changed on 15 December 2025 |
++| Packages | 1372 on bare metal, from 893 source packages, and 1369 in the virtual machine |
++| Upstream `qubes-manager` | `main` at `55a87fe7` and `release4.3` at `15f8d8e1` (v4.3.25-1), checked on 16 December 2026 |
++
++| Test level | KSM | Used for |
++|---|---|---|
++| Two bare-metal Qubes OS 4.3.2 systems | off | inventory, the Template Manager runs, `zenity`, the OpenSSL check |
++| Qubes OS 4.3.2 in a KVM virtual machine | off in dom0, on at the host | inventory, the runs through `qvm-template` |
++| Fedora 41 container with dom0's package versions | on at the host | Qt and Pango test inputs, valgrind |
++| Reading source and package metadata | not applicable | the classification, the CVE table, the PDFium source comparison |
++
++Nothing here measures time or memory, so KSM doesn't affect the results.
++
++## Reports to the project
++
++The security issue went to the project as [QubesOS/qubes-manager#488][pr488] on 15 December 2026. The maintainer closed it the same day and asked for a much shorter description. The existing fixes also prevent the Pango crash. The other findings are published here only.
++
++[eol]: https://doc.qubes-os.org/en/latest/user/downloading-installing-upgrading/supported-releases.html#note-on-dom0-and-eol
++[adv]: ../../advisories/02-outside-threat-model-worth-fixing/83-MEDIUM-qubes-manager-qube-text-images-decoded-in-dom0.md
++[pr488]: https://github.com/QubesOS/qubes-manager/pull/488
++[audit]: ../../proofs/QubesOS__dom0__fedora41-third-party-fix-gaps/README.md
++[fix]: ../../proofs/QubesOS__qubes-manager__escape-rich-text-qube-strings/README.md
++[pango]: ../../proofs/QubesOS__dom0__pango-markup-stack-overflow/README.md
++[i11384]: https://github.com/QubesOS/qubes-issues/issues/11384
++[pr366]: https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366
++[f03]: ../../audit/tcb/historical-qsb-gap-components.md
++[i1919]: https://github.com/QubesOS/qubes-issues/issues/1919
++[ossllog]: ../../proofs/QubesOS__dom0__fedora41-third-party-fix-gaps/evidence/verification/openssl-cms-check-bare-metal-dom0.log
++[ossl-jan]: https://openssl-library.org/news/secadv/20260127.txt
++[ossl-jun]: https://openssl-library.org/news/secadv/20260609.txt
++[walvm]: ../../advisories/WORKAROUNDS.md#252-lvm-devices-file-on-upgraded-and-btrfs-installs
++[paths]: ../../proofs/QubesOS__dom0__fedora41-third-party-fix-gaps/classification/paths.md
++[cvetsv]: ../../proofs/QubesOS__dom0__fedora41-third-party-fix-gaps/cve/cve-table.tsv
++
++Models used: finding (inventory, classification, CVE table, first tests) by Claude Opus 5.5, with Gemini 4 Neon in some turns of a first attempt, verification by Gemini 4 Neon and Gemini 4 Carbon, patch by Claude Fable 5.2, text by Claude Opus 5.5, review of this text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__dom0__fedora41-third-party-fix-gaps/README.md b/proofs/QubesOS__dom0__fedora41-third-party-fix-gaps/README.md
+new file mode 100644
+index 000000000..a2ef7c1c9
+--- /dev/null
++++ b/proofs/QubesOS__dom0__fedora41-third-party-fix-gaps/README.md
+@@ -0,0 +1,191 @@
++# dom0 on Fedora 41: third-party code that handles qube data, and the fixes it lacks
++
++dom0 in Qubes OS 4.3.2 runs Fedora 41, which has had no updates since 15 December 2025, so some third-party code in dom0 lacks published fixes. On two paths, such code fails on text that a qube can send. Both start in a Qubes tool that passes text from the qube to a markup parser.
++
++The Template Manager and the backup and restore tools show text from the UpdateVM or from a backup qube as Qt rich text. So dom0 decodes an image that the qube embeds in that text, with Qt SVG 6.8.3 or Qt PDF 6.8.3, which lack published fixes for memory-safety bugs. With the official package, the SVG from Qt's own regression test for CVE-2026-6210 crashed the Template Manager with SIGSEGV on bare metal. This is a security issue. See the [user advisory][adv] and the [patch and its end-to-end test][fix].
++
++Known markup bugs let a qube crash the Qubes Devices widget or the file-copy error dialog through Pango 1.56.3. See the [denial-of-service proof][pango].
++
++Most other third-party code on the paths from qubes into dom0 gets only checked, simple data (pixels, printable ASCII, display-safe text, audio samples) or data that dom0 authenticates first. The [audit notes][notes] list the other reachable bugs, which are only a denial of service, opt-in or without effect, and the checks that passed.
++
++## What ran, and the result
++
++| Run | Where | Result |
++|---|---|---|
++| The whole Template Manager (`qvm-template-gui`) with a stand-in UpdateVM and the official `qubes-manager` 4.3.25-1: a template with an SVG image, one with a PDF image, and one with Qt's test SVG for CVE-2026-6210 | bare metal | stays open for the SVG and the PDF; killed by SIGSEGV (exit 139) for the test SVG |
++| The same steps with a draft of the fix | bare metal | stays open for all three |
++| The same steps with the official package again, `rpm -V` clean | bare metal | killed by SIGSEGV (exit 139) for the test SVG |
++| `qvm-template` with a stand-in UpdateVM, then the installed `Template` class and a label, as the Template Manager shows a description | Qubes OS in a virtual machine | the harmless SVG and PDF are laid out as images; the test SVG kills the process (signal 11) |
++| Qt's test SVGs in the widgets these tools use, with the Qt builds of dom0 | container | CVE-2026-6210: SIGSEGV in a label, a message box and a text view; CVE-2025-10729: no crash, but writes into freed memory under valgrind in all three; CVE-2025-10728: SIGSEGV in a label |
++| The firmware update path against OpenSSL's PKCS#7 bugs | bare metal | the path verifies with `openssl cms -verify`, so the PKCS#7 bugs aren't on it |
++
++In the virtual machine, a description with an image makes the label as tall as the image, which shows that Qt decoded it. The harmless SVG grew the label from 211x187 to 260x251 pixels, the PDF from 212x187 to 281x246.
++
++Bare-metal tests used a draft written during verification. The submitted patch ran live in a virtual machine with the official, patched and official packages ([proof][fix]). The bare-metal log omits a restore test from the same session that showed no result and listed other test qubes.
++
++## Decisive lines
++
++The whole Template Manager on bare metal ([log](evidence/verification/bare-metal-3arm-qvm-template-gui.log)):
++
++```text
++=== ARM 1: STOCK qubes-manager-4.3.25-1.fc41.noarch ===
++[...]
++TPL_GUI arm=arm1 mode=svg alive_after_select=True clean_close_rc=0
++[...]
++TPL_GUI arm=arm1 mode=pdf alive_after_select=True clean_close_rc=0
++[...]
++TPL_GUI arm=arm1 mode=cve6210 alive_after_select=False crashed_rc=139 stderr=Segmentation fault (core dumped)
++=== ARM 2: PATCHED qubes-manager-4.3.25-1.1.test.fc41.noarch ===
++[...]
++TPL_GUI arm=arm2 mode=cve6210 alive_after_select=True clean_close_rc=0
++[...]
++=== ARM 3: REVERTED TO OFFICIAL SIGNED qubes-manager-4.3.25-1.fc41.noarch ===
++[...]
++rpm_V_after_revert_lines=0
++TPL_GUI arm=arm3 mode=cve6210 alive_after_select=False crashed_rc=139 stderr=Segmentation fault (core dumped)
++```
++
++The description from the stand-in UpdateVM, through the real `qvm-template`, in the virtual machine ([log](evidence/live/live-upstream-input.log)):
++
++```text
++global updatevm (unchanged): sys-firewall
++[...]
++qvm-template exit 0
++entry test-control-svg description chars 208
++  child exit 0 (negative = killed by that signal) | QLabel sizeHint 219 251
++entry test-qtsvg-cve-2026-6210 description chars 156
++  child exit -11 (negative = killed by that signal) |
++```
++
++Qt's test SVG for CVE-2025-10729 in a label, under valgrind in the container ([log](evidence/verification/vg-qlabel-cve10729.log)):
++
++```text
++==7== Invalid write of size 8
++==7==    at 0x716DD5D: QTransform::reset() (in /usr/lib64/libQt6Gui.so.6.8.3)
++==7==    by 0xD6934E6: QSvgPattern::calculateAppliedTransform(QTransform&, QRectF, QSize) (in /usr/lib64/libQt6Svg.so.6.8.3)
++[...]
++==7==  Address 0xc116cb8 is 712 bytes inside a block of size 800 free'd
++==7==    at 0x484ABB8: operator delete(void*, unsigned long) (vg_replace_malloc.c:1181)
++==7==    by 0xD67F748: QSvgHandler::startElement(QString const&, QXmlStreamAttributes const&) (in /usr/lib64/libQt6Svg.so.6.8.3)
++[...]
++==7== ERROR SUMMARY: 1550 errors from 50 contexts (suppressed: 0 from 0)
++```
++
++The message box and the text view give the same kinds of invalid reads and writes ([message box](evidence/verification/vg-qmessagebox-cve10729.log), [text view](evidence/verification/vg-qtextedit-cve10729.log)). A harmless SVG gives none ([log](evidence/verification/vg-qlabel-benign.log)).
++
++## Setup
++
++| Machine | Qubes OS | dom0 kernel | Xen | KSM | Used for |
++|---|---|---|---|---|---|
++| Bare metal, first machine | 4.3.2 | 6.18.66-2 | 4.19.6 | off | inventory, changelogs, linked libraries, the OpenSSL check |
++| Bare metal, second machine | 4.3.2 | 6.18.64-1 | 4.19.6 | off | the Template Manager runs |
++| Virtual machine under KVM | 4.3.2 | 6.18.66-2 | 4.19.6 | off in dom0, on at the host | inventory, the `qvm-template` runs |
++| Container: Fedora 41 with dom0's package versions | | | | on at the host | Qt test inputs, valgrind |
++
++All three dom0s used these builds. The container matched their Qt and PyQt6 builds.
++
++| Package | Version |
++|---|---|
++| qubes-manager | 4.3.25-1.fc41 |
++| qubes-core-admin-client | 4.3.36-1.fc41 |
++| qt6-qtbase | 6.8.3-2.fc41 |
++| qt6-qtsvg | 6.8.3-1.fc41 |
++| qt6-qtpdf | 6.8.3-1.fc41 |
++| python3-pyqt6 | 6.8.1-1.fc41 |
++
++The [first bare-metal machine](inventory/facts-bare-metal-dom0.txt) has 1372 packages, the [virtual machine](inventory/facts-nested-dom0.txt) 1369, and 1346 versions are the same on both ([differences](inventory/host-differences.md)). Another test had installed its own libvirt build on the first machine, and libvirt never sees qube data.
++
++The stand-in UpdateVM was a throwaway qube whose `qubes.TemplateSearch` service returned test templates. In the virtual machine only `qvm-template --updatevm` used it, the system's UpdateVM stayed `sys-firewall`, and the qube was removed after each run. On bare metal it was set as the UpdateVM for the run. Nothing in this audit measures time or memory, so KSM doesn't affect the results.
++
++## How the audit worked
++
++The inventory lists every installed package with its hash, signer and repository ([`inventory/`](inventory)). The archived Fedora 41 updates repository was last changed on 15 December 2025, and Qubes rebuilds 24 Fedora packages for dom0, none of them Qt, Pango or FreeType ([Fedora 41 status](inventory/fedora41-eol-and-qubes-rebuilds.md)).
++
++The audit [classified 893 source packages](classification) by how they handle qube data. [`paths.md`](classification/paths.md) lists the paths into dom0 and their triggers.
++
++| Class | Meaning | Packages |
++|---|---|---|
++| a | parses or renders data that a qube controls, in a default setup | 61 |
++| b | the same, only in an opt-in setup or a rarely used action | 21 |
++| c* | sees data from a qube only after Qubes authenticated it | 34 |
++| c | never sees qube data | 736 |
++| qubes | Qubes code, audited elsewhere | 38 |
++| covered | Xen, the dom0 kernel, the stubdomain and fwupd-qubes, covered by other audits | 3 |
++
++For the 82 packages in classes a and b, the audit checked every CVE that the Debian security tracker, the Fedora update notices, the Qt list of vulnerabilities or the Chromium records give. The [CVE table](cve/cve-table.tsv) gives evidence for all 1799 rows. See the [summary](cve/cve-table.md).
++
++| Verdict | Rows |
++|---|---|
++| fixed in the installed build | 1185 |
++| not affected | 92 |
++| not fixed, but not used the way the bug needs | 458 |
++| not fixed, not reachable from a qube | 27 |
++| not fixed, reachability unclear or not shown, or no public description | 16 |
++| not fixed, reachable, but only a denial of service, an opt-in setup, or no effect in this build | 4 |
++| not fixed, reachable in principle, not tested | 13 |
++| not fixed, reachable, tested | 4 |
++
++## Reachable and unfixed
++
++| Package in dom0 | CVE | Kind of bug | Here |
++|---|---|---|---|
++| Qt SVG 6.8.3 | CVE-2026-6210 | type confusion, heap overflow | tested: crash on bare metal, in the virtual machine and in the container |
++| Qt SVG 6.8.3 | CVE-2025-10729 | use-after-free | tested: writes into freed memory under valgrind |
++| Qt SVG 6.8.3 | CVE-2025-10728 | stack overflow | tested: crash in the container |
++| Pango 1.56.3 | CVE-2026-147323 | stack buffer overflow | tested: abort; see [its own folder][pango] |
++| Qt PDF 6.8.3 (PDFium with Chromium's security patches up to 134.0.6998.89) | CVE-2026-2648, CVE-2026-6305, CVE-2026-121113, CVE-2026-4455, CVE-2026-118345 | overflows and bad writes in PDFium's copies of OpenJPEG and Little CMS, its JPEG and its glyph code | the code before the fix is in Qt's copy; not tested |
++| Qt SVG 6.8.3, Qt 6.8.3 | CVE-2026-8168, CVE-2025-5992, CVE-2026-16762, CVE-2026-131915 | stack exhaustion, denial of service, XML reader state | not tested |
++| FreeType 2.13.3, brotli 1.1.0 | CVE-2026-23865, CVE-2026-49919, CVE-2026-95512, CVE-2026-111497 | font parsing, for fonts embedded in a PDF | not tested |
++
++All rows but Pango sit on the path of the Template Manager and the backup and restore tools, so showing that text as plain text closes them at once. Pango is on the markup path of the Qubes Devices widget and of the file-copy error dialog, which have their own fixes.
++
++## Corrections after verification
++
++- The first run listed OpenSSL CVE-2026-22796 and CVE-2026-45447 as reachable on the opt-in firmware update path. That path verifies files with `openssl cms -verify` ([log](evidence/verification/openssl-cms-check-bare-metal-dom0.log)). Both bugs are in OpenSSL's PKCS#7 code. The advisory of [27 January 2026][ossl-jan] puts CVE-2026-22796 in `PKCS7_digest_from_attributes()`, and the one of [9 June 2026][ossl-jun] says that the CMS APIs are not affected by CVE-2026-45447. The tables now list both as not applicable. CVE-2026-35189, about certificates in such a file, stays listed as reachable in that opt-in setup, as a denial of service, not tested.
++- The first run swapped the two Pango 1.58.3 commits. 8aa2f8e9 fixes CVE-2026-147323 in `pango-item.c`, and 25f693e3 fixes CVE-2026-147322 in `break.c`, as the [two diffs](evidence/upstream-sources) show.
++
++## What was not tested
++
++- No one tried to run code in dom0. The runs used only the public regression inputs of Qt and Pango and harmless images.
++- The PDFium bugs have no public test inputs. Their rows rely on source comparison and a harmless PDF rendered by PDFium in both the virtual machine and the container.
++- The runs in the virtual machine used the installed `Template` class and a label, not the whole Template Manager window, which ran on bare metal.
++- Whether Python 3.13.9 fixes the 75 CPython rows is unknown. None involves code that handles qube data.
++- Sixteen rows have an unclear or unshown reachability, or no public description.
++
++## How to repeat
++
++Use a test system. The scripts are in [`evidence/`](evidence).
++
++- [`inv.sh`](evidence/inv.sh) reads the package inventory of dom0 without changing it.
++- [`ldd.sh`](evidence/ldd.sh) lists the libraries of the dom0 programs that handle qube data.
++- [`repometa.py`](evidence/repometa.py) downloads repository metadata for comparison with the inventory.
++- [`container/Containerfile`](evidence/container/Containerfile) builds the Fedora 41 container with the Qt and Pango builds of dom0.
++- [`container/run_tests.sh`](evidence/container/run_tests.sh) runs the Qt tests in the container. The Pango test sources are in [its folder][pango].
++- [`live/run_transport_check.sh`](evidence/live/run_transport_check.sh) runs in dom0. It creates a throwaway qube with a stand-in template service and harmless images, runs `qvm-template` against it and removes the qube.
++- [`live/run_upstream_input_check.sh`](evidence/live/run_upstream_input_check.sh) does the same with Qt's test SVG.
++- [`verification/reproducers/`](evidence/verification/reproducers) has the stand-in service of the bare-metal run and the container scripts of the verification.
++
++Neither dom0 script changes the system's UpdateVM. Only test labels changed for publication in the two `evidence/live/` stand-in services. The logs record the hashes of the originals.
++
++## Files
++
++| Path | Content |
++|---|---|
++| `inventory/` | packages with hashes, signers and repositories on both dom0s; the Fedora 41 status and the Qubes rebuilds |
++| `classification/` | the class of each source package, and the paths that carry qube data |
++| `cve/` | every CVE row with its verdict and evidence, and the PDFium fix commits |
++| `evidence/live/` | the runs in the virtual machine, with their scripts |
++| `evidence/container/` | the container runs of the first audit |
++| `evidence/verification/` | the bare-metal runs, the container runs under valgrind and the OpenSSL check of the verification |
++| `evidence/upstream-sources/` | the upstream source excerpts that the tables cite |
++
++[adv]: ../../advisories/02-outside-threat-model-worth-fixing/83-MEDIUM-qubes-manager-qube-text-images-decoded-in-dom0.md
++[fix]: ../QubesOS__qubes-manager__escape-rich-text-qube-strings/README.md
++[notes]: ../../docs/audits/exp-u38-2026-12-14.md
++[pango]: ../QubesOS__dom0__pango-markup-stack-overflow/README.md
++[ossl-jan]: https://openssl-library.org/news/secadv/20260127.txt
++[ossl-jun]: https://openssl-library.org/news/secadv/20260609.txt
++
++Models used: finding (inventory, classification, CVE table, tests in the virtual machine and the container) by Claude Opus 5.5, with Gemini 4 Neon in some turns of a first attempt, verification and the bare-metal tests by Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5, review of this text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__dom0__pango-markup-stack-overflow/README.md b/proofs/QubesOS__dom0__pango-markup-stack-overflow/README.md
+new file mode 100644
+index 000000000..751b276dd
+--- /dev/null
++++ b/proofs/QubesOS__dom0__pango-markup-stack-overflow/README.md
+@@ -0,0 +1,91 @@
++# dom0 Pango 1.56.3: markup with many font features aborts the program that lays it out
++
++Pango 1.56.3 in dom0 aborts the program that uses it when it lays out a markup span with about 30 font features and letter spacing (CVE-2026-147323). Pango 1.58.3 fixed it, and Fedora 41, the base of dom0, gets no more updates.
++
++Two known bugs in Qubes code pass text from a qube to Pango as markup. One is in the Qubes Devices widget, which shows the names of USB devices that way ([QubesOS/qubes-issues#11384][i11384]). Its fix is [QubesOS/qubes-desktop-linux-manager#366][pr366]. The other is in the file-copy error dialog of dom0, which shows a file name from the qube. [Finding 03][f03] in this tracker describes it and has a patch. With this Pango, those bugs let a qube crash the widget or the dialog. The overflow writes fixed values. The stack protector stops the process, so only a crash was shown. Qubes OS doesn't count a denial of service as a security issue. The existing markup fixes prevent this crash, so no new report went upstream.
++
++## What ran, and the result
++
++| Run | Where | Result |
++|---|---|---|
++| `zenity` 4.0.5 with the span in its text, as the file-copy error dialog calls it | bare metal | aborted with signal 6 (exit 134) |
++| The same, with `--no-markup` | bare metal | still open when the test stopped it (exit 124) |
++| The same two calls | container | aborted with "stack smashing detected"; with `--no-markup`, no crash |
++| Pango's own regression test for CVE-2026-147323 (issue 902) | container | aborted with "stack smashing detected" (exit 134) |
++| The span in a GTK 3 label, as the Qubes Devices widget sets a device name | container | aborted with "stack smashing detected" (exit 134) |
++| A harmless span in the same label | container | laid out normally |
++| Pango's regression test for CVE-2026-147322 (issue 901) | container | returned normally, and valgrind found no error |
++
++The attribute values of the span are in single quotes. dom0 filters the file name and replaces double quotes. By reading the code, the filter keeps single quotes, angle brackets and equals signs, as [Finding 03][f03] describes.
++
++## Decisive lines
++
++On bare metal ([log](verification/bare-metal-run-with-zenity.log)):
++
++```text
++date=2026-12-14T11:30:32Z host=dom0 boot_id=removed ksm_run=0 (bare-metal bare-metal-dom0-2, KSM off)
++[...]
++pango-1.56.3-1.fc41.x86_64
++zenity-4.0.5-1.fc41.x86_64
++[...]
++ZENITY_LIVE without_no_markup rc=134 stderr=(zenity:1801965): dconf-CRITICAL **: [...]
++ZENITY_LIVE with_no_markup rc=124 stderr=(zenity:1802016): dconf-CRITICAL **: [...]
++```
++
++The log cuts off after the initial dconf warnings about its directory for root. In the container the same call shows the abort ([log](verification/container-zenity-without-no-markup.log)):
++
++```text
++*** stack smashing detected ***: terminated
++timeout: the monitored command dumped core
++```
++
++Pango's own test under valgrind in the container ([log](container/out/pango-902-valgrind.log)):
++
++```text
++pango 1.56.3
++*** stack smashing detected ***: terminated
++==79== 
++==79== Process terminating with default action of signal 6 (SIGABRT)
++[...]
++==79==    by 0x4DEADB3: __stack_chk_fail (in /usr/lib64/libc.so.6)
++==79==    by 0x48B5F52: ??? (in /usr/lib64/libpango-1.0.so.0.5600.3)
++==79==    by 0x48AA4EF: ??? (in /usr/lib64/libpango-1.0.so.0.5600.3)
++==79==    by 0x48AAD26: pango_shape_item (in /usr/lib64/libpango-1.0.so.0.5600.3)
++```
++
++## Setup
++
++| Where | Versions | KSM |
++|---|---|---|
++| Bare metal, Qubes OS 4.3.2 | dom0 kernel 6.18.64-1, Xen 4.19.6, `pango` 1.56.3-1, `zenity` 4.0.5-1 | off |
++| Container: Fedora 41 with dom0's package versions | `pango` 1.56.3-1, `gtk3` 3.24.43-2, `harfbuzz` 9.0.0-3; `zenity` from Fedora 41 for the `zenity` runs | on at the host |
++
++The [Pango and label tests](container) used the [Containerfile][containerfile] and [`run_tests.sh`][runtests] of the audit. The container tests for `zenity` used a separate Fedora 41 image. Its definition isn't included. Nothing here measures time or memory, so KSM doesn't affect the results.
++
++## What was not tested
++
++- No USB device with such a name was attached. The widget path ran only as a GTK 3 label in the container.
++- The test called `zenity` directly, without staging a failed copy to a qube that sends such a file name.
++- CVE-2026-147322 didn't trigger on 1.56.3 with Pango's test. By reading, markup can't produce the attribute range that it needs.
++
++## Files
++
++| Path | Content |
++|---|---|
++| `container/pango_tests.c`, `container/gtk_markup.py` | Pango's two regression tests in C, and the label test |
++| `container/out/` | the container runs, with and without valgrind |
++| `verification/` | the bare-metal run and the container runs of `zenity` |
++
++The bare-metal log also includes a shorter Template Manager run from that session. See the [full run][audit]. The restore lines in that log show no result: the script ended the restore tool (`rc=-15`) while it was still open at a dialog. The hashes of the container logs are in the audit's [`SHA256SUMS`][sums].
++
++[i11384]: https://github.com/QubesOS/qubes-issues/issues/11384
++[pr366]: https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366
++[f03]: ../../audit/tcb/historical-qsb-gap-components.md
++[audit]: ../QubesOS__dom0__fedora41-third-party-fix-gaps/README.md
++[containerfile]: ../QubesOS__dom0__fedora41-third-party-fix-gaps/evidence/container/Containerfile
++[runtests]: ../QubesOS__dom0__fedora41-third-party-fix-gaps/evidence/container/run_tests.sh
++[sums]: ../QubesOS__dom0__fedora41-third-party-fix-gaps/evidence/container/out/SHA256SUMS
++
++Models used: finding and the container tests by Claude Opus 5.5, verification with the bare-metal and zenity tests by Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5, review of this text by GPT 6.3 Astra.
++
++Written with AI assistance.

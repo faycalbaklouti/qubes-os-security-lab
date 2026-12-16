@@ -31,7 +31,7 @@ Only `~/helper-test/payload` is written; `~/helper-test/.bashrc` still says `ori
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I ran this on 16 Dec 2026 on bare-metal Qubes OS 4.3.2, with dom0 running the helper's own code from main 53da352 against a Fedora 44 qube whose tar sends a prepared archive. The requested folder and formula arrived alongside the extra files. I called the tabs' functions with the GUI's arguments and ran the generated script with `bash -c` as the GUI does, without clicking the buttons. Scratch folders stood in for the home folder and /srv/salt. PR #2 tests the fixed behaviour. Full logs: [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/1036fbe59f8cb79d00b0395d8d2557ab64ef05d3/proofs/Gizooyx__qubes-os-helper__2-r3/README.md).
+I ran this on 16 Dec 2026 on bare-metal Qubes OS 4.3.2, with dom0 running the helper's own code from main 53da352 against a Fedora 44 qube whose tar sends a prepared archive. The requested folder and formula arrived alongside the extra files. I called the tabs' functions with the GUI's arguments and ran the generated script with `bash -c` as the GUI does, without clicking the buttons. Scratch folders stood in for the home folder and /srv/salt. PR #2 tests the fixed behaviour. Full logs: [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/Gizooyx__qubes-os-helper__2-r3/README.md).
 
 </details>
 

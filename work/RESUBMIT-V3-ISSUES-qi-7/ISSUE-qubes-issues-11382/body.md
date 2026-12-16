@@ -4,7 +4,7 @@ R4.3 (anti-evil-maid 4.2.1-1). Upstream main has the same code.
 
 ### Brief summary
 
-With the ext4 label `aem/../../../lib`, AEM accepts the USB stick but fails to unseal, so no secret is shown. After the disk is unlocked, the sealing service mounts the stick over /usr/lib and writes the freshness token to /var/lib, outside the AEM directories. I reproduced this in a Fedora 41 VM with an emulated TPM 2.0, without booting Qubes OS.
+With the ext4 label `aem/../../../lib`, AEM fails to unseal and shows no secret. After disk unlock, the sealing service mounts the stick over /usr/lib and writes the freshness token to /var/lib. Reproduced in a Fedora 41 VM with an emulated TPM 2.0, without booting Qubes OS.
 
 ### Steps to reproduce
 
@@ -24,13 +24,13 @@ With the ext4 label `aem/../../../lib`, AEM accepts the USB stick but fails to u
 
 ### Additional information
 
-`anti-evil-maid-unseal` only checks that the label starts with `aem` ([L57-L61](https://github.com/QubesOS/qubes-antievilmaid/blob/c085d776c499618cffbb4de062a43c39dd85920d/90anti-evil-maid/anti-evil-maid-unseal#L57-L61)). Before it unseals, it saves the rest of the label for the sealing service ([L117-L120](https://github.com/QubesOS/qubes-antievilmaid/blob/c085d776c499618cffbb4de062a43c39dd85920d/90anti-evil-maid/anti-evil-maid-unseal#L117-L120)). The sealing service builds its mount and file paths from that suffix.
+`anti-evil-maid-unseal` checks only for the `aem` prefix ([L57-L61](https://github.com/QubesOS/qubes-antievilmaid/blob/c085d776c499618cffbb4de062a43c39dd85920d/90anti-evil-maid/anti-evil-maid-unseal#L57-L61)). Before unsealing, it saves the label suffix for the sealing service ([L117-L120](https://github.com/QubesOS/qubes-antievilmaid/blob/c085d776c499618cffbb4de062a43c39dd85920d/90anti-evil-maid/anti-evil-maid-unseal#L117-L120)). 
 
-This is a bug, not a security issue. Changing the label needs write access to the stick, and using a USB stick for AEM already exposes dom0 to that device ([security considerations](https://doc.qubes-os.org/en/latest/user/security-in-qubes/anti-evil-maid.html#security-considerations)). No workaround is needed beyond keeping the label the installer sets.
+This is a bug, not a security issue. Changing the label needs write access to the stick, and using a USB stick for AEM already exposes dom0 to that device ([security considerations](https://doc.qubes-os.org/en/latest/user/security-in-qubes/anti-evil-maid.html#security-considerations)). 
 
 QubesOS/qubes-antievilmaid#49 fixes this by checking the label in seal, unseal and install.
 
-Xen, a DRTM launch and a hardware TPM were not tested. The scripts, per-boot logs and full serial consoles are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/188922135a5ae3c132b8f35b8982ab7b86999a52/proofs/QubesOS__qubes-antievilmaid__49/README.md). See `trace-stock.txt` for the stock boot.
+Xen, a DRTM launch and a hardware TPM were not tested. The scripts, per-boot logs and full serial consoles are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/188922135a5ae3c132b8f35b8982ab7b86999a52/proofs/QubesOS__qubes-antievilmaid__49/README.md). 
 
 <details><summary>Decisive lines from the stock boot (host name replaced by vm)</summary>
 

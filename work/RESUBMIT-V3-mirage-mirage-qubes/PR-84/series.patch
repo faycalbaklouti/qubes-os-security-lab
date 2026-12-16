@@ -1,0 +1,145 @@
+From 43a5fa375c872bff1a29fdd92a38589f3cc439bd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 05:24:26 +0000
+Subject: [PATCH 1/4] drop the newline from stdin_buf in Flow.read_line
+
+read_line returned the line but left its '\n' at the start of
+stdin_buf. Every later call found that newline at index 0 and
+returned "", so only the first line of a qrexec stream was ever read.
+Use split, which already drops the delimiter.
+---
+ lib/rExec.ml | 13 ++++---------
+ 1 file changed, 4 insertions(+), 9 deletions(-)
+
+diff --git a/lib/rExec.ml b/lib/rExec.ml
+index b201f28..0815b39 100644
+--- a/lib/rExec.ml
++++ b/lib/rExec.ml
+@@ -109,15 +109,10 @@ module Flow = struct
+     ) else read_raw flow
+ 
+   let rec read_line flow =
+-    let buf = flow.stdin_buf in
+-    let i =
+-      try Some (String.index buf '\n')
+-      with Not_found -> None in
+-    match i with
+-    | Some i ->
+-        let retval = String.sub buf 0 i in
+-        flow.stdin_buf <- String.sub flow.stdin_buf i (String.length buf-i);
+-        Lwt.return (`Ok retval)
++    match split '\n' flow.stdin_buf with
++    | Some (line, rest) ->
++        flow.stdin_buf <- rest;
++        Lwt.return (`Ok line)
+     | None ->
+         read_raw flow >>!= fun buf ->
+         flow.stdin_buf <- flow.stdin_buf ^ buf;
+-- 
+2.43.0
+
+
+From cb69f19a3896b463af0ffaff3eee20a70d5e8140 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 05:16:36 +0000
+Subject: [PATCH 2/4] decode MSG_CLIPBOARD_DATA as raw bytes
+
+gui-daemon sends the clipboard contents right after the message header,
+with untrusted_len set to their length. There is no inner window_id and
+len struct, so the old decoder rejected every clipboard message from
+dom0 as invalid.
+
+Also log only the length, at debug level, instead of a hexdump of the
+clipboard contents at warning level.
+---
+ lib/gUI.ml | 14 +++-----------
+ 1 file changed, 3 insertions(+), 11 deletions(-)
+
+diff --git a/lib/gUI.ml b/lib/gUI.ml
+index d5fd7e1..6bb39ab 100644
+--- a/lib/gUI.ml
++++ b/lib/gUI.ml
+@@ -79,17 +79,9 @@ let decode_MSG_CLOSE buf =
+   Window_close
+ 
+ let decode_CLIPBOARD_DATA buf =
+-  Log.warn (fun f -> f "Event: CLIPBOARD_DATA: %a" Ohex.pp buf);
+-  let len = get_msg_clipboard_data_len buf |> Int32.to_int in
+-  match
+-    Int32.compare (get_msg_clipboard_data_len buf) 0l = -1
+-    || String.length buf + sizeof_msg_clipboard_data <> len with
+-  | true ->
+-    Logs.warn (fun m -> m "Got invalid CLIPBOARD_DATA msg from dom0");
+-    UNIT ()
+-  | false ->
+-    (* TODO expose the window id of the recipient window *)
+-    Clipboard_data (String.sub buf sizeof_msg_clipboard_data len)
++  Log.debug (fun f -> f "Event: CLIPBOARD_DATA (%d bytes)" (String.length buf));
++  (* gui-daemon sends the clipboard bytes right after the message header *)
++  Clipboard_data buf
+ 
+ let int32_of_window (w : window) : int32 = w.no
+ 
+-- 
+2.43.0
+
+
+From 2064e523877910ceddd89850d413c4566238ce22 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 05:16:41 +0000
+Subject: [PATCH 3/4] accept a QubesDB path that fills the 64-byte field
+
+recv cut the path at the first NUL. A path that uses all 64 bytes of
+the header field has no NUL, so String.index raised Not_found. Use the
+whole field in that case.
+---
+ lib/dB.ml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/lib/dB.ml b/lib/dB.ml
+index 49f636e..3f4e427 100644
+--- a/lib/dB.ml
++++ b/lib/dB.ml
+@@ -56,7 +56,7 @@ let recv t =
+     | None -> Fmt.failwith "Invalid message type %d" ty
+     | Some ty -> ty in
+   let path = get_msg_header_path hdr in
+-  let path = String.sub path 0 (String.index path '\x00') in
++  let path = match String.index_opt path '\x00' with Some i -> String.sub path 0 i | None -> path in
+   Lwt.return (ty, path, data)
+ 
+ let values_for_key store key =
+-- 
+2.43.0
+
+
+From 60a50fece3b333ba7bdae9d23c08b71e2522874d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 05:16:50 +0000
+Subject: [PATCH 4/4] reject a negative body size in Msg_chan.recv
+
+A length field of 2^31 or more decodes to a negative int, which reached
+String.sub and raised Invalid_argument. Fail with a clear message here
+instead, where every QubesDB, GUI and qrexec message is read.
+---
+ lib/msg_chan.ml | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/lib/msg_chan.ml b/lib/msg_chan.ml
+index 5f5032e..e5746fe 100644
+--- a/lib/msg_chan.ml
++++ b/lib/msg_chan.ml
+@@ -40,7 +40,9 @@ module Make (F : Formats.FRAMING) = struct
+   let recv t =
+     Lwt_mutex.with_lock t.read_lock (fun () ->
+       read_exactly t F.header_size >>!= fun hdr ->
+-      read_exactly t (F.body_size_from_header hdr) >>!= fun body ->
++      let size = F.body_size_from_header hdr in
++      if size < 0 then fail (Failure (Printf.sprintf "Msg_chan: invalid body size %d" size)) else
++      read_exactly t size >>!= fun body ->
+       return (`Ok (hdr, body))
+     )
+ 
+-- 
+2.43.0
+

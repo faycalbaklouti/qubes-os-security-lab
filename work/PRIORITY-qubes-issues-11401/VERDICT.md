@@ -1,0 +1,9 @@
+tag: [bug:low]
+covers: QubesOS/qubes-issues#11401
+Attacker: whoever last wrote a backup file the user later verifies or restores, for example a compromised qube that stores it or a tampered USB drive. They control only the unauthenticated scrypt cost in backup-header.hmac.
+Boundary: untrusted qube data processed in dom0 (or in the restore DisposableVM with --paranoid-mode). Only dom0 CPU time is affected. Nothing is decrypted, restored, read or changed, and the tool rejects the header in the end.
+Shown: on bare-metal 4.3.2 with client 4.3.36, qvm-backup-restore --verify-only took 21.4 s at p=2^10, 1m24.9s at p=2^12 and 5m34.6s at p=2^14 on one core, then reported "Corrupted backup header". scrypt without -f refused the file at once. A full restore and a backup read from a qube were not tested.
+Kind: denial of service with no confidentiality, integrity or isolation break. Qubes does not treat availability alone as a security issue, so this is bug, not sec. No maintainer has a security label on it, and the earlier kind sweep (SEC-KIND-SWEEP-20261214) reached the same result.
+Precondition: the user restores or verifies a backup that someone else could tamper with, and does not cancel at "Checking backup content...". This is rare, it needs user action, and Ctrl+C ends it.
+Why not mid: there is no data loss, no wrong result and no lasting effect. The user sees a stalled step and can stop it, and the labels already say P: minor. low is the lowest tag.
+PR QubesOS/qubes-core-admin-client#545 is not covered and should keep [bug:mid]. It also fixes QubesOS/qubes-issues#11383 ([bug:mid], P: default; a --verify-only pass on a backup missing a volume) and #11402 ([bug:low]). A PR that fixes several issues takes the highest of their tags, so retagging it [bug:low] (as the pre-judge suggested) would put it below #11383. Re-judge #545 only if #11383 is lowered.

@@ -13,3 +13,8 @@ rules read: /srv/lanes/AGENTS.md, /root/.omo/agent/AGENTS.md, DUP-999-ROOTCAUSE/
 - Base: all branches are rebuilt on e0746d6. Main's changes since 9bd168a (9 commits) touch none of the files these PRs change, and the old base fails CI's pylint job (fixed on main by 38dc70d). The patched code of a kept PR is byte-identical to the posted head.
 - aws3 and aws4 did not answer ssh at 2026-12-16T04:41:06Z (connect timeout), so CI runs stay on aws2 (one full CI run takes about 2.5 minutes).
 - CI image: localhost/rv3cac2-ci:f45, from registry.gitlab.com/qubesos/docker-images/qubesos-ci:latest (d597468d) plus the jobs' before_script packages (work/ci/Containerfile).
+
+- Model: every turn of this session ran on anthropic/claude-opus-5-5; no refusal fallback answered. prose_writer.py ran on claude-fable-5-1 for #544, #547, #548, on claude-fable-5-1 + claude-opus-5-5 for #545 and on claude-opus-5-5 for #543 (its WRITER-OUT lines in PR-<n>/prose.log).
+- Duplication counts (C3.7): #543 removal of restore-only tags: 1 place on base (clear_old_tags, before the restore), 2 on head (plus finalize_tags after it; different moments, different qubes). #545 "archive failed" decision: 1 place on base (cleanup_tar2), 1 on head. #544, #547, #548: no new loop, filter or except block.
+- Live runs: #545 on the shared nested lab dom0 (two arm sets, package swaps under /root/e2e/LOCK), #543 on perf2bm (the nested lab can't run paranoid restores: the restore disposable gets no GUI session).
+- 2026-12-16T06:08:15Z lane finished; STATUS written.

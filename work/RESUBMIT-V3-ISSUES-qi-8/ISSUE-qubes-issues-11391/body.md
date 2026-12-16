@@ -4,14 +4,14 @@ R4.3 (qubes-builderv2 main, da52b9d)
 
 ### Brief summary
 
-An attacker who can modify downloads on the network path or through a compromised mirror can put template RPMs without a valid Qubes signature into the cache of an ISO build that sets `cache.templates`. I reproduced this in Fedora 41 and 44 containers, where `make iso-templates-cache` accepted an unsigned template RPM and one signed with an unrelated key. It exited 0 despite `gpgcheck=1` in the repository file. A signed ISO built from that cache would likely contain both RPMs.
+An attacker who can alter downloads in transit or through a compromised mirror can inject template RPMs without a valid Qubes signature into the ISO build cache when `cache.templates` is set. I reproduced this in Fedora 41 and 44 containers, where `make iso-templates-cache` accepted an unsigned template RPM and one signed with an unrelated key despite `gpgcheck=1`. A signed ISO built from that cache would likely contain both RPMs.
 
 The weekly testing config (qubes-release-configs `R4.3/qubes-os-r4.3-iso-online-testing.yml`) sets `cache.templates`. Whether release builds set it is unknown.
 
 ### Steps to reproduce
 
 1. Build a test template RPM, unsigned or signed with a non-Qubes template key.
-2. Serve it from a local repository and point the kickstart's template repository (`qubes-templates-itl`) at it, with `gpgcheck=1` and a `gpgkey` set.
+2. Serve it from a local repository. Point `qubes-templates-itl` in the kickstart at it. Set `gpgcheck=1` and `gpgkey`.
 3. Run `make iso-templates-cache` from `qubesbuilder/plugins/installer`.
 4. List the builder's `repository/templates` directory.
 
@@ -35,7 +35,7 @@ I did not run a full ISO build or install. Proof and full logs: https://github.c
 
 <details><summary>Stock <code>make iso-templates-cache</code>, Fedora 41</summary>
 
-The builder's kickstart parser wrote this repository file, and the Fedora 44 run (rpm 6.0.2) gives the same results (prefix-fc44.log).
+The builder's kickstart parser wrote this file. Fedora 44 (rpm 6.0.2) gave the same results (prefix-fc44.log).
 
 ```
 [qubes-templates-itl]

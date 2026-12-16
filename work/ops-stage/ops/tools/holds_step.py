@@ -50,7 +50,7 @@ for p in sorted(glob.glob(f'{Q}/verdicts/*.json')):
     if v.get('decision') != 'hold' or not status.startswith(('done', 'blocked')) or os.path.getmtime(item) > os.path.getmtime(p):
         continue
     reason = str(v.get('reason') or '')
-    kind = 'reauthor' if re.search(r'lanes4', reason) and re.search(r'transcript|author', reason, re.I) else 'fix'
+    kind = 'reauthor' if re.search(r'lanes4|aws4', reason) and re.search(r'transcript|author', reason, re.I) else 'fix'
     noted = f'{RUNS}/{lane}/holds-orchestrator-{i}.noted'
     decisions = f'{RUNS}/{lane}/ORCHESTRATOR-DECISIONS.md'
     decided = [ln.strip() for ln in (open(decisions).read().splitlines() if os.path.exists(decisions) else []) if i in ln]

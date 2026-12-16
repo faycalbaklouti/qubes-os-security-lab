@@ -4,7 +4,7 @@ Lane: bring our open PRs QubesOS/qubes-core-agent-windows#20, #21 and #19 to the
 
 | PR | keep or rewrite | commits | diff before -> after (vs `main` 02d51a15) | tests | proof | queue item |
 |---|---|---|---|---|---|---|
-| #20 `[sec:mid]` | rewrite (the earlier lane's Opus rewrite of the Gemini-written approved commit; message reworded); body rewritten on 16 Dec so the testing fold has five sentences | 1 (`feeff706`, tree `8e31a0db`, shape round `ship`) | +72 -10 -> +33 -6 | no unit tests in the repository; EWDK Release and Debug 0 warnings; live: stock, this commit, stock again, 22 requests plus normal use | `proof-for-publish/QubesOS__qubes-core-agent-windows__20-rewrite/` | `JUDGE-QUEUE/items/RESUBMIT-V3-core-agent-windows-PR-20-revision.json` (pr-revision, no reply: nobody asked for a change after omeg's approval) |
+| #20 `[sec:mid]` | rewrite (the earlier lane's Opus rewrite of the Gemini-written approved commit; message reworded); body rewritten on 16 Dec so the testing fold has five sentences | 1 (`ab69bc76`, written again in this lane on 16 Dec, tree `8e31a0db`, shape round `ship`) | +72 -10 -> +33 -6 | no unit tests in the repository; EWDK Release and Debug 0 warnings; live: stock, this commit, stock again, 22 requests plus normal use | `proof-for-publish/QubesOS__qubes-core-agent-windows__20-rewrite/` | `JUDGE-QUEUE/items/RESUBMIT-V3-core-agent-windows-PR-20-revision.json` (pr-revision, no reply: nobody asked for a change after omeg's approval) |
 | #21 `[sec:mid]` | no revision yet (recorded reason): omeg's 14 Dec design needs his choice of where the handler list is built, and the UAC result decides it | unchanged (2, head `c37142d9`); no tree ships, so no shape round | +110 -26 (unchanged) | none new (no tree ships) | none new | `JUDGE-QUEUE/items/RESUBMIT-V3-core-agent-windows-PR-21-comment.json` (comment answering omeg's 14 Dec comment with one design question) |
 | #19 `[bug:low]` | rewrite: Gemini-derived parts rewritten, one unrelated hunk dropped, the identification-level check removed after a live test showed it guards nothing, new message | 1 (`1ee326f7`, tree `3c528710`, shape round 3 `ship`) | +134 -27 -> +105 -30 | no unit tests in the repository; EWDK Release and Debug 0 warnings; live: five arms (stock, `main` + windows-utils#11, this commit, `main` again, stock again), nine cases each, normal use in every arm | `proof-for-publish/QubesOS__qubes-core-agent-windows__19-rev/` | `JUDGE-QUEUE/items/RESUBMIT-V3-core-agent-windows-PR-19-revision.json` (pr-revision, no reply: no comment on the PR) |
 
@@ -38,6 +38,14 @@ See `MODEL-RECORD.md` (per PR and step, from the transcripts and the council rec
 
 - #19 requires QubesOS/qubes-windows-utils#11, which lane RESUBMIT-V3-windows-utils queued as `RESUBMIT-V3-windows-utils-PR-11` (comment-only code change), so the DLL code tested here is what ships.
 - Possible pre-existing issue, not part of any PR and not tested: `update-time.bat` passes three `|`-separated arguments where qrexec-client-vm reads four (read from the code only; tracker material at most).
+
+## Hold fix, 16 Dec 06:31Z (Claude Opus 5.5)
+
+- PR-19 revision: the body's prose round 1 now has its RESPONSES.md (`COUNCIL/RESUBMIT-V3-core-agent-windows-PR-19-body/round-1/RESPONSES.md`, copy `PR-19/body-round-1-RESPONSES.md`). It records the 15 cuts taken, the three reader-quoted deletions, the kept behaviour-change sentence, the leading-space fix, and reader answers 5 and 7. The answer that refused requests don't block later ones cites the run with this commit: client 8 refused and freed, then client 9's request taken. No text change (body.md sha256 `76820e5e...`). Item updated in place.
+- PR-20 revision: this session wrote the open-url.c change again from `main`, and it came out as tree `8e31a0db`, byte-identical to the reviewed and tested tree. So the shape round and the end-to-end proof still apply, and no new lab run was needed. New commit `ab69bc76` (same message), new bundle (sha256 `527e552d...`). The proof README got a per-step model table in a fold (style-check `--kind issue` 0/0), and the folder must be published again, so body.md and push.md say PROOF_URL again. The item got a `models` record with one key per step. Superseded files are in `PR-20/superseded-20261216/`. Left for the orchestrator, as the item's notes say: accepting that the force-push voids omeg's approval of 10 Dec.
+- PR-21 comment: already answered at 04:51 UTC and being judged again since 06:13 UTC; not touched.
+- Render check skipped: `/srv/lanes/tools/render_md.py` fails on aws2 because the module `mdit_py_plugins` is missing.
+- No VM, lab or build was started in this session.
 
 ## Hold fix, 16 Dec 04:51Z
 

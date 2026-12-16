@@ -30,6 +30,17 @@ The old head bundled seven changes; four are not security fixes, one (`GETINFO o
 | Plan, patch and shape review | GPT 6.3 Astra (council rounds 1-3, one critic each) |
 | PR body | Claude Opus 5.5 (writer session; `MODEL.txt`: claude-opus-5-5) |
 | Prose cut round and reader test | GPT 6.3 Astra |
+| PR title (16 Dec hold answer): plan section and choice | Claude Opus 5.5 |
+| PR title: plan round and cut-only prose round with reader test | GPT 6.3 Astra (council `RESUBMIT-V3-Whonix-onion-grater-PR-16-title`, rounds 1 and 2) |
+
+## Answer to the pre-judge's hold (16 Dec, 06:16-06:25 UTC, Claude Opus 5.5)
+
+The hold said the item had no `title_file`, so the live title "Group regex anchors, isolate opt-in profiles, fix merger [sec:mid]" would stay. The item now has `title_file` `PR-16/pr-title.txt` with "Restrict HS_DESC events to the client's onions and lookups [sec:mid]". That is the item's `new_title` and the commit subject plus the tag, and push.md and FACTS.md already name it.
+
+- Plan: a title section in `PR-16/PLAN.md` (options: commit subject, symptom title, keep the live title). Council plan round 1 by GPT 6.3 Astra was clean with no blocking points. Its one non-blocking point, an unsupported claim about merged PRs, is fixed in the plan, and `round-1/RESPONSES.md` answers it.
+- Prose: the cut-only round 2 was clean, and the reader restated the title. The one edit offered ("Restrict" to "Limit") was not taken, because the title has to stay equal to the commit subject (D2.1, check 11) and changing that would change the commit and bundle the pre-judge passed. `round-2/RESPONSES.md` says so.
+- `style-check --kind pr-body --repo Whonix/onion-grater --title <title> body.md`: 0 failures, 0 warnings (`PR-16/style-body-title.txt`).
+- The queue item was updated in place, and the old copy is kept as `.before-title-file-20261216`. The change adds `title_file`, the title files and council records in `planned`, `council_record_title`, a `models.title` key and a line in `notes`. The code, commit, tree, bundle, body and proof are unchanged, and nothing was pushed or posted.
 
 ## Answers to every WARN
 

@@ -48,6 +48,6 @@ I ran the stock script outside Qubes OS on 16 Dec. `./qb package sign` did the s
 
 QubesOS/qubes-builderv2#272 rejects such names. With the fix, `./qb package sign` fails with `ERROR: invalid file name in buildinfo: ...`. I don't know of a workaround.
 
-Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c3eb06f3e953afbd95df7ff739f5afa82ddff162/proofs/QubesOS__qubes-issues__11390-steps/README.md
+Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-issues__11390-steps/README.md
 
 Written with AI assistance: AI models found the bug, ran the steps outside Qubes OS and wrote this report, with nothing checked by hand.

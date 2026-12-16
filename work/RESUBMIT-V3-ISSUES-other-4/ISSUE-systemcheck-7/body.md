@@ -29,6 +29,6 @@ apparmor-info and anondate ran as root and then exited non-zero on their own (ex
 
 #8 proposes a fix: it removes these five rules and keeps the others.
 
-Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2ead61df6d6007f5b9ed17bc18ade54c90d4133c/proofs/Kicksecure__systemcheck__issue-7-v3/README.md
+Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/Kicksecure__systemcheck__issue-7-v3/README.md
 
 Written with AI assistance: AI models found the bug, ran the tests and wrote this text; nobody re-ran the steps by hand.

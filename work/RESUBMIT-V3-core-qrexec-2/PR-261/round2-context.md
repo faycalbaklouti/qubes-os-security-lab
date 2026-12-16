@@ -1,0 +1,1 @@
+Answers to the plan round are in round-1/RESPONSES.md. Results: fix-only commit 404 passed, both commits 409 passed, ASan/UBSan 409 passed, fuzz and vim tests pass, black and pylint clean. Diff against main: 4 files, +74 -7 (posted head +75 -16). The arms of each new test on main plus the tests are running.

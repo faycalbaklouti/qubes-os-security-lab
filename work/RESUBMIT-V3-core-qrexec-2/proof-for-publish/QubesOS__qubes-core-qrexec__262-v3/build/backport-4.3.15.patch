@@ -1,0 +1,64 @@
+From b2f4b52322b218c86c431f09f61f6702f7009b10 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 04:34:34 +0000
+Subject: [PATCH] policy.RegisterArgument from the branch rv3-262 (main 662cbf0
+ plus the fix)
+
+---
+ qubes-rpc-dom0/policy.RegisterArgument | 26 ++++++++++++++++----------
+ 1 file changed, 16 insertions(+), 10 deletions(-)
+
+diff --git a/qubes-rpc-dom0/policy.RegisterArgument b/qubes-rpc-dom0/policy.RegisterArgument
+index a4294ff..c1af9dd 100755
+--- a/qubes-rpc-dom0/policy.RegisterArgument
++++ b/qubes-rpc-dom0/policy.RegisterArgument
+@@ -57,17 +57,18 @@ import string
+ import sys
+ import pathlib
+ 
+-from qrexec.policy.parser import FilePolicy
++from qrexec.exc import PolicySyntaxError
++from qrexec.policy.parser import FilePolicy, Rule
+ from qrexec import POLICYPATH
+ 
+ POLICY_FILE = POLICYPATH / '60-registered-arguments.policy'
+ POLICY_RULE = '{service} +{argument} {frontend} {backend} allow\n'
+ 
+-# linux-utils/qrexec-lib/qrexec.h
+-MAX_ARGUMENT_LEN = 64
++# core-qrexec/qrexec-lib/qrexec.h
++MAX_ARGUMENT_LEN = 65000
+ 
+-# core-admin-linux/qrexec/qrexec-daemon.c
+-VALID_CHARS = set(map(ord, string.ascii_letters + string.digits + '-._'))
++# core-qrexec/daemon/qrexec-daemon.c
++VALID_CHARS = set(map(ord, string.ascii_letters + string.digits + '-._+'))
+ 
+ def die(*args, **kwargs):
+     logging.error(*args, **kwargs)
+@@ -134,12 +135,17 @@ def main():
+             if rule.service == rpcname and rule.argument == "+" + argument:
+                 die('%s: %s → %s %s argument failed: argument already registered',
+                     rpcname, frontend, backend, argument)
++        rule = POLICY_RULE.format(
++            service=rpcname,
++            argument=argument,
++            frontend=frontend,
++            backend=backend)
++        try:
++            Rule.from_line(policy, rule, filepath=POLICY_FILE, lineno=None)
++        except PolicySyntaxError as err:
++            die('%s: %s → %s %s argument failed: %s',
++                rpcname, frontend, backend, argument, err)
+         with open(str(POLICY_FILE), 'a') as file:
+-            rule = POLICY_RULE.format(
+-                service=rpcname,
+-                argument=argument,
+-                frontend=frontend,
+-                backend=backend)
+             logging.warning('%s: %s → %s %s argument allowed',
+                 rpcname, frontend, backend, argument)
+             logging.debug('%s: %s → %s %s adding rule %r',
+-- 
+2.43.0
+

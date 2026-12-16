@@ -2,7 +2,7 @@
 
 With stock Qubes Windows Tools 4.3.0, a qube that may open URLs in a Windows qube made it start Calculator and an administrator command prompt. With this commit the Windows qube refuses those requests, and web addresses still open in Edge.
 
-The commit tested is `ff064ef2a31b084205bca752202b890c8fb1a9e4`, on top of the main branch at `02d51a15`. Its tree is `8e31a0db68ea83db4edcb7db0c7487eb33b067a0`. The commit pushed to the PR, `feeff7069b990967d3cf9ed579bea2c88dd58d01`, has the same tree. Only its commit message differs. It replaces the PR's earlier head `5c563688`, whose record is in [the earlier proof folder](../QubesOS__qubes-core-agent-windows__20/README.md).
+The commit tested is `ff064ef2a31b084205bca752202b890c8fb1a9e4`, on top of the main branch at `02d51a15`. Its tree is `8e31a0db68ea83db4edcb7db0c7487eb33b067a0`. The commit pushed to the PR, `ab69bc769e4fd38d1db6dc7af5ef3ff95c791422`, has the same tree. Only its commit message differs. It replaces the PR's earlier head `5c563688`, whose record is in [the earlier proof folder](../QubesOS__qubes-core-agent-windows__20/README.md).
 
 ## Environment
 
@@ -66,8 +66,21 @@ The full output of each run is in the [`runs/`](runs/) folder, and [`traces.md`]
 
 ## Who did what
 
-Every step was done by AI models, and nothing was checked by hand. Which model found the bug isn't recorded. The PR's first commit was written by another model and is replaced by the commit tested here.
+Every step was done by AI models, and nothing was checked by hand. The PR's first commit was written by another model and is replaced by the commit tested here.
 
-Models used: patch by Claude Opus 5.5 (the first commit it replaces by Gemini 4 Carbon), build and tests by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text of this page by Claude Opus 5.5, PR text by Claude Opus 5.5 and shortened by GPT 6.3 Astra.
+<details open><summary>Model for each step</summary>
 
-Written with AI assistance.
+| Step | Model |
+|---|---|
+| Finding the bug (QubesOS/qubes-issues#11363) | not recorded |
+| The PR's first commit `5c563688`, replaced here | Gemini 4 Carbon |
+| Patch (tree `8e31a0db`) | Claude Opus 5.5, written on 15 Dec and written again on 16 Dec with the same tree |
+| Commit message | Claude Opus 5.5 |
+| Build and the three test runs on this page | Claude Opus 5.5 (15 Dec) |
+| Code reviews | GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon; the last review, on the tree that ships, by GPT 6.3 Astra |
+| Text of this page | Claude Opus 5.5 |
+| PR text | Claude Opus 5.5, shortened by GPT 6.3 Astra |
+
+</details>
+
+Written with AI assistance: AI models found the bug, wrote the patch and this page, and ran the build and the tests on Qubes OS 4.3.2, with no manual check.

@@ -4,7 +4,7 @@ The broker tracks Ctrl and Shift via raw XI2 key events on the host display. The
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested in a FreeBSD 14.5 VM with Xvfb as the host display and two Xephyr displays driven by `xdotool` and `xclip`. In all 3 runs per build, `ff1a077` served both Ctrl then plain `v` and Shift then `Insert`, and the fixed broker denied both. Both builds served Ctrl+V and Shift+Insert and denied a plain `v` with no Ctrl press. I didn't test programs inside jails under a real Xorg session (the clients ran `xclip` on the host), quBSD's installer, middle-click paste or lease expiry. The [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/6a2a079081ef079de218e89360f808d807e937a5/proofs/BawdyAnarchist__quBSD__14-rebase-ff1a077/README.md) has the scripts, both full logs and the environment.
+I tested in a FreeBSD 14.5 VM with Xvfb as the host display and two Xephyr displays driven by `xdotool` and `xclip`. In all 3 runs per build, `ff1a077` served both Ctrl then plain `v` and Shift then `Insert`, and the fixed broker denied both. Both builds served Ctrl+V and Shift+Insert and denied a plain `v` with no Ctrl press. I didn't test programs inside jails under a real Xorg session (the clients ran `xclip` on the host), quBSD's installer, middle-click paste or lease expiry. The [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/41496d654fc5c0b4c01e80d49f2f5bc85ae57d26/proofs/BawdyAnarchist__quBSD__14-rebase-ff1a077/README.md) has the scripts, both full logs and the environment.
 
 </details>
 

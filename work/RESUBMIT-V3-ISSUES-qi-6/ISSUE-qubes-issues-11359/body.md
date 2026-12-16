@@ -22,7 +22,7 @@ Both show `Kernel driver in use: pciback`.
 
 ### Actual behavior
 
-Only `<B>` is bound to `pciback`. On Qubes OS 4.3.2 in a VM, dom0 booted with `rd.qubes.hide_pci=00:1f.2 rd.qubes.hide_pci=00:1f.3`:
+Only `<B>` is bound to `pciback`. On Qubes OS 4.3.2 in a VM, with the package built from `main`, dom0 booted with `rd.qubes.hide_pci=00:1f.2 rd.qubes.hide_pci=00:1f.3`:
 ```
 00:1f.2 (first rd.qubes.hide_pci= arg):
 	Kernel driver in use: ahci
@@ -32,7 +32,7 @@ Only `<B>` is bound to `pciback`. On Qubes OS 4.3.2 in a VM, dom0 booted with `r
 
 ### Additional information
 
-The dracut module reads the option with `getarg`, which returns only the last occurrence. `getargs` returns all of them:
+The dracut module reads the option with `getarg`, which returns only the last occurrence.
 https://github.com/QubesOS/qubes-core-admin-linux/blob/261db2ec539d01749966ecec7ef3466cb7eaad79/dracut/modules.d/90qubes-pciback/qubes-pciback.sh#L55
 
 Workaround: use one comma-separated list: `rd.qubes.hide_pci=<A>,<B>`.

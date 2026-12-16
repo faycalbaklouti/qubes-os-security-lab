@@ -31,3 +31,13 @@ C. Keep seven items with the harness fold. Rejected: harness output is supersede
 
 ## Decision
 Option B as amended in round 1 (RESPONSES.md): plain lead sentence, four items with the receiver as actor, verbatim fold from raw/out/base with commit 9196ab92 and Qubes OS 4.3.2, pointer to #84 (proposed) and #85, title "Parsing bugs in read_line, clipboard data, QubesDB paths and message lengths [bug:low]". Kept as one issue paired with #84; bug:low, no security claim. Form is an editorial choice from mirage-qubes issues #45 https://github.com/mirage/mirage-qubes/issues/45, #19 https://github.com/mirage/mirage-qubes/issues/19 and #25 https://github.com/mirage/mirage-qubes/issues/25.
+
+## Round 3 addendum (pre-judge hold, 16 Dec)
+Problem: the round-2 cut turned the lead into "On `main` (9196ab92), 1 and 2 affect normal use." It points at list numbers before the list and says nothing about what breaks (D6 row 3).
+
+Options for the opening paragraph:
+- A. Restore the pre-cut lead ("These four bugs are in `main` ... The first two hit normal use."). It is still a pointer and names no symptom.
+- B. Open with the two normal-use symptoms in a unikernel author's words (reads after the first line come back empty, every dom0 clipboard paste is rejected), then one sentence saying the other two raise an exception only on a malformed message and are low priority, then "All four are on `main` (9196ab92):" leading into the list.
+- C. Put the symptoms into the title only and keep the body lead. Rejected: the judge asks for the body's first sentence.
+
+Choice: B. Reynir's #45 opens with the behaviour ("misbehaving clients can trigger exceptions"), and the list stays as it was after round 2. Only the opening paragraph changes. The title and the rest of the body keep their round-2 text. Round 3 is the last round the skill allows, so this addendum goes into the round-3 prose council as context instead of a separate plan round.

@@ -1,0 +1,1 @@
+skills loaded: qubes-description-quality (with references/security-writing.md), clear-human-communication, qubes-code-quality, qubes-submission-council (plus rules PROOF-RULES.md and CLARITY-RULES.md) 2026-12-16T06:27:57Z (lane FINDINGS-EXP-U42-A2 on aws2; this session runs on anthropic/claude-opus-5-5)

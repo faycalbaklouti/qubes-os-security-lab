@@ -1,0 +1,1 @@
+Results on tree 89835ba99ba43d1bed0bd3f247ec376b715ba208: fix-only commit 404 passed, both commits 409, ASan/UBSan 409, black and pylint clean. Each of the five new tests blocks on main plus the tests (stopped after 60 s) and passes with the fix in about 0.3 s. Diff against main: 4 files, +64 -7 (posted head +75 -16). Round-2 answers are in round-2/RESPONSES.md.

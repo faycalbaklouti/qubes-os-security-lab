@@ -1,0 +1,2 @@
+DELETE "Halted qubes may still share an address, but a qube won't start or connect while another running qube uses the same address on that net qube." because it reassures the reader about what stays unchanged, repeats Expected behavior, and restates the linked PR's diff when QubesOS/qubes-core-admin#1011 already carries the fix details.
+DELETE ", on stock and with the PR" because it places testing details outside the trace fold while the proof link and the fold below already cover what was run.

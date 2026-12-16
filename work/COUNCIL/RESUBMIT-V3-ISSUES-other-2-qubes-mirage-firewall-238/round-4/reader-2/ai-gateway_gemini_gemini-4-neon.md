@@ -1,0 +1,13 @@
+1. This is a single title line reporting a medium-severity security bug in `qubes-mirage-firewall` where a DNS-only firewall rule that includes `proto=` lets a qube send traffic to any destination address and port. Because the file contains only that one title line and no body, diff, or explanation, nothing else about the trigger, root cause, or any fix is given.
+
+2. A DNS-only rule that includes `proto=` lets a qube send traffic to any destination address and port instead of being restricted to DNS. That affects any qube configured with such a rule behind `qubes-mirage-firewall` (and users relying on that firewall restriction). Beyond that, key details are not stated: the text does not say what exact `proto=` value or QubesDB rule fields trigger the bug, whether all protocols or only the specified one bypass the restriction, whether IPv4 and IPv6 are both affected, or which versions are affected.
+
+3. Not stated. The text is only a one-line bug title and describes no fix or code change.
+
+4. Not stated.
+
+5. Before merging anything, I would first need the actual PR description, reproducer, and diff, since only a title line is visible here. I would ask what exact rule syntax "a DNS-only rule with `proto=`" refers to (whether it means `specialtarget=dns` combined with a protocol value like UDP, TCP, or ICMP, or an empty `proto=` field) and how `qvm-firewall` or QubesDB produces it. I would check `qubes-mirage-firewall`'s rule parser and packet matcher to see why combining those fields drops the destination and port restrictions, compare the expected behavior with Qubes's Linux `sys-firewall` so we either enforce the DNS resolver address and port bounds for that protocol or fail closed on invalid combinations, and verify both IPv4 and IPv6 paths. I would also look for unit tests covering `specialtarget=dns` alone, with each protocol value, and with empty or malformed `proto=` fields, plus a check that no sibling rule combinations fail open the same way. Finally, I would point out the two stray double spaces in the title (before "rule" and before "qube") and the ambiguous bare `proto=`.
+
+6. None. The file has only one short line and it claims a firewall bypass, so I read all of it rather than skimming or skipping anything, though the two stray double spaces and bare `proto=` made me pause to see if words were missing.
+
+7. There is no "Testing and verification" section present in this file to open, since only the title line is shown. If this were a full PR with that section collapsed, I would open it, because a medium-severity firewall bypass needs concrete proof showing the exact QubesDB or `qvm-firewall` rule, the before-and-after packet behavior, and unit tests for the parser and matcher.

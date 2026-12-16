@@ -73,3 +73,10 @@ Final table:
 | QubesOS/qubes-issues#11368 | written; judged "post" at 04:00Z, unchanged | clean, round 2 | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11368.json |
 
 Lab VMs, builds and campaigns: none started. Nothing was posted.
+
+## #11363 retry (16 Dec, 06:20Z)
+
+The orchestrator asked for one more prose_writer.py run because the gate was said to report Claude Fable 5.1 since 04:23Z. But the gate file /srv/lanes/.fable.state, refreshed at 06:17Z, read "up ... anthropic/claude-opus-5-5", so prose_writer.py started on Claude Opus 5.5 again, and no Fable route was tried. The run was started at 06:20Z with the brief's exact command and the existing FACTS.md. It ended at 06:20:45Z with "WRITER-FAILED RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11363: refused by the model's cyber safeguards; models claude-opus-5-5" (exit 4; work/ISSUE-qubes-issues-11363/writer5.out). That is the second refusal since the resume, the fifth overall.
+
+#11363 stays skipped. No body was written, so no council round, style check or queue item exists. The other four items are unchanged. A retry makes sense only when the gate file itself names a Fable model. Lane session model: Claude Opus 5.5. Nothing was posted, and no VMs were started.
+

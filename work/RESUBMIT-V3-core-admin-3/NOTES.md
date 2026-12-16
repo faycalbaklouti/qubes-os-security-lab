@@ -63,3 +63,9 @@ Changed from `[bug:mid]` to `[sec:low]` on the live result of 14 Dec (DECISION.m
 ### Merge order
 
 #999 and #1042 both add a test after `test_180_shutdown` in `qubes/tests/vm/mix/net.py`, so whichever is merged second needs a rebase (`git merge-tree` conflict); each merges into main fb2b66d8 cleanly on its own.
+
+## #1006 implementation (resume, 16 Dec from 06:20Z)
+
+skills loaded: qubes-code-quality, qubes-submission-council (read again after the resume) $(date -u +%FT%TZ)
+guide read: qubes-core-admin (references/repos/qubes-core-admin.md) $(date -u +%FT%TZ)
+Model: Claude Opus 5.5 (this session).

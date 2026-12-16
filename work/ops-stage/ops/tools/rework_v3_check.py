@@ -15,10 +15,13 @@ L = '/home/user/sec/ledger'
 SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
 SETS = {
     'prs': {'inventory': f'{L}/open-prs-20261216.json', 'queue': f'{L}/rework-v3.queue', 'extra_lanes': ('REV-193-MARMAREK-A2',),
-            'kinds': ('pr-revision', 'pr-keep', 'pr-body-edit'), 'out': f'{L}/rework-v3-check-prs.json'},
+            'kinds': ('pr-revision', 'pr-keep', 'pr-body-edit', 'pr-withdraw', 'close-with-comment'), 'out': f'{L}/rework-v3-check-prs.json'},
     'issues': {'inventory': f'{L}/open-issues-20261216.json', 'queue': f'{L}/rework-v3-issues.queue', 'extra_lanes': (),
-               'kinds': ('issue-edit', 'body-edit'), 'out': f'{L}/rework-v3-check-issues.json'},
+               'kinds': ('issue-edit', 'body-edit', 'close-with-comment'), 'out': f'{L}/rework-v3-check-issues.json'},
 }
+# A withdrawal closes the target with a comment instead of replacing its text, so it is delivered once the target is closed.
+CLOSING = ('pr-withdraw', 'close-with-comment')
+REF = re.compile(r'([\w.-]+/[\w.-]+)#(\d+)')
 DISCLOSURE = re.compile(r'Written with AI assistance: \S.*\.\s*$')
 EXCEPTIONS = f'{L}/rework-v3-exceptions.json'
 QUEUE_STATE = r'''
@@ -79,7 +82,7 @@ def prs_by_lane(path):
 
 
 def missing_fields(item):
-    need = {'body_file', 'target'}
+    need = {'target'} if item['kind'] in CLOSING else {'body_file', 'target'}
     if item['kind'] == 'pr-revision':
         need |= {'branch', 'base', 'tree_hash'}
     gaps = sorted(need - set(item['fields']))
@@ -90,6 +93,8 @@ def missing_fields(item):
 
 def delivery_problems(item, repo, num, is_pr):
     live = gh(f'/repos/{repo}/{"pulls" if is_pr else "issues"}/{num}')
+    if item['kind'] in CLOSING:
+        return [] if live['state'] == 'closed' and not live.get('merged') else [f"target is {'merged' if live.get('merged') else live['state']}, not closed"]
     body = (live.get('body') or '').replace('\r\n', '\n')
     problems = []
     if hashlib.sha256(body.encode()).hexdigest() != item['verdict'].get('body_sha256'):
@@ -119,7 +124,8 @@ def main():
                                           input=QUEUE_STATE, capture_output=True, text=True, timeout=300).stdout)
         by_target = {}
         for it in sorted(state['items'], key=lambda x: x['mtime']):
-            by_target[it['target']] = it
+            for repo, n in REF.findall(str(it['target'])) if it['kind'] in CLOSING else [(None, None)]:
+                by_target[f'{repo}#{n}' if repo else it['target']] = it
         exceptions = json.load(open(EXCEPTIONS)) if os.path.exists(EXCEPTIONS) else {}
         rows = []
         for x in inventory:

@@ -37,7 +37,7 @@ No tag changes are proposed: all five stay `[bug:low]`. None of the issues has c
 | finding | unknown | unknown | Gemini 4 Carbon | unknown | unknown |
 | verification (earlier) | Gemini 4 Carbon, Gemini 4 Neon, Claude Opus 5.5 | Claude Opus 5.5 | Claude Opus 5.5 | unknown (PR #11 proof by Gemini 4 Carbon) | Claude Opus 5.5, Gemini 4 Carbon; advisory reviewers Claude Fable 5.2, Gemini 4 Carbon |
 | review (earlier) | Claude Opus 5.5 (JQ10) | none recorded | none recorded | none recorded | none recorded |
-| kind judgement | Claude Opus 5.5 (GRUB-KIND-REJUDGE) | unknown | unknown | unknown | unknown |
+| kind judgement | Claude Opus 5.5 (GRUB-KIND-REJUDGE) | unknown | Claude Opus 5.5 (SEC-KIND-XFAM, stays bug:low) | unknown | unknown |
 | this lane: fact sheet, plan, evidence edits, responses | Claude Opus 5.5 | same | same | same | same |
 | this lane: text | Claude Fable 5.1 (prose_writer.py, clean context; writer.log says model=claude-fable-5-1) | same | same | same | same |
 | this lane: council, rounds 1-2 | GPT 6.3 Astra | same | same | same | same |
@@ -48,3 +48,18 @@ The earlier steps come from RESUBMIT-ATTRIB/attribution.json, as updated by DEEP
 
 - The grub#49 body links two tracker proof folders (issue-49 and issue-49-qemu), and the kloak#59 body links two (Whonix__kloak__60 and Whonix__kloak__issue-59). When the pipeline adds the model table, it should move all of a body's proof links to the same commit.
 - The previous run of this lane ended with "EMFILE: too many open files" in omo before it wrote any file, so this run started from scratch.
+
+## Holds of 16 Dec answered (06:23 UTC, Claude Opus 5.5)
+
+The pre-judges held Whonix-Installer#4, grub#49, kloak#59 and landing-zone#78 for one reason: the proof pages had no per-step model list. That list is written by the pipeline (models_step.py) from each item's `models` record, so this lane changed only the records and notes, in place (item files now newer than the verdicts). No body or title changed, so no new council round was run: each final text is still the round-2 cut.
+
+| issue | what changed in the item | open point for the orchestrator |
+|---|---|---|
+| Whonix-Installer#4 | `models` rewritten in plain words (models_step.py publishes it verbatim, so no lane IDs or tool names); text step names GPT 6.3 Astra's cuts; kind judgement now names the cross-family check (Claude Opus 5.5, stays [bug:low]) instead of unknown | none: one proof link, the one in `proof` |
+| grub#49 | same rewrite; a `patch` key added because the body says the AI wrote the two diffs (session not recorded) | models_step.py repoints only the folder in `proof` (issue-49-qemu). The second link, proofs/TrenchBoot__grub__issue-49/README.md, needs pointing at the same commit after the run (URL commit only, no text change) |
+| kloak#59 | same rewrite | same: the second link, proofs/Whonix__kloak__issue-59/README.md, needs pointing at the commit models_step.py makes for Whonix__kloak__60 |
+| landing-zone#78 | same rewrite | none: one proof link, the one in `proof` |
+
+anon-gw-anonymizer-config#10 stays held by the orchestrator (superseded by the withdrawal of PR #11); it isn't touched.
+
+Model record for this pass: reading the holds, attribution.json, SEC-KIND-XFAM and the council records, and rewriting the four records, by Claude Opus 5.5 (this session); no refusal fallback answered.

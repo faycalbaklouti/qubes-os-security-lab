@@ -4,7 +4,7 @@ R4.3, qubes-gui-daemon-4.3.20-1.fc41 (4.3.18-1 fails the same assertion).
 
 ### Brief summary
 
-qubes-guid aborts with exit status 134 when a `-p NAME=c:...` cardinal list has an empty element or 1000 values. The daemon exits before it shows any window of the qube. This isn't a security issue: only a dom0 user or script supplies these values.
+qubes-guid aborts before showing any qube window when a `-p NAME=c:...` cardinal list has an empty element or 1000 values. This isn't a security issue: only a dom0 user or script supplies these values.
 
 ### Steps to reproduce
 

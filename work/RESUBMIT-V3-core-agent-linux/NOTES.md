@@ -32,3 +32,8 @@ guide read: qubes-core-agent-linux 2026-12-16T00:40:30Z (references/repos/qubes-
 - No context compaction happened in this session, so the skills were loaded once (first line of these notes).
 - 2026-12-16T03:32:33Z STATUS written.
 
+
+## Hold fix for item 704 (Claude Opus 5.5, session started 2026-12-16T06:16:55Z)
+
+skills loaded: qubes-code-quality qubes-description-quality clear-human-communication 2026-12-16T06:21:05Z
+guide read: qubes-core-agent-linux 2026-12-16T06:21:05Z (references/repos/qubes-core-agent-linux.md)

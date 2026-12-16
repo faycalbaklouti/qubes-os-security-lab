@@ -35,3 +35,15 @@ Outputs: `ISSUE-qubes-issues-<n>/style-check.txt`. The writer drafts failed on t
 | Council critic (plan, cut, reader, all rounds) | GPT 6.3 Astra |
 
 Council records: COUNCIL/RESUBMIT-V3-ISSUES-qi-13-qubes-issues-11405/round-1..2, COUNCIL/RESUBMIT-V3-ISSUES-qi-13-qubes-issues-11418/round-1..3, each with RESPONSES.md.
+
+
+## Hold answers (16 Dec, after the 04:56Z pre-judge holds)
+
+| Issue | Hold point | Answer |
+|---|---|---|
+| #11405 | No "Models used for each step" section on the proof page | Pipeline step: models_step.py writes it from the item's `models` record (one key per step) and repoints the proof links. This lane can't run it because it pushes to the tracker. Item updated in place. |
+| #11418 | Same models section | Same answer as #11405. |
+| #11418 | Proof README lead argued the old security framing | Already fixed at tracker c57aee724 (lane REV-1041-BEN): the "compromised qube" sentence is gone and the lead says it isn't a security issue. Only README.md changed in that folder since 9f1cb76a, so the repointed links still show every quoted log line. |
+
+No body or title changed, so there was no new council round. Both items now carry `body_sha256` in place of `planned_body_sha256` (same value), because models_step.py only refreshes `body_sha256` when it repoints links. For the orchestrator: models_step.py's automatic selection skips items that already have a verdicts/ or prejudge/ entry, so run it with these two item ids. Model for this pass: Claude Opus 5.5.
+

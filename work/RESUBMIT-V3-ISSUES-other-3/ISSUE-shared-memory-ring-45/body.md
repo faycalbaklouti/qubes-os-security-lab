@@ -2,7 +2,7 @@ A client qube or the net qube can write an impossible producer index into a shar
 
 `Ring.Rpc.Back.ack_requests` and `Ring.Rpc.Front.ack_responses` loop `while cons != prod` on the index the peer wrote, without checking whether `prod - cons` exceeds the ring size ([ring.ml#L271-L279](https://github.com/mirage/shared-memory-ring/blob/8278e6ea61c49438831ec1a18793eb9fc3d81c67/lib/ring.ml#L271-L279), and the same loop at L176-L184). With an index behind the consumer, or far ahead of it, they process more entries than the ring can hold. 
 
-On bare-metal Qubes OS 4.3.2, a hostile client qube sent 3 valid TX requests and then wrote `req_prod = 1` while the firewall's `req_cons` was 3. On main (`8278e6e`) the firewall died and an innocent client lost ping, DNS, UDP and HTTP. A hostile net qube writing `rsp_prod = 0xfffffff0` on the firewall's RX ring crashed it the same way. Logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5eafd3b0422fd595b86fd53547278c7ba931453d/proofs/mirage__shared-memory-ring__46/README.md
+On bare-metal Qubes OS 4.3.2, a hostile client qube sent 3 valid TX requests and then wrote `req_prod = 1` while the firewall's `req_cons` was 3. On main (`8278e6e`) the firewall died and an innocent client lost ping, DNS, UDP and HTTP. A hostile net qube writing `rsp_prod = 0xfffffff0` on the firewall's RX ring crashed it the same way. Logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/41496d654fc5c0b4c01e80d49f2f5bc85ae57d26/proofs/mirage__shared-memory-ring__46/README.md
 
 The 32-bit wraparound cases were not run live (that would take billions of requests); only the unit tests cover them.
 

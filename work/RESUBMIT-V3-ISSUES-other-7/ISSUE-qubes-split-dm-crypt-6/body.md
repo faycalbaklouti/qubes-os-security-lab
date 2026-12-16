@@ -14,7 +14,7 @@ I expected both disposables to stop, as they did after a successful attach and d
 
 A failed attach should release the device and stop both disposables. `detach` should also handle an incomplete attach. Until then, running `qvm-kill` on the device and header disposables named in the failed attach output works.
 
-I tested a wrong key file only, not a mistyped passphrase or Ctrl-C. Run script and raw log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/714d2dbd0b3e6f7779bdd43cdb80812e223c4570/proofs/rustybird__qubes-split-dm-crypt__cleanup-and-detach/README.md
+I tested a wrong key file only, not a mistyped passphrase or Ctrl-C. Run script and raw log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/rustybird__qubes-split-dm-crypt__cleanup-and-detach/README.md
 
 <details><summary>Decisive lines from the log</summary>
 

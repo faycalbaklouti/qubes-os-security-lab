@@ -4,7 +4,7 @@ Examples 1 and 2 now allow only `+444` instead of `*` (every port). Example 3's 
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested on bare metal with Qubes OS 4.3.2, three Fedora 44 app qubes and no net qube (https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2530edd2810898cd30a7c179ca32d3a36972600d/proofs/QubesOS__qubes-doc__1787-connecttcp-one-port/README.md). Under examples 1 and 2, the service I started on port 8443 answered, and port 445 went to `mytcp-service`. With `+444`, dom0 refused port 8443 under both rules, port 445 reached `mytcp-service-bis`, and reverting the change made port 8443 answer again. Examples 1 to 4 work (4 after a qube restart), and the Read the Docs build gave 0 warnings before and after. I didn't test Debian templates or the `sys-gui-vnc` setup linked here from the GUI domain page.
+I tested on bare metal with Qubes OS 4.3.2, three Fedora 44 app qubes and no net qube (https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-doc__1787-connecttcp-one-port/README.md). Under examples 1 and 2, the service I started on port 8443 answered, and port 445 went to `mytcp-service`. With `+444`, dom0 refused port 8443 under both rules, port 445 reached `mytcp-service-bis`, and reverting the change made port 8443 answer again. Examples 1 to 4 work (4 after a qube restart), and the Read the Docs build gave 0 warnings before and after. I didn't test Debian templates or the `sys-gui-vnc` setup linked here from the GUI domain page.
 
 </details>
 
@@ -28,7 +28,7 @@ qubes.ConnectTCP +445 untrusted @default allow target=mytcp-service-bis
 SERVICE-445 on mytcp-service (not the qube example 3 names for port 445)
 ```
 
-Log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/71b4844d6b5029299209658444f018d230fa3763/proofs/QubesOS__qubes-doc__1787-connecttcp-one-port/logs/connecttcp.txt#L41-L114
+Log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-doc__1787-connecttcp-one-port/logs/connecttcp.txt#L41-L114
 
 </details>
 
@@ -50,7 +50,7 @@ qubes.ConnectTCP +445 untrusted @default allow target=mytcp-service-bis
 SERVICE-445 on mytcp-service-bis (the qube example 3 names for port 445)
 ```
 
-Log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/71b4844d6b5029299209658444f018d230fa3763/proofs/QubesOS__qubes-doc__1787-connecttcp-one-port/logs/connecttcp.txt#L116-L204
+Log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-doc__1787-connecttcp-one-port/logs/connecttcp.txt#L116-L204
 
 </details>
 
@@ -71,7 +71,7 @@ active
 SERVICE-444 on mytcp-service (the service the page opens)
 ```
 
-Log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/71b4844d6b5029299209658444f018d230fa3763/proofs/QubesOS__qubes-doc__1787-connecttcp-one-port/logs/connecttcp.txt#L116-L229
+Log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-doc__1787-connecttcp-one-port/logs/connecttcp.txt#L116-L229
 
 </details>
 

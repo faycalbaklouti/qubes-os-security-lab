@@ -12,11 +12,11 @@ I tested a Windows 11 qube in seamless mode on bare-metal Qubes OS 4.3.2, replac
 
 Before (stock, Notepad window blank):
 
-![before](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/579e3156fe4a2736c63d3aa21b5f2713785bb613/proofs/QubesOS__qubes-gui-agent-windows__15/runs/pr15-before-stock/screen-2-800x600.png)
+![before](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-gui-agent-windows__15/runs/pr15-before-stock/screen-2-800x600.png)
 
 After (this branch, window renders):
 
-![after](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/579e3156fe4a2736c63d3aa21b5f2713785bb613/proofs/QubesOS__qubes-gui-agent-windows__15/runs/pr15-after-pr15/screen-2-800x600.png)
+![after](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-gui-agent-windows__15/runs/pr15-after-pr15/screen-2-800x600.png)
 
 </details>
 

@@ -1,0 +1,2 @@
+cd /srv/lanes/RESUBMIT-V3-Whonix-qubes-whonix/work/PR-11/e2e; while kill -0 1324616 2>/dev/null; do sleep 10; done; echo "ARM base done"
+for a in 'revert revert.deb attack 1' 'head head.deb attack 0' 'head-regression head.deb regression 1'; do set -- $a; ssh dom0 "INSTALLED=$4 bash /root/e2e/RV3QW11/run2.sh $1 /root/e2e/RV3QW11/$2 $3" > /srv/lanes/RESUBMIT-V3-Whonix-qubes-whonix/work/PR-11/e2e/$1.log 2>&1; echo "ARM $1 rc=$?"; done; echo E2E-DONE

@@ -1,0 +1,1 @@
+Answers to the plan round are in round-1/RESPONSES.md. Results: fix-only commit 404 passed, both commits 407 passed, black and pylint clean. On main plus the tests the two invalid cases fail and the valid registration passes. Diff against main: 2 files, +68 -6 (posted head +292 -38).

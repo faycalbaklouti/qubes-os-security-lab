@@ -14,7 +14,7 @@ Tree of the final branch: `3df6793cc90d36c313ef67f2d8a07b9a035f53af`. The fix (`
 
 ## Live test (12-13 Dec, same code)
 
-The earlier record has the full run: Qubes OS 4.3.2 in a nested lab (KSM on at L0), stock `qubes-core-admin-client` 4.3.36 against 4.3.36 plus this fix built and installed as RPMs (the `main` packages do not install on R4.3, so the fix was backported to v4.3.36, where it applies unchanged).
+The earlier record has the full run: Qubes OS 4.3.2 running as a KVM guest (`logs/environment.txt`), stock `qubes-core-admin-client` 4.3.36 against 4.3.36 plus this fix built and installed as RPMs (the `main` packages do not install on R4.3, so the fix was backported to v4.3.36, where it applies unchanged).
 
 | | 4.3.36 | 4.3.36 + fix |
 |---|---|---|
@@ -22,7 +22,7 @@ The earlier record has the full run: Qubes OS 4.3.2 in a nested lab (KSM on at L
 | `get_blind("dom0").klass` | `AssertionError` | `AdminVM` |
 | normal-use set (create and remove a qube, remove one in-use qube, klass of other qubes, `qvm-ls`, `qvm-prefs dom0 klass`) | | same output |
 
-Record and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/651eb7a3ddb5017d79cc7f3ef41bd8c13a8d73d6/proofs/QubesOS__qubes-core-admin-client__vm-klass-dom0/README.md (the PR body names the test qubes t1 and t2; the logs call them e2e-if1-t1 and e2e-if1-t2).
+Record and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/651eb7a3ddb5017d79cc7f3ef41bd8c13a8d73d6/proofs/QubesOS__qubes-core-admin-client__vm-klass-dom0/README.md (the PR body names the test qubes t1 and t2. The raw logs use throwaway qube names with a lane prefix; this page uses role names.).
 
 ## Unit tests and CI on this branch (16 Dec)
 
@@ -44,3 +44,5 @@ The CI runs used commits `8aabb40` and `106ffb6`, which have the same trees as t
 
 - A management or GUI qube whose policy hides dom0 from `admin.vm.List`: there `klass` on dom0 now raises `KeyError` where it raised `AssertionError`.
 - Bare metal; `main` (4.4) only through the unit tests.
+
+Written with AI assistance: AI models ran these tests and wrote this page, and nothing on it was checked by hand.

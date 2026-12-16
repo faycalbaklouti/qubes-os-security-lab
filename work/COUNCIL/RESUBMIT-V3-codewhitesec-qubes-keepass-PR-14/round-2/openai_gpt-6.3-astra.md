@@ -1,0 +1,13 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- `qubes-keepass-dom0.sh:19`: “i3 prints” attributes the output to the window manager rather than `xprop` (S3). | Use `# xprop shows one window id with i3 and a trailing ", 0x0" with xfwm4.` Keep the comment because it explains the delimiter (`PRS.md` §4, [core-admin#876](https://github.com/QubesOS/qubes-core-admin/pull/876)).
+- Commit opening: “qubes-keepass-dom0.sh does nothing on Xfce” names the file before the symptom and leaves “nothing” vague (W1, T1). | Use “The keyboard shortcut doesn't open the credential menu on Xfce.” The project's README describes that interaction. ([github.com](https://github.com/codewhitesec/qubes-keepass?utm_source=openai))
+- Commit mechanism: “xfwm4 sets … and get_id kept” and “The script then found no qube and never called qvm-run” mix present and past behavior (S4, S6). | Use “xfwm4 sets two values for _NET_ACTIVE_WINDOW. get_id takes the last one, 0x0, so the script cannot identify the qube.” Retain the first-ID rationale and i3 compatibility explanation.
+- Scope and reuse | Keep the change in `get_id()` and the existing Bash expansion idiom. Leave `get_xprop()`, callers, dependencies and unrelated lint findings alone. The diff introduces no second parser or conditional. This follows C1.2, C2.1 and C3.7. The supplied norms describe QubesOS repositories, so they establish no separate codewhitesec preference.
+- Verification | Keep the existing test approach rather than introducing a harness. `wm-check-options.log` establishes the corrected xfwm4 ID and unchanged i3 invocation with a stubbed `qvm-run`. `shellcheck.log` shows unchanged diagnostics and successful syntax checking. Reuse the reported identical-tree hardware proof, but link it separately in the PR verification fold. Neither that proof nor the revised PR body was supplied for review (`PRS.md` §4, D2.6).
+- Commit structure and classification | Keep one commit, the imperative subject, the same-repository `Fixes #10` trailer and `[bug:mid]` on the PR title only. The observed failure is functional; no security impact is demonstrated (`PRS.md` §§2.5, 3; `ISSUES.md` §5). The commit checker returned zero failures and zero warnings.
+
+CHOICE: A. It follows the neighboring shell idiom and preserves the tree covered by the reported hardware test. B avoids parsing the default display format but introduces unfamiliar `xprop` formatting syntax for the same observed result. C adds a dom0 dependency. The project's documented i3 setup makes preserving that case decisive. ([github.com](https://github.com/codewhitesec/qubes-keepass/blob/main/README.md?utm_source=openai))
+
+VERDICT: ready after the non-blocking changes

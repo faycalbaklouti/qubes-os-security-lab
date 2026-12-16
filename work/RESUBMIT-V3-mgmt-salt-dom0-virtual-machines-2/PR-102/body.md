@@ -14,13 +14,13 @@ All 15 checks pass with this commit, and 11 fail on `main`. They cover a new `rw
 
 I rendered `sys-gui-gpu` and `sys-gui-vnc` without setting them up. I didn't run the in-qube part of the formula or log in to the `sys-gui` session.
 
-All logs are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9bd0b3a83206efc010a06de472701941d034ebd0/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__gui-global-permissions/README.md).
+All logs are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__gui-global-permissions/README.md).
 
 </details>
 
 <details><summary>Before: main (4.4.0 RPM), after the change from rwx to ro</summary>
 
-From [run-main-4.4.0.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9bd0b3a83206efc010a06de472701941d034ebd0/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__gui-global-permissions/run-main-4.4.0.log):
+From [run-main-4.4.0.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__gui-global-permissions/run-main-4.4.0.log):
 
 ```
 $ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.highstate 2>&1 | tee /root/gui-permissions-test/2-rwx-to-ro.log; echo "exit code: ${PIPESTATUS[0]}"
@@ -55,7 +55,7 @@ checks: 15, failed: 11
 
 <details><summary>After: this commit (4.4.0 RPM), the same step</summary>
 
-From [run-fix-4.4.0.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9bd0b3a83206efc010a06de472701941d034ebd0/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__gui-global-permissions/run-fix-4.4.0.log):
+From [run-fix-4.4.0.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__gui-global-permissions/run-fix-4.4.0.log):
 
 ```
 $ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.highstate 2>&1 | tee /root/gui-permissions-test/2-rwx-to-ro.log; echo "exit code: ${PIPESTATUS[0]}"
@@ -91,7 +91,7 @@ dom0: stats_interval is 3 (was 3)
 
 <details><summary>Regression: this commit, state reapplied with unchanged pillar</summary>
 
-From [run-fix-4.4.0.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9bd0b3a83206efc010a06de472701941d034ebd0/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__gui-global-permissions/run-fix-4.4.0.log). The last line ends the script's result list.
+From [run-fix-4.4.0.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__gui-global-permissions/run-fix-4.4.0.log). The last line ends the script's result list.
 
 ```
 $ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.highstate 2>&1 | tee /root/gui-permissions-test/3-unchanged.log; echo "exit code: ${PIPESTATUS[0]}"

@@ -1,6 +1,6 @@
 In `PrivleapCommon.parse_config_file` (`f78dcfdd`), `current_stream_stdin` is not reset when starting a new `[action:...]` section (and duplicate `StreamStdin` keys are accepted). The next action in the same file inherits `StreamStdin=true` if it omits the key.
 
-Expected: each action takes `StreamStdin` only from its own section, and a second `StreamStdin` key in one action is a configuration error.
+Expected: `StreamStdin` applies only to its action. Repeating it in one section is a configuration error.
 
 <details><summary>privleap 3:7.2-1 built from f78dcfdd</summary>
 

@@ -75,6 +75,6 @@ exit=124
 
 </details>
 
-Steps, runner script and full log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3f3c764431bf647656a30b4b6e6b8b2c87b0638a/proofs/QubesOS__qubes-issues__11373-steps/README.md
+Steps, runner script and full log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-issues__11373-steps/README.md
 
 Written with AI assistance: AI models found the bug, ran the steps on Qubes OS 4.3.2 and wrote this text, with nothing checked by hand.

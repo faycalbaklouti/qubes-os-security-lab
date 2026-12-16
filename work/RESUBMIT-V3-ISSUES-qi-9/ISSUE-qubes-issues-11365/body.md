@@ -1,10 +1,10 @@
 ### Qubes OS release
 
-R4.3.2, qubes-core-dom0-4.3.53-1.fc41 in dom0.
+R4.3.2, qubes-core-dom0-4.3.53-1.fc41.
 
 ### Brief summary
 
-A qube can start with the manually set IP of a qube already running on the same net qube. Its firewall rules then replace the running qube's rules for that IP. This usually happens when users clone a running qube with a manually set IP and start the clone before the original stops.
+A qube can start with the manually set IP of a qube already running. Its firewall rules then replace the running qube's rules. This happens when users clone a running qube with a manually set IP and start the clone before the original stops.
 
 ### Steps to reproduce
 
@@ -25,13 +25,12 @@ Both qubes run with 10.137.0.250, and step 6 prints `action=accept`.
 
 ### Additional information
 
-- In my test, 3 pings from `work-a` left the net qube after `work-b` started, even though the only rule on `work-a` is drop.
-- Cause: the net qube stores firewall rules by IP address in QubesDB (`/qubes-firewall/<ip>/`): https://github.com/QubesOS/qubes-core-admin/blob/d092db8bd99f77b08eefa6e63e39b3313c26db34/qubes/vm/mix/net.py#L515
+- Cause: the net qube stores firewall rules by IP address in QubesDB: https://github.com/QubesOS/qubes-core-admin/blob/d092db8bd99f77b08eefa6e63e39b3313c26db34/qubes/vm/mix/net.py#L515
 - Workaround: run the qubes one at a time, or give the clone a different IP before starting it (untested).
-- Fix: QubesOS/qubes-core-admin#1011 (open). Halted qubes may still share an address, but a qube won't start or connect while another running qube uses the same address on that net qube.
-- Proof, on stock and with the PR: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/aaf9a9ed5c59e68d9af139408155b97bbd3bdddb/proofs/QubesOS__qubes-core-admin__1011/README.md
+- Fix: QubesOS/qubes-core-admin#1011.
+- Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/aaf9a9ed5c59e68d9af139408155b97bbd3bdddb/proofs/QubesOS__qubes-core-admin__1011/README.md
 
-<details><summary>Decisive lines from the stock run (net qube test-firewall)</summary>
+<details><summary>Decisive lines from the stock run (its net qube test-firewall stands in for sys-firewall)</summary>
 
 ```
 ### A work-a: manually set IP 10.137.0.250, single rule drop, running

@@ -24,7 +24,7 @@ Keep. The code is Claude Fable 5.2's (lane EXP-U46-FABLE-PR, 14 Dec, checked in 
 | prose 1 | prose (cut-only, reader test) | `PR-70/body-round1.md` | clean, 16 cuts, lead restated; 15 taken, 1 rejected (W12) | GPT 6.3 Astra | `COUNCIL/RESUBMIT-V3-openqa-tests-qubesos-PR-70-body/round-1/RESPONSES.md` |
 | prose 2 | prose (cut-only, reader test) | `PR-70/body-round2.md` | clean, 7 cuts, lead restated; 6 taken, 1 rejected (fold length) | GPT 6.3 Astra | `COUNCIL/RESUBMIT-V3-openqa-tests-qubesos-PR-70-body/round-2/RESPONSES.md` |
 
-The plan's decision is at the end of `PR-70/PLAN.md`. There was no third plan round: both rounds' points were accepted and applied, and the skill decides after the plan round. The final body (`PR-70/body.md`, sha256 `35da31398e414da1839cf3a770908c875cca46b0620f6a0a62a717e73abb6e5a`) is round 2's cut text with one rejected cut, as its RESPONSES.md records. The rounds of the first post (lane EXP-U46-FABLE-PR, 14 Dec, 12 rounds including the shape round 4 on the same tree) are in `COUNCIL/EXP-U46-FABLE-PR/`.
+The plan's decision is at the end of `PR-70/PLAN.md`. There was no third plan round: both rounds' points were accepted and applied, and the skill decides after the plan round. The body after the prose rounds (`PR-70/body.pre-holdfix-1.md`, sha256 `35da31398e414da1839cf3a770908c875cca46b0620f6a0a62a717e73abb6e5a`) is round 2's cut text with one rejected cut, as its RESPONSES.md records. Hold fix 1 below replaced its `PROOF_URL` placeholder: `PR-70/body.md`, sha256 `18b4203a823dd2c6b10c515202e5014b51c4d46bdbb7d2b77b1a77761cf1f3d1`. The rounds of the first post (lane EXP-U46-FABLE-PR, 14 Dec, 12 rounds including the shape round 4 on the same tree) are in `COUNCIL/EXP-U46-FABLE-PR/`.
 
 The writer ran five times in a clean context, each run after a fix to the fact sheet. I never edited a writer's text. NOTES.md says why runs 1 to 4 were not used: two errors that came from my fact sheet, a style-check FAIL on the security grounds, and claims beyond the evidence.
 
@@ -43,6 +43,7 @@ From the transcripts on aws2 (`/srv/lanes/<lane>/out.jsonl`, counted by the mode
 | judge of the first post | Claude Opus 5.5 | `JUDGE-QUEUE/verdicts/EXP-U46-FABLE-PR.json` |
 | this lane: decision, owner note, plan, fact sheet, council answers, push notes, queue item, disclosure sentence, compile and pyflakes re-run | Claude Opus 5.5 (all assistant messages `anthropic/claude-opus-5-5`, no fallback turn) | `/srv/lanes/RESUBMIT-V3-openqa-tests-qubesos/out.jsonl` |
 | this lane: PR description | Claude Opus 5.5 through `prose_writer.py` in a clean context (5 runs, all `claude-opus-5-5`; run 5 taken) | `PR-70/writer.out`, `PR-70/writer.try*.out` |
+| this lane, hold fix 1: `PROOF_URL` replaced with the proof README permalink, item updated | Claude Opus 5.5 (this session: `PI_MODEL=claude-opus-5-5`) | `PR-70/PLAN.md`, "Hold fix 1" |
 | this lane: shape round on tree `e407fbde`, plan rounds 1 and 2, prose rounds 1 and 2 | GPT 6.3 Astra | `COUNCIL/RESUBMIT-V3-openqa-tests-qubesos-PR-70-*/` |
 
 The code author (Claude Fable 5.2) and this lane's shape critic (GPT 6.3 Astra) are of different families. So are the text author (Claude Opus 5.5) and the plan and prose critics (GPT 6.3 Astra).
@@ -62,3 +63,9 @@ The code author (Claude Fable 5.2) and this lane's shape critic (GPT 6.3 Astra) 
 - No duplicate: this is the rework of our own open PR, and no other RESUBMIT lane or queue item names this repository.
 - Every number and claim in the body appears in the proof README it links, or verbatim in the published logs. The title, the tag and the proof link are unchanged.
 - Follow-up that stays with the orchestrator, not in this PR: the API takes the PR head when it handles a queued `openQArun`, not the head the requester reviewed (`run_test_pr()` on `main`; noted by lane EXP-U46-FABLE-PR and its independent review).
+
+## Hold fix 1 (16 Dec, pre-judge verdict of 04:57 UTC)
+
+- `PROOF_URL`: fixed. The testing fold now ends with the permalink of `proofs/QubesOS__openqa-tests-qubesos__repo-artifact-symlinks/README.md` at tracker 4c136ed6, and the page answers HTTP 200. That line is the only change, against `PR-70/body.pre-holdfix-1.md`. style-check: 0 failures, 0 warnings. render_md.py: 0 errors. No new plan or prose round was run, because no sentence was written or cut (`PR-70/PLAN.md`, "Hold fix 1").
+- Proof page model list: left for the orchestrator, as the item's notes say. The lane can't write the tracker, and `models_step.py` writes the 'Models used for each step' table from the item's `models` field. It skipped this item because `verdicts/RESUBMIT-V3-openqa-tests-qubesos-PR-70.json` exists. Run `models_step.py RESUBMIT-V3-openqa-tests-qubesos-PR-70` (or supersede the verdict) before the next pre-judge. The `models` field has one key per step and records this fix in `text`. Whether the 14 Dec one-line `Models used:` line comes off the proof README is also the orchestrator's decision. Other pages the tool has listed keep it.
+- The item file is updated in place (`body_sha256_at_queue` `18b4203a823dd2c6b10c515202e5014b51c4d46bdbb7d2b77b1a77761cf1f3d1`). It is newer than the verdict.

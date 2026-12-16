@@ -8,15 +8,15 @@ One commit that replaces the PR's only commit `5c563688657892d5c1a22113f1dbcbfcf
 
 | | |
 |---|---|
-| Bundle | `PR-20/qubes-core-agent-windows-20.bundle`, ref `refs/heads/fix/open-url-web-only`, sha256 `a668993ae8dd6b793e0a2a8e5fc951b58cd99d33e4e8a385a8c0ec72d526ad41`; needs `02d51a15` |
-| Commit (unsigned) | `feeff7069b990967d3cf9ed579bea2c88dd58d01` |
+| Bundle | `PR-20/qubes-core-agent-windows-20.bundle`, ref `refs/heads/fix/open-url-web-only`, sha256 `527e552dd177a29582a3d990e39474dc12b015bab78e99be3ec8b76ab0184d4b`; needs `02d51a15` |
+| Commit (unsigned) | `ab69bc769e4fd38d1db6dc7af5ef3ff95c791422` (code written again in lane RESUBMIT-V3-core-agent-windows on 16 Dec 06:23 UTC by Claude Opus 5.5, from `main` with the edit tool; same tree as the reviewed and tested commits `ff064ef2` and `feeff706`, same message as `feeff706`) |
 | Tree, as reviewed in the shape round | `8e31a0db68ea83db4edcb7db0c7487eb33b067a0` |
 | Parent | `02d51a15f681ffc9207e2c02d823126c672c105d` (`main`, unchanged since 21 Oct 2026) |
 | Author and committer | faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com> |
 | Diff against `main` | 1 file, 33 insertions, 6 deletions (the PR head has 72 and 10) |
 | Commit message | `PR-20/commit-msg.txt` (no trailer) |
 | Title | `PR-20/pr-title.txt`: `open-url: open only http, https and ftp URLs [sec:mid]` (the new commit subject plus the tag set on 14 Dec) |
-| Body | `PR-20/body.md` (write the proof permalink where it says https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b383348d3dd474b19170f49efb30c2b4f99e861e/proofs/QubesOS__qubes-core-agent-windows__20-rewrite/README.md) |
+| Body | `PR-20/body.md` (write the proof permalink where it says PROOF_URL) |
 
 ## Steps
 
@@ -24,9 +24,9 @@ One commit that replaces the PR's only commit `5c563688657892d5c1a22113f1dbcbfcf
 2. In a clone of the fork: `git fetch <bundle> fix/open-url-web-only`, check out `FETCH_HEAD`, and compare `git rev-parse 'HEAD^{tree}'` with the tree above and `git log -1 --format='%an <%ae> | %cn <%ce>'` with the identity above.
 3. Sign (`git commit --amend --no-edit -S`). The tree must stay `8e31a0db...`, and `git log -1 --format=%B` must equal `PR-20/commit-msg.txt` with no `Co-authored-by` line.
 4. `git push --force-with-lease=fix/open-url-web-only:5c563688657892d5c1a22113f1dbcbfcf3779dec <fork> HEAD:fix/open-url-web-only`. A force-push, because the PR has one commit and the new one replaces it.
-5. Publish `proof-for-publish/QubesOS__qubes-core-agent-windows__20-rewrite/` from this lane's dir as `proofs/QubesOS__qubes-core-agent-windows__20-rewrite/` (beside the existing `proofs/QubesOS__qubes-core-agent-windows__20/`, which its README links). Put the permalink of its README.md where `body.md` says https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b383348d3dd474b19170f49efb30c2b4f99e861e/proofs/QubesOS__qubes-core-agent-windows__20-rewrite/README.md.
+5. Publish `proof-for-publish/QubesOS__qubes-core-agent-windows__20-rewrite/` from this lane's dir as `proofs/QubesOS__qubes-core-agent-windows__20-rewrite/` (beside the existing `proofs/QubesOS__qubes-core-agent-windows__20/`, which its README links). Put the permalink of its README.md where `body.md` says PROOF_URL. The folder was published once at `b383348d`; publish it again, because its README changed on 16 Dec (the pushed commit is now `ab69bc76`, and a per-step model table replaced the one-line model list), so the body must link the new permalink.
 6. Replace the PR body with `body.md` (one edit) and the title with `pr-title.txt` if you agree with it.
-7. No reply: nobody asked for a change after omeg's approval. The force-push outdates his approval; the body says what differs from the version he approved.
+7. No reply: nobody asked for a change after omeg's approval. The force-push outdates his approval; the body says what differs from the version he approved. Voiding that approval is the orchestrator's decision (resubmit_apply.py refuses to do it on its own); see the item's notes.
 8. After the push, check `policy/qubesos/code-signing` and the GitLab pipeline on the new head.
 
 ## Records

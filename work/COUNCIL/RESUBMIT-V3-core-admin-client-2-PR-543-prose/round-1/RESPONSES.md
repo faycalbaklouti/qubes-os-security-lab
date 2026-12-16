@@ -1,0 +1,6 @@
+# Responses, prose round 1, PR 543 (RESULT: clean)
+
+Body: all 9 cuts taken. PR-543/body.md = cut-body-r1.md with the leading blank line, trailing spaces and one double space removed; one required fact restored after the cut: "On bare-metal Qubes OS 4.3.2, the restored qube listed all qubes." became "This was shown on bare-metal Qubes OS 4.3.2, where the restored qube listed all qubes." (the security ground "what was shown"; style-check FAILed security-grounds on the cut text). Otherwise no word changed. The text keeps the four security grounds in the first paragraph (attacker who controls a backup, the tags in qubes.xml applied by the restore disposable, dom0 restore-only Admin API permissions, opt-in --paranoid-mode, shown on bare-metal Qubes OS 4.3.2); style-check's security-grounds check passes.
+Deleted sentence "It still reads each qube's tag list only once, so an ordinary restore makes the same Admin API calls as before.": not restored (no behaviour change; the shape review covered it).
+Reader answer 5 (cleanup after a failed or interrupted restore): finalize_tags() runs from run()'s finally block, unchanged by this PR; not added to the text. Answer 6 quotes the disclosure, which stays.
+Title: no cuts. "backup: drop restore-only tags from restored qubes [sec:low]" (the fix commit's subject; tag from the cross-family kind review).

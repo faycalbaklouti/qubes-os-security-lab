@@ -5,16 +5,16 @@ Author model of this lane: Claude Opus 5.5 (`anthropic/claude-opus-5-5`; Fable 5
 | Issue | Result | Council | Queue item |
 |---|---|---|---|
 | [Kicksecure/open-link-confirmation#5](https://github.com/Kicksecure/open-link-confirmation/issues/5) | written (body only; title kept) | plan r1 clean; prose r2 blocking (fix not stated), r3 clean | `JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-other-4-open-link-confirmation-5.json` |
-| [Kicksecure/privleap#11](https://github.com/Kicksecure/privleap/issues/11) | **held, not queued**: round 3 still blocking | plan r1 blocking (answered); prose r2 and r3 blocking on the same reader point | none |
+| [Kicksecure/privleap#11](https://github.com/Kicksecure/privleap/issues/11) | written (body only; title kept); quoted first sentence kept byte for byte | plan r1 blocking (answered); prose r2, r3 blocking (reader asked for a change); r4 `--kind issue` (granted by the orchestrator) clean | `JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-other-4-privleap-11.json` |
 | [Kicksecure/sdwdate#60](https://github.com/Kicksecure/sdwdate/issues/60) | written (body only; title kept); fixes two false statements in the live body | plan r1 blocking (answered); prose r2 clean | `JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-other-4-sdwdate-60.json` |
 | [Kicksecure/systemcheck#7](https://github.com/Kicksecure/systemcheck/issues/7) | written (body and title) | plan r1 blocking (answered); prose r2 clean | `JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-other-4-systemcheck-7.json` |
 | [Kicksecure/tor-control-panel#6](https://github.com/Kicksecure/tor-control-panel/issues/6) | written (body and title); steps re-run live as written | plan r1 blocking (answered); prose r2 clean | `JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-other-4-tor-control-panel-6.json` |
 
 Council records: `/srv/qubes-lab/runs/completion-20261212/COUNCIL/RESUBMIT-V3-ISSUES-other-4-<repo>-<number>/round-N/` (each round has SUMMARY.md and RESPONSES.md). Lane folders: `/srv/qubes-lab/runs/completion-20261212/RESUBMIT-V3-ISSUES-other-4/ISSUE-<repo>-<number>/` (FACTS.md, PLAN.md, body.md, title.txt where changed, style-check.txt).
 
-## privleap#11: why it is held
+## privleap#11: round 4 (16 Dec, resume)
 
-The maintainer (ArrayBolt3) answered on 13 Dec by quoting our first sentence in two parts; it stays byte for byte in every version. Both defects are fixed on his branch `arraybolt3/trixie` (64790b1 resets `current_stream_stdin` per section; b147e2b rejects a second `StreamStdin` key), not merged into master `f78dcfdd` yet (checked over git, 16 Dec). The council's reader asked in rounds 2 and 3 for the change the issue proposes; the round-1 critic had asked to leave the branch status out, and the maintainer doesn't need a fix proposed by us. Decision for the orchestrator: (a) add "Both are fixed on ArrayBolt3's arraybolt3/trixie branch (64790b1, b147e2b), not merged into master yet." to `ISSUE-privleap-11/body-held.md` and queue it, or (b) leave the live body as it is until he merges (my recommendation: (b); the only stale part of the live body is the link to our patch, and the thread already says where the fix is). The held text, a fresh 16 Dec run with neutral names (`rerun-16dec.log`) and its proof folder are ready.
+The orchestrator granted round 4 as `--kind issue`, which gates only on what goes wrong. Round 4 came back clean. The reader still found no change proposed, but that no longer blocks, and ArrayBolt3's fixes are on his branch. I rejected cut 1 because it rewrote the first sentence, which ArrayBolt3 quoted in two parts on 13 Dec. I accepted cut 2, the Expected line. The final body is the round-4 cut text with line 1 restored, as recorded in round-4/RESPONSES.md. Style-check: 0 FAIL, 5 WARN, the same as listed below for the earlier version: the lead, S11 and W11 sit on the quoted sentence, and S6 on the required disclosure sentence. The proof folder `Kicksecure__privleap__issue-11-v3` is not published yet, so the item's `proof` is that folder and the body has `PROOF_URL` once. Round 4 is also the GPT 6.3 Astra entry for this item in the model record below.
 
 ## Corrections of the live bodies (facts checked 16 Dec)
 
@@ -40,7 +40,7 @@ Under `/srv/qubes-lab/runs/completion-20261212/RESUBMIT-V3-ISSUES-other-4/proof-
 
 - All: S6 semicolon and long sentence on the last line: the required `Written with AI assistance: …` form.
 - open-link-confirmation#5: W11 on "Adding `--` before `"$@"` would not be enough …": the two identifiers are what the sentence is about.
-- privleap#11 (held): lead names code, S11 and W11 on the first sentence: the maintainer quoted it, so it is kept byte for byte.
+- privleap#11: lead names code, S11 and W11 on the first sentence: the maintainer quoted it, so it is kept byte for byte.
 - sdwdate#60: lead names code (the first sentence names sdwdate and its status word `slow`); W11 on the mechanism sentence (the function name is how a maintainer finds the cause); S6 semicolon in step 2 ("…; run sdwdate once").
 - systemcheck#7: lead names code (the sudoers path says which file); W11 on the privleap-config sentence and the list of the five rules (what a maintainer greps for); S6 semicolon on line 1 (two clauses about one config file).
 - tor-control-panel#6: lead names code (the helper's name is the subject of the bug); W11 on the cause and Actual sentences (the two checks and the option are the observable names); S6 semicolons on line 3 (pointer to #7) and in Expected (two expected results).

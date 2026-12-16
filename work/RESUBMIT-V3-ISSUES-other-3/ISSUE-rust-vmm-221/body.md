@@ -11,7 +11,7 @@ The patch adds `test_lazy_grant_*` tests in `vm-memory/src/mmap/xen.rs`. With mo
 
 Patch: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5eafd3b0422fd595b86fd53547278c7ba931453d/patches/verified/ecosystem-xenstored-20261211/28-rust-vmm-upstream-lazy-grant-safety-v2.diff. It keeps lazy accesses behind guards that map the exact byte range first, uses wrapping arithmetic for placeholder offsets, and maps array byte lengths. I can't provide the required DCO sign-off, so a maintainer would need to take over the patch.
 
-Logs: [mocked runs](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5eafd3b0422fd595b86fd53547278c7ba931453d/proofs/rust-vmm__rust-vmm__issue-221/README.md), [live run](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5eafd3b0422fd595b86fd53547278c7ba931453d/proofs/QubesOS__rust-vmm__1/README.md).
+Logs: [mocked runs](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/41496d654fc5c0b4c01e80d49f2f5bc85ae57d26/proofs/rust-vmm__rust-vmm__issue-221/README.md), [live run](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5eafd3b0422fd595b86fd53547278c7ba931453d/proofs/QubesOS__rust-vmm__1/README.md).
 
 <details><summary>Decisive lines: mocked runs on main, live runs on the fork</summary>
 

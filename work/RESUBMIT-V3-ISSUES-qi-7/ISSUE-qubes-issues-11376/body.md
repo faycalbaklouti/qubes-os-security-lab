@@ -32,7 +32,7 @@ In my run, 192.0.2.53 never answered, so the entry stayed unreplied. Its reply d
 
 QubesOS/qubes-core-agent-linux#711 fixes this by deleting the port-53 conntrack entries for the Qubes DNS addresses after a DNS change.
 
-I didn't test IPv6 DNS servers or changes made by NetworkManager. The steps, script and full log of this run are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/dea4509d149be729e4b164225b11f5cf74e05076/proofs/QubesOS__qubes-issues__11376-steps-20261215/README.md).
+I didn't test IPv6 DNS servers or changes made by NetworkManager. The steps, script and full log of this run are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-issues__11376-steps-20261215/README.md).
 
 <details><summary>Rule and conntrack after steps 4 and 5</summary>
 

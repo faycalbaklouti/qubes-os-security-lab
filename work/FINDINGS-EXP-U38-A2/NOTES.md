@@ -1,6 +1,14 @@
 # FINDINGS-EXP-U38-A2 notes
 
-Moved lane: continues FINDINGS-EXP-U38 (stranded on lanes4 since about 19:59Z on 15 Dec). The old lane wrote only BASE.txt and NOTES.md (copied below as OLD-NOTES.md); its STATUS says it moved here.
+Moved lane: continues FINDINGS-EXP-U38 (stranded on lanes4 since about 19:59Z on 15 Dec). The old lane wrote only BASE.txt and NOTES.md (copied as OLD-NOTES.md) and queued nothing; its STATUS says it moved here and was left as it is.
 
-2026-12-16T05:19:28Z attempt 2 on aws2: Claude Fable 5.1 (writer gate's pick while Fable 5.2 is constrained) declined the first attempt of this turn; the refusal fallback runs this turn on Claude Opus 5.5, which the brief allows as the writer where Fable declines.
-skills loaded: qubes-description-quality (with references security-writing, doc-style), clear-human-communication, qubes-code-quality, qubes-submission-council, lane rules PROOF-RULES and CLARITY-RULES 2026-12-16T05:19:28Z
+- 2026-12-16T05:05Z first attempt on aws2: Claude Fable 5.1 (writer gate's pick while Fable 5.2 is constrained) read the sources, cloned the tracker (BASE d27c0c0a), wrote a first build_proofs.py and PLAN.md, then declined (provider safety stop).
+- 2026-12-16T05:19Z the refusal fallback continues the turn on Claude Opus 5.5, which the brief allows as the writer where Fable declines.
+- skills loaded: qubes-description-quality (with references security-writing, doc-style), clear-human-communication, qubes-code-quality, qubes-submission-council, lane rules PROOF-RULES and CLARITY-RULES 2026-12-16T05:19Z. No repository code is written in this lane (tracker pages only), so no repository guide applies.
+- Queue and duplicate state checked 05:2xZ: JUDGE-QUEUE has no FINDINGS-EXP-U38 or -A2 item; the EXP-U38 PR items are done (QubesOS/qubes-manager#488 posted 15 Dec 15:15Z) or held as superseded. #488 was closed by the maintainer at 16:12:45Z on 15 Dec, unmerged (docs/submissions.md, REPLY-MARMARTA-488/FACTS.md); the anonymous GitHub API was rate-limited, so its live state was not re-read. Nothing is queued by this lane, and nothing for the repositories Marta maintains (orchestrator note).
+- Upstream qubes-manager clone on the lab host fetched 16 Dec 02:55Z: main 55a87fe7 and release4.3 15f8d8e1 (= v4.3.25-1) still append the description unescaped (qvm_template_gui.py line 214).
+- Verifier corrections checked against the raw material: the two Pango diffs show 8aa2f8e9 changing pango-item.c (CVE-2026-147323) and 25f693e3 changing break.c (CVE-2026-147322); OpenSSL's advisories 20260127 (CVE-2026-22796 in PKCS7_digest_from_attributes) and 20260609 (CVE-2026-45447: "Applications using the CMS APIs for this processing are not affected") confirm the refutation; fwupd_receive_updates.py calls openssl cms -verify (verification log).
+- build_proofs.py copies the finder's scrubbed folder and the verifier's logs into the two new proof folders, maps perf3bm -> bare-metal-dom0 and perf2bm -> bare-metal-dom0-2, rewords the finder's "an earlier audit lane" references, applies the two corrections to the tables, drops the finder's stale short list (reachable-and-unfixed.md) and keeps the READMEs across rebuilds.
+- Advisory number 83: free on the tracker head and in all 28 pending docs.patch files at 06:0xZ.
+- Council: rounds 1 and 2 clean (GPT 6.3 Astra as cutter and reader); RESPONSES.md per round in COUNCIL/FINDINGS-EXP-U38-A2/; round 3 on the final text.
+- docs.patch applies to the tracker head 20c177b9 (git apply --check, LFS smudge skipped).

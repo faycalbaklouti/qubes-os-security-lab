@@ -9,6 +9,7 @@ anything matching the scrubbers stays out, and gate_push.py scans every push for
 """
 import fcntl
 import io
+import glob
 import os
 import re
 import subprocess
@@ -395,6 +396,9 @@ def main():
                 add(dst, open(src, encoding='utf-8', errors='replace').read())
             else:
                 missing.append(src)
+        # Granted lane resumes (holds_step.py starts each once): a restarted orchestrator needs the open ones.
+        for path in sorted(glob.glob(f'{HOME}/sec/ledger/resume-requests/*')):
+            add('ops/state/resume-requests/' + os.path.basename(path), open(path, encoding='utf-8', errors='replace').read())
         for src, dst in LIVE_ON_AWS.items():
             p = subprocess.run(AWS + [f'cat {src}'], capture_output=True, text=True, timeout=60)
             if p.returncode == 0 and p.stdout:

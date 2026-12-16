@@ -46,8 +46,21 @@ C. Lazy grants: share pages only on the first `dump_window_grant_refs()` of a pi
 - Amend + force-push ("I prefer amending commit with such fix + force-push", #259).
 
 ## Choice
-Option A. One commit, `dummyqbs:` subject kept (title unchanged), body without test
+Option A. One commit, subject prefix changed to `xf86-video-dummy:` after plan round 1 (title
+changed to match; see round-1 RESPONSES.md), body without test
 paragraph and without the trailer. Re-run the e2e proof as shipped (Fedora 44 RPMs from
 base 2ff799a and from the new branch, throwaway qube on bare-metal Qubes OS 4.3.2, 30 fps
 GTK repaint CPU, five window types visible in dom0), plus a revert arm. The old harness
 can run against the new driver as a scratch check and stays off the branch.
+
+## Hold fix (16 Dec, pre-judge round 1)
+The pre-judge held the item: the commit message's first paragraph has a broken wrap ("But the
+GUI" alone on a line). Options:
+A. Rewrap that paragraph at 72 columns with the same words, amend the commit with the same tree
+   b69eff53, author and committer unchanged, then style-check --kind commit-msg and rebuild the
+   bundle. The shape round 3 verdict (ship for tree b69eff53) stays valid because the tree doesn't
+   change.
+B. Reword the paragraph as well. Not needed: nobody asked for different words, and new wording
+   would need its own prose round.
+Choice: A. Check: the message with all whitespace collapsed equals the old one; the new tree
+hash is b69eff53. Also add round-3/RESPONSES.md answering the shape round's non-blocking points.

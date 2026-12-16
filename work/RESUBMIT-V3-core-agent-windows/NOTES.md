@@ -57,3 +57,13 @@ guide read: qubes-core-agent-windows 2026-12-16T02:56:44Z (references/repos/qube
 - #19: commit 1ee326f7 (tree 3c528710), +105 -30 (round 2 tree 6bc95868 +121 -30). Owner PipeClientThread(); duplication base -> head: size-then-string read 2 -> 1, QpsDisconnectClient( 1 -> 1, user-name decision 0 -> 1. Round-2 triage: blocking 1 (a) wording in the message and Doxygen; blocking 2 (a) check removed after the live test (case I: write refused by Windows with 1346 on every build; case H: own identification token passed on under the client's name); non-blocking: comparison and log removed (a), ReadClientString comment (a), rest kept. EWDK Release and Debug 0 warnings (agent 8d82be6e). Five arms 03:08-03:20 UTC on perf3bm (KSM run=0), nine cases each, normal use in every arm; client 10 (case I) freed only with this commit. Shape round 3 ship, TREE recorded. Body: prose_writer.py second draft (the first split the five testing facts into eight sentences), prose round 1 clean (15 cuts); body.md = cut text minus three reader-skipped sentences and one stray leading space. style-check: commit-msg 0/0, shape 0 failures 1 WARN size, pr-body 0 failures 1 WARN T1, proof README 0 failures 1 WARN S6 (model line).
 - Cleanup: e2e-rv3w-win removed on perf3bm, SWAP.log END 03:37:49 UTC; C:\rv3 removed from the build VM (C:\rc kept).
 
+## Hold-fix session (16 Dec, from 06:17 UTC)
+
+skills loaded: qubes-code-quality qubes-description-quality clear-human-communication 2026-12-16T06:22Z
+guide read: qubes-core-agent-windows 2026-12-16T06:22Z (references/repos/qubes-core-agent-windows.md)
+- Model: claude-opus-5-5 (PI_MODEL of this session). No VM, lab or build started; nothing to clean up.
+- PR-21 comment: its round-2 RESPONSES.md had been written at 04:50 UTC and the item updated at 04:51 UTC; no newer hold; unchanged.
+- PR-19: wrote COUNCIL/RESUBMIT-V3-core-agent-windows-PR-19-body/round-1/RESPONSES.md (copy PR-19/body-round-1-RESPONSES.md); no text change (body.md sha256 76820e5e...).
+- PR-20: open-url.c written again from main in work/pr20-v3 (commit ab69bc76, tree 8e31a0db, identical to the reviewed and tested tree); new bundle (sha256 527e552d...); proof README with a per-step model table; PROOF_URL put back in body.md and push.md for a new publication. Details in PR-20/DECISION.md, "Hold fix". Duplication counts unchanged (`_strnicmp(` 0 -> 3, `QioReadUntilEof(` 1 -> 1, `ShellExecuteA(` 1 -> 1).
+- Render check of the proof README skipped: /srv/lanes/tools/render_md.py fails on aws2 (no module mdit_py_plugins).
+

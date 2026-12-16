@@ -1,0 +1,11 @@
+# Round 4 responses (author Claude Opus 5.5)
+
+Granted by the orchestrator (GRANT-ROUND-4, 16 Dec 04:26Z). Cut critic and reader: GPT 6.3 Astra, on body.md and title.txt as `--kind issue`. RESULT: clean (0 open reader points).
+
+- Cuts: I took all five body cuts. The title got no cuts, so title.txt stays unchanged.
+- Restoration: "Full log: PROOF_URL" goes back into the fold, the one line I changed. The fold quotes a run made on 16 Dec, and the full log of that run exists only on the proof page (proof-for-publish/QubesOS__qubes-issues__11371-steps). The standard keeps the decisive lines in the fold and the full logs on the proof page, so the fold needs that link. No other word differs from cut-body.md.
+- Reader note, body answer 2 ("The text doesn't say what happens to users as a result of those extra tags"): left as it is, by round 1's decision, which the orchestrator confirmed on 16 Dec. No run evaluated a policy decision or GUI and audio routing. The proof README also lists routing under "Not covered". A bug item makes no claim it didn't show.
+- Reader note, body answer 5 (unnamed disposables, templates that override only one property, policy that relies on the stale tags): the "Before and after" proof of QubesOS/qubes-core-admin#1014, which the body links, covers unnamed disposables and a template on the defaults. Overriding one property alone is a case for the PR's tests, not for the issue. Policy is the same point as answer 2.
+- Reader note, body answer 7 (no Testing and verification section): issues use the six template headings only (D3.2). The observed trace sits in the one fold under Additional information, as D3.7 asks.
+- Title reader, answers 3 and 4 ("Not stated"): under the 04:19Z gate a title read on its own counts only for question 1, which it answered. A qubes-issues title states the symptom, never the fix (D3.3).
+- Style check (style-check.round4.txt): 0 FAIL, 3 WARN. W12 at line 7 is the round-4 lead's "the template's and the system's tags": two parallel possessives on two nouns, not a chain, and rewording would change the council-clean text. W11 at lines 23 and 27: the Expected and Actual sentences name the exact tags a maintainer compares with the `qvm-tags` output.

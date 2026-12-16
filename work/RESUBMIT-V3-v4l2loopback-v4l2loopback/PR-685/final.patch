@@ -1,0 +1,34 @@
+From 8cf747c706b26478e2bd905b425028f1fa1bb34e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 07:43:55 +0000
+Subject: [PATCH] Clamp bytesused of queued output buffers to buffer length
+
+When the output format has no fixed sizeimage (compressed formats such
+as MJPEG, or the default format before the first S_FMT), QBUF stores the
+writer's bytesused as is. read() then copies that many bytes starting
+at the frame buffer, past its end. With HARDENED_USERCOPY this is a
+kernel BUG in the reading process (mm/usercopy.c:102).
+
+Limit bytesused to the buffer length, as the fixed-size path already
+limits it to sizeimage.
+---
+ v4l2loopback.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/v4l2loopback.c b/v4l2loopback.c
+index 044c5fa..5154564 100644
+--- a/v4l2loopback.c
++++ b/v4l2loopback.c
+@@ -1922,7 +1922,8 @@ static int vidioc_qbuf(struct file *file, void *fh, struct v4l2_buffer *buf)
+ 				bufd->buffer.bytesused = buf->bytesused;
+ 			}
+ 		} else {
+-			bufd->buffer.bytesused = buf->bytesused;
++			bufd->buffer.bytesused =
++				min(buf->bytesused, bufd->buffer.length);
+ 		}
+ 		bufd->buffer.sequence = dev->write_position;
+ 		set_queued(bufd->buffer.flags);
+-- 
+2.43.0
+

@@ -1,0 +1,11 @@
+tag: [bug:low]
+covers: QubesOS/qubes-issues#11402
+Attacker and control: none needed. The live run's broken archive was HMAC-valid and encrypted with the backup passphrase, and anyone holding that passphrase can already write any firewall.xml they like, so the default action=accept rule on the restored qube is no new power. A storage holder without the passphrase can only delete chunks, which loses data the same way deleting the backup would.
+Boundary: none crossed. dom0 runs the restore and reads only authenticated archives. The bug is the final status: ERROR and "Failed to set firewall" are printed, then "-> Done." and exit 0.
+Shown: a live 4.3.2 dom0 run on stock 4.3.36 (proofs/QubesOS__qubes-issues__11402), a unit test on main, and a nested-lab run in which a qube backup missing its second chunk logged the extract error, restored an empty private volume and exited 0 (545-truncated-chunks).
+How common: rare. A qube archive must pass its HMAC check and then fail tar, or a chunk must be missing from a stored backup. No open user report matches (the closest, #5393, was auto-closed), and the error is on screen for anyone restoring by hand.
+Why not mid: only scripts that check the exit code are misled, nothing that wasn't already lost is corrupted, and the maintainers set P: minor. Why not lower: low is the floor, and a lost qube rule or volume with exit 0 is a real failure worth fixing.
+Kind: bug, not sec. The earlier kind sweep (SEC-KIND-SWEEP-20261214) reached the same answer, and no maintainer has added a security label.
+Fix PR: QubesOS/qubes-core-admin-client#545 keeps [bug:mid], and the pre-judge's suggested retag to [bug:low] is declined. The PR also closes QubesOS/qubes-issues#11383 ([bug:mid], maintainer label P: default), so one tag can't match all three issues it fixes. The PR takes the highest tag of the issues it closes and shares that tag with #11383; tagging it low would put it below a maintainer's priority on an issue it fixes.
+No change needed: #11402's live title and the rework title.txt both already end in [bug:low]. #11401 ([bug:low], P: minor) was outside this judgement.
+Model: this verdict was judged and written by Claude Opus 5.5 (PI_MODEL of this lane session). It wrote none of the judged texts.

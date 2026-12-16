@@ -38,3 +38,17 @@ C, with these changes. The owner of a service gets only its upload events (`CREA
 ## Tests
 
 One commit (no in-repo tests to split). CI's dist-ai suites on `master` and on the branch. Three arms with the earlier lanes' harness (real onion-grater, mock Tor, two source addresses) and end to end on a real Whonix 18 gateway with two workstations: stock `master`, the fix, the fix reverted; must keep working: B's own `UPLOAD`/`UPLOADED`/`RECEIVED`/`FAILED`, stem's `await_publication` (OnionShare), `--complain`, browsing from both workstations, the default profile.
+
+## Title (16 Dec, answer to the pre-judge's hold)
+
+The live title, "Group regex anchors, isolate opt-in profiles, fix merger [sec:mid]", names three changes, and two of them (regex anchors, the merger) leave the PR in this revision. The revision must set a new title, so the item gets a `title_file`.
+
+Options:
+
+A. The commit subject plus the tag: "Restrict HS_DESC events to the client's onions and lookups [sec:mid]" (67 characters). It says what the change does, matches the one commit and the body's lead, and follows the repository's merged PR titles, which are short imperative phrases ("Fix Bisq 2 onion-grater profile", "Create 40_haveno.yml", "Add boostrap pattern for Bisq").
+
+B. A symptom title: "Stop workstations seeing each other's onion services [sec:mid]". It is clearer to a newcomer, but it differs from the commit subject, and the onion-grater maintainers know `HS_DESC`.
+
+C. Keep the live title. Rejected, because it describes code this revision no longer has.
+
+Choice: A. For a one-commit PR the title is the commit subject plus the tag (`qubes-description-quality` D2.1 and check 11). Its imperative form matches the repository's merged PR titles above, and the pre-judge asks for this title. The `[sec:mid]` tag stays as the SEC-KIND judge set it; the security grounds are unchanged. The title goes through one cut-only prose round and `style-check` (with `--title` on the body) before the item is updated.

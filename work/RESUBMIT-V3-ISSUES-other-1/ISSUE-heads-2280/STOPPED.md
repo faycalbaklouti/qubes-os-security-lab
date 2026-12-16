@@ -14,3 +14,12 @@ Rules: when Fable declines, Opus writes; Gemini never writes submitted prose. Wi
 To unblock: rerun `bash run-one.sh RESUBMIT-V3-ISSUES-other-1-heads-2280 <this folder>` with MODEL set to Fable 5.2 once it is back (or any Claude route that accepts it), then run the style check and one prose council round as for the other four.
 
 The live body is the 12 Dec text (judge JQ14-B2D). Its one stale part is the "Patches (anonymous RFC)" section: the maintainer, tlaurion, opened draft PR #2295 on 15 Dec, and it fixes the issue.
+
+## Retry, 16 Dec 06:18-06:26 UTC (orchestrator resume: writer gate back)
+
+The gate state (/srv/lanes/.fable.state) still named Claude Opus 5.5, not Fable 5.1, at 06:17Z and 06:25Z, so prose_writer.py ran on Opus 5.5 and its gateway route.
+- Run 1 (06:18Z): three attempts ended with 404 (publisher model not found). The fourth, on Claude Opus 5.5, returned no issue text, only the note "Two lines were clamped; I need the full context and security grounds lines.": the writer's read tool cuts lines at 768 characters, and three FACTS.md lines were longer. Nothing was queued from it (kept as work/ISSUE-heads-2280/writer-v3-attempt1-output.md).
+- I wrapped those three lines at 600 characters. The words are identical, checked by token comparison, and the unwrapped copy is FACTS.unwrapped.md.
+- Run 2 (06:26Z): WRITER-FAILED, "refused by the model's cyber safeguards; models claude-opus-5-5" (exit 4).
+
+That is the second refusal, so the item stays skipped. No text, no council round, no queue item. Logs: writer-v3.log and writer-v3b.log in the local work folder on aws2.

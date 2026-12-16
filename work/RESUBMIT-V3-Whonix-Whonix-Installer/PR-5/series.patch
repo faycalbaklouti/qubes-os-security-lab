@@ -1,0 +1,171 @@
+From eba0cd77455fa888c2f1e15bcb658a1c10fc48c2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 05:43:35 +0000
+Subject: [PATCH 1/2] Do not search for VBoxManage or Whonix-Starter on Windows
+
+The installer can run a VBoxManage.exe from its current directory as
+Administrator when VirtualBox is not installed yet. EnsureExePath()
+then falls back to FindDefaultExecutablePath(), which on Windows also
+searches the current directory, and that is Downloads when the
+installer is started from there. Keep the search on other systems,
+where it only uses PATH. On Windows, a VirtualBox or Whonix-Starter
+outside its default folder is no longer found.
+
+The 'where /r C:\' and 'which' fallback checks the first output line,
+which is always the "Execute: ..." line that Execute() adds, so it
+never found anything. On Windows it still scanned the whole drive.
+Drop it.
+
+Related to #4
+---
+ src/whonixutils.pas | 31 +++++++------------------------
+ 1 file changed, 7 insertions(+), 24 deletions(-)
+
+diff --git a/src/whonixutils.pas b/src/whonixutils.pas
+index 8610b9b..4a213ba 100644
+--- a/src/whonixutils.pas
++++ b/src/whonixutils.pas
+@@ -39,9 +39,6 @@ begin
+ end;
+ 
+ function EnsureExePath(var TargetPath: string; DefaultPath: string): boolean;
+-var
+-  Filename: string;
+-  sl: TStringList;
+ begin
+   if FileExists(TargetPath) then
+   begin
+@@ -54,32 +51,18 @@ begin
+     Exit(True);
+   end;
+ 
+-  Filename := ExtractFileName(DefaultPath);
+-  TargetPath := FindDefaultExecutablePath(Filename);
++  // Not on Windows: there the search also looks in the current directory,
++  // and the installer runs as Administrator.
++  {$IFNDEF WINDOWS}
++  TargetPath := FindDefaultExecutablePath(ExtractFileName(DefaultPath));
+   if FileExists(TargetPath) then
+   begin
+     Exit(True);
+   end;
++  {$ENDIF}
+ 
+-  sl := TStringList.Create;
+-  try
+-    {$IFDEF WINDOWS}
+-    Execute('where /r C:\ ' + Filename, sl);
+-    {$ELSE}
+-    Execute('which ' + Filename, sl);
+-    {$ENDIF}
+-
+-    if (sl.Count > 0) and FileExists(sl.Strings[0]) then
+-    begin
+-      TargetPath := sl.Strings[0];
+-      Exit(True);
+-    end;
+-
+-    TargetPath := '';
+-    Exit(False);
+-  finally
+-    sl.Free;
+-  end;
++  TargetPath := '';
++  Exit(False);
+ end;
+ 
+ function Execute(CommandLine: string; Output: TStrings): boolean;
+-- 
+2.43.0
+
+
+From 728f5a24d50eacd0630aa63c937dc5a5d55ec222 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 05:38:49 +0000
+Subject: [PATCH 2/2] Start cmd.exe and msiexec.exe from System32
+
+The installer can run a cmd.exe from its own directory as Administrator.
+For a bare program name, CreateProcess searches the directory of the
+calling program first, so a cmd.exe saved next to the installer, for
+example in Downloads, ran instead of the system one. Use the full path
+under %SystemRoot%\System32.
+
+Fixes #4
+---
+ src/whonixinstaller_main.pas | 11 ++++++-----
+ src/whonixutils.pas          |  9 +++++++++
+ 2 files changed, 15 insertions(+), 5 deletions(-)
+
+diff --git a/src/whonixinstaller_main.pas b/src/whonixinstaller_main.pas
+index 75760fe..ca66d19 100644
+--- a/src/whonixinstaller_main.pas
++++ b/src/whonixinstaller_main.pas
+@@ -381,7 +381,7 @@ begin
+ 
+       SetNextStatus(3, 'Installing VC++ Redistributable...');
+       try
+-        ExecuteSuccess := Execute('cmd.exe /c ""' + UnpackPath
++        ExecuteSuccess := Execute(System32Exe('cmd.exe') + ' /c ""' + UnpackPath
+           + 'vcredist.exe"" /install /quiet /norestart',
+           InstallerForm.MemoOutput.Lines);
+         if ExecuteSuccess = False then
+@@ -418,7 +418,7 @@ begin
+ 
+       SetNextStatus(5, 'Installing VirtualBox...');
+       try
+-        ExecuteSuccess := Execute('cmd.exe /c ""' + UnpackPath
++        ExecuteSuccess := Execute(System32Exe('cmd.exe') + ' /c ""' + UnpackPath
+           + 'vbox.exe"" --silent --ignore-reboot',
+           InstallerForm.MemoOutput.Lines);
+         if ExecuteSuccess = False then
+@@ -565,7 +565,8 @@ begin
+ 
+       SetNextStatus(11, 'Installing Whonix-Starter...');
+       try
+-        ExecuteSuccess := Execute('msiexec /i "' + UnpackPath + 'WhonixStarter.msi"',
++        ExecuteSuccess := Execute(System32Exe('msiexec.exe') + ' /i "'
++          + UnpackPath + 'WhonixStarter.msi"',
+           InstallerForm.MemoOutput.Lines);
+         if ExecuteSuccess = False then
+         begin
+@@ -642,8 +643,8 @@ begin
+ 
+     SetNextStatus(13, 'Running ' + ScriptType + ' script.');
+     try
+-      ExecuteSuccess := Execute('cmd.exe /c ""' + UnpackPath + ScriptFile
+-        + '"" /q', InstallerForm.MemoOutput.Lines);
++      ExecuteSuccess := Execute(System32Exe('cmd.exe') + ' /c ""' + UnpackPath
++        + ScriptFile + '"" /q', InstallerForm.MemoOutput.Lines);
+       if ExecuteSuccess = False then
+       begin
+         SetNextStatus(-1, 'The ' + ScriptType + ' script failed.');
+diff --git a/src/whonixutils.pas b/src/whonixutils.pas
+index 4a213ba..0f378dc 100644
+--- a/src/whonixutils.pas
++++ b/src/whonixutils.pas
+@@ -18,6 +18,7 @@ uses
+ function AppDiskGetFreeSpace(const fn: string): int64;
+ function EnsureExePath(var TargetPath: string; DefaultPath: string): boolean;
+ function Execute(CommandLine: string; Output: TStrings): boolean;
++function System32Exe(const ExeName: string): string;
+ procedure StreamSaveToFile(Stream: TStream; FileName: string; Output: TStrings);
+ //procedure CopyUnblocked(FromStream, ToStream: TStream);
+ 
+@@ -65,6 +66,14 @@ begin
+   Exit(False);
+ end;
+ 
++function System32Exe(const ExeName: string): string;
++begin
++  // With a bare name, CreateProcess looks in the installer's own directory
++  // first, for example Downloads.
++  Exit('"' + GetEnvironmentVariable('SystemRoot') + '\System32\' + ExeName
++    + '"');
++end;
++
+ function Execute(CommandLine: string; Output: TStrings): boolean;
+ const
+   BUFSIZE = 2048;
+-- 
+2.43.0
+

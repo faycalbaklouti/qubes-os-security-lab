@@ -33,7 +33,7 @@ Workaround: in dom0, remove the line with the invalid service name, or the whole
 
 QubesOS/qubes-core-qrexec#262 fixes this by validating the service name and argument before writing them.
 
-The [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/39e780b0563c68fed96742d23aaec67070afad21/proofs/QubesOS__qubes-issues__11378-steps-20261214/README.md) has the steps, script and full log.
+The [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-issues__11378-steps-20261214/README.md) has the steps, script and full log.
 
 <details><summary>Decisive output</summary>
 

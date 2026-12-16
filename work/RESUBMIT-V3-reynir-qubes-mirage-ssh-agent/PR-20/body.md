@@ -1,14 +1,14 @@
 `ssh-add` in a qube can't use the agent on Qubes 4.1 and later. It reports `communication with agent failed`, and the unikernel logs `Wrong prefix` for every call from a qube.
 
-Since Qubes 4.1, qrexec passes a call without an argument as if it had an empty one. The command the unikernel gets is then `QUBESRPC qubes.SshAgent+ <source>` (QubesOS/qubes-core-qrexec@8462c4cb). The handler only accepted `QUBESRPC qubes.SshAgent ` with a space, so it refused all of them.
+Since Qubes 4.1, qrexec sends `QUBESRPC qubes.SshAgent+ <source>` even without an argument (QubesOS/qubes-core-qrexec@8462c4cb). The handler required a space after `qubes.SshAgent`.
 
-With this change the handler accepts the service name followed by `+` or by a space, so the old form that a raw `qrexec-client` call from dom0 sends still works. Other services that share the prefix, such as `qubes.SshAgentOther`, are still refused. Because it uses `String.starts_with`, a command shorter than the prefix now gets `Wrong prefix`. Before, `String.sub` raised `Invalid_argument` on it.
+The handler now accepts `+` or a space after the service name. Raw `qrexec-client` calls from dom0 still use the space. The handler still rejects other services with the same prefix. Commands shorter than the prefix now get `Wrong prefix` instead of raising `Invalid_argument`.
 
-This doesn't include the message length check from #19, so #19 stays open for that.
+#19 stays open for the missing message length check.
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I built master and this branch for Xen from the same lockfile (mirage 4.11.2, mirage-qubes 2.1.0, ssh-agent 0.5.0). I ran each one as the agent qube on Qubes OS 4.3.2 and called it from a Fedora 44 qube through the repository's socket and service units. On master, `ssh-add` failed, and `user:id` from dom0 raised `Invalid_argument`. On this branch, adding Ed25519 and RSA keys, signing after the key files were deleted, `ssh-add -d` and a call with an argument all worked, and the old form from dom0 still got an answer, while `qubes.SshAgentOther+` and `user:id` got `Wrong prefix`. I didn't run Qubes 4.1 or 4.2. Full logs are on the proof page: PROOF_URL
+I built master and this branch for Xen from the same lockfile (mirage 4.11.2, mirage-qubes 2.1.0, ssh-agent 0.5.0). I ran each one as the agent qube on Qubes OS 4.3.2 and called it from a Fedora 44 qube through the repository's socket and service units. On master, `ssh-add` failed, and `user:id` from dom0 raised `Invalid_argument`. This branch passed Ed25519 and RSA key addition, signing after key file deletion, `ssh-add -d`, a call with an argument and the old form from dom0. Both `qubes.SshAgentOther+` and `user:id` got `Wrong prefix`. I didn't run Qubes 4.1 or 4.2. Full logs: PROOF_URL
 
 </details>
 

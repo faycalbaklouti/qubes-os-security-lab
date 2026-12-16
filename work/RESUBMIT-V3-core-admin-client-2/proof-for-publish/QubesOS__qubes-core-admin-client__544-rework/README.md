@@ -15,7 +15,7 @@ With a separate audio qube (sys-audio from the `qvm.sys-audio` formula, `audiovm
 
 ## Live test (12 Dec, same code)
 
-Bare-metal Qubes OS 4.3.2 (KSM off in dom0), an audio qube set up like `qvm.sys-audio` (Fedora 44, `audiovm` only, the formula's policy), an HVM qube using it. Stock `python3-qubesadmin` 4.3.36 in the audio qube against 4.3.36 with the fix (cherry-picked onto `release4.3`, code hunk unchanged, Fedora 44 RPM).
+Bare-metal Qubes OS 4.3.2 (`logs/environment.txt`), an audio qube set up like `qvm.sys-audio` (Fedora 44, `audiovm` only, the formula's policy), an HVM qube using it. Stock `python3-qubesadmin` 4.3.36 in the audio qube against 4.3.36 with the fix (cherry-picked onto `release4.3`, code hunk unchanged, Fedora 44 RPM).
 
 | one start of the HVM | 4.3.36 | 4.3.36 + fix |
 |---|---|---|
@@ -26,7 +26,7 @@ Bare-metal Qubes OS 4.3.2 (KSM off in dom0), an audio qube set up like `qvm.sys-
 
 The notification is on the full-screen screenshot `544-stock-denied-notification.png` of the earlier record (the trace's own notification counter printed 0 in both runs: it did not catch this notification, which the screenshot shows). Record, traces, screenshots and the screen recording: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e392257d67b81fdb0526be7d68ebc96d0f5c3e0b/proofs/QubesOS__qubes-core-admin-client__544/README.md
 
-The PR body quotes the dom0 policy log with role names: `sys-audio` is the audio qube `e2e-l2-saud` and `test-hvm` is `e2e-l2-hvm` in the traces.
+The PR body quotes the dom0 policy log with role names (`sys-audio` for the audio qube, `test-hvm` for the HVM). The raw logs use throwaway qube names with a lane prefix; this page uses role names.
 
 ## Unit tests and CI on this branch (16 Dec)
 
@@ -47,3 +47,5 @@ Three arms (`logs/unit-arms-544.log`): `test_043_domain_spawn_audiovm_only` fail
 
 - A real sys-audio with a PCI sound card (the audio qube had no device and played to its `qubes-sink`).
 - A combined GUI and audio qube live (that code path is unchanged).
+
+Written with AI assistance: AI models ran these tests and wrote this page, and nothing on it was checked by hand.

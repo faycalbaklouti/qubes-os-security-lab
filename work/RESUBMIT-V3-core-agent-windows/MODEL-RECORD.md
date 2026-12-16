@@ -7,7 +7,7 @@ This lane's transcripts on aws2 (`attempt-1/out.jsonl`, the run that ended at 02
 | Step | Model | Record |
 |---|---|---|
 | Finding (qubes-issues#11363) | not recorded (AI audit) | RESUBMIT-ATTRIB lists no finding model |
-| Patch (tree `8e31a0db`) | Claude Opus 5.5 | lane RESUBMIT-CODE-core-agent-windows, 15 Dec; replaces the posted commit by Gemini 4 Carbon |
+| Patch (tree `8e31a0db`) | Claude Opus 5.5 | first written by lane RESUBMIT-CODE-core-agent-windows, 15 Dec (its council records name `anthropic/claude-opus-5-5` as author; no readable transcript); written again in this lane's session of 16 Dec 06:2x UTC (`PI_MODEL=claude-opus-5-5`, edit tool on `main` in `work/pr20-v3`), commit `ab69bc76`, same tree; replaces the posted commit by Gemini 4 Carbon |
 | Commit message (reworded) | Claude Opus 5.5 | this lane |
 | Build and live tests (stock, this commit, stock again) | Claude Opus 5.5 | lane RESUBMIT-CODE-core-agent-windows, 15 Dec |
 | Reviews | GPT 6.3 Astra (shape, this lane); GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon (rounds 1 to 4 of the earlier council) | COUNCIL/RESUBMIT-V3-core-agent-windows-PR-20, COUNCIL/RESUBMIT-CODE-core-agent-windows-20 |

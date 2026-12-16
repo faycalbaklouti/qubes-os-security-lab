@@ -56,3 +56,18 @@ Folders (FACTS.md, PLAN.md, ex1-3.md, body.writer.md, body.md, title.txt where t
 - The anonymous GitHub API quota was used up. I took the issues from GITHUB-SNAPSHOT (taken 04:07Z on 16 Dec) and the example issues from github.com HTML pages. Each queue item tells the judge to re-read the live thread before the PATCH and hold if a maintainer has commented since the last activity seen.
 - Upstream heads were checked with `git ls-remote`. ssh-agent moved to `2ea4df8` and rust-vmm to `e7976dd`. The affected code (`unikernel.ml` L18-21, `vm-memory/src/mmap/xen.rs`) is unchanged there, and the permalinks point at code that still applies.
 - No VMs, labs or bare-metal jobs were started; nothing to clean up.
+
+
+## Hold answer, 2026-12-16T06:19Z
+
+All five items were held at 04:52Z for one reason: the linked proof page had no "Models used for each step of <issue>" section. That section is written by the pipeline (models_step.py) from each item's models record, but the tool only picks up items whose lane STATUS reads done, and this lane wrote STATUS after it queued the items, so the pre-judge ran first. Nothing in the texts, titles or models records changed (the pre-judge passed them and they agree with RESUBMIT-ATTRIB/attribution.json). No council round was needed because no text changed.
+
+| issue | change to the item | queue item |
+|---|---|---|
+| mirage/mirage-net-xen#128 | note only; file newer than the hold | RESUBMIT-V3-ISSUES-other-3-mirage-net-xen-128 |
+| mirage/shared-memory-ring#45 | note only; file newer than the hold | RESUBMIT-V3-ISSUES-other-3-shared-memory-ring-45 |
+| reynir/qubes-mirage-ssh-agent#19 | note only; file newer than the hold | RESUBMIT-V3-ISSUES-other-3-qubes-mirage-ssh-agent-19 |
+| robur-coop/qubes-miragevpn#24 | note only; file newer than the hold | RESUBMIT-V3-ISSUES-other-3-qubes-miragevpn-24 |
+| rust-vmm/rust-vmm#221 | proof now names proofs/rust-vmm__rust-vmm__issue-221/README.md (the issue's own page) instead of the QubesOS/rust-vmm#1 PR page, so the section lands on the issue's page; body unchanged | RESUBMIT-V3-ISSUES-other-3-rust-vmm-221 |
+
+Models for this step: Claude Opus 5.5 (this lane's transcript), no fallback.

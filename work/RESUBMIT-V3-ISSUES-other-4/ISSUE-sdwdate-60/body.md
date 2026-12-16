@@ -41,7 +41,7 @@ sdwdate	3:28.5-1
 
 </details>
 
-Full logs, harness and patch: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cf0aada90160adaeebcd6ff8fd5c922822dc2ee9/proofs/Kicksecure__sdwdate__issue-60-v3/README.md
+Full logs, harness and patch: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/Kicksecure__sdwdate__issue-60-v3/README.md
 
 Should a time accepted only through the 8-hour grace also raise the stored minimum?
 

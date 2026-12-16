@@ -11,7 +11,7 @@ Expected: reject the argument or pass it only as a link.
 
 Actual: the argument appears on chromium's command line as an option.
 
-With firefox-esr, `--CreateProfile=injected` creates a profile named `injected`. I tested all three packages in a Debian 13 container, not a Whonix or Kicksecure VM. I checked the command line, not proxy use. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5661a1b9de820026317f7b75be62edc6cf2b0e4e/proofs/Kicksecure__open-link-confirmation__issue-5-v3/README.md
+With firefox-esr, `--CreateProfile=injected` creates a profile named `injected`. I tested all three packages in a Debian 13 container, not a Whonix or Kicksecure VM. I checked the command line, not proxy use. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/Kicksecure__open-link-confirmation__issue-5-v3/README.md
 
 <details><summary>Decisive lines</summary>
 

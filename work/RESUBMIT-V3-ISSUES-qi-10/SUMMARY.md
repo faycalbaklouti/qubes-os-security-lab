@@ -42,3 +42,12 @@ Council records: /srv/qubes-lab/runs/completion-20261212/COUNCIL/RESUBMIT-V3-ISS
 | plan critiques (round 1) | GPT 6.3 Astra |
 | cut and reader rounds | GPT 6.3 Astra (rounds 2 and 3); Gemini 4 Neon through ai-gateway for #11381 round 3 (council.py fallback) |
 | earlier steps | from RESUBMIT-ATTRIB/attribution.json, in each item's models field |
+
+## Pre-judge hold answered (16 Dec, 06:20 UTC)
+
+| item | hold | answer |
+|---|---|---|
+| RESUBMIT-V3-ISSUES-qi-10-qubes-issues-11388 | proof page af08329 has no "Models used for each step of QubesOS/qubes-issues#11388" section; models_step.py should write it and repoint the link | No text, title or council change (the judge says none is needed). The item's models record already has the five step keys, and its proof field and the body's only proof link name the same folder (QubesOS__qubes-gui-agent-wayland__1), so models_step.py can match and repoint it. models_step.py never ran for this item, and its automatic pass now skips it because verdicts/RESUBMIT-V3-ISSUES-qi-10-qubes-issues-11388.json exists. Orchestrator action needed (it publishes to the tracker, which this lane can't do): run `models_step.py RESUBMIT-V3-ISSUES-qi-10-qubes-issues-11388` with the id as argument, then re-judge with a fresh live read. Written into the item's notes; item file updated 06:20 UTC. |
+
+Model for this step: claude-opus-5-5 (hold triage and the item's notes).
+

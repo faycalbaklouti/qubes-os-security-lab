@@ -14,9 +14,9 @@ When one archive of a backup is broken or truncated, `qvm-backup-restore` logs `
 
 ## Live test, built as shipped (16 Dec)
 
-Qubes OS 4.3.2 dom0 in a nested lab (KVM, KSM on at L0; nothing here depends on timing or memory), `qubes-core-dom0` 4.3.53. `main` packages don't install on R4.3, so the client was built as RPMs from `release4.3` (v4.3.36) plus #520's commit 31cea81 ("4.3.36 + #520", the restore behaviour of `main`), and the same plus this fix. Build script `rpmb.sh`, package hashes `logs/rpm-sha256.txt`. The signed stock 4.3.36 RPMs were reinstalled at the end, `rpm -V` clean (`logs/live/run545-arms520.log`).
+Qubes OS 4.3.2 dom0 running as a KVM guest (`logs/environment.txt`), `qubes-core-dom0` 4.3.53. `main` packages don't install on R4.3, so the client was built as RPMs from `release4.3` (v4.3.36) plus #520's commit 31cea81 ("4.3.36 + #520", the restore behaviour of `main`), and the same plus this fix. Build script `rpmb.sh`, package hashes `logs/rpm-sha256.txt`. The signed stock 4.3.36 RPMs were reinstalled at the end, `rpm -V` clean (`logs/live/run545-arms520.log`).
 
-Backups (`run545.sh setup`): a throwaway qube (`e2e-rv3cac2-vm`) with a 150 MiB random file in its private volume, backed up uncompressed and compressed, and dom0's home with a 150 MiB random file, uncompressed. Each was repacked without its second data chunk (`vm22/private.img.001.enc`, `dom0-home/user.001.enc`), plus one repacked with every file as a control (`logs/live/run545-repacks.log`).
+Backups (`run545.sh setup`): a throwaway qube with a 150 MiB random file in its private volume, backed up uncompressed and compressed, and dom0's home with a 150 MiB random file, uncompressed. Each was repacked without its second data chunk (`vm22/private.img.001.enc`, `dom0-home/user.001.enc`), plus one repacked with every file as a control (`logs/live/run545-repacks.log`).
 
 | `qvm-backup-restore -p pass ...` | 4.3.36 + #520 | + this fix |
 |---|---|---|
@@ -57,3 +57,5 @@ The CI run of the fix commit used `b43bb9e`, which has the same tree (`8f45f6b5`
 - The GUI restore tool's message.
 - A volume import that fails inside `_handle_volume_data()` while tar succeeds is still only logged.
 - The forced-termination condition in `cleanup_tar2()` has no test of its own.
+
+Written with AI assistance: AI models ran these tests and wrote this page, and nothing on it was checked by hand.

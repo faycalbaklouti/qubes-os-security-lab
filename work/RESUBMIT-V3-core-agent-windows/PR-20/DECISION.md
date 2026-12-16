@@ -45,3 +45,15 @@ Reworded from `ff064ef2`'s message to answer the earlier council's round-3 point
 - Earlier council: `COUNCIL/RESUBMIT-CODE-core-agent-windows-20/` rounds 1-4 (round 4 shape on tree `8e31a0db`: GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, all `ship`).
 - This lane's shape round: `COUNCIL/RESUBMIT-V3-core-agent-windows-PR-20/round-1/`.
 - Proof: `RESUBMIT-CODE-core-agent-windows/proof-for-publish/QubesOS__qubes-core-agent-windows__20-rewrite/` (tested commit `ff064ef2`, same tree).
+
+## Hold fix of 16 Dec 06:2x UTC: the code written again in this lane
+
+The pre-judge held the item because only lane RESUBMIT-CODE-core-agent-windows wrote tree `8e31a0db`, and that lane left no readable transcript. So this lane's session (aws2, `PI_MODEL=claude-opus-5-5`) wrote the change again. It started from `main` `02d51a15` in its own worktree `work/pr20-v3`, made two edit-tool edits to `src/qubes-rpc-services/open-url/open-url.c`, and committed at 06:23:40 UTC.
+
+- Before writing, the session read `main`'s `wWinMain()`, the repository guide (camelCase locals, `Qio*` reuse, `win_perror()`), the posted commit `5c563688` and the earlier tree's diff. It went through each decision again and kept every one: the first line through the existing `QioReadUntilEof()` with room for CR LF, the empty and oversized refusals, the case-insensitive three-scheme allow-list, the character check, the NUL termination, and omeg's `DWORD err = win_perror(...)` with the `ERROR_GEN_FAILURE` fallback. It found nothing to change. Reading that diff first is recorded here so that nobody counts the rewrite as independent.
+- Result: commit `ab69bc769e4fd38d1db6dc7af5ef3ff95c791422`, tree `8e31a0db68ea83db4edcb7db0c7487eb33b067a0`. `git diff feeff706` is empty, LF line endings are kept, and `git diff --shortstat 02d51a15` is 1 file, 33 insertions, 6 deletions (unchanged). The message is `feeff706`'s (`commit-msg.txt`).
+- So the shape round on this tree (`COUNCIL/RESUBMIT-V3-core-agent-windows-PR-20/round-1`, TREE `8e31a0db`, `ship`) and the end-to-end proof of `ff064ef2` (same tree) still apply, as the pre-judge said. No new shape round or re-proof was run.
+- Checks on the new branch: `style-check --kind shape` 0 failures, 1 size WARN (39 lines, reason above); `--kind commit-msg` 0/0; body `--kind pr-body` 0 failures, 1 WARN W11 (as before); proof README `--kind issue` 0/0.
+- Proof page: a per-step model table in a fold replaced the one-line model list, and the pushed commit is now named `ab69bc76`. The folder must be published again; body.md and push.md say PROOF_URL again.
+- The build and the three live runs were done by lane RESUBMIT-CODE-core-agent-windows on 15 Dec. Its council records name Claude Opus 5.5 as author, but it has no readable transcript. The raw logs and binary hashes on the proof page are the evidence for the runs themselves.
+- Left for the orchestrator: the force-push voids omeg's approval of 10 Dec 18:49 UTC on the current head, and resubmit_apply.py won't void it on its own.

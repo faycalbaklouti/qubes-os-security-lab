@@ -1,0 +1,6 @@
+REPLACE "for example when the PDF is in `/tmp` (tmpfs in Fedora templates)" WITH "as with a PDF in `/tmp` (tmpfs in Fedora templates)" because the example needs no introduction.
+REPLACE "It writes the trusted PDF but fails to move the original to `~/QubesUntrustedPDFs`:" WITH "It writes the trusted PDF but can't archive the original:" because the error immediately below shows the destination.
+REPLACE "The job is counted as failed, and the untrusted original stays next to the trusted PDF. This also affects `--archive <dir>`." WITH "The job counts as failed and leaves the untrusted original beside the trusted PDF, even with `--archive <dir>`." because the custom archive option has the same failure.
+REPLACE "The original is now moved with `shutil.move()`, as the trusted output already is." WITH "Archiving now uses `shutil.move()`, as the trusted output already does." because the active wording is shorter and keeps the reason for choosing this function.
+REPLACE "Before: main 7ea66b6 built as RPM" WITH "Before: main 7ea66b6" because the testing summary already identifies both RPM builds.
+REPLACE "After: this branch built as RPM" WITH "After: this branch" because the testing summary already identifies both RPM builds.

@@ -1,60 +1,42 @@
-# RESUBMIT-V3-ISSUES-other-2: summary (answer to the pre-judges' holds, 16 Dec)
+# RESUBMIT-V3-ISSUES-other-2: summary (council round 4, 16 Dec)
 
-All five items were held on 16 Dec for the same reasons: no PLAN.md, the new titles in no council round, and proof pages without a per-step model list. Each item now has a PLAN.md, a plan round, and a prose round on the final title and body where the round cap allowed one. Three items are council-clean and re-queued. Two are held for the orchestrator, because council.py allows only three rounds and these two need a fourth.
+The orchestrator granted a fourth council round for #238 and dispvm-fetch#1 (GRANT-ROUND-4, 05:13Z). Both round-4 runs (`--kind issue`, on title and body) came back clean, and both items are back in the queue with `lane_hold` removed. I didn't touch the other three items, which are with the pre-judges.
 
 | Issue | Result | Council | Queue item |
 |---|---|---|---|
-| mirage/qubes-mirage-firewall#238 | revised (new title, Python-probe sentence fixed, proof link now points to the folder README); **held**: needs GRANT-ROUND-4 | r1 prose blocking, r2 prose clean (body only), r3 plan blocking, answered; no prose round yet on the new title | `JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-other-2-qubes-mirage-firewall-238.json` (`lane_hold` set) |
-| mirage/qubes-mirage-firewall#239 | written; ready | r1 prose clean, r2 plan blocking, answered; r3 prose on title and body **clean** | `JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-other-2-qubes-mirage-firewall-239.json` |
-| arkenoi/qubes-dispvm-fetch#1 | revised to a short issue that points to PR #2; **held**: r3 left one reader gap (what PR #2 changes), and the candidate body adds that sentence | r1 prose clean, r2 plan blocking, answered; r3 prose blocking (1 reader point) | `JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-other-2-qubes-dispvm-fetch-1.json` (`lane_hold` set) |
-| arkenoi/qubes-win-idd-driver#10 | written (title unchanged); ready | r1 prose clean, r2 plan blocking, answered; r3 prose on body **clean** | `JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-other-2-qubes-win-idd-driver-10.json` |
-| ben-grande/qusal#147 | written (title now says "all new client connections"); ready | r1 prose clean, r2 plan blocking, answered; r3 prose on title and body **clean** | `JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-other-2-qusal-147.json` |
+| mirage/qubes-mirage-firewall#238 | written; ready. New title: "A DNS-only rule with proto= lets a qube send to any address and port [sec:mid]" | r1 prose blocking, r2 prose clean, r3 plan blocking (answered), **r4 issue on title and body clean** | `JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-other-2-qubes-mirage-firewall-238.json` |
+| mirage/qubes-mirage-firewall#239 | written; ready (unchanged in this pass) | r3 prose on title and body clean | `JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-other-2-qubes-mirage-firewall-239.json` |
+| arkenoi/qubes-dispvm-fetch#1 | written; ready. Short issue that points to PR #2 | r1 prose clean, r2 plan blocking (answered), r3 prose blocking, **r4 issue on title and body clean** | `JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-other-2-qubes-dispvm-fetch-1.json` |
+| arkenoi/qubes-win-idd-driver#10 | written; ready (unchanged in this pass) | r3 prose on body clean | `JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-other-2-qubes-win-idd-driver-10.json` |
+| ben-grande/qusal#147 | written; ready (unchanged in this pass) | r3 prose on title and body clean | `JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-other-2-qusal-147.json` |
 
-Council records: `COUNCIL/RESUBMIT-V3-ISSUES-other-2-<repo>-<number>/round-*/` (SUMMARY.md and RESPONSES.md in every round). Lane files: `ISSUE-*/PLAN.md` (the plan, with the outcome of its round at the end), `RESPONSES-round-*.md`, `body.md`, `title.txt`, `style-check.txt`.
+## Round 4, what I took
 
-## What the orchestrator needs to decide
+- **#238:** I took the cut text, with two changes recorded in `COUNCIL/.../round-4/RESPONSES.md`.
+  - I restored "I tested this on bare-metal Qubes OS 4.3.2:". The cut had merged it away, and without it the security grounds lose "what was shown" (style-check FAIL).
+  - I deleted "The Linux sys-firewall behaves differently.", which the reader said it would skip. The docs quote after it makes the same point.
+  - I kept the Python-probe sentence, because the decisive lines come from that probe, not from the shell command.
+  - Title: the cut deleted "firewall" and "client", and I closed the double spaces those deletions left.
+  - The numbering 1/2 stays, because palainp's #243 refers to the first and second points.
+- **dispvm-fetch#1:** I took the cut text and title unchanged. The round-3 gap ("what PR #2 changes") isn't gated for an issue; the PR carries the change.
+- **Proof links:** both bodies link tracker commit `e6bda3776427`. I checked that the proof README at that commit has the per-step models block for each issue.
+- **Thread check:** the GitHub snapshot from 06:16Z shows only our own 11 Dec comment on #238 and no comments on dispvm-fetch#1 or #2. #243 isn't in the snapshot, so the judge must read #238 and #243 live before the PATCH (this is in the item's notes).
 
-- **#238:** write `GRANT-ROUND-4` in `COUNCIL/RESUBMIT-V3-ISSUES-other-2-qubes-mirage-firewall-238/`. This lane then runs one prose round on `title.txt` and `body.md` together. Rounds 1 and 2 were prose rounds on the body only, and round 3 was the plan round the hold asked for.
-- **dispvm-fetch#1:** write `GRANT-ROUND-4` in `COUNCIL/RESUBMIT-V3-ISSUES-other-2-qubes-dispvm-fetch-1/` for one more prose round on the candidate body, or decide to post the candidate as it is. The candidate is round 3's cut text plus "PR #2 fixes it: in `--file` mode it rejects the transfer before writing anything when the stream holds anything besides the requested file." The style check gives 0 failures and 0 warnings.
+## Style-check on the final texts
 
-## Proof pages and the model list
-
-- models_step.py writes the model list into the proof folder's `README.md`. So #238 and #239 now link `proofs/mirage__qubes-mirage-firewall__243-244/README.md` instead of `243.md` and `244.md`. That README links both pages, the raw logs and the point-3 note. Each item's `proof` field names the same README.
-- Every body still links tracker commit 538c83c0. The pipeline adds the list and repoints the links; this lane has no tracker write access. After round 3, that repoint is the only change allowed.
-- Each item's `models` record has one key per step: finding, verification, live test or point-3 harness where one ran, fix, review where there was one, earlier text, plan, plan critique, text and text critique.
-
-## Fact checks done in this pass
-
-- palainp's #243 (head 9a2b99ed) and #244 (head 60482a73) were still open (anonymous API, 16 Dec ~05:00 UTC). After that the API quota ran out, so I couldn't re-read #244's description. The #239 critic said #244 credits our earlier PR #242. Neither the body nor the models record claims that.
-- 244.md shows that #244 still ignores NXDOMAIN and NODATA answers that carry an SOA. So the #239 body now says #244 drops the packet "when DNS doesn't answer", not for every failed lookup.
-- The README promise quoted in dispvm-fetch#1 matches the README at `1cb87db` word for word. The two `find -ls` lines in the fold are now verbatim, with the inode and block columns back (trace-before-stock.log lines 27-28).
-- Ben's two #148 review comments, which qusal#147 reports in its own words, are in the 16 Dec snapshot.
-- There was no new activity on any of the five issues or on our PRs (dispvm-fetch#2, win-idd-driver#11, qusal#148) since the texts were written (snapshot taken 16 Dec 04:07 UTC). Nobody quoted an old body. palainp refers to the numbered points of #238 and #239 in #243 and #244, so the numbering stays.
-
-## Style-check warnings on the final texts (no failures)
-
-- **#238:** none.
-- **#239:**
-  - W11 on point 1 (`netvm` empty, `--ipv4-gw`): kept. These are the exact settings that define the OpenBSD-like setup, which palainp's #244 handles.
-  - W12 on point 3 ("firewall's lookup ... client's own reply"): kept. The cut round left it, and the two possessives name two different replies.
-  - W11 on the workaround: kept. The rule syntax is what the user types.
-- **dispvm-fetch#1:** none.
-- **win-idd-driver#10:** none.
-- **qusal#147:**
-  - Title prefix `sys-wireguard:`: kept on purpose. The rule exists for QubesOS/qubes-issues, where maintainers set a C: label. qusal has no such labels, and the live title already uses the prefix.
-  - Lead names `sys-wireguard`: kept. It is the qube the user sees, not code.
-  - W11 on items 3 and 4 and on step 4: kept. The file names are what the reader runs, and the round-3 cuts already shortened these lines.
+- **#238:** 0 failures, 0 warnings. INFO-only notes: heavy subject, and passives on lines 1 and 26. Line 26 is a quote from the Qubes docs.
+- **dispvm-fetch#1:** 0 failures, 0 warnings.
+- The other three are unchanged since the last pass; their warnings and answers are in `SUMMARY.md.prev-r3`.
 
 ## Models (this pass)
 
 | Step | Model |
 |---|---|
-| Plans, responses, text revisions, fact checks | Claude Opus 5.5 (this session; no refusal, no fallback) |
-| Plan critiques (round 2, round 3 for #238) | GPT 6.3 Astra |
-| Prose cut and reader test (round 3) | GPT 6.3 Astra |
-| Earlier text (prose_writer.py, 16 Dec 02:4x UTC) | Claude Opus 5.5 (writer gate; Fable 5.2 constrained) |
-| Earlier prose rounds | Gemini 4 Neon via ai-gateway (#238 r1, win-idd r1), GPT 6.3 Astra (the rest) |
+| Round-4 responses, restored sentence, title spacing, item updates | Claude Opus 5.5 (this session; no refusal, no fallback) |
+| Round 4, #238 body: cut and reader | GPT 6.3 Astra |
+| Round 4, #238 title: cut and reader | Gemini 4 Neon via ai-gateway |
+| Round 4, dispvm-fetch#1 title and body: cut and reader | GPT 6.3 Astra |
 
-Earlier steps (finding, verification, patches) are taken from RESUBMIT-ATTRIB/attribution.json, with `unknown` where it says so. They are listed per item in each queue item's `models` field.
+Earlier steps are in each item's `models` field: finding, verification, fix, earlier text, plan, plan critique, text and text critique. They come from RESUBMIT-ATTRIB/attribution.json, with `unknown` where it says so.
 
-Nothing was posted, pushed or mailed, and no VMs or labs were started in this pass.
+Nothing was posted, pushed or mailed. No VMs or labs were started.

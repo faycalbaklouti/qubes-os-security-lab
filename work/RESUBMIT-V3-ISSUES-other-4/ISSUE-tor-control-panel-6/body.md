@@ -43,7 +43,7 @@ As root, `tor --verify-config` exits 1 with the invalid file in place.
 
 </details>
 
-Tested on 16 Dec in a throwaway Whonix-Gateway 18 qube on Qubes OS 4.3.2. The older template required a forced install alongside helper-scripts 3:52.6-1. The same build gave identical results earlier on a Whonix-Gateway 18 clone with helper-scripts 3:55.8-1. Full logs, including the earlier run on the base build and the sandbox runs with 10 legitimate configurations: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4a607eff5ad06532bee68aa76329fd3078c63cae/proofs/Kicksecure__tor-control-panel__issue-6-v3/README.md
+Tested on 16 Dec in a throwaway Whonix-Gateway 18 qube on Qubes OS 4.3.2. The older template required a forced install alongside helper-scripts 3:52.6-1. The same build gave identical results earlier on a Whonix-Gateway 18 clone with helper-scripts 3:55.8-1. Full logs, including the earlier run on the base build and the sandbox runs with 10 legitimate configurations: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/Kicksecure__tor-control-panel__issue-6-v3/README.md
 
 Low priority: on Whonix-Gateway, `user` already belongs to `debian-tor` for access to Tor's control port ([anon-gw-anonymizer-config postinst](https://github.com/Whonix/anon-gw-anonymizer-config/blob/d498a4a660762a75280c07517a6fec2bdc10dc35/debian/anon-gw-anonymizer-config.postinst#L58-L60)).
 

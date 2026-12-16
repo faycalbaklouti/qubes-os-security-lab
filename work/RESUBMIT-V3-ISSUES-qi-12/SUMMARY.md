@@ -47,3 +47,13 @@ Proofs: no new proof folder. Every body links an existing tracker proof page (al
 | cut-only edits and reader, round 2 | GPT 6.3 Astra; the #11402 title reader was Gemini 4 Neon |
 
 No lab VMs or remote jobs were started, and no tests were run in this lane. The only GitHub reads were the hourly snapshot, one anonymous API call (rate-limited) and the public web page and diff of QubesOS/qubes-app-linux-pdf-converter#68.
+
+## Pre-judge holds of 16 Dec 04:56Z, answered 16 Dec ~06:25Z
+
+| issue | hold | answer | item |
+|---|---|---|---|
+| QubesOS/qubes-issues#11397 | proof page lacks the per-step models table | models record complete (one key per step, rechecked against attribution.json); the table and the permalink repoint are models_step.py's step; body and title unchanged | items/RESUBMIT-V3-ISSUES-qi-12-qubes-issues-11397.json, rewritten in place |
+| QubesOS/qubes-issues#11399 | models table missing; "the same on main" not shown on the page | a Claude Opus 5.5 proof pass added "The same code on main" with main-comparison.sh and its unedited log (v4.3.15 = 205db68; main af10573; L815-845 identical, the six hunks start at L1183); "proof" now names /srv/qubes-lab/runs/completion-20261212/RESUBMIT-V3-ISSUES-qi-12/proof-for-publish/QubesOS__qubes-issues__11399, which replaces proofs/QubesOS__qubes-issues__11399 in place; the body's proof link is PROOF_URL (the only change from round 2); models table then by models_step.py | items/RESUBMIT-V3-ISSUES-qi-12-qubes-issues-11399.json, rewritten in place |
+| QubesOS/qubes-issues#11403 | proof page lacks the per-step models table | as #11397 | items/RESUBMIT-V3-ISSUES-qi-12-qubes-issues-11403.json, rewritten in place |
+
+Proof for publishing: /srv/qubes-lab/runs/completion-20261212/RESUBMIT-V3-ISSUES-qi-12/proof-for-publish/QubesOS__qubes-issues__11399/ (README.md changed, main-comparison.sh and main-comparison.log added; git check-ignore only matched the tracker's re-include rule `!proofs/**/*.log`). Its style check (--kind issue) shows only the two FAILs that apply to issue bodies (template headings, title tag), as on the published page. No new council round: the judge said a URL-only change needs none, and the body and titles are otherwise the round-2 files. Model for this pass: Claude Opus 5.5 (PI_MODEL claude-opus-5-5), proof section and item notes included. No model list was written on any page.

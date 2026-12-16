@@ -51,3 +51,7 @@ Follow-ups for the orchestrator:
 - qubes-bsd-guests#1 was already posted (done/). Its proof page model list names GPT 6.3 Astra among the reviewers, but not as the author of the prose cuts in the posted text. Add a prose_council row to that page; the issue text doesn't change.
 - onion-grater#15: its model list is in proofs/Whonix__onion-grater__16/README.md, while the body links the qubes-whonix/README.md run page in the same folder, which has no list of its own.
 - heads#2280 stays stopped (ISSUE-heads-2280/STOPPED.md).
+
+## heads#2280 retry, 16 Dec 06:26Z
+
+It stays skipped. prose_writer.py ran twice on Claude Opus 5.5, because the gate state still named Opus and not Fable 5.1. Run 1 returned no text: the writer's read tool cut three fact lines that were over 768 characters. I wrapped those lines with the words unchanged. Run 2 was refused by Opus's cyber safeguards at 06:26Z. Nothing was written, no council round ran and nothing was queued (ISSUE-heads-2280/STOPPED.md). For the orchestrator: the gate file said Claude Opus 5.5, not Fable 5.1, so the text never reached Fable 5.1. A Fable route that answers is still the only way left to get it written.

@@ -1,0 +1,2 @@
+REPLACE "I'm closing this in favour of org-ai-assisted/tor-control-panel#18, which fixes the same three problems and was opened first." WITH "I'm closing this because org-ai-assisted/tor-control-panel#18 was opened first and fixes the same three bugs." because it gives both reasons directly.
+REPLACE "a file written by the user" WITH "a file the user wrote" because active voice is shorter and preserves who wrote the file.

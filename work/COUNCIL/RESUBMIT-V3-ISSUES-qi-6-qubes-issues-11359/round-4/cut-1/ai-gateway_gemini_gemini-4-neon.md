@@ -1,0 +1,1 @@
+DELETE "`getargs` returns all of them:" because it restates the fix already linked in QubesOS/qubes-core-admin-linux#251 and explains a standard dracut helper to the maintainer, and its trailing colon points to a permalink for the `getarg` call rather than a `getargs` call.

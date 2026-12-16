@@ -1,6 +1,6 @@
 # Facts: QubesOS/qubes-core-agent-windows#20 (revision of 16 Dec 2026)
 
-Everything here is from the final commit `feeff7069b990967d3cf9ed579bea2c88dd58d01` (tree `8e31a0db`), its commit message, the shape review and the proof page. Placement: V visible, T in the bold "Testing and verification" fold, F in a plain fold with decisive lines, X leave out. Write PROOF_URL where the proof link goes; the publisher replaces it.
+Everything here is from the final commit `ab69bc769e4fd38d1db6dc7af5ef3ff95c791422` (tree `8e31a0db`, the same tree and message as `feeff706`, from which this sheet was first written), its commit message, the shape review and the proof page. Placement: V visible, T in the bold "Testing and verification" fold, F in a plain fold with decisive lines, X leave out. Write PROOF_URL where the proof link goes; the publisher replaces it.
 
 Title: `open-url: open only http, https and ftp URLs [sec:mid]` (the commit subject plus the tag).
 

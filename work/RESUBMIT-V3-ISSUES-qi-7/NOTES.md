@@ -9,3 +9,4 @@ Model of this lane: claude-opus-5-5 (PI model, Fable gate fallback).
 - Kind: SEC-KIND-XFAM keeps #11376 and #11382 bug (needs evidence); spot-check keeps #11383 bug. No change proposed.
 - No comments on any of the five issues (snapshot 2026-12-16T03:03Z); no maintainer review on the five PRs. Nothing quoted.
 - #3498 could not be read (anonymous API quota); the existing "Related to #3498" pointer is kept as is.
+skills loaded: qubes-submission-council, qubes-description-quality, clear-human-communication 2026-12-16T06:21Z (round-4 resume)

@@ -6,7 +6,7 @@ On Qubes OS 4.1+, `ssh-add` in a client qube reports `communication with agent f
 
 The check is at [unikernel.ml#L18-L21](https://github.com/reynir/qubes-mirage-ssh-agent/blob/2ea4df8832ca93370d51ca3850411a7ce1d581e3/unikernel.ml#L18-L21), unchanged on current master. On bare-metal Qubes OS 4.3.2 with master `d25eb2a`, `ssh-add` failed as above and `user:id` raised `Invalid_argument`. With the old command form, a header announcing 40 MiB followed by 25 MiB of data exhausted the agent's memory.
 
-Proposed fix: #20. With it, an Ed25519 and an RSA key were added, the oversized message was rejected on its header, and `user:id` got `Wrong prefix`. Logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5eafd3b0422fd595b86fd53547278c7ba931453d/proofs/reynir__qubes-mirage-ssh-agent__20-mv2/README.md
+Proposed fix: #20. With it, an Ed25519 and an RSA key were added, the oversized message was rejected on its header, and `user:id` got `Wrong prefix`. Logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/41496d654fc5c0b4c01e80d49f2f5bc85ae57d26/proofs/reynir__qubes-mirage-ssh-agent__20-mv2/README.md
 
 <details><summary>Client and agent console, master and #20</summary>
 

@@ -1,14 +1,15 @@
 # RESUBMIT-V3-ISSUES-qi-8: summary
 
 Skills loaded: qubes-description-quality, qubes-submission-council, clear-human-communication, qubes-maintainer-review (2026-12-16T03:35Z); no compaction happened.
+Resume (round 4): skills loaded: qubes-submission-council, qubes-description-quality (2026-12-16T06:21Z).
 
 | Issue | Text | Council result | Queue item |
 |---|---|---|---|
-| [QubesOS/qubes-issues#11391](https://github.com/QubesOS/qubes-issues/issues/11391) | written, held (HELD.md): title reader blocks in round 3, and the tag needs an orchestrator decision ([sec:high] confirmed by SEC-KIND-XFAM and the maintainers' security label, the brief says keep [bug:mid]) | plan r1 blocking (answered); prose r2, r3 blocking only on title.txt; body reader clean in r3 | none |
+| [QubesOS/qubes-issues#11391](https://github.com/QubesOS/qubes-issues/issues/11391) | written; retitled to [sec:high] per orchestrator decision (SEC-KIND-XFAM confirmed, maintainers' `security`, `P: major`); round 4 granted | plan r1 blocking (answered); prose r2, r3 blocking only on title.txt; r4 `--kind issue` clean; one restoration (the 'what was shown' ground) | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-8-qubes-issues-11391.json |
 | [QubesOS/qubes-issues#11396](https://github.com/QubesOS/qubes-issues/issues/11396) | written, title unchanged [bug:mid] | r1 blocking (answered), r2 blocking (answered), r3 clean | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-8-qubes-issues-11396.json |
 | [QubesOS/qubes-issues#11400](https://github.com/QubesOS/qubes-issues/issues/11400) | written, title unchanged [bug:mid] | r1 blocking (answered), r2 blocking (answered), r3 clean | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-8-qubes-issues-11400.json |
-| [QubesOS/qubes-issues#11330](https://github.com/QubesOS/qubes-issues/issues/11330) | written, held (HELD.md): title reader blocks in round 3 | r1 blocking (answered); r2, r3 blocking only on title.txt; body reader clean in r2 and r3 | none |
-| [QubesOS/qubes-issues#11331](https://github.com/QubesOS/qubes-issues/issues/11331) | written, held (HELD.md): title reader blocks in round 3 | r1 clean; r2, r3 blocking only on title.txt; body reader clean in r2 and r3 | none |
+| [QubesOS/qubes-issues#11330](https://github.com/QubesOS/qubes-issues/issues/11330) | written; title changes, tag [bug:low] unchanged; round 4 granted | r1 blocking (answered); r2, r3 blocking only on title.txt; r4 `--kind issue` clean, cut text byte for byte | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-8-qubes-issues-11330.json |
+| [QubesOS/qubes-issues#11331](https://github.com/QubesOS/qubes-issues/issues/11331) | written; title changes, tag [bug:low] unchanged; round 4 granted | r1 clean; r2, r3 blocking only on title.txt; r4 `--kind issue` clean, cut text byte for byte | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-8-qubes-issues-11331.json |
 
 Council records: /srv/qubes-lab/runs/completion-20261212/COUNCIL/RESUBMIT-V3-ISSUES-qi-8-qubes-issues-<n>/ (RESPONSES.md in every round).
 
@@ -28,9 +29,9 @@ None of the five bodies is quoted in any comment (fepitre on #11391 quotes ryron
 
 - #11396: lead names code and W11 on line 7: the `-t`, `-h`, `-c` options are what the user writes in the file; kept. 
 - #11400: lead names `qvm-notes --delete`, the command the user runs; S6 semicolon on line 36 is in the round-3 cut text and stays so the posted text equals the last round's artifact.
-- #11391 (held): lead names `cache.templates`, the setting that decides who is affected; W11 line 14 is a setup step that has to name the repository; S6 on the disclosure sentence, which must stay one sentence.
-- #11330 (held): lead names the `-p` option, the input that triggers the bug.
-- #11331 (held): none.
+- #11391 (round 4): lead names `cache.templates` because the setting decides who is affected; S6 is on the disclosure sentence, which has to stay one sentence.
+- #11330 (round 4): lead names `qubes-guid` and the `-p` option because they are the program and the input that trigger the bug.
+- #11331 (round 4): none.
 
 ## Models (from this session's transcript and the council records)
 
@@ -40,3 +41,8 @@ None of the five bodies is quoted in any comment (fepitre on #11391 quotes ryron
 | body text | Claude Opus 5.5 via prose_writer.py (writer gate; Fable 5.2 access constrained) |
 | plan critique (round 1), cuts and readers (rounds 2-3) | GPT 6.3 Astra |
 | earlier finding, verification, review, text | from RESUBMIT-ATTRIB/attribution.json, in each queue item's `models` field; #11391 has no entry there (unknown) |
+
+
+## Round 4 (resume, 16 Dec 06:20-06:35Z)
+
+The orchestrator granted round 4 (GRANT-ROUND-4) for #11330, #11331 and #11391 under the 04:19Z reader gate. All three came back `RESULT: clean` with `--kind issue` on body.md and title.txt. Each round-4 folder has a RESPONSES.md with one line per cut, restoration and reader note. #11330 and #11331 are the cut texts byte for byte. #11391 has one restoration: the cut dropped "I reproduced this", the 'what was shown' security ground, and style-check FAILs security-grounds without it. The HELD.md files are removed because the items are no longer held. Round 4 models: critic and readers GPT 6.3 Astra; responses, restoration and queue items Claude Opus 5.5 (this session, no refusal fallback answered).

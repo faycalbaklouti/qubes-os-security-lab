@@ -34,7 +34,7 @@ Workaround: run `qvm-features dom0 preload-dispvm-max 0`, wait until `qvm-featur
 
 `main` at e27c86b6 has the same code but was untested.
 
-Proof: [trace of the bug and the workaround](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/traces/09-live-preloaded-disposables-keep-old-firewall.txt), [live run with the fix, including tags](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/fa54e8ba730bf324874fb9bccc93312c9bd9873e/proofs/QubesOS__qubes-core-admin__1015/README.md)
+Proof: [trace of the bug and the workaround](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/traces/09-live-preloaded-disposables-keep-old-firewall.txt), [live run with the fix, including tags](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-core-admin__1015/README.md)
 
 <details><summary>Decisive trace lines</summary>
 

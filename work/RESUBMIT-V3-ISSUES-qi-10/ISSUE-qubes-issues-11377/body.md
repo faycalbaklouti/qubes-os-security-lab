@@ -68,6 +68,6 @@ No qrexec-daemon process remains for caller.
 
 </details>
 
-Proof (steps.txt, run.log, after.log): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/20eb24e31a821903e891cfc7f1cfb293bc13c51e/proofs/QubesOS__qubes-issues__11377-steps/README.md
+Proof (steps.txt, run.log, after.log): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-issues__11377-steps/README.md
 
 Written with AI assistance: an AI agent ran the steps on a Qubes OS 4.3.2 test system and wrote this text, and no person checked them by hand.

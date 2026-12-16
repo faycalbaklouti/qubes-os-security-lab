@@ -2,7 +2,7 @@ Client qubes behind qubes-miragevpn lose replies that arrive through the tunnel 
 
 `ingest_public` passes the original fragment to `Nat.of_ipv4`. The reassembled packet from `Fragments.process` is bound to `_packet` and ignored ([unikernel.ml#L230-L231](https://github.com/robur-coop/qubes-miragevpn/blob/102878042f24c46479b418c4f2f0127b1fe9524d/unikernel.ml#L230-L231)). The client side already uses the reassembled packet (L132-L133).
 
-Reproduced on bare-metal Qubes OS 4.3.2 using main `1028780` (project Dockerfile) and an OpenVPN 2.7.10 server qube sending 2,500- and 3,500-byte UDP replies. Fragments leave the server qube's `tun0` but never reach the client qube's `eth0`. Topology and captures: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5eafd3b0422fd595b86fd53547278c7ba931453d/proofs/robur-coop__qubes-miragevpn__25/README.md
+Reproduced on bare-metal Qubes OS 4.3.2 using main `1028780` (project Dockerfile) and an OpenVPN 2.7.10 server qube sending 2,500- and 3,500-byte UDP replies. Fragments leave the server qube's `tun0` but never reach the client qube's `eth0`. Topology and captures: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/41496d654fc5c0b4c01e80d49f2f5bc85ae57d26/proofs/robur-coop__qubes-miragevpn__25/README.md
 
 Proposed fix #25 passes the reassembled packet to NAT. All replies arrive intact and other traffic still works.
 

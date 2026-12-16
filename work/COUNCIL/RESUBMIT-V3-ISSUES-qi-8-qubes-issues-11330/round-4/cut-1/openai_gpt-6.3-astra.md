@@ -1,0 +1,1 @@
+REPLACE "qubes-guid aborts with exit status 134 when a `-p NAME=c:...` cardinal list has an empty element or 1000 values. The daemon exits before it shows any window of the qube." WITH "qubes-guid aborts before showing any qube window when a `-p NAME=c:...` cardinal list has an empty element or 1000 values." because Actual behavior already gives the exit status for both commands.

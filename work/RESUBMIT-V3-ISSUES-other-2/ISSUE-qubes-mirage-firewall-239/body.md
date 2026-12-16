@@ -20,7 +20,7 @@ Next, make the firewall's DNS lookups fail. In my test the net qube had no uplin
 Expected: nothing to 198.51.100.66 leaves the firewall.
 Actual: SYNs to 198.51.100.66:80 leave the firewall, and the console logs `Ignoring rule 0 evil.example drop, could not resolve`.
 
-Test results, logs and the point 3 analysis: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/538c83c044c5158cf0adcac72f94a49eb42a9aa5/proofs/mirage__qubes-mirage-firewall__243-244/README.md
+Test results, logs and the point 3 analysis: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/mirage__qubes-mirage-firewall__243-244/README.md
 
 <details><summary>Decisive lines</summary>
 

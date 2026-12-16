@@ -1,0 +1,6 @@
+Shape round for Whonix/whonix-firewall#22 on the exact tree that ships: tree cbcdff60926a05c93a411dfdffef9f6a52c8d89e head 2c2501d42dab97ba3fa4eaaf1f2ca2bed972c756
+ 5 files changed, 20 insertions(+), 6 deletions(-).
+Three commits (tests that pass before and after, the fix with the three generated rulesets, the order test). Each commit passes the repository's dry-run suite as CI runs it (95 passed, 0 failed); the order test fails on base, with the fix reverted, with the ND accept and reject swapped, with both moved below the full-mode accept, with the ND verdict changed to drop, and with nd-neighbor-advert removed (suite-results.txt).
+Rulesets per workstation mode, base vs this tree (modes-results.txt): full, timesync-fail-closed and allow-list differ by the two lines; allow-udp and tunnel are byte-identical.
+Answers to the round-2 patch review are in the round-2 RESPONSES.md (the unconditional ND accept in restricted modes is kept, with evidence: gateway, host and workstation-input chains accept ND in every mode, and the timesync-fail-closed rules allow the gateway's IPv6 address, which needs ND).
+Live end-to-end run on Qubes OS 4.3.2 with the built packages is running separately and is reported in the PR's testing fold.

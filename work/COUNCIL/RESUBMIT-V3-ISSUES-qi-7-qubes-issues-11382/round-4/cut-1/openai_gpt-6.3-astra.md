@@ -1,0 +1,5 @@
+REPLACE "With the ext4 label `aem/../../../lib`, AEM accepts the USB stick but fails to unseal, so no secret is shown." WITH "With the ext4 label `aem/../../../lib`, AEM fails to unseal and shows no secret." because Actual behavior already says AEM accepts the label.
+REPLACE "After the disk is unlocked" WITH "After disk unlock" because the shorter phrase preserves the timing.
+REPLACE "I reproduced this in a Fedora 41 VM with an emulated TPM 2.0, without booting Qubes OS." WITH "Reproduced in a Fedora 41 VM with an emulated TPM 2.0, without booting Qubes OS." because the test environment matters, not who ran it.
+REPLACE "`anti-evil-maid-unseal` only checks that the label starts with `aem`" WITH "`anti-evil-maid-unseal` checks only for the `aem` prefix" because the shorter wording states the same check.
+REPLACE "Before it unseals, it saves the rest of the label for the sealing service" WITH "Before unsealing, it saves the label suffix for the sealing service" because the preceding sentence identifies the prefix.

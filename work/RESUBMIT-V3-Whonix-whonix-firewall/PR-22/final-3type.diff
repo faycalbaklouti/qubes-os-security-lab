@@ -1,0 +1,80 @@
+diff --git a/test-output/new/workstation-default.nft b/test-output/new/workstation-default.nft
+index 8870d3c..47a9a71 100644
+--- a/test-output/new/workstation-default.nft
++++ b/test-output/new/workstation-default.nft
+@@ -35,6 +35,7 @@ add rule inet filter output ip daddr 10.152.152.10 udp dport 53 counter accept
+ add rule inet filter output ip6 daddr fd19:c33d:88bc::10 udp dport 53 counter accept
+ add rule inet filter output ip daddr 10.152.152.10 udp dport 53 counter accept
+ add rule inet filter output ip6 daddr fd19:c33d:88bc::10 udp dport 53 counter accept
+-add rule inet filter output ip protocol != tcp counter reject
++add rule inet filter output icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } counter accept
++add rule inet filter output meta l4proto != tcp counter reject
+ add rule inet filter output counter accept
+ add rule inet filter output counter reject
+diff --git a/test-output/new/workstation-ip-list.nft b/test-output/new/workstation-ip-list.nft
+index 26ef155..c98bc3b 100644
+--- a/test-output/new/workstation-ip-list.nft
++++ b/test-output/new/workstation-ip-list.nft
+@@ -35,7 +35,8 @@ add rule inet filter output ip daddr 10.152.152.10 udp dport 53 counter accept
+ add rule inet filter output ip6 daddr fd19:c33d:88bc::10 udp dport 53 counter accept
+ add rule inet filter output ip daddr 10.152.152.10 udp dport 53 counter accept
+ add rule inet filter output ip6 daddr fd19:c33d:88bc::10 udp dport 53 counter accept
+-add rule inet filter output ip protocol != tcp counter reject
++add rule inet filter output icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } counter accept
++add rule inet filter output meta l4proto != tcp counter reject
+ add rule inet filter output ip protocol tcp ip daddr 198.51.100.1 counter accept
+ add rule inet filter output ip6 nexthdr tcp ip6 daddr ::ffff:198.51.100.1 counter accept
+ add rule inet filter output ip protocol tcp ip daddr 203.0.113.5 counter accept
+diff --git a/test-output/new/workstation-timesync.nft b/test-output/new/workstation-timesync.nft
+index e5094bd..60aba22 100644
+--- a/test-output/new/workstation-timesync.nft
++++ b/test-output/new/workstation-timesync.nft
+@@ -73,7 +73,8 @@ add rule inet filter output ip6 daddr ::1 tcp dport 9125 counter reject
+ add rule inet filter output ip daddr 127.0.0.1 tcp dport 9150 counter reject
+ add rule inet filter output ip6 daddr ::1 tcp dport 9150 counter reject
+ add rule inet filter output oifname lo counter accept
+-add rule inet filter output ip protocol != tcp counter reject
++add rule inet filter output icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } counter accept
++add rule inet filter output meta l4proto != tcp counter reject
+ add rule inet filter output skuid 107 ip daddr 127.0.0.1 counter accept
+ add rule inet filter output skuid 107 ip6 daddr ::1 counter accept
+ add rule inet filter output skuid 107 ip daddr 10.152.152.10 counter accept
+diff --git a/tests/test_firewall_dry_run.sh b/tests/test_firewall_dry_run.sh
+index c1f4741..e1bbe77 100755
+--- a/tests/test_firewall_dry_run.sh
++++ b/tests/test_firewall_dry_run.sh
+@@ -353,8 +353,17 @@ test_workstation_default() {
+   assert_contains "workstation-default" "${f}" "ct state established counter accept"
+   ## DNS to gateway.
+   assert_contains "workstation-default" "${f}" "udp dport 53 counter accept"
+-  ## Non-TCP reject (IPv4).
+-  assert_contains "workstation-default" "${f}" "ip protocol != tcp counter reject"
++  ## ICMPv6 ND accept, then the non-TCP reject for IPv4 and IPv6, then the
++  ## full mode accept.
++  local nd_accept
++  local next_rules
++  nd_accept="add rule inet filter output icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } counter accept"
++  next_rules="$(grep --fixed-strings --after-context=2 -- "${nd_accept}" "${f}")" || true
++  if [ "${next_rules}" = "${nd_accept}"$'\nadd rule inet filter output meta l4proto != tcp counter reject\nadd rule inet filter output counter accept' ]; then
++    pass "workstation-default: ND accept, non-TCP reject, accept in order"
++  else
++    fail "workstation-default: ND accept, non-TCP reject, accept not in order"
++  fi
+   ## Accept all in full mode.
+   assert_contains "workstation-default" "${f}" "counter accept"
+   ## Final reject.
+diff --git a/usr/bin/whonix-workstation-firewall b/usr/bin/whonix-workstation-firewall
+index f140ac3..a1f8f05 100755
+--- a/usr/bin/whonix-workstation-firewall
++++ b/usr/bin/whonix-workstation-firewall
+@@ -393,7 +393,9 @@ nft_output() {
+     if [ "${firewall_allow_udp}" = "true" ]; then
+       true "Allowing UDP."
+     else
+-      ${nftables_cmd} add rule inet filter output ip protocol != tcp counter reject
++      ## Accept ICMPv6 neighbor discovery, which IPv6 needs to reach the gateway.
++      ${nftables_cmd} add rule inet filter output icmpv6 type "{ nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert }" counter accept
++      ${nftables_cmd} add rule inet filter output meta l4proto != tcp counter reject
+     fi
+ 
+     if [ "${firewall_mode_detected}" = "timesync-fail-closed" ]; then

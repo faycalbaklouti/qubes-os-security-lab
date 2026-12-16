@@ -57,6 +57,6 @@ On bare-metal 4.3.2 dom0, `!$6$...` and `*` also fail to render.
 
 QubesOS/qubes-mgmt-salt-dom0-virtual-machines#101 quotes the hash. It also gives `!` instead of the hash of `123456` for an empty field, and explains why.
 
-Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d27c0c0a1729cf15881cc04db82d6dd4eabd26af/proofs/QubesOS__qubes-issues__11389-steps/README.md
+Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-issues__11389-steps/README.md
 
 Written with AI assistance: AI models found the bug, ran the steps in dom0 of a Qubes OS 4.3.2 test install and wrote this report, with nothing checked by hand.

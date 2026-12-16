@@ -37,7 +37,7 @@ QubesOS/qubes-core-admin#1000 fixes this by saving the copied rules when the dis
 
 Workaround: set the rules on the disposable itself with `qvm-firewall`, which saves firewall.xml. Reapply the rules to disposables created before the fix, which remain affected.
 
-I tested only on nested Qubes OS 4.3.2, not on real hardware. I did not test traffic from a disposable that kept running across the restart. Live runs and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a18ea57333890d8027991ad04661aba2d8d53831/proofs/QubesOS__qubes-core-admin__1000-r2/README.md
+I tested only on nested Qubes OS 4.3.2, not on real hardware. I did not test traffic from a disposable that kept running across the restart. Live runs and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-core-admin__1000-r2/README.md
 
 <details><summary>Signed 4.3.55-1 vs. the fix commit</summary>
 
