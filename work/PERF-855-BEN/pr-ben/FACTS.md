@@ -13,7 +13,7 @@
 - Detaching a block device fails, and attaching it again is refused. The `device-list-attached:block` cache is
   filled before the attach and never updated, so the detach says "block device loop0 not attached to
   test-inst-front"; the attachment map keeps the old frontend, so the reattach says "already attached". Seen in the
-  repository's integration test on a real Qubes OS 4.3.53 dom0: fails with his head, passes with his base and with
+  repository's integration test on a real Qubes OS 4.3.2 dom0 with qubes-core-dom0 4.3.53: fails with his head, passes with his base and with
   this PR.
 - Six existing block unit tests fail on his head (the `find_unused_frontend` tests and four attach tests), through
   the blockStats probe.
@@ -59,7 +59,7 @@
 
 ## Testing on this branch (for the bold Testing and verification spoiler; head of the six commits, tree 046b8a66)
 - Integration test `qubes.tests.integ.devices_block` TC_10_Attach test_000_attach_reattach (fedora-44-xfce template)
-  with the new assertions, on a bare-metal Qubes OS 4.3.53 dom0 (KSM off), qubesd stopped, the branch's code on
+  with the new assertions, on a bare-metal Qubes OS 4.3.2 dom0 with qubes-core-dom0 4.3.53 (KSM off), qubesd stopped, the branch's code on
   PYTHONPATH (installed package unchanged; its libvirt templates and extension entry points are the same as on this
   base): his base OK (20.6 s); his head fails (detach `DeviceNotAssigned`, reattach `DeviceAlreadyAttached`); this
   PR OK (20.1 s).

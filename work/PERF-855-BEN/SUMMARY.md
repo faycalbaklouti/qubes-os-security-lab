@@ -218,3 +218,42 @@ from existing test files: the fixture's `get_qdb` gained a port parameter and `t
   devices behind a bridge.
 - `DeviceInfo.serialize()` iterates a set for vendor/product/manufacturer/name/serial, so the property order differs
   between qubesd processes (harmless for parsers, confusing for diffs).
+
+
+## Hold fix of PERF-855-BEN-benpr, 16 Dec 23:04-23:17 UTC (Claude Opus 5.5)
+
+The pre-judge held the new-pr item (automatic round 1) for three text fixes. All three are done, and the item file was
+updated in place (/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/items/PERF-855-BEN-benpr.json).
+
+- Commit subject: e4ecb9e8 is now ebb0c098 "tests: adapt block fixtures for online libvirt and any port" (59
+  characters; the plan critic asked for an imperative subject). Commits 4-6 were replayed (f50d7901, 617c0152, head
+  431b1da6a4c23391a2cdb525daba8d471951348d), and commits 1-2 keep their ids. Every commit tree equals the old one, and the head tree is
+  still 046b8a6630c1444e03b003fa4271c8e2be0a7a54, so the shape review (ship) still applies. The bundle is verified:
+  it holds only our six commits and requires only ben's e9da89d7 (sha256 d2dba8ca...).
+- Version wording: the body now says "on a bare-metal Qubes OS 4.3.2 dom0 with qubes-core-dom0 4.3.53". The proof page
+  already named both correctly, the logs record the installed package verbatim, and FACTS.md is corrected too.
+- Disclosure: "GPT 6.3 Astra reviewed the plan, the patch and both trees, and reviewed and cut this text". It also says
+  "three commit messages" now, since the reword makes it three.
+- Beyond the hold: plan rounds 1 and 2 (gpt-6.3-astra) blocked on the PR standard. The benchmark counts sat in the
+  visible text, and the trace folds had output without the command that produced it. Both are fixed: the counts are in
+  the bold spoiler with their unit, each fold starts with its command, and the arms are labelled. The fold now also
+  shows ben's base passing the integration run and the two new tests passing on this tree. Because the body changed
+  beyond the judge's words, round 3 was a prose round (cut-only + reader) on the final title and body, and it came back
+  clean. The final title is the cut: "Replace device caches with one lookup per listing [perf:low]". The final body is
+  the cut with three cut changes put back: a broken Markdown link to the benchmark page, a W12 double possessive and
+  a semicolon. Body sha256 bf094e44645c6f6e59c1ae0e55ee375d057a46774b8b61a35c40b989969f32a0.
+- Proof page: the table row of 0003 and patches/ are regenerated from the new commits. The page names the reword next
+  to the run logs, which keep the old subject. The body's link is back to PROOF_URL, and the item's "proof" is the
+  folder path, so the publisher republishes the page and fills the new permalink. File names pass the tracker's
+  check-ignore. The old body, title, bundle and README are in holdfix/prev/.
+- Style checks (checks/style-benpr-holdfix.txt), all 0 FAIL. The six commit messages have no warnings. The pr-body has
+  4 S6 warnings, all on the one-sentence disclosure, which the format requires as one sentence. The shape has 2
+  warnings (size and old-tests, answered before). The proof README has 11 warnings: W11 on lines that name the tests,
+  modules and commits a reviewer looks for, and S6/S11 on the disclosure sentence.
+- Not changed: the link comment PERF-855-BEN-link-855 still links the proof page's earlier permalink (1c477ae5). That
+  page still exists, but it shows the old subject of 0003. The orchestrator may point the comment at the new permalink
+  once it is published.
+
+Models in this step: Claude Opus 5.5 (anthropic/claude-opus-5-5) did the reword, the body edits, the proof refresh,
+the bundle and the item. GPT 6.3 Astra (openai/gpt-6.3-astra) did plan rounds 1-2 and prose round 3 (cut and reader).
+No Gemini model took part.

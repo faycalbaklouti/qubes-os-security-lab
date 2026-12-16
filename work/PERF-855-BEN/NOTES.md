@@ -92,3 +92,7 @@ model: anthropic/claude-opus-5-5 (PI_MODEL of this session; Fable unavailable at
   ours OK 20.1 s. No package swap; LOCK taken with flock; test qubes, throwaway net qube, class XML and source trees removed.
 - Councils: PERF-855-BEN-benpr/1 shape ship (tree 046b8a66); PERF-855-BEN-benpr-body/1-3 prose clean (final = r3 cut);
   PERF-855-BEN-link-comment/1 reply clean (final = cut).
+
+## Hold fix 2026-12-16T23:16:27Z (Claude Opus 5.5)
+skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council (loaded earlier in this lane, rules followed from the lane record) 2026-12-16T23:16:27Z
+Councils PERF-855-BEN-benpr-holdfix rounds 1-3 (plan, plan, prose clean). Details in SUMMARY.md.
