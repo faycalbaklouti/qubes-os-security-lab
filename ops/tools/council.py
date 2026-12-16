@@ -36,6 +36,7 @@ KINDS = {
     'patch': 'a patch (diff and commit message) meant for the repository',
     'shape': "the final tree of a patch that would ship, reviewed as this repository's maintainer who may only remove",
     'prose': 'a PR description or an issue meant for the repository',
+    'issue': 'an issue (a bug report) meant for the repository',
     'reply': 'a comment or a review reply meant for a thread in the repository',
     'mail': 'a mailing-list mail (patch, cover letter or reply)',
 }
@@ -255,12 +256,14 @@ def council_result(valid, blocking_points, author_family):
 
 # Prose, replies and mail (user, 15 Dec: "Cut-only + reader test"): a critic may only cut, a script applies the cuts, and a
 # fresh reader on the same outside family restates the cut text; a lead the reader can't restate is the only thing that blocks.
-PROSE_KINDS = ('prose', 'reply', 'mail')
+PROSE_KINDS = ('prose', 'issue', 'reply', 'mail')
 FOLD = re.compile(r'<details>\s*<summary>(.*?)</summary>.*?</details>', re.S | re.I)
 EDIT = re.compile(r'^(DELETE|REPLACE)\s+"(.+?)"(?:\s+WITH\s+"(.*?)")?\s+because\b', re.M)
-GATED = {'prose': (2, 3), 'mail': (2,), 'reply': ()}
+# An issue, like a bug-report mail, describes no change, so only "what goes wrong" gates it; the PR carries the change.
+GATED = {'prose': (2, 3), 'issue': (2,), 'mail': (2,), 'reply': ()}
 # A page of our own tracker is not a change description: what goes wrong and what the change does are "not stated" by
 # design there (DOCS-FRONT round 10, 16 Dec), so its reader only has to say in their own words what the page is about.
+# The same holds for a title read on its own: it states the symptom and never who is hit or what the fix does (D3.3).
 TRACKER_REPO = 'faycalbaklouti/qubes-os-security-lab'
 
 
@@ -279,11 +282,13 @@ def apply_edits(text, edits):
     return re.sub(r'\n{3,}', '\n\n', text), applied, skipped
 
 
-def reader_gaps(answer, kind, repo=''):
+def reader_gaps(answer, kind, repo='', title=False):
+    """Questions the reader could not answer at all. An answer that restates the lead and then names a missing detail
+    ("... beyond that is not stated") is a note for the author, not a gap."""
     gaps = []
-    for q in (1,) if kind == 'prose' and repo == TRACKER_REPO else GATED[kind]:
+    for q in (1,) if kind in ('prose', 'issue') and (title or repo == TRACKER_REPO) else GATED[kind]:
         m = re.search(rf'(?ms)^\W*{q}[.)]\s*(.*?)(?=^\W*{q + 1}[.)]|\Z)', answer)
-        if not m or re.search(r'(?i)\bnot stated\b', m.group(1)):
+        if not m or re.match(r'\W*not stated\b', m.group(1), re.I):
             gaps.append(q)
     return gaps
 
@@ -347,7 +352,9 @@ def prose_round(args, artifacts, context, out):
             rows += [f"| cut {name}: {r['model']} | failed or refused ({r['code']}) | - | - | {r['seconds']} s |" for r in cut]
             continue
         edits = [] if re.search(r'(?m)^\s*NO EDITS\s*$', good['text']) else [(k, o, w or '') for k, o, w in EDIT.findall(good['text'])]
-        text, applied, skipped = apply_edits(open(art).read(), edits)
+        # A Gemini critic describes its replacements in words (it may not write submitted text), so only its deletions apply.
+        described = [e for e in edits if e[0] == 'REPLACE'] if family(good['model']) == 'google' else []
+        text, applied, skipped = apply_edits(open(art).read(), [e for e in edits if e not in described])
         cut_path = os.path.join(out, f'cut-{name}')
         open(cut_path, 'w').write(text)
         rendered = os.path.join(read_out, f'rendered-{name}')
@@ -355,7 +362,8 @@ def prose_round(args, artifacts, context, out):
         rd = first_ok([m for m in pick_critics(args.author) if m[0] == good['model']] + pick_critics(args.author),
                       reader_prompt(rendered, args.repo, os.path.join(read_out, 'PROMPT.md')), read_out, is_reader_answer)
         reader = next((r for r in rd if r['ok']), None)
-        gaps = reader_gaps(reader['text'], args.kind, args.repo) if reader else list(GATED[args.kind]) or [0]
+        title = len(text.strip().splitlines()) == 1 and len(text.strip()) <= 200
+        gaps = reader_gaps(reader['text'], args.kind, args.repo, title) if reader else list(GATED[args.kind]) or [0]
         ok_any = ok_any or bool(reader)
         points += len(gaps)
         rows.append(f"| cut {name}: {good['model']} | {len(applied)} cuts applied, {len(skipped)} not found | - | - | {good['seconds']} s |")
@@ -363,6 +371,7 @@ def prose_round(args, artifacts, context, out):
                     f"{'lead restated' if not gaps else 'not stated: ' + ', '.join(map(str, gaps))} | {reader['seconds'] if reader else '-'} s |")
         notes += ['', f'## {name}', '', f'Cut text: `{cut_path}` ({len(applied)} cuts applied, {len(skipped)} not found in the text).',
                   '', '### Cuts', '', *([f'- {k} "{o}"' + (f' WITH "{w}"' if k == 'REPLACE' else '') for k, o, w in applied] or ['- none']),
+                  *(['', '### Described replacements, not applied (the author decides)', '', *[f'- "{o}": {w}' for _, o, w in described]] if described else []),
                   '', '### Reader', '', (reader['text'] if reader else 'no reader answer')]
     result = 'incomplete' if not ok_any else 'blocking' if points else 'clean'
     return rows, result, points, notes

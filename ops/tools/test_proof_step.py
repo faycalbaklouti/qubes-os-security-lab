@@ -1,0 +1,86 @@
+import json
+import subprocess
+
+import pytest
+
+import proof_step as ps
+
+RUNS = ps.R
+
+
+@pytest.fixture
+def lab(monkeypatch, tmp_path):
+    files, pushes, held, rewrites, ready = {}, [], {}, [], []
+
+    def ssh(host, cmd, inp=None, timeout=300):
+        out, code = '', 0
+        if cmd == 'python3 -':
+            out = json.dumps(ready)
+        elif cmd.startswith('cat > '):
+            held[cmd[6:]] = inp
+        elif cmd.startswith('cat '):
+            out = files.get(cmd[4:], '')
+        elif cmd.startswith('head -n 5 '):
+            out = files.get(cmd[len('head -n 5 '):], '')
+        elif cmd.startswith('python3 -c '):
+            rewrites.append(json.loads(inp))
+            out = '[]'
+        elif cmd.startswith('python3 - ') and 'README.md' in cmd:
+            out = 'OK'
+        return subprocess.CompletedProcess(cmd, code, out, '')
+
+    def run(args, **kwargs):
+        if args[0] == 'bash':
+            return subprocess.CompletedProcess(args, 0, 'aws2\n', '')
+        names = [args[k + 1] for k, a in enumerate(args) if a == '--name']
+        pushes.append(names)
+        if any('bad' in n for n in names):
+            return subprocess.CompletedProcess(args, 1, 'gate: refused\n', '')
+        sha = f'{len(pushes):040x}'
+        lines = [f'TRACKER_SHA={sha}'] + [f'README=https://github.com/o/r/blob/{sha}/proofs/{n}/README.md' for n in names]
+        return subprocess.CompletedProcess(args, 0, '\n'.join(lines) + '\n', '')
+
+    monkeypatch.setattr(ps, 'ssh', ssh)
+    monkeypatch.setattr(ps.subprocess, 'run', run)
+    monkeypatch.setattr(ps, 'PROOF_LOCK', str(tmp_path / 'lock'))
+
+    def add(i, lane, name):
+        folder = f'{RUNS}/{lane}/proof-for-publish/{name}'
+        files[f'{ps.Q}/items/{i}.json'] = json.dumps({'target': f'o/r#{i}', 'lane': lane, 'proof': folder, 'body_file': f'{RUNS}/{lane}/{i}.md'})
+        files[f'{folder}/README.md'] = f'# Proof for {i}\n'
+
+    def main(ids):
+        ready[:] = ids
+        ps.main()
+    return add, main, pushes, held, rewrites
+
+
+def test_one_push_publishes_every_folder_and_shared_folders_once(lab):
+    add, main, pushes, held, rewrites = lab
+    add('A', 'L1', 'shared')
+    add('B', 'L1', 'shared')
+    add('C', 'L2', 'other')
+    main(['A', 'B', 'C'])
+    assert pushes == [['shared', 'other']]
+    assert {r['item'].rsplit('/', 1)[1]: r['url'].split('/proofs/')[1] for r in rewrites} == {
+        'A.json': 'shared/README.md', 'B.json': 'shared/README.md', 'C.json': 'other/README.md'}
+    assert not held
+
+
+def test_one_name_from_two_folders_waits_for_the_next_pass(lab, capsys):
+    add, main, pushes, held, rewrites = lab
+    add('A', 'L1', 'same')
+    add('B', 'L2', 'same')
+    main(['A', 'B'])
+    assert pushes == [['same']] and [r['item'].rsplit('/', 1)[1] for r in rewrites] == ['A.json']
+    assert 'PROOF-DEFERRED B' in capsys.readouterr().out
+
+
+def test_a_refused_folder_holds_only_its_own_item(lab, capsys):
+    add, main, pushes, held, rewrites = lab
+    add('A', 'L1', 'good')
+    add('B', 'L1', 'bad')
+    main(['A', 'B'])
+    assert pushes == [['good', 'bad'], ['good'], ['bad']]
+    assert [r['item'].rsplit('/', 1)[1] for r in rewrites] == ['A.json']
+    assert list(held) == [f'{ps.Q}/held/B.md'] and 'PROOF-BATCH-FAIL 2 items' in capsys.readouterr().out
