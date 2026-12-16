@@ -81,6 +81,14 @@ def utcnow():
     return datetime.datetime.now(datetime.timezone.utc)
 
 
+# CI accounts that post or edit result summaries. qubesos-bot is a User account on GitHub, so the Bot type alone misses it.
+CI_ACCOUNTS = {"qubesos-bot"}
+
+
+def is_bot(user):
+    return (user or {}).get("type") == "Bot" or (user or {}).get("login") in CI_ACCOUNTS
+
+
 def parse_time(s):
     # Judges sometimes add a note after the time ("2026-12-14T16:53:26+00:00 (DemiMarie, ...)"): only the time counts.
     m = re.match(r"\s*(\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)?)(?:\s|$)", s)
@@ -248,7 +256,7 @@ class Applier:
         for r in self.api_list("%s/reviews" % pr_path):
             if r.get("submitted_at"):
                 events.append((r["user"], r["submitted_at"]))
-        return [(parse_time(t), user.get("type") == "Bot") for user, t in events
+        return [(parse_time(t), is_bot(user)) for user, t in events
                 if user and user.get("login") != ME]
 
     def step2_live(self):

@@ -118,7 +118,7 @@ You'll know it worked when every posting log shows the detectors ran.
 | Text | Reader | What it holds | Size |
 |---|---|---|---|
 | Description | The maintainer deciding whether to review | What breaks and for whom, what the change does, why this way if they would ask, the one limitation that changes the decision, and the review you need | For a one-commit PR, the commit message body plus at most one sentence |
-| Testing and verification fold | The maintainer checking our claim | Where it ran, before and after, the normal use checked, what wasn't tested, the proof link | Three to five sentences |
+| Testing and verification fold | The maintainer checking our claim | Where it ran, before and after, the normal use checked, what wasn't tested, the proof link | Usually three to five sentences; a reference, not a limit |
 | Proof page | Anyone who wants everything | Full commands and logs, versions, other runs, screenshots, the investigation | No limit |
 
 Trace folds get the decisive lines of each run, a few dozen lines at most, with the full logs linked. Rule 6b already lets full traces be "folded or linked", so this only makes linking the default for anything long. Two more reasons go beyond reading cost. In repositories whose merge commits copy the PR body (79 of 163 recent merges in the desktop repositories), the folds end up in signed history. And #488 came within a few hundred characters of GitHub's 65,536-character body limit.

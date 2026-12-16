@@ -2,7 +2,7 @@ Who reads this. The maintainer of this package. They know the code better than w
 
 The description. Say what goes wrong for the user, and when. Then say what the change does, in terms of behaviour. Explain why this approach only where the maintainer would otherwise ask, and mention the one limitation that would change their decision. If you need something specific from the review, end with it, for example "please check the locking in X". A one-commit PR rarely needs more than its commit message says, so start from that text and change as little as you can. For a security item, the first sentence names the attacker, what they control and the boundary they cross, and the next one says what was shown.
 
-Testing. Put it in its own fold, <details><summary><strong>Testing and verification</strong></summary>, as three to five plain sentences: where it ran, what happened before and after, the normal use you checked, what you didn't test, and the proof link. Full logs live on the proof page. A fold below it may quote the few decisive lines.
+Testing. Put it in its own fold, <details><summary><strong>Testing and verification</strong></summary>, usually as three to five plain sentences (a reference, not a limit): where it ran, what happened before and after, the normal use you checked, what you didn't test, and the proof link. Full logs live on the proof page. A fold below it may quote the few decisive lines.
 
 Replies. Give the answer or the decision in the first sentence. Add one reason or one reference if the maintainer needs it. Most replies maintainers approve are one or two sentences.
 
