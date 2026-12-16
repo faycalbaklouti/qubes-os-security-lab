@@ -1,0 +1,22 @@
+ext/pci: drop the lifetime device caches
+
+The Xen driver of libvirt provides no device-added or device-removed
+events to invalidate these caches, and nothing else refreshes them.
+The _all_devices list would keep the identity of a device replaced at
+the same port. The _attached map and the _all_attached memo would keep
+reporting a frontend after a detach. _cache_get() keeps PCIDevice
+objects until qubes-close, so the memo outlives the attachment. The
+attach handler initializes a missing entry as a dict and then calls
+append on it. The pvh check runs on dom0, which has no virt_mode, so
+listing dom0's attached devices raises AttributeError.
+
+What they would have saved is small. The device-list-attached:pci
+handler reads one XML per qube, 0.2-1 ms measured per qube on a
+bare-metal Qubes OS 4.3 host with 13 running qubes.
+
+Keep the node device XML memo per PCIDevice object from "Cache
+libvirt device nodes", holding only the XML string. With it a listed
+device reads its node device XML once instead of twice.
+
+For: https://github.com/QubesOS/qubes-core-admin/pull/855
+

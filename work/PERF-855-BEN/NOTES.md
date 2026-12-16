@@ -65,3 +65,30 @@ asked for, 11 lines of explicit parameter and docstring). Shape round 3: ship.
 skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council 2026-12-16T21:59:27Z
 guide read: qubes-core-admin 2026-12-16T21:59:27Z
 model: anthropic/claude-opus-5-5 (PI_MODEL of this session; Fable unavailable at start, family.note)
+
+## Resume work, 16 Dec 21:55-22:55 UTC (Claude Opus 5.5)
+- Branch for the PR into ben-grande/qubes-core-admin cache-devices-xml: worktree tmp/wt-ben-head, branches perf855-ben and
+  cache-devices-xml-one-pass at 3ce3f4786b29c72d7059629cf129f593ee0ffab3, tree 046b8a6630c1444e03b003fa4271c8e2be0a7a54,
+  six commits on ben's e9da89d7 (his base: main 747cff1d of 14 Sep 2026, 274 commits behind today's main).
+- Conflicts (C3.5, ours only): commit 1 in `_is_attached_to` (base loop kept, blank lines restored: block.py == base after
+  commit 1); commit 2 in `on_device_list_pci` and `on_device_list_attached` (base handlers kept: pci.py == base + ben's memo,
+  same hunks as on main); commit 4 in `attachment` (ours taken, `_is_attached_to` removed); commit 5 in both test files
+  (main's test_013, test_002, test_003 left out; our test_004 moved to the base's `listAllDevices()` mocks).
+- Message fixes: commit 2 ("a listing reads each node device XML once instead of twice (23 ...)" is main-only, now "a
+  listed device reads its node device XML once instead of twice"); commit 1 (shape critic: "handled in the next commit"
+  removed). Test helpers: f-strings -> .format(): with f-strings black 26.12 adds a trailing comma to the untouched
+  TestVM signature; the file has none on the base or on main. The main-based branch perf855 has the same black failure.
+- Owner note (C1.2): unchanged from the main-based work (get_device_attachments() owns the map; the listing owns one).
+- Duplication counts (C3.7), this tree: XML-to-attachment parsing 2 places on base (get_device_attachments,
+  _is_attached_to), 1 on head; attachment map per listing path 2 -> 1; PCI node XML reads per listed device 2 -> 1 (the
+  base's listing loop also reads each node's XML for its name; main replaced it with listDevices("pci")).
+- Review triage (C3.8), shape round PERF-855-BEN-benpr/1: 8 non-blocking points: 7 no change (reasons in RESPONSES.md),
+  1 fixed in the owner (message). shortstat e9da89d7..HEAD before and after: 5 files, 205 insertions, 152 deletions.
+- Unit (container, as the base's run-tests: python3 -m qubes.tests.run): ben head 1044/25 F/77 E, ours 1046/19 F/77 E;
+  diff: test_020, 022, 040, 042, 047, 048 of devices_block (find_unused_frontend via blockStats) fail only on his head.
+  pytest collects nothing from qubes/tests on this base (no [tool:pytest] in setup.cfg); device files pass at each commit.
+- Integration (perf3bm, boot_id 7824a2b8, KSM 0, qubesd stopped, tree on PYTHONPATH, templates/ and setup.py identical to
+  4.3.53's source): ben base OK 20.6 s, ben head FAIL (DeviceNotAssigned on detach, DeviceAlreadyAttached on reattach),
+  ours OK 20.1 s. No package swap; LOCK taken with flock; test qubes, throwaway net qube, class XML and source trees removed.
+- Councils: PERF-855-BEN-benpr/1 shape ship (tree 046b8a66); PERF-855-BEN-benpr-body/1-3 prose clean (final = r3 cut);
+  PERF-855-BEN-link-comment/1 reply clean (final = cut).

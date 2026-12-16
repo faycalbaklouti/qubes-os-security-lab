@@ -1,0 +1,19 @@
+ext/block: look attachments up once per device listing
+
+Listing six devices with 13 running qubes made 63 XMLDesc calls on
+main: admin.vm.device.block.Available serializes every exposed device,
+and BlockDevice.attachment read the libvirt XML of running qube after
+running qube for each of them, until it found the frontend.
+
+Look all attachments up in one pass instead. The device-list:block
+handler builds the attachment map once, with the
+get_device_attachments() pass the extension already has, and gives it
+to every device it lists. Each listing takes one snapshot of the
+attachments. A device built elsewhere still reads libvirt on every
+access, through the same pass. The two
+callers that enumerate devices for the event cache take the frontend
+from the listed devices instead of a second pass. A listing of a qube
+without devices reads no XML at all.
+
+For: https://github.com/QubesOS/qubes-core-admin/pull/855
+

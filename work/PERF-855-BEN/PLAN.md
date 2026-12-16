@@ -81,3 +81,21 @@ benchmark method and raw numbers in the proof folder; the comment gives the desi
 limitation (the client accounted for about 270 ms of the 431 ms stock `qvm-block ls`) and one link.
 
 Choice: A'.
+
+
+## Resume, 16 Dec 21:54 UTC: where the PR goes (decided by the orchestrator, recorded by Claude Opus 5.5)
+
+ben-grande answered our comment on #855 at 21:53 UTC: "Link the PR here once it is done." Options:
+
+1. PR into his branch `ben-grande/qubes-core-admin:cache-devices-xml` (head e9da89d7) with only our six commits on top,
+   his four commits unchanged (ids and signatures). Chosen. Evidence: his request of 18:31 UTC ("please make separate
+   commits and don't squash with mine (at least at this initial stage), so we can see what differs"); the diff then
+   shows only our changes; our posting step signs every commit it pushes and never signs commits someone else wrote
+   (ORCHESTRATOR-DECISIONS 21:20 and 21:54 UTC). Cost: his base is main of 14 Sep (747cff1d), so our commits were put
+   on that base and tested again there; the timings stay those of the same commits on main.
+2. PR against QubesOS/qubes-core-admin main with his commits rebased first: held at 21:20 UTC, because the push would
+   carry copies of his commits under new ids that we can't sign as his.
+3. PR against main with only our commits, without his: would drop the commits he asked us to build on; not offered.
+
+The link comment on #855 offers option 2's target (main) if he prefers it; a main-based branch with the same six
+commits exists (perf855, needs the `.format()` fix of the test helpers before it goes anywhere, see SUMMARY.md).

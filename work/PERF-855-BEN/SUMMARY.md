@@ -1,4 +1,118 @@
-# SUMMARY: PERF-855-BEN (ben-grande's request on QubesOS/qubes-core-admin#855, 16 Dec 2026)
+# SUMMARY: PERF-855-BEN (ben-grande's requests on QubesOS/qubes-core-admin#855, 16 Dec 2026)
+
+## Resume, 21:55-22:55 UTC: ben asked at 21:53 UTC "Link the PR here once it is done."
+
+Done: our six commits now sit on ben's original head e9da89d7 (his four commits unchanged, same ids and signatures),
+tested on that exact tree, shape round ship, the PR body and the link comment through their cut-only councils, both
+queued with `"priority": "maintainer"`.
+
+### Queue items (JUDGE-QUEUE/items/)
+- `PERF-855-BEN-benpr`: kind new-pr, target `ben-grande/qubes-core-admin`, base `cache-devices-xml` (e9da89d7), branch
+  `cache-devices-xml-one-pass` from faycalbaklouti/qubes-core-admin, not a draft (ben asked for the link once it is
+  done). Title `Replace the device caches with one lookup per listing [perf:low]`, body `pr-ben/body.final.md` (sha256
+  e06c45bb...), bundle `perf855-ben.bundle` (sha256 68861a70...; requires e9da89d7; holds e9da89d7..3ce3f478, only our
+  six commits), head 3ce3f4786b29c72d7059629cf129f593ee0ffab3, tree 046b8a6630c1444e03b003fa4271c8e2be0a7a54, PROOF_URL
+  = proof-for-publish/QubesOS__qubes-core-admin__855-ben-branch. The six commits are unsigned and ours (author and
+  committer faycalbaklouti); ben's commits are not in the bundle. If the user's pause on new submissions applies, this
+  answers a maintainer's explicit request; the orchestrator decides.
+- `PERF-855-BEN-link-855`: kind comment on QubesOS/qubes-core-admin#855, `"depends_on": ["PERF-855-BEN-benpr"]`,
+  `"fill_links": {"PERF855_PR_URL": "PERF-855-BEN-benpr"}`, text `comment-ben/comment.final.md` (sha256 6e7d90a7...):
+  "PERF855_PR_URL targets your `cache-devices-xml` branch, so the diff shows only my six commits. I can open it against
+  main if you prefer." plus the disclosure.
+- Superseded: `PERF-855-BEN-draft-pr` (ben's commits rebased on main under new ids; held 21:20 UTC, archived by the
+  orchestrator at 21:54 UTC). Its files are in no planned list; the lane's copy moved to `queue/superseded/`.
+- Duplicate check: no PRs at all on ben-grande/qubes-core-admin (anonymous API), no branch `cache-devices-xml*` in our
+  fork (git ls-remote), nothing in submissions.md or the queue dirs for his fork.
+
+### Branch (tmp/wt-ben-head on aws2; patches in the proof folder)
+ab2a3908 ext/block: drop the attachment caches and blockStats probe; 3aef0bc2 ext/pci: drop the lifetime device caches;
+e4ecb9e8 tests: block device fixtures with libvirt online and any port; 6475c9bb ext/block: look attachments up once per
+device listing; 9391113c tests: cover the attachment lookup of listed devices; 3ce3f478 tests: check the frontend a listed
+block device reports. Against his branch: block.py +52 -86, pci.py +16 -61, tests +137 -5; against his base: block.py
++40 -33, pci.py +15 -18. What changed from the main-based commits, all in our commits only:
+- conflict resolutions keep his base code (his base is main 747cff1d of 14 Sep, 274 commits behind main): after commit 1
+  block.py equals his base; after commit 2 pci.py equals his base plus his node XML memo, with the same hunks as on main;
+- the PCI unit test uses his base's `listAllDevices()`/`listCaps()` mocks (his base predates `listDevices("pci")`);
+- the block test helpers use `.format()` instead of f-strings (the file has none on his base or on main; with them black
+  26.12 adds a trailing comma to an untouched signature);
+- commit 2's message said "a listing reads each node device XML once instead of twice (23 reads for 23 devices here)",
+  true only on main; now "a listed device reads its node device XML once instead of twice";
+- commit 1's message no longer says the next commit handles the block reads (the shape critic's point).
+The added code lines of the fix commit are identical to the main-based version, so the benchmark was not run again
+(the brief: only if code changed beyond the rebase); the PR says the timings are those of the same commits on main.
+
+### Tests on this tree
+- Unit, CI container (Fedora 45, Python 3.15.2), the whole suite as the base's run-tests runs it
+  (`python3 -m qubes.tests.run`; pytest collects nothing from `qubes/tests` on this base): his head 1044 tests, 25
+  failures, 77 errors; ours 1046 tests, 19 failures, 77 errors. Only difference: test_020, 022, 040, 042, 047, 048 of
+  devices_block fail on his head (find_unused_frontend returns None or xvdd through the blockStats probe) and pass here;
+  nothing fails only here.
+- Device modules (pytest on the files) at each commit: his head 6 failed / 56 passed, then 62, 62, 62, 62, 64, 64.
+- New tests, three arms: test_014 and test_004 fail on his base, on his head and with commits 2 and 4 reverted, pass on
+  ours; test_014 also fails before commit 4.
+- black clean on the five touched files (his head too), pylint 10.00/10 on block.py and pci.py (his head 9.97, his long
+  TODO lines), mypy the same 3 errors on both heads.
+- Integration, perf3bm (bare-metal Qubes OS 4.3.2, qubes-core-dom0 4.3.53-1, libvirt 10.5.0, Xen 4.19.6, KSM off,
+  boot_id 7824a2b8-eb42-41a8-83e8-a7c58072aefd), qubesd stopped, the arm's source tree on PYTHONPATH (no package swap;
+  templates/ and setup.py of his base are identical to 4.3.53's), `qubes.tests.integ.devices_block/TC_10_Attach_fedora-44-xfce/test_000_attach_reattach`
+  with our assertions in all arms: his base OK 20.6 s; his head FAIL (detach `DeviceNotAssigned: 'block device loop0
+  not attached to test-inst-front'`, reattach `DeviceAlreadyAttached`); ours OK 20.1 s.
+- Logs: results/ben-branch/ and logs/unit-ben/ on aws2, copied into the proof folder.
+
+### Councils (/srv/lanes/council/, copies in COUNCIL/ on the lab host)
+- PERF-855-BEN-benpr round 1 (shape, tree 046b8a66): GPT 6.3 Astra, ship, 0 blocking; 8 non-blocking points: 7 no
+  change with reasons, 1 taken (commit 1's message; tree unchanged); RESPONSES.md and TREE.reviewed written.
+- PERF-855-BEN-benpr-body rounds 1-3 (prose, cut-only + reader): clean each time; final body = round-3 cut text byte for
+  byte. Author changes between rounds: r1->r2 "still" -> "now" (the cut had said ben's memo already held only the XML
+  string) and three stray spaces; r2->r3 the disclosure gained "and edited this text" for Claude Opus 5.5.
+- PERF-855-BEN-link-comment round 1 (reply, cut-only + reader): clean; final comment = cut text byte for byte.
+- Earlier rounds of this change (plan, patch, shape on the main-based tree): PERF-855-BEN rounds 1-3.
+- PLAN.md gained the section "Resume, 16 Dec 21:54 UTC: where the PR goes" (three options, the chosen one, evidence).
+
+### style-check (checks/style-benpr.txt), every WARN answered
+- PR body with title (--kind pr-body): 0 FAIL, 4 WARN, all on the disclosure sentence (S6 long sentence, three
+  semicolons): one sentence by rule.
+- Branch (--kind shape --base e9da89d7): 0 FAIL; WARN size 215 changed non-test lines: most of the diff removes ben's
+  caches (his four commits add +127 -44 non-test lines to his base), and against his base the branch changes 106; WARN
+  old-tests 5 lines: `get_qdb()` gained a port parameter (its signature and its four keys).
+- Commit messages (--kind commit-msg): 0 FAIL each; WARN prefix `ext/block:` (two commits) and `ext/pci:`: Marek's own
+  prefixes (12 of his commits in main's history use them; the repository guide lists `ext/block:`).
+- Link comment (--kind comment): 0 FAIL, 0 WARN.
+- Proof README (--kind issue): 0 FAIL, 11 WARN: 8 W11 identifier density (a proof page names the branch, tests,
+  functions and files a reviewer looks up), 3 on the one-sentence disclosure line (S11 for the model ids, S6 twice).
+
+### Proof folder for publishing
+`proof-for-publish/QubesOS__qubes-core-admin__855-ben-branch/` (README by Claude Opus 5.5; results/integration,
+results/unit, patches 0001-0006, method scripts, review/ with the shape round). `git check-ignore` on the tracker: no
+file ignored. Scrubbed: the lab host name in the test runner's output. The README carries a correction of the benchmark
+page: its lint line reads as if black passed on the whole main-based branch, but black wants to reformat
+`qubes/tests/devices_block.py` there.
+
+### Models, per step (from the transcripts)
+- This session (out.jsonl: 519 of 519 assistant messages claude-opus-5-5; no refusal fallback): reading the state, the
+  rebase onto ben's head and the conflict resolutions, the test and message changes, the unit and integration runs, the
+  facts sheets, the edits of the PR body before its cut rounds, the proof README, the queue items, this summary: Claude
+  Opus 5.5 (anthropic/claude-opus-5-5).
+- PR body: Claude Fable 5.1 (prose_writer.py, WRITER-OUT model=claude-fable-5-1), edited by Claude Opus 5.5, cut by GPT
+  6.3 Astra. Link comment: Claude Fable 5.1 (prose_writer.py), cut by GPT 6.3 Astra.
+- Shape review of this tree, prose and reply cuts and readers: GPT 6.3 Astra (openai/gpt-6.3-astra).
+- Earlier in this lane (the six commits, the measurements, the benchmark page, the first comment): Claude Fable 5.1.
+- No Gemini model took part.
+
+### Host state
+- perf3bm: no package swap; three integration arms under /root/e2e/LOCK (flock), logged in SWAP.log; qubesd stopped and
+  started for each; test qubes, the throwaway net qube e2e-p855-net and the test-only qubes-class-test.xml removed;
+  source trees removed; `rpm -V qubes-core-dom0` shows only the pre-existing `/var/run/qubes` mode; LOCK free.
+- aws2: scratch worktrees removed; tmp/wt-ben-head keeps the branch for a revision.
+
+### Follow-ups, not submitted
+- The main-based branch perf855 (0702f8f2, on the benchmark page) fails black on `qubes/tests/devices_block.py`; if ben
+  wants the PR against main, apply the `.format()` change there first and re-run its shape round.
+- Four per-test `offline_mode` settings in devices_block tests become redundant with the fixture default (shape critic,
+  non-blocking; left alone as pre-existing lines).
+- Earlier follow-ups below still stand.
+
+## Earlier in this lane (18:37-21:03 UTC, Claude Fable 5.1)
 
 ben-grande asked on #855 (comment 7781453270) for implementation proposals that avoid caching the libvirt XMLDesc,
 with benchmarks and the method. Done: measured on bare metal, prototyped on top of his four commits (rebased on

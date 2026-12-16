@@ -1,0 +1,832 @@
+From 67d860170cb1a8a8257a0df9254744f9ed38bafc Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 19:59:37 +0000
+Subject: [PATCH 1/6] ext/block: drop the attachment caches and blockStats
+ probe
+
+On a bare-metal Qubes OS 4.3 host with 13 running qubes (libvirt
+10.5.0, Xen 4.19.6) one virDomain.XMLDesc() takes 0.14 ms. The
+device-list-attached:block handler takes 0.2-0.45 ms per qube. So the
+per-qube caches of "Cache block devices" save about 5 ms per qvm-block
+listing. They also need invalidation that libvirt on Xen cannot
+provide: the libxl driver emits no device-added or device-removed
+events.
+
+The blockStats probe of "EXPERIMENTAL Filter block devices to avoid
+XMLDesc" does not work for backends other than dom0, as its TODO says.
+It also costs one libvirt call per candidate frontend instead of one
+XMLDesc. Restore both handlers and find_unused_frontend from main.
+
+The repeated XML reads are in BlockDevice.attachment, handled in the
+next commit.
+
+For: https://github.com/QubesOS/qubes-core-admin/pull/855
+---
+ qubes/ext/block.py | 69 ++++++++++------------------------------------
+ 1 file changed, 14 insertions(+), 55 deletions(-)
+
+diff --git a/qubes/ext/block.py b/qubes/ext/block.py
+index 2316bf57..a6e26a73 100644
+--- a/qubes/ext/block.py
++++ b/qubes/ext/block.py
+@@ -25,7 +25,6 @@ import asyncio
+ import re
+ import string
+ import sys
+-import libvirt
+ from typing import Optional, List
+ 
+ import lxml.etree
+@@ -236,8 +235,10 @@ class BlockDevice(qubes.device_protocol.DeviceInfo):
+             if not info:
+                 continue
+             backend_domain, port_id = info
++
+             if backend_domain.name != self.backend_domain.name:
+                 continue
++
+             if self.port_id == port_id:
+                 return True
+         return False
+@@ -313,12 +314,6 @@ def _try_get_block_device_info(app, disk):
+ 
+ class BlockDeviceExtension(qubes.ext.Extension):
+ 
+-    def __init__(self):
+-        super().__init__()
+-        # TODO: ben: https://github.com/QubesOS/qubes-core-admin/pull/819#discussion_r3537683559
+-        self._attachments = {}
+-        self._attachments_with_options = {}
+-
+     @qubes.ext.handler("domain-init", "domain-load")
+     def on_domain_init_load(self, vm, event):
+         """Initialize watching for changes"""
+@@ -339,24 +334,6 @@ class BlockDeviceExtension(qubes.ext.Extension):
+         else:
+             self.devices_cache[vm.name] = {}
+ 
+-    @qubes.ext.handler("device-attach:block")
+-    def on_device_block_attach(self, vm, event, device, options):
+-        # pylint: disable=unused-argument
+-        self._attachments[device.port_id] = device.backend_domain
+-
+-    @qubes.ext.handler("device-detach:block")
+-    def on_device_block_detach(self, vm, event, port):
+-        # pylint: disable=unused-argument
+-        if port in self._attachments:
+-            self._attachments.pop(port)
+-        if vm not in self._attachments_with_options:
+-            return
+-        if port not in self._attachments_with_options[vm]:
+-            return
+-        for device, _options in self._attachments_with_options[vm].items():
+-            if device.port_id == port:
+-                self._attachments_with_options[vm].pop(device)
+-
+     @qubes.ext.handler("domain-qdb-change:/qubes-block-devices")
+     def on_qdb_change(self, vm, event, path):
+         """A change in QubesDB means a change in a device list."""
+@@ -368,7 +345,8 @@ class BlockDeviceExtension(qubes.ext.Extension):
+         )
+         utils.device_list_change(self, current_devices, vm, path, BlockDevice)
+ 
+-    def get_device_attachments(self, vm_):
++    @staticmethod
++    def get_device_attachments(vm_):
+         result = {}
+         for vm in vm_.app.domains:
+             if not vm.is_running() or isinstance(vm, RemoteVM):
+@@ -377,10 +355,6 @@ class BlockDeviceExtension(qubes.ext.Extension):
+             if vm.app.vmm.offline_mode:
+                 return result
+ 
+-            if vm in self._attachments:
+-                result = self._attachments[vm]
+-                continue
+-
+             xml_desc = lxml.etree.fromstring(vm.libvirt_domain.XMLDesc())
+ 
+             for disk in xml_desc.findall("devices/disk"):
+@@ -392,7 +366,6 @@ class BlockDeviceExtension(qubes.ext.Extension):
+                     continue
+ 
+                 result[port_id] = vm
+-            self._attachments[vm] = result
+         return result
+ 
+     @staticmethod
+@@ -456,11 +429,6 @@ class BlockDeviceExtension(qubes.ext.Extension):
+         if not vm.is_running():
+             return
+ 
+-        if vm in self._attachments_with_options:
+-            yield from self._attachments_with_options[vm]
+-            return
+-        self._attachments_with_options[vm] = []
+-
+         system_disks = SYSTEM_DISKS
+         if getattr(vm, "kernel", None):
+             system_disks = SYSTEM_DISKS_DOM0_KERNEL
+@@ -507,36 +475,27 @@ class BlockDeviceExtension(qubes.ext.Extension):
+ 
+             port_id = port_id.replace("/", "_")
+ 
+-            dev = BlockDevice(Port(backend_domain, port_id, "block")), options
+-            yield dev
+-            self._attachments_with_options[vm].append(dev)
++            yield BlockDevice(Port(backend_domain, port_id, "block")), options
+ 
+     @staticmethod
+-    def _is_block(vm, block: str) -> bool:
+-        try:
+-            # TODO: ben: Marek mention that when backend is not dom0, this
+-            # won't work.
+-            # blockInfo() is not supported by libxl.
+-            value = bool(vm.libvirt_domain.blockStats(block))
+-        except libvirt.libvirtError as e:
+-            if e.get_error_code() == libvirt.VIR_ERR_OPERATION_INVALID:
+-                value = False
+-            else:
+-                raise
+-        return value
+-
+-    def find_unused_frontend(self, vm, devtype="disk"):
++    def find_unused_frontend(vm, devtype="disk"):
+         """
+         Find unused block frontend device node for <target dev=.../> parameter
+         """
+         assert vm.is_running()
+ 
+-        if devtype == "cdrom" and self._is_block(vm, "xvdd"):
++        xml = vm.libvirt_domain.XMLDesc()
++        parsed_xml = lxml.etree.fromstring(xml)
++        used = [
++            target.get("dev", None)
++            for target in parsed_xml.xpath("//domain/devices/disk/target")
++        ]
++        if devtype == "cdrom" and "xvdd" not in used:
+             # prefer 'xvdd' for CDROM if available; only first 4 disks are
+             # emulated in HVM, which means only those are bootable
+             return "xvdd"
+         for dev in Storage.AVAILABLE_FRONTENDS:
+-            if not self._is_block(vm, dev):
++            if dev not in used:
+                 return dev
+         return None
+ 
+-- 
+2.43.0
+
+
+From ffdbfa00b449120d70e95ecd498ebd5811c8087d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 20:07:15 +0000
+Subject: [PATCH 2/6] ext/pci: drop the lifetime device caches
+
+The Xen driver of libvirt provides no device-added or device-removed
+events to invalidate these caches, and nothing else refreshes them.
+The _all_devices list would keep the identity of a device replaced at
+the same port. The _attached map and the _all_attached memo would keep
+reporting a frontend after a detach. _cache_get() keeps PCIDevice
+objects until qubes-close, so the memo outlives the attachment. The
+attach handler initializes a missing entry as a dict and then calls
+append on it. The pvh check runs on dom0, which has no virt_mode, so
+listing dom0's attached devices raises AttributeError.
+
+What they would have saved is small. The device-list-attached:pci
+handler reads one XML per qube, 0.2-1 ms measured per qube on a
+bare-metal Qubes OS 4.3 host with 13 running qubes.
+
+Keep the node device XML memo per PCIDevice object from "Cache
+libvirt device nodes", holding only the XML string. With it a listed
+device reads its node device XML once instead of twice.
+
+For: https://github.com/QubesOS/qubes-core-admin/pull/855
+---
+ qubes/ext/pci.py | 77 ++++++++++--------------------------------------
+ 1 file changed, 16 insertions(+), 61 deletions(-)
+
+diff --git a/qubes/ext/pci.py b/qubes/ext/pci.py
+index 7d91738d..90998690 100644
+--- a/qubes/ext/pci.py
++++ b/qubes/ext/pci.py
+@@ -166,9 +166,7 @@ class PCIDevice(qubes.device_protocol.DeviceInfo):
+                 port_id=port_id,
+                 devclass="pci",
+             )
+-        self._hostdev_details = None
+-        self._hostdev_details_xmldesc = None
+-        self._all_attached = None
++        self._hostdev_details_xmldesc: Optional[str] = None
+ 
+         super().__init__(port)
+ 
+@@ -229,18 +227,13 @@ class PCIDevice(qubes.device_protocol.DeviceInfo):
+         return result
+ 
+     def hostdev_details_xmldesc(self) -> str:
+-        if self._hostdev_details is None:
++        if self._hostdev_details_xmldesc is None:
+             assert self.backend_domain
+-            assert self.libvirt_name
+-            self._hostdev_details = (
++            self._hostdev_details_xmldesc = (
+                 self.backend_domain.app.vmm.libvirt_conn.nodeDeviceLookupByName(
+                     self.libvirt_name
+-                )
++                ).XMLDesc()
+             )
+-        assert self._hostdev_details
+-        if self._hostdev_details_xmldesc is None:
+-            self._hostdev_details_xmldesc = self._hostdev_details.XMLDesc()
+-        assert self._hostdev_details_xmldesc
+         return self._hostdev_details_xmldesc
+ 
+     @property
+@@ -352,11 +345,9 @@ class PCIDevice(qubes.device_protocol.DeviceInfo):
+ 
+     @property
+     def frontend_domain(self):
+-        if self._all_attached is None:
+-            # TODO: reload cache on hotplug with
+-            # VIR_DOMAIN_EVENT_ID_DEVICE_(ADDED|REMOVED)?
+-            self._all_attached = attached_devices(self.backend_domain.app)
+-        return self._all_attached.get(self.port_id, None)
++        # TODO: cache this
++        all_attached = attached_devices(self.backend_domain.app)
++        return all_attached.get(self.port_id, None)
+ 
+ 
+ class PCIDeviceExtension(qubes.ext.Extension):
+@@ -364,9 +355,6 @@ class PCIDeviceExtension(qubes.ext.Extension):
+         super().__init__()
+         # lazy load this
+         self.pci_classes = {}
+-        # TODO: ben: https://github.com/QubesOS/qubes-core-admin/pull/819#discussion_r3537672500
+-        self._all_devices = []
+-        self._attached = {}
+ 
+     @qubes.ext.handler("device-list:pci")
+     def on_device_list_pci(self, vm, event):
+@@ -375,10 +363,6 @@ class PCIDeviceExtension(qubes.ext.Extension):
+         if vm.qid != 0:
+             return
+ 
+-        if self._all_devices:
+-            yield from self._all_devices
+-            return
+-
+         for dev in vm.app.vmm.libvirt_conn.listAllDevices():
+             if "pci" not in dev.listCaps():
+                 continue
+@@ -386,12 +370,10 @@ class PCIDeviceExtension(qubes.ext.Extension):
+             xml_desc = lxml.etree.fromstring(dev.XMLDesc())
+             libvirt_name = xml_desc.findtext("name")
+             try:
+-                dev = PCIDevice(
++                yield PCIDevice(
+                     Port(backend_domain=vm, port_id=None, devclass="pci"),
+                     libvirt_name=libvirt_name,
+                 )
+-                yield dev
+-                self._all_devices.append(dev)
+             except UnsupportedDevice as e:
+                 if libvirt_name not in unsupported_devices_warned:
+                     vm.log.warning(
+@@ -405,33 +387,11 @@ class PCIDeviceExtension(qubes.ext.Extension):
+         if not vm.app.vmm.offline_mode:
+             yield _cache_get(vm, port_id)
+ 
+-    @qubes.ext.handler("device-attach:pci")
+-    def on_device_attach(self, vm, event, device, options):
+-        # pylint: disable=unused-argument
+-        self._attached.setdefault(vm, {}).append(device)
+-
+-    @qubes.ext.handler("device-detach:pci")
+-    def on_device_detach(self, vm, event, port):
+-        # pylint: disable=unused-argument
+-        for dev in self._attached[vm]:
+-            if dev.port_id == port:
+-                self._attached[vm].remove(dev)
+-
+     @qubes.ext.handler("device-list-attached:pci")
+     def on_device_list_attached(self, vm, event, **kwargs):
+         # pylint: disable=unused-argument
+-        if (
+-            vm.virt_mode == "pvh"
+-            or not vm.is_running()
+-            or isinstance(vm, qubes.vm.adminvm.AdminVM)
+-        ):
+-            return
+-
+-        if vm in self._attached:
+-            yield from self._attached[vm]
++        if not vm.is_running() or isinstance(vm, qubes.vm.adminvm.AdminVM):
+             return
+-
+-        self._attached[vm] = []
+         xml_desc = lxml.etree.fromstring(vm.libvirt_domain.XMLDesc())
+ 
+         for hostdev in xml_desc.findall("devices/hostdev"):
+@@ -449,19 +409,14 @@ class PCIDeviceExtension(qubes.ext.Extension):
+                 device=device,
+                 function=function,
+             )
+-            dev = (
+-                PCIDevice(
+-                    Port(
+-                        backend_domain=vm.app.domains[0],
+-                        port_id=None,
+-                        devclass="pci",
+-                    ),
+-                    libvirt_name=libvirt_name,
++            yield PCIDevice(
++                Port(
++                    backend_domain=vm.app.domains[0],
++                    port_id=None,
++                    devclass="pci",
+                 ),
+-                {},
+-            )
+-            yield dev
+-            self._attached[vm].append(dev)
++                libvirt_name=libvirt_name,
++            ), {}
+ 
+     @qubes.ext.handler("device-pre-attach:pci")
+     def on_device_pre_attached_pci(self, vm, event, device, options):
+-- 
+2.43.0
+
+
+From 6c6dddd87e8d6d5d3c2e8ce4f32b7e5798638c38 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 20:07:15 +0000
+Subject: [PATCH 3/6] tests: block device fixtures with libvirt online and any
+ port
+
+TestApp mocks vmm with a bare Mock, whose offline_mode is a truthy
+Mock, so handlers that check it took the offline path unless a test
+configured it. Set it to False in the fixture, as the tests that
+exercise get_device_attachments() already do one by one. Let get_qdb()
+build the QubesDB entries of any port, not only sda.
+---
+ qubes/tests/devices_block.py | 11 ++++++-----
+ 1 file changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/qubes/tests/devices_block.py b/qubes/tests/devices_block.py
+index 6ee10625..fd821ce2 100644
+--- a/qubes/tests/devices_block.py
++++ b/qubes/tests/devices_block.py
+@@ -144,6 +144,7 @@ class TestApp(object):
+         )
+         self.domains = TestApp.Domains()
+         self.vmm = mock.Mock()
++        self.vmm.offline_mode = False
+ 
+ 
+ class TestDeviceCollection(object):
+@@ -207,12 +208,12 @@ class TestVM(qubes.tests.TestEmitter):
+         return self.name
+ 
+ 
+-def get_qdb(mode):
++def get_qdb(mode, port_id="sda"):
+     result = {
+-        "/qubes-block-devices/sda": b"",
+-        "/qubes-block-devices/sda/desc": b"Test device",
+-        "/qubes-block-devices/sda/size": b"1024000",
+-        "/qubes-block-devices/sda/mode": mode.encode(),
++        "/qubes-block-devices/{}".format(port_id): b"",
++        "/qubes-block-devices/{}/desc".format(port_id): b"Test device",
++        "/qubes-block-devices/{}/size".format(port_id): b"1024000",
++        "/qubes-block-devices/{}/mode".format(port_id): mode.encode(),
+     }
+     return result
+ 
+-- 
+2.43.0
+
+
+From 503ca37467879077868844eef0b93e848e2bb72b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 20:36:20 +0000
+Subject: [PATCH 4/6] ext/block: look attachments up once per device listing
+
+Listing six devices with 13 running qubes made 63 XMLDesc calls on
+main: admin.vm.device.block.Available serializes every exposed device,
+and BlockDevice.attachment read the libvirt XML of running qube after
+running qube for each of them, until it found the frontend.
+
+Look all attachments up in one pass instead. The device-list:block
+handler builds the attachment map once, with the
+get_device_attachments() pass the extension already has, and gives it
+to every device it lists. Each listing takes one snapshot of the
+attachments. A device built elsewhere still reads libvirt on every
+access, through the same pass. The two
+callers that enumerate devices for the event cache take the frontend
+from the listed devices instead of a second pass. A listing of a qube
+without devices reads no XML at all.
+
+For: https://github.com/QubesOS/qubes-core-admin/pull/855
+---
+ qubes/ext/block.py | 73 +++++++++++++++++++++++++---------------------
+ 1 file changed, 40 insertions(+), 33 deletions(-)
+
+diff --git a/qubes/ext/block.py b/qubes/ext/block.py
+index a6e26a73..e56a677b 100644
+--- a/qubes/ext/block.py
++++ b/qubes/ext/block.py
+@@ -25,7 +25,7 @@ import asyncio
+ import re
+ import string
+ import sys
+-from typing import Optional, List
++from typing import Dict, Optional, List
+ 
+ import lxml.etree
+ 
+@@ -52,7 +52,18 @@ SYSTEM_DISKS_DOM0_KERNEL = SYSTEM_DISKS + ("xvdd",)
+ 
+ class BlockDevice(qubes.device_protocol.DeviceInfo):
+ 
+-    def __init__(self, port: qubes.device_protocol.Port):
++    def __init__(
++        self,
++        port: qubes.device_protocol.Port,
++        attachments: Optional[Dict[str, QubesVM]] = None,
++    ):
++        """
++        :param port: the port the device is exposed on
++        :param attachments: the attachment map of the listing this device
++            comes from, as returned by
++            :py:meth:`BlockDeviceExtension.get_device_attachments`; without
++            it the frontend is looked up on every read
++        """
+         if port.devclass != "block":
+             raise qubes.exc.QubesValueError(
+                 f"Incompatible device class for input port: {port.devclass}"
+@@ -65,6 +76,7 @@ class BlockDevice(qubes.device_protocol.DeviceInfo):
+         self._mode: Optional[str] = None
+         self._size: Optional[int] = None
+         self._interface_num: Optional[str] = None
++        self._attachments = attachments
+ 
+     @property
+     def name(self):
+@@ -215,33 +227,18 @@ class BlockDevice(qubes.device_protocol.DeviceInfo):
+     @property
+     def attachment(self) -> Optional[QubesVM]:
+         """
+-        Warning: this property is time-consuming, do not run in loop!
++        The qube the device is attached to.
++
++        Taken from the listing's attachment map when the device comes from
++        a listing, read from the libvirt XML of every running qube otherwise.
+         """
++        if self._attachments is not None:
++            return self._attachments.get(self.port_id)
+         if not self.backend_domain or not self.backend_domain.is_running():
+             return None
+-        for vm in self.backend_domain.app.domains:
+-            if not vm.is_running() or not hasattr(vm, "libvirt_domain"):
+-                continue
+-            if self._is_attached_to(vm):
+-                return vm
+-
+-        return None
+-
+-    def _is_attached_to(self, vm):
+-        xml_desc = lxml.etree.fromstring(vm.libvirt_domain.XMLDesc())
+-
+-        for disk in xml_desc.findall("devices/disk"):
+-            info = _try_get_block_device_info(vm.app, disk)
+-            if not info:
+-                continue
+-            backend_domain, port_id = info
+-
+-            if backend_domain.name != self.backend_domain.name:
+-                continue
+-
+-            if self.port_id == port_id:
+-                return True
+-        return False
++        return BlockDeviceExtension.get_device_attachments(
++            self.backend_domain
++        ).get(self.port_id)
+ 
+     @property  # type: ignore[misc]
+     def device_id(self) -> str:
+@@ -325,9 +322,8 @@ class BlockDeviceExtension(qubes.ext.Extension):
+         if event == "domain-load":
+             # avoid building a cache on domain-init, as it isn't fully set yet,
+             # and definitely isn't running yet
+-            device_attachments = self.get_device_attachments(vm)
+             current_devices = dict(
+-                (dev.port_id, device_attachments.get(dev.port_id, None))
++                (dev.port_id, dev.attachment)
+                 for dev in self.on_device_list_block(vm, None)
+             )
+             self.devices_cache[vm.name] = current_devices
+@@ -338,15 +334,18 @@ class BlockDeviceExtension(qubes.ext.Extension):
+     def on_qdb_change(self, vm, event, path):
+         """A change in QubesDB means a change in a device list."""
+         # pylint: disable=unused-argument
+-        device_attachments = self.get_device_attachments(vm)
+         current_devices = dict(
+-            (dev.port_id, device_attachments.get(dev.port_id, None))
++            (dev.port_id, dev.attachment)
+             for dev in self.on_device_list_block(vm, None)
+         )
+         utils.device_list_change(self, current_devices, vm, path, BlockDevice)
+ 
+     @staticmethod
+     def get_device_attachments(vm_):
++        """
++        Map the port id of every device of the backend ``vm_`` attached to a
++        running qube to that qube, from the libvirt XML of each running qube.
++        """
+         result = {}
+         for vm in vm_.app.domains:
+             if not vm.is_running() or isinstance(vm, RemoteVM):
+@@ -369,12 +368,14 @@ class BlockDeviceExtension(qubes.ext.Extension):
+         return result
+ 
+     @staticmethod
+-    def device_get(vm, port_id):
++    def device_get(vm, port_id, attachments=None):
+         """
+         Read information about a device from QubesDB
+ 
+         :param vm: backend VM object
+         :param port_id: port identifier
++        :param attachments: the attachment map of the listing, see
++            :py:class:`BlockDevice`
+         :returns BlockDevice
+         """
+ 
+@@ -384,7 +385,8 @@ class BlockDeviceExtension(qubes.ext.Extension):
+         if not untrusted_qubes_device_attrs:
+             return None
+         return BlockDevice(
+-            Port(backend_domain=vm, port_id=port_id, devclass="block")
++            Port(backend_domain=vm, port_id=port_id, devclass="block"),
++            attachments,
+         )
+ 
+     @qubes.ext.handler("device-list:block")
+@@ -398,6 +400,11 @@ class BlockDeviceExtension(qubes.ext.Extension):
+             untrusted_path.split("/", 3)[2]
+             for untrusted_path in untrusted_qubes_devices
+         )
++        if not untrusted_idents:
++            return
++        # one pass over the running qubes for the whole listing, instead of
++        # one per listed device
++        attachments = self.get_device_attachments(vm)
+         for untrusted_ident in untrusted_idents:
+             if not name_re.match(untrusted_ident):
+                 msg = (
+@@ -409,7 +416,7 @@ class BlockDeviceExtension(qubes.ext.Extension):
+ 
+             port_id = untrusted_ident
+ 
+-            device_info = self.device_get(vm, port_id)
++            device_info = self.device_get(vm, port_id, attachments)
+             if device_info:
+                 yield device_info
+ 
+-- 
+2.43.0
+
+
+From eb6a13f7cbcf26c82e0abdb27c80bf3ce3328a27 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 20:36:20 +0000
+Subject: [PATCH 5/6] tests: cover the attachment lookup of listed devices
+
+Check one XML read per running domain, including dom0, when a backend
+with three block devices is listed. Check the frontend each listed
+device reports, and that a second backend exposing the same port id
+gets its own frontend. A device looked up on its own still reads libvirt
+on every access. An empty listing reads no XML. A second PCI listing
+with changed node data reports the new identity, with one node device
+lookup per listing.
+---
+ qubes/tests/devices_block.py | 67 ++++++++++++++++++++++++++++++++++++
+ qubes/tests/devices_pci.py   | 44 +++++++++++++++++++++++
+ 2 files changed, 111 insertions(+)
+
+diff --git a/qubes/tests/devices_block.py b/qubes/tests/devices_block.py
+index fd821ce2..da0cfa71 100644
+--- a/qubes/tests/devices_block.py
++++ b/qubes/tests/devices_block.py
+@@ -288,6 +288,11 @@ class TC_00_Block(qubes.tests.QubesTestCase):
+         )
+         self.assertEqual(device_info.device_node, "/dev/sda")
+ 
++        front.libvirt_domain.XMLDesc.return_value = domain_xml_template.format(
++            ""
++        )
++        self.assertIsNone(device_info.attachment)
++
+     def test_001_device_get_other_node(self):
+         vm = TestVM(
+             {
+@@ -393,8 +398,10 @@ class TC_00_Block(qubes.tests.QubesTestCase):
+ 
+     def test_011_devices_list_empty(self):
+         vm = TestVM({})
++        vm.app.domains["test-vm"] = vm
+         devices = sorted(list(self.ext.on_device_list_block(vm, "")))
+         self.assertEqual(len(devices), 0)
++        vm.libvirt_domain.XMLDesc.assert_not_called()
+ 
+     def test_012_devices_list_invalid_ident(self):
+         vm = TestVM(
+@@ -419,6 +426,66 @@ class TC_00_Block(qubes.tests.QubesTestCase):
+             ],
+         )
+ 
++    def test_014_devices_list_attachments(self):
++        def attached_disk(backend, port_id, frontend_dev):
++            return """
++            <disk type="block" device="disk">
++                <driver name="phy" />
++                <source dev="/dev/{port_id}" />
++                <target dev="{frontend_dev}" />
++                <backenddomain name="{backend}" />
++            </disk>
++            """.format(
++                backend=backend, port_id=port_id, frontend_dev=frontend_dev
++            )
++
++        qdb = {}
++        for port_id in ("sda", "sdb", "sdc"):
++            qdb.update(get_qdb("w", port_id))
++        vm = TestVM(qdb, domain_xml=domain_xml_template.format(""))
++        other = TestVM(
++            get_qdb("w"),
++            domain_xml=domain_xml_template.format(""),
++            name="other-vm",
++        )
++        dom0 = TestVM(
++            {}, name="dom0", domain_xml=domain_xml_template.format("")
++        )
++        front1 = TestVM(
++            {},
++            domain_xml=domain_xml_template.format(
++                attached_disk("test-vm", "sda", "xvdi")
++            ),
++            name="front1",
++        )
++        front2 = TestVM(
++            {},
++            domain_xml=domain_xml_template.format(
++                attached_disk("test-vm", "sdc", "xvdi")
++                + attached_disk("other-vm", "sda", "xvdj")
++            ),
++            name="front2",
++        )
++        vm.app.domains[0] = dom0
++        for domain in (vm, other, front1, front2):
++            vm.app.domains[domain.name] = domain
++        for domain in (dom0, vm, other, front1, front2):
++            domain.app = vm.app
++
++        devices = {
++            dev.port_id: dev for dev in self.ext.on_device_list_block(vm, "")
++        }
++        self.assertEqual(devices["sda"].attachment, front1)
++        self.assertIsNone(devices["sdb"].attachment)
++        self.assertEqual(devices["sdc"].attachment, front2)
++        self.assertIn(b"attachment='front1'", devices["sda"].serialize())
++        self.assertNotIn(b"attachment=", devices["sdb"].serialize())
++        for domain in (dom0, vm, other, front1, front2):
++            self.assertEqual(domain.libvirt_domain.XMLDesc.call_count, 1)
++
++        (other_sda,) = self.ext.on_device_list_block(other, "")
++        self.assertEqual(other_sda.attachment, front2)
++
+     def test_020_find_unused_frontend(self):
+         vm = TestVM({}, domain_xml=domain_xml_template.format(""))
+         frontend = self.ext.find_unused_frontend(vm)
+diff --git a/qubes/tests/devices_pci.py b/qubes/tests/devices_pci.py
+index 0fe95e5c..73c90bb0 100644
+--- a/qubes/tests/devices_pci.py
++++ b/qubes/tests/devices_pci.py
+@@ -258,6 +258,50 @@ class TC_10_PCI(qubes.tests.QubesTestCase):
+         )
+         self.assertEqual(devices[0].device_id, "0x8086:0x8cb1::p0c0330")
+ 
++    @mock.patch("builtins.open", new=mock_file_open)
++    def test_004_list_reads_node_xml_once_per_listing(self):
++        """Each listing looks every node device up once."""
++        vm = self.dom0
++        vm.app.vmm = mock.Mock()
++        node = mock.Mock(
++            **{"XMLDesc.return_value": PCI_XML.format(*["0000"] * 3)}
++        )
++        vm.app.vmm.configure_mock(
++            **{
++                "offline_mode": False,
++                "libvirt_conn.nodeDeviceLookupByName.return_value": node,
++                "libvirt_conn.listAllDevices.return_value": [
++                    mock.Mock(
++                        **{
++                            "XMLDesc.return_value": PCI_XML.format(
++                                *["0000"] * 3
++                            ),
++                            "listCaps.return_value": ["pci"],
++                        }
++                    ),
++                ],
++            }
++        )
++        lookup = vm.app.vmm.libvirt_conn.nodeDeviceLookupByName
++
++        devices = list(self.ext.on_device_list_pci(vm, "device-list:pci"))
++        self.assertEqual(len(devices), 1)
++        self.assertIn(
++            b"device_id='0x8086:0x8cb1::p0c0330'", devices[0].serialize()
++        )
++        self.assertEqual(lookup.call_count, 1)
++        self.assertEqual(node.XMLDesc.call_count, 1)
++
++        node.XMLDesc.return_value = PCI_XML.format(*["0000"] * 3).replace(
++            "0x8cb1", "0x8cb2"
++        )
++        devices = list(self.ext.on_device_list_pci(vm, "device-list:pci"))
++        self.assertIn(
++            b"device_id='0x8086:0x8cb2::p0c0330'", devices[0].serialize()
++        )
++        self.assertEqual(lookup.call_count, 2)
++        self.assertEqual(node.XMLDesc.call_count, 2)
++
+     @mock.patch("builtins.open", new=mock_file_open)
+     def test_001_unsupported_path(self):
+         vm = TestVM()
+-- 
+2.43.0
+
+
+From bb0194c1b697d550862e06f3b17c93c9f86a0137 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 20:36:20 +0000
+Subject: [PATCH 6/6] tests: check the frontend a listed block device reports
+
+The backend lists the frontend after attachment and omits it after
+detachment, in the device object and in its serialized form. Checked
+in the existing attach, detach and reattach subtests.
+---
+ qubes/tests/integ/devices_block.py | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/qubes/tests/integ/devices_block.py b/qubes/tests/integ/devices_block.py
+index ccd746a4..7f5e87bf 100644
+--- a/qubes/tests/integ/devices_block.py
++++ b/qubes/tests/integ/devices_block.py
+@@ -401,6 +401,7 @@ class AttachMixin:
+             self.loop.run_until_complete(
+                 self.frontend.run_for_stdio("ls /dev/xvdi")
+             )
++            self.assertListedAttachment(self.frontend)
+ 
+         with self.subTest("detach"):
+             self.loop.run_until_complete(
+@@ -416,6 +417,7 @@ class AttachMixin:
+             self.assertIsNone(
+                 self.device.data.get("test_frontend_domain", None)
+             )
++            self.assertListedAttachment(None)
+ 
+         with self.subTest("reattach"):
+             self.loop.run_until_complete(
+@@ -427,6 +429,24 @@ class AttachMixin:
+             self.loop.run_until_complete(
+                 self.frontend.run_for_stdio("ls /dev/xvdi")
+             )
++            self.assertListedAttachment(self.frontend)
++
++    def assertListedAttachment(self, frontend):
++        """The backend's listing reports the device attached to ``frontend``
++        (None: to nobody), also in its serialized form."""
++        for dev in self.backend.devices["block"]:
++            if dev.port_id == self.device_ident:
++                break
++        else:
++            self.fail("Device {} not listed".format(self.device_ident))
++        self.assertEqual(dev.attachment, frontend)
++        if frontend is None:
++            self.assertNotIn(b"attachment=", dev.serialize())
++        else:
++            self.assertIn(
++                "attachment='{}'".format(frontend.name).encode(),
++                dev.serialize(),
++            )
+ 
+ 
+ def create_testcases_for_templates():
+-- 
+2.43.0
+

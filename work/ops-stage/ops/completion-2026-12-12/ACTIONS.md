@@ -1014,3 +1014,7 @@
 - 2026-12-16 20:49 UTC opened https://github.com/QubesOS/qubes-ansible/pull/60 (head 8c83103e2a33, tree 556e3130667b) (post_apply, verdict EXP-U45-01-FABLE-A2.json)
 - 2026-12-16 21:10 UTC posted the comment https://github.com/QubesOS/qubes-core-admin/pull/855#issuecomment-7785901957 (post_apply, verdict PERF-855-BEN-comment-855.json)
 - 2026-12-16 21:13 UTC opened https://github.com/QubesOS/qubes-issues/issues/11420 with the Bug report (Markdown template) (post_apply, verdict EXP-U33-F01-issue.json)
+- 2026-12-16 22:24 UTC https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366: pushed signed 950cf747f16a (tree 69378b22b267) and set the body (resubmit_apply, verdict RESUBMIT-V3-desktop-linux-manager-PR-366-notify.json)
+- 2026-12-16 22:30 UTC opened https://github.com/QubesOS/qubes-vmm-xen-stubdom-linux/pull/78 (head 3d6d8ac7fd6f, tree fadc6a4ff72f) (post_apply, verdict RESUBMIT-V3-core-admin-1029-stubdom-pr.json)
+- 2026-12-16 22:30 UTC posted the comment https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366#issuecomment-7787897552 (post_apply, verdict RESUBMIT-V3-desktop-linux-manager-PR-366-notify-comment.json)
+- 2026-12-16 22:39 UTC opened https://github.com/QubesOS/qubes-vmm-xen/pull/231 (head 13c2c99c3a13, tree 6f8017498923) (post_apply, verdict RESUBMIT-V3-core-admin-1029-vmm-xen-pr.json)
