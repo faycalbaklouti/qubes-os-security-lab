@@ -60,3 +60,18 @@ All throwaway qubes, cloned templates and the policy file were removed after the
 Models used: finding by Gemini 4 Carbon, patch by Claude Opus 5.5 (kept unchanged by Claude Fable 5.2 on 14 Dec and Claude Opus 5.5 on 16 Dec), live tests and this page's runs by Claude Opus 5.5, repository checks by Claude Fable 5.2 and Claude Opus 5.5, review by Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text of this page and of the PR by Claude Opus 5.5.
 
 Written with AI assistance: AI models did every step on this page, from the patch to the tests and the text, and no step was done by hand.
+
+<!-- models: QubesOS/qubes-core-agent-linux#715 -->
+## Models used for each step of QubesOS/qubes-core-agent-linux#715
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (attribution.json, lane EXP-U12) |
+| patch | Claude Opus 5.5 (12 Dec); kept by Claude Fable 5.2 (14 Dec) and Claude Opus 5.5 (16 Dec), who removed only the tool trailer |
+| live tests | Claude Opus 5.5 (12 Dec) |
+| repository checks | Claude Fable 5.2 (14 Dec), Claude Opus 5.5 (16 Dec) |
+| review | Claude Opus 5.5 (judge, 12 Dec); GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon (RCALW2B-715); GPT 6.3 Astra (RV3CAL-715) |
+| text | Claude Opus 5.5 (prose_writer and this lane); cut and reader rounds by GPT 6.3 Astra |
+<!-- /models: QubesOS/qubes-core-agent-linux#715 -->
