@@ -124,8 +124,17 @@ def test_other_projects_need_a_disclosure_but_not_the_qubes_line(tmp_path):
     bare = text.replace("\n\n" + MODELS, "")
     rc, out = pr(tmp_path, bare, repo="mirage/qubes-mirage-firewall")
     assert rc == 1 and failed(out, "disclosure"), out
-    rc, out = pr(tmp_path, bare + "\n\nWritten with AI assistance: AI models wrote the patch and this text, with nothing checked by hand.",
-                 repo="mirage/qubes-mirage-firewall")
+    rc, out = pr(tmp_path, bare + "\n\nWritten with AI assistance: Claude Opus 5.5 wrote the patch and this text and GPT 6.3 Astra "
+                 "reviewed them, with nothing checked by hand.", repo="mirage/qubes-mirage-firewall")
+    assert rc == 0, out
+
+
+def test_a_pr_sentence_names_the_models(tmp_path):
+    bare = GOOD_PR.replace("\n\n" + MODELS, "").replace("\n\n" + DISCLOSURE, "")
+    rc, out = pr(tmp_path, bare + "\n\nWritten with AI assistance: AI models wrote the patch and this text, with nothing checked by hand.")
+    assert rc == 1 and failed(out, "disclosure"), out
+    rc, out = pr(tmp_path, bare + "\n\nWritten with AI assistance: Claude Opus 5.5 wrote the patch and this text and GPT 6.3 Astra "
+                 "reviewed them, with nothing checked by hand.")
     assert rc == 0, out
 
 

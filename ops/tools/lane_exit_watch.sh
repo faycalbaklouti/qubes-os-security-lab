@@ -31,7 +31,12 @@ while true; do
   done
   lanes=$(echo "$all" | awk 'NF {print $2}' | tr '\n' ' ')
   done_list=$(timeout 120 ssh $SSHO aws \
-    "R=/srv/qubes-lab/runs/completion-20261212; for L in $lanes; do head -n 1 \$R/\$L/STATUS 2>/dev/null | grep -i -q -E '^(done|blocked)' && echo \$L; done" 2>/dev/null)
+    "R=/srv/qubes-lab/runs/completion-20261212; for L in $lanes; do head -n 1 \$R/\$L/STATUS 2>/dev/null | grep -i -q -E '^(done|blocked)' && echo \$L; done; echo __STATUS_READ_OK__" 2>/dev/null)
+  # Without the lab host's answer every finished lane would look STATUS-less and be resumed (16 Dec, aws outage): skip the pass.
+  if ! grep -qx '__STATUS_READ_OK__' <<< "$done_list"; then
+    sleep 120
+    continue
+  fi
   ranked=$(while read -r host lane rest; do [ -n "$lane" ] && echo "$(rank "$lane") $host $lane $rest"; done <<< "$all" | sort -n -s -k1,1)
   while read -r _ host lane code started attempts runs model think vmodel vthink; do
     [ -z "$lane" ] && continue

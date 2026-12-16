@@ -264,7 +264,10 @@ class Applier:
         pr_path = "/repos/%s/pulls/%d" % (self.slug, self.number)
         self.pr, _ = self.api("GET", pr_path)
         pr, v = self.pr, self.verdict
-        if pr.get("state") != "open":
+        if pr.get("state") != "open" and not (
+            self.kind == "pr-body-edit" and self.item.get("allow_closed") is True
+            and pr.get("state") == "closed" and not pr.get("merged")
+        ):
             raise Hold("the PR is %s" % pr.get("state"))
         if pr["head"]["sha"] != v["pr_head_seen"]:
             raise Hold("PR head is %s, the pre-judge saw %s" % (pr["head"]["sha"], v["pr_head_seen"]))

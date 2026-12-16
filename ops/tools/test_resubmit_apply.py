@@ -277,6 +277,30 @@ def test_pr_body_edit_happy_path(env):
     assert_released(env)
 
 
+def test_pr_body_edit_allow_closed(env):
+    env.stub.pr.update(state="closed", merged=False)
+    env.write_item(kind="pr-body-edit")
+    p = env.queue / "items" / "T-1.json"
+    d = json.loads(p.read_text()); d["allow_closed"] = True; p.write_text(json.dumps(d))
+    assert ra.main(["T-1"]) == 0
+    assert not any(a[:1] == ["git"] for a in env.argvs)
+    assert env.stub.pr["body"] == BODY
+    assert (env.queue / "done" / "T-1.md").exists()
+
+
+def test_pr_revision_and_merged_still_hold_when_closed(env):
+    env.stub.pr.update(state="closed", merged=False)
+    env.write_item(kind="pr-revision")
+    p = env.queue / "items" / "T-1.json"
+    d = json.loads(p.read_text()); d["allow_closed"] = True; p.write_text(json.dumps(d))
+    assert ra.main(["T-1"]) == 1 and "the PR is closed" in held_text(env)
+    (env.queue / "held" / "T-1.md").unlink()
+    env.stub.pr.update(state="closed", merged=True)
+    env.write_item(kind="pr-body-edit")
+    d = json.loads(p.read_text()); d["allow_closed"] = True; p.write_text(json.dumps(d))
+    assert ra.main(["T-1"]) == 1 and "the PR is closed" in held_text(env)
+
+
 def test_dry_run_rebuilds_and_signs_but_changes_nothing(env, capsys):
     env.write_item()
     assert ra.main(["T-1", "--dry-run"]) == 0

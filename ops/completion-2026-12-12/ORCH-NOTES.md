@@ -140,3 +140,17 @@
     EXP-U7 (shipped RPC/policy matrix + R4.3 preloaded disp/sys-gui/Salt, Fable) ses_d953ce99bffeQcW82sI32JaGgr;
     EXP-U8 (crypto/backup/split-browser/split-dm-crypt/Mirage deps/sdwdate, Gemini) ses_d953ce995ffe2AQMNhzVlV2s9d.
   - Matrix + forum fast waiters both restarted after server restart (sh_26abe6ecf001SyCqaEfok34U6e, sh_26abe71f5001U7GfG4ISkAjy3y).
+
+## 2026-12-16 16:25 UTC: OpenCode session stands down (the omo session is the orchestrator)
+- The OpenCode orchestrator session (ses_d9702bdb3ffetMYTGO5bo10aRF) was woken by the server restart with stale prompts
+  from 12-15 Dec (mail drains, MV2 window, XSA check) and stale subagent results. All of them were already handled by the
+  omo orchestrator in ~/sec (RESUME.md section 8): MV2 posted 13 Dec (JQ-MV2), Xen kits held/converted under Stefano's
+  15 Dec answer (XEN-KITS-PUBLIC, JQ-MAIL-XEN-KITS-R), XSA-533..541 check via EXP-U60, split-browser live check via EXP-U53,
+  Dec 12 lanes resumed from ledger/lanes-aborted-2026-12-12.md.
+- To stop double handling, this session killed its own Matrix/forum waiters (they share delivered-state with the omo
+  waiters) and paused its 7 OpenCode automations that duplicate omo loops: transcripts backup, ops-sync, matrix-watch,
+  matrix-steer, forum-watch, forum-steer, matrix-live digest. Nothing was deleted; resume them with automation.resume only
+  if the omo session is down and nobody restarts it from ops/omo/omo-always-on.json.
+- Matrix steer seen 15-16 Dec (user's GitHub-client tooling chat; marmarek's note that he uses gh/hub on the CLI; ben's
+  "See this" is a reply pointing the user to marmarek's note) needed no agent action. Forum posts #152-#165 are community
+  information plus the user's own posts.

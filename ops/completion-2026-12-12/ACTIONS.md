@@ -856,3 +856,10 @@
 - 2026-12-16 13:30 UTC https://github.com/QubesOS/qubes-anaconda-addon/pull/30: pushed signed 60965dbc265f (tree 543bd61259c6) and set the body (resubmit_apply, verdict RESUBMIT-V3-anaconda-addon-PR-30-oneline.json)
 - 2026-12-16 13:37 UTC posted the reply https://github.com/QubesOS/qubes-anaconda-addon/pull/30#discussion_r4946730413 (post_apply, verdict RESUBMIT-V3-anaconda-addon-PR-30-oneline-reply.json)
 - 2026-12-16 13:55 UTC posted the reply https://github.com/QubesOS/qubes-core-admin/pull/1000#discussion_r4946974610 (post_apply, verdict RESUBMIT-V3-core-admin-PR-1000-reply-ben.json)
+- 2026-12-16 14:53 UTC posted the reply https://github.com/QubesOS/qubes-core-admin/pull/1029#discussion_r4947852989 (post_apply, verdict RESUBMIT-V3-core-admin-PR-1029-reply-ben-2052.json)
+- 2026-12-16 14:53 UTC posted the reply https://github.com/QubesOS/qubes-core-admin/pull/1029#discussion_r4947856162 (post_apply, verdict RESUBMIT-V3-core-admin-PR-1029-reply-ben-622.json)
+- 2026-12-16 17:38 UTC (posted manually by the user, own GitHub client) comment https://github.com/QubesOS/qubes-core-admin/pull/1029#issuecomment-7779872980
+- 2026-12-16 17:48 UTC (posted manually by the user, own GitHub client) comment https://github.com/QubesOS/qubes-issues/issues/11369#issuecomment-7780262763
+- 2026-12-16 17:56 UTC posted the comment https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366#issuecomment-7780496333 (post_apply, verdict RESUBMIT-V3-desktop-linux-manager-PR-366-reply-ben.json)
+- 2026-12-16 18:05 UTC https://github.com/QubesOS/qubes-app-linux-split-ssh/pull/3: pushed signed 612d6d38cf88 (tree e519a7d4912e) and set the body and title (resubmit_apply, verdict RESUBMIT-V3-app-linux-split-ssh-PR-3.json)
+- 2026-12-16 18:05 UTC https://github.com/QubesOS/qubes-app-linux-split-ssh/pull/3: posted the reply https://github.com/QubesOS/qubes-app-linux-split-ssh/pull/3#issuecomment-7780729994 (resubmit_apply, verdict RESUBMIT-V3-app-linux-split-ssh-PR-3.json)

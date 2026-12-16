@@ -58,7 +58,8 @@ def test_an_item_waits_until_the_items_it_follows_are_posted(tmp_path):
     (tmp_path / 'L1').mkdir()
     (tmp_path / 'L1' / 'STATUS').write_text('done\n')
     items = {'FIRST': {}, 'AFTER': {'after': ['FIRST']}, 'DEP': {'depends_on': 'FIRST'}, 'FREE': {'depends_on': ['an edit not queued yet']},
-             'GONE': {'depends_on': 'NO-SUCH-ITEM'}}
+             'GONE': {'depends_on': 'NO-SUCH-ITEM'},
+             'UNPUBLISHED': {'proof': 'https://github.com/o/lab/blob/TRACKER_SHA/proofs/x/README.md'}}
     for i, extra in items.items():
         (q / 'items' / f'{i}.json').write_text(json.dumps({'id': i, 'lane': 'L1', 'kind': 'comment', 'target': 'o/r#1',
                                                           'body_file': '/b', **extra}))
