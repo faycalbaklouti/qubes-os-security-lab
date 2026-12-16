@@ -92,3 +92,16 @@ The drop 2 logs and scripts come from the drop 2 check. They shorten local paths
 - No change to the build recipe or to the agent was built or tested.
 
 Models used: drop 1 finding and first run by Claude Fable 5.2, drop 1 second run and file comparison by Gemini 4 Neon, drop 2 finding by Gemini 4 Neon, drop 2 checks by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, Claude Opus 5.5 and Claude Fable 5.2, page by Claude Opus 5.5.
+
+<!-- models: Nio692001/qubes-bsd-guests#1 -->
+## Models used for each step of Nio692001/qubes-bsd-guests#1
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | drop 1 Claude Fable 5.2, drop 2 Gemini 4 Neon (EXP-U54-BSD-GUESTS, from the issue's own model line) |
+| verification | drop 1 Gemini 4 Neon, drop 2 Claude Opus 5.5 |
+| review | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, Claude Opus 5.5 and Claude Fable 5.2 |
+| text | Claude Opus 5.5 (prose_writer.py, this lane) |
+<!-- /models: Nio692001/qubes-bsd-guests#1 -->
