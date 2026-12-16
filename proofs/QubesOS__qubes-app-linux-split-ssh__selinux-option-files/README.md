@@ -67,3 +67,17 @@ Control from the earlier judge pass (`logs/j4-earlier/run1-shipped-1.1.0.log`, s
 - `build/`: `build.sh`, `build.out`, rpmbuild logs, `SHA256SUMS`
 - `patch/`: the commit as `git format-patch`
 - `tested-paragraph.md`, `traces.md`
+
+<!-- models: QubesOS/qubes-issues#11396 -->
+## Models used for each step of QubesOS/qubes-issues#11396
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution.json) |
+| verification | Claude Opus 5.5 |
+| review | unknown for earlier steps (attribution.json); this rework: GPT 6.3 Astra (council round 1 plan critic, rounds 2-3 cut and reader) |
+| text | Claude Opus 5.5 (prose_writer.py, writer gate; Fable 5.2 access constrained), cuts by GPT 6.3 Astra, restorations by Claude Opus 5.5 |
+| kind judgement | Claude Opus 5.5 (SEC-KIND-XFAM: confirmed [sec:mid], held); this lane kept [bug:mid] as the brief requires (Claude Opus 5.5) |
+<!-- /models: QubesOS/qubes-issues#11396 -->
