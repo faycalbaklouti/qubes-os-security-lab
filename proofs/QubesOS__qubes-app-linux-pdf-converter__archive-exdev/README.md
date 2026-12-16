@@ -40,3 +40,17 @@ Unit tests (`logs/unit-tests.log`, Fedora 44 container, run as uid 1000): main 9
 - `scripts/`: `build.sh` (RPM build), `tplinstall.sh`, `pdf.sh` (the dom0 test script), `unit.sh`.
 - `patch/`: the commit as it would be submitted (unsigned).
 - `issue.md`, `pr.md`: the texts (`<PROOF_URL>` points here).
+
+<!-- models: QubesOS/qubes-issues#11393 -->
+## Models used for each step of QubesOS/qubes-issues#11393
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Opus 5.5 |
+| review | earlier pre-posting review unknown (RESUBMIT-ATTRIB); this lane's council: round 1 plan critique by GPT 6.3 Astra, rounds 2 cut-only edits and reader by GPT 6.3 Astra |
+| text | Claude Opus 5.5 (clean-context writer, prose_writer.py), cut-only edits by GPT 6.3 Astra (council), fact sheet, plan and restorations by Claude Opus 5.5 (this lane) |
+| kind judgement | Claude Opus 5.5 and GPT 6.3 Astra (SEC-KIND-SWEEP-20261214, as that lane is configured; kept bug:low) |
+<!-- /models: QubesOS/qubes-issues#11393 -->
