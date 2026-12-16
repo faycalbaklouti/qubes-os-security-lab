@@ -58,3 +58,25 @@ Updates, each taking the Radicle passphrase on stdin:
 Automations on the workstation run them: `aut_26a2158cd001Unbqq4cZ8vh8X3` every 2 hours (`ops_sync.py`, then
 `sync-tracker.sh`, then `sync-perf-review.sh`) and `aut_269f96b0a001STMs4webKXFADS` every 6 hours
 (`backup_transcripts.py`, then `sync-backups.sh`).
+
+## Restoring the mirror on a new lab host
+
+Done once, on 16 Dec 2026, after the lab host moved to a new instance. The key, `config.json` and
+`radicle/RAD-PASSPHRASE.txt` come from the encrypted secrets bundle; install rad 1.10.3 with the recorded
+installer, then keep the old identity and the old repository IDs (never create new ones: the tracker links them).
+
+The tracker and perf repositories clone normally with `rad clone`. The backups repository (5.2 GiB,
+`rad:z3qgVcFhcYubVpM9MhgYBan8LqREe`) doesn't: rad 1.10.3 drops a peer after two minutes without control messages,
+and every multi-GB transfer hits that limit ("peer timed out", the staging copy is discarded). A pull also never
+updates our own namespace, so a clone that lands an older snapshot from a lagging seed must be redone, or later
+pushes are refused as non-fast-forward. What worked:
+
+1. `rad unseed` the backups RID, so the node doesn't fetch it on its own.
+2. `git clone --bare` it over HTTPS from a seed that has the newest head (radicle.jobby.work did, at about
+   10 MiB/s after a few minutes of server-side compression).
+3. With the node stopped, move any stale copy out of `~/.radicle/storage`, then start the node.
+4. Run a small watcher that hard-links the HTTPS copy's pack (`.pack`, then `.idx`) into
+   `~/.radicle/storage/<rid>.tmp/objects/pack/` as soon as that directory appears.
+5. `rad clone <rid> --seed <that seed>`: it now fetches only the identity and the signed refs.
+
+The node needs a manual start after a reboot, because the key is passphrase-protected (command above).
