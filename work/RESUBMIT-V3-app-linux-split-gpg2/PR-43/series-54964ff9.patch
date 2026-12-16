@@ -1,0 +1,266 @@
+From 5baab99dada4069b2169040d44cbe4e1d533195a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 01:10:31 +0000
+Subject: [PATCH 1/3] tests: decrypt with a restricted encryption subkey
+
+GnuPG 2.4 can add subkeys marked "r" (restricted encryption, used for
+ADSKs) and decrypts with them. Check that split-gpg2 passes PKDECRYPT
+with such a subkey on to gpg-agent. GnuPG 2.2 can't create these
+subkeys, so the test skips there.
+---
+ splitgpg2/test_server.py | 31 +++++++++++++++++++++++++++++++
+ 1 file changed, 31 insertions(+)
+
+diff --git a/splitgpg2/test_server.py b/splitgpg2/test_server.py
+index 7893a9e..01004ad 100644
+--- a/splitgpg2/test_server.py
++++ b/splitgpg2/test_server.py
+@@ -600,6 +600,37 @@ Name-Email: {}
+             await writer.wait_closed()
+         self.loop.run_until_complete(go())
+ 
++    def test_016_key_usage_restricted_encryption(self) -> None:
++        fpr, _ = self.generate_key('RSA', 'RSA', 2048, 2048, client=False)
++        if subprocess.run([b'gpg', b'--batch', b'--passphrase', b'', b'--quick-add-key',
++                           fpr, b'rsa2048', b'renc', b'never'],
++                          capture_output=True, check=False).returncode:
++            self.skipTest('gpg cannot create restricted encryption (ADSK) keys')
++        renc_grip = [
++            line.split(b':')[9] for line in subprocess.check_output(
++                [b'gpg', b'--with-colons', b'--with-keygrip', b'-K', fpr]).split(b'\n')
++            if line.startswith(b'grp:')][-1]
++
++        async def go() -> None:
++            reader, writer = await asyncio.open_unix_connection(self.socket_path)
++            try:
++                self.assertEqual((await reader.readline()).rstrip(b'\n').split(b' ')[0], b'OK')
++                writer.write(b'SETKEY ' + renc_grip + b'\nPKDECRYPT\n')
++                self.assertEqual(await reader.readline(), b'OK\n')
++                while True:
++                    line = await reader.readline()
++                    if not line.startswith(b'S '):
++                        break
++                self.assertEqual(line, b'INQUIRE CIPHERTEXT\n')
++                # the agent itself refuses the empty ciphertext
++                writer.write(b'END\n')
++                self.assertTrue((await reader.readline()).startswith(b'ERR '))
++            finally:
++                writer.close()
++                await writer.wait_closed()
++        self.loop.run_until_complete(go())
++        self.request_timer_mock.assert_called_once_with('PKDECRYPT')
++
+ 
+ class TC_Config(TestCase):
+     key_uid = 'user@localhost'
+-- 
+2.43.0
+
+
+From 4175a0f95abbc508d650ce95e14332a77aadd2c6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 01:10:31 +0000
+Subject: [PATCH 2/3] Enforce key usage flags for PKSIGN and PKDECRYPT
+
+A client qube can select the vault's RSA signing key and send the
+encoded digest of a message as a ciphertext to decrypt. The result is
+a valid signature, made without the signing prompt: the vault user
+sees a decryption prompt, or none when pkdecrypt_autoaccept accepts
+the request.
+
+Remember the usage flags of the key that SIGKEY or SETKEY selected.
+gpg-agent keeps one selected key for both commands, and RESET clears
+it. Refuse PKDECRYPT for a key without "e" or "r", the letters for
+encryption and for restricted encryption (used by ADSKs). Refuse
+PKSIGN for a key without "s", "c" or "a". The refusal is an error
+reply that keeps the connection open. For a hidden recipient, gpg 2.4
+may try the signing keys before the encryption key, and it goes on to
+the next key after an error.
+
+Narrow the note in the example configuration to RSA keys that are
+allowed to both sign and encrypt.
+
+Fixes QubesOS/qubes-issues#11366
+---
+ qubes-split-gpg2.conf.example |  3 ++-
+ splitgpg2/__init__.py         | 26 ++++++++++++++++++++++++++
+ 2 files changed, 28 insertions(+), 1 deletion(-)
+
+diff --git a/qubes-split-gpg2.conf.example b/qubes-split-gpg2.conf.example
+index 61917b7..5c9554d 100644
+--- a/qubes-split-gpg2.conf.example
++++ b/qubes-split-gpg2.conf.example
+@@ -15,7 +15,8 @@
+ 
+ # 'pksign_autoaccept' option - same as 'autoaccept' but only for signing requests
+ # 'pkdecrypt_autoaccept' option - same as 'autoaccept' but only for decrypt requests
+-# Note that signing and decrypt requests may be indistinguishable for some key types.
++# Note that signing and decrypt requests may be indistinguishable for an RSA key
++# that is allowed to both sign and encrypt.
+ 
+ # 'verbose_notifications' option - show extra notifications
+ # accepted values: yes, no
+diff --git a/splitgpg2/__init__.py b/splitgpg2/__init__.py
+index 034c85e..b36cd4b 100755
+--- a/splitgpg2/__init__.py
++++ b/splitgpg2/__init__.py
+@@ -93,10 +93,12 @@ class GPGErrorCode:
+     SOURCE_GPGAGENT = 4
+     ERR_USER_1 = 1024
+     ERR_NO_SCDAEMON = 119
++    ERR_WRONG_KEY_USAGE = 125
+     ERR_ASS_UNKNOWN_CMD = 275
+ 
+     UnknownIPCCommand = SOURCE_GPGAGENT << SOURCE_SHIFT | ERR_ASS_UNKNOWN_CMD
+     NoSCDaemon = SOURCE_GPGAGENT << SOURCE_SHIFT | ERR_NO_SCDAEMON
++    WrongKeyUsage = SOURCE_GPGAGENT << SOURCE_SHIFT | ERR_WRONG_KEY_USAGE
+ 
+ 
+ class StartFailed(Exception):
+@@ -220,6 +222,7 @@ class GpgServer:
+     client_domain: str
+     hash_algos: Dict[int, HashAlgo]
+     keygrip_map: Dict[bytes, Union[KeyInfo, SubKeyInfo]]
++    key_capabilities: Optional[bytes]
+     inquire_commands: Dict[bytes, Callable[[bytes], Awaitable[bool]]]
+     options: Dict[bytes, Tuple[OptionHandlingType, Optional[bytes]]]
+     commands: Dict[bytes, 'NoneCallback']
+@@ -247,6 +250,7 @@ class GpgServer:
+                  'client_domain',
+                  'hash_algos',
+                  'keygrip_map',
++                 'key_capabilities',
+                  'inquire_commands',
+                  'options',
+                  'commands',
+@@ -281,6 +285,9 @@ class GpgServer:
+         self.options = self.default_options()
+         self.hash_algos = self.default_hash_algos()
+         self.keygrip_map = {}
++        #: capabilities of the selected key (SIGKEY and SETKEY select the same
++        #: key in the agent), None if no key or an unknown one is selected
++        self.key_capabilities = None
+ 
+         self.log = logging.getLogger('splitgpg2.Server')
+         self.agent_socket_path = None
+@@ -711,6 +718,7 @@ class GpgServer:
+         if untrusted_args is not None:
+             raise Filtered
+         await self.send_agent_command(b'RESET', None)
++        self.key_capabilities = None
+ 
+     async def command_OPTION(self, untrusted_args: Optional[bytes]) -> None:
+         if not untrusted_args:
+@@ -825,6 +833,7 @@ class GpgServer:
+             self.update_keygrip_map()
+             info = self.keygrip_map.get(keygrip)
+ 
++        self.key_capabilities = None if info is None else info.capabilities
+         if info is None:
+             if not self.allow_keygen:
+                 raise Filtered
+@@ -855,6 +864,17 @@ class GpgServer:
+         if untrusted_line != b'OK':
+             raise ProtocolError('SETKEYDESC failed')
+ 
++    def refuse_wrong_key_usage(self, usage: bytes) -> bool:
++        # Lowercase letters are the key's own capabilities, uppercase ones
++        # on a primary key are those of the whole key with its subkeys.
++        if self.key_capabilities is None or any(
++                letter in usage for letter in self.key_capabilities):
++            return False
++        # For a hidden recipient gpg tries every RSA key and goes on after
++        # an error, so answer one instead of closing the connection.
++        self.fake_respond(b'ERR %d Wrong key usage' % GPGErrorCode.WrongKeyUsage)
++        return True
++
+     @staticmethod
+     def estream_unescape(escaped: bytes) -> bytes:
+         """Undo es_write_sanitized()"""
+@@ -950,6 +970,9 @@ class GpgServer:
+     async def command_PKDECRYPT(self, untrusted_args: Optional[bytes]) -> None:
+         if untrusted_args is not None:
+             raise Filtered
++        # an encryption or a restricted encryption (ADSK) key
++        if self.refuse_wrong_key_usage(b'er'):
++            return
+         self.request_timer('PKDECRYPT')
+         await self.send_agent_command(b'PKDECRYPT', None)
+ 
+@@ -986,6 +1009,9 @@ class GpgServer:
+                 raise Filtered
+         args = untrusted_args
+ 
++        # a signing, certification or authentication key
++        if self.refuse_wrong_key_usage(b'sca'):
++            return
+         self.request_timer('PKSIGN')
+ 
+         # String checked to be '-- ' followed by a cache nonce
+-- 
+2.43.0
+
+
+From 54964ff9c1ef19a51445a454eedcc5c125d85820 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 01:10:31 +0000
+Subject: [PATCH 3/3] tests: check key usage for PKSIGN and PKDECRYPT
+
+Send the requests over raw Assuan. Decrypting with the signing key
+must get "Wrong key usage" before any prompt, also when SIGKEY selects
+that key after SETKEY selected the encryption subkey. Signing with the
+encryption subkey must get the same error. The connection must stay
+open after each refusal, and after RESET PKSIGN must reach gpg-agent
+again.
+---
+ splitgpg2/test_server.py | 34 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 34 insertions(+)
+
+diff --git a/splitgpg2/test_server.py b/splitgpg2/test_server.py
+index 01004ad..8018c93 100644
+--- a/splitgpg2/test_server.py
++++ b/splitgpg2/test_server.py
+@@ -600,6 +600,40 @@ Name-Email: {}
+             await writer.wait_closed()
+         self.loop.run_until_complete(go())
+ 
++    def test_015_key_usage(self) -> None:
++        # the primary key may certify and sign, the subkey may only encrypt
++        fpr, _ = self.generate_key('RSA', 'RSA', 2048, 2048, client=False)
++        sign_grip, encrypt_grip = [
++            line.split(b':')[9] for line in subprocess.check_output(
++                [b'gpg', b'--with-colons', b'--with-keygrip', b'-K', fpr]).split(b'\n')
++            if line.startswith(b'grp:')]
++        wrong_usage = b'ERR 67108989 Wrong key usage\n'
++
++        async def go() -> None:
++            reader, writer = await asyncio.open_unix_connection(self.socket_path)
++            try:
++                self.assertEqual((await reader.readline()).rstrip(b'\n').split(b' ')[0], b'OK')
++                # gpg tries the next key after a refusal, so it must not
++                # close the connection
++                for command, response in (
++                        (b'SETKEY ' + sign_grip, b'OK\n'),
++                        (b'PKDECRYPT', wrong_usage),
++                        (b'SETKEY ' + encrypt_grip, b'OK\n'),
++                        (b'SIGKEY ' + sign_grip, b'OK\n'),
++                        (b'PKDECRYPT', wrong_usage),
++                        (b'SIGKEY ' + encrypt_grip, b'OK\n'),
++                        (b'SETHASH 8 ' + b'0' * 64, b'OK\n'),
++                        (b'PKSIGN', wrong_usage),
++                        (b'RESET', b'OK\n'),
++                        (b'PKSIGN', b'ERR 67108881 No secret key <GPG Agent>\n')):
++                    writer.write(command + b'\n')
++                    self.assertEqual(await reader.readline(), response)
++            finally:
++                writer.close()
++                await writer.wait_closed()
++        self.loop.run_until_complete(go())
++        self.request_timer_mock.assert_called_once_with('PKSIGN')
++
+     def test_016_key_usage_restricted_encryption(self) -> None:
+         fpr, _ = self.generate_key('RSA', 'RSA', 2048, 2048, client=False)
+         if subprocess.run([b'gpg', b'--batch', b'--passphrase', b'', b'--quick-add-key',
+-- 
+2.43.0
+

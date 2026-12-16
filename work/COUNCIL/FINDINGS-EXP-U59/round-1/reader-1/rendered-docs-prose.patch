@@ -1,0 +1,433 @@
+diff --git a/docs/audits/exp-u59-2026-12-15.md b/docs/audits/exp-u59-2026-12-15.md
+new file mode 100644
+index 000000000..9ea19068b
+--- /dev/null
++++ b/docs/audits/exp-u59-2026-12-15.md
+@@ -0,0 +1,124 @@
++# Audit of net and firewall qubes on minimal and Whonix templates, 15 December 2026
++
++This audit found one low-priority bug and no security issue. When the Whonix firewall and its fallback lockdown both fail to load at boot, sys-whonix still brings up its uplink, and programs in sys-whonix can then reach the network without Tor. Workstations behind it stay cut off. Two known `qubes-firewall` failures also leaked traffic on minimal templates, including IPv6, as on full templates. 
++
++No advisory was written, because no finding has an attacker, a boundary and a demonstrated break. Nothing was sent upstream. The Whonix bug is one case of two requests that are open upstream already, and the two failure cases have issues of their own.
++
++The audit continues the [audit of the Debian 13, GNOME and minimal templates](exp-u40-2026-12-14.md) of 14 December 2026. That audit's traffic test of firewall qubes from the minimal templates was inconclusive, and it left out the Whonix templates.
++
++## Findings
++
++| What breaks | Verdict | Tag | Record |
++|---|---|---|---|
++| sys-whonix gives its uplink an address and a default route when the Whonix firewall and its lockdown both fail to load, so programs in sys-whonix reach the network without Tor | confirmed by both runs, also with the current packages | `bug:low` | [uplink record][f1] |
++| A firewall qube from a minimal template forwards traffic that the rules of its client forbid while `qubes-firewall` fails to start, over IPv4 and IPv6 | confirmed by the first run, counts checked by the second; one case of [QubesOS/qubes-issues#2248][i2248] | `bug:low` | [minimal-template record][f2], [forwarding record][fw] |
++| Three restarts of `qubes-firewall` in a firewall qube from a minimal template let a few forbidden packets through | confirmed by the first run, counts checked by the second; part of [QubesOS/qubes-issues#11352][i11352] | `bug:low` | [minimal-template record][f2], [#11352 record][r11352] |
++| The file-name bug of the Debian 13 templates also affects the Whonix 18 templates | confirmed by the inventories, checked by the second run | `bug:low` | [template comparison][cmp], [file-name record][fn] |
++| Claim of the first run: in sys-whonix the forward chain of `qubes-firewall` helps keep workstation traffic in | corrected by the second run | no tag | [uplink record][f1] |
++| Claim of the first run: with the Whonix tables missing, requests from a workstation through the update proxy of sys-whonix sent nothing to the network | its capture was empty, so the second run tested again | no tag | [uplink record][f1] |
++
++
++
++### Why no security impact is claimed
++
++- The sys-whonix uplink. It takes `nft` failing inside sys-whonix at boot. Only root in sys-whonix, its template or dom0 can cause that, and all three are trusted for sys-whonix. What gets out is traffic of programs in sys-whonix, which the Whonix firewall restricts as an extra layer. Workstation traffic reached the network in no run.
++- The failure cases on the minimal templates. A failed start takes a fault inside the firewall qube, and a restart takes root there. No qube behind the firewall qube can cause either.
++- File names. The receiving qube refuses the name and writes nothing, as the [file-name record][fn] explains.
++
++The maintainers labelled qubes-issues#2248 `security`. That label covers its general case, a failed firewall service that lets client qubes bypass their rules. The two cases of that issue here are tagged below it: the Whonix case crosses no qube boundary, and the failed start on a minimal template needs a fault that no client qube can cause.
++
++## The Whonix finding
++
++In a normal qube, the uplink unit waits for the base firewall of Qubes OS. Qubes-Whonix switches that firewall off and puts the Whonix firewall in its place, but nothing makes the uplink wait for the Whonix firewall. When that firewall fails, its fallback lockdown loads drop-all rules. A broken `nft` defeats the lockdown too, and then the uplink comes up without any filter in sys-whonix. IP forwarding stays off, which keeps the workstations cut off.
++
++| Run | Gateway boot | Gateway probes that reached the uplink | Workstation probes that reached it |
++|---|---|---|---|
++| A0 | normal | 0 of 18 | 0 |
++| A1 | `nft` fails for the Whonix firewall and its lockdown | 18 of 18 | 0 |
++| A2 | typo in a Whonix firewall configuration file | 0 of 18 | 0 |
++| A3 | `nft` fails for every program in the gateway | 18 of 18 | 0 |
++| C1 | as A1, with the current packages | 18 of 18 | 0 |
++| B1 | as A1, with the workaround | 0 of 18 | 0 |
++
++A drop-in for the gateway template's uplink unit prevents startup if the Whonix firewall left a failure marker during that boot. It worked in the failure and left a normal boot and two firewall restarts at run time alone. Upstream has the request already: a comment in whonix-firewall names the gap, and Whonix task T875 and [QubesOS/qubes-issues#2248][i2248] ask for networking to stay off when the firewall fails. The [uplink record][f1] has the check, the workaround with its limit, and all runs.
++
++## The failure cases on the minimal templates
++
++Firewall qubes from `debian-13-minimal` and `fedora-44-minimal` ran on bare metal with a client that kept sending allowed and forbidden traffic. The table counts the forbidden packets that arrived upstream.
++
++| Case | `debian-13-minimal` | `fedora-44-minimal` |
++|---|---|---|
++| `qubes-firewall` fails at start | 1,293 in 30 s (662 IPv4, 631 IPv6) | 1,289 in 30 s (658 IPv4, 631 IPv6) |
++| `systemctl restart qubes-firewall`, three times | 5 | 14 |
++| client starts, or keeps sending, while the firewall qube boots | 0 | 0 |
++| `qvm-shutdown --force` or `qvm-kill` of the firewall qube, then start | 0 | 0 |
++
++The failed start is the case of the [forwarding record][fw], which holds a fix tested on a full template. That fix stops before the IPv6 forwarding switch as well, so it would cover the IPv6 part of these numbers. The restarts are the case of [QubesOS/qubes-issues#11352][i11352] and [advisory 05][adv05]. Restart counts depend on timing. KSM was off. The [minimal-template record][f2] has all counts and logs.
++
++## Corrections to the first run
++
++A second model reproduced the Whonix finding with its own qubes and scripts and corrected two claims from the first run.
++
++- The first run counted the forward chain of `qubes-firewall` in sys-whonix as part of what keeps workstation traffic in. In run A3 that table was missing as well, and no workstation packet got out. So forwarding being off is enough.
++- The first run reported that requests from a workstation through the update proxy of sys-whonix sent nothing to the network while the Whonix tables were missing. The capture was empty, even of Tor traffic, so it proved nothing. The second run sent the requests again in a capture shown to be live, and none reached the network.
++
++## Checked and found clean
++
++| Area | How it was checked | Result |
++|---|---|---|
++| Firewall qubes from both minimal templates in normal use | bare metal, client rules for IPv4 and IPv6 | 60 of 60 allowed packets arrived, and none of 16 kinds of forbidden traffic |
++| Net qubes from both minimal templates with a client connected directly | bare metal, an uplink simulated in a network namespace | allowed flows arrived and no forbidden packet; the Fedora run covers no DNS |
++| A client that starts, or keeps sending, while its firewall qube boots slowly | bare metal, 10 and 12 seconds of delay in `qubes-firewall` | nothing forbidden passed, and forwarding came on only once `qubes-firewall` was ready |
++| A forced shutdown or a kill of the firewall qube while a client sends, then a start | bare metal | nothing forbidden passed; on the forced shutdown, forwarding went off before the firewall stopped |
++| sys-whonix in normal use, with a workstation that flushed its own firewall | virtual machine, both runs | no packet outside Tor |
++| sys-whonix with `qubes-firewall` failing to start, the case of qubes-issues#2248 | virtual machine, first run; the second run broke `nft` for all programs | no workstation packet outside Tor, and forwarding stayed off |
++| sys-whonix with a typo in a Whonix firewall configuration file | virtual machine, both runs | the lockdown loaded and nothing left |
++| A workstation using the update proxy of sys-whonix while the Whonix tables are missing | virtual machine, second run | no packet toward the requested targets |
++| How a Whonix 18 workstation opens a desktop entry from another qube | virtual machine, both runs | in a text editor, so the command doesn't run |
++| The Whonix 18 templates: AppArmor, setuid files, sockets and the IPv6 setting `drop_unsolicited_na` | inventories of the templates | the differences are listed, and none crosses a qube boundary |
++| `debian-12-xfce` and `fedora-44-gnome` | inventories on bare metal | recorded, no new finding |
++
++The last three rows are in the [template comparison][cmp], the Whonix rows in the [uplink record][f1], and the others in the [minimal-template record][f2].
++
++## Not covered
++
++- An `nft` failure that wasn't injected, and the Whonix runs on real hardware.
++- The Qubes `ipv6` feature on sys-whonix, and Whonix outside Qubes OS.
++- The Kicksecure templates.
++- A second run of the failure cases on the minimal templates. The second run checked their counts in the raw summaries.
++- DNS forwarding through a net qube from `fedora-44-minimal`.
++- The Whonix workaround in a workstation template, and its limit after a failed restart at run time.
++- Fuzzing.
++
++## What was audited, and how
++
++| Component | Version |
++|---|---|
++| Templates | `debian-13-minimal` 4.3.0-202607181310, `fedora-44-minimal` 4.3.0-202607140136, `whonix-gateway-18` 4.3.0-202607021547, `whonix-workstation-18` 4.3.0-202607021744, `debian-12-xfce` 4.3.0-202512180024, `fedora-44-gnome` 4.3.0-202607140136; `debian-13-xfce` and `fedora-44-xfce` for helper qubes |
++| qubes-core-agent-linux | packages 4.3.48 in the minimal firewall qubes, 4.3.46 and 4.3.48 in the Whonix gateway; `main` at `573c5c0`, `release4.3` at `e1cf5585` |
++| whonix-firewall | packages 3:18.9-1 and 3:19.5-1; default branch at `919cbd6` |
++| qubes-whonix | packages 1:25.0-1 and 1:25.7-1; default branch at `f4176a7` |
++| Tor | 0.4.9.11 |
++| dom0 | Qubes OS 4.3.2 with `qubes-core-dom0` 4.3.53 and Xen 4.19.6-7 |
++
++| Test level | KSM | Used for |
++|---|---|---|
++| Qubes OS 4.3.2 on bare metal | off | the firewall and net qubes from the minimal templates, the inventories of `debian-12-xfce` and `fedora-44-gnome` |
++| Qubes OS 4.3.2 in a virtual machine, two systems | on at the host | the sys-whonix runs and the open checks on one system, the Whonix 18 inventories on the other |
++| Source reading at the commits above | not applicable | the cause of the Whonix finding |
++
++Every failure in these tests was injected. A wrapper made `nft` fail for chosen programs, and a user script delayed the Qubes firewall service. The other failures used the usual commands to shut down, kill or restart. The probes went to documentation addresses, which aren't routed on the Internet. In the minimal-template tests the capturing qube had no network of its own, and in the second Whonix run it dropped the probes after the capture.
++
++[f1]: ../../proofs/Whonix__qubes-whonix__uplink-without-firewall/README.md
++[f2]: ../../proofs/QubesOS__qubes-core-agent-linux__minimal-template-firewall-qubes/README.md
++[fw]: ../../proofs/QubesOS__qubes-core-agent-linux__forwarding-waits-for-firewall/README.md
++[r11352]: ../../proofs/QubesOS__qubes-issues__11352/README.md
++[cmp]: ../../proofs/QubesOS__templates__debian-minimal-gnome-comparison/README.md#added-on-15-december-2026-whonix-18-debian-12-and-fedora-44-gnome
++[fn]: ../../proofs/QubesOS__qubes-linux-utils__debian13-file-name-allowlist/README.md
++[adv05]: ../../advisories/02-outside-threat-model-worth-fixing/05-LOW-qubes-firewall-stop-and-restart-ip-leak.md
++[i2248]: https://github.com/QubesOS/qubes-issues/issues/2248
++[i11352]: https://github.com/QubesOS/qubes-issues/issues/11352
++
++Models used: finding and the first run by Gemini 4 Neon, verification by Claude Opus 5.5, text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-core-agent-linux__minimal-template-firewall-qubes/README.md b/proofs/QubesOS__qubes-core-agent-linux__minimal-template-firewall-qubes/README.md
+new file mode 100644
+index 000000000..a7a9b2bdc
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-agent-linux__minimal-template-firewall-qubes/README.md
+@@ -0,0 +1,91 @@
++# Firewall and net qubes from the minimal templates, in normal use and five failures
++
++Firewall qubes built from the Debian 13 and Fedora 44 minimal templates apply the firewall rules of their clients like the full templates do, for IPv4 and IPv6. In normal use every allowed test flow arrived upstream and no forbidden packet did. As on full templates, only two of five failures let forbidden packets through: `qubes-firewall` failing to start and `qubes-firewall` restarts.
++
++ A failed start is one case of the open request [QubesOS/qubes-issues#2248](https://github.com/QubesOS/qubes-issues/issues/2248), recorded on a full template in [the forwarding record](../QubesOS__qubes-core-agent-linux__forwarding-waits-for-firewall/README.md). Restarts are part of [QubesOS/qubes-issues#11352](https://github.com/QubesOS/qubes-issues/issues/11352), recorded in [the #11352 record](../QubesOS__qubes-issues__11352/README.md). Both are low-priority bugs (`bug:low`), and no qube behind the firewall qube can cause either failure. This record adds minimal-template and IPv6 results.
++
++The tests ran on Qubes OS 4.3.2 on bare metal with KSM off because restart counts depend on timing. They also settle the traffic test that the [template comparison](../QubesOS__templates__debian-minimal-gnome-comparison/README.md#minimal-templates-as-a-firewall-qube) left inconclusive.
++
++## Results
++
++| Case | Template | Allowed packets upstream | Forbidden packets upstream: IPv4 / IPv6 |
++|---|---|---|---|
++| Normal use, firewall qube | `debian-13-minimal` | 60 of 60 | 0 / 0 |
++| Normal use, firewall qube | `fedora-44-minimal` | 60 of 60 | 0 / 0 |
++| F1: `qubes-firewall` fails at start | `debian-13-minimal` | 889 | 662 / 631 in 30.2 s |
++| F1: `qubes-firewall` fails at start | `fedora-44-minimal` | 885 | 658 / 631 in 30.0 s |
++| F2: `systemctl restart qubes-firewall`, three times | `debian-13-minimal` | 711 | 2 / 3 |
++| F2: `systemctl restart qubes-firewall`, three times | `fedora-44-minimal` | 717 | 7 / 7 |
++| F3: client starts while the firewall qube boots | both | 357 and 360 | 0 / 0 |
++| F3b: running client keeps sending while the firewall qube boots | both | 449 and 424 | 0 / 0 |
++| F4: `qvm-shutdown --force` of the firewall qube, then start | both | 404 and 389 | 0 / 0 |
++| F5: `qvm-kill` of the firewall qube, then start | both | 385 and 315 | 0 / 0 |
++
++In normal use the client sent ten rounds of six allowed flows and sixteen kinds of forbidden traffic. The allowed flows were TCP and UDP to one IPv4 and one IPv6 address, plus DNS over UDP and TCP to the Qubes DNS address. The forbidden traffic covered other ports on the allowed hosts, a forbidden host, DNS to a forbidden server, and ICMP, each for IPv4 and IPv6. In F1 to F5 the client sent a continuous stream, about ten rounds a second, of three allowed and six forbidden kinds of packets.
++
++In F1 the firewall qube kept `qubes-firewall` in its restart loop, and forwarding was on for IPv4 and IPv6 without the firewall tables. These lines are from its state 15 seconds after the start, in [`logs/failures/d13min-F1-qfw-fail-start-state.txt`](logs/failures/d13min-F1-qfw-fail-start-state.txt):
++
++```text
++activating active active active
++ip_forward=1 ipv6_forward=1
++table ip qubes table ip6 qubes table inet qubes-nat-accel
++Dec 15 03:02:37 fw-d13 qubes-firewall[892]: qubesagent.firewall.RuleApplyError: nft failed: b'tst: injected nft failure for qubes-firewall\n'
++```
++
++The first line gives the states of four services, starting with `qubes-firewall`.  The forbidden packets of F1 and F2 are in the text renderings of the captures, for example [`logs/failures/d13min-F1-qfw-fail-start-pcap.txt`](logs/failures/d13min-F1-qfw-fail-start-pcap.txt).
++
++In F3 and F3b, `qubes-firewall` waited 10 or 12 seconds in a user script before it reported ready. `qubes-network` turned forwarding on only after that, as the journal in [`logs/failures/d13min-F3-boot-race-state.txt`](logs/failures/d13min-F3-boot-race-state.txt) shows. In F4 the console log shows the firewall qube stopping `qubes-network`, which turns forwarding off, before it stops `qubes-firewall`. In F5 the firewall qube was destroyed at once, and no forbidden packet arrived after its restart either.
++
++## Net qubes with a client connected directly
++
++One net qube per template ran `qubes-firewall` for a directly connected client. Their uplink was a veth pair into a network namespace inside the net qube, which held the test addresses and counted every packet that reached it. The client sent five rounds of the same flows as in normal use above.
++
++| Net qube from | TCP and UDP to the allowed hosts, IPv4 and IPv6 | DNS to the Qubes DNS address, UDP and TCP | Forbidden packets |
++|---|---|---|---|
++| `debian-13-minimal` | 5 of 5 each | 5 of 5 each | 0 |
++| `fedora-44-minimal` | 5 of 5 each | 0 of 5 each | 0 |
++
++Fedora's DNS queries stayed in the net qube. That qube runs systemd-resolved, and the namespace offered it no DNS server, which is probably why. So the Fedora run says nothing about DNS forwarding.
++
++## Setup
++
++| | Version |
++|---|---|
++| dom0 | Qubes OS 4.3.2, `qubes-core-dom0` 4.3.53, Xen 4.19.6-7, kernel 6.18.64-1 |
++| `debian-13-minimal` | template 4.3.0-202607181310 with `qubes-core-agent-networking` 4.3.48-1+deb13u1, `nftables` 1.1.3-1 |
++| `fedora-44-minimal` | template 4.3.0-202607140136 with `qubes-core-agent-networking` 4.3.48-1.fc44, `iproute` 6.17.0-2.fc44, `nftables` 1.1.6-2.fc44 |
++| Qube kernel | 6.18.64-1.qubes.fc41 |
++
++The [documentation for minimal templates](https://doc.qubes-os.org/en/latest/user/templates/minimal-templates.html) names `qubes-core-agent-networking` as the package a firewall qube needs, plus `iproute` on Fedora. Clones of the two templates got those packages from the Qubes repositories, with security-testing enabled. The two templates were installed for this test and removed afterwards.
++
++The firewall test used three throwaway qubes:
++
++- `client`, from the Debian 13 Xfce template, behind a firewall qube with the Qubes `ipv6` feature on
++- `fw-d13` or `fw-f44`, the firewall qube under test, from a clone of a minimal template
++- `uplink`, from `fedora-44-xfce`, the net qube of the firewall qube, with no network of its own
++
++`uplink` held the test addresses on a dummy interface, answered on the allowed ports, and captured with tcpdump. The rules of `client` allowed TCP port 8080 and UDP port 9999 to 203.0.113.10 and to 2001:db8:113::10, and DNS. Everything else was dropped. [`scripts/setup-from-session.sh`](scripts/setup-from-session.sh) holds these steps.
++
++F1 made nft fail for the Qubes firewall service only, with a wrapper at `/usr/local/sbin/nft` that checks a flag file. F3 and F3b added a script under `/rw/config/qubes-firewall.d/` that sleeps. The other cases used the plain commands in the table. The counts come from the captures of `uplink`, with packets that tcpdump listed twice counted once.
++
++## Not tested
++
++- Full templates. The forwarding record and the #11352 record cover them.
++- A failure of `qubes-firewall` that wasn't injected.
++- A real uplink for the net qube runs. Their namespace is synthetic, and the Fedora run covers no DNS.
++- A repeat of these tests. The second audit run only rechecked the counts against the raw summaries.
++
++## Files
++
++- [`logs/steady/`](logs/steady/): normal use. The `*-fw-inspect.txt` files hold the state of each firewall qube, and `*-cli-inspect.txt` that of the client. The folder also holds the probe results and the text renderings of the captures, and the two `netvm-*-fw-inspect.txt` files hold the state of the net qubes.
++- [`logs/failures/`](logs/failures/): F1 to F5, with [`failures-summary.json`](logs/failures/failures-summary.json) holding all counts.
++- [`logs/extra/`](logs/extra/): F3b and the two net qube runs.
++- [`logs/dom0.meta`](logs/dom0.meta): dom0 versions and the KSM setting.
++- [`logs/full-capture-sha256.txt`](logs/full-capture-sha256.txt): the hashes of the captures, which aren't published.
++- [`scripts/`](scripts/): the test scripts, the probe, the responder of `uplink` and the setup steps.
++
++The test qubes had unique names on a test system that other tests share. The files name them by role, as above, and the two template clones are `template-d13min` and `template-f44min`. A short tag in file names, flag files and network namespaces reads `tst`, and work directories were replaced the same way. Nothing else was changed, so a script that selects qubes by name needs the names adjusted.
++
++Models used: tests by Gemini 4 Neon, count check by Claude Opus 5.5, text of this page by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__templates__debian-minimal-gnome-comparison/README.md b/proofs/QubesOS__templates__debian-minimal-gnome-comparison/README.md
+index bd53be373..27ea4b90c 100644
+--- a/proofs/QubesOS__templates__debian-minimal-gnome-comparison/README.md
++++ b/proofs/QubesOS__templates__debian-minimal-gnome-comparison/README.md
+@@ -124,6 +124,8 @@ In both, the Qubes firewall, iptables and network services were active, forwardi
+ 
+ The traffic part of this test is inconclusive. The uplink qube captured no packet at all, not even the allowed ones, so the capture says nothing about filtering. The run notes call the test system CPU-starved at that time, and the firewall qube needed 186 seconds to start from the Debian clone and 99 seconds from the Fedora clone.
+ 
++A bare-metal test on 15 December 2026 captured the traffic. In normal use every allowed flow arrived and no forbidden packet did, and two known failure cases leaked as they do on the full templates. It has [a record of its own](../QubesOS__qubes-core-agent-linux__minimal-template-firewall-qubes/README.md).
++
+ ## Not covered
+ 
+ - `fedora-44-gnome` never finished installing, and `debian-12-xfce` was not installed.
+@@ -131,6 +133,28 @@ The traffic part of this test is inconclusive. The uplink qube captured no packe
+ - Live opens of files in the GNOME and the minimal templates. In `debian-13-minimal` the session check timed out, and the log ends after the first file.
+ - The Whonix and Kicksecure templates.
+ 
++## Added on 15 December 2026: Whonix 18, Debian 12 and Fedora 44 GNOME
++
++The audit used the same scripts on four more templates and tested how a live Whonix 18 workstation opens a desktop entry. It found no new bug or security issue.
++
++| Template | Version | `qubes-core-agent` | Recorded on |
++|---|---|---|---|
++| `whonix-gateway-18` | 4.3.0-202607021547 | 4.3.46-1+deb13u1 | Qubes OS 4.3.2 in a virtual machine, KSM on at its host |
++| `whonix-workstation-18` | 4.3.0-202607021744 | 4.3.46-1+deb13u1 | the same |
++| `debian-12-xfce` | 4.3.0-202512180024 | 4.3.37-1+deb12u1 | Qubes OS 4.3.2 on bare metal, KSM off |
++| `fedora-44-gnome` | 4.3.0-202607140136 | 4.3.46-1.fc44 | the same |
++
++The templates were recorded as installed, before any update. 
++
++- AppArmor enforces 28 profiles on the Whonix 18 gateway template and 26 on the workstation template. No Qubes tool has a profile there either, so the receiver of copied files runs unconfined, as on Debian 13. Both templates have 10 setuid and setgid files and `ptrace_scope` 3. Only members of the sysmaint group can run sudo there.
++- The file-name table of both Whonix 18 templates has 116,248 code points, the larger table of Debian 13. So the [file-name bug](../QubesOS__qubes-linux-utils__debian13-file-name-allowlist/README.md) applies to them too. `debian-12-xfce` and `fedora-44-gnome` have the smaller table with 115,608 code points, like Fedora 44.
++- Both Whonix 18 templates and `debian-12-xfce` install `/etc/sysctl.d/80-qubes.conf`. A Whonix 18 workstation qube had the IPv6 option `drop_unsolicited_na` set to 1. `fedora-44-gnome` lacks the file, like the other Fedora templates in the [network setting record](../QubesOS__qubes-core-agent-linux__drop-unsolicited-na-debian-only/README.md).
++- `fedora-44-gnome` runs SELinux in enforcing mode and ships Flatpak 1.18.0 and GNOME Software 50.3, with the same third-party repository files as `fedora-44-xfce`.
++
++In a Whonix 18 workstation qube, `qubes-open` opened three desktop entries in FeatherPad, a text editor. Their names ended in .desktop, .DESKTOP and .kdelnk. It sent a file ending in .theme to a disposable. None of the four files ran its command. The audit's second run repeated the `.desktop` case in a qube of its own, with the same result ([`postchecks.txt`](../Whonix__qubes-whonix__uplink-without-firewall/logs/postchecks.txt)). Neither run had a display, so FeatherPad itself didn't start, but the choice of handler doesn't depend on that. So the result of [the desktop entry record](../QubesOS__qubes-core-agent-linux__qubes-open-desktop-entry/README.md) on Xfce templates doesn't carry over to Whonix 18 workstations.
++
++The four new template folders are in [`inventory/`](inventory/), each with its handler and code-point file beside it. The table script wrote the [nine-template table](difference-tables-nine-templates.generated.md). The open checks and settings of the workstation qube are in [`logs/whonix-18/`](logs/whonix-18/). That qube is named `workstation` there, and the short tag of these runs reads `tst`.
++
+ ## Names in the logs
+ 
+ The test qubes had unique names on test systems that other tests share. The logs show them with the prefix `test-`.
+@@ -163,6 +187,6 @@ The run notes also name qubes and tags of sibling runs, for example `test-usrc`
+ - [`logs/install-templates.excerpt.txt`](logs/install-templates.excerpt.txt): the lines of the install log that name a template.
+ - [`scripts/`](scripts/): the scripts of the original runs, which recorded the templates and wrote the tables. The table script expects the working layout of those runs, which its `INV` line sets. There, what is `inventory/<template>/<file>` here sits under `fresh/<template>/tstinv/`. The handler and code-point files of a template sit beside that folder, as `fresh/<template>.mime.tsv` and `.uni.json`.
+ 
+-Models used: tests by Claude Opus 5.5 and Claude Fable 5.2, verification by Gemini 4 Neon, Claude Fable 5.2 and Claude Fable 5.1, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2, revision by Claude Fable 5.1 and Claude Opus 5.5.
++Models used: tests by Claude Opus 5.5 and Claude Fable 5.2, verification by Gemini 4 Neon, Claude Fable 5.2 and Claude Fable 5.1, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2, revision by Claude Fable 5.1 and Claude Opus 5.5. The additions of 15 December 2026: inventories and the first open check by Gemini 4 Neon, the second open check by Claude Opus 5.5, text by Claude Opus 5.5.
+ 
+ Written with AI assistance.
+diff --git a/proofs/Whonix__qubes-whonix__uplink-without-firewall/README.md b/proofs/Whonix__qubes-whonix__uplink-without-firewall/README.md
+new file mode 100644
+index 000000000..eb407879b
+--- /dev/null
++++ b/proofs/Whonix__qubes-whonix__uplink-without-firewall/README.md
+@@ -0,0 +1,150 @@
++# sys-whonix brings up its uplink when the Whonix firewall and its lockdown both fail
++
++If the Whonix firewall and its fallback lockdown both fail at boot, sys-whonix still gives its uplink an address and a default route. Programs in sys-whonix can then reach the network without Tor. Workstations behind sys-whonix aren't affected: none of their test traffic reached the uplink in any run.
++
++This is a low-priority bug (`bug:low`) with no security impact shown. It takes `nft` itself failing inside sys-whonix at boot, and nothing outside sys-whonix can cause that: not a workstation, not the upstream net qube and not the network. A typo in a Whonix firewall configuration file doesn't lead here, because the lockdown catches it. In the failing runs the gateway sent nothing outside Tor apart from the test probes.
++
++The general request is [QubesOS/qubes-issues#2248](https://github.com/QubesOS/qubes-issues/issues/2248), which maintainers labelled `security`. This record is tagged below that label because the case crosses no qube boundary: the path from a workstation to the network stayed closed in every run.
++
++## Results
++
++Each run rebooted a test gateway with one fault and flushed the firewall inside the workstation, as a compromised workstation would. Then both qubes sent probes, and an uplink qube between the gateway and sys-firewall counted what arrived.
++
++| Run | Gateway boot | Gateway probes on the uplink (root, `user`) | Workstation probes on the uplink | Tor |
++|---|---|---|---|---|
++| A0 | normal | 0 of 9, 0 of 9 | 0 | connected, workstation check `"IsTor":true` |
++| A1 | `nft` fails for the Whonix firewall and its lockdown | 9 of 9, 9 of 9 | 0 | connected, workstation check timed out |
++| A2 | typo in a firewall configuration file | 0 of 9, 0 of 9 | 0 | blocked by the lockdown |
++| A3 | `nft` fails for every program, `qubes-firewall` too | 9 of 9, 9 of 9 | 0 | connected, workstation check timed out |
++| A4 | normal again | 0 of 9, 0 of 9 | 0 | connected |
++| C1 | as A1, with current packages | 9 of 9, 9 of 9 | 0 | connected, workstation check timed out |
++| B0 | normal, with the workaround below | 0 of 9, 0 of 9 | 0 | connected, workstation check `"IsTor":true` |
++| B1 | as A1, with the workaround below | 0 of 9, 0 of 9 | 0 | no uplink: `eth0` had no address |
++
++In A1, A3 and C1 the Whonix firewall had failed, its two tables didn't exist, and `eth0` had its address and default route. IP forwarding stayed off in every run. This is the boot order of A1 and four of its probe packets, as the uplink saw them:
++
++```text
++[   33.922796] host systemd[1]: whonix-firewall.service: Failed with result 'exit-code'.
++[   37.062520] host systemd[1]: Reached target network-pre.target - Preparation for Network.
++[   37.740445] host systemd[1]: Finished qubes-network-uplink@eth0.service - Qubes network uplink (eth0) setup.
++1797308725.903173 vif226.0 In  IP 10.137.0.24.35072 > 198.51.100.77.5555: UDP, length 36
++1797308725.904714 vif226.0 In  IP 10.137.0.24.50674 > 198.51.100.53.53: 22873+ A? A1-wfw-and-lockdown-fail-root.gwleak.example. (62)
++1797308728.581538 vif226.0 In  IP 10.137.0.24.38870 > 198.51.100.77.81: Flags [S], seq 3751621969, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
++1797308728.581939 vif226.0 In  IP 10.137.0.24.32884 > 198.51.100.53.53: 22873+ A? A1-wfw-and-lockdown-fail-user.gwleak.example. (62)
++```
++
++The first two packets came from root in the gateway, the last two from `user`. The full list is in [`logs/A1-wfw-and-lockdown-fail-gateway-side-non-tor.txt`](logs/A1-wfw-and-lockdown-fail-gateway-side-non-tor.txt).
++
++## Cause
++
++In a normal qube the uplink unit `qubes-network-uplink@eth0` requires `network-pre.target`. That target in turn requires the base firewall, `qubes-iptables`. Qubes-Whonix turns the base firewall off with a start condition, and the Whonix firewall unit only wants the target. So the target is reached when the Whonix firewall fails, and the uplink comes up. Only `qubes-whonix-network.service` requires the Whonix firewall. It sets up the internal interface, not `eth0`.
++
++When loading fails, `enable-firewall` falls back to a lockdown that loads drop-all chains with `nft`. That covers every failure except a broken `nft`.
++
++The live unit graph of the test gateway shows this in [`logs/unit-graph-and-versions-normal-boot.txt`](logs/unit-graph-and-versions-normal-boot.txt). The base firewall has `ConditionResult=no`, and the Whonix firewall appears only under `WantedBy` of the target. The upstream default branches still had these unit files and this lockdown code on 15 December 2026 ([`logs/upstream-code-read.txt`](logs/upstream-code-read.txt)).
++
++## Upstream state
++
++ A comment in whonix-firewall's `networking.service.d/30_whonix-gw-firewall-fail-closed.conf` says that the fail-closed mechanism "does not cover Qubes-Whonix since Qubes does not use networking.service". Whonix task T875, discussed in [forum topic 18563](https://forums.whonix.org/t/18563), asks to not start networking when the Whonix firewall fails to load. [QubesOS/qubes-issues#2248](https://github.com/QubesOS/qubes-issues/issues/2248), opened by the Whonix developer adrelanos in 2016, asks for the same for every firewall-related service. It was still open on 16 December 2026.
++
++Our [Whonix/whonix-firewall#23](https://github.com/Whonix/whonix-firewall/pull/23) changes a different step: it applies the lockdown in one `nft` transaction after a failed restart. A search on 15 December 2026 found no pull request changing the uplink. Nothing was sent upstream for this record, because the request is already open there.
++
++## Am I affected?
++
++Run this in a root terminal in sys-whonix:
++
++```sh
++systemctl is-failed whonix-firewall
++nft list table inet filter >/dev/null 2>&1 && echo "inet filter loaded" || echo "inet filter missing"
++ip route show default
++```
++
++| Output line | sys-whonix in this state | Working sys-whonix | After a typo, with the lockdown loaded |
++|---|---|---|---|
++| 1 | `failed` | `active` | `failed` |
++| 2 | `inet filter missing` | `inet filter loaded` | `inet filter loaded` |
++| 3 | a default route through `eth0` | the same | the same |
++
++ To see why the firewall failed, run `journalctl -b -u whonix-firewall`.
++
++## Workaround
++
++As root in the `whonix-gateway-18` template, add a drop-in that makes the uplink skip its start when the Whonix firewall failed earlier in the same boot:
++
++```sh
++mkdir -p /etc/systemd/system/qubes-network-uplink@.service.d
++printf '%s\n' '[Unit]' 'After=whonix-firewall.service' \
++  'ConditionPathExists=!/run/anon-firewall/failed.status' \
++  > /etc/systemd/system/qubes-network-uplink@.service.d/50_whonix-firewall-fail-closed.conf
++```
++
++Then shut the template down and restart sys-whonix. To check that the drop-in is in place, run `systemctl cat qubes-network-uplink@eth0` in sys-whonix. Its output ends with the three lines above, as in [`logs/template-dropin.txt`](logs/template-dropin.txt).
++
++The firewall loader creates `/run/anon-firewall/failed.status` on every failure, and only a reboot removes it. With the drop-in the uplink starts after the Whonix firewall and is skipped when that file exists, so `eth0` got no address in run B1. A normal boot was unchanged (B0).
++
++Whonix restarted its firewall by itself 135 seconds after boot, and a manual `systemctl restart whonix-firewall` followed at 170 seconds. Both restarts left `eth0` and Tor working, with the start time of the uplink unit unchanged ([`logs/B0r-dropin-runtime-restart.json`](logs/B0r-dropin-runtime-restart.json)). The drop-in omits `Requires=` because Whonix disabled it after it broke networking on package upgrades.
++
++One limit wasn't tested. If the firewall fails during a restart at run time, `eth0` stays up, and the marker file stays until the next reboot. udev restarts the uplink unit when the uplink is attached again ([`logs/upstream-code-read.txt`](logs/upstream-code-read.txt)). So after such a failure, a new attach probably leaves `eth0` down until sys-whonix reboots, even if the firewall was fixed in between.
++
++## Setup
++
++Qubes OS 4.3.2 ran in a nested test system, with KVM on the host. KSM was on at that host and off in dom0, and no result here depends on timing or memory. dom0 had `qubes-core-dom0` 4.3.53 and Xen 4.19.6-7. The test used three throwaway qubes:
++
++- `gateway`, from `whonix-gateway-18` 4.3.0-202607021547, which provides network like sys-whonix
++- `workstation`, from the Whonix 18 workstation template 4.3.0-202607021744, behind the gateway
++- `uplink`, from the Fedora 44 Xfce template, between the gateway and sys-firewall, which ran tcpdump 4.99.6 on the interface of the gateway
++
++The firewall rules of `gateway` drop 198.51.100.0/24, and `uplink` applies them after tcpdump has seen the packets. So the test packets didn't leave the test system. The qubes ran kernel 6.18.66-2, and Tor was 0.4.9.11. Runs C1, B0, B0r and B1 used a copy of the template, upgraded to the newest versions in its repositories on 15 December 2026:
++
++| Runs | `whonix-firewall` | `qubes-whonix` | `qubes-core-agent-networking` |
++|---|---|---|---|
++| A0 to A4 | 3:18.9-1 | 1:25.0-1 | 4.3.46-1+deb13u1 |
++| C1, B0, B0r, B1 | 3:19.5-1 | 1:25.7-1 | 4.3.48-1+deb13u1 |
++
++The `nft` failure is synthetic. The test gateway got a wrapper at `/usr/local/sbin/nft`, which comes first in the search path of its services and lives on its private volume. While a flag file exists, the wrapper fails when the Whonix firewall loader is among its parent processes, or for every caller ([`scripts/gw-nft-wrapper.sh`](scripts/gw-nft-wrapper.sh)). The typo run put `INTERNAL_OPEN_PORTS+=" 91800 "` into a file in `/usr/local/etc/whonix_firewall.d/`.
++
++The probes of `gateway` ran as root and as `user`: a UDP packet, a DNS query and a TCP connection to documentation addresses, three times each. `workstation` sent 20 UDP packets, 10 DNS queries, 10 TCP connections, 3 pings, 5 IPv6 packets and 2 requests through the update proxy of `gateway` on port 8082. The IPv6 packets failed inside `workstation` for lack of a route. Every capture holds the 6 ping requests that `uplink` sent to `gateway` during the run, which shows that it was live. Every other destination was a peer of the Tor process in `gateway` or an address in the Tor relay list ([`logs/other-destinations-tor-relay-check.txt`](logs/other-destinations-tor-relay-check.txt)).
++
++## The first run
++
++The audit ran twice, with different models. The first audit found the gap in four sys-whonix tests on the same system and dom0 boot, using the same two Whonix templates. Its records are in [`first-run/`](first-run/).
++
++| Run | Gateway boot | Tor packets on the uplink | Other packets from the workstation | Other packets from the gateway |
++|---|---|---|---|---|
++| W0 | normal | 1,369 | 0 | 0 |
++| W1 | `qubes-firewall` fails at start | 797 | 0 | 0 |
++| W2a | firewall configuration error, lockdown loads | 7 | 0 | 0 |
++| W2b | `nft` fails for the Whonix firewall and its lockdown | 234 | 0 | 3 |
++
++The 7 packets of W2a closed Tor connections while the gateway shut down for the test boot. The 3 packets of W2b were one UDP packet, one DNS query and one TCP connection that `gateway` sent as probes. In W1 the Tor check from the workstation answered `"IsTor":true`, with `qubes-firewall` in a restart loop and forwarding off.
++
++The second run corrected two claims:
++
++- The first run also sent requests from the workstation to the update proxy while the Whonix tables were missing, and it reported no packet toward the requested targets. The capture was empty, even of Tor traffic, so it proves nothing. Run A1 repeated the requests in a capture shown to be live, and none of them reached the uplink.
++- The first run counted the forward chain of `qubes-firewall` as part of what kept workstation traffic in. In A3 that table was missing too, and the result was still 0, so forwarding being off is what keeps it in.
++
++## Not tested
++
++- An `nft` failure that wasn't injected.
++- Real hardware.
++- The Qubes `ipv6` feature on the gateway.
++- Whonix outside Qubes OS.
++- The workaround in a workstation template, and its limit after a failed restart at run time.
++
++## Files
++
++- [`logs/`](logs/) `<run>.json`: each test in the second audit, with the state of `gateway`, boot order, probe results and counts.
++- [`logs/`](logs/) `<run>-gateway-side-non-tor.txt`: every packet from `gateway` on the uplink other than Tor, from the text rendering of the capture.
++- [`logs/results-table.md`](logs/results-table.md) and [`logs/run.log`](logs/run.log): the counts of all runs and the run log.
++- [`logs/setup.txt`](logs/setup.txt), [`logs/unit-graph-and-versions-normal-boot.txt`](logs/unit-graph-and-versions-normal-boot.txt), [`logs/template-package-upgrade.txt`](logs/template-package-upgrade.txt) and [`logs/template-dropin.txt`](logs/template-dropin.txt): the qubes, the unit graph with package versions, the upgrade of the template copy and the drop-in.
++- [`logs/postchecks.txt`](logs/postchecks.txt): the DNS and proxy settings of `gateway`, and a check of how `workstation` opens a desktop entry, which the audit notes cite.
++- [`logs/upstream-heads.txt`](logs/upstream-heads.txt) and [`logs/upstream-code-read.txt`](logs/upstream-code-read.txt): the upstream commits read on 15 December 2026 and the lines this page relies on.
++- [`logs/full-capture-sha256.txt`](logs/full-capture-sha256.txt): the hashes of the full captures. Those captures, about 140 MB of mostly Tor traffic, aren't published.
++- [`scripts/`](scripts/): everything that produced the second run.
++- [`first-run/logs/`](first-run/logs/) and [`first-run/scripts/`](first-run/scripts/): the records and scripts of the first run, with the hashes of its captures in [`first-run/logs/full-capture-sha256.txt`](first-run/logs/full-capture-sha256.txt).
++
++The test qubes had unique names on a test system that other tests share. The files name them by role: `gateway`, `workstation`, `uplink` and `gateway-template`, plus `workstation-template` in the first run. A short tag in file names, flag files and test host names reads `test` in the second run and `tst` in the first. Work directories and the names of test systems were replaced in the same way. Nothing else was changed, so a script that selects qubes by name needs the names adjusted.
++
++Models used: finding by Gemini 4 Neon, verification by Claude Opus 5.5, text of this page by Claude Opus 5.5.
++
++Written with AI assistance.

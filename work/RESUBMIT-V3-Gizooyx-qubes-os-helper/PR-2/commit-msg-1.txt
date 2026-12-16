@@ -1,22 +1,26 @@
 Copy only the requested folder or formula from a qube
 
-Fetching a folder or copying a Salt formula from a qube extracted every
-member of the archive the qube sent. A compromised qube could add
-~/.bashrc next to a folder fetched into ~, or top.sls and _modules/ to
-/srv/salt as root. Pass the requested name to tar, taken literally, so
-tar extracts only that.
+A compromised qube could write files into dom0 that the user didn't
+ask for. Fetching a folder or copying a Salt formula from it extracted
+every member of the archive it sent: ~/.bashrc next to a folder
+fetched into ~, or top.sls and _modules/ in /srv/salt as root. Pass
+the requested name to tar, taken literally, so tar extracts only that.
 
-The symlink check piped the listing into grep -q. Under pipefail, the
-check reported "no symlink" whenever tar failed on a truncated archive
-or was killed by SIGPIPE after grep had matched, and tar then extracted
-the link. Read the listing first, so a failing tar stops the script.
+The symlink check piped the listing into grep -q. Under pipefail it
+read a failed listing as "no symlink", and tar then extracted the
+link. A truncated archive makes the listing fail, and so does a long
+one once grep has matched and tar gets SIGPIPE. Collect the member
+types first, so a failing tar stops the script.
 
-The check also let hard links through. One in the requested folder can
-name a file dom0 already has in the destination, such as
-~/.bash_history, which then goes wherever the folder is copied next.
-Accept only plain files and folders.
+The check also let hard links through. One in the requested folder
+can name a file dom0 already has in the destination, such as
+~/.bash_history. Sending the folder to a qube then sends that file.
+Accept only plain files and folders, so a folder holding hard-linked
+files is now refused too.
 
 Formula detection listed any name the qube printed, including Salt's
-own _grains, _modules and top.sls. Only accept plain formula names.
+own _grains, _modules and top.sls. Accept only plain formula names
+from a qube. The list of formulas already in /srv/salt stays as it
+was.
 
 Fixes #1

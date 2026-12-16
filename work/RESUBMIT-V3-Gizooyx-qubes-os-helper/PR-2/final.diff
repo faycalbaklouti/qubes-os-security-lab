@@ -1,5 +1,5 @@
 diff --git a/qubes_helper/core.py b/qubes_helper/core.py
-index 98d2c47..7528f45 100644
+index 98d2c47..a851199 100644
 --- a/qubes_helper/core.py
 +++ b/qubes_helper/core.py
 @@ -66,6 +66,7 @@ def extract_pkg_name(line):
@@ -10,24 +10,27 @@ index 98d2c47..7528f45 100644
  FORMULA_STATE_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
  FORMULA_TARGET_RE = re.compile(r"^[A-Za-z0-9_-]+$")
  
-@@ -143,7 +144,10 @@ def formula_scan_snippet(base_dir):
- def detect_formulas(list_cmd_prefix, list_cmd):
+@@ -140,10 +141,12 @@ def formula_scan_snippet(base_dir):
+     )
+ 
+ 
+-def detect_formulas(list_cmd_prefix, list_cmd):
++def detect_formulas(list_cmd_prefix, list_cmd, untrusted=False):
      """Run list_cmd_prefix + list_cmd (a full argv list) and parse one
      formula name per output line. Shared shape for both the remote (qube)
 -    and local (/srv/salt) detection paths."""
-+    and local (/srv/salt) detection paths. Lines that aren't a plain
-+    formula name are dropped - the remote list comes from the qube, which
-+    could otherwise offer Salt's own _grains, _modules or top.sls for
-+    copying into /srv/salt."""
++    and local (/srv/salt) detection paths. Pass untrusted=True for the
++    list from a qube: it keeps only plain formula names, so the qube
++    can't offer Salt's own _grains, _modules or top.sls."""
      try:
          r = subprocess.run(list_cmd_prefix + list_cmd, capture_output=True, text=True, timeout=20)
      except Exception:
-@@ -151,14 +155,14 @@ def detect_formulas(list_cmd_prefix, list_cmd):
-         return [], "Timed out or failed to run - is the qube running/reachable?"
+@@ -152,13 +155,15 @@ def detect_formulas(list_cmd_prefix, list_cmd):
      if r.returncode != 0:
          return [], (r.stderr.strip() or f"exit code {r.returncode}")
--    names = sorted({l.strip() for l in r.stdout.splitlines() if l.strip()})
-+    names = sorted({l.strip() for l in r.stdout.splitlines() if FORMULA_NAME_RE.match(l.strip())})
+     names = sorted({l.strip() for l in r.stdout.splitlines() if l.strip()})
++    if untrusted:
++        names = [n for n in names if FORMULA_NAME_RE.match(n)]
      return names, None
  
  
@@ -39,21 +42,19 @@ index 98d2c47..7528f45 100644
  
      GNU tar rejects a literal '..' in a member's own path by default, but
      CVE-2025-45582 bypasses that with a two-step trick: one archive member
-@@ -167,19 +171,29 @@ def build_safe_remote_tar_extract_script(qube, remote_dir, remote_name, local_de
+@@ -167,19 +172,27 @@ def build_safe_remote_tar_extract_script(qube, remote_dir, remote_name, local_de
      A single archive can order its own members to pull this off without
      needing two separate extractions. qube is not assumed trustworthy here
      - it's exactly the untrusted side of this operation, so its tar
 -    stream is inspected before anything touches local_dest_dir."""
 +    stream is inspected before anything touches local_dest_dir.
 +
-+    A hard link is refused too: it can name a file already in
-+    local_dest_dir, such as ~/.bash_history, and make it part of the
-+    fetched folder. The listing is read in full before it's checked:
-+    piped into grep -q, a tar that fails part-way (a truncated archive)
-+    or is cut off once grep has matched would make pipefail report a
-+    clean archive. Only remote_name itself is extracted, taken literally,
-+    so the qube can't add files beside it such as ~/.bashrc or
-+    /srv/salt/top.sls."""
++    Hard links and special files are refused too: a hard link can name
++    a file already in local_dest_dir. Under pipefail, a failing tar or
++    grep in an if condition reads as a clean archive, so the member
++    types are collected first and tested as a string. Only remote_name
++    itself is extracted, taken literally, so the qube can't add files
++    beside it."""
      remote_cmd = f"tar czf - -C {_shquote(remote_dir)} {_shquote(remote_name)}"
      sudo = "sudo " if use_sudo else ""
      return f"""set -euo pipefail
@@ -62,9 +63,9 @@ index 98d2c47..7528f45 100644
  qvm-run --pass-io {_shquote(qube)} {_shquote(remote_cmd)} > "$TMP"
 -if tar tvzf "$TMP" | cut -c1 | grep -q '^l'; then
 -    echo "[!] Refusing to extract: archive from '{qube}' contains a symlink - possible path-traversal attempt (CVE-2025-45582)" >&2
-+TYPES=$(tar tvzf "$TMP" | cut -c1)
-+if grep -qv '^[-d]' <<<"$TYPES"; then
-+    echo "[!] Refusing to extract: archive from '{qube}' contains a symlink, hard link or special file - possible path-traversal attempt (CVE-2025-45582)" >&2
++OTHER=$(tar tvzf "$TMP" | cut -c1 | tr -d 'd[:space:]-')
++if [ -n "$OTHER" ]; then
++    echo "[!] Refusing to extract: archive from '{qube}' contains a symlink, hard link or special file" >&2
      exit 1
  fi
  mkdir -p {_shquote(local_dest_dir)}
@@ -73,8 +74,21 @@ index 98d2c47..7528f45 100644
  """
  
  
+diff --git a/qubes_helper/tabs/salt_formulas.py b/qubes_helper/tabs/salt_formulas.py
+index 0c5eab2..4d6145f 100644
+--- a/qubes_helper/tabs/salt_formulas.py
++++ b/qubes_helper/tabs/salt_formulas.py
+@@ -151,7 +151,7 @@ class SaltFormulaTab(QtWidgets.QWidget):
+         QtWidgets.QApplication.processEvents()
+         inner = formula_scan_snippet(_shquote(parent))
+         cmd = f"qvm-run -p {_shquote(qube)} {_shquote(inner)}"
+-        names, err = detect_formulas([], ["bash", "-c", cmd])
++        names, err = detect_formulas([], ["bash", "-c", cmd], untrusted=True)
+         self.detect_btn.setEnabled(True)
+         self.detected_list.clear()
+         self.detected_list.addItems(names)
 diff --git a/tests/test_core.py b/tests/test_core.py
-index 15f97a3..8a9b908 100644
+index 15f97a3..7cbddae 100644
 --- a/tests/test_core.py
 +++ b/tests/test_core.py
 @@ -39,6 +39,7 @@ from qubes_helper.core import (
@@ -85,7 +99,7 @@ index 15f97a3..8a9b908 100644
      ephemeralpool_clone_name,
      extract_pkg_name,
      format_bytes,
-@@ -211,6 +212,18 @@ class TestFormulaScanSnippet:
+@@ -211,6 +212,19 @@ class TestFormulaScanSnippet:
              assert result.returncode == 0
              assert result.stdout.strip() == "it's a dir"
  
@@ -96,15 +110,16 @@ index 15f97a3..8a9b908 100644
 +                open(os.path.join(tmp, name, "clone.top"), "w").close()
 +
 +            inner = formula_scan_snippet(_shquote(tmp))
-+            names, err = detect_formulas([], ["bash", "-c", inner])
++            names, err = detect_formulas([], ["bash", "-c", inner], untrusted=True)
 +
 +            assert err is None
 +            assert names == ["signal"]
++            assert detect_formulas([], ["bash", "-c", inner])[0] == ["_grains", "_modules", "signal", "top.sls"]
 +
  
  class TestValidateFormulaStep:
      def test_own_state_ok(self):
-@@ -525,6 +538,45 @@ class TestSafeRemoteTarExtractScript:
+@@ -525,6 +539,45 @@ class TestSafeRemoteTarExtractScript:
          assert "symlink" in result.stderr.lower()
          assert not (tmp_path / "dest").exists() or not any((tmp_path / "dest").iterdir())
  

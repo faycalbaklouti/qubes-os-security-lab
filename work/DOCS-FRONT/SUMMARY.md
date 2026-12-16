@@ -2,44 +2,73 @@
 
 This lane rewrote the three front pages of the public tracker `faycalbaklouti/qubes-os-security-lab` for clearer prose and a clearer rendered page: `README.md`, `SECURITY.md` and `advisories/README.md`. The publisher applies `docs.patch` through the tracker gate. Nothing was pushed, posted or mailed from this lane, and no VM or lab was started.
 
-The item is held for the orchestrator. Council round 9, the last round that ran, had 13 blocking points from three critics. All of them are fixed in `docs.patch` and answered in `round-9/RESPONSES.md`, but no critic has checked the fixes yet. Since 15 Dec 23:23 UTC `council.py` runs one critic per round and stops after round 3, so it refused round 10 (`COUNCIL-ROUND-CAP`). Its comment quotes the user: "tone down the multi model verification abit". The section "Council" says what one more round needs.
+The orchestrator granted council round 10, a cut-only round with a reader test. Its cuts are now in `docs.patch`. `council.py` ends the round with `RESULT: blocking (4 open reader points)`, but none of the four points is a reader who could not restate a page. Every reader restated what its page is and what it says. Each point is a "not stated" answer to a question about a change: "What changed from the previous README is not stated" on README.md and on the advisory index, and "a standalone policy document rather than a change description" on SECURITY.md. These pages describe the current state and must not carry an edit history, so I did not change their openings.
+
+STATUS is therefore `blocked`, with that reason, because the tool's result line says blocking and only the orchestrator can decide a held item. I recommend treating round 10 as clean and publishing `docs.patch`. The cuts were checked against their sources one by one (section "Round 10"), and every mechanical check passes.
 
 ## Files in this folder
 
 | File | What it is |
 |---|---|
-| `docs.patch` | `git diff` of the three pages against the base commit (`3 files changed, 1241 insertions(+), 184 deletions(-)`) |
-| `BASE.txt` | Tracker `main` at `32b422b233e5f617b298b99175dc80ff524f0dfe` (15 Dec, 23:30 UTC). The three pages are byte-identical there, in the previous base `6ba87e62` and in the lane's first base `32f9e19e`. `git apply --check` passed on the lab host's tracker at `ce988213` (16 Dec, after 00:02 UTC). |
+| `docs.patch` | `git diff` of the three pages against the base commit: `3 files changed, 1228 insertions(+), 184 deletions(-)`. `git apply --check` passed on the lab host's tracker at `92ab88ce` (16 Dec 2026, 00:56 UTC). |
+| `BASE.txt` | Tracker `main` at `32b422b233e5f617b298b99175dc80ff524f0dfe` (15 Dec, 23:30 UTC). The three pages are byte-identical there, in `6ba87e62` and in the lane's first base `32f9e19e`. The later commits up to `92ab88ce` leave them alone, and `docs.patch` applies there. |
 | `FILES.txt` | The three changed files |
-| `renders/` | For each page the desktop light screenshot before (base) and after, and one phone screenshot after, from `render_md.py`. The README screenshots stop at 16000 px. The full renders, the dark variants and the open folds are on aws2 in `/srv/lanes/DOCS-FRONT/render/final-20261216/`. |
+| `renders/` | For each page: the desktop light screenshot before (base) and after round 10, and one phone screenshot after. The README screenshots stop at 16000 px. The full renders, including the dark variants and the open folds, are on aws2 in `/srv/lanes/DOCS-FRONT/render/r10/`. |
 | `NOTES.md` | Lane notes: every `skills loaded:` line, the round results, and the reflection-fork incident of 14 Dec |
 | `PLAN.md` | The plan of round 1 with its options and the choice |
 
-The council record is in `/srv/qubes-lab/runs/completion-20261212/COUNCIL/DOCS-FRONT/round-1` to `round-9`, each round with `PROMPT.md`, one file per critic and `RESPONSES.md`. Every round except round 2 also has `SUMMARY.md`.
+The council record is in `/srv/qubes-lab/runs/completion-20261212/COUNCIL/DOCS-FRONT/round-1` to `round-10`. Each round has `PROMPT.md` (rounds 1 to 9) or the cut and reader prompts (round 10), one file per critic, and `RESPONSES.md`. Every round except round 2 also has `SUMMARY.md`.
 
 ## What changed, per file
 
 ### README.md
 
-- The first screen now says what the tracker is (an independent, AI-assisted audit of Qubes OS 4.3.2, not an official bulletin), how many security effects it reproduced live and which of them Qubes fixed, and where to go next: official updates, self-checks and workarounds, the advisory index and the submissions page. The confidentiality note follows.
-- Section 1 keeps the ranked table of the eleven live effects. Each row now opens with a bold title and the fix status in italics, then the effect with its attacker, setup and limits, then how it was proven with its evidence tier and lab assistance. The right column holds the advisory, the upstream issue and PR with their states, and the patches.
-- New section 1a explains the four official bulletins (QSB-126 to QSB-129) in a table, with numbered steps to check, install, restart and verify, and the credit lines of QSB-127 and QSB-128.
+- The first screen now says what the tracker is: an independent, AI-assisted audit of Qubes OS 4.3.2, not an official bulletin. It says how many security effects the audit reproduced live and which of them Qubes fixed, and where to go next: the official updates, the self-checks and workarounds, the advisory index and the submissions page. The confidentiality note follows.
+- Section 1 keeps the ranked table of the eleven live effects. Each row now opens with a bold title and the fix status in italics. Then come the effect, with its attacker, setup and limits, and how it was proven, with its evidence tier and lab assistance. The right column holds the advisory, the upstream issue and PR with their states, and the patches.
+- New section 1a explains the four official bulletins (QSB-126 to QSB-129) in a table. It gives numbered steps to check, install, restart and verify, and the credit lines of QSB-127 and QSB-128.
 - Sections 1b and 1c keep the 12 and 14 December findings as two-column tables (impact and proof, then upstream links).
-- A "Recent changes" section carries the dated news of 14 and 15 December, with a table of the nine reports added on 15 December, and a pointer to the full history in the advisory index.
-- Section 2 keeps one row per advisory, ranked, with its limits in the row. Where a later end-to-end proof covers part of a row, the row now names that run, its environment (bare metal, nested under KVM, or a KVM or QEMU guest) and what it did not cover, and links the proof. The 11 December audits, the 12 December wave, the QSB-precedent mapping and the instruction-pointer question follow, with long detail in folds that say what they hold.
+- A "Recent changes" section carries the dated news of 14 and 15 December, with a table of the nine reports added on 15 December, and points to the full history in the advisory index.
+- Section 2 keeps one row per advisory, ranked, with its limits in the row. Where a later end-to-end proof covers part of a row, the row names that run, its environment (bare metal, nested under KVM, or a KVM or QEMU guest) and what it did not cover, and links the proof. The 11 December audits, the 12 December wave, the QSB-precedent mapping and the instruction-pointer question follow, with long detail in folds whose summaries say what they hold.
 - Section 3 is a table of the indexes and record pages, then "The audit in numbers", the package record behind the live tests (folded) and the review record (folded).
-- All link targets moved to reference definitions at the end of the page. Every base link target, trace and permalink is kept.
+- All link targets moved to reference definitions at the end of the page. Round 10 removed one of them, `qubes-vmm-xen#228`, together with the only sentence that used it. Every other base link target, trace and permalink is kept.
+- Round 10 took 24 of the 27 Astra cuts in full and one more in part, and removed five sentences that the reader skipped and that linked pages hold. The footer now names GPT 6.3 Astra for the cuts.
 
 ### SECURITY.md
 
-- The page now opens with what is published and that it is not official, then a "Where to start" table, and short sections: why everything is published, evidence levels, withdrawn patches, refuted and downgraded claims (a ledger table), reports sent upstream, contacting the Qubes security team, the official bulletins (a table) and credentials.
-- The hand-kept pull-request table of earlier drafts is gone in favor of the generated submissions page.
+- The page opens with what is published and that it is not official. A "Where to start" table follows, then short sections: why everything is published, evidence levels, withdrawn patches, refuted and downgraded claims (a ledger table), reports sent upstream, contacting the Qubes security team, the official bulletins (a table) and credentials.
+- The hand-kept pull-request table of earlier drafts is gone, in favor of the generated submissions page.
+- Round 10 removed ten sentences: four through the cuts of Gemini 4 Neon, and six that the reader skipped. I repaired two references the cuts left loose. "Why everything is published" is now one self-contained sentence. The footer names Gemini 4 Neon for the cuts.
 
 ### advisories/README.md
 
-- The page now opens with what the reports are and what to do first, then a table of the five folders with their counts, one short section per folder, the instruction-pointer question with its pre-fix paths, the withdrawn claims with the source bugs that remain, the matching bulletins, and the dated status changes, each day in its own fold with a summary that says what changed.
+- The page opens with what the reports are and what to do first. A table of the five folders with their counts follows, then one short section per folder, the instruction-pointer question with its pre-fix paths, the withdrawn claims with the source bugs that remain, the matching bulletins, and the dated status changes. Each day sits in its own fold, whose summary says what changed.
+- Round 10 took 33 of the 38 Astra cuts and removed the six provenance sentences of folder 02, which the folder-02 index and the dated folds hold. The 15 December sentence, the index's only link to those five reports, now stands alone. The footer names GPT 6.3 Astra for the cuts.
+
+## Round 10: what was taken and what was restored
+
+The full record, with the source checked for each decision, is `round-10/RESPONSES.md`. In short:
+
+| Page | Cut by | Cuts taken | Restored or rejected | Skimmed sentences deleted, kept |
+|---|---|---|---|---|
+| README.md | GPT 6.3 Astra | 24 of 27 | 3 | 5 deleted, 7 kept |
+| SECURITY.md | Gemini 4 Neon (Astra returned no edits) | 4 of 4 | 0, plus two repaired references | 6 deleted, 4 kept |
+| advisories/README.md | GPT 6.3 Astra | 33 of 38 | 5 | 6 deleted, 2 kept (one reworded) |
+
+Restored or rejected, with the reason:
+
+- README rank 7: the plain-words clause "while Qubes shows it as blocked" came back, because it is the security ground of the row.
+- README rank 9: "dom0 identifies each window's qube" was wrong, because dom0 draws the frame so that the user can tell the qube.
+- README, 14 December list: "security impact" replaced "on what grounds each one is a security issue" and dropped "security". The sentence was deleted later as a skimmed one; the submission manifest holds it.
+- Index: "microphone audio" came back.
+- Index: "analyzed" came back and "all" went, because the cut widened the scope of the instruction-pointer runs.
+- Index: the 24 patches of 12 December are in `patches/.../final-completion-20261212/`, not in folder 02.
+- Index: two cuts that added D0 warnings (W12 and W11) were rejected. The original sentences pass.
+
+A deleted sentence was deleted only when a linked page holds its facts or it held none. Kept, because no linked page holds them, are: the 7 December revision of QSB-127 and the `qubes-secpack` check behind the quoted credit lines, the eleven PRs for user-reported bugs on 14 December, and the null result of the post-saturation pass of 5 December. Also kept are the evidence and review statements in rows and the 15 December sentence that links five reports.
 
 ## Facts corrected, with sources
+
+Round 10 corrected no facts: it only shortened and removed text. Where a cut changed a fact, the original wording is back (list above).
 
 Rounds 2 to 5 (earlier sessions of this lane; each round's `RESPONSES.md` lists its sources):
 
@@ -93,7 +122,7 @@ Tracker commit `32b422b2` (15 Dec 23:30 UTC), which appeared during round 9:
 - A fourth report in folder `04`, `01-MEDIUM-qubes-bsd-guests-openbsd-drop1-base-errata.md`, about the community OpenBSD 8.0 template. The README's 15 December counts and table, its index row, and the index's folder table, folder-04 section and instruction-pointer count (now 19 reports added after those runs) are updated, and the report has its own row.
 - `0013` of Advisory 45 crashed the shipped Xen of Qubes OS 4.3.2 in 3 of 3 runs from the default `sys-net` and `sys-usb`, nested under KVM with emulated VT-d (proof `xenproject__xen__msix-desc-free-race`). The README said in two places that it was never triggered on a running hypervisor, and gave "The nested test system has no IOMMU" as the reason. Both places now describe the run, say that only a crash was seen and that bare metal was not tested, and link the proof.
 
-State check at delivery: all 81 linked items that `docs/submissions.md` (15 Dec 20:54 UTC) lists as open are open in the GitHub snapshot of 22:47 UTC, none of the 29 merged or closed ones is in it, and the 22 inline state labels on the pages match the submissions list. The commits after `32b422b2` up to `ce988213` (16 Dec 00:05 UTC) add proofs for `qubes-issues#11399`, `#11401`, `#11402` and `#11405`, which the pages don't cite, and mirror lab data and ops files. None of them touches the advisories, the three pages or the submissions list.
+State check at delivery (ninth session): all 81 linked items that `docs/submissions.md` (15 Dec 20:54 UTC) lists as open are open in the GitHub snapshot of 22:47 UTC, none of the 29 merged or closed ones is in it, and the 22 inline state labels on the pages match the submissions list. Round 10 changed no state label.
 
 ## Not verified, kept as the base had it
 
@@ -104,28 +133,33 @@ State check at delivery: all 81 linked items that `docs/submissions.md` (15 Dec 
 - Advisory 45 still says `0013` "has not been triggered on a running hypervisor" (line 53), and keeps it out of folder `01` only for that reason. The proof of 15 Dec triggered it nested under KVM, so the page and its placement need a fresh look by the advisory's owner.
 - Advisory 62 still says nothing in it ran in a live Qubes qube and that no Gentoo, Whonix or Kicksecure qube was booted (lines 13 and 93). The proofs of `rust-vmm#1`, `qubes-gentoo#41`, `qubes-issues#11387`, `tor-control-panel#7` and `open-link-confirmation#6` record later runs.
 - `advisories/02-outside-threat-model-worth-fixing/65-MEDIUM-...md` still describes the recursive `C:\` search of the Whonix installer as a cross-user escalation. The Windows 11 proof of `Whonix-Installer#5` supersedes it.
-- The folder-04 index, `advisories/04-community-projects/README.md`, still lists only the three qubes-mcp pages.
+- The folder-04 index, `advisories/04-community-projects/README.md`, still lists only the three qubes-mcp pages. The folder-02 index lists none of the five reports of 15 December.
 - The bulletin table of `advisories/02-outside-threat-model-worth-fixing/README.md` (line 73) still says the Split-GPG trust change was "not shown live". Advisory 07 records the live run of 12 December.
 - `qubes-issues#11391` carries the maintainer labels `security` and `P: major`, while the tracker files it as `[bug:mid]` in folder `02`. This lane didn't reclassify it.
 - The README links the `docs/` folder instead of `docs/aws-qubes-lab.md`, because `style-check` fails on the provider name in that file name. Renaming the page with a stub, or exempting that path in the checker, would allow the direct link again.
+- New from round 10: two reports share the number 06 (`retracted/RETRACTED-06-MEDIUM-nftables-...` and the current `01-.../06-MEDIUM-xen-netback-...`). The index explains the shared 67 but not this one, and the reader asked about it. One clause in the retraction sentence would settle it. I left it out, because round 10 allowed cuts only.
+- New from round 10: the folder-01 table of the index says what was shown live, but not whether each problem is fixed in the current packages; the reader missed that. The ranked overview has the status per row.
+- For the orchestrator: `council.py` counts any "not stated" in reader answers 2 and 3 as a gap. Questions 2 and 3 ask what goes wrong and what the change does, which a standing page does not answer. All four round-10 points come from that; a reader prompt for pages, or an exemption for `--kind prose` on documents, would avoid it.
 
 ## Checks on the final pages
 
-`style-check --kind issue`: 0 FAIL on all three pages. SECURITY.md has no warning. The README has 5 WARN and the index 6, all W11 (three or more code identifiers in one sentence), and each keeps its identifiers for a reason:
+`style-check --kind issue`: 0 FAIL on all three pages. SECURITY.md has no warning. The README has 4 WARN and the index 6, all W11 (three or more code identifiers in one sentence), and each sentence keeps its identifiers for a reason:
 
-- README lines 280, 283 and 285 are the package and version record behind the live tests, in its fold. The exact package names and versions are what a reader checks there.
-- README lines 287 and 291 are the inventory of patch folders and patch files, which readers look up by those names.
+- README line 279 is the package versions behind the live tests, and line 281 the Xen, Linux, QEMU and service surfaces of the post-saturation pass. The exact names and versions are what a reader checks there.
+- README lines 283 and 287 are the inventory of patch folders and patch files, which readers look up by those names.
 - Index line 59 lists the seven retracted pages by number, and the numbers are their file names.
 - Index line 96 (two sentences) names the Xen and QEMU patch folder and the three `libxl` patches that readers look up.
 - Index line 98 maps XSA numbers to the `11327` sub-items, which is the content of the sentence.
 - Index line 104 names the repositories and functions of the fixed source defects.
 - Index line 108 gives the three review-only issue numbers next to their link.
 
-`render_md.py --check`: 0 errors on all three pages. Its warnings are 7 long table rows in the README and 7 "unbreakable run" findings (README 4, SECURITY.md 2, index 1). The long rows are the per-row format settled in rounds 2 to 5, where each row keeps its limits and evidence. The unbreakable runs are measured on the Markdown source of reference links, whose rendered link texts are short. In the rendered pages no table scrolls sideways at 390 px (0 of 11, 3 and 8).
+Round 10 removed one W11 sentence from the README (the 5 December `git ls-remote` note, which the package record keeps). Two cuts that would have added warnings were rejected.
 
-`verification/maintainer-triage/check_index.py` passes (89 linked issues, 4401 local review links), and its 10 unit tests pass. A pattern scan found no lab host names, IP addresses, instance IDs or internal lane names on the pages (its one hit was the word "draws"). I looked at the final screenshots of each page's first screen on desktop and phone, light and dark, with folds closed, and at the rows changed in round 9.
+`render_md.py --check`: 0 errors on all three pages. Its warnings are unchanged from before the round: 7 long table rows and 4 "unbreakable run" findings in the README, 2 in SECURITY.md and 1 in the index. The long rows are the per-row format settled in rounds 2 to 5, where each row keeps its limits and evidence. The unbreakable runs are measured on the Markdown source of reference links, whose rendered link texts are short. In the rendered pages no table scrolls sideways at 390 px (0 of 11, 3 and 8).
 
-Process note: after a context compaction in this session, I edited the round-9 rows before reloading the four writing skills, which the lane rule asks for first. I reloaded them before writing this summary and re-read every sentence added in this session against the D0 checks. Two failed, and I fixed both. The first sentence of the new folder-04 row had 37 words and a heavy subject (S6 and S2). The Advisory 65 row had a 19-word subject (S2).
+`verification/maintainer-triage/check_index.py` passes (89 linked issues, 4400 local review links), and `test_index.py` passes its 10 tests. The count was 4401 before round 10. The difference is the inline link in the deleted SECURITY.md sentence "Section 1a of the overview ...", and the page's opening still links the same anchor. The lane's inbound-anchor check finds 0 links into the three pages that break. A pattern scan for lab host names, lab IP addresses, instance IDs and internal lane names finds none; its only hits are `127.0.0.1` and the Tor version `0.4.9.15` in unchanged rows.
+
+I looked at the first screens of all three pages after round 10, on desktop and phone, light and dark, with folds closed. I also read the changed sections of SECURITY.md and the folder-02 section of the index as text.
 
 ## Council
 
@@ -140,21 +174,9 @@ Process note: after a context compaction in this session, I edited the round-9 r
 | 7 | prose | GPT 6.3 Astra, Gemini 4 Neon | blocking, 13 points; Carbon timed out |
 | 8 | prose | GPT 6.3 Astra (APPROVE), Gemini 4 Carbon (ready), Gemini 4 Neon | blocking, 4 points, all from Neon |
 | 9 | prose | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon | blocking, 13 points |
-| 10 | prose | none | not run: `COUNCIL-ROUND-CAP` (stop after round 3) |
+| 10 | prose, cut-only with reader test (granted by the orchestrator) | cuts and readers: GPT 6.3 Astra (README, index), Gemini 4 Neon (SECURITY.md, after Astra returned no edits) | `blocking (4 open reader points)`, each a "not stated" about a change; every reader restated its page |
 
-Every point of every round is answered in that round's `RESPONSES.md`. No round ended clean, so the item is held.
-
-To allow one more round, the orchestrator writes `/srv/lanes/council/DOCS-FRONT/GRANT-ROUND-10` on aws2. The inputs are ready in `/srv/lanes/DOCS-FRONT/scratch/council10/`: the question, the three final pages, the round-9 responses and two screenshots. The question points the critic at a tracker checkout, so re-create it first, because this lane deleted its clone at the end:
-
-```sh
-cd /srv/lanes/DOCS-FRONT
-GIT_LFS_SKIP_SMUDGE=1 git clone ssh://aws/srv/qubes-lab/tracker tracker
-git -C tracker checkout -q 32b422b233e5f617b298b99175dc80ff524f0dfe
-git -C tracker apply /srv/lanes/DOCS-FRONT/scratch/deliver/docs.patch
-python3 /srv/lanes/council.py --item DOCS-FRONT --round 10 --kind prose --repo faycalbaklouti/qubes-os-security-lab --author anthropic/claude-opus-5-5 --question "$(cat scratch/council10/question.txt)" --context scratch/council10/round9-RESPONSES.md --context scratch/council10/readme-after-dec15-table.png --context scratch/council10/readme-after-adv65-row.png scratch/council10/README.md scratch/council10/SECURITY.md scratch/council10/advisories-README.md
-```
-
-I recommend granting that round. Rounds 8 and 9 each found real scope errors in rows, and the fixes for round 9 have not been read by anyone but their author. With one critic per round, one more round is cheap.
+Every point of rounds 1 to 9 is answered in that round's `RESPONSES.md`. Round 10's decisions on every cut and every skimmed sentence are in `round-10/RESPONSES.md`. No further round follows, as the grant allowed one.
 
 ## Models
 
@@ -162,9 +184,13 @@ I recommend granting that round. Rounds 8 and 9 each found real scope errors in 
 |---|---|
 | Drafts of the three pages (14 Dec 19:28 UTC to 15 Dec 07:59 UTC, attempts 1 to 3) | Claude Fable 5.2 |
 | Edits, attempt 4 (15 Dec 09:46 to 10:00 UTC) | Claude Fable 5.1, chosen by the writer gate |
-| Edits of rounds 2 to 9, the round responses, this summary and the notes (from 15 Dec 10:33 UTC, attempts 5 to 9) | Claude Opus 5.5, chosen by the writer gate while Fable 5.2 access is constrained |
+| Edits of rounds 2 to 9, the round responses, this summary and the notes (from 15 Dec 10:33 UTC, attempts 5 to 10) | Claude Opus 5.5, chosen by the writer gate while Fable 5.2 access is constrained |
 | Plan critique (round 1) | GPT 6.3 Astra, Claude Opus 5.5 |
 | Prose critiques (rounds 2 to 9) | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, as the table above shows per round |
-| Mechanical checks | `style-check`, `render_md.py`, `check_index.py` (tools, no model) |
+| Round 10 cuts: deletions and short replacement phrases, applied by `council.py` | GPT 6.3 Astra (README.md, advisories/README.md) |
+| Round 10 cuts: deletions only | Gemini 4 Neon (SECURITY.md) |
+| Round 10 reader tests | GPT 6.3 Astra (README.md, advisories/README.md), Gemini 4 Neon (SECURITY.md) |
+| Round 10 review of each cut, the restorations, the two repaired references, the deletions of skimmed sentences, `round-10/RESPONSES.md` and this summary | Claude Opus 5.5 |
+| Mechanical checks | `style-check`, `render_md.py`, `check_index.py`, `test_index.py` (tools, no model) |
 
-This ninth session ran only on Claude Opus 5.5: every model entry in its transcript names `claude-opus-5-5`, and no refusal-fallback model answered. Gemini models only critiqued and wrote none of the text. The footer of each page names the same writers and the same critics.
+The tenth session (16 Dec from 00:24 UTC) ran only on Claude Opus 5.5: every assistant message in its transcript names `claude-opus-5-5`, and no refusal-fallback model answered. Gemini models only critiqued, cut and read, and wrote none of the text. The council's `round-10/SUMMARY.md` lists every cut it applied, and `round-10/RESPONSES.md` says which of them I restored. The footer of each page names the same writers, the model whose cuts the page carries, and the same critics.

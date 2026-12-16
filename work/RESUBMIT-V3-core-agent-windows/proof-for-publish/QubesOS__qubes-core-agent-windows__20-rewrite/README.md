@@ -22,7 +22,7 @@ A SYSTEM script in the Windows qube replaced only `open-url.exe`, and put the st
 
 ## How it was run
 
-The test ran on a lab machine shared with other tests, so the scripts and raw logs name the two throwaway qubes `e2e-rcaw-win` (the Windows qube) and `e2e-rcaw-mgmt` (the calling Fedora qube). [`scripts/run-pr20.sh`](scripts/run-pr20.sh) runs in dom0. First it opens https://www.qubes-os.org/ the normal way, with `qvm-open-in-vm` in the Fedora qube. Then it sends the 22 requests in [`requests/`](requests/), each with `qrexec-client-vm`. After each request it lists the processes that request started in the Windows qube and ends them. [`scripts/pr20-arms.sh`](scripts/pr20-arms.sh) ran it three times on the same qube: stock, this commit, stock again.
+The test ran on a lab machine shared with other tests, so the scripts and raw logs name the two throwaway qubes `e2e-rcaw-win` (the Windows qube) and `e2e-rcaw-mgmt` (the calling Fedora qube); excerpts in the PR call them `win11` and `fedora`. [`scripts/run-pr20.sh`](scripts/run-pr20.sh) runs in dom0. First it opens https://www.qubes-os.org/ the normal way, with `qvm-open-in-vm` in the Fedora qube. Then it sends the 22 requests in [`requests/`](requests/), each with `qrexec-client-vm`. After each request it lists the processes that request started in the Windows qube and ends them. [`scripts/pr20-arms.sh`](scripts/pr20-arms.sh) ran it three times on the same qube: stock, this commit, stock again.
 
 ## Results
 
@@ -75,4 +75,4 @@ Every step was done by AI models; nothing was checked by hand.
 | Build and the three live runs above | Claude Opus 5.5 |
 | Reviews of the commit | GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon |
 | This page | Claude Opus 5.5 |
-| The PR description | WRITER_MODEL, cut by CUT_MODEL |
+| The PR description | Claude Opus 5.5, shortened by GPT 6.3 Astra |

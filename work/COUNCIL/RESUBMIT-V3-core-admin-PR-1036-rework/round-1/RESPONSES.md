@@ -1,0 +1,10 @@
+# Responses, council RESUBMIT-V3-core-admin-PR-1036-rework round 1 (plan)
+
+Written by Claude Opus 5.5, 2026-12-16. Result: blocking, one valid critique (GPT 6.3 Astra, 3 blocking points, CHOICE B). Decision: option B. The answers below replace the "Choice (before the round)" of PLAN.md.
+
+- BLOCKING 1, reuse the resume loop's traversal: accepted. The per-concern blocks of the two functions show what is customary, not that this step needs its own pass. The save moves into the resume loop, after the two filters and before the `previously_paused` check, and the comment says the resume tasks start only after the loop. Checked: nothing in the repository sets an eager task factory (`git grep eager_task_factory set_task_factory` on `main`: no hit).
+- BLOCKING 2, the test checks the order on one qube only: accepted. The test puts a paused qube without temporary rules first and a paused qube with one second; the first qube's `resume` records whether the second qube's firewall was already saved. An extra unit arm runs the test against a form that awaits each resume inside the loop; it must fail there.
+- BLOCKING 3, lab availability is no reason to keep A: accepted. The PR is held until a patched S3 run on an isolated nested lab has the before, after and normal-use results, and the shape round on the final tree says ship. aws3 and aws4 don't answer; e2e1 is re-checked from a monitor every 10 minutes.
+- NON-BLOCKING, ownership and scope, error handling, option C: accepted as stated; the broad `except` keeps its pylint comment, as in `suspend_pre()`.
+- NON-BLOCKING, fixtures and commits: accepted, with one addition found by this lane's CI. The fix commit alone fails `test_001_suspend_post`: the mock qubes are `Mock(spec=LocalVM)` without `firewall` or `log`, so the hook's warning raises `AttributeError`. The fixture line `firewall=mock.Mock(rules=[])` passes on the base, so it goes first in a `tests:` commit, then the fix, then the new test.
+- NON-BLOCKING, wording (W12, S6, T1, W4, T7): accepted for FACTS.md and the texts: "dom0 saves the updated rules before the resume tasks run"; the firewall qube's delay stays named as a limit.

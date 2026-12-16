@@ -1,0 +1,69 @@
+diff --git a/src/qubes-rpc-services/open-url/open-url.c b/src/qubes-rpc-services/open-url/open-url.c
+index 8f3c0ef..ab54588 100644
+--- a/src/qubes-rpc-services/open-url/open-url.c
++++ b/src/qubes-rpc-services/open-url/open-url.c
+@@ -20,6 +20,7 @@
+  */
+ 
+ #include <windows.h>
++#include <string.h>
+ #include <qubes-io.h>
+ #include <log.h>
+ 
+@@ -34,24 +35,50 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE previousInstan
+     const DWORD BufferSize = 4096;
+     DWORD ReadSize;
+ 
+-    Url = malloc(BufferSize);
++    // the longest URL and the CR LF after it
++    Url = malloc(BufferSize + 2);
+     if (Url == NULL)
+         return ERROR_NOT_ENOUGH_MEMORY;
+ 
+-    ReadSize = QioReadUntilEof(GetStdHandle(STD_INPUT_HANDLE), Url, BufferSize);
+-    if (ReadSize == 0)
++    ReadSize = QioReadUntilEof(GetStdHandle(STD_INPUT_HANDLE), Url, BufferSize + 2);
++
++    // The request is the first line, as for qubes.OpenURL on Linux.
++    char *lineEnd = memchr(Url, '\n', ReadSize);
++    DWORD urlSize = lineEnd ? (DWORD)(lineEnd - Url) : ReadSize;
++    if (lineEnd && urlSize > 0 && Url[urlSize - 1] == '\r')
++        urlSize--;
++
++    if (urlSize == 0 || urlSize > BufferSize)
+     {
+-        LogError("empty request");
++        LogError("empty or oversized URL request");
+         return ERROR_INVALID_PARAMETER;
+     }
++    Url[urlSize] = '\0';
+ 
+     LogDebug("request: %S", Url);
+ 
++    // Only the schemes qubes.OpenURL accepts on Linux. ShellExecute puts the URL into the command
++    // line of the URL handler, so also refuse quotes, backslashes, spaces, control and non-ASCII
++    // characters.
++    BOOL allowed = _strnicmp(Url, "http://", 7) == 0 || _strnicmp(Url, "https://", 8) == 0 ||
++        _strnicmp(Url, "ftp://", 6) == 0;
++    for (DWORD i = 0; allowed && i < urlSize; i++)
++    {
++        unsigned char c = (unsigned char)Url[i];
++        allowed = c != '"' && c != '\\' && c > ' ' && c < 0x7f;
++    }
++
++    if (!allowed)
++    {
++        LogError("refusing to open: not an http(s) or ftp URL");
++        return ERROR_INVALID_PARAMETER;
++    }
++
+ #pragma warning(suppress:4311)
+     if ((int)ShellExecuteA(NULL, "open", Url, NULL, NULL, SW_SHOWNORMAL) <= 32)
+     {
+-        win_perror("ShellExecute failed");
+-        return GetLastError();
++        DWORD err = win_perror("ShellExecute failed");
++        return err ? err : ERROR_GEN_FAILURE;
+     }
+ 
+     return ERROR_SUCCESS;

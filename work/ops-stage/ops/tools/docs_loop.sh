@@ -12,7 +12,8 @@ while true; do
     grep -qx "failed $lane" "$STATE" && continue
     out=$(timeout 1800 python3 "$L/docs_publish.py" "$lane" 2>&1 | tail -n 1)
     echo "$out"
-    case "$out" in DOCS-PUBLISH-FAIL*) echo "failed $lane" >> "$STATE" ;; esac
+    # A checkout left dirty by another publisher (the lab-data mirror, 16 Dec 01:2xZ) is a collision, not a verdict on the lane: retry next pass.
+    case "$out" in *"tracker checkout has uncommitted changes"*) ;; DOCS-PUBLISH-FAIL*) echo "failed $lane" >> "$STATE" ;; esac
   done
   last=$(grep '^refresh ' "$STATE" | tail -n 1 | cut -d' ' -f2)
   now=$(date -u +%s)
