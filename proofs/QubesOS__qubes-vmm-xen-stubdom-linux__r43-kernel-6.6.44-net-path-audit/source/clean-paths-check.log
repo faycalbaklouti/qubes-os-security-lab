@@ -1,0 +1,219 @@
+checked 2026-12-16T12:01:56Z in clones of the QubesOS repositories on GitHub
+qubes-vmm-xen-stubdom-linux fetched 2026-12-16 08:55:14
+qubes-core-admin fetched 2026-12-16 11:58:02
+qubes-app-linux-usb-proxy fetched 2026-12-16 08:55:10
+
+== qubes-vmm-xen-stubdom-linux origin/release4.3 = 45b6b8687b080947b2643910c5897ad3d95ddc50 (2025-03-24T15:10:32+01:00)
+== qubes-core-admin origin/release4.3 = d092db8bd99f77b08eefa6e63e39b3313c26db34 (2026-12-12T20:05:59+01:00)
+== qubes-app-linux-usb-proxy origin/release4.3 = ae8b6034f7c850afe231f787bdd4e210d3a30e41 (2026-12-08T17:27:04+01:00)
+== qubes-vmm-xen-stubdom-linux origin/main = 33cfacfd50a1b22b1b72a77acc82c3218b1ee1b8 (2026-11-29T13:24:56+01:00)
+
+== Submodules pinned by qubes-vmm-xen-stubdom-linux at release4.3
+$ git -C qubes-vmm-xen-stubdom-linux ls-tree -r origin/release4.3 | grep ' commit '
+160000 commit 02c85aba6f2353fb12dad70b7304ed73807c7267	pulseaudio/gui-agent
+160000 commit 397b35c35d0c63d4dc3329db148d16385e91d756	qemu/gui-agent
+160000 commit fdd306fe4fe811c31819d7c64663cd64edcce4d0	qrexec
+160000 commit 59eed8958e4a891cb1003b94957707ebbee62592	usbproxy
+
+== Which HVMs get the full stubdomain kernel (dom0 libvirt template)
+$ git -C qubes-core-admin show origin/release4.3:templates/libvirt/xen.xml | sed -n '216,223p'
+216:                     {% if vm.stubdom_mem %}
+217:                         memory="{{ vm.stubdom_mem * 1024 -}}"
+218:                     {% endif %}
+219:                     {% if vm.features.check_with_template('audio-model', False)
+220:                     or vm.features.check_with_template('stubdom-qrexec', False) %}
+221:                         kernel="/usr/libexec/xen/boot/qemu-stubdom-linux-full-kernel"
+222:                         ramdisk="/usr/libexec/xen/boot/qemu-stubdom-linux-full-rootfs"
+223:                     {% endif %}
+
+== Where dom0 sends a USB attach (USB proxy in dom0)
+$ git -C qubes-app-linux-usb-proxy show origin/release4.3:qubesusbproxy/core3ext.py | sed -n '721,733p'
+721:             )
+722: 
+723:         stubdom_qrexec = (
+724:             vm.virt_mode == "hvm"
+725:             and vm.features.check_with_template("stubdom-qrexec", False)
+726:         )
+727: 
+728:         name = vm.name + "-dm" if stubdom_qrexec else vm.name
+729: 
+730:         extra_kwargs = {}
+731:         if stubdom_qrexec:
+732:             extra_kwargs["stubdom"] = True
+733: 
+
+== The full flavor builds libusb and the qrexec agent
+$ git -C qubes-vmm-xen-stubdom-linux show origin/release4.3:Makefile.stubdom | sed -n '24,43p'
+24: full: all
+25: 
+26: ifneq ($(filter full,$(MAKECMDGOALS)),)
+27:     PKG_CONFIG_LIBDIR=$(shell pwd)/build/pulseaudio:$(shell pwd)/build/libusb
+28:     export PKG_CONFIG_LIBDIR
+29:     QEMU_OPTIONS=--enable-libusb --enable-pa --audio-drv-list=pa
+30:     QEMU_EXTRA_CFLAGS+=-I$(shell pwd)/build/padist/usr/local/include \
+31: 	     -I$(shell pwd)/build/padist/usr/local/include/libusb-1.0
+32:     QEMU_EXTRA_LDFLAGS+=-Wl,-z,nodlopen -Wl,-z,nodump -Wl,-z,noexecstack \
+33: 		 -Wl,-rpath-link,$(shell pwd)/build/padist/lib/pulseaudio \
+34: 		 -L$(shell pwd)/build/padist/lib
+35:     ROOTFS_NAME=qemu-stubdom-linux-full-rootfs
+36:     KERNEL_NAME=qemu-stubdom-linux-full-kernel
+37:     KERNEL_CONFIG=[0-9][0-9]-*
+38:     FULL_BUILDDEPS=build/padist/usr/local/bin/pulseaudio \
+39: 		build/libusb/.installed \
+40: 		build/qrexec/agent/qrexec-agent
+41: else
+42:     QEMU_OPTIONS=--disable-libusb --audio-drv-list=
+43:     QEMU_EXTRA_CFLAGS=
+
+== What the root file system installs, by flavor
+$ git -C qubes-vmm-xen-stubdom-linux show origin/release4.3:rootfs/gen | sed -n '86,93p'
+86: if [[ -e "$PWD/build/qrexec/agent/qrexec-agent" ]]; then
+87: inst helpers/qusb.sh /bin/qusb.sh
+88: inst build/qrexec/agent/qrexec-agent /bin/qrexec-agent
+89: inst build/qrexec/agent/qrexec-client-vm /bin/qrexec-client-vm
+90: inst build/qrexec/agent/qrexec-fork-server /bin/qrexec-fork-server
+91: echo "root:x:0:0:root:/root:/bin/sh" > "$rootfs_dir"/etc/passwd
+92: echo "bus/usb/00[1-9]/00[2-9] 0:0 660 *sh /bin/qusb.sh" > "$rootfs_dir"/etc/mdev.conf
+93: fi
+
+$ git -C qubes-vmm-xen-stubdom-linux show origin/release4.3:rootfs/gen | sed -n '111,115p'
+111: mkdir -p "$rootfs_dir"/etc/qubes-rpc
+112: inst "rootfs/qubes.SetAudioVM" /etc/qubes-rpc/qubes.SetAudioVM
+113: 
+114: ### Uncomment only for development
+115: #inst "rootfs/qubes.VMShell" /etc/qubes-rpc/qubes.VMShell
+
+$ git -C qubes-vmm-xen-stubdom-linux show origin/release4.3:rootfs/gen | sed -n '133,141p'
+133: if [[ -e "$PWD/build/libusb/.installed" ]]; then
+134: ln -s tmp "$rootfs_dir"/var
+135: mkdir -p "$rootfs_dir"/etc/qubes-rpc
+136: mkdir -p "$rootfs_dir"/usr/lib/qubes
+137: inst usbproxy/src/usb-import /usr/lib/qubes/usb-import
+138: inst qrexec/lib/qubes-rpc-multiplexer /usr/lib/qubes/qubes-rpc-multiplexer
+139: inst usbproxy/qubes-rpc/qubes.USBAttach /etc/qubes-rpc/qubes.USBAttach
+140: chmod a+x "$rootfs_dir"/etc/qubes-rpc/qubes.USBAttach
+141: fi
+
+== USB hot-plug helper
+$ git -C qubes-vmm-xen-stubdom-linux show origin/release4.3:helpers/qusb.sh | sed -n '1,8p'
+1: #!/bin/sh
+2: 
+3: BUSID="busid-$MAJOR-$MINOR"
+4: if [ "$ACTION" == "bind" ]; then
+5:         echo '{ "execute": "device_add", "arguments": { "driver": "usb-host", "id": "'"$BUSID"'", "bus": "xhci.0" } }' > /tmp/qmp/qemu.in
+6: elif [ "$ACTION" == "unbind" ]; then
+7: 	echo '{ "execute": "device_del", "arguments": { "id": "'"$BUSID"'" } }' > /tmp/qmp/qemu.in
+8: else echo; fi
+
+== Bridge and DHCP server in the stubdomain
+$ git -C qubes-vmm-xen-stubdom-linux show origin/release4.3:rootfs/init | sed -n '74,102p'
+74: if test -e /sys/class/net/eth0; then
+75:     ip link set eth0 address fe:ff:ff:ff:ff:fe
+76:     ip addr flush eth0
+77:     ip link set eth0 up
+78:     brctl addbr br0
+79:     brctl addif br0 eth0
+80:     ip link set br0 up
+81:     net_dns_0=$(get_net_arg "dns_0")
+82:     net_dns_1=$(get_net_arg "dns_1")
+83:     net_client_ip=$(get_net_arg "client_ip")
+84:     net_netmask=$(get_net_arg "netmask")
+85:     net_gw=$(get_net_arg "gw")
+86:     udhcpd -f -I $net_gw - <<EOC &
+87: start $net_client_ip
+88: end $net_client_ip
+89: max_leases 1
+90: 
+91: interface br0
+92: 
+93: lease_file /dev/null
+94: 
+95: opt dns $net_dns_0 $net_dns_1
+96: opt subnet $net_netmask
+97: opt router $net_gw
+98: EOC
+99: else
+100:     echo "No network interface named eth0."
+101:     ls -l /sys/class/net/
+102: fi
+
+$ git -C qubes-vmm-xen-stubdom-linux show origin/release4.3:rootfs/qemu-ifup | sed -n '1,7p'
+1: #!/bin/sh
+2: 
+3: ip link set "$1" down
+4: ip link set "$1" address fe:ff:ff:ff:ff:fd
+5: ip addr flush "$1"
+6: brctl addif br0 "$1"
+7: ip link set "$1" up
+
+$ git -C qubes-vmm-xen-stubdom-linux grep -n -i -w -E 'stp|stp_state' origin/release4.3 -- rootfs helpers
+(no match)
+
+== QEMU sandbox and the control socket proxy
+$ git -C qubes-vmm-xen-stubdom-linux show origin/release4.3:rootfs/init | sed -n '186,192p'
+186: # $dm_args and $kernel are separated with \n to allow for spaces in arguments.
+187: IFS=$'\n'
+188: set -f
+189: qemu -sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny \
+190: -chardev pipe,path=/tmp/qmp/qemu,id=m -mon chardev=m,mode=control \
+191: -chardev socket,server,nowait,path=/tmp/qemu.qmp,id=m2 -mon chardev=m2,mode=control \
+192:     $dm_args $pa_args $usb_args $kernel &
+
+$ git -C qubes-vmm-xen-stubdom-linux show origin/release4.3:rootfs/init | sed -n '211,212p'
+211: # FIXME: this assume dom0 as toolstack domain
+212: vchan-socket-proxy --mode=server --reconnect-marker=1 --verbose 0 $device_model/qmp-vchan /tmp/qemu.qmp &
+
+== usb-import at the pinned usbproxy commit
+$ git -C qubes-app-linux-usb-proxy show 59eed8958e4a891cb1003b94957707ebbee62592:src/usb-import | sed -n '76,82p'
+76: attach() {
+77:     local port="$1"
+78:     local remote_devid="$2"
+79:     local speed="$3"
+80:     # port sockfd devid speed
+81:     printf "%s %u %u %u" "$port" "0" "$remote_devid" "$speed" > $DEVPATH/attach
+82: }
+
+$ git -C qubes-app-linux-usb-proxy show 59eed8958e4a891cb1003b94957707ebbee62592:src/usb-import | sed -n '117,146p'
+117: read untrusted_devid untrusted_speed untrusted_extra
+118: 
+119: # check for unexpected EOF
+120: if [ -z "$untrusted_devid" -a -z "$untrusted_speed" ]; then
+121:     echo "No device info received, connection failed, check backend side for details" >&2
+122:     exit 1
+123: fi
+124: 
+125: case "$untrusted_speed" in
+126:     1.5) speed=1 ;; # Low Speed
+127:     12)  speed=2 ;; # Full speed
+128:     480) speed=3 ;; # High Speed
+129:     53.3-480) speed=4 ;; # Wireless
+130:     5000) speed=5 ;; # Super Speed
+131:     10000) speed=5 ;; # Super Speed Plus (USB 3.1); Announce as USB 3.0 until USBIP get support
+132:     *) ERROR "Invalid speed \"$untrusted_speed\" received." \
+133:              "Expected \"1.5\", \"12\", \"480\", \"53.3-480\", \"5000\", \"10000\". " \
+134:              "If the remote side sent nothing, this could mean "\
+135:              "  - the device is invalid or unplugged" \
+136:              "  - the VM crashed" \
+137:              "  - qubes-usb-proxy is not installed" \
+138:              "  - ...";;
+139: esac
+140: # 32bit integer
+141: if [ "$untrusted_devid" -ge 0 -a "$untrusted_devid" -lt 4294967296 ]; then
+142:     devid="$untrusted_devid"
+143: else
+144:     ERROR "Invalid devid \"$untrusted_devid\"." \
+145:           "Expected 0 <= devid < 4294967296."
+146: fi
+
+$ git -C qubes-app-linux-usb-proxy show 59eed8958e4a891cb1003b94957707ebbee62592:src/usb-import | sed -n '156,158p'
+156: kill -USR1 "$QREXEC_AGENT_PID" || exit 1
+157: 
+158: attach "$port" "$devid" "$speed" || exit 1
+
+== BusyBox version set by qubes-vmm-xen-stubdom-linux at release4.3
+$ git -C qubes-vmm-xen-stubdom-linux grep -n 'BUSYBOX_VERSION' origin/release4.3
+origin/release4.3:Makefile:19:    https://busybox.net/downloads/busybox-$(BUSYBOX_VERSION).tar.bz2.sig \
+origin/release4.3:Makefile.builder:10:	busybox-$(BUSYBOX_VERSION).tar.bz2 \
+origin/release4.3:Makefile.stubdom:53:build/busybox/.extracted: busybox-$(BUSYBOX_VERSION).tar.bz2
+origin/release4.3:Makefile.vars:3:BUSYBOX_VERSION := 1.36.1
+origin/release4.3:rpm_spec/xen-hvm-stubdom-linux.spec.in:3:%define BUSYBOX_VERSION 1.36.1
