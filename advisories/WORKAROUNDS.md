@@ -10,7 +10,7 @@ This audit used third-party AI services ([disclosure guidance](../SECURITY.md)).
 
 ## Install the official updates first
 
-On 15 December 2026 only `xen-hypervisor` 4.19.6-7 of QSB-126 was in the dom0 `current` repository, which a normal update of dom0 uses. The other dom0 updates were only in the `security-testing` and `current-testing` repositories. The bulletins warn that testing packages arrive sooner but may have more bugs. If these repositories are disabled in dom0, name one of them for the update, here `qubes-dom0-security-testing`:
+On 17 December 2026 the dom0 `current` repository, which a normal update of dom0 uses, had `xen-hypervisor` 4.19.6-7 of QSB-126 and `qubes-gui-daemon` 4.3.20 of QSB-127 and QSB-128. The kernel updates of QSB-129 and the Xen updates of QSB-130 and QSB-131 were only in the `security-testing` and `current-testing` repositories. The bulletins warn that testing packages arrive sooner but may have more bugs. If these repositories are disabled in dom0, name one of them for the update, here `qubes-dom0-security-testing`:
 
 ```bash
 sudo qubes-dom0-update --enablerepo=qubes-dom0-security-testing
@@ -425,7 +425,7 @@ A package older than 4.3.20 lacks the fix. The loop prints only the qubes whose 
 
 ### <a id="immediate-workaround-2"></a>Workaround
 
-Install `qubes-gui-daemon` 4.3.20 or later in dom0, and in the template of an interface qube if you use one, then restart your qubes. On 15 December 2026 the dom0 package of that version was only in the two testing repositories, and dom0 `current` still had 4.3.18. [Install the official updates first](#install-the-official-updates-first) shows how to name a testing repository in dom0, and links the steps for a template.
+Install `qubes-gui-daemon` 4.3.20 or later in dom0, and in the template of an interface qube if you use one, then restart your qubes. Since 16 December 2026 that version is in the stable `current` repositories, so a normal update installs it. [Install the official updates first](#install-the-official-updates-first) links the steps for a template.
 
 Until then you can switch off these popup windows for single untrusted qubes. This breaks menus, tooltips and drop-down lists in those qubes. First write down what `qvm-features <qube> gui-override-redirect` prints for that qube, so that you can put it back. No output with exit status 1 means that the feature isn't set, and an empty line with status 0 means an empty value. Then run this in dom0:
 

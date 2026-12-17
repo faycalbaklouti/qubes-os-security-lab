@@ -10,7 +10,7 @@ Neither affects an installed Qubes OS 4.3.2 system directly. Both are supply-cha
 | **Affected versions** | `QubesOS/qubes-builderv2` `12fc331b` (ISO builds with `cache.templates` set, as in `R4.3/qubes-os-r4.3-iso-online-testing.yml`); `QubesOS/qvm-create-windows-qube` `3da35c5` (also the identical `arkenoi` fork `12900c8`). Both were upstream `HEAD` on 12 December 2026. |
 | **How it was proven** | ISO builder: the real `make iso-templates-cache` target in Fedora 41 and Fedora 44 containers, with unsigned, tampered, wrong-key and Fedora-signed RPMs, and two real signed Qubes 4.3 template RPMs. `qvm-create-windows-qube`: a harness that runs the real `install.sh` and main script with real `git` and `gpg` against real upstream history, with mocked `qvm-*` commands. No ISO was built end to end and nothing ran in a live dom0. |
 | **Verified fix** | [`01`](../../patches/verified/final-completion-20261212/01-qubes-builderv2-installer-template-sigcheck-v2.diff) and [`02`](../../patches/verified/final-completion-20261212/02-qvm-create-windows-qube-install-verify-and-cleanup-v2.diff) in [`patches/verified/final-completion-20261212/`](../../patches/verified/final-completion-20261212/README.md). Both are the revised `v2`. |
-| **Upstream** | [QubesOS/qubes-issues#11391](https://github.com/QubesOS/qubes-issues/issues/11391) with PR [QubesOS/qubes-builderv2#273](https://github.com/QubesOS/qubes-builderv2/pull/273); [QubesOS/qubes-issues#11392](https://github.com/QubesOS/qubes-issues/issues/11392) with PR [QubesOS/qvm-create-windows-qube#102](https://github.com/QubesOS/qvm-create-windows-qube/pull/102). |
+| **Upstream** | [QubesOS/qubes-issues#11391](https://github.com/QubesOS/qubes-issues/issues/11391) is fixed: Frédéric Pierret's [QubesOS/qubes-builderv2#275](https://github.com/QubesOS/qubes-builderv2/pull/275) was merged on 16 December 2026 and closed it, and our [QubesOS/qubes-builderv2#273](https://github.com/QubesOS/qubes-builderv2/pull/273) was closed in its favour. [QubesOS/qubes-issues#11392](https://github.com/QubesOS/qubes-issues/issues/11392) with PR [QubesOS/qvm-create-windows-qube#102](https://github.com/QubesOS/qvm-create-windows-qube/pull/102) is open, with no review yet. |
 
 ## Findings, most important first
 
@@ -69,7 +69,7 @@ qvm-prefs windows-mgmt netvm ''
 
 Running the three checks above again should print nothing for the last two. These commands were not run on the lab dom0.
 
-ISO builders can add the two-line `rpmkeys --checksig` call from `01` to their local `Makefile` until #273 is merged.
+ISO builders on a `qubes-builderv2` from before the merge of #275 (16 December 2026) can update the builder, or add the two-line `rpmkeys --checksig` call from `01` to their local `Makefile`.
 
 ## Refuted and downgraded claims
 

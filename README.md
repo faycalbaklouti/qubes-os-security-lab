@@ -266,6 +266,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/run_all_pc_pr
 | Page | What it holds |
 |---|---|
 | [Submissions][submissions] | Every issue and pull request this audit opened, by state, refreshed from GitHub by a [script][refresh-script]. The pull requests to `QubesOS/*` are PGP-signed. Patches mailed to mailing lists are in the [submission manifest][manifest]. |
+| [Upstream status of the security findings][upstream-status] | Where each confirmed security finding stands upstream, highest priority first: fixed, merged, under review, answered without a fix, waiting for a reaction, or not reported yet. Checked on 17 December 2026. |
 | [Verified patch suite][patches] | The 405 patch files of 10 December: 82 replacement, 20 frontier, 133 full-saturation, 94 post-saturation and Pass-2, 76 expansion and community. Later bundles and upstream `.diff` files sit beside them. |
 | [Withdrawn patches][withdrawn] | The 18 historical patch bundles withdrawn on 2 December 2026, and why each is unsafe. Do not apply them. |
 | [Self-checks and workarounds][workarounds] | How to check your own system, apply a tested workaround where one exists, and verify the result. |
@@ -818,6 +819,7 @@ On this page, "dual review" means a hostile review by `claude-fable-5-2` and `ge
 [reproducers]: reproducers/README.md
 [security]: SECURITY.md
 [submissions]: docs/submissions.md
+[upstream-status]: advisories/UPSTREAM-STATUS.md
 [traces]: traces/README.md
 [triage]: verification/maintainer-triage/README.md
 [uncovered]: docs/uncovered-territories-coverage-2026-12-12.md

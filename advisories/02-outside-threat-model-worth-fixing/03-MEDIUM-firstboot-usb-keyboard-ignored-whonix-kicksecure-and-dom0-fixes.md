@@ -2,7 +2,7 @@
 
 Initial setup ignores the "Automatically accept USB keyboard" choice when it detects a USB keyboard: unticking the box has no effect. If you don't use a USB keyboard for dom0, check your policy with [WORKAROUNDS.md, section 14][wa14].
 
-This audit reports the USB-keyboard item upstream as a security issue, and no maintainer has answered its issue or pull request yet. A compromised USB qube can send keystrokes to dom0 without a prompt, on a system where the user declined exactly that during initial setup. The precondition is that initial setup detected a USB keyboard and the user unticked the box.
+This audit reported the USB-keyboard item upstream as a security issue, and Qubes merged the fix on 16 December 2026. It is in the R4.4 development testing repository. No R4.3 package has it yet. A compromised USB qube can send keystrokes to dom0 without a prompt, on a system where the user declined exactly that during initial setup. The precondition is that initial setup detected a USB keyboard and the user unticked the box.
 
 On 12 December 2026 this was shown in a real Qubes OS 4.3.2 install in a virtual machine. With the box unticked, the stock installer still configured `allow`, and dom0 accepted keyboard input from the USB qube without a prompt ([proof][proof-usb]). The reports are [qubes-issues#11408][i11408] and pull request [qubes-anaconda-addon#30][pr30], both tagged `[sec:mid]` by this audit.
 
@@ -10,12 +10,12 @@ The second review pass had placed this page outside the Qubes threat model on 30
 
 The other items on this page are not security vulnerabilities under the Qubes threat model. They need a dom0 administrator action or a non-default setup, or they have no security impact demonstrated. They are still worth fixing: some silently change something an administrator set, one shows text from a less trusted qube with formatting, and one can stop a Salt run.
 
-| <a name="status-after-the-second-review-pass"></a>Status | 15 December 2026 |
+| <a name="status-after-the-second-review-pass"></a>Status | 17 December 2026 |
 |---|---|
 | Severity | MEDIUM for the USB-keyboard item. LOW or no security impact demonstrated for the others. |
 | Threat model | Placed outside on 30 November 2026. The report of this audit tags the USB-keyboard item `[sec:mid]`. |
 | Shown by | USB keyboard: a Qubes OS 4.3.2 install in a virtual machine. Device names and `qubesctl` names: live runs. The rest: source reading and unit tests. |
-| Upstream | USB keyboard and device names sent, both open. The rest not sent. See [Fix](#fix). |
+| Upstream | USB keyboard: fixed by [anaconda-addon#30][pr30], merged on 16 December 2026, with no R4.3 package yet. Device names: sent, open. The rest not sent. See [Fix](#fix). |
 | Workaround | [WORKAROUNDS.md, section 14][wa14] |
 
 ## The USB-keyboard choice is ignored
@@ -56,7 +56,7 @@ Which fixes went upstream, and why the others were not sent, is recorded in [uns
 
 | Item | Upstream |
 |---|---|
-| USB-keyboard choice | Sent: [#11408][i11408], PR [anaconda-addon#30][pr30] |
+| USB-keyboard choice | Fixed: PR [anaconda-addon#30][pr30] was merged on 16 December 2026 and closed [#11408][i11408] |
 | Device names as markup | Sent: [#11384][i11384], PR [desktop-linux-manager#366][pr366], `[bug:low]` |
 | Update text as markup | Not sent: no security impact demonstrated |
 | Whonix and Kicksecure tags | Not sent: every case needs a dom0 user action |

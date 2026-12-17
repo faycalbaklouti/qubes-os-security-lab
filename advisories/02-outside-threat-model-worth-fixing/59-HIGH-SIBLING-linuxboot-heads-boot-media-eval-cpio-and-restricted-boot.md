@@ -1,6 +1,6 @@
 # Heads firmware (`linuxboot/heads`): boot media can run shell commands as root inside Heads, overwrite Heads' own scripts, and boot unsigned ISOs in Restricted Boot
 
-> **Upstream (checked 12 December 2026):** [`linuxboot/heads#2280`](https://github.com/linuxboot/heads/issues/2280) (open, issue only; heads requires a real-name DCO sign-off for PRs).
+> **Upstream (checked 17 December 2026):** [`linuxboot/heads#2280`](https://github.com/linuxboot/heads/issues/2280) (open, issue only; heads requires a real-name DCO sign-off for PRs). On 15 December 2026 the Heads maintainer Thierry Laurion opened his own fix series for it as the draft pull request [`linuxboot/heads#2295`](https://github.com/linuxboot/heads/pull/2295), which is set to close #2280. It has no review yet and is not merged.
 
 If you boot a USB stick or an ISO file through Heads, a crafted boot config on that media, or a validly signed ISO that someone renamed, can run shell commands as root inside Heads before it locks the SPI flash and the TPM platform hierarchy. A crafted initramfs inside an ISO can also overwrite Heads' own scripts while Heads checks the ISO, and "Restricted Boot" still offers to boot unsigned ISOs.
 

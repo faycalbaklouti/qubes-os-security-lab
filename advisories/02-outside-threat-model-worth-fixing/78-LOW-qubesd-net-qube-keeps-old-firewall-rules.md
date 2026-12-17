@@ -23,7 +23,7 @@ seconds, and only after the net qube held less strict rules for the same address
 | **Affected version** | Qubes OS 4.3.2 with `qubes-core-dom0` 4.3.53-1, tested. Upstream `main` of qubes-core-admin had the same code on 15 December 2026. [QubesOS/qubes-issues#6733][i6733] reported the left-behind rules on Qubes OS 4.0 in 2021. Other releases were not tested. |
 | **How it was proven** | Live on one bare-metal Qubes OS 4.3.2 system: the stock package, the same version rebuilt with the fix, then stock again. |
 | **Verified fix** | One commit in qubes-core-admin. See [Fix state](#fix-state) for the remaining gaps. |
-| **Upstream** | Pull request [QubesOS/qubes-core-admin#1042][pr1042], open on 15 December 2026. A bot closed the earlier report [QubesOS/qubes-issues#6733][i6733] as not planned in 2023, after Qubes OS 4.0 reached end of life. |
+| **Upstream** | Pull request [QubesOS/qubes-core-admin#1042][pr1042], open since 15 December 2026, with no review yet. A bot closed the earlier report [QubesOS/qubes-issues#6733][i6733] as not planned in 2023, after Qubes OS 4.0 reached end of life. After our comment, Andrew David Wong reopened it on 16 December 2026. |
 
 See the [proof folder][proof] for runs, scripts and logs, and the [audit notes][notes] for how the finding came up.
 

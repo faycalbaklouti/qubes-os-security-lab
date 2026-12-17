@@ -1,17 +1,17 @@
 # Clipboard: a qube you once copied from can later plant its own text in the Qubes clipboard
 
-A compromised qube can replace or erase the Qubes global clipboard after you copy from it once. The fix is `qubes-gui-daemon` 4.3.20 from [QSB-127][qsb127], which dom0 gets as the package `qubes-gui-dom0`. On 15 December 2026 it was still only in the testing repositories, so install it from there, or copy again right before every paste until it reaches `current`.
+A compromised qube can replace or erase the Qubes global clipboard after you copy from it once. The fix is `qubes-gui-daemon` 4.3.20 from [QSB-127][qsb127], which dom0 gets as the package `qubes-gui-dom0`. It has been in the stable `current` repositories since 16 December 2026, so a normal update installs it.
 
 Qubes OS treats this as a security issue: the Qubes Security Team issued [QSB-127][qsb127] for this clipboard injection. The attacker is a compromised qube that withholds its answer to your copy request and sends it later. dom0 then accepts the late answer as the global clipboard, so your next paste puts the attacker's text into another qube. The attack needs an earlier copy in the attacker's qube and a paste without a fresh copy. This audit showed it in a test harness built from the real dom0 source, not on a live system.
 
 For that reason the second review pass of this repository placed the page in the outside-threat-model folder. dom0 also shows a notification naming the source qube. The path is kept so that links to the page keep working. That placement follows the bar of this repository, not an assessment by the Qubes OS project.
 
-| Status | 15 December 2026 |
+| Status | 17 December 2026 |
 |---|---|
 | Severity | MEDIUM |
 | Threat model | The Qubes OS project issued [QSB-127][qsb127] for it. This repository placed the page outside by its own bar. |
 | Shown by | A test harness that compiles the real dom0 source (`xside.c`) with AddressSanitizer, UBSan and LeakSanitizer. Not reproduced on a live Qubes OS system. |
-| Fixed upstream | `qubes-gui-daemon` 4.3.20, in the testing repositories since 5 December 2026. The `current` repository still has 4.3.18. |
+| Fixed upstream | `qubes-gui-daemon` 4.3.20, in the testing repositories since 5 December 2026 and in the stable `current` repositories since 16 December 2026 ([updates-status#7078][us7078]). |
 | Patch of this audit | Repaired in the second review pass. It targets `<= v4.3.18`. |
 | Workaround | [WORKAROUNDS.md, section 12][wa12] |
 
@@ -39,7 +39,7 @@ To see whether you have the fix, run `rpm -q qubes-gui-dom0 qubes-gui-daemon` in
 |---|---|---|
 | dom0 | `qubes-gui-dom0` | `4.3.18-1.fc41.x86_64` is installed on the test system. |
 
-`4.3.20-1.fc41` has the clipboard fixes from upstream. It has been in `current-testing` and `security-testing` since 5 December 2026. It was tested only in the source harness, not live.
+`4.3.20-1.fc41` has the clipboard fixes from upstream. It has been in `current-testing` and `security-testing` since 5 December 2026 and in `current` since 16 December 2026. It was tested only in the source harness, not live.
 
 The review confirmed the logic in upstream `main` and in source tag `v4.3.19`. In tag `v4.3.18` the pending request is likewise cleared in only one place after start-up (`gui-daemon/xside.c:1324`).
 
@@ -95,7 +95,7 @@ This repository has no per-case log of the 11 December re-run. The two passes in
 
 The upstream changes fix the tested stale replies across copy and paste operations and the discarded-reply memory leak. A reply arriving one hour after the copy request is still accepted on both revisions, because upstream did not add the 30-second request expiry of the harness. The other failures are older hardening cases (a cardinal property allocation size and three window-management cases), not clipboard regressions. This is a harness result, not a live dom0 test.
 
-The package `qubes-gui-daemon-4.3.20-1.fc41` has been in the testing repositories since 5 December 2026. The patch of this audit and the [verified userspace patch](../../patches/verified/userspace-c/README.md) target `<= v4.3.18`. The verified userspace patch no longer applies to `v4.3.20`.
+The package `qubes-gui-daemon-4.3.20-1.fc41` has been in the testing repositories since 5 December 2026 and in the stable repositories since 16 December 2026. The patch of this audit and the [verified userspace patch](../../patches/verified/userspace-c/README.md) target `<= v4.3.18`. The verified userspace patch no longer applies to `v4.3.20`.
 
 ## Step-by-step verification
 
@@ -220,6 +220,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-09-11316
 One further claim from the first audit does not apply to Qubes OS 4.3.2: the crash when pasting an image larger than about 10 MB. Image clipboard support is absent in `v4.3.19`.
 
 [qsb127]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-127-2026.txt
+[us7078]: https://github.com/QubesOS/updates-status/issues/7078
 [patch]: ../../patches/qubes-gui-daemon.patch
 [wa12]: ../WORKAROUNDS.md#12-clipboard-copy-again-before-every-paste
 

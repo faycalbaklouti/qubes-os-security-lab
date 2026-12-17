@@ -2,7 +2,7 @@
 
 These independent, AI-assisted Qubes OS 4.3.2 audit reports are **not official Qubes Security Bulletins**. Each report distinguishes live results from source checks and standalone models.
 
-Install the [official Qubes updates][readme-1a] first, then [check your system and apply tested workarounds][workarounds-here]. The [ranked overview][ranked] lists the most important live observations first.
+Install the [official Qubes updates][readme-1a] first, then [check your system and apply tested workarounds][workarounds-here]. The [ranked overview][ranked] lists the most important live observations first, and [where the findings stand upstream](UPSTREAM-STATUS.md) gives the current upstream state of every confirmed security finding.
 
 > **Confidentiality:** This audit used third-party AI services. Material shared with them and published here cannot be treated as confidential. See the [security and disclosure guidance][security].
 
