@@ -14,14 +14,17 @@ The audit is run by language-model agents in omo, an agent harness for coding ag
 long-running agent, the orchestrator, decides what to work on. It hands each piece of work to a separate agent session,
 a lane, and it makes every public post itself, after independent checks.
 
-| Part | Runs on | What it does |
-|---|---|---|
-| Orchestrator | the workstation, one omo session started in `~/sec` | plans the work, writes the briefs, starts lanes, runs the always-on monitors, and makes every post, push and mail |
-| Lanes | the lane runner (ssh alias `aws2`), one omo session per lane in `/srv/lanes/<LANE>/` | each does one task from its brief: audit code, test a patch in a lab, write a text. Lanes never post |
-| Lab host | `aws`, a KVM server | runs a nested Qubes OS 4.3 VM, holds clones of every audited repository, the tracker checkout and the judge queue |
-| Bare-metal Qubes hosts | `perf2bm`, `perf3bm` | real hardware for tests that need a real screen, timing or memory accounting |
-| Model gateway | the workstation | holds the model providers' keys; lanes reach it through SSH tunnels |
-| Public tracker | GitHub (this repository), mirrored on Radicle | everything published: advisories, proofs, working data and this folder |
+- The orchestrator is one omo session, started in `~/sec` on the workstation. It plans the work, writes the briefs,
+  starts lanes, runs the always-on monitors, and makes every post, push and mail.
+- Lanes run on the lane runner (ssh alias `aws2`), one omo session per lane in `/srv/lanes/<LANE>/`. Each does one task
+  from its brief: audit code, test a patch in a lab, or write a text. Lanes never post.
+- The lab host (`aws`) is a KVM server. It runs a nested Qubes OS 4.3 VM and holds clones of every audited repository,
+  the tracker checkout and the judge queue.
+- Two bare-metal Qubes hosts (`perf2bm`, `perf3bm`) take the tests that need a real screen, timing or memory
+  accounting.
+- A model gateway on the workstation holds the model providers' keys. Lanes reach it through SSH tunnels.
+- The public tracker is this repository on GitHub, mirrored on Radicle. It holds everything published: advisories,
+  proofs, working data and this folder.
 
 The rules every agent follows are plain Markdown files. [`agents/global-AGENTS.md`](agents/global-AGENTS.md) says how
 every text for people is written. [`agents/workspace-AGENTS.md`](agents/workspace-AGENTS.md) holds the audit's standing
@@ -69,22 +72,28 @@ facts about the setup, and notes on maintainers from their public messages. A fi
 
 ### Machines
 
-| Role | What we use | What it needs |
-|---|---|---|
-| Workstation | a Qubes OS disposable qube, Fedora 44, 4 vCPUs, about 8 GB RAM | any Linux machine of that size; it does no heavy work |
-| Lane runner `aws2` | Hetzner Cloud cpx62: 16 vCPUs, 30 GB RAM, 16 GB swap, 600 GB disk, Ubuntu 24.04 | it ran up to 45 lanes at once in 30 GB of RAM; a smaller server runs fewer |
-| Lab host `aws` | AWS m8i.8xlarge: 32 vCPUs, 123 GB RAM, 500 GB disk, Ubuntu 24.04 | KVM with nested virtualization (`/sys/module/kvm_intel/parameters/nested` reads `Y`); one nested lab uses 8 vCPUs and 16 GB |
-| Bare-metal hosts (optional) | two OVH RISE-1 servers (Xeon E-2386G, 32 GB) with Qubes OS 4.3.2 | any machine that runs Qubes OS 4.3, only for screen, timing and memory tests |
+- The workstation is a Qubes OS disposable qube with Fedora 44, 4 vCPUs and about 8 GB of RAM. Any Linux machine of
+  that size works, because it does no heavy work.
+- The lane runner `aws2` is a Hetzner Cloud cpx62 with 16 vCPUs, 30 GB of RAM, 16 GB of swap and a 600 GB disk, on
+  Ubuntu 24.04. It ran up to 45 lanes at once; a smaller server runs fewer.
+- The lab host `aws` is an AWS m8i.8xlarge with 32 vCPUs, 123 GB of RAM and a 500 GB disk, on Ubuntu 24.04. It needs KVM
+  with nested virtualization (`/sys/module/kvm_intel/parameters/nested` reads `Y`). One nested lab uses 8 vCPUs and
+  16 GB.
+- The bare-metal hosts are optional: two OVH RISE-1 servers (Xeon E-2386G, 32 GB) with Qubes OS 4.3.2. Any machine
+  that runs Qubes OS 4.3 works; they only take the screen, timing and memory tests.
 
 ### Accounts and keys
 
-| Account | Used for | Template |
-|---|---|---|
-| Model providers (we use Anthropic, Google and OpenAI) | every agent; Claude models write code and texts, the others review and analyse | [`omo/templates/auth.json.example`](omo/templates/auth.json.example) |
-| GitHub, with a token and a GPG signing key | the tracker, the GitHub watchers, issues and pull requests | `templates/home/ghub.example`, `templates/home/.gitconfig.example` |
-| A cloud account for the lab host (we use AWS) | the lab host and the nested labs | `templates/home/aws.example` |
-| A cloud account for the lane runner (we use Hetzner) | the lane runner and its firewall | `templates/home/hetzner.example`, `templates/home/sec/ledger/egress.conf.example` |
-| Optional: OVH, Matrix, Proton, Radicle | bare-metal hosts, the status room, mailing-list sends, a peer-to-peer mirror | `templates/home/ovh.example`, `templates/home/matrix-org-tok.example`, `templates/home/.proton.example` |
+- Model providers, for every agent. We use Anthropic, whose Claude models write the code and the texts, and Google and
+  OpenAI, whose models review and analyse. Template: `omo/templates/auth.json.example`.
+- A GitHub account with a token and a GPG signing key, for the tracker, the GitHub watchers, issues and pull requests.
+  Templates: `templates/home/ghub.example` and `templates/home/.gitconfig.example`.
+- A cloud account for the lab host (we use AWS). Template: `templates/home/aws.example`.
+- A cloud account for the lane runner and its firewall (we use Hetzner). Templates: `templates/home/hetzner.example`
+  and `templates/home/sec/ledger/egress.conf.example`.
+- Optional accounts: OVH for bare-metal hosts, Matrix for the status room, Proton for mailing-list sends, and Radicle
+  for a peer-to-peer mirror. Templates: `templates/home/ovh.example`, `templates/home/matrix-org-tok.example` and
+  `templates/home/.proton.example`.
 
 [`templates/README.md`](templates/README.md) says where each template goes and which tool reads it. You also create two
 private lists that are never published: `~/.config/qubes-style-denylist` holds your own host and qube names, which the
@@ -93,20 +102,20 @@ mail with, and `ops_sync.py` refuses to run without it.
 
 ### Software
 
-| Component | Version we run | Where |
-|---|---|---|
-| omo (bundles Bun 1.4.4) | 5.1.107 | workstation, lane runner |
-| Python | 3.14 on the workstation, 3.12 on the servers | everywhere; the tools use the standard library unless noted below |
-| pytest, boto3 | pytest 9.2.0, boto3 1.44 | workstation, in `~/sec/.venv-aws` and `~/.venvs/awsops` |
-| markdown-it-py | 3.0 | workstation (Matrix posts render Markdown with it) |
-| spaCy with `en_core_web_sm` | 3.8.21 and 3.8.0 | lane runner, in `/root/venv-style`, for the style checker's linguistic checks |
-| Playwright with Chromium, markdown-it-py, mdit-py-plugins, Pygments | Playwright 1.66 | lane runner, in `/srv/lanes/venv-render`, for the render tool |
-| git and git-lfs | 2.56 and 3.7 (workstation), 2.43 and 3.4 (lab host) | everywhere; binary files in the tracker are in Git LFS |
-| GnuPG, zstd, OpenSSH | GnuPG 2.4 | workstation |
-| QEMU with KVM | 8.2 | lab host |
-| gh | 2.97 | workstation; optional, the tools call the GitHub API directly |
-| rad (Radicle) | 1.10.3 | lab host; optional |
-| hydroxide | | workstation; optional, only for mail |
+| Component | Version we run, and where |
+|---|---|
+| omo, which bundles Bun 1.4.4 | 5.1.107 on the workstation and the lane runner |
+| Python | 3.14 on the workstation, 3.12 on the servers; the tools use only the standard library unless noted here |
+| pytest and boto3 | 9.2.0 and 1.44 on the workstation, in `~/sec/.venv-aws` and `~/.venvs/awsops` |
+| markdown-it-py | 3.0 on the workstation, for Markdown in Matrix posts |
+| spaCy with `en_core_web_sm` | 3.8.21 and 3.8.0 on the lane runner, in `/root/venv-style`, for the style checker |
+| Playwright with Chromium, markdown-it-py, mdit-py-plugins, Pygments | Playwright 1.66 on the lane runner, in `/srv/lanes/venv-render`, for the render tool |
+| git and git-lfs | 2.56 and 3.7 on the workstation, 2.43 and 3.4 on the lab host |
+| GnuPG, zstd, OpenSSH | GnuPG 2.4 on the workstation |
+| QEMU with KVM | 8.2 on the lab host |
+| gh | 2.97 on the workstation; optional, the tools call the GitHub API directly |
+| rad (Radicle) | 1.10.3 on the lab host; optional |
+| hydroxide | on the workstation; optional, only for mail |
 
 ## Install, in this order
 
