@@ -511,10 +511,8 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-issues#6768 | A qube popup can hide the qrexec confirmation prompt while the prompt keeps the focus | see README | [README.md](QubesOS__qubes-issues__6768-prompt-under-qube-popup/README.md) |
 | QubesOS/qubes-builder-gentoo#15 | Gentoo stage3 and Portage checks with sqv: QubesOS/qubes-builder-gentoo#15 and its qubes-builderv2 companion | see README | [README.md](QubesOS__qubes-builder-gentoo__15-sqv/README.md) |
 | security@xenproject.org | Xen 4.22 with FRED: a PV guest can receive other domains' page-fault addresses | see README | [README.md](xen__x86-fred-eretu-event-leak/README.md) |
-| Xen MSI-X forced-detach stale entry () | Nested Xen HVM forced PCI detach before/after runs with  helper and Usage: xl [-vtTf] debug-keys <Keys>
-
-Send debug keys to Xen. traces | Confirmed before fix, zero stale access after fix | [README.md](xenproject__xen__msix-stale-entry-after-forced-detach/README.md) |
-| security@xenproject.org | Xen with FRED: `spec-ctrl=ibpb-entry` leaves PV guests without any IBPB | see README | [README.md](xen__x86-fred-pv-ibpb-entry/README.md) |
+| Xen MSI-X forced-detach stale entry | Xen: old owner keeps access to MSI-X mask bits after a forced PCI detach | Confirmed before fix, zero stale access after fix | [README.md](xenproject__xen__msix-stale-entry-after-forced-detach/README.md) |
+| security@xenproject.org (answered 17 Dec: intended behaviour, not a security issue) | Xen with FRED: `spec-ctrl=ibpb-entry` leaves PV guests without any IBPB | see README | [README.md](xen__x86-fred-pv-ibpb-entry/README.md) |
 | new | igb: MAC filters that a VF requests from the PF | see README | [README.md](linux__igb__vf-mac-filter-requests/README.md) |
 | QubesOS/qubes-linux-kernel | Whonix qubes panic on a false warning from Xen deferred grant reclaim | see README | [README.md](QubesOS__qubes-linux-kernel__gnttab-deferred-count/README.md) |
 | QubesOS/qubes-core-admin-client#541 | Fill empty power state caches from admin.vm.List | see README | [README.md](QubesOS__qubes-core-admin-client__541-r4/README.md) |

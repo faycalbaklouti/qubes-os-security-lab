@@ -20,10 +20,19 @@ ISSUE_URL = re.compile(r"https://github\.com/QubesOS/qubes-issues/issues/(\d+)")
 MARKDOWN_LINK = re.compile(r"(?<!!)\[[^\]\n]+\]\(([^)]+)\)")
 INLINE_CODE = re.compile(r"(`+).+?\1")
 HISTORICAL_20261202 = {9084, *range(11315, 11332)}
-EXPECTED = {9084, 9717, 11308, *range(11315, 11332), 11348, 11350, 11351, 1962, 11310, *range(11354, 11370), *range(11371, 11401), 11403, *range(11404, 11409), 11412, 11413, 3437, 10558, 11050, 11352, 11402, 5554, 8753, 10618, 10754, 10896}
-# tools/refresh_submissions.py rewrites this page with every issue the audit opened, so it can't
-# be held to the hand-kept inventory above.
-GENERATED = {"docs/submissions.md"}
+# Issues opened by other people that pages outside proofs, audit notes and advisories may link. The
+# audit's own issues come from the page tools/refresh_submissions.py rewrites with every issue it opened.
+OTHERS = {1962, 3437, 9084, 9717, 10558, 11050, 11308, 11352}
+SUBMISSIONS = "docs/submissions.md"
+
+
+def submitted_issue_numbers(page):
+    """Issues the submissions page lists; only the first cell of a row links its item, titles and labels are free text."""
+    return {int(number) for row in page.splitlines() if row.startswith("| [")
+            for number in ISSUE_URL.findall(row.split(" | ", 1)[0])}
+
+
+EXPECTED = OTHERS | submitted_issue_numbers((ROOT / SUBMISSIONS).read_text())
 CRITICAL_DOCS = (
     "README.md",
     "advisories/README.md",
@@ -52,27 +61,21 @@ def touched_files(patch):
     return result
 
 
-def linked_issue_numbers(include_proofs=True):
+def linked_issue_numbers():
+    """Linked issue numbers that EXPECTED must cover; proofs, audit notes and advisories may cite any related upstream issue."""
     names = subprocess.check_output(["git", "-C", str(ROOT), "ls-files", "-z"])
     result = set()
     for raw in names.split(b"\0"):
         if not raw:
             continue
         rel = raw.decode()
-        if rel.startswith(("ops/", "skills/", "work/")) or rel in GENERATED or (
-                not include_proofs and rel.startswith(("proofs/", "docs/audits/", "advisories/"))):
+        if rel == SUBMISSIONS or rel.startswith(("ops/", "skills/", "work/", "proofs/", "docs/audits/", "advisories/")):
             continue
         file = ROOT / rel
         if file.suffix not in (".md", ".log", ".txt") or not file.is_file():
             continue
         result.update(map(int, ISSUE_URL.findall(file.read_text(errors="replace"))))
     return result
-
-
-def inventory_numbers():
-    """Linked issue numbers the inventory must match; proofs, audit notes and advisories may also cite related upstream issues."""
-    actual = linked_issue_numbers()
-    return actual - ((actual - linked_issue_numbers(include_proofs=False)) - EXPECTED)
 
 
 def document_links(text):
@@ -94,12 +97,9 @@ def check():
     snap_numbers = {int(item["number"]) for item in snapshot["issues"]}
     if snap_numbers != HISTORICAL_20261202:
         errors.append(f"2026-12-02 snapshot: missing={sorted(HISTORICAL_20261202 - snap_numbers)}, unexpected={sorted(snap_numbers - HISTORICAL_20261202)}")
-    current_snap = json.loads((HERE / "github-issues-2026-12-14.json").read_text())
-    cur_numbers = {int(item["number"]) for item in current_snap["issues"]}
-    actual = inventory_numbers()
-    for label, numbers in (("current index snapshot", cur_numbers), ("linked issues", actual)):
-        if numbers != EXPECTED:
-            errors.append(f"{label}: missing={sorted(EXPECTED - numbers)}, unexpected={sorted(numbers - EXPECTED)}")
+    actual = linked_issue_numbers()
+    if OTHERS - actual or actual - EXPECTED:
+        errors.append(f"linked issues: missing={sorted(OTHERS - actual)}, unexpected={sorted(actual - EXPECTED)}")
     if next(item for item in snapshot["issues"] if item["number"] == 11323)["state"] != "closed":
         errors.append("closed upstream #11323 is no longer marked closed; refresh triage")
 

@@ -1,15 +1,50 @@
 """Small regression tests for the public triage index guard (no network)."""
 
+import contextlib
+import importlib.util
+import io
 import unittest
 import hashlib
+from unittest import mock
 
-from check_index import EXPECTED, ROOT, document_links, inventory_numbers, touched_files
+import check_index
+from check_index import EXPECTED, OTHERS, ROOT, document_links, linked_issue_numbers, submitted_issue_numbers, touched_files
 
 
 class TriageIndexTests(unittest.TestCase):
-    def test_exact_issue_inventory_includes_log_only_reference(self):
-        self.assertEqual(inventory_numbers(), EXPECTED)
-        self.assertIn(9084, EXPECTED)
+    def run_check(self, others, expected):
+        output = io.StringIO()
+        with mock.patch.object(check_index, "OTHERS", others), mock.patch.object(check_index, "EXPECTED", expected), \
+                contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            return check_index.check(), output.getvalue()
+
+    def test_scan_finds_log_only_reference(self):
+        self.assertIn(9084, linked_issue_numbers())
+
+    def test_issue_on_submissions_page_needs_no_link(self):
+        code, output = self.run_check(OTHERS, EXPECTED | {0})
+        self.assertEqual(code, 0, output)
+
+    def test_link_to_unlisted_issue_fails(self):
+        code, output = self.run_check(OTHERS - {9084}, EXPECTED - {9084})
+        self.assertEqual(code, 1)
+        self.assertIn("unexpected=[9084]", output)
+
+    def test_hand_kept_issue_without_link_fails(self):
+        code, output = self.run_check(OTHERS | {0}, EXPECTED | {0})
+        self.assertEqual(code, 1)
+        self.assertIn("missing=[0]", output)
+
+    def test_only_the_item_link_of_a_submissions_row_counts(self):
+        spec = importlib.util.spec_from_file_location("refresh_submissions", ROOT / "tools/refresh_submissions.py")
+        generator = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(generator)
+        issue = {"repo": "QubesOS/qubes-issues", "number": 11422, "url": "https://github.com/QubesOS/qubes-issues/issues/11422",
+                 "kind": "issue", "title": "issue", "tag": "", "labels": [], "updated": "2026-12-17T21:11:00Z", "state": "open"}
+        pull = dict(issue, repo="QubesOS/qubes-core-admin", number=1044, url="https://github.com/QubesOS/qubes-core-admin/pull/1044",
+                    kind="PR", title="https://github.com/QubesOS/qubes-issues/issues/1",
+                    labels=["https://github.com/QubesOS/qubes-issues/issues/2"])
+        self.assertEqual(submitted_issue_numbers(generator.render([issue, pull])), {11422})
 
     def test_patch_23_does_not_claim_to_fix_xside(self):
         patch = ROOT / "patches/fourth-pass/23-qubes-gui-daemon-setuid-prop-overflow-and-pacat.patch"

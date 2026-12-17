@@ -18,6 +18,8 @@ Until 12 December 2026 they sat in the ranked folders under their old names (for
 
 One more finding was closed upstream as intended behavior on 11 December 2026, with the label `R: not applicable`: the scope of the `ask` prompt in an interface qube ([qubes-issues#11367](https://github.com/QubesOS/qubes-issues/issues/11367)). It is part of a page that still has other active findings. So it is marked "not a bug" inside [`20-MEDIUM-OPTIN`](../02-outside-threat-model-worth-fixing/20-MEDIUM-OPTIN-qrexec-policy-remotevm-guivm-dispvm.md) instead of being moved here.
 
+The Xen security team answered on 17 December 2026 that one more report describes intended behavior of the FRED work and is not a security issue: with FRED, `spec-ctrl=ibpb-entry` leaves PV guests without any IBPB. The report never had an advisory page, so the answer is at the top of its [proof page](../../proofs/xen__x86-fred-pv-ibpb-entry/README.md).
+
 [r00b]: RETRACTED-00b-CRITICAL-qemu-stubdom-vram-overflow-and-mapcache-uaf.md
 [r00c]: RETRACTED-00c-CRITICAL-xen-hvm-grant-p2m-type-safety-and-vcpu-time-uaf.md
 [r00e]: RETRACTED-00e-CRITICAL-reverse-boundary-xen-netfront-blkfront-usbip-ring0.md

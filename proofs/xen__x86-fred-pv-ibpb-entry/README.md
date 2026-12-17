@@ -1,5 +1,7 @@
 # Xen with FRED: `spec-ctrl=ibpb-entry` leaves PV guests without any IBPB
 
+**The Xen security team answered on 17 December 2026 that this is intended behaviour of the FRED work, not a security issue.** The original description and runs below remain unchanged as the record of the report.
+
  With
 FRED, Xen skips the IBPB on entry from a PV guest. The option, `spec-ctrl=ibpb-entry`, also turns off the IBPB on
 context switch. So an attacker who controls an unprivileged PV guest, such as a compromised stub domain, can attempt
@@ -136,6 +138,6 @@ here holds the run's Xen serial log, MSR counts, Bochs configuration and metadat
 Ubuntu 24.04 with gcc 13.3.0 and GRUB 2.12. KSM was enabled. It doesn't affect these results: the emulator's clock
 follows the instruction count, and every observation is a count or a flag, not a timing.
 
-Models used: the finding by Gemini 4 Neon, the verification, tests, scripts and this page by Claude Opus 5.5, and the review of the report and of this page by GPT 6.3 Astra.
+Models used: the finding by Gemini 4 Neon, the verification, tests, scripts and this page by Claude Opus 5.5, and the review of the report and of this page by GPT 6.3 Astra. Claude Opus 5.5 wrote the note on the Xen security team's answer, and GPT 6.3 Astra reviewed it.
 
 Written with AI assistance: Gemini 4 Neon found this, Claude Opus 5.5 verified it and wrote the tests and this page with a review by GPT 6.3 Astra, and no person checked the results.

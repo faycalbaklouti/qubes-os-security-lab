@@ -1,24 +1,23 @@
 # Where the security findings stand upstream
 
-This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was checked on 17 December 2026 around 02:36 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. The fixed findings follow at the end.
+This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 17 December 2026 at 23:05 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. The fixed findings follow at the end.
 
 | State | Findings | What it means |
 |---|---:|---|
-| Fixed upstream | 11 | The fix is in something users can install: a tagged release, a stable package, or a testing repository named by a Qubes security bulletin. |
+| Fixed upstream | 12 | The fix is in something users can install: a tagged release, a stable package, or a testing repository named by a Qubes security bulletin. |
 | Fix merged, not released | 3 | The fix is merged but no release has it yet. |
-| Fix under review | 19 | A maintainer is reviewing or testing a fix, or wrote one. |
-| Maintainer reaction, no fix | 13 | A maintainer answered, but no fix is in progress: they declined, asked for something else first, or acknowledged a private report. |
-| No reaction yet | 36 | Reported, and no maintainer has reacted yet. |
-| Not reported yet | 16 | Written up here but not sent to the project; the row says why. |
-| Total | 98 | |
+| Fix under review | 18 | A maintainer is reviewing or testing a fix, or wrote one. |
+| Maintainer reaction, no fix | 14 | A maintainer answered, but no fix is in progress: they declined, asked for something else first, or acknowledged a private report. |
+| No reaction yet | 53 | Reported, and no maintainer has answered yet. Labels and other triage don't count as an answer. |
+| Not reported yet | 1 | Written up here but not sent to the project; the row says why. |
+| Total | 101 | |
 
-Priority is the `[kind:priority]` tag of the report. Findings mailed as security reports on 10 to 12 December, before the tags existed, and the reports of 16 December that the Xen security team classifies itself are listed as not rated.
+Priority is the `[kind:priority]` tag of the report. Findings mailed as security reports on 10 to 12 December, before the tags existed, and the reports of 16 December that the Xen security team classifies itself are listed as not rated. The report on Xen FRED and `spec-ctrl=ibpb-entry` isn't counted. The Xen security team answered on 17 December that it is intended behaviour, not a security issue ([retracted reports][retracted]).
 
-## High (5)
+## High (4)
 
-### High: fix under review (3)
+### High: fix under review (2)
 
-- A qube can cover its own window's title bar and coloured frame.<br>marmarek reviewed the fix on 15 and 16 December. The revision he asked for and our answer went out on 16 December. [QubesOS/qubes-issues#11351], [QubesOS/qubes-gui-daemon#193], [advisory][a1-08-medium]
 - The published Arch Linux template contains its pacman master secret key.<br>Labelled security and P: major. marmarek: no QSB, since community templates aren't security-supported, "But (if correct) this definitely want fixing." DemiMarie asked on 16 December about revoking the published keys too, and we answered the same day. [QubesOS/qubes-issues#11350], [QubesOS/qubes-builder-archlinux#83], [QubesOS/qubes-core-agent-linux#712], [advisory][a2-53-high]
 - Heads: untrusted boot media reach eval/sed and a BusyBox cpio traversal in the initrd, and Restricted Boot allows unsigned ISOs.<br>Thierry Laurion, the Heads maintainer, opened his own fix series as a draft pull request on 15 December, set to close our issue. It has no review yet and is not merged. [linuxboot/heads#2280], [linuxboot/heads#2295], [advisory][a2-59-high]
 
@@ -30,7 +29,7 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 
 - qubes-os-helper: copying a folder or Salt formula from a qube lets the qube write other files into dom0.<br>[Gizooyx/qubes-os-helper#1], [Gizooyx/qubes-os-helper#2], [advisory][a2-64-high]
 
-## Medium (31)
+## Medium (30)
 
 ### Medium: fix merged, not released (2)
 
@@ -48,15 +47,16 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 - Preloaded disposables keep stale firewall rules and tags after template changes.<br>ben-grande reviewed the fix on 16 December: "Looks alright. This empty rule works to mark things outdated because the default is not empty." Not merged yet. [QubesOS/qubes-issues#11372], [QubesOS/qubes-core-admin#1015], [advisory][a2-01-medium]
 - The installer's default boot entry runs `/ks.cfg` and unsigned driver updates from any OEMDRV-labelled volume.<br>fepitre approved the fix on 16 December. It is not merged yet. marmarek wrote on the issue on 12 December: "we can disable OEMDRV as an extra hardening". [QubesOS/qubes-issues#11406], [QubesOS/qubes-anaconda#43]
 - dom0 boots an untrusted root file system from a second disk or an SD card.<br>marmarek wrote on 13 December that the fix "might work as a temporary solution". He added that the no-hostonly mode of the signed UKI build must work too. Our revision of 15 December adds that mode and asks him one question. No answer yet. [QubesOS/qubes-issues#11407], [QubesOS/qubes-core-admin-linux#255], [advisory][a2-66-medium]
-- Changing an HVM's net qube leaves its stubdomain connected to the old net qube.<br>marmarek asked on 16 December for a proper fix in libxl and the stubdomain, which we sent that night. ben-grande's review points of 16 December on [QubesOS/qubes-core-admin#1029] are still unanswered. [QubesOS/qubes-issues#6829], [QubesOS/qubes-core-admin#1029], [QubesOS/qubes-vmm-xen#231], [QubesOS/qubes-vmm-xen-stubdom-linux#78]
+- Changing an HVM's net qube leaves its stubdomain connected to the old net qube.<br>marmarek asked on 16 December for a proper fix in libxl and the stubdomain. We sent two pull requests that night. Neither has been reviewed yet. On 17 December ben-grande requested regression tests and asked that the pre-set handler stop detaching the old net qube. We turned [QubesOS/qubes-core-admin#1029] into those tests that day and asked him what a Windows test should expect. The handler change is in the draft [QubesOS/qubes-core-admin#1044]. That evening ben-grande said the draft still misses his original concern: a failed detach can also break the loop. [QubesOS/qubes-issues#6829], [QubesOS/qubes-core-admin#1029], [QubesOS/qubes-core-admin#1044], [QubesOS/qubes-vmm-xen#231], [QubesOS/qubes-vmm-xen-stubdom-linux#78]
 - split-ssh on a Fedora vault loads keys without their `.ssh-add-option` limits.<br>DemiMarie asked on 14 December to treat an unreadable option file as an error. Our revision and answer went out on 16 December. [QubesOS/qubes-issues#11396], [QubesOS/qubes-app-linux-split-ssh#3], [advisory][a2-33-medium]
 - Mirage firewall: a DNS-only rule with `proto=` lets a qube send to any address and port.<br>palainp, the maintainer, wrote his own fix on 13 December, and our end-to-end test of it passed. It is not merged yet. [mirage/qubes-mirage-firewall#238], [mirage/qubes-mirage-firewall#243], [advisory][a2-57-medium]
 
-### Medium: maintainer reaction, no fix (1)
+### Medium: maintainer reaction, no fix (2)
 
 - Qube Manager and the Template Manager show text from qubes as Qt rich text, so dom0 decodes images that a qube supplies.<br>marmarta closed the pull request unmerged on 15 December. She asked us to "rewrite this in normal, readable, concise manner". We rewrote it and asked her on 16 December to reopen it. No answer yet. [QubesOS/qubes-manager#488], [advisory][a2-83-medium]
+- A qube's popup can cover the qrexec confirmation prompt while the prompt keeps the keyboard focus. The next Enter then approves the preselected target, on Xfce and on KDE when KWin focuses the prompt.<br>We described it on the open feature request on 17 December. That day marmarek said it would probably be better to restart the prompt's one-second wait whenever a qube window covers the prompt. [QubesOS/qubes-issues#6768], [advisory][a2-91-medium]
 
-### Medium: no reaction yet (11)
+### Medium: no reaction yet (14)
 
 - Existing connections survive a new firewall rule that blocks a port range or ICMP.<br>[QubesOS/qubes-issues#11321], [QubesOS/qubes-core-agent-linux#704], [advisory][a1-07-medium]
 - split-gpg2 lets a client qube sign with an RSA subkey by requesting decryption.<br>No review yet, and no reply from the Qubes security team to the private report of 10 December. [QubesOS/qubes-issues#11366], [QubesOS/qubes-app-linux-split-gpg2#43], [advisory][a2-58-high]
@@ -65,20 +65,15 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 - The 4.2 to 4.3 upgrade adds the disk of a qube to the LVM devices file of dom0.<br>[QubesOS/qubes-dist-upgrade#26]
 - qrexec passes the requested target, not the resolved one, to the RemoteVM transport.<br>[QubesOS/qubes-core-qrexec#263], [advisory][a2-20-medium]
 - A Windows qube can leak memory to its block-device provider when the sector size changes on a live disk.<br>No reply on win-pv-devel or on the Qubes issue yet, and no xenvbd commit since November. [win-pv-devel report][r2], [QubesOS/qubes-issues#11420], [advisory][a2-67-medium]
+- In dom0, `zpool import -a` imports and mounts a ZFS pool that a qube wrote to its own volume. The qube's code can then run in dom0.<br>[QubesOS/qubes-issues#11424], [advisory][a2-76-medium]
 - Under opt-in onion-grater profiles, a workstation sees other workstations' onion services and lookups.<br>[Whonix/onion-grater#15], [Whonix/onion-grater#16], [advisory][a2-34-medium]
 - shaker serves every repository over `qubes.Git`, not only the one named in the call.<br>[unman/shaker#36], [advisory][a2-56-medium]
 - The OpenBSD template ships an unpatched DNS resolver, and its update check is off.<br>[Nio692001/qubes-bsd-guests#1], [advisory][a4-01-medium]
+- SecureDrop Workstation attaches a USB device with storage and keyboard interfaces whole to sd-devices, and the device's keyboard got root there.<br>No reply yet. Private report to the SecureDrop security team, 17 December, [advisory][a4-10-medium]
+- An HVM guest can crash Xen by racing reads of its MSI-X table against MSI-X disable. For Qubes OS this is a denial of service.<br>No reply yet. Private report to the Xen security team, 17 December, [advisory][a2-85-medium]
 - virglrenderer amdgpu: a blob size is not checked against its buffer, so a guest can unmap or overwrite host memory next to it. Qubes OS is not affected.<br>No reply to the RFC patch mailed on 16 December, and no related virglrenderer commit or merge request since. RFC patch mailed to the amdgpu native-context authors, Cc virglrenderer-devel, 16 December
 
-### Medium: not reported yet (5)
-
-- In dom0, `zpool import -a` imports and mounts a ZFS pool that a qube wrote to its own volume. The qube's code can then run in dom0.<br>The issue and the qubes-zfs fix are written, but their texts still have open review points. Qubes OS (qubes-zfs), [advisory][a2-76-medium]
-- A qube's popup can cover the qrexec confirmation prompt while the prompt keeps the keyboard focus. The next Enter then approves the preselected target, on Xfce and on KDE when KWin focuses the prompt.<br>The comment for the open feature request is written and needs one more review round. [QubesOS/qubes-issues#6768], [advisory][a2-91-medium]
-- An HVM guest can crash Xen by racing reads of its MSI-X table against MSI-X disable. For Qubes OS this is a denial of service.<br>The report is written and reviewed, and waits for the 15 December pause on new reports to be lifted for it. Xen, [advisory][a2-85-medium]
-- qubes-salt-config: an allowed caller can skip the RemoteVM prompts by calling the relay's gRPC service directly.<br>The issue text is ready and waits for its final check before posting. slchris/qubes-salt-config, [advisory][a4-06-medium]
-- SecureDrop Workstation attaches a USB device with storage and keyboard interfaces whole to sd-devices, and the device's keyboard got root there.<br>The model that writes our reports declined to write this one, so it waits for the user's decision. freedomofpress/securedrop-workstation, [advisory][a4-10-medium]
-
-## Low (33)
+## Low (37)
 
 ### Low: fix under review (3)
 
@@ -88,11 +83,11 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 
 ### Low: maintainer reaction, no fix (3)
 
-- A Split GPG client can make the backend trust any key in its keyring, for all clients.<br>Reported on 12 December as an issue, with the patch linked from this tracker and no pull request. DemiMarie commented on 14 December: "That is so wierd. gpg making this persistant is… odd." No fix yet. [QubesOS/qubes-issues#11398], [advisory][a2-07-low]
+- A Split GPG client can make the backend trust any key in its keyring, for all clients.<br>DemiMarie commented on the issue on 14 December: "That is so wierd. gpg making this persistant is… odd." We sent the fix as a pull request on 17 December. No maintainer has reviewed it yet. [QubesOS/qubes-issues#11398], [QubesOS/qubes-app-linux-split-gpg#125], [advisory][a2-07-low]
 - A paranoid-mode restore can set `sriov-pool`, so disposables of a restored template get a VF.<br>ben-grande answered our comment on 15 December. He suggested developer documentation for paranoid mode first and wrote: "Wait for Marek's input on this." No fix yet. [QubesOS/qubes-core-admin#1013], [advisory][a2-67-low]
 - Heads: an unsigned trigger file in `/boot` softens the tamper warning.<br>Someone else reported it in 2024, and a Heads developer replied then that "maybe it would be best to remove this". The report is still open, and the new Heads fix series doesn't touch it. [linuxboot/heads#1600], [advisory][a4-09-low]
 
-### Low: no reaction yet (17)
+### Low: no reaction yet (31)
 
 - An untrusted backup restored in paranoid mode can leave `backup-restore-mgmt` on a restored qube, which then gets admin calls.<br>[QubesOS/qubes-issues#11358], [QubesOS/qubes-core-admin-client#543], [QubesOS/qubes-core-admin#1032], [advisory][a2-02-medium]
 - The same takeover through qubes-ansible.<br>[QubesOS/qubes-ansible#60], [advisory][a2-87-medium]
@@ -108,22 +103,23 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 - openQA unpacks a pull request's repo artifact with symlinks that reach files outside it.<br>[QubesOS/openqa-tests-qubesos#70], [advisory][a2-75-low]
 - sys-gui keeps global write access after its permissions are lowered to `ro`.<br>[QubesOS/qubes-issues#11416], [QubesOS/qubes-mgmt-salt-dom0-virtual-machines#102], [advisory][a2-84-low]
 - A qube's firewall chain stays in the net qube it leaves, so the next qube with that address briefly gets its rules.<br>No review of the fix yet. After our comment, andrewdavidwong reopened the older report on 16 December. [QubesOS/qubes-core-admin#1042], [QubesOS/qubes-issues#6733], [advisory][a2-78-low]
+- A qube's MMIO requests can end up in a dom0 RAM page when a PV dom0 on the unreleased qubes-dev kernel serves a VirtIO device for it. No released Qubes OS kernel has this code.<br>[QubesOS/qubes-issues#11422]
+- An opt-in limited sys-gui can assign dom0's PCI devices to the qubes it displays.<br>[QubesOS/qubes-issues#11423], [proof][limited-gui-proof]
 - quBSD: jailed apps can read the clipboard through xephyr-xclip without a paste.<br>[BawdyAnarchist/quBSD#13], [BawdyAnarchist/quBSD#14], [advisory][a2-62-high]
 - The qubes-win-idd-driver testbed policy lets its management qube open a shell in another qube and capture dom0 windows.<br>[arkenoi/qubes-win-idd-driver#10], [arkenoi/qubes-win-idd-driver#11], [advisory][a2-64-high]
 - `qubes-dispvm-fetch --sha256` accepts extra files from the disposable into dom0.<br>[arkenoi/qubes-dispvm-fetch#1], [arkenoi/qubes-dispvm-fetch#2], [advisory][a2-64-high]
-
-### Low: not reported yet (10)
-
-- After a forced PCI detach, the old guest can still read and set the MSI-X mask bits of the device for its new owner.<br>The bug report for the Xen security team is written. Its review is not finished. Xen, [advisory][a2-86-low]
-- fwupd's Qubes `update-heads` path accepts firmware metadata whose `.jcat` has only a checksum and no signature, so a compromised UpdateVM can stage firmware in dom0. Shipped R4.3.2 is protected by its own fwupd patch.<br>The fwupd pull request is not written yet. fwupd, [advisory][a4-08-low]
-- A guest that enables MSI while an MSI-X vector is mapped leaves the device without MSI-X for the next guest.<br>The report is written and reviewed, and waits for the 15 December pause on new reports to be lifted for it. Xen, [advisory][a2-87-low]
-- Xen FRED: a page fault on the return to a PV guest can hand that guest another domain's page-fault address.<br>The report is written and reviewed, and waits for the 15 December pause on new reports to be lifted for it. Xen, [advisory][a2-79-low]
-- igb: an untrusted VF can take the receive-address filter of the PF and of a sibling VF, and its filters survive a VF reset. Default Qubes OS is not affected.<br>On 17 December the user decided that the agents send this RFC patch. It waits for its final mail check. Linux (igb), [advisory][a2-69-low]
-- qubes-mcp: the hub can write the firewall of a clone of a lead on the lead's gateway.<br>The issue text is ready and waits for its final check before posting. alex-schose/qubes-mcp, [advisory][a4-02-low]
-- qubes-mcp: a `menu-items` value with a path makes dom0 recolour the dom0 user's PNG files.<br>The issue text is ready and waits for its final check before posting. alex-schose/qubes-mcp, [advisory][a4-03-low]
-- qubes-mcp: the hub and the AI qubes can test whether a guessed qube name exists.<br>The issue text is ready and waits for its final check before posting. alex-schose/qubes-mcp, [advisory][a4-04-low]
-- qubes-air: a remote-work qube can skip local RemoteVM policy through the relay's SSH service.<br>The issue text is ready and waits for its final check before posting. slchris/qubes-air, [advisory][a4-07-low]
-- SeaBIOS runs CBFS payloads without measuring them into the TPM.<br>The model that writes our reports declined to write this one, so it waits for the user's decision. SeaBIOS, [advisory][a4-05-low]
+- qubes-mcp: the hub can write the firewall of a clone of a lead on the lead's gateway.<br>[alex-schose/qubes-mcp#2], [advisory][a4-02-low]
+- qubes-mcp: a `menu-items` value with a path makes dom0 recolour the dom0 user's PNG files.<br>[alex-schose/qubes-mcp#3], [advisory][a4-03-low]
+- qubes-mcp: the hub and the AI qubes can test whether a guessed qube name exists.<br>[alex-schose/qubes-mcp#4], [advisory][a4-04-low]
+- qubes-salt-config: an allowed caller can skip the RemoteVM prompts by calling the relay's gRPC service directly.<br>[slchris/qubes-salt-config#98], [advisory][a4-06-medium]
+- qubes-air: a remote-work qube can skip local RemoteVM policy through the relay's SSH service.<br>[slchris/qubes-air#123], [advisory][a4-07-low]
+- fwupd's Qubes `update-heads` path accepts firmware metadata whose `.jcat` has only a checksum and no signature, so a compromised UpdateVM can stage firmware in dom0. Shipped R4.3.2 is protected by its own fwupd patch.<br>[fwupd/fwupd#11617], [advisory][a4-08-low]
+- SeaBIOS runs CBFS payloads without measuring them into the TPM.<br>No reply on the SeaBIOS list to the report of 17 December. [SeaBIOS list report][r24], [advisory][a4-05-low]
+- igb: an untrusted VF can take the receive-address filter of the PF and of a sibling VF, and its filters survive a VF reset. Default Qubes OS is not affected.<br>No reply to the RFC patch series mailed on 17 December. [igb RFC patch series][r25], [advisory][a2-69-low]
+- A guest that enables MSI while an MSI-X vector is mapped leaves the device without MSI-X for the next guest.<br>No reply yet. Private report to the Xen security team, 17 December, [advisory][a2-87-low]
+- After a forced PCI detach, the old guest can still read and set the MSI-X mask bits of the device for its new owner.<br>No reply yet. Private report to the Xen security team, 17 December, [advisory][a2-86-low]
+- Xen FRED: a page fault on the return to a PV guest can hand that guest another domain's page-fault address.<br>No reply yet. Private report to the Xen security team, 17 December, [advisory][a2-79-low]
+- xen-netback: when a guest disconnects, a pending zerocopy completion can write to the guest's freed queue, which panics the net qube. The crash was reproduced only with a test delay that holds the race window open. On Linux 6.12 the race showed up only with bridged vifs, not with the routing a Qubes net qube does.<br>No reply yet. Private report to the Xen security team, 17 December, with a follow-up on Linux 6.12 the same day, [proof][netback-proof], [6.12 proof][netback-612-proof]
 
 ## Not rated (18)
 
@@ -160,10 +156,11 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 
 - The Qubes Forum WireGuard guide with a namespace kill switch leaks client traffic outside the tunnel after the VPN qube's net qube is changed and changed back.<br>Agents don't post on the forum, so the user will post a short courtesy note on the guide's thread. The guide is unchanged since July 2025. [forum.qubes-os.org/t/35168][r14], [advisory][a3-01-high]
 
-## Fixed upstream (11)
+## Fixed upstream (12)
 
 - dom0 `xen-blkback` use-after-free.<br>Fixed by XSA-544 and QSB-129 (11 December). Qubes kernels with the fix have been in the R4.3 testing repositories since 10 December. They aren't in stable yet. [QubesOS/qubes-linux-kernel#1426], [QubesOS/qubes-issues#11315], [QSB-129][r15], [advisory][a1-01-high]
 - The coloured border is skipped on override-redirect popups.<br>Fixed by QSB-128 in qubes-gui-daemon 4.3.20, which reached the R4.3 stable repositories on 16 December. [QubesOS/qubes-issues#11316], [QSB-128][r16], [QubesOS/updates-status#7078], [advisory][a1-02-high]
+- A qube can cover its own window's title bar and coloured frame.<br>Fixed by QSB-132 (17 December) in qubes-gui-daemon 4.3.21, which is in the R4.3 testing repositories, not yet in stable. marmarek merged the fix on 17 December, and andrewdavidwong raised the issue to P: critical. [QubesOS/qubes-issues#11351], [QubesOS/qubes-gui-daemon#193], [QSB-132][r23], [QubesOS/updates-status#7116], [advisory][a1-08-medium]
 - `xen-netback` multicast race panics the net qube.<br>Fixed by XSA-546 and QSB-129 (11 December). The kernels are in the R4.3 testing repositories, not yet in stable. [QubesOS/qubes-issues#11328], [QSB-129][r15], [advisory][a1-06-medium]
 - A qube you once copied from can later plant its own text in the Qubes clipboard.<br>Fixed by QSB-127 in qubes-gui-daemon 4.3.20, in the R4.3 stable repositories since 16 December. [QSB-127][r17], [QubesOS/updates-status#7078], [advisory][a2-04-medium]
 - A build disposable can write outside its output directory on copy-out.<br>Fixed by fepitre's pull request, merged on 16 December. Our pull request was closed in its favour. The builder runs from its git tree, so no package release is needed. [QubesOS/qubes-builderv2#276], [QubesOS/qubes-builderv2#274]
@@ -177,6 +174,9 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 [QubesOS/qubes-issues#11351]: https://github.com/QubesOS/qubes-issues/issues/11351
 [QubesOS/qubes-gui-daemon#193]: https://github.com/QubesOS/qubes-gui-daemon/pull/193
 [a1-08-medium]: 01-in-qubes-threat-model-qsb/08-MEDIUM-gui-daemon-override-redirect-three-side-frame-clip-and-qube-name-cover.md
+[r23]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-132-2026.txt
+[QubesOS/updates-status#7116]: https://github.com/QubesOS/updates-status/issues/7116
+[retracted]: retracted/README.md
 [QubesOS/qubes-issues#11350]: https://github.com/QubesOS/qubes-issues/issues/11350
 [QubesOS/qubes-builder-archlinux#83]: https://github.com/QubesOS/qubes-builder-archlinux/pull/83
 [QubesOS/qubes-core-agent-linux#712]: https://github.com/QubesOS/qubes-core-agent-linux/pull/712
@@ -225,6 +225,7 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 [QubesOS/qubes-issues#6829]: https://github.com/QubesOS/qubes-issues/issues/6829
 [QubesOS/qubes-vmm-xen#231]: https://github.com/QubesOS/qubes-vmm-xen/pull/231
 [QubesOS/qubes-vmm-xen-stubdom-linux#78]: https://github.com/QubesOS/qubes-vmm-xen-stubdom-linux/pull/78
+[QubesOS/qubes-core-admin#1044]: https://github.com/QubesOS/qubes-core-admin/pull/1044
 [QubesOS/qubes-issues#11396]: https://github.com/QubesOS/qubes-issues/issues/11396
 [QubesOS/qubes-app-linux-split-ssh#3]: https://github.com/QubesOS/qubes-app-linux-split-ssh/pull/3
 [a2-33-medium]: 02-outside-threat-model-worth-fixing/33-MEDIUM-OPTIN-split-ssh-opcode-filter-pdf-img-converters-and-video-companion.md
@@ -248,6 +249,7 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 [a2-20-medium]: 02-outside-threat-model-worth-fixing/20-MEDIUM-OPTIN-qrexec-policy-remotevm-guivm-dispvm.md
 [r2]: https://lists.xenproject.org/archives/html/win-pv-devel/2026-12/msg00083.html
 [QubesOS/qubes-issues#11420]: https://github.com/QubesOS/qubes-issues/issues/11420
+[QubesOS/qubes-issues#11424]: https://github.com/QubesOS/qubes-issues/issues/11424
 [a2-67-medium]: 02-outside-threat-model-worth-fixing/67-MEDIUM-OPTIN-xenvbd-live-sector-size-change-leaks-windows-qube-memory.md
 [Whonix/onion-grater#15]: https://github.com/Whonix/onion-grater/issues/15
 [Whonix/onion-grater#16]: https://github.com/Whonix/onion-grater/pull/16
@@ -269,6 +271,7 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 [mirage/qubes-mirage-firewall#239]: https://github.com/mirage/qubes-mirage-firewall/issues/239
 [mirage/qubes-mirage-firewall#244]: https://github.com/mirage/qubes-mirage-firewall/pull/244
 [QubesOS/qubes-issues#11398]: https://github.com/QubesOS/qubes-issues/issues/11398
+[QubesOS/qubes-app-linux-split-gpg#125]: https://github.com/QubesOS/qubes-app-linux-split-gpg/pull/125
 [a2-07-low]: 02-outside-threat-model-worth-fixing/07-LOW-split-gpg-vault-crash-and-trust-poisoning.md
 [QubesOS/qubes-core-admin#1013]: https://github.com/QubesOS/qubes-core-admin/pull/1013
 [a2-67-low]: 02-outside-threat-model-worth-fixing/67-LOW-qubes-core-admin-1013-sriov-pool-from-paranoid-restore.md
@@ -302,12 +305,25 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 [QubesOS/qubes-core-admin#1042]: https://github.com/QubesOS/qubes-core-admin/pull/1042
 [QubesOS/qubes-issues#6733]: https://github.com/QubesOS/qubes-issues/issues/6733
 [a2-78-low]: 02-outside-threat-model-worth-fixing/78-LOW-qubesd-net-qube-keeps-old-firewall-rules.md
+[QubesOS/qubes-issues#11422]: https://github.com/QubesOS/qubes-issues/issues/11422
+[QubesOS/qubes-issues#11423]: https://github.com/QubesOS/qubes-issues/issues/11423
+[limited-gui-proof]: ../proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__limited-gui-admin-local-rwx/README.md
 [BawdyAnarchist/quBSD#13]: https://github.com/BawdyAnarchist/quBSD/issues/13
 [BawdyAnarchist/quBSD#14]: https://github.com/BawdyAnarchist/quBSD/pull/14
 [arkenoi/qubes-win-idd-driver#10]: https://github.com/arkenoi/qubes-win-idd-driver/issues/10
 [arkenoi/qubes-win-idd-driver#11]: https://github.com/arkenoi/qubes-win-idd-driver/pull/11
 [arkenoi/qubes-dispvm-fetch#1]: https://github.com/arkenoi/qubes-dispvm-fetch/issues/1
 [arkenoi/qubes-dispvm-fetch#2]: https://github.com/arkenoi/qubes-dispvm-fetch/pull/2
+[alex-schose/qubes-mcp#2]: https://github.com/alex-schose/qubes-mcp/issues/2
+[alex-schose/qubes-mcp#3]: https://github.com/alex-schose/qubes-mcp/issues/3
+[alex-schose/qubes-mcp#4]: https://github.com/alex-schose/qubes-mcp/issues/4
+[slchris/qubes-salt-config#98]: https://github.com/slchris/qubes-salt-config/issues/98
+[slchris/qubes-air#123]: https://github.com/slchris/qubes-air/issues/123
+[fwupd/fwupd#11617]: https://github.com/fwupd/fwupd/pull/11617
+[r24]: https://mail.coreboot.org/archives/list/seabios@seabios.org/thread/A4KWOTDXN5VUJDGE5O27YZUI6IXYJWBJ/
+[r25]: https://lore.kernel.org/all/179751846180.2053091.14346563811317698271@proton.me/
+[netback-proof]: ../proofs/torvalds__linux__xen-netback-zerocopy-teardown/README.md
+[netback-612-proof]: ../proofs/torvalds__linux__xen-netback-zerocopy-teardown-6.12/README.md
 [a2-86-low]: 02-outside-threat-model-worth-fixing/86-LOW-xen-msix-stale-entry-after-forced-pci-detach.md
 [a4-08-low]: 04-community-projects/08-LOW-fwupd-contrib-qubes-update-heads-unsigned-metadata.md
 [a2-87-low]: 02-outside-threat-model-worth-fixing/87-LOW-xen-msi-enable-leaves-next-qube-without-msix.md
@@ -371,6 +387,6 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 
 ## How this was checked
 
-Every issue and pull request linked above was read through the GitHub API: its state, labels, comments, reviews and timeline, including commits that reference it. The default branches of the affected projects were checked for maintainer commits since 4 December, and the Qubes `updates-status` repository for whether a package is in a testing or a stable repository. Mailed reports were checked in the list archives (lore.kernel.org, lists.xenproject.org, lists.freedesktop.org) and in the audit's inbox. Xen staging, Linux mainline and QEMU were searched for commits that touch the reported code, and the Xen advisory list for new advisories. Replies that came privately, for example from the Xen security team, are summarized only as "answered privately" and by the state that follows.
+Every issue and pull request linked above was read through the GitHub API: its state, labels, comments, reviews and timeline, including commits that reference it. The default branches of the affected projects were checked for maintainer commits since 4 December, and the Qubes `updates-status` repository for whether a package is in a testing or a stable repository. Mailed reports were checked in the list archives (lore.kernel.org, lists.xenproject.org, lists.freedesktop.org, mail.coreboot.org) and in the audit's inbox. Xen staging, Linux mainline and QEMU were searched for commits that touch the reported code, and the Xen advisory list for new advisories. The xenbits.xen.org web pages showed a bot check, so the Windows PV driver repositories were read over git. Replies that came privately, for example from the Xen security team, are summarized only as "answered privately" and by the state that follows.
 
-Written with AI assistance: Claude Opus 5.5 ran the checks above and wrote this page, and no person checked it by hand.
+Written with AI assistance: Claude Opus 5.5 ran the checks above and wrote this page, GPT 6.3 Astra reviewed this update, and no person checked it by hand.
