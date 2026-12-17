@@ -263,7 +263,7 @@ REMOTE = {
              '/srv/lanes/lane_stop.sh', '/srv/lanes/lane_idle.sh', '/srv/lanes/writer_gemini_guard.py', '/srv/lanes/rules',
              '/srv/lanes/tools/README.md', '/srv/lanes/tools/render_md.py', '/srv/lanes/tools/gw_mux_client.ts',
              '/root/.omo/omo.jsonc', '/root/.omo/agent/settings.json', '/root/.omo/agent/refusal-fallback.json',
-             '/root/.omo/agent/extensions/refusal-fallback.ts', '/root/.omo/agent/AGENTS.md',
+             '/root/.omo/agent/extensions/refusal-fallback.ts', '/root/.omo/agent/AGENTS.md', '/root/setup.sh', '/root/pkgs.txt',
              '/etc/systemd/system/gw-mux-client.service', '/etc/ssh/sshd_config.d/90-tunnel-clientalive.conf',
              '/etc/ssh/sshd_config.d/99-lab-concurrency.conf', '/root/.ssh/config'],
 }
@@ -307,6 +307,9 @@ def _third_party_names():
 
 
 _THIRD_PARTY = _third_party_names()
+# An amount, bare or after a dollar sign. It ends on a digit, and no word, dot or hyphen touches it, so a version, a
+# date, a percentage or part of a name is never one.
+_AMOUNT = r'(?:(?<![\w$])\$\s?|(?<![\w.$-]))\d(?:[\d,.]*\d)?(?![\w%]|[.,]\d)'
 # Identifiers that never belong in public text, whatever the file (skills/ included).
 SCRUB_IDS = [(re.compile(p), r) for p, r in [
     (r'\b172\.31\.\d{1,3}\.\d{1,3}\b', '<private-ip>'),
@@ -324,11 +327,24 @@ SCRUB_IDS = [(re.compile(p), r) for p, r in [
     *([(r'\b(?:' + '|'.join(map(re.escape, _THIRD_PARTY)) + r')(?:\.ip-[\d-]+\.[a-z]{2,})?\b', '<third-party server>')]
       if _THIRD_PARTY else []),
     (r'\bns\d{6,8}(?:\.ip-[\d-]+\.[a-z]{2,})?\b', '<ovh-server>'),
+    (r'(?i)\b[a-z]{2}(?:\d+-ovh(?:us|ca)?|\d{4,}-(?:ks|sys|ripe))\b', '<account>'),  # OVH, Kimsufi, SoYouStart, RIPE handles
+    (r'(?i)\b((?:order|invoice)s?(?:[\s_-]?(?:id|no\.?|number))?[^\w\n.;]{0,6}(?:\n[^\S\n]*[^\w\s.;]{0,2})?)'
+     r'(?:[a-z]{1,3}-?)?\d{6,}\b', r'\1<order-id>'),
     (r'(?i)\bUS(?:D\s?|\$\s?)\d[\d,.]*(?:\s?[km]\b)?', '<cost>'),
     (r'(?i)\b\d[\d,.]*\s?USD\b', '<cost>'),
     (r'(?i)\$\d[\d,.]*\s*(?:/|per\s+|an?\s+)(?:day|hour|month|week|year|h)\b', '<cost>'),
     (r'(?i)(?:\bEUR\s?|€\s?)\d[\d,.]*|\b\d[\d,.]*\s?(?:€|EUR\b)', '<cost>'),
     (r'(?i)(?<![\w$])\$\d[\d,.]*\s+(?:extra\s+)?(?:costs?|total|spent|budget)\b', '<cost>'),
+    # Dollars with cents, also after a decimal comma, but not awk's substr($1,1,12) or substr($1,12).
+    (r'(?<![\w$])\$\s?\d[\d,]*\.\d{2,}(?![\w%]|[.,]\d)|(?<![\w$(])\$\s?\d+,\d\d(?![\w%]|[.,]\d)', '<cost>'),
+    # A sum of amounts, or of amounts and costs the rules above replaced, before VAT or tax. A percentage stays.
+    (r'(?i)(?=(?:<cost>\s?\+\s?)*\$?\s?\d)(?:<cost>|' + _AMOUNT + r')(?:\s?\+\s?(?:<cost>|' + _AMOUNT + r'))*'
+     r'(?:\s?(?:(?:incl\.?|excl\.?|including|excluding|plus|\+)\s?)?(?:VAT|tax)\b|(?=\s?\+\s?\d+(?:[.,]\d+)?%\s?(?:VAT|tax)\b))',
+     '<cost>'),
+    (r'(?i)(<cost>(?:\s[a-z]+)?\s?\+\s?~?)' + _AMOUNT, r'\1<cost>'),  # the rest of a sum whose first amount is a cost
+    (r"(?i)\b((?:paid|charged|billed)\s+(?:by|with|via|using|to)\s+)(?:[\w'-]+\s+){0,3}?(?:(?:credit|debit|prepaid)\s+)?"
+     r'(?:cards?|(?:visa|mastercard|amex|maestro)(?:\s+card)?|paypal|sepa(?:\s+(?:direct\s+debit|transfer))?'
+     r'|(?:bank\s+|wire\s+)?transfer|direct\s+debit)\b(?:\s+on\s+file|\s+ending(?:\s+in)?\s+\d{4})?', r'\1<payment-method>'),
     (r'orderPassword=\w+', 'orderPassword=<redacted>'),
     (r'LUKS passphrase \x60[^\x60]+\x60', 'LUKS passphrase (see the boot script on the lab host)'),  # \x60 (a backtick) keeps this rule from matching its own line
 ]]

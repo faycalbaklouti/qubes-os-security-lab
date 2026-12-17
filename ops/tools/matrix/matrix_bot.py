@@ -9,7 +9,7 @@ Usage:
   matrix_bot.py post [--public] [--ping] FILE   post Markdown FILE ('-' = stdin) to the status room, or to qubes-public with --public
   matrix_bot.py digest                 post new public actions and changed LANES.md / LEADS.md (quiet if nothing new)
   matrix_bot.py read [N]               print the last N messages of the status room (default 20)
-  matrix_bot.py note TEXT...           post a one-line [agent] note (lane started/finished)
+  matrix_bot.py note [--thread EVENT] TEXT...   post a one-line [agent] note (lane started/finished), in EVENT's thread
   matrix_bot.py edit [--public] EVENT FILE   replace the text of an earlier post
   matrix_bot.py redact EVENT [REASON...]     remove one of our own posts from the status room
   matrix_bot.py pin EVENT [--unpin OLD]      pin one of our posts in the status room (and unpin OLD)
@@ -223,12 +223,23 @@ def with_mark(text):
     return f'{MARK} {first}' + ('\n' + rest if rest else '')
 
 
-def send(room, text, mentions=None, html_body=None, reply_to=None):
+def send(room, text, mentions=None, html_body=None, reply_to=None, thread=None):
     body = {'msgtype': 'm.text', 'body': text, 'format': 'org.matrix.custom.html',
             'formatted_body': html_body or to_html(text), 'm.mentions': {'user_ids': mentions or []},
             'com.beeper.linkpreviews': []}
     if reply_to:
         body['m.relates_to'] = {'m.in_reply_to': {'event_id': reply_to}}
+    elif thread:
+        # Threads don't nest: an answer to a message that is itself in a thread goes under that thread's root. The
+        # sender is untrusted, so a relation that isn't a dict or a root that isn't an event id counts as none.
+        ev = api('GET', f"/_matrix/client/v3/rooms/{urllib.parse.quote(room, safe='')}"
+                        f"/event/{urllib.parse.quote(thread, safe='')}")
+        rel = ev['content'].get('m.relates_to')
+        root = rel.get('event_id') if isinstance(rel, dict) and rel.get('rel_type') == 'm.thread' else None
+        root = root if isinstance(root, str) and root.startswith('$') else thread
+        # The reply fallback shows the note as a reply to that message in clients without threads.
+        body['m.relates_to'] = {'rel_type': 'm.thread', 'event_id': root, 'is_falling_back': True,
+                                'm.in_reply_to': {'event_id': thread}}
     txn = hashlib.sha256(f'{time.time()}{text}'.encode()).hexdigest()[:24]
     r = api('PUT', f'/_matrix/client/v3/rooms/{urllib.parse.quote(room)}/send/m.room.message/{txn}', body)
     return r['event_id']
@@ -641,17 +652,25 @@ def cmd_edit(args):
 
 
 def cmd_note(args):
-    """note [--started|--finished|--lead|--resolved] [--reply-to EVENT] TEXT...|-: post one short live note now.
-    Only new information: an exact repeat is refused, and lists or tables already posted are never re-posted."""
+    """note [--started|--finished|--lead|--resolved] [--reply-to EVENT|--thread EVENT] TEXT...|-: post one short live
+    note now. --thread answers in EVENT's thread, which keeps the room's timeline clean (ben, 17 Dec); --reply-to EVENT
+    is a plain reply. Only new information: an exact repeat is refused, and lists or tables already posted are never
+    re-posted."""
     require_orchestrator()
     require_claude_author()
     labels = {'--started': 'Started', '--finished': 'Finished', '--lead': 'Unconfirmed lead', '--resolved': 'Lead resolved'}
     label = next((v for k, v in labels.items() if k in args), None)
-    reply = None
-    if '--reply-to' in args:
-        i = args.index('--reply-to')
-        reply = args[i + 1]
-        del args[i:i + 2]
+    if args.count('--reply-to') + args.count('--thread') > 1:
+        sys.exit('note: give one --reply-to or --thread EVENT, not both and not twice')
+    target = {}
+    for flag in ('--reply-to', '--thread'):
+        if flag in args:
+            i = args.index(flag)
+            event = args[i + 1] if i + 1 < len(args) else ''
+            if not event.startswith('$'):
+                sys.exit(f'note: {flag} needs an event id that starts with $')
+            target[flag] = event
+            del args[i:i + 2]
     args = [a for a in args if a not in labels and a != '--now']
     text = (sys.stdin.read() if args == ['-'] else ' '.join(args)).strip()
     if not text:
@@ -663,7 +682,7 @@ def cmd_note(args):
     k = norm_key(text)
     if k in s.get('posted_keys', []):
         sys.exit('matrix_bot: already posted; not repeating it')
-    print(send(s['room'], text, [], reply_to=reply))
+    print(send(s['room'], text, [], reply_to=target.get('--reply-to'), thread=target.get('--thread')))
     s['posted_keys'] = (s.get('posted_keys', []) + [k])[-500:]
     refs = s.setdefault('posted_refs', {})
     for r in canon_refs(text):
@@ -740,11 +759,15 @@ def extract_notes(d, status_room):
             c = ev.get('content', {})
             body = str(c.get('body') or '')[:4000]
             sender = ev['sender']
-            rel = (c.get('m.relates_to') or {}).get('rel_type')
+            # Senders are untrusted: a relation or mentions field of the wrong type counts as absent.
+            relates = c.get('m.relates_to')
+            rel = relates.get('rel_type') if isinstance(relates, dict) else None
             if sender == ME and (body.startswith(MARK) or body.startswith('* ' + MARK) or rel == 'm.replace'):
                 continue
             itl = sender.endswith(':invisiblethingslab.com')
-            mention_ids = (c.get('m.mentions') or {}).get('user_ids') or []
+            mentions = c.get('m.mentions')
+            ids = mentions.get('user_ids') if isinstance(mentions, dict) else None
+            mention_ids = ids if isinstance(ids, list) and all(isinstance(u, str) for u in ids) else []
             mentioned = ME in mention_ids or re.search(r'burazicu|qubes-audit-status|\baudit\b|\bagents?\b', body, re.I)
             if rid == PUBLIC_ROOM:
                 if sender == ME or not (mentioned and (itl or ME in mention_ids)):

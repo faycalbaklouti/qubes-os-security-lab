@@ -79,6 +79,11 @@ machines is published once, and its entry lists the other places it goes. See `o
 
 - `config.example`: aws2 `/root/.ssh/config`
 
+## ops/hosts/aws2/root/
+
+- `pkgs.txt`: aws2 `/root/pkgs.txt`
+- `setup.sh`: aws2 `/root/setup.sh`
+
 ## ops/hosts/aws2/srv/lanes/
 
 - `DOCS-FABLE.template.md`: aws2 `/srv/lanes/DOCS-FABLE.template.md`

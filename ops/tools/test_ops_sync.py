@@ -100,6 +100,64 @@ class ScrubTest(unittest.TestCase):
         n = next(i for i, line in enumerate(lines) if luks.pattern in line)
         self.assertEqual(ops_sync.scrub(source, "ops/tools/ops_sync.py").splitlines()[n], lines[n])
 
+    def test_hosting_account_order_cost_and_payment_details_go_by_kind(self):
+        # The values come in through format(), so that no line of this file matches a rule when it is published.
+        handle, order = "-".join(("ab123456", "ovh")), "123456789"
+        cases = [  # template, made-up values, what scrub() makes of them
+            ("account {} (ovh2), order {}, {} EUR incl. tax ({} + {} VAT), paid with {} on file; for host perf2bm.",
+             (handle, order, "120.00", "100.00", "20.00", "card"),
+             "account <account> (ovh2), order <order-id>, <cost> incl. tax (<cost>), paid with <payment-method>; for host perf2bm."),
+            ("{} works; ovh2 order\n  {} still checking", (handle.upper(), order),
+             "<account> works; ovh2 order\n  <order-id> still checking"),
+            ('Invoice no. {} and order #{}; {{"orderId": {}}}', ("FR12345678", order, order),
+             'Invoice no. <order-id> and order #<order-id>; {"orderId": <order-id>}'),
+            ("${} + ${} VAT, ${} so far; renews at {} + {} VAT, {} incl. VAT", ("40", "8", "12.50", "99.99", "19.99", "49.99"),
+             "<cost>, <cost> so far; renews at <cost>, <cost>"),
+            ("about USD {}/h each (USD {} instance + ~{} EBS)", ("0.30", "0.29117", "0.011"),
+             "about <cost>/h each (<cost> instance + ~<cost> EBS)"),
+            ("paid by {} ending {}, charged to the {} on file, paid via {}", ("credit card", "4242", "card", "PayPal"),
+             "paid by <payment-method>, charged to <payment-method>, paid via <payment-method>"),
+            ("{}, {}, {}, {} and {}", tuple("-".join(p) for p in (("ab12345", "ovhus"), ("ab12345", "ovhca"), ("ab1234", "ks"),
+                                                                ("ab1234", "sys"), ("AB1234", "RIPE"))),
+             "<account>, <account>, <account>, <account> and <account>"),
+            ("Invoice {} and Order #{}; **order**: `{}`; order\n      {} still open", ("FR-12345678", "INV-12345678", order, order),
+             "Invoice <order-id> and Order #<order-id>; **order**: `<order-id>`; order\n      <order-id> still open"),
+            ("{} EUR + {} VAT, EUR {} + {}. {} € + {} VAT, €{} + {} VAT", ("100,00", "20,00", "100.00", "20.00") * 2,
+             "<cost>, <cost> + <cost>. <cost>, <cost>"),
+            ("{} + {} EUR VAT, {} + {} € VAT, {} + ${} VAT, {} + ${} VAT, {} + {}% VAT",
+             ("100.00", "20.00", "100,00", "20,00", "100.00", "20.00", "40", "8.00", "100.00", "20"),
+             "<cost>, <cost>, <cost>, <cost>, <cost> + 20% VAT"),
+            ("$ {} and ${}, ${} + ${}", ("12.50", "12,50", "40.00", "8"), "<cost> and <cost>, <cost> + <cost>"),
+            ("paid with {} ending {}, charged to {} on file, billed to {} ending in {}, paid by {} direct debit",
+             ("Visa", "4242", "Mastercard", "Amex", "1234", "SEPA"),
+             "paid with <payment-method>, charged to <payment-method>, billed to <payment-method>, paid by <payment-method>"),
+        ]
+        for template, values, expected in cases:
+            for path in ("ops/notes.md", "skills/x/SKILL.md"):
+                with self.subTest(template=template, path=path):
+                    self.assertEqual(ops_sync.scrub(template.format(*values), path), expected)
+
+    def test_public_values_beside_such_details_stay(self):
+        order, idiom = "123456789", "> my " + "$" + "0.02, dont forget to clone the vm"
+        deployed = "perf2bm (order {}) deployed and up: Qubes 4.3.2, Xen 4.19.4-2, dom0 kernel 6.18.66-2, KSM off"
+        run = "2026-12-14 09:30:15 UTC, commit 3f9e2a1c: 41 passed, 2 skipped (95%) on port 8443, order {}"
+        bill = "server at {} (20% VAT, VAT 20%), invoiced 2026-12-14"
+        cases = {deployed.format(order): deployed.format("<order-id>"), run.format(order): run.format("<order-id>"),
+                 bill.format(" + ".join(("100.00", "20.00")) + " VAT"): bill.format("<cost>"),
+                 "{} EUR + 20% VAT".format("100.00"): "<cost> + 20% VAT", "${}/month + 10% fee".format("50"): "<cost> + 10% fee"}
+        cases.update({text: text for text in ("pam_unix.so # unix (order 10900)", "U53-F1 Tax Statement",
+                                              "not paid by the Qubes OS Project; charged to the cgroup; an SD card",
+                                              "build 20261214: 41 passed + 2 skipped", "10% + 20% VAT", "U53-F1.2 Tax Statement",
+                                              "2026-12-17 tax return", "fc41-ks and vm01-sys", "in order. 20261217 the build ran",
+                                              "order; 123456789", "awk '{print $10}'; echo $$12.50 and $1,000",
+                                              "awk '{print substr($1,1,12), substr($1,12)}'",
+                                              "relay $1234ABCD5678EF901234ABCD5678EF9012345678~Unnamed")})
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(ops_sync.scrub(text, "ops/notes.md"), expected)
+        # A dollar idiom in a quoted forum post may go either way.
+        self.assertIn(ops_sync.scrub(idiom, "ops/notes.md"), {idiom, idiom.replace("$" + "0.02", "<cost>")})
+
 
 class OwnAddressTest(unittest.TestCase):
     def test_examples_every_setup_shares_are_never_ours(self):
