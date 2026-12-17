@@ -1,0 +1,35 @@
+#!/bin/bash
+set -euo pipefail
+L=/srv/qubes-lab/runs/completion-20261212/EXP-U70
+SRC=$L/build/linux-fix
+OUT=${OUT:-$L/build/out-tip}
+JOBS=${JOBS:-20}
+mkdir -p "$OUT"
+echo "kbuild start $(date -u +%FT%TZ) host=$(hostname) boot_id=$(cat /proc/sys/kernel/random/boot_id) src=$(git -C $SRC rev-parse HEAD 2>/dev/null || cat $L/notes/qubes-dev-tip.txt | head -1) out=$OUT"
+cd "$SRC"
+make -s O="$OUT" x86_64_defconfig xen.config
+C="scripts/config --file $OUT/.config"
+$C -e XEN -e XEN_PV -e XEN_PVH -e XEN_DOM0 -e XEN_PV_DOM0 -e XEN_BACKEND \
+   -e XEN_DEV_EVTCHN -e XEN_DEV_EVTCHN_EVENTFD -e XEN_GNTDEV -e XEN_GNTDEV_DMABUF \
+   -e XEN_GRANT_DEV_ALLOC -e XEN_GRANT_DMA_ALLOC -e XEN_PRIVCMD -e XEN_PRIVCMD_EVENTFD \
+   -e XEN_VIRTIO -e XEN_VIRTIO_FORCE_GRANT -e XENFS -e XEN_COMPAT_XENFS -e XEN_SYS_HYPERVISOR \
+   -e XEN_BALLOON -e XEN_UNPOPULATED_ALLOC -e HVC_XEN -e HVC_XEN_FRONTEND \
+   -e XEN_BLKDEV_FRONTEND -e XEN_NETDEV_FRONTEND -e XEN_BLKDEV_BACKEND \
+   -e VIRTIO -e VIRTIO_MMIO -e VIRTIO_MMIO_XENBUS -e DRM -e DRM_VIRTIO_GPU -e DRM_VIRTIO_GPU_KMS \
+   -e DMABUF_HEAPS -e UDMABUF -e EVENTFD -e MEMFD_CREATE \
+   -e ATA -e SATA_AHCI -e ATA_PIIX -e E1000 -e E1000E -e SERIAL_8250 -e SERIAL_8250_CONSOLE \
+   -e BLK_DEV_INITRD -e DEVTMPFS -e DEVTMPFS_MOUNT -e TMPFS -e PROC_KCORE -e IKCONFIG -e IKCONFIG_PROC \
+   -e MODULES -e MODULE_UNLOAD -e KALLSYMS_ALL -e DEBUG_FS \
+   -e KFENCE -e SLUB_DEBUG -e DEBUG_LIST -e DEBUG_VM -e PROVE_LOCKING -e DEBUG_ATOMIC_SLEEP \
+   -e DEBUG_OBJECTS -e DEBUG_OBJECTS_WORK -e DEBUG_OBJECTS_RCU_HEAD -e DEBUG_PAGEALLOC -e PAGE_POISONING \
+   -e BUG_ON_DATA_CORRUPTION -e DETECT_HUNG_TASK -e SOFTLOCKUP_DETECTOR \
+   -d DEBUG_INFO_BTF -d KASAN -d DEBUG_INFO_DWARF5 -d DEBUG_INFO_DWARF4 -e DEBUG_INFO_NONE \
+   -d WERROR -d MODULE_SIG -d SECURITY_LOCKDOWN_LSM
+$C --set-val KFENCE_SAMPLE_INTERVAL 20
+make -s O="$OUT" olddefconfig
+grep -E '^CONFIG_(XEN_VIRTIO|XEN_PRIVCMD_EVENTFD|XEN_DEV_EVTCHN_EVENTFD|VIRTIO_MMIO_XENBUS|XEN_GNTDEV_DMABUF|DRM_VIRTIO_GPU|KFENCE|DEBUG_PAGEALLOC|PROVE_LOCKING|DEBUG_VM|XEN_PV_DOM0|XEN_PVH|UDMABUF)=' "$OUT/.config"
+nice -n 15 make -s O="$OUT" -j"$JOBS" bzImage modules 2>&1 | grep -v -E '^\s*$' | tail -40
+ls -la "$OUT/arch/x86/boot/bzImage"
+make -s O="$OUT" kernelrelease
+echo "kbuild end $(date -u +%FT%TZ)"
+echo KBUILD_DONE

@@ -35,7 +35,7 @@ Outside anonymous mode, the anonymity gate also misses the clone of a visible an
 
 Which of these fits the design, or is the current behaviour intended?
 
-Setup, all runs and the anonymous case: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/TRACKER_SHA/proofs/alex-schose__qubes-mcp__v1.2.0-review/lead-clone.md
+Setup, all runs and the anonymous case: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0140b6104c178a4fbbcd626ae2595104ed77f7f2/proofs/alex-schose__qubes-mcp__v1.2.0-review/lead-clone.md
 
 <details>
 <summary>1.2.0 as released: the write to the lead is refused, the write to its clone succeeds</summary>

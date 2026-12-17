@@ -9,6 +9,7 @@ cd $H
 gcc -O2 -Wall -Wextra -o pvioreq pvioreq.c -lxendevicemodel -lxenforeignmemory -lxenevtchn
 gcc -O2 -Wall -Wextra -pthread -o evtfd_stress evtfd_stress.c
 gcc -O2 -Wall -Wextra -o gntshare gntshare.c
+gcc -O2 -Wall -Wextra -o memhog memhog.c
 gcc -O2 -Wall -Wextra -static -pthread -o dmabuf_test dmabuf_test.c
 make -s -C $KOUT M=$H modules
 "

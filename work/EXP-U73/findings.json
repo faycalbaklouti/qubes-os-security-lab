@@ -1,0 +1,132 @@
+{
+  "lane": "EXP-U73",
+  "date_utc": "2026-12-17T03:33:32Z",
+  "finder_model": "ai-gateway/gemini/gemini-4-neon",
+  "verifier_model": "anthropic/claude-opus-5-5",
+  "transcript_model_mix": {
+    "ai-gateway/gemini/gemini-4-neon": 216,
+    "total_assistant_messages": 216,
+    "refusals": 0,
+    "fallbacks": 0,
+    "verifier_family_independent": true
+  },
+  "environment": {
+    "bare_metal_host": "perf2bm",
+    "dom0_boot_id": "2b9452b8-8c8e-474c-81a2-e988c10e27da",
+    "ksm": 0,
+    "qubes_release": "R4.3.2",
+    "xen_hypervisor": "xen-hypervisor-4.19.6-7.fc41",
+    "qubes_core_dom0": "qubes-core-dom0-4.3.53-1.fc41",
+    "qubes_core_admin_addon_whonix": "qubes-core-admin-addon-whonix-4.3.7-1.fc41",
+    "templates": {
+      "whonix-gateway-18": "4.3.0-202607021547",
+      "whonix-workstation-18": "4.3.0-202607021744"
+    },
+    "whonix_packages_shipped": {
+      "sdwdate": "3:28.5-1",
+      "whonix-firewall": "3:18.9-1",
+      "helper-scripts": "3:52.6-1",
+      "timesanitycheck": "3:9.9-1",
+      "bootclockrandomization": "3:8.1-1",
+      "tor": "0.4.9.11-1~d13.trixie+1",
+      "privleap": "3:5.9-1",
+      "desktop-config-dist": "3:17.9-1",
+      "icon-pack-dist": "3:5.4-1"
+    },
+    "newly_audited_upstream_heads": {
+      "Kicksecure/desktop-config-dist": "f56c393e97f952ad47b3ed4414dec19073fec047",
+      "Kicksecure/icon-pack-dist": "bf066ffb617b0334705d3ee03318ad7697cca60f"
+    },
+    "delta_check_67_repos": "67/67 unchanged against live GitHub HEAD and audited commits (2026-12-17T02:01:55Z)"
+  },
+  "findings": [
+    {
+      "id": "EXP-U73-01",
+      "kind": "sec",
+      "priority": "low",
+      "tag": "[sec:low]",
+      "route": "Kicksecure/sdwdate (after EXP-U73-ver verification and Claude writer patch/prose)",
+      "repo": "Kicksecure/sdwdate",
+      "upstream_head": "8bc75a5fcfb543c50876bb1dc860e8e3f3376926",
+      "shipped_version": "3:28.5-1",
+      "related_repos": [
+        "Whonix/onion-grater (347c8f0)",
+        "Whonix/anon-gw-anonymizer-config",
+        "Kicksecure/helper-scripts (3:52.6-1)"
+      ],
+      "title": "Wake Tor after forward gateway clock jump [sec:low]",
+      "security_grounds": {
+        "attacker": "Compromised sys-net (default clockvm)",
+        "control": "Timestamp returned by qubes.GetDate to dom0 (unbounded in qvm-sync-clock)",
+        "boundary": "sys-net -> dom0/Xen wallclock -> anon-whonix clock sync and anonymity isolation",
+        "precondition": "Default Qubes OS 4.3.2 + Whonix 18; sys-net shifts dom0 backward > 1h within Tor consensus tolerance (-2h, -12h) before Whonix qubes boot",
+        "demonstrated": "Live bare-metal run (including TestingTorNetwork 0 at -12h): sys-whonix sdwdate jumps forward and sleeps 60-180m while Tor enters circuit-established=0, dormant=1; onion-grater blocks workstation from waking Tor; anon-whonix sdwdate stalls indefinitely at -43159.2s while workstation Tor curl succeeds (HTTP 200). First user Tor stream wakes Tor and workstation recovers ~10-25s later; under opt-in timesync-fail-closed, workstation deadlocks 60-180m."
+      },
+      "evidence_tier": "live_bare_metal",
+      "report": "finding-01/report.md",
+      "patch_spec": "finding-01/PATCH-SPEC.md",
+      "prose_spec": "finding-01/PROSE-SPEC.md",
+      "poc_dir": "finding-01/poc",
+      "duplicate": false
+    },
+    {
+      "id": "EXP-U73-02",
+      "kind": "sec",
+      "priority": "low",
+      "tag": "[sec:low]",
+      "route": "Kicksecure/sdwdate (after EXP-U73-ver verification/tag review against boot firewall_mode=full and Claude writer patch/prose)",
+      "repo": "Kicksecure/sdwdate",
+      "upstream_head": "8bc75a5fcfb543c50876bb1dc860e8e3f3376926",
+      "shipped_version": "3:28.5-1",
+      "related_repos": [
+        "Whonix/whonix-firewall (919cbd6, 3:18.9-1)"
+      ],
+      "title": "Pass --mode timesync-fail-closed in suspend-pre [sec:low]",
+      "security_grounds": {
+        "attacker": "Compromised sys-net (default clockvm) steering dom0 forward before resume",
+        "control": "Timestamp applied to dom0 before Xen resume (which snaps resumed PVH Whonix qubes forward)",
+        "boundary": "sys-net -> dom0/Xen resume wallclock -> post-resume timesync-fail-closed firewall boundary of sys-whonix and anon-whonix",
+        "precondition": "Default Qubes OS 4.3.2 + Whonix 18 across Qubes suspend/resume (qubes.SuspendPreAll -> /usr/libexec/sdwdate/suspend-pre)",
+        "demonstrated": "Live bare-metal real Xen dompmsuspend/dompmwakeup across 4 arms (M11a..M11d): suspend-pre invokes firewall_mode=timesync-fail-closed whonix_firewall (env var overwritten by firewall_mode=full in 30_whonix_*_default.conf), leaving both gw and ws in full mode with ports 5300/9040/9150 open while Xen resume snaps both clocks forward (+7196.3s / +259196.3s). Live dry-run confirms whonix_firewall --mode timesync-fail-closed enforces fail-closed mode."
+      },
+      "evidence_tier": "live_bare_metal",
+      "report": "finding-02/report.md",
+      "patch_spec": "finding-02/PATCH-SPEC.md",
+      "prose_spec": "finding-02/PROSE-SPEC.md",
+      "poc_dir": "finding-02/poc",
+      "duplicate": false
+    },
+    {
+      "id": "EXP-U73-03",
+      "kind": "bug",
+      "priority": "low",
+      "tag": "[bug:low]",
+      "route": "tracker-note-only (non-security, intra-VM)",
+      "repo": "Kicksecure/desktop-config-dist",
+      "upstream_head": "f56c393e97f952ad47b3ed4414dec19073fec047",
+      "shipped_version": "3:17.9-1 (Whonix 18), 3:19.2-1 (upstream HEAD)",
+      "title": "Avoid non-sticky world-writable /run/backlight-tool-dist [bug:low]",
+      "evidence_tier": "live_vm_and_linux_harness",
+      "report": "finding-03/report.md",
+      "patch_spec": "finding-03/PATCH-SPEC.md",
+      "poc_dir": "finding-03/poc",
+      "duplicate": false
+    },
+    {
+      "id": "EXP-U73-04",
+      "kind": "bug",
+      "priority": "low",
+      "tag": "[bug:low]",
+      "route": "tracker-note-only (non-security, functional defects on HEAD)",
+      "repo": "Kicksecure/desktop-config-dist",
+      "upstream_head": "f56c393e97f952ad47b3ed4414dec19073fec047",
+      "shipped_version": "3:19.2-1 (upstream HEAD)",
+      "title": "Fix start-lxqt-session, PyQt6, and livecheck bugs [bug:low]",
+      "evidence_tier": "source_and_python_bash_repro",
+      "report": "finding-04/report.md",
+      "patch_spec": "finding-04/PATCH-SPEC.md",
+      "poc_dir": "finding-04/poc",
+      "duplicate": false
+    }
+  ]
+}

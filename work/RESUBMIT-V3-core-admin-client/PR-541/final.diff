@@ -1,34 +1,34 @@
 diff --git a/qubesadmin/app.py b/qubesadmin/app.py
-index 496f4eb..b38a088 100644
+index 7da3a70..67f6803 100644
 --- a/qubesadmin/app.py
 +++ b/qubesadmin/app.py
-@@ -105,6 +105,7 @@ class VMCollection:
-                     pass
- 
-         self._vm_dict = new_vm_dict
+@@ -109,6 +109,7 @@ class VMCollection:
+         # Handle renamed VMs
+         vms_by_current_name = {vm.name: vm for vm in self._vms.values()}
+         new_known_names: dict[str, None] = {}
 +        # pylint: disable=protected-access
-         for name, vm in list(self._vm_objects.items()):
-             if vm.name not in self._vm_dict:
-                 # VM no longer exists
-@@ -117,6 +118,9 @@ class VMCollection:
-                 # renamed
-                 self._vm_objects[vm.name] = vm
-                 del self._vm_objects[name]
-+            elif vm._power_state_cache is None:
+         for vm_data in vm_list_data.splitlines():
+             vm_name, props = vm_data.decode("ascii").split(" ", 1)
+             props_dict = dict(vm_prop.split("=", 1)
+@@ -126,6 +127,9 @@ class VMCollection:
+             elif existing_vm is not self._vms.get(vm_name):
+                 # renamed: existing_vm was found via vms_by_current_name
+                 self._vms[vm_name] = existing_vm
++            elif existing_vm._power_state_cache is None:
 +                # an event may have set a newer state than the list reports
-+                vm._power_state_cache = self._vm_dict[name].get("state")
-         self._vm_dict_initialized = True
- 
-     def __getitem__(self, item: str | QubesVM) -> QubesVM:
++                existing_vm._power_state_cache = power_state
+         # Drop objects for VMs that no longer exist
+         self._vms = {name: vm for name, vm in self._vms.items()
+                      if name in new_known_names}
 diff --git a/qubesadmin/tests/app.py b/qubesadmin/tests/app.py
-index ab26adc..d745f08 100644
+index f473089..9f5099b 100644
 --- a/qubesadmin/tests/app.py
 +++ b/qubesadmin/tests/app.py
-@@ -187,6 +187,42 @@ class TC_00_VMCollection(qubesadmin.tests.QubesTestCase):
-         self.assertIsNot(vm1, vm4)
+@@ -265,6 +265,42 @@ class TC_00_VMCollection(qubesadmin.tests.QubesTestCase):
+         self.assertEqual([vm.name for vm in domains], ['a', 'm', 'z'])
          self.assertAllCalled()
  
-+    def test_013_refresh_keeps_cached_power_state(self):
++    def test_019_refresh_keeps_cached_power_state(self):
 +        dispatcher = qubesadmin.events.EventsDispatcher(self.app)
 +        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = [
 +            b'0\x00vm1 class=AppVM state=Running\n',
@@ -44,7 +44,7 @@ index ab26adc..d745f08 100644
 +        self.assertEqual(vm1.get_power_state(), 'Halting')
 +        self.assertAllCalled()
 +
-+    def test_014_refresh_fills_power_state_cache(self):
++    def test_020_refresh_fills_power_state_cache(self):
 +        dispatcher = qubesadmin.events.EventsDispatcher(self.app)
 +        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = [
 +            b'0\x00vm1 class=AppVM state=Running\n'

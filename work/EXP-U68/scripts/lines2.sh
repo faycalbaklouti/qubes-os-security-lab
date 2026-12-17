@@ -1,0 +1,23 @@
+#!/bin/bash
+S=/srv/lanes/EXP-U68/src
+g () { printf "%-46s" "$3"; for t in q43-4.19.6-9 q44-4.22.0-1 staging; do n=$(grep -n -F -- "$2" $S/$t/$1 2>/dev/null | head -1 | cut -d: -f1); printf " %-14s" "$t:${n:--}"; done; echo; }
+g xen/arch/x86/include/asm/p2m.h 'static inline unsigned int p2m_get_iommu_flags(p2m_type_t p2mt,' "p2m_get_iommu_flags"
+g xen/arch/x86/mm/p2m-ept.c 'The recalc field on the EPT is used to signal either that a' "atomic_write_ept_entry recalc comment"
+g xen/arch/x86/mm/p2m.c 'Special pages are simply unhooked from this phys slot.' "add_to_physmap_one special unhook"
+g xen/arch/x86/mm/p2m.c 'rc = guest_remove_page(d, gfn_x(gfn));' "add_to_physmap_one prev page removal"
+g xen/arch/x86/mm/p2m.c 'rc = p2m_remove_page(d, _gfn(old_gfn), mfn, PAGE_ORDER_4K);' "add_to_physmap_one unmap old gfn"
+g xen/arch/x86/mm/physmap.c 'guest_physmap_remove_page(struct domain *d, gfn_t gfn,' "physmap remove (PV returns 0)"
+g xen/arch/x86/mm.c 'static int cleanup_page_mappings(struct page_info *page)' "cleanup_page_mappings"
+g xen/arch/x86/mm.c 'rc = iommu_legacy_unmap(d, _dfn(mfn_x(mfn)),' "_get_page_type PV IOMMU unmap"
+g xen/common/grant_table.c '(kind && iommu_legacy_map(ld, _dfn(mfn_x(mfn)), mfn, 1, kind)) )' "PV grant map IOMMU"
+g xen/arch/x86/hvm/dm.c 'static bool allow_p2m_type_change(p2m_type_t old, p2m_type_t new)' "allow_p2m_type_change"
+g xen/arch/x86/hvm/dm.c 'rc = p2m_finish_type_change(d, _gfn(first_gfn), 256);' "ioreq unmap finish loop"
+g xen/arch/x86/hvm/ioreq.c 'p2m_change_entry_type_global(d, p2m_ioreq_server, p2m_ram_rw);' "ioreq lazy type change"
+g xen/arch/x86/mm/hap/hap.c 'p2m_change_type_range(d, begin_pfn, begin_pfn + nr_frames,' "hap dirty vram type range"
+g xen/common/compat/memory.c 'compat_pfn_t gpfn;' "compat add_to_physmap_batch gpfn"
+g xen/common/compat/memory.c 'BUG_ON(pfn != nat.rsrv->extent_start.p[start_extent]);' "compat increase BUG_ON (XSA-550 site)"
+g xen/drivers/passthrough/amd/iommu_map.c 'AMD_IOMMU_ERROR("invalid IO pagetable entry dfn = %"PRI_dfn"\n",' "AMD map past depth fails"
+g xen/arch/x86/mm/p2m-pt.c 'rc = do_recalc(p2m, gfn);' "p2m_pt_set_entry recalc after bound"
+g xen/arch/x86/mm/p2m-pt.c 'rc = do_recalc(p2m, PFN_DOWN(gpa));' "NPF deferred recalc (hardware gpa)"
+g xen/arch/x86/mm/p2m.c 'if ( !d->arch.paging.p2m_alloc_failed' "-"
+g xen/arch/x86/mm/p2m-ept.c 'rc = resolve_misconfig(p2m, PFN_DOWN(gpa));' "EPT misconfig recalc (hardware gpa)"

@@ -1,0 +1,13 @@
+BLOCKING:
+- Step 4 assigns `last_other_activity_seen` the timestamp of our own reply. | `post_apply.py:185–208` excludes our account when determining other activity. The held item correctly records [DemiMarie's comment](https://github.com/QubesOS/qubes-builder-gentoo/pull/15#issuecomment-7790196239) at `2026-12-17T00:15:14Z`. | Retain that timestamp unless a fresh check finds newer activity by someone else. Record our 02:28:48Z reply separately.
+- T7: “reviewed by Gemini 4 Neon and GPT 6.3 Astra” obscures which revision each reviewed. | Gemini requested changes on the earlier tree. Only GPT reviewed the shipped tree and returned `ship`. C5.5 distinguishes those outcomes. | Use “Gemini 4 Neon reviewed the earlier version and GPT 6.3 Astra reviewed the final gpg version”. Keep both reviewers in the evidence record and exclude the empty response.
+
+NON-BLOCKING:
+- S6, S7: “cut by GPT 6.3 Astra; gpg change and tests by Claude Opus 5.5” joins unlike constructions. | Use parallel attributions within the single parenthesised disclosure: “reply drafted by Claude Fable 5.1 and shortened by GPT 6.3 Astra, gpg change and tests by Claude Opus 5.5”. D5.1 and [Marek's disclosure guidance](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/338) favor one sentence.
+- The plan dates the head change at 02:28Z. | Correct the internal note: GitHub records the force-push at 02:22Z. The later timestamp belongs to the reply. Store the full current head SHA in `pr_head_seen`. ([github.com](https://github.com/QubesOS/qubes-builder-gentoo/pull/15))
+- The proposed council and style checks need their results carried into the refreshed item. | Replace the old `council_record`, `council_last_round`, `new_disclosure` and `style_check` values with the final evidence. Record each model's actual role, answer every D6 warning and repeat the independent review if the text changes.
+- Preserve the original answer and edit only its final line. | Recheck the body hash and quotations before applying. Add no test narration, folds, proof links or further reply. D2.6 governs PR bodies; D5.1 governs this comment. The [later reply](https://github.com/QubesOS/qubes-builder-gentoo/pull/15#issuecomment-7792864269) already answers DemiMarie. ([github.com](https://github.com/QubesOS/qubes-builder-gentoo/pull/15))
+
+CHOICE: A, with the corrections above. B leaves the earlier code review undisclosed. C changes the meaning of an answer after a maintainer responded and duplicates the later explanation. A preserves the discussion while giving each reviewer accurate credit, consistent with PRS.md §§5 and 7 and [the project's disclosure guidance](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/338).
+
+VERDICT: blocks submission

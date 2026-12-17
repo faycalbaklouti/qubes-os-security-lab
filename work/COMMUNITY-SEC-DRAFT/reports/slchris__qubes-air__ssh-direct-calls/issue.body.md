@@ -24,9 +24,9 @@ The comments and note `[C1]` need correcting. So do the two design documents tha
 
 The [security controls document](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/docs/security-controls.md?plain=1#L641) lists deleting or hardening the SSH transport as an open decision. Do you plan to keep it? If so, line 68 should go.
 
-Setup, policies, parser checks and the three runs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/TRACKER_SHA/proofs/slchris__qubes-air__direct-transport-calls/ssh.md
+Setup, policies, parser checks and the three runs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0140b6104c178a4fbbcd626ae2595104ed77f7f2/proofs/slchris__qubes-air__direct-transport-calls/ssh.md
 
-The gRPC policy in qubes-salt-config has the same kind of rule: SALT_CONFIG_ISSUE_URL
+The gRPC policy in qubes-salt-config has the same kind of rule: https://github.com/slchris/qubes-salt-config/issues/98
 
 <details>
 <summary>Run 1, test policy with the direct allow rules: both direct calls reach the SSH transport</summary>

@@ -57,3 +57,13 @@ All four are our own issues. The older queue items for them are held or done (B2
 
 - #11363 and heads#2280 need a Claude writer that accepts their fact sheets, for example Fable 5.2 once access is back. Both were also declined on 16 Dec.
 - #11325 needs a writer run that returns text. It also needs a proof page with a README, because its proof is a raw trace file, which models_step.py skips.
+
+## Hold fix 1 for #11413 (17 Dec, answers the 03:01Z pre-judge hold)
+
+- Point 2, step 5: fixed. Steps 5 to 7 now split the rename, the first start (which succeeds) and the second start followed by create or resize. Actual says the failures begin at step 7 and happen while the other qube runs. The summary now claims only that start recovers after the qube stops, which is what the proof page shows. The new body is `ISSUE-qubes-issues-11413/body.md` (sha256 `b97635e2...`). The held version is kept as `body.held-1.md`.
+- Point 1, model list: left to the pipeline, because this lane can't publish. Run `models_step.py SG-D3-D6-BODIES-FACTS-qubes-issues-11413` before the pre-judge. It writes the section from the item's `models` record (three hold-fix keys added), repoints both 670b137 links in body.md and updates body_sha256.
+- Council: PLAN.md got a hold-fix section. Plan round 1 (GPT 6.3 Astra) had one blocking point: retag as `[bug:low]`, because only denial of service was shown. I rejected it with reasons, since the earlier judges and the 03:01Z pre-judge kept `sec:low`, and I flagged it for the orchestrator in the item's notes. Its other points were applied. Cut-only round 2 on the body and the title was clean. The six body cuts were taken. The one-word title cut was rejected, so the live title stays. Records are in `COUNCIL/SG-D3-D6-BODIES-FACTS-11413-holdfix1/`.
+- style-check `--kind issue --repo QubesOS/qubes-issues` with the live title: 0 failures, 0 warnings. The INFO passives and the one S2 note stay, because their subject is the topic or the condition comes first on purpose.
+- Checked again: the live body is unchanged (`bf5b635c...`, snapshot 02:43:28Z, 0 comments). QubesOS/qubes-anaconda-addon#31 is still open, not merged and not a draft.
+- Models: every hold-fix edit, PLAN.md, RESPONSES.md and the item update are by Claude Opus 5.5 (this session). GPT 6.3 Astra did the critiques only.
+- skills loaded line is in NOTES.md.

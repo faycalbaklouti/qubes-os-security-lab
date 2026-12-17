@@ -102,7 +102,7 @@ class Poster(Applier):
         m = re.fullmatch(r"([\w.-]+)/([\w.-]+)(#\d+)?", v["target"])
         if not m or bool(m.group(3)) != numbered:
             raise Refused("verdict target %r is not owner/repo%s" % (v["target"], "#N" if numbered else ""))
-        item_target = (it.get("target") or "").split("#issuecomment-")[0]
+        item_target = re.split(r"#(?:issuecomment-|discussion_r)", it.get("target") or "", maxsplit=1)[0]
         if item_target.startswith("https://github.com/"):
             p = item_target[len("https://github.com/"):].split("/")
             if len(p) >= 4 and p[2] in ("issues", "pull"):
@@ -114,13 +114,15 @@ class Poster(Applier):
         self.number = int(m.group(3)[1:]) if numbered else None
 
         self.comment_id = None
+        self.comment_api_path = None
         if self.kind == "comment-edit":
             cid = v.get("comment_id") or it.get("comment_id")
-            if cid is None and "#issuecomment-" in str(it.get("target") or ""):
-                try:
-                    cid = int(str(it["target"]).split("#issuecomment-", 1)[1].split()[0])
-                except ValueError:
-                    cid = None
+            for src_val in (it.get("target"), it.get("target_url")):
+                if cid is not None:
+                    break
+                cm = re.search(r"#(?:issuecomment-|discussion_r)(\d+)", str(src_val or ""))
+                if cm:
+                    cid = int(cm.group(1))
             if not isinstance(cid, int) or cid <= 0:
                 raise Refused("comment-edit needs an integer comment_id")
             if it.get("comment_id") is not None and v.get("comment_id") is not None and it["comment_id"] != v["comment_id"]:
@@ -128,6 +130,12 @@ class Poster(Applier):
             if not v.get("old_body_sha256"):
                 raise Refused("comment-edit verdict without old_body_sha256")
             self.comment_id = cid
+            is_review = (v.get("comment_type") == "pull-review-comment"
+                         or it.get("comment_type") == "pull-review-comment"
+                         or "#discussion_r" in str(it.get("target_url") or "")
+                         or "#discussion_r" in str(it.get("target") or ""))
+            self.comment_api_path = "/repos/%s/%s/comments/%d" % (
+                self.slug, "pulls" if is_review else "issues", self.comment_id)
 
         self.planned = set(it.get("planned") or [])
         self.body_bytes = self.approved_file("body_file", "body_sha256")
@@ -271,7 +279,7 @@ class Poster(Applier):
             if final != self.title:
                 raise Hold("the final title %r differs from the verdict's %r" % (final, self.title))
         elif self.kind == "comment-edit":
-            c_obj, _ = self.api("GET", "/repos/%s/issues/comments/%d" % (self.slug, self.comment_id))
+            c_obj, _ = self.api("GET", self.comment_api_path)
             if (c_obj.get("user") or {}).get("login") != ME:
                 raise Hold("comment %d was posted by %s, not by %s" % (self.comment_id,
                                                                        (c_obj.get("user") or {}).get("login"), ME))
@@ -509,7 +517,7 @@ class Poster(Applier):
                                        " as %s" % self.state_reason if self.state_reason else "")
 
     def publish_comment_edit(self):
-        path = "/repos/%s/issues/comments/%d" % (self.slug, self.comment_id)
+        path = self.comment_api_path
         posted, _ = self.api("PATCH", path, {"body": self.body})
         self.result_url = posted.get("html_url") or self.edit_comment_obj.get("html_url")
         self.done_steps.append("PATCHed comment %d" % self.comment_id)

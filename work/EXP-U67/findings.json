@@ -1,0 +1,82 @@
+[
+  {
+    "id": "EXP-U67-01",
+    "title": "x86/gnttab: GNTTABOP_cache_flush overruns page boundary via unaligned flush_area_local() on Xen 4.18-4.20",
+    "component": "xen (xen/common/grant_table.c, xen/arch/x86/include/asm/flushtlb.h, xen/arch/x86/flushtlb.c)",
+    "version": "Qubes R4.3 xen-hypervisor-4.19.6-9 (RELEASE-4.19.6 54ee7c511a + qubes-vmm-xen release4.3 60777e8); upstream stable-4.19 (f671f965a5) and stable-4.20 (fd2ecf4e2b). Fixed on 4.21+/4.22/staging by 5642a6055c.",
+    "attacker": "Unprivileged x86 PV guest kernel (on Qubes R4.3: PV qube or compromised PV device-model stubdomain)",
+    "victim": "Xen hypervisor Ring 0 (host crash via unhandled #PF on CLFLUSH) / adjacent physical page cache lines",
+    "config": "Default Qubes OS R4.3 (PV stubdomains for HVM qubes; PV qubes); Xen 4.18-4.20 x86 PV guests. Release build crash requires target MFN adjacent to unmapped directmap boundary (non-2MiB-aligned E820 RAM end, present on real UEFI hosts such as perf2bm); debug build hits unmapped adjacent mapcache slot.",
+    "boundary": "Unprivileged PV guest -> Xen hypervisor Ring 0 virtual memory",
+    "kind": "sec (Xen host crash) / bug (Qubes DoS-only unless non-DoS impact shown)",
+    "severity": "mid (Xen) / low-mid (Qubes; DoS-only, fixed on 4.21+)",
+    "evidence_tier": "source analysis + benign live nested-KVM Xen 4.19.6-9/stable-4.22/staging reachability verification (no crash payload executed in this lane)",
+    "reproduced": false,
+    "benign_reachability_verified": true,
+    "poc_path": "finding-01/poc/",
+    "patch_path": "finding-01/PATCH-SPEC.md",
+    "prose_spec_path": "finding-01/PROSE-SPEC.md",
+    "report_path": "finding-01/report.md",
+    "upstream_repo": "xenbits.xen.org/git-http/xen.git (stable-4.19, stable-4.20) & QubesOS/qubes-vmm-xen (release4.3)",
+    "routing": "hold for independent Claude Opus 5.5 verifier (EXP-U67-ver); if confirmed as Xen security issue, Claude writer drafts plain bug report (no patch) to security@xenproject.org alone with explicit no-embargo/public-repo notice",
+    "duplicate_check": "No duplicate across xenbits XSA 1..552 (checked 2026-12-17; XSA-519 is Arm RO-grant/underflow, XSA-520 is refcount leak), tracker docs/submissions.md, advisories/, verification/xen-recheck-2026-12-12/, JUDGE-QUEUE/{items,claimed,done,held}, or GITHUB-SNAPSHOT/INDEX.json"
+  },
+  {
+    "id": "EXP-U67-02",
+    "title": "xen/domain: gnttab_release_mappings() drops foreign grant references before pci_release_devices() and iommu_free_pgtables() during domain_kill()",
+    "component": "xen (xen/common/domain.c, xen/common/grant_table.c, xen/arch/x86/domain.c, xen/arch/arm/domain.c) + libxl (tools/libs/light/libxl_pci.c)",
+    "version": "Qubes R4.3 xen-hypervisor-4.19.6-9 (54ee7c511a + 60777e8), upstream 4.22.0 (d45d5687f1), stable-4.22 (59e7e39179), staging (bc0508cfb9); x86 and Arm.",
+    "attacker": "Dying guest domain with an assigned DMA-capable PCI device and active writable foreign grant mappings",
+    "victim": "Granting domain or Xen heap consumer receiving the prematurely unpinned page (DMA use-after-free)",
+    "config": "Requires XEN_DOMCTL_destroydomain (domain_kill) while a PCI device remains assigned to the dying domain (direct xc_domain_destroy, non-libxl toolstack, or libxl after xc_deassign_device fails, which libxl_pci.c:2352 silently overwrites with rc=0). Normal Qubes/libxl shutdown deassigns PCI devices first.",
+    "boundary": "Dying PCI-passthrough domain -> granting domain / Xen heap (cross-domain DMA isolation)",
+    "kind": "sec (candidate; low priority due to deassign-failure/direct-destroy precondition)",
+    "severity": "low (precondition: PCI still assigned at domain_kill)",
+    "evidence_tier": "source analysis + git-history trace (b1ee10be5625 / XSA-380 vs db74dfce1649) + nested VT-d config verification (no DMA UAF exploit executed in this lane)",
+    "reproduced": false,
+    "poc_path": "finding-02/poc/",
+    "patch_path": "finding-02/PATCH-SPEC.md",
+    "prose_spec_path": "finding-02/PROSE-SPEC.md",
+    "report_path": "finding-02/report.md",
+    "upstream_repo": "xenbits.xen.org/git-http/xen.git (staging, stable-4.22, stable-4.19)",
+    "routing": "hold for independent Claude Opus 5.5 verifier (EXP-U67-ver); if confirmed as Xen security issue, Claude writer drafts plain bug report (no patch) to security@xenproject.org alone with explicit no-embargo/public-repo notice; otherwise tracker-only note",
+    "duplicate_check": "No duplicate across xenbits XSA 1..552 (checked 2026-12-17; XSA-380 moved gnttab_release_mappings into domain_teardown; XSA-535/537 are distinct p2m/add_to_physmap flush issues), tracker docs/submissions.md, advisories/, verification/xen-recheck-2026-12-12/, JUDGE-QUEUE, or GITHUB-SNAPSHOT"
+  },
+  {
+    "id": "EXP-U67-N01",
+    "title": "Qubes R4.4 qubes-vmm-xen main (4.22.0-1, 9b0525d) does not yet apply XSA-552 (QSB-131)",
+    "component": "QubesOS/qubes-vmm-xen (main)",
+    "version": "4.22.0-1 (9b0525d)",
+    "status": "tracker-only (non-security packaging gap already covered in principle by EXP-U56-N02 / Qubes R4.4 4.22.0 refresh; fixed in upstream stable-4.22 59e7e39179)",
+    "kind": "bug",
+    "severity": "info",
+    "evidence_tier": "source comparison (wt-4.22.0 d45d5687f1 vs wt-stable-4.22 59e7e39179)",
+    "reproduced": false,
+    "upstream_repo": "QubesOS/qubes-vmm-xen",
+    "duplicate_check": "Related to EXP-U56-N02 (R4.4 Xen 4.22.0 pending 4.22.1/stable-4.22 rebase)"
+  },
+  {
+    "id": "EXP-U67-D01",
+    "title": "11327-02 (vCPU secondary time area remote update race) is identical to published XSA-552 (QSB-131)",
+    "status": "duplicate",
+    "duplicate_of": "XSA-552 / QSB-131 (published 2026-12-15 19:21 UTC); already superseded and withdrawn in JUDGE-QUEUE/held/XKe2e2-xen-02-vcpu-time-remote-update.md; verified R4.3 patches 0513/0514 match xenbits xsa552-4.19-{1,2}.patch byte-for-byte"
+  },
+  {
+    "id": "EXP-U67-D02",
+    "title": "XSA-520 page reference leak in _cache_flush() when !owner->grant_table is absent from R4.3 4.19.6-9",
+    "status": "duplicate",
+    "duplicate_of": "XSA-520 (fixed on stable-4.19 3fce8895d9; rated No / DoS-only by Qubes team in qubes-xsa-tracker-verdicts.txt and tracked in EXP-U24-03); would also be eliminated by backporting 5642a6055c for EXP-U67-01"
+  },
+  {
+    "id": "EXP-U67-D03",
+    "title": "get_paged_frame() hits ASSERT_UNREACHABLE() on debug builds when p2m_mmio_direct returns -EPERM",
+    "status": "duplicate",
+    "duplicate_of": "tracker item 11327-09 (debug-only; release builds return GNTST_bad_page)"
+  },
+  {
+    "id": "EXP-U67-D04",
+    "title": "PV GNTTABOP_transfer M2P race between assign_pages() and guest_physmap_add_page()",
+    "status": "duplicate",
+    "duplicate_of": "tracker item h10-02 / Advisory 22 (blocked for HVM/PVH callers)"
+  }
+]

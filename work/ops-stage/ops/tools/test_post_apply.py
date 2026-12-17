@@ -207,8 +207,13 @@ class FakeGitHub:
                                          reply_to=int(mt.group(2))), None
         mt = re.fullmatch(r"/(issues|pulls)/comments/(\d+)", rest)
         if mt:
-            found = [c for c in self.comments if c["id"] == int(mt.group(2))]
-            return (200, found[0], None) if found else (404, {"message": "Not Found"}, None)
+            want_review = mt.group(1) == "pulls"
+            found = [c for c in self.comments if c["id"] == int(mt.group(2)) and c["review"] == want_review]
+            if not found:
+                return 404, {"message": "Not Found"}, None
+            if m == "PATCH" and "body" in (body or {}):
+                found[0]["body"] = self.stored(body["body"])
+            return 200, found[0], None
         return 404, {"message": "Not Found"}, None
 
 
@@ -458,6 +463,43 @@ def test_issue_edit_body_only_keeps_the_title(env):
     assert pa.main(["T-1"]) == 0
     live = env.gh.issues[(SLUG, 7)]
     assert (live["title"], live["body"]) == (OLD_TITLE, PR_BODY)
+
+
+def test_comment_edit_issue_comment(env):
+    old_c = env.gh.add_comment(SLUG, 5, iso(-40), user=ME, body="old issue comment\n")
+    env.write_item("comment-edit", body=COMMENT,
+                   item_over={"target": "%s#5" % SLUG, "comment_id": old_c["id"]},
+                   target="%s#5" % SLUG, target_state_seen="open", last_other_activity_seen=env.seen,
+                   comment_id=old_c["id"], old_body_sha256=sha(old_c["body"]))
+    assert pa.main(["T-1"]) == 0
+    assert old_c["body"] == COMMENT
+    assert changes(env) == [("PATCH", "/repos/QubesOS/r/issues/comments/%d" % old_c["id"])]
+
+
+def test_comment_edit_pull_review_comment(env):
+    old_c = env.gh.add_comment(SLUG, 1, iso(-40), user=ME, body="old review comment\n", review=True)
+    env.write_item("comment-edit", body=COMMENT,
+                   item_over={"target": "%s#1" % SLUG,
+                              "target_url": "https://github.com/%s/pull/1#discussion_r%d" % (SLUG, old_c["id"]),
+                              "comment_id": old_c["id"], "comment_type": "pull-review-comment"},
+                   target="%s#1" % SLUG, target_state_seen="open", last_other_activity_seen=env.seen,
+                   comment_id=old_c["id"], old_body_sha256=sha(old_c["body"]))
+    assert pa.main(["T-1"]) == 0
+    assert old_c["body"] == COMMENT
+    assert changes(env) == [("PATCH", "/repos/QubesOS/r/pulls/comments/%d" % old_c["id"])]
+
+
+def test_comment_edit_pull_review_comment_mismatch_holds(env):
+    old_c = env.gh.add_comment(SLUG, 1, iso(-40), user=ME, body="live body changed\n", review=True)
+    env.write_item("comment-edit", body=COMMENT,
+                   item_over={"target": "%s#1" % SLUG, "comment_id": old_c["id"],
+                              "comment_type": "pull-review-comment"},
+                   target="%s#1" % SLUG, target_state_seen="open", last_other_activity_seen=env.seen,
+                   comment_id=old_c["id"], old_body_sha256=sha("stale body\n"))
+    assert pa.main(["T-1"]) == 1
+    assert "old_body_sha256 differs" in held_text(env)
+    assert old_c["body"] == "live body changed\n"
+    assert not changes(env)
 
 
 @pytest.mark.parametrize("title, template, type_id", [

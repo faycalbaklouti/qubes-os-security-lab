@@ -127,7 +127,7 @@ This answers the user's question of whether to omit important details: nothing i
 
 ### 5.3 Give writers a one-page brief and real examples
 
-The writer card in Appendix A replaces the RULES section of the writer briefs. It comes with three complete texts from the target repository, picked by kind. Most should be merged PRs written by maintainers. Where the framing helps, add one of hippalectryon-0's AI-assisted PRs. Marek wrote of that contributor's work: "Most are nice, you clearly reviewed what LLM produced" ([qubes-devel](http://www.mail-archive.com/<email>/msg06016.html)). The quote tables in the skill's `examples.md` become full texts.
+The writer card in Appendix A replaces the RULES section of the writer briefs. It comes with three complete texts from the target repository, picked by kind. Most should be merged PRs written by maintainers. Where the framing helps, add one of hippalectryon-0's AI-assisted PRs. Marek wrote of that contributor's work: "Most are nice, you clearly reviewed what LLM produced" ([qubes-devel](http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html)). The quote tables in the skill's `examples.md` become full texts.
 
 Writer lanes run without the workspace `AGENTS.md` and the posting skills, since they don't post. The ban lists stay in `style_check.py` and out of the writer's prompt. The task and the length target go at the end of the brief.
 

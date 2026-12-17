@@ -1,0 +1,397 @@
+xen/common/memory.c:guest_remove_page: DIFFERS (12 changed lines)
+--- /tmp/exp-u68-a	2026-12-17 03:20:30.408281268 +0000
++++ /tmp/exp-u68-b	2026-12-17 03:20:30.408281268 +0000
+@@ -1,6 +1,6 @@
+ int guest_remove_page(struct domain *d, unsigned long gmfn)
+ {
+-    struct page_info *page = NULL;
++    struct page_info *page;
+ #ifdef CONFIG_X86
+     p2m_type_t p2mt;
+ #endif
+@@ -121,20 +121,14 @@
+     if ( !rc && !is_domain_direct_mapped(d) )
+         put_page_alloc_ref(page);
+ 
++    put_page(page);
++
+ #ifdef CONFIG_X86
+  out_put_gfn:
+     put_gfn(d, gmfn);
+ #endif
+ 
+     /*
+-     * Do the final put page after the p2m flush possibly done when putting the
+-     * gfn.  Otherwise we risk freeing the page while there are stale p2m TLB
+-     * entries.
+-     */
+-    if ( page )
+-        put_page(page);
+-
+-    /*
+      * Filter out -ENOENT return values that aren't a result of an empty p2m
+      * entry.
+      */
+
+xen/common/memory.c:decrease_reservation: same
+xen/common/memory.c:memory_exchange: same
+xen/common/memory.c:xenmem_add_to_physmap: DIFFERS (10 changed lines)
+--- /tmp/exp-u68-a	2026-12-17 03:20:30.413281167 +0000
++++ /tmp/exp-u68-b	2026-12-17 03:20:30.413281167 +0000
+@@ -23,20 +23,14 @@
+     if ( !rc && !is_domain_direct_mapped(d) )
+         put_page_alloc_ref(page);
+ 
++    put_page(page);
++
+ #ifdef CONFIG_X86
+  out_put_gfn:
+     put_gfn(d, gmfn);
+ #endif
+ 
+     /*
+-     * Do the final put page after the p2m flush possibly done when putting the
+-     * gfn.  Otherwise we risk freeing the page while there are stale p2m TLB
+-     * entries.
+-     */
+-    if ( page )
+-        put_page(page);
+-
+-    /*
+      * Filter out -ENOENT return values that aren't a result of an empty p2m
+      * entry.
+      */
+
+xen/common/memory.c:xenmem_add_to_physmap_batch: same
+xen/common/memory.c:populate_physmap: DIFFERS (45 changed lines)
+--- /tmp/exp-u68-a	2026-12-17 03:20:30.417281086 +0000
++++ /tmp/exp-u68-b	2026-12-17 03:20:30.417281086 +0000
+@@ -114,7 +114,20 @@
+             }
+             else
+             {
+-                page = alloc_domheap_pages(d, a->extent_order, a->memflags);
++                unsigned int scrub_start = 0;
++                unsigned int memflags =
++                    a->memflags | (d->creation_finished ? 0
++                                                        : (MEMF_no_scrub |
++                                                           MEMF_keep_scrub));
++                nodeid_t node =
++                    (a->memflags & MEMF_exact_node) ? MEMF_get_node(a->memflags)
++                                                    : NUMA_NO_NODE;
++
++                page = get_stashed_allocation(d, a->extent_order, node,
++                                              &scrub_start);
++
++                if ( !page )
++                    page = alloc_domheap_pages(d, a->extent_order, memflags);
+ 
+                 if ( unlikely(!page) )
+                 {
+@@ -125,6 +138,36 @@
+                     goto out;
+                 }
+ 
++                if ( memflags & MEMF_no_scrub )
++                {
++                    unsigned int dirty_cnt = 0;
++
++                    /* Check if there's anything to scrub. */
++                    for ( j = scrub_start; j < (1U << a->extent_order); j++ )
++                    {
++                        if ( !test_and_clear_bit(_PGC_need_scrub,
++                                                 &page[j].count_info) )
++                            continue;
++
++                        scrub_one_page(&page[j], true);
++
++                        if ( (j + 1) != (1U << a->extent_order) &&
++                             !(++dirty_cnt & 0xff) &&
++                             hypercall_preempt_check() )
++                        {
++                            a->preempted = 1;
++                            stash_allocation(d, page, a->extent_order, j + 1);
++                            goto out;
++                        }
++                    }
++
++                    if ( assign_page(page, a->extent_order, d, memflags) )
++                    {
++                        free_domheap_pages(page, a->extent_order);
++                        goto out;
++                    }
++                }
++
+                 if ( unlikely(a->memflags & MEMF_no_tlbflush) )
+                 {
+                     for ( j = 0; j < (1U << a->extent_order); j++ )
+
+xen/arch/x86/mm/p2m.c:xenmem_add_to_physmap_one: DIFFERS (25 changed lines)
+--- /tmp/exp-u68-a	2026-12-17 03:20:30.422280985 +0000
++++ /tmp/exp-u68-b	2026-12-17 03:20:30.422280985 +0000
+@@ -5,15 +5,13 @@
+     unsigned long idx,
+     gfn_t gfn)
+ {
+-    struct page_info *page = NULL, *prev_page = NULL;
++    struct page_info *page = NULL;
+     unsigned long gmfn = 0 /* gcc ... */, old_gfn;
+     mfn_t prev_mfn;
+     int rc = 0;
+     mfn_t mfn = INVALID_MFN;
+     p2m_type_t p2mt;
+ 
+-    ASSERT(!p2m_locked_by_me(p2m_get_hostp2m(d)));
+-
+     switch ( space )
+     {
+     case XENMAPSPACE_shared_info:
+@@ -69,15 +67,8 @@
+      * general, for pages which can subsequently be freed this imperative:
+      * Upon freeing we wouldn't be able to find other mappings in the P2M
+      * (unless we did a brute force search).
+-     *
+-     * FIXME: remove a shared p2m entry directly, without unsharing first.
+      */
+-    prev_mfn = get_gfn_unshare(d, gfn_x(gfn), &p2mt);
+-    if ( p2m_is_shared(p2mt) )
+-    {
+-        rc = -ENOMEM;
+-        goto put_all;
+-    }
++    prev_mfn = get_gfn(d, gfn_x(gfn), &p2mt);
+ 
+     /* XENMAPSPACE_gmfn: Check if the MFN is associated with another GFN. */
+     old_gfn = get_gpfn_from_mfn(mfn_x(mfn));
+@@ -97,17 +88,8 @@
+             /* Special pages are simply unhooked from this phys slot. */
+             rc = p2m_remove_page(d, gfn, prev_mfn, PAGE_ORDER_4K);
+         else if ( !mfn_eq(mfn, prev_mfn) )
+-        {
+-            prev_page = mfn_to_page(prev_mfn);
+-            if ( !get_page(prev_page, d) )
+-            {
+-                prev_page = NULL;
+-                rc = -ENXIO;
+-                goto put_all;
+-            }
+             /* Normal domain memory is freed, to avoid leaking memory. */
+             rc = guest_remove_page(d, gfn_x(gfn));
+-        }
+     }
+ 
+     /* Unmap from old location, if any. */
+@@ -149,8 +131,5 @@
+     if ( page )
+         put_page(page);
+ 
+-    if ( prev_page )
+-        put_page(prev_page);
+-
+     return rc;
+ }
+\ No newline at end of file
+
+xen/arch/x86/mm/p2m.c:p2m_add_page: same
+xen/arch/x86/mm/p2m.c:p2m_remove_entry: DIFFERS (9 changed lines)
+--- /tmp/exp-u68-a	2026-12-17 03:20:30.426280904 +0000
++++ /tmp/exp-u68-b	2026-12-17 03:20:30.426280904 +0000
+@@ -15,9 +15,9 @@
+         mfn_t mfn_return = p2m->get_entry(p2m, gfn_add(gfn, i), &t, &a, 0,
+                                           &cur_order, NULL);
+ 
+-        if ( p2m_is_valid(t) &&
+-             (!mfn_valid(mfn) || t == p2m_mmio_direct ||
+-              !mfn_eq(mfn_add(mfn, i), mfn_return)) )
++        if ( p2m_is_any_ram(t) || p2m_is_broken(t)
++             ? !mfn_valid(mfn) || !mfn_eq(mfn_add(mfn, i), mfn_return)
++             : !p2m_is_hole(t) || !mfn_eq(mfn, INVALID_MFN) )
+             return -EILSEQ;
+ 
+         i += (1UL << cur_order) -
+@@ -30,7 +30,10 @@
+         {
+             p2m->get_entry(p2m, gfn_add(gfn, i), &t, &a, 0, NULL, NULL);
+             if ( !p2m_is_special(t) && !p2m_is_shared(t) )
++            {
+                 set_gpfn_from_mfn(mfn_x(mfn) + i, INVALID_M2P_ENTRY);
++                paging_mark_pfn_clean(p2m->domain, _pfn(gfn_x(gfn) + i));
++            }
+         }
+     }
+ 
+
+xen/arch/x86/mm/p2m.c:p2m_set_entry: same
+xen/arch/x86/mm/p2m.c:set_typed_p2m_entry: DIFFERS (2 changed lines)
+--- /tmp/exp-u68-a	2026-12-17 03:20:30.430280823 +0000
++++ /tmp/exp-u68-b	2026-12-17 03:20:30.430280823 +0000
+@@ -74,6 +74,7 @@
+                 {
+                     ASSERT(mfn_valid(mfn_add(omfn, i)));
+                     set_gpfn_from_mfn(mfn_x(omfn) + i, INVALID_M2P_ENTRY);
++                    paging_mark_pfn_clean(d, _pfn(gfn_x(gfn) + i));
+ 
+                     ioreq_request_mapcache_invalidate(d);
+                 }
+@@ -95,6 +96,7 @@
+         {
+             ASSERT(mfn_valid(mfn_add(omfn, i)));
+             set_gpfn_from_mfn(mfn_x(omfn) + i, INVALID_M2P_ENTRY);
++            paging_mark_pfn_clean(d, _pfn(gfn_x(gfn) + i));
+         }
+ 
+         ioreq_request_mapcache_invalidate(d);
+
+xen/arch/x86/mm/p2m.c:p2m_change_type_one: same
+xen/arch/x86/mm/p2m.c:change_type_range: same
+xen/arch/x86/mm/p2m.c:p2m_add_foreign: DIFFERS (24 changed lines)
+--- /tmp/exp-u68-a	2026-12-17 03:20:30.439280641 +0000
++++ /tmp/exp-u68-b	2026-12-17 03:20:30.439280641 +0000
+@@ -3,12 +3,10 @@
+ {
+     p2m_type_t p2mt, p2mt_prev;
+     mfn_t prev_mfn, mfn;
+-    struct page_info *page, *prev_page = NULL;
++    struct page_info *page;
+     int rc;
+     struct domain *fdom;
+ 
+-    ASSERT(!p2m_locked_by_me(p2m_get_hostp2m(tdom)));
+-
+     if ( !arch_acquire_resource_check(tdom) )
+         return -EPERM;
+ 
+@@ -48,30 +46,15 @@
+     mfn = page_to_mfn(page);
+ 
+     /* Remove previously mapped page if it is present. */
+-    prev_mfn = get_gfn_unshare(tdom, gpfn, &p2mt_prev);
+-    if ( p2m_is_shared(p2mt_prev) )
+-    {
+-        rc = -ENOMEM;
+-        goto put_both;
+-    }
+-
++    prev_mfn = get_gfn(tdom, gpfn, &p2mt_prev);
+     if ( mfn_valid(prev_mfn) )
+     {
+         if ( is_special_page(mfn_to_page(prev_mfn)) )
+             /* Special pages are simply unhooked from this phys slot */
+             rc = p2m_remove_page(tdom, _gfn(gpfn), prev_mfn, 0);
+         else
+-        {
+-            prev_page = mfn_to_page(prev_mfn);
+-            if ( !get_page(prev_page, tdom) )
+-            {
+-                prev_page = NULL;
+-                rc = -ENXIO;
+-                goto put_both;
+-            }
+             /* Normal domain memory is freed, to avoid leaking memory. */
+             rc = guest_remove_page(tdom, gpfn);
+-        }
+         if ( rc )
+             goto put_both;
+     }
+@@ -94,9 +77,6 @@
+      */
+     put_gfn(tdom, gpfn);
+ 
+-    if ( prev_page )
+-        put_page(prev_page);
+-
+  put_one:
+     put_page(page);
+ 
+
+xen/arch/x86/mm/p2m-ept.c:ept_set_entry: DIFFERS (2 changed lines)
+--- /tmp/exp-u68-a	2026-12-17 03:20:30.442280580 +0000
++++ /tmp/exp-u68-b	2026-12-17 03:20:30.442280580 +0000
+@@ -206,7 +206,7 @@
+     if ( is_epte_present(&old_entry) )
+         ept_free_entry(p2m, &old_entry, target);
+ 
+-    if ( entry_written && p2m_is_hostp2m(p2m) )
++    if ( hvm_altp2m_supported() && entry_written && p2m_is_hostp2m(p2m) )
+     {
+         ret = p2m_altp2m_propagate_change(d, _gfn(gfn), mfn, order, p2mt, p2ma);
+         if ( !rc )
+
+xen/arch/x86/mm/p2m-ept.c:ept_get_entry: same
+xen/arch/x86/mm/p2m-ept.c:ept_next_level: same
+xen/arch/x86/mm/p2m-ept.c:ept_split_super_page: same
+xen/arch/x86/mm/p2m-ept.c:resolve_misconfig: DIFFERS (7 changed lines)
+--- /tmp/exp-u68-a	2026-12-17 03:20:30.448280458 +0000
++++ /tmp/exp-u68-b	2026-12-17 03:20:30.448280458 +0000
+@@ -66,11 +66,10 @@
+     if ( gmtrr_mtype == -EADDRNOTAVAIL )
+         return -1;
+ 
+-    gmtrr_mtype = v ? mtrr_get_type(&v->arch.hvm.mtrr,
+-                                    gfn_x(gfn) << PAGE_SHIFT, order)
++    gmtrr_mtype = v ? mtrr_get_type(&v->arch.hvm.mtrr, gfn_to_gaddr(gfn),
++                                    order)
+                     : X86_MT_WB;
+-    hmtrr_mtype = mtrr_get_type(&mtrr_state, mfn_x(mfn) << PAGE_SHIFT,
+-                                order);
++    hmtrr_mtype = mtrr_get_type(&mtrr_state, mfn_to_maddr(mfn), order);
+     if ( gmtrr_mtype < 0 || hmtrr_mtype < 0 )
+         return -1;
+ 
+
+xen/arch/x86/mm/p2m-pt.c:p2m_pt_set_entry: DIFFERS (3 changed lines)
+--- /tmp/exp-u68-a	2026-12-17 03:20:30.451280398 +0000
++++ /tmp/exp-u68-b	2026-12-17 03:20:30.451280398 +0000
+@@ -30,9 +30,6 @@
+     if ( !sve )
+         return -EOPNOTSUPP;
+ 
+-    if ( gfn >> (L4_PAGETABLE_SHIFT + PAGETABLE_ORDER - PAGE_SHIFT) )
+-        return -EINVAL;
+-
+     if ( tb_init_done )
+     {
+         struct {
+
+xen/arch/x86/mm/p2m-pt.c:p2m_pt_get_entry: same
+xen/arch/x86/mm/p2m-pt.c:p2m_find_entry: same
+xen/arch/x86/mm/p2m-pt.c:p2m_next_level: same
+xen/arch/x86/mm/p2m-pt.c:do_recalc: same
+xen/drivers/passthrough/iommu.c:iommu_map: same
+xen/drivers/passthrough/iommu.c:iommu_unmap: same
+xen/drivers/passthrough/iommu.c:iommu_legacy_map: same
+xen/drivers/passthrough/iommu.c:iommu_legacy_unmap: same
+xen/drivers/passthrough/iommu.c:iommu_iotlb_flush: same
+xen/drivers/passthrough/iommu.c:iommu_iotlb_flush_all: same
+xen/drivers/passthrough/vtd/iommu.c:intel_iommu_map_page: same
+xen/drivers/passthrough/vtd/iommu.c:intel_iommu_unmap_page: same
+xen/drivers/passthrough/vtd/iommu.c:addr_to_dma_page_maddr: same
+xen/drivers/passthrough/vtd/iommu.c:iommu_flush_iotlb_pages: missing in a
+xen/drivers/passthrough/amd/iommu_map.c:amd_iommu_map_page: same
+xen/drivers/passthrough/amd/iommu_map.c:amd_iommu_unmap_page: same
+xen/drivers/passthrough/amd/iommu_map.c:iommu_pde_from_dfn: same
+xen/drivers/passthrough/amd/iommu_map.c:amd_iommu_flush_iotlb_pages: same
+xen/arch/x86/hvm/grant_table.c:replace_grant_p2m_mapping: DIFFERS (5 changed lines)
+--- /tmp/exp-u68-a	2026-12-17 03:20:30.481279790 +0000
++++ /tmp/exp-u68-b	2026-12-17 03:20:30.482279770 +0000
+@@ -2,8 +2,7 @@
+                               uint64_t new_addr, unsigned int flags)
+ {
+     unsigned long gfn = (unsigned long)(addr >> PAGE_SHIFT);
+-    p2m_type_t type, exp_type = (flags & GNTMAP_readonly) ? p2m_grant_map_ro
+-                                                          : p2m_grant_map_rw;
++    p2m_type_t type;
+     mfn_t old_mfn;
+     struct domain *d = current->domain;
+ 
+@@ -11,7 +10,7 @@
+         return GNTST_general_error;
+ 
+     old_mfn = get_gfn_query(d, gfn, &type);
+-    if ( type != exp_type || !mfn_eq(old_mfn, frame) )
++    if ( !p2m_is_grant(type) || !mfn_eq(old_mfn, frame) )
+     {
+         put_gfn(d, gfn);
+         gdprintk(XENLOG_WARNING,
+
+xen/arch/x86/hvm/grant_table.c:create_grant_p2m_mapping: same

@@ -1,0 +1,15 @@
+REPLACE "This was shown on the 82576 that QEMU emulates, not on real hardware." WITH "This was shown on QEMU's emulated 82576, not real hardware." because the hardware limitation needs no relative clause.
+REPLACE "Two patches fix it. They go to the Linux lists as" WITH "The two fixes go to the Linux lists as" because the second sentence repeats the first.
+REPLACE "Each cell is the number of passed checks in a group:" WITH "Each cell counts passed checks:" because the group names follow immediately.
+REPLACE "A second test drives the PF and both VFs in one kernel and covers more cases:" WITH "This test also covers" because the heading already describes the setup.
+REPLACE "The group \"clear\" tests the request of a VF to clear its filters, which the PF has rejected since commit 584af82154f5." WITH "The \"clear\" checks cover VF requests to clear filters, which the PF has rejected since commit 584af82154f5." because the shorter wording keeps the request and its history.
+REPLACE "That branch has been rebased since. The mailed patches in `patches/` are the same two diffs on its head of 17 Dec, `78bbcc7d51cb`." WITH "The mailed patches in `patches/` carry the same two diffs on the rebased 17 Dec head, `78bbcc7d51cb`." because the rebase and the unchanged diffs fit in one sentence.
+REPLACE "`igb_main.c`, the only file they change, is the same file on both heads." WITH "`igb_main.c`, the only file they change, is identical on both heads." because the second use of “file” adds nothing.
+REPLACE "Each results file names its kernel by the commit it was built from, and its first line names the run." WITH "Each results file identifies the kernel commit and names the run on its first line." because the shorter wording keeps both identifiers.
+DELETE "These are the trees of the base and of the two patches on the tested base:" because the table labels the runs, commits and trees.
+REPLACE "The group \"keep\" passed on every kernel:" WITH "All \"keep\" checks passed on every kernel:" because the list describes individual checks.
+REPLACE "The scripts that produced these results are in `scripts/`." WITH "The test scripts are in `scripts/`." because the heading and results already establish their purpose.
+REPLACE "Only one comment line in the header of `igb_vf_filter_test.py` changed after the runs." WITH "Only a header comment in `igb_vf_filter_test.py` changed after testing." because the shorter wording preserves the qualification about the tested script.
+REPLACE "The files in `results/` are what they printed, without the commands they ran." WITH "`results/` contains their output without the commands." because the directory and its contents are enough.
+REPLACE "They take the first network device that virtio_net drives as that second NIC." WITH "They use the first virtio_net device as the second NIC." because the shorter wording keeps the device selection rule.
+REPLACE "Real 82576 or I350 hardware. Which pools receive a frame that matches two entries was seen on QEMU only." WITH "Real 82576 or I350 hardware. Only QEMU was tested for delivery to pools with matching entries." because the limitation reads more directly in active order.

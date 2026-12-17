@@ -24,7 +24,7 @@ I tested only `menu-items`. Qubes copies `default-menu-items` from the template 
 
 Should the service check both menu features, or would you rather drop them from the allowlist?
 
-Setup and the three runs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/TRACKER_SHA/proofs/alex-schose__qubes-mcp__v1.2.0-review/menu-items.md
+Setup and the three runs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0140b6104c178a4fbbcd626ae2595104ed77f7f2/proofs/alex-schose__qubes-mcp__v1.2.0-review/menu-items.md
 
 <details>
 <summary>1.2.0 as released: a path from the hub and from a lead changes a PNG outside the icon directory of the qube</summary>

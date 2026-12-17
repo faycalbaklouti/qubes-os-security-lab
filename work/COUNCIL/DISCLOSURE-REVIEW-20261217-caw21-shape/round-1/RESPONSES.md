@@ -12,3 +12,6 @@ Triage (qubes-code-quality C3.8). Every finding goes into the one revision that 
 - NB6 (source review only, no EWDK build): noted. The revision is built with the EWDK and tested end to end.
 
 Result for this lane: the code of #21 now has a review by another family, and that review says the tree must not ship as it is. No pr-revision is queued from this lane: the code waits for omeg's answer, as recorded. The findings and the corrected body plan are in /srv/qubes-lab/runs/completion-20261212/DISCLOSURE-REVIEW-20261217/HANDOFF-core-agent-windows-21.md for the revision lane.
+
+
+Correction (round-2 plan critique, 17 Dec): the sentence "So GPT 6.3 Astra is another family than any writer of that period" claims more than the record shows. The record shows only that none of the 50 recorded patches of 10-16 Dec was written by GPT. The writer of this tree is unknown, so this review is not called cross-family in any text. The findings stand, and the revision needs a documented writer and its own review by another family.

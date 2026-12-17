@@ -1,0 +1,941 @@
+==== TEMPORARY SECTION: REMOVE BEFORE SENDING ====
+
+Two mails. Check both recipient lists before you send anything.
+
+1. The patch series (public). Send it first, with git send-email
+   --suppress-cc=all and these recipients as --to and --cc. Without
+   --suppress-cc, git send-email reads the Assisted-by: lines of the
+   cover letter as addresses. The cover letter is
+   series/0000-cover-letter.txt. Give it to git send-email before the
+   two patches.
+     To: Tony Nguyen <email>,
+         Przemek Kitszel <email>
+     Cc: Andrew Lunn <email>,
+         "David S. Miller" <email>,
+         Eric Dumazet <email>,
+         Jakub Kicinski <email>,
+         Paolo Abeni <email>,
+         Yury Kylulin <email>,
+         Vinicius Costa Gomes <email>,
+         <email>,
+         netdev@vger.kernel.org
+   (scripts/get_maintainer.pl on the two patches, net-queue dev-queue
+   78bbcc7d51cb. The last two people wrote the commits that the Fixes
+   tags name. Their addresses are from 2017 and 2018 and may bounce.)
+   proof_step.py puts the commit permalink of the proof page's README
+   into the cover letter, after "Results, test scripts and build logs:",
+   and into this report, after "The proof page has the results of every
+   run:". Don't send either mail before both links are there.
+
+2. This report (private). Send it after the series:
+     To: Tony Nguyen <email>,
+         Przemek Kitszel <email>
+     Cc: security@kernel.org
+   (security-bugs.rst asks for the security team in Cc when a report has
+   two or fewer maintainers among its recipients. No list address on
+   this mail, and never security@kernel.org on mail 1.)
+   Replace <MESSAGE-ID> below with the Message-ID or the lore.kernel.org
+   link of the cover letter. The three scripts follow the signature as
+   plain text.
+
+Before sending: make sure the mail client sends plain text and neither
+wraps lines nor turns tabs into spaces (Documentation/process/
+email-clients.rst). Send a test copy to a throwaway mailbox first, not
+to the address you send from. intel-wired-lan is moderated for
+non-subscribers, so the series may show up there late.
+
+Who sends: the user decided on 17 Dec at 01:22 UTC that agents send
+both mails ("Agents send the RFC"). coding-assistants.rst, step 9, says
+the assistant never sends anything itself, so the cover letter, the
+patch notes and this report say plainly that no person reviewed them.
+
+==== END OF TEMPORARY SECTION ====
+
+Subject: igb: test scripts for "igb: fix MAC filters requested by a VF"
+
+An untrusted guest with an igb VF can take the receive address entry of
+the PF, and the PF keeps the filters of a VF across a VF reset. The
+fixes are on the lists as "[RFC PATCH iwl-net 0/2] igb: fix MAC filters
+requested by a VF" (<MESSAGE-ID>). Please keep the discussion of the
+fixes there. 
+
+AI agents found both bugs, wrote the patches, the test scripts and this
+report, and ran the tests. Models of other families reviewed the
+patches and the texts. The Assisted-by lines below name each model and
+its part. No person has reviewed or tested any of it. Please review the
+series, and take it over under your own name if it looks right.
+
+Assisted-by: Claude Fable 5.2 (finding, patches, test scripts, test runs)
+Assisted-by: Claude Opus 5.5 (verification, text, test runs, rebase)
+Assisted-by: Gemini 4 Neon (finding, review of patches and text)
+Assisted-by: GPT 6.3 Astra (verification, review of patches and text)
+Assisted-by: Gemini 4 Carbon (review of patches and text)
+
+The finding and a reproducer have been public on GitHub since 15 Dec:
+
+  https://github.com/faycalbaklouti/qubes-os-security-lab/blob/12a51e0859991b4e0ad50968e59020bcb752164a/advisories/02-outside-threat-model-worth-fixing/69-LOW-OPTIN-linux-igb-vf-mac-filter-takeover-and-reset-leak.md
+  https://github.com/faycalbaklouti/qubes-os-security-lab/tree/12a51e0859991b4e0ad50968e59020bcb752164a/proofs/linux__igb__vf-mac-filter-takeover-and-reset-leak
+
+security-bugs.rst asks reporters not to publish a reproducer, and that
+one went public before this report. The scripts below cover more cases.
+They are also on the proof page of the series. The same file asks for
+security@kernel.org in Cc when a report goes to two maintainers.
+
+The tests showed the security impact on a host that passed a VF
+through to an untrusted guest. In the terms of threat-model.rst, this
+looks like a regular bug with a security impact for a few users. If
+the host sets the MAC of a VF and leaves trust off, the PF rejects new
+filter requests from that VF.
+
+Affected version
+
+  net-queue dev-queue 78bbcc7d51cb (7.4.0-rc6), the head on 17 Dec.
+  The tests ran on 41ffdc2844dc, the head on 14 Dec, which has the
+  same igb_main.c. The series also applies to net main 11c49aab6956,
+  to net-next main 23a60e911818 and to mainline db76e4b3b62c. The two
+  causes came in with these commits, in the order of the series:
+
+    4827cc37796a ("igb/igbvf: Add VF MAC filter request capabilities"),
+      v4.12
+    872f923c5b38 ("igb: Allow filters to be added for the local MAC
+      address"), v4.18
+
+Problem
+
+  Both causes are in drivers/net/ethernet/intel/igb/igb_main.c.
+
+  1. igb_vf_reset() keeps the filters of the VF. They stay in the
+     registers when the VF goes down, when its driver is unbound and
+     after an FLR. The next guest that gets the VF receives the frames
+     for them.
+  2. A VF asks the PF for a MAC filter (E1000_VF_SET_MAC_ADDR with
+     E1000_VF_MAC_FILTER_ADD). If another pool has an entry for that
+     address and no free entry comes before it in the table,
+     igb_add_mac_filter_flags() reuses that entry and writes the pool of
+     the VF into it. With the address of the PF, receive address
+     register 0 then points to the VF. The PF gets no frames for its own
+     address, and the VF gets them. A VF can move the entry of a PF
+     macvlan address or of another VF's extra filter the same way. The
+     PF can also move the entry of a VF filter when it adds that address
+     to its unicast list.
+
+Test results
+
+  VF0 in a KVM guest at the base (results/guest-base.txt on the proof
+  page):
+
+    CHECK owner pf-entry-stays-with-pf                       FAIL  entry 0: 52:54:00:12:34:56 -> vf0
+    CHECK owner pf-still-receives-its-address                FAIL  pf=0/3 guest=3/3
+    CHECK reset next-guest-gets-no-frames-for-old-filter     FAIL  pf=0/3 guest=3/3
+
+  With both patches (results/guest-series.txt):
+
+    CHECK owner pf-entry-stays-with-pf                       PASS  entry 0: 52:54:00:12:34:56 -> pf
+    CHECK owner pf-still-receives-its-address                PASS  pf=3/3 guest=3/3
+    CHECK reset next-guest-gets-no-frames-for-old-filter     PASS  pf=3/3 guest=0/3
+
+  The proof page has the results of every run:
+  <PROOF_URL>
+
+Conditions
+
+  - An igb port with SR-IOV. The tests used the 82576 that QEMU 8.2.2
+    emulates.
+  - A VF whose MAC the host has not set, or a trusted VF. The kernel
+    leaves the MAC of a VF unset when it creates the VFs, and trust
+    off. The PF rejects filter requests from an untrusted VF with a
+    host-set MAC.
+  - No kernel change and no error injection: igbvf sends the request
+    for each address in its unicast list, so a macvlan on the VF is
+    enough.
+
+Temporary workaround
+
+  Before the VFs are given to guests, create them again if they
+  already exist: write 0, then the number of VFs, to sriov_numvfs.
+  That removes the filters that the VFs added, and in the test it also
+  gave the PF its entry back. New VFs start with no MAC set and with
+  trust off.
+
+  Then set a MAC for each VF on the host and leave trust off:
+
+    ip link set <pf> vf <n> mac <address>
+
+Test scripts
+
+  igb_vf_filter_test.py drives the PF and two VFs in one kernel. It
+  needs root, Python 3, iproute2, ethtool, ping and dmesg. It also
+  needs an igb port with SR-IOV whose VFs igbvf drives in the same
+  kernel, and a second NIC on the same wire. Both scripts take the
+  first network device that virtio_net drives as that second NIC, so
+  other hardware needs that line changed. The kernel was x86_64
+  defconfig with IGB, IGBVF, PCI_IOV, MACVLAN, VLAN_8021Q, PACKET,
+  VIRTIO_NET, NET_NS, DEVTMPFS and BLK_DEV_INITRD built in. It ran from
+  a small initramfs whose shell init mounted /proc, /sys, /dev, /tmp
+  and /run first:
+
+    qemu-system-x86_64 -machine q35,accel=kvm -cpu host -m 2048 -smp 2 \
+      -nodefaults -display none -serial stdio -no-reboot \
+      -kernel bzImage -initrd initramfs.cpio.gz \
+      -append "console=ttyS0 panic=-1 loglevel=4" \
+      -device pcie-root-port,id=rp1,chassis=1,slot=1 \
+      -netdev socket,id=wire,udp=127.0.0.1:47411,localaddr=127.0.0.1:47412 \
+      -device igb,netdev=wire,bus=rp1,mac=52:54:00:12:34:56 \
+      -netdev socket,id=peer,udp=127.0.0.1:47412,localaddr=127.0.0.1:47411 \
+      -device virtio-net-pci,netdev=peer,mac=52:54:00:ee:00:01
+
+  igb_vf_guest_test.py repeats the main cases with VF0 passed through
+  to a KVM guest with vfio-pci. It imports igb_vf_filter_test.py, so
+  keep both in one directory. guest_init.py runs in each guest. A shell
+  init starts it after mounting the proc, sysfs and devtmpfs file
+  systems. The host kernel also has KVM, KVM_INTEL, INTEL_IOMMU,
+  IRQ_REMAP, VFIO_PCI and VFIO_IOMMU_TYPE1 (the CPU was an Intel Xeon).
+  Its initramfs has qemu-system-x86_64 and, under /guest, the guest
+  kernel and initramfs. Every guest ran 41ffdc2844dc. The host machine
+  got an emulated IOMMU and the same five -device and -netdev options
+  as above:
+
+    APPEND="console=ttyS0 panic=-1 loglevel=4 intel_iommu=on"
+    APPEND="$APPEND vfio_iommu_type1.allow_unsafe_interrupts=1"
+    qemu-system-x86_64 -machine q35,accel=kvm,kernel-irqchip=split \
+      -cpu host -m 6144 -smp 2 -nodefaults -display none -serial stdio \
+      -no-reboot -kernel bzImage -initrd initramfs.cpio.gz \
+      -append "$APPEND" -device intel-iommu,intremap=on \
+      (then the same five -device and -netdev options as above)
+
+  Both scripts print one CHECK line per expectation and exit with the
+  number of failed checks.  "keep"
+  must pass on every kernel. In the first script it covers plain VF
+  filters, a VF down and up, the PF down and up, VF MAC changes and a
+  host-set MAC. It also covers IP traffic between the peer, the PF, a
+  PF macvlan and both VFs. In the second it covers a guest that brings
+  the VF up, receives and sends. "reset" holds the checks of patch 1,
+  and "owner" those of patch 2. "clear" checks the request that clears
+  the filters of a VF. The PF has rejected that request from igbvf since
+  584af82154f5 ("igb: Fix removal of unicast MAC filters of VFs"), and
+  the series doesn't change it, so those checks fail on every kernel
+  here. Passed checks per group:
+
+    PF and VFs in one kernel  keep    reset   clear   owner
+    41ffdc2844dc              25/25   0/6     0/5     0/11
+    with patch 1              25/25   6/6     0/5     0/11
+    with patches 1 and 2      25/25   6/6     0/5     11/11
+    series reverted           25/25   0/6     0/5     0/11
+
+    VF0 in a KVM guest        keep    reset   owner
+    41ffdc2844dc              6/6     0/4     0/2
+    with patch 1              6/6     4/4     0/2
+    with patches 1 and 2      6/6     4/4     2/2
+    series reverted           6/6     0/4     0/2
+
+Not tested
+
+  Real 82576 or I350 hardware, and i210.
+
+Written with AI assistance.
+
+faycalbaklouti
+
+---- igb_vf_filter_test.py ----
+#!/usr/bin/env python3
+# Regression test for the MAC filters that an igb VF requests from its PF.
+#
+# Run as root on a machine with one SR-IOV capable igb port (for example QEMU
+# "-device igb"), igbvf for its VFs, and a second NIC on the same wire (here a
+# virtio-net device, called the peer). The PF and both VFs are driven by the
+# same kernel. Every expectation prints one CHECK line; the exit code is the
+# number of failed checks. Groups: keep (must pass on any kernel), reset,
+# clear and owner (one group per fix; the series fixes reset and owner).
+
+import glob
+import os
+import select
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+ETHERTYPE = 0x88B5
+PACKET_OUTGOING = 4
+NUM_VFS = 2
+FRAMES = 3
+# 82576: 24 receive address registers, one for the PF address, one per VF
+PF_FILTER_REGISTERS = 24 - 1 - NUM_VFS
+
+ADDR_UNUSED = "02:00:00:00:01:01"
+ADDR_PF_MACVLAN = "02:00:00:00:01:02"
+ADDR_VF1_FILTER = "02:00:00:00:01:03"
+ADDR_SHARED = "02:00:00:00:01:04"
+ADDR_F1 = "02:00:00:00:01:11"
+ADDR_F2 = "02:00:00:00:01:12"
+ADDR_F3 = "02:00:00:00:01:13"
+ADDR_CYCLE = "02:00:00:00:01:14"
+ADDR_TRUSTED = "02:00:00:00:01:21"
+ADDR_HOST_SET = "02:00:00:00:01:f0"
+ADDR_NEW_OWN = "02:00:00:00:01:f1"
+
+results = []
+names = {}
+sequence = [0]
+
+def run(cmd, show=True):
+    p = subprocess.run(cmd, shell=True, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, text=True)
+    if show:
+        out = p.stdout.rstrip()
+        print("$ %s%s  [rc=%d]" % (cmd, "\n" + out if out else "", p.returncode),
+              flush=True)
+    return p.returncode, p.stdout
+
+def write_sysfs(path, value):
+    with open(path, "w") as f:
+        f.write(value)
+
+def mac_of(ifname):
+    with open("/sys/class/net/%s/address" % ifname) as f:
+        return f.read().strip()
+
+def netdev_of(bdf, timeout=10.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        found = glob.glob("/sys/bus/pci/devices/%s/net/*" % bdf)
+        if found:
+            return os.path.basename(found[0])
+        time.sleep(0.1)
+    raise RuntimeError("no netdev for %s" % bdf)
+
+def fmt(detail):
+    if isinstance(detail, dict):
+        return " ".join("%s=%d/%d" % (k, v, FRAMES) for k, v in detail.items())
+    return str(detail)
+
+def check(group, name, ok, detail):
+    results.append((group, ok))
+    print("CHECK %-5s %-44s %s  %s" % (group, name, "PASS" if ok else "FAIL", fmt(detail)),
+          flush=True)
+
+def info(name, detail):
+    print("INFO  %-50s %s" % (name, fmt(detail)), flush=True)
+
+def count(dst, receivers):
+    """Send FRAMES frames from the peer to dst; return frames seen per netdev."""
+    sequence[0] += 1
+    label = ("igb-vf-filter-test-%d" % sequence[0]).encode()
+    socks = {}
+    for ifname in receivers:
+        s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0003))
+        s.bind((ifname, 0))
+        s.setblocking(False)
+        socks[ifname] = s
+    tx = socket.socket(socket.AF_PACKET, socket.SOCK_RAW)
+    tx.bind((PEER, 0))
+    to_bytes = lambda m: bytes(int(x, 16) for x in m.split(":"))
+    frame = to_bytes(dst) + to_bytes(mac_of(PEER)) + struct.pack("!H", ETHERTYPE) + label
+    for _ in range(FRAMES):
+        tx.send(frame.ljust(60, b"\0"))
+        time.sleep(0.05)
+    tx.close()
+    seen = {ifname: 0 for ifname in receivers}
+    deadline = time.time() + 1.0
+    while time.time() < deadline:
+        ready, _, _ = select.select(list(socks.values()), [], [], 0.1)
+        for ifname, s in socks.items():
+            while s in ready:
+                try:
+                    data, addr = s.recvfrom(2048)
+                except BlockingIOError:
+                    break
+                if addr[2] != PACKET_OUTGOING and data[14:14 + len(label)] == label:
+                    seen[ifname] += 1
+    for s in socks.values():
+        s.close()
+    got = {names[ifname]: n for ifname, n in seen.items()}
+    print("COUNT dst=%s  %s" % (dst, fmt(got)), flush=True)
+    return got
+
+def rar_table(tag):
+    """Receive address registers 0-15 of the PF: {index: (address, [owners])}."""
+    raw = subprocess.run(["ethtool", "-d", PF_IF, "raw", "on"],
+                         stdout=subprocess.PIPE).stdout
+    words = struct.unpack("<%dI" % (len(raw) // 4), raw[:len(raw) // 4 * 4])
+    table = {}
+    for i in range(16):
+        low, high = words[179 + i], words[195 + i]
+        if not high & 0x80000000:
+            continue
+        addr = ":".join("%02x" % b for b in struct.pack("<IH", low, high & 0xFFFF))
+        pools = (high >> 18) & 0xFF
+        owners = ["pf" if p == NUM_VFS else "vf%d" % p for p in range(8) if pools >> p & 1]
+        table[i] = (addr, owners)
+    print("RAR   %-32s %s" % (tag, " ".join("[%d]=%s->%s" % (i, a, "+".join(o))
+                                            for i, (a, o) in sorted(table.items()))),
+          flush=True)
+    return table
+
+def has_entry(table, addr, owner):
+    return any(a == addr and owner in o for a, o in table.values())
+
+def kmsg(text):
+    return run("dmesg", show=False)[1].count(text)
+
+def macvlan(lower, name, addr):
+    run("ip link add link %s name %s address %s type macvlan && ip link set %s up"
+        % (lower, name, addr, name))
+    time.sleep(1)
+
+def remove(name):
+    run("ip link del %s" % name)
+    time.sleep(1)
+
+def fresh_vfs(title):
+    numvfs = "/sys/bus/pci/devices/%s/sriov_numvfs" % PF_BDF
+    write_sysfs(numvfs, "0")
+    time.sleep(1)
+    write_sysfs(numvfs, str(NUM_VFS))
+    bdfs = [os.path.basename(os.readlink("/sys/bus/pci/devices/%s/virtfn%d" % (PF_BDF, i)))
+            for i in range(NUM_VFS)]
+    ifs = [netdev_of(b) for b in bdfs]
+    for ifname in ifs:
+        run("ip link set %s up" % ifname, show=False)
+    time.sleep(3)
+    names.clear()
+    names.update({PF_IF: "pf", ifs[0]: "vf0", ifs[1]: "vf1"})
+    print("\n=== %s (vf0=%s %s, vf1=%s %s)" % (title, ifs[0], mac_of(ifs[0]),
+                                            ifs[1], mac_of(ifs[1])), flush=True)
+    return bdfs, ifs
+
+def rebind(bdf, role):
+    write_sysfs("/sys/bus/pci/drivers/igbvf/bind", bdf)
+    ifname = netdev_of(bdf)
+    run("ip link set %s up" % ifname, show=False)
+    time.sleep(3)
+    names[ifname] = role
+    return ifname
+
+def test_baseline():
+    _, (vf0, vf1) = fresh_vfs("baseline")
+    got = count(PF_MAC, [PF_IF, vf0])
+    check("keep", "pf-receives-its-address", got["pf"] == FRAMES and got["vf0"] == 0, got)
+    got = count(mac_of(vf1), [vf1, vf0])
+    check("keep", "vf1-receives-its-address", got["vf1"] == FRAMES and got["vf0"] == 0, got)
+    info("unmatched address", count(ADDR_UNUSED, [PF_IF, vf0, vf1]))
+
+def test_owner():
+    _, (vf0, vf1) = fresh_vfs("owner: vf0 asks for the address of the PF")
+    macvlan(vf0, "req0", PF_MAC)
+    table = rar_table("vf0 has a filter for the PF address")
+    check("owner", "pf-entry-stays-with-pf", table[0] == (PF_MAC, ["pf"]),
+          "entry 0: %s -> %s" % (table[0][0], "+".join(table[0][1])))
+    got = count(PF_MAC, [PF_IF, vf0])
+    check("owner", "pf-still-receives-its-address", got["pf"] == FRAMES, got)
+    info("frames for the PF address while vf0 has that filter", got)
+    remove("req0")
+    table = rar_table("vf0 removed that filter")
+    got = count(PF_MAC, [PF_IF, vf0])
+    check("clear", "vf0-entry-for-pf-address-gone",
+          not has_entry(table, PF_MAC, "vf0") and got["vf0"] == 0, got)
+
+    _, (vf0, vf1) = fresh_vfs("owner: vf0 asks for a PF macvlan address and for a filter of vf1")
+    macvlan(PF_IF, "pfmv", ADDR_PF_MACVLAN)
+    got = count(ADDR_PF_MACVLAN, [PF_IF, vf0])
+    check("keep", "pf-macvlan-address-received", got["pf"] == FRAMES and got["vf0"] == 0, got)
+    macvlan(vf0, "req1", ADDR_PF_MACVLAN)
+    table = rar_table("vf0 has a filter for the PF macvlan address")
+    got = count(ADDR_PF_MACVLAN, [PF_IF, vf0])
+    check("owner", "pf-keeps-its-macvlan-address",
+          has_entry(table, ADDR_PF_MACVLAN, "pf") and got["pf"] == FRAMES, got)
+    remove("req1")
+    table = rar_table("vf0 removed its filter for the PF macvlan address")
+    got = count(ADDR_PF_MACVLAN, [PF_IF, vf0])
+    check("owner", "pf-keeps-its-macvlan-address-after-vf0-clear",
+          has_entry(table, ADDR_PF_MACVLAN, "pf") and got["pf"] == FRAMES, got)
+    macvlan(vf1, "own1", ADDR_VF1_FILTER)
+    got = count(ADDR_VF1_FILTER, [vf1, vf0])
+    check("keep", "vf1-filter-works", got["vf1"] == FRAMES and got["vf0"] == 0, got)
+    macvlan(vf0, "req2", ADDR_VF1_FILTER)
+    table = rar_table("vf0 has a filter for the vf1 filter address")
+    got = count(ADDR_VF1_FILTER, [vf1, vf0])
+    check("owner", "vf1-keeps-its-filter",
+          has_entry(table, ADDR_VF1_FILTER, "vf1") and got["vf1"] == FRAMES, got)
+    remove("req2")
+    got = count(ADDR_VF1_FILTER, [vf1, vf0])
+    check("owner", "vf1-keeps-its-filter-after-vf0-clear", got["vf1"] == FRAMES, got)
+    remove("pfmv")
+
+    _, (vf0, vf1) = fresh_vfs("owner: the PF adds an address that vf0 already holds")
+    macvlan(vf0, "own0", ADDR_SHARED)
+    macvlan(PF_IF, "pfmv", ADDR_SHARED)
+    table = rar_table("PF macvlan added on the vf0 filter address")
+    got = count(ADDR_SHARED, [vf0, PF_IF])
+    check("owner", "vf0-keeps-its-filter-when-pf-adds",
+          has_entry(table, ADDR_SHARED, "vf0") and got["vf0"] == FRAMES, got)
+    remove("pfmv")
+    got = count(ADDR_SHARED, [vf0, PF_IF])
+    check("owner", "vf0-keeps-its-filter-when-pf-removes", got["vf0"] == FRAMES, got)
+
+    _, (vf0, vf1) = fresh_vfs("owner: vf0 is reset while it holds addresses of the PF and of vf1")
+    macvlan(vf1, "own1", ADDR_VF1_FILTER)
+    macvlan(vf0, "req0", PF_MAC)
+    macvlan(vf0, "req2", ADDR_VF1_FILTER)
+    run("ip link set %s down" % vf0)
+    time.sleep(2)
+    table = rar_table("vf0 down")
+    got = count(PF_MAC, [PF_IF])
+    check("reset", "pf-has-its-address-after-vf0-reset",
+          table[0] == (PF_MAC, ["pf"]) and got["pf"] == FRAMES, got)
+    got = count(ADDR_VF1_FILTER, [vf1])
+    check("owner", "vf1-keeps-its-filter-after-vf0-reset",
+          has_entry(table, ADDR_VF1_FILTER, "vf1") and got["vf1"] == FRAMES, got)
+
+    _, (vf0, vf1) = fresh_vfs("owner: vf0 asks for a PF address while no register is free")
+    run("for i in $(seq 1 %d); do ip link add link %s name pm$i address $(printf "
+        "'02:00:00:00:02:%%02x' $i) type macvlan && ip link set pm$i up; done"
+        % (PF_FILTER_REGISTERS, PF_IF), show=False)
+    time.sleep(2)
+    first = "02:00:00:00:02:01"
+    before = kmsg("no space for it")
+    macvlan(vf0, "req4", first)
+    table = rar_table("all registers in use, vf0 asked for a PF address")
+    got = count(first, [PF_IF, vf0])
+    check("owner", "pf-keeps-its-address-when-table-is-full",
+          has_entry(table, first, "pf") and got["pf"] == FRAMES, got)
+    check("owner", "request-refused-with-no-space", kmsg("no space for it") > before,
+          "new 'no space' messages: %d" % (kmsg("no space for it") - before))
+    remove("req4")
+    run("ip link del pm%d && ip link del pm%d"
+        % (PF_FILTER_REGISTERS, PF_FILTER_REGISTERS - 1), show=False)
+    macvlan(vf0, "f1", ADDR_F1)
+    got = count(ADDR_F1, [vf0])
+    check("keep", "filter-works-when-registers-are-free-again", got["vf0"] == FRAMES, got)
+    run("for i in $(seq 1 %d); do ip link del pm$i; done" % (PF_FILTER_REGISTERS - 2),
+        show=False)
+
+    _, (vf0, vf1) = fresh_vfs("not changed: an address another function uses as its own MAC")
+    macvlan(vf0, "req3", mac_of(vf1))
+    info("vf0 filter for the MAC of vf1", count(mac_of(vf1), [vf1, vf0]))
+    remove("req3")
+    run("ip link set %s address %s" % (vf0, PF_MAC))
+    time.sleep(1)
+    info("vf0 own MAC set to the PF address", count(PF_MAC, [PF_IF, vf0]))
+
+def test_clear():
+    _, (vf0, vf1) = fresh_vfs("clear: vf0 adds two filters and removes one")
+    macvlan(vf0, "f1", ADDR_F1)
+    macvlan(vf0, "f2", ADDR_F2)
+    rar_table("two filters")
+    got1, got2 = count(ADDR_F1, [vf0]), count(ADDR_F2, [vf0])
+    check("keep", "vf0-first-filter-works", got1["vf0"] == FRAMES, got1)
+    check("keep", "vf0-second-filter-works", got2["vf0"] == FRAMES, got2)
+    before = kmsg("attempted to set invalid MAC filter")
+    remove("f2")
+    table = rar_table("second filter removed")
+    got = count(ADDR_F2, [vf0])
+    check("clear", "removed-filter-is-gone",
+          not has_entry(table, ADDR_F2, "vf0") and got["vf0"] == 0, got)
+    check("clear", "clear-request-accepted",
+          kmsg("attempted to set invalid MAC filter") == before,
+          "new 'invalid MAC filter' messages: %d"
+          % (kmsg("attempted to set invalid MAC filter") - before))
+    got = count(ADDR_F1, [vf0])
+    check("keep", "other-filter-kept", got["vf0"] == FRAMES, got)
+
+    _, (vf0, vf1) = fresh_vfs("clear: twenty add and remove cycles, then one more filter")
+    before = kmsg("no space for it")
+    for i in range(20):
+        run("ip link add link %s name cyc address %s type macvlan && ip link set cyc up && "
+            "ip link del cyc" % (vf0, ADDR_CYCLE), show=False)
+    time.sleep(1)
+    macvlan(vf0, "f3", ADDR_F3)
+    got = count(ADDR_F3, [vf0])
+    check("clear", "filter-after-twenty-cycles", got["vf0"] == FRAMES, got)
+    check("clear", "no-space-messages", kmsg("no space for it") == before,
+          "new 'no space' messages: %d" % (kmsg("no space for it") - before))
+
+def test_reset():
+    _, (vf0, vf1) = fresh_vfs("reset: vf0 goes down with a filter")
+    macvlan(vf0, "f1", ADDR_F1)
+    check("keep", "filter-present-before-down",
+          has_entry(rar_table("vf0 filter"), ADDR_F1, "vf0"), ADDR_F1)
+    run("ip link set %s down" % vf0)
+    time.sleep(2)
+    check("reset", "filter-gone-after-down",
+          not has_entry(rar_table("vf0 down"), ADDR_F1, "vf0"), ADDR_F1)
+    run("ip link set %s up" % vf0, show=False)
+    time.sleep(3)
+    got = count(ADDR_F1, [vf0])
+    check("keep", "filter-back-after-up",
+          has_entry(rar_table("vf0 up again"), ADDR_F1, "vf0") and got["vf0"] == FRAMES, got)
+    run("ip link set %s down && ip link set %s up" % (PF_IF, PF_IF))
+    time.sleep(8)
+    got = count(ADDR_F1, [vf0])
+    check("keep", "filter-back-after-pf-down-and-up",
+          has_entry(rar_table("PF down and up"), ADDR_F1, "vf0") and got["vf0"] == FRAMES, got)
+
+    bdfs, (vf0, vf1) = fresh_vfs("reset: vf0 unbound, reset by FLR, bound again")
+    macvlan(vf0, "f1", ADDR_F1)
+    write_sysfs("/sys/bus/pci/drivers/igbvf/unbind", bdfs[0])
+    time.sleep(1)
+    check("reset", "filter-gone-after-unbind",
+          not has_entry(rar_table("vf0 unbound"), ADDR_F1, "vf0"), ADDR_F1)
+    write_sysfs("/sys/bus/pci/devices/%s/reset" % bdfs[0], "1")
+    time.sleep(1)
+    with open("/sys/bus/pci/devices/%s/reset_method" % bdfs[0]) as f:
+        info("reset method of the VF", f.read().strip())
+    check("reset", "filter-gone-after-flr",
+          not has_entry(rar_table("vf0 after FLR"), ADDR_F1, "vf0"), ADDR_F1)
+    vf0 = rebind(bdfs[0], "vf0")
+    got = count(ADDR_F1, [vf0])
+    check("reset", "old-filter-not-delivered-after-rebind", got["vf0"] == 0, got)
+    got = count(mac_of(vf0), [vf0])
+    check("keep", "rebound-vf-receives-its-address", got["vf0"] == FRAMES, got)
+
+    bdfs, (vf0, vf1) = fresh_vfs("reset: MAC set by the host, trust on, filter, trust off, reset")
+    run("ip link set %s vf 0 mac %s" % (PF_IF, ADDR_HOST_SET))
+    write_sysfs("/sys/bus/pci/drivers/igbvf/unbind", bdfs[0])
+    time.sleep(1)
+    vf0 = rebind(bdfs[0], "vf0")
+    check("keep", "vf0-uses-host-set-mac", mac_of(vf0) == ADDR_HOST_SET, mac_of(vf0))
+    macvlan(vf0, "req0", PF_MAC)
+    got = count(PF_MAC, [PF_IF, vf0])
+    check("keep", "host-set-mac-refuses-filter-requests",
+          got["pf"] == FRAMES and got["vf0"] == 0, got)
+    remove("req0")
+    run("ip link set %s vf 0 trust on" % PF_IF)
+    macvlan(vf0, "f1", ADDR_TRUSTED)
+    got = count(ADDR_TRUSTED, [vf0])
+    check("keep", "trusted-vf-filter-works", got["vf0"] == FRAMES, got)
+    run("ip link set %s vf 0 trust off" % PF_IF)
+    run("ip link set %s down" % vf0)
+    time.sleep(1)
+    run("ip link set %s up" % vf0, show=False)
+    time.sleep(3)
+    table = rar_table("trust off, vf0 down and up")
+    got = count(ADDR_TRUSTED, [vf0])
+    check("reset", "filter-gone-after-trust-off-and-reset",
+          not has_entry(table, ADDR_TRUSTED, "vf0") and got["vf0"] == 0, got)
+
+def test_keep():
+    bdfs, (vf0, vf1) = fresh_vfs("keep: VF MAC changes")
+    old = mac_of(vf0)
+    run("ip link set %s address %s" % (vf0, ADDR_NEW_OWN))
+    time.sleep(1)
+    got = count(ADDR_NEW_OWN, [vf0])
+    check("keep", "vf0-new-own-mac", got["vf0"] == FRAMES, got)
+    write_sysfs("/sys/bus/pci/drivers/igbvf/unbind", bdfs[0])
+    time.sleep(1)
+    write_sysfs("/sys/bus/pci/devices/%s/reset" % bdfs[0], "1")
+    time.sleep(1)
+    run("ip link set %s address %s" % (vf1, old))
+    time.sleep(1)
+    got = count(old, [vf1])
+    check("keep", "vf1-takes-the-first-mac-of-vf0", got["vf1"] == FRAMES, got)
+
+    _, (vf0, vf1) = fresh_vfs("keep: IP traffic, each function in its own namespace")
+    macvlan(PF_IF, "pfmv", ADDR_PF_MACVLAN)
+    for ns, dev, ip in (("peer", PEER, "10.0.9.100"), ("vf0", vf0, "10.0.9.10"),
+                        ("vf1", vf1, "10.0.9.11"), ("pfmv", "pfmv", "10.0.9.2")):
+        run("ip netns add %s && ip link set %s netns %s && ip -n %s addr add %s/24 dev %s && "
+            "ip -n %s link set %s up && ip -n %s link set lo up"
+            % (ns, dev, ns, ns, ip, dev, ns, dev, ns), show=False)
+    run("ip addr add 10.0.9.1/24 dev %s" % PF_IF, show=False)
+    time.sleep(3)
+    for src, dst, ip in (("peer", "pf", "10.0.9.1"), ("peer", "pf-macvlan", "10.0.9.2"),
+                         ("peer", "vf0", "10.0.9.10"), ("peer", "vf1", "10.0.9.11"),
+                         ("vf0", "pf", "10.0.9.1"), ("vf1", "pf", "10.0.9.1"),
+                         ("vf0", "vf1", "10.0.9.11"), ("", "peer", "10.0.9.100")):
+        out = run(("ip netns exec %s " % src if src else "") + "ping -c 3 -i 0.2 -W 1 " + ip,
+                  show=False)[1]
+        line = [l for l in out.splitlines() if "packets transmitted" in l]
+        check("keep", "ping-%s-to-%s" % (src or "pf", dst),
+              bool(line) and "3 received" in line[0], line[0] if line else out.strip()[-80:])
+
+def main():
+    global PF_BDF, PF_IF, PF_MAC, PEER
+    PF_BDF = os.path.basename(glob.glob("/sys/bus/pci/drivers/igb/0000:*")[0])
+    PF_IF = netdev_of(PF_BDF)
+    PEER = [os.path.basename(os.path.dirname(os.path.dirname(p)))
+            for p in sorted(glob.glob("/sys/class/net/*/device/driver"))
+            if os.path.basename(os.readlink(p)) == "virtio_net"][0]
+    names[PEER] = "peer"
+    for ifname in (PF_IF, PEER):
+        run("ip link set %s up" % ifname, show=False)
+    time.sleep(3)
+    PF_MAC = mac_of(PF_IF)
+    print("ENV   kernel=%s pf=%s (%s, %s) peer=%s (%s)"
+          % (os.uname().release, PF_BDF, PF_IF, PF_MAC, PEER, mac_of(PEER)), flush=True)
+    test_baseline()
+    test_owner()
+    test_clear()
+    test_reset()
+    test_keep()
+    print()
+    failed = 0
+    for group in ("keep", "reset", "clear", "owner"):
+        oks = [ok for g, ok in results if g == group]
+        failed += oks.count(False)
+        print("GROUP %-5s pass=%d fail=%d" % (group, oks.count(True), oks.count(False)),
+              flush=True)
+    print("RESULT pass=%d fail=%d" % (len(results) - failed, failed), flush=True)
+    print("TEST_COMPLETE", flush=True)
+    return failed
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+---- igb_vf_guest_test.py ----
+#!/usr/bin/env python3
+# The igb VF MAC filter test with the VF in a guest of its own.
+#
+# Run as root on the machine that drives the igb PF (see
+# igb_vf_filter_test.py for the setup). It also needs KVM, an IOMMU, vfio-pci
+# and qemu-system-x86_64, and a guest kernel and initramfs under /guest whose
+# init runs guest_init.py. VF0 goes to a KVM guest through vfio-pci. The first
+# guest asks for the address of the PF and for one more address, and is then
+# killed. A second guest gets the same VF and asks for nothing.
+
+import glob
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+import igb_vf_filter_test as t
+
+GUEST_KERNEL = "/guest/bzImage"
+GUEST_INITRD = "/guest/initramfs.cpio.gz"
+ADDR_GUEST_FILTER = "02:00:00:00:03:01"
+
+class Guest:
+    def __init__(self, bdf, filters):
+        cmd = ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host",
+               "-m", "1536", "-smp", "1", "-nodefaults", "-display", "none",
+               "-serial", "stdio", "-no-reboot",
+               "-kernel", GUEST_KERNEL, "-initrd", GUEST_INITRD,
+               "-append", "console=ttyS0 panic=-1 loglevel=4 peer=%s filters=%s"
+               % (t.mac_of(t.PEER), ",".join(filters)),
+               "-device", "pcie-root-port,id=rp1,chassis=1,slot=1",
+               "-device", "vfio-pci,host=%s,bus=rp1" % bdf]
+        print("$ " + " ".join(cmd), flush=True)
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, text=True, errors="replace")
+        self.lines = []
+        self.lock = threading.Lock()
+        threading.Thread(target=self.read_console, daemon=True).start()
+
+    def read_console(self):
+        for line in self.proc.stdout:
+            line = line.rstrip("\r\n")
+            with self.lock:
+                self.lines.append(line)
+            print("  | " + line, flush=True)
+
+    def wait_for(self, prefix, timeout):
+        end = time.time() + timeout
+        while time.time() < end:
+            with self.lock:
+                hits = [line for line in self.lines if line.startswith(prefix)]
+            if hits:
+                return hits[-1]
+            if self.proc.poll() is not None:
+                return None
+            time.sleep(0.2)
+        return None
+
+    def received(self, label):
+        with self.lock:
+            return self.lines.count("GUEST rx " + label)
+
+    def kill(self):
+        self.proc.kill()
+        self.proc.wait()
+
+def count(dst, guest):
+    """Send frames to dst; return what the PF and the guest received."""
+    got = t.count(dst, [t.PF_IF])
+    time.sleep(0.5)
+    got["guest"] = guest.received("igb-vf-filter-test-%d" % t.sequence[0])
+    return got
+
+def frames_from(mac, seconds=3.5):
+    """Count the frames that the guest with this MAC sends to the peer."""
+    s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0003))
+    s.bind((t.PEER, 0))
+    s.settimeout(0.2)
+    src = bytes(int(x, 16) for x in mac.split(":"))
+    seen = 0
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            data, addr = s.recvfrom(2048)
+        except TimeoutError:
+            continue
+        if addr[2] != t.PACKET_OUTGOING and data[6:12] == src and data[14:23] == b"guest-tx-":
+            seen += 1
+    s.close()
+    return seen
+
+def start_guest(bdf, filters, name):
+    guest = Guest(bdf, filters)
+    ready = guest.wait_for("GUEST ready", 240)
+    t.check("keep", name, ready is not None, ready or "the guest did not come up")
+    if ready is None:
+        guest.kill()
+        return None, None
+    return guest, ready.split("mac=")[1]
+
+def main():
+    t.PF_BDF = os.path.basename(glob.glob("/sys/bus/pci/drivers/igb/0000:*")[0])
+    t.PF_IF = t.netdev_of(t.PF_BDF)
+    t.PEER = [os.path.basename(os.path.dirname(os.path.dirname(p)))
+              for p in sorted(glob.glob("/sys/class/net/*/device/driver"))
+              if os.path.basename(os.readlink(p)) == "virtio_net"][0]
+    for ifname in (t.PF_IF, t.PEER):
+        t.run("ip link set %s up" % ifname, show=False)
+    time.sleep(3)
+    t.PF_MAC = t.mac_of(t.PF_IF)
+    t.names.update({t.PF_IF: "pf", t.PEER: "peer"})
+    print("ENV   kernel=%s pf=%s (%s, %s) peer=%s (%s)"
+          % (os.uname().release, t.PF_BDF, t.PF_IF, t.PF_MAC, t.PEER, t.mac_of(t.PEER)),
+          flush=True)
+    t.run("qemu-system-x86_64 --version | head -1")
+
+    pf_dir = "/sys/bus/pci/devices/%s" % t.PF_BDF
+    t.write_sysfs(pf_dir + "/sriov_drivers_autoprobe", "0")
+    t.write_sysfs(pf_dir + "/sriov_numvfs", str(t.NUM_VFS))
+    time.sleep(2)
+    bdf = os.path.basename(os.readlink(pf_dir + "/virtfn0"))
+    t.write_sysfs("/sys/bus/pci/devices/%s/driver_override" % bdf, "vfio-pci")
+    t.write_sysfs("/sys/bus/pci/drivers_probe", bdf)
+    print("ENV   vf0=%s driver=%s" % (bdf, os.path.basename(os.readlink(
+        "/sys/bus/pci/devices/%s/driver" % bdf))), flush=True)
+
+    print("\n=== guest 1 gets vf0 and asks for the PF address and one more address", flush=True)
+    guest, mac = start_guest(bdf, [t.PF_MAC, ADDR_GUEST_FILTER], "guest-drives-the-vf")
+    if guest:
+        table = t.rar_table("guest 1 has its filters")
+        t.check("owner", "pf-entry-stays-with-pf", table[0] == (t.PF_MAC, ["pf"]),
+                "entry 0: %s -> %s" % (table[0][0], "+".join(table[0][1])))
+        got = count(t.PF_MAC, guest)
+        t.check("owner", "pf-still-receives-its-address", got["pf"] == t.FRAMES, got)
+        got = count(ADDR_GUEST_FILTER, guest)
+        t.check("keep", "guest-filter-works", got["guest"] == t.FRAMES, got)
+        sent = frames_from(mac)
+        t.check("keep", "guest-can-send", sent >= 2, "frames from the guest in 3.5 s: %d" % sent)
+
+        print("\n=== guest 1 is killed, vfio resets vf0", flush=True)
+        guest.kill()
+        time.sleep(3)
+        table = t.rar_table("guest 1 killed")
+        t.check("reset", "guest-filters-gone-after-kill",
+                not t.has_entry(table, ADDR_GUEST_FILTER, "vf0")
+                and not t.has_entry(table, t.PF_MAC, "vf0"), "entries of vf0: %d"
+                % sum(1 for _, owners in table.values() if "vf0" in owners))
+        got = t.count(t.PF_MAC, [t.PF_IF])
+        t.check("reset", "pf-receives-its-address-after-kill", got["pf"] == t.FRAMES, got)
+
+    print("\n=== guest 2 gets vf0 and asks for nothing", flush=True)
+    guest, mac = start_guest(bdf, [], "next-guest-drives-the-vf")
+    if guest:
+        t.rar_table("guest 2 is up")
+        got = count(ADDR_GUEST_FILTER, guest)
+        t.check("reset", "next-guest-gets-no-frames-for-old-filter", got["guest"] == 0, got)
+        got = count(t.PF_MAC, guest)
+        t.check("reset", "next-guest-gets-no-frames-for-pf-address",
+                got["guest"] == 0 and got["pf"] == t.FRAMES, got)
+        got = count(mac, guest)
+        t.check("keep", "next-guest-receives-its-own-address", got["guest"] == t.FRAMES, got)
+        sent = frames_from(mac)
+        t.check("keep", "next-guest-can-send", sent >= 2,
+                "frames from the guest in 3.5 s: %d" % sent)
+        guest.kill()
+
+    print()
+    failed = 0
+    for group in ("keep", "reset", "owner"):
+        oks = [ok for g, ok in t.results if g == group]
+        failed += oks.count(False)
+        print("GROUP %-5s pass=%d fail=%d" % (group, oks.count(True), oks.count(False)),
+              flush=True)
+    print("RESULT pass=%d fail=%d" % (len(t.results) - failed, failed), flush=True)
+    print("TEST_COMPLETE", flush=True)
+    return failed
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+---- guest_init.py ----
+#!/usr/bin/env python3
+# Guest side of igb_vf_guest_test.py. It runs as init in a KVM guest that got
+# an igb VF, and drives the VF with igbvf like any guest would. Kernel command
+# line: peer=<MAC of the NIC on the wire> filters=<MAC>[,<MAC>...] (addresses
+# the guest adds as macvlans; may be empty).
+
+import glob
+import os
+import select
+import socket
+import struct
+import subprocess
+import time
+
+ETHERTYPE = 0x88B5
+PACKET_OUTGOING = 4
+
+def sh(cmd):
+    p = subprocess.run(cmd, shell=True, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, text=True)
+    print("GUEST $ %s  [rc=%d] %s" % (cmd, p.returncode,
+                                     p.stdout.strip().replace("\n", " | ")), flush=True)
+
+def to_bytes(mac):
+    return bytes(int(x, 16) for x in mac.split(":"))
+
+def main():
+    with open("/proc/cmdline") as f:
+        args = dict(kv.split("=", 1) for kv in f.read().split() if "=" in kv)
+    vf = None
+    for _ in range(300):
+        found = [os.path.basename(os.path.dirname(os.path.dirname(p)))
+                 for p in glob.glob("/sys/class/net/*/device/driver")
+                 if os.path.basename(os.readlink(p)) == "igbvf"]
+        if found:
+            vf = found[0]
+            break
+        time.sleep(0.1)
+    if vf is None:
+        print("GUEST no igbvf netdev", flush=True)
+        return
+    sh("ip link set %s up" % vf)
+    time.sleep(3)
+    with open("/sys/class/net/%s/address" % vf) as f:
+        mac = f.read().strip()
+    for i, addr in enumerate(a for a in args.get("filters", "").split(",") if a):
+        sh("ip link add link %s name f%d address %s type macvlan && ip link set f%d up"
+           % (vf, i, addr, i))
+    time.sleep(1)
+    rx = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0003))
+    rx.bind((vf, 0))
+    tx = socket.socket(socket.AF_PACKET, socket.SOCK_RAW)
+    tx.bind((vf, 0))
+    print("GUEST ready mac=%s" % mac, flush=True)
+    sent = 0
+    next_tx = time.time()
+    while True:
+        ready, _, _ = select.select([rx], [], [], 0.2)
+        if ready:
+            data, addr = rx.recvfrom(2048)
+            if addr[2] != PACKET_OUTGOING and data[12:14] == struct.pack("!H", ETHERTYPE):
+                print("GUEST rx %s" % data[14:60].rstrip(b"\0").decode("ascii", "replace"),
+                      flush=True)
+        if time.time() >= next_tx:
+            sent += 1
+            frame = (to_bytes(args["peer"]) + to_bytes(mac) + struct.pack("!H", ETHERTYPE)
+                     + ("guest-tx-%d" % sent).encode())
+            tx.send(frame.ljust(60, b"\0"))
+            next_tx = time.time() + 1.0
+
+if __name__ == "__main__":
+    main()

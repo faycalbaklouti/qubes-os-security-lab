@@ -79,3 +79,8 @@ only what it can honour (#61) and #118 allows `--ignore-time-conflict` only with
 `--trust-model`) becomes a tracker note. The proof adds both mixed-version sops runs and a logging shim
 that shows sops reaching the wrapper; the integration suite runs in a private lab if one answers, else on
 bare metal under `/root/e2e/LOCK` as BRIEF.md allows.
+
+Round 2 (patch, GPT 6.3 Astra) blocked again on the mapping widening trust for multi-recipient callers; answered
+(rejected with evidence) and the tests changed to compare validity and ownertrust. Round 3 (shape on tree
+`dc7edf09`, GPT 6.3 Astra) said shrink: keep only the allow-list line (option B). That was the last round, so the
+choice between A (this tree, recommended) and B is held for the orchestrator (round-3 RESPONSES.md).

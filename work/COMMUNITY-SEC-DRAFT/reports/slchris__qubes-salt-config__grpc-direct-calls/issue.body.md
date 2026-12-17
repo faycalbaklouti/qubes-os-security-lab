@@ -23,7 +23,7 @@ Without the direct allow rules in the test policy, the same call printed `Reques
 
 I propose removing the allow rules on lines 160-162 and keeping the deny on line 165. Run offline on the rendered policy, the policy parser of qrexec 4.3.15 allows the direct call. Without those lines the parser refuses the direct call. The decisions for calls addressed to `remote-dev1` stay the same. The existing tests pass with and without those rules, so they don't catch this bypass. Should I open a PR that removes lines 160-162 and adds a regression case to the existing policy tests?
 
-Setup, policies, parser checks and the three runs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/TRACKER_SHA/proofs/slchris__qubes-air__direct-transport-calls/grpc.md
+Setup, policies, parser checks and the three runs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0140b6104c178a4fbbcd626ae2595104ed77f7f2/proofs/slchris__qubes-air__direct-transport-calls/grpc.md
 
 <details>
 <summary>Run 1, test policy with the direct allow rules: Exec, FileCopy and the desktop socket succeed</summary>

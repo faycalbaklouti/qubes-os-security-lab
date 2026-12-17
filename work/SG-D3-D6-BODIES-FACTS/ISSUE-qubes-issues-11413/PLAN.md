@@ -28,3 +28,15 @@ A changes the least text but keeps the verification narration and listings that 
 ## Choice
 
 B. The proof page stays the 670b137 permalink, which has not changed since 13 Dec.
+
+## Hold fix 1 (17 Dec, pre-judge hold of 03:01Z)
+
+Author: Claude Opus 5.5 (this lane). The judge raised two points.
+
+1. Step 5 says "or create another qube in that pool" as if creating fails on its own. The proof page says otherwise: "the first start after the qube's second write still worked ... and every later operation failed" (README at 670b137, line 43). Every logged create ran after a start.
+   - Option A: drop the create/resize clause from step 5 and keep Actual as it is. Actual would still list create and resize with no step that triggers them.
+   - Option B: make step 5 say that the first start still works, then start again and try to create or resize a qube. Actual says the failures begin at that second start. This matches the proof page and keeps all three observed failures.
+   - Choice: B. Maintainers want steps that reproduce exactly what Actual claims (bug template, "Steps to reproduce"). The Brief summary's "until the compromised qube stops" stays, because recovery was shown.
+2. The proof page has no per-step model list for #11413. models_step.py (tracker ops/tools) writes that section from the item's `models` record, pushes it through gate_push and repoints both proof links in body.md and body_sha256 by itself. This lane has no publish rights and is told not to publish model lists. So the body keeps the 670b137 links, the item's `models` record gets one key per step (this hold fix included), and its notes ask the pipeline to run `models_step.py SG-D3-D6-BODIES-FACTS-qubes-issues-11413` before the pre-judge. That is a mechanical link fill a judge checks by hash (council skill 5b).
+
+Nothing else changes. The title stays and goes into the cut round as its own file. Council: plan round 1 and cut-only round 2 under item SG-D3-D6-BODIES-FACTS-11413-holdfix1.

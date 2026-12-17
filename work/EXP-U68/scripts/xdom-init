@@ -1,0 +1,42 @@
+#!/bin/busybox sh
+/bin/busybox --install -s /bin
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mkdir -p /dev/pts /run /tmp
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmp /run
+: >/etc/xen/xl.conf
+mkdir -p /run/xen /run/xenstored /var/log/xen/console /var/lib/xen
+ln -s /run /var/run
+echo "U68: dom0 $(uname -r) on Xen $(cat /sys/hypervisor/version/major).$(cat /sys/hypervisor/version/minor)$(cat /sys/hypervisor/version/extra)"
+for m in xen-evtchn xen-gntdev xen-gntalloc xen-privcmd xenfs; do
+    insmod /lib/xenmods/$m.ko || echo "U68: insmod $m failed"
+done
+mount -t xenfs xenfs /proc/xen
+xenstored --pid-file /run/xenstored.pid
+sleep 2
+/usr/libexec/xen/bin/xen-init-dom0 || echo "U68: xen-init-dom0 failed"
+xenconsoled --log=guest --log-dir=/var/log/xen/console --pid-file=/run/xenconsoled.pid
+sleep 1
+xl info | grep -E "xen_version|xen_extra|xen_commandline|virt_caps|xen_changeset|cc_compiler|build_id"
+for t in $(cat /tests/list); do
+    echo "U68: === start $t"
+    xl create /etc/xen/$t.cfg || echo "U68: xl create $t failed"
+    i=0
+    while [ $i -lt 600 ]; do
+        grep -q "Test result" /var/log/xen/console/guest-$t.log 2>/dev/null && break
+        xl list $t >/dev/null 2>&1 || break
+        sleep 1
+        i=$((i + 1))
+    done
+    echo "U68: === console of $t after ${i}s"
+    cat /var/log/xen/console/guest-$t.log
+    xl list
+    xl destroy $t 2>/dev/null
+done
+echo "U68: === xl dmesg tail"
+xl dmesg | tail -40
+echo "U68-XDOM-END"
+poweroff -f

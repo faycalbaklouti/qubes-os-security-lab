@@ -1,0 +1,19 @@
+# RESPONSES: council DISCLOSURE-REVIEW-20261217-plan, round 3 (plan, the last round)
+
+Critic: openai/gpt-6.3-astra (actual gpt-6.3-astra). 3 blocking and 7 non-blocking points. This was round 3, so no further round runs (council rule). The answers below are applied to REVIEW-TABLE.md and EVIDENCE.md. SUMMARY.md lists the points for the orchestrator.
+
+## Blocking
+
+1. The pointer exception was too broad. Accepted and applied. Each comment that links one of our PRs now gets checked against the tree it reported. qubes-core-admin#1011, #1024, #1025, #1026 and #1030 were all revised on 16 Dec, after the comments (done/RESUBMIT-V3-core-admin-5-PR-1011.md: pushed e1936d7fa34a, tree 1639582a813d; -4-PR-1024: 2b3f447b6c45, tree 250e367ed3c8; -4-PR-1025: 46d4f21927be, tree 5faa45102323; -5-PR-1026: 8e5c51d89aa4, tree 5adf741151a9; -5-PR-1030: 839317192285, tree 131973b2732b). So the comments of 11-14 Dec that report those PRs (qubes-issues#11402 c7662363461, #9739 c7658563660, #8481 c7659648635, #8618 c7659162081, #9256 c7659162269, #9963 c7659161866, #8867 c7688858107, #11365 c7621197002) report superseded trees. Per round 2 ("Closed and superseded reports stay unchanged"), they stay unchanged, and no later review is credited to them. No remaining link reports a change of its own.
+2. The #20 body lacked evidence. Fixed in EVIDENCE.md. The current disclosure of QubesOS/qubes-core-agent-windows#20 reads "(models: code by Gemini 4 Carbon; text by Claude Opus 5.5 and Gemini 4 Carbon; review by Claude Opus 5.5 and GPT 6.3 Astra)". The verdict on the posted tree is COUNCIL/DISCLOSURE-REVIEW-20261217-caw20-shape/round-1: GPT 6.3 Astra, ship, 0 blocking points, tree 3209f9b6 = head 5c563688. Claude Opus 5.5's defect check (RESUBMIT-V3-core-agent-windows-PR-20-body, models.defect_check_of_approved_code) is another family than Gemini 4 Carbon's code. So the PR names reviewers whose reviews exist, and the body stays. The proof page should list the 17 Dec review, a request in SUMMARY.md for the docs lane. The unknown session that applied omeg's line stays a separate hold (r4876727423).
+3. The final review of #1029 c7788648817 was unsubstantiated. Fixed in EVIDENCE.md. The review of the exact posted wording is COUNCIL/DISCLOSURE-REVIEW-20261217-1029-clause/round-1: the artifact is the posted body, sha256 ab0e6e55aba4f9e45fc44792dc3b1b9165112e81605d5e6416a5224554050092, the same as done/RESUBMIT-V3-core-admin-PR-1029-reply-ben.md; GPT 6.3 Astra ran the cut and reader passes, RESULT clean. Its one cut was rejected with the patch subject as evidence (round-1/RESPONSES.md).
+
+## Non-blocking
+
+1. Scope sentence: "The search found 386 AI-written posts since 10 Dec" is used in SUMMARY.md and REVIEW-TABLE.md.
+2. Citation for the edit: desktop-linux-manager#338 (Marek: "info what was done with AI and what manually"; Ben: answers in their threads) is added beside AGENTS.md rule 4.
+3. Final checks wording: applied in the item notes ("Hold it if the live body no longer matches old_body_sha256, or if someone quoted or answered the disclosure after last_other_activity_seen").
+4. The count of 50 recorded patches: deleted from the decision texts. The holds stay, and release requires a documented writer, the corrections and another family's review of the corrected tree.
+5. Verdict verbs: "requested changes" and "approved the tree" are used in REVIEW-TABLE.md.
+6. "These five replies need no code attribution": applied.
+7. Non-security classification by demonstrated impact, not by tag. Kept: none of the five standalone patches comes with a demonstrated boundary break. The split-ssh filter's proof page says "This is hardening; no key disclosure is involved". Our own reply on #11352 says "no cross-qube threat model here". The #9717 work is a prototype hardening of device permissions. grub#49 needs a crafted kernel on the boot partition. rust-vmm#221 is a memory-safety bug without a shown exploit. The tracker notes keep that reasoning.

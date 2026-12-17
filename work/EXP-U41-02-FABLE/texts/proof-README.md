@@ -4,7 +4,7 @@ An untrusted guest that controls an igb VF can take the receive address entry of
 
 The bug is in the Linux igb driver (82576 and I350 with SR-IOV). A default Qubes OS 4.3 system creates no SR-IOV VFs and assigns none to qubes, so it is not affected.
 
-Two patches fix it. They go to the Linux lists as `[RFC PATCH iwl-net 0/2] igb: fix MAC filters requested by a VF`.
+Two patches fix it. They go to the Linux lists as `[RFC PATCH iwl-net 0/2] igb: fix MAC filters requested by a VF`. AI agents wrote and tested them, and models of other families reviewed them. No person has reviewed them. The finding and an earlier reproducer have been public since 15 Dec, in [advisory 69-LOW-OPTIN](../../advisories/02-outside-threat-model-worth-fixing/69-LOW-OPTIN-linux-igb-vf-mac-filter-takeover-and-reset-leak.md) and [its proof folder](../linux__igb__vf-mac-filter-takeover-and-reset-leak/README.md).
 
 ## Result with the VF in a guest
 
@@ -44,12 +44,13 @@ A second test drives the PF and both VFs in one kernel and covers more cases: a 
 
 ## What ran
 
-- Base: `41ffdc2844dc`, the head of the dev-queue branch of `tnguy/net-queue` on 14 Dec 2026. The patches are in `patches/`. The tree with both patches is `@TREE@`.
+- Base: `41ffdc2844dc`, the head of the dev-queue branch of `tnguy/net-queue` on 14 Dec 2026. The tested tree with both patches is `b4085f3dfdf8`.
+- The mailed patches in `patches/` carry the same two diffs on the rebased 17 Dec head, `78bbcc7d51cb`. On that head their tree is `@TREE@`. `igb_main.c`, the only file they change, is identical on both heads. The igb driver differs from the tested one only in its AF_XDP zero-copy code, by one `memcpy()` length (`builds/rebase.txt`). The tests were not run again on the new head.
 - Machine: QEMU 8.2.2 with KVM and `-device igb` (an emulated 82576), with a virtio-net NIC on the same wire that sent the frames, three for each check. For the test in one kernel: 2 vCPUs and 2 GiB. For the guest test: 2 vCPUs, 6 GiB and an emulated VT-d. The guests ran in QEMU 10.0.13 with KVM inside that machine, with VF0 on vfio-pci, and the guest kernel was the base in every arm.
 - Kernel samepage merging (KSM) was on at the KVM host. The tests make no timing or memory claim.
 - The scripts count the frames that each function receives, and read the receive address registers of the PF with `ethtool -d`.
 
-Each results file names its kernel by the commit it was built from, and its first line names the run. The commits have the same trees as the patches as mailed:
+Each results file names its kernel by the commit it was built from, and its first line names the run.
 
 | Run | First line | Kernel commit | Tree |
 |---|---|---|---|
@@ -73,29 +74,56 @@ The group "keep" passed on every kernel:
 
 ## Builds and checks
 
-- Builds of the igb directory with `W=1` under allmodconfig and allyesconfig, which treat warnings as errors, show no compiler output at the base and after each patch: `builds/w1-igb-dir.txt`.
-- Full builds of the tree with `W=1` under the same configurations stop on warnings in other code. Each patch adds no line to that output: `builds/w1-full.txt`.
-- Building igb with `W=1` and SR-IOV support turned off shows no warnings: `builds/w1-igb.txt`.
-- `scripts/checkpatch.pl --strict` reports only the missing Signed-off-by, which is why the series is an RFC: `builds/checkpatch.txt`.
-- The series also applies to net main and to mainline, at the commits listed in `builds/apply-check.txt`.
+- On the new head, `78bbcc7d51cb`, builds of the igb directory with `W=1` show no compiler output before and after the series. They ran under allmodconfig, which treats warnings as errors, and under x86_64 defconfig with SR-IOV support off: `builds/w1-igb-dir-78bbcc7d51cb.txt`.
+- On the tested base, builds of the igb directory with `W=1` under allmodconfig and allyesconfig show no compiler output at the base and after each patch: `builds/w1-igb-dir.txt`.
+- Full builds of the tree with `W=1` on the tested base stop on warnings in other code. Each patch adds no line to that output: `builds/w1-full.txt`.
+- `scripts/checkpatch.pl --strict` reports only the missing Signed-off-by: `builds/checkpatch.txt`.
+- The series applies with `git am` to the new head, to net main, to net-next and to mainline, at the commits listed in `builds/apply-check.txt`.
+
+## Test scripts
+
+The test scripts are in `scripts/`. Only a header comment in `igb_vf_filter_test.py` changed after testing. `igb_vf_filter_test.py` drives the PF and two VFs in one kernel. `igb_vf_guest_test.py` repeats the main cases with VF0 passed through to a KVM guest with vfio-pci, and it imports the first script. `guest_init.py` runs in each guest. Each script prints one CHECK line per expectation and exits with the number of failed checks. `results/` contains their output without the commands.
+
+The scripts need root, Python 3, iproute2, ethtool, ping and dmesg, an igb port with SR-IOV whose VFs igbvf drives in the same kernel, and a second NIC on the same wire. They use the first virtio_net device as the second NIC. The kernel was x86_64 defconfig with IGB, IGBVF, PCI_IOV, MACVLAN, VLAN_8021Q, PACKET, VIRTIO_NET, NET_NS, DEVTMPFS and BLK_DEV_INITRD built in. It ran from a small initramfs whose shell init mounted `/proc`, `/sys`, `/dev`, `/tmp` and `/run` first:
+
+```sh
+qemu-system-x86_64 -machine q35,accel=kvm -cpu host -m 2048 -smp 2 \
+  -nodefaults -display none -serial stdio -no-reboot \
+  -kernel bzImage -initrd initramfs.cpio.gz \
+  -append "console=ttyS0 panic=-1 loglevel=4" \
+  -device pcie-root-port,id=rp1,chassis=1,slot=1 \
+  -netdev socket,id=wire,udp=127.0.0.1:47411,localaddr=127.0.0.1:47412 \
+  -device igb,netdev=wire,bus=rp1,mac=52:54:00:12:34:56 \
+  -netdev socket,id=peer,udp=127.0.0.1:47412,localaddr=127.0.0.1:47411 \
+  -device virtio-net-pci,netdev=peer,mac=52:54:00:ee:00:01
+```
+
+For the guest test, the host kernel also has KVM, KVM_INTEL, INTEL_IOMMU, IRQ_REMAP, VFIO_PCI and VFIO_IOMMU_TYPE1, and its initramfs has `qemu-system-x86_64` with the guest kernel and initramfs under `/guest`. That machine got an emulated IOMMU and the same five `-device` and `-netdev` options:
+
+```sh
+APPEND="console=ttyS0 panic=-1 loglevel=4 intel_iommu=on"
+APPEND="$APPEND vfio_iommu_type1.allow_unsafe_interrupts=1"
+qemu-system-x86_64 -machine q35,accel=kvm,kernel-irqchip=split \
+  -cpu host -m 6144 -smp 2 -nodefaults -display none -serial stdio \
+  -no-reboot -kernel bzImage -initrd initramfs.cpio.gz \
+  -append "$APPEND" -device intel-iommu,intremap=on \
+  ...  # then the same five -device and -netdev options as above
+```
 
 ## Not covered
 
 - Real 82576 or I350 hardware. Which pools receive a frame that matches two entries was seen on QEMU only.
 - i210 steering filters. QEMU has no i210 model, and the patch leaves those paths as they are.
 
-## Not in this folder
-
-The test scripts and the raw logs with their commands. The kernel's `Documentation/process/security-bugs.rst` asks to keep the reproducer of a bug found with AI tools off public lists, so they go only to the igb maintainers and the kernel security team. The files in `results/` are the lines the scripts printed for each check, the register dumps and the kernel messages.
-
 ## Files
 
 | Path | Content |
 |---|---|
 | `patches/` | the cover letter and the two patches as mailed, except that the cover letter's link to this page is still a placeholder |
+| `scripts/` | the three test scripts |
 | `results/<kernel>.txt` | test in one kernel: checks, frame counts, register dumps and igb kernel messages |
 | `results/guest-<kernel>.txt` | guest test: the same, plus the vfio and IOMMU kernel messages |
-| `builds/` | `W=1` results per configuration and patch, checkpatch, apply check, recipients |
+| `builds/` | `W=1` results per configuration and patch, the rebase check, checkpatch, apply check, recipients |
 
-Models used: finding by Gemini 4 Neon and Claude Fable 5.2, verification by Claude Opus 5.5 and GPT 6.3 Astra, patches and test scripts by Claude Fable 5.2, test runs by Claude Fable 5.2 and Claude Opus 5.5, text by Claude Opus 5.5 and Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, Claude Opus 5.5 and Claude Fable 5.2.
+Models used: finding by Gemini 4 Neon and Claude Fable 5.2, verification by Claude Opus 5.5 and GPT 6.3 Astra, patches and test scripts by Claude Fable 5.2, test runs by Claude Fable 5.2 and Claude Opus 5.5, rebase and builds of 17 Dec by Claude Opus 5.5, text by Claude Opus 5.5 and Claude Fable 5.2, review of the patches and the text by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, with Claude Opus 5.5 and Claude Fable 5.2 in some rounds.
 Written with AI assistance.

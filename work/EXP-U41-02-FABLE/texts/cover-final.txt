@@ -11,25 +11,33 @@ touch.
 
 The PF also keeps the filters of a VF when the VF is reset. So the next
 guest that gets the VF receives the frames meant for the previous
-guest's filters, and the PF still gets none for its own address. The
-tests reproduced both bugs on the emulated 82576. Real hardware wasn't
-tested.
+guest's filters, and the PF still gets none for its own address.
+
+AI agents found both bugs, wrote the patches, the test scripts and this
+text, and ran the tests. Models of other families reviewed the patches
+and the text. No person has reviewed or tested this series. An AI agent
+can't certify the DCO, so the patches have no Signed-off-by, and the
+series is an RFC. Please review it, and take it over under your own
+name if it looks right.
+
+Assisted-by: Claude Fable 5.2 (finding, patches, test scripts, test runs)
+Assisted-by: Claude Opus 5.5 (verification, text, test runs, rebase)
+Assisted-by: Gemini 4 Neon (finding, review of patches and text)
+Assisted-by: GPT 6.3 Astra (verification, review of patches and text)
+Assisted-by: Gemini 4 Carbon (review of patches and text)
 
 Patch 1 removes the filters of a VF when the VF is reset, as ixgbe
 does. Patch 2 lets a filter reuse the entry of another queue only when
 a steering filter is involved. The PF and each VF then get their own
 entry for a shared address, as before v4.18.
 
-I can't sign these patches off, which is why they are an RFC: I
-contribute under a pseudonym, and the DCO needs a known identity.
-Someone has to take them over under their own name before they can be
-applied. Please do so if they look right.
-
-AI tools wrote the patches, the test scripts and this text, and ran the
-tests. The tests ran on net-queue dev-queue 41ffdc2844dc with the 82576
-that QEMU 8.2.2 emulates (-device igb). VF0 went to a KVM guest through
-vfio-pci, and the guest drove it with igbvf. A second NIC on the same
-wire sent three frames for each check.
+The tests ran on the 82576 that QEMU 8.2.2 emulates (-device igb), with
+kernels built from net-queue dev-queue 41ffdc2844dc of 14 Dec. That
+branch has been rebased since. On its head, 78bbcc7d51cb, git am
+applies both patches unchanged. The igb driver there differs from the
+tested one only in its AF_XDP zero-copy code, by one memcpy() length.
+VF0 went to a KVM guest through vfio-pci, and the guest drove it with
+igbvf. A second NIC on the same wire sent three frames for each check.
 
                                                        before  after
   while the guest holds a filter for the PF address
@@ -52,11 +60,10 @@ rejected the request of igbvf to clear its filters since commit
 because the request carries a zero address. That bug is outside
 these fixes, so five checks on the results page fail on every kernel.
 
-The igb directory built without warnings with W=1 under allmodconfig
-and allyesconfig, before the series and after each patch. Full W=1
-builds of the tree stop on errors in other code, and neither patch
-added a warning or an error to their output. checkpatch.pl in strict
-mode reports only the missing Signed-off-by. Results:
+On the new head the igb directory builds with W=1 and no warnings,
+before and after the series, under allmodconfig and with SR-IOV support
+off. checkpatch.pl in strict mode reports only the missing
+Signed-off-by. Results, test scripts and build logs:
 <PROOF_URL>
 
 Not tested: real 82576 or I350 hardware, and i210, which QEMU doesn't
@@ -77,15 +84,12 @@ Three questions:
    can't add them again. Such a VF can only hold filters from before
    the host set its MAC, or from a time when it was trusted.
 
-Following security-bugs.rst, the test scripts are not in this mail. The
-igb maintainers get them in a separate one.
+The finding and a reproducer with its logs have been public on GitHub
+since 15 Dec:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/12a51e0859991b4e0ad50968e59020bcb752164a/advisories/02-outside-threat-model-worth-fixing/69-LOW-OPTIN-linux-igb-vf-mac-filter-takeover-and-reset-leak.md
+https://github.com/faycalbaklouti/qubes-os-security-lab/tree/12a51e0859991b4e0ad50968e59020bcb752164a/proofs/linux__igb__vf-mac-filter-takeover-and-reset-leak
 
 The bugs date from v4.12 and v4.18. Please consider both fixes for
 stable once they are merged.
 
-Assisted-by: Gemini 4 Neon (finding, review)
-Assisted-by: Gemini 4 Carbon (review)
-Assisted-by: Claude Fable 5.2 (finding, patches, tests, text, review)
-Assisted-by: Claude Opus 5.5 (verification, test runs, text, review)
-Assisted-by: GPT 6.3 Astra (verification, review)
 Written with AI assistance.

@@ -1,40 +1,27 @@
-# How to read round 13
+# How to read round 16 (closing re-review)
 
-This round is a writing and code-correctness review of an RFC patch series for the Linux igb Ethernet driver, and of
-the separate private mail that carries its test scripts. The series fixes the bookkeeping of the unicast MAC filters
-that SR-IOV virtual functions (VFs) ask the physical function (PF) for: filters that stay after a VF reset, and a
-receive address entry that moves from one pool to another.
+These are the same five texts as in round 15: an RFC patch series for the Linux igb driver (cover letter and two patches),
+the private report that goes with it to the igb maintainers and the kernel security team, and the public proof page both
+mails link. Round 15 (cut and reader test, GPT 6.3 Astra) was clean. ctx-round15-responses.md answers each of its cuts and
+reader points. ctx-review-frame-r15.md explains the hold fix of 17 Dec that round 15 judged (gates a to d of ctx-hold.txt).
 
-Rounds 7 and 9 to 12 judged earlier versions of these texts and found no blocking point; in round 12, Gemini 4 Neon and
-Gemini 4 Carbon answered "ready" with no point at all. GPT 6.3 Astra found two errors in REPORT.txt, both fixed: the
-scope sentence before "Affected version" now says what the tests showed, and under "Workaround until the fixes are in"
-the recreation of the VFs now comes before setting their MACs, because creating the VFs again clears a MAC that the host
-set. ctx-round12-responses.md answers all four of its points. The cover letter and both patches are byte for byte the
-files that round 12 judged; only those two paragraphs of REPORT.txt changed. The code is unchanged: the shape round 8 judged the same tree
-(b4085f3dfdf89999fdbc2fb1269a233d0e1f235a) and all three critics said ship.
+Changes since round 15:
+- Recipients. At dev-queue 78bbcc7d51cb, MAINTAINERS lists Jacob Keller as a third igb maintainer (added on 10 Dec), and
+  Alexander Lobakin and Maciej Fijalkowski as reviewers. get_maintainer.pl now gives them (ctx-checks.txt). So the series has
+  them in To and Cc, and the report goes to the three maintainers.
+- The report's reason for copying security@kernel.org was "two or fewer maintainers", which is no longer true. It is now "a
+  first report", the first case listed under "Copying the security team" in security-bugs.rst (ctx-kernel-process.txt).
+- The cuts of round 15 that touched new text were taken. Those that only reworded text judged in rounds 7 to 14 were not.
+- The cover letter lost one build sentence and one pointer sentence. The report lost two sentences and gained one: with both
+  patches the guest still gets copies of the frames for the PF address on the emulated 82576.
 
-Please judge the four mail files the way the igb and netdev maintainers would, with the kernel's own process documents
-quoted in ctx-kernel-process.txt and the norms files. Check that the two changes listed in ctx-round12-responses.md are right
-(ctx-after-series.c now has igb_vf_configure() and igb_enable_sriov(), and ctx-results.txt the base-run lines for the
-recreation) and didn't introduce a new error, then check the whole text once more. This is the closing round: raise as blocking only what
-a maintainer would reject the series for, or a factual error against ctx-results.txt or ctx-after-series.c. The author
-will change the texts after this round only for a factual error; wording preferences will be answered but not applied,
-since each change needs another round.
-
-Answer in one reply that contains the four sections PROMPT.md asks for. A reply that only plans the review counts as no
-review.
+This is the closing round. The author will change the texts after it only for a factual error.
 
 Fixed facts that are not up for review here:
-- The placeholders <PROOF_URL> (cover letter, report) and <MESSAGE-ID> (report) stay until the mails are sent: the proof
-  page gets its commit permalink only when it is published, and the Message-ID exists only once the series is out. The
-  report's temporary section tells the sender how to fill both.
-- The commits carry no Signed-off-by: the submitter is a pseudonym, and AI agents must not add one
-  (coding-assistants.rst). The series is an RFC for that reason.
-- The commit messages name no model: our own mechanical check keeps model names to disclosure lines, and an
-  Assisted-by: trailer makes checkpatch.pl in this tree print a warning and an error per line (no tree, mainline
-  included, lists Assisted-by in checkpatch.pl or Documentation/process). The cover letter and the report name every
-  model and its steps on Assisted-by: lines, which don't enter git history, and each note below --- points to them.
-- "Written with AI assistance." ends the cover letter, the report and each note below --- under our standing
-  disclosure rule.
-- The test scripts appended to the report are the ones that ran, except for one comment line in the header of
-  igb_vf_filter_test.py, which now says that the series fixes the reset and owner groups.
+- The placeholders <PROOF_URL> (cover letter, report) and <MESSAGE-ID> (report) stay until the mails are sent.
+- The commits carry no Signed-off-by, because AI agents must not add one (coding-assistants.rst). The user decided on 17 Dec
+  that agents send the mails, so the texts say plainly that no person reviewed them.
+- Model names appear only on disclosure lines. The patch notes use "Models used:" lines, because checkpatch.pl in this tree
+  reports every Assisted-by: line as a non-standard signature with an unrecognized email address.
+- The reproducer stays public: the orchestrator decided so, and published history is not rewritten.
+- "Written with AI assistance." ends each mail and each note.
