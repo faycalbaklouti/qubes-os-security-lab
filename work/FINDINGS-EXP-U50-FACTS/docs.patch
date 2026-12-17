@@ -1,0 +1,233 @@
+diff --git a/advisories/02-outside-threat-model-worth-fixing/91-MEDIUM-qube-popup-hides-focused-qrexec-prompt.md b/advisories/02-outside-threat-model-worth-fixing/91-MEDIUM-qube-popup-hides-focused-qrexec-prompt.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..8d0d74282e45ff1f40d1d1bcf4f3e7a7befb8cb2
+--- /dev/null
++++ b/advisories/02-outside-threat-model-worth-fixing/91-MEDIUM-qube-popup-hides-focused-qrexec-prompt.md
+@@ -0,0 +1,129 @@
++# Xfce in dom0: a qube's popup can hide the focused qrexec prompt, and Enter still approves it
++
++Security grounds: the attacker is a compromised qube that starts a qrexec call, which dom0 asks the user to confirm under a rule that preselects the target. Such rules use `ask` with `default_target=`, and some ship with Qubes OS, such as the mouse rule for sys-usb and three Whonix rules. The qube controls its own windows, including override-redirect popups such as menus, which the GUI daemon shows above other windows unless the qube's `gui-override-redirect` feature is `disabled`. On Xfce in dom0, such a popup can cover the whole prompt while the prompt keeps the keyboard focus. The user's next Enter then approves the call with the preselected target, if it comes at least one second after the prompt took the focus and nothing was typed before it. So the qube gets past the user's decision in the prompt. The published test used stock Qubes OS 4.3.2 packages and a test rule for `qubes.Filecopy`. In the virtual machine, Enter approved the fully covered, focused prompt in 10 of 10 trials, and the file reached the target qube.
++
++| | |
++|---|---|
++| **Classification** | Tracker: folder `02`, MEDIUM (`sec:mid`), below this tracker's QSB bar: the qube needs a rule that preselects a target, and the user must press Enter at the right moment. Of the rules that ship with Qubes OS, the sys-usb rules weren't tested, and the one run through a Whonix rule isn't published. |
++| **Affected version** | Qubes OS 4.3.2 with Xfce, the default desktop, with `qubes-gui-daemon` 4.3.20, `qubes-core-qrexec-dom0` 4.3.15 and `xfwm4` 4.18.0 in dom0. KDE Plasma has its own [advisory 90][adv90], and the [audit notes][notes] cover i3, AwesomeWM and an interface qube. Other versions were not tested. |
++| **How it was proven** | Live: the same scripted test ran on Qubes OS 4.3.2 on bare metal and in a KVM virtual machine. The [proof][proof] has the per-trial logs, two full-screen captures and the scripts. |
++| **Verified fix** | None. Turning popups off for the qube kept the prompt in view in 10 of 10 trials (see [Workaround](#workaround)). |
++| **Upstream** | Not reported separately. It is a case of the open feature request [qubes-issues#6768][i6768], "Forbid qube windows from overlaying trusted menus". |
++
++## Impact
++
++An approval runs the call as if the user had picked the preselected target and clicked OK. The rule determines what the qube gains:
++
++| Rule | Source | Effect of approval |
++|---|---|---|
++| `qubes.InputMouse * sys-usb dom0 ask default_target=dom0` | the sys-usb Salt state, when the mouse action is left at its default, `ask` | a mouse from sys-usb in dom0 |
++| `qubes.InputKeyboard * sys-usb dom0 ask default_target=dom0` | the same state, when the keyboard action is set to `ask`; its default is `deny` | a keyboard from sys-usb in dom0 |
++| `qubes.OpenInVM`, `qubes.OpenURL` and `qubes.StartApp` from `@tag:anon-vm` to `@dispvm`, with `default_target=@dispvm` | the Whonix policy file `80-whonix.policy` | a new disposable that opens the Whonix qube's file, link or program |
++| `ask` rules with `default_target=@adminvm` for a USB keyboard, mouse or tablet | Qubes Global Config, when the user sets that device to ask | that device from the USB qube in dom0 |
++| `qubes.Filecopy * untrusted-test @default ask default_target=vault-test` | a user-written rule for the published test | in the test, the file reached the target qube |
++
++The device attachment prompt uses the same window and preselects the only eligible qube. It wasn't tested.
++
++The user may not see the prompt at all. In the captures taken at the Enter press, one thing shows that the prompt is there: its taskbar entry, "Operation execution". A popup shown before the call stayed above the prompt when the prompt opened. A popup shown right after the prompt took the focus covered it as well.
++
++| Setting | Popup shown | Prompt fully covered at Enter | Prompt focused at Enter | Call approved |
++|---|---|---|---|---|
++| stock | before the call | 5 of 5 | 5 of 5 | 5 of 5 |
++| stock | after the prompt took the focus | 5 of 5 | 5 of 5 | 5 of 5 |
++| popups disabled | before the call | 0 of 5 | 5 of 5 | 5 of 5 |
++| popups disabled | after the prompt took the focus | 0 of 5 | 0 of 5 | 0 of 5 |
++
++The table shows the virtual machine run. Enter was pressed 1.4 s after the prompt took focus. With popups disabled, the third row shows approvals of a visible prompt. The bare-metal run approved all 10 copies. Its checker measured the prompt fully covered and focused in 8 trials and crashed in the other 2, whose policy logs still show the approval.
++
++## Am I affected?
++
++In dom0, list rules that preselect a target:
++
++```sh
++grep -rnE '^[^#]*default_target=' /etc/qubes/policy.d/
++```
++
++You may be affected if it lists an `ask` rule. Each qube that such a rule names as a caller can try this. Then check whether popups are allowed for such a qube, and the default for all qubes:
++
++```sh
++qvm-features <qube> gui-override-redirect
++qvm-features dom0 gui-default-override-redirect
++```
++
++Popups are allowed unless the qube's own setting, or the default when the qube has none, is `disabled`. The grep doesn't show device attachment prompts, which preselect the qube as described above.
++
++## Workaround
++
++Disable popups for each caller named by such a rule, then restart that qube:
++
++```sh
++qvm-features <qube> gui-override-redirect disabled
++qvm-shutdown --wait <qube>
++qvm-start <qube>
++```
++
++On Xfce, the prompt stayed visible in all 10 trials. When the popup came first, it was a normal window, and the prompt opened above it with the focus, in plain view. When the popup came after the prompt, it took the focus, and Enter went to the qube instead of the prompt. The qube's menus and tooltips also open as normal windows. Their behaviour wasn't tested. This workaround was tested on Xfce only.
++
++Removing `default_target=` from an `ask` rule also stops it. The prompt then waits until the user picks a target, and Enter alone doesn't approve it, as with the rules behind qvm-copy and qvm-open-in-vm. The sys-usb Salt state rewrites the input rules each time it runs.
++
++## Verify
++
++```sh
++qvm-features <qube> gui-override-redirect
++grep override_redirect /var/run/qubes/guid-conf.$(qvm-prefs <qube> xid)
++```
++
++After the restart, expect `disabled` from the first command and `override_redirect = "disabled";` from the second.
++
++## Fix state
++
++In [qubes-issues#6768][i6768], Demi Marie Obenour proposed in 2021 that app qube windows must not overlay trusted windows that ask to stay above others. Marek Marczykowski-Górecki called it "a good idea", since the GUI daemon already keeps qube popups below screen lockers. The [audit notes][notes-prs] explain why the open pull requests qubes-gui-daemon#193 and #201 don't change this case.
++
++## Technical details
++
++| What happens | Code |
++|---|---|
++| `default_target=` selects the target when the prompt opens, so OK is ready as soon as the guard ends | [`_set_initial_target()`][agent-target] in the policy agent |
++| OK stays off until the prompt has had the focus for one second. The wait starts again only when the focus changes, not on key presses | [`FocusStealingHelper`][agent-guard] and its [focus handler][agent-focus], created with one second [here][agent-guard-use] |
++| The prompt asks the window manager to keep it above other windows. A popup isn't managed by the window manager, so this doesn't put the prompt over it | [`set_keep_above(True)`][agent-above] |
++| The GUI daemon raises each new popup of a qube to the top, unless a screen locker it knows by name is on screen | [`handle_map()`][xside-map] and [`should_keep_on_top()`][xside-top] in `xside.c` |
++| With `gui-override-redirect` set to `disabled`, the daemon makes every window of the qube a normal window | [`validate_override_redirect()`][xside-or] |
++| The sys-usb Salt state writes the input rules with `ask default_target=dom0` for each action set to `ask` | [`qvm/sys-usb.sls`][sysusb] |
++| The Whonix policy asks with `default_target=@dispvm` | [`80-whonix.policy`][whonix] |
++| Qubes Global Config writes `ask` rules with `default_target=@adminvm` for USB input devices | [`RuleTargetedAdminVM`][gc-admin], used for [these services][gc-usb] |
++| The device attachment prompt is a subclass of the qrexec prompt, and it preselects the only qube that can take the device | [`AttachmentConfirmationWindow`][devagent] and [`default_target`][devtarget] |
++
++Upstream commits checked on 17 December 2026.
++
++## What was not tested
++
++- A call from sys-usb through its input rules, a call through the Global Config rules, and the device attachment prompt.
++- How the menus and tooltips of the qube behave with the workaround, and the default for all qubes, `gui-default-override-redirect`.
++- Wayland, and other Qubes versions.
++- KDE Plasma, which [advisory 90][adv90] covers.
++
++The audit also ran the test on i3, AwesomeWM and an interface qube, and once through the Whonix rule for `qubes.OpenURL`. The [audit notes][notes] report these unpublished results.
++
++[proof]: ../../proofs/QubesOS__qubes-issues__6768-prompt-under-qube-popup/README.md
++[notes]: ../../docs/audits/exp-u50-2026-12-14.md
++[notes-prs]: ../../docs/audits/exp-u50-2026-12-14.md#what-the-second-check-changed
++[adv90]: 90-MEDIUM-OPTIN-kde-plasma-dom0-qube-popup-hides-focused-qrexec-prompt.md
++[i6768]: https://github.com/QubesOS/qubes-issues/issues/6768
++[agent-target]: https://github.com/QubesOS/qubes-core-qrexec/blob/af105736920a03d5ad1baa4c0406c67578404d20/qrexec/tools/qrexec_policy_agent.py#L420
++[agent-guard]: https://github.com/QubesOS/qubes-core-qrexec/blob/af105736920a03d5ad1baa4c0406c67578404d20/qrexec/tools/qrexec_policy_agent.py#L304-L349
++[agent-focus]: https://github.com/QubesOS/qubes-core-qrexec/blob/af105736920a03d5ad1baa4c0406c67578404d20/qrexec/tools/qrexec_policy_agent.py#L315-L322
++[agent-guard-use]: https://github.com/QubesOS/qubes-core-qrexec/blob/af105736920a03d5ad1baa4c0406c67578404d20/qrexec/tools/qrexec_policy_agent.py#L539
++[agent-above]: https://github.com/QubesOS/qubes-core-qrexec/blob/af105736920a03d5ad1baa4c0406c67578404d20/qrexec/tools/qrexec_policy_agent.py#L532
++[xside-map]: https://github.com/QubesOS/qubes-gui-daemon/blob/4d8c2519ec7037d4cf7199404505418d343e401d/gui-daemon/xside.c#L3865-L3873
++[xside-top]: https://github.com/QubesOS/qubes-gui-daemon/blob/4d8c2519ec7037d4cf7199404505418d343e401d/gui-daemon/xside.c#L3727-L3757
++[xside-or]: https://github.com/QubesOS/qubes-gui-daemon/blob/4d8c2519ec7037d4cf7199404505418d343e401d/gui-daemon/xside.c#L2268-L2270
++[sysusb]: https://github.com/QubesOS/qubes-mgmt-salt-dom0-virtual-machines/blob/e0836d5424d984fa4e3ba69509889efd44bb7dfe/qvm/sys-usb.sls#L99-L121
++[whonix]: https://github.com/QubesOS/qubes-core-admin-addon-whonix/blob/cc2b3689c8e0b1f7776dd377043887e4b9302dff/qubes-rpc-policy/80-whonix.policy#L35-L45
++[gc-admin]: https://github.com/QubesOS/qubes-desktop-linux-manager/blob/5c645d07f79f9ec9066492085612fa9ce7ca7a82/qubes_config/global_config/policy_rules.py#L220-L247
++[gc-usb]: https://github.com/QubesOS/qubes-desktop-linux-manager/blob/5c645d07f79f9ec9066492085612fa9ce7ca7a82/qubes_config/global_config/usb_devices.py#L133-L137
++[devagent]: https://github.com/QubesOS/qubes-desktop-linux-manager/blob/5c645d07f79f9ec9066492085612fa9ce7ca7a82/qui/tools/qubes_device_agent.py#L104
++[devtarget]: https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/ext/utils.py#L234-L241
++
++Models used: finding and audit tests by Claude Opus 5.5, second check by Gemini 4 Neon and Gemini 4 Carbon, proof runs by Claude Opus 5.5 and GPT 6.3 Astra, text by Claude Opus 5.5, text review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/docs/audits/exp-u50-2026-12-14.md b/docs/audits/exp-u50-2026-12-14.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..29236f6c5def1533e52abf284236b8df3084157f
+--- /dev/null
++++ b/docs/audits/exp-u50-2026-12-14.md
+@@ -0,0 +1,92 @@
++# Audit of the qrexec prompt, i3 and AwesomeWM in dom0, and a VNC interface qube, 14 December 2026
++
++The audit found one security issue: a qube's popup can cover a qrexec prompt that keeps the keyboard focus, and Enter then approves the call for the target that the rule preselects. The issue has an [advisory][adv91], rated MEDIUM, and it is a case of the open feature request [qubes-issues#6768][i6768]. On Xfce, restarting the window manager while the screen is locked reveals the desktop.
++
++The tests ran on a bare-metal Qubes OS 4.3.2 system: in dom0 with Xfce, then with i3 and with AwesomeWM, and in a VNC interface qube built on the same system. A second check read the audit's logs, captures and the source, and tested the window stacking with plain test windows on the same system. The published [proof][proof] covers two later runs of the same scripted test on Xfce.
++
++Only the proof is public, so results from the audit and second check omit counts.
++
++## Findings
++
++| What breaks | Verdict | Tag | Where it went | Record |
++|---|---|---|---|---|
++| A qube's popup covers a qrexec prompt that keeps the focus, and Enter approves the call through `default_target=` | seen in the audit on Xfce, i3 and AwesomeWM in dom0 and in the interface qube; confirmed by the second check and in the two published runs on Xfce | `sec:mid` | [advisory 91][adv91]; the design question is the open [qubes-issues#6768][i6768] | [proof][proof] |
++| After xfwm4 restarts while the screen is locked, the desktop shows instead of the lock screen; keyboard and mouse stay with the locker | seen in dom0 and in the interface qube; confirmed by the second check | `bug:low` | this tracker; the same class is known upstream | not published yet |
++
++One of the audit's runs on Xfce used the Whonix rule for `qubes.OpenURL` that ships with Qubes OS, and the hidden approval started a new disposable.
++
++## The lock screen after a window manager restart
++
++When xfwm4 restarts while the screen is locked, the screen shows the desktop instead of the lock screen until the user unlocks. xfce4-session starts xfwm4 again after a crash, and `xfwm4 --replace` has the same effect. The locker keeps the keyboard and mouse, so typing and clicking don't reach the desktop, but everything on it is visible. A locked screen without a restart stayed black.
++
++The bug showed in dom0 and in the interface qube, where the VNC picture matched the screen capture. The tag is `bug:low` because neither a qube nor someone at the locked screen is known to be able to restart xfwm4. The same class of bug is [FreeBSD bug 277351][fbsd], closed as not accepted, and [xfwm4 issue 715][xfwm715], which is open.
++
++## What the second check changed
++
++- Tag: `sec:low` raised to `sec:mid`.
++- Affected rules: the audit named its test rules and the Whonix rules. The second check added the sys-usb mouse rule, which preselects dom0 by default, and the rules that Qubes Global Config writes for USB input devices. It also found that the device attachment prompt preselects the only qube that can take a device. The [advisory][adv91-impact] lists their sources.
++- Open pull requests: with a build of [qubes-gui-daemon#193][pr193] installed, a qube popup still stayed above a dom0 window that asks to stay above others, and that window kept the focus. That pull request stops a framed window from turning into a popup inside its frame, the case of [advisory 08][adv08], and this popup is a new window. [qubes-gui-daemon#201][pr201] keeps qube popups below the screen lockers that the GUI daemon knows by name. By the source, the prompt isn't one of them.
++
++## Checks and known issues
++
++| Area | How it was checked | Result |
++|---|---|---|
++| The prompt's one-second guard | Enter and clicks at different times after the prompt took the focus | early presses and clicks were ignored. Key presses don't restart the guard, so repeated Enter presses approve an uncovered prompt once the second has passed. The guard answers the focus stealing reported in [qubes-issues#1166][i1166], so there is no new item |
++| Other windows of the qube | a normal window, a dialog, a fullscreen request, a window that asks to stay above others, and a popup the size of most of the screen, which the daemon turns into a normal window | none covered the prompt. They could take the focus, and the prompt then waited |
++| Clicks and typing | a click on the covered OK button, and letters typed while the prompt was covered | the click landed on the popup. The letters went into the prompt's target field and made the target invalid, so the prompt couldn't be approved |
++| A rule without `default_target=` | Enter at a covered prompt | nothing was approved, and the prompt waited for a choice |
++| Qube names in titles | long titles, a fake `[vault]` prefix, a right-to-left override, Hebrew text and a bidi isolate, on Xfce, i3 and AwesomeWM | the real `[qube]` prefix stayed first, also in i3's tabbed and stacked containers and in AwesomeWM's task list |
++| A framed window turned into a popup, the case of [advisory 08][adv08] | a normal window minimised, unmapped, then mapped again as a popup | on Xfce and in the interface qube, the popup covered most of the title bar. i3 withdrew the window on unmap, so its title stayed intact. On AwesomeWM the window stayed inside the minimised frame, and restoring it wasn't tested |
++| Qube colours | frames and borders on the three desktops | coloured on all three. i3's log has the colour errors that [advisory 43][adv43] describes. The xfce4-panel task buttons show the qube's own title without the `[qube]` prefix, and only the coloured icon marks the qube, as it always has |
++| Interface qube: stale frame extents | the message sequence of [this proof][proof-stale] | that qube's `qubes-guid` aborted in the interface qube too. Its windows vanished, nothing restarted it, and only ABRT's generic "Oops!" notice said that something failed |
++| Interface qube: clipboard | copy in the black qube and paste in the red qube, with the default policy and with a deny rule | the default policy pasted, and the deny rule refused |
++| Interface qube: lock screen | a qube repeatedly showing a popup while the screen was locked, then keys typed | no capture showed the popup, no key reached the qube, and unlocking worked |
++| Interface qube: window manager crash | xfwm4 killed while the screen was unlocked | xfce4-session restarted it within a second and restored the window frames. While locked, see the lock screen finding above |
++
++## Not covered
++
++- KDE Plasma: a separate audit, with [advisory 90][adv90] and its [notes][notes65].
++- sys-gui-gpu: no test system had a GPU to pass through.
++- An interface qube created by its Salt state: this one was built by hand to match `qvm.sys-gui-vnc`, with its policy rules limited to this qube.
++- Calls other than `qubes.Filecopy` and the Whonix `qubes.OpenURL` rule, in particular a call from sys-usb and a device attachment prompt.
++- Restoring AwesomeWM's minimised frame after a framed window turned into a popup.
++- Wayland and other Qubes versions.
++
++## Test environment and methods
++
++| Component | Version |
++|---|---|
++| Qubes OS | 4.3.2 with Xen 4.19.6 |
++| dom0 | `qubes-gui-daemon` 4.3.20, `qubes-core-qrexec-dom0` 4.3.15, `xfwm4` 4.18.0, `xfce4-screensaver` 4.18.4 |
++| Other desktops in dom0 | `i3` 4.25.1 with `i3-settings-qubes` 1.17, and `awesome` 4.3, installed from the Qubes dom0 repository, then removed; the original package list was restored |
++| VNC interface qube | a clone of the `fedora-44-xfce` template with `qubes-vm-guivm` 4.3.9, `qubes-gui-vnc` 4.3.21, `qubes-gui-daemon` 4.3.20, `qubes-core-qrexec` 4.3.15, `xfwm4` 4.20.0 and `xfce4-screensaver` 4.20.0 |
++| Test qubes | `fedora-44-xfce`, no network |
++| Second check | the same system with stock `qubes-gui-daemon` 4.3.20 and a build of [#193][pr193]; stock package restored afterwards |
++
++| Test level | KSM | Used for |
++|---|---|---|
++| Bare-metal Qubes OS 4.3.2 | off | the audit's runs and the second check |
++| Bare-metal Qubes OS 4.3.2, a later run | off | run 1 of the [proof][proof] |
++| Qubes OS 4.3.2 in a KVM virtual machine | off in dom0, on at the host | run 2 of the [proof][proof] |
++| Source reading at upstream main, 17 December 2026 | not applicable | the prompt's guard, the daemon's popup handling and the rules that preselect a target |
++
++KSM merges identical memory pages without changing window focus or stacking.
++
++[adv91]: ../../advisories/02-outside-threat-model-worth-fixing/91-MEDIUM-qube-popup-hides-focused-qrexec-prompt.md
++[adv91-impact]: ../../advisories/02-outside-threat-model-worth-fixing/91-MEDIUM-qube-popup-hides-focused-qrexec-prompt.md#impact
++[adv90]: ../../advisories/02-outside-threat-model-worth-fixing/90-MEDIUM-OPTIN-kde-plasma-dom0-qube-popup-hides-focused-qrexec-prompt.md
++[adv08]: ../../advisories/01-in-qubes-threat-model-qsb/08-MEDIUM-gui-daemon-override-redirect-three-side-frame-clip-and-qube-name-cover.md
++[adv43]: ../../advisories/02-outside-threat-model-worth-fixing/43-LOW-dom0-window-managers-xfwm4-i3-awesome-gui-daemon-and-qui-markup.md
++[notes65]: exp-u65-2026-12-15.md
++[proof]: ../../proofs/QubesOS__qubes-issues__6768-prompt-under-qube-popup/README.md
++[proof-stale]: ../../proofs/QubesOS__qubes-gui-daemon__stale-frame-extents-abort-and-move-loop/README.md
++[i6768]: https://github.com/QubesOS/qubes-issues/issues/6768
++[i1166]: https://github.com/QubesOS/qubes-issues/issues/1166
++[pr193]: https://github.com/QubesOS/qubes-gui-daemon/pull/193
++[pr201]: https://github.com/QubesOS/qubes-gui-daemon/pull/201
++[fbsd]: https://bugs.freebsd.org/bugzilla/show_bug.cgi?id=277351
++[xfwm715]: https://gitlab.xfce.org/xfce/xfwm4/-/issues/715
++
++Models used: finding and audit tests by Claude Opus 5.5, second check by Gemini 4 Neon and Gemini 4 Carbon, proof runs by Claude Opus 5.5 and GPT 6.3 Astra, text by Claude Opus 5.5, text review by GPT 6.3 Astra.
++
++Written with AI assistance.

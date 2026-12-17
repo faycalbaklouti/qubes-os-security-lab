@@ -1,0 +1,47 @@
+commit e0733d3e9cde8a34c9b0127839e7f011c8c27d49
+Author: Val Packett <val@invisiblethingslab.com>
+AuthorDate: Mon Nov 9 20:24:34 2026 -0300
+CommitDate: Mon Dec 14 17:08:59 2026 -0300
+
+xen/grant-table: fix tail run pointer off-by-one
+
+gnttab_size points one slot too far, so seq_count undercounts by one
+and the first new ref is skipped over and wasted. Use last_free instead.
+
+Fixes: 02a9e681a3f7 ("xen/grants: support allocating consecutive grants")
+Signed-off-by: Val Packett <val@invisiblethingslab.com>
+
+
+diff --git a/drivers/xen/grant-table.c b/drivers/xen/grant-table.c
+index 957500dd309a..7af65b7a9d2f 100644
+--- a/drivers/xen/grant-table.c
++++ b/drivers/xen/grant-table.c
+@@ -286,7 +286,10 @@ static int get_free_entries_seq(unsigned int count)
+ 		ret = get_free_seq(count);
+ 		if (ret >= 0)
+ 			goto out;
+-		ret = gnttab_expand(count - get_seq_entry_count());
++		if (gnttab_last_free == gnttab_size - 1)
++			ret = gnttab_expand(count - get_seq_entry_count());
++		else
++			ret = gnttab_expand(count);
+ 		if (ret < 0)
+ 			goto out;
+ 	}
+@@ -756,6 +759,7 @@ static int grow_gnttab_list(unsigned int more_frames)
+ 	unsigned int new_nr_grant_frames, extra_entries, i;
+ 	unsigned int nr_glist_frames, new_nr_glist_frames;
+ 	unsigned int grefs_per_frame;
++	grant_ref_t last_free = gnttab_last_free;
+ 
+ 	grefs_per_frame = gnttab_interface->grefs_per_grant_frame;
+ 
+@@ -773,7 +777,7 @@ static int grow_gnttab_list(unsigned int more_frames)
+ 	gnttab_set_free(gnttab_size, extra_entries);
+ 
+ 	if (!gnttab_free_tail_ptr)
+-		gnttab_free_tail_ptr = __gnttab_entry(gnttab_size);
++		gnttab_free_tail_ptr = __gnttab_entry(last_free);
+ 
+ 	nr_grant_frames = new_nr_grant_frames;
+ 	gnttab_size += extra_entries;

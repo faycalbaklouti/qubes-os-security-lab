@@ -1,0 +1,34 @@
+commit 5be859421b8f925ef196d78adde0253e72c29f79
+Author: Val Packett <val@invisiblethingslab.com>
+AuthorDate: Sat Dec 12 07:15:47 2026 -0300
+CommitDate: Mon Dec 14 17:08:59 2026 -0300
+
+drm/virtio: enable THP
+
+Following the pattern in other drivers, enable Transparent Hugepages
+for virtio-gpu's own shmem allocations. This is slightly beneficial
+for guest-only blobs allocated directly through the drm node, which
+is used in our Xen setup in place of host-only blobs. Though on Xen,
+it does all end up as 4K-granularity grant refs eventually anyway.
+
+Signed-off-by: Val Packett <val@invisiblethingslab.com>
+
+
+diff --git a/drivers/gpu/drm/virtio/virtgpu_drv.c b/drivers/gpu/drm/virtio/virtgpu_drv.c
+index a2041b140673..a1185ee0915a 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_drv.c
++++ b/drivers/gpu/drm/virtio/virtgpu_drv.c
+@@ -100,6 +100,13 @@ static int virtio_gpu_probe(struct virtio_device *vdev)
+ 	}
+ 
+ 	dma_set_max_seg_size(dev->dev, dma_max_mapping_size(dev->dev) ?: UINT_MAX);
++#ifdef CONFIG_TRANSPARENT_HUGEPAGE
++	ret = drm_gem_huge_mnt_create(dev, "within_size");
++	if (ret)
++		drm_warn(dev, "Can't use Transparent Hugepage (%d)\n", ret);
++	else if (drm_gem_get_huge_mnt(dev))
++		drm_info(dev, "Using Transparent Hugepage\n");
++#endif
+ 	ret = virtio_gpu_init(vdev, dev);
+ 	if (ret)
+ 		goto err_free;

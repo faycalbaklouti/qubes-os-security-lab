@@ -1,0 +1,176 @@
+commit 6086b6c77d201b5d21cde7d79b87aa9f85e4bf0b
+Author: Val Packett <val@invisiblethingslab.com>
+AuthorDate: Fri Nov 20 00:05:57 2026 -0300
+CommitDate: Mon Dec 14 17:08:59 2026 -0300
+
+xen/gntdev: add IOCTL_GNTDEV_DMABUF_EXP_SET_RELEASE_EVENTFD
+
+An exporter process such as a virtio-gpu device backend would be
+interested in being notified when a buffer it has exported has been
+released, in order to coordinate buffer lifecycle with the granting
+domain. Currently, IOCTL_GNTDEV_DMABUF_EXP_WAIT_RELEASED is offered
+for this use case, but a blocking wait is annoying to deal with and
+worse, that API is completely broken by design (and will be removed
+in a subsequent commit).
+
+Instead, offer a way to register an eventfd to get an asynchronous
+notification when the given buffer gets released.
+
+Signed-off-by: Val Packett <val@invisiblethingslab.com>
+
+
+diff --git a/drivers/xen/gntdev-dmabuf.c b/drivers/xen/gntdev-dmabuf.c
+index 037059eacc14..2c23ce65d987 100644
+--- a/drivers/xen/gntdev-dmabuf.c
++++ b/drivers/xen/gntdev-dmabuf.c
+@@ -10,6 +10,7 @@
+ 
+ #include <linux/kernel.h>
+ #include <linux/errno.h>
++#include <linux/eventfd.h>
+ #include <linux/dma-buf.h>
+ #include <linux/dma-direct.h>
+ #include <linux/slab.h>
+@@ -53,6 +54,8 @@ struct gntdev_dmabuf {
+ 	int nr_pages;
+ 	/* Pages of this buffer (only for dma-buf export). */
+ 	struct page **pages;
++	/* Eventfd to notify on release (only for dma-buf export). */
++	struct eventfd_ctx *release_eventfd;
+ };
+ 
+ struct gntdev_dmabuf_wait_obj {
+@@ -310,6 +313,10 @@ static void dmabuf_exp_release(struct kref *kref)
+ 	struct gntdev_dmabuf *gntdev_dmabuf =
+ 		container_of(kref, struct gntdev_dmabuf, u.exp.refcount);
+ 
++	if (gntdev_dmabuf->release_eventfd) {
++		eventfd_signal(gntdev_dmabuf->release_eventfd);
++		eventfd_ctx_put(gntdev_dmabuf->release_eventfd);
++	}
+ 	dmabuf_exp_wait_obj_signal(gntdev_dmabuf->priv, gntdev_dmabuf);
+ 	list_del(&gntdev_dmabuf->next);
+ 	fput(gntdev_dmabuf->priv->filp);
+@@ -772,6 +779,62 @@ long gntdev_ioctl_dmabuf_exp_wait_released(struct gntdev_priv *priv,
+ 					op.wait_to_ms);
+ }
+ 
++static struct gntdev_dmabuf *
++gntdev_get_exp_dmabuf_locked(struct gntdev_dmabuf_priv *priv, int fd)
++{
++	struct gntdev_dmabuf *gntdev_dmabuf, *ret = ERR_PTR(-ENOENT);
++	struct dma_buf *dmabuf;
++
++	lockdep_assert_held(&priv->lock);
++
++	dmabuf = dma_buf_get(fd);
++	if (IS_ERR(dmabuf))
++		return ERR_CAST(dmabuf);
++
++	list_for_each_entry(gntdev_dmabuf, &priv->exp_list, next)
++		if (gntdev_dmabuf->dmabuf == dmabuf) {
++			kref_get(&gntdev_dmabuf->u.exp.refcount);
++			ret = gntdev_dmabuf;
++			break;
++		}
++
++	dma_buf_put(dmabuf);
++	return ret;
++}
++
++long gntdev_ioctl_dmabuf_exp_set_release_eventfd(struct gntdev_priv *priv,
++						struct ioctl_gntdev_dmabuf_exp_set_release_eventfd __user *u)
++{
++	struct ioctl_gntdev_dmabuf_exp_set_release_eventfd op;
++	struct gntdev_dmabuf *gntdev_dmabuf;
++	struct eventfd_ctx *ev_fd_ctx;
++
++	if (copy_from_user(&op, u, sizeof(op)) != 0)
++		return -EFAULT;
++
++	guard(mutex)(&priv->dmabuf_priv->lock);
++
++	gntdev_dmabuf = gntdev_get_exp_dmabuf_locked(priv->dmabuf_priv,
++						    op.buf_fd);
++	if (IS_ERR(gntdev_dmabuf))
++		return PTR_ERR(gntdev_dmabuf);
++
++	if (gntdev_dmabuf->release_eventfd) {
++		kref_put(&gntdev_dmabuf->u.exp.refcount, dmabuf_exp_release);
++		return -EBUSY;
++	}
++
++	ev_fd_ctx = eventfd_ctx_fdget(op.eventfd);
++	if (IS_ERR(ev_fd_ctx)) {
++		kref_put(&gntdev_dmabuf->u.exp.refcount, dmabuf_exp_release);
++		return PTR_ERR(ev_fd_ctx);
++	}
++
++	gntdev_dmabuf->release_eventfd = ev_fd_ctx;
++	kref_put(&gntdev_dmabuf->u.exp.refcount, dmabuf_exp_release);
++	return 0;
++}
++
+ long gntdev_ioctl_dmabuf_imp_to_refs(struct gntdev_priv *priv,
+ 				     struct ioctl_gntdev_dmabuf_imp_to_refs __user *u)
+ {
+diff --git a/drivers/xen/gntdev-dmabuf.h b/drivers/xen/gntdev-dmabuf.h
+index 9adf96ac74d3..8ef8360bf7a2 100644
+--- a/drivers/xen/gntdev-dmabuf.h
++++ b/drivers/xen/gntdev-dmabuf.h
+@@ -24,6 +24,9 @@ long gntdev_ioctl_dmabuf_exp_from_refs(struct gntdev_priv *priv,
+ long gntdev_ioctl_dmabuf_exp_wait_released(struct gntdev_priv *priv,
+ 					   struct ioctl_gntdev_dmabuf_exp_wait_released __user *u);
+ 
++long gntdev_ioctl_dmabuf_exp_set_release_eventfd(struct gntdev_priv *priv,
++						struct ioctl_gntdev_dmabuf_exp_set_release_eventfd __user *u);
++
+ long gntdev_ioctl_dmabuf_imp_to_refs(struct gntdev_priv *priv,
+ 				     struct ioctl_gntdev_dmabuf_imp_to_refs __user *u);
+ 
+diff --git a/drivers/xen/gntdev.c b/drivers/xen/gntdev.c
+index 385ba47d093b..9d78e1f237e5 100644
+--- a/drivers/xen/gntdev.c
++++ b/drivers/xen/gntdev.c
+@@ -1049,6 +1049,9 @@ static long gntdev_ioctl(struct file *flip,
+ 
+ 	case IOCTL_GNTDEV_DMABUF_IMP_RELEASE:
+ 		return gntdev_ioctl_dmabuf_imp_release(priv, ptr);
++
++	case IOCTL_GNTDEV_DMABUF_EXP_SET_RELEASE_EVENTFD:
++		return gntdev_ioctl_dmabuf_exp_set_release_eventfd(priv, ptr);
+ #endif
+ 
+ 	default:
+diff --git a/include/uapi/xen/gntdev.h b/include/uapi/xen/gntdev.h
+index 7a7145395c09..dfdee11002a0 100644
+--- a/include/uapi/xen/gntdev.h
++++ b/include/uapi/xen/gntdev.h
+@@ -312,4 +312,27 @@ struct ioctl_gntdev_dmabuf_imp_release {
+ 	__u32 reserved;
+ };
+ 
++/*
++ * This will assign @eventfd to fire a notification when the dma-buf with the
++ * file descriptor @buf_fd gets released. This is only valid for buffers
++ * created with IOCTL_GNTDEV_DMABUF_EXP_FROM_REFS.
++ *
++ * If the file descriptor @buf_fd or @eventfd does not exist, then
++ * -EBADF is returned.
++ * If the file descriptor @buf_fd is not a DMA-BUF or the file descriptor
++ * @eventfd is not an eventfd, -EINVAL is returned.
++ * If @buf_fd is a DMA-BUF but was not created with
++ * IOCTL_GNTDEV_DMABUF_EXP_FROM_REFS by this device, -ENOENT is returned.
++ * If @buf_fd already has an assigned release eventfd, -EBUSY is returned.
++ * If copying the ioctl argument from userspace fails, -EFAULT is returned.
++ */
++#define IOCTL_GNTDEV_DMABUF_EXP_SET_RELEASE_EVENTFD \
++	_IOC(_IOC_NONE, 'G', 13, \
++	     sizeof(struct ioctl_gntdev_dmabuf_exp_set_release_eventfd))
++struct ioctl_gntdev_dmabuf_exp_set_release_eventfd {
++	/* IN parameters */
++	__u32 buf_fd;
++	__u32 eventfd;
++};
++
+ #endif /* __LINUX_PUBLIC_GNTDEV_H__ */

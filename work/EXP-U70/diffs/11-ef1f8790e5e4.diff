@@ -1,0 +1,85 @@
+commit ef1f8790e5e4b194b781fd196bb820581d95ffd1
+Author: Val Packett <val@invisiblethingslab.com>
+AuthorDate: Sat Nov 21 04:02:10 2026 -0300
+CommitDate: Mon Dec 14 17:08:59 2026 -0300
+
+drm/virtio: delay release of imported DMA-BUF until device acks UNREF
+
+When using PRIME imported guest-only blobs, we have to coordinate the
+buffer lifecycle with the device. If the buffer is released while the
+host is still using it, the host ends up referencing freed guest memory
+(on KVM) or the guest receives a fatal error trying to release it (on
+Xen). Let the device delay the release until it is done with the buffer
+by moving the drm_gem_is_imported() handling to virtio_gpu_cleanup_object
+which is already delayed until the callback fires.
+
+Signed-off-by: Val Packett <val@invisiblethingslab.com>
+
+
+diff --git a/drivers/gpu/drm/virtio/virtgpu_drv.h b/drivers/gpu/drm/virtio/virtgpu_drv.h
+index c517c2f115a8..d7e006e65bcc 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_drv.h
++++ b/drivers/gpu/drm/virtio/virtgpu_drv.h
+@@ -559,6 +559,7 @@ int virtgpu_dma_buf_import_sgt(struct virtio_gpu_mem_entry **ents,
+ 			       struct dma_buf_attachment *attach);
+ int virtgpu_dma_buf_obj_resubmit(struct virtio_gpu_device *vgdev,
+ 				 struct virtio_gpu_object *bo);
++void virtgpu_dma_buf_unmap(struct virtio_gpu_object *bo);
+ 
+ /* virtgpu_debugfs.c */
+ void virtio_gpu_debugfs_init(struct drm_minor *minor);
+diff --git a/drivers/gpu/drm/virtio/virtgpu_object.c b/drivers/gpu/drm/virtio/virtgpu_object.c
+index 650513d88e08..ae7057a24dfb 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_object.c
++++ b/drivers/gpu/drm/virtio/virtgpu_object.c
+@@ -76,6 +76,18 @@ void virtio_gpu_cleanup_object(struct virtio_gpu_object *bo)
+ {
+ 	struct virtio_gpu_device *vgdev = bo->base.base.dev->dev_private;
+ 
++	if (drm_gem_is_imported(&bo->base.base)) {
++		struct dma_buf_attachment *attach = bo->base.base.import_attach;
++		struct dma_buf *dmabuf = attach->dmabuf;
++
++		dma_resv_lock(dmabuf->resv, NULL);
++		virtgpu_dma_buf_unmap(bo);
++		dma_resv_unlock(dmabuf->resv);
++
++		dma_buf_detach(dmabuf, attach);
++		dma_buf_put(dmabuf);
++	}
++
+ 	virtio_gpu_resource_id_put(vgdev, bo->hw_res_handle);
+ 	if (virtio_gpu_is_shmem(bo)) {
+ 		drm_gem_shmem_free(&bo->base);
+diff --git a/drivers/gpu/drm/virtio/virtgpu_prime.c b/drivers/gpu/drm/virtio/virtgpu_prime.c
+index f9853aac7bdf..386ff200b3ac 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_prime.c
++++ b/drivers/gpu/drm/virtio/virtgpu_prime.c
+@@ -182,7 +182,7 @@ int virtgpu_dma_buf_import_sgt(struct virtio_gpu_mem_entry **ents,
+ 	return 0;
+ }
+ 
+-static void virtgpu_dma_buf_unmap(struct virtio_gpu_object *bo)
++void virtgpu_dma_buf_unmap(struct virtio_gpu_object *bo)
+ {
+ 	struct dma_buf_attachment *attach = bo->base.base.import_attach;
+ 
+@@ -203,18 +203,6 @@ static void virtgpu_dma_buf_free_obj(struct drm_gem_object *obj)
+ {
+ 	struct virtio_gpu_object *bo = gem_to_virtio_gpu_obj(obj);
+ 	struct virtio_gpu_device *vgdev = obj->dev->dev_private;
+-	struct dma_buf_attachment *attach = obj->import_attach;
+-
+-	if (drm_gem_is_imported(obj)) {
+-		struct dma_buf *dmabuf = attach->dmabuf;
+-
+-		dma_resv_lock(dmabuf->resv, NULL);
+-		virtgpu_dma_buf_unmap(bo);
+-		dma_resv_unlock(dmabuf->resv);
+-
+-		dma_buf_detach(dmabuf, attach);
+-		dma_buf_put(dmabuf);
+-	}
+ 
+ 	if (bo->created) {
+ 		virtio_gpu_remove_from_restore_list(bo);

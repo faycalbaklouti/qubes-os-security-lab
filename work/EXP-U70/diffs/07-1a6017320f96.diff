@@ -1,0 +1,136 @@
+commit 1a6017320f96c87a3e17c0a4aba052c554748703
+Author: Val Packett <val@invisiblethingslab.com>
+AuthorDate: Tue Aug 11 04:50:34 2026 -0300
+CommitDate: Mon Dec 14 17:08:59 2026 -0300
+
+drm/virtio: support VIRTIO_GPU_F_BLOB_GUEST_SHAREABLE
+
+Add support for VIRTIO_GPU_F_BLOB_GUEST_SHAREABLE, a feature that allows
+shareable guest-only blob resources to be created.
+
+This primarily allows PRIME import with 3D contexts to go through.
+Previously, PRIME import was disabled when has_virgl_3d == true, due to
+lack of support on the host side. Otherwise one could run into cases
+like a guest compositor trying to direct-scanout a full-screen surface
+backed by a udmabuf and failing in an unexpected way (successful import
+but failing scanout). Now that there's a feature flag set when it's
+supported, we can enable such use cases as cross-domain Wayland sharing
+or scanout for buffers imported from udmabuf or passed-through GPUs.
+
+Also, it is exposed as a userspace param to enable cross-domain bridges
+to know if they can directly create such blobs, e.g. as an alternative
+to host-only blobs when host_visible is unavailable.
+
+Signed-off-by: Val Packett <val@invisiblethingslab.com>
+
+
+diff --git a/drivers/gpu/drm/virtio/virtgpu_drv.c b/drivers/gpu/drm/virtio/virtgpu_drv.c
+index 48b003732b3c..f3912c10bfc5 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_drv.c
++++ b/drivers/gpu/drm/virtio/virtgpu_drv.c
+@@ -183,6 +183,7 @@ static unsigned int features[] = {
+ 	VIRTIO_GPU_F_CONTEXT_INIT,
+ 	VIRTIO_GPU_F_BLOB_ALIGNMENT,
+ 	VIRTIO_GPU_F_BLOB_CTX_ID_FIX,
++	VIRTIO_GPU_F_BLOB_GUEST_SHAREABLE,
+ };
+ 
+ #ifdef CONFIG_PM_SLEEP
+diff --git a/drivers/gpu/drm/virtio/virtgpu_drv.h b/drivers/gpu/drm/virtio/virtgpu_drv.h
+index 013d2e89d2f5..381a4e22423d 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_drv.h
++++ b/drivers/gpu/drm/virtio/virtgpu_drv.h
+@@ -290,6 +290,7 @@ struct virtio_gpu_device {
+ 	bool has_context_init;
+ 	bool has_blob_alignment;
+ 	bool has_blob_ctx_id_fix;
++	bool has_blob_guest_shareable;
+ 	bool hibernated;
+ 	struct virtio_shm_region host_visible_region;
+ 	struct drm_mm host_visible_mm;
+diff --git a/drivers/gpu/drm/virtio/virtgpu_ioctl.c b/drivers/gpu/drm/virtio/virtgpu_ioctl.c
+index b2645576fc0f..94b88a235f5f 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_ioctl.c
++++ b/drivers/gpu/drm/virtio/virtgpu_ioctl.c
+@@ -122,6 +122,9 @@ static int virtio_gpu_getparam_ioctl(struct drm_device *dev, void *data,
+ 			return -ENOENT;
+ 		value = vgdev->blob_alignment;
+ 		break;
++	case VIRTGPU_PARAM_BLOB_GUEST_SHAREABLE:
++		value = vgdev->has_blob_guest_shareable ? 1 : 0;
++		break;
+ 	default:
+ 		return -EINVAL;
+ 	}
+diff --git a/drivers/gpu/drm/virtio/virtgpu_kms.c b/drivers/gpu/drm/virtio/virtgpu_kms.c
+index a0d7362740ff..7b090d3a83a4 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_kms.c
++++ b/drivers/gpu/drm/virtio/virtgpu_kms.c
+@@ -252,6 +252,13 @@ int virtio_gpu_init(struct virtio_device *vdev, struct drm_device *dev)
+ 	if (virtio_has_feature(vgdev->vdev, VIRTIO_GPU_F_BLOB_CTX_ID_FIX))
+ 		vgdev->has_blob_ctx_id_fix = true;
+ 
++	if (virtio_has_feature(vgdev->vdev, VIRTIO_GPU_F_BLOB_GUEST_SHAREABLE))
++		vgdev->has_blob_guest_shareable = true;
++
++	if (vgdev->has_blob_guest_shareable && !vgdev->has_blob_ctx_id_fix)
++		DRM_WARN("VIRTIO_GPU_F_BLOB_GUEST_SHAREABLE "
++			 "without VIRTIO_GPU_F_BLOB_CTX_ID_FIX\n");
++
+ 	DRM_INFO("features: %cvirgl %cedid %cresource_blob %chost_visible",
+ 		 vgdev->has_virgl_3d    ? '+' : '-',
+ 		 vgdev->has_edid        ? '+' : '-',
+@@ -262,8 +269,9 @@ int virtio_gpu_init(struct virtio_device *vdev, struct drm_device *dev)
+ 		 vgdev->has_context_init ? '+' : '-',
+ 		 vgdev->has_blob_alignment ? '+' : '-');
+ 
+-	DRM_INFO("features: %cblob_ctx_id_fix\n",
+-		 vgdev->has_blob_ctx_id_fix ? '+' : '-');
++	DRM_INFO("features: %cblob_ctx_id_fix %cblob_guest_shareable\n",
++		 vgdev->has_blob_ctx_id_fix ? '+' : '-',
++		 vgdev->has_blob_guest_shareable ? '+' : '-');
+ 
+ 	ret = virtio_gpu_find_vqs(vgdev);
+ 	if (ret) {
+diff --git a/drivers/gpu/drm/virtio/virtgpu_prime.c b/drivers/gpu/drm/virtio/virtgpu_prime.c
+index a47783b47dcc..738acc0d01b5 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_prime.c
++++ b/drivers/gpu/drm/virtio/virtgpu_prime.c
+@@ -349,7 +349,8 @@ struct drm_gem_object *virtgpu_gem_prime_import(struct drm_device *dev,
+ 		}
+ 	}
+ 
+-	if (!vgdev->has_resource_blob || vgdev->has_virgl_3d)
++	if (!vgdev->has_resource_blob ||
++	    (vgdev->has_virgl_3d && !vgdev->has_blob_guest_shareable))
+ 		return drm_gem_prime_import(dev, buf);
+ 
+ 	bo = kzalloc_obj(*bo);
+diff --git a/include/uapi/drm/virtgpu_drm.h b/include/uapi/drm/virtgpu_drm.h
+index 95587e12aed5..ddf25237656c 100644
+--- a/include/uapi/drm/virtgpu_drm.h
++++ b/include/uapi/drm/virtgpu_drm.h
+@@ -99,6 +99,7 @@ struct drm_virtgpu_execbuffer {
+ #define VIRTGPU_PARAM_SUPPORTED_CAPSET_IDs 7 /* Bitmask of supported capability set ids */
+ #define VIRTGPU_PARAM_EXPLICIT_DEBUG_NAME 8 /* Ability to set debug name from userspace */
+ #define VIRTGPU_PARAM_BLOB_ALIGNMENT 9 /* Device alignment requirements for blobs */
++#define VIRTGPU_PARAM_BLOB_GUEST_SHAREABLE 10 /* Guest-only blobs can USE_SHAREABLE with 3D ctx */
+ 
+ struct drm_virtgpu_getparam {
+ 	__u64 param;
+diff --git a/include/uapi/linux/virtio_gpu.h b/include/uapi/linux/virtio_gpu.h
+index 1a824a8c6dfd..8334765eda60 100644
+--- a/include/uapi/linux/virtio_gpu.h
++++ b/include/uapi/linux/virtio_gpu.h
+@@ -77,6 +77,11 @@
+  * VIRTIO_GPU_CMD_RESOURCE_CREATE_BLOB, including for guest blobs
+  */
+ #define VIRTIO_GPU_F_BLOB_CTX_ID_FIX     6
++/*
++ * VIRTIO_GPU_CMD_RESOURCE_CREATE_BLOB with
++ * VIRTIO_GPU_BLOB_MEM_GUEST + VIRTIO_GPU_BLOB_FLAG_USE_SHAREABLE
++ */
++#define VIRTIO_GPU_F_BLOB_GUEST_SHAREABLE 7
+ 
+ enum virtio_gpu_ctrl_type {
+ 	VIRTIO_GPU_UNDEFINED = 0,

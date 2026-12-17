@@ -1,0 +1,109 @@
+commit 6130eb4d3156bd77afded7c5e7379f117f2abc3c
+Author: Val Packett <val@invisiblethingslab.com>
+AuthorDate: Mon Dec 14 15:24:12 2026 -0300
+CommitDate: Mon Dec 14 17:08:59 2026 -0300
+
+xen/virtio: implement linear pages API
+
+Implement operations for granting scattered pages as a contiguous range
+in grant ref space.
+
+Signed-off-by: Val Packett <val@invisiblethingslab.com>
+
+
+diff --git a/drivers/xen/grant-dma-ops.c b/drivers/xen/grant-dma-ops.c
+index 5fcafa4c344f..6b609aa1fce4 100644
+--- a/drivers/xen/grant-dma-ops.c
++++ b/drivers/xen/grant-dma-ops.c
+@@ -113,6 +113,82 @@ static void *xen_grant_dma_alloc(struct device *dev, size_t size,
+ 	return ret;
+ }
+ 
++static struct page **xen_grant_dma_alloc_linear_pages(struct device *dev,
++						      size_t size,
++						      dma_addr_t *dma_handle,
++						      gfp_t gfp)
++{
++	struct xen_grant_dma_data *data;
++	unsigned int i, allocated = 0, n_pages = XEN_PFN_UP(size);
++	struct page **pages;
++	grant_ref_t grant;
++
++	data = find_xen_grant_dma_data(dev);
++	if (!data)
++		return NULL;
++
++	if (unlikely(data->broken))
++		return NULL;
++
++	pages = kmalloc_objs(*pages, n_pages);
++	if (!pages)
++		return NULL;
++
++	for (i = 0; i < n_pages; i++) {
++		pages[i] = alloc_page(gfp);
++		if (!pages[i])
++			goto err_pages;
++		allocated++;
++	}
++
++	if (gnttab_alloc_grant_reference_seq(n_pages, &grant))
++		goto err_pages;
++
++	for (i = 0; i < n_pages; i++)
++		gnttab_grant_foreign_access_ref(grant + i, data->backend_domid,
++						pfn_to_gfn(page_to_pfn(pages[i])), 0);
++
++	*dma_handle = grant_to_dma(grant);
++	return pages;
++
++err_pages:
++	for (i = 0; i < allocated; i++)
++		__free_page(pages[i]);
++	kfree(pages);
++	return NULL;
++}
++
++static void xen_grant_dma_free_linear_pages(struct device *dev, size_t size,
++					    struct page **pages,
++					    dma_addr_t dma_handle)
++{
++	struct xen_grant_dma_data *data;
++	unsigned int i, n_pages = XEN_PFN_UP(size);
++	grant_ref_t grant;
++
++	data = find_xen_grant_dma_data(dev);
++	if (!data)
++		return;
++
++	if (unlikely(data->broken))
++		return;
++
++	grant = dma_to_grant(dma_handle);
++
++	for (i = 0; i < n_pages; i++) {
++		if (unlikely(!gnttab_end_foreign_access_ref(grant + i))) {
++			dev_alert(dev, "Grant still in use by backend domain, disabled for further use\n");
++			data->broken = true;
++			return;
++		}
++	}
++
++	gnttab_free_grant_reference_seq(grant, n_pages);
++	for (i = 0; i < n_pages; i++)
++		__free_page(pages[i]);
++	kfree(pages);
++}
++
+ static void xen_grant_dma_free(struct device *dev, size_t size, void *vaddr,
+ 			       dma_addr_t dma_handle, unsigned long attrs)
+ {
+@@ -288,6 +364,8 @@ static const struct dma_map_ops xen_grant_dma_ops = {
+ 	.free = xen_grant_dma_free,
+ 	.alloc_pages_op = xen_grant_dma_alloc_pages,
+ 	.free_pages = xen_grant_dma_free_pages,
++	.alloc_linear_pages = xen_grant_dma_alloc_linear_pages,
++	.free_linear_pages = xen_grant_dma_free_linear_pages,
+ 	.mmap = dma_common_mmap,
+ 	.get_sgtable = dma_common_get_sgtable,
+ 	.map_phys = xen_grant_dma_map_phys,

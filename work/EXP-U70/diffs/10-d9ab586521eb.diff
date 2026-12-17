@@ -1,0 +1,135 @@
+commit d9ab586521eb92e1d62851a75c020382c905ded5
+Author: Val Packett <val@invisiblethingslab.com>
+AuthorDate: Tue Dec 8 22:14:25 2026 -0300
+CommitDate: Mon Dec 14 17:08:59 2026 -0300
+
+drm/virtio: run object cleanup as a separate work item from vring handling
+
+Currently, virtio_gpu_cleanup_object is called directly from
+virtio_gpu_cmd_unref_cb, called by virtio_gpu_dequeue_ctrl_func.
+
+This has been fine so far, but upcoming changes will move PRIME-imported
+DMA-BUF release into virtio_gpu_cleanup_object, and that cannot be done
+from the virtio workqueue. It waits for a CMD_RESOURCE_DETACH_BACKING
+fence to complete, which only happens when a subsequent virtqueue entry
+is processed.
+
+To avoid the deadlock, create a new work item to run
+virtio_gpu_cleanup_object asynchronously from the command callback.
+
+As a bonus, not holding up the virtqueue on cleanup work might be
+somewhat beneficial for performance.
+
+Signed-off-by: Val Packett <val@invisiblethingslab.com>
+
+
+diff --git a/drivers/gpu/drm/virtio/virtgpu_drv.c b/drivers/gpu/drm/virtio/virtgpu_drv.c
+index 822360030cf5..a2041b140673 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_drv.c
++++ b/drivers/gpu/drm/virtio/virtgpu_drv.c
+@@ -214,6 +214,7 @@ static int virtgpu_freeze(struct virtio_device *vdev)
+ 	flush_work(&vgdev->ctrlq.dequeue_work);
+ 	flush_work(&vgdev->cursorq.dequeue_work);
+ 	flush_work(&vgdev->config_changed_work);
++	flush_work(&vgdev->obj_cleanup_work);
+ 
+ 	error = virtio_gpu_wait_queue(&vgdev->ctrlq, vgdev->ctrlq.vq->num_max);
+ 	if (error) {
+diff --git a/drivers/gpu/drm/virtio/virtgpu_drv.h b/drivers/gpu/drm/virtio/virtgpu_drv.h
+index 8a08d691ae17..c517c2f115a8 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_drv.h
++++ b/drivers/gpu/drm/virtio/virtgpu_drv.h
+@@ -125,6 +125,7 @@ struct virtio_gpu_object {
+ 	/* for restoration of objects after hibernation */
+ 	struct virtio_gpu_object_params params;
+ 	struct list_head restore_node;
++	struct list_head cleanup_node;
+ };
+ #define gem_to_virtio_gpu_obj(gobj) \
+ 	container_of((gobj), struct virtio_gpu_object, base.base)
+@@ -300,6 +301,9 @@ struct virtio_gpu_device {
+ 	struct work_struct obj_free_work;
+ 	spinlock_t obj_free_lock;
+ 	struct list_head obj_free_list;
++	struct work_struct obj_cleanup_work;
++	spinlock_t obj_cleanup_lock;
++	struct list_head obj_cleanup_list;
+ 	struct mutex obj_restore_lock;
+ 	struct list_head obj_restore_list;
+ 
+@@ -516,6 +520,7 @@ void virtio_gpu_fence_event_process(struct virtio_gpu_device *vdev,
+ /* virtgpu_object.c */
+ void virtio_gpu_remove_from_restore_list(struct virtio_gpu_object *bo);
+ void virtio_gpu_cleanup_object(struct virtio_gpu_object *bo);
++void virtio_gpu_cleanup_object_work(struct work_struct *work);
+ struct drm_gem_object *virtio_gpu_create_object(struct drm_device *dev,
+ 						size_t size);
+ int virtio_gpu_object_create(struct virtio_gpu_device *vgdev,
+diff --git a/drivers/gpu/drm/virtio/virtgpu_kms.c b/drivers/gpu/drm/virtio/virtgpu_kms.c
+index afdd11555cf9..fde2b1b92162 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_kms.c
++++ b/drivers/gpu/drm/virtio/virtgpu_kms.c
+@@ -200,6 +200,10 @@ int virtio_gpu_init(struct virtio_device *vdev, struct drm_device *dev)
+ 		  virtio_gpu_array_put_free_work);
+ 	INIT_LIST_HEAD(&vgdev->obj_free_list);
+ 	spin_lock_init(&vgdev->obj_free_lock);
++	INIT_WORK(&vgdev->obj_cleanup_work,
++		  virtio_gpu_cleanup_object_work);
++	INIT_LIST_HEAD(&vgdev->obj_cleanup_list);
++	spin_lock_init(&vgdev->obj_cleanup_lock);
+ 	INIT_LIST_HEAD(&vgdev->obj_restore_list);
+ 	mutex_init(&vgdev->obj_restore_lock);
+ 	mutex_init(&vgdev->prime_import_lock);
+@@ -366,6 +370,7 @@ void virtio_gpu_deinit(struct drm_device *dev)
+ 	flush_work(&vgdev->ctrlq.dequeue_work);
+ 	flush_work(&vgdev->cursorq.dequeue_work);
+ 	flush_work(&vgdev->config_changed_work);
++	flush_work(&vgdev->obj_cleanup_work);
+ 	virtio_reset_device(vgdev->vdev);
+ 	virtio_gpu_reclaim_vbufs(vgdev);
+ 	vgdev->vdev->config->del_vqs(vgdev->vdev);
+diff --git a/drivers/gpu/drm/virtio/virtgpu_object.c b/drivers/gpu/drm/virtio/virtgpu_object.c
+index 49899485be6f..650513d88e08 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_object.c
++++ b/drivers/gpu/drm/virtio/virtgpu_object.c
+@@ -97,6 +97,24 @@ void virtio_gpu_cleanup_object(struct virtio_gpu_object *bo)
+ 	}
+ }
+ 
++void virtio_gpu_cleanup_object_work(struct work_struct *work)
++{
++	struct virtio_gpu_device *vgdev =
++		container_of(work, struct virtio_gpu_device, obj_cleanup_work);
++	struct virtio_gpu_object *bo;
++
++	spin_lock(&vgdev->obj_cleanup_lock);
++	while (!list_empty(&vgdev->obj_cleanup_list)) {
++		bo = list_first_entry(&vgdev->obj_cleanup_list,
++				      struct virtio_gpu_object, cleanup_node);
++		list_del(&bo->cleanup_node);
++		spin_unlock(&vgdev->obj_cleanup_lock);
++		virtio_gpu_cleanup_object(bo);
++		spin_lock(&vgdev->obj_cleanup_lock);
++	}
++	spin_unlock(&vgdev->obj_cleanup_lock);
++}
++
+ static void virtio_gpu_free_object(struct drm_gem_object *obj)
+ {
+ 	struct virtio_gpu_object *bo = gem_to_virtio_gpu_obj(obj);
+diff --git a/drivers/gpu/drm/virtio/virtgpu_vq.c b/drivers/gpu/drm/virtio/virtgpu_vq.c
+index d99fb9e326e8..5ef2ea70d386 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_vq.c
++++ b/drivers/gpu/drm/virtio/virtgpu_vq.c
+@@ -697,7 +697,10 @@ static void virtio_gpu_cmd_unref_cb(struct virtio_gpu_device *vgdev,
+ 	bo = vbuf->resp_cb_data;
+ 	vbuf->resp_cb_data = NULL;
+ 
+-	virtio_gpu_cleanup_object(bo);
++	spin_lock(&vgdev->obj_cleanup_lock);
++	list_add_tail(&bo->cleanup_node, &vgdev->obj_cleanup_list);
++	spin_unlock(&vgdev->obj_cleanup_lock);
++	schedule_work(&vgdev->obj_cleanup_work);
+ }
+ 
+ void virtio_gpu_cmd_unref_resource(struct virtio_gpu_device *vgdev,

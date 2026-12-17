@@ -1,0 +1,93 @@
+#### qubesdb verify_hdr
+96:static int verify_hdr(struct qdb_hdr *untrusted_hdr, int vchan) {
+97-    size_t path_len;
+98-    switch (untrusted_hdr->type) {
+99-        case QDB_CMD_READ:
+100-        case QDB_CMD_LIST:
+101-        case QDB_CMD_WATCH:
+102-        case QDB_CMD_UNWATCH:
+103-            /* those messages allowed only on local daemon interface */
+104-            if (vchan)
+105-                return 0;
+106-            /* fallthrough */
+107-        case QDB_CMD_MULTIREAD:
+108-        case QDB_CMD_WRITE:
+109-        case QDB_CMD_RM:
+110-            break;
+111-        case QDB_RESP_OK:
+112-        case QDB_RESP_ERROR:
+113-        case QDB_RESP_MULTIREAD:
+114-            /* those messages expected only on vchan daemon interface */
+115-            if (vchan)
+116-                break;
+117-            else
+118-                return 0;
+119-        default:
+120-            /* invalid command */
+121-            return 0;
+122-    }
+123-    /* ensure path is null terminated */
+124-    untrusted_hdr->path[sizeof(untrusted_hdr->path)-1] = '\0';
+125-    if (!verify_path(untrusted_hdr->path))
+126-        return 0;
+127-    if (untrusted_hdr->data_len >= QDB_MAX_DATA)
+128-        return 0;
+129-    path_len = strlen(untrusted_hdr->path);
+130-    memset(untrusted_hdr->path + path_len, 0,
+131-           sizeof(untrusted_hdr->path) - path_len);
+132-    memset(untrusted_hdr->padding, 0, sizeof(untrusted_hdr->padding));
+133-    return 1;
+134-}
+135-
+136-/** Simulate non-blocking vchan write by checking available space
+#### qubesdb discard_data callers
+96:static int verify_hdr(struct qdb_hdr *untrusted_hdr, int vchan) {
+286:static int discard_data(struct db_daemon_data *d, struct client *client, int amount) {
+308:static int discard_data_and_send_error(struct db_daemon_data *d, struct client *client,
+310:    if (discard_data(d, client, hdr->data_len)) {
+413:        return discard_data_and_send_error(d, client, hdr);
+425:        return discard_data_and_send_error(d, client, hdr);
+471:        return discard_data_and_send_error(d, client, hdr);
+478:        return discard_data_and_send_error(d, client, hdr);
+562:        return discard_data_and_send_error(d, client, hdr);
+627:        return discard_data_and_send_error(d, client, hdr);
+721:        if (!verify_hdr(&untrusted_hdr, 1)) {
+749:                discard_data_and_send_error(d, NULL, &hdr);
+816:    if (!verify_hdr(&hdr, 0)) {
+824:        return discard_data_and_send_error(d, client, &hdr);
+869:            return discard_data_and_send_error(d, client, &hdr);
+#### xside clipboard metadata buffers
+    fprintf(file, "\"protocol_version_vmside\":%d\n", metadata->protocol_version_vmside);
+    // other key,value pairs could be added if needed in future
+    fprintf(file, "}\n");
+    fclose(file);
+    umask(old_umask);
+}
+
+static bool load_clipboard_metadata(struct clipboard_metadata *metadata, bool logging) {
+    FILE *file;
+    char line[256];
+    char key[256] = {0};
+    char value[256] = {0};
+    int open_braces = -1; /* special value -1 means none seen yet */
+
+    file = fopen(QUBES_CLIPBOARD_FILENAME ".metadata", "r");
+    if (!file) {
+        if (logging)
+            perror("Can not open " QUBES_CLIPBOARD_FILENAME ".metadata file");
+        return false;
+    }
+    // Load JSON format
+    while (fgets(line, sizeof(line), file) != NULL) {
+        if (strlen(line) == 0) continue;
+        if (line[strlen(line) - 1] != '\n') {
+            fprintf (stderr, "Clipboard metadata line over 255 characters: %s...\n", line);
+#### vm-log buffers
+32:#define MAX_LINE_SIZE 4096
+249:    char buffer[MAX_LINE_SIZE + 2];
+250:    char trusted_msg[MAX_LINE_SIZE + 4];
+260:        int truncated = 0;
+261:        // If fgets stopped due to buffer size (len >= MAX_LINE_SIZE + 1)
+263:        if (len == sizeof(buffer) - 1 && buffer[MAX_LINE_SIZE] != '\n') {
+264:            truncated = 1;
+283:        int trusted_prio = sanitize(buffer, trusted_msg, MAX_LINE_SIZE);

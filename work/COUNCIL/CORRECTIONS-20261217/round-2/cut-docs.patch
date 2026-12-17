@@ -1,0 +1,144 @@
+diff --git a/advisories/02-outside-threat-model-worth-fixing/34-MEDIUM-whonix-onion-grater-bisq-sdwdate-and-qubes-whonix.md b/advisories/02-outside-threat-model-worth-fixing/34-MEDIUM-whonix-onion-grater-bisq-sdwdate-and-qubes-whonix.md
+index f09e15f1d..975da1da1 100644
+--- a/advisories/02-outside-threat-model-worth-fixing/34-MEDIUM-whonix-onion-grater-bisq-sdwdate-and-qubes-whonix.md
++++ b/advisories/02-outside-threat-model-worth-fixing/34-MEDIUM-whonix-onion-grater-bisq-sdwdate-and-qubes-whonix.md
+@@ -12,6 +12,7 @@ In plain English: (1) inside `sys-whonix`, enabling the optional `40_bisq` `onio
+ | **Verification** | Real `tor <version>` + `python3-stem 1.8.2` + `requests 2.32.3` + `mount --bind` + OpenSSH 10.0 container suites (`28/28` `onion-grater` + `30/30` adapted hostile checks, `6/6` `sdwdate`, `28/28` `qubes-whonix`: [build summary](../../verification/verified-patches/frontiers/build-whonix-frontier-SUMMARY.md)). |
+ | **Hostile reviews** | [`02-opus`](../../verification/verified-patches/frontiers/02-opus-hostile-verdict-lanes-5-6.md), [`04-gemini`](../../verification/verified-patches/frontiers/04-gemini-hostile-review-whonix-frontier.md) (all 8 round-1 review findings fixed in v2), & [`11-opus`](../../verification/verified-patches/frontiers/11-opus-hostile-review-qmgr-and-advisories-32-36.md) (`claude-fable-5-2` review unavailable). |
+ | **Verified patches** | [`onion-grater-main.patch`](../../patches/verified/frontiers/onion-grater-main.patch), [`sdwdate-main.patch`](../../patches/verified/frontiers/sdwdate-main.patch), [`qubes-whonix-main.patch`](../../patches/verified/frontiers/qubes-whonix-main.patch) (the `onion-grater` and `qubes-whonix` files were rebased in place on 5 December 2026; the follow-up [`p6-qubesd-net-whonix/onion-grater-main.patch`](../../patches/verified/post-saturation/p6-qubesd-net-whonix/onion-grater-main.patch) stacks on the frontier `onion-grater` patch — [Advisory 49 §5](49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md#5-whonix-hardening-non-default-modes-and-example-profiles)) |
++| **Upstream** | [Whonix/onion-grater#15](https://github.com/Whonix/onion-grater/issues/15) reports the `HS_DESC` part of `OG-01` for all four opt-in profiles that allow it. Open pull request [Whonix/onion-grater#16](https://github.com/Whonix/onion-grater/pull/16) fixes it without the profile option in the patch above. With it, each remote client gets upload events only for the onion services it added and lookup events only for the addresses it looked up. No upstream issue or pull request covers the other findings. |
+ 
+ ## Verified findings & fixes
+ 
+diff --git a/advisories/02-outside-threat-model-worth-fixing/67-MEDIUM-OPTIN-xenvbd-live-sector-size-change-leaks-windows-qube-memory.md b/advisories/02-outside-threat-model-worth-fixing/67-MEDIUM-OPTIN-xenvbd-live-sector-size-change-leaks-windows-qube-memory.md
+index 42d522454..c94a7ad77 100644
+--- a/advisories/02-outside-threat-model-worth-fixing/67-MEDIUM-OPTIN-xenvbd-live-sector-size-change-leaks-windows-qube-memory.md
++++ b/advisories/02-outside-threat-model-worth-fixing/67-MEDIUM-OPTIN-xenvbd-live-sector-size-change-leaks-windows-qube-memory.md
+@@ -9,8 +9,8 @@ The issue affects only a Windows qube that uses the Xen PV storage driver, `xenv
+ | **Classification** | Security issue under the Qubes OS threat model, `sec:mid`: the leak crosses a qube boundary. This tracker keeps folder `01` for issues in common installations, so this opt-in setup goes in folder `02`. |
+ | **Affected versions** | `xenvbd.sys` version <version> in Qubes Windows Tools 4.3.0-1. The current Qubes PV driver package pins the `xenvbd` commit `db1af4dede92`, but which commit version <version> was built from wasn't checked. Upstream `master` at `df4cd2c55715` has the same code (checked on 15 December 2026). |
+ | **How it was proven** | The leak: live on one bare-metal Qubes OS 4.3.2 host with KSM off, Xen 4.19.6 and Windows 11. An earlier run on a second host showed the disk break and a crash, not the leak. The [proof folder](../../proofs/xenproject__xenvbd__live-sector-size-memory-leak/README.md) has every run with its raw log. |
+-| **Fix** | None upstream. A prototype stopped the leak in the test but isn't proposed, because its storage driver also stops retrying requests when it runs short of resources. |
+-| **Upstream** | Not reported yet (15 December 2026). |
++| **Fix** | None upstream. A reference change in three parts stopped the leak in a test build and passed the normal-use checks. An earlier prototype also stopped the leak but isn't proposed because it drops retries on resource shortages. |
++| **Upstream** | Reported on 16 December 2026 to the xenvbd maintainers on [win-pv-devel](https://lists.xenproject.org/archives/html/win-pv-devel/2026-12/msg00083.html) and as [QubesOS/qubes-issues#11420](https://github.com/QubesOS/qubes-issues/issues/11420). |
+ 
+ ## Am I affected?
+ 
+@@ -74,13 +74,15 @@ Some limits matter for the priority. The attacker can't choose an address: it ge
+ 
+ ## Fix
+ 
+-Three checks could close it, with no change to how the driver retries requests:
++The [reference change](../../proofs/xenproject__xenvbd__live-sector-size-memory-leak/README.md#the-reference-change) has three parts, and the upstream report proposes them in words:
+ 
+-- Reject a transfer whose converted length doesn't fit its data buffer, next to the existing extent check for read and write requests. This check holds whenever the value changes.
+-- Refuse a sector size above the page size, and refuse changes while the disk is connected.
++- Read both sector sizes only while connecting. Keep reading the disk size on watch events for online resize.
++- Next to the existing extent check, reject reads or writes that exceed their data buffer at the current sector size.
+ - Bound the scatter-gather index in release builds, not only with a debug assertion.
+ 
+-This shape comes from a review of the prototype patch. This audit didn't build or test the three checks. The prototype isn't proposed as a fix, because its storage driver also turns resource shortages into failed requests instead of returning them to Windows for a retry.
++A test build with all three parts ignored the new sector size. Every read and write completed at the right offset. The scanned ranges contained only bytes the test had written. The build also passed the normal-use checks: disks that start with 4096-byte or 512-byte sectors, the system disk, an online resize, and Driver Verifier on `xenvbd.sys`. Builds without the first part stopped the leak as well, but failed the first writes after the change.
++
++The test build would still accept a new sector size on reconnect, such as after suspend and resume. The report proposes keeping both sizes for the frontend's lifetime to prevent this. That version wasn't built. The earlier prototype isn't proposed because it fails requests on resource shortages instead of returning them to Windows for retry.
+ 
+ ## Where the fix belongs
+ 
+@@ -88,4 +90,4 @@ Xen Project doesn't handle backend-triggered bugs in its Windows frontends as se
+ 
+ [`40-MEDIUM-OPTIN`](40-MEDIUM-OPTIN-qubes-windows-tools-system-privesc-openurl-and-pvdrivers.md) lists the other Windows PV driver and Qubes Windows Tools issues from earlier audits. The [audit notes page](../../docs/audits/exp-u33-2026-12-14.md) has the other results of this audit, including the non-security bugs and the refuted claim.
+ 
+-Models used: finding and prototype fixes by Gemini 4 Carbon and Gemini 4 Neon, verification by Claude Opus 5.5 and Gemini 4 Neon, review by Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Carbon, Gemini 4 Neon and Claude Fable 5.2, text by Claude Opus 5.5.
++Models used: finding and prototype fixes by Gemini 4 Carbon and Gemini 4 Neon, verification by Claude Opus 5.5 and Gemini 4 Neon, reference change and its test runs by Claude Fable 5.2, review by Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Carbon, Gemini 4 Neon and Claude Fable 5.2, text by Claude Opus 5.5.
+diff --git a/advisories/02-outside-threat-model-worth-fixing/87-MEDIUM-OPTIN-qubes-ansible-restored-disp-mgmt-qube-gets-root.md b/advisories/02-outside-threat-model-worth-fixing/87-MEDIUM-OPTIN-qubes-ansible-restored-disp-mgmt-qube-gets-root.md
+index d82dd885c..a05d29eed 100644
+--- a/advisories/02-outside-threat-model-worth-fixing/87-MEDIUM-OPTIN-qubes-ansible-restored-disp-mgmt-qube-gets-root.md
++++ b/advisories/02-outside-threat-model-worth-fixing/87-MEDIUM-OPTIN-qubes-ansible-restored-disp-mgmt-qube-gets-root.md
+@@ -1,16 +1,16 @@
+ # qubes-ansible: a restored qube named like the management disposable gets root in the target
+ 
+-Security grounds: the attacker is whoever prepared a backup that you restore in paranoid mode (`qvm-backup-restore --paranoid-mode`), the mode meant for backups you don't trust. The attacker chooses the names and the private volumes of the restored qubes. If one of them is named `disp-mgmt-<target>`, the next qubes-ansible play for `<target>` that you run from dom0 uses that qube as its management disposable. dom0 grants the qube qrexec rules to run commands as root in `<target>`, sends it the play and starts the service that the qube itself provides. So a qube from the backup gets root in an existing qube that was never in the backup. Precondition: qubes-ansible installed in dom0 (an optional package in the Qubes OS 4.3 repository), such a restore, and a later play for that target. Shown on Qubes OS 4.3.2 with the shipped qubes-ansible 1.4.3: an app qube planted under that name with `qvm-create` (the restore step itself was shown for the Salt report) wrote a file as root inside the target. With the tested patch a fresh disposable ran the play while the planted qube stayed halted.
++Security grounds: the attacker is whoever prepared a backup that you restore in paranoid mode (`qvm-backup-restore --paranoid-mode`), the mode meant for backups you don't trust. The attacker chooses the names and the private volumes of the restored qubes. If one of them is named `disp-mgmt-<target>`, the next qubes-ansible play for `<target>` that you run from dom0 uses that qube as its management disposable. dom0 grants the qube qrexec rules to run commands as root in `<target>`, sends it the play and starts the service that the qube itself provides. So a qube from the backup gets root in an existing qube that was never in the backup. Precondition: qubes-ansible installed in dom0 (an optional package in the Qubes OS 4.3 repository), such a restore, and a later play for that target. This was shown on Qubes OS 4.3.2 with the shipped qubes-ansible 1.4.3. After a restore with `qvm-backup-restore --paranoid-mode`, the qube with that name received the play and ran a command as root inside the target. An earlier run created the qube with `qvm-create`, and that qube wrote a file as root inside the target. With either patch, a new disposable ran the play while the planted qube stayed halted.
+ 
+-The Salt stack has the same flaw, reported as [qubes-issues#11412][i11412] with the fix [qubes-mgmt-salt#50][pr50]. The Salt test showed a paranoid restore creating a hidden qube with that name on Qubes OS 4.3.2 with the same restore code. This test used `qvm-create`.
++The Salt stack has the same flaw, reported as [qubes-issues#11412][i11412] with the fix [qubes-mgmt-salt#50][pr50]. The [Salt test][saltproof] showed a paranoid restore creating a hidden qube with that name on Qubes OS 4.3.2 with the same restore code.
+ 
+ | | |
+ |---|---|
+-| **Classification** | Folder `02`, MEDIUM (`sec:mid`, as the Salt twin): the package is opt-in, the attacker needs a backup that you restore in paranoid mode, and the effect is root in one qube, not dom0. |
++| **Classification** | Folder `02`: the package is opt-in, the attacker needs a backup that you restore in paranoid mode, and the effect is root in one qube, not dom0. The pull request is `sec:low`, the Salt twin `sec:mid`. |
+ | **Affected version** | qubes-ansible 1.4.3-1.fc41 as shipped for Qubes OS 4.3, and `main` at `81a852b5` (same code), tested on Qubes OS 4.3.2. |
+-| **How it was proven** | Live on a bare-metal Qubes OS 4.3.2 system, with the shipped package, the patched one and the shipped one again, plus unit tests on the strategy plugin and the policy helper. |
+-| **Verified fix** | The patch in the proof folder passed live and unit tests. The revised patch for submission awaits end-to-end testing. |
+-| **Upstream** | Not reported for qubes-ansible yet; the Salt report [qubes-issues#11412][i11412] is open. |
++| **How it was proven** | Two live runs on bare-metal Qubes OS 4.3.2. The first planted the qube with `qvm-create` and used the shipped package, the first patch and the shipped one again. The second restored it from a backup with `--paranoid-mode` and used the shipped package, `main`, the revised patch and `main` again. |
++| **Verified fix** | Each patch passed its live run and unit tests. |
++| **Upstream** | Reported on 16 December 2026 in the pull request [qubes-ansible#60][pr60]. The Salt report [qubes-issues#11412][i11412] and its fix [qubes-mgmt-salt#50][pr50] are open too. |
+ 
+ See the [proof][proof] for the logs and the patch, and the [audit notes][notes] for the rest of this audit.
+ 
+@@ -18,7 +18,7 @@ See the [proof][proof] for the logs and the patch, and the [audit notes][notes]
+ 
+ The management disposable holds the play, the target's merged variables and any Ansible Vault password files the play uses. It runs commands in the target as root. qubes-ansible picks it by name: `disp-mgmt-<target>`, cut to 31 characters. The strategy plugin creates a disposable only if the name is free. The policy helper in dom0 then writes allow rules for `qubes.Filecopy`, `qubes.VMRootShell`, `qubes.VMShell` and `qubes.WaitForSession` from that qube into the target, with no check of what the qube is when the caller is dom0.
+ 
+-In the live run, the planted app qube carried its own `qubes.AnsibleVM` service in its private volume. That service ran when the play started and wrote a file in the target as `uid=0(root)`. The test found no play archive, target variables or vault password file on the planted qube. Root access was confirmed, but theft of variables or secrets wasn't.
++In the first live run, the planted app qube's own `qubes.AnsibleVM` service ran from its private volume when the play started and wrote a file in the target as `uid=0(root)`. That run found no play archive, target variables or vault password file on the planted qube.
+ 
+ | Arm | qubes-ansible in dom0 | Management qube | File in the target | Policy helper, asked about the planted qube |
+ |---|---|---|---|---|
+@@ -26,6 +26,8 @@ In the live run, the planted app qube carried its own `qubes.AnsibleVM` service
+ | 1.4.3 with the patch | patched | a new disposable with a random name | none | refused it in a direct call, exit 1 |
+ | shipped again | as is | the planted app qube again | written as root | allowed it during the play |
+ 
++In the second run, with both the shipped package and `main`, the restored qube's service received the play archive from dom0 and read a dummy inventory variable from it. Through the root shell service, `id -u` returned `0` in the target. With the revised patch, a new disposable ran the play. The restored qube's log got no new entry. Neither run used an Ansible Vault password file.
++
+ When the play runs from another management qube, the policy helper checks the management disposable for a `created-by-<caller>` tag. A restored qube carries `created-by-disp-backup-restore` instead of the tag of your management qube. This path appears unaffected from the source alone. A play from dom0, the usual setup, is affected.
+ 
+ A temporary policy file left behind by a killed `ansible-playbook` keeps rules for `disp-mgmt-<target>` until the next reboot (recorded in the [hardening proof][harden]). Any qube planted under that fixed name inherits the rules.
+@@ -38,7 +40,7 @@ Only if qubes-ansible is installed in dom0 and you have restored a backup from s
+ qvm-ls --raw-data --fields name,class,template | grep '^disp-mgmt-'
+ ```
+ 
+-Expect only `DispVM` entries created by qubes-ansible during a play, and none between plays. Look for any other class under these names or a disposable you didn't start. In the test the planted qube was an `AppVM` based on the test template. By its source, `qvm-ls` lists hidden qubes too (the `internal` feature, which a paranoid restore sets). The test used a visible qube.
++Expect only `DispVM` entries created by qubes-ansible during a play, and none between plays. Any other class under such a name, or a disposable you didn't start, is the case this page is about. In both runs the planted qube was an `AppVM` based on the test template. By its source, `qvm-ls` lists hidden qubes too (the `internal` feature, which a paranoid restore sets). The first run used a visible qube. In the second, plain `qvm-ls` listed the restored qube. Its hidden status wasn't checked.
+ 
+ ## Workaround
+ 
+@@ -60,13 +62,13 @@ Run a play for the target with `-vvv`, but only after the check above found noth
+ <target> Creating dispvm disp-mgmt-target
+ ```
+ 
+-`Found dispvm: None` means no qube had the name and a new disposable was created. Any other value means an existing qube ran your play. With the tested patch there is no lookup line and the created name ends in 8 random hex digits, as in `disp-mgmt-target-140acf41` in the proof.
++`Found dispvm: None` means no qube had the name and a new disposable was created. Any other value means an existing qube ran your play. With either patch there is no lookup line and the created name ends in 8 random hex digits, as in `disp-mgmt-work-4488c0b1` in the proof.
+ 
+ ## Fix state
+ 
+-The tested patch creates a new disposable on every run, named `disp-mgmt-` plus the first 12 characters of the target and 8 random hex digits, and removes it again when a setup step fails. It also makes the policy helper refuse any management qube that isn't an internal disposable without a network, whatever the caller. qubesd rejects duplicate names, so a collision fails the play instead of running it in the other qube, as in [qubes-mgmt-salt#50][pr50].
++The first patch creates a new disposable on every run, named `disp-mgmt-` plus the first 12 characters of the target and 8 random hex digits, and removes it again when a setup step fails. It also makes the policy helper refuse any management qube that isn't an internal disposable without a network, whatever the caller. qubesd refuses a taken name, so a play for a target whose random name is already in use fails instead of running in the other qube, the scheme of [qubes-mgmt-salt#50][pr50].
+ 
+-The revision for submission keeps the random name and cleanup but drops the policy helper change: with a new disposable on every run, the helper is only ever asked about a qube the plugin itself just created, so the extra check guards nothing on the dom0 path. It awaits end-to-end testing and is unpublished. Only the original patch ran live. Rejecting names starting with `disp-mgmt-` during restore would cover both stacks, a decision for the maintainers on [qubes-issues#11412][i11412].
++The revised patch in [qubes-ansible#60][pr60] keeps the random name and cleanup but drops the policy helper change. The extra check is redundant in dom0 because the helper sees only the disposable the plugin just created. Rejecting restored names that start with `disp-mgmt-` in backup restore would cover both stacks, a decision for the maintainers on [qubes-issues#11412][i11412].
+ 
+ ## Technical details
+ 
+@@ -80,9 +82,7 @@ The revision for submission keeps the random name and cleanup but drops the poli
+ 
+ ## What was not tested
+ 
+-- A real paranoid restore in the same run: the planted qube was created with `qvm-create`. The [Salt proof][saltproof] shows the restore creating a hidden qube with such a name on Qubes OS 4.3.2.
+ - A planted qube that is running when the play starts. The source keeps it running after the play.
+-- The revised patch, end to end.
+ 
+ [proof]: ../../proofs/QubesOS__qubes-ansible__unique-mgmt-dispvm/README.md
+ [harden]: ../../proofs/QubesOS__qubes-ansible__qubes-proxy-hardening/README.md
+@@ -90,7 +90,8 @@ The revision for submission keeps the random name and cleanup but drops the poli
+ [notes]: ../../docs/audits/exp-u45-2026-12-14.md
+ [i11412]: https://github.com/QubesOS/qubes-issues/issues/11412
+ [pr50]: https://github.com/QubesOS/qubes-mgmt-salt/pull/50
++[pr60]: https://github.com/QubesOS/qubes-ansible/pull/60
+ 
+-Models used: finding by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, verification by Claude Opus 5.5, tested patch by Claude Opus 5.5 with Gemini 4 Neon and Gemini 4 Carbon, revised patch by Claude Opus 5.5, text by Claude Fable 5.2.
++Models used: finding by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, verification by Claude Opus 5.5, first patch by Claude Opus 5.5 with Gemini 4 Neon and Gemini 4 Carbon, revised patch and its live run by Claude Opus 5.5, text by Claude Fable 5.2, updated by Claude Opus 5.5.
+ 
+ Written with AI assistance.

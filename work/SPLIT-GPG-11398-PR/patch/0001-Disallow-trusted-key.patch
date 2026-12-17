@@ -1,0 +1,121 @@
+From 3eb779d7ea0c7ded8243eface712a50e34d43d83 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 01:44:38 +0000
+Subject: [PATCH 1/2] Disallow --trusted-key
+
+A client could make the backend trust any key in its keyring. GnuPG
+stores a key given with --trusted-key as ultimately trusted in the
+backend's trustdb.gpg, and the trust stays after the request. Later
+requests from every client then get TRUST_ULTIMATE for signatures made
+with that key.
+
+Remove --trusted-key from the allowed options.
+
+sops passes --trusted-key when it encrypts through gpg, which is why
+d1b3dff allowed it. When the request encrypts, the wrapper now passes
+--always-trust instead. So sops can still encrypt to keys the backend
+doesn't consider valid, and gpg stores nothing. Unlike --trusted-key,
+--always-trust covers all recipients of the request. With other
+commands the wrapper refuses the option, since there the replacement
+would change what gpg reports.
+
+Once the backend is updated, sops fails in client qubes that still
+have the old wrapper ("Forbidden option: --trusted-key"), until their
+template is updated too.
+
+Fixes QubesOS/qubes-issues#11398
+---
+ gpg-client-wrapper | 36 +++++++++++++++++++++++++++++++++++-
+ src/gpg-common.h   |  1 -
+ 2 files changed, 35 insertions(+), 2 deletions(-)
+
+diff --git a/gpg-client-wrapper b/gpg-client-wrapper
+index 7154072..0737b42 100755
+--- a/gpg-client-wrapper
++++ b/gpg-client-wrapper
+@@ -6,6 +6,8 @@ output=0    # do we try to write to file
+ target=''   # where do we try to write to
+ special_filenames=0 # --enable-special-filenames was given
+ localgpg=0 #use local gpg (for ex --gen-rand etc.)
++trusted_key=0 # --trusted-key was given
++encrypt=0   # --encrypt was given
+ origargs=( "$@" )
+ 
+ set_output () {
+@@ -98,6 +100,31 @@ while (( $# )); do
+                 fi
+                 shift 2
+                 ;;
++            # sops passes --trusted-key when it encrypts, to encrypt to keys
++            # that the backend doesn't consider valid.  But GnuPG keeps such
++            # a key ultimately trusted in the backend, for all its clients,
++            # so the backend has to reject it.  --always-trust has the effect
++            # sops needs without storing anything, though for all recipients
++            # of the request.  Other commands are refused below.
++            --trusted-key=*)
++                options+=( --always-trust )
++                trusted_key=1
++                shift
++                ;;
++            --trusted-key)
++                if [[ "$#" -lt 2 ]]; then
++                    printf 'Missing argument to %s\n' "$1" >&2
++                    exit 1
++                fi
++                options+=( --always-trust )
++                trusted_key=1
++                shift 2
++                ;;
++            --encrypt)
++                encrypt=1
++                options+=("$1")
++                shift
++                ;;
+             # Used by Mailpile, see https://github.com/QubesOS/qubes-issues/issues/3485
+             --expert|--pinentry-mode=*|--passphrase-fd=*|--no-use-agent)
+                 shift
+@@ -272,7 +299,6 @@ while (( $# )); do
+             --set-filename|\
+             --set-notation|\
+             --trust-model|\
+-            --trusted-key|\
+             --try-secret-key|\
+             --verify-options)
+                 if (( $# >= 2 )); then
+@@ -284,6 +310,9 @@ while (( $# )); do
+                 fi
+                 ;;
+             -[!-]*)
++                if [[ "$1" =~ ^-[bacdkKnqst]*e ]]; then
++                    encrypt=1
++                fi
+                 if [[ "$1" =~ ^-[bacdekKnqst]*[NrRu]$ ]] && (( $# >= 2 )); then
+                     options+=("$1" "$2")
+                     shift 2
+@@ -332,6 +361,11 @@ then
+     exit $?
+ fi
+ 
++if ((trusted_key && !encrypt)); then
++    echo '--trusted-key is only allowed with --encrypt' >&2
++    exit 1
++fi
++
+ . /etc/profile.d/qubes-gpg.sh
+ 
+ if ((output)); then
+diff --git a/src/gpg-common.h b/src/gpg-common.h
+index c74cec0..4ac30be 100644
+--- a/src/gpg-common.h
++++ b/src/gpg-common.h
+@@ -206,7 +206,6 @@ static const int gpg_allowed_options[] = {
+     opt_store,
+     opt_throw_keyids,
+     opt_trust_model,
+-    opt_trusted_key,
+     opt_try_all_secrets,
+     opt_try_secret_key,
+     opt_unwrap,
+-- 
+2.43.0
+

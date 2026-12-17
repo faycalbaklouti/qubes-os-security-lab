@@ -1,0 +1,37 @@
+commit 62e71d2dff60f6b0d4d85c0f22e5b86c69798aac
+Author: Val Packett <val@invisiblethingslab.com>
+AuthorDate: Mon Dec 14 15:36:56 2026 -0300
+CommitDate: Mon Dec 14 17:08:59 2026 -0300
+
+xen/privcmd: prevent ioeventfd ioreq race with userspace frontend
+
+ioeventfd_interrupt operates on an ioreq region shared with the userspace
+process responsible for the virtio layer (vhost frontend), handling only
+a specific request (VIRTIO_MMIO_QUEUE_NOTIFY) with a kernel fast path.
+
+The handler code was racy, as the userspace could've taken the request
+for itself (on another core) by the time the kernel reached the locked
+section. If both userspace and kernel start handling the same request,
+the state becomes inconsistent, resulting in double or missed events
+being sent to the guest. Fix by rechecking the ioreq state under the
+spinlock.
+
+Fixes: f0d7db7b3324 ("xen: privcmd: Add support for ioeventfd")
+Signed-off-by: Val Packett <val@invisiblethingslab.com>
+
+
+diff --git a/drivers/xen/privcmd.c b/drivers/xen/privcmd.c
+index ee4ea01692bb..af78d04c980a 100644
+--- a/drivers/xen/privcmd.c
++++ b/drivers/xen/privcmd.c
+@@ -1197,7 +1197,9 @@ static irqreturn_t ioeventfd_interrupt(int irq, void *dev_id)
+ 
+ 	spin_lock(&kioreq->lock);
+ 	list_for_each_entry(kioeventfd, &kioreq->ioeventfds, list) {
+-		if (ioreq->addr == kioeventfd->addr + VIRTIO_MMIO_QUEUE_NOTIFY &&
++		/* Check state again under lock to avoid racing userspace */
++		if (ioreq->state == STATE_IOREQ_READY &&
++		    ioreq->addr == kioeventfd->addr + VIRTIO_MMIO_QUEUE_NOTIFY &&
+ 		    ioreq->size == kioeventfd->addr_len &&
+ 		    (ioreq->data & QUEUE_NOTIFY_VQ_MASK) == kioeventfd->vq) {
+ 			/* Finish reading the request before claiming it. */

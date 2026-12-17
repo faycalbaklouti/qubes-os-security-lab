@@ -1,0 +1,120 @@
+commit aea154bbb3e164057b7ae7f545da81c0254ba924
+Author: Val Packett <val@invisiblethingslab.com>
+AuthorDate: Fri Aug 28 18:24:00 2026 -0300
+CommitDate: Mon Dec 14 17:08:59 2026 -0300
+
+drm/virtio: pass the current ctx_id during PRIME import
+
+The VIRTIO_GPU_CMD_RESOURCE_CREATE_BLOB command needs to have the
+current context ID set in order for the VMM to handle it correctly.
+
+Unfortunately the gem_prime_import callback does not have access to the
+drm_file of the current DRM node which contains the ID, so define a
+prime_fd_to_handle to store it in the driver's private state (protected
+by a lock) before continuing on to the code that calls into the
+gem_prime_import which can now pick it up.
+
+Signed-off-by: Val Packett <val@invisiblethingslab.com>
+
+
+diff --git a/drivers/gpu/drm/virtio/virtgpu_drv.c b/drivers/gpu/drm/virtio/virtgpu_drv.c
+index f3912c10bfc5..822360030cf5 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_drv.c
++++ b/drivers/gpu/drm/virtio/virtgpu_drv.c
+@@ -345,6 +345,7 @@ static const struct drm_driver driver = {
+ #if defined(CONFIG_DEBUG_FS)
+ 	.debugfs_init = virtio_gpu_debugfs_init,
+ #endif
++	.prime_fd_to_handle = virtgpu_prime_fd_to_handle,
+ 	.gem_prime_import = virtgpu_gem_prime_import,
+ 	.gem_prime_import_sg_table = virtgpu_gem_prime_import_sg_table,
+ 
+diff --git a/drivers/gpu/drm/virtio/virtgpu_drv.h b/drivers/gpu/drm/virtio/virtgpu_drv.h
+index 381a4e22423d..8a08d691ae17 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_drv.h
++++ b/drivers/gpu/drm/virtio/virtgpu_drv.h
+@@ -311,6 +311,9 @@ struct virtio_gpu_device {
+ 
+ 	struct notifier_block pm_nb;
+ 
++	struct mutex prime_import_lock;
++	struct drm_file *prime_import_file_priv;
++
+ 	/* protects uuid state when exporting */
+ 	spinlock_t resource_export_lock;
+ 	/* protects map state and host_visible_mm */
+@@ -537,6 +540,9 @@ int virtio_gpu_resource_assign_uuid(struct virtio_gpu_device *vgdev,
+ 				    struct virtio_gpu_object *bo);
+ struct dma_buf *virtgpu_gem_prime_export(struct drm_gem_object *obj,
+ 					 int flags);
++int virtgpu_prime_fd_to_handle(struct drm_device *dev,
++			   struct drm_file *file_priv,
++			   int fd, u32 *handle);
+ struct drm_gem_object *virtgpu_gem_prime_import(struct drm_device *dev,
+ 						struct dma_buf *buf);
+ struct drm_gem_object *virtgpu_gem_prime_import_sg_table(
+diff --git a/drivers/gpu/drm/virtio/virtgpu_kms.c b/drivers/gpu/drm/virtio/virtgpu_kms.c
+index 7b090d3a83a4..afdd11555cf9 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_kms.c
++++ b/drivers/gpu/drm/virtio/virtgpu_kms.c
+@@ -202,6 +202,7 @@ int virtio_gpu_init(struct virtio_device *vdev, struct drm_device *dev)
+ 	spin_lock_init(&vgdev->obj_free_lock);
+ 	INIT_LIST_HEAD(&vgdev->obj_restore_list);
+ 	mutex_init(&vgdev->obj_restore_lock);
++	mutex_init(&vgdev->prime_import_lock);
+ 
+ #ifdef __LITTLE_ENDIAN
+ 	if (virtio_has_feature(vgdev->vdev, VIRTIO_GPU_F_VIRGL))
+@@ -369,6 +370,7 @@ void virtio_gpu_deinit(struct drm_device *dev)
+ 	virtio_gpu_reclaim_vbufs(vgdev);
+ 	vgdev->vdev->config->del_vqs(vgdev->vdev);
+ 	mutex_destroy(&vgdev->obj_restore_lock);
++	mutex_destroy(&vgdev->prime_import_lock);
+ }
+ 
+ void virtio_gpu_release(struct drm_device *dev)
+diff --git a/drivers/gpu/drm/virtio/virtgpu_prime.c b/drivers/gpu/drm/virtio/virtgpu_prime.c
+index 72a5819dd768..f9853aac7bdf 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_prime.c
++++ b/drivers/gpu/drm/virtio/virtgpu_prime.c
+@@ -232,10 +232,14 @@ static int virtgpu_dma_buf_init_obj(struct drm_device *dev,
+ 	struct virtio_gpu_device *vgdev = dev->dev_private;
+ 	struct virtio_gpu_object_params params = { 0 };
+ 	struct dma_resv *resv = attach->dmabuf->resv;
++	struct virtio_gpu_fpriv *vfpriv = NULL;
+ 	struct virtio_gpu_mem_entry *ents = NULL;
+ 	unsigned int nents;
+ 	int ret;
+ 
++	if (vgdev->prime_import_file_priv)
++		vfpriv = vgdev->prime_import_file_priv->driver_priv;
++
+ 	ret = virtio_gpu_resource_id_get(vgdev, &bo->hw_res_handle);
+ 	if (ret) {
+ 		virtgpu_dma_buf_free_obj(&bo->base.base);
+@@ -252,6 +256,8 @@ static int virtgpu_dma_buf_init_obj(struct drm_device *dev,
+ 	if (ret)
+ 		goto err_import;
+ 
++	if (vfpriv)
++		params.ctx_id = vfpriv->ctx_id;
+ 	params.blob = true;
+ 	params.blob_mem = VIRTGPU_BLOB_MEM_GUEST;
+ 	params.blob_flags = VIRTGPU_BLOB_FLAG_USE_SHAREABLE;
+@@ -330,6 +336,16 @@ static const struct dma_buf_attach_ops virtgpu_dma_buf_attach_ops = {
+ 	.invalidate_mappings = virtgpu_dma_buf_move_notify
+ };
+ 
++int virtgpu_prime_fd_to_handle(struct drm_device *dev,
++			   struct drm_file *file_priv,
++			   int fd, u32 *handle)
++{
++	struct virtio_gpu_device *vgdev = dev->dev_private;
++	guard(mutex)(&vgdev->prime_import_lock);
++	vgdev->prime_import_file_priv = file_priv;
++	return drm_gem_prime_fd_to_handle(dev, file_priv, fd, handle);
++}
++
+ struct drm_gem_object *virtgpu_gem_prime_import(struct drm_device *dev,
+ 						struct dma_buf *buf)
+ {

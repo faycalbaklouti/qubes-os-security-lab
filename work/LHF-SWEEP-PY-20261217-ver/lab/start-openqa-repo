@@ -1,0 +1,46 @@
+#!/bin/sh
+
+set -ex
+
+# ugh, extracting URL to another job...
+job_url=$(curl -s "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/pipelines/${CI_PIPELINE_ID}/jobs" | \
+     jq -r '.[] | select(.name|contains("publish:repo")) | .web_url')
+
+echo "{\"PULL_REQUESTS\":\"$(cat pull-requests.txt)\", \"REPO_JOB\": \"${job_url}\"" > params.txt
+if [ -n "$SELINUX_TEMPLATES" ]; then
+  echo ", \"SELINUX_TEMPLATES\": \"$SELINUX_TEMPLATES\"" >> params.txt
+fi
+if [ -n "$UPDATE_TEMPLATES" ]; then
+  echo ", \"UPDATE_TEMPLATES\": \"$UPDATE_TEMPLATES\"" >> params.txt
+fi
+if [ -n "$TEST_TEMPLATES" ]; then
+  echo ", \"TEST_TEMPLATES\": \"$TEST_TEMPLATES\"" >> params.txt
+fi
+if [ -n "$DEFAULT_TEMPLATE" ]; then
+  echo ", \"DEFAULT_TEMPLATE\": \"$DEFAULT_TEMPLATE\"" >> params.txt
+fi
+if [ -n "$FLAVOR" ]; then
+  echo ", \"FLAVOR\": \"$FLAVOR\"" >> params.txt
+fi
+if [ -n "$KERNEL_VERSION" ]; then
+  echo ", \"KERNEL_VERSION\": \"$KERNEL_VERSION\"" >> params.txt
+fi
+if [ -n "$QUBES_TEST_MGMT_TPL" ]; then
+  echo ", \"QUBES_TEST_MGMT_TPL\": \"$QUBES_TEST_MGMT_TPL\"" >> params.txt
+fi
+if [ -n "$WHONIX_REPO" ]; then
+  echo ", \"WHONIX_REPO\": \"$WHONIX_REPO\"" >> params.txt
+fi
+if [ -n "$DISTUPGRADE_TEMPLATES" ]; then
+  echo ", \"DISTUPGRADE_TEMPLATES\": \"$DISTUPGRADE_TEMPLATES\"" >> params.txt
+fi
+if [ -n "$TEST" ]; then
+  echo ", \"TEST\": \"$TEST\"" >> params.txt
+fi
+if [ -n "$MACHINE" ]; then
+  echo ", \"MACHINE\": \"$MACHINE\"" >> params.txt
+fi
+echo "}" >> params.txt
+
+curl -f --header "JOB-TOKEN: $CI_JOB_TOKEN" --header "Content-type: application/json" \
+     --data @params.txt https://openqa.qubes-os.org/api/run_test

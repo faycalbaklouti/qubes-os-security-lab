@@ -72,4 +72,10 @@ and to a third-party key, `git commit -S`, one sops round trip. Integration test
 
 ## Decision (after council round 1)
 
-(filled in after RESPONSES.md)
+Option A, narrowed after GPT 6.3 Astra's round-1 critique (RESPONSES.md in COUNCIL round-1):
+`--trusted-key` leaves `gpg_allowed_options[]`; `gpg-client-wrapper` replaces it with `--always-trust`
+only when the request encrypts (sops) and refuses it for other commands, the way `check_charset` accepts
+only what it can honour (#61) and #118 allows `--ignore-time-conflict` only with `--verify`. D (limit
+`--trust-model`) becomes a tracker note. The proof adds both mixed-version sops runs and a logging shim
+that shows sops reaching the wrapper; the integration suite runs in a private lab if one answers, else on
+bare metal under `/root/e2e/LOCK` as BRIEF.md allows.

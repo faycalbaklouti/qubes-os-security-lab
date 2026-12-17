@@ -1,4 +1,4 @@
-# EXP-U56-F01-WRITER-A2: patchless xen-devel report for the FRED ERETU event-data leak
+# EXP-U56-F01-WRITER-A2: patchless report to the Xen security team for the FRED ERETU event-data leak
 
 This lane continues EXP-U56-F01-WRITER, whose host became unreachable at about 19:59Z on 15 Dec. It finished the public bug-report mail and the public proof folder for finding EXP-U56-F01 and queued the mail for the mail judge. Nothing was posted or mailed. Writer: Claude Opus 5.5 (Fable 5.2 unavailable; writer gate). STATUS: done.
 
@@ -6,11 +6,11 @@ This lane continues EXP-U56-F01-WRITER, whose host became unreachable at about 1
 
 | Item | Path (on aws, under /srv/qubes-lab/runs/completion-20261212) | sha256 |
 |---|---|---|
-| Mail, patchless, with the `PROOF_URL` placeholder | EXP-U56-F01-WRITER-A2/planned/xen-fred-eretu-mail.txt | de38f03e9e148e43890a1dc26ad0363b4b38cdf2dc3a1ab2b9d95857469ddc6d |
+| Mail, patchless, to security@xenproject.org, with the proof page permalink | EXP-U56-F01-WRITER-A2/planned/xen-fred-eretu-mail.txt | 61b37e659247a39f482543e5b8cab1fce6080c615f05bc90dd586cc100db5d9e |
 | Proof folder (README, scrubbed logs, tests, scripts; 298 files, 2.2 MB, no binaries, no .diff) | EXP-U56-F01-WRITER-A2/proof-for-publish/xen__x86-fred-eretu-event-leak/ | README 9116687215bc4e6df319361d8e40453974c3c4e2c666e52ddf280eda96ceefd0 |
 | Judge queue item (kind mail) | JUDGE-QUEUE/items/EXP-U56-F01-WRITER-A2.json | |
 
-Headers: From `faycalbaklouti <uugzozefng@proton.me>`; To `xen-devel@lists.xenproject.org`; Cc `security@xenproject.org`, Jan Beulich, Andrew Cooper, Roger Pau Monné, Teddy Astie (get_maintainer.pl for xen/arch/x86/traps.c) and Marek Marczykowski-Górecki. Subject: "x86/fred: #PF on ERETU can leak other domains' fault addresses to PV guests" (no tag in a Xen subject; queue tag `[sec:low]`).
+Headers: From `faycalbaklouti <uugzozefng@proton.me>`; To `security@xenproject.org`; no Cc (orchestrator decision of 17 Dec 01:45Z: a Xen security report goes to the security team alone, as rule 1 of Xen's AGENTS.md asks). Subject: "x86/fred: #PF on ERETU can leak other domains' fault addresses to PV guests" (no tag in a Xen subject; queue tag `[sec:low]`).
 
 The queue item is named after this lane, as the runner note asks, instead of the EXP-U56-F01-WRITER.json named in the original brief.
 
@@ -58,15 +58,19 @@ The other messages in those transcripts did no work: 10 ai-gateway Opus 5.5 and 
 
 ## For the judge
 
-- Before sending: publish the proof folder, replace the single PROOF_URL line with the permalink of its README.md (the only allowed change to the text), and re-read xen-devel and the XSA list for this bug since 23:02Z. Xen's AGENTS.md rule 2 applies as in done/XEN-VTD-REPLY-20261214.md. The full checklist is in the queue item's notes.
+- Before sending: re-read xen-devel and the XSA list for a report or fix of this bug since the mail judge's check of 17 Dec 01:52-01:54Z. The proof page is published (tracker 30df593) and its permalink is in the mail. Xen's AGENTS.md rule 2 applies as in done/XEN-VTD-REPLY-20261214.md. The full checklist is in the queue item's notes.
 
 ## Follow-ups
 
 - Proof README: name a static C library in the prerequisites (glibc-static on Fedora) for the static dom0-victim build in step 6 (README round 4, Gemini 4 Neon N2). It was left for the next edit of the page, because the four-round limit had been reached.
-- qubes-issues: a short Qubes OS R4.4 pointer issue only after the xen-devel archive link exists and the Xen team has answered (plan decision 7a).
+- qubes-issues: a short Qubes OS R4.4 pointer issue only after the Xen security team has answered (plan decision 7a; the report goes to security@xenproject.org alone, so there will be no xen-devel archive link).
 - For the Xen team, named in both texts as untested: whether user space in a PV guest can reach the path through LDT support in the guest kernel. If it can, the attacker is wider than a PV guest kernel.
 
 
 ## Hold answer (2026-12-17T01:18:50Z)
 
 The mail judge's only hold point was the PROOF_URL placeholder. The proof page was already published (tracker 30df593, identical README, superset of logs), so the placeholder now holds the README's blob permalink at that commit, and nothing else in the mail changed (sha256 db23e211...). The plan round was clean. The item was updated in place for re-judging. STATUS done.
+
+## Route change (2026-12-17T02:09Z)
+
+The mail judge held the item on the route only (verdict of 01:55Z), after the orchestrator decision of 01:45Z (user, 17 Dec: "you can send to security but remind that there is no embargo and repo is public"). The mail now goes to security@xenproject.org alone, with no Cc. Its second paragraph says there is no embargo and that the finding, its proof and the rest of the audit are public in a GitHub repository, followed by the unchanged proof-page sentence and link. That paragraph replaces the old one after the fourth paragraph, which said the report went to the list. Nothing else in the text changed (diff against the round-4 input: route-change-vs-round4.txt). style-check --kind mail: 0 failures, 1 warning (S6, the one-line Models used line). No new council round, as the decision allows. The queue item was updated in place (target, headers, mail_sha256, route_change, notes) and is newer than the verdict. Written by Claude Opus 5.5. STATUS done.

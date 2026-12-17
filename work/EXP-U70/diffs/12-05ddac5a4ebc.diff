@@ -1,0 +1,92 @@
+commit 05ddac5a4ebc85f6214584ff9259e9d86611bcb2
+Author: Val Packett <val@invisiblethingslab.com>
+AuthorDate: Fri Nov 27 15:47:18 2026 -0300
+CommitDate: Mon Dec 14 17:08:59 2026 -0300
+
+drm/virtio: remove virtgpu_dma_buf_free_obj
+
+Now that virtgpu_dma_buf_free_obj is identical to virtio_gpu_free_object
+after the drm_gem_is_imported() branch has been moved into
+virtio_gpu_cleanup_object, make virtio_gpu_free_object non-static and
+use it in place of virtgpu_dma_buf_free_obj.
+
+Signed-off-by: Val Packett <val@invisiblethingslab.com>
+
+
+diff --git a/drivers/gpu/drm/virtio/virtgpu_drv.h b/drivers/gpu/drm/virtio/virtgpu_drv.h
+index d7e006e65bcc..fa27a4c54a14 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_drv.h
++++ b/drivers/gpu/drm/virtio/virtgpu_drv.h
+@@ -518,6 +518,7 @@ void virtio_gpu_fence_event_process(struct virtio_gpu_device *vdev,
+ 				    u64 fence_id);
+ 
+ /* virtgpu_object.c */
++void virtio_gpu_free_object(struct drm_gem_object *obj);
+ void virtio_gpu_remove_from_restore_list(struct virtio_gpu_object *bo);
+ void virtio_gpu_cleanup_object(struct virtio_gpu_object *bo);
+ void virtio_gpu_cleanup_object_work(struct work_struct *work);
+diff --git a/drivers/gpu/drm/virtio/virtgpu_object.c b/drivers/gpu/drm/virtio/virtgpu_object.c
+index ae7057a24dfb..d102f37f8885 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_object.c
++++ b/drivers/gpu/drm/virtio/virtgpu_object.c
+@@ -127,7 +127,7 @@ void virtio_gpu_cleanup_object_work(struct work_struct *work)
+ 	spin_unlock(&vgdev->obj_cleanup_lock);
+ }
+ 
+-static void virtio_gpu_free_object(struct drm_gem_object *obj)
++void virtio_gpu_free_object(struct drm_gem_object *obj)
+ {
+ 	struct virtio_gpu_object *bo = gem_to_virtio_gpu_obj(obj);
+ 	struct virtio_gpu_device *vgdev = bo->base.base.dev->dev_private;
+diff --git a/drivers/gpu/drm/virtio/virtgpu_prime.c b/drivers/gpu/drm/virtio/virtgpu_prime.c
+index 386ff200b3ac..66accebf9c89 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_prime.c
++++ b/drivers/gpu/drm/virtio/virtgpu_prime.c
+@@ -199,20 +199,6 @@ void virtgpu_dma_buf_unmap(struct virtio_gpu_object *bo)
+ 	}
+ }
+ 
+-static void virtgpu_dma_buf_free_obj(struct drm_gem_object *obj)
+-{
+-	struct virtio_gpu_object *bo = gem_to_virtio_gpu_obj(obj);
+-	struct virtio_gpu_device *vgdev = obj->dev->dev_private;
+-
+-	if (bo->created) {
+-		virtio_gpu_remove_from_restore_list(bo);
+-		virtio_gpu_cmd_unref_resource(vgdev, bo, false);
+-		virtio_gpu_notify(vgdev);
+-		return;
+-	}
+-	virtio_gpu_cleanup_object(bo);
+-}
+-
+ static int virtgpu_dma_buf_init_obj(struct drm_device *dev,
+ 				    struct virtio_gpu_object *bo,
+ 				    struct dma_buf_attachment *attach)
+@@ -230,7 +216,7 @@ static int virtgpu_dma_buf_init_obj(struct drm_device *dev,
+ 
+ 	ret = virtio_gpu_resource_id_get(vgdev, &bo->hw_res_handle);
+ 	if (ret) {
+-		virtgpu_dma_buf_free_obj(&bo->base.base);
++		virtio_gpu_free_object(&bo->base.base);
+ 		return ret;
+ 	}
+ 
+@@ -271,7 +257,7 @@ static int virtgpu_dma_buf_init_obj(struct drm_device *dev,
+ 	dma_buf_unpin(attach);
+ err_pin:
+ 	dma_resv_unlock(resv);
+-	virtgpu_dma_buf_free_obj(&bo->base.base);
++	virtio_gpu_free_object(&bo->base.base);
+ 	return ret;
+ }
+ 
+@@ -306,7 +292,7 @@ int virtgpu_dma_buf_obj_resubmit(struct virtio_gpu_device *vgdev,
+ }
+ 
+ static const struct drm_gem_object_funcs virtgpu_gem_dma_buf_funcs = {
+-	.free = virtgpu_dma_buf_free_obj,
++	.free = virtio_gpu_free_object,
+ 	.open = virtio_gpu_gem_object_open,
+ 	.close = virtio_gpu_gem_object_close,
+ };

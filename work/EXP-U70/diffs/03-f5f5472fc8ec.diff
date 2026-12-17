@@ -1,0 +1,111 @@
+commit f5f5472fc8ec3b7a8b20e52b2717f70cb425a560
+Author: Val Packett <val@invisiblethingslab.com>
+AuthorDate: Thu Aug 27 06:55:00 2026 -0300
+CommitDate: Mon Dec 14 17:08:54 2026 -0300
+
+drm/virtio: support VIRTIO_GPU_F_BLOB_CTX_ID_FIX
+
+Add support for VIRTIO_GPU_F_BLOB_CTX_ID_FIX, a feature flag indicating
+that the ctx_id parameter (and therefore blob_id as well) can be safely
+passed to VIRTIO_GPU_CMD_RESOURCE_CREATE_BLOB for guest blob resources.
+
+The new flag was necessary to avoid breaking backwards compatibility.
+VMMs using the older versions of the rutabaga-gfx library do not support
+this, and will return an error; but it is the logically correct thing
+to do, unlocks more use cases like guest buffers with shareable host
+handles, and newer versions do expect it.
+
+Signed-off-by: Val Packett <val@invisiblethingslab.com>
+
+
+diff --git a/drivers/gpu/drm/virtio/virtgpu_drv.c b/drivers/gpu/drm/virtio/virtgpu_drv.c
+index 52c174f9bff7..48b003732b3c 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_drv.c
++++ b/drivers/gpu/drm/virtio/virtgpu_drv.c
+@@ -182,6 +182,7 @@ static unsigned int features[] = {
+ 	VIRTIO_GPU_F_RESOURCE_BLOB,
+ 	VIRTIO_GPU_F_CONTEXT_INIT,
+ 	VIRTIO_GPU_F_BLOB_ALIGNMENT,
++	VIRTIO_GPU_F_BLOB_CTX_ID_FIX,
+ };
+ 
+ #ifdef CONFIG_PM_SLEEP
+diff --git a/drivers/gpu/drm/virtio/virtgpu_drv.h b/drivers/gpu/drm/virtio/virtgpu_drv.h
+index f3bbbe4468bf..013d2e89d2f5 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_drv.h
++++ b/drivers/gpu/drm/virtio/virtgpu_drv.h
+@@ -289,6 +289,7 @@ struct virtio_gpu_device {
+ 	bool has_host_visible;
+ 	bool has_context_init;
+ 	bool has_blob_alignment;
++	bool has_blob_ctx_id_fix;
+ 	bool hibernated;
+ 	struct virtio_shm_region host_visible_region;
+ 	struct drm_mm host_visible_mm;
+diff --git a/drivers/gpu/drm/virtio/virtgpu_ioctl.c b/drivers/gpu/drm/virtio/virtgpu_ioctl.c
+index 81e70a12b356..b2645576fc0f 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_ioctl.c
++++ b/drivers/gpu/drm/virtio/virtgpu_ioctl.c
+@@ -522,9 +522,6 @@ static int verify_blob(struct virtio_gpu_device *vgdev,
+ 		/* Must be dword aligned. */
+ 		if (rc_blob->cmd_size % 4 != 0)
+ 			return -EINVAL;
+-
+-		params->ctx_id = vfpriv->ctx_id;
+-		params->blob_id = rc_blob->blob_id;
+ 	} else {
+ 		if (rc_blob->blob_id != 0)
+ 			return -EINVAL;
+@@ -533,6 +530,12 @@ static int verify_blob(struct virtio_gpu_device *vgdev,
+ 			return -EINVAL;
+ 	}
+ 
++	if (*host3d_blob ||
++	    (vgdev->has_blob_ctx_id_fix && vgdev->has_virgl_3d)) {
++		params->ctx_id = vfpriv->ctx_id;
++		params->blob_id = rc_blob->blob_id;
++	}
++
+ 	params->blob_mem = rc_blob->blob_mem;
+ 	params->size = rc_blob->size;
+ 	params->blob = true;
+diff --git a/drivers/gpu/drm/virtio/virtgpu_kms.c b/drivers/gpu/drm/virtio/virtgpu_kms.c
+index 1d4d3bf46a20..a0d7362740ff 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_kms.c
++++ b/drivers/gpu/drm/virtio/virtgpu_kms.c
+@@ -249,6 +249,9 @@ int virtio_gpu_init(struct virtio_device *vdev, struct drm_device *dev)
+ 		vgdev->blob_alignment = blob_alignment;
+ 	}
+ 
++	if (virtio_has_feature(vgdev->vdev, VIRTIO_GPU_F_BLOB_CTX_ID_FIX))
++		vgdev->has_blob_ctx_id_fix = true;
++
+ 	DRM_INFO("features: %cvirgl %cedid %cresource_blob %chost_visible",
+ 		 vgdev->has_virgl_3d    ? '+' : '-',
+ 		 vgdev->has_edid        ? '+' : '-',
+@@ -259,6 +262,9 @@ int virtio_gpu_init(struct virtio_device *vdev, struct drm_device *dev)
+ 		 vgdev->has_context_init ? '+' : '-',
+ 		 vgdev->has_blob_alignment ? '+' : '-');
+ 
++	DRM_INFO("features: %cblob_ctx_id_fix\n",
++		 vgdev->has_blob_ctx_id_fix ? '+' : '-');
++
+ 	ret = virtio_gpu_find_vqs(vgdev);
+ 	if (ret) {
+ 		DRM_ERROR("failed to find virt queues\n");
+diff --git a/include/uapi/linux/virtio_gpu.h b/include/uapi/linux/virtio_gpu.h
+index 4f530d90058c..1a824a8c6dfd 100644
+--- a/include/uapi/linux/virtio_gpu.h
++++ b/include/uapi/linux/virtio_gpu.h
+@@ -72,6 +72,11 @@
+  * must be aligned to that value.
+  */
+ #define VIRTIO_GPU_F_BLOB_ALIGNMENT      5
++/*
++ * It is always safe to pass the current context ID to
++ * VIRTIO_GPU_CMD_RESOURCE_CREATE_BLOB, including for guest blobs
++ */
++#define VIRTIO_GPU_F_BLOB_CTX_ID_FIX     6
+ 
+ enum virtio_gpu_ctrl_type {
+ 	VIRTIO_GPU_UNDEFINED = 0,

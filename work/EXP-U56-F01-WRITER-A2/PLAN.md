@@ -70,3 +70,11 @@ Planned change, nothing else:
   (the blob permalink of README.md at the publishing commit, as the judge asks). Options: (a) this blob permalink, (b) the tree permalink of the folder, (c) a short-sha form to stay under 75 columns. (a) is what the judge asked for. The URL is a single token on its own line, and splitting it would break it, so the over-long line is accepted.
 - No republish: publish_proof.py would copy this lane's smaller folder over the published one and drop the serial logs the README promises.
 - Check: diff against the queued text shows exactly that one line. Run style-check --kind mail again, record the new sha256 in the item, add a note for the judge that it should re-read xen-devel from msg01173 and the XSA list from XSA-553 (this lane has no list access beyond the public archive), and touch the item so it gets judged again.
+
+## Route change to security@xenproject.org (17 Dec, 02:09Z)
+
+Orchestrator decision of 01:45Z (user: "you can send to security but remind that there is no embargo and repo is public") and the mail judge's route hold of 01:55Z. Allowed after the last prose round: the To/Cc headers and one or two sentences near the top that say there is no embargo and that the finding, its proof and the tracker are public, with the proof page link.
+- Headers: To security@xenproject.org, no Cc. The decision says alone, rule 1 of Xen's AGENTS.md says "nowhere else", and the four XEN-KITS reports went without Cc; the security team decides whom to involve, so the five individual Cc's go.
+- Placement: (a) replace the old sentence in place, after the fourth paragraph; (b) a second paragraph, as in the XEN-KITS reports the team already has. Chosen: (b), because the judge found the old place not near the top. The proof-page sentence and the link move with it unchanged.
+- Wording: "There is no embargo. I've already published the finding, its proof and the rest of my audit in a public GitHub repository." "I" as subject keeps the subject short (D0 S2).
+- No council round: the decision has the mail judge check the diff against round 4 instead.

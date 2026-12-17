@@ -1,0 +1,59 @@
+commit 9bfb9fa507dee43361f270e16fa026dfd874f845
+Author: Edgar E. Iglesias <email>
+AuthorDate: Sat Aug 29 19:08:02 2026 -0300
+CommitDate: Mon Dec 14 17:08:59 2026 -0300
+
+xen/gntdev: Add mmap support
+
+Add mmap support allowing user-space to mmap gntdev dmabufs.
+
+Signed-off-by: Edgar E. Iglesias <email>
+[val: honor vm_pgoff, add missing IO/PFNMAP, fix dma flags field]
+Signed-off-by: Val Packett <val@invisiblethingslab.com>
+
+
+diff --git a/drivers/xen/gntdev-dmabuf.c b/drivers/xen/gntdev-dmabuf.c
+index 037059eacc14..ed6ca5faf012 100644
+--- a/drivers/xen/gntdev-dmabuf.c
++++ b/drivers/xen/gntdev-dmabuf.c
+@@ -337,12 +337,40 @@ static void dmabuf_exp_ops_release(struct dma_buf *dma_buf)
+ 	mutex_unlock(&priv->lock);
+ }
+ 
++static int dmabuf_exp_ops_mmap(struct dma_buf *dmabuf, struct vm_area_struct *vma)
++{
++	struct gntdev_dmabuf *g = dmabuf->priv;
++	unsigned long len = vma->vm_end - vma->vm_start;
++	unsigned long uaddr = vma->vm_start;
++	unsigned long nr_pages = len >> PAGE_SHIFT;
++	unsigned long i;
++	int ret;
++
++	if (vma->vm_pgoff >= g->nr_pages ||
++	    nr_pages > g->nr_pages - vma->vm_pgoff)
++		return -EINVAL;
++
++	vm_flags_set(vma, VM_IO | VM_PFNMAP | VM_DONTEXPAND | VM_DONTDUMP);
++	if (g->u.exp.map->dma_flags & GNTDEV_DMA_FLAG_WC)
++		vma->vm_page_prot = pgprot_writecombine(vma->vm_page_prot);
++
++	for (i = 0; i < nr_pages; i++, uaddr += PAGE_SIZE) {
++		ret = vm_insert_page(vma, uaddr,
++				     g->pages[vma->vm_pgoff + i]);
++		if (ret)
++			return ret;
++	}
++	return 0;
++}
++
++
+ static const struct dma_buf_ops dmabuf_exp_ops =  {
+ 	.attach = dmabuf_exp_ops_attach,
+ 	.detach = dmabuf_exp_ops_detach,
+ 	.map_dma_buf = dmabuf_exp_ops_map_dma_buf,
+ 	.unmap_dma_buf = dmabuf_exp_ops_unmap_dma_buf,
+ 	.release = dmabuf_exp_ops_release,
++	.mmap = dmabuf_exp_ops_mmap,
+ };
+ 
+ struct gntdev_dmabuf_export_args {

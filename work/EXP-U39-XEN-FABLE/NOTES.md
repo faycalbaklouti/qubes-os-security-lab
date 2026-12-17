@@ -47,3 +47,18 @@ guide read: xen 2026-12-15T21:12:50Z
 - Subjects now end with the [kind:priority] tag (checker FAIL otherwise; PLAN.md last section).
 - Proof READMEs got a Code history section; work/check-qubes-patches.sh checks the 80 Qubes patches against the cited files (none touches them).
 - Council: mail-08 round 2 (3 valid, blocking, answered), mail-02 round 3 (2 valid, blocking, answered), mail-09 round 3 (3 valid, blocking on the route plus one fixed point, answered). Rounds 08 r3, 02 r4, 09 r4 started 21:55 UTC with council-context-mail-r4.md.
+
+skills loaded: qubes-submission-council, qubes-code-quality, qubes-description-quality, clear-human-communication 2026-12-17T01:23:54Z (session 13, hold fix for mail-02; Claude Opus 5.5 after both Fable 5.1 routes failed)
+
+## Progress (session 13, 17 Dec from 01:12 UTC)
+
+- Task: answer the pre-judge's hold on mail-02 (request holdfix-EXP-U39-XEN-FABLE-mail-02-1). The hold was the 15 Dec pause only; the orchestrator released 02 and 08 at 01:09 UTC. mail-08 got no hold-fix request: the pipeline set its verdict aside at 01:14 UTC for a new judgement.
+- Re-checks at 01:23 UTC: the XSA list ends at XSA-552; the xen-devel December index runs to msg01284, with nothing on MSI or MSI-X after msg01164; staging bc0508cfb96d has msi.c and irq.c byte-identical to 217b999d4264; AGENTS.md and SUPPORT.md unchanged; get_maintainer.pl on the real files names the five Cc people.
+- Lesson: get_maintainer.pl matches K: entries against file content, so an empty stand-in file misses Daniel P. Smith (XSM, K: xsm_.*). Run it on the real files.
+- One fix: the review step of the Models used line. Council EXP-U39-XEN-FABLE-mail-02-holdfix: round 1 on the plan (GPT 6.3 Astra, 2 blocking points, both accepted), round 2 on the mail and the title (cut-only and reader, GPT 6.3 Astra, clean, 4 wording cuts taken). council.py caps each item ID at 3 rounds, so a hold fix needs its own item ID.
+- Lesson: council.py applies a cut only when its quoted text is an exact substring, so a cut of a sentence that spans a hard line break is reported "not found" and isn't applied.
+- The queued mail is the round-2 cut text (sha256 5aff3dc5...). The item was updated in place at 01:44 UTC with the models (14 keys) and holdfix fields; copies of the mail and item as held are kept.
+- aws3 and aws4: SSH still timed out at 01:18 and 01:45 UTC, so the removal of u39xf is still pending.
+
+- skills loaded: qubes-description-quality, clear-human-communication, qubes-code-quality 2026-12-17T02:07Z (session 14, Claude Opus 5.5; task: send mail-02 and mail-08 to security@xenproject.org alone, decision of 17 Dec 01:45 UTC)
+- 2026-12-17 session 14 (Claude Opus 5.5, from 01:56 UTC): mail-02 and mail-08 now go to security@xenproject.org alone, no Cc (decision of 17 Dec 01:45 UTC). Changed only the header block and one inserted paragraph right after the proof link: "There is no embargo. My whole tracker repository on GitHub is already public, including this finding and the proof page above." style-check --kind mail: 0 failures on both (same warnings as before). Both queue items updated in place at 02:13 UTC (target, mail_sha256, To/Cc and ROUTE CHANGE in notes, council claim, route_change record, models key; item 08 got the models record it lacked). Records in route-20261217/. mail-09 (lane EXP-U39-09-COUNCIL, queued 01:43 UTC) still has the old route: flagged in SUMMARY.md, not edited. aws3 still down at 02:06 UTC, so the u39xf cleanup stays pending.

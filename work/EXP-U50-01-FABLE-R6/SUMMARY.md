@@ -1,6 +1,6 @@
 # EXP-U50-01-FABLE-R6: council round 6 for the #6768 comment
 
-Round 6 is clean, and the comment is queued for a judge as `JUDGE-QUEUE/items/EXP-U50-01-FABLE.json`. The item is one top-level comment on QubesOS/qubes-issues#6768: `EXP-U50-01-FABLE/texts/comment.md` byte for byte (sha256 `69a16617199aa6f6cc793c2eaaf1b8e8e1b94b524c9d6fbf52a7a180cf64c6cb`), with its proof folder rebuilt in this lane dir. The kind for the record is `[sec:mid]`; a comment has no title.
+Round 6 is clean, and the comment is queued for a judge as `JUDGE-QUEUE/items/EXP-U50-01-FABLE.json`. The item is one top-level comment on QubesOS/qubes-issues#6768: `EXP-U50-01-FABLE/texts/comment.md`, the text round 6 judged (sha256 `69a16617199aa6f6cc793c2eaaf1b8e8e1b94b524c9d6fbf52a7a180cf64c6cb`). Its proof folder was rebuilt in this lane dir. At 01:36Z the publisher put that folder into the tracker as commit `5aad26909bfbf5cde59ec616441f4978c71d1e99`, which is on origin/main with all 202 files. It also wrote the commit into the comment's proof link in place of TRACKER_SHA. The file is now sha256 `8ea799912b8ea3a8129c80ab072d0b982bc7052c6e853d6881c5495efc439dd0`, and I checked that the link is the only change. The kind for the record is `[sec:mid]`; a comment has no title.
 
 skills loaded: qubes-submission-council, qubes-description-quality, clear-human-communication, qubes-code-quality, qubes-maintainer-review 2026-12-17T01:12Z (no compaction since)
 
@@ -51,7 +51,7 @@ From the transcripts, with refusal fallbacks included:
 | Text: the comment and the proof README | Claude Opus 5.5, lane EXP-U50-01-FABLE, attempts 10 and 11; unchanged in this lane | model-record-r5.md, family.note |
 | Review, rounds 2 to 5 | GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5, Gemini 4 Carbon | the council SUMMARY.md files |
 | Review, round 6 (cut pass and reader) | GPT 6.3 Astra | round-6/SUMMARY.md |
-| This lane: grant and duplicate checks, proof folder rebuild, council run, responses, style checks, queue item, this summary | Claude Opus 5.5, 42 of 42 assistant messages at 01:31Z, no refusal fallback | this session's transcript on aws2 |
+| This lane: grant and duplicate checks, proof folder rebuild, council run, responses, style checks, queue item, this summary, publish check | Claude Opus 5.5, 51 of 51 assistant messages at 02:06Z, no refusal fallback | this session's transcript on aws2 |
 
 The comment's disclosure line already names every model here. GPT 6.3 Astra was under review before round 6, so the line needs no change.
 
@@ -73,9 +73,10 @@ The other 46 aren't published yet and would go out without their logs and captur
 
 ## Files
 
-- Lab host `R/EXP-U50-01-FABLE-R6/`: SUMMARY.md, RESPONSES.md, STATUS, queue-item.json (a copy of the JUDGE-QUEUE item), proof-manifest.sha256, and `proof-for-publish/QubesOS__qubes-issues__6768-prompt-under-qube-popup/`, to be published (its README was written by Claude Opus 5.5 in lane EXP-U50-01-FABLE).
+- Lab host `R/EXP-U50-01-FABLE-R6/`: SUMMARY.md, RESPONSES.md, STATUS, queue-item.json (the item as queued; the publisher has since added the permalink to the JUDGE-QUEUE copy), proof-manifest.sha256, and `proof-for-publish/QubesOS__qubes-issues__6768-prompt-under-qube-popup/`. That folder is published as tracker `proofs/QubesOS__qubes-issues__6768-prompt-under-qube-popup/`, and its README was written by Claude Opus 5.5 in lane EXP-U50-01-FABLE.
+- Lab host `R/SG-EXP-U50-01/`: copies of this SUMMARY.md and STATUS. The lane driver reads STATUS from the dir named after the session's lane (SG-EXP-U50-01), while the brief and the queue item use EXP-U50-01-FABLE-R6.
 - Lab host `R/COUNCIL/EXP-U50-01-FABLE/round-6/`: SUMMARY.md, RESPONSES.md, the cut and reader answers, and cut-comment.md (not used).
 - Lab host `R/JUDGE-QUEUE/items/EXP-U50-01-FABLE.json`.
 - aws2 `/srv/lanes/SG-EXP-U50-01/work/`: council-r6.sh, council-r6.log and the staging copy of the proof folder.
 
-No VM was started. Nothing was posted, pushed, mailed or published.
+No VM was started. This lane didn't post, push, mail or publish anything. The orchestrator's publisher published the proof.

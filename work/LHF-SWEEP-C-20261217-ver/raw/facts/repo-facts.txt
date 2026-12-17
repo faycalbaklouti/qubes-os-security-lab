@@ -1,0 +1,121 @@
+host: ip-10-77-1-179 boot_id 01ef7bf1-d7c3-428f-b267-d98f2b13ad88 date: 2026-12-17T01:53:12Z
+
+$ for r in qubes-vmm-xen-stubdom-legacy qubes-dummy-psu qubes-core-agent-windows qubes-core-qrexec qubes-gui-daemon qubes-windows-utils qubes-core-qubesdb; do echo "$r HEAD=$(git -C $r rev-parse --short=12 HEAD) origin=$(git -C $r rev-parse --short=12 $(git -C $r symbolic-ref -q --short refs/remotes/origin/HEAD || echo origin/main))"; done
+qubes-vmm-xen-stubdom-legacy HEAD=63ae2dadc418 origin=63ae2dadc418
+qubes-dummy-psu HEAD=4602afb3f9ae origin=4602afb3f9ae
+qubes-core-agent-windows HEAD=02d51a15f681 origin=02d51a15f681
+qubes-core-qrexec HEAD=af105736920a origin=af105736920a
+qubes-gui-daemon HEAD=4d8c2519ec70 origin=4d8c2519ec70
+qubes-windows-utils HEAD=4bc6bebc827e origin=4bc6bebc827e
+qubes-core-qubesdb HEAD=ec6e82998c4a origin=ec6e82998c4a
+
+=== lead 1: which releases build the legacy stubdomain
+
+$ grep -n -i stubdom qubes-builderv2/example-configs/qubes-os-r4.2.yml qubes-builderv2/example-configs/qubes-os-r4.3.yml qubes-builderv2/example-configs/qubes-os-main.yml
+qubes-builderv2/example-configs/qubes-os-r4.2.yml:99:  - vmm-xen-stubdom-linux
+qubes-builderv2/example-configs/qubes-os-r4.3.yml:106:  - vmm-xen-stubdom-linux
+qubes-builderv2/example-configs/qubes-os-main.yml:117:  - vmm-xen-stubdom-linux
+
+$ git -C qubes-vmm-xen-stubdom-legacy branch -r
+  origin/HEAD -> origin/main
+  origin/main
+  origin/master
+  origin/release4.1
+
+$ sed -n 194,203p qubes-core-admin/templates/libvirt/xen.xml
+                    (" -trace xen_platform_log" if vm.debug else "") -%}
+                <emulator
+                    {% if vm.features.check_with_template('linux-stubdom', True) %}
+                        type="stubdom-linux"
+                    {% else %}
+                        type="stubdom"
+                    {% endif %}
+                    {% if vm.netvm %}
+                      {% if vm.features.check_with_template('linux-stubdom', True) %}
+                        cmdline="{{ qemu_opts_common }} -qubes-net:client_ip={{ vm.ip -}}
+
+=== lead 2: who serves qubes.PowerSupply
+
+$ grep -n -B2 -A2 "dummy-psu" qubes-mgmt-salt-dom0-virtual-machines/qvm/sys-gui.sls | head -30
+15-    - pkgs:
+16-{% if 'psu' in salt['pillar.get']('qvm:sys-gui:dummy-modules', []) %}
+17:      - dummy-psu-sender
+18-{% endif %}
+19-{% if 'backlight' in salt['pillar.get']('qvm:sys-gui:dummy-modules', []) %}
+--
+41-    - guivm-gui-agent
+42-{% if 'psu' in salt['pillar.get']('qvm:sys-gui:dummy-modules', []) %}
+43:    - dummy-psu
+44-{% endif %}
+45-{% if 'backlight' in salt['pillar.get']('qvm:sys-gui:dummy-modules', []) %}
+
+$ grep -n "PowerSupply" qubes-mgmt-salt-dom0-virtual-machines/qvm/template-gui.jinja
+32:        qubes.PowerSupply                   *   {{ vmname }}             @default                         allow target=dom0
+
+$ grep -n "qrexec-client-vm\|@default" qubes-dummy-psu/receiver/qubes-psu-client.c
+73:	strncpy(cmd, "/usr/bin/qrexec-client-vm ", 27);
+77:			strncat(cmd, "@default", 9);
+85:		strncat(cmd, "@default", 9);
+
+=== lead 3: who sets the file-receiver byte limit
+
+$ grep -rn "SetSizeLimit\|g_bytesLimit" qubes-core-agent-windows qubes-windows-utils
+qubes-core-agent-windows/src/qubes-rpc-services/file-receiver/unpack.c:43:INT64 g_bytesLimit = 0;
+qubes-core-agent-windows/src/qubes-rpc-services/file-receiver/unpack.c:153:void SetSizeLimit(IN INT64 bytesLimit, IN INT64 filesLimit)
+qubes-core-agent-windows/src/qubes-rpc-services/file-receiver/unpack.c:155:    g_bytesLimit = bytesLimit;
+qubes-core-agent-windows/src/qubes-rpc-services/file-receiver/unpack.c:313:    if (g_bytesLimit && g_totalBytesReceived > g_bytesLimit)
+
+=== lead 4: default policy for qubes.GetImageRGBA, buffer size
+
+$ grep -n "GetImageRGBA" qubes-core-admin/qubes-rpc-policy/90-default.policy
+41:qubes.GetImageRGBA      *           @anyvm          @dispvm     allow
+42:qubes.GetImageRGBA      *           @anyvm          @anyvm      ask
+
+$ grep -n "CONVERT_MAX_BUFFER" qubes-windows-utils/include/utf8-conv.h; grep -n "g_BufferW = " qubes-windows-utils/src/utf8-conv.c
+35:#define CONVERT_MAX_BUFFER_LENGTH      65536
+36:#define CONVERT_MAX_BUFFER_SIZE_UTF8   CONVERT_MAX_BUFFER_LENGTH
+37:#define CONVERT_MAX_BUFFER_SIZE_UTF16  (CONVERT_MAX_BUFFER_LENGTH * sizeof(WCHAR))
+49:// outputUtf16 must be at least CONVERT_MAX_BUFFER_LENGTH WCHARs.
+54:// outputUtf8 must be at least CONVERT_MAX_BUFFER_LENGTH chars.
+28:static WCHAR* g_BufferW = NULL;
+78:        g_BufferW = (WCHAR*) malloc(CONVERT_MAX_BUFFER_SIZE_UTF16);
+
+=== lead 5: callers
+
+$ grep -rn "load_service_config\s*(" --include=*.c --include=*.h --include=*.rs --include=*.py . | grep -v "load_service_config_v2\|load_service_config_raw"
+./qubes-core-qrexec/libqrexec/libqrexec-utils.h:132:int load_service_config(struct qrexec_parsed_command *cmd_name,
+./qubes-core-qrexec/libqrexec/exec.c:510:int load_service_config(struct qrexec_parsed_command *cmd,
+
+$ grep -rn "qubesd_call\|qrexec_execute_vm(" qubes-core-qrexec/daemon/*.c | grep -v "^.*://"
+qubes-core-qrexec/daemon/qrexec-client.c:362:            rc = qrexec_execute_vm(domname, false, src_domain_id,
+qubes-core-qrexec/daemon/qrexec-client.c:427:                qubesd_call(domname, "admin.vm.Kill", "", &l);
+qubes-core-qrexec/daemon/qrexec-daemon-common.c:109:bool qrexec_execute_vm(const char *target, bool autostart, int remote_domain_id,
+qubes-core-qrexec/daemon/qrexec-daemon-common.c:138:        buf = qubesd_call2(target + QREXEC_DISPVM_PREFIX_SIZE,
+qubes-core-qrexec/daemon/qrexec-daemon-common.c:141:        if (buf == NULL) // error already printed by qubesd_call
+qubes-core-qrexec/daemon/qrexec-daemon-common.c:171:        buf = qubesd_call(target, "admin.vm.Start", "", &resp_len);
+qubes-core-qrexec/daemon/qrexec-daemon-common.c:172:        if (buf == NULL) // error already printed by qubesd_call
+qubes-core-qrexec/daemon/qrexec-daemon-common.c:225:            qubesd_call(target, "admin.vm.Kill", "", &l);
+qubes-core-qrexec/daemon/qrexec-daemon.c:1269:        daemon__exit(qrexec_execute_vm(selected_target, autostart,
+
+$ for t in v4.3.15 HEAD; do echo "## $t"; git -C qubes-core-qrexec show $t:libqrexec/ioall.c | grep -n -e "    close(fd);" -e "close(sock);" -e "qubes_read_all_to_malloc(sock"; done
+## v4.3.15
+195:    close(fd);
+325:    buf = qubes_read_all_to_malloc(sock, BUF_SIZE, BUF_MAX, out_len);
+335:        close(sock);
+## HEAD
+195:    close(fd);
+325:    buf = qubes_read_all_to_malloc(sock, BUF_SIZE, BUF_MAX, out_len);
+335:        close(sock);
+
+=== lead 7: handler lookup order
+
+$ grep -n "PRIVATE_VOLUME_ROOT\|QREXEC_RPC_HANDLER_DIR" qubes-core-agent-windows/src/qrexec-agent/qrexec-agent.h
+37:#define PRIVATE_VOLUME_ROOT  L"Q:\\"
+43:#define QREXEC_RPC_HANDLER_DIR     L"qubes-rpc-services"
+
+$ grep -n "PathQuoteSpaces\|GetRpcFile(serviceFilePath, QREXEC_RPC_HANDLER_DIR" qubes-core-agent-windows/src/qrexec-agent/qrexec-agent.c
+585:        status = GetRpcFile(serviceFilePath, QREXEC_RPC_HANDLER_DIR, rawServiceFilePath);
+595:    PathQuoteSpaces(serviceFilePath);
+
+$ cat -A qubes-core-agent-windows/src/qubes-rpc-services/qubes.Filecopy
+file-receiver.exe$

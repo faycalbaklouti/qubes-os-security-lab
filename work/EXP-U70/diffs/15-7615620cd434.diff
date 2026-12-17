@@ -1,0 +1,111 @@
+commit 7615620cd4349b5bc040df7fad171c3d12aa03c4
+Author: Val Packett <val@invisiblethingslab.com>
+AuthorDate: Sat Dec 12 16:45:25 2026 -0300
+CommitDate: Mon Dec 14 17:08:59 2026 -0300
+
+dma: introduce alloc_linear_pages and free_linear_pages
+
+This new API allows mapping pages scattered in kernel VA space into a
+range of *contiguous* DMA space entries.
+
+This allows for sharing large memory pools that *don't* need to be
+contiguous in GPA space with a VM host that expects contiguous ranges
+on its side (e.g. with Xen grants).
+
+Signed-off-by: Val Packett <val@invisiblethingslab.com>
+
+
+diff --git a/include/linux/dma-map-ops.h b/include/linux/dma-map-ops.h
+index 1b3152197034..2c998466167c 100644
+--- a/include/linux/dma-map-ops.h
++++ b/include/linux/dma-map-ops.h
+@@ -24,6 +24,10 @@ struct dma_map_ops {
+ 			gfp_t gfp);
+ 	void (*free_pages)(struct device *dev, size_t size, struct page *vaddr,
+ 			dma_addr_t dma_handle, enum dma_data_direction dir);
++	struct page **(*alloc_linear_pages)(struct device *dev, size_t size,
++			dma_addr_t *dma_handle, gfp_t gfp);
++	void (*free_linear_pages)(struct device *dev, size_t size,
++			struct page **pages, dma_addr_t dma_handle);
+ 	int (*mmap)(struct device *, struct vm_area_struct *,
+ 			void *, dma_addr_t, size_t, unsigned long attrs);
+ 
+diff --git a/include/linux/dma-mapping.h b/include/linux/dma-mapping.h
+index f8529f761823..ead1943d169b 100644
+--- a/include/linux/dma-mapping.h
++++ b/include/linux/dma-mapping.h
+@@ -515,6 +515,10 @@ struct page *dma_alloc_pages(struct device *dev, size_t size,
+ 		dma_addr_t *dma_handle, enum dma_data_direction dir, gfp_t gfp);
+ void dma_free_pages(struct device *dev, size_t size, struct page *page,
+ 		dma_addr_t dma_handle, enum dma_data_direction dir);
++struct page **dma_alloc_linear_pages(struct device *dev, size_t size,
++		dma_addr_t *dma_handle, gfp_t gfp);
++void dma_free_linear_pages(struct device *dev, size_t size,
++		struct page **pages, dma_addr_t dma_handle);
+ int dma_mmap_pages(struct device *dev, struct vm_area_struct *vma,
+ 		size_t size, struct page *page);
+ 
+diff --git a/kernel/dma/mapping.c b/kernel/dma/mapping.c
+index b3d0811b1d82..ee4e015ec3ff 100644
+--- a/kernel/dma/mapping.c
++++ b/kernel/dma/mapping.c
+@@ -807,6 +807,59 @@ void dma_free_pages(struct device *dev, size_t size, struct page *page,
+ }
+ EXPORT_SYMBOL_GPL(dma_free_pages);
+ 
++static struct page **__dma_alloc_linear_pages(struct device *dev, size_t size,
++		dma_addr_t *dma_handle, gfp_t gfp)
++{
++	const struct dma_map_ops *ops = get_dma_ops(dev);
++
++	if (WARN_ON_ONCE(!dev->coherent_dma_mask))
++		return NULL;
++	if (WARN_ON_ONCE(gfp & (__GFP_DMA | __GFP_DMA32 | __GFP_HIGHMEM)))
++		return NULL;
++	if (WARN_ON_ONCE(gfp & __GFP_COMP))
++		return NULL;
++
++	size = PAGE_ALIGN(size);
++	if (!ops->alloc_linear_pages)
++		return NULL;
++	return ops->alloc_linear_pages(dev, size, dma_handle, gfp);
++}
++
++struct page **dma_alloc_linear_pages(struct device *dev, size_t size,
++		dma_addr_t *dma_handle, gfp_t gfp)
++{
++	struct page **pages = __dma_alloc_linear_pages(dev, size, dma_handle, gfp);
++
++	if (pages) {
++		trace_dma_alloc_pages(dev, page_to_virt(pages[0]),
++				      *dma_handle, size, DMA_BIDIRECTIONAL, gfp, 0);
++	} else {
++		trace_dma_alloc_pages(dev, NULL, 0, size, DMA_BIDIRECTIONAL,
++				      gfp, 0);
++	}
++	return pages;
++}
++EXPORT_SYMBOL_GPL(dma_alloc_linear_pages);
++
++static void __dma_free_linear_pages(struct device *dev, size_t size,
++		struct page **pages, dma_addr_t dma_handle)
++{
++	const struct dma_map_ops *ops = get_dma_ops(dev);
++
++	size = PAGE_ALIGN(size);
++	if (ops->free_linear_pages)
++		ops->free_linear_pages(dev, size, pages, dma_handle);
++}
++
++void dma_free_linear_pages(struct device *dev, size_t size,
++		struct page **pages, dma_addr_t dma_handle)
++{
++	trace_dma_free_pages(dev, page_to_virt(pages[0]), dma_handle, size,
++			     DMA_BIDIRECTIONAL, 0);
++	__dma_free_linear_pages(dev, size, pages, dma_handle);
++}
++EXPORT_SYMBOL_GPL(dma_free_linear_pages);
++
+ int dma_mmap_pages(struct device *dev, struct vm_area_struct *vma,
+ 		size_t size, struct page *page)
+ {

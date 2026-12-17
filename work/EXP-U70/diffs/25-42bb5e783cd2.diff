@@ -1,0 +1,267 @@
+commit 42bb5e783cd295420b37d2b288dc1d15db3375d4
+Author: Val Packett <val@invisiblethingslab.com>
+AuthorDate: Fri Nov 20 01:03:27 2026 -0300
+CommitDate: Mon Dec 14 17:08:59 2026 -0300
+
+xen/gntdev: delete IOCTL_GNTDEV_DMABUF_EXP_WAIT_RELEASED
+
+EXP_WAIT_RELEASED is a blocking wait for a shared buffer release. Being
+blocking is bad enough, but it's also fundamentally broken because:
+
+* You need to close your own fd to make the release happen, but you
+  also need to keep it open to start polling.
+  * So, you'd have to close it from another thread?! After a sleep()??
+  * Or so it seemed...
+* Actually, it would work *after* close() because it does not look up
+  the fd in the fd table, only in the driver's priv state keyed by the
+  fd number that was assigned at creation, until release.
+  * Which is obviously racy: whenever a future export gets the same
+    fd number assigned, the driver would store two matching entries and
+    the EXP_WAIT_RELEASED call would match the one it finds first.
+  * Has anyone ever realized that it was possible? Calling something
+    with a closed fd sounds, uh, extremely counterintuitive.
+
+It seems unlikely that anyone has ever used this ioctl successfully.
+Nuke it from orbit. Instead, IOCTL_GNTDEV_DMABUF_EXP_SET_RELEASE_EVENTFD
+can be used now, which is race-free and does not require occupying
+an entire thread per one polled fd.
+
+Signed-off-by: Val Packett <val@invisiblethingslab.com>
+
+
+diff --git a/drivers/xen/gntdev-dmabuf.c b/drivers/xen/gntdev-dmabuf.c
+index 2c23ce65d987..733cbd41607e 100644
+--- a/drivers/xen/gntdev-dmabuf.c
++++ b/drivers/xen/gntdev-dmabuf.c
+@@ -58,12 +58,6 @@ struct gntdev_dmabuf {
+ 	struct eventfd_ctx *release_eventfd;
+ };
+ 
+-struct gntdev_dmabuf_wait_obj {
+-	struct list_head next;
+-	struct gntdev_dmabuf *gntdev_dmabuf;
+-	struct completion completion;
+-};
+-
+ struct gntdev_dmabuf_attachment {
+ 	struct sg_table *sgt;
+ 	enum dma_data_direction dir;
+@@ -72,8 +66,6 @@ struct gntdev_dmabuf_attachment {
+ struct gntdev_dmabuf_priv {
+ 	/* List of exported DMA buffers. */
+ 	struct list_head exp_list;
+-	/* List of wait objects. */
+-	struct list_head exp_wait_list;
+ 	/* List of imported DMA buffers. */
+ 	struct list_head imp_list;
+ 	/* This is the lock which protects dma_buf_xxx lists. */
+@@ -88,115 +80,8 @@ struct gntdev_dmabuf_priv {
+ 
+ /* DMA buffer export support. */
+ 
+-/* Implementation of wait for exported DMA buffer to be released. */
+-
+ static void dmabuf_exp_release(struct kref *kref);
+ 
+-static struct gntdev_dmabuf_wait_obj *
+-dmabuf_exp_wait_obj_new(struct gntdev_dmabuf_priv *priv,
+-			struct gntdev_dmabuf *gntdev_dmabuf)
+-{
+-	struct gntdev_dmabuf_wait_obj *obj;
+-
+-	obj = kzalloc_obj(*obj);
+-	if (!obj) {
+-		kref_put(&gntdev_dmabuf->u.exp.refcount, dmabuf_exp_release);
+-		return ERR_PTR(-ENOMEM);
+-	}
+-
+-	init_completion(&obj->completion);
+-	obj->gntdev_dmabuf = gntdev_dmabuf;
+-
+-	mutex_lock(&priv->lock);
+-	list_add(&obj->next, &priv->exp_wait_list);
+-	/* Put our reference and wait for gntdev_dmabuf's release to fire. */
+-	kref_put(&gntdev_dmabuf->u.exp.refcount, dmabuf_exp_release);
+-	mutex_unlock(&priv->lock);
+-	return obj;
+-}
+-
+-static void dmabuf_exp_wait_obj_free(struct gntdev_dmabuf_priv *priv,
+-				     struct gntdev_dmabuf_wait_obj *obj)
+-{
+-	mutex_lock(&priv->lock);
+-	list_del(&obj->next);
+-	mutex_unlock(&priv->lock);
+-	kfree(obj);
+-}
+-
+-static int dmabuf_exp_wait_obj_wait(struct gntdev_dmabuf_wait_obj *obj,
+-				    u32 wait_to_ms)
+-{
+-	if (wait_for_completion_timeout(&obj->completion,
+-			msecs_to_jiffies(wait_to_ms)) <= 0)
+-		return -ETIMEDOUT;
+-
+-	return 0;
+-}
+-
+-static void dmabuf_exp_wait_obj_signal(struct gntdev_dmabuf_priv *priv,
+-				       struct gntdev_dmabuf *gntdev_dmabuf)
+-{
+-	struct gntdev_dmabuf_wait_obj *obj;
+-
+-	list_for_each_entry(obj, &priv->exp_wait_list, next)
+-		if (obj->gntdev_dmabuf == gntdev_dmabuf) {
+-			pr_debug("Found gntdev_dmabuf in the wait list, wake\n");
+-			complete_all(&obj->completion);
+-			break;
+-		}
+-}
+-
+-static struct gntdev_dmabuf *
+-dmabuf_exp_wait_obj_get_dmabuf(struct gntdev_dmabuf_priv *priv, int fd)
+-{
+-	struct gntdev_dmabuf *gntdev_dmabuf, *ret = ERR_PTR(-ENOENT);
+-
+-	mutex_lock(&priv->lock);
+-	list_for_each_entry(gntdev_dmabuf, &priv->exp_list, next)
+-		if (gntdev_dmabuf->fd == fd) {
+-			pr_debug("Found gntdev_dmabuf in the wait list\n");
+-			kref_get(&gntdev_dmabuf->u.exp.refcount);
+-			ret = gntdev_dmabuf;
+-			break;
+-		}
+-	mutex_unlock(&priv->lock);
+-	return ret;
+-}
+-
+-static int dmabuf_exp_wait_released(struct gntdev_dmabuf_priv *priv, int fd,
+-				    int wait_to_ms)
+-{
+-	struct gntdev_dmabuf *gntdev_dmabuf;
+-	struct gntdev_dmabuf_wait_obj *obj;
+-	int ret;
+-
+-	pr_debug("Will wait for dma-buf with fd %d\n", fd);
+-	/*
+-	 * Try to find the DMA buffer: if not found means that
+-	 * either the buffer has already been released or file descriptor
+-	 * provided is wrong.
+-	 */
+-	gntdev_dmabuf = dmabuf_exp_wait_obj_get_dmabuf(priv, fd);
+-	if (IS_ERR(gntdev_dmabuf))
+-		return PTR_ERR(gntdev_dmabuf);
+-
+-	/*
+-	 * gntdev_dmabuf still exists and is reference count locked by us now,
+-	 * so prepare to wait: allocate wait object and add it to the wait list,
+-	 * so we can find it on release.
+-	 */
+-	obj = dmabuf_exp_wait_obj_new(priv, gntdev_dmabuf);
+-	if (IS_ERR(obj))
+-		return PTR_ERR(obj);
+-
+-	ret = dmabuf_exp_wait_obj_wait(obj, wait_to_ms);
+-	dmabuf_exp_wait_obj_free(priv, obj);
+-	return ret;
+-}
+-
+-/* DMA buffer export support. */
+-
+ static struct sg_table *
+ dmabuf_pages_to_sgt(struct page **pages, unsigned int nr_pages)
+ {
+@@ -317,7 +202,6 @@ static void dmabuf_exp_release(struct kref *kref)
+ 		eventfd_signal(gntdev_dmabuf->release_eventfd);
+ 		eventfd_ctx_put(gntdev_dmabuf->release_eventfd);
+ 	}
+-	dmabuf_exp_wait_obj_signal(gntdev_dmabuf->priv, gntdev_dmabuf);
+ 	list_del(&gntdev_dmabuf->next);
+ 	fput(gntdev_dmabuf->priv->filp);
+ 	kfree(gntdev_dmabuf);
+@@ -767,18 +651,6 @@ long gntdev_ioctl_dmabuf_exp_from_refs(struct gntdev_priv *priv,
+ 	return ret;
+ }
+ 
+-long gntdev_ioctl_dmabuf_exp_wait_released(struct gntdev_priv *priv,
+-					   struct ioctl_gntdev_dmabuf_exp_wait_released __user *u)
+-{
+-	struct ioctl_gntdev_dmabuf_exp_wait_released op;
+-
+-	if (copy_from_user(&op, u, sizeof(op)) != 0)
+-		return -EFAULT;
+-
+-	return dmabuf_exp_wait_released(priv->dmabuf_priv, op.fd,
+-					op.wait_to_ms);
+-}
+-
+ static struct gntdev_dmabuf *
+ gntdev_get_exp_dmabuf_locked(struct gntdev_dmabuf_priv *priv, int fd)
+ {
+@@ -887,7 +759,6 @@ struct gntdev_dmabuf_priv *gntdev_dmabuf_init(struct file *filp)
+ 
+ 	mutex_init(&priv->lock);
+ 	INIT_LIST_HEAD(&priv->exp_list);
+-	INIT_LIST_HEAD(&priv->exp_wait_list);
+ 	INIT_LIST_HEAD(&priv->imp_list);
+ 
+ 	priv->filp = filp;
+diff --git a/drivers/xen/gntdev-dmabuf.h b/drivers/xen/gntdev-dmabuf.h
+index 8ef8360bf7a2..f7cb826b5d9e 100644
+--- a/drivers/xen/gntdev-dmabuf.h
++++ b/drivers/xen/gntdev-dmabuf.h
+@@ -21,9 +21,6 @@ void gntdev_dmabuf_fini(struct gntdev_dmabuf_priv *priv);
+ long gntdev_ioctl_dmabuf_exp_from_refs(struct gntdev_priv *priv,
+ 				       struct ioctl_gntdev_dmabuf_exp_from_refs __user *u);
+ 
+-long gntdev_ioctl_dmabuf_exp_wait_released(struct gntdev_priv *priv,
+-					   struct ioctl_gntdev_dmabuf_exp_wait_released __user *u);
+-
+ long gntdev_ioctl_dmabuf_exp_set_release_eventfd(struct gntdev_priv *priv,
+ 						struct ioctl_gntdev_dmabuf_exp_set_release_eventfd __user *u);
+ 
+diff --git a/drivers/xen/gntdev.c b/drivers/xen/gntdev.c
+index 9d78e1f237e5..ca2bf7c7e255 100644
+--- a/drivers/xen/gntdev.c
++++ b/drivers/xen/gntdev.c
+@@ -1041,9 +1041,6 @@ static long gntdev_ioctl(struct file *flip,
+ 	case IOCTL_GNTDEV_DMABUF_EXP_FROM_REFS:
+ 		return gntdev_ioctl_dmabuf_exp_from_refs(priv, ptr);
+ 
+-	case IOCTL_GNTDEV_DMABUF_EXP_WAIT_RELEASED:
+-		return gntdev_ioctl_dmabuf_exp_wait_released(priv, ptr);
+-
+ 	case IOCTL_GNTDEV_DMABUF_IMP_TO_REFS:
+ 		return gntdev_ioctl_dmabuf_imp_to_refs(priv, ptr);
+ 
+diff --git a/include/uapi/xen/gntdev.h b/include/uapi/xen/gntdev.h
+index dfdee11002a0..598a61e1b8f6 100644
+--- a/include/uapi/xen/gntdev.h
++++ b/include/uapi/xen/gntdev.h
+@@ -256,26 +256,6 @@ struct ioctl_gntdev_dmabuf_exp_from_refs {
+ 	__u32 refs[1];
+ };
+ 
+-/*
+- * This will block until the dma-buf with the file descriptor @fd is
+- * released. This is only valid for buffers created with
+- * IOCTL_GNTDEV_DMABUF_EXP_FROM_REFS.
+- *
+- * If within @wait_to_ms milliseconds the buffer is not released
+- * then -ETIMEDOUT error is returned.
+- * If the buffer with the file descriptor @fd does not exist or has already
+- * been released, then -ENOENT is returned. For valid file descriptors
+- * this must not be treated as error.
+- */
+-#define IOCTL_GNTDEV_DMABUF_EXP_WAIT_RELEASED \
+-	_IOC(_IOC_NONE, 'G', 10, \
+-	     sizeof(struct ioctl_gntdev_dmabuf_exp_wait_released))
+-struct ioctl_gntdev_dmabuf_exp_wait_released {
+-	/* IN parameters */
+-	__u32 fd;
+-	__u32 wait_to_ms;
+-};
+-
+ /*
+  * Import a dma-buf with file descriptor @fd and export granted references
+  * to the pages of that dma-buf into array @refs of size @count.

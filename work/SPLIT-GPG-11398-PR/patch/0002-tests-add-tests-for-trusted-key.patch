@@ -1,0 +1,111 @@
+From 9857bc7e24a002f523635b7dd44db4149756e772 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 01:51:58 +0000
+Subject: [PATCH 2/2] tests: add tests for --trusted-key
+
+test_090 checks that qubes-gpg-client refuses --trusted-key and that
+the backend's trust in the key stays as it was. test_091 runs the
+wrapper the way sops encrypts: the encryption works, the backend
+doesn't trust the key afterwards, and the wrapper refuses
+--trusted-key with other commands.
+---
+ tests/splitgpg/tests.py | 83 +++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 83 insertions(+)
+
+diff --git a/tests/splitgpg/tests.py b/tests/splitgpg/tests.py
+index 546cbf7..d3da649 100644
+--- a/tests/splitgpg/tests.py
++++ b/tests/splitgpg/tests.py
+@@ -593,6 +593,89 @@ Expire-Date: 0
+         )
+         assert p.wait() == 1, "wrong exit code"
+ 
++    def import_key_without_trust(self):
++        """Import a key made in the frontend into the backend, which doesn't
++        trust it"""
++        # see comment in setUp()
++        gpg_time_opts = f"--faked-system-time {int(time.time()) - 600}!"
++        cmd = (
++            f"gpg2 --batch {gpg_time_opts} "
++            "--pinentry-mode loopback --passphrase '' "
++            "--quick-gen-key 'Qubes test2 <user2@localhost>' "
++            "default default never && gpg2 -a --export user2@localhost"
++        )
++        p = self.frontend.run(cmd, passio_popen=True, passio_stderr=True)
++        pubkey, stderr = p.communicate()
++        self.assertEqual(
++            p.returncode, 0, "{} failed: {}".format(cmd, stderr.decode())
++        )
++        p = self.backend.run(
++            "gpg2 --import", passio_popen=True, passio_stderr=True
++        )
++        _, stderr = p.communicate(pubkey)
++        self.assertEqual(p.returncode, 0, "import failed: " + stderr.decode())
++
++    def backend_key_info(self):
++        """Validity and key ID of user2@localhost in the backend"""
++        p = self.backend.run(
++            "gpg2 --with-colons -k user2@localhost", passio_popen=True
++        )
++        stdout, _ = p.communicate()
++        pub = next(
++            line.split(":")
++            for line in stdout.decode().splitlines()
++            if line.startswith("pub:")
++        )
++        return pub[1], pub[4]
++
++    def test_090_trusted_key(self):
++        """A client must not be able to make the backend trust a key"""
++        self.import_key_without_trust()
++        validity, keyid = self.backend_key_info()
++        cmd = "QUBES_GPG_DOMAIN={} qubes-gpg-client --trusted-key {} -k".format(
++            self.backend.name, keyid
++        )
++        p = self.frontend.run(cmd, passio_popen=True, passio_stderr=True)
++        _, stderr = p.communicate()
++        self.assertEqual(
++            self.backend_key_info()[0], validity, "the backend trusts the key"
++        )
++        self.assertNotEqual(
++            p.returncode, 0, "{} succeeded unexpectedly".format(cmd)
++        )
++        self.assertIn("Forbidden option: --trusted-key", stderr.decode())
++
++    def test_091_trusted_key_wrapper(self):
++        """sops encrypts with --trusted-key; the wrapper must keep that working
++        without the backend trusting the key, and refuse other uses"""
++        self.import_key_without_trust()
++        validity, keyid = self.backend_key_info()
++        # how sops calls gpg (pgp/keysource.go in getsops/sops)
++        cmd = (
++            "echo secret | qubes-gpg-client-wrapper --no-default-recipient "
++            f"--yes --encrypt -a -r {keyid} --trusted-key {keyid} "
++            "--no-encrypt-to | gpg2 --batch -d"
++        )
++        p = self.frontend.run(cmd, passio_popen=True, passio_stderr=True)
++        stdout, stderr = p.communicate()
++        self.assertEqual(
++            self.backend_key_info()[0], validity, "the backend trusts the key"
++        )
++        self.assertEqual(
++            p.returncode, 0, "{} failed: {}".format(cmd, stderr.decode())
++        )
++        self.assertEqual(stdout.decode(), "secret\n")
++
++        cmd = "qubes-gpg-client-wrapper --trusted-key {} -k".format(keyid)
++        p = self.frontend.run(cmd, passio_popen=True, passio_stderr=True)
++        _, stderr = p.communicate()
++        self.assertNotEqual(
++            p.returncode, 0, "{} succeeded unexpectedly".format(cmd)
++        )
++        self.assertIn(
++            "--trusted-key is only allowed with --encrypt", stderr.decode()
++        )
++
+     # TODO:
+     #  - encrypt/decrypt
+     #  - large file (bigger than pipe/qrexec buffers)
+-- 
+2.43.0
+

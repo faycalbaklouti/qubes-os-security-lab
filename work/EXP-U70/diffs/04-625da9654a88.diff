@@ -1,0 +1,127 @@
+commit 625da9654a880f28b755dded0c7f68cdd3e66c40
+Author: Val Packett <val@invisiblethingslab.com>
+AuthorDate: Wed Nov 26 02:54:57 2025 -0300
+CommitDate: Mon Dec 14 17:08:54 2026 -0300
+
+xen/privcmd: fix ioeventfd crash under PV domain
+
+Starting a virtio backend in a PV domain would panic the kernel in
+alloc_ioreq, trying to dereference vma->vm_private_data as a pages
+pointer when in reality it stayed as PRIV_VMA_LOCKED.
+
+Avoid crashing by handling the PRIV_VMA_LOCKED case in alloc_ioreq.
+PV support requires mapping the virtio ioreq page explicitly into
+the kernel's page tables, so do it on-demand when PRIV_VMA_LOCKED
+is seen.
+
+Signed-off-by: Val Packett <val@invisiblethingslab.com>
+
+
+diff --git a/arch/x86/xen/mmu_pv.c b/arch/x86/xen/mmu_pv.c
+index 377c3c0d9f20..e36b502a00ac 100644
+--- a/arch/x86/xen/mmu_pv.c
++++ b/arch/x86/xen/mmu_pv.c
+@@ -2547,6 +2547,22 @@ int xen_remap_pfn(struct vm_area_struct *vma, unsigned long addr,
+ }
+ EXPORT_SYMBOL_GPL(xen_remap_pfn);
+ 
++int xen_remap_domain_mfn_array_kernel(unsigned long addr, xen_pfn_t *mfn,
++				     int nr, int *err_ptr, pgprot_t prot,
++				     unsigned int domid)
++{
++	struct vm_area_struct vma = {
++		.vm_flags = VM_PFNMAP | VM_IO,
++		.vm_mm    = &init_mm,
++	};
++
++	if (!xen_pv_domain())
++		return -EOPNOTSUPP;
++
++	return xen_remap_pfn(&vma, addr, mfn, nr, err_ptr, prot, domid, true);
++}
++EXPORT_SYMBOL_GPL(xen_remap_domain_mfn_array_kernel);
++
+ #ifdef CONFIG_VMCORE_INFO
+ phys_addr_t paddr_vmcoreinfo_note(void)
+ {
+diff --git a/drivers/xen/privcmd.c b/drivers/xen/privcmd.c
+index ee4ea01692bb..a1ce3d69dc01 100644
+--- a/drivers/xen/privcmd.c
++++ b/drivers/xen/privcmd.c
+@@ -833,6 +833,8 @@ static long privcmd_ioctl_mmap_resource(struct file *file,
+ 			DOMID_SELF : kdata.dom;
+ 		int num, *errs = (int *)pfns;
+ 
++		vma->vm_pgoff = pfns[0]; /* store the acquired pfn for ioeventfd access */
++
+ 		BUILD_BUG_ON(sizeof(*errs) > sizeof(*pfns));
+ 		num = xen_remap_domain_mfn_array(vma,
+ 						 kdata.addr & PAGE_MASK,
+@@ -1268,10 +1270,38 @@ struct privcmd_kernel_ioreq *alloc_ioreq(struct privcmd_ioeventfd *ioeventfd)
+ 		goto error_kfree;
+ 	}
+ 
+-	pages = vma->vm_private_data;
+-	kioreq->ioreq = (struct ioreq *)(page_to_virt(pages[0]));
+ 	mmap_write_unlock(mm);
+ 
++	/* In a PV domain, we must manually map the pages into the kernel */
++	if (vma->vm_private_data == PRIV_VMA_LOCKED) {
++		/* This should never ever happen outside of PV */
++		if (WARN_ON_ONCE(!xen_pv_domain())) {
++			ret = -EINVAL;
++			goto error_kfree;
++		}
++
++		/* xen_remap_domain_mfn_array only really needs the mm */
++		xen_pfn_t pfn = vma->vm_pgoff;
++		int num, err;
++
++		/*
++		 * Don't provide NULL as the errors array,
++		 * as that results in pfn increment.
++		 */
++		num = xen_remap_domain_mfn_array_kernel(
++						(unsigned long)pfn_to_kaddr(pfn),
++						&pfn, 1, &err, PAGE_KERNEL, ioeventfd->dom);
++		if (num < 0) {
++			ret = num;
++			goto error_kfree;
++		}
++
++		kioreq->ioreq = (struct ioreq *)(pfn_to_kaddr(pfn));
++	} else {
++		pages = vma->vm_private_data;
++		kioreq->ioreq = (struct ioreq *)(page_to_virt(pages[0]));
++	}
++
+ 	ports = memdup_array_user(u64_to_user_ptr(ioeventfd->ports),
+ 				  kioreq->vcpus, sizeof(*ports));
+ 	if (IS_ERR(ports)) {
+diff --git a/include/xen/xen-ops.h b/include/xen/xen-ops.h
+index 15e0c3f4b7bb..a463b43b8592 100644
+--- a/include/xen/xen-ops.h
++++ b/include/xen/xen-ops.h
+@@ -136,6 +136,22 @@ static inline int xen_remap_domain_mfn_array(struct vm_area_struct *vma,
+ 			     true);
+ }
+ 
++#if defined(CONFIG_XEN_PV)
++int xen_remap_domain_mfn_array_kernel(unsigned long addr, xen_pfn_t *mfn,
++				     int nr, int *err_ptr, pgprot_t prot,
++				     unsigned int domid);
++#else
++static inline int xen_remap_domain_mfn_array_kernel(unsigned long addr,
++						   xen_pfn_t *mfn,
++						   int nr, int *err_ptr,
++						   pgprot_t prot,
++						   unsigned int domid)
++{
++	BUG();
++	return 0;
++}
++#endif
++
+ /* xen_remap_domain_gfn_range() - map a range of foreign frames
+  * @vma:     VMA to map the pages into
+  * @addr:    Address at which to map the pages

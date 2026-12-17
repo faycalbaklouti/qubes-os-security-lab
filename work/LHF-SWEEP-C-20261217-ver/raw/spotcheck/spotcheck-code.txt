@@ -1,0 +1,304 @@
+######## qubes-core-qubesdb/daemon/db-cmds.c 30-75 @ ec6e82998c4a
+1+29	
+2+29	/** Check if given string matches path specification (i.e. have only allowed
+3+29	 * characters). This function allows for '/' at the end, so if particular
+4+29	 * command doesn't permit so, appropriate handle_* function should additionally
+5+29	 * check for it.
+6+29	 * @param path String to check
+7+29	 * @return 1 if everything is OK, 0 if path is invalid
+8+29	 */
+9+29	static int verify_path(char *path) {
+10+29	    int i;
+11+29	    int path_len;
+12+29	
+13+29	    path_len = (int)strlen(path);
+14+29	    if (path_len >= QDB_MAX_PATH)
+15+29	        return 0;
+16+29	    for (i = 0; i < path_len; i++) {
+17+29	        if (path[i] == 0)
+18+29	            break;
+19+29	        if (path[i] >= 'a' && path[i] <= 'z')
+20+29	            continue;
+21+29	        if (path[i] >= 'A' && path[i] <= 'Z')
+22+29	            continue;
+23+29	        if (path[i] >= '0' && path[i] <= '9')
+24+29	            continue;
+25+29	        switch (path[i]) {
+26+29	            case '-':
+27+29	                if (i)
+28+29	                    break;
+29+29	                /* leading dash forbidden */
+30+29	                return 0;
+31+29	            case '_':
+32+29	            case '/':
+33+29	            case '.':
+34+29	            case ':':
+35+29	            case '@':
+36+29	                break;
+37+29	            default:
+38+29	                /* forbidden character in path */
+39+29	                return 0;
+40+29	        }
+41+29	    }
+42+29	    return 1;
+43+29	}
+44+29	
+45+29	/** Check if given data doesn't contains forbidden characters (currently only
+46+29	 * \0).
+######## qubes-core-qubesdb/daemon/db-cmds.c 280-300 @ ec6e82998c4a
+1+279	/** Discard specified amount of data on given communication channel
+2+279	 * @param d Daemon global data
+3+279	 * @param fd From which client discard data. NULL means vchan.
+4+279	 * @param amount Size of data to discard in bytes.
+5+279	 * @return 1 on success, 0 on failure
+6+279	     */
+7+279	static int discard_data(struct db_daemon_data *d, struct client *client, int amount) {
+8+279	    char buf[256];
+9+279	    int data_to_read;
+10+279	
+11+279	    while (amount) {
+12+279	        data_to_read = amount < sizeof(buf) ? amount : sizeof(buf);
+13+279	        if (!read_vchan_or_client(d, client, buf, data_to_read))
+14+279	            return 0;
+15+279	        amount -= data_to_read;
+16+279	    }
+17+279	    return 1;
+18+279	}
+19+279	
+20+279	/** Discard 'data' part of message and send QDB_RESP_ERROR. To be used when
+21+279	 * invalid header detected.
+######## qubes-core-qubesdb/daemon/db-cmds.c 690-730 @ ec6e82998c4a
+1+689	        fprintf(stderr, "failed to insert entry\n");
+2+689	        return 0;
+3+689	    }
+4+689	    qubesdb_fire_watches(d->db, hdr->path);
+5+689	    return 1;
+6+689	}
+7+689	
+8+689	/** Handle new vchan command. This functions is called every time when any new
+9+689	 * vchan command is detected (but not yet read). It receives data from other
+10+689	 * vchan peer, carefully verify its contents and call appropriate handle
+11+689	 * function. On error, the VM daemon exits and the dom0 daemon drops the
+12+689	 * vchan connection.
+13+689	 * @param d Daemon global data
+14+689	 * @return 1 on success (message handled and responded), 0 if error
+15+689	 *           occured and client should be disconnected, 2 if message not yet
+16+689	 *           handled (waiting for more data)
+17+689	 */
+18+689	int handle_vchan_data(struct db_daemon_data *d) {
+19+689	    struct qdb_hdr untrusted_hdr;
+20+689	    struct qdb_hdr hdr;
+21+689	
+22+689	    if (d->vchan_pending_hdr.type == QDB_INVALID_CMD) {
+23+689	        /* no previous header, retrieve it */
+24+689	        if (libvchan_data_ready(d->vchan) < sizeof(untrusted_hdr)) {
+25+689	            /* not enough data in vchan, wait for more */
+26+689	            return 2;
+27+689	        }
+28+689	        if (libvchan_recv(d->vchan, &untrusted_hdr, sizeof(untrusted_hdr)) < 0) {
+29+689	            perror("vchan read");
+30+689	            return 0;
+31+689	        }
+32+689	        if (!verify_hdr(&untrusted_hdr, 1)) {
+33+689	            fprintf(stderr, "invalid message received from peer\n");
+34+689	            return 0;
+35+689	        }
+36+689	        hdr = untrusted_hdr;
+37+689	    } else {
+38+689	        hdr = d->vchan_pending_hdr;
+39+689	        d->vchan_pending_hdr.type = QDB_INVALID_CMD;
+40+689	    }
+41+689	
+######## qubes-core-qubesdb/daemon/db-cmds.c 555-590 @ ec6e82998c4a
+1+554	    struct qubesdb_entry *db_entry;
+2+554	    char search_path[QDB_MAX_PATH];
+3+554	    int search_path_len;
+4+554	
+5+554	    if (hdr->data_len > 0) {
+6+554	        fprintf(stderr, "CMD_MULTIREAD shouldn't have data field\n");
+7+554	        /* recovery path */
+8+554	        return discard_data_and_send_error(d, client, hdr);
+9+554	    }
+10+554	
+11+554	#ifndef _WIN32
+12+554	    strncpy(search_path, hdr->path, QDB_MAX_PATH);
+13+554	#else
+14+554	    StringCbCopyA(search_path, sizeof(search_path), hdr->path);
+15+554	#endif
+16+554	    search_path_len = (int)strlen(search_path);
+17+554	
+18+554	    hdr->type = QDB_RESP_MULTIREAD;
+19+554	
+20+554	    if (search_path_len) {
+21+554	        db_entry = qubesdb_search(d->db, search_path, 0);
+22+554	    } else {
+23+554	        /* if full database requested, dump in reverser order so insertion-sort
+24+554	         * on the other side will be more efficient */
+25+554	        db_entry = d->db->entries->prev;
+26+554	    }
+27+554	    while (db_entry != d->db->entries &&
+28+554	             strncmp(db_entry->path, search_path, search_path_len) == 0) {
+29+554	#ifndef _WIN32
+30+554	        strncpy(hdr->path, db_entry->path, sizeof(hdr->path));
+31+554	#else
+32+554	        memset(hdr->path, 0, sizeof(hdr->path));
+33+554	        StringCbCopyA(hdr->path, sizeof(hdr->path), db_entry->path);
+34+554	#endif
+35+554	        hdr->data_len = db_entry->value_len;
+36+554	        if (!write_vchan_or_client(d, client, (char*)hdr, sizeof(*hdr)))
+######## qubes-gui-daemon/gui-daemon/xside.c 915-935 @ 4d8c2519ec70
+1+914	            break;
+2+914	        }
+3+914	        line[strlen(line) - 1] = 0;   // remove the trailing `\n` for easy parsing
+4+914	        if (strcmp(line, "") == 0) continue;
+5+914	        if (strcmp(line, "{") == 0) {
+6+914	            if (open_braces == -1)
+7+914	                open_braces++;
+8+914	            open_braces++;
+9+914	            continue;
+10+914	        }
+11+914	        if (strcmp(line, "}") == 0) {
+12+914	            open_braces--;
+13+914	            continue;
+14+914	        }
+15+914	        if (sscanf(line, "\"%[A-Za-z0-9_-]\":%[\"A-Za-z0-9_.-]", key, value) != 2) {
+16+914	            fprintf (stderr, "Failed to parse clipboard metadata line: %s\n", line);
+17+914	            break;
+18+914	        }
+19+914	        if (strcmp(key, "vmname") == 0) {
+20+914	            /* value should be less than allowed maximum vmlenght + 2
+21+914	             * considering the quotation marks */
+######## qubes-gui-daemon/shmoverride/shmoverride.c 360-380 @ 4d8c2519ec70
+1+359	static int get_display(void)
+2+359	{
+3+359	    ssize_t res;
+4+359	    int fd, rc = -1, display = 0;
+5+359	
+6+359	    fd = open("/proc/self/cmdline", O_RDONLY | O_NOCTTY | O_CLOEXEC);
+7+359	    if (fd < 0) {
+8+359	        perror("cmdline open");
+9+359	        return rc;
+10+359	    }
+11+359	    char *ptr = NULL;
+12+359	    size_t size = 0;
+13+359	    FILE *f = fdopen(fd, "r");
+14+359	    if (!f) {
+15+359	        perror("fdopen()");
+16+359	        close(fd);
+17+359	        return rc;
+18+359	    }
+19+359	
+20+359	    bool skip = true; /* Skip argv[0] (the program name) */
+21+359	    while(true) {
+######## qubes-core-qrexec/daemon/qrexec-daemon-common.c 280-295 @ af105736920a
+1+279	    struct msg_header hdr;
+2+279	    struct exec_params exec_params;
+3+279	    struct service_params srv_params;
+4+279	
+5+279	    hdr.type = MSG_SERVICE_CONNECT;
+6+279	    hdr.len = sizeof(exec_params) + sizeof(srv_params);
+7+279	
+8+279	    exec_params.connect_domain = connect_domain;
+9+279	    exec_params.connect_port = connect_port;
+10+279	    strncpy(srv_params.ident, conn_ident, sizeof(srv_params.ident) - 1);
+11+279	    srv_params.ident[sizeof(srv_params.ident) - 1] = '\0';
+12+279	
+13+279	    if (!write_all(s, &hdr, sizeof(hdr))
+14+279	            || !write_all(s, &exec_params, sizeof(exec_params))
+15+279	            || !write_all(s, &srv_params, sizeof(srv_params))) {
+16+279	        PERROR("write daemon");
+######## qubes-core-qrexec/libqrexec/exec.c 380-400 @ af105736920a
+1+379	        }
+2+379	    }
+3+379	
+4+379	    while (*path_start) {
+5+379	        /* Find next path (up to ':') */
+6+379	        const char *path_end = strchrnul(path_start, ':');
+7+379	        size_t path_length = (size_t)(path_end - path_start);
+8+379	
+9+379	        if (path_length + name_length + 1 >= buffer_size) {
+10+379	            LOG(ERROR, "find_qrexec_service_file: buffer too small for file path");
+11+379	            rc = -2;
+12+379	            goto done;
+13+379	        }
+14+379	
+15+379	        memcpy(buffer, path_start, path_length);
+16+379	        buffer[path_length] = '/';
+17+379	        strcpy(buffer + path_length + 1, name);
+18+379	        //LOG(INFO, "stat(%s)", buffer);
+19+379	        res = lstat(buffer, statbuf);
+20+379	        if (res == 0 && S_ISLNK(statbuf->st_mode)) {
+21+379	            if (buf != NULL) {
+######## qubes-app-linux-split-gpg/src/multiplex.c 85-110 @ 7cf73390709f
+1+84	    unsigned total_read_len;
+2+84	    unsigned total_write_len;
+3+84	
+4+84	    while (1) {
+5+84	        total_read_len=0;
+6+84	        while (total_read_len < sizeof(untrusted_hdr)) {
+7+84	            read_len = read(fd_input, ((void *)&untrusted_hdr)+total_read_len,
+8+84	                    sizeof(struct header)-total_read_len);
+9+84	            switch (read_len) {
+10+84	                case 0:
+11+84	                    fprintf(stderr, "EOF\n");
+12+84	                    exit(is_client ? EXIT_FAILURE : EXIT_SUCCESS);
+13+84	                case -1:
+14+84	                    perror("read(hdr)");
+15+84	                    exit(EXIT_FAILURE);
+16+84	            }
+17+84	            total_read_len += read_len;
+18+84	        }
+19+84	        /* header sanitization begin */
+20+84	        if (untrusted_hdr.len > BUF_SIZE) {
+21+84	            fprintf(stderr,
+22+84	                    "ERROR: Invalid block size received (%d)", untrusted_hdr.len);
+23+84	            exit(EXIT_FAILURE);
+24+84	        }
+25+84	        if (untrusted_hdr.fd_num >= write_fds_len) {
+26+84	            fprintf(stderr,
+######## qubes-core-agent-linux/qubes-rpc/vm-log.c 270-290 @ 573c5c057134
+1+269	        // Remove trailing newline and carriage return
+2+269	        if (len > 0 && buffer[len - 1] == '\n') {
+3+269	            buffer[--len] = '\0';
+4+269	        }
+5+269	        if (len > 0 && buffer[len - 1] == '\r') {
+6+269	            buffer[--len] = '\0';
+7+269	        }
+8+269	
+9+269	        // Check for empty lines
+10+269	        if (len == 0 && !feof(stdin) && !truncated) {
+11+269	            continue;
+12+269	        }
+13+269	
+14+269	        int trusted_prio = sanitize(buffer, trusted_msg, MAX_LINE_SIZE);
+15+269	
+16+269	        if (truncated) {
+17+269	            strcat(trusted_msg, "...");
+18+269	        }
+19+269	
+20+269	        write_log(trusted_prio, trusted_msg, vm);
+21+269	
+######## qubes-core-qrexec/agent/qrexec-agent.c 685-700 @ af105736920a
+1+684	        register_vchan_connection(-1, client_fd,
+2+684	                params->connect_domain, params->connect_port);
+3+684	        return;
+4+684	    }
+5+684	
+6+684	    /* Ask libqrexec-utils if the fork server is safe to use */
+7+684	    if (qrexec_cmd_use_fork_server(cmd)) {
+8+684	        /* try fork server */
+9+684	        int child_socket = try_fork_server(type,
+10+684	                params->connect_domain, params->connect_port,
+11+684	                cmdline, cmdline_len, cmd->username);
+12+684	        if (child_socket >= 0) {
+13+684	            register_vchan_connection(-1, child_socket,
+14+684	                    params->connect_domain, params->connect_port);
+15+684	            return;
+16+684	        }
+477:bool qrexec_cmd_use_fork_server(const struct qrexec_parsed_command *cmd) {
+478-    if (cmd == NULL)
+479-        return false;
+480-    return !cmd->nogui && cmd->send_service_descriptor && !cmd->exit_on_stdin_eof &&
+481-           !cmd->exit_on_stdout_eof;
+482-}
+483-

@@ -1,0 +1,131 @@
+commit 79610e6d5ed5d06486078a5118417ea08c7533f3
+Author: Val Packett <val@invisiblethingslab.com>
+AuthorDate: Mon Dec 14 15:26:07 2026 -0300
+CommitDate: Mon Dec 14 17:08:59 2026 -0300
+
+virtio, virtio-mmio: support VIRTIO_F_QUBES_PAYLOAD_POOL
+
+Allow drivers to pre-allocate a memory pool contiguous in DMA space and
+share it with the device at probe time. This allows virtio-gpu responses
+to be suballocated from the pool, which the backend already has a
+mapping for, instead of going through the grant-map-unmap-ungrant dance
+per virtqueue payload / command submission, which is a terrible bottleneck.
+
+Signed-off-by: Val Packett <val@invisiblethingslab.com>
+
+
+diff --git a/drivers/virtio/virtio_mmio.c b/drivers/virtio/virtio_mmio.c
+index c403a025006e..3d7d8d3c4106 100644
+--- a/drivers/virtio/virtio_mmio.c
++++ b/drivers/virtio/virtio_mmio.c
+@@ -536,6 +536,18 @@ static bool vm_get_shm_region(struct virtio_device *vdev,
+ 	return true;
+ }
+ 
++static bool vm_set_pool_region(struct virtio_device *vdev, u64 base, u64 len)
++{
++	struct virtio_mmio_device *vm_dev = to_virtio_mmio_device(vdev);
++
++	writel((u32)base, vm_dev->base + VIRTIO_MMIO_POOL_BASE_LOW);
++	writel((u32)(base >> 32), vm_dev->base + VIRTIO_MMIO_POOL_BASE_HIGH);
++	writel((u32)len, vm_dev->base + VIRTIO_MMIO_POOL_LEN_LOW);
++	writel((u32)(len >> 32), vm_dev->base + VIRTIO_MMIO_POOL_LEN_HIGH);
++
++	return true;
++}
++
+ static const struct virtio_config_ops virtio_mmio_config_ops = {
+ 	.get		= vm_get,
+ 	.set		= vm_set,
+@@ -549,6 +561,7 @@ static const struct virtio_config_ops virtio_mmio_config_ops = {
+ 	.finalize_features = vm_finalize_features,
+ 	.bus_name	= vm_bus_name,
+ 	.get_shm_region = vm_get_shm_region,
++	.set_pool_region = vm_set_pool_region,
+ 	.synchronize_cbs = vm_synchronize_cbs,
+ };
+ 
+diff --git a/include/linux/virtio_config.h b/include/linux/virtio_config.h
+index 69f84ea85d71..441214283cec 100644
+--- a/include/linux/virtio_config.h
++++ b/include/linux/virtio_config.h
+@@ -96,6 +96,7 @@ struct virtqueue_info {
+  * @set_vq_affinity: set the affinity for a virtqueue (optional).
+  * @get_vq_affinity: get the affinity for a virtqueue (optional).
+  * @get_shm_region: get a shared memory region based on the index.
++ * @set_pool_region: set a driver-allocated command pool region (optional).
+  * @disable_vq_and_reset: reset a queue individually (optional).
+  *	vq: the virtqueue
+  *	Returns 0 on success or error status
+@@ -135,6 +136,8 @@ struct virtio_config_ops {
+ 						 int index);
+ 	bool (*get_shm_region)(struct virtio_device *vdev,
+ 			       struct virtio_shm_region *region, u8 id);
++	bool (*set_pool_region)(struct virtio_device *vdev,
++				u64 base, u64 len);
+ 	int (*disable_vq_and_reset)(struct virtqueue *vq);
+ 	int (*enable_vq_after_reset)(struct virtqueue *vq);
+ };
+@@ -406,6 +409,14 @@ bool virtio_get_shm_region(struct virtio_device *vdev,
+ 	return vdev->config->get_shm_region(vdev, region_out, id);
+ }
+ 
++static inline bool virtio_set_pool_region(struct virtio_device *vdev,
++					  u64 base, u64 len)
++{
++	if (!vdev->config->set_pool_region)
++		return false;
++	return vdev->config->set_pool_region(vdev, base, len);
++}
++
+ static inline bool virtio_is_little_endian(struct virtio_device *vdev)
+ {
+ 	return virtio_has_feature(vdev, VIRTIO_F_VERSION_1) ||
+diff --git a/include/uapi/linux/virtio_config.h b/include/uapi/linux/virtio_config.h
+index 2445f365bce7..cea1cb535282 100644
+--- a/include/uapi/linux/virtio_config.h
++++ b/include/uapi/linux/virtio_config.h
+@@ -52,7 +52,7 @@
+  * rest are per-device feature bits.
+  */
+ #define VIRTIO_TRANSPORT_F_START	28
+-#define VIRTIO_TRANSPORT_F_END		42
++#define VIRTIO_TRANSPORT_F_END		63
+ 
+ #ifndef VIRTIO_CONFIG_NO_LEGACY
+ /* Do we get callbacks when the ring is completely used, even if we've
+@@ -120,4 +120,13 @@
+  */
+ #define VIRTIO_F_ADMIN_VQ		41
+ 
++/*
++ * NOT UPSTREAM:
++ * This feature indicates that the device registers a coherent pool/
++ * arena at probe time, to be used for fast payload allocation.
++ * The arena is announced to the device via the transport's pool
++ * region registers (see virtio_mmio.h) before queues go ready.
++ */
++#define VIRTIO_F_QUBES_PAYLOAD_POOL     62
++
+ #endif /* _UAPI_LINUX_VIRTIO_CONFIG_H */
+diff --git a/include/uapi/linux/virtio_mmio.h b/include/uapi/linux/virtio_mmio.h
+index 0650f91bea6c..da97e1730192 100644
+--- a/include/uapi/linux/virtio_mmio.h
++++ b/include/uapi/linux/virtio_mmio.h
+@@ -133,6 +133,16 @@
+ #define VIRTIO_MMIO_SHM_BASE_LOW        0x0b8
+ #define VIRTIO_MMIO_SHM_BASE_HIGH       0x0bc
+ 
++/* Driver-allocated command pool region, 64 bits in two halves.
++ * Written by the driver before queue setup when the device
++ * negotiates VIRTIO_F_QUBES_PAYLOAD_POOL; the device maps the range
++ * eagerly like the virtqueues themselves.
++ */
++#define VIRTIO_MMIO_POOL_BASE_LOW	0x0d0
++#define VIRTIO_MMIO_POOL_BASE_HIGH	0x0d4
++#define VIRTIO_MMIO_POOL_LEN_LOW	0x0d8
++#define VIRTIO_MMIO_POOL_LEN_HIGH	0x0dc
++
+ /* Configuration atomicity value */
+ #define VIRTIO_MMIO_CONFIG_GENERATION	0x0fc
+ 

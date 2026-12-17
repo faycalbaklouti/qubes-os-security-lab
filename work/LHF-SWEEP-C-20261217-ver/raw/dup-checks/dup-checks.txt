@@ -1,0 +1,78 @@
+date: 2026-12-17T01:53:12Z; tracker HEAD 7cad05b7e662; submissions.md mtime 2026-12-17 01:03:44.805837663 +0000
+
+=== lead 1 duplicate: advisory 02/62 row 24
+43:| 24 | `QubesOS/qubes-vmm-xen-stubdom-legacy` (`63ae2dad`) and its GUI agent | DHCP option parsing and runt frames in the Mini-OS stubdomain; GUI surface bounds | Downgraded; guest to its own stubdomain, R4.1 only (end of life) | ASan harness | [`32`](../../patches/verified/ecosystem-xenstored-20261211/32-qubes-vmm-xen-stubdom-legacy-dhcp-and-runt-frames.diff), [`33`](../../patches/verified/ecosystem-xenstored-20261211/33-qubes-gui-agent-xen-hvm-stubdom-legacy-surface-bounds.diff) |
+
+=== lead 6 duplicate: existing proof
+QubesOS__qubes-gui-daemon__handle-create-windowdata-leak
+# GUI daemon: a rejected window-creation message leaks its 88-byte window record
+
+`handle_create()` allocates the window record before reading the message and checking its dimensions. When the check fails and the dom0 user answers the verification dialog with "Ignore", the handler returns without freeing the record. Nothing else is affected: the leak is per ignored dialog, the default answer of that dialog kills the qube, and the daemon's other handlers already validate before they allocate. It stays in this repository as `bug:low` ([audit notes](../../docs/audits/fuzzing-qemu-qrexec-gui-2026-12-13.md)), with a 4-line fix.
+28:[stock-main] verify_failed=5 valid_created=1 leaked_blocks=5
+30:[fix-main] verify_failed=5 valid_created=1 leaked_blocks=0
+
+=== lead 3 device names: earlier live run
+84:| U11 | `file-receiver.exe` in `qubes-core-agent-windows` (`02d51a15`), QWT 4.3.0-1 | Qube to Windows qube | Live: 36 hostile file names (`..`, absolute, UNC, `\\?\`, drive letters, alternate data streams, reserved names, symlink targets) all stayed inside `QubesIncoming\<sender>` or were refused. |
+32:| `//?/GLOBALROOT/Device/...`, `//./NUL` | refused, error 22 | same |
+37:| `NUL`, `CON`, `COM1`, `aux.txt`, `CONOUT$` | on this Windows 11 build they become ordinary files (or go to the null device); no effect outside the directory | Windows path parsing |
+55:- `clipboard-paste.c` (35-112): input capped at 65000 bytes, NUL-terminated, `MB_ERR_INVALID_CHARS` conversion.
+72:Requests on the pipe go through the same `handle_client_data` as on Linux. The pipe is created with default security (`db-daemon.c` 410-419, `NULL` attributes), so unprivileged local users cannot open the inbound pipe for writing. The blocking accept loop (`pipe-server.c` "FIXME: this blocks forever") lets a local user stall new QubesDB clients; that stays inside one qube (observation O4 of the earlier audit). Not a cross-qube issue.
+108:  - Checked `GetInstanceName` (`wmi.c:581-595`): `(USHORT)destsz` wraps if an Admin `AddSession` passes a ~32,750-char `StringId`, but `AllocUnicodeStringBuffer` sets `dest->MaximumLength` to the wrapped allocation size and `RtlUnicodeStringPrintf` fails safely with `STATUS_BUFFER_OVERFLOW` (`goto fail3`). Store directory/read outputs are bounded by `XENSTORE_PAYLOAD_MAX` (4096 bytes). Remaining WMI items (`DataBlockOffset` bounds, `WmiRegInfo` small-buffer `reginfo == NULL`, event-class INF SDDL) are already tracked in Advisory 40 (`PV-F3`, `PV-F5`). No new issues.
+
+=== known mappings
+22:3. **Additional QWT userspace fixes (`F3`–`F7`, `F9`):** Logger format-string `%` fix on peer filenames (`F3`), `wait-for-logon` NUL-termination (`F4`), `gui-agent-windows` keycode bounds (`F5`), `qrexec-agent` daemon message size checks (`F6`), `qrexec-wrapper` stderr NUL-termination (`F7`), and `QpsConnect` full-buffer pipe reads + `'\0'` typo fix (`F9`).
+23:4. **Windows Xen PV Drivers (`PV-F1`, `PV-F2`, `PV-F3`, `PV-F6`, `PV-F8`):**
+64:| [QubesOS/qubes-windows-utils#11](https://github.com/QubesOS/qubes-windows-utils/pull/11) | PR | pipe-server: let the server identify its clients | `bug:low` | - | 2026-12-16 19:19 |
+1:# Linux `6.18.65` & out-of-tree module fixes: `usbip-host` UAF, `xen-pciback` negative offset, `xen-netback` control ring, `gntdev-dmabuf`, `v4l2loopback`, and `dummy-psu`/`u2mfn` (non-QSB)
+5:> **Non-QSB scope & verification summary:** Across all 33 Xen kernel driver files (`26,707` lines read line-by-line in `Lane S3b`), `usbip`, and Qubes's out-of-tree kernel modules (`v4l2loopback`, `dummy-psu`, `u2mfn`) audited **on top of** our 14 earlier verified kernel patches, **0** new findings cross a default-install Qubes boundary at the QSB bar (`03-gemini`, `04-opus`, `05-gemini`, `09-opus`). `S3-01` (`usbip-host` URB unlink/completion UAF) is credited to `djnn.sh`'s 2026-05-22 public report and remains unfixed in Linux `6.18.65` and mainline `v7.4-rc5`. Earlier `Lane S3b` v1 claims of DMA corruption on `S3b-02` (`Xen` returns `GNTST_bad_page`) and Qubes PV-stubdomain reachability on `S3b-03` were **refuted** by `04-opus` and visibly retracted.
+7:In plain English: this patch set fixes a USB-cancellation use-after-free in `sys-usb`'s `usbip-host` driver, a negative config-space offset filter bypass in permissive `xen-pciback`, a guest-triggerable NetVM CPU spin in `xen-netback`'s control ring, `gntdev-dmabuf` / `gntalloc` / `xenbus` / `xen-blkback` driver bugs, a `HARDENED_USERCOPY` kernel `BUG` in `v4l2loopback v0.15.3`, locking/permission bugs in `dummy-psu`, and removes obsolete `u2mfn.ko` from `stable-6.18`.
+
+=== our submissions per component (submissions.md)
+-- stubdom-legacy: 0 rows
+-- dummy-psu: 0 rows
+-- core-agent-windows: 3 rows
+| [QubesOS/qubes-core-agent-windows#19](https://github.com/QubesOS/qubes-core-agent-windows/pull/19) | PR | qrexec-agent: restrict handler account selection to SYSTEM | `bug:low` | - | 2026-12-16 19:19 |
+| [QubesOS/qubes-core-agent-windows#20](https://github.com/QubesOS/qubes-core-agent-windows/pull/20) | PR | open-url: open only http(s)/ftp URLs, bound line length | `sec:mid` | - | 2026-12-16 19:18 |
+| [QubesOS/qubes-core-agent-windows#21](https://github.com/QubesOS/qubes-core-agent-windows/pull/21) | PR | vm-file-editor: fix temp path separator and use an explicit editor | `sec:mid` | - | 2026-12-16 07:27 |
+-- windows-utils: 1 rows
+| [QubesOS/qubes-windows-utils#11](https://github.com/QubesOS/qubes-windows-utils/pull/11) | PR | pipe-server: let the server identify its clients | `bug:low` | - | 2026-12-16 19:19 |
+-- qubes-core-qrexec: 8 rows
+| [QubesOS/qubes-core-qrexec#256](https://github.com/QubesOS/qubes-core-qrexec/pull/256) | PR | daemon: free slots for killed policy handlers and log unmatched idents | `bug:low` | - | 2026-12-16 19:23 |
+| [QubesOS/qubes-core-qrexec#257](https://github.com/QubesOS/qubes-core-qrexec/pull/257) | PR | Fall back to default vchan buffers in qrexec-client-vm | `bug:low` | Low priority | 2026-12-16 19:22 |
+| [QubesOS/qubes-core-qrexec#259](https://github.com/QubesOS/qubes-core-qrexec/pull/259) | PR | agent: do not wake up every second when idle | `perf:mid` | - | 2026-12-16 19:21 |
+| [QubesOS/qubes-core-qrexec#262](https://github.com/QubesOS/qubes-core-qrexec/pull/262) | PR | Check the rule in policy.RegisterArgument before writing it | `bug:mid` | - | 2026-12-16 19:15 |
+| [QubesOS/qubes-core-qrexec#263](https://github.com/QubesOS/qubes-core-qrexec/pull/263) | PR | policy: pass the resolved target to the RemoteVM transport | `sec:mid` | - | 2026-12-16 19:02 |
+| [QubesOS/qubes-core-qrexec#261](https://github.com/QubesOS/qubes-core-qrexec/pull/261) | PR | daemon, agent: chunk control-vchan payloads over 4 KiB | `bug:low` | - | 2026-12-16 11:28 | not merged |
+| [QubesOS/qubes-core-qrexec#260](https://github.com/QubesOS/qubes-core-qrexec/pull/260) | PR | policy-exec: limit ask targets and icons to the GuiVM | - | - | 2026-12-11 10:00 | not merged |
+| [QubesOS/qubes-core-qrexec#258](https://github.com/QubesOS/qubes-core-qrexec/pull/258) | PR (draft) | libqrexec: fewer vchan reads and writes per data message | - | Low priority | 2026-12-09 10:17 | not merged |
+-- qubes-gui-daemon: 12 rows
+| [QubesOS/qubes-gui-daemon#193](https://github.com/QubesOS/qubes-gui-daemon/pull/193) | PR | xside: do not change override-redirect of a managed window | `sec:high` | - | 2026-12-16 19:30 |
+| [QubesOS/qubes-gui-daemon#190](https://github.com/QubesOS/qubes-gui-daemon/pull/190) | PR | gui-common: raise BUFFER_SIZE_MAX to fit clipboard images | `bug:mid` | - | 2026-12-16 19:24 |
+| [QubesOS/qubes-gui-daemon#191](https://github.com/QubesOS/qubes-gui-daemon/pull/191) | PR | xside: allocate sizeof(long) per -p cardinal value | `bug:low` | - | 2026-12-16 19:23 |
+| [QubesOS/qubes-gui-daemon#195](https://github.com/QubesOS/qubes-gui-daemon/pull/195) | PR | selinux: make the qubes_var_run_t rules optional | `bug:low` | - | 2026-12-16 19:20 |
+| [QubesOS/qubes-gui-daemon#196](https://github.com/QubesOS/qubes-gui-daemon/pull/196) | PR | xside: read _NET_WORKAREA from its start | `bug:low` | - | 2026-12-16 19:20 |
+| [QubesOS/qubes-gui-daemon#198](https://github.com/QubesOS/qubes-gui-daemon/pull/198) | PR | pulse: wait for record vchan space in the main loop | `sec:mid` | - | 2026-12-16 19:17 |
+| [QubesOS/qubes-gui-daemon#199](https://github.com/QubesOS/qubes-gui-daemon/pull/199) | PR | shmoverride: keep mapping grant refs without privcmd | `bug:low` | - | 2026-12-16 19:17 |
+| [QubesOS/qubes-gui-daemon#200](https://github.com/QubesOS/qubes-gui-daemon/pull/200) | PR | pulse: avoid abort and leak on cork commands | `bug:mid` | - | 2026-12-16 19:17 |
+| [QubesOS/qubes-gui-daemon#201](https://github.com/QubesOS/qubes-gui-daemon/pull/201) | PR | Keep qube popups below the xfce4-screensaver lock screen | `bug:mid` | - | 2026-12-16 19:02 |
+| [QubesOS/qubes-issues#11316](https://github.com/QubesOS/qubes-issues/issues/11316) | issue | qubes-gui-daemon: 2px colored border skipped in do_shm_update() on 1x1-SHM override_redirect windows | - | C: gui-virtualizat
+| [QubesOS/qubes-gui-daemon#197](https://github.com/QubesOS/qubes-gui-daemon/pull/197) | PR | gui-common: ask for vchan read events only on a full ring | `perf:low` | - | 2026-12-16 10:26 | not merged |
+| [QubesOS/qubes-issues#11326](https://github.com/QubesOS/qubes-issues/issues/11326) | issue | xen-hvm-stubdom-linux (QEMU 9.0.2) & qubes-gui-daemon: source-level bounds, mapcache chain, and double_buffer_init reconnect 
+
+=== judge queue: items, held, done naming these defects
+-- dhcp_get_option: 0 files
+-- dhcpserver: 0 files
+-- qubes-psu-client: 0 files
+-- get-image-rgba: 0 files
+-- GetArgument: 0 files
+-- qubesd_call2: 0 files
+-- load_service_config: 0 files
+-- handle_create: 0 files
+
+=== other lanes' leads naming these defects (excluding LHF-SWEEP-C-20261217)
+-- dhcp_get_option:
+-- qubes-psu-client:
+-- get-image-rgba:
+-- GetArgument:
+-- qubesd_call2:
+-- free(user):

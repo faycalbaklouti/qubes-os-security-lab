@@ -1,0 +1,150 @@
+commit 7fbf96a46f3f3bde7947ab907a2a5039fde4637d
+Author: Val Packett <val@invisiblethingslab.com>
+AuthorDate: Sat Dec 12 04:43:58 2026 -0300
+CommitDate: Mon Dec 14 17:08:59 2026 -0300
+
+xen/grant-table: fix tail run corruption
+
+When importing udmabufs into virtio-gpu in a Xen guest to share them
+with the host, a NULL pointer dereference would sometimes happen in:
+
+  (inlined: get_free_entries_seq)
+  gnttab_alloc_grant_reference_seq+0x2e0/0x350
+  xen_grant_dma_map_phys+0xbc/0x1d0
+  xen_grant_dma_map_sg+0x7d/0x130
+  dma_map_sgtable+0x1d/0x30
+  dma_buf_map_attachment+0x7e/0x240
+  virtgpu_dma_buf_import_sgt+0x4b/0x130 [virtio_gpu]
+
+The issue was that when get_free_entries_seq's fast path consumed the
+tail run exactly to the end, last_free would point at a ref that's now
+been allocated (while *tail_ptr correctly became LIST_END). As a result,
+the next fast-path get_free_entries_seq call would get an overcount from
+get_seq_entry_count and index past gnttab_size.
+
+Track the owner of the slot tail_ptr points to (the predecessor) in a
+separate variable, and use it in the fast path to recover last_free.
+
+Fixes: 02a9e681a3f7 ("xen/grants: support allocating consecutive grants")
+Signed-off-by: Val Packett <val@invisiblethingslab.com>
+
+
+diff --git a/drivers/xen/grant-table.c b/drivers/xen/grant-table.c
+index 7af65b7a9d2f..a0b8e7283bbc 100644
+--- a/drivers/xen/grant-table.c
++++ b/drivers/xen/grant-table.c
+@@ -89,6 +89,11 @@ static unsigned int nr_grant_frames;
+  * of consecutive free grants ending with gnttab_last_free. This pointer is
+  * updated in a rather defensive way, in order to avoid performance hits in
+  * hot paths.
++ * gnttab_tail_pred is the grant ref owning the slot gnttab_free_tail_ptr
++ * points to, or GNTTAB_LIST_END if it points at gnttab_free_head (or is
++ * NULL). It is needed to retreat gnttab_last_free when the consecutive
++ * tail run is consumed in full; the slot owner cannot be recovered from
++ * the pointer without scanning gnttab_list.
+  * All those variables are protected by gnttab_list_lock.
+  */
+ static int gnttab_free_count;
+@@ -96,6 +101,7 @@ static unsigned int gnttab_size;
+ static grant_ref_t gnttab_free_head = GNTTAB_LIST_END;
+ static grant_ref_t gnttab_last_free = GNTTAB_LIST_END;
+ static grant_ref_t *gnttab_free_tail_ptr;
++static grant_ref_t gnttab_tail_pred = GNTTAB_LIST_END;
+ static unsigned long *gnttab_free_bitmap;
+ static DEFINE_SPINLOCK(gnttab_list_lock);
+ 
+@@ -196,8 +202,10 @@ static int get_free_entries(unsigned count)
+ 	gnttab_free_count -= count;
+ 	while (count--) {
+ 		bitmap_clear(gnttab_free_bitmap, head, 1);
+-		if (gnttab_free_tail_ptr == __gnttab_entry(head))
++		if (gnttab_free_tail_ptr == __gnttab_entry(head)) {
+ 			gnttab_free_tail_ptr = &gnttab_free_head;
++			gnttab_tail_pred = GNTTAB_LIST_END;
++		}
+ 		if (count)
+ 			head = gnttab_entry(head);
+ 	}
+@@ -207,6 +215,7 @@ static int get_free_entries(unsigned count)
+ 	if (!gnttab_free_count) {
+ 		gnttab_last_free = GNTTAB_LIST_END;
+ 		gnttab_free_tail_ptr = NULL;
++		gnttab_tail_pred = GNTTAB_LIST_END;
+ 	}
+ 
+ 	spin_unlock_irqrestore(&gnttab_list_lock, flags);
+@@ -231,6 +240,7 @@ static int get_free_seq(unsigned int count)
+ 	grant_ref_t *last;
+ 
+ 	gnttab_free_tail_ptr = &gnttab_free_head;
++	gnttab_tail_pred = GNTTAB_LIST_END;
+ 	last = &gnttab_free_head;
+ 
+ 	for (from = find_first_bit(gnttab_free_bitmap, gnttab_size);
+@@ -258,13 +268,17 @@ static int get_free_seq(unsigned int count)
+ 			gnttab_last_free = from;
+ 			from++;
+ 		}
+-		if (to < gnttab_size)
++		if (to < gnttab_size) {
+ 			gnttab_free_tail_ptr = __gnttab_entry(to - 1);
++			gnttab_tail_pred = to - 1;
++		}
+ 	}
+ 
+ 	*last = GNTTAB_LIST_END;
+-	if (gnttab_last_free != gnttab_size - 1)
++	if (gnttab_last_free != gnttab_size - 1) {
+ 		gnttab_free_tail_ptr = NULL;
++		gnttab_tail_pred = GNTTAB_LIST_END;
++	}
+ 
+ 	return ret;
+ }
+@@ -296,9 +310,13 @@ static int get_free_entries_seq(unsigned int count)
+ 
+ 	ret = *gnttab_free_tail_ptr;
+ 	*gnttab_free_tail_ptr = gnttab_entry(ret + count - 1);
++	if (count == gnttab_last_free - ret + 1)
++		gnttab_last_free = gnttab_tail_pred;
+ 	gnttab_free_count -= count;
+-	if (!gnttab_free_count)
++	if (!gnttab_free_count) {
+ 		gnttab_free_tail_ptr = NULL;
++		gnttab_tail_pred = GNTTAB_LIST_END;
++	}
+ 	bitmap_clear(gnttab_free_bitmap, ret, count);
+ 
+  out:
+@@ -342,8 +360,10 @@ static void put_free_entry_locked(grant_ref_t ref)
+ 	gnttab_free_head = ref;
+ 	if (!gnttab_free_count)
+ 		gnttab_last_free = ref;
+-	if (gnttab_free_tail_ptr == &gnttab_free_head)
++	if (gnttab_free_tail_ptr == &gnttab_free_head) {
+ 		gnttab_free_tail_ptr = __gnttab_entry(ref);
++		gnttab_tail_pred = ref;
++	}
+ 	gnttab_free_count++;
+ 	bitmap_set(gnttab_free_bitmap, ref, 1);
+ }
+@@ -369,6 +389,7 @@ static void gnttab_set_free(unsigned int start, unsigned int n)
+ 	if (!gnttab_free_count) {
+ 		gnttab_free_head = start;
+ 		gnttab_free_tail_ptr = &gnttab_free_head;
++		gnttab_tail_pred = GNTTAB_LIST_END;
+ 	} else {
+ 		gnttab_entry(gnttab_last_free) = start;
+ 	}
+@@ -776,8 +797,10 @@ static int grow_gnttab_list(unsigned int more_frames)
+ 
+ 	gnttab_set_free(gnttab_size, extra_entries);
+ 
+-	if (!gnttab_free_tail_ptr)
++	if (!gnttab_free_tail_ptr) {
+ 		gnttab_free_tail_ptr = __gnttab_entry(last_free);
++		gnttab_tail_pred = last_free;
++	}
+ 
+ 	nr_grant_frames = new_nr_grant_frames;
+ 	gnttab_size += extra_entries;

@@ -58,3 +58,30 @@ builderv2 main read: a2cc57b (2026-12-16, merge of PR 276), lab clone fetched 20
 - qubes-issues: "sqv" (10 hits) and org-wide "sequoia-sqv" (12 hits): nothing about the executor images.
 - Our records: docs/submissions.md lists #15 and builderv2 #272-#274 only; judge queue: only the done #15 items and REPLY-GENTOO-15.
 - Result: no duplicate; the builderv2 change is new.
+
+
+## Owner, duplication and size (17 Dec; C1.2, C3.7, C3.8, C6.4)
+- Owner: the stage3 and Portage blocks of `prepare-chroot-base`. One key path variable `GENTOO_KEYRING`, used by both `sqv` calls.
+- `gpg $GPG_OPTS --verify`: 3 places on main, 1 on the head (binhost). `sqv --keyring`: 0 on main, 2 on the head. GnuPG import of the Gentoo keys: 1 on main, 0 on the head. Hash parsing: 1 on main, 0 on the head.
+- `git diff --shortstat main`: 16 Dec head 1 file +2 -8; this revision 3 files +317 -432 (script +4 -11, against the 16 Dec head +3 -4; the rest is the key file). Unchanged through rounds 2 and 3 (message-only edits). builderv2: 3 files +3, unchanged through its rounds.
+- ShellCheck (-e SC1117): main 9 findings, commit 1 9, commit 2 6 (3 fewer SC2086, no new kind).
+
+## Triage of council findings (C3.8: a fixed in the owner, b new branch only if reproduced, c tracker item, d rejected)
+- Plan round 1 (Gemini 4 Neon, 5 blocking): builderv2 tag feat:low (a); two commits instead of three (a); GnuPG home per arm named, arm F1 added (a); DSA-1024 probe run, sqv refuses it (a); trailer order and fold layout (a). Non-blocking: readlink -f rejected (d: no caller passes a relative path); "--" added (a); title updated (a); expiry sentence fixed (a); T2/T3, shellcheck, symlinks (a); wording (a).
+- #15 patch round 2 (GPT 6.3 Astra, 3 blocking): claim scope (a, message); Manifest object (a, message); end-to-end results (a, runs done). Non-blocking wording (a), the rest agreed.
+- #15 patch round 3 (GPT 6.3 Astra, clean): line wrapping rejected (d: the file has no continuation lines, 18 lines over 80 columns, up to 139); message wording (a); provenance note (a); test limits into FACTS (a).
+- #15 shape round 1 (GPT 6.3 Astra): ship on tree 0178146, nothing to remove.
+- builderv2 patch round 1 (GPT 6.3 Astra, 1 blocking): mock image, Qubes executor list and a normal Gentoo run (a, runs done); wording (a).
+- builderv2 patch round 2 (Gemini 4 Neon, clean): one wording point (a). Shape round 1 (Gemini 4 Neon): ship on tree c73edfb.
+- Prose rounds: cut-only, clean; #15 needed one restoration (the "I showed this" security-grounds sentence that a cut removed).
+
+## Harness mistakes this run (not results)
+- A monitor with a 90-minute deadline was refused (the cap is 60 minutes), so no arm ran then; restarted with 60 minutes.
+- The first `sed` of the test-only listing commit lost the backslashes; amended to the tracker note's exact line before any qb run.
+- The first DSA-1024 probe was refused for its SHA-1 self-signature, not the DSA rule; redone with SHA-512 throughout.
+- My fact sheet first said "nothing was extracted" for all refused files, which is false for the Portage arm (the real stage3 is extracted there); corrected, and the cut round removed the clause from the chosen draft.
+
+## Lab hygiene (17 Dec)
+- No VM or qube left. The disposable on perf3bm (default-dvm) was removed by qvm-run ("qubes left over: none"), and the payload copied to that dom0 was deleted. No package swap, so no LOCK.
+- All podman containers ran with --rm; the qb runner removed the two executor containers and detached two loop devices; none left (losetup: 0).
+- Images built here and removed: qb-fedora-sqvtest:a2cc57b-stock, :5cfbced-sqv, :5cfbced-sqv-sudofix, qb-fedora-mock-sqvtest:5cfbced-sqv; the pulled fedora:43 removed too. Scratch under tmp/work: 36 MB.
