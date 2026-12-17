@@ -81,3 +81,8 @@ aws3, aws4, e2e1 (and their standing labs) time out on ssh; perf2bm and perf3bm 
   (02:34:13-02:34:26Z); 8 diagnostic repeats with steady clocks passed.
 - Council round 3 (shape) said shrink; held for the orchestrator (SUMMARY.md).
 - Memory note reference/projects/qubes-lab-lanes.md corrected: no qubes.tests.run on shared dom0s; use the adapter.
+
+## Resume after the orchestrator's decision (17 Dec)
+
+skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council, qubes-maintainer-review 2026-12-17T14:39:13Z
+guide read: qubes-app-linux-split-gpg 2026-12-17T14:39:13Z (references/repos/qubes-app-linux-split-gpg.md, again after the restart)

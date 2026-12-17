@@ -51,3 +51,14 @@ guide read: qubes-core-admin-client (references/repos/qubes-core-admin-client.md
 - Proof folder proof-for-publish/QubesOS__qubes-core-admin-client__541-r4 (README by Claude Opus 5.5, style-check issue 0/0 after removing a KSM mention and splitting sentences; check-ignore shows only the !proofs/**/*.log re-include; no internal names).
 - 03:56Z queued JUDGE-QUEUE/items/RESUBMIT-V3-core-admin-client-PR-541-r4.json (pr-revision). New id because done/RESUBMIT-V3-core-admin-client-PR-541.md exists and workers skip done ids. PR re-read just before: head 3e3dbeb, 2 comments, 0 review comments.
 - Noticed: RESUBMIT-ATTRIB/attribution.json (the DEEP-ATTRIB-updated file) is missing on the lab host; only attribution-v1.json is there. Copies survive in aws2 lane scratch dirs, e.g. /srv/lanes/PREJUDGE-20261216-0441-1/scratch/attribution.json.
+
+## Resume, 17 Dec 2026 14:27 UTC (proof hold on 541-r4)
+
+skills loaded: qubes-description-quality, clear-human-communication, qubes-code-quality 2026-12-17T14:30:28Z
+
+- 03:59Z proof_step.py held RESUBMIT-V3-core-admin-client-PR-541-r4: README line 42 wrote `logs/ci-*.log`, and its EVIDENCE_CHECK takes every backticked logs/... token as a literal path. No globs in proof READMEs.
+- The four CI logs are in the folder and are the real runs (headers name 5045a7b, 711a7df, 456f758 and 6ae22af as gitlab-runner; pylint 10.00/10; 2 test_300_r4_no_space errors in each). They differ from r4/ci/logs only in the image tag rv4cac-ci -> cac-ci. Nothing restored.
+- 14:32Z README line 42 now links the four logs; pre-fix copy internal/README-541-r4-before-ci-log-names.md. style-check issue 0/0, same INFO set as before; evidence check (proof_step.py regexes, internal/evidence_check_541r4.py) 13 refs, 0 missing; check-ignore: no file ignored; gemini_text_check.py from aws2: OK.
+- #541 head 3e3dbeb (snapshot 10:10Z, 2 comments, 0 reviews) and upstream main 5045a7b (fetched 14:10Z) unchanged, so tree 63b99eb1 is current.
+- 14:33Z item notes +1 sentence (other fields byte-equal after json load), mtime 14:33:24Z > held record 03:59:19Z. Held record left for the orchestrator.
+- Transcripts: attempt-1 236, attempt-2 125, out.jsonl 20 assistant messages so far, all claude-opus-5-5.

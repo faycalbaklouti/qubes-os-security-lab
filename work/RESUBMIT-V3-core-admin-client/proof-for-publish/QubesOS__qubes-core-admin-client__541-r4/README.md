@@ -39,7 +39,7 @@ The two new tests ran as `gitlab-runner` in a copy of the CI image ([scripts/Con
 | this branch with the fix reverted | passes | fails: unexpected `admin.vm.CurrentState` call |
 | this branch, fill also overwrites a cached state | fails: `'Running' != 'Halting'` | passes |
 
-Both CI jobs, pylint and the full test suite, ran on `main` and on each of the three commits. They used the commands and settings of the repository's CI ([scripts/ci_job.sh](scripts/ci_job.sh)). [scripts/ci_chain.sh](scripts/ci_chain.sh) ran them one after the other. The logs are `logs/ci-*.log`. pylint rated the code 10.00/10 everywhere. The suite had the same 2 errors everywhere: `test_300_r4_no_space` mounts a tmpfs with `sudo mount`, which the container can't do.
+Both CI jobs, pylint and the full test suite, ran on `main` and on each of the three commits. They used the commands and settings of the repository's CI ([scripts/ci_job.sh](scripts/ci_job.sh)). [scripts/ci_chain.sh](scripts/ci_chain.sh) ran them one after the other. The logs are [logs/ci-main-5045a7b.log](logs/ci-main-5045a7b.log) for `main` and [logs/ci-c1-test-711a7df.log](logs/ci-c1-test-711a7df.log), [logs/ci-c2-fix-456f758.log](logs/ci-c2-fix-456f758.log) and [logs/ci-c3-test-6ae22af.log](logs/ci-c3-test-6ae22af.log) for the three commits. pylint rated the code 10.00/10 everywhere. The suite had the same 2 errors everywhere: `test_300_r4_no_space` mounts a tmpfs with `sudo mount`, which the container can't do.
 
 ## Not tested
 

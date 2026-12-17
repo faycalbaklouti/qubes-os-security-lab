@@ -43,3 +43,15 @@ style-check commit-msg: both 0 failures 0 warnings. style-check shape: 0 failure
 
 ## Proof reuse
 The proof folder (tracker 9692873ac8) tested patch/qubes-app-linux-usb-proxy-main.patch: its +/- lines equal final.diff exactly; the v4.3.6 variant built into the RPM has the same 12 code lines. The tree is unchanged, so no new end-to-end run (brief step 3).
+
+## Resume 17 Dec 14:21 UTC: ben-grande's review of 17 Dec on #65 (Claude Opus 5.5)
+model of this session: Claude Opus 5.5 (lane.conf anthropic/claude-opus-5-5; family.note: Fable unavailable at start)
+skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council 2026-12-17T14:37:25Z
+guide read: qubes-app-linux-usb-proxy 2026-12-17T14:37:25Z (references/repos/qubes-app-linux-usb-proxy.md)
+- #66: pushed by the judge on 16 Dec 09:06 UTC (done/RESUBMIT-V3-app-linux-usb-proxy-2-PR-66.md): head 3a15981, tree 8de59312 = shape round 2 ship tree. Snapshot 17 Dec 10:10 UTC: no reviews or comments since. Nothing more to do.
+- #65: was handled by lane RESUBMIT-V3-app-linux-usb-proxy (ended 16 Dec 19:32 UTC); the orchestrator gave ben's 17 Dec review to this lane.
+- #65 read live (anonymous API, 2026-12-17T14:37:25Z): open, head 227e4ad (tree 30078581), base main 9d4e53d, CI pipeline success, maintainer-tag pending. Reviews: ben 16 Dec 17:16 and 17:20, ours 18:42, ben 17 Dec 09:30 (6388377284). Nothing posted after 09:30 UTC.
+- ben 17 Dec: r4959885534 (core3ext.py:717, attach): "Invalidate the cache in any exception that happens. QubesVM.run_service can raise QubesVMNotRunningError if domain is paused."; r4959889468 (:756, detach): same; r4959935515 (:698): "I don't like that the cache changed before the attach/detach is really made. Can you avoid the duplicated events?"; review body: fine to squash the first and second commits.
+- core-admin fb2b66d checked: run_service raises QubesVMNotRunningError("Domain ... is paused") before qrexec (qubes/vm/qubesvm.py); DeviceCollection.attach/detach fire device-attach/device-detach after the pre-event handler (qubes/devices.py); utils.device_list_change fires device-attach/detach for changes it sees and then replaces devices_cache[backend] with what QubesDB says.
+- The cache update before the call comes from a505ce71 (marmarek, 2019, "Send events even when device is attached/detached by alternative method"); it keeps the QubesDB watch from sending a second event during the call.
+

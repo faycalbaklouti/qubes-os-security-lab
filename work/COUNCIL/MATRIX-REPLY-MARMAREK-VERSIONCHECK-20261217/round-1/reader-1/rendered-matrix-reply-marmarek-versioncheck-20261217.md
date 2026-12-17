@@ -1,0 +1,1 @@
+Yes, we'll add a test job in QubesOS/openqa-tests-qubesos. It'll compare installed Qubes component versions across dom0 and every template in the run. On failure, it'll list the lagging packages, for example qubes-core-admin-client 4.3.36 on Fedora vs. 4.3.35 on Debian. We'll link the PR here when it's ready.

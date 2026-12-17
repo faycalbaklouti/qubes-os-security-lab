@@ -1,0 +1,3 @@
+REPLACE "we'll write it as a test job" WITH "we'll add a test job" because the shorter phrase makes the same commitment.
+REPLACE "It will compare the versions of each Qubes component installed in dom0 and in every template of the run, and fail with a list of the packages that lag" WITH "It'll compare installed Qubes component versions across dom0 and every template in the run. On failure, it'll list the lagging packages" because two shorter sentences make the comparison and failure output easier to read.
+REPLACE "4.3.36 on Fedora against 4.3.35 on Debian" WITH "4.3.36 on Fedora vs. 4.3.35 on Debian" because the shorter comparison keeps both versions and distributions.

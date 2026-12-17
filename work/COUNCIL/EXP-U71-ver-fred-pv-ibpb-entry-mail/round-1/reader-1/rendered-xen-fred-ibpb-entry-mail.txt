@@ -1,0 +1,90 @@
+From: faycalbaklouti <uugzozefng@proton.me>
+To: security@xenproject.org
+Subject: x86/fred: spec-ctrl=ibpb-entry leaves PV guests without any IBPB
+
+Xen never issues IBPB for PV guests when it uses FRED and boots with
+spec-ctrl=ibpb-entry. It skips IBPB on PV entry, and
+the option disables IBPB on context switch. An unprivileged
+PV guest, such as a compromised stub domain, can therefore attempt
+branch target injection against the next domain on the same CPU, dom0
+included. In an emulator I've shown that the IBPBs are missing, not
+that anything leaks.
+
+There is no embargo. I've published the finding, its proof and the
+rest of my audit publicly on GitHub. The proof page has the
+tests, scripts, logs and steps to reproduce:
+
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/676ae588e037ae8d7cf398721bc717a5f800c9eb/proofs/xen__x86-fred-pv-ibpb-entry/README.md
+
+With FRED, entries from and exits to
+PV guests skip SPEC_CTRL_ENTRY_FROM_PV, SPEC_CTRL_EXIT_TO_PV and the
+VERW on exit. entry_FRED_R3 calls entry_from_pv() right after spilling
+the registers. restore_all_guest jumps to the ERETU
+path before any exit action (xen/arch/x86/x86_64/entry.S:184 at staging
+bc0508cfb96d). ibpb_calculations() still drops IBPB on context switch
+when IBPB-on-entry covers both PV and HVM guests (spec_ctrl.c:1138).
+The boot log still lists IBPB-entry and MSR_SPEC_CTRL for PV guests,
+and nothing in spec_ctrl.c checks for FRED.
+
+FRED is on by default on AMD CPUs that have it, and the command-line
+documentation calls it fully supported there. The same documentation
+suggests spec-ctrl=ibpb-entry "if it is necessary to protect dom0 too".
+I consider this a security issue under Xen's policy for
+AMD hosts with FRED that use that option. With the default options I
+don't think AMD hosts lose anything. On a CPU that enumerates BTC_NO
+and SRSO_US_NO, ibpb_calculations() selects none of the PV entry
+actions and keeps IBPB on context switch. I couldn't check what real
+Zen 6 parts enumerate. On Intel, where FRED is opt-in and tech preview,
+the same skip drops the MSR_SPEC_CTRL switching and the VERW that Xen
+uses for PV guests by default.
+
+Qubes OS R4.4 (in development) runs Xen 4.22 with dom0 and the
+stub domains in PV mode. It doesn't set spec-ctrl=ibpb-entry, so a
+default install isn't affected. Qubes OS R4.3 ships Xen 4.19.6, which
+has no FRED code.
+
+Affected: staging, stable-4.22, 4.22.0 and 4.22.1, where FRED is on by
+default on AMD since 286059a3bbc7. Xen 4.21.1 to 4.21.3 and stable-4.21
+have the same entry and exit code, but FRED is off there unless fred=1.
+The entry path came with 0e9cc04453fc ("x86/traps: Introduce FRED
+entrypoints"). The exit path came with 87cfcbe9f0b5 ("x86/pv: Guest
+exception handling in FRED mode").
+
+Booting with fred=0 avoids the bug. Hosts that want
+IBPB-on-entry can instead boot with spec-ctrl=ibpb-entry,ibpb, which
+keeps IBPB on context switch.
+
+I ran Xen in Bochs (git 7b1baa792be0, model wildcat_lake, an Intel CPU
+with FRED), instrumented to count WRMSR by MSR
+index. Xen was staging bc0508cfb96d, a release build with the Qubes OS
+config. An XTF test made 1,000 hypercalls as a PV dom0 and then took
+200 #UD exceptions from user mode. The plain spec-ctrl=ibpb-entry
+covers dom0 too. MSR writes in those two
+windows, on the same binary:
+
+                                       IDT (fred=0)   FRED (fred=1)
+  MSR_SPEC_CTRL, 1,000 hypercalls          2,004              0
+  MSR_SPEC_CTRL, 200 user #UD              1,606              0
+  MSR_PRED_CMD, 1,000 hypercalls (*)       1,002              0
+  MSR_PRED_CMD, 200 user #UD (*)             801              0
+
+  (*) booted with spec-ctrl=ibpb-entry
+
+Xen 4.22.0 gave the same zeros with FRED. With spec-ctrl=ibpb-entry,
+the boot log is the same in both modes:
+
+  (XEN)   Xen settings: BTI-Thunk: JMP, SPEC_CTRL: IBRS+ STIBP+ SSBD- PSFD- BHI_DIS_S+, Other: VERW BRANCH_HARDEN
+  (XEN)   Support for PV VMs: MSR_SPEC_CTRL VERW IBPB-entry
+
+I didn't test real FRED hardware, AMD, or a second domain. That IBPB
+on context switch is off comes from the boot log and the code, not
+from a count. The skipped VERW, RSB stuffing and LFENCE write no MSR,
+so only source and disassembly show those skips.
+
+A fix has to run the PV entry and exit speculation actions on the FRED
+paths too: SPEC_CTRL_ENTRY_FROM_PV after the register spill in
+entry_FRED_R3, and SPEC_CTRL_EXIT_TO_PV and the VERW before ERETU.
+Until then, Xen could keep IBPB on context switch whenever FRED is in
+use, and stop reporting PV actions that FRED doesn't run.
+
+Written with AI assistance: Gemini 4 Neon found this, Claude Opus 5.5 verified it and wrote this report, and no person checked the results by hand.

@@ -5,7 +5,7 @@
  "body": "### Qubes OS release\n\nR4.3.2, qubes-core-dom0-4.3.53-1.fc41.\n\n### Brief summary\n\nA qube can start with the manually set IP of a qube already running. Its firewall rules then replace the running qube's rules. This happens when users clone a running qube with a manually set IP and start the clone before the original stops.\n\n### Steps to reproduce\n\n1. `qvm-create -l red -t fedora-44-xfce --prop netvm=sys-firewall --prop ip=10.137.0.250 work-a`\n2. `qvm-firewall work-a add action=drop && qvm-firewall work-a del --rule-no 0`\n3. `qvm-start work-a`\n4. `qvm-clone work-a work-b && qvm-firewall work-b reset`\n5. `qvm-start work-b`\n6. `qubesdb-read -d sys-firewall /qubes-firewall/10.137.0.250/0000`\n\n### Expected behavior\n\n`work-b` doesn't start while `work-a` runs on the same net qube, so step 6 prints `action=drop`, because a shared manually set IP is fine only [\"as long as they are not running at the same time\"](https://github.com/QubesOS/qubes-issues/issues/11365#issuecomment-7620971537).\n\n### Actual behavior\n\nBoth qubes run with 10.137.0.250, and step 6 prints `action=accept`.\n\n### Additional information\n\n- Cause: the net qube stores firewall rules by IP address in QubesDB: https://github.com/QubesOS/qubes-core-admin/blob/d092db8bd99f77b08eefa6e63e39b3313c26db34/qubes/vm/mix/net.py#L515\n- Workaround: run the qubes one at a time, or give the clone a different IP before starting it (untested).\n- Fix: QubesOS/qubes-core-admin#1011.\n- Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin__1011/README.md\n\n<details><summary>Decisive lines from the stock run (its net qube test-firewall stands in for sys-firewall)</summary>\n\n```\n### A work-a: manually set IP 10.137.0.250, single rule drop, running\nNO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   drop    -     -         -        -               -          -       -\n    QubesDB in test-firewall /qubes-firewall/10.137.0.250/:\n      0000 = action=drop\n      policy = drop\n    PROBE work-a -> 10.137.0.23: 0 received, echo requests leaving test-firewall: 0\n\n### qvm-clone work-a -> work-b (copies the manually set IP), set work-b firewall to accept\nclone rc=0\n    work-b ip: 10.137.0.250\n\n### start work-b while work-a is running\nstart rc=0\nwork-a|Running|10.137.0.250\nwork-b|Running|10.137.0.250\n\n### is work-a still firewalled?\n    QubesDB in test-firewall /qubes-firewall/10.137.0.250/:\n      0000 = action=accept\n      policy = drop\n    PROBE work-a -> 10.137.0.23: 0 received, echo requests leaving test-firewall: 3\n```\n\n</details>\n\nWritten with AI assistance: AI models found the bug, ran the steps on Qubes OS 4.3.2 and wrote this text; no person re-ran the steps by hand.\n",
  "state": "OPEN",
  "createdAt": "2026-12-10T19:28:52Z",
- "updatedAt": "2026-12-16T08:11:25Z",
+ "updatedAt": "2026-12-17T12:27:53Z",
  "url": "https://github.com/QubesOS/qubes-issues/issues/11365",
  "author": {
   "login": "faycalbaklouti"
@@ -103,6 +103,16 @@
     "updatedAt": "2026-12-11T13:04:27Z",
     "url": "https://github.com/QubesOS/qubes-issues/issues/11365#issuecomment-7621362182",
     "body": "> I continue to think that qvm-clone should not duplicate the IP address: this is unexpected behavior.\n\nI don't think it's unexpected. Clone is supposed to make a copy of a qube, not \"almost copy, except this and that\". And yes, there are cases where a clone needs some \"post-processing\" to be usable at the same time, for example when they involve (PCI or other) devices, or (as seen here) manually set IP addresses."
+   },
+   {
+    "author": {
+     "login": "unman"
+    },
+    "authorAssociation": "MEMBER",
+    "createdAt": "2026-12-17T12:27:52Z",
+    "updatedAt": "2026-12-17T12:27:52Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11365#issuecomment-7805919239",
+    "body": "> > I continue to think that qvm-clone should not duplicate the IP address: this is unexpected behavior.\n> \n> I don't think it's unexpected. Clone is supposed to make a copy of a qube, not \"almost copy, except this and that\". And yes, there are cases where a clone needs some \"post-processing\" to be usable at the same time, for example when they involve (PCI or other) devices, or (as seen here) static IP addresses.\n\nIt's unexpected in that for most uses of qvm-clone the IP address will\nnot be duplicated. This is what users expect. Duplicating the IP when an\nIP address has been allocated may be sensible but it diverges from the\nstandard behavior and no warning is given.\n"
    }
   ]
  },
