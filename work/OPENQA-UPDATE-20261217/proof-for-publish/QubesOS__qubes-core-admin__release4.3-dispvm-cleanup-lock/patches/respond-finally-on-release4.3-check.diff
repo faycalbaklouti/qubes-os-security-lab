@@ -1,0 +1,32 @@
+diff --git a/qubes/api/__init__.py b/qubes/api/__init__.py
+index eeba0079..81b154dd 100644
+--- a/qubes/api/__init__.py
++++ b/qubes/api/__init__.py
+@@ -338,6 +338,7 @@ class QubesDaemonProtocol(asyncio.Protocol):
+         return True
+ 
+     async def respond(self, src, meth, dest, arg, *, untrusted_payload):
++        success = False
+         try:
+             self.mgmt = self.handler(
+                 self.app, src, meth, dest, arg, self.send_event
+@@ -414,13 +415,12 @@ class QubesDaemonProtocol(asyncio.Protocol):
+                 self.transport.write_eof()
+             except NotImplementedError:
+                 pass
+-            self.transport.close()
+-            return
+-
+-        # this is reached if from except: blocks; do not put it in finally:,
+-        # because this will prevent the good case from sending the reply
+-        if self.transport:
+-            self.transport.abort()
++            success = True
++        finally:
++            if success:
++                self.transport.close()
++            elif self.transport:
++                self.transport.abort()
+ 
+     def write(self, header: int, data: bytes):
+         self.transport.write(self.header.pack(header) + data)

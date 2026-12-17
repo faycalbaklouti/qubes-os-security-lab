@@ -1,0 +1,17 @@
+REPLACE "Both limited setups are opt-in. The default `rwx` grants full control by design." WITH "Both are opt-in. The default `rwx` grants full control by design." because the preceding sentence identifies both limited setups.
+REPLACE "A device call checks the policy only for the qube that gets the device, not for the qube that owns it, so dom0's devices are included." WITH "Device policy checks the recipient, not the owner, so dom0's devices are included." because the shorter wording preserves the distinction that explains the security impact.
+REPLACE "The excerpts use `test-gui` for the interface qube and `work` for the qube it displays. The log retains their unique names." WITH "The excerpts call the interface qube `test-gui` and the qube it displays `work`. The log keeps their original names." because the aliases need explaining only once.
+REPLACE "Part 1 also checked three calls against the installed qrexec policy without running them." WITH "Part 1 checked three more calls against the installed qrexec policy without executing them." because the distinction between policy checks and live calls is the point.
+REPLACE " With the two lines in `admin-local-ro`, dom0 refused the assignment and the property change, but also `admin.vm.Shutdown`." WITH "Moving the two lines to `admin-local-ro` also blocked `admin.vm.Shutdown`." because the table already lists the refused assignment and property change.
+REPLACE "The state appends the two lines in every mode, so the next run of the formula would write them back." WITH "The next formula run would restore both lines in any mode." because the opening paragraph already explains why the formula adds them.
+REPLACE "## The steps of the issue, run as written" WITH "## Reproducing the issue" because the first sentence specifies that the steps ran as written.
+REPLACE "[issue-steps.log](logs/issue-steps.log) is its transcript, which prints each step before its output." WITH "[issue-steps.log](logs/issue-steps.log) shows each step before its output." because the link already identifies the transcript.
+REPLACE "Only the qube names differ on this shared system, and the excerpts below use `test-gui` and `work` again." WITH "Only the qube names differ. The excerpts use `test-gui` and `work` again." because the shared system does not affect the result.
+DELETE "The last step and its output:" because the transcript immediately labels both.
+REPLACE "What dom0 holds afterwards, and `work` was never started:" WITH "The saved assignment (`work` never started):" because the shorter caption preserves the limit of the demonstration.
+REPLACE "The script removed both assignments, deleted both qubes and restored the four include files." WITH "The script removed both assignments and qubes and restored all four include files." because the same verb covers both removals.
+REPLACE "The second run cleaned up the same way, and the end of its log shows the same checks." WITH "The second run's log ends with the same cleanup checks." because the preceding sentences describe the cleanup.
+REPLACE "the complete transcript of the run." WITH "full transcript." because the file name identifies the run.
+REPLACE "the script that wrote it." WITH "test script." because the Result section already links the script to its transcript.
+REPLACE "the separate check after the run." WITH "independent cleanup check." because the Cleanup section already gives the timing.
+REPLACE "the transcript of the second run." WITH "second run transcript." because the shorter label identifies the same evidence.

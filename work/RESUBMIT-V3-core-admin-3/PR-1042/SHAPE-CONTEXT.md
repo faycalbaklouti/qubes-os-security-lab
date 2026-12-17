@@ -1,11 +1,17 @@
-Context for the shape round on QubesOS/qubes-core-admin#1042 (written by Claude Opus 5.5, lane RESUBMIT-V3-core-admin-3).
+Context for the shape round on QubesOS/qubes-core-admin#1042, revision (written by Claude Opus 5.5, lane RESUBMIT-V3-core-admin-3, 17 Dec 2026).
 
-Tree under review: 4477a14e58ac02753aea19fa88c1c6c8ccb3b155 on main fb2b66d8, the tree of the PR's current head 167f7fd1 (one commit, opened 15 Dec 2026) split into the fix and a tests commit. No review or comment by a person on the PR.
+Tree under review: c99659fdfbbbe644b0310bbbd680854e79c9cfce. Two commits on main fb2b66d8: the fix 370d5942 (`qubes/vm/mix/net.py` +58 -5) and the tests fe27dd89 (`qubes/tests/vm/mix/net.py`). Shape rounds 1 and 2 said shrink; every point was removed (the literal drop policy, the block_in_netvm mock, then the eager address and firewall lookups on the drop-all path). Their RESPONSES.md are in round-1 and round-2.
 
-Symptom: when a qube stops or moves to another net qube, the old net qube keeps the firewall rules qubesd published in its QubesDB for the qube's address. The next qube that connects there with that address gets those rules until qubes-firewall has loaded its own (seconds while it resolves dsthost= names or handles other qubes). Live on bare-metal Qubes OS 4.3.2: 235 to 435 packets that the client's current rules block left the net qube per case with the stock package, none with the fix (published proof, tracker 0a6f3771).
+Why it changes: ben-grande on #1029 (r4959664519, 17 Dec): "pre_event handlers should really avoid writing things". #1042 wrote drop-all rules into the old net qube's QubesDB from property-pre-set:netvm, so a change refused after that write left the qube's traffic dropped there. Our draft PR "Detach the old net qube in property-set:netvm" moves the detach the same way and conflicts with #1042 in this file.
 
-Owner: NetVMMixin owns the qube's network lifecycle (domain-shutdown, property-pre-set:netvm) and reload_firewall_for_vm() of the net qube owns the QubesDB write sequence for both address families. The change adds block_in_netvm() (called on shutdown and on a netvm change, also for a paused qube whose change is deferred) and an attached=False mode of reload_firewall_for_vm() that writes the drop-all rule set qubesd already writes for an empty rule list (removing the entries would make qubes-firewall report a parse error). Rules stay when another running qube on that net qube has the same address (two qubes with one manually set IP). QubesDB errors are logged, not raised, since the net qube may be shutting down too.
+Owner and shape:
+- NetVMMixin owns the qube's network lifecycle. The net qube's reload_firewall_for_vm() stays the one writer of a qube's firewall entries, both families. Its drop-all mode now takes the addresses (blocked_addresses=) instead of attached=False and serializes an empty Firewall(vm, load=False).
+- The qube's default addresses depend on its netvm, so they are read in property-pre-set:netvm (self._netvm_left = (old netvm, (ip, ip6)), only when the old net qube is running and the netvm changes) and written in property-set:netvm (consumed once). Reading them in the set handler loses them when the netvm becomes None or the new net qube has no IPv6. That was tested and rejected.
+- Shutdown passes (self.ip, self.ip6) for the current netvm.
+- Conditions found by the patch rounds: no snapshot through a netvm loop being repaired on load (test_148). The qube's own running state is not part of the condition, so a change while it stops is covered (test_181 sub-test).
 
-The two checks `if newvalue != self.netvm:` in on_property_pre_set_netvm: one in the early-return branch for a paused qube, one after detach_network() in the normal path.
+Patch rounds 1-3 (GPT 6.3 Astra): rounds 1 and 2 blocked on the load loop and the stopping window, both fixed with regression tests; round 3 clean.
 
-The earlier lane's shape round 15 on this tree was clean (COUNCIL/EXP-11352-F2-FABLE). style-check --kind shape now: 0 failures, WARN size (46 changed non-test lines).
+style-check --kind shape: 0 failures, WARN size (64 changed non-test lines): the snapshot and its comment, the address parameter of the writer, the shared-address check, the error path, three call sites and the docstrings. Removing the snapshot reopens the IPv6 and removed-netvm cases, and removing the shared-address check cuts a running qube's rules (manually set IPs).
+
+Unit arms (run-tests qubes/tests/vm/mix/net.py, CI container) on tree c99659fd: final 16 passed, 1 skipped. PR head code: 2 failed (refusal, stopping qube). main: 2 failed. Naive move: 2 failed. Round 1 code: 2 failed (load loop, stopping qube). Round 2 code: 1 failed (stopping qube).

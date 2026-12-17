@@ -1,6 +1,6 @@
-# Facts for the description of QubesOS/qubes-core-admin#1042
+# Facts for the description of QubesOS/qubes-core-admin#1042 (revision of 17 Dec 2026)
 
-Written by Claude Opus 5.5 (lane RESUBMIT-V3-core-admin-3) on 16 Dec 2026, after the shape round said `ship` for the final tree 4477a14e (two commits on main fb2b66d8: the fix, then its tests). Sources: the final diff, the published live test (LIVE_URL) and this lane's per-commit runs (PROOF_URL).
+Written by Claude Opus 5.5 (lane RESUBMIT-V3-core-admin-3) on 17 Dec 2026, after the shape round said `ship` for tree c99659fd (two commits on main fb2b66d8: the fix 370d5942, then its tests fe27dd89). Sources: the final diff, this lane's live run on bare-metal Qubes OS 4.3.2 and its unit and CI runs (PROOF_URL), and the earlier live run (LIVE_URL).
 
 Placement: V visible, T in the bold Testing and verification fold, F in a plain fold below it, X leave out.
 
@@ -10,73 +10,71 @@ Title (unchanged): `Block a qube's address in the netvm it leaves [sec:low]`
 
 1. A qube can send packets that its current firewall rules block when it connects to a net qube that still holds older rules for its address.
 
-## Security grounds (V, right after the first sentence)
+## Security grounds (V, right after the first sentence; unchanged from the posted body)
 
 2. Attacker: software in the qube, malicious or not. It controls only its own traffic.
 3. Boundary: the qube's firewall rules, which qubes-firewall enforces in its net qube. The documentation says the Qubes firewall "can fully protect against" unintentional leaks by non-malicious software (https://doc.qubes-os.org/en/latest/user/security-in-qubes/data-leaks.html#types-of-data-leaks, type 3).
 4. Precondition: the net qube keeps running and still holds less strict rules for the qube's address. That happens after the user tightens the rules of a halted qube or of a qube behind another net qube, or when a new qube gets the address of a deleted one. The old rules apply until qubes-firewall has loaded the current ones, which takes seconds while it resolves the names of `dsthost=` rules or handles other qubes first. It happens with the default `sys-firewall`.
-5. Shown: write this with the word "reproduced" or "shown", in one clause without numbers, for example "I reproduced it on Qubes OS 4.3.2: with the stock package, packets to blocked addresses left the net qube in these cases, and with the fix none did."
+5. Shown: in one clause without numbers, with "reproduced": "I reproduced it on Qubes OS 4.3.2: with the stock package, packets to blocked addresses left the net qube in these cases, and with the fix none did."
 
 Keep one parenthetical per sentence and no semicolons.
 
 ## Cause and change (V)
 
 6. qubesd publishes a qube's rules in the QubesDB of its net qube and leaves them there after the qube stops or moves to another net qube.
-7. qubesd now replaces them with drop-all rules when the qube shuts down or changes its net qube. qubesd already writes the same rules for an empty rule list. Removing the entries instead would make qubes-firewall report a parse error (https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/qubesagent/firewall.py#L122-L123).
-8. The rules stay if another running qube behind the old net qube has the same address, which a manually set IP allows.
-9. If the QubesDB write fails, qubesd logs it and goes on with the shutdown or the net qube change, since the net qube may be shutting down too.
-10. The one limitation (V, one sentence): the old rules still apply to a qube that connects with the address before qubes-firewall has processed the drop-all rules.
-11. 4.3 is affected (one clause).
+7. qubesd now replaces them with drop-all rules when the qube shuts down or changes its net qube. These are the rules qubesd already writes for an empty rule list. Removing the entries instead would make qubes-firewall report a parse error (https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/qubesagent/firewall.py#L122-L123).
+8. On a net qube change, qubesd saves the qube's addresses in `property-pre-set:netvm` and writes the rules in `property-set:netvm`, so a change that another handler refuses leaves the firewall rules as they were. ben-grande asked for this on #1029 (https://github.com/QubesOS/qubes-core-admin/pull/1029#discussion_r4959664519: "pre_event handlers should really avoid writing things"). Say it in one or two sentences.
+9. Why the addresses are saved first, one sentence: the default addresses depend on the net qube (https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/vm/mix/net.py#L49-L66), so after the change qubesd no longer knows the old ones when the qube has no net qube, or its new net qube has no IPv6.
+10. The rules stay if another running qube behind the old net qube has the same address, which a manually set IP allows.
+11. If the QubesDB write fails, qubesd logs it and goes on with the shutdown or the net qube change, since the net qube may be shutting down too.
+12. The one limitation (V, one sentence): the old rules still apply to a qube that connects with the address before qubes-firewall has processed the drop-all rules.
+13. 4.3 is affected (one clause).
+14. The move PR (V, one sentence, after the limitation): MOVE_PR_URL moves the detach of the old net qube to `property-set:netvm` in the same way. The two PRs conflict in `qubes/vm/mix/net.py`, and I'll rebase whichever is merged second. Write MOVE_PR_URL literally; the pipeline fills in the link.
 
-## Testing and verification (T: exactly these five short sentences, in this order, close to this wording; no semicolons)
+## Testing and verification (T: four or five short sentences, in this order, close to this wording; no semicolons)
 
-12. The live test ran on bare-metal Qubes OS 4.3.2 with the stock qubes-core-dom0 4.3.53, then with 4.3.53 rebuilt with the fix, then with the stock package again, while a test DNS server made the lookups for `dsthost=` rules take 2.5 to about 10 seconds.
-13. With the stock package, 235 to 435 packets to blocked addresses left the net qube per case, and with the fix none did, except when qubes-firewall stayed busy the whole time the qube was away.
-14. The network regression checks passed on both packages, and with IPv6 and with a Debian 13 net qube, blocked packets passed with the stock package and none with the fix.
-15. The two new tests fail without the fix and pass with it, and each commit passes the repository's test and lint commands with only the failures main has in the test container.
-16. qubes-mirage-firewall wasn't tested, installing the fix doesn't clear rules already left behind, and the logs are on the [live test page](LIVE_URL) and the [page with the per-commit runs](PROOF_URL).
-
-LIVE_URL = https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0a6f3771ae9c2db42aa18239c4da698ec317a71c/proofs/QubesOS__qubes-core-admin__stale-firewall-rules/README.md
-PROOF_URL stays as the literal word PROOF_URL; the publisher replaces it.
+15. The live test ran on bare-metal Qubes OS 4.3.2 with KSM off, with the stock qubes-core-dom0 4.3.53, then 4.3.53 rebuilt with this fix, then the stock package again, while a test DNS server made the lookups for `dsthost=` rules take 2.5 to about 10 seconds.
+16. With the stock package, 247 to 415 packets to blocked addresses left the net qube per case, and with the fix none did, except when qubes-firewall stayed busy the whole time the qube was away.
+17. The same held for IPv6, including a move to a net qube without IPv6, and the network regression checks passed on both packages.
+18. The new tests fail on main and on the earlier version of this PR, and each commit passes the repository's test and lint commands with only the failures main has in the test container.
+19. qubes-mirage-firewall and a Debian net qube weren't tested in this run, installing the fix doesn't clear rules already left behind, and the logs are on the [proof page](PROOF_URL).
 
 ## Decisive lines (F: one plain fold each, the lines verbatim)
 
-17. Fold "Before: stock qubes-core-dom0 4.3.53, rules tightened while the qube was halted, then started":
+20. Fold "Before: stock qubes-core-dom0 4.3.53, rules tightened while the qube was halted, then started":
 
 ```text
-F2-4: while halted, fw1 QubesDB for 10.137.0.11: 0000 = action=accept;policy = drop; chain on fw1: [accept; reject with icmp admin-prohibited; ]
-F2-4: chain on fw1 1 s after qvm-start returned: [accept; reject with icmp admin-prohibited; ]
-F2-4                         ok=527 b77=195 b78=194 syn=39 ok6=0 b6=0 vifs=vif3342.0 senders=1 blocked_from=+7.22s blocked_to=+11.21s span=3.99s blocked_via=vif3342.0:428
+F2-4                         ok=527 b77=186 b78=186 syn=37 ok6=0 b6=0 vifs=vif953.0 senders=1 blocked_from=+7.26s blocked_to=+11.08s span=3.82s blocked_via=vif953.0:409
+V2-second-net-qube-without-ipv6 ok=518 b77=133 b78=133 syn=27 ok6=444 b6=71 vifs=vif1038.0,vif1042.0 senders=1 blocked_from=+0.44s blocked_to=+3.15s span=2.71s blocked_via=vif1038.0:364
 ```
 
-18. Fold "After: 4.3.53 with the fix, the same case":
+21. Fold "After: 4.3.53 with the fix, the same cases":
 
 ```text
-F2-4: while halted, fw1 QubesDB for 10.137.0.11: policy = drop; chain on fw1: [reject with icmp admin-prohibited; ]
-F2-4: chain on fw1 1 s after qvm-start returned: [reject with icmp admin-prohibited; ]
-F2-4                         ok=329 b77=0 b78=0 syn=0 ok6=0 b6=0 vifs=vif3453.0 senders=1
+F2-4                         ok=325 b77=0 b78=0 syn=0 ok6=0 b6=0 vifs=vif1044.0 senders=1
+V2-second-net-qube-without-ipv6 ok=386 b77=0 b78=0 syn=0 ok6=376 b6=0 vifs=vif1129.0,vif1133.0 senders=1
 ```
 
-One line under the second fold may say that `b77` and `b78` count the packets to the two blocked addresses that left the net qube.
+One line under the second fold: `b77`, `b78` and `b6` count the packets to blocked addresses that left the net qube. F2-4 is a qube whose rules were tightened while it was halted. V2 is a qube moved away and back while the other net qube had no IPv6.
 
-19. Fold "Unit tests in qubes/tests/vm/mix/net.py":
+22. Fold "Unit tests in qubes/tests/vm/mix/net.py":
 
 ```text
-main's code with the final tests:
-2 failed, 13 passed, 1 skipped, 1 warning in 1.23s
-the final tree:
-15 passed, 1 skipped, 1 warning in 1.20s
-the final tree with the fix commit reverted:
-2 failed, 13 passed, 1 skipped, 1 warning in 1.26s
+main's code with these tests:
+2 failed, 14 passed, 1 skipped, 1 warning
+the PR's previous version (8cde6933) with these tests:
+2 failed, 14 passed, 1 skipped, 1 warning
+this branch:
+16 passed, 1 skipped, 1 warning
 ```
 
 ## Trailer (last lines, in this order)
 
-20. `Related to QubesOS/qubes-issues#6733` (not `Fixes`: the limitation in fact 10 remains).
-21. Don't write an AI disclosure or a model list; the disclosure sentence is added after the text is written.
+23. `Related to QubesOS/qubes-issues#6733` (not `Fixes`: the limitation in fact 12 remains).
+24. Don't write an AI disclosure or a model list. The disclosure sentence is added after the text is written.
 
 ## Leave out (X)
 
-- The PR's history and the earlier body; the commit layout; the merge conflict with #1011 (it is on the proof page).
-- Lab, host, lane and model names; KSM (no timing claim below a second); the IPv6 and Debian counts.
-- The fast-lookup runs and the workaround (they are on the proof page).
+- The PR's history, the councils, how the move was found (the naive move, the load loop and the stopping-qube cases), the commit layout.
+- Lab, host, lane and model names. Don't mention timing precision below a second.
+- The fast-lookup runs, the regression case list and the earlier live run's numbers (they are on the proof pages).

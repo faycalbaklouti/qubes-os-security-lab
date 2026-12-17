@@ -1,18 +1,18 @@
-A preloaded disposable can finish starting after qubesd stops tracking it. Lowering `preload-dispvm-max` can drop a starting preload and call `DispVM.cleanup()`. `kill()` reports the qube as not running, so `cleanup()` deletes it but cannot remove its volumes while they're in use. This breaks openQA's `system_tests_dispvm` from `test_016_preload_race_less` onward.
+Lowering the preload limit can delete a disposable while it starts. The preload code calls `DispVM.cleanup()` before the disposable has a domain. `kill()` reports it as not running, so `cleanup()` deletes it immediately. Startup continues without qubesd tracking the qube. Its volumes can't be removed while the new domain uses them. In openQA this breaks `system_tests_dispvm` from `test_016_preload_race_less` on.
 
-The deletion comes from #1005, which brought "Skip cleanup of named disposables" to release4.3. On main, `kill()` first cancels any pending start. On release4.3, backporting that change made `qvm-start` hang if the qube was killed during startup. Instead, `cleanup()` waits for startup to finish under the qube's startup lock, which `admin.vm.Remove` also takes.
+As ben asked in the [status room](https://matrix.to/#/#qubes-audit-status:matrix.org/$qiYSW947nmGtbULpR639GB6ozuGr80HTRy121KF_iAA), this fixes the regression that #1005 brought to release4.3 in qubes-core-dom0 4.3.55, instead of reverting it. #1005 took "Skip cleanup of named disposables" from #867 but not the commits that make `kill()` cancel a start in progress first. Like `admin.vm.Remove`, `cleanup()` now takes the qube's startup lock. It waits for startup to finish before checking whether the qube still exists.
+
+The whole `system_tests_dispvm` job hasn't run on this branch. Please run it in openQA.
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-In the failed 4.3.55 openQA job, dropping `disp3745` during startup makes `cleanup()` fail with "Logical volume qubes_dom0/vm-disp3745-private-snap in use".
+In [openQA job 209536](https://openqa.qubes-os.org/tests/209536) on 4.3.55, dropping the preload `disp3745` during its start makes `cleanup()` fail with "Logical volume qubes_dom0/vm-disp3745-private-snap in use". The leaked qube then fails the teardown of every later test.
 
-I tested on a bare-metal Qubes OS 4.3.2 machine (Xen 4.19.6-9, dom0 kernel 6.18.66-2), comparing the signed `qubes-core-dom0` 4.3.55 from current-testing with this branch built as an RPM. A disposable starts quickly there, and `test_016` passes with both packages. To widen the startup window, I halted the disposable template's net qube and lowered the preload limit while the preload waited for it. In both 4.3.55 runs, the preload vanished from `qvm-ls` but kept running with its volumes intact. In both patched runs, it was killed and removed after startup.
+On bare-metal Qubes OS 4.3.2, I compared signed `qubes-core-dom0` 4.3.55 from current-testing with this branch's RPM. With either package, startup was too fast for `test_016` to hit the race. To reproduce it, I halted the disposable template's net qube and lowered the preload limit while the preload waited for it. In both 4.3.55 runs, the preload vanished from `qvm-ls` but kept running with its volumes. In both patched runs, it was killed and removed after its start.
 
-Both packages fail TC_21's `test_021` because the machine has no net qube. Both fail TC_20's two GUI tests with the same errors. TC_10 and TC_04 pass with this branch. I changed one line in the installed integration harness because its cleanup reads `default_netvm.name`.
+TC_21 and TC_20 on `fedora-44-xfce` give identical results with both packages. TC_21's `test_021` fails because the machine has no net qube. TC_20's two GUI tests fail with the same errors. TC_10 and TC_04 pass with this branch. I changed one line in the installed test harness for both packages, because its cleanup reads `default_netvm.name`. Kill and shutdown during a start, failed starts, and plain, named and preloaded disposables behave as on 4.3.55. The new unit test fails without the fix and passes with it.
 
-Preload drops, `qvm-kill` and `qvm-shutdown` during a start, a start that fails, starting a client together with its net qube, and plain, named and preloaded disposables behave as on 4.3.55. With #867's cancellation commits, `qvm-start` got no answer within 150 s when the qube was killed or shut down during startup. The new unit test fails without the fix and passes with it.
-
-Not tested: TC_20 on the Debian and Whonix templates, its `test_100`, and openQA itself. Full logs: PROOF_URL
+Not tested: TC_20 on Debian and Whonix templates, its `test_100`, and main. Full logs, and why this doesn't backport the cancellation from main: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/477f53b4de0652acbab053a6eb91755f1cf4cdff/proofs/QubesOS__qubes-core-admin__release4.3-dispvm-cleanup-lock/README.md
 
 </details>
 
@@ -61,26 +61,6 @@ TC_21, this branch:    Ran 10 tests in 565.912s  FAILED (failures=1)  test_021_p
 TC_10 and TC_04, this branch:  Ran 6 tests in 135.132s  OK
 TC_20 on fedora-44-xfce, signed 4.3.55:  Ran 5 tests in 1502.763s  FAILED (failures=1, errors=1)  test_080_gui_app, test_090_edit_file
 TC_20 on fedora-44-xfce, this branch:    Ran 5 tests in 1503.118s  FAILED (failures=1, errors=1)  test_080_gui_app, test_090_edit_file
-```
-
-</details>
-
-<details><summary>Cancellation commits cherry-picked: qvm-kill during qvm-start</summary>
-
-`timeout 150 qvm-start app` in the background, then `qvm-kill app` as soon as qubesd logs "Starting qube app" (test qube renamed to its role):
-
-```text
-[2026-12-17T15:47:28.603Z] S3 kill early rc=0
-2026-12-17T15:47:28.588638+00:00 dom0 qubesd[55110]: INFO: vm.app: Cancelling domain startup
-[2026-12-17T15:49:58.331Z] S3 kill early: S3 qvm-start rc=124
-[2026-12-17T15:50:03.597Z] app: xl=0 qvm-ls=1 lvs=6 state=Halted
-```
-
-Signed 4.3.55, the same steps:
-
-```text
-[2026-12-17T15:41:26.480Z] S3 kill early rc=0
-[2026-12-17T15:41:32.521Z] S3 kill early: S3 qvm-start rc=0
 ```
 
 </details>

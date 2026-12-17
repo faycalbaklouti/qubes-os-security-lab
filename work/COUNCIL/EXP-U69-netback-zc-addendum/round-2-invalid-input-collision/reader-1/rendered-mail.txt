@@ -1,0 +1,31 @@
+To: security@xenproject.org
+Subject: [BUG] xen-netback: backend crash on guest disconnect with a delayed zerocopy completion [sec:low]
+
+Hello,
+
+When a guest disconnected its vif, Linux xen-netback wrote to a freed queue and the backend domain panicked. A test-only delay held a zerocopy completion between two statements. The guest's packets must be forwarded to another guest's vif. The guest controls its traffic and frontend xenbus state, so it can disconnect at will. The write occurs in the backend kernel. The guest can't force the delay. Without the delay, the receiving vif's RX thread would need preemption there. Unmodified code didn't crash in my runs. I didn't demonstrate any further impact.
+
+Public report, logs and test scripts (no embargo requested): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e3799b0fff313b9169464cd3effb049a40a15831/proofs/torvalds__linux__xen-netback-zerocopy-teardown/README.md
+
+Cause: xenvif_skb_zerocopy_complete() decrements the in-flight count before its last queue access, wake_up(&queue->dealloc_wq). At zero, the dealloc thread can exit and backend_disconnect() frees vif->queues. Teardown grace periods cover softirq completions. But a forwarded packet retains the sender's grant-mapped fragments until the receiving vif's RX thread frees it in xenvif_rx_copy_flush(). That runs in preemptible task context, so the queue can be freed between the decrement and the wake-up.
+
+Results:
+
+- Qubes OS 4.3.2 on bare metal, Xen 4.19.6-9, backend kernel 6.18.66-2 (Linux 6.18.66 with the XSA-544 and XSA-546 patches), unmodified netback with tracing only: all 20,000 forwarded packets completed in the RX thread with preempt count 0. Locally delivered and dropped packets completed in softirq.
+- Same system, netback rebuilt with a 300 ms delay after the decrement in task context: all 5 runs faulted on the first disconnect (4 busy-waits, 1 sleep). With the same delay plus rcu_read_lock() around the decrement and the wake-up: 40 disconnect cycles, no fault.
+- Same system, no delay: the RCU section alone and unmodified netback under CPU load each ran 30 clean cycles.
+- Xen 4.19.6-9 in a VM, backend Linux 6.18.68 with the qubes-linux-kernel stable-6.18 patches and debug options: both runs with the delay faulted. The delay plus the RCU section, unmodified netback and the RCU section alone each ran 30 clean cycles.
+
+Bare-metal fault:
+
+  BUG: unable to handle page fault for address: ffffc90002103a90
+  Oops: Oops: 0002 [#1] SMP NOPTI
+  RIP: 0010:__raw_spin_lock_irqsave+0x1e/0x40
+   __wake_up+0x21/0x60
+   xenvif_rx_copy_flush+0xdf/0x160 [xen_netback]
+   xenvif_kthread_guest_rx+0x1ee/0x380 [xen_netback]
+  Kernel panic - not syncing: Fatal exception
+
+The queue must stay valid until wake_up() returns. The tested RCU read-side section relies on synchronize_net() in netif_napi_del() and backend_disconnect(). Both calls follow the dealloc thread's exit and precede freeing vif->queues. Linux 7.3.9 and current mainline have the same code.
+
+Written with AI assistance: Gemini 4 Neon flagged the pattern and reran the bare-metal tests, Claude Opus 5.5 built and ran the first tests and wrote this report, and GPT 6.3 Astra reviewed it.

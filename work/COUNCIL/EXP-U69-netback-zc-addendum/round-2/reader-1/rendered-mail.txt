@@ -1,0 +1,18 @@
+To: security@xenproject.org
+Subject: Re: [BUG] xen-netback: backend crash on guest disconnect with a delayed zerocopy completion [sec:low]
+
+Hello,
+
+The fault also occurs on Linux 6.12.122 when the backend bridges the guests' vifs, with the same test delay. With the Qubes OS net qube routing under its inter-qube forwarding rule, all 5,000 traced completions ran in softirq, and the delay never fired in 40 disconnect cycles.
+
+There is still no embargo. The finding, new proof and tracker are public: PROOF_URL
+
+The attacking guest disconnects its own vif while the backend forwards its packets to another guest's vif. The backend kernel then writes to freed memory, which in my runs needed the test delay.
+
+All runs used one bare-metal Qubes OS 4.3.2 system with Xen 4.19.6-9. The net qube ran the Qubes OS R4.3 kernel package 6.12.122-1, which doesn't patch netback. I traced its shipped netback module: with a Linux bridge between the vifs, all 5,000 forwarded completions ran in the receiving vif's RX thread. The crash needed a netback rebuilt from v6.12.122 with the same 300 ms test delay. All three bridged runs with the delay faulted, two with a busy-wait and one with a sleep. With the RCU section, the delay fired 500 times in 10 cycles and nothing faulted. I didn't run bridged disconnect cycles without the delay.
+
+The difference is where a forwarded packet drops the sender's grant-mapped fragments. In 6.12.122, the core receive path copies them in softirq just before the last protocol handler, so a routed packet completes there, and the teardown already waits for softirq work. A bridge port consumes the frame before that copy, so the fragments stay until the receiving vif's RX thread frees the packet. Commit d2527ad3a9e1 ("net: preserve MSG_ZEROCOPY with forwarding", v6.17-rc1) moved the copy into local IP delivery. So routed packets completed in the RX thread on 6.18.
+
+By source, upstream bridged backends should be affected since 57b229063ae6 ("xen/netback: Wake dealloc thread after completing zerocopy work", v4.2), which put the wake-up after the decrement. Routed backends should be affected since d2527ad3a9e1. I ran neither boundary, and distribution kernels with backports can differ.
+
+Written with AI assistance: Claude Opus 5.5 flagged the 6.12 package, checked the source and wrote this mail, Gemini 4 Neon ran the 6.12 tests on bare metal, and GPT 6.3 Astra reviewed the plan and the text.

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Run a command in our throwaway R4.4 overlay VM dom0 over hvc1."""
 import os
 import re
 import socket

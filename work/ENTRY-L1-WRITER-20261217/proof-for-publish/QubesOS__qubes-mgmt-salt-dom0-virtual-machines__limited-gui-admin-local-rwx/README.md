@@ -1,12 +1,12 @@
 # Limited sys-gui can assign dom0 PCI devices to the qubes it displays
 
-An attacker who controls a limited interface qube can assign dom0's PCI devices to the qubes it displays. The two limited setups omit `admin-global-permissions` from the pillar, as described in [QubesOS/qubes-issues#11323](https://github.com/QubesOS/qubes-issues/issues/11323#issuecomment-7331052918), or set it to `ro`. Both limited setups are opt-in. The default `rwx` grants full control by design. On bare-metal Qubes OS 4.3.2 with the stock packages, dom0 accepted the assignment to a displayed qube in both setups. Without the key, the interface qube also assigned the device to itself and changed the settings of the displayed qube, and dom0 saved both assignments in `qubes.xml`. Calls outside its scope were refused.
+An attacker who controls a limited interface qube can assign dom0's PCI devices to the qubes it displays. The two limited setups omit `admin-global-permissions` from the pillar, as described in [QubesOS/qubes-issues#11323](https://github.com/QubesOS/qubes-issues/issues/11323#issuecomment-7331052918), or set it to `ro`. Both are opt-in. The default `rwx` grants full control by design. On bare-metal Qubes OS 4.3.2 with the stock packages, dom0 accepted the assignment to a displayed qube in both setups. Without the key, the interface qube also assigned the device to itself and changed the settings of the displayed qube, and dom0 saved both assignments in `qubes.xml`. Calls outside its scope were refused.
 
-On #11323, the answer for an interface qube without `admin-global-permissions` says that it "should get only permissions necessary to use the system (but not modify its configuration, including devices)". The Salt macro for `sys-gui` and its GPU and VNC variants adds the interface qube to `include/admin-local-rwx` for itself and for every qube it displays, whatever the pillar says ([lines 55-61 on main](https://github.com/QubesOS/qubes-mgmt-salt-dom0-virtual-machines/blob/e0836d5424d984fa4e3ba69509889efd44bb7dfe/qvm/template-gui.jinja#L55-L61)). The key controls only the global rules ([lines 63-83](https://github.com/QubesOS/qubes-mgmt-salt-dom0-virtual-machines/blob/e0836d5424d984fa4e3ba69509889efd44bb7dfe/qvm/template-gui.jinja#L63-L83)). The default Admin API policy sends every call that changes a qube to that file ([policy header](https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes-rpc-policy/90-admin-default.policy.header#L13-L17)), the device calls included. A device call checks the policy only for the qube that gets the device, not for the qube that owns it, so dom0's devices are included.
+On #11323, the answer for an interface qube without `admin-global-permissions` says that it "should get only permissions necessary to use the system (but not modify its configuration, including devices)". The Salt macro for `sys-gui` and its GPU and VNC variants adds the interface qube to `include/admin-local-rwx` for itself and for every qube it displays, whatever the pillar says ([lines 55-61 on main](https://github.com/QubesOS/qubes-mgmt-salt-dom0-virtual-machines/blob/e0836d5424d984fa4e3ba69509889efd44bb7dfe/qvm/template-gui.jinja#L55-L61)). The key controls only the global rules ([lines 63-83](https://github.com/QubesOS/qubes-mgmt-salt-dom0-virtual-machines/blob/e0836d5424d984fa4e3ba69509889efd44bb7dfe/qvm/template-gui.jinja#L63-L83)). The default Admin API policy sends every call that changes a qube to that file ([policy header](https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes-rpc-policy/90-admin-default.policy.header#L13-L17)), the device calls included. Device policy checks the recipient, not the owner, so dom0's devices are included.
 
 ## Result
 
-[live-run.sh](scripts/live-run.sh) ran all three tests on one system ([full transcript](logs/live-run.log)). Every call ran from the interface qube via `qrexec-client-vm`. The excerpts use `test-gui` for the interface qube and `work` for the qube it displays. The log retains their unique names.
+[live-run.sh](scripts/live-run.sh) ran all three tests on one system ([full transcript](logs/live-run.log)). Every call ran from the interface qube via `qrexec-client-vm`. The excerpts call the interface qube `test-gui` and the qube it displays `work`. The log keeps their original names.
 
 | Part | Lines of `test-gui` in the policy includes | Accepted | Refused |
 |---|---|---|---|
@@ -14,9 +14,9 @@ On #11323, the answer for an interface qube without `admin-global-permissions` s
 | 2. `admin-global-permissions: 'ro'` | 2 in `admin-local-rwx`, 3 in `admin-global-ro` | the same assignment to `work`; reading a global property | creating a qube |
 | 3. Control: the 2 lines moved to `admin-local-ro` | 2 in `admin-local-ro` | reading the label and the state of `work` | the same assignment, setting the label, shutting `work` down |
 
-Part 1 also checked three calls against the installed qrexec policy without running them. For `work` and for `test-gui` itself, the engine allows attaching the device, opening the console and importing a volume. It denies all three for `default-dvm`, which `test-gui` doesn't display.
+Part 1 checked three more calls against the installed qrexec policy without executing them. For `work` and for `test-gui` itself, the engine allows attaching the device, opening the console and importing a volume. It denies all three for `default-dvm`, which `test-gui` doesn't display.
 
- With the two lines in `admin-local-ro`, dom0 refused the assignment and the property change, but also `admin.vm.Shutdown`. Start, Pause, Unpause, Suspend, Resume and Kill are local execute calls too ([admin.py on release4.3](https://github.com/QubesOS/qubes-core-admin/blob/d092db8bd99f77b08eefa6e63e39b3313c26db34/qubes/api/admin.py#L965-L1029)), so the policy sends them to `admin-local-rwx` as well.  The state appends the two lines in every mode, so the next run of the formula would write them back.
+Moving the two lines to `admin-local-ro` also blocked `admin.vm.Shutdown`. Start, Pause, Unpause, Suspend, Resume and Kill are local execute calls too ([admin.py on release4.3](https://github.com/QubesOS/qubes-core-admin/blob/d092db8bd99f77b08eefa6e63e39b3313c26db34/qubes/api/admin.py#L965-L1029)), so the policy sends them to `admin-local-rwx` as well.  The next formula run would restore both lines in any mode.
 
 ### Part 1: no `admin-global-permissions` key
 
@@ -150,11 +150,9 @@ qvm-check: None of qubes: running
 work_running_rc=1
 ```
 
-## The steps of the issue, run as written
+## Reproducing the issue
 
-[issue-steps.sh](scripts/issue-steps.sh) ran the four steps of the issue as written, on a second bare-metal Qubes OS 4.3.2 system with the same stock packages and KSM off. [issue-steps.log](logs/issue-steps.log) is its transcript, which prints each step before its output. Only the qube names differ on this shared system, and the excerpts below use `test-gui` and `work` again. All four steps exited with 0. `rpm -V` of the four packages reports only the mode of the runtime directory `/var/run/qubes`, the same before and after the run.
-
-The last step and its output:
+[issue-steps.sh](scripts/issue-steps.sh) ran the four steps of the issue as written, on a second bare-metal Qubes OS 4.3.2 system with the same stock packages and KSM off. [issue-steps.log](logs/issue-steps.log) shows each step before its output. Only the qube names differ. The excerpts use `test-gui` and `work` again. All four steps exited with 0. `rpm -V` of the four packages reports only the mode of the runtime directory `/var/run/qubes`, the same before and after the run.
 
 ```text
 ### step 4, as written
@@ -169,7 +167,7 @@ grep -n -C 1 '00_14.2' /var/lib/qubes/qubes.xml
 ### step 4 exit code: 0
 ```
 
-What dom0 holds afterwards, and `work` was never started:
+The saved assignment (`work` never started):
 
 ```text
 $ python3 -c "import qubesadmin; vm=qubesadmin.Qubes().domains['work']; print('assigned to work:', [(str(a.backend_domain), a.port_id, a.mode.value, a.options) for a in vm.devices['pci'].get_assigned_devices()])"
@@ -214,16 +212,16 @@ qubes-mgmt-salt-dom0-virtual-machines-4.3.19-1.fc41.noarch
 
 ## Cleanup
 
-The script removed both assignments, deleted both qubes and restored the four include files. Their sha256 and the `rpm -V` output matched the state before the run. A separate check afterwards found no test qube, policy file or state file left ([after-cleanup.log](logs/after-cleanup.log)). The second run cleaned up the same way, and the end of its log shows the same checks.
+The script removed both assignments and qubes and restored all four include files. Their sha256 and the `rpm -V` output matched the state before the run. A separate check afterwards found no test qube, policy file or state file left ([after-cleanup.log](logs/after-cleanup.log)).
 
 ## Files
 
-- [logs/live-run.log](logs/live-run.log): the complete transcript of the run.
-- [scripts/live-run.sh](scripts/live-run.sh): the script that wrote it.
+- [logs/live-run.log](logs/live-run.log): full transcript.
+- [scripts/live-run.sh](scripts/live-run.sh): test script.
 - [logs/after-cleanup.log](logs/after-cleanup.log): the separate check after the run.
 - [logs/upstream-heads.log](logs/upstream-heads.log): the upstream branch heads on the day, compared with the clones whose source was read.
-- [logs/issue-steps.log](logs/issue-steps.log): the transcript of the second run.
-- [scripts/issue-steps.sh](scripts/issue-steps.sh): the script of the second run. It runs [step1.sh](scripts/step1.sh), [step2.sh](scripts/step2.sh), [step3.sh](scripts/step3.sh) and [step4.sh](scripts/step4.sh), the four steps of the issue with the qube names of the shared system.
+- [logs/issue-steps.log](logs/issue-steps.log): second run transcript.
+- [scripts/issue-steps.sh](scripts/issue-steps.sh): the script of the second run.
 
 ## Models
 
@@ -242,6 +240,5 @@ No refusal fallback answered in any of these steps.
 
 </details>
 <!-- /models: QubesOS/qubes-issues -->
-
 
 Written with AI assistance: AI models found the bug, tested it and wrote this page from the logs in this folder, with no step done by hand.

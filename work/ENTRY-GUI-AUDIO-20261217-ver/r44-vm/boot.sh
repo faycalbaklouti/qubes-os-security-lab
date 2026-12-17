@@ -12,8 +12,8 @@ qemu-system-x86_64 \
   -name "qubes-egaver-r44" \
   -machine q35,kernel-irqchip=split,accel=kvm,mem-merge=off \
   -cpu host,+vmx,+invtsc \
-  -smp 4 \
-  -m 10240 \
+  -smp 6 \
+  -m 16384 \
   -device intel-iommu,intremap=on,caching-mode=on \
   -netdev user,id=net0 \
   -device e1000e,netdev=net0,addr=0x3 \

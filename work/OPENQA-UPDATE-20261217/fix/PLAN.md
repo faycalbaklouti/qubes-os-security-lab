@@ -2,7 +2,7 @@
 
 ## Problem
 
-Since qubes-core-dom0 4.3.54, `DispVM.cleanup()` on release4.3 deletes an auto-cleanup disposable as soon as
+Since qubes-core-dom0 4.3.55 (corrected from 4.3.54, see the last section), `DispVM.cleanup()` on release4.3 deletes an auto-cleanup disposable as soon as
 `kill()` reports it as not running, even while its `start()` is still in progress. The preload code does this every
 time it drops a preload that is still starting (lower `preload-dispvm-max`, outdated preload), so qubesd removes the
 qube from `app.domains`, fails to remove its in-use volumes, and the start then finishes on a qube it no longer
@@ -80,8 +80,9 @@ The gates failed for option A, so A is dropped and C is chosen.
   avoid it. The live check of this path is in the second run.
 - New, seen live on the backport build: `qvm-kill` or `qvm-shutdown` during an early start cancels the start and
   returns 0, but `qvm-start` never gets an answer (rc 124 after 150 s, twice). The Admin API `respond()` catches
-  `Exception` only, so a cancelled `admin.vm.Start` handler neither replies nor closes the connection. main has the
-  same `respond()`. On signed 4.3.55, `qvm-start` returns in all four cases.
+  `Exception` only, so a cancelled `admin.vm.Start` handler neither replies nor closes the connection. (Superseded:
+  main's `respond()` closes the connection in `finally:` since ben's 0124bd1b; see the last section.) On signed
+  4.3.55, `qvm-start` returns in all four cases.
 - C instead: `DispVM.cleanup()` takes `self.startup_lock` around its kill-or-delete logic, as `admin.vm.Remove`
   already does before it deletes a qube (`qubes/api/admin.py`, `vm_remove`). No cleanup() caller runs inside the
   same qube's start, and kill() and the domain-shutdown handlers don't take that lock, so the wait can't deadlock.
@@ -101,44 +102,67 @@ closes the connection there. In-process check (real `QubesDaemonProtocol`, `admi
 client EOF (qubesadmin turns it into an error); release4.3 + cherry-picks alone: no reply, no EOF in 3 s. That is
 why `qvm-start` hung on 4.3 with the cherry-picks.
 
+Version (correction after round 1 of this council): the #1005 merge (8c29e525, 12 Dec 19:00) comes after
+"version 4.3.54" (271eeb6a, tag v4.3.54, 12 Dec 12:17), so the first affected version is 4.3.55, not 4.3.54 as
+the earlier notes, FINDINGS.md and the proof page said. fepitre's guivm tag commit (b4afe92a) is in 4.3.54.
+
 A2. Cherry-pick 0124bd1b (context differs: release4.3's `respond()` predates 0843cf91; the change maps 1:1) and
-    9bb1f6d8, 0be71ade, eac5a540, 4baafb2b with `-x`. Closest to main. Still open on A2, independent of `respond()`:
-    1. Outside destroy of a starting disposable (`xl destroy` during `qvm-run --dispvm`) hung (arm-B1tv2 S2).
-       `_domain_stopped_coro()` holds `_domain_stopped_lock` while it awaits the cancelled start; that start's
-       cleanup runs `_delete_domain()` -> `remove_from_disk()` -> `_ensure_shutdown_handled()`, which waits for the
-       same lock, since `_domain_stopped_event_handled` is set only after `cancel_start()`. Our #1005 follow-up adds
-       a second wait there (`_domain_stopped_future`), but the lock part is also on main (code reading).
-    2. A start cancelled by `qvm-kill`/`qvm-shutdown` left the qube Halted with the 3 volumes its start created
-       (6 LVs vs 3; arm-B1tv2 S3): the cleanup in `start()` is in `except Exception` blocks, which `CancelledError`
-       skips. Same code on main.
-    3. `qvm-kill` of a client whose start was starting its net qube left the net qube Paused, qrexec to it failing
-       (arm-B2 S5): the net qube's start runs inside the client's task, so it is cancelled with it. Same on main.
-    Signed 4.3.53/4.3.55 have none of these (arm-B0v2: kill/shutdown during an early start have no effect).
-    Fixing 1-3 changes the cancellation design itself; that belongs on main first and is ben's call (C3.8 c).
+    9bb1f6d8, 0be71ade, eac5a540, 4baafb2b with `-x`. Closest to main. No A2 build was run. What I saw on the two
+    experimental backports (B1t: the four cherry-picks; B2: plus our removal of the cancel from the domain-stopped
+    handler), none with 0124bd1b, and what I expect 0124bd1b to leave as it is (it only changes how `respond()`
+    ends; it doesn't touch these paths):
+    1. Outside destroy of a starting disposable (`xl destroy` during `qvm-run --dispvm`): `qvm-run` rc 124 after
+       150 s, disposable still listed (B1t, arm-B1tv2 S2; B2 didn't hang). Two routes to the same cycle, by code:
+       `_domain_stopped_coro()` awaits the cancelled start while it holds `_domain_stopped_lock`. On release4.3 the
+       start's cleanup first waits in `_delete_domain()` for `_domain_stopped_future` (our #1005 follow-up, release4.3
+       only). On main the same cleanup reaches `remove_from_disk()` -> `_ensure_shutdown_handled()`, which waits for
+       that lock, because `_domain_stopped_event_handled` is set only after `cancel_start()` returns.
+    2. After a start cancelled by `qvm-kill`/`qvm-shutdown`: I counted six LVs named after the qube with it Halted,
+       against three after a normal shutdown (arm-B1tv2 S3, arm-B2 S6e). The count doesn't say which LVs or why;
+       the start's failure handling doesn't stop storage for every stage even for ordinary exceptions, and a
+       `CancelledError` skips the `except Exception` blocks altogether.
+    3. `qvm-kill` of a client whose start was starting its net qube: net qube Paused, qrexec to it rc 125 (B2,
+       arm-B2 S5). The net qube's start runs inside the client's task (main too, `await self.netvm.start()` in
+       `start()`), so a cancel after its domain exists and before resume can leave it paused. Untested on main.
+    Signed 4.3.55 shows none of these in the same scenarios (arm-B0v2: kill/shutdown during an early start have no
+    effect, the destroy case fails within a second with the qrexec agent error and removes the disposable, S5 works). Fixing them
+    changes the cancellation design itself; that belongs on main first and is ben's call (C3.8 c).
 C.  The held patch, unchanged (tree 23f57aaf, shape "ship" in COUNCIL/OPENQA-UPDATE-20261217-dispvm round 3).
-    `cleanup()` waits for a start in progress under `startup_lock`, as `admin.vm.Remove` does. Touches only the
-    regression's path; kill/shutdown during a start behave as on 4.3.53. Diverges from main by one `async with`;
-    a later backport of a fixed cancellation would drop it.
+    `cleanup()` now waits for a start in progress before it checks whether the disposable still exists, for every
+    caller of `cleanup()`, under `startup_lock`, as `admin.vm.Remove` does. The membership check stays inside the
+    lock, the deletion logic is unchanged, and the regression test is its own commit (#1005, #859). Kill and
+    shutdown during a start behave as on 4.3.55. Cost: a dropped preload is removed only after its start ends.
+    Diverges from main by one `async with`; a later backport of a fixed cancellation would drop it.
 
-Maintainers' preference: marmarek cherry-picks main fixes with `-x` (guide), which favours A2's shape. But A2 brings
-three failure modes to a stable branch that has none of them today, and marmarek has asked not to push the current
-packages to stable. ben asked for a fix, not a revert, and on #1005 asked that his commits stay as is with ours on top:
-C keeps #1005 as is and adds one commit on top.
+Maintainers' preference: marmarek cherry-picks main fixes with `-x` (guide), which favours A2's shape. But the
+experimental backports showed three failure modes that signed 4.3.55 doesn't have, and marmarek has asked not to push
+the current packages to stable. ben asked for a fix, not a revert, and on #1005 asked that his commits stay as is with
+ours on top: C keeps #1005 as is and adds one commit on top.
 
-Decision: C for release4.3. The reply to ben explains why the cherry-picks hung (missing 0124bd1b) and lists 1-3 as
-what I'd expect on main too (not tested there), so he can decide about main and a later backport.
+Decision (council OPENQA-UPDATE-20261217-dispvm-v2, round 2 clean): C for release4.3. The reply to ben explains
+why the cherry-picks hung (missing 0124bd1b). From the code I predict 1 and 3 on main too; 2 is an observation on
+the experimental builds only. Nothing was tested on main. ben can decide about main and a later backport.
 
 Proof still owed for C (the orchestrator asks for the failing case and the rest of the job, before and after):
 - test_016 itself doesn't hit the race on the bare-metal machine. A CPU limit on the test process (50/30/20/10 %)
   moves the limit drop, but never into the window openQA hit: at 50 % the drop came 79 ms into the start and the
   deleted preload's start then failed in libxl ("libxenlight failed to create new domain"), a second symptom of the
-  same bug; at 30 % and below the drop came before the start. The openQA outcome (running untracked qube, volumes in
-  use) is reproduced at user level by the net qube scenario (arm-B0z vs arm-Cz, twice each).
-- Rest of the job: TC_21 and TC_20 fedora-44-xfce on both packages, TC_10 and TC_04 with the fix, all on tree
-  23f57aaf (session 3 to 5). openQA job 209536 itself shows TC_04 and TC_10 passing on 4.3.55. No Whonix templates
-  on that machine.
+  same bug; at 30 % and below the drop came before the start. These runs are 4.3.55 only.
+- The net qube scenario (arm-B0z vs arm-Cz, twice each) reproduces the outcome that breaks the job, not the exact
+  exception: on 4.3.55 the dropped preload keeps running untracked with three LVs left; with C neither. The openQA
+  log itself is the evidence for the "in use" exception.
+- Unit: the new test fails on the test-only arm (fix reverted) and passes with the fix; the 34 `api_admin` device
+  failures of that container and the 3 mypy errors are the same on every arm (proof unit/).
+- Rest of the job: I ran TC_21 and Fedora TC_20 on both packages, and TC_04 and TC_10 on the patched package
+  (tree 23f57aaf), in sessions 3 to 5; openQA job 209536 covers those two on 4.3.55. No Whonix templates on that
+  machine.
 - Session 6 was stopped early: while qubesd was stopped for TC_04+TC_10 on 4.3.55, another lane's Admin API calls
   (ENTRY-XEN-20261217-ver creating e2e-xenver-*) went to our test process, its domain-add counter made
   test_010_failed_start fail (3 != 1), and our cleanup destroyed that lane's two domains. That run is no evidence;
   the incident is in perf2bm's SWAP.log. No more qubesd-stopped integration runs from this lane on shared hosts, so
   TC_20 debian-13-xfce stays untested (said in the PR's testing fold).
+- A paired run of the whole job on an exclusive machine isn't possible now: aws3 and e2e1 time out from aws2 and
+  aws4's address answers with a different host key (so it isn't ours any more, or was rebuilt); the bare-metal
+  machines are shared. #1005 received no openQA summary. So the PR says the whole job hasn't run on the branch and
+  asks: "Please run it in openQA." (maintainer-triggered runs, guide section 3); the testing fold says exactly what
+  ran on which package. It doesn't call the job verified.

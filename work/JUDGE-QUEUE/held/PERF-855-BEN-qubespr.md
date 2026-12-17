@@ -17,3 +17,7 @@ post_apply.py holds on commits not authored by us and never signs them; pushing 
 our nine signed, needs your decision on the posting step. The reply tells Ben and asks how he wants them signed.
 
 Open the PR first, then post PERF-855-BEN-qubespr-reply on it (its target is set from this item's done marker).
+
+
+## 2026-12-17T21:59Z orchestrator
+Shape round 4 said ship for tree d6eadb98 (GPT 6.3 Astra, 0 blocking points). Still held for the signing step only: post_apply.py must first get the reviewed carried_commits change (candidate in ledger/.post-apply-carry-20261217/, Gemini review next). After it is installed, the lane adds carried_commits to this item and the one-sentence signing note to the reply, the pre-judge requeues, and the orchestrator removes this file and held/PERF-855-BEN-qubespr-reply.md. Don't release it before that.

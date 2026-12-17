@@ -126,3 +126,22 @@ Models for this pass: code, tests, CI, mutation arms, reproduction, responses, d
 ## #1006 withdraw comment, hold fix (16 Dec, 11:48-11:53Z)
 
 Model: Claude Opus 5.5 (this lane). The pre-judge held the withdraw comment because "I split the commits as you asked but haven't pushed the rework." was false. The split (6873d571 tests, 8b194aea change) is on the PR and was announced to ben-grande on 10 Dec 18:52:40Z, as the GitHub snapshot of 11:37:48Z shows. FACTS-comment.md is corrected (old copy FACTS-comment.r1-held.md). prose_writer.py --kind reply rewrote the comment (model=claude-opus-5-5), and council reply round 2 (GPT 6.3 Astra, cut and reader) is clean with all 7 cuts taken; RESPONSES.md is in COUNCIL/RESUBMIT-V3-core-admin-3-PR-1006-withdraw/round-2. style-check --kind comment: 0 failures, 0 warnings. The item RESUBMIT-V3-core-admin-3-PR-1006-withdraw was updated in place; the live re-read of #1006 is still for the judge. No plan round: the orchestrator's 11:38Z decision asked only for the rewrite from a corrected fact sheet and round 2 of the reply round, and the plan (option A) is unchanged.
+
+
+## 17 Dec 2026: QubesOS/qubes-core-admin#1042 revision (resume for the move PR)
+
+Claude Opus 5.5 (this lane), from the orchestrator's decision of 17 Dec 20:06Z. skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication (rules in context, 2026-12-17T22:14Z record).
+
+| PR | keep or rewrite | commits | diff before and after | tests | proof | queue item |
+|---|---|---|---|---|---|---|
+| #1042 | rewrite: write moved to property-set:netvm, addresses saved in the pre-event | 370d5942 fix, fe27dd89 tests (tree c99659fd) | +153 -5 -> +200 -5 | unit: 16 passed; main, PR head and naive move 2 failed each. CI per commit: main's 50 failing IDs, pylint/mypy/black pass. Live on bare-metal 4.3.2 with KSM off: stock 247-415 blocked packets per case (both stock runs), fix 0, L1 limit leaks with both; regression 35/35 per package | proof-for-publish/QubesOS__qubes-core-admin__1042-set-netvm | items/RESUBMIT-V3-core-admin-3-PR-1042.json (pr-revision, after the move PR; done/ record from 16 Dec must be moved by the orchestrator) |
+
+Decision: ben asked on #1029 that pre-event handlers avoid writes. A naive move loses the old addresses: they follow the netvm, so IPv6 and removed-netvm cases kept accept rules (unit fixture). The design saves the addresses in pre-set and writes in set (plan option B, chosen by the plan council). Councils, all with critic GPT 6.3 Astra: plan 3 rounds (clean at 3), patch 3 rounds (round 1 found a hang when a saved netvm loop is repaired on load, round 2 a netvm change during the stopping window, both fixed with tests; clean at 3), shape 3 rounds (two shrink rounds, all removed: the literal drop policy, a test mock, the eager lookups; ship at 3 on c99659fd), prose 1 round (clean; one clause restored, stock range corrected to both runs).
+
+WARNs answered: shape size 63 non-test lines (the snapshot and its comment, the address parameter, the shared-address check, the error path, three call sites, docstrings); body W12 is the cutter's wording and S6 the fixed disclosure; proof README 6 WARNs on file and counter names a proof page needs.
+
+Untested: Debian net qube (no Debian template on the host), qubes-mirage-firewall, the combined tree with the move PR (rebase of whichever lands second).
+
+Lab: perf3bm LOCK taken by 52-all-fix.sh, SWAP.log START 21:06:56Z and END 22:07:53Z, rpm -V clean, 0 throwaway qubes left, boot_id 7824a2b8 in every log. aws2 CI containers ran with --rm and their scratch copies were removed.
+
+Models for each step (this lane, from its transcript): code, tests, commit messages, plan, FACTS, proof README, push.md and item by Claude Opus 5.5. The body by Claude Opus 5.5 through prose_writer.py, cut and reader-tested by GPT 6.3 Astra. Every council round by GPT 6.3 Astra. Earlier steps as in the item's models field (lane EXP-11352-F2-FABLE and this lane's 16 Dec work).
