@@ -86,3 +86,18 @@ aws3, aws4, e2e1 (and their standing labs) time out on ssh; perf2bm and perf3bm 
 
 skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council, qubes-maintainer-review 2026-12-17T14:39:13Z
 guide read: qubes-app-linux-split-gpg 2026-12-17T14:39:13Z (references/repos/qubes-app-linux-split-gpg.md, again after the restart)
+
+## Shape round 4 (17 Dec)
+
+- 14:43-14:46Z: `council.py --round 4 --kind shape` on the same tree dc7edf09 (GRANT-ROUND-4), with
+  `council-context-r4.md` and `logs/20-mixed.log` as context and a question asking to judge the tree with that evidence.
+  GPT 6.3 Astra (actual gpt-6.3-astra, 137 s): shrink, 2 blocking, the same as round 3 (remove the mapping and test_091).
+  It accepts the sops regression as real and reproduced the trust widening on GnuPG 2.4.4 (encrypting to an unrelated
+  key B: `--trusted-key A` exit 2, `--always-trust` exit 0).
+- Held as the resume note asked: no PR text, no queue item. Options (B recommended, C) in SUMMARY.md, answers in
+  COUNCIL round-4/RESPONSES.md.
+- Facts checked for the round-4 context: `--always-trust` is allowed since 8654ded (marmarek, 2014-05-01), not 2015 as
+  round-3 RESPONSES said; 3c52800 first shipped in 2.0.63 (fa04403, 2022-08-06); d1b3dff was merged in bbe430c
+  ("Merge remote-tracking branch 'origin/pr/31'", 23 Jan 2020).
+- Thread re-check 14:40Z: #11398 unchanged (DemiMarie's comment only; the live timeline's only reference since then is our
+  tracker commit 4c0ba0b), 0 open PRs in the repository, no queue item for split-gpg v1.

@@ -84,3 +84,7 @@ Round 2 (patch, GPT 6.3 Astra) blocked again on the mapping widening trust for m
 (rejected with evidence) and the tests changed to compare validity and ownertrust. Round 3 (shape on tree
 `dc7edf09`, GPT 6.3 Astra) said shrink: keep only the allow-list line (option B). That was the last round, so the
 choice between A (this tree, recommended) and B is held for the orchestrator (round-3 RESPONSES.md).
+
+Round 4 (shape on the same tree, granted after the orchestrator chose A on 17 Dec 14:36Z) said shrink again, with the
+same two points. Held, with B (the shrink, recommended: the sops change stated in the PR and the question put to the
+maintainer) and C (map only when the request encrypts to one recipient that matches the trusted key) in SUMMARY.md.

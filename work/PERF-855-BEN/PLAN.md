@@ -138,3 +138,70 @@ messages". Beyond the hold, as round 2 required under the PR standard: benchmark
 into the bold spoiler with their unit, and every trace fold starts with its command and labels its arms (base's passing
 integration run and the new tests passing added). Round 3 (prose, cut-only + reader) on the final body and title:
 clean; final = its cut, with three cut changes put back (a broken Markdown link, a W12 possessive, a semicolon).
+
+
+## Resume, 17 Dec 14:21 UTC: ben's answer, a PR against QubesOS (Claude Opus 5.5)
+
+Problem: ben (ben-grande/qubes-core-admin#1, issuecomment 7802448975; #855, issuecomment 7802603899) wants the work as a
+PR against QubesOS/qubes-core-admin, without his commits that ours revert, with `virt_mode` added to AdminVM, the PCI
+caches restored with invalidation from qubesd's own attach/detach events (rebuilt after a qubesd restart), and a table of
+`qvm-pci ls` and block listing times before and after the PR, on R4.4, with about 50 block devices on separate USB
+devices. He wants the reply on the new PR, quoting both threads and tagging @marmarek.
+
+Asked for: PR on QubesOS; leave out reverted commits of his; AdminVM.virt_mode; restore the PCI caches with Qubes-event
+invalidation; R4.4 benchmark table (qvm-pci ls, block listing, 50 USB block devices), handler timings allowed; reply on
+the new PR quoting and linking; @marmarek tagged. Not asked for: block caches back (he only answered the PVH check under
+that quote), changes to his node memo, anything on his repository.
+
+### Branch layout (options)
+1. main + his "Cache libvirt device nodes" and "Cache PCI devices" rebased (author Ben Grande, content his; one
+   mechanical conflict in "Cache PCI devices": main's `listDevices("pci")` loop and `UnknownDevice` branch) + ours.
+   His two block commits ("EXPERIMENTAL Filter block devices to avoid XMLDesc", "Cache block devices") left out, as he
+   asked. Leaving out the EXPERIMENTAL commit between his PCI commits, and main's conflicts, force new ids, so the two
+   kept commits lose his signature. Chosen: it is the only layout that follows both of his instructions.
+2. Only our commits, his PCI work re-implemented in them: rejected, he asked on 16 Dec not to squash his work into ours.
+3. His four original commits + ours with revert commits: rejected, he asked to leave out reverted commits; it also
+   conflicts with main.
+Signing: post_apply.py holds on commits not authored by us and never signs them (rebuild(), "not signing it"). Option 1
+needs the orchestrator to let the judge push his two rebased commits unsigned, as they are, and sign only ours; the
+reply says the rebase dropped his signature and asks how he wants it (re-sign them on his branch and we rebase ours, or
+re-sign at merge). Marek keeps contributors' signatures when merging ("would invalidate commit signature, which I'd
+like to preserve", core-admin-client#499), so unsigned commits by Ben need his signature before a merge.
+
+### Our commits, in order after his two
+a. vm/adminvm: `virt_mode` qubes.property, default "pv", setter forbidden (like `updateable`, `maxmem`); dom0 runs PV
+   (`xl list -l 0`: "type": "pv" on R4.3.2; R4.4 checked on the lab). Fixes his PVH check raising AttributeError for
+   dom0 (existing test_001_list_attached dom0 subtest fails at his commit, passes after).
+b. ext/pci: fix his caches: attach handler appended to a dict; detach handler compared a (device, options) pair with a
+   port; no invalidation at shutdown (Marek's #819 review, r3537672500: assign/unassign while halted, restart, stale
+   list). Drop a qube's list on domain-shutdown; the first listing after a start or a qubesd restart reads libvirt.
+   Publish a list only once complete. Clear both caches on qubes-close like `_cache_get`. Outside changes (virsh, xl)
+   unsupported, as ben decided. Options for invalidation: (i) drop on domain-shutdown, lazy refill (chosen: no cost at
+   start, matches "recreating the cache on qubesd restart"); (ii) refill eagerly on domain-start (an XMLDesc per start
+   even when nobody lists); (iii) also handle device-assign/unassign (not needed: they only change a halted qube, whose
+   list is dropped).
+c. tests (PCI unit: reuse across listings, attach/detach, shutdown, partial listing; test qube set to HVM because his
+   PVH check skips PVH qubes, which can't hold PCI devices).
+d-f. block: the one-pass listing (unchanged from PR #1, ben didn't object), its fixture commit and tests.
+g. integration tests: block frontend after attach/detach/reattach (as in PR #1); PCI assignment change while halted
+   (Marek's scenario, needs QUBES_TEST_PCIDEV).
+Block caches stay out: one listing reads each running qube's XML once (no state to invalidate); the reply gives the
+measured cost of that pass and offers to restore his block caches the same way if he wants them.
+
+### Benchmark (R4.4, as ben asked)
+No bare-metal R4.4 host exists; aws3, aws4 (with EXP-U34's R4.4 image) and e2e1 are unreachable since 02:51 UTC. So:
+fresh install of the signed weekly devel ISO (sha256 e74fdfb9..., same as EXP-U34) as nested lab p855 on aws
+(KVM, host KSM off, guest RAM not mergeable), updated from rdevel current-testing. 50 QEMU usb-storage devices behind
+usb-hubs on the xHCI passed to sys-usb, so each block device has its own USB device. Arms, interleaved: stock
+qubes-core-dom0 (main fb2b66d8), ben's two commits only, this PR; RPMs built from the branch with the repository's
+spec in a Fedora 41 container. Timed: `qvm-pci ls`, `qvm-block ls`, the Admin API calls behind them, qubesd start;
+3 warm-ups, 20 runs, median and min-max; libvirt call counts in-process. Nested, so absolute times differ from bare
+metal; the PR says so.
+
+### Texts
+PR body (prose_writer pr-body, cut-only round): what and why for the package maintainer, the R4.4 table visible, testing
+in the bold spoiler, folds with commands. Reply on the new PR (prose_writer reply): quotes and links ben's two comments
+and our PR #1 lines, one answer each, @marmarek on the invalidation decision, the signing question, the block-cache
+offer. ben-grande/qubes-core-admin#1 is left alone (he said not to answer there); closing it is the orchestrator's call.
+His other request (qubesd start time, `__lt__`) goes to PLAN-QUBESD-STARTUP.md, not this lane.
+

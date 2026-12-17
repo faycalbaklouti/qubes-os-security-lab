@@ -40,7 +40,7 @@ Upstream merged #445 (`refactor VMCollection`) into `main` on 17 Dec 02:27 UTC, 
    git push --force-with-lease=power-state-from-vm-list:3e3dbeb09abb9c84e2a06531c6de996493679187 origin HEAD:power-state-from-vm-list
    ```
 
-5. Publish `proof-for-publish/QubesOS__qubes-core-admin-client__541-r4/` from the lane dir, and put the permalink of its README where body.md says PROOF_URL.
+5. Publish `proof-for-publish/QubesOS__qubes-core-admin-client__541-r4/` from the lane dir, and put the permalink of its README where body.md says https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9c30e634e8fba918a09432eee158e19550761ed/proofs/QubesOS__qubes-core-admin-client__541-r4/README.md.
 6. Replace the body with body.md. The title doesn't change. No reply is owed to anyone: the only maintainer word on the PR is marmarek's `PipelineRetry` of 15 Dec.
 
 ## Checks already done on this tree

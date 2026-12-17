@@ -96,3 +96,41 @@ model: anthropic/claude-opus-5-5 (PI_MODEL of this session; Fable unavailable at
 ## Hold fix 2026-12-16T23:16:27Z (Claude Opus 5.5)
 skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council (loaded earlier in this lane, rules followed from the lane record) 2026-12-16T23:16:27Z
 Councils PERF-855-BEN-benpr-holdfix rounds 1-3 (plan, plan, prose clean). Details in SUMMARY.md.
+
+
+## Resume 17 Dec (ben: PR against QubesOS, R4.4 benchmark; Claude Opus 5.5)
+skills loaded: qubes-code-quality, qubes-submission-council, qubes-description-quality, clear-human-communication 2026-12-17T15:06:59Z
+guide read: qubes-core-admin 2026-12-17T14:27Z
+model: anthropic/claude-opus-5-5 (PI_MODEL of this session)
+
+### Asked for / not asked for (C6.3)
+ben, 17 Dec 10:08 UTC (ben-grande/qubes-core-admin#1) and 10:14 UTC (#855): PR on QubesOS/qubes-core-admin from our fork;
+his commits that ours revert left out; virt_mode on AdminVM; PCI caches restored, invalidated by qubesd's attach/detach
+events and rebuilt after a qubesd restart; table of qvm-pci ls and block listing (about 50 block devices on separate USB
+devices) before/after on R4.4; reply on the new PR quoting both threads; @marmarek tagged on the invalidation decision.
+Not asked for: block caches back, changes to his node memo, any post on his repository. Separate: qubesd start time and
+VM __lt__ (PLAN-QUBESD-STARTUP.md only).
+
+### Owner note (C1.2)
+1. Owner: PCIDeviceExtension owns both PCI caches (_all_devices for dom0's device list, _attached per running qube);
+   its own device-attach/device-detach/domain-shutdown/qubes-close handlers keep them in step. Block: the device-list:block
+   handler owns one attachment map per listing (get_device_attachments(), unchanged from PR #1).
+2. Reused: ben's two commits as written (rebased), _cache_get's qubes-close clearing, the existing event names, the
+   existing PCI and block fixtures (TC_10_PCI, TestVM), the existing integ class TC_00_Devices_PCI and its assertDeviceIs.
+3. Siblings: block and usb extensions update their device caches from the same qubes events (device-attach/detach,
+   domain-shutdown); none of them sees changes made outside qubesd.
+4. Places changed: qubes/vm/adminvm.py (virt_mode), qubes/ext/pci.py (handlers of ben's caches), qubes/ext/block.py
+   (one-pass listing), tests (devices_pci.py, devices_block.py, integ/devices_pci.py, integ/devices_block.py).
+
+### Duplication counts (C3.7), head vs main
+- PCI device objects cached for the listing: 0 on main (only _cache_get for device-get), 1 list on head (ben's
+  _all_devices); _cache_get unchanged. Two caches hold PCIDevice objects for different lookups (by port vs the whole
+  listing); kept as ben wrote it.
+- XML-to-attachment parsing for block: 2 places on main (get_device_attachments, _is_attached_to), 1 on head.
+- Attached-PCI cache updates: one handler per event, no second place.
+
+### Lab
+p855 on aws (no R4.4 host reachable: aws3, aws4, e2e1 time out on SSH since at least 02:51Z): signed weekly devel ISO
+Qubes-devel.202612061907 (sha256 e74fdfb9..., DIGESTS signature good from 9B7E61D3BB70C4B1335CE5B67B72A119CCCA57BB),
+installed 14:43-14:51Z, initial setup 14:58-15:05Z (fedora-44-xfce only, no Whonix), dom0 "type": "pv" (xl list -l 0).
+Host: aws, Intel Xeon 6975P-C, 32 vCPU, KSM run=0, QEMU mem-merge=off for the lab.
