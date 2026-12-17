@@ -51,7 +51,7 @@ The function is in `xen/common/grant_table.c`. The x86 helpers are in `xen/arch/
 A release build reaches the guest page through the direct map, and the next page is usually mapped too. It isn't after the last page of a RAM region when the next range is neither RAM nor an EFI runtime region. Three observations limit which pages that leaves:
 
 - Xen maps EFI runtime regions into the direct map. On the same layout, the guest owned pages `0x7ed3e` and `0x7f8ec`, which end RAM regions followed by EFI runtime data. Both flushes at offset 4095 returned 0 ([logs/H3-shipped-release-uefi-s3on-allmem-offset4095.serial.txt](logs/H3-shipped-release-uefi-s3on-allmem-offset4095.serial.txt)).
-- The Xen boot code takes the last pages of many RAM regions for its own page tables. With SeaBIOS, the guest held 630,016 pages and flushed each at offset 4095, and Xen kept running ([logs/A2-shipped-release-offset4095.serial.txt](logs/A2-shipped-release-offset4095.serial.txt)). No domain owned the pages below the reserved range at the top of low memory: an aligned flush of each returned `-EPERM` ([logs/G1-shipped-release-bios-probe.serial.txt](logs/G1-shipped-release-bios-probe.serial.txt)).
+- Some of those pages are out of reach. With SeaBIOS, the guest held 630,016 pages and flushed each at offset 4095, and Xen kept running ([logs/A2-shipped-release-offset4095.serial.txt](logs/A2-shipped-release-offset4095.serial.txt)). No domain owned the last page below the reserved range of the firmware at the top of low memory: an aligned flush of it returned `-EPERM` ([logs/G1-shipped-release-bios-probe.serial.txt](logs/G1-shipped-release-bios-probe.serial.txt)). The guest didn't get it either when it asked for 256 pages below 2 GiB ([logs/S1-shipped-release-bios-low31-offset4095.serial.txt](logs/S1-shipped-release-bios-low31-offset4095.serial.txt)). So Xen probably holds that page itself.
 - A guest can still reach the pages that remain. Any guest can give `XENMEM_increase_reservation` an address limit. The test used the default 1 MiB of headroom that libxl gives a PV guest to ask for 256 pages below 16 MiB, and got 70, among them `0x80a`.
 
 Debug builds map the page through the per-domain map cache instead, and the next slot is usually empty. A debug build of the same source crashed on the first page the guest flushed, at `ffff82004000e000` in the map cache ([logs/C-selfbuilt-debug-offset4095.serial.txt](logs/C-selfbuilt-debug-offset4095.serial.txt)). Debug builds aren't security supported, so that run is supporting evidence only.
@@ -73,7 +73,7 @@ Debug builds map the page through the per-domain map cache instead, and the next
    gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096 loglvl=all guest_loglvl=all
    ```
 
-Versions and hashes of every binary are in [versions.txt](versions.txt). The fixed build used [backport-5642a6055c-to-4.19.6-9.diff](backport-5642a6055c-to-4.19.6-9.diff).
+Run H8 repeated the blind crash with the tests built from `poc/` as published, and [test-binaries-H8.txt](test-binaries-H8.txt) has their hashes. The earlier runs used a build that lacked one probe address and printed the address limit in other words. Versions and hashes of every binary are in [versions.txt](versions.txt). The fixed build used [backport-5642a6055c-to-4.19.6-9.diff](backport-5642a6055c-to-4.19.6-9.diff).
 
 ## Not covered
 
@@ -88,10 +88,10 @@ Versions and hashes of every binary are in [versions.txt](versions.txt). The fix
 
 | File | What it holds |
 |---|---|
-| `logs/H5-*`, `logs/H7-*` | crash of the shipped build, with the region-end probe and blind |
+| `logs/H5-*`, `logs/H7-*`, `logs/H8-*` | crash of the shipped build, with the region-end probe and blind |
 | `logs/H6-*` | control at offset 0 on the shipped build |
 | `logs/R1-*`, `logs/D2-*` | the same source without and with the backport |
-| `logs/H3-*`, `logs/A2-*`, `logs/B2-*`, `logs/G1-*` | runs where the next page was mapped or the guest owned no region-end page |
+| `logs/H3-*`, `logs/A2-*`, `logs/B2-*`, `logs/G1-*`, `logs/S1-*` | runs where the next page was mapped or the guest owned no region-end page |
 | `logs/C-*` | debug build |
 | `logs/E-*` | the S3-on boot that failed with the Qubes OS dom0 kernel |
 | `maps/` | the EFI and E820 memory maps Xen printed, and the EFI descriptor types |
