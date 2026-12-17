@@ -227,6 +227,6 @@ The victim has one vCPU, so the freeing task wasn't running at that moment. For 
 
 ## Models
 
-Models used: Claude Opus 5.5 for the analysis of the race and of netfront's grant calls, the reproducer and every other script here, all test runs, the kernel build and this page. Claude Fable 5.1 for the reply, written from a fact sheet in a clean context, with two edits by Claude Opus 5.5. GPT 6.3 Astra for the review of the reproducer, the scripts and this page, of the plan for the reply, and of the reply.
+Models used: Claude Opus 5.5 for the analysis of the race and of netfront's grant calls, the reproducer and every other script here, all test runs, the kernel build and this page. Claude Fable 5.1 for the reply, written from a fact sheet in a clean context, with two edits by Claude Opus 5.5. GPT 6.3 Astra for the review of the reproducer, the scripts and this page, of the plan for the reply, and of the reply. Gemini 4 Neon for a separate check of the fixes made after the last review round, in a review session of its own. All 17 of its messages came from Gemini 4 Neon, and its verdict was accept.
 
 Written with AI assistance: AI models analysed the race, wrote the reproducer and this page, and ran every test on a bare-metal Qubes OS 4.3.2 host, and nothing was checked by hand.
