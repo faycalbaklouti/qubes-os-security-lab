@@ -515,3 +515,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 
 Send debug keys to Xen. traces | Confirmed before fix, zero stale access after fix | [README.md](xenproject__xen__msix-stale-entry-after-forced-detach/README.md) |
 | security@xenproject.org | Xen with FRED: `spec-ctrl=ibpb-entry` leaves PV guests without any IBPB | see README | [README.md](xen__x86-fred-pv-ibpb-entry/README.md) |
+| new | igb: MAC filters that a VF requests from the PF | see README | [README.md](linux__igb__vf-mac-filter-requests/README.md) |
