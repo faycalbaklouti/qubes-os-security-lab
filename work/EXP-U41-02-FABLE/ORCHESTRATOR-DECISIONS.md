@@ -1,0 +1,1 @@
+- 2026-12-17 01:22Z EXP-U41-02-FABLE: User decision 2026-12-17 01:22Z, answering the orchestrator's question on who sends it: "Agents send the RFC". So the mail judge sends both mails (the [RFC PATCH net] series without Signed-off-by, then the private note with security@kernel.org in Cc) after its usual checks, duplicates and the Proton login first.

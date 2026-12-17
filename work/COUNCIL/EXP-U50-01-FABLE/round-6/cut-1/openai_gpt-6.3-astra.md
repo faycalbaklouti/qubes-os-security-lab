@@ -1,0 +1,8 @@
+REPLACE "I tested it with Xfce and the rule" WITH "On Xfce, I used" because the next sentence gives the test result.
+REPLACE "KDE Plasma on X11 behaves the same when KWin gives the covered prompt the focus. Enter approved it in all 10 such trials." WITH "On KDE Plasma with X11, Enter approved all 10 covered prompts that KWin focused." because the result already shows the similarity to Xfce.
+REPLACE "I didn't try this workaround on KDE." WITH "Untested on KDE." because the preceding sentence identifies the workaround.
+REPLACE "With it, menus and tooltips of that qube open as normal windows." WITH "The qube's menus and tooltips then open as normal windows." because the shorter wording keeps the trade-off.
+REPLACE "I found that by reading the source and haven't tested it." WITH "That's from the source, not a live test." because the evidence limit matters more than how the author found it.
+REPLACE "I tested neither design, on Xfce or on KDE." WITH "Neither design was tested on Xfce or KDE." because the shorter sentence retains both platforms and the testing limit.
+REPLACE "Which layer would you want this in: qubes-guid, the policy agent, or somewhere else, such as the window manager?" WITH "Where should this go: qubes-guid, the policy agent, the window manager or elsewhere?" because the question needs no introduction.
+REPLACE "The popup was shown before the call or right after the prompt took focus, and the checker pressed Enter 1.4 s after the prompt took focus." WITH "The checker pressed Enter 1.4 s after the prompt took focus." because the table immediately below already distinguishes both popup timings.

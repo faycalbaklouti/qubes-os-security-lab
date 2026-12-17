@@ -1,0 +1,132 @@
+To: <email>
+Subject: SecureDrop Workstation: keyboard function of a USB storage device reaches sd-devices without a prompt
+
+An attacker who gets a USB device plugged into a SecureDrop Workstation
+controls which functions the device presents and which keys its keyboard
+function types. The device could be an export drive that was tampered
+with or swapped while out of the journalist's hands. In the default
+setup, the securedrop-usb-attach service in dom0 attaches such a device
+to sd-devices without a prompt if one of its functions is USB
+storage. The keyboard function crosses from sys-usb along with it, into
+the offline qube that receives every export and unlocks and writes the
+export drive. On a test template that I built with SecureDrop's
+provisioning steps, this keyboard logged in on tty1 and got root through
+sudo. On a full install with SecureDrop's kernel, a key press from it
+arrived in sd-devices, and I didn't try the login there. An attacker who
+has already compromised sys-usb can present such a device with no
+hardware. The finding is already public, with no embargo. The links are
+at the end.
+
+Root lasts until sd-devices restarts: it is a named disposable, so a
+restart begins again from its template, and it has no network. Policy
+lets sd-devices write to sd-log, and it may also open files in new
+viewer disposables (issue #1238). From root in a copy of the qube,
+policy refused every other call to the SecureDrop qubes. I did not try
+to read exported files, the export drive or its passphrase. The service
+runs in the dom0 user session, so a locked screen probably doesn't stop
+it. I didn't test that.
+
+The service collects the interface categories of each new USB device in
+sys-usb. If any interface is USB storage, it attaches the whole device
+to sd-devices, and if any is a printer, to sd-printers. Attaching
+passes every interface. Only
+on_usb_added() in files/securedrop-usb-attach.py decides:
+
+https://github.com/freedomofpress/securedrop-workstation/blob/b7f8edbd553f5f133546ec22c94fc290dfacb87e/files/securedrop-usb-attach.py#L47-L56
+
+This is not a regression of 1.9.1: the udev rule that the service
+replaced matched any interface the same way.
+
+Three defaults in sd-devices turn the keyboard into root:
+
+1. Debian starts a login prompt on tty1 (getty@tty1 is enabled in the
+   debian-13-minimal template). Qubes ships a switch meant to turn
+   these prompts off, but it doesn't apply to getty@tty1. That is a
+   Qubes bug, tracked separately.
+2. Provisioning upgrades qubes-core-agent (4.3.46 to 4.3.48 in my
+   test). Its upgrade script removes the locked password of user on
+   purpose (QubesOS/qubes-issues#1130). After it, "passwd -S user"
+   shows NP, no password.
+3. The templates install qubes-vm-recommended, which brings
+   passwordless sudo.
+
+Issue #1481 already lists "A malicious device is auto-attached to
+sd-devices" under the threat model of the current design. What is new is
+that the attach takes the whole device, so the keyboard function of a
+storage device comes along. With the three defaults, that keyboard gets
+root in sd-devices without any exploit.
+
+https://github.com/freedomofpress/securedrop-workstation/issues/1481
+
+Both runs used a USB gadget emulated in sys-usb
+that had one storage and one keyboard function.
+
+The first run was on Qubes OS 4.3.2 in a virtual machine, without a
+SecureDrop Workstation install. I took the attach service and the eight
+dom0 policy files from main at b7f8edbd55, and stand-in qubes carried
+SecureDrop's names, tags and properties. sd-devices ran from a template
+I built from debian-13-minimal with the steps of
+sd-base-template-packages.sls, on the stock Qubes kernel (6.18.64-1).
+The service attached the device to sd-devices. Its keyboard logged in on
+tty1 as user, and "sudo -n id" then ran as root. I raised
+the autorepeat delay of the keyboard in sd-devices to 3 seconds,
+because key releases arrived late through the emulated USB path. The
+decisive lines:
+
+  2026-12-15T03:55:56+00:00 dom0 securedrop-usb-attach.py[22408]: Attached 'USB_Storage: Linux Foundation ...' to 'sd-devices'
+  2026-12-15T03:56:08+00:00 sd-devices login[845]: pam_unix(login:auth): user [user] has blank password; authenticated without it
+  /tmp/test-kbd-sudo.txt: uid=0(root) gid=0(root) groups=0(root)
+
+The second run was a full install with "make dev-all" from main
+(1.10.0~rc1 in dom0) on Qubes OS 4.3, with sd-devices on SecureDrop's
+kernel 6.18.59-1-grsec-workstation. The device was attached whole to
+sd-devices. There it showed up as a disk and as a keyboard, and a key
+press and release from it (keycode 30) arrived. getty@tty1 was active,
+"passwd -S" showed NP for user, and the template has the package for
+passwordless root. I tried neither login nor root. The
+login probably works there too, because the same three defaults were
+present.
+
+One possible fix: in on_usb_added(), attach a device to
+sd-devices only when it has at least one interface and every interface
+is USB storage. Attach to sd-printers only when every interface is in
+an allowed set for printers. Everything else stays in sys-usb. I tried
+a similar change on the full install. The
+storage-and-keyboard device stayed in sys-usb, and the service logged:
+
+  did not match strict auto-attachment criteria (categories=['Keyboard', 'USB_Storage'])
+
+A plain storage device still reached sd-devices, and undoing the
+change brought the attach back. No patch is attached.
+
+The cost is that multifunction printers with scanner, storage or
+vendor-specific interfaces would no longer attach automatically unless
+the allowed set includes them.  The
+confirm-once design of #1481 is another option. The choice
+is yours. A check at plug-in time sees only what the device presents
+then, so a device that changes what it presents after the attach is
+probably not covered. Masking getty@tty1 or locking user again in
+sd-devices would also close the login path. I tested neither.
+
+I also didn't test a template made by SecureDrop's installer
+(sdw-admin), real hardware, a real USB device, or releases before 1.9.1.
+The service handles printer interfaces the same way for sd-printers, but
+I didn't run that case.
+
+The main branch at 047452ae (16 Dec 2026) has the same attach service
+and Salt states as b7f8edbd55. The advisory and both proof pages have
+been public in our audit tracker since 16 Dec 2026, because the audit
+publishes what it verifies. I'm sending it here because SECURITY.md asks
+for private reports instead of public issues.
+
+Advisory (impact, self-checks and fix status):
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/dc35dac720d4b85e97227210d14b48089e7fe649/advisories/04-community-projects/10-MEDIUM-securedrop-workstation-usb-keyboard-root-in-sd-devices.md
+
+Login run (setup, logs, test change, not tested):
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/dc35dac720d4b85e97227210d14b48089e7fe649/proofs/freedomofpress__securedrop-workstation__usb-attach-composite-keyboard/README.md
+
+Full-install run:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/dc35dac720d4b85e97227210d14b48089e7fe649/proofs/freedomofpress__securedrop-workstation__live-checks-2026-12-15/README.md#repeat-a-usb-device-with-storage-and-keyboard-functions
+
+Models used: finding by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, verification and the login run by Claude Opus 5.5, full-install run by Gemini 4 Neon, checked by Claude Opus 5.5, rating review by Gemini 4 Neon and GPT 6.3 Astra, text by Claude Opus 5.5, text review by GPT 6.3 Astra and Gemini 4 Neon.
+Written with AI assistance.

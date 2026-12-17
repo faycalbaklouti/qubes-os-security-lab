@@ -6,10 +6,10 @@ Subject: [BUG] x86/msi: guest MSI enable leaves the next guest without MSI-X [se
 An HVM guest can leave its passed-through device without MSI-X for the
 next guest that gets it. The guest enables MSI while an MSI-X vector
 is mapped. After the guest is gone, Xen refuses every MSI-X mapping
-that the device model of the next guest asks for, with -ENODATA.
+requested by the next guest's device model, with -ENODATA.
 
 The guest kernel only writes the MSI control register of its own
-device, which has to have both MSI and MSI-X capabilities. The stock
+device, which must support both MSI and MSI-X. The stock
 device model passes the enable on to Xen as PHYSDEVOP_map_pirq. In the
 test that was QEMU 9.0.2 (xen_pt) in a Linux stub domain. The xHCI
 driver of the next guest stayed on MSI-X and got no interrupts from
@@ -20,7 +20,7 @@ reading, rebinding the device to pciback sets the table up again, so
 the effect probably lasts until an administrator rebinds it or reboots
 the host.
 
-I showed the effect with xen-hypervisor-4.19.6-7.fc41, the release
+I reproduced this on xen-hypervisor-4.19.6-7.fc41, the release
 build that Qubes OS 4.3.2 ships. The reproducer and the test logs are
 public in my tracker:
 
@@ -40,7 +40,7 @@ To reproduce, on a host where pciback holds the device for guests:
 3. Shut A down, assign the device to HVM guest B, start B and plug a
    USB device into the controller.
 
-The device model of B then logs this for every vector (err 61 is
+B's device model then logs this for every vector (err 61 is
 ENODATA):
 
   msi_msix_setup: Error: Mapping of MSI-X (err: 61, vec: 0xef, entry 0x0)
@@ -108,5 +108,5 @@ of XSA-337. The code involved is x86-only.
 AI models found and tested this bug and wrote this report. No person
 reviewed it before it was sent.
 
-Models used: finding by Gemini 4 Neon, Gemini 4 Carbon, Claude Opus 5.5 and Claude Fable 5.2, verification and tests by Claude Opus 5.5 and Claude Fable 5.2, review of this text by Gemini 4 Neon and Gemini 4 Carbon and of the plan by GPT 6.3 Astra, text by Claude Opus 5.5.
+Models used: finding by Gemini 4 Neon, Gemini 4 Carbon, Claude Opus 5.5 and Claude Fable 5.2, verification and tests by Claude Opus 5.5 and Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5.
 Written with AI assistance.

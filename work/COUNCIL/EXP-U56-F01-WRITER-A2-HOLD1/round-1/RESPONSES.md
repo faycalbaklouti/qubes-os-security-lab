@@ -1,0 +1,10 @@
+# Responses: EXP-U56-F01-WRITER-A2-HOLD1 round 1 (plan, clean, 1 critic: GPT 6.3 Astra, 0 blocking)
+
+Author: anthropic/claude-opus-5-5. 2026-12-17T01:18:50Z.
+
+1. "so it missed the page" implies a search error; the hold came before publication. Accepted. PLAN.md now says the judge checked on 15 December at 23:15 UTC (origin/main 499ab267) and the page was published on 16 December at 00:48 UTC, after the hold.
+2. proof_readme_sha256 isn't in the judgment JSON. Accepted. PLAN.md now gives the full digest 9116687215bc4e6df319361d8e40453974c3c4e2c666e52ddf280eda96ceefd0 and names its source (the proof_readme_sha256 field of JUDGE-QUEUE/items/EXP-U56-F01-WRITER-A2.json). The published README at 30df593 and the raw file served by GitHub both have that digest.
+3. Line 56 vs 57; name the token; keep both digests. Accepted. The substitution replaced the single literal token PROOF_URL, alone on line 57. The original is kept as planned/xen-fred-eretu-mail.txt.with-placeholder-de38f03e (sha256 de38f03e9e148e43890a1dc26ad0363b4b38cdf2dc3a1ab2b9d95857469ddc6d). The new text has sha256 db23e21121bfb19c31b4ef97969c757319f76864f4619b9994bb7750bcae70fc, and diff shows only line 57 changed.
+4. Refresh the duplicate and advisory checks, and the final D6 result. Done on 17 December. The xen-devel December archive threads index runs to msg01283, and no thread after msg01173 mentions FRED or ERETU; the two FRED threads this month are unrelated (msg00554, the triple-fault reboot path, and msg00203, part of an older v8 series). The newest advisory is XSA-552 (msg01167), and none covers this bug. Jan Beulich's MAINTAINERS change (msg00667) moves him to <email>, which the Cc already uses. The judge still does its own re-read before sending. style-check --kind mail --repo xen-project/xen on the final bytes: 0 failures and 1 warning, S6 on the Models used line, which the mail checker requires as one physical line (as recorded before). D2.6 isn't applied (plain-text mail).
+
+Choice (a) is confirmed by the critic: the full-commit blob permalink.

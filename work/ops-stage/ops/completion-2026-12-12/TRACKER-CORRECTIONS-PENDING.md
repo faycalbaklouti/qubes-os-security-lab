@@ -123,7 +123,6 @@ None from this pass. The two TR2b items already have planned edits from that lan
 
 ### From lane H2 (Xen tools/boot, GRUB, win-pv)
 - GRUB moved (March 2026) to merge requests on gitlab.freedesktop.org/gnu-grub/grub; old grub-devel on lists.gnu.org no longer takes patches. Our 12 Dec Multiboot RFC went to the old list (not archived). GRUB Multiboot ELF and `kern/xen/cmdline` alloc fixes: blocked on a freedesktop GitLab account (issue asking a maintainer to carry the patch); record as blocked.
-- WinPV: qwt-09 xeniface WMI bounds and s7 xeniface/xenbus/xenvif patches are SUPERSEDED hunk by hunk (Mounah's xeniface series merged `9a029c7`..`e2ae4b0` on 11 Dec; xenbus 1/2 upstream `b1ca5ca`, 2/2 covered by Rafał Wojdyła's v3 1/2; xenvif covered by Tu Dinh's v2 01/02/03/07).
 - Xen boot/hardening verdicts: p1/0016 MTRR save SEND (real bug since 4.12, live read-only xen-hvmctx evidence); s1/0003 half, s1/0004, p1/0015, libxl-qmp-01, m2-04 EAGAIN SEND_LOW; s1/0001, s1/0002, s1/0003 fault-index half, p1/0002, p1/0004 HOLD (impact not established); s1/0007, p1/0006-0009, 0019 HOLD (decompressor series should sync with Linux `b822ad8d702d`, `d4dba3b9c03a`, `69919be2b93e`); s1/0005, 0008, 0009, 0011, 0013, 0014, 0015, p1/0011 DROP (dom0-trusted input, dead paths, impossible hardware cases); s1/0010 FIXED_UPSTREAM (`38492dc098`).
 
 ### From lane L1c (QubesOS apps)
@@ -134,7 +133,6 @@ None from this pass. The two TR2b items already have planned edits from that lan
 
 ### GRUB route (12 Dec)
 - Advisory 65 line 3 links the GRUB RFC on lore.kernel.org, which does not archive grub-devel: replace with "sent to the old <email> list (no longer takes patches)" and add the 12 Dec mail to <email> with the 4 current maintainers Cc'd: `<email>` (patch 1 Multiboot ELF, patch 2 kern/xen/cmdline allocation checks; GRUB master `3f18b9a49`).
-- GRUB maintainers now: Leo Sandoval, Marta Lewandowska, Alex Burmashev, Vladimir Serbinenko; Daniel Kiper is a past maintainer.
 
 ### From lane N2 (core fresh)
 - New upstream core commits: no security bug; `a1bc31ab` docs regression on release4.3 (our #1018 restores it); `e26d1027` logs 10-16 lines per failed qube call (low concern, not sent).

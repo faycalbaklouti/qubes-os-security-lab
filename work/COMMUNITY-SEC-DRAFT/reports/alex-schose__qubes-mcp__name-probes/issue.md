@@ -31,7 +31,7 @@ With the prototype rules, four of the 13 tests in `tests/test_policy.py` fail. T
 
 Which behaviour do you want for each service?
 
-Setup and all runs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/TRACKER_SHA/proofs/alex-schose__qubes-mcp__v1.2.0-review/name-probes.md
+Setup and all runs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0140b6104c178a4fbbcd626ae2595104ed77f7f2/proofs/alex-schose__qubes-mcp__v1.2.0-review/name-probes.md
 
 <details>
 <summary>1.2.0 as released: exit codes of both services for a missing name and for existing qubes</summary>

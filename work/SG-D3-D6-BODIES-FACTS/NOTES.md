@@ -1,0 +1,4 @@
+# SG-D3-D6-BODIES-FACTS lane notes
+
+skills loaded: qubes-description-quality, qubes-submission-council, clear-human-communication, qubes-code-quality 2026-12-17T01:43:55Z
+(model: anthropic/claude-opus-5-5 after the fallbacks in this session; the first attempt of this turn was declined on Opus 5.5 and retried on Fable 5.1 via ai-gateway, which then failed back to Opus 5.5)

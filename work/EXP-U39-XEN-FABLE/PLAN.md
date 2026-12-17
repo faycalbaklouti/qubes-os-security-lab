@@ -67,3 +67,7 @@ One valid critique (GPT 6.3 Astra); both Gemini critics timed out. Answers in `c
 ## Decision after council round 1 (plan of 10:11 UTC)
 
 Two valid critiques, eight blocking points; answers in `council/EXP-U39-XEN-FABLE-plan/round-1/RESPONSES.md`. Changes: 02 re-opened and run live (now security); affected versions split into what was run and what was read; race claims limited to the observed hit rate; 09's fix described as cleanup at deassignment, with the design choice asked as a question; arm-2 results named as the combined test build. Rejected, with reasons in RESPONSES.md: route (b) (set by the orchestrator), and treating 01, 03, 04 and 05 as security (`AGENTS.md` 313-317 names this attacker; `SUPPORT.md` doesn't disagree).
+
+## Hold fix for mail-02 (17 Dec)
+
+The pre-judge held mail-02 only for the 15 Dec pause, which ended on 17 Dec at 01:09 UTC, and asked for the XSA list and the security call to be checked again at release. The plan, the checks and the options are in `PLAN-holdfix-mail-02.md`, with council `EXP-U39-XEN-FABLE-mail-02-holdfix` (round 1 on the plan, round 2 on the mail). Decision: option B. The checks found no new advisory, no duplicate and no code change, and the security call stands. Only the review part of the `Models used:` line changes, to the wording of the 08 and 09 reports, because GPT 6.3 Astra's review of the text in mail round 6 was missing from it.

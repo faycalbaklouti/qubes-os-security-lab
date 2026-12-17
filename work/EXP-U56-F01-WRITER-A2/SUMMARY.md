@@ -65,3 +65,8 @@ The other messages in those transcripts did no work: 10 ai-gateway Opus 5.5 and 
 - Proof README: name a static C library in the prerequisites (glibc-static on Fedora) for the static dom0-victim build in step 6 (README round 4, Gemini 4 Neon N2). It was left for the next edit of the page, because the four-round limit had been reached.
 - qubes-issues: a short Qubes OS R4.4 pointer issue only after the xen-devel archive link exists and the Xen team has answered (plan decision 7a).
 - For the Xen team, named in both texts as untested: whether user space in a PV guest can reach the path through LDT support in the guest kernel. If it can, the attacker is wider than a PV guest kernel.
+
+
+## Hold answer (2026-12-17T01:18:50Z)
+
+The mail judge's only hold point was the PROOF_URL placeholder. The proof page was already published (tracker 30df593, identical README, superset of logs), so the placeholder now holds the README's blob permalink at that commit, and nothing else in the mail changed (sha256 db23e211...). The plan round was clean. The item was updated in place for re-judging. STATUS done.

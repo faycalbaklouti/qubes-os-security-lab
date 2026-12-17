@@ -14,8 +14,10 @@ import fcntl
 import io
 import glob
 import ipaddress
+import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tarfile
@@ -24,7 +26,8 @@ import time
 HOME = '/home/user'
 ORCH = '/tmp/opencode/completion-20261212'
 TRACKER_LOCK = os.path.join(ORCH, '.tracker.lock')
-AWS = ['ssh', '-o', 'BatchMode=yes', '-o', 'ControlMaster=no', '-o', 'ControlPath=none', 'aws']
+SSH_BASE = ['ssh', '-o', 'BatchMode=yes', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
+AWS = SSH_BASE + ['aws']
 RUNS = '/srv/qubes-lab/runs/completion-20261212'
 TRK = '/srv/qubes-lab/tracker'
 STAGE = f'{RUNS}/ops-stage'
@@ -206,10 +209,75 @@ FILES = {  # local path -> repo path
     f'{HOME}/.omo/agent/settings.json': 'ops/omo/settings.json',
     f'{HOME}/sec/ledger/refusal-fallback-qa/refusal-sim.ts': 'ops/omo/tests/refusal-sim.ts',
 }
-# Files whose live copy is on the lab host, where judges and the orchestrator edit them.
-LIVE_ON_AWS = {
-    '/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/README.md': 'ops/completion-2026-12-12/JUDGE-QUEUE-README.md',
+# Rule, tool and template files that complete the setup for someone rebuilding it (ops/REPRODUCE.md, 17 Dec).
+FILES.update({
+    f'{ORCH}/ops/REPRODUCE.md': 'ops/REPRODUCE.md',
+    f'{ORCH}/ISSUE-FIX-RULES.md': 'ops/completion-2026-12-12/ISSUE-FIX-RULES.md',
+    f'{ORCH}/REVIEW-RULES.md': 'ops/completion-2026-12-12/REVIEW-RULES.md',
+    f'{ORCH}/RULE-A3.txt': 'ops/completion-2026-12-12/RULE-A3.txt',
+    f'{ORCH}/RULE-MATRIX.txt': 'ops/completion-2026-12-12/RULE-MATRIX.txt',
+    f'{ORCH}/RULE-SUFFIX.txt': 'ops/completion-2026-12-12/RULE-SUFFIX.txt',
+    f'{ORCH}/qmp_backup.py': 'ops/tools/qmp_backup.py',
+    f'{ORCH}/aws-repos.txt': 'ops/state/aws-repos.txt',
+    f'{ORCH}/aws-community-repos.txt': 'ops/state/aws-community-repos.txt',
+    f'{ORCH}/qubesos-org-repos.json': 'ops/state/qubesos-org-repos.json',
+    f'{HOME}/.omo/agent/extensions/goal-refusal-guard.ts': 'ops/omo/extensions/goal-refusal-guard.ts',
+    f'{LEDGER}/aws_lab_launch.py': 'ops/tools/cloud/aws_lab_launch.py',
+    f'{LEDGER}/models_sentence.py': 'ops/tools/models_sentence.py',
+    f'{LEDGER}/prose_ab_blind.py': 'ops/tools/prose_ab_blind.py',
+    f'{LEDGER}/jq-template-general.txt': 'ops/tools/jq-template-general.txt',
+    f'{LEDGER}/jq-template-newpr-JQ21.txt': 'ops/tools/jq-template-newpr.txt',
+    f'{LEDGER}/jq-template-JQ25.txt': 'ops/tools/jq-template-JQ25.txt',
+    **{f'{LEDGER}/briefs/{b}.prompt.md': f'ops/tools/examples/{b}.prompt.md'
+       for b in ('REMOTE-SMOKE-20261214', 'RPC-SMOKE-20261214', 'DRIVER-SMOKE-20261215', 'CHAIN-SMOKE-20261214')},
+})
+# Hand-written placeholder templates for the files that hold secrets; templates/home/ mirrors the home directory.
+for _dir, _subdirs, _names in os.walk(f'{ORCH}/ops/templates'):
+    for _name in _names:
+        _path = os.path.join(_dir, _name)
+        FILES[_path] = 'ops/templates/' + os.path.relpath(_path, f'{ORCH}/ops/templates')
+# Files whose live copy is on another host. A folder brings its files. By default a file lands at
+# ops/hosts/<host><path>; one identical to a file packed from this machine is not published twice (ops/FILES.md lists
+# every place it is installed).
+REMOTE = {
+    'aws': ['/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/README.md',
+            '/srv/qubes-lab/scripts/gate-commit-push.py', '/srv/qubes-lab/scripts/refresh_repos.sh',
+            '/srv/qubes-lab/scripts/public_scan.py',
+            '/srv/qubes-lab/runs/completion-20261212/publish_proof.py', '/srv/qubes-lab/runs/completion-20261212/add_traces.py',
+            '/srv/qubes-lab/runs/completion-20261212/gh_attach.py', '/srv/qubes-lab/runs/completion-20261212/clone_new_repos.py',
+            '/srv/qubes-lab/radicle/README.md', '/srv/qubes-lab/radicle/install.sh', '/srv/qubes-lab/radicle/sync-tracker.sh',
+            '/srv/qubes-lab/radicle/sync-lfs.sh', '/srv/qubes-lab/radicle/sync-backups.sh',
+            '/srv/qubes-lab/radicle/sync-perf-review.sh'],
+    'aws2': ['/srv/lanes/AGENTS.md', '/srv/lanes/WRITER-CARD.md', '/srv/lanes/verify-template.md',
+             '/srv/lanes/DOCS-FABLE.template.md', '/srv/lanes/council.py', '/srv/lanes/prose_writer.py', '/srv/lanes/run_lane.sh',
+             '/srv/lanes/run_lane2.sh', '/srv/lanes/run_lane_rpc.py', '/srv/lanes/run_chain.sh', '/srv/lanes/run_chain2.sh',
+             '/srv/lanes/lane_stop.sh', '/srv/lanes/lane_idle.sh', '/srv/lanes/writer_gemini_guard.py', '/srv/lanes/rules',
+             '/srv/lanes/tools/README.md', '/srv/lanes/tools/render_md.py', '/srv/lanes/tools/gw_mux_client.ts',
+             '/root/.omo/omo.jsonc', '/root/.omo/agent/settings.json', '/root/.omo/agent/refusal-fallback.json',
+             '/root/.omo/agent/extensions/refusal-fallback.ts', '/root/.omo/agent/AGENTS.md',
+             '/etc/systemd/system/gw-mux-client.service', '/etc/ssh/sshd_config.d/90-tunnel-clientalive.conf',
+             '/etc/ssh/sshd_config.d/99-lab-concurrency.conf', '/root/.ssh/config'],
 }
+REMOTE_REPO_PATH = {
+    ('aws', '/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/README.md'): 'ops/completion-2026-12-12/JUDGE-QUEUE-README.md',
+    ('aws2', '/root/.ssh/config'): 'ops/hosts/aws2/root/.ssh/config.example',
+}
+# Published before and retired since: removed from the tracker so that nobody restarts them.
+REMOVE = ('ops/state/resubmit-prose.queue', 'ops/state/resubmit-wave1.queue', 'ops/state/resubmit-wave2.queue')
+# The agent's omo memory. Its instructions go out under ops/memory/; the run state, cost and account notes stay here.
+MEMORY = f'{HOME}/.omo/memory/agents/sec-f89c8a10/repo'
+MEMORY_FILES = ('system/human.md', 'system/boundaries.md', 'system/agreements.md', 'system/self-aware.md',
+                'system/project.md', 'reference/past-user-instructions.md', 'reference/omo-orchestration-facts.md',
+                'reference/self/observations.md', 'reference/self/ARCHIVE.md')
+# People whose notes come from public messages only: GitHub, public list archives, the forum and the public status room.
+MEMORY_PEOPLE = ('arkenoi', 'ben-grande', 'emanruse', 'fepitre', 'human', 'marmarek', 'marmarta', 'palainp', 'parulin',
+                 'reynir', 'stefano-stabellini', 'uberfubar')
+# Names of the people we wrote to by private mail, one per line (in the encrypted bundle, never published).
+PRIVATE_NAMES_FILE = f'{HOME}/.config/qubes-private-correspondents'
+# Logs and notes that can quote private mail; their entries go through the same filter as the memory's.
+PRIVATE_FILTERED = {f'ops/completion-2026-12-12/{n}' for n in ('ACTIONS.md', 'ORCH-NOTES.md', 'STATUS.md', 'PX0-PLAN.md',
+                                                              'TRACKER-CORRECTIONS-PENDING.md', 'matrix-LANES.md',
+                                                              'matrix-LEADS.md')}
 for _skill in ('qubes-code-quality', 'qubes-description-quality'):
     _root = f'{HOME}/.omo/agent/skills/{_skill}'
     for _dir, _subdirs, _names in os.walk(_root):
@@ -217,7 +285,8 @@ for _skill in ('qubes-code-quality', 'qubes-description-quality'):
         for _name in _names:
             _path = os.path.join(_dir, _name)
             FILES.setdefault(_path, 'skills/' + os.path.relpath(_path, f'{HOME}/.omo/agent/skills'))
-SSH_HOSTS = ('aws', 'aws2', 'aws3', 'aws4', 'dom0-raw', 'perf2bm', 'perf3bm', 'e2e1', 'e2e1-dom0', 'e2e1-lab3-dom0', 'e2e1-lab4-dom0')
+SSH_HOSTS = ('aws', 'aws2', 'aws3', 'aws4', 'aws7', 'lanes4', 'dom0', 'dom0-raw', 'aws3-lab-dom0', 'aws4-lab-dom0', 'perf2bm',
+             'perf3bm', 'e2e1', 'e2e1-dom0', 'e2e1-lab2-dom0', 'e2e1-lab3-dom0', 'e2e1-lab4-dom0')
 
 def _third_party_names():
     """OVH server names on the workspace rules' "never touch" line belong to another project, not to this lab."""
@@ -314,7 +383,7 @@ def secret_bundle():
         return None
     files = [f'{HOME}/{n}' for n in ('aws', 'aws2', 'aws5', 'aws6', 'aws7', 'ghub', 'hetzner', 'ovh', 'ovh2', 'ovh3', 'ovh4', 'vultr', 'matrix-org-tok', '.proton', '.gitconfig')]
     files += [f'{HOME}/.config/hydroxide/{n}' for n in ('auth.json', 'bridge.pass', 'endpoint.txt')]
-    files += [f'{HOME}/.config/qubes-style-denylist']
+    files += [f'{HOME}/.config/qubes-style-denylist', PRIVATE_NAMES_FILE]
     files += [f'{HOME}/sec/ledger/egress.conf']  # lab firewall ids for egress_allow.py
     files += [f'{HOME}/.config/opencode/{n}' for n in ('opencode.json', 'cli.json', 'service.json')]
     files += sorted(p for p in glob.glob(f'{HOME}/.ssh/*') if os.path.isfile(p))
@@ -400,18 +469,179 @@ def scrub(text, path=''):
     return text
 
 
-def ssh_example():
+def ssh_example(text, where='~/.ssh/config'):
+    """The host aliases of an ssh config with their addresses removed (generic scrubbing removes any left in other lines)."""
     out, keep = [], False
-    for line in open(f'{HOME}/.ssh/config', encoding='utf-8'):
+    for line in text.splitlines(keepends=True):
         if line.startswith('Host '):
             names = line.split()[1:]
             keep = any(n in SSH_HOSTS for n in names)
         if keep:
-            if line.strip().startswith('HostName ') and not line.strip().endswith(' dom0'):
-                line = re.sub(r'HostName\s+\S+', 'HostName <address: see ops/RESUME.md section 3>', line)
+            if re.match(r'(?i)\s*HostName\s', line) and not line.strip().endswith(' dom0'):
+                line = re.sub(r'(?i)(HostName)\s+\S+', r'\1 <address: see ops/RESUME.md section 3>', line)
             out.append(line)
-    return ('# Example ~/.ssh/config entries used by the audit (addresses removed).\n'
-            '# Fill in HostName from the AWS/OVH APIs (ops/RESUME.md section 3).\n\n' + ''.join(out))
+    return (f'# Example {where} entries used by the audit (addresses removed).\n'
+            '# Fill in HostName from your own hosts (ops/REPRODUCE.md, ops/RESUME.md section 3).\n\n' + ''.join(out))
+
+
+def _where(host, path):
+    return f'{host} `{path.replace(HOME, "~")}`'
+
+
+def remote_files(host, paths, missing):
+    """Read files and folders on another host in one tar stream; yields (path there, text)."""
+    rel = ' '.join(shlex.quote(p.lstrip('/')) for p in paths)
+    cmd = f'cd / && ls -d -- {rel} 2>/dev/null | tar --exclude=__pycache__ -cf - -T -'
+    p = subprocess.run(SSH_BASE + [host, cmd], capture_output=True, timeout=300)
+    found = []
+    if p.stdout:
+        with tarfile.open(fileobj=io.BytesIO(p.stdout)) as tf:
+            for m in tf.getmembers():
+                if m.isfile():
+                    found.append('/' + m.name)
+                    yield '/' + m.name, tf.extractfile(m).read().decode('utf-8', 'replace')
+    for path in paths:
+        if not any(f == path or f.startswith(path + '/') for f in found):
+            missing.append(f'{host}:{path}')
+
+
+def omo_templates():
+    """omo's auth.json with each key replaced by a named placeholder, and models.json cut to the models we route to."""
+    auth = json.load(open(f'{HOME}/.omo/agent/auth.json', encoding='utf-8'))
+    keys = {p: {'type': v['type'] if v.get('type') in ('api_key', 'oauth') else 'api_key',
+                'key': '<' + re.sub(r'\W', '_', p).upper() + '_API_KEY>'} for p, v in auth.items()}
+    refs = set()
+    for cfg in (f'{HOME}/.omo/omo.jsonc', f'{HOME}/.omo/agent/settings.json', f'{HOME}/.omo/agent/refusal-fallback.json'):
+        refs |= {r.split(':')[0] for r in re.findall(r'"([\w./:-]+)"', open(cfg, encoding='utf-8').read())}
+    models = json.load(open(f'{HOME}/.omo/agent/models.json', encoding='utf-8'))
+    for name, prov in models['providers'].items():
+        if 'models' in prov:
+            prov['models'] = [{k: v for k, v in m.items() if k != 'cost'} for m in prov['models']
+                              if m['id'] in refs or f'{name}/{m["id"]}' in refs]
+    return {'ops/omo/templates/auth.json.example': json.dumps(keys, indent=2) + '\n',
+            'ops/omo/templates/models.json.example': json.dumps(models, indent=2) + '\n'}
+
+
+def private_names():
+    try:
+        return [ln.strip() for ln in open(PRIVATE_NAMES_FILE, encoding='utf-8') if ln.strip() and not ln.startswith('#')]
+    except OSError:
+        return None
+
+
+_ENTRY_START = re.compile(r'^(?:\s{0,3}(?:[-*+]|\d+\.)\s|#|\||[A-Z][A-Z_-]+:\s)')
+# Wording of an entry that reports what someone wrote to us in private, not a rule that only mentions private mail.
+_PRIVATE_SOURCE = re.compile(r'(?i)\b(?:repl(?:ied|y)|answer(?:ed)?|wrote|said|asked|mailed)\s+(?:us\s+|me\s+|back\s+)?(?:privately|off-list|in private)\b'
+                             r'|\bprivate(?:ly)?\s+(?:mail|e-?mail|reply|replies|message|answer|note)s?\s+(?:from|to)\b'
+                             r'|\b(?:his|her|their|a|the)\s+private\s+(?:mail|e-?mail|reply|message|answer)s?\b|\boff-list\b')
+# Security contacts answer in private: an entry that reports such an answer stays out, whoever on the team wrote it.
+_SECURITY_REPLY = re.compile(r'(?i)\bsecurity(?:@[\w.-]+|\s+team)\s+(?:has\s+)?(?:replied|answered|wrote|said|asked|confirmed|declined|acknowledged)'
+                             r'|(?=[\s\S]*\bsecurity@[\w.-]+)(?=[\s\S]*\b(?:replied|answered|acknowledged|responded|thanked|wrote back)\b)')
+_COST_ACCOUNT = re.compile(r'(?i)\bUS(?:D|\$)\s?\d|\$\d{2,}|\$\d[.,]\d|\$\d\s*(?:/|per\b|extra|total|cost)|€\s?\d|\b\d[\d,.]*\s?(?:USD|EUR|€)'
+                           r'|\bEUR\s?\d|cost-accounting|\binvoices?\b|suspended until|\bAuthFailure\b'
+                           r'|\b(?:access\s+)?keys?\s+(?:is|are|was|were|stays?|remains?)\s+(?:refused|suspended|revoked)')
+
+
+def _entries(text):
+    """Split Markdown into entries: a list item, heading, table row or KEY: line, with its continuation lines."""
+    out = []
+    for line in text.splitlines(keepends=True):
+        if not out or _ENTRY_START.match(line) or not line.strip() or not out[-1].strip():
+            out.append(line)
+        else:
+            out[-1] += line
+    return out
+
+
+def drop_private(text, names):
+    """Leave out entries that quote private mail, name someone we wrote to privately, or carry cost or account data."""
+    head = ''
+    if text.startswith('---\n') and '\n---\n' in text[3:]:
+        end = text.index('\n---\n', 3) + 5
+        head, text = text[:end], text[end:]
+    name_rx = re.compile('|'.join(map(re.escape, names)), re.I) if names else None
+    kept, dropped = [], 0
+    for entry in _entries(text):
+        if (_PRIVATE_SOURCE.search(entry) or _SECURITY_REPLY.search(entry) or (name_rx and name_rx.search(entry))
+                or _COST_ACCOUNT.search(entry)):
+            dropped += 1
+        else:
+            kept.append(entry)
+    return head + ''.join(kept), dropped
+
+
+MEMORY_README = """# Memory snapshot of the orchestrator agent
+
+These files are the omo memory that an orchestrator agent of this audit starts from. They hold the user's standing
+instructions and boundaries (`system/human.md`, `system/boundaries.md`, `reference/past-user-instructions.md`), the
+agreements and self-corrections the agent keeps (`system/agreements.md`, `system/self-aware.md`, `reference/self/`),
+how the setup behaves in practice (`system/project.md`, `reference/omo-orchestration-facts.md`, `notes/facts/`), and
+notes on maintainers taken from their public messages on GitHub, public list archives, the forum and the public status
+room (`people/`). `ops/tools/ops_sync.py` refreshes the snapshot from the agent's memory repository on every run.
+
+Left out, so that nothing private is published:
+
+- entries that quote private mail or name someone we wrote to by private mail, and entries with cost or account data
+  ({dropped} entries in all; the table below gives the count per file);
+- the notes on {people_out} people whose notes come from private mail or from a source that isn't recorded;
+- the time-boxed run state (`system/current-run.md`, `reference/runs/`), the cost and account notes
+  (`reference/cost-accounting.md`) and one note on a finding.
+
+A link written `[[path]]` can point to a file that was left out.
+
+## Loading it into a new agent
+
+omo keeps each agent's memory in a git repository, `~/.omo/memory/agents/<folder>-<hash>/repo`, named after the folder
+the agent runs in. Start omo once in your project folder (here `~/sec`) so that it creates the repository, end the
+session, then copy the four folders of this snapshot into it and commit:
+
+    cd ~/.omo/memory/agents/<folder>-<hash>/repo
+    cp -r /path/to/qubes-os-security-lab/ops/memory/system /path/to/qubes-os-security-lab/ops/memory/reference \\
+          /path/to/qubes-os-security-lab/ops/memory/notes /path/to/qubes-os-security-lab/ops/memory/people .
+    git add -A && git commit -m "Seed memory from the tracker snapshot"
+
+The files under `system/` are shown to the agent at the start of every session. The rest is found by memory recall,
+which `ops/omo/omo.jsonc` turns on (`memory.recall.enabled`). Before the first session, rewrite `system/human.md`
+for the person the agent will work for: it is the agent's card of that person.
+
+| File | Entries left out |
+|---|---|
+{rows}
+"""
+
+
+def memory_export(names):
+    files, rows, dropped_all = {}, [], 0
+    rels = list(MEMORY_FILES) + sorted(os.path.relpath(p, MEMORY) for p in glob.glob(f'{MEMORY}/notes/facts/*.md'))
+    rels += sorted(os.path.relpath(p, MEMORY) for who in MEMORY_PEOPLE for p in glob.glob(f'{MEMORY}/people/{who}/*.md'))
+    for rel in rels:
+        src = os.path.join(MEMORY, rel)
+        if os.path.isfile(src):
+            text, dropped = drop_private(open(src, encoding='utf-8').read(), names)
+            files['ops/memory/' + rel] = text
+            rows.append(f'| `{rel}` | {dropped} |')
+            dropped_all += dropped
+    people_out = len({p.split('/')[-2] for p in glob.glob(f'{MEMORY}/people/*/') if p.split('/')[-2] not in MEMORY_PEOPLE})
+    files['ops/memory/README.md'] = MEMORY_README.format(dropped=dropped_all, people_out=people_out, rows='\n'.join(rows))
+    return files
+
+
+def manifest(origin, also):
+    """ops/FILES.md: for every published file, the machine and path it comes from and the other places it is installed."""
+    out = ['# Where every file in ops/ and skills/ comes from', '',
+           'Generated by `ops/tools/ops_sync.py` on every run. Each entry names the machine and path a file is copied from;',
+           'put it back at that path when you rebuild the setup (`~` is the home folder of the user who runs the orchestrator).',
+           'Files under `ops/hosts/<alias>/` keep the absolute path they have on that host. A file installed on several',
+           'machines is published once, and its entry lists the other places it goes. See `ops/REPRODUCE.md` for the order.']
+    last = None
+    for path in sorted(origin):
+        folder, name = path.rsplit('/', 1)
+        if folder != last:
+            out += ['', f'## {folder}/', '']
+            last = folder
+        extra = f'; also {", ".join(also[path])}' if also.get(path) else ''
+        out.append(f'- `{name}`: {origin[path]}{extra}')
+    return '\n'.join(out) + '\n'
 
 
 def status_md():
@@ -478,42 +708,61 @@ def main():
     scanner = open(public_scan.__file__, encoding='utf-8').read()
     if scrub(scanner, 'ops/tools/public_scan.py') != scanner:
         raise SystemExit('scrub() would change public_scan.py, so its staged copy could not gate the push')
+    names = private_names()
+    if names is None:
+        raise SystemExit(f'{PRIVATE_NAMES_FILE} is missing, so entries that quote private mail could be published')
+    out, origin, also, missing = {}, {}, {}, []
+
+    def add(repo_path, text, src):
+        if repo_path in PRIVATE_FILTERED:
+            text = drop_private(text, names)[0]
+        out[repo_path] = scrub(text, repo_path)
+        origin[repo_path] = src
+    for src, dst in FILES.items():
+        if os.path.exists(src):
+            add(dst, open(src, encoding='utf-8', errors='replace').read(), _where('workstation', src))
+        else:
+            missing.append(src)
+    # Granted lane resumes (holds_step.py starts each once): a restarted orchestrator needs the open ones.
+    for path in sorted(glob.glob(f'{HOME}/sec/ledger/resume-requests/*')):
+        add('ops/state/resume-requests/' + os.path.basename(path), open(path, encoding='utf-8', errors='replace').read(),
+            _where('workstation', path))
+    by_text = {text: path for path, text in out.items()}
+    for host, paths in REMOTE.items():
+        for path, text in remote_files(host, paths, missing):
+            dst = REMOTE_REPO_PATH.get((host, path), f'ops/hosts/{host}{path}')
+            if dst.endswith('/.ssh/config.example'):
+                text = ssh_example(text, f'{host}:{path}')
+            same = by_text.get(scrub(text, dst))
+            if same and dst.startswith('ops/hosts/'):
+                also.setdefault(same, []).append(_where(host, path))
+            else:
+                add(dst, text, _where(host, path))
+    add('ops/ssh-config.example', ssh_example(open(f'{HOME}/.ssh/config', encoding='utf-8').read()),
+        'generated from the workstation `~/.ssh/config`')
+    for dst, text in omo_templates().items():
+        add(dst, text, 'generated from the workstation `' + dst.split('/')[-1].replace('.example', '') + '` in `~/.omo/agent/`')
+    for dst, text in memory_export(names).items():
+        add(dst, text, 'generated from the omo memory repository' if dst.endswith('README.md')
+            else _where('workstation', MEMORY + dst[len('ops/memory'):]))
+    add('ops/completion-2026-12-12/STATUS.md', status_md(), 'generated from the lane folders on aws')
+    sb = secret_bundle()
+    if sb:
+        add('ops/secrets/README.md', SECRETS_README + ''.join(f'- `{n}`\n' for n in sb[1]), 'generated')
+        origin['ops/secrets/resume-secrets.tar.gpg'] = 'generated (encrypted bundle of the credentials)'
+    add('ops/FILES.md', manifest(origin, also), 'generated')
     buf = io.BytesIO()
-    missing = []
     with tarfile.open(fileobj=buf, mode='w:gz') as tf:
-        def add(repo_path, text):
-            data = scrub(text, repo_path).encode('utf-8')
+        blobs = {p: t.encode('utf-8') for p, t in out.items()}
+        if sb:
+            blobs['ops/secrets/resume-secrets.tar.gpg'] = sb[0]
+        for repo_path, data in blobs.items():
             ti = tarfile.TarInfo(repo_path)
             ti.size = len(data)
             ti.mtime = int(time.time())
             ti.mode = 0o755 if repo_path.endswith(('.py', '.sh')) else 0o644
             tf.addfile(ti, io.BytesIO(data))
-        for src, dst in FILES.items():
-            if os.path.exists(src):
-                add(dst, open(src, encoding='utf-8', errors='replace').read())
-            else:
-                missing.append(src)
-        # Granted lane resumes (holds_step.py starts each once): a restarted orchestrator needs the open ones.
-        for path in sorted(glob.glob(f'{HOME}/sec/ledger/resume-requests/*')):
-            add('ops/state/resume-requests/' + os.path.basename(path), open(path, encoding='utf-8', errors='replace').read())
-        for src, dst in LIVE_ON_AWS.items():
-            p = subprocess.run(AWS + [f'cat {src}'], capture_output=True, text=True, timeout=60)
-            if p.returncode == 0 and p.stdout:
-                add(dst, p.stdout)
-            else:
-                missing.append('aws:' + src)
-        add('ops/ssh-config.example', ssh_example())
-        sb = secret_bundle()
-        if sb:
-            enc, names = sb
-            ti = tarfile.TarInfo('ops/secrets/resume-secrets.tar.gpg')
-            ti.size = len(enc)
-            ti.mtime = int(time.time())
-            ti.mode = 0o644
-            tf.addfile(ti, io.BytesIO(enc))
-            add('ops/secrets/README.md', SECRETS_README + ''.join(f'- `{n}`\n' for n in names))
-        add('ops/completion-2026-12-12/STATUS.md', status_md())
-    print(f'packed {len(FILES) - len(missing) + 2} files; missing: {missing}')
+    print(f'packed {len(blobs)} files; missing: {missing}')
     if dry:
         return
     lockf = open(TRACKER_LOCK, 'w')
@@ -525,6 +774,7 @@ def main():
                f'test -z "$(git status --short)" || {{ echo DIRTY; git status --short | head; exit 3; }}; '
                f'git fetch -q origin; git merge -q --ff-only origin/main; '
                f'mkdir -p ops skills; cp -r {STAGE}/ops/. ops/; cp -r {STAGE}/skills/. skills/; '
+               f'git rm -q --ignore-unmatch -- {" ".join(REMOVE)} >/dev/null; '
                f'git add -A ops skills; T=$(git write-tree); '
                f'{scan} --path ops/ > {STAGE}/scan-ops.txt 2>&1 || '
                f'{{ cat {STAGE}/scan-ops.txt; echo PUBLIC-SCAN-FAIL ops/; {reset}; exit 4; }}; '

@@ -53,3 +53,20 @@ The plan round (COUNCIL/EXP-U56-F01-WRITER/round-1) and its answers stand, and t
 2. README: the arbiter round (COUNCIL/EXP-U56-F01-WRITER-README/round-5) blocked on 4 points. As the council skill asks, the author follows the arbiter on each; all were fixed and answered.
 3. One confirmation round on each final text under this lane's names: EXP-U56-F01-WRITER-A2 (mail) and EXP-U56-F01-WRITER-A2-README (README), round 1, author anthropic/claude-opus-5-5, context CONTEXT-a2-round1.md plus both round-5 RESPONSES.md. Another round only if one blocks.
 4. Queue JUDGE-QUEUE/items/EXP-U56-F01-WRITER-A2.json (kind mail, target xen-devel, planned and proof paths in this lane dir) with the tag [sec:low]. The qubes-issues pointer still waits for the archive link and the Xen team's answer (7a).
+
+
+## Answer to the pre-judge hold (JQ-MAIL-XEN-U56-R, 15 Dec 23:15Z), 17 Dec
+
+The judge held the mail only because it still carried the PROOF_URL placeholder and found no published proof page. The page is already published: tracker commit 30df593d4b5621e0f37277967c9616f3d70324d6 ("findings: write up exp-u56", 16 Dec 00:48Z) added proofs/xen__x86-fred-eretu-event-leak/ and is an ancestor of origin/main eb0c1134 (17 Dec 01:03Z). The judge checked on 15 December at 23:15 UTC (origin/main 499ab267). The page was published on 16 December at 00:48 UTC, after the hold.
+
+Checked on 17 Dec:
+- Its README.md is byte-identical to the council-approved one (sha256 9116687215bc4e6df319361d8e40453974c3c4e2c666e52ddf280eda96ceefd0, the proof_readme_sha256 field of JUDGE-QUEUE/items/EXP-U56-F01-WRITER-A2.json), and every file shared with this lane's folder is identical. The published page has more: the full serial logs and a build/ folder with hashes and the Xen config. README line 306 says each run folder holds the full serial log, so the published page is the one that matches the README.
+- public_scan.py --path proofs/xen__x86-fred-eretu-event-leak at origin/main: 298 text files, 0 hits.
+- Every log the README links exists at 30df593d4b5621e0f37277967c9616f3d70324d6. The raw README at that commit loads without login (HTTP 200, same sha256).
+- docs/submissions.md has no entry yet. That is expected: it lists what was sent, and this mail hasn't gone out.
+
+Planned change, nothing else:
+- Mail: replace the single literal token PROOF_URL (alone on line 57; the hold says line 56) with https://github.com/faycalbaklouti/qubes-os-security-lab/blob/30df593d4b5621e0f37277967c9616f3d70324d6/proofs/xen__x86-fred-eretu-event-leak/README.md
+  (the blob permalink of README.md at the publishing commit, as the judge asks). Options: (a) this blob permalink, (b) the tree permalink of the folder, (c) a short-sha form to stay under 75 columns. (a) is what the judge asked for. The URL is a single token on its own line, and splitting it would break it, so the over-long line is accepted.
+- No republish: publish_proof.py would copy this lane's smaller folder over the published one and drop the serial logs the README promises.
+- Check: diff against the queued text shows exactly that one line. Run style-check --kind mail again, record the new sha256 in the item, add a note for the judge that it should re-read xen-devel from msg01173 and the XSA list from XSA-553 (this lane has no list access beyond the public archive), and touch the item so it gets judged again.

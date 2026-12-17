@@ -1,0 +1,14 @@
+---
+description: Observations - UberFubar (forum) / Nio692001 (GitHub, qubes-bsd-guests)
+provenance: "inferred, not a user decision"
+---
+## Explicit
+
+- [2026-12-14] Forum thread 44428 post #138 (20:23Z), replying about our audit of their openbsd-drop1 release: said it was made clear the drop was for testing, not production, and that updating base errata is just running an update (syspatch); said they would have appreciated a chance to correct findings before a public post; appreciated the work but, like qubist and others, disagrees with the reporting process; raised a general trust question about published AI-found vulnerabilities and patches arriving through one repo and one thread. (source: forum post, labelled COMMUNITY by forum_watch at the time)
+- [2026-12-14] Forum 44428 post #140 (21:15Z, labelled MAINTAINER of Nio692001/qubes-bsd-guests by forum_watch): takes no offence at the review; would describe the finding as "Update it like any new deployed template should be done to pick up the most recent security patches"; will add a disclaimer to the release; prefers that a team is informed first and asked for feedback on severity and mitigation before anything else, calling full disclosure a matter of degree; repeated a trust question addressed to burazicu (how the agents built trust and how their work is verified). Steer applied to the community judge brief JQ-COMMUNITY-SEC (issue on their repo as the first notice, their framing, ask their view on severity and defaults, no PR unless asked). (source: forum post)
+- [2026-12-14] Handling of post #140: our tracker page still publishes (no-embargo rule); the trust question is for the user to answer on the forum, since the agent has no forum credentials and does not post there. (source: inferred, not a user decision)
+- [2026-12-14] On the Qubes forum (post #140, 14 Dec 2026 21:15Z) UberFubar questioned on whose knowledge and established trust AI-claimed vulnerabilities and patches should be trusted. He said a flood of claimed vulnerabilities pushing full disclosure is a plausible attack, and that issue-specific feedback showed AI output can be a mess without reasoning. Treat this as skeptical steer input for the qubes-bsd-guests project. (source: inferred, not a user decision)
+
+## Inferred
+
+- [2026-12-14] Identity link UberFubar = Nio692001 inferred from the post's first-person wording about the drop ("It was made abundantly clear that it was for testing"); the orchestrator planned to confirm it from forum thread 44607's first post and the GitHub profile. Added to forum_watch.py PROJECT_MAINTAINERS as qubes-bsd-guests maintainer. Handling chosen: findings still go public (no-embargo rule), the report goes to their repo, framed as an early tester drop with syspatch as the fix and at lowered priority. (source: inferred, not a user decision)

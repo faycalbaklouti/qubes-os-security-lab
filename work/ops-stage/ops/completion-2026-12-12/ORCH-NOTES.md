@@ -43,7 +43,6 @@
 - L7: only arkenoi/win-idd#11 FULL (9241de6); continuing QWT #19/#20/#21, utils#11, gui #15/#16, qvm-create#102,
   Whonix-Installer#5 (Windows+VirtualBox under KVM nested). Planned bodies -> judge later.
 - BRIEF: dom0 package swaps logged in /root/e2e/SWAP.log under LOCK; perf3bm to host swaps once up.
-- INFRA2: ovh3 order 266095306 (RISE-1, London, <cost>) awaiting delivery; perf3bm image ready.
 - CJ-PX1 done: #1007, #540, #259, #83 bodies edited once with proof links and honest caveats. When PX2 reports KSM-free
   numbers: judge pass to update the timing tables and drop the "re-run in progress" sentence in #1007 and #540.
 - K1b-sub done: opened Rudd-O/qubes-shared-folders#29, unman/shaker#36, unman/shaker#37, v4l2loopback/v4l2loopback#685,
@@ -101,11 +100,6 @@
 - MV done (keep #241, miragevpn#25, smr#46; rework/simplify #242, dnshole#13, mirage-qubes#84 split, ssh-agent#20).
   MV2 prepares + E2E-tests the smaller revisions (no posting) ses_d956158ceffeVuSynm77iN5hAs; automation
   aut_26a9eb515001oWQj8yys124g3R fires 13 Dec 16:00 Paris to post them after a judge pass (rule 7e waiting period).
-- ~14:40 UTC: INFRA3 done: aws3 + aws4 = second AWS account (~/aws2), us-east-1, m8i.8xlarge, /dev/kvm nested=Y, ~<cost>/h
-  each; aws2 alias = Hetzner cpx62 Helsinki, build-only, <cost>/h. No stop date set: review when lanes finish.
-  ~/vultr opens an unrelated third party's account (negative balance): NOT used; flagged to the user.
-  INFRA4 (nested Qubes labs on aws3/aws4) ses_d9559718fffeePAid6LNxBGm4E. GX-misc builds moved to aws3; XK-e2e told to fan
-  nested-Xen VMs out on aws3/aws4 and write REMAINING.md; L7b's Whonix-Installer KVM run on aws4.
 - SPLIT2 done: qubes-issues#11383 split -> #11401, #11402 (Minor template); core-admin-client#545 Fixes lines updated; all
   other bundles kept with reasons (SPLIT2/ on AWS).
 - GX-kernels/READY written by the orchestrator 14:20Z (both kernels built; no smoke check yet; first lane appends one).

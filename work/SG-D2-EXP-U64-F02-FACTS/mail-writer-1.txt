@@ -1,0 +1,59 @@
+Hello,
+
+Someone who can write the firmware flash but not the bootblock, because
+the board protects it (a write-protected range that covers it, or Boot
+Guard), can add an img/ payload and a bootorder file to the rest of the
+flash. The payload then runs before the OS and no PCR records it, so
+secrets sealed to PCRs 0 to 7 or remote attestation won't notice. This
+needs coreboot with SeaBIOS as its payload, built with TPM measured
+boot and without CBFS verification, which is coreboot's default. In
+QEMU with swtpm, an added payload ran before the disk boot and all 24
+SHA-256 PCRs matched the boot without it.
+
+When SeaBIOS runs as the coreboot payload, it offers CBFS files named
+img/... as boot entries, and bootorder can put one of them first.
+Booting such an entry goes through cbfs_run_payload() in
+src/fw/coreboot.c, which loads the segments and calls the entry point
+without measuring the payload. SeaBIOS measures the other code it
+starts: disk boot sectors, the first 512 bytes of a CD-ROM boot image,
+and option ROMs.
+
+I think cbfs_run_payload() should measure the payload and log an event
+before it calls the entry point. Which PCR and event type to use is
+your call.
+
+Where the attacker can change the bootblock too, this gives them
+nothing new, since the bootblock measures itself first. With CBFS
+verification on, cbfstool also rewrote the bootblock when I added the
+two files, so that configuration needs an attacker who can change the
+bootblock. I didn't test real hardware with Boot Guard or a
+write-protected range.
+
+Testing: I built coreboot main b141b70b for QEMU q35 with TPM 2.0
+measured boot and SeaBIOS master 28aa4634 (still the head today) as
+the payload, and booted it in QEMU 8.2.2 with KVM and swtpm 0.7.3,
+with a new TPM state for each boot. A small Linux initramfs printed
+the SHA-256 PCRs 0 to 23. Against the stock image:
+
+  Boot                                         Payload ran  PCRs that differ (0-23)
+  stock image + img/ payload + bootorder       yes          none
+  stock image, one byte changed in romstage    no           2 and 10
+
+The second row is a control. The files coreboot measures (bootblock,
+romstage, postcar, ramstage, SeaBIOS itself, and the FMAP) have the
+same SHA-256 in both images; only bootorder and the img/ payload are
+new. SeaBIOS passes the same 17 events to the OS in both boots.
+
+To check a fix, boot the image with and without the added payload,
+each with a fresh TPM, and compare the PCRs. Today they match. With a
+fix, at least one PCR differs and the event log has an entry for the
+payload.
+
+The setup, every boot, the file hashes and the scripts are at
+https://github.com/faycalbaklouti/qubes-os-security-lab/tree/7e36b1be0d28bd3f44f7c76c99f39a6a165f0ff4/proofs/seabios__seabios__cbfs-payload-unmeasured
+
+This comes from an audit that AI models run. I contribute under a
+pseudonym, and SeaBIOS commits need a real-name Signed-off-by, so
+there is no patch and I leave the change to you.
+
+Written with AI assistance: Gemini 4 Neon found the problem, Claude Opus 5.5 reproduced it in QEMU and wrote this report, GPT 6.3 Astra reviewed the text, and no person re-ran the steps by hand.

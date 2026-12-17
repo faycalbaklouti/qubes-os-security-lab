@@ -1,0 +1,1 @@
+TASK: Smoke test of the lane driver. Do exactly this and nothing else: run `ssh aws 'mkdir -p /srv/qubes-lab/runs/completion-20261212/DRIVER-SMOKE-20261215 && echo "done: driver smoke test" > /srv/qubes-lab/runs/completion-20261212/DRIVER-SMOKE-20261215/STATUS'`, then reply with the single word ok.
