@@ -15,7 +15,7 @@ sys.path.insert(0, "/tmp/opencode/completion-20261212")
 import ops_sync  # noqa: E402
 import public_scan  # noqa: E402
 
-DOT, AT = ".", "@"
+DOT, AT, TICK = ".", "@", "`"
 OWN, OWN_LISTED, OWN_HOST = (DOT.join(("10", "99", "254", last)) for last in ("254", "253", "252"))
 GLOBAL = DOT.join(("9", "9", "9", "9"))
 HOST = "ip-" + "-".join(("10", "99", "255", "255"))
@@ -83,6 +83,22 @@ class ScrubTest(unittest.TestCase):
         self.assertEqual(ops_sync.scrub("write to " + AT.join(("a", "not" + "example.com")), "ops/x.md"), "write to <email>")
         kept = "write to " + AT.join(("devel", "lists.example.org"))
         self.assertEqual(ops_sync.scrub(kept, "ops/x.md"), kept)
+
+    def test_a_luks_passphrase_between_backticks_goes_from_every_file(self):
+        text = f"unlock it with the LUKS passphrase {TICK}made up 1{TICK} at boot"
+        for path in ("ops/notes.md", "skills/x/SKILL.md"):
+            with self.subTest(path=path):
+                self.assertEqual(ops_sync.scrub(text, path),
+                                 "unlock it with the LUKS passphrase (see the boot script on the lab host) at boot")
+
+    def test_the_luks_rule_keeps_its_line_when_ops_sync_publishes_itself(self):
+        # main() scrubs this module's own source like any other file and publishes it as ops/tools/ops_sync.py.
+        luks = next(rx for rx, _ in ops_sync.SCRUB_RE if rx.search(f"LUKS passphrase {TICK}x{TICK}"))
+        with open(ops_sync.__file__, encoding="utf-8") as fh:
+            source = fh.read()
+        lines = source.splitlines()
+        n = next(i for i, line in enumerate(lines) if luks.pattern in line)
+        self.assertEqual(ops_sync.scrub(source, "ops/tools/ops_sync.py").splitlines()[n], lines[n])
 
 
 class OwnAddressTest(unittest.TestCase):

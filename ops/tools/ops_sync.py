@@ -330,7 +330,7 @@ SCRUB_IDS = [(re.compile(p), r) for p, r in [
     (r'(?i)(?:\bEUR\s?|€\s?)\d[\d,.]*|\b\d[\d,.]*\s?(?:€|EUR\b)', '<cost>'),
     (r'(?i)(?<![\w$])\$\d[\d,.]*\s+(?:extra\s+)?(?:costs?|total|spent|budget)\b', '<cost>'),
     (r'orderPassword=\w+', 'orderPassword=<redacted>'),
-    (r'LUKS passphrase (see the boot script on the lab host)]+`', 'LUKS passphrase (see the boot script on the lab host)'),
+    (r'LUKS passphrase \x60[^\x60]+\x60', 'LUKS passphrase (see the boot script on the lab host)'),  # \x60 (a backtick) keeps this rule from matching its own line
 ]]
 _NOT_GLOBAL_V4 = (r'(?!(?:0|10|127)\.)(?!100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)(?!169\.254\.)'
                   r'(?!172\.(?:1[6-9]|2\d|3[01])\.)(?!192\.(?:0\.[02]|168)\.)(?!198\.(?:1[89]|51\.100)\.)'

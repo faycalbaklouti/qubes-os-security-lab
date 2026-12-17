@@ -1048,3 +1048,5 @@
 - 2026-12-17 20:17 UTC posted the reply https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65#discussion_r4968518787 (post_apply, verdict RESUBMIT-V3-app-linux-usb-proxy-2-PR-65-reply-attach.json)
 - 2026-12-17 20:20 UTC posted the reply https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65#discussion_r4968565562 (post_apply, verdict RESUBMIT-V3-app-linux-usb-proxy-2-PR-65-reply-detach.json)
 - 2026-12-17 20:20 UTC posted the reply https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65#discussion_r4968568319 (post_apply, verdict RESUBMIT-V3-app-linux-usb-proxy-2-PR-65-reply-events.json)
+- 2026-12-17 20:41 UTC opened https://github.com/QubesOS/qubes-core-admin/pull/1044 (head 1a23f94e7da8, tree ef1bd7e445e1) (post_apply, verdict RESUBMIT-V3-core-admin-1029-ben2-move-pr.json)
+- 2026-12-17 20:47 UTC posted the reply https://github.com/QubesOS/qubes-core-admin/pull/1029#discussion_r4968934472 (post_apply, verdict RESUBMIT-V3-core-admin-1029-ben2-reply-2052.json)
