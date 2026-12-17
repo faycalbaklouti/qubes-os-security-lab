@@ -85,6 +85,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 
 ## ops/hosts/aws2/srv/lanes/rules/
 
+- `BRIEF.md.bak-20261217T2112Z`: aws2 `/srv/lanes/rules/BRIEF.md.bak-20261217T2112Z`
 - `PROOF-RULES.md`: aws2 `/srv/lanes/rules/PROOF-RULES.md`
 
 ## ops/hosts/aws2/srv/lanes/tools/

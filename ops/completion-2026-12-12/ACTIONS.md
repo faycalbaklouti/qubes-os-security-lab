@@ -1050,3 +1050,7 @@
 - 2026-12-17 20:20 UTC posted the reply https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65#discussion_r4968568319 (post_apply, verdict RESUBMIT-V3-app-linux-usb-proxy-2-PR-65-reply-events.json)
 - 2026-12-17 20:41 UTC opened https://github.com/QubesOS/qubes-core-admin/pull/1044 (head 1a23f94e7da8, tree ef1bd7e445e1) (post_apply, verdict RESUBMIT-V3-core-admin-1029-ben2-move-pr.json)
 - 2026-12-17 20:47 UTC posted the reply https://github.com/QubesOS/qubes-core-admin/pull/1029#discussion_r4968934472 (post_apply, verdict RESUBMIT-V3-core-admin-1029-ben2-reply-2052.json)
+- 2026-12-17 22:04 UTC opened https://github.com/QubesOS/qubes-issues/issues/11423 with the Bug report (Markdown template) (post_apply, verdict ENTRY-L1-WRITER-20261217.json)
+- 2026-12-17 22:11 UTC opened https://github.com/QubesOS/qubes-core-admin/pull/1045 (head dbd18cfb7625, tree 23f57aaf3d33) (post_apply, verdict OPENQA-UPDATE-20261217-dispvm-pr.json)
+- 2026-12-17 22:20 UTC opened https://github.com/QubesOS/qubes-issues/issues/11424 with the Bug report (Markdown template) (post_apply, verdict EXP-U49-02-FABLE-A2-issue.json)
+- 2026-12-17 22:21 UTC opened https://github.com/QubesOS/qubes-app-linux-split-gpg/pull/125 (head 07ce5031f320, tree 2919a1896bae) (post_apply, verdict SPLIT-GPG-11398-PR.json)

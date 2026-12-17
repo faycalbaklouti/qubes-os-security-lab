@@ -153,7 +153,7 @@ exact file paths of outputs, anything blocked). No padding.
 
 ## KSM (user, 12 Dec)
 - **KSM for capacity, KSM-free runs where it matters (user rule, 2026-12-12):** kernel samepage merging may be enabled everywhere for testing capacity (AWS and other KVM hosts, nested labs, even dom0s), although it weakens isolation (page-deduplication side channels) and changes timing and memory accounting. Any test that KSM can affect (performance or timing numbers, memory accounting such as RSS or qmemman behaviour, memory-deduplication or other side-channel questions) runs in an environment without it: the bare-metal hosts' dom0s stay KSM-free for that, and every proof states whether KSM was on where the test ran.
-- KSM is on at L0 on the AWS lab host and on e2e1 (nested labs). perf2bm (and perf3bm when it arrives) keep KSM off in dom0: use them for KSM-sensitive tests.
+- KSM is on at L0 on the AWS lab host and on e2e1 (nested labs). perf2bm, perf3bm and amd1bm keep KSM off in dom0: use them for KSM-sensitive tests.
 
 ## perf2bm locks, refined (12 Dec, to cut the queue)
 - `/root/e2e/LOCK`: dom0-global changes only (dom0 package install/swap, qubesd or qrexec-policy-daemon restarts, global prefs, policy that affects other lanes' qubes).
@@ -196,6 +196,15 @@ exact file paths of outputs, anything blocked). No padding.
   frozen in the initrd since 11:58 (`systemd[1]: Freezing execution.` in `com1-boot.log`). It needs a
   reset by the lab owner; the mux comes up by itself once dom0 boots. e2e1 lab2/lab3 are verified.
 - Details: `/srv/qubes-lab/runs/completion-20261212/LABMUX/SUMMARY.md`.
+
+## amd1bm: AMD bare-metal Qubes OS 4.3.2 host (up since 17 Dec)
+- OVH RISE-S with an AMD Ryzen 7 9700X (Zen 5) and 64 GB RAM, real Xen, no nesting. At bring-up: Xen 4.19.6-9, dom0 kernel
+  6.18.66-2, qubes-core-dom0 4.3.53, fedora-44-xfce updated. KSM off in dom0 (keep it off). Serial console (Xen com1,
+  dom0 hvc0) over IPMI.
+- `ssh amd1bm` (root in dom0) works from the LOCAL machine and from aws2. Same LOCK and SWAP.log rules as perf3bm. It
+  exists for AMD-only checks (SVM and NPT, AMD-Vi, lazy FPU on AMD, AMD xHCI). Reboots and Xen command-line changes
+  only when your brief allows them, inside the lock, logged in SWAP.log, with the default command line restored
+  afterwards. Host notes: `/srv/qubes-lab/runs/amd1bm/HOST.md` on the lab host.
 
 ## perf3bm: second bare-metal Qubes OS 4.3.2 host (INFRA2, up since 12 Dec 13:20 UTC)
 - Same model and image as perf2bm (OVH RISE-1, Xeon E-2386G, 32 GiB ECC, real Xen, no nesting), in London (eri1),
