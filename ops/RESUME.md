@@ -4,6 +4,10 @@ This folder lets a new operator (or a new agent session on a new machine) pick t
 that ran it disappears. It holds the rules, the skills, the orchestration notes, the tools, and a status file
 that is regenerated automatically. Secrets are never stored here; the list of what you need is below.
 
+To rebuild the setup from scratch with your own accounts and without our decryption key, follow
+[`REPRODUCE.md`](REPRODUCE.md). [`FILES.md`](FILES.md) says where every published file comes from and where it goes,
+and [`memory/`](memory/) holds the orchestrator's memory snapshot.
+
 ## 1. What the work is
 
 A security and correctness audit of Qubes OS 4.3 and its sibling and dependent projects. Every verified finding is
@@ -60,6 +64,7 @@ Shared-host rules (locks, memory, cleanup) are in `BRIEF.md`.
 | GPG key `C639016166787AC6` | Signing commits on `QubesOS/*` PRs (must stay on GitHub and keyserver.ubuntu.com) |
 | `~/.ssh/qubes-aws-ed25519` and the bare-metal push keys (`~/.ssh/perf3bm-push`, ...) | SSH to the lab hosts |
 | `~/matrix-org-tok` | Matrix account `@burazicu:matrix.org` (the user's): status room and steer watcher |
+| `~/.config/qubes-private-correspondents` | Names of the people we wrote to by private mail; `ops_sync.py` leaves out every memory entry and log line that names one, and refuses to run without the file |
 
 `ops/tools/gate_push.py` reads these files only to scan every push for their exact values.
 
@@ -73,7 +78,12 @@ Shared-host rules (locks, memory, cleanup) are in `BRIEF.md`.
    logged with `ops/tools/log_action.sh`.
 4. Mailing-list patches go out with `ops/tools/mail/hsend.py` through the Proton bridge
    (`hydroxide-serve.sh` before, `hydroxide-restore.sh` after; one hydroxide per auth file).
-5. Run `python3 ops/tools/ops_sync.py` after changes to the rules, skills or notes; it refreshes this folder.
+5. Run `python3 ops/tools/ops_sync.py` after changes to the rules, skills or notes; it refreshes this folder, the
+   memory snapshot in `memory/` and the file list `FILES.md`, and pulls the lane runner's and the lab host's own files
+   into `hosts/`. Before it pushes, `ops/tools/public_scan.py` scans the staged `ops/` tree on the lab host: any hit
+   (an address, a cloud ID, a private host name, a cost figure, an e-mail address outside its allow-list) stops the
+   push and resets the checkout. `--check` stages and scans without pushing. Add every new tool or file to its
+   mapping, to `automations.json` or `omo/omo-always-on.json` if it runs on its own, and to this file in the same step.
 
 ## 6. Backups
 
@@ -216,7 +226,7 @@ The OpenCode automations in `automations.json` are replaced by omo monitors and 
    replaces /srv/qubes-lab/runs/completion-20261212/GITHUB-SNAPSHOT/ on the lab host; the lane header tells lanes
    to read it. The loop wakes the orchestrator only when a refresh fails.
 11. Optimized model gateway bridge (14 Dec): instead of 100+ raw HTTP/1.1 connections over one SSH tunnel into `socat` (backlog=5) and 200 churning `qrexec-client-vm` processes, `ops/tools/gw_mux_server.ts` runs locally on Bun 1.4.4 at `127.0.0.1:4002` (`http2: true`, `idleTimeout: 0`), decompresses zstd request bodies and forwards through a bounded persistent keep-alive pool (max 48) directly over `qrexec-client-vm '' qubes.ConnectTCP+4001`. `ops/tools/gw_mux_tunnels.sh` keeps 4 parallel reverse tunnels (`aws2` 4011..4014 -> workstation 4002), and `gw-mux-client.service` on `aws2` (`ops/tools/gw_mux_client.ts`) listens on `127.0.0.1:4002`, zstd-compresses POST bodies (>=1 KB) and multiplexes them over HTTP/2 across all 4 tunnels (`/_mux/stats` on both ends). Both `models.json` files point at `http://localhost:4002`; `:4001` stays alive as fallback. Since 15 Dec the server and each runner's tunnels run as systemd user units (`gw-mux-server-4002`, `gw-mux-tunnels-aws2`, `gw-mux-tunnels-lanes4`; `Restart=always`), because monitors run at OOM score 1000 and a local OOM (14 Dec 23:13 UTC and 15 Dec 08:29 UTC, both caused by another session) killed the tunnels and cut every remote lane off its models until someone restarted them. Their `omo-always-on.json` entries create the unit only if it isn't active and then just follow its journal, so restoring them never starts a second copy.
-12. Second remote lane runner (`lanes4`, root on `aws4`, 123 GB RAM / 32 cores, <cost>; 14 Dec): runs non-lab queues (`findings.queue` max 10, `docs.queue` max 8, `resubmit-prose.queue` max 10, `PREJUDGE`/`POSTJUDGE` max 6, and since 15 Dec `security-writers.queue` max 8: security writers and replies owed to maintainers, on its own standing runner so they never wait behind parked or long-running RESUBMIT lanes; add new security and owed items there) while `aws2` keeps audit and code-rework lanes. Provisioned by leaf-subtree `rsync` from `aws2` (runtime, skills, `venv-style`, `venv-render`/Playwright, tools, `gw-mux-client.service` on `:4002`), own SSH key `/root/.ssh/lanes_ed25519` (`ProxyJump aws2` to reach `aws`), 4 parallel HTTP/2 tunnels (`gw_mux_tunnels.sh lanes4`), wired into `backup_transcripts.py` (`REMOTE_RUNNERS = ['aws2', 'lanes4']`) and all 11 lane/guard/publisher scripts via `ops/tools/lane_host.sh` + `ops/state/lane_hosts.map`. Since 14 Dec ~22:0x UTC lanes4 also holds a copy of aws2's lab key (`/root/.ssh/lanes_aws2_ed25519`, added as a second IdentityFile on the lab aliases) and aws2's per-alias known_hosts files, so rework code lanes can reach every lab from there; its `aws4` alias points at 127.0.0.1 because lanes4 is aws4. Remove that key at the end of the run with the other remote credentials. The rework wave runners launch on lanes4 (wave 1 max 10, wave 2 max 14, counted across both hosts).
+12. Second remote lane runner (`lanes4`, root on `aws4`, 123 GB RAM / 32 cores, at no extra cost; 14 Dec): runs non-lab queues (`findings.queue` max 10, `docs.queue` max 8, `resubmit-prose.queue` max 10, `PREJUDGE`/`POSTJUDGE` max 6, and since 15 Dec `security-writers.queue` max 8: security writers and replies owed to maintainers, on its own standing runner so they never wait behind parked or long-running RESUBMIT lanes; add new security and owed items there) while `aws2` keeps audit and code-rework lanes. Provisioned by leaf-subtree `rsync` from `aws2` (runtime, skills, `venv-style`, `venv-render`/Playwright, tools, `gw-mux-client.service` on `:4002`), own SSH key `/root/.ssh/lanes_ed25519` (`ProxyJump aws2` to reach `aws`), 4 parallel HTTP/2 tunnels (`gw_mux_tunnels.sh lanes4`), wired into `backup_transcripts.py` (`REMOTE_RUNNERS = ['aws2', 'lanes4']`) and all 11 lane/guard/publisher scripts via `ops/tools/lane_host.sh` + `ops/state/lane_hosts.map`. Since 14 Dec ~22:0x UTC lanes4 also holds a copy of aws2's lab key (`/root/.ssh/lanes_aws2_ed25519`, added as a second IdentityFile on the lab aliases) and aws2's per-alias known_hosts files, so rework code lanes can reach every lab from there; its `aws4` alias points at 127.0.0.1 because lanes4 is aws4. Remove that key at the end of the run with the other remote credentials. The rework wave runners launch on lanes4 (wave 1 max 10, wave 2 max 14, counted across both hosts).
 10. Writer guard: `ops/tools/writer_gemini_guard.sh` (always-on loop) runs `writer_gemini_guard.py` on `aws2` (copy it to
    `/srv/lanes/`) every minute; a writer lane whose current model is Gemini (an Anthropic error moved it there through
    a session that started before the Claude chains lost their Gemini rung) is stopped with `lane_stop.sh` and resumed

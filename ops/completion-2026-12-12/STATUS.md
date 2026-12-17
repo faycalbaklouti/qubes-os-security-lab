@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-17 01:14 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-17 01:18 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -32,8 +32,8 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `CL-qi` | 2026-12-16 16:54 | yes |  | CL-qi: clarity pass over open qubes-issues by faycalbaklouti (12 Dec) |
 | `CLOSE-11414` | 2026-12-16 16:54 | yes |  | CLOSE-11414: summary |
 | `COMMENTS-20261214` | 2026-12-16 16:54 | yes |  | COMMENTS-20261214: comments by others on GitHub threads we contributed to |
-| `COMMUNITY-SEC-DRAFT` | 2026-12-17 01:13 | yes |  | COMMUNITY-SEC-DRAFT: reports of six security findings in three community projects |
-| `COUNCIL` | 2026-12-17 01:10 | no |  |  |
+| `COMMUNITY-SEC-DRAFT` | 2026-12-17 01:16 | yes |  | COMMUNITY-SEC-DRAFT: reports of six security findings in three community projects |
+| `COUNCIL` | 2026-12-17 01:16 | no |  |  |
 | `COVERAGE-GAPS-20261214` | 2026-12-16 16:54 | no |  |  |
 | `COVERAGE-GAPS-20261215` | 2026-12-16 16:54 | yes |  | COVERAGE-GAPS-20261215: summary |
 | `D-onion-grater-hsdesc` | 2026-12-16 16:54 | yes | results.json | Lane D: onion-grater cross-workstation HS_DESC observation |
@@ -194,6 +194,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U5-ver` | 2026-12-16 16:54 | yes |  | EXP-U5-ver summary (12 Dec) |
 | `EXP-U50` | 2026-12-16 16:54 | yes |  | EXP-U50 summary: the ask prompt, other desktops and a GUI domain on a real X session |
 | `EXP-U50-01-FABLE` | 2026-12-16 16:54 | yes |  | EXP-U50-01-FABLE, 16 December 2026 |
+| `EXP-U50-01-FABLE-R6` | 2026-12-17 01:17 | no |  |  |
 | `EXP-U50-ver` | 2026-12-16 16:54 | yes | verdicts.json | EXP-U50-ver: Independent Adversarial Verification Summary |
 | `EXP-U51` | 2026-12-16 16:54 | yes |  | EXP-U51: the rest of the recipes (qubes-doc pages EXP-U28 did not run, forum guides ranked 11 to 30) |
 | `EXP-U51-01-FABLE` | 2026-12-16 16:54 | yes |  | EXP-U51-01-FABLE: summary |
@@ -209,7 +210,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U55-ver` | 2026-12-16 16:54 | yes | verdicts.json | EXP-U55-ver: verification of EXP-U55 (Xen MSI-X descriptor race, stale MSI-X table entry) |
 | `EXP-U56` | 2026-12-16 16:54 | yes |  | EXP-U56 SUMMARY: Xen 4.19.6 to 4.22.0, guest-reachable code for R4.4 |
 | `EXP-U56-F01-WRITER` | 2026-12-16 16:54 | no |  |  |
-| `EXP-U56-F01-WRITER-A2` | 2026-12-17 01:12 | yes |  | EXP-U56-F01-WRITER-A2: patchless xen-devel report for the FRED ERETU event-data leak |
+| `EXP-U56-F01-WRITER-A2` | 2026-12-17 01:17 | yes |  | EXP-U56-F01-WRITER-A2: patchless xen-devel report for the FRED ERETU event-data leak |
 | `EXP-U56-ver` | 2026-12-16 16:54 | yes |  | EXP-U56-ver: independent verification of EXP-U56 (Xen 4.19.6 to 4.22.0 for Qubes R4.4) |
 | `EXP-U57` | 2026-12-16 16:54 | yes |  | EXP-U57: independent check of the numbers we posted on QubesOS/qubes-issues#11369 |
 | `EXP-U57-11369-FABLE` | 2026-12-16 16:54 | no |  |  |
@@ -408,7 +409,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ7-QIfix` | 2026-12-16 16:54 | no |  |  |
 | `JQ8-1006` | 2026-12-16 16:54 | no |  |  |
 | `JQ9-T6live` | 2026-12-16 16:54 | yes |  | JQ9-T6live |
-| `JUDGE-QUEUE` | 2026-12-16 23:30 | no |  |  |
+| `JUDGE-QUEUE` | 2026-12-17 01:16 | no |  |  |
 | `K-tracker` | 2026-12-16 16:54 | yes |  | Lane K: tracker calibration (12 December 2026) |
 | `K1a-e2e-qubes-kits` | 2026-12-16 16:54 | yes | results.json | K1a: end-to-end tests for four submission kits (12 Dec 2026) |
 | `K1a-sub` | 2026-12-16 16:54 | no |  |  |
@@ -1010,7 +1011,6 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 - L7: only arkenoi/win-idd#11 FULL (9241de6); continuing QWT #19/#20/#21, utils#11, gui #15/#16, qvm-create#102,
   Whonix-Installer#5 (Windows+VirtualBox under KVM nested). Planned bodies -> judge later.
 - BRIEF: dom0 package swaps logged in /root/e2e/SWAP.log under LOCK; perf3bm to host swaps once up.
-- INFRA2: ovh3 order 266095306 (RISE-1, London, <cost>) awaiting delivery; perf3bm image ready.
 - CJ-PX1 done: #1007, #540, #259, #83 bodies edited once with proof links and honest caveats. When PX2 reports KSM-free
   numbers: judge pass to update the timing tables and drop the "re-run in progress" sentence in #1007 and #540.
 - K1b-sub done: opened Rudd-O/qubes-shared-folders#29, unman/shaker#36, unman/shaker#37, v4l2loopback/v4l2loopback#685,
@@ -1068,11 +1068,6 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 - MV done (keep #241, miragevpn#25, smr#46; rework/simplify #242, dnshole#13, mirage-qubes#84 split, ssh-agent#20).
   MV2 prepares + E2E-tests the smaller revisions (no posting) ses_d956158ceffeVuSynm77iN5hAs; automation
   aut_26a9eb515001oWQj8yys124g3R fires 13 Dec 16:00 Paris to post them after a judge pass (rule 7e waiting period).
-- ~14:40 UTC: INFRA3 done: aws3 + aws4 = second AWS account (~/aws2), us-east-1, m8i.8xlarge, /dev/kvm nested=Y, ~<cost>/h
-  each; aws2 alias = Hetzner cpx62 Helsinki, build-only, <cost>/h. No stop date set: review when lanes finish.
-  ~/vultr opens an unrelated third party's account (negative balance): NOT used; flagged to the user.
-  INFRA4 (nested Qubes labs on aws3/aws4) ses_d9559718fffeePAid6LNxBGm4E. GX-misc builds moved to aws3; XK-e2e told to fan
-  nested-Xen VMs out on aws3/aws4 and write REMAINING.md; L7b's Whonix-Installer KVM run on aws4.
 - SPLIT2 done: qubes-issues#11383 split -> #11401, #11402 (Minor template); core-admin-client#545 Fixes lines updated; all
   other bundles kept with reasons (SPLIT2/ on AWS).
 - GX-kernels/READY written by the orchestrator 14:20Z (both kernels built; no smoke check yet; first lane appends one).
