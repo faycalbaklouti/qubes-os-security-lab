@@ -61,6 +61,14 @@ same backupdispvm class. On a template with client 4.3.35 that test would hit th
 
 ## Fix for the dispvm failure
 
-See `fix/` beside this file (PLAN.md, council record, branch bundle) and SUMMARY.md for its state.
+The patch for release4.3 is "Wait for a start in progress in DispVM.cleanup()". It waits until ben or marmarek
+choose between it and a revert of #1005. The cleanup takes the startup lock, as `admin.vm.Remove` does, so it acts
+once the start has finished. The test is in its own commit. Details: `fix/PLAN.md`, the council
+record (plan, patch and shape rounds, the last one "ship" for tree 23f57aaf) and SUMMARY.md.
 
-Written with AI assistance: Claude Opus 5.5 collected the openQA job files and the upstream git history and wrote this triage, and no person checked it.
+I tried cherry-picking the cancellation commits of #867 instead and dropped them. On the bare-metal 4.3.2 test
+machine, a start got no answer within 150 s when the qube was killed or shut down during it. A disposable start
+hung the same way when something outside qubesd destroyed its domain. Signed 4.3.55 returned in all of these cases.
+
+Written with AI assistance: Claude Opus 5.5 collected the openQA job files and the upstream git history, ran the tests and wrote this triage, and no person checked it.
+

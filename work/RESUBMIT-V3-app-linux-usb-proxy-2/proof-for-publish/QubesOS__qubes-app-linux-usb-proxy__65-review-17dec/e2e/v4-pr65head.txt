@@ -1,0 +1,189 @@
+### run pr65head-227e4ad 2026-12-17T15:23:43Z dom0 boot_id=7824a2b8-eb42-41a8-83e8-a7c58072aefd ksm_run=0
+### qubes-usb-proxy-dom0-4.3.8-1.v4.pr65head.fc41.noarch qubes-core-dom0-4.3.53-1.fc41.noarch python3-qubesadmin-4.3.36-1.fc41.noarch  xen 4.19.6
+### device: e2e-v4usb-back:1-1
+
+## A. attach then detach
+$ qvm-usb attach e2e-v4usb-front e2e-v4usb-back:1-1
+rc=0
+$ get_attached_devices(e2e-v4usb-front)
+  1 attached
+  backend_domain=e2e-v4usb-back port_id=1-1
+$ qvm-usb list e2e-v4usb-back
+e2e-v4usb-back:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  e2e-v4usb-front (attached)
+$ qvm-usb detach e2e-v4usb-front e2e-v4usb-back:1-1
+rc=0
+$ get_attached_devices(e2e-v4usb-front)
+  0 attached
+$ qvm-usb list e2e-v4usb-back
+e2e-v4usb-back:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  
+--- frontend lsusb count of the stick: 0
+
+## B. attached before a qubesd restart, then detach
+$ qvm-usb attach e2e-v4usb-front e2e-v4usb-back:1-1
+rc=0
+$ systemctl restart qubesd
+$ get_attached_devices(e2e-v4usb-front)
+  1 attached
+  backend_domain=e2e-v4usb-back port_id=1-1
+$ qvm-usb list e2e-v4usb-back
+e2e-v4usb-back:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  e2e-v4usb-front (attached)
+$ qvm-usb detach e2e-v4usb-front e2e-v4usb-back:1-1
+rc=0
+--- frontend lsusb count of the stick: 0
+
+## C. failed attach (qubes.USBAttach moved away in the frontend)
+$ qvm-usb attach e2e-v4usb-front e2e-v4usb-back:1-1
+Error: qubes-usb-proxy not installed in the VM
+rc=1
+$ get_attached_devices(e2e-v4usb-front)
+  0 attached
+$ qvm-usb list e2e-v4usb-back
+e2e-v4usb-back:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  
+--- frontend lsusb count of the stick: 0
+(service restored)
+$ qvm-usb attach e2e-v4usb-front e2e-v4usb-back:1-1
+rc=0
+$ get_attached_devices(e2e-v4usb-front)
+  1 attached
+  backend_domain=e2e-v4usb-back port_id=1-1
+$ qvm-usb list e2e-v4usb-back
+e2e-v4usb-back:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  e2e-v4usb-front (attached)
+--- frontend lsusb count of the stick: 1
+
+## D. failed detach (qubes.USBDetach replaced by 'exit 1' in the backend)
+$ qvm-usb attach e2e-v4usb-front e2e-v4usb-back:1-1
+rc=0
+$ qvm-usb detach e2e-v4usb-front e2e-v4usb-back:1-1
+Error: Device detach failed:  
+rc=1
+$ get_attached_devices(e2e-v4usb-front)
+  1 attached
+  backend_domain=e2e-v4usb-back port_id=1-1
+$ qvm-usb list e2e-v4usb-back
+e2e-v4usb-back:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  e2e-v4usb-front (attached)
+--- frontend lsusb count of the stick: 1
+(service restored)
+$ qvm-usb detach e2e-v4usb-front e2e-v4usb-back:1-1
+rc=0
+$ get_attached_devices(e2e-v4usb-front)
+  0 attached
+$ qvm-usb list e2e-v4usb-back
+e2e-v4usb-back:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  
+--- frontend lsusb count of the stick: 0
+
+## E. attach while the frontend is paused
+$ qvm-pause e2e-v4usb-front
+rc=0
+$ qvm-usb attach e2e-v4usb-front e2e-v4usb-back:1-1
+Error: Domain 'e2e-v4usb-front' is paused
+rc=1
+$ get_attached_devices(e2e-v4usb-front)
+  1 attached
+  backend_domain=e2e-v4usb-back port_id=1-1
+$ qvm-usb list e2e-v4usb-back
+e2e-v4usb-back:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  e2e-v4usb-front (attached)
+$ qvm-unpause e2e-v4usb-front
+rc=0
+$ qvm-usb attach e2e-v4usb-front e2e-v4usb-back:1-1
+Error: "'device e2e-v4usb-back:1-1:1d6b:0104:V3-0001:u080650 of class usb already attached to e2e-v4usb-front'"
+rc=1
+$ get_attached_devices(e2e-v4usb-front)
+  1 attached
+  backend_domain=e2e-v4usb-back port_id=1-1
+$ qvm-usb list e2e-v4usb-back
+e2e-v4usb-back:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  e2e-v4usb-front (attached)
+--- frontend lsusb count of the stick: 0
+$ qvm-usb detach e2e-v4usb-front e2e-v4usb-back:1-1
+Error: Device detach failed:  /etc/qubes-rpc/qubes.USBDetach: line 11: echo: write error: Invalid argument_
+rc=1
+$ get_attached_devices(e2e-v4usb-front)
+  1 attached
+  backend_domain=e2e-v4usb-back port_id=1-1
+$ qvm-usb list e2e-v4usb-back
+e2e-v4usb-back:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  e2e-v4usb-front (attached)
+--- frontend lsusb count of the stick: 0
+
+## F. detach while the backend is paused
+$ qvm-usb attach e2e-v4usb-front e2e-v4usb-back:1-1
+rc=0
+$ qvm-pause e2e-v4usb-back
+rc=0
+$ qvm-usb detach e2e-v4usb-front e2e-v4usb-back:1-1
+Error: Domain 'e2e-v4usb-back' is paused
+rc=1
+$ get_attached_devices(e2e-v4usb-front)
+  0 attached
+$ qvm-usb list e2e-v4usb-back
+e2e-v4usb-back:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  
+$ qvm-unpause e2e-v4usb-back
+rc=0
+$ qvm-usb detach e2e-v4usb-front e2e-v4usb-back:1-1
+Error: "'usb device 1-1 not attached to e2e-v4usb-front'"
+rc=1
+$ get_attached_devices(e2e-v4usb-front)
+  0 attached
+$ qvm-usb list e2e-v4usb-back
+e2e-v4usb-back:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  
+--- frontend lsusb count of the stick: 1
+(cleanup: restart frontend)
+
+## G. 5 attach and detach cycles, with the events the frontend gets
+cycle 1 attach rc=0
+cycle 1 detach rc=0
+cycle 2 attach rc=0
+cycle 2 detach rc=0
+cycle 3 attach rc=0
+cycle 3 detach rc=0
+cycle 4 attach rc=0
+cycle 4 detach rc=0
+cycle 5 attach rc=0
+cycle 5 detach rc=0
+--- events of e2e-v4usb-front:
+    1797521137.898 e2e-v4usb-front device-attach:usb e2e-v4usb-back:1-1:1d6b:0104:V3-0001:u080650
+    1797521140.092 e2e-v4usb-front device-detach:usb e2e-v4usb-back:1-1
+    1797521142.831 e2e-v4usb-front device-attach:usb e2e-v4usb-back:1-1:1d6b:0104:V3-0001:u080650
+    1797521145.027 e2e-v4usb-front device-detach:usb e2e-v4usb-back:1-1
+    1797521147.725 e2e-v4usb-front device-attach:usb e2e-v4usb-back:1-1:1d6b:0104:V3-0001:u080650
+    1797521149.890 e2e-v4usb-front device-detach:usb e2e-v4usb-back:1-1
+    1797521152.631 e2e-v4usb-front device-attach:usb e2e-v4usb-back:1-1:1d6b:0104:V3-0001:u080650
+    1797521154.809 e2e-v4usb-front device-detach:usb e2e-v4usb-back:1-1
+    1797521157.533 e2e-v4usb-front device-attach:usb e2e-v4usb-back:1-1:1d6b:0104:V3-0001:u080650
+    1797521159.733 e2e-v4usb-front device-detach:usb e2e-v4usb-back:1-1
+--- counted: device-attach:usb 5, device-detach:usb 5
+$ get_attached_devices(e2e-v4usb-front)
+  0 attached
+$ qvm-usb list e2e-v4usb-back
+e2e-v4usb-back:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  
+--- frontend lsusb count of the stick: 0
+
+## H. detach that disconnects the device and then fails (qubes.USBDetach runs the real detach, then exits 1)
+$ qvm-usb attach e2e-v4usb-front e2e-v4usb-back:1-1
+rc=0
+$ qvm-usb detach e2e-v4usb-front e2e-v4usb-back:1-1
+Error: Device detach failed:  
+rc=1
+--- events of e2e-v4usb-front:
+    1797521176.027 e2e-v4usb-front device-detach:usb e2e-v4usb-back:1-1
+--- counted: device-attach:usb 0, device-detach:usb 1
+$ get_attached_devices(e2e-v4usb-front)
+  0 attached
+$ qvm-usb list e2e-v4usb-back
+e2e-v4usb-back:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  
+--- frontend lsusb count of the stick: 0
+(service restored)
+
+## I. two detaches of the device at once
+$ qvm-usb attach e2e-v4usb-front e2e-v4usb-back:1-1
+rc=0
+$ qvm-usb detach e2e-v4usb-front e2e-v4usb-back:1-1 & qvm-usb detach e2e-v4usb-front e2e-v4usb-back:1-1
+first:  rc=1 Error: "'usb device 1-1 not attached to e2e-v4usb-front'"
+second: rc=0 
+--- events of e2e-v4usb-front:
+    1797521196.797 e2e-v4usb-front device-detach:usb e2e-v4usb-back:1-1
+--- counted: device-attach:usb 0, device-detach:usb 1
+$ get_attached_devices(e2e-v4usb-front)
+  0 attached
+$ qvm-usb list e2e-v4usb-back
+e2e-v4usb-back:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  
+--- frontend lsusb count of the stick: 0
+### end pr65head-227e4ad 2026-12-17T15:26:42Z

@@ -1,0 +1,30 @@
+#!/bin/bash
+# runs inside the kbuild container
+set -euo pipefail
+cd /srv/e2e/EXP-U69/build/linux
+O=/srv/e2e/EXP-U69/build/out
+mkdir -p $O
+make -s O=$O defconfig
+make -s O=$O xen.config
+./scripts/config --file $O/.config \
+  -d PREEMPT_NONE -d PREEMPT_VOLUNTARY -d PREEMPT_LAZY -e PREEMPT -e PREEMPT_DYNAMIC -e HZ_1000 -d HZ_250 \
+  -e XEN -e XEN_PV -e XEN_PVH -e XEN_DOM0 -e XEN_PV_DOM0 -e XEN_BACKEND \
+  -m XEN_NETDEV_BACKEND -e XEN_NETDEV_FRONTEND -e XEN_BLKDEV_BACKEND -e XEN_BLKDEV_FRONTEND \
+  -e XEN_PCIDEV_BACKEND -e XEN_PCIDEV_FRONTEND -e XEN_GNTDEV -e XEN_GRANT_DEV_ALLOC -e XEN_DEV_EVTCHN \
+  -e XENFS -e XEN_COMPAT_XENFS -e XEN_SYS_HYPERVISOR -e XEN_PRIVCMD -e XEN_BALLOON \
+  -e BRIDGE -e WIREGUARD -e TUN -e VETH -e E1000 -e E1000E -e SATA_AHCI -e EXT4_FS \
+  -e KPROBES -e KPROBE_EVENTS -e FTRACE -e DYNAMIC_FTRACE -e FUNCTION_TRACER -e STACKTRACE -e IKCONFIG -e IKCONFIG_PROC \
+  -e DEBUG_KERNEL -e DEBUG_LIST -e KFENCE -e SLUB_DEBUG -e DEBUG_OBJECTS -e DEBUG_OBJECTS_FREE -e DEBUG_OBJECTS_WORK \
+  -e DEBUG_OBJECTS_TIMERS -e PROVE_LOCKING -e DEBUG_ATOMIC_SLEEP -e DEBUG_VM -e KALLSYMS_ALL -d PANIC_ON_OOPS \
+  -d DEBUG_INFO_DWARF4 -d DEBUG_INFO_DWARF5 -d DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT -e DEBUG_INFO_NONE \
+  --set-str LOCALVERSION -u69dbg
+make -s O=$O olddefconfig
+for o in PREEMPT PREEMPT_RCU PREEMPT_DYNAMIC XEN_PV_DOM0 XEN_PVH XEN_NETDEV_BACKEND XEN_NETDEV_FRONTEND XEN_PCIDEV_BACKEND XEN_PCIDEV_FRONTEND BRIDGE WIREGUARD KPROBE_EVENTS DEBUG_LIST KFENCE PROVE_LOCKING DEBUG_OBJECTS_WORK DEBUG_VM PANIC_ON_OOPS KASAN; do
+  printf '%s=%s\n' "$o" "$(grep -E "^CONFIG_$o=" $O/.config | cut -d= -f2)"
+done
+nice -n 10 make -s O=$O -j28 bzImage modules 2>&1 | grep -vE '^\s*$' | tail -40
+make -s O=$O modules_install INSTALL_MOD_PATH=/srv/e2e/EXP-U69/build/staging INSTALL_MOD_STRIP=1
+make -s O=$O kernelrelease
+ls -la $O/arch/x86/boot/bzImage
+find /srv/e2e/EXP-U69/build/staging -name '*.ko' | head
+echo KBUILD_DONE

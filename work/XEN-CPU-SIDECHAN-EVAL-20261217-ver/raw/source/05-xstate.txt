@@ -1,0 +1,54 @@
+## xstate_all / XSTATE_XSAVES_ONLY / vcpu_restore_fpu_nonlazy
+38:#define XSTATE_NONLAZY (X86_XCR0_BNDREGS | X86_XCR0_BNDCSR | X86_XCR0_PKRU)
+39:#define XSTATE_LAZY    (XSTATE_ALL & ~XSTATE_NONLAZY)
+40:#define XSTATE_XSAVES_ONLY         0
+static inline bool xstate_all(const struct vcpu *v)
+{
+    /*
+     * XSTATE_FP_SSE may be excluded, because the offsets of XSTATE_FP_SSE
+     * (in the legacy region of xsave area) are fixed, so saving
+     * XSTATE_FP_SSE will not cause overwriting problem with XSAVES/XSAVEC.
+     */
+    return (v->arch.xsave_area->xsave_hdr.xcomp_bv &
+            XSTATE_COMPACTION_ENABLED) &&
+           (v->arch.xcr0_accum & XSTATE_LAZY & ~XSTATE_FP_SSE);
+}
+void vcpu_restore_fpu_nonlazy(struct vcpu *v, bool need_stts)
+{
+    /* Restore nonlazy extended state (i.e. parts not tracked by CR0.TS). */
+    if ( !v->arch.fully_eager_fpu && !v->arch.nonlazy_xstate_used )
+        goto maybe_stts;
+
+    ASSERT(!is_idle_vcpu(v));
+
+    /* Avoid recursion */
+    clts();
+
+    /*
+     * When saving full state even with !v->fpu_dirtied (see vcpu_xsave_mask()
+     * above) we also need to restore full state, to prevent subsequently
+     * saving state belonging to another vCPU.
+     */
+    if ( v->arch.fully_eager_fpu || (v->arch.xsave_area && xstate_all(v)) )
+    {
+        if ( cpu_has_xsave )
+            fpu_xrstor(v, XSTATE_ALL);
+        else
+            fpu_fxrstor(v);
+
+        v->fpu_initialised = 1;
+        v->fpu_dirtied = 1;
+
+        /* Xen doesn't need TS set, but the guest might. */
+        need_stts = is_pv_vcpu(v) && (v->arch.pv.ctrlreg[0] & X86_CR0_TS);
+    }
+    else
+    {
+        fpu_xrstor(v, XSTATE_NONLAZY);
+        need_stts = true;
+    }
+
+ maybe_stts:
+    if ( need_stts )
+        stts();
+}

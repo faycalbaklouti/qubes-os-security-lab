@@ -11,6 +11,8 @@ Usage:
   matrix_bot.py read [N]               print the last N messages of the status room (default 20)
   matrix_bot.py note TEXT...           post a one-line [agent] note (lane started/finished)
   matrix_bot.py edit [--public] EVENT FILE   replace the text of an earlier post
+  matrix_bot.py redact EVENT [REASON...]     remove one of our own posts from the status room
+  matrix_bot.py pin EVENT [--unpin OLD]      pin one of our posts in the status room (and unpin OLD)
   matrix_bot.py watch                  fallback: sync once; print new maintainer/user messages for the watcher
   matrix_bot.py wait [SECONDS]         fast path: long-poll, exit as soon as the user or an ITL maintainer writes
 
@@ -403,14 +405,14 @@ KIND_WORDS = {'sec': ('security fix', 'security issue'), 'bug': ('bug fix', 'bug
 TECH_BITS = re.compile(r'\s*\((?:head|tree|signed|COMMENT|APPROVE|post_apply|resubmit_apply|judge|lane|text by|council)\b[^()]*\)'
                        r'|\b(?:signed|tree|head) [0-9a-f]{7,40}\b,?|\s*verdict [\w.-]+\.json|;?\s*item [\w.-]+'
                        r'|[,;]?\s*(?:Message-ID|In-Reply-To) <[^>]*>|[,;]?\s*refused=\{[^}]*\}|[,;]?\s*Sent uid \d+'
-                       r'|\s*\(To [^()]*\)|[;,]?\s*(?:judged \w+ in )?verdict [\w.-]+')
+                       r'|\s*\(To [^()]*\)|[;,]?\s*(?:judged \w+ in )?verdict [\w.-]+|\s*<[\w.+-]+@[\w.-]+>') 
 
 
 def mail_recipients(text):
     """The recipients of a sent mail in plain words, without addresses: the room needs who was written to, not where."""
     text = re.sub(r'\s*<[^>]+>', '', text)
-    text = text.replace('security@xenproject.org', 'the Xen security team')
-    text = re.sub(r'\b([\w.-]+)@lists\.[\w.-]+', r'the \1 list', text)
+    text = text.replace('security@xenproject.org', 'the Xen security team').replace('security@kernel.org', 'the kernel security team')
+    text = re.sub(r'\b([\w.-]+)@(?:lists\.[\w.-]+|vger\.kernel\.org)', r'the \1 list', text)
     text = re.sub(r'\(Cc ([^()]*)\)', r'(copy to \1)', text)
     return re.sub(r'\b[\w.+-]+@[\w.-]+\.\w+', 'a maintainer', text)
 
@@ -540,7 +542,7 @@ def describe_action(line, reply_line=None):
                     + (f' It fixes {fixes.group(1)}.' if fixes and is_pr else ''))
     except Exception as err:
         print(f'digest: no GitHub details for {t[:90]!r}: {type(err).__name__}: {err}', file=sys.stderr)
-    return re.sub(r'\s{2,}', ' ', strip_lane_ids(TECH_BITS.sub('', t))).strip()
+    return re.sub(r'\s{2,}', ' ', re.sub(r'\s*\(\W*\)', '', strip_lane_ids(TECH_BITS.sub('', t)))).strip()
 
 
 def describe_actions(lines):
@@ -683,6 +685,26 @@ def cmd_redact(args):
     print(api('PUT', f'/_matrix/client/v3/rooms/{room}/redact/{urllib.parse.quote(eid)}/{txn}', {'reason': reason}).get('event_id'))
 
 
+def cmd_pin(args):
+    """pin EVENT_ID [--unpin OLD_ID]: add one of our own posts to the status room's pinned messages, optionally
+    dropping an older pin it replaces. Refuses other people's messages."""
+    require_orchestrator()
+    s = load()
+    unpin = None
+    if '--unpin' in args:
+        i = args.index('--unpin')
+        unpin = args[i + 1]
+        del args[i:i + 2]
+    eid = args[0]
+    room = urllib.parse.quote(s['room'])
+    ev = api('GET', f'/_matrix/client/v3/rooms/{room}/event/{urllib.parse.quote(eid)}')
+    if ev.get('sender') != ME:
+        sys.exit('matrix_bot: not our post; refusing to pin')
+    pinned = api('GET', f'/_matrix/client/v3/rooms/{room}/state/m.room.pinned_events').get('pinned', [])
+    pinned = [p for p in pinned if p not in (eid, unpin)] + [eid]
+    print(api('PUT', f'/_matrix/client/v3/rooms/{room}/state/m.room.pinned_events', {'pinned': pinned}).get('event_id'))
+
+
 def cmd_read(args):
     n = int(args[0]) if args else 20
     flt = urllib.parse.quote(json.dumps({'types': ['m.room.message']}))
@@ -823,7 +845,7 @@ def main():
         sys.exit(__doc__)
     c, args = sys.argv[1], sys.argv[2:]
     {'create': lambda: cmd_create(), 'post': lambda: cmd_post(args), 'digest': lambda: cmd_digest(),
-     'read': lambda: cmd_read(args), 'watch': lambda: cmd_watch(), 'wait': lambda: cmd_wait(args), 'edit': lambda: cmd_edit(args), 'note': lambda: cmd_note(args), 'board': lambda: cmd_board(args), 'redact': lambda: cmd_redact(args)}[c]()
+     'read': lambda: cmd_read(args), 'watch': lambda: cmd_watch(), 'wait': lambda: cmd_wait(args), 'edit': lambda: cmd_edit(args), 'note': lambda: cmd_note(args), 'board': lambda: cmd_board(args), 'redact': lambda: cmd_redact(args), 'pin': lambda: cmd_pin(args)}[c]()
 
 
 if __name__ == '__main__':

@@ -8,6 +8,8 @@ import subprocess
 import sys
 import time
 
+import proof_step
+
 L = '/home/user/sec/ledger'
 R = '/srv/qubes-lab/runs/completion-20261212'
 REQUESTS = f'{L}/resume-requests'
@@ -127,8 +129,9 @@ def ask_priority_judge(item, target, reason):
 
 # The proof step holds an item whose proof README its authorship check can't trace to a Claude transcript (it was written
 # by an earlier lane whose transcript is gone). Its own lane rewrites the README and names itself; the proof step then
-# checks again and releases the hold by itself.
-PROOF_AUTHORSHIP = r'''
+# checks again and releases the hold by itself. Only proof_step.py's own whole record counts (its AUTHORSHIP_HOLD): a
+# hold with a hand-written part too waits for whoever wrote that part.
+PROOF_AUTHORSHIP = proof_step.AUTHORSHIP_HOLD + r'''
 import glob, json, os, sys
 Q = sys.argv[1]
 RUNS = os.path.dirname(Q)
@@ -136,7 +139,7 @@ out = {}
 for p in sorted(glob.glob(f'{Q}/held/RESUBMIT-V3-*.md')):
     i = os.path.basename(p)[:-3]
     text = open(p).read()
-    if 'Reason (proof_step.py)' not in text or 'authorship check failed' not in text:
+    if not authorship_hold(i, text):
         continue
     try:
         lane = json.load(open(f'{Q}/items/{i}.json')).get('lane') or ''

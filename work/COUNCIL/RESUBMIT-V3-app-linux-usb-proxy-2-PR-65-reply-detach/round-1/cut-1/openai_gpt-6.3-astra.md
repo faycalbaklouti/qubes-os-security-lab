@@ -1,0 +1,4 @@
+REPLACE "Fixed: the detach handler now marks the device" WITH "The handler now marks the device" because the thread identifies the handler and the change answers the review directly.
+REPLACE "only once qubes.USBDetach succeeds. Any exception, including a paused backend, leaves it listed as attached." WITH "only after qubes.USBDetach succeeds; on any exception it stays listed as attached." because the test and live result both name the paused backend.
+REPLACE "test_033 covers a failed detach, both with exit 1 and with a paused backend." WITH "test_033 covers detach failures on exit 1 and with a paused backend." because both cases fit without the extra conjunction.
+REPLACE "On Qubes OS 4.3.2, when the backend was paused the device stayed listed, and detach worked after unpausing:" WITH "On Qubes OS 4.3.2, the device stayed listed while the backend was paused and detached after unpausing:" because the shorter sentence preserves both live results.

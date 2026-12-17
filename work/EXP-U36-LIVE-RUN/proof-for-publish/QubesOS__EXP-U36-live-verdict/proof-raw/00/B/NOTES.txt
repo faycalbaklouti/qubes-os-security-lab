@@ -1,0 +1,58 @@
+Run notes for environment B (Qubes OS R4.4 development build, private nested lab)
+
+Who ran it: Claude Opus 5.5 (anthropic/claude-opus-5-5), driving the lab over ssh from a separate host. Commands with their times: commands-B.txt. Scripts: lab/ (passwords replaced by REDACTED).
+
+Why a new lab: the plan's section 1.3 boots an overlay of a saved R4.4 image on a host that no longer answers. This run
+installed the same signed development ISO that image came from, Qubes-devel.202612061907, in a new throwaway nested
+virtual machine on the lab host, then updated it. Nothing in it was built by us.
+
+1. ISO (prep.log): good signatures from the Qubes OS Weekly Builds Signing Key
+   9B7E61D3BB70C4B1335CE5B67B72A119CCCA57BB on the image and on its DIGESTS file; SHA-256
+   e74fdfb9a4e212b49aa7906cdc2968974dd244bf8d8b580da1121a2e354d7b2a and SHA-512 match.
+2. Machine (lab/boot-u36v.sh): QEMU q35 with an emulated VT-d IOMMU, 8 vCPUs and 16 GiB, an e1000e network card for
+   sys-net (the updates downloaded through sys-firewall and sys-net), no USB controller, guest memory not mergeable (mem-merge=off).
+3. Install (install.info; kickstart in lab/inst-u36v.sh): unattended, with the initial setup at first boot. The first
+   attempt (install-attempt1.info) used an unencrypted layout; the installer then asked for a disk passphrase on the
+   console, so it was stopped and the second attempt used an encrypted layout.
+4. Initial setup (screens/): the screen showed the kickstart's choices; the only change was unchecking the USB qube,
+   because the machine has no USB controller. It ran to the end without an error: templates fedora-44-xfce (default),
+   debian-13-xfce, whonix-gateway-18 and whonix-workstation-18; sys-net, sys-firewall (disposable), sys-whonix,
+   anon-whonix, personal, work, untrusted, vault, default-dvm with preloaded disposables, default-mgmt-dvm.
+5. Lab-only settings (labfix.log): qrexec_timeout 600 for sys-net, sys-firewall and sys-whonix, and
+   default_qrexec_timeout 600, as in the saved image the plan names; a root login on the hvc1 console and sshd on a
+   virtio serial port for the lab's own access; the screensaver, screen lock and display power saving switched off
+   in the dom0 desktop session, which step A3 of item 01 uses.
+6. Update (update.log; package lists before and after: rpm-before-update.txt, rpm-after-update.txt): dom0 from the
+   development release's current-testing repository (qubes-dom0-current-testing), rc=0, 59 packages changed or
+   added, then `--check-only` rc=0; fedora-44-xfce `dnf -y upgrade` rc=0; debian-13-xfce `apt-get upgrade` rc=0.
+   The Whonix templates were left as installed, as the plan says: dom0's rpm database has no package for them and
+   their os-version feature is 18 (end of update.log). The ISO carries them as qubes-template-whonix-gateway-18 and
+   qubes-template-whonix-workstation-18 99.0.0-202609241237 (iso-template-packages.txt), and the initial setup
+   installs the templates from these files. dom0 was rebooted afterwards so that the running kernel is the updated
+   one. At the reboot the disk passphrase prompt showed only on the lab screen, so it was typed there with
+   lab/ui.py instead of the unlock helper.
+7. Versions after the update: V-B-u36v.log (Qubes release 4.4.1 (Rdevel), dom0 kernel 6.18.68-1.qubes.34.fc41, Xen
+   4.22.0, qubes-core-dom0 4.4.1-1.99.fc41, qubes-core-qrexec-dom0 4.4.2-1.23.fc41, python3-qubesadmin
+   4.4.3-1.68.fc41, addons whonix 4.4.0-1.4 and kicksecure 4.3.2-1.6). All 12 hashed files match origin/main of the
+   audited upstream clones (upstream-hashes-B.txt, upstream-compare-B.txt; plan section 1.3 command run as
+   lab/upstream-hashes-B.sh).
+8. KSM: off everywhere. dom0 `/sys/kernel/mm/ksm/run` is 0 (hdr line of every log); on the virtualization host it is
+   0 and QEMU ran with mem-merge=off at all three readings in L0-u36v.txt (after the first boot, after the reboot and
+   before the stop). The plan expected KSM on at its host; no R4.4 result here is a timing or memory result.
+9. Steps run (plan section 3, B): V, item 01 (01-B1, 01-B-prompt1 with the screenshot, 01-B-prompt2, 01-B2), item 02
+   (02-B-path1, 02-B-recover, 02-B-path2, 02-B-recover, 02-B-clean), item 05, item 06 (06-B1 to 06-B5), cleanup.
+   Items 03 and 04 were not run on B: this run covered items 01, 02 and 06, which needed features missing from the
+   tested 4.3.2 build, and item 05. Each step ran in dom0 as
+   `cd /root/e2e/EXP-U36-VER-GPT2 && nohup bash steps/<step>.sh <args> > <log> 2>&1 < /dev/null &`
+   (lab/start-step.sh), and its log was copied after its `# END` line (lab/wait-step.sh). The kit passed
+   `sha256sum -c SHA256SUMS` before it was copied into dom0 and again inside dom0 (kit-check.txt, 30 files).
+10. The kit ran unchanged. Its shared-host check lists two dom0 processes that run all the time (quiet_check in
+    V-B-u36v.log and cleanup-B-u36v.log); the plan runs no locked step on B, so this has no effect.
+11. Cleanup (cleanup-B-u36v.log): no e2e-u36v qube and no e2e-u36v policy file left, no qube stores active_template,
+    rpm -V shows the same single line as at the start (`.M....... /var/run/qubes`), qubesd active. The lab was then
+    shut down (QEMU exited at 16:54:43Z, after the last line of L0-u36v.txt) and its directory with the virtual disk
+    was deleted: at 17:09:49Z the directory no longer existed and no QEMU process of the lab was running.
+12. The lab host was shared with other lanes' work during the run; its load was high at times, which made the
+    system qubes slow to start.
+13. Plan section 6 (RESULTS.md, results.json) was not written by this runner: the verdicts come from the separate
+    one-shot step (../../../verdict/B/).

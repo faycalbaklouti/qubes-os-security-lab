@@ -1,0 +1,1 @@
+Fixed: the detach handler now marks the device "not attached" only once qubes.USBDetach succeeds. Any exception, including a paused backend, leaves it listed as attached. test_033 covers a failed detach, both with exit 1 and with a paused backend. On Qubes OS 4.3.2, when the backend was paused the device stayed listed, and detach worked after unpausing: PROOF_URL

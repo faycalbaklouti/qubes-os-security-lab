@@ -7,7 +7,7 @@ put your own values in place of the placeholders, and make the file readable by 
 | Template | Put it at | Read by |
 |---|---|---|
 | `home/aws.example` | `~/aws`, plus `~/aws2` and so on for more AWS accounts | `ops/tools/cloud/awsops.py`, `ops/tools/egress_allow.py`, `ops/tools/cloud/aws_lab_launch.py` |
-| `home/ghub.example` | `~/ghub` | every tool that calls the GitHub API or pushes to the tracker |
+| `home/github.example` | `~/ghub` | every tool that calls the GitHub API or pushes to the tracker |
 | `home/hetzner.example` | `~/hetzner` | `ops/tools/egress_allow.py` (firewall of the lane runner) |
 | `home/ovh.example` | `~/ovh`, plus `~/ovh3` and so on for more OVH accounts | `ops/tools/cloud/cloud.py` and the `ovh_*.py` tools |
 | `home/matrix-org-tok.example` | `~/matrix-org-tok` | `ops/tools/matrix/matrix_bot.py` |

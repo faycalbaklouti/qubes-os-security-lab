@@ -1,0 +1,44 @@
+# Commands of the environment B run (UTC, 17 December 2026). The scripts are in lab/ next to this file.
+# "host" is the virtualization host (as the lab user, in the lab's own directory); "dom0" is the lab's dom0.
+14:52:51  bash bin/prep-u36v.sh > logs/prep.log         # copy the ISO, check signatures and digests, extract Xen, kernel, initrd
+14:54:04  bash bin/inst-u36v.sh > logs/install.log      # attempt 1, stopped at 15:00: the installer asked for a disk passphrase
+15:00:38  bash bin/inst-u36v.sh > logs/install.log      # attempt 2 (encrypted layout), powered off at 15:09:05
+15:10:58  LAB_SMP=8 LAB_MEM=16384 bash bin/boot-u36v.sh # first boot; bin/unlock-wait-r44dev.py typed the disk passphrase at 35 s
+15:11:23  L0.txt line (host identity, host KSM, QEMU mem-merge)
+15:13-15:15  initial setup on the lab screen (bin/ui.py click): QUBES OS spoke, USB qube unchecked, Done, Finish Configuration
+15:38     initial setup finished; root login on hvc1 (bin/wait-dom0.py)
+15:41:34  dom0: bash /root/e2e/u36v-lab/labfix-u36v.sh   # lab-only settings, log /root/e2e/u36v-lab/labfix.log
+15:42:14  dom0: setsid -f bash /root/e2e/u36v-lab/update-u36v.sh   # update, log /root/e2e/u36v-lab/update.log
+15:45:20  dom0 update done (openssh-server rc=0, full update rc=0, check-only rc=0, 59 packages changed)
+15:49     dom0: systemctl enable --now sshd.service; systemctl restart lab-virtio-sshd.service   # host keys, then sshd -i on the virtio port
+15:49     host: ssh -F /srv/e2e/u36v/vm/mux/ssh_config dom0 'hostname; cat /proc/sys/kernel/random/boot_id'   # mux works
+15:50     host: scp -F ... -r kit/bin kit/steps kit/SHA256SUMS dom0:/root/e2e/EXP-U36-VER-GPT2/; sha256sum -c in dom0: 30 OK
+16:07:25  update done: debian-13-xfce apt-get upgrade rc=0 16:07:14, fedora-44-xfce dnf upgrade rc=0 15:57:01
+16:08:27  host: bash bin/reboot-u36v.sh   # qvm-shutdown --all --wait; systemctl reboot; unlock and wait for dom0
+16:14     host: bin/ui.py u36v type '<disk passphrase>\n'   # disk passphrase typed with ui.py instead of the helper: the prompt showed only on the lab screen, and the helper read an early 'cryptsetup.target' line as the switch to the real root
+16:17:24  host: L0.txt line 2 (after the reboot)
+16:18     greeter: bin/ui.py click 688 405; type the user password   # dom0 desktop session for step A3
+16:20     dom0: bash /root/e2e/u36v-lab/desktop-u36v.sh   # screensaver, lock and DPMS off
+16:23:52  host: bash bin/start-step.sh V V-B-u36v.log; bin/wait-step.sh   # dom0: cd /root/e2e/EXP-U36-VER-GPT2 && nohup bash steps/V.sh > V-B-u36v.log
+16:24     lab host: bash upstream-hashes-B.sh > upstream-hashes-B.txt   # plan 1.3, B=origin/main, as a script file
+16:24:51  host: bash bin/start-step.sh 01-B1 01-B1-B-u36v.log
+16:26:56  host: bash bin/start-step.sh 01-B-prompt1 01-B-prompt1-B-u36v.log   # dialog check A3, part 1
+16:27:16  host: bin/ui.py u36v shot /srv/e2e/u36v/01-A3-dialog.png   # full lab screen with the dialog
+16:27:42  host: bash bin/start-step.sh 01-B-prompt2 01-B-prompt2-B-u36v.log   # Escape closes the dialog; never OK
+16:28:36  host: bash bin/start-step.sh 01-B2 01-B2-B-u36v.log
+16:33:40  host: bash bin/start-step.sh 02-B-path1 02-B-path1-B-u36v.log
+16:35     host: bash bin/start-step.sh 02-B-recover 02-B-recover-path1-B-u36v.log   # P1-4 ended with qubesd failed
+16:36:09  host: bash bin/start-step.sh 02-B-path2 02-B-path2-B-u36v.log
+16:40     host: bash bin/start-step.sh 02-B-recover 02-B-recover-path2-B-u36v.log   # P2-4 ended with qubesd failed
+16:40     host: bash bin/start-step.sh 02-B-clean 02-B-clean-B-u36v.log
+16:41:10  host: bash bin/start-step.sh 05 05-B-u36v.log   # 03 and 04 not run on B: this run covered items 01, 02, 05 and 06
+16:44:57  host: bash bin/start-step.sh 06-B1 06-B1-B-u36v.log
+16:48:00  host: bash bin/start-step.sh 06-B2 06-B2-B-u36v.log
+16:48:15  host: bash bin/start-step.sh 06-B3 06-B3-B-u36v.log
+16:50:41  host: bash bin/start-step.sh 06-B4 06-B4-B-u36v.log
+16:52:13  host: bash bin/start-step.sh 06-B5 06-B5-B-u36v.log
+16:52:54  host: bash bin/start-step.sh cleanup cleanup-B-u36v.log
+16:54:17  host: L0.txt line 3 (before the stop), then the lab was shut down
+16:54:43  host: QEMU of the lab exited
+17:09:49  host: ls /srv/e2e/u36v   # No such file or directory: the lab directory with its virtual disk is deleted; no QEMU process of the lab
+17:13:27  host: xorriso -indev <the verified ISO> -find /Packages -name 'qubes-template-*' > iso-template-packages.txt

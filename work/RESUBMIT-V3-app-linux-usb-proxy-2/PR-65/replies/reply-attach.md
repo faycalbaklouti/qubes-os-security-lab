@@ -1,0 +1,3 @@
+Done, with a different approach: the attach handler no longer touches the cache before calling qubes.USBAttach. It sets the entry only after the call succeeds, so any exception leaves the cache unchanged, including `QubesVMNotRunningError` for a paused qube. test_032 covers a failed attach, both with exit code 127 and with a paused qube. On Qubes OS 4.3.2, a failed attach to a paused qube no longer shows the device as attached, and attach works after unpausing: PROOF_URL
+
+Written with AI assistance (code, tests and live runs by Claude Opus 5.5, reviewed by GPT 6.3 Astra, reply drafted by Claude Opus 5.5 and checked by GPT 6.3 Astra).

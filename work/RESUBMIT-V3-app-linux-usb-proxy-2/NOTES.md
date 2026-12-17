@@ -55,3 +55,12 @@ guide read: qubes-app-linux-usb-proxy 2026-12-17T14:37:25Z (references/repos/qub
 - core-admin fb2b66d checked: run_service raises QubesVMNotRunningError("Domain ... is paused") before qrexec (qubes/vm/qubesvm.py); DeviceCollection.attach/detach fire device-attach/device-detach after the pre-event handler (qubes/devices.py); utils.device_list_change fires device-attach/detach for changes it sees and then replaces devices_cache[backend] with what QubesDB says.
 - The cache update before the call comes from a505ce71 (marmarek, 2019, "Send events even when device is attached/detached by alternative method"); it keeps the QubesDB watch from sending a second event during the call.
 
+
+## Work log 17 Dec (Claude Opus 5.5)
+- Design per ben's review: cache set only after a successful call; on_qdb_change holds a busy port's cached value (flag if QubesDB differed); _release_port re-runs the comparison when something was held; _hold_port refuses a second call on the port. Commit order: timing fix first (stands on main), then fbe494a + backend fix squashed (ben allowed), then tests.
+- Council: plan r1 blocking 5 (answered), patch r2 blocking 1 (uncached port, answered), shape r3 shrink on 39411d8b (2 removals applied -> 642897d8, the pre-r2 tree). Held for shape r4 (GRANT-ROUND-4).
+- Unit arms (aws2, core-admin fb2b66d, core-qrexec af10573): 15/15/22 per commit; 227e4ad fails 4 new tests; without hold 034+036, without re-run 035+036, without refusal 037.
+- Live perf3bm 15:20-15:32 UTC (boot_id 7824a2b8, KSM 0), packages stock 4.3.6, v4.pr65head (227e4ad), v4.head (tree 642897d8), v4.nohold: see SUMMARY.md table; G without hold 10 attach events vs 5.
+- Duplication counts (C3.7): cache write per handler 1 on base, 1 on head (moved after the call); hold/release/refusal 1 place each.
+- Queue: items -PR-65, -PR-65-reply-attach/-detach/-events (priority maintainer), held notes for all four.
+

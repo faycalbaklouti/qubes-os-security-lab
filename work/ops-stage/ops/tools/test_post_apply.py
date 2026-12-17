@@ -24,6 +24,7 @@ TOKEN = "gh" + "p_" + secrets.token_hex(18)
 ME = pa.ME
 US = (ME, "133955468+faycalbaklouti@users.noreply.github.com")
 SLUG = "QubesOS/r"
+REPO_URL = "https://github.com/" + SLUG
 SEC_LEAD = ("Security grounds: a malicious qube that controls only its own qrexec calls can reach a second service "
             "in the target qube. Shown on Qubes OS 4.3.2.")
 MODELS = "Models used: finding by Claude Fable 5.2, patch by Claude Fable 5.2, text by Claude Fable 5.2."
@@ -500,6 +501,79 @@ def test_comment_edit_pull_review_comment_mismatch_holds(env):
     assert "old_body_sha256 differs" in held_text(env)
     assert old_c["body"] == "live body changed\n"
     assert not changes(env)
+
+
+def write_comment_edit(env, comment, number, item_over=None, **over):
+    """Queue an approved edit of `comment` for thread #number; '{id}' in an override becomes the comment's ID."""
+    def filled(d):
+        return {k: v.format(id=comment["id"]) if isinstance(v, str) else v for k, v in (d or {}).items()}
+    target = "%s#%d" % (SLUG, number)
+    env.write_item("comment-edit", body=COMMENT,
+                   item_over=dict({"target": target, "comment_id": comment["id"]}, **filled(item_over)),
+                   **dict({"target": target, "target_state_seen": "open", "last_other_activity_seen": env.seen,
+                           "comment_id": comment["id"], "old_body_sha256": sha(comment["body"])}, **filled(over)))
+
+
+def comment_bodies(env):
+    return {c["id"]: c["body"] for c in env.gh.comments}
+
+
+@pytest.mark.parametrize("on, review, item_over, over", [
+    (5, False, {"comment_type": "issue-comment"}, {"comment_type": "issue-comment"}),
+    (1, True, {"comment_type": "pull-review-comment", "target_url": REPO_URL + "/pull/1#discussion_r{id}"},
+     {"comment_type": "pull-review-comment"}),
+    (5, False, {"comment_id": None}, {}),
+    (5, False, {"comment_id": None, "target": REPO_URL + "/issues/5#issuecomment-{id}"}, {"comment_id": None}),
+    (1, True, {"comment_id": None, "target": REPO_URL + "/pull/1#discussion_r{id}"}, {"comment_id": None}),
+])
+def test_comment_edit_each_accepted_shape(env, on, review, item_over, over):
+    comment = env.gh.add_comment(SLUG, on, iso(-40), user=ME, body="our comment on #%d\n" % on, review=review)
+    write_comment_edit(env, comment, on, item_over, **over)
+    assert pa.main(["T-1"]) == 0
+    assert comment["body"] == COMMENT
+    assert changes(env) == [("PATCH", "/repos/%s/%s/comments/%d" % (SLUG, "pulls" if review else "issues",
+                                                                     comment["id"]))]
+
+
+@pytest.mark.parametrize("on, review, number, comment_type, reason", [
+    (7, False, 5, None, "comment {id} is not on issue QubesOS/r#5"),
+    (7, False, 5, "issue-comment", "comment {id} is not on issue QubesOS/r#5"),
+    (8, True, 1, "pull-review-comment", "review comment {id} is not on pull request QubesOS/r#1"),
+    (8, True, 5, "pull-review-comment", "review comment {id} is not on issue QubesOS/r#5"),
+    (1, False, 1, "pull-review-comment", "review comment {id} is not on pull request QubesOS/r#1"),
+])
+def test_comment_edit_outside_the_approved_thread_holds(env, on, review, number, comment_type, reason):
+    comment = env.gh.add_comment(SLUG, on, iso(-40), user=ME, body="our comment on #%d\n" % on, review=review)
+    before = comment_bodies(env)
+    write_comment_edit(env, comment, number, {"comment_type": comment_type}, comment_type=comment_type)
+    assert pa.main(["T-1"]) == 1
+    assert reason.format(id=comment["id"]) in held_text(env)
+    assert comment_bodies(env) == before
+    assert not changes(env)
+    assert_released(env)
+
+
+@pytest.mark.parametrize("item_over, over, msg", [
+    ({"comment_id": 1}, {}, "contradictory comment IDs"),
+    ({"target": REPO_URL + "/issues/5#issuecomment-1"}, {}, "contradictory comment IDs"),
+    ({"comment_id": None, "target": REPO_URL + "/issues/5#issuecomment-{id}",
+      "target_url": REPO_URL + "/issues/5#issuecomment-1"}, {"comment_id": None}, "contradictory comment IDs"),
+    ({"comment_type": "pull-review-comment"}, {"comment_type": "issue-comment"}, "contradictory comment types"),
+    ({"target_url": REPO_URL + "/issues/5#discussion_r{id}"}, {"comment_type": "issue-comment"},
+     "contradictory comment types"),
+    ({}, {"comment_type": "review"}, "verdict comment_type 'review' is not issue-comment or pull-review-comment"),
+    ({"comment_id": True}, {"comment_id": None}, "needs an integer comment_id"),
+])
+def test_comment_edit_contradictions_refuse(env, capsys, item_over, over, msg):
+    comment = env.gh.add_comment(SLUG, 5, iso(-40), user=ME, body="our comment on #5\n")
+    before = comment_bodies(env)
+    write_comment_edit(env, comment, 5, item_over, **over)
+    assert pa.main(["T-1"]) == 2
+    assert msg in capsys.readouterr().err
+    assert comment_bodies(env) == before
+    assert not env.gh.requests
+    assert not os.listdir(env.queue / "held") and not os.listdir(env.queue / "done")
+    assert_released(env)
 
 
 @pytest.mark.parametrize("title, template, type_id", [

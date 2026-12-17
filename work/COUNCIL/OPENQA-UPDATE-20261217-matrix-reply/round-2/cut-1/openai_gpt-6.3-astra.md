@@ -1,0 +1,5 @@
+REPLACE "One failure does come from our code: `system_tests_dispvm`." WITH "Our code caused one failure: `system_tests_dispvm`." because the emphasis adds no information.
+REPLACE "So when `test_016_preload_race_less` lowers the preload maximum" WITH "When `test_016_preload_race_less` lowers the preload limit" because the causal link is already clear.
+REPLACE "Cherry-picking the cancellation commits to release4.3 doesn't work as is." WITH "The cancellation commits don't work as is on release4.3." because the previous sentence already establishes the backport context.
+REPLACE "For release4.3, would you prefer a PR or a revert of qubes-core-admin#1005?" WITH "Would you prefer a PR or a revert of qubes-core-admin#1005?" because the release is already clear.
+REPLACE "Restoring a backup in a disposable fails because the new tag protection meets the older client in the Debian and Whonix templates." WITH "Backup restore in a disposable fails because the new tag protection conflicts with the older client in Debian and Whonix templates." because the shorter wording states the incompatibility directly.

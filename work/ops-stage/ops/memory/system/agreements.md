@@ -43,6 +43,7 @@ description: Agreements - standing working agreements with my person, with how o
 - [global] Bring all already-submitted PRs and issues to the same current standard, with no pacing on that rework (no one-open-PR-per-repo limit for rework pushes). <!-- id: b556a07d19; by: agent; n: 1; since: 2026-12-16; last: 2026-12-16; status: active -->
 - [global] Do not answer questions the user addresses to the maintainers in the Matrix status room (e.g. "Thoughts?"); they are not meant for the agent. <!-- id: c5c015b446; by: agent; n: 1; since: 2026-12-16; last: 2026-12-16; status: active -->
 - [global] Never post Matrix status updates about the user's own manual GitHub comments or posts; delete any that were already sent. <!-- id: f7cc63ad0d; by: agent; n: 1; since: 2026-12-16; last: 2026-12-16; status: active -->
+- [global] Keep GPT 6.3 Astra out of every fallback path of the main orchestrator session; it must run on Opus 5.5 and never be switched to Astra by any fallback or restore logic. <!-- id: 3aa8deea8f; by: agent; n: 1; since: 2026-12-17; last: 2026-12-17; status: active -->
 - [global] Always review every change, code above all, with at least one model of another family than its writer; apply corrections and re-review if necessary, and name that reviewer in the disclosure. <!-- id: 63fd1c7791; by: agent; n: 1; since: 2026-12-17; last: 2026-12-17; status: active -->
 - [global] Keep all non-secret agent instructions, skills, tools, configs and a rebuild guide pushed to the public tracker (ops/), with secrets replaced by named placeholders, so anyone can reproduce the setup without the decryption key. <!-- id: 6dff593c52; by: agent; n: 1; since: 2026-12-17; last: 2026-12-17; status: active -->
 - [global] Use curl-cffi (browser impersonation) and/or fetch from the remote aws IP to get past bot protection when fetching public pages; prefer public mirrors where they exist. <!-- id: bb5c713a7a; by: agent; n: 1; since: 2026-12-17; last: 2026-12-17; status: active -->
@@ -104,3 +105,4 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: f3189cb61ec3bbb1d9ca2192011910055c66b20d959e6e7dd28cbb585aad2918 -->
 <!-- agreement-event: f435f717ea1fc367ab700101ac45d9183bb4fa0ab76b6776487014e4fb3eb3dd -->
 <!-- agreement-event: f5a8c1d6b79e87c7020924b7307be4b69d2abd12ce77cfc2828a421a788435a4 -->
+<!-- agreement-event: ff45b094a7dc7da14d3ac0d385e23fb1fbed8a6b74d8d7f719a297d5460590ef -->

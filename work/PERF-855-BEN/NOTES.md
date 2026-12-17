@@ -134,3 +134,30 @@ p855 on aws (no R4.4 host reachable: aws3, aws4, e2e1 time out on SSH since at l
 Qubes-devel.202612061907 (sha256 e74fdfb9..., DIGESTS signature good from 9B7E61D3BB70C4B1335CE5B67B72A119CCCA57BB),
 installed 14:43-14:51Z, initial setup 14:58-15:05Z (fedora-44-xfce only, no Whonix), dom0 "type": "pv" (xl list -l 0).
 Host: aws, Intel Xeon 6975P-C, 32 vCPU, KSM run=0, QEMU mem-merge=off for the lab.
+
+
+## Resume after context compaction, 17 Dec 17:20 UTC (Claude Opus 5.5 via ai-gateway-anthropic, see out.jsonl)
+skills loaded: qubes-submission-council, qubes-description-quality, qubes-code-quality, clear-human-communication 2026-12-17T17:22Z
+guide read: qubes-core-admin 2026-12-17T17:22Z
+model: anthropic/claude-opus-5-5 until the retry engine moved the session to ai-gateway-anthropic/claude-opus-5-5 (same model, other route)
+
+### GitHub after the orchestrator's note
+QubesOS/qubes-core-admin#855: last update 2026-12-17T10:14:08Z (ben's issuecomment 7802603899), 5 comments, nothing newer
+(API, 17:2x UTC). ben-grande/qubes-core-admin#1: ben's issuecomment 7802448975 (10:08 UTC) only, no reviews (snapshot
+taken 16:53 UTC).
+
+### Duplicate search (before the QubesOS PR)
+tracker docs/submissions.md (as of 09:04 UTC): ben-grande/qubes-core-admin#1 is our only item on device listing caches,
+and ben asked to move it to QubesOS. JUDGE-QUEUE items: none on core-admin device caching besides PERF-855-BEN's own.
+Open PRs in QubesOS/qubes-core-admin matching "cache device": #855 (ben, the base of this work), #859 (ben, VM stats),
+#840 (piotrbartman, device busy attribute), #407, #871, #382 (unrelated). No duplicate.
+
+### run44b voided and re-run
+Two run44b.sh instances ran at once (SESSION stock-c start at 17:02:08 and 17:03:08 UTC): the chain monitor was
+restored after a session restart and started run44b again. Their package swaps interleaved (SWAP.log), three of the
+four session JSON files are missing, INTEG final exited in 3 s ("refusing to run until qubesd is disabled"), and
+e2e-p855-hvm plus sys-usb:sde on e2e-p855-f3 were left behind. bench/void-run44b.sh stopped the survivor, moved every
+output of that attempt to /root/p855/void-run44b-doubled/ (VOID.txt says why; nothing there is a measurement), restored
+the stock package (rpm -V: only .M /var/run/qubes, as after run44), removed the HVM qube and detached sde; the scene
+matches run44 (8 running qubes, 49 block devices, 22 PCI, sda-sdc on f1-f3). run44b.sh now takes a flock on
+/root/p855/run.lock, and runs once as the transient unit p855-run44b (started 17:18:44 UTC); the monitor only reads.

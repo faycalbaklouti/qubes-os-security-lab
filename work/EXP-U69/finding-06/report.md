@@ -1,21 +1,19 @@
-# xen/privcmd ioeventfd allows out-of-bounds vCPU indexing and unmapped page access
+# xen/privcmd: ioeventfd registration indexes past its single ioreq page [bug:low]
 
-When the kernel enables Xen privcmd eventfd support, a local caller with privcmd access can register up to 4096 vCPUs against a single 4 KiB ioreq page. The same path accepts an unrelated or unpopulated VMA and never pins that page against unmapping while interrupts can still fire.
+A privcmd user can register up to 4,096 vCPUs for one ioeventfd, but the kernel maps only the first page of the ioreq area, which holds 128 entries. An event for a higher vCPU number makes `ioeventfd_interrupt()` read and write past that page. The caller is a privileged user of `/dev/xen/privcmd` in the same domain, typically a device-model backend, so this is a robustness bug in that domain's kernel.
 
-Default Qubes OS 4.3.2 and R4.4 kernels disable `CONFIG_XEN_VIRTIO`, which compiles this code out. This bug is tracker-only for Qubes OS and noted for future virtio-enabled development kernels.
+Qubes OS kernels don't build this code. The ioeventfd support (`CONFIG_XEN_PRIVCMD_EVENTFD`) depends on `CONFIG_XEN_VIRTIO`, which `config-qubes` turns off because under a PV dom0 it behaves like the forced-grant mode. The R4.4 virtio work that would turn it on is reviewed separately.
 
-## Root cause
+## Where it is
 
-1. `privcmd_ioeventfd_assign()` (`drivers/xen/privcmd.c:1374` in 7.3.9, `:1373` in 6.18.68) accepts up to 4096 vCPUs. One 4 KiB page holds only 128 32-byte `struct ioreq` entries (`include/xen/interface/hvm/ioreq.h:35-49`). Yet `alloc_ioreq()` at line 1272 stores only the kernel address of the first page, and `ioeventfd_interrupt()` (`:1185`) indexes that pointer by `port->vcpu` up to 4095, accessing up to 124 KiB past the page.
-2. `alloc_ioreq()` (`:1263-1273`) uses `find_vma()`, which can return a VMA starting above the requested address. It also skips checking that the VMA belongs to `privcmd_vm_ops` and skips checking that the private page array is populated.
-3. `alloc_ioreq()` never pins the backing page or coordinates with `privcmd_close()`. Unmapping the VMA frees the page while bound event channels can still fire `ioeventfd_interrupt()`.
+Linux 6.18.68 `drivers/xen/privcmd.c` (the same code in 7.3.9):
 
-## Affected versions
+- `privcmd_ioeventfd_assign()` accepts `vcpus` from 1 to 4096.
+- `alloc_ioreq()` sets `kioreq->ioreq` to `page_to_virt(pages[0])`, the first page only, and finds the area with `find_vma()`, which can return a mapping that starts above the given address.
+- `ioeventfd_interrupt()` uses `&kioreq->ioreq[port->vcpu]`.
 
-- Linux `v6.18.68`, Linux `v7.3.9`, and `linux-next` (`3d13cb0c61f3`) when `CONFIG_XEN_PRIVCMD_EVENTFD=y`
+## What a fix has to do
 
-## Duplicate check
+Limit `vcpus` to the entries that fit in the mapped ioreq area (or map every page it covers), look the area up with `vma_lookup()` and check that it is a privcmd mapping with populated pages. No patch was written for this note.
 
-Distinct from earlier privcmd mmap-resource, mremap, irqfd, and PV-ioreq fixes, and absent from xenbits advisories through XSA-552.
-
-Written with AI assistance: Gemini 4 Neon performed the static source audit of Linux 6.18.68, 7.3.9, and linux-next without running a live test.
+Written with AI assistance: Gemini 4 Neon found the bounds gap by source review, and Claude Opus 5.5 re-read the code and the Qubes kernel configuration and wrote this note. Nothing was run.

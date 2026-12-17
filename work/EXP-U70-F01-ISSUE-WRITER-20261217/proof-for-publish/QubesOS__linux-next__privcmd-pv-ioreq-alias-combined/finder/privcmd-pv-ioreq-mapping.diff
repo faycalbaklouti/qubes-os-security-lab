@@ -1,0 +1,115 @@
+--- a/drivers/xen/privcmd.c
++++ b/drivers/xen/privcmd.c
+@@ -1177,6 +1177,7 @@
+ 	spinlock_t lock; /* Protects ioeventfds list */
+ 	struct list_head ioeventfds;
+ 	struct list_head list;
++	struct page *pv_page;
+ 	struct ioreq_port ports[] __counted_by(vcpus);
+ };
+ 
+@@ -1224,6 +1225,17 @@
+ 	return IRQ_HANDLED;
+ }
+ 
++static void ioreq_unmap_pv_page(struct privcmd_kernel_ioreq *kioreq)
++{
++	if (!kioreq->pv_page)
++		return;
++
++	HYPERVISOR_update_va_mapping((unsigned long)page_address(kioreq->pv_page),
++				     __pte_ma(0), UVMF_INVLPG | UVMF_ALL);
++	xen_free_unpopulated_pages(1, &kioreq->pv_page);
++	kioreq->pv_page = NULL;
++}
++
+ static void ioreq_free(struct privcmd_kernel_ioreq *kioreq)
+ {
+ 	struct ioreq_port *ports = kioreq->ports;
+@@ -1236,6 +1248,7 @@
+ 	for (i = kioreq->vcpus - 1; i >= 0; i--)
+ 		unbind_from_irqhandler(irq_from_evtchn(ports[i].port), &ports[i]);
+ 
++	ioreq_unmap_pv_page(kioreq);
+ 	kfree(kioreq);
+ }
+ 
+@@ -1245,8 +1258,9 @@
+ 	struct privcmd_kernel_ioreq *kioreq;
+ 	struct mm_struct *mm = current->mm;
+ 	struct vm_area_struct *vma;
+-	struct page **pages;
+ 	unsigned int *ports;
++	xen_pfn_t pv_mfn = 0;
++	bool pv_mapping;
+ 	int ret, size, i;
+ 
+ 	lockdep_assert_held(&ioreq_lock);
+@@ -1272,36 +1286,47 @@
+ 		goto error_kfree;
+ 	}
+ 
++	pv_mapping = vma->vm_private_data == PRIV_VMA_LOCKED;
++	if (pv_mapping) {
++		pv_mfn = vma->vm_pgoff;
++	} else {
++		struct page **pages = vma->vm_private_data;
++
++		kioreq->ioreq = (struct ioreq *)(page_to_virt(pages[0]));
++	}
+ 	mmap_write_unlock(mm);
+ 
+-	/* In a PV domain, we must manually map the pages into the kernel */
+-	if (vma->vm_private_data == PRIV_VMA_LOCKED) {
+-		/* This should never ever happen outside of PV */
++	/*
++	 * A PV domain has no kernel mapping of the ioreq frame: map it at the
++	 * address of an unpopulated page, which no other kernel code uses.
++	 */
++	if (pv_mapping) {
++		int num, err;
++
+ 		if (WARN_ON_ONCE(!xen_pv_domain())) {
+ 			ret = -EINVAL;
+ 			goto error_kfree;
+ 		}
+ 
+-		/* xen_remap_domain_mfn_array only really needs the mm */
+-		xen_pfn_t pfn = vma->vm_pgoff;
+-		int num, err;
++		ret = xen_alloc_unpopulated_pages(1, &kioreq->pv_page);
++		if (ret)
++			goto error_kfree;
+ 
+ 		/*
+ 		 * Don't provide NULL as the errors array,
+ 		 * as that results in pfn increment.
+ 		 */
+ 		num = xen_remap_domain_mfn_array_kernel(
+-						(unsigned long)pfn_to_kaddr(pfn),
+-						&pfn, 1, &err, PAGE_KERNEL, ioeventfd->dom);
++						(unsigned long)page_address(kioreq->pv_page),
++						&pv_mfn, 1, &err, PAGE_KERNEL, ioeventfd->dom);
+ 		if (num < 0) {
++			xen_free_unpopulated_pages(1, &kioreq->pv_page);
++			kioreq->pv_page = NULL;
+ 			ret = num;
+ 			goto error_kfree;
+ 		}
+ 
+-		kioreq->ioreq = (struct ioreq *)(pfn_to_kaddr(pfn));
+-	} else {
+-		pages = vma->vm_private_data;
+-		kioreq->ioreq = (struct ioreq *)(page_to_virt(pages[0]));
++		kioreq->ioreq = page_address(kioreq->pv_page);
+ 	}
+ 
+ 	ports = memdup_array_user(u64_to_user_ptr(ioeventfd->ports),
+@@ -1335,6 +1360,7 @@
+ 
+ 	kfree(ports);
+ error_kfree:
++	ioreq_unmap_pv_page(kioreq);
+ 	kfree(kioreq);
+ 	return ERR_PTR(ret);
+ }

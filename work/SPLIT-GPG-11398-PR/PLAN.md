@@ -88,3 +88,14 @@ choice between A (this tree, recommended) and B is held for the orchestrator (ro
 Round 4 (shape on the same tree, granted after the orchestrator chose A on 17 Dec 14:36Z) said shrink again, with the
 same two points. Held, with B (the shrink, recommended: the sops change stated in the PR and the question put to the
 maintainer) and C (map only when the request encrypts to one recipient that matches the trusted key) in SUMMARY.md.
+
+## Final choice (orchestrator, 17 Dec, after round 4)
+
+Option B. `--trusted-key` leaves `gpg_allowed_options[]` (one line in `src/gpg-common.h`), the wrapper stays as on
+main, and test_091 goes; test_090 stays in its own commit. The orchestrator's reasons: it is the one-line fix in the
+layer the maintainers send people to (#4, #107), it answers the blocking points of shape rounds 3 and 4, and it carries
+no wrapper logic that changes trust for requests naming other recipients. The PR text states that sops encryption
+through the wrapper fails with "Forbidden option: --trusted-key" once the update reaches either side, that decryption
+keeps working, and that keys left ultimately trusted by earlier requests stay so until the backend resets them. It asks
+the maintainer directly whether the wrapper should keep sops encryption working (option A's mapping, with its
+multi-recipient limit, or option C). Shape round 5 judges the new tree (GRANT-ROUND-5).

@@ -1,0 +1,4 @@
+REPLACE "Test result for the cleanup() fix: on a bare-metal 4.3.2 machine, a" WITH "On 4.3.2 (bare metal), a" because the results speak for themselves and the fix can be named where its effect is described.
+REPLACE "while its net qube was still starting" WITH "while its net qube was starting" because "while" already establishes the timing.
+REPLACE "after qubesd had removed it" WITH "after qubesd removed it" because "after" establishes the sequence.
+REPLACE "With the fix it was killed and removed once its start finished, in both tries, and TC_21, TC_10 and TC_04 showed no new failures." WITH "The cleanup() fix killed and removed it after startup in both runs. TC_21, TC_10 and TC_04 showed no new failures." because active voice shortens the result and a separate sentence distinguishes the regression checks.

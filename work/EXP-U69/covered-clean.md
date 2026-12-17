@@ -128,3 +128,28 @@ Legend:
 | `evtchn.c`: `evtchn_bind_to_user`, `evtchn_ioctl`, `evtchn_read`, `evtchn_write`, `evtchn_resize_ring` | PRIOR (`W2-4-05`) | `IOCTL_EVTCHN_BIND_STATIC` clobber already tracked in Advisory 28 (`11331d`). Ring resize & `restrict_domid` verified clean. |
 | `grant-table.c`: `get_free_entries*`, `gnttab_end_foreign_access`, `gnttab_handle_deferred`, `gnttab_map/unmap_refs*`, `gnttab_page_cache_*`, `gnttab_dma_{alloc,free}_pages` | CLEAN | `gnttab_unmap_refs_sync` on-stack work annotation (`704f812cdab8`) is present in 6.18.68 & 7.3.9; `qubes-dev` tail-run fixes (`e0733d3e9cde`, `7fbf96a46f3f`) noted in `linux-next`. |
 | `xen-front-pgdir-shbuf.c`: `alloc_storage` (`:477-488`), `xen_front_pgdir_shbuf_alloc` (`:517-547`), `xen_front_pgdir_shbuf_free` (`:131-143`) | **FINDING (`EXP-U69-08c`)** | `alloc_storage()` zero-initializes `buf->grefs` (`0 != INVALID_GRANT_REF`); on OOM in `alloc_storage()` or `grant_references()`, `xen_front_pgdir_shbuf_free()` calls `gnttab_end_foreign_access(0, NULL)` `num_grefs` times (sibling of Advisory 48 `0011`/`0012`). |
+
+## Resume of 17 Dec 2026 (Claude Opus 5.5): checks that held, with the guard that holds them
+
+Kernels read: Linux 6.18.68 with the qubes-linux-kernel stable-6.18 patches (bca48be27d32) and Linux 7.3.9. The shipped VM kernel on the bare-metal host, 6.18.66-2, is 6.18.66 plus the XSA-544 and XSA-546 patches (qubes-linux-kernel 733174787f5f). Every function named below is byte-identical in 6.18.68 and 7.3.9 unless the line says otherwise.
+
+### xen-netback: zerocopy completions that the teardown already waits for
+
+- **Local delivery in the net qube.** `ip_local_deliver_finish()` (6.18.68 net/ipv4/ip_input.c:235, 7.3.9 :237) and `ip6_input_finish()` call `skb_orphan_frags_rx()` before any socket sees the packet. The copy runs `xenvif_zerocopy_callback()` in the receive softirq. A softirq is an RCU read-side critical section, and `xenvif_disconnect_queue()` calls `netif_napi_del()`, which calls `synchronize_net()`, after stopping the dealloc thread and before `vfree(vif->queues)`. So these completions finish before the queue memory goes away. Live check on the shipped 6.18.66-2 VM kernel (bare metal, perf2bm): 20,000 of 20,000 completions ran in softirq (`ip_local_deliver_finish` -> `skb_copy_ubufs` -> `xenvif_zerocopy_callback`).
+- **Traffic to another qube with the default firewall.** The `qubes` table drops it in the forward hook, in softirq. Live: 20,000 of 20,000 completions in softirq.
+- **Forwarding to the net qube's uplink.** In sys-firewall the uplink is netfront with untrusted-backend bouncing, so `bounce_skb()` copies and the original skb is freed in `xennet_start_xmit()` with bottom halves disabled. In sys-net the NIC's transmit completion runs in NAPI. Both are RCU read-side contexts (source reading; not traced live).
+- **Taps and tun.** `deliver_skb()` and `dev_queue_xmit_nit()` orphan for packet sockets; `tun_net_xmit()` orphans with bottom halves disabled.
+
+The one context these guards don't cover is a completion from a task: the receiving vif's RX kthread (`xenvif_rx_copy_flush()` -> `__skb_queue_purge()`), reached when the net qube forwards a qube's packets to another qube (the documented inter-qube rule, or bridging). That is finding-01.
+
+### xen-pciback: why finding-02 is not a use-after-free on the default path
+
+- `xen_pcibk_do_one_op()` uses the `pci_dev` returned by `xen_pcibk_get_pci_dev()` after the backend's list lock is dropped, while `xen_pcibk_remove_device()` (reconfigure) can run `pcistub_put_pci_dev()` on it. The `pci_dev` and its `xen_pcibk_dev_data` stay allocated while the device is bound to pciback: `pcistub_put_pci_dev()` resets the device, restores its saved state and frees only the dynamic config fields that an administrator added through the `quirks` sysfs file (`xen_pcibk_config_free_dyn_fields()` frees only fields with a `clean` hook). `dev_data` is freed only by `pcistub_device_release()`, after `pcistub_remove()` (dom0 unbinding the device from pciback, which prints a warning when the device is still in use).
+- Full teardown is ordered: `xen_pcibk_disconnect()` unbinds the event channel, then `flush_work(&pdev->op_work)`, then unmaps the shared page, all under `pdev->dev_lock`.
+
+### Other items read in this resume
+
+- **xen-scsiback `scsiback_put()` / `scsiback_disconnect()` / `scsiback_remove()`**: same as 6.18.68 in 7.3.9. The decrement-then-wake pattern is there (finding-03); the module is built in Qubes kernels but no PV SCSI device is configured by Qubes.
+- **xen-blkback barrier drain**: `xen_blk_drain_io()` publishes `blkif->drain` before reading `ring->inflight` (smp_mb) and waits on the per-blkif completion; the per-blkif `drain` flag shared by all rings is finding-07 (ordering of the guest's own requests only).
+- **xen-netback GSO type** (finding-04): `xenvif_set_skb_gso()` accepts only TCPv4 and TCPv6; a TCP GSO type on a UDP packet makes `skb_tcp_all_headers()` read inside the frontend's own copied header, and the UDP GSO code rejects the packet later. No access outside the skb was found.
+- **XSA-546 and XSA-547 fixes** are in 6.18.68 and 7.3.9 (`fe_mcast_lock` in `xenvif_mcast_add()`/`xenvif_mcast_del()`, hash reset in `xenvif_deinit_hash()` after the control IRQ is unbound); 6.18.66-2 carries XSA-546 as a Qubes patch and not XSA-547, as maintainers said on qubes-linux-kernel#1427.

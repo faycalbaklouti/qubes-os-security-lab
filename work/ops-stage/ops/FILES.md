@@ -23,6 +23,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `EXP-RULES.md`: workstation `/tmp/opencode/completion-20261212/EXP-RULES.md`; also aws2 `/srv/lanes/rules/EXP-RULES.md`
 - `GX-SHARED.md`: workstation `/tmp/opencode/completion-20261212/GX-SHARED.md`
 - `ISSUE-FIX-RULES.md`: workstation `/tmp/opencode/completion-20261212/ISSUE-FIX-RULES.md`; also aws2 `/srv/lanes/rules/ISSUE-FIX-RULES.md`
+- `JUDGE-QUEUE-README.md`: aws `/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/README.md`
 - `KIT-RULES.md`: workstation `/tmp/opencode/completion-20261212/KIT-RULES.md`; also aws2 `/srv/lanes/rules/KIT-RULES.md`
 - `MEDIA-STUDY.md`: workstation `/tmp/opencode/completion-20261212/MEDIA-STUDY.md`
 - `ORCH-NOTES.md`: workstation `/tmp/opencode/completion-20261212/ORCH-NOTES.md`
@@ -40,6 +41,21 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `matrix-LEADS.md`: workstation `/tmp/opencode/completion-20261212/matrix/LEADS.md`
 - `matrix-state.json`: workstation `/tmp/opencode/completion-20261212/matrix/matrix-state.json`
 
+## ops/hosts/aws/srv/qubes-lab/radicle/
+
+- `README.md`: aws `/srv/qubes-lab/radicle/README.md`
+- `install.sh`: aws `/srv/qubes-lab/radicle/install.sh`
+
+## ops/hosts/aws/srv/qubes-lab/runs/completion-20261212/
+
+- `add_traces.py`: aws `/srv/qubes-lab/runs/completion-20261212/add_traces.py`
+- `clone_new_repos.py`: aws `/srv/qubes-lab/runs/completion-20261212/clone_new_repos.py`
+- `publish_proof.py`: aws `/srv/qubes-lab/runs/completion-20261212/publish_proof.py`
+
+## ops/hosts/aws/srv/qubes-lab/scripts/
+
+- `gate-commit-push.py`: aws `/srv/qubes-lab/scripts/gate-commit-push.py`
+
 ## ops/hosts/aws2/etc/ssh/sshd_config.d/
 
 - `90-tunnel-clientalive.conf`: aws2 `/etc/ssh/sshd_config.d/90-tunnel-clientalive.conf`
@@ -48,10 +64,6 @@ machines is published once, and its entry lists the other places it goes. See `o
 ## ops/hosts/aws2/etc/systemd/system/
 
 - `gw-mux-client.service`: aws2 `/etc/systemd/system/gw-mux-client.service`
-
-## ops/hosts/aws2/root/.omo/agent/extensions/
-
-- `refusal-fallback.ts`: aws2 `/root/.omo/agent/extensions/refusal-fallback.ts`
 
 ## ops/hosts/aws2/root/.omo/agent/
 
@@ -172,7 +184,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 ## ops/omo/extensions/
 
 - `goal-refusal-guard.ts`: workstation `~/.omo/agent/extensions/goal-refusal-guard.ts`
-- `refusal-fallback.ts`: workstation `~/.omo/agent/extensions/refusal-fallback.ts`
+- `refusal-fallback.ts`: workstation `~/.omo/agent/extensions/refusal-fallback.ts`; also aws2 `/root/.omo/agent/extensions/refusal-fallback.ts`
 
 ## ops/omo/
 
@@ -346,7 +358,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `.gitconfig.example`: workstation `/tmp/opencode/completion-20261212/ops/templates/home/.gitconfig.example`
 - `.proton.example`: workstation `/tmp/opencode/completion-20261212/ops/templates/home/.proton.example`
 - `aws.example`: workstation `/tmp/opencode/completion-20261212/ops/templates/home/aws.example`
-- `ghub.example`: workstation `/tmp/opencode/completion-20261212/ops/templates/home/ghub.example`
+- `github.example`: workstation `/tmp/opencode/completion-20261212/ops/templates/home/github.example`
 - `hetzner.example`: workstation `/tmp/opencode/completion-20261212/ops/templates/home/hetzner.example`
 - `matrix-org-tok.example`: workstation `/tmp/opencode/completion-20261212/ops/templates/home/matrix-org-tok.example`
 - `ovh.example`: workstation `/tmp/opencode/completion-20261212/ops/templates/home/ovh.example`
@@ -415,7 +427,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `fable_gate.sh`: workstation `~/sec/ledger/fable_gate.sh`
 - `gate_push.py`: workstation `/tmp/opencode/completion-20261212/gate_push.py`
 - `gemini_text_check.py`: workstation `~/sec/ledger/gemini_text_check.py`
-- `gh_attach.py`: workstation `/tmp/opencode/completion-20261212/gh_attach.py`
+- `gh_attach.py`: workstation `/tmp/opencode/completion-20261212/gh_attach.py`; also aws `/srv/qubes-lab/runs/completion-20261212/gh_attach.py`
 - `gh_snapshot.py`: workstation `~/sec/ledger/gh_snapshot.py`
 - `gh_snapshot_loop.sh`: workstation `~/sec/ledger/gh_snapshot_loop.sh`
 - `gw_mux.test.ts`: workstation `~/sec/ledger/gw_mux.test.ts`
@@ -469,7 +481,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `proof_step.py`: workstation `~/sec/ledger/proof_step.py`
 - `prose_ab_blind.py`: workstation `~/sec/ledger/prose_ab_blind.py`
 - `prose_writer.py`: workstation `~/sec/ledger/prose_writer.py`; also aws2 `/srv/lanes/prose_writer.py`
-- `public_scan.py`: workstation `~/sec/ledger/public_scan.py`
+- `public_scan.py`: workstation `~/sec/ledger/public_scan.py`; also aws `/srv/qubes-lab/scripts/public_scan.py`
 - `publish_and_push.py`: workstation `/tmp/opencode/completion-20261212/publish_and_push.py`
 - `publish_proof.py`: workstation `/tmp/opencode/completion-20261212/publish_proof.py`
 - `qmp_backup.py`: workstation `/tmp/opencode/completion-20261212/qmp_backup.py`
@@ -477,14 +489,14 @@ machines is published once, and its entry lists the other places it goes. See `o
 ## ops/tools/radicle/
 
 - `seed-boost.sh`: workstation `~/sec/ledger/radicle/seed-boost.sh`
-- `sync-backups.sh`: workstation `~/sec/ledger/radicle/sync-backups.sh`
-- `sync-lfs.sh`: workstation `~/sec/ledger/radicle/sync-lfs.sh`
-- `sync-perf-review.sh`: workstation `~/sec/ledger/radicle/sync-perf-review.sh`
-- `sync-tracker.sh`: workstation `~/sec/ledger/radicle/sync-tracker.sh`
+- `sync-backups.sh`: workstation `~/sec/ledger/radicle/sync-backups.sh`; also aws `/srv/qubes-lab/radicle/sync-backups.sh`
+- `sync-lfs.sh`: workstation `~/sec/ledger/radicle/sync-lfs.sh`; also aws `/srv/qubes-lab/radicle/sync-lfs.sh`
+- `sync-perf-review.sh`: workstation `~/sec/ledger/radicle/sync-perf-review.sh`; also aws `/srv/qubes-lab/radicle/sync-perf-review.sh`
+- `sync-tracker.sh`: workstation `~/sec/ledger/radicle/sync-tracker.sh`; also aws `/srv/qubes-lab/radicle/sync-tracker.sh`
 
 ## ops/tools/
 
-- `refresh_repos.sh`: workstation `/tmp/opencode/completion-20261212/refresh_repos.sh`
+- `refresh_repos.sh`: workstation `/tmp/opencode/completion-20261212/refresh_repos.sh`; also aws `/srv/qubes-lab/scripts/refresh_repos.sh`
 - `refresh_submissions_job.py`: workstation `~/sec/ledger/refresh_submissions_job.py`
 - `remote_chain.sh`: workstation `~/sec/ledger/remote_chain.sh`
 - `remote_lane.sh`: workstation `~/sec/ledger/remote_lane.sh`

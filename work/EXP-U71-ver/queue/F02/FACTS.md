@@ -83,3 +83,14 @@ Internal record for the judge, the council and any clean-context rewrite. Every 
   kexec, NMI EVENT_CHECK, AMD default, CI, triple-fault reboot, BSP rsp0; none on speculation controls), the XSA list to
   XSA-552 (no FRED entry), Xen GitLab issues ("FRED": only #148, the 2023 prototype item), staging and stable history.
 - Qubes: qubes-issues search "FRED" and "SYSENTER" (nothing related).
+
+## Correction (17 Dec, revision lane EXP-U71-F02-MAIL-REV, Claude Opus 5.5)
+- "nothing is lost by default" (What the default configurations lose) holds only on AMD CPUs where Xen doesn't select
+  IBPB-on-entry for both PV and HVM guests. Without BTC_NO, ibpb_calculations() selects it for both by default
+  (spec_ctrl.c 1079-1080). In a build with PV and HVM, the default and the Qubes OS config (CONFIG_PV=y,
+  CONFIG_HVM=y), lines 1138-1139 then turn IBPB on context switch off, as spec-ctrl=ibpb-entry does, and under FRED
+  PV guests get no IBPB. The same holds with BTC_NO on a CPU without SRSO_NO and SRSO_US_NO that has IBPB_BRTYPE,
+  when Xen doesn't use SRSO_MSR_FIX (lines 1088-1110). Real Zen 6 enumeration is unchecked, so the default case is
+  open both ways. Code quotes: EXP-U71-F02-MAIL-REV/draft/EVIDENCE-code.md.
+- "a default R4.4 install isn't affected" (Affected versions) holds only on such CPUs, for the same reason.
+- The mail and the proof README were revised to say this (council rounds in COUNCIL/EXP-U71-ver-fred-pv-ibpb-entry).

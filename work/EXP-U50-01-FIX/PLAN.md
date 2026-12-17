@@ -37,3 +37,7 @@ The published #6768 harness (`run.sh`, `popup.py`, `prompt_check.py`), with the 
 ## Texts
 
 PR body by prose_writer.py from the facts and the final diff, security grounds first; one-line comment on #6768 that links the PR (`depends_on` the PR item, placeholder filled by the links step). Both through the council; the PR text after the shape round.
+
+## Decision after round 1 (17 Dec, answers in COUNCIL/EXP-U50-01-FIX/round-1/RESPONSES.md)
+
+A with S1. Added: a popup mapped or moved over the prompt and gone again before the next check still restarts the wait (MapNotify and ConfigureNotify events of override-redirect qube windows; a window already destroyed counts as a cover). The approval path drains the events and checks the stack synchronously, and fails closed. Cancel and Escape keep only the existing focus wait; OK and Enter also need an uncovered second (a second wait, one GLib timeout). Dependency on all three distributions (RPM, Debian python3-qrexec, Arch) and in CI. KDE with the fix: untested, stated in the texts.

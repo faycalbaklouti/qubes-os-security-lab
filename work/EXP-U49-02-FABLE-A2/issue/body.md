@@ -47,7 +47,7 @@ On the tested system, a reboot imported only the dom0 pool from the cache file.
 
 As a workaround, search only persistent device links with `sudo zpool import -d /dev/disk/by-id`. Qubes OS creates no such links for qube volumes. With the test qubes halted, this search listed the user's pools on a disk, a LUKS mapping and an LV, and none of the pools the qubes wrote. This search misses pools on zvols because they have no such links.
 
-Logs at PROOF_URL also cover zfs 2.4.5-1, qubes on a ZFS storage pool and running qubes.
+Logs at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/1fc925cddb5e6a2b462f1b23d46545bcf414b816/proofs/QubesOS__qubes-zfs__zpool-import-qube-volumes/README.md also cover zfs 2.4.5-1, qubes on a ZFS storage pool and running qubes.
 
 <details><summary>Trace of steps 4 to 6 (Qubes OS 4.3.2, zfs 2.4.4-1)</summary>
 

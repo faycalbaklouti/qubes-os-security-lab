@@ -4,15 +4,15 @@
 # party's key and signed message (made in client B's own keyring), sops and
 # git in client B, and the stock client binary in client A.
 set -eu
-cd /root/e2e/SG11398; . ./lib.sh
+cd /root/e2e/SG11398B; . ./lib.sh
 header
-for arm in stock patched reverted; do
+for arm in stock fix revert; do
     t=$(tpl $arm)
     qvm-clone --quiet fedora-44-xfce "$t"
     qvm-start --quiet "$t"
     qvm-run -q -u root -p "$t" 'cat > /tmp/split.rpm' < rpms/qubes-gpg-split-2.0.89-1.sg11398$arm.fc44.x86_64.rpm
     qvm-run -q -u root -p "$t" 'cat > /tmp/git.rpm' < rpms/git-core.rpm
-    qvm-run -q -u root -p "$t" 'rpm -Uvh /tmp/split.rpm /tmp/git.rpm >/dev/null && rm /tmp/split.rpm /tmp/git.rpm && rpm -q qubes-gpg-split git-core'
+    qvm-run -q -u root -p "$t" 'rpm -Uvh --oldpackage /tmp/split.rpm /tmp/git.rpm >/dev/null && rm /tmp/split.rpm /tmp/git.rpm && rpm -q qubes-gpg-split git-core'
     qvm-shutdown --wait --quiet "$t"
 done
 for q in "$V" "$A" "$B"; do

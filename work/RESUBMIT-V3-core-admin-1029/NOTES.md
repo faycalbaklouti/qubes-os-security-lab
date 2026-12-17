@@ -4,3 +4,4 @@ skills loaded: qubes-code-quality qubes-description-quality clear-human-communic
 guide read: qubes-core-admin 2026-12-17T03:48:19Z
 skills loaded: qubes-code-quality qubes-description-quality clear-human-communication qubes-maintainer-review qubes-submission-council 2026-12-17T14:23:14Z (session 01a28461, Claude Opus 5.5; resume for ben-grande's 17 Dec answers on #1029: regression tests + handler move)
 guide read: qubes-core-admin 2026-12-17T14:23:14Z
+- skills loaded: qubes-description-quality, qubes-code-quality, clear-human-communication, qubes-submission-council, qubes-maintainer-review (sections 0, 0b) 2026-12-17T16:36:35Z (after the context compaction; guide read: qubes-core-admin 2026-12-17T16:36:35Z)

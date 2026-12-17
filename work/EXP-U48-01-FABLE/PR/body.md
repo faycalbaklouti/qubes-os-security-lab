@@ -21,7 +21,7 @@ Without Heads hardware, the real `update-heads` stops after the metadata check. 
 
  The contrib/qubes suite goes from 13 to 15 passed (29 skipped) in a Fedora 44 container. On 2_1_X both commits conflict in the spec file and `fwupd_receive_updates.py`, so a backport needs a small manual merge.
 
-Full logs and scripts: PROOF_URL
+Full logs and scripts: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/1fc925cddb5e6a2b462f1b23d46545bcf414b816/proofs/fwupd__fwupd__qubes-metadata-pkcs7/README.md
 
 </details>
 

@@ -205,3 +205,37 @@ and our PR #1 lines, one answer each, @marmarek on the invalidation decision, th
 offer. ben-grande/qubes-core-admin#1 is left alone (he said not to answer there); closing it is the orchestrator's call.
 His other request (qubesd start time, `__lt__`) goes to PLAN-QUBESD-STARTUP.md, not this lane.
 
+
+### Revision after plan round 1 (critic gpt-6.3-astra; answers in COUNCIL/PERF-855-BEN-qubespr/round-1/RESPONSES.md)
+Order: our virt_mode property and the HVM test qube first (both pass on main), then Ben's two commits, then ours. PCI
+fix: attach, detach and shutdown drop a qube's list instead of editing it. Table inside the Testing spoiler, numbers
+labelled nested R4.4. Timing arms: stock, our build of main, this PR; ben-only arm for the integration tests only.
+Signing: orchestrator decides (a) push his two rebased commits unsigned, draft PR, reply asks him; or (b) hold and ask
+first; the lane recommends (a). Choice: option 1 with those changes.
+
+
+## Measurements and texts, 17 Dec 17:20-18:30 UTC (Claude Opus 5.5)
+
+Evidence decisions:
+- The table uses run44b only: stock, this branch (tree d6eadb98), stock, this branch, interleaved on one boot while the
+  host was idle (sar: 3-8% busy). run44's sessions of the earlier revision (tree f549f1bb) are not the shipped code;
+  its second session overlapped 84% host load (sar 16:10-16:20 UTC) and its in-process and restart steps ran 4-20 times
+  slower than the same package's first session. Both stay in the proof's raw results, labelled.
+- The live PCI attach/detach check (pcilive44.sh) is void on R4.4: `qvm-pci attach` is refused ("pci devices cannot be
+  attached manually", qubes/devices.py:201), so its attach, detach and reattach steps exit 1 on every arm. Not cited.
+- What shows the cache invalidation instead: the integration test test_012_attachments_after_restarts (assign and
+  unassign while halted, check after each start) and the qvm-pci ls listings before and after a qubesd restart.
+- The PVH check: ben asked for AdminVM.virt_mode so that his check works for dom0; the branch adds the property and
+  drops the check, because the default virt_mode follows the current assignments, and after an unassign from a running
+  qube (the flow qubesd itself asks for before a detach) the listing would hide a device that is still attached. Shown on
+  R4.4 with pvhflow44.sh: Ben's commits alone against this branch. The reply says so under his quote; it does not argue
+  and leaves the decision to him.
+
+Texts (options):
+1. PR body for the package maintainers (what is slow, what the commits do, the two merge facts), the R4.4 table first in
+   the bold Testing spoiler (round-1 decision), decisive lines in plain folds; one reply comment on the new PR that
+   quotes each of ben's points with its answer and tags Marek on the invalidation point. Chosen: what ben asked ("link
+   and quote our comments there", "Tag Marek on this comment"), and marmarek's split of description and testing.
+2. Everything in the PR body: rejected, it mixes the conversation with the description (marmarek, 15 Dec).
+3. One comment per point: rejected, five comments at once for one request is noise; ben asked for the reply in one place.
+Writer: prose_writer.py (writer gate model) for both; one cut-only round each (council --kind prose and --kind reply).

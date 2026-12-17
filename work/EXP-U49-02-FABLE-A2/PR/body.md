@@ -30,7 +30,7 @@ With this branch, the user's pools on a disk, a LUKS mapping, an ordinary LV and
 
 I didn't test real hardware (NVMe, md, multipath), root on ZFS, or a device-mapper table reloaded read-only. The reload's change event sets the flag, so such a device would be skipped.
 
-Full logs, scripts, build logs and the sha256 of every installed RPM: PROOF_URL
+Full logs, scripts, build logs and the sha256 of every installed RPM: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/1fc925cddb5e6a2b462f1b23d46545bcf414b816/proofs/QubesOS__qubes-zfs__zpool-import-qube-volumes/README.md
 
 </details>
 

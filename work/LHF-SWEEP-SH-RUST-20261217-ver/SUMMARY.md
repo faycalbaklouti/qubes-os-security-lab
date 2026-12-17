@@ -28,4 +28,4 @@ No VM or lab qube was started. The lead 1 test made one loop device and image on
 
 ## Models
 
-The finder lane's leads were written by Gemini 4 Neon (`ai-gateway/gemini/gemini-4-neon:xhigh`). This lane's earlier attempts ran on Claude Opus 5.5 and Claude Fable 5.1. Each was declined by the provider's usage policy during intake, after it had captured `raw/lead1-udev/01-source.log`, `loop-tab-test.log` and `systemd-main-escaping-grep.txt`. Every verdict, the live lead 1 test, the other evidence logs and this summary were done by OpenAI GPT 6.3 Astra (refusal fallback, thinking max).
+The finder lane's leads were written by Gemini 4 Neon (`ai-gateway/gemini/gemini-4-neon:xhigh`). This lane's earlier attempts ran on Claude Opus 5.5 and Claude Fable 5.1. OpenAI GPT 6.3 Astra (refusal fallback, thinking max) did not produce the verdicts, the live lead 1 test, the other evidence logs or this summary: its 10 records in the main verification transcript (`out.jsonl`) all errored and none completed. That transcript's 96 completed assistant tool-use responses are Claude's (Opus 5.5 66, Fable 5.1 30); reflection transcripts are not verification and are not counted.

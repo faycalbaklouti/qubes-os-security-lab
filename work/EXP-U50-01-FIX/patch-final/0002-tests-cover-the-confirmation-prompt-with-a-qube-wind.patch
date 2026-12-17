@@ -1,0 +1,243 @@
+From a9b0d8e8ad56305d65e20426f06a9cb776e7d2ea Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 15:12:45 +0000
+Subject: [PATCH 2/2] tests: cover the confirmation prompt with a qube window
+
+Check that OK and Enter wait while a qube popup covers part of the
+prompt and for one second after it's gone. The same holds when the
+popup goes away before the next check: destroyed, moved off the prompt
+or lowered below it. It holds after many other window events too.
+Cancel still needs only the usual focus wait.
+
+Also check windows that don't count. A dom0 window covers the prompt,
+and qube windows lie below or next to it. A qube window moves over it
+while unmapped, and a dom0 popup comes and goes next to it.
+
+QubesOS/qubes-issues#6768
+---
+ qrexec/tests/gtkhelpers.py      | 143 ++++++++++++++++++++++++++++++++
+ qrexec/tests/rpcconfirmation.py |  24 ++++++
+ 2 files changed, 167 insertions(+)
+
+diff --git a/qrexec/tests/gtkhelpers.py b/qrexec/tests/gtkhelpers.py
+index 0d2ca6f..c83e11a 100755
+--- a/qrexec/tests/gtkhelpers.py
++++ b/qrexec/tests/gtkhelpers.py
+@@ -28,6 +28,8 @@ import gi  # isort:skip
+ 
+ gi.require_version("Gtk", "3.0")  # isort:skip
+ from gi.repository import Gtk  # isort:skip pylint:
++import xcffib
++from xcffib import xproto
+ 
+ from qrexec.tools.qrexec_policy_agent import (
+     VMListModeler,
+@@ -54,6 +56,40 @@ mock_whitelist = [
+ ]
+ 
+ 
++def map_x_window(conn, x, y, size=50, vmname=b""):
++    """Map an override-redirect window, a qube's one with vmname"""
++    window = conn.generate_id()
++    conn.core.CreateWindow(
++        xcffib.CopyFromParent,
++        window,
++        conn.get_setup().roots[0].root,
++        x,
++        y,
++        size,
++        size,
++        0,
++        xproto.WindowClass.InputOutput,
++        xcffib.CopyFromParent,
++        xproto.CW.OverrideRedirect,
++        [1],
++    )
++    if vmname:
++        atom = conn.core.InternAtom(False, 13, "_QUBES_VMNAME").reply().atom
++        conn.core.ChangeProperty(
++            xproto.PropMode.Replace,
++            window,
++            atom,
++            xproto.Atom.STRING,
++            8,
++            len(vmname),
++            vmname,
++        )
++    conn.core.MapWindow(window)
++    # the X server has done all of it once this request is answered
++    conn.core.GetInputFocus().reply()
++    return window
++
++
+ class MockComboEntry:
+     def __init__(self, text):
+         self._text = text
+@@ -367,6 +403,8 @@ class FocusStealingHelperTest(GtkTestCase):
+         self.helper = FocusStealingHelperMock(
+             self._test_window, self._test_button, self._test_time
+         )
++        self._x_conn = xcffib.connect()
++        self.addCleanup(self._x_conn.disconnect)
+ 
+     def test_nothing_runs_automatically(self):
+         self.assertFalse(self.helper.can_perform_action())
+@@ -451,6 +489,111 @@ class FocusStealingHelperTest(GtkTestCase):
+         self.assertTrue(self.helper.can_perform_action())
+         self.assertFalse(self._test_button.get_sensitive())
+ 
++    def _show_window(self):
++        self._test_window.move(0, 0)
++        self._test_window.resize(200, 200)
++        self._test_window.show_all()
++        self.addCleanup(self._test_window.destroy)
++        self._test_window.get_display().sync()
++        self.helper.request_sensitivity(True)
++        self.helper._simulate_focus(True)
++        self.flush_gtk_events(self._test_time * 2)
++
++    def _x_sync(self):
++        self._x_conn.core.GetInputFocus().reply()
++
++    def test_qube_window_over_prompt(self):
++        self._show_window()
++        self.assertTrue(self._test_button.get_sensitive())
++
++        popup = map_x_window(self._x_conn, 180, 10, vmname=b"test-red1")
++        self.flush_gtk_events()
++        self.assertFalse(self._test_button.get_sensitive())
++        self.assertFalse(self.helper.can_confirm())
++        self.assertTrue(self.helper.can_perform_action())
++        self.helper._simulate_focus(False)
++        self.helper._simulate_focus(True)
++        self.flush_gtk_events(self._test_time * 2)
++        self.assertTrue(self.helper.can_perform_action())
++        self.assertFalse(self.helper.can_confirm())
++
++        self._x_conn.core.UnmapWindow(popup)
++        self._x_sync()
++        self.assertFalse(self.helper.can_confirm())
++        self.flush_gtk_events(self._test_time * 2)
++        self.assertTrue(self.helper.can_confirm())
++        self.assertTrue(self._test_button.get_sensitive())
++
++    def test_qube_window_gone_before_check(self):
++        self._show_window()
++        self.assertTrue(self._test_button.get_sensitive())
++
++        # no GTK events are handled between the two requests
++        popup = map_x_window(self._x_conn, 180, 10, vmname=b"test-red1")
++        self._x_conn.core.DestroyWindow(popup)
++        self._x_sync()
++        self.flush_gtk_events()
++        self.assertFalse(self._test_button.get_sensitive())
++        self.assertFalse(self.helper.can_confirm())
++        self.flush_gtk_events(self._test_time * 2)
++        self.assertTrue(self.helper.can_confirm())
++
++    def test_qube_window_moved_over_prompt(self):
++        self._show_window()
++        popup = map_x_window(self._x_conn, 300, 10, vmname=b"test-red1")
++        self.flush_gtk_events()
++        self.assertTrue(self._test_button.get_sensitive())
++
++        # moved over the prompt and back before the next check
++        for x in (180, 300):
++            self._x_conn.core.ConfigureWindow(popup, xproto.ConfigWindow.X, [x])
++        self._x_sync()
++        self.flush_gtk_events()
++        self.assertFalse(self._test_button.get_sensitive())
++        self.assertFalse(self.helper.can_confirm())
++        self.flush_gtk_events(self._test_time * 2)
++        self.assertTrue(self.helper.can_confirm())
++
++    def test_qube_window_lowered_below_prompt(self):
++        self._show_window()
++        popup = map_x_window(self._x_conn, 180, 10, vmname=b"test-red1")
++        # lowered below the prompt before the next check
++        self._x_conn.core.ConfigureWindow(
++            popup, xproto.ConfigWindow.StackMode, [xproto.StackMode.Below]
++        )
++        self._x_sync()
++        self.flush_gtk_events()
++        self.assertFalse(self._test_button.get_sensitive())
++        self.flush_gtk_events(self._test_time * 2)
++        self.assertTrue(self.helper.can_confirm())
++
++    def test_qube_window_after_many_events(self):
++        self._show_window()
++        for _ in range(150):
++            map_x_window(self._x_conn, 300, 10)
++        map_x_window(self._x_conn, 180, 10, vmname=b"test-red1")
++        self.flush_gtk_events()
++        self.assertFalse(self._test_button.get_sensitive())
++        self.assertFalse(self.helper.can_confirm())
++
++    def test_other_windows_over_prompt(self):
++        # below the prompt, which is created after it
++        map_x_window(self._x_conn, 10, 10, vmname=b"test-red1")
++        self._show_window()
++        # a dom0 window over the prompt, a qube window next to it
++        map_x_window(self._x_conn, 10, 10)
++        map_x_window(self._x_conn, 300, 10, vmname=b"test-red1")
++        # a qube window moved over the prompt while unmapped
++        hidden = map_x_window(self._x_conn, 300, 10, vmname=b"test-red1")
++        self._x_conn.core.UnmapWindow(hidden)
++        self._x_conn.core.ConfigureWindow(hidden, xproto.ConfigWindow.X, [10])
++        # a dom0 popup next to the prompt, gone before the next check
++        self._x_conn.core.DestroyWindow(map_x_window(self._x_conn, 300, 10))
++        self._x_sync()
++        self.flush_gtk_events()
++        self.assertTrue(self._test_button.get_sensitive())
++        self.assertTrue(self.helper.can_confirm())
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/qrexec/tests/rpcconfirmation.py b/qrexec/tests/rpcconfirmation.py
+index 7a7f5df..0153d87 100755
+--- a/qrexec/tests/rpcconfirmation.py
++++ b/qrexec/tests/rpcconfirmation.py
+@@ -24,8 +24,11 @@ import sys
+ import unittest
+ import os
+ 
++import xcffib
++
+ from qrexec.tests.gtkhelpers import GtkTestCase, FocusStealingHelperMock
+ from qrexec.tests.gtkhelpers import mock_domains_info, mock_whitelist
++from qrexec.tests.gtkhelpers import map_x_window
+ 
+ from qrexec.tools.qrexec_policy_agent import VMListModeler
+ from qrexec.tools.qrexec_policy_agent import RPCConfirmationWindow
+@@ -282,6 +285,27 @@ class RPCConfirmationWindowTestWithTarget(RPCConfirmationWindowTestBase):
+         await self._lifecycle_start(select_target=False)
+         self._lifecycle_click(click_type="ok")
+ 
++    async def test_lifecycle_covered_ok_cancel(self):
++        await self._lifecycle_start(select_target=False)
++        window = self.window._rpc_window
++        window.show_all()
++        self.addCleanup(window.destroy)
++        window.get_display().sync()
++        x_conn = xcffib.connect()
++        self.addCleanup(x_conn.disconnect)
++        screen = x_conn.get_setup().roots[0]
++        x = screen.width_in_pixels // 2 - 50
++        y = screen.height_in_pixels // 2 - 50
++        map_x_window(x_conn, x, y, 100, b"test-red1")
++
++        self.window._rpc_ok_button.clicked()
++        self.window._rpc_combo_box.get_child().activate()
++        self.assertIsNone(self.window._confirmed)
++        self.assertFalse(self.window.test_called_close)
++        self.window._rpc_cancel_button.clicked()
++        self.assertIs(self.window._confirmed, False)
++        self.assertTrue(self.window.test_called_close)
++
+     def assert_initial_state(self, after_focus_timer):
+         self.assertIsNotNone(self.window._target_name)
+         self.assertFalse(self.window.test_clicked_ok)
+-- 
+2.43.0
+

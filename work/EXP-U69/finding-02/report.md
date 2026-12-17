@@ -1,28 +1,21 @@
-# xen-pciback work item races PCI hot-unplug detach and unbind in dom0
+# xen-pciback: a PCI operation can still run on a device that dom0 is detaching [bug:low]
 
-A compromised stubdomain or PV qube with an assigned PCI device can keep a backend PCI operation running in dom0 while the device detaches or unbinds. The work item holds no lock or reference on the device, and hot-unplug does not drain that work item. As a consequence, dom0 can free configuration fields or driver data, disable MSI-X mid-operation, or let the detached guest reconfigure the device after release.
+When dom0 detaches a PCI device from a running qube, xen-pciback resets and releases the device while the qube's last configuration or MSI-X request may still be running in a work item. The work item looked the device up without keeping a reference, and the detach doesn't wait for it. The realistic outcomes are a dom0 kernel BUG, when an MSI-X enable runs into the reset, or a device that is enabled again after its reset.
 
-Security grounds: a compromised HVM device-model stubdomain or PV PCI guest controls requests on the shared PCI page and the timing of its frontend reconfigure transition. The race crosses the stubdomain or PV guest to dom0 kernel boundary on default Qubes OS 4.3.2 and R4.4 systems during PCI hot-unplug or driver unbind. This report rests on static source analysis of Linux 6.18.68 and 7.3.9. No live crash harness ran.
+This is not a security issue under the Qubes threat model. The attacker would be a compromised stub domain or a PV qube with an assigned device, and it controls only the timing of its own requests. The detach is started from dom0 (`qvm-pci detach` on a running qube, or unbinding the device from pciback), and the outcome is a dom0 crash or the state of a device after release. No memory is freed under the work item on the default path. This is from source reading only, and nothing was run.
 
-## Root cause
+## Where it is
 
-In `drivers/xen/xen-pciback/pciback_ops.c` (lines 321-395), `xen_pcibk_do_one_op()` runs on the system workqueue without holding the device lock, backend mutex, or stub semaphore. At line 333, it looks up the PCI device pointer and drops the list lock without taking a device reference. The work item then reads driver data and performs sleeping configuration and interrupt operations on that device.
+The functions below are identical in Linux 6.18.68 (Qubes stable-6.18) and 7.3.9.
 
-At the same time, hot-unplug in `xen_pcibk_remove_device()` (`xenbus.c:273-300, 485`) or unbind in `pcistub_remove()` (`pci_stub.c:650-697`) unlinks the device and calls `pcistub_put_pci_dev()` without draining the work item. That overlap exposes four bugs in dom0:
+- `xen_pcibk_do_one_op()` (`drivers/xen/xen-pciback/pciback_ops.c`) gets the device from `xen_pcibk_get_pci_dev()`. The vpci and passthrough lookups drop the backend's list lock before returning the pointer.
+- A reconfigure (`xen_pcibk_reconfigure()` -> `xen_pcibk_remove_device()` in `xenbus.c`) removes the device from the list and calls `pcistub_put_pci_dev()` (`pci_stub.c`). That resets the device, restores its saved state, disables MSI and MSI-X in `xen_pcibk_reset_device()` and frees the configuration fields an administrator added through the `quirks` sysfs file. It doesn't take `pdev->dev_lock` against the work item and doesn't flush it.
+- If the reset frees the MSI-X IRQs between `pci_enable_msix_exact()` and `xen_pirq_from_irq()` in `xen_pcibk_enable_msix()`, `pirq_from_irq()` hits `BUG_ON(info == NULL)`.
 
-- `xen_pcibk_config_free_dyn_fields()` at `pci_stub.c:325` and `conf_space.c:341-353` removes and frees dynamic quirk entries while config reads and writes walk that same list unlocked (`conf_space.c:180, 220`).
-- `pcistub_device_release()` (`pci_stub.c:153-154`) frees driver data and clears the driver-data pointer while the work item still dereferences it.
-- `xen_pcibk_reset_device()` calls `pci_disable_msix()` concurrently with `xen_pcibk_enable_msix()`. If teardown frees MSI-X IRQs between `pci_enable_msix_exact()` at `pciback_ops.c:231` and `xen_pirq_from_irq()` at line 237, `pirq_from_irq()` hits a kernel bug check on a NULL descriptor.
-- A delayed work item can enable the device, set bus mastering, or write config space after `pcistub_put_pci_dev()` has reset the device and released it for reuse.
+The earlier report called this a use-after-free. It isn't one on the default path: the `pci_dev` and its `xen_pcibk_dev_data` stay allocated while the device is bound to pciback. `dev_data` is freed only after `pcistub_remove()`, that is, when dom0 unbinds the device from pciback, which prints a warning if a domain still uses it. Quirk fields exist only when an administrator adds them.
 
-## Affected versions
+## What a fix has to do
 
-- Linux `v6.18.68` on Qubes `stable-6.18` (`bca48be27d32`)
-- Linux `v7.3.9` on Qubes `main` (`869282ab7274`)
-- Upstream `linux-next` (`3d13cb0c61f3`)
+After the reconfigure takes the device off the backend's list, it should wait for the operation work (`flush_work(&pdev->op_work)`) before releasing the device, so an operation that already found the device finishes first. Operations that arrive later won't find it. Full teardown already does this in `xen_pcibk_disconnect()`. No patch was written for this note.
 
-## Duplicate check
-
-Distinct from earlier `xen-pciback` disconnect deadlock, negative-offset, suspend, and AER advisories, and absent from xenbits advisories through XSA-552.
-
-Written with AI assistance: Gemini 4 Neon performed the static source audit of Linux 6.18.68 and 7.3.9 without running a live crash test.
+Written with AI assistance: Gemini 4 Neon found the race by source review, and Claude Opus 5.5 re-read the code, narrowed the impact and wrote this note. Nothing was run.

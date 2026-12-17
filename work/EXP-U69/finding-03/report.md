@@ -1,23 +1,21 @@
-# xen-scsiback wakes teardown waitqueue after releasing inflight count, allowing UAF on remove
+# xen-scsiback: a command completion can wake the teardown waitqueue after the device was freed [bug:low]
 
-A Xen PV SCSI backend can free its device structure while an in-flight command completion is still waking the teardown waitqueue. That late wake-up writes to a freed slab object in the backend kernel.
+A Xen PV SCSI backend can free its per-device structure while a command completion is still waking the teardown waitqueue in that structure. This is the same lifetime pattern as the netback finding of this lane (finding-01), and in scsiback nothing in the teardown waits for a grace period, so any completion context is exposed, not only tasks.
 
-Security grounds: on hosts running the Xen PV SCSI backend, an unprivileged guest controls SCSI commands and its own XenStore state node, crossing the guest-to-backend kernel boundary. Default Qubes OS 4.3.2 and R4.4 kernels compile this driver as a module and never load it, so impact in Qubes is low and tracker-only. This report rests on static source analysis of Linux 6.18.68, 7.3.9, and `linux-next`. No live crash harness ran.
+Qubes OS builds `xen-scsiback` as a module but never configures a PV SCSI device, so Qubes systems don't run this code. On other Xen hosts that export PV SCSI devices, the frontend controls when it disconnects, and the window is two statements long. This is from source reading only, and nothing was run.
 
-## Root cause
+## Where it is
 
-In `drivers/xen/xen-scsiback.c` (lines 200-204), `scsiback_put()` decrements the unreplied request count to zero and then calls `wake_up()` on the teardown waitqueue. Command completions invoke this helper from target core completion context. In Linux 7.3.9, commit `89663fb2e538` moved completions to the preemptible `target_completion` workqueue, widening the preemption window.
+Identical in Linux 6.18.68 and 7.3.9 (`drivers/xen/xen-scsiback.c`):
 
-When the frontend disconnects or triggers device removal, `scsiback_disconnect()` (`xen-scsiback.c:604-612`) waits for the unreplied request count to reach zero, unbinds the IRQ, and unmaps the ring. `scsiback_remove()` (`:1280`) then frees the backend structure. If the scheduler preempts `scsiback_put()` between the atomic decrement and the wake-up, `scsiback_remove()` can free the structure before `wake_up()` locks its waitqueue head.
+- `scsiback_put()` calls `atomic_dec_and_test(&info->nr_unreplied_reqs)` and then `wake_up(&info->waiting_to_free)`.
+- `scsiback_disconnect()` waits with `wait_event(info->waiting_to_free, atomic_read(&info->nr_unreplied_reqs) == 0)`. The condition is checked before sleeping, so a disconnect that starts right after the last decrement passes at once.
+- `scsiback_remove()` then calls `kfree(info)`. If the completing context hasn't reached `wake_up()` yet, it locks a waitqueue inside freed memory.
 
-Upstream `linux-next` commit `b1af36cb2350` disables the IRQ before `wait_event()` to stop new requests, but leaves `scsiback_put()` unchanged.
+The frontend can start the removal itself: writing an unknown state to its xenbus state node makes the backend call `device_unregister()`.
 
-## Affected versions
+## What a fix has to do
 
-- Linux `v6.18.68`, Linux `v7.3.9`, and `linux-next` (`3d13cb0c61f3`)
+Keep the decrement and the wake-up inside an RCU read-side critical section, and wait for a grace period (`synchronize_rcu()`) in `scsiback_disconnect()` after the wait and before the structure can be freed. Unlike netback, the scsiback teardown has no existing grace period to rely on. No patch was written for this note.
 
-## Duplicate check
-
-Distinct from the earlier indirect scatter-gather and disconnect IRQ-ordering fixes, and absent from xenbits advisories through XSA-552.
-
-Written with AI assistance: Gemini 4 Neon performed the static source audit of Linux 6.18.68, 7.3.9, and linux-next without running a live crash test.
+Written with AI assistance: Gemini 4 Neon found the pattern by source review, and Claude Opus 5.5 re-read the code against the netback case and wrote this note. Nothing was run.

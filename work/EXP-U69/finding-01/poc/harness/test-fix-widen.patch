@@ -1,0 +1,61 @@
+--- orig/interface.c	2026-12-17 15:04:08.833977402 +0000
++++ fixwiden/interface.c	2026-12-17 15:05:22.472528995 +0000
+@@ -36,6 +36,7 @@
+ #include <linux/rtnetlink.h>
+ #include <linux/if_vlan.h>
+ #include <linux/vmalloc.h>
++#include <linux/delay.h>
+ 
+ #include <xen/events.h>
+ #include <asm/xen/hypercall.h>
+@@ -56,15 +57,50 @@
+ 	atomic_inc(&queue->inflight_packets);
+ }
+ 
++/* Test only: stretch the window between the decrement and the wake-up,
++ * as a preemption at that point would, and count how often the queue
++ * memory is already unmapped when the wake-up is due.
++ */
++static unsigned int test_widen_ms;
++module_param(test_widen_ms, uint, 0644);
++static atomic_t test_widened = ATOMIC_INIT(0);
++module_param_named(test_widened, test_widened.counter, int, 0444);
++static atomic_t test_freed_before_wake = ATOMIC_INIT(0);
++module_param_named(test_freed_before_wake, test_freed_before_wake.counter, int, 0444);
++
++static void xenvif_test_widen(struct xenvif_queue *queue)
++{
++	unsigned int ms = READ_ONCE(test_widen_ms);
++
++	if (!ms || !preemptible())
++		return;
++	atomic_inc(&test_widened);
++	mdelay(ms);
++	if (!vmalloc_to_page(&queue->dealloc_wq)) {
++		atomic_inc(&test_freed_before_wake);
++		pr_err("exp-u69: queue %px unmapped before its dealloc wake-up\n",
++		       queue);
++	}
++}
++
+ void xenvif_skb_zerocopy_complete(struct xenvif_queue *queue)
+ {
++	/* Once inflight_packets is zero the dealloc thread may exit and the
++	 * queue may be freed. The teardown waits for an RCU grace period
++	 * between stopping the dealloc thread and freeing the queue, so keep
++	 * the wake-up inside an RCU read-side critical section.
++	 */
++	rcu_read_lock();
+ 	atomic_dec(&queue->inflight_packets);
+ 
++	xenvif_test_widen(queue);
++
+ 	/* Wake the dealloc thread _after_ decrementing inflight_packets so
+ 	 * that if kthread_stop() has already been called, the dealloc thread
+ 	 * does not wait forever with nothing to wake it.
+ 	 */
+ 	wake_up(&queue->dealloc_wq);
++	rcu_read_unlock();
+ }
+ 
+ static int xenvif_schedulable(struct xenvif *vif)

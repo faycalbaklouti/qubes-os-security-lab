@@ -13,3 +13,5 @@ Because this finder lane ran on Gemini 4 Neon, no user-facing tracker document, 
 2. **For `EXP-U69-03` through `EXP-U69-08`:**
    - Tracker-only notes (non-default `xen-scsiback` for `03`; non-security `[bug:low]` for `04`–`08`; coordinate `06` with `EXP-U70`).
    - Run `~/.omo/agent/skills/qubes-description-quality/tools/style-check --kind issue` (or `--kind mail` for mail) on every final text before queueing.
+
+Superseded on 17 Dec by the resume on Claude Opus 5.5: the tracker notes, proof README and planned mail it asks for were written then (see SUMMARY.md).

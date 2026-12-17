@@ -1,0 +1,76 @@
+--- a/ops/tools/ops_sync.py
++++ b/ops/tools/ops_sync.py
+@@ -302,7 +302,7 @@
+ # Identifiers that never belong in public text, whatever the file (skills/ included).
+ SCRUB_IDS = [(re.compile(p), r) for p, r in [
+     (r'\b172\.31\.\d{1,3}\.\d{1,3}\b', '<private-ip>'),
+-    (r'\bip-\d{1,3}(?:-\d{1,3}){3}(?:\.[a-z0-9-]+)*\.(?:internal|amazonaws\.com)\b', '<cloud-host>'),
++    (r'\bip-\d{1,3}(?:-\d{1,3}){3}(?:(?:\.[a-z0-9-]+)*\.(?:internal|amazonaws\.com))?\b', '<cloud-host>'),
+     (r'\bip-172-(?:1[6-9]|2\d|3[01])-\d+-\d+\b', '<lab-host>'),
+     (r'\bi-[0-9a-f]{8}(?:[0-9a-f]{9})?\b', '<aws-instance-id>'),
+     (r'\b(?:ami|eipalloc|eni|igw|lt|nat|rtb|sg|snap|subnet|vol|vpc)-[0-9a-f]{8}(?:[0-9a-f]{9})?\b', '<aws-resource-id>'),
+@@ -360,18 +360,20 @@
+     try:
+         cfg = open(f'{HOME}/.ssh/config', encoding='utf-8').read()
+     except OSError:
+-        return None
++        return set()
+     ips = set()
+     for rx in _IP_SHAPES:
+         for m in rx.finditer(cfg):
+             if _global_ip(m) != m.group(0):
+                 ips.add(m.group(0))
+-    if not ips:
+-        return None
+-    return re.compile(r'(?<![\w.:])(?:' + '|'.join(map(re.escape, sorted(ips, key=len, reverse=True))) + r')(?![\w:]|\.\d)')
++    return ips
+ 
+ 
+-_LAB_IPS = _lab_addresses()
++_LAB_ADDRS = _lab_addresses()
++_LAB_IPS = (re.compile(r'(?<![\w.:])(?:' + '|'.join(map(re.escape, sorted(_LAB_ADDRS, key=len, reverse=True)))
++                       + r')(?![\w:]|\.\d)') if _LAB_ADDRS else None)
++# public_scan.py fails on these in any context; staged as a hidden file, which work_sync.py never mirrors.
++OWN_FILE = f'{STAGE}/.own-addresses'
+ 
+ 
+ PASSFILE = os.path.join(ORCH, 'RESUME-PASSPHRASE.txt')
+@@ -713,6 +715,8 @@
+     names = private_names()
+     if names is None:
+         raise SystemExit(f'{PRIVATE_NAMES_FILE} is missing, so entries that quote private mail could be published')
++    if not _LAB_ADDRS:
++        raise SystemExit(f'{HOME}/.ssh/config lists no host addresses, so the push gate could not check for them')
+     out, origin, also, missing = {}, {}, {}, []
+ 
+     def add(repo_path, text, src):
+@@ -758,6 +762,7 @@
+         blobs = {p: t.encode('utf-8') for p, t in out.items()}
+         if sb:
+             blobs['ops/secrets/resume-secrets.tar.gpg'] = sb[0]
++        blobs[os.path.relpath(OWN_FILE, STAGE)] = '\n'.join(sorted(_LAB_ADDRS)).encode()
+         for repo_path, data in blobs.items():
+             ti = tarfile.TarInfo(repo_path)
+             ti.size = len(data)
+@@ -770,8 +775,8 @@
+     lockf = open(TRACKER_LOCK, 'w')
+     fcntl.flock(lockf, fcntl.LOCK_EX)
+     try:
+-        reset = 'git reset -q --hard HEAD; git clean -fdq ops/ skills/'
+-        scan = f'python3 -B {STAGE}/ops/tools/public_scan.py --repo {TRK} --ref "$T"'
++        reset = f'rm -f {OWN_FILE}; git reset -q --hard HEAD; git clean -fdq ops/ skills/'
++        scan = f'python3 -B {STAGE}/ops/tools/public_scan.py --repo {TRK} --ref "$T" --own {OWN_FILE}'
+         cmd = (f'set -e; rm -rf {STAGE}; mkdir -p {STAGE}; tar -xzf - -C {STAGE}; cd {TRK}; '
+                f'test -z "$(git status --short)" || {{ echo DIRTY; git status --short | head; exit 3; }}; '
+                f'git fetch -q origin; git merge -q --ff-only origin/main; '
+@@ -782,8 +787,8 @@
+                f'{{ cat {STAGE}/scan-ops.txt; echo PUBLIC-SCAN-FAIL ops/; {reset}; exit 4; }}; '
+                f'{scan} --path skills/ > {STAGE}/scan-skills.txt 2>&1 || true; '
+                f"if awk -F '\\t' 'NF > 1 && $1 !~ /^(public-ipv[46]|email) /' {STAGE}/scan-skills.txt | grep -q .; then "
+-               f'cat {STAGE}/scan-skills.txt; echo PUBLIC-SCAN-FAIL skills/; {reset}; exit 4; fi; '
+-               f'grep -h "^scanned" {STAGE}/scan-ops.txt {STAGE}/scan-skills.txt; '
++               f'cat {STAGE}/scan-skills.txt; echo PUBLIC-SCAN-FAIL skills/; {reset}; exit 4; fi; rm -f {OWN_FILE}; '
++               f'grep -h -E "^(scanned|own addresses)" {STAGE}/scan-ops.txt {STAGE}/scan-skills.txt; '
+                f'git status --short | head -50')
+         p = subprocess.run(AWS + [cmd], input=buf.getvalue(), capture_output=True, timeout=300)
+         print(p.stdout.decode(errors='replace')[-3000:], p.stderr.decode(errors='replace')[-1000:])

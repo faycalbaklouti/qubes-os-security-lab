@@ -1,0 +1,332 @@
+From e03df8fe7d9ee38ab070a1b3b662a41bfc7794a7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 15:12:45 +0000
+Subject: [PATCH 1/2] Restart the prompt's wait when a qube window covers it
+
+A qube can show an override-redirect window, such as a menu, over the
+confirmation prompt while the prompt keeps the keyboard focus. Enter
+then approves the call to the preselected target, although the user
+can't see the prompt.
+
+Keep OK and Enter disabled while a qube window outside a window manager
+frame, such as a popup, covers any part of the prompt. Restart the
+one-second wait once it's gone, also when it came and went between two
+checks. Like the focus wait, this gives the user a second to see the
+prompt before confirming it. Cancel and Escape keep only the focus
+wait, so a covered prompt can still be refused.
+
+GTK can't list override-redirect windows, so the agent follows the
+top-level windows with xcffib and counts those above the prompt that
+carry _QUBES_VMNAME. A window mapped over the prompt and destroyed
+before its name can be read counts too. dom0 and GUI domains already
+have python3-xcffib.
+
+QubesOS/qubes-issues#6768
+---
+ .gitlab-ci.yml                      |   2 +-
+ archlinux/PKGBUILD.in               |   1 +
+ debian/control                      |   1 +
+ qrexec/tools/qrexec_policy_agent.py | 179 +++++++++++++++++++++++++++-
+ rpm_spec/qubes-qrexec.spec.in       |   1 +
+ run-tests                           |   2 +-
+ 6 files changed, 180 insertions(+), 6 deletions(-)
+
+diff --git a/.gitlab-ci.yml b/.gitlab-ci.yml
+index 3decdce..1949fbf 100644
+--- a/.gitlab-ci.yml
++++ b/.gitlab-ci.yml
+@@ -19,7 +19,7 @@ include:
+     - sudo dnf install -y python3-pip python3-gobject gtk3 python3-pytest
+         python3-coverage python3-devel pam-devel pandoc gcc git make findutils clang
+         xorg-x11-server-Xvfb python3-pytest-asyncio python3-inotify sequoia-sqv
+-        python3-gbulb
++        python3-gbulb python3-xcffib
+     - git config --global --add safe.directory "${CI_PROJECT_DIR}"
+     - git clone https://github.com/QubesOS/qubes-core-vchan-socket ~/qubes-core-vchan-socket
+     - make -C ~/qubes-core-vchan-socket all
+diff --git a/archlinux/PKGBUILD.in b/archlinux/PKGBUILD.in
+index 6617dcd..2a6b022 100644
+--- a/archlinux/PKGBUILD.in
++++ b/archlinux/PKGBUILD.in
+@@ -13,6 +13,7 @@ depends=(
+     python
+     python-gobject
+     python-setuptools
++    python-xcffib
+     pam
+     qubes-libvchan
+     vim-plugin-runtime
+diff --git a/debian/control b/debian/control
+index a91fb56..9f59539 100644
+--- a/debian/control
++++ b/debian/control
+@@ -65,6 +65,7 @@ Package: python3-qrexec
+ Architecture: any
+ Depends:
+  python3-pyinotify,
++ python3-xcffib,
+  ${python3:Depends},
+ Description: Qrexec policy related python module
+  Qrexec policy related python module
+diff --git a/qrexec/tools/qrexec_policy_agent.py b/qrexec/tools/qrexec_policy_agent.py
+index 653af82..d039c43 100644
+--- a/qrexec/tools/qrexec_policy_agent.py
++++ b/qrexec/tools/qrexec_policy_agent.py
+@@ -35,7 +35,8 @@ import importlib.resources
+ import gi
+ 
+ gi.require_version("Gtk", "3.0")
+-from gi.repository import Gtk, Gdk, GdkPixbuf, GLib, Gio
++gi.require_version("GdkX11", "3.0")
++from gi.repository import Gtk, Gdk, GdkPixbuf, GdkX11, GLib, Gio
+ 
+ try:
+     from gi.events import GLibEventLoopPolicy
+@@ -46,6 +47,9 @@ except ImportError:
+ 
+     HAS_GBULB = True
+ 
++import xcffib
++from xcffib import xproto
++
+ # pylint: enable=import-error
+ 
+ from .. import POLICY_AGENT_SOCKET_PATH
+@@ -302,12 +306,22 @@ class GtkOneTimerHelper:
+ 
+ 
+ class FocusStealingHelper(GtkOneTimerHelper):
++    # pylint: disable=too-many-instance-attributes
+     def __init__(self, window, target_button, wait_seconds=1):
+         GtkOneTimerHelper.__init__(self, wait_seconds)
+         self._window = window
+         self._target_button = target_button
++        self._x_conn = None
++        self._x_watch = None
++        self._vmname_atom = None
++        self._windows = {}
++        self._events = []
++        self._covered = False
++        self._cover_wait = None
+ 
+         self._window.connect("window-state-event", self._window_state_event)
++        self._window.connect("realize", self._window_realized)
++        self._window.connect("unrealize", self._window_unrealized)
+ 
+         self._target_sensitivity = False
+         self._target_button.set_sensitive(self._target_sensitivity)
+@@ -335,11 +349,159 @@ class FocusStealingHelper(GtkOneTimerHelper):
+         # Propagate event further
+         return False
+ 
++    def _window_realized(self, _window):
++        # Follow the windows that get created, mapped, moved or unmapped,
++        # once the X server knows the prompt's window
++        self._window.get_display().sync()
++        self._x_conn = xcffib.connect()
++        core = self._x_conn.core
++        window = GdkX11.X11Window.get_xid(self._window.get_window())
++        root = core.QueryTree(window).reply().root
++        core.ChangeWindowAttributesChecked(
++            root,
++            xproto.CW.EventMask,
++            [xproto.EventMask.SubstructureNotify],
++        ).check()
++        name = "_QUBES_VMNAME"
++        self._vmname_atom = core.InternAtom(False, len(name), name).reply().atom
++        # the geometry and map state of each top-level window, kept up to
++        # date from the events
++        cookies = [
++            (child, core.GetGeometry(child), core.GetWindowAttributes(child))
++            for child in core.QueryTree(root).reply().children
++        ]
++        for child, geometry, attributes in cookies:
++            try:
++                self._windows[child] = [
++                    geometry.reply(),
++                    attributes.reply().map_state == xproto.MapState.Viewable,
++                ]
++            except (xproto.WindowError, xproto.DrawableError):
++                pass
++        self._x_watch = GLib.io_add_watch(
++            self._x_conn.get_file_descriptor(),
++            GLib.PRIORITY_DEFAULT,
++            GLib.IOCondition.IN,
++            lambda *_args: self._check_cover() or True,
++        )
++
++    def _window_unrealized(self, _window):
++        GLib.source_remove(self._x_watch)
++        if self._cover_wait is not None:
++            GLib.source_remove(self._cover_wait)
++            self._cover_wait = None
++        self._x_conn.disconnect()
++        self._x_conn = None
++        self._windows = {}
++        self._events = []
++
++    def _read_events(self):
++        # a bounded batch, so that GTK gets to handle input in between
++        return list(
++            itertools.islice(iter(self._x_conn.poll_for_event, None), 100)
++        )
++
++    def _check_cover(self):
++        core = self._x_conn.core
++        events = self._events + self._read_events()
++        window = GdkX11.X11Window.get_xid(self._window.get_window())
++        tree = core.QueryTree(window).reply()
++        while tree.parent != tree.root:
++            window = tree.parent
++            tree = core.QueryTree(window).reply()
++        prompt = core.GetGeometry(window).reply()
++        # the root window lists its children from the bottom to the top
++        stack = list(core.QueryTree(tree.root).reply().children)
++        below = set(stack[: stack.index(window)] if window in stack else [])
++        # a qube window can cover the prompt and go away between two checks;
++        # the stack now doesn't tell where it was then
++        flashed = False
++        for event in events:
++            if self._apply(event):
++                flashed |= self._covers(event.window, prompt, set())
++        covered = any(
++            self._covers(child, prompt, below) for child in self._windows
++        )
++        if covered or flashed or self._covered:
++            # the wait starts again once no qube window covers the prompt
++            self._target_button.set_sensitive(False)
++            if self._cover_wait is not None:
++                GLib.source_remove(self._cover_wait)
++            self._cover_wait = None
++            if not covered:
++                self._cover_wait = GLib.timeout_add(
++                    int(round(self._wait_seconds * 1000)),
++                    self._cover_wait_done,
++                )
++        self._covered = covered
++        # xcb keeps the events that come while it waits for a reply, and the
++        # X connection won't wake the watch for them
++        self._events = self._read_events()
++        if self._events:
++            GLib.idle_add(
++                lambda: self._x_conn is not None and self._check_cover()
++            )
++
++    def _apply(self, event):
++        """Update the window the event is about; return True if it was
++        mapped, or moved while mapped"""
++        if isinstance(event, xproto.CreateNotifyEvent):
++            self._windows[event.window] = [event, False]
++        elif isinstance(event, xproto.ConfigureNotifyEvent):
++            state = self._windows.setdefault(event.window, [event, False])
++            state[0] = event
++            return state[1]
++        elif isinstance(event, xproto.MapNotifyEvent):
++            self._windows.setdefault(event.window, [None, False])[1] = True
++            return True
++        elif isinstance(event, xproto.UnmapNotifyEvent):
++            if event.window in self._windows:
++                self._windows[event.window][1] = False
++        elif isinstance(event, xproto.DestroyNotifyEvent) or (
++            isinstance(event, xproto.ReparentNotifyEvent)
++            and event.parent != event.event
++        ):
++            self._windows.pop(event.window, None)
++        return False
++
++    def _covers(self, window, prompt, below):
++        """Check if window is a mapped qube window above the prompt that
++        overlaps it, as far as the events tell"""
++        geometry, mapped = self._windows.get(window, (None, False))
++        if not mapped or window in below:
++            return False
++        if geometry is not None and not (
++            geometry.x < prompt.x + prompt.width
++            and prompt.x < geometry.x + geometry.width
++            and geometry.y < prompt.y + prompt.height
++            and prompt.y < geometry.y + geometry.height
++        ):
++            return False
++        try:
++            vmname = self._x_conn.core.GetProperty(
++                False, window, self._vmname_atom, xproto.Atom.STRING, 0, 1
++            ).reply()
++        except xproto.WindowError:
++            # the window is gone already, it may have been a qube's
++            return True
++        return vmname.value_len > 0
++
++    def _cover_wait_done(self):
++        self._cover_wait = None
++        self.request_sensitivity(self._target_sensitivity)
++        return False
++
++    def _uncovered(self):
++        return not self._covered and self._cover_wait is None
++
+     def _timer_run(self, timer_id):
+-        self._target_button.set_sensitive(self._target_sensitivity)
++        if self._uncovered():
++            self._target_button.set_sensitive(self._target_sensitivity)
+ 
+     def request_sensitivity(self, sensitivity):
+-        if self._timer_has_completed() or not sensitivity:
++        if (
++            self._timer_has_completed() and self._uncovered()
++        ) or not sensitivity:
+             self._target_button.set_sensitive(sensitivity)
+ 
+         self._target_sensitivity = sensitivity
+@@ -347,6 +509,15 @@ class FocusStealingHelper(GtkOneTimerHelper):
+     def can_perform_action(self):
+         return self._timer_has_completed()
+ 
++    def can_confirm(self):
++        if self._window.get_realized():
++            # look at the events the X server sent before this key press or
++            # click, and refuse while some are still to be looked at
++            self._check_cover()
++            if self._events:
++                return False
++        return self._timer_has_completed() and self._uncovered()
++
+ 
+ class RPCConfirmationWindow:
+     # pylint: disable=too-few-public-methods,too-many-instance-attributes
+@@ -370,7 +541,7 @@ class RPCConfirmationWindow:
+             source is not None
+         ), "Called the clicked ok callback from no source object"
+ 
+-        if self._can_perform_action():
++        if self._focus_helper.can_confirm():
+             self._confirmed = True
+             self._close()
+ 
+diff --git a/rpm_spec/qubes-qrexec.spec.in b/rpm_spec/qubes-qrexec.spec.in
+index f9a4be7..ea43927 100644
+--- a/rpm_spec/qubes-qrexec.spec.in
++++ b/rpm_spec/qubes-qrexec.spec.in
+@@ -52,6 +52,7 @@ Requires:   python%{python3_pkgversion}-gbulb
+ %else
+ Requires:   python%{python3_pkgversion}-gobject >= 3.50.0
+ %endif
++Requires:   python%{python3_pkgversion}-xcffib
+ %if 0%{?is_opensuse}
+ Requires:   python%{python3_pkgversion}-pyinotify
+ %else
+diff --git a/run-tests b/run-tests
+index 9e465ab..293e663 100755
+--- a/run-tests
++++ b/run-tests
+@@ -3,7 +3,7 @@
+ case $0 in (/*) cd "${0%/*}/";; (*/*) cd "./${0%/*}";; esac
+ 
+ install_rpm_deps(){
+-    set -- python3dist\({coverage,pytest,gbulb,pyinotify,pytest-asyncio}\) pam-devel
++    set -- python3dist\({coverage,pytest,gbulb,pyinotify,pytest-asyncio,xcffib}\) pam-devel
+     if ! test -f /etc/qubes-release; then
+         sudo dnf install "${@}" || : # we don’t actually care if this succeeds
+         return
+-- 
+2.43.0
+
