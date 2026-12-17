@@ -82,3 +82,22 @@ An empty file made with `touch` is not the same thing: `lvmdevices --check` then
 - `00-iso-dl-verify.txt`, `15-host-ksm.txt`, `16-issue-9421.txt`
 - Scripts: `scripts/`
 - `traces.md`: the main runs in folded blocks
+
+<!-- models: QubesOS/qubes-issues#11413 -->
+## Models used for each step of QubesOS/qubes-issues#11413
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution-v1.json has no finding record for this issue) |
+| verification | Claude Fable 5.2 (about 58% of messages) and Gemini 4 Neon (about 42%), lane EXP-U25-ver (attribution-v1.json) |
+| review | Claude Opus 5.5 (judge JQ-EXP-U25-ver; SEC-GROUNDS-20261214) |
+| fact sheet | Claude Opus 5.5 (RESUBMIT-V3-ISSUES-qi-5, 16 Dec, all 54 answered messages on Opus 5.5); corrected on 17 Dec by Claude Opus 5.5 (this lane: PR #31 as the proposed fix, the Testing fold) |
+| text | Claude Opus 5.5 (prose_writer.py, this lane, 17 Dec) |
+| prose council | GPT 6.3 Astra (openai/gpt-6.3-astra, as council.py recorded it): cut-only rounds 1 and 2 with reader checks, both clean; its cuts are in the final body |
+| plan edits between rounds and queue item | Claude Opus 5.5 (this lane): PLAN.md, the edits after round 1 (listed in round-1/RESPONSES.md and reviewed in round 2), RESPONSES.md and this item |
+| hold fix 1 plan and edits | Claude Opus 5.5 (this lane, 17 Dec after the 03:01Z hold): PLAN.md hold-fix section, the step 5 to 7 split, the Actual and recovery wording, RESPONSES.md and this item update |
+| hold fix 1 plan council | GPT 6.3 Astra (openai/gpt-6.3-astra, as council.py recorded it): plan round 1, one blocking point (retag as bug:low), rejected with reasons in round-1/RESPONSES.md and flagged for the orchestrator |
+| hold fix 1 prose council | GPT 6.3 Astra (openai/gpt-6.3-astra): cut-only round 2 with reader checks on the body and the title, clean; its six body cuts are in the final body, its title cut was rejected |
+<!-- /models: QubesOS/qubes-issues#11413 -->
