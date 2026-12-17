@@ -1,0 +1,83 @@
+# Checks made on 17 Dec 2026 for statements added to the tracker pages in the same update.
+
+## XSA-479, MITIGATION section (https://xenbits.xen.org/xsa/advisory-479.html)
+Using "spec-ctrl=ibpb-entry=hvm,ibpb-entry=pv" on the Xen command line will
+activate the SRSO mitigation on non-SRSO-vulnerable hardware, but it is a
+large overhead.
+
+## XSA-263, IMPACT section (https://xenbits.xen.org/xsa/advisory-263.html)
+At the time of writing, there are no known vulnerable gadgets in the compiled
+hypervisor code. Xen has no interfaces which allow JIT code to be provided.
+Therefore we believe that the hypervisor itself is not vulnerable.
+Additionally, we do not think there is a viable information leak by one Xen
+guest against another non-cooperating guest.
+
+## XSA-304 (https://xenbits.xen.org/xsa/advisory-304.html)
+Xen Security Advisory CVE-2018-12207 / XSA-304
+x86: Machine Check Error on Page Size Change DoS
+[...]
+This corner case can be triggered by guest kernels.
+
+## The 2025 follow-up on hertzbleed.com (https://www.hertzbleed.com/scheduled-disclosure-sp2025.pdf)
+Text taken from the PDF's content streams, spaces restored; <?> is a glyph the extraction couldn't decode.
+Scheduled Disclosure: Turning Power Into Timing Without Frequency Scaling
+Inwhan Chun, Isabella Siu, Riccardo Paccagnella, Carnegie Mellon University
+Abstract [...] We demonstrate that not only do remote power-side-channel attacks remain feasible on
+modern x86 CPU architectures, but that they are also more effective and work even in the absence of
+frequency side-channel leakage. Our attacks take advantage of Thread Director, a hardware optimization
+that provides scheduling "hints" to enhance performance and energy efficiency on modern Intel processors.
+[...] We show the efficacy of our attacks by leaking keys from constant-time cryptographic code
+(5<?> faster than prior attacks on older x86 CPUs) and mounting cross-origin pixel stealing attacks.
+
+## PV L1TF check in Xen 4.19.6
+## https://raw.githubusercontent.com/xen-project/xen/RELEASE-4.19.6/xen/arch/x86/include/asm/shadow.h
+static inline bool pv_l1tf_check_pte(struct domain *d, unsigned int level,
+                                     intpte_t pte)
+{
+    ASSERT(is_pv_domain(d));
+    ASSERT(!(pte & _PAGE_PRESENT));
+
+    if ( d->arch.pv.check_l1tf && !paging_mode_sh_forced(d) &&
+         (((level > 1) && (pte & _PAGE_PSE)) || !is_l1tf_safe_maddr(pte)) )
+    {
+#ifdef CONFIG_SHADOW_PAGING
+        struct tasklet *t = &d->arch.paging.shadow.pv_l1tf_tasklet;
+
+        printk(XENLOG_G_WARNING
+               "d%d L1TF-vulnerable L%ue %016"PRIx64" - Shadowing\n",
+               d->domain_id, level, pte);
+        [...]
+#else
+        printk(XENLOG_G_ERR
+               "d%d L1TF-vulnerable L%ue %016"PRIx64" - Crashing\n",
+               d->domain_id, level, pte);
+        domain_crash(d);
+#endif
+        return true;
+    }
+
+    return false;
+}
+
+## The pv-l1tf option in Xen 4.19.6
+## https://raw.githubusercontent.com/xen-project/xen/RELEASE-4.19.6/docs/misc/xen-command-line.pandoc
+### pv-l1tf (x86)
+> `= List of [ <bool>, dom0=<bool>, domu=<bool> ]`
+
+> Default: `false` on believed-unaffected hardware, or in pv-shim mode.
+>          `domu`  on believed-affected hardware.
+
+Mitigations for L1TF / XSA-273 / CVE-2018-3620 for PV guests.
+[...]
+If `CONFIG_SHADOW_PAGING` is not compiled in, this mitigation instead crashes
+the guest when an L1TF-vulnerable PTE is written, which still allows updated,
+well-behaved PV guests to run, despite Shadow being compiled out.
+
+## Qubes R4.3 Xen build configuration
+## qubes-vmm-xen origin/release4.3 60777e871b5ad8871caacfd3199f9fceec5b7fde (2026-12-15), file config; version 4.19.6, rel 9
+22:CONFIG_PV=y
+25:CONFIG_HVM=y
+28:# CONFIG_SHADOW_PAGING is not set
+73:CONFIG_SPECULATIVE_HARDEN_LOCK=y
+105:CONFIG_CMDLINE="ept=exec-sp spec-ctrl=unpriv-mmio"
+106:# CONFIG_CMDLINE_OVERRIDE is not set

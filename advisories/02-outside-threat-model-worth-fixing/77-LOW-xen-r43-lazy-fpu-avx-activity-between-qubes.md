@@ -8,7 +8,7 @@ The Qubes OS [Data leaks][leaks] page treats side channels between qubes as a kn
 |---|---|
 | **Classification** | Folder `02`, LOW (`sec:low`). Only activity shows, no register contents. The observer learns about whichever vCPU ran before it on that core, and the default case on AMD wasn't measured. |
 | **Affected** | R4.3 (Xen 4.19.6) on CPUs where Xen chooses lazy switching, which `xl dmesg` shows (see below). Not R4.4: Xen 4.22.0 always switches eagerly. |
-| **How it was proven** | Bare metal: an Intel Xeon E-2386G with KSM off, two boots with `spec-ctrl=eager-fpu=0` and two stock boots with eager switching as the control. The [first record][first] agrees, and so does its nested boot with an Intel Family 15 CPU model (KSM on at the outer host). |
+| **How it was proven** | Bare metal: an Intel Xeon E-2386G with KSM off, two boots with `spec-ctrl=eager-fpu=0` and two stock boots with eager switching as the control. The [first record][first] agrees, including its nested Intel Family 15 boot (KSM on at the outer host). A [nested re-check on Xen 4.19.6-9][nested] with a spoofed AMD Zen 2 CPU identity agrees too (KSM off). |
 | **Verified fix** | No patch. The workaround below, `spec-ctrl=eager-fpu=1`, removed the signal in that nested boot. Eager switching cost nothing measurable on the Xeon. |
 | **Upstream** | Part of the feature request [QubesOS/qubes-issues#11369][i11369]. Our [comment][c] there gives these results. |
 
@@ -19,6 +19,9 @@ The [re-check record][re] lists runs, probes and source lines. The [audit notes]
 [notes]: ../../docs/audits/exp-u57-2026-12-15.md
 [i11369]: https://github.com/QubesOS/qubes-issues/issues/11369
 [c]: https://github.com/QubesOS/qubes-issues/issues/11369#issuecomment-7690500383
+[c16]: https://github.com/QubesOS/qubes-issues/issues/11369#issuecomment-7783532668
+[nested]: ../../proofs/QubesOS__qubes-issues__11369-recheck/xen-4.19.6-9-nested/README.md
+[boots]: ../../proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/README.md
 [leaks]: https://doc.qubes-os.org/en/latest/user/security-in-qubes/data-leaks.html
 [commit]: https://xenbits.xen.org/gitweb/?p=xen.git;a=commit;h=70a6abd2cd17f11b8de29ca5782233e430e97d9a
 [xsa]: https://github.com/QubesOS/qubes-vmm-xen/compare/9a0e6ec386ae5e0960a63c665147bf8c67abe0b7...60777e871b5ad8871caacfd3199f9fceec5b7fde
@@ -78,6 +81,8 @@ sudo reboot
 
 Eager switching is the default on the tested Xeon. There, a boot with lazy switching saved no measurable time in hypercall loops, qrexec calls, 1 GiB transfers, qube starts or two qubes running AVX2 on one core. The cost on a CPU that switches lazily by default wasn't measured. Upstream Xen removed lazy switching for 4.22 (commit [70a6abd2cd][commit]).
 
+On Qubes R4.3 Xen 4.19.6-9, booted under KVM with a spoofed AMD Zen 2 identity, both `Support for` lines gained `EAGER_FPU` ([record][boots]). This wasn't real AMD hardware.
+
 ## Verify the fix
 
 After the reboot, both `Support for` lines should contain `EAGER_FPU`, and Xen should report no invalid option:
@@ -87,23 +92,23 @@ xl dmesg | grep 'Support for'
 xl dmesg | grep 'has invalid value'    # prints nothing when Xen accepted every option
 ```
 
-For a direct test, the [re-check record](../../proofs/QubesOS__qubes-issues__11369-recheck/README.md#reproduce) has the probes and the scripts that pin two throwaway qubes to one core and count the reads that show AVX state in use. With eager switching on the Xeon, none of 7,954,615,477 reads in 18 runs showed it. The first record has a [nested boot with an Intel Family 15 CPU model](../../proofs/QubesOS__qubes-issues__11369-xen-mitigations/README.md#nested-runs-stock-boots-and-one-eager-fpu-boot), where lazy switching is the default. There, 63,722 of 698,813 reads showed it in the covert test, and with `spec-ctrl=eager-fpu=1` none of 8,031,080 reads did.
+For a direct test, the [re-check record](../../proofs/QubesOS__qubes-issues__11369-recheck/README.md#reproduce) has the probes and the scripts that pin two throwaway qubes to one core and count the reads that show AVX state in use. With eager switching on the Xeon, none of 7,954,615,477 reads in 18 runs showed it. The first record has a [nested boot with an Intel Family 15 CPU model](../../proofs/QubesOS__qubes-issues__11369-xen-mitigations/README.md#nested-runs-stock-boots-and-one-eager-fpu-boot), where lazy switching is the default. There, 63,722 of 698,813 reads showed it in the covert test, and with `spec-ctrl=eager-fpu=1` none of 8,031,080 reads did. The [nested re-check on Xen 4.19.6-9][nested] used a spoofed AMD Zen 2 CPU identity, where lazy switching is the default. On the stock boot, 1,060,130,105 of 2,249,179,456 reads showed it, and with `spec-ctrl=eager-fpu=1` none of 2,217,105,984.
 
 ## Fix state
 
-No patch was sent. [QubesOS/qubes-issues#11369][i11369] asks which of four Xen settings Qubes OS should change, and eager switching in R4.3 is one of them. A default would belong in the R4.3 build only, in its built-in command line or its GRUB default, because Xen 4.22 doesn't accept the option. The issue has the `security` label, and no maintainer had answered it by 15 December 2026.
+No patch was sent. [QubesOS/qubes-issues#11369][i11369] asks which of four Xen settings Qubes OS should change, and eager switching in R4.3 is one of them. A default would belong in the R4.3 build only, in its built-in command line or its GRUB default, because Xen 4.22 doesn't accept the option. The issue has the `security` label. Our [comment of 16 December][c16] recommends eager switching as the one default to change, and no maintainer had commented by 17 December 2026.
 
 The qubes-vmm-xen `release4.3` branch moved to Xen 4.19.6-9 on 15 December 2026. Its [new patches][xsa], for XSA-537, XSA-538 and XSA-552, don't change the FPU code.
 
 ## What was not tested
 
-- AMD hardware, where R4.3 switches lazily by default.
+- AMD hardware, where R4.3 switches lazily by default. The nested re-check spoofed an AMD identity on Intel silicon.
 - The cost of eager switching on a CPU that switches lazily by default.
 - Qubes that aren't pinned to one core, on a system with other load.
 - Register contents: the probes read only the `XINUSE` bits.
 
 An earlier source review in this tracker describes the same code as finding 04 of [its report](../../audit/tcb/novel-microarchitectural-flaws-qubes-xen.md). Its statements beyond the `XINUSE` bits were not tested.
 
-Models used: first measurements by Gemini 4 Neon, re-check measurements, source reading and this text by Claude Opus 5.5, a source check by Claude Fable 5.2, review by GPT 6.3 Astra.
+Models used: first measurements by Gemini 4 Neon, re-check measurements, source reading and this text by Claude Opus 5.5, a source check by Claude Fable 5.2, review by GPT 6.3 Astra. The nested re-check of 17 December and the lines about it by Claude Opus 5.5, reviewed by GPT 6.3 Astra.
 
 Written with AI assistance.

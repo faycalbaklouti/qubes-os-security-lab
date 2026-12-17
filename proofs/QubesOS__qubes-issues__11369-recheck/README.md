@@ -162,6 +162,10 @@ Xen marks a guest that puts PKRU in XCR0 as using non-lazy state (`xstate.c:978-
 - Whether a qube can tell from its own clock when another, non-cooperating qube is busy. Every frequency run used a cooperating sender.
 - The first record's shared-L3 run and its nested boots, which I didn't repeat. An L3 run between separate P-cores says nothing about E-cores that share an L2 cache, so it isn't a lower bound for them.
 
+## Later re-check on Xen 4.19.6-9
+
+On 17 December the lazy FPU test ran again on the current R4.3 build in a nested Qubes OS 4.3.2 dom0 with a spoofed AMD Zen 2 identity. Xen chose lazy switching by default there, and the receiving domain saw the other domain's AVX state in 47.1% of its reads. With `spec-ctrl=eager-fpu=1` it saw none. See the [runs, setup and limits](xen-4.19.6-9-nested/README.md).
+
 ## Reproduce
 
 The scripts expect the probes in `/root/recheck` in dom0 and in `/home/user` in the two qubes.

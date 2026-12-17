@@ -1502,7 +1502,7 @@ In dom0, soon after boot, run `xl dmesg | grep 'Xen settings'`. You are affected
 
 #### Workaround
 
-Add the Xen option `spec-ctrl=ibpb=1`, as [15.3](#153-how-to-set-check-and-remove-a-xen-boot-option) shows. It makes Xen flush on every switch between virtual CPUs. This was not tested on real hardware.
+Add the Xen option `spec-ctrl=ibpb=1`, as [15.3](#153-how-to-set-check-and-remove-a-xen-boot-option) shows. Going by the Xen source, it makes Xen flush on every switch between virtual CPUs. On Qubes R4.3 Xen 4.19.6-9, booted under KVM with a spoofed AMD Zen 2 identity, not on real hardware, the `Xen settings` line gained `IBPB-ctxt` ([record](../proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/README.md)).
 
 #### Verify
 
@@ -1518,7 +1518,7 @@ In dom0, soon after boot, run `xl dmesg | grep 'Xen settings'`. You are affected
 
 #### Workaround
 
-Add the Xen option `spec-ctrl=bhb-seq=long`, as [15.3](#153-how-to-set-check-and-remove-a-xen-boot-option) shows. This was not tested on real hardware.
+Add the Xen option `spec-ctrl=bhb-seq=long`, as [15.3](#153-how-to-set-check-and-remove-a-xen-boot-option) shows. On Qubes R4.3 Xen 4.19.6-9, booted under KVM with the host's Intel CPU, family 6 model 0xAD, not on bare metal, the line changed from `BHB-Seq: SHORT` to `BHB-Seq: LONG` ([record](../proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/README.md)).
 
 #### Verify
 
@@ -2793,6 +2793,6 @@ PR [qubes-core-qrexec#263](https://github.com/QubesOS/qubes-core-qrexec/pull/263
 
 ---
 
-Models used: text and undo tests by Claude Fable 5.2, revisions by Claude Opus 5.5 and Claude Fable 5.1, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, findings and patches by the models named in the linked records.
+Models used: text and undo tests by Claude Fable 5.2, revisions by Claude Opus 5.5 and Claude Fable 5.1, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, findings and patches by the models named in the linked records. The boot tests in section 15 and the lines about them by Claude Opus 5.5, reviewed by GPT 6.3 Astra.
 
 Written with AI assistance.
