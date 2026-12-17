@@ -101,3 +101,36 @@ Other templates such as Debian, minimal and Whonix, the MiniOS stubdomain, and a
 Models used: the tests, the handler change and its unit tests, the run scripts, the fact sheets and this page are by Claude Opus 5.5 (every assistant message of the lane's transcript for this round). The plan critique (three rounds), the patch reviews (two rounds for the tests, three for the handler change), both shape reviews and every cut-only text round are by GPT 6.3 Astra. The two PR texts and the net.py reply were drafted by Claude Opus 5.5, and the app.py reply by Claude Fable 5.1, with prose_writer.py. The scripts ran the live tests on the bare-metal host, and Claude Opus 5.5 read the results. No refusal fallback answered any step.
 
 Written with AI assistance: AI models wrote the tests, the handler change, the scripts and this page and ran the tests on a bare-metal Qubes OS 4.3.2 host, with no check by hand.
+
+<!-- models: QubesOS/qubes-core-admin -->
+## Models used for each step of QubesOS/qubes-core-admin
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| request | ben-grande (r4959664519) |
+| plan, change, its unit tests, commit messages, fact sheet, proof README, queue item | anthropic/claude-opus-5-5 |
+| plan critique rounds 1-3, patch rounds 1-3, shape round on tree ef1bd7e4 | openai/gpt-6.3-astra |
+| installed-package and integration runs (scripts on the bare-metal host, results read) | anthropic/claude-opus-5-5 |
+| PR text | anthropic/claude-opus-5-5 (prose_writer.py) |
+| cut-only prose round 1 (cut and reader) | openai/gpt-6.3-astra |
+<!-- /models: QubesOS/qubes-core-admin -->
+
+<!-- models: QubesOS/qubes-core-admin#1029 -->
+## Models used for each step of QubesOS/qubes-core-admin#1029
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | users (QubesOS/qubes-issues#6829) |
+| decision, plan, fact sheets, proof README, queue item | anthropic/claude-opus-5-5 |
+| plan critique, rounds 1-3 | openai/gpt-6.3-astra |
+| tests commit (code and message), from its first version | anthropic/claude-opus-5-5 |
+| patch review rounds 1-2 and the shape review on tree a5de6b3f | openai/gpt-6.3-astra |
+| live runs (scripts on the bare-metal host, results read) | anthropic/claude-opus-5-5 |
+| PR text | anthropic/claude-opus-5-5 (prose_writer.py) |
+| cut-only prose rounds 1-2 (cut and reader) | openai/gpt-6.3-astra |
+| the fixes the tests check (QubesOS/qubes-vmm-xen#231, QubesOS/qubes-vmm-xen-stubdom-linux#78) | anthropic/claude-fable-5-1, reviewed by openai/gpt-6.3-astra |
+<!-- /models: QubesOS/qubes-core-admin#1029 -->
