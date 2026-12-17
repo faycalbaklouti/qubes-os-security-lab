@@ -535,3 +535,4 @@ Send debug keys to Xen. traces | Confirmed before fix, zero stale access after f
 | QubesOS/qubes-linux-kernel#1438 | Reproducing the Xen deferred-grant race without kernel changes | see README | [README.md](QubesOS__qubes-linux-kernel__gnttab-deferred-test/README.md) |
 | QubesOS/qubes-core-admin#1044 | A default_netvm change that hits a libvirt error for one qube (QubesOS/qubes-core-admin#1044) | see README | [README.md](QubesOS__qubes-core-admin__netvm-detach-failure/README.md) |
 | EXP-U36 | Item 06 (c) rerun on the R4.4 development build: present, and it depends on journald's rate limiting | see README | [README.md](QubesOS__EXP-U36-live-verdict-06c/README.md) |
+| QubesOS/qubes-core-admin | qubesd start: look up qubes by name without sorting them | see README | [README.md](QubesOS__qubes-core-admin__qubesd-startup/README.md) |
