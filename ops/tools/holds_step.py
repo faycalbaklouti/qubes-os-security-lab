@@ -4,6 +4,8 @@ Also starts the resumes the orchestrator granted (REQUESTS/<name>.json: lane, mo
 import glob
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
 import time
@@ -109,12 +111,26 @@ def note_for(lane, items):
 
 
 def ask_priority_judge(item, target, reason):
-    name = 'PRIORITY-' + target.split('/', 1)[-1].replace('#', '-')
-    if ssh('aws', f'test -e {R}/{name}/VERDICT.md || test -e {R}/{name}/STATUS').returncode == 0:
+    # A target has a number only when everything after its '#' is digits. Any other target (a new issue or PR) gets a judge
+    # of its own, named after its item.
+    repo, _, number = target.partition('#')
+    number = number if number.isdigit() else ''
+    name = f"PRIORITY-{repo.split('/', 1)[-1]}-{number or item}"
+    if ssh('aws', f'test -e {shlex.quote(f"{R}/{name}/VERDICT.md")} || test -e {shlex.quote(f"{R}/{name}/STATUS")}').returncode == 0:
         return f'{name} exists'
-    # Older verdicts use other folder names (PRIORITY-11318): any verdict that names the target already decided it.
-    short = target.split('/', 1)[-1]
-    covered = ssh('aws', f"grep -l -F -- '{short}' {R}/PRIORITY-*/VERDICT.md 2>/dev/null | head -n 1").stdout.strip()
+    # Older verdicts use other folder names (PRIORITY-11318): a verdict that names this item, this owner/repo#number or its
+    # issue or PR URL, or a bare repo#number with no name character or '/' before it, and no digit after the number,
+    # already decided it. A repository alone never counts (17 Dec: a verdict on qubes-issues#11318 counted for a new issue).
+    def literal(text):
+        return re.sub(r'[.\[\\()*+?{|^$]', r'\\\g<0>', text)
+    edge = '(^|[^A-Za-z0-9_.-])'
+    words = [edge + literal(item) + '([.](json|md))?[.]?([^A-Za-z0-9_.-]|$)']
+    if number:
+        words.append(f"(^|[^A-Za-z0-9_./-]){literal(repo.split('/', 1)[-1])}#{number}([^0-9]|$)")
+        if '/' in repo:
+            words += [f'{edge}{literal(repo)}#{number}([^0-9]|$)', f'{edge}{literal(repo)}/(issues|pull)/{number}([^0-9]|$)']
+    pattern = shlex.quote('|'.join(words))
+    covered = ssh('aws', f"grep -l -E -e {pattern} {R}/PRIORITY-*/VERDICT.md 2>/dev/null | head -n 1").stdout.strip()
     if covered:
         return f'already decided in {covered}'
     brief = f'{L}/briefs/{name}.remote.md'

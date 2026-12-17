@@ -7,8 +7,9 @@ tools into the tracker, scrubs host addresses and other lab identifiers, and pus
 under the tracker lock. Secrets are never copied: credential files, keys, state files with tokens and
 anything matching the scrubbers stays out, and gate_push.py scans every push for the exact secret values.
 Before that push, public_scan.py scans the staged ops/ and skills/ trees: any hit under ops/, and any hit
-under skills/ other than an address-shaped one, refuses the push and resets the checkout. --dry-run only
-packs the files; --check stages and scans them on the lab host, then resets without pushing.
+under skills/ other than an address-shaped one, refuses the push and resets the checkout, and so does a scan
+that could not finish. --dry-run only packs the files; --check stages and scans them on the lab host, then
+resets without pushing.
 """
 import fcntl
 import io
@@ -31,6 +32,10 @@ AWS = SSH_BASE + ['aws']
 RUNS = '/srv/qubes-lab/runs/completion-20261212'
 TRK = '/srv/qubes-lab/tracker'
 STAGE = f'{RUNS}/ops-stage'
+# Our other addresses (this workstation, retired hosts), one per line, readable by its owner only, on the lab host.
+EXTRA_IPS = f'{RUNS}/.extra-scrub-ips'
+# First line of ops/FILES.md. work_sync.py leaves out any folder that holds such a manifest: it is a copy of this export.
+MANIFEST_TITLE = '# Where every file in ops/ and skills/ comes from'
 LEDGER = f'{HOME}/sec/ledger'
 sys.path.insert(0, LEDGER)
 import public_scan  # noqa: E402  the push gate; scrub() reuses its address patterns and e-mail allow-list
@@ -60,6 +65,7 @@ FILES = {  # local path -> repo path
     f'{ORCH}/PX0/PLAN.md': 'ops/completion-2026-12-12/PX0-PLAN.md',
     f'{ORCH}/gate_push.py': 'ops/tools/gate_push.py',
     f'{LEDGER}/public_scan.py': 'ops/tools/public_scan.py',
+    f'{LEDGER}/test_public_scan.py': 'ops/tools/test_public_scan.py',
     f'{ORCH}/publish_proof.py': 'ops/tools/publish_proof.py',
     f'{ORCH}/publish_and_push.py': 'ops/tools/publish_and_push.py',
     f'{ORCH}/add_traces.py': 'ops/tools/add_traces.py',
@@ -146,6 +152,7 @@ FILES = {  # local path -> repo path
     f'{HOME}/sec/ledger/test_docs_publish.py': 'ops/tools/test_docs_publish.py',
     f'{HOME}/sec/ledger/docs_loop.sh': 'ops/tools/docs_loop.sh',
     f'{HOME}/sec/ledger/work_sync.py': 'ops/tools/work_sync.py',
+    f'{HOME}/sec/ledger/test_work_sync.py': 'ops/tools/test_work_sync.py',
     f'{HOME}/sec/ledger/hold_new_target_items.py': 'ops/tools/hold_new_target_items.py',
     f'{HOME}/sec/ledger/docs.queue': 'ops/state/docs.queue',
     f'{HOME}/sec/ledger/findings.queue': 'ops/state/findings.queue',
@@ -178,6 +185,7 @@ FILES = {  # local path -> repo path
     f'{HOME}/sec/ledger/briefs/REMOTE-LANE-HEADER.md': 'ops/tools/REMOTE-LANE-HEADER.md',
     f'{HOME}/sec/ledger/briefs/REMOTE-VERIFY-TEMPLATE.md': 'ops/tools/REMOTE-VERIFY-TEMPLATE.md',
     f'{ORCH}/ops_sync.py': 'ops/tools/ops_sync.py',
+    f'{LEDGER}/test_ops_sync.py': 'ops/tools/test_ops_sync.py',
     f'{ORCH}/backup_transcripts.py': 'ops/tools/backup_transcripts.py',
     f'{ORCH}/K2sub/submit_k2.py': 'ops/tools/examples/submit_issue_pr_comment.py',
     f'{ORCH}/traces-specs/pdf67.json': 'ops/tools/examples/traces-spec-pr.json',
@@ -302,8 +310,7 @@ _THIRD_PARTY = _third_party_names()
 # Identifiers that never belong in public text, whatever the file (skills/ included).
 SCRUB_IDS = [(re.compile(p), r) for p, r in [
     (r'\b172\.31\.\d{1,3}\.\d{1,3}\b', '<private-ip>'),
-    (r'\bip-\d{1,3}(?:-\d{1,3}){3}(?:\.[a-z0-9-]+)*\.(?:internal|amazonaws\.com)\b', '<cloud-host>'),
-    (r'\bip-172-(?:1[6-9]|2\d|3[01])-\d+-\d+\b', '<lab-host>'),
+    (public_scan.IDENTIFIERS['aws-internal-hostname'], '<cloud-host>'),
     (r'\bi-[0-9a-f]{8}(?:[0-9a-f]{9})?\b', '<aws-instance-id>'),
     (r'\b(?:ami|eipalloc|eni|igw|lt|nat|rtb|sg|snap|subnet|vol|vpc)-[0-9a-f]{8}(?:[0-9a-f]{9})?\b', '<aws-resource-id>'),
     (r'\b(arn:aws[\w-]*:[\w-]*:[\w-]*:)\d{12}\b', r'\1<aws-account>'),
@@ -330,14 +337,16 @@ _NOT_GLOBAL_V4 = (r'(?!(?:0|10|127)\.)(?!100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])
                   r'(?!203\.0\.113\.)(?!2(?:4\d|5[0-5])\.)')
 _OCTET = r'(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)'
 _EMAIL = (r'(?<![\w.+-])(?!(?:' + '|'.join(map(re.escape, public_scan.PUBLIC_EMAILS)) + r')(?![\w-]|\.[\w-]))'
-          r'[\w.+-]+@(?![\w.-]*?(?:' + '|'.join(map(re.escape, public_scan.PUBLIC_EMAIL_DOMAINS)) + r')(?![\w-]|\.[\w-]))'
+          r'[\w.+-]+@(?!(?:[\w-]+\.)*(?:' + '|'.join(map(re.escape, public_scan.PUBLIC_EMAIL_DOMAINS)) + r')(?![\w-]|\.[\w-]))'
           r'[\w-]+(?:\.[\w-]+)+')
 # Address-shaped text: dropped from ops/ and from work/ (work_sync.py reuses SCRUB_RE), kept in skills/, whose guides
 # and tools carry version numbers, DNS resolver constants and systemd unit names that look like addresses.
 SCRUB_ADDR = [(re.compile(p), r) for p, r in [
     (r'(?i)\b((?:whonix|kicksecure|xen|qubes|kernel|linux|rpm|tor|debian|fedora|python|version|release)[ -]v?)'
      rf'(?:{_OCTET}\.){{3}}{_OCTET}(?!\w|\.\d)', r'\1<version>'),
-    (r'(?<![\w.])' + _NOT_GLOBAL_V4 + rf'(?:{_OCTET}\.){{3}}{_OCTET}(?!\w|\.\d)', '<public-ip>'),
+    # The dots can be escaped as in a regex literal, and a backslash escape (\b, \n) can come just before.
+    (r'(?:(?<![\w.\\])|(?<=\\[A-Za-z]))' + _NOT_GLOBAL_V4.replace(r'\.', r'\\*\.')
+     + rf'(?:{_OCTET}\\*\.){{3}}{_OCTET}(?!\w|\\*\.\d)', '<public-ip>'),
     (r'(?<![\w:])[23][0-9A-Fa-f]{3}:(?:[0-9A-Fa-f]{0,4}:){1,6}[0-9A-Fa-f]{0,4}(?![\w:])', '<public-ip>'),
     (r'(?i)<' + _EMAIL + '>', '<email>'),
     (r'(?i)' + _EMAIL, '<email>'),
@@ -355,23 +364,95 @@ def _global_ip(m):
         return m.group(0)
 
 
-def _lab_addresses():
-    """Our hosts' public addresses, read from ~/.ssh/config at run time so that this file never holds them."""
+# Networks that every such setup shares (Qubes' qube networks, QEMU's user network, the default libvirt and Docker
+# bridges): an address in them is an example, not one of ours.
+_SHARED_NETS = tuple(ipaddress.ip_network(n) for n in ('10.137.0.0/16', '10.138.0.0/16', '10.139.0.0/16', '10.0.2.0/24',
+                                                       '192.168.122.0/24', '172.17.0.0/16'))
+
+
+def _identifying(value):
+    '''Whether an address of one of our hosts says something about it: not loopback, link-local or another special
+    block, and not in a network every such setup shares.'''
     try:
-        cfg = open(f'{HOME}/.ssh/config', encoding='utf-8').read()
-    except OSError:
-        return None
+        ip = ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return not (ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast or ip.is_reserved
+                or any(ip in net for net in _SHARED_NETS))
+
+
+_EC2_NAME = re.compile(public_scan.IDENTIFIERS['aws-internal-hostname'])
+
+
+def _ec2_addresses(text):
+    '''The private addresses that EC2 host names in text carry: the name ip-A-B-C-D carries the address A.B.C.D.'''
+    return {'.'.join(m.group(0)[3:].split('.')[0].split('-')) for m in _EC2_NAME.finditer(text)}
+
+
+def _lab_addresses():
+    '''Our hosts' addresses in ~/.ssh/config and ~/.ssh/known_hosts, private ones and those in EC2 host names
+    included, read at run time so that this file never holds them.'''
     ips = set()
-    for rx in _IP_SHAPES:
-        for m in rx.finditer(cfg):
-            if _global_ip(m) != m.group(0):
-                ips.add(m.group(0))
-    if not ips:
-        return None
-    return re.compile(r'(?<![\w.:])(?:' + '|'.join(map(re.escape, sorted(ips, key=len, reverse=True))) + r')(?![\w:]|\.\d)')
+    for name in ('config', 'known_hosts'):
+        try:
+            text = open(f'{HOME}/.ssh/{name}', encoding='utf-8').read()
+        except OSError:
+            continue
+        for rx in _IP_SHAPES:
+            ips |= {m.group(0) for m in rx.finditer(text) if _identifying(m.group(0))}
+        ips |= {a for a in _ec2_addresses(text) if _identifying(a)}
+    return ips
 
 
-_LAB_IPS = _lab_addresses()
+def _exact_rx(addrs):
+    '''One pattern for the given addresses that also finds them with their dots escaped as in a regex literal. An IPv4
+    address can stand beside a colon (ip:22, host:ip); an IPv6 one can't, as the colon would make it a longer one.'''
+    branches = []
+    for v6 in (False, True):
+        alts = sorted((re.escape(a).replace(r'\.', r'\\*\.') for a in addrs if (':' in a) == v6), key=len, reverse=True)
+        if alts:
+            colon = ':' if v6 else ''
+            branches.append(rf'(?:(?<![\w.{colon}\\])|(?<=\\[A-Za-z]))(?:' + '|'.join(alts) + rf')(?![\w{colon}]|\\*\.\d)')
+    return re.compile('|'.join(branches))
+
+
+_LAB_ADDRS = _lab_addresses()
+_LAB_IPS = _exact_rx(_LAB_ADDRS) if _LAB_ADDRS else None
+
+
+def own_pattern():
+    '''Every address of ours that must never be published, as one pattern: the hosts in ~/.ssh/config and known_hosts,
+    the private address in the lab host's EC2 name and its list of our other addresses. It stays in memory and is
+    never printed; a part that is missing, cut short or readable by others stops the run.'''
+    p = subprocess.run(AWS + [f'stat -c "%a %s" {EXTRA_IPS} && hostname && cat {EXTRA_IPS}'],
+                       capture_output=True, timeout=120)
+    head, _, rest = p.stdout.partition(b'\n')
+    host, _, body = rest.partition(b'\n')
+    mode, _, size = head.decode(errors='replace').partition(' ')
+    if p.returncode or not size.isdigit() or len(body) != int(size):
+        raise SystemExit(f'could not read all of {EXTRA_IPS} on the lab host (exit {p.returncode})')
+    if mode not in ('400', '600'):
+        raise SystemExit(f'{EXTRA_IPS} on the lab host must be readable by its owner only (mode 600)')
+    name = host.decode(errors='replace').strip()
+    try:
+        if not _EC2_NAME.fullmatch(name):
+            raise ValueError
+        own = {str(ipaddress.ip_address(a)) for a in _ec2_addresses(name)}
+    except ValueError:
+        raise SystemExit('the lab host did not give a valid EC2 host name, so its own private address is not known') from None
+    listed = set()
+    for n, line in enumerate(body.decode(errors='replace').splitlines(), 1):
+        value = line.strip()
+        if not value or value.startswith('#'):
+            continue
+        try:
+            ipaddress.ip_address(value)
+        except ValueError:
+            raise SystemExit(f'{EXTRA_IPS} line {n} on the lab host is not an address') from None
+        listed.add(value)
+    if not _LAB_ADDRS or not listed:
+        raise SystemExit(f'~/.ssh/config or {EXTRA_IPS} on the lab host lists no address, so ours could not be scrubbed')
+    return _exact_rx({a for a in _LAB_ADDRS | listed | own if _identifying(a)})
 
 
 PASSFILE = os.path.join(ORCH, 'RESUME-PASSPHRASE.txt')
@@ -490,21 +571,40 @@ def _where(host, path):
     return f'{host} `{path.replace(HOME, "~")}`'
 
 
+# Runs on the other host before tar: prints the paths that are there, and fails on one it can't look up for another
+# reason than that it isn't there.
+_LIST_PRESENT = ('import os, sys\nfor p in sys.argv[1:]:\n    try: os.lstat(p)\n'
+                 '    except (FileNotFoundError, NotADirectoryError): continue\n    print(p)')
+
+
 def remote_files(host, paths, missing):
-    """Read files and folders on another host in one tar stream; yields (path there, text)."""
+    """Read files and folders on another host in one tar stream; yields (path there, text). A path that isn't there
+    is only listed as missing. One that can't be looked up or read, a stream cut short and a stream without a single
+    file stop the run."""
     rel = ' '.join(shlex.quote(p.lstrip('/')) for p in paths)
-    cmd = f'cd / && ls -d -- {rel} 2>/dev/null | tar --exclude=__pycache__ -cf - -T -'
+    cmd = (f'cd / && present=$(python3 -c {shlex.quote(_LIST_PRESENT)} {rel}) && '
+           'printf %s "$present" | tar --exclude=__pycache__ -cf - -T -')
     p = subprocess.run(SSH_BASE + [host, cmd], capture_output=True, timeout=300)
-    found = []
-    if p.stdout:
+    stop = SystemExit(f'reading the files on {host} failed or was cut short (exit {p.returncode}), '
+                      'so this export would be incomplete')
+    if p.returncode:
+        raise stop
+    try:
         with tarfile.open(fileobj=io.BytesIO(p.stdout)) as tf:
-            for m in tf.getmembers():
-                if m.isfile():
-                    found.append('/' + m.name)
-                    yield '/' + m.name, tf.extractfile(m).read().decode('utf-8', 'replace')
+            members = tf.getmembers()
+            # tar ends a whole stream with two zero blocks right after the last member. tarfile takes a stream cut
+            # between two files for a whole one, so check that the blocks are where its reading stopped.
+            if not p.stdout[tf.offset:].startswith(bytes(2 * tarfile.BLOCKSIZE)):
+                raise stop
+            files = [('/' + m.name, tf.extractfile(m).read().decode('utf-8', 'replace')) for m in members if m.isfile()]
+    except tarfile.TarError:
+        raise stop from None
+    if not files:
+        raise SystemExit(f'no file came back from {host}, so this export would be incomplete')
     for path in paths:
-        if not any(f == path or f.startswith(path + '/') for f in found):
+        if not any(f == path or f.startswith(path + '/') for f, _ in files):
             missing.append(f'{host}:{path}')
+    yield from files
 
 
 def omo_templates():
@@ -542,6 +642,13 @@ _SECURITY_REPLY = re.compile(r'(?i)\bsecurity(?:@[\w.-]+|\s+team)\s+(?:has\s+)?(
 _COST_ACCOUNT = re.compile(r'(?i)\bUS(?:D|\$)\s?\d|\$\d{2,}|\$\d[.,]\d|\$\d\s*(?:/|per\b|extra|total|cost)|€\s?\d|\b\d[\d,.]*\s?(?:USD|EUR|€)'
                            r'|\bEUR\s?\d|cost-accounting|\binvoices?\b|suspended until|\bAuthFailure\b'
                            r'|\b(?:access\s+)?keys?\s+(?:is|are|was|were|stays?|remains?)\s+(?:refused|suspended|revoked)')
+# Wording of an entry that says how someone gets into an account: the kind of token, password or key they use.
+_ACCESS_DETAIL = re.compile(
+    r"(?i)\b(?:their|his|her|my|our|your|the user'?s)\s+(?:[\w.-]+\s+){0,2}(?:access|accounts?|log-?ins?|sign-?ins?|credentials?)\b"
+    r"[^.\n]{0,80}?\b(?:tokens?|PATs?|passwords?|passphrases?|2FA|MFA|TOTP|OTP|cookies?|ssh keys?|api keys?|access keys?|key files?)\b"
+    r"|\btoken-only\b|\bpersonal access tokens?\b")
+# Mail we sent to an address that public_scan.py doesn't count as public is private correspondence.
+_MAILED_TO = re.compile(r'(?i)\b(?:mailed|e-?mailed|sent|reported|wrote|forwarded)\b[^.\n]{0,80}?\bto\s+<?([\w.+-]+@[\w-]+(?:\.[\w-]+)+)')
 
 
 def _entries(text):
@@ -556,7 +663,8 @@ def _entries(text):
 
 
 def drop_private(text, names):
-    """Leave out entries that quote private mail, name someone we wrote to privately, or carry cost or account data."""
+    """Leave out entries that quote private mail or record mail to a private address, name someone we wrote to
+    privately, or carry cost, account or account-access data."""
     head = ''
     if text.startswith('---\n') and '\n---\n' in text[3:]:
         end = text.index('\n---\n', 3) + 5
@@ -565,7 +673,8 @@ def drop_private(text, names):
     kept, dropped = [], 0
     for entry in _entries(text):
         if (_PRIVATE_SOURCE.search(entry) or _SECURITY_REPLY.search(entry) or (name_rx and name_rx.search(entry))
-                or _COST_ACCOUNT.search(entry)):
+                or _COST_ACCOUNT.search(entry) or _ACCESS_DETAIL.search(entry)
+                or any(not public_scan.public_mail(a.lower()) for a in _MAILED_TO.findall(entry))):
             dropped += 1
         else:
             kept.append(entry)
@@ -583,8 +692,8 @@ room (`people/`). `ops/tools/ops_sync.py` refreshes the snapshot from the agent'
 
 Left out, so that nothing private is published:
 
-- entries that quote private mail or name someone we wrote to by private mail, and entries with cost or account data
-  ({dropped} entries in all; the table below gives the count per file);
+- entries that quote or record private mail or name someone we wrote to by private mail, and entries with cost,
+  account or account-access data ({dropped} entries in all; the table below gives the count per file);
 - the notes on {people_out} people whose notes come from private mail or from a source that isn't recorded;
 - the time-boxed run state (`system/current-run.md`, `reference/runs/`), the cost and account notes
   (`reference/cost-accounting.md`) and one note on a finding.
@@ -630,7 +739,7 @@ def memory_export(names):
 
 def manifest(origin, also):
     """ops/FILES.md: for every published file, the machine and path it comes from and the other places it is installed."""
-    out = ['# Where every file in ops/ and skills/ comes from', '',
+    out = [MANIFEST_TITLE, '',
            'Generated by `ops/tools/ops_sync.py` on every run. Each entry names the machine and path a file is copied from;',
            'put it back at that path when you rebuild the setup (`~` is the home folder of the user who runs the orchestrator).',
            'Files under `ops/hosts/<alias>/` keep the absolute path they have on that host. A file installed on several',
@@ -702,11 +811,29 @@ for r in rows:
     return out
 
 
+# Reads public_scan.py's output on skills/ with its exit status in rc, and exits 0 only for a scan that finished (one
+# whole summary line, more than 0 files) and found nothing but addresses, with the hit count, the hit lines and the
+# exit status agreeing. A crash can exit 1 too, and a failed flush can lose hit lines.
+SKILLS_GATE = r'''NF > 1 { lines++; if ($1 !~ /^(public-ipv[46]|email)$/) bad = 1 }
+/^scanned [1-9][0-9]* text files under skills\/ at [^ ]+: [0-9]+ hits(, [0-9]+ binary files not read)?$/ {
+    done++; match($0, /: [0-9]+ hits/); n = substr($0, RSTART + 2, RLENGTH - 7) + 0 }
+END { exit !(rc <= 1 && done == 1 && !bad && n == lines && (rc == 1) == (n > 0)) }'''
+
+
+def skills_gate(scan, out, reset):
+    """Shell lines that scan skills/ into out and refuse the push, after reset, unless SKILLS_GATE accepts the scan."""
+    return (f'rc=0; {scan} --path skills/ > {out} 2>&1 || rc=$?; '
+            f"if ! awk -F '\\t' -v rc=$rc {shlex.quote(SKILLS_GATE)} {out}; then "
+            f'cat {out}; echo PUBLIC-SCAN-FAIL skills/; {reset}; exit 4; fi; ')
+
+
 def main():
     dry = '--dry-run' in sys.argv
     check = '--check' in sys.argv
     message = next((a.split('=', 1)[1] for a in sys.argv[1:] if a.startswith('--message=')),
                    'ops: sync rules, skills, orchestration notes and tools for resuming')
+    global _LAB_IPS
+    _LAB_IPS = own_pattern()
     scanner = open(public_scan.__file__, encoding='utf-8').read()
     if scrub(scanner, 'ops/tools/public_scan.py') != scanner:
         raise SystemExit('scrub() would change public_scan.py, so its staged copy could not gate the push')
@@ -780,9 +907,7 @@ def main():
                f'git add -A ops skills; T=$(git write-tree); '
                f'{scan} --path ops/ > {STAGE}/scan-ops.txt 2>&1 || '
                f'{{ cat {STAGE}/scan-ops.txt; echo PUBLIC-SCAN-FAIL ops/; {reset}; exit 4; }}; '
-               f'{scan} --path skills/ > {STAGE}/scan-skills.txt 2>&1 || true; '
-               f"if awk -F '\\t' 'NF > 1 && $1 !~ /^(public-ipv[46]|email) /' {STAGE}/scan-skills.txt | grep -q .; then "
-               f'cat {STAGE}/scan-skills.txt; echo PUBLIC-SCAN-FAIL skills/; {reset}; exit 4; fi; '
+               + skills_gate(scan, f'{STAGE}/scan-skills.txt', reset) +
                f'grep -h "^scanned" {STAGE}/scan-ops.txt {STAGE}/scan-skills.txt; '
                f'git status --short | head -50')
         p = subprocess.run(AWS + [cmd], input=buf.getvalue(), capture_output=True, timeout=300)

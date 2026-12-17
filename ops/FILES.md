@@ -55,6 +55,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 ## ops/hosts/aws/srv/qubes-lab/scripts/
 
 - `gate-commit-push.py`: aws `/srv/qubes-lab/scripts/gate-commit-push.py`
+- `public_scan.py`: aws `/srv/qubes-lab/scripts/public_scan.py`
 
 ## ops/hosts/aws2/etc/ssh/sshd_config.d/
 
@@ -481,7 +482,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `proof_step.py`: workstation `~/sec/ledger/proof_step.py`
 - `prose_ab_blind.py`: workstation `~/sec/ledger/prose_ab_blind.py`
 - `prose_writer.py`: workstation `~/sec/ledger/prose_writer.py`; also aws2 `/srv/lanes/prose_writer.py`
-- `public_scan.py`: workstation `~/sec/ledger/public_scan.py`; also aws `/srv/qubes-lab/scripts/public_scan.py`
+- `public_scan.py`: workstation `~/sec/ledger/public_scan.py`
 - `publish_and_push.py`: workstation `/tmp/opencode/completion-20261212/publish_and_push.py`
 - `publish_proof.py`: workstation `/tmp/opencode/completion-20261212/publish_proof.py`
 - `qmp_backup.py`: workstation `/tmp/opencode/completion-20261212/qmp_backup.py`

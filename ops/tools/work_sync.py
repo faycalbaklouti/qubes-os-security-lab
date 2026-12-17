@@ -5,8 +5,9 @@ The user asked that the tracker hold the working data as soon as it exists (15 D
 everything asap"). Each run copies the text files the lanes wrote on the lab host into work/, scrubs lab
 host addresses and names with ops_sync's rules, and pushes through gate_push.py under the tracker lock.
 
-Left out: upstream clones and source trees, build and cache trees, the council's copies of its inputs,
-binaries, files over 1 MB or not in UTF-8, mail lanes (private correspondence), and files that match a
+Left out: upstream clones and source trees, build and cache trees, copies of the ops/ and skills/ export
+(ops_sync.py's staging folder and any folder named like it or holding its manifest; copies that work/ already
+holds are kept as they are), the council's copies of its inputs, binaries, files over 1 MB or not in UTF-8, mail lanes (private correspondence), and files that match a
 credential pattern or an exact secret value (listed by path, never by value).
 
 Usage: python3 work_sync.py [--dry-run]
@@ -44,8 +45,9 @@ These files are working material, not reviewed pages. A draft here can differ fr
 finding here may still be refuted. The advisories and the proof pages carry the judged results, and
 [`docs/submissions.md`](../docs/submissions.md) lists what was submitted upstream.
 
-Left out: copies of upstream source trees and build output, binary files, files over 1 MB, hidden files,
-files and folders named like credentials, the lab's infrastructure setup notes, and private mail. Lab host
+Left out: copies of upstream source trees and build output, copies of the `ops/` and `skills/` folders,
+binary files, files over 1 MB, hidden files, files and folders named like credentials, the lab's
+infrastructure setup notes, and private mail. Lab host
 addresses, names and account numbers are replaced by placeholders such as `<host-ip>`, and password values
 by `<redacted>`. A file that matches a credential pattern is skipped.
 """
@@ -54,7 +56,9 @@ MIRROR = r'''
 import json, os, re, stat, sys
 args = json.load(sys.stdin)
 ROOT = '/srv/qubes-lab/runs/completion-20261212'
-DEST = args['dest']
+DEST, PUBLISHED = args['dest'], args['published']
+# ops_sync.py stages the export in OPS_STAGE; a folder named like it, or one holding the export's manifest, is a copy.
+OPS_STAGE, STAGE_MARK = args['ops_stage'], args['stage_mark']
 TEXT = {'.md', '.txt', '.log', '.json', '.jsonl', '.patch', '.diff', '.cast', '.csv', '.tsv', '.yaml', '.yml', '.sh',
         '.py', '.conf', '.nft', '.out', '.err', '.sls', '.toml', '.spec', '.cfg', '.ini', '.html', '.xml', ''}
 PRUNE = {'.git', 'node_modules', '__pycache__', '.venv', 'venv', '.cache', 'cache', 'rpmbuild', 'chroot', 'inputs',
@@ -83,20 +87,39 @@ scrub.append((re.compile(r'("OwnerId"\s*:\s*")\d{12}'), r'\1<aws-account>'))
 scrub.append((re.compile(r'(?i)(\b(?:password|passwd|passphrase|rootpw|luks\w*)"?\s*[=:]\s*"?)[^\s"\'`,;)]{4,}'), r'\1<redacted>'))
 scrub.append((re.compile(r'(?i)(\brootpw\s+(?:--plaintext\s+)?)\S+'), r'\1<redacted>'))
 scrub.append((re.compile(r'(?i)(echo\s+[\'"]?[\w.-]+:)[^\'"\s|]+(?=[\'"]?\s*\|\s*(?:sudo\s+)?chpasswd)'), r'\1<redacted>'))
-# More lab addresses, kept next to the runs for publish_proof.py; the list itself is never mirrored.
-try:
-    extra = [ln.strip() for ln in open(os.path.join(ROOT, '.extra-scrub-ips')) if ln.strip()]
-except OSError:
-    extra = []
-if extra:
-    scrub.append((re.compile(r'\b(?:' + '|'.join(map(re.escape, extra)) + r')\b'), '<lab-host-ip>'))
+# Our exact addresses go first, before another rule can rewrite part of one. They come over stdin with the
+# secrets, never from a file here.
+scrub.insert(0, (re.compile(args['own']), '<host-ip>'))
 SECRET_NAME = re.compile(r'(?i)secret|token|passw|credential|key$|\.pem$|^id_|authorized_keys|known_hosts|\.pass$|shadow$')
 secrets = [s for s in args['secrets'] if s]
-keep, skipped = set(), []
+keep, skipped, stages = set(), [], []
 size = written = removed = 0
+
+
+def unreadable(err):
+    sys.exit(f'cannot read {err.filename} ({err.strerror}); stopped so that no copy of the export is mirrored or lost')
+
+
+def is_stage(dp):
+    """Whether dp holds a copy of the export. A marker that is there but can't be read stops the run."""
+    if os.path.basename(dp) == os.path.basename(OPS_STAGE):
+        return True
+    try:
+        with open(os.path.join(dp, 'ops', 'FILES.md'), encoding='utf-8', errors='replace') as fh:
+            return fh.readline().rstrip('\n') == STAGE_MARK
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError as err:
+        unreadable(err)
+
+
 for dp, dns, fns in os.walk(ROOT):
     top = os.path.relpath(dp, ROOT).split(os.sep)[0]
     if TREE_MARKS & (set(dns) | set(fns)) or 'MAIL' in top or top.startswith('INFRA'):
+        dns[:] = []
+        continue
+    if dp != ROOT and is_stage(dp):
+        stages.append(os.path.relpath(dp, ROOT))
         dns[:] = []
         continue
     dns[:] = [d for d in dns if d not in PRUNE and not d.startswith(('work-', '.'))]
@@ -143,6 +166,13 @@ for dp, dns, fns in os.walk(ROOT):
         with open(dest, 'wb') as fh:
             fh.write(out)
         written += 1
+# Copies of the export that work/ already holds, found there whatever ROOT holds now: work_sync.py keeps them.
+published = []
+if os.path.isdir(PUBLISHED):
+    for dp, dns, fns in os.walk(PUBLISHED, onerror=unreadable):
+        if dp != PUBLISHED and is_stage(dp):
+            published.append(os.path.relpath(dp, PUBLISHED))
+            dns[:] = []
 if not args['dry']:
     for dp, dns, fns in os.walk(DEST):
         for f in fns:
@@ -153,7 +183,8 @@ if not args['dry']:
     with open(os.path.join(DEST, 'README.md'), 'w') as fh:
         fh.write(args['readme'])
 print(json.dumps({'files': len(keep), 'bytes': size, 'written': written, 'removed': removed,
-                  'skipped': skipped[:100], 'skipped_count': len(skipped)}))
+                  'skipped': skipped[:100], 'skipped_count': len(skipped), 'stages': stages,
+                  'published_stages': published}))
 '''
 
 
@@ -166,13 +197,16 @@ def main():
     ap.add_argument('--dry-run', action='store_true', help='report what would be mirrored; change nothing')
     dry = ap.parse_args().dry_run
     payload = json.dumps({'scrub': [[rx.pattern, rep] for rx, rep in ops_sync.SCRUB_RE],
+                          'own': ops_sync.own_pattern().pattern, 'ops_stage': ops_sync.STAGE,
+                          'stage_mark': ops_sync.MANIFEST_TITLE, 'published': f'{TRK}/work',
                           'secrets': gate_push.secret_tokens(), 'dry': dry, 'readme': README, 'dest': STAGE})
     m = aws('nice -n 10 python3 -c ' + shlex.quote(MIRROR), inp=payload, timeout=3600)
     if m.returncode:
         print('WORK-SYNC-FAIL mirror: ' + (m.stderr or m.stdout).strip()[-600:].replace('\n', ' | '), flush=True)
         return 1
     stats = json.loads(m.stdout.strip().splitlines()[-1])
-    print(f"WORK-SYNC-STATS files={stats['files']} MB={stats['bytes'] / 1e6:.0f} skipped={stats['skipped_count']}", flush=True)
+    print(f"WORK-SYNC-STATS files={stats['files']} MB={stats['bytes'] / 1e6:.0f} skipped={stats['skipped_count']} "
+          f"stage-copies={len(stats['stages'])} kept-published={len(stats['published_stages'])}", flush=True)
     for rel, why in stats['skipped']:
         print(f'WORK-SYNC-SKIPPED {rel}: {why}', flush=True)
     if dry:
@@ -186,7 +220,11 @@ def main():
         if aws(f'cd {TRK} && git fetch -q origin && git merge -q --ff-only origin/main').returncode:
             print('WORK-SYNC-FAIL: could not fast-forward the tracker checkout', flush=True)
             return 1
-        if aws(f'rsync -a --delete {STAGE}/ {TRK}/work/', timeout=1800).returncode:
+        # Copies of the export that work/ already holds stay as they are, whether or not ops_sync.py's staging folder
+        # exists during this run: rsync neither sends nor deletes what a filter excludes.
+        frozen = [f'{os.path.basename(ops_sync.STAGE)}/'] + [f'/{rel}/' for rel in stats['published_stages']]
+        rules = ''.join(' ' + shlex.quote(f'--filter=- {rule}') for rule in frozen)
+        if aws(f'rsync -a --delete{rules} {STAGE}/ {TRK}/work/', timeout=1800).returncode:
             aws(UNDO)
             print('WORK-SYNC-FAIL: rsync from the staging copy failed; work/ restored', flush=True)
             return 1

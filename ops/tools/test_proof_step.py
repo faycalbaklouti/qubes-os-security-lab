@@ -15,6 +15,25 @@ QUEUE = ps.Q  # the queue the step's scripts name; the release tests point ps.Q 
 REVIEW_HOLD = ('\nThere is also a separate review requirement.\n\n'
                'The final review of the tree has only one outside family with a verdict.\nThe older summary counted two critiques.\n\n'
                "Keep the revision on hold until the exact tree has a clean shape review\nfrom two model families outside the author's.\n")
+# The two answers gemini_text_check.py prints on a FAIL: no transcript (here OLD-LANE's) and lines found in Gemini text.
+NO_TRANSCRIPT = 'FAIL no transcript of OLD-LANE on this host, so its authorship cannot be checked'
+GEMINI_LINES = 'FAIL 3 of 40 lines appear in text a Gemini model wrote in GEMINI-LANE'
+# Hand edits of proof_step's own authorship record (OLD-LANE's) within its line, none of which hold() writes: the check
+# result emptied, blanked, left a bare FAIL, replaced by a note or a FAIL note, given a second reason (after a semicolon,
+# a comma or a dash, or in parentheses), naming another lane or a count of 0, and a lane or host token with punctuation.
+HAND_EDITS = {'RESUBMIT-V3-result-empty': (NO_TRANSCRIPT, ''), 'RESUBMIT-V3-result-blank': (NO_TRANSCRIPT, '  '),
+              'RESUBMIT-V3-result-bare-fail': (NO_TRANSCRIPT, 'FAIL  '),
+              'RESUBMIT-V3-result-note': (NO_TRANSCRIPT, 'kept until the shape review is done'),
+              'RESUBMIT-V3-fail-note': (NO_TRANSCRIPT, 'FAIL kept until the shape review is done'),
+              'RESUBMIT-V3-reason-added': (NO_TRANSCRIPT, NO_TRANSCRIPT + '; keep it until the shape review is done'),
+              'RESUBMIT-V3-reason-after-comma': (NO_TRANSCRIPT, NO_TRANSCRIPT + ', and the shape review is missing'),
+              'RESUBMIT-V3-reason-after-dash': (NO_TRANSCRIPT, NO_TRANSCRIPT + ' - keep it until the shape review is done'),
+              'RESUBMIT-V3-reason-in-parens': (NO_TRANSCRIPT, NO_TRANSCRIPT + ' (keep it until the shape review is done)'),
+              'RESUBMIT-V3-other-lane': ('transcript of OLD-LANE', 'transcript of NEW-LANE'),
+              'RESUBMIT-V3-count-zero': (NO_TRANSCRIPT, 'FAIL 0 of 40 lines appear in text a Gemini model wrote in OLD-LANE'),
+              'RESUBMIT-V3-lane-punct': ('OLD-LANE', 'OLD-LANE(2)'),
+              'RESUBMIT-V3-host-path': ('on aws2:', 'on aws2:/srv/lanes/OLD-LANE:'),
+              'RESUBMIT-V3-host-punct': ('on aws2:', 'on aws2,lanes4:')}
 
 
 @pytest.fixture
@@ -118,7 +137,11 @@ def test_an_authorship_hold_is_released_once_the_lane_wrote_its_own_readme(lab, 
     assert main.released == [{'q': ps.Q, 'i': 'A', 'text': 'record of A'}]
 
 
-@pytest.mark.parametrize('answer', [(1, 'RELEASED\n'), (0, '')], ids=['marker-but-failed-exit', 'clean-exit-without-marker'])
+@pytest.mark.parametrize('answer', [(1, 'RELEASED\n'), (0, ''), (0, 'RELEASE\n'), (0, 'warning: extra output\nRELEASED\n'),
+                                    (0, 'RELEASED\nwarning: extra output\n'), (0, 'NOT RELEASED\n')],
+                         ids=['marker-but-failed-exit', 'clean-exit-without-marker', 'clean-exit-with-a-truncated-marker',
+                              'clean-exit-with-a-line-before-the-marker', 'clean-exit-with-a-line-after-the-marker',
+                              'clean-exit-with-not-released'])
 def test_a_release_is_reported_only_on_a_clean_exit_with_its_marker(lab, capsys, answer):
     add, main, pushes, held, rewrites = lab
     add('A', 'L1', 'mine', author='L1')
@@ -130,20 +153,21 @@ def test_a_release_is_reported_only_on_a_clean_exit_with_its_marker(lab, capsys,
 
 
 # The holds proof_step itself writes, so both matchers are checked against its records: an authorship hold for each answer
-# of the check (a FAIL line, or nothing), one whose item is older than its hold, one with a hand-written hold added below
-# it (REVIEW_HOLD), one holding another item's record, and one hold of each other kind.
+# of the check (either FAIL line, or nothing), one whose item is older than its hold, one with a hand-written hold added
+# below it (REVIEW_HOLD), one holding another item's record, one for each of HAND_EDITS, and one hold of each other kind.
 @pytest.fixture
 def held_queue(lab, monkeypatch, tmp_path):
     add, main, pushes, held, rewrites = lab
     cases = (('RESUBMIT-V3-no-transcript', 'a', 'OLD-LANE'), ('RESUBMIT-V3-check-failed', 'b', 'SILENT-LANE'),
+             ('RESUBMIT-V3-gemini-lines', 'h', 'GEMINI-LANE'),
              ('RESUBMIT-V3-not-rewritten', 'c', 'OLD-LANE'), ('RESUBMIT-V3-review-held', 'f', 'OLD-LANE'),
              ('RESUBMIT-V3-copied', 'g', 'OLD-LANE'), ('RESUBMIT-V3-no-readme', 'd', None), ('RESUBMIT-V3-gutted', 'e', None),
-             ('RESUBMIT-V3-refused', 'bad', None))
+             ('RESUBMIT-V3-refused', 'bad', None)) + tuple((i, i.lower(), 'OLD-LANE') for i in HAND_EDITS)
     for i, name, author in cases:
         add(i, 'L', name, author=author)
     del main.files[f'{RUNS}/L/proof-for-publish/d/README.md']
     main.missing[f'{RUNS}/L/proof-for-publish/e'] = ['logs/before.log']
-    main.verdicts.update({'OLD-LANE': 'FAIL no transcript of OLD-LANE on this host', 'SILENT-LANE': ''})
+    main.verdicts.update({'OLD-LANE': NO_TRANSCRIPT, 'GEMINI-LANE': GEMINI_LINES, 'SILENT-LANE': ''})
     ids = sorted(i for i, _, _ in cases)
     main(ids)
     assert sorted(held) == [f'{ps.Q}/held/{i}.md' for i in ids]
@@ -156,6 +180,8 @@ def held_queue(lab, monkeypatch, tmp_path):
     records = {i: held[f'{ps.Q}/held/{i}.md'] for i in ids}
     records['RESUBMIT-V3-review-held'] += REVIEW_HOLD
     records['RESUBMIT-V3-copied'] = records['RESUBMIT-V3-no-transcript']
+    for i, (old, new) in HAND_EDITS.items():
+        records[i] = records[i].replace(old, new)
     for i in ids:
         hold, item = q / 'held' / f'{i}.md', q / 'items' / f'{i}.json'
         hold.write_text(records[i])
@@ -175,13 +201,14 @@ def tree(root):
 
 
 def test_a_recheck_takes_only_whole_authorship_records_whose_item_changed_since(held_queue):
-    expected = ('RESUBMIT-V3-check-failed', 'RESUBMIT-V3-no-transcript')
+    expected = ('RESUBMIT-V3-check-failed', 'RESUBMIT-V3-gemini-lines', 'RESUBMIT-V3-no-transcript')
     assert listed(held_queue) == {i: (held_queue / 'held' / f'{i}.md').read_text() for i in expected}
 
 
 def test_a_readme_rewrite_is_asked_for_every_whole_authorship_record_and_no_other(held_queue):
     out = subprocess.run(['python3', '-', str(held_queue)], input=hs.PROOF_AUTHORSHIP, capture_output=True, text=True, check=True)
-    assert json.loads(out.stdout) == {'L': ['RESUBMIT-V3-check-failed', 'RESUBMIT-V3-no-transcript', 'RESUBMIT-V3-not-rewritten']}
+    assert json.loads(out.stdout) == {'L': ['RESUBMIT-V3-check-failed', 'RESUBMIT-V3-gemini-lines', 'RESUBMIT-V3-no-transcript',
+                                            'RESUBMIT-V3-not-rewritten']}
 
 
 # recheck() on held_queue, with this machine as the queue host (each command runs here, split as the host's shell splits
@@ -221,8 +248,8 @@ def test_a_hold_changed_removed_or_unmovable_after_listing_stays_and_is_not_repo
     assert tree(on_host) == before and f'PROOF-UNHELD {i}' not in out and f'PROOF-KEPT {i}' in out
 
 
-def test_a_release_asked_for_a_mixed_hold_with_its_exact_text_leaves_it_as_it_is(on_host, capsys):
-    i = 'RESUBMIT-V3-review-held'
+@pytest.mark.parametrize('i', ['RESUBMIT-V3-review-held', 'RESUBMIT-V3-copied', *HAND_EDITS])
+def test_a_release_asked_for_a_mixed_copied_or_hand_edited_hold_with_its_exact_text_leaves_it_as_it_is(on_host, capsys, i):
     before = tree(on_host)
     ps.recheck(i, before[f'held/{i}.md'])
     out = capsys.readouterr().out
@@ -276,3 +303,52 @@ def test_evidence_check_counts_a_glob_as_present_when_a_file_matches(tmp_path):
     (tmp_path / 'README.md').write_text('Raw logs: `logs/A2-*` and `logs/B2-*`; see [the run](logs/A2-before.log) and [a gap](logs/C-1.log).\n')
     out = subprocess.run(['python3', '-', str(tmp_path)], input=ps.EVIDENCE_CHECK, capture_output=True, text=True, check=True).stdout
     assert json.loads(out) == ['logs/B2-*', 'logs/C-1.log']
+
+
+def test_evidence_check_counts_a_brace_list_as_present_when_every_expansion_exists(tmp_path):
+    (tmp_path / 'logs' / 'integration').mkdir(parents=True)
+    for name in ('move-a', 'move-b', 'move-c', 'fix3-v4', 'fix3-v6', '{fix3}'):
+        (tmp_path / 'logs' / 'integration' / f'integ-{name}.log').write_text('x')
+    (tmp_path / 'README.md').write_text('Logs: `logs/integration/integ-move-{a,b,c}.log`, `logs/integration/integ-fix3-v{4,6}.log`, '
+                                        '`logs/integration/integ-{move,fix3}-*.log`, `logs/integration/integ-{move-a,{fix3}}.log` and '
+                                        '[all](logs/integration/integ-{move-{a,b,c},fix3-v{4,6}}.log).\n')
+    out = subprocess.run(['python3', '-', str(tmp_path)], input=ps.EVIDENCE_CHECK, capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == []
+
+
+def test_evidence_check_lists_a_brace_list_as_missing_when_one_expansion_is_missing(tmp_path):
+    (tmp_path / 'logs' / 'integration').mkdir(parents=True)
+    for name in ('move-a', 'move-c', 'fix3-v4', 'fix3-v6'):
+        (tmp_path / 'logs' / 'integration' / f'integ-{name}.log').write_text('x')
+    (tmp_path / 'README.md').write_text('Logs: `logs/integration/integ-move-{a,b,c}.log`, `logs/integration/integ-fix3-v{4,6}.log`, '
+                                        '[all](logs/integration/integ-{move-{a,b,c},fix3-v{4,6}}.log) and `logs/{integration,traces}/*.log`.\n')
+    out = subprocess.run(['python3', '-', str(tmp_path)], input=ps.EVIDENCE_CHECK, capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == ['logs/integration/integ-move-{a,b,c}.log', 'logs/integration/integ-{move-{a,b,c},fix3-v{4,6}}.log',
+                               'logs/{integration,traces}/*.log']
+
+
+def test_evidence_check_lists_a_brace_list_with_more_than_64_expansions_as_missing(tmp_path):
+    (tmp_path / 'logs').mkdir()
+    (tmp_path / 'logs' / 'a.log').write_text('x')
+    (tmp_path / 'README.md').write_text('Logs: `logs/a' + '{,}' * 6 + '.log` and `logs/a' + '{,}' * 7 + '.log`.\n')
+    out = subprocess.run(['python3', '-', str(tmp_path)], input=ps.EVIDENCE_CHECK, capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == ['logs/a' + '{,}' * 7 + '.log']
+
+
+@pytest.mark.parametrize('ref', ['logs/../../outside/secret.log', 'logs/../../outside/*.log', 'logs/{a.log,../../outside/secret.log}',
+                                 '{OUTSIDE/secret.log,logs/a.log}', '{FOLDER/logs/a.log,logs/a.log}', '{,logs/a.log}', 'logs/{..,a.log}',
+                                 'logs/out/secret.log', 'logs/out/*.log', 'logs/*/secret.log'],
+                         ids=['plain', 'glob', 'brace', 'brace-absolute-outside', 'brace-absolute-inside', 'brace-empty',
+                              'brace-folder-itself', 'symlink', 'glob-in-symlinked-dir', 'glob-through-symlink'])
+def test_evidence_check_lists_an_absolute_reference_or_one_outside_the_folder_as_missing(tmp_path, ref):
+    folder, outside = tmp_path / 'proof', tmp_path / 'outside'
+    (folder / 'logs').mkdir(parents=True)
+    outside.mkdir()
+    (folder / 'logs' / 'a.log').write_text('x')
+    (outside / 'secret.log').write_text('x')
+    (outside / 'back.log').symlink_to(folder / 'logs' / 'a.log')  # a file outside that leads back inside
+    (folder / 'logs' / 'out').symlink_to(outside)
+    ref = ref.replace('OUTSIDE', str(outside)).replace('FOLDER', str(folder))
+    (folder / 'README.md').write_text(f'See `logs/a.log` and [the run]({ref}).\n')
+    out = subprocess.run(['python3', '-', str(folder)], input=ps.EVIDENCE_CHECK, capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == [ref]

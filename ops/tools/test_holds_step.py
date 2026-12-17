@@ -150,3 +150,117 @@ def test_the_note_carries_each_kind_with_its_reasons():
     note = hs.note_for('L1', [['A1', 'reauthor', LANES4, 1], ['A2', 'fix', TITLE, 2]])
     assert 'A1 (automatic round 1)' in note and 'A2 (automatic round 2)' in note
     assert note.index('write those parts again') < note.index('Fix each point') < note.index('write STATUS done')
+
+
+@pytest.fixture
+def priority(tmp_path, monkeypatch):
+    runs, ledger = tmp_path / 'runs', tmp_path / 'ledger'
+    (ledger / 'briefs').mkdir(parents=True)
+    (ledger / 'briefs' / 'PRIORITY.template.md').write_text('Decide the tag of {TARGET} (item {ITEM}) in R/{NAME}.\n')
+    (ledger / 'briefs' / 'REMOTE-LANE-HEADER.md').write_text('')
+    (ledger / 'remote_lane.sh').write_text('case "$1" in *[!A-Za-z0-9._-]*|\'\') echo "bad lane name" >&2; exit 2 ;; esac\n'
+                                           'echo "REMOTE-LANE-STARTED $1"\n')
+    monkeypatch.setattr(hs, 'L', str(ledger))
+    monkeypatch.setattr(hs, 'R', str(runs))
+    # The lab-host commands run here, on the temporary tree. The stand-in remote_lane.sh checks the lane name as the real one
+    # does, then only prints the lane it would start.
+    monkeypatch.setattr(hs, 'ssh', lambda host, cmd: subprocess.run(['bash', '-c', cmd], cwd=tmp_path, capture_output=True, text=True))
+
+    def verdict(folder, text):
+        (runs / folder).mkdir(parents=True)
+        (runs / folder / 'VERDICT.md').write_text(text)
+
+    def ask(item, target):
+        return hs.ask_priority_judge(item, target, 'The tag needs the orchestrator to decide.')
+    return verdict, ask
+
+
+def test_a_target_without_a_number_is_never_decided_by_its_repository(priority):
+    verdict, ask = priority
+    verdict('PRIORITY-11318', 'tag: [sec:mid]\ncovers: QubesOS/qubes-issues#11318\n')
+    assert ask('EXP-U70-F01', 'QubesOS/qubes-issues').startswith('REMOTE-LANE-STARTED ')
+
+
+@pytest.mark.parametrize('target, text', [
+    ('QubesOS/qubes-issues#11318', 'covers: QubesOS/qubes-issues#11318, QubesOS/qubes-core-admin#999'),
+    ('QubesOS/qubes-issues#11318', 'qubes-issues#11318'),
+    ('QubesOS/qubes-issues#11318', 'QubesOS/qubes-issues#11318 has the same tag'),
+    ('QubesOS/qubes-issues#11318', 'covers: QubesOS/qubes-issues#11318'),
+    ('QubesOS/qubes-issues#11318', 'It is the same bug (qubes-issues#11318).'),
+    ('QubesOS/qubesos.github.io#5', 'covers: QubesOS/qubesos.github.io#5'),
+    ("QubesOS/it's#5", "covers: QubesOS/it's#5"),
+    ('QubesOS/qubes-issues#11318', 'The issue (https://github.com/QubesOS/qubes-issues/issues/11318) shows the precondition.'),
+    ('QubesOS/qubes-core-admin#999', 'Its fix https://github.com/QubesOS/qubes-core-admin/pull/999 shares the tag.'),
+])
+def test_a_verdict_that_names_the_same_repo_and_number_decided_it(priority, target, text):
+    verdict, ask = priority
+    verdict('PRIORITY-11318', f'tag: [sec:mid]\n{text}\n')
+    assert ask('RESUBMIT-V3-ISSUES-qi-1', target) == f'already decided in {hs.R}/PRIORITY-11318/VERDICT.md'
+
+
+def test_a_number_doesnt_match_a_longer_one(priority):
+    verdict, ask = priority
+    verdict('PRIORITY-1234', 'tag: [bug:low]\ncovers: QubesOS/qubes-issues#1234\n'
+                             'The issue https://github.com/QubesOS/qubes-issues/issues/1234 shows it.\n')
+    assert ask('RESUBMIT-V3-ISSUES-qi-1', 'QubesOS/qubes-issues#123').startswith('REMOTE-LANE-STARTED ')
+
+
+@pytest.mark.parametrize('target, text', [
+    ('QubesOS/qubes-issues#11318', 'covers: other/qubes-issues#11318'),
+    ('QubesOS/qubes-issues#11318', 'covers: QubesOS/x-qubes-issues#11318'),
+    ('QubesOS/github.io#5', 'covers: QubesOS/qubesos.github.io#5'),
+    ('QubesOS/qubesos.github.io#5', 'covers: QubesOS/qubesosxgithub.io#5'),
+    ('QubesOS/a+b#5', 'covers: QubesOS/aab#5'),
+])
+def test_a_lookalike_repo_and_number_doesnt_match(priority, target, text):
+    verdict, ask = priority
+    verdict('PRIORITY-11318', f'tag: [sec:mid]\n{text}\n')
+    assert not ask('RESUBMIT-V3-ISSUES-qi-1', target).startswith('already decided')
+
+
+def test_text_after_the_hash_that_isnt_all_digits_is_no_number(priority):
+    verdict, ask = priority
+    verdict('PRIORITY-11318', 'tag: [sec:mid]\ncovers: QubesOS/qubes-issues#new\n')
+    assert ask('EXP-U70-F01', 'QubesOS/qubes-issues#new') == 'REMOTE-LANE-STARTED PRIORITY-qubes-issues-EXP-U70-F01'
+
+
+@pytest.mark.parametrize('item, text', [
+    ('EXP-U70-F01', 'EXP-U70-F01'),
+    ('EXP-U70-F01', 'The pre-judge of EXP-U70-F01 asked.'),
+    ('EXP-U70-F01', 'Asked by EXP-U70-F01'),
+    ('EXP-U70-F01', 'The item is items/EXP-U70-F01.json, its notes EXP-U70-F01.md'),
+    ('EXP.F01', 'The pre-judge of EXP.F01, for the tag.'),
+])
+def test_a_verdict_that_names_the_exact_item_decided_it(priority, item, text):
+    verdict, ask = priority
+    verdict('PRIORITY-qubes-issues-11400', 'tag: [bug:low]\nThe pre-judges of RESUBMIT-EXP-U70-F01 and EXP-U70-F01-2 asked.\n')
+    assert ask(item, 'QubesOS/qubes-issues').startswith('REMOTE-LANE-STARTED ')
+    verdict('PRIORITY-EXP-U70-F01-20261217', f'tag: [sec:low]\n{text}\n')
+    assert ask(item, 'QubesOS/qubes-issues') == f'already decided in {hs.R}/PRIORITY-EXP-U70-F01-20261217/VERDICT.md'
+
+
+@pytest.mark.parametrize('item, text', [
+    ('F01', 'The pre-judge of EXP.F01 asked.'),
+    ('EXP-U70-F01', 'The pre-judge of EXP-U70-F01.2 asked.'),
+    ('EXP.F01', 'The pre-judge of EXPxF01 asked.'),
+])
+def test_a_lookalike_item_doesnt_match(priority, item, text):
+    verdict, ask = priority
+    verdict('PRIORITY-EXP-U70-F01-20261217', f'tag: [sec:low]\n{text}\n')
+    assert ask(item, 'QubesOS/qubes-issues').startswith('REMOTE-LANE-STARTED ')
+
+
+@pytest.mark.parametrize('item', ['EXP|F01', "EXP'|F01", "EXP'; touch PWNED; '"])
+def test_quotes_and_regex_characters_in_an_item_stay_literal(priority, tmp_path, item):
+    verdict, ask = priority
+    verdict('PRIORITY-qubes-issues-11400', 'tag: [bug:low]\nThe pre-judges of EXP-U70 and F01 asked.\n')
+    assert ask(item, 'QubesOS/qubes-issues') == 'bad lane name'
+    assert not (tmp_path / 'PWNED').exists()
+
+
+def test_a_target_without_a_number_gets_a_judge_of_its_own(priority):
+    verdict, ask = priority
+    verdict('PRIORITY-qubes-issues', 'tag: [bug:low]\n')
+    assert ask('EXP-U70-F01', 'QubesOS/qubes-issues') == 'REMOTE-LANE-STARTED PRIORITY-qubes-issues-EXP-U70-F01'
+    verdict('PRIORITY-qubes-issues-EXP-U70-F01', 'tag: [sec:low]\n')
+    assert ask('EXP-U70-F01', 'QubesOS/qubes-issues') == 'PRIORITY-qubes-issues-EXP-U70-F01 exists'

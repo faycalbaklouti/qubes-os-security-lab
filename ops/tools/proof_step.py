@@ -70,13 +70,18 @@ for p in sorted(glob.glob(Q + "/items/*.json")):
 GEMINI_TEXT_CHECK = open('/home/user/sec/ledger/gemini_text_check.py').read()
 
 # The one record hold() writes for an authorship hold, as a whole: a hold with anything else in it (a hand-written hold
-# added below it, as on the core-admin 1015 item) is not this step's to release or to send back for a rewrite. Every
-# script that selects or moves such holds (HELD_AUTHORSHIP, RELEASE, holds_step.py's PROOF_AUTHORSHIP) starts with it.
+# added below it, as on the core-admin 1015 item, or a note or a second reason typed into its line) is not this step's to
+# release or to send back for a rewrite. Its check result is one of the two FAIL lines gemini_text_check.py prints, each
+# naming the lane it checked (a change to those lines there must come here too), or "authorship check failed" when the
+# check printed nothing. Every script that selects or moves such holds (HELD_AUTHORSHIP, RELEASE, holds_step.py's
+# PROOF_AUTHORSHIP) starts with it.
 AUTHORSHIP_HOLD = r'''
 import re
 def authorship_hold(i, text):
-    m = re.fullmatch(r'# (\S+): held\n\n- Reason \(proof_step\.py\): lane \S+ on \S+: [^\n]*; its proof README needs a Claude pass '
-                     r'\(a Claude lane rewrites it and sets "proof_author_lane"\) before it is published\n', text)
+    m = re.fullmatch(r'# (\S+): held\n\n- Reason \(proof_step\.py\): lane ([A-Za-z0-9._-]+) on [A-Za-z0-9._-]+: (?:authorship check failed'
+                     r'|FAIL no transcript of \2 on this host, so its authorship cannot be checked'
+                     r'|FAIL [1-9][0-9]* of [1-9][0-9]* lines appear in text a Gemini model wrote in \2); '
+                     r'its proof README needs a Claude pass \(a Claude lane rewrites it and sets "proof_author_lane"\) before it is published\n', text)
     return bool(m) and m.group(1) == i
 '''
 
@@ -136,10 +141,14 @@ def hold(i, why):
 
 
 # The 16 Dec bulk copy left 379 of 400 lab proof folders without their logs and screenshots, and 9 published pages
-# went out that way: a README must not be published while files it names are missing from its folder.
+# went out that way: a README must not be published while files it names are missing from its folder. A shell brace
+# list (`logs/integ-move-{a,b,c}.log`, nested ones too) names each of its expansions, and each must be there; a name with
+# more than 64 expansions counts as missing. A name counts only strictly inside the folder's real path, through symlinks
+# too, so a README can't make the check count a file outside its folder.
 EVIDENCE_CHECK = r'''
 import glob, json, os, re, sys
 folder = sys.argv[1]
+root = os.path.realpath(folder)
 text = open(os.path.join(folder, 'README.md'), errors='replace').read()
 refs = set()
 for m in re.finditer(r'\]\(([^)\s]+)\)', text):
@@ -148,9 +157,41 @@ for m in re.finditer(r'\]\(([^)\s]+)\)', text):
         refs.add(t)
 for m in re.finditer(r'`((?:logs|traces|screenshots|raw|captures|video)/[^`\s]+)`', text):
     refs.add(m.group(1).rstrip('.,;:'))
+def expansions(ref):
+    todo, done = [ref], []
+    while todo:
+        r = todo.pop()
+        for start in [n for n, c in enumerate(r) if c == '{']:
+            depth, cuts = 0, []
+            for end in range(start, len(r)):
+                depth += (r[end] == '{') - (r[end] == '}')
+                if depth == 1 and r[end] == ',':
+                    cuts.append(end)
+                elif depth == 0:
+                    break
+            if depth == 0 and cuts:
+                todo += [r[:start] + r[a + 1:b] + r[end + 1:] for a, b in zip([start] + cuts, cuts + [end])]
+                break
+        else:
+            done.append(r)
+        if len(todo) + len(done) > 64:
+            return None
+    return done
+def inside(path):
+    return path.startswith(root + '/')
+def found(ref):
+    path = os.path.normpath(os.path.join(root, ref))
+    if os.path.isabs(ref) or not inside(path):
+        return False
+    parts = path[len(root) + 1:].split('/')
+    wild = next((n for n, part in enumerate(parts) if any(c in part for c in '*?[')), None)
+    if wild is None:
+        return os.path.exists(path) and inside(os.path.realpath(path))
+    base = os.path.realpath(os.path.join(root, *parts[:wild]))
+    return (base == root or inside(base)) and any(inside(os.path.realpath(p)) for p in glob.glob(path))
 def present(ref):
-    path = os.path.normpath(os.path.join(folder, ref))
-    return bool(glob.glob(path)) if any(c in ref for c in '*?[') else os.path.exists(path)
+    alts = expansions(ref)
+    return alts is not None and all(found(a) for a in alts)
 print(json.dumps(sorted(r for r in refs if not present(r))))
 '''
 

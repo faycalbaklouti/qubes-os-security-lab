@@ -42,9 +42,14 @@ Contents of the current bundle:
 - `home/user/.config/opencode/opencode.json`
 - `home/user/.config/opencode/cli.json`
 - `home/user/.config/opencode/service.json`
+- `home/user/.ssh/amd1bm-ed25519`
+- `home/user/.ssh/amd1bm-ed25519.pub`
 - `home/user/.ssh/config`
+- `home/user/.ssh/config.before-amd1bm`
 - `home/user/.ssh/config.before-amd2`
 - `home/user/.ssh/known_hosts`
+- `home/user/.ssh/known_hosts.amd1bm`
+- `home/user/.ssh/known_hosts.amd1bm-sol`
 - `home/user/.ssh/known_hosts.amd2`
 - `home/user/.ssh/known_hosts.amd2-qubes`
 - `home/user/.ssh/known_hosts.amd2-rescue`

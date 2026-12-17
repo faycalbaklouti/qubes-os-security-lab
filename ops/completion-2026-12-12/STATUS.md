@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-17 18:01 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-17 20:17 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -10,6 +10,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `B2D` | 2026-12-16 16:54 | no |  |  |
 | `B2D-pub` | 2026-12-16 16:54 | no |  |  |
 | `B2F` | 2026-12-16 16:54 | no |  |  |
+| `B3-SCAN-20261217` | 2026-12-17 19:40 | no |  |  |
 | `BEN-11415-FIX` | 2026-12-16 16:54 | yes |  | BEN-11415-FIX: the PR that fixes QubesOS/qubes-issues#11415 |
 | `BEN-11415-INVESTIGATE` | 2026-12-16 16:54 | yes |  | BEN-11415-INVESTIGATE summary |
 | `C1-review-fable` | 2026-12-16 16:54 | yes | verdicts.json | Lane C1: second review of nine submitted pull requests |
@@ -35,11 +36,12 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `COMMENTS-20261214` | 2026-12-16 16:54 | yes |  | COMMENTS-20261214: comments by others on GitHub threads we contributed to |
 | `COMMUNITY-SEC-DRAFT` | 2026-12-17 03:16 | yes |  | COMMUNITY-SEC-DRAFT: reports of six security findings in three community projects |
 | `CORRECTIONS-20261217` | 2026-12-17 02:09 | yes |  | CORRECTIONS-20261217: four texts behind the facts |
-| `COUNCIL` | 2026-12-17 17:57 | no |  |  |
+| `COUNCIL` | 2026-12-17 20:15 | no |  |  |
 | `COVERAGE-GAPS-20261214` | 2026-12-16 16:54 | no |  |  |
 | `COVERAGE-GAPS-20261215` | 2026-12-16 16:54 | yes |  | COVERAGE-GAPS-20261215: summary |
-| `COVERAGE-GAPS-20261217` | 2026-12-17 16:32 | yes |  | COVERAGE-GAPS-20261217: summary |
+| `COVERAGE-GAPS-20261217` | 2026-12-17 19:45 | yes |  | COVERAGE-GAPS-20261217: summary |
 | `COVERAGE-MAP-UPDATE-20261217` | 2026-12-17 16:32 | yes |  | COVERAGE-MAP-UPDATE-20261217: summary |
+| `COVERAGE-UPDATE-20261217-A` | 2026-12-17 19:46 | yes |  | COVERAGE-UPDATE-20261217-A: coverage map and submission table brought to 17 Dec 19:40 UTC |
 | `D-onion-grater-hsdesc` | 2026-12-16 16:54 | yes | results.json | Lane D: onion-grater cross-workstation HS_DESC observation |
 | `D-review-fable` | 2026-12-16 16:54 | yes | results.json | Hostile review of the onion-grater HS_DESC fix (lane D) |
 | `D2-onion-grater-final` | 2026-12-16 16:54 | yes | results.json | Lane D2: final HS_DESC commit for Whonix/onion-grater#16 |
@@ -70,6 +72,14 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `DRIVER-SMOKE-20261215B` | 2026-12-16 16:54 | no |  |  |
 | `DUP-999-ROOTCAUSE` | 2026-12-16 16:54 | yes |  | DUP-999-ROOTCAUSE summary |
 | `E-lab-freshness` | 2026-12-16 16:54 | yes |  | Lane E: lab freshness and new advisories (2026-12-12) |
+| `ENTRY-ADMINAPI-20261217` | 2026-12-17 20:12 | yes |  | SUMMARY: ENTRY-ADMINAPI-20261217 |
+| `ENTRY-GUI-AUDIO-20261217` | 2026-12-17 19:03 | no |  |  |
+| `ENTRY-QREXEC-20261217` | 2026-12-17 19:57 | yes |  | ENTRY-QREXEC-20261217: summary |
+| `ENTRY-QREXEC-20261217-ver` | 2026-12-17 20:16 | no |  |  |
+| `ENTRY-UPDATES-20261217` | 2026-12-17 20:12 | yes |  | ENTRY-UPDATES-20261217: update path into dom0 and the R4.3 dom0 kernel branches |
+| `ENTRY-VMDATA-20261217` | 2026-12-17 20:00 | yes |  | ENTRY-VMDATA-20261217: summary |
+| `ENTRY-VMDATA-20261217-ver` | 2026-12-17 20:15 | yes |  | ENTRY-VMDATA-20261217-ver: Independent Adversarial Verification |
+| `ENTRY-XEN-20261217` | 2026-12-17 19:03 | no |  |  |
 | `EXP-11352-F2-FABLE` | 2026-12-16 16:54 | yes |  | EXP-11352-F2-FABLE: summary |
 | `EXP-11352-ORDER` | 2026-12-16 16:54 | yes |  | EXP-11352-ORDER: can traffic leak through sys-firewall while it starts up or shuts down? |
 | `EXP-11352-ORDER-FABLE` | 2026-12-16 16:54 | yes |  | EXP-11352-ORDER-FABLE: summary |
@@ -248,15 +258,17 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U65-ver` | 2026-12-16 16:54 | yes | verdicts.json | EXP-U65-ver: Independent Adversarial Verification Summary |
 | `EXP-U66` | 2026-12-16 16:54 | yes |  | EXP-U66: `Nio692001/qubes-bsd-guests` beyond OpenBSD drop 1 (Redox check, OpenBSD drop 2, and live clipboard, audio, and USB paths) |
 | `EXP-U66-ver` | 2026-12-16 16:54 | yes | verdicts.json | EXP-U66-ver: cross-family verification of EXP-U66 (qubes-bsd-guests, OpenBSD tester drop 2) |
-| `EXP-U67` | 2026-12-17 03:42 | yes |  | EXP-U67 SUMMARY: Xen vCPU Guest-Registered Areas, Remote Updates, and `grant_table.c` Line-by-Line Audit (`4.19.6-9` and `4.22`) |
-| `EXP-U67-ver` | 2026-12-17 14:36 | yes |  | EXP-U67-ver: adversarial verification of EXP-U67 (Xen grant tables and guest areas, 4.19.6-9 and 4.22) |
+| `EXP-U67` | 2026-12-17 19:09 | yes |  | EXP-U67 SUMMARY: Xen vCPU Guest-Registered Areas, Remote Updates, and `grant_table.c` Line-by-Line Audit (`4.19.6-9` and `4.22`) |
+| `EXP-U67-ver` | 2026-12-17 18:45 | yes |  | EXP-U67-ver: adversarial verification of EXP-U67 (Xen grant tables and guest areas, 4.19.6-9 and 4.22) |
 | `EXP-U68` | 2026-12-17 03:45 | yes |  | EXP-U68 summary: p2m changes against IOMMU flushes, and guest-supplied GFN bounds (siblings of XSA-537 and XSA-538) |
 | `EXP-U68-ver` | 2026-12-17 04:04 | yes |  | EXP-U68-ver: Adversarial Verification of EXP-U68 (Xen p2m/IOMMU Flushes and GFN Bounds) |
-| `EXP-U69` | 2026-12-17 16:28 | yes |  | EXP-U69 summary: Linux Xen back ends after XSA-544 to 547 (6.18.68 and 7.3.9) |
+| `EXP-U69` | 2026-12-17 19:16 | yes |  | EXP-U69 summary: Linux Xen back ends after XSA-544 to 547 (6.18.68 and 7.3.9) |
+| `EXP-U69-01-MAIL-WRITER-20261217` | 2026-12-17 19:29 | yes |  | EXP-U69-01-MAIL-WRITER-20261217: Claude pass on the xen-netback zerocopy teardown report |
+| `EXP-U69-ver` | 2026-12-17 18:49 | yes |  | EXP-U69-ver: Independent Adversarial Verification of EXP-U69 |
 | `EXP-U7` | 2026-12-16 16:54 | yes |  | EXP-U7: cross-component chains, the shipped policy and RPC matrix, and R4.3 features |
 | `EXP-U7-ver` | 2026-12-16 16:54 | yes | verdicts.json | EXP-U7-ver: Cross-Provider Sceptical Verification & Built-RPM E2E Summary |
 | `EXP-U70` | 2026-12-17 03:50 | yes |  | EXP-U70 summary: R4.4 VirtIO-GPU stack, second pass (qubes-dev kernel patches, frontend xenbus delta) |
-| `EXP-U70-F01-ISSUE-WRITER-20261217` | 2026-12-17 16:54 | yes |  | EXP-U70-F01-ISSUE-WRITER-20261217: [sec:low] issue for the privcmd PV ioreq alias |
+| `EXP-U70-F01-ISSUE-WRITER-20261217` | 2026-12-17 18:20 | yes |  | EXP-U70-F01-ISSUE-WRITER-20261217: [sec:low] issue for the privcmd PV ioreq alias |
 | `EXP-U70-VER-README` | 2026-12-17 15:19 | yes |  | EXP-U70-VER-README: proof README for the EXP-U70 verifier folder |
 | `EXP-U70-ver` | 2026-12-17 15:18 | yes | verdicts.json | EXP-U70-ver: Independent Adversarial Verification of EXP-U70 (R4.4 VirtIO-GPU `qubes-dev` Kernel & Frontend Delta) |
 | `EXP-U71` | 2026-12-17 02:28 | yes |  | EXP-U71 SUMMARY: R4.4 hypervisor second pass (68 EXP-U56 hunk-read files, FRED beyond F01, and Qubes `dev-qubes`) |
@@ -331,12 +343,13 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `FINDINGS-SWEEP` | 2026-12-16 16:54 | yes |  | FINDINGS-SWEEP |
 | `FINDINGS-UPSTREAM-DELTA` | 2026-12-16 16:54 | no |  |  |
 | `FINDINGS-UPSTREAM-DELTA-A2` | 2026-12-16 20:00 | yes |  | FINDINGS-UPSTREAM-DELTA-A2: summary |
+| `FINDINGS-XEN-CPU-SIDECHAN-20261217` | 2026-12-17 18:46 | no |  |  |
 | `FORUM-GUIDE-ADVISORIES` | 2026-12-17 02:07 | no |  |  |
 | `FW44` | 2026-12-16 16:54 | yes |  | FW44: empty firewall rule list rejected on core-admin `main` (Qubes 4.4) |
 | `G-e2e-usbip2` | 2026-12-16 16:54 | yes | verdicts.json | SUMMARY: usbip 4-patch series, end-to-end run |
 | `G-linux-rfc` | 2026-12-16 16:54 | yes | verdicts.json | Lane G: unsent Linux fixes, verified against current mainline |
 | `G-review-carbon` | 2026-12-16 16:54 | yes | verdicts.json | Lane G-review-carbon: Hostile Review of 6 Linux Kernel RFC Patch Series |
-| `GITHUB-SNAPSHOT` | 2026-12-17 16:53 | no |  |  |
+| `GITHUB-SNAPSHOT` | 2026-12-17 20:11 | no |  |  |
 | `GR-e2e` | 2026-12-16 16:54 | yes | verdicts.json | Lane GR-e2e2: Booted End-to-End Verification of Two Mailed GRUB Fixes |
 | `GR-send` | 2026-12-16 16:54 | no |  |  |
 | `GRUB-KIND-REJUDGE` | 2026-12-16 16:54 | yes |  | GRUB-KIND-REJUDGE summary |
@@ -416,7 +429,9 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ-MAIL-XEN-ROUTE-20261217` | 2026-12-17 03:18 | yes |  | JQ-MAIL-XEN-ROUTE-20261217: mail judge for the four Xen security reports |
 | `JQ-MAIL-XEN-U39-R` | 2026-12-16 17:07 | yes |  | JQ-MAIL-XEN-U39-R: mail judge for EXP-U39-XEN-FABLE |
 | `JQ-MAIL-XEN-U56-R` | 2026-12-17 02:55 | yes |  | JQ-MAIL-XEN-U56-R: mail judge for EXP-U56-F01-WRITER-A2 (re-judge, 17 Dec) |
-| `JQ-MAIL-XEN-U71-20261217` | 2026-12-17 14:32 | yes |  | JQ-MAIL-XEN-U71-20261217 judge notes |
+| `JQ-MAIL-XEN-U67-20261217` | 2026-12-17 18:44 | yes |  | JQ-MAIL-XEN-U67-20261217 judge summary |
+| `JQ-MAIL-XEN-U69-20261217` | 2026-12-17 19:37 | yes |  | JQ-MAIL-XEN-U69-20261217: mail judge for EXP-U69-netback-zc-mail |
+| `JQ-MAIL-XEN-U71-20261217` | 2026-12-17 18:50 | yes |  | JQ-MAIL-XEN-U71-20261217 (re-judge after revision) |
 | `JQ-MV2` | 2026-12-16 16:54 | yes |  | JQ-MV2: judge for lane MV2's smaller revisions of four Mirage PRs (2026-12-13T15:27Z) |
 | `JQ-MV2-T` | 2026-12-16 16:54 | yes |  | JQ-MV2-T: judge for lane MV2-T's test-result comments on palainp's Mirage fixes (2026-12-13T16:57Z) |
 | `JQ-R1` | 2026-12-16 16:54 | yes |  | JQ-R1: judge for R1-254-keyring-revision (QubesOS/qubes-core-admin-linux#254) |
@@ -449,7 +464,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ7-QIfix` | 2026-12-16 16:54 | no |  |  |
 | `JQ8-1006` | 2026-12-16 16:54 | no |  |  |
 | `JQ9-T6live` | 2026-12-16 16:54 | yes |  | JQ9-T6live |
-| `JUDGE-QUEUE` | 2026-12-17 16:42 | no |  |  |
+| `JUDGE-QUEUE` | 2026-12-17 20:13 | no |  |  |
 | `K-tracker` | 2026-12-16 16:54 | yes |  | Lane K: tracker calibration (12 December 2026) |
 | `K1a-e2e-qubes-kits` | 2026-12-16 16:54 | yes | results.json | K1a: end-to-end tests for four submission kits (12 Dec 2026) |
 | `K1a-sub` | 2026-12-16 16:54 | no |  |  |
@@ -505,8 +520,8 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `N4-builder-github-qubsd` | 2026-12-16 16:54 | yes | results.json | Lane N4: qubes-builder-github and quBSD PR #14 recheck |
 | `NEXT-PLAN` | 2026-12-16 16:54 | no |  |  |
 | `OPENQA-202612141655` | 2026-12-16 16:54 | yes |  | openQA build 202612141655-devel (pull-requests): are our PRs behind the new failures? |
-| `OPENQA-UPDATE-20261217` | 2026-12-17 16:21 | no |  |  |
-| `OPENQA-VERSION-CHECK-20261217` | 2026-12-17 15:57 | yes |  | OPENQA-VERSION-CHECK-20261217: summary |
+| `OPENQA-UPDATE-20261217` | 2026-12-17 18:44 | yes |  | OPENQA-UPDATE-20261217: openQA "Qubes OS updates" R4.3 build 2026121704-4.3, failure triage |
+| `OPENQA-VERSION-CHECK-20261217` | 2026-12-17 18:56 | yes |  | OPENQA-VERSION-CHECK-20261217: summary |
 | `OPS-AGENT-START-TIMEOUT` | 2026-12-16 16:54 | no |  |  |
 | `OPS-LAB-REBOOT` | 2026-12-16 16:54 | yes |  | OPS-LAB-REBOOT: main nested lab rebooted onto kernel 6.18.66-2 |
 | `OPS-POST-APPLY` | 2026-12-16 16:54 | yes |  | OPS-POST-APPLY |
@@ -516,7 +531,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `OPS-RESUBMIT-APPLY-REPLY` | 2026-12-16 16:54 | yes |  | OPS-RESUBMIT-APPLY-REPLY |
 | `P-fix-prs` | 2026-12-16 16:54 | yes | results.json | Lane P: fixes to qubes-core-admin#1016 and qubes-antievilmaid#49 |
 | `P2` | 2026-12-16 16:54 | no |  |  |
-| `PERF-855-BEN` | 2026-12-17 17:48 | yes |  | SUMMARY: PERF-855-BEN (ben-grande's requests on QubesOS/qubes-core-admin#855, 16 Dec 2026) |
+| `PERF-855-BEN` | 2026-12-17 18:57 | yes |  | SUMMARY: PERF-855-BEN (ben-grande's requests on QubesOS/qubes-core-admin#855, 16-17 Dec 2026) |
 | `PJ` | 2026-12-16 16:54 | no |  |  |
 | `POSTJUDGE-20261214-1818-1` | 2026-12-16 16:54 | yes |  | POSTJUDGE-20261214-1818-1: summary |
 | `POSTJUDGE-20261214-1914-1` | 2026-12-16 16:54 | yes |  | POSTJUDGE-20261214-1914-1: summary |
@@ -645,6 +660,13 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `POSTJUDGE-20261217-1426-1` | 2026-12-17 14:35 | yes |  | POSTJUDGE-20261217-1426-1 |
 | `POSTJUDGE-20261217-1557-1` | 2026-12-17 16:00 | yes |  | POSTJUDGE-20261217-1557-1 |
 | `POSTJUDGE-20261217-1646-1` | 2026-12-17 16:50 | yes |  | POSTJUDGE-20261217-1646-1 |
+| `POSTJUDGE-20261217-1824-1` | 2026-12-17 18:27 | yes |  | POSTJUDGE-20261217-1824-1 |
+| `POSTJUDGE-20261217-1856-1` | 2026-12-17 19:03 | yes |  | POSTJUDGE-20261217-1856-1: summary |
+| `POSTJUDGE-20261217-1935-1` | 2026-12-17 19:40 | yes |  | POSTJUDGE-20261217-1935-1 |
+| `POSTJUDGE-20261217-1948-1` | 2026-12-17 20:01 | yes |  | POSTJUDGE-20261217-1948-1 |
+| `POSTJUDGE-20261217-2004-1` | 2026-12-17 20:09 | yes | verdict.json | POSTJUDGE-20261217-2004-1 |
+| `POSTJUDGE-20261217-2008-1` | 2026-12-17 20:12 | yes | verdict.json | POSTJUDGE-20261217-2008-1 |
+| `POSTJUDGE-20261217-2013-1` | 2026-12-17 20:16 | yes |  | POSTJUDGE-20261217-2013-1 SUMMARY |
 | `PREJUDGE-20261215-1053-1` | 2026-12-16 16:54 | yes | verdict.json | PREJUDGE-20261215-1053-1 |
 | `PREJUDGE-20261215-1058-1` | 2026-12-16 16:54 | yes |  | PREJUDGE-20261215-1058-1 |
 | `PREJUDGE-20261215-1104-1` | 2026-12-16 16:54 | yes |  | PREJUDGE-20261215-1104-1: summary |
@@ -722,15 +744,20 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `PREJUDGE-20261217-0213-1` | 2026-12-17 02:19 | yes |  | PREJUDGE-20261217-0213-1 |
 | `PREJUDGE-20261217-1523-1` | 2026-12-17 15:31 | yes | verdict.json | PREJUDGE-20261217-1523-1: summary |
 | `PREJUDGE-20261217-1654-1` | 2026-12-17 16:57 | yes | verdict.json | PREJUDGE-20261217-1654-1: summary |
+| `PREJUDGE-20261217-1924-1` | 2026-12-17 19:31 | yes |  | PREJUDGE-20261217-1924-1 |
+| `PREJUDGE-20261217-1948-1` | 2026-12-17 19:59 | yes |  | PREJUDGE-20261217-1948-1 |
+| `PREJUDGE-20261217-2003-1` | 2026-12-17 20:11 | yes |  | PREJUDGE-20261217-2003-1 |
 | `PRIO-PARANOID` | 2026-12-16 16:54 | yes |  | PRIO-PARANOID: priority of qubes-issues#11412 and qubes-mgmt-salt#50 |
 | `PRIORITY-11318` | 2026-12-16 16:54 | no |  |  |
 | `PRIORITY-EXP-U70-F01-20261217` | 2026-12-17 15:29 | yes |  | PRIORITY-EXP-U70-F01-20261217: Independent Priority and Routing Judgment for `EXP-U70-F01` |
 | `PRIORITY-REJUDGE-20261215` | 2026-12-16 16:54 | yes |  | PRIORITY-REJUDGE-20261215 |
 | `PRIORITY-qubes-ansible-EXP-U45-01` | 2026-12-16 20:18 | no |  |  |
 | `PRIORITY-qubes-core-admin-1017` | 2026-12-16 16:54 | no |  |  |
+| `PRIORITY-qubes-core-admin-RESUBMIT-V3-core-admin-1029-ben2-move-pr` | 2026-12-17 20:06 | no |  |  |
 | `PRIORITY-qubes-desktop-linux-common-83` | 2026-12-16 16:54 | no |  |  |
 | `PRIORITY-qubes-issues-11318` | 2026-12-16 16:54 | no |  |  |
 | `PRIORITY-qubes-issues-11354` | 2026-12-16 16:54 | no |  |  |
+| `PRIORITY-qubes-issues-11369-tag-20261217` | 2026-12-17 19:25 | no |  |  |
 | `PRIORITY-qubes-issues-11371` | 2026-12-16 16:54 | yes |  | PRIORITY-qubes-issues-11371 |
 | `PRIORITY-qubes-issues-11401` | 2026-12-16 16:54 | no |  |  |
 | `PRIORITY-qubes-issues-11402` | 2026-12-16 16:54 | no |  |  |
@@ -760,7 +787,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `R11391` | 2026-12-16 16:54 | no |  |  |
 | `R2` | 2026-12-16 16:54 | yes |  | Lane R2 summary: review-response sweep, other QubesOS repos |
 | `R3` | 2026-12-16 16:54 | yes |  | Lane R3 Summary — Review-Response Sweep (Non-QubesOS PRs, All Open Issues, Mail Replies) |
-| `R44-LAB-EXP-U36-20261217` | 2026-12-17 17:38 | yes |  | R44-LAB-EXP-U36-20261217: environment B of the EXP-U36 plan on Qubes OS R4.4, with verdicts |
+| `R44-LAB-EXP-U36-20261217` | 2026-12-17 19:08 | yes |  | R44-LAB-EXP-U36-20261217: environment B of the EXP-U36 plan on Qubes OS R4.4, with verdicts |
 | `REBASE-1006` | 2026-12-16 16:54 | yes |  | REBASE-1006: QubesOS/qubes-core-admin#1006 rebased onto main |
 | `REBASE-GUI-DAEMON-201-20261217` | 2026-12-17 16:53 | yes |  | REBASE-GUI-DAEMON-201-20261217: summary |
 | `REMOTE-SMOKE-20261214` | 2026-12-16 16:54 | no |  |  |
@@ -881,7 +908,10 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `RESUBMIT-V3-app-linux-split-gpg2` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-app-linux-split-gpg2: summary |
 | `RESUBMIT-V3-app-linux-split-ssh` | 2026-12-16 17:54 | yes |  | RESUBMIT-V3-app-linux-split-ssh: summary |
 | `RESUBMIT-V3-app-linux-usb-proxy` | 2026-12-16 20:03 | yes |  | SUMMARY: RESUBMIT-V3-app-linux-usb-proxy (resume of 16 Dec ~18:40 UTC: ben answered, #65 continues) |
-| `RESUBMIT-V3-app-linux-usb-proxy-2` | 2026-12-17 15:54 | yes |  | SUMMARY: RESUBMIT-V3-app-linux-usb-proxy-2 (resumed 17 Dec for ben-grande's review of #65) |
+| `RESUBMIT-V3-app-linux-usb-proxy-2` | 2026-12-17 20:03 | yes |  | SUMMARY: RESUBMIT-V3-app-linux-usb-proxy-2 (resumed 17 Dec for ben-grande's review of #65) |
+| `RESUBMIT-V3-app-linux-usb-proxy-2-N3-REVIEW` | 2026-12-17 18:36 | yes |  | skills loaded: clear-human-communication, qubes-code-quality, qubes-description-quality, qubes-maintainer-review, qubes-submission-council, git, github, coding- |
+| `RESUBMIT-V3-app-linux-usb-proxy-2-N3-REVIEW-2` | 2026-12-17 19:15 | yes |  | skills loaded: clear-human-communication, qubes-code-quality, qubes-description-quality, qubes-maintainer-review, qubes-submission-council, bun, git, github, om |
+| `RESUBMIT-V3-app-linux-usb-proxy-2-N3-REVIEW-3` | 2026-12-17 19:27 | yes |  | skills loaded: clear-human-communication, qubes-code-quality, qubes-description-quality, qubes-maintainer-review, qubes-submission-council, bun, git, github, om |
 | `RESUBMIT-V3-app-yubikey` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-app-yubikey: SUMMARY |
 | `RESUBMIT-V3-arkenoi-qubes-dispvm-fetch` | 2026-12-16 16:54 | yes |  | SUMMARY: RESUBMIT-V3-arkenoi-qubes-dispvm-fetch |
 | `RESUBMIT-V3-arkenoi-qubes-win-idd-driver` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-arkenoi-qubes-win-idd-driver: summary |
@@ -892,9 +922,9 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `RESUBMIT-V3-builderv2-2` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-builderv2-2: summary |
 | `RESUBMIT-V3-codewhitesec-qubes-keepass` | 2026-12-16 16:54 | yes |  | SUMMARY: RESUBMIT-V3-codewhitesec-qubes-keepass |
 | `RESUBMIT-V3-core-admin` | 2026-12-16 18:41 | yes |  | RESUBMIT-V3-core-admin: our five open PRs in QubesOS/qubes-core-admin brought to the 15 Dec standards |
-| `RESUBMIT-V3-core-admin-1029` | 2026-12-17 16:36 | yes |  | SUMMARY: RESUBMIT-V3-core-admin-1029 (16 Dec 2026) |
+| `RESUBMIT-V3-core-admin-1029` | 2026-12-17 20:15 | yes |  | SUMMARY: RESUBMIT-V3-core-admin-1029 (16 Dec 2026) |
 | `RESUBMIT-V3-core-admin-2` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-core-admin-2: summary (updated 2026-12-16, answer to the pre-judge hold) |
-| `RESUBMIT-V3-core-admin-3` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-core-admin-3: five open PRs in QubesOS/qubes-core-admin brought to the 15 Dec standards |
+| `RESUBMIT-V3-core-admin-3` | 2026-12-17 20:06 | yes |  | RESUBMIT-V3-core-admin-3: five open PRs in QubesOS/qubes-core-admin brought to the 15 Dec standards |
 | `RESUBMIT-V3-core-admin-4` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-core-admin-4: five open PRs in QubesOS/qubes-core-admin brought to the 15 Dec standards |
 | `RESUBMIT-V3-core-admin-5` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-core-admin-5: summary |
 | `RESUBMIT-V3-core-admin-6` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-core-admin-6: summary |
@@ -953,8 +983,9 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `RESUBMIT-V3-vmm-xen` | 2026-12-16 16:54 | yes |  | SUMMARY: RESUBMIT-V3-vmm-xen (16 Dec 2026) |
 | `RESUBMIT-V3-vmm-xen-2` | 2026-12-16 16:54 | yes |  | SUMMARY: RESUBMIT-V3-vmm-xen-2 (16 Dec 2026) |
 | `RESUBMIT-V3-windows-utils` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-windows-utils: summary (16 Dec 2026) |
+| `RETITLE-11369-20261217` | 2026-12-17 20:04 | yes |  | RETITLE-11369-20261217 |
 | `REV-1041-BEN` | 2026-12-16 16:54 | yes |  | REV-1041-BEN: answer to ben-grande's review of QubesOS/qubes-core-admin#1041 |
-| `REV-1438-MARMAREK-TEST-20261217` | 2026-12-17 17:53 | no |  |  |
+| `REV-1438-MARMAREK-TEST-20261217` | 2026-12-17 18:11 | yes |  | REV-1438-MARMAREK-TEST-20261217: answer to marmarek's test question on QubesOS/qubes-linux-kernel#1438 |
 | `REV-193-MARMAREK` | 2026-12-16 16:54 | no |  |  |
 | `REV-193-MARMAREK-A2` | 2026-12-16 19:23 | yes |  | REV-193-MARMAREK-A2: summary |
 | `REV-2071-DEEPLOW` | 2026-12-16 16:54 | yes |  | REV-2071-DEEPLOW: revision of freedomofpress/securedrop-workstation#2071 for deeplow's review |
@@ -1006,7 +1037,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `STYLE-SYNTH` | 2026-12-16 16:54 | yes |  | STYLE-SYNTH: summary |
 | `STYLE-TOOLS-MISC` | 2026-12-16 16:54 | yes |  | Summary: Tools, Packaging, Rust VMM, and Xen Forks Style Guides |
 | `STYLE-WINDOWS` | 2026-12-16 16:54 | yes |  | STYLE-WINDOWS Coverage Summary |
-| `SUBMISSION-GAP-20261217` | 2026-12-17 16:32 | yes |  | SUBMISSION-GAP-20261217: summary |
+| `SUBMISSION-GAP-20261217` | 2026-12-17 19:45 | yes |  | SUBMISSION-GAP-20261217: summary |
 | `T11050-UNLOCK` | 2026-12-16 16:54 | yes |  | T11050-UNLOCK: unlock test for QubesOS/qubes-issues#11050, and one reply |
 | `T11050-UNLOCK-CLAUDE` | 2026-12-16 23:17 | yes |  | T11050-UNLOCK-CLAUDE: the owed reply on QubesOS/qubes-issues#11050, rewritten by Claude |
 | `T2` | 2026-12-16 16:54 | yes |  | Lane T2: tracker corrections from qusal#148 review and lane M end-to-end runs (12 Dec) |
@@ -1043,7 +1074,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `XEN-11325-RFC` | 2026-12-16 16:54 | yes |  | XEN-11325-RFC: tell the Xen Security Team that the ioreq P2M bug is public |
 | `XEN-11369-REVIEW` | 2026-12-16 18:21 | no |  |  |
 | `XEN-CPU-SIDECHAN-EVAL-20261217` | 2026-12-17 16:18 | yes |  | Lane XEN-CPU-SIDECHAN-EVAL-20261217 Summary (Stage 1 — Deep Security Analysis) |
-| `XEN-CPU-SIDECHAN-EVAL-20261217-ver` | 2026-12-17 17:01 | no |  |  |
+| `XEN-CPU-SIDECHAN-EVAL-20261217-ver` | 2026-12-17 18:35 | yes |  | XEN-CPU-SIDECHAN-EVAL-20261217-ver: verification of the Stage 1 Xen CPU side-channel evaluation |
 | `XEN-KITS-PUBLIC` | 2026-12-16 16:54 | yes |  | XEN-KITS-PUBLIC: summary |
 | `XEN-ROUTE-REVIEW-20261217` | 2026-12-17 02:52 | yes |  | XEN-ROUTE-REVIEW-20261217 summary |
 | `XEN-VTD-REPLY-20261214` | 2026-12-16 16:54 | yes |  | XEN-VTD-REPLY-20261214: reply to Jan Beulich on the VT-d RFC thread |
