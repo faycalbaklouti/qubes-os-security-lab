@@ -1,0 +1,124 @@
+##### environment
+
+$ hostname; echo boot_id=e9a577f1-113b-43c8-89f9-a1968ce39ff8; date -u +%FT%TZ
+dom0
+boot_id=e9a577f1-113b-43c8-89f9-a1968ce39ff8
+2026-12-17T21:36:13Z
+
+$ cat /etc/qubes-release; rpm -q qubes-core-dom0 qubes-core-qrexec-dom0 qubes-mgmt-salt-dom0-virtual-machines qubes-core-admin-client
+Qubes release 4.3.2 (R4.3)
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+qubes-mgmt-salt-dom0-virtual-machines-4.3.19-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+
+$ xl info | grep -E '^xen_(version|extra)'; echo KSM_run=$(cat /sys/kernel/mm/ksm/run)
+xen_extra              : .6
+xen_version            : 4.19.6
+KSM_run=0
+
+$ rpm -qf /srv/formulas/base/virtual-machines-formula/qvm/template-gui.jinja; sha256sum /srv/formulas/base/virtual-machines-formula/qvm/template-gui.jinja
+qubes-mgmt-salt-dom0-virtual-machines-4.3.19-1.fc41.noarch
+67dcc75207e9a3e7d6a8e5124f603c48493205752b104dc98fbc5bf109da6080  /srv/formulas/base/virtual-machines-formula/qvm/template-gui.jinja
+
+$ rpm -V qubes-core-dom0 qubes-core-qrexec-dom0 qubes-mgmt-salt-dom0-virtual-machines qubes-core-admin-client; echo "rpm -V exit code: $?"
+.M.......    /var/run/qubes
+rpm -V exit code: 1
+
+##### the steps of the issue as written; only three names differ on this shared system: test-gui is e2e-l1w-gui, work is e2e-l1w-work, test_gui is e2e_l1w_gui
+
+### step 1, as written
+sudo tee /srv/salt/e2e_l1w_gui.sls > /dev/null <<'EOF'
+{% from "qvm/template-gui.jinja" import gui_common -%}
+{{ gui_common('e2e-l1w-gui') }}
+EOF
+sudo qubesctl --dom0-only state.sls e2e_l1w_gui
+### step 1, output
+[0;32mlocal:[0;0m
+[0;36m----------[0;0m
+    [0;36m      ID: e2e-l1w-gui-rpc[0;0m
+    [0;36mFunction: file.managed[0;0m
+    [0;36m    Name: /etc/qubes/policy.d/50-gui-e2e-l1w-gui.policy[0;0m
+    [0;36m  Result: True[0;0m
+    [0;36m Comment: File /etc/qubes/policy.d/50-gui-e2e-l1w-gui.policy updated[0;0m
+    [0;36m Started: 21:36:15.029492[0;0m
+    [0;36mDuration: 5.666 ms[0;0m
+[0;36m     Changes:   
+              [0;36m----------[0;0m
+              [0;36mdiff[0;0m:
+                  [0;32mNew file[0;0m[0;0m
+[0;36m----------[0;0m
+    [0;36m      ID: e2e-l1w-gui-admin-local-rwx[0;0m
+    [0;36mFunction: file.append[0;0m
+    [0;36m    Name: /etc/qubes/policy.d/include/admin-local-rwx[0;0m
+    [0;36m  Result: True[0;0m
+    [0;36m Comment: Appended 2 lines[0;0m
+    [0;36m Started: 21:36:15.035222[0;0m
+    [0;36mDuration: 3.72 ms[0;0m
+[0;36m     Changes:   
+              [0;36m----------[0;0m
+              [0;36mdiff[0;0m:
+                  [0;32m--- [0;0m
+                  [0;32m[0;0m
+                  [0;32m+++ [0;0m
+                  [0;32m[0;0m
+                  [0;32m@@ -8,3 +8,5 @@[0;0m
+                  [0;32m[0;0m
+                  [0;32m [0;0m
+                  [0;32m ## Add your entries here, make sure to append "target=dom0" to all allow/ask actions[0;0m
+                  [0;32m [0;0m
+                  [0;32m+e2e-l1w-gui @tag:guivm-e2e-l1w-gui allow target=dom0[0;0m
+                  [0;32m+e2e-l1w-gui e2e-l1w-gui allow target=dom0[0;0m[0;0m
+[0;36m
+Summary for local
+------------[0;0m
+[0;32mSucceeded: 2[0;0m ([0;32mchanged=2[0;0m)
+[0;36mFailed:    0[0;0m
+[0;36m------------
+Total states run:     2[0;0m
+[0;36mTotal run time:   9.386 ms[0;0m
+### step 1 exit code: 0
+
+### step 2, as written
+qvm-create --class AppVM --template fedora-44-xfce --label black --prop netvm= --prop guivm= --prop memory=600 --prop maxmem=0 --prop qrexec_timeout=300 e2e-l1w-gui
+qvm-create --class AppVM --template fedora-44-xfce --label blue --prop netvm= --prop guivm=e2e-l1w-gui e2e-l1w-work
+qvm-start e2e-l1w-gui
+### step 2, output
+### step 2 exit code: 0
+
+### step 3, as written
+python3 -c "import qubesadmin; from qubesadmin.device_protocol import DeviceAssignment; app = qubesadmin.Qubes(); dev = app.domains['dom0'].devices['pci']['00_14.2']; open('/tmp/assign-work', 'wb').write(DeviceAssignment(dev, frontend_domain=app.domains['e2e-l1w-work'], mode='required', options={'permissive': 'True', 'no-strict-reset': 'True'}).serialize())"
+qvm-run -p --no-gui e2e-l1w-gui 'cat > /tmp/assign-work' < /tmp/assign-work
+### step 3, output
+### step 3 exit code: 0
+
+### step 4, as written
+qvm-run -p --no-gui e2e-l1w-gui 'qrexec-client-vm e2e-l1w-work admin.vm.device.pci.Assign+dom0+00_14.2 < /tmp/assign-work' | od -c | head -3
+grep -n -C 1 '00_14.2' /var/lib/qubes/qubes.xml
+### step 4, output
+0000000   0  \0
+0000002
+611-      <devices class="pci">
+612:        <device backend-domain="dom0" id="00_14.2" mode="required" identity="0x8086:0x43ef::p050000">
+613-          <option name="permissive">True</option>
+### step 4 exit code: 0
+
+##### after the steps
+
+$ grep -n 'e2e-l1w-gui' /etc/qubes/policy.d/include/admin-local-rwx /etc/qubes/policy.d/include/admin-local-ro /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro || true
+/etc/qubes/policy.d/include/admin-local-rwx:11:e2e-l1w-gui @tag:guivm-e2e-l1w-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-local-rwx:12:e2e-l1w-gui e2e-l1w-gui allow target=dom0
+
+$ python3 -c "import qubesadmin; vm=qubesadmin.Qubes().domains['e2e-l1w-work']; print('assigned to e2e-l1w-work:', [(str(a.backend_domain), a.port_id, a.mode.value, a.options) for a in vm.devices['pci'].get_assigned_devices()])"
+assigned to e2e-l1w-work: [('dom0', '00_14.2', 'required', {'permissive': 'True', 'no-strict-reset': 'True'})]
+
+$ qvm-check --running e2e-l1w-work; echo "e2e-l1w-work running exit code: $?"
+qvm-check: None of qubes: running
+e2e-l1w-work running exit code: 1
+
+##### cleanup
+unassigned e2e-l1w-work: dom0:00_14.2
+include files restored: sha256 identical
+rpm -V output identical to before
+leftover qubes: 0
+leftover files: 0

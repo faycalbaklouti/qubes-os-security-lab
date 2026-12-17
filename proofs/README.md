@@ -529,3 +529,4 @@ Send debug keys to Xen. traces | Confirmed before fix, zero stale access after f
 | QubesOS/qubes-app-linux-usb-proxy#65 | qubes-app-linux-usb-proxy#65: the attachment cache, updated only after attach or detach succeeds | see README | [README.md](QubesOS__qubes-app-linux-usb-proxy__65-review-17dec/README.md) |
 | security@xenproject.org | xen-netback: a zerocopy completion can wake the dealloc thread of a freed queue (proof) | see README | [README.md](torvalds__linux__xen-netback-zerocopy-teardown/README.md) |
 | QubesOS/qubes-core-admin | Integration tests for changing the net qube of a running HVM, and the netvm detach moved to property-set | see README | [README.md](QubesOS__qubes-core-admin__netvm-change-tests/README.md) |
+| QubesOS/qubes-issues | Limited sys-gui can assign dom0 PCI devices to the qubes it displays | see README | [README.md](QubesOS__qubes-mgmt-salt-dom0-virtual-machines__limited-gui-admin-local-rwx/README.md) |

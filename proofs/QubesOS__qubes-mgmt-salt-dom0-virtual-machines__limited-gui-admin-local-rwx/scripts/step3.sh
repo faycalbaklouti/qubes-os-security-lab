@@ -1,0 +1,2 @@
+python3 -c "import qubesadmin; from qubesadmin.device_protocol import DeviceAssignment; app = qubesadmin.Qubes(); dev = app.domains['dom0'].devices['pci']['00_14.2']; open('/tmp/assign-work', 'wb').write(DeviceAssignment(dev, frontend_domain=app.domains['e2e-l1w-work'], mode='required', options={'permissive': 'True', 'no-strict-reset': 'True'}).serialize())"
+qvm-run -p --no-gui e2e-l1w-gui 'cat > /tmp/assign-work' < /tmp/assign-work

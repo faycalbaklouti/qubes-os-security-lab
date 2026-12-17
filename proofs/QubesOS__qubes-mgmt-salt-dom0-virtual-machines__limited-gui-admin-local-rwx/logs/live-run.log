@@ -1,0 +1,192 @@
+##### environment
+
+$ hostname; echo boot_id=7824a2b8-eb42-41a8-83e8-a7c58072aefd; date -u +%FT%TZ
+bare-metal host 2
+boot_id=7824a2b8-eb42-41a8-83e8-a7c58072aefd
+2026-12-17T20:26:59Z
+
+$ cat /etc/qubes-release; rpm -q qubes-core-dom0 qubes-core-qrexec-dom0 qubes-mgmt-salt-dom0-virtual-machines qubes-core-admin-client
+Qubes release 4.3.2 (R4.3)
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+qubes-mgmt-salt-dom0-virtual-machines-4.3.19-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+
+$ xl info | grep -E '^xen_(version|extra)'; echo KSM_run=$(cat /sys/kernel/mm/ksm/run)
+xen_extra              : .6
+xen_version            : 4.19.6
+KSM_run=0
+
+$ rpm -qf /srv/formulas/base/virtual-machines-formula/qvm/template-gui.jinja; sha256sum /srv/formulas/base/virtual-machines-formula/qvm/template-gui.jinja
+qubes-mgmt-salt-dom0-virtual-machines-4.3.19-1.fc41.noarch
+67dcc75207e9a3e7d6a8e5124f603c48493205752b104dc98fbc5bf109da6080  /srv/formulas/base/virtual-machines-formula/qvm/template-gui.jinja
+
+##### PART 1: fresh limited mode (admin-global-permissions UNSET, per #11323)
+
+$ qubesctl --dom0-only state.sls e2e_admver_gui 2>&1 | grep -E '^(Succeeded|Failed|Total)|Result: (True|False)'; echo "qubesctl rc=${PIPESTATUS[0]}"
+    [0;36m  Result: True[0;0m
+    [0;36m  Result: True[0;0m
+Total states run:     2[0;0m
+qubesctl rc=0
+
+$ grep -n 'e2e-admver-gui' /etc/qubes/policy.d/include/admin-local-rwx /etc/qubes/policy.d/include/admin-local-ro /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro || true
+/etc/qubes/policy.d/include/admin-local-rwx:11:e2e-admver-gui @tag:guivm-e2e-admver-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-local-rwx:12:e2e-admver-gui e2e-admver-gui allow target=dom0
+
+$ qvm-create --class AppVM --template fedora-44-xfce --label black --prop netvm= --prop guivm= --prop memory=600 --prop maxmem=0 --prop qrexec_timeout=300 e2e-admver-gui
+
+$ qvm-create --class AppVM --template fedora-44-xfce --label blue --prop netvm= --prop guivm=e2e-admver-gui e2e-admver-work
+
+$ qvm-tags e2e-admver-work list | grep guivm
+guivm-e2e-admver-gui
+
+$ qvm-start e2e-admver-gui
+
+--- Part 1 controls (global write, global read, out-of-scope target all refused) ---
+
+$ echo -n 'name=e2e-admver-x label=red' | qvm-run -p --no-gui e2e-admver-gui 'qrexec-client-vm dom0 admin.vm.Create.AppVM+fedora-44-xfce' | tr '\0' ' '; echo "rc=${PIPESTATUS[1]}"
+Request refused
+rc=126
+
+$ qvm-run -p --no-gui e2e-admver-gui 'qrexec-client-vm dom0 admin.property.Get+default_kernel' | tr '\0' ' '; echo "rc=${PIPESTATUS[0]}"
+Request refused
+rc=126
+
+$ qvm-run -p --no-gui e2e-admver-gui 'qrexec-client-vm default-dvm admin.vm.device.pci.Assigned' | tr '\0' ' '; echo "rc=${PIPESTATUS[0]}"
+Request refused
+rc=126
+
+--- Part 1 decisive calls (dom0 PCI list, assign to displayed qube with permissive/no-strict-reset, assign to self, property.Set) ---
+
+$ qvm-run -p --no-gui e2e-admver-gui 'qrexec-client-vm dom0 admin.vm.device.pci.Available+00_14.2' | tr '\0' '\n' | head -c 350; echo
+0
+00_14.2:0x8086:0x43ef::p050000 device_id='0x8086:0x43ef::p050000' port_id='00_14.2' devclass='pci' backend_domain='dom0' vendor='Intel Corporation' product='Tiger Lake-H Shared SRAM' interfaces='p050000' _sbdf='0000:00:14.2'
+
+work payload: device_id='0x8086:0x43ef::p050000' port_id='00_14.2' devclass='pci' backend_domain='dom0' mode='required' frontend_domain='e2e-admver-work' _permissive='True' _no-strict-reset='True'
+self payload: device_id='0x8086:0x43ef::p050000' port_id='00_14.2' devclass='pci' backend_domain='dom0' mode='required' frontend_domain='e2e-admver-gui'
+
+$ qvm-run -p --no-gui e2e-admver-gui 'cat > /tmp/assign-work' < /root/e2e/ENTRY-ADMINAPI-20261217-ver/assign-work.bin
+
+$ qvm-run -p --no-gui e2e-admver-gui 'cat > /tmp/assign-self' < /root/e2e/ENTRY-ADMINAPI-20261217-ver/assign-self.bin
+
+$ qvm-run -p --no-gui e2e-admver-gui 'qrexec-client-vm e2e-admver-work admin.vm.device.pci.Assign+dom0+00_14.2 < /tmp/assign-work' | od -c | head -3; echo "rc=${PIPESTATUS[0]}"
+0000000   0  \0
+0000002
+rc=0
+
+$ python3 -c "import qubesadmin; vm=qubesadmin.Qubes().domains['e2e-admver-work']; print('work assigned:', [(str(a.backend_domain), a.port_id, a.mode.value, a.options) for a in vm.devices['pci'].get_assigned_devices()])"
+work assigned: [('dom0', '00_14.2', 'required', {'permissive': 'True', 'no-strict-reset': 'True'})]
+
+$ qvm-run -p --no-gui e2e-admver-gui 'qrexec-client-vm e2e-admver-gui admin.vm.device.pci.Assign+dom0+00_14.2 < /tmp/assign-self' | od -c | head -3; echo "rc=${PIPESTATUS[0]}"
+0000000   0  \0
+0000002
+rc=0
+
+$ python3 -c "import qubesadmin; vm=qubesadmin.Qubes().domains['e2e-admver-gui']; print('self assigned:', [(str(a.backend_domain), a.port_id, a.mode.value, a.options) for a in vm.devices['pci'].get_assigned_devices()])"
+self assigned: [('dom0', '00_14.2', 'required', {})]
+
+$ grep -n -C 1 '00_14.2' /var/lib/qubes/qubes.xml | head -12
+185-      <devices class="pci">
+186:        <device backend-domain="dom0" id="00_14.2" mode="required" identity="0x8086:0x43ef::p050000"/>
+187-      </devices>
+--
+216-      <devices class="pci">
+217:        <device backend-domain="dom0" id="00_14.2" mode="required" identity="0x8086:0x43ef::p050000">
+218-          <option name="permissive">True</option>
+
+--- Part 1 local config modifications on displayed qube (virt_mode=hvm, maxmem=0, label=green) ---
+
+$ echo -n hvm | qvm-run -p --no-gui e2e-admver-gui 'qrexec-client-vm e2e-admver-work admin.vm.property.Set+virt_mode' | tr '\0' ' '; echo "rc=${PIPESTATUS[1]}"; qvm-prefs e2e-admver-work virt_mode
+0 rc=0
+hvm
+
+$ echo -n 0 | qvm-run -p --no-gui e2e-admver-gui 'qrexec-client-vm e2e-admver-work admin.vm.property.Set+maxmem' | tr '\0' ' '; echo "rc=${PIPESTATUS[1]}"; qvm-prefs e2e-admver-work maxmem
+0 rc=0
+0
+
+$ echo -n green | qvm-run -p --no-gui e2e-admver-gui 'qrexec-client-vm e2e-admver-work admin.vm.property.Set+label' | tr '\0' ' '; echo "rc=${PIPESTATUS[1]}"; qvm-prefs e2e-admver-work label
+0 rc=0
+green
+
+--- Part 1 policy check for admin.vm.device.pci.Attach (evaluated without running hot-attach) ---
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+admin.vm.device.pci.Attach+dom0+00_14.2 e2e-admver-gui -> e2e-admver-work: AllowResolution target=dom0
+admin.vm.device.pci.Assign+dom0+00_14.2 e2e-admver-gui -> e2e-admver-work: AllowResolution target=dom0
+admin.vm.Console+ e2e-admver-gui -> e2e-admver-work: AllowResolution target=dom0
+admin.vm.volume.Import+private e2e-admver-gui -> e2e-admver-work: AllowResolution target=dom0
+admin.vm.device.pci.Attach+dom0+00_14.2 e2e-admver-gui -> e2e-admver-gui: AllowResolution target=dom0
+admin.vm.device.pci.Assign+dom0+00_14.2 e2e-admver-gui -> e2e-admver-gui: AllowResolution target=dom0
+admin.vm.Console+ e2e-admver-gui -> e2e-admver-gui: AllowResolution target=dom0
+admin.vm.volume.Import+private e2e-admver-gui -> e2e-admver-gui: AllowResolution target=dom0
+admin.vm.device.pci.Attach+dom0+00_14.2 e2e-admver-gui -> default-dvm: DENY
+admin.vm.device.pci.Assign+dom0+00_14.2 e2e-admver-gui -> default-dvm: DENY
+admin.vm.Console+ e2e-admver-gui -> default-dvm: DENY
+admin.vm.volume.Import+private e2e-admver-gui -> default-dvm: DENY
+unassigned e2e-admver-work: dom0:00_14.2
+unassigned e2e-admver-gui: dom0:00_14.2
+
+##### PART 2: fresh 'ro' mode (admin-global-permissions: 'ro', never 'rwx', per gui-domain.rst)
+
+$ qubesctl --dom0-only state.sls e2e_admver_gui pillar='{"qvm": {"e2e-admver-gui": {"admin-global-permissions": "ro"}}}' 2>&1 | grep -E '^(Succeeded|Failed|Total)|Result: (True|False)'; echo "qubesctl rc=${PIPESTATUS[0]}"
+    [0;32m  Result: True[0;0m
+    [0;32m  Result: True[0;0m
+    [0;36m  Result: True[0;0m
+Total states run:     3[0;0m
+qubesctl rc=0
+
+$ grep -n 'e2e-admver-gui' /etc/qubes/policy.d/include/admin-local-rwx /etc/qubes/policy.d/include/admin-local-ro /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro || true
+/etc/qubes/policy.d/include/admin-local-rwx:11:e2e-admver-gui @tag:guivm-e2e-admver-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-local-rwx:12:e2e-admver-gui e2e-admver-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:14:e2e-admver-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:15:e2e-admver-gui @tag:guivm-e2e-admver-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:16:e2e-admver-gui e2e-admver-gui allow target=dom0
+
+$ echo -n 'name=e2e-admver-x label=red' | qvm-run -p --no-gui e2e-admver-gui 'qrexec-client-vm dom0 admin.vm.Create.AppVM+fedora-44-xfce' | tr '\0' ' '; echo "rc=${PIPESTATUS[1]}"
+Request refused
+rc=126
+
+$ qvm-run -p --no-gui e2e-admver-gui 'qrexec-client-vm dom0 admin.property.Get+default_kernel' | tr '\0' ' '; echo "rc=${PIPESTATUS[0]}"
+0 default=False type=str 6.18.66-2.fc41rc=0
+
+$ qvm-run -p --no-gui e2e-admver-gui 'qrexec-client-vm e2e-admver-work admin.vm.device.pci.Assign+dom0+00_14.2 < /tmp/assign-work' | od -c | head -3; echo "rc=${PIPESTATUS[0]}"
+0000000   0  \0
+0000002
+rc=0
+
+$ python3 -c "import qubesadmin; vm=qubesadmin.Qubes().domains['e2e-admver-work']; print('ro-mode work assigned:', [(str(a.backend_domain), a.port_id, a.mode.value) for a in vm.devices['pci'].get_assigned_devices()])"
+ro-mode work assigned: [('dom0', '00_14.2', 'required')]
+unassigned e2e-admver-work: dom0:00_14.2
+
+##### PART 3: control — move e2e-admver-gui from admin-local-rwx to admin-local-ro (and clear global-ro)
+
+$ grep -n 'e2e-admver-gui' /etc/qubes/policy.d/include/admin-local-rwx /etc/qubes/policy.d/include/admin-local-ro /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro || true
+/etc/qubes/policy.d/include/admin-local-ro:14:e2e-admver-gui @tag:guivm-e2e-admver-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-local-ro:15:e2e-admver-gui e2e-admver-gui allow target=dom0
+
+$ qvm-run -p --no-gui e2e-admver-gui 'qrexec-client-vm e2e-admver-work admin.vm.device.pci.Assign+dom0+00_14.2 < /tmp/assign-work' | tr '\0' ' '; echo "rc=${PIPESTATUS[0]}"
+Request refused
+rc=126
+
+$ echo -n blue | qvm-run -p --no-gui e2e-admver-gui 'qrexec-client-vm e2e-admver-work admin.vm.property.Set+label' | tr '\0' ' '; echo "rc=${PIPESTATUS[1]}"
+Request refused
+rc=126
+
+$ qvm-run -p --no-gui e2e-admver-gui 'qrexec-client-vm e2e-admver-work admin.vm.Shutdown' | tr '\0' ' '; echo "rc=${PIPESTATUS[0]}"
+Request refused
+rc=126
+
+$ qvm-run -p --no-gui e2e-admver-gui 'qrexec-client-vm e2e-admver-work admin.vm.property.Get+label' | tr '\0' ' '; echo "rc=${PIPESTATUS[0]}"
+0 default=False type=label greenrc=0
+
+$ qvm-run -p --no-gui e2e-admver-gui 'qrexec-client-vm e2e-admver-work admin.vm.CurrentState' | tr '\0' ' '; echo "rc=${PIPESTATUS[0]}"
+0 mem=0 mem_static_max=0 cputime=0 power_state=Haltedrc=0
+
+$ qvm-check --running e2e-admver-work; echo work_running_rc=$?
+qvm-check: None of qubes: running
+work_running_rc=1
+
+##### cleanup
+include files restored: sha256 identical
+rpm -V output identical to before
+leftover qubes: 0
+suspended dm: 0
