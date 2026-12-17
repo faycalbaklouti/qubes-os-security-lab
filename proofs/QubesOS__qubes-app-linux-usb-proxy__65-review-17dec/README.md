@@ -51,18 +51,3 @@ Not covered: only one backend and one device were used, and the Devices widget w
 The CI's mypy command finds no issues on the branch ([unit/mypy.log](unit/mypy.log)).
 
 Written with AI assistance: Claude Opus 5.5 wrote the code, ran every test on this page and wrote this page, and nothing was checked by hand.
-
-<!-- models: QubesOS/qubes-app-linux-usb-proxy#65 -->
-## Models used for each step of QubesOS/qubes-app-linux-usb-proxy#65
-
-From the lanes' transcripts and records, refusal fallbacks included.
-
-| Step | Model |
-|---|---|
-| finding | frontend named as backend in the listed Port (QubesOS/qubes-issues#11379): unknown (RESUBMIT-ATTRIB attribution-v1.json has no finding session); failed attach and detach not undone: Claude Opus 5.5 (lane RESUBMIT-V3-app-linux-usb-proxy, 16 Dec); any exception including a paused qube, and the cache set before the call: ben-grande (maintainer review 17 Dec, a person); failed call after a real change, overlapping calls on one port, unplug during a call: GPT 6.3 Astra (plan round 1 of this lane), the uncached-port race: GPT 6.3 Astra (patch round 2); each checked by Claude Opus 5.5 (this lane) |
-| verification | Claude Opus 5.5 (this lane, 17 Dec: TC_30 arms on a build host, live runs on bare-metal Qubes OS 4.3.2 with stock 4.3.6, PR head 227e4ad, this branch and this branch without the hold); earlier runs: Claude Opus 5.5 (lane RESUBMIT-V3-app-linux-usb-proxy; B2B and L4-e2e-net sessions per attribution-v1.json) |
-| code | commit 1 (update after success, the QubesDB hold, the comparison after the call, the one-call-per-port check) and the reworked tests: Claude Opus 5.5 (this lane, /srv/lanes/RESUBMIT-V3-app-linux-usb-proxy-2/out.jsonl, 579 of 579 assistant messages claude-opus-5-5); commit 2: fbe494a by Ben Grande (a person) plus the backend fix written by Claude Opus 5.5 in lane RESUBMIT-V3-app-linux-usb-proxy (attempt-2/out.jsonl); tests 031 to 033 first written there by Claude Opus 5.5; commit-message change for shape round 4 point N3 (message of commit 1 only, trees unchanged, head 1d44ef0 -> a7c7646): Claude Opus 5.5 (anthropic/claude-opus-5-5, this lane, 17 Dec ~18:2xZ) |
-| review | GPT 6.3 Astra: plan round 1 (blocking, 5 points), patch round 2 (blocking, 1 point), shape round 3 (shrink, 2 removals applied) in this lane, 17 Dec; shape round 4 on the final tree 642897d892276198766e2c2bbf492238a79b32f6: openai/gpt-6.3-astra (actual gpt-6.3-astra), clean, ship; N3 fixed in the commit messages by Claude Opus 5.5, cross-family review of PR-65/n3-review/ pending, GPT 6.3 Astra: prose round 1 on the body (clean), earlier: GPT 6.3 Astra shape rounds 1-2, plan rounds 1-3 and prose rounds 1-3 in lane RESUBMIT-V3-app-linux-usb-proxy; original submission reviewed by Claude Opus 5.5 (JQ5-B2B), ben-grande: maintainer review 17 Dec (a person) |
-| text | body: Claude Opus 5.5 (prose_writer.py, MODEL.txt claude-opus-5-5), edited before round 1 by Claude Opus 5.5 (this lane: shorter testing fold, lead and disclosure), cut by GPT 6.3 Astra (prose round 1), two restorations and three deletions by Claude Opus 5.5 recorded in RESPONSES.md; disclosure sentence by Claude Opus 5.5 (this lane); N3 change after prose round 1 (one clause of the second bullet narrowed to a port already in the cache): Claude Opus 5.5 (anthropic/claude-opus-5-5, this lane, 17 Dec ~18:2xZ) |
-| kind judgement | [bug:mid] kept from the original (original judgement unknown); re-checked by Claude Opus 5.5 and GPT 6.3 Astra in the earlier lane (functional bug, no security impact) and by Claude Opus 5.5 in this lane |
-<!-- /models: QubesOS/qubes-app-linux-usb-proxy#65 -->
