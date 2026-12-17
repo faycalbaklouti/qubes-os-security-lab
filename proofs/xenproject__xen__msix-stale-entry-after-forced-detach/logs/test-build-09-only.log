@@ -1,0 +1,148 @@
+=== run 09 (fix09): stale MSI-X table entry after xl pci-detach -f; old owner sys-usb, new owner dom0 ===
+L0 boot_id=b09c74d7-8e85-44e6-8f77-eae7f8c6831a ksm_run=1 utc=2026-12-15T16:33:21Z
+dom0_boot_id=cddde52e-16e8-4af2-8002-d0a82463de39
+(XEN) Xen version 4.19.6 (root@) (gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0) debug=n Tue Dec 15 11:14:43 UTC 2026
+b78c3b546b7f2be5251d393ce099be4aa3298bc68dd4c8af29f0df2e58f9d6c9  /boot/xen-4.19.6.gz
+xen_version            : 4.19.6
+xen_commandline        : placeholder console=vga,com1 com1=115200,8n1 noreboot dom0_mem=min:1024M dom0_mem=max:4096M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096
+Name                                        ID   Mem VCPUs	State	Time(s)
+Domain-0                                     0  4080     8     r-----     126.8
+sys-net                                      1   984     2     r-----      26.2
+sys-net-dm                                   2   144     1     -b----       3.0
+sys-usb                                      3   284     2     r-----      26.2
+sys-usb-dm                                   4   144     1     -b----       2.1
+xHCI in sys-usb: 0000:00:06.0
+=== 1. sys-usb (old owner, attacker is root there): unbind xhci_hcd, bind one vector (entry 15) ===
+577dd62f8d7e36a7ee7fae7c7fd99a0a73fb14fc46d5033107d06148179bd509  /root/msix-stale
+XHCI_UNBOUND_IN_SYS_USB
+MSIX_SETUP bdf=0000:00:06.0 entry=15 bir=0 table_off=0x3000 vectors=16 msix_ctrl=0x800f
+MSIX_OWN entry15=0x1
+--- Xen state: sys-usb owns the device, entry 15 bound ---
+(XEN) 0000:00:11.0 - d3 - node -1  - MSIs < 40 >
+(XEN)  MSI-X   40 vec=27  fixed  edge   assert phys    cpu dest=00000005 mask=1/ G/1
+(XEN)    IRQ:  40 vec:27 PCI-MSI/-X      status=030 aff:{5}/{5} in-flight=0 d3: 55(-M-)
+=== 2. dom0 admin: xl pci-detach -f sys-usb 0000:00:11.0 (sys-usb keeps running) ===
+libxl: error: libxl_pci.c:1590:libxl__device_pci_reset: The kernel doesn't support reset from sysfs for PCI device 0000:00:11.0
+libxl: error: libxl_pci.c:1590:libxl__device_pci_reset: The kernel doesn't support reset from sysfs for PCI device 0000:00:11.0
+pci_detach_rc=0
+sys-usb                                      3   284     2     r-----      58.7
+sys-usb-dm                                   4   144     1     -b----       2.8
+0000:00:11.0 
+--- Xen state: after xl pci-detach -f ---
+(XEN) 0000:00:11.0 - DomIO:8005 - node -1 
+=== 3. dom0 takes the device back and binds xhci_hcd ===
+assignable_remove_rc=0
+bind_rc=0
+00:11.0 USB controller: NEC Corporation uPD720200 USB 3.0 Host Controller (rev 03)
+	Kernel driver in use: xhci_hcd
+dom0 xhci interrupts: 130: 0 0 0 0 0 0 0 0 xen-pirq -msi-x xhci_hcd
+[  136.251307] xhci_hcd 0000:00:11.0: xHCI Host Controller
+[  136.258852] xhci_hcd 0000:00:11.0: new USB bus registered, assigned bus number 1
+[  136.270662] xhci_hcd 0000:00:11.0: hcc params 0x00080001 hci version 0x100 quirks 0x0000000000000014
+[  136.296117] xhci_hcd 0000:00:11.0: xHCI Host Controller
+[  136.302067] xhci_hcd 0000:00:11.0: new USB bus registered, assigned bus number 2
+[  136.310199] xhci_hcd 0000:00:11.0: Host supports USB 3.0 SuperSpeed
+--- Xen state: dom0 owns and uses the device ---
+(XEN) 0000:00:11.0 - d0 - node -1  - MSIs < 40 41 42 49 50 51 52 53 54 >
+(XEN)  MSI-X   40 vec=57  fixed  edge   assert phys    cpu dest=00000005 mask=1/  /0
+(XEN)    IRQ:  40 vec:57 PCI-MSI/-X      status=030 aff:{5}/{5} in-flight=0 d0:1661(---)
+(XEN)  MSI-X   41 vec=d6  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  41 vec:d6 PCI-MSI/-X      status=022 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   42 vec=de  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  42 vec:de PCI-MSI/-X      status=022 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   49 vec=e6  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  49 vec:e6 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   50 vec=ee  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  50 vec:ee PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   51 vec=37  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  51 vec:37 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   52 vec=3f  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  52 vec:3f PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   53 vec=47  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  53 vec:47 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   54 vec=4f  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  54 vec:4f PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+=== 4. baseline: plug a USB tablet into the xHCI (L0 QMP) while nothing is masked ===
+QMP {"execute": "device_add", "arguments": {"driver": "usb-tablet", "bus": "ptxhci.0", "id": "tab1"}} -> {"return": {}}
+dom0 xhci interrupts: 130: 0 0 0 0 0 38 0 0 xen-pirq -msi-x xhci_hcd
+[  145.575628] usb 1-3: New USB device strings: Mfr=1, Product=3, SerialNumber=10
+[  145.584920] usb 1-3: Product: QEMU USB Tablet
+[  145.590886] usb 1-3: Manufacturer: QEMU
+[  145.595932] usb 1-3: SerialNumber: 28754-0000:00:11.0-3
+TABLET_SEEN_BASELINE=yes
+QMP {"execute": "device_del", "arguments": {"id": "tab1"}} -> {"return": {}}
+dom0 xhci interrupts: 130: 0 0 0 0 0 41 0 0 xen-pirq -msi-x xhci_hcd
+[  145.590886] usb 1-3: Manufacturer: QEMU
+[  145.595932] usb 1-3: SerialNumber: 28754-0000:00:11.0-3
+[  153.774571] usb 1-3: USB disconnect, device number 2
+=== 5. sys-usb reads vector control of entries 0-2 through its old table address ===
+MSIX_READ entry0=0x1 entry1=0x1 entry2=0x1
+=== 6. sys-usb writes mask=1 to entries 0-2 through its old table address ===
+MSIX_AFTER_WRITE entry0=0x1 entry1=0x1 entry2=0x1
+--- Xen state: after sys-usb's stale mask write ---
+(XEN) 0000:00:11.0 - d0 - node -1  - MSIs < 40 41 42 49 50 51 52 53 54 >
+(XEN)  MSI-X   40 vec=7d  fixed  edge   assert phys    cpu dest=00000006 mask=1/  /0
+(XEN)    IRQ:  40 vec:7d PCI-MSI/-X      status=030 aff:{6}/{6} in-flight=0 d0:1661(---)
+(XEN)  MSI-X   41 vec=d6  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  41 vec:d6 PCI-MSI/-X      status=022 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   42 vec=de  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  42 vec:de PCI-MSI/-X      status=022 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   49 vec=e6  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  49 vec:e6 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   50 vec=ee  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  50 vec:ee PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   51 vec=37  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  51 vec:37 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   52 vec=3f  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  52 vec:3f PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   53 vec=47  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  53 vec:47 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   54 vec=4f  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  54 vec:4f PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+=== 7. plug the tablet again while sys-usb holds the mask bits it wrote ===
+QMP {"execute": "device_add", "arguments": {"driver": "usb-tablet", "bus": "ptxhci.0", "id": "tab2"}} -> {"return": {}}
+dom0 xhci interrupts: 130: 0 0 0 0 0 79 0 0 xen-pirq -msi-x xhci_hcd
+[  165.461771] usb 1-4: New USB device strings: Mfr=1, Product=3, SerialNumber=10
+[  165.471682] usb 1-4: Product: QEMU USB Tablet
+[  165.480618] usb 1-4: Manufacturer: QEMU
+[  165.486860] usb 1-4: SerialNumber: 28754-0000:00:11.0-4
+TABLET_SEEN_AFTER_STALE_MASK=yes
+=== 8. sys-usb writes mask=0 (unmask) to entries 0-2 ===
+MSIX_AFTER_WRITE entry0=0x0 entry1=0x0 entry2=0x0
+dom0 xhci interrupts: 130: 0 0 0 0 0 79 0 0 xen-pirq -msi-x xhci_hcd
+[  165.461771] usb 1-4: New USB device strings: Mfr=1, Product=3, SerialNumber=10
+[  165.471682] usb 1-4: Product: QEMU USB Tablet
+[  165.480618] usb 1-4: Manufacturer: QEMU
+[  165.486860] usb 1-4: SerialNumber: 28754-0000:00:11.0-4
+TABLET_SEEN_AFTER_STALE_UNMASK=yes
+--- Xen state: after sys-usb's stale unmask write ---
+(XEN) 0000:00:11.0 - d0 - node -1  - MSIs < 40 41 42 49 50 51 52 53 54 >
+(XEN)  MSI-X   40 vec=ac  fixed  edge   assert phys    cpu dest=00000003 mask=1/  /0
+(XEN)    IRQ:  40 vec:ac PCI-MSI/-X      status=030 aff:{3}/{3} in-flight=0 d0:1661(---)
+(XEN)  MSI-X   41 vec=d6  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  41 vec:d6 PCI-MSI/-X      status=022 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   42 vec=de  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  42 vec:de PCI-MSI/-X      status=022 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   49 vec=e6  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  49 vec:e6 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   50 vec=ee  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  50 vec:ee PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   51 vec=37  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  51 vec:37 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   52 vec=3f  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  52 vec:3f PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   53 vec=47  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  53 vec:47 PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+(XEN)  MSI-X   54 vec=4f  fixed  edge   assert phys    cpu dest=00000000 mask=1/HG/1
+(XEN)    IRQ:  54 vec:4f PCI-MSI/-X      status=002 aff:{0-7}/{0} mapped, unbound
+QMP {"execute": "device_del", "arguments": {"id": "tab2"}} -> {"return": {}}
+=== 9. normal use afterwards: give the device back to a restarted sys-usb ===
+libxl: warning: libxl_pci.c:828:libxl__device_pci_assignable_add: 0000:00:11.0 not bound to a driver, will not be rebound.
+assignable_add_rc=0
+start_rc=0
+dom0:00_11.0  PCI_USB: NEC Corporation uPD720200 USB 3.0 Host Controller                                 sys-usb (attached)
+	Kernel driver in use: xhci_hcd
+Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+Bus 001 Device 002: ID 0627:0001 Adomax Technology Co., Ltd QEMU Tablet
+Bus 002 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+RUN09_DONE 2026-12-15T16:36:13Z
