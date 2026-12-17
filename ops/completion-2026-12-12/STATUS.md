@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-17 06:14 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-17 08:28 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -256,6 +256,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U71` | 2026-12-17 02:28 | yes |  | EXP-U71 SUMMARY: R4.4 hypervisor second pass (68 EXP-U56 hunk-read files, FRED beyond F01, and Qubes `dev-qubes`) |
 | `EXP-U71-ver` | 2026-12-17 03:40 | yes |  | EXP-U71-ver: adversarial verification of EXP-U71 (R4.4 hypervisor second pass, FRED) |
 | `EXP-U72` | 2026-12-17 06:06 | yes |  | EXP-U72: dom0 update chain leftovers (UpdateVM side, hostile UpdateVM end to end, rpmcanon fuzzing, templates, delta RPMs, Obsoletes) |
+| `EXP-U72-ver` | 2026-12-17 06:32 | yes |  | EXP-U72-ver: Independent Adversarial Verification of EXP-U72 (dom0 Update Chain) |
 | `EXP-U73` | 2026-12-17 03:35 | yes |  | EXP-U73 Summary: Whonix 18 Leftover Packages & Clock-Steered Time Sync |
 | `EXP-U73-ver` | 2026-12-17 04:35 | yes | verdicts.json | EXP-U73-ver: adversarial verification of EXP-U73 (Whonix 18 time sync, desktop-config-dist) |
 | `EXP-U8` | 2026-12-16 16:54 | yes |  | Lane EXP-U8 — Deep Security Audit Summary (12 Dec 2026) |
@@ -328,7 +329,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `G-e2e-usbip2` | 2026-12-16 16:54 | yes | verdicts.json | SUMMARY: usbip 4-patch series, end-to-end run |
 | `G-linux-rfc` | 2026-12-16 16:54 | yes | verdicts.json | Lane G: unsent Linux fixes, verified against current mainline |
 | `G-review-carbon` | 2026-12-16 16:54 | yes | verdicts.json | Lane G-review-carbon: Hostile Review of 6 Linux Kernel RFC Patch Series |
-| `GITHUB-SNAPSHOT` | 2026-12-17 05:54 | no |  |  |
+| `GITHUB-SNAPSHOT` | 2026-12-17 08:02 | no |  |  |
 | `GR-e2e` | 2026-12-16 16:54 | yes | verdicts.json | Lane GR-e2e2: Booted End-to-End Verification of Two Mailed GRUB Fixes |
 | `GR-send` | 2026-12-16 16:54 | no |  |  |
 | `GRUB-KIND-REJUDGE` | 2026-12-16 16:54 | yes |  | GRUB-KIND-REJUDGE summary |
