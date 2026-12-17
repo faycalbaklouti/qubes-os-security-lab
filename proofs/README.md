@@ -530,3 +530,4 @@ Send debug keys to Xen. traces | Confirmed before fix, zero stale access after f
 | security@xenproject.org | xen-netback: a zerocopy completion can wake the dealloc thread of a freed queue (proof) | see README | [README.md](torvalds__linux__xen-netback-zerocopy-teardown/README.md) |
 | QubesOS/qubes-core-admin | Integration tests for changing the net qube of a running HVM, and the netvm detach moved to property-set | see README | [README.md](QubesOS__qubes-core-admin__netvm-change-tests/README.md) |
 | QubesOS/qubes-issues | Limited sys-gui can assign dom0 PCI devices to the qubes it displays | see README | [README.md](QubesOS__qubes-mgmt-salt-dom0-virtual-machines__limited-gui-admin-local-rwx/README.md) |
+| QubesOS/qubes-core-admin | A preloaded disposable outlives its deletion on release4.3 (qubes-core-dom0 4.3.55) | see README | [README.md](QubesOS__qubes-core-admin__release4.3-dispvm-cleanup-lock/README.md) |
