@@ -1,0 +1,23 @@
+# Tracker notes from the #1029 rework (17 Dec 2026)
+
+Not submissions. Facts found while doing ben-grande's two requests on QubesOS/qubes-core-admin#1029.
+
+## 1. default_netvm changes reach templates with the wrong old value (qubes-core-admin, main fb2b66d8)
+
+`Qubes.on_property_pre_set_default_netvm()` and `on_property_set_default_netvm()` (qubes/app.py) fire `property-pre-set:netvm` and `property-reset:netvm` on every qube whose netvm is at its default, with the global old value as `oldvalue`. A `TemplateVM`'s netvm default is `None` (qubes/vm/templatevm.py:60-66), not `default_netvm`, so for a template the events carry a value it never had. On `main` this makes a running template's `property-pre-set:netvm` check the new global net qube (it can refuse a `default_netvm` change because a running template's "new" net qube is stopped) and calls `reload_connected_ips()` on the old global net qube. With the handler move (draft PR), a running template also gets one `detach_network()` call, which reads the domain XML and returns without a libvirt detach, since such a template has no vif. A value filter in `app.py` can't tell a template from a qube that follows the default when the new default is none, so a fix needs to know which qubes follow `default_netvm`. No security impact; not submitted (found by code reading, no user report).
+
+## 2. A Windows qube with the Qubes Windows Tools network driver loses its address after a net qube change (qubes-core-agent-windows 02d51a1)
+
+Seen on bare-metal Qubes OS 4.3.2, stock packages, clone of a Windows 10 build 26300 qube with Qubes Windows Tools: Windows unplugs the emulated card at boot and uses "Xen PV Network Device #0"; before the switch it has 10.137.0.13 (Manual) and a route through its net qube; after `qvm-prefs <win> netvm <other>` while it runs, the PV interface is connected to the new net qube, but Windows has only 169.254.25.67 and no reply in 120 s (logs/probe-win2.log). `network-setup.exe` is listed in the Qubes Tools registry `Autostart` value, and `src/network-setup/qubes-network-setup.c` reads `/qubes-ip` and `/qubes-gateway` once and adds the address with `AddIPAddress`. Whether rerunning it restores the connection is recorded by the Windows arms of the perf3bm run. A user-visible bug, no security impact (the qube loses network); it stays here unless users report it.
+
+## 3. Integration tests crash in cleanup when there is no default net qube (qubes-core-admin, main fb2b66d8)
+
+`SystemTestCase.remove_vms()` (qubes/tests/__init__.py:1195 on `main`, 1177 in 4.3.53) evaluates `"whonix" in self.app.default_netvm.name` before it kills and removes the test qubes, so on a dom0 with `default_netvm` set to none every test's cleanup raises `AttributeError: 'NoneType' object has no attribute 'name'` and leaves its `test-inst-*` qubes behind; the next test then hangs on them. Seen on the bare-metal lab host on 17 Dec (stock window of part B). openQA always has a default net qube, so CI doesn't hit it. Our runs used a one-line guard (`getattr(self.app.default_netvm, "name", "")`) in a separate lab-only commit of the test trees; it isn't part of any PR. No security impact; not submitted (found by our runs, not by users).
+
+## 4. With QubesOS/qubes-vmm-xen#231, an HVM whose card was unplugged at boot gets an inactive stubdomain vif entry on the new net qube
+
+Windows qube with the Qubes Windows Tools network driver, 17 Dec: after a switch, `xl network-list <qube>-dm` shows the stubdomain's vif with `backend=<new net qube> state=-1` with the #231 build, and `backend=<old net qube> state=-1` on stock; the stubdomain's own `device/vif` is empty in both, and no traffic uses it. So #231 removes and re-adds the stubdomain's vif entry even when the guest unplugged the emulated card. Worth a look on #231 (our PR): whether the backend left in the new net qube stays in Initialising, and whether libxl should skip a stubdomain vif whose frontend is gone. Not checked further in this round.
+
+## 5. Lab: a restarted qrexec-policy-agent keeps the perf3bm lock
+
+On perf3bm the `qrexec-policy-agent` started by another lane's swap inherited the descriptors of `/root/e2e/LOCK` (fd 8) and `LOCK.display` (fd 9), so both stayed locked after that lane's END line. This lane restarted the agent once at 15:47 UTC with the same command line and session environment and without those descriptors (`e2e/agent-restart.sh`, SWAP.log NOTE lines); the same lane's next swap at 15:56 UTC leaked them again (SG11398's NOTE at 15:59:31 UTC). For the orchestrator: a swap script that restarts a session daemon while holding the lock should start it with `flock -o`, or with the lock descriptors closed.

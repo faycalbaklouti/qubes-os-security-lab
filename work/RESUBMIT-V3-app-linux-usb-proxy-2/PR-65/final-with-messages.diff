@@ -1,5 +1,22 @@
+=== commit 3fdfe2a (tree 86a6ae6ffe15850f400ab10590cf3d534d44ea7b)
+q-dev: update the cache after attach or detach succeeds
+
+The attach and detach handlers set the cache before calling the qrexec
+service, so the QubesDB watch would not send a second event during the
+call. A failed call, for example to a paused qube, left the wrong
+attachment in the cache. The next QubesDB change could then send a
+spurious attach or detach event.
+
+Set the entry after the call succeeds. While a call runs on a port that
+is already in the cache, the QubesDB watch holds back attachment changes
+of that port. When the call ends, changes held back meanwhile go through
+the usual comparison. This reports a device that a failed call still
+detached, or that was unplugged during the call. The handlers refuse a
+second attach or detach of a port while one runs.
+
+
 diff --git a/qubesusbproxy/core3ext.py b/qubesusbproxy/core3ext.py
-index 956fb55..5b0272f 100644
+index 956fb55..9415536 100644
 --- a/qubesusbproxy/core3ext.py
 +++ b/qubesusbproxy/core3ext.py
 @@ -523,6 +523,9 @@ class USBDeviceExtension(qubes.ext.Extension):
@@ -48,7 +65,74 @@ index 956fb55..5b0272f 100644
      @qubes.ext.handler("device-list:usb")
      def on_device_list_usb(self, vm, event):
          # pylint: disable=unused-argument
-@@ -646,26 +676,18 @@ class USBDeviceExtension(qubes.ext.Extension):
+@@ -703,13 +733,11 @@ class USBDeviceExtension(qubes.ext.Extension):
+         if stubdom_qrexec:
+             extra_kwargs["stubdom"] = True
+ 
+-        # update the cache before the call, to avoid sending duplicated events
+-        # (one on qubesdb watch and the other by the caller of this method)
+-        self.devices_cache[device.backend_domain.name][device.port_id] = vm
+-
++        backend = device.backend_domain
+         with allow_usb_service(
+             device.port_id, name, device.backend_domain.name
+         ):
++            self._hold_port(backend, device.port_id)
+             try:
+                 await vm.run_service_for_stdio(
+                     "qubes.USBAttach",
+@@ -728,6 +756,10 @@ class USBDeviceExtension(qubes.ext.Extension):
+                     f"Device attach failed: {sanitize_stderr_for_log(e.output)}"
+                     f" {sanitize_stderr_for_log(e.stderr)}"
+                 )
++            else:
++                self.devices_cache[backend.name][device.port_id] = vm
++            finally:
++                self._release_port(backend, device.port_id)
+ 
+     @qubes.ext.handler("device-pre-detach:usb")
+     async def on_device_detach_usb(self, vm, event, port):
+@@ -743,11 +775,8 @@ class USBDeviceExtension(qubes.ext.Extension):
+                 f"Device {port} not connected to VM {vm.name}"
+             )
+ 
+-        # update the cache before the call, to avoid sending duplicated events
+-        # (one on qubesdb watch and the other by the caller of this method)
+         backend = attached.backend_domain
+-        self.devices_cache[backend.name][attached.port_id] = None
+-
++        self._hold_port(backend, attached.port_id)
+         try:
+             await backend.run_service_for_stdio(
+                 "qubes.USBDetach",
+@@ -760,6 +789,10 @@ class USBDeviceExtension(qubes.ext.Extension):
+                 f"Device detach failed: {sanitize_stderr_for_log(e.output)}"
+                 f" {sanitize_stderr_for_log(e.stderr)}"
+             )
++        else:
++            self.devices_cache[backend.name][attached.port_id] = None
++        finally:
++            self._release_port(backend, attached.port_id)
+ 
+     @qubes.ext.handler("device-pre-assign:usb")
+     async def on_device_assign_usb(self, vm, event, device, options):
+=== commit 92bb842 (tree f23d6ed8b73c3f455c4c576f6a6c80444ed10b58)
+q-dev: list attachments from the cache again
+
+Bring back fbe494a ("Query attachments from cache", by Ben Grande),
+reverted in 9d4e53d. Its listed Port named the frontend qube as the
+backend, so qvm-usb detach failed and dom0 read the device description
+from the frontend's QubesDB. Use the backend the cache entry belongs
+to.
+
+QubesOS/qubes-issues#11379
+
+
+diff --git a/qubesusbproxy/core3ext.py b/qubesusbproxy/core3ext.py
+index 9415536..5b0272f 100644
+--- a/qubesusbproxy/core3ext.py
++++ b/qubesusbproxy/core3ext.py
+@@ -676,26 +676,18 @@ class USBDeviceExtension(qubes.ext.Extension):
          ):
              yield USBDevice(Port(vm, port_id, "usb"))
  
@@ -81,57 +165,10 @@ index 956fb55..5b0272f 100644
  
      @qubes.ext.handler("device-pre-attach:usb")
      async def on_device_attach_usb(self, vm, event, device, options):
-@@ -703,13 +725,11 @@ class USBDeviceExtension(qubes.ext.Extension):
-         if stubdom_qrexec:
-             extra_kwargs["stubdom"] = True
- 
--        # update the cache before the call, to avoid sending duplicated events
--        # (one on qubesdb watch and the other by the caller of this method)
--        self.devices_cache[device.backend_domain.name][device.port_id] = vm
--
-+        backend = device.backend_domain
-         with allow_usb_service(
-             device.port_id, name, device.backend_domain.name
-         ):
-+            self._hold_port(backend, device.port_id)
-             try:
-                 await vm.run_service_for_stdio(
-                     "qubes.USBAttach",
-@@ -728,6 +748,10 @@ class USBDeviceExtension(qubes.ext.Extension):
-                     f"Device attach failed: {sanitize_stderr_for_log(e.output)}"
-                     f" {sanitize_stderr_for_log(e.stderr)}"
-                 )
-+            else:
-+                self.devices_cache[backend.name][device.port_id] = vm
-+            finally:
-+                self._release_port(backend, device.port_id)
- 
-     @qubes.ext.handler("device-pre-detach:usb")
-     async def on_device_detach_usb(self, vm, event, port):
-@@ -743,11 +767,8 @@ class USBDeviceExtension(qubes.ext.Extension):
-                 f"Device {port} not connected to VM {vm.name}"
-             )
- 
--        # update the cache before the call, to avoid sending duplicated events
--        # (one on qubesdb watch and the other by the caller of this method)
-         backend = attached.backend_domain
--        self.devices_cache[backend.name][attached.port_id] = None
--
-+        self._hold_port(backend, attached.port_id)
-         try:
-             await backend.run_service_for_stdio(
-                 "qubes.USBDetach",
-@@ -760,6 +781,10 @@ class USBDeviceExtension(qubes.ext.Extension):
-                 f"Device detach failed: {sanitize_stderr_for_log(e.output)}"
-                 f" {sanitize_stderr_for_log(e.stderr)}"
-             )
-+        else:
-+            self.devices_cache[backend.name][attached.port_id] = None
-+        finally:
-+            self._release_port(backend, attached.port_id)
- 
-     @qubes.ext.handler("device-pre-assign:usb")
-     async def on_device_assign_usb(self, vm, event, device, options):
+=== commit a7c7646 (tree 642897d892276198766e2c2bbf492238a79b32f6)
+q-dev: add tests for attachments listed from the cache
+
+
 diff --git a/qubesusbproxy/tests.py b/qubesusbproxy/tests.py
 index 89b5473..a93ba30 100644
 --- a/qubesusbproxy/tests.py
@@ -328,34 +365,3 @@ index 89b5473..a93ba30 100644
      @staticmethod
      def usb_device_with_desc(desc, interfaces=b":030000:"):
          back = TestVM(
-=== commit 0fff5af (tree 86a6ae6ffe15850f400ab10590cf3d534d44ea7b)
-q-dev: update the cache after attach or detach succeeds
-
-The attach and detach handlers set the cache before calling the qrexec
-service, so the QubesDB watch would not send a second event during the
-call. A failed call, for example to a paused qube, left the wrong
-attachment in the cache. The next QubesDB change could then send a
-spurious attach or detach event.
-
-Set the entry after the call succeeds. While a call runs, the QubesDB
-watch holds back attachment changes of that port, so only the caller
-reports a successful attach or detach. When the call ends, changes held
-back meanwhile go through the usual comparison. This reports a device
-that a failed call still detached, or that was unplugged during the
-call. The handlers refuse a second attach or detach of a port while one
-runs.
-
-=== commit ab3c29a (tree f23d6ed8b73c3f455c4c576f6a6c80444ed10b58)
-q-dev: list attachments from the cache again
-
-Bring back fbe494a ("Query attachments from cache", by Ben Grande),
-reverted in 9d4e53d. Its listed Port named the frontend qube as the
-backend, so qvm-usb detach failed and dom0 read the device description
-from the frontend's QubesDB. Use the backend the cache entry belongs
-to.
-
-QubesOS/qubes-issues#11379
-
-=== commit 1d44ef0 (tree 642897d892276198766e2c2bbf492238a79b32f6)
-q-dev: add tests for attachments listed from the cache
-

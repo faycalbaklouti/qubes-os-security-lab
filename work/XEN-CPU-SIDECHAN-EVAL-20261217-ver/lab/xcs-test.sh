@@ -2,9 +2,11 @@
 set -u
 L=${1:?label}
 MODES=${2:-"pvh pv"}
+GUEST_EXTRA=${3:-}
 OUT=/root/xcs/out/$L
 mkdir -p "$OUT"
 {
+  echo "guest_extra=[$GUEST_EXTRA]"
   echo "label=$L date=$(date -u +%FT%TZ) boot_id=$(cat /proc/sys/kernel/random/boot_id) dom0_ksm_run=$(cat /sys/kernel/mm/ksm/run 2>/dev/null)"
   rpm -q xen-hypervisor xen-runtime kernel-qubes-vm
   xl info | grep -E '^(xen_version|xen_commandline|nr_cpus|threads_per_core|virt_caps|xen_scheduler)'
@@ -19,7 +21,7 @@ name = "xcs-$g-$mode"
 type = "$mode"
 kernel = "${K}vmlinuz"
 ramdisk = "/root/xcs/xcs-initrd.cpio.gz"
-extra = "console=hvc0 quiet role=$g secs=20 delay=3"
+extra = "console=hvc0 quiet role=$g secs=20 delay=3 $GUEST_EXTRA"
 memory = 256
 vcpus = 1
 cpus = "1"
@@ -32,7 +34,7 @@ EOF
   xl create "/root/xcs/tx-$mode.cfg" > "$OUT/create-tx-$mode.txt" 2>&1
   xl vcpu-list > "$OUT/vcpu-list-$mode.txt" 2>&1
   t=0
-  while xl list | grep -q -E "xcs-(rx|tx)-$mode" && [ $t -lt 120 ]; do sleep 2; t=$((t+2)); done
+  while xl list | grep -q -E "xcs-(rx|tx)-$mode" && [ $t -lt 300 ]; do sleep 2; t=$((t+2)); done
   xl destroy "xcs-rx-$mode" 2>/dev/null; xl destroy "xcs-tx-$mode" 2>/dev/null
   cp "/var/log/xen/console/guest-xcs-rx-$mode.log" "$OUT/rx-$mode.console" 2>/dev/null
   cp "/var/log/xen/console/guest-xcs-tx-$mode.log" "$OUT/tx-$mode.console" 2>/dev/null

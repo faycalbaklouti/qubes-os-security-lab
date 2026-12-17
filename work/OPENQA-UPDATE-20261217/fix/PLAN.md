@@ -69,3 +69,22 @@ anything is queued: (1) an external destroy of a disposable during its start mus
 `_domain_stopped_coro()` waiting for the startup task and that task waiting in `_delete_domain()` or
 `remove_from_disk()`); (2) killing a client during a start that also starts its net qube, base against branch.
 The PR item is queued held until ben or marmarek choose between this PR and a revert of #1005.
+
+## Decision revised after the first live run (17 Dec, 15:18-15:30 UTC, perf2bm)
+
+The gates failed for option A, so A is dropped and C is chosen.
+
+- Gate (1), by code reading: an external stop during a disposable start makes `_domain_stopped_coro()` hold
+  `_domain_stopped_lock` and wait in `cancel_start()` for the startup task, while that task waits for the stop
+  future in `_delete_domain()` and for the same lock in `remove_from_disk()`. It took an extra commit of ours to
+  avoid it. The live check of this path is in the second run.
+- New, seen live on the backport build: `qvm-kill` or `qvm-shutdown` during an early start cancels the start and
+  returns 0, but `qvm-start` never gets an answer (rc 124 after 150 s, twice). The Admin API `respond()` catches
+  `Exception` only, so a cancelled `admin.vm.Start` handler neither replies nor closes the connection. main has the
+  same `respond()`. On signed 4.3.55, `qvm-start` returns in all four cases.
+- C instead: `DispVM.cleanup()` takes `self.startup_lock` around its kill-or-delete logic, as `admin.vm.Remove`
+  already does before it deletes a qube (`qubes/api/admin.py`, `vm_remove`). No cleanup() caller runs inside the
+  same qube's start, and kill() and the domain-shutdown handlers don't take that lock, so the wait can't deadlock.
+  Diff: 7 changed lines in one function, plus a unit test in its own commit (`TC_00_DispVM.test_029`).
+- B (revert of #1005) stays the alternative for the maintainers; A's findings on main go to ben as a separate note
+  (C3.8 c), not into this PR.

@@ -1,0 +1,8 @@
+VERDICT: changes needed
+- `reply-events.final.new.md:1` - "in the milliseconds between a plug and the QubesDB watch" and "still sends one extra device-attach" overstate the gap. Drop the timing and certainty. The watch can report an uncached port it first sees attached during the call, then the successful caller reports it too. If it first sees no frontend, it caches `None` without an attach (`qubesusbproxy/core3ext.py:364-371,617-624,751-754`; core-admin `fb2b66d`, `qubes/ext/utils.py:70-81,187-198`, `qubes/devices.py:237-248`).
+- `reply-events.final.new.md:1` - Remove "as before" and "still". Both the prior PR and the base cached the target before the call. A first watch that saw that target found a match, unlike this revision (`qubesusbproxy/core3ext.py` at `227e4ad:698-707`, `9d4e53d:706-714` and `a7c7646:732-754`).
+- `reply-events.final.new.md:1` - "holds that port's cached value, so it sends no second event" needs the same cache condition as the commit and body. Cut ", so it sends no second event". An uncached port bypasses the hold, so the opening "only after the call succeeds" describes the handler's write, not every cache update (`qubesusbproxy/core3ext.py:614-624,751-754,784-787`; core-admin `qubes/ext/utils.py:81`).
+- `commit-messages.new.txt:10-12` (`3fdfe2a`) - "on a port that is already in the cache" resolves N3. The watch substitutes the cached attachment only for a matching backend and pending port present in the cache (`qubesusbproxy/core3ext.py:614-624`).
+- `body.new.md:10` - "if it is already in the cache" agrees with the commit. The watch defers the changed attachment or disappearance and checks again on release (`qubesusbproxy/core3ext.py:617-624,636-639`). No cut needed.
+
+OpenAI GPT-6.3 Astra (openai/gpt-6.3-astra)

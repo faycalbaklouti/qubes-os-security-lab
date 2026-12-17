@@ -1,0 +1,51 @@
+From b52143a5f855a6ee77a2cac67e3ffbe4e0aceed9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 15:44:17 +0000
+Subject: [PATCH 1/2] Wait for a start in progress in DispVM.cleanup()
+
+cleanup() can delete a preloaded disposable while it is still
+starting. The preload code calls cleanup() when it drops a preload,
+for example when preload-dispvm-max goes down. kill() then reports the
+qube as not running, qubesd fails to remove its volumes in use, and
+the start finishes on a qube that qubesd no longer tracks. On main,
+kill() cancels the start first ("Cancel startup on request for domain
+to stop"), which release4.3 doesn't have.
+
+Hold the startup lock while stopping or removing the disposable, as
+admin.vm.Remove does.
+---
+ qubes/vm/dispvm.py | 17 +++++++++--------
+ 1 file changed, 9 insertions(+), 8 deletions(-)
+
+diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
+index 9c7e37e7..08b326fe 100644
+--- a/qubes/vm/dispvm.py
++++ b/qubes/vm/dispvm.py
+@@ -976,15 +976,16 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+         :param bool force: Deprecated; kept for API compatibility.
+         """
+         # pylint: disable=unused-argument
+-        if self not in self.app.domains:
+-            return
+-        try:
+-            await self.kill()
+-        except qubes.exc.QubesVMNotStartedError:
+-            if self.auto_cleanup:
++        async with self.startup_lock:
++            if self not in self.app.domains:
++                return
++            try:
++                await self.kill()
++            except qubes.exc.QubesVMNotStartedError:
++                if self.auto_cleanup:
++                    await self._delete_domain()
++            if not self.auto_cleanup:
+                 await self._delete_domain()
+-        if not self.auto_cleanup:
+-            await self._delete_domain()
+ 
+     async def start(self, **kwargs):
+         """
+-- 
+2.43.0
+

@@ -1,13 +1,13 @@
 # EXP-U70-F01-ISSUE-WRITER-20261217: [sec:low] issue for the privcmd PV ioreq alias
 
-Result: done. The issue is queued for the judge as `JUDGE-QUEUE/items/EXP-U70-F01-ISSUE-WRITER-20261217.json` (sha256 4bc1d1c0720cb66f60cc9a1fba9092c1b82a3f22d68c4ce871ee0265c834c3e5). Nothing was posted. One decision is open for the orchestrator: the template conflict below.
+Result: done. The issue is queued for the judge as `JUDGE-QUEUE/items/EXP-U70-F01-ISSUE-WRITER-20261217.json` (sha256 04cd553eed6059d0c181534f0e04967e1721b53bbc4213ea629e920007da636d). Nothing was posted. The template question is settled: the orchestrator chose the Bug report template (see below).
 
 ## Texts
 
 | File (lab host, under runs/completion-20261212/EXP-U70-F01-ISSUE-WRITER-20261217/) | sha256 |
 |---|---|
 | `planned/issue-title.txt`: "PV dom0 can map a qube's ioreq page over its own RAM on the qubes-dev kernel [sec:low]" | 5fac0f14e42ab5f8dda16019afaf5225bf0fc57cad6fb5ad86d2975a7689152f |
-| `planned/issue-body.md`: six Minor-template headings, two `<PROOF_URL>` placeholders | 6ee86ab71d61de85c79fcce2112bc93f15b33657e9a870275339594e2780054b |
+| `planned/issue-body.md`: the six template headings; judged with two `<PROOF_URL>` placeholders (6ee86ab7...), now filled with the proof permalink | 01ca41e2f94a26ebf39b4cf7259a5c5e54f1b74003a7a022f97d79be23b9481e |
 | `proof-for-publish/QubesOS__linux-next__privcmd-pv-ioreq-alias-combined/README.md` | 342cc715412f4c0a4ec11e6a23eaae880539cae135f5b1c0ba9206d3acaac051 |
 
 The body opens Brief summary with the security grounds (a compromised qube's MMIO requests land in a dom0 RAM page on a PV dom0 running the unreleased qubes-dev kernel), then the scope (no released kernel, frontend not used yet), the frame condition the qube doesn't control, and the limits (no control of dom0, no read of dom0 data). Additional information has the cause permalinks (lines 836, 1286-1301, 1227-1240), the interval tree as a limitation of the prototype, the fix direction, the lock concern marked as found by reading, the upstream status and `Related to #8552`. The Testing and verification spoiler and two plain folds follow ("Unmodified development kernel", "With the prototype"). Every fenced line was checked byte for byte against the logs. Neither overclaim from EXP-U70-VER-README is in the text, and the non-security items (EXP-U70-F02, EXP-U70-ver-NEW-01) stay in the tracker.
@@ -29,9 +29,9 @@ The final title and body are the round-2 cut texts, byte for byte. The reader qu
 - Duplicate check: `logs/dup-check.log` (16:04Z), rechecked at queue time. `qubes-dev` is still at the tested head 3d13cb0c61f3, and no new qubes-issues issue mentions privcmd, ioreq or ioeventfd.
 - Proof README fix: its note under the first run's decisive lines said "the first two lines come from the remap log". It's three lines (the `78.588378` line is in `remap-arm2-fixed.log`), which is now corrected. All other fenced README lines match the logs.
 
-## Open: template conflict
+## Template (settled 17 Dec)
 
-`post_apply.py` `qubes_issues_template()` gives the Minor template only to `[bug:low]` and the Bug report template to `[sec:low]`. So it will refuse this item, which names "Minor bug report (Markdown template)" as the brief asks. Minor is backed by the priority verdict (P: minor, as on #11413), AGENTS.md rule 7b (":low" is P: minor), `templates.md` and the #11413 precedent (posted on Minor, label P: minor). The orchestrator decides one of two things: let `post_apply.py` map (sec, low) to Minor, or switch the item and its verdict to "Bug report (Markdown template)". The body fits both, since they share the six headings. The item's `template_conflict` field says the same.
+The first queue entry named "Minor bug report (Markdown template)", but `post_apply.py` `qubes_issues_template()` gives the Minor template only to `[bug:low]`, so the pre-judge held the item. The orchestrator decided (`ORCHESTRATOR-DECISIONS.md`, 18:16Z) to use "Bug report (Markdown template)" and keep the `[sec:low]` title. The item's `template`, `issue_template` and `create_with` fields now say so, and `template_decision` replaces `template_conflict`. The title and body are unchanged: both templates have the same six headings, and no text changed, so no new council round was needed.
 
 ## Models
 

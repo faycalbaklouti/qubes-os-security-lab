@@ -1,0 +1,165 @@
+diff --git a/qubes/app.py b/qubes/app.py
+index f1c806e9..f83b8b40 100644
+--- a/qubes/app.py
++++ b/qubes/app.py
+@@ -2045,8 +2045,7 @@ class Qubes(qubes.PropertyHolder):
+         for vm in self.domains:
+             if hasattr(vm, "netvm") and vm.property_is_default("netvm"):
+                 # Use pre-set event instead of pre-reset, so it can get both
+-                # old and new values, and perform necessary actions.
+-                # Especially, it needs to detach old netvm.
++                # old and new values, and perform necessary checks.
+                 vm.fire_event(
+                     "property-pre-set:netvm",
+                     pre_event=True,
+diff --git a/qubes/tests/app.py b/qubes/tests/app.py
+index 1b66fe22..dc340949 100644
+--- a/qubes/tests/app.py
++++ b/qubes/tests/app.py
+@@ -1504,6 +1504,68 @@ class TC_90_Qubes(qubes.tests.QubesTestCase):
+ 
+         self.app.default_netvm = None
+ 
++    def _add_netvm(self, name):
++        return self.app.add_new_vm(
++            "AppVM",
++            name=name,
++            template=self.template,
++            label="red",
++            provides_network=True,
++            netvm=None,
++        )
++
++    def test_210_default_netvm_set_same(self):
++        netvm = self._add_netvm("netvm1")
++        self.app.default_netvm = netvm
++        with (
++            mock.patch("qubes.vm.qubesvm.QubesVM.is_running", lambda x: True),
++            mock.patch(
++                "qubes.vm.mix.net.NetVMMixin.attach_network"
++            ) as mock_attach,
++            mock.patch(
++                "qubes.vm.mix.net.NetVMMixin.detach_network", autospec=True
++            ) as mock_detach,
++        ):
++            self.app.default_netvm = netvm
++            detached = [call.args[0] for call in mock_detach.call_args_list]
++            self.assertNotIn(self.appvm, detached)
++            mock_attach.assert_not_called()
++
++        self.app.default_netvm = None
++
++    def test_211_default_netvm_change_refused(self):
++        netvm1 = self._add_netvm("netvm1")
++        netvm2 = self._add_netvm("netvm2")
++        refusing_vm = self.app.add_new_vm(
++            "AppVM", name="test-vm", template=self.template, label="red"
++        )
++        self.app.default_netvm = netvm1
++
++        def refuse(subject, event, **kwargs):
++            # pylint: disable=unused-argument
++            raise qubes.exc.QubesValueError("refused")
++
++        refusing_vm.add_handler("property-pre-set:netvm", refuse)
++        self.addCleanup(
++            refusing_vm.remove_handler, "property-pre-set:netvm", refuse
++        )
++        with (
++            mock.patch("qubes.vm.qubesvm.QubesVM.is_running", lambda x: True),
++            mock.patch(
++                "qubes.vm.qubesvm.QubesVM.is_paused",
++                lambda vm: vm is self.appvm_alt,
++            ),
++            mock.patch(
++                "qubes.vm.mix.net.NetVMMixin.detach_network"
++            ) as mock_detach,
++        ):
++            with self.assertRaises(qubes.exc.QubesValueError):
++                self.app.default_netvm = netvm2
++            mock_detach.assert_not_called()
++
++        self.assertIs(self.appvm.netvm, netvm1)
++        self.assertNotIn("deferred-netvm-original", self.appvm_alt.features)
++
+     def test_300_preload_default_dispvm(self):
+         """Fire event for new setting from no previous one."""
+         self.appvm.features["preload-dispvm-max"] = "1"
+diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
+index 8fabb070..e8e23e56 100644
+--- a/qubes/vm/mix/net.py
++++ b/qubes/vm/mix/net.py
+@@ -378,13 +378,12 @@ class NetVMMixin(qubes.events.Emitter):
+             newvalue=self.netvm,
+             oldvalue=oldvalue,
+         )
+-        if self.netvm:
+-            self.fire_event(
+-                "property-set:netvm",
+-                name="netvm",
+-                newvalue=self.netvm,
+-                oldvalue=oldvalue,
+-            )
++        self.fire_event(
++            "property-set:netvm",
++            name="netvm",
++            newvalue=self.netvm,
++            oldvalue=oldvalue,
++        )
+         del self.features["deferred-netvm-original"]
+         # Guarantee that uplink has been concluded (established or absent).
+         await asyncio.wait_for(
+@@ -458,10 +457,6 @@ class NetVMMixin(qubes.events.Emitter):
+         if not self.is_running():
+             raise qubes.exc.QubesVMNotRunningError(self)
+         deferred_from = self.features.get("deferred-netvm-original", None)
+-        if self.netvm is None and deferred_from is None:
+-            raise qubes.exc.QubesVMError(
+-                self, "netvm should not be {}".format(self.netvm)
+-            )
+ 
+         # Properties extracted from libvirt_domain to support deferred netvm.
+         root = lxml.etree.fromstring(self.libvirt_domain.XMLDesc())
+@@ -610,30 +605,25 @@ class NetVMMixin(qubes.events.Emitter):
+                     ),
+                 )
+ 
++    @qubes.events.handler("property-set:netvm")
++    def on_property_set_netvm(self, event, name, newvalue, oldvalue=None):
++        """Replaces the current NetVM with a new one and fires
++        net-domain-connect event
++        """
++        # pylint: disable=unused-argument
++        oldvalue_running = oldvalue is not None and oldvalue.is_running()
+         deferred_from = self.features.get("deferred-netvm-original", None)
+         if self.is_paused():
+             if deferred_from is None:
+                 self.features["deferred-netvm-original"] = getattr(
+                     oldvalue, "name", ""
+                 )
+-            return
+-
+-        # don't check oldvalue, because it's missing if it was default
+-        if deferred_from is None:
+-            if self.netvm is None:
+-                return
+-            if not (self.is_running() and self.netvm.is_running()):
+-                return
+-
+-        self.detach_network()
++        elif self.is_running() and (
++            deferred_from is not None or oldvalue_running
++        ):
++            self.detach_network()
+ 
+-    @qubes.events.handler("property-set:netvm")
+-    def on_property_set_netvm(self, event, name, newvalue, oldvalue=None):
+-        """Replaces the current NetVM with a new one and fires
+-        net-domain-connect event
+-        """
+-        # pylint: disable=unused-argument
+-        if oldvalue is not None and oldvalue.is_running():
++        if oldvalue_running:
+             oldvalue.reload_connected_ips()
+ 
+         if newvalue is None:

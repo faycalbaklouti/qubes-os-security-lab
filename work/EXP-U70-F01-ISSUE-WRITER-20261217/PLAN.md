@@ -5,7 +5,7 @@ On the unreleased qubes-dev kernel (QubesOS/linux-next, commit 625da9654a88), a 
 
 ## Already decided elsewhere (not reopened)
 - Kind sec:low, one issue on QubesOS/qubes-issues, no PR on the force-pushed linux-next branch, the virtio-bits and gntdev side results stay in our tracker: the independent priority verdict.
-- Template: "Minor bug report (Markdown template)", as for #11413 (our sec:low issue, created with that template on 14 Dec).
+- Template: "Bug report (Markdown template)" (orchestrator decision of 17 Dec 18:16Z, ORCHESTRATOR-DECISIONS.md: the Minor template is only for [bug:low]). The first plan named Minor, as for #11413.
 - Duplicate check clean (logs/dup-check.log). Val's July [PATCH] on xen-devel has the same mapping, got a Reviewed-by, was dropped from xen-tip for the init_mm export; nobody mentioned the aliasing.
 
 ## Decisions, options, trade-offs, maintainers' preference

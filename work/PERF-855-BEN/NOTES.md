@@ -161,3 +161,13 @@ output of that attempt to /root/p855/void-run44b-doubled/ (VOID.txt says why; no
 the stock package (rpm -V: only .M /var/run/qubes, as after run44), removed the HVM qube and detached sde; the scene
 matches run44 (8 running qubes, 49 block devices, 22 PCI, sda-sdc on f1-f3). run44b.sh now takes a flock on
 /root/p855/run.lock, and runs once as the transient unit p855-run44b (started 17:18:44 UTC); the monitor only reads.
+
+### Lab p855 stopped, 18:28:50 UTC
+run44b (single run, 17:18:44-18:15:07 UTC) and the PVH check (18:15:34-18:24:10 UTC) done; results copied to
+results44/lab-p855.tgz (sha256 189002e0f61169169c3c833bceee5e604c543d24ff4a8e9519fd74a9bb8c9593) and host-sar.txt.
+Stock package back before the stop (qubes-core-dom0-4.4.1-1.99; rpm -V: only .M /var/run/qubes, as after every restore);
+no test- qubes left; qvm-shutdown --all (e2e-p855-f4 killed after the timeout), dom0 poweroff, QEMU exited after 20 s.
+Kept, stopped: /srv/e2e/p855 on aws (8.2 GB used, 339 GB free) for a benchmark re-run if shape round 4 asks for
+removals. Re-run: on aws `LAB_SPARE_NIC=1 LAB_EXTRA_PCI=1 bash /srv/e2e/p855/scripts/boot-lab-p855.sh p855`, then the
+50 USB devices with /srv/e2e/p855/scripts/usb-devices.py, then run44b.sh in dom0. Delete when the PR is out:
+`rm -rf /srv/e2e/p855` on aws.

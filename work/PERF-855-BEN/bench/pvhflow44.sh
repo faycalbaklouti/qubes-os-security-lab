@@ -33,8 +33,12 @@ fi
   echo "-- attached after unassign:"; qvm-pci ls $Q
   qvm-run -p -u root $Q 'echo "devices in the qube: $(lspci -n | grep -c 8086:10d3)"'
   qvm-pci detach $Q $DEV; echo "detach rc=$?"
-  echo "-- attached after detach:"; qvm-pci ls $Q
-  qvm-run -p -u root $Q 'echo "devices in the qube: $(lspci -n | grep -c 8086:10d3)"'
+  for t in 0 5 10 20 30; do
+    [ $t -gt 0 ] && sleep 5
+    [ $t -ge 20 ] && sleep 5
+    echo "-- ${t} s after detach: qubesd lists: $(qvm-pci ls $Q | grep -c 00_08.0), Xen lists: $(xl pci-list $Q 2>/dev/null | grep -c 00:08.0), in the qube: $(qvm-run -p -u root $Q 'lspci -n | grep -c 8086:10d3')"
+  done
+  journalctl -u qubesd --since "-3 min" | grep -i -E 'pci|detach|error' | tail -5
   qvm-shutdown --wait $Q; echo "shutdown rc=$?"
   qvm-remove -f $Q; echo "remove rc=$?"
 } > "$OUT" 2>&1

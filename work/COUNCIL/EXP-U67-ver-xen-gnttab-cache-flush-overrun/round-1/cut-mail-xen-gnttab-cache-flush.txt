@@ -1,0 +1,111 @@
+From: faycalbaklouti <uugzozefng@proton.me>
+To: security@xenproject.org
+Subject: [BUG] x86/gnttab: PV guest can crash Xen through GNTTABOP_cache_flush [sec:mid]
+
+An x86 PV guest can crash Xen and every domain on the host.
+It asks GNTTABOP_cache_flush to clean one byte of its own page at a
+non-zero offset. Xen then flushes a whole page from that offset on,
+runs into the next page of the direct map and takes a fatal page fault
+when nothing maps that page.
+
+The guest kernel needs no device, I/O permission or other
+domain. It only has to own the last page of a RAM region whose next
+page Xen doesn't map. A guest can look for such pages by asking for
+memory below a chosen address and flushing each page it gets. Xen
+4.18, 4.19 and 4.20 on x86 have this code. Xen 4.21 and later don't,
+because 5642a6055c26 ("x86/gnttab: do not implement
+GNTTABOP_cache_flush") makes the operation Arm-only. HVM and PVH
+guests can't reach it.
+
+I crashed xen-hypervisor-4.19.6-9.fc41 this way, the release build
+that Qubes OS 4.3 ships, from an unprivileged PV guest. The guest knew
+nothing about the host memory map. The reproducer and the test logs
+are public here:
+
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a4961130e8b88f183e121a5108efa885610d438b/proofs/xenproject__xen__gnttab-cache-flush-page-overrun/README.md
+
+No embargo. My public GitHub tracker includes
+this finding and the proof page above.
+
+To reproduce:
+
+1. Boot a release build of Xen 4.19 or 4.20 on x86. The memory map
+   needs a RAM region that ends right below ACPI NVS, or below another
+   range that is neither RAM nor an EFI runtime region. My runs used
+   QEMU q35 with OVMF and S3 enabled. There, RAM at 0x808000-0x80afff
+   is followed by ACPI NVS at 0x80b000.
+2. Start a PV guest with most of the free memory and 1 MiB of
+   headroom, the libxl default. Build the XTF test
+   exp-u67-ver-cflush-blind from that page and run it as the guest
+   kernel.
+3. The test cleans one byte at offset 4095 of each page it owns. Then
+   it asks XENMEM_increase_reservation for 256 pages below 16 MiB and
+   does the same with each page it gets.
+
+The guest got 70 pages below 16 MiB, page 0x80a among them. Xen
+crashed when the guest flushed that page. This excerpt is from
+the shipped binary, and "..." marks lines left out. d1v0 is vCPU 0 of
+the guest.
+
+  (XEN) ----[ Xen-4.19.6  x86_64  debug=n  Not tainted ]----
+  (XEN) RIP:    e008:[<ffff82d040301dc0>] cache_flush+0x40/0x70
+  (XEN) RFLAGS: 0000000000010293   CONTEXT: hypervisor (d1v0)
+  (XEN) rax: ffff83000080bfff   rbx: 0000000000000401   rcx: 000000000000003f
+  (XEN) rdx: 0000000000000040   rsi: 0000000000001000   rdi: ffff83000080b000
+  ...
+  (XEN) r12: ffff83000080afff   r13: 0000000000000000   r14: 0000000000000000
+  ...
+  (XEN)    [<ffff82d040301dc0>] R cache_flush+0x40/0x70
+  (XEN)    [<ffff82d040302050>] S flush_area_local+0x260/0x2c0
+  (XEN)    [<ffff82d040225968>] S do_grant_table_op+0x818/0x17c0
+  (XEN)    [<ffff82d0402ee633>] S pv_hypercall+0x2e3/0x400
+  ...
+  (XEN)  L1[0x00b] = 0000000000000000 ffffffffffffffff
+  ...
+  (XEN) FATAL PAGE FAULT
+  (XEN) Faulting linear address: ffff83000080b000
+
+The flush starts at the address in r12, which is page 0x80a in the
+direct map plus 4095. It ends 4096 bytes later, at the address in rax.
+The cache line in rdi is the first byte of page 0x80b, the ACPI NVS
+page, and the page walk shows no mapping for it.
+
+I read the code at stable-4.19 f671f965a517 and stable-4.20
+fd2ecf4e2b7b. _cache_flush() in xen/common/grant_table.c checks that
+offset plus length fits in the page. It then maps the page and adds
+the offset. The x86 helpers, clean_dcache_va_range() and
+clean_and_invalidate_dcache_va_range() in
+xen/arch/x86/include/asm/flushtlb.h, drop the sub-page range. They
+call flush_area_local() with FLUSH_ORDER(0). That makes cache_flush()
+in xen/arch/x86/flushtlb.c flush every line from the start address to
+4096 bytes later. So any offset from 1 to 4095 also flushes lines of
+the next page. CLFLUSH faults like a load on an unmapped address, and
+the loop has no exception fixup.
+
+A release build reaches the guest page through the direct map. The
+next page is unmapped only after the last page of a RAM region, when
+the next range is neither RAM nor an EFI runtime region, which
+efi_init_memory() maps.  With
+SeaBIOS, the guest flushed all 630,016 of its pages and Xen
+kept running. The guest never got the last page below the reserved
+range of the firmware, not even when it asked for memory below 2 GiB,
+so Xen probably holds that page. A debug build uses the map cache, where the next
+slot is usually empty. The same source built for debug crashed on the
+first page the guest flushed.
+
+A fix has to keep the flush within [p, p + size). Backporting
+5642a6055c26 to the stable branches does that by making the operation
+Arm-only. On a 4.19.6 build with that commit, the test gets -ENOSYS
+and Xen keeps running. The same source without it crashes as above,
+and the shipped build keeps running when the test uses offset 0.
+
+All runs were in a nested VM under KVM, with KSM off in the outer
+host. I didn't test bare metal, Xen 4.18 or 4.20, or 32-bit PV guests.
+Debug builds lack security support, so this run counts only
+as supporting evidence.
+
+AI models found and tested this bug and wrote this report. No person
+reviewed it before it was sent.
+
+Models used: finding by Gemini 4 Neon and Gemini 4 Carbon, verification, tests and text by Claude Opus 5.5.
+Written with AI assistance.

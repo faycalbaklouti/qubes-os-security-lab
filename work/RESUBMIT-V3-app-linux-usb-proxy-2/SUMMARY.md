@@ -60,3 +60,7 @@ Writer of everything in this lane: Claude Opus 5.5 (lane.conf anthropic/claude-o
 ## Lab hygiene
 - perf3bm: one locked run, 15:20:21 to 15:32:57 UTC (SWAP.log START, SWAP and END lines). Stock qubes-usb-proxy-dom0-4.3.6 is back with `rpm -V` clean. Throwaway qubes e2e-v4usb-back and e2e-v4usb-front were removed, 0 left. A second run, queued for tree 39411d8b, was cancelled before it took the lock, and its directory was removed. /root/e2e/V4USB keeps the logs and the three test RPMs.
 - aws3 and aws4 didn't answer SSH (timed out), so the three small noarch RPM builds ran on aws2 under nice.
+
+## PR-65, shape round 4 point N3 (17 Dec 18:2xZ, Claude Opus 5.5)
+
+The message of commit 1 no longer says only the caller reports a successful attach or detach, and the hold sentence now names its condition (a port already in the cache). Trees unchanged (642897d8). New commits 3fdfe2a 92bb842 a7c7646 (old head 1d44ef0). The same claim was narrowed in body.md and in the events reply; the attach and detach replies did not repeat it. style-check: 0 FAIL. Old and new texts, diffs and hashes: PR-65/n3-review/. Waiting for a cross-family review of that folder. Holds unchanged.
