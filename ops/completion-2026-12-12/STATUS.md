@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-16 22:50 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-17 00:53 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -33,7 +33,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `CLOSE-11414` | 2026-12-16 16:54 | yes |  | CLOSE-11414: summary |
 | `COMMENTS-20261214` | 2026-12-16 16:54 | yes |  | COMMENTS-20261214: comments by others on GitHub threads we contributed to |
 | `COMMUNITY-SEC-DRAFT` | 2026-12-16 16:54 | yes |  | COMMUNITY-SEC-DRAFT: reports of six security findings in three community projects |
-| `COUNCIL` | 2026-12-16 22:48 | no |  |  |
+| `COUNCIL` | 2026-12-16 23:13 | no |  |  |
 | `COVERAGE-GAPS-20261214` | 2026-12-16 16:54 | no |  |  |
 | `COVERAGE-GAPS-20261215` | 2026-12-16 16:54 | yes |  | COVERAGE-GAPS-20261215: summary |
 | `D-onion-grater-hsdesc` | 2026-12-16 16:54 | yes | results.json | Lane D: onion-grater cross-workstation HS_DESC observation |
@@ -140,6 +140,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U35-ver` | 2026-12-16 16:54 | yes | verdicts.json | EXP-U35-ver: Independent Adversarial Verification of EXP-U35 (`qubes-virtgpu-host`, `rutabaga_gfx`, `virglrenderer`) |
 | `EXP-U36` | 2026-12-16 16:54 | yes |  | EXP-U36 Summary: Live R4.4 (`main`) Audit of Deferred Templates, `qubes.Log`, `vm-config`, Preloaded Disposables, and Main-Only `qubesd` Changes |
 | `EXP-U36-01-FABLE` | 2026-12-16 16:54 | yes |  | EXP-U36-01-FABLE: summary |
+| `EXP-U36-VER-GPT` | 2026-12-17 00:35 | no |  |  |
 | `EXP-U36-ver` | 2026-12-16 16:54 | yes |  | EXP-U36 verification, 14 December 2026 |
 | `EXP-U37` | 2026-12-16 16:54 | yes |  | EXP-U37: SecureDrop Workstation, installed and checked as a whole |
 | `EXP-U37-04-FABLE` | 2026-12-16 16:54 | yes |  | EXP-U37-04-FABLE: submission blocked |
@@ -301,7 +302,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `G-e2e-usbip2` | 2026-12-16 16:54 | yes | verdicts.json | SUMMARY: usbip 4-patch series, end-to-end run |
 | `G-linux-rfc` | 2026-12-16 16:54 | yes | verdicts.json | Lane G: unsent Linux fixes, verified against current mainline |
 | `G-review-carbon` | 2026-12-16 16:54 | yes | verdicts.json | Lane G-review-carbon: Hostile Review of 6 Linux Kernel RFC Patch Series |
-| `GITHUB-SNAPSHOT` | 2026-12-16 22:28 | no |  |  |
+| `GITHUB-SNAPSHOT` | 2026-12-17 00:35 | no |  |  |
 | `GR-e2e` | 2026-12-16 16:54 | yes | verdicts.json | Lane GR-e2e2: Booted End-to-End Verification of Two Mailed GRUB Fixes |
 | `GR-send` | 2026-12-16 16:54 | no |  |  |
 | `GRUB-KIND-REJUDGE` | 2026-12-16 16:54 | yes |  | GRUB-KIND-REJUDGE summary |
@@ -406,7 +407,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ7-QIfix` | 2026-12-16 16:54 | no |  |  |
 | `JQ8-1006` | 2026-12-16 16:54 | no |  |  |
 | `JQ9-T6live` | 2026-12-16 16:54 | yes |  | JQ9-T6live |
-| `JUDGE-QUEUE` | 2026-12-16 22:46 | no |  |  |
+| `JUDGE-QUEUE` | 2026-12-16 23:30 | no |  |  |
 | `K-tracker` | 2026-12-16 16:54 | yes |  | Lane K: tracker calibration (12 December 2026) |
 | `K1a-e2e-qubes-kits` | 2026-12-16 16:54 | yes | results.json | K1a: end-to-end tests for four submission kits (12 Dec 2026) |
 | `K1a-sub` | 2026-12-16 16:54 | no |  |  |
@@ -436,6 +437,9 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `L8-e2e-build-boot` | 2026-12-16 16:54 | yes | status.json | Lane L8 End-to-End Completion Summary |
 | `LABMUX` | 2026-12-16 16:54 | yes |  | LABMUX: concurrent SSH access to the nested lab dom0s (12 Dec 2026) |
 | `LBL` | 2026-12-16 16:54 | no |  |  |
+| `LHF-SWEEP-C-20261217` | 2026-12-17 00:53 | no |  |  |
+| `LHF-SWEEP-PY-20261217` | 2026-12-17 00:49 | no |  |  |
+| `LHF-SWEEP-SH-RUST-20261217` | 2026-12-17 00:53 | no |  |  |
 | `M-mail-forges` | 2026-12-16 16:54 | yes |  | Lane M: mail kits for projects on forges without an account (2026-12-12) |
 | `M2` | 2026-12-16 16:54 | yes |  | Lane M2: correction mails for the Devuan and Alpine series (12 Dec 2026, ~12:13 UTC) |
 | `MAIL-GILBERT-GRUB` | 2026-12-16 17:04 | no |  |  |
@@ -463,7 +467,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `OPS-RESUBMIT-APPLY-REPLY` | 2026-12-16 16:54 | yes |  | OPS-RESUBMIT-APPLY-REPLY |
 | `P-fix-prs` | 2026-12-16 16:54 | yes | results.json | Lane P: fixes to qubes-core-admin#1016 and qubes-antievilmaid#49 |
 | `P2` | 2026-12-16 16:54 | no |  |  |
-| `PERF-855-BEN` | 2026-12-16 22:50 | yes |  | SUMMARY: PERF-855-BEN (ben-grande's request on QubesOS/qubes-core-admin#855, 16 Dec 2026) |
+| `PERF-855-BEN` | 2026-12-16 23:27 | yes |  | SUMMARY: PERF-855-BEN (ben-grande's requests on QubesOS/qubes-core-admin#855, 16 Dec 2026) |
 | `PJ` | 2026-12-16 16:54 | no |  |  |
 | `POSTJUDGE-20261214-1818-1` | 2026-12-16 16:54 | yes |  | POSTJUDGE-20261214-1818-1: summary |
 | `POSTJUDGE-20261214-1914-1` | 2026-12-16 16:54 | yes |  | POSTJUDGE-20261214-1914-1: summary |
@@ -571,6 +575,11 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `POSTJUDGE-20261216-2224-1` | 2026-12-16 22:28 | yes |  | POSTJUDGE-20261216-2224-1 |
 | `POSTJUDGE-20261216-2230-1` | 2026-12-16 22:37 | yes |  | POSTJUDGE-20261216-2230-1 |
 | `POSTJUDGE-20261216-2239-1` | 2026-12-16 22:44 | yes |  | POSTJUDGE-20261216-2239-1 |
+| `POSTJUDGE-20261216-2247-1` | 2026-12-16 22:51 | yes |  | POSTJUDGE-20261216-2247-1 |
+| `POSTJUDGE-20261216-2257-1` | 2026-12-16 23:02 | yes |  | POSTJUDGE-20261216-2257-1 |
+| `POSTJUDGE-20261216-2257-2` | 2026-12-16 23:01 | yes | verdict.json | POSTJUDGE-20261216-2257-2 |
+| `POSTJUDGE-20261216-2321-1` | 2026-12-16 23:26 | yes |  | POSTJUDGE-20261216-2321-1 |
+| `POSTJUDGE-20261216-2327-1` | 2026-12-16 23:30 | yes |  | POSTJUDGE-20261216-2327-1 |
 | `PREJUDGE-20261215-1053-1` | 2026-12-16 16:54 | yes | verdict.json | PREJUDGE-20261215-1053-1 |
 | `PREJUDGE-20261215-1058-1` | 2026-12-16 16:54 | yes |  | PREJUDGE-20261215-1058-1 |
 | `PREJUDGE-20261215-1104-1` | 2026-12-16 16:54 | yes |  | PREJUDGE-20261215-1104-1: summary |
@@ -802,7 +811,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `RESUBMIT-V3-arkenoi-qubes-win-idd-driver` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-arkenoi-qubes-win-idd-driver: summary |
 | `RESUBMIT-V3-ben-grande-qusal` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-ben-grande-qusal: summary |
 | `RESUBMIT-V3-builder-archlinux` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-builder-archlinux: summary |
-| `RESUBMIT-V3-builder-gentoo` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-builder-gentoo: summary |
+| `RESUBMIT-V3-builder-gentoo` | 2026-12-17 00:47 | yes |  | RESUBMIT-V3-builder-gentoo: summary |
 | `RESUBMIT-V3-builderv2` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-builderv2: summary |
 | `RESUBMIT-V3-builderv2-2` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-builderv2-2: summary |
 | `RESUBMIT-V3-codewhitesec-qubes-keepass` | 2026-12-16 16:54 | yes |  | SUMMARY: RESUBMIT-V3-codewhitesec-qubes-keepass |
@@ -912,7 +921,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `STYLE-TOOLS-MISC` | 2026-12-16 16:54 | yes |  | Summary: Tools, Packaging, Rust VMM, and Xen Forks Style Guides |
 | `STYLE-WINDOWS` | 2026-12-16 16:54 | yes |  | STYLE-WINDOWS Coverage Summary |
 | `T11050-UNLOCK` | 2026-12-16 16:54 | yes |  | T11050-UNLOCK: unlock test for QubesOS/qubes-issues#11050, and one reply |
-| `T11050-UNLOCK-CLAUDE` | 2026-12-16 16:54 | no |  |  |
+| `T11050-UNLOCK-CLAUDE` | 2026-12-16 23:17 | yes |  | T11050-UNLOCK-CLAUDE: the owed reply on QubesOS/qubes-issues#11050, rewritten by Claude |
 | `T2` | 2026-12-16 16:54 | yes |  | Lane T2: tracker corrections from qusal#148 review and lane M end-to-end runs (12 Dec) |
 | `T3` | 2026-12-16 16:54 | no |  |  |
 | `T4` | 2026-12-16 16:54 | no |  |  |
@@ -980,7 +989,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
   TR2d qubes-os-helper#1, qusal#147, win-idd#10 ses_d95d742e5ffeNsfvvf6vVf6OQP.
 - QI-fix (#11378, #11387 real runs, planned edits) ses_d95db069affe2Di2aDu5PDmyEu.
 - OVH (user, 12 Dec): use the other working creds. ovh3 (pa238287-ovh) works and has a card; ovh/ovh2 keys rejected; ovh4 order
-  266092912 still "checking" (kept; becomes a second server if validated). ovh3 servers: ns3038728 = perf2bm; ns3102730
+  266092912 still "checking" (kept; becomes a second server if validated). ovh3 servers: <ovh-server> = perf2bm; <third-party server>
   (<host-ip>, alias amd2) belongs to another session, never touch. INFRA2 told to order RISE-1 via ovh3 and deploy perf3bm.
 - After T2 finishes: launch T3 final integration pass over TRACKER-CORRECTIONS-PENDING.md (verify each item in the tracker,
   apply what's missing, incl. TrenchBoot/grub#49 tb-dev fix note, XK-rev wrong Fixes hashes in tracker copies).
@@ -997,7 +1006,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 - L7: only arkenoi/win-idd#11 FULL (9241de6); continuing QWT #19/#20/#21, utils#11, gui #15/#16, qvm-create#102,
   Whonix-Installer#5 (Windows+VirtualBox under KVM nested). Planned bodies -> judge later.
 - BRIEF: dom0 package swaps logged in /root/e2e/SWAP.log under LOCK; perf3bm to host swaps once up.
-- INFRA2: ovh3 order 266095306 (RISE-1, London, 136.78 EUR) awaiting delivery; perf3bm image ready.
+- INFRA2: ovh3 order 266095306 (RISE-1, London, <cost>) awaiting delivery; perf3bm image ready.
 - CJ-PX1 done: #1007, #540, #259, #83 bodies edited once with proof links and honest caveats. When PX2 reports KSM-free
   numbers: judge pass to update the timing tables and drop the "re-run in progress" sentence in #1007 and #540.
 - K1b-sub done: opened Rudd-O/qubes-shared-folders#29, unman/shaker#36, unman/shaker#37, v4l2loopback/v4l2loopback#685,
@@ -1006,7 +1015,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 - CJ-148 done (qusal#148 body). CJ-PX1 done. TR2d done -> CJ-TR2d ses_d95cb4680ffe7jwc8obQHcUCnC. TR2b done (2 contradictions:
   shared-memory-ring#45 "freezes" -> crashes; miragevpn#24 standalone-fragment clause unsupported) -> CJ-TR2b ses_d95ca55edffeGjTmaOyezYRD4U;
   T3 told to fix the tracker text too.
-- GR-send done: GRUB follow-up sent <179707812793.3310668.7475098066016758014@proton.me> (reply to the 08:27 series; list
+- GR-send done: GRUB follow-up sent <email> (reply to the 08:27 series; list
   likely holding both for moderation). Proof 8e2ac97. hydroxide-serve/restore.sh made executable.
 - E done (lab NOT at latest+security-testing): dom0 stuck at LUKS prompt since 12:13 after two resets; kernel 6.18.66-2
   (QSB-129, XSA-544/546) half-installed (no initramfs); whonix templates not updated (Tor never connects in lab). LABMUX
@@ -1018,14 +1027,14 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 - L8: 10/16 PRs proven and updated; 6 running.
 - INFRA done: e2e1 lab2 usable, lab3 sys-net needs PVH + sg off; ALIAS INCIDENT: e2e1-dom0 hit the main lab dom0 11:42-12:35
   (fixed). LABMUX told to undo lab2-meant changes on main dom0 + find the 11:51:50 reset cause; L4/L5b told to verify results.
-- D4 done: onion-grater fix E2E on KVM Whonix 18.2.4.3 (gateway + 2 workstations) passes; Qubes-Whonix not tested.
+- D4 done: onion-grater fix E2E on KVM Whonix <version> (gateway + 2 workstations) passes; Qubes-Whonix not tested.
   D4-post (publish + judge + sign 2e04319 + push + body) ses_d959b3687ffeqTRaIwl2WYpmrL; D4-qw (Qubes-Whonix run) ses_d959b1621ffefARt5mSGQEf643.
 - L7 session ended without finishing (long inline commands cut off); L7b takes over from status.json: ses_d9598d71effe2O4CbTZxGCfBWO.
 - LABMUX done: main lab dom0 up since 12:53 on 6.18.64-1 (dom0_max_vcpus=4 this boot only); 6.18.66-2 installed and default,
   REBOOT PENDING until L4 finishes (steps in LABMUX/SUMMARY.md); sys-net kernel pinned to 6.18.64 as stopgap (HVM 6.18.66 hang
   at "APIC: Switch to symmetric I/O mode" under nested load; undo with `qvm-prefs sys-net kernel --default` after the reboot test).
   11:51:50 reset cause unknown (host starvation; no sysrq/reboot found). Alias mix-up: nothing landed in the main dom0.
-- INFRA2 done: perf3bm up (ns3206115, 198.244.200.57, London, auto-renew monthly; user decision pending). ovh4 still pending;
+- INFRA2 done: perf3bm up (<ovh-server>, <host-ip>, London, auto-renew monthly; user decision pending). ovh4 still pending;
   S3 bucket perf3bm-byoi-20261212-q7k2 to delete if ovh4 server is never set up.
 - L6b done: 5 Mirage PRs FULL. CJ-DH13 (reply to palainp review on dnshole#13) ses_d958f20f0ffeOPJcfh3Ly0Drcu.
 - CJ-SG done: unman/shaker#38 opened (signed abb38d4). LBL lane (titles/types) ses_d958efa0affeu4LMi5lOZapbmB.
@@ -1055,8 +1064,8 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 - MV done (keep #241, miragevpn#25, smr#46; rework/simplify #242, dnshole#13, mirage-qubes#84 split, ssh-agent#20).
   MV2 prepares + E2E-tests the smaller revisions (no posting) ses_d956158ceffeVuSynm77iN5hAs; automation
   aut_26a9eb515001oWQj8yys124g3R fires 13 Dec 16:00 Paris to post them after a judge pass (rule 7e waiting period).
-- ~14:40 UTC: INFRA3 done: aws3 + aws4 = second AWS account (~/aws2), us-east-1, m8i.8xlarge, /dev/kvm nested=Y, ~USD 1.79/h
-  each; aws2 alias = Hetzner cpx62 Helsinki, build-only, EUR 0.177/h. No stop date set: review when lanes finish.
+- ~14:40 UTC: INFRA3 done: aws3 + aws4 = second AWS account (~/aws2), us-east-1, m8i.8xlarge, /dev/kvm nested=Y, ~<cost>/h
+  each; aws2 alias = Hetzner cpx62 Helsinki, build-only, <cost>/h. No stop date set: review when lanes finish.
   ~/vultr opens an unrelated third party's account (negative balance): NOT used; flagged to the user.
   INFRA4 (nested Qubes labs on aws3/aws4) ses_d9559718fffeePAid6LNxBGm4E. GX-misc builds moved to aws3; XK-e2e told to fan
   nested-Xen VMs out on aws3/aws4 and write REMAINING.md; L7b's Whonix-Installer KVM run on aws4.

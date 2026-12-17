@@ -199,11 +199,11 @@ exact file paths of outputs, anything blocked). No padding.
 
 ## perf3bm: second bare-metal Qubes OS 4.3.2 host (INFRA2, up since 12 Dec 13:20 UTC)
 - Same model and image as perf2bm (OVH RISE-1, Xeon E-2386G, 32 GiB ECC, real Xen, no nesting), in London (eri1),
-  IP 198.244.200.57. Versions at bring-up: Xen 4.19.6-7, dom0 kernel 6.18.66-2.qubes.fc41, qubes-core-dom0 4.3.53,
+  IP <host-ip>. Versions at bring-up: Xen 4.19.6-7, dom0 kernel 6.18.66-2.qubes.fc41, qubes-core-dom0 4.3.53,
   qubes-gui-daemon 4.3.20; fedora-44-xfce current + security-testing. Qubes: dom0, fedora-44-xfce, default-dvm;
   no network for qubes. dom0 hostname is `perf3bm`. KSM off in dom0 (keep it off).
 - From the LOCAL machine: `timeout <s> ssh -o BatchMode=yes perf3bm '<command>'` (root in dom0). From AWS:
-  `ssh -i /srv/qubes-lab/runs/completion-20261212/INFRA2/secrets/perf3bm-push -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/qubes-lab/runs/completion-20261212/INFRA2/secrets/known_hosts.dom0 root@198.244.200.57`.
+  `ssh -i /srv/qubes-lab/runs/completion-20261212/INFRA2/secrets/perf3bm-push -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/qubes-lab/runs/completion-20261212/INFRA2/secrets/known_hosts.dom0 root@<host-ip>`.
 - Same rules as perf2bm: throwaway qubes only (`e2e-<lane>-*`), check `xl list` and `/root/e2e/LOCK` first, take
   `flock /root/e2e/LOCK` for exclusive tests, logs under `/root/e2e/<lane>/`; patched dom0 packages/service restarts
   only inside the lock with backup, restore and verified restore; never reboot it, change system qubes/global
@@ -240,7 +240,7 @@ The `aws` host (16 vCPU, load ~30-50) and e2e1 are CPU-bound. Heavy work moves o
 - aws3 and aws4 each run one shared nested Qubes OS 4.3.2 lab (`lab1`); see "Nested labs on aws3 and aws4" below.
   The base image is in `/srv/e2e/base/` on both hosts, so a lane that needs its own lab makes an overlay
   (`/srv/e2e/README.md` on the host) instead of copying an image.
-- Cost about USD 1.79/h each for aws3/aws4 and EUR 0.18/h for aws2. Shut down your VMs when done.
+- Cost about <cost>/h each for aws3/aws4 and <cost>/h for aws2. Shut down your VMs when done.
   Details, IDs and how to stop them: `INFRA3/SUMMARY.md`.
 
 ## Nested labs on aws3 and aws4 (INFRA4, up since 12 Dec 15:30 UTC)

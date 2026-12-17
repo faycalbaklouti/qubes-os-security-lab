@@ -9,7 +9,7 @@ fam() { case "$1" in *claude*) echo anthropic;; *gemini*) echo google;; *gpt*) e
 chain_without() {
   local c="" r
   for r in ai-gateway/gemini/gemini-4-neon:xhigh ai-gateway/gemini/gemini-4-carbon:high anthropic/claude-opus-5-5:max anthropic/claude-fable-5-1:max openai/gpt-6.3-astra:max; do
-    [ "$(fam "$r")" = "$1" ] || c="${c:+$c,}$r"
+    case " $* " in *" $(fam "$r") "*) ;; *) c="${c:+$c,}$r" ;; esac
   done
   echo "$c"
 }
@@ -39,8 +39,9 @@ case "$LANE" in
   *)
     # a verification lane named after its own brief (EXP-U57 checks EXP-11369-SIDECHAN) names the finder's family here
     if [ -s exclude_family ]; then
-      DOM=$(head -n1 exclude_family)
-      export REFUSAL_FALLBACK_CHAIN=$(chain_without "$DOM")
+      # One family per line: a finder that ran on two families (EXP-U36: Claude and Gemini) excludes both (17 Dec).
+      DOM=$(grep -v '^[[:space:]]*$' exclude_family | paste -sd' ' -)
+      export REFUSAL_FALLBACK_CHAIN=$(chain_without $DOM)
       echo "$(date -u +%FT%TZ) refusal fallback chain without $DOM (exclude_family): $REFUSAL_FALLBACK_CHAIN" >> family.note
     fi
     ;;
