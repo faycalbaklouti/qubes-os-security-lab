@@ -5,7 +5,7 @@
  "body": "Untrusted software in an HVM without a Xen PV network driver, such as Windows without the Qubes Windows Tools network driver, keeps sending traffic through the old net qube after the user changes netvm while the HVM runs. `qvm-prefs`, `qvm-ls` and Qube Manager show the new value, so the user believes the qube is cut off, or routed through sys-whonix or a VPN qube, when it isn't. The issue's Linux reproducer showed this on Qubes OS 4.3.2. After `qvm-prefs <hvm> netvm <other>` exited 0, 19 of its packets in 20 s still arrived in the old net qube and none in the new one. With netvm set to none, they kept arriving too.\n\nThe stubdomain backs the emulated card with its own network interface, but a netvm change moves only the guest's interface. Until the toolstack moves the stubdomain's interface too, qubesd refuses a netvm change while the qube's stubdomain has a network interface. The error says to shut the qube down first. The Linux stubdomain removes its interface when the guest's PV drivers unplug the emulated card, so an HVM with PV network drivers can still switch while running.\n\nThe real fix belongs in libxl and the stubdomain.\n\nA `default_netvm` change checks all qubes using the default before detaching any. A change or reset is refused if any affected HVM runs on the default net qube, and the error names that qube. For a paused HVM using its emulated card, qubesd now refuses the change immediately instead of waiting for resume (code review only, untested).\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI ran the issue's Linux HVM reproducer on nested Qubes OS 4.3.2 with the Linux stubdomain, not on real hardware. On signed `qubes-core-dom0` 4.3.55-1, tested before and after the patched package, both commands (to another net qube and to none) exited 0 and the HVM's packets kept arriving in the old net qube. With the patched `release4.3` package, both were refused with exit 1 and netvm stayed unchanged. PV, PVH and PV-driver HVM qubes still change net qubes while running, a refused `default_netvm` change leaves the other qubes connected, and the two new unit tests and CI's commands give each commit the same results as `main`. I didn't test a Windows guest or the MiniOS stubdomain, and the full logs are at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-core-admin__1029-r3/README.md.\n\n</details>\n\n<details><summary>Decisive lines</summary>\n\nSigned 4.3.55-1:\n\n```\n### 19:40:23 qvm-prefs test-hvm netvm test-fwb\n    exit code 0\n    test-hvm     netvm=test-fwb   ip=10.137.0.25  running  vif: backend-domid=115 state=1  \n    test-hvm-dm  stubdomain vif: backend-domid=114 state=4  \n  19:40:55 capture 2-after-netvm-fwb: UDP packets arriving in each net qube during 20 s, by sending qube\n    in test-fwa   hvm=19\n    in test-fwb   hvm=0\n```\n\nWith this change:\n\n```\n### 19:49:52 qvm-prefs test-hvm netvm test-fwb\nqvm-prefs: error: Cannot change netvm of test-hvm until it is shut down: its emulated network card would stay connected to the old netvm\n    exit code 1\n```\n\n</details>\n\nRelated to QubesOS/qubes-issues#6829\n\nWritten with AI assistance: users reported the bug, and AI models wrote the patch and this text and ran the tests on a nested Qubes OS 4.3.2 system, with no check by hand (models: code by Claude Fable 5.2 and Claude Opus 5.5; text by Claude Opus 5.5; review by Claude Opus 5.5, Claude Fable 5.2, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon).\n",
  "state": "OPEN",
  "createdAt": "2026-12-14T03:54:59Z",
- "updatedAt": "2026-12-17T04:40:16Z",
+ "updatedAt": "2026-12-17T09:07:53Z",
  "url": "https://github.com/QubesOS/qubes-core-admin/pull/1029",
  "author": {
   "login": "faycalbaklouti"
@@ -270,6 +270,56 @@
         "login": "faycalbaklouti"
        },
        "url": "https://github.com/QubesOS/qubes-core-admin/pull/1029#discussion_r4957341345"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "ben-grande"
+    },
+    "authorAssociation": "CONTRIBUTOR",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-17T09:03:44Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-admin/pull/1029#pullrequestreview-6388097908",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubes/app.py",
+       "line": 2052,
+       "originalLine": 2052,
+       "body": "> Moving `detach_network()` to `property-set:netvm` would keep the earlier qubes attached when a later check refuses. I haven't tried it yet because we're still discussing whether to keep this PR in the other thread. If it closes, the first pass goes with it.\r\n\r\nIt is worth it, because in the future, there might be a some rejection/exception raised on `property-pre-set:netvm`, and `pre_event` handlers should really avoid writing things. Even if it is a PR separate from this one.",
+       "createdAt": "2026-12-17T09:03:44Z",
+       "author": {
+        "login": "ben-grande"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-admin/pull/1029#discussion_r4959664519"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "ben-grande"
+    },
+    "authorAssociation": "CONTRIBUTOR",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-17T09:07:53Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-admin/pull/1029#pullrequestreview-6388157978",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubes/vm/mix/net.py",
+       "line": 622,
+       "originalLine": 622,
+       "body": "> Should I close this PR in favour of those two PRs? Should I instead write integration tests for the switch on both normal and Windows HVMs?\r\n\r\nYes. Even if both PRs on vmm-xen amd vmm-xen-stubdom-linux are merged, it is worth it to have regression tests.",
+       "createdAt": "2026-12-17T09:07:53Z",
+       "author": {
+        "login": "ben-grande"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-admin/pull/1029#discussion_r4959710479"
       }
      ]
     }

@@ -5,7 +5,7 @@
  "body": "`qvm-usb detach` failed because the cached attachment list named the frontend qube as the backend. A failed attach left the device listed as attached. A failed detach hid a still-attached device.\n\nThe first commit reverts 9d4e53d to restore fbe494a unchanged. Two fixes follow. The device now lists the cached backend, where dom0 sends the detach request and reads the description from QubesDB. The attach and detach handlers update the cache before calling qrexec and now restore the entry in the same port map if the service fails.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI tested on bare-metal Qubes OS 4.3.2 with two temporary Fedora 44 app qubes and a dummy_hcd USB mass-storage gadget in the backend. dom0 ran signed stock 4.3.6, then local builds of the cache commit alone and this branch. With the cache commit alone, detach failed after a normal attach and after a qubesd restart. A failed attach left the device listed as attached. This branch matches stock 4.3.6 on normal attach and detach, detach after a qubesd restart and both failures. All three new tests fail on 4591e95 (just before the revert). All 18 pass here. Reverting only the rollback makes both failure tests fail again. mypy passes. I tested one backend and one device without the Devices Widget. To force failures, I moved qubes.USBAttach away in the frontend and made qubes.USBDetach exit 1.\n\nFull logs, scripts and the commits as patches: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a785a52e3d25b93e07bd5a7cc00acddafb665cf7/proofs/QubesOS__qubes-app-linux-usb-proxy__65-cache-review/README.md\n\n</details>\n\n<details><summary>Cache restored without fixes (first commit only)</summary>\n\n```\n$ qvm-usb attach work sys-usb:1-1\nrc=0\n$ qvm-usb detach work sys-usb:1-1\nError: Device detach failed:  Device 1-1 not found or not attached to any VM!_\nrc=1\n--- failed attach (qubes.USBAttach moved away in work)\n$ qvm-usb attach work sys-usb:1-1\nError: qubes-usb-proxy not installed in the VM\n>>> list(app.domains['work'].devices['usb'].get_attached_devices())\n  1 attached\n  backend_domain=work port_id=1-1\n```\n\n</details>\n\n<details><summary>With this PR</summary>\n\n```\n$ qvm-usb attach work sys-usb:1-1\nrc=0\n$ qvm-usb list sys-usb\nsys-usb:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  work (attached)\n$ qvm-usb detach work sys-usb:1-1\nrc=0\n--- attach, restart qubesd, detach\n$ qvm-usb attach work sys-usb:1-1\nrc=0\n$ systemctl restart qubesd\n$ qvm-usb detach work sys-usb:1-1\nrc=0\n--- failed attach (qubes.USBAttach moved away in work)\n$ qvm-usb attach work sys-usb:1-1\nError: qubes-usb-proxy not installed in the VM\n>>> list(app.domains['work'].devices['usb'].get_attached_devices())\n  0 attached\n--- failed detach (qubes.USBDetach exits 1), then detach again with it restored\n$ qvm-usb detach work sys-usb:1-1\nError: Device detach failed:\n>>> list(app.domains['work'].devices['usb'].get_attached_devices())\n  1 attached\n  backend_domain=sys-usb port_id=1-1\n$ qvm-usb detach work sys-usb:1-1\nrc=0\n```\n\n</details>\n\n<details><summary>Unit tests</summary>\n\n```\n--- new tests on 4591e95 (cache, no fixes)\n$ python3 -m unittest -v qubesusbproxy.tests.TC_30_USBProxy_core3\nqubesusbproxy.core3ext.QubesUSBException: Device sys-usb:1-1 not connected to VM front-vm\nFAILED (failures=2, errors=1)\n\n--- this branch with only the rollback fix reverted\nFAIL: qubesusbproxy.tests/TC_30_USBProxy_core3/test_032_failed_attach_not_listed\nAssertionError: Lists differ: [(sys-usb+1-1:1a0a:badd:Device:uffff00u020600u0a0000, {})] != []\nFAIL: qubesusbproxy.tests/TC_30_USBProxy_core3/test_033_failed_detach_still_listed\nAssertionError: Lists differ: [] != [sys-usb+1-1]\n\n--- this branch\nRan 18 tests in 0.757s\nOK\n```\n\n</details>\n\nRelated to QubesOS/qubes-issues#11379\n\nWritten with AI assistance: Claude Opus 5.5 wrote and tested the fixes on Qubes OS, Claude Fable 5.1 drafted this text, and GPT 6.3 Astra reviewed both, with nothing checked by hand.\n",
  "state": "OPEN",
  "createdAt": "2026-12-11T20:37:49Z",
- "updatedAt": "2026-12-16T20:17:25Z",
+ "updatedAt": "2026-12-17T09:30:03Z",
  "url": "https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65",
  "author": {
   "login": "faycalbaklouti"
@@ -113,6 +113,53 @@
         "login": "faycalbaklouti"
        },
        "url": "https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65#discussion_r4951261735"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "ben-grande"
+    },
+    "authorAssociation": "CONTRIBUTOR",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-17T09:30:02Z",
+    "body": "I have reviewed the commits. It is fine to squash the first and second commits together, so if something happens, Marek has to revert a single commit.",
+    "url": "https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65#pullrequestreview-6388377284",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubesusbproxy/core3ext.py",
+       "line": 717,
+       "originalLine": 717,
+       "body": "Invalidate the cache in any exception that happens. `QubesVM.run_service` can raise `QubesVMNotRunningError` if domain is paused.",
+       "createdAt": "2026-12-17T09:23:29Z",
+       "author": {
+        "login": "ben-grande"
+       },
+       "url": "https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65#discussion_r4959885534"
+      },
+      {
+       "path": "qubesusbproxy/core3ext.py",
+       "line": 756,
+       "originalLine": 756,
+       "body": "https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65/changes/1408a04e7603b9cf8828adf11d0b0afc503bb083#r4959885534",
+       "createdAt": "2026-12-17T09:23:49Z",
+       "author": {
+        "login": "ben-grande"
+       },
+       "url": "https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65#discussion_r4959889468"
+      },
+      {
+       "path": "qubesusbproxy/core3ext.py",
+       "line": 698,
+       "originalLine": 698,
+       "body": "I don't like that the cache changed before the attach/detach is really made. Can you avoid the duplicated events?",
+       "createdAt": "2026-12-17T09:27:51Z",
+       "author": {
+        "login": "ben-grande"
+       },
+       "url": "https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65#discussion_r4959935515"
       }
      ]
     }
