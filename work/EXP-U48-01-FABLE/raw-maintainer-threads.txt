@@ -1,0 +1,299 @@
+core remaining 25 reset 1797481570
+===== fwupd/fwupd/issues/8821/comments?per_page=100 n= 10 remaining 24
+-- hughsie 2025-05-21 https://github.com/fwupd/fwupd/issues/8821#issuecomment-2898490484
+I have no idea I'm afraid. If you simplify things a bit (i.e. a Fedora install with out xen or Qubes in the mix) do you see the same thing? Long term I think we have to deprecate flashrom direct hardware access and get vendors to support and use the mtd interface for bios updates.
+-- marmarek 2025-05-21 https://github.com/fwupd/fwupd/issues/8821#issuecomment-2899036585
+I have an idea what is going on here. I guess `fork()` is not happy about copying those `/dev/mem` mappings to the new process. If they are indeed needed to remain mapped all the time in the main `fwupd` process, I think they should be marked with `MADV_DONTFORK`. `gpg` (or any other child process) shouldn't really have them anyway.
+-- hughsie 2025-05-22 https://github.com/fwupd/fwupd/issues/8821#issuecomment-2901400755
+That all sounds plausible; but we don't manually fork -- we rely on systemd to manage the service startup. But back a bit; if GPG doesn't work we're supposed to use PKCS#7 signatures too -- did you compile jcat without gnutls support perhaps?
+-- marmarek 2025-05-22 https://github.com/fwupd/fwupd/issues/8821#issuecomment-2901495372
+> but we don't manually fork
+
+You don't, but gpgme does, see the log above.
+
+> if GPG doesn't work we're supposed to use PKCS#7 signatures too -- did you compile jcat without gnutls support perhaps?
+
+I do something sneaky here, I remove it from the jcat file. fwupd in Qubes OS runs in dom0 and dom0 doesn't have direct network access. It can only access data that a [wrapper](https://github.com/fwupd/fwupd/tree/main/contrib/qubes) fetched, and that wrapper does its own signature check, and discards anything that it didn't check. It currently handles only GPG (using Sequoia), as all the PKCS#7 implementations we found we consider too fragile to run in dom0 on data fetched from the internet... This design makes issues like CVE-2020-10759 much less likely to affect us.
+-- hughsie 2025-05-22 https://github.com/fwupd/fwupd/issues/8821#issuecomment-2901700249
+Okay, I guess that's fine -- but I think you're going to have to submit the fix I'm afraid.
+-- marmarek 2025-05-22 https://github.com/fwupd/fwupd/issues/8821#issuecomment-2901760960
+Can you hint where those mappings are made? Simple grep in `plugins/flashrom` doesn't say...
+-- hughsie 2026-03-02 https://github.com/fwupd/fwupd/issues/8821#issuecomment-3983482686
+I think we should close thing now, since we dropped GPG support in 575b0f08281799962e8fbf6ac2ff570066fa3fe7 recently. I think I've updated all the qubes stuff to use JCat instead.
+-- marmarek 2026-03-02 https://github.com/fwupd/fwupd/issues/8821#issuecomment-3983906202
+> I think I've updated all the qubes stuff to use JCat instead.
+
+While dropping GPG support is totally understandable, I'm not very happy about JCat either... The qubes wrapper verifies its selected parts separately for a reason (for example to avoid issues like https://github.com/advisories/GHSA-phhj-vpf5-5666). Plus PKCS#7 also isn't exactly easy to get right. How test coverage of jcat-tool looks like?
+-- hughsie 2026-03-02 https://github.com/fwupd/fwupd/issues/8821#issuecomment-3983931170
+> How test coverage of jcat-tool looks like
+
+https://github.com/hughsie/libjcat/blob/main/libjcat/jcat-self-test.c -- but I don't think the solution to "we don't trust your crypto" should be "we're doing to do our own crypto instead".
+-- marmarek 2026-03-02 https://github.com/fwupd/fwupd/issues/8821#issuecomment-3983942530
+It isn't really "instead", it's more "add extra pre-verification _too_". So, you'd need two, similar bugs to bypass it.
+===== QubesOS/qubes-issues/issues/10869/comments?per_page=100 n= 14 remaining 23
+-- marmarek 2026-05-06 https://github.com/QubesOS/qubes-issues/issues/10869#issuecomment-4392362618
+> Regarding a possible fix: The only signatures left in the jcat file are two p7b (PKCS7) signatures. (Apparently one is post-quantum and the other isn't.) Assuming the requirement of Qubes OS's security model is to verify one of these signatures with low attack surface before passing the data on to fwupd in dom0, we would have to find a tool to do that. Alternatively, we could try to convince LVFS to start publishing a PGP signature again. (In a quick web search, I wasn't able to find an announcement or rationale for the decision.)
+
+https://github.com/fwupd/fwupd/issues/8821#issuecomment-3983906202
+
+It seems the fwupd maintainer don't like pgp signature, because GnuPG implementation specifically is ugly - which if fair, but it isn't the only implementation. Anyway, I don't think there is a chance to convince them to restore PGP signatures.
+
+> Broader lesson: qubes-fwupd is making a bunch of assumptions about LVFS internals that have proven fragile ([#10315](https://github.com/QubesOS/qubes-issues/issues/10315), [#10544](https://github.com/QubesOS/qubes-issues/issues/10544), and now this). Is there anything we can/should do to make qubes-fwupd more maintainable long-term? Maybe ask the LVFS project to test their changes on Qubes OS before deploying to the production service so we have a chance to react and discuss solutions before ordinary Qubes OS users are broken? Is there any hope LVFS would agree to that, or are we just not important to them? I'm not familiar with the bac
+-- mattmccutchen 2026-05-08 https://github.com/QubesOS/qubes-issues/issues/10869#issuecomment-4409278370
+Thanks marmarek for the helpful response.
+
+Re verifying the PKCS#7 files: The first thing to note is that `firmware.xml.zst` is signed by a certificate in the p7b file, which is in turn signed by `/etc/pki/fwupd-metadata/LVFS-CA.pem`.  So to replicate what fwupd is doing, we would need a tool capable of certificate path validation, at least in this simple case.  Alternatively, we could hard-code the expected leaf certificate if the tool offers a suitable API, though then qubes-fwupd would break if LVFS changes the leaf certificate.  I don't know if LVFS actually needs the ability to change the leaf signing key without prior notice, given that they didn't have that ability with PGP, so they might agree to warn us before changing it.
+
+Here's what I found for tools that do the actual verification in a memory-safe language:
+
+1. The Java version of [Bouncy Castle](https://www.bouncycastle.org/) looks promising to me.  It's already [in Fedora](https://src.fedoraproject.org/rpms/bouncycastle) and supports full PKCS#7 verification.  In terms of logic errors, I don't know if Bouncy Castle is hardened to the same level as Sequoia, but at least it's an independent implementation compared to GnuTLS (which appears to be what jcat uses), so it's another hoop for an attacker to jump through.  We would just need to write a simple command-line wrapper to be called by the qubes-fwupd Python code.  Possible downside: we would need a JVM, and the one available in Fedora is big (~~50 MB download,
+-- marmarek 2026-07-02 https://github.com/QubesOS/qubes-issues/issues/10869#issuecomment-4861490248
+Given all the above, I think we are left with two options:
+1. Hardcode leaf certificate and go the Rust `cryptographic-message-syntax` route.
+2. Use openssl command.
+
+The latter sounds more future-proof, especially if we'd need to backport security fixes to the crypto library (that rust crate has 0.x version, which means it doesn't promise any API stability). 
+-- marmarek 2026-07-05 https://github.com/QubesOS/qubes-issues/issues/10869#issuecomment-4887909570
+> Regarding the settings needed for signature verification if a suitable tool were found: Currently, the non-post-quantum p7b file comes later in the jcat file and consequently "wins" during extraction (see [#10315](https://github.com/QubesOS/qubes-issues/issues/10315))
+
+Ordering seems to be intentional, libjcat README suggests putting more compatible files later: https://github.com/hughsie/libjcat#large-payloads (this is in context of --target option, but it suggests ordering is taken into consideration).
+If we'd need to extract the other one, I see two options:
+1. Extract jcat manually (it's simple: ungzip and then parse json)
+2. Use `from gi.repository import Jcat` in python.
+-- qubesos-bot 2026-07-09 https://github.com/QubesOS/qubes-issues/issues/10869#issuecomment-4921088543
+**Automated announcement from [builder-github]**
+
+The package `fwupd` has been pushed to the `r4.3` testing repository for the Debian template.
+To test this update, first enable the testing repository in `/etc/apt/sources.list.d/qubes-*.list` by uncommenting the line containing `bookworm-testing` (or appropriate equivalent for your template version), then use the standard update command:
+```
+sudo apt-get update && sudo apt-get dist-upgrade
+```
+[Changes included in this update][commits]
+
+[builder-github]: https://github.com/QubesOS/qubes-builder-github
+[commits]: https://github.com/QubesOS/qubes-fwupd/compare/c6c41943159dc0f2b1c956e6e5e7c0be442c8f2c...78180e9dd087c4af039d657f23a64187ad35c65a
+
+-- qubesos-bot 2026-07-09 https://github.com/QubesOS/qubes-issues/issues/10869#issuecomment-4921112675
+**Automated announcement from [builder-github]**
+
+The package `fwupd` has been pushed to the `r4.3` testing repository for the Debian template.
+To test this update, first enable the testing repository in `/etc/apt/sources.list.d/qubes-*.list` by uncommenting the line containing `trixie-testing` (or appropriate equivalent for your template version), then use the standard update command:
+```
+sudo apt-get update && sudo apt-get dist-upgrade
+```
+[Changes included in this update][commits]
+
+[builder-github]: https://github.com/QubesOS/qubes-builder-github
+[commits]: https://github.com/QubesOS/qubes-fwupd/compare/c6c41943159dc0f2b1c956e6e5e7c0be442c8f2c...78180e9dd087c4af039d657f23a64187ad35c65a
+
+-- qubesos-bot 2026-07-09 https://github.com/QubesOS/qubes-issues/issues/10869#issuecomment-4921839775
+**Automated announcement from [builder-github]**
+
+The component `fwupd` (including package `fwupd`) has been pushed to the `r4.3` testing repository for the Fedora template.
+To test this update, please install it with the following command:
+```
+sudo dnf update --enablerepo=qubes-vm-r4.3-current-testing
+```
+[Changes included in this update][commits]
+
+[builder-github]: https://github.com/QubesOS/qubes-builder-github
+[commits]: https://github.com/QubesOS/qubes-fwupd/compare/c6c41943159dc0f2b1c956e6e5e7c0be442c8f2c...78180e9dd087c4af039d657f23a64187ad35c65a
+
+-- qubesos-bot 2026-07-09 https://github.com/QubesOS/qubes-issues/issues/10869#issuecomment-4921871953
+**Automated announcement from [builder-github]**
+
+The component `fwupd` (including package `fwupd`) has been pushed to the `r4.3` testing repository for the Fedora template.
+To test this update, please install it with the following command:
+```
+sudo dnf update --enablerepo=qubes-vm-r4.3-current-testing
+```
+[Changes included in this update][commits]
+
+[builder-github]: https://github.com/QubesOS/qubes-builder-github
+[commits]: https://github.com/QubesOS/qubes-fwupd/compare/c6c41943159dc0f2b1c956e6e5e7c0be442c8f2c...78180e9dd087c4af039d657f23a64187ad35c65a
+
+-- qubesos-bot 2026-07-09 https://github.com/QubesOS/qubes-issues/issues/10869#issuecomment-4921920742
+**Automated announcement from [builder-github]**
+
+The component `fwupd` (including package `fwupd`) has been pushed to the `r4.3` testing repository for the Fedora template.
+To test this update, please install it with the following command:
+```
+sudo dnf update --enablerepo=qubes-vm-r4.3-current-testing
+```
+[Changes included in this update][commits]
+
+[builder-github]: https://github.com/QubesOS/qubes-builder-github
+[commits]: https://github.com/QubesOS/qubes-fwupd/compare/c6c41943159dc0f2b1c956e6e5e7c0be442c8f2c...78180e9dd087c4af039d657f23a64187ad35c65a
+
+-- qubesos-bot 2026-07-09 https://github.com/QubesOS/qubes-issues/issues/10869#issuecomment-4921943593
+**Automated announcement from [builder-github]**
+
+The component `fwupd` (including package `fwupd`) has been pushed to the `r4.3` testing repository for the Fedora template.
+To test this update, please install it with the following command:
+```
+sudo dnf update --enablerepo=qubes-vm-r4.3-current-testing
+```
+[Changes included in this update][commits]
+
+[builder-github]: https://github.com/QubesOS/qubes-builder-github
+[commits]: https://github.com/QubesOS/qubes-fwupd/compare/c6c41943159dc0f2b1c956e6e5e7c0be442c8f2c...78180e9dd087c4af039d657f23a64187ad35c65a
+
+-- qubesos-bot 2026-07-21 https://github.com/QubesOS/qubes-issues/issues/10869#issuecomment-5034684686
+**Automated announcement from [builder-github]**
+
+The package `fwupd` has been pushed to the `r4.3` stable repository for the Debian template.
+To install this update, please use the standard update command:
+```
+sudo apt-get update && sudo apt-get dist-upgrade
+```
+[Changes included in this update][commits]
+
+[builder-github]: https://github.com/QubesOS/qubes-builder-github
+[commits]: https://github.com/QubesOS/qubes-fwupd/compare/c6c41943159dc0f2b1c956e6e5e7c0be442c8f2c...78180e9dd087c4af039d657f23a64187ad35c65a
+
+-- qubesos-bot 2026-07-21 https://github.com/QubesOS/qubes-issues/issues/10869#issuecomment-5034697028
+**Automated announcement from [builder-github]**
+
+The package `fwupd` has been pushed to the `r4.3` stable repository for the Debian template.
+To install this update, please use the standard update command:
+```
+sudo apt-get update && sudo apt-get dist-upgrade
+```
+[Changes included in this update][commits]
+
+[builder-github]: https://github.com/QubesOS/qubes-builder-github
+[commits]: https://github.com/QubesOS/qubes-fwupd/compare/c6c41943159dc0f2b1c956e6e5e7c0be442c8f2c...78180e9dd087c4af039d657f23a64187ad35c65a
+
+-- qubesos-bot 2026-07-21 https://github.com/QubesOS/qubes-issues/issues/10869#issuecomment-5034697469
+**Automated announcement from [builder-github]**
+
+The component `fwupd` (including package `fwupd`) has been pushed to the `r4.3` stable repository for the Fedora template.
+To install this update, please use the standard update command:
+```
+sudo dnf update
+```
+[Changes included in this update][commits]
+
+[builder-github]: https://github.com/QubesOS/qubes-builder-github
+[commits]: https://github.com/QubesOS/qubes-fwupd/compare/c6c41943159dc0f2b1c956e6e5e7c0be442c8f2c...78180e9dd087c4af039d657f23a64187ad35c65a
+
+-- qubesos-bot 2026-07-21 https://github.com/QubesOS/qubes-issues/issues/10869#issuecomment-5034706098
+**Automated announcement from [builder-github]**
+
+The component `fwupd` (including package `fwupd`) has been pushed to the `r4.3` stable repository for the Fedora template.
+To install this update, please use the standard update command:
+```
+sudo dnf update
+```
+[Changes included in this update][commits]
+
+[builder-github]: https://github.com/QubesOS/qubes-builder-github
+[commits]: https://github.com/QubesOS/qubes-fwupd/compare/c6c41943159dc0f2b1c956e6e5e7c0be442c8f2c...78180e9dd087c4af039d657f23a64187ad35c65a
+
+===== fwupd/fwupd/issues/9938/comments?per_page=100 n= 4 remaining 22
+-- coderabbitai[bot] 2026-02-24 https://github.com/fwupd/fwupd/pull/9938#issuecomment-3954328126
+<!-- This is an auto-generated comment: summarize by coderabbit.ai -->
+<!-- This is an auto-generated comment: review paused by coderabbit.ai -->
+
+> [!NOTE]
+> ## Reviews paused
+> 
+> It looks like this branch is under active development. To avoid overwhelming you with review comments due to an influx of new commits, CodeRabbit has automatically paused this review. You can configure this behavior by changing the `reviews.auto_review.auto_pause_after_reviewed_commits` setting.
+> 
+> Use the following commands to manage reviews:
+> - `@coderabbitai resume` to resume automatic reviews.
+> - `@coderabbitai review` to trigger a single review.
+> 
+> Use the checkboxes below for quick actions:
+> - [ ] <!-- {"checkboxId": "7f6cc2e2-2e4e-497a-8c31-c9e4573e93d1"} --> ▶️ Resume reviews
+> - [ ] <!-- {"checkboxId": "e9bb8d72-00e8-4f67-9cb2-caf3b22574fe"} --> 🔍 Trigger review
+
+<!-- end of auto-generated comment: review paused by coderabbit.ai -->
+
+No actionable comments were generated in the recent review. 🎉
+
+<details>
+<summary>ℹ️ Recent review info</summary>
+
+**Configuration used**: Organization UI
+
+**Review profile**: CHILL
+
+**Plan**: Pro
+
+<details>
+<summary>📥 Commits</summary>
+
+Reviewing files that changed from the base of the PR and between 555f8efb4ce089cb588bb6d07277869dee1703be and 0950fb310242f8bb366d5f4b1ee3b5c091a8c821.
+
+</details>
+
+<details>
+<summary>📒 Files selected for processing (21)</summary>
+
+* `SECURITY.md`
+* `contrib/ci/README.md`
+* `contrib/ci/dependencies.xml`
+* `contrib/free
+-- hughsie 2026-02-26 https://github.com/fwupd/fwupd/pull/9938#issuecomment-3967291167
+> I noticed the spec file for fedora probably needs some cleanup too
+
+ohh, howso?
+-- superm1 2026-02-26 https://github.com/fwupd/fwupd/pull/9938#issuecomment-3967314196
+```
+mkdir -p --mode=0700 $RPM_BUILD_ROOT%{_localstatedir}/lib/fwupd/gnupg
+```
+
+and 
+```
+%ghost %{_localstatedir}/lib/fwupd/gnupg
+```
+-- superm1 2026-02-26 https://github.com/fwupd/fwupd/pull/9938#issuecomment-3967316682
+I'd say `grep` the tree in case there is anything else, that just was back of my mind
+===== fwupd/fwupd/issues/10268/comments?per_page=100 n= 7 remaining 21
+-- coderabbitai[bot] 2026-05-08 https://github.com/fwupd/fwupd/pull/10268#issuecomment-4405977580
+<!-- This is an auto-generated comment: summarize by coderabbit.ai -->
+[![Review Change Stack](https://storage.googleapis.com/coderabbit_public_assets/review-stack-in-coderabbit-ui.svg)](https://app.coderabbit.ai/change-stack/fwupd/fwupd/pull/10268)
+<!-- This is an auto-generated comment: review paused by coderabbit.ai -->
+
+> [!NOTE]
+> ## Reviews paused
+> 
+> It looks like this branch is under active development. To avoid overwhelming you with review comments due to an influx of new commits, CodeRabbit has automatically paused this review. You can configure this behavior by changing the `reviews.auto_review.auto_pause_after_reviewed_commits` setting.
+> 
+> Use the following commands to manage reviews:
+> - `@coderabbitai resume` to resume automatic reviews.
+> - `@coderabbitai review` to trigger a single review.
+> 
+> Use the checkboxes below for quick actions:
+> - [ ] <!-- {"checkboxId": "7f6cc2e2-2e4e-497a-8c31-c9e4573e93d1"} --> ▶️ Resume reviews
+> - [ ] <!-- {"checkboxId": "e9bb8d72-00e8-4f67-9cb2-caf3b22574fe"} --> 🔍 Trigger review
+
+<!-- end of auto-generated comment: review paused by coderabbit.ai -->
+<!-- walkthrough_start -->
+
+<details>
+<summary>📝 Walkthrough</summary>
+
+## Walkthrough
+
+Adds an install subcommand and get-remotes to the Qubes fwupdmgr CLI, extends flags (--sha, --allow-older, --allow-reinstall, --force), forwards allow/force into update discovery and install, adds release-resolution and dom0 installation helpers, improves jcat-tool verification parsing to ac
+-- hughsie 2026-05-08 https://github.com/fwupd/fwupd/pull/10268#issuecomment-4405987318
+@philipanda are any of the coderabbit review suggestions sensible? Ideologically this looks fine for me.
+-- philipanda 2026-05-08 https://github.com/fwupd/fwupd/pull/10268#issuecomment-4406035408
+> @philipanda are any of the coderabbit review suggestions sensible? Ideologically this looks fine for me.
+
+I'll look into them in a bit.
+
+@SergiiDmytruk @filipleple would you like to comment on the changes?
+@marmarek I think it will be interesting to you, I'd be grateful for some comments.
+-- hughsie 2026-05-18 https://github.com/fwupd/fwupd/pull/10268#issuecomment-4477021556
+@philipanda can you rebase and squash down please
+-- hughsie 2026-05-19 https://github.com/fwupd/fwupd/pull/10268#issuecomment-4486013458
+@philipanda there's a precommit failure-- can you take a look please.
+-- philipanda 2026-05-19 https://github.com/fwupd/fwupd/pull/10268#issuecomment-4486791050
+@hughsie it's fixed now, but there's still a serious comment from @marmarek to be resolved
+(https://github.com/fwupd/fwupd/pull/10268#discussion_r3209255504)
+-- philipanda 2026-05-27 https://github.com/fwupd/fwupd/pull/10268#issuecomment-4552333639
+@hughsie I think we're good to go here
+===== QubesOS/qubes-fwupd/issues/11/comments?per_page=100 n= 0 remaining 20

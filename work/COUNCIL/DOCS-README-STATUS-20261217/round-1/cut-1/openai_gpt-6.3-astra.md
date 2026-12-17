@@ -1,0 +1,3 @@
+REPLACE "He closed it on 13 Dec after pushing patches to the `08beta` and `09alpha` branches." WITH "He closed it on 13 Dec after patching `08beta` and `09alpha`." because the branch names already identify where the patches went.
+REPLACE "Both now refuse an unencrypted archive unless `--encrypt=off` is given." WITH "Both now require `--encrypt=off` for unencrypted archives." because the shorter sentence states the same behavior directly.
+REPLACE "the fix is in the 08beta and 09alpha branches since 13 December (commits 736a4b1654 and b0e1597237 on 08beta, a25784208b on 09alpha)." WITH "both branches have had the fix since 13 December (08beta: 736a4b1654 and b0e1597237; 09alpha: a25784208b)." because each branch name need appear only once alongside its commits.

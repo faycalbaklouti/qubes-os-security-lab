@@ -1,0 +1,33 @@
+# PLAN: EXP-U48-01-FABLE, fwupd/fwupd contrib/qubes metadata signature check
+
+Author: Claude Opus 5.5 (writer gate: Fable unavailable at lane start). Base: fwupd/fwupd main c1774c693 (16 Dec 2026).
+
+## Problem
+On fwupd 2.1.1 to 2.1.10 and main, dom0's `qubes-fwupdmgr` trusts UpdateVM metadata when `jcat-tool verify` exits 0, and it also exits 0 for a .jcat that holds only a SHA-256 of a forged file (no signature). `update-heads` then parses that metadata itself and writes the .cab's `firmware.rom` to `/boot/updates/<version>/` in dom0, so a compromised UpdateVM picks the ROM; the fwupd daemon, which requires a signature (`FU_JCAT_VERIFY_FLAG_REQUIRE_SIGNATURE`, src/fu-engine.c), never sees that metadata.
+
+## Owner (C1.2)
+1. Owner: `FwupdReceiveUpdates.handle_metadata_update()` in contrib/qubes/src/fwupd_receive_updates.py, the gate that moves UpdateVM files into dom0's trusted metadata dir ("# verified, move into trusted dir"); `_jcat_verification()` is its only check. `refresh` and `update-heads` both pass through it.
+2. Existing helper: Qubes OS ships `_p7b_verification()` (openssl CMS over the exact bytes, `-CAfile /etc/pki/fwupd-metadata/LVFS-CA.pem -purpose codesign`) as downstream patch 0011 in QubesOS/qubes-fwupd since July 2026. The VM side upstream still writes `<metadata>.p7b` with `jcat-tool export`; dom0 stopped reading it in 575b0f082.
+3. Siblings: `handle_fw_update()` checks archives against the SHA-256 from the (now signed) metadata; unchanged.
+4. Places this patch will change: `fwupd_receive_updates.py` only (import, one constant, one method, the copy block and one call in `handle_metadata_update()`); tests in `test/test_qubes_fwupdmgr.py`.
+
+## Options
+A. Port patch 0011's `_p7b_verification()` and call it in `handle_metadata_update()` after the existing jcat check; copy the `.p7b` the VM already exports. `_jcat_verification()` and `--ignore-postquantum` stay as they are. About 60 added lines, no new dependency (openssl is in dom0 and Qubes' package already runs it).
+B. Replace the jcat-tool subprocess with libjcat's `Jcat.Context.verify_item(..., REQUIRE_CHECKSUM | REQUIRE_SIGNATURE)` through GObject introspection, over the exact bytes (the daemon's rule: all checksums, one valid signature). Fewer lines, and the post-quantum output parser would become unnecessary; but it adds a runtime dependency on the Jcat typelib, orphans the May 2026 `--ignore-postquantum` option, and fwupd merged libjcat into itself in April 2026 (ce55a6b61), so depending on the external library goes against the project's direction.
+C. In `heads_update()`, call `refresh_metadata()` instead of `_download_metadata()` so the daemon verifies before the wrapper parses. 1-3 lines, but it fixes a caller, not the gate (unsigned files still land in the trusted dir), needs the `lvfs` remote enabled, refreshes the daemon as a side effect, and hands unchecked data to the daemon's parser, which the Qubes design avoids.
+D. Also require a `PASSED pkcs7` line in jcat-tool's output (the rule `_jcat_verification_without_postquantum()` uses). Rejected: jcat-tool finds the file to check by the item's ID or alias, so a jcat whose item ID is `../../trusted/firmware.xml.xz` and that carries that older file's genuine signature prints a real `PASSED pkcs7` and exits 0, also when the source is named on the command line; openssl refuses the same signature over the file dom0 would trust (raw/00-design-check-jcat-item-id.txt, jcat-tool 0.2.5 in a dom0 scratch dir, test CA). jcat-tool also prints item IDs verbatim, so lines can be forged.
+
+## Maintainers' preference (evidence)
+- marmarek (Qubes lead, most commits in contrib/qubes, 19): the wrapper "does its own signature check, and discards anything that it didn't check" (fwupd#8821, 2025-05-22); "It isn't really 'instead', it's more 'add extra pre-verification _too_'. So, you'd need two, similar bugs to bypass it." (fwupd#8821, 2026-03-02); picked "Use openssl command" as "more future-proof" (qubes-issues#10869, 2026-07-02) and shipped it as patch 0011; on fwupd#10268 he'd "prefer to skip trying to verify that signature, instead of ignoring an error" (discussion_r3209255504).
+- hughsie (fwupd maintainer, merges): "I don't think the solution to 'we don't trust your crypto' should be 'we're doing to do our own crypto instead'" (fwupd#8821, 2026-03-02); earlier "Okay, I guess that's fine" to the wrapper's own check (2025-05-22); "Ideologically this looks fine for me" on the jcat-tool workaround (fwupd#10268).
+- Choice: A. The jcat check stays, so openssl is added "too", never "instead" (hughsie's objection, marmarek's answer). It is the code the Qubes maintainer chose and ships, so Qubes can drop patch 0011 when it rebases. No new dependency, and the signature is bound to the exact bytes that become trusted.
+- Size (C3.1): no smaller change binds a signature to the file (D is bypassable, C fixes a caller); the lines are patch 0011's method plus a third copy in the existing `with` block.
+
+## Leaves out
+Rebuilding the jcat from verified parts (patch 0011 keeps it on 2.0.16; upstream dropped it in 575b0f082 and the daemon re-verifies on refresh); the VM side; `--ignore-postquantum`; replay of an older genuinely signed metadata file; the separate `_check_updatevm()` bug on main (EXP-U48-02, tracker only).
+
+## Commits and tests
+Fix commit `qubes: Require a valid PKCS#7 signature on downloaded metadata`, author faycalbaklouti, unsigned. Tests in their own commit after it, in `TestQubesFwupdmgr`: a temp test CA and signer made with openssl, `FWUPD_PKI_P7B` patched to it; one test that a detached signature over the file passes, one that a signature of other bytes and one from another CA are refused. Skipped when openssl is missing. Three arms: fail on base, pass with the fix, fail with it reverted; ruff check and ruff format as in .pre-commit-config.yaml.
+
+## End-to-end proof
+perf3bm (bare-metal Qubes OS 4.3.2 dom0, KSM off), throwaway UpdateVM without network, fwupd.org served inside it by a stand-in (finder's harness), upstream code run from a dom0 scratch copy (installed package untouched, `rpm -V` clean). Arms: stock main, patched, fix reverted. Cases: F1 forged metadata + SHA-256-only .jcat with dom0's real PKI (stock and reverted write the ROM, patched refuses); LVFS genuine metadata and .jcat fetched from fwupd.org on 17 Dec (passes the check, then "No metadata info for chosen board": LVFS has no heads.* component); G signed by a test CA standing in for the LVFS CA (ROM written); `refresh` with the genuine LVFS files on the patched code. Lab stubs identical in all arms: hwids text, UpdateVM name, scratch cache and boot dirs, and the missing wait in `_check_updatevm()` on main.

@@ -19,3 +19,6 @@ All under /srv/qubes-lab/runs/completion-20261212/COUNCIL/ (aws2 copies under /s
 | DISCLOSURE-REVIEW-20261217-rustvmm221 | 1 | patch | openai/gpt-6.3-astra (actual: gpt-6.3-astra) | blocking |
 | DISCLOSURE-REVIEW-20261217-splitssh1962 | 1 | patch | openai/gpt-6.3-astra (actual: gpt-6.3-astra) | blocking |
 | DISCLOSURE-REVIEW-20261217-xen9717 | 1 | patch | openai/gpt-6.3-astra (actual: gpt-6.3-astra) | blocking |
+| DISCLOSURE-REVIEW-20261217-p4-holdfix-plan | 1 | plan | openai/gpt-6.3-astra (actual: gpt-6.3-astra) | blocking |
+| DISCLOSURE-REVIEW-20261217-p4-holdfix-plan | 2 | plan | openai/gpt-6.3-astra (actual: gpt-6.3-astra) | clean |
+| DISCLOSURE-REVIEW-20261217-p4-holdfix | 1 | reply | cut and reader: openai/gpt-6.3-astra | clean |

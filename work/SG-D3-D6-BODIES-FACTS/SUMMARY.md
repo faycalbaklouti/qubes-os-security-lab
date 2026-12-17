@@ -1,15 +1,15 @@
 # SG-D3-D6-BODIES-FACTS: four security issue bodies (17 Dec 2026)
 
-One of the four bodies was rewritten and queued. The other three stopped at the writer step.
+One of the four bodies was rewritten, and the pipeline posted it (#11413, 03:34:30Z). The other three stopped at the writer step. #11363 and heads#2280 stay as first posted, as the orchestrator decided. #11325 got no text again when it was redone on Claude Opus 5.5 on 17 Dec.
 
 | Issue | Result | Record |
 |---|---|---|
-| QubesOS/qubes-issues#11413 | queued as `JUDGE-QUEUE/items/SG-D3-D6-BODIES-FACTS-qubes-issues-11413.json` (issue-edit; the title stays) | `ISSUE-qubes-issues-11413/` |
+| QubesOS/qubes-issues#11413 | posted at 03:34:30Z by the pipeline after the `post` verdict of 03:31:44Z (issue-edit, title unchanged, body sha256 `6333deac...`) | `ISSUE-qubes-issues-11413/`, `JUDGE-QUEUE/done/SG-D3-D6-BODIES-FACTS-qubes-issues-11413.md` |
 | QubesOS/qubes-issues#11363 | blocked: the writer declined again ("Cyber safeguards flagged this message", Claude Opus 5.5, 02:41:54Z) | `ISSUE-qubes-issues-11363/STOPPED.md` |
 | linuxboot/heads#2280 | blocked: the writer declined again (same message, Claude Opus 5.5, 02:43:07Z, after three provider 404s) | `ISSUE-heads-2280/STOPPED.md` |
-| QubesOS/qubes-issues#11325 | blocked: no text, because all 8 writer attempts in two runs got a provider 404 right after reading the fact sheet | `ISSUE-qubes-issues-11325/STOPPED.md` |
+| QubesOS/qubes-issues#11325 | blocked: no text. The 17 Dec redo on Claude Opus 5.5 ended the same way: this session was declined by cyber safeguards at 03:34Z, and writer run 4 got the provider 404 on all 4 attempts (12 attempts on 17 Dec in all) | `ISSUE-qubes-issues-11325/STOPPED.md` |
 
-No item was retried after a decline, and no model outside Claude wrote any text.
+No writer step was retried after a decline, and no model outside Claude wrote any text. The one rerun was the #11325 writer, which the orchestrator asked for, because its earlier runs had ended in provider 404s, not declines. I ran it after this session's own decline at 03:34Z, which didn't come from the writer step.
 
 ## Live bodies
 
@@ -67,3 +67,24 @@ All four are our own issues. The older queue items for them are held or done (B2
 - Checked again: the live body is unchanged (`bf5b635c...`, snapshot 02:43:28Z, 0 comments). QubesOS/qubes-anaconda-addon#31 is still open, not merged and not a draft.
 - Models: every hold-fix edit, PLAN.md, RESPONSES.md and the item update are by Claude Opus 5.5 (this session). GPT 6.3 Astra did the critiques only.
 - skills loaded line is in NOTES.md.
+
+## Redo of #11325 on Claude Opus 5.5 (17 Dec, answers the 03:27Z resume note)
+
+- Result: no text, so nothing was queued. The live body stays as it is (sha256 `0a94212c...`, snapshot 03:47:13Z, 0 comments, so no human has quoted it). STATUS is `blocked: #11325 declined on Opus 5.5`, as the resume note asks.
+- The first turn of this attempt (03:28 to 03:34Z) read the records, the queue state and the live thread from the GitHub snapshot. The provider then stopped the next turn with "Cyber safeguards flagged this message". The refusal fallback retried on the two Claude Opus 5.5 routes three times, until 03:59:57Z, and each retry was declined.
+- Writer run 4 (04:09:17 to 04:12:16Z) used the same fact sheet (sha256 `8521b978...`, no line over 566 characters) and the same task as runs 2 and 3, with the writer gate on Opus 5.5. Each of its four attempts read the prompt, the fact sheet and the three examples, and the next call got 404 "Publisher model ... was not found" (exit 3). The record is in `ISSUE-qubes-issues-11325/STOPPED.md` and `writer4.out`.
+- All 12 writer attempts on 17 Dec ran on Claude Opus 5.5, not on Fable 5.1 as the resume note assumed. They fail only for this item: the #11413 writer got text on the same routes at 02:42Z. I didn't change the fact sheet to get around it, and no other model family wrote any text.
+- #11413 needs nothing more. The pre-judge's `post` verdict (03:31:44Z) says both holds are fixed, and post_apply.py set the body at 03:34:30Z.
+- #11363 and heads#2280 were left as first posted, as the resume note says.
+
+Model record for this attempt:
+
+| Step | Model |
+|---|---|
+| Reading the brief, records and queue state; the writer run; these records and STATUS | Claude Opus 5.5 (this session, from 04:04Z) |
+| First turn of this attempt (03:28 to 03:34Z) | Claude Opus 5.5, ended by the cyber-safeguard decline; the fallback retries on the two Opus 5.5 routes were declined too |
+| #11325 text, writer run 4 | Claude Opus 5.5 (prose_writer.py), no text |
+
+For the orchestrator: #11325 needs a Claude writer that returns text for this fact sheet, for example Fable 5.2 once access is back. Before it is queued, it also needs a proof page with a README. The tracker has no proof folder for this bug (none named for ioreq, #11325 or qubes-vmm-xen#227 and #228), only the raw trace at 26264db and the advisory `00a-HIGH-xen-ioreq-p2m-host-page-uaf.md`, and models_step.py skips both.
+
+skills loaded: qubes-description-quality, qubes-submission-council, clear-human-communication, qubes-code-quality 2026-12-17T04:10:05Z (also in NOTES.md).

@@ -1,0 +1,47 @@
+#!/bin/busybox sh
+/bin/busybox --install -s /bin
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mkdir -p /dev/pts
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmp /run
+: >/etc/xen/xl.conf
+mkdir -p /run/xen /run/xenstored /var/log/xen/console /var/lib/xen /tmp
+ln -s /run /var/run
+t=$(sed -n 's/.*u67test=\([^ ]*\).*/\1/p' /proc/cmdline)
+echo "EXPVER-DOM0: kernel=$(uname -r) boot_id=$(cat /proc/sys/kernel/random/boot_id) test=$t"
+for m in xen-privcmd xen-evtchn xen-gntdev xen-gntalloc xenfs; do
+    insmod /lib/xenmods/$m.ko || echo "EXPVER-DOM0: insmod $m failed"
+done
+mount -t xenfs xenfs /proc/xen
+xenstored --pid-file /run/xenstored.pid
+sleep 1
+/usr/lib/xen/bin/xen-init-dom0 >/dev/null 2>&1 || /usr/libexec/xen/bin/xen-init-dom0 >/dev/null 2>&1 || true
+xenconsoled --log=guest --log-dir=/var/log/xen/console --pid-file=/run/xenconsoled.pid
+sleep 1
+xl info | grep -E "^(xen_version|xen_extra|xen_changeset|xen_commandline|xen_caps|total_memory|free_memory)"
+mem=$(( $(xl info free_memory) - 64 ))
+cat > /etc/xen/attacker.cfg <<EOF
+name = "attacker"
+type = "pv"
+kernel = "/tests/test-pv64-$t"
+memory = $mem
+vcpus = 1
+on_crash = "preserve"
+EOF
+cat /etc/xen/attacker.cfg
+xl create /etc/xen/attacker.cfg && echo "EXPVER-DOM0: created attacker, domid $(xl domid attacker)"
+xl list
+log=/var/log/xen/console/guest-attacker.log
+i=0
+while [ $i -lt 10 ] && [ ! -e $log ]; do sleep 1; i=$((i+1)); done
+tail -n +1 -f $log &
+i=0
+while [ $i -lt 400 ]; do grep -q "Test result" $log 2>/dev/null && break; sleep 1; i=$((i+1)); done
+sleep 2
+xl list
+echo "EXPVER-DOM0: test finished, Xen still running"
+echo "EXPVER-TEST-DONE"
+poweroff -f

@@ -2,6 +2,8 @@
 
 For each item below (EXP-U36-01 to EXP-U36-06), apply its decision rule to the recorded outputs listed under it and answer present, absent or partly present, or another result that the rule itself names (such as "not applicable on this build", "inconclusive" or "not run"), separately for each part and environment the rule judges, quoting the lines from the outputs that the decision rests on together with the name of the file each line comes from.
 
+Recorded fact for every item: only environment A (Qubes OS 4.3.2 on the host perf3bm) was run. Environment B (the R4.4 development build) was not run, because its host did not answer SSH when checked at 02:51Z and 03:26Z on 17 December 2026.
+
 ## EXP-U36-01
 
 ### Decision rule (from the test plan)
@@ -17,25 +19,7 @@ Report also, without a verdict: the tags and decisions after the qubesd restart 
 
 On A: "not applicable on this build" if P-A shows no `active_template` property and the template change of the running qube `e2e-u36v-g1` is refused (non-zero exit status, template unchanged). If P-A shows the change accepted, report that, and "not run: no Whonix template on this host".
 
-### Recorded outputs
-
-#### proof-raw/01/NOTES.txt
-
-```text
-Item EXP-U36-01 run notes
-
-Environment A (perf3bm, Qubes OS 4.3.2): the plan runs only the presence check P-A for this item.
-P-A-perf3bm.log is that check; its steps P2 and P3 (qubes e2e-u36v-g1 and e2e-u36v-g2, template change while each
-qube runs) and P5 (templates with Whonix or Kicksecure features) are the parts the plan's "On A" rule names.
-The same file is copied unchanged into ../02/ and ../06/, because one script checks items 01, 02 and 06
-(sha256 fc0e78fb07cc49dc62af63d50644434d19819a4d94c081649e53a47c92d2247b in all three folders).
-
-Environment B (R4.4 development build): not run: R4.4 lab host unreachable. `timeout 60 ssh -o BatchMode=yes aws4
-hostname` ended with rc=124 at 02:51:05Z (../00/aws4-reachability.txt). Steps 01-B1.sh, 01-B-prompt1.sh,
-01-B-prompt2.sh and 01-B2.sh did not run.
-
-No step of P-A failed to run, and nothing was run instead of it.
-```
+### Recorded output
 
 #### proof-raw/01/P-A-perf3bm.log
 
@@ -124,23 +108,7 @@ Report also which system the path 1 disposable booted (its `ID=` line), if it bo
 
 On A: "not applicable on this build" if P-A shows the template change of the running disposable template `e2e-u36v-g2` refused.
 
-### Recorded outputs
-
-#### proof-raw/02/NOTES.txt
-
-```text
-Item EXP-U36-02 run notes
-
-Environment A (perf3bm, Qubes OS 4.3.2): the plan runs only the presence check P-A for this item.
-P-A-perf3bm.log is that check (identical copy of ../01/P-A-perf3bm.log); its steps P2 and P3 for the disposable
-template e2e-u36v-g2 are the part the plan's "On A" rule names.
-
-Environment B (R4.4 development build): not run: R4.4 lab host unreachable. `timeout 60 ssh -o BatchMode=yes aws4
-hostname` ended with rc=124 at 02:51:05Z (../00/aws4-reachability.txt). Steps 02-B-path1.sh, 02-B-recover.sh,
-02-B-path2.sh and 02-B-clean.sh did not run.
-
-No step of P-A failed to run, and nothing was run instead of it.
-```
+### Recorded output
 
 #### proof-raw/02/P-A-perf3bm.log
 
@@ -228,31 +196,7 @@ Report the baseline count (trials without a hold) separately. Give no rate for n
 
 If on A the locked restart was skipped because the host stayed busy, the qube keeps its state and can't be removed. Report it, and clear it later with `ssh perf3bm '. /root/e2e/EXP-U36-VER-GPT2/bin/lib.sh; locked "qubesd restart to clear the reported state of e2e-u36v-slow" qubesd_restart late-clear'`, then run `steps/cleanup.sh`.
 
-### Recorded outputs
-
-#### proof-raw/03/NOTES.txt
-
-```text
-Item EXP-U36-03 run notes
-
-Environment A (perf3bm, Qubes OS 4.3.2, dom0 KSM run=0): `bash steps/03.sh A` ran in full (03-0 baseline,
-03-1 calibration, 03-2 sweep, 03-3 cleanup), 03:04:06Z to 03:24:45Z. Log: 03-A-perf3bm.log.
-No step failed to run, and nothing was run instead of any step.
-
-This step ran with the fixed bin/lib.sh (see ../00/NOTES.txt, point 4, and ../00/kit-fix/): the fix changes only
-`busy`, which `locked` uses before the qubesd restart of a trial whose state differs. The log has no
-`== state differs` block, no QUIET_CHECK and no LOCKED_STEP_SKIPPED line, so no locked step ran, and
-/root/e2e/SWAP.log on perf3bm has no line from this run (check in ../00/commands.txt, last entry).
-
-Other lanes started and stopped their own qubes on perf3bm during the sweep (../00/kit-fix/install.txt lists
-their qvm-start commands at 03:03:27Z), so the shutdown durations were measured on a shared host.
-
-The ssh client that launched this step from aws2 didn't return while the step ran (../00/commands.txt explains
-why); the step itself kept running, as the process check at 03:10:06Z in that file shows.
-
-Environment B (R4.4 development build): not run: R4.4 lab host unreachable (../00/aws4-reachability.txt, checked
-at 02:50Z and 03:25Z).
-```
+### Recorded output
 
 #### proof-raw/03/03-A-perf3bm.log
 
@@ -438,22 +382,7 @@ Decision rule:
 - The state after that failed start. Present: 120 seconds after the failed start the qube is in a state other than Halted and `xl list` still lists its domain (for example paused), while control B ends Halted with no domain. Absent: it ends like control B. Report whether `qvm-kill` cleared it.
 - Control A must start and read 3,071 bytes, and control B must fail to start. If a control behaves otherwise, mark the parts that depend on it inconclusive.
 
-### Recorded outputs
-
-#### proof-raw/04/NOTES.txt
-
-```text
-Item EXP-U36-04 run notes
-
-Environment A (perf3bm, Qubes OS 4.3.2): steps/04.sh ran in full (04-1 to 04-5), 02:58:23Z to 02:59:59Z.
-Log: 04-A-perf3bm.log. No step failed to run, and nothing was run instead of any step.
-
-Reading aid for the log, no verdict: the `features:` line of each STATE block prints every feature value in full,
-so the lines for e2e-u36v-cfgb carry the 4,096-byte value; a viewer may clamp them. In `$ bash -c xl list | grep ...`
-the kit prints the command without its quotes; the command ran as `bash -c "xl list | grep -E '^Name|<qube>'"`.
-
-Environment B (R4.4 development build): not run: R4.4 lab host unreachable (../00/aws4-reachability.txt).
-```
+### Recorded output
 
 #### proof-raw/04/04-A-perf3bm.log
 
@@ -609,27 +538,7 @@ Decision rule, part 2:
 - Absent: every digit input is handled, or the long inputs are refused with a handled error (no traceback and no "unhandled" in the journal).
 - Report the outcome of the non-ASCII digit, and whether qubesd stayed active throughout.
 
-### Recorded outputs
-
-#### proof-raw/05/NOTES.txt
-
-```text
-Item EXP-U36-05 run notes
-
-Environment A (perf3bm, Qubes OS 4.3.2): steps/05.sh ran in full (05-1 to 05-7), 03:00:09Z to 03:01:53Z.
-Log: 05-A-perf3bm.log. No step failed to run, and nothing was run instead of any step. e2e-u36v-tpl, the template
-clone used in 05-6, was made by P-A (../01/P-A-perf3bm.log, step P1).
-
-Reading aids for the log, no verdicts:
-- After each qubes.NotifyUpdates input, `jqd` prints the qubesd journal since the whole second in which that input
-  began (`journalctl --since @<epoch seconds>`). An excerpt can therefore also hold lines of the input sent just
-  before it within the same second. The `len(untrusted_payload)=` field of each journal line gives the payload
-  size of the call that line belongs to (1, 4300, 4301, 4500 or 2 bytes for the non-ASCII digit).
-- The `WARNING:root:warning: !compat-4.0 directive ...` line before each pair of POLICY lines comes from the
-  qrexec policy parser that pol.py uses, reading /etc/qubes/policy.d/35-compat.policy.
-
-Environment B (R4.4 development build): not run: R4.4 lab host unreachable (../00/aws4-reachability.txt).
-```
+### Recorded output
 
 #### proof-raw/05/05-A-perf3bm.log
 
@@ -774,23 +683,7 @@ Decision rules:
 
 On A: "not applicable on this build" if P-A shows neither `/etc/qubes-rpc/qubes.Log` nor `/usr/lib/qubes/vm-log` in the template.
 
-### Recorded outputs
-
-#### proof-raw/06/NOTES.txt
-
-```text
-Item EXP-U36-06 run notes
-
-Environment A (perf3bm, Qubes OS 4.3.2): the plan runs only the presence check P-A for this item.
-P-A-perf3bm.log is that check (identical copy of ../01/P-A-perf3bm.log); its step P4 (the qubes.Log service files
-in the fedora-44-xfce template, checked inside e2e-u36v-g1) is the part the plan's "On A" rule names.
-
-Environment B (R4.4 development build): not run: R4.4 lab host unreachable. `timeout 60 ssh -o BatchMode=yes aws4
-hostname` ended with rc=124 at 02:51:05Z (../00/aws4-reachability.txt). Steps 06-B1.sh to 06-B5.sh did not run, so
-no test policy file was added on any host.
-
-No step of P-A failed to run, and nothing was run instead of it.
-```
+### Recorded output
 
 #### proof-raw/06/P-A-perf3bm.log
 

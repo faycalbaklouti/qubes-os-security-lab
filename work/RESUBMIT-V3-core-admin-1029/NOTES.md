@@ -1,2 +1,4 @@
 skills loaded: qubes-code-quality qubes-description-quality clear-human-communication qubes-maintainer-review 2026-12-16T18:15:49Z
 guide read: qubes-vmm-xen, qubes-vmm-xen-stubdom-linux, xen 2026-12-16T18:17:45Z
+skills loaded: qubes-code-quality qubes-description-quality clear-human-communication qubes-maintainer-review qubes-submission-council 2026-12-17T03:48:19Z (session 01a2821b, Claude Opus 5.5; resume for the two open review threads of ben-grande on #1029)
+guide read: qubes-core-admin 2026-12-17T03:48:19Z

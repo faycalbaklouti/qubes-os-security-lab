@@ -44,7 +44,7 @@ For core-admin#1029 c7788648817, GPT 6.3 Astra reviewed the final wording, inclu
 ## For the orchestrator
 
 1. A post_apply.py gap. Item p1 is a pull-request review comment (discussion_r4951519200). post_apply.py reads and edits only issue comments (/issues/comments/<id>), which returns 404 for this id, so the executor will hold it. The endpoint is /repos/QubesOS/qubes-core-admin/pulls/comments/4951519200. Either post_apply.py picks the endpoint from the item's comment_type, or a judge applies it by hand with the same checks.
-2. A maintainer answered us. DemiMarie commented on QubesOS/qubes-builder-gentoo#15 at 2026-12-17T00:15:14Z: "`sequoia-sqv` in the images is a good idea." This answers our comment 7765178269, which left sqv out. It needs a maintainer-priority lane. Item p4 records the comment in last_other_activity_seen and doesn't depend on it.
+2. A maintainer answered us. DemiMarie commented on QubesOS/qubes-builder-gentoo#15 at 2026-12-17T00:15:14Z: "`sequoia-sqv` in the images is a good idea." This answers our comment 7765178269, which left sqv out. Our comment 7792864269 (02:28:48Z, item RESUBMIT-V3-builder-gentoo-PR-15-sqv-reply) already answers it, so no reply is owed.
 3. The lane plan's council ran its 3 allowed rounds. Round 3 ended with 3 blocking points, answered in COUNCIL/DISCLOSURE-REVIEW-20261217-plan/round-3/RESPONSES.md:
    - every pointer comment checked against its own tree: all five linked PRs were revised on 16 Dec, so those reports are superseded;
    - #20 evidence recorded;
@@ -64,7 +64,7 @@ For core-admin#1029 c7788648817, GPT 6.3 Astra reviewed the final wording, inclu
 - p1: 2 W11 (identifier density) in sentences of the posted reply that this edit leaves unchanged.
 - p2: 1 S6 (long sentence) on the disclosure sentence. The rule makes the disclosure one sentence, and splitting it would break that form.
 - p3: no warnings.
-- p4: 1 W11 in an unchanged sentence of the posted reply.
+- p4: 1 W11 in an unchanged sentence of the posted reply; 1 S6 (long sentence) on the disclosure sentence, which stays one sentence as the rule requires.
 
 ## Model record (from the transcripts)
 
@@ -76,3 +76,13 @@ For core-admin#1029 c7788648817, GPT 6.3 Astra reviewed the final wording, inclu
 | shape reviews of #21 and #20, patch reviews of the five standalone patches | GPT 6.3 Astra (actual gpt-6.3-astra) |
 
 No refusal fallback answered any step. The anonymous API was used for about 40 calls and 4 searches. Nothing was posted, pushed or mailed, and no subagent was started.
+
+## Hold fix, 17 Dec 03:3x UTC (p4, builder-gentoo#15 c7765178269)
+
+The pre-judge held p4 for two reasons. The sentence named only GPT 6.3 Astra as reviewer, and the thread had moved on. The new sentence names Gemini 4 Neon, which reviewed the earlier tree 3d495b3 (shrink, the dash-name bypass), and GPT 6.3 Astra, which reviewed the pushed gpg tree b6937a1 (ship). It says "gpg change" and "final gpg version" because the head is now the sqv revision 18fb208, which has its own disclosure in comment 7792864269. That comment already answers DemiMarie's 00:15Z comment, so no maintainer-priority lane is needed. last_other_activity_seen stays at 00:15:14Z, and our 02:28:48Z reply is recorded separately. The body is unchanged and the live sha matches old_body_sha256. Records are in holdfix-p4/.
+
+| step | model |
+|---|---|
+| hold-fix plan, new disclosure sentence, item update | Claude Opus 5.5 (this session, claude-opus-5-5) |
+| plan critique, rounds 1-2 | GPT 6.3 Astra (actual gpt-6.3-astra) |
+| cut-only round on the new text | GPT 6.3 Astra (actual gpt-6.3-astra) |

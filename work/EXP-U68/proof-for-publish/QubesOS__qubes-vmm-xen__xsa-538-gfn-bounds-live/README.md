@@ -95,7 +95,7 @@ On R4.3, `xen-hypervisor-4.19.6-8` or later has the fix. The R4.4 development re
 | Input | Version or SHA-256 |
 |---|---|
 | R4.3 Xen | `xen-hypervisor`, `xen-libs`, `xen-runtime` `4.19.6-7.fc41` and `4.19.6-9.fc41` from `r4.3/current-testing`, signatures checked against the Qubes R4.3 release key |
-| R4.4 Xen | `xen-hypervisor-4.22.0-1.18.fc41` from `rdevel/current-testing`, SHA-256 `c6203f00d1282ead897c2e51104c9e0ed10fa8eb16e2b171221de561149fe456`, build ID `0996e8ad9f9b3b3cc52d4f59fe29404eec3576d5`, the build the [R4.4 record][r44] examined. Its signing key is not published. |
+| R4.4 Xen | `xen-hypervisor-4.22.0-1.18.fc41` from `rdevel/current-testing`, SHA-256 `c6203f00d1282ead897c2e51104c9e0ed10fa8eb16e2b171221de561149fe456`, build ID `0996e8ad9f9b3b3cc52d4f59fe29404eec3576d5`, the build the [R4.4 record][r44] examined. Its signing key `c7abbe591cbe626c` was not on keys.qubes-os.org on 17 December, so that signature was not checked. |
 | dom0 kernel | `kernel-6.18.66-2.qubes.fc41`, `kernel-modules-6.18.66-2.qubes.fc41` |
 | Rebuilt arms | the 4.19.6-9 source tree (`RELEASE-4.19.6` plus the 84 patches of qubes-vmm-xen `release4.3` at `60777e87`), the Qubes `config`, Fedora 41 GCC 14.3.1, the same compiler as the package |
 | XTF | `453490df6f65` plus [`test/`](test/) |

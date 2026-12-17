@@ -1,0 +1,6 @@
+REPLACE "Each read costs one `admin.vm.CurrentState` call. Both tools already have those states from `admin.vm.List`." WITH "Each read costs one `admin.vm.CurrentState` call despite `admin.vm.List` already returning those states." because the two sentences make one point.
+REPLACE "On `connection-established`, the handler clears every VM object's cached power state." WITH "The `connection-established` handler clears every VM object's cached power state." because the event name identifies the handler.
+REPLACE "Use the same reply for existing objects with no cached power state." WITH "Fill existing objects' empty caches from the same reply." because the preceding sentence identifies the cached value.
+REPLACE "Both `main` runs made 39 `admin.vm.CurrentState` calls and this branch made none in each window:" WITH "Each window saw 39 `admin.vm.CurrentState` calls on both `main` runs and none on this branch:" because placing the window first makes the counts clearer.
+REPLACE "The 30 s after each qubesd restart, then the daemon checks on this branch:" WITH "30 s after each qubesd restart, then this branch's daemon checks:" because the shorter caption identifies both groups of traces.
+REPLACE "The new reconnect test with the fix reverted:" WITH "Reconnect test with the fix reverted:" because the testing fold already identifies the test as new.

@@ -15,3 +15,17 @@ guide read: qubes-linux-kernel 2026-12-17T01:23:41.986Z
 - Whonix forum (gnttab, warn_limit), Kicksecure forum (warn_limit), GitHub Kicksecure/Whonix orgs (warn_limit): nothing on this WARN.
 - Our records: tracker docs/submissions.md, JUDGE-QUEUE items/claimed/done/held/prejudge: nothing on this WARN. Our qubes-linux-kernel PRs (#1422, #1426, #1427) are not open (GITHUB-SNAPSHOT taken 2026-12-17T00:35:51Z).
 - qubes-core-agent-linux vm-systemd/qubes-sysinit.sh sets /sys/module/grant_table/parameters/free_per_iteration to 10000 in every VM (3bf2c379, 2023-08-17), which matches R13=0x2710 in the forum dumps: one timer run can drain the whole deferred list.
+
+## Owner note (C1.2)
+- Owner: gnttab_add_deferred() in drivers/xen/grant-table.c, the only place that adds entries to deferred_list; deferred_count is its accounting of that list.
+- Existing helpers reused: gnttab_list_lock and the existing atomic64_inc_return(); no new state.
+- Siblings: gnttab_handle_deferred() decrements only for entries it took off the list itself; the leak path (kmalloc failure) touches leaked_count only.
+- Places this patch changes: one line moved inside the critical section of gnttab_add_deferred(); the Qubes side adds Patch41 in kernel.spec.in.
+- Duplication count: atomic64_inc_return(&deferred_count): 1 place on base, 1 on head.
+
+## Results (details in SUMMARY.md)
+- Race shown with a diagnostic delay (three arms 21 / 0 / 5 warnings; warn_limit=1 panic after 19 s unfixed, 621 s without a warning fixed), not reproduced without the delay (45 min kill, 40 min call on 7.3.9-1).
+- Fix packaged and tested: final tree 0e92e566 built as rel 104, regression list passed like 7.3.9-1; soak on rel 102 (code-identical) 0 warnings in 1,170,404 deferrals.
+- Queued: KERNEL-GNTTAB-DEFERRED-20261217-pr (new-pr), KERNEL-GNTTAB-DEFERRED-20261217-xen-devel-report (mail).
+- Lessons: never overwrite a running script (replace by rename); qvm-run appends "; exit", so background a command in a subshell; never put ${...} shell variables in a JS template string.
+- skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council (session start, no compaction since).
