@@ -517,3 +517,4 @@ Send debug keys to Xen. traces | Confirmed before fix, zero stale access after f
 | security@xenproject.org | Xen with FRED: `spec-ctrl=ibpb-entry` leaves PV guests without any IBPB | see README | [README.md](xen__x86-fred-pv-ibpb-entry/README.md) |
 | new | igb: MAC filters that a VF requests from the PF | see README | [README.md](linux__igb__vf-mac-filter-requests/README.md) |
 | QubesOS/qubes-linux-kernel | Whonix qubes panic on a false warning from Xen deferred grant reclaim | see README | [README.md](QubesOS__qubes-linux-kernel__gnttab-deferred-count/README.md) |
+| QubesOS/qubes-core-admin-client#541 | Fill empty power state caches from admin.vm.List | see README | [README.md](QubesOS__qubes-core-admin-client__541-r4/README.md) |
