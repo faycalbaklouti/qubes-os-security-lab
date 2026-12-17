@@ -520,3 +520,4 @@ Send debug keys to Xen. traces | Confirmed before fix, zero stale access after f
 | QubesOS/qubes-core-admin-client#541 | Fill empty power state caches from admin.vm.List | see README | [README.md](QubesOS__qubes-core-admin-client__541-r4/README.md) |
 | fwupd/fwupd | fwupd contrib/qubes: dom0 requires a PKCS#7 signature on metadata from the UpdateVM | see README | [README.md](fwupd__fwupd__qubes-metadata-pkcs7/README.md) |
 | QubesOS/qubes-issues | Proof: `zpool import` in dom0 and ZFS pools that qubes write | see README | [README.md](QubesOS__qubes-zfs__zpool-import-qube-volumes/README.md) |
+| QubesOS/openqa-tests-qubesos | openQA job that fails when dom0 and the templates got different component versions | see README | [README.md](QubesOS__openqa-tests-qubesos__package-versions-check/README.md) |
