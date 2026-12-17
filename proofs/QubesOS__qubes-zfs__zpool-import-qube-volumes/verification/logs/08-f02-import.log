@@ -1,0 +1,87 @@
+### 08-f02-import 2026-12-14T14:21:58Z host=dom0 boot_id=ab8c41f7-dc35-4407-afbd-15ecee30cfd2 kernel=6.18.66-2.qubes.fc41.x86_64 env=nested-lab KSM=on-at-L0
+zfs-2.4.4-1.fc41.x86_64
+libzfs7-2.4.4-1.fc41.x86_64
+util-linux-2.40.4-1.fc41.x86_64
+external disk: /dev/sdc
+zp
+untrusted-zfs|Halted
+untrusted-zfs private volume -> /dev/zd16
+
+=== A. stock: the administrator lists pools to import: # zpool import
+  pool: guestpool
+    id: 14274947129171819427
+ state: ONLINE
+action: The pool can be imported using its name or numeric identifier.
+config:
+	guestpool   ONLINE
+	  zd16      ONLINE
+  pool: extpool
+    id: 12646892688820912593
+ state: ONLINE
+action: The pool can be imported using its name or numeric identifier.
+config:
+	extpool                                 ONLINE
+	  scsi-0QEMU_QEMU_HARDDISK_EXTDISK  ONLINE
+--- ZFS kernel debug log during the listing (spa_tryimport loads each candidate pool):
+1797258178   ffff888034b6b040 spa.c:7590:spa_tryimport(): spa_tryimport: importing guestpool
+1797258178   ffff888034b6b040 spa_misc.c:431:spa_load_note(): spa_load(guestpool, config trusted): LOADING
+1797258178   ffff888034b6b040 vdev.c:186:vdev_dbgmsg(): disk vdev '/dev/zd16': best uberblock found for spa guestpool, txg=21 seq=0
+1797258178   ffff888034b6b040 spa_misc.c:431:spa_load_note(): spa_load(guestpool, config untrusted): using uberblock with txg=21
+1797258178   ffff888034b6b040 spa.c:3845:spa_activity_check_required(): mmp: skipping check: feature is disabled, spa=guestpool
+1797258178   ffff888034b6b040 spa_misc.c:2485:spa_import_progress_set_notes_impl(): 'guestpool' Loading checkpoint txg
+1797258178   ffff888034b6b040 spa_misc.c:2485:spa_import_progress_set_notes_impl(): 'guestpool' Loading indirect vdev metadata
+1797258178   ffff888034b6b040 spa_misc.c:2485:spa_import_progress_set_notes_impl(): 'guestpool' Checking feature flags
+--- zvols that libblkid probed while listing (/run/blkid/blkid.tab):
+202
+<device DEVNO="0x0811" TIME="1797258138.413462" LABEL="zp" UUID="10077051642565795005" UUID_SUB="4223309243613972723" BLOCK_SIZE="4096" TYPE="zfs_member" PARTLABEL="zfs-9d76b1598e757ea4" PARTUUID="5af2f92c-42b4-f24a-9ad4-7acf8a7653ba">/dev/sdb1</device>
+<device DEVNO="0xe610" TIME="1797258157.921873" LABEL="guestpool" UUID="14274947129171819427" UUID_SUB="5196338806525376851" BLOCK_SIZE="512" TYPE="zfs_member">/dev/zd16</device>
+<device DEVNO="0x0821" TIME="1797258162.251707" LABEL="extpool" UUID="12646892688820912593" UUID_SUB="14344162454284390287" BLOCK_SIZE="512" TYPE="zfs_member" PARTLABEL="zfs-3bd7884ef5b8509e" PARTUUID="f07433d3-b308-8248-8253-cb58a61cda2b">/dev/sdc1</device>
+
+=== B. stock: the administrator imports the external pool with -a: # zpool import -a
+rc=0
+extpool	ONLINE
+guestpool	ONLINE
+zp	ONLINE
+  pool: guestpool
+ state: ONLINE
+	  zd16      ONLINE       0     0     0  block size: 512B configured, 16384B native
+--- what dom0 now has mounted from the qube's pool:
+TARGET         SOURCE        FSTYPE OPTIONS
+/guestpool     guestpool     zfs    rw,relatime,xattr,noacl,casesensitive
+/usr/local/bin guestpool/bin zfs    rw,relatime,xattr,noacl,casesensitive
+total 6
+drwxr-xr-x  2 root root    3 Dec 14 14:11 .
+drwxr-xr-x 12 root root 4096 Dec  3 00:39 ..
+-rwxr-xr-x  1 root root  133 Dec 14 14:11 qvm-ls
+setuid	on
+exec	on
+devices	on
+root login shell resolves qvm-ls to: /usr/local/bin/qvm-ls
+user login shell resolves qvm-ls to: /usr/local/bin/qvm-ls
+--- the dom0 user then runs qvm-ls:
+PROOF: this qvm-ls was supplied by qube untrusted-zfs through its private volume
+anon-whonix
+debian-13-xfce
+--- cleanup
+export guestpool rc=0
+export extpool rc=0
+/usr/local/bin: not a mount point
+root login shell resolves qvm-ls to: /usr/bin/qvm-ls
+zpool.cache entries left for the two pools: 
+
+=== C. workaround: scan only persistent disk links: # zpool import -d /dev/disk/by-id
+  pool: extpool
+    id: 12646892688820912593
+ state: ONLINE
+action: The pool can be imported using its name or numeric identifier.
+config:
+	extpool                                 ONLINE
+	  scsi-0QEMU_QEMU_HARDDISK_EXTDISK  ONLINE
+--- # zpool import -d /dev/disk/by-id -a
+rc=0
+extpool	ONLINE
+zp	ONLINE
+/usr/local/bin: not a mount point
+ls: cannot access '/run/blkid/blkid.tab': No such file or directory
+export extpool rc=0
+zp
