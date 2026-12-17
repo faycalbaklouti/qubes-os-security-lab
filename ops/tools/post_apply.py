@@ -27,6 +27,8 @@ from resubmit_apply import (ID_RE, ME, REPLY_DISCLOSURE, TITLE_TAG, Applier, Con
 
 KINDS = ("comment", "reply", "comment-edit", "issue-edit", "new-issue", "new-pr", "close-with-comment")
 COMMENT_KINDS = ("comment", "reply", "comment-edit", "close-with-comment")
+# The anchor of a comment's GitHub URL, and the comment_type it stands for.
+COMMENT_ANCHORS = {"issuecomment-": "issue-comment", "discussion_r": "pull-review-comment"}
 ISSUE_CLOSE_REASONS = ("completed", "not_planned")
 DISCLOSURE_OWNERS = {"qubesos", "whonix", "kicksecure"}
 QUBES_ISSUES = "qubesos/qubes-issues"
@@ -116,26 +118,33 @@ class Poster(Applier):
         self.comment_id = None
         self.comment_api_path = None
         if self.kind == "comment-edit":
-            cid = v.get("comment_id") or it.get("comment_id")
-            for src_val in (it.get("target"), it.get("target_url")):
-                if cid is not None:
-                    break
-                cm = re.search(r"#(?:issuecomment-|discussion_r)(\d+)", str(src_val or ""))
-                if cm:
-                    cid = int(cm.group(1))
-            if not isinstance(cid, int) or cid <= 0:
+            # The verdict, the item and the anchors in the item's URLs must all name the same comment and kind.
+            ids, types = [], []
+            for src, d in (("verdict", v), ("item", it)):
+                if d.get("comment_id") is not None:
+                    ids.append(("%s comment_id" % src, d["comment_id"]))
+                if d.get("comment_type") is not None:
+                    types.append(("%s comment_type" % src, d["comment_type"]))
+            for key in ("target", "target_url"):
+                for anchor, n in re.findall(r"#(issuecomment-|discussion_r)(\d+)", str(it.get(key) or "")):
+                    ids.append(("item %s" % key, int(n)))
+                    types.append(("item %s" % key, COMMENT_ANCHORS[anchor]))
+            if not ids or any(isinstance(x, bool) or not isinstance(x, int) or x <= 0 for _, x in ids):
                 raise Refused("comment-edit needs an integer comment_id")
-            if it.get("comment_id") is not None and v.get("comment_id") is not None and it["comment_id"] != v["comment_id"]:
-                raise Refused("item comment_id %r differs from verdict comment_id %r" % (it["comment_id"], v["comment_id"]))
+            for src, t in types:
+                if t not in COMMENT_ANCHORS.values():
+                    raise Refused("%s %r is not %s" % (src, t, " or ".join(COMMENT_ANCHORS.values())))
+            for what, named in (("comment IDs", ids), ("comment types", types)):
+                if len({x for _, x in named}) > 1:
+                    raise Refused("comment-edit has contradictory %s: %s"
+                                  % (what, ", ".join("%s %s" % pair for pair in named)))
             if not v.get("old_body_sha256"):
                 raise Refused("comment-edit verdict without old_body_sha256")
-            self.comment_id = cid
-            is_review = (v.get("comment_type") == "pull-review-comment"
-                         or it.get("comment_type") == "pull-review-comment"
-                         or "#discussion_r" in str(it.get("target_url") or "")
-                         or "#discussion_r" in str(it.get("target") or ""))
+            self.comment_id = ids[0][1]
+            # Items that name no type and no anchor edit an issue comment.
+            self.comment_is_review = bool(types) and types[0][1] == "pull-review-comment"
             self.comment_api_path = "/repos/%s/%s/comments/%d" % (
-                self.slug, "pulls" if is_review else "issues", self.comment_id)
+                self.slug, "pulls" if self.comment_is_review else "issues", self.comment_id)
 
         self.planned = set(it.get("planned") or [])
         self.body_bytes = self.approved_file("body_file", "body_sha256")
@@ -279,6 +288,12 @@ class Poster(Applier):
             if final != self.title:
                 raise Hold("the final title %r differs from the verdict's %r" % (final, self.title))
         elif self.kind == "comment-edit":
+            # The comment endpoints reach any comment in the repository; the thread's own list shows it is on this one.
+            if not any(c.get("id") == self.comment_id
+                       for c in (self.review_comments if self.comment_is_review else self.comments)):
+                raise Hold("%s %d is not on %s %s#%d" % ("review comment" if self.comment_is_review else "comment",
+                                                         self.comment_id, "pull request" if self.is_pr else "issue",
+                                                         self.slug, self.number))
             c_obj, _ = self.api("GET", self.comment_api_path)
             if (c_obj.get("user") or {}).get("login") != ME:
                 raise Hold("comment %d was posted by %s, not by %s" % (self.comment_id,

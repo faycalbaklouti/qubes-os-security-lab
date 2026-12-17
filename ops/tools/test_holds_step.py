@@ -9,6 +9,8 @@ import holds_step as hs
 
 LANES4 = "Part of the code was written only by lane X on lanes4, with no transcript, so authorship can't be checked."
 TITLE = 'The new title went through no council round.'
+AUTHORSHIP = ('lane X on lanes4: authorship check failed; its proof README needs a Claude pass '
+              '(a Claude lane rewrites it and sets "proof_author_lane") before it is published')
 
 
 @pytest.fixture
@@ -96,12 +98,12 @@ def test_a_recorded_decision_travels_with_every_later_hold_of_its_item(queue, tm
 def test_proof_authorship_holds_go_once_to_their_idle_lane(queue, tmp_path):
     add, run = queue
     q = tmp_path / 'JUDGE-QUEUE'
-    for i, lane, status, reason in (('RESUBMIT-V3-P1', 'L1', 'done', 'authorship check failed'), ('RESUBMIT-V3-P2', 'L2', 'working', 'authorship check failed'),
-                                    ('RESUBMIT-V3-P3', 'L1', 'done', 'README.md is missing'), ('EXP-OLD', 'L3', 'done', 'authorship check failed')):
+    for i, lane, status, reason in (('RESUBMIT-V3-P1', 'L1', 'done', AUTHORSHIP), ('RESUBMIT-V3-P2', 'L2', 'working', AUTHORSHIP),
+                                    ('RESUBMIT-V3-P3', 'L1', 'done', 'README.md is missing'), ('EXP-OLD', 'L3', 'done', AUTHORSHIP)):
         (tmp_path / lane).mkdir(exist_ok=True)
         (tmp_path / lane / 'STATUS').write_text(status + '\n')
         (q / 'items' / f'{i}.json').write_text(json.dumps({'id': i, 'lane': lane}))
-        (q / 'held' / f'{i}.md').write_text(f'# {i}: held\n\n- Reason (proof_step.py): lane X on lanes4: {reason}; ...\n')
+        (q / 'held' / f'{i}.md').write_text(f'# {i}: held\n\n- Reason (proof_step.py): {reason}\n')
 
     def found():
         out = subprocess.run([sys.executable, '-', str(q)], input=hs.PROOF_AUTHORSHIP, capture_output=True, text=True, check=True)

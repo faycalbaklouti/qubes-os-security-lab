@@ -87,7 +87,7 @@ facts about the setup, and notes on maintainers from their public messages. A fi
 - Model providers, for every agent. We use Anthropic, whose Claude models write the code and the texts, and Google and
   OpenAI, whose models review and analyse. Template: `omo/templates/auth.json.example`.
 - A GitHub account with a token and a GPG signing key, for the tracker, the GitHub watchers, issues and pull requests.
-  Templates: `templates/home/ghub.example` and `templates/home/.gitconfig.example`.
+  Templates: `templates/home/github.example` and `templates/home/.gitconfig.example`.
 - A cloud account for the lab host (we use AWS). Template: `templates/home/aws.example`.
 - A cloud account for the lane runner and its firewall (we use Hetzner). Templates: `templates/home/hetzner.example`
   and `templates/home/sec/ledger/egress.conf.example`.

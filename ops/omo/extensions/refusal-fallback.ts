@@ -42,9 +42,10 @@ type Retry = { primary: Ref; primaryLevel: Level; original: Part[]; toolCalls: s
 type PendingDecline = { declinedBy?: Ref; original: Part[]; toolCalls: string[] };
 type Saved = { active: boolean; primary?: Ref; primaryLevel?: Level; rung?: Rung; until?: number; minutes?: number; retry?: Retry };
 type Config = { enabled: boolean; cwdPrefixes: string[]; chain: Rung[]; stayAfterEpisodes: number; stayMinutes: number;
-  maxStayMinutes: number; retryDelaysMinutes: number[]; softRefusals: boolean; returnAfterMinutes: number; homeModel?: Rung; homeLevel?: Level };
+  maxStayMinutes: number; retryDelaysMinutes: number[]; softRefusals: boolean; returnAfterMinutes: number; declineWatchdogMs: number;
+  homeModel?: Rung; homeLevel?: Level };
 
-const VERSION = "2026-12-15.3";
+const VERSION = "2026-12-17.4";
 const STATE_ENTRY = "refusal-fallback.state";
 const LOADED_ENTRY = "refusal-fallback.loaded";
 const SOFT_ENTRY = "refusal-fallback.soft";
@@ -117,6 +118,7 @@ function loadConfig(): Config {
   const chain = process.env.REFUSAL_FALLBACK_CHAIN?.split(",") ?? raw.chain ?? [];
   const [stayEpisodes, stayMinutes] = numbers(process.env.REFUSAL_FALLBACK_STAY) ?? [];
   const isTopLevelTui = !process.argv.includes("--mode") && !process.argv.includes("-p") && !process.argv.includes("--print");
+  const watchdogMs = Number(process.env.REFUSAL_FALLBACK_WATCHDOG_MS);
   const parsedHome = isTopLevelTui && raw.homeModel ? parseRung(raw.homeModel) : undefined;
   return {
     enabled: raw.enabled ?? process.env.REFUSAL_FALLBACK_CHAIN !== undefined,
@@ -128,6 +130,7 @@ function loadConfig(): Config {
     retryDelaysMinutes: numbers(process.env.REFUSAL_FALLBACK_RETRY) ?? raw.retryDelaysMinutes ?? [0.5, 5, 20],
     softRefusals: raw.softRefusals ?? true,
     returnAfterMinutes: raw.returnAfterMinutes ?? 10,
+    declineWatchdogMs: Number.isFinite(watchdogMs) && watchdogMs > 0 ? watchdogMs : 20_000,
     homeModel: parsedHome,
     homeLevel: isLevel(raw.homeLevel) ? raw.homeLevel : parsedHome?.level,
   };
@@ -239,6 +242,8 @@ export default function refusalFallback(pi: ExtensionAPI) {
   const softRefused = new Set<number>();
   const goalReopens: number[] = [];
   let goalCheckTimer: ReturnType<typeof setTimeout> | undefined;
+  let declineWatchdog: ReturnType<typeof setTimeout> | undefined;
+  let settleMissed = false;
   let goalPoll: ReturnType<typeof setInterval> | undefined;
   let goalWatcher: FSWatcher | undefined;
 
@@ -279,7 +284,7 @@ export default function refusalFallback(pi: ExtensionAPI) {
   }
 
   const reopenGoal = (ctx: ExtensionContext) => resumePolicyBlockedGoal(ctx).catch((error: unknown) =>
-    ctx.ui.notify(`Refusal fallback could not reopen the blocked goal: ${String(error)}`, "warning"));
+    lastCtx?.ui.notify(`Refusal fallback could not reopen the blocked goal: ${String(error)}`, "warning"));
 
   function scheduleGoalCheck(delayMs: number) {
     if (goalCheckTimer) clearTimeout(goalCheckTimer);
@@ -365,7 +370,7 @@ export default function refusalFallback(pi: ExtensionAPI) {
     const due = pendingRetry;
     const ctx = lastCtx;
     if (!due || !ctx || Date.now() < due.at - 500) return;
-    if (episode || !ctx.isIdle()) {
+    if (episode || (!ctx.isIdle() && !settleMissed)) {
       due.at = Date.now() + 60_000;
       armRetry();
       return;
@@ -412,7 +417,21 @@ export default function refusalFallback(pi: ExtensionAPI) {
     await restore(ctx, active, "exhausted");
   }
 
+  function cancelDeclineWatchdog() {
+    if (declineWatchdog) clearTimeout(declineWatchdog);
+    declineWatchdog = undefined;
+  }
+
+  pi.on("session_shutdown", async () => {
+    cancelDeclineWatchdog();
+    pendingDecline = undefined;
+    lastCtx = undefined;
+  });
+
   pi.on("session_start", async (_event, ctx) => {
+    cancelDeclineWatchdog();
+    pendingDecline = undefined;
+    settleMissed = false;
     lastCtx = ctx;
     watchGoalStore(ctx);
     scheduleGoalCheck(0);
@@ -422,7 +441,7 @@ export default function refusalFallback(pi: ExtensionAPI) {
     for (const timestamp of await ctx.sessionManager.reduceHistory(SOFT_HISTORY)) softRefused.add(timestamp);
     const first: Ref | undefined = await ctx.sessionManager.reduceHistory(FIRST_MODEL);
     const startModel: Ref | undefined = first ?? (ctx.model ? { provider: ctx.model.provider, id: ctx.model.id } : undefined);
-    homeModel = config.homeModel ?? (startModel && (startModel.id.includes("claude") || startModel.id.includes("gpt-6.3-astra")) ? startModel : undefined);
+    homeModel = config.homeModel ?? (startModel && startModel.id.includes("claude") ? startModel : undefined);
     const saved: Saved | undefined = await ctx.sessionManager.reduceHistory(LATEST_STATE);
     if (saved?.retry) {
       pendingRetry = saved.retry;
@@ -464,6 +483,7 @@ export default function refusalFallback(pi: ExtensionAPI) {
   pi.on("agent_start", (_event, ctx) => {
     lastCtx = ctx;
     pendingDecline = undefined;
+    settleMissed = false;
     if (episode) episode.started = true;
     else if (ctx.model) runStart = { model: { provider: ctx.model.provider, id: ctx.model.id }, level: pi.getThinkingLevel() };
   });
@@ -486,29 +506,63 @@ export default function refusalFallback(pi: ExtensionAPI) {
       ? { provider: lastAssistant.provider, id: lastAssistant.model } : episode?.rung ?? stay?.rung ?? runStart?.model;
     pendingDecline = { declinedBy, original: originalInput(event.messages), toolCalls: toolCallsSince(event.messages) };
     scheduleGoalCheck(1500);
+    armDeclineWatchdog();
   });
+
+  // senpi holds automatic turns under a blocked_by_history hold after two policy refusals in a row on one model, and the
+  // goal continuation queued behind that hold keeps the session from settling, so agent_settled never runs and the
+  // session waits for a person (17 Dec 03:47 UTC: 9 h and 62 held monitor wakes). A model switch clears the hold, so a
+  // decline that agent_settled has not taken over after config.declineWatchdogMs is handled the same way from a timer.
+  // settleMissed then marks that the declined turn's own agent_settled may still arrive late, and that ctx.isIdle()
+  // stays false until a new turn starts.
+  function armDeclineWatchdog() {
+    cancelDeclineWatchdog();
+    const watched = pendingDecline;
+    declineWatchdog = setTimeout(() => {
+      declineWatchdog = undefined;
+      const ctx = lastCtx;
+      if (!ctx || pendingDecline !== watched) return;
+      settleMissed = true;
+      void handleDecline(ctx).catch((error: unknown) =>
+        lastCtx?.ui.notify(`Refusal fallback could not re-run the declined turn: ${String(error)}`, "warning"));
+    }, config.declineWatchdogMs);
+    declineWatchdog.unref?.();
+  }
+
+  async function handleDecline(ctx: ExtensionContext) {
+    const decline = pendingDecline;
+    if (!decline) return;
+    pendingDecline = undefined;
+    cancelDeclineWatchdog();
+    if (!episode) {
+      // A refusal while staying on a fallback still returns to the model the session came from; with no recorded
+      // run start (the extension loaded mid-run) the model that declined is the one to come back to.
+      const primary = stay?.primary ?? runStart?.model ?? decline.declinedBy;
+      if (!primary) return;
+      episodeStarts.push(Date.now());
+      episode = { primary, primaryLevel: stay?.primaryLevel ?? runStart?.level ?? pi.getThinkingLevel(), refusedOn: [],
+        rungs: config.chain.filter((rung) => !sameModel(rung, primary) && !sameModel(rung, decline.declinedBy)),
+        original: decline.original, toolCalls: [], started: false, answered: false, retries: 0 };
+      stay = undefined;
+    }
+    const active = episode;
+    active.started = false;
+    active.answered = false;
+    active.refusedOn.push(decline.declinedBy ?? active.primary);
+    active.toolCalls.push(...decline.toolCalls);
+    await reopenGoal(ctx);
+    await advance(ctx, active);
+  }
 
   pi.on("agent_settled", async (_event, ctx) => {
     lastCtx = ctx;
     if (pendingDecline) {
-      const decline = pendingDecline;
-      pendingDecline = undefined;
-      if (!episode) {
-        // A refusal while staying on a fallback still returns to the model the session came from; with no recorded
-        // run start (the extension loaded mid-run) the model that declined is the one to come back to.
-        const primary = stay?.primary ?? runStart?.model ?? decline.declinedBy;
-        if (!primary) return;
-        episodeStarts.push(Date.now());
-        episode = { primary, primaryLevel: stay?.primaryLevel ?? runStart?.level ?? pi.getThinkingLevel(), refusedOn: [],
-          rungs: config.chain.filter((rung) => !sameModel(rung, primary) && !sameModel(rung, decline.declinedBy)),
-          original: decline.original, toolCalls: [], started: false, answered: false, retries: 0 };
-        stay = undefined;
-      }
-      episode.refusedOn.push(decline.declinedBy ?? episode.primary);
-      episode.toolCalls.push(...decline.toolCalls);
-      await reopenGoal(ctx);
-      await advance(ctx, episode);
+      await handleDecline(ctx);
       return;
+    }
+    if (settleMissed) {
+      settleMissed = false;
+      if (episode && !episode.started) return;
     }
     if (episode) {
       if (episode.answered || !episode.started) await finish(ctx, episode.answered ? "done" : "not run");

@@ -26,7 +26,8 @@ def masked(ip):
 
 
 def allow_on_aws(ip):
-    creds = dict(re.findall(r"\b(key|secret_access_key|region)\s*[:=]\s*(\S+)", open('/home/user/aws').read()))
+    creds_path = CONF.get('aws_creds_file', '/home/user/aws7')
+    creds = dict(re.findall(r"\b(key|secret_access_key|region)\s*[:=]\s*(\S+)", open(creds_path).read()))
     ec2 = boto3.Session(aws_access_key_id=creds['key'], aws_secret_access_key=creds['secret_access_key'],
                         region_name=AWS_REGION).client('ec2')
     group = ec2.describe_security_groups(GroupIds=[AWS_SG])['SecurityGroups'][0]

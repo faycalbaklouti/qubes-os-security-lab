@@ -69,8 +69,19 @@ for p in sorted(glob.glob(Q + "/items/*.json")):
 
 GEMINI_TEXT_CHECK = open('/home/user/sec/ledger/gemini_text_check.py').read()
 
+# The one record hold() writes for an authorship hold, as a whole: a hold with anything else in it (a hand-written hold
+# added below it, as on the core-admin 1015 item) is not this step's to release or to send back for a rewrite. Every
+# script that selects or moves such holds (HELD_AUTHORSHIP, RELEASE, holds_step.py's PROOF_AUTHORSHIP) starts with it.
+AUTHORSHIP_HOLD = r'''
+import re
+def authorship_hold(i, text):
+    m = re.fullmatch(r'# (\S+): held\n\n- Reason \(proof_step\.py\): lane \S+ on \S+: [^\n]*; its proof README needs a Claude pass '
+                     r'\(a Claude lane rewrites it and sets "proof_author_lane"\) before it is published\n', text)
+    return bool(m) and m.group(1) == i
+'''
+
 # Items this step held for authorship whose item changed since (the lane rewrote the README and named itself): check again.
-HELD_AUTHORSHIP = r'''
+HELD_AUTHORSHIP = AUTHORSHIP_HOLD + r'''
 import glob, json, os
 Q = "%s"
 out = []
@@ -81,8 +92,8 @@ for p in sorted(glob.glob(Q + "/held/*.md")):
         text = open(p).read()
     except OSError:
         continue
-    if "Reason (proof_step.py)" in text and "authorship check failed" in text and os.path.exists(item) and os.path.getmtime(item) > os.path.getmtime(p):
-        out.append(i)
+    if authorship_hold(i, text) and os.path.exists(item) and os.path.getmtime(item) > os.path.getmtime(p):
+        out.append([i, text])
 print(json.dumps(out))
 ''' % Q
 
@@ -127,7 +138,7 @@ def hold(i, why):
 # The 16 Dec bulk copy left 379 of 400 lab proof folders without their logs and screenshots, and 9 published pages
 # went out that way: a README must not be published while files it names are missing from its folder.
 EVIDENCE_CHECK = r'''
-import json, os, re, sys
+import glob, json, os, re, sys
 folder = sys.argv[1]
 text = open(os.path.join(folder, 'README.md'), errors='replace').read()
 refs = set()
@@ -137,7 +148,10 @@ for m in re.finditer(r'\]\(([^)\s]+)\)', text):
         refs.add(t)
 for m in re.finditer(r'`((?:logs|traces|screenshots|raw|captures|video)/[^`\s]+)`', text):
     refs.add(m.group(1).rstrip('.,;:'))
-print(json.dumps(sorted(r for r in refs if not os.path.exists(os.path.normpath(os.path.join(folder, r))))))
+def present(ref):
+    path = os.path.normpath(os.path.join(folder, ref))
+    return bool(glob.glob(path)) if any(c in ref for c in '*?[') else os.path.exists(path)
+print(json.dumps(sorted(r for r in refs if not present(r))))
 '''
 
 
@@ -159,15 +173,37 @@ def author_check(item, folder):
     return author_lane, rhost, gchk
 
 
-def recheck(i):
+# The hold moves to the archive only while it is still the record HELD_AUTHORSHIP listed, read on the host right before
+# the move: a hold changed since (a hand-written hold added) or gone stays as it is, and only a done move is reported.
+RELEASE = AUTHORSHIP_HOLD + r'''
+import json, os, sys, time
+a = json.load(sys.stdin)
+held = a["q"] + "/held/" + a["i"] + ".md"
+try:
+    text = open(held).read()
+except FileNotFoundError:
+    sys.exit("the hold is gone")
+if text != a["text"] or not authorship_hold(a["i"], text):
+    sys.exit("the hold is no longer the authorship record that was listed")
+os.makedirs(a["q"] + "/held-archive", exist_ok=True)
+os.rename(held, a["q"] + "/held-archive/" + a["i"] + ".md.released-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-authorship-ok")
+print("RELEASED")
+'''
+
+
+def recheck(i, text):
     item = json.loads(ssh('aws', f'cat {Q}/items/{i}.json').stdout)
     m = FOLDER_RE.search(str(item.get('proof')))
     if not m:
         return
     author_lane, _rhost, gchk = author_check(item, m.group(1))
     if gchk == 'OK':
-        ssh('aws', f'cd {Q} && mkdir -p held-archive && mv held/{i}.md held-archive/{i}.md.released-$(date -u +%Y%m%dT%H%M%SZ)-authorship-ok')
-        print(f'PROOF-UNHELD {i}: the README now passes the authorship check of lane {author_lane}', flush=True)
+        rel = ssh('aws', f'python3 -c {shell_quote(RELEASE)}', inp=json.dumps({'q': Q, 'i': i, 'text': text}))
+        if rel.returncode == 0 and rel.stdout.strip() == 'RELEASED':
+            print(f'PROOF-UNHELD {i}: the README now passes the authorship check of lane {author_lane}', flush=True)
+        else:
+            print(f'PROOF-KEPT {i}: the README passes the authorship check of lane {author_lane}, but the hold stays (exit '
+                  f'{rel.returncode}): ' + (rel.stderr or rel.stdout).strip()[-300:].replace('\n', ' | '), flush=True)
 
 
 def prepare(i):
@@ -254,9 +290,9 @@ def main():
         fcntl.flock(lf, fcntl.LOCK_EX)
         for i in ssh('aws', 'python3 -', NORMALIZE).stdout.split():
             print(f'PROOF-LOCAL {i}: its proof was a permalink with a placeholder; pointed back at its local folder', flush=True)
-        for i in json.loads(ssh('aws', 'python3 -', HELD_AUTHORSHIP).stdout or '[]'):
+        for i, text in json.loads(ssh('aws', 'python3 -', HELD_AUTHORSHIP).stdout or '[]'):
             try:
-                recheck(i)
+                recheck(i, text)
             except Exception as err:
                 print(f'PROOF-FAIL {i}: recheck: {type(err).__name__}: {err}', flush=True)
         batch, sources = [], {}

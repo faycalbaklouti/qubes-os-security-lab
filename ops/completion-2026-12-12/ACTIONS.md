@@ -1031,3 +1031,15 @@
 - 2026-12-17 03:44 UTC edited comment https://github.com/QubesOS/qubes-builder-gentoo/pull/15#issuecomment-7765178269 (post_apply, verdict DISCLOSURE-REVIEW-20261217-p4-builder-gentoo-15-c7765178269.json)
 - 2026-12-17 04:34 UTC posted the reply https://github.com/QubesOS/qubes-core-admin/pull/1029#discussion_r4957300141 (post_apply, verdict RESUBMIT-V3-core-admin-1029-thread-622.json)
 - 2026-12-17 04:40 UTC posted the reply https://github.com/QubesOS/qubes-core-admin/pull/1029#discussion_r4957341345 (post_apply, verdict RESUBMIT-V3-core-admin-1029-thread-2052.json)
+- 2026-12-17 14:19 UTC mailed security@xenproject.org: "[BUG] x86/msi: guest MSI enable leaves the next guest without MSI-X [sec:low]" (Message-ID <email>; judged send in verdict EXP-U39-XEN-FABLE-mail-02.json)
+- 2026-12-17 14:19 UTC mailed security@xenproject.org: "[BUG] x86/vmsi: HVM guest can crash Xen through an MSI-X table race [sec:mid]" (Message-ID <email>; judged send in verdict EXP-U39-XEN-FABLE-mail-08.json)
+- 2026-12-17 14:19 UTC mailed security@xenproject.org: "[BUG] x86/vmsi: old owner keeps MSI-X mask access after forced detach [sec:low]" (Message-ID <email>; judged send in verdict EXP-U39-XEN-FABLE-mail-09.json)
+
+- 2026-12-17 14:20 UTC mailed security@xenproject.org: "x86/fred: #PF on ERETU can leak other domains' fault addresses to PV guests" (Message-ID <email>; judged send in verdict EXP-U56-F01-WRITER-A2.json)
+- 2026-12-17 14:35 UTC mailed xen-devel@lists.xenproject.org (Cc Juergen Gross, Stefano Stabellini, Oleksandr Tyshchenko): "xen/grant-table: deferred_count can drop to -1 and trigger the WARN_ON in gnttab_handle_deferred()" (Message-ID <email>; judged send in verdict KERNEL-GNTTAB-DEFERRED-20261217-xen-devel-report.json)
+
+- 2026-12-17 14:37 UTC opened https://github.com/QubesOS/qubes-linux-kernel/pull/1438 (head da2c23d0de13, tree 0e92e566aeca) (post_apply, verdict KERNEL-GNTTAB-DEFERRED-20261217-pr.json)
+- 2026-12-17 14:41 UTC mailed Tony Nguyen, Przemek Kitszel, Jacob Keller (Cc the other igb and netdev maintainers, <email>, netdev@vger.kernel.org): "[RFC PATCH iwl-net 0/2] igb: fix MAC filters requested by a VF" and its two patches in the same thread (cover <email> ...; judged send in verdict EXP-U41-02-FABLE.json)
+- 2026-12-17 14:41 UTC mailed Tony Nguyen, Przemek Kitszel, Jacob Keller (Cc security@kernel.org): "igb: test scripts for 'igb: fix MAC filters requested by a VF'" pointing to the public RFC series (Message-ID <email>; judged send in verdict EXP-U41-02-FABLE.json)
+- 2026-12-17 15:33 UTC https://github.com/QubesOS/qubes-core-admin-client/pull/541: pushed signed 94172ed20fee (tree 63b99eb1cc0b) and set the body (resubmit_apply, verdict RESUBMIT-V3-core-admin-client-PR-541-r4.json)
+- 2026-12-17 17:00 UTC https://github.com/QubesOS/qubes-gui-daemon/pull/201: pushed signed d17e88f6e854 (tree 972b95cfc5d4) and set the body (resubmit_apply, verdict REBASE-GUI-DAEMON-201-20261217.json)

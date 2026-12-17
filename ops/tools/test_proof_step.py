@@ -1,17 +1,26 @@
 import json
+import os
+import re
+import shlex
 import subprocess
 
 import pytest
 
+import holds_step as hs
 import proof_step as ps
 
 RUNS = ps.R
+QUEUE = ps.Q  # the queue the step's scripts name; the release tests point ps.Q at a temporary one
+# A hand-written hold added below proof_step's own record, shaped like the one on the core-admin 1015 item (17 Dec).
+REVIEW_HOLD = ('\nThere is also a separate review requirement.\n\n'
+               'The final review of the tree has only one outside family with a verdict.\nThe older summary counted two critiques.\n\n'
+               "Keep the revision on hold until the exact tree has a clean shape review\nfrom two model families outside the author's.\n")
 
 
 @pytest.fixture
 def lab(monkeypatch, tmp_path):
     files, pushes, held, rewrites, ready, checks = {}, [], {}, [], [], []
-    rechecks, released, verdicts, missing = [], [], {}, {}
+    rechecks, released, verdicts, missing, release = [], [], {}, {}, [0, 'RELEASED\n']
 
     def ssh(host, cmd, inp=None, timeout=300):
         out, code = '', 0
@@ -19,8 +28,9 @@ def lab(monkeypatch, tmp_path):
             out = ''
         elif cmd == 'python3 -':
             out = json.dumps(rechecks if inp == ps.HELD_AUTHORSHIP else ready)
-        elif 'held-archive' in cmd:
-            released.append(cmd)
+        elif cmd == f'python3 -c {ps.shell_quote(ps.RELEASE)}':
+            released.append(json.loads(inp))
+            code, out = release
         elif cmd.startswith('cat > '):
             held[cmd[6:]] = inp
         elif cmd.startswith('cat '):
@@ -61,7 +71,8 @@ def lab(monkeypatch, tmp_path):
     def main(ids):
         ready[:] = ids
         ps.main()
-    main.checks, main.rechecks, main.released, main.verdicts, main.missing = checks, rechecks, released, verdicts, missing
+    main.checks, main.rechecks, main.released, main.verdicts, main.missing, main.files = checks, rechecks, released, verdicts, missing, files
+    main.release = release
     return add, main, pushes, held, rewrites
 
 
@@ -99,12 +110,123 @@ def test_an_authorship_hold_is_released_once_the_lane_wrote_its_own_readme(lab, 
     add, main, pushes, held, rewrites = lab
     add('A', 'L1', 'mine', author='L1')
     add('B', 'L2', 'lost', author='OLD-LANE')
-    main.rechecks[:] = ['A', 'B']
+    main.rechecks[:] = [['A', 'record of A'], ['B', 'record of B']]
     main.verdicts['OLD-LANE'] = 'FAIL no transcript of OLD-LANE on this host'
     main([])
     out = capsys.readouterr().out
     assert 'PROOF-UNHELD A' in out and 'PROOF-UNHELD B' not in out
-    assert len(main.released) == 1 and 'held/A.md' in main.released[0]
+    assert main.released == [{'q': ps.Q, 'i': 'A', 'text': 'record of A'}]
+
+
+@pytest.mark.parametrize('answer', [(1, 'RELEASED\n'), (0, '')], ids=['marker-but-failed-exit', 'clean-exit-without-marker'])
+def test_a_release_is_reported_only_on_a_clean_exit_with_its_marker(lab, capsys, answer):
+    add, main, pushes, held, rewrites = lab
+    add('A', 'L1', 'mine', author='L1')
+    main.rechecks[:] = [['A', 'record of A']]
+    main.release[:] = answer
+    main([])
+    out = capsys.readouterr().out
+    assert 'PROOF-UNHELD A' not in out and 'PROOF-KEPT A' in out
+
+
+# The holds proof_step itself writes, so both matchers are checked against its records: an authorship hold for each answer
+# of the check (a FAIL line, or nothing), one whose item is older than its hold, one with a hand-written hold added below
+# it (REVIEW_HOLD), one holding another item's record, and one hold of each other kind.
+@pytest.fixture
+def held_queue(lab, monkeypatch, tmp_path):
+    add, main, pushes, held, rewrites = lab
+    cases = (('RESUBMIT-V3-no-transcript', 'a', 'OLD-LANE'), ('RESUBMIT-V3-check-failed', 'b', 'SILENT-LANE'),
+             ('RESUBMIT-V3-not-rewritten', 'c', 'OLD-LANE'), ('RESUBMIT-V3-review-held', 'f', 'OLD-LANE'),
+             ('RESUBMIT-V3-copied', 'g', 'OLD-LANE'), ('RESUBMIT-V3-no-readme', 'd', None), ('RESUBMIT-V3-gutted', 'e', None),
+             ('RESUBMIT-V3-refused', 'bad', None))
+    for i, name, author in cases:
+        add(i, 'L', name, author=author)
+    del main.files[f'{RUNS}/L/proof-for-publish/d/README.md']
+    main.missing[f'{RUNS}/L/proof-for-publish/e'] = ['logs/before.log']
+    main.verdicts.update({'OLD-LANE': 'FAIL no transcript of OLD-LANE on this host', 'SILENT-LANE': ''})
+    ids = sorted(i for i, _, _ in cases)
+    main(ids)
+    assert sorted(held) == [f'{ps.Q}/held/{i}.md' for i in ids]
+    monkeypatch.undo()  # lab replaced subprocess.run; the matchers must run for real
+    q = tmp_path / 'JUDGE-QUEUE'
+    for d in ('held', 'items'):
+        (q / d).mkdir(parents=True)
+    (tmp_path / 'L').mkdir()
+    (tmp_path / 'L' / 'STATUS').write_text('done\n')
+    records = {i: held[f'{ps.Q}/held/{i}.md'] for i in ids}
+    records['RESUBMIT-V3-review-held'] += REVIEW_HOLD
+    records['RESUBMIT-V3-copied'] = records['RESUBMIT-V3-no-transcript']
+    for i in ids:
+        hold, item = q / 'held' / f'{i}.md', q / 'items' / f'{i}.json'
+        hold.write_text(records[i])
+        item.write_text(main.files[f'{ps.Q}/items/{i}.json'])
+        os.utime(hold, (2000, 2000))
+        os.utime(item, (1000, 1000) if i == 'RESUBMIT-V3-not-rewritten' else (3000, 3000))
+    return q
+
+
+def listed(q):
+    out = subprocess.run(['python3', '-'], input=ps.HELD_AUTHORSHIP.replace(QUEUE, str(q)), capture_output=True, text=True, check=True)
+    return dict(json.loads(out.stdout))
+
+
+def tree(root):
+    return {str(p.relative_to(root)): p.read_text() for p in root.rglob('*') if p.is_file()}
+
+
+def test_a_recheck_takes_only_whole_authorship_records_whose_item_changed_since(held_queue):
+    expected = ('RESUBMIT-V3-check-failed', 'RESUBMIT-V3-no-transcript')
+    assert listed(held_queue) == {i: (held_queue / 'held' / f'{i}.md').read_text() for i in expected}
+
+
+def test_a_readme_rewrite_is_asked_for_every_whole_authorship_record_and_no_other(held_queue):
+    out = subprocess.run(['python3', '-', str(held_queue)], input=hs.PROOF_AUTHORSHIP, capture_output=True, text=True, check=True)
+    assert json.loads(out.stdout) == {'L': ['RESUBMIT-V3-check-failed', 'RESUBMIT-V3-no-transcript', 'RESUBMIT-V3-not-rewritten']}
+
+
+# recheck() on held_queue, with this machine as the queue host (each command runs here, split as the host's shell splits
+# it) and a README that passes the authorship check now.
+@pytest.fixture
+def on_host(held_queue, monkeypatch):
+    def ssh(host, cmd, inp=None, timeout=300):
+        return subprocess.run(shlex.split(cmd), input=inp, capture_output=True, text=True, timeout=timeout)
+    monkeypatch.setattr(ps, 'Q', str(held_queue))
+    monkeypatch.setattr(ps, 'ssh', ssh)
+    monkeypatch.setattr(ps, 'author_check', lambda item, folder: (item['lane'], 'aws2', 'OK'))
+    return held_queue
+
+
+def test_a_release_moves_the_listed_record_and_nothing_else(on_host, capsys):
+    i = 'RESUBMIT-V3-no-transcript'
+    text, before = listed(on_host)[i], tree(on_host)
+    ps.recheck(i, text)
+    after = tree(on_host)
+    [archived] = set(after) - set(before)
+    assert re.fullmatch(rf'held-archive/{re.escape(i)}\.md\.released-\d{{8}}T\d{{6}}Z-authorship-ok', archived)
+    assert after == {**{k: v for k, v in before.items() if k != f'held/{i}.md'}, archived: text}
+    assert f'PROOF-UNHELD {i}' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('change', [lambda held: held.write_text(held.read_text() + REVIEW_HOLD),
+                                    lambda held: held.write_text(held.read_text().replace('FAIL no transcript', 'FAIL no readable transcript')),
+                                    lambda held: held.unlink(), lambda held: (held.parent.parent / 'held-archive').write_text('')],
+                         ids=['hand-written-hold-added', 'reason-edited', 'hold-removed', 'archive-unusable'])
+def test_a_hold_changed_removed_or_unmovable_after_listing_stays_and_is_not_reported_released(on_host, capsys, change):
+    i = 'RESUBMIT-V3-no-transcript'
+    text = listed(on_host)[i]
+    change(on_host / 'held' / f'{i}.md')
+    before = tree(on_host)
+    ps.recheck(i, text)
+    out = capsys.readouterr().out
+    assert tree(on_host) == before and f'PROOF-UNHELD {i}' not in out and f'PROOF-KEPT {i}' in out
+
+
+def test_a_release_asked_for_a_mixed_hold_with_its_exact_text_leaves_it_as_it_is(on_host, capsys):
+    i = 'RESUBMIT-V3-review-held'
+    before = tree(on_host)
+    ps.recheck(i, before[f'held/{i}.md'])
+    out = capsys.readouterr().out
+    assert tree(on_host) == before and f'PROOF-UNHELD {i}' not in out and f'PROOF-KEPT {i}' in out
 
 
 def test_a_permalink_with_a_placeholder_points_back_at_its_local_folder(tmp_path):
@@ -146,3 +268,11 @@ def test_a_folder_missing_files_its_readme_names_is_held_and_not_published(lab):
     assert pushes == [['complete']]
     assert 'logs/before.log, screenshots/after.png' in held[f'{ps.Q}/held/B.md']
     assert f'{ps.Q}/held/A.md' not in held
+
+
+def test_evidence_check_counts_a_glob_as_present_when_a_file_matches(tmp_path):
+    (tmp_path / 'logs').mkdir()
+    (tmp_path / 'logs' / 'A2-before.log').write_text('x')
+    (tmp_path / 'README.md').write_text('Raw logs: `logs/A2-*` and `logs/B2-*`; see [the run](logs/A2-before.log) and [a gap](logs/C-1.log).\n')
+    out = subprocess.run(['python3', '-', str(tmp_path)], input=ps.EVIDENCE_CHECK, capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == ['logs/B2-*', 'logs/C-1.log']
