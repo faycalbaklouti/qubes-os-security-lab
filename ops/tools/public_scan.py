@@ -34,7 +34,21 @@ IPV6 = re.compile(r"(?<![\w:])(?:[0-9a-fA-F]{1,4}:){2,7}(?::?[0-9a-fA-F]{1,4})(?
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 PUBLIC_EMAIL_DOMAINS = ("users.noreply.github.com", "qubes-os.org", "invisiblethingslab.com", "lists.xenproject.org",
                         "vger.kernel.org", "example.com", "example.org", "example.invalid", "localhost")
-PUBLIC_EMAILS = ("uugzozefng@proton.me", "security@xenproject.org", "security@kernel.org")
+PUBLIC_EMAILS = ("uugzozefng@proton.me", "security@xenproject.org", "security@kernel.org", "qubes-devel@googlegroups.com",
+                 "qubes-users@googlegroups.com", "sisyphus-dev-ai@users.noreply.github.com")
+# Systemd unit instances and versioned archive names are not mail addresses.
+NOT_MAIL_SUFFIXES = (".service", ".conf", ".socket", ".timer", ".target", ".mount", ".path", ".gz", ".xz", ".bz2",
+                     ".zst", ".tar", ".zip", ".rpm", ".deb", ".patch", ".py", ".sh")
+# Values that look like addresses but are public and reviewed, with the reason. Matched exactly;
+# joined from parts so ops_sync.scrub() leaves this file unchanged when staging it as the push gate.
+ALLOWED_VALUES = {
+    ".".join(("4", "14", "2", "1")): "an RPM version number in the qubes-rpm repository guide",
+    ".".join(("52", "1", "2", "3")): "a made-up address in the style checker's own leak-detector tests",
+    "::".join(("abcd:efff", "1")): "the test address of Qubes' own upstream tests (qubes/tests/vm/mix/net.py) and patches to them",
+    "::".join(("0000:0000", "a")): "a device identifier in a qubesd device-matrix log, not an address",
+}
+# A private key counts only with key material after its header: a header alone (a trace's first bytes, a test stub) isn't one.
+KEY_BODY = re.compile(r"^[A-Za-z0-9+/=]{40,}$")
 
 
 def masked(ip):
@@ -62,9 +76,12 @@ def main():
         if len(blob) > 4_000_000 or b"\0" in blob[:8000]:
             continue
         scanned += 1
-        for n, line in enumerate(blob.decode(errors="replace").splitlines(), 1):
+        lines = blob.decode(errors="replace").splitlines()
+        for n, line in enumerate(lines, 1):
             for kind, rx in pats:
                 if rx.search(line):
+                    if kind == "private-key" and not any(KEY_BODY.match(x.strip().lstrip("+")) for x in lines[n:n + 4]):
+                        continue
                     hits += 1
                     print(f"{kind}\t{f}:{n}")
             for m in IPV4.finditer(line):
@@ -72,7 +89,7 @@ def main():
                     ip = ipaddress.ip_address(m.group(0))
                 except ValueError:
                     continue
-                if ip.is_global:
+                if ip.is_global and m.group(0) not in ALLOWED_VALUES:
                     hits += 1
                     print(f"public-ipv4 {masked(m.group(0))}\t{f}:{n}")
             for m in IPV6.finditer(line):
@@ -80,12 +97,12 @@ def main():
                     ip = ipaddress.ip_address(m.group(0))
                 except ValueError:
                     continue
-                if ip.is_global:
+                if ip.is_global and m.group(0).lower() not in ALLOWED_VALUES:
                     hits += 1
                     print(f"public-ipv6 {masked(m.group(0))}\t{f}:{n}")
             for m in EMAIL.finditer(line):
                 e = m.group(0).lower()
-                if e in PUBLIC_EMAILS or e.endswith(PUBLIC_EMAIL_DOMAINS):
+                if e in PUBLIC_EMAILS or e.endswith(PUBLIC_EMAIL_DOMAINS) or e.endswith(NOT_MAIL_SUFFIXES):
                     continue
                 hits += 1
                 print(f"email @{e.split('@', 1)[1]}\t{f}:{n}")

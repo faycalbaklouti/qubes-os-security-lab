@@ -65,7 +65,7 @@ that took over AUD + COM on 2026-12-12 22:07Z. Most rules below are also encoded
 - COM (12-10 13:04-13:10Z): "check and fix stuff on all"; "fix stuff reported by CI too"; "I think there is defects you didnt look at them all"
 - COM (12-12 01:53Z): "for all PRs even closed ones without merging you can add comment now" / "only where relevant"; (02:42Z) "is there errors in marmarta new PR? don't comment on it yet"; (03:13Z) "close all issues with a solution merged"
 - COM (12-10 01:57Z): "check this: https://github.com/QubesOS/qubes-issues/issues/11352 comment with evidence or suggest closing if outdated"
-- AUD (12-12 21:54Z): https://mail-archive.com/<email>/msg06016.html (marmarek: user-reported issues before code-analysis finds, except security; unique commit author; encoded as AGENTS.md rule 7g)
+- AUD (12-12 21:54Z): https://mail-archive.com/qubes-devel@googlegroups.com/msg06016.html (marmarek: user-reported issues before code-analysis finds, except security; unique commit author; encoded as AGENTS.md rule 7g)
 
 ## Communication with maintainers
 - COM (12-10 02:05Z): "do a pass on clarity of messaging on public issues/PRs etc. I notice alot of stuff is very unclear etc and write proper instructions/skills that all agents on this system will know of from now on, to ensure that LLM to human communication is crystal clear and not creating headaches"
