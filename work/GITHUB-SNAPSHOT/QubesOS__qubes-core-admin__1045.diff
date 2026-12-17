@@ -1,0 +1,65 @@
+diff --git a/qubes/tests/vm/dispvm.py b/qubes/tests/vm/dispvm.py
+index 1fcaed132..da177bdf8 100644
+--- a/qubes/tests/vm/dispvm.py
++++ b/qubes/tests/vm/dispvm.py
+@@ -992,3 +992,31 @@ async def trigger_load():
+ 
+             self.loop.run_until_complete(trigger_load())
+             mock_cleanup.assert_called_once_with()
++
++    def test_029_cleanup_waits_for_start(self):
++        self.appvm.template_for_dispvms = True
++        dispvm = self.app.add_new_vm(
++            qubes.vm.dispvm.DispVM,
++            name="test-disp",
++            template=self.appvm,
++            auto_cleanup=True,
++        )
++        with mock.patch.object(
++            dispvm,
++            "kill",
++            side_effect=qubes.exc.QubesVMNotStartedError(dispvm),
++        ) as mock_kill, mock.patch.object(
++            dispvm, "remove_from_disk", side_effect=self.mock_coro
++        ) as mock_remove:
++
++            async def cleanup_during_start():
++                async with dispvm.startup_lock:
++                    cleanup = asyncio.ensure_future(dispvm.cleanup())
++                    await asyncio.sleep(0)
++                    mock_kill.assert_not_called()
++                    self.assertIn(dispvm, self.app.domains)
++                await cleanup
++
++            self.loop.run_until_complete(cleanup_during_start())
++            mock_remove.assert_called_once_with()
++        self.assertNotIn(dispvm, self.app.domains)
+diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
+index 9c7e37e74..08b326fe2 100644
+--- a/qubes/vm/dispvm.py
++++ b/qubes/vm/dispvm.py
+@@ -976,15 +976,16 @@ async def cleanup(self, force: bool = False) -> None:
+         :param bool force: Deprecated; kept for API compatibility.
+         """
+         # pylint: disable=unused-argument
+-        if self not in self.app.domains:
+-            return
+-        try:
+-            await self.kill()
+-        except qubes.exc.QubesVMNotStartedError:
+-            if self.auto_cleanup:
++        async with self.startup_lock:
++            if self not in self.app.domains:
++                return
++            try:
++                await self.kill()
++            except qubes.exc.QubesVMNotStartedError:
++                if self.auto_cleanup:
++                    await self._delete_domain()
++            if not self.auto_cleanup:
+                 await self._delete_domain()
+-        if not self.auto_cleanup:
+-            await self._delete_domain()
+ 
+     async def start(self, **kwargs):
+         """

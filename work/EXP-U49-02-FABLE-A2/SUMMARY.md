@@ -95,3 +95,12 @@ In this lane, the Claude Fable 5.1 turns (anthropic and ai-gateway-anthropic rou
 ## Untested scope (said in the PR's spoiler and on the proof page)
 
 Real hardware (the test system ran in a VM with QEMU disks), root on ZFS, and a device-mapper table reloaded read-only.
+
+
+## Pre-judge hold, round 1 (17 Dec 22:33Z, lane SG-EXP-U49-02, Claude Opus 5.5)
+
+Hold on EXP-U49-02-FABLE-A2-pr: the bundled commit dc8cd5ff still ended with `Fixes QubesOS/qubes-issues#ISSUE`. Fixed as asked: I made a new commit, 6e34a03db29238a22a8ae0b12d8f723a64897b8b, with `git commit-tree`. It has the same tree 9ace9833c825f3f210bc1726018041f86e544196, the same parent b6b27b0, the same author and author date, and our identity as committer. Its message differs from dc8cd5ff only in the last line, which now reads `Fixes QubesOS/qubes-issues#11424` (a diff of the two messages shows that one line; the code diff is empty). The bundle was rebuilt (sha256 7f03510790726b4127cfdbfe9d25c5d4ece85043d91e30da269a2da7c6731fb4) and verified against a fresh clone of QubesOS/qubes-zfs, whose main is still b6b27b0. I updated PR/commit-msg.txt and PR/0001-Skip-qube-volumes-in-zpool-import.patch and, in place in the item, head_commit, commit, commits, bundle_sha256, bundle_check, patch_file, signing, the placeholder note, style_check and notes.
+
+Checks: checks/style-commit-msg-11424.txt (0 failures, 0 warnings; INFO only) and checks/style-shape-11424.txt (0 failures, 0 warnings, tree 9ace9833, same result as the shape check before). Nothing changed in the code, the PR body or the title, so no new council or shape round was needed; the shape review of tree 9ace9833 still applies.
+
+Models for this step: commit message fill, bundle rebuild, checks and item update, Claude Opus 5.5 (this session's only model, PI_MODEL=claude-opus-5-5).

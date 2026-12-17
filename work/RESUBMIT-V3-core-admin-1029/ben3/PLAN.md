@@ -40,9 +40,9 @@ Pick A; ask B: "Should a failed detach also block traffic through the old net qu
    main, detach is still in pre-set); log the error and go on with the others.
 2. The reviewed `Detach the old net qube in property-set:netvm`, unchanged.
 3. The tests commit plus `test_212` with subtests for a detach error and an attach error, each from default
-   netvm1 with fresh mocks: the first call raises once (`libvirtError`); setting default_netvm returns; the other
-   AppVM that inherits it (both listed explicitly) is attached after it; in the detach case the failed one isn't
-   attached, in the attach case its one attach call raised; the new default; one warning on its logger.
+   netvm1 with fresh mocks: the call raises `libvirtError` for `self.appvm_alt` only (first AppVM by name);
+   setting default_netvm returns; `self.appvm` is attached after it; in the detach case appvm_alt isn't attached,
+   in the attach case its one attach call raised; the new default; one warning on appvm_alt's logger.
 Arms (tests commit applied to every tree): test_212 on tree ef1bd7e4 (fails), on the revision (passes), with only
 the catch reverted (fails); on main plus commit 1 the attach subtest passes and the detach subtest fails; on main
 both fail. Full unit suite and lint on main and on the head in the CI container; style-check on 3 commit messages
@@ -50,9 +50,10 @@ and `--kind shape`; patch round; shape round on the exact tree.
 
 ## Live proof (perf3bm, KSM off, /root/e2e/LOCK, SWAP.log, `rpm -V` back to stock, boot_id recorded)
 Throwaway net qubes A, B and a stopped C; three running PVH qubes on the default net qube, named so the failing one
-sorts second. Guard with the loop's own predicate: list every running or paused qube outside the test set whose
-netvm is at its default; abort or wait if one is paused or is anything but a TemplateVM whose default netvm is None
-(for that template the handler's `detach_network()` finds no interface; record its vifs and netvm per switch).
+sorts second. Guard with the loop's own predicate, before each switch: every running or paused qube outside the test
+set whose netvm is at its default must be a running TemplateVM (default netvm None) with no `interface
+type='ethernet'` in its live libvirt XML (`detach_network()` reads the interface from libvirt); otherwise stop
+before any change. Record the default_netvm state first, require it unset, restore it from an EXIT trap.
 The failure: `xl network-detach` the middle qube's vif first, so libvirt's record still lists it and its detach
 fails at once. Dry check first on one qube: backend gone, `virsh domiflist` still lists it, `virsh detach-device`
 raises within seconds; otherwise no arms and the method is reported inconclusive. Cleanup is a restart.
@@ -69,3 +70,7 @@ Body regenerated from the final diff (prose_writer.py), keeps ben's quoted sente
 testing in the bold spoiler, decisive folds, one cut-only round. Reply, a top-level comment on #1044 after the push:
 the loop answer first, the remaining mismatch, the B question; results and recovery on the proof page. Disclosure
 names the writer and reviewer of each step.
+
+## Decision (after plan rounds 1-3, GPT 6.3 Astra)
+A, as the critic chose in all three rounds; B goes to ben as a question and #1044 stays a draft. Round 3's one
+blocking point (the template guard of the live script) is fixed in the script; the orchestrator settles it.

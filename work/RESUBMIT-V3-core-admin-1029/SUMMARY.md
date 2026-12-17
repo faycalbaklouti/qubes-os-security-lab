@@ -205,3 +205,83 @@ The pre-judge held the new draft PR "Detach the old net qube in property-set:net
 - Code, branch, bundle, head_commit 8bea6f57 and tree ef1bd7e4 are unchanged. The item was updated in place with planned_sha256, the council rounds, a holdfix_1042 note and the model keys. The earlier body is kept as body-final.prev-*.md and the earlier item as holdfix-move-1042/item.prev-*.json.
 
 Models for this hold fix (from this session): Claude Opus 5.5 wrote the plan, the conflict sentence, the restored fold commands, the scope restorations, every RESPONSES.md and the item update. GPT 6.3 Astra did plan rounds 1-3 and prose cut and reader rounds 1-3. No refusal fallback answered.
+
+
+## ben-grande's review of draft #1044: one qube's detach failure in the default_netvm loop (17 Dec 21:18-22:55 UTC, Claude Opus 5.5)
+
+skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-maintainer-review, qubes-submission-council 2026-12-17T21:21:58Z; guide read: qubes-core-admin and family core-admin 2026-12-17T21:21:58Z.
+
+Asked: ben-grande on QubesOS/qubes-core-admin#1044 (issue comment 7821201640, 21:15:25 UTC), quoting our draft note "Draft because a failed libvirt detach now leaves `netvm` changed but the old vif attached": "Ok, I don't like how it was and neither how it is now. It also doesn't fix the original issue: https://github.com/QubesOS/qubes-core-admin/pull/1029#discussion_r4947852989, because `detach_network` failure can break the loop also." Re-checked at 22:49 UTC: no newer comment, head still 1a23f94e, still a draft.
+
+Decision (ben3/PLAN.md): one design clearly follows the code base, so it is implemented. `Qubes.on_property_set_default_netvm()` now catches `QubesException` and `libvirtError` for each qube, logs "Cannot update network" with the traceback on that qube's log and goes on, as `NetVMMixin.on_domain_started_net()` does for attach errors; direct `netvm` sets keep raising to their caller. The one open choice, whether a failed detach should also block that qube's traffic through the old net qube, is asked in the reply, and #1044 stays a draft. Rejected: raising after the loop (the Admin API then skips `app.save()`), detaching in pre-set again (ben, r4959664519), a fail-closed block now (nothing in qubesd does it; #1042's helper works on the current netvm after a successful detach).
+
+Code (branch `netvm-detach-on-set`, head 3aa7b55d, tree 6ffe600d050a9c3662df6133b439c9e4a441a8e8, on main fb2b66d8; `git diff --shortstat`: 3 files changed, 130 insertions(+), 33 deletions(-)):
+
+| Commit | Content |
+|---|---|
+| 7dea8d22 `Continue default_netvm updates after an attach error` | new; qubes/app.py +6 -3 (true on main, where an attach error left later qubes disconnected) |
+| 9f5b0e23 `Detach the old net qube in property-set:netvm` | the posted commit, content unchanged |
+| 3aa7b55d `tests: keep qubes connected across default_netvm changes` | the posted tests plus `test_212` (detach and attach subtests) and `import libvirt` |
+
+Tests (CI container `localhost/qubes-ci-ca` on aws2; aws3 and aws4 didn't answer ssh):
+
+| Tree | test_212 detach | test_212 attach | test_210/211 |
+|---|---|---|---|
+| posted tree ef1bd7e4 + tests commit | fails | fails | pass |
+| revision | passes | passes | pass (18 passed, 28 subtests) |
+| revision, commit 1 reverted | fails | fails | pass |
+| main + commit 1 + tests commit | fails | passes | fail |
+| main + tests commit | fails | fails | fail |
+
+Full suite: the same 51 failures and errors as main (storage file/reflink, initial pools, extra tests). black 134 files unchanged, pylint 10.00/10, mypy the same 3 errors as main. A first arm run had a wrong logger-name assertion in my test (fixed before any review; kept under logs/unit/superseded-run1/).
+
+Live proof (bare-metal Qubes OS 4.3.2, KSM off, boot_id 7824a2b8-eb42-41a8-83e8-a7c58072aefd; /root/e2e/LOCK; SWAP.log START/END for parts F and G; stock qubes-core-dom0-4.3.53-1 reinstalled, `rpm -V` the same as before; default_netvm unset again in qubesd and qubes.xml; 0 test qubes left). Failure method: `xl network-detach` of the middle qube's vif, so libvirt's own detach fails at once for that qube only (dry check passed; the first idea, holding the libvirt job with a core dump into a FIFO, was dropped after plan round 1 showed `libxl_domain_core_dump()` holds the shared libxl context lock). Run G (`qubes-prefs default_netvm net-b` while qube-2's detach fails):
+
+| Package | Exit | default qubesd / qubes.xml | qube-1 | qube-3 |
+|---|---|---|---|---|
+| stock | 1 | net-a / net-a | no vif | on net-a |
+| posted (.r1029) | 1 | net-b / net-a | on net-b | on net-a, netvm shows net-b |
+| revision (.r1044) | 0, "Cannot update network" for qube-2 | net-b / net-b | on net-b, ping 0 | on net-b, ping 0 |
+| stock again | 1 | net-a / net-a | no vif | on net-a |
+
+Regression cases on the posted package and the revision, each from a reset state, all as expected: ordinary switch, same default again (stock lost all three vifs), refused change to a halted net qube, paused qube (deferred, applied on unpause), failing direct `qvm-prefs` (exit 1). Run F, the first run, is superseded: its reset left qube-2 with an explicit netvm after the direct-set case, so its revision arm never exercised the failure; kept and explained on the proof page.
+
+Texts: PR body (prose_writer.py, Claude Opus 5.5; author edits before round 1; cut-only and reader rounds 1-3 by GPT 6.3 Astra, all clean; two scope fixes between rounds, each with its RESPONSES.md), final = round 3's cut byte for byte, sha256 977896a5... (fill: PROOF_URL only). Reply (prose_writer.py, Claude Opus 5.5; rounds 1-2, clean; one scope fix between them), final = round 2's cut byte for byte, sha256 62536117....
+
+### Queued (JUDGE-QUEUE/items, copies in ben3/queue/, all "priority": "maintainer")
+
+| Item | Kind | Target | Content | Council |
+|---|---|---|---|---|
+| RESUBMIT-V3-core-admin-1029-ben3-pr1044 | pr-revision (stays draft) | QubesOS/qubes-core-admin#1044, branch netvm-detach-on-set | ben3/pr/body-final.md, bundle head 3aa7b55d tree 6ffe600d; pr_head_seen 1a23f94e | plan 1-3, patch 1-2, shape 1 (ship), prose 1-3 |
+| RESUBMIT-V3-core-admin-1029-ben3-reply-1044 | comment, after the pr-revision | QubesOS/qubes-core-admin#1044 | ben3/reply/reply-final.txt | plan 1-3, reply 1-2 |
+
+Proof folder: proof-for-publish/QubesOS__qubes-core-admin__netvm-detach-failure/ (README.md by Claude Opus 5.5; 43 files; no name ignored by the tracker; host name scrubbed from the logs).
+
+### Style-check warnings answered
+
+- Commit messages (3): 0 failures, 0 warnings. PR body: 0 failures, 0 warnings. Reply: 0 failures, 0 warnings.
+- Shape (tree 6ffe600d): size, 58 changed non-test lines: most are the reviewed move commit (net.py 46, app.py 3); the new commit adds 9. Test-ratio 4.2 (72 test lines for 17 non-test lines): three behaviours in the existing TC_90_Qubes fixtures (same default, refusal, a per-qube error with detach and attach cases), below the 120-line limit. Same-stmt `except (qubes.exc.QubesException, libvirt.libvirtError)` 3 times: one per loop that switches qubes' network (net.py's domain-start and domain-shutdown loops and now the default_netvm loop); each loop does its own job, so no shared helper.
+- Proof README (`--kind issue`): 0 failures, 19 warnings, kept as a technical record: S6 long sentences and semicolons where a sentence names files, commands and results together; W11 identifier density where readers must find test names and files; W12 one possessive chain; S11 two parentheticals.
+
+### Overlap with our open #1042 (lane RESUBMIT-V3-core-admin-3, not changed from here)
+
+#1042 adds `block_in_netvm()` right after `detach_network()` in `on_property_pre_set_netvm()`; #1044 moves that detach into `on_property_set_netvm()`, so the two still conflict in qubes/vm/mix/net.py (the body keeps the rebase sentence). The new commit touches only qubes/app.py. Whichever is rebased second must move `block_in_netvm()` with the detach; #1042's "detach fails, rules stay" subtest assumes the detach in pre-set. If ben wants a failed detach to fail closed (the reply's question), #1042's drop rules are the natural mechanism, but it would need its own change.
+
+### Model record (this resume; transcript `/root/.omo/agent/sessions/--srv-lanes-RESUBMIT-V3-core-admin-1029--/2026-12-17T21-18-29-199Z_01a285de-*.jsonl`: all 184 assistant messages claude-opus-5-5; the writer gate picked Opus 5.5 at start because Fable was unavailable, an availability choice, err.log; no refusal fallback)
+
+| Step | Model |
+|---|---|
+| reading the code and threads, design, PLAN.md, RESPONSES.md, the new commit and test_212 (code and messages), unit/lint/live scripts, reading the runs, proof README, fact sheets, queue items, this section | Claude Opus 5.5 |
+| plan critique rounds 1-3, patch rounds 1-2, shape round 1 | GPT 6.3 Astra |
+| PR text and reply drafts (prose_writer.py) | Claude Opus 5.5 |
+| cut-only and reader rounds: PR text 1-3, reply 1-2 | GPT 6.3 Astra |
+| the posted move commit and its tests (17 Dec, unchanged) | Claude Opus 5.5, reviewed by GPT 6.3 Astra |
+
+### For the orchestrator
+
+- Plan council RESUBMIT-V3-core-admin-1029-ben3-plan ended blocking at round 3 on one point (the live script's guard for a running template), answered by a fix in the script (run G checks the template's libvirt XML before each switch); please settle it as decision (e) settled this lane's first plan council. Patch, shape, prose and reply rounds ended clean.
+- The prose critic cut the explicit "The old vif can stay ..." qualification after ben's quoted sentence in all three rounds; the shipped text says "This can happen even when switching to none." and the Testing section says a failure with the vif still attached wasn't tested live. Restoring the explicit wording would be an edit after the last round and need its own review.
+- #1044 stays a draft; the items don't ask for a draft change. The reply names "the new first commit", so it must post after the pr-revision (after/depends_on set).
+- Tracker notes (not submitted): ben3/TRACKER-NOTES.md (running templates take part in both default_netvm loops, also on main; the draft's unhandled libvirtError and unsaved qubes.xml).
+
+STATUS: done: ben-grande's #1044 review answered by a pr-revision (new first commit: per-qube catch in the default_netvm loop, tests commit with test_212, live proof on bare metal) and a reply that asks whether a failed detach should also block traffic through the old net qube, both queued with priority maintainer; #1044 stays a draft

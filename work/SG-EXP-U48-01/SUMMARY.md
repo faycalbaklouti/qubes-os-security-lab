@@ -7,3 +7,6 @@ This lane ran under the name its brief suggested, so its work is in the lane fol
 - The held issue draft EXP-U3-ver-fwupd-jcat-issue stays held for good; the PR carries the explanation.
 - Lab: perf3bm was left stock (`rpm -V fwupd-qubes-dom0` clean, `updatevm` at its default, no throwaway qube, LOCK free). No other lab was used.
 - Models: Claude Opus 5.5 wrote the patch, the tests, the texts and the proof page and ran the tests; GPT 6.3 Astra reviewed them; Gemini 4 Neon had verified the finding. The per-step table is in `EXP-U48-01-FABLE/SUMMARY.md`.
+
+## Hold fix 1 (17 Dec)
+Answered in /srv/qubes-lab/runs/completion-20261212/EXP-U48-01-FABLE/SUMMARY.md (section Hold fix 1); queue item updated in place.

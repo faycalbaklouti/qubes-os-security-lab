@@ -251,6 +251,6 @@ libzfs reads DM_UDEV_DISABLE_DISK_RULES_FLAG: 1
 
 </details>
 
-Fixes QubesOS/qubes-issues#ISSUE
+Fixes https://github.com/QubesOS/qubes-issues/issues/11424
 
 Written with AI assistance: Claude Fable 5.2 wrote and built the patch from a first version by Claude Opus 5.5, Claude Opus 5.5 tested it, reworded the commit message and wrote this text, GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5 reviewed the patch, GPT 6.3 Astra and Gemini 4 Neon reviewed the text, and nothing was checked by hand.

@@ -1,3 +1,5 @@
+> Superseded (orchestrator, 2026-12-17T22:50Z): the live run of this verifier on the bare-metal host was invalidated when another lane's qubesd-stopped test destroyed its two test domains at 21:25:34 UTC. The valid verdicts for the whole XEN group are in ../ENTRY-XEN-20261217-ver2/SUMMARY.md (Claude Opus 5.5, live on Xen 4.22): FINDING-02 is bug:low, tracker note only.
+
 # ENTRY-XEN-20261217-ver: adversarial verification of ENTRY-XEN-20261217
 
 Internal lane note. Verifier models: Google Gemini 4 Neon (`ai-gateway/gemini/gemini-4-neon`, xhigh) for almost all turns, Gemini 4 Carbon (`ai-gateway/gemini/gemini-4-carbon`) for about 24 turns after a Neon error, and one Claude Opus 5.5 turn that was declined (no output used). Finder `ENTRY-XEN-20261217`: Claude Opus 5.5 (169 completed turns; FINDING-01, LEAD-01, reviews R1-R20) and Gemini 4 Neon refusal fallback (50 turns; FINDING-02, FINDING-03, reviews R21-R26). So FINDING-01 and LEAD-01 got a cross-family check here; FINDING-02 and FINDING-03 did not (Gemini found them and Gemini verified them).

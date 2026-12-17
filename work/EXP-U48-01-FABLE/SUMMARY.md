@@ -83,3 +83,22 @@ perf3bm (bare-metal Qubes OS 4.3.2, KSM off): LOCK held only for the installed-f
 - `clean_cache()` on a failed check wipes `/boot/updates` and the cached archives (existing behaviour of the other checks).
 - 2_1_X: a backport of this fix needs a small manual merge.
 - The finder's `EXP-U48/proof-for-publish/fwupd__fwupd__update-heads-e2e/` still has no README; this lane's proof folder covers the same runs plus the fix.
+
+
+## Hold fix 1 (17 Dec 22:20-22:40 UTC, Claude Opus 5.5)
+
+Hold: the disclosure named Claude Opus 5.5 as the finder. The first finding was the 12 Dec run EXP-U3 (finding-02) and EXP-U3-ver, tracker proof fwupd__fwupd__contrib-qubes-jcat-unsigned, with no recorded model; EXP-U48 also had Gemini 4 Neon and Gemini 4 Carbon turns on it.
+
+Evidence (assistant messages only, from the aws2 transcripts): EXP-U48 attempt-1 had Claude Opus 5.5 15 tool turns, Gemini 4 Neon 28, Gemini 4 Carbon 11, and Kimi K3.1 (13) and Claude Fable 5.2 (1) that all errored. EXP-U48's final run had Claude Opus 5.5 208 (44 on fwupd, the live reproduction) and Gemini 4 Neon 22 (findings entry, lane summary). EXP-U48-ver had Gemini 4 Neon only. EXP-U3 left no model record and no transcript on aws2.
+
+Changed: the PR disclosure sentence (PR/body.md), the proof README's `Models used:` line, the item's `models` record (one key per step), and the body's proof link, which is back to PROOF_URL so the publisher republishes. The proof README sha256 is now aa865a44, the body 4cc6567d. Round-2 cuts also trimmed wording elsewhere in both files. Nothing else changed: title, commits, bundle 53a81953, head b28e27ba2, tree 86a283b0. The old files are kept as PR/body.md.before-holdfix1, texts/holdfix1/README.before-holdfix1.md and texts/holdfix1/item.before-holdfix1.json.
+
+| Council EXP-U48-01-FABLE-HOLDFIX1 | Kind | Critic | Result |
+|---|---|---|---|
+| round 1 | plan (PLAN-HOLDFIX1.md) | GPT 6.3 Astra | blocking, 3 points, all accepted (RESPONSES.md) |
+| round 2 | prose: title, body, proof README | GPT 6.3 Astra | clean, 0 reader points; cuts adopted except 4 sentences that carried facts |
+| round 3 | prose, same files | GPT 6.3 Astra | clean, 0 reader points; no cuts adopted (they deleted regression-table rows and where the bug was shown); the shipped files are the round's inputs byte for byte |
+
+Style-check: pr-body 0 FAIL, WARN S6 on the one-sentence disclosure (the rule asks for one sentence). Proof README (`--kind issue`, no title, as in the first run): 0 FAIL. Its WARNs are models-line and S6 x7 on the one-line `Models used:` record, which belongs on the proof page, W12 on line 20 and S11 on line 40 (two trimmed sentences, both still clear). With the PR's [sec:low] title, the README check FAILs security-grounds; it did before this fix too. The grounds are in the PR body's first paragraphs; the item notes leave to the orchestrator whether proof pages need their own grounds lead.
+
+Models for this hold fix: investigation, plan, texts and item record by Claude Opus 5.5 (this session); review by GPT 6.3 Astra (3 rounds). No Gemini or GPT model wrote text. EXP-U3-ver-fwupd-jcat-issue stays held for good.
