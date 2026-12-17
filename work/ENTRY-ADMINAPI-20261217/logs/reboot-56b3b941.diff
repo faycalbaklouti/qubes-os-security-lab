@@ -1,0 +1,558 @@
+commit 56b3b9414f6513d905d6c6fcbd8ff70ca625c526
+Author: Ben Grande <ben@invisiblethingslab.com>
+Date:   Mon May 18 19:34:16 2026 +0200
+
+    Allow qube to reboot upon its request
+    
+    As each shutdown generates a revision depending on the volume
+    "revisions_to_keep" property, if "allowed_reboots" is 1 below it, it
+    is possible for it to throw all sane volumes away, in case of malicious
+    or unintentional reboot loops, therefore the "rebootable_threshold" was
+    added to limit the risks. The only 0 risk method is to have
+    "allowed_reboots=0" or a value of "revisions_to_keep - 2", to at least
+    have 1 sane volume.
+    
+    Limiting the reboot threshold with the "revision_to_keep" value was
+    considered, but it is very limiting, as the default value is 2, and
+    if we want to preserve 1 good revision, we'd only be able to reboot
+    once and the next start still could be impacted by the qube requesting
+    the qube to reboot again (which would just shutdown) or requesting
+    shutdown, thus two revisions are wasted.
+    
+    Fixes: https://github.com/qubesos/qubes-issues/issues/8196
+
+diff --git a/qubes/app.py b/qubes/app.py
+index d42c28fa..4ff82c69 100644
+--- a/qubes/app.py
++++ b/qubes/app.py
+@@ -1310,6 +1310,16 @@ class Qubes(qubes.PropertyHolder):
+         doc="""Default time in seconds for VM shutdown to complete""",
+     )
+ 
++    default_allowed_reboots = qubes.property(
++        "default_allowed_reboots",
++        load_stage=3,
++        type=int,
++        setter=qubes.vm.qubesvm.setter_allowed_reboots,
++        default=0,
++        doc="Default setting for number of reboot requests that can be "
++        "acknowledged",
++    )
++
+     stats_interval = qubes.property(
+         "stats_interval",
+         load_stage=3,
+@@ -2058,6 +2068,24 @@ class Qubes(qubes.PropertyHolder):
+                     "property-reset:netvm", name="netvm", oldvalue=oldvalue
+                 )
+ 
++    @qubes.events.handler(
++        "property-set:default_allowed_reboots",
++        "property-reset:default_allowed_reboots",
++    )
++    def on_property_set_default_allowed_reboots(
++        self, event, name, newvalue=None, oldvalue=None
++    ):
++        # pylint: disable=unused-argument
++        for vm in self.domains:
++            if hasattr(vm, "allowed_reboots") and vm.property_is_default(
++                "allowed_reboots"
++            ):
++                vm.fire_event(
++                    "property-reset:allowed_reboots",
++                    name="netvm",
++                    oldvalue=oldvalue,
++                )
++
+     @qubes.events.handler(
+         "property-set:default_dispvm",
+         "property-reset:default_dispvm",
+diff --git a/qubes/ext/admin.py b/qubes/ext/admin.py
+index f20cebc9..08047ca2 100644
+--- a/qubes/ext/admin.py
++++ b/qubes/ext/admin.py
+@@ -35,6 +35,7 @@ PROHIBITED_FEATURES = [
+ ]
+ 
+ PROHIBITED_PROPERTIES = [
++    "allowed_reboots_counter",
+     "active_template",
+ ]
+ 
+@@ -63,6 +64,20 @@ class AdminExtension(qubes.ext.Extension):
+             self.policy_cache = utils.PolicyCache(lazy_load=True)
+             self.policy_cache.initialize_watcher()
+ 
++    @qubes.ext.handler(
++        "admin-permission:admin.vm.property.Set",
++        "admin-permission:admin.vm.property.Reset",
++    )
++    def on_property_set_or_reset(self, vm, event, arg, **kwargs):
++        """Forbid changing specific properties"""
++        # pylint: disable=unused-argument
++        if arg in PROHIBITED_PROPERTIES:
++            raise qubes.exc.PermissionDenied(
++                "changing this property is prohibited by {}.{}".format(
++                    __name__, type(self).__name__
++                )
++            )
++
+     @qubes.ext.handler(
+         "admin-permission:admin.vm.feature.Set",
+         "admin-permission:admin.vm.feature.Remove",
+diff --git a/qubes/tests/__init__.py b/qubes/tests/__init__.py
+index d0132b86..ca9f9c7a 100644
+--- a/qubes/tests/__init__.py
++++ b/qubes/tests/__init__.py
+@@ -1944,6 +1944,7 @@ def load_tests(loader, tests, pattern):  # pylint: disable=unused-argument
+         "qubes.tests.integ.vm_qrexec_gui",
+         "qubes.tests.integ.audio",
+         "qubes.tests.integ.mime",
++        "qubes.tests.integ.misc",
+         "qubes.tests.integ.salt",
+         "qubes.tests.integ.backup",
+         "qubes.tests.integ.backupcompatibility",
+diff --git a/qubes/tests/api_admin.py b/qubes/tests/api_admin.py
+index 45ba6171..7f190d18 100644
+--- a/qubes/tests/api_admin.py
++++ b/qubes/tests/api_admin.py
+@@ -1975,6 +1975,25 @@ netvm default=True type=vm \n"""
+                 str(feature).encode(),
+             )
+ 
++    def test_304_property_prohibited(self):
++        del self.app.domains[0].fire_event
++        prop = qubes.ext.admin.PROHIBITED_PROPERTIES[0]
++        with self.assertRaises(qubes.exc.PermissionDenied):
++            self.call_mgmt_func(
++                b"admin.vm.property.Set",
++                b"test-vm1",
++                str(prop).encode(),
++                b"5",
++            )
++
++        setattr(self.vm, prop, False)
++        with self.assertRaises(qubes.exc.PermissionDenied):
++            self.call_mgmt_func(
++                b"admin.vm.property.Reset",
++                b"test-vm1",
++                str(prop).encode(),
++            )
++
+     def test_310_feature_checkwithtemplate(self):
+         self.vm.features["test-feature"] = "some-value"
+         value = self.call_mgmt_func(
+@@ -2536,6 +2555,7 @@ netvm default=True type=vm \n"""
+     def test_411_property_get_all(self):
+         expected = """check_updates_vm default=True type=bool True
+ clockvm default=True type=vm 
++default_allowed_reboots default=True type=int 0
+ default_audiovm default=True type=vm dom0
+ default_dispvm default=True type=vm 
+ default_guivm default=True type=vm dom0
+diff --git a/qubes/tests/app.py b/qubes/tests/app.py
+index 29e2eb5d..1b66fe22 100644
+--- a/qubes/tests/app.py
++++ b/qubes/tests/app.py
+@@ -1598,6 +1598,27 @@ class TC_90_Qubes(qubes.tests.QubesTestCase):
+         self.appvm.template_for_dispvms = True
+         self.app.management_dispvm = self.appvm
+ 
++    def test_306_event_default_allowed_reboots(self):
++        with self.assertRaises(ValueError):
++            self.app.default_allowed_reboots = "str"
++
++        # Prefer app setting.
++        self.app.default_allowed_reboots = 4
++        self.assertEqual(self.appvm.allowed_reboots, 4)
++
++        # Prefer template setting.
++        self.appvm.template.allowed_reboots = -1
++        self.app.default_allowed_reboots = 0
++        self.assertEqual(self.appvm.allowed_reboots, -1)
++
++        # Prefer qube setting.
++        self.appvm.allowed_reboots = 3
++        self.assertEqual(self.appvm.allowed_reboots, 3)
++
++        # Reset to template setting.
++        del self.appvm.allowed_reboots
++        self.assertEqual(self.appvm.allowed_reboots, -1)
++
+     @qubes.tests.skipUnlessGit
+     def test_900_example_xml_in_doc(self):
+         path = os.path.join(qubes.tests.in_git, "doc/example.xml")
+diff --git a/qubes/tests/integ/misc.py b/qubes/tests/integ/misc.py
+index ca4e1a48..f0f82ec4 100644
+--- a/qubes/tests/integ/misc.py
++++ b/qubes/tests/integ/misc.py
+@@ -26,6 +26,116 @@ from distutils import spawn
+ import qubes
+ 
+ 
++class TC_06_AnyOS_Misc(qubes.tests.SystemTestCase):
++    template = None
++
++    def setUp(self):
++        super().setUp()
++        self.init_default_template(self.template)
++
++    def _on_event(self, vm, event, *args, **kwargs):
++        # pylint: disable=unused-argument
++        self.log.info("Received event: %s", event)
++        self.fired_events.append(event)
++
++    def _wait_for_event(self, event, timeout):
++        self.log.info("Waiting for event '%s'", event)
++        for _ in range(timeout):
++            if event in self.fired_events:
++                break
++            self.loop.run_until_complete(asyncio.sleep(1))
++        else:
++            self.fail(f"didn't receive event '{event}' after {timeout}s")
++
++    def reboot(self, must_start: bool):
++        start_time = self.testvm.start_time
++        start_events = [
++            "domain-pre-start",
++            "domain-pre-spawn",
++            "domain-spawn",
++            "domain-start",
++        ]
++        events = ["domain-shutdown", *start_events]
++        self.fired_events: list[str] = []
++        for event in events:
++            self.testvm.add_handler(event, self._on_event)
++        try:
++            self.loop.run_until_complete(
++                self.testvm.run_service_for_stdio(
++                    "qubes.VMExec+reboot+now", user="root"
++                )
++            )
++        except subprocess.CalledProcessError as e:
++            if e.returncode != 129:
++                raise
++        self._wait_for_event(
++            event="domain-shutdown", timeout=self.testvm.shutdown_timeout
++        )
++        if must_start:
++            self._wait_for_event(event=event[0], timeout=5)
++            for event in start_events[1:]:
++                self._wait_for_event(
++                    event=event, timeout=self.testvm.qrexec_timeout
++                )
++            new_start_time = self.testvm.start_time
++            self.assertNotEqual(start_time, new_start_time)
++        else:
++            for _ in range(10):
++                if "domain-pre-start" in self.fired_events:
++                    self.fail("qube attempted to start again")
++                    break
++                self.loop.run_until_complete(asyncio.sleep(1))
++            self.assertFalse(self.testvm.is_running())
++        for event in events:
++            self.testvm.remove_handler(event, self._on_event)
++
++    def _reboot_prohibit(self):
++        self.gen_testvm()
++        self.log.info("Prohibiting reboot and attempting to do it anyway")
++        self.loop.run_until_complete(self.testvm.start())
++        self.assertTrue(self.testvm.is_running())
++        self.testvm.allowed_reboots = 0
++        self.reboot(must_start=False)
++        self.log.info("Done")
++
++    def _reboot_once(self):
++        self.gen_testvm()
++        self.log.info("Allows a single reboot but attempt twice")
++        self.loop.run_until_complete(self.testvm.start())
++        self.assertTrue(self.testvm.is_running())
++        self.testvm.allowed_reboots = 1
++        self.reboot(must_start=True)
++        self.reboot(must_start=False)
++        self.log.info("Done")
++
++    def _reboot_infinite(self):
++        self.gen_testvm()
++        self.log.info("Allows infinite reboots and attempt twice")
++        self.loop.run_until_complete(self.testvm.start())
++        self.assertTrue(self.testvm.is_running())
++        self.testvm.allowed_reboots = -1
++        self.reboot(must_start=True)
++        self.reboot(must_start=True)
++        self.log.info("Done")
++
++    def gen_testvm(self):
++        self.testvm = self.app.add_new_vm(
++            "AppVM",
++            label="red",
++            name=self.make_vm_name("vm"),
++        )
++        self.loop.run_until_complete(self.testvm.create_on_disk())
++
++    def test_015_reboot_prohibit(self):
++        self._reboot_prohibit()
++
++    def test_015_reboot_once(self):
++        self._reboot_once()
++
++    def test_015_reboot_infinite(self):
++        self._reboot_infinite()
++
++
+ class TC_06_AppVMMixin(object):
+     template = None
+ 
+diff --git a/qubes/tests/vm/__init__.py b/qubes/tests/vm/__init__.py
+index 9e07f9f9..9a7bd86d 100644
+--- a/qubes/tests/vm/__init__.py
++++ b/qubes/tests/vm/__init__.py
+@@ -96,6 +96,7 @@ class TestApp(qubes.tests.TestEmitter):
+         4: qubes.Label(4, "0xcccccc", "black"),
+     }
+     check_updates_vm = False
++    default_allowed_reboots = False
+ 
+     def get_label(self, label):
+         # pylint: disable=unused-argument
+diff --git a/qubes/tests/vm/dispvm.py b/qubes/tests/vm/dispvm.py
+index be395441..eccfd5ae 100644
+--- a/qubes/tests/vm/dispvm.py
++++ b/qubes/tests/vm/dispvm.py
+@@ -541,6 +541,33 @@ class TC_00_DispVM(qubes.tests.QubesTestCase):
+         """Without no-logs-cleanup, the disposable's logs are removed."""
+         self._remove_dispvm_from_disk().assert_called_once_with()
+ 
++    @mock.patch("os.symlink")
++    @mock.patch("os.makedirs")
++    @mock.patch("qubes.storage.Storage")
++    def test_012_allowed_reboots(
++        self, mock_storage, _mock_makedirs, _mock_symlink
++    ):
++        mock_storage.return_value.create.side_effect = self.mock_coro
++        self.appvm.template_for_dispvms = True
++        orig_getitem = self.app.domains.__getitem__
++        with mock.patch.object(
++            self.app, "domains", wraps=self.app.domains
++        ) as mock_domains:
++            mock_domains.configure_mock(
++                **{
++                    "get_new_unused_dispid": mock.Mock(return_value=42),
++                    "__getitem__.side_effect": orig_getitem,
++                }
++            )
++            dispvm = self.loop.run_until_complete(
++                qubes.vm.dispvm.DispVM.from_appvm(self.appvm)
++            )
++        self.assertEqual(dispvm.auto_cleanup, True)
++        with self.assertRaises(qubes.exc.QubesPropertyValueError):
++            dispvm.allowed_reboots = True
++        dispvm.auto_cleanup = False
++        dispvm.allowed_reboots = True
++
+     @mock.patch("os.symlink")
+     @mock.patch("os.makedirs")
+     def test_020_copy_storage_pool(self, _mock_makedirs, _mock_symlink):
+diff --git a/qubes/tests/vm/qubesvm.py b/qubes/tests/vm/qubesvm.py
+index 61be8e8c..a3f584fe 100644
+--- a/qubes/tests/vm/qubesvm.py
++++ b/qubes/tests/vm/qubesvm.py
+@@ -614,6 +614,28 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+         vm = self.get_vm()
+         self._test_generic_bool_property(vm, "include_in_backups", True)
+ 
++    def test_230_allowed_reboots(self):
++        vm = self.get_vm()
++        vm.template = self.get_vm()
++
++        self.assertPropertyDefaultValue(vm, "allowed_reboots", 0)
++        self.assertPropertyValue(vm, "allowed_reboots", -1, -1, "-1")
++        self.assertPropertyValue(vm, "allowed_reboots", 0, 0, "0")
++        self.assertPropertyValue(vm, "allowed_reboots", 3, 3, "3")
++        self.assertPropertyValue(vm, "allowed_reboots", 3, 3, "3")
++
++        del vm.allowed_reboots
++        self.assertPropertyDefaultValue(vm, "allowed_reboots", 0)
++        self.assertPropertyValue(vm, "allowed_reboots", "-1", -1, "-1")
++        self.assertPropertyValue(vm, "allowed_reboots", "0", 0, "0")
++        self.assertPropertyValue(vm, "allowed_reboots", "3", 3, "3")
++
++    def test_231_allowed_reboots_invalid(self):
++        vm = self.get_vm()
++        self.assertPropertyInvalidValue(vm, "allowed_reboots", -2)
++        self.assertPropertyInvalidValue(vm, "allowed_reboots", "-2")
++        self.assertPropertyInvalidValue(vm, "allowed_reboots", "")
++
+     @unittest.mock.patch("qubes.config.qubes_base_dir", "/tmp/qubes-test")
+     def test_250_kernel(self):
+         for kver in ("dummy", "dummy2", "pvgrub2", "pvgrub2-pvh"):
+diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
+index f2ed2958..c8a3f9d9 100644
+--- a/qubes/vm/dispvm.py
++++ b/qubes/vm/dispvm.py
+@@ -47,6 +47,7 @@ PRELOAD_OUTDATED_IGNORED_PROPERTIES = [
+     "klass",
+     "name",
+     "qid",
++    "allowed_reboots",
+     "start_time",
+     "stubdom_uuid",
+     "stubdom_xid",
+@@ -62,6 +63,26 @@ PRELOAD_OUTDATED_IGNORED_PROPERTIES = [
+ ]
+ 
+ 
++def setter_allowed_reboots(self, prop, value):
++    newvalue = qubes.vm.qubesvm.setter_allowed_reboots(self, prop, value)
++    if newvalue != 0 and getattr(self, "auto_cleanup", False):
++        raise qubes.exc.QubesPropertyValueError(
++            self,
++            prop,
++            value,
++            "allowed_reboots cannot be enabled when qube has auto_cleanup=True",
++        )
++    return newvalue
++
++
++def _default_allowed_reboots(self):
++    if getattr(self, "auto_cleanup", False):
++        return 0
++    return qubes.vm.qubesvm.default_with_template(
++        "allowed_reboots", self.app.default_allowed_reboots, active=True
++    )(self)
++
++
+ def _setter_template(self, prop, value):
+     if not getattr(value, "template_for_dispvms", False):
+         raise qubes.exc.QubesPropertyValueError(
+@@ -286,6 +307,15 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+         doc="If this domain is to be included in default backup.",
+     )
+ 
++    allowed_reboots = qubes.property(
++        "allowed_reboots",
++        load_stage=4,
++        type=int,
++        setter=setter_allowed_reboots,
++        default=_default_allowed_reboots,
++        doc="Number of reboot requests that can be acknowledged",
++    )
++
+     default_dispvm = qubes.VMProperty(
+         "default_dispvm",
+         load_stage=4,
+diff --git a/qubes/vm/qubesvm.py b/qubes/vm/qubesvm.py
+index 4a64906b..6b5eb1b0 100644
+--- a/qubes/vm/qubesvm.py
++++ b/qubes/vm/qubesvm.py
+@@ -98,6 +98,15 @@ def _setter_kernelopts(self, prop, value):
+     return value
+ 
+ 
++def setter_allowed_reboots(self, prop, value):
++    value = int(value)
++    if value < -1:
++        raise qubes.exc.QubesPropertyValueError(
++            self, prop, value, "{!s} must be above -1:".format(prop)
++        )
++    return value
++
++
+ def _setter_positive_int(self, prop, value):
+     """Helper for setting a positive int. Checks that the int is > 0"""
+     # pylint: disable=unused-argument
+@@ -970,6 +979,27 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+             dom0 boot.""",
+     )
+ 
++    allowed_reboots = qubes.property(
++        "allowed_reboots",
++        load_stage=4,
++        type=int,
++        setter=setter_allowed_reboots,
++        default=default_with_template(
++            "allowed_reboots",
++            lambda self: self.app.default_allowed_reboots,
++            active=True,
++        ),
++        doc="Number of reboot requests that can be acknowledged",
++    )
++
++    allowed_reboots_counter = qubes.property(
++        "allowed_reboots_counter",
++        type=int,
++        clone=False,
++        default=0,
++        doc="""How many reboots happened since last shutdown""",
++    )
++
+     include_in_backups = qubes.property(
+         "include_in_backups",
+         default=True,
+@@ -1257,6 +1287,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+         self._domain_stopped_lock = asyncio.Lock()
+ 
+         self.skip_unpause_event = None
++        self._start_requested = False
+ 
+         if xml is None:
+             # we are creating new VM and attributes came through kwargs
+@@ -1850,11 +1881,9 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+             # ignore this event - already triggered by subsequent start()
+             # or libvirt reconnect
+             return
+-
+         self._domain_stopped_event_received = True
+-        self._domain_stopped_future = asyncio.ensure_future(
+-            self._domain_stopped_coro()
+-        )
++
++        asyncio.ensure_future(self._domain_stopped_coro())
+ 
+     async def _domain_stopped_coro(self):
+         async with self._domain_stopped_lock:
+@@ -1872,11 +1901,44 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+             try:
+                 await self.fire_event_async("domain-stopped")
+                 await self.fire_event_async("domain-shutdown")
++                self._check_reboot_counter()
++                if self._start_requested:
++                    self._start_requested = False
++                    self.log.info("Starting domain after domain stop")
++                    asyncio.ensure_future(self.start())
++                else:
++                    del self.allowed_reboots_counter
+                 self.end_lifecycle_waiter(event="STOPPED")
+             except Exception as e:
+                 self.end_lifecycle_waiter(event="STOPPED", exc=e)
+                 raise
+ 
++    def _check_and_increment_reboot_counter(self) -> None:
++        """
++        Check if qube is allowed to reboot. If positive, increment counter and
++        set ``_start_requested`` to truthy.
++
++        Unsafe to be called multiple times, as it doesn't only check the
++        counter, but also increments it, so call it only when necessary.
++        """
++        if not self.allowed_reboots:
++            return
++        if (
++            self.allowed_reboots != -1
++            and self.allowed_reboots_counter + 1 > self.allowed_reboots
++        ):
++            self.log.warning(
++                "Skipping reboot as 'allowed_reboots_counter' (%d) exceeded "
++                "'allowed_reboots' (%d)",
++                self.allowed_reboots_counter + 1,
++                self.allowed_reboots,
++            )
++            if not self.property_is_default("allowed_reboots_counter"):
++                del self.allowed_reboots_counter
++            return
++        self.allowed_reboots_counter += 1
++        self._start_requested = True
++
+     @qubes.events.handler("domain-stopped")
+     async def on_domain_stopped(self, _event, **_kwargs):
+         """Cleanup after domain was stopped"""

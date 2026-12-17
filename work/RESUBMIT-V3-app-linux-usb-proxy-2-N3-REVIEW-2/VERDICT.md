@@ -1,0 +1,10 @@
+VERDICT: changes needed
+- `reply-events.final.new.md:1` - Cut "Yes, the cache changes only after the call succeeds." or limit it to the handlers' own writes (`qubesusbproxy/core3ext.py:751-754,784-787`). The watch can fill an uncached entry during the call. Even on a cached port, a failed call can leave a real detach that the comparison records (`qubesusbproxy/tests.py:1150-1170`; `e2e/v4-head.txt:154-164`; `commit-messages.new.txt:10-14`; `body.new.md:10`).
+- Point 1 resolved, `reply-events.final.new.md:1` - "can report an attach" drops the timing and certainty. If the watch first sees the port attached, it can report the attach before the successful caller does. Seeing no frontend first does not trigger it (`qubesusbproxy/core3ext.py:364-371,617-624`; core-admin `fb2b66d`, `qubes/ext/utils.py:70-81,187-192`, `qubes/devices.py:237-248`).
+- Point 2 resolved, `reply-events.final.new.md:1` - "as before" and "still" are gone. Both earlier versions set the target before the call (`qubesusbproxy/core3ext.py` at `227e4ad:698-707` and `9d4e53d:706-714`).
+- Point 3 resolved, `reply-events.final.new.md:1` - The cut removes ", so it sends no second event". The watch "holds that port's cached value" for an existing entry, and the reply now identifies the uncached exception (`qubesusbproxy/core3ext.py:614-624`; `commit-messages.new.txt:10-12`; `body.new.md:10`).
+- `reply-events.final.new.md:1` - "the usual comparison covers any deferred changes" matches the check on release, including "a device unplugged mid-call" (`qubesusbproxy/core3ext.py:618-624,636-639`; `qubesusbproxy/tests.py:1175-1189`).
+- `reply-events.final.new.md:3` - "5 device-attach and 5 device-detach" and "10 device-attach events without the hold" match the five cycles in `e2e/v4-head.txt:125-147` and `e2e/v4-nohold.txt:125-152`, and `body.new.md:15,52-55`.
+- `reply-events.final.new.md:5` - "Claude Opus 5.5" and "GPT 6.3 Astra" match the writer and reviewer records (`n3-review/README.md:46`; reply `round-1/SUMMARY.md:1-8`; code `round-4/SUMMARY.md:1-7`; `body.new.md:81`).
+
+OpenAI GPT-6.3 Astra (openai/gpt-6.3-astra)

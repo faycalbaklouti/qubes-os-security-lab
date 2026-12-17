@@ -1,0 +1,7 @@
+#!/bin/sh
+cd /srv/qubes-lab/repos
+for f in qubes-core-admin/qubes-rpc-policy/90-default.policy qubes-core-admin-linux/qubes-rpc-policy/90-default-linux.policy qubes-gui-daemon/common/90-default-gui-daemon.policy qubes-core-qrexec/policy.d/35-compat.policy qubes-core-qrexec/policy.d/90-admin-policy-default.policy qubes-core-admin/qubes-rpc-policy/85-admin-backup-restore.policy qubes-core-admin/qubes-rpc-policy/91-admin-default-deny.policy qubes-core-admin/qubes-rpc-policy/90-admin-default.policy.header qubes-core-admin-addon-whonix/qubes-rpc-policy/80-whonix.policy qubes-video-companion/qubes-rpc/policies/90-default-video-companion.policy qubes-app-linux-input-proxy/qubes-rpc/qubes.InputKeyboard.policy qubes-app-linux-input-proxy/qubes-rpc/qubes.InputMouse.policy qubes-app-linux-input-proxy/qubes-rpc/qubes.InputTablet.policy qubes-core-admin/qubes-rpc-policy/policy.RegisterArgument.policy qubes-app-u2f/qubes-rpc-policy/u2f.Authenticate qubes-app-u2f/qubes-rpc-policy/ctap.GetInfo qubes-core-admin-addon-bridge-device/qubes-rpc-policy/admin.vm.device.bridge.Attach.policy qubes-app-linux-pdf-converter/90-default-pdf-convert.policy qubes-core-qrexec/policy.d/include/admin-policy-ro qubes-core-qrexec/policy.d/include/admin-policy-rwx qubes-core-admin/qubes-rpc-policy/admin-global-ro qubes-core-admin/qubes-rpc-policy/admin-local-ro; do
+  echo "##### $f"
+  grep -v -E '^[[:space:]]*(#|$)' "$f"
+done
+

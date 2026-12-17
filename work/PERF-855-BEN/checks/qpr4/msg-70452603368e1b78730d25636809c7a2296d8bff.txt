@@ -1,0 +1,27 @@
+ext/pci: keep the PCI device caches in step with qubes
+
+The attached-device cache of "Cache PCI devices" failed on the first
+attach or detach: the attach handler appended to a dict, and the detach
+handler took a (device, options) pair for a device. It also outlived
+the qube: after a restart with an assignment changed while the qube was
+halted, listings still showed the old devices.
+
+Drop a qube's cached list on attach, detach and shutdown. The next
+listing reads it from libvirt, as the first one after a qubesd restart
+does. Cache a list only once it is complete, so a listing that fails
+half way isn't cached. Clear both caches on qubes-close, like
+_cache_get, so the cached devices don't outlive the app.
+
+Drop the PVH check of the attached-device listing: virt_mode is the
+configured mode, not the one the qube runs in. Unassigning the last
+required PCI device of a running qube can switch the default to PVH
+while the device stays attached, and the listing then skipped it. With
+the cache, the check saved one XML read per qube start.
+
+Read PCIDevice.frontend_domain on every access again: the device list
+now lives as long as qubesd, and so did its first attachment map.
+
+Changes made with virsh or xl don't invalidate the cache.
+
+For: https://github.com/QubesOS/qubes-core-admin/pull/855
+

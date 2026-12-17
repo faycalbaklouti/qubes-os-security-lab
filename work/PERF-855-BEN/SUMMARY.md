@@ -1,4 +1,144 @@
-# SUMMARY: PERF-855-BEN (ben-grande's requests on QubesOS/qubes-core-admin#855, 16 Dec 2026)
+# SUMMARY: PERF-855-BEN (ben-grande's requests on QubesOS/qubes-core-admin#855, 16-17 Dec 2026)
+
+## Resume, 17 Dec 14:21-18:56 UTC: ben asked for the PR on QubesOS/qubes-core-admin (Claude Opus 5.5)
+
+ben (ben-grande/qubes-core-admin#1, issuecomment 7802448975, and #855, issuecomment 7802603899, 17 Dec 10:08 and 10:14
+UTC) asked for the work as a PR on QubesOS/qubes-core-admin without his commits that ours revert, `virt_mode` on
+AdminVM, his PCI caches back with invalidation from qubesd's own events (rebuilt after a qubesd restart), an R4.4
+table of `qvm-pci ls` and of a block listing with about 50 block devices on separate USB devices, before and after,
+and the reply on the new PR, quoting and linking his comments, with @marmarek tagged. Nothing was posted on either
+thread after his comments (checked 17:2x UTC).
+
+State: code, tests, R4.4 benchmark and proof folder done; both texts written and through their cut rounds; both items
+queued and held for shape round 4 of tree d6eadb98 (council.py allows three rounds; the orchestrator grants a fourth).
+
+### Queue items (JUDGE-QUEUE/items/, both "priority": "maintainer", both held for shape round 4)
+- `PERF-855-BEN-qubespr`: kind new-pr, target QubesOS/qubes-core-admin, base main (fb2b66d8), branch
+  device-listing-caches from faycalbaklouti/qubes-core-admin, draft (Ben's commits need his signature; ben: "even if
+  just testing, for more eyes to see"). Title "Speed up PCI and block device listings [perf:low]" (pr-qubes/title.txt),
+  body pr-qubes/body.final.md (sha256 c18d8692...), bundle perf855-qubes.bundle (sha256 99d9d504...), head ff658eba, tree
+  d6eadb98, PROOF_URL = proof-for-publish/QubesOS__qubes-core-admin__855-r44. Held: held/PERF-855-BEN-qubespr.md.
+- `PERF-855-BEN-qubespr-reply`: kind comment, the first comment on the new PR; "target_pr_from": PERF-855-BEN-qubespr
+  (set the number from its done marker), "depends_on": [PERF-855-BEN-qubespr]; text reply-qubes/reply.final.md
+  (sha256 2b376ba9...), quoting and linking ben's two comments, two questions to Ben, @marmarek tagged on the
+  invalidation point, PROOF_URL for the proof folder. Held: held/PERF-855-BEN-qubespr-reply.md.
+- Duplicate check (17:2x UTC): submissions.md, the queue and open core-admin PRs: nothing else covers this; it moves
+  ben-grande/qubes-core-admin#1 to QubesOS as ben asked.
+
+### Hold (HOLD-ROUND-4.md, held/PERF-855-BEN-qubespr*.md)
+Shape round 3 (GPT 6.3 Astra, tree f549f1bb) said shrink with three removals; all three are applied in the final tree
+d6eadb989b99e0d3e7f2784daaeaf1605f21d5c7. council.py allows three rounds, so the new tree needs the orchestrator's
+GRANT-ROUND-4 and one shape round (`bash /srv/lanes/PERF-855-BEN/run-shape-round4.sh`, inputs ready and checked to
+describe d6eadb98). On `ship` the two held markers go; on `shrink` the removals go back to a Claude lane and the
+benchmark runs again.
+
+Two more points for the orchestrator, written into the PR item's notes:
+- Signing: the PR carries Ben's "Cache libvirt device nodes" and "Cache PCI devices" rebased onto main, author Ben
+  Grande, unsigned (the rebase changed their ids; his EXPERIMENTAL commit sat between them and main conflicts with
+  them). post_apply.py holds a PR with commits not authored by us ("not signing it"), which is right: they must not be
+  signed by us. Pushing them unsigned needs the orchestrator's decision on the posting step; the reply says the rebase
+  dropped his signature and asks him how he wants it (your resume note: "say so in the reply and ask him").
+- Reply target: the comment goes on the PR that PERF-855-BEN-qubespr opens. links_step.py fills placeholders only in
+  files, not in "target", so the target number must be set from done/PERF-855-BEN-qubespr.md before the reply is
+  judged ("target_pr_from" in the item).
+
+### Branch (tmp/wt-qpr4 on aws2; bundle perf855-qubes.bundle; patches in the proof folder)
+Branch device-listing-caches (= perf855-qpr4), head ff658ebabda740ffeae68329d386c070c82de1b4, tree
+d6eadb989b99e0d3e7f2784daaeaf1605f21d5c7, on QubesOS main fb2b66d8 (still main's head at 17:3x UTC, git ls-remote).
+Bundle perf855-qubes.bundle (sha256 99d9d50423d0cc9b5360a907a9e5ed8c82b5fbe9143f381bb904281877513a51), requires fb2b66d8,
+holds the 11 commits:
+0b038c43 vm/adminvm: add the virt_mode property (ours); 67641c4c Cache libvirt device nodes (Ben Grande, rebased);
+6c1e80b6 Cache PCI devices (Ben Grande, rebased, one conflict with main's listDevices("pci") loop resolved);
+70452603 ext/pci: keep the PCI device caches in step with qubes; 056936c6 ext/pci: keep only the node XML of a PCI
+device; 66f720ca tests: cover the PCI device caches; f4602eff tests: adapt block fixtures for online libvirt and any
+port; f639630e ext/block: look attachments up once per device listing; b3283862 tests: cover the attachment lookup of
+listed block devices; ff8dfdd8 tests: check the frontend a listed block device reports; ff658eba tests: check PCI
+attachments after restarts. Ben's EXPERIMENTAL and "Cache block devices" commits are left out, as he asked.
+Identity: ours authored and committed by faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>; Ben's two
+authored by Ben Grande <ben@invisiblethingslab.com>, committed by us in the rebase; none signed; no trailers.
+Diff vs main: 7 files, 293 insertions, 54 deletions; non-test lines per commit: ours 9, 46, 10, 70; Ben's 48, 36.
+Owner note and duplication counts: NOTES.md (17 Dec section).
+
+### Tests
+- Unit (CI container, Fedora 45, Python 3.15.2, pytest 9.1.1; logs/unit-qubes/): device and adminvm modules pass at
+  every commit of ours; at Ben's "Cache PCI devices" 4 existing PCI tests fail (leak check, test_001 hidden by the PVH
+  check) until our next commit. New tests: fail on main (4), pass on head (8), fail with our three fixes reverted (7).
+  Whole suite: the same 103 failing tests on main and head (entry points and loop devices of the container), 983 vs 987
+  passed. black clean, pylint 10.00/10, mypy the same 3 errors as main.
+- Integration (R4.4 lab, qubesd stopped, tree on PYTHONPATH, QUBES_TEST_PCIDEV=00_08.0): new test_012 ok on main and on
+  the final tree, FAIL with Ben's commits alone ("not found in []" plus the leak check); block test_000_attach_reattach
+  ok on main and final; six existing TC_00_Devices_PCI tests FAIL on main and final alike, all at the chained comparison
+  in assertDeviceIs (integ/devices_pci.py:84); test_000_list expected failure. Final tree run: 1805 s, no test qubes left.
+- PVH check live (pvhflow44.sh): with Ben's commits alone, after unassigning a running qube's required device the qube's
+  listing is empty and qvm-pci detach fails ("not attached"); main and final keep it listed and accept the detach. The
+  unplug itself doesn't finish in the nested lab on main either ("Device 00_08.0 already detached").
+- Behaviour checks, every session: qvm-block/qvm-pci/qvm-usb outputs byte-identical across all 9 sessions; block attach,
+  refused second attach, detach, reattach identical; qvm-pci ls identical before a qubesd restart and twice after; 0
+  qubesd journal error lines.
+
+### Benchmark (R4.4, nested; proof folder QubesOS__qubes-core-admin__855-r44)
+Interleaved run44b (stock, final, stock, final; host 89-94% idle), 40 timed runs per arm (restart 6):
+qvm-block ls 1326 ms (1268-1467) -> 383 ms (371-406); qvm-pci ls 946 (911-999) -> 734 (713-793); qvm-usb ls (control)
+200 -> 201; qubesd restart 718 (702-748) -> 665 (650-692). Admin API: block.Available sys-usb 301.6 -> 59.1 ms; pci.Available
+dom0 65.0 -> 0.8 ms; pci.Attached all running qubes 12.1 -> 2.9 ms; usb.Available and block.Attached unchanged. In-process:
+block listing of sys-usb 447 -> 9 domain XMLDesc; PCI listing of dom0 93 libvirt calls every time -> 47 first, 0 after;
+qubesd load 144 -> 9 XMLDesc; one get_device_attachments(sys-usb) pass about 4 ms. run44's earlier-revision sessions
+(tree f549f1bb) are kept as raw data; pr-b's in-process and restart steps ran under 84% host load and aren't used. The
+first run44b attempt (doubled) is void (results/void-run44b-doubled/). pcilive44.sh is void on R4.4.
+
+### Councils (/srv/lanes/council/, copies in COUNCIL/ on the lab host)
+- PERF-855-BEN-qubespr round 1 (plan), 2 (patch), 3 (shape on f549f1bb, shrink): GPT 6.3 Astra; every point answered
+  in RESPONSES.md; round 4 (shape on d6eadb98) waits for GRANT-ROUND-4.
+- PERF-855-BEN-qubespr-body rounds 1-3 (prose, cut-only + reader, GPT 6.3 Astra): each clean; round 1 took 14 cuts, round 2 reviewed the two cut sentences that had become wrong (who scans; what one attached-device listing reads) and took 15 cuts, round 3 reviewed one more accuracy fix and the PCI hotplug assumption both readers asked about and took 8 cuts; final body = round-3 cut text byte for byte; the title had no cuts.
+- PERF-855-BEN-qubespr-reply round 1 (reply, cut-only + reader, GPT 6.3 Astra): clean, 20 cuts taken; final = the cut
+  text minus four sentences the reader would skip that hold no required fact (RESPONSES.md).
+
+### style-check (checks/qubes-*.txt), every WARN answered
+checks/qubes-pr.txt: shape of device-listing-caches 0 failures, 4 warnings (size: Ben's 84 lines plus ours, which
+he asked for; same-stmt: adminvm.py declares every fixed property with setter=forbidden; old-tests: the sda-only
+get_qdb fixture replaced; private: _libvirt_domain mocks as on main); commit-msg 0 failures on all 11, 4 prefix
+warnings (ext/block: 9 times in the log, two by Marek; vm/adminvm: 14; ext/pci: 5). pr-body (final, with the title):
+0 failures, 10 warnings (lead names `qvm-block ls`, the user-facing command whose slowness is the problem; T1 "On main," sets the baseline and changing it would take a fourth text round; W12 single possessives; S6/W12 on the one-sentence disclosure, whose form is fixed). Reply (comment): 0 failures, 2 warnings (S6 on the two-option question to Ben; S6 on the semicolon inside
+the disclosure line, whose form is fixed). Proof README (issue): 0 failures, 25 warnings (answered in the proof block).
+
+### Proof folder for publishing
+aws:/srv/qubes-lab/runs/completion-20261212/PERF-855-BEN/proof-for-publish/QubesOS__qubes-core-admin__855-r44/
+(255 files, 2.5 MB): README.md (Claude Opus 5.5; style-check --kind issue 0 failures, 25 warnings: W11 on lines naming
+tests, files and commands a reviewer looks for, S6/S11/W12 on the one-sentence disclosure and the test-mechanics
+explanations), method/ (every script as run, lane ID and work-dir path replaced), results/ (sessions, tool outputs,
+checks, integration logs, PVH check, session logs, SWAP.log, host-sar.txt with the host name replaced, the void attempt,
+summaries), unit/ (host name replaced), patches/ (the 11 commits, identical to the bundle), review/ (plan, patch and
+shape rounds 1-3 with answers). git check-ignore against the tracker's .gitignore: no file ignored. Both texts use the
+PROOF_URL placeholder for this folder.
+
+### Models, per step (from the transcripts)
+- This attempt (14:21-18:4x UTC), every assistant message Claude Opus 5.5: 1004 via anthropic/claude-opus-5-5
+  (14:21-17:02 UTC), 617 via ai-gateway-anthropic/claude-opus-5-5 (17:03 UTC on, the retry engine's route change). No
+  Gemini or GPT model answered in this lane (out.jsonl).
+- Code: Claude Opus 5.5 wrote 0001, 0004-0006 and 0011, rebased Ben's two commits and moved the block commits; Claude
+  Fable 5.1 wrote 0007-0010 on 16 Dec (earlier attempt of this lane); Ben Grande wrote 0002-0003.
+- Reviews of the code: GPT 6.3 Astra (openai/gpt-6.3-astra), council PERF-855-BEN-qubespr rounds 1 (plan), 2 (patch),
+  3 (shape); round 4 (shape on d6eadb98) waits for the orchestrator's grant.
+- Measurements, lab install, tests, PVH check, proof page: Claude Opus 5.5.
+- Texts: prose_writer.py with the writer gate's model, Claude Opus 5.5 (WRITER-OUT model=claude-opus-5-5) for the PR
+  body and the reply; edits before the round by Claude Opus 5.5 (prefix, folds, the disclosure line); cut rounds:
+  GPT 6.3 Astra (openai/gpt-6.3-astra), body rounds 1-3 and reply round 1.
+
+### Host state
+Lab p855 on aws stopped at 18:28:50 UTC (QEMU exited after a clean dom0 poweroff); stock package back and rpm -V only
+.M /var/run/qubes before the stop; no test qubes left. Disk kept stopped at /srv/e2e/p855 (8.2 GB) for a re-run if
+shape round 4 asks for removals; delete with `rm -rf /srv/e2e/p855` on aws when the PR is out. No other host touched
+(no package swap on shared hosts, no shared lab used). aws2: the lane dir holds about 220 MB (worktrees under tmp/, RPMs, the transcript).
+
+### Follow-ups, not submitted
+- qubes/tests/integ/devices_pci.py:84, `assertDeviceIs`: `self.assertTrue(attached == device in ...)` is a chained
+  comparison (`attached == device and device in ...`), so test_010, 011, 020, 021, 030 and 031 of TC_00_Devices_PCI
+  fail on main whenever QUBES_TEST_PCIDEV is set (seen on R4.4, main and this branch alike). Found by the patch critic
+  and confirmed on R4.4; non-security, found by analysis, so a tracker note, not a PR (marmarek on qubes-devel).
+- pcilive44.sh is void on R4.4: manual PCI attach is refused there ("pci devices cannot be attached manually"), so its
+  attach, detach and reattach steps exit 1 on every arm; it is kept in the proof's raw results, labelled, and not cited.
+- The ben-grande/qubes-core-admin#1 PR stays open until the orchestrator closes it; ben asked not to answer there.
+- ben's second request (qubesd start time, VM `__lt__`): PLAN-QUBESD-STARTUP.md, not started here.
 
 ## Resume, 21:55-22:55 UTC: ben asked at 21:53 UTC "Link the PR here once it is done."
 

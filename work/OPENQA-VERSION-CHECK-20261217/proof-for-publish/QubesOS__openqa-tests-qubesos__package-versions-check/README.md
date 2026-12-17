@@ -20,7 +20,7 @@ One commit on main b80457c18ce36feb0384f6674c42d19f8e8bcaf0: head 451a4474506a0f
 - With `CHECK_PACKAGES_VERSIONS` set, main.pm schedules the package list fetch and the new module instead of startup. The shutdown module stays scheduled, as for every job. It does nothing without a disk to store or the generalhw backend.
 - README documents the new variable.
 
-The tests ran on tree 8949581ddab7ec82cc163d067075dce4ea4658b5 (head 7d1ab0e). The final tree differs from it only in the README line, where the last review asked for narrower wording. The test module and main.pm are byte-identical.
+The tests ran on tree 8949581ddab7ec82cc163d067075dce4ea4658b5 (head 7d1ab0e). The final tree differs from it only in the README line, where the review of the tested tree asked for narrower wording. The test module and main.pm are byte-identical.
 
 ## Private openQA runs
 
@@ -92,10 +92,27 @@ Run 1 failed in setup, because the worker looked for needles under `tests/qubeso
 
 The job on openqa.qubes-os.org itself, with its job group, worker classes and the disk asset of the update children. The maintainer adds the test suite in the web UI. The module doesn't read pacman output (Arch templates), and it doesn't compare versions that differ only in the distribution release.
 
-## Models
+<!-- models: QubesOS/openqa-tests-qubesos -->
+## Models used for each step
 
-No refusal fallback answered any step: the transcript of the session that did the work and the council records name only the two models below.
+From the session transcripts, the review records and the record of the priority judgement. None of them names a refusal fallback.
 
-Models used: Claude Opus 5.5 for the investigation, the code and its commit message, the test runs, the PR text and this page. GPT 6.3 Astra reviewed the plan, the patch and the tested tree.
+<details><summary>Model of each step</summary>
+
+| Step | Model |
+|---|---|
+| investigation, duplicate search and package list analysis | Claude Opus 5.5 |
+| code and commit message | Claude Opus 5.5 |
+| private openQA runs, module replay and schedule harness | Claude Opus 5.5 |
+| review of the plan | GPT 6.3 Astra |
+| review of the patch | GPT 6.3 Astra |
+| removal-only review of the tested tree 8949581: two wording changes, both applied | GPT 6.3 Astra |
+| removal-only review of the final tree 9cdb003: nothing to remove | GPT 6.3 Astra |
+| PR text and title | Claude Opus 5.5, with cuts and a reader test by GPT 6.3 Astra |
+| this page | Claude Opus 5.5 |
+| kind and priority of the title tag | proposed as feat:mid by Claude Opus 5.5; a second judgement by Gemini 4 Neon gave feat:low, or feat:mid when the recurring release-QA impact counts, which it does here |
+
+</details>
+<!-- /models: QubesOS/openqa-tests-qubesos -->
 
 Written with AI assistance: the maintainer asked for the check, AI models wrote it and this page and ran every test on a private openQA instance, and nothing was checked by hand.

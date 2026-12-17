@@ -64,3 +64,7 @@ Writer of everything in this lane: Claude Opus 5.5 (lane.conf anthropic/claude-o
 ## PR-65, shape round 4 point N3 (17 Dec 18:2xZ, Claude Opus 5.5)
 
 The message of commit 1 no longer says only the caller reports a successful attach or detach, and the hold sentence now names its condition (a port already in the cache). Trees unchanged (642897d8). New commits 3fdfe2a 92bb842 a7c7646 (old head 1d44ef0). The same claim was narrowed in body.md and in the events reply; the attach and detach replies did not repeat it. style-check: 0 FAIL. Old and new texts, diffs and hashes: PR-65/n3-review/. Waiting for a cross-family review of that folder. Holds unchanged.
+
+## N3-REVIEW follow-up (17 Dec ~18:40Z)
+
+The events reply for #65 is revised per N3-REVIEW (GPT 6.3 Astra): the gap sentence no longer states timing or certainty, "as before" and "still" are cut, and ", so it sends no second event" is cut. Writer: Claude Opus 5.5. Commit messages, PR body and tree (642897d8, head a7c7646) are unchanged. style-check --kind reply: 0 FAIL, 0 WARN. Files: PR-65/n3-review/ (reply-events.reviewed.md, reply-events.final.new.md, reply-events.review-fix.diff). All four holds stay. Open point for the orchestrator: proof README line 37 repeats the rejected gap wording; a proposed rewording is in n3-review/README.md.

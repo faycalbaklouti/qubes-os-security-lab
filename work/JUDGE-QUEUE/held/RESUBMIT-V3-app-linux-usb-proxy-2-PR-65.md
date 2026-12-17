@@ -1,5 +1,0 @@
-# held: waiting for shape round 4 of RESUBMIT-V3-app-linux-usb-proxy-2-PR-65
-
-Lane RESUBMIT-V3-app-linux-usb-proxy-2, 17 Dec 2026. Shape round 3 of the code (tree 39411d8b) said shrink. Its two removals are applied, and the final tree is 642897d892276198766e2c2bbf492238a79b32f6 (head 1d44ef0). The lane brief says: hold with the new tree, and the orchestrator grants one more shape round.
-
-Unblock: write /srv/lanes/council/RESUBMIT-V3-app-linux-usb-proxy-2-PR-65/GRANT-ROUND-4 on aws2 and run `python3 /srv/lanes/council.py --item RESUBMIT-V3-app-linux-usb-proxy-2-PR-65 --round 4 --kind shape --repo QubesOS/qubes-app-linux-usb-proxy --author anthropic/claude-opus-5-5 --context /srv/lanes/RESUBMIT-V3-app-linux-usb-proxy-2/work/PR-65/shape-context.md /srv/lanes/RESUBMIT-V3-app-linux-usb-proxy-2/work/PR-65/final.diff /srv/lanes/RESUBMIT-V3-app-linux-usb-proxy-2/work/PR-65/commit-messages.txt` (the three input files already describe the final tree 642897d8). On `ship`, remove this file and those of the three reply items. Push RESUBMIT-V3-app-linux-usb-proxy-2-PR-65 first, then post the replies.

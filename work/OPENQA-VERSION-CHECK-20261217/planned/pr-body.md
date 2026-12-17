@@ -18,7 +18,7 @@ Of the 35 update lists still on openqa.qubes-os.org, all 24 through 12 Nov passe
 
 Not tested: the job group and workers on openqa.qubes-os.org.
 
-Proof and full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/ac832cfb61d6c248f96c77f0da9c8a8c4a0ed43f/proofs/QubesOS__openqa-tests-qubesos__package-versions-check/README.md
+Proof and full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0fef38fe966cd289754a306b17d5ae1945285736/proofs/QubesOS__openqa-tests-qubesos__package-versions-check/README.md
 
 </details>
 

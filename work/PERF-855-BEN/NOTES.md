@@ -171,3 +171,16 @@ Kept, stopped: /srv/e2e/p855 on aws (8.2 GB used, 339 GB free) for a benchmark r
 removals. Re-run: on aws `LAB_SPARE_NIC=1 LAB_EXTRA_PCI=1 bash /srv/e2e/p855/scripts/boot-lab-p855.sh p855`, then the
 50 USB devices with /srv/e2e/p855/scripts/usb-devices.py, then run44b.sh in dom0. Delete when the PR is out:
 `rm -rf /srv/e2e/p855` on aws.
+
+### Texts and queue, 18:30-18:56 UTC (Claude Opus 5.5)
+- Writer: prose_writer.py, writer gate up on anthropic/claude-opus-5-5 (no Fable). PR body and reply written once each
+  (a second reply launch at 18:35:56 was stopped before it wrote anything; reply.md is the first run's output).
+- Councils (GPT 6.3 Astra, cut-only + reader): PERF-855-BEN-qubespr-body rounds 1-3 clean (rounds 2-3 reviewed my
+  corrections of cut sentences that had become wrong, and the PCI hotplug sentence both readers asked for); final body =
+  round-3 cut. PERF-855-BEN-qubespr-reply round 1 clean; final = cut minus four reader-skipped sentences without a
+  required fact. RESPONSES.md in each round folder.
+- style-check (checks/qubes-pr.txt): shape 0 FAIL / 4 WARN, commit-msg 0 FAIL on all 11, pr-body 0 FAIL / 10 WARN,
+  comment 0 FAIL / 2 WARN, proof README 0 FAIL / 25 WARN; every WARN has its sentence in SUMMARY.md.
+- Queue: held/PERF-855-BEN-qubespr.md and held/PERF-855-BEN-qubespr-reply.md written first, then items/PERF-855-BEN-
+  qubespr.json (new-pr, draft, priority maintainer, tree d6eadb98) and items/PERF-855-BEN-qubespr-reply.json (comment on
+  the new PR, target set from the PR's done marker).

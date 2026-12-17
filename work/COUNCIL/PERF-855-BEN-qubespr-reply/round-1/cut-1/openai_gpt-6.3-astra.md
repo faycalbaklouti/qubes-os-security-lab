@@ -1,0 +1,20 @@
+REPLACE "Answering both of Ben's comments of 17 Dec, on" WITH "Ben's 17 Dec comments on" because the replies below already show what this comment does.
+REPLACE "I had to rebase because main changed pci.py and the EXPERIMENTAL commit sat between your two PCI commits." WITH "The rebase was needed because main changed pci.py and the EXPERIMENTAL commit separated your PCI commits." because the reason fits in fewer words.
+REPLACE "The new ids carry no signature, and I don't sign commits I didn't write." WITH "The rebased commits are unsigned. I don't sign others' commits." because this states both facts directly.
+REPLACE "The PR stays a draft until then, and maintainers can edit it." WITH "Until then, maintainers can edit this draft PR." because one sentence covers both the draft status and edit permissions.
+REPLACE "However, our PCI commit drops the PVH check itself." WITH "Our PCI commit drops the PVH check." because the contrast is clear from the preceding sentence.
+REPLACE "`virt_mode` is the configured mode, not the mode the qube runs in" WITH "`virt_mode` is the configured mode, not the running mode" because the second clause repeats the noun and verb unnecessarily.
+REPLACE "Before a detach, qubesd asks you to unassign the device first" WITH "Before detaching, qubesd requires unassignment" because the quoted error already gives the instruction.
+REPLACE "I checked this on R4.4. With only your commits," WITH "On R4.4 with only your commits," because the observed results establish what was checked.
+REPLACE "Nothing in this PR reads dom0's `virt_mode` any more, but I kept the property because you asked for it." WITH "This PR no longer reads dom0's `virt_mode`, but keeps it at your request." because this retains both the unused property and the reason for keeping it.
+REPLACE "After a qubesd restart the caches start empty, and the first listing fills them." WITH "After qubesd restarts, the first listing fills the empty caches." because the original repeats the restart.
+REPLACE "On R4.4, `qvm-pci ls` gave the same output before a restart and in the first two listings after it." WITH "On R4.4, the first two `qvm-pci ls` results after restart matched the last one before it." because this states the comparison directly.
+REPLACE "A list is cached only once it is complete." WITH "Only complete lists are cached." because the condition needs no further explanation.
+DELETE "The PCI part is answered above." because Ben's quoted comment already points to the answer above.
+REPLACE "A block listing now takes one attachment map from the existing `get_device_attachments()` pass and shares it among the listed devices, so nothing is kept between listings." WITH "Each block listing shares one `get_device_attachments()` map across devices and discards it afterward." because this describes the map's lifetime once.
+REPLACE "A block cache between listings would only save that one pass. Here that is about 4 ms" WITH "Caching between listings would save only that pass: about 4 ms" because the preceding sentence already identifies the block listing.
+REPLACE "The table is in the PR description, under Testing and verification." WITH "The PR description has the table under Testing and verification." because the location needs no introductory phrase.
+REPLACE "I ran it on R4.4 with 50 block devices on 50 separate USB devices in sys-usb, and 23 PCI devices." WITH "I used 50 block devices on 50 separate USB devices in sys-usb and 23 PCI devices." because the next sentence about the medians already identifies R4.4.
+REPLACE "These are medians of 40 runs per arm on a nested R4.4 system, so times on hardware can differ." WITH "These are medians of 40 runs per arm on nested R4.4. Hardware timings may differ." because both the measurement scope and caveat fit in fewer words.
+REPLACE "The method and every sample are here: PROOF_URL" WITH "Method and all samples: PROOF_URL" because the link needs only a descriptive label.
+REPLACE "That is separate work, as you asked, so it isn't in this PR." WITH "As requested, that's separate from this PR." because the original states the scope twice.
