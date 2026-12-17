@@ -1,0 +1,23 @@
+--- /srv/lanes/ENTRY-UPDATES-20261217-ver/tmp/k612_build/builds/ver612-widen/interface.c	2026-12-17 20:22:48.188310852 +0000
++++ /srv/lanes/ENTRY-UPDATES-20261217-ver/tmp/k612_build/builds/ver612-fix-widen/interface.c	2026-12-17 20:22:48.188310852 +0000
+@@ -92,6 +92,12 @@
+ 
+ void xenvif_skb_zerocopy_complete(struct xenvif_queue *queue)
+ {
++	/* Once inflight_packets is zero the dealloc thread may exit and the
++	 * queue may be freed. The teardown waits for an RCU grace period
++	 * between stopping the dealloc thread and freeing the queue, so keep
++	 * the wake-up inside an RCU read-side critical section.
++	 */
++	rcu_read_lock();
+ 	atomic_dec(&queue->inflight_packets);
+ 	ver_probe_gap(queue);
+ 
+@@ -100,6 +106,7 @@
+ 	 * does not wait forever with nothing to wake it.
+ 	 */
+ 	wake_up(&queue->dealloc_wq);
++	rcu_read_unlock();
+ }
+ 
+ static int xenvif_schedulable(struct xenvif *vif)

@@ -1,0 +1,141 @@
+$ date -u +%FT%TZ
+2026-12-17T21:46:43Z
+
+# stable tags v6.12.122 and v6.18.68 (shallow clone of the linux-6.12.y and linux-6.18.y branches): source content only
+
+$ git rev-parse v6.12.122^{commit} v6.18.68^{commit}
+d55bde4653692400e0cbb40c5400b295da34bf82
+a3c82e3f4eda6662daba4bc5b67b4078cc76aa60
+
+$ git grep -n skb_orphan_frags_rx v6.12.122 -- net/core/dev.c net/ipv4/ip_input.c net/ipv6/ip6_input.c
+v6.12.122:net/core/dev.c:2322:	if (unlikely(skb_orphan_frags_rx(skb, GFP_ATOMIC)))
+v6.12.122:net/core/dev.c:2432:		if (!skb_orphan_frags_rx(skb2, GFP_ATOMIC))
+v6.12.122:net/core/dev.c:5850:		if (unlikely(skb_orphan_frags_rx(skb, GFP_ATOMIC)))
+
+$ git grep -n skb_orphan_frags_rx v6.18.68 -- net/core/dev.c net/ipv4/ip_input.c net/ipv6/ip6_input.c
+v6.18.68:net/core/dev.c:2499:	if (unlikely(skb_orphan_frags_rx(skb, GFP_ATOMIC)))
+v6.18.68:net/core/dev.c:2615:		if (!skb_orphan_frags_rx(skb2, GFP_ATOMIC))
+v6.18.68:net/ipv4/ip_input.c:235:	if (unlikely(skb_orphan_frags_rx(skb, GFP_ATOMIC))) {
+v6.18.68:net/ipv6/ip6_input.c:490:	if (unlikely(skb_orphan_frags_rx(skb, GFP_ATOMIC))) {
+
+$ git show v6.12.122:net/core/dev.c | sed -n '5767,5787p;5846,5852p'
+	rx_handler = rcu_dereference(skb->dev->rx_handler);
+	if (rx_handler) {
+		if (pt_prev) {
+			ret = deliver_skb(skb, pt_prev, orig_dev);
+			pt_prev = NULL;
+		}
+		switch (rx_handler(&skb)) {
+		case RX_HANDLER_CONSUMED:
+			ret = NET_RX_SUCCESS;
+			goto out;
+		case RX_HANDLER_ANOTHER:
+			goto another_round;
+		case RX_HANDLER_EXACT:
+			deliver_exact = true;
+			break;
+		case RX_HANDLER_PASS:
+			break;
+		default:
+			BUG();
+		}
+	}
+				       &skb->dev->ptype_specific);
+	}
+
+	if (pt_prev) {
+		if (unlikely(skb_orphan_frags_rx(skb, GFP_ATOMIC)))
+			goto drop;
+		*ppt_prev = pt_prev;
+
+$ git show v6.12.122:drivers/net/xen-netback/interface.c | sed -n '/^void xenvif_skb_zerocopy_complete/,/^}/p'
+void xenvif_skb_zerocopy_complete(struct xenvif_queue *queue)
+{
+	atomic_dec(&queue->inflight_packets);
+
+	/* Wake the dealloc thread _after_ decrementing inflight_packets so
+	 * that if kthread_stop() has already been called, the dealloc thread
+	 * does not wait forever with nothing to wake it.
+	 */
+	wake_up(&queue->dealloc_wq);
+}
+
+# mainline history (full, non-shallow clone): where d2527ad3a9e1 first ships
+
+$ git rev-parse --is-shallow-repository
+false
+
+$ git log -1 --format="%H %s" d2527ad3a9e1f3031095d65376a94a8e640b2b74
+d2527ad3a9e1f3031095d65376a94a8e640b2b74 net: preserve MSG_ZEROCOPY with forwarding
+
+$ git describe --contains d2527ad3a9e1f3031095d65376a94a8e640b2b74
+v6.17-rc1~126^2~216^2~1
+
+$ git merge-base --is-ancestor d2527ad3a9e1f3031095d65376a94a8e640b2b74 v6.12; echo $?
+1
+
+$ git merge-base --is-ancestor d2527ad3a9e1f3031095d65376a94a8e640b2b74 v6.17-rc1; echo $?
+0
+
+# qubes-linux-kernel stable-6.12 (the kernel-612 package source): does any patch touch xen-netback?
+
+$ git -C qubes-linux-kernel log -1 --format="%H %cd" origin/stable-6.12
+5c1ab406a2bfb727f4d5d0ee60bc8b6526f3af66 Tue Dec 15 04:33:22 2026 +0100
+
+$ git -C qubes-linux-kernel grep -l -e xen-netback -e xen_netback -e drivers/net/xen origin/stable-6.12 || echo none
+none
+
+# rx_handler users that consume the packet before the copy (v6.12.122): Linux bridge and Open vSwitch
+
+$ git grep -n -e 'RX_HANDLER_CONSUMED' -e 'netdev_rx_handler_register' v6.12.122 -- net/bridge/br_input.c net/bridge/br_if.c net/openvswitch/vport-netdev.c
+v6.12.122:net/bridge/br_if.c:630:	err = netdev_rx_handler_register(dev, br_get_rx_handler(dev), p);
+v6.12.122:net/bridge/br_input.c:246: * returned RX_HANDLER_CONSUMED for it, so the frame can no longer be
+v6.12.122:net/bridge/br_input.c:292:			return RX_HANDLER_CONSUMED;
+v6.12.122:net/bridge/br_input.c:297:			return RX_HANDLER_CONSUMED;
+v6.12.122:net/bridge/br_input.c:299:			return RX_HANDLER_CONSUMED;
+v6.12.122:net/bridge/br_input.c:308:	return RX_HANDLER_CONSUMED;
+v6.12.122:net/bridge/br_input.c:352:		return RX_HANDLER_CONSUMED;
+v6.12.122:net/bridge/br_input.c:422:			return RX_HANDLER_CONSUMED;
+v6.12.122:net/bridge/br_input.c:446:	return RX_HANDLER_CONSUMED;
+v6.12.122:net/openvswitch/vport-netdev.c:65:	return RX_HANDLER_CONSUMED;
+v6.12.122:net/openvswitch/vport-netdev.c:108:	err = netdev_rx_handler_register(vport->dev, netdev_frame_hook,
+
+# the commit that put the wake-up after the decrement (full clone)
+
+$ git log -1 --format="%H %ad %an: %s" --date=short 57b229063ae6dc65036209018dc7f4290cc026bb
+57b229063ae6dc65036209018dc7f4290cc026bb 2015-08-04 Ross Lagerwall: xen/netback: Wake dealloc thread after completing zerocopy work
+
+$ git describe --contains 57b229063ae6dc65036209018dc7f4290cc026bb
+v4.2-rc7~19^2~30
+
+$ git show --format= 57b229063ae6dc65036209018dc7f4290cc026bb -- drivers/net/xen-netback/
+diff --git a/drivers/net/xen-netback/interface.c b/drivers/net/xen-netback/interface.c
+index 1a83e190fc15..28577a31549d 100644
+--- a/drivers/net/xen-netback/interface.c
++++ b/drivers/net/xen-netback/interface.c
+@@ -61,6 +61,12 @@ void xenvif_skb_zerocopy_prepare(struct xenvif_queue *queue,
+ void xenvif_skb_zerocopy_complete(struct xenvif_queue *queue)
+ {
+ 	atomic_dec(&queue->inflight_packets);
++
++	/* Wake the dealloc thread _after_ decrementing inflight_packets so
++	 * that if kthread_stop() has already been called, the dealloc thread
++	 * does not wait forever with nothing to wake it.
++	 */
++	wake_up(&queue->dealloc_wq);
+ }
+ 
+ int xenvif_schedulable(struct xenvif *vif)
+diff --git a/drivers/net/xen-netback/netback.c b/drivers/net/xen-netback/netback.c
+index 1b406e706a01..3f44b522b831 100644
+--- a/drivers/net/xen-netback/netback.c
++++ b/drivers/net/xen-netback/netback.c
+@@ -1541,7 +1541,6 @@ void xenvif_zerocopy_callback(struct ubuf_info *ubuf, bool zerocopy_success)
+ 		smp_wmb();
+ 		queue->dealloc_prod++;
+ 	} while (ubuf);
+-	wake_up(&queue->dealloc_wq);
+ 	spin_unlock_irqrestore(&queue->callback_lock, flags);
+ 
+ 	if (likely(zerocopy_success))
+
