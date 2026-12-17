@@ -526,3 +526,4 @@ Send debug keys to Xen. traces | Confirmed before fix, zero stale access after f
 | QubesOS/qubes-gui-daemon#201 | qubes-gui-daemon#201 on current `main`: qube popups and the xfce4-screensaver lock screen | see README | [README.md](QubesOS__qubes-gui-daemon__201-rebase/README.md) |
 | new | Xen 4.20 and earlier: an x86 PV guest can crash Xen with GNTTABOP_cache_flush | see README | [README.md](xenproject__xen__gnttab-cache-flush-page-overrun/README.md) |
 | none | Six Qubes OS behaviour checks (EXP-U36-01 to -06) run on 4.3.2 and on the R4.4 development build, each judged by a second AI model from the recorded output alone | see README | [README.md](QubesOS__EXP-U36-live-verdict/README.md) |
+| QubesOS/qubes-app-linux-usb-proxy#65 | qubes-app-linux-usb-proxy#65: the attachment cache, updated only after attach or detach succeeds | see README | [README.md](QubesOS__qubes-app-linux-usb-proxy__65-review-17dec/README.md) |
