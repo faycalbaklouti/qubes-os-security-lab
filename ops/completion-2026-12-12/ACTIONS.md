@@ -1027,3 +1027,7 @@
 - 2026-12-17 03:28 UTC edited comment https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366#issuecomment-7787897552 (post_apply, verdict DISCLOSURE-REVIEW-20261217-p2-desktop-linux-manager-366-c7787897552.json)
 - 2026-12-17 03:28 UTC edited comment https://github.com/QubesOS/qubes-app-linux-split-ssh/pull/3#issuecomment-7780729994 (post_apply, verdict DISCLOSURE-REVIEW-20261217-p3-app-linux-split-ssh-3-c7780729994.json)
 - 2026-12-17 03:28 UTC opened https://github.com/slchris/qubes-air/issues/123 (post_apply, verdict EXP-U52-ver-qubes-air-sshproxy-bypass.json)
+- 2026-12-17 03:34 UTC set the body of https://github.com/QubesOS/qubes-issues/issues/11413 (post_apply, verdict SG-D3-D6-BODIES-FACTS-qubes-issues-11413.json)
+- 2026-12-17 03:44 UTC edited comment https://github.com/QubesOS/qubes-builder-gentoo/pull/15#issuecomment-7765178269 (post_apply, verdict DISCLOSURE-REVIEW-20261217-p4-builder-gentoo-15-c7765178269.json)
+- 2026-12-17 04:34 UTC posted the reply https://github.com/QubesOS/qubes-core-admin/pull/1029#discussion_r4957300141 (post_apply, verdict RESUBMIT-V3-core-admin-1029-thread-622.json)
+- 2026-12-17 04:40 UTC posted the reply https://github.com/QubesOS/qubes-core-admin/pull/1029#discussion_r4957341345 (post_apply, verdict RESUBMIT-V3-core-admin-1029-thread-2052.json)
