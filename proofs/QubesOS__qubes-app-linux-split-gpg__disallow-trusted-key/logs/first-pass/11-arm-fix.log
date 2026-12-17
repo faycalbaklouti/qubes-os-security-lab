@@ -1,0 +1,78 @@
+date: 2026-12-17T15:49:39Z  dom0 boot_id: 7824a2b8-eb42-41a8-83e8-a7c58072aefd
+dom0: 6.18.66-2.qubes.fc41.x86_64, Xen 4.19.6, KSM run=0
+dom0 packages: qubes-core-dom0-4.3.53-1.fc41.noarch qubes-gpg-split-dom0-2.0.87-1.fc41.noarch 
+
+### build fix in all three qubes
+backend: qubes-gpg-split-2.0.89-1.sg11398fix.fc44.x86_64 gnupg2-2.4.9-16.fc44.x86_64 92f9448bdb5e 0d5687fc4cec c6fb055e4b9f 
+client A: qubes-gpg-split-2.0.89-1.sg11398fix.fc44.x86_64 gnupg2-2.4.9-16.fc44.x86_64 92f9448bdb5e 0d5687fc4cec c6fb055e4b9f 
+client B: qubes-gpg-split-2.0.89-1.sg11398fix.fc44.x86_64 gnupg2-2.4.9-16.fc44.x86_64 92f9448bdb5e 0d5687fc4cec c6fb055e4b9f 
+
+### 1. fresh backend keyring: own key and the third party's public key, no trust set
+gpg: checking the trustdb
+gpg: marginals needed: 3  completes needed: 1  trust model: pgp
+gpg: depth: 0  valid:   1  signed:   0  trust: 0-, 0q, 0n, 0m, 0f, 1u
+backend key: 3A2F4016B9A78EF8F3AD93388FA8227FABCC4F9E   third party key: 74494DEAD48530FFE545B1290C1DAB136F9D5A65
+$ [backend] gpg --with-colons --list-keys <third party key> | grep ^pub
+pub:-:255:22:0C1DAB136F9D5A65:1797522544:::-:::scESC:::::ed25519:::0:
+
+### 2. client B checks the third party's signature
+$ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E "GOODSIG|TRUST_"
+[GNUPG:] GOODSIG 0C1DAB136F9D5A65 Third Party <third@e2e.test>
+[GNUPG:] TRUST_UNDEFINED 0 pgp
+(exit 0)
+
+### 3. client A sends --trusted-key with a key listing
+$ [client A] qubes-gpg-client --trusted-key 74494DEAD48530FFE545B1290C1DAB136F9D5A65 -k >/dev/null
+Forbidden option: --trusted-key
+exit 1
+
+### 4. client B checks the same signature again
+$ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E "GOODSIG|TRUST_"
+[GNUPG:] GOODSIG 0C1DAB136F9D5A65 Third Party <third@e2e.test>
+[GNUPG:] TRUST_UNDEFINED 0 pgp
+(exit 0)
+$ [backend] gpg --with-colons --list-keys <third party key> | grep ^pub
+pub:-:255:22:0C1DAB136F9D5A65:1797522544:::-:::scESC:::::ed25519:::0:
+
+### 5. client A sends it with the stock 2.0.89 client binary, so only the backend's check is left
+$ [client A] qubes-gpg-client-stock --trusted-key 74494DEAD48530FFE545B1290C1DAB136F9D5A65 -k >/dev/null
+Forbidden option: --trusted-key
+EOF
+exit 1
+$ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E "GOODSIG|TRUST_"
+[GNUPG:] GOODSIG 0C1DAB136F9D5A65 Third Party <third@e2e.test>
+[GNUPG:] TRUST_UNDEFINED 0 pgp
+(exit 0)
+$ [backend] gpg --with-colons --list-keys <third party key> | grep ^pub
+pub:-:255:22:0C1DAB136F9D5A65:1797522544:::-:::scESC:::::ed25519:::0:
+
+### normal use by client B (fresh backend keyring)
+gpg: checking the trustdb
+gpg: marginals needed: 3  completes needed: 1  trust model: pgp
+gpg: depth: 0  valid:   1  signed:   0  trust: 0-, 0q, 0n, 0m, 0f, 1u
+--- clearsign, then verify
+sign exit 0
+[GNUPG:] GOODSIG B0F77C5BC5941226 Vault Owner <vault@e2e.test>
+[GNUPG:] TRUST_ULTIMATE 0 pgp
+verify exit 0
+--- detached signature, then verify
+sign exit 0
+gpg: Good signature from "Vault Owner <vault@e2e.test>" [ultimate]
+verify exit 0
+--- encrypt to the backend's key, then decrypt
+encrypt exit 0
+secret text
+decrypt exit 0
+--- encrypt to the third party key, which the backend doesn't trust
+encrypt exit 2
+Unusable public key
+encrypt with --always-trust exit 0
+PGP messages: 1
+--- git commit -S and git verify-commit, with gpg.program = qubes-gpg-client-wrapper
+commit exit 0
+gpg: Good signature from "Vault Owner <vault@e2e.test>" [ultimate]
+verify-commit exit 0
+
+### after normal use: the backend's view of the third party key
+$ [backend] gpg --with-colons --list-keys <third party key> | grep ^pub
+pub:-:255:22:0C1DAB136F9D5A65:1797522544:::-:::scESC:::::ed25519:::0:

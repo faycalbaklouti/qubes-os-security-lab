@@ -521,3 +521,4 @@ Send debug keys to Xen. traces | Confirmed before fix, zero stale access after f
 | fwupd/fwupd | fwupd contrib/qubes: dom0 requires a PKCS#7 signature on metadata from the UpdateVM | see README | [README.md](fwupd__fwupd__qubes-metadata-pkcs7/README.md) |
 | QubesOS/qubes-issues | Proof: `zpool import` in dom0 and ZFS pools that qubes write | see README | [README.md](QubesOS__qubes-zfs__zpool-import-qube-volumes/README.md) |
 | QubesOS/openqa-tests-qubesos | openQA job that fails when dom0 and the templates got different component versions | see README | [README.md](QubesOS__openqa-tests-qubesos__package-versions-check/README.md) |
+| QubesOS/qubes-app-linux-split-gpg | Split GPG: a client can no longer make the backend trust a key for everyone | see README | [README.md](QubesOS__qubes-app-linux-split-gpg__disallow-trusted-key/README.md) |

@@ -1,0 +1,103 @@
+date: 2026-12-17T16:11:18Z  dom0 boot_id: 7824a2b8-eb42-41a8-83e8-a7c58072aefd
+dom0: 6.18.66-2.qubes.fc41.x86_64, Xen 4.19.6, KSM run=0
+dom0 packages: qubes-core-dom0-4.3.53-1.fc41.noarch qubes-gpg-split-dom0-2.0.87-1.fc41.noarch 
+
+### 1. before the update: backend and clients on the stock build
+backend: qubes-gpg-split-2.0.89-1.sg11398stock.fc44.x86_64 gnupg2-2.4.9-16.fc44.x86_64 0ea07d27c789 52b50ec82577 c6fb055e4b9f 
+client A: qubes-gpg-split-2.0.89-1.sg11398stock.fc44.x86_64 gnupg2-2.4.9-16.fc44.x86_64 0ea07d27c789 52b50ec82577 c6fb055e4b9f 
+client B: qubes-gpg-split-2.0.89-1.sg11398stock.fc44.x86_64 gnupg2-2.4.9-16.fc44.x86_64 0ea07d27c789 52b50ec82577 c6fb055e4b9f 
+gpg: checking the trustdb
+gpg: marginals needed: 3  completes needed: 1  trust model: pgp
+gpg: depth: 0  valid:   1  signed:   0  trust: 0-, 0q, 0n, 0m, 0f, 1u
+backend key: D1162D56A700F27B5277DF7855CCF6C20DE16C31   third party key: 74494DEAD48530FFE545B1290C1DAB136F9D5A65
+client has no pubring.gpg, so sops has to call gpg
+$ [client B] SOPS_GPG_EXEC=~/bin/gpg-shim sops encrypt --pgp <backend key>,<third party key> plain.yaml > before.enc.yaml
+sops encrypt exit 0
+PGP messages in before.enc.yaml: 2
+gpg calls by sops (through the logging shim):
+  --no-default-recipient --yes --encrypt -a -r D1162D56A700F27B5277DF7855CCF6C20DE16C31 --trusted-key 55CCF6C20DE16C31 --no-encrypt-to
+  --no-default-recipient --yes --encrypt -a -r 74494DEAD48530FFE545B1290C1DAB136F9D5A65 --trusted-key 0C1DAB136F9D5A65 --no-encrypt-to
+$ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E "GOODSIG|TRUST_"
+[GNUPG:] GOODSIG 0C1DAB136F9D5A65 Third Party <third@e2e.test>
+[GNUPG:] TRUST_ULTIMATE 0 pgp
+(exit 0)
+$ [backend] gpg --with-colons --list-keys <third party key> | grep ^pub
+pub:u:255:22:0C1DAB136F9D5A65:1797522544:::u:::scESC:::::ed25519:::0:
+
+### 2. after the update: backend and clients on the fix build, same backend keyring
+backend: qubes-gpg-split-2.0.89-1.sg11398fix.fc44.x86_64 gnupg2-2.4.9-16.fc44.x86_64 92f9448bdb5e 0d5687fc4cec c6fb055e4b9f 
+client A: qubes-gpg-split-2.0.89-1.sg11398fix.fc44.x86_64 gnupg2-2.4.9-16.fc44.x86_64 92f9448bdb5e 0d5687fc4cec c6fb055e4b9f 
+client B: qubes-gpg-split-2.0.89-1.sg11398fix.fc44.x86_64 gnupg2-2.4.9-16.fc44.x86_64 92f9448bdb5e 0d5687fc4cec c6fb055e4b9f 
+client has no pubring.gpg, so sops has to call gpg
+$ [client B] SOPS_GPG_EXEC=~/bin/gpg-shim sops decrypt before.enc.yaml
+password: hunter2
+sops decrypt exit 0
+gpg calls by sops (through the logging shim):
+  -d
+client has no pubring.gpg, so sops has to call gpg
+$ [client B] SOPS_GPG_EXEC=~/bin/gpg-shim sops encrypt --pgp <backend key>,<third party key> plain.yaml > after.enc.yaml
+sops encrypt exit 1
+Forbidden option: --trusted-key
+Forbidden option: --trusted-key]
+PGP messages in after.enc.yaml: 0
+gpg calls by sops (through the logging shim):
+  --no-default-recipient --yes --encrypt -a -r D1162D56A700F27B5277DF7855CCF6C20DE16C31 --trusted-key 55CCF6C20DE16C31 --no-encrypt-to
+  --no-default-recipient --yes --encrypt -a -r 74494DEAD48530FFE545B1290C1DAB136F9D5A65 --trusted-key 0C1DAB136F9D5A65 --no-encrypt-to
+
+### 3. the trust that sops left on the stock build is still there
+$ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E "GOODSIG|TRUST_"
+[GNUPG:] GOODSIG 0C1DAB136F9D5A65 Third Party <third@e2e.test>
+[GNUPG:] TRUST_ULTIMATE 0 pgp
+(exit 0)
+$ [backend] gpg --with-colons --list-keys <third party key> | grep ^pub
+pub:u:255:22:0C1DAB136F9D5A65:1797522544:::u:::scESC:::::ed25519:::0:
+
+### 4. the reset from the issue, in the backend
+$ [backend] echo 74494DEAD48530FFE545B1290C1DAB136F9D5A65:2: | gpg --import-ownertrust
+gpg: changing ownertrust from 6 to 2
+exit 0
+$ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E "GOODSIG|TRUST_"
+[GNUPG:] GOODSIG 0C1DAB136F9D5A65 Third Party <third@e2e.test>
+[GNUPG:] TRUST_UNDEFINED 0 pgp
+(exit 0)
+$ [backend] gpg --with-colons --list-keys <third party key> | grep ^pub
+pub:-:255:22:0C1DAB136F9D5A65:1797522544:::q:::scESC:::::ed25519:::0:
+
+### 5. only the backend updated: backend on the fix build, clients on the stock build
+backend: qubes-gpg-split-2.0.89-1.sg11398fix.fc44.x86_64 gnupg2-2.4.9-16.fc44.x86_64 92f9448bdb5e 0d5687fc4cec c6fb055e4b9f 
+client A: qubes-gpg-split-2.0.89-1.sg11398stock.fc44.x86_64 gnupg2-2.4.9-16.fc44.x86_64 0ea07d27c789 52b50ec82577 c6fb055e4b9f 
+client B: qubes-gpg-split-2.0.89-1.sg11398stock.fc44.x86_64 gnupg2-2.4.9-16.fc44.x86_64 0ea07d27c789 52b50ec82577 c6fb055e4b9f 
+client has no pubring.gpg, so sops has to call gpg
+$ [client B] SOPS_GPG_EXEC=~/bin/gpg-shim sops encrypt --pgp <backend key>,<third party key> plain.yaml > mixed-1.enc.yaml
+sops encrypt exit 1
+Forbidden option: --trusted-key
+PGP messages in mixed-1.enc.yaml: 0
+gpg calls by sops (through the logging shim):
+  --no-default-recipient --yes --encrypt -a -r D1162D56A700F27B5277DF7855CCF6C20DE16C31 --trusted-key 55CCF6C20DE16C31 --no-encrypt-to
+  --no-default-recipient --yes --encrypt -a -r 74494DEAD48530FFE545B1290C1DAB136F9D5A65 --trusted-key 0C1DAB136F9D5A65 --no-encrypt-to
+$ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E "GOODSIG|TRUST_"
+[GNUPG:] GOODSIG 0C1DAB136F9D5A65 Third Party <third@e2e.test>
+[GNUPG:] TRUST_UNDEFINED 0 pgp
+(exit 0)
+$ [backend] gpg --with-colons --list-keys <third party key> | grep ^pub
+pub:-:255:22:0C1DAB136F9D5A65:1797522544:::q:::scESC:::::ed25519:::0:
+
+### 6. only the clients updated: backend on the stock build, clients on the fix build
+backend: qubes-gpg-split-2.0.89-1.sg11398stock.fc44.x86_64 gnupg2-2.4.9-16.fc44.x86_64 0ea07d27c789 52b50ec82577 c6fb055e4b9f 
+client A: qubes-gpg-split-2.0.89-1.sg11398fix.fc44.x86_64 gnupg2-2.4.9-16.fc44.x86_64 92f9448bdb5e 0d5687fc4cec c6fb055e4b9f 
+client B: qubes-gpg-split-2.0.89-1.sg11398fix.fc44.x86_64 gnupg2-2.4.9-16.fc44.x86_64 92f9448bdb5e 0d5687fc4cec c6fb055e4b9f 
+client has no pubring.gpg, so sops has to call gpg
+$ [client B] SOPS_GPG_EXEC=~/bin/gpg-shim sops encrypt --pgp <backend key>,<third party key> plain.yaml > mixed-2.enc.yaml
+sops encrypt exit 1
+Forbidden option: --trusted-key
+Forbidden option: --trusted-key]
+PGP messages in mixed-2.enc.yaml: 0
+gpg calls by sops (through the logging shim):
+  --no-default-recipient --yes --encrypt -a -r D1162D56A700F27B5277DF7855CCF6C20DE16C31 --trusted-key 55CCF6C20DE16C31 --no-encrypt-to
+  --no-default-recipient --yes --encrypt -a -r 74494DEAD48530FFE545B1290C1DAB136F9D5A65 --trusted-key 0C1DAB136F9D5A65 --no-encrypt-to
+$ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E "GOODSIG|TRUST_"
+[GNUPG:] GOODSIG 0C1DAB136F9D5A65 Third Party <third@e2e.test>
+[GNUPG:] TRUST_UNDEFINED 0 pgp
+(exit 0)
+$ [backend] gpg --with-colons --list-keys <third party key> | grep ^pub
+pub:-:255:22:0C1DAB136F9D5A65:1797522544:::q:::scESC:::::ed25519:::0:
