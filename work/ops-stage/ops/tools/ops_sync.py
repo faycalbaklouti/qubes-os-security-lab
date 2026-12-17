@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """Refresh ops/ and skills/ in the public tracker so work can resume from the repository alone.
 
-Usage: python3 ops_sync.py [--dry-run]
+Usage: python3 ops_sync.py [--dry-run | --check] [--message=TEXT]
 Copies the current rules (AGENTS.md files), skills, orchestration notes, a regenerated STATUS.md and the
 tools into the tracker, scrubs host addresses and other lab identifiers, and pushes through gate_push.py
 under the tracker lock. Secrets are never copied: credential files, keys, state files with tokens and
 anything matching the scrubbers stays out, and gate_push.py scans every push for the exact secret values.
+Before that push, public_scan.py scans the staged ops/ and skills/ trees: any hit under ops/, and any hit
+under skills/ other than an address-shaped one, refuses the push and resets the checkout. --dry-run only
+packs the files; --check stages and scans them on the lab host, then resets without pushing.
 """
 import fcntl
 import io
 import glob
+import ipaddress
 import os
 import re
 import subprocess
@@ -24,6 +28,9 @@ AWS = ['ssh', '-o', 'BatchMode=yes', '-o', 'ControlMaster=no', '-o', 'ControlPat
 RUNS = '/srv/qubes-lab/runs/completion-20261212'
 TRK = '/srv/qubes-lab/tracker'
 STAGE = f'{RUNS}/ops-stage'
+LEDGER = f'{HOME}/sec/ledger'
+sys.path.insert(0, LEDGER)
+import public_scan  # noqa: E402  the push gate; scrub() reuses its address patterns and e-mail allow-list
 
 FILES = {  # local path -> repo path
     f'{HOME}/.config/opencode/AGENTS.md': 'ops/agents/global-AGENTS.md',
@@ -49,6 +56,7 @@ FILES = {  # local path -> repo path
     f'{ORCH}/ORCH-NOTES.md': 'ops/completion-2026-12-12/ORCH-NOTES.md',
     f'{ORCH}/PX0/PLAN.md': 'ops/completion-2026-12-12/PX0-PLAN.md',
     f'{ORCH}/gate_push.py': 'ops/tools/gate_push.py',
+    f'{LEDGER}/public_scan.py': 'ops/tools/public_scan.py',
     f'{ORCH}/publish_proof.py': 'ops/tools/publish_proof.py',
     f'{ORCH}/publish_and_push.py': 'ops/tools/publish_and_push.py',
     f'{ORCH}/add_traces.py': 'ops/tools/add_traces.py',
@@ -211,17 +219,89 @@ for _skill in ('qubes-code-quality', 'qubes-description-quality'):
             FILES.setdefault(_path, 'skills/' + os.path.relpath(_path, f'{HOME}/.omo/agent/skills'))
 SSH_HOSTS = ('aws', 'aws2', 'aws3', 'aws4', 'dom0-raw', 'perf2bm', 'perf3bm', 'e2e1', 'e2e1-dom0', 'e2e1-lab3-dom0', 'e2e1-lab4-dom0')
 
-SCRUB_RE = [
-    (re.compile(r'\b(?:44\.255\.58\.149|16\.148\.201\.169|162\.19\.99\.30|63\.180\.9\.182|95\.173\.222\.2[34]|3\.81\.24\.164|54\.145\.69\.244|5\.222\.87\.173|54\.36\.174\.\d{1,3})\b'), '<host-ip>'),
-    (re.compile(r'\b172\.31\.\d{1,3}\.\d{1,3}\b'), '<private-ip>'),
-    (re.compile(r'\bip-172-(?:1[6-9]|2\d|3[01])-\d+-\d+\b'), '<lab-host>'),
-    (re.compile(r'\bi-0[0-9a-f]{8,17}\b'), '<aws-instance-id>'),
-    (re.compile(r'\bdisp4869\b'), '<local-dispvm>'),
-    (re.compile(r'systemd\.machine_id=[0-9a-f]{32}'), 'systemd.machine_id=<machine-id>'),
-    (re.compile(r'\bns3\d{6}\.ip-[\d-]+\.eu\b'), '<ovh-server>'),
-    (re.compile(r'orderPassword=\w+'), 'orderPassword=<redacted>'),
-    (re.compile(r'LUKS passphrase (see the boot script on the lab host)]+`'), 'LUKS passphrase (see the boot script on the lab host)'),
-]
+def _third_party_names():
+    """OVH server names on the workspace rules' "never touch" line belong to another project, not to this lab."""
+    try:
+        lines = open(f'{HOME}/AGENTS.md', encoding='utf-8').read().splitlines()
+    except OSError:
+        return []
+    return sorted({n for line in lines if 'ever touch' in line for n in re.findall(r'\bns\d{6,8}\b', line)})
+
+
+_THIRD_PARTY = _third_party_names()
+# Identifiers that never belong in public text, whatever the file (skills/ included).
+SCRUB_IDS = [(re.compile(p), r) for p, r in [
+    (r'\b172\.31\.\d{1,3}\.\d{1,3}\b', '<private-ip>'),
+    (r'\bip-\d{1,3}(?:-\d{1,3}){3}(?:\.[a-z0-9-]+)*\.(?:internal|amazonaws\.com)\b', '<cloud-host>'),
+    (r'\bip-172-(?:1[6-9]|2\d|3[01])-\d+-\d+\b', '<lab-host>'),
+    (r'\bi-[0-9a-f]{8}(?:[0-9a-f]{9})?\b', '<aws-instance-id>'),
+    (r'\b(?:ami|eipalloc|eni|igw|lt|nat|rtb|sg|snap|subnet|vol|vpc)-[0-9a-f]{8}(?:[0-9a-f]{9})?\b', '<aws-resource-id>'),
+    (r'\b(arn:aws[\w-]*:[\w-]*:[\w-]*:)\d{12}\b', r'\1<aws-account>'),
+    (r'("OwnerId"\s*:\s*")\d{12}\b', r'\1<aws-account>'),
+    (r'\bec2-\d+-\d+-\d+-\d+\.[a-z0-9.-]*amazonaws\.com\b', '<cloud-host>'),
+    (r'\b[a-z0-9-]+\.compute(?:-1)?\.(?:amazonaws\.com|internal)\b', '<cloud-host>'),
+    (r'\b[\w.-]+\.your-server\.de\b', '<cloud-host>'),
+    (r'\b(?:[\w-]+\.)?(?:vps\.ovh\.(?:net|ca|us)|ip-\d{1,3}-\d{1,3}-\d{1,3}\.(?:eu|net|us))\b', '<cloud-host>'),
+    (r'\bdisp4869\b', '<local-dispvm>'),
+    (r'systemd\.machine_id=[0-9a-f]{32}', 'systemd.machine_id=<machine-id>'),
+    *([(r'\b(?:' + '|'.join(map(re.escape, _THIRD_PARTY)) + r')(?:\.ip-[\d-]+\.[a-z]{2,})?\b', '<third-party server>')]
+      if _THIRD_PARTY else []),
+    (r'\bns\d{6,8}(?:\.ip-[\d-]+\.[a-z]{2,})?\b', '<ovh-server>'),
+    (r'(?i)\bUS(?:D\s?|\$\s?)\d[\d,.]*(?:\s?[km]\b)?', '<cost>'),
+    (r'(?i)\b\d[\d,.]*\s?USD\b', '<cost>'),
+    (r'(?i)\$\d[\d,.]*\s*(?:/|per\s+|an?\s+)(?:day|hour|month|week|year|h)\b', '<cost>'),
+    (r'(?i)(?:\bEUR\s?|€\s?)\d[\d,.]*|\b\d[\d,.]*\s?(?:€|EUR\b)', '<cost>'),
+    (r'(?i)(?<![\w$])\$\d[\d,.]*\s+(?:extra\s+)?(?:costs?|total|spent|budget)\b', '<cost>'),
+    (r'orderPassword=\w+', 'orderPassword=<redacted>'),
+    (r'LUKS passphrase (see the boot script on the lab host)]+`', 'LUKS passphrase (see the boot script on the lab host)'),
+]]
+_NOT_GLOBAL_V4 = (r'(?!(?:0|10|127)\.)(?!100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)(?!169\.254\.)'
+                  r'(?!172\.(?:1[6-9]|2\d|3[01])\.)(?!192\.(?:0\.[02]|168)\.)(?!198\.(?:1[89]|51\.100)\.)'
+                  r'(?!203\.0\.113\.)(?!2(?:4\d|5[0-5])\.)')
+_OCTET = r'(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)'
+_EMAIL = (r'(?<![\w.+-])(?!(?:' + '|'.join(map(re.escape, public_scan.PUBLIC_EMAILS)) + r')(?![\w-]|\.[\w-]))'
+          r'[\w.+-]+@(?![\w.-]*?(?:' + '|'.join(map(re.escape, public_scan.PUBLIC_EMAIL_DOMAINS)) + r')(?![\w-]|\.[\w-]))'
+          r'[\w-]+(?:\.[\w-]+)+')
+# Address-shaped text: dropped from ops/ and from work/ (work_sync.py reuses SCRUB_RE), kept in skills/, whose guides
+# and tools carry version numbers, DNS resolver constants and systemd unit names that look like addresses.
+SCRUB_ADDR = [(re.compile(p), r) for p, r in [
+    (r'(?i)\b((?:whonix|kicksecure|xen|qubes|kernel|linux|rpm|tor|debian|fedora|python|version|release)[ -]v?)'
+     rf'(?:{_OCTET}\.){{3}}{_OCTET}(?!\w|\.\d)', r'\1<version>'),
+    (r'(?<![\w.])' + _NOT_GLOBAL_V4 + rf'(?:{_OCTET}\.){{3}}{_OCTET}(?!\w|\.\d)', '<public-ip>'),
+    (r'(?<![\w:])[23][0-9A-Fa-f]{3}:(?:[0-9A-Fa-f]{0,4}:){1,6}[0-9A-Fa-f]{0,4}(?![\w:])', '<public-ip>'),
+    (r'(?i)<' + _EMAIL + '>', '<email>'),
+    (r'(?i)' + _EMAIL, '<email>'),
+]]
+SCRUB_RE = SCRUB_IDS + SCRUB_ADDR  # work_sync.py sends these patterns to the lab host for the work/ mirror
+# Candidates for the exact pass: whatever public_scan.py would test, decided by ipaddress's is_global as it does.
+_IP_SHAPES = (re.compile(r'(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?!\w|\.\d)'), public_scan.IPV6,
+              re.compile(r'(?<![\w:])[23][0-9A-Fa-f]{3}:[0-9A-Fa-f:]*[0-9A-Fa-f](?![\w:])'))
+
+
+def _global_ip(m):
+    try:
+        return '<public-ip>' if ipaddress.ip_address(m.group(0)).is_global else m.group(0)
+    except ValueError:
+        return m.group(0)
+
+
+def _lab_addresses():
+    """Our hosts' public addresses, read from ~/.ssh/config at run time so that this file never holds them."""
+    try:
+        cfg = open(f'{HOME}/.ssh/config', encoding='utf-8').read()
+    except OSError:
+        return None
+    ips = set()
+    for rx in _IP_SHAPES:
+        for m in rx.finditer(cfg):
+            if _global_ip(m) != m.group(0):
+                ips.add(m.group(0))
+    if not ips:
+        return None
+    return re.compile(r'(?<![\w.:])(?:' + '|'.join(map(re.escape, sorted(ips, key=len, reverse=True))) + r')(?![\w:]|\.\d)')
+
+
+_LAB_IPS = _lab_addresses()
 
 
 PASSFILE = os.path.join(ORCH, 'RESUME-PASSPHRASE.txt')
@@ -306,9 +386,17 @@ Contents of the current bundle:
 
 """
 
-def scrub(text):
-    for rx, rep in SCRUB_RE:
+def scrub(text, path=''):
+    """Replace lab identifiers and private data with placeholders. Files under skills/ keep address-shaped text
+    and lose only our hosts' exact addresses and the identifiers in SCRUB_IDS."""
+    if _LAB_IPS:
+        text = _LAB_IPS.sub('<host-ip>', text)
+    skill = path.startswith('skills/')
+    for rx, rep in (SCRUB_IDS if skill else SCRUB_RE):
         text = rx.sub(rep, text)
+    if not skill:
+        for rx in _IP_SHAPES:
+            text = rx.sub(_global_ip, text)
     return text
 
 
@@ -384,11 +472,17 @@ for r in rows:
 
 def main():
     dry = '--dry-run' in sys.argv
+    check = '--check' in sys.argv
+    message = next((a.split('=', 1)[1] for a in sys.argv[1:] if a.startswith('--message=')),
+                   'ops: sync rules, skills, orchestration notes and tools for resuming')
+    scanner = open(public_scan.__file__, encoding='utf-8').read()
+    if scrub(scanner, 'ops/tools/public_scan.py') != scanner:
+        raise SystemExit('scrub() would change public_scan.py, so its staged copy could not gate the push')
     buf = io.BytesIO()
     missing = []
     with tarfile.open(fileobj=buf, mode='w:gz') as tf:
         def add(repo_path, text):
-            data = scrub(text).encode('utf-8')
+            data = scrub(text, repo_path).encode('utf-8')
             ti = tarfile.TarInfo(repo_path)
             ti.size = len(data)
             ti.mtime = int(time.time())
@@ -425,18 +519,30 @@ def main():
     lockf = open(TRACKER_LOCK, 'w')
     fcntl.flock(lockf, fcntl.LOCK_EX)
     try:
+        reset = 'git reset -q --hard HEAD; git clean -fdq ops/ skills/'
+        scan = f'python3 -B {STAGE}/ops/tools/public_scan.py --repo {TRK} --ref "$T"'
         cmd = (f'set -e; rm -rf {STAGE}; mkdir -p {STAGE}; tar -xzf - -C {STAGE}; cd {TRK}; '
                f'test -z "$(git status --short)" || {{ echo DIRTY; git status --short | head; exit 3; }}; '
                f'git fetch -q origin; git merge -q --ff-only origin/main; '
                f'mkdir -p ops skills; cp -r {STAGE}/ops/. ops/; cp -r {STAGE}/skills/. skills/; '
+               f'git add -A ops skills; T=$(git write-tree); '
+               f'{scan} --path ops/ > {STAGE}/scan-ops.txt 2>&1 || '
+               f'{{ cat {STAGE}/scan-ops.txt; echo PUBLIC-SCAN-FAIL ops/; {reset}; exit 4; }}; '
+               f'{scan} --path skills/ > {STAGE}/scan-skills.txt 2>&1 || true; '
+               f"if awk -F '\\t' 'NF > 1 && $1 !~ /^(public-ipv[46]|email) /' {STAGE}/scan-skills.txt | grep -q .; then "
+               f'cat {STAGE}/scan-skills.txt; echo PUBLIC-SCAN-FAIL skills/; {reset}; exit 4; fi; '
+               f'grep -h "^scanned" {STAGE}/scan-ops.txt {STAGE}/scan-skills.txt; '
                f'git status --short | head -50')
         p = subprocess.run(AWS + [cmd], input=buf.getvalue(), capture_output=True, timeout=300)
         print(p.stdout.decode(errors='replace')[-3000:], p.stderr.decode(errors='replace')[-1000:])
         if p.returncode != 0:
             raise SystemExit('staging failed')
+        if check:
+            subprocess.run(AWS + [f'cd {TRK} && {reset}'], timeout=120)
+            print('check only: staged and scanned on the lab host, then reset; nothing pushed')
+            return
         env = dict(os.environ, TRACKER_LOCK_HELD='1')
-        g = subprocess.run(['python3', os.path.join(ORCH, 'gate_push.py'),
-                            'ops: sync rules, skills, orchestration notes and tools for resuming'],
+        g = subprocess.run(['python3', os.path.join(ORCH, 'gate_push.py'), message],
                            env=env, capture_output=True, text=True, timeout=1200)
         print((g.stdout + g.stderr)[-1200:])
         if g.returncode != 0:

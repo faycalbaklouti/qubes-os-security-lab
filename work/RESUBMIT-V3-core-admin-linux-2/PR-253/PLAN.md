@@ -18,7 +18,7 @@ C. Keep the code with a new body: excluded, since Gemini wrote most of it and th
 
 ## Maintainers' preference (evidence)
 - "Passing this option will only hide the symptom, but not solve the actual issue." (marmarek, [#201](https://github.com/QubesOS/qubes-core-admin-linux/pull/201)).
-- "Please priority existing issues (things users reported as practical problems) over issues you (or your agent) find by code analysis." (marmarek, [qubes-devel](http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html)).
+- "Please priority existing issues (things users reported as practical problems) over issues you (or your agent) find by code analysis." (marmarek, [qubes-devel](http://www.mail-archive.com/<email>/msg06016.html)).
 
 ## Closing comment plan
 Decision first ("I'm closing this"), one reason (a higher limit only postpones running out of grant pages while the clock requests never finish), the link to QubesOS/qubes-core-admin#1016 for the cause. No numbers, no history of the PR, no offer. `Written with AI assistance (...)` last.

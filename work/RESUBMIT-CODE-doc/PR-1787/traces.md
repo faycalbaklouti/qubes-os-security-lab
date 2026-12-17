@@ -26,7 +26,7 @@ mytcp-service-bis|Running|AppVM|fedora-44-xfce|-
 untrusted|Running|AppVM|fedora-44-xfce|-
 qubes-core-agent-4.3.48-1.fc44.x86_64
 qubes-core-qrexec-4.3.15-1.fc44.x86_64
-socat-1.8.1.3-1.fc44.x86_64
+socat-<public-ip>-1.fc44.x86_64
 lrwxrwxrwx. 1 root root 18 Sep 15 00:00 /etc/qubes-rpc/qubes.ConnectTCP -> /dev/tcp/127.0.0.1
 
 ######## TCP listeners in the stock mytcp-service qube, before the test starts any service (ss -Hltnp, as root)

@@ -26,7 +26,7 @@ Template: Bug report (Markdown template), six headings exactly. Maintainers put 
 - Expected: dom0 has only the keys its repository files name, and refuses the devel build.
 - Actual, step 1 (bare-metal R4.3.2 install): five keys; `b8d0b898`, `9baef944` and `1cbe626c` were imported at 10:06:20, during the installer's `%post` scripts:
   ```
-  e99d6ad1  Thu 10 Dec 2026 09:40:49 AM UTC  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+  e99d6ad1  Thu 10 Dec 2026 09:40:49 AM UTC  Fedora (41) <email> public key
   7f3fada4  Thu 10 Dec 2026 09:40:50 AM UTC  Qubes OS Release 4.3 Signing Key public key
   b8d0b898  Thu 10 Dec 2026 10:06:20 AM UTC  Qubes OS Release 4.3 Community Templates Signing Key public key
   9baef944  Thu 10 Dec 2026 10:06:20 AM UTC  Qubes OS Release 4.3 Unstable Signing Key public key

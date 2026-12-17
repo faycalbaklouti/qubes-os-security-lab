@@ -23,7 +23,7 @@ Setup: `mytcp-service` serves port 444 (the page's service), 445, and 8443 (a se
 ```
 qubes-core-agent-4.3.48-1.fc44.x86_64
 qubes-core-agent-networking-4.3.48-1.fc44.noarch
-socat-1.8.1.3-1.fc44.x86_64
+socat-<public-ip>-1.fc44.x86_64
 ```
 
 Commands:

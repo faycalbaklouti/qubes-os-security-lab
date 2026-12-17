@@ -46,4 +46,4 @@ Not run: the reverted arm and the sd-devices open check. sd-devices didn't finis
 
 ## Reporting
 
-SecureDrop's `SECURITY.md` asks for private reports to security@freedom.press and forbids public vulnerability issues. This is hardening, so it stays tracker-only unless the orchestrator sends it there. The patch was written in this lane by Gemini 4 Neon and Claude Opus 5.5, not by Fable, so it needs a Fable rewrite and a cross-family review before any submission.
+SecureDrop's `SECURITY.md` asks for private reports to <email> and forbids public vulnerability issues. This is hardening, so it stays tracker-only unless the orchestrator sends it there. The patch was written in this lane by Gemini 4 Neon and Claude Opus 5.5, not by Fable, so it needs a Fable rewrite and a cross-family review before any submission.

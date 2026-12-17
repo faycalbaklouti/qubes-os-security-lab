@@ -103,7 +103,7 @@ PROBES = {
     ("198.51.100.77", "7001"): "ws_tcp",
     ("198.51.100.77", "8080"): "proxy_direct_get",
     ("198.51.100.77", "443"): "proxy_direct_connect",
-    ("2001:db8:100::77", "6000"): "ws_udp6",
+    ("<public-ip>", "6000"): "ws_udp6",
 }
 
 
@@ -169,10 +169,10 @@ echo "--- tor bootstrap"; journalctl -b -u tor@default --no-pager 2>/dev/null | 
 """
 
 MECHANISM = r"""
-for u in qubes-network-uplink@eth0.service network-pre.target whonix-firewall.service qubes-iptables.service qubes-whonix-network.service; do
+for u in <email> network-pre.target whonix-firewall.service qubes-iptables.service qubes-whonix-network.service; do
   echo "== $u"; systemctl show -p Requires -p Wants -p Requisite -p BindsTo -p After -p Before -p RequiredBy -p WantedBy -p ConditionResult "$u"
 done
-echo "== drop-ins"; systemctl cat qubes-network-uplink@eth0.service qubes-iptables.service whonix-firewall.service 2>&1 | grep -E '^#|Condition|Requires|Wants|After|Before' | head -40
+echo "== drop-ins"; systemctl cat <email> qubes-iptables.service whonix-firewall.service 2>&1 | grep -E '^#|Condition|Requires|Wants|After|Before' | head -40
 echo "== versions"; dpkg-query -W -f '${Package} ${Version}\n' whonix-firewall qubes-whonix qubes-core-agent qubes-core-agent-networking tor tinyproxy nftables anon-gw-anonymizer-config helper-scripts 2>&1
 echo "== tinyproxy upstream"; grep -n -E '^(Upstream|Listen|Allow|ConnectPort)' /etc/tinyproxy/tinyproxy-updates.conf 2>&1
 echo "== /usr/local mount"; findmnt /usr/local 2>&1 || mount | grep -E ' /usr/local ' || true

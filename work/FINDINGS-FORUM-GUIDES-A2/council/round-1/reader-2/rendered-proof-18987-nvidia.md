@@ -22,7 +22,7 @@ All Qubes and Fedora repository files in dom0 set `gpgcheck=1`. Only local files
 
 ## Setup
 
-Qubes OS 4.3.2 in a KVM virtual machine, KSM on at the host. dom0 with qubes-core-dom0 4.3.53, dnf5 version 5.2.17.0 and rpm 4.20.1. The build qube was a fresh app qube from fedora-44-xfce. The guide's Fedora 18 and driver 260.19 build steps weren't run. No result depends on timing or memory, so KSM doesn't affect it.
+Qubes OS 4.3.2 in a KVM virtual machine, KSM on at the host. dom0 with qubes-core-dom0 4.3.53, dnf5 version <version> and rpm 4.20.1. The build qube was a fresh app qube from fedora-44-xfce. The guide's Fedora 18 and driver 260.19 build steps weren't run. No result depends on timing or memory, so KSM doesn't affect it.
 
 The scripts omit the lab prefix from `test-build` and replace lab host names and addresses with placeholders.
 

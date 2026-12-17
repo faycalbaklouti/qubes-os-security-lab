@@ -6,7 +6,7 @@ The README asks Qubes 4.2+ users to install `xwininfo` and `ImageMagick`, so any
 
 With this change the scripts check the exit status of `xwininfo` and each `mogrify` call. On failure they show a notification and stop before `qvm-move-to-vm`. When the tools are installed, nothing changes.
 
-Tested in a real Qubes OS 4.3.2 dom0 (Xfce, xfce4-screenshooter 1.11.1, xfwm4 4.18.0, xwininfo and ImageMagick 7.1.1.47 from Fedora 41 added and removed with dnf) with a window of a test qube. The active-window script was started exactly like the README's Print shortcut (`xfce4-screenshooter -m -w -o .../send-screenshot-to-active-vm`); the chosen-vm script got a test PNG carrying a comment, and the qube was picked in its zenity list.
+Tested in a real Qubes OS 4.3.2 dom0 (Xfce, xfce4-screenshooter 1.11.1, xfwm4 4.18.0, xwininfo and ImageMagick <public-ip> from Fedora 41 added and removed with dnf) with a window of a test qube. The active-window script was started exactly like the README's Print shortcut (`xfce4-screenshooter -m -w -o .../send-screenshot-to-active-vm`); the chosen-vm script got a test PNG carrying a comment, and the qube was picked in its zenity list.
 
 | dom0 packages | Before | After |
 |---|---|---|

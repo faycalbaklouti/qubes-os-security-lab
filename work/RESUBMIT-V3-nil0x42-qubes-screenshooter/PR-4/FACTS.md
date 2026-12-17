@@ -30,7 +30,7 @@ Kind: bug, low. No attacker controls an input and no isolation boundary is cross
 ## Verification (T: Testing fold; F: decisive lines; P: proof page)
 
 - Built as shipped: two scripts copied to `/opt/qubes-screenshooter` as the README says.
-- Live: real Qubes OS 4.3.2 dom0 on real hardware, Xfce, xfce4-screenshooter 1.11.1. Test qube is an AppVM of fedora-44-xfce. `xwininfo` 1.1.5 and ImageMagick 7.1.1.47 (Fedora 41, signature-checked) were added and removed with dnf for three states: both installed, no xwininfo, no ImageMagick. Arms: upstream master `8ac06ad`, this branch, and the branch with the commit reverted.
+- Live: real Qubes OS 4.3.2 dom0 on real hardware, Xfce, xfce4-screenshooter 1.11.1. Test qube is an AppVM of fedora-44-xfce. `xwininfo` 1.1.5 and ImageMagick <public-ip> (Fedora 41, signature-checked) were added and removed with dnf for three states: both installed, no xwininfo, no ImageMagick. Arms: upstream master `8ac06ad`, this branch, and the branch with the commit reverted.
 - The active-window script was started like the README's Print shortcut (`xfce4-screenshooter -m -w -o .../send-screenshot-to-active-vm`). The chosen-qube script got a test PNG with a comment, and the qube was picked in its zenity list.
 - Results (ss-run.log, 16 Dec 2026), stock and reverted arms identical:
   - Both tools installed: active-window sends a 379x160 image (client area only) in all three arms; chosen-qube sends 120x80 with the marker removed in all three arms. Normal use is unchanged.

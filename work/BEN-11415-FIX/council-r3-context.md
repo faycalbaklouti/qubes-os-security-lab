@@ -11,7 +11,7 @@ commit's file apart from Fedora's shebang rewrite (sha256 b1f1b716...). The same
 reproduces the shipped script (sha256 ff12baec...).
 
 R4.4 dom0 (Qubes 4.4.1 Rdevel, grub2-tools-2.12-1.5.fc41, xen-hypervisor-4.22.0-1.18, kernel 6.18.66-2.qubes.33,
-dnf5 5.2.17.0, coreutils 9.5-12), same boot for every run:
+dnf5 <public-ip>, coreutils 9.5-12), same boot for every run:
 - Shipped anti-evil-maid-4.2.1-1.1.fc41 (current-testing, signed): one grub2-mkconfig run on the installed /boot
   prints 9/15/6 warnings (version_find_latest/version_test_gt/version_test_numeric); five kernels 18/51/33.
 - `qubes-dom0-update --enablerepo=qubes-dom0-current-testing --action=reinstall -y kernel-6.18.66-2.qubes.33.fc41`

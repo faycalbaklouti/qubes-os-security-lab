@@ -16,7 +16,7 @@ status: completed
 status: completed
 ▸ openai · web_search · completed
 status: completed
-query: "\"7ccbd919dc5e0d24a80668d021598fe6ba091c56.1797253098.git.contact@marulee.dev\" Yongjin Lee linux-usb date subject mail headers"
+query: "\"<email>\" Yongjin Lee linux-usb date subject mail headers"
 BLOCKING:
 - Automated submission | Linux’s `coding-assistants.rst`, step 9, says “the assistant must never send anything itself.” Greg’s recorded response was “Again, no, please stop.” Yongjin copying the account doesn't establish that Greg withdrew that request. ([docs.kernel.org](https://docs.kernel.org/process/coding-assistants.html)) | Keep the reply as a draft for the reporter to review and send. The 14:00 UTC threshold satisfies D5.1 but doesn't authorize delivery.
 - Build attribution (T7) | “code sections identical to the in-tree mainline build” leaves unclear whether the comparison involved two builds of the same source or patched and unpatched modules. That distinction matters for attributing the results to v3 (C4.4, D6.9a). | Identify both builds in the proof README and establish which modules ran. Omit the equivalence claim unless the comparison supports it.

@@ -1,10 +1,10 @@
-# OpenBSD kernel 8.0.35.11: qvhci(4) double-completion race remains unfixed; normal USB attach works live
+# OpenBSD kernel <version>: qvhci(4) double-completion race remains unfixed; normal USB attach works live
 
 Kind: bug, low (carry-forward of drop 1 source/disassembly lead, plus live USB attach verification; tracker note only).
 
 ## What breaks
 
-`openbsd/kernel/qvhci/qvhci.c` is unchanged in tester drop 2 (`qubes-vm-kernel-xen-8.0.35.11`). Both `qvhciwrite()` and the oversized-transfer error path in `qvhciread()` still drop `splusb` via `splx(s)` before calling `qvhci_complete(qx, ...)`.
+`openbsd/kernel/qvhci/qvhci.c` is unchanged in tester drop 2 (`qubes-vm-kernel-xen-<version>`). Both `qvhciwrite()` and the oversized-transfer error path in `qvhciread()` still drop `splusb` via `splx(s)` before calling `qvhci_complete(qx, ...)`.
 
 Because `qvhci_timeout()` is scheduled with `timeout_set()` (softclock interrupt context), `splx(s)` can synchronously dispatch an expired transfer timeout on the same CPU, removing `qx` from `sc_pend` with `DIAGNOSTIC` `TAILQ_REMOVE` `-1` poisoning and handing `xfer` back to the USB stack. Calling `qvhci_complete()` immediately afterward operates on the poisoned/completed transfer and can panic the OpenBSD guest kernel. Because a guest-only kernel panic is DoS-only under the Qubes threat model and requires opt-in `qvm-usb attach`, this stays a low-priority bug.
 

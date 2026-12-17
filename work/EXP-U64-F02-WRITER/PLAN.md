@@ -10,7 +10,7 @@ Kind and priority: `sec:low` (verifier). The threat model is conditional. An att
 
 | Option | For | Against |
 |---|---|---|
-| A. Bug report in words to seabios@seabios.org: what breaks and for whom, the reproducer, where the code is, what a fix has to do, proof link | A report avoids submitting a commit we can't sign; maintainers write the few lines themselves | They must write the fix; QEMU's AI policy would not allow a report filed without a human |
+| A. Bug report in words to <email>: what breaks and for whom, the reproducer, where the code is, what a fix has to do, proof link | A report avoids submitting a commit we can't sign; maintainers write the few lines themselves | They must write the fix; QEMU's AI policy would not allow a report filed without a human |
 | B. `[RFC PATCH]` without Signed-off-by, asking a maintainer to take it over | Gives code to copy | Can't be committed: docs/Contributing.md asks for a real-name Signed-off-by, "sorry, no pseudonyms or anonymous contributions"; more to review; adds AI-written code a maintainer would have to vouch for |
 | C. Keep it in the tracker only | No load on anyone | Leaves a verified measured-boot gap unreported; the list is the only SeaBIOS channel |
 | D. Report it to coreboot (Gerrit, or on change 77356) | coreboot owns its measured boot policy | Wrong owner: coreboot never sees files SeaBIOS reads itself; 77356 measures a fixed list of names, so a file added under a new name stays unmeasured |
@@ -21,7 +21,7 @@ AI policy. docs/Contributing.md points to QEMU for the patch process and has no 
 
 ## Text decisions (mail)
 
-- Recipients: To `seabios@seabios.org`; Cc Kevin O'Connor `<kevin@koconnor.net>` (wrote `boot_cbfs()` and `cbfs_run_payload()`, commits nearly all recent patches) and Stefan Berger `<stefanb@linux.ibm.com>` (51 of the 99 commits to `src/tcgbios.c`, author of swtpm, which the test used; no list post since 2021, so he'd likely miss the report without a Cc). New thread. The sending address must be subscribed first, with list delivery off.
+- Recipients: To `<email>`; Cc Kevin O'Connor `<email>` (wrote `boot_cbfs()` and `cbfs_run_payload()`, commits nearly all recent patches) and Stefan Berger `<email>` (51 of the 99 commits to `src/tcgbios.c`, author of swtpm, which the test used; no list post since 2021, so he'd likely miss the report without a Cc). New thread. The sending address must be subscribed first, with list delivery off.
 - Subject: `CBFS payloads run without a TPM measurement`. No `[sec:low]` tag: that tag labels GitHub issues and PRs, the list has no labels, and none of our earlier list mails carried one. The list adds `[SeaBIOS]` itself, so the subject doesn't start with "SeaBIOS".
 - Order: the point in plain words; the security grounds, written as a conditional threat model; what the test showed, kept apart, with the one hardware limit; two limits (unprotected bootblock, CBFS verification); where in the code, at most two names per sentence; the reproducer (versions, three commands, three serial lines, the PCR result, the romstage control with PCRs 2 and 10); what a fix has to do; why there is no patch; `PROOF_URL`; `Models used:`; `Written with AI assistance.`
 - The fix in words: measure the payload before any of its code runs, as boot sectors are measured; `cbfs_run_payload()` could do it before it loads the segments, since it already reads the CBFS file. PCR, event type and hashed bytes are left to the maintainers.

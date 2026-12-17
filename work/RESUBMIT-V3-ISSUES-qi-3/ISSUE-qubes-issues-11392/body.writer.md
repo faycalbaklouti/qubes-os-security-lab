@@ -48,7 +48,7 @@ Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/88e9672ac7b9
 ```
 [i] Please check for a "Good signature" from GPG (Verify it out-of-band if necessary)...
 gpg: Signature made Sat Nov 30 07:48:44 2019 UTC
-gpg: Good signature from "Elliot Killick <elliotkillick@zohomail.eu>" [unknown]
+gpg: Good signature from "Elliot Killick <email>" [unknown]
 --- install.sh exit code: 0
 --- after: /usr/bin/qvm-create-windows-qube sha256 f233e4e16ca3e8040b989026a8dd27eb216d00ddc5920b7d4199446e16e1432c, first 3 lines:
 # E2E-L7B-TAMPERED: this line was added by an unsigned commit on top of the signed history

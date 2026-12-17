@@ -273,7 +273,7 @@ INFO: Whonix-Workstation, replacing IPv4 address(es) seen from Gateway: 'IPv4': 
 INFO: Whonix-Workstation, replacing IPv4 address(es) seen from Gateway: 'IPv4': ip_file updated: '/var/cache/qubes-whonix/whonix-ip-gateway' '10.137.0.25'
 /usr/lib/qubes-whonix/replace-ips INFO: END
 Finished qubes-whonix-postinit.service - Qubes-Whonix post init.
-## Copyright (C) 2012 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## Copyright (C) 2012 - 2025 ENCRYPTED SUPPORT LLC <email>
 ## See the file COPYING for copying conditions.
 
 #### meta start

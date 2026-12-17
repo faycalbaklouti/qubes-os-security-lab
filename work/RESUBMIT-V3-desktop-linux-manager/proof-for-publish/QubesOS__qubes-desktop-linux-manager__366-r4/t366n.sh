@@ -70,8 +70,8 @@ restore(){ [ -n "${RESTORED:-}" ] && return; RESTORED=1
   [ "$(rpm -qp --qf '%{SHA256HEADER}' $OFFICIAL)" = "$(rpm -q --qf '%{SHA256HEADER}' $PKG)" ] && echo "   official RPM header matches the installed package" || echo "   DIFF: installed package header differs from the official RPM"
   v=$(rpm -V $PKG 2>&1); echo "   rpm -V $PKG: ${v:-clean}"
   pkill -u user -f 'dbus-monitor --session' 2>/dev/null
-  asuser systemctl --user daemon-reload; asuser systemctl --user restart qubes-widget@qui-devices.service; sleep 3
-  echo "   widget restarted with the official package: $(asuser systemctl --user is-active qubes-widget@qui-devices.service)"
+  asuser systemctl --user daemon-reload; asuser systemctl --user restart <email>; sleep 3
+  echo "   widget restarted with the official package: $(asuser systemctl --user is-active <email>)"
   qvm-device usb detach $TGT $VM:1-9 2>/dev/null
   qvm-shutdown --wait $VM $TGT 2>/dev/null; qvm-remove -f $VM $TGT 2>/dev/null && echo "   $VM and $TGT removed"
   echo "   left: $(qvm-ls --raw-list | grep -cE "^($VM|$TGT)$")"
@@ -101,11 +101,11 @@ shot $S/366n-0-desktop-at-start.png
 for build in official patched official-again; do
   echo; echo "######## $build $(ts)"
   case $build in patched) install_rpm $PATCHED ;; *) install_rpm $OFFICIAL ;; esac
-  asuser systemctl --user daemon-reload; asuser systemctl --user restart qubes-widget@qui-devices.service; sleep 12
-  echo "   widget qui-devices: $(asuser systemctl --user is-active qubes-widget@qui-devices.service), pid $(pgrep -u user -f 'qui.devices' | head -1)"
+  asuser systemctl --user daemon-reload; asuser systemctl --user restart <email>; sleep 12
+  echo "   widget qui-devices: $(asuser systemctl --user is-active <email>), pid $(pgrep -u user -f 'qui.devices' | head -1)"
   one_device $build markup 1-9 'dead:beef <b><u>FAKE\x20DOM0</u></b> Disk SER123' ':080650:' attach
   one_device $build amp 1-10 '046a:002a Cherry Receiver SER456' ':030102:'
   one_device $build plain 1-11 '0781:5583 SanDisk Ultra\x20Fit SER789' ':080650:'
-  echo "   widget journal (last 5 min):"; asuser journalctl --user -u qubes-widget@qui-devices.service --since "-300s" --no-pager 2>/dev/null | grep -E "Traceback|Error|Failed|WARNING|CRITICAL" | cut -c1-200 | head -6 | sed 's/^/      /'
+  echo "   widget journal (last 5 min):"; asuser journalctl --user -u <email> --since "-300s" --no-pager 2>/dev/null | grep -E "Traceback|Error|Failed|WARNING|CRITICAL" | cut -c1-200 | head -6 | sed 's/^/      /'
 done
 echo; echo "######## end $(ts)"

@@ -1,6 +1,6 @@
 # Review: "usbip: vhci: reject out-of-range ISO IN response frames"
 
-Patch by Yongjin Lee, posted to linux-usb on 13 Dec 2026 (Message-ID `<20261213195808.1844-1-contact@marulee.dev>`,
+Patch by Yongjin Lee, posted to linux-usb on 13 Dec 2026 (Message-ID `<email>`,
 patchwork 15086770). Reviewed and tested on torvalds/linux `09a36f3815fa`, the base he used. The change touches
 only `vhci_recv_ret_submit()` in `drivers/usb/usbip/vhci_rx.c` (23 added lines).
 

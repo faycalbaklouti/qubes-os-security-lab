@@ -13,7 +13,7 @@ host=kvm-host-b host_boot_id=b09c74d7-8e85-44e6-8f77-eae7f8c6831a host_ksm=1 xen
 16:10:50:02 test-hvm32-xke2e-vpic-race2                  1   127     2     r-----       3.9 Environment: HVM 32bit (No paging) XK-e2e2 vPIC unlocked poll vs OCW3 SMM race (v2) Precondition ready: master ISR=0x01 IMR=0xef IRR=0x11 
 17:10:50:22 HYPERVISOR CRASH seen on serial
 
-2:(XEN) Xen version 4.23-unstable (ubuntu@ec2.internal) (gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0) debug=n Mon Dec 14 22:08:49 UTC 2026
+2:(XEN) Xen version 4.23-unstable (<email>) (gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0) debug=n Mon Dec 14 22:08:49 UTC 2026
 238:[    0.103129] Xen version: 4.23-unstable (preserve-AD)
 915:(XEN) Xen BUG at arch/x86/hvm/vpic.c:169
 916:(XEN) ----[ Xen-4.23-unstable  x86_64  debug=n  Not tainted ]----

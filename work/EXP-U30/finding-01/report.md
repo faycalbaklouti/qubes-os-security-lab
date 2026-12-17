@@ -39,7 +39,7 @@ The self-check above prints no package names, except packages you deliberately a
 
 ## Scope and evidence
 
-- Lab: private nested Qubes OS 4.3.2 on aws3 (qubes-core-dom0 4.3.53, dnf5 5.2.17.0), KSM on at L0, dom0 boot_id `d4945ae8-e0a9-4030-8d30-4fa6e14f970c`. Raw logs: `poc/t7b.log` (transfer and first install attempt), `poc/t7c.log` (install with repositories off), `poc/t1-grub-t5-t7.log` (dnf5 defaults); package spec `poc/u30-marker.spec` (sha256 of the RPM `a74a50658a0c40c107f83666b006b9f953cbcfbbf555e7008fbcc3fe739f2f2b`).
+- Lab: private nested Qubes OS 4.3.2 on aws3 (qubes-core-dom0 4.3.53, dnf5 <public-ip>), KSM on at L0, dom0 boot_id `d4945ae8-e0a9-4030-8d30-4fa6e14f970c`. Raw logs: `poc/t7b.log` (transfer and first install attempt), `poc/t7c.log` (install with repositories off), `poc/t1-grub-t5-t7.log` (dnf5 defaults); package spec `poc/u30-marker.spec` (sha256 of the RPM `a74a50658a0c40c107f83666b006b9f953cbcfbbf555e7008fbcc3fe739f2f2b`).
 - Not tested: the USB-stick transfer (the nested lab has no USB controller) and a real NVIDIA kmod build. The guide's build steps target Fedora 18 and driver 260.19, and don't match the Fedora 41 dom0 of 4.3.2.
 - dom0's dnf5 main configuration has `localpkg_gpgcheck = 0` and `pkg_gpgcheck = 0`. Repository packages are still checked, because each Qubes and Fedora `.repo` file sets `gpgcheck=1`. Only local files skip the check.
 - Same section, separate point: the guide shows `GRUB_CMDLINE_LINUX` as one whole value. Taken literally on 4.3.2, it drops `rd.luks.uuid` and `rd.lvm.lv` but keeps `rd.qubes.hide_all_usb`, which the installer appends on its own line (`poc/t1-grub-t5-t7.log`). That is not a protection loss on a default install. Appending the options, as the manual section says, avoids it.

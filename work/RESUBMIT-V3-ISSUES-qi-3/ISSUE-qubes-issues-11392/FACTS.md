@@ -24,7 +24,7 @@ Template: Bug report (Markdown template), six headings exactly.
 
 ## Expected / Actual (observations)
 - Expected: `install.sh` stops because `HEAD` isn't signed by a key in `maintainers.asc`, and nothing is copied to dom0.
-- Actual: `install.sh` prints `gpg: Good signature from "Elliot Killick <elliotkillick@zohomail.eu>"` for the commit made on Sat Nov 30 2019, copies the changed file to `/usr/bin/qvm-create-windows-qube`, and exits 0.
+- Actual: `install.sh` prints `gpg: Good signature from "Elliot Killick <email>"` for the commit made on Sat Nov 30 2019, copies the changed file to `/usr/bin/qvm-create-windows-qube`, and exits 0.
 
 ## Cause (one permalink)
 - `install.sh` runs `git verify-commit $(git rev-list --max-parents=0 HEAD)`, which checks only the root commit, and then copies the `HEAD` version of the script to dom0: https://github.com/QubesOS/qvm-create-windows-qube/blob/3da35c5dba0de1ba081d6803a5ab701513223972/install.sh#L119
@@ -50,7 +50,7 @@ Template: Bug report (Markdown template), six headings exactly.
 ```
 [i] Please check for a "Good signature" from GPG (Verify it out-of-band if necessary)...
 gpg: Signature made Sat Nov 30 07:48:44 2019 UTC
-gpg: Good signature from "Elliot Killick <elliotkillick@zohomail.eu>" [unknown]
+gpg: Good signature from "Elliot Killick <email>" [unknown]
 --- install.sh exit code: 0
 --- after: /usr/bin/qvm-create-windows-qube sha256 f233e4e16ca3e8040b989026a8dd27eb216d00ddc5920b7d4199446e16e1432c, first 3 lines:
 # E2E-L7B-TAMPERED: this line was added by an unsigned commit on top of the signed history

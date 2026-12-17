@@ -8,7 +8,7 @@ Revise #49 in place. Don't open a new PR, don't resend the kernel patches, and d
 
 #49 has no review and no maintainer comment. GitHub shows it as conflicting. Its last pipeline was green.
 
-On QubesOS/qubes-issues#9717 marmarek asked on 11 Dec to send the kernel part upstream, split in two. We answered on 12 Dec 07:08Z that both patches went to xen-devel on 11 Dec (Message-ID `179702185684.2145175.6463388890604751600@proton.me`) and that the library side is #49. At that time there were no replies.
+On QubesOS/qubes-issues#9717 marmarek asked on 11 Dec to send the kernel part upstream, split in two. We answered on 12 Dec 07:08Z that both patches went to xen-devel on 11 Dec (Message-ID `<email>`) and that the library side is #49. At that time there were no replies.
 
 During the review of #48 marmarek saw qrexec-daemons spinning and one daemon exiting early, and could not reproduce either later. He is watching this code for regressions in dom0. His last comment there says the build-time check for `@releaseDomain/<domid>` only makes sense for a dom0 build, and that giving the watch to a domU would need a guard on domctl access.
 

@@ -7,7 +7,7 @@ HOST_INFO="host=$(hostname) host_boot_id=$(cat /proc/sys/kernel/random/boot_id) 
 PORT=22901
 P="$LANE/proof/xen-hvm-mtrr-save-1"
 mkdir -p "$P"
-SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -p $PORT root@127.0.0.1"
+SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -p $PORT <email>"
 
 run_mtrr_case() {
   local inst="$1"

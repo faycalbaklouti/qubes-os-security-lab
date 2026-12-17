@@ -85,7 +85,7 @@ seed's HTTP API returned the expected head commit.
 | thistle.levitte.org (z6Mkh6T) | in sync | in sync |
 | seed.pipapo.org (z6MkmXd) | in sync, API ok | in sync since the LFS update, API ok |
 | radicle.jobby.work (z6MkhjK) | in sync, API ok | in sync (caught up a few minutes after the others) |
-| 2001:1600:16:10::1020 (z6MkuMH) | not yet | in sync (fetched via gossip; direct connect to 37.156.44.41:8443 timed out) |
+| <public-ip> (z6MkuMH) | not yet | in sync (fetched via gossip; direct connect to <public-ip>:8443 timed out) |
 | rosa.radicle.network (z6Mkmqo) | never connected (ports 8776 and 58776 open, handshake never completes) | same |
 | seed.clem.gleeze.com (z6MkjWY) | never connected | same |
 | rad.mrx.im | connect timed out | same |

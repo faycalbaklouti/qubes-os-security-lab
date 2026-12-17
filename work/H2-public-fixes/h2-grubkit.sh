@@ -31,13 +31,13 @@ cat > $K/recipients.txt <<'EOF'
 # author cannot give). Suggested route: open an issue there with the patch attached
 # (ISSUE.md), asking a maintainer to carry it.
 # Maintainers (MAINTAINERS on master):
-Leo Sandoval <lsandova@redhat.com>
-Marta Lewandowska <mlewando@redhat.com>
-Alex Burmashev <alexander.burmashev@oracle.com>
-Vladimir 'phcoder' Serbinenko <phcoder@gmail.com>
+Leo Sandoval <email>
+Marta Lewandowska <email>
+Alex Burmashev <email>
+Vladimir 'phcoder' Serbinenko <email>
 # Author of grub-core/kern/xen/cmdline.c (587db89af):
-Aaron Rainbolt <arraybolt3@gmail.com>
-# Mailing list (questions/announcements only now): grub-devel@lists.freedesktop.org
+Aaron Rainbolt <email>
+# Mailing list (questions/announcements only now): <email>
 EOF
 cp $L/logs/grub-harness.out $K/test-log.txt
 cp $L/harness/grub/grub_harness.c $K/grub_harness.c

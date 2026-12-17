@@ -12,7 +12,7 @@ Nothing was posted or pushed. Other lanes' directories were only read.
 
 ## What I checked, and the result
 
-Evidence tiers: "live" is tor 0.4.9.15 on the public network in a container with the real onion-grater as its own process; it is not a Whonix gateway and no real app ran. "Mock" is the real onion-grater code against the lane's mock Tor. The AWS host was heavily loaded throughout (load average 70 to 167 on 16 vCPUs), which matters for every timing number here.
+Evidence tiers: "live" is tor <version> on the public network in a container with the real onion-grater as its own process; it is not a Whonix gateway and no real app ran. "Mock" is the real onion-grater code against the lane's mock Tor. The AWS host was heavily loaded throughout (load average 70 to 167 on 16 vCPUs), which matters for every timing number here.
 
 | Question | Result for `corrected-d3.diff` | Tier, log |
 |---|---|---|

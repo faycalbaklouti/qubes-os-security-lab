@@ -5,7 +5,7 @@ On a real Qubes OS 4.3.2 dom0 the upstream scripts (`8ac06ad`) send the screensh
 ## Environment
 
 - Real hardware, Qubes OS 4.3.2, Xfce session of the dom0 user (screen unlocked; the screensaver was poked before each capture), xfce4-screenshooter 1.11.1, xfwm4 4.18.0, xfce4-notifyd 0.9.6, zenity 4.0.5, perl 5.40.3 (`ss-run.log`).
-- Scripts installed to `/opt/qubes-screenshooter` as the README says. `xwininfo` 1.1.5-9.fc41 and ImageMagick 7.1.1.47-1.fc41 come from Fedora 41 (signatures checked) and were added and removed with `dnf` for the three states.
+- Scripts installed to `/opt/qubes-screenshooter` as the README says. `xwininfo` 1.1.5-9.fc41 and ImageMagick <public-ip>-1.fc41 come from Fedora 41 (signatures checked) and were added and removed with `dnf` for the three states.
 - Target: a throwaway qube `e2e-k1a-shot` (purple label) with an `xterm` titled "K1A TEST WINDOW".
 - active-vm script: started exactly as the README's Print shortcut, `xfce4-screenshooter -m -w -o /opt/qubes-screenshooter/send-screenshot-to-active-vm`, with the qube window focused.
 - chosen-vm script: called with a 120x80 test PNG that carries the comment `secret-metadata-marker` (as `xfce4-screenshooter -r -o` would call it after a region selection); the qube is picked in the real zenity list by typing its name.

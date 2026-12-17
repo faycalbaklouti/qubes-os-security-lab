@@ -33,7 +33,7 @@ The build stops before extraction because `.DIGESTS` has no signed hash for the 
 
 The script accepts the unsigned hash and extracts the dummy tarball:
 ```text
-gpg: Good signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <releng@gentoo.org>" [expired]
+gpg: Good signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <email>" [expired]
 stage3-amd64-systemd-20261213T170451Z.tar.xz: OK
   --> Extracting Gentoo gentoo stage3...
 chroot/MODIFIED

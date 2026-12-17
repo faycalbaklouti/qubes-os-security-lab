@@ -6,7 +6,7 @@ When a stripping tool is missing in dom0, the upstream scripts still send the sc
 
 - Real hardware, Qubes OS 4.3.2, dom0 Xfce session, xfce4-screenshooter 1.11.1, xfwm4 4.18.0, xfce4-notifyd 0.9.6, zenity 4.0.5, perl 5.40.3.
 - The scripts were copied to `/opt/qubes-screenshooter`, as the README says.
-- The driver added and removed `xwininfo` 1.1.5-9.fc41 and ImageMagick 7.1.1.47-1.fc41 with `dnf`. With their dependencies that is 28 Fedora 41 packages, each checked with `rpm -K`.
+- The driver added and removed `xwininfo` 1.1.5-9.fc41 and ImageMagick <public-ip>-1.fc41 with `dnf`. With their dependencies that is 28 Fedora 41 packages, each checked with `rpm -K`.
 - Three states: A has both tools installed, B has no `xwininfo`, C has no ImageMagick.
 - Test qube: a throwaway AppVM of `fedora-44-xfce` with no net qube and a purple label, showing an `xterm` titled "SCREENSHOT TEST WINDOW".
 - Three arms per state:

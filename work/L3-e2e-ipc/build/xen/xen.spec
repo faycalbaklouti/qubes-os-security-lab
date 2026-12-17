@@ -1135,7 +1135,7 @@ fi
 %endif
 
 %changelog
-* Fri Dec 04 2026 Qubes OS Team <qubes-devel@googlegroups.com>
+* Fri Dec 04 2026 Qubes OS Team <email>
 - For complete changelog see: https://github.com/QubesOS/qubes-vmm-xen.git
 
 * Fri Dec 04 2026 Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com> - 9a0e6ec
@@ -1246,7 +1246,7 @@ fi
 * Mon Jan 05 2026 Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com> - 3324ff1
 - version 4.19.4-2
 
-* Sun Jan 04 2026 Ludovic Bellier <lbellier-gth@zyrianes.net> - 6d40cd8
+* Sun Jan 04 2026 Ludovic Bellier <email> - 6d40cd8
 - Fix ArchLinux dependency to iproute2
 
 * Sun Dec 21 2025 Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com> - ab65555

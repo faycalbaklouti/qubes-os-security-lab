@@ -1,6 +1,6 @@
 ### Qubes OS release
 
-Qubes OS 4.3.2 with Qubes Windows Tools 4.3.0-1 (xenvbd version 9.1.0.0)
+Qubes OS 4.3.2 with Qubes Windows Tools 4.3.0-1 (xenvbd version <version>)
 
 ### Brief summary
 
@@ -53,7 +53,7 @@ I reported the bug upstream at UPSTREAM_ARCHIVE_URL as a normal bug, because Xen
 
 @@FOLD_A@@
 
-Lines 14 and 15 of the log are left out here. They give `xenvbd.sys` and `xenbus.sys`, both with file version 9.1.0.0, and their sha256 hashes. The log in the proof folder has them. In that log, each sample of unrelated guest memory in the scan output is replaced by a marker.
+Lines 14 and 15 of the log are left out here. They give `xenvbd.sys` and `xenbus.sys`, both with file version <version>, and their sha256 hashes. The log in the proof folder has them. In that log, each sample of unrelated guest memory in the scan output is replaced by a marker.
 
 @@FOLD_B@@
 

@@ -16,7 +16,7 @@ Please check one choice: the session drops an `HS_DESC` event that arrives befor
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I ran this on Whonix 18.2.4.3 KVM images with one gateway and two workstations, Tor 0.4.9.18, and onion-grater running as the image's systemd service. With 40_bisq, A received 37 and 38 events about B's onion and lookups on `master`, none with this commit, and 37 and 39 with it reverted. With 40_onionshare the counts were 34, 0 and 34. With the fix, B still got its own `UPLOADED`, `RECEIVED` and `FAILED`, stem's `await_publication=True` (the call OnionShare makes) finished in about 3 s, and browsing worked from both workstations. I didn't test Qubes-Whonix with this commit, or the real Bisq 2, Haveno, Cwtch and OnionShare apps. Full logs are on the [proof page](PROOF_URL).
+I ran this on Whonix <version> KVM images with one gateway and two workstations, Tor <version>, and onion-grater running as the image's systemd service. With 40_bisq, A received 37 and 38 events about B's onion and lookups on `master`, none with this commit, and 37 and 39 with it reverted. With 40_onionshare the counts were 34, 0 and 34. With the fix, B still got its own `UPLOADED`, `RECEIVED` and `FAILED`, stem's `await_publication=True` (the call OnionShare makes) finished in about 3 s, and browsing worked from both workstations. I didn't test Qubes-Whonix with this commit, or the real Bisq 2, Haveno, Cwtch and OnionShare apps. Full logs are on the [proof page](PROOF_URL).
 
 </details>
 

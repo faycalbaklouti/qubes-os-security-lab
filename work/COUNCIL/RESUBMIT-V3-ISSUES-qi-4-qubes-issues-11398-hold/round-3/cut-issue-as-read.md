@@ -28,13 +28,13 @@ Step 4 prints `TRUST_UNDEFINED`.
 Step 4 prints `TRUST_ULTIMATE`:
 ```
 $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
-[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <email>
 [GNUPG:] TRUST_UNDEFINED 0 pgp
 $ [client A] qubes-gpg-client --trusted-key 4235EAD2B9603E826202F6EC69352036C6DF41CB -k >/dev/null; echo $?
 gpg: key 69352036C6DF41CB marked as ultimately trusted
 exit 0
 $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
-[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <email>
 [GNUPG:] TRUST_ULTIMATE 0 pgp
 ```
 

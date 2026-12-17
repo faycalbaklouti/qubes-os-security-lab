@@ -12,7 +12,7 @@ I ran this in qubes-builderv2 `12fc331` with its podman executor, in an image bu
 
 Before, `main`:
 ```text
-gpg: Good signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <releng@gentoo.org>" [expired]
+gpg: Good signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <email>" [expired]
 stage3-amd64-systemd-20261213T170451Z.tar.xz: OK
   --> Extracting Gentoo gentoo stage3...
 ### install dir: MODIFIED present
@@ -20,14 +20,14 @@ stage3-amd64-systemd-20261213T170451Z.tar.xz: OK
 
 After, with Gentoo's real `.asc`:
 ```text
-gpg: BAD signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <releng@gentoo.org>" [expired]
+gpg: BAD signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <email>" [expired]
     --> Wrong signature for stage3-amd64-systemd-20261213T170451Z.tar.xz
 ### install dir: MODIFIED absent
 ```
 
 Normal use, with the real files:
 ```text
-gpg: Good signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <releng@gentoo.org>" [expired]
+gpg: Good signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <email>" [expired]
   --> Extracting Gentoo gentoo stage3...
   --> Downloading latest Portage...
 ```

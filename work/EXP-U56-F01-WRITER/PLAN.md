@@ -14,7 +14,7 @@ With FRED, when ERETU back to a 64-bit PV guest faults with #PF, `handle_eretu_e
 | Finder runs (Bochs 1a795b1c94c3, wildcat_lake, 1 CPU): 1 vCPU FAILURE cr2 0 vs SUCCESS; 2 vCPUs 375/20,000; two domUs 272/50,000; swapped line and fred=0: 0 faults; shipped R4.4 hypervisor 79/50,000 | EXP-U56 proof-held logs |
 | Verifier (other model family, own builds): same results; staging 3ddf525d3708 fails; PV dom0 to unprivileged domU: 12 dom0 addresses in 250,000 returns on stock (1 ASLR user, 1 fixed user, 10 kernel direct-map), 64 on the R4.4 hypervisor, 0 with swapped line or fred=0; PV64 regressions pass | EXP-U56-ver logs |
 | Nothing found on xen-devel (Jun 2025 to msg01160 Dec 2026, marc.info, mail-archive), no XSA to XSA-551, nothing in tracker or queue | `NOTES.md` |
-| Recipients by `get_maintainer.pl -f xen/arch/x86/traps.c` at staging: Jan Beulich <jan@xenproject.org>, Andrew Cooper <andrew.cooper3@citrix.com>, Roger Pau Monné <roger.pau@amd.com>, Teddy Astie <teddy.astie@vates.tech>, xen-devel | worktree run |
+| Recipients by `get_maintainer.pl -f xen/arch/x86/traps.c` at staging: Jan Beulich <email>, Andrew Cooper <email>, Roger Pau Monné <email>, Teddy Astie <email>, xen-devel | worktree run |
 
 ## Decisions, options, and the maintainers' preference
 
@@ -37,7 +37,7 @@ README.md written now from the facts above (grounds first, am I affected, workar
 
 ## Choice after council round 1 (answers in round-1/RESPONSES.md)
 
-- Channel 1(a), the owner's decision: To xen-devel; Cc security@xenproject.org, Jan Beulich <jan@xenproject.org>, Andrew Cooper <andrew.cooper3@citrix.com>, Roger Pau Monné <roger.pau@amd.com>, Teddy Astie <teddy.astie@vates.tech>, Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>; From faycalbaklouti <uugzozefng@proton.me>. One plain sentence says the research is public and goes to the list and the security team together; Stefano's msg01088 is cited for the format only.
+- Channel 1(a), the owner's decision: To xen-devel; Cc security@xenproject.org, Jan Beulich <email>, Andrew Cooper <email>, Roger Pau Monné <email>, Teddy Astie <email>, Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>; From faycalbaklouti <uugzozefng@proton.me>. One plain sentence says the research is public and goes to the list and the security team together; Stefano's msg01088 is cited for the format only.
 - Subject: `x86/fred: #PF on ERETU gives PV guests fault addresses of other domains`, no tag.
 - Shape 3(a), Xen AGENTS.md 5.4 order, plain text under 75 columns: grounds in Xen's terms first (observed vs code reading, emulated Intel model with fred=1, x86-64 only), then a short Qubes R4.4 note marked untested on Qubes with FRED hardware (R4.3 unaffected), public sentence with PROOF_URL, where (file, function, lines at RELEASE-4.22.0 and staging, introducing commit, entry-to-fault path), limits, affected versions incl. 4.21 status, reproduce and check a fix (table: one vCPU, two domUs, dom0 to domU), fix in words, why no patch, workaround, model line.
 - No patch, no corrected line anywhere; the proof folder has no .diff and leaves out the verifier's build script.

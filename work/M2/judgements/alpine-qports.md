@@ -1,4 +1,4 @@
-# Judgement: followups/alpine-qports.txt (reply to <179706235706.2821853.11098308739323581918@proton.me>)
+# Judgement: followups/alpine-qports.txt (reply to <email>)
 
 Reader: Antoine Martin, who got 4 qports patches + 1 builder patch. What he needs first: which patches to drop or
 replace, and why, before any setup detail.

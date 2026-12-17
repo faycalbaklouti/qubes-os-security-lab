@@ -13,7 +13,7 @@ TPL=$(qvm-prefs sys-firewall template 2>/dev/null)
 case $TPL in *-dvm) TPL=$(qvm-prefs "$TPL" template) ;; esac
 STOCK_MD5=afb7ff8bb317bc5d9b07bda09a6d7b70
 I2_MD5=ebc205ec425be1a1c290581ca265f86b
-D6=2001:db8:77::1
+D6=<public-ip>
 
 say() { printf '\n### %s\n' "$*"; }
 fw() { qvm-run -q -p --no-gui -u root "$FW" "$1"; }
@@ -58,7 +58,7 @@ table inet l1b {
   }
 }
 EOF'
-# IPv6: no uplink route in the lab, so send 2001:db8:77::/64 out of eth0
+# IPv6: no uplink route in the lab, so send <public-ip>/64 out of eth0
 # to a static neighbor (the frame is dropped by sys-firewall)
 fw "ip -6 route add $D6/128 dev eth0; ip -6 neigh replace $D6 lladdr fe:ff:ff:ff:ff:fe dev eth0 nud permanent"
 cnt() { fw "nft list counter inet l1b $1" | sed -n 's/.*packets \([0-9]*\).*/\1/p'; }

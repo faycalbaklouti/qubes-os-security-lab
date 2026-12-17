@@ -45,7 +45,7 @@ rc=1
 $ gpg --batch --verify stage3.tar.xz.asc stage3.tar.xz
 gpg: Signature made Sun Dec 13 18:21:04 2026 UTC
 gpg:                using RSA key 534E4209AB49EEE1C19D96162C44695DB9F6043D
-gpg: Good signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <releng@gentoo.org>" [expired]
+gpg: Good signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <email>" [expired]
 gpg: Signature notation: manu=2,2.5+1.12,2,2
 gpg: Note: This key has expired!
 Primary key fingerprint: 13EB BDBE DE7A 1277 5DFD  B1BA BB57 2E0E 2D18 2910

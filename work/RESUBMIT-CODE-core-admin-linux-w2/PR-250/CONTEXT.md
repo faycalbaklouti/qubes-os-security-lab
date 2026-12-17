@@ -120,7 +120,7 @@ index 1ebf340..16a225a 100644
      assert lines == [b"a\n", b"b"]
  
  
-+@pytest.mark.parametrize(
+<email>(
 +    "stderr, progress, text",
 +    [
 +        (
@@ -191,7 +191,7 @@ index 7b0b4d5..ebb7a99 100644
  
  
 -@patch("vmupdate.update_manager.TerminalMultiBar.print")
-+@pytest.mark.parametrize("download_only", [False, True])
+<email>("download_only", [False, True])
 +@patch("multiprocessing.Pool")
 +@patch("multiprocessing.Manager")
 +def test_progress_printed_once_per_whole_percent(

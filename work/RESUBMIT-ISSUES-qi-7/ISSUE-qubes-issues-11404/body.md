@@ -39,7 +39,7 @@ dom0 trusts only the three keys that `qubes-release-4.3-6` imports by name, and 
 Step 1 lists five keys. `b8d0b898` and `1cbe626c` are the two that no default dom0 repository file names:
 
 ```
-e99d6ad1  Thu 10 Dec 2026 09:40:49 AM UTC  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+e99d6ad1  Thu 10 Dec 2026 09:40:49 AM UTC  Fedora (41) <email> public key
 7f3fada4  Thu 10 Dec 2026 09:40:50 AM UTC  Qubes OS Release 4.3 Signing Key public key
 b8d0b898  Thu 10 Dec 2026 10:06:20 AM UTC  Qubes OS Release 4.3 Community Templates Signing Key public key
 9baef944  Thu 10 Dec 2026 10:06:20 AM UTC  Qubes OS Release 4.3 Unstable Signing Key public key
@@ -83,13 +83,13 @@ qubes-release-4.3-6.fc41.noarch
 qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
 qubes-rpm-oxide-0.2.9-1.fc41.x86_64
 rpm-4.20.1-1.fc41.x86_64
-dnf5-5.2.17.0-1.fc41.x86_64
+dnf5-<public-ip>-1.fc41.x86_64
 dom0 rpmdb keys before (fresh-install set):
   1cbe626c  Qubes OS Devel Host Packages Signing Key public key
   7f3fada4  Qubes OS Release 4.3 Signing Key public key
   9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
   b8d0b898  Qubes OS Release 4.3 Community Templates Signing Key public key
-  e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+  e99d6ad1  Fedora (41) <email> public key
 
 === BEFORE: stock qubes-release-4.3-6, UpdateVM sends the devel build
  Upgrading:          1 package

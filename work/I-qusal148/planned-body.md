@@ -12,7 +12,7 @@ Tested on a Qubes OS 4.3.2 dom0 (bare metal, qubes-core-dom0 4.3.53), comparing 
 |---|---|---|
 | `qvm-wireguard`, `Endpoint = vpn.example.com:51820` | accept vpn.example.com udp/tcp 51820, then drop | same |
 | `qvm-wireguard`, `Endpoint = 0.0.0.0/0:1-65535` | accept any host, udp/tcp 1-65535 | `Invalid Endpoint host/IPv4 address: 0.0.0.0/0`, firewall unchanged |
-| `qvm-wireguard`, `Endpoint=198.51.100.7:51820` / `[2001:db8::1]:51820` | `Endpoint (IP:Port) not found` / `ip: unbound variable` | single-host accept rules |
+| `qvm-wireguard`, `Endpoint=198.51.100.7:51820` / `[<public-ip>]:51820` | `Endpoint (IP:Port) not found` / `ip: unbound variable` | single-host accept rules |
 | audio qube subscribed to `admin.Events`; a qube joins, then leaves it | no audiovm events | `property-set` on join, `property-pre-set` (newvalue dom0) on leave |
 | netvm without `DNS=`: client ping to netvm; forwarded TCP/443 and UDP/53 packets leaving | 0/2 replies; 0 and 0 | 2/2 replies; 3 and 0 |
 
@@ -91,7 +91,7 @@ NO  ACTION  HOST             PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIR
 1   accept  198.51.100.7/32  tcp       51820    -               -          -       -
 2   drop    -                -         -        -               -          -       -
 
-## A: 'Endpoint = [2001:db8::1]:51820' with qvm-wireguard from main
+## A: 'Endpoint = [<public-ip>]:51820' with qvm-wireguard from main
 $ qvm-wireguard e2e-I-wg
 Running 'test' on e2e-I-wg
 Running 'cp' on e2e-I-wg
@@ -101,7 +101,7 @@ $ qvm-firewall e2e-I-wg list
 NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
 0   accept  -     -         -        -               -          -       -
 
-## A: 'Endpoint = [2001:db8::1]:51820' with qvm-wireguard from pr
+## A: 'Endpoint = [<public-ip>]:51820' with qvm-wireguard from pr
 $ qvm-wireguard e2e-I-wg
 Running 'test' on e2e-I-wg
 Running 'cp' on e2e-I-wg
@@ -110,8 +110,8 @@ e2e-I-wg: command failed with code: 127
 exit status: 127 (non-zero after the firewall step only means wg-quick is missing)
 $ qvm-firewall e2e-I-wg list
 NO  ACTION  HOST             PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
-0   accept  2001:db8::1/128  udp       51820    -               -          -       -
-1   accept  2001:db8::1/128  tcp       51820    -               -          -       -
+0   accept  <public-ip>/128  udp       51820    -               -          -       -
+1   accept  <public-ip>/128  tcp       51820    -               -          -       -
 2   drop    -                -         -        -               -          -       -
 
 ## A: 'Endpoint = 0.0.0.0/0:1-65535' with qvm-wireguard from main

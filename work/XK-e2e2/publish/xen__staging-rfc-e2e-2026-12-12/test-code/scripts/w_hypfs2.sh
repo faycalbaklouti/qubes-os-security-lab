@@ -6,7 +6,7 @@ PORT=22902
 P="$LANE/proof/xen-hypfs-path-buffer-1"
 mkdir -p "$P"
 HOST_INFO="host=$(hostname) host_boot_id=$(cat /proc/sys/kernel/random/boot_id) host_ksm=$(cat /sys/kernel/mm/ksm/run 2>/dev/null || echo 0)"
-SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -p $PORT root@127.0.0.1"
+SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -p $PORT <email>"
 
 gcc -Wall -Wextra -Werror -O2 -pthread "$LANE/scripts/tests/hypfs_race.c" -o "$LANE/scripts/tests/hypfs_race"
 

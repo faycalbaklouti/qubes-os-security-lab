@@ -7,7 +7,7 @@
 - Fix: our open PR #5 (Whonix/Whonix-Installer#5) uses only the fixed VirtualBox path and %SystemRoot%\System32 for cmd.exe and msiexec.exe. The PR carries the explanation and test record; the issue should be a short pointer.
 - Steps (from the proof page): on Windows 11 without VirtualBox, put a stand-in VBoxManage.exe or cmd.exe (any program that logs its command line) next to the installer in Downloads, start the installer from there and choose Full Installation.
 - Expected: the stand-ins aren't run; VirtualBox is installed from the installer's payload.
-- Actual (observed with master, Windows 11, installer built from source with the official 18.1.4.2 payloads):
+- Actual (observed with master, Windows 11, installer built from source with the official <public-ip> payloads):
     planted C:\Users\user\Downloads\VBoxManage.exe ran as user=user elevated=yes cmdline=C:\Users\user\Downloads\VBoxManage.exe list vms
     planted C:\Users\user\Downloads\cmd.exe ran as user=user elevated=yes cmdline=cmd.exe /c ""C:\Users\user\AppData\Local\WhonixInstaller-base\vcredist.exe"" /install /quiet /norestart
 - With only a cmd.exe stand-in: it runs elevated for vcredist.exe and vbox.exe, then "Error : VirtualBox could not be installed."

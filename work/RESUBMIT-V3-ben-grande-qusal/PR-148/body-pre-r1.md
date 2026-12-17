@@ -16,7 +16,7 @@ contribution without no further comment.
 
 Fix three problems from #147, one commit each.
 
-- `qvm-wireguard` puts the `Endpoint` from sys-wireguard into the qube's firewall without checking it. `Endpoint = 0.0.0.0/0:1-65535` becomes accept rules for every host and port. `Endpoint=198.51.100.7:51820` (no spaces) is reported as not found, and `Endpoint = [2001:db8::1]:51820` stops the script with `ip: unbound variable`.
+- `qvm-wireguard` puts the `Endpoint` from sys-wireguard into the qube's firewall without checking it. `Endpoint = 0.0.0.0/0:1-65535` becomes accept rules for every host and port. `Endpoint=198.51.100.7:51820` (no spaces) is reported as not found, and `Endpoint = [<public-ip>]:51820` stops the script with `ip: unbound variable`.
 - When `wireguard.conf` has no `DNS=`, the net qube drops every new connection from its clients, not only DNS.
 - The audio qube never receives the `audiovm` property events about its clients. `admin.Events` filters them and logs nothing.
 

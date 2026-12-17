@@ -237,7 +237,7 @@ The `aws` host (16 vCPU, load ~30-50) and e2e1 are CPU-bound. Heavy work moves o
 - aws3 and aws4 each run one shared nested Qubes OS 4.3.2 lab (`lab1`); see "Nested labs on aws3 and aws4" below.
   The base image is in `/srv/e2e/base/` on both hosts, so a lane that needs its own lab makes an overlay
   (`/srv/e2e/README.md` on the host) instead of copying an image.
-- Cost about USD 1.79/h each for aws3/aws4 and EUR 0.18/h for aws2. Shut down your VMs when done.
+- Cost about <cost>/h each for aws3/aws4 and <cost>/h for aws2. Shut down your VMs when done.
   Details, IDs and how to stop them: `INFRA3/SUMMARY.md`.
 
 ## Nested labs on aws3 and aws4 (INFRA4, up since 12 Dec 15:30 UTC)

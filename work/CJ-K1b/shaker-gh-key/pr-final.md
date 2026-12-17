@@ -58,7 +58,7 @@ After this operation, 87 MiB extra will be used (install 87 MiB, remove 0 B).
 Running transaction
 --------------------------------------------------------------------------------
 Importing OpenPGP key 0x75716059:
- UserID     : "GitHub CLI <opensource+cli@github.com>"
+ UserID     : "GitHub CLI <email>"
  Fingerprint: 2C6106201985B60E6C7AC87323F3D4EA75716059
  From       : https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x23F3D4EA75716059
 The key was successfully imported.
@@ -176,7 +176,7 @@ gh-2.107.0-1.x86_64
 podman-5.8.11-1.fc44.x86_64
 ruby-4.0.10-41.fc44.x86_64
 package nodejs is not installed
-7f38bbb59d064dbcb3d84d725612b36462313325 GitHub CLI <opensource+cli@github.com>
+7f38bbb59d064dbcb3d84d725612b36462313325 GitHub CLI <email>
   (rc=0)
 ```
 
@@ -224,7 +224,7 @@ fedpkg-1.48-1.fc44.noarch
 reprepro-5.4.4-6.fc44.x86_64
 podman-5.8.11-1.fc44.x86_64
 rpm-sign-6.0.2-1.fc44.x86_64
-gpg-pubkey-7f38bbb59d064dbcb3d84d725612b36462313325-69d4e1f8 GitHub CLI <opensource+cli@github.com> public key
+gpg-pubkey-7f38bbb59d064dbcb3d84d725612b36462313325-69d4e1f8 GitHub CLI <email> public key
 ```
 
 </details>

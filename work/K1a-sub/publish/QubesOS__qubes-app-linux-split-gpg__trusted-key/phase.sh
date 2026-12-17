@@ -10,7 +10,7 @@ for q in $V $A $B; do echo "$q: $(qvm-run -q -p $q 'rpm -q qubes-gpg-split gnupg
 
 say "1. fresh backend keyring (own key + third party's public key, no trust set)"
 vault_reset; autoaccept
-OWN=$(qvm-run -q -p $V 'gpg --with-colons -k vault@e2e.test | awk -F: "\$1==\"fpr\"{print \$10; exit}"')
+OWN=$(qvm-run -q -p $V 'gpg --with-colons -k <email> | awk -F: "\$1==\"fpr\"{print \$10; exit}"')
 echo "own key: $OWN   third party key: $TP"
 say "2. client B verifies the third party's signature"
 verify_b
@@ -46,7 +46,7 @@ fi
 
 say "7. regression: normal use through split-gpg (fresh backend keyring)"
 vault_reset >/dev/null 2>&1; autoaccept
-OWN=$(qvm-run -q -p $V 'gpg --with-colons -k vault@e2e.test | awk -F: "\$1==\"fpr\"{print \$10; exit}"')
+OWN=$(qvm-run -q -p $V 'gpg --with-colons -k <email> | awk -F: "\$1==\"fpr\"{print \$10; exit}"')
 qvm-run -q -p $A "bash -s" <<S
 set -u
 cd ~; rm -rf k1a; mkdir k1a; cd k1a
@@ -57,7 +57,7 @@ echo "--- encrypt to own key, decrypt"
 echo "secret text" | qubes-gpg-client --armor -e -r $OWN > c.asc; echo "encrypt exit \$?"
 qubes-gpg-client -d < c.asc 2>/dev/null; echo "decrypt exit \$?"
 echo "--- git commit -S / verify-commit through qubes-gpg-client-wrapper"
-git init -q r && cd r && git config user.name t && git config user.email vault@e2e.test
+git init -q r && cd r && git config user.name t && git config user.email <email>
 git config gpg.program qubes-gpg-client-wrapper; git config user.signingkey $OWN
 echo a > a && git add a && git commit -q -S -m signed && echo "commit -S exit 0"
 git verify-commit HEAD 2>&1 | grep -E 'Good signature|BAD|error' ; echo "verify-commit exit \${PIPESTATUS[0]}"

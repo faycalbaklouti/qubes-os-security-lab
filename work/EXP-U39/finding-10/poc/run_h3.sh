@@ -11,7 +11,7 @@ echo "aws3 host=$(hostname) boot_id=$(cat /proc/sys/kernel/random/boot_id) ksm_r
 "$BASE/vm_ctl.sh" start "$inst" "$port" "$tag" \
   "dom0_mem=1536M,max:1536M dom0_max_vcpus=4 console=com1 com1=115200,8n1 loglvl=all guest_loglvl=all iommu=force,verbose noreboot" \
   "xen-pciback.hide=(0000:00:04.0)(0000:00:05.0)(0000:00:06.0)"
-SSH="$SSH_BASE -p $port root@127.0.0.1"
+SSH="$SSH_BASE -p $port <email>"
 tar -C "$BASE/xtf" -cf - tests | $SSH "mkdir -p /root/u39/xtf && tar -C /root/u39/xtf -xf -"
 $SSH -n '
 echo "dom0_boot_id=$(cat /proc/sys/kernel/random/boot_id)"

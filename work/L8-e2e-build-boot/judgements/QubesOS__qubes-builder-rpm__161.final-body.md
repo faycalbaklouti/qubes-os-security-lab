@@ -8,7 +8,7 @@ This PR switches the repo URL to `https://`, adds `repo_gpgcheck=1`, and updates
 | `dnf --repo=google-chrome makecache` | metadata not signature-checked | `repomd.xml` signature verified, `rc=0` |
 | `rpmkeys --checksig google-chrome-stable-159.0.8154.58-1.x86_64.rpm` | `digests SIGNATURES NOT OK`, `rc=1` | `digests signatures OK`, `rc=0` |
 
-Tested on Fedora 44 (`dnf5-5.4.9.0-1.fc44`, `rpm-6.0.2-1.fc44`, `gnupg2-2.4.9-16.fc44`) by running `template_rpm/add_3rd_party_software.sh` from the stock base and from this PR against Google's live repository, then importing the key, refreshing metadata, downloading Chrome and checking its signature. Also checked with `bash -n`.
+Tested on Fedora 44 (`dnf5-<public-ip>-1.fc44`, `rpm-6.0.2-1.fc44`, `gnupg2-2.4.9-16.fc44`) by running `template_rpm/add_3rd_party_software.sh` from the stock base and from this PR against Google's live repository, then importing the key, refreshing metadata, downloading Chrome and checking its signature. Also checked with `bash -n`.
 
 Not tested: a full Fedora template build (`qb template all`). The script ran on its own, outside the builder, so the `yumInstall: command not found` lines in the traces come from the RPM Fusion steps, which this PR doesn't touch. Proof record and raw logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/be7ffedf3b08e96b9813ec944bec0307eeaa6c64/proofs/QubesOS__qubes-builder-rpm__161/README.md
 
@@ -20,7 +20,7 @@ Fixes QubesOS/qubes-issues#11385
 === QubesOS/qubes-builder-rpm#161 End-to-End Fedora 44 google-chrome Repo & Signing Key Proof ===
 Date (UTC): 2026-12-12T11:55:44Z
 OS: Fedora release 44 (Forty Four)
-dnf5-5.4.9.0-1.fc44.x86_64
+dnf5-<public-ip>-1.fc44.x86_64
 rpm-6.0.2-1.fc44.x86_64
 gnupg2-2.4.9-16.fc44.x86_64
 Stock base SHA:   0839bbf74a8ac766fe1b0309f51b6cd43876b103
@@ -92,7 +92,7 @@ Full file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/be7ffedf
 === QubesOS/qubes-builder-rpm#161 End-to-End Fedora 44 google-chrome Repo & Signing Key Proof ===
 Date (UTC): 2026-12-12T11:55:44Z
 OS: Fedora release 44 (Forty Four)
-dnf5-5.4.9.0-1.fc44.x86_64
+dnf5-<public-ip>-1.fc44.x86_64
 rpm-6.0.2-1.fc44.x86_64
 gnupg2-2.4.9-16.fc44.x86_64
 Stock base SHA:   0839bbf74a8ac766fe1b0309f51b6cd43876b103
@@ -141,7 +141,7 @@ dnf makecache rc=0:
 Updating and loading repositories:
  google-chrome - x86_64                 100% |  23.0 KiB/s |   2.1 KiB |  00m00s
 Importing OpenPGP key 0xD38B4796:
- UserID     : "Google Inc. (Linux Packages Signing Authority) <linux-packages-keymaster@google.com>"
+ UserID     : "Google Inc. (Linux Packages Signing Authority) <email>"
  Fingerprint: EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796
  From       : file:///etc/pki/rpm-gpg/google-linux_signing_key.pub
 The key was successfully imported.

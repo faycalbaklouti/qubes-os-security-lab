@@ -11,24 +11,24 @@ OUT = R + "/XK-e2e2/kits"
 NOTES = R + "/XK-e2e2/notes"
 BASE = "fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4"
 
-X86 = ['Jan Beulich <jbeulich@suse.com>', 'Andrew Cooper <andrew.cooper3@citrix.com>',
-       '"Roger Pau Monné" <roger.pau@amd.com>', 'Teddy Astie <teddy.astie@vates.tech>']
+X86 = ['Jan Beulich <email>', 'Andrew Cooper <email>',
+       '"Roger Pau Monné" <email>', 'Teddy Astie <email>']
 SEC = 'security@xenproject.org'
 KITS = [
     # kit, branch, note, cc, security
     ("01-vpic-poll-lock", "xk/vpic", "vpic.txt", X86, True),
     ("02-vcpu-time-remote-update", "xk/vcpu-time", "time.txt", X86, True),
     ("03-gnttab-eperm", "xk/gnttab", "gnttab.txt",
-     ['Andrew Cooper <andrew.cooper3@citrix.com>', 'Anthony PERARD <anthony.perard@vates.tech>',
-      'Michal Orzel <michal.orzel@amd.com>', 'Jan Beulich <jbeulich@suse.com>',
-      'Julien Grall <julien@xen.org>', '"Roger Pau Monné" <roger.pau@amd.com>',
-      'Stefano Stabellini <sstabellini@kernel.org>'], False),
+     ['Andrew Cooper <email>', 'Anthony PERARD <email>',
+      'Michal Orzel <email>', 'Jan Beulich <email>',
+      'Julien Grall <email>', '"Roger Pau Monné" <email>',
+      'Stefano Stabellini <email>'], False),
     ("xen-hvm-mtrr-save", "xk/mtrr", "mtrr.txt", X86, False),
-    ("xen-hypfs-path-buffer", "xk/hypfs", "hypfs.txt", ['Juergen Gross <jgross@suse.com>'], False),
+    ("xen-hypfs-path-buffer", "xk/hypfs", "hypfs.txt", ['Juergen Gross <email>'], False),
     ("xen-libxl-qmp-early-reply", "xk/qmp", "qmp.txt",
-     ['Anthony PERARD <anthony.perard@vates.tech>', 'Juergen Gross <jgross@suse.com>'], False),
+     ['Anthony PERARD <email>', 'Juergen Gross <email>'], False),
     ("xen-vchan-socket-proxy-eagain", "xk/vchan", "vchan.txt",
-     ['Anthony PERARD <anthony.perard@vates.tech>',
+     ['Anthony PERARD <email>',
       'Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>'], False),
 ]
 VTD = ("xen-vtd-fault-regs-rmrr", "xk/vtd", X86)

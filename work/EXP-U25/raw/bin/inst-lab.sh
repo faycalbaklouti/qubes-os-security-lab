@@ -63,7 +63,7 @@ default_template $TEMPLATE
 # dom0 kernel messages on hvc0 as well as tty0, and the LABMUX sshd launcher (used only if openssh-server
 # gets installed later).
 set -x
-systemctl enable serial-getty@hvc1.service
+systemctl enable <email>
 sed -i 's/^GRUB_CMDLINE_XEN_DEFAULT="/GRUB_CMDLINE_XEN_DEFAULT="console=vga,com1 com1=115200,8n1 /' /etc/default/grub
 sed -i 's/^GRUB_CMDLINE_LINUX="/GRUB_CMDLINE_LINUX="console=hvc0 console=tty0 /' /etc/default/grub
 grub2-mkconfig -o /boot/grub2/grub.cfg

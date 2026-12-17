@@ -16,14 +16,14 @@ patch04_diff = (BASE / "patches/04-xen-staging-pod-order-and-chunk.patch").read_
 proof04_url = "https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2176727090c46dd9c1f535269ca7eb34623b7cd2/proofs/xenproject__xen__pod-order-and-chunk/README.md"
 
 (d04 / "recipients.txt").write_text("""to: xen-devel@lists.xenproject.org
-cc: Jan Beulich <jbeulich@suse.com>
-cc: Andrew Cooper <andrew.cooper3@citrix.com>
-cc: "Roger Pau Monné" <roger.pau@amd.com>
-cc: Teddy Astie <teddy.astie@vates.tech>
-cc: Anthony PERARD <anthony.perard@vates.tech>
-cc: Michal Orzel <michal.orzel@amd.com>
-cc: Julien Grall <julien@xen.org>
-cc: Stefano Stabellini <sstabellini@kernel.org>
+cc: Jan Beulich <email>
+cc: Andrew Cooper <email>
+cc: "Roger Pau Monné" <email>
+cc: Teddy Astie <email>
+cc: Anthony PERARD <email>
+cc: Michal Orzel <email>
+cc: Julien Grall <email>
+cc: Stefano Stabellini <email>
 """)
 
 (d04 / "0001-x86-PoD-restrict-MAX_ORDER-bypass-to-control-domain-.patch").write_text(f"""From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
@@ -109,11 +109,11 @@ patch02_diff = (BASE / "patches/02-xen-staging-viridian-stimer.patch").read_text
 proof02_url = "https://github.com/faycalbaklouti/qubes-os-security-lab/blob/435f9e1c623b269d6f67517363f500527464a05e/proofs/xenproject__xen__viridian-stimer-overflow/README.md"
 
 (d02 / "recipients.txt").write_text("""to: xen-devel@lists.xenproject.org
-cc: Paul Durrant <paul@xen.org>
-cc: Jan Beulich <jbeulich@suse.com>
-cc: Andrew Cooper <andrew.cooper3@citrix.com>
-cc: "Roger Pau Monné" <roger.pau@amd.com>
-cc: Teddy Astie <teddy.astie@vates.tech>
+cc: Paul Durrant <email>
+cc: Jan Beulich <email>
+cc: Andrew Cooper <email>
+cc: "Roger Pau Monné" <email>
+cc: Teddy Astie <email>
 cc: Xen.org security team <security@xenproject.org>
 """)
 

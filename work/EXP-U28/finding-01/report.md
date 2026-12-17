@@ -1,7 +1,7 @@
 # Finding 01: firewall.rst "Opening a single TCP port" recipe opens every TCP port of the target qube
 
 **Page:** `user/security-in-qubes/firewall.rst`, section "Opening a single TCP port to other network-isolated qube", examples 1 to 3 (qubes-doc `main` at `43dfee9c`, 2026-12-09).
-**Tested on:** Qubes OS 4.3.2 private nested lab `u28` on aws4 (dom0 boot_id `621fb83e-456a-4082-86eb-0795952b0163`), `qubes-core-qrexec-dom0-4.3.15-1.fc41`, `qubes-core-agent-4.3.48-1.fc44` / `qubes-core-agent-networking-4.3.48-1.fc44` / `socat-1.8.1.3-1.fc44` in the qubes. Nested lab, KSM on at L0 (irrelevant here: no timing or memory claim).
+**Tested on:** Qubes OS 4.3.2 private nested lab `u28` on aws4 (dom0 boot_id `621fb83e-456a-4082-86eb-0795952b0163`), `qubes-core-qrexec-dom0-4.3.15-1.fc41`, `qubes-core-agent-4.3.48-1.fc44` / `qubes-core-agent-networking-4.3.48-1.fc44` / `socat-<public-ip>-1.fc44` in the qubes. Nested lab, KSM on at L0 (irrelevant here: no timing or memory claim).
 
 ## What the page says
 

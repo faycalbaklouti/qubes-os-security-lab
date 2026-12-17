@@ -7,7 +7,7 @@ HOST_INFO="host=$(hostname) host_boot_id=$(cat /proc/sys/kernel/random/boot_id) 
 PORT=22903
 P="$LANE/proof/xen-vchan-socket-proxy-eagain-1"
 mkdir -p "$P"
-SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -p $PORT root@127.0.0.1"
+SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -p $PORT <email>"
 
 "$LANE/scripts/vm_ctl.sh" start vchan5 "$PORT" stock-debugn
 cat "$LANE/scripts/tests/vchan_eagain_driver" | $SSH "cat > /root/e2e/tests/vchan_eagain_driver && chmod +x /root/e2e/tests/vchan_eagain_driver"

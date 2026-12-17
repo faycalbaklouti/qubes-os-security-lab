@@ -32,7 +32,7 @@ The full suite ran from commit `fd31f51`. The final commit differs from it in on
 
 ### The user's setup, seen from a client qube
 
-The vault holds five keys in `~/.ssh/identities.d/work/`. Three have an option file with `-c`, `-t 60` or `-h github.com`. One has an option file that is a link to a file with `-c`, and one has no options. The boot hook is the one the split_ssh Ansible role writes: `systemctl --no-block restart split-ssh-agent@work.service` in `/rw/config/rc.local.d/`. After a vault boot, the client signs a message with each key through `qubes.SshAgent+work` with `ssh-keygen -Y sign`.
+The vault holds five keys in `~/.ssh/identities.d/work/`. Three have an option file with `-c`, `-t 60` or `-h github.com`. One has an option file that is a link to a file with `-c`, and one has no options. The boot hook is the one the split_ssh Ansible role writes: `systemctl --no-block restart <email>` in `/rw/config/rc.local.d/`. After a vault boot, the client signs a message with each key through `qubes.SshAgent+work` with `ssh-keygen -Y sign`.
 
 Fedora 44, SELinux enforcing:
 
@@ -76,8 +76,8 @@ Lint as the repository guide lists it gives the same result on `main` and on the
 |---|---|
 | Qubes OS | 4.3.2 (R4.3) installed in a KVM virtual machine with 6 vCPU and 14 GiB; `qubes-core-dom0-4.3.53-1.fc41`, `python3-qubesadmin-4.3.36-1.fc41`, Xen 4.19.6 (`xen-hypervisor-4.19.6-7.fc41`), dom0 kernel 6.18.64-1.qubes.fc41 |
 | KSM | off in dom0, on in the KVM host below it; this is a functional test, and nothing here depends on timing or memory accounting |
-| Fedora template | `fedora-44-xfce`: `selinux-policy-targeted-44.13-1.fc44`, `qubes-core-agent-selinux-4.3.48-1.fc44`, `qubes-core-agent-4.3.48-1.fc44`, `openssh-clients-10.2p1-16.fc44`, `socat-1.8.1.3-1.fc44`, `audit-4.2.1-1.fc44`; `getenforce` gives Enforcing |
-| Debian template | `debian-13-xfce`: `qubes-core-agent 4.3.48-1+deb13u1`, `openssh-client 1:10.0p1-7+deb13u4`, `socat 1.8.0.3-1+deb13u1`; no SELinux |
+| Fedora template | `fedora-44-xfce`: `selinux-policy-targeted-44.13-1.fc44`, `qubes-core-agent-selinux-4.3.48-1.fc44`, `qubes-core-agent-4.3.48-1.fc44`, `openssh-clients-10.2p1-16.fc44`, `socat-<public-ip>-1.fc44`, `audit-4.2.1-1.fc44`; `getenforce` gives Enforcing |
+| Debian template | `debian-13-xfce`: `qubes-core-agent 4.3.48-1+deb13u1`, `openssh-client 1:10.0p1-7+deb13u4`, `socat <public-ip>-1+deb13u1`; no SELinux |
 | Shipped packages | `qubes-split-ssh-1.1.0-1.fc44` (`rpm -K`: digests signatures OK), `qubes-split-ssh_1.1.0-1+deb13u1_all.deb`, `qubes-split-ssh-dom0-1.1.0-1.fc41`; 1.1.0 is the newest version in r4.3 `current` and `current-testing`, and `security-testing` has none (`build/shipped-repo-check-15dec.txt`) |
 | Built packages | from the branch, with the repository's `rpm_spec/` and `debian/`, in Fedora 44, Fedora 41 and Debian 13 containers (`build/build.sh`); the release carries a marker (`.fix`, `.final`, `.eonly`) so each log shows which build is installed; hashes in `build/SHA256SUMS` |
 | Qubes | the test runner's own qubes; for the scenario a vault and a client from the same template, no network, policy `qubes.SshAgent +work <client> <vault> allow` |

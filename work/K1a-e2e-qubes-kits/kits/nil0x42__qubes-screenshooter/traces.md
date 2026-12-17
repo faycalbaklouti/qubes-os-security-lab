@@ -21,10 +21,10 @@ package ImageMagick is not installed
 ### state A: README dependencies installed (xwininfo + ImageMagick from Fedora 41)
 Package           Arch   Version           Repository      Size
 Installing:
- ImageMagick      x86_64 1:7.1.1.47-1.fc41 k1a41       88.4 KiB
+ ImageMagick      x86_64 1:<public-ip>-1.fc41 k1a41       88.4 KiB
  xwininfo         x86_64 1.1.5-9.fc41      k1a41       54.9 KiB
 Installing dependencies:
- ImageMagick-libs x86_64 1:7.1.1.47-1.fc41 k1a41        9.1 MiB
+ ImageMagick-libs x86_64 1:<public-ip>-1.fc41 k1a41        9.1 MiB
  LibRaw           x86_64 0.21.4-1.fc41     k1a41        2.3 MiB
  graphviz-libs    x86_64 12.1.0-1.fc41     k1a41        1.2 MiB
  liblqr-1         x86_64 0.4.2-25.fc41     k1a41      101.2 KiB
@@ -46,7 +46,7 @@ Transaction Summary:
 [ 9/10] Installing open-sans-fonts-0:1. 100% |  69.6 MiB/s |   2.1 MiB |  00m00s
 [10/10] Installing xwininfo-0:1.1.5-9.f 100% | 100.7 KiB/s |  56.3 KiB |  00m01s
 xwininfo-1.1.5-9.fc41.x86_64
-ImageMagick-7.1.1.47-1.fc41.x86_64
+ImageMagick-<public-ip>-1.fc41.x86_64
 
 ### A-all-installed / stock scripts (9b2b49a2188c)
 mogrify: /usr/bin/mogrify   xwininfo: /usr/bin/xwininfo
@@ -138,9 +138,9 @@ Transaction Summary:
 [3/3] Installing xwininfo-0:1.1.5-9.fc4 100% | 140.8 KiB/s |  56.3 KiB |  00m00s
 Package           Arch   Version           Repository      Size
 Removing:
- ImageMagick      x86_64 1:7.1.1.47-1.fc41 k1a41       88.4 KiB
+ ImageMagick      x86_64 1:<public-ip>-1.fc41 k1a41       88.4 KiB
 Removing unused dependencies:
- ImageMagick-libs x86_64 1:7.1.1.47-1.fc41 k1a41        9.1 MiB
+ ImageMagick-libs x86_64 1:<public-ip>-1.fc41 k1a41        9.1 MiB
  LibRaw           x86_64 0.21.4-1.fc41     k1a41        2.3 MiB
  graphviz-libs    x86_64 12.1.0-1.fc41     k1a41        1.2 MiB
  liblqr-1         x86_64 0.4.2-25.fc41     k1a41      101.2 KiB
@@ -151,7 +151,7 @@ Transaction Summary:
  Removing:           7 packages
 
 [1/8] Prepare transaction               100% |  27.0   B/s |   7.0   B |  00m00s
-[2/8] Removing ImageMagick-1:7.1.1.47-1 100% |   1.2 KiB/s |  35.0   B |  00m00s
+[2/8] Removing ImageMagick-1:<public-ip>-1 100% |   1.2 KiB/s |  35.0   B |  00m00s
 [3/8] Removing open-sans-fonts-0:1.10-2 100% | 714.0   B/s |  15.0   B |  00m00s
 [4/8] Removing ImageMagick-libs-1:7.1.1 100% |   8.3 KiB/s | 545.0   B |  00m00s
 [5/8] Removing graphviz-libs-0:12.1.0-1 100% |   1.0 KiB/s |  26.0   B |  00m00s

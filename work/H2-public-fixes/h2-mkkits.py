@@ -126,9 +126,9 @@ for k in KITS:
             s = s.replace("*** BLURB HERE ***", k["cover_body"].rstrip("\n"))
             open(f, "w").write(s)
     rec = run(f"./scripts/get_maintainer.pl --no-rolestats --no-git --no-git-fallback {' '.join(patches)}")
-    rec = [r for r in rec.splitlines() if r.strip() and "konrad.wilk@oracle.com" not in r]
+    rec = [r for r in rec.splitlines() if r.strip() and "<email>" not in r]
     with open(f"{d}/recipients.txt", "w") as fh:
-        fh.write("# To:\nxen-devel@lists.xenproject.org\n# Cc (scripts/get_maintainer.pl --no-rolestats, konrad.wilk@oracle.com removed):\n")
+        fh.write("# To:\nxen-devel@lists.xenproject.org\n# Cc (scripts/get_maintainer.pl --no-rolestats, <email> removed):\n")
         for r in rec:
             if "xen-devel@lists.xenproject.org" in r:
                 continue

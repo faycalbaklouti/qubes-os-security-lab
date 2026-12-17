@@ -31,10 +31,10 @@ reason and its evidence).
    code that Qubes OS uses" was too narrow: the RFCs from this address also cover the Linux Xen drivers.)
 5. "I have stopped all new submissions" leaves the 2/2 exception implicit. Accepted: "I've put all other
    submissions for those bugs on hold until Xen has decided."
-6. Put only jan@xenproject.org in To and drop the SUSE address. Rejected, as in round 1. Evidence: he wrote
-   this mail from jbeulich@suse.com on 14 Dec, four days after msg00667 announced the change, so that
+6. Put only <email> in To and drop the SUSE address. Rejected, as in round 1. Evidence: he wrote
+   this mail from <email> on 14 Dec, four days after msg00667 announced the change, so that
    address is where he read our series; MAINTAINERS:216 and :632 name the new one. In this round Gemini's
-   CHOICE keeps "jan@xenproject.org in To and jbeulich@suse.com in Cc", and Opus asked for the same in
+   CHOICE keeps "<email> in To and <email> in Cc", and Opus asked for the same in
    round 1. One duplicate copy for one reply costs less than a reply that misses him.
 7. Keep three trimmed quotes, one attribution, plain text, no technical question, no test evidence, no new
    patch. Agreed, unchanged.

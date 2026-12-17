@@ -17,7 +17,7 @@ stands in for `sys-wireguard`) and `e2e-tr2d-cli` (its client). Both were remove
 | Check | main `ec65bd82` | fix `5d329b7` |
 |---|---|---|
 | Item 1: WireGuard qube returns `Endpoint = 0.0.0.0/0:1-65535`, dom0 runs `qvm-wireguard` | firewall: `accept` any host, udp and tcp `1-65535` | `Invalid Endpoint host/IPv4 address: 0.0.0.0/0`, firewall not changed |
-| Item 1: `Endpoint = [2001:db8::1]:51820` | `line 55: ip: unbound variable`, exit 1, firewall not changed | `accept 2001:db8::1/128` udp/tcp 51820, then `drop` |
+| Item 1: `Endpoint = [<public-ip>]:51820` | `line 55: ip: unbound variable`, exit 1, firewall not changed | `accept <public-ip>/128` udp/tcp 51820, then `drop` |
 | Item 1 regression: `Endpoint = 198.51.100.7:51820` | `accept 198.51.100.7/32` udp/tcp 51820, then `drop` | same |
 | Item 3: no `DNS=`; client sends 3 pings, a TCP connect to port 443 and 3 UDP packets to port 53 through the WireGuard qube | 0 / 0 / 0 packets leave (all new client connections dropped) | 3 / 3 / 0 (only DNS dropped) |
 | Item 3 baseline: no qusal rules loaded | 3 / 3 / 3 | |

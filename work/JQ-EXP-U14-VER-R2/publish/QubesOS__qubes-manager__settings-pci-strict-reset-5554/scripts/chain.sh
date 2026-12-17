@@ -30,7 +30,7 @@ bash $U/run-t03.sh new-dvm settings-dvm issue-10754 > $L/v4324-t03.log 2>&1; p "
 bash $U/tray10754s.sh v4324 > $L/v4324-tray10754s.log 2>&1
 bash $U/tray10754.sh v4324 > $L/v4324-tray10754.log 2>&1; p "v4324 tray"
 bash $U/install-rpm.sh $O/qubes-desktop-linux-manager-4.3.26-1.fc41.noarch.rpm > $L/install-final.log 2>&1
-$D/u.sh systemctl --user restart qubes-widget@qui-devices.service
+$D/u.sh systemctl --user restart <email>
 pk final
 V=$(rpm -V qubes-manager qubes-desktop-linux-manager | wc -l)
 echo "$(date -u +%FT%TZ) EXP-U14-VER-R2 SWAP END $(rpm -q qubes-manager qubes-desktop-linux-manager | tr '\n' ' ')restored; rpm -V output lines: $V; qui-devices restarted on the restored package" >> /root/e2e/SWAP.log

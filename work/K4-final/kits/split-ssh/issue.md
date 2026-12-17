@@ -14,7 +14,7 @@ In a vault qube based on a Fedora template with `qubes-split-ssh` installed:
 mkdir -m 0700 -p ~/.ssh/identities.d/work && cd ~/.ssh/identities.d/work
 ssh-keygen -q -t ed25519 -N '' -f id_life
 echo '-t 30' > id_life.ssh-add-option
-sudo systemctl restart split-ssh-agent@work.service   # what the split_ssh Ansible role runs at every boot
+sudo systemctl restart <email>   # what the split_ssh Ansible role runs at every boot
 sleep 40; split-ssh list work
 sudo ausearch -m avc -ts boot -c start-agent
 ```
@@ -55,7 +55,7 @@ qubes-split-ssh-1.1.0-1.fc44.noarch, getenforce Enforcing
 (exit 0)
 [10:51:11] $ echo '-t 30' > id_life.ssh-add-option
 (exit 0)
-[10:51:11] $ sudo systemctl restart split-ssh-agent@work.service   # what the split_ssh Ansible role runs at every boot
+[10:51:11] $ sudo systemctl restart <email>   # what the split_ssh Ansible role runs at every boot
 (exit 0)
 [10:51:11] $ sleep 40; split-ssh list work
 256 SHA256:nfKRt/D6XXGQiBfUOHhWq/UGxIi8ilmRAxN36aNVfSM user@vault (ED25519)
@@ -78,7 +78,7 @@ id_confirm.ssh-add-option: -c
 id_life.ssh-add-option: -t 30
 id_dest.ssh-add-option: -h github.com
 #!/bin/sh
-systemctl --no-block restart split-ssh-agent@work.service
+systemctl --no-block restart <email>
 ```
 
 Vault rebooted, keys loaded by the service at boot, checked 45 s later. The signing commands run in the client qube, through `qubes.SshAgent+work`:

@@ -743,7 +743,7 @@ def build_ephemeralpool_systemd_unit(exec_start, exec_stop):
 Description=QubesOS Helper - Ephemeral DVM pool (fresh key every boot, destroyed every shutdown)
 After=local-fs.target qubesd.service
 Requires=qubesd.service
-Before=qubes-vm@sys-net.service qubes-vm@sys-firewall.service
+Before=<email> <email>
 
 [Service]
 Type=oneshot

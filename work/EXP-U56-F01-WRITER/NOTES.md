@@ -18,7 +18,7 @@ attempt-1 left: evidence/ (summaries, xen-devel Nov+Dec thread indexes, XSA inde
 - xen.git (blobless clone, ls-remote): staging 217b999d4264 (moved from 3ddf525d3708 used by the verifier) still has the reversed line at traps.c:2552; stable-4.22 0de4c39a865c line 2578; stable-4.21 ae2d74419311 line 2576; RELEASE-4.22.0 d45d5687f144 line 2578. No commit since RELEASE-4.22.0 touches traps.c on stable-4.22.
 - Introducing commit 99edc6c2a0f5 ("x86/pv: ERETU error handling", Andrew Cooper, 2025-08-13): tags RELEASE-4.22.0, RELEASE-4.22.1, 4.23-dev; backport 6ad825078ee9 in RELEASE-4.21.1..4.21.3. FRED default on AMD: 286059a3bbc7 ("x86/fred: Enable FRED by default on AMD systems").
 - Support status: SUPPORT.md (staging, stable-4.22) has no FRED entry; docs/misc/xen-command-line.pandoc "fred": default true on AMD, false otherwise; "FRED is fully supported on AMD hardware. On Intel hardware it is still tech preview, and in particular not security supported."
-- MAINTAINERS (staging) X86 ARCHITECTURE: M Jan Beulich <jan@xenproject.org>, M Andrew Cooper <andrew.cooper3@citrix.com>, M Roger Pau Monné <roger.pau@amd.com>, R Teddy Astie <teddy.astie@vates.tech>; F: xen/arch/x86/.
+- MAINTAINERS (staging) X86 ARCHITECTURE: M Jan Beulich <email>, M Andrew Cooper <email>, M Roger Pau Monné <email>, R Teddy Astie <email>; F: xen/arch/x86/.
 - Xen AGENTS.md at staging: unchanged since 5a6de28c70 (9 Dec), sha256 equals the finder's copy.
 - tracker dc221b98 (13:14Z): no match in docs/submissions.md or the tree; JUDGE-QUEUE items/claimed/done/held: no match (13:18Z).
 

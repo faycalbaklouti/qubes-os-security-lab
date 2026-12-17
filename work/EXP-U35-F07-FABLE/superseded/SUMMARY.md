@@ -18,7 +18,7 @@ freedesktop GitLab account (orchestrator hold of 15:23Z on the superseded item).
 - Queue item: `/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/items/EXP-U35-F07-FABLE.json`. It supersedes
   `EXP-U35-ver-virglrenderer-amdgpu-blob-size` (held), as the brief says.
 - Channel: GitLab merge request on gitlab.freedesktop.org/virgl/virglrenderer against main 8b5ac358b3cb, opened as
-  Draft. Fallback if the user chooses mail: the patch to virglrenderer-devel@lists.freedesktop.org; that mail text is
+  Draft. Fallback if the user chooses mail: the patch to <email>; that mail text is
   not prepared here and needs its own council round.
 - Title: `Draft: drm/amdgpu: Validate blob size of GEM buffers [sec:mid]`
 - Text: `mr-title.txt`, `mr-body.md` (the proof link points at `proofs/virgl__virglrenderer__amdgpu-gem-blob-size` on

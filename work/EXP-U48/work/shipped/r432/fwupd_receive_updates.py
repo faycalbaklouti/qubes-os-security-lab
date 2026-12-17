@@ -3,7 +3,7 @@
 # The Qubes OS Project, http://www.qubes-os.org
 #
 # Copyright 2010 Rafal Wojtczuk <rafal@invisiblethingslab.com>
-# Copyright 2020 Norbert Kamiński <norbert.kaminski@3mdeb.com>
+# Copyright 2020 Norbert Kamiński <email>
 #
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #

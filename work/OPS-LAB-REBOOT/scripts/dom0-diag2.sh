@@ -21,6 +21,6 @@ journalctl -b 0 --no-pager -o short-iso --since "2026-12-12 23:34:30 UTC" --unti
 sec "dom0 CPU and session state"
 xl vcpu-list Domain-0 | head -12
 top -b -n 1 -o %CPU | sed -n 1,17p | cut -c1-150
-echo "user@0.service: $(systemctl is-active user@0.service)"
+echo "<email>: $(systemctl is-active <email>)"
 echo "root .bashrc: $(wc -l < /root/.bashrc) lines"
 grep -v -E '^\s*(#|$)' /root/.bashrc | head -15

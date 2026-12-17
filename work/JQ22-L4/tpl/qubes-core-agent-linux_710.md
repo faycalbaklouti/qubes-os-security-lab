@@ -4,19 +4,19 @@ Compare against `ipv6`, preserve `established,related` and empty `custom-*` chai
 
 Tested with `./run-tests` (`38/38`), `pytest qubesagent/test_qubes_iptables.py` (`3/3`), `shellcheck`, `nft -c`, and Linux network namespaces. Clean cherry-pick to `release4.3` and `0` merge conflicts across all 22 active PRs.
 
-End to end on Qubes OS 4.3.2 nested in KVM (Xen 4.19.6): this commit was built into `qubes-core-agent` 4.3.48 RPMs and installed in a Fedora 44 template clone. The three runtime files are the same in `main` and `release4.3`, so they are identical to this head ([backport-equivalence.txt](@@LOG QubesOS__qubes-core-agent-linux__710 backport-equivalence.txt@@)). The NetVM had the `ipv6` feature unset (the default), and its upstream qube sent it IPv6 Router Advertisements for `2001:db8:f5::/64`.
+End to end on Qubes OS 4.3.2 nested in KVM (Xen 4.19.6): this commit was built into `qubes-core-agent` 4.3.48 RPMs and installed in a Fedora 44 template clone. The three runtime files are the same in `main` and `release4.3`, so they are identical to this head ([backport-equivalence.txt](@@LOG QubesOS__qubes-core-agent-linux__710 backport-equivalence.txt@@)). The NetVM had the `ipv6` feature unset (the default), and its upstream qube sent it IPv6 Router Advertisements for `<public-ip>/64`.
 
 | NetVM with IPv6 off | Stock 4.3.48 | With this PR |
 |---|---|---|
 | IPv6 filter loaded | `ip6 qubes`, forward `policy accept` | `ip6 qbs-filter`, input and forward `policy drop` |
-| After the Router Advertisements | global `2001:db8:f5::` address and a default route | link-local address only, no route |
+| After the Router Advertisements | global `<public-ip>` address and a default route | link-local address only, no route |
 | Client IPv4 and DNS, `qubes-iptables`, `qubes-firewall` | work | work |
 | Regression: NetVM with `ipv6` on | `ip6 qubes`, forward `policy accept` | same as stock |
 
 ```
 # stock 4.3.48
 [eth0 IPv6 after RA]
-    inet6 2001:db8:f5:0:216:3eff:fe5e:6c00/64 scope global dynamic mngtmpaddr proto kernel_ra 
+    inet6 <public-ip>/64 scope global dynamic mngtmpaddr proto kernel_ra 
     inet6 fe80::216:3eff:fe5e:6c00/64 scope link proto kernel_ll 
 [IPv6 default route after RA]
 default via fe80::fcff:ffff:feff:ffff dev eth0 proto ra metric 1024 expires 1791sec hoplimit 64 pref medium

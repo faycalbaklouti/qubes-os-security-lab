@@ -1,16 +1,16 @@
 # MAIL-STEFANO-XEN done
 
 Sent once by judge task st_01a27a27 (Claude Opus 5.5, anthropic/claude-opus-5-5) at 2026-12-15 15:08:52 UTC.
-Message-ID: <179734732262.2664677.18154107770427439827@proton.me>, SMTP refused={}, in Sent as UID 133.
+Message-ID: <email>, SMTP refused={}, in Sent as UID 133.
 
 From: faycalbaklouti <uugzozefng@proton.me>
-To: Stefano Stabellini <sstabellini@kernel.org>
-Cc: Jan Beulich <jan@xenproject.org>, Jan Beulich <jbeulich@suse.com>, Andrew Cooper <andrew.cooper3@citrix.com>,
- Roger Pau Monné <roger.pau@amd.com>, Teddy Astie <teddy.astie@vates.tech>, xen-devel@lists.xenproject.org
+To: Stefano Stabellini <email>
+Cc: Jan Beulich <email>, Jan Beulich <email>, Andrew Cooper <email>,
+ Roger Pau Monné <email>, Teddy Astie <email>, xen-devel@lists.xenproject.org
 Subject: Re: [RFC PATCH 0/2] VT-d: walk all fault registers and stop RMRR scope walks at the end
-In-Reply-To: <e37cccf5-1c22-55db-4d42-24dc845cdadf@kernel.org>
-References: <179711021235.3735659.5086459426218107048@proton.me> <c822ed52-ed27-4331-9a6f-3371bd00fd97@suse.com>
- <179726911339.1694759.7032500333333801747@proton.me> <e37cccf5-1c22-55db-4d42-24dc845cdadf@kernel.org>
+In-Reply-To: <email>
+References: <email> <email>
+ <email> <email>
 
 Text: MAIL-STEFANO-XEN/reply.txt, sha256 2ad3f7401d323145a03806b35f013773b0532b64f220e02262618544a804ec76, byte-identical to
 COUNCIL/MAIL-STEFANO-XEN/round-4/inputs/reply.txt. Council: /srv/qubes-lab/runs/completion-20261212/COUNCIL/MAIL-STEFANO-XEN/,

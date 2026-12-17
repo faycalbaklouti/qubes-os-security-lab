@@ -37,7 +37,7 @@ Setup: `mytcp-service` serves port 444 (the one the page opens), port 445, and a
 boot_id=56ba7a1e-4e85-41a6-a473-c31ea26ed0c2
 qubes-core-agent-4.3.48-1.fc44.x86_64
 qubes-core-agent-networking-4.3.48-1.fc44.noarch
-socat-1.8.1.3-1.fc44.x86_64
+socat-<public-ip>-1.fc44.x86_64
 service file: /etc/qubes-rpc/qubes.ConnectTCP
 /usr/bin/qvm-connect-tcp
 cat: /etc/qubes-rpc/qubes.ConnectTCP: No such file or directory
@@ -45,7 +45,7 @@ cat: /etc/qubes-rpc/qubes.ConnectTCP: No such file or directory
 boot_id=5650f4d4-ae4e-4d7b-b0bc-762672e1a4f4
 qubes-core-agent-4.3.48-1.fc44.x86_64
 qubes-core-agent-networking-4.3.48-1.fc44.noarch
-socat-1.8.1.3-1.fc44.x86_64
+socat-<public-ip>-1.fc44.x86_64
 service file: /etc/qubes-rpc/qubes.ConnectTCP
 cat: /etc/qubes-rpc/qubes.ConnectTCP: No such file or directory
 /usr/bin/qvm-connect-tcp

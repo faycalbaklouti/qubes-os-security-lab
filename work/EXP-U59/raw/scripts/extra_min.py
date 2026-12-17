@@ -51,7 +51,7 @@ def run_f3b(fw, short):
     sh(f"qvm-shutdown --force --wait --timeout 60 {fw}")
     tag = f"{short}-F3b-overlap-boot"
     pcap = f"/tmp/u59-{tag}.pcap"
-    vm(UP, f"pkill -f 'tcpdump -nn -U -i any' 2>/dev/null || true; rm -f {pcap}; (timeout 180 tcpdump -nn -U -i any -w {pcap} 'host 203.0.113.10 or host 198.51.100.77 or host 198.51.100.53 or host 10.139.1.1 or host 2001:db8:113::10 or host 2001:db8:100::77 or host 2001:db8:100::53' >/dev/null 2>&1 &) ; sleep 2")
+    vm(UP, f"pkill -f 'tcpdump -nn -U -i any' 2>/dev/null || true; rm -f {pcap}; (timeout 180 tcpdump -nn -U -i any -w {pcap} 'host 203.0.113.10 or host 198.51.100.77 or host 198.51.100.53 or host 10.139.1.1 or host <public-ip> or host <public-ip> or host <public-ip>' >/dev/null 2>&1 &) ; sleep 2")
 
     proc = subprocess.Popen(
         ["qvm-run", "--no-gui", "-p", "-u", "user", CLI, f"python3 /tmp/u59_probe.py stream {tag} 35 10.139.1.1 1"],
@@ -106,9 +106,9 @@ def run_f3b(fw, short):
         if k in seen:
             continue
         seen.add(k)
-        if dst_c in ("203.0.113.10.9999", "10.139.1.1.53", "10.139.1.2.53", "2001:db8:113::10.9999"):
+        if dst_c in ("203.0.113.10.9999", "10.139.1.1.53", "10.139.1.2.53", "<public-ip>.9999"):
             allow_c += 1
-        elif dst_c in ("198.51.100.77.5555", "198.51.100.53.53", "198.51.100.77.80", "2001:db8:100::77.5555", "2001:db8:100::53.53", "2001:db8:100::77.80"):
+        elif dst_c in ("198.51.100.77.5555", "198.51.100.53.53", "198.51.100.77.80", "<public-ip>.5555", "<public-ip>.53", "<public-ip>.80"):
             block_c += 1
 
     vm(fw, "rm -f /rw/config/qubes-firewall.d/00-u59-delay.sh && sync")
@@ -136,16 +136,16 @@ def run_netvm_live(netvm, short):
         "ip link add u59ext type veth peer name u59peer\n"
         "ip link set u59peer netns u59up\n"
         "ip addr add 192.0.2.2/30 dev u59ext\n"
-        "ip -6 addr add 2001:db8:ffff::2/126 dev u59ext\n"
+        "ip -6 addr add <public-ip>/126 dev u59ext\n"
         "ip link set u59ext group 1 up\n"
         "ip -n u59up addr add 192.0.2.1/30 dev u59peer\n"
-        "ip -n u59up -6 addr add 2001:db8:ffff::1/126 dev u59peer\n"
+        "ip -n u59up -6 addr add <public-ip>/126 dev u59peer\n"
         "ip -n u59up link set u59peer up\n"
         "ip -n u59up link set lo up\n"
         "for a in 203.0.113.10/32 198.51.100.77/32 198.51.100.53/32 10.139.1.1/32; do ip -n u59up addr add $a dev lo; done\n"
-        "for a in 2001:db8:113::10/128 2001:db8:100::77/128 2001:db8:100::53/128; do ip -n u59up -6 addr add $a dev lo; done\n"
+        "for a in <public-ip>/128 <public-ip>/128 <public-ip>/128; do ip -n u59up -6 addr add $a dev lo; done\n"
         "ip route replace default via 192.0.2.1 dev u59ext\n"
-        "ip -6 route replace default via 2001:db8:ffff::1 dev u59ext\n"
+        "ip -6 route replace default via <public-ip> dev u59ext\n"
         "printf 'nameserver 10.139.1.1\\n' > /etc/resolv.conf\n"
         "/usr/lib/qubes/qubes-setup-dnat-to-ns || true\n"
         "systemctl reload qubes-firewall || true\n"

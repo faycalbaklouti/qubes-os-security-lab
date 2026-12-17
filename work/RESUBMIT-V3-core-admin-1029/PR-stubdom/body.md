@@ -18,7 +18,7 @@ I ran this on a bare-metal Qubes OS 4.3.2 host with the stubdomain 4.3.4-1 built
 ### 20:58:14 qvm-prefs test-hvm netvm net-b
     exit code 0 after 10.3 s
     test-hvm-dm   stubdomain domid 4354 vif: backend-domid=4348 state=4   device/vif: [0 ]
-  20:58:46 capture 2-after-netvm-fwb: UDP packets to 9.9.9.9:9999 arriving in each net qube during 20 s, by sending qube
+  20:58:46 capture 2-after-netvm-fwb: UDP packets to <public-ip>:9999 arriving in each net qube during 20 s, by sending qube
     in net-a    hvm=0
     in net-b    hvm=21
     curl http://10.137.0.14:8000/ (net-b gateway): 200; http://10.137.0.12:8000/ (uplink qube, two hops): 200
@@ -34,7 +34,7 @@ I ran this on a bare-metal Qubes OS 4.3.2 host with the stubdomain 4.3.4-1 built
 ### 21:04:28 qvm-prefs test-hvm-pv netvm net-b
     test-hvm-pv-dm stubdomain domid 4360 vif: backend-domid=4348 state=-1   device/vif: []
     net-b: route for 10.137.0.21 (test-hvm-pv): 10.137.0.21 dev vif4359.0 scope link metric 28393 ;
-  21:04:48 capture hvmpv-2-after-netvm-fwb: UDP packets to 9.9.9.9:9999 arriving in each net qube during 15 s, by sending qube
+  21:04:48 capture hvmpv-2-after-netvm-fwb: UDP packets to <public-ip>:9999 arriving in each net qube during 15 s, by sending qube
     in net-a    hvmpv=0
     in net-b    hvmpv=16
 ```
@@ -46,7 +46,7 @@ I ran this on a bare-metal Qubes OS 4.3.2 host with the stubdomain 4.3.4-1 built
 ```
 ### 21:08:57 qvm-prefs test-hvm netvm net-b
     test-hvm-dm   stubdomain domid 4368 vif: backend-domid=4348 state=4   device/vif: [0 ]
-  21:09:30 capture 2-after-netvm-fwb: UDP packets to 9.9.9.9:9999 arriving in each net qube during 20 s, by sending qube
+  21:09:30 capture 2-after-netvm-fwb: UDP packets to <public-ip>:9999 arriving in each net qube during 20 s, by sending qube
     in net-a    hvm=0
     in net-b    hvm=0
     curl http://10.137.0.14:8000/ (net-b gateway): 000; http://10.137.0.12:8000/ (uplink qube, two hops): 000
@@ -60,7 +60,7 @@ I ran this on a bare-metal Qubes OS 4.3.2 host with the stubdomain 4.3.4-1 built
 ### 20:54:09 qvm-prefs test-hvm netvm net-b
     exit code 0 after 10.4 s
     test-hvm-dm   stubdomain domid 4350 vif: backend-domid=4347 state=4   device/vif: [0 ]
-  20:54:42 capture 1-stock-hvm-on-fwb: UDP packets to 9.9.9.9:9999 arriving in each net qube during 20 s, by sending qube
+  20:54:42 capture 1-stock-hvm-on-fwb: UDP packets to <public-ip>:9999 arriving in each net qube during 20 s, by sending qube
     in net-a    hvm=21
     in net-b    hvm=0
 ```

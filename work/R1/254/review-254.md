@@ -55,7 +55,7 @@ marmarek, 2026-12-12T17:53:53Z (https://github.com/QubesOS/qubes-core-admin-linu
   unstable-signed transfers and runs one of four parallel transfers; `--enablerepo=qubes-dom0-unstable` adds the
   unstable key and its package is accepted. Normal use with the real download script works (download, install from the
   cache, --check-only, qubes-vm-update --targets dom0, the 4.3 updater GUI's two dom0 calls with a tzdata update).
-- Key selection checked in a Fedora 41 container (dnf5 5.2.17.0): disabled repo excluded, --enablerepo adds it,
+- Key selection checked in a Fedora 41 container (dnf5 <public-ip>): disabled repo excluded, --enablerepo adds it,
   https and missing keys skipped with a warning, comma-separated keys split, no key left -> exit 1, no file.
 - release4.3: cherry-pick conflicts at the insertion point in qubes-dom0-update (no progress-reporting path there).
 - Known edge: a qubes-dom0-update killed with SIGKILL leaves keyring.asc until its next run, which removes it first.

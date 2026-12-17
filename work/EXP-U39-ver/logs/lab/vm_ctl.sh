@@ -38,7 +38,7 @@ EOF
       -drive file="$RDIR/xenboot.img",if=virtio,format=raw,readonly=on \
       -display none -no-reboot -serial file:"$RDIR/serial.log" \
       -pidfile "$RDIR/qemu.pid" -daemonize </dev/null >/dev/null 2>&1
-    SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=3 -p $port root@127.0.0.1"
+    SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=3 -p $port <email>"
     for i in $(seq 1 120); do
       curpid=$(cat "$RDIR/qemu.pid" 2>/dev/null || true)
       if [ -n "$curpid" ] && ! kill -0 "$curpid" 2>/dev/null; then

@@ -32,7 +32,7 @@ Non-blocking (no blocking points)
 - Payload and read lengths in steps 8 and 9. Fixed: step 8 writes "4096 bytes of non-zero data from a page-aligned buffer", and step 9 reads "4 KiB of the image at offset 1 MiB and 32 KiB at offset 8 MiB". The log records `bufoff=0x0` for this write, and the scan lines show `len=4096` and `len=32768`.
 - "It then takes page addresses from behind the end ...". Fixed, see GPT.
 - The first mention of reads, "fix shape", "Qubes builds", "Devices widget". Fixed: "In the same test, reads returned data from 8 times the requested offset, but no run showed a change to Windows memory."; the test-build clause as in GPT's point; "Qubes OS builds the shipped driver ..."; "Devices Widget", the qubes-doc term (doc-style.md, from qubes-doc#1676, #1749 and #1752), also on the proof page.
-- The split fold. Kept as the critic allows: `style-check` fails both `DRIVER` lines as "public IP address '9.1.0.0'", so they stay out of the fold with their full content in the note. The false positive is listed as a follow-up for the checker's owners in SUMMARY.md; if it is fixed before filing, the judge can restore the two lines and drop the note and the "without two driver version lines" in the summary line.
+- The split fold. Kept as the critic allows: `style-check` fails both `DRIVER` lines as "public IP address '<public-ip>'", so they stay out of the fold with their full content in the note. The false positive is listed as a follow-up for the checker's owners in SUMMARY.md; if it is fixed before filing, the judge can restore the two lines and drop the note and the "without two driver version lines" in the summary line.
 
 Choice: as the critic chose. Kept.
 

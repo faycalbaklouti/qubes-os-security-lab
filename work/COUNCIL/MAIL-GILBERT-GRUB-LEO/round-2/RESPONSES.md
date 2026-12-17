@@ -42,9 +42,9 @@ Fixed by the user and not open: the reply promises no private or embargoed chann
    has my Signed-off-by." Rejected. Opus 5.5 asked for the consequence in round 1 (point 6 there), and
    Gemini 4 Neon points at commits on GRUB master where Leo signs off fixes he took over (dbea586,
    6bdc663, c383a37), so "whoever takes them would need to add their own" describes what he already does.
-9. GPT 6.3 Astra (W7): "I won't use it again." points at his "gnu-devel@gnu.org", not at the address the
+9. GPT 6.3 Astra (W7): "I won't use it again." points at his "<email>", not at the address the
    mail went to. Accepted by reordering: "The mail you forwarded is an earlier version of the first patch,
-   sent to grub-devel@gnu.org. I won't use that list again." The next reference to a list is now "The
+   sent to <email>. I won't use that list again." The next reference to a list is now "The
    freedesktop archive", so "that list" isn't used for two lists.
 10. Opus 5.5: if [9] in CONTRIBUTING is the freedesktop list, write "I won't send code to either list
     again." Checked: at master 3f18b9a4954a, [9] is the freedesktop list (line 48) and lines 36-38 say it

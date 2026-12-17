@@ -3,7 +3,7 @@
 
 # Copyright (C) 2016 Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
 # Copyright (C) 2019 Brian C. Duggan <https://gist.github.com/bcduggan>
-# Copyright (C) 2023 Gonzalo Bulnes Guilpain <gon.bulnes@fastmail.com>
+# Copyright (C) 2023 Gonzalo Bulnes Guilpain <email>
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
 

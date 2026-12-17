@@ -1,6 +1,6 @@
 #
 # Copyright (C) 2020  Frédéric Pierret <frederic.pierret@qubes-os.org>
-# Copyright (C) 2016  M. Vefa Bicakci <m.v.b@runbox.com>
+# Copyright (C) 2016  M. Vefa Bicakci <email>
 # Copyright (C) 2016  Qubes OS Developers
 # Copyright (C) 2013  Red Hat, Inc.
 #
@@ -18,7 +18,7 @@
 # License and may only be used or replicated with the express permission of
 # Red Hat, Inc.
 #
-# Red Hat Author(s): Vratislav Podzimek <vpodzime@redhat.com>
+# Red Hat Author(s): Vratislav Podzimek <email>
 #
 
 """Module with the QubesOsSpoke class."""

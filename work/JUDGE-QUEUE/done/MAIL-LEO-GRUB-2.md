@@ -1,15 +1,15 @@
 # MAIL-LEO-GRUB-2 done
 
 Sent once by judge task st_01a27a27 (Claude Opus 5.5, anthropic/claude-opus-5-5) at 2026-12-15 15:09:24 UTC.
-Message-ID: <179734735951.2664868.17482939206642192571@proton.me>, SMTP refused={}, in Sent as UID 134. Private reply, no list.
+Message-ID: <email>, SMTP refused={}, in Sent as UID 134. Private reply, no list.
 
 From: faycalbaklouti <uugzozefng@proton.me>
-To: Leo Sandoval <lsandova@redhat.com>
-Cc: Marta Lewandowska <mlewando@redhat.com>
+To: Leo Sandoval <email>
+Cc: Marta Lewandowska <email>
 Subject: Re: Fwd: [RFC PATCH] loader/multiboot_elfxx: reject p_filesz > p_memsz and wrapping segment end
-In-Reply-To: <CACF7NTi15URSGpEktE_Q7Udf8jVqdSMyrBj--Udc9F_+9opdkA@mail.gmail.com>
-References: <CACF7NTgYjxai=YitXLyVoZq=-R4jMRFg0WZ9LoJj_7Ab0pWPiQ@mail.gmail.com> <179727746935.1831320.1821300659309695975@proton.me>
- <CACF7NTi15URSGpEktE_Q7Udf8jVqdSMyrBj--Udc9F_+9opdkA@mail.gmail.com>
+In-Reply-To: <email>
+References: <CACF7NTgYjxai=YitXLyVoZq=<email>> <email>
+ <email>
 
 Text: MAIL-LEO-GRUB-2/reply.txt, sha256 198e3dcf452386abd65ec512c73e052913caa64647de6e07a3371701852b0f44 (body sha256
 5c593c59c6ecd629b5041775aa805e4209da4f1549e5e57e27e033466606e4cd), byte-identical to COUNCIL/MAIL-LEO-GRUB-2/round-5/inputs/reply.txt.

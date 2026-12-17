@@ -38,7 +38,7 @@ Decisive lines (F):
 
 Before, `main` (run B1):
 ```text
-gpg: Good signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <releng@gentoo.org>" [expired]
+gpg: Good signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <email>" [expired]
 stage3-amd64-systemd-20261213T170451Z.tar.xz: OK
   --> Extracting Gentoo gentoo stage3...
 ### install dir: MODIFIED present
@@ -46,14 +46,14 @@ stage3-amd64-systemd-20261213T170451Z.tar.xz: OK
 
 After, the fix with Gentoo's real `.asc` (run B4):
 ```text
-gpg: BAD signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <releng@gentoo.org>" [expired]
+gpg: BAD signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <email>" [expired]
     --> Wrong signature for stage3-amd64-systemd-20261213T170451Z.tar.xz
 ### install dir: MODIFIED absent
 ```
 
 Normal use, the fix through `./qb -t gentoo-minimal template prep` with the real files:
 ```text
-gpg: Good signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <releng@gentoo.org>" [expired]
+gpg: Good signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <email>" [expired]
   --> Extracting Gentoo gentoo stage3...
   --> Downloading latest Portage...
 ```

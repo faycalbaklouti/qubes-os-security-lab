@@ -1,7 +1,7 @@
 # Clarity judgement: follow-up to the GRUB RFC series
 
 Item: unsent draft `GR-e2e/followup.txt`, reply to
-`<179706402945.2837119.16591537542667985791@proton.me>` on grub-devel.
+`<email>` on grub-devel.
 Judged as a busy GRUB maintainer reading a plain-text list mail.
 
 What the reader needs first: both patches were said to be "not built or

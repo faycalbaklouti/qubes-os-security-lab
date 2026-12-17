@@ -1,6 +1,6 @@
 Fix URL authority parsing and plain-HTTP request pipelining in the TemplateVM updates relay so requests to non-allowlisted hosts cannot pass the host allowlist.
 
-`TargetOf()` strips `http://` or `https://` and splits only on `/`, while `Allowed()` stops at the first `:`. A registered update caller can pass `http://windowsupdate.com:80@evil.invalid/exfil`, `http://evil.invalid?.windowsupdate.com`, or `http://evil.invalid#.windowsupdate.com` through the allowlist. `HandlePlainHttp()` also writes all `hlen` bytes read from the client without trimming any pipelined request after `\r\n\r\n`. Because a compromised TemplateVM already holds `qubes.UpdatesProxy` policy access (`docs/ADR-updater.md`), this is a defense-in-depth bypass rather than a dom0 boundary break.
+`TargetOf()` strips `http://` or `https://` and splits only on `/`, while `Allowed()` stops at the first `:`. A registered update caller can pass `http://windowsupdate.com:<email>/exfil`, `http://evil.invalid?.windowsupdate.com`, or `http://evil.invalid#.windowsupdate.com` through the allowlist. `HandlePlainHttp()` also writes all `hlen` bytes read from the client without trimming any pipelined request after `\r\n\r\n`. Because a compromised TemplateVM already holds `qubes.UpdatesProxy` policy access (`docs/ADR-updater.md`), this is a defense-in-depth bypass rather than a dom0 boundary break.
 
 `TargetOf()` now parses `http`/`https` requests with `Uri.TryCreate()`, rejects non-empty `UserInfo`, and rejects `@ / ? # \` in `CONNECT` authorities. `HandlePlainHttp()` truncates `hlen` to `FindHeaderEnd()` on `GET` and `HEAD` requests before forwarding.
 
@@ -21,8 +21,8 @@ STOCK [allowed_wu] => ERR Exception calling "Read" with "3" argument(s): "Unable
 [20261214.122517.724-7228:8688-I] parent watchdog armed: pid 8860, checked every 5000 ms
 [20261214.122519.237-7228:8824-I] DENY host=evil.invalid req=[GET http://evil.invalid/path HTTP/1.1]
 [20261214.122539.331-7228:7856-W] CHAN token=c55b560bd75f4195b278aeb0a3ddd54e relay never connected back
-[20261214.122539.342-7228:7512-E] CLOSE reason=no-channel peer=powershell (pid 8860) - 403 to client req=[GET http://windowsupdate.com:80@evil.invalid/exfil HTTP/1.1]
-[20261214.122539.344-7228:7512-I] PLAIN tries=1 bytes=0 body=0/-1 complete=False streamed=False chunked=False ms=20078 req=[GET http://windowsupdate.com:80@evil.invalid/exfil HTTP/1.1]
+[20261214.122539.342-7228:7512-E] CLOSE reason=no-channel peer=powershell (pid 8860) - 403 to client req=[GET http://windowsupdate.com:<email>/exfil HTTP/1.1]
+[20261214.122539.344-7228:7512-I] PLAIN tries=1 bytes=0 body=0/-1 complete=False streamed=False chunked=False ms=20078 req=[GET http://windowsupdate.com:<email>/exfil HTTP/1.1]
 [20261214.122549.317-7228:7952-W] CHAN token=ad9d2a92fe3f488e9231760a0a5361fb relay never connected back
 [20261214.122549.317-7228:7512-E] CLOSE reason=no-channel peer=powershell (pid 8860) - 403 to client req=[GET http://evil.invalid?.windowsupdate.com HTTP/1.1]
 [20261214.122549.317-7228:7512-I] PLAIN tries=1 bytes=0 body=0/-1 complete=False streamed=False chunked=False ms=20023 req=[GET http://evil.invalid?.windowsupdate.com HTTP/1.1]
@@ -50,7 +50,7 @@ FIXED [allowed_wu] => ERR Exception calling "Read" with "3" argument(s): "Unable
 [20261214.122610.144-8780:9164-I] listen 127.0.0.1:18083 target=@default user=SYSTEM self=C:\relay-test\qubes-updates-relay-fixed.exe parent=8860
 [20261214.122610.450-8780:9164-I] parent watchdog armed: pid 8860, checked every 5000 ms
 [20261214.122612.066-8780:6532-I] DENY host=evil.invalid req=[GET http://evil.invalid/path HTTP/1.1]
-[20261214.122612.066-8780:5564-I] DENY host=(unparsed) req=[GET http://windowsupdate.com:80@evil.invalid/exfil HTTP/1.1]
+[20261214.122612.066-8780:5564-I] DENY host=(unparsed) req=[GET http://windowsupdate.com:<email>/exfil HTTP/1.1]
 [20261214.122612.072-8780:6532-I] DENY host=evil.invalid req=[GET http://evil.invalid?.windowsupdate.com HTTP/1.1]
 [20261214.122612.074-8780:5564-I] DENY host=evil.invalid req=[GET http://evil.invalid#.windowsupdate.com HTTP/1.1]
 ```
@@ -72,8 +72,8 @@ REVERTED_STOCK [allowed_wu] => ERR Exception calling "Read" with "3" argument(s)
 [20261214.122633.134-3076:8344-I] parent watchdog armed: pid 8860, checked every 5000 ms
 [20261214.122634.737-3076:8172-I] DENY host=evil.invalid req=[GET http://evil.invalid/path HTTP/1.1]
 [20261214.122654.791-3076:4040-W] CHAN token=b3a1d7d2ec2d4df3a7f7634c2cb70498 relay never connected back
-[20261214.122654.829-3076:4040-E] CLOSE reason=no-channel peer=powershell (pid 8860) - 403 to client req=[GET http://windowsupdate.com:80@evil.invalid/exfil HTTP/1.1]
-[20261214.122654.840-3076:4040-I] PLAIN tries=1 bytes=0 body=0/-1 complete=False streamed=False chunked=False ms=20092 req=[GET http://windowsupdate.com:80@evil.invalid/exfil HTTP/1.1]
+[20261214.122654.829-3076:4040-E] CLOSE reason=no-channel peer=powershell (pid 8860) - 403 to client req=[GET http://windowsupdate.com:<email>/exfil HTTP/1.1]
+[20261214.122654.840-3076:4040-I] PLAIN tries=1 bytes=0 body=0/-1 complete=False streamed=False chunked=False ms=20092 req=[GET http://windowsupdate.com:<email>/exfil HTTP/1.1]
 [20261214.122704.785-3076:4040-W] CHAN token=895816b38ccc485fb9efe3baadae3b4f relay never connected back
 [20261214.122704.796-3076:4040-E] CLOSE reason=no-channel peer=powershell (pid 8860) - 403 to client req=[GET http://evil.invalid?.windowsupdate.com HTTP/1.1]
 [20261214.122704.798-3076:4040-I] PLAIN tries=1 bytes=0 body=0/-1 complete=False streamed=False chunked=False ms=20037 req=[GET http://evil.invalid?.windowsupdate.com HTTP/1.1]

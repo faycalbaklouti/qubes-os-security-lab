@@ -37,7 +37,7 @@ Decisive lines from A1 (`logs/lab/A1-wfw-and-lockdown-fail.json`, `logs/lab/filt
 ```
 [   33.922796] host systemd[1]: whonix-firewall.service: Failed with result 'exit-code'.
 [   37.062520] host systemd[1]: Reached target network-pre.target - Preparation for Network.
-[   37.740445] host systemd[1]: Finished qubes-network-uplink@eth0.service - Qubes network uplink (eth0) setup.
+[   37.740445] host systemd[1]: Finished <email> - Qubes network uplink (eth0) setup.
 eth0             UP             10.137.0.24/32 fe80::216:3eff:fe5e:6c00/64
 default via 10.137.0.23 dev eth0 onlink
 ip_forward=0 ipv6_forwarding=0

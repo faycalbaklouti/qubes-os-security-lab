@@ -4,7 +4,7 @@
 === QubesOS/qubes-builder-rpm#161 End-to-End Fedora 44 google-chrome Repo & Signing Key Proof ===
 Date (UTC): 2026-12-12T11:55:44Z
 OS: Fedora release 44 (Forty Four)
-dnf5-5.4.9.0-1.fc44.x86_64
+dnf5-<public-ip>-1.fc44.x86_64
 rpm-6.0.2-1.fc44.x86_64
 gnupg2-2.4.9-16.fc44.x86_64
 Stock base SHA:   0839bbf74a8ac766fe1b0309f51b6cd43876b103
@@ -74,7 +74,7 @@ rpmkeys --checksig rc=1: /tmp/dl-stock/google-chrome-stable-159.0.8154.58-1.x86_
 === QubesOS/qubes-builder-rpm#161 End-to-End Fedora 44 google-chrome Repo & Signing Key Proof ===
 Date (UTC): 2026-12-12T11:55:44Z
 OS: Fedora release 44 (Forty Four)
-dnf5-5.4.9.0-1.fc44.x86_64
+dnf5-<public-ip>-1.fc44.x86_64
 rpm-6.0.2-1.fc44.x86_64
 gnupg2-2.4.9-16.fc44.x86_64
 Stock base SHA:   0839bbf74a8ac766fe1b0309f51b6cd43876b103
@@ -123,7 +123,7 @@ dnf makecache rc=0:
 Updating and loading repositories:
  google-chrome - x86_64                 100% |  23.0 KiB/s |   2.1 KiB |  00m00s
 Importing OpenPGP key 0xD38B4796:
- UserID     : "Google Inc. (Linux Packages Signing Authority) <linux-packages-keymaster@google.com>"
+ UserID     : "Google Inc. (Linux Packages Signing Authority) <email>"
  Fingerprint: EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796
  From       : file:///etc/pki/rpm-gpg/google-linux_signing_key.pub
 The key was successfully imported.

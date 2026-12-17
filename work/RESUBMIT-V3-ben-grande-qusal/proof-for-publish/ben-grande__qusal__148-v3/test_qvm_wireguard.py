@@ -74,9 +74,9 @@ def test_endpoint_without_spaces(run):
 
 
 def test_ipv6_endpoint(run):
-    rc, accepts, _ = run(PEER + "Endpoint = [2001:db8::1]:51820\n")
+    rc, accepts, _ = run(PEER + "Endpoint = [<public-ip>]:51820\n")
     assert rc == 0
-    assert all("dsthost=2001:db8::1 dstports=51820 " in a for a in accepts) and len(accepts) == 2
+    assert all("dsthost=<public-ip> dstports=51820 " in a for a in accepts) and len(accepts) == 2
 
 
 def test_uppercase_host_lowercased(run):
@@ -126,7 +126,7 @@ def test_wide_or_bad_endpoint_rejected(run, endpoint):
 @pytest.mark.parametrize("reply", [
     "198.51.100.7\n0.0.0.0/0:51820\n",
     "198.51.100.7:51820\nx\n",
-    "[2001:db8::1\n::/0]:51820\n",
+    "[<public-ip>\n::/0]:51820\n",
 ])
 def test_multiline_reply_rejected(run, reply):
     rc, accepts, _ = run(PEER, raw=reply)

@@ -1,7 +1,7 @@
 set -euo pipefail
 LANE=/srv/qubes-lab/runs/completion-20261212/XK-e2e
 VM="$LANE/vm"
-SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=2 -p 22881 root@127.0.0.1"
+SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=2 -p 22881 <email>"
 
 echo "=== Check RMRR identity mapping in serial-patched.log ==="
 grep -n -C 5 "identity mappings" "$LANE/proof/xen-vtd-fault-regs-rmrr-2/serial-patched.log" || true

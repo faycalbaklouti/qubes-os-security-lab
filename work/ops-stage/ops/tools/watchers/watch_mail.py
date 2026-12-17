@@ -21,7 +21,7 @@ IMAP_PORT = 1143
 STATE_FILE = "/home/user/sec/mail_state.json"
 POLL_SECONDS = 60
 MAILBOXES = ("INBOX", "Spam")
-IGNORED_SENDERS = ("no-reply@notify.proton.me",)
+IGNORED_SENDERS = ("<email>",)
 
 _hydro_proc = None
 

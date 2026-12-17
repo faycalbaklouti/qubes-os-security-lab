@@ -4,7 +4,7 @@ PR head tested: `5c45ce33b283b5ef3911347a61134eb0aaed1bbd` (base: `0839bbf74a8ac
 
 ## Environment
 
-- OS: `Fedora release 44 (Forty Four)` (`dnf5-5.4.9.0-1.fc44.x86_64`, `rpm-6.0.2-1.fc44.x86_64`, `gnupg2-2.4.9-16.fc44.x86_64`, KSM enabled on L0 host)
+- OS: `Fedora release 44 (Forty Four)` (`dnf5-<public-ip>-1.fc44.x86_64`, `rpm-6.0.2-1.fc44.x86_64`, `gnupg2-2.4.9-16.fc44.x86_64`, KSM enabled on L0 host)
 - Live upstream repository tested: `https://dl.google.com/linux/chrome/rpm/stable/x86_64` (`google-chrome-stable-159.0.8154.58-1.x86_64.rpm`)
 
 ## Results

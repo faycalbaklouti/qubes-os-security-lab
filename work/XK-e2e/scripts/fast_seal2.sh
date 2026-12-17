@@ -1,7 +1,7 @@
 set -euo pipefail
 LANE=/srv/qubes-lab/runs/completion-20261212/XK-e2e
 VM="$LANE/vm"
-SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 -p 22881 root@127.0.0.1"
+SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 -p 22881 <email>"
 
 ls -la /boot/initrd* /srv/qubes-lab/runs/expansion-20261209/aws-xen-iommu-vtd/vmlinuz
 cat /sys/kernel/mm/ksm/run 2>/dev/null || true

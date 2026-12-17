@@ -49,7 +49,7 @@ curl --max-time 180 -sS https://check.torproject.org/api/ip
 | IPv6 UDP (`ff02::1%eth0:9999` and gateway link-local `:9999`) | Sent without local error; `3` UDP packets captured on gateway `vif` | Rejected locally (`[Errno 1] Operation not permitted`); `0` packets on gateway `vif` |
 | ICMPv6 Echo Request (`ping -6 -c 2 ff02::1%eth0`) | `2` ICMPv6 `type=128` packets captured on gateway `vif` | Rejected in workstation output (`meta l4proto != tcp counter packets 5`); `0` on gateway `vif` |
 | IPv4 UDP control (`10.152.152.10:9999`) | Rejected locally (`EPERM`) | Rejected locally (`EPERM`) |
-| Normal HTTPS over Tor (`check.torproject.org/api/ip`) | `{"IsTor":true,"IP":"204.8.96.64"}` | `{"IsTor":true,"IP":"109.70.100.13"}` |
+| Normal HTTPS over Tor (`check.torproject.org/api/ip`) | `{"IsTor":true,"IP":"<public-ip>"}` | `{"IsTor":true,"IP":"<public-ip>"}` |
 
 ## What was not covered
 

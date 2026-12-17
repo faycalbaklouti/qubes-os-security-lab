@@ -12,5 +12,5 @@ mkdir -p ~/pub; cp id_confirm.pub id_life.pub id_dest.pub ~/pub/
 ls -lZ ~/.ssh/identities.d/work
 # same boot hook as the split_ssh Ansible role writes (roles/split_ssh/templates/rc-local-agents.j2)
 sudo mkdir -p /rw/config/rc.local.d
-printf '#!/bin/sh\nsystemctl --no-block restart split-ssh-agent@work.service\n' | sudo tee /rw/config/rc.local.d/30-split-ssh-vault.rc
+printf '#!/bin/sh\nsystemctl --no-block restart <email>\n' | sudo tee /rw/config/rc.local.d/30-split-ssh-vault.rc
 sudo chmod 0755 /rw/config/rc.local.d/30-split-ssh-vault.rc

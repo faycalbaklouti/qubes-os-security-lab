@@ -37,7 +37,7 @@ perf3bm dom0 (bare metal, boot_id `ef0697c8-6fe4-404b-a5cb-a2e10a927de9`, KSM of
 - #244 regression: `C-normal-pr244`, `F-C-normal-pr244` (both with `reload.txt`), `B-dnsup-pr244`, `E-dnsup-pr244`, `E-dnsdown-pr244`, all equal to main.
 - Both PRs merged on main: `*-comb` cases (plan `e2e/fw/plan2.txt`), same results as the PR heads.
 - Question on point 3 of #239: `harness/logs/nat-harness.log` (real mirage-nat 3.1.0 from the main build's duniverse; harness tier, not live) and `proof/mirage__qubes-mirage-firewall__243-244/question-239-point3.md`.
-- dnshole #14: `e2e/dh/out/{main,pr14,main-pass,pr14-pass}/` (`run.txt` probe results, `uplink.txt` what reached the netvm, `dnshole-console.txt`). main: `3b_sport53111_blocked_reused` -> `198.51.100.99` and the spoofed queries reach the netvm; #14: `127.0.0.1` and `Incorrect source IP 10.137.0.250 ... (dropping)`; `--pass=true` shows the same bypass on main (`93.184.215.14`) and the fix on #14.
+- dnshole #14: `e2e/dh/out/{main,pr14,main-pass,pr14-pass}/` (`run.txt` probe results, `uplink.txt` what reached the netvm, `dnshole-console.txt`). main: `3b_sport53111_blocked_reused` -> `198.51.100.99` and the spoofed queries reach the netvm; #14: `127.0.0.1` and `Incorrect source IP 10.137.0.250 ... (dropping)`; `--pass=true` shows the same bypass on main (`<public-ip>`) and the fix on #14.
 
 ## Judge queue (`/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/items/`)
 

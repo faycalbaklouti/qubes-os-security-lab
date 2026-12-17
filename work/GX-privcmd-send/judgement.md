@@ -58,15 +58,15 @@ restricted to DOMID_IDLE.
   wrapped prose at 72 cols (verbatim oops lines and URL whole). No Signed-off-by anywhere; RFC note + AI
   disclosure kept.
 - Recipients (get_maintainer.pl on c7e6e95444f8): To Juergen Gross, Stefano Stabellini; Cc Oleksandr
-  Tyshchenko, Jan Beulich, security@xenproject.org, xen-devel, LKML. Dropped konrad.wilk@oracle.com (550
-  bounce on 11 Dec), ian.campbell@citrix.com, mukesh.rathor@oracle.com (stale blame-only addresses).
-  For 11331e later: drop paul.durrant@citrix.com and boris.ostrovsky@oracle.com (blame-only, not in
+  Tyshchenko, Jan Beulich, security@xenproject.org, xen-devel, LKML. Dropped <email> (550
+  bounce on 11 Dec), <email>, <email> (stale blame-only addresses).
+  For 11331e later: drop <email> and <email> (blame-only, not in
   MAINTAINERS any more).
 
 ## Send attempt (16:41 UTC): NOT SENT
 - Mail lock taken, hydroxide serve swapped in, hsend.py run: Proton answered SMTP 554 "[2011] Sending limit
   has been reached! ... Please try again in a few hours". No message left the account (Message-ID
-  <179709370171.3630991.8976043919016028161@proton.me> was only generated; Proton may hold a draft copy).
+  <email> was only generated; Proton may hold a draft copy).
   Watcher hydroxide restored (SMTP 1025 closed). Nothing logged in ACTIONS.md / sent-ids.txt since nothing
   is public.
 - To retry unchanged after the limit resets: `bash /tmp/opencode/completion-20261212/GX-privcmd-send/send.sh`

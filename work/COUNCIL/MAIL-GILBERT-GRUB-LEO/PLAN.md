@@ -3,7 +3,7 @@
 ## Problem
 
 Leo Sandoval, a GRUB maintainer, wrote privately on 14 Dec 2026 16:52 UTC (Cc Marta Lewandowska). He
-forwarded our 12 Dec multiboot ELF patch from the old grub-devel@gnu.org list, pointed to GRUB's SECURITY
+forwarded our 12 Dec multiboot ELF patch from the old <email> list, pointed to GRUB's SECURITY
 guide for next time, asked for a merge request on gitlab.freedesktop.org and noted that the gnu.org list
 is deprecated. We can't open the merge request, so he needs the patches in a form a maintainer can use.
 

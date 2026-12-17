@@ -33,7 +33,7 @@ sys-net uplink (eth0): probe packets seen: 0
 After removing the typo:
 ```text
 systemctl restart whonix-firewall (config fixed): exit 0; state: active
-fetch through Tor (gateway SocksPort), attempt 1: curl exit 0 {"IsTor":true,"IP":"87.106.76.226"}
+fetch through Tor (gateway SocksPort), attempt 1: curl exit 0 {"IsTor":true,"IP":"<public-ip>"}
 ```
 
 </details>

@@ -3,7 +3,7 @@ import re, sys, json, subprocess, email, email.policy, os
 lane = "/srv/lanes/XEN-VTD-REPLY-20261214"
 mails = open(lane + "/XEN-VTD-REPLY-20261214.mails.txt", encoding="utf-8").read()
 jan = mails.split("===== INBOX #61", 1)[1].split("===== Sent #125", 1)[0]
-jan_body = jan.split("Message-ID: <c822ed52-ed27-4331-9a6f-3371bd00fd97@suse.com>", 1)[1].strip("\n")
+jan_body = jan.split("Message-ID: <email>", 1)[1].strip("\n")
 jan_lines = [l.rstrip() for l in jan_body.splitlines()]
 reply = open(lane + "/out/reply/reply.txt", encoding="utf-8").read()
 hdr, body = reply.split("\n\n", 1)

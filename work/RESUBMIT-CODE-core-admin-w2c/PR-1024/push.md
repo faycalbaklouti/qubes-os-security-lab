@@ -28,7 +28,7 @@ passes `style-check --kind issue`), so that the new body can link it.
 
 5. Push once:
 
-       git push --force-with-lease=fix/backup-target-vm-hang:255e6b4fd54d8cf0d7dda82e5ff7d8394370e1b1 git@github.com:faycalbaklouti/qubes-core-admin.git HEAD:fix/backup-target-vm-hang
+       git push --force-with-lease=fix/backup-target-vm-hang:255e6b4fd54d8cf0d7dda82e5ff7d8394370e1b1 <email>:faycalbaklouti/qubes-core-admin.git HEAD:fix/backup-target-vm-hang
 
 6. Title: `backup: don't hang on errors when writing to a qube [bug:mid]`, as on the PR; FACTS.md
    (section Title) leaves a wider title to the prose step. Body: from `PR-1024/FACTS.md`, checked with D6 and

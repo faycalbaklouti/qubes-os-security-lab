@@ -14,7 +14,7 @@ I ran current main (`2ea93b74`) and this branch (`db3cdc8d`) on bare-metal Qubes
 [WARNING] [unikernel] Incorrect source IP 10.137.0.250 in IP packet from 10.137.0.16 (dropping)
 ```
 
-With `--pass=true`, the same port reuse gave the real address of an unlisted name on main (`93.184.215.14`) and `127.0.0.1` with #14.
+With `--pass=true`, the same port reuse gave the real address of an unlisted name on main (`<public-ip>`) and `127.0.0.1` with #14.
 
 Everything else matched on both builds, in both modes: allowed and blocked names, DNS sent to port 5353 of the resolver address, non-DNS UDP and TCP to the resolver address (dropped, and #14 now logs them), ping to the resolver and to another host, and HTTP to another host. I didn't test the notification popup, `--subdomains=true`, or a real uplink.
 

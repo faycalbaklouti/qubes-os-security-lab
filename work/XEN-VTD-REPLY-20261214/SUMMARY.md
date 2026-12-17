@@ -26,7 +26,7 @@ them. So the non-security Xen fixes should stay in our tracker until it answers.
 ## Queue item
 
 `JUDGE-QUEUE/items/XEN-VTD-REPLY-20261214.json`, kind `mail-reply`, target Jan's message
-`<c822ed52-ed27-4331-9a6f-3371bd00fd97@suse.com>` in the thread rooted at our 0/2, `not_before`
+`<email>` in the thread rooted at our 0/2, `not_before`
 2026-12-14T14:00Z. It supersedes the held 2/2 plan in `held/XKe2e2-xen-xen-vtd-fault-regs-rmrr.md`.
 2/2 itself is prepared in `followup-2of2/` and goes out only if a maintainer asks for it.
 
@@ -38,7 +38,7 @@ shows no reply from us in the thread. The 2/2 follow-up isn't a duplicate becaus
 `LESSONS-FOR-XEN-KITS.md` covers the 10 Xen RFC kits waiting for 15 Dec 13:00Z:
 - Every kit should open with one or two specific questions; the lessons give each kit's question.
 - Every kit should drop the "please take it over under your own name" line, Cc Jan at
-  `jan@xenproject.org` instead of the departing suse address, and go out at most one per day.
+  `<email>` instead of the departing suse address, and go out at most one per day.
 - Hold the five non-security kits until Xen answers: gnttab-eperm, hvm-mtrr-save, hypfs-path-buffer,
   libxl-qmp-early-reply and vchan-socket-proxy-eagain.
 - The five security kits can still go out after the XSA check and after this reply: vpic, vcpu-time, ioreq,

@@ -11,7 +11,7 @@ Critic: openai/gpt-6.3-astra, "C, revised", 3 blocking points. `git diff --short
 ## NON-BLOCKING
 
 - Session ownership and scope: kept as is.
-- Action classification: accepted. Upload actions (`CREATED`, `UPLOAD`, `UPLOADED`) and lookup actions (`REQUESTED`, `RECEIVED`) are explicit lists; any other action (`IGNORE`, which tor 0.4.9.15 never sends, or a future one) reaches no remote client. Harness: `IGNORE of its own service doesn't reach qube B` PASS.
+- Action classification: accepted. Upload actions (`CREATED`, `UPLOAD`, `UPLOADED`) and lookup actions (`REQUESTED`, `RECEIVED`) are explicit lists; any other action (`IGNORE`, which tor <version> never sends, or a future one) reaches no remote client. Harness: `IGNORE of its own service doesn't reach qube B` PASS.
 - State lifetime: accepted. `recover_controller()` now says that `client_onions` and `client_lookups` stay, and why. Eviction check added to the harness (`after 1000 newer lookups, the first lookup's events no longer pass`).
 - Command recording: accepted. The `ServiceID` search runs only for `ADD_ONION` (`cmd == "ADD_ONION" and re.search(...)`). The rule's own response rewriter still runs after recording (harness: `PrivateKey still redacted`). The recorded `HSFETCH`/`DEL_ONION` argument is the client's, before any `replacement`; no shipped profile rewrites those two commands, and the commit message makes no claim about custom profiles.
 - Client classification and logging: "Loopback clients" accepted (comment and commit message). Logging the raw dropped event: rejected, to match the file's other debug lines ("dropped restricted stream event: " + `event.raw_content()`), which only print with `--debug`, where onion-grater already prints every request and response in full.

@@ -2,9 +2,9 @@
 
 Sent Mon, 14 Dec 2026 19:24:59 +0100 (18:24:59 UTC) by mail judge JQ-MAIL-REPLIES-20261214, session model Claude Opus 5.5 (anthropic/claude-opus-5-5). Record written 2026-12-14 18:27 UTC.
 
-Message-ID: `<179727269215.1770485.9557582006430474040@proton.me>`
-In-Reply-To: `<7ccbd919dc5e0d24a80668d021598fe6ba091c56.1797253098.git.contact@marulee.dev>` (his v3, 14 Dec 13:00 UTC, patchwork 15088961)
-References: `<20261213195808.1844-1-contact@marulee.dev> <7ccbd919dc5e0d24a80668d021598fe6ba091c56.1797253098.git.contact@marulee.dev>` (v1, then v3; v3's own References lists only v1)
+Message-ID: `<email>`
+In-Reply-To: `<email>` (his v3, 14 Dec 13:00 UTC, patchwork 15088961)
+References: `<email> <email>` (v1, then v3; v3's own References lists only v1)
 To: Yongjin Lee, Valentina Manea, Shuah Khan. Cc: Hongren Zheng, Greg Kroah-Hartman, linux-usb@vger.kernel.org, Sebastian Alba Vives (his recipients minus our address).
 Subject: Re: [PATCH v3] usbip: vhci: validate ISO responses before updating URB frames
 Plain text (text/plain; charset=utf-8; 8bit). No patch, no Tested-by/Reviewed-by/Signed-off-by, no link.
@@ -83,10 +83,10 @@ Written with AI assistance (tests by Claude Opus 5.5, text by Claude Fable 5.2, 
 
 ## Sending and verification
 
-- `flock .mail.lock`; `hydroxide-serve.sh` replaced the watcher's `hydroxide imap`; `hsend.py` (command of `yongjin-hsend-command.txt`, without `--dry-run`) printed `sent <179727269215.1770485.9557582006430474040@proton.me> refused={}`; `hydroxide-restore.sh`: `STOPPED_MINE 1770371`, `RESTORED hydroxide pid 1771813 under watcher 1666819`, `SMTP_1025_CLOSED`.
-- Sent folder: uid 130, Message-ID, From/To/Cc/Subject as planned, one text/plain part identical to the file. hydroxide's IMAP view shows no In-Reply-To/References on any message; the copy hsend.py built (`/tmp/opencode/completion-20261212/MAIL-YONGJIN-FABLE-sent/sent-0.eml`) has In-Reply-To `<7ccbd919dc5e0d24a80668d021598fe6ba091c56.1797253098.git.contact@marulee.dev>` and References `<20261213195808.1844-1-contact@marulee.dev> <7ccbd919dc5e0d24a80668d021598fe6ba091c56.1797253098.git.contact@marulee.dev>`.
-- On the list: lore files it inside the v3 thread (https://lore.kernel.org/linux-usb/179727269215.1770485.9557582006430474040@proton.me/, 18:25:03 UTC), so the threading headers arrived. Body on lore identical to the file after joining soft line breaks: True (Proton soft-wraps lines longer than about 78 columns, which here is only the disclosure line).
-- Logged: ACTIONS.md line of 18:26 UTC; `/home/user/perf2/mail/sent-ids.txt` line `USBIP-YL-reply-v3 <179727269215.1770485.9557582006430474040@proton.me>`.
+- `flock .mail.lock`; `hydroxide-serve.sh` replaced the watcher's `hydroxide imap`; `hsend.py` (command of `yongjin-hsend-command.txt`, without `--dry-run`) printed `sent <email> refused={}`; `hydroxide-restore.sh`: `STOPPED_MINE 1770371`, `RESTORED hydroxide pid 1771813 under watcher 1666819`, `SMTP_1025_CLOSED`.
+- Sent folder: uid 130, Message-ID, From/To/Cc/Subject as planned, one text/plain part identical to the file. hydroxide's IMAP view shows no In-Reply-To/References on any message; the copy hsend.py built (`/tmp/opencode/completion-20261212/MAIL-YONGJIN-FABLE-sent/sent-0.eml`) has In-Reply-To `<email>` and References `<email> <email>`.
+- On the list: lore files it inside the v3 thread (https://lore.kernel.org/linux-usb/<email>/, 18:25:03 UTC), so the threading headers arrived. Body on lore identical to the file after joining soft line breaks: True (Proton soft-wraps lines longer than about 78 columns, which here is only the disclosure line).
+- Logged: ACTIONS.md line of 18:26 UTC; `/home/user/perf2/mail/sent-ids.txt` line `USBIP-YL-reply-v3 <email>`.
 
 ## What the mail commits us to
 

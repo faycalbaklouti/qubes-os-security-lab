@@ -115,7 +115,7 @@ else
   echo "=== labfix (lab transport only) ==="
   sudo ln -sf /dev/null "$R/etc/systemd/system/initial-setup.service"
   sudo mkdir -p "$R/etc/systemd/system/getty.target.wants"
-  sudo ln -sf /usr/lib/systemd/system/serial-getty@.service "$R/etc/systemd/system/getty.target.wants/serial-getty@hvc1.service"
+  sudo ln -sf /usr/lib/systemd/system/serial-getty@.service "$R/etc/systemd/system/getty.target.wants/<email>"
   sudo ls -la "$R/etc/systemd/system/initial-setup.service" "$R/etc/systemd/system/getty.target.wants/" 2>&1
   [ -e "$R/etc/default/grub.u42-orig" ] || sudo cp -a "$R/etc/default/grub" "$R/etc/default/grub.u42-orig"
   sudo sed -i 's/ console=none//g; s/"console=none /"/g' "$R/etc/default/grub"

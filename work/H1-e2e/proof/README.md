@@ -1,7 +1,7 @@
 # End-to-end test: C xenstored use-after-free after XS_RELEASE with a stubdomain
 
 Result: the two xenstored RFC patches mailed on 12 Dec 2026 (cover letter
-`<179706346248.2832069.3370258683460011985@proton.me>`) hold up on a real Xen
+`<email>`) hold up on a real Xen
 host. Stock `staging` xenstored hits a heap use-after-free WRITE when an HVM
 guest with a device-model stubdomain soft-resets and then writes to its
 xenstore ring. The whole sequence (XS_SET_TARGET, XS_RELEASE, XS_INTRODUCE)

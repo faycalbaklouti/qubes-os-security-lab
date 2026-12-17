@@ -33,7 +33,7 @@ After, once the timer fired:
 dom0 rpmdb keys after the timer fired:
   7f3fada4  Qubes OS Release 4.3 Signing Key public key
   9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
-  e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+  e99d6ad1  Fedora (41) <email> public key
 --- the UpdateVM sends the devel build again
 qubes-dom0-update exit: 1
   errors: Error canonicalizing /var/tmp/qubes-updates-tmpygjietg8.UNTRUSTED/qubes-rpm-oxide-0.2.9-1.1.fc41.x86_64.rpm

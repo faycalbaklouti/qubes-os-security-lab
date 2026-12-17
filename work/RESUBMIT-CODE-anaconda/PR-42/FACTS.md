@@ -63,7 +63,7 @@ Decisive lines of the third arm (`proof/installs/changed-build/collect.log`):
 == keys in the RPM database of the installed system
 7f3fada4  Mon Dec 14 17:22:43 2026  Qubes OS Release 4.3 Signing Key public key
 9baef944  Mon Dec 14 17:22:43 2026  Qubes OS Release 4.3 Unstable Signing Key public key
-e99d6ad1  Mon Dec 14 17:22:43 2026  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+e99d6ad1  Mon Dec 14 17:22:43 2026  Fedora (41) <email> public key
 $ rpmcanon --allow-old-pkgs -- qubes-rpm-oxide-0.2.9-1.1.fc41.x86_64.rpm canon-qubes-rpm-oxide-0.2.9-1.1.fc41.x86_64.rpm
 Error canonicalizing file: No key available!
 exit 1
@@ -98,7 +98,7 @@ Decisive lines (`proof/first-boot/state.log`):
 == keys in the RPM database of dom0
 7f3fada4  Mon 14 Dec 2026 10:22:53 PM UTC  Qubes OS Release 4.3 Signing Key public key
 9baef944  Mon 14 Dec 2026 10:22:53 PM UTC  Qubes OS Release 4.3 Unstable Signing Key public key
-e99d6ad1  Mon 14 Dec 2026 10:22:53 PM UTC  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+e99d6ad1  Mon 14 Dec 2026 10:22:53 PM UTC  Fedora (41) <email> public key
 
 == initial setup
 initial-setup.service: enabled=disabled active=inactive result=success

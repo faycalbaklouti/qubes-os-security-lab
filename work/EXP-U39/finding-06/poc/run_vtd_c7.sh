@@ -6,7 +6,7 @@ tag="$1"; port="$2"; inst="c7vtd-${tag}"
 RDIR="$BASE/runs/$inst"
 cleanup() { "$BASE/vm_ctl.sh" stop "$inst" 2>/dev/null || true; }
 trap cleanup EXIT
-SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -p $port root@127.0.0.1"
+SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -p $port <email>"
 qmon() {
   python3 - "$RDIR/mon.sock" "$1" <<'PY'
 import socket, sys, time

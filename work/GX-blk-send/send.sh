@@ -16,13 +16,13 @@ ss -ltn | grep -q '127.0.0.1:1025 ' || { echo "SMTP not up"; cat /tmp/opencode/g
 SERVE=$(pgrep -f '^/home/user/.local/bin/hydroxide .* serve$' | head -1)
 echo "serve pid $SERVE"
 python3 $M/hsend.py --out-dir /tmp/opencode/gxbs/sent-front \
-  --to 'Juergen Gross <jgross@suse.com>' --to 'Stefano Stabellini <sstabellini@kernel.org>' \
-  --to 'Roger Pau Monné <roger@xenproject.org>' --to 'Jens Axboe <axboe@kernel.dk>' \
-  --cc 'Oleksandr Tyshchenko <oleksandr_tyshchenko@epam.com>' --cc 'Jan Beulich <jbeulich@suse.com>' \
+  --to 'Juergen Gross <email>' --to 'Stefano Stabellini <email>' \
+  --to 'Roger Pau Monné <email>' --to 'Jens Axboe <email>' \
+  --cc 'Oleksandr Tyshchenko <email>' --cc 'Jan Beulich <email>' \
   --cc xen-devel@lists.xenproject.org --cc linux-block@vger.kernel.org \
   xen-blkfront/0000-cover-letter.patch xen-blkfront/0001-*.patch xen-blkfront/0002-*.patch || exit 2
 python3 $M/hsend.py --out-dir /tmp/opencode/gxbs/sent-back \
-  --to 'Roger Pau Monné <roger@xenproject.org>' --to 'Jens Axboe <axboe@kernel.dk>' \
-  --cc 'Juergen Gross <jgross@suse.com>' --cc xen-devel@lists.xenproject.org --cc linux-block@vger.kernel.org \
+  --to 'Roger Pau Monné <email>' --to 'Jens Axboe <email>' \
+  --cc 'Juergen Gross <email>' --cc xen-devel@lists.xenproject.org --cc linux-block@vger.kernel.org \
   xen-blkback/0001-*.patch || exit 3
 echo SEND_DONE

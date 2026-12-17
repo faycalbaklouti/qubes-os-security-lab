@@ -9,8 +9,8 @@ qvm-run -p -u root --no-gui $VM 'qubesdb-write "/qubes-usb-devices/1-9/desc" "de
 sleep 3; qvm-device usb list | grep $VM; qvm-device block list | grep $VM
 U="runuser -u user -- env XDG_RUNTIME_DIR=/run/user/1000"
 menu_shots(){ # $1 tag
-  $U systemctl --user daemon-reload; $U systemctl --user restart qubes-widget@qui-devices.service; sleep 15
-  echo "   widget: $($U systemctl --user is-active qubes-widget@qui-devices.service) pid $(pgrep -u user -f 'python3 /usr/bin/qui-devices')"
+  $U systemctl --user daemon-reload; $U systemctl --user restart <email>; sleep 15
+  echo "   widget: $($U systemctl --user is-active <email>) pid $(pgrep -u user -f 'python3 /usr/bin/qui-devices')"
   for try in 1 2 3; do
     I=$(asuser timeout 5 xdotool search --class qui-devices | head -1); eval $(asuser timeout 5 xdotool getwindowgeometry --shell $I)
     asuser timeout 5 xdotool mousemove $((X+10)) $((Y+11)) sleep 0.3 click 1; sleep 3
@@ -26,7 +26,7 @@ menu_shots(){ # $1 tag
   asuser timeout 5 python3 /var/tmp/l2e/orwins.py qui-devices | awk '$4>100 && $5>40' | sed 's/^/   OR window: /'
   bash $B/shot.sh $S/366-$1-submenu.png
   asuser timeout 5 xdotool key Escape; sleep 0.5; asuser timeout 5 xdotool key Escape
-  $U journalctl --user -u qubes-widget@qui-devices.service --since "-40s" --no-pager | grep -iE "Traceback|Error" | head -5 | sed 's/^/   journal: /'
+  $U journalctl --user -u <email> --since "-40s" --no-pager | grep -iE "Traceback|Error" | head -5 | sed 's/^/   journal: /'
 }
 for build in stock bpdlm366; do
   echo; echo "######## $build"
@@ -37,5 +37,5 @@ for build in stock bpdlm366; do
 done
 echo; echo "######## restore"
 bash $B/pkg.sh set stock '^qubes-desktop-linux-manager$' >/dev/null 2>&1; bash $B/pkg.sh check stock '^qubes-desktop-linux-manager$'; rpm -V qubes-desktop-linux-manager && echo "rpm -V clean"
-$U systemctl --user restart qubes-widget@qui-devices.service
+$U systemctl --user restart <email>
 qvm-shutdown --wait $VM; echo "$VM shut down"

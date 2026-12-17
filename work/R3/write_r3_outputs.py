@@ -30,7 +30,7 @@ usbip_notes = """# Linux `usbip` mailing-list replies and kernel-source verifica
 
 ## 1. Maintainer rejection on `linux-usb` — Class (e), no reply queued
 
-Greg Kroah-Hartman (`gregkh@linuxfoundation.org`) replied twice on `2026-12-12` at `16:07 UTC` to `[RFC PATCH v2 0/4..4/4] usbip: fix residual wire length, ISO and flag checks` (`<179705376184.2692759.3157093445238577862@proton.me>`):
+Greg Kroah-Hartman (`<email>`) replied twice on `2026-12-12` at `16:07 UTC` to `[RFC PATCH v2 0/4..4/4] usbip: fix residual wire length, ISO and flag checks` (`<email>`):
 
 - `<2026121254-aversion-itinerary-3170@gregkh>` (`16:07:16 UTC`, on `v2 4/4`, NNTP `org.kernel.vger.linux-usb:139561`):
   > Sorry, but no, this is not how kernel development works at all.
@@ -43,21 +43,21 @@ Action under `REVIEW-RULES.md` item 4 and `AGENTS.md` rule 7a:
 - Surface to the user/orchestrator: upstream Linux `usbip` submission is blocked on the kernel's real-name DCO requirement unless a known-identity contributor signs off independently.
 
 Raw archived messages on AWS:
-- `/srv/qubes-lab/runs/completion-20261212/R3/mail-archives/nntp-org.kernel.vger.linux-usb-139561-2026121254-aversion-itinerary-3170@gregkh.eml`
-- `/srv/qubes-lab/runs/completion-20261212/R3/mail-archives/nntp-org.kernel.vger.linux-usb-139562-2026121222-prism-refining-4f02@gregkh.eml`
+- `/srv/qubes-lab/runs/completion-20261212/R3/mail-archives/<email>`
+- `/srv/qubes-lab/runs/completion-20261212/R3/mail-archives/<email>`
 
-## 2. Automated `sashiko-bot@kernel.org` reviews — verified against Linux kernel source
+## 2. Automated `<email>` reviews — verified against Linux kernel source
 
-`sashiko-bot@kernel.org` posted automated reviews on `usbip v2` (`13:59-14:03 UTC`, NNTP `#139538..#139541`) and on the second series `[RFC PATCH 0/4..4/4] usbip: fix use-after-free and cleanup bugs in stub and vhci` (`18:48-18:53 UTC`, NNTP `#139589..#139592`). No mail reply is owed to the bot (and reposting to `linux-usb` is off the table per section 1), so we verified every non-DCO technical point against `drivers/usb/` in `/srv/qubes-lab/runs/full-tcb-proof-20261210/track-14/linux-src` for tracker maintenance (`patches/verified/linux-usbip-v2/` and `proofs/linux__usbip__stub-rx-vhci-four-fixes/`):
+`<email>` posted automated reviews on `usbip v2` (`13:59-14:03 UTC`, NNTP `#139538..#139541`) and on the second series `[RFC PATCH 0/4..4/4] usbip: fix use-after-free and cleanup bugs in stub and vhci` (`18:48-18:53 UTC`, NNTP `#139589..#139592`). No mail reply is owed to the bot (and reposting to `linux-usb` is off the table per section 1), so we verified every non-DCO technical point against `drivers/usb/` in `/srv/qubes-lab/runs/full-tcb-proof-20261210/track-14/linux-src` for tracker maintenance (`patches/verified/linux-usbip-v2/` and `proofs/linux__usbip__stub-rx-vhci-four-fixes/`):
 
-1. **`usbip v2 2/4` commit message example (`<sashiko-outbox-265620@kernel.org>`, Low) — CONFIRMED (commit text only):**
+1. **`usbip v2 2/4` commit message example (`<email>`, Low) — CONFIRMED (commit text only):**
    `proc_do_submiturb()` in `drivers/usb/core/devio.c:1742-1744` rejects `uurb->number_of_packets > 128` with `-EINVAL`. The `u64` accumulator fix in `usbip_recv_iso()` is still valid for kernel-driver ISO URBs (`USBIP_MAX_ISO_PACKETS`) and crafted wire `CMD_SUBMIT` PDUs, not `usbfs`.
-2. **`stub-rx-vhci 3/4` (`stub_rx.c` `err_urb:`, `<sashiko-outbox-265920@kernel.org>`, Medium) — CONFIRMED (standalone patch interaction):**
+2. **`stub-rx-vhci 3/4` (`stub_rx.c` `err_urb:`, `<email>`, Medium) — CONFIRMED (standalone patch interaction):**
    In the `!support_sg` `for_each_sg()` loop, `usbip_pack_pdu()` translates a peer's `USBIP_URB_FREE_BUFFER` into `URB_FREE_BUFFER` (`usbip_common.c:393`) and sets `priv->urbs[i]->transfer_buffer = sg_virt(sg)`. Without `usbip v2 3/4` applied first, if `usb_alloc_urb()` fails on iteration `i > 0`, `usb_free_urb()` in `err_urb:` calls `kfree(sg_virt(sg))` on `sgl_alloc()` pages before `sgl_free(sgl)`. Fix for tracker patch: clear `priv->urbs[i]->transfer_buffer = NULL;` (or `&= ~URB_FREE_BUFFER`) before `usb_free_urb()`.
-3. **`stub-rx-vhci 4/4` (`vhci_hcd.c` `vhci_giveback_unlinked_urbs()`, `<sashiko-outbox-265927@kernel.org>`, Medium/Low) — CONFIRMED:**
+3. **`stub-rx-vhci 4/4` (`vhci_hcd.c` `vhci_giveback_unlinked_urbs()`, `<email>`, Medium/Low) — CONFIRMED:**
    - `vhci_tx.c:91-92` sets `URB_DMA_MAP_SG` when `urb->num_sgs != 0` without DMA-mapping `urb->sg`, and `vhci_rx.c:98-99` clears `URB_DMA_MAP_SG` before `usb_hcd_giveback_urb()`. Giving back an SG URB from `vdev->priv_rx` without `if (urb->num_sgs) urb->transfer_flags &= ~URB_DMA_MAP_SG;` leaves `URB_DMA_MAP_SG` set for `usb_hcd_unmap_urb_for_dma()`. (Pre-existing `vhci_cleanup_unlink_list()` has the same omission.)
    - `vhci_urb_enqueue()` (`vhci_hcd.c:835-840`) keeps IRQs disabled across `usb_hcd_giveback_urb()` (`spin_unlock(&vhci->lock)` inside `spin_lock_irqsave`), whereas `vhci_cleanup_unlink_list()` (`vhci_hcd.c:1008-1010`) and our new helper used `spin_unlock_irqrestore`. Splicing unlinked `vhci_priv` entries onto a local `LIST_HEAD` with `list_for_each_entry_safe()` in one pass and keeping IRQs disabled across `usb_hcd_giveback_urb()` fixes both the atomic-giveback contract and the `O(N * M)` `goto restart` rescan.
-4. **`stub-rx-vhci 1/4` (`stub_rx.c` `stub_recv_cmd_unlink()`, `<sashiko-outbox-265923@kernel.org>`, Medium) — CONFIRMED (hardening improvement):**
+4. **`stub-rx-vhci 1/4` (`stub_rx.c` `stub_recv_cmd_unlink()`, `<email>`, Medium) — CONFIRMED (hardening improvement):**
    `kmalloc_objs(*urbs, nr_urbs, GFP_ATOMIC)` under `sdev->priv_lock` can fail under memory pressure on large split-SG requests and trigger `SDEV_EVENT_ERROR_MALLOC` (`SDEV_ST_ERROR`). Using a single-URB stack pointer when `nr_urbs == 1` (or refcounting `stub_priv`) avoids `GFP_ATOMIC` failure on the common path.
 """
 open(f"{BASE}/usbip-review-notes.md", "w").write(usbip_notes)
@@ -275,29 +275,29 @@ lines.append("- `lists.xenproject.org/archives/html/xen-devel/2026-12/` (`930` m
 lines.append("| Thread / Series | List / Target | Class | Archive & Reply Evidence | Action queued |")
 lines.append("|---|---|---|---|---|")
 MAIL_ROWS = [
-    ("`usbip` bounds/ISO/flags v2 (`0/4..4/4`, `<179705376184.2692759.3157093445238577862@proton.me>`)", "`linux-usb`", "`(e)`",
+    ("`usbip` bounds/ISO/flags v2 (`0/4..4/4`, `<email>`)", "`linux-usb`", "`(e)`",
      "**Greg Kroah-Hartman** rejected anonymous unsigned patches at 16:07Z: `<2026121254-aversion-itinerary-3170@gregkh>` (NNTP `#139561` on 4/4: 'Sorry, but no, this is not how kernel development works at all.') and `<2026121222-prism-refining-4f02@gregkh>` (NNTP `#139562` on 0/4: 'Nope, not allowed at all for obvious reasons.'); `sashiko-bot` `#139538..139541` flagged missing DCO + `usbfs` 128-pkt commit-msg example",
      "None (never argue per rule 4/7a; recorded in `usbip-review-notes.md` & surfaced to user)"),
-    ("`usbip` stub_rx/vhci UAF & cleanup (`0/4..4/4`, `<179707125195.2941208.7396187423049414477@proton.me>`)", "`linux-usb`", "`(f)` / `(e)`",
+    ("`usbip` stub_rx/vhci UAF & cleanup (`0/4..4/4`, `<email>`)", "`linux-usb`", "`(f)` / `(e)`",
      "Archived on lore NNTP `#139584..139588`; 0 human replies; `sashiko-bot` `#139589..139592` (18:48-18:53Z) flagged missing DCO + verified technical findings on 1/4 (`GFP_ATOMIC`), 3/4 (`err_urb` `URB_FREE_BUFFER` SG `kfree`), 4/4 (`URB_DMA_MAP_SG` + IRQ-disabled giveback)",
      "None on list (Greg KH rejected unsigned `usbip` patches at 16:07Z); kernel-verified errata saved in `usbip-review-notes.md`"),
-    ("`usbip` bounds/ISO/flags v1 (`0/4..4/4`, `<179702178325.2144882.12541772547559263173@proton.me>`)", "`linux-usb`", "`(f)`",
+    ("`usbip` bounds/ISO/flags v1 (`0/4..4/4`, `<email>`)", "`linux-usb`", "`(f)`",
      "Superseded by v2; only `sashiko-bot` `#139427..139430` (already fixed in v2)", "None"),
-    ("`xencrsh` blkif & VPD (`0/2..2/2`, `<179702190446.2145440.3171886955490879524@proton.me>` + v2 1/2)", "`win-pv-devel`", "`(f)`",
-     "Tu Dinh [msg00075.html](https://lists.xenproject.org/archives/html/win-pv-devel/2026-12/msg00075.html) (11 Dec 20:53Z) answered 12 Dec 07:05Z (`<179705914649.2751945.9377829837413061700@proton.me>`, in non-subscriber list moderation); 0 newer messages (`msg00075` is latest)",
+    ("`xencrsh` blkif & VPD (`0/2..2/2`, `<email>` + v2 1/2)", "`win-pv-devel`", "`(f)`",
+     "Tu Dinh [msg00075.html](https://lists.xenproject.org/archives/html/win-pv-devel/2026-12/msg00075.html) (11 Dec 20:53Z) answered 12 Dec 07:05Z (`<email>`, in non-subscriber list moderation); 0 newer messages (`msg00075` is latest)",
      "None (already answered)"),
-    ("`xenvif` GSO RX validation (`<179711007295.3734553.2199098032049235609@proton.me>`, sent 21:15Z)", "`win-pv-devel`", "`(f)`",
+    ("`xenvif` GSO RX validation (`<email>`, sent 21:15Z)", "`win-pv-devel`", "`(f)`",
      "Sent 21:15Z, held in `win-pv-devel` non-subscriber moderation; 0 replies (note: Tu Dinh has related `[PATCH v2 08/26]` in `msg00056.html`)", "None"),
-    ("`xen-blkback` halted ring / idle wakeups (`0/2..2/2`, `<179697602708.1478284.7239849330416841768@proton.me>`)", "`xen-devel`, `linux-block`", "`(e)`",
+    ("`xen-blkback` halted ring / idle wakeups (`0/2..2/2`, `<email>`)", "`xen-devel`, `linux-block`", "`(e)`",
      "Roger Pau Monne [msg00788.html](https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg00788.html) & [msg00800.html](https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg00800.html) (11 Dec, declined taking unsigned patch under his name) already answered 11 Dec; 0 new replies",
      "None (closed)"),
-    ("`xen-netback` xdp-headroom & Toeplitz (`1/2..2/2`, `<179702565712.2219494.5777281738138446436@proton.me>`)", "`xen-devel`, `netdev`", "`(f)`",
+    ("`xen-netback` xdp-headroom & Toeplitz (`1/2..2/2`, `<email>`)", "`xen-devel`, `netdev`", "`(f)`",
      "`netdev-bot+sinfo` (`msg00917.html` / NNTP `#1320285`) already answered 12 Dec 06:06Z (`msg00887.html` / NNTP `#1320286`); 0 human replies", "None"),
-    ("`tools/libs/vchan` init cleanup (`<179697601127.1478221.11641778781224378619@proton.me>`)", "`xen-devel`", "`(f)`",
+    ("`tools/libs/vchan` init cleanup (`<email>`)", "`xen-devel`", "`(f)`",
      "Archived at [msg00784.html](https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg00784.html); 0 replies", "None"),
-    ("`xen/evtchn` BIND_STATIC & STATUS (`0/2..2/2`, `<179702185684.2145175.6463388890604751600@proton.me>`)", "`xen-devel`", "`(f)`",
+    ("`xen/evtchn` BIND_STATIC & STATUS (`0/2..2/2`, `<email>`)", "`xen-devel`", "`(f)`",
      "Archived at `msg00838..00840.html`; 0 replies", "None"),
-    ("`tools/xenconsoled` log cap (`<179702206591.2146451.14048442832911466255@proton.me>`)", "`xen-devel`", "`(f)`",
+    ("`tools/xenconsoled` log cap (`<email>`)", "`xen-devel`", "`(f)`",
      "Archived at `msg00841.html`; 0 replies", "None"),
     ("`x86/ioreq`, `x86/hvm` (superseded by XSA-549), `x86/passthrough pt_irq` (`msg00877..00879.html`)", "`xen-devel`", "`(f)`",
      "Archived at `msg00877..00879.html` (08:18Z XSA-549 withdrawal reply `<179706351617...>` in moderation); 0 external replies", "None"),
@@ -305,17 +305,17 @@ MAIL_ROWS = [
      "Archived at `msg00880..00884.html` (+ `security@` Cc replies `msg00911..00912.html`); 0 external replies", "None"),
     ("`tools/xenstored` `XS_RELEASE` stubdom (`0/2..2/2` `msg00908..00910` + E2E follow-up `msg00919`)", "`xen-devel`", "`(f)`",
      "Archived at `msg00908..00910.html` & `msg00919.html`; 0 external replies", "None"),
-    ("`xen/gntalloc` (`<179709123459.3605882.12490489379420868693@proton.me>`) & `x86/xen` discontig (`<179709124982.3606079.13368049057778547303@proton.me>`)", "`xen-devel`, `LKML`", "`(f)`",
+    ("`xen/gntalloc` (`<email>`) & `x86/xen` discontig (`<email>`)", "`xen-devel`, `LKML`", "`(f)`",
      "Archived at `msg00902..00903.html` (NNTP `#707166..707167`); 0 replies", "None"),
     ("`xen-blkfront` (`0/2..2/2` `msg00904..00906`) & `xen-blkback` ring active (`msg00907`)", "`xen-devel`, `linux-block`", "`(f)`",
      "Archived at `msg00904..00907.html` (NNTP `linux-block` `#152657..152660`); 0 replies", "None"),
-    ("`xen/privcmd` `mremap` (`<179710951130.3730541.16511326580612760178@proton.me>`) & `mmap_resource` (`<179710958040.3731173.1329525945302665159@proton.me>`)", "`xen-devel`, `LKML`", "`(f)`",
+    ("`xen/privcmd` `mremap` (`<email>`) & `mmap_resource` (`<email>`)", "`xen-devel`, `LKML`", "`(f)`",
      "Archived at `msg00921..00922.html` (NNTP `#707185..707186`); 0 replies", "None"),
-    ("`x86/viridian` `start_stimer` (`<179710976338.3732406.5946460840315570186@proton.me>`)", "`xen-devel`", "`(f)`",
+    ("`x86/viridian` `start_stimer` (`<email>`)", "`xen-devel`", "`(f)`",
      "Archived at `msg00923.html`; 0 replies", "None"),
-    ("`xen-netback` ctrl ring (`<179710989817.3733247.18008165618947494723@proton.me>`) & `xen-netfront` RX (`<179710996930.3733725.12311529091625463099@proton.me>`)", "`xen-devel`, `netdev`", "`(f)`",
+    ("`xen-netback` ctrl ring (`<email>`) & `xen-netfront` RX (`<email>`)", "`xen-devel`, `netdev`", "`(f)`",
      "Archived at `msg00924..00925.html` (NNTP `netdev` `#1320543..1320544`); 0 replies", "None"),
-    ("`VT-d` fault regs & RMRR (`0/2` `<179711021235.3735659.5086459426218107048@proton.me>`, `1/2` `<179711021235.3735659.13639715847617383918@proton.me>`)", "`xen-devel`", "`(f)`",
+    ("`VT-d` fault regs & RMRR (`0/2` `<email>`, `1/2` `<email>`)", "`xen-devel`", "`(f)`",
      "Archived at `msg00926..00927.html` (0 replies; 2/2 held by Proton 554 limit, tracked in `JUDGE-QUEUE/held/XKe2e2-xen-xen-vtd-fault-regs-rmrr.md`)", "None (mail drain scheduled)"),
     ("GRUB Multiboot ELF & Xen cmdline (`<179704986062...>` on `gnu.org`; `<179706402945...>` + E2E `<179707812793...>` on `freedesktop.org`)", "`grub-devel`", "`(f)`",
      "GNU copy archived at [2026-12/msg00015.html](https://lists.gnu.org/archive/html/grub-devel/2026-12/msg00015.html) (0 follow-ups); freedesktop copies still in list moderation (`lore.freedesktop.org/grub-devel/new.atom`); 0 replies", "None"),
@@ -367,7 +367,7 @@ triage = {
         },
         "mail_threads": {
             "total_series_checked": len(MAIL_ROWS),
-            "lore_http_status": "HTTP 200 Anubis bot challenge on single test fetch https://lore.kernel.org/all/179702178325.2144882.12541772547559263173@proton.me/; bypassed cleanly via official NNTP nntp.lore.kernel.org:119 (49/51 Message-IDs archived)",
+            "lore_http_status": "HTTP 200 Anubis bot challenge on single test fetch https://lore.kernel.org/all/<email>/; bypassed cleanly via official NNTP nntp.lore.kernel.org:119 (49/51 Message-IDs archived)",
             "class_a_change_requested": 0,
             "class_b_unanswered_question": 0,
             "class_e_rejected_or_declined": 2,
@@ -380,7 +380,7 @@ triage = {
     ],
     "needs_user_or_orchestrator": [
         "Greg Kroah-Hartman rejected anonymous unsigned Linux usbip v2 patches on linux-usb (2026-12-12 16:07Z, <2026121254-aversion-itinerary-3170@gregkh> and <2026121222-prism-refining-4f02@gregkh>) for lacking a real-name DCO Signed-off-by. Per REVIEW-RULES.md (e) and AGENTS.md rule 7a, no reply was queued and no unsigned patches should be resent to linux-usb.",
-        "sashiko-bot@kernel.org automated reviews on usbip stub-rx-vhci (18:48-18:53Z) identified genuine standalone patch bugs in 3/4 (err_urb URB_FREE_BUFFER kfree on SG pages) and 4/4 (URB_DMA_MAP_SG not cleared on priv_rx SG giveback + IRQs enabled across usb_hcd_giveback_urb), verified against kernel source in /srv/qubes-lab/runs/completion-20261212/R3/usbip-review-notes.md for tracker patch errata."
+        "<email> automated reviews on usbip stub-rx-vhci (18:48-18:53Z) identified genuine standalone patch bugs in 3/4 (err_urb URB_FREE_BUFFER kfree on SG pages) and 4/4 (URB_DMA_MAP_SG not cleared on priv_rx SG giveback + IRQs enabled across usb_hcd_giveback_urb), verified against kernel source in /srv/qubes-lab/runs/completion-20261212/R3/usbip-review-notes.md for tracker patch errata."
     ],
     "lab_vms_created": []
 }

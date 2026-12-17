@@ -9,7 +9,7 @@ Shared userland packaging rules live in [`../FAMILY.md`](../FAMILY.md). This gui
 - **No linter configs or lint CI:** `.gitlab-ci.yml` includes only `/r4.2/gitlab-{base,host}.yml`.
 - **Patches and scripts:** All 65 patches (`openssh-*.patch`, `pam_ssh_agent_auth-*.patch`), PAM configs (`sshd.pam`, `ssh-keycat.pam`), systemd units, and shell scripts (`sshd-keygen` and `ssh-host-keys-migration.sh`, both `#!/bin/bash` with 6-7 pre-existing `shellcheck` warnings) are unmodified Fedora SRPM imports. Keep diffs minimal against Fedora's packaging.
 - **Untrusted inputs:** Dual source verification in `.qubesbuilder:7-14`:
-  - `openssh-@VERSION@p1.tar.gz`: detached OpenPGP `signature:` (`.asc`) verified against checked-in `gpgkey-736060BA.gpg`.
+  - `openssh-@<email>`: detached OpenPGP `signature:` (`.asc`) verified against checked-in `gpgkey-736060BA.gpg`.
   - `pam_ssh_agent_auth-0.10.4.tar.gz`: `sha512: pam_ssh_agent_auth-0.10.4.tar.gz.sha512`.
 
 ## 3. Tests and CI

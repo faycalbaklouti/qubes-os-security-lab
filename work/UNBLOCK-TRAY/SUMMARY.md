@@ -11,7 +11,7 @@
 
 - Host: Bare-metal Qubes OS 4.3.2 `dom0` (`boot_id 2b9452b8-8c8e-474c-81a2-e988c10e27da`, `/sys/kernel/mm/ksm/run = 0`)
 - Hypervisor & kernel: Xen `4.19.6`, Linux `6.18.64-1.qubes.fc41.x86_64`
-- Desktop stack: `X.Org X Server 1.21.1.23` (`:0`, `1024x768`), `xfce4-panel 4.18.6` (`libsystray.so` `wrapper-2.0` owning `_NET_SYSTEM_TRAY_S0`)
+- Desktop stack: `X.Org X Server <public-ip>` (`:0`, `1024x768`), `xfce4-panel 4.18.6` (`libsystray.so` `wrapper-2.0` owning `_NET_SYSTEM_TRAY_S0`)
 - Stock RPMs (`rpm -V` clean before and after): `qubes-gui-daemon-4.3.20-1.fc41.x86_64` (`qubes-guid` SHA-256 `dbc928611de9af1ab51e73edc26baab748d7fe9e694e9213d744c93c5fdc2d04`)
 - Patched RPMs (`rpms/qubes-gui-daemon-4.3.20-1.trayfix.fc41.x86_64.rpm`): `v4.3.20` + `/srv/qubes-lab/runs/completion-20261212/EXP-U10-ver/patches/f02-qubes-gui-daemon-trayicon-bounded-pixmap.patch` (`qubes-guid` SHA-256 `7ee25d7e1c4f3d2eace835668ad5708f601a0c2c53a85e5080d131fa4fdb8510`)
 - Throwaway AppVM: `e2e-tray-app` (`fedora-44-xfce`, orange label `0xf57900`, `netvm=""`, `network-manager` service enabled, XDG autostart running `nm-applet` and `/rw/usrlocal/bin/guest_tray_driver.py`; removed during cleanup)

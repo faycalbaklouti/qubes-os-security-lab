@@ -15,7 +15,7 @@ A compromised client qube with access to a split-ssh agent can sign with keys he
    mkdir -m 0700 -p ~/.ssh/identities.d/work && cd ~/.ssh/identities.d/work
    ssh-keygen -q -t ed25519 -N '' -f id_life
    echo '-t 30' > id_life.ssh-add-option
-   sudo systemctl restart split-ssh-agent@work.service   # what the split_ssh Ansible role runs at every boot
+   sudo systemctl restart <email>   # what the split_ssh Ansible role runs at every boot
    sleep 40; split-ssh list work
    sudo ausearch -m avc -ts boot -c start-agent
    ```
@@ -60,7 +60,7 @@ id_confirm.ssh-add-option: -c
 id_life.ssh-add-option: -t 30
 id_dest.ssh-add-option: -h github.com
 #!/bin/sh
-systemctl --no-block restart split-ssh-agent@work.service
+systemctl --no-block restart <email>
 active
 
 ### A3. SHIPPED: vault rebooted, keys loaded by the service at boot; 45 s later

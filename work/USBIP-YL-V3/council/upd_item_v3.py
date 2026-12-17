@@ -13,7 +13,7 @@ d = {
  "id": "USBIP-YL-reply",
  "lane": "USBIP-YL-V3",
  "kind": "mail-reply",
- "target": "<7ccbd919dc5e0d24a80668d021598fe6ba091c56.1797253098.git.contact@marulee.dev> (linux-usb, Yongjin Lee, "
+ "target": "<email> (linux-usb, Yongjin Lee, "
            "\"[PATCH v3] usbip: vhci: validate ISO responses before updating URB frames\", 14 Dec 2026 13:00 UTC, "
            "patchwork 15088961)",
  "planned": [f"{LD}/reply-v3.txt", f"{LD}/planned/recipients.txt", f"{LD}/planned/hsend-command.txt"],

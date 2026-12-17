@@ -129,7 +129,7 @@ rc=1
 # [before] regression: an official Arch package signature still verifies
 $ pacman-key --verify /var/tmp/test/official/which-2.25-1-x86_64.pkg.tar.zst.sig
 ==> Checking /var/tmp/test/official/which-2.25-1-x86_64.pkg.tar.zst.sig... (detached)
-gpg: Good signature from "Tobias Powalowski <tobias.powalowski@googlemail.com>" [unknown]
+gpg: Good signature from "Tobias Powalowski <email>" [unknown]
 rc=0
 $ pacman-key --list-keys | grep -c "^pub"
 183
@@ -220,7 +220,7 @@ rc=1
 # [after] regression: an official Arch package signature still verifies
 $ pacman-key --verify /var/tmp/test/official/which-2.25-1-x86_64.pkg.tar.zst.sig
 ==> Checking /var/tmp/test/official/which-2.25-1-x86_64.pkg.tar.zst.sig... (detached)
-gpg: Good signature from "Tobias Powalowski <tobias.powalowski@googlemail.com>" [unknown]
+gpg: Good signature from "Tobias Powalowski <email>" [unknown]
 rc=0
 $ pacman-key --list-keys | grep -c "^pub"
 183

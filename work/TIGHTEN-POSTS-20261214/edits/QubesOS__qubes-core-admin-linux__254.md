@@ -27,7 +27,7 @@ qubes-core-dom0-linux-kernel-install-4.4.1-1.r2v2.fc41.x86_64
 qubes-release-4.3-6.fc41.noarch
 qubes-utils-libs-4.3.20-1.fc41.x86_64
 rpm-4.20.1-1.fc41.x86_64
-dnf5-5.2.17.0-1.fc41.x86_64
+dnf5-<public-ip>-1.fc41.x86_64
 xen-hypervisor-4.19.6-7.fc41.x86_64
 qubes-rpm-oxide-0.2.9-1.fc41.x86_64
 tzdata-2025b-1.fc41.noarch
@@ -37,7 +37,7 @@ keys in dom0's RPM database:
   93717b0f  Test key standing in for the Qubes OS 4.4 release key (lab only) <lab-test@invalid> public key
   9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
   b8d0b898  Qubes OS Release 4.3 Community Templates Signing Key public key
-  e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+  e99d6ad1  Fedora (41) <email> public key
 1e6422b7eddc414d67fb40c6ee329f3d6b87f45253eb1e509c19d4605e0a8705  /usr/bin/qubes-dom0-update
 d636c68f61634a8da9f0d547093e51606626b653887f5a44725bae15269a054d  /usr/libexec/qubes/qubes-receive-updates
 bc53ff79fac76994909fa8cdcd8f126e9f85ad72c8fc1313a33db37512d669de  /usr/lib/qubes/qubes-export-repo-keys
@@ -62,7 +62,7 @@ EOF
   $ qubes-dom0-update --clean --downloadonly -y
   keyring.asc while qubes-dom0-update runs: mode 644, keys:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | Using sys-firewall as UpdateVM for Dom0
     | Downloading updates. This may take a while...
     | 
@@ -95,7 +95,7 @@ EOF
   $ qubes-dom0-update --clean --downloadonly -y
   keyring.asc while qubes-dom0-update runs: mode 644, keys:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | Using sys-firewall as UpdateVM for Dom0
     | Downloading updates. This may take a while...
     | 
@@ -109,7 +109,7 @@ EOF
   keyring.asc while qubes-dom0-update runs: mode 644, keys:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
     9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | Using sys-firewall as UpdateVM for Dom0
     | Downloading updates. This may take a while...
     | Updating and loading repositories:
@@ -125,7 +125,7 @@ EOF
   $ qubes-dom0-update --clean --best --allowerasing -y --action=update --releasever=4.4 qubes-release
   keyring.asc while qubes-dom0-update runs: mode 644, keys:
     93717b0f  Test key standing in for the Qubes OS 4.4 release key (lab only) <lab-test@invalid> public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | Using sys-firewall as UpdateVM for Dom0
     | Performing update. This may take a while...
     | Updating and loading repositories:
@@ -143,7 +143,7 @@ qubes-release-4.3-6.fc41.noarch
   $ qubes-dom0-update --clean --downloadonly -y
   keyring.asc while qubes-dom0-update runs: mode 644, keys:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | Using sys-firewall as UpdateVM for Dom0
     | Downloading updates. This may take a while...
     | 
@@ -173,7 +173,7 @@ qubes-release-4.3-6.fc41.noarch
   keyring.asc while qubes-dom0-update runs: mode 644, keys:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
     9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | Using sys-firewall as UpdateVM for Dom0
     | Downloading updates. This may take a while...
     | Updating and loading repositories:
@@ -207,7 +207,7 @@ qubes-release-4.3-6.fc41.noarch
   $ umask 077; qubes-dom0-update --clean --downloadonly -y
   keyring.asc while qubes-dom0-update runs: mode 644, keys:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | Using sys-firewall as UpdateVM for Dom0
     | Downloading updates. This may take a while...
     | Updating and loading repositories:
@@ -223,7 +223,7 @@ qubes-release-4.3-6.fc41.noarch
   $ qubes-dom0-update --clean --downloadonly -y
   keyring.asc while qubes-dom0-update runs: mode 644, keys:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | Using sys-firewall as UpdateVM for Dom0
     | Downloading updates. This may take a while...
     | fake download: failing on purpose
@@ -263,7 +263,7 @@ qubes-core-dom0-linux-kernel-install-4.4.1-1.r2main.fc41.x86_64
 qubes-release-4.3-6.fc41.noarch
 qubes-utils-libs-4.3.20-1.fc41.x86_64
 rpm-4.20.1-1.fc41.x86_64
-dnf5-5.2.17.0-1.fc41.x86_64
+dnf5-<public-ip>-1.fc41.x86_64
 xen-hypervisor-4.19.6-7.fc41.x86_64
 qubes-rpm-oxide-0.2.9-1.fc41.x86_64
 tzdata-2025b-1.fc41.noarch
@@ -273,7 +273,7 @@ keys in dom0's RPM database:
   93717b0f  Test key standing in for the Qubes OS 4.4 release key (lab only) <lab-test@invalid> public key
   9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
   b8d0b898  Qubes OS Release 4.3 Community Templates Signing Key public key
-  e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+  e99d6ad1  Fedora (41) <email> public key
 0b216784ed439e6a5ef7b4d49a0dff7fefeba07883b042cae33bab9b7c01a924  /usr/bin/qubes-dom0-update
 7f251b8b99a390a9e8e82aed98f3815215fb9549715c189c653668469a4517c5  /usr/libexec/qubes/qubes-receive-updates
 /usr/lib/qubes/qubes-export-repo-keys: not installed
@@ -531,7 +531,7 @@ qubes-core-dom0-linux-kernel-install-4.4.1-1.r2v2.fc41.x86_64
 qubes-release-4.3-6.fc41.noarch
 qubes-utils-libs-4.3.20-1.fc41.x86_64
 rpm-4.20.1-1.fc41.x86_64
-dnf5-5.2.17.0-1.fc41.x86_64
+dnf5-<public-ip>-1.fc41.x86_64
 xen-hypervisor-4.19.6-7.fc41.x86_64
 qubes-rpm-oxide-0.2.9-1.fc41.x86_64
 tzdata-2025b-1.fc41.noarch
@@ -541,7 +541,7 @@ keys in dom0's RPM database:
   93717b0f  Test key standing in for the Qubes OS 4.4 release key (lab only) <lab-test@invalid> public key
   9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
   b8d0b898  Qubes OS Release 4.3 Community Templates Signing Key public key
-  e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+  e99d6ad1  Fedora (41) <email> public key
 1e6422b7eddc414d67fb40c6ee329f3d6b87f45253eb1e509c19d4605e0a8705  /usr/bin/qubes-dom0-update
 d636c68f61634a8da9f0d547093e51606626b653887f5a44725bae15269a054d  /usr/libexec/qubes/qubes-receive-updates
 bc53ff79fac76994909fa8cdcd8f126e9f85ad72c8fc1313a33db37512d669de  /usr/lib/qubes/qubes-export-repo-keys
@@ -558,7 +558,7 @@ rpm -V qubes-core-dom0-linux: clean
   $ qubes-dom0-update --action=downgrade -y tzdata
   keyring.asc while qubes-dom0-update runs: mode 644, keys:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | [1/1] tzdata-0:2024a-9.fc41.noarch      100% |   2.8 MiB/s | 714.7 KiB |  00m00s
     | --------------------------------------------------------------------------------
     | [1/1] Total                             100% |   2.8 MiB/s | 714.7 KiB |  00m00s
@@ -608,7 +608,7 @@ tzdata-2024a-9.fc41.noarch
   $ sudo -u user sudo qubes-dom0-update -y
   keyring.asc while qubes-dom0-update runs: mode 644, keys:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | Updating and loading repositories:
     |  Qubes OS Repository for Dom0           100% |   0.0   B/s |   1.5 KiB |  00m00s
     | Repositories loaded.
@@ -647,7 +647,7 @@ tzdata-2025b-1.fc41.noarch
   $ qubes-dom0-update --enablerepo=qubes-dom0-current-testing --action=reinstall -y qubes-utils
   keyring.asc while qubes-dom0-update runs: mode 644, keys:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | [1/1] qubes-utils-0:4.3.20-1.fc41.x86_6 100% |   8.3 KiB/s |  33.7 KiB |  00m04s
     | --------------------------------------------------------------------------------
     | [1/1] Total                             100% |   8.1 KiB/s |  33.7 KiB |  00m04s
@@ -687,7 +687,7 @@ tzdata-2025b-1.fc41.noarch
   $ qubes-dom0-update --clean --best --allowerasing -y --action=update --releasever=4.3 qubes-release
   keyring.asc while qubes-dom0-update runs: mode 644, keys:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | Using sys-firewall as UpdateVM for Dom0
     | Performing update. This may take a while...
     | Removed 30 files, 19 directories (total of 110 MiB). 0 errors occurred.
@@ -707,7 +707,7 @@ tzdata-2025b-1.fc41.noarch
   $ qubes-dom0-update --clean --best --allowerasing -y --action=reinstall --releasever=4.3 qubes-release
   keyring.asc while qubes-dom0-update runs: mode 644, keys:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | Repositories loaded.
     | Package                    Arch   Version    Repository             Size
     | Reinstalling:
@@ -768,7 +768,7 @@ In these logs `rework` is this PR, and `bd41250` is an earlier, unpushed version
 
 ```
 ===== 1. new tests on the commit, CI image (uid 1000, no network)
-dnf5 version 5.4.6.0
+dnf5 version <version>
 ============================= test session starts ==============================
 platform linux -- Python 3.15.2, pytest-9.1.1, pluggy-1.6.0 -- /usr/sbin/python3
 rootdir: /w/head
@@ -831,7 +831,7 @@ vmupdate/tests/test_export_repo_keys.py::test_keyring_readable_with_strict_umask
 ===== logs/updatevm-equivalence.log, Fedora 41 part, without the lines that record the UpdateVM's
 ===== dnf command line (they are in the full log)
 ===== registry.fedoraproject.org/fedora:41
-container: Fedora Linux 41 (Container Image), dnf5-5.2.17.0-1.fc41.x86_64
+container: Fedora Linux 41 (Container Image), dnf5-<public-ip>-1.fc41.x86_64
 rpm-4.20.1-1.fc41.x86_64
 1814c92ffa3d9d1f9c23013e3f5f66be73cd2af5685f0875c4fb387fc0880898  /w/qubes-dom0-update
 6b6ecbe329ef8988b327e109e7473274fe49314544105d1acb5b91d42331cb3f  /w/qubes-export-repo-keys

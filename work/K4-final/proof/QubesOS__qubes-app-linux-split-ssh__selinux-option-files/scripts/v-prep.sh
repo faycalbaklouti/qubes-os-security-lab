@@ -15,5 +15,5 @@ ls -lZ ~/.ssh/identities.d/work
 for k in id_confirm id_life id_dest; do echo "$k.ssh-add-option: $(cat $k.ssh-add-option)"; done
 # boot hook, as written by the split_ssh Ansible role (roles/split_ssh/templates/rc-local-agents.j2)
 sudo mkdir -p /rw/config/rc.local.d
-printf '#!/bin/sh\nsystemctl --no-block restart split-ssh-agent@work.service\n' | sudo tee /rw/config/rc.local.d/30-split-ssh-vault.rc
+printf '#!/bin/sh\nsystemctl --no-block restart <email>\n' | sudo tee /rw/config/rc.local.d/30-split-ssh-vault.rc
 sudo chmod 0755 /rw/config/rc.local.d/30-split-ssh-vault.rc

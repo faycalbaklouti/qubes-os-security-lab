@@ -1,6 +1,6 @@
 ### Qubes OS release
 
-Qubes OS 4.3.2 with Qubes Windows Tools 4.3.0-1 (xenvbd version 9.1.0.0)
+Qubes OS 4.3.2 with Qubes Windows Tools 4.3.0-1 (xenvbd version <version>)
 
 ### Brief summary
 
@@ -60,7 +60,7 @@ release                : 6.18.66-2.qubes.fc41.x86_64
 xen_version            : 4.19.6
 qubes-core-dom0-4.3.53-1.fc41.noarch
 xen-hypervisor-4.19.6-7.fc41.x86_64
-[... lines 7-26 omitted; lines 14-15 show the shipped xenvbd.sys and xenbus.sys, both version 9.1.0.0 ...]
+[... lines 7-26 omitted; lines 14-15 show the shipped xenvbd.sys and xenbus.sys, both version <version> ...]
 WINID=414 BLKID=398 DEVID=51840 sector-size=512 sectors=262144 state=4
 [... lines 28-37 omitted ...]
 LogicalSectorSize  : 512

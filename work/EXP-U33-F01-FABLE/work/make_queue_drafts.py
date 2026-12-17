@@ -32,7 +32,7 @@ for k in rounds:
 GROUNDS = ("SECURITY GROUNDS (Qubes OS threat model): the attacker is a compromised qube that provides a block device to a Windows qube. "
            "It controls its own XenStore backend entry for that disk and can raise sector-size while the disk is attached. Boundary: qube "
            "isolation; the Windows qube's xenvbd frontend then sends pages of unrelated guest memory to that qube. Precondition: Qubes Windows "
-           "Tools 4.3.0-1 (xenvbd 9.1.0.0, built from the pin db1af4dede92) and a block device from another qube attached to the Windows qube, "
+           "Tools 4.3.0-1 (xenvbd <public-ip>, built from the pin db1af4dede92) and a block device from another qube attached to the Windows qube, "
            "which is not the default setup. Shown live on Qubes OS 4.3.2 on real hardware (Xen 4.19.6, KSM off, Windows 11, Driver Verifier "
            "off): one 4 KiB raw write reached the backend as 32 KiB at 8 times the offset, with 20,495 bytes of other guest memory, one page of "
            "it from another process's buffer; the control run and the reference build leaked nothing. Xen's SUPPORT.md (master, lines 559-563) "
@@ -54,7 +54,7 @@ mail = {
               'Signed-off-by, no Tested-by, no diff and no pointer to one. From is set by the judge. Replace PROOF_URL with the permalink '
               'of the published README of xenproject__xenvbd__live-sector-size-memory-leak before sending.'),
     'to': ['win-pv-devel@lists.xenproject.org'],
-    'cc': ['Owen Smith <owen.smith@citrix.com>', 'Tu Dinh <ngoc-tu.dinh@vates.tech>'],
+    'cc': ['Owen Smith <email>', 'Tu Dinh <email>'],
     'recipient_sources': ['xenvbd MAINTAINERS lines 46 and 48 at master df4cd2c55715 (Owen Smith, Tu Dinh)',
                           'win-pv-devel 2026-12 msg00075 and msg00082: Tu Dinh answers our reports for the project'],
     'subject': 'xenvbd: raising sector-size on a live disk can leak guest pages to the backend',

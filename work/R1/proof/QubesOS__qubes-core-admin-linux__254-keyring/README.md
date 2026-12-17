@@ -13,7 +13,7 @@ with its keys only (imported into a temporary RPM database) and holds a lock on 
 
 - Nested Qubes OS 4.3.2 lab (QEMU/KVM on an AWS host), KSM on at L0. dom0 kernel 6.18.64-1.qubes.fc41, Xen 4.19.6
   (`xen-hypervisor-4.19.6-7.fc41`), `qubes-core-dom0-4.3.53`, `qubes-core-qrexec-dom0-4.3.15`, `rpm-4.20.1`,
-  `dnf5-5.2.17.0` (`logs/versions.txt`). All runs in one dom0 boot (`boot_id 099f8b41-1f0b-4333-9dad-c653746d0fc1`).
+  `dnf5-<public-ip>` (`logs/versions.txt`). All runs in one dom0 boot (`boot_id 099f8b41-1f0b-4333-9dad-c653746d0fc1`).
 - dom0's RPM database has the same 5 keys that QubesOS/qubes-issues#11404 found on fresh R4.3 installs: Fedora 41
   (`e99d6ad1`), R4.3 (`7f3fada4`), R4.3 unstable (`9baef944`), R4.3 community templates (`b8d0b898`), devel (`1cbe626c`).
 - UpdateVM: `sys-firewall` (disposable from `default-dvm`, template `fedora-44-xfce`, `qubes-core-agent-4.3.48`).
@@ -72,7 +72,7 @@ Keys in `keyring.asc` while the revision's qubes-dom0-update runs: `7f3fada4` an
 ## Key selection, container check
 
 `scripts/test-export-repo-keys.sh` runs the revision's `export_repo_keys()` in a Fedora 41 container
-(`dnf5-5.2.17.0`, same as the lab dom0) against a test `/etc/yum.repos.d` with an enabled repository, a disabled one,
+(`dnf5-<public-ip>`, same as the lab dom0) against a test `/etc/yum.repos.d` with an enabled repository, a disabled one,
 one whose `gpgkey` is an https URL and one with two comma-separated keys, one of them missing
 (`logs/key-selection-container.log`):
 

@@ -86,8 +86,8 @@ $ curl -s -m 60 -o /dev/null -K/run/u15/out/u15.curlrc http://example.com/
     exit 0; wrapper said:
     the proxy on 127.0.0.1:18080 received: request='GET http://example.com/ HTTP/1.1' proxy-authorization='none'
 --- normal use: two fetches through Tor with the wrapper (no proxy option)
-$ curl -s -m 90 https://check.torproject.org/api/ip -> exit 0 {"IsTor":true,"IP":"185.220.101.96"}
-$ curl -s -m 90 https://check.torproject.org/api/ip -> exit 0 {"IsTor":true,"IP":"152.53.157.69"}
+$ curl -s -m 90 https://check.torproject.org/api/ip -> exit 0 {"IsTor":true,"IP":"<public-ip>"}
+$ curl -s -m 90 https://check.torproject.org/api/ip -> exit 0 {"IsTor":true,"IP":"<public-ip>"}
 circuits that carry curl wrapper credentials: 16 (of 33 circuits)
 ```
 

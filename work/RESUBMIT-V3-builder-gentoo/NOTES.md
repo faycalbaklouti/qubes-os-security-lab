@@ -41,3 +41,20 @@ The step from the first rewrite to the final tree adds no line: the two extra de
 
 - No VM or qube used; no private nested lab booted. Podman containers of my images: all removed (`--rm`; one leftover removed by hand). Loop devices left by `prepare-image` after failed runs: detached by `prep-runs.sh` after each run (two from the first pair detached by hand); none of mine attached at the end (`final-runs.sh`: "loop devices left: 0").
 - Local podman images built by this lane: `localhost/qubes-builder-fedora:12fc331` (failed build, dangling layers), `localhost/qubes-builder-fedora-gentoo:12fc331`, `-sudofix`, `-sudofix-gnupghome`; removed at the end of the lane.
+
+
+# Run of 17 Dec 2026: switch to sqv (DemiMarie, 17 Dec 00:15 UTC)
+
+WORKING: RESUBMIT-V3-builder-gentoo - plan, code, proof, councils (PR #15 to sqv, qubes-builderv2 image PR, reply)
+
+skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council, qubes-maintainer-review (skimmed for posting rules) 2026-12-17T00:47:20Z
+guide read: qubes-builderv2 (references/repos/qubes-builderv2.md) and families/build-ci.md 2026-12-17T00:47:20Z; qubes-builder-gentoo still has no guide (none under references/repos/ or STYLE-*/repos/), so the family guide's template-content notes apply
+writer model: Claude Opus 5.5 (PI_MODEL=claude-opus-5-5, PI_PROVIDER=anthropic). No context compaction so far.
+PR head read: b5756abc3267641322f100f8f8ea9de3ed593229 (tree b6937a1, the 16 Dec revision, pushed and signed by the judge), base main c668a71 (unchanged since 2023-11-01). Thread read live (anonymous API, 00:2x UTC): DemiMarie 14 Dec 16:53, ours 14 Dec 19:20, ours 16 Dec 09:11, DemiMarie 17 Dec 00:15 ("`sequoia-sqv` in the images is a good idea."). No comment without a disclosure line from our account, so the user posted nothing by hand.
+builderv2 main read: a2cc57b (2026-12-16, merge of PR 276), lab clone fetched 2026-12-17T00:47:20Z.
+
+## Duplicate search (before any code)
+- qubes-builderv2: search "sqv" -> #97, #107 (closed); "sequoia" -> #97, #103, #107, #165, #230 (all closed, about fetch/verify-file). Open PRs (6): #272 (ours, sign_rpm), #271 (Arch devtools), #245 (Guix), #218 (podman host deps, adds sqv to new host lists only), #209 (Gentoo CI, example config + a key), #193. None adds sqv to an executor image.
+- qubes-issues: "sqv" (10 hits) and org-wide "sequoia-sqv" (12 hits): nothing about the executor images.
+- Our records: docs/submissions.md lists #15 and builderv2 #272-#274 only; judge queue: only the done #15 items and REPLY-GENTOO-15.
+- Result: no duplicate; the builderv2 change is new.

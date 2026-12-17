@@ -104,7 +104,7 @@ stress_case() {  # RUN: a client tries to make qubes-firewall fail while its rul
 
 ```
 2026-12-14T14:19:20.357612+00:00 firewall systemd[1]: Failed to start qubes-firewall.service - Qubes firewall updater.
-2026-12-14T14:19:20.358441+00:00 firewall systemd[1]: Finished qubes-network-uplink@eth0.service - Qubes network uplink (eth0) setup.
+2026-12-14T14:19:20.358441+00:00 firewall systemd[1]: Finished <email> - Qubes network uplink (eth0) setup.
 2026-12-14T14:19:20.361406+00:00 firewall systemd[1]: Starting qubes-network.service - Qubes network forwarding setup...
 2026-12-14T14:19:20.425576+00:00 firewall network-proxy-setup.sh[694]: Failed to read /qubes-netvm-gateway6
 2026-12-14T14:19:20.426881+00:00 firewall systemd[1]: Finished qubes-network.service - Qubes network forwarding setup.

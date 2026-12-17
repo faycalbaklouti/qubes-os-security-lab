@@ -5,8 +5,8 @@
 set -e
 cd "$(dirname "$0")"
 python3 /home/user/perf2/mail/hsend.py \
-    --to qemu-devel@nongnu.org \
-    --cc 'Paolo Bonzini <pbonzini@redhat.com>' \
-    --cc 'Fam Zheng <fam@euphon.net>' \
-    --cc 'qemu-stable@nongnu.org' \
+    --to <email> \
+    --cc 'Paolo Bonzini <email>' \
+    --cc 'Fam Zheng <email>' \
+    --cc '<email>' \
     0001-hw-scsi-lsi53c895a-stop-SCRIPTS-execution-when-devic.patch "$@"

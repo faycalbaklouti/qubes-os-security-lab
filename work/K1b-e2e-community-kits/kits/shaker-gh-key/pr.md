@@ -60,7 +60,7 @@ After this operation, 87 MiB extra will be used (install 87 MiB, remove 0 B).
 Running transaction
 --------------------------------------------------------------------------------
 Importing OpenPGP key 0x75716059:
- UserID     : "GitHub CLI <opensource+cli@github.com>"
+ UserID     : "GitHub CLI <email>"
  Fingerprint: 2C6106201985B60E6C7AC87323F3D4EA75716059
  From       : https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x23F3D4EA75716059
 The key was successfully imported.
@@ -188,7 +188,7 @@ e2e-k1b-gh:
                       Repositories loaded.
                       The following OpenPGP key (0x75716059) is about to be removed:
                        Reason     : Expired on 2026-09-05 12:43:48
-                       UserID     : "GitHub CLI <opensource+cli@github.com>"
+                       UserID     : "GitHub CLI <email>"
                        Fingerprint: 2C6106201985B60E6C7AC87323F3D4EA75716059
                       
                       As a result, installing packages signed with this key will fail.
@@ -307,7 +307,7 @@ e2e-k1b-gh:
                       [30/68] nodejs22-docs-1:22.23.4-5.fc44. 100% |   9.0 MiB/s |   4.7 MiB |  00m01s
                       [31/68] ruby-bundled-gems-0:4.0.10-41.f 100% |   1.1 MiB/s | 729.1 KiB |  00m01s
                       [32/68] nodejs22-npm-bin-1:22.23.4-5.fc 100% | 183.7 KiB/s |  26.3 KiB |  00m00s
-                      [33/68] nodejs22-npm-1:10.9.9-1.22.23.4 100% |   5.6 MiB/s |   2.3 MiB |  00m00s
+                      [33/68] nodejs22-npm-1:10.9.9-<public-ip> 100% |   5.6 MiB/s |   2.3 MiB |  00m00s
                       [34/68] rubygem-io-console-0:0.8.2-41.f 100% | 136.7 KiB/s |  25.3 KiB |  00m00s
                       [35/68] rubygem-rdoc-0:7.0.4-41.fc44.no 100% |   2.8 MiB/s | 572.2 KiB |  00m00s
                       [36/68] rubygem-bundler-0:4.0.20-41.fc4 100% |   2.4 MiB/s | 474.2 KiB |  00m00s
@@ -351,7 +351,7 @@ e2e-k1b-gh:
                       --------------------------------------------------------------------------------
                       [69/69] Total                           100% |   2.8 MiB/s | 120.0 MiB |  00m43s
                       Importing OpenPGP key 0x75716059:
-                       UserID     : "GitHub CLI <opensource+cli@github.com>"
+                       UserID     : "GitHub CLI <email>"
                        Fingerprint: 2C6106201985B60E6C7AC87323F3D4EA75716059
                        From       : https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x23F3D4EA75716059
                       The key was successfully imported.
@@ -848,7 +848,7 @@ gh-2.107.0-1.x86_64
 podman-5.8.11-1.fc44.x86_64
 ruby-4.0.10-41.fc44.x86_64
 package nodejs is not installed
-7f38bbb59d064dbcb3d84d725612b36462313325 GitHub CLI <opensource+cli@github.com>
+7f38bbb59d064dbcb3d84d725612b36462313325 GitHub CLI <email>
   (rc=0)
 ```
 

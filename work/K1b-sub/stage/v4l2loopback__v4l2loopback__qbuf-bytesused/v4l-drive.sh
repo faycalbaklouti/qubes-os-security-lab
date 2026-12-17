@@ -2,7 +2,7 @@
 # K1b: one fresh boot of the throwaway Ubuntu 24.04 VM per job; jobs = "name:variant/test,variant/test,..."
 cd /srv/qubes-lab/runs/completion-20261212/K1b-e2e-community-kits/work/v4l
 L=../../proof/v4l2loopback/logs; mkdir -p $L
-S="ssh -q -i vmkey -p 22841 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 t@127.0.0.1"
+S="ssh -q -i vmkey -p 22841 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 <email>"
 for job in "$@"; do
   name=${job%%:*}; tests=${job#*:}
   VMTIMEOUT=900 ./run-vm.sh $L/serial-$name.log & Q=$!

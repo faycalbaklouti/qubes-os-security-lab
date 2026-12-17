@@ -32,7 +32,7 @@ In A1, A3 and C1, eth0 had its address and default route, and IP forwarding stay
 ```
 [   33.922796] host systemd[1]: whonix-firewall.service: Failed with result 'exit-code'.
 [   37.062520] host systemd[1]: Reached target network-pre.target - Preparation for Network.
-[   37.740445] host systemd[1]: Finished qubes-network-uplink@eth0.service - Qubes network uplink (eth0) setup.
+[   37.740445] host systemd[1]: Finished <email> - Qubes network uplink (eth0) setup.
 1797308725.903173 vif226.0 In  IP 10.137.0.24.35072 > 198.51.100.77.5555: UDP, length 36
 1797308728.581939 vif226.0 In  IP 10.137.0.24.32884 > 198.51.100.53.53: 22873+ A? A1-wfw-and-lockdown-fail-user.gwleak.example. (62)
 ```

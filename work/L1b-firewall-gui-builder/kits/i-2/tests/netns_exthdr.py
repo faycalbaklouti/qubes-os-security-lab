@@ -18,7 +18,7 @@ from qubesagent.test_firewall import NftablesWorker  # noqa: E402
 
 VM_IP = 'fd09:24ef:4179::a89:a'
 GW_IP = 'fd09:24ef:4179::a89:1'
-EXT_IP = '2001:db8:1::2'
+EXT_IP = '<public-ip>'
 PID = os.getpid()
 NS = {k: 'l1b_{}_{}'.format(k, PID) for k in ('vm', 'fw', 'ext')}
 
@@ -102,10 +102,10 @@ def setup(rules_nft, init_nft, chain_nft):
     nsx('fw', 'ip', 'link', 'set', 'eth0', 'group', '1', 'up')
     nsx('fw', 'ip', 'addr', 'add', GW_IP + '/128', 'dev', 'vif10.0', 'nodad')
     nsx('fw', 'ip', 'route', 'add', VM_IP + '/128', 'dev', 'vif10.0')
-    nsx('fw', 'ip', 'addr', 'add', '2001:db8:1::1/64', 'dev', 'eth0', 'nodad')
+    nsx('fw', 'ip', 'addr', 'add', '<public-ip>/64', 'dev', 'eth0', 'nodad')
     nsx('ext', 'ip', 'addr', 'add', EXT_IP + '/64', 'dev', 'eth0', 'nodad')
     nsx('ext', 'ip', 'link', 'set', 'eth0', 'up')
-    nsx('ext', 'ip', 'route', 'add', 'default', 'via', '2001:db8:1::1')
+    nsx('ext', 'ip', 'route', 'add', 'default', 'via', '<public-ip>')
     base = ''.join(open(os.path.join(SRC, 'network', f)).read()
                    for f in ('qubes-antispoof.nft', 'qubes-ipv6.nft'))
     full = '\n'.join([

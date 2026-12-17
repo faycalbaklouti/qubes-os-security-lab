@@ -12,7 +12,7 @@ Items 1 and 3 were reproduced on bare-metal Qubes OS 4.3.2 with `main` (`ec65bd8
 | Check on `main` | Result |
 |---|---|
 | `sys-wireguard` returns `Endpoint = 0.0.0.0/0:1-65535` | `accept` any host, udp and tcp `1-65535` |
-| `sys-wireguard` returns `Endpoint = [2001:db8::1]:51820` | `line 55: ip: unbound variable` |
+| `sys-wireguard` returns `Endpoint = [<public-ip>]:51820` | `line 55: ip: unbound variable` |
 | No `DNS=`: client ping / TCP 443 / UDP 53 packets that leave the qube (3 / 3 / 3 without qusal's rules) | 0 / 0 / 0 |
 
 <details><summary>qvm-firewall output on main for the 0.0.0.0/0 endpoint</summary>

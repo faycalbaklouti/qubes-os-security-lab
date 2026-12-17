@@ -1,6 +1,6 @@
 ### Qubes OS release
 
-R4.3.2, `qubes-windows-tools-4.3.0-1` (xenvbd version 9.1.0.0)
+R4.3.2, `qubes-windows-tools-4.3.0-1` (xenvbd version <version>)
 
 ### Brief summary
 

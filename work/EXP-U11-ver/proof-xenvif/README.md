@@ -11,7 +11,7 @@ Because `ParsePacket()` only rejects IP length fields larger than the received f
 ## Tested versions
 
 - Upstream `xenbits.xen.org/git-http/pvdrivers/win/xenvif.git` `master` at `c042e3b5beb149ab176bfffe785321388632540f` (26 Oct 2026).
-- Qubes OS `qubes-vmm-xen-windows-pvdrivers` `v4.2.1` pin `94853a036fb318fb1eec481ac3fb9d01d0a90cdf` (shipped in `qubes-windows-tools-4.3.0-1.fc41` as `xenvif` `9.1.0.0`).
+- Qubes OS `qubes-vmm-xen-windows-pvdrivers` `v4.2.1` pin `94853a036fb318fb1eec481ac3fb9d01d0a90cdf` (shipped in `qubes-windows-tools-4.3.0-1.fc41` as `xenvif` `<public-ip>`).
 - Compiler and sanitizers: `gcc 13.3.0` (`-Wall -Wextra -Werror -fsanitize=address,undefined`, both release `ASSERT` semantics and checked `DBG=1` `ASSERT` semantics) and `x86_64-w64-mingw32-gcc 13-win32` (`-Wall -Wextra -Werror`) against the verbatim `ReceiverRingProcessPacket`, `ParsePacket`, and `Checksum*` functions extracted from `xenvif`.
 
 ## Before / after summary

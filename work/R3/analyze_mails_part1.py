@@ -96,7 +96,7 @@ for line in grub_gnu_txt.splitlines():
 for qurl in [
     "https://lore.freedesktop.org/grub-devel/?q=faycalbaklouti",
     "https://lore.freedesktop.org/grub-devel/?q=multiboot_elfxx",
-    "https://lore.freedesktop.org/grub-devel/179706402945.2837119.16591537542667985791@proton.me/",
+    "https://lore.freedesktop.org/grub-devel/<email>/",
     "https://lore.freedesktop.org/grub-devel/new.atom",
 ]:
     try:

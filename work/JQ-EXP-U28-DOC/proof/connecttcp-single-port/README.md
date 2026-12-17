@@ -12,7 +12,7 @@ What was shown: with the page's line, a second service on port 8443, named in no
 
 ## Result
 
-Bare-metal Qubes OS 4.3.2: `qubes-core-qrexec-dom0-4.3.15`, `qubes-core-dom0-4.3.53`, Xen 4.19.6, KSM off. Three throwaway app qubes on `fedora-44-xfce` (`qubes-core-agent-4.3.48`, `qubes-core-qrexec-4.3.15`, `socat-1.8.1.3`) with the page's names (`untrusted`, `mytcp-service`, `mytcp-service-bis`), no net qube, and the page's policy file `/etc/qubes/policy.d/30-user-networking.policy`. qubes-doc `main` at `43dfee9c`. In `mytcp-service`, `python3 -m http.server` listens on 127.0.0.1 ports 444 (the service the page opens), 8443 (a second service) and 445; in `mytcp-service-bis`, on 445.
+Bare-metal Qubes OS 4.3.2: `qubes-core-qrexec-dom0-4.3.15`, `qubes-core-dom0-4.3.53`, Xen 4.19.6, KSM off. Three throwaway app qubes on `fedora-44-xfce` (`qubes-core-agent-4.3.48`, `qubes-core-qrexec-4.3.15`, `socat-<public-ip>`) with the page's names (`untrusted`, `mytcp-service`, `mytcp-service-bis`), no net qube, and the page's policy file `/etc/qubes/policy.d/30-user-networking.policy`. qubes-doc `main` at `43dfee9c`. In `mytcp-service`, `python3 -m http.server` listens on 127.0.0.1 ports 444 (the service the page opens), 8443 (a second service) and 445; in `mytcp-service-bis`, on 445.
 
 | Policy line | port 444 | port 8443 (in no policy line) | port 445 (example 3) |
 |---|---|---|---|

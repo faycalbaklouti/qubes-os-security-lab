@@ -49,7 +49,7 @@ xen-runtime-4.19.6-7.fc41.x86_64
 xen_version            : 4.19.6
 qubes-core-agent-networking-4.3.48-1.fc44.noarch
 qubes-core-qrexec-vm-4.3.15-1.fc44.x86_64
-socat-1.8.1.3-1.fc44.x86_64
+socat-<public-ip>-1.fc44.x86_64
 380d197238ddee2434f49c0f5807b94087d97dd860001264baf02803fe3cf380  /usr/bin/qvm-connect-tcp
 gntalloc limit: 1073741824
 ok
@@ -101,7 +101,7 @@ xen-runtime-4.19.6-7.fc41.x86_64
 xen_version            : 4.19.6
 qubes-core-agent-networking-4.3.48-1.l4pr706.fc44.noarch
 qubes-core-qrexec-vm-4.3.15-1.fc44.x86_64
-socat-1.8.1.3-1.fc44.x86_64
+socat-<public-ip>-1.fc44.x86_64
 04cddb89743e56675c2923014508bedc1fcfd7bac7bc8980b08ed179026ce27b  /usr/bin/qvm-connect-tcp
 gntalloc limit: 1073741824
 ok

@@ -1,7 +1,7 @@
 set -euo pipefail
 LANE=/srv/qubes-lab/runs/completion-20261212/XK-e2e
 VM="$LANE/vm"
-SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 22881 root@127.0.0.1"
+SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 22881 <email>"
 
 echo "1. Installing stock staging tools into dom0..."
 tar -C "$LANE/builds/dest-tools-stock" -cf - . | $SSH "tar -C / -xf - && ldconfig"
@@ -72,7 +72,7 @@ UNITEOF
 systemctl disable xenstored.service xenconsoled.service xen-init-dom0.service xendomains.service xen-qemu-dom0-disk-backend.service 2>/dev/null || true
 systemctl enable xke2e-dom0.service
 # Also enable serial getty on hvc0 just in case
-systemctl enable serial-getty@hvc0.service 2>/dev/null || true
+systemctl enable <email> 2>/dev/null || true
 
 # Build fast HVM Linux guest initramfs (/root/e2e/guest/guest-initrd.img)
 GWORK=/tmp/ginitrd

@@ -2,7 +2,7 @@
 #
 # vim: set ts=4 sw=4 sts=4 et :
 '''
-:maintainer:    Jason Mehring <nrgaway@gmail.com>
+:maintainer:    Jason Mehring <email>
 :maturity:      new
 :depends:       none
 :platform:      all

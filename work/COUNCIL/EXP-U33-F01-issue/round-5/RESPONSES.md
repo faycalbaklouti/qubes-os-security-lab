@@ -21,7 +21,7 @@ Mechanical check of `issue-r6.md` at 2026-12-15T23:26Z: `style-check --kind issu
 - Expected and Actual: kept, as advised.
 - The read sentence (S6): split in two. It stays in the issue because it is the one read observation, and it keeps the claim limited to the monitored buffer.
 - Workaround, source permalink, package pin, untested upstream revision and upstream ownership: kept, as advised.
-- The two driver identification lines in the fold: not restored. The checker fails those log lines because it reads the version 9.1.0.0 as a public IP address (a false positive, noted in NOTES.md for the tool's owners). So the note above the excerpt gives their content and both hashes.
+- The two driver identification lines in the fold: not restored. The checker fails those log lines because it reads the version <version> as a public IP address (a false positive, noted in NOTES.md for the tool's owners). So the note above the excerpt gives their content and both hashes.
 - S6 on the disclosure line: kept on one line, as advised.
 - Publication links: PROOF_URL and UPSTREAM_ARCHIVE_URL are for the judge to fill. The issue item waits until the mail is in the win-pv-devel archive.
 - CHOICE (a short security report with the workaround; the fix design stays upstream): this is what the ticket does.

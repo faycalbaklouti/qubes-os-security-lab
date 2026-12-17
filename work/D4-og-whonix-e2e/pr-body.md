@@ -8,7 +8,7 @@ One limit remains, and filtering on the address can't close it because Tor doesn
 
 ### Tested
 
-End to end on a real Whonix 18.2.4.3 gateway (KVM image, tor 0.4.9.18, onion-grater 3:14.4-1 as shipped) with two real Whonix 18 workstations on its internal network (A = 10.152.152.11, B = 10.152.152.12). Not tested in Qubes-Whonix. The gateway's onion-grater was replaced in turn by this PR's first commit alone ("before") and with the second commit ("after"), profiles enabled with `onion-grater-add`. Both workstations used stem 1.8.2 against the gateway's control port. B published an onion with `ADD_ONION` and looked up one existing and one non-existent onion with `HSFETCH`, or made the `create_ephemeral_hidden_service(..., await_publication=True)` call OnionShare makes. A only subscribed to `HS_DESC`.
+End to end on a real Whonix <version> gateway (KVM image, tor <version>, onion-grater 3:14.4-1 as shipped) with two real Whonix 18 workstations on its internal network (A = 10.152.152.11, B = 10.152.152.12). Not tested in Qubes-Whonix. The gateway's onion-grater was replaced in turn by this PR's first commit alone ("before") and with the second commit ("after"), profiles enabled with `onion-grater-add`. Both workstations used stem 1.8.2 against the gateway's control port. B published an onion with `ADD_ONION` and looked up one existing and one non-existent onion with `HSFETCH`, or made the `create_ephemeral_hidden_service(..., await_publication=True)` call OnionShare makes. A only subscribed to `HS_DESC`.
 
 | Case | Before: what A saw | After: what A saw | B's own events after |
 |---|---|---|---|
@@ -395,19 +395,19 @@ Raw: <PROOF_URL>/run2/traces/fixed-newnym.txt
 # pr16-browse: normal browsing from both workstations through the gateway
 $ curl -sS -m 120 https://check.torproject.org/api/ip; curl -sS -m 120 -o /dev/null -w 'www.torproject.org HTTP %{http_code}\n' https://www.torproject.org/
 --- wsa
-{"IsTor":true,"IP":"185.220.101.189"}
+{"IsTor":true,"IP":"<public-ip>"}
 www.torproject.org HTTP 200
 --- wsb
-{"IsTor":true,"IP":"185.220.100.249"}
+{"IsTor":true,"IP":"<public-ip>"}
 www.torproject.org HTTP 200
 
 # fixed-browse: normal browsing from both workstations through the gateway
 $ curl -sS -m 120 https://check.torproject.org/api/ip; curl -sS -m 120 -o /dev/null -w 'www.torproject.org HTTP %{http_code}\n' https://www.torproject.org/
 --- wsa
-{"IsTor":true,"IP":"204.8.96.156"}
+{"IsTor":true,"IP":"<public-ip>"}
 www.torproject.org HTTP 200
 --- wsb
-{"IsTor":true,"IP":"185.220.100.241"}
+{"IsTor":true,"IP":"<public-ip>"}
 www.torproject.org HTTP 200
 ```
 

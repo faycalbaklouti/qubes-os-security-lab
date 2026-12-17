@@ -15,6 +15,6 @@ Live PR checked 2026-12-12 (read-only GET): open, ready, head `5c45ce3`, base `0
 
 ## Kept unchanged
 
-Both trace blocks byte-identical (checked), both raw-log permalinks, proof README permalink at `be7ffed`, versions (dnf5 5.4.9.0, rpm 6.0.2, gnupg2 2.4.9), base/head SHAs (in the table header), `Fixes QubesOS/qubes-issues#11385` (issue open, same topic), `Written with AI assistance.` as last line. KSM note from the proof README is left out: it's irrelevant to a signature check. No security impact claimed (verification fails closed), consistent with the `[low priority]` title.
+Both trace blocks byte-identical (checked), both raw-log permalinks, proof README permalink at `be7ffed`, versions (dnf5 <public-ip>, rpm 6.0.2, gnupg2 2.4.9), base/head SHAs (in the table header), `Fixes QubesOS/qubes-issues#11385` (issue open, same topic), `Written with AI assistance.` as last line. KSM note from the proof README is left out: it's irrelevant to a signature check. No security impact claimed (verification fails closed), consistent with the `[low priority]` title.
 
 Final body: 10,061 chars, 2/2 balanced `<details>`, no em dashes. About 14 lines of visible prose above the first fold.

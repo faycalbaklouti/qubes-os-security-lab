@@ -1573,7 +1573,7 @@ Don't use a rule for all addresses. Use two rules that each cover half of them. 
 
 | In place of | Use both |
 |---|---|
-| `0.0.0.0/0` | `0.0.0.0/1` and `128.0.0.0/1` |
+| `0.0.0.0/0` | `0.0.0.0/1` and `<public-ip>/1` |
 | `::/0` | `::/1` and `8000::/1` |
 
 The same advisory covers error dialogs of backup, restore and the template manager. Don't click links in those dialogs.
@@ -2239,7 +2239,7 @@ sudo nft list table inet sysdns-failclosed     # must show redirect_dns (dnat ip
 sudo nft list chain ip qubes custom-input      # must show comment "sysdns-failclosed"
 ```
 
-Then repeat the tcpdump check from above in `sys-net` while a qube behind `sys-dns` sends queries. Include a direct query with `dig @8.8.8.8 example.com`. Repeat it after you attached `sys-dns` to `sys-net` again. Repeat it once more after you stopped `dnscrypt-proxy`, where lookups must fail, and start `dnscrypt-proxy` again afterwards. No cleartext DNS packet from the qubes behind `sys-dns` should leave `sys-net`. 
+Then repeat the tcpdump check from above in `sys-net` while a qube behind `sys-dns` sends queries. Include a direct query with `dig @<public-ip> example.com`. Repeat it after you attached `sys-dns` to `sys-net` again. Repeat it once more after you stopped `dnscrypt-proxy`, where lookups must fail, and start `dnscrypt-proxy` again afterwards. No cleartext DNS packet from the qubes behind `sys-dns` should leave `sys-net`. 
 
 The resolver itself may send its own bootstrap queries from `sys-dns` when it starts, if its bootstrap resolvers use UDP port 53. That is the case for `dnscrypt-proxy`.
 

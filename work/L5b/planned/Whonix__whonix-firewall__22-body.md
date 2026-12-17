@@ -19,7 +19,7 @@ sniffer: done, 0 matching packets
 meta l4proto != tcp counter packets 5 bytes 559 reject
 ```
 
-Normal HTTPS over Tor from the workstation (`curl https://check.torproject.org/api/ip`) returned `{"IsTor":true,"IP":"109.70.100.13"}`, and `test_firewall_dry_run.sh` (`95/95`, covering `firewall_allow_udp=true` and tunnel modes via `nft --check`) plus `test_reloadfirewall_errexit.sh` passed.
+Normal HTTPS over Tor from the workstation (`curl https://check.torproject.org/api/ip`) returned `{"IsTor":true,"IP":"<public-ip>"}`, and `test_firewall_dry_run.sh` (`95/95`, covering `firewall_allow_udp=true` and tunnel modes via `nft --check`) plus `test_reloadfirewall_errexit.sh` passed.
 
 Full end-to-end record: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c6c16a5373183411604deab80146a28d18d5725f/proofs/Whonix__whonix-firewall__22/README.md
 
@@ -276,7 +276,7 @@ ff00497d02aee140350628667810b386492895324122e745880baf88ab5c0cf1  /usr/bin/whoni
 
 --- Normal-use regression: HTTPS over Tor from workstation through gateway:
 [e2e-l5-ws:user]$ curl --max-time 180 -sS https://check.torproject.org/api/ip; echo ""
-{"IsTor":true,"IP":"109.70.100.13"}
+{"IsTor":true,"IP":"<public-ip>"}
 [rc=0]
 ```
 

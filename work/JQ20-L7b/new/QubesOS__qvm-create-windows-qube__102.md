@@ -62,7 +62,7 @@ Cloning into 'qvm-create-windows-qube'...
 [i] Please check for a "Good signature" from GPG (Verify it out-of-band if necessary)...
 gpg: directory '/home/user/.gnupg' created
 gpg: /home/user/.gnupg/trustdb.gpg: trustdb created
-gpg: key F9B90D44F83DD5F2: public key "Elliot Killick <elliotkillick@zohomail.eu>" imported
+gpg: key F9B90D44F83DD5F2: public key "Elliot Killick <email>" imported
 gpg: key 9B8273F80AC219E6: public key "Frédéric Pierret (fepitre) <frederic@invisiblethingslab.com>" imported
 gpg: key 063938BA42CFA724: 1 signature not checked due to a missing key
 gpg: key 063938BA42CFA724: public key "Marek Marczykowski-Górecki (Qubes OS signing key) <marmarek@invisiblethingslab.com>" imported
@@ -71,7 +71,7 @@ gpg:               imported: 3
 gpg: no ultimately trusted keys found
 gpg: Signature made Sat Nov 30 07:48:44 2019 UTC
 gpg:                using EDDSA key 018FB9DE6DFA13FB18FB5552F9B90D44F83DD5F2
-gpg: Good signature from "Elliot Killick <elliotkillick@zohomail.eu>" [unknown]
+gpg: Good signature from "Elliot Killick <email>" [unknown]
 gpg: WARNING: This key is not certified with a trusted signature!
 gpg:          There is no indication that the signature belongs to the owner.
 Primary key fingerprint: 018F B9DE 6DFA 13FB 18FB  5552 F9B9 0D44 F83D D5F2
@@ -117,7 +117,7 @@ Cloning into 'qvm-create-windows-qube'...
 [i] Please check for a "Good signature" from GPG (Verify it out-of-band if necessary)...
 gpg: directory '/home/user/.gnupg' created
 gpg: /home/user/.gnupg/trustdb.gpg: trustdb created
-gpg: key F9B90D44F83DD5F2: public key "Elliot Killick <elliotkillick@zohomail.eu>" imported
+gpg: key F9B90D44F83DD5F2: public key "Elliot Killick <email>" imported
 gpg: key 9B8273F80AC219E6: public key "Frédéric Pierret (fepitre) <frederic@invisiblethingslab.com>" imported
 gpg: key 063938BA42CFA724: 1 signature not checked due to a missing key
 gpg: key 063938BA42CFA724: public key "Marek Marczykowski-Górecki (Qubes OS signing key) <marmarek@invisiblethingslab.com>" imported

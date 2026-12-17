@@ -20,7 +20,7 @@ RESPONSES-round-*.md, council-r*.log, ctx-*.txt (what the critics read as contex
 
 - xen-devel: msg00877, "[RFC PATCH] x86/ioreq: prevent mapping freed page into guest P2M", sent
   11 Dec 2026 20:45:57 UTC, archived 12 Dec, Message-ID
-  <179702194587.2145632.16535361742872397876@proton.me>,
+  <email>,
   https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg00877.html . Cc eight maintainers,
   not security@xenproject.org. No follow-up up to msg01143 (15 Dec 10:22 UTC). lore.kernel.org
   returned a page without thread content on 14 Dec, so only the lists.xenproject.org archive was

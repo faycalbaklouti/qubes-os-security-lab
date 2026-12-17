@@ -18,7 +18,7 @@ Users who installed this package in a Qubes ProxyVM and enabled IPv6 on that qub
 ## Evidence (tier: harness, Linux network namespaces; not a live Qubes VM)
 - Topology: client netns -> ProxyVM netns (`vif5.0` in group 2, `eth0` in group 1) -> upstream netns. The ProxyVM loads pristine `qubes-ipv4.nft`, `qubes-ipv6.nft` and `qubes-antispoof.nft` from `QubesOS/qubes-core-agent-linux` `origin/main` `573c5c05` (copied in `tests/qubes-nft/`). A veth pair stands in for `tun0`.
 - The project's own `qubes-vpn-forwarding` and `qubes-vpn-interface-control` run unmodified apart from `@SBINDIR@`-style substitution. The up and down scripts get the variables OpenVPN passes (OpenVPN itself isn't run).
-- Traffic: 3 ICMP echo + 3 UDP datagrams per family from the client to 203.0.113.1 / 2001:db8::1. Captured with `tcpdump` on the ProxyVM's `eth0` and on the tunnel.
+- Traffic: 3 ICMP echo + 3 UDP datagrams per family from the client to 203.0.113.1 / <public-ip>. Captured with `tcpdump` on the ProxyVM's `eth0` and on the tunnel.
 - Host: Ubuntu 24.04, kernel 7.0.0-1018-aws, iptables 1.8.10 (nf_tables), nftables 1.0.9.
 
 | State | Pre-fix eth0 IPv4 / IPv6 | Post-fix eth0 IPv4 / IPv6 | Post-fix tunnel IPv4 |

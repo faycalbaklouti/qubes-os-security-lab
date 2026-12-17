@@ -9,7 +9,7 @@
 ## Live Qubes OS 4.3.2 findings (`aws4` `lab1`, `boot_id=67a87fa9-1d40-4abe-a6a0-7488be1aa60a`, KSM on at L0)
 
 1. **Forum #19071 Post 1 publishes an obsolete Kali archive signing key (live `apt-get update` fails with exit 100):**
-   - Post 1 gives fingerprint `44C6513A8E4FB3D30875F758ED444FF07D8D0BF6`. Kali Linux rotated its archive signing key in April 2025 to `827C8569F2518CC677FECA1AED65462EC8D5E4C5` (`Kali Linux Archive Automatic Signing Key (2025) <devel@kali.org>`, expires `2028-04-17`).
+   - Post 1 gives fingerprint `44C6513A8E4FB3D30875F758ED444FF07D8D0BF6`. Kali Linux rotated its archive signing key in April 2025 to `827C8569F2518CC677FECA1AED65462EC8D5E4C5` (`Kali Linux Archive Automatic Signing Key (2025) <email>`, expires `2028-04-17`).
    - Following Post 1 verbatim on cloned `debian-13-xfce` (`e2e-u52-kali-tpl`) failed live (`poc/kali-live.log`):
      `Sub-process /usr/bin/sqv returned an error code (1), error message is: Missing key 827C8569F2518CC677FECA1AED65462EC8D5E4C5, which is needed to verify signature. ... OLD_KEY_APT_UPDATE_EXIT=100`
 2. **Forum #19071 Step 6 trusts Kali's key globally in `/etc/apt/trusted.gpg.d/` instead of scoping it with `[signed-by=...]`:**

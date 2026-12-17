@@ -3,7 +3,7 @@
 Send `0002-VT-d-check-the-index-before-reading-the-RMRR-device-.patch` only if Jan Beulich or another Xen
 maintainer asks for it in this thread after reading our reply (for example "please send it" or "yes, resend").
 Then use `hsend-command.txt` (dry run first). It goes out as a reply to the cover letter
-`<179711021235.3735659.5086459426218107048@proton.me>`, so the archive shows the series complete.
+`<email>`, so the archive shows the series complete.
 
 Do not send it:
 - together with the reply (hsend.py would thread it under the reply, not under the cover letter);

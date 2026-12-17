@@ -11,7 +11,7 @@ Patch reviewed: `EXP-U33/finding-01/patch/0001-xenvbd-Bound-sector-size-reject-l
   read the disk info (`frontend.c:1314`), so a disk that really has 4096-byte sectors is still accepted when it
   first connects or reconnects.
 - `AdapterGetNextSGEntry`: a release-build bound on `SGIndex` turns the ASSERT into a real check.
-- The patched 9.1.0.7 `xenvbd.sys` in `u33-built.zip` (sha256 `e0d99215...` before in-guest test signing)
+- The patched <public-ip> `xenvbd.sys` in `u33-built.zip` (sha256 `e0d99215...` before in-guest test signing)
   contains the new `Rejecting runtime SectorSize change` string, so the finder's live patched arm ran this code.
 
 ## What a maintainer would reject

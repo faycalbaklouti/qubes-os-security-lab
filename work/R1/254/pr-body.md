@@ -30,14 +30,14 @@ updatevm: sys-firewall, template default-dvm
 qubes-core-dom0-linux-4.4.1-1.r1main.fc41.x86_64
 qubes-core-dom0-linux-kernel-install-4.4.1-1.r1main.fc41.x86_64
 rpm-4.20.1-1.fc41.x86_64
-dnf5-5.2.17.0-1.fc41.x86_64
+dnf5-<public-ip>-1.fc41.x86_64
 xen-hypervisor-4.19.6-7.fc41.x86_64
 keys in dom0's RPM database:
   1cbe626c  Qubes OS Devel Host Packages Signing Key public key
   7f3fada4  Qubes OS Release 4.3 Signing Key public key
   9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
   b8d0b898  Qubes OS Release 4.3 Community Templates Signing Key public key
-  e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+  e99d6ad1  Fedora (41) <email> public key
 0b216784ed439e6a5ef7b4d49a0dff7fefeba07883b042cae33bab9b7c01a924  /usr/bin/qubes-dom0-update
 7f251b8b99a390a9e8e82aed98f3815215fb9549715c189c653668469a4517c5  /usr/libexec/qubes/qubes-receive-updates
 rpm -V qubes-core-dom0-linux: clean
@@ -247,14 +247,14 @@ updatevm: sys-firewall, template default-dvm
 qubes-core-dom0-linux-4.4.1-1.r1key.fc41.x86_64
 qubes-core-dom0-linux-kernel-install-4.4.1-1.r1key.fc41.x86_64
 rpm-4.20.1-1.fc41.x86_64
-dnf5-5.2.17.0-1.fc41.x86_64
+dnf5-<public-ip>-1.fc41.x86_64
 xen-hypervisor-4.19.6-7.fc41.x86_64
 keys in dom0's RPM database:
   1cbe626c  Qubes OS Devel Host Packages Signing Key public key
   7f3fada4  Qubes OS Release 4.3 Signing Key public key
   9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
   b8d0b898  Qubes OS Release 4.3 Community Templates Signing Key public key
-  e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+  e99d6ad1  Fedora (41) <email> public key
 7c0074ba3134b38243a34144055f0528e04bc44123d3e6eeecd4b08610d0d150  /usr/bin/qubes-dom0-update
 d636c68f61634a8da9f0d547093e51606626b653887f5a44725bae15269a054d  /usr/libexec/qubes/qubes-receive-updates
 rpm -V qubes-core-dom0-linux: clean
@@ -277,7 +277,7 @@ EOF
   $ qubes-dom0-update --clean --downloadonly -y
   keyring.asc while qubes-dom0-update runs:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | Using sys-firewall as UpdateVM for Dom0
     | Downloading updates. This may take a while...
     | 
@@ -310,7 +310,7 @@ EOF
   $ qubes-dom0-update --clean --downloadonly -y
   keyring.asc while qubes-dom0-update runs:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | Using sys-firewall as UpdateVM for Dom0
     | Downloading updates. This may take a while...
     | 
@@ -324,7 +324,7 @@ EOF
   keyring.asc while qubes-dom0-update runs:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
     9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | Using sys-firewall as UpdateVM for Dom0
     | Downloading updates. This may take a while...
     | Updating and loading repositories:
@@ -340,7 +340,7 @@ EOF
   $ qubes-dom0-update --clean --downloadonly -y
   keyring.asc while qubes-dom0-update runs:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | Using sys-firewall as UpdateVM for Dom0
     | Downloading updates. This may take a while...
     | fake download: failing on purpose
@@ -354,7 +354,7 @@ EOF
   $ qubes-dom0-update --downloadonly --action=reinstall -y qubes-rpm-oxide
   keyring.asc while qubes-dom0-update runs:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | --------------------------------------------------------------------------------
     | [1/1] Total                             100% |   0.0   B/s |   0.0   B |  00m00s
     | Complete!
@@ -376,17 +376,17 @@ EOF
     | [1/1] Total                             100% |   8.5 MiB/s | 269.4 KiB |  00m00s
     | Complete!
   exit: 0
-  /var/lib/qubes/updates/rpm: python3-libdnf5-5.2.17.0-1.fc41.x86_64.rpm qubes-rpm-oxide-0.2.9-1.fc41.x86_64.rpm qubes-utils-4.3.20-1.fc41.x86_64.rpm qubes-utils-libs-4.3.20-1.fc41.x86_64.rpm 
+  /var/lib/qubes/updates/rpm: python3-libdnf5-<public-ip>-1.fc41.x86_64.rpm qubes-rpm-oxide-0.2.9-1.fc41.x86_64.rpm qubes-utils-4.3.20-1.fc41.x86_64.rpm qubes-utils-libs-4.3.20-1.fc41.x86_64.rpm 
   /var/lib/qubes/updates/repodata/repomd.xml: present
   /var/lib/qubes/updates/keyring.asc: absent
-  python3-libdnf5-5.2.17.0-1.fc41.x86_64.rpm: Signature   : RSA/SHA256, Fri Oct 31 09:24:34 2025, Key ID d0622462e99d6ad1
+  python3-libdnf5-<public-ip>-1.fc41.x86_64.rpm: Signature   : RSA/SHA256, Fri Oct 31 09:24:34 2025, Key ID d0622462e99d6ad1
   qubes-rpm-oxide-0.2.9-1.fc41.x86_64.rpm: Signature   : RSA/SHA256, Wed May 28 12:52:10 2025, Key ID 1c3d9b627f3fada4
   qubes-utils-4.3.20-1.fc41.x86_64.rpm: Signature   : RSA/SHA256, Sun Dec  6 04:35:15 2026, Key ID 1c3d9b627f3fada4
   qubes-utils-libs-4.3.20-1.fc41.x86_64.rpm: Signature   : RSA/SHA256, Sun Dec  6 04:35:16 2026, Key ID 1c3d9b627f3fada4
   $ qubes-dom0-update --action=reinstall -y qubes-rpm-oxide
   keyring.asc while qubes-dom0-update runs:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | Repositories loaded.
     | Package                      Arch   Version      Repository             Size
     | Reinstalling:
@@ -408,10 +408,10 @@ EOF
     | [4/4] Removing qubes-rpm-oxide-0:0.2.9- 100% |  16.0   B/s |   7.0   B |  00m00s
     | Complete!
   exit: 0
-  /var/lib/qubes/updates/rpm: python3-libdnf5-5.2.17.0-1.fc41.x86_64.rpm qubes-rpm-oxide-0.2.9-1.fc41.x86_64.rpm qubes-utils-4.3.20-1.fc41.x86_64.rpm qubes-utils-libs-4.3.20-1.fc41.x86_64.rpm 
+  /var/lib/qubes/updates/rpm: python3-libdnf5-<public-ip>-1.fc41.x86_64.rpm qubes-rpm-oxide-0.2.9-1.fc41.x86_64.rpm qubes-utils-4.3.20-1.fc41.x86_64.rpm qubes-utils-libs-4.3.20-1.fc41.x86_64.rpm 
   /var/lib/qubes/updates/repodata/repomd.xml: present
   /var/lib/qubes/updates/keyring.asc: absent
-  python3-libdnf5-5.2.17.0-1.fc41.x86_64.rpm: Signature   : RSA/SHA256, Fri Oct 31 09:24:34 2025, Key ID d0622462e99d6ad1
+  python3-libdnf5-<public-ip>-1.fc41.x86_64.rpm: Signature   : RSA/SHA256, Fri Oct 31 09:24:34 2025, Key ID d0622462e99d6ad1
   qubes-rpm-oxide-0.2.9-1.fc41.x86_64.rpm: Signature   : RSA/SHA256, Wed May 28 12:52:10 2025, Key ID 1c3d9b627f3fada4
   qubes-utils-4.3.20-1.fc41.x86_64.rpm: Signature   : RSA/SHA256, Sun Dec  6 04:35:15 2026, Key ID 1c3d9b627f3fada4
   qubes-utils-libs-4.3.20-1.fc41.x86_64.rpm: Signature   : RSA/SHA256, Sun Dec  6 04:35:16 2026, Key ID 1c3d9b627f3fada4
@@ -428,10 +428,10 @@ EOF
     | No new updates available
     | No dom0 updates available
   exit: 0
-  /var/lib/qubes/updates/rpm: python3-libdnf5-5.2.17.0-1.fc41.x86_64.rpm qubes-rpm-oxide-0.2.9-1.fc41.x86_64.rpm qubes-utils-4.3.20-1.fc41.x86_64.rpm qubes-utils-libs-4.3.20-1.fc41.x86_64.rpm 
+  /var/lib/qubes/updates/rpm: python3-libdnf5-<public-ip>-1.fc41.x86_64.rpm qubes-rpm-oxide-0.2.9-1.fc41.x86_64.rpm qubes-utils-4.3.20-1.fc41.x86_64.rpm qubes-utils-libs-4.3.20-1.fc41.x86_64.rpm 
   /var/lib/qubes/updates/repodata/repomd.xml: present
   /var/lib/qubes/updates/keyring.asc: absent
-  python3-libdnf5-5.2.17.0-1.fc41.x86_64.rpm: Signature   : RSA/SHA256, Fri Oct 31 09:24:34 2025, Key ID d0622462e99d6ad1
+  python3-libdnf5-<public-ip>-1.fc41.x86_64.rpm: Signature   : RSA/SHA256, Fri Oct 31 09:24:34 2025, Key ID d0622462e99d6ad1
   qubes-rpm-oxide-0.2.9-1.fc41.x86_64.rpm: Signature   : RSA/SHA256, Wed May 28 12:52:10 2025, Key ID 1c3d9b627f3fada4
   qubes-utils-4.3.20-1.fc41.x86_64.rpm: Signature   : RSA/SHA256, Sun Dec  6 04:35:15 2026, Key ID 1c3d9b627f3fada4
   qubes-utils-libs-4.3.20-1.fc41.x86_64.rpm: Signature   : RSA/SHA256, Sun Dec  6 04:35:16 2026, Key ID 1c3d9b627f3fada4
@@ -476,7 +476,7 @@ $ sudo -u user sudo qubes-dom0-update --refresh --check-only
 $ sudo -u user qubes-vm-update --show-output --just-print-progress --force-update --targets dom0
   keyring.asc seen during the run, keys:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | dom0 pending None
     | dom0:err: Using sys-firewall as UpdateVM for Dom0
     | dom0:err: Downloading updates. This may take a while...
@@ -498,7 +498,7 @@ $ sudo -u user qubes-vm-update --show-output --just-print-progress --force-updat
     | dom0:err: 
   exit: 0
   /var/lib/qubes/updates/keyring.asc after: absent
-  /var/lib/qubes/updates/rpm: python3-libdnf5-5.2.17.0-1.fc41.x86_64.rpm qubes-rpm-oxide-0.2.9-1.fc41.x86_64.rpm qubes-utils-4.3.20-1.fc41.x86_64.rpm qubes-utils-libs-4.3.20-1.fc41.x86_64.rpm 
+  /var/lib/qubes/updates/rpm: python3-libdnf5-<public-ip>-1.fc41.x86_64.rpm qubes-rpm-oxide-0.2.9-1.fc41.x86_64.rpm qubes-utils-4.3.20-1.fc41.x86_64.rpm qubes-utils-libs-4.3.20-1.fc41.x86_64.rpm 
   qrexec log lines since start:
 rpm -V qubes-core-dom0-linux: clean
 === [revision] updater GUI sequence done 2026-12-13T00:05:09Z
@@ -513,7 +513,7 @@ UpdateVM download script stand-in mounted: no
 $ qubes-dom0-update --action=downgrade -y tzdata
   keyring.asc seen during the run, keys:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | [1/1] tzdata-0:2024a-9.fc41.noarch      100% |   2.7 MiB/s | 714.7 KiB |  00m00s
     | --------------------------------------------------------------------------------
     | [1/1] Total                             100% |   2.3 MiB/s | 714.7 KiB |  00m00s
@@ -563,7 +563,7 @@ $ sudo -u user sudo qubes-dom0-update --refresh --check-only
 $ sudo -u user sudo qubes-dom0-update -y
   keyring.asc seen during the run, keys:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
     | Complete!
     | Updating and loading repositories:
     |  Qubes OS Repository for Dom0           100% |   0.0   B/s |   1.5 KiB |  00m00s
@@ -602,7 +602,7 @@ rpm -V qubes-core-dom0-linux: clean
 <details><summary>Key selection in a Fedora 41 container</summary>
 
 ```
-container: Fedora Linux 41 (Container Image), dnf5-5.2.17.0-1.fc41.x86_64
+container: Fedora Linux 41 (Container Image), dnf5-<public-ip>-1.fc41.x86_64
 
 --- REPO_OPTS: (none)
 WARNING: cannot use signing key file:///etc/pki/rpm-gpg/TEST-missing

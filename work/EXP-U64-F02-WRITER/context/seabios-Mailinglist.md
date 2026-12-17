@@ -5,10 +5,10 @@ is necessary to subscribe to the list in order to send emails (to
 combat spam).
 
 A mailing list archive is available at:
-<https://mail.coreboot.org/hyperkitty/list/seabios@seabios.org/>
+<https://mail.coreboot.org/hyperkitty/list/<email>/>
 
 Messages prior to January 2019 are archived at:
 <http://www.seabios.org/pipermail/seabios/>
 
 An unofficial archive is also available at:
-<https://www.mail-archive.com/seabios@seabios.org/>
+<https://www.mail-archive.com/<email>/>

@@ -30,7 +30,7 @@ export GNUPGHOME="$W/gpg" HOME="$W/home"
 if [ ! -d "$GNUPGHOME" ]; then
     mkdir -m 700 "$GNUPGHOME"
     gpg --batch --passphrase '' --quick-gen-key \
-        'Qubes Builder E2E <builder@qubes.local>' rsa3072 sign never
+        'Qubes Builder E2E <email>' rsa3072 sign never
 fi
 FPR=$(gpg --batch --with-colons --list-secret-keys | awk -F: '/^fpr/ {print $10; exit}')
 echo "Signing key fingerprint: $FPR"

@@ -12,7 +12,7 @@ qemu threads pinned to host CPUs 20,21
 17:--- hvm32: vCPU0 registers vCPU1 handle area while vCPU1 maps/unmaps its phys area (200,000 iterations) ---
 22:[exit=124]
 
-2:(XEN) Xen version 4.23-unstable (ubuntu@ec2.internal) (gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0) debug=y Mon Dec 14 22:08:49 UTC 2026
+2:(XEN) Xen version 4.23-unstable (<email>) (gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0) debug=y Mon Dec 14 22:08:49 UTC 2026
 994:(XEN) ----[ Xen-4.23-unstable  x86_64  debug=y  Not tainted ]----
 996:(XEN) RIP:    e008:[<ffff82d04037c434>] update_secondary_system_time+0x109/0x21b
 1007:(XEN) Xen code around <ffff82d04037c434> (update_secondary_system_time+0x109/0x21b):

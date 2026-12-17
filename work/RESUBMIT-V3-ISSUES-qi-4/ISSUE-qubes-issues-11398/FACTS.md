@@ -14,13 +14,13 @@ Title (new, no `component:` prefix; same kind and priority): A Split GPG client 
 - Actual: `TRUST_ULTIMATE` in step 4. Decisive lines from the run with the shipped 2.0.87:
 ```
 $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
-[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <email>
 [GNUPG:] TRUST_UNDEFINED 0 pgp
 $ [client A] qubes-gpg-client --trusted-key 4235EAD2B9603E826202F6EC69352036C6DF41CB -k >/dev/null; echo $?
 gpg: key 69352036C6DF41CB marked as ultimately trusted
 exit 0
 $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
-[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <email>
 [GNUPG:] TRUST_ULTIMATE 0 pgp
 ```
 - Persistence (observed): it survives `gpg --update-trustdb` and `gpg --check-trustdb` in the backend, and the key is missing from `gpg --export-ownertrust`. It goes away only when the owner resets that key's ownertrust, for example `echo <fpr>:2: | gpg --import-ownertrust` (workaround / clean-up).

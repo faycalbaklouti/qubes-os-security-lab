@@ -6,7 +6,7 @@
 
 ## 2. Code style
 
-- **Languages and layout:** Kernel C (`module/dummy_psu.c`, 744 lines, `module/dummy_psu.h`), userspace C (`receiver/qubes-psu-client.c`, 247 lines, linking `libjson-c`, with a duplicated copy of `receiver/dummy_psu.h`), Python 3 (`sender/qubes.PowerSupply`, 83 lines, using `pyudev`), POSIX `sh` (`receiver/20-dummy-psu.sh`), and systemd units (`receiver/qubes-psu-client@.service`, `receiver/module-load-dummy-psu.service`, `receiver/qubes-psu-client@default.service-default.conf`).
+- **Languages and layout:** Kernel C (`module/dummy_psu.c`, 744 lines, `module/dummy_psu.h`), userspace C (`receiver/qubes-psu-client.c`, 247 lines, linking `libjson-c`, with a duplicated copy of `receiver/dummy_psu.h`), Python 3 (`sender/qubes.PowerSupply`, 83 lines, using `pyudev`), POSIX `sh` (`receiver/20-dummy-psu.sh`), and systemd units (`receiver/qubes-psu-client@.service`, `receiver/module-load-dummy-psu.service`, `receiver/<email>`).
 - **C formatting:** Checked-in Linux kernel `.clang-format` (identical to `qubes-dummy-backlight`): 8-column hard tabs, 80-column `ColumnLimit` (`receiver/qubes-psu-client.c` max 67; `module/dummy_psu.c` has 11 log/table lines > 80, max 102), K&R braces with function brace on a new line.
 - **Kernel C idioms:** Use modern kernel helpers: `strscpy()` instead of `strncpy()` (removed in Linux 7.2, commit `d145315`), `copy_from_user()`, `kstrtoint()`, `pr_err`/`pr_info`/`pr_debug`, and negative errno returns (`-EINVAL`, `-EFAULT`, `-EBUSY`, `-ENOTTY`). Note `module/dummy_psu.h` and `receiver/dummy_psu.h` are byte-identical copies and must stay in sync.
 - **Python style (`sender/qubes.PowerSupply`):** 4-space indentation, single quotes, <= 80 columns (max 64), `snake_case` functions, `UPPER_CASE` constants, newline-delimited `json.dumps(..., flush=True)` to stdout. No linter config exists.
@@ -23,7 +23,7 @@
   make module
   shellcheck -x -e SC1117 receiver/20-dummy-psu.sh
   ```
-- Verify on Qubes OS 4.3 by installing the built RPMs and testing `qubes.PowerSupply` + `qubes-psu-client@default.service` (confirming `qvm-service` naming uses `-`, never `@`, commit `30492ea`).
+- Verify on Qubes OS 4.3 by installing the built RPMs and testing `qubes.PowerSupply` + `<email>` (confirming `qvm-service` naming uses `-`, never `@`, commit `30492ea`).
 
 ## 4. Packaging
 

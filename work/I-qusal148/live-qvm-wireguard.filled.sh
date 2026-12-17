@@ -33,7 +33,7 @@ done
 test "$ok" = 1 || { echo "start failed"; exit 1; }
 timeout 300 qvm-run -q -u root --no-gui "$Q" 'mkdir -p /etc/wireguard' || { echo 'qvm-run failed'; exit 1; }
 
-for ep in "vpn.example.com:51820" "0.0.0.0/0:1-65535" "[2001:db8::1]:51820"; do
+for ep in "vpn.example.com:51820" "0.0.0.0/0:1-65535" "[<public-ip>]:51820"; do
   timeout 180 qvm-run -q --no-gui "$Q" "printf '[Interface]\nPrivateKey = x\n\n[Peer]\nPublicKey = y\nEndpoint = $ep\n' > /home/user/wireguard.conf"
   for v in main new; do
     qvm-firewall "$Q" reset >/dev/null

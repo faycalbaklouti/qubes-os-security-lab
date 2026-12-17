@@ -13,7 +13,7 @@ sys-firewall timed out intermittently. Logs: `mainlab-attempt/`. Moved to perf3b
 
 Versions: dom0 xen-hypervisor 4.19.6-7.fc41, qubes-core-dom0 4.3.53, qrexec-dom0 4.3.15, kernel 6.18.66-2;
 templates whonix-gateway-18 4.3.0-202611100908 and whonix-workstation-18 4.3.0-202611111934 (newest in
-templates-community; community-testing had nothing newer); gateway onion-grater 3:14.4-1, tor 0.4.9.15-0+deb13u1,
+templates-community; community-testing had nothing newer); gateway onion-grater 3:14.4-1, tor <version>-0+deb13u1,
 qubes-whonix 1:25.7-1; workstations python3-stem 1.8.2-1.1. Tested files: before `b7219527...` (PR head 9a658c5),
 after `cc7588b1...` (= tree of pushed aecec285).
 

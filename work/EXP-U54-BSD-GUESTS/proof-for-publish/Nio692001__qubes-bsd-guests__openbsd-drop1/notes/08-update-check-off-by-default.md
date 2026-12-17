@@ -67,8 +67,8 @@ the OpenBSD qube, all it sent in those 13 minutes was DNS and HTTPS to `cdn.open
 
 ```
 udp . 10.139.1.1 . 53       counter packets 92 bytes 5612
-tcp . 151.101.23.52 . 443   counter packets 90 bytes 4680      # cdn.openbsd.org
-tcp . 146.75.43.52 . 443    counter packets 2 bytes 104
+tcp . <public-ip> . 443   counter packets 90 bytes 4680      # cdn.openbsd.org
+tcp . <public-ip> . 443    counter packets 2 bytes 104
 ```
 
 (dom0 did not set the template's flag from this call, because the template itself was running for another test at

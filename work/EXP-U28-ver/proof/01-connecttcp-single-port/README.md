@@ -13,7 +13,7 @@ What was shown: with the page's line, the client reaches a second service on por
 ## Environment
 
 - Qubes OS 4.3.2 on bare metal, Xen 4.19.6, `qubes-core-qrexec-dom0-4.3.15-1.fc41`, `qubes-core-dom0-4.3.53-1.fc41`. KSM off.
-- Three throwaway app qubes on `fedora-44-xfce` (`qubes-core-agent-4.3.48-1.fc44`, `qubes-core-qrexec-4.3.15-1.fc44`, `socat-1.8.1.3-1.fc44`), no net qube.
+- Three throwaway app qubes on `fedora-44-xfce` (`qubes-core-agent-4.3.48-1.fc44`, `qubes-core-qrexec-4.3.15-1.fc44`, `socat-<public-ip>-1.fc44`), no net qube.
 - The host is shared, so the qubes are called `e2e-doc-untrusted`, `e2e-doc-mytcp-service` and `e2e-doc-mytcp-service-bis` instead of `untrusted`, `mytcp-service` and `mytcp-service-bis`, and the policy file is `29-e2e-doc.policy` instead of `30-user-networking.policy`. The policy lines are the page's, with these names.
 - In the target qube, `python3 -m http.server` listens on 127.0.0.1 ports 444 (the service the page opens), 8443 (a second service) and 445. The `-bis` qube has one on 445.
 - `/etc/qubes-rpc/qubes.ConnectTCP` in the target is a link to `/dev/tcp/127.0.0.1`, so a call reaches whatever listens on that port on localhost.

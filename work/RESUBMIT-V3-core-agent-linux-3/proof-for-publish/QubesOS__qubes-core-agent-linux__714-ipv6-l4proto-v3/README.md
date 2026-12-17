@@ -23,7 +23,7 @@ Released 4.3.48, first row: the generated rule, one packet that passed it, and t
 
 ```
 		ip6 nexthdr udp reject with icmpv6 admin-prohibited
-15:06:42.398872 vif96.0 In  IP6 (flowlabel 0x2d308, hlim 63, next-header DSTOPT (60), payload length 26) fd09:24ef:4179::a89:9 > 2001:db8::77: DSTOPT (padn) 45994 > 53531: [udp sum ok] UDP, length 10
+15:06:42.398872 vif96.0 In  IP6 (flowlabel 0x2d308, hlim 63, next-header DSTOPT (60), payload length 26) fd09:24ef:4179::a89:9 > <public-ip> DSTOPT (padn) 45994 > 53531: [udp sum ok] UDP, length 10
 4 packets captured
 ```
 

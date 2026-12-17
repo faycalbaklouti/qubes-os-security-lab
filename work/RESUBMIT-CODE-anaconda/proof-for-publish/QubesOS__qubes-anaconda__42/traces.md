@@ -65,7 +65,7 @@ key files in /etc/pki/rpm-gpg: RPM-GPG-KEY-fedora-41-primary RPM-GPG-KEY-qubes-4
 7f3fada4  Mon Dec 14 18:02:25 2026  Qubes OS Release 4.3 Signing Key public key
 9baef944  Mon Dec 14 18:04:39 2026  Qubes OS Release 4.3 Unstable Signing Key public key
 b8d0b898  Mon Dec 14 18:04:39 2026  Qubes OS Release 4.3 Community Templates Signing Key public key
-e99d6ad1  Mon Dec 14 18:02:24 2026  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+e99d6ad1  Mon Dec 14 18:02:24 2026  Fedora (41) <email> public key
 
 == what the other post-scripts left
 hostname: dom0
@@ -177,7 +177,7 @@ key files in /etc/pki/rpm-gpg: RPM-GPG-KEY-fedora-41-primary RPM-GPG-KEY-qubes-4
 7f3fada4  Mon Dec 14 17:32:31 2026  Qubes OS Release 4.3 Signing Key public key
 9baef944  Mon Dec 14 17:34:29 2026  Qubes OS Release 4.3 Unstable Signing Key public key
 b8d0b898  Mon Dec 14 17:34:29 2026  Qubes OS Release 4.3 Community Templates Signing Key public key
-e99d6ad1  Mon Dec 14 17:32:31 2026  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+e99d6ad1  Mon Dec 14 17:32:31 2026  Fedora (41) <email> public key
 
 == what the other post-scripts left
 hostname: dom0
@@ -286,7 +286,7 @@ key files in /etc/pki/rpm-gpg: RPM-GPG-KEY-fedora-41-primary RPM-GPG-KEY-qubes-4
 == keys in the RPM database of the installed system
 7f3fada4  Mon Dec 14 17:22:43 2026  Qubes OS Release 4.3 Signing Key public key
 9baef944  Mon Dec 14 17:22:43 2026  Qubes OS Release 4.3 Unstable Signing Key public key
-e99d6ad1  Mon Dec 14 17:22:43 2026  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+e99d6ad1  Mon Dec 14 17:22:43 2026  Fedora (41) <email> public key
 
 == what the other post-scripts left
 hostname: dom0
@@ -359,7 +359,7 @@ default_rpm_gpg_keys in the installed Qubes profile:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
     9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
     b8d0b898  Qubes OS Release 4.3 Community Templates Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
   RESULT VERSION_ID=4.3: FAIL (expected exactly 7f3fada4 9baef944 e99d6ad1)
 
 === root with qubes-release-4.4-0.1.9.fc41.noarch.rpm (VERSION_ID=devel)
@@ -375,7 +375,7 @@ default_rpm_gpg_keys in the installed Qubes profile:
     9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
     9f30ddd4  Qubes OS Release Devel Community Templates Signing Key public key
     b8d0b898  Qubes OS Release 4.3 Community Templates Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
   RESULT VERSION_ID=devel: FAIL (expected exactly 1cbe626c e99d6ad1)
 exit 1
 
@@ -404,7 +404,7 @@ default_rpm_gpg_keys in the installed Qubes profile:
   keys after:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
     9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
   RESULT VERSION_ID=4.3: PASS (expected exactly 7f3fada4 9baef944 e99d6ad1)
 
 === root with qubes-release-4.4-0.1.9.fc41.noarch.rpm (VERSION_ID=devel)
@@ -418,7 +418,7 @@ default_rpm_gpg_keys in the installed Qubes profile:
   50-qubes.ks: not shipped by this package
   keys after:
     1cbe626c  Qubes OS Devel Host Packages Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
   RESULT VERSION_ID=devel: PASS (expected exactly 1cbe626c e99d6ad1)
 exit 0
 
@@ -447,7 +447,7 @@ default_rpm_gpg_keys in the installed Qubes profile:
     7f3fada4  Qubes OS Release 4.3 Signing Key public key
     9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
     b8d0b898  Qubes OS Release 4.3 Community Templates Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
   RESULT VERSION_ID=4.3: FAIL (expected exactly 7f3fada4 9baef944 e99d6ad1)
 
 === root with qubes-release-4.4-0.1.9.fc41.noarch.rpm (VERSION_ID=devel)
@@ -463,7 +463,7 @@ default_rpm_gpg_keys in the installed Qubes profile:
     9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
     9f30ddd4  Qubes OS Release Devel Community Templates Signing Key public key
     b8d0b898  Qubes OS Release 4.3 Community Templates Signing Key public key
-    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    e99d6ad1  Fedora (41) <email> public key
   RESULT VERSION_ID=devel: FAIL (expected exactly 1cbe626c e99d6ad1)
 exit 1
 ```
@@ -619,8 +619,8 @@ $ qemu-system-x86_64 -name changed-build-first -no-user-config -nodefaults -mach
 2026-12-14T23:27:47+00:00 dom0 INFO:program:Running... /usr/bin/qubes-prefs updatevm sys-firewall
 2026-12-14T23:27:47+00:00 dom0 INFO:program:Running... /usr/bin/qubes-prefs clockvm sys-net
 2026-12-14T23:27:47+00:00 dom0 INFO:program:Running... /usr/bin/qvm-start sys-firewall
-2026-12-14T23:28:55+00:00 dom0 INFO:program:Running... systemctl start qubes-vm@sys-usb.service
-2026-12-14T23:29:37+00:00 dom0 INFO:program:Running... systemctl start qubes-vm@sys-whonix.service
+2026-12-14T23:28:55+00:00 dom0 INFO:program:Running... systemctl start <email>
+2026-12-14T23:29:37+00:00 dom0 INFO:program:Running... systemctl start <email>
 2026-12-14T23:30:29+00:00 dom0 INFO:anaconda.core.threads:Thread Done: AnaTaskThread-ConfigureNetworkTask-1
 2026-12-14T23:30:29+00:00 dom0 INFO:anaconda.core.threads:Running Thread: AnaTaskThread-CreateDefaultDVMTask-1
 2026-12-14T23:30:29+00:00 dom0 INFO:program:Running... /usr/bin/qubes-prefs default-dispvm default-dvm
@@ -645,7 +645,7 @@ rpm-4.20.1-1.fc41.x86_64
 == keys in the RPM database of dom0
 7f3fada4  Mon 14 Dec 2026 10:22:53 PM UTC  Qubes OS Release 4.3 Signing Key public key
 9baef944  Mon 14 Dec 2026 10:22:53 PM UTC  Qubes OS Release 4.3 Unstable Signing Key public key
-e99d6ad1  Mon 14 Dec 2026 10:22:53 PM UTC  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+e99d6ad1  Mon 14 Dec 2026 10:22:53 PM UTC  Fedora (41) <email> public key
 
 == initial setup
 initial-setup.service: enabled=disabled active=inactive result=success

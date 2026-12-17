@@ -4,7 +4,7 @@
 
 | What | Where | Files (lab host, `R/EXP-U41-02-FABLE/`) |
 |---|---|---|
-| Public series `[RFC PATCH iwl-net 0/2] igb: fix MAC filters requested by a VF` | To: Tony Nguyen, Przemek Kitszel. Cc: Andrew Lunn, David S. Miller, Eric Dumazet, Jakub Kicinski, Paolo Abeni, Yury Kylulin, Vinicius Costa Gomes, intel-wired-lan@lists.osuosl.org, netdev@vger.kernel.org (`get_maintainer.pl` on the two patches). From: faycalbaklouti <uugzozefng@proton.me>, sent with `git send-email` | `series/0000-cover-letter.patch`, `series/0001-*.patch`, `series/0002-*.patch`; bundle `igb-vf-mac-filters.bundle` |
+| Public series `[RFC PATCH iwl-net 0/2] igb: fix MAC filters requested by a VF` | To: Tony Nguyen, Przemek Kitszel. Cc: Andrew Lunn, David S. Miller, Eric Dumazet, Jakub Kicinski, Paolo Abeni, Yury Kylulin, Vinicius Costa Gomes, <email>, netdev@vger.kernel.org (`get_maintainer.pl` on the two patches). From: faycalbaklouti <uugzozefng@proton.me>, sent with `git send-email` | `series/0000-cover-letter.patch`, `series/0001-*.patch`, `series/0002-*.patch`; bundle `igb-vf-mac-filters.bundle` |
 | Private report with the three test scripts | To: Tony Nguyen, Przemek Kitszel. Cc: security@kernel.org. Sent after the series, naming its Message-ID | `REPORT.txt` (starts with a temporary section that the sender removes) |
 | Proof page of the series (tracker) | publish before sending; its README permalink replaces `<PROOF_URL>` in the cover letter and in the report | `proof-for-publish/linux__igb__vf-mac-filter-requests/` (+ `.SHA256SUMS`) |
 | Tracker note, not submitted anywhere | publish in the tracker | `proof-for-publish/linux__igb__vf-mac-filter-tracker-notes/` (README = `TRACKER-NOTES.md`, the clear-request patch, its results and build files) |

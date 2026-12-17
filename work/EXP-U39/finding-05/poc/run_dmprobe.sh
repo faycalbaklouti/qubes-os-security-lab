@@ -5,7 +5,7 @@ set -uo pipefail
 BASE=/srv/qubes-lab/runs/exp-u39
 VM="$BASE/vm"; LOGDIR="$BASE/logs"; mkdir -p "$LOGDIR"
 tag="$1"; port="$2"; mode="$3"; inst="dm${mode}-${tag}"
-SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -p $port root@127.0.0.1"
+SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -p $port <email>"
 {
 echo "aws3 host=$(hostname) boot_id=$(cat /proc/sys/kernel/random/boot_id) ksm_run=$(cat /sys/kernel/mm/ksm/run) build=$tag xen.gz sha256=$(sha256sum $BASE/builds/$tag/xen.gz | cut -c1-16) mode=C$mode"
 "$BASE/vm_ctl.sh" start "$inst" "$port" "$tag" \

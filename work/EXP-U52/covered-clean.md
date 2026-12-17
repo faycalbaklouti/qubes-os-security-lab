@@ -37,7 +37,7 @@ Every component, commit SHA, package version, file, and boundary check below was
 
 ## 4. unman's `qubes-task` (`unman/qubes-task` `39e88bd8748708b88b3189c0fd3dcb3fb9fe4318`, `3isec-qubes-task-manager-2.0-1.x86_64.rpm`)
 
-- **RPM signatures valid under unman's Qubes OS signing key:** All inspected RPMs in `https://qubes.3isec.org/rpm/r4.3/current/dom0/fc41/` carry valid V4 RSA/SHA256 signatures from subkey `4731b36c` under primary key `4B1F 400D F256 51B5 3C41 41B3 8B3F 30F9 C8C0 C2EF` (`unman (Qubes OS signing key) <unman@thirdeyesecurity.org>`, signing subkey expires `2027-06-30`). Verified live with `rpm -Kv` on `aws4` `lab1`.
+- **RPM signatures valid under unman's Qubes OS signing key:** All inspected RPMs in `https://qubes.3isec.org/rpm/r4.3/current/dom0/fc41/` carry valid V4 RSA/SHA256 signatures from subkey `4731b36c` under primary key `4B1F 400D F256 51B5 3C41 41B3 8B3F 30F9 C8C0 C2EF` (`unman (Qubes OS signing key) <email>`, signing subkey expires `2027-06-30`). Verified live with `rpm -Kv` on `aws4` `lab1`.
 - **RPM contents match upstream git source:** Diffing unpacked `/usr/bin/qubes-task` and `/usr/bin/qubes-task-gui` from `3isec-qubes-task-manager-2.0-1.x86_64.rpm` against `unman/qubes-task` HEAD `39e88bd` showed zero differences; `3isec-qubes-task-manager` itself has empty `%pre`/`%post`/`%preun`/`%postun` scriptlets.
 - **No cross-qube attack surface in `qubes-task` CLI/GUI itself:** Both binaries run locally in dom0 invoked by the dom0 user and delegate downloads to `qubes-dom0-update` (which fetches via the configured UpdateVM and checks RPM GPG signatures in dom0). `qubes-task` never reads data directly from untrusted qubes (beyond `qubes-dom0-update`'s standard repo metadata handling).
 

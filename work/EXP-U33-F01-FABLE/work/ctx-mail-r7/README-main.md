@@ -16,11 +16,11 @@ xenstore-write backend/vbd/<windows domid>/<devid>/sector-size 4096
 
 | Run | `xenvbd.sys` | Sector size changed | Where the 4 KiB write landed | Bytes in the image that the test didn't write | Log |
 |---|---|---|---|---|---|
-| 1 | shipped, version 9.1.0.0 | no | 4096 bytes at 1 MiB | none | [01](logs/01-control.log) |
-| 2 | shipped, version 9.1.0.0 | yes | 32 KiB at 8 MiB | 20,495 in the seven extra pages, one of them a page of another process's buffer | [02](logs/02-shipped-driver.log) |
+| 1 | shipped, version <version> | no | 4096 bytes at 1 MiB | none | [01](logs/01-control.log) |
+| 2 | shipped, version <version> | yes | 32 KiB at 8 MiB | 20,495 in the seven extra pages, one of them a page of another process's buffer | [02](logs/02-shipped-driver.log) |
 | 3 | unmodified rebuild, 9.1.0.300 | yes | 32 KiB at 8 MiB | 18,482 in the seven extra pages, one of them a page of another process's buffer | [03](logs/03-unmodified-rebuild.log) |
 | 4 | reference change, 9.1.0.301 | yes | 4096 bytes at 1 MiB | none | [04](logs/04-reference-build.log) |
-| 5 | shipped again, version 9.1.0.0 | yes | 32 KiB at 8 MiB | 12,389 in the seven extra pages | [06](logs/06-shipped-driver-again.log) |
+| 5 | shipped again, version <version> | yes | 32 KiB at 8 MiB | 12,389 in the seven extra pages | [06](logs/06-shipped-driver-again.log) |
 
 The decisive lines of run 2:
 
@@ -101,7 +101,7 @@ Driver Verifier was first turned on for all five PV drivers (xenbus, xeniface, x
 - dom0 runs kernel `6.18.66-2.qubes.fc41` and `qubes-core-dom0-4.3.53-1.fc41`.
 - KSM is off in dom0 (`/sys/kernel/mm/ksm/run` is 0).
 - The Windows qube runs 64-bit Windows 11, version 10.0.26300.9457, as an HVM with 4 vCPUs and 4 GiB.
-- Qubes Windows Tools 4.3.0-1 is installed in it. Its storage driver has version 9.1.0.0 and sha256 `ab8487bff3c339663aa872e67fe8095da8be33470ac5c8d76610951452286613`. That is the file from the official `qubes-windows-tools-4.3.0-1.fc41` package, which Qubes builds from xenvbd commit `db1af4dede92`. The tools were installed in the Windows qube from that package's ISO. The package isn't installed in this dom0, so the logs print `package qubes-windows-tools is not installed`.
+- Qubes Windows Tools 4.3.0-1 is installed in it. Its storage driver has version <version> and sha256 `ab8487bff3c339663aa872e67fe8095da8be33470ac5c8d76610951452286613`. That is the file from the official `qubes-windows-tools-4.3.0-1.fc41` package, which Qubes builds from xenvbd commit `db1af4dede92`. The tools were installed in the Windows qube from that package's ISO. The package isn't installed in this dom0, so the logs print `package qubes-windows-tools is not installed`.
 - Driver Verifier is off except in the runs that say otherwise.
 - The storage qube is an app qube based on `fedora-44-xfce`, without a net qube. Its image is a loop device, attached with `qvm-block`.
 - The test builds come from the same commit, built with the EWDK and the Qubes builder script, as versions 9.1.0.300 (no change), 9.1.0.301, 9.1.0.302 and 9.1.0.303. Each compiled without warnings ([build.log](logs/build.log)).

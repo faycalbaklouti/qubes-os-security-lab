@@ -9,7 +9,7 @@ Astra and Opus chose B, Gemini chose A. Rule 6a (an issue that claims a live res
 ## Astra
 
 - B1 missing fold: fixed, see Choice. The raw log is on the linked test record (t366.log).
-- B2 widget restart left out: fixed. Step 2 restarts qubes-widget@qui-devices.service as the run did (test script menu_shots; test record 'How the test was run'). The qube is now a throwaway qube.
+- B2 widget restart left out: fixed. Step 2 restarts <email> as the run did (test script menu_shots; test record 'How the test was run'). The qube is now a throwaway qube.
 - NB lead and project term: fixed. The text says 'the devices widget' throughout, 'in the dom0 tray' at first use; the two follow-up sentences are now one sentence without an unclear 'it'.
 - NB step 2 mixed actions: fixed; click the tray icon, then hover the row (steps 3 and 4).
 - NB limitation sentence: fixed; one item ('I tested with an entry written by hand in the qube, not with a physical USB device.').

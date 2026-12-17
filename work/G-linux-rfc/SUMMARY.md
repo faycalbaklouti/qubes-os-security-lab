@@ -58,7 +58,7 @@ Who can trigger them in Qubes OS:
 
 Cover letters and notes say plainly what was tested and what was not, ask a maintainer to take each change
 over and sign it off, and say the change was prepared with an AI coding assistant. There is no
-`Signed-off-by:`. `recipients.txt` drops `konrad.wilk@oracle.com` (bounces) and the defunct
+`Signed-off-by:`. `recipients.txt` drops `<email>` (bounces) and the defunct
 novell/citrix/tycho/oracle addresses that the `Fixes:` authors bring in.
 `kits/usbip/stacking-with-v2.log`: this series and the mailed usbip v2 series apply on top of each other
 in both orders.

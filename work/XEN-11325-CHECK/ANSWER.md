@@ -75,7 +75,7 @@ Checked `https://xenbits.xen.org/xsa/` and `https://xenbits.xen.org/xsa/xsa.json
 ## 4. `xen-devel`, `xen-announce`, and security-team mail
 
 - **`xen-devel` archive** (`https://lists.xenproject.org/archives/html/xen-devel/2026-12/`, checked up to latest archived message `msg01042.html`, `Mon, 14 Dec 2026 17:32:01 +0000`):
-  - Our anonymous RFC patch `[RFC PATCH] x86/ioreq: prevent mapping freed page into guest P2M` is archived at `https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg00877.html` (Message-ID `<179702194587.2145632.16535361742872397876@proton.me>`, sent `2026-12-11 20:45:57 UTC`, delivered `2026-12-12 04:56:42 UTC`).
+  - Our anonymous RFC patch `[RFC PATCH] x86/ioreq: prevent mapping freed page into guest P2M` is archived at `https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg00877.html` (Message-ID `<email>`, sent `2026-12-11 20:45:57 UTC`, delivered `2026-12-12 04:56:42 UTC`).
   - It has **zero replies / follow-ups** on `xen-devel` as of `2026-12-14 17:32 UTC`.
   - No other November/December 2026 `xen-devel` thread addresses this bug (`msg00620.html` is `fefe9682f9`; `msg00686.html`/`msg00687.html` is `1c07278d90`; `msg00316.html`/`msg00321.html` is Julian Vetter's multi-page ioreq series).
 - **`xen-announce` archive** (`https://lists.xenproject.org/archives/html/xen-announce/2026-12/`): lists only XSA-542 through XSA-551.

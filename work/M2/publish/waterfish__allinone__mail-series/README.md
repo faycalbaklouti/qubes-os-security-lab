@@ -1,6 +1,6 @@
 # End-to-end test of the mailed Devuan template series (allinone R4.3-0.0.7)
 
-Post-hoc test of the two patches mailed to the Devuan template author on 12 Dec 2026 (cover letter `<179706232691.2821643.16917241167608985966@proton.me>`). Both patches were built the way the project ships them and the resulting templates were run on a bare-metal Qubes OS 4.3.2 machine. This test changes two statements in the mail and finds one bug in patch 1/2. All three are listed below.
+Post-hoc test of the two patches mailed to the Devuan template author on 12 Dec 2026 (cover letter `<email>`). Both patches were built the way the project ships them and the resulting templates were run on a bare-metal Qubes OS 4.3.2 machine. This test changes two statements in the mail and finds one bug in patch 1/2. All three are listed below.
 
 ## Summary
 

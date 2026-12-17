@@ -1,6 +1,6 @@
 # End-to-end test of the mailed Alpine qports / qubes-builder-alpine series
 
-Post-hoc test of the five patches mailed to the Alpine template maintainer on 12 Dec 2026 (cover letter `<179706235706.2821853.11098308739323581918@proton.me>`). The packages and the template were built the way the project builds them, then run on a bare-metal Qubes OS 4.3.2 machine.
+Post-hoc test of the five patches mailed to the Alpine template maintainer on 12 Dec 2026 (cover letter `<email>`). The packages and the template were built the way the project builds them, then run on a bare-metal Qubes OS 4.3.2 machine.
 
 ## Summary
 

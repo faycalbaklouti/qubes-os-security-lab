@@ -25,7 +25,7 @@ Initramfs LVM enforces `/etc/lvm/devices/system.devices`, ignores `sdb` before a
 
 ```text
 Please enter passphrase for disk QEMU_HARDDISK (luks-40b2c296-9944-486c-b67c-261fef8c126e): ...
-[  OK  ] Finished systemd-cryptsetup@luks-40b2c296-9944-486c-b67c-261fef8c126e.service.
+[  OK  ] Finished <email>.
 [   17.751393] EXT4-fs (dm-0): mounted filesystem 1a192972-c9e0-451a-bce0-7772eb583ac9 ro with ordered data mode.
 === L01-INIT-RESULT: UNENCRYPTED_SECONDARY_DISK_MOUNTED ===
 L01-MAPPER: luks-40b2c296-9944-486c-b67c-261fef8c126e

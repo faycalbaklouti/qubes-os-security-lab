@@ -31,7 +31,7 @@ The three local builds come from `rpmbuild` with the repository's `rpm_spec/core
 
 ## Method
 
-The HVM under test (`test-hvm`) runs the Fedora 44 template with `kernelopts` `xen_emul_unplug=ide-disks module_blacklist=xen_netfront`. The guest then keeps only the emulated rtl8139 card (`8139cp`), its PV vif never connects (state 1), and it takes its address from the stubdomain's DHCP server, the way an OS without Xen PV drivers does (`scripts/lab/guest-setup.sh`). It stands in for Windows without the Qubes Windows Tools network driver; no Windows guest was run. It sends one UDP packet per second to 9.9.9.9:9999 and fetches `http://1.1.1.1/` every two seconds. Every other test qube sends one UDP packet per second to the same address.
+The HVM under test (`test-hvm`) runs the Fedora 44 template with `kernelopts` `xen_emul_unplug=ide-disks module_blacklist=xen_netfront`. The guest then keeps only the emulated rtl8139 card (`8139cp`), its PV vif never connects (state 1), and it takes its address from the stubdomain's DHCP server, the way an OS without Xen PV drivers does (`scripts/lab/guest-setup.sh`). It stands in for Windows without the Qubes Windows Tools network driver; no Windows guest was run. It sends one UDP packet per second to <public-ip>:9999 and fetches `http://<public-ip>/` every two seconds. Every other test qube sends one UDP packet per second to the same address.
 
 `test-fwa` and `test-fwb` are two net qubes (`provides_network`) behind sys-net; sys-firewall is the default net qube. A capture is a tcpdump in the net qubes named in the row, started after the step before it had finished (`capture()` in `scripts/lab/common.sh`). A count is the number of UDP packets that arrived in that net qube from the given qube (tcpdump `In` direction, the qube's address as source), so every counted packet was sent after the step. One packet per second gives about 15 in a 15 s window and about 19 in a 20 s window. The raw tcpdump output of every window is next to each `dom0.log`.
 
@@ -45,7 +45,7 @@ The emulated-card HVM runs on test-fwa. Counts are its UDP packets in the next 2
 |---|---|---|---|
 | before any change | test-fwa 19, test-fwb 0 | test-fwa 18, test-fwb 0 | test-fwa 19, test-fwb 0 |
 | `qvm-prefs test-hvm netvm test-fwb` | exit 0, `netvm` shows test-fwb, the stubdomain's vif stays on test-fwa; test-fwa 19, test-fwb 0 | exit 1, `Cannot change netvm of running qube test-hvm until it is shut down: its emulated network card would stay connected to the old netvm`; `netvm` stays test-fwa; test-fwa 19, test-fwb 0 | exit 0, the stubdomain's vif stays on test-fwa; test-fwa 19, test-fwb 0 |
-| `qvm-prefs test-hvm netvm ''` | exit 0, `netvm` empty; test-fwa 18, test-fwb 0; the guest's `curl http://1.1.1.1/` still gets 301 | exit 1, same message; `netvm` stays test-fwa; test-fwa 19 | exit 0, `netvm` empty; test-fwa 18; curl still 301 |
+| `qvm-prefs test-hvm netvm ''` | exit 0, `netvm` empty; test-fwa 18, test-fwb 0; the guest's `curl http://<public-ip>/` still gets 301 | exit 1, same message; `netvm` stays test-fwa; test-fwa 19 | exit 0, `netvm` empty; test-fwa 18; curl still 301 |
 | shut down, `netvm test-fwb`, start | exit 0; test-fwa 0, test-fwb 17 | exit 0; test-fwa 0, test-fwb 19 | exit 0; test-fwa 0, test-fwb 19 |
 
 ## Result 2: `default_netvm` with several qubes running (`scripts/lab/09-default.sh`, part 2)

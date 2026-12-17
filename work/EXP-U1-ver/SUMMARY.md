@@ -1,6 +1,6 @@
 # EXP-U1-ver: Hostile Adversarial Verification & Live Qubes 4.3.2 End-to-End Tests
 
-Verified on live Qubes OS 4.3.2 (`aws4-lab-dom0`, `boot_id: 67a87fa9-1d40-4abe-a6a0-7488be1aa60a`, `KSM=0`, `qubes-release-4.3-6.fc41`, `anaconda-core-41.35-3.fc41`, `qubes-core-dom0-linux-4.3.26-1.fc41`, `qubes-core-admin-client-4.3.36-1.fc41`, `qubes-rpm-oxide-0.2.9-1.fc41`, `rpm-4.20.1-1.fc41`, `dnf5-5.2.17.0-1.fc41`). Stock packages and rpmdb keys were restored after testing with `rpm -V` clean, and `EXP-U1`'s leftover `/root/e2e/expu1/` on `perf3bm` was removed.
+Verified on live Qubes OS 4.3.2 (`aws4-lab-dom0`, `boot_id: 67a87fa9-1d40-4abe-a6a0-7488be1aa60a`, `KSM=0`, `qubes-release-4.3-6.fc41`, `anaconda-core-41.35-3.fc41`, `qubes-core-dom0-linux-4.3.26-1.fc41`, `qubes-core-admin-client-4.3.36-1.fc41`, `qubes-rpm-oxide-0.2.9-1.fc41`, `rpm-4.20.1-1.fc41`, `dnf5-<public-ip>-1.fc41`). Stock packages and rpmdb keys were restored after testing with `rpm -V` clean, and `EXP-U1`'s leftover `/root/e2e/expu1/` on `perf3bm` was removed.
 
 ## Verdicts Summary
 

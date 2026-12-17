@@ -40,11 +40,11 @@ nft list chain ip qubes postrouting 2>&1 | head -20
 nft list chain ip qubes forward 2>&1 | head -30
 VMEOF
 
-sec "packet trace: sys-firewall connects to deb.debian.org (151.101.22.132:443); capture in sys-net on all interfaces"
-qvm-run -p --no-gui -u root sys-net 'timeout 30 tcpdump -nni any -c 24 "tcp port 443 and host 151.101.22.132" 2>&1' > /tmp/ops-lab-reboot-tcpdump.txt 2>&1 &
+sec "packet trace: sys-firewall connects to deb.debian.org (<public-ip>:443); capture in sys-net on all interfaces"
+qvm-run -p --no-gui -u root sys-net 'timeout 30 tcpdump -nni any -c 24 "tcp port 443 and host <public-ip>" 2>&1' > /tmp/ops-lab-reboot-tcpdump.txt 2>&1 &
 tpid=$!
 sleep 6
-qvm-run -p --no-gui -u root sys-firewall 'curl -4 -sS -o /dev/null --max-time 12 --resolve deb.debian.org:443:151.101.22.132 -w "sys-firewall curl: http=%{http_code} time=%{time_total}s\n" https://deb.debian.org/; echo "curl rc=$?"' 2>&1
+qvm-run -p --no-gui -u root sys-firewall 'curl -4 -sS -o /dev/null --max-time 12 --resolve deb.debian.org:443:<public-ip> -w "sys-firewall curl: http=%{http_code} time=%{time_total}s\n" https://deb.debian.org/; echo "curl rc=$?"' 2>&1
 wait $tpid
 cat /tmp/ops-lab-reboot-tcpdump.txt
 rm -f /tmp/ops-lab-reboot-tcpdump.txt

@@ -18,9 +18,9 @@ trap cleanup EXIT
 for i in $(seq 1 120); do ss -ltn | grep -q '127.0.0.1:1025 ' && break; sleep 0.5; done
 ss -ltn | grep -q '127.0.0.1:1025 ' || { echo NO_SMTP; cat serve.log; exit 3; }
 python3 "$M/hsend.py" --to win-pv-devel@lists.xenproject.org \
-  --cc 'Owen Smith <owen.smith@citrix.com>' \
-  --cc 'Tu Dinh <ngoc-tu.dinh@vates.tech>' \
-  --cc 'Césaire Mounah <cesaire.mounah@vates.tech>' \
+  --cc 'Owen Smith <email>' \
+  --cc 'Tu Dinh <email>' \
+  --cc 'Césaire Mounah <email>' \
   --out-dir sent send-xenvif.patch
 RC=$?
 echo "hsend rc=$RC"

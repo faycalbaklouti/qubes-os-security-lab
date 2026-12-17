@@ -52,7 +52,7 @@ The minimal fix (`patch/0001-hw-scsi-lsi53c895a-stop-SCRIPTS-execution-when-devi
 
 ## 4. Upstream Mail Kit & Why No Judge-Queue Manifest Was Queued
 
-`scripts/get_maintainer.pl -f hw/scsi/lsi53c895a.c` names `Paolo Bonzini <pbonzini@redhat.com>`, `Fam Zheng <fam@euphon.net>`, and `qemu-devel@nongnu.org` (`logs/01-qemu-master-git-history.log`). The plain-text `[RFC PATCH]` draft, `recipients.txt`, `send.sh`, and held manifest template `QSTUB02-REPRO-qemu-devel.manifest.hold.json` are in `mail-kit/`.
+`scripts/get_maintainer.pl -f hw/scsi/lsi53c895a.c` names `Paolo Bonzini <email>`, `Fam Zheng <email>`, and `<email>` (`logs/01-qemu-master-git-history.log`). The plain-text `[RFC PATCH]` draft, `recipients.txt`, `send.sh`, and held manifest template `QSTUB02-REPRO-qemu-devel.manifest.hold.json` are in `mail-kit/`.
 
 No manifest was written to `/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/items/` for three reasons:
 1. Missing 3-arm dynamic crash proof: `PROOF-RULES.md` and the lane brief forbid sending a patch before demonstrating the unmodified-baseline crash, patched pass, and reverted crash.

@@ -45,7 +45,7 @@ The virtual machine that ran the test dom0 was lost while it ran the fix commit'
 
 ## The user's setup, seen from a client qube (Fedora 44, this branch)
 
-The vault holds five keys in `~/.ssh/identities.d/work/`: option files with `-c`, `-t 60` and `-h github.com`, one option file that is a link to a file with `-c`, and one key without options. The boot hook is the split_ssh Ansible role's (`systemctl --no-block restart split-ssh-agent@work.service`). After a vault boot the client signs a message with each key over `qubes.SshAgent+work` with `ssh-keygen -Y sign` ([`logs/scenario-fedora-44-xfce-tests.log`](logs/scenario-fedora-44-xfce-tests.log)):
+The vault holds five keys in `~/.ssh/identities.d/work/`: option files with `-c`, `-t 60` and `-h github.com`, one option file that is a link to a file with `-c`, and one key without options. The boot hook is the split_ssh Ansible role's (`systemctl --no-block restart <email>`). After a vault boot the client signs a message with each key over `qubes.SshAgent+work` with `ssh-keygen -Y sign` ([`logs/scenario-fedora-44-xfce-tests.log`](logs/scenario-fedora-44-xfce-tests.log)):
 
 | Key | Right after boot | 131 s after the service started |
 |---|---|---|

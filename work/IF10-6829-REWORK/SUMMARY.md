@@ -58,7 +58,7 @@ Of the 69 open qubes-core-admin PRs, 21 touch the same files. After each of the 
 
 ## Aborted attempts (kept in `work/labout/logs/aborted/` and in the proof's `logs/aborted/`)
 
-- `repro-stock-attempt1-port-name-pattern`: stopped at its start. The count pattern expected port `9999`, but `tcpdump -n` prints it as `distinct` (checked in test-fwa: `-n` gives `9.9.9.9.distinct`, `-nn` gives `9.9.9.9.9999`). `common.sh` now uses `-nn`.
+- `repro-stock-attempt1-port-name-pattern`: stopped at its start. The count pattern expected port `9999`, but `tcpdump -n` prints it as `distinct` (checked in test-fwa: `-n` gives `<public-ip>.distinct`, `-nn` gives `9.9.9.9.9999`). `common.sh` now uses `-nn`.
 - `repro-stock-attempt2-hvm-boot-hang`: the HVM hung in early boot after its restart (100% of one vCPU, no console output after "APIC: Switch to symmetric I/O mode setup"). The harness got `start_retry`, the test HVMs `qrexec_timeout` 300.
 - `default-stock-attempt1-hvm-not-enough-memory`: the HVM could not start while sys-firewall held 3984 MB of its 4000 MB maxmem; sys-firewall maxmem was capped at 1500.
 - `default-stock-attempt2-lab-overloaded`: 9 domains and 3 stubdomains on the lab's 6 vCPUs, host at load 30 of 32; sys-firewall stopped answering. `09-default.sh` now stops test-fwa and the PV-driver HVM where they aren't used.

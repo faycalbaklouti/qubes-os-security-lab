@@ -89,7 +89,7 @@ sha256 `d6ecafca13a0a43f...`). The revision's build differs from it only in `/us
   outer host and off in dom0. The gap lengths are timing numbers from this setup and will differ on real hardware.
   Whether probe packets leave doesn't depend on them.
 - AppVMs of the installed `whonix-gateway-18` and `whonix-workstation-18` templates (Debian 13.5, VM kernel 6.18.66-2,
-  nftables 1.1.3-1, helper-scripts 3:52.6-1, tor 0.4.9.11). The gateway under test sat behind sys-firewall, and the
+  nftables 1.1.3-1, helper-scripts 3:52.6-1, tor <version>). The gateway under test sat behind sys-firewall, and the
   workstation used it as its net qube. Each build went into the running gateway with `dpkg -i`, followed by a restart
   of the service. The templates stayed unchanged.
 - IP forwarding was off on the gateway (`net.ipv4.ip_forward = 0`, `net.ipv6.conf.all.forwarding = 0`).

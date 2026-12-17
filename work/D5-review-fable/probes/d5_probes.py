@@ -231,7 +231,7 @@ def main():
            f"never delivered {n_never}/{n}; not within 1.5 s: {lost}/{n}")
     c.close()
 
-    # M1b: reply first, event right behind it (what tor 0.4.9.15 does).
+    # M1b: reply first, event right behind it (what tor <version> does).
     lost = 0
     c = Client(QA, port)
     c.cmd("SETEVENTS HS_DESC")

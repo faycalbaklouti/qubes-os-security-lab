@@ -1,10 +1,10 @@
 # EXP-U4-xen-e2e-hpet-isr-race-rfc: SENT (JQ-MAIL-1513)
 
 - Sent 2026-12-13 15:37 UTC: `[RFC PATCH] x86/vhpet: handle concurrent re-arming of level-triggered timers`
-- Message-ID: `<179717625169.142450.15517976683774617437@proton.me>` (SMTP `refused={}`; on lore, NNTP STAT 223 at 15:39 UTC)
-- Archive: https://lore.kernel.org/xen-devel/179717625169.142450.15517976683774617437@proton.me/
+- Message-ID: `<email>` (SMTP `refused={}`; on lore, NNTP STAT 223 at 15:39 UTC)
+- Archive: https://lore.kernel.org/xen-devel/<email>/
 - lists.xenproject.org: https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg00936.html (indexed 15:40 UTC)
-- From `faycalbaklouti <uugzozefng@proton.me>`; To `xen-devel@lists.xenproject.org`; Cc Jan Beulich `<jbeulich@suse.com>`, Andrew Cooper `<andrew.cooper3@citrix.com>`, Roger Pau Monné `<roger.pau@amd.com>`, Teddy Astie `<teddy.astie@vates.tech>`. This is exactly the `get_maintainer.pl` output for the patch on staging (X86 ARCHITECTURE M:/R:).
+- From `faycalbaklouti <uugzozefng@proton.me>`; To `xen-devel@lists.xenproject.org`; Cc Jan Beulich `<email>`, Andrew Cooper `<email>`, Roger Pau Monné `<email>`, Teddy Astie `<email>`. This is exactly the `get_maintainer.pl` output for the patch on staging (X86 ARCHITECTURE M:/R:).
 - No security@ Cc. The host crash needs CONFIG_DEBUG=y, which SUPPORT.md lists as not security supported. On release builds, the code shows the effect stays on the guest's own HPET interrupt line.
 - Sent text: `/srv/qubes-lab/runs/completion-20261212/JQ-MAIL-1513/send-hpet.patch`; rendered message: `sent-hpet/sent-0.eml`. The code diff is byte-identical to the kit patch. No Signed-off-by.
 

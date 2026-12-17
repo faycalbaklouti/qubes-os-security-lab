@@ -61,10 +61,10 @@ with socket.create_connection(("nntp.lore.kernel.org", 119), timeout=15) as s:
 
     # For LKML (org.kernel.vger.linux-kernel), find article numbers of our 4 LKML patches via STAT/HEAD Xref!
     LKML_MIDS = [
-        "179709123459.3605882.12490489379420868693@proton.me", # gntalloc
-        "179709124982.3606079.13368049057778547303@proton.me", # x86-discontig
-        "179710951130.3730541.16511326580612760178@proton.me", # privcmd-mremap
-        "179710958040.3731173.1329525945302665159@proton.me",  # privcmd-mmap-resource
+        "<email>", # gntalloc
+        "<email>", # x86-discontig
+        "<email>", # privcmd-mremap
+        "<email>",  # privcmd-mmap-resource
     ]
     lkml_nums = []
     for mid in LKML_MIDS:

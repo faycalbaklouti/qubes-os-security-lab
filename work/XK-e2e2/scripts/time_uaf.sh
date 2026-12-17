@@ -5,7 +5,7 @@ LANE=/srv/qubes-lab/runs/completion-20261212/XK-e2e
 VM="$LANE/vm"
 inst=$1; PORT=$2; tag=$3; pin=$4; P=$5; tmo=$6
 mkdir -p "$P"
-SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -p $PORT root@127.0.0.1"
+SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -p $PORT <email>"
 LOG="$P/$inst-dom0.log"
 echo "host_boot_id=$(cat /proc/sys/kernel/random/boot_id) host_ksm=$(cat /sys/kernel/mm/ksm/run) xen_build=$tag pin=$pin" > "$LOG"
 "$LANE/scripts/vm_ctl.sh" start "$inst" "$PORT" "$tag" \

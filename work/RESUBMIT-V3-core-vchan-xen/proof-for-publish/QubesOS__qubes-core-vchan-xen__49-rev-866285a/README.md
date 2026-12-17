@@ -57,7 +57,7 @@ doesn't touch that line.
 The module with the ioctl (`xen-evtchn.ko`, sha256 `1ab81efbddbd9cd1...`) was built from
 `kernel-devel-6.18.64-1.qubes.fc41` with the `drivers/xen/evtchn.c` hunks of the RFC sent to
 xen-devel on 11 Dec 2026
-(https://lore.kernel.org/all/179702185684.2145175.6463388890604751600@proton.me/). The hunks are in
+(https://lore.kernel.org/all/<email>/). The hunks are in
 `kernel/xen-evtchn-rfc-module-hunks.patch`. No upstream kernel has the ioctl, and nobody had
 replied to the RFC when these runs were made.
 

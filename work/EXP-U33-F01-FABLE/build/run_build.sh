@@ -4,7 +4,7 @@ LD=/srv/qubes-lab/runs/completion-20261212/EXP-U33-F01-FABLE
 KEY="$LD/buildvm/win-build.key"
 SSH_OPTS=(-i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o LogLevel=ERROR -p 22436)
 SCP_OPTS=(-i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o LogLevel=ERROR -P 22436)
-W=user@127.0.0.1
+W=<email>
 cd "$LD/build"
 echo "host=$(hostname) boot_id=$(cat /proc/sys/kernel/random/boot_id) $(date -u +%FT%TZ)"
 if [ "${1:-all}" = "all" ] || [ "${1:-}" = "stage" ]; then

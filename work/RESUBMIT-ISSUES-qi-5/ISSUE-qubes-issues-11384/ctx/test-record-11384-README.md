@@ -13,7 +13,7 @@ A qube that provides USB devices sets their names. The devices tray menu (`qui-d
 ## How the test was run
 
 - `e2e-l2-usb` is a throwaway qube. Root in it wrote the device entry into its own QubesDB (`/qubes-usb-devices/1-9/desc`, `usb-ver`, `interfaces`), which is where the USB proxy in a USB qube publishes its devices. dom0's `qvm-device usb list` shows the name unchanged (first lines of `t366.log`). The device was not attached anywhere.
-- For each build the user's `qubes-widget@qui-devices.service` was restarted, the tray icon clicked with `xdotool`, the USB row hovered to open its submenu, and the full dom0 screen captured.
+- For each build the user's `<email>` was restarted, the tray icon clicked with `xdotool`, the USB row hovered to open its submenu, and the full dom0 screen captured.
 - `qubes-desktop-linux-manager` RPMs from `rpm_spec/qubes-desktop-linux-manager.spec.in` (Fedora 41 container). Restored to the official RPM at the end (header SHA-256 match, `rpm -V` clean) and the widget restarted.
 
 ## Environment

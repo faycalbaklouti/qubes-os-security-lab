@@ -15,7 +15,7 @@
 | V2, the second net qube without IPv6 (IPv4 and IPv6 packets together) | 361 in 2.73 s | 0 | not run |
 | D1, a Debian 13 net qube | 264 in 2.44 s | 0 | not run |
 
-Each count is the number of the client's packets to 198.51.100.77 and 198.51.100.78, which its rules block in every case, that left the net qube and reached the upstream qube. The IPv6 rows also count its packets to 2001:db8::77, which the rules block too. The time is the one between the first and the last of them. In L1 the client has no rules left, so its packets to 203.0.113.10 are blocked as well. The count leaves them out, and `counts.txt` lists them as `ok`.
+Each count is the number of the client's packets to 198.51.100.77 and 198.51.100.78, which its rules block in every case, that left the net qube and reached the upstream qube. The IPv6 rows also count its packets to <public-ip>, which the rules block too. The time is the one between the first and the last of them. In L1 the client has no rules left, so its packets to 203.0.113.10 are blocked as well. The count leaves them out, and `counts.txt` lists them as `ok`.
 
 Evidence tier: live, on one bare-metal Qubes OS 4.3.2 system, with KSM off in dom0 (`/sys/kernel/mm/ksm/run` is 0). The results differ by seconds. Nothing here rests on sub-second timing.
 
@@ -51,7 +51,7 @@ Restart the old net qube before a qube connects with that address again. Do it a
 ## What is tested
 
 - Qubes: `client` and `client2` (AppVMs), `fw1`, `fw2` and `fw-debian` (net qubes that run qubes-firewall), and `upstream`, which gives network to the net qubes. All on `fedora-44-xfce`, except `fw-debian` on `debian-13-xfce`.
-- Every 20 ms the client sends one UDP packet to 203.0.113.10:9999, which its strict rules allow, and one each to 198.51.100.77 and 198.51.100.78, which they block. It sends the same for IPv6 to 2001:db8::10, which they allow, and 2001:db8::77, which they block. Every fifth round it also sends a TCP SYN to 198.51.100.77:80, which they block. Each packet uses a new socket, so each is a new flow (`scripts/probe.py`).
+- Every 20 ms the client sends one UDP packet to 203.0.113.10:9999, which its strict rules allow, and one each to 198.51.100.77 and 198.51.100.78, which they block. It sends the same for IPv6 to <public-ip>, which they allow, and <public-ip>, which they block. Every fifth round it also sends a TCP SYN to 198.51.100.77:80, which they block. Each packet uses a new socket, so each is a new flow (`scripts/probe.py`).
 - `upstream` decodes these packets on its interfaces from the net qubes (`scripts/sniff.py`), and dom0 stamps each line (`arrivals.log`). A packet counted there has left the net qube.
 - `upstream` also answers the test hostnames, with a set delay per name (`scripts/dnsd.py`). A `dsthost=` lookup takes 0.1 s, 2.5 s, 3 s or about 10 s. An nftables rule in `upstream` sends the DNS queries of the net qubes there.
 - `count.py` counts the packets between the `BEGIN` and `END` marks of each case in `events.log`. `events.log` also holds the entries of the client in the QubesDB of the net qube, and its nftables chain, before, during and after each case.

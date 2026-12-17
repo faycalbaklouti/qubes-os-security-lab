@@ -117,7 +117,7 @@ gpg: next trustdb check due at 2026-12-31
 Removing leaked pacman secret key file(s) from disk under /etc/pacman.d/gnupg...
 Pacman keyring remediation complete for /etc/pacman.d/gnupg.
 SELINUX not enabled on archlinux. skipped.
-Created symlink '/etc/systemd/system/getty.target.wants/getty@tty1.service' → '/usr/lib/systemd/system/getty@.service'.
+Created symlink '/etc/systemd/system/getty.target.wants/<email>' → '/usr/lib/systemd/system/getty@.service'.
 New optional dependencies for qubes-vm-core
     qubes-vm-bookmark
 :: Running post-transaction hooks...

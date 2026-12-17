@@ -36,10 +36,10 @@ Details, versions and traces: [`qubes-whonix/README.md`](qubes-whonix/README.md)
 Evidence tier: live, real Whonix gateway and workstations, real Tor network. This KVM run is not
 Qubes-Whonix; the Qubes-Whonix run is in the section above.
 
-- Whonix 18.2.4.3 KVM images, CLI flavour (`Whonix-CLI-18.2.4.3.Intel_AMD64.qcow2.libvirt.xz`, sha512
+- Whonix <version> KVM images, CLI flavour (`Whonix-CLI-<public-ip>.Intel_AMD64.qcow2.libvirt.xz`, sha512
   `eb54dd440a32861c...a06b105b0b`, signature checked against Patrick Schleizer's key `916B 8D99 C38E AF5E 8ADC 7A2A 8D66 066A 2EEA CCDA`).
   Packages as shipped in the image (not upgraded): Gateway `onion-grater 3:14.4-1`,
-  `tor 0.4.9.18-1~d13.trixie+1`, kernel `6.12.118+deb13-amd64`; both Workstations `python3-stem 1.8.2-1.1`.
+  `tor <version>-1~d13.trixie+1`, kernel `6.12.118+deb13-amd64`; both Workstations `python3-stem 1.8.2-1.1`.
 - One Gateway (eth0 = QEMU user NAT to the internet, eth1 = 10.152.152.10) and two Workstations
   (A = 10.152.152.11, B = 10.152.152.12; B's address changed in `/etc/network/interfaces.d/30_non-qubes-whonix`)
   on one internal L2 segment (a small UDP hub, `scripts/l2hub.py`, replacing the image's point-to-point UDP link).

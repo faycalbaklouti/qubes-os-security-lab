@@ -25,7 +25,7 @@ the file it locked instead of opening the path again. It also makes one unit tes
 
 - Qubes OS 4.3.2 in a QEMU/KVM virtual machine, with kernel samepage merging on in the host. All runs used one dom0
   boot, `boot_id cc7727f5-82f3-4c03-8af2-290cb27c9058`.
-- dom0 packages: `xen-hypervisor-4.19.6-7.fc41`, `rpm-4.20.1`, `dnf5-5.2.17.0`, `qubes-rpm-oxide-0.2.9-1.fc41`,
+- dom0 packages: `xen-hypervisor-4.19.6-7.fc41`, `rpm-4.20.1`, `dnf5-<public-ip>`, `qubes-rpm-oxide-0.2.9-1.fc41`,
   `qubes-release-4.3-6`, and stock `qubes-core-dom0-linux-4.3.26`. Each log starts with the full list.
 - UpdateVM: `sys-firewall`, a disposable of `default-dvm`. Its template is `fedora-44-xfce`, with agent 4.3.
   HTTPS from it worked after the settings in `scripts/labfix.sh`.

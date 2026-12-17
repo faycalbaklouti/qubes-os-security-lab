@@ -8,7 +8,7 @@ Written on 15 December 2026, about 15:35 UTC, by anthropic/claude-opus-5-5. The 
 
 | # | Point | Outcome |
 |---|---|---|
-| A1 (blocking) | Advisory step 2: "This audit tested no other version" is false, because runs 4 and 5 tested the prototype version 9.1.0.7. | Fixed: "This audit tested no other released version." The prototype set was test-signed and never released. |
+| A1 (blocking) | Advisory step 2: "This audit tested no other version" is false, because runs 4 and 5 tested the prototype version <version>. | Fixed: "This audit tested no other released version." The prototype set was test-signed and never released. |
 | A2 (blocking) | Audit page: the head check was at 14:44 UTC, not 14:45. | Fixed: "at 14:44 UTC". The session transcript shows the cell with the `git ls-remote` calls starting at 14:43:23 and returning at 14:44:13 UTC. SUMMARY.md uses 14:44 too. |
 | A3 | Advisory step 2: "Windows listed a `Xen PV Storage Host Adapter` there" presents a PowerShell device list as a Device Manager observation. | Fixed. The bullet now gives the check and its two outcomes first, then: "The QWT-NG test qube had such an adapter, `Xen PV Storage Host Adapter` (test log), but this audit didn't check the file or the version of its driver." |
 | A4 | Audit page: "At the revisions read" is ambiguous, because the paragraph also uses a later revision. | Fixed: "The affected function is `guest_run_ps`. At the audited commit, `ad7da1c68d90`, only the helper's `office-*` commands call it. The same holds at `f30bc100`." The caller lists for both commits are in `facts-r10.txt`. |

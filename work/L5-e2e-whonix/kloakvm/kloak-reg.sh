@@ -2,7 +2,7 @@
 set -u
 L=${1:?}
 DEBIAN_FRONTEND=noninteractive dpkg -i /root/l5/debs/$L/kloak_0.9.2-1_amd64.deb >/dev/null
-systemctl stop kloak getty@tty1.service 2>/dev/null || true
+systemctl stop kloak <email> 2>/dev/null || true
 pkill -9 -u user -x labwc 2>/dev/null || true
 pkill -9 -u user -x foot 2>/dev/null || true
 find /run/user/1000 -maxdepth 1 -name "wayland-*" -delete 2>/dev/null || true

@@ -131,7 +131,7 @@ def test_a_failed_apply_is_undone_so_the_next_push_cannot_commit_it(tracker):
 def test_machine_ids_are_redacted_only_in_the_text_files_the_patch_changed(tmp_path):
     mid = "65dc728a66bd4c0497f97e5429e710fd"
     line = f"cmdline=systemd.machine_id={mid} root=/dev/mapper/dmroot ro\n"
-    git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t.invalid"]
+    git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=<email>"]
     subprocess.run(git + ["init", "-q"], check=True)
     (tmp_path / "README.md").write_text("title\n")
     (tmp_path / "old.log").write_text(line)

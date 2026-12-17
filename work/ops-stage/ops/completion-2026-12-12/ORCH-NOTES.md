@@ -26,7 +26,7 @@
   TR2d qubes-os-helper#1, qusal#147, win-idd#10 ses_d95d742e5ffeNsfvvf6vVf6OQP.
 - QI-fix (#11378, #11387 real runs, planned edits) ses_d95db069affe2Di2aDu5PDmyEu.
 - OVH (user, 12 Dec): use the other working creds. ovh3 (pa238287-ovh) works and has a card; ovh/ovh2 keys rejected; ovh4 order
-  266092912 still "checking" (kept; becomes a second server if validated). ovh3 servers: ns3038728 = perf2bm; ns3102730
+  266092912 still "checking" (kept; becomes a second server if validated). ovh3 servers: <ovh-server> = perf2bm; <third-party server>
   (<host-ip>, alias amd2) belongs to another session, never touch. INFRA2 told to order RISE-1 via ovh3 and deploy perf3bm.
 - After T2 finishes: launch T3 final integration pass over TRACKER-CORRECTIONS-PENDING.md (verify each item in the tracker,
   apply what's missing, incl. TrenchBoot/grub#49 tb-dev fix note, XK-rev wrong Fixes hashes in tracker copies).
@@ -43,7 +43,7 @@
 - L7: only arkenoi/win-idd#11 FULL (9241de6); continuing QWT #19/#20/#21, utils#11, gui #15/#16, qvm-create#102,
   Whonix-Installer#5 (Windows+VirtualBox under KVM nested). Planned bodies -> judge later.
 - BRIEF: dom0 package swaps logged in /root/e2e/SWAP.log under LOCK; perf3bm to host swaps once up.
-- INFRA2: ovh3 order 266095306 (RISE-1, London, 136.78 EUR) awaiting delivery; perf3bm image ready.
+- INFRA2: ovh3 order 266095306 (RISE-1, London, <cost>) awaiting delivery; perf3bm image ready.
 - CJ-PX1 done: #1007, #540, #259, #83 bodies edited once with proof links and honest caveats. When PX2 reports KSM-free
   numbers: judge pass to update the timing tables and drop the "re-run in progress" sentence in #1007 and #540.
 - K1b-sub done: opened Rudd-O/qubes-shared-folders#29, unman/shaker#36, unman/shaker#37, v4l2loopback/v4l2loopback#685,
@@ -52,7 +52,7 @@
 - CJ-148 done (qusal#148 body). CJ-PX1 done. TR2d done -> CJ-TR2d ses_d95cb4680ffe7jwc8obQHcUCnC. TR2b done (2 contradictions:
   shared-memory-ring#45 "freezes" -> crashes; miragevpn#24 standalone-fragment clause unsupported) -> CJ-TR2b ses_d95ca55edffeGjTmaOyezYRD4U;
   T3 told to fix the tracker text too.
-- GR-send done: GRUB follow-up sent <179707812793.3310668.7475098066016758014@proton.me> (reply to the 08:27 series; list
+- GR-send done: GRUB follow-up sent <email> (reply to the 08:27 series; list
   likely holding both for moderation). Proof 8e2ac97. hydroxide-serve/restore.sh made executable.
 - E done (lab NOT at latest+security-testing): dom0 stuck at LUKS prompt since 12:13 after two resets; kernel 6.18.66-2
   (QSB-129, XSA-544/546) half-installed (no initramfs); whonix templates not updated (Tor never connects in lab). LABMUX
@@ -64,14 +64,14 @@
 - L8: 10/16 PRs proven and updated; 6 running.
 - INFRA done: e2e1 lab2 usable, lab3 sys-net needs PVH + sg off; ALIAS INCIDENT: e2e1-dom0 hit the main lab dom0 11:42-12:35
   (fixed). LABMUX told to undo lab2-meant changes on main dom0 + find the 11:51:50 reset cause; L4/L5b told to verify results.
-- D4 done: onion-grater fix E2E on KVM Whonix 18.2.4.3 (gateway + 2 workstations) passes; Qubes-Whonix not tested.
+- D4 done: onion-grater fix E2E on KVM Whonix <version> (gateway + 2 workstations) passes; Qubes-Whonix not tested.
   D4-post (publish + judge + sign 2e04319 + push + body) ses_d959b3687ffeqTRaIwl2WYpmrL; D4-qw (Qubes-Whonix run) ses_d959b1621ffefARt5mSGQEf643.
 - L7 session ended without finishing (long inline commands cut off); L7b takes over from status.json: ses_d9598d71effe2O4CbTZxGCfBWO.
 - LABMUX done: main lab dom0 up since 12:53 on 6.18.64-1 (dom0_max_vcpus=4 this boot only); 6.18.66-2 installed and default,
   REBOOT PENDING until L4 finishes (steps in LABMUX/SUMMARY.md); sys-net kernel pinned to 6.18.64 as stopgap (HVM 6.18.66 hang
   at "APIC: Switch to symmetric I/O mode" under nested load; undo with `qvm-prefs sys-net kernel --default` after the reboot test).
   11:51:50 reset cause unknown (host starvation; no sysrq/reboot found). Alias mix-up: nothing landed in the main dom0.
-- INFRA2 done: perf3bm up (ns3206115, 198.244.200.57, London, auto-renew monthly; user decision pending). ovh4 still pending;
+- INFRA2 done: perf3bm up (<ovh-server>, <host-ip>, London, auto-renew monthly; user decision pending). ovh4 still pending;
   S3 bucket perf3bm-byoi-20261212-q7k2 to delete if ovh4 server is never set up.
 - L6b done: 5 Mirage PRs FULL. CJ-DH13 (reply to palainp review on dnshole#13) ses_d958f20f0ffeOPJcfh3Ly0Drcu.
 - CJ-SG done: unman/shaker#38 opened (signed abb38d4). LBL lane (titles/types) ses_d958efa0affeu4LMi5lOZapbmB.
@@ -101,8 +101,8 @@
 - MV done (keep #241, miragevpn#25, smr#46; rework/simplify #242, dnshole#13, mirage-qubes#84 split, ssh-agent#20).
   MV2 prepares + E2E-tests the smaller revisions (no posting) ses_d956158ceffeVuSynm77iN5hAs; automation
   aut_26a9eb515001oWQj8yys124g3R fires 13 Dec 16:00 Paris to post them after a judge pass (rule 7e waiting period).
-- ~14:40 UTC: INFRA3 done: aws3 + aws4 = second AWS account (~/aws2), us-east-1, m8i.8xlarge, /dev/kvm nested=Y, ~USD 1.79/h
-  each; aws2 alias = Hetzner cpx62 Helsinki, build-only, EUR 0.177/h. No stop date set: review when lanes finish.
+- ~14:40 UTC: INFRA3 done: aws3 + aws4 = second AWS account (~/aws2), us-east-1, m8i.8xlarge, /dev/kvm nested=Y, ~<cost>/h
+  each; aws2 alias = Hetzner cpx62 Helsinki, build-only, <cost>/h. No stop date set: review when lanes finish.
   ~/vultr opens an unrelated third party's account (negative balance): NOT used; flagged to the user.
   INFRA4 (nested Qubes labs on aws3/aws4) ses_d9559718fffeePAid6LNxBGm4E. GX-misc builds moved to aws3; XK-e2e told to fan
   nested-Xen VMs out on aws3/aws4 and write REMAINING.md; L7b's Whonix-Installer KVM run on aws4.

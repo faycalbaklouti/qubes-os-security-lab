@@ -16,7 +16,7 @@ planted C:\Users\user\Downloads\cmd.exe ran as user=user elevated=yes cmdline=cm
 
 The installer also passes space-containing paths unquoted to the deprecated `TProcess.CommandLine` and swallows write failures in `StreamSaveToFile`. #5 fixes all of this: fixed VirtualBox and System32 paths, quoted arguments, and write errors raised. The full before/after test with screenshots is in #5.
 
-Test record (Windows 11 KVM guest with nested VT-x, installers built from source with the official 18.1.4.2 payloads, UAC off): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9ba29f701c28bb17036287cf097173d31aa28f1f/proofs/Whonix__Whonix-Installer__5/README.md
+Test record (Windows 11 KVM guest with nested VT-x, installers built from source with the official <public-ip> payloads, UAC off): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9ba29f701c28bb17036287cf097173d31aa28f1f/proofs/Whonix__Whonix-Installer__5/README.md
 
 <details><summary>Live check of the old claim: a standard user's C:\Tools\VBoxManage.exe is not run</summary>
 

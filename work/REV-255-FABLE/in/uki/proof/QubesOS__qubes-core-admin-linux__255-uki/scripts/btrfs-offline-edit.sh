@@ -22,7 +22,7 @@ R=/tmp/r255b-root/root
 sudo sed -i 's/ console=none / /' $R/etc/default/grub /tmp/r255b-boot/grub2/grub.cfg
 sudo grep -n -E '^GRUB_CMDLINE_XEN_DEFAULT' $R/etc/default/grub
 sudo grep -c 'console=none' /tmp/r255b-boot/grub2/grub.cfg
-sudo ln -sf /usr/lib/systemd/system/serial-getty@.service $R/etc/systemd/system/getty.target.wants/serial-getty@hvc1.service
+sudo ln -sf /usr/lib/systemd/system/serial-getty@.service $R/etc/systemd/system/getty.target.wants/<email>
 sudo ls -la $R/etc/systemd/system/getty.target.wants/
 sudo mkdir -p $R/root/r255files
 sudo cp $W/build/r255files/* $R/root/r255files/

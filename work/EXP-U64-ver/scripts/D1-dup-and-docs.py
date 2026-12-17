@@ -69,7 +69,7 @@ with open(OUT + "/D1-duplicate-check.txt", "w") as f:
         rows, page = [], 1
         while True:
             url = "https://mail.coreboot.org/hyperkitty/search?" + urllib.parse.urlencode(
-                {"mlist": "seabios@seabios.org", "q": q, "page": page})
+                {"mlist": "<email>", "q": q, "page": page})
             body = get(url)
             found = hit.findall(body)
             rows += found

@@ -108,7 +108,7 @@ lab only: test-fwa is not used here, stopped to save CPU in the nested lab
   17:14:24 capture p1-2-after-change: UDP packets arriving in each net qube during 15 s, by sending qube
     in sys-firewall   a-pvh=0 b-pv=0 z-pvh=0 hvmpv=0 hvm=0
     in test-fwb a-pvh=15 b-pv=14 z-pvh=14 hvmpv=14 hvm=0
-    curl http://1.1.1.1/: a-pvh=301 b-pv=301 z-pvh=301 hvmpv=301 
+    curl http://<public-ip>/: a-pvh=301 b-pv=301 z-pvh=301 hvmpv=301 
 ### 17:14:26 qubes-prefs default_netvm sys-firewall
     exit code 0
   17:14:33 domids: sys-firewall=26 test-fwa= test-fwb=10; default_netvm=sys-firewall
@@ -121,7 +121,7 @@ lab only: test-fwa is not used here, stopped to save CPU in the nested lab
   17:14:51 capture p1-3-after-change-back: UDP packets arriving in each net qube during 15 s, by sending qube
     in sys-firewall   a-pvh=14 b-pv=15 z-pvh=15 hvmpv=15 hvm=0
     in test-fwb a-pvh=0 b-pv=0 z-pvh=0 hvmpv=0 hvm=0
-    curl http://1.1.1.1/: a-pvh=301 b-pv=301 z-pvh=301 hvmpv=301 
+    curl http://<public-ip>/: a-pvh=301 b-pv=301 z-pvh=301 hvmpv=301 
 #### part 2: the same change while an HVM that uses its emulated network card also runs on the default netvm
 lab only: test-hvmpv stopped before part 2 to save CPU and memory in the nested lab
   17:15:44 test-hvm started: domid 39, stubdomain test-hvm-dm domid 40
@@ -151,7 +151,7 @@ lab only: test-hvmpv stopped before part 2 to save CPU and memory in the nested 
   17:17:08 capture p2-2-after-attempt: UDP packets arriving in each net qube during 20 s, by sending qube
     in sys-firewall   a-pvh=0 b-pv=0 z-pvh=0 hvm=19
     in test-fwb a-pvh=20 b-pv=20 z-pvh=19 hvm=0
-    curl http://1.1.1.1/: a-pvh=301 b-pv=301 z-pvh=301 hvmpv=301 
+    curl http://<public-ip>/: a-pvh=301 b-pv=301 z-pvh=301 hvmpv=301 
 #### part 3: set the netvm the emulated-card HVM already uses, then reset it to the default
 ### 17:18:03 qvm-prefs test-hvm netvm test-fwb
     exit code 0
@@ -269,7 +269,7 @@ lab only: test-fwa is not used here, stopped to save CPU in the nested lab
   17:42:10 capture p1-2-after-change: UDP packets arriving in each net qube during 15 s, by sending qube
     in sys-firewall   a-pvh=0 b-pv=0 z-pvh=0 hvmpv=0 hvm=0
     in test-fwb a-pvh=14 b-pv=15 z-pvh=15 hvmpv=15 hvm=0
-    curl http://1.1.1.1/: a-pvh=301 b-pv=301 z-pvh=301 hvmpv=301 
+    curl http://<public-ip>/: a-pvh=301 b-pv=301 z-pvh=301 hvmpv=301 
 ### 17:42:12 qubes-prefs default_netvm sys-firewall
     exit code 0
   17:42:19 domids: sys-firewall=26 test-fwa= test-fwb=10; default_netvm=sys-firewall
@@ -282,7 +282,7 @@ lab only: test-fwa is not used here, stopped to save CPU in the nested lab
   17:42:37 capture p1-3-after-change-back: UDP packets arriving in each net qube during 15 s, by sending qube
     in sys-firewall   a-pvh=15 b-pv=15 z-pvh=14 hvmpv=14 hvm=0
     in test-fwb a-pvh=0 b-pv=0 z-pvh=0 hvmpv=0 hvm=0
-    curl http://1.1.1.1/: a-pvh=301 b-pv=301 z-pvh=301 hvmpv=301 
+    curl http://<public-ip>/: a-pvh=301 b-pv=301 z-pvh=301 hvmpv=301 
 #### part 2: the same change while an HVM that uses its emulated network card also runs on the default netvm
 lab only: test-hvmpv stopped before part 2 to save CPU and memory in the nested lab
   17:43:31 test-hvm started: domid 66, stubdomain test-hvm-dm domid 67
@@ -313,7 +313,7 @@ qubes-prefs: error: Cannot change netvm of running qube test-hvm until it is shu
   17:44:47 capture p2-2-after-attempt: UDP packets arriving in each net qube during 20 s, by sending qube
     in sys-firewall   a-pvh=19 b-pv=20 z-pvh=19 hvm=18
     in test-fwb a-pvh=0 b-pv=0 z-pvh=0 hvm=0
-    curl http://1.1.1.1/: a-pvh=301 b-pv=301 z-pvh=301 hvmpv=301 
+    curl http://<public-ip>/: a-pvh=301 b-pv=301 z-pvh=301 hvmpv=301 
 #### part 3: set the netvm the emulated-card HVM already uses, then reset it to the default
 ### 17:46:00 qvm-prefs test-hvm netvm sys-firewall
     exit code 0
@@ -347,7 +347,7 @@ installed net.py: 1 check_netvm_change, 1 emulated-card refusal; qubesd active
   17:33:21 capture b-pv-1-netvm-fwa: UDP packets arriving in each net qube during 15 s, by sending qube
     in test-fwa b-pv=14
     in test-fwb b-pv=0
-    curl http://1.1.1.1/: 301
+    curl http://<public-ip>/: 301
 ### 17:33:22 qvm-prefs test-b-pv netvm test-fwb
     exit code 0
   17:33:27 domids: sys-firewall=26 test-fwa=52 test-fwb=10; default_netvm=sys-firewall
@@ -355,7 +355,7 @@ installed net.py: 1 check_netvm_change, 1 emulated-card refusal; qubesd active
   17:33:43 capture b-pv-2-after-netvm-fwb: UDP packets arriving in each net qube during 15 s, by sending qube
     in test-fwa b-pv=0
     in test-fwb b-pv=15
-    curl http://1.1.1.1/: 301
+    curl http://<public-ip>/: 301
 ### 17:33:43 qvm-prefs test-b-pv netvm ''
     exit code 0
   17:33:47 domids: sys-firewall=26 test-fwa=52 test-fwb=10; default_netvm=sys-firewall
@@ -363,7 +363,7 @@ installed net.py: 1 check_netvm_change, 1 emulated-card refusal; qubesd active
   17:34:03 capture b-pv-3-after-netvm-none: UDP packets arriving in each net qube during 15 s, by sending qube
     in test-fwa b-pv=0
     in test-fwb b-pv=0
-    curl http://1.1.1.1/: 000
+    curl http://<public-ip>/: 000
 ### 17:34:03 qvm-prefs test-b-pv netvm test-fwa
     exit code 0
   17:34:08 domids: sys-firewall=26 test-fwa=52 test-fwb=10; default_netvm=sys-firewall
@@ -371,7 +371,7 @@ installed net.py: 1 check_netvm_change, 1 emulated-card refusal; qubesd active
   17:34:25 capture b-pv-4-after-netvm-fwa: UDP packets arriving in each net qube during 15 s, by sending qube
     in test-fwa b-pv=15
     in test-fwb b-pv=0
-    curl http://1.1.1.1/: 301
+    curl http://<public-ip>/: 301
 #### test-a-pvh (pvh)
   17:35:06 started, domid 58
   17:35:10 domids: sys-firewall=26 test-fwa=52 test-fwb=10; default_netvm=sys-firewall
@@ -379,7 +379,7 @@ installed net.py: 1 check_netvm_change, 1 emulated-card refusal; qubesd active
   17:35:26 capture a-pvh-1-netvm-fwa: UDP packets arriving in each net qube during 15 s, by sending qube
     in test-fwa a-pvh=15
     in test-fwb a-pvh=0
-    curl http://1.1.1.1/: 301
+    curl http://<public-ip>/: 301
 ### 17:35:27 qvm-prefs test-a-pvh netvm test-fwb
     exit code 0
   17:35:32 domids: sys-firewall=26 test-fwa=52 test-fwb=10; default_netvm=sys-firewall
@@ -387,7 +387,7 @@ installed net.py: 1 check_netvm_change, 1 emulated-card refusal; qubesd active
   17:35:48 capture a-pvh-2-after-netvm-fwb: UDP packets arriving in each net qube during 15 s, by sending qube
     in test-fwa a-pvh=0
     in test-fwb a-pvh=15
-    curl http://1.1.1.1/: 301
+    curl http://<public-ip>/: 301
 ### 17:35:48 qvm-prefs test-a-pvh netvm ''
     exit code 0
   17:35:52 domids: sys-firewall=26 test-fwa=52 test-fwb=10; default_netvm=sys-firewall
@@ -395,7 +395,7 @@ installed net.py: 1 check_netvm_change, 1 emulated-card refusal; qubesd active
   17:36:08 capture a-pvh-3-after-netvm-none: UDP packets arriving in each net qube during 15 s, by sending qube
     in test-fwa a-pvh=0
     in test-fwb a-pvh=0
-    curl http://1.1.1.1/: 000
+    curl http://<public-ip>/: 000
 ### 17:36:08 qvm-prefs test-a-pvh netvm test-fwa
     exit code 0
   17:36:13 domids: sys-firewall=26 test-fwa=52 test-fwb=10; default_netvm=sys-firewall
@@ -403,7 +403,7 @@ installed net.py: 1 check_netvm_change, 1 emulated-card refusal; qubesd active
   17:36:29 capture a-pvh-4-after-netvm-fwa: UDP packets arriving in each net qube during 15 s, by sending qube
     in test-fwa a-pvh=15
     in test-fwb a-pvh=0
-    curl http://1.1.1.1/: 301
+    curl http://<public-ip>/: 301
 #### test-hvmpv (hvm)
   17:37:28 started, domid 59
   stubdomain device/vif: [] (empty: the guest's PV driver unplugged the emulated card)
@@ -414,7 +414,7 @@ installed net.py: 1 check_netvm_change, 1 emulated-card refusal; qubesd active
   17:37:49 capture hvmpv-1-netvm-fwa: UDP packets arriving in each net qube during 15 s, by sending qube
     in test-fwa hvmpv=14
     in test-fwb hvmpv=0
-    curl http://1.1.1.1/: 301
+    curl http://<public-ip>/: 301
 ### 17:37:50 qvm-prefs test-hvmpv netvm test-fwb
     exit code 0
   17:37:56 domids: sys-firewall=26 test-fwa=52 test-fwb=10; default_netvm=sys-firewall
@@ -423,7 +423,7 @@ installed net.py: 1 check_netvm_change, 1 emulated-card refusal; qubesd active
   17:38:12 capture hvmpv-2-after-netvm-fwb: UDP packets arriving in each net qube during 15 s, by sending qube
     in test-fwa hvmpv=0
     in test-fwb hvmpv=14
-    curl http://1.1.1.1/: 301
+    curl http://<public-ip>/: 301
 ### 17:38:12 qvm-prefs test-hvmpv netvm ''
     exit code 0
   17:38:16 domids: sys-firewall=26 test-fwa=52 test-fwb=10; default_netvm=sys-firewall
@@ -432,7 +432,7 @@ installed net.py: 1 check_netvm_change, 1 emulated-card refusal; qubesd active
   17:38:32 capture hvmpv-3-after-netvm-none: UDP packets arriving in each net qube during 15 s, by sending qube
     in test-fwa hvmpv=0
     in test-fwb hvmpv=0
-    curl http://1.1.1.1/: 000
+    curl http://<public-ip>/: 000
 ### 17:38:32 qvm-prefs test-hvmpv netvm test-fwa
     exit code 0
   17:38:37 domids: sys-firewall=26 test-fwa=52 test-fwb=10; default_netvm=sys-firewall
@@ -441,7 +441,7 @@ installed net.py: 1 check_netvm_change, 1 emulated-card refusal; qubesd active
   17:38:53 capture hvmpv-4-after-netvm-fwa: UDP packets arriving in each net qube during 15 s, by sending qube
     in test-fwa hvmpv=15
     in test-fwb hvmpv=0
-    curl http://1.1.1.1/: 301
+    curl http://<public-ip>/: 301
 == regress-fix end 2026-12-13T17:39:06Z
 ```
 

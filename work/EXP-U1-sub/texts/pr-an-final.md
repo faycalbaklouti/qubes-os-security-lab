@@ -30,7 +30,7 @@ VERSION_ID=4.3
   imported: 7f3fada4  Qubes OS Release 4.3 Signing Key public key
   imported: 9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
   imported: b8d0b898  Qubes OS Release 4.3 Community Templates Signing Key public key
-  imported: e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+  imported: e99d6ad1  Fedora (41) <email> public key
 --- patched 50-qubes.ks:
   | 
   | . /etc/os-release
@@ -45,7 +45,7 @@ VERSION_ID=4.3
   exit: 0
   imported: 7f3fada4  Qubes OS Release 4.3 Signing Key public key
   imported: 9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
-  imported: e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+  imported: e99d6ad1  Fedora (41) <email> public key
 ######## qubes-release: main (devel: os-release from main, plus every RPM-GPG-KEY file in main)
 VERSION_ID=devel
   file: RPM-GPG-KEY-fedora-41-primary
@@ -64,7 +64,7 @@ VERSION_ID=devel
   imported: 9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
   imported: 9f30ddd4  Qubes OS Release Devel Community Templates Signing Key public key
   imported: b8d0b898  Qubes OS Release 4.3 Community Templates Signing Key public key
-  imported: e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+  imported: e99d6ad1  Fedora (41) <email> public key
 --- patched 50-qubes.ks:
   | 
   | . /etc/os-release
@@ -78,7 +78,7 @@ VERSION_ID=devel
   | 
   exit: 0
   imported: 1cbe626c  Qubes OS Devel Host Packages Signing Key public key
-  imported: e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+  imported: e99d6ad1  Fedora (41) <email> public key
 ```
 
 </details>
@@ -96,7 +96,7 @@ package qubes-repo-devel is not installed
 $ rpm -qi qubes-release | grep Install
 Install Date: Thu 10 Dec 2026 09:29:37 AM UTC
 $ rpm -qa gpg-pubkey --qf "%{VERSION}  %{INSTALLTIME:date}  %{SUMMARY}\n"
-e99d6ad1  Thu 10 Dec 2026 09:40:49 AM UTC  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+e99d6ad1  Thu 10 Dec 2026 09:40:49 AM UTC  Fedora (41) <email> public key
 7f3fada4  Thu 10 Dec 2026 09:40:50 AM UTC  Qubes OS Release 4.3 Signing Key public key
 b8d0b898  Thu 10 Dec 2026 10:06:20 AM UTC  Qubes OS Release 4.3 Community Templates Signing Key public key
 9baef944  Thu 10 Dec 2026 10:06:20 AM UTC  Qubes OS Release 4.3 Unstable Signing Key public key

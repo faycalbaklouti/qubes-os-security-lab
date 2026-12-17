@@ -10,7 +10,7 @@ Kind and priority: `[sec:mid]`, first line of `EXP-U37-04-KIND/KIND.md` (review 
 
 ## Channel
 
-`SECURITY.md` of freedomofpress/securedrop-workstation asks for security reports by mail to security@freedom.press (GPG key 734F6E707434ECA6C007E1AE82BD6C9616DABB79 optional) and not as public issues. So the item is a mail, sent by the mail judge. Our research is public from the start (user rule), so the mail says the finding and proof are already public and links the proof page. The mail is plain text; encryption is optional per their policy and adds little because the content is public.
+`SECURITY.md` of freedomofpress/securedrop-workstation asks for security reports by mail to <email> (GPG key 734F6E707434ECA6C007E1AE82BD6C9616DABB79 optional) and not as public issues. So the item is a mail, sent by the mail judge. Our research is public from the start (user rule), so the mail says the finding and proof are already public and links the proof page. The mail is plain text; encryption is optional per their policy and adds little because the content is public.
 
 ## Options for the council
 

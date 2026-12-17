@@ -120,7 +120,7 @@ The checker lives in `../qubes-description-quality/tools/style_check.py` (instal
 | U14 | The user's decisions of 14 Dec 2026: full traces folded in PR bodies, no tool co-author trailer, the title suffix in every project, models disclosed for every step |
 | QC, QS, QCS, QSRC, QAT, QB2, QTR | https://doc.qubes-os.org/en/latest/ (introduction/contributing, developer/code/coding-style, code-signing, source-code, debugging/automated-tests, building/qubes-builder-v2, user/downloading-installing-upgrading/testing) |
 | CI | https://github.com/QubesOS/qubes-continuous-integration (`common.yml` `.lint`, `.shellcheck`) |
-| M06016, B06014 | http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html, /msg06014.html |
+| M06016, B06014 | http://www.mail-archive.com/<email>/msg06016.html, /msg06014.html |
 | F101 | https://forum.qubes-os.org/t/ongoing-public-mass-llm-security-analysis-of-qubes-os/44428/101 |
 | #999, #1005, #1006, #1008, core-admin #790 | https://github.com/QubesOS/qubes-core-admin/pull/999 (and /1005, /1006, /1008, /790) |
 | #9, #13, #15, #16, #20, #21 | qubes-vmm-xen-windows-pvdrivers/pull/9, palainp/qubes-mirage-dnshole/pull/13, qubes-gui-agent-windows/pull/15 and /16, qubes-core-agent-windows/pull/20 and /21 |

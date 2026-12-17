@@ -2,7 +2,7 @@
 # E5: does an R4.3.2 dom0 accept and install a package signed with the "Qubes OS Devel Host Packages
 # Signing Key" when the UpdateVM sends it, although no enabled (or even configured) R4.3 repo uses that key?
 # Real code: qubes-receive-updates + qfile-dom0-unpacker (qubes-core-dom0-linux 4.3.26), rpmcanon
-# (qubes-rpm-oxide 0.2.9), rpmkeys/rpm 4.20.1, createrepo_c 1.2.0, dnf5 5.2.17.0, dom0 dnf config files,
+# (qubes-rpm-oxide 0.2.9), rpmkeys/rpm 4.20.1, createrepo_c 1.2.0, dnf5 <public-ip>, dom0 dnf config files,
 # key files from qubes-release-4.3-6. Stubbed: qubesadmin (updatevm name) and the qrexec transport (a pipe).
 set -e
 cd /tmp

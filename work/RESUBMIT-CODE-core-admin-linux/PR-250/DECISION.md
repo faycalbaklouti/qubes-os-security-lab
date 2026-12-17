@@ -15,7 +15,7 @@ fell back from Fable 5.2 and 5.1 on provider errors).
   updater GUI's details text view; qubes-desktop-linux-manager 571655e and c2981c3 fixed it and name the issue.
   Without that report the commit is a performance change found by code analysis, with no measured effect a user
   notices: marmarek asked to put such changes after user reports
-  (http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html), and the user stopped new non-security
+  (http://www.mail-archive.com/<email>/msg06016.html), and the user stopped new non-security
   submissions on 14 Dec. Council round 2 (Claude Opus 5.5) raised this; the facts were checked in both repositories.
 - The first commit validates untrusted output of a qube where it enters dom0, in the function that owns it
   (`QubeConnection._collect_stderr()`), which the guide's "Input from qubes" norm asks for. It is 8+/9- in one
@@ -52,6 +52,6 @@ After (a6a034e): 2 files changed, 49 insertions(+), 9 deletions(-).
 Non-security, no maintainer comment on the PR. This is a revision of an existing PR that applies the 14 Dec commit
 rules, the requested rebase and the council's scope cut; it is not a new submission. The judge decides whether to
 push it or to close #250 instead (marmarek's steer puts user reports first; ben's steer prefers fixing submitted PRs
-over opening new ones, http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06014.html). My recommendation:
+over opening new ones, http://www.mail-archive.com/<email>/msg06014.html). My recommendation:
 push it, because leaving the PR as it is keeps two rule breaks and a wrong issue reference in front of the
 maintainers, and the remaining commit is a small fix at the trust boundary.

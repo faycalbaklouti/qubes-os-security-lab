@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 # split-gpg2.py
-# Copyright (C) 2014 HW42 <hw42@ipsumj.de>
+# Copyright (C) 2014 HW42 <email>
 # Copyright (C) 2019 Marek Marczykowski-Górecki
 #                               <marmarek@invisiblethingslab.com>
 #

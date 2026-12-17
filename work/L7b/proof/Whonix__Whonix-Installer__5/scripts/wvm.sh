@@ -10,4 +10,4 @@ bash wq.sh "$V showvminfo Whonix-Gateway-LXQt --machinereadable | findstr /i \"V
 bash wq.sh "$V controlvm Whonix-Gateway-LXQt screenshotpng C:\Users\Public\gw.png"
 bash wq.sh "$V controlvm Whonix-Gateway-LXQt poweroff"
 } 2>&1 | tee logs/pr5-gateway-start.txt
-scp -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -i vm/win-build.key -P 22477 user@127.0.0.1:C:/Users/Public/gw.png shots/pr5-gateway-screen.png
+scp -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -i vm/win-build.key -P 22477 <email>:C:/Users/Public/gw.png shots/pr5-gateway-screen.png

@@ -1,6 +1,6 @@
 # runs in the vault as user: what does the agent hold, and does it honour the per-key options?
 export SSH_AUTH_SOCK=/run/split-ssh/work.sock
-echo "getenforce: $(getenforce); service: $(systemctl is-active split-ssh-agent@work.service) since $(systemctl show -p ActiveEnterTimestamp --value split-ssh-agent@work.service); now $(date -u +%T)"
+echo "getenforce: $(getenforce); service: $(systemctl is-active <email>) since $(systemctl show -p ActiveEnterTimestamp --value <email>); now $(date -u +%T)"
 ps -eo label,user,args | grep -E "start-agent|ssh-agent" | grep -v grep
 echo "\$ split-ssh list work"; split-ssh list work
 cd ~; echo hello > m

@@ -1,6 +1,6 @@
 #!/bin/bash
 cd /srv/qubes-lab/runs/completion-20261212/K1b-e2e-community-kits/work/v4l
-S="ssh -q -i vmkey -p 22841 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 t@127.0.0.1"
+S="ssh -q -i vmkey -p 22841 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 <email>"
 cfg() {
   VMTIMEOUT=600 ./run-vm.sh serial-cfg-$1.log & Q=$!
   for i in $(seq 60); do $S true 2>/dev/null && break; sleep 3; done

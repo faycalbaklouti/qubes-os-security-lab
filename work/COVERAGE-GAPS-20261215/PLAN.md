@@ -372,7 +372,7 @@ The seven items EXP-U37 could not finish, on fresh `main` heads (EXP-U37 used se
 
 ##### Expected proof
 
-For each item: what ran, the result, logs with boot_id. Three arms for any fix. Non-security results become tracker notes. A security finding gets its four grounds; the project's `SECURITY.md` asks for private reports to security@freedom.press, which conflicts with our public-research rule, so the orchestrator decides the route. The lane only prepares the proof folder.
+For each item: what ran, the result, logs with boot_id. Three arms for any fix. Non-security results become tracker notes. A security finding gets its four grounds; the project's `SECURITY.md` asks for private reports to <email>, which conflicts with our public-research rule, so the orchestrator decides the route. The lane only prepares the proof folder.
 
 ##### Recommended models
 

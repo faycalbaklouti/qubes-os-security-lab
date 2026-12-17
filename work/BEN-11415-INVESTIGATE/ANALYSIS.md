@@ -111,7 +111,7 @@ No other repository in the audited set calls them. A `git grep` over the default
 
 ### 3.4 Why dnf5 repeats the output
 
-In a pty sized 80×24 (lab, dnf5 5.2.17.0), each repeated copy is preceded by `ESC[57A` or `ESC[58A`: dnf5 moves the cursor up the height of the scriptlet block and reprints the progress bar with all its messages. A 24-row terminal can't move the cursor 57 rows up, so the rows that already scrolled off stay in the scrollback and every redraw adds another copy. The raw pty stream of the kernel reinstall in section 4.5 holds exactly 6 copies of one run's 9/15/6 warnings, but `grub2-mkconfig` ran once. Upstream dnf5 work on how scriptlet messages are rewritten: https://github.com/rpm-software-management/dnf5/issues/1611 (open; it covers flickering when scriptlet messages are rewritten, not the scrollback copies exactly). This is a dnf5 display matter. Removing the warnings is what Qubes can fix, and it also shrinks the block that dnf5 repeats.
+In a pty sized 80×24 (lab, dnf5 <public-ip>), each repeated copy is preceded by `ESC[57A` or `ESC[58A`: dnf5 moves the cursor up the height of the scriptlet block and reprints the progress bar with all its messages. A 24-row terminal can't move the cursor 57 rows up, so the rows that already scrolled off stay in the scrollback and every redraw adds another copy. The raw pty stream of the kernel reinstall in section 4.5 holds exactly 6 copies of one run's 9/15/6 warnings, but `grub2-mkconfig` ran once. Upstream dnf5 work on how scriptlet messages are rewritten: https://github.com/rpm-software-management/dnf5/issues/1611 (open; it covers flickering when scriptlet messages are rewritten, not the scrollback copies exactly). This is a dnf5 display matter. Removing the warnings is what Qubes can fix, and it also shrinks the block that dnf5 repeats.
 
 ### 3.5 What is not the cause
 
@@ -120,7 +120,7 @@ In a pty sized 80×24 (lab, dnf5 5.2.17.0), each repeated copy is preceded by `E
 
 ## 4. Reproduction on R4.4
 
-Environment: private nested lab `b11415` on aws4. The host boot_id was `f5499e3c-8777-430a-b19c-e05bdad32330`, the dom0 boot_id `df3e15fc-a029-4bc6-80a9-50d5f536f28e`. dom0 ran "Qubes release 4.4.1 (Rdevel)", Linux 6.18.66-2.qubes.33.fc41, Xen 4.22.0, `grub2-tools-2.12-1.5.fc41`, dnf5 5.2.17.0 and coreutils 9.5-12.fc41, BIOS boot, with KSM on at L0 (irrelevant here: no timing or memory claims). Base image `/srv/e2e/base/base-r44dev-20261214.qcow2` (sha256 `bba5bd4b...249eff1b`). The lab was removed at 00:39 UTC. All dom0 logs are in `logs/dom0/`, the replays in `logs/`.
+Environment: private nested lab `b11415` on aws4. The host boot_id was `f5499e3c-8777-430a-b19c-e05bdad32330`, the dom0 boot_id `df3e15fc-a029-4bc6-80a9-50d5f536f28e`. dom0 ran "Qubes release 4.4.1 (Rdevel)", Linux 6.18.66-2.qubes.33.fc41, Xen 4.22.0, `grub2-tools-2.12-1.5.fc41`, dnf5 <public-ip> and coreutils 9.5-12.fc41, BIOS boot, with KSM on at L0 (irrelevant here: no timing or memory claims). Base image `/srv/e2e/base/base-r44dev-20261214.qcow2` (sha256 `bba5bd4b...249eff1b`). The lab was removed at 00:39 UTC. All dom0 logs are in `logs/dom0/`, the replays in `logs/`.
 
 | Step | Command (dom0 unless noted) | Result |
 |---|---|---|

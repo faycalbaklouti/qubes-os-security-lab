@@ -17,7 +17,7 @@ I ran `install.sh` unchanged, as root, in dom0 of a bare-metal Qubes OS 4.3.2 sy
 ```text
 dom0# RESOURCES_QUBE=windows-mgmt bash install.sh test-net
 gpg: Signature made Sat Nov 30 07:48:44 2019 UTC
-gpg: Good signature from "Elliot Killick <elliotkillick@zohomail.eu>" [unknown]
+gpg: Good signature from "Elliot Killick <email>" [unknown]
 [+] Installation complete!
 --- install.sh exit code: 0
 --- after: install.sh wrote /usr/bin/qvm-create-windows-qube, sha256 f54dd83e... (upstream file at 3da35c5: edda09be...); first 2 lines:

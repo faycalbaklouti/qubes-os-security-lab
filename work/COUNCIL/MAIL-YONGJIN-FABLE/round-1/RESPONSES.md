@@ -111,7 +111,7 @@ item), rejected (with the reason and its evidence).
 
 GPT chose B, Gemini chose A, Opus chose A with one clause that points to his note. Decision: A with that
 clause. Evidence: his own report on this list is unquoted plain paragraphs
-(<20261213194755.2030-1-contact@marulee.dev>); his "not repeated" sentence names the Raspberry Pi tests as
+(<email>); his "not repeated" sentence names the Raspberry Pi tests as
 well, which our runs don't cover; the clause still tells the reader why UVC results on v3 are in the mail.
 Open questions: (2) plain withdrawal plus "For the VHCI side, your patch is the one to take"; (3) all five
 replies stay in the mail, one entry each.

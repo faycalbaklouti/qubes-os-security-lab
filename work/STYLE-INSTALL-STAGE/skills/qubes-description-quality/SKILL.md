@@ -149,7 +149,7 @@ It never fails on length: it prints the visible word count beside the repository
 | DUP | Root-cause study of qubes-core-admin#999, 14 Dec 2026: PR2, PR3, PR6 and RV5 |
 | FA | Our feedback analysis, 14 Dec 2026 (FEEDBACK-ANALYSIS.md with the audit records) |
 | QIT, TPL, QSEC, QS | https://doc.qubes-os.org/en/latest/introduction/issue-tracking.html, https://github.com/QubesOS/qubes-issues/tree/main/.github/ISSUE_TEMPLATE, https://doc.qubes-os.org/en/latest/project-security/security.html, https://doc.qubes-os.org/en/latest/developer/code/coding-style.html |
-| M06016, B12 | http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html; ben's 12 Dec chat steer (AGENTS.md 7d) |
+| M06016, B12 | http://www.mail-archive.com/<email>/msg06016.html; ben's 12 Dec chat steer (AGENTS.md 7d) |
 | #338, #363, #366 | https://github.com/QubesOS/qubes-desktop-linux-manager/pull/338, /363, /366 |
 | #905 | https://github.com/QubesOS/qubes-core-admin/pull/905 |
 | qrexec#154, vchan-xen#34 | https://github.com/QubesOS/qubes-core-qrexec/pull/154, https://github.com/QubesOS/qubes-core-vchan-xen/pull/34 |

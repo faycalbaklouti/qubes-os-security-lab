@@ -9,9 +9,9 @@ if [ -n "${1:-}" ]; then
   done
 fi
 if command -v rpm >/dev/null && rpm -q qubes-split-ssh >/dev/null 2>&1; then pkg=$(rpm -q qubes-split-ssh); else pkg=$(dpkg-query -W -f '${Package} ${Version}' qubes-split-ssh); fi
-A=$(systemctl show -p ActiveEnterTimestampMonotonic --value split-ssh-agent@work.service)
+A=$(systemctl show -p ActiveEnterTimestampMonotonic --value <email>)
 N=$(awk '{print int($1*1000000)}' /proc/uptime)
-echo "vault: $pkg, agent service $(systemctl is-active split-ssh-agent@work.service), active for $(( (N - A) / 1000000 )) s, restarts $(systemctl show -p NRestarts --value split-ssh-agent@work.service), now $(date -u +%T)"
+echo "vault: $pkg, agent service $(systemctl is-active <email>), active for $(( (N - A) / 1000000 )) s, restarts $(systemctl show -p NRestarts --value <email>), now $(date -u +%T)"
 echo "\$ split-ssh list work"; runuser -u "$U" -- split-ssh list work
 if command -v ausearch >/dev/null; then
   echo "SELinux $(getenforce); start-agent AVC denials this boot: $(ausearch -m avc -ts boot -c start-agent 2>/dev/null | grep -c denied)"

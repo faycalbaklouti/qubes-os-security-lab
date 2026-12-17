@@ -13,7 +13,7 @@ A compromised client qube that the policy lets use the agent can sign with these
 |---|---|
 | Host | bare-metal Qubes OS 4.3.2 (R4.3), Xen 4.19.6 (`xen-hypervisor-4.19.6-7.fc41`), dom0 kernel 6.18.64-1.qubes.fc41, `qubes-core-dom0-4.3.53-1.fc41` |
 | KSM | off in dom0 (`/sys/kernel/mm/ksm/run` = 0); not relevant to this functional test |
-| Template | throwaway clone of `fedora-44-xfce`, no network; `selinux-policy-targeted-44.13-1.fc44`, `qubes-core-agent-selinux-4.3.48-1.fc44`, `openssh-clients-10.2p1-16.fc44`, `socat-1.8.1.3-1.fc44`, `audit-4.2.1-1.fc44`; `getenforce` = Enforcing |
+| Template | throwaway clone of `fedora-44-xfce`, no network; `selinux-policy-targeted-44.13-1.fc44`, `qubes-core-agent-selinux-4.3.48-1.fc44`, `openssh-clients-10.2p1-16.fc44`, `socat-<public-ip>-1.fc44`, `audit-4.2.1-1.fc44`; `getenforce` = Enforcing |
 | Qubes | throwaway vaults and a client on that template, `netvm` none, 600 MB; dom0 policy `qubes.SshAgent +work <client> <vault> allow` (removed afterwards) |
 | Before | `qubes-split-ssh-1.1.0-1.fc44.noarch.rpm` from the r4.3 `current` repository, `rpm -K`: digests signatures OK, sha256 `e6346b479a0312eebc367ed3002bfd2a796bf15620b124fe4d774e4036667685` |
 | After | `qubes-split-ssh-1.1.0-1.k4.fix.fc44.noarch.rpm`, built in a `fedora:44` container from main `b7082e9` + the patch (commit `a6f5411`) with the repository's `rpm_spec/split-ssh.spec.in` (`build/build.sh`), sha256 `cb58dd95ba7457d9705605e71a0f925acf4d2f6f51084bc8291f17e02d5b8085` |

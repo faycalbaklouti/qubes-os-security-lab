@@ -4,7 +4,7 @@ say() { echo; echo "### $*"; }
 TP=$(qvm-run -q -p $B 'cat ~/third-party.fpr')
 vault_reset() { # fresh backend keyring: own key + third party public key, no trust set
   qvm-run -q -p $B 'cat ~/third-party.pub' > $D/sg/third-party.pub
-  qvm-run -q -p $V 'gpgconf --kill all; rm -rf ~/.gnupg; gpg --batch --passphrase "" --quick-gen-key "Vault Owner <vault@e2e.test>" default default never 2>/dev/null; gpg --batch --import 2>&1 | grep -v "^gpg: key .*: public key"' < $D/sg/third-party.pub
+  qvm-run -q -p $V 'gpgconf --kill all; rm -rf ~/.gnupg; gpg --batch --passphrase "" --quick-gen-key "Vault Owner <email>" default default never 2>/dev/null; gpg --batch --import 2>&1 | grep -v "^gpg: key .*: public key"' < $D/sg/third-party.pub
   qvm-run -q -p $V 'gpg --batch --with-colons -k 2>/dev/null | grep -E "^(pub|uid)" | cut -d: -f1,2,9,10'
 }
 autoaccept() { qvm-run -q -u root -p $V "mkdir -p /run/qubes-gpg-split; for c in $A $B; do touch -d '+1 day' /run/qubes-gpg-split/stat.\$c; done; chown -R user: /run/qubes-gpg-split"; }

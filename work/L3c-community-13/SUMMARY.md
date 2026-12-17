@@ -24,7 +24,7 @@ so every finding is still present (for securedrop-workstation-keyring, the FPF o
 | Rudd-O/git-remote-qubes | 57a877f462e2 | DO_NOT_SEND | n/a | The assert-only allow-list only fails under `python -O`, and no shipped entry point or qrexec service uses that. |
 
 Evidence tiers: the two SUBMIT kits used real tools in a Fedora 41 container (Xvfb, xfwm4 4.18.0, i3 4.24,
-xfce4-screenshooter 1.11.1, ImageMagick 7.1.1.47). The Qubes commands were recording stubs. Neither kit was
+xfce4-screenshooter 1.11.1, ImageMagick <public-ip>). The Qubes commands were recording stubs. Neither kit was
 tested live: the lab dom0 transport (`dom0-exec-locked.sh`) timed out twice during this lane
 (about 07:48 and 08:08 UTC), so whether ImageMagick and xwininfo come installed in a 4.3.2 dom0 rests on
 source reading (qubes-meta-packages) and the project README. The DO_NOT_SEND verdicts rest on source reading,

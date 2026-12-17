@@ -6,7 +6,7 @@
 ## What `qubes-task` changes and whose code it trusts
 
 - **dom0 files installed by setup (`https://qubes.3isec.org/tasks.html`):**
-  - `/etc/pki/rpm-gpg/RPM-GPG-KEY-unman` imported globally into dom0's RPM keyring (`sudo rpm --import`), fingerprint `4B1F 400D F256 51B5 3C41 41B3 8B3F 30F9 C8C0 C2EF` (`unman (Qubes OS signing key) <unman@thirdeyesecurity.org>`, signing subkey `4731b36c`, expires `2027-06-30`).
+  - `/etc/pki/rpm-gpg/RPM-GPG-KEY-unman` imported globally into dom0's RPM keyring (`sudo rpm --import`), fingerprint `4B1F 400D F256 51B5 3C41 41B3 8B3F 30F9 C8C0 C2EF` (`unman (Qubes OS signing key) <email>`, signing subkey `4731b36c`, expires `2027-06-30`).
   - `/etc/yum.repos.d/3isec-dom0.repo` (`enabled = 1`, `gpgcheck = 1`, `baseurl = https://qubes.3isec.org/rpm/r$releasever/current/dom0/fc41`).
   - `3isec-qubes-task-manager-2.0-1.x86_64.rpm` (`/usr/bin/qubes-task`, `/usr/bin/qubes-task-gui`, `/usr/share/qubes-task/*.txt`).
 - **What task packages change in dom0 and templates:** Each `3isec-qubes-*` RPM installs Salt states under `/srv/salt/` and runs `qubesctl state.apply ...` **inside its RPM `%post` scriptlet as root in dom0** (`poc/3isec-rpms-audit.txt`), creating qubes, writing `/etc/qubes/policy.d/` policies (e.g., `3isec-qubes-admin` writes `10-admin.policy`; `3isec-qubes-cacher` prepends rules to `50-config-updates.policy` and runs `cacher.change_templates` across every template to rewrite `https://` -> `http://HTTPS///`).

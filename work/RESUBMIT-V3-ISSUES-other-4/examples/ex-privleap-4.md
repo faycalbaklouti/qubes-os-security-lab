@@ -32,10 +32,10 @@ Every one of those names is lowercase. The socket for UID 1000 is missing, and
 the unit that should create it never succeeds:
 
 ```
-$ systemctl status leapctl@1000.service
+$ systemctl status <email>
    Active: activating (auto-restart) (Result: exit-code)
   Process: ExecStart=/usr/bin/leapctl --create 1000 (code=exited, status=1/FAILURE)
-$ systemctl show leapctl@1000.service -p NRestarts -p ExecMainStatus
+$ systemctl show <email> -p NRestarts -p ExecMainStatus
 NRestarts=1806
 ExecMainStatus=1
 ```

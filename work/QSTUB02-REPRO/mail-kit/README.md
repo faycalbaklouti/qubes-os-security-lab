@@ -2,7 +2,7 @@
 
 Files in this folder:
 - 0001-hw-scsi-lsi53c895a-stop-SCRIPTS-execution-when-devic.patch: plain-text [RFC PATCH] against QEMU master (20c0565dea3cafee2ac9f1e9e28b4ee2b1df7746, v11.2.0-rc4; also applies cleanly with git apply --check to v11.1.3 005c61c0ef).
-- recipients.txt: exact maintainers and list from ./scripts/get_maintainer.pl -f hw/scsi/lsi53c895a.c (Paolo Bonzini <pbonzini@redhat.com>, Fam Zheng <fam@euphon.net>, qemu-devel@nongnu.org) plus qemu-stable@nongnu.org.
+- recipients.txt: exact maintainers and list from ./scripts/get_maintainer.pl -f hw/scsi/lsi53c895a.c (Paolo Bonzini <email>, Fam Zheng <email>, <email>) plus <email>.
 - send.sh: hsend.py command matching the lab JUDGE-QUEUE mail format.
 - QSTUB02-REPRO-qemu-devel.manifest.hold.json: held Judge Queue manifest template.
 

@@ -1,7 +1,7 @@
 # freedomofpress/securedrop-client: VERDICT
 
 Recommendation: DO_NOT_SEND (reason: no real impact; and the project's SECURITY.md routes security
-reports to Bugcrowd/security@freedom.press, while our rule is public-only). `[low priority]`: n/a.
+reports to Bugcrowd/<email>, while our rule is public-only). `[low priority]`: n/a.
 
 - Upstream https://github.com/freedomofpress/securedrop-client `main` HEAD
   `72630be6f5c6b82df7a14c21273e08b33e7db009` (2026-12-07), same as the audit base. Very active.

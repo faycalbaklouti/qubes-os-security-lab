@@ -62,7 +62,7 @@ gui-agent log: gui-agent-20261212-142340-7080.log
 [20261212.142340.690-7012-I] LogInit: Log started, module name: gui-agent
 [20261212.142340.690-7012-I] LogInit: System uptime: 19.453 seconds
 [20261212.142340.690-7012-I] LogInit: Running as user: SYSTEM, process ID: 7080
-[20261212.142340.690-7012-I] LogInit: Module version: 4.2.3.0
+[20261212.142340.690-7012-I] LogInit: Module version: <public-ip>
 [20261212.142340.690-7012-I] LogInit: Session: 1
 [20261212.142340.690-7012-I] LogInit: Command line: "C:\Program Files\Qubes Tools\bin\gui-agent.exe"
 [20261212.142340.690-7012-I] Init: Fullscreen desktop name: win11
@@ -167,7 +167,7 @@ gui-agent log: gui-agent-20261212-143634-6952.log
 [20261212.143634.628-5892-I] LogInit: Log started, module name: gui-agent
 [20261212.143634.628-5892-I] LogInit: System uptime: 18.218 seconds
 [20261212.143634.630-5892-I] LogInit: Running as user: SYSTEM, process ID: 6952
-[20261212.143634.630-5892-I] LogInit: Module version: 4.2.3.0
+[20261212.143634.630-5892-I] LogInit: Module version: <public-ip>
 [20261212.143634.630-5892-I] LogInit: Session: 1
 [20261212.143634.630-5892-I] LogInit: Command line: "C:\Program Files\Qubes Tools\bin\gui-agent.exe"
 [20261212.143634.630-5892-I] Init: Fullscreen desktop name: win11

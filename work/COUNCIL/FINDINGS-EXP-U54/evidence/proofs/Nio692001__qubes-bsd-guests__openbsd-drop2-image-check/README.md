@@ -11,7 +11,7 @@ Everything on this page was read from the downloaded package and the published s
 | Release | [`openbsd-drop2`](https://github.com/Nio692001/qubes-bsd-guests/releases/tag/openbsd-drop2) of `Nio692001/qubes-bsd-guests`, one commit after drop 1 |
 | Source | commit `7824c4da`, the head of `main` and the tag |
 | Package | `qubes-template-openbsd-8-8.0.2-1`, built on 15 December 2026 at 00:02 UTC, full hash below |
-| Inside the image | the OpenBSD 8.0 base system, the Xen kernel package 8.0.35.11, the Qubes agent 0.1.6.20 and the GUI agent 0.1.0.12 |
+| Inside the image | the OpenBSD 8.0 base system, the Xen kernel package <public-ip>, the Qubes agent 0.1.6.20 and the GUI agent 0.1.0.12 |
 | Host | Ubuntu 24.04 with The Sleuth Kit 4.12.1, RPM 4.18.2, GnuPG 2.4.4 and GNU objdump 2.42; versions in [drop2-00-tools.log](logs/drop2-00-tools.log) |
 
 ```text

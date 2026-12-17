@@ -6,7 +6,7 @@ The first commit groups pattern regexes so a top-level `|` can't bypass the `$` 
 
 ### Tested
 
-End to end on a real Whonix 18.2.4.3 gateway (official signed KVM image, tor 0.4.9.18) with two Whonix 18 workstations on its internal network, A and B, using stem 1.8.2 against the gateway's control port. "Before" is this PR's first commit (`9a658c5`), "after" adds the second commit (tested as `2e04319`, pushed re-signed as `aecec28` with the same tree). A only subscribed to `HS_DESC`. The whole sequence ran twice with the same results.
+End to end on a real Whonix <version> gateway (official signed KVM image, tor <version>) with two Whonix 18 workstations on its internal network, A and B, using stem 1.8.2 against the gateway's control port. "Before" is this PR's first commit (`9a658c5`), "after" adds the second commit (tested as `2e04319`, pushed re-signed as `aecec28` with the same tree). A only subscribed to `HS_DESC`. The whole sequence ran twice with the same results.
 
 | Case | Before: what A saw | After: what A saw |
 |---|---|---|

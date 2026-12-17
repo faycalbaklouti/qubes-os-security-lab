@@ -9,7 +9,7 @@ guide read: xen 2026-12-15T09:47Z (references/repos/xen.md; no code is written i
 
 - xen-devel: our "[RFC PATCH] x86/ioreq: prevent mapping freed page into guest P2M" is archived as
   https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg00877.html (Message-ID
-  <179702194587.2145632.16535361742872397876@proton.me>, sent 11 Dec 20:45:57 UTC). To xen-devel,
+  <email>, sent 11 Dec 20:45:57 UTC). To xen-devel,
   Cc Jan Beulich, Andrew Cooper, Roger Pau Monne, Teddy Astie, Anthony PERARD, Michal Orzel, Julien
   Grall, Stefano Stabellini; no security@xenproject.org (archive page and
   master-completion-20261211/submitted-rfc-mails.json). The December thread index fetched 14 Dec

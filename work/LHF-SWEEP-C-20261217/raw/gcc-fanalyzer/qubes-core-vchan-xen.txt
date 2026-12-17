@@ -1,0 +1,176 @@
+=== FILE: vchan/init.c (rc=0) ===
+/srv/qubes-lab/repos/qubes-core-vchan-xen/vchan/init.c: In function ‘libvchan_client_init’:
+/srv/qubes-lab/repos/qubes-core-vchan-xen/vchan/init.c:278:8: warning: leak of ‘ctrl’ [CWE-401] [-Wanalyzer-malloc-leak]
+  278 |     if (connect_ret < 0) {
+      |        ^
+  ‘libvchan_client_init’: events 1-2
+    |
+    |  250 | libvchan_t *libvchan_client_init(int domain, int port) {
+    |      |             ^~~~~~~~~~~~~~~~~~~~
+    |      |             |
+    |      |             (1) entry to ‘libvchan_client_init’
+    |......
+    |  257 |     ctrl = libvchan_client_init_async(domain, port, &watch_fd);
+    |      |            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    |      |            |
+    |      |            (2) calling ‘libvchan_client_init_async’ from ‘libvchan_client_init’
+    |
+    +--> ‘libvchan_client_init_async’: events 3-19
+           |
+           |   74 | libvchan_t *libvchan_client_init_async(int domain, int port, int *watch_fd) {
+           |      |             ^~~~~~~~~~~~~~~~~~~~~~~~~~
+           |      |             |
+           |      |             (3) entry to ‘libvchan_client_init_async’
+           |......
+           |   79 |     if (domain < 0 || (unsigned)domain >= DOMID_FIRST_RESERVED) {
+           |      |        ~     
+           |      |        |
+           |      |        (4) following ‘false’ branch...
+           |......
+           |   84 |     if (port < 0) {
+           |      |        ~     
+           |      |        |
+           |      |        (5) ...to here
+           |      |        (6) following ‘false’ branch (when ‘port >= 0’)...
+           |......
+           |   89 |     xc_handle = xc_interface_open(NULL, NULL, 0);
+           |      |                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+           |      |                 |
+           |      |                 (7) ...to here
+           |   90 |     if (!xc_handle) {
+           |      |        ~     
+           |      |        |
+           |      |        (8) following ‘false’ branch (when ‘xc_handle’ is non-NULL)...
+           |......
+           |   96 |     xs = xs_open(0);
+           |      |          ~~~~~~~~~~
+           |      |          |
+           |      |          (9) ...to here
+           |   97 |     if (!xs) {
+           |      |        ~     
+           |      |        |
+           |      |        (10) following ‘false’ branch (when ‘xs’ is non-NULL)...
+           |......
+           |  102 |     if (!xs_watch(xs, "domid", "domid")) {
+           |      |        ~ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+           |      |        | |
+           |      |        | (11) ...to here
+           |      |        (12) following ‘true’ branch...
+           |......
+           |  106 |     if (!xs_watch(xs, "@releaseDomain", "release")) {
+           |      |        ~ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+           |      |        | |
+           |      |        | (13) ...to here
+           |      |        (14) following ‘true’ branch...
+           |......
+           |  111 |     ctrl = calloc(1, sizeof(*ctrl));
+           |      |            ~~~~~~~~~~~~~~~~~~~~~~~~
+           |      |            |
+           |      |            (15) ...to here
+           |      |            (16) allocated here
+           |  112 |     if (!ctrl)
+           |      |        ~     
+           |      |        |
+           |      |        (17) assuming ‘ctrl’ is non-NULL
+           |      |        (18) following ‘false’ branch (when ‘ctrl’ is non-NULL)...
+           |  113 |         goto err_xs;
+           |  114 |     ctrl->xs = xs;
+           |      |     ~~~~~~~~~~~~~
+           |      |              |
+           |      |              (19) ...to here
+           |
+    <------+
+    |
+  ‘libvchan_client_init’: events 20-27
+    |
+    |  257 |     ctrl = libvchan_client_init_async(domain, port, &watch_fd);
+    |      |            ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    |      |            |
+    |      |            (20) returning to ‘libvchan_client_init’ from ‘libvchan_client_init_async’
+    |  258 |     if (!ctrl)
+    |      |        ~    
+    |      |        |
+    |      |        (21) following ‘false’ branch (when ‘ctrl’ is non-NULL)...
+    |......
+    |  261 |     vchan_wait.fd = watch_fd;
+    |      |     ~~~~~~~~~~~~~~~~~~~~~~~~
+    |      |                   |
+    |      |                   (22) ...to here
+    |......
+    |  268 |         if (vchan_wait.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+    |      |            ~
+    |      |            |
+    |      |            (23) following ‘false’ branch...
+    |      |            (25) following ‘false’ branch...
+    |......
+    |  273 |         if (vchan_wait.revents & POLLIN) {
+    |      |            ~
+    |      |            |
+    |      |            (24) ...to here
+    |      |            (26) ...to here
+    |......
+    |  278 |     if (connect_ret < 0) {
+    |      |        ~    
+    |      |        |
+    |      |        (27) following ‘true’ branch (when ‘connect_ret < 0’)...
+    |
+  ‘libvchan_client_init’: event 28
+    |
+    |cc1:
+    | (28): ...to here
+    |
+  ‘libvchan_client_init’: event 29
+    |
+    |  278 |     if (connect_ret < 0) {
+    |      |        ^
+    |      |        |
+    |      |        (29) ‘ctrl’ leaks here; was allocated at (16)
+    |
+
+=== FILE: vchan/io.c (rc=0) ===
+/srv/qubes-lab/repos/qubes-core-vchan-xen/vchan/io.c: In function ‘libvchan_wait’:
+/srv/qubes-lab/repos/qubes-core-vchan-xen/vchan/io.c:382:26: warning: use of possibly-NULL ‘xs_dir_path’ where non-null expected [CWE-690] [-Wanalyzer-possible-null-argument]
+  382 |             last_slash = strrchr(xs_dir_path, '/');
+      |                          ^~~~~~~~~~~~~~~~~~~~~~~~~
+  ‘libvchan_wait’: events 1-8
+    |
+    |  325 |     if (!ctrl->xenvchan)
+    |      |        ^
+    |      |        |
+    |      |        (1) following ‘false’ branch...
+    |......
+    |  328 |     if (ctrl->xenvchan->is_server && libxenvchan_is_open(ctrl->xenvchan) == 2) {
+    |      |         ~~~~~~~~~~~~~~~~~~~~~~~~~
+    |      |         |
+    |      |         (2) ...to here
+    |......
+    |  365 |     if (ctrl->xs_path) {
+    |      |        ~
+    |      |        |
+    |      |        (3) following ‘true’ branch...
+    |......
+    |  371 |         xs = xs_open(0);
+    |      |              ~~~~~~~~~~
+    |      |              |
+    |      |              (4) ...to here
+    |  372 |         if (xs) {
+    |      |            ~
+    |      |            |
+    |      |            (5) following ‘true’ branch (when ‘xs’ is non-NULL)...
+    |......
+    |  380 |             xs_dir_path = strdup(ctrl->xs_path);
+    |      |                           ~~~~~~~~~~~~~~~~~~~~~
+    |      |                           |          |
+    |      |                           |          (6) ...to here
+    |      |                           (7) this call could return NULL
+    |  381 |             /* cut last directory component */
+    |  382 |             last_slash = strrchr(xs_dir_path, '/');
+    |      |                          ~~~~~~~~~~~~~~~~~~~~~~~~~
+    |      |                          |
+    |      |                          (8) argument 1 (‘xs_dir_path’) from (7) could be NULL where non-null expected
+    |
+In file included from /srv/qubes-lab/repos/qubes-core-vchan-xen/vchan/io.c:26:
+/usr/include/string.h:273:14: note: argument 1 of ‘strrchr’ must be non-null
+  273 | extern char *strrchr (const char *__s, int __c)
+      |              ^~~~~~~
+

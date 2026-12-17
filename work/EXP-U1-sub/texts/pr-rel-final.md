@@ -35,13 +35,13 @@ qubes-release-4.3-6.fc41.noarch
 qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
 qubes-rpm-oxide-0.2.9-1.fc41.x86_64
 rpm-4.20.1-1.fc41.x86_64
-dnf5-5.2.17.0-1.fc41.x86_64
+dnf5-<public-ip>-1.fc41.x86_64
 dom0 rpmdb keys before (fresh-install set):
   1cbe626c  Qubes OS Devel Host Packages Signing Key public key
   7f3fada4  Qubes OS Release 4.3 Signing Key public key
   9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
   b8d0b898  Qubes OS Release 4.3 Community Templates Signing Key public key
-  e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+  e99d6ad1  Fedora (41) <email> public key
 === UpdateVM (sys-firewall): fetch one devel build and its R4.3 counterpart from yum.qubes-os.org
 total 636
 -rw-r--r--. 1 user user  69569 Dec 12 16:25 qubes-release-4.3-6.fc41.noarch.rpm
@@ -90,7 +90,7 @@ unit exit: 0
 dom0 rpmdb keys after:
   7f3fada4  Qubes OS Release 4.3 Signing Key public key
   9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
-  e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+  e99d6ad1  Fedora (41) <email> public key
 --- UpdateVM sends the devel build again
 Using sys-firewall as UpdateVM for Dom0
 Downloading updates. This may take a while...
@@ -130,7 +130,7 @@ dom0 rpmdb keys with qubes-repo-devel installed:
   1cbe626c  Qubes OS Devel Host Packages Signing Key public key
   7f3fada4  Qubes OS Release 4.3 Signing Key public key
   9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
-  e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+  e99d6ad1  Fedora (41) <email> public key
 === restore stock
 Running timer as unit: run-r658ff773aead4d589e4971956d7b0181.timer
 Will run service as unit: run-r658ff773aead4d589e4971956d7b0181.service
@@ -142,7 +142,7 @@ qubes-release-notes-4.3-6.fc41.noarch
   7f3fada4  Qubes OS Release 4.3 Signing Key public key
   9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
   b8d0b898  Qubes OS Release 4.3 Community Templates Signing Key public key
-  e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+  e99d6ad1  Fedora (41) <email> public key
 ```
 
 </details>

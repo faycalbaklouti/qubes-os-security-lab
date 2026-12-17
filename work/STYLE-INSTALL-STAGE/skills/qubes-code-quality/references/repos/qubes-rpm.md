@@ -14,7 +14,7 @@ Read at `release4.0` `9b89ed4` (default branch, 2021-05-05) and `origin/release4
 ## 1. What it is
 
 Qubes' own builds of the `rpm` package manager, one branch per use:
-- `release4.0`: the Fedora 28 `rpm-4.14.2.1` source package imported unmodified (`2383c38`), plus builder integration, `libimaevm` disabled, and hardening and CVE patches listed in `rpm.spec` (`Patch909`-`Patch919`, `rpm.spec:75-85`). It hardened the R4.0 dom0 against malicious packages.
+- `release4.0`: the Fedora 28 `rpm-<version>` source package imported unmodified (`2383c38`), plus builder integration, `libimaevm` disabled, and hardening and CVE patches listed in `rpm.spec` (`Patch909`-`Patch919`, `rpm.spec:75-85`). It hardened the R4.0 dom0 against malicious packages.
 - `release4.1`: Debian's `rpm_4.18.2+dfsg-1` packaging imported as `debian-pkg/debian` (`c449a12`, QubesOS/qubes-issues#8482) and built for bookworm and trixie (`Makefile.builder`, `DEBIAN_BUILD_DIRS.<dist>`).
 
 ## 2. Code style
@@ -30,7 +30,7 @@ Qubes' own builds of the `rpm` package manager, one branch per use:
 
 ## 4. Packaging
 
-The spec (`release4.0`) and `debian-pkg/debian` (`release4.1`) are the packaging. marmarek bumps the release with `version 4.14.2.1-N` commits after merging (`38788e1`, `0c970ff`, `9b89ed4`); contributors don't.
+The spec (`release4.0`) and `debian-pkg/debian` (`release4.1`) are the packaging. marmarek bumps the release with `version <version>-N` commits after merging (`38788e1`, `0c970ff`, `9b89ed4`); contributors don't.
 
 ## 5. Commits
 

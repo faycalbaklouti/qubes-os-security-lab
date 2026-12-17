@@ -8,8 +8,8 @@ Each fold is the complete output of one run in dom0, as the PR body carries them
 $ bash run-pr20.sh stock3
 === pr20 stock3 2026-12-15T13:37:37Z dom0 boot_id=7824a2b8-eb42-41a8-83e8-a7c58072aefd
 killed test processes and removed markers
-open-url.exe sha256: d7932fa1e25a7541a1ec841e10b2bd3835becc37c4e66ca18c83adb37f3cfd42 ver=4.2.2.0
-vm-file-editor.exe sha256: b697880d6a25251223b3c21157140e17d46c33d9af97437184f24a3bec2759ca ver=4.2.2.0
+open-url.exe sha256: d7932fa1e25a7541a1ec841e10b2bd3835becc37c4e66ca18c83adb37f3cfd42 ver=<public-ip>
+vm-file-editor.exe sha256: b697880d6a25251223b3c21157140e17d46c33d9af97437184f24a3bec2759ca ver=<public-ip>
 --- e2e-rcaw-mgmt: qvm-open-in-vm e2e-rcaw-win https://www.qubes-os.org/ (normal use)
    qvm-open-in-vm exit code: 0 after 356 ms
 msedge.exe          pid=4056   started=13:37:52 title='www.qubes-os.org - Profile 1 - Microsoft? Edge' cmdline="C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --single-argument https://
@@ -219,8 +219,8 @@ killed test processes and removed markers
 $ bash run-pr20.sh patched3
 === pr20 patched3 2026-12-15T13:48:03Z dom0 boot_id=7824a2b8-eb42-41a8-83e8-a7c58072aefd
 killed test processes and removed markers
-open-url.exe sha256: 0565403a57af033b8a05dd901f37a3d894aeb94c2d6ecc7d947e34d46d9a3bcb ver=4.2.2.0
-vm-file-editor.exe sha256: b697880d6a25251223b3c21157140e17d46c33d9af97437184f24a3bec2759ca ver=4.2.2.0
+open-url.exe sha256: 0565403a57af033b8a05dd901f37a3d894aeb94c2d6ecc7d947e34d46d9a3bcb ver=<public-ip>
+vm-file-editor.exe sha256: b697880d6a25251223b3c21157140e17d46c33d9af97437184f24a3bec2759ca ver=<public-ip>
 --- e2e-rcaw-mgmt: qvm-open-in-vm e2e-rcaw-win https://www.qubes-os.org/ (normal use)
    qvm-open-in-vm exit code: 0 after 462 ms
 msedge.exe          pid=5364   started=13:48:13 title='www.qubes-os.org - Profile 1 - Microsoft? Edge' cmdline="C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --single-argument https://
@@ -374,8 +374,8 @@ killed test processes and removed markers
 $ bash run-pr20.sh stock3-again
 === pr20 stock3-again 2026-12-15T13:53:20Z dom0 boot_id=7824a2b8-eb42-41a8-83e8-a7c58072aefd
 killed test processes and removed markers
-open-url.exe sha256: d7932fa1e25a7541a1ec841e10b2bd3835becc37c4e66ca18c83adb37f3cfd42 ver=4.2.2.0
-vm-file-editor.exe sha256: b697880d6a25251223b3c21157140e17d46c33d9af97437184f24a3bec2759ca ver=4.2.2.0
+open-url.exe sha256: d7932fa1e25a7541a1ec841e10b2bd3835becc37c4e66ca18c83adb37f3cfd42 ver=<public-ip>
+vm-file-editor.exe sha256: b697880d6a25251223b3c21157140e17d46c33d9af97437184f24a3bec2759ca ver=<public-ip>
 --- e2e-rcaw-mgmt: qvm-open-in-vm e2e-rcaw-win https://www.qubes-os.org/ (normal use)
    qvm-open-in-vm exit code: 0 after 289 ms
 msedge.exe          pid=7800   started=13:53:30 title='www.qubes-os.org - Profile 1 - Microsoft? Edge' cmdline="C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --single-argument https://
@@ -586,13 +586,13 @@ WORKING: RESUBMIT-CODE-core-agent-windows - EWDK builds round 3 2026-12-15T13:29
 pr20r3
 === 2026-12-15T13:29:56Z variant pr20r3 Release
 BUILD agent-pr20r3-Release cfg=Release rc=0 warnings=0 errors=0 seconds=117
-SHA256 pr20r3-Release open-url.exe 0565403a57af033b8a05dd901f37a3d894aeb94c2d6ecc7d947e34d46d9a3bcb ver=4.2.2.0
-SHA256 pr20r3-Release vm-file-editor.exe e4fa415599118988e858364a8f61888fd2dcbecc7511e268fbe49c71e3b620f9 ver=4.2.2.0
+SHA256 pr20r3-Release open-url.exe 0565403a57af033b8a05dd901f37a3d894aeb94c2d6ecc7d947e34d46d9a3bcb ver=<public-ip>
+SHA256 pr20r3-Release vm-file-editor.exe e4fa415599118988e858364a8f61888fd2dcbecc7511e268fbe49c71e3b620f9 ver=<public-ip>
 RC_BUILD_STEP_DONE variant pr20r3 Release
 === 2026-12-15T13:31:56Z variant pr20r3 Debug
 BUILD agent-pr20r3-Debug cfg=Debug rc=0 warnings=0 errors=0 seconds=117
-SHA256 pr20r3-Debug open-url.exe be2fc3cf187f106c18a6d198038f74db158a07726ed39a13c2d835f4ebb418cc ver=4.2.2.0
-SHA256 pr20r3-Debug vm-file-editor.exe 5a8a07e5e1c24c4ab32c3d9c58852b9dc9506f7d8f609c50d93f989a07aafe11 ver=4.2.2.0
+SHA256 pr20r3-Debug open-url.exe be2fc3cf187f106c18a6d198038f74db158a07726ed39a13c2d835f4ebb418cc ver=<public-ip>
+SHA256 pr20r3-Debug vm-file-editor.exe 5a8a07e5e1c24c4ab32c3d9c58852b9dc9506f7d8f609c50d93f989a07aafe11 ver=<public-ip>
 RC_BUILD_STEP_DONE variant pr20r3 Debug
 ```
 

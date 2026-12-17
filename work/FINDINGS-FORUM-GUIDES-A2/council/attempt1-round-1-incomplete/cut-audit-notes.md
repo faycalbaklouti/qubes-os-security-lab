@@ -81,7 +81,7 @@ Ten guides from the 25 most-viewed topics of the forum's guides category on 13 D
 | dom0 | kernel 6.18.64-1, Xen 4.19.6, qubes-core-dom0 4.3.53, qubes-core-dom0-linux 4.3.26, qubes-core-admin-client 4.3.36 |
 | Stubdomain | xen-hvm-stubdom-linux 4.3.4 |
 | Salt | qubes-mgmt-salt 4.2.4, qubes-mgmt-salt-dom0-qvm 4.3.8, qubes-mgmt-salt-dom0-virtual-machines 4.3.19 |
-| Package tools in dom0 | dnf5 version 5.2.17.0, rpm 4.20.1 |
+| Package tools in dom0 | dnf5 version <version>, rpm 4.20.1 |
 | Templates | fedora-44-xfce, debian-13-xfce (qubes-core-agent-networking 4.3.48) |
 
 Claims about shipped behaviour cite the code as installed in the dom0 of the lab, which `rpm -V` reports unchanged apart from Python caches, and clean upstream checkouts with no local commits. The [checks record][p00] lists the lab settings that differ from a default install. None of them touches the three findings. The review didn't check whether dom0 had the latest `security-testing` packages.

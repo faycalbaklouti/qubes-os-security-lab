@@ -3,15 +3,15 @@
 ## Problem
 
 Mike Gilbert answered our follow-up on grub-devel (14 Dec 2026 16:40 UTC,
-`<CAJ0EP43oS+o4S1LHX5SbV2Mg+ZF6dJFnEvhDCwvgRfO=0rqQ9Q@mail.gmail.com>`): "I don't think your original
+`<CAJ0EP43oS+o4S1LHX5SbV2Mg+ZF6dJFnEvhDCwvgRfO=<email>>`): "I don't think your original
 series of emails ever made it to the mailing list." He is right, so list readers have test results for two
 patches they can't see.
 
 ## Facts checked (14 Dec 2026, 16:49 UTC, lore.freedesktop.org/grub-devel)
 
-- The follow-up `<179707812793...@proton.me>` (sent 12 Dec 12:22 UTC) is archived. Its headers say
+- The follow-up `<email>` (sent 12 Dec 12:22 UTC) is archived. Its headers say
   `X-Mailman-Rule-Hits: nonmember-moderation` and `X-Mailman-Approved-At: Mon, 14 Dec 2026 10:52:29 +0000`.
-- The cover letter `<179706402945...@proton.me>` (12 Dec 08:27 UTC) answers "not found". Searches for the
+- The cover letter `<email>` (12 Dec 08:27 UTC) answers "not found". Searches for the
   two patch subjects and for every mail from proton.me return only the follow-up and Gilbert's reply.
 - GRUB's `CONTRIBUTING` (master `3f18b9a49`): the freedesktop list "is no longer used for code
   contributions, these are done through merge-requests".

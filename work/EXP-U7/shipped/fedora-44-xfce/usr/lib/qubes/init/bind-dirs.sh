@@ -8,8 +8,8 @@ shopt -s nullglob dotglob
 #
 # To umount all bind-dirs, just pass any arg in $1, like umount
 #
-# Copyright (C) 2014 - 2015 Jason Mehring <nrgaway@gmail.com>
-# Copyright (C) 2014 - 2015 Patrick Schleizer <adrelanos@riseup.net>
+# Copyright (C) 2014 - 2015 Jason Mehring <email>
+# Copyright (C) 2014 - 2015 Patrick Schleizer <email>
 # License: GPL-2+
 #
 #   This program is free software; you can redistribute it and/or

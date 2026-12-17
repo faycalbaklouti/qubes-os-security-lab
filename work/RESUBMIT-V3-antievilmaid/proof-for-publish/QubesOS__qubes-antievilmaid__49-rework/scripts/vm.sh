@@ -4,7 +4,7 @@
 set -u
 D=/srv/qubes-lab/runs/completion-20261212/RESUBMIT-V3-antievilmaid/e2e
 PORT=22951
-SSH="ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -i $D/id_vm -p $PORT root@127.0.0.1"
+SSH="ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -i $D/id_vm -p $PORT <email>"
 case "$1" in
 start)
     disk=$2 stick=$3 tpm=$4 log=$5 luks=<redacted> stick2=${7:-}

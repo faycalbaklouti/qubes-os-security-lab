@@ -1,6 +1,6 @@
 # Fedora 41 status and the Qubes rebuilds
 
-Fedora 41 reached end of life on 2025-12-15. Fedora's announcement (announce@lists.fedoraproject.org, 15 Dec 2025, "Fedora Linux 41 Has Reached End of Life") says no updates of any kind, including security updates, are made after that date.
+Fedora 41 reached end of life on 2025-12-15. Fedora's announcement (<email>, 15 Dec 2025, "Fedora Linux 41 Has Reached End of Life") says no updates of any kind, including security updates, are made after that date.
 
 The archived Fedora 41 updates repository agrees: its repomd revision is 1765762665 (2025-12-15 01:37:45 UTC), and the newest of its 4473 update notices was issued 2025-12-14 05:05 UTC (`repo-metadata-revisions.json`, parsed updateinfo.xml).
 

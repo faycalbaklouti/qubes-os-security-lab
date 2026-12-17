@@ -4,16 +4,16 @@ ext=json.load(open(L+'advisories-extract.json'))
 gh=json.load(open(L+'gh-state-2026-12-12.json'))
 cov=json.load(open(L+'patch-target-coverage.json'))
 RFC={
- 'kit-01-linux-usbip':{'list':'linux-usb (To: Manea, Shuah Khan, GKH)','msgid':'<179702178325.2144882.12541772547559263173@proton.me>','archived':'lore.kernel.org yes','replies':'sashiko-bot AI review 2026-12-12 05:07-05:12: all 4 patches flagged missing Signed-off-by and wrong Fixes: tags; patch 2/4 flagged [High] NULL deref in usbip_recv_iso() on USBIP_VUDC and [High] prev_end uses act instead of len on CMD_SUBMIT; no response from us'},
- 'kit-02-linux-xen-evtchn':{'list':'xen-devel (To: Juergen Gross, Stefano Stabellini)','msgid':'<179702185684.2145175.6463388890604751600@proton.me>','archived':'lore + lists.xenproject.org yes','replies':'none'},
- 'kit-03-xen-win-pv-xencrsh':{'list':'win-pv-devel','msgid':'<179702190446.2145440.3171886955490879524@proton.me>','archived':'lists.xenproject.org yes','replies':'only own follow-up; v2 <179704140820.2454559.17502035548623105154@proton.me>'},
- 'kit-04-xen-01-ioreq':{'list':'xen-devel','msgid':'<179702194587.2145632.16535361742872397876@proton.me>','archived':'yes','replies':'none'},
- 'kit-04-xen-02-hvm-mmio':{'list':'xen-devel','msgid':'<179702196653.2145731.1021571642061709653@proton.me>','archived':'yes','replies':'none'},
- 'kit-04-xen-03-pt-irq':{'list':'xen-devel','msgid':'<179702198104.2145776.11015581065963018861@proton.me>','archived':'yes','replies':'none'},
+ 'kit-01-linux-usbip':{'list':'linux-usb (To: Manea, Shuah Khan, GKH)','msgid':'<email>','archived':'lore.kernel.org yes','replies':'sashiko-bot AI review 2026-12-12 05:07-05:12: all 4 patches flagged missing Signed-off-by and wrong Fixes: tags; patch 2/4 flagged [High] NULL deref in usbip_recv_iso() on USBIP_VUDC and [High] prev_end uses act instead of len on CMD_SUBMIT; no response from us'},
+ 'kit-02-linux-xen-evtchn':{'list':'xen-devel (To: Juergen Gross, Stefano Stabellini)','msgid':'<email>','archived':'lore + lists.xenproject.org yes','replies':'none'},
+ 'kit-03-xen-win-pv-xencrsh':{'list':'win-pv-devel','msgid':'<email>','archived':'lists.xenproject.org yes','replies':'only own follow-up; v2 <email>'},
+ 'kit-04-xen-01-ioreq':{'list':'xen-devel','msgid':'<email>','archived':'yes','replies':'none'},
+ 'kit-04-xen-02-hvm-mmio':{'list':'xen-devel','msgid':'<email>','archived':'yes','replies':'none'},
+ 'kit-04-xen-03-pt-irq':{'list':'xen-devel','msgid':'<email>','archived':'yes','replies':'none'},
  'kit-06-xenstored-02..06':{'list':'xen-devel','msgid':'5 single mails 179702199546..179702205200','archived':'yes','replies':'none'},
- 'kit-07-xenconsoled-log-cap':{'list':'xen-devel','msgid':'<179702206591.2146451.14048442832911466255@proton.me>','archived':'yes','replies':'none'},
- 'kit-08-linux-xen-netback-hardening':{'list':'netdev + xen-devel (To: Wei Liu, Paul Durrant, Juergen Gross)','msgid':'<179702565712.2219494.5777281738138446436@proton.me>','archived':'yes','replies':'only own follow-up 2026-12-12 06:06'},
- 'grub-multiboot-elf':{'list':'grub-devel@gnu.org','msgid':'<179704986062.2642324.8451939378434902331@proton.me>','archived':'NOT found on lore or lists.gnu.org grub-devel 2026-12 thread index at 2026-12-12 ~08:00 UTC (moderation or not delivered)','replies':'none'},
+ 'kit-07-xenconsoled-log-cap':{'list':'xen-devel','msgid':'<email>','archived':'yes','replies':'none'},
+ 'kit-08-linux-xen-netback-hardening':{'list':'netdev + xen-devel (To: Wei Liu, Paul Durrant, Juergen Gross)','msgid':'<email>','archived':'yes','replies':'only own follow-up 2026-12-12 06:06'},
+ 'grub-multiboot-elf':{'list':'<email>','msgid':'<email>','archived':'NOT found on lore or lists.gnu.org grub-devel 2026-12 thread index at 2026-12-12 ~08:00 UTC (moderation or not delivered)','replies':'none'},
 }
 OV={
  '01/00a':dict(actions=['QubesOS/qubes-issues#11325','QubesOS/qubes-vmm-xen#227','QubesOS/qubes-vmm-xen#228','security@xenproject.org (10 Dec, private)'],rfc=['kit-04-xen-01-ioreq'],tier='live, lab-assisted dom0 step; booted post-fix',flags=['ii: #227 closed by marmarek 2026-12-10 "For stuff like this, we will apply the official patch when available." yet #228 (same fix) opened 2026-12-11 and is open with no comment','ii: same fix posted publicly to xen-devel 2026-12-11 one day after the private security@xenproject.org report; tracker doc verification/verified-patches/xen-upstream-staging-2026-12-10.md section 4 itself says unfixed vulns go to security@ not xen-devel','iii: advisory/README do not mention #228 or the public RFC']),

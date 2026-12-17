@@ -6,7 +6,7 @@ tag="$1"; port="$2"; mode_label="$3"; delay_args="$4"; xtf_mode="${5:-r}"; iters
 inst="step2-${mode_label}-${tag}"
 cleanup() { "$BASE/vm_ctl.sh" stop "$inst" 2>/dev/null || true; }
 trap cleanup EXIT
-SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -p $port root@127.0.0.1"
+SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -p $port <email>"
 {
 echo "=== EXP-U55 STEP 2 ASSISTED (LABELLED ASSISTED DIAGNOSTIC DELAY): mode=$mode_label arm=$tag ==="
 echo "L0_host=$(hostname) L0_boot_id=$(cat /proc/sys/kernel/random/boot_id) ksm_run=$(cat /sys/kernel/mm/ksm/run) build=$tag xen_sha256=$(sha256sum $BASE/builds/$tag/xen.gz | cut -c1-16) delay_args='$delay_args' xtf_mode=$xtf_mode iters=$iters utc=$(date -u +%FT%TZ)"

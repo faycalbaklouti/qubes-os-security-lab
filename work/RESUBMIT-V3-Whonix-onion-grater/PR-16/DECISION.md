@@ -23,4 +23,4 @@ Regex anchoring, `DEL_ONION` of detached onions, `DisableNetwork`, the merger fi
 
 ## Tests
 
-The repository keeps no tests (its AGENTS.md: they live in `org-ai-assisted/dist-ai`), so the PR has one commit and nothing to split. Evidence: CI's dist-ai core suite and the e2e suite on `master` and the branch, the extended harness in three arms, and the end-to-end runs on a real Whonix 18.2.4.3 gateway with two workstations (stock, fix, fix reverted, plus the must-keep-working list).
+The repository keeps no tests (its AGENTS.md: they live in `org-ai-assisted/dist-ai`), so the PR has one commit and nothing to split. Evidence: CI's dist-ai core suite and the e2e suite on `master` and the branch, the extended harness in three arms, and the end-to-end runs on a real Whonix <version> gateway with two workstations (stock, fix, fix reverted, plus the must-keep-working list).

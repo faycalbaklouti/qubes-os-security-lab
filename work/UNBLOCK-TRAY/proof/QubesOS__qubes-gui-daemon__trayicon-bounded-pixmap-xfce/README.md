@@ -7,7 +7,7 @@ Sizing the temporary Pixmap, SHM copy, and background bitmap mask to `w x h` and
 ## Environment
 
 - Bare-metal Qubes OS 4.3.2 `dom0` (`boot_id 2b9452b8-8c8e-474c-81a2-e988c10e27da`, `KSM=0` via `/sys/kernel/mm/ksm/run = 0`)
-- Xen `4.19.6`, Linux `6.18.64-1.qubes.fc41.x86_64`, `X.Org X Server 1.21.1.23` (`:0`, `1024x768`), `xfce4-panel 4.18.6` (`libsystray.so` `wrapper-2.0` owning `_NET_SYSTEM_TRAY_S0`)
+- Xen `4.19.6`, Linux `6.18.64-1.qubes.fc41.x86_64`, `X.Org X Server <public-ip>` (`:0`, `1024x768`), `xfce4-panel 4.18.6` (`libsystray.so` `wrapper-2.0` owning `_NET_SYSTEM_TRAY_S0`)
 - Stock RPM: `qubes-gui-daemon-4.3.20-1.fc41.x86_64` (`/usr/bin/qubes-guid` SHA-256 `dbc928611de9af1a...`)
 - Patched RPM: `qubes-gui-daemon-4.3.20-1.trayfix.fc41.x86_64` (`/usr/bin/qubes-guid` SHA-256 `7ee25d7e1c4f3d2e...`, `patch.diff` applied cleanly to `v4.3.20` and `main` `4d8c2519ec70`)
 - Guest AppVM: `e2e-tray-app` (`fedora-44-xfce`, orange label `0xf57900`, `netvm=""`, `network-manager` service enabled, XDG autostart running real `nm-applet` and GTK3 `Gtk.StatusIcon`)

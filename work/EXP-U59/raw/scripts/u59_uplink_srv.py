@@ -49,8 +49,8 @@ def main():
         (udp_srv, socket.AF_INET, "203.0.113.10", 9999),
         (udp_srv, socket.AF_INET, "10.139.1.1", 53),
         (tcp_srv, socket.AF_INET, "10.139.1.1", 53),
-        (tcp_srv, socket.AF_INET6, "2001:db8:113::10", 8080),
-        (udp_srv, socket.AF_INET6, "2001:db8:113::10", 9999),
+        (tcp_srv, socket.AF_INET6, "<public-ip>", 8080),
+        (udp_srv, socket.AF_INET6, "<public-ip>", 9999),
     ]
     for fn, fam, addr, port in binds:
         t = threading.Thread(target=fn, args=(fam, addr, port), daemon=True)

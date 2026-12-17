@@ -1,6 +1,6 @@
 # Test results on the final tree 763c7a60a4ba1e923e64b416f178d08ffd7ba61d (commit e86e28f2)
 
-## End to end, run A (real Whonix 18.2.4.3 gateway + two workstations, KVM; run B in progress)
+## End to end, run A (real Whonix <version> gateway + two workstations, KVM; run B in progress)
 
 | Case | shipped 3:14.4-1 | stock master | fix | fix reverted |
 |---|---|---|---|---|

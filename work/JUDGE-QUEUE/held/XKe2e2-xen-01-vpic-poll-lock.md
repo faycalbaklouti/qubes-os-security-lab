@@ -11,7 +11,7 @@ Duplicate gate: Not sent before. No message in our Sent folder (128 messages, al
 
 Why held: needs a Fable patch pass (orchestrator rule of 14 Dec: every mailed patch is written by Claude Fable 5.2). This is the one kit that is both security under Xen's policy and shown on a release build, so it should go first.
 
-What would unblock it: a Fable 5.2 patch pass on current staging (patch and commit message; keep or re-run the XK-e2e2 before/after proof), the LESSONS changes (its two questions first, Jan's address `jan@xenproject.org`, no take-over line, security grounds in the first lines), a prose pass by the current prose writer, a council round on the exact mail, and the channel decision below.
+What would unblock it: a Fable 5.2 patch pass on current staging (patch and commit message; keep or re-run the XK-e2e2 before/after proof), the LESSONS changes (its two questions first, Jan's address `<email>`, no take-over line, security grounds in the first lines), a prose pass by the current prose writer, a council round on the exact mail, and the channel decision below.
 
 Channel, if it goes out after the Fable pass: BRIEF.md's disclosure route (user standing rule, reconfirmed 12 Dec; "ignore xen embargo", 14 Dec ~10:4x UTC) sends it in public to xen-devel with security@xenproject.org in Cc. Xen's `AGENTS.md` rule 1 (lines 26-29) asks that a possible security issue prepared with an AI assistant go to security@xenproject.org first and nowhere else; LESSONS item 8 left the conflict to the orchestrator. Whatever the reply to Jan says about security fixes binds this kit: read `done/XEN-VTD-REPLY-20261214.md` (or its held record) first.
 

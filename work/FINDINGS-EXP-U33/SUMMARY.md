@@ -46,7 +46,7 @@ Run 2 (15 December, 03:06 to 04:03 UTC) wrote while Fable 5.2 was unreachable: O
 
 | File | Last edits | Checked in run 10 |
 |---|---|---|
-| `advisories/02-.../67-MEDIUM-OPTIN-...md` | run 4 (09:50), run 8 (12:19-12:58), run 10 (15:32-15:55) | every changed sentence against the QWT-NG log line 23, `git ls-remote` of `xenvbd`, runs 4 and 5 (the tested prototype 9.1.0.7) and VERDICTS. Run 10 states the affected setup first, says no other released version was tested, separates the adapter seen in the QWT-NG log from the Device Manager step, and says the prototype isn't proposed |
+| `advisories/02-.../67-MEDIUM-OPTIN-...md` | run 4 (09:50), run 8 (12:19-12:58), run 10 (15:32-15:55) | every changed sentence against the QWT-NG log line 23, `git ls-remote` of `xenvbd`, runs 4 and 5 (the tested prototype <public-ip>) and VERDICTS. Run 10 states the affected setup first, says no other released version was tested, separates the adapter seen in the QWT-NG log from the Device Manager step, and says the prototype isn't proposed |
 | `docs/audits/exp-u33-2026-12-14.md` | run 8 (12:55-13:02), run 10 (14:47-15:55) | the U33-F08b paragraph against a clone of `arkenoi/qubes-win-idd-driver` and the message of `3407b7c9`; the head paragraph against `git ls-remote`, which returned at 14:44:13 UTC. Run 10 rewrote the head paragraph (one QWT-NG fork had moved) and split it, narrowed the U33-F08b table cell ("as SYSTEM in some cases"), named the revisions and the account change in the U33-F08b paragraph, shortened the intro, and says the prototypes aren't proposed |
 | `proofs/xenproject__xenvbd__.../README.md` | run 4 (09:50), run 10 (15:52) | the other-tests paragraph against the first-run log (per-arm `QCLIENT_EXIT=0`, `NEW_WRAPPER_LOGS=0`, `NET_FRAMES_TOTAL_SENT=32`, ping with 0% loss). Run 10 changed two "publish" sentences to "include" |
 | `proofs/arkenoi__qubes-win-idd-driver__.../README.md` | run 4 (09:50), run 8 (12:55), run 10 (15:33-15:52) | relay and `guest_run_ps` hashes at each commit named, and `qwtng_audit.ps1` for the `-PatchedRelayCs` option. Run 10 added the pointer to the later commits and changed two "publish" sentences |
@@ -71,7 +71,7 @@ Rounds 5 to 8 reviewed text from the 03:09 span. Their RESPONSES.md files stay a
 | 7 | GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5 in the Fable slot | blocking, 1 point, fixed |
 | 8 | GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5 in the Fable slot | clean, but on text that was then redone |
 | 9 | Gemini 4 Neon only (GPT sent its routing line, the Fable slot wrote nothing) | incomplete; 4 non-blocking points, all fixed |
-| 10 | GPT 6.3 Astra, Gemini 4 Neon (Carbon timed out) | blocking, 2 points ("no other version" though the prototype 9.1.0.7 was tested; the check time), both fixed |
+| 10 | GPT 6.3 Astra, Gemini 4 Neon (Carbon timed out) | blocking, 2 points ("no other version" though the prototype <public-ip> was tested; the check time), both fixed |
 | 11 | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon | blocking, 1 point (the account change attributed to `guest_run_ps`), fixed |
 | 12 | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon | clean: 0 blocking points, "ready" from all three; the wording points are follow-ups below. A first start of this round was stopped before any critic answered, because its facts file held a shell error, and was started again with the same artifacts |
 
@@ -84,7 +84,7 @@ In rounds 5 to 8 the Fable slot was answered by Opus 5.5, the author's own model
 | `style-check --kind issue --repo faycalbaklouti/qubes-os-security-lab` | 0 FAIL on all five pages. One WARN on each: S6 long sentence on the `Models used:` line. That line is the required disclosure in its fixed form, and splitting it would break the form that judges and readers look for. |
 | `render_md.py --check` | 0 errors on all five pages. The warnings are link targets in table cells counted as unbreakable runs (the rendered link text is short) and three raw table rows over 450 characters on the audit page (they wrap when rendered). |
 | Renders | Desktop, light and dark: the advisory and audit page tables render cleanly. Phone, 390 px: the advisory table fits. Five data tables are wider than the 324 px content box, measured in the render tool's Chromium: the audit page's findings (411 px) and audited revisions (424 px), and the results tables of the xenvbd (369 px), relay (432 px) and harness (503 px) proofs. Each scrolls sideways inside its own box, and the page doesn't. I kept them: one column per run reads best on desktop, and merging columns would hide the evidence tier. |
-| Lab identifiers | No lab host or qube name, lane name, lab path, instance ID or lab IP in the 28 files. The only dotted quads besides `10.137.x.x` are driver versions (`1.1.0.1`, `4.2.1.0`, `4.2.2.0`). |
+| Lab identifiers | No lab host or qube name, lane name, lab path, instance ID or lab IP in the 28 files. The only dotted quads besides `10.137.x.x` are driver versions (`<public-ip>`, `<public-ip>`, `<public-ip>`). |
 | Facts | Every passage changed since round 8 was checked against the raw logs or git in this run (`round-9/RESPONSES.md` section C, the responses of rounds 10 and 11, and `tmp/facts-r10.txt` and `tmp/facts-r12.txt` on aws2). |
 | Index, tests, secret scan, apply | pass, as above |
 

@@ -4,7 +4,7 @@ Title: openbsd-8 template (drop 1): no OpenBSD base patches installed, release s
 
 Form fields, if it goes through the repository's "Bug" issue form instead of the private report form
 (blank issues are disabled): Guest: OpenBSD. Guest release or template version: qubes-template-openbsd-8 8.0.1-1
-(agent 0.1.6.14, kernel 8.0.35.4). Area: Updates. Kind of qube: Template. Virt mode: HVM. Qubes OS version: 4.3.2.
+(agent 0.1.6.14, kernel <version>). Area: Updates. Kind of qube: Template. Virt mode: HVM. Qubes OS version: 4.3.2.
 Hardware: a nested test VM (KVM), not a laptop. "What you did and what happened": the text below. "Logs or check
 output": the two trace blocks.
 

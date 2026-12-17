@@ -74,7 +74,7 @@ step. Don't push without the new body.
 
 5. Push once:
 
-       git push --force-with-lease={branch}:{old} git@github.com:{fork}.git HEAD:{branch}
+       git push --force-with-lease={branch}:{old} <email>:{fork}.git HEAD:{branch}
 
 6. Title: `{title}`. Body: from `PR-{n}/FACTS.md`, checked with D6 and
    `style-check --kind pr-body --repo QubesOS/qubes-core-admin --title "<title>"`.

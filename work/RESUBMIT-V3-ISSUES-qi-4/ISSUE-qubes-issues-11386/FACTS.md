@@ -23,7 +23,7 @@ ls chroot/MODIFIED; kill $!
 - Expected: the build script stops before extracting the tarball, because the signed part of the `.DIGESTS` file has no hash for it.
 - Actual, decisive lines (16 Dec run):
 ```text
-gpg: Good signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <releng@gentoo.org>" [expired]
+gpg: Good signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <email>" [expired]
 stage3-amd64-systemd-20261213T170451Z.tar.xz: OK
   --> Extracting Gentoo gentoo stage3...
 chroot/MODIFIED

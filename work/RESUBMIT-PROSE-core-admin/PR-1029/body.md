@@ -307,7 +307,7 @@ installed net.py sha256 a45086768043b8109a929ca0e8f6a788806e74eee694e0d78e97ffc4
   19:53:20 capture bpv-2-after-netvm-fwb: UDP packets arriving in each net qube during 15 s, by sending qube
     in test-fwa   bpv=0
     in test-fwb   bpv=15
-    curl http://1.1.1.1/: 301
+    curl http://<public-ip>/: 301
 ### 19:53:20 qvm-prefs test-bpv netvm ''
     exit code 0
   19:53:39 capture bpv-3-after-netvm-none: UDP packets arriving in each net qube during 15 s, by sending qube
@@ -318,7 +318,7 @@ installed net.py sha256 a45086768043b8109a929ca0e8f6a788806e74eee694e0d78e97ffc4
   19:54:00 capture bpv-4-after-netvm-fwa: UDP packets arriving in each net qube during 15 s, by sending qube
     in test-fwa   bpv=15
     in test-fwb   bpv=0
-    curl http://1.1.1.1/: 301
+    curl http://<public-ip>/: 301
 #### test-apvh (pvh)
   19:54:35 started, domid 131
   19:54:55 capture apvh-1-netvm-fwa: UDP packets arriving in each net qube during 15 s, by sending qube
@@ -329,7 +329,7 @@ installed net.py sha256 a45086768043b8109a929ca0e8f6a788806e74eee694e0d78e97ffc4
   19:55:16 capture apvh-2-after-netvm-fwb: UDP packets arriving in each net qube during 15 s, by sending qube
     in test-fwa   apvh=0
     in test-fwb   apvh=14
-    curl http://1.1.1.1/: 301
+    curl http://<public-ip>/: 301
 ### 19:55:16 qvm-prefs test-apvh netvm ''
     exit code 0
   19:55:35 capture apvh-3-after-netvm-none: UDP packets arriving in each net qube during 15 s, by sending qube
@@ -340,7 +340,7 @@ installed net.py sha256 a45086768043b8109a929ca0e8f6a788806e74eee694e0d78e97ffc4
   19:55:56 capture apvh-4-after-netvm-fwa: UDP packets arriving in each net qube during 15 s, by sending qube
     in test-fwa   apvh=14
     in test-fwb   apvh=0
-    curl http://1.1.1.1/: 301
+    curl http://<public-ip>/: 301
 #### test-hvmpv (hvm)
   19:56:51 started, domid 132
   stubdomain device/vif: [] (empty: the guest's PV driver unplugged the emulated card)
@@ -352,7 +352,7 @@ installed net.py sha256 a45086768043b8109a929ca0e8f6a788806e74eee694e0d78e97ffc4
   19:57:32 capture hvmpv-2-after-netvm-fwb: UDP packets arriving in each net qube during 15 s, by sending qube
     in test-fwa   hvmpv=0
     in test-fwb   hvmpv=15
-    curl http://1.1.1.1/: 301
+    curl http://<public-ip>/: 301
 ### 19:57:33 qvm-prefs test-hvmpv netvm ''
     exit code 0
   19:57:52 capture hvmpv-3-after-netvm-none: UDP packets arriving in each net qube during 15 s, by sending qube
@@ -363,7 +363,7 @@ installed net.py sha256 a45086768043b8109a929ca0e8f6a788806e74eee694e0d78e97ffc4
   19:58:13 capture hvmpv-4-after-netvm-fwa: UDP packets arriving in each net qube during 15 s, by sending qube
     in test-fwa   hvmpv=15
     in test-fwb   hvmpv=0
-    curl http://1.1.1.1/: 301
+    curl http://<public-ip>/: 301
 == regress-fix end 2026-12-14T19:58:24Z
 ```
 

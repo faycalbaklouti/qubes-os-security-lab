@@ -18,19 +18,19 @@ ss -ltn | grep -q '127.0.0.1:1025 ' || { echo "SMTP not up"; cat /tmp/opencode/g
 SERVE=$(pgrep -f '^/home/user/.local/bin/hydroxide .* serve$' | head -1)
 echo "serve pid $SERVE"
 python3 $M/hsend.py --out-dir /tmp/opencode/gxns/sent-netfront \
-  --to 'Juergen Gross <jgross@suse.com>' --to 'Stefano Stabellini <sstabellini@kernel.org>' \
-  --to 'Andrew Lunn <andrew+netdev@lunn.ch>' --to 'David S. Miller <davem@davemloft.net>' \
-  --to 'Eric Dumazet <edumazet@kernel.org>' --to 'Jakub Kicinski <kuba@kernel.org>' \
-  --to 'Paolo Abeni <pabeni@redhat.com>' \
-  --cc security@xenproject.org --cc 'Oleksandr Tyshchenko <oleksandr_tyshchenko@epam.com>' \
-  --cc 'Jan Beulich <jbeulich@suse.com>' --cc xen-devel@lists.xenproject.org --cc netdev@vger.kernel.org \
+  --to 'Juergen Gross <email>' --to 'Stefano Stabellini <email>' \
+  --to 'Andrew Lunn <email>' --to 'David S. Miller <email>' \
+  --to 'Eric Dumazet <email>' --to 'Jakub Kicinski <email>' \
+  --to 'Paolo Abeni <email>' \
+  --cc security@xenproject.org --cc 'Oleksandr Tyshchenko <email>' \
+  --cc 'Jan Beulich <email>' --cc xen-devel@lists.xenproject.org --cc netdev@vger.kernel.org \
   xen-netfront/0001-*.patch || exit 2
 python3 $M/hsend.py --out-dir /tmp/opencode/gxns/sent-netback \
-  --to 'Wei Liu <wei.liu@kernel.org>' --to 'Paul Durrant <paul@xen.org>' \
-  --to 'Andrew Lunn <andrew+netdev@lunn.ch>' --to 'David S. Miller <davem@davemloft.net>' \
-  --to 'Eric Dumazet <edumazet@kernel.org>' --to 'Jakub Kicinski <kuba@kernel.org>' \
-  --to 'Paolo Abeni <pabeni@redhat.com>' \
-  --cc security@xenproject.org --cc 'Juergen Gross <jgross@suse.com>' \
+  --to 'Wei Liu <email>' --to 'Paul Durrant <email>' \
+  --to 'Andrew Lunn <email>' --to 'David S. Miller <email>' \
+  --to 'Eric Dumazet <email>' --to 'Jakub Kicinski <email>' \
+  --to 'Paolo Abeni <email>' \
+  --cc security@xenproject.org --cc 'Juergen Gross <email>' \
   --cc xen-devel@lists.xenproject.org --cc netdev@vger.kernel.org \
   xen-netback/0001-*.patch || exit 3
 echo SEND_DONE

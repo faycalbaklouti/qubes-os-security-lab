@@ -385,6 +385,6 @@ New first paragraph (first paragraph of the body), before the paragraph that sta
 Security grounds: a compromised workstation can read the Tor events that show which onion services the other workstations on the same gateway publish and look up (sys-whonix on Qubes-Whonix). The gateway needs only one opt-in profile and a second workstation. Shown: on Whonix 18 KVM images and on Qubes-Whonix 18, without the `HS_DESC` filter, workstation A received every `HS_DESC` event about workstation B's onion service and lookups. With the filter, A received none, except when B visited an onion that A had fetched itself before sending `SIGNAL NEWNYM` (the known limit described below).
 
 Replace once:
-> a real Whonix 18.2.4.3 gateway
+> a real Whonix <version> gateway
 with:
-> a real Whonix gateway, version 18.2.4.3
+> a real Whonix gateway, version <version>

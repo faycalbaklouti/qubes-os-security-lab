@@ -1,6 +1,6 @@
 #!/bin/sh
 
-# Copyright (C) 2024 Elliot Killick <contact@elliotkillick.com>
+# Copyright (C) 2024 Elliot Killick <email>
 # Licensed under the MIT License. See LICENSE file for details.
 
 [ "$DEBUG" ] && set -x
@@ -303,7 +303,7 @@ EOF
 }
 
 consumer_download() {
-    # Copyright (C) 2024 Elliot Killick <contact@elliotkillick.com>
+    # Copyright (C) 2024 Elliot Killick <email>
     # Licensed under the MIT License. See LICENSE file for details.
     #
     # This function is from the Mido project:
@@ -404,7 +404,7 @@ consumer_download() {
 }
 
 enterprise_eval_download() {
-    # Copyright (C) 2024 Elliot Killick <contact@elliotkillick.com>
+    # Copyright (C) 2024 Elliot Killick <email>
     # Licensed under the MIT License. See LICENSE file for details.
     #
     # This function is from the Mido project:

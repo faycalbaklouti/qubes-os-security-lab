@@ -15,7 +15,7 @@ qemu-system-x86_64 -name xke2e-prov -machine q35,accel=kvm -cpu host,+vmx -smp 4
   -pidfile "$VM/qemu-prov.pid" -daemonize </dev/null >/dev/null 2>&1
 
 for i in $(seq 1 40); do
-  if ssh -i "$VM/vmkey" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=2 -p 22881 root@127.0.0.1 \
+  if ssh -i "$VM/vmkey" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=2 -p 22881 <email> \
     "uname -a && ls -la /boot/ && grep -E 'CONFIG_XEN_DOM0|CONFIG_XEN_PCIDEV_BACKEND|CONFIG_XEN_GNTALLOC|CONFIG_XEN_GNTDEV|CONFIG_XEN_EVTCHN|CONFIG_XEN_PRIVCMD' /boot/config-\$(uname -r)" 2>/dev/null; then
     exit 0
   fi

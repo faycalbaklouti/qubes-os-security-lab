@@ -17,7 +17,7 @@ The audit found six bugs in the UEFI boot path of Qubes OS 4.3.2 and in related 
 | 5. [The signing service in the Qubes builder cuts large images, and its size check can't fire][f5] | the script run with a stub `pesign` | confirmed, `bug:low`, already in this tracker, no PR sent |
 | 6. [`pecheck --strict` accepts overlapping and out-of-image sections][f6] | sanitizer build on altered binaries | confirmed, `bug:low`, this tracker only |
 
-`bug:low` is the tag an issue title would carry ([title-suffix.md](../title-suffix.md)). All six stay in this tracker and nothing was sent upstream. They aren't security issues, and the duplicate searches of the audit found no report of them by users. Qubes maintainers have asked that problems users report come before bugs found by reading code ([qubes-devel, November 2026](https://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html)).
+`bug:low` is the tag an issue title would carry ([title-suffix.md](../title-suffix.md)). All six stay in this tracker and nothing was sent upstream. They aren't security issues, and the duplicate searches of the audit found no report of them by users. Qubes maintainers have asked that problems users report come before bugs found by reading code ([qubes-devel, November 2026](https://www.mail-archive.com/<email>/msg06016.html)).
 
 A second, independent pass confirmed all six findings and changed no verdict. The verifier read the stub on a bare-metal install and checked what a qube can read. It reran two of the seven `pecheck` cases with its own build and read the code for the other findings on current upstream. It didn't repeat the boot runs.
 

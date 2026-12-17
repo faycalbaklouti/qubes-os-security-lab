@@ -8,7 +8,7 @@ Correction to the advisory: setting `IPV6_DSTOPTS` needs `CAP_NET_RAW`. As a nor
 
 ## Result
 
-`tcpdump` in the upstream qube `e2e-b2b-net`, client sends 2 rounds of: plain UDP, plain TCP SYN to port 80, and the same two with a PadN header, to `2001:db8::77`:
+`tcpdump` in the upstream qube `e2e-b2b-net`, client sends 2 rounds of: plain UDP, plain TCP SYN to port 80, and the same two with a PadN header, to `<public-ip>`:
 
 | Client rules | shipped 4.3.48 | patched (`4.3.48-1.b2b.fix24`) |
 |---|---|---|

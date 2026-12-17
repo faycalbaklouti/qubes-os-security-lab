@@ -1,4 +1,4 @@
-# Judgement: followups/devuan-allinone.txt (reply to <179706232691.2821643.16917241167608985966@proton.me>)
+# Judgement: followups/devuan-allinone.txt (reply to <email>)
 
 Reader: waterfish, who got a 2-patch series this morning claiming "5 of 5 leaked as shipped, 0 of 5 with 2/2".
 What they need first: which claims were wrong and whether they should still apply anything.

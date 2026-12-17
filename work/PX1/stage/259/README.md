@@ -133,7 +133,7 @@ Below is the lab node's full record, unchanged except that a `lab/X` path in it 
 | P3 (patched again, after the ABAB bursts) | patched 32241, `251ba3fa` | 17:00:59 | **0** (1404 -> 1404) | `0x0` | none | none | 33, 0 | `170057-window-P3-patched-after-abab.txt` |
 
 - Every window records `qvm-ls --running` right before and right after the measurement, inside the same locked dom0 call. It was identical in all 7 windows: dom0, perf2b2-agentidle, sys-firewall, sys-net, sys-usb, sys-whonix.
-- **S2:** the qube itself made one `qubes.Notifications` call at 16:27:14, when its user session (`user@1000.service`) stopped. That was 10 s after my last call as `user` ended (`162901-diag-notifications.txt`). This was not a foreign event. From S2b on, each window first waits until `user@1000.service` is inactive (`user1000_before=inactive`, `user1000_after=inactive`), then runs the unchanged step-4 measurement.
+- **S2:** the qube itself made one `qubes.Notifications` call at 16:27:14, when its user session (`<email>`) stopped. That was 10 s after my last call as `user` ended (`162901-diag-notifications.txt`). This was not a foreign event. From S2b on, each window first waits until `<email>` is inactive (`user1000_before=inactive`, `user1000_after=inactive`), then runs the unchanged step-4 measurement.
 - **S2b:** no qrexec decision was logged in the window. The 3 wakeups above 60 were not traced; the stock condition (>= 50) holds either way.
 - **Patched windows:** the main thread's counter did not move at all, in all three windows.
 
@@ -269,7 +269,7 @@ This explanation is my reading of the logs, labelled as such. The per-call port 
 1. Qube name `perf2b2-agentidle` instead of `agentidle-test` (the lab's naming rule), and `qrexec_timeout 600` on this throwaway qube.
 2. Build: the qube had no internet, so the network build of step 3 could not run. Instead, the source was the same `git am` result (identical tree `3eba2e2e...`), and the build used the template's own gcc with the request's `make` and `install` commands plus finding 2a's `chcon` (section 2).
 3. Step 5 ran with `--pass-io`, so its rc was recorded and the restart had finished before `echo ok`.
-4. Windows: from S2b on, each window first waits until the qube's `user@1000.service` is inactive (section 3). The measurement itself is the request's step 4. All windows, including S2, are reported.
+4. Windows: from S2b on, each window first waits until the qube's `<email>` is inactive (section 3). The measurement itself is the request's step 4. All windows, including S2, are reported.
 5. Step 7, finding 2b: `-P 8` for the 200 qube->dom0 calls, judged by the `sort | uniq -c` histogram. The request's `-P 20` dom0->qube burst was also run at `-P 8`.
 6. Added checks:
    - C4 (refused service) and C5 (incomplete trigger request);

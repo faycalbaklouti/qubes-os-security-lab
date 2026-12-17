@@ -15,7 +15,7 @@ Cut text: `/srv/lanes/council/EXP-U33-F01/round-9/cut-mail-r9.txt` (8 cuts appli
 
 ### Cuts
 
-- REPLACE "I saw this with xenvbd version 9.1.0.0" WITH "I saw this with xenvbd 9.1.0.0"
+- REPLACE "I saw this with xenvbd version <version>" WITH "I saw this with xenvbd <public-ip>"
 - REPLACE "in the functions named below" WITH "in the functions below"
 - REPLACE "reporting this as a normal bug and not as a security issue." WITH "reporting this as a bug, not a security issue."
 - REPLACE "In my run with the shipped driver the write returned success, and a scan" WITH "With the shipped driver, the write succeeded. A scan"

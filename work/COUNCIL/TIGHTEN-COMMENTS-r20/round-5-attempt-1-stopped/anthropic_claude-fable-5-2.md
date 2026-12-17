@@ -22,7 +22,7 @@ NON-BLOCKING:
   - **Screenshots linked, not embedded:** a screenshot doesn't speed triage (ISSUES.md s. 2), and the images show lab qube names.
   - **One untested item in one sentence:** this is the form in PRS.md s. 2.3.
   - **No request to close or relabel:** maintainers set every label (ISSUES.md s. 5).
-  - **The two bugs still in 4.3.26 left out:** this follows marmarek's steer on code-analysis findings (http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html).
+  - **The two bugs still in 4.3.26 left out:** this follows marmarek's steer on code-analysis findings (http://www.mail-archive.com/<email>/msg06016.html).
 - Trade-offs:
   - **Short disclosure against full disclosure:** maintainers would take the short form; Marek's own is "Disclaimer: LLM-assisted" (https://github.com/QubesOS/qubes-linux-utils/pull/154). The user's 14 Dec rule asks for every model per step, and it decides. Keep the long line, and make it complete.
   - **Critics as co-writers against independent review:** naming Fable and GPT as writers means the #293 pair was reviewed by only one family that didn't write it (Gemini 4 Neon, rounds 2-4). The pair is a fact on the record and on the PR page, so this is acceptable. Say so in the lane note.

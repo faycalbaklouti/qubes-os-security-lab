@@ -26,7 +26,7 @@ BEFORE_IPV4_TCP_PKTS_ON_ETH0=10
 $ qvm-firewall e2e-if5-client --raw list
 action=accept proto=tcp dst6=::/0
 action=drop
-IPv6 curl http://[2001:db8::10]:8080/ -> OK host=[2001:db8::10]:8080 [HTTP=200] rc=0
+IPv6 curl http://[<public-ip>]:8080/ -> OK host=[<public-ip>]:8080 [HTTP=200] rc=0
 IPv4 curl http://198.51.100.10:8080/  ->  [HTTP=000]curl: (7) Failed to connect ... rc=7
 AFTER_DST6_IPV4_TCP_PKTS_ON_ETH0=0
 AFTER_DST6_IPV6_TCP_PKTS_ON_ETH0=10
@@ -76,21 +76,21 @@ action=drop
 	}
 Running as unit: if5-td.service; invocation ID: cb3c8b4df3e54488983a73bb647ca603
 --- Traffic probes from e2e-if5-client ---
-IPv6 curl http://[2001:db8::10]:8080/ -> OK host=[2001:db8::10]:8080
+IPv6 curl http://[<public-ip>]:8080/ -> OK host=[<public-ip>]:8080
  [HTTP=200] rc=0
 IPv4 curl http://198.51.100.10:8080/  -> OK host=198.51.100.10:8080
  [HTTP=200] rc=0
 --- tcpdump capture on e2e-if5-fw upstream eth0 (9323-before.pcap) ---
-00:33:21.984006 IP6 fd09:24ef:4179::a89:19.45182 > 2001:db8::10.8080: Flags [S], seq 3826051900, win 64800, options [mss 1440,nop,nop,sackOK,nop,wscale 7], length 0
-00:33:21.987709 IP6 2001:db8::10.8080 > fd09:24ef:4179::a89:19.45182: Flags [S.], seq 245980089, ack 3826051901, win 64800, options [mss 1440,nop,nop,sackOK,nop,wscale 7], length 0
-00:33:21.996072 IP6 fd09:24ef:4179::a89:19.45182 > 2001:db8::10.8080: Flags [.], ack 1, win 507, length 0
-00:33:21.996403 IP6 fd09:24ef:4179::a89:19.45182 > 2001:db8::10.8080: Flags [P.], seq 1:84, ack 1, win 507, length 83: HTTP: GET / HTTP/1.1
-00:33:22.006334 IP6 2001:db8::10.8080 > fd09:24ef:4179::a89:19.45182: Flags [.], ack 84, win 506, length 0
-00:33:22.016997 IP6 2001:db8::10.8080 > fd09:24ef:4179::a89:19.45182: Flags [P.], seq 1:114, ack 84, win 506, length 113: HTTP: HTTP/1.0 200 OK
-00:33:22.017004 IP6 2001:db8::10.8080 > fd09:24ef:4179::a89:19.45182: Flags [FP.], seq 114:142, ack 84, win 506, length 28: HTTP
-00:33:22.018754 IP6 fd09:24ef:4179::a89:19.45182 > 2001:db8::10.8080: Flags [.], ack 114, win 507, length 0
-00:33:22.029370 IP6 fd09:24ef:4179::a89:19.45182 > 2001:db8::10.8080: Flags [F.], seq 84, ack 143, win 507, length 0
-00:33:22.041684 IP6 2001:db8::10.8080 > fd09:24ef:4179::a89:19.45182: Flags [.], ack 85, win 506, length 0
+00:33:21.984006 IP6 fd09:24ef:4179::a89:19.45182 > <public-ip>.8080: Flags [S], seq 3826051900, win 64800, options [mss 1440,nop,nop,sackOK,nop,wscale 7], length 0
+00:33:21.987709 IP6 <public-ip>.8080 > fd09:24ef:4179::a89:19.45182: Flags [S.], seq 245980089, ack 3826051901, win 64800, options [mss 1440,nop,nop,sackOK,nop,wscale 7], length 0
+00:33:21.996072 IP6 fd09:24ef:4179::a89:19.45182 > <public-ip>.8080: Flags [.], ack 1, win 507, length 0
+00:33:21.996403 IP6 fd09:24ef:4179::a89:19.45182 > <public-ip>.8080: Flags [P.], seq 1:84, ack 1, win 507, length 83: HTTP: GET / HTTP/1.1
+00:33:22.006334 IP6 <public-ip>.8080 > fd09:24ef:4179::a89:19.45182: Flags [.], ack 84, win 506, length 0
+00:33:22.016997 IP6 <public-ip>.8080 > fd09:24ef:4179::a89:19.45182: Flags [P.], seq 1:114, ack 84, win 506, length 113: HTTP: HTTP/1.0 200 OK
+00:33:22.017004 IP6 <public-ip>.8080 > fd09:24ef:4179::a89:19.45182: Flags [FP.], seq 114:142, ack 84, win 506, length 28: HTTP
+00:33:22.018754 IP6 fd09:24ef:4179::a89:19.45182 > <public-ip>.8080: Flags [.], ack 114, win 507, length 0
+00:33:22.029370 IP6 fd09:24ef:4179::a89:19.45182 > <public-ip>.8080: Flags [F.], seq 84, ack 143, win 507, length 0
+00:33:22.041684 IP6 <public-ip>.8080 > fd09:24ef:4179::a89:19.45182: Flags [.], ack 85, win 506, length 0
 00:33:22.065674 IP 10.137.0.25.42730 > 198.51.100.10.8080: Flags [S], seq 1629241224, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
 00:33:22.068619 IP 198.51.100.10.8080 > 10.137.0.25.42730: Flags [S.], seq 2341763480, ack 1629241225, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
 00:33:22.070915 IP 10.137.0.25.42730 > 198.51.100.10.8080: Flags [.], ack 1, win 502, length 0
@@ -148,21 +148,21 @@ action=drop
 	}
 Running as unit: if5-td.service; invocation ID: 8869a989f9fd4b1896fa086b652a7c9b
 --- Traffic probes from e2e-if5-client ---
-IPv6 curl http://[2001:db8::10]:8080/ -> OK host=[2001:db8::10]:8080
+IPv6 curl http://[<public-ip>]:8080/ -> OK host=[<public-ip>]:8080
  [HTTP=200] rc=0
 IPv4 curl http://198.51.100.10:8080/  ->  [HTTP=000]curl: (7) Failed to connect to 198.51.100.10 port 8080 after 2 ms: Could not connect to server
  rc=7
 --- tcpdump capture on e2e-if5-fw upstream eth0 (9323-after-dst6.pcap) ---
-00:33:30.236288 IP6 fd09:24ef:4179::a89:19.45184 > 2001:db8::10.8080: Flags [S], seq 1559660333, win 64800, options [mss 1440,nop,nop,sackOK,nop,wscale 7], length 0
-00:33:30.240358 IP6 2001:db8::10.8080 > fd09:24ef:4179::a89:19.45184: Flags [S.], seq 2007540111, ack 1559660334, win 64800, options [mss 1440,nop,nop,sackOK,nop,wscale 7], length 0
-00:33:30.244753 IP6 fd09:24ef:4179::a89:19.45184 > 2001:db8::10.8080: Flags [.], ack 1, win 507, length 0
-00:33:30.246713 IP6 fd09:24ef:4179::a89:19.45184 > 2001:db8::10.8080: Flags [P.], seq 1:84, ack 1, win 507, length 83: HTTP: GET / HTTP/1.1
-00:33:30.251608 IP6 2001:db8::10.8080 > fd09:24ef:4179::a89:19.45184: Flags [.], ack 84, win 506, length 0
-00:33:30.252282 IP6 2001:db8::10.8080 > fd09:24ef:4179::a89:19.45184: Flags [P.], seq 1:114, ack 84, win 506, length 113: HTTP: HTTP/1.0 200 OK
-00:33:30.252623 IP6 2001:db8::10.8080 > fd09:24ef:4179::a89:19.45184: Flags [FP.], seq 114:142, ack 84, win 506, length 28: HTTP
-00:33:30.255031 IP6 fd09:24ef:4179::a89:19.45184 > 2001:db8::10.8080: Flags [.], ack 114, win 507, length 0
-00:33:30.258099 IP6 fd09:24ef:4179::a89:19.45184 > 2001:db8::10.8080: Flags [F.], seq 84, ack 143, win 507, length 0
-00:33:30.260995 IP6 2001:db8::10.8080 > fd09:24ef:4179::a89:19.45184: Flags [.], ack 85, win 506, length 0
+00:33:30.236288 IP6 fd09:24ef:4179::a89:19.45184 > <public-ip>.8080: Flags [S], seq 1559660333, win 64800, options [mss 1440,nop,nop,sackOK,nop,wscale 7], length 0
+00:33:30.240358 IP6 <public-ip>.8080 > fd09:24ef:4179::a89:19.45184: Flags [S.], seq 2007540111, ack 1559660334, win 64800, options [mss 1440,nop,nop,sackOK,nop,wscale 7], length 0
+00:33:30.244753 IP6 fd09:24ef:4179::a89:19.45184 > <public-ip>.8080: Flags [.], ack 1, win 507, length 0
+00:33:30.246713 IP6 fd09:24ef:4179::a89:19.45184 > <public-ip>.8080: Flags [P.], seq 1:84, ack 1, win 507, length 83: HTTP: GET / HTTP/1.1
+00:33:30.251608 IP6 <public-ip>.8080 > fd09:24ef:4179::a89:19.45184: Flags [.], ack 84, win 506, length 0
+00:33:30.252282 IP6 <public-ip>.8080 > fd09:24ef:4179::a89:19.45184: Flags [P.], seq 1:114, ack 84, win 506, length 113: HTTP: HTTP/1.0 200 OK
+00:33:30.252623 IP6 <public-ip>.8080 > fd09:24ef:4179::a89:19.45184: Flags [FP.], seq 114:142, ack 84, win 506, length 28: HTTP
+00:33:30.255031 IP6 fd09:24ef:4179::a89:19.45184 > <public-ip>.8080: Flags [.], ack 114, win 507, length 0
+00:33:30.258099 IP6 fd09:24ef:4179::a89:19.45184 > <public-ip>.8080: Flags [F.], seq 84, ack 143, win 507, length 0
+00:33:30.260995 IP6 <public-ip>.8080 > fd09:24ef:4179::a89:19.45184: Flags [.], ack 85, win 506, length 0
 AFTER_DST6_IPV4_TCP_PKTS_ON_ETH0=0
 AFTER_DST6_IPV6_TCP_PKTS_ON_ETH0=10
 
@@ -189,7 +189,7 @@ action=drop
 Running as unit: if5-td.service; invocation ID: 1307f3a266ea4c0daceb05aad4e02834
 IPv4 curl http://198.51.100.10:8080/  -> OK host=198.51.100.10:8080
  [HTTP=200] rc=0
-IPv6 curl http://[2001:db8::10]:8080/ ->  [HTTP=000]curl: (7) Failed to connect to 2001:db8::10 port 8080 after 4 ms: Could not connect to server
+IPv6 curl http://[<public-ip>]:8080/ ->  [HTTP=000]curl: (7) Failed to connect to <public-ip> port 8080 after 4 ms: Could not connect to server
  rc=7
 00:33:36.948115 IP 10.137.0.25.59478 > 198.51.100.10.8080: Flags [S], seq 827986919, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
 00:33:36.952387 IP 198.51.100.10.8080 > 10.137.0.25.59478: Flags [S.], seq 2497540276, ack 827986920, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0

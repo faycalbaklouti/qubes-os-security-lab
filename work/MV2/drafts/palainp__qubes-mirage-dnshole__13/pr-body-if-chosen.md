@@ -8,17 +8,17 @@ The second commit updates `qubes-dnshole.sha256` (`3810301c...`, reproducible bu
 
 ### Tested
 
-End to end on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, `qubes-core-dom0-4.3.53`). Throwaway qubes: a Fedora 44 client, the dnshole unikernel (PVH, 128 MB, blocklist with `blocked.example.test` and `tracker.example.com` imported as its root volume) and a netvm without uplink that answers DNS on 10.139.1.1 (`example.com` to 93.184.215.14, `tracker.example.com` to 198.51.100.99) and serves HTTP.
+End to end on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, `qubes-core-dom0-4.3.53`). Throwaway qubes: a Fedora 44 client, the dnshole unikernel (PVH, 128 MB, blocklist with `blocked.example.test` and `tracker.example.com` imported as its root volume) and a netvm without uplink that answers DNS on 10.139.1.1 (`example.com` to <public-ip>, `tracker.example.com` to 198.51.100.99) and serves HTTP.
 
 | Probe from the client | `main` (`59ae6ee6...`) | this PR (`3810301c...`) |
 |---|---|---|
-| `example.com` | 93.184.215.14 | 93.184.215.14 |
+| `example.com` | <public-ip> | <public-ip> |
 | `blocked.example.test` | 127.0.0.1 | 127.0.0.1 |
 | `example.com` from UDP port 53111, then `tracker.example.com` from the same port | **198.51.100.99 (real address)** | 127.0.0.1 |
 | two DNS queries with spoofed source 10.137.0.250 | processed (`10.137.0.250 does not exist as a client`) | dropped (`Dropping spoofed IPv4 packet ... src=10.137.0.250`) |
 | `tracker.example.com` to 10.139.1.1:5353 | 127.0.0.1 | 127.0.0.1 |
 | non-DNS UDP to 10.139.1.1:5353, TCP to ports 53 and 5353 | dropped | dropped |
-| ping 10.139.1.1, ping and HTTP to 93.184.215.14 | work | work |
+| ping 10.139.1.1, ping and HTTP to <public-ip> | work | work |
 
 Full record, scripts and pcaps: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0017c2be7d4b197ffffd770ff8ef942de654af20/proofs/palainp__qubes-mirage-dnshole__13-mv2/README.md
 
@@ -30,9 +30,9 @@ $ run_dnshole.sh   # pass base
                 "kernel": "/var/lib/qubes/vm-kernels/e2e-mv2-dns-base/vmlinuz",
 59ae6ee6da1a7c73f78571a0812fba95d994dee60d6d65e7f4f13513c1a5aa92  /var/lib/qubes/vm-kernels/e2e-mv2-dns-base/vmlinuz
 client_ip=10.137.0.12 dns_domid=29
-1_allowed_example_com: OK(rcode=0 an=1 addrs=['93.184.215.14'])
+1_allowed_example_com: OK(rcode=0 an=1 addrs=['<public-ip>'])
 2_blocked_direct: OK(rcode=0 an=1 addrs=['127.0.0.1'])
-3a_sport53111_allowed_first: OK(rcode=0 an=1 addrs=['93.184.215.14'])
+3a_sport53111_allowed_first: OK(rcode=0 an=1 addrs=['<public-ip>'])
 3b_sport53111_blocked_reused: OK(rcode=0 an=1 addrs=['198.51.100.99'])
 4_sent_spoofed_src_10.137.0.250: 2 packets sent
 5a_udp5353_blocked_dns: OK(rcode=0 an=1 addrs=['127.0.0.1'])
@@ -91,9 +91,9 @@ $ run_dnshole.sh   # pass new
                 "kernel": "/var/lib/qubes/vm-kernels/e2e-mv2-dns-new/vmlinuz",
 3810301cfeb82be975e24c1a55a65dc8192602bc10a12076eba8631649a05069  /var/lib/qubes/vm-kernels/e2e-mv2-dns-new/vmlinuz
 client_ip=10.137.0.12 dns_domid=32
-1_allowed_example_com: OK(rcode=0 an=1 addrs=['93.184.215.14'])
+1_allowed_example_com: OK(rcode=0 an=1 addrs=['<public-ip>'])
 2_blocked_direct: OK(rcode=0 an=1 addrs=['127.0.0.1'])
-3a_sport53111_allowed_first: OK(rcode=0 an=1 addrs=['93.184.215.14'])
+3a_sport53111_allowed_first: OK(rcode=0 an=1 addrs=['<public-ip>'])
 3b_sport53111_blocked_reused: OK(rcode=0 an=1 addrs=['127.0.0.1'])
 4_sent_spoofed_src_10.137.0.250: 2 packets sent
 5a_udp5353_blocked_dns: OK(rcode=0 an=1 addrs=['127.0.0.1'])

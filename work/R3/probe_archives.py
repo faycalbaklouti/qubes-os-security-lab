@@ -6,7 +6,7 @@ URLS = {
     "xen-devel-2026-12": "https://lists.xenproject.org/archives/html/xen-devel/2026-12/threads.html",
     "xen-devel-2026-12-idx": "https://lists.xenproject.org/archives/html/xen-devel/2026-12/index.html",
     "win-pv-devel-2026-12": "https://lists.xenproject.org/archives/html/win-pv-devel/2026-12/threads.html",
-    "lore-test-once": "https://lore.kernel.org/all/179702178325.2144882.12541772547559263173@proton.me/",
+    "lore-test-once": "https://lore.kernel.org/all/<email>/",
     "grub-gnu-2026-12": "https://lists.gnu.org/archive/html/grub-devel/2026-12/threads.html",
     "grub-fdo-lore": "https://lore.freedesktop.org/grub-devel/",
     "grub-fdo-pipermail": "https://lists.freedesktop.org/archives/grub-devel/",

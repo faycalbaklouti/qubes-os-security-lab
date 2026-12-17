@@ -33,7 +33,7 @@ options the caller passes.
 
 Evidence tier: a container check, not a live dom0 run. It runs the revision's own option-parsing loop and
 `export_repo_keys()` (extracted from `bd41250:dom0-updates/qubes-dom0-update`, sha256 `344a2988...`) in a Fedora 41
-container with `dnf5-5.2.17.0`, the same dnf5 as R4.3.2 dom0, on the build host (`qubes-lab-aws2`, boot_id
+container with `dnf5-<public-ip>`, the same dnf5 as R4.3.2 dom0, on the build host (`qubes-lab-aws2`, boot_id
 `03c1f25f-f96a-42fc-a8fb-568056a3ad7b`). That a package whose key is missing from `keyring.asc` is refused
 (`digests SIGNATURES NOT OK`) is already shown live by R1's own S2/S4 runs.
 

@@ -109,7 +109,7 @@ Recommendation: the 11 Dec review found the GUI log flood "contained to the qube
 
 ### 3-D Xen (items the `xen.git` ledger row does not name)
 
-`h10-02-xen-419-physmap-m2p-race.patch` (advisory 22, relabelled "no security impact demonstrated"); `m2-04-xen-419-vchan-socket-proxy.patch` and `11327b` libxenvchan init cleanup (advisory 31; the performance session mailed a `libxenvchan` RFC on 11 Dec, `<179697601127.1478221.11641778781224378619@proton.me>`, so check for overlap); `libxl-qmp-01` (covered by "pending as low priority").
+`h10-02-xen-419-physmap-m2p-race.patch` (advisory 22, relabelled "no security impact demonstrated"); `m2-04-xen-419-vchan-socket-proxy.patch` and `11327b` libxenvchan init cleanup (advisory 31; the performance session mailed a `libxenvchan` RFC on 11 Dec, `<email>`, so check for overlap); `libxl-qmp-01` (covered by "pending as low priority").
 
 Recommendation: record "not sent: no impact demonstrated" for `h10-02`; fold `m2-04` and `11327b` into the existing libxenvchan thread if they differ, else mark them covered.
 
@@ -138,6 +138,6 @@ The ledger works per repository, so a repository with any PR counts as contacted
 | `QubesOS/qubes-issues#11391` | ryrona2 asked at 14:09 UTC whether the UpdateVM can get an unintended but validly signed dom0 package installed | needs a calm, factual reply (no instant reply; rule 7) |
 | `QubesOS/qubes-core-agent-windows#21` | omeg wants an explicit editor instead of the blocklist | rework before any further push (rule 7e: wait, maintainer-view review, one revision) |
 | `mirage/qubes-mirage-firewall#241` | revision `48746c8` was pushed about 3 hours after palainp's review | for palainp's projects rule 7e asks for at least a day; no further quick pushes |
-| usbip v2 mails | two Cc addresses bounce (`karo9@interia.eu`, `k.opasiak@samsung.com`); `sashiko-bot` flags the missing `Signed-off-by:` on every patch | drop the dead Cc from future mails; no reply needed |
+| usbip v2 mails | two Cc addresses bounce (`<email>`, `<email>`); `sashiko-bot` flags the missing `Signed-off-by:` on every patch | drop the dead Cc from future mails; no reply needed |
 | Blkback "halted-ring wait freezable" RFC (performance session, not in this tracker) | Roger Pau Monné: "we can't take a patch without a SoB" and declined to carry it | record in the performance session's tracker |
 | Performance and feature PRs (`qubes-core-admin#1006`, `qubes-core-agent-linux#703`, `#706`, `#709`, `qubes-core-admin-client#540`, `qubes-core-qrexec#258`, `qubes-linux-utils#155` merged) | ben-grande asked to split `#1006`; valpackett reviewed `#703` | performance session, not this tracker |

@@ -282,7 +282,7 @@ Nov 11 08:49:43 dom0 gnome-keyring-daemon[1507434]: GNOME_KEYRING_CONTROL=/run/u
 Nov 11 08:49:43 dom0 gnome-keyring-daemon[1507434]: daemon/gkd-main.c:933 Couldn't get object path: GDBus.Error:org.freedesktop.login1.NoSuchSession: No session '25' known
 Nov 11 08:49:43 dom0 gnome-keyring-d[1507434]: daemon/gkd-main.c:933 Couldn't get object path: GDBus.Error:org.freedesktop.login1.NoSuchSession: No session '25' known
 Nov 11 08:49:43 dom0 wireplumber[3913]: spa.bluez5: BlueZ system service is not available
-Nov 11 08:49:44 dom0 systemd[3898]: Started dbus-:1.13-org.a11y.atspi.Registry@8.service.
+Nov 11 08:49:44 dom0 systemd[3898]: Started dbus-:<email>.
 Nov 11 08:49:44 dom0 at-spi2-registryd[1507505]: SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
 ... [150 lines cut] ...
 Nov 11 08:49:47 dom0 widget-wrapper[1507876]: Authorization required, but no authorization protocol specified

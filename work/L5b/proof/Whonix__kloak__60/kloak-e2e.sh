@@ -16,7 +16,7 @@ usermod -aG video,input,render,tty user
 id user
 aa-enforce /etc/apparmor.d/*kloak* /etc/apparmor.d/*find_wl* >/dev/null 2>&1 || true
 aa-status 2>/dev/null | grep -E "profiles are|kloak|find_wl" || true
-systemctl stop getty@tty1.service 2>/dev/null || true
+systemctl stop <email> 2>/dev/null || true
 chvt 1 2>/dev/null || true
 echo "fgconsole=$(fgconsole 2>&1)"
 
@@ -197,5 +197,5 @@ lp.terminate()
 phys_kb.close()
 PY
 cleanup_procs
-systemctl start getty@tty1.service 2>/dev/null || true
+systemctl start <email> 2>/dev/null || true
 echo "=== Whonix/kloak#60 live E2E ($L) DONE ==="

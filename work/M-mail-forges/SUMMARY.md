@@ -4,7 +4,7 @@ The orchestrator sent both kits at about 08:00 UTC. The follow-up mails in `foll
 
 ## Status after sending (12 Dec, afternoon)
 
-Both kits were sent at about 08:00 UTC, before the end-to-end rule existed (Devuan `<179706232691.2821643.16917241167608985966@proton.me>`, Alpine `<179706235706.2821853.11098308739323581918@proton.me>`). They were then tested end to end after the fact: built the way each project ships, installed on the bare-metal Qubes OS 4.3.2 host, before/after. Proof: `proof/devuan-allinone/README.md`, `proof/alpine-qports/README.md`. Follow-up mails (not sent): `followups/devuan-allinone.txt`, `followups/alpine-qports.txt`.
+Both kits were sent at about 08:00 UTC, before the end-to-end rule existed (Devuan `<email>`, Alpine `<email>`). They were then tested end to end after the fact: built the way each project ships, installed on the bare-metal Qubes OS 4.3.2 host, before/after. Proof: `proof/devuan-allinone/README.md`, `proof/alpine-qports/README.md`. Follow-up mails (not sent): `followups/devuan-allinone.txt`, `followups/alpine-qports.txt`.
 
 | Sent item | End-to-end verdict |
 |---|---|
@@ -26,7 +26,7 @@ Lab incident: other tests restarted `qubesd` on the bare-metal host several time
 
 ## 1. Devuan 6 Qubes template (waterfish)
 
-- Contact: `26QijF1KPr@proton.me`, from the UID of the release-signing key `pub.asc` in `codeberg.org/waterfish/allinone` (see `contacts.md`).
+- Contact: `<email>`, from the UID of the release-signing key `pub.asc` in `codeberg.org/waterfish/allinone` (see `contacts.md`).
 - Freshness: latest release is still `R4.3-0.0.7` (`allinone.tar.xz` re-downloaded today, sha256 `c9ca23c3...bfc0`, same as audited). `waterfish/allinone` head `b13a6bcd` (2026-06-28), `waterfish/builder-devuan` `c146f82c`, `waterfish/devuan-qports` `b289ba15`: no newer source. The code only ships inside the release tarball, so the patches are `git format-patch` against a git import of its `builder-devuan` and `devuan-qports` directories.
 - Patches: tracker `05` and `06` apply cleanly (`git apply --check`) to `R4.3-0.0.7`. Kit content equals the tracker diffs. `sh -n`/`bash -n` pass on all 26 changed shell/OpenRC files; `07` passes `sh -n`. Not re-run: the Devuan package rebuild and bare-metal test (Traces 62/64 stay the evidence).
 - The fork `codeberg.org/Lk5tdFo3sg9PmT7/devuan-qports` (`60debefa`) has no contact; `06` doesn't apply to it as-is. Blocked on a Codeberg account.
@@ -35,7 +35,7 @@ Lab incident: other tests restarted `qubesd` on the bare-metal host several time
 ## 2. Alpine qports and qubes-builder-alpine (ayakael)
 
 - Canonical repos: `https://ayakael.net/forge/qports` (default `main`, tracks R4.4; R4.3 users use branch `r4.3`) and `https://ayakael.net/forge/qubes-builder-alpine` (default `r4.3`). Codeberg mirror of the builder accepts issues (account needed). No GitHub/GitLab mirror that takes issues (the GitLab repo in the README is stale since 2024).
-- Contact: `dev@ayakael.net`, the author address on the maintainer's own commits.
+- Contact: `<email>`, the author address on the maintainer's own commits.
 - Freshness: `qports` `main` `b4549947` and `qubes-builder-alpine` `r4.3` `e96243bf` are the exact audited commits; `qports` `r4.3` is `8503a4a8`.
 - Patches: `38`, `40`, `41` apply to `main` and `r4.3`; `42` applies to `qubes-builder-alpine` `r4.3`; `39` applies to `main`, and cherry-picks onto `r4.3` with git's 3-way merge (only the checksum block differs).
 - Tracker defect found: published `39-alpine-qports-qubes-vm-core-openrc-firewall-proxy-v2.diff` adds `dnat-to-ns-use-openrc.patch` to `source=` and `sha512sums=` but omits the file itself, so `abuild fetch` fails after applying it. The file exists in the previous wave's work tree (sha512 matches the checksum line). The kit includes it. Proposed tracker replacement: `tracker-proposals/39-alpine-qports-qubes-vm-core-openrc-firewall-proxy-v3.diff` (sha256 `ab71f3b5cc52...631f`).

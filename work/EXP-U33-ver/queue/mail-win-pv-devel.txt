@@ -2,7 +2,7 @@ Hello,
 
 A compromised Xen block backend can read arbitrary memory from a Windows guest by increasing the advertised sector size of an attached disk at runtime. Once the backend writes a larger sector size to XenStore, the driver applies the new sector shift without revalidating subsequent SCSI transfer lengths, walks past the end of the StorPort scatter-gather list, and transfers unrelated guest physical pages to the backend.
 
-Security grounds: a compromised storage backend domain (such as an untrusted `qvm-block` storage qube in Qubes OS) that controls its own XenStore `backend/vbd/<domid>/<devid>/sector-size` node can exfiltrate memory from unrelated Windows processes and receive writable grants for out-of-bounds physical pages across the backend-to-guest boundary. This affects opt-in Windows guests running `xenvbd` with a block device attached from an untrusted backend once normal disk I/O follows the mutation. Shown live on Qubes OS 4.3.2 with stock Windows 11 (`xenvbd.sys` 9.1.0.0, Driver Verifier off): a single 4 KiB write leaked 22,594 foreign bytes, including 16 KiB (256 records) from another process, into the backend's disk image. We note Xen `SUPPORT.md` excludes Windows frontends from Xen security support against a malicious backend, so `security@xenproject.org` is not copied.
+Security grounds: a compromised storage backend domain (such as an untrusted `qvm-block` storage qube in Qubes OS) that controls its own XenStore `backend/vbd/<domid>/<devid>/sector-size` node can exfiltrate memory from unrelated Windows processes and receive writable grants for out-of-bounds physical pages across the backend-to-guest boundary. This affects opt-in Windows guests running `xenvbd` with a block device attached from an untrusted backend once normal disk I/O follows the mutation. Shown live on Qubes OS 4.3.2 with stock Windows 11 (`xenvbd.sys` <public-ip>, Driver Verifier off): a single 4 KiB write leaked 22,594 foreign bytes, including 16 KiB (256 records) from another process, into the backend's disk image. We note Xen `SUPPORT.md` excludes Windows frontends from Xen security support against a malicious backend, so `security@xenproject.org` is not copied.
 
 Root cause on upstream `xenvbd` `master` (`df4cd2c55715`):
 - `FrontendBackend` (`src/xenvbd/frontend.c:1866`) calls `FrontendReadDiskInfo` on every backend watch event while `Frontend->Active` is set.
@@ -10,7 +10,7 @@ Root cause on upstream `xenvbd` `master` (`df4cd2c55715`):
 - `BlkifRingPrepareReadWrite` (`src/xenvbd/ring.c:847-849`) shifts `Cdb_TransferBlock(Srb)` by `SectorShift` without checking `Srb->DataTransferLength`.
 - `AdapterGetNextSGEntry` (`src/xenvbd/adapter.c:1675`) checks `SrbExt->SGIndex < SGList->NumberOfElements` only via debug-only `ASSERT3U`.
 
-Live reproduction (Qubes OS 4.3.2, Xen 4.19.6, Windows 11 10.0.26300.9457, stock QWT 4.3.0-1 `xenvbd.sys` 9.1.0.0, Driver Verifier off):
+Live reproduction (Qubes OS 4.3.2, Xen 4.19.6, Windows 11 10.0.26300.9457, stock QWT 4.3.0-1 `xenvbd.sys` <public-ip>, Driver Verifier off):
 With a 128 MiB 512-byte-sector loop image attached from a Fedora storage qube and a separate victim process writing tagged lines (`U33V-VICTIM-SECRET-...`) to `C:`, running `xenstore-write backend/vbd/<win_domid>/<devid>/sector-size 4096` inside the storage qube caused the next 4 KiB write (`W1PAGE`) to shift 8x to 32 KiB and write 7 out-of-bounds pages into the backend image:
 
 ```text
@@ -21,7 +21,7 @@ REGION W1PAGE-shifted-x8(lba512=2048) off=0x800000 len=32768 nonzero=26690 trigg
     ascii=U33V-VICTIM-SECRET-000004193536-in-another-process-memory-01234\nU33V-VICTIM-SECRET-000004193537-
 ```
 
-An unaligned 512-byte write (`W2SECT_E00`) leaked 1,579 foreign bytes, and read probes returned shifted backend data. A prototype build that rejected runtime `sector-size` changes while connected eliminated the leak (`other_nonzero=0`, `victim_secret_hits=0`) while keeping genuine initial 4096-byte and 512-byte disks working; reverting to stock 9.1.0.0 reproduced the leak immediately (2,328 foreign bytes on `W1PAGE`, 1,643 on `W2SECT_E00`). Full scrubbed logs and reproducer scripts: <PROOF_URL>
+An unaligned 512-byte write (`W2SECT_E00`) leaked 1,579 foreign bytes, and read probes returned shifted backend data. A prototype build that rejected runtime `sector-size` changes while connected eliminated the leak (`other_nonzero=0`, `victim_secret_hits=0`) while keeping genuine initial 4096-byte and 512-byte disks working; reverting to stock <public-ip> reproduced the leak immediately (2,328 foreign bytes on `W1PAGE`, 1,643 on `W2SECT_E00`). Full scrubbed logs and reproducer scripts: <PROOF_URL>
 
 Suggested fix (no patch attached because we contribute anonymously without a real-name `Signed-off-by:`, following Tu Dinh's note in 2026-12/msg00075):
 1. In `FrontendReadDiskInfo` (`src/xenvbd/frontend.c`), reject `sector-size` changes once `Frontend->Caps.Connected` is set and cap `SectorSize` at `PAGE_SIZE`.

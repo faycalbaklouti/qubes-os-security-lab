@@ -10,7 +10,7 @@ This is a vendor security report and a fix proposal for the SecureDrop Workstati
 
     If you have found a vulnerability, please **DO NOT** file a public issue. Please send us your report privately either via:
 
-    - Email to security@freedom.press (Optionally GPG-encrypted to [734F6E707434ECA6C007E1AE82BD6C9616DABB79](https://securedrop.org/documents/6/fpf-email.asc))
+    - Email to <email> (Optionally GPG-encrypted to [734F6E707434ECA6C007E1AE82BD6C9616DABB79](https://securedrop.org/documents/6/fpf-email.asc))
 
 ## Issue freedomofpress/securedrop-workstation#1481 (excerpts, fetched 15 Dec 2026)
 

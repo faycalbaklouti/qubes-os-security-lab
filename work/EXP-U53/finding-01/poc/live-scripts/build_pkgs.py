@@ -51,7 +51,7 @@ for pkg, tgt, deps in [
         f"Package: {pkg}\n"
         f"Version: {deb_ver}\n"
         "Architecture: all\n"
-        "Maintainer: Rusty Bird <rustybird@net-c.com>\n"
+        "Maintainer: Rusty Bird <email>\n"
         f"Depends: {deps}\n"
         f"Description: Split Browser for Qubes OS ({variant})\n"
     )

@@ -1,6 +1,6 @@
 SUBJECT: Re: [RFC PATCH 0/2] VT-d: walk all fault registers and stop RMRR scope walks at the end
 
-In-Reply-To: <c822ed52-ed27-4331-9a6f-3371bd00fd97@suse.com>
+In-Reply-To: <email>
 
 On 14.12.2026 10:57, Jan Beulich wrote:
 > Taking this to raise a more general question: You have sent quite a few

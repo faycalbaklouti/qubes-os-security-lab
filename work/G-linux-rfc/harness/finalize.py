@@ -11,7 +11,7 @@ L = "/srv/qubes-lab/runs/completion-20261212/G-linux-rfc"
 WT = f"{L}/linux"
 BASE = "c7e6e95444f8ce006354c276220cbcf1948d086a"
 
-DEFUNCT = ("@novell.com", "@citrix.com", "@tycho.nsa.gov", "bob.liu@oracle.com")
+DEFUNCT = ("@novell.com", "@citrix.com", "@tycho.nsa.gov", "<email>")
 
 NOTE = """\
 No Signed-off-by: I post under a pseudonym, and the DCO asks for a known
@@ -214,14 +214,14 @@ def main():
         to, cc, dropped = [], [], []
         for line in gm_roles.splitlines():
             addr = line.split(" (")[0].strip()
-            if "konrad.wilk@oracle.com" in addr or not addr:
+            if "<email>" in addr or not addr:
                 continue
             if any(d in addr for d in DEFUNCT):
                 dropped.append(addr)
                 continue
             (to if ("maintainer" in line and "list" not in line) else cc).append(addr)
         open(f"{out}/recipients.txt", "w").write(
-            "# scripts/get_maintainer.pl --no-git-fallback (konrad.wilk@oracle.com dropped: bounces)\n"
+            "# scripts/get_maintainer.pl --no-git-fallback (<email> dropped: bounces)\n"
             + "To: " + ", ".join(to) + "\nCc: " + ", ".join(cc)
             + "\n\n# dropped, addresses of former employers that no longer work:\n# " + ", ".join(dropped)
             + "\n\n# raw output\n" + gm_roles)

@@ -41,7 +41,7 @@ With both changes, standard image (the stubdomain's vif follows the guest):
 ### 20:21:45 qvm-prefs test-hvm netvm net-b
     exit code 0 after 10.3 s
     test-hvm-dm   stubdomain domid 4323 vif: backend-domid=4291 state=4   device/vif: [0 ]
-  20:22:17 capture 2-after-netvm-fwb: UDP packets to 9.9.9.9:9999 arriving in each net qube during 20 s, by sending qube
+  20:22:17 capture 2-after-netvm-fwb: UDP packets to <public-ip>:9999 arriving in each net qube during 20 s, by sending qube
     in net-a    hvm=0
     in net-b    hvm=20
     curl http://10.137.0.14:8000/ (net-b gateway): 200; http://10.137.0.12:8000/ (uplink qube, two hops): 200
@@ -55,7 +55,7 @@ PV-driver HVM (the handler drops the vif; the route stays on the guest's vif):
 ### 20:28:02 qvm-prefs test-hvm-pv netvm net-b
     test-hvm-pv-dm stubdomain domid 4331 vif: backend-domid=4291 state=-1   device/vif: []
     net-b: route for 10.137.0.21 (test-hvm-pv): 10.137.0.21 dev vif4330.0 scope link metric 28422 ;
-  20:28:23 capture hvmpv-2-after-netvm-fwb: UDP packets to 9.9.9.9:9999 arriving in each net qube during 15 s, by sending qube
+  20:28:23 capture hvmpv-2-after-netvm-fwb: UDP packets to <public-ip>:9999 arriving in each net qube during 15 s, by sending qube
     in net-a    hvmpv=0
     in net-b    hvmpv=15
 ```
@@ -65,7 +65,7 @@ Stock stubdomain image with the libxl patch (cut off until restart):
 ```
 ### 20:32:55 qvm-prefs test-hvm netvm net-b
     test-hvm-dm   stubdomain domid 4339 vif: backend-domid=4291 state=4   device/vif: [0 ]
-  20:33:28 capture 2-after-netvm-fwb: UDP packets to 9.9.9.9:9999 arriving in each net qube during 20 s, by sending qube
+  20:33:28 capture 2-after-netvm-fwb: UDP packets to <public-ip>:9999 arriving in each net qube during 20 s, by sending qube
     in net-a    hvm=0
     in net-b    hvm=0
     curl http://10.137.0.14:8000/ (net-b gateway): 000; http://10.137.0.12:8000/ (uplink qube, two hops): 000
@@ -77,7 +77,7 @@ Stock packages (for contrast):
 ### 20:05:05 qvm-prefs test-hvm netvm net-b
     exit code 0 after 10.2 s
     test-hvm-dm   stubdomain domid 4309 vif: backend-domid=4290 state=4   device/vif: [0 ]
-  20:05:37 capture 2-after-netvm-fwb: UDP packets to 9.9.9.9:9999 arriving in each net qube during 20 s, by sending qube
+  20:05:37 capture 2-after-netvm-fwb: UDP packets to <public-ip>:9999 arriving in each net qube during 20 s, by sending qube
     in net-a    hvm=20
     in net-b    hvm=0
 ```

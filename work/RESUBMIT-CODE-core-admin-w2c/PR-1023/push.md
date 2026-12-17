@@ -27,7 +27,7 @@ passes `style-check --kind issue`), so that the new body can link it.
 
 5. Push once:
 
-       git push --force-with-lease=fix/features-request-limit:84dc557e1c4a3e7ceb7ba451f08e3c1ab5da38dd git@github.com:faycalbaklouti/qubes-core-admin.git HEAD:fix/features-request-limit
+       git push --force-with-lease=fix/features-request-limit:84dc557e1c4a3e7ceb7ba451f08e3c1ab5da38dd <email>:faycalbaklouti/qubes-core-admin.git HEAD:fix/features-request-limit
 
 6. Title: `Limit the number of features in qubes.FeaturesRequest [bug:low]`. Body: from `PR-1023/FACTS.md`, checked with D6 and
    `style-check --kind pr-body --repo QubesOS/qubes-core-admin --title "<title>"`.

@@ -1,6 +1,6 @@
 ### Qubes OS release
 
-Qubes OS 4.3.2 with Qubes Windows Tools 4.3.0-1 (xenvbd version 9.1.0.0)
+Qubes OS 4.3.2 with Qubes Windows Tools 4.3.0-1 (xenvbd version <version>)
 
 ### Brief summary
 

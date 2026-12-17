@@ -1,6 +1,6 @@
 ### Qubes OS release
 
-Qubes OS 4.3.2 with Qubes Windows Tools 4.3.0-1 (xenvbd version 9.1.0.0)
+Qubes OS 4.3.2 with Qubes Windows Tools 4.3.0-1 (xenvbd version <version>)
 
 ### Brief summary
 
@@ -51,7 +51,7 @@ I reported the bug upstream at UPSTREAM_ARCHIVE_URL as a normal bug, because Xen
 
 @@FOLD_A@@
 
-Lines 14 and 15 of the log are left out here. They report `xenvbd.sys` version 9.1.0.0 with sha256 `AB8487BFF3C339663AA872E67FE8095DA8BE33470AC5C8D76610951452286613` and `xenbus.sys` version 9.1.0.0 with sha256 `8ED6F6AF079225837B1328DCED3048864D2D656D8BA2E44690B63F915E5E0BFB`. Line 7 comes from dom0, where the Qubes Windows Tools package isn't installed: the tools were installed in `win11` from the package's ISO. The script also fills two regions of the image for the read test and runs three more writes than the steps above. Here and in the published log, each sample of unrelated guest memory in the scan output is replaced by a marker.
+Lines 14 and 15 of the log are left out here. They report `xenvbd.sys` version <version> with sha256 `AB8487BFF3C339663AA872E67FE8095DA8BE33470AC5C8D76610951452286613` and `xenbus.sys` version <version> with sha256 `8ED6F6AF079225837B1328DCED3048864D2D656D8BA2E44690B63F915E5E0BFB`. Line 7 comes from dom0, where the Qubes Windows Tools package isn't installed: the tools were installed in `win11` from the package's ISO. The script also fills two regions of the image for the read test and runs three more writes than the steps above. Here and in the published log, each sample of unrelated guest memory in the scan output is replaced by a marker.
 
 @@FOLD_B@@
 

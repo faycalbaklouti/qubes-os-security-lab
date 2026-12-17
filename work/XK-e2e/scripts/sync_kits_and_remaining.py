@@ -74,10 +74,10 @@ if "marmarek@invisiblethingslab.com" not in vrt:
 
 time_rec = f"{LANE}/kits/02-vcpu-time-remote-update/recipients.txt"
 open(time_rec, "w").write("""To: xen-devel@lists.xenproject.org
-Cc: Jan Beulich <jbeulich@suse.com>
-Cc: Andrew Cooper <andrew.cooper3@citrix.com>
-Cc: "Roger Pau Monné" <roger.pau@amd.com>
-Cc: Teddy Astie <teddy.astie@vates.tech>
+Cc: Jan Beulich <email>
+Cc: Andrew Cooper <email>
+Cc: "Roger Pau Monné" <email>
+Cc: Teddy Astie <email>
 Cc: security@xenproject.org
 """)
 

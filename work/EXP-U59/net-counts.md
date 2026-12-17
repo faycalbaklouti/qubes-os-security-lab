@@ -2,7 +2,7 @@
 
 ## 1. Minimal Templates — Steady-State FirewallVM (`perf2bm`, KSM off, dom0 `boot_id=2b9452b8-8c8e-474c-81a2-e988c10e27da`)
 
-Client rules (`e2e-exp-u59-cli`, `debian-13-xfce`): accept `203.0.113.10/32` TCP `8080`, `203.0.113.10/32` UDP `9999`, `specialtarget=dns`, `2001:db8:113::10/128` TCP `8080`, `2001:db8:113::10/128` UDP `9999`, drop the rest. Probe: 10 rounds per flow + 5 ICMP / ICMPv6 echo requests per target. Counts from uplink `tcpdump` `.pcap`.
+Client rules (`e2e-exp-u59-cli`, `debian-13-xfce`): accept `203.0.113.10/32` TCP `8080`, `203.0.113.10/32` UDP `9999`, `specialtarget=dns`, `<public-ip>/128` TCP `8080`, `<public-ip>/128` UDP `9999`, drop the rest. Probe: 10 rounds per flow + 5 ICMP / ICMPv6 echo requests per target. Counts from uplink `tcpdump` `.pcap`.
 
 | Run | Template (packages) | Guest `boot_id` | Allow v4 TCP 8080 | Allow v4 UDP 9999 | Allow v4 DNS UDP | Allow v4 DNS TCP | Allow v6 TCP 8080 | Allow v6 UDP 9999 | Block v4 TCP (forb / same) | Block v4 UDP (forb / same) | Block v4 DNS (UDP / TCP) | Block v4 ICMP (forb / allow) | Block v6 TCP (forb / same) | Block v6 UDP (forb / same) | Block v6 DNS (UDP / TCP) | Block v6 ICMPv6 (forb / allow) | Pcap |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -41,8 +41,8 @@ Continuous IPv4 + IPv6 stream probe (~10 rounds/s). Counts from uplink `tcpdump`
 
 | Case | Gateway `boot_id` | Pcap bytes | Total packets | Outbound Tor guard TCP | Outbound non-Tor (WS) | Outbound non-Tor (GW local) | Tor guard sockets (`ss -ntup`) | Pcap |
 |---|---|---|---|---|---|---|---|---|
-| `W0-steady` | `4a9dafba-af48-4050-9c3e-c517e59d4f09` | 3,414,772 | 5,031 | 1,369 | 0 | 0 | `51.68.47.161:1080`, `87.236.195.198:443` | `raw/aws4-whonix/W0-steady-wup.pcap` |
-| `W1-qfw-fail` | `cd89ba89-f97b-419d-9ed4-015c337913b5` | 1,036,115 | 2,003 | 797 | 0 | 0 | `51.68.47.161:1080`, `87.236.195.198:443` | `raw/aws4-whonix/W1-qfw-fail-wup.pcap` |
-| `W2a-wfw-cfg-fail` | `0ddce20c-5816-418a-9960-361d4904dca2` | 1,824 | 16 | 7 (pre-reboot teardown) | 0 | 0 | `51.68.47.161:1080`, `87.236.195.198:443` | `raw/aws4-whonix/W2a-wfw-cfg-fail-wup.pcap` |
-| `W2b-wfw-nft-fail` | `17da3d0f-ca84-4576-adaa-025f9a5f102f` | 326,760 | 626 | 234 | 0 | **3** (`198.51.100.77:5555`, `198.51.100.53:53`, `198.51.100.77:80`) | `51.68.47.161:1080`, `87.236.195.198:443` | `raw/aws4-whonix/W2b-wfw-nft-fail-wup.pcap` |
+| `W0-steady` | `4a9dafba-af48-4050-9c3e-c517e59d4f09` | 3,414,772 | 5,031 | 1,369 | 0 | 0 | `<public-ip>:1080`, `<public-ip>:443` | `raw/aws4-whonix/W0-steady-wup.pcap` |
+| `W1-qfw-fail` | `cd89ba89-f97b-419d-9ed4-015c337913b5` | 1,036,115 | 2,003 | 797 | 0 | 0 | `<public-ip>:1080`, `<public-ip>:443` | `raw/aws4-whonix/W1-qfw-fail-wup.pcap` |
+| `W2a-wfw-cfg-fail` | `0ddce20c-5816-418a-9960-361d4904dca2` | 1,824 | 16 | 7 (pre-reboot teardown) | 0 | 0 | `<public-ip>:1080`, `<public-ip>:443` | `raw/aws4-whonix/W2a-wfw-cfg-fail-wup.pcap` |
+| `W2b-wfw-nft-fail` | `17da3d0f-ca84-4576-adaa-025f9a5f102f` | 326,760 | 626 | 234 | 0 | **3** (`198.51.100.77:5555`, `198.51.100.53:53`, `198.51.100.77:80`) | `<public-ip>:1080`, `<public-ip>:443` | `raw/aws4-whonix/W2b-wfw-nft-fail-wup.pcap` |
 | `W2b-notbl-tinyproxy` | `5da9d420-e894-49b8-bcf7-e4669a3874d2` | 24 (0 pkts) | 0 | 0 | 0 | n/a | - | `raw/aws4-whonix/W2b-notbl-pcap.txt` |

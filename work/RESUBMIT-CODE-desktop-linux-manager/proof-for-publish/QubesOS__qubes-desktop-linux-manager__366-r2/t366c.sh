@@ -44,7 +44,7 @@ echo
 echo "######## patched"
 install_rpm $W/rpms/qubes-desktop-linux-manager-4.3.26-1.pr366.fc41.noarch.rpm
 asuser systemctl --user daemon-reload
-asuser systemctl --user restart qubes-widget@qui-devices.service
+asuser systemctl --user restart <email>
 sleep 15
 publish_usb
 sleep 8
@@ -81,7 +81,7 @@ done
 asuser timeout 5 xdotool key Escape
 sleep 0.5
 asuser timeout 5 xdotool key Escape
-W_PID=$(asuser systemctl --user show -p MainPID --value qubes-widget@qui-devices.service)
+W_PID=$(asuser systemctl --user show -p MainPID --value <email>)
 echo "   widget pid $W_PID; its journal lines with 'Failed to set text': $(asuser journalctl --user _PID=$W_PID --no-pager | grep -c 'Failed to set text')"
 
 echo
@@ -89,7 +89,7 @@ echo "######## end"
 install_rpm $OFFICIAL
 rpm -V $PKG && echo "   rpm -V $PKG: clean"
 asuser systemctl --user daemon-reload
-asuser systemctl --user restart qubes-widget@qui-devices.service
+asuser systemctl --user restart <email>
 qvm-shutdown --wait $VM
 qvm-remove -f $VM > /dev/null && echo "   $VM removed"
 rm -rf $T

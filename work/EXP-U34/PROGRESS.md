@@ -3,7 +3,7 @@
 - 06:58 UTC attempt 1: unattended install of `Qubes-devel.202612061907-x86_64.iso` into `/srv/e2e/u34/vm/u34.qcow2` on aws4 (finished 09:46, attempt 1 then died on provider errors).
 - 09:52 first boot (`boot-lab-r44dev.sh u34`); LUKS passphrase typed over QMP because com1 stayed silent.
 - 09:55-10:31 graphical initial setup (QUBES OS spoke, Finish Configuration); templates installed; setup aborted at
-  "Setup networking": `systemctl start qubes-vm@sys-usb.service` failed (R4.4 default `qrexec_timeout` 60 s, nested HVM boot slower).
+  "Setup networking": `systemctl start <email>` failed (R4.4 default `qrexec_timeout` 60 s, nested HVM boot slower).
   Skipped steps: start sys-whonix, `qubes-prefs default-dispvm default-dvm` (applied by hand 10:43).
 - 10:36 lab fixes (`labfix-u34.sh`): hvc1 getty and lab-virtio-sshd re-enabled (both disabled after `%post`), `console=none`
   removed from the Xen command line so com1 works, `qrexec_timeout` 600 for sys-net/sys-usb/sys-firewall/sys-whonix,

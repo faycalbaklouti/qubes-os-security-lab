@@ -33,9 +33,9 @@ None.
    descriptions, traces, folds, severity and the disclosure policy. Agreed, no change.
 6. Gemini 4 Neon 1: the References header leaves out the Message-ID of Leo's first mail (17:52 +0100). Accepted. The
    change is outside reply.txt: the queue item gives References as
-   `<CACF7NTgYjxai=YitXLyVoZq=-R4jMRFg0WZ9LoJj_7Ab0pWPiQ@mail.gmail.com>`
-   `<179727746935.1831320.1821300659309695975@proton.me>`
-   `<CACF7NTi15URSGpEktE_Q7Udf8jVqdSMyrBj--Udc9F_+9opdkA@mail.gmail.com>`.
+   `<CACF7NTgYjxai=YitXLyVoZq=<email>>`
+   `<email>`
+   `<email>`.
    Evidence: our 19:44 UTC mail went out with the first ID as its In-Reply-To and its References (headers in
    JUDGE-QUEUE/done/MAIL-GILBERT-GRUB-LEO.md), so that mail is an ancestor of this reply, and RFC 5322 section 3.6.4
    builds References from the parent's References and the parent's Message-ID. The saved copy of his 21:21 UTC mail

@@ -34,7 +34,7 @@ Blocking
 Non-blocking
 
 1. Subject without the tag, active voice. Accepted (see GPT non-blocking 3).
-2. Cc pair, Kevin's address, "commits every patch". Accepted: `Kevin O'Connor <kevin@koconnor.net>` from git log; wording now "commits nearly all recent patches" (Gerd Hoffmann committed 4 of the last 20).
+2. Cc pair, Kevin's address, "commits every patch". Accepted: `Kevin O'Connor <email>` from git log; wording now "commits nearly all recent patches" (Gerd Hoffmann committed 4 of the last 20).
 3. Subscription hygiene. Accepted as a note for the sender in the queue item (this lane has no mail access): subscribe the sending address through the list's normal sign-up, turn regular delivery off, and never get around a CAPTCHA.
 4. Boot Guard measured mode. Accepted: "a bootblock that hardware protects or measures (Boot Guard, or a write-protected range)"; the limit reads "a bootblock that nothing protects or measures".
 5. First-person voice. Accepted (see GPT non-blocking 9).

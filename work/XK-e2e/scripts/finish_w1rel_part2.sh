@@ -1,7 +1,7 @@
 set -euo pipefail
 LANE=/srv/qubes-lab/runs/completion-20261212/XK-e2e
 VM="$LANE/vm"
-SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 22881 root@127.0.0.1"
+SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 22881 <email>"
 
 echo "=== [2b] Stock xen-hvm-mtrr-save with xl console capturing guest rdmsr before & after xl save/restore ==="
 $SSH 'bash -s' << 'MTRR3' > "$LANE/proof/xen-hvm-mtrr-save-1/stock-e2e.log" 2>&1

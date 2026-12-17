@@ -44,11 +44,11 @@ reply-leo.txt goes to round 2.
    the Xen command-line parser."
 6. Opus 5.5: give the consequence of the missing Signed-off-by. Accepted: "..., so whoever takes them would
    need to add their own." GRUB's own commits carry the committer's Signed-off-by (git log on master).
-7. GPT 6.3 Astra: write grub-devel@gnu.org, not "the gnu.org list"; Gemini 4 Carbon: confirm first that the
+7. GPT 6.3 Astra: write <email>, not "the gnu.org list"; Gemini 4 Carbon: confirm first that the
    old list won't be used again, and call the forwarded mail an earlier version, not a copy (other base,
    other commit message); Opus 5.5: add that Leo and Marta were on Cc of the series. Accepted: "I won't use
-   it again. The mail you forwarded is an earlier version of the first patch, sent to grub-devel@gnu.org.
-   Later that day I sent both patches as a series to grub-devel@lists.freedesktop.org, with you and Marta
+   it again. The mail you forwarded is an earlier version of the first patch, sent to <email>.
+   Later that day I sent both patches as a series to <email>, with you and Marta
    on Cc." The Cc list is in the send record of 12 Dec (ACTIONS.md line for 08:27 UTC).
 8. Opus 5.5: open that paragraph with "That copy went to the old list by mistake." Rejected: no record
    says why the first mail went there, so "by mistake" would be a guess. "I won't use it again" answers

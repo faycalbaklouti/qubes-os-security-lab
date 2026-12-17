@@ -5,7 +5,7 @@ exec >>"$L/f04b.log" 2>&1
 echo "===== f04b $(date -u +%FT%TZ) host=$(hostname) boot_id=$(cat /proc/sys/kernel/random/boot_id)"
 qvm-device usb list
 echo "--- sd-devices before typing"
-timeout 300 qvm-run -p -u root sd-devices 'systemctl cat getty@tty1.service | grep -E "^# |Condition|ExecStart="; echo "qubes services: $(ls /run/qubes-service/ | tr "\n" " ")"; passwd -S root; passwd -S user; echo "kernel.sysrq=$(cat /proc/sys/kernel/sysrq)"; echo "foreground VT: $(fgconsole 2>&1)"; who; ls -la /tmp/test-kbd-* 2>&1'
+timeout 300 qvm-run -p -u root sd-devices 'systemctl cat <email> | grep -E "^# |Condition|ExecStart="; echo "qubes services: $(ls /run/qubes-service/ | tr "\n" " ")"; passwd -S root; passwd -S user; echo "kernel.sysrq=$(cat /proc/sys/kernel/sysrq)"; echo "foreground VT: $(fgconsole 2>&1)"; who; ls -la /tmp/test-kbd-* 2>&1'
 echo "--- typing from the device in sys-usb"
 timeout 300 qvm-run -p -u root sys-usb 'python3 - root user' < "$K/hidtype.py"
 echo "hidtype rc=$?"

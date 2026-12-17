@@ -2,7 +2,7 @@
 #
 # The Qubes OS Project, http://www.qubes-os.org
 #
-# Copyright 2021 Norbert Kaminski <norbert.kaminski@3mdeb.com>
+# Copyright 2021 Norbert Kaminski <email>
 #
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #

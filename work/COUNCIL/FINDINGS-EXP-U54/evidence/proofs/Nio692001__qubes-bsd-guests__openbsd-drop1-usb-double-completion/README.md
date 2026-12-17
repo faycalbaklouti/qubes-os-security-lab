@@ -9,7 +9,7 @@ This was read in the published source and in the disassembly of the shipped kern
 | | |
 |---|---|
 | Source | [The source file of the driver](https://github.com/Nio692001/qubes-bsd-guests/blob/2394eb61fc8ed344264e222c86eb3087f40e5c7c/openbsd/kernel/qvhci/qvhci.c) at commit `2394eb61`, shipped as kernel patch 0031 |
-| Kernel | `/bsd.xen` from the template image, from the Xen kernel package 8.0.35.4 |
+| Kernel | `/bsd.xen` from the template image, from the Xen kernel package <public-ip> |
 | Tool | GNU objdump 2.42 on an Ubuntu host |
 
 ```text

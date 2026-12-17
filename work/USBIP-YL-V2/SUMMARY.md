@@ -3,7 +3,7 @@
 Status: done (12:25 UTC). Nothing was posted, pushed or mailed.
 
 Yongjin Lee's v2, "usbip: vhci: validate ISO responses before updating URB frames" (linux-usb, 14 Dec 11:32 UTC,
-Message-ID `<e333df0b57457e02c7f10eeebba789d8f6556117.1797247263.git.contact@marulee.dev>`, patchwork 15088834),
+Message-ID `<email>`, patchwork 15088834),
 passes every case of the USBIP-YL harness. It also closes the one path that USBIP-YL found open in v1. A UAC1 capture
 reply with frame 0 at offset 100 of a 100-byte buffer, 4 bytes, used to be rejected but given back with the server's
 descriptor, so snd-usb-audio read past the buffer. v2 rejects that reply before it touches the URB and gives every

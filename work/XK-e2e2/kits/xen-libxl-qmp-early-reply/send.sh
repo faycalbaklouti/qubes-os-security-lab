@@ -4,6 +4,6 @@ set -e
 cd "$(dirname "$0")"
 python3 /home/user/perf2/mail/hsend.py \
     --to xen-devel@lists.xenproject.org \
-    --cc 'Anthony PERARD <anthony.perard@vates.tech>' \
-    --cc 'Juergen Gross <jgross@suse.com>' \
+    --cc 'Anthony PERARD <email>' \
+    --cc 'Juergen Gross <email>' \
     0001-libxl-reject-QMP-replies-to-commands-not-yet-sent.patch "$@"

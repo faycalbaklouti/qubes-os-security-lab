@@ -14,13 +14,13 @@ SERVE_PID=$!
 for i in $(seq 1 120); do ss -ltn | grep -q '127.0.0.1:1025 ' && break; sleep 0.5; done
 ss -ltn | grep -q '127.0.0.1:1025 ' || { echo "SMTP not up"; cat serve.log; exit 1; }
 sleep 2
-python3 "$M/hsend.py" --to "Juergen Gross <jgross@suse.com>" --to "Stefano Stabellini <sstabellini@kernel.org>" \
-  --cc "Oleksandr Tyshchenko <oleksandr_tyshchenko@epam.com>" --cc xen-devel@lists.xenproject.org \
+python3 "$M/hsend.py" --to "Juergen Gross <email>" --to "Stefano Stabellini <email>" \
+  --cc "Oleksandr Tyshchenko <email>" --cc xen-devel@lists.xenproject.org \
   --cc linux-kernel@vger.kernel.org --out-dir sent-gnt 0001-xen-gnt*.patch
-python3 "$M/hsend.py" --to "Juergen Gross <jgross@suse.com>" --to "Thomas Gleixner <tglx@kernel.org>" \
-  --to "Ingo Molnar <mingo@redhat.com>" --to "Borislav Petkov <bp@alien8.de>" \
-  --to "Dave Hansen <dave.hansen@linux.intel.com>" --to x86@kernel.org \
-  --cc "Boris Ostrovsky <boris.ostrovsky@oracle.com>" --cc '"H. Peter Anvin" <hpa@zytor.com>' \
+python3 "$M/hsend.py" --to "Juergen Gross <email>" --to "Thomas Gleixner <email>" \
+  --to "Ingo Molnar <email>" --to "Borislav Petkov <email>" \
+  --to "Dave Hansen <email>" --to <email> \
+  --cc "Boris Ostrovsky <email>" --cc '"H. Peter Anvin" <email>' \
   --cc xen-devel@lists.xenproject.org --cc linux-kernel@vger.kernel.org --out-dir sent-x86 0001-x86*.patch
 sleep 15
 python3 - <<'PY'

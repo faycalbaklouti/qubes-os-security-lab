@@ -32,7 +32,7 @@ qubes-split-ssh-1.1.0-1.fc44.noarch.rpm: digests signatures OK
 Warning: skipped OpenPGP checks for 1 package from repository: @commandline
 Complete!
 qubes-split-ssh-1.1.0-1.fc44.noarch
-socat-1.8.1.3-1.fc44.x86_64
+socat-<public-ip>-1.fc44.x86_64
 openssh-clients-10.2p1-16.fc44.x86_64
 selinux-policy-targeted-44.13-1.fc44.noarch
 qubes-core-agent-selinux-4.3.48-1.fc44.noarch
@@ -54,7 +54,7 @@ qubes-split-ssh-1.1.0-1.fc44.noarch, getenforce Enforcing
 (exit 0)
 [10:51:11] $ echo '-t 30' > id_life.ssh-add-option
 (exit 0)
-[10:51:11] $ sudo systemctl restart split-ssh-agent@work.service   # what the split_ssh Ansible role runs at every boot
+[10:51:11] $ sudo systemctl restart <email>   # what the split_ssh Ansible role runs at every boot
 (exit 0)
 [10:51:11] $ sleep 40; split-ssh list work
 256 SHA256:nfKRt/D6XXGQiBfUOHhWq/UGxIi8ilmRAxN36aNVfSM user@vault (ED25519)
@@ -126,7 +126,7 @@ qubes-split-ssh-1.1.0-1.k4.fix.fc44.noarch, getenforce Enforcing
 (exit 0)
 [10:57:54] $ echo '-t 30' > id_life.ssh-add-option
 (exit 0)
-[10:57:54] $ sudo systemctl restart split-ssh-agent@work.service   # what the split_ssh Ansible role runs at every boot
+[10:57:54] $ sudo systemctl restart <email>   # what the split_ssh Ansible role runs at every boot
 (exit 0)
 [10:57:54] $ sleep 40; split-ssh list work
 The agent has no identities.

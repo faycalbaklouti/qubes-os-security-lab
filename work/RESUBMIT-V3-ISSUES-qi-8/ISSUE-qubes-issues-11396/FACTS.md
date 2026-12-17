@@ -10,7 +10,7 @@ Steps to reproduce (in a Fedora-based vault with qubes-split-ssh; run exactly as
 mkdir -m 0700 -p ~/.ssh/identities.d/work && cd ~/.ssh/identities.d/work
 ssh-keygen -q -t ed25519 -N '' -f id_life
 echo '-t 30' > id_life.ssh-add-option
-sudo systemctl restart split-ssh-agent@work.service   # what the split_ssh Ansible role runs at every boot
+sudo systemctl restart <email>   # what the split_ssh Ansible role runs at every boot
 sleep 40; split-ssh list work
 sudo ausearch -m avc -ts boot -c start-agent
 Expected: the key is gone after 30 seconds, as after `split-ssh reload work`: `split-ssh list work` prints `The agent has no identities.`

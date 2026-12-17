@@ -4,7 +4,7 @@ Title: openbsd-8 drop 1: base userland misses 7 OpenBSD security errata [sec:mid
 
 Form fields (if filed via the repository's "Bug" form instead of the Security tab private report form, as blank issues are disabled):
 Guest: OpenBSD
-Guest release or template version: qubes-template-openbsd-8 8.0.1-1 (agent 0.1.6.14, gui-agent 0.1.0.7, kernel 8.0.35.4)
+Guest release or template version: qubes-template-openbsd-8 8.0.1-1 (agent 0.1.6.14, gui-agent 0.1.0.7, kernel <version>)
 Area: Updates
 Kind of qube: Template
 Virt mode: HVM

@@ -1,6 +1,6 @@
 ### Qubes OS release
 
-Qubes OS 4.3.2 with Qubes Windows Tools 4.3.0-1 (xenvbd version 9.1.0.0)
+Qubes OS 4.3.2 with Qubes Windows Tools 4.3.0-1 (xenvbd version <version>)
 
 ### Brief summary
 
@@ -67,7 +67,7 @@ Microsoft Windows [Version 10.0.26300.9457]
 C:\Windows\System32>powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand JABQAHIAbwBnAHIAZQBzAHMAUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAnADsAIABSAGUAbQBvAHYAZQAtAEkAdABlAG0AIABDADoAXABzAGcAdABlAHMAdABcACoALgBsAG8AZwAsAEMAOgBcAHMAZwB0AGUAcwB0AFwAZwBvAC0AKgAsAEMAOgBcAHMAZwB0AGUAcwB0AFwAKgAuAGQAbwBuAGUAIAAtAEUAQQAgAFMAaQBsAGUAbgB0AGwAeQBDAG8AbgB0AGkAbgB1AGUAOwAgAEcAZQB0AC0AQwBoAGkAbABkAEkAdABlAG0AIABDADoAXABXAGkAbgBkAG8AdwBzAFwAUwB5AHMAdABlAG0AMwAyAFwAZAByAGkAdgBlAHIAcwBcAHgAZQBuAHYAYgBkAC4AcwB5AHMALABDADoAXABXAGkAbgBkAG8AdwBzAFwAUwB5AHMAdABlAG0AMwAyAFwAZAByAGkAdgBlAHIAcwBcAHgAZQBuAGIAdQBzAC4AcwB5AHMAIAB8ACAARgBvAHIARQBhAGMAaAAtAE8AYgBqAGUAYwB0ACAAewAgACcARABSAEkAVgBFAFIAIAAnACAAKwAgACQAXwAuAE4AYQBtAGUAIAArACAAJwAgAHYAZQByAD0AJwAgACsAIAAkAF8ALgBWAGUAcgBzAGkAbwBuAEkAbgBmAG8ALgBGAGkAbABlAFYAZQByAHMAaQBvAG4AIAArACAAJwAgAHMAaABhADIANQA2AD0AJwAgACsAIAAoAEcAZQB0AC0ARgBpAGwAZQBIAGEAcwBoACAAJABfAC4ARgB1AGwAbABOAGEAbQBlACkALgBIAGEAcwBoACAAfQA7ACAAJwBPAFMAIAAnACAAKwAgACgARwBlAHQALQBDAGkAbQBJAG4AcwB0AGEAbgBjAGUAIABXAGkAbgAzADIAXwBPAHAAZQByAGEAdABpAG4AZwBTAHkAcwB0AGUAbQApAC4AVgBlAHIAcwBpAG8AbgA7ACAAdgBlAHIAaQBmAGkAZQByAC4AZQB4AGUAIAAvAHEAdQBlAHIAeQBzAGUAdAB0AGkAbgBnAHMAIAB8ACAAUwBlAGwAZQBjAHQALQBTAHQAcgBpAG4AZwAgAC0AUABhAHQAdABlAHIAbgAgACcAVgBlAHIAaQBmAGkAZQByACAARgBsAGEAZwBzAHwAVgBlAHIAaQBmAGkAZQBkACAARAByAGkAdgBlAHIAcwB8AE4AbwAgAGQAcgBpAHYAZQByAHMAJwAgAC0AQwBvAG4AdABlAHgAdAAgADAALAAyACAAfAAgAE8AdQB0AC0AUwB0AHIAaQBuAGcA& exit
 ```
 
-Lines 14 and 15 of the log are left out here. They give `xenvbd.sys` and `xenbus.sys`, both with file version 9.1.0.0, and their sha256 hashes. The log in the proof folder has them. In that log, each sample of unrelated guest memory in the scan output is replaced by a marker.
+Lines 14 and 15 of the log are left out here. They give `xenvbd.sys` and `xenbus.sys`, both with file version <version>, and their sha256 hashes. The log in the proof folder has them. In that log, each sample of unrelated guest memory in the scan output is replaced by a marker.
 
 ```text
 OS 10.0.26300

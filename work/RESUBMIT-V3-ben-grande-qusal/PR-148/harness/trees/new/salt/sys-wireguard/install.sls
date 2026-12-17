@@ -1,6 +1,6 @@
 {#
-SPDX-FileCopyrightText: 2022 unman <unman@thirdeyesecurity.org>
-SPDX-FileCopyrightText: 2023 - 2024 Benjamin Grande M. S. <ben.grande.b@gmail.com>
+SPDX-FileCopyrightText: 2022 unman <email>
+SPDX-FileCopyrightText: 2023 - 2024 Benjamin Grande M. S. <email>
 
 SPDX-License-Identifier: AGPL-3.0-or-later
 #}
@@ -39,8 +39,8 @@ include:
 
 "{{ slsdotpath }}-systemd-service":
   file.managed:
-    - name: /usr/lib/systemd/system/wg-quick@wireguard.service.d/50_qusal.conf
-    - source: salt://{{ slsdotpath }}/files/server/systemd/wg-quick@wireguard.service.d/50_qusal.conf
+    - name: /usr/lib/systemd/system/<email>/50_qusal.conf
+    - source: salt://{{ slsdotpath }}/files/server/systemd/<email>/50_qusal.conf
     - user: root
     - group: root
     - mode: '0644'

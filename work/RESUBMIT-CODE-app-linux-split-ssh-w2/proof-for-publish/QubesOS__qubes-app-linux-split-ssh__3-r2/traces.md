@@ -351,10 +351,10 @@ id_life.ssh-add-option: -t 60
 id_dest.ssh-add-option: -h github.com
 id_link.ssh-add-option: -c
 #!/bin/sh
-systemctl --no-block restart split-ssh-agent@work.service
+systemctl --no-block restart <email>
 active
 
-### S2. the vault boots, the boot hook restarts split-ssh-agent@work.service, the service loads the keys
+### S2. the vault boots, the boot hook restarts <email>, the service loads the keys
 vault: qubes-split-ssh-1.1.0-1.fc44.noarch, agent service active, active for 7 s, restarts 0, now 14:50:32
 $ split-ssh list work
 256 SHA256:jz8vRMHH/qn8ZWBm3gmze8b45LVpxzvuz+I/GqIAHeM confirm-each-use (ED25519)
@@ -368,7 +368,7 @@ SELinux Enforcing; start-agent AVC denials this boot: 5
       1   avc:  denied  { read } for  comm="start-agent" name="id_life.ssh-add-option" dev="xvdb" scontext=system_u:system_r:init_t:s0 tcontext=unconfined_u:object_r:ssh_home_t:s0 tclass=file permissive=0
       2   avc:  denied  { read } for  comm="start-agent" name="id_link.ssh-add-option" dev="xvdb" scontext=system_u:system_r:init_t:s0 tcontext=unconfined_u:object_r:ssh_home_t:s0 tclass=lnk_file permissive=0
 service timeline (each ssh-add runs in its own runuser session):
-Dec 15 14:50:24.676497 vault systemd[1]: Started split-ssh-agent@work.service - split-SSH agent for work.
+Dec 15 14:50:24.676497 vault systemd[1]: Started <email> - split-SSH agent for work.
 Dec 15 14:50:26.853546 vault runuser[628]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
 Dec 15 14:50:28.007663 vault runuser[639]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
 Dec 15 14:50:28.659621 vault runuser[642]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
@@ -648,10 +648,10 @@ id_life.ssh-add-option: -t 60
 id_dest.ssh-add-option: -h github.com
 id_link.ssh-add-option: -c
 #!/bin/sh
-systemctl --no-block restart split-ssh-agent@work.service
+systemctl --no-block restart <email>
 active
 
-### S2. the vault boots, the boot hook restarts split-ssh-agent@work.service, the service loads the keys
+### S2. the vault boots, the boot hook restarts <email>, the service loads the keys
 vault: qubes-split-ssh-1.1.0-1.fix.fc44.noarch, agent service active, active for 12 s, restarts 0, now 14:27:07
 $ split-ssh list work
 256 SHA256:GZfGKUbaWCozVpbypnYCkdM7cRW+n2a2kZRGNvczBsU confirm-each-use (ED25519)
@@ -662,7 +662,7 @@ $ split-ssh list work
 SELinux Enforcing; start-agent AVC denials this boot: 1
       1   avc:  denied  { read } for  comm="start-agent" name="id_link.ssh-add-option" dev="xvdb" scontext=system_u:system_r:init_t:s0 tcontext=unconfined_u:object_r:ssh_home_t:s0 tclass=lnk_file permissive=0
 service timeline (each ssh-add runs in its own runuser session):
-Dec 15 14:26:55.906486 vault systemd[1]: Started split-ssh-agent@work.service - split-SSH agent for work.
+Dec 15 14:26:55.906486 vault systemd[1]: Started <email> - split-SSH agent for work.
 Dec 15 14:26:59.785362 vault runuser[633]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
 Dec 15 14:27:01.745567 vault runuser[643]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)
 Dec 15 14:27:03.923229 vault runuser[653]: pam_unix(runuser:session): session opened for user user(uid=1000) by (uid=0)

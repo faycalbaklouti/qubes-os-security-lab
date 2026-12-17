@@ -1,6 +1,6 @@
 # Booted GRUB End-to-End Proof for Two Mailed Loader Fixes
 
-Both patches mailed to `grub-devel@lists.freedesktop.org` on 12 December 2026 (cover letter `<179706402945.2837119.16591537542667985791@proton.me>`) were built from GNU GRUB `master` (`3f18b9a4954a7cf57c9e8bef5243c5365c4f934b`, `2.18~rc1`) and booted end to end, comparing stock `3f18b9a4954a` against the patched tree.
+Both patches mailed to `<email>` on 12 December 2026 (cover letter `<email>`) were built from GNU GRUB `master` (`3f18b9a4954a7cf57c9e8bef5243c5365c4f934b`, `2.18~rc1`) and booted end to end, comparing stock `3f18b9a4954a` against the patched tree.
 
 No claim in the mailed series was contradicted. Booting the Xen targets showed one detail that user-space sanitizer harnesses do not show: in GRUB's `i386-xen_pvh` and `x86_64-xen` environments, address `0x00000000` is mapped writable (physical page 0 in unpaged 32-bit PVH mode, and GRUB's own `_start` `.text` page mapped RWX by `map_all_pages()` in 64-bit PV mode). When an element allocation in `grub_parse_xen_cmdline()` fails on stock GRUB, the unchecked `NULL` write does not fault; it overwrites address `0x00000000` (clobbering `_start` on `x86_64-xen` and leaking `_start` machine-code bytes into an exported environment variable on a bare flag) and continues booting. With patch 2 applied, address `0x00000000` is untouched, no partial variables are exported, and GRUB prints the out-of-memory error before reaching its prompt.
 

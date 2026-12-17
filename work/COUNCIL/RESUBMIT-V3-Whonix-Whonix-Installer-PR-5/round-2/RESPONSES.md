@@ -7,7 +7,7 @@ tree 0d03a08e0d9037908a6623dad8fa44507b79d72a before and after).
 ## BLOCKING
 
 1. Windows proof on this tree. Accepted. A Windows 11 run on tree 0d03a08 is under way on
-   the lab host (fresh unattended install, official 18.1.4.2 payloads verified with
+   the lab host (fresh unattended install, official <public-ip> payloads verified with
    sha512, installers built from master 44fea80 and from this branch): stock with both
    stand-ins, this branch with both stand-ins, then stock again (the revert of both commits
    is master's tree), plus the Gateway start after the branch install. The item is queued

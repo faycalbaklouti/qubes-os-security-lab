@@ -42,5 +42,5 @@ cp -a org_qubes_os_initial_setup $RPM_BUILD_ROOT/%{_datadir}/anaconda/addons/
 %{_datadir}/anaconda/addons/org_qubes_os_initial_setup/*
 
 %changelog
-* Sun Mar 27 2016 M. Vefa Bicakci <m.v.b@runbox.com> - 1.0-1
+* Sun Mar 27 2016 M. Vefa Bicakci <email> - 1.0-1
 - Initial package for qubes-anaconda-addon

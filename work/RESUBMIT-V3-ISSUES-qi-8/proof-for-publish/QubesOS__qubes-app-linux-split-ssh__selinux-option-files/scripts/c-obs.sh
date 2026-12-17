@@ -1,6 +1,6 @@
 # runs in the CLIENT qube as user: what can the client do with each key through qrexec (qubes.SshAgent+work)?
 export SSH_AUTH_SOCK=$HOME/.split-ssh/work.sock
-echo "client: forwarder $(systemctl is-active split-ssh-forwarder@work.service), now $(date -u +%T)"
+echo "client: forwarder $(systemctl is-active <email>), now $(date -u +%T)"
 echo "\$ ssh-add -l"; timeout 20 ssh-add -l
 cd ~; echo hello > m; timeout 20 ssh-add -L > all.pub 2>/dev/null
 for c in confirm-each-use lifetime-30s only-github no-options; do

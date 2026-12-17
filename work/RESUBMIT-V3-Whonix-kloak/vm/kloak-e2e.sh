@@ -23,7 +23,7 @@ cat /etc/debian_version
 usermod -aG video,input,render,tty user
 aa-enforce /etc/apparmor.d/*kloak* /etc/apparmor.d/*find_wl* >/dev/null 2>&1 || true
 aa-status 2>/dev/null | grep -E "profiles are in enforce|kloak|find_wl" | head -4
-systemctl stop getty@tty1.service 2>/dev/null || true
+systemctl stop <email> 2>/dev/null || true
 chvt 1 2>/dev/null || true
 echo "fgconsole=$(fgconsole 2>&1)"
 
@@ -190,5 +190,5 @@ PY
 real_case "Case 3 (AppArmor enforcing): real labwc on tty1" 0
 real_case "Case 4 (AppArmor enforcing): real labwc on tty1 plus both hostile candidates" 1
 
-systemctl start getty@tty1.service 2>/dev/null || true
+systemctl start <email> 2>/dev/null || true
 echo "=== Whonix/kloak#60 live E2E ($L) DONE ==="

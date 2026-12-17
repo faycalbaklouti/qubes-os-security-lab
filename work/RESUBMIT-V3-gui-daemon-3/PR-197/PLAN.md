@@ -13,7 +13,7 @@ D. Withdraw: one short comment, close, push nothing.
 
 ## Choice: D
 
-Evidence of the maintainers' preference: marmarek, "This looks like excessive micro-optimization" (https://github.com/QubesOS/qubes-core-admin/pull/999); marmarta, "not worth it" for a gain under a second (https://github.com/QubesOS/qubes-desktop-linux-manager/pull/364); marmarek asks to put user-reported problems first (http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html). Round 1 (GPT 6.3 Astra) and lane w2a's council (GPT 6.3 Astra, Gemini 4 Neon) chose D. Same outcome as our qubes-core-admin#1007 today.
+Evidence of the maintainers' preference: marmarek, "This looks like excessive micro-optimization" (https://github.com/QubesOS/qubes-core-admin/pull/999); marmarta, "not worth it" for a gain under a second (https://github.com/QubesOS/qubes-desktop-linux-manager/pull/364); marmarek asks to put user-reported problems first (http://www.mail-archive.com/<email>/msg06016.html). Round 1 (GPT 6.3 Astra) and lane w2a's council (GPT 6.3 Astra, Gemini 4 Neon) chose D. Same outcome as our qubes-core-admin#1007 today.
 
 ## What the judge does
 

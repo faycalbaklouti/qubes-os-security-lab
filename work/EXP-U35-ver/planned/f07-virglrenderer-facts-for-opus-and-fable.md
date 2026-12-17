@@ -3,7 +3,7 @@
 **Standing-rule notice (14 Dec 2026):** Both `EXP-U35`'s F07 artifacts and this `EXP-U35-ver` verification ran on Gemini (`gemini-4-carbon` / `gemini-4-neon`). Under `AGENTS.md` and `JUDGE-QUEUE/README.md`, Gemini never writes submitted code, submitted prose, or user-facing proof `README.md` files, and every security item requires two distinct model families. Before posting upstream or publishing to the tracker:
 1. Run an Anthropic cross-family verification pass (`EXP-U35-XFAM`).
 2. Have `anthropic/claude-fable-5-2` write the final patch on `virgl/virglrenderer` `main` (`9dd172116e7939ebb570b2b2f32633c968ca35e3`), with author `faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>` and **no** `Co-authored-by: sisyphus-dev-ai` trailer.
-3. Have `anthropic/claude-opus-5-5` write the final GitLab MR / `virglrenderer-devel@lists.freedesktop.org` patch description and the user-facing `proof-for-publish/virglrenderer-amdgpu-blob-size-unmap/README.md` from the verified facts and raw traces below.
+3. Have `anthropic/claude-opus-5-5` write the final GitLab MR / `<email>` patch description and the user-facing `proof-for-publish/virglrenderer-amdgpu-blob-size-unmap/README.md` from the verified facts and raw traces below.
 4. Run `council.py` (prose + `--kind shape` on the exact shipping tree).
 
 ## Proposed Title and Tag

@@ -5,7 +5,7 @@ Item: JUDGE-QUEUE USBIP-YL-reply, retargeted from v2 to v3. Text author: Claude 
 ## Problem
 
 Our queued reply answers v2, but Yongjin posted v3 on linux-usb at 13:00 UTC (Message-ID
-<7ccbd919dc5e0d24a80668d021598fe6ba091c56.1797253098.git.contact@marulee.dev>). v3 also rejects an ISO reply
+<email>). v3 also rejects an ISO reply
 whose packet count differs from the submitted count. The reply must answer v3, keep its first point (our
 anonymous [RFC PATCH v2 2/4] breaks his SG ISO IN request, so his patch should be taken instead of our 2/4),
 and report only results that were run on v3.

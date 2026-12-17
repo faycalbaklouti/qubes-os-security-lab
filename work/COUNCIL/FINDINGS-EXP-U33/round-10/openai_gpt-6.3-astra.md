@@ -1,5 +1,5 @@
 BLOCKING:
-- Advisory, “Am I affected?”, step 2: “This audit tested no other version.” (T7) | The round-8 wording said “no other released version.” Removing “released” makes the statement false. `VERDICTS.md:44-50` and the driver logs for runs 4 and 5 record tests of prototype version `9.1.0.7`. The distinction matters because readers are deciding which released drivers to trust. | Restore “This audit tested no other released version.”
+- Advisory, “Am I affected?”, step 2: “This audit tested no other version.” (T7) | The round-8 wording said “no other released version.” Removing “released” makes the statement false. `VERDICTS.md:44-50` and the driver logs for runs 4 and 5 record tests of prototype version `<public-ip>`. The distinction matters because readers are deciding which released drivers to trust. | Restore “This audit tested no other released version.”
 - Audit notes, “What was audited”: “at 14:45 UTC on 15 December 2026” (T7) | `facts-r10.txt:3-18` dates the head checks to 14:44 UTC. `RESPONSES.md:31` independently gives 14:44. The two exceptions and their revisions match the evidence. | Use “at 14:44 UTC on 15 December 2026” or omit the minute.
 
 NON-BLOCKING:

@@ -7,8 +7,8 @@ If IPv6 is enabled on the qube running qubes-vpn, IPv6 traffic from the client q
 To reproduce, on the VPN qube with IPv6 enabled and qubes-vpn running (connected or not):
 
 ```
-sudo tcpdump -ni eth0 ip6 dst 2001:4860:4860::8888   # on the VPN qube
-ping -6 2001:4860:4860::8888              # on a client qube
+sudo tcpdump -ni eth0 ip6 dst <public-ip>   # on the VPN qube
+ping -6 <public-ip>              # on a client qube
 ```
 
 The echo requests show up on `eth0` in cleartext.

@@ -24,7 +24,7 @@ D. Leave #65 open until a maintainer says something.
 ## Trade-offs
 - A: two closing comments. Nothing of ours stays open for a bug main no longer has. Reopening #11379 is one click if marmarek wants it for the cache work. Only maintainers can change labels, so the #11379 comment says in words that no backport is needed.
 - B: one closing comment. #11379 stays open and assigned to us, with "pr submitted" pointing at a closed PR. The issue-tracking page says an issue "should be assigned to a person who currently works on it".
-- C: a new non-security submission nobody asked for. The user stopped those on 14 Dec, and marmarek's qubes-devel request puts user-reported issues first (http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html). The openQA test TC_20_USBProxy_core3 already caught this regression.
+- C: a new non-security submission nobody asked for. The user stopped those on 14 Dec, and marmarek's qubes-devel request puts user-reported issues first (http://www.mail-archive.com/<email>/msg06016.html). The openQA test TC_20_USBProxy_core3 already caught this regression.
 - D: a conflicting PR stays in the review queue and describes a bug main no longer has.
 
 ## Maintainers' preference (evidence)

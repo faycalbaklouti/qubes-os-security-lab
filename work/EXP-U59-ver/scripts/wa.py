@@ -57,7 +57,7 @@ def build_template():
 def add_dropin():
     r.wait_qrexec(TPL)
     script = (f"mkdir -p {DROPIN_DIR} && printf '%s' '{DROPIN_BODY}' > {DROPIN} && systemctl daemon-reload && "
-              f"cat {DROPIN} && sha256sum {DROPIN} && systemctl cat qubes-network-uplink@eth0.service")
+              f"cat {DROPIN} && sha256sum {DROPIN} && systemctl cat <email>")
     rc, out, err = r.vm(TPL, "bash -s", inp=script, timeout=120)
     (r.LOGS / "B-template-dropin.txt").write_text(out + err)
     r.log(f"drop-in written rc={rc}")

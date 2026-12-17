@@ -12,7 +12,7 @@ Environment: Qubes OS 4.3.2 dom0 on bare metal, KSM off.
 |---|---|---|
 | `qvm-wireguard`, `Endpoint = vpn.example.com:51820` (normal use) | accept vpn.example.com udp/tcp 51820, then drop | same |
 | `qvm-wireguard`, `Endpoint=198.51.100.7:51820` (no spaces) | `Endpoint (IP:Port) not found`, firewall not changed | accept 198.51.100.7/32 udp/tcp 51820, then drop |
-| `qvm-wireguard`, `Endpoint = [2001:db8::1]:51820` | `line 55: ip: unbound variable`, firewall not changed | accept 2001:db8::1/128 udp/tcp 51820, then drop |
+| `qvm-wireguard`, `Endpoint = [<public-ip>]:51820` | `line 55: ip: unbound variable`, firewall not changed | accept <public-ip>/128 udp/tcp 51820, then drop |
 | `qvm-wireguard`, `Endpoint = 0.0.0.0/0:1-65535` | accept any host udp/tcp 1-65535 | `Invalid Endpoint host/IPv4 address: 0.0.0.0/0`, firewall not changed |
 | audio qube subscribed to `admin.Events`, a qube joins then leaves it | no audiovm events | `property-set` on join, `property-pre-set` (newvalue dom0) on leave |
 | netvm without `DNS=`, client ping to the netvm | 0 of 2 received | 2 of 2 received |

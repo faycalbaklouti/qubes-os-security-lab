@@ -45,11 +45,11 @@ Author: Claude Opus 5.5. Valid critique: GPT 6.3 Astra. Both Gemini critics fail
 ```
 WORKING: RESUBMIT-CODE-core-agent-windows - EWDK builds round 3 2026-12-15T13:29:47Z host=<lab-host> boot_id=4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725
 BUILD agent-pr20r3-Release cfg=Release rc=0 warnings=0 errors=0 seconds=117
-SHA256 pr20r3-Release open-url.exe 0565403a57af033b8a05dd901f37a3d894aeb94c2d6ecc7d947e34d46d9a3bcb ver=4.2.2.0
-SHA256 pr20r3-Release vm-file-editor.exe e4fa415599118988e858364a8f61888fd2dcbecc7511e268fbe49c71e3b620f9 ver=4.2.2.0
+SHA256 pr20r3-Release open-url.exe 0565403a57af033b8a05dd901f37a3d894aeb94c2d6ecc7d947e34d46d9a3bcb ver=<public-ip>
+SHA256 pr20r3-Release vm-file-editor.exe e4fa415599118988e858364a8f61888fd2dcbecc7511e268fbe49c71e3b620f9 ver=<public-ip>
 BUILD agent-pr20r3-Debug cfg=Debug rc=0 warnings=0 errors=0 seconds=117
-SHA256 pr20r3-Debug open-url.exe be2fc3cf187f106c18a6d198038f74db158a07726ed39a13c2d835f4ebb418cc ver=4.2.2.0
-SHA256 pr20r3-Debug vm-file-editor.exe 5a8a07e5e1c24c4ab32c3d9c58852b9dc9506f7d8f609c50d93f989a07aafe11 ver=4.2.2.0
+SHA256 pr20r3-Debug open-url.exe be2fc3cf187f106c18a6d198038f74db158a07726ed39a13c2d835f4ebb418cc ver=<public-ip>
+SHA256 pr20r3-Debug vm-file-editor.exe 5a8a07e5e1c24c4ab32c3d9c58852b9dc9506f7d8f609c50d93f989a07aafe11 ver=<public-ip>
 ```
 
 ## Live run: Windows 11 qube, stock QWT 4.3.0-1, Qubes OS 4.3.2 (bare metal), caller a Fedora 44 qube
@@ -59,7 +59,7 @@ Each request goes from the Fedora qube with `qrexec-client-vm <windows qube> qub
 ### stock QWT 4.3.0-1 (open-url.exe d7932fa1)
 
 === pr20 stock3 2026-12-15T13:37:37Z dom0 boot_id=7824a2b8-eb42-41a8-83e8-a7c58072aefd
-open-url.exe sha256: d7932fa1e25a7541a1ec841e10b2bd3835becc37c4e66ca18c83adb37f3cfd42 ver=4.2.2.0
+open-url.exe sha256: d7932fa1e25a7541a1ec841e10b2bd3835becc37c4e66ca18c83adb37f3cfd42 ver=<public-ip>
 --- the qube still answers: 2
 
 | # | request | exit | ms | started in the Windows qube / service log |
@@ -91,7 +91,7 @@ open-url.exe sha256: d7932fa1e25a7541a1ec841e10b2bd3835becc37c4e66ca18c83adb37f3
 ### this commit ff064ef2 (open-url.exe 0565403a)
 
 === pr20 patched3 2026-12-15T13:48:03Z dom0 boot_id=7824a2b8-eb42-41a8-83e8-a7c58072aefd
-open-url.exe sha256: 0565403a57af033b8a05dd901f37a3d894aeb94c2d6ecc7d947e34d46d9a3bcb ver=4.2.2.0
+open-url.exe sha256: 0565403a57af033b8a05dd901f37a3d894aeb94c2d6ecc7d947e34d46d9a3bcb ver=<public-ip>
 --- the qube still answers: 2
 
 | # | request | exit | ms | started in the Windows qube / service log |
@@ -123,7 +123,7 @@ open-url.exe sha256: 0565403a57af033b8a05dd901f37a3d894aeb94c2d6ecc7d947e34d46d9
 ### stock again (open-url.exe d7932fa1)
 
 === pr20 stock3-again 2026-12-15T13:53:20Z dom0 boot_id=7824a2b8-eb42-41a8-83e8-a7c58072aefd
-open-url.exe sha256: d7932fa1e25a7541a1ec841e10b2bd3835becc37c4e66ca18c83adb37f3cfd42 ver=4.2.2.0
+open-url.exe sha256: d7932fa1e25a7541a1ec841e10b2bd3835becc37c4e66ca18c83adb37f3cfd42 ver=<public-ip>
 --- the qube still answers: 2
 
 | # | request | exit | ms | started in the Windows qube / service log |

@@ -199,7 +199,7 @@ The patterns, each in one sentence:
 
 ## 7. AI-assisted PRs from other contributors
 
-255 merged PRs from other contributors disclose AI use or come from accounts maintainers flagged for undisclosed use. Their non-empty bodies run 89/152/214 words against 15/34/66 for the norm; headings 14% against 1%, lists 35% against 7%, testing mentioned in 40% against 4%. Their commit bodies run 49/83/104 words against 15/31/54 for maintainers. They are merged when the change is right: hippalectryon-0 has 188 merged PRs at a median of 90 words, and Marek wrote "Most are nice, you clearly reviewed what LLM produced before submitting" ([qubes-devel msg06016](http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html)).
+255 merged PRs from other contributors disclose AI use or come from accounts maintainers flagged for undisclosed use. Their non-empty bodies run 89/152/214 words against 15/34/66 for the norm; headings 14% against 1%, lists 35% against 7%, testing mentioned in 40% against 4%. Their commit bodies run 49/83/104 words against 15/31/54 for maintainers. They are merged when the change is right: hippalectryon-0 has 188 merged PRs at a median of 90 words, and Marek wrote "Most are nice, you clearly reviewed what LLM produced before submitting" ([qubes-devel msg06016](http://www.mail-archive.com/<email>/msg06016.html)).
 
 What maintainers said about AI-written text:
 

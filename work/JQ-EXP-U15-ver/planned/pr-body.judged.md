@@ -124,9 +124,9 @@ Dec 13 01:56:08 host enable-firewall[4513]: 2026-12-13 01:56:08 - whonix-gateway
 250-status/bootstrap-phase=NOTICE BOOTSTRAP PROGRESS=100 TAG=done SUMMARY="Done"
 250-status/circuit-established=1
 250-network-liveness=up
-fetch through Tor (gateway SocksPort), attempt 1: curl exit 0 {"IsTor":true,"IP":"171.25.193.81"}
+fetch through Tor (gateway SocksPort), attempt 1: curl exit 0 {"IsTor":true,"IP":"<public-ip>"}
 $ qvm-run -p -u user anon-whonix 'curl -s --max-time 90 https://check.torproject.org/api/ip; echo'
-{"IsTor":true,"IP":"193.218.118.128"}
+{"IsTor":true,"IP":"<public-ip>"}
 ```
 
 </details>

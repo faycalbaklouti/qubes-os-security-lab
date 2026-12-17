@@ -47,7 +47,7 @@ The installed policy was evaluated with EXP-U7's `policy_matrix.py` for every se
 ## Duplicates and reporting
 
 - Checked our own submissions (`tracker/docs/submissions.md`: only freedomofpress/securedrop-workstation#2071 and #2070, about `copy_pub_key_to_usb`), the JUDGE-QUEUE, and GitHub search on securedrop-workstation and securedrop-client. None of the six findings is reported anywhere. Related upstream items: #1238, #677, #680, #1084, #2026, #2057, #1325 (workstation) and #2955, #3563 (client).
-- SecureDrop's `SECURITY.md`: "If you have found a vulnerability, please DO NOT file a public issue", report to security@freedom.press. None of these meets the security bar, and non-security submissions are stopped (14 Dec), so all six stay tracker-only. No judge item was queued and no `proof-for-publish/` folder was made. If the orchestrator wants to send anything, 01 and 06 go privately to security@freedom.press (06 bypasses a control that came from a Bugcrowd report). 02 fits a small public PR in the style of #2026 if non-security submissions reopen.
+- SecureDrop's `SECURITY.md`: "If you have found a vulnerability, please DO NOT file a public issue", report to <email>. None of these meets the security bar, and non-security submissions are stopped (14 Dec), so all six stay tracker-only. No judge item was queued and no `proof-for-publish/` folder was made. If the orchestrator wants to send anything, 01 and 06 go privately to <email> (06 bypasses a control that came from a Bugcrowd report). 02 fits a small public PR in the style of #2026 if non-security submissions reopen.
 - Publishing these notes in the public tracker before the project has seen 01 and 06 would go against its `SECURITY.md`. The orchestrator should decide that.
 
 ## Models

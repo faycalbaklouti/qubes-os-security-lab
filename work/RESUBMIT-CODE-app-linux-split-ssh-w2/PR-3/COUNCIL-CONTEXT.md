@@ -90,6 +90,6 @@ index c96dbc9..baac254 100755
 
 - The unit: `ExecStart=/usr/lib/split-ssh/start-agent %i`, `Restart=on-failure`, `RestartSec=5`.
 - `src/start-forwarder` reads its config with `VAULT=$(cat "$VAULT_FILE")` after a `[ ! -s ]` test, under `set -eu`.
-- Tests: `tests/splitssh/tests.py`, class `TC_00_Direct` on `SplitSSHBase` (8 tests). `setUp()` creates a vault and a client qube, generates `~/.ssh/identities.d/work/id_test` in the vault and starts `split-ssh-agent@work.service`.
+- Tests: `tests/splitssh/tests.py`, class `TC_00_Direct` on `SplitSSHBase` (8 tests). `setUp()` creates a vault and a client qube, generates `~/.ssh/identities.d/work/id_test` in the vault and starts `<email>`.
 - The issue QubesOS/qubes-issues#11396 carries `needs diagnosis`, `pr submitted`, `P: default`, `affects-4.3`.
 - `sem.txt` and `sepol-f44.txt` beside PLAN.md hold the shell and policy checks the plan cites.

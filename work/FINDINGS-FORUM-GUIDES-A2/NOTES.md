@@ -16,7 +16,7 @@ model: anthropic/claude-fable-5-1 (writer gate switched this lane from fable-5-2
   forum__9515__cuda-stubdomain-patch-r41, forum__guides__top10-dom0-xen-policy-checks). Decision: no advisory page,
   none of the three findings is sec (01 documentation gap, reader runs the privileged step; 02 no attacker, guide method;
   03 availability only). Tags bug:mid / bug:low / bug:low, reasons on the audit page.
-- style-check --kind issue: 0 FAIL 0 WARN on all five after revision (dnf5 version written as "version 5.2.17.0" so the
+- style-check --kind issue: 0 FAIL 0 WARN on all five after revision (dnf5 version written as "version <version>" so the
   IP detector skips it; "nested lab" replaced by "lab virtual machine"). render_md --check: 0 errors; WARN long table
   rows (>400 chars) in two tables, kept.
 - Scripts and small outputs copied from the mirror into the proof folders through the scrub function (see SUMMARY.md).

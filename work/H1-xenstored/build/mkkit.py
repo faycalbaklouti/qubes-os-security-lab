@@ -31,9 +31,9 @@ for f in os.listdir(out):
 git("format-patch", "-q", "--rfc", "--cover-letter", "--base=" + base,
     "--from=faycalbaklouti <uugzozefng@proton.me>",
     "--to=xen-devel@lists.xenproject.org",
-    "--cc=Juergen Gross <jgross@suse.com>",
-    "--cc=Julien Grall <julien@xen.org>",
-    "--cc=Anthony PERARD <anthony.perard@vates.tech>",
+    "--cc=Juergen Gross <email>",
+    "--cc=Julien Grall <email>",
+    "--cc=Anthony PERARD <email>",
     "--cc=security@xenproject.org",
     "-o", out, base + "..HEAD")
 

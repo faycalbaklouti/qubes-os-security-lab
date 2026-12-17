@@ -16,7 +16,7 @@ In a fresh Fedora-based vault (SELinux enforcing) with qubes-split-ssh installed
 mkdir -m 0700 -p ~/.ssh/identities.d/work && cd ~/.ssh/identities.d/work
 ssh-keygen -q -t ed25519 -N '' -f id_life
 echo '-t 30' > id_life.ssh-add-option
-sudo systemctl restart split-ssh-agent@work.service   # what the split_ssh Ansible role runs at every boot
+sudo systemctl restart <email>   # what the split_ssh Ansible role runs at every boot
 sleep 40; split-ssh list work
 sudo ausearch -m avc -ts boot -c start-agent
 ```

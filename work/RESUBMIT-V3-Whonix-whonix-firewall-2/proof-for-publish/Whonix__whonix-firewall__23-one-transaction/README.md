@@ -105,7 +105,7 @@ How long the lockdown takes, five runs each (`function/timing.log`). The host wa
   outer host and off in dom0. The gap lengths are timing numbers from this nested, CPU-loaded setup and will differ on
   real hardware. Whether probe packets leave doesn't depend on them.
 - AppVMs of the installed `whonix-gateway-18` and `whonix-workstation-18` templates: Debian 13.5, VM kernel 6.18.66-2,
-  nftables 1.1.3-1, helper-scripts 3:52.6-1, qubes-whonix 1:25.0-1, tor 0.4.9.11. The gateway sat behind
+  nftables 1.1.3-1, helper-scripts 3:52.6-1, qubes-whonix 1:25.0-1, tor <version>. The gateway sat behind
   sys-firewall, and the workstation used it as its net qube. Each build went into the running qube with `dpkg -i`,
   then the service was restarted. The templates stayed unchanged. IP forwarding was off on the gateway.
 - Failed restarts took 16 to 162 s here. That time goes to building and checking the new ruleset before the lockdown.

@@ -30,7 +30,7 @@ Audited all four targets in scope:
 - `proof-for-publish/linux__igb__vf-mac-filter-hijack-and-flr-leak/` -> publish before sending `planned/igb-vf-mac-filter-rfc.patch` (substitute `TRACKER_SHA`).
 - Judge queue items written to `/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/items/`:
   - `EXP-U41-pr1013-review-comment.json` (`kind: comment`, `target: QubesOS/qubes-core-admin#1013`)
-  - `EXP-U41-igb-vf-mac-filter-rfc.json` (`kind: mail`, `target: netdev@vger.kernel.org, intel-wired-lan@lists.osuosl.org`)
+  - `EXP-U41-igb-vf-mac-filter-rfc.json` (`kind: mail`, `target: netdev@vger.kernel.org, <email>`)
 - Supporting files: `findings.json`, `covered-clean.md`, `xe-message-table.md`, `xen-sriov-audit.md`, `pr1013-review-notes.md`, `finding-01/`..`finding-05/`, `bed-logs/`.
 
 ## Model & Verification Provenance

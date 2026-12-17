@@ -74,7 +74,7 @@ BOOTEOF
 
 echo "=== Smoke-testing vm_ctl.sh start smoke 22881 stock-debugn ==="
 "$LANE/scripts/vm_ctl.sh" start smoke 22881 stock-debugn
-ssh -i "$VM/vmkey" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 22881 root@127.0.0.1 \
+ssh -i "$VM/vmkey" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 22881 <email> \
   "xl info | grep -E 'xen_version|cc_compiler|xen_commandline'; xl list; lsmod | grep xen"
 "$LANE/scripts/vm_ctl.sh" stop smoke
 echo "SMOKE TEST PASSED 100%!"

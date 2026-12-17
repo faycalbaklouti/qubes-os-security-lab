@@ -12,7 +12,7 @@ Tested on Qubes OS 4.3.2 (nested in KVM) with packages built from main, this bra
 
 In dom0 all three builds behaved the same: qrexec-daemon, qubesdb-daemon and qubes-guid stayed idle when another qube stopped or theirs was paused, and exited within 2 s when their qube was killed with qrexec-daemon blocked on a full vchan. Stubdomains were not run. [Commands and logs](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/<TRACKER_SHA>/proofs/QubesOS__qubes-core-vchan-xen__49-rebase-866285a/README.md).
 
-No upstream kernel has the ioctl yet ([sent to xen-devel](https://lore.kernel.org/all/179702185684.2145175.6463388890604751600@proton.me/)); without it, a qube with restricted privcmd boots but a call into a killed peer still waits at 60 s.
+No upstream kernel has the ioctl yet ([sent to xen-devel](https://lore.kernel.org/all/<email>/)); without it, a qube with restricted privcmd boots but a call into a killed peer still waits at 60 s.
 
 Related to QubesOS/qubes-issues#9717
 

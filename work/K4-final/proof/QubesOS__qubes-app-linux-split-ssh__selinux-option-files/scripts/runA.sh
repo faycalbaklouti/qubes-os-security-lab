@@ -13,7 +13,7 @@ echo; echo "### A2. vault with four keys (three with option files, one without) 
 timeout 300 qvm-start $V
 vrun $V 'sh -s' < $D/v-prep.sh
 timeout 300 qvm-start $C
-vrun -u root $C "echo $V > /rw/config/split-ssh-vault; systemctl start split-ssh-forwarder@work.service; sleep 2; systemctl is-active split-ssh-forwarder@work.service"
+vrun -u root $C "echo $V > /rw/config/split-ssh-vault; systemctl start <email>; sleep 2; systemctl is-active <email>"
 echo; echo "### A3. SHIPPED: vault rebooted, keys loaded by the service at boot; 45 s later"
 timeout 200 qvm-shutdown --wait $V; timeout 300 qvm-start $V; sleep 45
 vault_state $V

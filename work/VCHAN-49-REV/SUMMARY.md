@@ -23,7 +23,7 @@ A maintainer-view read found nothing else to change. The NULL-handle guard (`!ct
 
 ## Kernel side
 
-The xen-devel thread holds only our own mails (RFC 0/2 Message-ID `179702185684.2145175.6463388890604751600@proton.me`, 1/2, 2/2, and the separate libxenvchan RFC), read from the shared inbox on 14 Dec at 06:05 UTC. Nobody replied, so the ioctl stays as sent (`'E'`, 8, `{unsigned dom, port, status}`). The test kernel's `xen-evtchn.ko` carries RFC 2/2 and the `evtchn.c` part of RFC 1/2; RFC 1/2's `events_base.c` part is in the core kernel and was not in the test kernel.
+The xen-devel thread holds only our own mails (RFC 0/2 Message-ID `<email>`, 1/2, 2/2, and the separate libxenvchan RFC), read from the shared inbox on 14 Dec at 06:05 UTC. Nobody replied, so the ioctl stays as sent (`'E'`, 8, `{unsigned dom, port, status}`). The test kernel's `xen-evtchn.ko` carries RFC 2/2 and the `evtchn.c` part of RFC 1/2; RFC 1/2's `events_base.c` part is in the core kernel and was not in the test kernel.
 
 ## Live re-read before queueing (14 Dec, about 12:00 UTC, GitHub API)
 

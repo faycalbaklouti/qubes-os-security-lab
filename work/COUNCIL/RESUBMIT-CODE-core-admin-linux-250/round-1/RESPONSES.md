@@ -20,7 +20,7 @@ after (new250 e07aaa1, tree d2f5b6ba) 4 files, 162+/53-. The diff shrank; nothin
    the new tests on main's code, which is also the head with both code files reverted, 5 failed.
 4. Blocking, permission under the 14 Dec stop. Accepted as the judge's decision, stated in the queue item: the stop on
    new non-security submissions; ben's steer to fix submitted PRs before opening new ones
-   (http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06014.html); #250 relates to the user-reported
+   (http://www.mail-archive.com/<email>/msg06014.html); #250 relates to the user-reported
    QubesOS/qubes-issues#10473 (P: major, updater GUI killed by OOM). If the judge reads the stop as covering
    revisions, the branch stays unpublished.
 5. Non-blocking points: parsing stays in `QubeConnection._collect_stderr()` and printing in `SimpleTerminalBar`; the

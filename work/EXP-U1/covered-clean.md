@@ -3,7 +3,7 @@
 Versions are the ones installed on the bare-metal Qubes OS 4.3.2 host (queried read-only, 12 Dec 2026):
 qubes-core-dom0-linux 4.3.26 (`261db2ec539d`), qubes-core-admin-client 4.3.36 (`57a4b6c6baff`),
 qubes-rpm-oxide 0.2.9 (`7d453a288966`), qubes-mgmt-salt-dom0-update 4.3.5 (`0d17a8385d43`),
-rpm 4.20.1 (`c8dc5ea575a2`), rpm-sequoia 1.7.0, dnf5 / libdnf5 5.2.17.0 (`043c5d1152a5`),
+rpm 4.20.1 (`c8dc5ea575a2`), rpm-sequoia 1.7.0, dnf5 / libdnf5 <public-ip> (`043c5d1152a5`),
 createrepo_c 1.2.0 (`7085e047dc9f`), libsolv 0.7.35, librepo 1.20.0, libarchive 3.7.4, tar 1.35.
 
 Each entry says how it was checked: "run" means the real shipped binaries were executed in a Fedora 41
@@ -57,7 +57,7 @@ The mutations are random, not coverage-guided, so this is a sanity check of the 
 ### 3. Swapping files after dnf's confirmation prompt fails closed (run, E1)
 
 The tracker's `verification/adversarial-review/04-cross-software-interactions.md` item 10 says a second
-`qubes.ReceiveUpdates` call can substitute packages after the user confirmed. With dnf5 5.2.17.0 this
+`qubes.ReceiveUpdates` call can substitute packages after the user confirmed. With dnf5 <public-ip> this
 did not work in the test. dnf5 copies each package from the `file://` repository into its cache and
 compares it with the checksum from the repodata it loaded before the prompt (`work/e1-swap.log`):
 

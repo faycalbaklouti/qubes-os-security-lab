@@ -5,7 +5,7 @@ VM="$BASE/vm"; LOGDIR="$BASE/logs"; mkdir -p "$LOGDIR"
 port="${1:-24551}"; inst="step1-trace"
 cleanup() { "$BASE/vm_ctl.sh" stop "$inst" 2>/dev/null || true; }
 trap cleanup EXIT
-SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -p $port root@127.0.0.1"
+SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -p $port <email>"
 {
 echo "=== EXP-U55 STEP 1: Guest-only MSI-X unmap & read trace ==="
 echo "L0_host=$(hostname) L0_boot_id=$(cat /proc/sys/kernel/random/boot_id) ksm_run=$(cat /sys/kernel/mm/ksm/run) build=stock-dbg xen_sha256=$(sha256sum $BASE/builds/stock-dbg/xen.gz | cut -c1-16) utc=$(date -u +%FT%TZ)"

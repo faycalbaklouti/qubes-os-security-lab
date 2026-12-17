@@ -24,7 +24,7 @@ step. Don't push without the new body.
 
 5. Push once:
 
-       git push --force-with-lease=fix/admin-events-features-request:c15d3ca229fe20f78dc8081f69bd0a73686f367f git@github.com:faycalbaklouti/qubes-core-admin.git HEAD:fix/admin-events-features-request
+       git push --force-with-lease=fix/admin-events-features-request:c15d3ca229fe20f78dc8081f69bd0a73686f367f <email>:faycalbaklouti/qubes-core-admin.git HEAD:fix/admin-events-features-request
 
 6. Title: `api/admin: do not send features-request on admin.Events [bug:mid]`. Body: from `PR-1022/FACTS.md`, checked with D6 and
    `style-check --kind pr-body --repo QubesOS/qubes-core-admin --title "<title>"`.

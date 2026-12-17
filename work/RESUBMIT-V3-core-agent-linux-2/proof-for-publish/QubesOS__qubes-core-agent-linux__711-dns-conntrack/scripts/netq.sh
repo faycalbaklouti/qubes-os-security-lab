@@ -11,8 +11,8 @@ versions)
     else rpm -q qubes-core-agent-networking nftables conntrack-tools NetworkManager; fi
     echo "systemd-resolved: $(systemctl is-active systemd-resolved)"
     sha256sum $S
-    echo "[the script's runs while the qube started: journal of qubes-network-uplink@eth0.service and qubes-network.service]"
-    journalctl -b -u 'qubes-network-uplink@eth0.service' -u qubes-network.service --no-pager -o cat | tail -9
+    echo "[the script's runs while the qube started: journal of <email> and qubes-network.service]"
+    journalctl -b -u '<email>' -u qubes-network.service --no-pager -o cat | tail -9
     ;;
 show)
     echo "--- net qube: $1"

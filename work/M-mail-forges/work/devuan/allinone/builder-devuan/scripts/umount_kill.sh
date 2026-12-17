@@ -1,7 +1,7 @@
 #!/bin/bash -e
 
 #
-# Written by Jason Mehring (nrgaway@gmail.com) 
+# Written by Jason Mehring (<email>) 
 # 
 # Kills any processes within the mounted location and 
 # unmounts any mounts active within.

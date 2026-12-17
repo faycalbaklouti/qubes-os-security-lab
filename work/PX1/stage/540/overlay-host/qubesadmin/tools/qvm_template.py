@@ -1,7 +1,7 @@
 #
 # The Qubes OS Project, https://www.qubes-os.org/
 #
-# Copyright (C) 2019  WillyPillow <wp@nerde.pw>
+# Copyright (C) 2019  WillyPillow <email>
 #
 # This program is free software; you can redistribute it and/or modify
 # it under the terms of the GNU Lesser General Public License as published by

@@ -1,7 +1,7 @@
 set -u
 rm -f /tmp/foot_typed.txt /tmp/labwc.log /tmp/foot.log
 install -d -o user -g user -m 700 /run/user/1000
-systemctl stop getty@tty1.service; chvt 1
+systemctl stop <email>; chvt 1
 modprobe uinput
 python3 - <<'PY'
 import evdev, os, subprocess, time

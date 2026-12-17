@@ -4,7 +4,7 @@ Sent Mon, 14 Dec 2026 20:44:35 +0100 (19:44:35 UTC) by the mail judge for MAIL-G
 
 | | |
 |---|---|
-| hsend.py | `sent <179727746935.1831320.1821300659309695975@proton.me> refused={}` |
+| hsend.py | `sent <email> refused={}` |
 | Sent folder | uid 131, From/To/Cc/Subject as below, one text/plain utf-8 part, body identical to the text below (2800 bytes, 42 lines) |
 | Tracker commit | https://github.com/faycalbaklouti/qubes-os-security-lab/commit/9ea408293bd89471c9e111aab08d9a2ab1bb94af |
 
@@ -12,16 +12,16 @@ Headers of the message hsend.py built and sent:
 
 ```
 From: faycalbaklouti <uugzozefng@proton.me>
-To: Leo Sandoval <lsandova@redhat.com>
-Cc: Marta Lewandowska <mlewando@redhat.com>
+To: Leo Sandoval <email>
+Cc: Marta Lewandowska <email>
 Subject: Re: Fwd: [RFC PATCH] loader/multiboot_elfxx: reject p_filesz >
  p_memsz and wrapping segment end
 Date: Mon, 14 Dec 2026 19:44:29 -0000
-Message-ID: <179727746935.1831320.1821300659309695975@proton.me>
+Message-ID: <email>
 In-Reply-To:
- <CACF7NTgYjxai=YitXLyVoZq=-R4jMRFg0WZ9LoJj_7Ab0pWPiQ@mail.gmail.com>
+ <CACF7NTgYjxai=YitXLyVoZq=<email>>
 References:
- <CACF7NTgYjxai=YitXLyVoZq=-R4jMRFg0WZ9LoJj_7Ab0pWPiQ@mail.gmail.com>
+ <CACF7NTgYjxai=YitXLyVoZq=<email>>
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
 MIME-Version: 1.0
@@ -61,11 +61,11 @@ https://raw.githubusercontent.com/faycalbaklouti/qubes-os-security-lab/9ea408293
 Test write-up and boot logs for both:
 https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9ea408293bd89471c9e111aab08d9a2ab1bb94af/proofs/gnu-grub__grub__multiboot-xen-cmdline/README.md
 
-> One more thing: the gnu-devel@gnu.org mailing list has been deprecated
+> One more thing: the <email> mailing list has been deprecated
 
 The mail you forwarded is an earlier version of the first patch, sent
-to grub-devel@gnu.org. I won't use that list again. On 12 Dec I sent
-both patches as a series to grub-devel@lists.freedesktop.org, with you
+to <email>. I won't use that list again. On 12 Dec I sent
+both patches as a series to <email>, with you
 and Marta on Cc. CONTRIBUTING says the freedesktop list doesn't take
 code either. The freedesktop archive has my follow-up with the test
 results, but not the series.
@@ -79,7 +79,7 @@ Written with AI assistance.
 - Judge session: Claude Opus 5.5 (`anthropic/claude-opus-5-5`, PI_MODEL), no refusal fallback in the session; it wrote none of the text.
 - Authorship: lane MAIL-GILBERT-GRUB transcripts on the lane host, `message_end` events of assistant messages: attempt 1 38, attempt 2 45, attempt 3 72, all `claude-fable-5-2` (direct and gateway routes; 26 of them ended in a provider error with no text). No other model.
 - Council: COUNCIL/MAIL-GILBERT-GRUB-LEO rounds 1-4 and COUNCIL/MAIL-GILBERT-GRUB rounds 1-4 each have PROMPT.md, SUMMARY.md and RESPONSES.md; both round 4 `RESULT: clean (3 valid critiques, 0 blocking points)`. The round-4 input texts have the same sha256 as the files sent (52c8b25d... and 632cbeaf...). council.py does not record the critics' real models, so the critic sessions in the omo session store were counted: Leo round 4 GPT 6.3 Astra 11/11, Gemini 4 Neon 8/8, Claude Opus 5.5 6/6; Mike round 4 GPT 6.3 Astra 12/12, Gemini 4 Neon 9/9, Claude Opus 5.5 4/4. Two families other than the author's reviewed each text.
-- Duplicates: nothing in ACTIONS.md or sent-ids.txt; IMAP Sent since 12 Dec (27 messages) and All Mail since 12 Dec hold only the 12 Dec follow-up <179707812793.3310668.7475098066016758014@proton.me> for GRUB; no queue item claimed, done or held for either target.
+- Duplicates: nothing in ACTIONS.md or sent-ids.txt; IMAP Sent since 12 Dec (27 messages) and All Mail since 12 Dec hold only the 12 Dec follow-up <email> for GRUB; no queue item claimed, done or held for either target.
 - Newer replies: INBOX since 14 Dec held only Mike (uid 64, 16:40 UTC) and Leo (uid 65, 16:52 UTC) for GRUB, checked at 19:35 and again at 19:43 UTC; the lore.freedesktop.org thread of Mike's mail had 2 messages (our follow-up and Mike's).
 - Publication: tracker commit 9ea408293bd89471c9e111aab08d9a2ab1bb94af (parent 32f9e19), pushed with gate_push.py under .tracker.lock after a fast-forward fetch; it adds only proofs/gnu-grub__grub__multiboot-xen-cmdline/patches/0001-loader-multiboot_elfxx-Reject-p_filesz-p_memsz-and-w.patch (sha256 95e4f617...) and 0002-kern-xen-cmdline-Fix-allocation-failure-checks.patch (sha256 219a40f7...), same bytes as the lane's proof-for-publish copies; index check, 10 tests, staged-path scan and exact-secret scan passed. Commit subject checked with `style-check --kind commit-msg` (0 failures).
 - Proof README at 9ea408293bd89471c9e111aab08d9a2ab1bb94af: no line matches security, severity, CVE, vulnerab, exploit, attacker, [sec or [bug.

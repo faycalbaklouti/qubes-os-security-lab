@@ -106,7 +106,7 @@ N8 AI policy gate: FIXED in PLAN.md: no AI policy in README.rst or docs/, AI-dis
   (9368c896, 1b4259cc, 375e6cb9, 54b362cd, ec7b7cd9).
 N9 how it gets posted: FIXED in the queue item: needs a freedesktop GitLab account with fork rights, obtained
   without getting around any verification step; fallback is the patch by mail to
-  virglrenderer-devel@lists.freedesktop.org (README.rst names the list); tracker publication either way.
+  <email> (README.rst names the list); tracker publication either way.
 N10 QEMU wording: FIXED (astra N5). N11 1.3.0 + fix arm: FIXED (astra B4).
 N12 Fixes clause: FIXED (astra B4). N13 proof link: FIXED (astra N7).
 N14 problem sentence: FIXED (astra N4). N15 W9 terms: FIXED (Gemini N6).

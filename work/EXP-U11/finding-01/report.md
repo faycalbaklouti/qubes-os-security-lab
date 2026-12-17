@@ -19,7 +19,7 @@ The same path is also taken for a GSO-marked packet in which no TCP header was p
 
 Only the network backend of the Windows qube, so a compromised NetVM (`sys-firewall`, `sys-net`, a VPN qube). A normal Linux netback does not produce such packets: the Linux IP stack drops packets whose total length is smaller than the header and trims them to that length before forwarding, and netback only adds GSO info to TCP. I did not find a way for a remote network peer or another AppVM to get such a frame through an honest NetVM.
 
-Affected setup: a Windows qube with Qubes Windows Tools and the optional "Xen PV network drivers" feature, attached to a NetVM. QWT is opt-in. On the test qube (QWT 4.3.0-1, no NetVM) `xenvif.inf` and `xennet.inf` 9.1.0.0 are staged in the driver store (`live/t3-drivers.log`), so they bind when a NetVM is attached.
+Affected setup: a Windows qube with Qubes Windows Tools and the optional "Xen PV network drivers" feature, attached to a NetVM. QWT is opt-in. On the test qube (QWT 4.3.0-1, no NetVM) `xenvif.inf` and `xennet.inf` <public-ip> are staged in the driver store (`live/t3-drivers.log`), so they bind when a NetVM is attached.
 
 ## Impact, stated carefully
 

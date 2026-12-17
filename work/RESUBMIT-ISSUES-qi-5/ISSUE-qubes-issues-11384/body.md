@@ -14,7 +14,7 @@ The devices widget renders markup in USB device names instead of showing them as
    qubesdb-write /qubes-usb-devices/1-9/desc 'dead:beef <span\x20foreground="red"\x20size="xx-large"><b>FAKE\x20DOM0</b></span>\x20&amp;\x20"USB" Disk SER123' /qubes-usb-devices/1-9/usb-ver 2 /qubes-usb-devices/1-9/interfaces :080650: /qubes-usb-devices ''
    ```
 
-2. In dom0, restart the devices widget: `systemctl --user restart qubes-widget@qui-devices.service`.
+2. In dom0, restart the devices widget: `systemctl --user restart <email>`.
 3. Click the devices icon in the tray.
 4. Hover over the new USB row to open its submenu.
 

@@ -12,7 +12,7 @@ EXP-U60/SUMMARY.md section 2 (12:45 UTC: no xen.git staging commit up to 217b999
 Step 1, mailbox: FIRST is Sent UID 1, 2026-12-02 14:08:14 UTC, To security@xenproject.org, Cc security@qubes-os.org,
 Subject "Xen 4.19.6 / staging Ring -1 & Toolstack Vulnerabilities: ioreq P2M Host-Page UAF (live-verified), HVM Grant
 Type-Safety Break, vcpu_time UAF & Host Panics (with patches)". LAST is Sent UID 11, 2026-12-10 03:21:11 UTC, same To
-and Cc, Subject "Re: " plus the same subject, Message-ID <179687284632.633324.8056742873184815204@proton.me>.
+and Cc, Subject "Re: " plus the same subject, Message-ID <email>.
 Discrepancy for the record: send-command.txt says LAST's subject ends "(ioreq)"; the real subject ends "(with patches)".
 Date, time, To and Cc match and it is the only mail at that second, so it is LAST.
 

@@ -26,7 +26,7 @@ text. The record is message 69 of
 | --- | --- |
 | SeaBIOS git, master 28aa4634 (2026-10-22) | No commit about measuring CBFS payloads. The last change to `src/boot.c`, `src/fw/coreboot.c` or `src/tcgbios.c` is 1602647f (2024-12-24, boot menu). `cbfs_run_payload()` last changed in 2013 (4158c8cc). |
 | SeaBIOS Gerrit | One open change: 96058 "tcgbios: preserve inherited TPM2 event log under coreboot" (updated 2026-10-06). It is about the event log, not the payload, but it touches the same code, so the next writer should read it. No SeaBIOS change since 2026-12-01. |
-| seabios@seabios.org archive | Not conclusive. A web search for "cbfs tpm" found only a 2018 TPM 2.0 thread, and the December 2026 page has nothing related. The scripted searches got no usable result pages, and the threads API timed out. |
+| <email> archive | Not conclusive. A web search for "cbfs tpm" found only a 2018 TPM 2.0 thread, and the December 2026 page has nothing related. The scripted searches got no usable result pages, and the threads API timed out. |
 | Tracker `docs/submissions.md` (16daf53b) | No SeaBIOS, coreboot, CBFS or tcgbios entry. |
 | JUDGE-QUEUE (checked again 22:44Z) | Only the verifier's EXP-U64-ver-seabios-cbfs-payload-mail (its items/ JSON and held/ note). Nothing from EXP-U64-F02-WRITER or this lane in items/, claimed/, done/ or held/. |
 

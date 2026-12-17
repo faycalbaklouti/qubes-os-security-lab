@@ -19,7 +19,7 @@ it on the hosts named below. It is not a proof of absence.
 | `dracut` | 103-4.fc41 | dom0 and the installer initrd of the ISO |
 | `cryptsetup` | 2.8.1-1.fc41 | dom0 |
 | `usbguard` | 1.1.3-2.fc41 | dom0 |
-| `rpm`, `dnf5` | 4.20.1-1.fc41, 5.2.17.0-1.fc41 | dom0 |
+| `rpm`, `dnf5` | 4.20.1-1.fc41, <public-ip>-1.fc41 | dom0 |
 | kernel | 6.18.66-2.qubes.fc41 | dom0 (`/boot/config-*`) |
 
 Caveat on the hosts: the two bare-metal hosts carry a lab file

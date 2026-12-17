@@ -22,11 +22,11 @@ capture p1-1-before 15 $ORIG $B
 step qubes-prefs default_netvm $B; sleep 5
 netstate $QUBES
 capture p1-2-after-change 15 $ORIG $B
-echo "    curl http://1.1.1.1/: $(curls)"
+echo "    curl http://<public-ip>/: $(curls)"
 step qubes-prefs default_netvm $ORIG; sleep 5
 netstate $QUBES
 capture p1-3-after-change-back 15 $ORIG $B
-echo "    curl http://1.1.1.1/: $(curls)"
+echo "    curl http://<public-ip>/: $(curls)"
 echo "#### part 2: the same change while an HVM that uses its emulated network card also runs on the default netvm"
 echo "lab only: $HVMPV stopped before part 2 to save CPU and memory in the nested lab"
 qvm-shutdown --wait --timeout 120 $HVMPV
@@ -38,7 +38,7 @@ step qubes-prefs default_netvm $B
 echo "    default_netvm is now $(qubes-prefs default_netvm)"
 netstate $QUBES
 capture p2-2-after-attempt 20 $ORIG $B
-echo "    curl http://1.1.1.1/: $(curls)"
+echo "    curl http://<public-ip>/: $(curls)"
 echo "#### part 3: set the netvm the emulated-card HVM already uses, then reset it to the default"
 step qvm-prefs $HVM netvm "$(qubes-prefs default_netvm)"
 step qvm-prefs --default $HVM netvm

@@ -13,7 +13,7 @@ An attacker who gets a malicious USB device plugged into a journalist's workstat
 ## Why it works
 
 - The event handler of the daemon (`on_usb_added()` in `files/securedrop-usb-attach.py`) attaches a device when any one interface is storage or printer. The udev rule it replaced in 1.9.1 matched any interface too (`ENV{ID_USB_INTERFACES}=="*:0806??:*"`), so the behaviour is older than 1.9.1.
-- Debian enables a getty on tty1, and the Qubes switch for console gettys never applies to it. That switch is a drop-in in `getty@tty.service.d`, which systemd reads only for a unit named `getty@tty.service`. So tty1 always shows a login prompt (`logs/template-debian-13-minimal-offline.log`, `logs/f04b.log`).
+- Debian enables a getty on tty1, and the Qubes switch for console gettys never applies to it. That switch is a drop-in in `<email>`, which systemd reads only for a unit named `<email>`. So tty1 always shows a login prompt (`logs/template-debian-13-minimal-offline.log`, `logs/f04b.log`).
 - The shipped minimal Debian template locks the `user` account, with `user:!` in its shadow file. The provisioning state `upgrade-all-packages` runs a dist-upgrade, which moves qubes-core-agent from 4.3.46 to 4.3.48. Its preinst then clears the locked password on purpose, for console logins (qubes-issues#1130). Debian PAM accepts the blank password through `nullok`, and the log shows `after dist-upgrade: user NP`.
 - The base template state installs `qubes-vm-recommended`, which pulls in passwordless sudo. The log lists `(ALL) ... NOPASSWD: ALL` for `user`.
 

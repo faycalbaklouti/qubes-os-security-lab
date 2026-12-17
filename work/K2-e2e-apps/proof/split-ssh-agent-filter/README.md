@@ -1,6 +1,6 @@
 # split-ssh: filtering proxy for qubes.SshAgent (end-to-end proof)
 
-With the current package, `qubes.SshAgent` connects a client qube straight to the vault's `ssh-agent` with `socat`, so a client can send any agent request. The three patches replace `socat` with a small filter that forwards only key listing, signing and the `session-bind@openssh.com` extension. Tested live on bare-metal Qubes OS 4.3.2 with real `ssh` logins. This is hardening; no key disclosure is involved.
+With the current package, `qubes.SshAgent` connects a client qube straight to the vault's `ssh-agent` with `socat`, so a client can send any agent request. The three patches replace `socat` with a small filter that forwards only key listing, signing and the `<email>` extension. Tested live on bare-metal Qubes OS 4.3.2 with real `ssh` logins. This is hardening; no key disclosure is involved.
 
 ## Environment
 

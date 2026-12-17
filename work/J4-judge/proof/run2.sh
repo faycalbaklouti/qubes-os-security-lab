@@ -2,7 +2,7 @@
 # J4 run 2: the client's view through qrexec. Shipped 1.1.0 at boot, after the user's reload, then main + one-line fix (RPM) at boot.
 D=/root/e2e/J4; V=e2e-j4-vault; C=e2e-j4-client; T=e2e-j4-tpl; P=/etc/qubes/policy.d/30-e2e-j4-split-ssh.policy
 vrun() { timeout 120 qvm-run -p --no-gui "$@"; }
-vault_state() { vrun $V 'echo "vault: $(rpm -q qubes-split-ssh), getenforce $(getenforce), agent service active since $(systemctl show -p ActiveEnterTimestamp --value split-ssh-agent@work.service), now $(date -u +%T)"; echo "\$ split-ssh list work"; split-ssh list work'; vrun -u root $V 'echo "AVC denials for start-agent this boot: $(journalctl -b --no-pager | grep AVC | grep -c start-agent)"'; }
+vault_state() { vrun $V 'echo "vault: $(rpm -q qubes-split-ssh), getenforce $(getenforce), agent service active since $(systemctl show -p ActiveEnterTimestamp --value <email>), now $(date -u +%T)"; echo "\$ split-ssh list work"; split-ssh list work'; vrun -u root $V 'echo "AVC denials for start-agent this boot: $(journalctl -b --no-pager | grep AVC | grep -c start-agent)"'; }
 {
 echo "## run2 $(date -u)  dom0: $(cat /etc/qubes-release), $(rpm -q qubes-core-dom0), Xen $(xl info | awk '/xen_version/{print $3}')"
 echo "qubes.SshAgent +work $C $V allow" > $P; echo "\$ cat $P"; cat $P
@@ -11,7 +11,7 @@ timeout 300 qvm-start $V 2>/dev/null
 # a host key for github.com so that "-h github.com" can be applied (GitHub's published ed25519 host key)
 vrun $V 'echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > ~/.ssh/known_hosts; cd ~/.ssh/identities.d/work; for k in id_confirm id_life id_dest; do echo "$k.ssh-add-option: $(cat $k.ssh-add-option)"; done'
 timeout 300 qvm-start $C
-vrun -u root $C "echo $V > /rw/config/split-ssh-vault; systemctl start split-ssh-forwarder@work.service; sleep 2; systemctl is-active split-ssh-forwarder@work.service"
+vrun -u root $C "echo $V > /rw/config/split-ssh-vault; systemctl start <email>; sleep 2; systemctl is-active <email>"
 
 echo; echo "### A. SHIPPED qubes-split-ssh-1.1.0-1.fc44: vault rebooted, keys loaded by the service at boot; 45 s later"
 timeout 200 qvm-shutdown --wait $V; timeout 300 qvm-start $V; sleep 45
@@ -32,7 +32,7 @@ timeout 200 qvm-shutdown --wait $T
 
 echo; echo "### C. FIXED package: vault booted, keys loaded by the service at boot; 10 s later"
 timeout 300 qvm-start $V; timeout 300 qvm-start $C
-vrun -u root $C "systemctl start split-ssh-forwarder@work.service"; sleep 10
+vrun -u root $C "systemctl start <email>"; sleep 10
 vault_state
 vrun $C 'sh -s' < $D/c-obs.sh
 echo; echo "### C2. FIXED package: 40 s later (the -t 30 key should be gone)"

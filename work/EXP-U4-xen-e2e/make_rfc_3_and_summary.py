@@ -13,10 +13,10 @@ patch03_diff = (BASE / "patches/03-xen-staging-hpet-isr-race.patch").read_text()
 proof03_url = "https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c7b2f1ee9ef4b05b13f821cdf1c36cda64c938a8/proofs/xenproject__xen__hpet-isr-race/README.md"
 
 (d03 / "recipients.txt").write_text("""to: xen-devel@lists.xenproject.org
-cc: Jan Beulich <jbeulich@suse.com>
-cc: Andrew Cooper <andrew.cooper3@citrix.com>
-cc: "Roger Pau Monné" <roger.pau@amd.com>
-cc: Teddy Astie <teddy.astie@vates.tech>
+cc: Jan Beulich <email>
+cc: Andrew Cooper <email>
+cc: "Roger Pau Monné" <email>
+cc: Teddy Astie <email>
 """)
 
 (d03 / "0001-x86-hpet-handle-concurrent-level-timer-re-arming-in-.patch").write_text(f"""From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001

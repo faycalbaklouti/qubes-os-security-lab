@@ -24,9 +24,9 @@ nftables-1.1.6-2.fc44.x86_64
                 "kernel": "/var/lib/qubes/vm-kernels/e2e-l6-dns-base/vmlinuz",
 59ae6ee6da1a7c73f78571a0812fba95d994dee60d6d65e7f4f13513c1a5aa92  /var/lib/qubes/vm-kernels/e2e-l6-dns-base/vmlinuz
 client_ip=10.137.0.64 dns_domid=1445
-1_allowed_example_com: OK(rcode=0 an=1 addrs=['93.184.215.14'])
+1_allowed_example_com: OK(rcode=0 an=1 addrs=['<public-ip>'])
 2_blocked_direct: OK(rcode=0 an=1 addrs=['127.0.0.1'])
-3a_sport53111_allowed_first: OK(rcode=0 an=1 addrs=['93.184.215.14'])
+3a_sport53111_allowed_first: OK(rcode=0 an=1 addrs=['<public-ip>'])
 3b_sport53111_blocked_reused: OK(rcode=0 an=1 addrs=['198.51.100.99'])
 4_sent_spoofed_src_10.137.0.250: 2 packets sent
 5a_udp5353_blocked_dns: OK(rcode=0 an=1 addrs=['127.0.0.1'])
@@ -84,9 +84,9 @@ client_ip=10.137.0.64 dns_domid=1445
                 "kernel": "/var/lib/qubes/vm-kernels/e2e-l6-dns-head/vmlinuz",
 16df72c6bb0c674b55ec485c39e3b54182a4deedaa0790866d3d8d342b87c206  /var/lib/qubes/vm-kernels/e2e-l6-dns-head/vmlinuz
 client_ip=10.137.0.64 dns_domid=1451
-1_allowed_example_com: OK(rcode=0 an=1 addrs=['93.184.215.14'])
+1_allowed_example_com: OK(rcode=0 an=1 addrs=['<public-ip>'])
 2_blocked_direct: OK(rcode=0 an=1 addrs=['127.0.0.1'])
-3a_sport53111_allowed_first: OK(rcode=0 an=1 addrs=['93.184.215.14'])
+3a_sport53111_allowed_first: OK(rcode=0 an=1 addrs=['<public-ip>'])
 3b_sport53111_blocked_reused: OK(rcode=0 an=1 addrs=['127.0.0.1'])
 4_sent_spoofed_src_10.137.0.250: 2 packets sent
 5a_udp5353_blocked_dns: OK(rcode=0 an=1 addrs=['127.0.0.1'])

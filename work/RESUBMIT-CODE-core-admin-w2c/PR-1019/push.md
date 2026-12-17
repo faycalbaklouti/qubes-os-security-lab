@@ -24,7 +24,7 @@ step. Don't push without the new body.
 
 5. Push once:
 
-       git push --force-with-lease=api-empty-payload-set:4ab58507bd9bac597ef6651150616e58ef10f0b0 git@github.com:faycalbaklouti/qubes-core-admin.git HEAD:api-empty-payload-set
+       git push --force-with-lease=api-empty-payload-set:4ab58507bd9bac597ef6651150616e58ef10f0b0 <email>:faycalbaklouti/qubes-core-admin.git HEAD:api-empty-payload-set
 
 6. Title: `Allow empty payload in firewall.Set and notes.Set [bug:mid]`. Body: from `PR-1019/FACTS.md`, checked with D6 and
    `style-check --kind pr-body --repo QubesOS/qubes-core-admin --title "<title>"`.

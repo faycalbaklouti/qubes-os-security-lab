@@ -13,7 +13,7 @@ rpm -q qubes-core-dom0
 qvm-shutdown --wait --timeout 120 $VM 2>/dev/null; qvm-prefs $VM netvm $A
 qvm-start $VM && echo "  $(ts) started, domid $(xl domid $VM), stubdomain domid $(xl domid $VM-dm)"
 echo "  stubdomain device/vif: [$(xenstore-list /local/domain/$(xl domid $VM-dm)/device/vif 2>/dev/null | tr '\n' ' ')]; guest NICs: $(qvm-run -p -u root $VM 'for i in /sys/class/net/eth*; do echo -n "$(basename $i)=$(readlink $i/device/driver | sed s#.*/##) "; done' 2>/dev/null)"
-qvm-run -p -u root $VM '(setsid bash -c "while :; do echo regress > /dev/udp/9.9.9.9/9999 2>/dev/null; sleep 1; done" </dev/null >/dev/null 2>&1 &); sleep 1; pgrep -fc "dev/udp/9.9.9.9" | sed "s/^/  UDP loop processes: /"' 2>&1
+qvm-run -p -u root $VM '(setsid bash -c "while :; do echo regress > /dev/udp/<public-ip>/9999 2>/dev/null; sleep 1; done" </dev/null >/dev/null 2>&1 &); sleep 1; pgrep -fc "dev/udp/<public-ip>" | sed "s/^/  UDP loop processes: /"' 2>&1
 cap 1-netvm-fwa
 echo "### $(ts) qvm-prefs $VM netvm $B"; qvm-prefs $VM netvm $B; echo "    exit code $?"
 sleep 8

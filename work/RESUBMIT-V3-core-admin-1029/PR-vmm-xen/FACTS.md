@@ -43,7 +43,7 @@ Stock Xen 4.19.6-7 and stubdomain 4.3.4-1:
 ### 20:05:05 qvm-prefs test-hvm netvm net-b
     exit code 0 after 10.2 s
     test-hvm-dm   stubdomain domid 4309 vif: backend-domid=4290 state=4   device/vif: [0 ]
-  20:05:37 capture 2-after-netvm-fwb: UDP packets to 9.9.9.9:9999 arriving in each net qube during 20 s, by sending qube
+  20:05:37 capture 2-after-netvm-fwb: UDP packets to <public-ip>:9999 arriving in each net qube during 20 s, by sending qube
     in net-a    hvm=20
     in net-b    hvm=0
 ```
@@ -54,14 +54,14 @@ With this patch and the stubdomain change:
 ### 20:21:45 qvm-prefs test-hvm netvm net-b
     exit code 0 after 10.3 s
     test-hvm-dm   stubdomain domid 4323 vif: backend-domid=4291 state=4   device/vif: [0 ]
-  20:22:17 capture 2-after-netvm-fwb: UDP packets to 9.9.9.9:9999 arriving in each net qube during 20 s, by sending qube
+  20:22:17 capture 2-after-netvm-fwb: UDP packets to <public-ip>:9999 arriving in each net qube during 20 s, by sending qube
     in net-a    hvm=0
     in net-b    hvm=20
     curl http://10.137.0.14:8000/ (net-b gateway): 200; http://10.137.0.12:8000/ (uplink qube, two hops): 200
 ### 20:22:20 qvm-prefs test-hvm netvm ''
     exit code 0 after 10.3 s
     test-hvm-dm   stubdomain domid 4323 vif:  device/vif: []
-  20:22:53 capture 3-after-netvm-none: UDP packets to 9.9.9.9:9999 arriving in each net qube during 20 s, by sending qube
+  20:22:53 capture 3-after-netvm-none: UDP packets to <public-ip>:9999 arriving in each net qube during 20 s, by sending qube
     in net-a    hvm=0
     in net-b    hvm=0
 ```
@@ -72,7 +72,7 @@ PV-driver HVM with both changes (its stubdomain drops the new vif; the route in 
 ### 20:28:02 qvm-prefs test-hvm-pv netvm net-b
     test-hvm-pv-dm stubdomain domid 4331 vif: backend-domid=4291 state=-1   device/vif: []
     net-b: route for 10.137.0.21 (test-hvm-pv): 10.137.0.21 dev vif4330.0 scope link metric 28422 ;
-  20:28:23 capture hvmpv-2-after-netvm-fwb: UDP packets to 9.9.9.9:9999 arriving in each net qube during 15 s, by sending qube
+  20:28:23 capture hvmpv-2-after-netvm-fwb: UDP packets to <public-ip>:9999 arriving in each net qube during 15 s, by sending qube
     in net-a    hvmpv=0
     in net-b    hvmpv=15
 ```
@@ -82,7 +82,7 @@ Stock packages again:
 ```
 ### 20:36:51 qvm-prefs test-hvm netvm net-b
     test-hvm-dm   stubdomain domid 4343 vif: backend-domid=4290 state=4   device/vif: [0 ]
-  20:37:23 capture 2-after-netvm-fwb: UDP packets to 9.9.9.9:9999 arriving in each net qube during 20 s, by sending qube
+  20:37:23 capture 2-after-netvm-fwb: UDP packets to <public-ip>:9999 arriving in each net qube during 20 s, by sending qube
     in net-a    hvm=21
     in net-b    hvm=0
 ```

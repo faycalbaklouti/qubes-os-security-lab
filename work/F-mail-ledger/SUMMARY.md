@@ -19,7 +19,7 @@ The sashiko-bot reviewed usbip v1 (4 mails, 05:07 to 05:12 UTC). It found two re
 | **usbip v2 (5), sent 05:36 UTC** | **Not on lore yet** at 06:56 UTC. Proton has held kernel.org mail for up to 8 h before. Don't resend; check lore later. |
 | xencrsh v1 (3) and v2 1/2 on win-pv-devel | **No.** Only Tu Dinh's reply is archived. He quotes our cover, so the Cc'd maintainers got it. Probably held for list moderation. |
 | GRUB Multiboot RFC on grub-devel | **No**, not in the Dec index yet. Daniel Kiper was Cc'd directly. |
-| Perf session: libxenvchan RFC, blkback series | Yes. The blkback cover is on lore 3 times because of resends and held copies, and `konrad.wilk@oracle.com` bounces. |
+| Perf session: libxenvchan RFC, blkback series | Yes. The blkback cover is on lore 3 times because of resends and held copies, and `<email>` bounces. |
 
 The security teams have not replied to anything: no reply from security@xenproject.org to the 2 Dec and five 10 Dec reports, and none from security@qubes-os.org to the two 10 Dec reports. The Xen hypervisor fixes (ioreq, MMIO straddle, pt_irq) were then also posted publicly to xen-devel on 11 Dec. XSA-533, -534 and -536..541 are embargoed until 15 Dec with unknown titles, so we can't tell whether any of them covers these.
 

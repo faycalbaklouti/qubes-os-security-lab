@@ -15,10 +15,10 @@ for q in $A $B; do qvm-run -q -u root -p $q "echo $V > /rw/config/gpg-split-doma
 qvm-run -q -p $B 'bash -s' <<'S'
 set -e
 rm -rf ~/tp; mkdir -m 700 ~/tp
-gpg --homedir ~/tp --batch --passphrase '' --quick-gen-key 'Third Party <third@e2e.test>' default default never 2>/dev/null
+gpg --homedir ~/tp --batch --passphrase '' --quick-gen-key 'Third Party <email>' default default never 2>/dev/null
 echo "release v1.0 is good" | gpg --homedir ~/tp --batch --clearsign > ~/signed-by-third-party.asc
-gpg --homedir ~/tp --armor --export third@e2e.test > ~/third-party.pub
-gpg --homedir ~/tp --with-colons --list-keys third@e2e.test | awk -F: '$1=="fpr"{print $10; exit}' > ~/third-party.fpr
+gpg --homedir ~/tp --armor --export <email> > ~/third-party.pub
+gpg --homedir ~/tp --with-colons --list-keys <email> | awk -F: '$1=="fpr"{print $10; exit}' > ~/third-party.fpr
 cat ~/third-party.fpr
 S
 qvm-run -q -u root -p $A 'cat > /usr/local/bin/sops && chmod 755 /usr/local/bin/sops' < $D/sops

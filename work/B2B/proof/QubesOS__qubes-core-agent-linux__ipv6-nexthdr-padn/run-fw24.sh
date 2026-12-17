@@ -1,6 +1,6 @@
 #!/bin/bash
 # dom0 (bare-metal-lab): advisory 24 run. Usage: run-fw24.sh <label>
-L=$1; D6=2001:db8::77
+L=$1; D6=<public-ip>
 echo "### run $L  $(date -u +%FT%TZ)  host=$(hostname) dom0 boot_id=$(cat /proc/sys/kernel/random/boot_id) ksm_run=$(cat /sys/kernel/mm/ksm/run)"
 echo "### xen $(xl info | awk '/xen_version/{print $3}')  dom0 kernel $(uname -r)  qubes-core-dom0 $(rpm -q qubes-core-dom0)"
 echo '$ qvm-features e2e-b2b-net ipv6'; qvm-features e2e-b2b-net ipv6

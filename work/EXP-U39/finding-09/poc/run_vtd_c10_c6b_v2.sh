@@ -5,14 +5,14 @@ VM="$BASE/vm"; LOGDIR="$BASE/logs"; mkdir -p "$LOGDIR"
 tag="$1"; port="$2"; inst="c10v2-${tag}"
 cleanup() { "$BASE/vm_ctl.sh" stop "$inst" 2>/dev/null || true; }
 trap cleanup EXIT
-SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -p $port root@127.0.0.1"
+SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -p $port <email>"
 {
 echo "aws3 host=$(hostname) boot_id=$(cat /proc/sys/kernel/random/boot_id) ksm_run=$(cat /sys/kernel/mm/ksm/run) build=$tag xen.gz sha256=$(sha256sum $BASE/builds/$tag/xen.gz | cut -c1-16) test=C6b_C10_F1_v2"
 "$BASE/vm_ctl.sh" start "$inst" "$port" "$tag" \
   "dom0_mem=1536M,max:1536M dom0_max_vcpus=4 console=com1 com1=115200,8n1 loglvl=all guest_loglvl=all iommu=force,verbose noreboot" \
   "xen-pciback.hide=(0000:00:04.0)"
 tar -C "$BASE/xtf" -cf - tests/u39-dmprobe tests/u39-c10-guest | $SSH "mkdir -p /root/u39/xtf && tar -C /root/u39/xtf -xf -"
-scp -i "$VM/vmkey" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -P "$port" "$BASE/tests/u39_maskall_leak.py" root@127.0.0.1:/tmp/u39_maskall_leak.py
+scp -i "$VM/vmkey" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -P "$port" "$BASE/tests/u39_maskall_leak.py" <email>:/tmp/u39_maskall_leak.py
 $SSH "bash -s" <<'REMOTE'
 echo "dom0_boot_id=$(cat /proc/sys/kernel/random/boot_id)"
 xl info | grep -E "xen_version|xen_extra|virt_caps"

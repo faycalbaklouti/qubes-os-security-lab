@@ -2,7 +2,7 @@
 
 Private nested Qubes OS 4.3.2 lab (QEMU/KVM on an AWS host, KSM on at L0), one dom0 boot for all runs
 (`boot_id cc7727f5-82f3-4c03-8af2-290cb27c9058`); dom0 Xen `xen-hypervisor-4.19.6-7.fc41`, `rpm-4.20.1`,
-`dnf5-5.2.17.0`, `qubes-rpm-oxide-0.2.9-1.fc41`, `qubes-release-4.3-6`; UpdateVM `sys-firewall` (disposable of
+`dnf5-<public-ip>`, `qubes-rpm-oxide-0.2.9-1.fc41`, `qubes-release-4.3-6`; UpdateVM `sys-firewall` (disposable of
 `default-dvm`, template `fedora-44-xfce`, agent 4.3). Prepared with the stock tooling (`logs/labfix.log`,
 `logs/setup.log`): `qubes-utils`/`qubes-utils-libs` 4.3.20 and `python3-libdnf5` from current-testing, which the
 4.4.1 builds need, and the stand-in R4.4 key `93717b0f` in `/etc/pki/rpm-gpg` and in dom0's RPM database.

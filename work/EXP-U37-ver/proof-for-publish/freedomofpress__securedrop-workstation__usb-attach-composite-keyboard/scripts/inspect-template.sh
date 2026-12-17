@@ -25,7 +25,7 @@ echo "--- /etc/shadow (root, user)"
 dbg "cat /etc/shadow" | grep -E '^(root|user):' | cut -d: -f1-2 | sed -E 's/:(\$[^:]{6})[^:]*/:\1.../'
 echo "--- getty enablement"
 dbg "ls -l /etc/systemd/system/getty.target.wants" | grep -o 'getty@[^ ]*' || echo "no getty.target.wants entries"
-dbg "ls -l /usr/lib/systemd/system/getty@tty.service.d" | grep -o '30_qubes.conf' || true
+dbg "ls -l /usr/lib/systemd/system/<email>" | grep -o '30_qubes.conf' || true
 echo "--- pam common-auth (pam_unix line)"
 dbg "cat /etc/pam.d/common-auth" | grep -E 'pam_unix|pam_succeed_if' || true
 echo "--- packages"

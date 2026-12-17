@@ -17,7 +17,7 @@ Checked
 - No user report of this symptom.
 
 Smaller alternative, tested as an edit of the installed wrapper: put the credentials into the proxy URL
-(`socks5h://%3CtorS0X%3E0:curl-wrapper_...@127.0.0.1:9050/`) instead of a separate `--proxy-user`. Then any later
+(`socks5h://%3CtorS0X%3E0:<email>:9050/`) instead of a separate `--proxy-user`. Then any later
 proxy option replaces them. Result: no credentials at the caller's proxy for the three forms, fetches through Tor
 still work, and Tor on the gateway still shows `SOCKS_USERNAME="<torS0X>0"` with the wrapper's password on new
 circuits. `finding-03/variant-on-master.diff` (3 changed lines, not run on master).

@@ -53,9 +53,9 @@ TESTING VARIANT: stock(SHA 02f6d3b47785f9bb79a0ccab7f2cb507cc016f39)
 ============================================================
 [stock] Step 1: 00_prepare.sh (first bootstrap extraction)
 gpg:                using EDDSA key 3E80CA1A8B89F69CBA57D98A76A5EF9054449A5C
-gpg:                issuer "pierre@archlinux.org"
-gpg: Good signature from "Pierre Schmitz <pierre@archlinux.org>" [unknown]
-gpg:                 aka "Pierre Schmitz <pierre@archlinux.de>" [unknown]
+gpg:                issuer "<email>"
+gpg: Good signature from "Pierre Schmitz <email>" [unknown]
+gpg:                 aka "Pierre Schmitz <email>" [unknown]
 gpg: WARNING: The key's User ID is not certified with a trusted signature!
 gpg:          There is no indication that the signature belongs to the owner.
 Primary key fingerprint: 3E80 CA1A 8B89 F69C BA57  D98A 76A5 EF90 5444 9A5C
@@ -125,9 +125,9 @@ TESTING VARIANT: patched(SHA 620536335c04cfd69aab21931c25321031aadbee)
 ============================================================
 [patched] Step 1: 00_prepare.sh (first bootstrap extraction)
 gpg:                using EDDSA key 3E80CA1A8B89F69CBA57D98A76A5EF9054449A5C
-gpg:                issuer "pierre@archlinux.org"
-gpg: Good signature from "Pierre Schmitz <pierre@archlinux.org>" [unknown]
-gpg:                 aka "Pierre Schmitz <pierre@archlinux.de>" [unknown]
+gpg:                issuer "<email>"
+gpg: Good signature from "Pierre Schmitz <email>" [unknown]
+gpg:                 aka "Pierre Schmitz <email>" [unknown]
 gpg: WARNING: The key's User ID is not certified with a trusted signature!
 gpg:          There is no indication that the signature belongs to the owner.
 Primary key fingerprint: 3E80 CA1A 8B89 F69C BA57  D98A 76A5 EF90 5444 9A5C

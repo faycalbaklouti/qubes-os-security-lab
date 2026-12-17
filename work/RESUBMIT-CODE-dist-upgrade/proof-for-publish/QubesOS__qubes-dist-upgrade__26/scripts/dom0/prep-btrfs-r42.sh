@@ -12,7 +12,7 @@ sed -i 's/ console=none / /' /etc/default/grub
 grub2-mkconfig -o /boot/grub2/grub.cfg 2>&1 | tail -1
 grep '^GRUB_CMDLINE_XEN_DEFAULT' /etc/default/grub
 mkdir -p /etc/systemd/system/getty.target.d
-printf '[Unit]\nWants=serial-getty@hvc1.service\n' > /etc/systemd/system/getty.target.d/lab-transport.conf
+printf '[Unit]\nWants=<email>\n' > /etc/systemd/system/getty.target.d/lab-transport.conf
 qubes-prefs default_qrexec_timeout 600
 for q in $(qvm-ls --raw-list | grep -v '^dom0$'); do qvm-prefs "$q" qrexec_timeout 600; done
 qvm-ls --raw-data --fields name,klass,state,template,virt_mode | paste -sd' '

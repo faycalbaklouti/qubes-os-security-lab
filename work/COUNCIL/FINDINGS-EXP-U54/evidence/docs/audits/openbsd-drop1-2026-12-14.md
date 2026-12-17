@@ -11,7 +11,7 @@ The package and the signed checksum list verify against the release key of the p
 | Release | [`openbsd-drop1`](https://github.com/Nio692001/qubes-bsd-guests/releases/tag/openbsd-drop1) of the project `Nio692001/qubes-bsd-guests`, published on 14 December 2026 |
 | Source | commit `2394eb61`. Drop 2 followed at commit `7824c4da`, and its [section](#tester-drop-2) is below. |
 | Package | `qubes-template-openbsd-8-8.0.1-1`, the only package of the release |
-| Inside the image | the OpenBSD 8.0 base system, the Xen kernel package 8.0.35.4, the Qubes agent 0.1.6.14 and the GUI agent 0.1.0.7 |
+| Inside the image | the OpenBSD 8.0 base system, the Xen kernel package <public-ip>, the Qubes agent 0.1.6.14 and the GUI agent 0.1.0.7 |
 | Threat model | The Qubes OS one: what another qube, the net qube, the USB qube or the network can do to the OpenBSD qube, and what the package can do to dom0 |
 
 ```text

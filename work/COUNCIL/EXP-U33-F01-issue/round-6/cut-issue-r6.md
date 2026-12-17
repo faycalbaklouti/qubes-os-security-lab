@@ -1,6 +1,6 @@
 ### Qubes OS release
 
-Qubes OS 4.3.2 with Qubes Windows Tools 4.3.0-1 (xenvbd version 9.1.0.0)
+Qubes OS 4.3.2 with Qubes Windows Tools 4.3.0-1 (xenvbd version <version>)
 
 ### Brief summary
 
@@ -51,7 +51,7 @@ I filed a normal bug at UPSTREAM_ARCHIVE_URL because Xen's `SUPPORT.md` says the
 
 <details><summary>Shipped driver: run log up to the end of the write phase</summary>
 
-The bracketed note replaces two lines reporting `xenvbd.sys` version 9.1.0.0 with sha256 `AB8487BFF3C339663AA872E67FE8095DA8BE33470AC5C8D76610951452286613` and `xenbus.sys` version 9.1.0.0 with sha256 `8ED6F6AF079225837B1328DCED3048864D2D656D8BA2E44690B63F915E5E0BFB`. Line 7 refers to dom0, where Qubes Windows Tools isn't installed. `win11` got the tools from the package's ISO. The script also fills two regions of the image for the read test and runs three more writes than the steps above. Both logs replace each sample of unrelated guest memory with a marker.
+The bracketed note replaces two lines reporting `xenvbd.sys` version <version> with sha256 `AB8487BFF3C339663AA872E67FE8095DA8BE33470AC5C8D76610951452286613` and `xenbus.sys` version <version> with sha256 `8ED6F6AF079225837B1328DCED3048864D2D656D8BA2E44690B63F915E5E0BFB`. Line 7 refers to dom0, where Qubes Windows Tools isn't installed. `win11` got the tools from the package's ISO. The script also fills two regions of the image for the read test and runs three more writes than the steps above. Both logs replace each sample of unrelated guest memory with a marker.
 
 ```text
 === run tag=stock-attack mutate=yes phases=write,read 2026-12-14T19:17:37Z ===

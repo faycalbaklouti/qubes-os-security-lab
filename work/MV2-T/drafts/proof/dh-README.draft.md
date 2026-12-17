@@ -5,7 +5,7 @@ palainp asked on #14 whether the PR fixes palainp/qubes-mirage-dnshole#12. In th
 | Probe from the client qube | main `2ea93b74` | #14 `db3cdc8d` |
 |---|---|---|
 | allowed name `example.com`, then blocked `tracker.example.com` from the same UDP source port 53111 (point 2) | blocked name answered with its real address `198.51.100.99` | `127.0.0.1` |
-| same with `--pass=true`: listed `tracker.example.com`, then unlisted `example.com` from port 53111 | unlisted name answered with its real address `93.184.215.14` | `127.0.0.1` |
+| same with `--pass=true`: listed `tracker.example.com`, then unlisted `example.com` from port 53111 | unlisted name answered with its real address `<public-ip>` | `127.0.0.1` |
 | two DNS queries with the spoofed source address `10.137.0.250` (point 1) | processed (`10.137.0.250 does not exist as a client` when the replies come back) | dropped at the client interface (`Incorrect source IP 10.137.0.250 in IP packet from 10.137.0.16 (dropping)`) |
 
 Three arms: `2ea93b74` is both current `main` and the base of #14, so the "PR reverted" arm is the same image as the "before" arm.
@@ -39,7 +39,7 @@ Build logs: `build/logs/build-dh-*.log`.
 
 Bare-metal Qubes OS 4.3.2 (real Xen, no nesting), KSM off in dom0 (`/sys/kernel/mm/ksm/run` = 0): Xen 4.19.6 (`xen-hypervisor-4.19.6-7.fc41`), dom0 kernel `6.18.66-2.qubes.fc41`, `qubes-core-dom0-4.3.53-1`. Test qubes use the Fedora 44 template (`python3-3.14.10`, `nftables-1.1.6`). dom0 package freshness against latest + security-testing was not re-checked (the host's qubes have no network).
 
-Throwaway qubes, removed afterwards: `e2e-mv2t-dcli` (Fedora 44 client) -> `e2e-mv2t-dns` (dnshole, PVH, 128 MB, block list `tracking.txt` with `blocked.example.test` and `tracker.example.com`, imported into its root volume) -> `e2e-mv2t-dnet` (Fedora 44 netvm without uplink, serving DNS on `10.139.1.1:53` and `:5353`, where names containing `tracker` or `blocked` resolve to `198.51.100.99` and others to `93.184.215.14`, plus HTTP on `93.184.215.14:80`).
+Throwaway qubes, removed afterwards: `e2e-mv2t-dcli` (Fedora 44 client) -> `e2e-mv2t-dns` (dnshole, PVH, 128 MB, block list `tracking.txt` with `blocked.example.test` and `tracker.example.com`, imported into its root volume) -> `e2e-mv2t-dnet` (Fedora 44 netvm without uplink, serving DNS on `10.139.1.1:53` and `:5353`, where names containing `tracker` or `blocked` resolve to `198.51.100.99` and others to `<public-ip>`, plus HTTP on `<public-ip>:80`).
 
 As in the earlier record for #13, the test netvm uses one `netdev ingress` rule that rewrites the destination MAC of frames from dnshole (they are sent to dnshole's own MAC), so that Linux accepts them. It is the same for both builds and unrelated to the change.
 

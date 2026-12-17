@@ -26,7 +26,7 @@ Visible words below are from the D6 counter in qubes-description-quality (folds,
 
 ## mail-jan-beulich (105 own words, 196 with quotes)
 - 105 own words is over the 80-word reply budget because the mail answers three separate points inline. Each answer is 21 to 37 words, and the quoted lines are verbatim from his mail.
-- The file holds only the In-Reply-To header, as asked. Send to Jan at jan@xenproject.org (his SUSE address is going out of use, per LESSONS-FOR-XEN-KITS.md) and keep the Cc list (Andrew Cooper, Roger Pau Monné, Teddy Astie, xen-devel).
+- The file holds only the In-Reply-To header, as asked. Send to Jan at <email> (his SUSE address is going out of use, per LESSONS-FOR-XEN-KITS.md) and keep the Cc list (Andrew Cooper, Roger Pau Monné, Teddy Astie, xen-devel).
 - The question for this series asks Jan, who wrote 80589800ae62, whether 1/2 is the right fix. The offer to send 2/2 follows CHECK.md (send only on request), and "hold back non-security fixes" is the commitment CHECK.md and LESSONS describe.
 
 ## comment-11414 (77)

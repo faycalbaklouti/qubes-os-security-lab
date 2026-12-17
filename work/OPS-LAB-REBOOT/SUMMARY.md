@@ -30,7 +30,7 @@ All times are UTC (12-13 Dec 2026). Numbers in the Evidence column are the file 
 | hvc1 path (`dom0-exec-locked.sh`) | Works: returned the new boot_id and `6.18.66-2`, rc=0. It answered again at 00:25 and 00:32 on 13 Dec with the same boot_id and kernel. | 31, 70, 71 |
 | SSH mux (virtio-serial) | Works: `Master running (pid=1326612)`, `MUX_OK` with the new boot_id, three concurrent logins all rc=0. It's slow under the current load: one login took 102 s and three at once 191-217 s. Five at once didn't finish within a 120 s limit. The final login, at 00:25 on 13 Dec, took 54 s (rc=0). | 32, 40, 70 |
 | sys-net (HVM) | Running, `uname -r` inside is `6.18.66-2.qubes.fc41.x86_64`. HTTPS to deb.debian.org over IPv4: `http=200`. IPv6 has no working route out of the lab (`curl -6` rc=7). | 33, 71 |
-| sys-net start | The first start missed the 120 s qrexec timeout. Its console stopped after `APIC: Switch to symmetric I/O mode setup` at 22:01:00, and qubesd gave up at 22:02:31. qubesd started it again at 22:02:42. That boot got past the same line at 10.3 s and reached multi-user.target at 32 s by the kernel clock. `qubes-vm@sys-net.service` finished at 22:03:47. | 41, 50 |
+| sys-net start | The first start missed the 120 s qrexec timeout. Its console stopped after `APIC: Switch to symmetric I/O mode setup` at 22:01:00, and qubesd gave up at 22:02:31. qubesd started it again at 22:02:42. That boot got past the same line at 10.3 s and reached multi-user.target at 32 s by the kernel clock. `<email>` finished at 22:03:47. | 41, 50 |
 | sys-firewall (PVH) | Running on 6.18.66-2 since 22:04:26, `is-system-running: running`. DNS works (`getent` in 1.0 s), but `curl -4 https://deb.debian.org/` gave `Connection timed out after 20201 milliseconds` at 23:30 (and `curl-fail` at 22:05). The three tries planned right before the SG change didn't run, because their qrexec calls timed out. After SG was turned off in sys-net, 5 of 5 tries got `http=200` (00:18-00:22 on 13 Dec). | 00, 33, 41, 50, 71 |
 | rpm -Va baseline | 43 lines before (written 21:56:04) and after (22:07:13). The files are identical, sha256 `d430198c6fc6d261879e3aa951e46b266a8b6d2f500b8228e555c3d04214bcbd`. | 33, 34, 35 |
 | Lab lock | Nobody holds `/root/e2e/LOCK`. The last `SWAP.log` entry (18:12:47, lane L4) put back the stock `qubes-core-dom0`. | 33 |
@@ -83,7 +83,7 @@ scripts in `scripts/` that ran in dom0 only read state. The ones that ran throug
 5. sys-usb and sys-whonix fail to autostart, as in the previous boot. sys-whonix failed because
    its uplink (sys-net) wasn't up within 120 s.
 
-6. `qubes-network-uplink@eth0.service` fails in sys-net (`status=2/INVALIDARGUMENT`), which is why sys-net
+6. `<email>` fails in sys-net (`status=2/INVALIDARGUMENT`), which is why sys-net
    reports `degraded`. It also failed on 6.18.64-1 at 13:09 (udev's restart of it exited 1). That's likely
    because the lab's uplink is a Xen vif, which udev hands to this unit; not verified. sys-net's own uplink
    (DHCP from the lab's QEMU user network) works.

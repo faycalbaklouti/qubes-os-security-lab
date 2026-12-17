@@ -33,7 +33,7 @@ Raw logs were re-read from `EXP-U33-ver/logs/` and `EXP-U33/finding-01/poc/`. Th
 
 ### Security grounds
 
-A compromised qube that provides a block device to a Windows qube controls its own XenStore backend node `sector-size`. Examples are sys-usb exporting a USB drive, or any qube exporting a disk image with `qvm-block`. By raising the value on a live disk (512 to 4096), it makes the Windows qube's PV disk driver send it pages of unrelated Windows guest memory with each write. That crosses the qube boundary: Windows qube memory reaches the storage qube. The affected driver is xenvbd.sys 9.1.0.0 in Qubes Windows Tools 4.3.0-1; upstream master df4cd2c5 has the same code. The precondition is a Windows qube with QWT and a block device attached from the attacker's qube, which is opt-in and uncommon.
+A compromised qube that provides a block device to a Windows qube controls its own XenStore backend node `sector-size`. Examples are sys-usb exporting a USB drive, or any qube exporting a disk image with `qvm-block`. By raising the value on a live disk (512 to 4096), it makes the Windows qube's PV disk driver send it pages of unrelated Windows guest memory with each write. That crosses the qube boundary: Windows qube memory reaches the storage qube. The affected driver is xenvbd.sys <public-ip> in Qubes Windows Tools 4.3.0-1; upstream master df4cd2c5 has the same code. The precondition is a Windows qube with QWT and a block device attached from the attacker's qube, which is opt-in and uncommon.
 
 Shown live on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, KSM off) with Windows 11, stock QWT 4.3.0-1 and Driver Verifier off: one 4 KiB raw write reached the backend as 32 KiB carrying 22,594 bytes of other guest memory, 16 KiB of which was another process's buffer. The control and patched runs leaked nothing.
 
@@ -41,13 +41,13 @@ Shown live on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, KSM off) with Windows 11, s
 
 | Run (lane, host) | xenvbd.sys | Backend change | 4 KiB write: foreign bytes at the backend | 512 B write at +0xE00: foreign bytes | Victim lines at the backend | Reads |
 |---|---|---|---|---|---|---|
-| control (ver, perf3bm 14:14) | 9.1.0.0 stock | none | 0, data at the right offset | 0 | 0 | zeros, right offset |
-| stock-attack (ver, perf3bm 14:17) | 9.1.0.0 stock | 512 to 4096 | 22,594 in 7 extra pages, data at 8x the offset | 1,579 | 256 (4 pages) | attacker data from 8x the offset |
-| patched (ver, perf3bm 14:20) | 9.1.0.7 (finder's patch) | 512 to 4096, ignored | 0, right offset | 0 | 0 | zeros, right offset |
-| reverted (ver, perf3bm 14:33) | 9.1.0.0 stock | 512 to 4096 | 2,328, 8x the offset | 1,643 | 0 | attacker data from 8x the offset |
-| finder arms (perf2bm 12:42, Driver Verifier on) | stock, 9.1.0.7, stock | 512 to 4096 | not measured | not measured | not measured | stock: GPT volume lost and 4x Event 51; patched: 512 kept, volume kept; reverted: bugcheck 0x1a (0x1233, 0x89073) |
+| control (ver, perf3bm 14:14) | <public-ip> stock | none | 0, data at the right offset | 0 | 0 | zeros, right offset |
+| stock-attack (ver, perf3bm 14:17) | <public-ip> stock | 512 to 4096 | 22,594 in 7 extra pages, data at 8x the offset | 1,579 | 256 (4 pages) | attacker data from 8x the offset |
+| patched (ver, perf3bm 14:20) | <public-ip> (finder's patch) | 512 to 4096, ignored | 0, right offset | 0 | 0 | zeros, right offset |
+| reverted (ver, perf3bm 14:33) | <public-ip> stock | 512 to 4096 | 2,328, 8x the offset | 1,643 | 0 | attacker data from 8x the offset |
+| finder arms (perf2bm 12:42, Driver Verifier on) | stock, <public-ip>, stock | 512 to 4096 | not measured | not measured | not measured | stock: GPT volume lost and 4x Event 51; patched: 512 kept, volume kept; reverted: bugcheck 0x1a (0x1233, 0x89073) |
 
-In both stock runs the 16 KiB write failed with err 1117 and an Event 153 retry. The victim's own integrity check stayed at `corrupted_lines=0` in every run. The regression run on 9.1.0.7 passed with genuine 4096-byte and 512-byte disks, and C: and qrexec kept working (`f01-patched-regression.log`).
+In both stock runs the 16 KiB write failed with err 1117 and an Event 153 retry. The victim's own integrity check stayed at `corrupted_lines=0` in every run. The regression run on <public-ip> passed with genuine 4096-byte and 512-byte disks, and C: and qrexec kept working (`f01-patched-regression.log`).
 
 All verifier runs share the same host state: BOOT_ID 3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d, KSM_RUN=0, xen-hypervisor-4.19.6-7.fc41, qubes-core-dom0-4.3.53-1, Windows 10.0.26300.9457, Driver Verifier flags 0x00000000. The change ran as root inside the backend qube (`xenstore-write backend/vbd/<win>/<dev>/sector-size 4096`, then `XS_WRITE_OK`), and dom0 read back 4096. The stock driver's sha256 `ab8487bf...` is the one installed from the ISO in the official qubes-windows-tools-4.3.0-1.fc41 RPM (finder transcript, media build at 07:10 UTC).
 
@@ -98,7 +98,7 @@ Upstream xenvbd master is still df4cd2c55715, so the bug is unfixed there.
 
 ### Is there a tested fix?
 
-Not one that can be sent. The finder's patch, built as xenvbd 9.1.0.7, was tested end to end. In the verifier's patched run it leaked 0 bytes and genuine 4096- and 512-byte disks still worked; in the finder's patched arm under Driver Verifier it kept 512-byte sectors. But it can't go out as it is:
+Not one that can be sent. The finder's patch, built as xenvbd <public-ip>, was tested end to end. In the verifier's patched run it leaked 0 bytes and genuine 4096- and 512-byte disks still worked; in the finder's patched arm under Driver Verifier it kept 512-byte sectors. But it can't go out as it is:
 
 - Gemini wrote it (section 5), so under the user's rule it can't be submitted.
 - Its `__BlkifRingPrepareSrb` hunk is a regression, as the verifier's review says and the code confirms. Every prepare failure already sets `SRB_STATUS_ERROR` (`ring.c:926-931`). The new `== SRB_STATUS_PENDING` condition therefore stops transient shortages from being turned into `SRB_STATUS_BUSY` at `ring.c:1067-1068`, so StorPort stops retrying them. Those shortages are a missing request, segment, bounce buffer, mapping or grant.

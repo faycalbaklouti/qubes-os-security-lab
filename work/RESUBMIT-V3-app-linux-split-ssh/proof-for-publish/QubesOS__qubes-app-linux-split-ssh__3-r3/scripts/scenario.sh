@@ -19,13 +19,13 @@ timeout 600 qvm-start $V
 vrun $V 'sh -s' < $D/scripts/v-prep.sh
 timeout 300 qvm-shutdown --wait $V
 timeout 600 qvm-start $C
-vrun -u root $C "echo $V > /rw/config/split-ssh-vault && systemctl start split-ssh-forwarder@work.service && systemctl is-active split-ssh-forwarder@work.service"
+vrun -u root $C "echo $V > /rw/config/split-ssh-vault && systemctl start <email> && systemctl is-active <email>"
 
-echo; echo "### S2. the vault boots, the boot hook restarts split-ssh-agent@work.service, the service loads the keys"
+echo; echo "### S2. the vault boots, the boot hook restarts <email>, the service loads the keys"
 timeout 600 qvm-start $V
 vrun -u root $V 'sh -s 5' < $D/scripts/v-state.sh
 echo "service timeline (each ssh-add runs in its own runuser session):"
-vrun -u root $V 'journalctl -b -u split-ssh-agent@work.service -o short-precise --no-pager | grep -E "Started|session opened" | tail -8'
+vrun -u root $V 'journalctl -b -u <email> -o short-precise --no-pager | grep -E "Started|session opened" | tail -8'
 vrun $C 'sh -s' < $D/scripts/c-obs.sh
 
 echo; echo "### S3. 130 s after the service started (the -t 60 key should be gone)"
@@ -44,7 +44,7 @@ if [ "$ERR" = errors ]; then
 
   echo; echo "### E2. the service restarted while one option file is a dangling link"
   vrun $V 'cd ~/.ssh/identities.d/work && ln -sf /nonexistent id_confirm.ssh-add-option && ls -l id_confirm.ssh-add-option'
-  vrun -u root $V 'systemctl restart split-ssh-agent@work.service; sleep 12; systemctl status --no-pager split-ssh-agent@work.service | grep -m1 "Active:"; echo "restarts: $(systemctl show -p NRestarts --value split-ssh-agent@work.service)"; journalctl -b -u split-ssh-agent@work.service --no-pager -o cat | grep "^cat:" | tail -2'
+  vrun -u root $V 'systemctl restart <email>; sleep 12; systemctl status --no-pager <email> | grep -m1 "Active:"; echo "restarts: $(systemctl show -p NRestarts --value <email>)"; journalctl -b -u <email> --no-pager -o cat | grep "^cat:" | tail -2'
   vrun $C 'sh -s' < $D/scripts/c-obs.sh
 
   echo; echo "### E3. the option file fixed again; the next automatic restart loads the keys"

@@ -35,7 +35,7 @@ Blocking:
 
 Non-blocking:
 
-1. Add Yiwei Zhang to Cc. Accepted, after checking: 118 of the 245 commits on main in 2026 (117 as zzyiwei@chromium.org), 8cb58e4 (!1636) and the !1738 fixes (`tmp/dup/claims.out`). CHANNEL.md gives the source of his address.
+1. Add Yiwei Zhang to Cc. Accepted, after checking: 118 of the 245 commits on main in 2026 (117 as <email>), 8cb58e4 (!1636) and the !1738 fixes (`tmp/dup/claims.out`). CHANNEL.md gives the source of his address.
 2. Shorten the cause and fix. Accepted: "The existing check covers only the shmem blob: 3f8af0ac brought over that half of the msm check. The cause and the fix are in the commit message below." The page-size limitation follows.
 3. Precondition framing, named effects, split sentences, W11. Accepted: "a VMM that exposes the native context", with QEMU as the example read from source. The effects are named by what happens, in separate sentences, with at most one code identifier per sentence there.
 4. First person, a direct question to Pierre-Eric, no handle or draft wording. Accepted for the mail: "I" throughout, "Pierre-Eric, could you also run it ...?", no `@pepp`, no draft-MR sentence.

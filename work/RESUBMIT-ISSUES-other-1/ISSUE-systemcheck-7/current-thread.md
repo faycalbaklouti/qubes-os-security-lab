@@ -55,7 +55,7 @@ REPOSITORY: derivative-maker (525d0ddd5f29a0cf953b744975e47790dadcdaeb)
 FAIL [DM-1a]: derivative-update checked out unverified commit b704325710181dff05d222e424fef967bb3e4226 into working tree before verifying refs/heads/topic!
 FAIL [DM-1b]: derivative-update --ref origin/master landed on 229c7996b898008605056d6885c750a85297b0c2 (rc=1) instead of C_V2=a18fda99f17193b33ad690cd7c64ba706d0c1af7 (rolled back by unsigned tag refs/tags/origin/master -> C_V0=229c7996b898008605056d6885c750a85297b0c2)
 FAIL [DM-1b-sub]: derivative-update --ref origin/master skipped post-checkout 'git_sanity_test --mode submodules'!
-FAIL [DM-1c]: derivative-update --tag latest failed (rc=1, HEAD=611d164ca05973c010d818fb17b17829bdd0cd58); DoSed by unsigned tag 99.9.9.9-unsigned instead of selecting verified 18.1.0.0 (a18fda99f17193b33ad690cd7c64ba706d0c1af7)
+FAIL [DM-1c]: derivative-update --tag latest failed (rc=1, HEAD=611d164ca05973c010d818fb17b17829bdd0cd58); DoSed by unsigned tag <public-ip>-unsigned instead of selecting verified <public-ip> (a18fda99f17193b33ad690cd7c64ba706d0c1af7)
 PRE-FIX EXIT CODE: 1
 --- [2/2] APPLY PATCH (derivative-maker.diff) & POST-FIX (expecting PASS) ---
 PASS: All derivative-maker ref-shadowing, post-checkout submodule/tag verification, and --tag latest checks passed.

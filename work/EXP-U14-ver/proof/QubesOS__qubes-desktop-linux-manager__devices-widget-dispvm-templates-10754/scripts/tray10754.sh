@@ -28,7 +28,7 @@ echo "## host: $(hostname) boot_id=$(cat /proc/sys/kernel/random/boot_id) $(date
 rpm -q qubes-desktop-linux-manager python3-qubesadmin qubes-core-dom0
 for q in e2e-u14-dvm3 e2e-u14-dvm4; do qvm-check -q $q 2>/dev/null && qvm-remove -f $q >/dev/null 2>&1; done
 echo "\$ systemctl --user restart qubes-widget@qui-devices    # as user: the panel widget runs the installed package"
-$D/u.sh systemctl --user daemon-reload; $D/u.sh systemctl --user restart qubes-widget@qui-devices.service; sleep 14
+$D/u.sh systemctl --user daemon-reload; $D/u.sh systemctl --user restart <email>; sleep 14
 echo "  widget process: $(pgrep -af '/usr/bin/qui-devices' | cut -c1-60)"
 mk e2e-u14-dvm3; mk e2e-u14-dvm4; sleep 4
 echo "-- open the widget menu and the submenu of the first device"

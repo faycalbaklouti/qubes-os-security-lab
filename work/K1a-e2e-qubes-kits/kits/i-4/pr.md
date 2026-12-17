@@ -37,14 +37,14 @@ e2e-k1a-gpgb: qubes-gpg-split-2.0.87-1.fc44.x86_64 gnupg2-2.4.9-16.fc44.x86_64 0
 gpg: Total number processed: 1
 gpg:               imported: 1
 pub:u:u:
-uid:u::Vault Owner <vault@e2e.test>
+uid:u::Vault Owner <email>
 pub:-:-:
-uid:-::Third Party <third@e2e.test>
+uid:-::Third Party <email>
 own key: 32624BE76595FCBAF1D99A0D1294A75BEE9CC384   third party key: 4235EAD2B9603E826202F6EC69352036C6DF41CB
 
 ### 2. client B verifies the third party's signature
 $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
-[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <email>
 [GNUPG:] TRUST_UNDEFINED 0 pgp
 (exit 0)
 
@@ -58,7 +58,7 @@ exit 0
 
 ### 4. client B verifies the same signature again
 $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
-[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <email>
 [GNUPG:] TRUST_ULTIMATE 0 pgp
 (exit 0)
 $ [vault] gpg --with-colons --list-keys 4235EAD2B9603E826202F6EC69352036C6DF41CB | grep ^pub   (field 2 = validity, field 9 = ownertrust)
@@ -79,21 +79,21 @@ gpg: marginals needed: 3  completes needed: 1  trust model: pgp
 gpg: depth: 0  valid:   2  signed:   0  trust: 0-, 0q, 0n, 0m, 0f, 2u
 exit 0
 $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
-[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <email>
 [GNUPG:] TRUST_ULTIMATE 0 pgp
 (exit 0)
 $ gpg --batch --check-trustdb
 gpg: no need for a trustdb check
 exit 0
 $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
-[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <email>
 [GNUPG:] TRUST_ULTIMATE 0 pgp
 (exit 0)
 $ <selfcheck> | sed "s/$/:2:/" | gpg --batch --import-ownertrust
 gpg: changing ownertrust from 6 to 2
 exit 0
 $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
-[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <email>
 [GNUPG:] TRUST_UNDEFINED 0 pgp
 (exit 0)
 corrected check after clean-up:
@@ -102,7 +102,7 @@ corrected check after clean-up:
 ### 7. regression: normal use through split-gpg (fresh backend keyring)
 --- sign in A, verify in A
 sign exit 0
-[GNUPG:] GOODSIG 5972C54B0C89DE95 Vault Owner <vault@e2e.test>
+[GNUPG:] GOODSIG 5972C54B0C89DE95 Vault Owner <email>
 [GNUPG:] TRUST_ULTIMATE 0 pgp
 --- encrypt to own key, decrypt
 encrypt exit 0
@@ -110,7 +110,7 @@ secret text
 decrypt exit 0
 --- git commit -S / verify-commit through qubes-gpg-client-wrapper
 commit -S exit 0
-gpg: Good signature from "Vault Owner <vault@e2e.test>" [ultimate]
+gpg: Good signature from "Vault Owner <email>" [ultimate]
 verify-commit exit 0
 --- sops 3.13.3 through the wrapper, recipients: own key + third party key (not trusted)
 sops encrypt exit 0
@@ -120,7 +120,7 @@ sops decrypt exit 0
 
 ### 8. after the sops run: did the backend keep trust in the third party key?
 $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
-[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <email>
 [GNUPG:] TRUST_ULTIMATE 0 pgp
 (exit 0)
 corrected check:
@@ -146,14 +146,14 @@ e2e-k1a-gpgb: qubes-gpg-split-2.0.89-1.e2estock.fc44.x86_64 gnupg2-2.4.9-16.fc44
 gpg: Total number processed: 1
 gpg:               imported: 1
 pub:-:-:
-uid:-::Third Party <third@e2e.test>
+uid:-::Third Party <email>
 pub:u:u:
-uid:u::Vault Owner <vault@e2e.test>
+uid:u::Vault Owner <email>
 own key: 8A69F00C1EE4A1328B1F4E3692974F199728A98F   third party key: 4235EAD2B9603E826202F6EC69352036C6DF41CB
 
 ### 2. client B verifies the third party's signature
 $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
-[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <email>
 [GNUPG:] TRUST_UNDEFINED 0 pgp
 (exit 0)
 
@@ -167,7 +167,7 @@ exit 0
 
 ### 4. client B verifies the same signature again
 $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
-[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <email>
 [GNUPG:] TRUST_ULTIMATE 0 pgp
 (exit 0)
 $ [vault] gpg --with-colons --list-keys 4235EAD2B9603E826202F6EC69352036C6DF41CB | grep ^pub   (field 2 = validity, field 9 = ownertrust)
@@ -188,21 +188,21 @@ gpg: marginals needed: 3  completes needed: 1  trust model: pgp
 gpg: depth: 0  valid:   2  signed:   0  trust: 0-, 0q, 0n, 0m, 0f, 2u
 exit 0
 $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
-[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <email>
 [GNUPG:] TRUST_ULTIMATE 0 pgp
 (exit 0)
 $ gpg --batch --check-trustdb
 gpg: no need for a trustdb check
 exit 0
 $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
-[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <email>
 [GNUPG:] TRUST_ULTIMATE 0 pgp
 (exit 0)
 $ <selfcheck> | sed "s/$/:2:/" | gpg --batch --import-ownertrust
 exit 0
 gpg: changing ownertrust from 6 to 2
 $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
-[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <email>
 [GNUPG:] TRUST_UNDEFINED 0 pgp
 (exit 0)
 corrected check after clean-up:
@@ -211,7 +211,7 @@ corrected check after clean-up:
 ### 7. regression: normal use through split-gpg (fresh backend keyring)
 --- sign in A, verify in A
 sign exit 0
-[GNUPG:] GOODSIG 56860526E067BB4F Vault Owner <vault@e2e.test>
+[GNUPG:] GOODSIG 56860526E067BB4F Vault Owner <email>
 [GNUPG:] TRUST_ULTIMATE 0 pgp
 --- encrypt to own key, decrypt
 encrypt exit 0
@@ -219,7 +219,7 @@ secret text
 decrypt exit 0
 --- git commit -S / verify-commit through qubes-gpg-client-wrapper
 commit -S exit 0
-gpg: Good signature from "Vault Owner <vault@e2e.test>" [ultimate]
+gpg: Good signature from "Vault Owner <email>" [ultimate]
 verify-commit exit 0
 --- sops 3.13.3 through the wrapper, recipients: own key + third party key (not trusted)
 sops encrypt exit 0
@@ -229,7 +229,7 @@ sops decrypt exit 0
 
 ### 8. after the sops run: did the backend keep trust in the third party key?
 $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
-[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <email>
 [GNUPG:] TRUST_ULTIMATE 0 pgp
 (exit 0)
 corrected check:
@@ -255,14 +255,14 @@ e2e-k1a-gpgb: qubes-gpg-split-2.0.89-1.e2epatched.fc44.x86_64 gnupg2-2.4.9-16.fc
 gpg: Total number processed: 1
 gpg:               imported: 1
 pub:-:-:
-uid:-::Third Party <third@e2e.test>
+uid:-::Third Party <email>
 pub:u:u:
-uid:u::Vault Owner <vault@e2e.test>
+uid:u::Vault Owner <email>
 own key: F053C257E13CE0B6A520F0320E6FFA10670863C5   third party key: 4235EAD2B9603E826202F6EC69352036C6DF41CB
 
 ### 2. client B verifies the third party's signature
 $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
-[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <email>
 [GNUPG:] TRUST_UNDEFINED 0 pgp
 (exit 0)
 
@@ -273,7 +273,7 @@ exit 1
 
 ### 4. client B verifies the same signature again
 $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
-[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <email>
 [GNUPG:] TRUST_UNDEFINED 0 pgp
 (exit 0)
 $ [vault] gpg --with-colons --list-keys 4235EAD2B9603E826202F6EC69352036C6DF41CB | grep ^pub   (field 2 = validity, field 9 = ownertrust)
@@ -290,7 +290,7 @@ corrected check (selfcheck.sh):
 ### 7. regression: normal use through split-gpg (fresh backend keyring)
 --- sign in A, verify in A
 sign exit 0
-[GNUPG:] GOODSIG CF709527746A6840 Vault Owner <vault@e2e.test>
+[GNUPG:] GOODSIG CF709527746A6840 Vault Owner <email>
 [GNUPG:] TRUST_ULTIMATE 0 pgp
 --- encrypt to own key, decrypt
 encrypt exit 0
@@ -298,7 +298,7 @@ secret text
 decrypt exit 0
 --- git commit -S / verify-commit through qubes-gpg-client-wrapper
 commit -S exit 0
-gpg: Good signature from "Vault Owner <vault@e2e.test>" [ultimate]
+gpg: Good signature from "Vault Owner <email>" [ultimate]
 verify-commit exit 0
 --- sops 3.13.3 through the wrapper, recipients: own key + third party key (not trusted)
 sops encrypt exit 0
@@ -308,7 +308,7 @@ sops decrypt exit 0
 
 ### 8. after the sops run: did the backend keep trust in the third party key?
 $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
-[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <email>
 [GNUPG:] TRUST_UNDEFINED 0 pgp
 (exit 0)
 corrected check:
@@ -328,7 +328,7 @@ qubes-gpg-split-2.0.89-1.e2epatched.fc44.x86_64
 41c8db33a345c746
 25f4ba1664871b6f
 $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
-[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <email>
 [GNUPG:] TRUST_UNDEFINED 0 pgp
 (exit 0)
 $ [client A] qubes-gpg-client-unpatched --trusted-key 4235EAD2B9603E826202F6EC69352036C6DF41CB -k >/dev/null; echo $?
@@ -336,7 +336,7 @@ EOF
 Forbidden option: --trusted-key
 exit 1
 $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
-[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <email>
 [GNUPG:] TRUST_UNDEFINED 0 pgp
 (exit 0)
 corrected check:
@@ -364,10 +364,10 @@ for q in $A $B; do qvm-run -q -u root -p $q "echo $V > /rw/config/gpg-split-doma
 qvm-run -q -p $B 'bash -s' <<'S'
 set -e
 rm -rf ~/tp; mkdir -m 700 ~/tp
-gpg --homedir ~/tp --batch --passphrase '' --quick-gen-key 'Third Party <third@e2e.test>' default default never 2>/dev/null
+gpg --homedir ~/tp --batch --passphrase '' --quick-gen-key 'Third Party <email>' default default never 2>/dev/null
 echo "release v1.0 is good" | gpg --homedir ~/tp --batch --clearsign > ~/signed-by-third-party.asc
-gpg --homedir ~/tp --armor --export third@e2e.test > ~/third-party.pub
-gpg --homedir ~/tp --with-colons --list-keys third@e2e.test | awk -F: '$1=="fpr"{print $10; exit}' > ~/third-party.fpr
+gpg --homedir ~/tp --armor --export <email> > ~/third-party.pub
+gpg --homedir ~/tp --with-colons --list-keys <email> | awk -F: '$1=="fpr"{print $10; exit}' > ~/third-party.fpr
 cat ~/third-party.fpr
 S
 qvm-run -q -u root -p $A 'cat > /usr/local/bin/sops && chmod 755 /usr/local/bin/sops' < $D/sops
@@ -380,7 +380,7 @@ say() { echo; echo "### $*"; }
 TP=$(qvm-run -q -p $B 'cat ~/third-party.fpr')
 vault_reset() { # fresh backend keyring: own key + third party public key, no trust set
   qvm-run -q -p $B 'cat ~/third-party.pub' > $D/sg/third-party.pub
-  qvm-run -q -p $V 'gpgconf --kill all; rm -rf ~/.gnupg; gpg --batch --passphrase "" --quick-gen-key "Vault Owner <vault@e2e.test>" default default never 2>/dev/null; gpg --batch --import 2>&1 | grep -v "^gpg: key .*: public key"' < $D/sg/third-party.pub
+  qvm-run -q -p $V 'gpgconf --kill all; rm -rf ~/.gnupg; gpg --batch --passphrase "" --quick-gen-key "Vault Owner <email>" default default never 2>/dev/null; gpg --batch --import 2>&1 | grep -v "^gpg: key .*: public key"' < $D/sg/third-party.pub
   qvm-run -q -p $V 'gpg --batch --with-colons -k 2>/dev/null | grep -E "^(pub|uid)" | cut -d: -f1,2,9,10'
 }
 autoaccept() { qvm-run -q -u root -p $V "mkdir -p /run/qubes-gpg-split; for c in $A $B; do touch -d '+1 day' /run/qubes-gpg-split/stat.\$c; done; chown -R user: /run/qubes-gpg-split"; }
@@ -408,7 +408,7 @@ for q in $V $A $B; do echo "$q: $(qvm-run -q -p $q 'rpm -q qubes-gpg-split gnupg
 
 say "1. fresh backend keyring (own key + third party's public key, no trust set)"
 vault_reset; autoaccept
-OWN=$(qvm-run -q -p $V 'gpg --with-colons -k vault@e2e.test | awk -F: "\$1==\"fpr\"{print \$10; exit}"')
+OWN=$(qvm-run -q -p $V 'gpg --with-colons -k <email> | awk -F: "\$1==\"fpr\"{print \$10; exit}"')
 echo "own key: $OWN   third party key: $TP"
 say "2. client B verifies the third party's signature"
 verify_b
@@ -444,7 +444,7 @@ fi
 
 say "7. regression: normal use through split-gpg (fresh backend keyring)"
 vault_reset >/dev/null 2>&1; autoaccept
-OWN=$(qvm-run -q -p $V 'gpg --with-colons -k vault@e2e.test | awk -F: "\$1==\"fpr\"{print \$10; exit}"')
+OWN=$(qvm-run -q -p $V 'gpg --with-colons -k <email> | awk -F: "\$1==\"fpr\"{print \$10; exit}"')
 qvm-run -q -p $A "bash -s" <<S
 set -u
 cd ~; rm -rf k1a; mkdir k1a; cd k1a
@@ -455,7 +455,7 @@ echo "--- encrypt to own key, decrypt"
 echo "secret text" | qubes-gpg-client --armor -e -r $OWN > c.asc; echo "encrypt exit \$?"
 qubes-gpg-client -d < c.asc 2>/dev/null; echo "decrypt exit \$?"
 echo "--- git commit -S / verify-commit through qubes-gpg-client-wrapper"
-git init -q r && cd r && git config user.name t && git config user.email vault@e2e.test
+git init -q r && cd r && git config user.name t && git config user.email <email>
 git config gpg.program qubes-gpg-client-wrapper; git config user.signingkey $OWN
 echo a > a && git add a && git commit -q -S -m signed && echo "commit -S exit 0"
 git verify-commit HEAD 2>&1 | grep -E 'Good signature|BAD|error' ; echo "verify-commit exit \${PIPESTATUS[0]}"

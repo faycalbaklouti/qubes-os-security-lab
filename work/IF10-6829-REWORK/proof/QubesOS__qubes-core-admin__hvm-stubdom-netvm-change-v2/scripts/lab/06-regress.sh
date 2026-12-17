@@ -19,19 +19,19 @@ for VM in $BPV $APVH $HVMPV; do
   traffic $VM; sleep 3
   netstate $VM
   capture $n-1-netvm-fwa 15 $A $B
-  echo "    curl http://1.1.1.1/: $(curl_code $VM)"
+  echo "    curl http://<public-ip>/: $(curl_code $VM)"
   step qvm-prefs $VM netvm $B; sleep 5
   netstate $VM
   capture $n-2-after-netvm-fwb 15 $A $B
-  echo "    curl http://1.1.1.1/: $(curl_code $VM)"
+  echo "    curl http://<public-ip>/: $(curl_code $VM)"
   step qvm-prefs $VM netvm "''"; sleep 3
   netstate $VM
   capture $n-3-after-netvm-none 15 $A $B
-  echo "    curl http://1.1.1.1/: $(curl_code $VM)"
+  echo "    curl http://<public-ip>/: $(curl_code $VM)"
   step qvm-prefs $VM netvm $A; sleep 5
   netstate $VM
   capture $n-4-after-netvm-fwa 15 $A $B
-  echo "    curl http://1.1.1.1/: $(curl_code $VM)"
+  echo "    curl http://<public-ip>/: $(curl_code $VM)"
   qvm-shutdown --wait --timeout 120 $VM
   qvm-prefs --default $VM netvm
 done

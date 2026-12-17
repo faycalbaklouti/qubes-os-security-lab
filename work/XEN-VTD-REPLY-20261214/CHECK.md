@@ -1,7 +1,7 @@
 # Check of Jan Beulich's reply on the VT-d RFC thread
 
 Jan's mail: "Re: [RFC PATCH 0/2] VT-d: walk all fault registers and stop RMRR scope walks at the end",
-Mon, 14 Dec 2026 10:57 +0100, Message-ID `<c822ed52-ed27-4331-9a6f-3371bd00fd97@suse.com>`,
+Mon, 14 Dec 2026 10:57 +0100, Message-ID `<email>`,
 archive https://lists.xen.org/archives/html/xen-devel/2026-12/msg00976.html
 
 Code base for every file:line below: xen.git `staging` at

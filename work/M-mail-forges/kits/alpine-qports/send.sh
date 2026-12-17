@@ -4,7 +4,7 @@
 set -eu
 cd "$(dirname "$0")"
 python3 /home/user/perf2/mail/hsend.py --dry-run --out-dir ./out \
-    --to 'Antoine Martin <dev@ayakael.net>' \
+    --to 'Antoine Martin <email>' \
     mail.txt \
     patches/qports-main/0001-git-remote-qubes-keep-the-trusted-qrexec-argument.patch \
     patches/qports-main/0002-qubes-vm-core-nftables-firewall-service-DNAT-reload-.patch \

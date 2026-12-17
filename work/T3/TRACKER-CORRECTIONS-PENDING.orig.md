@@ -26,7 +26,7 @@
 - Advisory 00c (now `advisories/retracted/RETRACTED-00c-...`): reduce claims for `11327-02` (only a stale write established, not foreign-memory corruption) and `11327-09` (`-EPERM` reaches `ASSERT_UNREACHABLE()`, debug builds only; read-only half only affects the guest itself).
 - Advisory 22 (`h10-02` physmap M2P race): relabel "no security impact demonstrated" (interleaving possible, no harm to Xen or another domain found).
 - `11327-08` L1 superpage: foreign-reference leak refuted by `p2m_is_special()` guards; correct the text.
-- hvm-mmio RFC (kit-04-xen-02, `<179702196653.2145731.1021571642061709653@proton.me>`) superseded by XSA-549 (`0822fd6794ae`); ioreq and pt_irq RFCs not superseded (still apply to staging).
+- hvm-mmio RFC (kit-04-xen-02, `<email>`) superseded by XSA-549 (`0822fd6794ae`); ioreq and pt_irq RFCs not superseded (still apply to staging).
 
 ## From lane H1 (xenstored)
 - Bundle 03 split: two fixes sent as kit `01-xenstored-release-stubdom-uaf` (do_release stub target dangling; domain_conn_reset conn->in); other 7 parts dropped with reasons (`publish/xenstored-bundle-03-parts-not-sent.md`). Advisories 26 and 60 must point to the kit and the new notes instead of the bundle.
@@ -66,7 +66,7 @@
 - Not sent with reasons: u2f s6/h07/p5 (duplicates qubes-issues#10981, #11131, app-u2f#42/#44; same-qube only), pdf-converter rest (no impact beyond design), split-ssh 1-2/5 + s6 (`-P ""` breaks PKCS#11 users; same-qube), input-proxy frontiers/p5/s4 (no gain beyond design; kernel drops codes; overlaps input-proxy#43).
 
 ## GRUB route (12 Dec)
-- Advisory 65 line 3 links the GRUB RFC on lore.kernel.org, which does not archive grub-devel: replace with "sent to the old grub-devel@gnu.org list (no longer takes patches)" and add the 12 Dec mail to grub-devel@lists.freedesktop.org with the 4 current maintainers Cc'd: `<179706402945.2837119.16591537542667985791@proton.me>` (patch 1 Multiboot ELF, patch 2 kern/xen/cmdline allocation checks; GRUB master `3f18b9a49`).
+- Advisory 65 line 3 links the GRUB RFC on lore.kernel.org, which does not archive grub-devel: replace with "sent to the old <email> list (no longer takes patches)" and add the 12 Dec mail to <email> with the 4 current maintainers Cc'd: `<email>` (patch 1 Multiboot ELF, patch 2 kern/xen/cmdline allocation checks; GRUB master `3f18b9a49`).
 - GRUB maintainers now: Leo Sandoval, Marta Lewandowska, Alex Burmashev, Vladimir Serbinenko; Daniel Kiper is a past maintainer.
 
 ## From lane N2 (core fresh)

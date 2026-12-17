@@ -90,7 +90,7 @@ return; that goes to the tracker. Every critic point is answered in round-1/RESP
   `Fixes: 471447c8b35d`, explained by one sentence on `resource_map()` mapping the GEM buffer's own size.
 - AI policy (C0.5): none in README.rst or docs/; AI-disclosed commits merged (9368c896, 1b4259cc, 375e6cb9,
   54b362cd, ec7b7cd9). Channel: GitLab MR (needs a freedesktop account with fork rights); fallback mail to
-  virglrenderer-devel@lists.freedesktop.org.
+  <email>.
 - Tests: the harness on main, main + fix, fix reverted, 1.3.0 and 1.3.0 + fix; over-size unmap, under-size
   map_fixed, the fuzzer input, non-page-aligned size, shareable exact and mismatched, GEM buffer over 4 GiB,
   controls (exact, page-rounded, map_fixed exact, shmem), leak detection on the rejection path (also on the

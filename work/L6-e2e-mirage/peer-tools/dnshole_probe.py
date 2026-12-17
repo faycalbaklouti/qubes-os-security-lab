@@ -8,7 +8,7 @@ import sys
 import time
 
 dns_ip = sys.argv[1]        # e.g. 10.139.1.1
-http_target = sys.argv[2]   # e.g. 93.184.215.14 or upstream IP
+http_target = sys.argv[2]   # e.g. <public-ip> or upstream IP
 spoof_ip = sys.argv[3]      # e.g. 10.137.0.250
 
 def build_dns_query(qname: str, txid: int = None) -> bytes:

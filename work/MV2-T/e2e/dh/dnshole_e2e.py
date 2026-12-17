@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 
-UPSTREAM_WEB_IP = "93.184.215.14"
+UPSTREAM_WEB_IP = "<public-ip>"
 UPSTREAM_TRACKER_IP = "198.51.100.99"
 
 
@@ -227,7 +227,7 @@ def run_client_probe(spoof_ip: str, mode: str = "deny"):
         finally:
             ts.close()
 
-    # Regressions: ICMP to resolver 10.139.1.1 + ICMP & HTTP to upstream 93.184.215.14
+    # Regressions: ICMP to resolver 10.139.1.1 + ICMP & HTTP to upstream <public-ip>
     p_dns = subprocess.run(["ping", "-c", "2", "-W", "2", "10.139.1.1"], capture_output=True, text=True)
     print("6a_regression_ping_resolver_10.139.1.1:", f"rc={p_dns.returncode}")
     p_web = subprocess.run(["ping", "-c", "2", "-W", "2", UPSTREAM_WEB_IP], capture_output=True, text=True)

@@ -58,7 +58,7 @@ Topology (every net qube below `e2e-u27-up`, which plays the internet):
     e2e-u27-ws (Whonix WS) -- sys-whonix --------------------------------/
     e2e-u27-fwb (second firewall qube, for netvm switches) -- e2e-u27-up
 
-- `e2e-u27-up` carries the lab "internet" addresses on a dummy interface (198.51.100.77 = forbidden target, 203.0.113.10 = the one allowed target, 192.0.2.99 = another DNS resolver, 2001:db8:77::77, 192.0.2.51 = WireGuard endpoint) and the WireGuard server.
+- `e2e-u27-up` carries the lab "internet" addresses on a dummy interface (198.51.100.77 = forbidden target, 203.0.113.10 = the one allowed target, 192.0.2.99 = another DNS resolver, <public-ip>, 192.0.2.51 = WireGuard endpoint) and the WireGuard server.
 - Client rules (c1, c2, c3): `accept dst4=203.0.113.10/32 proto=udp dstports=9999`, then `drop`.
 - VPN qube: the guide's strict command-line method (`qvm-firewall e2e-u27-vpn` only allows the VPN endpoint), NetworkManager WireGuard connection persisted in `/rw/config/NM-system-connections`.
 - Whonix workstation: root in `ws` flushed its own nftables rules (a compromised workstation), so every probe reaches the gateway.

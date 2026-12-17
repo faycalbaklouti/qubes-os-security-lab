@@ -53,7 +53,7 @@ The signed package is `qubes-core-dom0` 4.3.55-1 from the Qubes `current-testing
 
 The system is Qubes OS 4.3.2 with Xen 4.19.6-7, the Linux stubdomain 4.3.4-1 and dom0 kernel 6.18.66-2.
 
-The HVM under test runs the Fedora 44 template with `xen_emul_unplug=ide-disks module_blacklist=xen_netfront`. It keeps only the emulated rtl8139 card and takes its address from the stubdomain's DHCP server, the way an OS without Xen PV drivers does (`scripts/guest-setup.sh`). It sends one UDP packet per second to 9.9.9.9 port 9999. A count in the table is the number of those packets that tcpdump saw arriving in a net qube during 20 seconds. The steps are in `scripts/s1029.sh` and `scripts/chainA2.sh`.
+The HVM under test runs the Fedora 44 template with `xen_emul_unplug=ide-disks module_blacklist=xen_netfront`. It keeps only the emulated rtl8139 card and takes its address from the stubdomain's DHCP server, the way an OS without Xen PV drivers does (`scripts/guest-setup.sh`). It sends one UDP packet per second to <public-ip> port 9999. A count in the table is the number of those packets that tcpdump saw arriving in a net qube during 20 seconds. The steps are in `scripts/s1029.sh` and `scripts/chainA2.sh`.
 
 | Name in the logs | Role |
 |---|---|

@@ -53,7 +53,7 @@ $ qubesctl --skip-dom0 --targets=<qube> state.apply qubes-doc.install
        Comment: The following packages failed to install/update: nodejs
 $ gh --version; rpm -q gpg-pubkey --qf '%{NAME}-%{VERSION}-%{RELEASE} %{SUMMARY}\n' | grep -i 'GitHub CLI'
 gh version 2.107.0 (2026-12-10)
-gpg-pubkey-7f38bbb59d064dbcb3d84d725612b36462313325-69d4e1f8 GitHub CLI <opensource+cli@github.com> public key
+gpg-pubkey-7f38bbb59d064dbcb3d84d725612b36462313325-69d4e1f8 GitHub CLI <email> public key
 ```
 
 </details>

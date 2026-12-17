@@ -1,9 +1,9 @@
 #!/bin/sh
 
 
-# Copyright (c) 2016  Bernhard M. Wiedemann <bernhard@zq1.de>
-# Copyright (c) 2016  Dennis Gilmore <dennis@ausil.us>
-# Copyright (c) 2016  Simon "HW42" Geiser <hw42@ipsumj.de>
+# Copyright (c) 2016  Bernhard M. Wiedemann <email>
+# Copyright (c) 2016  Dennis Gilmore <email>
+# Copyright (c) 2016  Simon "HW42" Geiser <email>
 # Copyright (c) 2016  Wojciech Porczyk <woju@invisiblethingslab.com>
 #
 # All rights reserved.

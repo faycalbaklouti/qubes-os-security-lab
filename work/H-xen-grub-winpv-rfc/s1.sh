@@ -5,7 +5,7 @@ M=$D/A-xenstored/mailed
 mkdir -p $M
 i=4
 for id in 179702199546.2145845.9867698282935870140 179702201014.2145917.10148309666026579964 179702202398.2145993.3535202037793104587 179702203767.2146074.10639093054612052308 179702205200.2146249.12105238401246341791; do
-  curl -sfL -A "Mozilla/5.0" -o $M/0$i.mbox "https://lore.kernel.org/all/$id@proton.me/raw"
+  curl -sfL -A "Mozilla/5.0" -o $M/0$i.mbox "https://lore.kernel.org/all/$<email>/raw"
   echo "0$i: $(grep -m1 '^Subject:' $M/0$i.mbox)"
   i=$((i+1))
 done

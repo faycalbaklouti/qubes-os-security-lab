@@ -23,7 +23,7 @@ Sources read this round, on tracker main `6ba87e62`: the environment and result 
 - Astra, Advisory 40: fixed. The sentence is split, says "the fixes stopped all four", and adds "The pipe fix needs both `qubes-windows-utils#11` and `qubes-core-agent-windows#19`" (proof of #19, line 3).
 - Astra and Neon, Advisory 53: fixed in the suggested order. The sentence is now two: the published R4.3 template was tested on bare-metal Qubes OS 4.3.2, and from a local test repository its `pacman` installed a package signed with the copied key and refused it after the re-key commands.
 - Astra, ansible-qubes: fixed. "A managed qube can make the controller read a `stderr` stream without a size limit (`336 -> 36 MiB` in the test)." The proof shows a read until EOF, not an out-of-memory kill.
-- Astra, the driver version of 67-MEDIUM: partly fixed. The row names `xenvbd.sys` from Qubes Windows Tools 4.3.0-1. The version string `9.1.0.0` makes style-check FAIL with "public IP address", so the version stays on the advisory page that the row links (line 10).
+- Astra, the driver version of 67-MEDIUM: partly fixed. The row names `xenvbd.sys` from Qubes Windows Tools 4.3.0-1. The version string `<public-ip>` makes style-check FAIL with "public IP address", so the version stays on the advisory page that the row links (line 10).
 - Astra, the `split-ssh` filter: fixed. "A filter that allows only key listing, signing and session binding (`11`, `13`, `session-bind`)."
 - Astra, page structure, the round-8 proof scopes and the D0 checks: kept as they are.
 - Neon, S6 in the rows of Advisories 40 and 53: fixed, see above.
@@ -50,4 +50,4 @@ During this round the tracker moved from `6ba87e62` to `32b422b2` (15 Dec, 23:30
 
 ## Checks after the fixes
 
-`render_md.py --check`: 0 errors on all three pages. `style-check --kind issue`: 0 FAIL. The README has 5 WARN and the index 6, all W11 in inventory lines and in lists of patch or version numbers; SECURITY.md has none. The first run after these fixes failed on "public IP address '9.1.0.0'", the driver version, which is why the version is now only on the advisory page. No table scrolls sideways at 390 px (0 of 11, 3 and 8) after the new link in the Advisory 55 row was shortened to "SecureDrop PR #2071". `check_index.py` passes, and its 10 unit tests pass.
+`render_md.py --check`: 0 errors on all three pages. `style-check --kind issue`: 0 FAIL. The README has 5 WARN and the index 6, all W11 in inventory lines and in lists of patch or version numbers; SECURITY.md has none. The first run after these fixes failed on "public IP address '<public-ip>'", the driver version, which is why the version is now only on the advisory page. No table scrolls sideways at 390 px (0 of 11, 3 and 8) after the new link in the Advisory 55 row was shortened to "SecureDrop PR #2071". `check_index.py` passes, and its 10 unit tests pass.

@@ -13,7 +13,7 @@
 **Insert as a new paragraph right after:** Paragraph 1 ("The installer runs as Administrator, and it can run a VBoxManage.exe or cmd.exe...")
 
 ```markdown
-Security grounds: an unprivileged process or download placing VBoxManage.exe or cmd.exe in Downloads gets it executed as Administrator when the user runs the signed Whonix installer from there (same-user UAC boundary only). Priority is low because planting in the installer's folder is required. Shown: on Windows 11 with official 18.1.4.2 payloads, Downloads\VBoxManage.exe and cmd.exe ran elevated on master and were ignored here.
+Security grounds: an unprivileged process or download placing VBoxManage.exe or cmd.exe in Downloads gets it executed as Administrator when the user runs the signed Whonix installer from there (same-user UAC boundary only). Priority is low because planting in the installer's folder is required. Shown: on Windows 11 with official <public-ip> payloads, Downloads\VBoxManage.exe and cmd.exe ran elevated on master and were ignored here.
 ```
 
 ## Judge notes

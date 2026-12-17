@@ -3,7 +3,7 @@
 ip link add inet0 type dummy 2>/dev/null
 ip link set inet0 up
 for a in 198.51.100.77 203.0.113.10 192.0.2.51 192.0.2.53 192.0.2.99; do ip addr replace $a/32 dev inet0; done
-ip -6 addr replace 2001:db8:77::77/128 dev inet0 2>/dev/null
+ip -6 addr replace <public-ip>/128 dev inet0 2>/dev/null
 if ! nft list chain ip qubes custom-input | grep -q 51820; then
   nft add rule ip qubes custom-input udp dport '{ 51820, 9999 }' accept
   nft add rule ip qubes custom-input iifname wg0 accept

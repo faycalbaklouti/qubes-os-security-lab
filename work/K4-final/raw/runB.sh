@@ -24,7 +24,7 @@ waitq; timeout 200 qvm-shutdown --wait $V
 
 echo; echo "### B2. FIXED: vault booted (same four keys and boot hook as in run A), keys loaded by the service at boot; 10 s later"
 waitq; timeout 300 qvm-start $V; waitq; timeout 300 qvm-start $C
-vrun -u root $C "systemctl start split-ssh-forwarder@work.service"; sleep 10
+vrun -u root $C "systemctl start <email>"; sleep 10
 vault_state $V
 vrun $C 'sh -s' < $D/c-obs.sh
 echo; echo "### B3. FIXED: 40 s later (the -t 30 key should be gone)"

@@ -131,7 +131,7 @@ Full list with quotes: `RESEARCH.md` in the QUALITY-SKILLS-20261214 lane. Our da
 | TPL | https://github.com/QubesOS/qubes-issues/tree/main/.github/ISSUE_TEMPLATE |
 | QSEC | https://doc.qubes-os.org/en/latest/project-security/security.html |
 | QS | https://doc.qubes-os.org/en/latest/developer/code/coding-style.html (commit messages) |
-| M06016, B12 | http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html; ben's 12 Dec chat steer, quoted in AGENTS.md 7d |
+| M06016, B12 | http://www.mail-archive.com/<email>/msg06016.html; ben's 12 Dec chat steer, quoted in AGENTS.md 7d |
 | F101 | https://forum.qubes-os.org/t/ongoing-public-mass-llm-security-analysis-of-qubes-os/44428/101 |
 | #363, #366 | https://github.com/QubesOS/qubes-desktop-linux-manager/pull/363, /366 |
 | #11323, #11331, #11350, #11365, #11367 | https://github.com/QubesOS/qubes-issues/issues/11323 (and /11331, /11350, /11365, /11367) |

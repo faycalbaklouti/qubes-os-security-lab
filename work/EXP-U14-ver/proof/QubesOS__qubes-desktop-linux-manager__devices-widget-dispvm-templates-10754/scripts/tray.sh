@@ -25,7 +25,7 @@ qvm-check -q e2e-u14-dvm1 2>/dev/null || { echo "\$ qvm-create --class AppVM --t
 echo "\$ qvm-prefs e2e-u14-dvm1 template_for_dispvms True"; qvm-prefs e2e-u14-dvm1 template_for_dispvms True
 echo "\$ qvm-prefs e2e-u14-a default_dispvm e2e-u14-dvm1"; qvm-prefs e2e-u14-a default_dispvm e2e-u14-dvm1
 echo "\$ systemctl --user restart qubes-widget@qui-devices    # as user: the panel widget runs the installed package"
-$D/u.sh systemctl --user daemon-reload; $D/u.sh systemctl --user restart qubes-widget@qui-devices.service; sleep 14
+$D/u.sh systemctl --user daemon-reload; $D/u.sh systemctl --user restart <email>; sleep 14
 echo "  widget process: $(pgrep -af '/usr/bin/qui-devices' | cut -c1-60)"
 echo "-- open the widget menu and the submenu of the first device"
 open_menu; shot tray-$TAG-1-before-removal; close_menu

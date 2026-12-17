@@ -40,7 +40,7 @@ An option outside the allow-list can only leave a key out (its packages are refu
 - Private nested Qubes OS 4.3.2 lab (QEMU/KVM on an AWS host), KSM on at L0, one dom0 boot for all runs
   (`boot_id dc06f715-8bb8-4f57-afd0-fb617ae0ad11`). dom0 kernel `6.18.64-1.qubes.fc41`, Xen 4.19.6
   (`xen-hypervisor-4.19.6-7.fc41`), `qubes-core-dom0-4.3.53`, `qubes-core-qrexec-dom0-4.3.15`, `rpm-4.20.1`,
-  `dnf5-5.2.17.0`, `qubes-release-4.3-6` (`logs/versions.txt`). Lab-only settings from the lab's README (`scripts/labfix.sh`): sys-usb
+  `dnf5-<public-ip>`, `qubes-release-4.3-6` (`logs/versions.txt`). Lab-only settings from the lab's README (`scripts/labfix.sh`): sys-usb
   and sys-whonix not started, qrexec timeout 600 s for sys-net and sys-firewall, and `ethtool -K eth0 sg off` in
   sys-net; HTTPS from sys-firewall then worked (`logs/labfix.log`).
 - UpdateVM: `sys-firewall`, a disposable of `default-dvm` (template `fedora-44-xfce`, agent 4.3).

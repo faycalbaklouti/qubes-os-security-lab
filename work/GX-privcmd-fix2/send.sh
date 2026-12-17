@@ -15,8 +15,8 @@ trap cleanup EXIT
 for i in $(seq 1 60); do ss -ltn | grep -q '127.0.0.1:1025 ' && break; sleep 1; done
 ss -ltn | grep -q '127.0.0.1:1025 ' || { echo "SMTP_NOT_UP"; cat serve.log; exit 3; }
 python3 /home/user/perf2/mail/hsend.py \
-  --to "Juergen Gross <jgross@suse.com>" --to "Stefano Stabellini <sstabellini@kernel.org>" \
-  --cc "Oleksandr Tyshchenko <oleksandr_tyshchenko@epam.com>" --cc "Jan Beulich <jbeulich@suse.com>" \
+  --to "Juergen Gross <email>" --to "Stefano Stabellini <email>" \
+  --cc "Oleksandr Tyshchenko <email>" --cc "Jan Beulich <email>" \
   --cc security@xenproject.org --cc xen-devel@lists.xenproject.org --cc linux-kernel@vger.kernel.org \
   --out-dir sent send-mmap-resource.patch
 echo "hsend exit $?"

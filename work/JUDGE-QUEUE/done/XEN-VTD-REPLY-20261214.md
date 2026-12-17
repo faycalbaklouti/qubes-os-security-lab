@@ -2,10 +2,10 @@
 
 Sent Mon, 14 Dec 2026 18:25:24 +0100 (17:25:24 UTC) by mail judge JQ-MAIL-REPLIES-20261214, session model Claude Opus 5.5 (anthropic/claude-opus-5-5). Record written 2026-12-14 17:28 UTC.
 
-Message-ID: `<179726911339.1694759.7032500333333801747@proton.me>`
-In-Reply-To: `<c822ed52-ed27-4331-9a6f-3371bd00fd97@suse.com>` (Jan's mail of 14 Dec 10:57 +0100, archive msg00976)
-References: `<179711021235.3735659.5086459426218107048@proton.me>` (our 0/2) `<c822ed52-ed27-4331-9a6f-3371bd00fd97@suse.com>`
-To: Jan Beulich <jan@xenproject.org>. Cc: Jan Beulich <jbeulich@suse.com>, Andrew Cooper, Roger Pau Monné, Teddy Astie, xen-devel@lists.xenproject.org (his Reply-All list plus his new address).
+Message-ID: `<email>`
+In-Reply-To: `<email>` (Jan's mail of 14 Dec 10:57 +0100, archive msg00976)
+References: `<email>` (our 0/2) `<email>`
+To: Jan Beulich <email>. Cc: Jan Beulich <email>, Andrew Cooper, Roger Pau Monné, Teddy Astie, xen-devel@lists.xenproject.org (his Reply-All list plus his new address).
 Subject: Re: [RFC PATCH 0/2] VT-d: walk all fault registers and stop RMRR scope walks at the end
 Plain text (text/plain; charset=utf-8; 8bit). No patch, no tag, no link. 2/2 was not sent (`../VTD-2of2-DECISION.md` in the judge lane dir).
 
@@ -63,10 +63,10 @@ Written with AI assistance (fact check by Claude Opus 5.5, text by Claude Fable 
 
 ## Sending and verification
 
-- `flock .mail.lock`; `hydroxide-serve.sh` replaced the watcher's `hydroxide imap`; `hsend.py` (command of `jan-hsend-command.txt`, without `--dry-run`) printed `sent <179726911339.1694759.7032500333333801747@proton.me> refused={}`; then the serve was stopped. `hydroxide-restore.sh` printed `MINE_STILL_RUNNING` only because the stopped serve was not yet reaped by its parent; the watcher's own `hydroxide imap` came back at 17:2x UTC (pid 1695585, parent watch_mail.py).
-- Sent folder: uid 129, Message-ID <179726911339.1694759.7032500333333801747@proton.me>, From/To/Cc/Subject as planned, a single text/plain part whose body is identical to the file. hydroxide's IMAP view shows no In-Reply-To or References on any message, sent or received (Jan's own reply in INBOX shows none either), so the Sent copy can't show them. The copy hsend.py built for this send (`/tmp/opencode/completion-20261212/MAIL-JAN-FABLE-sent/sent-0.eml`) has In-Reply-To `<c822ed52-ed27-4331-9a6f-3371bd00fd97@suse.com>` and References `<179711021235.3735659.5086459426218107048@proton.me> <c822ed52-ed27-4331-9a6f-3371bd00fd97@suse.com>`, and hydroxide delivers those headers: the archived copy of our earlier reply msg00911 carries a Proton DKIM signature over `Date:To:From:Cc:Subject:Message-ID:In-Reply-To:References:Feedback-ID` and sits in its thread.
+- `flock .mail.lock`; `hydroxide-serve.sh` replaced the watcher's `hydroxide imap`; `hsend.py` (command of `jan-hsend-command.txt`, without `--dry-run`) printed `sent <email> refused={}`; then the serve was stopped. `hydroxide-restore.sh` printed `MINE_STILL_RUNNING` only because the stopped serve was not yet reaped by its parent; the watcher's own `hydroxide imap` came back at 17:2x UTC (pid 1695585, parent watch_mail.py).
+- Sent folder: uid 129, Message-ID <email>, From/To/Cc/Subject as planned, a single text/plain part whose body is identical to the file. hydroxide's IMAP view shows no In-Reply-To or References on any message, sent or received (Jan's own reply in INBOX shows none either), so the Sent copy can't show them. The copy hsend.py built for this send (`/tmp/opencode/completion-20261212/MAIL-JAN-FABLE-sent/sent-0.eml`) has In-Reply-To `<email>` and References `<email> <email>`, and hydroxide delivers those headers: the archived copy of our earlier reply msg00911 carries a Proton DKIM signature over `Date:To:From:Cc:Subject:Message-ID:In-Reply-To:References:Feedback-ID` and sits in its thread.
 - List archive: https://lists.xen.org/archives/html/xen-devel/2026-12/msg01030.html, delivered 17:25:47 UTC (23 seconds after sending), in the VT-d thread right after Jan's msg00976; its References section links our 0/2 and Jan's mail, and Proton's DKIM signature covers `Date:To:From:Cc:Subject:Message-ID:In-Reply-To:References:Feedback-ID`. The archived body equals the file except that the 150-column disclosure line arrived as two lines, the first ending in a space after "text by Claude Fable" (a soft line break added by Proton's plain-text sending); joined, the body is identical.
-- Logged: ACTIONS.md line of 17:26 UTC; `/home/user/perf2/mail/sent-ids.txt` line `XEN-VTD-REPLY-20261214-jan-reply <179726911339.1694759.7032500333333801747@proton.me>`; note appended to `JUDGE-QUEUE/held/XKe2e2-xen-xen-vtd-fault-regs-rmrr.md`.
+- Logged: ACTIONS.md line of 17:26 UTC; `/home/user/perf2/mail/sent-ids.txt` line `XEN-VTD-REPLY-20261214-jan-reply <email>`; note appended to `JUDGE-QUEUE/held/XKe2e2-xen-xen-vtd-fault-regs-rmrr.md`.
 
 ## What the mail commits us to
 

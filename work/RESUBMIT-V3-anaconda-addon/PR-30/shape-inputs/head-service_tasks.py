@@ -343,7 +343,7 @@ class ConfigureNetworkTask(BaseQubesTask):
         self.run_command(["/usr/bin/qvm-start", default_netvm])
         if self.start_usb:
             # Workaround for #1464 (so qvm.start from salt can't be used)
-            self.run_command(["systemctl", "start", "qubes-vm@sys-usb.service"])
+            self.run_command(["systemctl", "start", "<email>"])
         if self.start_whonix:
             # Workaround for #1464 (so qvm.start from salt can't be used)
-            self.run_command(["systemctl", "start", "qubes-vm@sys-whonix.service"])
+            self.run_command(["systemctl", "start", "<email>"])

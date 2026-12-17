@@ -15,7 +15,7 @@ INITRD="/boot/initrd.img-7.0.0-1018-aws"
 (
   sleep 6
   echo "mount -o remount,rw /"
-  # 1. Disable pam_systemd.so so SSH logins never block on systemd-logind/user@0.service!
+  # 1. Disable pam_systemd.so so SSH logins never block on systemd-logind/<email>!
   echo "sed -i 's/^session.*pam_systemd.so/#&/' /etc/pam.d/common-session /etc/pam.d/sshd 2>/dev/null || true"
   echo "echo 'UseDNS no' >> /etc/ssh/sshd_config"
   # 2. Fast non-blocking boot script starting xenstored right away (wakes xenbus_probe immediately!)
@@ -75,6 +75,6 @@ sed -i 's|timeout 10 $SSH "systemd-run --quiet --wait /usr/local/sbin/xke2e-dom0
 
 echo "=== Smoke-testing vm_ctl.sh start smoke 22881 stock-debugn ==="
 "$LANE/scripts/vm_ctl.sh" start smoke 22881 stock-debugn
-ssh -i "$VM/vmkey" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 22881 root@127.0.0.1 "xl info | grep -E 'xen_version|cc_compiler|xen_commandline'; xl list"
+ssh -i "$VM/vmkey" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 22881 <email> "xl info | grep -E 'xen_version|cc_compiler|xen_commandline'; xl list"
 "$LANE/scripts/vm_ctl.sh" stop smoke
 echo "SMOKE TEST PASSED 100%!"

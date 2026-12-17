@@ -8,12 +8,12 @@ index 00000000..42d52245
 +
 +A compromised storage qube can read unrelated memory of a Windows qube that uses one of its disks. A storage qube here is any qube that provides a block device to the Windows qube, such as `sys-usb` exporting a USB drive, or a qube whose disk image you attach with `qvm-block`. The storage qube only needs to raise the sector size in its own XenStore backend directory while the disk is attached, for example from 512 to 4096 bytes. The Windows PV disk driver then sizes later requests with the new value and fills the extra space with whatever memory the entries past the end of its scatter-gather list point to.
 +
-+The issue affects only a Windows qube that uses the Xen PV storage driver, `xenvbd.sys`, and has a block device attached from the attacker's qube. That setup is opt-in and uncommon: Qubes OS creates no Windows qubes by default. Qubes Windows Tools installs that driver, which comes from the upstream Xen PV drivers. The QWT-NG test qube had a Xen PV storage adapter too, but this audit didn't check which driver it uses. A live test showed the leak on bare-metal Qubes OS 4.3.2, with Windows 11 and version 9.1.0.0 of the driver from Qubes Windows Tools 4.3.0-1. The test wrote to a raw disk without a file system. One 4 KiB write reached the storage qube as 32 KiB. Besides the written pattern, it carried 22,594 nonzero bytes, including 16 KiB of tagged data from another Windows process. The control run showed none of these bytes, and a run with a prototype driver set showed none either. Upstream `xenvbd` has the same code, and there is no fix yet. Until there is one, don't attach block devices from less trusted qubes to a Windows qube that uses this driver.
++The issue affects only a Windows qube that uses the Xen PV storage driver, `xenvbd.sys`, and has a block device attached from the attacker's qube. That setup is opt-in and uncommon: Qubes OS creates no Windows qubes by default. Qubes Windows Tools installs that driver, which comes from the upstream Xen PV drivers. The QWT-NG test qube had a Xen PV storage adapter too, but this audit didn't check which driver it uses. A live test showed the leak on bare-metal Qubes OS 4.3.2, with Windows 11 and version <version> of the driver from Qubes Windows Tools 4.3.0-1. The test wrote to a raw disk without a file system. One 4 KiB write reached the storage qube as 32 KiB. Besides the written pattern, it carried 22,594 nonzero bytes, including 16 KiB of tagged data from another Windows process. The control run showed none of these bytes, and a run with a prototype driver set showed none either. Upstream `xenvbd` has the same code, and there is no fix yet. Until there is one, don't attach block devices from less trusted qubes to a Windows qube that uses this driver.
 +
 +| | |
 +|---|---|
 +| **Classification** | Security issue under the Qubes OS threat model, `sec:mid`: the leak crosses a qube boundary. This tracker keeps folder `01` for issues in common installations, so this opt-in setup goes in folder `02`. |
-+| **Affected versions** | `xenvbd.sys` version 9.1.0.0 in Qubes Windows Tools 4.3.0-1. The current Qubes PV driver package pins the `xenvbd` commit `db1af4dede92`, but which commit version 9.1.0.0 was built from wasn't checked. Upstream `master` at `df4cd2c55715` has the same code (checked on 15 December 2026). |
++| **Affected versions** | `xenvbd.sys` version <version> in Qubes Windows Tools 4.3.0-1. The current Qubes PV driver package pins the `xenvbd` commit `db1af4dede92`, but which commit version <version> was built from wasn't checked. Upstream `master` at `df4cd2c55715` has the same code (checked on 15 December 2026). |
 +| **How it was proven** | The leak: live on one bare-metal Qubes OS 4.3.2 host with KSM off, Xen 4.19.6 and Windows 11. An earlier run on a second host showed the disk break and a crash, not the leak. The [proof folder](../../proofs/xenproject__xenvbd__live-sector-size-memory-leak/README.md) has every run with its raw log. |
 +| **Fix** | None upstream. A prototype stopped the leak in the test but isn't proposed, because its storage driver also stops retrying requests when it runs short of resources. |
 +| **Upstream** | Not reported yet (15 December 2026). |
@@ -36,7 +36,7 @@ index 00000000..42d52245
 +   (Get-Item C:\Windows\System32\drivers\xenvbd.sys).VersionInfo.FileVersion
 +   ```
 +
-+   - Version 9.1.0.0 is the version that leaked in the test, and Qubes Windows Tools 4.3.0-1 ships it. The qube is affected.
++   - Version <version> is the version that leaked in the test, and Qubes Windows Tools 4.3.0-1 ships it. The qube is affected.
 +   - For any other version, treat the qube as affected until a fixed driver is released. This audit tested no other released version. The same code is in upstream `master` and in the commit that the Qubes PV driver package pins. This audit didn't read the source of other releases.
 +   - If the file doesn't exist, open Device Manager and look under Storage controllers. If a Xen storage adapter is listed, treat the qube as affected. If there is none, this issue doesn't apply. The QWT-NG test qube had such an adapter, `Xen PV Storage Host Adapter` ([test log](../../proofs/arkenoi__qubes-win-idd-driver__updates-relay-and-staging/qwtng-3-arms-live.log)), but this audit didn't check the file or the version of its driver.
 +
@@ -65,7 +65,7 @@ index 00000000..42d52245
 +
 +The leak test used one Windows 11 qube with Driver Verifier off, and a storage qube with an unformatted 128 MiB test disk at 512-byte sectors. A separate Windows process kept writing tagged lines to its own disk. In each attack run, root in the storage qube changed `sector-size` from 512 to 4096 in its own backend directory. A test program running as SYSTEM then wrote known patterns straight to the raw disk, unbuffered. The runs were a control run, an attack with the stock driver, an attack with a prototype driver set, an attack after restoring the stock driver, and a regression run of the prototype set.
 +
-+With the stock driver, every write that succeeded landed at eight times its offset with eight times its length. The 4 KiB write became 32 KiB, and its extra space held 22,594 nonzero bytes outside the written pattern, among them 256 tagged lines of the other process. A 512-byte write carried 1,579 such bytes. That write filled the last 512 bytes of a page. The control run and the run with the prototype driver set showed none. After the stock driver was restored, the 4 KiB write carried 2,328 such bytes, but no tagged lines of the other process. The [proof folder](../../proofs/xenproject__xenvbd__live-sector-size-memory-leak/README.md) has the table for every run. These are the decisive lines from the [stock attack log](../../proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/2-attack-stock-9.1.0.0.log):
++With the stock driver, every write that succeeded landed at eight times its offset with eight times its length. The 4 KiB write became 32 KiB, and its extra space held 22,594 nonzero bytes outside the written pattern, among them 256 tagged lines of the other process. A 512-byte write carried 1,579 such bytes. That write filled the last 512 bytes of a page. The control run and the run with the prototype driver set showed none. After the stock driver was restored, the 4 KiB write carried 2,328 such bytes, but no tagged lines of the other process. The [proof folder](../../proofs/xenproject__xenvbd__live-sector-size-memory-leak/README.md) has the table for every run. These are the decisive lines from the [stock attack log](../../proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/2-attack-stock-<public-ip>.log):
 +
 +```text
 +XS_WRITE_OK tool=xenstore-write
@@ -451,7 +451,7 @@ index 00000000..26860e31
 +=== H6 QWT-NG updates-relay TargetOf/Allowed ===
 +legit WU               | stock_target='download.windowsupdate.com'             | stock_allow=True  | fixed_allow=True 
 +legit CONNECT          | stock_target='fe2cr.update.microsoft.com:443'         | stock_allow=True  | fixed_allow=True 
-+BYPASS userinfo        | stock_target='windowsupdate.com:80@evil.example'      | stock_allow=True  | fixed_allow=False
++BYPASS userinfo        | stock_target='windowsupdate.com:<email>'      | stock_allow=True  | fixed_allow=False
 +BYPASS query-no-slash  | stock_target='evil.example?.windowsupdate.com'        | stock_allow=True  | fixed_allow=False
 +BYPASS frag-no-slash   | stock_target='evil.example#.windowsupdate.com'        | stock_allow=True  | fixed_allow=False
 +BYPASS evil CONNECT    | stock_target='evil.example:443'                       | stock_allow=False | fixed_allow=False
@@ -1222,7 +1222,7 @@ index 00000000..0a538a8f
 +tests = [
 +    ("legit WU", "GET http://download.windowsupdate.com/msdownload/update.cab HTTP/1.1"),
 +    ("legit CONNECT", "CONNECT fe2cr.update.microsoft.com:443 HTTP/1.1"),
-+    ("BYPASS userinfo", "GET http://windowsupdate.com:80@evil.example/exfil HTTP/1.1"),
++    ("BYPASS userinfo", "GET http://windowsupdate.com:<email>/exfil HTTP/1.1"),
 +    ("BYPASS query-no-slash", "GET http://evil.example?.windowsupdate.com HTTP/1.1"),
 +    ("BYPASS frag-no-slash", "GET http://evil.example#.windowsupdate.com HTTP/1.1"),
 +    ("BYPASS evil CONNECT", "CONNECT evil.example:443 HTTP/1.1"),
@@ -1285,7 +1285,7 @@ index 00000000..31c4ba10
 +
 +The updates relay in QWT-NG 4.3.49 let three requests for a host outside its allowlist pass the allowlist. For each one it tried to open an update-proxy channel, as it does for an allowed Windows Update request. No channel connected in this setup, so nothing was forwarded. In each URL the allowlisted name sits where the relay parser looks for it but where HTTP doesn't use it:
 +
-+- `http://windowsupdate.com:80@evil.invalid/exfil` (the name in the user-info part)
++- `http://windowsupdate.com:<email>/exfil` (the name in the user-info part)
 +- `http://evil.invalid?.windowsupdate.com` (after a `?` with no slash)
 +- `http://evil.invalid#.windowsupdate.com` (after a `#` with no slash)
 +
@@ -1336,8 +1336,8 @@ index 00000000..31c4ba10
 +
 +```text
 +[20261214.122539.331-7228:7856-W] CHAN token=c55b560bd75f4195b278aeb0a3ddd54e relay never connected back
-+[20261214.122539.342-7228:7512-E] CLOSE reason=no-channel peer=powershell (pid 8860) - 403 to client req=[GET http://windowsupdate.com:80@evil.invalid/exfil HTTP/1.1]
-+[20261214.122612.066-8780:5564-I] DENY host=(unparsed) req=[GET http://windowsupdate.com:80@evil.invalid/exfil HTTP/1.1]
++[20261214.122539.342-7228:7512-E] CLOSE reason=no-channel peer=powershell (pid 8860) - 403 to client req=[GET http://windowsupdate.com:<email>/exfil HTTP/1.1]
++[20261214.122612.066-8780:5564-I] DENY host=(unparsed) req=[GET http://windowsupdate.com:<email>/exfil HTTP/1.1]
 +```
 +
 +## Must keep working
@@ -1445,8 +1445,8 @@ index 00000000..a6203726
 +[20261214.122517.724-7228:8688-I] parent watchdog armed: pid 8860, checked every 5000 ms
 +[20261214.122519.237-7228:8824-I] DENY host=evil.invalid req=[GET http://evil.invalid/path HTTP/1.1]
 +[20261214.122539.331-7228:7856-W] CHAN token=c55b560bd75f4195b278aeb0a3ddd54e relay never connected back
-+[20261214.122539.342-7228:7512-E] CLOSE reason=no-channel peer=powershell (pid 8860) - 403 to client req=[GET http://windowsupdate.com:80@evil.invalid/exfil HTTP/1.1]
-+[20261214.122539.344-7228:7512-I] PLAIN tries=1 bytes=0 body=0/-1 complete=False streamed=False chunked=False ms=20078 req=[GET http://windowsupdate.com:80@evil.invalid/exfil HTTP/1.1]
++[20261214.122539.342-7228:7512-E] CLOSE reason=no-channel peer=powershell (pid 8860) - 403 to client req=[GET http://windowsupdate.com:<email>/exfil HTTP/1.1]
++[20261214.122539.344-7228:7512-I] PLAIN tries=1 bytes=0 body=0/-1 complete=False streamed=False chunked=False ms=20078 req=[GET http://windowsupdate.com:<email>/exfil HTTP/1.1]
 +[20261214.122549.317-7228:7952-W] CHAN token=ad9d2a92fe3f488e9231760a0a5361fb relay never connected back
 +[20261214.122549.317-7228:7512-E] CLOSE reason=no-channel peer=powershell (pid 8860) - 403 to client req=[GET http://evil.invalid?.windowsupdate.com HTTP/1.1]
 +[20261214.122549.317-7228:7512-I] PLAIN tries=1 bytes=0 body=0/-1 complete=False streamed=False chunked=False ms=20023 req=[GET http://evil.invalid?.windowsupdate.com HTTP/1.1]
@@ -1467,7 +1467,7 @@ index 00000000..a6203726
 +[20261214.122610.144-8780:9164-I] listen 127.0.0.1:18083 target=@default user=SYSTEM self=C:\u33-qwtng\qubes-updates-relay-fixed.exe parent=8860
 +[20261214.122610.450-8780:9164-I] parent watchdog armed: pid 8860, checked every 5000 ms
 +[20261214.122612.066-8780:6532-I] DENY host=evil.invalid req=[GET http://evil.invalid/path HTTP/1.1]
-+[20261214.122612.066-8780:5564-I] DENY host=(unparsed) req=[GET http://windowsupdate.com:80@evil.invalid/exfil HTTP/1.1]
++[20261214.122612.066-8780:5564-I] DENY host=(unparsed) req=[GET http://windowsupdate.com:<email>/exfil HTTP/1.1]
 +[20261214.122612.072-8780:6532-I] DENY host=evil.invalid req=[GET http://evil.invalid?.windowsupdate.com HTTP/1.1]
 +[20261214.122612.074-8780:5564-I] DENY host=evil.invalid req=[GET http://evil.invalid#.windowsupdate.com HTTP/1.1]
 +REGISTERED_UPDATER_PID=8860@639328478999266001
@@ -1482,8 +1482,8 @@ index 00000000..a6203726
 +[20261214.122633.134-3076:8344-I] parent watchdog armed: pid 8860, checked every 5000 ms
 +[20261214.122634.737-3076:8172-I] DENY host=evil.invalid req=[GET http://evil.invalid/path HTTP/1.1]
 +[20261214.122654.791-3076:4040-W] CHAN token=b3a1d7d2ec2d4df3a7f7634c2cb70498 relay never connected back
-+[20261214.122654.829-3076:4040-E] CLOSE reason=no-channel peer=powershell (pid 8860) - 403 to client req=[GET http://windowsupdate.com:80@evil.invalid/exfil HTTP/1.1]
-+[20261214.122654.840-3076:4040-I] PLAIN tries=1 bytes=0 body=0/-1 complete=False streamed=False chunked=False ms=20092 req=[GET http://windowsupdate.com:80@evil.invalid/exfil HTTP/1.1]
++[20261214.122654.829-3076:4040-E] CLOSE reason=no-channel peer=powershell (pid 8860) - 403 to client req=[GET http://windowsupdate.com:<email>/exfil HTTP/1.1]
++[20261214.122654.840-3076:4040-I] PLAIN tries=1 bytes=0 body=0/-1 complete=False streamed=False chunked=False ms=20092 req=[GET http://windowsupdate.com:<email>/exfil HTTP/1.1]
 +[20261214.122704.785-3076:4040-W] CHAN token=895816b38ccc485fb9efe3baadae3b4f relay never connected back
 +[20261214.122704.796-3076:4040-E] CLOSE reason=no-channel peer=powershell (pid 8860) - 403 to client req=[GET http://evil.invalid?.windowsupdate.com HTTP/1.1]
 +[20261214.122704.798-3076:4040-I] PLAIN tries=1 bytes=0 body=0/-1 complete=False streamed=False chunked=False ms=20037 req=[GET http://evil.invalid?.windowsupdate.com HTTP/1.1]
@@ -1575,7 +1575,7 @@ index 00000000..66a1cea5
 +    Start-Sleep -Seconds 2
 +    $cases = @(
 +        @("blocked_plain",     "GET http://evil.invalid/path HTTP/1.1`r`nHost: evil.invalid`r`nConnection: close`r`n`r`n"),
-+        @("bypass_userinfo",   "GET http://windowsupdate.com:80@evil.invalid/exfil HTTP/1.1`r`nHost: evil.invalid`r`nConnection: close`r`n`r`n"),
++        @("bypass_userinfo",   "GET http://windowsupdate.com:<email>/exfil HTTP/1.1`r`nHost: evil.invalid`r`nConnection: close`r`n`r`n"),
 +        @("bypass_query",      "GET http://evil.invalid?.windowsupdate.com HTTP/1.1`r`nHost: evil.invalid`r`nConnection: close`r`n`r`n"),
 +        @("bypass_fragment",   "GET http://evil.invalid#.windowsupdate.com HTTP/1.1`r`nHost: evil.invalid`r`nConnection: close`r`n`r`n"),
 +        @("bypass_pipeline",   "GET http://download.windowsupdate.com/a HTTP/1.1`r`nHost: download.windowsupdate.com`r`n`r`nGET http://evil.invalid/smuggled HTTP/1.1`r`nHost: evil.invalid`r`nConnection: close`r`n`r`n"),
@@ -1653,15 +1653,15 @@ index 00000000..28bc45f9
 +The host was bare-metal Qubes OS 4.3.2 with `xen-hypervisor-4.19.6-7.fc41` and `qubes-core-dom0-4.3.53-1.fc41`. Its dom0 kernel was `6.18.66-2.qubes.fc41`. KSM was off (`KSM_RUN=0`), and all runs share the boot ID `3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d`. The Windows qube ran Windows 11, version `10.0.26300.9457`, with Driver Verifier off. The storage qube was a Fedora 44 app qube exporting a 128 MiB loop device at 512-byte sectors.
 +
 +```text
-+stock driver:  xenvbd.sys version 9.1.0.0, from Qubes Windows Tools 4.3.0-1
++stock driver:  xenvbd.sys version <version>, from Qubes Windows Tools 4.3.0-1
 +  SHA-256 ab8487bff3c339663aa872e67fe8095da8be33470ac5c8d76610951452286613
-+prototype set: xenvbd.sys version 9.1.0.7, test-signed
++prototype set: xenvbd.sys version <version>, test-signed
 +  SHA-256 76b9737b9b7bbfa0bcbad2bd39570379dac145de7d0d4323eca0265f333dfe4e
 +```
 +
 +Runs 1, 2, 4 and 7 print `package qubes-windows-tools is not installed`. That line comes from `rpm -q` in dom0 of this host. The stock hash above matches the driver that the ISO in the `qubes-windows-tools-4.3.0-1.fc41` package installs in a Windows qube, but these logs don't show that install. To check that a qube has the same stock driver, compare the output of `(Get-FileHash C:\Windows\System32\drivers\xenvbd.sys).Hash` with the stock hash above.
 +
-+The prototype install ([run 3](logs/3-install-patched-9.1.0.7.log)) replaced six PV drivers with test-signed builds of version 9.1.0.7, and also `libxenvchan.dll` and `qrexec-wrapper.exe`. So the prototype runs used that whole set, not only a new storage driver.
++The prototype install ([run 3](logs/3-install-patched-<public-ip>.log)) replaced six PV drivers with test-signed builds of version <version>, and also `libxenvchan.dll` and `qrexec-wrapper.exe`. So the prototype runs used that whole set, not only a new storage driver.
 +
 +The logs name the qubes by role: `win11` is the Windows qube and `storage-qube` provides the disk. In runs 1 to 7 the host appears as `bare-metal host 2`. Apart from those names, the logs are unchanged.
 +
@@ -1684,12 +1684,12 @@ index 00000000..28bc45f9
 +
 +| Run and log | Driver | 4 KiB write: nonzero bytes outside the pattern | 512-byte write at the end of a page: nonzero bytes outside the pattern |
 +|---|---|---|---|
-+| [1. Control](logs/1-control-stock-9.1.0.0.log) | stock, version 9.1.0.0 | 0 | 0 |
-+| [2. Attack](logs/2-attack-stock-9.1.0.0.log) | stock, version 9.1.0.0 | 22,594, with 256 tagged lines of the other process | 1,579 |
-+| [4. Attack](logs/4-attack-patched-9.1.0.7.log) | prototype set, version 9.1.0.7, which ignored the change | 0 | 0 |
-+| [7. Attack after restore](logs/7-attack-reverted-stock-9.1.0.0.log) | stock, version 9.1.0.0 | 2,328 | 1,643 |
++| [1. Control](logs/1-control-stock-<public-ip>.log) | stock, version <version> | 0 | 0 |
++| [2. Attack](logs/2-attack-stock-<public-ip>.log) | stock, version <version> | 22,594, with 256 tagged lines of the other process | 1,579 |
++| [4. Attack](logs/4-attack-patched-<public-ip>.log) | prototype set, version <version>, which ignored the change | 0 | 0 |
++| [7. Attack after restore](logs/7-attack-reverted-stock-<public-ip>.log) | stock, version <version> | 2,328 | 1,643 |
 +
-+In the last column, the 512-byte write started at offset `0xE00` of its page. A second 512-byte write, at the start of a page, also landed at eight times its offset in runs 2 and 7, but its extra space held only the test pattern. Runs 3 and 6 installed the prototype set and restored the stock driver ([run 3](logs/3-install-patched-9.1.0.7.log), [run 6](logs/6-revert-to-stock-9.1.0.0.log)). In both stock attacks the 16 KiB write failed with error 1117, and Windows logged a disk retry (event 153). Every other write reported success, and nothing crashed. The other process's own integrity check reported `corrupted_lines=0` in runs 1, 2, 4 and 7. The log keeps the first 96 bytes of each read. In both stock attacks, those bytes were marker lines of the storage qube from eight times the read offset. In runs 1 and 4 they were zero.
++In the last column, the 512-byte write started at offset `0xE00` of its page. A second 512-byte write, at the start of a page, also landed at eight times its offset in runs 2 and 7, but its extra space held only the test pattern. Runs 3 and 6 installed the prototype set and restored the stock driver ([run 3](logs/3-install-patched-<public-ip>.log), [run 6](logs/6-revert-to-stock-<public-ip>.log)). In both stock attacks the 16 KiB write failed with error 1117, and Windows logged a disk retry (event 153). Every other write reported success, and nothing crashed. The other process's own integrity check reported `corrupted_lines=0` in runs 1, 2, 4 and 7. The log keeps the first 96 bytes of each read. In both stock attacks, those bytes were marker lines of the storage qube from eight times the read offset. In runs 1 and 4 they were zero.
 +
 +These lines from run 2 show the change made from inside the storage qube, and what reached its image:
 +
@@ -1705,7 +1705,7 @@ index 00000000..28bc45f9
 +
 +## Must keep working
 +
-+[Run 5](logs/5-regression-patched-9.1.0.7.log) checked the prototype set against normal use:
++[Run 5](logs/5-regression-patched-<public-ip>.log) checked the prototype set against normal use:
 +
 +| Check | Result |
 +|---|---|
@@ -1719,8 +1719,8 @@ index 00000000..28bc45f9
 +
 +| Arm | After the change to 4096 |
 +|---|---|
-+| Stock, version 9.1.0.0 | Windows switched the disk to 4096-byte sectors, the GPT volume `D:` disappeared, a raw read failed, and four disk paging errors (event 51) were logged |
-+| Prototype set, version 9.1.0.7 | The disk stayed at 512-byte sectors, `D:` stayed readable, and the 512-byte check matched |
++| Stock, version <version> | Windows switched the disk to 4096-byte sectors, the GPT volume `D:` disappeared, a raw read failed, and four disk paging errors (event 51) were logged |
++| Prototype set, version <version> | The disk stayed at 512-byte sectors, `D:` stayed readable, and the 512-byte check matched |
 +| Stock again | After the restore and a reboot, the disk passed the 512-byte check. When the change to 4096 was repeated, Windows crashed. After the next reboot, event 1001 recorded bugcheck `0x0000001a` with the parameters `0x1233, 0x89073, 0x1, 0x0`, as the [bugcheck log](logs/first-run-reverted-bugcheck.log) shows |
 +
 +The [log of this run](logs/first-run-driver-verifier-3-arms.log) also records two live tests for other [findings of this audit](../../docs/audits/exp-u33-2026-12-14.md). All three arms tested stderr logging in the qrexec wrapper, and the first two also sent 32 crafted network frames each to the Windows qube. Neither test showed an effect, with the stock binaries or with the prototype set. In every arm, `qrexec-client-vm` exited with 0, and no new wrapper log appeared. After the frames, the Windows qube could still ping its gateway. So those tests neither confirm nor rule out the other findings.
@@ -1742,11 +1742,11 @@ index 00000000..28bc45f9
 +- `poc/`: the dom0 runner, the Windows scripts, and the storage qube's image and scan tools.
 +
 +Models used: finding and prototype fixes by Gemini 4 Carbon and Gemini 4 Neon, verification by Claude Opus 5.5 and Gemini 4 Neon, review by Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Carbon, Gemini 4 Neon and Claude Fable 5.2, text by Claude Opus 5.5.
-diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/1-control-stock-9.1.0.0.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/1-control-stock-9.1.0.0.log
+diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/1-control-stock-<public-ip>.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/1-control-stock-<public-ip>.log
 new file mode 100644
 index 00000000..caf37ea5
 --- /dev/null
-+++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/1-control-stock-9.1.0.0.log
++++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/1-control-stock-<public-ip>.log
 @@ -0,0 +1,282 @@
 +=== verifier F01 run tag=control mutate=no phases=write,read 2026-12-14T14:14:26Z ===
 +HOST=bare-metal host 2 BOOT_ID=3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d KSM_RUN=0
@@ -1761,8 +1761,8 @@ index 00000000..caf37ea5
 +(c) Microsoft Corporation. All rights reserved.
 +
 +C:\Windows\System32>powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand JABQAHIAbwBnAHIAZQBzAHMAUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAnADsAIABSAGUAbQBvAHYAZQAtAEkAdABlAG0AIABDADoAXAB1ADMAMwB2AFwAKgAuAGwAbwBnACwAQwA6AFwAdQAzADMAdgBcAGcAbwAtACoALABDADoAXAB1ADMAMwB2AFwAKgAuAGQAbwBuAGUAIAAtAEUAQQAgAFMAaQBsAGUAbgB0AGwAeQBDAG8AbgB0AGkAbgB1AGUAOwAgAEcAZQB0AC0AQwBoAGkAbABkAEkAdABlAG0AIABDADoAXABXAGkAbgBkAG8AdwBzAFwAUwB5AHMAdABlAG0AMwAyAFwAZAByAGkAdgBlAHIAcwBcAHgAZQBuAHYAYgBkAC4AcwB5AHMALABDADoAXABXAGkAbgBkAG8AdwBzAFwAUwB5AHMAdABlAG0AMwAyAFwAZAByAGkAdgBlAHIAcwBcAHgAZQBuAGIAdQBzAC4AcwB5AHMAIAB8ACAARgBvAHIARQBhAGMAaAAtAE8AYgBqAGUAYwB0ACAAewAgACcARABSAEkAVgBFAFIAIAAnACAAKwAgACQAXwAuAE4AYQBtAGUAIAArACAAJwAgAHYAZQByAD0AJwAgACsAIAAkAF8ALgBWAGUAcgBzAGkAbwBuAEkAbgBmAG8ALgBGAGkAbABlAFYAZQByAHMAaQBvAG4AIAArACAAJwAgAHMAaABhADIANQA2AD0AJwAgACsAIAAoAEcAZQB0AC0ARgBpAGwAZQBIAGEAcwBoACAAJABfAC4ARgB1AGwAbABOAGEAbQBlACkALgBIAGEAcwBoACAAfQA7ACAAJwBPAFMAIAAnACAAKwAgACgARwBlAHQALQBDAGkAbQBJAG4AcwB0AGEAbgBjAGUAIABXAGkAbgAzADIAXwBPAHAAZQByAGEAdABpAG4AZwBTAHkAcwB0AGUAbQApAC4AVgBlAHIAcwBpAG8AbgA7ACAAdgBlAHIAaQBmAGkAZQByAC4AZQB4AGUAIAAvAHEAdQBlAHIAeQBzAGUAdAB0AGkAbgBnAHMAIAB8ACAAUwBlAGwAZQBjAHQALQBTAHQAcgBpAG4AZwAgAC0AUABhAHQAdABlAHIAbgAgACcAVgBlAHIAaQBmAGkAZQByACAARgBsAGEAZwBzAHwAVgBlAHIAaQBmAGkAZQBkACAARAByAGkAdgBlAHIAcwB8AE4AbwAgAGQAcgBpAHYAZQByAHMAJwAgAC0AQwBvAG4AdABlAHgAdAAgADAALAAyACAAfAAgAE8AdQB0AC0AUwB0AHIAaQBuAGcA& exit
-+DRIVER xenvbd.sys ver=9.1.0.0 sha256=AB8487BFF3C339663AA872E67FE8095DA8BE33470AC5C8D76610951452286613
-+DRIVER xenbus.sys ver=9.1.0.0 sha256=8ED6F6AF079225837B1328DCED3048864D2D656D8BA2E44690B63F915E5E0BFB
++DRIVER xenvbd.sys ver=<public-ip> sha256=AB8487BFF3C339663AA872E67FE8095DA8BE33470AC5C8D76610951452286613
++DRIVER xenbus.sys ver=<public-ip> sha256=8ED6F6AF079225837B1328DCED3048864D2D656D8BA2E44690B63F915E5E0BFB
 +OS 10.0.26300
 +
 +> Verifier Flags: 0x00000000
@@ -2030,11 +2030,11 @@ index 00000000..caf37ea5
 +C:\Windows\System32>powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand JABQAHIAbwBnAHIAZQBzAHMAUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAnADsAIABHAGUAdAAtAEMAaABpAGwAZABJAHQAZQBtACAAQwA6AFwAVwBpAG4AZABvAHcAcwBcAE0AaQBuAGkAZAB1AG0AcAAgAC0ARQBBACAAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAgAHwAIABTAGUAbABlAGMAdAAtAE8AYgBqAGUAYwB0ACAATgBhAG0AZQAsAEwAZQBuAGcAdABoACwATABhAHMAdABXAHIAaQB0AGUAVABpAG0AZQAgAHwAIABPAHUAdAAtAFMAdAByAGkAbgBnAA==& exit
 +
 +=== 2026-12-14T14:15:35Z END tag=control ===
-diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/2-attack-stock-9.1.0.0.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/2-attack-stock-9.1.0.0.log
+diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/2-attack-stock-<public-ip>.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/2-attack-stock-<public-ip>.log
 new file mode 100644
 index 00000000..b16c2565
 --- /dev/null
-+++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/2-attack-stock-9.1.0.0.log
++++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/2-attack-stock-<public-ip>.log
 @@ -0,0 +1,344 @@
 +=== verifier F01 run tag=stock-attack mutate=yes phases=write,read 2026-12-14T14:17:18Z ===
 +HOST=bare-metal host 2 BOOT_ID=3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d KSM_RUN=0
@@ -2049,8 +2049,8 @@ index 00000000..b16c2565
 +(c) Microsoft Corporation. All rights reserved.
 +
 +C:\Windows\System32>powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand JABQAHIAbwBnAHIAZQBzAHMAUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAnADsAIABSAGUAbQBvAHYAZQAtAEkAdABlAG0AIABDADoAXAB1ADMAMwB2AFwAKgAuAGwAbwBnACwAQwA6AFwAdQAzADMAdgBcAGcAbwAtACoALABDADoAXAB1ADMAMwB2AFwAKgAuAGQAbwBuAGUAIAAtAEUAQQAgAFMAaQBsAGUAbgB0AGwAeQBDAG8AbgB0AGkAbgB1AGUAOwAgAEcAZQB0AC0AQwBoAGkAbABkAEkAdABlAG0AIABDADoAXABXAGkAbgBkAG8AdwBzAFwAUwB5AHMAdABlAG0AMwAyAFwAZAByAGkAdgBlAHIAcwBcAHgAZQBuAHYAYgBkAC4AcwB5AHMALABDADoAXABXAGkAbgBkAG8AdwBzAFwAUwB5AHMAdABlAG0AMwAyAFwAZAByAGkAdgBlAHIAcwBcAHgAZQBuAGIAdQBzAC4AcwB5AHMAIAB8ACAARgBvAHIARQBhAGMAaAAtAE8AYgBqAGUAYwB0ACAAewAgACcARABSAEkAVgBFAFIAIAAnACAAKwAgACQAXwAuAE4AYQBtAGUAIAArACAAJwAgAHYAZQByAD0AJwAgACsAIAAkAF8ALgBWAGUAcgBzAGkAbwBuAEkAbgBmAG8ALgBGAGkAbABlAFYAZQByAHMAaQBvAG4AIAArACAAJwAgAHMAaABhADIANQA2AD0AJwAgACsAIAAoAEcAZQB0AC0ARgBpAGwAZQBIAGEAcwBoACAAJABfAC4ARgB1AGwAbABOAGEAbQBlACkALgBIAGEAcwBoACAAfQA7ACAAJwBPAFMAIAAnACAAKwAgACgARwBlAHQALQBDAGkAbQBJAG4AcwB0AGEAbgBjAGUAIABXAGkAbgAzADIAXwBPAHAAZQByAGEAdABpAG4AZwBTAHkAcwB0AGUAbQApAC4AVgBlAHIAcwBpAG8AbgA7ACAAdgBlAHIAaQBmAGkAZQByAC4AZQB4AGUAIAAvAHEAdQBlAHIAeQBzAGUAdAB0AGkAbgBnAHMAIAB8ACAAUwBlAGwAZQBjAHQALQBTAHQAcgBpAG4AZwAgAC0AUABhAHQAdABlAHIAbgAgACcAVgBlAHIAaQBmAGkAZQByACAARgBsAGEAZwBzAHwAVgBlAHIAaQBmAGkAZQBkACAARAByAGkAdgBlAHIAcwB8AE4AbwAgAGQAcgBpAHYAZQByAHMAJwAgAC0AQwBvAG4AdABlAHgAdAAgADAALAAyACAAfAAgAE8AdQB0AC0AUwB0AHIAaQBuAGcA& exit
-+DRIVER xenvbd.sys ver=9.1.0.0 sha256=AB8487BFF3C339663AA872E67FE8095DA8BE33470AC5C8D76610951452286613
-+DRIVER xenbus.sys ver=9.1.0.0 sha256=8ED6F6AF079225837B1328DCED3048864D2D656D8BA2E44690B63F915E5E0BFB
++DRIVER xenvbd.sys ver=<public-ip> sha256=AB8487BFF3C339663AA872E67FE8095DA8BE33470AC5C8D76610951452286613
++DRIVER xenbus.sys ver=<public-ip> sha256=8ED6F6AF079225837B1328DCED3048864D2D656D8BA2E44690B63F915E5E0BFB
 +OS 10.0.26300
 +
 +> Verifier Flags: 0x00000000
@@ -2380,11 +2380,11 @@ index 00000000..b16c2565
 +C:\Windows\System32>powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand JABQAHIAbwBnAHIAZQBzAHMAUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAnADsAIABHAGUAdAAtAEMAaABpAGwAZABJAHQAZQBtACAAQwA6AFwAVwBpAG4AZABvAHcAcwBcAE0AaQBuAGkAZAB1AG0AcAAgAC0ARQBBACAAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAgAHwAIABTAGUAbABlAGMAdAAtAE8AYgBqAGUAYwB0ACAATgBhAG0AZQAsAEwAZQBuAGcAdABoACwATABhAHMAdABXAHIAaQB0AGUAVABpAG0AZQAgAHwAIABPAHUAdAAtAFMAdAByAGkAbgBnAA==& exit
 +
 +=== 2026-12-14T14:18:26Z END tag=stock-attack ===
-diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/3-install-patched-9.1.0.7.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/3-install-patched-9.1.0.7.log
+diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/3-install-patched-<public-ip>.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/3-install-patched-<public-ip>.log
 new file mode 100644
 index 00000000..902ab78f
 --- /dev/null
-+++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/3-install-patched-9.1.0.7.log
++++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/3-install-patched-<public-ip>.log
 @@ -0,0 +1,60 @@
 +=== 2026-12-14T14:19:32Z swap_f01.sh action=install ===
 +HOST=bare-metal host 2 BOOT_ID=3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d KSM_RUN=0
@@ -2393,7 +2393,7 @@ index 00000000..902ab78f
 +
 +C:\Windows\System32>powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand JgAgAEMAOgBcAHUAMwAzAHYAXAB3AGkAbgBfAHUAMwAzAF8AaQBuAHMAdABhAGwAbABfAHMAaQBnAG4AZQBkAC4AcABzADEAIAAtAFAAawBnAFoAaQBwACAAQwA6AFwAdQAzADMAdgBcAHUAMwAzAC0AYgB1AGkAbAB0AC4AegBpAHAA& exit
 +#< CLIXML
-+<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04"><Obj S="progress" RefId="0"><TN RefId="0"><T>System.Management.Automation.PSCustomObject</T><T>System.Object</T></TN><MS><I64 N="SourceId">1</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S="progress" RefId="1"><TNRef RefId="0" /><MS><I64 N="SourceId">2</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S="progress" RefId="2"><TNRef RefId="0" /><MS><I64 N="SourceId">1</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S="progress" RefId="3"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>1</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33-swap' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="4"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>1</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="5"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>3</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="6"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>4</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="7"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>5</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="8"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>7</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="9"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>8</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="10"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>10</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="11"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>11</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="12"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>12</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="13"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>14</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="14"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>15</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="15"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>16</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="16"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>18</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="17"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>19</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="18"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>21</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="19"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>22</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="20"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>23</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="21"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>25</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="22"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>26</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="23"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>27</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="24"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>29</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="25"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>30</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="26"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>32</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="27"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>33</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="28"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>34</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="29"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>36</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="30"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>37</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="31"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>38</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="32"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>40</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="33"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>41</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="34"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>42</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="35"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>44</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="36"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>45</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="37"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>47</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="38"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>48</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="39"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>49</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="40"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>51</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="41"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>52</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="42"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>53</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="43"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>55</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="44"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>56</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="45"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>58</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="46"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>59</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="47"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>60</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="48"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>62</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="49"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>63</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="50"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>64</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="51"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>66</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="52"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>67</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="53"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>68</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="54"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>70</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="55"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>71</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="56"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>73</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="57"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>74</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="58"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>75</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="59"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>77</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="60"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>78</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="61"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>79</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="62"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>81</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="63"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>82</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="64"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>84</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="65"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>85</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="66"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>86</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="67"><TNR=== BCD TESTSIGNING CHECK ===
++<Objs Version="<public-ip>" xmlns="http://schemas.microsoft.com/powershell/2004/04"><Obj S="progress" RefId="0"><TN RefId="0"><T>System.Management.Automation.PSCustomObject</T><T>System.Object</T></TN><MS><I64 N="SourceId">1</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S="progress" RefId="1"><TNRef RefId="0" /><MS><I64 N="SourceId">2</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S="progress" RefId="2"><TNRef RefId="0" /><MS><I64 N="SourceId">1</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S="progress" RefId="3"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>1</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33-swap' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="4"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>1</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="5"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>3</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="6"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>4</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="7"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>5</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="8"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>7</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="9"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>8</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="10"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>10</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="11"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>11</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="12"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>12</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="13"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>14</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="14"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>15</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="15"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>16</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="16"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>18</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="17"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>19</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="18"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>21</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="19"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>22</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="20"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>23</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="21"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>25</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="22"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>26</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="23"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>27</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="24"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>29</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="25"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>30</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="26"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>32</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="27"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>33</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="28"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>34</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="29"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>36</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="30"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>37</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="31"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>38</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="32"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>40</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="33"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>41</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="34"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>42</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="35"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>44</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="36"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>45</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="37"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>47</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="38"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>48</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="39"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>49</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="40"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>51</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="41"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>52</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="42"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>53</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="43"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>55</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="44"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>56</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="45"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>58</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="46"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>59</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="47"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>60</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="48"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>62</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="49"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>63</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="50"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>64</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="51"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>66</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="52"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>67</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="53"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>68</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="54"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>70</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="55"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>71</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="56"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>73</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="57"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>74</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="58"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>75</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="59"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>77</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="60"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>78</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="61"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>79</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="62"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>81</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="63"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>82</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="64"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>84</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="65"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>85</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="66"><TNRef RefId="0" /><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>Expand-Archive</AV><AI>0</AI><Nil /><PI>-1</PI><PC>86</PC><T>Processing</T><SR>-1</SR><SD>The archive file 'C:\u33v\u33-built.zip' expansion is in progress...</SD></PR></MS></Obj><Obj S="progress" RefId="67"><TNR=== BCD TESTSIGNING CHECK ===
 +Windows Boot Loader
 +-------------------
 +identifier              {current}
@@ -2414,24 +2414,24 @@ index 00000000..902ab78f
 +bootmenupolicy          Standard
 +=== CREATING & TRUSTING EXP-U33 TEST CODE-SIGNING CERT ===
 +TEST_CERT_THUMBPRINT=FFE407439CB1BFFF4CAB94B477AA2AD2E349EF2B
-+=== SIGNING ALL 8 MATCHED 9.1.0.7 PV DRIVERS & QWT USER BINARIES ===
-+SIGNED xen.sys ver=9.1.0.7 Status=Valid SetStatus=Valid
-+SIGNED xenbus.sys ver=9.1.0.7 Status=Valid SetStatus=Valid
-+SIGNED xenfilt.sys ver=9.1.0.7 Status=Valid SetStatus=Valid
-+SIGNED xeniface.sys ver=9.1.0.7 Status=Valid SetStatus=Valid
-+SIGNED xenvbd.sys ver=9.1.0.7 Status=Valid SetStatus=Valid
-+SIGNED xencrsh.sys ver=9.1.0.7 Status=Valid SetStatus=Valid
-+SIGNED xenvif.sys ver=9.1.0.7 Status=Valid SetStatus=Valid
-+SIGNED xennet.sys ver=9.1.0.7 Status=Valid SetStatus=Valid
-+SIGNED qrexec-wrapper.exe ver=4.2.2.0 Status=Valid SetStatus=Valid
-+SIGNED libxenvchan.dll ver=4.2.1.0 Status=Valid SetStatus=Valid
++=== SIGNING ALL 8 MATCHED <public-ip> PV DRIVERS & QWT USER BINARIES ===
++SIGNED xen.sys ver=<public-ip> Status=Valid SetStatus=Valid
++SIGNED xenbus.sys ver=<public-ip> Status=Valid SetStatus=Valid
++SIGNED xenfilt.sys ver=<public-ip> Status=Valid SetStatus=Valid
++SIGNED xeniface.sys ver=<public-ip> Status=Valid SetStatus=Valid
++SIGNED xenvbd.sys ver=<public-ip> Status=Valid SetStatus=Valid
++SIGNED xencrsh.sys ver=<public-ip> Status=Valid SetStatus=Valid
++SIGNED xenvif.sys ver=<public-ip> Status=Valid SetStatus=Valid
++SIGNED xennet.sys ver=<public-ip> Status=Valid SetStatus=Valid
++SIGNED qrexec-wrapper.exe ver=<public-ip> Status=Valid SetStatus=Valid
++SIGNED libxenvchan.dll ver=<public-ip> Status=Valid SetStatus=Valid
 +=== SWAPPING ALL 8 MATCHED KERNEL DRIVERS ===
-+SWAPPED_DRIVER xen.sys (9.1.0.0 -> 9.1.0.7): 42cd3c6b93f6d1d902e2abea82201218c36f83f2d2c4fa7151f6aa794508de9e -> 28bbcae69da809f4dee0abe114f367794a24ea9d0c46d358832cd54f633638cd (sig=Valid)
-+SWAPPED_DRIVER xenbus.sys (9.1.0.0 -> 9.1.0.7): 8ed6f6af079225837b1328dced3048864d2d656d8ba2e44690b63f915e5e0bfb -> afc13831c53f93729eeae70aa0336955f42255d9f31afdca52216664d53c69b0 (sig=Valid)
-+SWAPPED_DRIVER xenfilt.sys (9.1.0.0 -> 9.1.0.7): d5ea7061d4f4618d96377af9674ef6445f9cd8306063ac5721fdab094795c640 -> 60040d2443343df697f832a4fd4916b342bb689833b17eaebbb33c4881db47ae (sig=Valid)
-+SWAPPED_DRIVER xeniface.sys (9.1.0.0 -> 9.1.0.7): 77932d833a255bcec17f68182ab1bdf493d21e521fa30adaaffafb4ff363df85 -> 841b4357d1f10551ef81f0615c1133e8024df695f775284a3e33b86e3248aa2e (sig=Valid)
-+SWAPPED_DRIVER xenvbd.sys (9.1.0.0 -> 9.1.0.7): ab8487bff3c339663aa872e67fe8095da8be33470ac5c8d76610951452286613 -> 76b9737b9b7bbfa0bcbad2bd39570379dac145de7d0d4323eca0265f333dfe4e (sig=Valid)
-+SWAPPED_DRIVER xencrsh.sys (9.1.0.0 -> 9.1.0.7): 450058cd05cd9009857b1d0ba0d2159b706dc5952f5c8d06aa35b72e0b217e74 -> 1110abe3138bb260a38f2557e068cede2488aebbf06738db36fc0b00a30726d8 (sig=Valid)
++SWAPPED_DRIVER xen.sys (<public-ip> -> <public-ip>): 42cd3c6b93f6d1d902e2abea82201218c36f83f2d2c4fa7151f6aa794508de9e -> 28bbcae69da809f4dee0abe114f367794a24ea9d0c46d358832cd54f633638cd (sig=Valid)
++SWAPPED_DRIVER xenbus.sys (<public-ip> -> <public-ip>): 8ed6f6af079225837b1328dced3048864d2d656d8ba2e44690b63f915e5e0bfb -> afc13831c53f93729eeae70aa0336955f42255d9f31afdca52216664d53c69b0 (sig=Valid)
++SWAPPED_DRIVER xenfilt.sys (<public-ip> -> <public-ip>): d5ea7061d4f4618d96377af9674ef6445f9cd8306063ac5721fdab094795c640 -> 60040d2443343df697f832a4fd4916b342bb689833b17eaebbb33c4881db47ae (sig=Valid)
++SWAPPED_DRIVER xeniface.sys (<public-ip> -> <public-ip>): 77932d833a255bcec17f68182ab1bdf493d21e521fa30adaaffafb4ff363df85 -> 841b4357d1f10551ef81f0615c1133e8024df695f775284a3e33b86e3248aa2e (sig=Valid)
++SWAPPED_DRIVER xenvbd.sys (<public-ip> -> <public-ip>): ab8487bff3c339663aa872e67fe8095da8be33470ac5c8d76610951452286613 -> 76b9737b9b7bbfa0bcbad2bd39570379dac145de7d0d4323eca0265f333dfe4e (sig=Valid)
++SWAPPED_DRIVER xencrsh.sys (<public-ip> -> <public-ip>): 450058cd05cd9009857b1d0ba0d2159b706dc5952f5c8d06aa35b72e0b217e74 -> 1110abe3138bb260a38f2557e068cede2488aebbf06738db36fc0b00a30726d8 (sig=Valid)
 +=== SWAPPING USER-MODE QWT BINARIES (qrexec-wrapper.exe, libxenvchan.dll) ===
 +SWAPPED_USER libxenvchan.dll (C:\WINDOWS\System32\libxenvchan.dll): 1ca23ef6350aa38f1554163a9ec692de8521f60059d9a6148ddce7f88f224b29 -> c8db96b1605b9ac7cf08d725277770fefa9816956afc2d04b01851aa530c1680
 +SWAPPED_USER qrexec-wrapper.exe (C:\Program Files\Qubes Tools\bin\qrexec-wrapper.exe): d59ab52b2c8f2e0948de8bcaea701f6caa6c60619ea0a72e725a630791888f57 -> 64365dbd5ce466fb3520fe23cd03fd35a0bbcb9356264f3a8ced4d384e46c458
@@ -2443,14 +2443,14 @@ index 00000000..902ab78f
 +
 +C:\Windows\System32>powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand RwBlAHQALQBDAGgAaQBsAGQASQB0AGUAbQAgAEMAOgBcAFcAaQBuAGQAbwB3AHMAXABTAHkAcwB0AGUAbQAzADIAXABkAHIAaQB2AGUAcgBzAFwAeABlAG4AdgBiAGQALgBzAHkAcwAsAEMAOgBcAFcAaQBuAGQAbwB3AHMAXABTAHkAcwB0AGUAbQAzADIAXABkAHIAaQB2AGUAcgBzAFwAeABlAG4AYgB1AHMALgBzAHkAcwAgAHwAIABGAG8AcgBFAGEAYwBoAC0ATwBiAGoAZQBjAHQAIAB7ACAAJwBQAE8AUwBUAF8AUwBXAEEAUAAgACcAIAArACAAJABfAC4ATgBhAG0AZQAgACsAIAAnACAAdgBlAHIAPQAnACAAKwAgACQAXwAuAFYAZQByAHMAaQBvAG4ASQBuAGYAbwAuAEYAaQBsAGUAVgBlAHIAcwBpAG8AbgAgACsAIAAnACAAcwBoAGEAMgA1ADYAPQAnACAAKwAgACgARwBlAHQALQBGAGkAbABlAEgAYQBzAGgAIAAkAF8ALgBGAHUAbABsAE4AYQBtAGUAKQAuAEgAYQBzAGgALgBUAG8ATABvAHcAZQByACgAKQAgACsAIAAnACAAcwBpAGcAPQAnACAAKwAgACgARwBlAHQALQBBAHUAdABoAGUAbgB0AGkAYwBvAGQAZQBTAGkAZwBuAGEAdAB1AHIAZQAgACQAXwAuAEYAdQBsAGwATgBhAG0AZQApAC4AUwB0AGEAdAB1AHMAIAB9AA==& exit
 +#< CLIXML
-+POST_SWAP xenvbd.sys ver=9.1.0.7 sha256=76b9737b9b7bbfa0bcbad2bd39570379dac145de7d0d4323eca0265f333dfe4e sig=Valid
-+POST_SWAP xenbus.sys ver=9.1.0.7 sha256=afc13831c53f93729eeae70aa0336955f42255d9f31afdca52216664d53c69b0 sig=Valid
-+<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04"><Obj S="progress" RefId="0"><TN RefId="0"><T>System.Management.Automation.PSCustomObject</T><T>System.Object</T></TN><MS><I64 N="SourceId">1</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S="progress" RefId="1"><TNRef RefId="0" /><MS><I64 N="SourceId">2</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S="progress" RefId="2"><TNRef RefId="0" /><MS><I64 N="SourceId">2</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj></Objs>=== 2026-12-14T14:20:22Z swap_f01.sh action=install DONE ===
-diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/4-attack-patched-9.1.0.7.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/4-attack-patched-9.1.0.7.log
++POST_SWAP xenvbd.sys ver=<public-ip> sha256=76b9737b9b7bbfa0bcbad2bd39570379dac145de7d0d4323eca0265f333dfe4e sig=Valid
++POST_SWAP xenbus.sys ver=<public-ip> sha256=afc13831c53f93729eeae70aa0336955f42255d9f31afdca52216664d53c69b0 sig=Valid
++<Objs Version="<public-ip>" xmlns="http://schemas.microsoft.com/powershell/2004/04"><Obj S="progress" RefId="0"><TN RefId="0"><T>System.Management.Automation.PSCustomObject</T><T>System.Object</T></TN><MS><I64 N="SourceId">1</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S="progress" RefId="1"><TNRef RefId="0" /><MS><I64 N="SourceId">2</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S="progress" RefId="2"><TNRef RefId="0" /><MS><I64 N="SourceId">2</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj></Objs>=== 2026-12-14T14:20:22Z swap_f01.sh action=install DONE ===
+diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/4-attack-patched-<public-ip>.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/4-attack-patched-<public-ip>.log
 new file mode 100644
 index 00000000..fd7ba545
 --- /dev/null
-+++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/4-attack-patched-9.1.0.7.log
++++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/4-attack-patched-<public-ip>.log
 @@ -0,0 +1,282 @@
 +=== verifier F01 run tag=patched mutate=yes phases=write,read 2026-12-14T14:20:25Z ===
 +HOST=bare-metal host 2 BOOT_ID=3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d KSM_RUN=0
@@ -2465,8 +2465,8 @@ index 00000000..fd7ba545
 +(c) Microsoft Corporation. All rights reserved.
 +
 +C:\Windows\System32>powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand JABQAHIAbwBnAHIAZQBzAHMAUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAnADsAIABSAGUAbQBvAHYAZQAtAEkAdABlAG0AIABDADoAXAB1ADMAMwB2AFwAKgAuAGwAbwBnACwAQwA6AFwAdQAzADMAdgBcAGcAbwAtACoALABDADoAXAB1ADMAMwB2AFwAKgAuAGQAbwBuAGUAIAAtAEUAQQAgAFMAaQBsAGUAbgB0AGwAeQBDAG8AbgB0AGkAbgB1AGUAOwAgAEcAZQB0AC0AQwBoAGkAbABkAEkAdABlAG0AIABDADoAXABXAGkAbgBkAG8AdwBzAFwAUwB5AHMAdABlAG0AMwAyAFwAZAByAGkAdgBlAHIAcwBcAHgAZQBuAHYAYgBkAC4AcwB5AHMALABDADoAXABXAGkAbgBkAG8AdwBzAFwAUwB5AHMAdABlAG0AMwAyAFwAZAByAGkAdgBlAHIAcwBcAHgAZQBuAGIAdQBzAC4AcwB5AHMAIAB8ACAARgBvAHIARQBhAGMAaAAtAE8AYgBqAGUAYwB0ACAAewAgACcARABSAEkAVgBFAFIAIAAnACAAKwAgACQAXwAuAE4AYQBtAGUAIAArACAAJwAgAHYAZQByAD0AJwAgACsAIAAkAF8ALgBWAGUAcgBzAGkAbwBuAEkAbgBmAG8ALgBGAGkAbABlAFYAZQByAHMAaQBvAG4AIAArACAAJwAgAHMAaABhADIANQA2AD0AJwAgACsAIAAoAEcAZQB0AC0ARgBpAGwAZQBIAGEAcwBoACAAJABfAC4ARgB1AGwAbABOAGEAbQBlACkALgBIAGEAcwBoACAAfQA7ACAAJwBPAFMAIAAnACAAKwAgACgARwBlAHQALQBDAGkAbQBJAG4AcwB0AGEAbgBjAGUAIABXAGkAbgAzADIAXwBPAHAAZQByAGEAdABpAG4AZwBTAHkAcwB0AGUAbQApAC4AVgBlAHIAcwBpAG8AbgA7ACAAdgBlAHIAaQBmAGkAZQByAC4AZQB4AGUAIAAvAHEAdQBlAHIAeQBzAGUAdAB0AGkAbgBnAHMAIAB8ACAAUwBlAGwAZQBjAHQALQBTAHQAcgBpAG4AZwAgAC0AUABhAHQAdABlAHIAbgAgACcAVgBlAHIAaQBmAGkAZQByACAARgBsAGEAZwBzAHwAVgBlAHIAaQBmAGkAZQBkACAARAByAGkAdgBlAHIAcwB8AE4AbwAgAGQAcgBpAHYAZQByAHMAJwAgAC0AQwBvAG4AdABlAHgAdAAgADAALAAyACAAfAAgAE8AdQB0AC0AUwB0AHIAaQBuAGcA& exit
-+DRIVER xenvbd.sys ver=9.1.0.7 sha256=76B9737B9B7BBFA0BCBAD2BD39570379DAC145DE7D0D4323ECA0265F333DFE4E
-+DRIVER xenbus.sys ver=9.1.0.7 sha256=AFC13831C53F93729EEAE70AA0336955F42255D9F31AFDCA52216664D53C69B0
++DRIVER xenvbd.sys ver=<public-ip> sha256=76B9737B9B7BBFA0BCBAD2BD39570379DAC145DE7D0D4323ECA0265F333DFE4E
++DRIVER xenbus.sys ver=<public-ip> sha256=AFC13831C53F93729EEAE70AA0336955F42255D9F31AFDCA52216664D53C69B0
 +OS 10.0.26300
 +
 +> Verifier Flags: 0x00000000
@@ -2734,11 +2734,11 @@ index 00000000..fd7ba545
 +C:\Windows\System32>powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand JABQAHIAbwBnAHIAZQBzAHMAUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAnADsAIABHAGUAdAAtAEMAaABpAGwAZABJAHQAZQBtACAAQwA6AFwAVwBpAG4AZABvAHcAcwBcAE0AaQBuAGkAZAB1AG0AcAAgAC0ARQBBACAAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAgAHwAIABTAGUAbABlAGMAdAAtAE8AYgBqAGUAYwB0ACAATgBhAG0AZQAsAEwAZQBuAGcAdABoACwATABhAHMAdABXAHIAaQB0AGUAVABpAG0AZQAgAHwAIABPAHUAdAAtAFMAdAByAGkAbgBnAA==& exit
 +
 +=== 2026-12-14T14:21:36Z END tag=patched ===
-diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/5-regression-patched-9.1.0.7.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/5-regression-patched-9.1.0.7.log
+diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/5-regression-patched-<public-ip>.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/5-regression-patched-<public-ip>.log
 new file mode 100644
 index 00000000..5a943d91
 --- /dev/null
-+++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/5-regression-patched-9.1.0.7.log
++++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/5-regression-patched-<public-ip>.log
 @@ -0,0 +1,64 @@
 +=== verifier F01 patched regression (genuine 4096B-sector & 512B-sector disks) 2026-12-14T14:31:18Z ===
 +HOST=bare-metal host 2 BOOT_ID=3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d KSM_RUN=0
@@ -2746,7 +2746,7 @@ index 00000000..5a943d91
 +(c) Microsoft Corporation. All rights reserved.
 +
 +C:\Windows\System32>powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand JABQAHIAbwBnAHIAZQBzAHMAUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAnADsAIABHAGUAdAAtAEMAaABpAGwAZABJAHQAZQBtACAAQwA6AFwAVwBpAG4AZABvAHcAcwBcAFMAeQBzAHQAZQBtADMAMgBcAGQAcgBpAHYAZQByAHMAXAB4AGUAbgB2AGIAZAAuAHMAeQBzACAAfAAgAEYAbwByAEUAYQBjAGgALQBPAGIAagBlAGMAdAAgAHsAIAAnAEQAUgBJAFYARQBSACAAJwAgACsAIAAkAF8ALgBOAGEAbQBlACAAKwAgACcAIAB2AGUAcgA9ACcAIAArACAAJABfAC4AVgBlAHIAcwBpAG8AbgBJAG4AZgBvAC4ARgBpAGwAZQBWAGUAcgBzAGkAbwBuACAAKwAgACcAIABzAGgAYQAyADUANgA9ACcAIAArACAAKABHAGUAdAAtAEYAaQBsAGUASABhAHMAaAAgACQAXwAuAEYAdQBsAGwATgBhAG0AZQApAC4ASABhAHMAaAAuAFQAbwBMAG8AdwBlAHIAKAApACAAfQA=& exit
-+DRIVER xenvbd.sys ver=9.1.0.7 sha256=76b9737b9b7bbfa0bcbad2bd39570379dac145de7d0d4323eca0265f333dfe4e
++DRIVER xenvbd.sys ver=<public-ip> sha256=76b9737b9b7bbfa0bcbad2bd39570379dac145de7d0d4323eca0265f333dfe4e
 +=== 2026-12-14T14:31:19Z TESTING INITIAL sector-size=4096 ===
 +BACKEND_LOOP=loop0 sector=4096
 +XS sector-size=4096 sectors=131072 state=4
@@ -2804,11 +2804,11 @@ index 00000000..5a943d91
 +C:\Windows\System32>powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand JABQAHIAbwBnAHIAZQBzAHMAUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAnADsAIABTAGUAdAAtAEMAbwBuAHQAZQBuAHQAIABDADoAXAB1ADMAMwB2AFwAcgBlAGcAXwBjAF8AYwBoAGUAYwBrAC4AdAB4AHQAIAAnAFIARQBHAF8AQwBfAE8ASwAnADsAIABHAGUAdAAtAEMAbwBuAHQAZQBuAHQAIABDADoAXAB1ADMAMwB2AFwAcgBlAGcAXwBjAF8AYwBoAGUAYwBrAC4AdAB4AHQAOwAgAFIAZQBtAG8AdgBlAC0ASQB0AGUAbQAgAEMAOgBcAHUAMwAzAHYAXAByAGUAZwBfAGMAXwBjAGgAZQBjAGsALgB0AHgAdAAgAC0ARgBvAHIAYwBlAA==& exit
 +REG_C_OK
 +=== 2026-12-14T14:32:02Z REGRESSION_DONE ===
-diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/6-revert-to-stock-9.1.0.0.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/6-revert-to-stock-9.1.0.0.log
+diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/6-revert-to-stock-<public-ip>.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/6-revert-to-stock-<public-ip>.log
 new file mode 100644
 index 00000000..0c27f360
 --- /dev/null
-+++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/6-revert-to-stock-9.1.0.0.log
++++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/6-revert-to-stock-<public-ip>.log
 @@ -0,0 +1,27 @@
 +=== 2026-12-14T14:32:07Z swap_f01.sh action=revert ===
 +HOST=bare-metal host 2 BOOT_ID=3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d KSM_RUN=0
@@ -2827,21 +2827,21 @@ index 00000000..0c27f360
 +REVERTED C:\WINDOWS\System32\libxenvchan.dll -> 1ca23ef6350aa38f1554163a9ec692de8521f60059d9a6148ddce7f88f224b29
 +REVERTED C:\Program Files\Qubes Tools\bin\qrexec-wrapper.exe -> d59ab52b2c8f2e0948de8bcaea701f6caa6c60619ea0a72e725a630791888f57
 +REVERT_COMPLETE
-+<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04"><Obj S="progress" RefId="0"><TN RefId="0"><T>System.Management.Automation.PSCustomObject</T><T>System.Object</T></TN><MS><I64 N="SourceId">1</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S="progress" RefId="1"><TNRef RefId="0" /><MS><I64 N="SourceId">1</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj></Objs>2026-12-14T14:32:10Z shutting down win11 for reboot
++<Objs Version="<public-ip>" xmlns="http://schemas.microsoft.com/powershell/2004/04"><Obj S="progress" RefId="0"><TN RefId="0"><T>System.Management.Automation.PSCustomObject</T><T>System.Object</T></TN><MS><I64 N="SourceId">1</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S="progress" RefId="1"><TNRef RefId="0" /><MS><I64 N="SourceId">1</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj></Objs>2026-12-14T14:32:10Z shutting down win11 for reboot
 +2026-12-14T14:32:17Z starting win11 after revert
 +Microsoft Windows [Version 10.0.26300.9457]
 +(c) Microsoft Corporation. All rights reserved.
 +
 +C:\Windows\System32>powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand RwBlAHQALQBDAGgAaQBsAGQASQB0AGUAbQAgAEMAOgBcAFcAaQBuAGQAbwB3AHMAXABTAHkAcwB0AGUAbQAzADIAXABkAHIAaQB2AGUAcgBzAFwAeABlAG4AdgBiAGQALgBzAHkAcwAsAEMAOgBcAFcAaQBuAGQAbwB3AHMAXABTAHkAcwB0AGUAbQAzADIAXABkAHIAaQB2AGUAcgBzAFwAeABlAG4AYgB1AHMALgBzAHkAcwAgAHwAIABGAG8AcgBFAGEAYwBoAC0ATwBiAGoAZQBjAHQAIAB7ACAAJwBQAE8AUwBUAF8AUwBXAEEAUAAgACcAIAArACAAJABfAC4ATgBhAG0AZQAgACsAIAAnACAAdgBlAHIAPQAnACAAKwAgACQAXwAuAFYAZQByAHMAaQBvAG4ASQBuAGYAbwAuAEYAaQBsAGUAVgBlAHIAcwBpAG8AbgAgACsAIAAnACAAcwBoAGEAMgA1ADYAPQAnACAAKwAgACgARwBlAHQALQBGAGkAbABlAEgAYQBzAGgAIAAkAF8ALgBGAHUAbABsAE4AYQBtAGUAKQAuAEgAYQBzAGgALgBUAG8ATABvAHcAZQByACgAKQAgACsAIAAnACAAcwBpAGcAPQAnACAAKwAgACgARwBlAHQALQBBAHUAdABoAGUAbgB0AGkAYwBvAGQAZQBTAGkAZwBuAGEAdAB1AHIAZQAgACQAXwAuAEYAdQBsAGwATgBhAG0AZQApAC4AUwB0AGEAdAB1AHMAIAB9AA==& exit
 +#< CLIXML
-+POST_SWAP xenvbd.sys ver=9.1.0.0 sha256=ab8487bff3c339663aa872e67fe8095da8be33470ac5c8d76610951452286613 sig=Valid
-+POST_SWAP xenbus.sys ver=9.1.0.0 sha256=8ed6f6af079225837b1328dced3048864d2d656d8ba2e44690b63f915e5e0bfb sig=Valid
-+<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04"><Obj S="progress" RefId="0"><TN RefId="0"><T>System.Management.Automation.PSCustomObject</T><T>System.Object</T></TN><MS><I64 N="SourceId">1</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S="progress" RefId="1"><TNRef RefId="0" /><MS><I64 N="SourceId">2</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S="progress" RefId="2"><TNRef RefId="0" /><MS><I64 N="SourceId">2</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj></Objs>=== 2026-12-14T14:32:53Z swap_f01.sh action=revert DONE ===
-diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/7-attack-reverted-stock-9.1.0.0.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/7-attack-reverted-stock-9.1.0.0.log
++POST_SWAP xenvbd.sys ver=<public-ip> sha256=ab8487bff3c339663aa872e67fe8095da8be33470ac5c8d76610951452286613 sig=Valid
++POST_SWAP xenbus.sys ver=<public-ip> sha256=8ed6f6af079225837b1328dced3048864d2d656d8ba2e44690b63f915e5e0bfb sig=Valid
++<Objs Version="<public-ip>" xmlns="http://schemas.microsoft.com/powershell/2004/04"><Obj S="progress" RefId="0"><TN RefId="0"><T>System.Management.Automation.PSCustomObject</T><T>System.Object</T></TN><MS><I64 N="SourceId">1</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S="progress" RefId="1"><TNRef RefId="0" /><MS><I64 N="SourceId">2</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S="progress" RefId="2"><TNRef RefId="0" /><MS><I64 N="SourceId">2</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj></Objs>=== 2026-12-14T14:32:53Z swap_f01.sh action=revert DONE ===
+diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/7-attack-reverted-stock-<public-ip>.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/7-attack-reverted-stock-<public-ip>.log
 new file mode 100644
 index 00000000..4e2611b2
 --- /dev/null
-+++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/7-attack-reverted-stock-9.1.0.0.log
++++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/7-attack-reverted-stock-<public-ip>.log
 @@ -0,0 +1,298 @@
 +=== verifier F01 run tag=reverted mutate=yes phases=write,read 2026-12-14T14:32:58Z ===
 +HOST=bare-metal host 2 BOOT_ID=3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d KSM_RUN=0
@@ -2856,8 +2856,8 @@ index 00000000..4e2611b2
 +(c) Microsoft Corporation. All rights reserved.
 +
 +C:\Windows\System32>powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand JABQAHIAbwBnAHIAZQBzAHMAUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAnADsAIABSAGUAbQBvAHYAZQAtAEkAdABlAG0AIABDADoAXAB1ADMAMwB2AFwAKgAuAGwAbwBnACwAQwA6AFwAdQAzADMAdgBcAGcAbwAtACoALABDADoAXAB1ADMAMwB2AFwAKgAuAGQAbwBuAGUAIAAtAEUAQQAgAFMAaQBsAGUAbgB0AGwAeQBDAG8AbgB0AGkAbgB1AGUAOwAgAEcAZQB0AC0AQwBoAGkAbABkAEkAdABlAG0AIABDADoAXABXAGkAbgBkAG8AdwBzAFwAUwB5AHMAdABlAG0AMwAyAFwAZAByAGkAdgBlAHIAcwBcAHgAZQBuAHYAYgBkAC4AcwB5AHMALABDADoAXABXAGkAbgBkAG8AdwBzAFwAUwB5AHMAdABlAG0AMwAyAFwAZAByAGkAdgBlAHIAcwBcAHgAZQBuAGIAdQBzAC4AcwB5AHMAIAB8ACAARgBvAHIARQBhAGMAaAAtAE8AYgBqAGUAYwB0ACAAewAgACcARABSAEkAVgBFAFIAIAAnACAAKwAgACQAXwAuAE4AYQBtAGUAIAArACAAJwAgAHYAZQByAD0AJwAgACsAIAAkAF8ALgBWAGUAcgBzAGkAbwBuAEkAbgBmAG8ALgBGAGkAbABlAFYAZQByAHMAaQBvAG4AIAArACAAJwAgAHMAaABhADIANQA2AD0AJwAgACsAIAAoAEcAZQB0AC0ARgBpAGwAZQBIAGEAcwBoACAAJABfAC4ARgB1AGwAbABOAGEAbQBlACkALgBIAGEAcwBoACAAfQA7ACAAJwBPAFMAIAAnACAAKwAgACgARwBlAHQALQBDAGkAbQBJAG4AcwB0AGEAbgBjAGUAIABXAGkAbgAzADIAXwBPAHAAZQByAGEAdABpAG4AZwBTAHkAcwB0AGUAbQApAC4AVgBlAHIAcwBpAG8AbgA7ACAAdgBlAHIAaQBmAGkAZQByAC4AZQB4AGUAIAAvAHEAdQBlAHIAeQBzAGUAdAB0AGkAbgBnAHMAIAB8ACAAUwBlAGwAZQBjAHQALQBTAHQAcgBpAG4AZwAgAC0AUABhAHQAdABlAHIAbgAgACcAVgBlAHIAaQBmAGkAZQByACAARgBsAGEAZwBzAHwAVgBlAHIAaQBmAGkAZQBkACAARAByAGkAdgBlAHIAcwB8AE4AbwAgAGQAcgBpAHYAZQByAHMAJwAgAC0AQwBvAG4AdABlAHgAdAAgADAALAAyACAAfAAgAE8AdQB0AC0AUwB0AHIAaQBuAGcA& exit
-+DRIVER xenvbd.sys ver=9.1.0.0 sha256=AB8487BFF3C339663AA872E67FE8095DA8BE33470AC5C8D76610951452286613
-+DRIVER xenbus.sys ver=9.1.0.0 sha256=8ED6F6AF079225837B1328DCED3048864D2D656D8BA2E44690B63F915E5E0BFB
++DRIVER xenvbd.sys ver=<public-ip> sha256=AB8487BFF3C339663AA872E67FE8095DA8BE33470AC5C8D76610951452286613
++DRIVER xenbus.sys ver=<public-ip> sha256=8ED6F6AF079225837B1328DCED3048864D2D656D8BA2E44690B63F915E5E0BFB
 +OS 10.0.26300
 +
 +> Verifier Flags: 0x00000000
@@ -3305,14 +3305,14 @@ index 00000000..5c3b537a
 +
 +C:\Windows\System32>powershell -NoProfile -ExecutionPolicy Bypass -File C:\u33\win_u33_sector_test.ps1 -Tag arm1_stock_before& exit
 +=== [arm1_stock_before] DRIVER HASHES & VERIFIER ===
-+FILE xen.sys ver=9.1.0.0 sha256=42cd3c6b93f6d1d902e2abea82201218c36f83f2d2c4fa7151f6aa794508de9e sig=Valid
-+FILE xenbus.sys ver=9.1.0.0 sha256=8ed6f6af079225837b1328dced3048864d2d656d8ba2e44690b63f915e5e0bfb sig=Valid
-+FILE xenfilt.sys ver=9.1.0.0 sha256=d5ea7061d4f4618d96377af9674ef6445f9cd8306063ac5721fdab094795c640 sig=Valid
-+FILE xeniface.sys ver=9.1.0.0 sha256=77932d833a255bcec17f68182ab1bdf493d21e521fa30adaaffafb4ff363df85 sig=Valid
-+FILE xenvbd.sys ver=9.1.0.0 sha256=ab8487bff3c339663aa872e67fe8095da8be33470ac5c8d76610951452286613 sig=Valid
-+FILE xenvif.sys ver=9.1.0.0 sha256=967148f9e9ef81d0238ba82c5dfbfbad356780816597849a33992f0e93ed3198 sig=Valid
-+FILE xennet.sys ver=9.1.0.0 sha256=b6af104563750a37f2cc9febf606d63b55fb29e053762beb6fc05e2e62578412 sig=Valid
-+FILE libxenvchan.dll ver=4.2.1.0 sha256=1ca23ef6350aa38f1554163a9ec692de8521f60059d9a6148ddce7f88f224b29 sig=Valid
++FILE xen.sys ver=<public-ip> sha256=42cd3c6b93f6d1d902e2abea82201218c36f83f2d2c4fa7151f6aa794508de9e sig=Valid
++FILE xenbus.sys ver=<public-ip> sha256=8ed6f6af079225837b1328dced3048864d2d656d8ba2e44690b63f915e5e0bfb sig=Valid
++FILE xenfilt.sys ver=<public-ip> sha256=d5ea7061d4f4618d96377af9674ef6445f9cd8306063ac5721fdab094795c640 sig=Valid
++FILE xeniface.sys ver=<public-ip> sha256=77932d833a255bcec17f68182ab1bdf493d21e521fa30adaaffafb4ff363df85 sig=Valid
++FILE xenvbd.sys ver=<public-ip> sha256=ab8487bff3c339663aa872e67fe8095da8be33470ac5c8d76610951452286613 sig=Valid
++FILE xenvif.sys ver=<public-ip> sha256=967148f9e9ef81d0238ba82c5dfbfbad356780816597849a33992f0e93ed3198 sig=Valid
++FILE xennet.sys ver=<public-ip> sha256=b6af104563750a37f2cc9febf606d63b55fb29e053762beb6fc05e2e62578412 sig=Valid
++FILE libxenvchan.dll ver=<public-ip> sha256=1ca23ef6350aa38f1554163a9ec692de8521f60059d9a6148ddce7f88f224b29 sig=Valid
 +FILE qrexec-wrapper.exe path=C:\Program Files\Qubes Tools\bin\qrexec-wrapper.exe sha256=d59ab52b2c8f2e0948de8bcaea701f6caa6c60619ea0a72e725a630791888f57
 +
 +Verifier Flags: 0x001209bb
@@ -3387,14 +3387,14 @@ index 00000000..5c3b537a
 +
 +C:\Windows\System32>powershell -NoProfile -ExecutionPolicy Bypass -File C:\u33\win_u33_sector_test.ps1 -Tag arm1_stock_after_4096& exit
 +=== [arm1_stock_after_4096] DRIVER HASHES & VERIFIER ===
-+FILE xen.sys ver=9.1.0.0 sha256=42cd3c6b93f6d1d902e2abea82201218c36f83f2d2c4fa7151f6aa794508de9e sig=Valid
-+FILE xenbus.sys ver=9.1.0.0 sha256=8ed6f6af079225837b1328dced3048864d2d656d8ba2e44690b63f915e5e0bfb sig=Valid
-+FILE xenfilt.sys ver=9.1.0.0 sha256=d5ea7061d4f4618d96377af9674ef6445f9cd8306063ac5721fdab094795c640 sig=Valid
-+FILE xeniface.sys ver=9.1.0.0 sha256=77932d833a255bcec17f68182ab1bdf493d21e521fa30adaaffafb4ff363df85 sig=Valid
-+FILE xenvbd.sys ver=9.1.0.0 sha256=ab8487bff3c339663aa872e67fe8095da8be33470ac5c8d76610951452286613 sig=Valid
-+FILE xenvif.sys ver=9.1.0.0 sha256=967148f9e9ef81d0238ba82c5dfbfbad356780816597849a33992f0e93ed3198 sig=Valid
-+FILE xennet.sys ver=9.1.0.0 sha256=b6af104563750a37f2cc9febf606d63b55fb29e053762beb6fc05e2e62578412 sig=Valid
-+FILE libxenvchan.dll ver=4.2.1.0 sha256=1ca23ef6350aa38f1554163a9ec692de8521f60059d9a6148ddce7f88f224b29 sig=Valid
++FILE xen.sys ver=<public-ip> sha256=42cd3c6b93f6d1d902e2abea82201218c36f83f2d2c4fa7151f6aa794508de9e sig=Valid
++FILE xenbus.sys ver=<public-ip> sha256=8ed6f6af079225837b1328dced3048864d2d656d8ba2e44690b63f915e5e0bfb sig=Valid
++FILE xenfilt.sys ver=<public-ip> sha256=d5ea7061d4f4618d96377af9674ef6445f9cd8306063ac5721fdab094795c640 sig=Valid
++FILE xeniface.sys ver=<public-ip> sha256=77932d833a255bcec17f68182ab1bdf493d21e521fa30adaaffafb4ff363df85 sig=Valid
++FILE xenvbd.sys ver=<public-ip> sha256=ab8487bff3c339663aa872e67fe8095da8be33470ac5c8d76610951452286613 sig=Valid
++FILE xenvif.sys ver=<public-ip> sha256=967148f9e9ef81d0238ba82c5dfbfbad356780816597849a33992f0e93ed3198 sig=Valid
++FILE xennet.sys ver=<public-ip> sha256=b6af104563750a37f2cc9febf606d63b55fb29e053762beb6fc05e2e62578412 sig=Valid
++FILE libxenvchan.dll ver=<public-ip> sha256=1ca23ef6350aa38f1554163a9ec692de8521f60059d9a6148ddce7f88f224b29 sig=Valid
 +FILE qrexec-wrapper.exe path=C:\Program Files\Qubes Tools\bin\qrexec-wrapper.exe sha256=d59ab52b2c8f2e0948de8bcaea701f6caa6c60619ea0a72e725a630791888f57
 +
 +Verifier Flags: 0x001209bb
@@ -3519,26 +3519,26 @@ index 00000000..5c3b537a
 +bootmenupolicy          Standard
 +=== CREATING & TRUSTING EXP-U33 TEST CODE-SIGNING CERT ===
 +TEST_CERT_THUMBPRINT=1DC8AA07F3D2CACF84DE8FF9FAD50616CF9733B6
-+=== SIGNING ALL 8 MATCHED 9.1.0.7 PV DRIVERS & QWT USER BINARIES ===
-+SIGNED xen.sys ver=9.1.0.7 Status=Valid SetStatus=Valid
-+SIGNED xenbus.sys ver=9.1.0.7 Status=Valid SetStatus=Valid
-+SIGNED xenfilt.sys ver=9.1.0.7 Status=Valid SetStatus=Valid
-+SIGNED xeniface.sys ver=9.1.0.7 Status=Valid SetStatus=Valid
-+SIGNED xenvbd.sys ver=9.1.0.7 Status=Valid SetStatus=Valid
-+SIGNED xencrsh.sys ver=9.1.0.7 Status=Valid SetStatus=Valid
-+SIGNED xenvif.sys ver=9.1.0.7 Status=Valid SetStatus=Valid
-+SIGNED xennet.sys ver=9.1.0.7 Status=Valid SetStatus=Valid
-+SIGNED qrexec-wrapper.exe ver=4.2.2.0 Status=Valid SetStatus=Valid
-+SIGNED libxenvchan.dll ver=4.2.1.0 Status=Valid SetStatus=Valid
++=== SIGNING ALL 8 MATCHED <public-ip> PV DRIVERS & QWT USER BINARIES ===
++SIGNED xen.sys ver=<public-ip> Status=Valid SetStatus=Valid
++SIGNED xenbus.sys ver=<public-ip> Status=Valid SetStatus=Valid
++SIGNED xenfilt.sys ver=<public-ip> Status=Valid SetStatus=Valid
++SIGNED xeniface.sys ver=<public-ip> Status=Valid SetStatus=Valid
++SIGNED xenvbd.sys ver=<public-ip> Status=Valid SetStatus=Valid
++SIGNED xencrsh.sys ver=<public-ip> Status=Valid SetStatus=Valid
++SIGNED xenvif.sys ver=<public-ip> Status=Valid SetStatus=Valid
++SIGNED xennet.sys ver=<public-ip> Status=Valid SetStatus=Valid
++SIGNED qrexec-wrapper.exe ver=<public-ip> Status=Valid SetStatus=Valid
++SIGNED libxenvchan.dll ver=<public-ip> Status=Valid SetStatus=Valid
 +=== SWAPPING ALL 8 MATCHED KERNEL DRIVERS ===
-+SWAPPED_DRIVER xen.sys (9.1.0.0 -> 9.1.0.7): 42cd3c6b93f6d1d902e2abea82201218c36f83f2d2c4fa7151f6aa794508de9e -> bfe56dc853a27231fd322f2b06a0e2c97d995faafdeedf596e163b49af1fb645 (sig=Valid)
-+SWAPPED_DRIVER xenbus.sys (9.1.0.0 -> 9.1.0.7): 8ed6f6af079225837b1328dced3048864d2d656d8ba2e44690b63f915e5e0bfb -> 39826a5cf03e83dcab7c80d71c04d207fc247a4dfc6032696bf5af203884bc3e (sig=Valid)
-+SWAPPED_DRIVER xenfilt.sys (9.1.0.0 -> 9.1.0.7): d5ea7061d4f4618d96377af9674ef6445f9cd8306063ac5721fdab094795c640 -> 0182391f4367adea177b676dbaf48d6e02e5e2f8d8872036b59e35a54d04b5a8 (sig=Valid)
-+SWAPPED_DRIVER xeniface.sys (9.1.0.0 -> 9.1.0.7): 77932d833a255bcec17f68182ab1bdf493d21e521fa30adaaffafb4ff363df85 -> 790bcae267b54fc25b22952200381ba6db9aef86cf4616c92c91397a64be40a4 (sig=Valid)
-+SWAPPED_DRIVER xenvbd.sys (9.1.0.0 -> 9.1.0.7): ab8487bff3c339663aa872e67fe8095da8be33470ac5c8d76610951452286613 -> daee4ab0d3deeb7ce6a0c1b5b6e40420d00ac0a4d0d6121c864483839c364c28 (sig=Valid)
-+SWAPPED_DRIVER xencrsh.sys (9.1.0.0 -> 9.1.0.7): 450058cd05cd9009857b1d0ba0d2159b706dc5952f5c8d06aa35b72e0b217e74 -> ad3edf5967a4c63aed8078ebf8765f5bb430821febb834ecf9c8f9de8389ca23 (sig=Valid)
-+SWAPPED_DRIVER xenvif.sys (9.1.0.0 -> 9.1.0.7): 967148f9e9ef81d0238ba82c5dfbfbad356780816597849a33992f0e93ed3198 -> 8d11520752a42877c3808fa4198ecd85043c3fb449c8dd65b4f0c83ba94af6b1 (sig=Valid)
-+SWAPPED_DRIVER xennet.sys (9.1.0.0 -> 9.1.0.7): b6af104563750a37f2cc9febf606d63b55fb29e053762beb6fc05e2e62578412 -> 988b1e78b090a4f6fd84783fdae9dafc28931f544ac7eb396eea3142ff8b82f6 (sig=Valid)
++SWAPPED_DRIVER xen.sys (<public-ip> -> <public-ip>): 42cd3c6b93f6d1d902e2abea82201218c36f83f2d2c4fa7151f6aa794508de9e -> bfe56dc853a27231fd322f2b06a0e2c97d995faafdeedf596e163b49af1fb645 (sig=Valid)
++SWAPPED_DRIVER xenbus.sys (<public-ip> -> <public-ip>): 8ed6f6af079225837b1328dced3048864d2d656d8ba2e44690b63f915e5e0bfb -> 39826a5cf03e83dcab7c80d71c04d207fc247a4dfc6032696bf5af203884bc3e (sig=Valid)
++SWAPPED_DRIVER xenfilt.sys (<public-ip> -> <public-ip>): d5ea7061d4f4618d96377af9674ef6445f9cd8306063ac5721fdab094795c640 -> 0182391f4367adea177b676dbaf48d6e02e5e2f8d8872036b59e35a54d04b5a8 (sig=Valid)
++SWAPPED_DRIVER xeniface.sys (<public-ip> -> <public-ip>): 77932d833a255bcec17f68182ab1bdf493d21e521fa30adaaffafb4ff363df85 -> 790bcae267b54fc25b22952200381ba6db9aef86cf4616c92c91397a64be40a4 (sig=Valid)
++SWAPPED_DRIVER xenvbd.sys (<public-ip> -> <public-ip>): ab8487bff3c339663aa872e67fe8095da8be33470ac5c8d76610951452286613 -> daee4ab0d3deeb7ce6a0c1b5b6e40420d00ac0a4d0d6121c864483839c364c28 (sig=Valid)
++SWAPPED_DRIVER xencrsh.sys (<public-ip> -> <public-ip>): 450058cd05cd9009857b1d0ba0d2159b706dc5952f5c8d06aa35b72e0b217e74 -> ad3edf5967a4c63aed8078ebf8765f5bb430821febb834ecf9c8f9de8389ca23 (sig=Valid)
++SWAPPED_DRIVER xenvif.sys (<public-ip> -> <public-ip>): 967148f9e9ef81d0238ba82c5dfbfbad356780816597849a33992f0e93ed3198 -> 8d11520752a42877c3808fa4198ecd85043c3fb449c8dd65b4f0c83ba94af6b1 (sig=Valid)
++SWAPPED_DRIVER xennet.sys (<public-ip> -> <public-ip>): b6af104563750a37f2cc9febf606d63b55fb29e053762beb6fc05e2e62578412 -> 988b1e78b090a4f6fd84783fdae9dafc28931f544ac7eb396eea3142ff8b82f6 (sig=Valid)
 +=== SWAPPING USER-MODE QWT BINARIES (qrexec-wrapper.exe, libxenvchan.dll) ===
 +SWAPPED_USER libxenvchan.dll (C:\WINDOWS\System32\libxenvchan.dll): 1ca23ef6350aa38f1554163a9ec692de8521f60059d9a6148ddce7f88f224b29 -> 4abf6234d753637d31ec55dc8ed761707af2b806be32a104bb10785a701c8116
 +SWAPPED_USER qrexec-wrapper.exe (C:\Program Files\Qubes Tools\bin\qrexec-wrapper.exe): d59ab52b2c8f2e0948de8bcaea701f6caa6c60619ea0a72e725a630791888f57 -> 663179e9104ff4b760d74a8e4032d7cdd59d93d5fbbf7071f817e64e69723aa9
@@ -3596,14 +3596,14 @@ index 00000000..5c3b537a
 +
 +C:\Windows\System32>powershell -NoProfile -ExecutionPolicy Bypass -File C:\u33\win_u33_sector_test.ps1 -Tag arm2_patched_before& exit
 +=== [arm2_patched_before] DRIVER HASHES & VERIFIER ===
-+FILE xen.sys ver=9.1.0.7 sha256=bfe56dc853a27231fd322f2b06a0e2c97d995faafdeedf596e163b49af1fb645 sig=Valid
-+FILE xenbus.sys ver=9.1.0.7 sha256=39826a5cf03e83dcab7c80d71c04d207fc247a4dfc6032696bf5af203884bc3e sig=Valid
-+FILE xenfilt.sys ver=9.1.0.7 sha256=0182391f4367adea177b676dbaf48d6e02e5e2f8d8872036b59e35a54d04b5a8 sig=Valid
-+FILE xeniface.sys ver=9.1.0.7 sha256=790bcae267b54fc25b22952200381ba6db9aef86cf4616c92c91397a64be40a4 sig=Valid
-+FILE xenvbd.sys ver=9.1.0.7 sha256=daee4ab0d3deeb7ce6a0c1b5b6e40420d00ac0a4d0d6121c864483839c364c28 sig=Valid
-+FILE xenvif.sys ver=9.1.0.7 sha256=8d11520752a42877c3808fa4198ecd85043c3fb449c8dd65b4f0c83ba94af6b1 sig=Valid
-+FILE xennet.sys ver=9.1.0.7 sha256=988b1e78b090a4f6fd84783fdae9dafc28931f544ac7eb396eea3142ff8b82f6 sig=Valid
-+FILE libxenvchan.dll ver=4.2.1.0 sha256=4abf6234d753637d31ec55dc8ed761707af2b806be32a104bb10785a701c8116 sig=Valid
++FILE xen.sys ver=<public-ip> sha256=bfe56dc853a27231fd322f2b06a0e2c97d995faafdeedf596e163b49af1fb645 sig=Valid
++FILE xenbus.sys ver=<public-ip> sha256=39826a5cf03e83dcab7c80d71c04d207fc247a4dfc6032696bf5af203884bc3e sig=Valid
++FILE xenfilt.sys ver=<public-ip> sha256=0182391f4367adea177b676dbaf48d6e02e5e2f8d8872036b59e35a54d04b5a8 sig=Valid
++FILE xeniface.sys ver=<public-ip> sha256=790bcae267b54fc25b22952200381ba6db9aef86cf4616c92c91397a64be40a4 sig=Valid
++FILE xenvbd.sys ver=<public-ip> sha256=daee4ab0d3deeb7ce6a0c1b5b6e40420d00ac0a4d0d6121c864483839c364c28 sig=Valid
++FILE xenvif.sys ver=<public-ip> sha256=8d11520752a42877c3808fa4198ecd85043c3fb449c8dd65b4f0c83ba94af6b1 sig=Valid
++FILE xennet.sys ver=<public-ip> sha256=988b1e78b090a4f6fd84783fdae9dafc28931f544ac7eb396eea3142ff8b82f6 sig=Valid
++FILE libxenvchan.dll ver=<public-ip> sha256=4abf6234d753637d31ec55dc8ed761707af2b806be32a104bb10785a701c8116 sig=Valid
 +FILE qrexec-wrapper.exe path=C:\Program Files\Qubes Tools\bin\qrexec-wrapper.exe sha256=663179e9104ff4b760d74a8e4032d7cdd59d93d5fbbf7071f817e64e69723aa9
 +
 +Verifier Flags: 0x001209bb
@@ -3678,14 +3678,14 @@ index 00000000..5c3b537a
 +
 +C:\Windows\System32>powershell -NoProfile -ExecutionPolicy Bypass -File C:\u33\win_u33_sector_test.ps1 -Tag arm2_patched_after_4096& exit
 +=== [arm2_patched_after_4096] DRIVER HASHES & VERIFIER ===
-+FILE xen.sys ver=9.1.0.7 sha256=bfe56dc853a27231fd322f2b06a0e2c97d995faafdeedf596e163b49af1fb645 sig=Valid
-+FILE xenbus.sys ver=9.1.0.7 sha256=39826a5cf03e83dcab7c80d71c04d207fc247a4dfc6032696bf5af203884bc3e sig=Valid
-+FILE xenfilt.sys ver=9.1.0.7 sha256=0182391f4367adea177b676dbaf48d6e02e5e2f8d8872036b59e35a54d04b5a8 sig=Valid
-+FILE xeniface.sys ver=9.1.0.7 sha256=790bcae267b54fc25b22952200381ba6db9aef86cf4616c92c91397a64be40a4 sig=Valid
-+FILE xenvbd.sys ver=9.1.0.7 sha256=daee4ab0d3deeb7ce6a0c1b5b6e40420d00ac0a4d0d6121c864483839c364c28 sig=Valid
-+FILE xenvif.sys ver=9.1.0.7 sha256=8d11520752a42877c3808fa4198ecd85043c3fb449c8dd65b4f0c83ba94af6b1 sig=Valid
-+FILE xennet.sys ver=9.1.0.7 sha256=988b1e78b090a4f6fd84783fdae9dafc28931f544ac7eb396eea3142ff8b82f6 sig=Valid
-+FILE libxenvchan.dll ver=4.2.1.0 sha256=4abf6234d753637d31ec55dc8ed761707af2b806be32a104bb10785a701c8116 sig=Valid
++FILE xen.sys ver=<public-ip> sha256=bfe56dc853a27231fd322f2b06a0e2c97d995faafdeedf596e163b49af1fb645 sig=Valid
++FILE xenbus.sys ver=<public-ip> sha256=39826a5cf03e83dcab7c80d71c04d207fc247a4dfc6032696bf5af203884bc3e sig=Valid
++FILE xenfilt.sys ver=<public-ip> sha256=0182391f4367adea177b676dbaf48d6e02e5e2f8d8872036b59e35a54d04b5a8 sig=Valid
++FILE xeniface.sys ver=<public-ip> sha256=790bcae267b54fc25b22952200381ba6db9aef86cf4616c92c91397a64be40a4 sig=Valid
++FILE xenvbd.sys ver=<public-ip> sha256=daee4ab0d3deeb7ce6a0c1b5b6e40420d00ac0a4d0d6121c864483839c364c28 sig=Valid
++FILE xenvif.sys ver=<public-ip> sha256=8d11520752a42877c3808fa4198ecd85043c3fb449c8dd65b4f0c83ba94af6b1 sig=Valid
++FILE xennet.sys ver=<public-ip> sha256=988b1e78b090a4f6fd84783fdae9dafc28931f544ac7eb396eea3142ff8b82f6 sig=Valid
++FILE libxenvchan.dll ver=<public-ip> sha256=4abf6234d753637d31ec55dc8ed761707af2b806be32a104bb10785a701c8116 sig=Valid
 +FILE qrexec-wrapper.exe path=C:\Program Files\Qubes Tools\bin\qrexec-wrapper.exe sha256=663179e9104ff4b760d74a8e4032d7cdd59d93d5fbbf7071f817e64e69723aa9
 +
 +Verifier Flags: 0x001209bb
@@ -3800,14 +3800,14 @@ index 00000000..5c3b537a
 +
 +C:\Windows\System32>powershell -NoProfile -ExecutionPolicy Bypass -File C:\u33\win_u33_sector_test.ps1 -Tag arm3_reverted_before& exit
 +=== [arm3_reverted_before] DRIVER HASHES & VERIFIER ===
-+FILE xen.sys ver=9.1.0.0 sha256=42cd3c6b93f6d1d902e2abea82201218c36f83f2d2c4fa7151f6aa794508de9e sig=Valid
-+FILE xenbus.sys ver=9.1.0.0 sha256=8ed6f6af079225837b1328dced3048864d2d656d8ba2e44690b63f915e5e0bfb sig=Valid
-+FILE xenfilt.sys ver=9.1.0.0 sha256=d5ea7061d4f4618d96377af9674ef6445f9cd8306063ac5721fdab094795c640 sig=Valid
-+FILE xeniface.sys ver=9.1.0.0 sha256=77932d833a255bcec17f68182ab1bdf493d21e521fa30adaaffafb4ff363df85 sig=Valid
-+FILE xenvbd.sys ver=9.1.0.0 sha256=ab8487bff3c339663aa872e67fe8095da8be33470ac5c8d76610951452286613 sig=Valid
-+FILE xenvif.sys ver=9.1.0.0 sha256=967148f9e9ef81d0238ba82c5dfbfbad356780816597849a33992f0e93ed3198 sig=Valid
-+FILE xennet.sys ver=9.1.0.0 sha256=b6af104563750a37f2cc9febf606d63b55fb29e053762beb6fc05e2e62578412 sig=Valid
-+FILE libxenvchan.dll ver=4.2.1.0 sha256=1ca23ef6350aa38f1554163a9ec692de8521f60059d9a6148ddce7f88f224b29 sig=Valid
++FILE xen.sys ver=<public-ip> sha256=42cd3c6b93f6d1d902e2abea82201218c36f83f2d2c4fa7151f6aa794508de9e sig=Valid
++FILE xenbus.sys ver=<public-ip> sha256=8ed6f6af079225837b1328dced3048864d2d656d8ba2e44690b63f915e5e0bfb sig=Valid
++FILE xenfilt.sys ver=<public-ip> sha256=d5ea7061d4f4618d96377af9674ef6445f9cd8306063ac5721fdab094795c640 sig=Valid
++FILE xeniface.sys ver=<public-ip> sha256=77932d833a255bcec17f68182ab1bdf493d21e521fa30adaaffafb4ff363df85 sig=Valid
++FILE xenvbd.sys ver=<public-ip> sha256=ab8487bff3c339663aa872e67fe8095da8be33470ac5c8d76610951452286613 sig=Valid
++FILE xenvif.sys ver=<public-ip> sha256=967148f9e9ef81d0238ba82c5dfbfbad356780816597849a33992f0e93ed3198 sig=Valid
++FILE xennet.sys ver=<public-ip> sha256=b6af104563750a37f2cc9febf606d63b55fb29e053762beb6fc05e2e62578412 sig=Valid
++FILE libxenvchan.dll ver=<public-ip> sha256=1ca23ef6350aa38f1554163a9ec692de8521f60059d9a6148ddce7f88f224b29 sig=Valid
 +FILE qrexec-wrapper.exe path=C:\Program Files\Qubes Tools\bin\qrexec-wrapper.exe sha256=d59ab52b2c8f2e0948de8bcaea701f6caa6c60619ea0a72e725a630791888f57
 +
 +Verifier Flags: 0x001209bb

@@ -42,7 +42,7 @@ if [ "$V6" = 1 ]; then
     x $V ip addr add fd09:24ef:4179:1::a/64 dev eth0 nodad
     x $V ip -6 route add default via fd09:24ef:4179:1::1
     x $N ip addr add fd09:24ef:4179:1::1/64 dev eth0 nodad
-    x $N ip addr add 2001:db8::1/128 dev lo
+    x $N ip addr add <public-ip>/128 dev lo
 fi
 
 # fake tunnel: vpn tun0 <-> srv tun0 (addresses set by the VPN up script)

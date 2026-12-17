@@ -282,7 +282,7 @@ ff00497d02aee140350628667810b386492895324122e745880baf88ab5c0cf1  /usr/bin/whoni
 
 --- Normal-use regression: HTTPS over Tor from workstation through gateway:
 [test-ws:user]$ curl --max-time 180 -sS https://check.torproject.org/api/ip; echo ""
-{"IsTor":true,"IP":"109.70.100.13"}
+{"IsTor":true,"IP":"<public-ip>"}
 [rc=0]
 ```
 

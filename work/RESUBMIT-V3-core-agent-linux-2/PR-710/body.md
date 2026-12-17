@@ -19,7 +19,7 @@ On Qubes OS 4.3.2, I tested a client behind a net qube with IPv6 off and an upli
 ```
 table ip6 qubes {
 		type filter hook forward priority filter; policy accept;
-    inet6 2001:db8:f5:0:216:3eff:fe5e:6c00/64 scope global dynamic mngtmpaddr proto kernel_ra 
+    inet6 <public-ip>/64 scope global dynamic mngtmpaddr proto kernel_ra 
 default via fe80::fcff:ffff:feff:ffff dev eth0 proto ra metric 1024 expires 1793sec hoplimit 64 pref medium
 ```
 

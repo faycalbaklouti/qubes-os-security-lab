@@ -34,7 +34,7 @@ The build doesn't verify the stage3 list, so the attacker also chooses the file 
 B1 on `main`:
 
 ```text
-gpg: Good signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <releng@gentoo.org>" [expired]
+gpg: Good signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <email>" [expired]
 stage3-amd64-systemd-20261213T170451Z.tar.xz: OK
   --> Extracting Gentoo gentoo stage3...
 ### install dir: MODIFIED present
@@ -43,7 +43,7 @@ stage3-amd64-systemd-20261213T170451Z.tar.xz: OK
 B4 with the fix:
 
 ```text
-gpg: BAD signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <releng@gentoo.org>" [expired]
+gpg: BAD signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <email>" [expired]
     --> Wrong signature for stage3-amd64-systemd-20261213T170451Z.tar.xz
 ### install dir: MODIFIED absent
 ```

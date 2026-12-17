@@ -1,6 +1,6 @@
 ### Qubes OS release
 
-Qubes OS 4.3.2 with Qubes Windows Tools 4.3.0-1 (xenvbd version 9.1.0.0)
+Qubes OS 4.3.2 with Qubes Windows Tools 4.3.0-1 (xenvbd version <version>)
 
 ### Brief summary
 
@@ -65,7 +65,7 @@ Microsoft Windows [Version 10.0.26300.9457]
 C:\Windows\System32>powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand JABQAHIAbwBnAHIAZQBzAHMAUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAnADsAIABSAGUAbQBvAHYAZQAtAEkAdABlAG0AIABDADoAXABzAGcAdABlAHMAdABcACoALgBsAG8AZwAsAEMAOgBcAHMAZwB0AGUAcwB0AFwAZwBvAC0AKgAsAEMAOgBcAHMAZwB0AGUAcwB0AFwAKgAuAGQAbwBuAGUAIAAtAEUAQQAgAFMAaQBsAGUAbgB0AGwAeQBDAG8AbgB0AGkAbgB1AGUAOwAgAEcAZQB0AC0AQwBoAGkAbABkAEkAdABlAG0AIABDADoAXABXAGkAbgBkAG8AdwBzAFwAUwB5AHMAdABlAG0AMwAyAFwAZAByAGkAdgBlAHIAcwBcAHgAZQBuAHYAYgBkAC4AcwB5AHMALABDADoAXABXAGkAbgBkAG8AdwBzAFwAUwB5AHMAdABlAG0AMwAyAFwAZAByAGkAdgBlAHIAcwBcAHgAZQBuAGIAdQBzAC4AcwB5AHMAIAB8ACAARgBvAHIARQBhAGMAaAAtAE8AYgBqAGUAYwB0ACAAewAgACcARABSAEkAVgBFAFIAIAAnACAAKwAgACQAXwAuAE4AYQBtAGUAIAArACAAJwAgAHYAZQByAD0AJwAgACsAIAAkAF8ALgBWAGUAcgBzAGkAbwBuAEkAbgBmAG8ALgBGAGkAbABlAFYAZQByAHMAaQBvAG4AIAArACAAJwAgAHMAaABhADIANQA2AD0AJwAgACsAIAAoAEcAZQB0AC0ARgBpAGwAZQBIAGEAcwBoACAAJABfAC4ARgB1AGwAbABOAGEAbQBlACkALgBIAGEAcwBoACAAfQA7ACAAJwBPAFMAIAAnACAAKwAgACgARwBlAHQALQBDAGkAbQBJAG4AcwB0AGEAbgBjAGUAIABXAGkAbgAzADIAXwBPAHAAZQByAGEAdABpAG4AZwBTAHkAcwB0AGUAbQApAC4AVgBlAHIAcwBpAG8AbgA7ACAAdgBlAHIAaQBmAGkAZQByAC4AZQB4AGUAIAAvAHEAdQBlAHIAeQBzAGUAdAB0AGkAbgBnAHMAIAB8ACAAUwBlAGwAZQBjAHQALQBTAHQAcgBpAG4AZwAgAC0AUABhAHQAdABlAHIAbgAgACcAVgBlAHIAaQBmAGkAZQByACAARgBsAGEAZwBzAHwAVgBlAHIAaQBmAGkAZQBkACAARAByAGkAdgBlAHIAcwB8AE4AbwAgAGQAcgBpAHYAZQByAHMAJwAgAC0AQwBvAG4AdABlAHgAdAAgADAALAAyACAAfAAgAE8AdQB0AC0AUwB0AHIAaQBuAGcA& exit
 ```
 
-Lines 14 and 15 of the log are left out here. They report `xenvbd.sys` version 9.1.0.0 with sha256 `AB8487BFF3C339663AA872E67FE8095DA8BE33470AC5C8D76610951452286613` and `xenbus.sys` version 9.1.0.0 with sha256 `8ED6F6AF079225837B1328DCED3048864D2D656D8BA2E44690B63F915E5E0BFB`. Line 7 comes from dom0, where the Qubes Windows Tools package isn't installed: the tools were installed in `win11` from the package's ISO. The script also fills two regions of the image for the read test and runs three more writes than the steps above. Here and in the published log, each sample of unrelated guest memory in the scan output is replaced by a marker.
+Lines 14 and 15 of the log are left out here. They report `xenvbd.sys` version <version> with sha256 `AB8487BFF3C339663AA872E67FE8095DA8BE33470AC5C8D76610951452286613` and `xenbus.sys` version <version> with sha256 `8ED6F6AF079225837B1328DCED3048864D2D656D8BA2E44690B63F915E5E0BFB`. Line 7 comes from dom0, where the Qubes Windows Tools package isn't installed: the tools were installed in `win11` from the package's ISO. The script also fills two regions of the image for the read test and runs three more writes than the steps above. Here and in the published log, each sample of unrelated guest memory in the scan output is replaced by a marker.
 
 ```text
 OS 10.0.26300

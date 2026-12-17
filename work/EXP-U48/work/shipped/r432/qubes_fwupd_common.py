@@ -54,7 +54,7 @@ class LooseVersion:
         3.4j
         1996.07.12
         3.2.pl0
-        3.1.1.6
+        <public-ip>
         2g6
         11g
         0.960923

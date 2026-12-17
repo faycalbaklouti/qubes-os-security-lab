@@ -23,7 +23,7 @@ Read every file listed here before you answer:
 - maintainers' norms for this repository (from its own code, history, PRs and reviews): /srv/lanes/council/EXP-U64-F02-WRITER/round-2/inputs/prose/SECURITY-WRITING.md
 - the skills /root/.omo/agent/skills/qubes-code-quality/SKILL.md and /root/.omo/agent/skills/qubes-description-quality/SKILL.md, and the AGENTS.md rules in your context
 
-The author asks: This is the exact plain-text mail (header block, blank line, body) that would go to seabios@seabios.org as a new thread; PROOF_URL will be replaced by the permalink of the proof README, the only change allowed. Check every factual claim against the logs and the source excerpts, check that it follows the round-1 decisions in PLAN.md and RESPONSES.md, and judge whether Kevin O'Connor would understand and act on it from this text alone.
+The author asks: This is the exact plain-text mail (header block, blank line, body) that would go to <email> as a new thread; PROOF_URL will be replaced by the permalink of the proof README, the only change allowed. Check every factual claim against the logs and the source excerpts, check that it follows the round-1 decisions in PLAN.md and RESPONSES.md, and judge whether Kevin O'Connor would understand and act on it from this text alone.
 
 Do this:
 1. List every decision the artifact makes: for code, where the change goes, how it is done, what it reuses or duplicates, what it leaves out, how it is tested; for text, what it says first, what it includes, folds, links or leaves out.

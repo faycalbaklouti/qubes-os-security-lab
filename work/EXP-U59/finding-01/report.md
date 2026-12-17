@@ -18,7 +18,7 @@ In steady state, the Tor check succeeded from the workstation (`IsTor: true`). T
 
 When a config syntax error made `whonix-firewall.service` fail, `enable-firewall` ran `firewall_lockdown()` and loaded drop-all chains in `table inet filter`. The uplink saw zero post-boot packets from either the workstation or gateway-local probes.
 
-When `nft` itself failed for the Whonix firewall loader, `firewall_lockdown()` also failed and left `table inet filter` absent. `qubes-whonix-network.service` stayed inactive, yet `qubes-network-uplink@eth0.service` ran and configured the external address and default route. Tor connected with 234 outbound TCP packets, and all three gateway-local clearnet probes reached the uplink:
+When `nft` itself failed for the Whonix firewall loader, `firewall_lockdown()` also failed and left `table inet filter` absent. `qubes-whonix-network.service` stayed inactive, yet `<email>` ran and configured the external address and default route. Tor connected with 234 outbound TCP packets, and all three gateway-local clearnet probes reached the uplink:
 
 ```text
 1797305530.607803 vif220.0 In  IP 10.137.0.24.57539 > 198.51.100.77.5555: UDP, length 23

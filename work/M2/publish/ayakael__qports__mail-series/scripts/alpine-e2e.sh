@@ -34,7 +34,7 @@ variant() {
     if [ -n "$APKS" ]; then
         # the lab mirror the template was built from is not reachable here; point at ayakael's real repo
         vroot $TPL "sed -i 's#^http://[^ ]*/v3.25/qubes-r4.3#https://ayakael.net/api/packages/forge/alpine/v3.25/qubes-r4.3#' /etc/apk/repositories; cat /etc/apk/repositories"
-        qvm-run -q -p -u root $TPL 'cat > "/etc/apk/keys/forge@b2ff21766c631a31bce7e92ff4d13ce0f6e2e106ed9595a4c4b7d42a597c2aad.rsa.pub"' < "$D/forge@b2ff21766c631a31bce7e92ff4d13ce0f6e2e106ed9595a4c4b7d42a597c2aad.rsa.pub"
+        qvm-run -q -p -u root $TPL 'cat > "/etc/apk/keys/<email>"' < "$D/<email>"
     fi
     vroot $TPL "$PX apk update > /tmp/o 2>&1; echo apk-update-exit=\$?; tail -n 4 /tmp/o"
     say "[$V] install git-remote-qubes and qubes-input-proxy"

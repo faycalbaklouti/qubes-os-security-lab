@@ -22,11 +22,11 @@ Written on 15 December 2026, about 09:55 UTC, by anthropic/claude-opus-5-5. The 
 |---|---|---|
 | B1 | Step 2: "the file doesn't exist, so this issue doesn't apply" was checked only for Qubes Windows Tools. The QWT-NG log shows the device (`Xen PV Storage Host Adapter`, line 23), never the driver's file name. | Fixed. The missing-file outcome now sends the reader to Device Manager under Storage controllers, says that the QWT-NG test listed a `Xen PV Storage Host Adapter` there with a link to the log, and says this audit didn't check that driver's file or version. Only when no Xen storage adapter is listed does the issue not apply. The log line shows class `SCSIAdapter`, which Device Manager shows as Storage controllers. |
 | B2 | The `Get-Disk` sentence doesn't help the reader decide: every PV disk shows `XENSRC PVDISK`, the system disk included (first-run log lines 204-207). | Fixed by removing the sentence. |
-| B3 | Step 2 is one list item of about ten sentences. | Fixed. Three outcomes as a nested list: version 9.1.0.0, any other version, no such file. |
+| B3 | Step 2 is one list item of about ten sentences. | Fixed. Three outcomes as a nested list: version <version>, any other version, no such file. |
 | B4 | Step 1 has no branch for "no Windows qube uses such a device", and "another qube" includes dom0. | Fixed. Step 1 and the lead sentence of the section now say "a qube other than dom0". Step 1 ends: "If none does, this issue doesn't affect you now. Check again before you attach such a device." |
 | B5 | "but upstream has the same code" covers more than was read. | Fixed: "This audit tested no other version. Upstream `master` and the commit that the Qubes PV driver package pins have the same code, and other releases weren't read." |
 | B6 | Windows disk proof: one sentence makes three claims. | Fixed: "Neither test showed an effect, with the stock binaries or with the prototype set. In every arm, `qrexec-client-vm` exited with 0, and no new wrapper log appeared. After the frames, the Windows qube could still ping its gateway." Checked against lines 126-127, 137, 150, 417-418, 428, 441 and 646-647 of `first-run-driver-verifier-3-arms.log`. |
-| CHOICE | Keep the classification and the 9.1.0.0 versus other-versions split. | Agreed. |
+| CHOICE | Keep the classification and the <public-ip> versus other-versions split. | Agreed. |
 
 ## C. Gemini 4 Neon (actual: gemini-4-neon)
 

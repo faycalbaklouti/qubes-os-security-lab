@@ -7,7 +7,7 @@ HOST_INFO="host=$(hostname) host_boot_id=$(cat /proc/sys/kernel/random/boot_id) 
 PORT=22914
 P="$LANE/proof/01-vpic-poll-lock-1"
 mkdir -p "$P"
-SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -p $PORT root@127.0.0.1"
+SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -p $PORT <email>"
 
 # Stock CONFIG_DEBUG=n release-build BUG_ON(irq < 0) crash!
 "$LANE/scripts/vm_ctl.sh" start vpic2_stock "$PORT" stock-debugn \

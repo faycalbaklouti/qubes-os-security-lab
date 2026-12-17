@@ -1,6 +1,6 @@
 ### Qubes OS release
 
-R4.3.2, `qubes-windows-tools-4.3.0-1` (xenvbd version 9.1.0.0)
+R4.3.2, `qubes-windows-tools-4.3.0-1` (xenvbd version <version>)
 
 ### Brief summary
 
@@ -40,7 +40,7 @@ Workaround: don't attach block devices from less trusted qubes to Windows qubes.
 
 Limits: the other qube can't choose which pages it gets, and no run showed memory of the Windows qube being overwritten. Disks that dom0 provides are not a way in.
 
-Affected: xenvbd version 9.1.0.0 as built for Qubes Windows Tools 4.3.0-1 (pvdrivers pin `db1af4dede92`). Upstream master `df4cd2c55715` has the same code.
+Affected: xenvbd version <version> as built for Qubes Windows Tools 4.3.0-1 (pvdrivers pin `db1af4dede92`). Upstream master `df4cd2c55715` has the same code.
 
 Upstream report: UPSTREAM_ARCHIVE_URL. `SUPPORT.md` of Xen says that the Windows frontends trust the backend, so I reported it there as a normal bug. Qubes takes PV driver updates from upstream.
 

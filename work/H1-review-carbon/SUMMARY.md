@@ -32,7 +32,7 @@
 2. **`followups/05-watch-stall-cc-security.txt` & `08-xsa514-pad-cc-security.txt`:**
    - Wrap `05-watch-stall-cc-security.txt` L12 (currently 87 cols) to <=75 cols.
    - Widen 10-digit commit hashes `b5c0bdb96d` (`05` L15) and `1672ef1a5f` (`08` L17) to 12 hex digits (`b5c0bdb96d33` and `1672ef1a5fd4`) per `AGENTS.md` 3.4.
-   - Sending check: `/home/user/perf2/mail/hsend.py` ignores `In-Reply-To:` inside the first input file; ensure the sender passes `In-Reply-To` and `References` explicitly so the replies thread onto `<179702201014.2145917.10148309666026579964@proton.me>` and `<179702205200.2146249.12105238401246341791@proton.me>`.
+   - Sending check: `/home/user/perf2/mail/hsend.py` ignores `In-Reply-To:` inside the first input file; ensure the sender passes `In-Reply-To` and `References` explicitly so the replies thread onto `<email>` and `<email>`.
 3. **`0001-tools-xenstored-drop-device-model-references-in-do_r.patch` L38 (optional):** `Fixes: f9f932931386 ("...")` is 395 chars with inner `"target"` quotes because 2008 hg commit `f9f932931386` had no blank line after `New XS_SET_TARGET`. Valid as exact `%s` (<998 SMTP limit, precedent in `xen.git`), or can be shortened to `Fixes: f9f932931386 ("New XS_SET_TARGET")` (cf. `1163d45b56`).
 4. **`publish/xenstored-release-stubdom-reference.md` L9 (optional clarification):** Optionally add one sentence noting that on Qubes 4.3 `XS_RELEASE` and `xc_domain_soft_reset()` still run before `rename(qemu-save.<domid>, ...)` fails, and `libxl__domain_destroy(soft_reset=true)` destroys the stubdomain while the guest is still alive so mode 3's UAF read does not trigger in normal teardown either.
 

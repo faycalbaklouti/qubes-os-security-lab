@@ -16,7 +16,7 @@ Fixed by the user and not open: the reply promises no private or embargoed chann
    the freedesktop list takes no code contributions. The paragraph answered only the gnu.org half and
    presented the freedesktop list as the right place for the series. Accepted, without a promise about
    future mail (round 2, point 10): "On 12 Dec I sent both patches as a series to
-   grub-devel@lists.freedesktop.org, with you and Marta on Cc. CONTRIBUTING says the freedesktop list
+   <email>, with you and Marta on Cc. CONTRIBUTING says the freedesktop list
    doesn't take code either." Checked at master 3f18b9a4954a: [9] is the freedesktop list (line 48).
    "Later that day" is "On 12 Dec" (Neon's W7 point as well).
 3. Claude Opus 5.5: the model line said no record covers the multiboot patch, but the record names the
@@ -40,7 +40,7 @@ Fixed by the user and not open: the reply promises no private or embargoed chann
 6. Gemini 4 Neon (S7, T7): model line not parallel, missing-record sentence too broad. Fixed with points
    1 and 3.
 7. Claude Opus 5.5 (T7): "public from the start, in the GitHub repository" claims more than the record:
-   this fix was first public on grub-devel@gnu.org at 04:31 UTC, the proof folder reached the repository
+   this fix was first public on <email> at 04:31 UTC, the proof folder reached the repository
    at 12:19 UTC. Accepted, with the term GRUB's SECURITY uses for what we don't do: "I publish my findings
    without an embargo, in the GitHub repository linked below, so I won't report in private." It makes no
    claim about the hour. Opus 5.5 proposed "as soon as they're verified"; not taken, because the record

@@ -23,7 +23,7 @@ Full record: `dom0/EXP-U34/bringup.log` (second pass, settled system, 11:34-11:4
 
 | Observation | Cause | What was done |
 |---|---|---|
-| Initial setup error dialog: `systemctl start qubes-vm@sys-usb.service` failed (`screenshots/fb-error-sys-usb-start.png`) | R4.4's default `qrexec_timeout` is 60 s; the nested HVM sys-usb took longer | lab fix: `qrexec_timeout` 600 for the system qubes, `default_qrexec_timeout` 600; sys-usb then started |
+| Initial setup error dialog: `systemctl start <email>` failed (`screenshots/fb-error-sys-usb-start.png`) | R4.4's default `qrexec_timeout` is 60 s; the nested HVM sys-usb took longer | lab fix: `qrexec_timeout` 600 for the system qubes, `default_qrexec_timeout` 600; sys-usb then started |
 | `default_dispvm` was `None` after setup | initial setup stops at the first failing step; it skipped "start sys-whonix" and "set default_dispvm" (`ConfigureNetworkTask`, `CreateDefaultDVMTask` in `qubes-anaconda-addon` `d19b7de`) | applied `qubes-prefs default-dispvm default-dvm` by hand |
 | com1 log empty, hvc1 getty silent | anaconda's own Xen command line ends in `console=none` (overrides `console=vga,com1`); the getty and sshd units enabled in `%post` were disabled again by the time of first boot | lab fixes in `labfix-u34.sh` |
 | First bring-up pass right after the reboot (`bringup-pass1-early-boot.log`): qrexec to sys-net and sys-firewall timed out; the first `qvm-start untrusted` failed (`unable to add vif devices`, libxl rc -9 = timeout) while sys-firewall was still starting; the disposable took 341 s | timing: checks ran while the autostarted qubes were still booting, and no preloaded disposable was ready yet | second pass on the settled system: all checks passed (table above) |

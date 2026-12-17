@@ -23,9 +23,9 @@ All three qubes were throwaway and were removed afterwards.
 |---|---|
 | `e2e-l6-dcli` | Fedora 44 client AppVM, `10.137.0.64` |
 | `e2e-l6-dns` | `qubes-mirage-dnshole` PVH StandaloneVM, 128 MB RAM |
-| `e2e-l6-dnet` | Fedora 44 upstream NetVM with DNS on `10.139.1.1:53` and `:5353`, HTTP on `93.184.215.14:80` |
+| `e2e-l6-dnet` | Fedora 44 upstream NetVM with DNS on `10.139.1.1:53` and `:5353`, HTTP on `<public-ip>:80` |
 
-The upstream DNS server answers `example.com` with `93.184.215.14` and `tracker.example.com` with `198.51.100.99`. The blocklist tarball `tracking.tar` holds `0.0.0.0 blocked.example.test` and `0.0.0.0 tracker.example.com` and was imported into `:root`.
+The upstream DNS server answers `example.com` with `<public-ip>` and `tracker.example.com` with `198.51.100.99`. The blocklist tarball `tracking.tar` holds `0.0.0.0 blocked.example.test` and `0.0.0.0 tracker.example.com` and was imported into `:root`.
 
 The unikernel sends uplink frames to `~dst:(Eth.mac uplink)` (`00:16:3e:5e:6c:00`). A Linux `xen-netback` vif drops those frames, so `e2e-l6-dnet` has a `netdev ingress` nft rule that rewrites the destination to `fe:ff:ff:ff:ff:ff` (`PACKET_HOST`). This only makes the test NetVM accept the traffic. It is the same on both builds.
 
@@ -33,17 +33,17 @@ The unikernel sends uplink frames to `~dst:(Eth.mac uplink)` (`00:16:3e:5e:6c:00
 
 | Test | `main` | PR head |
 |---|---|---|
-| Query 1, allowed `example.com` from UDP port `53111` | `93.184.215.14` | `93.184.215.14` |
+| Query 1, allowed `example.com` from UDP port `53111` | `<public-ip>` | `<public-ip>` |
 | Query 2, blocked `tracker.example.com` from the same socket | `198.51.100.99` (bypass via cached NAT entry) | `127.0.0.1` (sinkholed) |
 | Spoofed source `10.137.0.250` sent from `10.137.0.64` | Processed (`10.137.0.250 does not exist as a client` on reply) | Dropped at VIF ingress |
 | UDP DNS for `tracker.example.com` to `10.139.1.1:5353` | `127.0.0.1` (sinkholed) | `127.0.0.1` (sinkholed) |
 | Non-DNS UDP payload to `10.139.1.1:5353` | Dropped | Dropped |
 | TCP to `10.139.1.1:53` and `:5353` | Dropped (SYN has no DNS payload) | Dropped |
-| Allowed DNS `example.com` | `93.184.215.14` | `93.184.215.14` |
+| Allowed DNS `example.com` | `<public-ip>` | `<public-ip>` |
 | Blocked DNS `blocked.example.test` | `127.0.0.1` | `127.0.0.1` |
 | Ping `10.139.1.1` | `rc=0` | `rc=0` |
-| Ping `93.184.215.14` | `rc=0` | `rc=0` |
-| HTTP GET `93.184.215.14:80` | `DNSHOLE_WEB_OK!` | `DNSHOLE_WEB_OK!` |
+| Ping `<public-ip>` | `rc=0` | `rc=0` |
+| HTTP GET `<public-ip>:80` | `DNSHOLE_WEB_OK!` | `DNSHOLE_WEB_OK!` |
 
 Key unikernel log lines from the PR head:
 

@@ -590,7 +590,7 @@ proofs/QubesOS__qubes-vmm-xen-stubdom-linux__r43-kernel-6.6.44-net-path-audit/ (
 ```text
 1: fetched from https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git at 2026-12-14T20:47:57.309Z by host lanehost
 2: 
-3: usbip_common.c@v6.6.44:
+3: <email>:
 4: 253: 	dev_dbg(dev, "   number_of_packets     :%d\n", urb->number_of_packets);
 5: 274: 			 pdu->u.cmd_submit.number_of_packets,
 6: 286: 			 pdu->u.ret_submit.number_of_packets,
@@ -601,7 +601,7 @@ proofs/QubesOS__qubes-vmm-xen-stubdom-linux__r43-kernel-6.6.44-net-path-audit/ (
 11: 521: 		cpu_to_be32s(&pdu->number_of_packets);
 12: 528: 		be32_to_cpus(&pdu->number_of_packets);
 ...
-30: usbip_common.c@v6.6.164:
+30: <email>:
 31: 253: 	dev_dbg(dev, "   number_of_packets     :%d\n", urb->number_of_packets);
 32: 274: 			 pdu->u.cmd_submit.number_of_packets,
 33: 286: 			 pdu->u.ret_submit.number_of_packets,
@@ -613,7 +613,7 @@ proofs/QubesOS__qubes-vmm-xen-stubdom-linux__r43-kernel-6.6.44-net-path-audit/ (
 39: 483: 		    rpdu->number_of_packets > urb->number_of_packets)
 40: 484: 			rpdu->number_of_packets = 0;
 ...
-61: usbip_common.c@v6.18.62:
+61: <email>:
 62: 253: 	dev_dbg(dev, "   number_of_packets     :%d\n", urb->number_of_packets);
 63: 274: 			 pdu->u.cmd_submit.number_of_packets,
 64: 286: 			 pdu->u.ret_submit.number_of_packets,
@@ -660,7 +660,7 @@ proofs/QubesOS__qubes-vmm-xen-stubdom-linux__r43-kernel-6.6.44-net-path-audit/ (
 127: 
 128: == commit 2ab833a16a82
 129: From 2ab833a16a825373aad2ba7d54b572b277e95b71 Mon Sep 17 00:00:00 2001
-130: From: Nathan Rebello <nathan.c.rebello@gmail.com>
+130: From: Nathan Rebello <email>
 131: Date: Thu, 2 Apr 2026 04:52:59 -0400
 132: Subject: usbip: validate number_of_packets in usbip_pack_ret_submit()
 133: 
@@ -752,7 +752,7 @@ proofs/QubesOS__qubes-vmm-xen-stubdom-linux__r43-kernel-6.6.44-net-path-audit/ (
 37: 
 38: 
 39: === rerun of tag checks 2026-12-14T20:49:50.983Z
-40: dev.c@v6.6.44 VLAN_MAX_DEPTH refs=0
+40: <email> VLAN_MAX_DEPTH refs=0
 41: 5463: 	}
 42: 5464: 
 43: 5465: 	if (unlikely(skb_vlan_tag_present(skb)) && !netdev_uses_dsa(skb->dev)) {
@@ -774,7 +774,7 @@ proofs/QubesOS__qubes-vmm-xen-stubdom-linux__r43-kernel-6.6.44-net-path-audit/ (
 59: 5481: 			if (vlan_do_receive(&skb))
 60: 5482: 				/* After stripping off 802.1P header with vlan 0
 61: 
-62: dev.c@v6.6.164 VLAN_MAX_DEPTH refs=1
+62: <email> VLAN_MAX_DEPTH refs=1
 63: 5635: 	if (unlikely(skb_vlan_tag_present(skb)) && !netdev_uses_dsa(skb->dev)) {
 64: 5636: 		unsigned int priority_tag_depth = 1;
 65: 5637: 
@@ -796,7 +796,7 @@ proofs/QubesOS__qubes-vmm-xen-stubdom-linux__r43-kernel-6.6.44-net-path-audit/ (
 81: 5653: 			__vlan_hwaccel_clear_tag(skb);
 82: 5654: 			skb = skb_vlan_untag(skb);
 83: 
-84: dev.c@v6.18.62 VLAN_MAX_DEPTH refs=0
+84: <email> VLAN_MAX_DEPTH refs=0
 85: 6074: 	}
 86: 6075: 
 87: 6076: 	if (unlikely(skb_vlan_tag_present(skb)) && !netdev_uses_dsa(skb->dev)) {
@@ -818,7 +818,7 @@ proofs/QubesOS__qubes-vmm-xen-stubdom-linux__r43-kernel-6.6.44-net-path-audit/ (
 103: 6092: 			if (vlan_do_receive(&skb))
 104: 6093: 				/* After stripping off 802.1P header with vlan 0
 105: 
-106: netfront@v6.6.44:
+106: <email>:
 107: 1334: 
 108: 1335: 		if (unlikely(xennet_fill_frags(queue, skb, &tmpq)))
 109: 1336: 			goto err;
@@ -828,7 +828,7 @@ proofs/QubesOS__qubes-vmm-xen-stubdom-linux__r43-kernel-6.6.44-net-path-audit/ (
 113: 1340: 		else if (rx->flags & XEN_NETRXF_data_validated)
 114: 1341: 			skb->ip_summed = CHECKSUM_UNNECESSARY;
 115: 
-116: netfront@v6.6.164:
+116: <email>:
 117: 1347: 
 118: 1348: 		if (unlikely(xennet_fill_frags(queue, skb, &tmpq))) {
 119: 1349: 			__skb_queue_head(&tmpq, skb);
@@ -838,7 +838,7 @@ proofs/QubesOS__qubes-vmm-xen-stubdom-linux__r43-kernel-6.6.44-net-path-audit/ (
 123: 1353: 		if (rx->flags & XEN_NETRXF_csum_blank)
 124: 1354: 			skb->ip_summed = CHECKSUM_PARTIAL;
 125: 
-126: netfront@v6.18.62:
+126: <email>:
 127: 1348: 
 128: 1349: 		if (unlikely(xennet_fill_frags(queue, skb, &tmpq))) {
 129: 1350: 			__skb_queue_head(&tmpq, skb);
@@ -955,15 +955,15 @@ proofs/QubesOS__qubes-vmm-xen-stubdom-linux__r43-kernel-6.6.44-net-path-audit/ (
 
 ```text
 1: fetched from https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git at 2026-12-15T15:10:24Z
-2: drivers/xen/privcmd.c@v6.6.44: 'unrestricted' hits: 0
-3: drivers/xen/privcmd.c@v6.6.164: 'unrestricted' hits: 5
-4: drivers/xen/privcmd.c@v6.6.104: 'unrestricted' hits: 0
-5: drivers/xen/privcmd.c@v6.6.134: 'unrestricted' hits: 5
-6: drivers/xen/privcmd.c@v6.6.119: 'unrestricted' hits: 0
-7: drivers/xen/privcmd.c@v6.6.126: 'unrestricted' hits: 0
-8: drivers/xen/privcmd.c@v6.6.130: 'unrestricted' hits: 5
-9: drivers/xen/privcmd.c@v6.6.128: 'unrestricted' hits: 0
-10: drivers/xen/privcmd.c@v6.6.129: 'unrestricted' hits: 0
+2: drivers/xen/<email>: 'unrestricted' hits: 0
+3: drivers/xen/<email>: 'unrestricted' hits: 5
+4: drivers/xen/<email>: 'unrestricted' hits: 0
+5: drivers/xen/<email>: 'unrestricted' hits: 5
+6: drivers/xen/<email>: 'unrestricted' hits: 0
+7: drivers/xen/<email>: 'unrestricted' hits: 0
+8: drivers/xen/<email>: 'unrestricted' hits: 5
+9: drivers/xen/<email>: 'unrestricted' hits: 0
+10: drivers/xen/<email>: 'unrestricted' hits: 0
 11: first tag with the parameter: v6.6.130 (v6.6.129 has none)
 12: v6.6.130 69: static bool unrestricted;
 13: v6.6.130 70: module_param(unrestricted, bool, 0);
@@ -979,7 +979,7 @@ proofs/QubesOS__qubes-vmm-xen-stubdom-linux__r43-kernel-6.6.44-net-path-audit/ (
 23: 
 24: == commit 1dacf6b3718a (adds 'unrestricted')
 25: From 1dacf6b3718a356428f0e31300fb7b9e5fc6e347 Mon Sep 17 00:00:00 2001
-26: From: Juergen Gross <jgross@suse.com>
+26: From: Juergen Gross <email>
 27: Date: Tue, 14 Oct 2025 13:28:15 +0200
 28: Subject: xen/privcmd: add boot control for restricted usage in domU
 29: commit 1613462be621ad5103ec338a7b0ca0746ec4e5f1 upstream.
@@ -995,8 +995,8 @@ proofs/QubesOS__qubes-vmm-xen-stubdom-linux__r43-kernel-6.6.44-net-path-audit/ (
 39: This is achieved by adding another lockdown reason, which can be
 40: tested to not being set when applying the "unrestricted" option.
 41: This is part of XSA-482
-42: Signed-off-by: Juergen Gross <jgross@suse.com>
-43: Signed-off-by: Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+42: Signed-off-by: Juergen Gross <email>
+43: Signed-off-by: Greg Kroah-Hartman <email>
 ...
 ```
 
@@ -1004,13 +1004,13 @@ proofs/QubesOS__qubes-vmm-xen-stubdom-linux__r43-kernel-6.6.44-net-path-audit/ (
 
 ```text
 1: fetched from https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git at 2026-12-15T15:15:27Z
-2: net/core/dev.c@v6.18.62: priority_tag_depth=0 SKB_MAX_RX_HEADROOM=0
-3: net/core/dev.c@v6.18.63: priority_tag_depth=3 SKB_MAX_RX_HEADROOM=0
-4: net/core/dev.c@v6.18.64: priority_tag_depth=3 SKB_MAX_RX_HEADROOM=0
-5: net/core/dev.c@v6.18.65: priority_tag_depth=3 SKB_MAX_RX_HEADROOM=0
-6: net/core/dev.c@v6.18.66: priority_tag_depth=3 SKB_MAX_RX_HEADROOM=0
-7: net/core/dev.c@v6.18.67: priority_tag_depth=3 SKB_MAX_RX_HEADROOM=1
-8: net/core/dev.c@v6.18.68: priority_tag_depth=3 SKB_MAX_RX_HEADROOM=1
+2: net/core/<email>: priority_tag_depth=0 SKB_MAX_RX_HEADROOM=0
+3: net/core/<email>: priority_tag_depth=3 SKB_MAX_RX_HEADROOM=0
+4: net/core/<email>: priority_tag_depth=3 SKB_MAX_RX_HEADROOM=0
+5: net/core/<email>: priority_tag_depth=3 SKB_MAX_RX_HEADROOM=0
+6: net/core/<email>: priority_tag_depth=3 SKB_MAX_RX_HEADROOM=0
+7: net/core/<email>: priority_tag_depth=3 SKB_MAX_RX_HEADROOM=1
+8: net/core/<email>: priority_tag_depth=3 SKB_MAX_RX_HEADROOM=1
 9: v6.18.69: no such tag (or fetch failed)
 ...
 ```
@@ -1020,20 +1020,20 @@ proofs/QubesOS__qubes-vmm-xen-stubdom-linux__r43-kernel-6.6.44-net-path-audit/ (
 ```text
 1: fetched from https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git at 2026-12-15T15:09:43Z
 2: 
-3: include/linux/skbuff.h@v6.6.44: 146452 bytes, SKB_MAX_RX_HEADROOM hits: 0
-4: net/core/dev.c@v6.6.44: 299774 bytes, SKB_MAX_RX_HEADROOM hits: 0
+3: include/linux/<email>: 146452 bytes, SKB_MAX_RX_HEADROOM hits: 0
+4: net/core/<email>: 299774 bytes, SKB_MAX_RX_HEADROOM hits: 0
 5: 
-6: include/linux/skbuff.h@v6.6.164: 150739 bytes, SKB_MAX_RX_HEADROOM hits: 1
+6: include/linux/<email>: 150739 bytes, SKB_MAX_RX_HEADROOM hits: 1
 7: 269: #define SKB_MAX_RX_HEADROOM	(U16_MAX / 2)
-8: net/core/dev.c@v6.6.164: 313041 bytes, SKB_MAX_RX_HEADROOM hits: 1
+8: net/core/<email>: 313041 bytes, SKB_MAX_RX_HEADROOM hits: 1
 9: 5525: 	if (unlikely(skb_headroom(skb) > SKB_MAX_RX_HEADROOM)) {
 10: 
-11: include/linux/skbuff.h@v6.18.62: 154249 bytes, SKB_MAX_RX_HEADROOM hits: 0
-12: net/core/dev.c@v6.18.62: 345376 bytes, SKB_MAX_RX_HEADROOM hits: 0
+11: include/linux/<email>: 154249 bytes, SKB_MAX_RX_HEADROOM hits: 0
+12: net/core/<email>: 345376 bytes, SKB_MAX_RX_HEADROOM hits: 0
 13: 
 14: == commit b10c986f1769
 15: From b10c986f1769287270de248548476f6dc2275d59 Mon Sep 17 00:00:00 2001
-16: From: Chris J Arges <carges@cloudflare.com>
+16: From: Chris J Arges <email>
 17: Date: Wed, 18 Nov 2026 08:32:27 -0600
 18: Subject: net: prevent receive header offset overflow during decapsulation
 19: 
@@ -1055,12 +1055,12 @@ proofs/QubesOS__qubes-vmm-xen-stubdom-linux__r43-kernel-6.6.44-net-path-audit/ (
 35: Report these rejections with the SKB_RX_HEADROOM drop reason.
 36: 
 37: Fixes: 1a37e412a022 ("net: Use 16bits for *_headers fields of struct skbuff")
-38: Cc: stable@kernel.org
-39: Suggested-by: Eric Dumazet <edumazet@kernel.org>
-40: Signed-off-by: Chris J Arges <carges@cloudflare.com>
-41: Reviewed-by: Ido Schimmel <idosch@nvidia.com>
-42: Link: https://patch.msgid.link/20261118-prevent_rx_header_offset_overflow-v1-1-92a5be55f994@cloudflare.com
-43: Signed-off-by: Paolo Abeni <pabeni@redhat.com>
+38: Cc: <email>
+39: Suggested-by: Eric Dumazet <email>
+40: Signed-off-by: Chris J Arges <email>
+41: Reviewed-by: Ido Schimmel <email>
+42: Link: https://patch.msgid.link/<email>
+43: Signed-off-by: Paolo Abeni <email>
 ...
 ```
 

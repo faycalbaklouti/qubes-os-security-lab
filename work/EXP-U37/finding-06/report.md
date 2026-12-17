@@ -42,4 +42,4 @@ Reproduce: `python3 poc/f06_sqlite_harness.py <securedrop-client checkout> patch
 
 ## Reporting
 
-It bypasses a control that came from a Bugcrowd report, so any report goes privately to security@freedom.press (their `SECURITY.md`), never as a public issue. Tracker-only until the orchestrator decides.
+It bypasses a control that came from a Bugcrowd report, so any report goes privately to <email> (their `SECURITY.md`), never as a public issue. Tracker-only until the orchestrator decides.

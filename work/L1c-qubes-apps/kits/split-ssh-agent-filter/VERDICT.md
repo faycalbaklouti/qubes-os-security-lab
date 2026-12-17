@@ -23,7 +23,7 @@ a maintainer asks for the filter. If the judge wants to cut issue volume too: DO
   #11101 pcscd user; repo has only PRs #1, #2).
 
 ## Evidence (tier: container harness with the real qubes.SshAgent script; not live)
-- `tests/split-ssh-e2e.sh`: Fedora 44, openssh-clients 10.2p1, socat 1.8.1.3; agent `work` in
+- `tests/split-ssh-e2e.sh`: Fedora 44, openssh-clients 10.2p1, socat <public-ip>; agent `work` in
   /run/split-ssh; two client sockets that run `qubes.SshAgent` per connection.
 - `logs/pre-fix.log` (main b7082e9): client A `ssh-add -D` + `ssh-add -x` -> client B "no identities",
   signing fails.

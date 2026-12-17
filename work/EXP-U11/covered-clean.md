@@ -11,7 +11,7 @@ Evidence labels: **live** = run against the shipped binaries in a Windows 11 qub
 | qubes-core-agent-windows | `02d51a15` (main, 21 Oct 2026) | same tree (no commits since) |
 | qubes-windows-utils | `4bc6bebc` (main, 19 Oct 2026) | same tree |
 | qubes-gui-agent-windows | `e32cf3a0` (master, v4.2.3, 8 Dec 2026) | same tree |
-| qubes-vmm-xen-windows-pvdrivers | `b3a10ee8` (v4.2.1); pins xenbus `1647577` (omeg fork), xeniface `7b8732c`, xenvif `94853a0`, xennet `cea8572`, xenvbd `db1af4d` | drivers report 9.1.0.0 in the test qube |
+| qubes-vmm-xen-windows-pvdrivers | `b3a10ee8` (v4.2.1); pins xenbus `1647577` (omeg fork), xeniface `7b8732c`, xenvif `94853a0`, xennet `cea8572`, xenvbd `db1af4d` | drivers report <public-ip> in the test qube |
 | qubes-installer-qubes-os-windows-tools | `90dcb223` (v4.3.0-1) | `qubes-windows-tools-4.3.0-1.fc41` |
 | qubes-core-vchan-xen (`windows/`) | `6a629c8b` | |
 | qubes-core-qubesdb (Windows parts) | `ec6e8299` | |

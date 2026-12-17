@@ -11,7 +11,7 @@ Words used below:
 
 ## 3-A Linux kernel, Xen drivers
 
-On 11 Dec 2026 Roger Pau Monné declined to carry our anonymous blkback RFC under his name ([`<axvO2BEsWzTcaOfb@Mac.lan>`](https://lore.kernel.org/all/axvO2BEsWzTcaOfb@Mac.lan/): not comfortable taking the patches under his name; earlier, in `<axu6PdEqHoXHDX8a@Mac.lan>`, he said they can't take a patch without a `Signed-off-by:`). Anonymous kernel RFCs therefore need someone else to adopt them, which makes the bar for sending one high. Kit review: lane G and its hostile review on 12 Dec (`torvalds/linux` `c7e6e95444f8`).
+On 11 Dec 2026 Roger Pau Monné declined to carry our anonymous blkback RFC under his name ([`<email>`](https://lore.kernel.org/all/<email>/): not comfortable taking the patches under his name; earlier, in `<email>`, he said they can't take a patch without a `Signed-off-by:`). Anonymous kernel RFCs therefore need someone else to adopt them, which makes the bar for sending one high. Kit review: lane G and its hostile review on 12 Dec (`torvalds/linux` `c7e6e95444f8`).
 
 | File | Status | Reason and evidence |
 |---|---|---|
@@ -59,7 +59,7 @@ The 11 Dec review found the stubdomain GUI items "contained to the qube's own st
 | File | Status | Reason and evidence |
 |---|---|---|
 | [`h10-02`](../patches/verified/xen-qemu/h10-02-xen-419-physmap-m2p-race.patch) physmap M2P race (advisory 22) | Not sent: no impact demonstrated | Source reading only. No path from the stale M2P value to harm to Xen or another domain, and it needs a PV guest with two or more vCPUs, which Qubes does not run by default ([re-check](../verification/xen-recheck-2026-12-12/h10-02-physmap-m2p-race.md)). |
-| [`11327b` libxenvchan init cleanup](../patches/verified/userspace-c/11327b-xen-419-libxenvchan-init-cleanup.patch) | Covered | The RFC mailed on 11 Dec (`<179697601127.1478221.11641778781224378619@proton.me>`, xen-devel, Cc Anthony PERARD and Juergen Gross) has the same `calloc()` change and the same `NULL` buffer guard in `libxenvchan_close()`. Our 4.19 file also switches between unshare and unmap by `is_server`; `staging` already uses `munmap()` for both, so that hunk is not needed upstream. The Qubes copy is [`QubesOS/qubes-vmm-xen#224`](https://github.com/QubesOS/qubes-vmm-xen/pull/224). |
+| [`11327b` libxenvchan init cleanup](../patches/verified/userspace-c/11327b-xen-419-libxenvchan-init-cleanup.patch) | Covered | The RFC mailed on 11 Dec (`<email>`, xen-devel, Cc Anthony PERARD and Juergen Gross) has the same `calloc()` change and the same `NULL` buffer guard in `libxenvchan_close()`. Our 4.19 file also switches between unshare and unmap by `is_server`; `staging` already uses `munmap()` for both, so that hunk is not needed upstream. The Qubes copy is [`QubesOS/qubes-vmm-xen#224`](https://github.com/QubesOS/qubes-vmm-xen/pull/224). |
 | [`m2-04` vchan-socket-proxy](../patches/verified/userspace-c/m2-04-xen-419-vchan-socket-proxy.patch) | Not sent: no impact | Not covered by the libxenvchan RFC (different file). The `EAGAIN` underflow is on the proxy's own AF_UNIX socket from libxl in dom0, which is trusted. The reconnect-marker part is in Qubes' downstream patch `0607` (`QubesOS/qubes-vmm-xen`): a stubdomain sending `0x01` causes a double close and stale bytes in the next QMP session, but the stubdomain is already the QMP peer, so it gains nothing. |
 
 ## 3-E `qubes-anaconda-addon`

@@ -3,7 +3,7 @@
 #
 # Copyright 2009 Citrix Systems Inc.
 # Copyright 2005-2006 Red Hat, Inc.
-# Jeremy Katz <katzj@redhat.com>
+# Jeremy Katz <email>
 #
 # This software may be freely redistributed under the terms of the GNU
 # general public license.

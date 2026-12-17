@@ -1,4 +1,4 @@
-REPLACE "I saw this with xenvbd version 9.1.0.0" WITH "I saw this with xenvbd 9.1.0.0" because the version number is unambiguous.
+REPLACE "I saw this with xenvbd version <version>" WITH "I saw this with xenvbd <public-ip>" because the version number is unambiguous.
 REPLACE "in the functions named below" WITH "in the functions below" because the function names follow.
 REPLACE "reporting this as a normal bug and not as a security issue." WITH "reporting this as a bug, not a security issue." because the distinction is clear without “normal”.
 REPLACE "In my run with the shipped driver the write returned success, and a scan" WITH "With the shipped driver, the write succeeded. A scan" because the output immediately below documents the run.

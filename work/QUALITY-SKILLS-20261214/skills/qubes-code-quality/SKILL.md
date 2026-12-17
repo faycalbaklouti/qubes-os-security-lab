@@ -116,8 +116,8 @@ Our own data is in `FEEDBACK-ANALYSIS.md` of the QUALITY-SKILLS-20261214 lane, a
 | QTR | https://doc.qubes-os.org/en/latest/user/downloading-installing-upgrading/testing.html |
 | FA | FEEDBACK-ANALYSIS.md and GAP-REPORT.md of the QUALITY-SKILLS-20261214 lane (our own submissions) |
 | CI | https://github.com/QubesOS/qubes-continuous-integration (`common.yml` `.lint`, `.shellcheck`) |
-| M06016 | marmarek, qubes-devel: http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html |
-| B06014 | ben, qubes-devel: http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06014.html |
+| M06016 | marmarek, qubes-devel: http://www.mail-archive.com/<email>/msg06016.html |
+| B06014 | ben, qubes-devel: http://www.mail-archive.com/<email>/msg06014.html |
 | F101 | palainp, forum: https://forum.qubes-os.org/t/ongoing-public-mass-llm-security-analysis-of-qubes-os/44428/101 |
 | #9 | https://github.com/QubesOS/qubes-vmm-xen-windows-pvdrivers/pull/9 (marmarek, upstreaming in progress) |
 | #13 | https://github.com/palainp/qubes-mirage-dnshole/pull/13 (palainp, TODO and port behaviour) |

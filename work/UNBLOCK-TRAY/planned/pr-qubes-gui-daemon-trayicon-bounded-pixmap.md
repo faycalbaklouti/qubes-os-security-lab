@@ -14,7 +14,7 @@ In `gui-daemon/trayicon.c`, `tint_tray_and_update()` (`trayicon_mode=tint`, the 
 
 This change sizes the temporary Pixmap, SHM copy, and `fill_tray_bg_and_update()` mask allocation to `w x h` only, and skips `handle_shmimage()` while `!vm_window->is_mapped && vm_window->is_docked < 2`. Once `XEMBED_EMBEDDED_NOTIFY` maps the icon (`is_docked = 2`), Xorg's `Expose` event (`process_xevent_expose()`) and subsequent guest updates paint it normally.
 
-Tested end to end on bare-metal Qubes OS 4.3.2 `dom0` (`KSM=0`, Xen `4.19.6`, Linux `6.18.64-1.qubes.fc41.x86_64`, `Xorg 1.21.1.23` `:0` at `1024x768`, `xfce4-panel 4.18.6`, `qubes-gui-daemon-4.3.20-1.fc41`) and in a Fedora 41 `Xvfb` ASan/UBSan harness against `main` (`4d8c2519ec70`). Not tested on KDE Plasma (`xembedsniproxy`) or a separate `sys-gui` GuiVM. Full proof and all 20 full-screen PNGs: [README.md](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/161ad469b89715d90087c35e56789fa4bcfecfcd/proofs/QubesOS__qubes-gui-daemon__trayicon-bounded-pixmap-xfce/README.md).
+Tested end to end on bare-metal Qubes OS 4.3.2 `dom0` (`KSM=0`, Xen `4.19.6`, Linux `6.18.64-1.qubes.fc41.x86_64`, `Xorg <public-ip>` `:0` at `1024x768`, `xfce4-panel 4.18.6`, `qubes-gui-daemon-4.3.20-1.fc41`) and in a Fedora 41 `Xvfb` ASan/UBSan harness against `main` (`4d8c2519ec70`). Not tested on KDE Plasma (`xembedsniproxy`) or a separate `sys-gui` GuiVM. Full proof and all 20 full-screen PNGs: [README.md](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/161ad469b89715d90087c35e56789fa4bcfecfcd/proofs/QubesOS__qubes-gui-daemon__trayicon-bounded-pixmap-xfce/README.md).
 
 | Check | Stock `4.3.20-1.fc41` | With Patch |
 |---|---|---|
@@ -46,7 +46,7 @@ release: Qubes release 4.3.2 (R4.3)
 kernel: 6.18.64-1.qubes.fc41.x86_64
 xen_version            : 4.19.6
 xfce4-panel 4.18.6 (Xfce 4.18)
-X.Org X Server 1.21.1.23
+X.Org X Server <public-ip>
 qubes-gui-daemon-4.3.20-1.fc41.x86_64
 STOCK_RPM_VERIFY_CLEAN
 

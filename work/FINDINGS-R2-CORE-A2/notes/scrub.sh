@@ -32,7 +32,7 @@ find "/srv/lanes/FINDINGS-R2-CORE-A2/tracker/proofs/QubesOS__qubes-core-admin__l
     -e 's|the two expu26 tests|the two probe tests|g' \
     -e 's|host=<lab-host>|host=lab-host|g' \
     -e 's|host=perf3bm|host=bare-metal|g' \
-    -e 's|ubuntu@ec2.internal|ubuntu@build-host|g' \
+    -e 's|<email>|ubuntu@build-host|g' \
     -e 's|# EXP-U23 finding 02 check:|# Finding 02 check:|' \
     -e 's|# EXP-U23 finding 02 evidence|# Finding 02 evidence|' \
     -e 's|# EXP-U23 events/stats probe|# Events/stats probe|' \

@@ -181,10 +181,10 @@ TESTING VARIANT: stock
 10:29:20 [qb.publish_rpm.host-fc41] Log file: /tmp/art-stock-ok/logs/20261212T102914-host-fc41.log
 gpg: Signature made Sat Dec 12 10:29:18 2026 UTC
 gpg:                using RSA key 460212266CB009DD931886EF7C889A2734A740C5
-gpg: Good signature from "Qubes Builder E2E <builder@qubes.local>" [ultimate]
+gpg: Good signature from "Qubes Builder E2E <email>" [ultimate]
 gpg: Signature made Sat Dec 12 10:29:20 2026 UTC
 gpg:                using RSA key 460212266CB009DD931886EF7C889A2734A740C5
-gpg: Good signature from "Qubes Builder E2E <builder@qubes.local>" [ultimate]
+gpg: Good signature from "Qubes Builder E2E <email>" [ultimate]
 /tmp/art-stock-ok/repository-publish/rpm/r4.3/current-testing/host/fc41/rpm/qubes-example-data-extra-1.0.4-1.fc41.noarch.rpm: digests signatures OK
 /tmp/art-stock-ok/repository-publish/rpm/r4.3/current-testing/host/fc41/rpm/qubes-example-dom0-1.0.4-1.fc41.src.rpm: digests signatures OK
 /tmp/art-stock-ok/repository-publish/rpm/r4.3/current-testing/host/fc41/rpm/qubes-example-data-1.0.4-1.fc41.noarch.rpm: digests signatures OK
@@ -394,10 +394,10 @@ qubesbuilder.plugins.sign.SignError: example-advanced:host-fedora-41.x86_64:rpm_
 10:29:47 [qb.publish_rpm.host-fc41] Log file: /tmp/art-patched-ok/logs/20261212T102944-host-fc41.log
 gpg: Signature made Sat Dec 12 10:29:46 2026 UTC
 gpg:                using RSA key 460212266CB009DD931886EF7C889A2734A740C5
-gpg: Good signature from "Qubes Builder E2E <builder@qubes.local>" [ultimate]
+gpg: Good signature from "Qubes Builder E2E <email>" [ultimate]
 gpg: Signature made Sat Dec 12 10:29:47 2026 UTC
 gpg:                using RSA key 460212266CB009DD931886EF7C889A2734A740C5
-gpg: Good signature from "Qubes Builder E2E <builder@qubes.local>" [ultimate]
+gpg: Good signature from "Qubes Builder E2E <email>" [ultimate]
 /tmp/art-patched-ok/repository-publish/rpm/r4.3/current-testing/host/fc41/rpm/qubes-example-data-extra-1.0.4-1.fc41.noarch.rpm: digests signatures OK
 /tmp/art-patched-ok/repository-publish/rpm/r4.3/current-testing/host/fc41/rpm/qubes-example-dom0-1.0.4-1.fc41.src.rpm: digests signatures OK
 /tmp/art-patched-ok/repository-publish/rpm/r4.3/current-testing/host/fc41/rpm/qubes-example-data-1.0.4-1.fc41.noarch.rpm: digests signatures OK

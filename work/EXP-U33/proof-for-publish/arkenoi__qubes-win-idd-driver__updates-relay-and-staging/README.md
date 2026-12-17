@@ -10,7 +10,7 @@
 | Case | Arm 1 (Stock `4.3.49`) | Arm 2 (Patched) | Arm 3 (Reverted stock) |
 |---|---|---|---|
 | `GET http://evil.invalid/path` | `403 Forbidden` | `403 Forbidden` | `403 Forbidden` |
-| `GET http://windowsupdate.com:80@evil.invalid/exfil` | Allowed (spawned `qubes.UpdatesProxy` channel) | `403 Forbidden` (`DENY host=(unparsed)`) | Allowed (spawned `qubes.UpdatesProxy` channel) |
+| `GET http://windowsupdate.com:<email>/exfil` | Allowed (spawned `qubes.UpdatesProxy` channel) | `403 Forbidden` (`DENY host=(unparsed)`) | Allowed (spawned `qubes.UpdatesProxy` channel) |
 | `GET http://evil.invalid?.windowsupdate.com` | Allowed (spawned `qubes.UpdatesProxy` channel) | `403 Forbidden` (`DENY host=evil.invalid`) | Allowed (spawned `qubes.UpdatesProxy` channel) |
 | `GET http://evil.invalid#.windowsupdate.com` | Allowed (spawned `qubes.UpdatesProxy` channel) | `403 Forbidden` (`DENY host=evil.invalid`) | Allowed (spawned `qubes.UpdatesProxy` channel) |
 | `GET http://download.windowsupdate.com/msdownload/update.cab` | Allowed | Allowed | Allowed |

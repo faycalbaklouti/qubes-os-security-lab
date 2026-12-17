@@ -5,7 +5,7 @@ LANE=/srv/qubes-lab/runs/XEN-KITS-PUBLIC
 VM="$LANE/vm"
 inst=$1; PORT=$2; tag=$3; P=$4
 mkdir -p "$P"
-SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -p $PORT root@127.0.0.1"
+SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -p $PORT <email>"
 LOG="$P/$inst-dom0.log"
 echo "host=$(hostname -s) host_boot_id=$(cat /proc/sys/kernel/random/boot_id) host_ksm=$(cat /sys/kernel/mm/ksm/run) xen_build=$tag start=$(date -u +%FT%TZ)" > "$LOG"
 "$LANE/scripts/vm_ctl.sh" start "$inst" "$PORT" "$tag" \

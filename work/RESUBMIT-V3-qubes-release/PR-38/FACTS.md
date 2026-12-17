@@ -67,7 +67,7 @@ After, with this change (release4.3 build), once the timer fired:
 dom0 rpmdb keys after the timer fired:
   7f3fada4  Qubes OS Release 4.3 Signing Key public key
   9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
-  e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+  e99d6ad1  Fedora (41) <email> public key
 --- the UpdateVM sends the devel build again
 qubes-dom0-update exit: 1
   errors: Error canonicalizing /var/tmp/qubes-updates-tmpygjietg8.UNTRUSTED/qubes-rpm-oxide-0.2.9-1.1.fc41.x86_64.rpm
@@ -85,7 +85,7 @@ dom0 rpmdb keys with qubes-repo-devel installed:
   1cbe626c  Qubes OS Devel Host Packages Signing Key public key
   7f3fada4  Qubes OS Release 4.3 Signing Key public key
   9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
-  e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+  e99d6ad1  Fedora (41) <email> public key
 ```
 
 Reverted to stock 4.3-6 (its own timer):
@@ -98,7 +98,7 @@ dom0 rpmdb keys after the stock timer fired:
   7f3fada4  Qubes OS Release 4.3 Signing Key public key
   9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
   b8d0b898  Qubes OS Release 4.3 Community Templates Signing Key public key
-  e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+  e99d6ad1  Fedora (41) <email> public key
 --- the UpdateVM sends the devel build
 qubes-dom0-update exit: 0
   received: qubes-rpm-oxide-0.2.9-1.1.fc41.x86_64.rpm

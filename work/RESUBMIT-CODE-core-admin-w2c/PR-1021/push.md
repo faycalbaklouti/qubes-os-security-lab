@@ -27,7 +27,7 @@ passes `style-check --kind issue`), so that the new body can link it.
 
 5. Push once:
 
-       git push --force-with-lease=fix/required-block-readonly:5a27130c142c5ffadd2ff116b97b36d43aaea3b6 git@github.com:faycalbaklouti/qubes-core-admin.git HEAD:fix/required-block-readonly
+       git push --force-with-lease=fix/required-block-readonly:5a27130c142c5ffadd2ff116b97b36d43aaea3b6 <email>:faycalbaklouti/qubes-core-admin.git HEAD:fix/required-block-readonly
 
 6. Title: `ext/block: attach required read-only devices read-only [bug:low]`. Body: from `PR-1021/FACTS.md`, checked with D6 and
    `style-check --kind pr-body --repo QubesOS/qubes-core-admin --title "<title>"`.

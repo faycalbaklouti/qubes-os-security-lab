@@ -52,7 +52,7 @@ template-installtime  2026-12-15 06:09:18
 template-license      ISC+BSD-2-Clause+GPL-2.0-only+GPL-2.0-or-later+LGPL-2.1-or-later
 template-url          https://github.com/Nio692001/qubes-bsd-guests
 template-summary      OpenBSD 8.0 template for Qubes OS (tester drop 2)
-template-description  OpenBSD 8.0 template for Qubes OS 4.3, for testers: Qubes agents, GUI agent and X built in,|HVM mode with no Linux kernel. Kernel 8.0.35.11, agent 0.1.6.20, GUI agent 0.1.0.11.|Not part of Qubes OS or OpenBSD.
+template-description  OpenBSD 8.0 template for Qubes OS 4.3, for testers: Qubes agents, GUI agent and X built in,|HVM mode with no Linux kernel. Kernel <version>, agent 0.1.6.20, GUI agent 0.1.0.11.|Not part of Qubes OS or OpenBSD.
 [rc=0]
 [... lines 36-50 of the log: test settings for the template and its start ...]
 ### inside the template, as root
@@ -61,7 +61,7 @@ late.done after 5s: Tue Dec 15 06:11:40 UTC 2026 done: qubes_update_check qubes_
 OpenBSD openbsd-8 8.0 GENERIC.MP#0 amd64
 qubes-vm-agent-0.1.6.20
 qubes-vm-gui-agent-0.1.0.12
-qubes-vm-kernel-xen-8.0.35.11
+qubes-vm-kernel-xen-<version>
 == qubesdb vm type: TemplateVM
 == syspatch -l (installed OpenBSD patches)
 syspatch_l_rc=0

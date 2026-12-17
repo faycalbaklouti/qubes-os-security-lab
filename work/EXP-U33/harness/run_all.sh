@@ -533,7 +533,7 @@ def fixed_allowed(req_line: str) -> bool:
 tests = [
     ("legit WU", "GET http://download.windowsupdate.com/msdownload/update.cab HTTP/1.1"),
     ("legit CONNECT", "CONNECT fe2cr.update.microsoft.com:443 HTTP/1.1"),
-    ("BYPASS userinfo", "GET http://windowsupdate.com:80@evil.example/exfil HTTP/1.1"),
+    ("BYPASS userinfo", "GET http://windowsupdate.com:<email>/exfil HTTP/1.1"),
     ("BYPASS query-no-slash", "GET http://evil.example?.windowsupdate.com HTTP/1.1"),
     ("BYPASS frag-no-slash", "GET http://evil.example#.windowsupdate.com HTTP/1.1"),
     ("BYPASS evil CONNECT", "CONNECT evil.example:443 HTTP/1.1"),

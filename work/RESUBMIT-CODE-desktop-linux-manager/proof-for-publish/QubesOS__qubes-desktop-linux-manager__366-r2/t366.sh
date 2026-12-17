@@ -61,9 +61,9 @@ sleep 4
 menu_walk() {
   local tag=$1 i=0 last="" y sub h icon M
   asuser systemctl --user daemon-reload
-  asuser systemctl --user restart qubes-widget@qui-devices.service
+  asuser systemctl --user restart <email>
   sleep 15
-  echo "   widget qui-devices: $(asuser systemctl --user is-active qubes-widget@qui-devices.service)"
+  echo "   widget qui-devices: $(asuser systemctl --user is-active <email>)"
   publish_usb
   sleep 8
   echo "   USB devices published after the widget started:"
@@ -96,7 +96,7 @@ menu_walk() {
   asuser timeout 5 xdotool key Escape
   sleep 0.5
   asuser timeout 5 xdotool key Escape
-  asuser journalctl --user -u qubes-widget@qui-devices.service --since "-150s" --no-pager | grep -E "Traceback|Error|Failed to set text" | cut -c1-200 | head -6 | sed 's/^/   journal: /'
+  asuser journalctl --user -u <email> --since "-150s" --no-pager | grep -E "Traceback|Error|Failed to set text" | cut -c1-200 | head -6 | sed 's/^/   journal: /'
   remove_usb
   sleep 4
 }
@@ -116,7 +116,7 @@ echo "######## end"
 rpm -V $PKG && echo "   rpm -V $PKG: clean"
 qvm-device mic detach $VM dom0:mic && echo "   dom0:mic detached"
 asuser systemctl --user daemon-reload
-asuser systemctl --user restart qubes-widget@qui-devices.service
+asuser systemctl --user restart <email>
 qvm-shutdown --wait $VM
 qvm-remove -f $VM > /dev/null && echo "   $VM removed"
 rm -rf $T

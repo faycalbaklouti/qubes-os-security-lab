@@ -3,7 +3,7 @@
 Status: see `STATUS`. Nothing was posted, pushed or mailed.
 
 Yongjin Lee's v3, "usbip: vhci: validate ISO responses before updating URB frames" (linux-usb, 14 Dec 13:00 UTC,
-Message-ID `<7ccbd919dc5e0d24a80668d021598fe6ba091c56.1797253098.git.contact@marulee.dev>`, patchwork 15088961),
+Message-ID `<email>`, patchwork 15088961),
 passes every case of the USBIP-YL-V2 harness. It also passes the new case for what v3 adds: a UVC reply that
 carries 1 of the 2 packets the driver submitted. Mainline completes that reply with status 0, and uvcvideo then
 resubmits the same URB with 1 packet. v3 logs `recv ret_submit: 1 ISO packets returned, 2 submitted`, gives the URB

@@ -40,7 +40,7 @@ CFG
       -display none -no-reboot -serial file:"$RDIR/serial.log" \
       -pidfile "$RDIR/qemu.pid" -daemonize </dev/null >/dev/null 2>&1
 
-    SSH="ssh -i $RO_VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 -p $port root@127.0.0.1"
+    SSH="ssh -i $RO_VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 -p $port <email>"
     for i in $(seq 1 90); do
       if [ -f "$RDIR/qemu.pid" ]; then
         curpid=$(cat "$RDIR/qemu.pid" 2>/dev/null || true)

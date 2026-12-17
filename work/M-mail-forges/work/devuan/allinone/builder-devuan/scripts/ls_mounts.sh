@@ -1,7 +1,7 @@
 #!/bin/bash -e
 
 #
-# Written by Jason Mehring (nrgaway@gmail.com) 
+# Written by Jason Mehring (<email>) 
 # 
 # Lists any mounts and processes within $1
 #

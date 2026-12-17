@@ -34,7 +34,7 @@ IF=$(for i in /sys/class/net/*; do case "$(readlink $i/device/driver 2>/dev/null
 echo "emulated NIC: $IF"
 udhcpc -i "$IF" -n -q -s /root/udhcpc.sh 2>&1 | tail -3
 ip -br addr; ip route
-curl -s -m 5 -o /dev/null -w 'http_code=%{http_code}\n' http://1.1.1.1/
+curl -s -m 5 -o /dev/null -w 'http_code=%{http_code}\n' http://<public-ip>/
 EOF
 qvm-run -p -u root $HVM 'bash -s' < /tmp/if10-guest-prep.sh 2>&1
 echo "== 03b end $(date -u +%T)"

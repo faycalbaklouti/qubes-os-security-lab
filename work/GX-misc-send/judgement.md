@@ -8,7 +8,7 @@ Checks done for both patches (12 Dec, ~16:00Z):
   `e93ec87286bd` "x86/xen: allow larger contiguous memory regions in PV guests" (2025, Juergen Gross).
 - checkpatch `--no-tree`: 0 errors; only "unknown commit id" (no tree) warnings.
 - `scripts/get_maintainer.pl --no-git` from master matches the kits' recipients. No known-bouncing address
-  (konrad.wilk@oracle.com is the only one on record; not listed). No security@xenproject.org.
+  (<email> is the only one on record; not listed). No security@xenproject.org.
 - No `Signed-off-by:` trailer; anonymous RFC note, AI disclosure, untested scope, verbatim before/after and the
   proof permalink are below `---`.
 - Lore search could not be run (lore.kernel.org answers with a bot challenge); the code on master is unchanged.

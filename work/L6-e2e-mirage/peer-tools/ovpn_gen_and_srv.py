@@ -149,7 +149,7 @@ elif mode == "serve":
                     s.sendto(r, addr)
                 except Exception:
                     txid = q[:2]
-                    ans = txid + b"\x81\x80\x00\x01\x00\x01\x00\x00\x00\x00" + q[12:] + b"\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x3c\x00\x04" + socket.inet_aton("93.184.215.14")
+                    ans = txid + b"\x81\x80\x00\x01\x00\x01\x00\x00\x00\x00" + q[12:] + b"\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x3c\x00\x04" + socket.inet_aton("<public-ip>")
                     s.sendto(ans, addr)
                 finally:
                     up.close()

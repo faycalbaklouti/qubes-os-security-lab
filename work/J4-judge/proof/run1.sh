@@ -11,18 +11,18 @@ echo "### vault: create keys and option files (documented layout), boot hook as 
 vrun $V 'sh -s' < $D/v-prep.sh
 echo "### reboot the vault so the service loads the keys at boot"
 timeout 200 qvm-shutdown --wait $V; timeout 300 qvm-start $V; sleep 45
-echo "### A. after boot (keys loaded by split-ssh-agent@work.service), 45 s later"
+echo "### A. after boot (keys loaded by <email>), 45 s later"
 vrun $V 'sh -s' < $D/v-obs.sh
 vrun -u root $V 'sh -s' < $D/v-avc.sh
 echo "### B. after the user runs: split-ssh reload work (and waits 35 s)"
 vrun $V 'split-ssh reload work' 
 sleep 35
 vrun $V 'sh -s' < $D/v-obs.sh
-echo "### C. after: sudo systemctl restart split-ssh-agent@work.service (and 35 s)"
-vrun -u root $V 'systemctl restart split-ssh-agent@work.service'; sleep 35
+echo "### C. after: sudo systemctl restart <email> (and 35 s)"
+vrun -u root $V 'systemctl restart <email>'; sleep 35
 vrun $V 'sh -s' < $D/v-obs.sh
 echo "### D. control: setenforce 0, restart the service (and 35 s), then setenforce 1"
-vrun -u root $V 'setenforce 0; systemctl restart split-ssh-agent@work.service'; sleep 35
+vrun -u root $V 'setenforce 0; systemctl restart <email>'; sleep 35
 vrun $V 'sh -s' < $D/v-obs.sh
 vrun -u root $V 'setenforce 1; getenforce'
 echo "## run1 done $(date -u)"

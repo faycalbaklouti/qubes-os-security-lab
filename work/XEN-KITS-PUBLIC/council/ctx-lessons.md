@@ -35,9 +35,9 @@ promise binds the five non-security kits below.
    "No Signed-off-by: I'm anonymous and can't certify the DCO. Whether Xen can take such patches is still
    open (https://lists.xen.org/archives/html/xen-devel/2026-12/msg00976.html), so please read this as a
    bug report with a proposed fix." Once the project answers, follow its answer instead.
-3. Jan's address. Six kits Cc `Jan Beulich <jbeulich@suse.com>` in `recipients.txt` and `send.sh`:
+3. Jan's address. Six kits Cc `Jan Beulich <email>` in `recipients.txt` and `send.sh`:
    EXP-U19-ver-01, EXP-U19-ver-02, vpic-poll-lock, vcpu-time-remote-update, gnttab-eperm and
-   hvm-mtrr-save. Use `Jan Beulich <jan@xenproject.org>` (MAINTAINERS:216 and :632 at 8deb1ca947a0). His
+   hvm-mtrr-save. Use `Jan Beulich <email>` (MAINTAINERS:216 and :632 at 8deb1ca947a0). His
    mail of 10 Dec (msg00667) says: "SUSE is having me leave, so that email address is going to go out of use."
 4. Base. All 11 patches apply to staging 8deb1ca947a0, and no commit has touched their files since
    fd1959f8f6f5 (`evidence/pending-kits-freshness-8deb1ca947a0.txt`). Keep "Tested on staging
@@ -142,7 +142,7 @@ and one per day.
   only through the Viridian STIMER path. Lead with exactly that, and keep the untested-scope paragraph.
 - Questions: "Is saturating in stime2tsc() the right place, or would you rather clamp the deadline in the
   callers, as the viridian patch does?" and "With this patch, is the viridian one still needed?"
-- Send it as a reply in the viridian thread (`--in-reply-to '<179710976338.3732406.5946460840315570186@proton.me>'`),
+- Send it as a reply in the viridian thread (`--in-reply-to '<email>'`),
   not as a new thread.
 - Jan's address.
 

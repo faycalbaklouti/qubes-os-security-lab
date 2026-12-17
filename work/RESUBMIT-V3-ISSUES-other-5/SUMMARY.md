@@ -21,7 +21,7 @@ No tag changes are proposed: all five stay `[bug:low]`. None of the issues has c
 
 - grub#49: 0 FAIL, 1 WARN. S11: the Environment line has two version parentheticals ("(GRUB 2.13)", "(GRUB 2.12)"), which the round-2 cut put back. I kept it: it is a two-item version list that reads clearly, and changing it would need a third round.
 - landing-zone#78, Whonix-Installer#4, anon-gw-anonymizer-config#10, kloak#59: 0 FAIL, 0 WARN.
-- Before round 2 I fixed in the drafts one FAIL (the checker read the release number 18.1.4.2 as an IP address, so the installer text names the release without the number) and the high-rated WARNs (S6, S11, W11, W6). I shortened the disclosure sentences to clear S6.
+- Before round 2 I fixed in the drafts one FAIL (the checker read the release number <public-ip> as an IP address, so the installer text names the release without the number) and the high-rated WARNs (S6, S11, W11, W6). I shortened the disclosure sentences to clear S6.
 
 ## Facts checked against the source (16 Dec)
 

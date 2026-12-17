@@ -9,7 +9,7 @@ qvm-check -q $TPL 2>/dev/null && { echo "ABORT: $TPL exists"; exit 3; }
 for try in $(seq 40); do qd; qvm-template install --nogpgcheck "$1" > /tmp/m-dbg.out 2>&1; cat /tmp/m-dbg.out; grep -q "Cannot get lock" /tmp/m-dbg.out || break; sleep 30; done
 qd; qvm-check -q $TPL || { echo "ABORT: not installed"; exit 4; }
 vroot $TPL "sed -i 's#^http://[^ ]*/v3.25/qubes-r4.3#https://ayakael.net/api/packages/forge/alpine/v3.25/qubes-r4.3#' /etc/apk/repositories"
-qvm-run -q -p -u root $TPL 'cat > "/etc/apk/keys/forge@b2ff21766c631a31bce7e92ff4d13ce0f6e2e106ed9595a4c4b7d42a597c2aad.rsa.pub"' < "$D/forge@b2ff21766c631a31bce7e92ff4d13ce0f6e2e106ed9595a4c4b7d42a597c2aad.rsa.pub"
+qvm-run -q -p -u root $TPL 'cat > "/etc/apk/keys/<email>"' < "$D/<email>"
 for f in "$2"/*.rsa.pub "$2"/qubes-vm-networking-*.apk; do qvm-run -q -p -u root $TPL "cat > /root/$(basename "$f")" < "$f"; done
 vroot $TPL "cp /root/*.rsa.pub /etc/apk/keys/; $PX apk update >/dev/null 2>&1; apk add /root/qubes-vm-networking-*.apk 2>&1 | tail -n 2"
 qd; qvm-shutdown -q --wait $TPL

@@ -128,7 +128,7 @@ advertise_systemd_service cups cups.service cups.socket org.cups.cupsd.service
 advertise_systemd_service clocksync chronyd.service qubes-sync-time.service \
                               systemd-timesyncd.service
 advertise_systemd_service exim4 exim4.service
-advertise_systemd_service getty@tty getty@tty.service
+advertise_systemd_service getty@tty <email>
 advertise_systemd_service netfilter-persistent netfilter-persistent.service
 advertise_systemd_service qubes-update-check qubes-update-check.service
 advertise_systemd_service updates-proxy-setup qubes-updates-proxy-forwarder.socket

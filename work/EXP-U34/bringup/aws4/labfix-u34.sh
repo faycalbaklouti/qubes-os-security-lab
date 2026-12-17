@@ -4,8 +4,8 @@ set -u
 L=/root/completion-20261212/EXP-U34; mkdir -p $L
 exec > >(tee -a $L/labfix.log) 2>&1
 echo "== $(date -u +%FT%TZ) boot_id $(cat /proc/sys/kernel/random/boot_id)"
-systemctl enable serial-getty@hvc1.service lab-virtio-sshd.service 2>&1
-systemctl is-enabled serial-getty@hvc1.service lab-virtio-sshd.service
+systemctl enable <email> lab-virtio-sshd.service 2>&1
+systemctl is-enabled <email> lab-virtio-sshd.service
 sed -i 's/ com1=115200,8n1 console=none / com1=115200,8n1 /' /etc/default/grub
 grep -E '^GRUB_CMDLINE_XEN_DEFAULT' /etc/default/grub
 grub2-mkconfig -o /boot/grub2/grub.cfg >/dev/null 2>&1; echo "grub2-mkconfig rc=$?"

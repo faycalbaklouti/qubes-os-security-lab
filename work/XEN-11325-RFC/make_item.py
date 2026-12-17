@@ -42,7 +42,7 @@ notes = " || ".join([
     "DUPLICATE CHECK: no new xen-devel post was prepared, because our \"[RFC PATCH] x86/ioreq: prevent "
     "mapping freed page into guest P2M\" was sent there on 11 Dec and archived on 12 Dec "
     "(https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg00877.html, Message-ID "
-    "<179702194587.2145632.16535361742872397876@proton.me>, no follow-up up to msg01143 on 15 Dec 10:22 "
+    "<email>, no follow-up up to msg01143 on 15 Dec 10:22 "
     "UTC). No earlier queue item, done or held record covers this note. The note itself may repeat our "
     "10 Dec report: the 9 Dec draft behind it and the tracker advisory both say \"no embargo "
     "requested\", but the sent text is only in the Sent folder, so step 3 of the send command decides",

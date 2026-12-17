@@ -8,8 +8,8 @@ A second qube provides a 128 MiB disk with 512-byte sectors and one GPT partitio
 
 | Arm | `xenvbd.sys` | After the change |
 |---|---|---|
-| 1 | shipped, version 9.1.0.0 | Windows reports the disk with 4096-byte sectors and partition style MBR in place of GPT. The volume is gone, and the system log has four disk errors (event 51). |
-| 2 | shipped again, version 9.1.0.0 | Windows stops with bugcheck 0x1A and saves a memory dump. |
+| 1 | shipped, version <version> | Windows reports the disk with 4096-byte sectors and partition style MBR in place of GPT. The volume is gone, and the system log has four disk errors (event 51). |
+| 2 | shipped again, version <version> | Windows stops with bugcheck 0x1A and saves a memory dump. |
 
 Arm 1, before and after the change:
 
@@ -35,7 +35,7 @@ Microsoft's [page on bugcheck 0x1A](https://learn.microsoft.com/en-us/windows-ha
 - KSM is off in dom0.
 - The Windows qube runs Windows 11, version 10.0.26300.9457, with Qubes Windows Tools 4.3.0-1.
 - Driver Verifier runs with the standard flags (0x001209bb) on the five PV drivers: xenbus, xeniface, xenvbd, xenvif and xennet.
-- The shipped `xenvbd.sys` has version 9.1.0.0 and sha256 `ab8487bff3c339663aa872e67fe8095da8be33470ac5c8d76610951452286613`, the same file as on the main page.
+- The shipped `xenvbd.sys` has version <version> and sha256 `ab8487bff3c339663aa872e67fe8095da8be33470ac5c8d76610951452286613`, the same file as on the main page.
 
 ## What this page leaves out
 

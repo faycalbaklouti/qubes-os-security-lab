@@ -6,7 +6,7 @@ With this change, descendant qube that is halted has its storage updated
 when resetting the active_template of the disposable template.
 
 Fixes: https://github.com/QubesOS/qubes-issues/issues/11182
-Co-authored-by: bhuvan-somisetty <somisettybhuvan5@gmail.com>
+Co-authored-by: bhuvan-somisetty <email>
 
 ---
 

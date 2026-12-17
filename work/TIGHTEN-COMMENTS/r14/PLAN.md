@@ -1,7 +1,7 @@
 # PLAN r14: our test-result comment 7676368626 on palainp/qubes-mirage-dnshole#14
 
 The fold and link decision is in PLAN-shared.md: option C, the example is the capture lines that README.md shows
-(no line that is only in the raw files), no fold, one link. The public address 93.184.215.14 is no longer printed.
+(no line that is only in the raw files), no fold, one link. The public address <public-ip> is no longer printed.
 "I'll close #13" becomes "I closed #13" (closed, not merged, 13 Dec 16:56:04 UTC). The three untested items are the
 posted ones (the removed destination check is not added: the posted comment doesn't mention it).
 

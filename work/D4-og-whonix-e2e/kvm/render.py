@@ -10,7 +10,7 @@ H = "10.152.152.10"
 DDG = "duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad"
 NX = "am55b27ihv7cj2kdnv5wqkk4imdg6p6266u5exmhggroakarxzkaamid"
 TPO = "2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid"
-LABEL = {"shipped": "onion-grater 3:14.4-1 as shipped in Whonix 18.2.4.3",
+LABEL = {"shipped": "onion-grater 3:14.4-1 as shipped in Whonix <version>",
          "pr16": "PR #16 head 9a658c5451b4",
          "fixed": "PR #16 head + HS_DESC fix (sha256 cc7588b1...)"}
 

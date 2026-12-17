@@ -27,8 +27,8 @@ Bare-metal Qubes OS 4.3.2 (second bare-metal host, boot_id `ef0697c8-6fe4-404b-a
 
 Throwaway qubes, removed afterwards: `e2e-mv2-dcli` (Fedora 44 client) -> `e2e-mv2-dns` (dnshole, PVH, 128 MB,
 root volume = `tracking.tar` with `blocked.example.test` and `tracker.example.com`) -> `e2e-mv2-dnet` (Fedora 44
-netvm, no uplink). `e2e-mv2-dnet` answers DNS on 10.139.1.1 ports 53 and 5353 (`example.com` -> 93.184.215.14,
-names with `tracker`/`blocked` -> 198.51.100.99) and serves TCP 53, 5353 and HTTP on 93.184.215.14
+netvm, no uplink). `e2e-mv2-dnet` answers DNS on 10.139.1.1 ports 53 and 5353 (`example.com` -> <public-ip>,
+names with `tracker`/`blocked` -> 198.51.100.99) and serves TCP 53, 5353 and HTTP on <public-ip>
 (`raw/dnshole_e2e.py serve`). The probes run in the client (`raw/dnshole_e2e.py probe 10.137.0.250`); driver
 `raw/run_dnshole.sh`, same scripts as the earlier #13 record with renamed qubes.
 
@@ -36,15 +36,15 @@ names with `tracker`/`blocked` -> 198.51.100.99) and serves TCP 53, 5353 and HTT
 
 | Probe from the client | `main` | this branch |
 |---|---|---|
-| 1 `example.com` | 93.184.215.14 | 93.184.215.14 |
+| 1 `example.com` | <public-ip> | <public-ip> |
 | 2 `blocked.example.test` | 127.0.0.1 | 127.0.0.1 |
-| 3a `example.com` from UDP port 53111 | 93.184.215.14 | 93.184.215.14 |
+| 3a `example.com` from UDP port 53111 | <public-ip> | <public-ip> |
 | 3b `tracker.example.com` from the same port 53111 | **198.51.100.99 (real address)** | 127.0.0.1 |
 | 4 two queries with spoofed source 10.137.0.250 | processed: `10.137.0.250 does not exist as a client` | dropped: `Dropping spoofed IPv4 packet ... (src=10.137.0.250, dst=10.139.1.1)` |
 | 5a `tracker.example.com` to 10.139.1.1:5353 | 127.0.0.1 | 127.0.0.1 |
 | 5b non-DNS UDP to 10.139.1.1:5353 | dropped | dropped |
 | 5c TCP to 10.139.1.1:53 and :5353 | dropped | dropped (no new log line; same path as `main`) |
-| 6 ping 10.139.1.1, ping and HTTP to 93.184.215.14 | work | work |
+| 6 ping 10.139.1.1, ping and HTTP to <public-ip> | work | work |
 
 Raw: `raw/out/{base,new}/run.txt`, consoles, pcaps.
 

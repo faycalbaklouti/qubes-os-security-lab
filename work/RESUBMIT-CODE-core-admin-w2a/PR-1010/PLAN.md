@@ -139,7 +139,7 @@ D. Refuse a feature value that contains a protected tag when a caller other than
 
 ## Which option the maintainers would prefer
 
-C. marmarek on qubes-devel (http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html): "Please
+C. marmarek on qubes-devel (http://www.mail-archive.com/<email>/msg06016.html): "Please
 priority existing issues (things users reported as practical problems) over issues you (or your agent) find by
 code analysis. Ofc this criteria does not apply to security issues if you find any." No additional access was
 shown, so the exemption does not apply. marmarek on a minor PR of ours

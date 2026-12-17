@@ -151,13 +151,13 @@ qemu-system-x86_64 -name expu55-bake419 -smp 4 -m 4096 \
   -display none -no-reboot -serial file:"$RDIR/serial.log" \
   -pidfile "$RDIR/qemu.pid" -daemonize </dev/null >/dev/null 2>&1
 
-SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=3 -p 24550 root@127.0.0.1"
+SSH="ssh -i $VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=3 -p 24550 <email>"
 for i in $(seq 1 120); do
   timeout 5 $SSH -n true 2>/dev/null && { echo "bake VM ssh ready t=$((i*2))s"; break; }
   sleep 2
 done
 $SSH 'pkill -x xenstored || true; pkill -x xenconsoled || true; sleep 1; rm -rf /tmp/d419 && mkdir -p /tmp/d419 && tar -xzf - -C /tmp/d419 && rm -rf /tmp/d419/usr/lib/pkgconfig && cp -af /tmp/d419/usr/. /usr/ && rm -rf /tmp/d419 && echo /usr/lib > /etc/ld.so.conf.d/xen419.conf && ldconfig && echo installed' < "$B/builds/dist-419.tar.gz"
-scp -q -i "$VM/vmkey" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -P 24550 "$B/prep-dom0.sh" root@127.0.0.1:/root/prep-dom0.sh
+scp -q -i "$VM/vmkey" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -P 24550 "$B/prep-dom0.sh" <email>:/root/prep-dom0.sh
 $SSH -n 'bash /root/prep-dom0.sh' 2>&1 | tee "$B/logs/prep-dom0.log"
 $SSH -n 'sync; nohup sh -c "sleep 1; poweroff" </dev/null >/dev/null 2>&1 &' || true
 for i in $(seq 1 60); do

@@ -6,7 +6,7 @@ Date (UTC): 2026-12-12T11:36:27Z
 Container OS: Fedora release 45 (Forty Five)
 rpm-build-6.1.0-1.fc45.x86_64
 rpm-sign-6.1.0-1.fc45.x86_64
-dnf5-5.4.6.0-3.fc45.x86_64
+dnf5-<public-ip>-3.fc45.x86_64
 createrepo_c-1.2.6-1.fc45.x86_64
 gnupg2-2.4.9-18.fc45.x86_64
 make-4.4.1-13.fc45.x86_64
@@ -95,7 +95,7 @@ Date (UTC): 2026-12-12T11:36:27Z
 Container OS: Fedora release 45 (Forty Five)
 rpm-build-6.1.0-1.fc45.x86_64
 rpm-sign-6.1.0-1.fc45.x86_64
-dnf5-5.4.6.0-3.fc45.x86_64
+dnf5-<public-ip>-3.fc45.x86_64
 createrepo_c-1.2.6-1.fc45.x86_64
 gnupg2-2.4.9-18.fc45.x86_64
 make-4.4.1-13.fc45.x86_64

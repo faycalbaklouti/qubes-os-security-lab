@@ -33,7 +33,7 @@ RPM hashes: `rpms.sha256`. The library hash of each run is printed at the top of
 | `6.18.64-1.fc41-v49evtchn-r` | `6.18.64-1.fc41-ioctl-r` | with `IOCTL_EVTCHN_STATUS` | restricted (`xen_privcmd.unrestricted` removed) |
 | `6.18.64-1.fc41-v49stock-r` | `6.18.64-1.fc41-r` | stock | restricted |
 
-The module with the ioctl was built from `kernel-devel-6.18.64-1.qubes.fc41` with the `drivers/xen/evtchn.c` hunks of the RFC sent to xen-devel on 11 Dec 2026 (https://lore.kernel.org/all/179702185684.2145175.6463388890604751600@proton.me/): patch 2/2 (the ioctl) and the `evtchn.c` part of patch 1/2 (`CAP_SYS_ADMIN` for `IOCTL_EVTCHN_BIND_STATIC`). See `kernel/xen-evtchn-rfc-module-hunks.patch`; the module hash is in `kernel/kernel-module.txt`. The `events_base.c` part of patch 1/2 is in the core kernel and was not in the test kernel. Nobody had replied to the RFC by 14 Dec, so the library uses the ioctl exactly as sent.
+The module with the ioctl was built from `kernel-devel-6.18.64-1.qubes.fc41` with the `drivers/xen/evtchn.c` hunks of the RFC sent to xen-devel on 11 Dec 2026 (https://lore.kernel.org/all/<email>/): patch 2/2 (the ioctl) and the `evtchn.c` part of patch 1/2 (`CAP_SYS_ADMIN` for `IOCTL_EVTCHN_BIND_STATIC`). See `kernel/xen-evtchn-rfc-module-hunks.patch`; the module hash is in `kernel/kernel-module.txt`. The `events_base.c` part of patch 1/2 is in the core kernel and was not in the test kernel. Nobody had replied to the RFC by 14 Dec, so the library uses the ioctl exactly as sent.
 
 ## Results
 

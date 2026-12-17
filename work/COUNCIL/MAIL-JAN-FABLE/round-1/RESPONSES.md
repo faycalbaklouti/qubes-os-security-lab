@@ -38,10 +38,10 @@ item), rejected (with the reason and its evidence).
    and "until the project has decided".
 8. Use one term for non-security bugs and leave the disclosure route out. Accepted: "bugs that are not
    security issues by Xen's definition", then "such bugs". No word on a route.
-9. Put jan@xenproject.org in To only. Rejected. The three critics give three different answers (new address
+9. Put <email> in To only. Rejected. The three critics give three different answers (new address
    only; old in To and new in Cc; new in To and old in Cc). Evidence: he changed MAINTAINERS to
-   jan@xenproject.org himself (msg00667, MAINTAINERS:216 and :632 at 8deb1ca947a0), and he wrote this very
-   mail from jbeulich@suse.com on 14 Dec. So both addresses get it; To carries the address he asks mail to
+   <email> himself (msg00667, MAINTAINERS:216 and :632 at 8deb1ca947a0), and he wrote this very
+   mail from <email> on 14 Dec. So both addresses get it; To carries the address he asks mail to
    go to, Cc the one he wrote from. That is also the header set the brief names (reply/headers.json).
 10. "Two to five lines each" is no template. Accepted: no fixed size per answer; three verbatim quote
     blocks, plain text, own lines at most 72 columns.
@@ -107,7 +107,7 @@ item), rejected (with the reason and its evidence).
    (fixed by the owner) and the body sentence carries the full fact.
 7. Split the ask and the hold. Accepted: two sentences.
 8. Header: new address in To, old in Cc; check Andrew's and Roger's addresses. Accepted: MAINTAINERS:633-635
-   at 8deb1ca947a0 has andrew.cooper3@citrix.com, roger.pau@amd.com and teddy.astie@vates.tech, as on Jan's
+   at 8deb1ca947a0 has <email>, <email> and <email>, as on Jan's
    mail.
 9. Quote only Jan's lines. Accepted.
 

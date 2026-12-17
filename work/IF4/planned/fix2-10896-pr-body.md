@@ -147,7 +147,7 @@ LOADED_SAVED_ROWS: 3
   saved_row[2]: '(sys-usb) Keyboard: Generic pid.codes Test PID '
 EDIT_UNPLUGGED_UNKNOWN_BOX_VISIBLE: True COMBO_SENSITIVE: False
 TRUE_DUPLICATE_SHOW_ERROR_CALLED: True Duplicate rules
-Warning: The unit file, source configuration file or drop-ins of qubes-widget@qui-devices.service changed on disk. Run 'systemctl --user daemon-reload' to reload units.
+Warning: The unit file, source configuration file or drop-ins of <email> changed on disk. Run 'systemctl --user daemon-reload' to reload units.
 active
 CLEANED_WORK_ASSIGNMENTS=OK
 ```

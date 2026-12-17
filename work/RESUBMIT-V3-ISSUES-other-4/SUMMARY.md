@@ -34,7 +34,7 @@ Under `/srv/qubes-lab/runs/completion-20261212/RESUBMIT-V3-ISSUES-other-4/proof-
 | `Kicksecure__systemcheck__issue-7-v3` | before-base.log, after-head.log (byte copies of the PR #8 proof logs) |
 | `Kicksecure__tor-control-panel__issue-6-v3` | live-16dec.log (new), pr7-before-base.log, sandbox-runs.log (byte copies) |
 
-`git check-ignore` against the tracker: no file is ignored (the only hits are `!proofs/**/*.log` re-includes). Version strings that look like addresses (`Brave Browser 159.1.101.63` in browser-dashdash.txt, `tor 0.4.9.11-…` in pr7-before-base.log) are already published in the tracker. The throwaway qubes were removed (`removed tcp6-repro-rv3`…`rv3e`, `removed privleap11-rv3`); the two shared templates used (`whonix-gateway-18`, `whonix-workstation-18`, the PR #7 test template `e2e-l5-gwt`) were not modified.
+`git check-ignore` against the tracker: no file is ignored (the only hits are `!proofs/**/*.log` re-includes). Version strings that look like addresses (`Brave Browser <public-ip>` in browser-dashdash.txt, `tor <version>-…` in pr7-before-base.log) are already published in the tracker. The throwaway qubes were removed (`removed tcp6-repro-rv3`…`rv3e`, `removed privleap11-rv3`); the two shared templates used (`whonix-gateway-18`, `whonix-workstation-18`, the PR #7 test template `e2e-l5-gwt`) were not modified.
 
 ## Style-check WARNs on the final texts (0 FAIL on all five)
 

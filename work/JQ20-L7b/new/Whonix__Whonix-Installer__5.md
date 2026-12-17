@@ -10,7 +10,7 @@ Correction to #4: the removed `where /r C:\` branch can't return a planted file 
 
 ### Tested
 
-Tested end to end on Windows 11 (a KVM guest with nested VT-x) with installers built from `master` and from this branch with `build.sh`, using the payloads of the official 18.1.4.2 release (VirtualBox 7.2.6). Each run started from the same snapshot without VirtualBox. The installer was started from Downloads and clicked through as a user would (Full Installation).
+Tested end to end on Windows 11 (a KVM guest with nested VT-x) with installers built from `master` and from this branch with `build.sh`, using the payloads of the official <public-ip> release (VirtualBox 7.2.6). Each run started from the same snapshot without VirtualBox. The installer was started from Downloads and clicked through as a user would (Full Installation).
 
 | Started from Downloads with | `master` | This branch |
 |---|---|---|

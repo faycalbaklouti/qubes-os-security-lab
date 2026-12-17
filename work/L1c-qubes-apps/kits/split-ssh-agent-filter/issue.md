@@ -26,8 +26,8 @@ A gets `All identities removed.` / `Agent locked.` and B gets `The agent has no 
 
 ### Additional information
 
-Reproduced in a Fedora 44 container (OpenSSH 10.2p1, socat 1.8.1.3) with the unmodified `qubes.SshAgent` script, run per connection the way qrexec runs it. Not tested on a live Qubes system. Users can avoid it today by giving each client qube (or each trust level) its own agent name in the policy.
+Reproduced in a Fedora 44 container (OpenSSH 10.2p1, socat <public-ip>) with the unmodified `qubes.SshAgent` script, run per connection the way qrexec runs it. Not tested on a live Qubes system. Users can avoid it today by giving each client qube (or each trust level) its own agent name in the policy.
 
-A possible fix is a small filter in place of `socat` that forwards only `SSH2_AGENTC_REQUEST_IDENTITIES`, `SSH2_AGENTC_SIGN_REQUEST` and the `session-bind@openssh.com` extension. A tested patch is ready if you want it.
+A possible fix is a small filter in place of `socat` that forwards only `SSH2_AGENTC_REQUEST_IDENTITIES`, `SSH2_AGENTC_SIGN_REQUEST` and the `<email>` extension. A tested patch is ready if you want it.
 
 Written with AI assistance.

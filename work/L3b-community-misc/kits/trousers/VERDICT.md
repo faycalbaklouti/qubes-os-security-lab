@@ -14,4 +14,4 @@ Still present at `94144b0` (`src/tcs/ps/ps_utils.c` `init_disk_cache()` reads `b
 Qubes AEM copies `system.data` from the AEM boot media and starts `tcsd` before unseal, so an evil maid controls the file. Downgraded to LOW in advisory 65: a Fedora-flags build stops at `stack smashing detected`, so the demonstrated effect is that `tcsd` dies and the AEM secret is not shown. The evil maid gets the same by deleting the file. The second sink (`psfile_is_pub_registered`) is not reachable from AEM (refuted).
 
 ## If the judge still wants it out
-A mail would be an anonymous `[RFC PATCH]` to `trousers-tech@lists.sourceforge.net` without `Signed-off-by:`, with the 2-hunk `17-trousers-system-data-bounds-v2.diff`. A better reader would be Fedora's `trousers` package (src.fedoraproject.org), but that needs a Fedora account. Not prepared.
+A mail would be an anonymous `[RFC PATCH]` to `<email>` without `Signed-off-by:`, with the 2-hunk `17-trousers-system-data-bounds-v2.diff`. A better reader would be Fedora's `trousers` package (src.fedoraproject.org), but that needs a Fedora account. Not prepared.

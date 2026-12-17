@@ -22,7 +22,7 @@ A benign stand-in package took the place of the driver packages: a package calle
 
 ## Setup
 
-Qubes OS 4.3.2 in a KVM virtual machine, KSM on at the host. dom0 with qubes-core-dom0 4.3.53, dnf5 version 5.2.17.0 and rpm 4.20.1. The build qube was a fresh app qube from fedora-44-xfce.  The guide's own build steps target Fedora 18 and driver 260.19, and they weren't run. No result depends on timing or memory, so KSM doesn't affect it.
+Qubes OS 4.3.2 in a KVM virtual machine, KSM on at the host. dom0 with qubes-core-dom0 4.3.53, dnf5 version <version> and rpm 4.20.1. The build qube was a fresh app qube from fedora-44-xfce.  The guide's own build steps target Fedora 18 and driver 260.19, and they weren't run. No result depends on timing or memory, so KSM doesn't affect it.
 
 The test qube had a lab prefix in its name. The logs here show it as `test-build`, and placeholders replace lab host names and addresses.  
 

@@ -24,8 +24,8 @@ Description=Light Display Manager
 Documentation=man:lightdm(1)
 
 # Replaces getty.
-Conflicts=getty@tty1.service
-After=getty@tty1.service
+Conflicts=<email>
+After=<email>
 
 # Replaces plymouth-quit since it quits plymouth on its own.
 Conflicts=plymouth-quit.service

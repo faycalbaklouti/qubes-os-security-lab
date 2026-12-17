@@ -3,7 +3,7 @@ import socket, time
 
 bid = open("/proc/sys/kernel/random/boot_id").read().strip()[:8]
 TARGETS4 = [("ok", "203.0.113.10", 9999), ("b77", "198.51.100.77", 53531), ("b78", "198.51.100.78", 53531)]
-TARGETS6 = [("ok6", "2001:db8::10", 9999), ("b6", "2001:db8::77", 53531)]
+TARGETS6 = [("ok6", "<public-ip>", 9999), ("b6", "<public-ip>", 53531)]
 seq = 0
 while True:
     seq += 1

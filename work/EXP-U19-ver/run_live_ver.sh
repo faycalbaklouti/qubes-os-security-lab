@@ -4,7 +4,7 @@ BASE=/srv/qubes-lab/runs/completion-20261212/EXP-U19-ver
 RO_VM=/srv/qubes-lab/runs/completion-20261212/XK-e2e/vm
 LOGS="$BASE/logs"
 PORT=22973
-SSH="ssh -i $RO_VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -p $PORT root@127.0.0.1"
+SSH="ssh -i $RO_VM/vmkey -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -p $PORT <email>"
 HOST_INFO="host=$(hostname) host_boot_id=$(cat /proc/sys/kernel/random/boot_id) host_ksm=$(cat /sys/kernel/mm/ksm/run 2>/dev/null || echo 0)"
 CMDLINE="dom0_mem=1536M,max:1536M dom0_max_vcpus=4 console=com1 com1=115200,8n1 loglvl=info guest_loglvl=all iommu=1,verbose noreboot"
 
@@ -23,7 +23,7 @@ run_stock() {
   tar -C "$BASE/xtf" -cf - tests/expu19v-ioreq-check tests/expu19v-timer-reach | \
     $SSH "mkdir -p /root/u19v/xtf && tar -C /root/u19v/xtf -xf -"
   scp -i "$RO_VM/vmkey" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -P "$PORT" \
-    "$BASE/expu19v_set_target" root@127.0.0.1:/root/u19v/expu19v_set_target >/dev/null
+    "$BASE/expu19v_set_target" <email>:/root/u19v/expu19v_set_target >/dev/null
 
   echo "$HOST_INFO" > "$LOGS/${xentag}-dom0.log"
   $SSH 'bash -s' << 'DOM0' >> "$LOGS/${xentag}-dom0.log" 2>&1
@@ -92,7 +92,7 @@ run_patched() {
   tar -C "$BASE/xtf" -cf - tests/expu19v-ioreq-check tests/expu19v-timer-check tests/selftest | \
     $SSH "mkdir -p /root/u19v/xtf && tar -C /root/u19v/xtf -xf -"
   scp -i "$RO_VM/vmkey" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -P "$PORT" \
-    "$BASE/expu19v_set_target" root@127.0.0.1:/root/u19v/expu19v_set_target >/dev/null
+    "$BASE/expu19v_set_target" <email>:/root/u19v/expu19v_set_target >/dev/null
 
   echo "$HOST_INFO" > "$LOGS/${xentag}-dom0.log"
   $SSH "ALLFLAG=$allflag bash -s" << 'DOM0' >> "$LOGS/${xentag}-dom0.log" 2>&1

@@ -254,7 +254,7 @@ index c724d33..b817955 100755
 
 ~~~text
 --- case 1: genuine .asc over a modified file
-gpg: BAD signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <releng@gentoo.org>" [expired]
+gpg: BAD signature from "Gentoo Linux Release Engineering (Automated Weekly Release Key) <email>" [expired]
 rc=1
 --- case 2: Gentoo-clearsigned latest.txt passed as the detached signature
 gpg: not a detached signature

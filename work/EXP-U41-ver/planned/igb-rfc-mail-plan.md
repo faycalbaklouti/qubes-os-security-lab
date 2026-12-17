@@ -70,4 +70,4 @@ No Signed-off-by (anonymous contributor rule); the note below `---` says why and
 
 ## Recipients (from get_maintainer.pl on the final patch; re-run it)
 
-intel-wired-lan@lists.osuosl.org, netdev@vger.kernel.org, Tony Nguyen, Przemek Kitszel, plus whatever get_maintainer.pl prints for the final tree. Linux rule (13 Dec): security fixes only, calmly, once; the judge may also offer it to security@kernel.org as security-bugs.rst describes, saying it is already public.
+<email>, netdev@vger.kernel.org, Tony Nguyen, Przemek Kitszel, plus whatever get_maintainer.pl prints for the final tree. Linux rule (13 Dec): security fixes only, calmly, once; the judge may also offer it to security@kernel.org as security-bugs.rst describes, saying it is already public.

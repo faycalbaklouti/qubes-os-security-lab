@@ -4,7 +4,7 @@ PR head tested: `0c6ed98ba6d4843985590d9adb4cc488d253dadc`; base: `master` at `4
 
 ## Environment
 - Windows 11 Enterprise Evaluation 10.0.26300 (ISO sha256 `bc3f2408...0e38`, Microsoft's published hash) in a KVM guest with nested VT-x (`-cpu host,+vmx`, 8 vCPU, 16 GiB) on an otherwise idle AWS host. Unattended install with the qubes-builderv2 Windows answer file: admin account `user` logged on, UAC off (`EnableLUA=0`, so the admin's programs run elevated without a prompt; with UAC on the installer's `requireAdministrator` manifest gives the same elevated token after one consent click). A second account `e2eu` is a standard user. VBS is off; VirtualBox uses VT-x (`hwvirtex="on"`).
-- Both installers were built from source with the repo's `build.sh` (Lazarus 3.0 / FPC 3.2.2 cross build for win64, `wbuild.sh`), with the payloads taken from the official signed release `Whonix-LXQt-18.1.4.2.exe` (sha512 verified against `Whonix-LXQt-18.1.4.2.exe.sha512sums`): VirtualBox 7.2.6r172322, VC++ redistributable, Whonix-Starter MSI and the Whonix LXQt OVA (hashes in `payload.sha256`).
+- Both installers were built from source with the repo's `build.sh` (Lazarus 3.0 / FPC 3.2.2 cross build for win64, `wbuild.sh`), with the payloads taken from the official signed release `Whonix-LXQt-<public-ip>.exe` (sha512 verified against `Whonix-LXQt-<public-ip>.exe.sha512sums`): VirtualBox 7.2.6r172322, VC++ redistributable, Whonix-Starter MSI and the Whonix LXQt OVA (hashes in `payload.sha256`).
 
 | installer | sha256 |
 |---|---|

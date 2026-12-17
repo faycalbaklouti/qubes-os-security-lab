@@ -65,7 +65,7 @@ The posted head has 263 insertions and 2 deletions.
 - NON-BLOCKING, the 15-word subject and `drop` without an object: accepted, rewritten.
 - NON-BLOCKING, paragraph 2 ("connections", the sentence that narrates the diff): accepted, rewritten.
 - NON-BLOCKING, read the journal of every caller at start: **accepted.** Each run prints the journal of
-  qubes-network-uplink@eth0.service and qubes-network.service after the start and counts conntrack's lines in the
+  <email> and qubes-network.service after the start and counts conntrack's lines in the
   whole journal at the end; the NetworkManager run prints the dispatcher's journal. With the new commit the count
   is 0. A forced conntrack failure that prints to stderr no longer applies; the run shows instead that the script
   exits 0 with the new rules loaded.

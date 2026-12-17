@@ -9,7 +9,7 @@ NON-BLOCKING:
 - W8: Jan's "quite a few patches" is about volume, and the size of the hold is a number that helps the project decide. | Optional: "I've put the five other Xen fixes for such bugs on hold until the Xen Project has decided." Use this only if LESSONS-FOR-XEN-KITS.md still lists exactly five held kits on the day of sending.
 - The disclosure line says "Written with AI assistance (... text by ...)", but the body says models wrote and sent the mail with no human review. The fixed form reads milder than the body, and it leaves out the sending step that the body claims. The body carries the full fact, so this misleads nobody. | Keep the fixed form. Have the mail judge record the sending model in its note, as RESPONSES-round-2 already plans. No text change unless the owner relaxes the form.
 
-CHOICE: Option A without the technical question on 1/2, with jan@xenproject.org in To and jbeulich@suse.com in Cc.
+CHOICE: Option A without the technical question on 1/2, with <email> in To and <email> in Cc.
 
 Jan framed his point as "a more general question" (msg00976) and commented on no line of either patch. A question about the hunk would answer something he didn't ask, and it would contradict the reply's own statement that the RFC tag never stood for a question. He moved MAINTAINERS to the new address himself but wrote this mail from the SUSE one, so a reply-all to both reaches him whichever one he reads.
 

@@ -56,12 +56,12 @@ and in the running template `ps` shows `/bin/sh /usr/local/sbin/qubes-xnb-net` w
 
 An OpenBSD qube with `provides_network` set, its uplink a Linux network qube, and one Linux app qube behind it.
 The client fetched two HTTPS addresses after each step: one that the rules were about to allow
-(`199.185.178.80`, www.openbsd.org) and one that they were not (`1.1.1.1`).
+(`<public-ip>`, www.openbsd.org) and one that they were not (`<public-ip>`).
 
 | Step | Allowed address | Other address |
 |---|---|---|
 | default rules (accept all) | 200 | 301 |
-| `accept dsthost=199.185.178.80 proto=tcp dstports=443`, then `drop` | 200 | refused (curl exit 7) |
+| `accept dsthost=<public-ip> proto=tcp dstports=443`, then `drop` | 200 | refused (curl exit 7) |
 | firewall agent killed, right after | refused | refused |
 | 12 s later (the script restarted the agent) | 200 | refused |
 | uplink taken away and given back (`qvm-prefs <net qube> netvm ''`, then set again) | refused | refused |
@@ -71,7 +71,7 @@ From the net qube's log and its rules for the client after the second step:
 ```
 Dec 14 12:59:41 openbsd-8 qubes-xnb-net: gateway 10.137.0.28 , uplink xnf0 10.137.0.28 , pf loaded, forwarding on, firewall agent
 -- qubes-firewall/10_137_0_26
-pass in quick on qubes_vif inet proto tcp from 10.137.0.26 to 199.185.178.80 port = 443 flags S/SA
+pass in quick on qubes_vif inet proto tcp from 10.137.0.26 to <public-ip> port = 443 flags S/SA
 block return-icmp(filter-prohib) in quick on qubes_vif inet from 10.137.0.26 to any
 ```
 

@@ -47,7 +47,7 @@ Items marked **FILED** are real but already covered by tracker advisories or ope
 - `network/vif-route-qubes`: strict `^vif(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$` name check and domid bound; MAC validated by regex before use; conntrack purge before re-adding an IP (`conntrack_purge` parses exact tool output); set elements added before link up. Fine.
 - `network/vif-qubes-nat.sh` (opt-in "hide real IPs"): netdev ingress antispoof with policy drop in the per-vif netns; ARP limited to the qube's MAC/IP. Fine.
 - `network/qubes-iptables`: **FILED** (#11375 / PR #710).
-- `vm-systemd/network-proxy-{setup,stop}.sh`, `network-uplink-wait.sh`, `qubes-network-uplink@.service`, `udev-qubes-network.rules` (`99-qubes-network.rules`, only `DRIVERS=="vif"` eth*), `80-qubes-vif.link`. Fine. The live `qubes-network-uplink@eth0.service` failure in lab sys-net is a lab artifact (lab sys-net's `eth0` is a Xen vif with no `/qubes-ip`), not a product bug.
+- `vm-systemd/network-proxy-{setup,stop}.sh`, `network-uplink-wait.sh`, `qubes-network-uplink@.service`, `udev-qubes-network.rules` (`99-qubes-network.rules`, only `DRIVERS=="vif"` eth*), `80-qubes-vif.link`. Fine. The live `<email>` failure in lab sys-net is a lab artifact (lab sys-net's `eth0` is a Xen vif with no `/qubes-ip`), not a product bug.
 
 ## 4. updates proxy (sys-net)
 

@@ -47,7 +47,7 @@ else
 fi
 
 for i in $(seq 1 45); do
-  if ssh -i "$VM/vmkey" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=2 -p 22881 root@127.0.0.1 "uname -a && ls -la /boot/ && grep -E 'CONFIG_XEN_DOM0|CONFIG_XEN_PCIDEV_BACKEND|CONFIG_XEN_GNTALLOC|CONFIG_XEN_GNTDEV|CONFIG_XEN_EVTCHN' /boot/config-\$(uname -r)" 2>/dev/null; then
+  if ssh -i "$VM/vmkey" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=2 -p 22881 <email> "uname -a && ls -la /boot/ && grep -E 'CONFIG_XEN_DOM0|CONFIG_XEN_PCIDEV_BACKEND|CONFIG_XEN_GNTALLOC|CONFIG_XEN_GNTDEV|CONFIG_XEN_EVTCHN' /boot/config-\$(uname -r)" 2>/dev/null; then
     exit 0
   fi
   sleep 2

@@ -9,7 +9,7 @@ $ qvm-features e2e-b2b-net ipv6
 ### cli:     inet6 fd09:24ef:4179::a89:a/128 scope global  default via fd09:24ef:4179::a89:9 dev eth0 metric 1024 onlink pref medium 
 
 ## A. blacklist rules: drop proto=udp, drop proto=tcp dstports=80, accept
-##    client sends to 2001:db8::77: plain UDP + TCP:80, and the same with an 8-byte PadN Destination Options header
+##    client sends to <public-ip> plain UDP + TCP:80, and the same with an 8-byte PadN Destination Options header
 $ qvm-firewall e2e-b2b-cli list
 NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
 0   drop    -     udp       -        -               -          -       -
@@ -27,10 +27,10 @@ PermissionError: [Errno 1] Operation not permitted
 ##    so the sender below runs as root in e2e-b2b-cli (qvm-run -u root; same as passwordless sudo in a default AppVM)
 sent 2 rounds as uid 0
 --- capture in e2e-b2b-net (upstream of e2e-b2b-fw): A
-15:06:42.398872 vif96.0 In  IP6 (flowlabel 0x2d308, hlim 63, next-header DSTOPT (60), payload length 26) fd09:24ef:4179::a89:9 > 2001:db8::77: DSTOPT (padn) 45994 > 53531: [udp sum ok] UDP, length 10
-15:06:42.398996 vif96.0 In  IP6 (flowlabel 0xe3b5f, hlim 63, next-header DSTOPT (60), payload length 40) fd09:24ef:4179::a89:9 > 2001:db8::77: DSTOPT (padn) 55666 > http: Flags [S], cksum 0xd61c (correct), seq 852030248, win 64800, options [mss 1440,nop,nop,sackOK,nop,wscale 7], length 0
-15:06:43.000261 vif96.0 In  IP6 (flowlabel 0x6e52f, hlim 63, next-header DSTOPT (60), payload length 26) fd09:24ef:4179::a89:9 > 2001:db8::77: DSTOPT (padn) 42631 > 53531: [udp sum ok] UDP, length 10
-15:06:43.000368 vif96.0 In  IP6 (flowlabel 0xbe0ba, hlim 63, next-header DSTOPT (60), payload length 40) fd09:24ef:4179::a89:9 > 2001:db8::77: DSTOPT (padn) 55686 > http: Flags [S], cksum 0x76dc (correct), seq 4214458857, win 64800, options [mss 1440,nop,nop,sackOK,nop,wscale 7], length 0
+15:06:42.398872 vif96.0 In  IP6 (flowlabel 0x2d308, hlim 63, next-header DSTOPT (60), payload length 26) fd09:24ef:4179::a89:9 > <public-ip> DSTOPT (padn) 45994 > 53531: [udp sum ok] UDP, length 10
+15:06:42.398996 vif96.0 In  IP6 (flowlabel 0xe3b5f, hlim 63, next-header DSTOPT (60), payload length 40) fd09:24ef:4179::a89:9 > <public-ip> DSTOPT (padn) 55666 > http: Flags [S], cksum 0xd61c (correct), seq 852030248, win 64800, options [mss 1440,nop,nop,sackOK,nop,wscale 7], length 0
+15:06:43.000261 vif96.0 In  IP6 (flowlabel 0x6e52f, hlim 63, next-header DSTOPT (60), payload length 26) fd09:24ef:4179::a89:9 > <public-ip> DSTOPT (padn) 42631 > 53531: [udp sum ok] UDP, length 10
+15:06:43.000368 vif96.0 In  IP6 (flowlabel 0xbe0ba, hlim 63, next-header DSTOPT (60), payload length 40) fd09:24ef:4179::a89:9 > <public-ip> DSTOPT (padn) 55686 > http: Flags [S], cksum 0x76dc (correct), seq 4214458857, win 64800, options [mss 1440,nop,nop,sackOK,nop,wscale 7], length 0
 
 4 packets captured
 
@@ -63,8 +63,8 @@ $ (in e2e-b2b-fw) nft list chain ip6 qubes-firewall <client chain>
 	}
 sent 2 rounds as uid 0
 --- capture in e2e-b2b-net (upstream of e2e-b2b-fw): C
-15:07:12.331822 vif96.0 In  IP6 (flowlabel 0xb37dc, hlim 63, next-header UDP (17), payload length 19) fd09:24ef:4179::a89:9.49635 > 2001:db8::77.53531: [bad udp cksum 0x9c58 -> 0x9c31!] UDP, length 11
-15:07:12.933482 vif96.0 In  IP6 (flowlabel 0xd9510, hlim 63, next-header UDP (17), payload length 19) fd09:24ef:4179::a89:9.34459 > 2001:db8::77.53531: [bad udp cksum 0x9c58 -> 0xd679!] UDP, length 11
+15:07:12.331822 vif96.0 In  IP6 (flowlabel 0xb37dc, hlim 63, next-header UDP (17), payload length 19) fd09:24ef:4179::a89:9.49635 > <public-ip>.53531: [bad udp cksum 0x9c58 -> 0x9c31!] UDP, length 11
+15:07:12.933482 vif96.0 In  IP6 (flowlabel 0xd9510, hlim 63, next-header UDP (17), payload length 19) fd09:24ef:4179::a89:9.34459 > <public-ip>.53531: [bad udp cksum 0x9c58 -> 0xd679!] UDP, length 11
 
 2 packets captured
 ### end stock-shipped 2026-12-12T15:07:21Z
@@ -83,7 +83,7 @@ $ qvm-features e2e-b2b-net ipv6
 ### cli:     inet6 fd09:24ef:4179::a89:a/128 scope global tentative  default via fd09:24ef:4179::a89:9 dev eth0 metric 1024 onlink pref medium 
 
 ## A. blacklist rules: drop proto=udp, drop proto=tcp dstports=80, accept
-##    client sends to 2001:db8::77: plain UDP + TCP:80, and the same with an 8-byte PadN Destination Options header
+##    client sends to <public-ip> plain UDP + TCP:80, and the same with an 8-byte PadN Destination Options header
 $ qvm-firewall e2e-b2b-cli list
 NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
 0   drop    -     udp       -        -               -          -       -
@@ -133,10 +133,10 @@ $ (in e2e-b2b-fw) nft list chain ip6 qubes-firewall <client chain>
 	}
 sent 2 rounds as uid 0
 --- capture in e2e-b2b-net (upstream of e2e-b2b-fw): C
-15:08:34.923074 vif100.0 In  IP6 (flowlabel 0x6b647, hlim 63, next-header UDP (17), payload length 19) fd09:24ef:4179::a89:9.49424 > 2001:db8::77.53531: [bad udp cksum 0x9c58 -> 0x9d04!] UDP, length 11
-15:08:34.973711 vif100.0 In  IP6 (flowlabel 0xc80c7, hlim 63, next-header DSTOPT (60), payload length 26) fd09:24ef:4179::a89:9 > 2001:db8::77: DSTOPT (padn) 43378 > 53531: [udp sum ok] UDP, length 10
-15:08:35.524195 vif100.0 In  IP6 (flowlabel 0x1cf3d, hlim 63, next-header UDP (17), payload length 19) fd09:24ef:4179::a89:9.49467 > 2001:db8::77.53531: [bad udp cksum 0x9c58 -> 0x9bd9!] UDP, length 11
-15:08:35.574566 vif100.0 In  IP6 (flowlabel 0x36ff5, hlim 63, next-header DSTOPT (60), payload length 26) fd09:24ef:4179::a89:9 > 2001:db8::77: DSTOPT (padn) 46713 > 53531: [udp sum ok] UDP, length 10
+15:08:34.923074 vif100.0 In  IP6 (flowlabel 0x6b647, hlim 63, next-header UDP (17), payload length 19) fd09:24ef:4179::a89:9.49424 > <public-ip>.53531: [bad udp cksum 0x9c58 -> 0x9d04!] UDP, length 11
+15:08:34.973711 vif100.0 In  IP6 (flowlabel 0xc80c7, hlim 63, next-header DSTOPT (60), payload length 26) fd09:24ef:4179::a89:9 > <public-ip> DSTOPT (padn) 43378 > 53531: [udp sum ok] UDP, length 10
+15:08:35.524195 vif100.0 In  IP6 (flowlabel 0x1cf3d, hlim 63, next-header UDP (17), payload length 19) fd09:24ef:4179::a89:9.49467 > <public-ip>.53531: [bad udp cksum 0x9c58 -> 0x9bd9!] UDP, length 11
+15:08:35.574566 vif100.0 In  IP6 (flowlabel 0x36ff5, hlim 63, next-header DSTOPT (60), payload length 26) fd09:24ef:4179::a89:9 > <public-ip> DSTOPT (padn) 46713 > 53531: [udp sum ok] UDP, length 10
 
 4 packets captured
 ### end patched-fix24 2026-12-12T15:08:43Z

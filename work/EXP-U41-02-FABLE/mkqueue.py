@@ -11,7 +11,7 @@ item = {
     "id": "EXP-U41-02-FABLE",
     "lane": "EXP-U41-02-FABLE",
     "kind": "mail",
-    "target": "new thread on intel-wired-lan@lists.osuosl.org and netdev@vger.kernel.org (the series), then one private mail to the two igb maintainers with security@kernel.org in Cc (the report with the test scripts)",
+    "target": "new thread on <email> and netdev@vger.kernel.org (the series), then one private mail to the two igb maintainers with security@kernel.org in Cc (the report with the test scripts)",
     "channel": info["channel"],
     "tag": "[sec:low]",
     "security_grounds": info["security_grounds"],

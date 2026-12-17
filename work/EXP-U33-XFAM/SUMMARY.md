@@ -38,7 +38,7 @@ Both lanes' own model records are wrong in places (VERDICTS.md section 5). The j
    - Next step: a Fable writer lane writes a plain win-pv-devel bug report that describes the fix shape, followed by a short public qubes-issues ticket `[sec:mid]` that links to it. Both go through the council.
    - Keep `JUDGE-QUEUE/items/EXP-U33-ver-xenvbd-sector-size-report.json` and `EXP-U33-xenvbd-sector-size-sg-rfc.json` unsent. Both are Gemini-written, and the RFC patch also has the BUSY-to-ERROR regression.
 2. Both F01 proof READMEs were written by Gemini and need an Opus or Fable rewrite before they are published. The raw logs can be published as they are.
-3. No sendable tested fix exists for F01. The tested 9.1.0.7 patch is Gemini-written and has the regression, and the reworked fix shape hasn't been built or run. That is fine for the upstream route, a description, but any patch we publish needs a Fable rewrite and a rerun of the verifier's perf3bm arms.
+3. No sendable tested fix exists for F01. The tested <public-ip> patch is Gemini-written and has the regression, and the reworked fix shape hasn't been built or run. That is fine for the upstream route, a description, but any patch we publish needs a Fable rewrite and a rerun of the verifier's perf3bm arms.
 4. F08a, F08b and every other item stay tracker-only (non-security stop). For any of them, `findings.json` names Fable as the patch author, which is wrong: Gemini wrote all of those patches.
 
 ## Files

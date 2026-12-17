@@ -7,10 +7,10 @@ Proofs (tracker):
   FAILED line was not in any earlier log.) Each folder carries its own scripts/ (README links fixed from ../scripts/).
 
 Sent (refused={} and present in Proton Sent):
-- Devuan follow-up <179707757559.3247860.1183095056139485143@proton.me> (In-Reply-To the cover <179706232691...>)
-- Devuan [PATCH allinone R4.3-0.0.7 v2 1/2] <179707757559.3247860.6628391164443234913@proton.me> (reply to follow-up)
-- Alpine follow-up <179707759743.3248091.18259957295434899743@proton.me> (In-Reply-To the cover <179706235706...>)
-- Alpine [PATCH qports main v2 3/4] <179707759743.3248091.10948883065970758098@proton.me> (reply to follow-up)
+- Devuan follow-up <email> (In-Reply-To the cover <179706232691...>)
+- Devuan [PATCH allinone R4.3-0.0.7 v2 1/2] <email> (reply to follow-up)
+- Alpine follow-up <email> (In-Reply-To the cover <179706235706...>)
+- Alpine [PATCH qports main v2 3/4] <email> (reply to follow-up)
 No list archive (direct mail). Proton's Sent view doesn't show In-Reply-To, so threading on the recipient side is
 not independently confirmed. v2 1/2 checked with git apply --check on the R4.3-0.0.7 import; 3/4 v2 on qports main.
 Judgements: judgements/*.md. Final bodies: mail/*-followup.txt, sent .eml copies in mail/sent-*/.
