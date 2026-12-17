@@ -1,0 +1,89 @@
+From 8bea6f57541773f804dc1ae171b364a7c5453e54 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 15:59:20 +0000
+Subject: [PATCH 2/2] tests: keep qubes connected if default_netvm doesn't
+ change
+
+Running qubes must stay connected when the default net qube stays the
+same or another qube refuses the change. A refusal must not queue a new
+change on a paused qube.
+---
+ qubes/tests/app.py | 62 ++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 62 insertions(+)
+
+diff --git a/qubes/tests/app.py b/qubes/tests/app.py
+index 1b66fe22..dc340949 100644
+--- a/qubes/tests/app.py
++++ b/qubes/tests/app.py
+@@ -1504,6 +1504,68 @@ class TC_90_Qubes(qubes.tests.QubesTestCase):
+ 
+         self.app.default_netvm = None
+ 
++    def _add_netvm(self, name):
++        return self.app.add_new_vm(
++            "AppVM",
++            name=name,
++            template=self.template,
++            label="red",
++            provides_network=True,
++            netvm=None,
++        )
++
++    def test_210_default_netvm_set_same(self):
++        netvm = self._add_netvm("netvm1")
++        self.app.default_netvm = netvm
++        with (
++            mock.patch("qubes.vm.qubesvm.QubesVM.is_running", lambda x: True),
++            mock.patch(
++                "qubes.vm.mix.net.NetVMMixin.attach_network"
++            ) as mock_attach,
++            mock.patch(
++                "qubes.vm.mix.net.NetVMMixin.detach_network", autospec=True
++            ) as mock_detach,
++        ):
++            self.app.default_netvm = netvm
++            detached = [call.args[0] for call in mock_detach.call_args_list]
++            self.assertNotIn(self.appvm, detached)
++            mock_attach.assert_not_called()
++
++        self.app.default_netvm = None
++
++    def test_211_default_netvm_change_refused(self):
++        netvm1 = self._add_netvm("netvm1")
++        netvm2 = self._add_netvm("netvm2")
++        refusing_vm = self.app.add_new_vm(
++            "AppVM", name="test-vm", template=self.template, label="red"
++        )
++        self.app.default_netvm = netvm1
++
++        def refuse(subject, event, **kwargs):
++            # pylint: disable=unused-argument
++            raise qubes.exc.QubesValueError("refused")
++
++        refusing_vm.add_handler("property-pre-set:netvm", refuse)
++        self.addCleanup(
++            refusing_vm.remove_handler, "property-pre-set:netvm", refuse
++        )
++        with (
++            mock.patch("qubes.vm.qubesvm.QubesVM.is_running", lambda x: True),
++            mock.patch(
++                "qubes.vm.qubesvm.QubesVM.is_paused",
++                lambda vm: vm is self.appvm_alt,
++            ),
++            mock.patch(
++                "qubes.vm.mix.net.NetVMMixin.detach_network"
++            ) as mock_detach,
++        ):
++            with self.assertRaises(qubes.exc.QubesValueError):
++                self.app.default_netvm = netvm2
++            mock_detach.assert_not_called()
++
++        self.assertIs(self.appvm.netvm, netvm1)
++        self.assertNotIn("deferred-netvm-original", self.appvm_alt.features)
++
+     def test_300_preload_default_dispvm(self):
+         """Fire event for new setting from no previous one."""
+         self.appvm.features["preload-dispvm-max"] = "1"
+-- 
+2.43.0
+
