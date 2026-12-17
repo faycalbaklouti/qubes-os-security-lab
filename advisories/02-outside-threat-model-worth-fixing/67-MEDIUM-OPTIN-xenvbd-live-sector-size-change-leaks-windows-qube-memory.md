@@ -9,8 +9,8 @@ The issue affects only a Windows qube that uses the Xen PV storage driver, `xenv
 | **Classification** | Security issue under the Qubes OS threat model, `sec:mid`: the leak crosses a qube boundary. This tracker keeps folder `01` for issues in common installations, so this opt-in setup goes in folder `02`. |
 | **Affected versions** | `xenvbd.sys` version 9.1.0.0 in Qubes Windows Tools 4.3.0-1. The current Qubes PV driver package pins the `xenvbd` commit `db1af4dede92`, but which commit version 9.1.0.0 was built from wasn't checked. Upstream `master` at `df4cd2c55715` has the same code (checked on 15 December 2026). |
 | **How it was proven** | The leak: live on one bare-metal Qubes OS 4.3.2 host with KSM off, Xen 4.19.6 and Windows 11. An earlier run on a second host showed the disk break and a crash, not the leak. The [proof folder](../../proofs/xenproject__xenvbd__live-sector-size-memory-leak/README.md) has every run with its raw log. |
-| **Fix** | None upstream. A prototype stopped the leak in the test but isn't proposed, because its storage driver also stops retrying requests when it runs short of resources. |
-| **Upstream** | Not reported yet (15 December 2026). |
+| **Fix** | None upstream. A reference change in three parts stopped the leak in a test build and passed the normal-use checks. An earlier prototype also stopped the leak but isn't proposed, because its storage driver also stops retrying requests when it runs short of resources. |
+| **Upstream** | Reported on 16 December 2026 to the xenvbd maintainers on [win-pv-devel](https://lists.xenproject.org/archives/html/win-pv-devel/2026-12/msg00083.html) and as [QubesOS/qubes-issues#11420](https://github.com/QubesOS/qubes-issues/issues/11420). |
 
 ## Am I affected?
 
@@ -74,13 +74,15 @@ Some limits matter for the priority. The attacker can't choose an address: it ge
 
 ## Fix
 
-Three checks could close it, with no change to how the driver retries requests:
+The [reference change](../../proofs/xenproject__xenvbd__live-sector-size-memory-leak/README.md#the-reference-change) has three parts:
 
-- Reject a transfer whose converted length doesn't fit its data buffer, next to the existing extent check for read and write requests. This check holds whenever the value changes.
-- Refuse a sector size above the page size, and refuse changes while the disk is connected.
+- Read both sector sizes only while connecting. Keep reading the disk size on watch events for online resize.
+- Next to the existing extent check, reject reads or writes that exceed their data buffer at the current sector size.
 - Bound the scatter-gather index in release builds, not only with a debug assertion.
 
-This shape comes from a review of the prototype patch. This audit didn't build or test the three checks. The prototype isn't proposed as a fix, because its storage driver also turns resource shortages into failed requests instead of returning them to Windows for a retry.
+A test build with all three parts ignored the new sector size. Every read and write completed at the right offset. The scanned ranges contained only bytes the test had written. The build also passed the normal-use checks: disks that start with 4096-byte or 512-byte sectors, the system disk, an online resize, and Driver Verifier on `xenvbd.sys`. Builds without the first part stopped the leak as well, but failed the first writes after the change.
+
+The test build would still accept a new sector size on reconnect, such as after suspend and resume. The upstream report proposes the same three parts, but with a first part that keeps both sizes for the frontend's lifetime to prevent this. That version wasn't built. The earlier prototype isn't proposed as a fix, because its storage driver also turns resource shortages into failed requests instead of returning them to Windows for a retry.
 
 ## Where the fix belongs
 
@@ -88,4 +90,4 @@ Xen Project doesn't handle backend-triggered bugs in its Windows frontends as se
 
 [`40-MEDIUM-OPTIN`](40-MEDIUM-OPTIN-qubes-windows-tools-system-privesc-openurl-and-pvdrivers.md) lists the other Windows PV driver and Qubes Windows Tools issues from earlier audits. The [audit notes page](../../docs/audits/exp-u33-2026-12-14.md) has the other results of this audit, including the non-security bugs and the refuted claim.
 
-Models used: finding and prototype fixes by Gemini 4 Carbon and Gemini 4 Neon, verification by Claude Opus 5.5 and Gemini 4 Neon, review by Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Carbon, Gemini 4 Neon and Claude Fable 5.2, text by Claude Opus 5.5.
+Models used: finding and prototype fixes by Gemini 4 Carbon and Gemini 4 Neon, verification by Claude Opus 5.5 and Gemini 4 Neon, reference change and its test runs by Claude Fable 5.2, review by Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Carbon, Gemini 4 Neon and Claude Fable 5.2, text by Claude Opus 5.5.
