@@ -1,0 +1,39 @@
+{
+  "lane": "EXP-U73-ver",
+  "verifies": "EXP-U73",
+  "verifier_model": "anthropic/claude-opus-5-5",
+  "finder_model": "ai-gateway/gemini/gemini-4-neon",
+  "cross_family": true,
+  "judge_queue_items": [],
+  "judge_queue_reason": "no finding is a confirmed security issue; non-security submissions are stopped (user decision, 14 Dec)",
+  "environment": {
+    "bare_metal": {"host_role": "perf3bm", "ksm": 0, "xen": "4.19.6-7", "qubes_core_dom0": "4.3.53-1.fc41", "dom0_boot_id": "7824a2b8-eb42-41a8-83e8-a7c58072aefd",
+                    "templates": {"whonix-gateway-18": "4.3.0-202607021547", "whonix-workstation-18": "4.3.0-202607021744"},
+                    "packages": {"sdwdate": "3:28.5-1", "whonix-firewall": "3:18.9-1", "helper-scripts": "3:52.6-1", "onion-grater": "3:14.1-1", "tor": "0.4.9.11-1~d13.trixie+1", "privleap": "3:5.9-1", "desktop-config-dist": "3:17.9-1", "user-sysmaint-split": "3:12.5-1"}},
+    "tor_harness": {"host_role": "aws2 podman, Debian 13", "tor": "0.4.9.18-1~d13.trixie+1", "network": "live Tor network", "clock": "libfaketime, wall clock only (mono_offset_s 0)", "mechanism_code_identical_to": "tor-<version>"}
+  },
+  "findings": [
+    {"id": "EXP-U73-01", "finder_tag": "[sec:low]", "verdict": "downgraded", "tag": "[bug:low]",
+     "summary": "a forward gateway clock step longer than Tor's 30-60 min prediction window leaves Tor without predicted circuits; if no circuit completes right after the step, status/circuit-established stays 0 and the workstation's sdwdate waits until a Tor stream; NEWNYM and ACTIVE do not help",
+     "confirmed": ["clockvm can set dom0 time unbounded (qvm-sync-clock)", "CLOCK_JUMPED and CIRCUIT_NOT_ESTABLISHED on every step", "GETINFO dormant=1 after 2h/12h steps (4/4), 0 after 10min (2/2)", "onion-grater filters GETINFO dormant, SIGNAL ACTIVE, EXTENDCIRCUIT from the workstation (live)", "workstation pre-script exit 2 with circuit-established=0 (live)", "quiescent gateway Tor kept circuit-established=0 for 543 s; NEWNYM and ACTIVE no effect; one stream fixes it"],
+     "not_confirmed_or_corrected": ["stall is race-dependent: circuit-established returned to 1 within 1 s in 3 of 4 long-step runs", "GETINFO dormant is predicted-circuit idleness, not DormantClientTimeout dormancy", "threshold is the 30-60 min prediction window, not 1 h", "SIGNAL ACTIVE does not end the state (finder PATCH-SPEC option A)", "60-180 min wait not observed by either lane", "no linkage or deanonymization demonstrated; default full mode allows pre-sync traffic by design"],
+     "evidence_tier": "live bare metal (workstation side) + real Tor binary on the live network with faked wall clock (gateway side) + source",
+     "route": "tracker only", "tracker_note": "tracker-notes/01-workstation-time-sync-waits-after-gateway-clock-step.md", "proof": "proof-for-publish/whonix18-time-sync-checks/", "duplicate": "none found"},
+    {"id": "EXP-U73-02", "finder_tag": "[sec:low]", "verdict": "downgraded", "tag": "[bug:low]",
+     "summary": "suspend-pre passes firewall_mode as an env var that the default config overrides; firewall stays in full mode for default users, which is the documented default since 2017; opt-in users get fail-closed after the hook",
+     "confirmed": ["real qubes.SuspendPreAll in the workstation: default config -> 'Running in full mode', nft ruleset unchanged", "opt-in config -> 'Running in timesync-fail-closed mode', ruleset 92 -> 143 lines", "dry run on gateway and workstation: env var -> full, --mode -> fail-closed, plain -> full"],
+     "not_confirmed_or_corrected": ["no post-resume fail-closed boundary exists for default users (config comment, commit 50fc4ac)", "resume clock snap not rerun (qubesd uses pMSuspendForDuration, consistent with the finder)", "gateway's suspend-pre firewall step not exercised live (sdwdate not running on offline gateway); dry run covers it"],
+     "evidence_tier": "live bare metal + source + git history",
+     "route": "tracker only", "tracker_note": "tracker-notes/02-suspend-pre-fail-closed-call-has-no-effect.md", "proof": "proof-for-publish/whonix18-time-sync-checks/", "duplicate": "none found (QubesOS/qubes-issues#5568 shows the behaviour in a 2020 log but is about another problem)"},
+    {"id": "EXP-U73-03", "finder_tag": "[bug:low]", "verdict": "confirmed", "tag": "[bug:low]",
+     "summary": "/run/backlight-tool-dist is 0777 without sticky bit; root handler unreachable in Qubes qubes (no backlight driver)",
+     "evidence_tier": "live VM on bare metal + source",
+     "route": "tracker only", "tracker_note": "tracker-notes/03-backlight-runtime-dir-not-sticky.md", "proof": "proof-for-publish/desktop-config-dist-checks/", "duplicate": "none found"},
+    {"id": "EXP-U73-04", "finder_tag": "[bug:low]", "verdict": "confirmed with corrections", "tag": "[bug:low]",
+     "summary": "start-lxqt-session fixed-string grep with anchors; backlight GUI imports PyQt5 but depends on PyQt6; livecheck octal decoding (line 1015) and wrong argument in error (line 1368)",
+     "corrections": ["finder line numbers 898 and 1221 are 1015 and 1368 on HEAD", "'/mnt/usb\\\\0401' decodes to '/mnt/usb\u0101', not '\\\\x01'", "RichText escaping claim not rechecked"],
+     "evidence_tier": "source + standalone run of the decoding loop",
+     "route": "tracker only", "tracker_note": "tracker-notes/04-desktop-config-dist-functional-bugs.md", "proof": "proof-for-publish/desktop-config-dist-checks/", "duplicate": "none found"}
+  ],
+  "hygiene": {"perf2bm_clock": {"before_offset_s": -247.557, "after_offset_s": -0.006, "under_lock": true, "swap_log": "EXP-U73-ver START/END 2026-12-17", "cause": "EXP-U73 cleanup set a slow reference time and wrote it to the RTC"}}
+}

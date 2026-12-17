@@ -1,0 +1,68 @@
+{
+  "lane": "EXP-U70-ver",
+  "finder_lane": "EXP-U70",
+  "verified_at": "2026-12-17",
+  "upstream_heads": {
+    "QubesOS/linux-next:qubes-dev": "3d13cb0c61f3a1385a5c422e296887a648d35c62",
+    "QubesOS/qubes-vhost-frontend:xenbus": "2df70bc8c71b94f26fe0348d9675798d43bc086e",
+    "QubesOS/qubes-virtgpu-host:main": "b81683f9b12d2e6aa3713da060af6aea92660d7b"
+  },
+  "models": {
+    "EXP-U70": {
+      "anthropic/claude-opus-5-5": 477
+    },
+    "EXP-U70-ver": {
+      "ai-gateway/gemini/gemini-4-neon": "primary (110+ turns, including refusal-fallback recovery)",
+      "ai-gateway/gemini/gemini-4-carbon": "transient retry fallback (33 turns; 1 refusal recovered by gemini-4-neon)"
+    },
+    "cross_family_satisfied": true
+  },
+  "findings": [
+    {
+      "id": "EXP-U70-F01",
+      "verdict": "confirmed (expanded: also corrupts mapping->i_mmap RB-tree; EXP-U70 prototype fix leaves i_mmap bug unfixed)",
+      "evidence_tier": "nested lab (Xen 4.19.6-9.fc41 in KVM, KSM=0, 3 arms stock/fixed/reverted) + source reading for mmap_write_unlock VMA UAF",
+      "kind_priority": "sec:low",
+      "route": "issue (queued with HOLD in JUDGE-QUEUE/items/EXP-U70-ver-privcmd-pv-ioreq-alias.json for orchestrator unreleased-code decision + Claude writer i_mmap update + council; or tracker only per EXP-U35-F01 precedent)",
+      "proof_folder": "proof-for-publish/QubesOS__linux-next__privcmd-pv-ioreq-alias-ver/",
+      "logs": [
+        "logs/arm1-stock.log",
+        "logs/arm2-fixed.log",
+        "logs/arm3-reverted.log",
+        "logs/targeted-stock-run1.log",
+        "logs/targeted-stock-run2.log"
+      ]
+    },
+    {
+      "id": "EXP-U70-F02",
+      "verdict": "confirmed (upgraded from source-only to live kernel + compiler proof; added drivers/vdpa/vdpa.c:556 ~0ULL<<64 UB)",
+      "evidence_tier": "nested lab (live vring_transport_features execution) + kernel build (drivers/vdpa/vdpa.o)",
+      "kind_priority": "bug:low",
+      "route": "tracker only (14 Dec non-security stop; no queue item)",
+      "proof_folder": "logs/arm1-stock.log, logs/vdpa-compile.log",
+      "logs": [
+        "logs/arm1-stock.log",
+        "logs/vdpa-compile.log"
+      ]
+    },
+    {
+      "id": "EXP-U70-ver-NEW-01",
+      "verdict": "new finding (commit 1abce737b99d gntdev limit=4194304 unlocks 32-bit int<<PAGE_SHIFT overflows starting at count=524288)",
+      "evidence_tier": "nested lab (live /dev/xen/gntdev ioctls in PV dom0)",
+      "kind_priority": "bug:low",
+      "route": "tracker only (unreleased [XXX] commit; no queue item)",
+      "proof_folder": "logs/targeted-stock-run2.log",
+      "logs": [
+        "logs/targeted-stock-run2.log"
+      ]
+    }
+  ],
+  "coverage_spot_checks": {
+    "mainline_exposure": "confirmed (# CONFIG_XEN_VIRTIO is not set in qubes-linux-kernel config-qubes and perf3bm 6.18.66-2 / 6.18.51-1)",
+    "grant_table_tail_run": "confirmed (independent ASan+UBSan rebuild in logs/gnttab-ver.log)",
+    "gntdev_mmap_9bfb9fa507de": "confirmed (VM_PFNMAP + vm_insert_page DEBUG_VM warning at mm/memory.c:2842; x86_64 pte_special avoids refcount leak)",
+    "evtchn_eventfd_94e55c8b609f": "confirmed (u->bind_mutex held around evtchn_ioctl_eventfd; SRCU + workqueue pattern matches privcmd irqfd)",
+    "gntdev_release_eventfd_6086b6c77d20": "confirmed (dma_buf_get under dmabuf_priv->lock + kref)",
+    "qubes_vhost_frontend_and_integration": "confirmed (clear_ioeventfds xfm->xec lock inversion; 828e430 unwrap; c59878a early NOTIFY bail; no BACKEND_REQ/SHMEM so frontend and qubes-virtgpu-host still cannot interoperate)"
+  }
+}

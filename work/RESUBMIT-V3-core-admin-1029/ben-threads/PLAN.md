@@ -1,6 +1,6 @@
 # PLAN: answer ben-grande's two open threads on QubesOS/qubes-core-admin#1029
 
-Written 17 Dec 2026 by Claude Opus 5.5 (lane RESUBMIT-V3-core-admin-1029), from the PR head 5d9c809f, qubes-core-admin `main` fb2b66d8, and the diffs of QubesOS/qubes-vmm-xen#231 (head 13c2c99c) and QubesOS/qubes-vmm-xen-stubdom-linux#78 (head 3d6d8ac7). Revised after plan round 1 (round-1/RESPONSES.md).
+Written 17 Dec 2026 by Claude Opus 5.5 (lane RESUBMIT-V3-core-admin-1029), from the PR head 5d9c809f, qubes-core-admin `main` fb2b66d8, and the diffs of QubesOS/qubes-vmm-xen#231 (head 13c2c99c) and QubesOS/qubes-vmm-xen-stubdom-linux#78 (head 3d6d8ac7). Revised after plan rounds 1 and 2 (round-1/RESPONSES.md, round-2/RESPONSES.md).
 
 ## Problem
 
@@ -10,15 +10,15 @@ ben asked two things on 16 Dec that have no answer in their threads: thread 4947
 
 - Its one behaviour is the refusal in `check_emulated_nic_netvm_change()`: a running HVM whose stubdomain lists a vif under `device/vif`. The first pass in the `default_netvm` handler and the immediate refusal for a paused HVM exist only for that check.
 - With #231 the detach removes the stubdomain's vif of the same devid before the guest's, and the attach adds a copy for the stubdomain; with #78 the stubdomain bridges it. The bare-metal runs on the proof page linked from both PRs show the HVM's packets reaching only the old net qube on stock packages and only the new one with both changes, with a Linux HVM on its emulated card (Windows untested).
-- An HVM on its emulated card always has its boot-time vif in the stubdomain when the change starts, so with both fixes installed #1029 refuses the switch they make work. It must not ship with them; merged first, it needs a revert.
-- Left over: only a stopgap until #231 is released and installed. Neither fix changes core-admin.
+- For an HVM on its emulated card the stubdomain still has a vif when the switch starts, and that is what the check reads, so with both fixes installed #1029 refuses the switch they make work. It must not ship with them; merged first, it needs a revert.
+- Left over: only a stopgap until both fixes are installed. Neither fix changes core-admin.
 - `main` reads the new net qube's state per qube in `pre-set`. If it stays stopped, the first running qube raises `QubesVMNotStartedError` before any qube is detached. Edge cases exist (the net qube stopping during the loop, a halted qube with a leftover deferred netvm change reaching `detach_network()`), so the texts claim nothing beyond that.
 
 Decision: #1029 adds nothing beyond a temporary stopgap, so no revision now (commit message, tests and the `detach_network` move wait for the maintainers' answer). No code changes, so no shape round.
 
 ## Options for the texts
 
-A. Two thread replies (chosen). 622: the commit message and tests aren't done yet; with #231 and #78 a running HVM on its emulated card moves to the new net qube (tested with Linux, not Windows), and this check would then refuse that switch; tests of the refusal would go with it, but tests of the switch itself stay useful; one question: close this PR in favour of those two, and write the integration tests (normal and Windows HVM) for the switch instead? 2052: plain answer to what he didn't follow (I added a first pass for the new check, the rest still runs in `pre-set`; why: the new check can pass for some qubes and refuse a later one after `pre-set` detached the earlier ones; what happens to them without and with the first pass; `QubesVMNotStartedError` with a stopped new net qube refuses at the first running qube, before any detach), then that moving `detach_network()` would avoid this for every check in `pre-set` and that I haven't tried it yet. No question in 2052.
+A. Two thread replies (chosen). 622: the commit message doesn't describe the boot-time unplug yet and there are no integration tests yet; with #231 and #78 a running HVM on its emulated card moves to the new net qube (tested with a Linux HVM, not Windows), and this check would then refuse that switch, because the stubdomain still has a vif when it starts; tests of the refusal would go with it, but tests of the switch itself stay useful; two questions, one per sentence: close this PR in favour of those two? write integration tests for the switch itself instead, for a normal and a Windows HVM? 2052: plain answer to what he didn't follow (I added a first pass for the new check, the rest still runs in `pre-set`; why: the new check can pass for some qubes and refuse a later one after `pre-set` detached the earlier ones; what happens to them without and with the first pass; if the new net qube stays stopped, `QubesVMNotStartedError` refuses at the first running qube, before any qube is detached), then that moving `detach_network()` to `property-set:netvm` would keep the earlier qubes attached when a later check refuses, that I haven't tried it yet, and that the first pass goes with #1029 if it closes. No question in 2052.
 B. Keep #1029 and do ben's three requests now. Costs Windows tests and a `pre-set` rework of ben's deferred netvm code for a check that must be reverted when #231 ships. Only if a maintainer asks for it.
 C. One top-level comment for both. Rejected: ben asked for answers in the review threads ("difficult to find", desktop-linux-manager#338), and 7788648817 already covers the general question.
 
@@ -38,6 +38,10 @@ No restating of 7788648817, no packet counts, no MiniOS, no libxl internals, no 
 
 Fact sheets per reply, `prose_writer.py --kind reply` (writer gate: Claude Opus 5.5), one `council.py --kind reply` round each (cut-only plus reader, GPT 6.3 Astra), style-check `--kind reply`, a re-check of both threads right before queueing, then two `reply` items with `priority: maintainer` and `in_reply_to` the thread roots 4947011327 and 4947035467.
 
+## Follow-up if the maintainers want the switch tests
+
+Reuse `VmNetworkingMixin` in qubes/tests/integ/network.py (test_000 already switches a running qube between two net qubes), add HVM variants for a guest on its emulated card and one with PV network drivers, check which net qube gets the traffic, and show the emulated-card case failing on stock packages (core-admin#859). Windows would need a Windows template on the test machine or openQA (windows_install.pm).
+
 ## Choice
 
-A, as revised after round 1.
+A, as revised after rounds 1 and 2.

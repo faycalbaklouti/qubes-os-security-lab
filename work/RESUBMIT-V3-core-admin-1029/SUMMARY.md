@@ -81,3 +81,43 @@ Holds answered: RESUBMIT-V3-core-admin-1029-stubdom-pr and RESUBMIT-V3-core-admi
 Models, hold fixes: text fixes, plan, responses, item updates and proof model line by Claude Opus 5.5 (anthropic/claude-opus-5-5, every assistant message of session 01a280d3). Critique (plan rounds 1-2, prose rounds 2) by GPT 6.3 Astra (openai/gpt-6.3-astra). No refusal fallback answered.
 
 STATUS: done: both held PR items fixed and updated in place (stubdom first; vmm-xen after it with fill_links), each body exactly its clean round-2 cut text, proof page set to republish with the corrected model line; two plan-round points left for the orchestrator in the item notes
+
+
+## ben-grande's two open review threads on #1029 (17 Dec 03:46-04:30 UTC, Claude Opus 5.5)
+
+skills loaded: qubes-code-quality qubes-description-quality clear-human-communication qubes-maintainer-review qubes-submission-council 2026-12-17T03:48:19Z; guide read: qubes-core-admin 2026-12-17T03:48:19Z (both in NOTES.md).
+
+Asked (orchestrator resume note, priority maintainer): decide from the code whether QubesOS/qubes-core-admin#1029 still does something that QubesOS/qubes-vmm-xen#231 and QubesOS/qubes-vmm-xen-stubdom-linux#78 don't; if not, reply in ben's threads that it doesn't and ask whether to close it; if it stays, revise it the way ben asked.
+
+Decision (PLAN.md in `ben-threads/`, from the PR head 5d9c809f, `main` fb2b66d8 and both PR diffs): #1029 adds only a stopgap. Its one behaviour is the refusal while the stubdomain lists a vif; with both fixes installed, a running HVM on its emulated card moves to the new net qube, and the refusal would block exactly that switch, because the stubdomain still has its vif when the switch starts. So it must not ship with them, and merged first it would need a revert. Its first pass in the `default_netvm` handler and the immediate refusal for a paused HVM exist only for that check. Neither fix changes qubes-core-admin. So #1029 is not revised (no commit-message change, integration tests or `detach_network` move) until the maintainers answer; the three revision tasks were dropped for that reason, and no lab host was used.
+
+Queued (JUDGE-QUEUE/items, `"priority": "maintainer"`, copies in `queue/`):
+
+| Item | Kind | Thread (in_reply_to) | Answers | Text (sha256) | Council |
+|---|---|---|---|---|---|
+| RESUBMIT-V3-core-admin-1029-thread-622 | reply | net.py:622 (4947011327) | 4947973959: commit message and integration tests | `ben-threads/reply-622/reply-final.txt` (07c5f6a6...) | COUNCIL/RESUBMIT-V3-core-admin-1029-thread-622 round 1 clean |
+| RESUBMIT-V3-core-admin-1029-thread-2052 | reply, `after` the 622 item | app.py:2052 (4947035467) | 4948174133: the `pre-set` ordering and the `detach_network` move | `ben-threads/reply-2052/reply-final.txt` (dc8b4182...) | COUNCIL/RESUBMIT-V3-core-admin-1029-thread-2052 round 1 clean |
+
+- 622 says neither request is done yet, because whether the PR stays is open. It explains that the check would block the switch the two fixes make work, and says the switch was tested with a Linux HVM on its emulated card, not with Windows. It then asks two questions: close this PR in favour of the two PRs, and write integration tests for the switch itself (normal and Windows HVM) instead. It closes nothing.
+- 2052 explains our 14:53 UTC answer in plain words: only the new check runs earlier, and `pre-set` still starts with it. A later qube can be refused after `pre-set` detached earlier ones, and they then stay without network because the refused change never fires `property-set:default_netvm`. `QubesVMNotStartedError` differs: with the same stopped net qube for every qube, the first running qube refuses before any qube is detached. Moving `detach_network()` would keep the earlier qubes attached; it isn't tried yet. No question.
+- Plan council `RESUBMIT-V3-core-admin-1029-ben-threads-plan`: round 1 blocking (3 points: an overbroad `QubesVMNotStartedError` claim, a wrong claim that the stubdomain commit documents the boot-time unplug, and integration tests are not moot for the switch itself), all accepted and fixed; round 2 clean, 10 non-blocking points answered. RESPONSES.md in both rounds.
+- Each text: written by prose_writer.py, then edited by the lane before its round (2052's first paragraph said the check "moved", though it still runs in `pre-set`; '#1029' became 'this PR'). One cut-only round with a reader test each, both clean; every cut taken, and each final text is its round's cut-reply.txt byte for byte. The reader's suggestion to delete two 2052 sentences was declined, with the reason in RESPONSES.md: they answer ben's direct request to try the move.
+- Style-check `--kind reply` on the final texts: 0 failures each. 622 has one WARN, S6 on the fixed-form disclosure sentence, kept as it is. 2052 has one WARN, W11: three code names in one sentence, the three ben used and needs to find.
+- Threads and issue comments re-checked 17 Dec 04:22 UTC (anonymous API): nothing newer than ben's 15:13 UTC comment and our 23:03 UTC comment; head 5d9c809f.
+
+Model record (this resume; transcript `/root/.omo/agent/sessions/--srv-lanes-RESUBMIT-V3-core-admin-1029--/2026-12-17T03-46-06-193Z_01a2821b-*.jsonl`: every assistant message on anthropic/claude-opus-5-5, from 03:47 UTC; no fallback answered):
+
+| step | model |
+|---|---|
+| code reading and the decision, PLAN.md, fact sheets, edits of both drafts before their rounds, RESPONSES.md, queue items, this section | Claude Opus 5.5 |
+| plan critique, rounds 1 and 2 | GPT 6.3 Astra |
+| reply texts (prose_writer.py, writer gate) | Claude Opus 5.5 |
+| cut and reader, round 1 of each reply | GPT 6.3 Astra |
+| the fixes and tests the 622 reply reports (#231, #78) | Claude Fable 5.1, reviewed by GPT 6.3 Astra (16 Dec, above) |
+
+For the orchestrator:
+- The held item RESUBMIT-CODE-core-admin-1029 (a pr-revision of #1029 from another lane) should stay held while these replies propose closing the PR.
+- If the maintainers want the switch tests, PLAN.md has the follow-up. Reuse `VmNetworkingMixin` in qubes/tests/integ/network.py, add HVM variants, check which net qube gets the traffic, and fail on stock packages for the emulated card. Windows needs a Windows template or openQA. A Windows HVM of another lane is running on perf3bm.
+- Operational slip, fixed: at 04:02 UTC an scp put the new ben-threads PLAN.md at the lane root, overwriting the 16 Dec PLAN.md there. I restored it at 04:03 UTC from the hold-fix session's local copy (`holdfix/remote-PLAN.md` on aws2, sha256 ee6aa364..., mtime 22:15:06 kept) and checked the hash on the lab host. The new plan lives only in `ben-threads/PLAN.md`.
+
+STATUS: done: ben-grande's two #1029 threads answered by two queued replies (priority maintainer), which ask whether to close #1029 in favour of QubesOS/qubes-vmm-xen#231 and QubesOS/qubes-vmm-xen-stubdom-linux#78; no revision, because #1029 is only a stopgap those fixes make obsolete

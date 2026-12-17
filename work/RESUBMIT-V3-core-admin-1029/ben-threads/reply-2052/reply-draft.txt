@@ -1,0 +1,9 @@
+Yes, only the new check moved earlier. In a `default_netvm` change, it now runs for every qube that uses the default before any of them gets `property-pre-set:netvm`. Everything else still runs in `pre-set` as before, including `QubesVMNotStartedError`, the deferred netvm feature and `detach_network()`.
+
+The reason is that `pre-set` ends by detaching a running qube from its net qube. The new check depends on each qube's own stubdomain, so it can pass for the first qubes in the loop and refuse a later one. By then the first qubes are already detached. The refusal aborts the change before the new value is stored, so `property-set:default_netvm` never fires and nothing attaches them again. They stay without network while their settings still show the old net qube. With the first pass, the refusal comes before any qube is detached, so they all stay on the old default net qube.
+
+`QubesVMNotStartedError` works differently because every qube gets the same new net qube. If that net qube stays stopped, the first running qube refuses the change before any qube is detached.
+
+Moving `detach_network()` to `property-set:netvm` would keep the earlier qubes attached when a later check refuses. I haven't tried it yet, because whether #1029 stays is still open in the other thread. If #1029 closes, the first pass goes with it.
+
+Written with AI assistance (code read by Claude Opus 5.5 and checked by GPT 6.3 Astra, reply drafted by Claude Opus 5.5 and trimmed by GPT 6.3 Astra).

@@ -21,8 +21,8 @@ The reply goes in his thread. He asked to understand, so explain in plain words 
 1. I added a first pass for the new check only. In a `default_netvm` change, #1029 runs the emulated NIC check for every qube that uses the default, before the existing loop that fires `property-pre-set:netvm` for each of them. Everything else still runs in `pre-set` as before, `QubesVMNotStartedError`, the deferred netvm feature and `detach_network()` included. The handler keeps its own call of the check for a direct `netvm` change.
 2. Why: the `pre-set` handler ends by detaching a running qube from its net qube. The new check can give a different answer for each qube, because it depends on that qube's own stubdomain. Run only inside the handler, it could let the first qubes in the loop through, and so detach them, then refuse a later one.
 3. What happens to the other qubes then: the refusal aborts the `default_netvm` change before the new value is stored, so `property-set:default_netvm` never fires and nothing attaches the qubes that were already detached. They stay without network while their settings still show the old net qube. With the first loop, the refusal comes before any qube is detached, so all of them stay on the old default net qube.
-4. `QubesVMNotStartedError` works differently: in a `default_netvm` change every qube gets the same new net qube. If that net qube stays stopped, the first running qube in the loop raises it, before any qube has been detached. The new check can instead pass for some qubes and refuse a later one. (Don't claim more than that: the handler reads the net qube's state for each qube, so there are edge cases.)
-5. Moving `detach_network()` to `property-set:netvm` would avoid the problem for every check in `pre-set`, not only this one. I haven't tried it yet, because whether #1029 stays is open (that question is in the other thread).
+4. `QubesVMNotStartedError` works differently: in a `default_netvm` change every qube gets the same new net qube. If that net qube stays stopped, the first running qube refuses the change before any qube is detached. The new check can instead pass for some qubes and refuse a later one. (Don't claim more than that: the handler reads the net qube's state for each qube, so there are edge cases.)
+5. Moving `detach_network()` to `property-set:netvm` would keep the earlier qubes attached when a later check refuses. I haven't tried it yet, because whether #1029 stays is open (that question is in the other thread). Don't claim the move removes the other things `pre-set` does.
 6. Neither QubesOS/qubes-vmm-xen#231 nor QubesOS/qubes-vmm-xen-stubdom-linux#78 changes qubes-core-admin. If #1029 closes, its first pass goes with it.
 
 ## Leave out
@@ -31,4 +31,4 @@ Line numbers, the unit test name and its output (our earlier reply mentioned the
 
 ## Last line, exactly
 
-Written with AI assistance (code read by Claude Opus 5.5, reply drafted by Claude Opus 5.5, trimmed by GPT 6.3 Astra).
+Written with AI assistance (code read by Claude Opus 5.5 and checked by GPT 6.3 Astra, reply drafted by Claude Opus 5.5 and trimmed by GPT 6.3 Astra).

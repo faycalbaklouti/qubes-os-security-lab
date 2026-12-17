@@ -1,0 +1,100 @@
+diff -ru x-4.19.6-9/xen/arch/arm/Kconfig x-fix/xen/arch/arm/Kconfig
+--- x-4.19.6-9/xen/arch/arm/Kconfig	2026-07-29 13:34:38.000000000 +0000
++++ x-fix/xen/arch/arm/Kconfig	2026-12-17 04:11:02.332835588 +0000
+@@ -14,6 +14,7 @@
+ 	select FUNCTION_ALIGNMENT_4B
+ 	select HAS_ALTERNATIVE
+ 	select HAS_DEVICE_TREE
++	select HAS_GRANT_CACHE_FLUSH if GRANT_TABLE
+ 	select HAS_PASSTHROUGH
+ 	select HAS_UBSAN
+ 	select IOMMU_FORCE_PT_SHARE
+diff -ru x-4.19.6-9/xen/arch/x86/include/asm/flushtlb.h x-fix/xen/arch/x86/include/asm/flushtlb.h
+--- x-4.19.6-9/xen/arch/x86/include/asm/flushtlb.h	2026-07-29 13:34:38.000000000 +0000
++++ x-fix/xen/arch/x86/include/asm/flushtlb.h	2026-12-17 04:11:02.332835588 +0000
+@@ -182,21 +182,6 @@
+ }
+ 
+ static inline void flush_page_to_ram(unsigned long mfn, bool sync_icache) {}
+-static inline int invalidate_dcache_va_range(const void *p,
+-                                             unsigned long size)
+-{ return -EOPNOTSUPP; }
+-static inline int clean_and_invalidate_dcache_va_range(const void *p,
+-                                                       unsigned long size)
+-{
+-    unsigned int order = get_order_from_bytes(size);
+-    /* sub-page granularity support needs to be added if necessary */
+-    flush_area_local(p, FLUSH_CACHE|FLUSH_ORDER(order));
+-    return 0;
+-}
+-static inline int clean_dcache_va_range(const void *p, unsigned long size)
+-{
+-    return clean_and_invalidate_dcache_va_range(p, size);
+-}
+ 
+ unsigned int guest_flush_tlb_flags(const struct domain *d);
+ void guest_flush_tlb_mask(const struct domain *d, const cpumask_t *mask);
+diff -ru x-4.19.6-9/xen/common/grant_table.c x-fix/xen/common/grant_table.c
+--- x-4.19.6-9/xen/common/grant_table.c	2026-12-17 03:44:03.468276970 +0000
++++ x-fix/xen/common/grant_table.c	2026-12-17 04:11:02.309836053 +0000
+@@ -947,6 +947,7 @@
+         gnttab_clear_flags(rd, clear_flags, status);
+ }
+ 
++#ifdef CONFIG_HAS_GRANT_CACHE_FLUSH
+ static struct active_grant_entry *grant_map_exists(const struct domain *ld,
+                                                    struct grant_table *rgt,
+                                                    mfn_t mfn,
+@@ -982,6 +983,7 @@
+ 
+     return ERR_PTR(-EINVAL);
+ }
++#endif /* CONFIG_HAS_GRANT_CACHE_FLUSH */
+ 
+ union maptrack_node {
+     struct {
+@@ -3583,6 +3585,7 @@
+     return 0;
+ }
+ 
++#ifdef CONFIG_HAS_GRANT_CACHE_FLUSH
+ static int _cache_flush(const gnttab_cache_flush_t *cflush, grant_ref_t *cur_ref)
+ {
+     struct domain *d, *owner;
+@@ -3694,6 +3697,7 @@
+ 
+     return 0;
+ }
++#endif /* CONFIG_HAS_GRANT_CACHE_FLUSH */
+ 
+ long do_grant_table_op(
+     unsigned int cmd, XEN_GUEST_HANDLE_PARAM(void) uop, unsigned int count)
+@@ -3836,6 +3840,7 @@
+         break;
+     }
+ 
++#ifdef CONFIG_HAS_GRANT_CACHE_FLUSH
+     case GNTTABOP_cache_flush:
+     {
+         XEN_GUEST_HANDLE_PARAM(gnttab_cache_flush_t) cflush =
+@@ -3852,6 +3857,7 @@
+         }
+         break;
+     }
++#endif /* CONFIG_HAS_GRANT_CACHE_FLUSH */
+ 
+     default:
+         rc = -ENOSYS;
+diff -ru x-4.19.6-9/xen/common/Kconfig x-fix/xen/common/Kconfig
+--- x-4.19.6-9/xen/common/Kconfig	2026-07-29 13:34:38.000000000 +0000
++++ x-fix/xen/common/Kconfig	2026-12-17 04:11:02.332835588 +0000
+@@ -47,6 +47,9 @@
+ config GENERIC_BUG_FRAME
+ 	bool
+ 
++config HAS_GRANT_CACHE_FLUSH
++	bool
++
+ config HAS_ALTERNATIVE
+ 	bool
+ 

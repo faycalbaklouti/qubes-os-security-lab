@@ -22,8 +22,10 @@ sleep 1
 xenconsoled --log=guest --log-dir=/var/log/xen/console --pid-file=/run/xenconsoled.pid
 sleep 1
 xl info | grep -E "^(xen_version|xen_extra|xen_changeset|xen_commandline|xen_caps|total_memory|free_memory)"
-mem=$(( $(xl info free_memory) - 64 ))
-cat > /etc/xen/attacker.cfg <<EOF
+free=$(xl info free_memory)
+for margin in 4 8 16 32 64; do
+    mem=$(( free - margin ))
+    cat > /etc/xen/attacker.cfg <<EOF
 name = "attacker"
 type = "pv"
 kernel = "/tests/test-pv64-$t"
@@ -31,8 +33,13 @@ memory = $mem
 vcpus = 1
 on_crash = "preserve"
 EOF
-cat /etc/xen/attacker.cfg
-xl create /etc/xen/attacker.cfg && echo "EXPVER-DOM0: created attacker, domid $(xl domid attacker)"
+    cat /etc/xen/attacker.cfg
+    if xl create /etc/xen/attacker.cfg; then
+        echo "EXPVER-DOM0: created attacker, domid $(xl domid attacker), memory $mem of $free MB free"
+        break
+    fi
+    xl destroy attacker 2>/dev/null
+done
 xl list
 log=/var/log/xen/console/guest-attacker.log
 i=0
