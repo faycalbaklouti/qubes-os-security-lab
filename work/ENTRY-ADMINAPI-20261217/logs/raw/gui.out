@@ -1,0 +1,355 @@
+######## main template-gui.jinja
+     1	# -*- coding: utf-8 -*-
+     2	# vim: set syntax=yaml ts=2 sw=2 sts=2 et :
+     3	
+     4	##
+     5	# GUI Virtual Machine Common State Template
+     6	# ==============================
+     7	##
+     8	
+     9	{% macro gui_common(vmname) -%}
+    10	# Setup Qubes RPC policy
+    11	{{ vmname }}-rpc:
+    12	  file.managed:
+    13	    - name: /etc/qubes/policy.d/50-gui-{{ vmname }}.policy
+    14	    - contents: |
+    15	        policy.EvalGUI  +qubes.ClipboardPaste         {{ vmname }}             dom0                             allow
+    16	        policy.EvalGUI  +qubes.ClipboardPaste+text    {{ vmname }}             dom0                             allow
+    17	        policy.EvalGUI  +qubes.ClipboardPaste+image   {{ vmname }}             dom0                             allow
+    18	        qubes.GetImageRGBA                  *   {{ vmname }}             @tag:guivm-{{ vmname }}          allow
+    19	        qubes.GetAppmenus                   *   {{ vmname }}             @tag:guivm-{{ vmname }}          allow
+    20	        qubes.ClipboardCopy                 +   {{ vmname }}             @tag:guivm-{{ vmname }}          allow
+    21	        qubes.ClipboardPaste                +   {{ vmname }}             @tag:guivm-{{ vmname }}          allow
+    22	        # TODO: limit to templates related to @tag:guivm-{{ vmname }} only
+    23	        qubes.GetAppmenus                   *   {{ vmname }}             @type:TemplateVM                 allow
+    24	        qubes.SetMonitorLayout              *   {{ vmname }}             @tag:guivm-{{ vmname }}          allow
+    25	        qubes.StartApp                      *   {{ vmname }}             @tag:guivm-{{ vmname }}          allow
+    26	        qubes.StartApp                      *   {{ vmname }}             @dispvm:@tag:guivm-{{ vmname }}  allow
+    27	        qubes.SyncAppMenus                  *   @tag:guivm-{{ vmname }}  dom0                        allow   target={{ vmname }}
+    28	        qubes.WindowIconUpdater             *   @tag:guivm-{{ vmname }}  dom0                        allow   target={{ vmname }}
+    29	        qubes.Notifications                 *   @tag:guivm-{{ vmname }}  @default                    allow   target={{ vmname }} autostart=no
+    30	        qubes.WaitForSession                *   {{ vmname }}             @tag:guivm-{{ vmname }}          allow
+    31	{%- if 'psu' in salt['pillar.get']('qvm:' + vmname + ':dummy-modules', []) %}
+    32	        qubes.PowerSupply                   *   {{ vmname }}             @default                         allow target=dom0
+    33	{%- endif %}
+    34	{%- if 'backlight' in salt['pillar.get']('qvm:' + vmname + ':dummy-modules', []) %}
+    35	        qubes.SetBrightness                 *   {{ vmname }}             @default                         allow target=dom0
+    36	{%- endif %}
+    37	
+    38	        # Parts of Admin API necessary for GUI-related tools to work
+    39	        admin.vm.List                       *   {{ vmname }}             dom0                             allow
+    40	        admin.vm.List                       *   {{ vmname }}             @tag:guivm-{{ vmname }}          allow target=dom0
+    41	        admin.Events                        *   {{ vmname }}             dom0                             allow
+    42	        admin.Events                        *   {{ vmname }}             @tag:guivm-{{ vmname }}          allow target=dom0
+    43	        admin.label.Get                     *   {{ vmname }}             dom0                             allow
+    44	        admin.label.Index                   *   {{ vmname }}             dom0                             allow
+    45	        admin.vm.feature.Set +keyboard-layout   {{ vmname }}             {{ vmname }}                     allow target=dom0
+    46	        admin.vm.property.Get               *   {{ vmname }}             dom0                             allow
+    47	        admin.vm.volume.List                *   {{ vmname }}             dom0                             allow
+    48	        admin.vm.device.pci.Available       *   {{ vmname }}             dom0                             allow
+    49	        admin.vm.device.mic.Available       *   {{ vmname }}             dom0                             allow
+    50	        admin.vm.feature.Get        +internal   {{ vmname }}             dom0                             allow
+    51	        admin.vm.feature.Get        +servicevm  {{ vmname }}             dom0                             allow
+    52	        # TODO: find a way to avoid this one (ram, cpu usage)
+    53	        admin.vm.CurrentState               *   {{ vmname }}             dom0                             allow
+    54	
+    55	# GuiVM (AdminVM) with local 'rwx' permissions
+    56	{{ vmname }}-admin-local-rwx:
+    57	  file.append:
+    58	    - name: /etc/qubes/policy.d/include/admin-local-rwx
+    59	    - text: |
+    60	        {{ vmname }} @tag:guivm-{{ vmname }} allow target=dom0
+    61	        {{ vmname }} {{ vmname }} allow target=dom0
+    62	
+    63	# GuiVM (AdminVM) with global 'ro' permissions
+    64	{% if salt['pillar.get']('qvm:' + vmname + ':admin-global-permissions') == 'ro' %}
+    65	{{ vmname }}-admin-global-ro:
+    66	  file.append:
+    67	    - name: /etc/qubes/policy.d/include/admin-global-ro
+    68	    - text: |
+    69	        {{ vmname }} @adminvm allow target=dom0
+    70	        {{ vmname }} @tag:guivm-{{ vmname }} allow target=dom0
+    71	        {{ vmname }} {{ vmname }} allow target=dom0
+    72	{% endif %}
+    73	
+    74	{% if salt['pillar.get']('qvm:' + vmname + ':admin-global-permissions') == 'rwx' %}
+    75	# GuiVM (AdminVM) with global 'rwx' permissions
+    76	{{ vmname }}-admin-global-rwx:
+    77	  file.append:
+    78	    - name: /etc/qubes/policy.d/include/admin-global-rwx
+    79	    - text: |
+    80	        {{ vmname }} @adminvm allow target=dom0
+    81	        {{ vmname }} @tag:guivm-{{ vmname }} allow target=dom0
+    82	        {{ vmname }} {{ vmname }} allow target=dom0
+    83	{% endif %}
+    84	{%- endmacro %}
+    85	
+######## main sys-audio.sls (30-100)
+    25	  - pcidevs:   {{ salt['grains.get']('pci_audio_devs', [])|yaml }}
+    26	  - template:  {{ salt['pillar.get']('qvm:sys-audio:template', 'fedora-44-xfce') }}
+    27	features:
+    28	  - enable:
+    29	    - servicevm
+    30	service:
+    31	  - enable:
+    32	    - audiovm
+    33	{%- endload %}
+    34	
+    35	{{ load(defaults) }}
+    36	
+    37	# Setup Qubes RPC policy for sys-audio
+    38	# If sys-audio is sys-gui it's not needed
+    39	# as sys-gui is a admin-global-rwx
+    40	sys-audio-rpc:
+    41	  file.managed:
+    42	    - name: /etc/qubes/policy.d/50-sys-audio.policy
+    43	    - contents: |
+    44	        admin.Events          *   sys-audio     sys-audio               allow   target=dom0
+    45	        admin.Events          *   sys-audio     @adminvm                allow   target=dom0
+    46	        admin.Events          *   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+    47	        admin.vm.CurrentState *   sys-audio     sys-audio               allow   target=dom0
+    48	        admin.vm.CurrentState *   sys-audio     @adminvm                allow   target=dom0
+    49	        admin.vm.CurrentState *   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+    50	        admin.vm.List         *   sys-audio     sys-audio               allow   target=dom0
+    51	        admin.vm.List         *   sys-audio     @adminvm                allow   target=dom0
+    52	        admin.vm.List         *   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+    53	        admin.vm.property.Get               +audiovm sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+    54	        admin.vm.property.Get               +xid     sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+    55	        admin.vm.property.Get               +stubdom_xid     sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+    56	        admin.vm.property.Get               +virt_mode     sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+    57	        admin.vm.property.Get               +is_preload     sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+    58	        admin.vm.feature.CheckWithTemplate  +audio   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+    59	        admin.vm.feature.CheckWithTemplate  +audio-model   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+    60	
+    61	{% else %}
+    62	
+    63	{% set vmname = salt['pillar.get']('qvm:sys-gui:name', 'sys-gui') %}
+    64	
+    65	{{ vmname }}-audio:
+    66	  qvm.prefs:
+    67	    - name: {{ vmname }}
+    68	    - virt_mode: hvm
+    69	    - pcidevs:   {{ salt['grains.get']('pci_audio_devs', [])|yaml }}
+    70	    - pci_strictreset: false
+    71	# WIP: currently it's broken due to recursive loop detected
+    72	#    - require:
+    73	#      - sls: qvm.sys-gui
+    74	
+    75	# AudioVM (AdminVM) with local 'ro' permissions
+    76	/etc/qubes/policy.d/include/admin-local-ro:
+    77	  file.append:
+    78	    - text: |
+    79	        {{ vmname }} @tag:audiovm-{{ vmname }} allow target=dom0
+    80	        {{ vmname }} {{ vmname }} allow target=dom0
+    81	
+    82	{% endif %}
+######## release4.3 template-gui.jinja
+     1	# -*- coding: utf-8 -*-
+     2	# vim: set syntax=yaml ts=2 sw=2 sts=2 et :
+     3	
+     4	##
+     5	# GUI Virtual Machine Common State Template
+     6	# ==============================
+     7	##
+     8	
+     9	{% macro gui_common(vmname) -%}
+    10	# Setup Qubes RPC policy
+    11	{{ vmname }}-rpc:
+    12	  file.managed:
+    13	    - name: /etc/qubes/policy.d/50-gui-{{ vmname }}.policy
+    14	    - contents: |
+    15	        policy.EvalGUI  +qubes.ClipboardPaste   {{ vmname }}             dom0                             allow
+    16	        qubes.GetImageRGBA                  *   {{ vmname }}             @tag:guivm-{{ vmname }}          allow
+    17	        qubes.GetAppmenus                   *   {{ vmname }}             @tag:guivm-{{ vmname }}          allow
+    18	        qubes.ClipboardCopy                 +   {{ vmname }}             @tag:guivm-{{ vmname }}          allow
+    19	        qubes.ClipboardPaste                +   {{ vmname }}             @tag:guivm-{{ vmname }}          allow
+    20	        # TODO: limit to templates related to @tag:guivm-{{ vmname }} only
+    21	        qubes.GetAppmenus                   *   {{ vmname }}             @type:TemplateVM                 allow
+    22	        qubes.SetMonitorLayout              *   {{ vmname }}             @tag:guivm-{{ vmname }}          allow
+    23	        qubes.StartApp                      *   {{ vmname }}             @tag:guivm-{{ vmname }}          allow
+    24	        qubes.StartApp                      *   {{ vmname }}             @dispvm:@tag:guivm-{{ vmname }}  allow
+    25	        qubes.SyncAppMenus                  *   @tag:guivm-{{ vmname }}  dom0                        allow   target={{ vmname }}
+    26	        qubes.WindowIconUpdater             *   @tag:guivm-{{ vmname }}  dom0                        allow   target={{ vmname }}
+    27	        qubes.Notifications                 *   @tag:guivm-{{ vmname }}  @default                    allow   target={{ vmname }} autostart=no
+    28	        qubes.WaitForSession                *   {{ vmname }}             @tag:guivm-{{ vmname }}          allow
+    29	{%- if 'psu' in salt['pillar.get']('qvm:' + vmname + ':dummy-modules', []) %}
+    30	        qubes.PowerSupply                   *   {{ vmname }}             @default                         allow target=dom0
+    31	{%- endif %}
+    32	{%- if 'backlight' in salt['pillar.get']('qvm:' + vmname + ':dummy-modules', []) %}
+    33	        qubes.SetBrightness                 *   {{ vmname }}             @default                         allow target=dom0
+    34	{%- endif %}
+    35	
+    36	        # Parts of Admin API necessary for GUI-related tools to work
+    37	        admin.vm.List                       *   {{ vmname }}             dom0                             allow
+    38	        admin.vm.List                       *   {{ vmname }}             @tag:guivm-{{ vmname }}          allow target=dom0
+    39	        admin.Events                        *   {{ vmname }}             dom0                             allow
+    40	        admin.Events                        *   {{ vmname }}             @tag:guivm-{{ vmname }}          allow target=dom0
+    41	        admin.label.Get                     *   {{ vmname }}             dom0                             allow
+    42	        admin.label.Index                   *   {{ vmname }}             dom0                             allow
+    43	        admin.vm.feature.Set +keyboard-layout   {{ vmname }}             {{ vmname }}                     allow target=dom0
+    44	        admin.vm.property.Get               *   {{ vmname }}             dom0                             allow
+    45	        admin.vm.volume.List                *   {{ vmname }}             dom0                             allow
+    46	        admin.vm.device.pci.Available       *   {{ vmname }}             dom0                             allow
+    47	        admin.vm.device.mic.Available       *   {{ vmname }}             dom0                             allow
+    48	        admin.vm.feature.Get        +internal   {{ vmname }}             dom0                             allow
+    49	        admin.vm.feature.Get        +servicevm  {{ vmname }}             dom0                             allow
+    50	        # TODO: find a way to avoid this one (ram, cpu usage)
+    51	        admin.vm.CurrentState               *   {{ vmname }}             dom0                             allow
+    52	
+    53	# GuiVM (AdminVM) with local 'rwx' permissions
+    54	{{ vmname }}-admin-local-rwx:
+    55	  file.append:
+    56	    - name: /etc/qubes/policy.d/include/admin-local-rwx
+    57	    - text: |
+    58	        {{ vmname }} @tag:guivm-{{ vmname }} allow target=dom0
+    59	        {{ vmname }} {{ vmname }} allow target=dom0
+    60	
+    61	# GuiVM (AdminVM) with global 'ro' permissions
+    62	{% if salt['pillar.get']('qvm:' + vmname + ':admin-global-permissions') == 'ro' %}
+    63	{{ vmname }}-admin-global-ro:
+    64	  file.append:
+    65	    - name: /etc/qubes/policy.d/include/admin-global-ro
+    66	    - text: |
+    67	        {{ vmname }} @adminvm allow target=dom0
+    68	        {{ vmname }} @tag:guivm-{{ vmname }} allow target=dom0
+    69	        {{ vmname }} {{ vmname }} allow target=dom0
+    70	{% endif %}
+    71	
+    72	{% if salt['pillar.get']('qvm:' + vmname + ':admin-global-permissions') == 'rwx' %}
+    73	# GuiVM (AdminVM) with global 'rwx' permissions
+    74	{{ vmname }}-admin-global-rwx:
+    75	  file.append:
+    76	    - name: /etc/qubes/policy.d/include/admin-global-rwx
+    77	    - text: |
+    78	        {{ vmname }} @adminvm allow target=dom0
+    79	        {{ vmname }} @tag:guivm-{{ vmname }} allow target=dom0
+    80	        {{ vmname }} {{ vmname }} allow target=dom0
+    81	{% endif %}
+    82	{%- endmacro %}
+    83	
+######## release4.3 sys-audio.sls (30-100)
+    25	  - pcidevs:   {{ salt['grains.get']('pci_audio_devs', [])|yaml }}
+    26	  - template:  {{ salt['pillar.get']('qvm:sys-audio:template', 'fedora-44-xfce') }}
+    27	features:
+    28	  - enable:
+    29	    - servicevm
+    30	service:
+    31	  - enable:
+    32	    - audiovm
+    33	{%- endload %}
+    34	
+    35	{{ load(defaults) }}
+    36	
+    37	# Setup Qubes RPC policy for sys-audio
+    38	# If sys-audio is sys-gui it's not needed
+    39	# as sys-gui is a admin-global-rwx
+    40	sys-audio-rpc:
+    41	  file.managed:
+    42	    - name: /etc/qubes/policy.d/50-sys-audio.policy
+    43	    - contents: |
+    44	        admin.Events          *   sys-audio     sys-audio               allow   target=dom0
+    45	        admin.Events          *   sys-audio     @adminvm                allow   target=dom0
+    46	        admin.Events          *   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+    47	        admin.vm.CurrentState *   sys-audio     sys-audio               allow   target=dom0
+    48	        admin.vm.CurrentState *   sys-audio     @adminvm                allow   target=dom0
+    49	        admin.vm.CurrentState *   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+    50	        admin.vm.List         *   sys-audio     sys-audio               allow   target=dom0
+    51	        admin.vm.List         *   sys-audio     @adminvm                allow   target=dom0
+    52	        admin.vm.List         *   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+    53	        admin.vm.property.Get               +audiovm sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+    54	        admin.vm.property.Get               +xid     sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+    55	        admin.vm.property.Get               +stubdom_xid     sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+    56	        admin.vm.property.Get               +virt_mode     sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+    57	        admin.vm.property.Get               +is_preload     sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+    58	        admin.vm.feature.CheckWithTemplate  +audio   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+    59	        admin.vm.feature.CheckWithTemplate  +audio-model   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+    60	
+    61	{% else %}
+    62	
+    63	{% set vmname = salt['pillar.get']('qvm:sys-gui:name', 'sys-gui') %}
+    64	
+    65	{{ vmname }}-audio:
+    66	  qvm.prefs:
+    67	    - name: {{ vmname }}
+    68	    - virt_mode: hvm
+    69	    - pcidevs:   {{ salt['grains.get']('pci_audio_devs', [])|yaml }}
+    70	    - pci_strictreset: false
+    71	# WIP: currently it's broken due to recursive loop detected
+    72	#    - require:
+    73	#      - sls: qvm.sys-gui
+    74	
+    75	# AudioVM (AdminVM) with local 'ro' permissions
+    76	/etc/qubes/policy.d/include/admin-local-ro:
+    77	  file.append:
+    78	    - text: |
+    79	        {{ vmname }} @tag:audiovm-{{ vmname }} allow target=dom0
+    80	        {{ vmname }} {{ vmname }} allow target=dom0
+    81	
+    82	{% endif %}
+######## sys-gui*.sls list
+default-audiovm.sls
+default-audiovm.top
+default-guivm.sls
+default-guivm.top
+default-mgmt-dvm.sls
+sys-audio-template.sls
+sys-audio-vm.sls
+sys-audio.sls
+sys-audio.top
+sys-gui-gpu-attach-gpu.sls
+sys-gui-gpu-detach-gpu.sls
+sys-gui-gpu-vm.sls
+sys-gui-gpu.sls
+sys-gui-gpu.top
+sys-gui-template.sls
+sys-gui-vm.sls
+sys-gui-vnc-vm.sls
+sys-gui-vnc.sls
+sys-gui-vnc.top
+sys-gui.sls
+sys-gui.top
+template-gui.jinja
+######## grep mgmt dvm grants
+qubes-mgmt-salt@main/qubessalt/__init__.py:73:                self.mgmt_template = vm.management_dispvm
+qubes-mgmt-salt@main/qubessalt/__init__.py:81:                'Execute \'sudo qubesctl state.sls qvm.default-mgmt-dvm\' or '
+qubes-mgmt-salt@main/qubessalt/__init__.py:82:                'create it manually and set management_dispvm property.')
+qubes-mgmt-salt@main/qubessalt/__init__.py:197:            p = dispvm.run_service('qubes.SaltLinuxVM', user='root')
+qubes-mgmt-salt@main/debian/changelog:136:  * Invoke qubes.SaltLinuxVM as root
+qubes-mgmt-salt@main/debian/changelog:269:  * qubesctl: use 'management_dispvm' property if available
+qubes-mgmt-salt@main/rpm_spec/qubes-mgmt-salt-vm.spec.in:46:/etc/qubes-rpc/qubes.SaltLinuxVM
+qubes-mgmt-salt@main/Makefile:53:	install qubes.SaltLinuxVM $(DESTDIR)/etc/qubes-rpc
+qubes-core-admin@main/qubes/api/admin.py:1734:        vm.tags.add("created-by-" + str(self.src))
+qubes-core-admin@main/qubes/api/admin.py:1782:        dispvm.tags.add("created-by-" + str(self.src))
+qubes-core-admin@main/qubes/api/admin.py:1783:        dispvm.tags.add("disp-created-by-" + str(self.src))
+qubes-core-admin@main/qubes/app.py:1060:                    prop.__name__ in ["default_dispvm", "management_dispvm"]
+qubes-core-admin@main/qubes/app.py:1246:    management_dispvm = qubes.VMProperty(
+qubes-core-admin@main/qubes/app.py:1247:        "management_dispvm",
+qubes-core-admin@main/qubes/app.py:1437:        for prop in ["default_dispvm", "management_dispvm"]:
+qubes-core-admin@main/qubes/ext/gui.py:210:    @qubes.ext.handler("domain-tag-add:created-by-*")
+qubes-core-admin@main/qubes/ext/gui.py:216:        created_by = vm.app.domains[tag.partition("created-by-")[2]]
+qubes-core-admin@main/qubes/ext/admin.py:53:PROTECTED_TAG_PREFIXES = ("created-by-", "guivm-", "audiovm-", "relayvm-")
+qubes-core-admin@main/qubes/ext/admin.py:227:    @qubes.ext.handler("domain-tag-add:created-by-*")
+qubes-core-admin@main/qubes/ext/admin.py:231:        created_by = vm.app.domains[tag.partition("created-by-")[2]]
+qubes-core-admin@main/qubes/vm/__init__.py:125:    such as default_dispvm and management_dispvm."""
+qubes-core-admin@main/qubes/vm/qubesvm.py:1036:    management_dispvm = qubes.VMProperty(
+qubes-core-admin@main/qubes/vm/qubesvm.py:1037:        "management_dispvm",
+qubes-core-admin@main/qubes/vm/qubesvm.py:1041:            "management_dispvm",
+qubes-core-admin@main/qubes/vm/qubesvm.py:1042:            (lambda self: self.app.management_dispvm),
+qubes-core-admin@main/qubes/vm/mix/dvmtemplate.py:405:        normally ``default_dispvm`` or ``management_dispvm``.
+qubes-core-admin@main/qubes/vm/mix/dvmtemplate.py:418:        system_props = ["default_dispvm", "management_dispvm"]
+qubes-core-admin@main/qubes/vm/mix/dvmtemplate.py:419:        qube_props = ["default_dispvm", "management_dispvm", "template"]
+qubes-core-admin@main/qubes/vm/templatevm.py:173:        "property-set:management_dispvm",
+qubes-core-admin@main/qubes-rpc-policy/admin.vm.Console.policy:10:# Example of policy: mgmtvm $tag:created-by-mgmtvm allow,target=dom0
+qubes-mgmt-salt-dom0-virtual-machines@main/rpm_spec/qubes-mgmt-salt-dom0-virtual-machines-dom0.spec.in:35:if [ $1 -ge 2 ] && ! [ -e /srv/formulas/base/virtual-machines-formula/qvm/default-mgmt-dvm.sls ]; then
+qubes-mgmt-salt-dom0-virtual-machines@main/rpm_spec/qubes-mgmt-salt-dom0-virtual-machines-dom0.spec.in:36:    touch /var/run/%{name}-default-mgmt-dvm-firstinstall
+qubes-mgmt-salt-dom0-virtual-machines@main/rpm_spec/qubes-mgmt-salt-dom0-virtual-machines-dom0.spec.in:63:if [ -e /var/run/%{name}-default-mgmt-dvm-firstinstall ]; then
+qubes-mgmt-salt-dom0-virtual-machines@main/rpm_spec/qubes-mgmt-salt-dom0-virtual-machines-dom0.spec.in:64:    # create default-mgmt-dvm on update, see QSB#45
+qubes-mgmt-salt-dom0-virtual-machines@main/rpm_spec/qubes-mgmt-salt-dom0-virtual-machines-dom0.spec.in:65:    qubesctl state.sls qvm.default-mgmt-dvm
+qubes-mgmt-salt-dom0-virtual-machines@main/rpm_spec/qubes-mgmt-salt-dom0-virtual-machines-dom0.spec.in:66:    rm /var/run/%{name}-default-mgmt-dvm-firstinstall
+qubes-mgmt-salt-dom0-virtual-machines@main/rpm_spec/qubes-mgmt-salt-dom0-virtual-machines-dom0.spec.in:83:/srv/formulas/base/virtual-machines-formula/qvm/default-mgmt-dvm.sls
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/default-dispvm.top:8:    - qvm.default-mgmt-dvm
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/default-mgmt-dvm.sls:5:# qvm.default-mgmt-dvm
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/default-mgmt-dvm.sls:8:# Installs default management DispVM template: default-mgmt-dvm AppVM.
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/default-mgmt-dvm.sls:11:#   qubesctl state.sls qvm.default-mgmt-dvm dom0
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/default-mgmt-dvm.sls:14:default-mgmt-dvm:
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/default-mgmt-dvm.sls:27:qubes-prefs management_dispvm default-mgmt-dvm:

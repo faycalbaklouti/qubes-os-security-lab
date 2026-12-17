@@ -1,0 +1,326 @@
+######## EXP-U7
+SUMMARY.md covered-clean.md finding-01 finding-02 findings.json policy-matrix shipped work 
+# EXP-U7: cross-component chains, the shipped policy and RPC matrix, and R4.3 features
+
+Two low-severity bugs were confirmed live on bare-metal Qubes OS 4.3.2, both in `qubes-core-admin`, both with a fix tested before and after. No chain that crosses a qube boundary for confidentiality or integrity was found in the shipped policy, the dom0 and template service handlers, the preloaded-disposable life cycle, or the Salt management path. Nothing was posted.
+
+## Findings
+
+| # | Severity | Component | What breaks | Boundary | Default or opt-in | Evidence | PoC result | Fix |
+|---|---|---|---|---|---|---|---|---|
+| 01 | LOW (availability) | `qubes-core-admin` 4.3.53, `qubes.FeaturesRequest` | Any qube can stall `qubesd` for as long as it likes by sending many `/features-request/` entries; the entries are also stored as features of that qube | qube to dom0 `qubesd`, availability only | default | live bare metal, before and after | 20,000 entries: `qubesd` blocked 7.4 s. 60,000: 24.6 s, and another qube's qrexec call took 24,150 ms instead of 22 ms. With the fix: refused in 0.34 s, other qube unaffected | cap of 1024 entries, 1 line plus a constant; unit tests fail before, pass after on `main` and `release4.3` |
+| 02 | LOW (reliability, leftover of #11372) | `qubes-core-admin` 4.3.53, preloaded disposables | A waiting preloaded disposable keeps the template's old features and old `default_dispvm` after they are changed | none an attacker can cross; a dom0 setting takes effect one dis
+######## EXP-U7-ver
+SUMMARY.md VERDICT-01.md VERDICT-02.md kits make_artifacts.py proof verdicts.json 
+# EXP-U7-ver: Cross-Provider Sceptical Verification & Built-RPM E2E Summary
+
+Verifier model: Gemini 4 Carbon (`gemini/gemini-4-carbon`) verifying Fable 5.2's `EXP-U7`.
+
+| Finding | Verdict | Action / Queue | Proof / Record |
+|---|---|---|---|
+| `EXP-U7-01` (`qubes.FeaturesRequest` unbounded entries -> `qubesd` stall & `qubes.xml` bloat) | **CONFIRMED & FIXED** (`[bug:low]`, fixed `black -l 80` formatting issue in `EXP-U7` patch, PGP-signed `84dc557e1c4a3e7ceb7ba451f08e3c1ab5da38dd`, built & tested real `qubes-core-dom0` RPMs before/after/boundary/regression, restored stock `4.3.53-1.fc41` with `rpm -V` clean) | Queued PR-only manifest: `JUDGE-QUEUE/items/EXP-U7-ver-core-admin-features-request-limit.json` | https://github.com/faycalbaklouti/qubes-os-security-lab/blob/ad8449b9b08116d13cde1e12920967a89034e66d/proofs/QubesOS__qubes-core-admin__features-request-limit/README.md |
+| `EXP-U7-02` (preloaded disposables keep stale features & `default_dispvm`) | **BUG CONFIRMED, PATCH REJECTED (LIVE THRASHING / PRELOAD INVALIDATION)** — **HELD TRACKER-ONLY** | None queued (`#1015` already touches `is_preload_outdated()` with 0 maintainer comments yet; strict all-features patch permanently invalidates preloads on Whonix `gui-events-max-delay` unset and `qvm-appmenus` `default-menu-items` cases, confirmed live on `aws4-lab-dom0`) | `EXP-U7-ver/VERDICT-02.md`, `EXP-U7-ver/logs/part-a-u7-02.log` |
+
+######## EXP-U25
+README-layout.md STATUS SUMMARY.md covered-clean.md finding-01 finding-02 finding-03 finding-04 finding-05 findings.json judge planned raw 
+# EXP-U25: Btrfs installs and systems upgraded from R4.2
+
+Lane EXP-U25, 13 Dec 2026. Question: do the dom0 isolation properties verified on fresh LVM installs of Qubes OS R4.3.2 also hold on (A) a fresh R4.3.2 install on Btrfs and (B) an R4.2 system upgraded in place with `qubes-dist-upgrade`?
+
+Short answer: the udev rules hold on both (no qube data is probed, assembled or activated by udev). The LVM side does not: the protection R4.3 relies on, the LVM devices file, is missing on Btrfs installs and gets a qube's disk added on upgraded systems with ephemeral volatile volumes, and a long-standing `qvm-block` bug (#7000) turns into cross-qube disk exposure on Btrfs. Nothing was posted anywhere.
+
+All results come from nested labs on aws4 (KSM on at L0): u25b (fresh R4.3.2 Btrfs from the signed ISO), u25u (R4.2.4 from the signed ISO, upgraded to R4.3.2 with stock `qubes-dist-upgrade` 4.2.5), u25u2 (the same R4.2.4 snapshot, upgraded with the patched package) and u25f (the shared fresh R4.3.2 LVM base image). Log names below are files in `raw/logs/`; scripts are in `raw/bin/` and `raw/logs-gen/`; each `finding-NN/poc/` holds copies of its logs and scripts. ISO checks: `raw/verify-4.2.4.log` and `raw/verify-4.3.2.log` (script `raw/verify-iso.sh`, keys in `raw/keys/`): good signatures from the R4.2 and R4.3 release keys, both certified by the Qubes Master Signing Key; for 4.2.4 the script's DIGESTS parser printed `SHA256_MISMATCH` with an empty expected value, and the re-check at th
+######## EXP-U27
+STATUS SUMMARY.md covered-clean.md finding-01 finding-02 findings.json judge-queue raw started.txt 
+# EXP-U27: does a qube's network path fail closed while the system changes state?
+
+Lane EXP-U27, attempt 2 (13 Dec 2026, 15:13Z to 20:48Z), private nested lab `u27` on aws3. Nothing was posted. All steps ran on `anthropic/claude-opus-5-5` (reasoning max); no step was declined, so no fallback model ran. Evidence tier for every result: live nested Qubes OS 4.3.2 lab (KVM, KSM on at L0; no timing claim beyond the order of events).
+
+## Result
+
+Two transitions let packets out that the rules forbid, and both have a tested fix (finding-01's still leaves the 2.4 s a just-resumed firewall qube needed to apply the change in this nested lab). Finding-01: a temporary firewall exception (`expire=`, Qube Settings "Allow full access for N min") stays enforced after a suspend for up to the time it had left, while dom0 already shows it as ended. Finding-02: when `qubes-firewall` fails to start in a net qube, `qubes-network` still turns on forwarding, and the connected qubes reach the network without their rules. Every other transition the brief lists held: netvm changes (except the already reported emulated-NIC case), net qubes killed, shut down, paused or panicked under firewall and VPN clients, Whonix gateways killed, shut down or paused under a compromised workstation, `qubes-firewall` killed or frozen, suspend and resume with permanent rules, and features or qubesd restarts while qubes run. The clock-jump case shares finding-01's root cause (one run, no security claim).
+
+## Matrix (transi
+######## EXP-U27-ver
+STATUS SUMMARY.md analyze-f1.py analyze-f2.py analyze-phases.py apply-f1.py apply-f2.py apply-f2b.py assemble-f1.sh assemble-f2.sh build-pr.py count-startup.py dbg-verify.py diag-summary.py dup-check-raw.json dup-check.md extract-key.sh f1-commit-msg.txt f1-fill.py f1-table.py f2 f2-commit-msg.txt f2-fill.py f2-readme-tables.py f2-table.py f2b-commit-msg.txt fetch-upstream.sh finding-01 finding-02 fresh 
+# EXP-U27-ver: independent verification of EXP-U27's two findings
+
+Verifier lane EXP-U27-ver, 14 Dec 2026, 03:38Z to 08:37Z. It did not write the findings it checked. Every step ran on
+`anthropic/claude-fable-5-2` (reasoning max); no step was declined and no fallback model ran. Nothing was posted on
+GitHub, a mailing list or Matrix. A second model family did not review these verdicts.
+
+| Finding | Verdict | Evidence tier | Kind:priority | Where it should go | Proof |
+|---|---|---|---|---|---|
+| 01: a temporary firewall rule (`expire=`) stays enforced after a suspend, past its end | **confirmed** | live, three arms (stock, patched RPM, stock again) on nested Qubes OS 4.3.2 labs (KSM on at L0), tcpdump in the qube upstream of the firewall qube; plus six unit-test arms | `[sec:low]` | new PR against QubesOS/qubes-core-admin `main` with the revised commit `d66a54e6` (replaces EXP-U27's `eda02065`). A verified security fix, so it does not wait for the pacing rule. Manifest `EXP-U27-expire-after-suspend-pr` | [README](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/README.md) |
+| 02: forwarding is enabled although `qubes-firewall` failed to start | **confirmed as a bug, not as a security fix**: no qube can cause the failure. Not new: one case of the open QubesOS/qubes-issues#2248, which EXP-U27's duplicate check missed | live, three arms (stock files, changed files, stock files 
+######## EXP-U37
+STATUS SUMMARY.md covered-clean.md finding-01 finding-02 finding-03 finding-04 finding-05 finding-06 findings.json policy-matrix scripts 
+# EXP-U37: SecureDrop Workstation, installed and checked as a whole
+
+SecureDrop Workstation was installed in a private nested Qubes OS 4.3.2 lab and checked from the inside: the installed qrexec policy as a whole, live calls from throwaway copies of sd-proxy, sd-devices and an sd-viewer disposable, the vm-config values each qube sees, preloaded viewer disposables, the USB attach daemon, the logging path, the Salt staging of secrets, the dom0 updater, and the SecureDrop Inbox database. No finding meets the security claim bar. Six hardening and reliability findings came out, each with a prototype patch. Five patches were checked before and after in the lab (finding 06 inside sd-app on a scratch database); the USB one (04) only partly.
+
+## Setup
+
+| Item | Value |
+|---|---|
+| Lab | private nested lab `u37` on aws3 (KVM, 20 GiB, 6 vCPU), KSM on at L0, KSM off in dom0 |
+| dom0 | Qubes OS 4.3.2, Xen 4.19.6, kernel 6.18.64-1.qubes.fc41, qubes-core-dom0 4.3.53, qubes-core-qrexec-dom0 4.3.15, qubes-mgmt-salt-dom0 4.2.4; boot_id `1f6c21dd-06de-44a9-ad55-9ae76486add6` |
+| SecureDrop dom0 | securedrop-workstation-dom0-config, securedrop-dom0-manager and the admin config 1.10.0~rc1-0.20261214061347.fc41 (built from securedrop-workstation `main` b7f8edbd55), keyring 0.3.0 (d842b5b2f1) |
+| SecureDrop templates | securedrop-* 1.9.0~alpha.dev20261214061615+trixie (securedrop-client `main` 72630be6f5), securedrop-admin 2.17.0~rc1.dev20261214072205, kernel 6.18.59-1-grsec-workstation |
+| Install
+######## EXP-U45
+STATUS SUMMARY.md covered-clean.md execution-and-copy-map.md finding-01 finding-02 finding-03 finding-04 findings.json judge-items logs proof-for-publish triage.md 
+# EXP-U45: End-to-End Audit of the `qubesos.setup` Ansible Collection and `qubes-ansible` Transport
+
+We audited `QubesOS/qubes-ansible-collections` `main` (`71aa2456e238`, packaged as `qubes-ansible-setup-0.2.0-1.noarch`) and `QubesOS/qubes-ansible` `main` (`81a852b5e8b4`, shipped R4.3.2 RPMs `qubes-ansible-1.4.3-1.fc41.noarch` in `dom0` and `qubes-ansible-vm-1.4.3-1.fc44.noarch` in `fedora-44-xfce`) end to end on real Qubes OS 4.3.2 across two environments: idle bare-metal `perf3bm` (`Xen 4.19.6`, `KSM=0`, `boot_id=3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d`, under `flock /root/e2e/LOCK` and fully restored) and our private nested lab `u45` on `aws4` (`Xen 4.19.6`, `KSM=1` at L0, `boot_id=7d2bc330-4258-4091-b649-89b69d795e9c`, online via `sys-net`, destroyed at cleanup).
+
+Two live-proven cross-boundary security vulnerabilities were found and verified with three-arm bare-metal (`KSM=0`) proofs, minimal patches, CI linters (`black -l 80`, `yamllint`, `ansible-lint`), unit tests (`30/30`), and upstream collection verification playbooks (`verify-split-gpg.yml`, `verify-bind-dirs.yml`):
+
+1. **`EXP-U45-01` (`QubesOS/qubes-ansible`, proposed `[sec:mid]`):** `QubesPlayExecutor._start_mgmt_disp_vm()` reuses any pre-existing qube named `disp-mgmt-<target>[:31]` without checking `klass == "DispVM"`, template, `internal`, network, or running state, and `qubes-ansible-manage-policies` grants `qubes.VMRootShell` and `qubes.Filecopy` without checking that the management domain is an internal offl
+######## EXP-U52
+STATUS SUMMARY.md covered-clean.md finding-01 finding-02 finding-03 finding-04 finding-05 findings.json proof-for-publish 
+# EXP-U52: Community Tools and Template Recipes Audit (RF Swift, `qubes-terraform-poc`, `qubes-air`, `qubes-task`, Kali)
+
+All five previously unaudited community Qubes OS tools and template recipes were cloned, audited line by line for trust boundaries and attack surface, evaluated with EXP-U7's qrexec policy matrix where applicable, and verified live on Qubes OS 4.3.2 (bare-metal `perf3bm`, KSM off; nested `aws4` `lab1`, KSM on at L0; nested `e2e1` `lab2`, KSM on at L0).
+
+One verified cross-boundary security vulnerability was confirmed with a live bare-metal three-arm proof: in **`slchris/qubes-air`** and its companion **`slchris/qubes-salt-config`**, the documented dom0 qrexec policies (`30-qubes-air.policy:68` and `grpc-policy.sls:161`) explicitly allow local callers to invoke `qubesair.SSHProxy` and `qubesair.GrpcProxy` directly on the relay qube, bypassing every `ask` prompt (`qubesair.Exec`, `qubesair.FileCopy`, `qubesair.Deploy`, `qubes.StartApp`), every `deny` rule (`qubesair.UnlockData`, `qubesair.RekeyData`), and `@tag:remote-zone` scoping. Removing those direct `allow` lines closed all five tested bypasses (`Request refused`, exit `126`) while keeping all four legitimate RemoteVM calls working (exit `0`).
+
+The remaining four targets surfaced real supply-chain, policy-documentation, trust-scope, and operational defects that stay **tracker-only** under the 14 Dec non-security rule and forum-recipe policy. Zero duplicate submissions were found across `/srv/qubes-lab/t
+######## EXP-U2
+SUMMARY.md covered-clean.md finding-01 finding-02 finding-03 finding-04 finding-05 finding-06 findings.json 
+# EXP-U2 Summary: Dom0 Block/Storage Auto-Probing & R4.3 Device API v2 Audit
+
+Audited shipped Qubes OS 4.3.2 (`perf3bm` bare-metal dom0 + `e2e1-dom0` standard Anaconda dom0) and current upstream `release4.3` / `main` across dom0 `udev`/`blkid`/`lvm2`/`udisks2`/`mdadm`/`btrfs`/`cryptsetup` block filtering, storage pool drivers (`lvm_thin`, `file-reflink`, `file`, `zfs`, `kernels`), and the R4.3 Device API v2 boundary (`qubes/device_protocol.py`, `qubes/devices.py`, `qubes/ext/{block,pci,admin,utils}.py`, `qubes-app-linux-usb-proxy`, `qubes-core-admin-client`, `qui-devices`, `qubes-device-agent`).
+
+## Confirmed New Findings (Ranked)
+
+| ID | Severity | Component | Boundary Crossed | Config | Evidence Tier | Verification Result |
+|---|---|---|---|---|---|---|
+| `EXP-U2-01` | **MEDIUM** | `qubes-app-linux-usb-proxy` (`4.3.6` / `main`), `qubes-core-admin` (`4.3.53` / `main`), `qubes-core-admin-client` (`4.3.36` / `main`) | Compromised `sys-usb` QubesDB `/qubes-usb-devices/<port>/interfaces` -> `dom0` `qubesd` (unhandled `ProtocolError` kills starting VMs with wildcard-port USB assignments & breaks `Available`/`on_qdb_change`) + uppercase/overlong hex bypasses `DeviceCategory` & `devices_denied` | Default (`sys-usb`) | Harness (`pytest` against real upstream modules) + read-only `perf3bm` RPM check | Pre-fix `3/3 FAIL` -> Post-fix `3/3 OK` (`58/58` + `63/63` + `15/15` upstream tests pass) |
+| `EXP-U2-02` | **MEDIUM** | `qubes-core-admin-linux` (`4.3.26` / `main`), dom0 `/etc/lvm/lvm
+######## EXP-U2-ver
+SUMMARY.md assemble.sh build01.sh build03.sh build05.sh buildrpm.sh mkpatch01.py mkpatch03.py mkpatch05.py mkpv.sh mksrc.sh patches prep.sh proof rpms unit.sh verdicts.json 
+# EXP-U2-ver: adversarial verification of the six EXP-U2 candidates
+
+Verifier lane for `EXP-U2` (12 Dec 2026). Every candidate was attacked first, then re-tested on real systems.
+Two of six survive as real bugs with a fix proven on bare metal, one survives but is already reported upstream
+by someone else, and three are downgraded. Nothing here is a QSB-class issue. Nothing was posted anywhere.
+
+## Result
+
+| ID | Verdict | What is really true | Tag | Recommendation |
+|---|---|---|---|---|
+| EXP-U2-01 | CONFIRMED_E2E, but a duplicate; sub-claims DOWNGRADED | A non-hex `interfaces` value from a USB backend breaks `qvm-usb list` and stops qubes with a USB assignment from starting. Already open upstream as QubesOS/qubes-issues#11339 (4 Dec, another reporter, `P: default`). The "`devices_denied` bypass" is not a boundary. | `[bug:mid]` | PR only, as a fix for #11339. No new issue. |
+| EXP-U2-02 | DOWNGRADED | The missing `system.devices` on perf3bm is our own lab change (`INFRA2/prep-image.sh` deletes it). Stock installs have the file and dom0 lvm does not read the guest PV. EXP-U2's patch does not build. | none (hardening at most) | Tracker only. |
+| EXP-U2-03 | CONFIRMED_E2E, with two corrections | A `--required` block assignment skips the attach-time checks: a device the backend marks read-only is attached writable, and starting the qube takes the device away from another running qube that has it mounted. | `[bug:mid]` | PR only (the PR carries the explanation). |
+| EXP-U2-04 | 
+######## EXP-U51-01-FABLE
+NOTES.md PLAN.md STATUS SUMMARY.md checks council-in dupcheck.sh lab-scripts logs patch plan-checks plan-evidence.md planned proof-for-publish queue-item-EXP-U51-01-FABLE-issue.json queue-item-EXP-U51-01-FABLE-pr.json tracker-notes 
+# EXP-U51-01-FABLE: summary
+
+The submission for finding EXP-U51-01 goes out as two posts, in this order. The council chose the order in round 7, and all three critics agreed. The ticket is posted: the judge opened it as QubesOS/qubes-issues#11416 on 15 Dec at 12:49:46 UTC (https://github.com/QubesOS/qubes-issues/issues/11416). The PR on QubesOS/qubes-mgmt-salt-dom0-virtual-machines, with `Fixes QubesOS/qubes-issues#11416`, is queued now as `JUDGE-QUEUE/items/EXP-U51-01-FABLE-pr.json`. Nothing was posted, pushed or mailed from this lane. The model record at the end says which model did each step.
+
+## What goes where
+
+1. Posted: `EXP-U51-01-FABLE-issue`, opened by `post_apply.py` as QubesOS/qubes-issues#11416 (`JUDGE-QUEUE/done/EXP-U51-01-FABLE-issue.md`). In the GitHub snapshot of 13:08 UTC it is open, with the labels `P: default` and `needs diagnosis`, and has no comment and no linked item.
+   - Template: "Bug report (Markdown template)". `post_apply.py` `qubes_issues_template()` gives this template for a `[sec:low]` title; it gives the Minor one only to `[bug:low]`.
+   - Title: `sys-gui keeps global write access after its permissions are lowered to ro [sec:low]`.
+   - Body: `planned/issue-body.md`, sha256 `67b29796de7f824e722555f666c604cf68a10b5cc4cceea702f433462e54b402`. It has no placeholder. It links the published test record at tracker commit `001b2a06`.
+   - It has no `PR:` line and gets no later edit, because the PR's `Fixes` line links the two.
+   - No @ben-grande men
+######## UPSTREAM-DELTA-GAP-20261216
+NOTES.md STATUS SUMMARY.md raw 
+# Upstream delta gap review, 16 Dec 2026 (08:55 to 21:45 UTC)
+
+None of the 23 commits adds or changes a path on which a qube or a disposable can read or change another qube or dom0, so this lane has no leads. Five of our pull requests were merged exactly as we pushed them. The commits on `main` are our signed heads with the trees our shape reviews recorded. Marek's merge commits add nothing: each merge tree equals the tree `git merge-tree` computes from its two parents.
+
+The five open pull requests of ours in these repositories merge cleanly into the new tips. Their own tests pass on the merge result, so none needs a rebase or a new proof. Four held judge-queue items are obsolete now, because their pull request was merged or their issue closed. Three held non-security new pull requests are kept in the tracker by the 14 Dec stop: the 8753 and 10896 Global Config fixes and the pdf output symlink fix. They still apply cleanly, and on the new tips each one's own tests fail without its fix, so the bugs are still there. The 8753 fix patches the same function as #345 and would need a rebase before it could go out.
+
+Scope: the six ranges of the brief, all on `origin/main` of the clones made at 21:45 UTC on the aws host (`raw/range-commits.tsv`). At about 22:00 UTC, `git ls-remote` against GitHub showed the same tips and the same heads for our pull requests (`raw/ls-remote.txt`). qubes-builderv2 is covered by UPSTREAM-DELTA-REVIEW-20261216 and is not repeated here. Line numbers are at
+######## EXP-U14
+STATUS SUMMARY.md addendum-2026-12-15-policy-sort-and-mic-guard.md covered-clean.md finding-01 finding-02 finding-03 finding-04 finding-05 findings.json logs 
+# EXP-U14 Summary: Deep Defensive Audit of `QubesOS/qubes-manager` & `QubesOS/qubes-desktop-linux-manager`
+
+## 1. Scope & Baselines Verified
+
+- **Shipped Qubes OS R4.3.2 verification** (`logs/dom0-r4.3.2-packages.txt`, `aws3-lab-dom0` `boot_id` `ad2c0b25-3d68-41b2-aed9-295fd7370e9e`, `Qubes release 4.3.2 (R4.3)`):
+  - `qubes-manager-4.3.25-1.fc41.noarch` (`rpm -V` clean)
+  - `qubes-desktop-linux-manager-4.3.26-1.fc41.noarch` (`rpm -V` clean)
+- **Upstream `main` & `release4.3` SHAs audited line by line**:
+  - `QubesOS/qubes-manager`: `main` `55a87fe7ae5d91a0c8fa263dd2f06791cd19e06b`, `origin/release4.3` `15f8d8e193098c703ccc703bbf59cc2861ac139f` (`v4.3.25-1`)
+  - `QubesOS/qubes-desktop-linux-manager`: `main` `364dc8a94d3d22c4073ce9b1b4dc08d3e1d7e9f2`, `origin/release4.3` `abed786495fbef3cb4471bd33cb496847d35233f` (`v4.3.26`)
+- **Duplicate screening**: Cross-checked `/srv/qubes-lab/tracker` (`advisories/` `01..65`, `docs/historical-qsb-gap-components.md`), `EXP-U1..U24`, `IF1..IF7`, `ACTIONS.md`, and live GitHub issues/PRs on `QubesOS/qubes-manager`, `QubesOS/qubes-desktop-linux-manager`, and `QubesOS/qubes-issues`. Zero duplicates included (8 previously covered or active-PR items are accounted for in `covered-clean.md` section 2).
+
+## 2. Ranked Table of Confirmed Non-Duplicate Findings
+
+| ID | Severity | Component | Boundary / Impact | Config | Evidence Tier & PoC Result | Upstream Disposition (`qubes-devel` steer) |
+|---|---|---|---|---|---|---|
+| `EXP-U14-01` | `LOW` (non-QS
+######## EXP-U34
+LAB.md PROGRESS.md STATUS SUMMARY.md bringup covered-clean.md findings.json image install-sources regression work xsa 
+# EXP-U34: a nested lab running the R4.4 development packages, and the regression set on it
+
+**Result:** a Qubes OS R4.4 development system ("Qubes release 4.4.1 (Rdevel)") was installed from the signed weekly
+development ISO, updated from `rdevel/current-testing` (no package built by us), verified through bring-up, and
+saved as a read-only base image that other lanes can overlay (`/srv/e2e/base/base-r44dev-20261214.qcow2`, 28.9 GB,
+sha256 `bba5bd4beff5cdb84ec065417e5159522a4083bb9e9114b6d6421305249eff1b`; usage: `LAB.md`). On that running system,
+the four Xen fixes from EXP-U16 finding 01 (XSA-524, 525, 535, 543) are confirmed missing in the installed and
+running hypervisor. Across the 19 in-scope open PRs in the regression set, **18 still reproduce on `main`**, **1 does
+not apply** on this lab (`qubes-core-agent-linux#712`, Arch Linux only), and **0 are already fixed on `main`**. No
+new security regression unique to `main` was found in this set.
+
+Evidence tier for all live runs: nested Qubes lab (QEMU/KVM on `aws4`, emulated VT-d), KSM on at L0. Host CPU steal
+reached ~60% on `aws4` during part of the regression pass; see Section 5.
+
+## 1. How R4.4 can be installed today (`install-sources/README.md`)
+
+There is no R4.4 release, release candidate, or `r4.4` repository as of 14 Dec 2026. The development version is
+published as `devel` (`rdevel` in repository URLs): dom0 and VM packages sit in `rdevel/current-testing` (`current`
+and `security-testing` are empty), templates in `
+######## EXP-U57
+NOTES.md STATUS SUMMARY.md correction covered-clean.md findings.json issue-body-handoff.md logs-raw probes proof-for-publish ref source-review.md tracker-fix 
+# EXP-U57: independent check of the numbers we posted on QubesOS/qubes-issues#11369
+
+Most posted results hold, but one doesn't. On the same Xeon E-2386G, the HWP `performance` preset doesn't close the cross-core frequency channel: a receiver that sleeps between short reads still decoded 59 to 64 of 64 bits at 5 bit/s in nine runs. Our comment says `performance` "closes it" because the first measurements used a receiver that keeps its core busy through a 150 ms window per bit, which gets 34 of 64 there. I rebuilt that receiver from the first record's source and reproduced its 34 of 64.
+
+The lock-hardening figures can't be confirmed or refuted with these boots. Against a fresh stock boot, lock hardening was again 1.2% slower on the one-thread loop, but a stock boot that had been up 21 hours with another test's idle qube was as slow. Xen 4.22 (qubes-vmm-xen `main`) has no lazy FPU at all, so the FPU item applies to R4.3 only. A corrected comment text, a proof folder and a fix of the first record are prepared, and an in-place edit item is queued (details below).
+
+## Verdict table
+
+| Item | Posted (comment 7690500383) | Measured here (perf3bm, bare metal, KSM off) | Verdict |
+|---|---|---|---|
+| Lazy FPU, eager forced off, covert | 64/64 at 20 bit/s, 61/64 at 200 bit/s | 64/64 at 20 bit/s (4 runs); 60 and 62/64 at 200 bit/s with a sender that stays runnable (the first record's design); 18 and 38/64 with a sender that sleeps for a 0 | confirmed |
+| Lazy FPU, passive AVX2 and SHA-51
+######## EXP-U5
+SUMMARY.md covered-clean.md finding-01 finding-02 finding-03 findings.json 
+# EXP-U5: dom0 Desktop, Lock-Screen, Icon Parsing & PipeWire Audio Boundary (Qubes OS 4.3.2)
+
+Defensive source-code and shipped-configuration review of Qubes OS 4.3.2's dom0 screen-lock/X11 isolation, icon/`.desktop`/notification conversion pipeline, desktop GTK/Qt widgets, and PipeWire audio boundary uncovered **three confirmed bugs** (one live microphone detachment desynchronization bug on `netvm` changes, one guest-triggerable `asyncio.LimitOverrunError` crash across all dom0 `EventsDispatcher` desktop daemons/widgets, and one missed R4.3 security-hardening cherry-pick in `icon-receiver`), each verified before and after with minimal maintainer-view fixes. All other audited lock-screen, image/icon conversion, notification markup, and PipeWire vchan surfaces held up cleanly. Nothing was posted publicly.
+
+## Ranked Confirmed Findings
+
+| ID | Severity | Component (Shipped R4.3.2) | Boundary Crossed | Config | Evidence Tier | Before -> After Result |
+|---|---|---|---|---|---|---|
+| `EXP-U5-01` (`finding-01`) | **MEDIUM** (`[bug:mid]`, non-QSB privacy/revocation desync) | `qubes-gui-dom0-4.3.20-1.fc41` (`qubesguidaemon/mic.py`) + `qubes-core-dom0-4.3.53-1.fc41` + `pacat-simple-vchan` | Guest <-> dom0 AudioVM microphone revocation state (dom0 UI/CLI shows detached & rejects detach after `netvm` change while qube keeps recording) | Default (`audiovm=dom0`) | Live bare-metal R4.3.2 (`KSM=0`) before & after + unit tests (`main` & `release4.3`) | **Before:** `netvm` change deletes `/
+######## L2-e2e-gui
+SUMMARY.md build debs harness lanework logs proof raw rpms status.json vmextra3 
+# Lane L2 (dom0 GUI, audio and widgets): end-to-end proofs
+
+All runs on bare-metal perf2bm (Qubes OS 4.3.2, Xen 4.19.6-7, dom0 kernel 6.18.64-1.qubes.fc41, boot_id 2b9452b8-8c8e-474c-81a2-e988c10e27da, KSM off). Package freshness against current + security-testing was not checked.
+
+| PR | status | proof | PR body | result |
+|---|---|---|---|---|
+| QubesOS/qubes-gui-daemon#191 | FULL | [README](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/1f8acb868b68e984072503295b2cdadd4d61010f/proofs/QubesOS__qubes-gui-daemon__191/README.md) | edited (before rule 6b) | base aborts on 1000-value or empty-element -p lists; PR sets values / clean error |
+| QubesOS/qubes-gui-daemon#193 | FULL | [README](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/fc0fa85e9c9f56c82ab6ee65e5ff78dd9648e828/proofs/QubesOS__qubes-gui-daemon__193/README.md) | spec ready (pending-edits/at193.json), not posted (rule 6b) | main 5/5 framed windows turned override-redirect (70.8% title covered), PR 0/5; normal windows/menus fine |
+| QubesOS/qubes-gui-daemon#195 | FULL | [README](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c2ab57bd89461159d7f2d9ecc1aad4f1a0e2312e/proofs/QubesOS__qubes-gui-daemon__195/README.md) | not posted (rule 6b) | dom0 semodule Failed with 4.3.20/main, PR installs; same rules/behaviour in an enforcing qube |
+| QubesOS/qubes-core-admin-linux#250 | FULL | [README](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/79b5d748342d356a2da9adb4b13c4ff
+######## EXP-U36
+NOTES.md STATUS SUMMARY.md asan covered-clean.md finding-01 finding-02 finding-03 finding-04 finding-05 finding-06 findings.json lab logs run 
+# EXP-U36 Summary: Live R4.4 (`main`) Audit of Deferred Templates, `qubes.Log`, `vm-config`, Preloaded Disposables, and Main-Only `qubesd` Changes
+
+Defensive live and sanitizer-backed audit of Qubes OS R4.4 (`main`) features in a private overlay (`u36` on `aws4`, QEMU/KVM, 8 vCPU, 16 GiB RAM, KSM on at L0, dom0 `boot_id=dd0eb0cf-7552-4e84-ad92-4d162043bd03`) of the EXP-U34 R4.4 development base image (`/srv/e2e/base/base-r44dev-20261214.qcow2`), paired with a 3,986-run ASan+UBSan harness for `vm-log.c` on `aws2` (`boot_id=e8ad5338-df7d-4ce8-b79d-67546ebeb636`). No timing or memory-accounting benchmark claims are made from the KSM-enabled nested host. Nothing was posted, pushed, mailed, or sent to Matrix.
+
+## Installed & Upstream Versions Verified
+
+- **Live dom0 (`u36`):** Qubes release 4.4.1 (`Rdevel`), `qubes-core-dom0-4.4.1-1.96.fc41` (all 16 scope Python files byte-identical to `qubes-core-admin` `main` `e4f81ba169bc`; upstream head `a9419362d5b9` also read, differing only by `54618967` `_check_reboot_counter` fix in `qubesvm.py`; compared against `release4.3` `d092db8bd99f`), `qubes-core-admin-addon-whonix-4.4.0-1.4.fc41` (byte-identical to `main` `cc2b3689`), `qubes-core-admin-addon-kicksecure-4.3.2-1.6.fc41` (upstream `main` `a889f199` also read), `qubes-core-qrexec-dom0-4.4.2-1.23.fc41`, `python3-qubesadmin-4.4.3-1.64.fc41`, `xen-hypervisor-4.22.0-1.18.fc41`, kernel `6.18.66-2.qubes.33.fc41` (`logs/00-lab-identity.md`, `logs/00-lab-versions.log`).
+- **Live Fedora 44 te
+######## EXP-U63
+NOTES.md STATUS SUMMARY.md covered-clean.md finding-01 finding-02 finding-03 finding-04 finding-05 finding-06 findings.json logs proof-for-publish scripts verify 
+# EXP-U63 summary: independent live re-run of EXP-U36's R4.4 findings (15 Dec 2026)
+
+All six EXP-U36 findings reproduce live on current `main`. Finding 01 holds as a security issue in all three directions tested, with a three-arm test of a fix, and its planned issue text is ready for the writer and the priority judge (not queued). Findings 02 to 06 are reliability bugs and stay tracker notes. 03 needed forced timing; 04, 05 and 06 are narrowed in places. GPT 6.3 Astra, the third family, read the code and logs of 01 and 02 and found every claim supported, with narrowings and no refutation.
+
+## Verdict table
+
+| Finding | What breaks | This run | Tier | Against EXP-U36 / EXP-U36-ver | Kind (proposed) | Handling |
+|---|---|---|---|---|---|---|
+| 01 | A template change on a running qube moves the Whonix and Kicksecure tags at once, so dom0 policy decides its calls by the template it is not running | Whonix to Fedora: `qubes.GetDate` refused, then answered; OpenURL to `personal` refused, then the dom0 prompt; OpenInVM and StartApp policy deny to ask. Fedora to Whonix: dom0 denied `sdwdate-gui.ConnectCheck` before, and `sys-whonix` answers it after. Kicksecure add-on, both ways. Test-only guard: symptoms gone, must-keep-working list intact, symptoms back after the revert | live (nested R4.4) + source | matches; narrows `ID=debian` on Whonix 18 and `whonix.NewStatus` (no such gateway service, rc 127); adds the qube's own sdwdate-gui breaking (one dom0 denial per second), the live pro
+######## EXP-U23-ver
+STATUS SUMMARY.md f01 f04 proof 
+# EXP-U23-ver: Independent Adversarial Verification of EXP-U23
+
+Independent end-to-end verification of `EXP-U23` against latest upstream `QubesOS/qubes-core-admin` `main` (`e4f81ba169bc5cd467c26ab9cf7f2970497a07af`), `release4.3` (`d092db8bd99f77b08eefa6e63e39b3313c26db34`, 4.3.55), and shipped Qubes OS 4.3.2 (`qubes-core-dom0-4.3.53-1.fc41.noarch`, `qubes-core-admin-client-4.3.36-1.fc41.noarch`, `qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64`, Xen `4.19.6`).
+
+Live three-arm verification and must-keep-working regressions ran on bare-metal Qubes OS 4.3.2 (`perf2bm`, KSM off `DOM0_KSM=0`, `boot_id=2b9452b8-8c8e-474c-81a2-e988c10e27da`; `EXP-U23-04` Vector A also independently reproduced on a fresh nested Qubes OS 4.3.2 lab `u23v` on `aws3`, `boot_id=4c330517-1b31-46f4-89ac-ab8c2fe423ff`). Three-arm unit tests (`python3 -B -m pytest`), `black -l 80 --check`, `pylint`, `mypy`, and `release4.3` cherry-pick checks ran against `main` `e4f81ba1` on `aws4` (`boot_id=f5499e3c-8777-430a-b19c-e05bdad32330`).
+
+## Verdict table
+
+| finding | verdict | evidence tier | kind:priority | where it should go | proof permalink |
+|---|---|---|---|---|---|
+| `EXP-U23-01` (`qubes/ext/backup_restore.py`: paranoid restore lets restored qube set `default_dispvm` to any existing host disposable template) | confirmed (priority downgraded `mid` -> `low` per user's 14 Dec 04:19Z steer on paranoid-restore rarity) | Bare-metal Qubes OS 4.3.2 (KSM=0) live 3-arm E2E + 3 live regressions + `main` `e4f81ba1` 3-arm u
+######## COVERAGE-MAP-UPDATE-20261217
+OPEN.md STATUS SUMMARY.md out 
+# COVERAGE-MAP-UPDATE-20261217: summary
+
+Done at 17 Dec 2026 about 14:50 UTC. Internal bookkeeping only: nothing was posted, mailed, pushed or queued, no queue item changed, no subagent started, nothing went to Matrix.
+
+## What changed
+
+| File (on aws, R = /srv/qubes-lab/runs/completion-20261212) | Change |
+|---|---|
+| R/COVERAGE-GAPS-20261217/PLAN.md | In place (old copy `PLAN.md.prev-20261217T1450Z`): new status column "17 Dec 14:45", one round-5 evidence line on 15 rows, updated counts (covered 94, partly 2, uncovered 0, hardware-only 1, tracker-only 1, total 98), a round-5 paragraph, a state note under section 5, and a method line in section 6 |
+| R/COVERAGE-GAPS-20261217/GAPS-STATUS-20261217.md | New: per ranked gap the review and verifier lanes, finished-message model counts, each lead with its verdict and the verifier's line, the state of each confirmed finding, and all sends of 17 Dec |
+| R/SUBMISSION-GAP-20261217/TABLE.md | In place (old copy `TABLE.md.prev-20261217T1450Z`): 13 findings moved to Submitted with links or Message-IDs, 3 round-5 findings added as Held, counts 101 = 3 open + 4 held + 67 submitted + 13 mailed early + 14 fixed, D1, D2 and D4 marked resolved, action list rewritten |
+| R/COVERAGE-MAP-UPDATE-20261217/OPEN.md | New: what still lacks a review, a cross-family verifier or a submission decision |
+
+Copies of all four files are in this lane dir under `out/`.
+
+## Main results
+
+- A2 (finished review): 6 of 7 ranked gaps. EXP-U69 has only a source pass 
+######## EXP-U38-FABLE-PATCH
+DIFF-FROM-VERIFIER-PATCH.md STATUS SUMMARY.md bundles council facts-for-pr-text.md logs notes proof-for-publish queue-item.before-pr-text.json queue-item.before-this-lane.json queue-item.json queue-item.superseded.json tracker-notes 
+# EXP-U38-FABLE-PATCH: final patch for EXP-U38-01 in QubesOS/qubes-manager
+
+Done. The final patch is written by Claude Fable 5.2, proven end to end on Qubes OS 4.3.2, its council
+record is clean, and it is queued for a judge. Nothing was pushed or posted by this lane.
+
+The fix: one new helper, `utils.escape_for_rich_text()`, escapes text from other qubes and wraps it in a
+`pre-wrap` span, and the six places that put such text into Qt rich text call it. The seventh place, the
+output of a failed template operation, stays the plain text the dialog already shows and gets only its red
+error line appended.
+
+| What | Value |
+|---|---|
+| Commit | `f0808070d18cef6d120f7eaa37c4485c6793fd12`, "Show text from other qubes as plain text", on `main` `55a87fe7ae5d91a0c8fa263dd2f06791cd19e06b` |
+| Tree (the judge pushes only this) | `d9ac6b060d33fa877824d5f762662afb4c1da910` |
+| Bundle | `bundles/qubes-manager-escape-rich-text.bundle`, ref `fix/escape-rich-text-qube-strings`; author and committer `faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>`, unsigned, no trailers |
+| Patch | `bundles/0001-Show-text-from-other-qubes-as-plain-text.patch` |
+| Size | 9 files, 141 insertions, 13 deletions; outside tests and the two package lists 24 added, 13 removed |
+| Queue item | `JUDGE-QUEUE/items/EXP-U38-FABLE-PATCH-qubes-manager-escape-rich-text-pr.json` (new id, see "Queue") |
+| Proof folder to publish | `proof-for-publish/QubesOS__qubes-manager__escape-rich-text-qube-strings/` |
+| C
+######## IF7
+STATUS SUMMARY.md artifacts planned proof triage.md 
+# Lane IF7 Summary — User-Reported Storage, Backup & Disposable Fixes
+
+Status: `done` (2 fully proven fixes queued for judge review; nothing posted directly; private lab `if7` destroyed and build host cleaned up).
+
+## Triage Summary
+
+Full candidate table: `/srv/qubes-lab/runs/completion-20261212/IF7/triage.md` (33 issues evaluated across all open `C: core`, `C: storage`, `affects-4.3`, `diagnosed`, `help wanted`, and targeted backup/pool/volume/disposable searches).
+
+- Claimed under `flock` in `/srv/qubes-lab/runs/completion-20261212/ISSUE-FIX-CLAIMS.txt`:
+  - `QubesOS/qubes-issues#8188` (`qubes-core-admin-client`)
+  - `QubesOS/qubes-issues#9855` (`qubes-core-admin`)
+
+## Delivered Fixes
+
+### 1. `QubesOS/qubes-issues#8188` — `qvm-pool ls` crashes if it can't get info about some pool
+- Repository & branch: `QubesOS/qubes-core-admin-client`, branch `fix/qvm-pool-list-broken-pool` (unsigned commit `9b69c4a87e8c6e67a9458ead79a72936c1f6daa2` on `origin/main` `9bd168a0`, clean cherry-pick `1100e85a` on `origin/release4.3` `57a4b6c6`).
+- Change: catch `qubesadmin.exc.QubesException` per pool in `qvm_pool.list_pools()` and `qvm_pool_legacy.list_pools()`, print a warning to stderr, show `(error)` in the `DRIVER` column, and continue listing working pools (`artifacts/qubes-core-admin-client-8188.patch`, `artifacts/qubes-core-admin-client-8188.bundle`).
+- Live E2E proof (nested Qubes OS 4.3.2 lab, KSM on at L0, dom0 `boot_id` `aee693a0-2753-4b96-8692-e8e67314f7e2`, kernel `6.18.64-1.
+######## IF8
+STATUS SUMMARY.md patches planned proof triage.md 
+# Lane IF8 Summary: User-Reported Audio/GuiVM/Windows/Kernel Issue Fixes
+
+## Result
+
+Two existing user-reported `C: audio` bugs (`QubesOS/qubes-issues#10960` and `QubesOS/qubes-issues#10313`) were reproduced end to end on stock Qubes OS 4.3.2, fixed with minimal patches against `QubesOS/qubes-core-admin-client` `main` (`9bd168a0688eb48ff711a45994b393adcb1d9945`), verified with rebuilt native RPMs + live 440 Hz PCM audio capture + regression checks + fail-before/pass-after unit tests + `pylint 10.00/10`, published to the public tracker, and queued in `JUDGE-QUEUE/items/`. Full triage of 31 open unassigned issues is in `triage.md`.
+
+## Fix 1: QubesOS/qubes-issues#10960 (Audio broken when restarting lightdm)
+
+- Target: `QubesOS/qubes-core-admin-client` (`main` `9bd168a0`), file `qubesadmin/tools/qvm_start_daemon.py` (+ tests in `qubesadmin/tests/tools/qvm_start_daemon.py`).
+- Root cause: `pacat-simple-vchan` dies on `SIGTERM` during `systemctl restart lightdm.service` without removing `/var/run/qubes/pacat.<xid>`. After re-login, `qvm-start-daemon` checks `os.path.exists()` on that stale pidfile, logs `AUDIO process exists. Skipping.`, and never restarts `pacat-simple-vchan`.
+- Fix: Probe the advisory `flock` lock that `pacat-simple-vchan` holds on `/var/run/qubes/pacat.<xid>` (`is_pacat_running()` in `start_audio()`, and the same lock guard in `cleanup_pacat_process()` before `os.kill()`).
+- Live before/after (`logs/10960-before-stock.log`, `logs/10960-after-and-regression.log`

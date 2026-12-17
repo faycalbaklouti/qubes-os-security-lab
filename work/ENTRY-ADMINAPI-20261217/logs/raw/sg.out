@@ -1,0 +1,528 @@
+#### admin-global-permissions anywhere
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/sys-gui.sls:3:        admin-global-permissions: 'rwx'
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/sys-gui-gpu.sls:17:        admin-global-permissions: 'rwx'
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/sys-gui-vnc.sls:17:        admin-global-permissions: 'rwx'
+./qubes-mgmt-salt-dom0-virtual-machines@main/qvm/template-gui.jinja:64:{% if salt['pillar.get']('qvm:' + vmname + ':admin-global-permissions') == 'ro' %}
+./qubes-mgmt-salt-dom0-virtual-machines@main/qvm/template-gui.jinja:74:{% if salt['pillar.get']('qvm:' + vmname + ':admin-global-permissions') == 'rwx' %}
+./<email>/pillar/qvm/sys-gui.sls:3:        admin-global-permissions: 'rwx'
+./<email>/pillar/qvm/sys-gui-gpu.sls:17:        admin-global-permissions: 'rwx'
+./<email>/pillar/qvm/sys-gui-vnc.sls:17:        admin-global-permissions: 'rwx'
+./<email>/qvm/template-gui.jinja:62:{% if salt['pillar.get']('qvm:' + vmname + ':admin-global-permissions') == 'ro' %}
+./<email>/qvm/template-gui.jinja:72:{% if salt['pillar.get']('qvm:' + vmname + ':admin-global-permissions') == 'rwx' %}
+./qubes-mgmt-salt-dom0-virtual-machines@master/pillar/qvm/sys-gui.sls:3:        admin-global-permissions: 'rwx'
+./qubes-mgmt-salt-dom0-virtual-machines@master/pillar/qvm/sys-gui-gpu.sls:17:        admin-global-permissions: 'rwx'
+./qubes-mgmt-salt-dom0-virtual-machines@master/pillar/qvm/sys-gui-vnc.sls:17:        admin-global-permissions: 'rwx'
+./qubes-mgmt-salt-dom0-virtual-machines@master/qvm/template-gui.jinja:64:{% if salt['pillar.get']('qvm:' + vmname + ':admin-global-permissions') == 'ro' %}
+./qubes-mgmt-salt-dom0-virtual-machines@master/qvm/template-gui.jinja:74:{% if salt['pillar.get']('qvm:' + vmname + ':admin-global-permissions') == 'rwx' %}
+#### main sys-gui.sls
+# -*- coding: utf-8 -*-
+# vim: set syntax=yaml ts=2 sw=2 sts=2 et :
+##
+# qvm.sys-gui
+# ===========
+##
+{{ salt['pillar.get']('qvm:sys-gui:template', 'fedora-44-xfce') }}:
+  qvm.template_installed: []
+{% if 'psu' in salt['pillar.get']('qvm:sys-gui:dummy-modules', []) or 'backlight' in salt['pillar.get']('qvm:sys-gui:dummy-modules', []) %}
+sys-gui-installed:
+  pkg.installed:
+    - pkgs:
+{% if 'psu' in salt['pillar.get']('qvm:sys-gui:dummy-modules', []) %}
+      - dummy-psu-sender
+{% endif %}
+{% if 'backlight' in salt['pillar.get']('qvm:sys-gui:dummy-modules', []) %}
+      - dummy-backlight-dom0
+{% endif %}
+{% endif %}
+{% from "qvm/template.jinja" import load -%}
+{% from "qvm/template-gui.jinja" import gui_common -%}
+{% load_yaml as defaults -%}
+name:          sys-gui
+present:
+  - label:     black
+  - maxmem:    4000
+  - template:  {{ salt['pillar.get']('qvm:sys-gui:template', 'fedora-44-xfce') }}
+prefs:
+  - netvm:     ""
+  - guivm:     dom0
+  - audiovm:   dom0
+  - autostart: true
+service:
+  - enable:
+    - guivm
+    - guivm-gui-agent
+{% if 'psu' in salt['pillar.get']('qvm:sys-gui:dummy-modules', []) %}
+    - dummy-psu
+{% endif %}
+{% if 'backlight' in salt['pillar.get']('qvm:sys-gui:dummy-modules', []) %}
+    - dummy-backlight
+{% endif %}
+features:
+  - enable:
+    - gui-allow-fullscreen
+    # Consider enabling servicevm for sys-gui family
+  - set:
+    # don't intercept those at dom0, let guivm see them
+    - gui-secure-copy-sequence: none
+    - gui-secure-paste-sequence: none
+{%- endload %}
+/usr/share/xsessions/sys-gui.desktop:
+  file.managed:
+    - contents: |
+        [Desktop Entry]
+        Name=GUI Domain (sys-gui)
+        Exec=qubes-guivm-session sys-gui
+        Type=Application
+{{ load(defaults) }}
+{{ gui_common(defaults.name) }}
+#### main sys-gui-vm.sls
+# -*- coding: utf-8 -*-
+# vim: set syntax=yaml ts=2 sw=2 sts=2 et :
+##
+# qvm.sys-gui-vm
+# ==============
+##
+# WIP: currently use default user 'user'
+{% for autostart in ['nm-applet'] %}
+/home/user/.config/autostart/{{autostart}}.desktop:
+  file.managed:
+    - user: user
+    - mode: 640
+    - makedirs: True
+    - contents: |
+        [Desktop Entry]
+        Hidden=true
+{% endfor %}
+#### main sys-gui-vnc.sls
+# -*- coding: utf-8 -*-
+# vim: set syntax=yaml ts=2 sw=2 sts=2 et :
+##
+# qvm.sys-gui-vnc
+# ===============
+##
+{{ salt['pillar.get']('qvm:sys-gui-vnc:template', 'fedora-44-xfce') }}:
+  qvm.template_installed: []
+{% if 'psu' in salt['pillar.get']('qvm:sys-gui-vnc:dummy-modules', []) or 'backlight' in salt['pillar.get']('qvm:sys-gui-vnc:dummy-modules', []) %}
+sys-gui-vnc-installed:
+  pkg.installed:
+    - pkgs:
+{% if 'psu' in salt['pillar.get']('qvm:sys-gui-vnc:dummy-modules', []) %}
+      - dummy-psu-sender
+{% endif %}
+{% if 'backlight' in salt['pillar.get']('qvm:sys-gui-vnc:dummy-modules', []) %}
+      - dummy-backlight-dom0
+{% endif %}
+{% endif %}
+{% from "qvm/template.jinja" import load -%}
+{% from "qvm/template-gui.jinja" import gui_common -%}
+{% load_yaml as defaults -%}
+name:          sys-gui-vnc
+present:
+  - label:     black
+  - maxmem:    4000
+  - template:  {{ salt['pillar.get']('qvm:sys-gui-vnc:template', 'fedora-44-xfce') }}
+prefs:
+  - netvm:     ""
+  - guivm:     dom0
+  - audiovm:   ""
+  - autostart: true
+service:
+  - enable:
+    - lightdm
+    - guivm
+    - guivm-vnc
+{% if 'psu' in salt['pillar.get']('qvm:sys-gui-vnc:dummy-modules', []) %}
+    - dummy-psu
+{% endif %}
+{% if 'backlight' in salt['pillar.get']('qvm:sys-gui-vnc:dummy-modules', []) %}
+    - dummy-backlight
+{% endif %}
+{%- endload %}
+{{ load(defaults) }}
+{{ gui_common(defaults.name) }}
+#### main sys-gui-vnc-vm.sls
+# -*- coding: utf-8 -*-
+# vim: set syntax=yaml ts=2 sw=2 sts=2 et :
+##
+# qvm.sys-gui-vnc-vm
+# ==================
+##
+/rw/config/rc.local:
+  file.append:
+    - text: |
+        sudo usermod -p '{{ salt['pillar.get']('qvm:sys-gui-vnc-vm:password-hash', '!') }}' user
+#### main sys-gui-gpu.sls
+# -*- coding: utf-8 -*-
+# vim: set syntax=yaml ts=2 sw=2 sts=2 et :
+##
+# qvm.sys-gui-gpu
+# ===========
+##
+sys-gui-gpu-template:
+  qvm.template_installed:
+    - name: {{ salt['pillar.get']('qvm:sys-gui-gpu:template', 'fedora-44-xfce') }}
+sys-gui-gpu-installed:
+  pkg.installed:
+    - pkgs:
+      - qubes-input-proxy-sender
+{% if 'psu' in salt['pillar.get']('qvm:sys-gui-gpu:dummy-modules', []) %}
+      - dummy-psu-sender
+{% endif %}
+{% from "qvm/template.jinja" import load -%}
+{% from "qvm/template-gui.jinja" import gui_common -%}
+{% load_yaml as defaults -%}
+name:          sys-gui-gpu
+present:
+  - label:     black
+  - maxmem:    4000
+  - template:  {{ salt['pillar.get']('qvm:sys-gui-gpu:template', 'fedora-44-xfce') }}
+prefs:
+  - virt_mode: hvm
+  - netvm:     ""
+  - guivm:     ""
+  - audiovm:   ""
+  - memory:    1000
+  - autostart: false #TODO true
+features:
+  - set:
+    - video-model: none
+    - input-dom0-proxy: true
+service:
+  - enable:
+    - lightdm
+    - guivm
+{% if 'psu' in salt['pillar.get']('qvm:sys-gui-gpu:dummy-modules', []) %}
+    - dummy-psu
+{% endif %}
+{%- endload %}
+# set GuiVM target for input-proxy-sender of dom0 attached input devices (not USB)
+/etc/qubes/input-proxy-target:
+  file.managed:
+    - contents: "TARGET_DOMAIN=sys-gui-gpu"
+{% if salt['pillar.get']('qvm:sys-usb:mouse-action', 'ask') == 'ask' %}
+{% set mouse_action = 'ask user=root default_target=sys-gui-gpu' %}
+{% elif salt['pillar.get']('qvm:sys-usb:mouse-action', 'ask') == 'allow' %}
+{% set mouse_action = 'allow user=root target=sys-gui-gpu' %}
+{% else %}
+{% set mouse_action = 'deny' %}
+{% endif %}
+{% if salt['pillar.get']('qvm:sys-usb:keyboard-action', 'deny') == 'ask' %}
+{% set keyboard_action = 'ask user=root default_target=sys-gui-gpu' %}
+{% elif salt['pillar.get']('qvm:sys-usb:keyboard-action', 'deny') == 'allow' %}
+{% set keyboard_action = 'allow user=root target=sys-gui-gpu' %}
+{% else %}
+{% set keyboard_action = 'deny' %}
+#### main sys-gui-gpu-vm.sls
+# -*- coding: utf-8 -*-
+# vim: set syntax=yaml ts=2 sw=2 sts=2 et :
+##
+# qvm.sys-gui-gpu-vm
+# ===========
+##
+/home/user/.config/autostart/qvm-start-daemon.desktop:
+  file.managed:
+    - user: user
+    - mode: 640
+    - makedirs: True
+    - contents: |
+        [Desktop Entry]
+        Name=Qubes Guid/Pacat
+        Comment=Starts GUI/AUDIO daemon for Qubes VMs
+        Icon=qubes
+        Exec=qvm-start-daemon --all --watch
+        Terminal=false
+        Type=Application
+/rw/config/rc.local:
+  file.append:
+    - text: |
+        sudo usermod -p '{{ salt['pillar.get']('qvm:sys-gui-gpu-vm:password-hash', '!') }}' user
+#### main default-mgmt-dvm.sls
+# -*- coding: utf-8 -*-
+# vim: set syntax=yaml ts=2 sw=2 sts=2 et :
+##
+# qvm.default-mgmt-dvm
+# ====================
+#
+# Installs default management DispVM template: default-mgmt-dvm AppVM.
+#
+# Execute:
+#   qubesctl state.sls qvm.default-mgmt-dvm dom0
+##
+default-mgmt-dvm:
+  qvm.vm:
+   - present:
+     - label: black
+   - prefs:
+     - label: black
+     - netvm: ""
+     - dispvm-allowed: True
+   - features:
+     - enable:
+       - appmenus-dispvm
+       - internal
+qubes-prefs management_dispvm default-mgmt-dvm:
+  cmd.run: []
+#### main default-guivm.sls
+# Set 'sys-gui' as default GuiVM
+sys-gui-default-guivm:
+  cmd.run:
+    - name: qubes-prefs default_guivm sys-gui
+#### main default-audiovm.sls
+{% if salt['pillar.get']('qvm:sys-audio:name', 'sys-audio') != salt['pillar.get']('qvm:sys-gui:name', 'sys-gui') %}
+{% set vmname = salt['pillar.get']('qvm:sys-audio:name', 'sys-audio') %}
+{% else %}
+{% set vmname = salt['pillar.get']('qvm:sys-gui:name', 'sys-gui') %}
+{% endif %}
+# Set 'sys-audio' (or 'sys-gui') as default AudioVM
+{{ vmname }}-default-audiovm:
+  cmd.run:
+    - name: qubes-prefs default_audiovm {{ vmname }}
+#### diff 4.3 vs main sys-gui*
+#### pillar dirs
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/sys-gui-as-audiovm.top
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/usb-keyboard.top
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/sys-gui-gpu.top
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/disposable-sys-usb.sls
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/sys-usb-allow-mouse.top
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/whonix-testing.top
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/sys-gui.sls
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/disposable-sys-firewall.top
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/sys-gui-vnc.top
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/sys-gui.top
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/usb-keyboard.sls
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/disposable-sys-usb.top
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/disposable-sys-firewall.sls
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/disposable-sys-net.top
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/sys-net-as-usbvm.sls
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/whonix-testing.sls
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/sys-gui-gpu.sls
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/init.sls
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/sys-net-as-usbvm.top
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/disposable-sys-net.sls
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/init.top
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/disposable-preload.sls
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/sys-usb-allow-mouse.sls
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/disposable-preload.top
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/sys-gui-vnc.sls
+./qubes-mgmt-salt-dom0-virtual-machines@main/pillar/qvm/sys-gui-as-audiovm.sls
+./<email>/srv/pillar/top.sls
+./<email>/srv/pillar/top.sls.old
+./<email>/pillar/qvm/sys-gui-as-audiovm.top
+./<email>/pillar/qvm/usb-keyboard.top
+./<email>/pillar/qvm/sys-gui-gpu.top
+./<email>/pillar/qvm/disposable-sys-usb.sls
+./<email>/pillar/qvm/sys-usb-allow-mouse.top
+./<email>/pillar/qvm/whonix-testing.top
+./<email>/pillar/qvm/sys-gui.sls
+./<email>/pillar/qvm/disposable-sys-firewall.top
+./<email>/pillar/qvm/sys-gui-vnc.top
+./<email>/pillar/qvm/sys-gui.top
+./<email>/pillar/qvm/usb-keyboard.sls
+./<email>/pillar/qvm/disposable-sys-usb.top
+#### qubessalt __init__ 55-260 (main)
+    def __init__(self, app, vm, mgmt_template=None, force_color=False):
+        super(ManageVM, self).__init__()
+        self.vm = vm
+        self.app = app
+        self.log = logging.getLogger('qubessalt.vm.' + vm.name)
+        self.log_path = os.path.join(LOGPATH, 'mgmt-{}.log'.format(vm.name))
+        handler_log = logging.FileHandler(
+            self.log_path,
+            encoding='utf-8')
+        handler_log.setFormatter(formatter_log)
+        self.log.addHandler(handler_log)
+        self.force_color = force_color
+
+        self.log.propagate = False
+        if mgmt_template is not None:
+            self.mgmt_template = mgmt_template
+        else:
+            try:
+                self.mgmt_template = vm.management_dispvm
+            except AttributeError:
+                # old core
+                self.mgmt_template = self.app.default_dispvm
+
+        if self.mgmt_template is None:
+            raise qubesadmin.exc.QubesException(
+                'DVM template for management not selected. '
+                'Execute \'sudo qubesctl state.sls qvm.default-mgmt-dvm\' or '
+                'create it manually and set management_dispvm property.')
+
+    def prepare_salt_config_for_vm(self):
+        tmpdir = tempfile.mkdtemp()
+        output_dir = os.path.join(tmpdir, 'srv')
+        shutil.copytree('/srv', output_dir)
+        # make sure only pillars for given host are sent
+
+        cmd = ['qubesctl', '--dom0-only',
+                '--id={}'.format(self.vm.name), '--output=yaml',
+                'pillar.items']
+        if int(salt.version.__version__.split(".")[0]) >= 3008:
+            # salt >= 3008.0 replaces all strings in pillar.items output with
+            # stars by default
+            cmd.append("unmask=True")
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
+        (pillar_items_output, _) = p.communicate()
+        pillar_data = yaml.safe_load(pillar_items_output.decode())
+        pillar_data = pillar_data['local']
+        # remove source pillar files
+        # TODO: remove also pillar modules
+        for roots in pillar_data['master']['pillar_roots'].values():
+            for root in roots:
+                # do not use os.path.join on purpose - root is absolute path
+                pillar_path = tmpdir + root
+                if os.path.exists(pillar_path):
+                    shutil.rmtree(tmpdir + root)
+
+        extmod_cache = pillar_data['master'].get('extension_modules',
+                                    '/var/cache/salt/minion/extmods')
+        if os.path.exists(extmod_cache):
+            shutil.copytree(extmod_cache, os.path.join(output_dir, "_extmods"))
+
+        # pass selected configuration options
+        master_conf = {}
+        for opt in ['file_roots']:
+            if opt in pillar_data['master']:
+                master_conf[opt] = pillar_data['master'][opt]
+        with open(os.path.join(output_dir, 'master'), 'w') as f:
+            f.write(yaml.safe_dump(master_conf))
+
+        # remove unneeded pillar entries
+        for entry in ('master',):
+            if entry in pillar_data:
+                del pillar_data[entry]
+
+        # save rendered pillar data
+        pillar_dir = os.path.join(output_dir, 'pillar')
+        os.mkdir(pillar_dir)
+        with open(os.path.join(pillar_dir, 'combined.sls'), 'w') as f:
+            f.write(yaml.safe_dump(pillar_data))
+        # TODO only selected environments?
+        with open(os.path.join(pillar_dir, 'top.sls'), 'w') as f:
+            f.write(yaml.safe_dump(
+                {'base':
+                    {self.vm.name: ['combined']}}))
+        return output_dir
+
+    def salt_call(self, command='state.highstate', return_output=False):
+        exit_code = 0
+        self.log.info('calling \'%s\'...', command)
+        appvmtpl = self.mgmt_template
+
+        name = 'disp-mgmt-{}'.format(self.vm.name)
+        # name is limited to 31 chars
+        if len(name) > 31:
+            name = name[:31]
+        try:
+            dispvm = self.app.domains[name]
+        except KeyError:
+            dispvm = self.app.add_new_vm('DispVM',
+                template=appvmtpl,
+                label=appvmtpl.label,
+                name=name)
+            dispvm.features['internal'] = True
+            dispvm.features['gui'] = False
+            dispvm.netvm = None
+            dispvm.auto_cleanup = True
+        return_data = "NO RESULT"
+        try:
+            qrexec_policy(dispvm.name, self.vm.name, True)
+            initially_running = self.vm.is_running()
+            if not dispvm.is_running():
+                dispvm.start()
+            # Workaround for https://github.com/saltstack/salt/issues/60003
+            salt_fixup = b"""
+if [ -e /etc/fedora-release ]; then
+    sed -i -e 's/if cached_client is None:/if cached_client is None or cached_client.opts["cachedir"] != self.opts["cachedir"]:/' \\
+        -e 's/not hasattr(cached_client, "opts")/\\0 or cached_client.opts["cachedir"] != self.opts["cachedir"]/' \\
+            /usr/lib/python3*/site-packages/salt/utils/jinja.py
+    sed -i -e 's/self.functions = salt.loader.ssh_wrapper.*/self.functions = self.wrapper/' \\
+            /usr/lib/python3*/site-packages/salt/client/ssh/state.py
+fi
+"""
+            fixup_proc = dispvm.run_service('qubes.VMRootShell', user='root')
+            (untrusted_stdout, untrusted_stderr) = fixup_proc.communicate(salt_fixup)
+            if fixup_proc.returncode != 0:
+                stderr = '|'.join(''.join(
+                    [c for c in line if 0x20 <= ord(c) <= 0x7e])
+                    for line in untrusted_stderr
+                                  .decode('ascii', errors='ignore')
+                                  .splitlines())
+                self.log.warning('Failed to apply salt#60003 workaround: %s',
+                                 stderr)
+            # Copy whole Salt configuration
+            salt_config = self.prepare_salt_config_for_vm()
+            retcode = dispvm.run_service(
+                'qubes.Filecopy',
+                localcmd='/usr/lib/qubes/qfile-dom0-agent {}'.format(
+                    shlex.quote(salt_config))).wait()
+            shutil.rmtree(salt_config)
+            if retcode != 0:
+                raise qubesadmin.exc.QubesException(
+                    "Failed to copy Salt configuration to {}".
+                    format(dispvm.name))
+            p = dispvm.run_service('qubes.SaltLinuxVM', user='root')
+            (untrusted_stdout, untrusted_stderr) = p.communicate(
+                    (self.vm.name + '\n' + command + '\n').encode())
+            untrusted_stdout = untrusted_stdout.decode('ascii', errors='ignore') + \
+                               untrusted_stderr.decode('ascii', errors='ignore')
+            if not self.force_color:
+                # removing control characters, unless colors are enabled
+                stdout_lines = [
+                    ''.join([c for c in line if ord(c) >= 0x20 and ord(c) <= 0x7e])
+                    for line in untrusted_stdout.splitlines()]
+            else:
+                stdout_lines = untrusted_stdout.splitlines()
+
+            for line in stdout_lines:
+                self.log.info('output: %s', line)
+            if stdout_lines and stdout_lines[0].count(self.vm.name + ':') == 1:
+                stdout_lines = stdout_lines[1:]
+            self.log.info('exit code: %d', p.returncode)
+            exit_code = p.returncode
+            if exit_code == 0 and command.startswith('state.') and not stdout_lines:
+                # heuristic to detect silent failures - salt-ssh may exit with
+                # 0 in those cases
+                exit_code = 1
+                return_data = "ERROR (exit code 0, but no changes summary)"
+                self.log.info('missing changes summary, considering it a failure')
+            elif return_output and stdout_lines:
+                return_data = stdout_lines
+            elif p.returncode == 127:
+                return_data = "ERROR (missing qubes-mgmt-salt-vm-connector " \
+                    "package in {!s} (template of {!s}))".format(
+                        getattr(self.mgmt_template, 'template',
+                            self.mgmt_template),
+                        self.mgmt_template)
+            else:
+                return_data = "OK" if p.returncode == 0 else \
+                    "ERROR (exit code {}, details in {})".format(
+                        p.returncode,     self.log_path)
+            if self.vm.is_running() and not initially_running:
+                self.vm.shutdown()
+                # FIXME: convert to self.vm.shutdown(wait=True) in core3
+                while self.vm.is_running():
+                    time.sleep(1)
+        finally:
+            signal.pthread_sigmask(signal.SIG_BLOCK, EXIT_SIGNALS)
+            try:
+                qrexec_policy(dispvm.name, self.vm.name, False)
+                try:
+                    dispvm.kill()
+                except (qubesadmin.exc.QubesVMNotStartedError,
+                        qubesadmin.exc.QubesDaemonNoResponseError):
+                    pass
+            finally:
+                signal.pthread_sigmask(signal.SIG_UNBLOCK, EXIT_SIGNALS)
+        return exit_code, return_data
+
+
+def load_opts():
+    opts = salt.config.minion_config('/etc/salt/minion')
+    opts['file_client'] = 'local'
+    return opts
+
+
+def has_config(vm):
+    opts = load_opts()

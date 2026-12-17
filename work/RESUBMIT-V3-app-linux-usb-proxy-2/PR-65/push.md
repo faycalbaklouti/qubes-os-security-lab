@@ -17,7 +17,7 @@ The title stays the same, so there is no `title_file`. The body is new. There is
 | head | `a7c7646981f45eea494770b6ef68888299265dd3` |
 | tree | `642897d892276198766e2c2bbf492238a79b32f6`. Shape round 3 reviewed tree 39411d8b and said shrink. Its two removals give this tree, and shape round 4 on it said ship. Its point N3 changed only the message of the first commit (old head `1d44ef0`, same trees); GPT 6.3 Astra reviewed that change in N3-REVIEW, N3-REVIEW-2 and N3-REVIEW-3, and the last pass found nothing left. |
 | bundle | `attached-device-backend-port.bundle` (sha256 `ccd5382ab63f0aeacacab0a244856f95ad7e43a530ffbf39b886bd2048ce9be8`): `refs/heads/fix/attached-device-backend-port` at `a7c7646`, prerequisite `9d4e53d` (upstream main) |
-| body | `body.md`, which replaces the whole description. Its proof link points to the republished `proofs/QubesOS__qubes-app-linux-usb-proxy__65-review-17dec/README.md`: PROOF_URL |
+| body | `body.md`, which replaces the whole description. Its proof link points to the republished `proofs/QubesOS__qubes-app-linux-usb-proxy__65-review-17dec/README.md`: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9823495b4aa198eaf2776e231015b1254913fbea/proofs/QubesOS__qubes-app-linux-usb-proxy__65-review-17dec/README.md |
 
 Before the push, check that nothing moved:
 

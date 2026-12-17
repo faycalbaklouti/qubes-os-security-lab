@@ -1,11 +1,11 @@
 {
  "__typename": "PullRequest",
  "number": 1029,
- "title": "Refuse netvm change while the stubdomain has a vif [sec:mid]",
- "body": "Untrusted software in an HVM without a Xen PV network driver, such as Windows without the Qubes Windows Tools network driver, keeps sending traffic through the old net qube after the user changes netvm while the HVM runs. `qvm-prefs`, `qvm-ls` and Qube Manager show the new value, so the user believes the qube is cut off, or routed through sys-whonix or a VPN qube, when it isn't. The issue's Linux reproducer showed this on Qubes OS 4.3.2. After `qvm-prefs <hvm> netvm <other>` exited 0, 19 of its packets in 20 s still arrived in the old net qube and none in the new one. With netvm set to none, they kept arriving too.\n\nThe stubdomain backs the emulated card with its own network interface, but a netvm change moves only the guest's interface. Until the toolstack moves the stubdomain's interface too, qubesd refuses a netvm change while the qube's stubdomain has a network interface. The error says to shut the qube down first. The Linux stubdomain removes its interface when the guest's PV drivers unplug the emulated card, so an HVM with PV network drivers can still switch while running.\n\nThe real fix belongs in libxl and the stubdomain.\n\nA `default_netvm` change checks all qubes using the default before detaching any. A change or reset is refused if any affected HVM runs on the default net qube, and the error names that qube. For a paused HVM using its emulated card, qubesd now refuses the change immediately instead of waiting for resume (code review only, untested).\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI ran the issue's Linux HVM reproducer on nested Qubes OS 4.3.2 with the Linux stubdomain, not on real hardware. On signed `qubes-core-dom0` 4.3.55-1, tested before and after the patched package, both commands (to another net qube and to none) exited 0 and the HVM's packets kept arriving in the old net qube. With the patched `release4.3` package, both were refused with exit 1 and netvm stayed unchanged. PV, PVH and PV-driver HVM qubes still change net qubes while running, a refused `default_netvm` change leaves the other qubes connected, and the two new unit tests and CI's commands give each commit the same results as `main`. I didn't test a Windows guest or the MiniOS stubdomain, and the full logs are at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-core-admin__1029-r3/README.md.\n\n</details>\n\n<details><summary>Decisive lines</summary>\n\nSigned 4.3.55-1:\n\n```\n### 19:40:23 qvm-prefs test-hvm netvm test-fwb\n    exit code 0\n    test-hvm     netvm=test-fwb   ip=10.137.0.25  running  vif: backend-domid=115 state=1  \n    test-hvm-dm  stubdomain vif: backend-domid=114 state=4  \n  19:40:55 capture 2-after-netvm-fwb: UDP packets arriving in each net qube during 20 s, by sending qube\n    in test-fwa   hvm=19\n    in test-fwb   hvm=0\n```\n\nWith this change:\n\n```\n### 19:49:52 qvm-prefs test-hvm netvm test-fwb\nqvm-prefs: error: Cannot change netvm of test-hvm until it is shut down: its emulated network card would stay connected to the old netvm\n    exit code 1\n```\n\n</details>\n\nRelated to QubesOS/qubes-issues#6829\n\nWritten with AI assistance: users reported the bug, and AI models wrote the patch and this text and ran the tests on a nested Qubes OS 4.3.2 system, with no check by hand (models: code by Claude Fable 5.2 and Claude Opus 5.5; text by Claude Opus 5.5; review by Claude Opus 5.5, Claude Fable 5.2, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon).\n",
+ "title": "tests: change netvm of a running HVM [sec:mid]",
+ "body": "A running HVM that uses its emulated network card keeps sending traffic through its old net qube after a switch (QubesOS/qubes-issues#6829). The libxl change in QubesOS/qubes-vmm-xen#231 and the stubdomain change in QubesOS/qubes-vmm-xen-stubdom-linux#78 fix it. These regression tests check the fix.\n\nUntrusted software in an HVM that uses its emulated network card (no Xen PV network driver) controls that qube's traffic. If the user switches the running HVM to another net qube (for example sys-whonix) or to none, traffic still leaves through the old net qube, bypassing the user's choice. Reproduced on Qubes OS 4.3.2: with stock packages, the emulated-card test fails at the last ping after the switch.\n\nThe IPv6 class inherits both tests from `VmNetworkingMixin`. After the switch, each test deletes the address from the old net qube so only the new one can answer the next ping. test_115 checks that the stubdomain has no vif after Linux unplugs the emulated card at boot. test_116 keeps the emulated card in use, routing traffic through the stubdomain's vif. Merge after both fixes, or test_116 will fail.\n\nNo Windows test: automatic template discovery skips Windows. A Windows qube with the Qubes Windows Tools network driver lost its address after a switch until `network-setup.exe` ran again (asked about in the review thread).\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI ran the tests on bare-metal Qubes OS 4.3.2 with xen 4.19.6-7, Linux stubdomain 4.3.4-1 and qubes-core-dom0 4.3.53. They ran from a 4.3.53 tree plus this commit, with qubesd stopped, on the fedora-44-xfce template. On stock packages test_115 passes and test_116 fails at the last ping after the switch. Both tests pass with the two PRs' xen-libs and stubdomain builds. Restoring stock packages reproduces the test_116 failure. `VmIPv6Networking` gave the same results for the IPv4 checks with IPv6 enabled in the qubes. The proof page documents two host adaptations outside this PR. I didn't run other templates (Debian, minimal), the MiniOS stubdomain or Windows.\n\nProof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9d61353dce759448870c1d1c5ecf0464b07a6f76/proofs/QubesOS__qubes-core-admin__netvm-change-tests/README.md\n\n</details>\n\n<details><summary>Stock packages (xen 4.19.6-7, Linux stubdomain 4.3.4-1)</summary>\n\n```\n$ python3 -m qubes.tests.run -v qubes.tests.integ.network/VmNetworking_fedora-44-xfce/test_115 \u2026/test_116\n  Change netvm of a running HVM ... ok\n  Change netvm of a running HVM that uses the emulated network card ... FAIL\n  File \".../qubes/tests/integ/network.py\", line 1115, in _dynamic_netvm_change\n    self.assertEqual(self.run_cmd(self.testvm1, self.ping_deadline_ip), 0)\nAssertionError: 4 != 0\nRan 2 tests in 118.806s\nFAILED (failures=1)\n```\n\n`VmIPv6Networking_fedora-44-xfce`: the same failure, 2 tests in 121.975s, FAILED (failures=1).\n\n</details>\n\n<details><summary>With the builds of QubesOS/qubes-vmm-xen#231 and QubesOS/qubes-vmm-xen-stubdom-linux#78</summary>\n\n```\n$ python3 -m qubes.tests.run -v qubes.tests.integ.network/VmNetworking_fedora-44-xfce/test_115 \u2026/test_116\n  Change netvm of a running HVM ... ok\n  Change netvm of a running HVM that uses the emulated network card ... ok\nRan 2 tests in 92.997s\nOK\n```\n\n`VmIPv6Networking_fedora-44-xfce`: 2 tests in 97.396s, OK.\n\n</details>\n\n<details><summary>Stock packages again</summary>\n\n```\n$ python3 -m qubes.tests.run -v qubes.tests.integ.network/VmNetworking_fedora-44-xfce/test_115 \u2026/test_116\n  Change netvm of a running HVM ... ok\n  Change netvm of a running HVM that uses the emulated network card ... FAIL\n  File \".../qubes/tests/integ/network.py\", line 1115, in _dynamic_netvm_change\n    self.assertEqual(self.run_cmd(self.testvm1, self.ping_deadline_ip), 0)\nAssertionError: 4 != 0\nRan 2 tests in 117.554s\nFAILED (failures=1)\n```\n\n`VmIPv6Networking_fedora-44-xfce`: the same failure, 2 tests in 125.151s, FAILED (failures=1).\n\n</details>\n\nQubesOS/qubes-issues#6829\n\nRequires: https://github.com/QubesOS/qubes-vmm-xen/pull/231\nRequires: https://github.com/QubesOS/qubes-vmm-xen-stubdom-linux/pull/78\n\nWritten with AI assistance: Claude Opus 5.5 wrote the tests and this text, GPT 6.3 Astra reviewed the tests and trimmed the text, and scripts ran the tests on a bare-metal Qubes OS 4.3.2 host with no check by hand.\n",
  "state": "OPEN",
  "createdAt": "2026-12-14T03:54:59Z",
- "updatedAt": "2026-12-17T09:07:53Z",
+ "updatedAt": "2026-12-17T20:04:41Z",
  "url": "https://github.com/QubesOS/qubes-core-admin/pull/1029",
  "author": {
   "login": "faycalbaklouti"
@@ -69,7 +69,7 @@
  },
  "isDraft": false,
  "headRefName": "fix/hvm-stubdom-netvm-change",
- "headRefOid": "5d9c809f59a57f924d07349a27c15309374d53d5",
+ "headRefOid": "016c4090c83829c33b0c4dbebd00a228b5540b48",
  "baseRefName": "main",
  "mergeable": "MERGEABLE",
  "reviews": {
@@ -87,7 +87,7 @@
      "nodes": [
       {
        "path": "qubes/vm/mix/net.py",
-       "line": 622,
+       "line": null,
        "originalLine": 622,
        "body": "`detach_network` at the end. Does checking it here blocks switching netvm of any HVM?",
        "createdAt": "2026-12-16T13:58:02Z",
@@ -112,7 +112,7 @@
      "nodes": [
       {
        "path": "qubes/app.py",
-       "line": 2052,
+       "line": null,
        "originalLine": 2052,
        "body": "Why? It is already being called inside `pre-set` event in `vm/mix/net.py`.",
        "createdAt": "2026-12-16T13:59:28Z",
@@ -137,7 +137,7 @@
      "nodes": [
       {
        "path": "qubes/app.py",
-       "line": 2052,
+       "line": null,
        "originalLine": 2052,
        "body": "The second loop fires `property-pre-set:netvm` per qube. Since the handler ends with `detach_network()`, a later qube could refuse after earlier ones had already detached. The refusal leaves `default_netvm` unchanged, so `on_property_set_default_netvm()` never runs and those qubes stay disconnected. The first loop checks all qubes before detaching any. Without those three lines, the new app test fails because `detach_network()` is called twice. The `pre-set` check covers direct `netvm` changes and has no side effects when repeated.\n\nWritten with AI assistance (code read and the unit test run by Claude Opus 5.5, reply drafted by Claude Fable 5.1, trimmed by GPT 6.3 Astra).\n",
        "createdAt": "2026-12-16T14:53:43Z",
@@ -162,7 +162,7 @@
      "nodes": [
       {
        "path": "qubes/vm/mix/net.py",
-       "line": 622,
+       "line": null,
        "originalLine": 622,
        "body": "No, only an HVM still using the emulated card. It blocks a running qube only if its stubdomain still lists an interface under `device/vif` in xenstore. PV and PVH qubes have no stubdomain, so they never reach the xenstore read. PV network drivers unplug the emulated card at boot. On `DEVICE_DELETED`, the Linux stubdomain removes the interface, leaving `device/vif` empty so the running HVM can switch netvm. In a live test, PV, PVH and PV-driver HVM qubes changed netvm. Only the HVM booted with `module_blacklist=xen_netfront` was refused. Checking first rejects the change before setting `deferred-netvm-original` or calling `detach_network()`.\n\nWritten with AI assistance (code and test records checked by Claude Opus 5.5, reply drafted by Claude Fable 5.1, trimmed by GPT 6.3 Astra).\n",
        "createdAt": "2026-12-16T14:53:55Z",
@@ -187,7 +187,7 @@
      "nodes": [
       {
        "path": "qubes/vm/mix/net.py",
-       "line": 622,
+       "line": null,
        "originalLine": 622,
        "body": "This behavior of unplugging at boot should be included in the commit message. Also, please write integration tests for normal HVM and for Windows HVM.",
        "createdAt": "2026-12-16T15:00:37Z",
@@ -212,7 +212,7 @@
      "nodes": [
       {
        "path": "qubes/app.py",
-       "line": 2052,
+       "line": null,
        "originalLine": 2052,
        "body": "I am trying to understand this response. What you mean is that you are moving part of the `pre-set` check earlier because the `pre-set` has `detach_network`, and if some qube fails on `pre-set`, it could stop loading for other qubes. But the new function is not theonly possible failure/rejection on `pre-set`, there is also the `QubesVMNotStartedError` if the new netvm is not running.\r\n\r\nCan you try to move the `detach_network` to `property-set:netvm` instead? One of the reasons the deferred feature is being set on `pre-set` is because `detach_network` is there, if it could be moved to `set`, we'd have less of such issues.",
        "createdAt": "2026-12-16T15:13:08Z",
@@ -237,7 +237,7 @@
      "nodes": [
       {
        "path": "qubes/vm/mix/net.py",
-       "line": 622,
+       "line": null,
        "originalLine": 622,
        "body": "I haven't done either yet, because I'm not sure this PR should stay. With QubesOS/qubes-vmm-xen#231 and QubesOS/qubes-vmm-xen-stubdom-linux#78, a running HVM on its emulated card moves to the new net qube. This check would block the switch because the stubdomain still has its vif at that point. Once both are installed, we'd have to revert the check and remove any integration tests for the refusal. I tested the switch with a Linux HVM on its emulated card, not with Windows.\n\nShould I close this PR in favour of those two PRs? Should I instead write integration tests for the switch on both normal and Windows HVMs?\n\nWritten with AI assistance (code read by Claude Opus 5.5, fixes and their tests by Claude Fable 5.1 and reviewed by GPT 6.3 Astra, reply drafted by Claude Opus 5.5 and trimmed by GPT 6.3 Astra).\n",
        "createdAt": "2026-12-17T04:34:19Z",
@@ -262,7 +262,7 @@
      "nodes": [
       {
        "path": "qubes/app.py",
-       "line": 2052,
+       "line": null,
        "originalLine": 2052,
        "body": "Yes, but only the new check runs earlier. When `default_netvm` changes, a first pass checks every qube using the default before any gets `property-pre-set:netvm`. `pre-set` still starts with that check for direct `netvm` changes. The rest of `pre-set` stays put, including `QubesVMNotStartedError`, the deferred netvm feature and `detach_network()`.\n\n`pre-set` ends by detaching a running qube from its net qube. The new check depends on each qube's stubdomain, so it can refuse a later qube after earlier ones have passed and detached. The refusal prevents storing the new value, so `property-set:default_netvm` never fires and nothing reattaches them. They stay without network while their settings still show the old net qube. The first pass catches the refusal before any detach, so all qubes stay on the old default net qube.\n\n`QubesVMNotStartedError` works differently because every qube gets the same new net qube. If that net qube stays stopped, the first running qube refuses the change before any qube is detached.\n\nMoving `detach_network()` to `property-set:netvm` would keep the earlier qubes attached when a later check refuses. I haven't tried it yet because we're still discussing whether to keep this PR in the other thread. If it closes, the first pass goes with it.\n\nWritten with AI assistance (code read by Claude Opus 5.5 and checked by GPT 6.3 Astra, reply drafted by Claude Opus 5.5 and trimmed by GPT 6.3 Astra).\n",
        "createdAt": "2026-12-17T04:40:16Z",
@@ -287,7 +287,7 @@
      "nodes": [
       {
        "path": "qubes/app.py",
-       "line": 2052,
+       "line": null,
        "originalLine": 2052,
        "body": "> Moving `detach_network()` to `property-set:netvm` would keep the earlier qubes attached when a later check refuses. I haven't tried it yet because we're still discussing whether to keep this PR in the other thread. If it closes, the first pass goes with it.\r\n\r\nIt is worth it, because in the future, there might be a some rejection/exception raised on `property-pre-set:netvm`, and `pre_event` handlers should really avoid writing things. Even if it is a PR separate from this one.",
        "createdAt": "2026-12-17T09:03:44Z",
@@ -312,7 +312,7 @@
      "nodes": [
       {
        "path": "qubes/vm/mix/net.py",
-       "line": 622,
+       "line": null,
        "originalLine": 622,
        "body": "> Should I close this PR in favour of those two PRs? Should I instead write integration tests for the switch on both normal and Windows HVMs?\r\n\r\nYes. Even if both PRs on vmm-xen amd vmm-xen-stubdom-linux are merged, it is worth it to have regression tests.",
        "createdAt": "2026-12-17T09:07:53Z",
@@ -330,22 +330,10 @@
   "nodes": [
    {
     "commit": {
-     "oid": "a22e2096d810f5d491c1176fa4e4f38868ebeca3",
-     "messageHeadline": "Refuse netvm change while the stubdomain has a vif",
-     "message": "Refuse netvm change while the stubdomain has a vif\n\nA running HVM keeps using its old net qube after a netvm change if\nthe guest uses the emulated network card, even when the new value is\nnone. The stubdomain backs that card with a vif of its own, and the\nchange moves only the guest's vif.\n\nUntil the toolstack moves the stubdomain's vif too, refuse the change\nwhile that vif exists. The error says to shut the qube down first.\nThe Linux stubdomain removes its vif when PV drivers unplug the card,\nso such an HVM can still switch while running. A default_netvm change\nchecks every qube that uses the default before it detaches any.\n\nQubesOS/qubes-issues#6829",
-     "authoredDate": "2026-12-14T16:11:05Z",
-     "author": {
-      "name": "faycalbaklouti",
-      "email": "133955468+faycalbaklouti@users.noreply.github.com"
-     }
-    }
-   },
-   {
-    "commit": {
-     "oid": "5d9c809f59a57f924d07349a27c15309374d53d5",
-     "messageHeadline": "tests: refuse netvm change while the stubdomain has a vif",
-     "message": "tests: refuse netvm change while the stubdomain has a vif",
-     "authoredDate": "2026-12-16T00:55:25Z",
+     "oid": "016c4090c83829c33b0c4dbebd00a228b5540b48",
+     "messageHeadline": "tests: change netvm of a running HVM",
+     "message": "tests: change netvm of a running HVM\n\nLinux normally unplugs the emulated network card of an HVM at boot\nand uses the Xen PV network driver, so the traffic goes through the\nHVM's own vif, as for a PVH qube. With xen_emul_unplug=ide-disks, Linux\nkeeps the emulated card. Without xen_netfront, Linux uses the emulated\ncard, and the traffic goes through the stubdomain's vif.\n\nSwitch a running HVM to another net qube in both cases, and ping an\naddress reachable only through the new one. The test with the emulated\ncard needs QubesOS/qubes-vmm-xen#231 and\nQubesOS/qubes-vmm-xen-stubdom-linux#78. Without them, the traffic stays\non the old net qube.\n\nQubesOS/qubes-issues#6829",
+     "authoredDate": "2026-12-17T15:18:12Z",
      "author": {
       "name": "faycalbaklouti",
       "email": "133955468+faycalbaklouti@users.noreply.github.com"
@@ -357,23 +345,8 @@
  "files": {
   "nodes": [
    {
-    "path": "qubes/app.py",
-    "additions": 19,
-    "deletions": 12
-   },
-   {
-    "path": "qubes/tests/app.py",
-    "additions": 33,
-    "deletions": 0
-   },
-   {
-    "path": "qubes/tests/vm/mix/net.py",
-    "additions": 34,
-    "deletions": 0
-   },
-   {
-    "path": "qubes/vm/mix/net.py",
-    "additions": 23,
+    "path": "qubes/tests/integ/network.py",
+    "additions": 39,
     "deletions": 0
    }
   ]

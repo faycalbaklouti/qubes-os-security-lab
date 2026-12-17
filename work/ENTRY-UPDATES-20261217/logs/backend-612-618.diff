@@ -1,0 +1,730 @@
+diff --git a/drivers/block/xen-blkback/blkback.c b/drivers/block/xen-blkback/blkback.c
+index 248cc5fcbed..f9391b2d473 100644
+--- a/drivers/block/xen-blkback/blkback.c
++++ b/drivers/block/xen-blkback/blkback.c
+@@ -544,7 +544,7 @@ static void print_stats(struct xen_blkif_ring *ring)
+ 		 ring->st_rd_req, ring->st_wr_req,
+ 		 ring->st_f_req, ring->st_ds_req,
+ 		 ring->persistent_gnt_c, max_pgrants);
+-	ring->st_print = jiffies + msecs_to_jiffies(10 * 1000);
++	ring->st_print = jiffies + secs_to_jiffies(10);
+ 	ring->st_rd_req = 0;
+ 	ring->st_wr_req = 0;
+ 	ring->st_oo_req = 0;
+diff --git a/drivers/net/xen-netback/interface.c b/drivers/net/xen-netback/interface.c
+index ed62bc26261..a25c8ea7229 100644
+--- a/drivers/net/xen-netback/interface.c
++++ b/drivers/net/xen-netback/interface.c
+@@ -329,7 +329,7 @@ static void xenvif_down(struct xenvif *vif)
+ 		if (queue->tx_irq != queue->rx_irq)
+ 			disable_irq(queue->rx_irq);
+ 		napi_disable(&queue->napi);
+-		del_timer_sync(&queue->credit_timeout);
++		timer_delete_sync(&queue->credit_timeout);
+ 	}
+ }
+ 
+diff --git a/drivers/net/xen-netback/netback.c b/drivers/net/xen-netback/netback.c
+index ac2f398aa2e..c7c6bc81280 100644
+--- a/drivers/net/xen-netback/netback.c
++++ b/drivers/net/xen-netback/netback.c
+@@ -198,7 +198,8 @@ static void tx_add_credit(struct xenvif_queue *queue)
+ 
+ void xenvif_tx_credit_callback(struct timer_list *t)
+ {
+-	struct xenvif_queue *queue = from_timer(queue, t, credit_timeout);
++	struct xenvif_queue *queue = timer_container_of(queue, t,
++							credit_timeout);
+ 	tx_add_credit(queue);
+ 	xenvif_napi_schedule_or_enable_events(queue);
+ }
+diff --git a/drivers/xen/balloon.c b/drivers/xen/balloon.c
+index 7591fb2f5bc..d4c99165b3a 100644
+--- a/drivers/xen/balloon.c
++++ b/drivers/xen/balloon.c
+@@ -84,7 +84,7 @@ module_param(balloon_boot_timeout, uint, 0444);
+ #ifdef CONFIG_XEN_BALLOON_MEMORY_HOTPLUG
+ static int xen_hotplug_unpopulated;
+ 
+-static struct ctl_table balloon_table[] = {
++static const struct ctl_table balloon_table[] = {
+ 	{
+ 		.procname	= "hotplug_unpopulated",
+ 		.data		= &xen_hotplug_unpopulated,
+@@ -157,6 +157,8 @@ static void balloon_append(struct page *page)
+ 		list_add(&page->lru, &ballooned_pages);
+ 		balloon_stats.balloon_low++;
+ 	}
++	inc_node_page_state(page, NR_BALLOON_PAGES);
++
+ 	wake_up(&balloon_wq);
+ }
+ 
+@@ -179,6 +181,8 @@ static struct page *balloon_retrieve(bool require_lowmem)
+ 		balloon_stats.balloon_low--;
+ 
+ 	__ClearPageOffline(page);
++	dec_node_page_state(page, NR_BALLOON_PAGES);
++
+ 	return page;
+ }
+ 
+@@ -298,7 +302,7 @@ static enum bp_state reserve_additional_memory(void)
+          * are not restored since this region is now known not to
+          * conflict with any devices.
+          */ 
+-	if (!xen_feature(XENFEAT_auto_translated_physmap)) {
++	if (xen_pv_domain()) {
+ 		unsigned long pfn, i;
+ 
+ 		pfn = PFN_DOWN(resource->start);
+@@ -622,7 +626,7 @@ int xen_alloc_ballooned_pages(unsigned int nr_pages, struct page **pages)
+ 			 */
+ 			BUILD_BUG_ON(XEN_PAGE_SIZE != PAGE_SIZE);
+ 
+-			if (!xen_feature(XENFEAT_auto_translated_physmap)) {
++			if (xen_pv_domain()) {
+ 				ret = xen_alloc_p2m_entry(page_to_pfn(page));
+ 				if (ret < 0)
+ 					goto out_undo;
+diff --git a/drivers/xen/events/events_base.c b/drivers/xen/events/events_base.c
+index 383928581cb..c19ddc6e680 100644
+--- a/drivers/xen/events/events_base.c
++++ b/drivers/xen/events/events_base.c
+@@ -420,7 +420,7 @@ static evtchn_port_t evtchn_from_irq(unsigned int irq)
+ {
+ 	const struct irq_info *info = NULL;
+ 
+-	if (likely(irq < nr_irqs))
++	if (likely(irq < irq_get_nr_irqs()))
+ 		info = info_for_irq(irq);
+ 	if (!info)
+ 		return 0;
+@@ -731,12 +731,6 @@ static struct irq_info *xen_irq_init(unsigned int irq)
+ 		INIT_RCU_WORK(&info->rwork, delayed_free_irq);
+ 
+ 		set_info_for_irq(irq, info);
+-		/*
+-		 * Interrupt affinity setting can be immediate. No point
+-		 * in delaying it until an interrupt is handled.
+-		 */
+-		irq_set_status_flags(irq, IRQ_MOVE_PCNTXT);
+-
+ 		INIT_LIST_HEAD(&info->eoi_list);
+ 		list_add_tail(&info->list, &xen_irq_list_head);
+ 	}
+diff --git a/drivers/xen/gntdev-dmabuf.c b/drivers/xen/gntdev-dmabuf.c
+index 1072e781f12..5d38506a14f 100644
+--- a/drivers/xen/gntdev-dmabuf.c
++++ b/drivers/xen/gntdev-dmabuf.c
+@@ -23,7 +23,7 @@
+ #include "gntdev-common.h"
+ #include "gntdev-dmabuf.h"
+ 
+-MODULE_IMPORT_NS(DMA_BUF);
++MODULE_IMPORT_NS("DMA_BUF");
+ 
+ struct gntdev_dmabuf {
+ 	struct gntdev_dmabuf_priv *priv;
+@@ -722,16 +722,15 @@ static void dmabuf_imp_release_all(struct gntdev_dmabuf_priv *priv)
+ 
+ /* DMA buffer IOCTL support. */
+ 
+-long gntdev_ioctl_dmabuf_exp_from_refs(struct gntdev_priv *priv, int use_ptemod,
++long gntdev_ioctl_dmabuf_exp_from_refs(struct gntdev_priv *priv,
+ 				       struct ioctl_gntdev_dmabuf_exp_from_refs __user *u)
+ {
+ 	struct ioctl_gntdev_dmabuf_exp_from_refs op;
+ 	u32 *refs;
+ 	long ret;
+ 
+-	if (use_ptemod) {
+-		pr_debug("Cannot provide dma-buf: use_ptemode %d\n",
+-			 use_ptemod);
++	if (xen_pv_domain()) {
++		pr_debug("Cannot provide dma-buf in a PV domain\n");
+ 		return -EINVAL;
+ 	}
+ 
+diff --git a/drivers/xen/gntdev.c b/drivers/xen/gntdev.c
+index b249fbff512..5ff783dbe03 100644
+--- a/drivers/xen/gntdev.c
++++ b/drivers/xen/gntdev.c
+@@ -73,9 +73,6 @@ module_param(limit, uint, 0644);
+ MODULE_PARM_DESC(limit,
+ 	"Maximum number of grants that may be mapped by one mapping request");
+ 
+-/* True in PV mode, false otherwise */
+-static int use_ptemod;
+-
+ static void unmap_grant_pages(struct gntdev_grant_map *map,
+ 			      int offset, int pages);
+ 
+@@ -163,7 +160,7 @@ struct gntdev_grant_map *gntdev_alloc_map(struct gntdev_priv *priv, int count,
+ 	    NULL == add->pages     ||
+ 	    NULL == add->being_removed)
+ 		goto err;
+-	if (use_ptemod) {
++	if (xen_pv_domain()) {
+ 		add->kmap_ops   = kvmalloc_array(count, sizeof(add->kmap_ops[0]),
+ 						 GFP_KERNEL);
+ 		add->kunmap_ops = kvmalloc_array(count, sizeof(add->kunmap_ops[0]),
+@@ -211,7 +208,7 @@ struct gntdev_grant_map *gntdev_alloc_map(struct gntdev_priv *priv, int count,
+ 		add->grants[i].ref = INVALID_GRANT_REF;
+ 		add->map_ops[i].handle = INVALID_GRANT_HANDLE;
+ 		add->unmap_ops[i].handle = INVALID_GRANT_HANDLE;
+-		if (use_ptemod) {
++		if (xen_pv_domain()) {
+ 			add->kmap_ops[i].handle = INVALID_GRANT_HANDLE;
+ 			add->kunmap_ops[i].handle = INVALID_GRANT_HANDLE;
+ 		}
+@@ -268,7 +265,7 @@ void gntdev_put_map(struct gntdev_priv *priv, struct gntdev_grant_map *map)
+ 	if (!refcount_dec_and_test(&map->users))
+ 		return;
+ 
+-	if (map->pages && !use_ptemod) {
++	if (map->pages && !xen_pv_domain()) {
+ 		/*
+ 		 * Increment the reference count.  This ensures that the
+ 		 * subsequent call to unmap_grant_pages() will not wind up
+@@ -298,7 +295,7 @@ void gntdev_put_map(struct gntdev_priv *priv, struct gntdev_grant_map *map)
+ 		 */
+ 	}
+ 
+-	if (use_ptemod && map->notifier_init)
++	if (xen_pv_domain() && map->notifier_init)
+ 		mmu_interval_notifier_remove(&map->notifier);
+ 
+ 	if (map->notify.flags & UNMAP_NOTIFY_SEND_EVENT) {
+@@ -321,6 +318,7 @@ static int find_grant_ptes(pte_t *pte, unsigned long addr, void *data)
+ 	BUG_ON(pgnr >= map->count);
+ 	pte_maddr = arbitrary_virt_to_machine(pte).maddr;
+ 
++	/* Note: this will perform a pte_mkspecial() through the hypercall. */
+ 	gnttab_set_map_op(&map->map_ops[pgnr], pte_maddr, flags,
+ 			  map->grants[pgnr].ref,
+ 			  map->grants[pgnr].domid);
+@@ -334,7 +332,7 @@ int gntdev_map_grant_pages(struct gntdev_grant_map *map)
+ 	size_t alloced = 0;
+ 	int i, err = 0;
+ 
+-	if (!use_ptemod) {
++	if (!xen_pv_domain()) {
+ 		/* Note: it could already be mapped */
+ 		if (map->map_ops[0].handle != INVALID_GRANT_HANDLE)
+ 			return 0;
+@@ -389,7 +387,7 @@ int gntdev_map_grant_pages(struct gntdev_grant_map *map)
+ 		if (map->flags & GNTMAP_device_map)
+ 			map->unmap_ops[i].dev_bus_addr = map->map_ops[i].dev_bus_addr;
+ 
+-		if (use_ptemod) {
++		if (xen_pv_domain()) {
+ 			if (map->kmap_ops[i].status == GNTST_okay) {
+ 				alloced++;
+ 				map->kunmap_ops[i].handle = map->kmap_ops[i].handle;
+@@ -421,7 +419,7 @@ static void __unmap_grant_pages_done(int result,
+ 			map->unmap_ops[offset+i].handle,
+ 			map->unmap_ops[offset+i].status);
+ 		map->unmap_ops[offset+i].handle = INVALID_GRANT_HANDLE;
+-		if (use_ptemod) {
++		if (xen_pv_domain()) {
+ 			if (map->kunmap_ops[offset + i].status == GNTST_okay &&
+ 			    map->kunmap_ops[offset + i].handle != INVALID_GRANT_HANDLE)
+ 				successful_unmaps++;
+@@ -464,7 +462,7 @@ static void __unmap_grant_pages(struct gntdev_grant_map *map, int offset,
+ 	}
+ 
+ 	map->unmap_data.unmap_ops = map->unmap_ops + offset;
+-	map->unmap_data.kunmap_ops = use_ptemod ? map->kunmap_ops + offset : NULL;
++	map->unmap_data.kunmap_ops = xen_pv_domain() ? map->kunmap_ops + offset : NULL;
+ 	map->unmap_data.pages = map->pages + offset;
+ 	map->unmap_data.count = pages;
+ 	map->unmap_data.done = __unmap_grant_pages_done;
+@@ -528,7 +526,7 @@ static void gntdev_vma_close(struct vm_area_struct *vma)
+ 	gntdev_put_map(priv, map);
+ }
+ 
+-static struct page *gntdev_vma_find_special_page(struct vm_area_struct *vma,
++static struct page *gntdev_vma_find_normal_page(struct vm_area_struct *vma,
+ 						 unsigned long addr)
+ {
+ 	struct gntdev_grant_map *map = vma->vm_private_data;
+@@ -539,7 +537,7 @@ static struct page *gntdev_vma_find_special_page(struct vm_area_struct *vma,
+ static const struct vm_operations_struct gntdev_vmops = {
+ 	.open = gntdev_vma_open,
+ 	.close = gntdev_vma_close,
+-	.find_special_page = gntdev_vma_find_special_page,
++	.find_normal_page = gntdev_vma_find_normal_page,
+ };
+ 
+ /* ------------------------------------------------------------------ */
+@@ -1047,7 +1045,7 @@ static long gntdev_ioctl(struct file *flip,
+ 
+ #ifdef CONFIG_XEN_GNTDEV_DMABUF
+ 	case IOCTL_GNTDEV_DMABUF_EXP_FROM_REFS:
+-		return gntdev_ioctl_dmabuf_exp_from_refs(priv, use_ptemod, ptr);
++		return gntdev_ioctl_dmabuf_exp_from_refs(priv, ptr);
+ 
+ 	case IOCTL_GNTDEV_DMABUF_EXP_WAIT_RELEASED:
+ 		return gntdev_ioctl_dmabuf_exp_wait_released(priv, ptr);
+@@ -1101,7 +1099,7 @@ static int gntdev_mmap(struct file *flip, struct vm_area_struct *vma)
+ 
+ 	vm_flags_set(vma, VM_DONTEXPAND | VM_DONTDUMP | VM_MIXEDMAP);
+ 
+-	if (use_ptemod)
++	if (xen_pv_domain())
+ 		vm_flags_set(vma, VM_DONTCOPY);
+ 
+ 	vma->vm_private_data = map;
+@@ -1117,7 +1115,7 @@ static int gntdev_mmap(struct file *flip, struct vm_area_struct *vma)
+ 
+ 	map->pages_vm_start = vma->vm_start;
+ 
+-	if (use_ptemod) {
++	if (xen_pv_domain()) {
+ 		err = mmu_interval_notifier_insert_locked(
+ 			&map->notifier, vma->vm_mm, vma->vm_start,
+ 			vma->vm_end - vma->vm_start, &gntdev_mmu_ops);
+@@ -1128,7 +1126,7 @@ static int gntdev_mmap(struct file *flip, struct vm_area_struct *vma)
+ 	}
+ 	mutex_unlock(&priv->lock);
+ 
+-	if (use_ptemod) {
++	if (xen_pv_domain()) {
+ 		/*
+ 		 * gntdev takes the address of the PTE in find_grant_ptes() and
+ 		 * passes it to the hypervisor in gntdev_map_grant_pages(). The
+@@ -1154,7 +1152,7 @@ static int gntdev_mmap(struct file *flip, struct vm_area_struct *vma)
+ 	if (err)
+ 		goto out_put_map;
+ 
+-	if (!use_ptemod) {
++	if (!xen_pv_domain()) {
+ 		err = vm_map_pages_zero(vma, map->pages, map->count);
+ 		if (err)
+ 			goto out_put_map;
+@@ -1169,7 +1167,7 @@ unlock_out:
+ out_unlock_put:
+ 	mutex_unlock(&priv->lock);
+ out_put_map:
+-	if (use_ptemod)
++	if (xen_pv_domain())
+ 		unmap_grant_pages(map, 0, map->count);
+ 	gntdev_put_map(priv, map);
+ 	return err;
+@@ -1198,8 +1196,6 @@ static int __init gntdev_init(void)
+ 	if (!xen_domain())
+ 		return -ENODEV;
+ 
+-	use_ptemod = !xen_feature(XENFEAT_auto_translated_physmap);
+-
+ 	err = misc_register(&gntdev_miscdev);
+ 	if (err != 0) {
+ 		pr_err("Could not register gntdev device\n");
+diff --git a/drivers/xen/grant-table.c b/drivers/xen/grant-table.c
+index 90af7a9fd6c..823bd755a47 100644
+--- a/drivers/xen/grant-table.c
++++ b/drivers/xen/grant-table.c
+@@ -1482,7 +1482,7 @@ static int gnttab_map(unsigned int start_idx, unsigned int end_idx)
+ 	unsigned int nr_gframes = end_idx + 1;
+ 	int rc;
+ 
+-	if (xen_feature(XENFEAT_auto_translated_physmap)) {
++	if (!xen_pv_domain()) {
+ 		struct xen_add_to_physmap xatp;
+ 		unsigned int i = end_idx;
+ 		rc = 0;
+@@ -1603,7 +1603,7 @@ static int gnttab_setup(void)
+ 	if (max_nr_gframes < nr_grant_frames)
+ 		return -ENOSYS;
+ 
+-	if (xen_feature(XENFEAT_auto_translated_physmap) && gnttab_shared.addr == NULL) {
++	if (!xen_pv_domain() && gnttab_shared.addr == NULL) {
+ 		gnttab_shared.addr = xen_auto_xlat_grant_frames.vaddr;
+ 		if (gnttab_shared.addr == NULL) {
+ 			pr_warn("gnttab share frames is not mapped!\n");
+@@ -1621,7 +1621,7 @@ int gnttab_resume(void)
+ 
+ int gnttab_suspend(void)
+ {
+-	if (!xen_feature(XENFEAT_auto_translated_physmap))
++	if (xen_pv_domain())
+ 		gnttab_interface->unmap_frames();
+ 	return 0;
+ }
+diff --git a/drivers/xen/privcmd.c b/drivers/xen/privcmd.c
+index 837681847ec..b676b0fd8e3 100644
+--- a/drivers/xen/privcmd.c
++++ b/drivers/xen/privcmd.c
+@@ -286,7 +286,7 @@ static long privcmd_ioctl_mmap(struct file *file, void __user *udata)
+ 	struct mmap_gfn_state state;
+ 
+ 	/* We only support privcmd_ioctl_mmap_batch for non-auto-translated. */
+-	if (xen_feature(XENFEAT_auto_translated_physmap))
++	if (!xen_pv_domain())
+ 		return -ENOSYS;
+ 
+ 	if (copy_from_user(&mmapcmd, udata, sizeof(mmapcmd)))
+@@ -368,7 +368,7 @@ static int mmap_batch_fn(void *data, int nr, void *state)
+ 	struct page **cur_pages = NULL;
+ 	int ret;
+ 
+-	if (xen_feature(XENFEAT_auto_translated_physmap))
++	if (!xen_pv_domain())
+ 		cur_pages = &pages[st->index];
+ 
+ 	BUG_ON(nr < 0);
+@@ -550,7 +550,7 @@ static long privcmd_ioctl_mmap_batch(
+ 			ret = -EINVAL;
+ 			goto out_unlock;
+ 		}
+-		if (xen_feature(XENFEAT_auto_translated_physmap)) {
++		if (!xen_pv_domain()) {
+ 			ret = alloc_empty_pages(vma, nr_pages);
+ 			if (ret < 0)
+ 				goto out_unlock;
+@@ -794,8 +794,7 @@ static long privcmd_ioctl_mmap_resource(struct file *file,
+ 		goto out;
+ 	}
+ 
+-	if (IS_ENABLED(CONFIG_XEN_AUTO_XLATE) &&
+-	    xen_feature(XENFEAT_auto_translated_physmap)) {
++	if (IS_ENABLED(CONFIG_XEN_AUTO_XLATE) && !xen_pv_domain()) {
+ 		unsigned int nr = DIV_ROUND_UP(kdata.num, XEN_PFN_PER_PAGE);
+ 		struct page **pages;
+ 		unsigned int i;
+@@ -826,8 +825,7 @@ static long privcmd_ioctl_mmap_resource(struct file *file,
+ 	if (rc)
+ 		goto out;
+ 
+-	if (IS_ENABLED(CONFIG_XEN_AUTO_XLATE) &&
+-	    xen_feature(XENFEAT_auto_translated_physmap)) {
++	if (IS_ENABLED(CONFIG_XEN_AUTO_XLATE) && !xen_pv_domain()) {
+ 		rc = xen_remap_vma_range(vma, kdata.addr, kdata.num << PAGE_SHIFT);
+ 	} else {
+ 		unsigned int domid =
+@@ -995,10 +993,11 @@ static int privcmd_irqfd_assign(struct privcmd_irqfd *irqfd)
+ 	struct privcmd_kernel_irqfd *kirqfd, *tmp;
+ 	unsigned long flags;
+ 	__poll_t events;
+-	struct fd f;
+ 	void *dm_op;
+ 	int ret, idx;
+ 
++	CLASS(fd, f)(irqfd->fd);
++
+ 	kirqfd = kzalloc(sizeof(*kirqfd) + irqfd->size, GFP_KERNEL);
+ 	if (!kirqfd)
+ 		return -ENOMEM;
+@@ -1014,8 +1013,7 @@ static int privcmd_irqfd_assign(struct privcmd_irqfd *irqfd)
+ 	kirqfd->dom = irqfd->dom;
+ 	INIT_WORK(&kirqfd->shutdown, irqfd_shutdown);
+ 
+-	f = fdget(irqfd->fd);
+-	if (!fd_file(f)) {
++	if (fd_empty(f)) {
+ 		ret = -EBADF;
+ 		goto error_kfree;
+ 	}
+@@ -1023,7 +1021,7 @@ static int privcmd_irqfd_assign(struct privcmd_irqfd *irqfd)
+ 	kirqfd->eventfd = eventfd_ctx_fileget(fd_file(f));
+ 	if (IS_ERR(kirqfd->eventfd)) {
+ 		ret = PTR_ERR(kirqfd->eventfd);
+-		goto error_fd_put;
++		goto error_kfree;
+ 	}
+ 
+ 	/*
+@@ -1056,20 +1054,11 @@ static int privcmd_irqfd_assign(struct privcmd_irqfd *irqfd)
+ 		irqfd_inject(kirqfd);
+ 
+ 	srcu_read_unlock(&irqfds_srcu, idx);
+-
+-	/*
+-	 * Do not drop the file until the kirqfd is fully initialized, otherwise
+-	 * we might race against the EPOLLHUP.
+-	 */
+-	fdput(f);
+ 	return 0;
+ 
+ error_eventfd:
+ 	eventfd_ctx_put(kirqfd->eventfd);
+ 
+-error_fd_put:
+-	fdput(f);
+-
+ error_kfree:
+ 	kfree(kirqfd);
+ 	return ret;
+@@ -1369,7 +1358,6 @@ static int privcmd_ioeventfd_assign(struct privcmd_ioeventfd *ioeventfd)
+ 	struct privcmd_kernel_ioeventfd *kioeventfd;
+ 	struct privcmd_kernel_ioreq *kioreq;
+ 	unsigned long flags;
+-	struct fd f;
+ 	int ret;
+ 
+ 	/* Check for range overflow */
+@@ -1389,15 +1377,7 @@ static int privcmd_ioeventfd_assign(struct privcmd_ioeventfd *ioeventfd)
+ 	if (!kioeventfd)
+ 		return -ENOMEM;
+ 
+-	f = fdget(ioeventfd->event_fd);
+-	if (!fd_file(f)) {
+-		ret = -EBADF;
+-		goto error_kfree;
+-	}
+-
+-	kioeventfd->eventfd = eventfd_ctx_fileget(fd_file(f));
+-	fdput(f);
+-
++	kioeventfd->eventfd = eventfd_ctx_fdget(ioeventfd->event_fd);
+ 	if (IS_ERR(kioeventfd->eventfd)) {
+ 		ret = PTR_ERR(kioeventfd->eventfd);
+ 		goto error_kfree;
+@@ -1631,7 +1611,7 @@ static void privcmd_close(struct vm_area_struct *vma)
+ 	int numgfns = (vma->vm_end - vma->vm_start) >> XEN_PAGE_SHIFT;
+ 	int rc;
+ 
+-	if (!xen_feature(XENFEAT_auto_translated_physmap) || !numpgs || !pages)
++	if (xen_pv_domain() || !numpgs || !pages)
+ 		return;
+ 
+ 	rc = xen_unmap_domain_gfn_range(vma, numgfns, pages);
+diff --git a/drivers/xen/swiotlb-xen.c b/drivers/xen/swiotlb-xen.c
+index ef56a2500ed..dd7747a2de8 100644
+--- a/drivers/xen/swiotlb-xen.c
++++ b/drivers/xen/swiotlb-xen.c
+@@ -392,6 +392,25 @@ xen_swiotlb_sync_sg_for_device(struct device *dev, struct scatterlist *sgl,
+ 	}
+ }
+ 
++static dma_addr_t xen_swiotlb_direct_map_resource(struct device *dev,
++						  phys_addr_t paddr,
++						  size_t size,
++						  enum dma_data_direction dir,
++						  unsigned long attrs)
++{
++	dma_addr_t dma_addr = paddr;
++
++	if (unlikely(!dma_capable(dev, dma_addr, size, false))) {
++		dev_err_once(dev,
++			     "DMA addr %pad+%zu overflow (mask %llx, bus limit %llx).\n",
++			     &dma_addr, size, *dev->dma_mask, dev->bus_dma_limit);
++		WARN_ON_ONCE(1);
++		return DMA_MAPPING_ERROR;
++	}
++
++	return dma_addr;
++}
++
+ /*
+  * Return whether the given device DMA address mask can be supported
+  * properly.  For example, if your device can only drive the low 24-bits
+@@ -426,4 +445,5 @@ const struct dma_map_ops xen_swiotlb_dma_ops = {
+ 	.alloc_pages_op = dma_common_alloc_pages,
+ 	.free_pages = dma_common_free_pages,
+ 	.max_mapping_size = swiotlb_max_mapping_size,
++	.map_resource = xen_swiotlb_direct_map_resource,
+ };
+diff --git a/drivers/xen/xen-pciback/pci_stub.c b/drivers/xen/xen-pciback/pci_stub.c
+index 3ed3de3851f..b128ceeee21 100644
+--- a/drivers/xen/xen-pciback/pci_stub.c
++++ b/drivers/xen/xen-pciback/pci_stub.c
+@@ -265,26 +265,6 @@ struct pci_dev *pcistub_get_pci_dev_by_slot(struct xen_pcibk_device *pdev,
+ 	return found_dev;
+ }
+ 
+-struct pci_dev *pcistub_get_pci_dev(struct xen_pcibk_device *pdev,
+-				    struct pci_dev *dev)
+-{
+-	struct pcistub_device *psdev;
+-	struct pci_dev *found_dev = NULL;
+-	unsigned long flags;
+-
+-	spin_lock_irqsave(&pcistub_devices_lock, flags);
+-
+-	list_for_each_entry(psdev, &pcistub_devices, dev_list) {
+-		if (psdev->dev == dev) {
+-			found_dev = pcistub_device_get_pci_dev(pdev, psdev);
+-			break;
+-		}
+-	}
+-
+-	spin_unlock_irqrestore(&pcistub_devices_lock, flags);
+-	return found_dev;
+-}
+-
+ /*
+  * Called when:
+  *  - XenBus state has been reconfigure (pci unplug). See xen_pcibk_remove_device
+@@ -1286,7 +1266,7 @@ static ssize_t slots_show(struct device_driver *drv, char *buf)
+ 		if (count >= PAGE_SIZE)
+ 			break;
+ 
+-		count += scnprintf(buf + count, PAGE_SIZE - count,
++		count += sysfs_emit_at(buf, count,
+ 				   "%04x:%02x:%02x.%d\n",
+ 				   pci_dev_id->domain, pci_dev_id->bus,
+ 				   PCI_SLOT(pci_dev_id->devfn),
+@@ -1315,7 +1295,7 @@ static ssize_t irq_handlers_show(struct device_driver *drv, char *buf)
+ 		if (!dev_data)
+ 			continue;
+ 		count +=
+-		    scnprintf(buf + count, PAGE_SIZE - count,
++		    sysfs_emit_at(buf, count,
+ 			      "%s:%s:%sing:%ld\n",
+ 			      pci_name(psdev->dev),
+ 			      dev_data->isr_on ? "on" : "off",
+@@ -1400,7 +1380,7 @@ static ssize_t quirks_show(struct device_driver *drv, char *buf)
+ 		if (count >= PAGE_SIZE)
+ 			goto out;
+ 
+-		count += scnprintf(buf + count, PAGE_SIZE - count,
++		count += sysfs_emit_at(buf, count,
+ 				   "%02x:%02x.%01x\n\t%04x:%04x:%04x:%04x\n",
+ 				   quirk->pdev->bus->number,
+ 				   PCI_SLOT(quirk->pdev->devfn),
+@@ -1416,7 +1396,7 @@ static ssize_t quirks_show(struct device_driver *drv, char *buf)
+ 			if (count >= PAGE_SIZE)
+ 				goto out;
+ 
+-			count += scnprintf(buf + count, PAGE_SIZE - count,
++			count += sysfs_emit_at(buf, count,
+ 					   "\t\t%08x:%01x:%08x\n",
+ 					   cfg_entry->base_offset +
+ 					   field->offset, field->size,
+@@ -1487,7 +1467,7 @@ static ssize_t permissive_show(struct device_driver *drv, char *buf)
+ 		if (!dev_data || !dev_data->permissive)
+ 			continue;
+ 		count +=
+-		    scnprintf(buf + count, PAGE_SIZE - count, "%s\n",
++		    sysfs_emit_at(buf, count, "%s\n",
+ 			      pci_name(psdev->dev));
+ 	}
+ 	spin_unlock_irqrestore(&pcistub_devices_lock, flags);
+@@ -1546,7 +1526,7 @@ static ssize_t allow_interrupt_control_show(struct device_driver *drv,
+ 		if (!dev_data || !dev_data->allow_interrupt_control)
+ 			continue;
+ 		count +=
+-		    scnprintf(buf + count, PAGE_SIZE - count, "%s\n",
++		    sysfs_emit_at(buf, count, "%s\n",
+ 			      pci_name(psdev->dev));
+ 	}
+ 	spin_unlock_irqrestore(&pcistub_devices_lock, flags);
+diff --git a/drivers/xen/xen-pciback/pciback.h b/drivers/xen/xen-pciback/pciback.h
+index f9599ed2f2e..b786c1f74f8 100644
+--- a/drivers/xen/xen-pciback/pciback.h
++++ b/drivers/xen/xen-pciback/pciback.h
+@@ -67,8 +67,6 @@ extern struct list_head xen_pcibk_quirks;
+ struct pci_dev *pcistub_get_pci_dev_by_slot(struct xen_pcibk_device *pdev,
+ 					    int domain, int bus,
+ 					    int slot, int func);
+-struct pci_dev *pcistub_get_pci_dev(struct xen_pcibk_device *pdev,
+-				    struct pci_dev *dev);
+ void pcistub_put_pci_dev(struct pci_dev *dev);
+ 
+ static inline bool xen_pcibk_pv_support(void)
+diff --git a/drivers/xen/xenbus/xenbus_client.c b/drivers/xen/xenbus/xenbus_client.c
+index 51b3124b0d5..2dc874fb550 100644
+--- a/drivers/xen/xenbus/xenbus_client.c
++++ b/drivers/xen/xenbus/xenbus_client.c
+@@ -202,6 +202,7 @@ int xenbus_watch_pathfmt(struct xenbus_device *dev,
+ }
+ EXPORT_SYMBOL_GPL(xenbus_watch_pathfmt);
+ 
++__printf(4, 5)
+ static void xenbus_switch_fatal(struct xenbus_device *, int, int,
+ 				const char *, ...);
+ 
+@@ -287,6 +288,7 @@ int xenbus_frontend_closed(struct xenbus_device *dev)
+ }
+ EXPORT_SYMBOL_GPL(xenbus_frontend_closed);
+ 
++__printf(3, 0)
+ static void xenbus_va_dev_error(struct xenbus_device *dev, int err,
+ 				const char *fmt, va_list ap)
+ {
+@@ -953,7 +955,7 @@ static const struct xenbus_ring_ops ring_ops_hvm = {
+ void __init xenbus_ring_ops_init(void)
+ {
+ #ifdef CONFIG_XEN_PV
+-	if (!xen_feature(XENFEAT_auto_translated_physmap))
++	if (xen_pv_domain())
+ 		ring_ops = &ring_ops_pv;
+ 	else
+ #endif
+diff --git a/drivers/xen/xenbus/xenbus_probe_frontend.c b/drivers/xen/xenbus/xenbus_probe_frontend.c
+index 1fdf5be1934..199917b6f77 100644
+--- a/drivers/xen/xenbus/xenbus_probe_frontend.c
++++ b/drivers/xen/xenbus/xenbus_probe_frontend.c
+@@ -511,4 +511,5 @@ static int __init boot_wait_for_devices(void)
+ late_initcall(boot_wait_for_devices);
+ #endif
+ 
++MODULE_DESCRIPTION("Xen PV-device frontend support");
+ MODULE_LICENSE("GPL");
+diff --git a/drivers/xen/xenbus/xenbus_xs.c b/drivers/xen/xenbus/xenbus_xs.c
+index 75efacd0125..f312b9a57d9 100644
+--- a/drivers/xen/xenbus/xenbus_xs.c
++++ b/drivers/xen/xenbus/xenbus_xs.c
+@@ -512,23 +512,6 @@ int xenbus_write(struct xenbus_transaction t,
+ }
+ EXPORT_SYMBOL_GPL(xenbus_write);
+ 
+-/* Create a new directory. */
+-int xenbus_mkdir(struct xenbus_transaction t,
+-		 const char *dir, const char *node)
+-{
+-	char *path;
+-	int ret;
+-
+-	path = join(dir, node);
+-	if (IS_ERR(path))
+-		return PTR_ERR(path);
+-
+-	ret = xs_error(xs_single(t, XS_MKDIR, path, NULL));
+-	kfree(path);
+-	return ret;
+-}
+-EXPORT_SYMBOL_GPL(xenbus_mkdir);
+-
+ /* Destroy a file or directory (directories must be empty). */
+ int xenbus_rm(struct xenbus_transaction t, const char *dir, const char *node)
+ {
+@@ -735,26 +718,6 @@ int xs_watch_msg(struct xs_watch_event *event)
+ 	return 0;
+ }
+ 
+-/*
+- * Certain older XenBus toolstack cannot handle reading values that are
+- * not populated. Some Xen 3.4 installation are incapable of doing this
+- * so if we are running on anything older than 4 do not attempt to read
+- * control/platform-feature-xs_reset_watches.
+- */
+-static bool xen_strict_xenbus_quirk(void)
+-{
+-#ifdef CONFIG_X86
+-	uint32_t eax, ebx, ecx, edx, base;
+-
+-	base = xen_cpuid_base();
+-	cpuid(base + 1, &eax, &ebx, &ecx, &edx);
+-
+-	if ((eax >> 16) < 4)
+-		return true;
+-#endif
+-	return false;
+-
+-}
+ static void xs_reset_watches(void)
+ {
+ 	int err;
+@@ -762,9 +725,6 @@ static void xs_reset_watches(void)
+ 	if (!xen_hvm_domain() || xen_initial_domain())
+ 		return;
+ 
+-	if (xen_strict_xenbus_quirk())
+-		return;
+-
+ 	if (!xenbus_read_unsigned("control",
+ 				  "platform-feature-xs_reset_watches", 0))
+ 		return;

@@ -1,0 +1,258 @@
+#### qrexec_policy in qubessalt
+360:def qrexec_policy(src, dst, allow):
+361-    while True:
+362-        path = '/run/qubes/policy.d/30-qubesctl-salt.policy'
+363-        # Mode is a bit tricky here. We want to *atomically*:
+364-        # - open an existing file for reading (do not truncate it)
+365-        # - if the file does not exist - create it
+366-        # The above means neither 'r+' (fails on non-existing file)
+367-        # nor 'w+' (truncates existing file) works.
+368-        # 'a+' fits here, although is a bit weird.
+369-        with open(path, 'a+') as policy:
+370-            # take the lock here, it's released by closing the file
+371-            fcntl.lockf(policy.fileno(), fcntl.LOCK_EX)
+372-            # While we were waiting for lock, someone could have unlink()ed
+373-            # (or rename()d) our file out of the filesystem. We have to
+374-            # ensure we got lock on something linked to filesystem.
+375-            # If not, try again.
+376-
+377-            try:
+378-                if os.fstat(policy.fileno()) != os.stat(path):
+379-                    continue
+380-            except FileNotFoundError:
+381-                continue
+382-
+383-            policy.seek(0)
+384-            policy_rules = policy.readlines()
+385-            if not policy_rules:
+386-                policy_rules = [
+387-                    '# DO NOT EDIT: automatically generated file\n',
+388-                    '# This file is managed by qubesctl tool\n',
+389-                ]
+390-            services = ('qubes.Filecopy', 'qubes.VMShell', 'qubes.VMRootShell')
+391-            for service in services:
+392-                line = "{} * {} {} allow user=root\n".format(service, src, dst)
+393-                if allow:
+394-                    policy_rules.append(line)
+395-                else:
+396-                    try:
+397-                        policy_rules.remove(line)
+398-                    except ValueError:
+399-                        # already removed
+400-                        pass
+#### backup-restore-mgmt tag users
+./qubes-core-admin-client@main/qubesadmin/backup/dispvm.py:134:        self.dispvm_tag = 'backup-restore-mgmt'
+./<email>/qubes-rpc-policy/85-admin-backup-restore.policy:5:admin.vm.Create.AppVM                      *   @tag:backup-restore-mgmt dom0                 allow target=dom0
+./<email>/qubes-rpc-policy/85-admin-backup-restore.policy:6:admin.vm.Create.StandaloneVM               *   @tag:backup-restore-mgmt dom0                 allow target=dom0
+./<email>/qubes-rpc-policy/85-admin-backup-restore.policy:7:admin.vm.Create.TemplateVM                 *   @tag:backup-restore-mgmt dom0                 allow target=dom0
+./<email>/qubes-rpc-policy/85-admin-backup-restore.policy:8:admin.vm.List                              *   @tag:backup-restore-mgmt dom0                 allow target=dom0
+./<email>/qubes-rpc-policy/85-admin-backup-restore.policy:10:admin.vm.List                              *   @tag:backup-restore-mgmt @anyvm               allow target=dom0
+./<email>/qubes-rpc-policy/85-admin-backup-restore.policy:11:admin.vm.property.Get  +provides_network       @tag:backup-restore-mgmt @anyvm               allow target=dom0
+./<email>/qubes-rpc-policy/85-admin-backup-restore.policy:12:admin.vm.property.Get  +template_for_dispvms   @tag:backup-restore-mgmt @anyvm               allow target=dom0
+./<email>/qubes-rpc-policy/85-admin-backup-restore.policy:15:admin.vm.feature.Set            *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+./<email>/qubes-rpc-policy/85-admin-backup-restore.policy:16:admin.vm.firewall.Set           *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+./<email>/qubes-rpc-policy/85-admin-backup-restore.policy:17:admin.vm.property.Set           *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+./<email>/qubes-rpc-policy/85-admin-backup-restore.policy:18:admin.vm.tag.Set                *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+./<email>/qubes-rpc-policy/85-admin-backup-restore.policy:19:admin.vm.volume.Import          *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+./<email>/qubes-rpc-policy/85-admin-backup-restore.policy:20:admin.vm.volume.ImportWithSize  *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+./<email>/qubes-rpc-policy/85-admin-backup-restore.policy:21:admin.vm.volume.Info            *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+./<email>/qubes-rpc-policy/85-admin-backup-restore.policy:22:admin.vm.volume.List            *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+./<email>/qubes-rpc-policy/85-admin-backup-restore.policy:23:admin.vm.volume.Set.revisions_to_keep   *	@tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+./<email>/qubes-rpc-policy/85-admin-backup-restore.policy:26:qubes.RestoreById               *   @tag:backup-restore-mgmt @tag:backup-restore-storage     allow
+./<email>/qubesadmin/backup/dispvm.py:133:        self.dispvm_tag = 'backup-restore-mgmt'
+./qubes-core-admin@main/qubes-rpc-policy/85-admin-backup-restore.policy:5:admin.vm.Create.AppVM                      *   @tag:backup-restore-mgmt dom0                 allow target=dom0
+main 97
+  admin.py:136-142 vmclass_list 'admin.vmclass.List' {'wants_payload': 'False', 'wants_arg': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:152-164 vm_list 'admin.vm.List' {'wants_payload': 'False', 'wants_arg': 'False', 'dest_adminvm': 'None', 'scope': "'global'", 'read': 'True'}
+  admin.py:174-176 vm_property_list 'admin.vm.property.List' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'read': 'True'}
+  admin.py:186-188 property_list 'admin.property.List' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:203-205 vm_property_get 'admin.vm.property.Get' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'read': 'True'}
+  admin.py:215-217 property_get 'admin.property.Get' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:260-262 vm_property_get_all 'admin.vm.property.GetAll' {'wants_payload': 'False', 'wants_arg': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'read': 'True'}
+  admin.py:272-274 property_get_all 'admin.property.GetAll' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:299-302 vm_property_get_default 'admin.vm.property.GetDefault' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'read': 'True'}
+  admin.py:312-315 property_get_default 'admin.property.GetDefault' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:352-356 vm_property_set 'admin.vm.property.Set' {'wants_arg': 'True', 'wants_payload': 'None', 'dest_adminvm': 'None', 'scope': "'local'", 'write': 'True'}
+  admin.py:366-368 property_set 'admin.property.Set' {'wants_arg': 'True', 'wants_payload': 'None', 'dest_adminvm': 'True', 'scope': "'global'", 'write': 'True'}
+  admin.py:390-392 vm_property_help 'admin.vm.property.Help' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'read': 'True'}
+  admin.py:402-404 property_help 'admin.property.Help' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:427-429 vm_property_reset 'admin.vm.property.Reset' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'write': 'True'}
+  admin.py:439-441 property_reset 'admin.property.Reset' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'write': 'True'}
+  admin.py:460-466 vm_volume_list 'admin.vm.volume.List' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'read': 'True'}
+  admin.py:476-515 vm_volume_info 'admin.vm.volume.Info' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'read': 'True'}
+  admin.py:525-536 vm_volume_listsnapshots 'admin.vm.volume.ListSnapshots' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'read': 'True'}
+  admin.py:546-575 vm_volume_revert 'admin.vm.volume.Revert' {'wants_arg': 'True', 'wants_payload': 'True', 'dest_adminvm': 'None', 'scope': "'local'", 'write': 'True'}
+  admin.py:587-609 vm_volume_clone_from 'admin.vm.volume.CloneFrom' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'write': 'True'}
+  admin.py:619-657 vm_volume_clone_to 'admin.vm.volume.CloneTo' {'wants_arg': 'True', 'wants_payload': 'True', 'dest_adminvm': 'None', 'scope': "'local'", 'write': 'True'}
+  admin.py:667-679 vm_volume_resize 'admin.vm.volume.Resize' {'wants_arg': 'True', 'wants_payload': 'True', 'dest_adminvm': 'None', 'scope': "'local'", 'write': 'True'}
+  admin.py:689-719 vm_volume_clear 'admin.vm.volume.Clear' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'write': 'True'}
+  admin.py:729-739 vm_volume_set_revisions_to_keep 'admin.vm.volume.Set.revisions_to_keep' {'wants_arg': 'True', 'wants_payload': 'True', 'dest_adminvm': 'None', 'scope': "'local'", 'write': 'True'}
+  admin.py:749-768 vm_volume_set_rw 'admin.vm.volume.Set.rw' {'wants_arg': 'True', 'wants_payload': 'True', 'dest_adminvm': 'None', 'scope': "'local'", 'write': 'True'}
+  admin.py:778-794 vm_volume_set_ephemeral 'admin.vm.volume.Set.ephemeral' {'wants_arg': 'True', 'wants_payload': 'True', 'dest_adminvm': 'None', 'scope': "'local'", 'write': 'True'}
+  admin.py:804-809 vm_tag_list 'admin.vm.tag.List' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'read': 'True'}
+  admin.py:819-824 vm_tag_get 'admin.vm.tag.Get' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'read': 'True'}
+  admin.py:834-840 vm_tag_set 'admin.vm.tag.Set' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'write': 'True'}
+  admin.py:850-859 vm_tag_remove 'admin.vm.tag.Remove' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'write': 'True'}
+  admin.py:869-879 vm_console 'admin.vm.Console' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'write': 'True'}
+  admin.py:889-892 pool_list 'admin.pool.List' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:902-910 pool_listdrivers 'admin.pool.ListDrivers' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:920-950 pool_info 'admin.pool.Info' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:960-974 pool_usage 'admin.pool.UsageDetails' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:984-1056 pool_add 'admin.pool.Add' {'wants_arg': 'True', 'wants_payload': 'True', 'dest_adminvm': 'True', 'scope': "'global'", 'write': 'True'}
+  admin.py:1066-1072 pool_remove 'admin.pool.Remove' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'write': 'True'}
+  admin.py:1082-1088 pool_volume_list 'admin.pool.volume.List' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:1098-1110 pool_set_revisions_to_keep 'admin.pool.Set.revisions_to_keep' {'wants_arg': 'True', 'wants_payload': 'True', 'dest_adminvm': 'True', 'scope': "'global'", 'write': 'True'}
+  admin.py:1120-1134 pool_set_ephemeral 'admin.pool.Set.ephemeral_volatile' {'wants_arg': 'True', 'wants_payload': 'True', 'dest_adminvm': 'True', 'scope': "'global'", 'write': 'True'}
+  admin.py:1144-1147 label_list 'admin.label.List' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:1157-1164 label_get 'admin.label.Get' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:1174-1181 label_index 'admin.label.Index' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:1191-1216 label_create 'admin.label.Create' {'wants_arg': 'True', 'wants_payload': 'True', 'dest_adminvm': 'True', 'scope': "'global'", 'write': 'True'}
+  admin.py:1226-1244 label_remove 'admin.label.Remove' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'write': 'True'}
+  admin.py:1254-1264 vm_start 'admin.vm.Start' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'execute': 'True'}
+  admin.py:1274-1287 vm_shutdown 'admin.vm.Shutdown' {'wants_arg': 'None', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'execute': 'True'}
+  admin.py:1297-1299 vm_pause 'admin.vm.Pause' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'execute': 'True'}
+  admin.py:1309-1311 vm_unpause 'admin.vm.Unpause' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'execute': 'True'}
+  admin.py:1321-1323 vm_suspend 'admin.vm.Suspend' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'execute': 'True'}
+  admin.py:1333-1335 vm_resume 'admin.vm.Resume' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'execute': 'True'}
+  admin.py:1345-1347 vm_kill 'admin.vm.Kill' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'execute': 'True'}
+  admin.py:1357-1393 events 'admin.Events' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'global'", 'read': 'True'}
+  admin.py:1403-1405 vm_feature_list 'admin.vm.feature.List' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'read': 'True'}
+  admin.py:1415-1423 vm_feature_get 'admin.vm.feature.Get' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'read': 'True'}
+  admin.py:1443-1456 vm_feature_checkwithtemplate 'admin.vm.feature.CheckWithTemplate' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'read': 'True'}
+  admin.py:1466-1474 vm_feature_checkwithnetvm 'admin.vm.feature.CheckWithNetvm' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'read': 'True'}
+  admin.py:1484-1492 vm_feature_checkwithadminvm 'admin.vm.feature.CheckWithAdminVM' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'read': 'True'}
+  admin.py:1502-1515 vm_feature_checkwithtpladminvm 'admin.vm.feature.CheckWithTemplateAndAdminVM' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'read': 'True'}
+  admin.py:1525-1532 vm_feature_remove 'admin.vm.feature.Remove' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'write': 'True'}
+  admin.py:1542-1561 vm_feature_set 'admin.vm.feature.Set' {'wants_arg': 'True', 'wants_payload': 'None', 'dest_adminvm': 'None', 'scope': "'local'", 'write': 'True'}
+  admin.py:1577-1580 vm_create 'admin.vm.Create.{endpoint}' {'endpoints': '(ep.name for ep in importlib.metadata.entry_points(group=qubes.vm.VM_ENTRY_POINT))', 'wants_arg': 'None', 'wants_payload': 'None', 'dest_adminvm': 'True', 'scope': "'global'", 'write': 'True'}
+  admin.py:1596-1599 vm_create_in_pool 'admin.vm.CreateInPool.{endpoint}' {'endpoints': '(ep.name for ep in importlib.metadata.entry_points(group=qubes.vm.VM_ENTRY_POINT))', 'wants_arg': 'None', 'wants_payload': 'None', 'dest_adminvm': 'True', 'scope': "'global'", 'write': 'True'}
+  admin.py:1752-1786 create_disposable 'admin.vm.CreateDisposable' {'wants_arg': 'None', 'wants_payload': 'None', 'dest_adminvm': 'None', 'scope': "'global'", 'write': 'True'}
+  admin.py:1796-1822 vm_remove 'admin.vm.Remove' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'global'", 'write': 'True'}
+  admin.py:1832-1878 deviceclass_list 'admin.deviceclass.List' {'wants_arg': 'None', 'wants_payload': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:1892-1917 vm_device_available 'admin.vm.device.{endpoint}.Available' {'endpoints': "(ep.name for ep in importlib.metadata.entry_points(group='qubes.devices'))", 'wants_arg': 'None', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'read': 'True'}
+  admin.py:1931-1972 vm_device_list 'admin.vm.device.{endpoint}.Assigned' {'endpoints': "(ep.name for ep in importlib.metadata.entry_points(group='qubes.devices'))", 'wants_arg': 'None', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'read': 'True'}
+  admin.py:1986-2034 vm_device_attached 'admin.vm.device.{endpoint}.Attached' {'endpoints': "(ep.name for ep in importlib.metadata.entry_points(group='qubes.devices'))", 'wants_arg': 'None', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'read': 'True'}
+  admin.py:2050-2068 vm_device_assign 'admin.vm.device.{endpoint}.Assign' {'endpoints': "(ep.name for ep in importlib.metadata.entry_points(group='qubes.devices'))", 'wants_arg': 'True', 'wants_payload': 'True', 'dest_adminvm': 'None', 'scope': "'local'", 'write': 'True'}
+  admin.py:2118-2130 vm_device_unassign 'admin.vm.device.{endpoint}.Unassign' {'endpoints': "(ep.name for ep in importlib.metadata.entry_points(group='qubes.devices'))", 'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'write': 'True'}
+  admin.py:2146-2160 vm_device_attach 'admin.vm.device.{endpoint}.Attach' {'endpoints': "(ep.name for ep in importlib.metadata.entry_points(group='qubes.devices'))", 'wants_arg': 'True', 'wants_payload': 'None', 'dest_adminvm': 'None', 'scope': "'local'", 'execute': 'True'}
+  admin.py:2176-2186 vm_device_detach 'admin.vm.device.{endpoint}.Detach' {'endpoints': "(ep.name for ep in importlib.metadata.entry_points(group='qubes.devices'))", 'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'execute': 'True'}
+  admin.py:2202-2230 vm_device_set_required 'admin.vm.device.{endpoint}.Set.assignment' {'endpoints': "(ep.name for ep in importlib.metadata.entry_points(group='qubes.devices'))", 'wants_arg': 'True', 'wants_payload': 'True', 'dest_adminvm': 'None', 'scope': "'local'", 'write': 'True'}
+  admin.py:2240-2249 vm_device_denied_list 'admin.vm.device.denied.List' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'read': 'True'}
+  admin.py:2259-2288 vm_device_denied_add 'admin.vm.device.denied.Add' {'wants_arg': 'False', 'wants_payload': 'None', 'dest_adminvm': 'None', 'scope': "'local'", 'write': 'True'}
+  admin.py:2298-2332 vm_device_denied_remove 'admin.vm.device.denied.Remove' {'wants_arg': 'False', 'wants_payload': 'None', 'dest_adminvm': 'None', 'scope': "'local'", 'write': 'True'}
+  admin.py:2342-2349 vm_firewall_get 'admin.vm.firewall.Get' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'False', 'scope': "'local'", 'read': 'True'}
+  admin.py:2359-2375 vm_firewall_set 'admin.vm.firewall.Set' {'wants_arg': 'False', 'wants_payload': 'True', 'dest_adminvm': 'False', 'scope': "'local'", 'write': 'True'}
+  admin.py:2385-2388 vm_firewall_reload 'admin.vm.firewall.Reload' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'False', 'scope': "'local'", 'execute': 'True'}
+  admin.py:2519-2546 backup_execute 'admin.backup.Execute' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'read': 'True', 'execute': 'True'}
+  admin.py:2556-2570 backup_cancel 'admin.backup.Cancel' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'execute': 'True'}
+  admin.py:2580-2588 backup_info 'admin.backup.Info' {'wants_arg': 'True', 'wants_payload': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:2598-2606 backup_dom0_home_size 'admin.backup.Dom0HomeSize' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:2669-2692 vm_stats 'admin.vm.Stats' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'global'", 'read': 'True'}
+  admin.py:2702-2711 vm_current_state 'admin.vm.CurrentState' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'None', 'scope': "'local'", 'read': 'True'}
+  admin.py:2721-2725 vm_notes_get 'admin.vm.notes.Get' {'wants_arg': 'False', 'wants_payload': 'False', 'dest_adminvm': 'False', 'scope': "'local'", 'read': 'True'}
+  admin.py:2735-2768 vm_notes_set 'admin.vm.notes.Set' {'wants_arg': 'False', 'wants_payload': 'True', 'dest_adminvm': 'False', 'scope': "'local'", 'write': 'True'}
+  misc.py:42-80 qubes_features_request 'qubes.FeaturesRequest' {'wants_payload': 'False', 'wants_arg': 'False', 'dest_adminvm': 'True'}
+  misc.py:88-124 qubes_notify_tools 'qubes.NotifyTools' {'wants_payload': 'False', 'wants_arg': 'False', 'dest_adminvm': 'True'}
+  misc.py:132-175 qubes_notify_updates 'qubes.NotifyUpdates' {'wants_payload': 'True', 'wants_arg': 'False', 'dest_adminvm': 'True'}
+  internal.py:186-188 getsysteminfo 'internal.GetSystemInfo' {'dest_adminvm': 'True', 'wants_arg': 'False', 'wants_payload': 'False'}
+  internal.py:198-250 vm_volume_import 'internal.vm.volume.ImportBegin' {'wants_arg': 'True', 'wants_payload': 'None', 'dest_adminvm': 'None', 'scope': "'local'", 'write': 'True'}
+  internal.py:258-291 vm_volume_import_end 'internal.vm.volume.ImportEnd' {'wants_arg': 'True', 'wants_payload': 'True', 'dest_adminvm': 'None'}
+  internal.py:299-383 suspend_pre 'internal.SuspendPre' {'wants_payload': 'False', 'wants_arg': 'False', 'dest_adminvm': 'True'}
+  internal.py:391-470 suspend_post 'internal.SuspendPost' {'wants_payload': 'False', 'wants_arg': 'False', 'dest_adminvm': 'True'}
+release4.3 96
+  admin.py:117-126 vmclass_list 'admin.vmclass.List' {'no_payload': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:131-145 vm_list 'admin.vm.List' {'no_payload': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:150-152 vm_property_list 'admin.vm.property.List' {'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:157-160 property_list 'admin.property.List' {'no_payload': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:172-174 vm_property_get 'admin.vm.property.Get' {'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:179-182 property_get 'admin.property.Get' {'no_payload': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:220-222 vm_property_get_all 'admin.vm.property.GetAll' {'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:227-230 property_get_all 'admin.property.GetAll' {'no_payload': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:255-258 vm_property_get_default 'admin.vm.property.GetDefault' {'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:263-267 property_get_default 'admin.property.GetDefault' {'no_payload': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:297-301 vm_property_set 'admin.vm.property.Set' {'scope': "'local'", 'write': 'True'}
+  admin.py:304-307 property_set 'admin.property.Set' {'scope': "'global'", 'write': 'True'}
+  admin.py:324-326 vm_property_help 'admin.vm.property.Help' {'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:331-334 property_help 'admin.property.Help' {'no_payload': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:352-354 vm_property_reset 'admin.vm.property.Reset' {'no_payload': 'True', 'scope': "'local'", 'write': 'True'}
+  admin.py:359-362 property_reset 'admin.property.Reset' {'no_payload': 'True', 'scope': "'global'", 'write': 'True'}
+  admin.py:376-384 vm_volume_list 'admin.vm.volume.List' {'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:389-425 vm_volume_info 'admin.vm.volume.Info' {'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:433-441 vm_volume_listsnapshots 'admin.vm.volume.ListSnapshots' {'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:444-456 vm_volume_revert 'admin.vm.volume.Revert' {'scope': "'local'", 'write': 'True'}
+  admin.py:463-479 vm_volume_clone_from 'admin.vm.volume.CloneFrom' {'no_payload': 'True', 'scope': "'local'", 'write': 'True'}
+  admin.py:482-509 vm_volume_clone_to 'admin.vm.volume.CloneTo' {'scope': "'local'", 'write': 'True'}
+  admin.py:512-519 vm_volume_resize 'admin.vm.volume.Resize' {'scope': "'local'", 'write': 'True'}
+  admin.py:524-551 vm_volume_clear 'admin.vm.volume.Clear' {'no_payload': 'True', 'scope': "'local'", 'write': 'True'}
+  admin.py:556-561 vm_volume_set_revisions_to_keep 'admin.vm.volume.Set.revisions_to_keep' {'scope': "'local'", 'write': 'True'}
+  admin.py:564-580 vm_volume_set_rw 'admin.vm.volume.Set.rw' {'scope': "'local'", 'write': 'True'}
+  admin.py:585-598 vm_volume_set_ephemeral 'admin.vm.volume.Set.ephemeral' {'scope': "'local'", 'write': 'True'}
+  admin.py:603-610 vm_tag_list 'admin.vm.tag.List' {'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:615-620 vm_tag_get 'admin.vm.tag.Get' {'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:625-631 vm_tag_set 'admin.vm.tag.Set' {'no_payload': 'True', 'scope': "'local'", 'write': 'True'}
+  admin.py:636-645 vm_tag_remove 'admin.vm.tag.Remove' {'no_payload': 'True', 'scope': "'local'", 'write': 'True'}
+  admin.py:650-662 vm_console 'admin.vm.Console' {'no_payload': 'True', 'scope': "'local'", 'write': 'True'}
+  admin.py:667-673 pool_list 'admin.pool.List' {'no_payload': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:678-689 pool_listdrivers 'admin.pool.ListDrivers' {'no_payload': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:694-725 pool_info 'admin.pool.Info' {'no_payload': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:730-745 pool_usage 'admin.pool.UsageDetails' {'no_payload': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:748-802 pool_add 'admin.pool.Add' {'scope': "'global'", 'write': 'True'}
+  admin.py:807-814 pool_remove 'admin.pool.Remove' {'no_payload': 'True', 'scope': "'global'", 'write': 'True'}
+  admin.py:819-826 pool_volume_list 'admin.pool.volume.List' {'no_payload': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:831-843 pool_set_revisions_to_keep 'admin.pool.Set.revisions_to_keep' {'scope': "'global'", 'write': 'True'}
+  admin.py:848-863 pool_set_ephemeral 'admin.pool.Set.ephemeral_volatile' {'scope': "'global'", 'write': 'True'}
+  admin.py:868-874 label_list 'admin.label.List' {'no_payload': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:879-889 label_get 'admin.label.Get' {'no_payload': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:894-904 label_index 'admin.label.Index' {'no_payload': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:907-940 label_create 'admin.label.Create' {'scope': "'global'", 'write': 'True'}
+  admin.py:945-963 label_remove 'admin.label.Remove' {'no_payload': 'True', 'scope': "'global'", 'write': 'True'}
+  admin.py:968-979 vm_start 'admin.vm.Start' {'no_payload': 'True', 'scope': "'local'", 'execute': 'True'}
+  admin.py:984-993 vm_shutdown 'admin.vm.Shutdown' {'no_payload': 'True', 'scope': "'local'", 'execute': 'True'}
+  admin.py:998-1001 vm_pause 'admin.vm.Pause' {'no_payload': 'True', 'scope': "'local'", 'execute': 'True'}
+  admin.py:1006-1009 vm_unpause 'admin.vm.Unpause' {'no_payload': 'True', 'scope': "'local'", 'execute': 'True'}
+  admin.py:1014-1017 vm_suspend 'admin.vm.Suspend' {'no_payload': 'True', 'scope': "'local'", 'execute': 'True'}
+  admin.py:1022-1025 vm_resume 'admin.vm.Resume' {'no_payload': 'True', 'scope': "'local'", 'execute': 'True'}
+  admin.py:1030-1033 vm_kill 'admin.vm.Kill' {'no_payload': 'True', 'scope': "'local'", 'execute': 'True'}
+  admin.py:1038-1076 events 'admin.Events' {'no_payload': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:1081-1084 vm_feature_list 'admin.vm.feature.List' {'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:1089-1097 vm_feature_get 'admin.vm.feature.Get' {'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:1105-1113 vm_feature_checkwithtemplate 'admin.vm.feature.CheckWithTemplate' {'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:1121-1129 vm_feature_checkwithnetvm 'admin.vm.feature.CheckWithNetvm' {'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:1137-1145 vm_feature_checkwithadminvm 'admin.vm.feature.CheckWithAdminVM' {'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:1153-1161 vm_feature_checkwithtpladminvm 'admin.vm.feature.CheckWithTemplateAndAdminVM' {'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:1166-1174 vm_feature_remove 'admin.vm.feature.Remove' {'no_payload': 'True', 'scope': "'local'", 'write': 'True'}
+  admin.py:1177-1193 vm_feature_set 'admin.vm.feature.Set' {'scope': "'local'", 'write': 'True'}
+  admin.py:1206-1209 vm_create 'admin.vm.Create.{endpoint}' {'endpoints': '(ep.name for ep in importlib.metadata.entry_points(group=qubes.vm.VM_ENTRY_POINT))', 'scope': "'global'", 'write': 'True'}
+  admin.py:1222-1225 vm_create_in_pool 'admin.vm.CreateInPool.{endpoint}' {'endpoints': '(ep.name for ep in importlib.metadata.entry_points(group=qubes.vm.VM_ENTRY_POINT))', 'scope': "'global'", 'write': 'True'}
+  admin.py:1323-1355 create_disposable 'admin.vm.CreateDisposable' {'scope': "'global'", 'write': 'True'}
+  admin.py:1360-1388 vm_remove 'admin.vm.Remove' {'no_payload': 'True', 'scope': "'global'", 'write': 'True'}
+  admin.py:1393-1402 deviceclass_list 'admin.deviceclass.List' {'no_payload': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:1414-1438 vm_device_available 'admin.vm.device.{endpoint}.Available' {'endpoints': "(ep.name for ep in importlib.metadata.entry_points(group='qubes.devices'))", 'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:1450-1490 vm_device_list 'admin.vm.device.{endpoint}.Assigned' {'endpoints': "(ep.name for ep in importlib.metadata.entry_points(group='qubes.devices'))", 'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:1502-1549 vm_device_attached 'admin.vm.device.{endpoint}.Attached' {'endpoints': "(ep.name for ep in importlib.metadata.entry_points(group='qubes.devices'))", 'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:1562-1580 vm_device_assign 'admin.vm.device.{endpoint}.Assign' {'endpoints': "(ep.name for ep in importlib.metadata.entry_points(group='qubes.devices'))", 'scope': "'local'", 'write': 'True'}
+  admin.py:1628-1640 vm_device_unassign 'admin.vm.device.{endpoint}.Unassign' {'endpoints': "(ep.name for ep in importlib.metadata.entry_points(group='qubes.devices'))", 'no_payload': 'True', 'scope': "'local'", 'write': 'True'}
+  admin.py:1653-1667 vm_device_attach 'admin.vm.device.{endpoint}.Attach' {'endpoints': "(ep.name for ep in importlib.metadata.entry_points(group='qubes.devices'))", 'scope': "'local'", 'execute': 'True'}
+  admin.py:1681-1691 vm_device_detach 'admin.vm.device.{endpoint}.Detach' {'endpoints': "(ep.name for ep in importlib.metadata.entry_points(group='qubes.devices'))", 'no_payload': 'True', 'scope': "'local'", 'execute': 'True'}
+  admin.py:1704-1730 vm_device_set_required 'admin.vm.device.{endpoint}.Set.assignment' {'endpoints': "(ep.name for ep in importlib.metadata.entry_points(group='qubes.devices'))", 'scope': "'local'", 'write': 'True'}
+  admin.py:1738-1749 vm_device_denied_list 'admin.vm.device.denied.List' {'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:1752-1776 vm_device_denied_add 'admin.vm.device.denied.Add' {'scope': "'local'", 'write': 'True'}
+  admin.py:1781-1810 vm_device_denied_remove 'admin.vm.device.denied.Remove' {'scope': "'local'", 'write': 'True'}
+  admin.py:1815-1824 vm_firewall_get 'admin.vm.firewall.Get' {'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:1827-1841 vm_firewall_set 'admin.vm.firewall.Set' {'scope': "'local'", 'write': 'True'}
+  admin.py:1849-1854 vm_firewall_reload 'admin.vm.firewall.Reload' {'no_payload': 'True', 'scope': "'local'", 'execute': 'True'}
+  admin.py:1976-2010 backup_execute 'admin.backup.Execute' {'no_payload': 'True', 'scope': "'global'", 'read': 'True', 'execute': 'True'}
+  admin.py:2015-2028 backup_cancel 'admin.backup.Cancel' {'no_payload': 'True', 'scope': "'global'", 'execute': 'True'}
+  admin.py:2033-2050 backup_info 'admin.backup.Info' {'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:2104-2130 vm_stats 'admin.vm.Stats' {'no_payload': 'True', 'scope': "'global'", 'read': 'True'}
+  admin.py:2135-2145 vm_current_state 'admin.vm.CurrentState' {'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:2150-2155 vm_notes_get 'admin.vm.notes.Get' {'no_payload': 'True', 'scope': "'local'", 'read': 'True'}
+  admin.py:2158-2192 vm_notes_set 'admin.vm.notes.Set' {'scope': "'local'", 'write': 'True'}
+  misc.py:36-69 qubes_features_request 'qubes.FeaturesRequest' {'no_payload': 'True'}
+  misc.py:72-103 qubes_notify_tools 'qubes.NotifyTools' {'no_payload': 'True'}
+  misc.py:106-144 qubes_notify_updates 'qubes.NotifyUpdates' {}
+  internal.py:181-187 getsysteminfo 'internal.GetSystemInfo' {'no_payload': 'True'}
+  internal.py:192-239 vm_volume_import 'internal.vm.volume.ImportBegin' {'scope': "'local'", 'write': 'True'}
+  internal.py:242-272 vm_volume_import_end 'internal.vm.volume.ImportEnd' {}
+  internal.py:275-359 suspend_pre 'internal.SuspendPre' {'no_payload': 'True'}
+  internal.py:362-441 suspend_post 'internal.SuspendPost' {'no_payload': 'True'}

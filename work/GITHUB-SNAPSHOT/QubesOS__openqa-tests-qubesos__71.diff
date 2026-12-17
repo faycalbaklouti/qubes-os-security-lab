@@ -1,0 +1,98 @@
+diff --git a/README b/README
+index c93f04cb..fafd0b68 100644
+--- a/README
++++ b/README
+@@ -79,6 +79,7 @@ Variables used in tests:
+  - `WHONIX_UPDATEVM` - when set to `1`, select to fetch updates via Whonix
+  - `MAJOR_XEN_UPDATE` - when set to `1`, handle major Xen update - restart dom0 before updating templates
+  - `GUIVM_ANSIBLE` - configure GUIVM using ansible instead of salt
++ - `CHECK_PACKAGES_VERSIONS` - instead of the usual tests, compare the versions of components listed in `utils/github_package_mapping.json` in the parent job's `sut_packages.txt` (rpm and dpkg lines, parent set with `START_AFTER_TEST`); fail if dom0 and the templates have different versions, or if the parent reports a failed or empty package list
+ 
+ SecureDrop variables used in tests:
+  - `SECUREDROP_INSTALL` - when set to `1`, SecureDrop Workstation is installed
+diff --git a/main.pm b/main.pm
+index 65feb025..93f5f23a 100644
+--- a/main.pm
++++ b/main.pm
+@@ -67,6 +67,9 @@ if (get_var('ISO')) {
+     }
+ } elsif (get_var('TEST_AEM')) {
+     autotest::loadtest "tests/aem.pm";
++} elsif (get_var('CHECK_PACKAGES_VERSIONS')) {
++    autotest::loadtest "tests/fetch_packages_list.pm";
++    autotest::loadtest "tests/check_packages_versions.pm";
+ } else {
+     autotest::loadtest "tests/startup.pm";
+     if (get_var('DO_UPDATE')) {
+diff --git a/tests/check_packages_versions.pm b/tests/check_packages_versions.pm
+new file mode 100644
+index 00000000..3a991a8d
+--- /dev/null
++++ b/tests/check_packages_versions.pm
+@@ -0,0 +1,66 @@
++# The Qubes OS Project, https://www.qubes-os.org/
++#
++# This program is free software; you can redistribute it and/or modify
++# it under the terms of the GNU General Public License as published by
++# the Free Software Foundation; either version 2 of the License, or
++# (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++#
++# You should have received a copy of the GNU General Public License
++# along with this program.  If not, see <https://www.gnu.org/licenses/>.
++
++use base "basetest";
++use strict;
++use testapi;
++use Mojo::File qw(path);
++use Mojo::JSON qw(decode_json);
++
++sub run {
++    my $mapping = decode_json(path(get_required_var('CASEDIR'), 'utils/github_package_mapping.json')->slurp);
++    my (%versions, %packages);
++
++    foreach (split /\n/, path('sut_packages.txt')->slurp) {
++        die "the parent job failed to list packages of $1" if /^(\S+): (failed)?$/;
++        my ($qube, $name, $version);
++        if (/^(\S+): ii\s+(\S+)\s+(?:\d+:)?(\S+)/) {
++            ($qube, $name, $version) = ($1, $2, $3);
++            # like PackageName in utils/lib/openqa_api.py: drop the Debian revision, or the +suffix of a native package
++            $version =~ s/-.*// or $version =~ s/\+.*//;
++        } elsif (/^(\S+): (\S+)-([^-\s]+)-[^-\s]+$/) {
++            ($qube, $name, $version) = ($1, $2, $3);
++        } else {
++            next;
++        }
++        next unless $mapping->{$name};
++        # Fedora templates have Fedora's own kernel and xen-libs
++        next if $qube ne 'Dom0' and ($name eq 'kernel' or $name eq 'xen-libs');
++        my $component = $mapping->{$name};
++        $component = $component->[0] if ref($component);
++        $versions{$component}{$qube}{$version} = 1;
++        $packages{$component}{$name} = 1;
++    }
++    die "no component found in more than one qube" unless grep { keys %$_ > 1 } values %versions;
++
++    my $mismatches = '';
++    foreach my $component (sort keys %versions) {
++        my %by_versions;
++        foreach my $qube (sort keys %{$versions{$component}}) {
++            push @{$by_versions{join(' ', sort keys %{$versions{$component}{$qube}})}}, $qube;
++        }
++        next if keys %by_versions == 1;
++        $mismatches .= "$component (" . join(', ', sort keys %{$packages{$component}}) . "):\n";
++        $mismatches .= "  $_: " . join(', ', @{$by_versions{$_}}) . "\n" foreach (sort keys %by_versions);
++    }
++    if ($mismatches) {
++        record_info('versions', $mismatches, result => 'fail');
++        die "some components have different versions in different qubes";
++    }
++}
++
++1;
++
++# vim: set sw=4 et:

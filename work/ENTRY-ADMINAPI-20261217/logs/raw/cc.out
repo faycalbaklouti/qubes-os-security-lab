@@ -1,0 +1,106 @@
+######## EXP-U7 covered-clean (grep api/admin api/misc features-request NotifyTools NotifyUpdates ext/)
+24:| `qubes.FeaturesRequest`, `qubes.NotifyTools` | allow to dom0 | `qubes/api/misc.py`: see finding 01 for the missing entry limit. Otherwise held: values limited to `[A-Za-z0-9-.,_= ]` (`misc.py:61`), `NotifyTools` to `[A-Za-z0-9]` (`:80`). Template-based qubes are ignored by `core_features.py:35`, `supported_features.py:39`, `services.py:229`, `windows.py:31`. Boot modes capped at 64 (`core_features.py:170`); a template can only set kernel options and the default user of its own qubes. The Whonix and Kicksecure add-ons accept `whonix-gw`, `whonix-ws`, `kicksecure` only from a TemplateVM. |
+25:| `qubes.NotifyUpdates` | allow to dom0 | `misc.py:115` digits only; an AppVM can only set `updates-available` on its own template, only when the template is halted (`:135`) and the AppVM is not outdated (`:141`) |
+48:| `/etc/qubes-rpc/admin.vm.volume.Import` | qubesd picks path and size (`internal.vm.volume.ImportBegin`), `dd` is bounded by `count=$size iflag=count_bytes`, extra input is an error, qubesd finishes the import |
+64:| Hidden while waiting | `internal` feature; left out of ask prompts (see section 1); `qvm-start-daemon` returns early for preloads (`qvm_start_daemon.py:567`, `:613`, `:726`), so no GUI daemon is started for one while it waits; the audio extension does not count them as attached clients (`ext/audio.py:74`) |
+68:| Who can ask for one | `admin.vm.CreateDisposable` accepts only an empty argument or `preload` (`api/admin.py:1323`); the bookkeeping features cannot be set through the Admin API (`ext/admin.py:30`); the caller's name is recorded in tags (`api/admin.py:1346`) |
+70:| Suspend, template removal, qubesd restart | preloads are discarded on suspend (`api/internal.py:270`), on template removal, and when qubesd finds one that was in progress at start-up (`dvmtemplate.py:56` to `:113`) |
+87:| A template that claims to be Whonix (`whonix-gw` or `whonix-ws` in `qubes.FeaturesRequest`) | accepted from TemplateVMs only; a template already controls its own qubes. Its qubes would gain the Whonix tags and with them the rules in `80-whonix.policy` (sdwdate-gui, and the services that file calls legacy), which any Whonix workstation can already use; the template's updates would go through `sys-whonix`. The Whonix-side handlers were not read in this lane. The self-tagging is already noted in the tracker (`audit/phase2/whonix-leaks.md`) |
+88:| A Linux standalone that claims to be Windows (`os=Windows` in `qubes.NotifyTools`) | only sets features on itself, and only ones not already set |
+######## EXP-U2 covered-clean (api/admin device handlers)
+######## EXP-U36 covered-clean (api lines)
+5:## 1. Deferred Templates (`qubes-core-admin` `main` `e4f81ba169bc` / `a9419362d5b9`)
+7:1. **AppVM and named `DispVM` live root volume, `/qubes-base-template`, and deferred application on shutdown (`qubes/vm/appvm.py:31-109,180-209`, `qubes/vm/dispvm.py:861-870,941-960`, `logs/d1_appvm.py.log`, `logs/d2_disp.py.log`):**
+9:   - Reverting `template` back to `active_template` while running (`S2c`) deletes the explicit `active_template` override (`property_is_default("active_template") == True`).
+10:   - On `domain-shutdown`, `apply_deferred_template()` deletes `active_template`, calls `template_changed_update_storage_tree()`, switches `volumes["root"].source` to `qubes_dom0/vm-debian-13-xfce-root`, and the next `qvm-start` boots Debian 13 (`ID=debian`, `/qubes-base-template = debian-13-xfce`).
+12:   - Changing `template` on a halted disposable template (`test-dvm2: debian -> fedora`, `d2_disp.py.log` `B0`–`B2`, `p1_preload_main.py.log` `3`) keeps a running named `DispVM` booted on Debian (`root_source = vm-debian-13-xfce-root`) until `named-disp` shuts down, whereupon `apply_deferred_template()` (`appvm.py:86-97`, commit `12745f48`) reconciles `named-disp:root` to `vm-fedora-44-xfce-root`. (Non-security observation `O1`: while `named-disp` is still running before shutdown, `CheckWithTemplate` without `+deferred` follows `named-disp.active_template` = `test-dvm2` -> `test-dvm2.active_template` = `fedora-44-xfce`, reporting `fedora` because `test-dvm2` itself was halted when switched.)
+13:   - Firewall rules (`qvm-firewall work-test list`) and own tags (`exp-own-tag`) remain intact across deferred and applied template transitions (`d1_appvm.py.log`).
+15:2. **`active_template` and `PROHIBITED_*` enforcement over the Admin API (`qubes/ext/admin.py:29-40,54-110`, `logs/d1_appvm.py.log`, `logs/d5_admin_matrix.py.log`, `logs/d5b_target_dom0.py.log`):**
+16:   - `PROHIBITED_PROPERTIES` (`active_template`, `allowed_reboots_counter`) blocks `admin.vm.property.Set` and `admin.vm.property.Reset` for both `dom0` and scoped non-dom0 callers (`PermissionDenied: changing this property is prohibited by qubes.ext.admin.AdminExtension`).
+17:   - `PROHIBITED_FEATURES` (`deferred-netvm-original`, `preload-dispvm`, `preload-dispvm-completed`, `preload-dispvm-in-progress`) and `PROTECTED_TAG_PREFIXES` (`created-by-`, `guivm-`, `audiovm-`, `relayvm-` for non-`AdminVM` callers) all denied `Set` attempts from a scoped `target=dom0` management qube (`d5b_target_dom0.py.log`).
+20:3. **`admin.vm.feature.CheckWithTemplate` and `CheckWithTemplateAndAdminVM` with and without `+deferred` (`qubes/api/admin.py:1425-1515`, `qubes/features.py:193-226`, `logs/d5_admin_matrix.py.log`, `logs/d5b_target_dom0.py.log`):**
+21:   - With `target=dom0` and wildcard `*`, calling `CheckWithTemplate+u36-tpl-feat` on running `sender2` (`active_template=fedora-44-xfce`, `template=debian-13-xfce`) returned `from-fedora`, while `CheckWithTemplate+u36-tpl-feat+deferred` returned `from-debian` (`d5b_target_dom0.py.log`).
+22:   - Under a narrow policy rule allowing only `+u36-tpl-feat`, qrexec policy denied `+u36-tpl-feat+deferred` (`rc=126 Request refused`), preventing unauthorized deferred-feature reads; out-of-scope targets (`vault`) were denied for all calls. (Unknown `+option` suffixes falling back to `active=True` is already tracked in `QubesOS/qubes-issues#11374` / `QubesOS/qubes-core-admin#1017`.)
+25:   - Only one new `admin.*` method was added between `release4.3` and `main`: `admin.backup.Dom0HomeSize` (`e2a9e448`), routed via `include/admin-global-ro` (`90-admin-default.policy:41`, empty by default; returns integer byte count when granted).
+26:   - `admin.backup.Info` moved to `scope="global"` (`bb914b2d`, `include/admin-global-ro`) and filters its summary through `self.fire_event_for_filter(self.app.domains)` (`api/admin.py:2585-2587`).
+30:5. **Cloning a running qube with a deferred template change (`logs/d4_clone.py.log`):**
+31:   - `qvm-clone work-test work-clone` while `work-test` ran Fedora with deferred `template=debian-13-xfce` created halted `work-clone` cleanly on `debian-13-xfce` (`active_template = debian-13-xfce (D)`, `root_source = vm-debian-13-xfce-root`, booted `ID=debian`).
+59:   - Switching a **halted** disposable template (`fedora -> debian`, step `3`) or shutting down a **running** disposable template with a deferred switch (`debian -> fedora`, step `4a`) discards the old preload and preloads the new template (`ID=debian` / `ID=fedora`).
+######## UPSTREAM-DELTA-GAP ranges
+qubes-manager	91c85a58c2fda79d6ea14c064b36fbde7d358a48	hippalectryon	2026-11-25 13:21:05 +0900	a5a1ec3bb75949558f33bd579b644111a4770582	backup: get the dom0 size from admin.backup.Dom0HomeSize
+qubes-manager	40bd4d65425ff51787d921fd358b72e27d7fb7af	hippalectryon	2026-11-27 10:07:29 +0900	a5a1ec3bb75949558f33bd579b644111a4770582	backup: select path in a qube without blocking the UI
+qubes-manager	f1180b08b62779038b5ac367fa8f8b2be2e0cf07	faycalbaklouti	2026-12-16 09:20:15 +0100	55a87fe7ae5d91a0c8fa263dd2f06791cd19e06b	Fix crash when a thread finishes during a message box
+qubes-manager	37b2732b7c2a3afd5e13be0c9aae90b5aae4f089	faycalbaklouti	2026-12-16 09:20:15 +0100	f1180b08b62779038b5ac367fa8f8b2be2e0cf07	tests: cover a thread that finishes during a message box
+qubes-manager	9164738a154f12198c312c25283eb867e309f4d1	faycalbaklouti	2026-12-16 09:20:39 +0100	55a87fe7ae5d91a0c8fa263dd2f06791cd19e06b	Accept dots in the clone name and search fields
+qubes-manager	be9d8440c23aa996eed58acf28285d804570548a	faycalbaklouti	2026-12-16 09:20:39 +0100	9164738a154f12198c312c25283eb867e309f4d1	tests: cover dots in the clone name and search fields
+qubes-manager	6b89f437630ae641f1675af036c8da51851a1b09	Marek Marczykowski-Górecki	2026-12-16 21:12:31 +0100	be9d8440c23aa996eed58acf28285d804570548a 37b2732b7c2a3afd5e13be0c9aae90b5aae4f089	Merge remote-tracking branch 'origin/pr/485'
+qubes-manager	4e150ab74f997cf3707a1192a3d32a3d94f9b265	Marek Marczykowski-Górecki	2026-12-16 21:14:04 +0100	6b89f437630ae641f1675af036c8da51851a1b09 40bd4d65425ff51787d921fd358b72e27d7fb7af	Merge remote-tracking branch 'origin/pr/481'
+qubes-manager	a12e503d527ddbf4d9214bf6b39f5b1d9ec801d9	Marek Marczykowski-Górecki	2026-12-16 21:15:05 +0100	4e150ab74f997cf3707a1192a3d32a3d94f9b265 91c85a58c2fda79d6ea14c064b36fbde7d358a48	Merge remote-tracking branch 'origin/pr/480'
+qubes-desktop-linux-manager	7c205a1f7adcaf5ba34529611380a0e8c360fb7e	unman	2026-05-14 14:25:23 +0000	d7ecd51e17eb701f6940b04ff0bcd39929f0b7d5	Change "update proxy" to "update qube" for consistency. QubesOS/qubes-issues#10162 refers
+qubes-desktop-linux-manager	20019c2d977a1f37e6d60d4cde4ed5e9ce9c6078	hippalectryon	2026-12-11 14:00:08 +0900	584055ba61edfcb82537baebeeaaa3e844b558fe	Global config: apply the update check setting to new qubes
+qubes-desktop-linux-manager	c6d49efd90cba67239d7593a5b928e9ee092256b	hippalectryon	2026-12-11 14:00:13 +0900	20019c2d977a1f37e6d60d4cde4ed5e9ce9c6078	Global config: drop the check-updates handling
+qubes-desktop-linux-manager	8a4a4e7f6a106351c7d0a55dc69b29aea5558b34	Marek Marczykowski-Górecki	2026-12-16 21:04:47 +0100	364dc8a94d3d22c4073ce9b1b4dc08d3e1d7e9f2 c6d49efd90cba67239d7593a5b928e9ee092256b	Merge remote-tracking branch 'origin/pr/345'
+qubes-desktop-linux-manager	5c645d07f79f9ec9066492085612fa9ce7ca7a82	Marek Marczykowski-Górecki	2026-12-16 21:08:23 +0100	8a4a4e7f6a106351c7d0a55dc69b29aea5558b34 7c205a1f7adcaf5ba34529611380a0e8c360fb7e	Merge remote-tracking branch 'origin/pr/313'
+qubes-app-linux-pdf-converter	035b40401f8fda8059ee9408fd4ad0df9fb5513f	guptapratykshh	2026-12-14 13:58:44 +0530	7ea66b6b668d1005ca8bac66e4110803795a97ef	packaging: require qpdf for PDF password support
+qubes-app-linux-pdf-converter	cec0b171153473b2994447a8fb4bda5377ac3a97	faycalbaklouti	2026-12-16 11:24:08 +0100	7ea66b6b668d1005ca8bac66e4110803795a97ef	client: archive originals stored on another filesystem
+qubes-app-linux-pdf-converter	4ba540ac9e61e3abb85dea8d6a8bc77ba53672e3	faycalbaklouti	2026-12-16 11:24:08 +0100	cec0b171153473b2994447a8fb4bda5377ac3a97	tests: archive an original from another filesystem
+qubes-app-linux-pdf-converter	653c74b0ada4b3661eb18b8fc6f290e7d26c9ccf	Marek Marczykowski-Górecki	2026-12-16 21:44:07 +0100	4ba540ac9e61e3abb85dea8d6a8bc77ba53672e3 035b40401f8fda8059ee9408fd4ad0df9fb5513f	Merge remote-tracking branch 'origin/pr/68'
+qubes-app-linux-img-converter	13be98fc97e6ead16693ffdbaa445b6a0ea83b3f	Janik Besendorf	2026-12-15 13:41:32 +0100	a2a93245a43cbee90ba76a6fe933cb1c7beb18ca	archlinux: make python-nautilus an optional dependency
+qubes-app-linux-img-converter	bff28bc2a66e5e42ec6a7f8828c25a7764c98560	faycalbaklouti	2026-12-16 09:12:54 +0100	a2a93245a43cbee90ba76a6fe933cb1c7beb18ca	Don't move the image into a <file>-untrusted directory
+qubes-app-linux-img-converter	6daae099118cbbfe8a2022df14bdd3fb8f16743f	Marek Marczykowski-Górecki	2026-12-16 21:55:06 +0100	bff28bc2a66e5e42ec6a7f8828c25a7764c98560 13be98fc97e6ead16693ffdbaa445b6a0ea83b3f	Merge remote-tracking branch 'origin/pr/28'
+qubes-anaconda-addon	60965dbc265fd3cca55f0642051eb110052a6fd6	faycalbaklouti	2026-12-16 14:30:48 +0100	d19b7de1a14db30e59918a16077499faa7c2bb16	Save the USB keyboard choice in initial setup
+qubes-mirage-firewall	6188bf46460ba53c27d2571d3a302d14c73def83	Pierre Alain	2026-12-16 10:34:05 +0100	80bdb88499771ed74fbeae001f24b58643a2acbb	set maxmem to 0 to avoid computation overhead when dom0 balloons memory (#246)
+core-admin-detail.txt
+core-admin-greps.txt
+ls-remote.txt
+merge-checks-held-patches.txt
+merge-checks-ours.txt
+merge-checks-upstream.txt
+qubes-anaconda-addon.merges.txt
+qubes-anaconda-addon.patches.txt
+qubes-app-linux-img-converter.merges.txt
+qubes-app-linux-img-converter.patches.txt
+######## tracker extracted_entrypoints.json
+<class 'dict'> ['a_msg_dispatch', 'b_qubesdb', 'c_admin_api', 'd_qrexec_services_policy', 'e_xen_nftables', 'summary', 'post_fix_gate_failures', 'scope_note']
+{"a_msg_dispatch": {"qubes-gui-daemon": {"revisions": {"pre": "9d1dc9648e7f71dc13eb33726cf3a28baa1e4fc5", "post": "bfc5a65470520093b252abe2de465ebe1a7bb5c2", "upstream": "4d8c2519ec7037d4cf7199404505418d343e401d"}, "audit_commits_pre_to_post": [{"commit": "bfc5a6547052", "subject": "gui-daemon: lock, validate timestamp, reset state, and free buffer on clipboard clear/discard", "files": ["gui-daemon/xside.c"]}, {"commit": "10f14fd54d6e", "subject": "gui-common/double-buffer: fix reconnect leak/stale state and zero-size memcpy", "files": ["gui-common/double-buffer.c"]}, {"commit": "93c1a585a3bc", "subject": "pulse: fix pacat-simple-vchan reconnect lifecycle, NULL stream cork, and pa_operation leaks", "files": ["pulse/Makefile", "pulse/pacat-simple-vchan.c"]}, {"commit": "6dc717113aa7", "subject": "gui-daemon: fix LP64 cardinal overflow, empty-token abort, and config_path copy", "files": ["gui-daemon/xside.c"]}, {"commit": "7367a30423ae", "subject": "gui-daemon: harden _NET_FRAME_EXTENTS, MapNotify init, and mic authorization", "files": ["gui-daemon/xside.c", "qubesguidaemon/mic.py"]}, {"commit": "2fed73086b12", "subject": "gui-daemon: always draw forced security border for override_redirect windows", "files": ["gui-daemon/xside.c"]}], "pre": {"entries": [{"file": "gui-daemon/xside.c", "function": "handle_message", "label": "MSG_CREATE", "line": 4208, "handlers": ["handle_create"], "length_evidence": ["handler handle_create() reads a fixed-size struct", "inline length check"], "
+######## tracker docs/audits list
+dom0-core-and-xen-notes-2026-12-13.md
+exp-11352-order-2026-12-14.md
+exp-u31-2026-12-14.md
+exp-u33-2026-12-14.md
+exp-u34-2026-12-14.md
+exp-u36-2026-12-14.md
+exp-u37-2026-12-14.md
+exp-u38-2026-12-14.md
+exp-u39-2026-12-14.md
+exp-u40-2026-12-14.md
+exp-u41-2026-12-14.md
+exp-u42-2026-12-14.md
+exp-u43-2026-12-14.md
+exp-u44-2026-12-14.md
+exp-u45-2026-12-14.md
+exp-u46-2026-12-14.md
+exp-u47-2026-12-14.md
+exp-u48-2026-12-14.md
+exp-u49-2026-12-14.md
+exp-u50-2026-12-14.md
+exp-u51-2026-12-14.md
+exp-u52-2026-12-14.md
+exp-u53-2026-12-14.md
+exp-u55-2026-12-15.md
+exp-u56-2026-12-15.md
+exp-u57-2026-12-15.md
+exp-u58-2026-12-15.md
+exp-u59-2026-12-15.md
+exp-u60-2026-12-15.md
+exp-u62-2026-12-15.md
+exp-u64-2026-12-15.md
+exp-u65-2026-12-15.md
+exp-u66-2026-12-15.md
+forum-guides-dom0-xen-qrexec-2026-12-13.md
+fuzzing-qemu-qrexec-gui-2026-12-13.md
+held-findings-evidence-2026-12-12.md
+openbsd-drop1-2026-12-14.md
+sd-card-readers-pcie-hot-add-and-firewire-in-dom0-2026-12-14.md
+upstream-delta-2026-12-14.md
+xen-cpu-mitigations-review-2026-12-16.md

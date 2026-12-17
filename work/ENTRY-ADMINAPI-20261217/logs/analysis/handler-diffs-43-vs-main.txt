@@ -1,0 +1,376 @@
+===== admin.Events: 4.3 admin.py:1038  main admin.py:1357
+--- 
++++ 
+@@ -1,4 +1,2 @@
+     async def events(self):
+-        self.enforce(not self.arg)
+-
+         # run until client connection is terminated
+===== admin.vm.List: 4.3 admin.py:131  main admin.py:152
+--- 
++++ 
+@@ -2,4 +2,2 @@
+         """List all the domains"""
+-        self.enforce(not self.arg)
+-
+         if self.dest.name == "dom0":
+===== admin.vm.CurrentState: 4.3 admin.py:2135  main admin.py:2702
+--- 
++++ 
+@@ -1,3 +1,2 @@
+     async def vm_current_state(self):
+-        self.enforce(not self.arg)
+         self.fire_event_for_permission()
+===== admin.vm.property.Get: 4.3 admin.py:172  main admin.py:203
+
+===== admin.vm.feature.CheckWithTemplate: 4.3 admin.py:1105  main admin.py:1443
+--- 
++++ 
+@@ -4,6 +4,11 @@
+         self.fire_event_for_permission()
++        untrusted_feature, active = self._get_template_feature_options()
+         try:
+-            value = self.dest.features.check_with_template(self.arg)
++            value = self.dest.features.check_with_template(
++                untrusted_feature, active=active
++            )
+         except KeyError:
+-            raise qubes.exc.QubesFeatureNotFoundError(self.dest, self.arg)
++            raise qubes.exc.QubesFeatureNotFoundError(
++                self.dest, untrusted_feature
++            )
+         return value
+===== admin.vm.property.Set: 4.3 admin.py:297  main admin.py:352
+
+===== admin.vm.feature.Set: 4.3 admin.py:1177  main admin.py:1542
+--- 
++++ 
+@@ -1,10 +1,13 @@
+     async def vm_feature_set(self, untrusted_payload):
+-        untrusted_value = untrusted_payload.decode("ascii", errors="strict")
++        _validate_feature_name(self.arg)
++        try:
++            untrusted_value = untrusted_payload.decode("ascii", errors="strict")
++        except UnicodeDecodeError:
++            raise qubes.exc.ProtocolError(
++                "Feature value contains non-ASCII characters"
++            )
++
+         del untrusted_payload
+-        if re.match(r"\A[a-zA-Z0-9_.-]+\Z", self.arg) is None:
+-            raise qubes.exc.QubesValueError(
+-                "feature name contains illegal characters"
+-            )
+         if re.match(r"\A[\x20-\x7E]*\Z", untrusted_value) is None:
+-            raise qubes.exc.QubesValueError(
++            raise qubes.exc.ProtocolError(
+                 f"{self.arg} value contains illegal characters"
+===== admin.vm.tag.Set: 4.3 admin.py:625  main admin.py:834
+
+===== admin.vm.firewall.Set: 4.3 admin.py:1827  main admin.py:2359
+--- 
++++ 
+@@ -1,11 +1,13 @@
+     async def vm_firewall_set(self, untrusted_payload):
+-        self.enforce(not self.arg)
+         rules = []
+-        for untrusted_line in untrusted_payload.decode(
+-            "ascii", errors="strict"
+-        ).splitlines():
+-            rule = qubes.firewall.Rule.from_api_string(
+-                untrusted_rule=untrusted_line
+-            )
+-            rules.append(rule)
++        try:
++            for untrusted_line in untrusted_payload.decode(
++                "ascii", errors="strict"
++            ).splitlines():
++                rule = qubes.firewall.Rule.from_api_string(
++                    untrusted_rule=untrusted_line
++                )
++                rules.append(rule)
++        except UnicodeDecodeError:
++            raise qubes.exc.ProtocolError("Rules contains non-ASCII characters")
+ 
+===== admin.vm.volume.Info: 4.3 admin.py:389  main admin.py:476
+--- 
++++ 
+@@ -1,3 +1,6 @@
+     async def vm_volume_info(self):
+-        self.enforce(self.arg in self.dest.volumes.keys())
++        self.enforce_arg(
++            wants=self.dest.volumes.keys(),
++            short_reason=self.EXC_ARG_NOT_IN_DEST_VOLUMES,
++        )
+ 
+===== admin.vm.volume.List: 4.3 admin.py:376  main admin.py:460
+--- 
++++ 
+@@ -1,4 +1,2 @@
+     async def vm_volume_list(self):
+-        self.enforce(not self.arg)
+-
+         volume_names = (
+===== admin.vm.volume.Set.revisions_to_keep: 4.3 admin.py:556  main admin.py:729
+--- 
++++ 
+@@ -1,4 +1,9 @@
+     async def vm_volume_set_revisions_to_keep(self, untrusted_payload):
+-        self.enforce(self.arg in self.dest.volumes.keys())
+-        newvalue = self.validate_size(untrusted_payload, allow_negative=True)
++        self.enforce_arg(
++            wants=self.dest.volumes.keys(),
++            short_reason=self.EXC_ARG_NOT_IN_DEST_VOLUMES,
++        )
++        newvalue = self.validate_number(
++            untrusted_payload, name="revisions to keep", allow_negative=True
++        )
+         self.fire_event_for_permission(newvalue=newvalue)
+===== qubes.FeaturesRequest: 4.3 misc.py:36  main misc.py:42
+--- 
++++ 
+@@ -12,5 +12,2 @@
+         """
+-        self.enforce(self.dest.name == "dom0")
+-        self.enforce(not self.arg)
+-
+         prefix = "/features-request/"
+@@ -18,8 +15,13 @@
+         keys = self.src.untrusted_qdb.list(prefix)
+-        untrusted_features = {
+-            key[len(prefix) :]: self.src.untrusted_qdb.read(key).decode(
+-                "ascii", errors="strict"
++        try:
++            untrusted_features = {
++                key[len(prefix) :]: self.src.untrusted_qdb.read(key).decode(
++                    "ascii", errors="strict"
++                )
++                for key in keys
++            }
++        except UnicodeDecodeError:
++            raise qubes.exc.ProtocolError(
++                "Feature value contains non-ASCII characters"
+             )
+-            for key in keys
+-        }
+ 
+@@ -28,3 +30,6 @@
+             untrusted_value = untrusted_features[untrusted_key]
+-            self.enforce(all((c in safe_set) for c in untrusted_value))
++            self.enforce(
++                all((c in safe_set) for c in untrusted_value),
++                reason="Value outside safe set: " + safe_set,
++            )
+ 
+===== qubes.NotifyTools: 4.3 misc.py:72  main misc.py:88
+--- 
++++ 
+@@ -4,5 +4,2 @@
+         """
+-        self.enforce(self.dest.name == "dom0")
+-        self.enforce(not self.arg)
+-
+         untrusted_features = {}
+@@ -21,6 +18,14 @@
+             if untrusted_value:
+-                untrusted_value = untrusted_value.decode(
+-                    "ascii", errors="strict"
++                try:
++                    untrusted_value = untrusted_value.decode(
++                        "ascii", errors="strict"
++                    )
++                except UnicodeDecodeError:
++                    raise qubes.exc.ProtocolError(
++                        "Tools value contains non-ASCII characters"
++                    )
++                self.enforce(
++                    all((c in safe_set) for c in untrusted_value),
++                    reason="Value outside safe set: " + safe_set,
+                 )
+-                self.enforce(all((c in safe_set) for c in untrusted_value))
+                 untrusted_features[feature] = untrusted_value
+===== qubes.NotifyUpdates: 4.3 misc.py:106  main misc.py:132
+--- 
++++ 
+@@ -9,3 +9,6 @@
+         untrusted_update_count = untrusted_payload.strip()
+-        self.enforce(untrusted_update_count.isdigit())
++        self.enforce(
++            untrusted_update_count.isdigit(),
++            reason="Update count is not a digit",
++        )
+         # now sanitized
+@@ -15,3 +18,3 @@
+         # look for the nearest updateable VM up in the template chain
+-        updateable_template = getattr(self.src, "template", None)
++        updateable_template = qubes.vm.qubesvm.get_active_template(self.src)
+         while (
+@@ -20,3 +23,5 @@
+         ):
+-            updateable_template = getattr(updateable_template, "template", None)
++            updateable_template = qubes.vm.qubesvm.get_active_template(
++                updateable_template
++            )
+ 
+===== internal.vm.volume.ImportBegin: 4.3 internal.py:192  main internal.py:198
+--- 
++++ 
+@@ -13,3 +13,6 @@
+         """
+-        self.enforce(self.arg in self.dest.volumes.keys())
++        if self.arg not in self.dest.volumes.keys():
++            raise qubes.exc.ProtocolError(
++                "Argument not in {}".format(self.EXC_ARG_NOT_IN_DEST_VOLUMES)
++            )
+ 
+@@ -30,3 +33,5 @@
+         requested_size = (
+-            self.validate_size(untrusted_payload) if untrusted_payload else None
++            self.validate_number(untrusted_payload, name="size of new data")
++            if untrusted_payload
++            else None
+         )
+@@ -35,3 +40,3 @@
+         path = await self.dest.storage.import_data(self.arg, requested_size)
+-        self.enforce(" " not in path)
++        self.enforce(" " not in path, reason="Path contains whitespace")
+         if requested_size is None:
+===== internal.vm.volume.ImportEnd: 4.3 internal.py:242  main internal.py:258
+--- 
++++ 
+@@ -8,3 +8,6 @@
+         """
+-        self.enforce(self.arg in self.dest.volumes.keys())
++        if self.arg not in self.dest.volumes.keys():
++            raise qubes.exc.ProtocolError(
++                "Argument not in {}".format(self.EXC_ARG_NOT_IN_DEST_VOLUMES)
++            )
+         success = untrusted_payload == b"ok"
+===== internal.GetSystemInfo: 4.3 internal.py:181  main internal.py:186
+--- 
++++ 
+@@ -1,7 +1,3 @@
+     async def getsysteminfo(self):
+-        self.enforce(self.dest.name == "dom0")
+-        self.enforce(not self.arg)
+-
+         system_info = SystemInfoCache.get_system_info(self.app)
+-
+         return json.dumps(system_info)
+===== admin.vm.Create.{endpoint}: 4.3 admin.py:1206  main admin.py:1577
+
+===== admin.vm.CreateInPool.{endpoint}: 4.3 admin.py:1222  main admin.py:1596
+
+===== admin.vm.CreateDisposable: 4.3 admin.py:1323  main admin.py:1752
+--- 
++++ 
+@@ -5,3 +5,6 @@
+         """
+-        self.enforce(self.arg in [None, "", "preload"])
++        self.enforce_arg(
++            [None, "", "preload"],
++            short_reason="'', 'preload'",
++        )
+         preload = False
+@@ -10,5 +13,4 @@
+         if untrusted_payload not in (b"", b"uuid"):
+-            raise qubes.exc.QubesValueError(
+-                "Invalid payload for admin.vm.CreateDisposable: "
+-                "expected the empty string or 'uuid'"
++            raise qubes.exc.ProtocolError(
++                "Invalid payload, expected empty string or 'uuid'"
+             )
+===== admin.deviceclass.List: 4.3 admin.py:1393  main admin.py:1832
+--- 
++++ 
+@@ -1,5 +1,16 @@
+     async def deviceclass_list(self):
+-        """List all DEVICES classes"""
+-        self.enforce(not self.arg)
+-        self.enforce(self.dest.name == "dom0")
++        """List all DEVICE classes.
++
++        Returns one `deviceclass` name per line.
++
++        ``admin.deviceclass.List+details`` returns the same list, but
++        each line additionally carries space-separated ``key=value`` metadata.
++        Currently, it's: <class> assignment_modes=<mode>[,<mode>...]
++        The ``key=value`` format allows further properties to be added.
++        """
++        self.enforce_arg(
++            wants=["", "details"],
++            short_reason="'', 'details'",
++        )
++        details: bool = self.arg == "details"
+ 
+@@ -9,2 +20,28 @@
+ 
+-        return "".join("{}\n".format(ep.name) for ep in entrypoints)
++        if not details:
++            return "".join("{}\n".format(ep.name) for ep in entrypoints)
++
++        lines = []
++        for entry_point in entrypoints:
++            modes = ""
++            try:
++                device_info = entry_point.load()
++                modes = ",".join(
++                    sorted(
++                        mode.value
++                        for mode in device_info.SUPPORTED_ASSIGNMENT_MODES
++                    )
++                )
++            except Exception:  # pylint: disable=broad-exception-caught
++                # a class that fails to load or does not expose the metadata
++                # is still listed, just without the extra properties
++                self.app.log.warning(
++                    "Cannot get assignment modes for device class %s",
++                    entry_point.name,
++                    exc_info=True,
++                )
++            if modes:
++                lines.append(f"{entry_point.name} assignment_modes={modes}\n")
++            else:
++                lines.append(f"{entry_point.name}\n")
++        return "".join(lines)
+===== admin.vm.Stats: 4.3 admin.py:2104  main admin.py:2669
+--- 
++++ 
+@@ -1,4 +1,2 @@
+     async def vm_stats(self):
+-        self.enforce(not self.arg)
+-
+         # run until client connection is terminated
+@@ -17,3 +15,2 @@
+         info = None
+-        id_to_name_map = {0: "dom0"}
+         try:
+@@ -21,3 +18,3 @@
+                 info_time, info = self._send_stats_single(
+-                    info_time, info, only_vm, stats_filters, id_to_name_map
++                    info_time, info, only_vm, stats_filters
+                 )
+===== admin.backup.Info: 4.3 admin.py:2033  main admin.py:2580
+--- 
++++ 
+@@ -1,16 +1,7 @@
+     async def backup_info(self):
+-        self.enforce(self.dest.name == "dom0")
+-        self.enforce(self.arg)
+-        self.enforce("/" not in self.arg)
+-
++        self.enforce(
++            "/" not in self.arg,
++            reason="Backup profile ID must not contain forward slash character",
++        )
+         domains = self.fire_event_for_filter(self.app.domains)
+-
+-        profile_path = os.path.join(
+-            qubes.config.backup_profile_dir, self.arg + ".conf"
+-        )
+-        if not os.path.exists(profile_path):
+-            raise qubes.exc.PermissionDenied(
+-                "Backup profile {} does not exist".format(self.arg)
+-            )
+-
+         backup = await self._load_backup_profile(self.arg, skip_passphrase=True)

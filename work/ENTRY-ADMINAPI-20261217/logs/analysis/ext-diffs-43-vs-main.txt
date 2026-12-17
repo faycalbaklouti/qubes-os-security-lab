@@ -1,0 +1,1118 @@
+===== ext/__init__.py
+
+===== ext/admin.py
+--- 
++++ 
+@@ -34,2 +34,7 @@
+     "preload-dispvm-in-progress",
++]
++
++PROHIBITED_PROPERTIES = [
++    "allowed_reboots_counter",
++    "active_template",
+ ]
+@@ -62,2 +67,16 @@
+     @qubes.ext.handler(
++        "admin-permission:admin.vm.property.Set",
++        "admin-permission:admin.vm.property.Reset",
++    )
++    def on_property_set_or_reset(self, vm, event, arg, **kwargs):
++        """Forbid changing specific properties"""
++        # pylint: disable=unused-argument
++        if arg in PROHIBITED_PROPERTIES:
++            raise qubes.exc.PermissionDenied(
++                "changing this property is prohibited by {}.{}".format(
++                    __name__, type(self).__name__
++                )
++            )
++
++    @qubes.ext.handler(
+         "admin-permission:admin.vm.feature.Set",
+@@ -71,2 +90,16 @@
+                 "changing this feature is prohibited by {}.{}".format(
++                    __name__, type(self).__name__
++                )
++            )
++
++    @qubes.ext.handler(
++        "admin-permission:admin.vm.property.Set",
++        "admin-permission:admin.vm.property.Reset",
++    )
++    def on_property_set_or_remove(self, vm, event, arg, **kwargs):
++        """Forbid changing specific properties"""
++        # pylint: disable=unused-argument
++        if arg in PROHIBITED_PROPERTIES:
++            raise qubes.exc.PermissionDenied(
++                "changing this property is prohibited by {}.{}".format(
+                     __name__, type(self).__name__
+@@ -107,26 +140,6 @@
+ 
+-        if not hasattr(vm, "app"):
+-            # process cleanup, do not allow listing VMs anymore
+-            return ((lambda _vm: False),)
+-
+-        policy = self.policy_cache.get_policy()
+-        system_info = qubes.api.internal.SystemInfoCache.get_system_info(vm.app)
+-
+         def filter_vms(dest_vm):
+-            request = parser.Request(
+-                "admin.vm.List",
+-                "+" + arg,
+-                vm.name,
+-                dest_vm.name,
+-                system_info=system_info,
+-                ask_resolution_type=JustEvaluateAskResolution,
+-                allow_resolution_type=JustEvaluateAllowResolution,
+-            )
+-            try:
+-                resolution = policy.evaluate(request)
+-                # do not consider 'ask' as allow here,
+-                # this needs to be not interactive
+-                return isinstance(resolution, parser.AllowResolution)
+-            except parser.AccessDenied:
+-                return False
++            return self.policy_allows(
++                vm, "admin.vm.List", "+" + arg, dest_vm.name
++            )
+ 
+@@ -157,29 +170,49 @@
+ 
+-            if not hasattr(vm, "app"):
+-                # process cleanup, do not send events anymore
+-                return False
+-
+-            policy = self.policy_cache.get_policy()
+-            # TODO: cache system_info (based on last qubes.xml write time?)
+-            system_info = qubes.api.internal.SystemInfoCache.get_system_info(
+-                vm.app
+-            )
+-            request = parser.Request(
+-                "admin.Events",
+-                "+" + event.replace(":", "_"),
+-                vm.name,
+-                dest,
+-                system_info=system_info,
+-                ask_resolution_type=JustEvaluateAskResolution,
+-                allow_resolution_type=JustEvaluateAllowResolution,
+-            )
+-            try:
+-                resolution = policy.evaluate(request)
+-                # do not consider 'ask' as allow here,
+-                # this needs to be not interactive
+-                return isinstance(resolution, parser.AllowResolution)
+-            except parser.AccessDenied:
+-                return False
++            return self.policy_allows(
++                vm, "admin.Events", "+" + event.replace(":", "_"), dest
++            )
+ 
+         return (filter_events,)
++
++    @qubes.ext.handler("admin-permission:admin.vm.Stats")
++    def admin_vm_stats(self, vm, event, arg, **kwargs):
++        """
++        Send only the stats the policy allows
++        """
++        # pylint: disable=unused-argument
++
++        if vm.klass == "AdminVM":
++            return None
++
++        def filter_stats(dest):
++            return self.policy_allows(vm, "admin.vm.Stats", "+", dest)
++
++        return (filter_stats,)
++
++    def policy_allows(self, source, service, arg, dest):
++        """
++        Check the policy without asking
++        """
++        if not hasattr(source, "app"):
++            # process cleanup, do not allow anything anymore
++            return False
++        system_info = qubes.api.internal.SystemInfoCache.get_system_info(
++            source.app
++        )
++        request = parser.Request(
++            service,
++            arg,
++            source.name,
++            dest,
++            system_info=system_info,
++            ask_resolution_type=JustEvaluateAskResolution,
++            allow_resolution_type=JustEvaluateAllowResolution,
++        )
++        try:
++            resolution = self.policy_cache.get_policy().evaluate(request)
++            # do not consider 'ask' as allow here,
++            # this needs to be not interactive
++            return isinstance(resolution, parser.AllowResolution)
++        except parser.AccessDenied:
++            return False
+ 
+===== ext/audio.py
+
+===== ext/backup_restore.py
+
+===== ext/block.py
+--- 
++++ 
+@@ -53,2 +53,10 @@
+ class BlockDevice(qubes.device_protocol.DeviceInfo):
++    SUPPORTED_ASSIGNMENT_MODES = frozenset(
++        {
++            qubes.device_protocol.AssignmentMode.MANUAL,
++            qubes.device_protocol.AssignmentMode.ASK,
++            qubes.device_protocol.AssignmentMode.AUTO,
++            qubes.device_protocol.AssignmentMode.REQUIRED,
++        }
++    )
+ 
+@@ -251,7 +259,4 @@
+ 
+-        for disk in xml_desc.findall("devices/disk"):
+-            info = _try_get_block_device_info(vm.app, disk)
+-            if not info:
+-                continue
+-            backend_domain, port_id = info
++        for disk in xml_desc.findall("devices/disk[source][@type='block']"):
++            backend_domain, port_id = _try_get_block_device_info(vm.app, disk)
+ 
+@@ -309,8 +314,2 @@
+ def _try_get_block_device_info(app, disk):
+-    if disk.get("type") != "block":
+-        return None
+-    dev_path_node = disk.find("source")
+-    if dev_path_node is None:
+-        return None
+-
+     backend_domain_node = disk.find("backenddomain")
+@@ -321,2 +320,3 @@
+ 
++    dev_path_node = disk.find("source")
+     dev_path = dev_path_node.get("dev")
+@@ -378,7 +378,6 @@
+ 
+-            for disk in xml_desc.findall("devices/disk"):
+-                info = _try_get_block_device_info(vm.app, disk)
+-                if not info:
+-                    continue
+-                backend_domain, port_id = info
++            for disk in xml_desc.findall("devices/disk[source][@type='block']"):
++                backend_domain, port_id = _try_get_block_device_info(
++                    vm.app, disk
++                )
+                 if backend_domain != vm_:
+@@ -399,2 +398,4 @@
+ 
++        if vm.untrusted_qdb is None:
++            return None
+         untrusted_qubes_device_attrs = vm.untrusted_qdb.list(
+@@ -412,3 +413,3 @@
+ 
+-        if not vm.is_running():
++        if not vm.is_running() or vm.untrusted_qdb is None:
+             return
+@@ -455,25 +456,12 @@
+ 
+-        for disk in xml_desc.findall("devices/disk"):
+-            if disk.get("type") != "block":
++        for disk in xml_desc.findall(
++            "devices/disk[source][target][@type='block']"
++        ):
++            backend_domain, port_id = _try_get_block_device_info(vm.app, disk)
++            target_node = disk.find("target")
++            frontend_dev = target_node.get("dev")
++            if not frontend_dev:
+                 continue
+-            dev_path_node = disk.find("source")
+-            if dev_path_node is None:
++            if frontend_dev in system_disks:
+                 continue
+-            dev_path = dev_path_node.get("dev")
+-
+-            target_node = disk.find("target")
+-            if target_node is not None:
+-                frontend_dev = target_node.get("dev")
+-                if not frontend_dev:
+-                    continue
+-                if frontend_dev in system_disks:
+-                    continue
+-            else:
+-                continue
+-
+-            backend_domain_node = disk.find("backenddomain")
+-            if backend_domain_node is not None:
+-                backend_domain = vm.app.domains[backend_domain_node.get("name")]
+-            else:
+-                backend_domain = vm.app.domains[0]
+ 
+@@ -486,11 +474,5 @@
+             options["frontend-dev"] = frontend_dev
+-            if disk.get("device") != "disk":
+-                options["devtype"] = disk.get("device")
+-
+-            if dev_path.startswith("/dev/"):
+-                port_id = dev_path[len("/dev/") :]
+-            else:
+-                port_id = dev_path
+-
+-            port_id = port_id.replace("/", "_")
++            devtype = disk.get("device")
++            if devtype != "disk":
++                options["devtype"] = devtype
+ 
+===== ext/core_features.py
+--- 
++++ 
+@@ -34,3 +34,3 @@
+         # pylint: disable=unused-argument
+-        if getattr(vm, "template", None):
++        if hasattr(vm, "template"):
+             vm.log.warning("Ignoring qubes.NotifyTools for template-based VM")
+===== ext/custom_persist.py
+
+===== ext/gui.py
+--- 
++++ 
+@@ -34,16 +34,4 @@
+         for domain in vm.app.domains:
+-            if getattr(domain, "guivm", None) and domain.guivm == vm:
++            if hasattr(domain, "guivm") and domain.guivm is vm:
+                 yield domain
+-
+-    @qubes.ext.handler("domain-pre-shutdown")
+-    def on_domain_pre_shutdown(self, vm, event, **kwargs):
+-        attached_vms = [
+-            domain for domain in self.attached_vms(vm) if domain.is_running()
+-        ]
+-        if attached_vms and not kwargs.get("force", False):
+-            raise qubes.exc.QubesVMInUseError(
+-                self,
+-                "There are running VMs using this VM as GuiVM: "
+-                "{}".format(", ".join(vm.name for vm in attached_vms)),
+-            )
+ 
+@@ -59,8 +47,2 @@
+         )
+-
+-    @qubes.ext.handler("domain-init", "domain-load")
+-    def on_domain_init_load(self, vm, event):
+-        if getattr(vm, "guivm", None):
+-            if "guivm-" + vm.guivm.name not in vm.tags:
+-                self.on_property_set(vm, event, name="guivm", newvalue=vm.guivm)
+ 
+@@ -136,6 +118,11 @@
+         tags_list = list(subject.tags)
++        found = False
+         for tag in tags_list:
+             if tag.startswith("guivm-"):
++                if newvalue and tag == "guivm-" + newvalue.name:
++                    found = True
++                    continue
+                 subject.tags.remove(tag)
+-
++        if found:
++            return
+         if newvalue:
+@@ -143,38 +130,2 @@
+             subject.tags.add(guivm)
+-
+-    @qubes.ext.handler("domain-qdb-create")
+-    def on_domain_qdb_create(self, vm, event):
+-        for feature in ("gui-videoram-overhead", "gui-videoram-min"):
+-            try:
+-                vm.untrusted_qdb.write(
+-                    "/qubes-{}".format(feature),
+-                    vm.features.check_with_template_and_adminvm(feature),
+-                )
+-            except KeyError:
+-                pass
+-
+-        vm.untrusted_qdb.write(
+-            "/qubes-gui-enabled",
+-            str(
+-                bool(
+-                    getattr(vm, "guivm", None) and vm.features.get("gui", True)
+-                )
+-            ),
+-        )
+-        # Add GuiVM Xen ID for gui-daemon
+-        if getattr(vm, "guivm", None):
+-            if vm != vm.guivm:
+-                vm.untrusted_qdb.write("/keyboard-layout", vm.keyboard_layout)
+-
+-                if vm.guivm.is_running():
+-                    vm.untrusted_qdb.write(
+-                        "/qubes-gui-domain-xid", str(vm.guivm.xid)
+-                    )
+-
+-        # Set GuiVM prefix
+-        guivm_windows_prefix = vm.features.get("guivm-windows-prefix", "GuiVM")
+-        if vm.features.get("service.guivm", None):
+-            vm.untrusted_qdb.write(
+-                "/guivm-windows-prefix", guivm_windows_prefix
+-            )
+ 
+@@ -193,2 +144,77 @@
+ 
++    @qubes.ext.handler("property-reset:keyboard_layout")
++    def on_keyboard_reset(self, vm, event, name, oldvalue=None):
++        if not vm.is_running():
++            return
++        kbd_layout = vm.keyboard_layout
++        vm.untrusted_qdb.write("/keyboard-layout", kbd_layout)
++
++    @qubes.ext.handler("property-set:keyboard_layout")
++    def on_keyboard_set(self, vm, event, name, newvalue, oldvalue=None):
++        if newvalue == oldvalue:
++            return
++        if vm.is_running():
++            vm.untrusted_qdb.write("/keyboard-layout", newvalue)
++        attached_vms = [
++            domain
++            for domain in self.attached_vms(vm)
++            if domain.property_is_default("keyboard_layout")
++        ]
++        for domain in attached_vms:
++            domain.fire_event(
++                "property-reset:keyboard_layout",
++                name="keyboard_layout",
++                oldvalue=oldvalue,
++            )
++
++    @qubes.ext.handler("domain-init", "domain-load")
++    def on_domain_init_load(self, vm, event):
++        guivm = getattr(vm, "guivm", None)
++        if not guivm:
++            return
++        if "guivm-" + guivm.name not in vm.tags:
++            self.on_property_set(vm, event, name="guivm", newvalue=guivm)
++
++    @qubes.ext.handler("domain-qdb-create")
++    def on_domain_qdb_create(self, vm, event):
++        for feature in ("gui-videoram-overhead", "gui-videoram-min"):
++            try:
++                vm.untrusted_qdb.write(
++                    "/qubes-{}".format(feature),
++                    vm.features.check_with_template_and_adminvm(feature),
++                )
++            except KeyError:
++                pass
++
++        guivm = getattr(vm, "guivm", None)
++        gui = bool(guivm and vm.features.get("gui", True))
++        vm.untrusted_qdb.write("/qubes-gui-enabled", str(gui))
++        # Add GuiVM Xen ID for gui-daemon
++        if guivm:
++            if vm != vm.guivm:
++                vm.untrusted_qdb.write("/keyboard-layout", vm.keyboard_layout)
++                if vm.guivm.is_running():
++                    vm.untrusted_qdb.write(
++                        "/qubes-gui-domain-xid", str(vm.guivm.xid)
++                    )
++
++        # Set GuiVM prefix
++        if vm.features.get("service.guivm", None):
++            guivm_windows_prefix = vm.features.get(
++                "guivm-windows-prefix", "GuiVM"
++            )
++            vm.untrusted_qdb.write(
++                "/guivm-windows-prefix", guivm_windows_prefix
++            )
++
++    @qubes.ext.handler("domain-tag-add:created-by-*")
++    def set_guivm_on_created_by(self, vm, event, tag, **kwargs):
++        """Set GuiVM based on 'tag-created-vm-with' and 'set-created-guivm'
++        features
++        """
++        # pylint: disable=unused-argument
++        created_by = vm.app.domains[tag.partition("created-by-")[2]]
++        if created_guivm := created_by.features.get("set-created-guivm", None):
++            vm.guivm = vm.app.domains[created_guivm]
++
+     @qubes.ext.handler("domain-start")
+@@ -199,6 +225,4 @@
+         for attached_vm in attached_vms:
+-            attached_vm.untrusted_qdb.write(
+-                "/qubes-gui-enabled",
+-                str(bool(attached_vm.features.get("gui", True))),
+-            )
++            gui = bool(attached_vm.features.get("gui", True))
++            attached_vm.untrusted_qdb.write("/qubes-gui-enabled", str(gui))
+             attached_vm.untrusted_qdb.write(
+@@ -211,38 +235,13 @@
+ 
+-    @qubes.ext.handler("property-reset:keyboard_layout")
+-    def on_keyboard_reset(self, vm, event, name, oldvalue=None):
+-        if not vm.is_running():
+-            return
+-        kbd_layout = vm.keyboard_layout
+-
+-        vm.untrusted_qdb.write("/keyboard-layout", kbd_layout)
+-
+-    @qubes.ext.handler("property-set:keyboard_layout")
+-    def on_keyboard_set(self, vm, event, name, newvalue, oldvalue=None):
+-        if newvalue == oldvalue:
+-            return
+-
+-        if vm.is_running():
+-            vm.untrusted_qdb.write("/keyboard-layout", newvalue)
+-
+-        for domain in vm.app.domains:
+-            if getattr(
+-                domain, "guivm", None
+-            ) == vm and domain.property_is_default("keyboard_layout"):
+-                domain.fire_event(
+-                    "property-reset:keyboard_layout",
+-                    name="keyboard_layout",
+-                    oldvalue=oldvalue,
+-                )
+-
+-    @qubes.ext.handler("domain-tag-add:created-by-*")
+-    def set_guivm_on_created_by(self, vm, event, tag, **kwargs):
+-        """Set GuiVM based on 'tag-created-vm-with' and 'set-created-guivm'
+-        features
+-        """
+-        # pylint: disable=unused-argument
+-        created_by = vm.app.domains[tag.partition("created-by-")[2]]
+-        if created_by.features.get("set-created-guivm", None):
+-            guivm = vm.app.domains[created_by.features["set-created-guivm"]]
+-            vm.guivm = guivm
+-
++    @qubes.ext.handler("domain-pre-shutdown")
++    def on_domain_pre_shutdown(self, vm, event, **kwargs):
++        attached_vms = [
++            domain for domain in self.attached_vms(vm) if domain.is_running()
++        ]
++        if attached_vms and not kwargs.get("force", False):
++            raise qubes.exc.QubesVMInUseError(
++                self,
++                "There are running VMs using this VM as GuiVM: "
++                "{}".format(", ".join(vm.name for vm in attached_vms)),
++            )
++
+===== ext/pci.py
+--- 
++++ 
+@@ -27,3 +27,3 @@
+ import subprocess
+-from typing import Optional, List, Dict
++from typing import Optional, List, Dict, Iterator
+ 
+@@ -36,3 +36,3 @@
+ import qubes.ext
+-from qubes.device_protocol import Port, UnknownDevice
++from qubes.device_protocol import AssignmentMode, Port, UnknownDevice
+ from qubes.exc import DeviceNotFound
+@@ -69,6 +69,13 @@
+             line = line.rstrip()
+-            if line.startswith("\t\t") and class_id and subclass_id:
++            if not line:
++                continue
++            first_two_chars = line[:2]
++            if (
++                first_two_chars == "\t\t"
++                and class_id is not None
++                and subclass_id is not None
++            ):
+                 progif_id, _, class_name = line[2:].split(" ", 2)
+                 result[class_id + subclass_id + progif_id] = class_name
+-            elif line.startswith("\t") and class_id:
++            elif first_two_chars[0] == "\t" and class_id:
+                 subclass_id, _, class_name = line[1:].split(" ", 2)
+@@ -77,3 +84,3 @@
+                 result[class_id + subclass_id] = class_name
+-            elif line.startswith("C "):
++            elif first_two_chars == "C ":
+                 _, class_id, _, class_name = line.split(" ", 3)
+@@ -153,2 +160,4 @@
+ 
++    SUPPORTED_ASSIGNMENT_MODES = frozenset({AssignmentMode.REQUIRED})
++
+     def __init__(self, port: Port, libvirt_name=None):
+@@ -364,3 +373,3 @@
+         # pylint: disable=unused-argument
+-        # only dom0 expose PCI devices
++        # only dom0 exposes PCI devices
+         if vm.qid != 0:
+@@ -368,8 +377,3 @@
+ 
+-        for dev in vm.app.vmm.libvirt_conn.listAllDevices():
+-            if "pci" not in dev.listCaps():
+-                continue
+-
+-            xml_desc = lxml.etree.fromstring(dev.XMLDesc())
+-            libvirt_name = xml_desc.findtext("name")
++        for libvirt_name in vm.app.vmm.libvirt_conn.listDevices("pci"):
+             try:
+@@ -396,3 +400,5 @@
+     @qubes.ext.handler("device-list-attached:pci")
+-    def on_device_list_attached(self, vm, event, **kwargs):
++    def on_device_list_attached(
++        self, vm, event, **kwargs
++    ) -> Iterator[tuple[qubes.device_protocol.DeviceInfo, dict]]:
+         # pylint: disable=unused-argument
+@@ -402,10 +408,14 @@
+ 
+-        for hostdev in xml_desc.findall("devices/hostdev"):
+-            if hostdev.get("type") != "pci":
+-                continue
+-            address = hostdev.find("source/address")
+-            segment = address.get("domain")[2:]
+-            bus = address.get("bus")[2:]
+-            device = address.get("slot")[2:]
+-            function = address.get("function")[2:]
++        for hostdev in xml_desc.findall(
++            "devices/hostdev[@type='pci']/source/address"
++        ):
++            attrib = hostdev.attrib
++            segment = attrib["domain"][2:]
++            bus = attrib["bus"][2:]
++            device = attrib["slot"][2:]
++            function = attrib["function"][2:]
++            assert isinstance(segment, str)
++            assert isinstance(bus, str)
++            assert isinstance(device, str)
++            assert isinstance(function, str)
+ 
+===== ext/r3compatibility.py
+--- 
++++ 
+@@ -21,5 +21,3 @@
+ 
+-import datetime
+ import qubes.ext
+-import qubes.firewall
+ import qubes.vm.qubesvm
+@@ -62,110 +60,18 @@
+ 
+-        vm.untrusted_qdb.write("/qubes-iptables-error", "")
+-        self.write_iptables_qubesdb_entry(vm)
+-
+         self.write_services(vm)
+ 
+-    @qubes.ext.handler("domain-spawn")
+-    def on_domain_started(self, vm, event, **kwargs):
++    @qubes.ext.handler("domain-load")
++    def on_domain_load(self, vm: qubes.vm.qubesvm.QubesVM, event: str) -> None:
++        """Migrate check-updates to service.qubes-update-check"""
+         # pylint: disable=unused-argument
+-        if vm.netvm:
+-            self.write_iptables_qubesdb_entry(vm.netvm)
+-
+-    @qubes.ext.handler("firewall-changed")
+-    def on_firewall_changed(self, vm, event):
+-        # pylint: disable=unused-argument
+-        if vm.is_running() and vm.netvm:
+-            self.write_iptables_qubesdb_entry(vm.netvm)
+-
+-    def write_iptables_qubesdb_entry(self, firewallvm):
+-        # skip compatibility rules if new format support is advertised
+-        if firewallvm.features.check_with_template("qubes-firewall", False):
++        if vm.name == "dom0" or "check-updates" not in vm.features:
+             return
+-        firewallvm.untrusted_qdb.rm("/qubes-iptables-domainrules/")
+-        iptables = "# Generated by Qubes Core on {0}\n".format(
+-            datetime.datetime.now().ctime()
+-        )
+-        iptables += "*filter\n"
+-        iptables += ":INPUT DROP [0:0]\n"
+-        iptables += ":FORWARD DROP [0:0]\n"
+-        iptables += ":OUTPUT ACCEPT [0:0]\n"
+-
+-        # Strict INPUT rules
+-        iptables += "-A INPUT -i vif+ -p udp -m udp --dport 68 -j DROP\n"
+-        iptables += (
+-            "-A INPUT -m conntrack --ctstate RELATED,ESTABLISHED " "-j ACCEPT\n"
+-        )
+-        iptables += "-A INPUT -p icmp -j ACCEPT\n"
+-        iptables += "-A INPUT -i lo -j ACCEPT\n"
+-        iptables += "-A INPUT -j REJECT --reject-with icmp-host-prohibited\n"
+-
+-        iptables += (
+-            "-A FORWARD -m conntrack --ctstate RELATED,ESTABLISHED "
+-            "-j ACCEPT\n"
+-        )
+-        # Deny inter-VMs networking
+-        iptables += "-A FORWARD -i vif+ -o vif+ -j DROP\n"
+-        iptables += "COMMIT\n"
+-        firewallvm.untrusted_qdb.write("/qubes-iptables-header", iptables)
+-
+-        for vm in firewallvm.connected_vms:
+-            iptables = "*filter\n"
+-            conf = vm.firewall
+-
+-            xid = vm.xid
+-            if xid < 0:  # VM not active ATM
+-                continue
+-
+-            ip = vm.ip
+-            if ip is None:
+-                continue
+-
+-            # Anti-spoof rules are added by vif-script (vif-route-qubes),
+-            # here we trust IP address
+-
+-            for rule in conf.rules:
+-                if rule.specialtarget == "dns":
+-                    if rule.dstports not in ("53", None):
+-                        continue
+-                    if rule.proto:
+-                        protos = {"tcp", "udp"}.intersection(str(rule.proto))
+-                    else:
+-                        protos = {"tcp", "udp"}
+-                    for proto in protos:
+-                        if rule.dsthost:
+-                            dsthosts = set(vm.dns).intersection(
+-                                [str(rule.dsthost).replace("/24", "")]
+-                            )
+-                        else:
+-                            dsthosts = vm.dns
+-                        for dsthost in dsthosts:
+-                            iptables += "-A FORWARD -s {}".format(ip)
+-                            iptables += " -d {!s}".format(dsthost)
+-                            iptables += " -p {!s}".format(proto)
+-                            iptables += " --dport 53"
+-                            iptables += " -j {}\n".format(
+-                                str(rule.action).upper()
+-                            )
+-                else:
+-                    iptables += "-A FORWARD -s {}".format(ip)
+-                    if rule.dsthost:
+-                        iptables += " -d {!s}".format(rule.dsthost)
+-                    if rule.proto:
+-                        iptables += " -p {!s}".format(rule.proto)
+-                    if rule.dstports:
+-                        iptables += " --dport {}".format(
+-                            str(rule.dstports).replace("-", ":")
+-                        )
+-                    iptables += " -j {0}\n".format(str(rule.action).upper())
+-
+-            iptables += "-A FORWARD -s {0} -j {1}\n".format(
+-                ip, str(conf.policy).upper()
+-            )
+-            iptables += "COMMIT\n"
+-            firewallvm.untrusted_qdb.write(
+-                "/qubes-iptables-domainrules/" + str(xid), iptables
+-            )
+-        # no need for ending -A FORWARD -j DROP, cause default action is DROP
+-
+-        firewallvm.untrusted_qdb.write("/qubes-iptables", "reload")
++        # QubesDB may not be reachable yet, and a running qube has this value
++        vm.events_enabled = False
++        if "service.qubes-update-check" not in vm.features:
++            vm.features["service.qubes-update-check"] = vm.features[
++                "check-updates"
++            ]
++        del vm.features["check-updates"]
++        vm.events_enabled = True
+ 
+@@ -175,2 +81,7 @@
+             if service is None:
++                continue
++            if (
++                feature == "check-updates"
++                and "service.qubes-update-check" in vm.features
++            ):
+                 continue
+===== ext/relay.py
+
+===== ext/services.py
+
+===== ext/supported_features.py
+
+===== ext/utils.py
+
+===== ext/vm_config.py
+
+===== ext/windows.py
+
+===== api/__init__.py
+--- 
++++ 
+@@ -30,5 +30,6 @@
+ import socket
++import string
+ import struct
+ import traceback
+-from typing import Union, Any
++from typing import Union, Any, Literal, Generator
+ import uuid
+@@ -39,3 +40,14 @@
+ 
+-def method(name, *, no_payload=False, endpoints=None, **classifiers):
++def method(
++    name,
++    *,
++    dest_adminvm: bool | None,
++    wants_arg: bool | None,
++    wants_payload: bool | None,
++    scope: Literal["local", "global"] | None = None,
++    read: bool = True,
++    write: bool = False,
++    execute: bool = False,
++    endpoints: Generator[str, None, None] | None = None,
++):
+     """Decorator factory for methods intended to appear in API.
+@@ -47,6 +59,23 @@
+     :param str name: qrexec rpc method name
+-    :param bool no_payload: if :py:obj:`True`, will barf on non-empty payload; \
+-        also will not pass payload at all to the method
++    :param bool dest_adminvm: if :py:obj:`True`, will barf if destination is \
++        not AdminVM; If :py:obj:`False`, will barf if destination is AdminVM. \
++        If :py:obj:`None`, checks are disabled.
++    :param bool wants_arg: if :py:obj:`False`, will barf on non-empty \
++        argument; also will not pass argument at all to the method. If \
++        :py:obj:`True`, will barf on empty argument. If :py:obj:`None`, \
++        checks are disabled.
++    :param bool wants_payload: if :py:obj:`False`, will barf on non-empty \
++        payload; also will not pass payload at all to the method. If \
++        :py:obj:`True`, will barf on empty payload. If :py:obj:`None`, \
++        checks are disabled.
+     :param iterable endpoints: if specified, method serve multiple API calls
+         generated by replacing `{endpoint}` with each value in this iterable
++    :param bool scope: if `global` or `local`, will include the service to the \
++        global section of included policy directories.
++    :param bool read: if :py:obj:`True` will add the service to the included \
++        policy directories with read capabilities.
++    :param bool write: if :py:obj:`True` will add the service to the included \
++        policy directories with write capabilities.
++    :param bool read: if :py:obj:`True` will add the service to the included \
++        policy directories with execute capabilities.
+ 
+@@ -58,4 +87,2 @@
+         content of this variable is indeed untrusted.
+-
+-    If *no_payload* is true, then the method is called with no arguments.
+     """
+@@ -63,13 +90,20 @@
+     def decorator(func):
+-        if no_payload:
+-            # the following assignment is needed for how closures work in Python
+-            _func = func
+-
+-            @functools.wraps(_func)
+-            def wrapper(self, untrusted_payload, **kwargs):
+-                if untrusted_payload != b"":
+-                    raise ProtocolError("unexpected payload")
+-                return _func(self, **kwargs)
+-
+-            func = wrapper
++        if wants_arg is not None and not isinstance(wants_arg, bool):
++            raise ValueError("Invalid value for 'wants_arg'")
++        if wants_payload is not None and not isinstance(wants_payload, bool):
++            raise ValueError("Invalid value for 'wants_payload'")
++        if dest_adminvm is not None and not isinstance(dest_adminvm, bool):
++            raise ValueError("Invalid value for 'dest_adminvm'")
++        if not isinstance(read, bool):
++            raise ValueError("Invalid value for 'read'")
++        if not isinstance(write, bool):
++            raise ValueError("Invalid value for 'write'")
++        if not isinstance(execute, bool):
++            raise ValueError("Invalid value for 'execute'")
++        if scope not in [None, "local", "global"]:
++            raise ValueError("Invalid value for 'scope'")
++
++        func.api_wants_arg = wants_arg
++        func.api_wants_payload = wants_payload
++        func.api_dest_adminvm = dest_adminvm
+ 
+@@ -84,4 +118,8 @@
+ 
+-        func.classifiers = classifiers
+-
++        func.classifiers = {
++            "read": read,
++            "write": write,
++            "execute": execute,
++            "scope": scope,
++        }
+         return func
+@@ -168,4 +206,15 @@
+         #: argument
+-        self.arg = arg.decode("ascii")
+-
++        untrusted_arg = arg.decode("ascii")
++        # Validate arg against qrexec allowed characters
++        # Consistent with sanitize_name() in qrexec-daemon.c
++        _allowed_arg_chars = string.ascii_letters + string.digits + "-+_."
++        if untrusted_arg and not all(
++            c in _allowed_arg_chars for c in untrusted_arg
++        ):
++            raise ProtocolError(
++                "Argument contains characters outside safe set: "
++                + _allowed_arg_chars
++            )
++        self.arg = untrusted_arg
++        del untrusted_arg
+         #: name of the method
+@@ -192,4 +241,9 @@
+ 
++        # pylint: disable=invalid-name
++        self.EXC_ARG_NOT_IN_DEST_VOLUMES = "{} volumes".format(self.dest.name)
++
+     @classmethod
+-    def list_methods(cls, select_method=None):
++    @functools.cache
++    def list_all_methods(cls) -> dict[str, list[tuple]]:
++        result: dict[str, list[tuple]] = {}
+         for attr in dir(cls):
+@@ -198,3 +252,2 @@
+                 continue
+-
+             try:
+@@ -204,6 +257,22 @@
+                 continue
+-
+             for mname, endpoint in rpcnames:
+-                if select_method is None or mname == select_method:
+-                    yield (func, mname, endpoint)
++                result.setdefault(mname, []).append((func, endpoint))
++        return result
++
++    @classmethod
++    @functools.cache
++    def list_methods(cls, select_method=None) -> list[tuple]:
++        all_methods = cls.list_all_methods()
++        if select_method is None:
++            return [
++                (func, mname, endpoint)
++                for mname, value in all_methods.items()
++                for func, endpoint in value
++            ]
++        if select_method not in all_methods:
++            return []
++        return [
++            (func, select_method, endpoint)
++            for func, endpoint in all_methods[select_method]
++        ]
+ 
+@@ -218,5 +287,26 @@
+             kwargs["endpoint"] = endpoint
+-        self._running_handler = asyncio.ensure_future(
+-            handler(self, untrusted_payload=untrusted_payload, **kwargs)
+-        )
++
++        if handler.api_wants_payload is True:
++            if untrusted_payload == b"":
++                raise ProtocolError("expected payload")
++            kwargs["untrusted_payload"] = untrusted_payload
++        if handler.api_wants_payload is False and untrusted_payload != b"":
++            raise ProtocolError("unexpected payload")
++        if handler.api_wants_payload is None:
++            kwargs["untrusted_payload"] = untrusted_payload
++        del untrusted_payload
++
++        if handler.api_wants_arg is True and not self.arg:
++            raise ProtocolError("expected an argument")
++        if handler.api_wants_arg is False:
++            if self.arg:
++                raise ProtocolError("unexpected argument")
++            del self.arg
++
++        if handler.api_dest_adminvm is True and self.dest.klass != "AdminVM":
++            raise ProtocolError("expected destination to be AdminVM")
++        if handler.api_dest_adminvm is False and self.dest.klass == "AdminVM":
++            raise ProtocolError("expected destination to not be AdminVM")
++
++        self._running_handler = asyncio.ensure_future(handler(self, **kwargs))
+         return self._running_handler
+@@ -234,3 +324,3 @@
+             dest=self.dest,
+-            arg=self.arg,
++            arg=getattr(self, "arg", ""),
+             **kwargs,
+@@ -242,23 +332,49 @@
+ 
++    def enforce_arg(
++        self,
++        wants: Union[list, tuple],
++        short_reason: str = "",
++    ) -> None:
++        """Enforce argument to be absent or be in iterable."""
++        assert isinstance(self.arg, str)
++        assert short_reason
++        if self.arg not in wants:
++            raise PermissionDenied("Argument not in {!r}".format(short_reason))
++
+     @staticmethod
+-    def enforce(predicate):
+-        """An assert replacement, but works even with optimisations."""
++    def enforce(predicate, reason: str = "") -> None:
++        """If predicate is false, raise an exception to terminate handling
++        the request.
++
++        This will raise :py:class:`ProtocolError` if the predicate is false.
++        See the documentation of that class for details.
++
++        :param str reason: Exception motive.
++        """
+         if not predicate:
+-            raise PermissionDenied()
+-
+-    def validate_size(
+-        self, untrusted_size: bytes, allow_negative: bool = False
++            raise ProtocolError(reason)
++
++    def validate_number(
++        self, untrusted_number: bytes, name: str, allow_negative: bool = False
+     ) -> int:
+-        self.enforce(isinstance(untrusted_size, bytes))
++        allowed_chars = string.ascii_letters + string.digits + "-_. "
++        assert all(c in allowed_chars for c in name)
++        if not isinstance(untrusted_number, bytes):
++            raise ProtocolError(
++                "Expected {!r} to be of type bytes, got {!r}".format(
++                    name, type(untrusted_number).__name__
++                )
++            )
+         coefficient = 1
+-        if allow_negative and untrusted_size.startswith(b"-"):
++        if allow_negative and untrusted_number.startswith(b"-"):
+             coefficient = -1
+-            untrusted_size = untrusted_size[1:]
+-        if not untrusted_size.isdigit():
+-            raise qubes.exc.ProtocolError("Size must be ASCII digits (only)")
+-        if len(untrusted_size) >= 20:
+-            raise qubes.exc.ProtocolError("Sizes limited to 19 decimal digits")
+-        if untrusted_size[0] == 48 and untrusted_size != b"0":
+-            raise qubes.exc.ProtocolError("Spurious leading zeros not allowed")
+-        return int(untrusted_size) * coefficient
++            untrusted_number = untrusted_number[1:]
++        name_cap = name.capitalize()
++        if not untrusted_number.isdigit():
++            raise ProtocolError(name_cap + " contains non ASCII digits")
++        if len(untrusted_number) >= 20:
++            raise ProtocolError(name_cap + " is bigger than 19 decimal digits")
++        if untrusted_number[0] == 48 and untrusted_number != b"0":
++            raise ProtocolError(name_cap + " contains spurious leading zeros")
++        return int(untrusted_number) * coefficient
+ 
+@@ -269,3 +385,5 @@
+ 
+-    def __init__(self, handler, *args, app, debug=False, **kwargs):
++    def __init__(
++        self, handler, *args, app, debug=False, log_dom0_call=False, **kwargs
++    ):
+         super().__init__(*args, **kwargs)
+@@ -277,2 +395,3 @@
+         self.debug = debug
++        self.log_dom0_call = log_dom0_call
+         self.event_sent = False
+@@ -340,19 +459,6 @@
+     async def respond(self, src, meth, dest, arg, *, untrusted_payload):
+-        try:
+-            self.mgmt = self.handler(
+-                self.app, src, meth, dest, arg, self.send_event
+-            )
+-            response = await self.mgmt.execute(
+-                untrusted_payload=untrusted_payload
+-            )
+-            assert not (self.event_sent and response)
+-            if self.transport is None:
+-                return
+-
+-        # except clauses will fall through to transport.abort() below
+-
+-        except PermissionDenied:
+-            self.app.log.warning(
+-                "permission denied for call %s+%s (%s → %s) "
+-                "with payload of %d bytes",
++        if self.log_dom0_call:
++            call_fmt = "received call %r+%r (%r → %r) with payload of %d bytes"
++            self.app.log.debug(
++                call_fmt,
+                 meth,
+@@ -363,7 +469,20 @@
+             )
+-
+-        except ProtocolError:
++        exc_fmt = (
++            "failed call %r+%r (%r → %r) with payload of %d bytes due to %r"
++        )
++        success = False
++        try:
++            self.mgmt = self.handler(
++                self.app, src, meth, dest, arg, self.send_event
++            )
++            response = await self.mgmt.execute(
++                untrusted_payload=untrusted_payload
++            )
++            assert not (self.event_sent and response)
++            if self.transport is None:
++                return
++
++        except (PermissionDenied, ProtocolError) as exc:
+             self.app.log.warning(
+-                "protocol error for call %s+%s (%s → %s) "
+-                "with payload of %d bytes",
++                exc_fmt,
+                 meth,
+@@ -373,19 +492,19 @@
+                 len(untrusted_payload),
+-            )
+-
+-        except qubes.exc.QubesException as err:
+-            msg = (
+-                "%r while calling "
+-                "src=%r meth=%r dest=%r arg=%r len(untrusted_payload)=%d"
+-            )
+-
++                exc,
++                exc_info=isinstance(exc, ProtocolError),
++            )
++            if self.transport is not None:
++                self.send_exception(exc)
++                self.transport.write_eof()
++
++        except qubes.exc.QubesException as exc:
+             if self.debug:
+                 self.app.log.debug(
+-                    msg,
+-                    err,
++                    exc_fmt,
++                    meth,
++                    arg,
+                     src,
+-                    meth,
+                     dest,
+-                    arg,
+                     len(untrusted_payload),
++                    exc,
+                     exc_info=1,
+@@ -393,3 +512,3 @@
+             if self.transport is not None:
+-                self.send_exception(err)
++                self.send_exception(exc)
+                 self.transport.write_eof()
+@@ -400,9 +519,9 @@
+             self.app.log.exception(
+-                "unhandled exception while calling "
+-                "src=%r meth=%r dest=%r arg=%r len(untrusted_payload)=%d",
++                exc_fmt,
++                meth,
++                arg,
+                 src,
+-                meth,
+                 dest,
+-                arg,
+                 len(untrusted_payload),
++                "unhandled exception",
+             )
+@@ -416,9 +535,8 @@
+                 pass
+-            self.transport.close()
+-            return
+-
+-        # this is reached if from except: blocks; do not put it in finally:,
+-        # because this will prevent the good case from sending the reply
+-        if self.transport:
+-            self.transport.abort()
++            success = True
++        finally:
++            if success:
++                self.transport.close()
++            elif self.transport:
++                self.transport.abort()
+ 

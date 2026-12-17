@@ -1,3 +1,3 @@
-The handler now marks the device "not attached" only after qubes.USBDetach succeeds; on any exception it stays listed as attached. test_033 covers detach failures on exit 1 and with a paused backend. On Qubes OS 4.3.2, the device stayed listed while the backend was paused and detached after unpausing: PROOF_URL
+The handler now marks the device "not attached" only after qubes.USBDetach succeeds; on any exception it stays listed as attached. test_033 covers detach failures on exit 1 and with a paused backend. On Qubes OS 4.3.2, the device stayed listed while the backend was paused and detached after unpausing: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/574e8969ae3eb3c4bd3e1a9f272a65eabbecfe0c/proofs/QubesOS__qubes-app-linux-usb-proxy__65-review-17dec/README.md
 
 Written with AI assistance (code, tests and live runs by Claude Opus 5.5, reviewed by GPT 6.3 Astra, reply drafted by Claude Opus 5.5 and checked by GPT 6.3 Astra).

@@ -14,7 +14,7 @@ The commits:
 
 On bare-metal Qubes OS 4.3.2, I compared stock 4.3.6 with builds of 227e4ad, this branch and this branch without the QubesDB hold, using two temporary app qubes and a dummy_hcd USB stick. On 227e4ad both paused cases failed as described, while this branch behaves as stock there and in normal attach, detach, qubesd restart and failed-call cases. Five attach and detach cycles sent 5 device-attach and 5 device-detach events to the frontend, and 10 device-attach events without the hold. All 22 unit tests pass, each commit passes on its own, and 227e4ad fails four of the new tests. I didn't test more than one backend or device, the Devices widget, or an unplug during a call outside the unit tests.
 
-Full logs, scripts and the commits as patches: PROOF_URL
+Full logs, scripts and the commits as patches: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/574e8969ae3eb3c4bd3e1a9f272a65eabbecfe0c/proofs/QubesOS__qubes-app-linux-usb-proxy__65-review-17dec/README.md
 
 </details>
 

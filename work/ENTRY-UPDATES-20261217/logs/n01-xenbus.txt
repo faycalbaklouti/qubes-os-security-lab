@@ -1,0 +1,75 @@
+# N-01 evidence: xenbus backend-crash handling in kernel-612 vs stable-6.18 and upstream 7.3.9 (2026-12-17T20:05:38Z, aws 01ef7bf1-d7c3-428f-b267-d98f2b13ad88)
+## qubes-linux-kernel heads
+stable-6.12 5c1ab40 6.12.122-1
+stable-6.18 bca48be 6.18.68-1
+main 869282a 7.3.9-1
+## stable-6.12 spec patch lines (xenbus)
+144:Patch33: 0001-xen-xenbus-better-handle-backend-crash.patch
+## stable-6.18 spec patch lines (xenbus)
+159:Patch33: 0001-xenbus-add-xenbus_device-parameter-to-xenbus_read_dr.patch
+160:Patch34: 0002-xen-xenbus-better-handle-backend-crash.patch
+162:Patch38: 0001-xen-xenbus-log-more-information-when-device-state-go.patch
+163:Patch39: 0001-xen-xenbus-check-otherend_id-only-after-it-has-been-.patch
+## stable-6.12 patch: the backend-id comparison
+4:Date: Thu, 9 Oct 2025 14:51:04 +0200
+5:Subject: [PATCH] xen/xenbus: better handle backend crash
+80: 			device_unregister(&info.dev->dev);
+93:+		int err = xenbus_gather(XBT_NIL, root,
+96:+		if (!err && backend_id != dev->otherend_id) {
+104:+			device_unregister(&dev->dev);
+## stable-6.18 follow-up patch (the fix)
+From 00fcc430d3b5e9d1e4b4da3e8eccb4fe0eac7876 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Marek=20Marczykowski-G=C3=B3recki?=
+ <marmarek@invisiblethingslab.com>
+Date: Sat, 1 Aug 2026 01:19:18 +0200
+Subject: [PATCH] xen/xenbus: check otherend_id only after it has been
+ initialized
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+When device just got initialized (for example on module load), the
+otherend_id field is initialized only after
+xenbus_read_otherend_details() gets called. If xenstore watch triggers
+xenbus_dev_changed() before that, it might consider still zeroed
+otherend_id field (not matching actual xenstore content) as a sign of
+device state reset. It can happen because xenstore watch are handled in
+another thread (xenwatch), which can run in parallel to the initial
+device probe running at module load. In that case, it would call
+device_unregister(), which would deadlock against device probe from
+module init.
+
+Fix this by considering dev->otherend_id change only after dev->otherend
+is set (which happen after otherend_id is initialized).
+
+Signed-off-by: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+---
+ drivers/xen/xenbus/xenbus_probe.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/xen/xenbus/xenbus_probe.c b/drivers/xen/xenbus/xenbus_probe.c
+index a259c8f0fff4..b42d8d2e5a33 100644
+--- a/drivers/xen/xenbus/xenbus_probe.c
++++ b/drivers/xen/xenbus/xenbus_probe.c
+@@ -680,7 +680,8 @@ void xenbus_dev_changed(const char *node, struct xen_bus_type *bus)
+ 							    dev->otherend_id);
+ 
+ 		if (state == XenbusStateInitialising &&
+-		    (state != dev->state || backend != dev->otherend_id)) {
++		    (state != dev->state ||
++		     (dev->otherend && backend != dev->otherend_id))) {
+## git log: deadlock fix commits
+-- stable-6.12
+(none)
+-- stable-6.18
+3264fe2 Fix rare deadlock on early xenbus device hotplug
+-- main
+6a70e71 Revert "Fix rare deadlock on early xenbus device hotplug"
+6e12581 Fix rare deadlock on early xenbus device hotplug
+## upstream v7.3.9 drivers/xen/xenbus/xenbus_probe.c (guarded check)
+683:		if (state == XenbusStateInitialising &&
+684-		    (state != dev->state ||
+685-		     (dev->otherend && backend != dev->otherend_id))) {
+## upstream v6.12.122 has no backend-crash handling (count of 'vanished')
+0
+## duplicate search: qubes-issues anonymous search 'xenbus deadlock hotplug' returned 1 item: #4042 (closed, sys-usb dies on suspend/un-suspend, unrelated)

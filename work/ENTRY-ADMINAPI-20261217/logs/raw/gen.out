@@ -1,0 +1,264 @@
+==== generate-admin-policy (main)
+#!/usr/bin/python3
+# coding=utf-8
+# The Qubes OS Project, https://www.qubes-os.org/
+#
+# Copyright (C) 2017  Marek Marczykowski-Górecki
+#                                   <marmarek@invisiblethingslab.com>
+#
+# This library is free software; you can redistribute it and/or
+# modify it under the terms of the GNU Lesser General Public
+# License as published by the Free Software Foundation; either
+# version 2.1 of the License, or (at your option) any later version.
+#
+# This library is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+# Lesser General Public License for more details.
+#
+# You should have received a copy of the GNU Lesser General Public
+# License along with this library; if not, see <https://www.gnu.org/licenses/>.
+
+import argparse
+import os
+
+import sys
+
+import qubes.api.admin
+
+parser = argparse.ArgumentParser(
+    description='Generate default Admin API policy')
+parser.add_argument('--include-base', action='store',
+    default='include',
+    help='Base path for included paths (default: %(default)s)')
+parser.add_argument('--dest', action='store',
+    default='/etc/qubes/policy.d/90-admin-default.policy',
+    help='Path where write output file to (default: %(default)s)')
+parser.add_argument('--header', action='store',
+    default='90-admin-default.policy.header',
+    help='File to prepend to the policy (default: %(default)s)')
+parser.add_argument('--verbose', action='store_true', default=False,
+    help='Be verbose')
+parser.add_argument('--exclude', action='store', nargs='*',
+    help='Exclude service')
+parser.add_argument('service', nargs='*', action='store',
+    help='Generate policy for those services (default: all)')
+
+def write_default_policy(args, apiname, classifiers, f):
+    ''' Write single default policy for given API call '''
+    assert 'scope' in classifiers, \
+        'Method {} lack scope classifier'.format(apiname)
+    assert any(attr in classifiers for attr in ('read', 'write', 'execute')), \
+        'Method {} lack read/write/execute classifier'.format(apiname)
+    assert classifiers['scope'] in ('local', 'global'), \
+        'Method {} have invalid scope: {}'.format(apiname, classifiers['scope'])
+
+    file_to_include = 'admin-{scope}-{rwx}'.format(
+        scope=classifiers['scope'],
+        rwx=('rwx' if classifiers.get('write', False) or
+                      classifiers.get('execute', False)
+        else 'ro'))
+
+    if args.verbose:
+        print('Service {}: include {}'.format(apiname, file_to_include),
+            file=sys.stderr)
+    f.write('!include-service {} * {}\n'.format(
+        apiname,
+        os.path.join(args.include_base, file_to_include)))
+
+
+def main(args=None):
+    ''' Main function of default-admin-policy tool'''
+    args = parser.parse_args(args)
+
+    with open(os.path.join(args.dest), 'w') as f:
+        with open(args.header) as header_f:
+            f.write(header_f.read())
+        for func, apiname, _ in qubes.api.admin.QubesAdminAPI.list_methods():
+            if args.service and apiname not in args.service:
+                continue
+            if args.exclude and apiname in args.exclude:
+                continue
+            write_default_policy(args, apiname, func.classifiers, f)
+
+
+if __name__ == '__main__':
+    sys.exit(main())
+==== diff generate-admin-policy main vs 4.3
+46c46
+< def write_default_policy(args, apiname, classifiers, f):
+---
+> def write_default_policy(args, apiname, clasifiers, f):
+48c48
+<     assert 'scope' in classifiers, \
+---
+>     assert 'scope' in clasifiers, \
+50c50
+<     assert any(attr in classifiers for attr in ('read', 'write', 'execute')), \
+---
+>     assert any(attr in clasifiers for attr in ('read', 'write', 'execute')), \
+52,53c52,53
+<     assert classifiers['scope'] in ('local', 'global'), \
+<         'Method {} have invalid scope: {}'.format(apiname, classifiers['scope'])
+---
+>     assert clasifiers['scope'] in ('local', 'global'), \
+>         'Method {} have invalid scope: {}'.format(apiname, clasifiers['scope'])
+56,58c56,58
+<         scope=classifiers['scope'],
+<         rwx=('rwx' if classifiers.get('write', False) or
+<                       classifiers.get('execute', False)
+---
+>         scope=clasifiers['scope'],
+>         rwx=('rwx' if clasifiers.get('write', False) or
+>                       clasifiers.get('execute', False)
+==== grep salt/spec for admin grants
+qubes-mgmt-salt-dom0-qvm@main/_modules/ext_module_qvm.py:975:                except qubesadmin.exc.DeviceAlreadyAssigned:
+qubes-mgmt-salt-dom0-qvm@main/_modules/ext_module_qvm.py:1166:            except qubesadmin.exc.QubesException as e:
+qubes-mgmt-salt-dom0-qvm@main/_modules/ext_module_qvm.py:1193:        except qubesadmin.exc.QubesException as e:
+qubes-mgmt-salt-dom0-qvm@main/_modules/ext_module_qvm.py:1726:        except qubesadmin.exc.QubesException as e:
+qubes-mgmt-salt-dom0-qvm@main/_modules/ext_module_qvm.py:1826:        new_rules = [qubesadmin.firewall.Rule(r) for r in args.do_set]
+qubes-mgmt-salt-dom0-qvm@main/_modules/ext_module_qvm.py:1827:    except (qubesadmin.exc.QubesException, ValueError) as e:
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/sys-audio.sls:39:# as sys-gui is a admin-global-rwx
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/sys-audio.sls:47:        admin.vm.CurrentState *   sys-audio     sys-audio               allow   target=dom0
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/sys-audio.sls:48:        admin.vm.CurrentState *   sys-audio     @adminvm                allow   target=dom0
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/sys-audio.sls:49:        admin.vm.CurrentState *   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/sys-audio.sls:50:        admin.vm.List         *   sys-audio     sys-audio               allow   target=dom0
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/sys-audio.sls:51:        admin.vm.List         *   sys-audio     @adminvm                allow   target=dom0
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/sys-audio.sls:52:        admin.vm.List         *   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/sys-audio.sls:53:        admin.vm.property.Get               +audiovm sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/sys-audio.sls:54:        admin.vm.property.Get               +xid     sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/sys-audio.sls:55:        admin.vm.property.Get               +stubdom_xid     sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/sys-audio.sls:56:        admin.vm.property.Get               +virt_mode     sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/sys-audio.sls:57:        admin.vm.property.Get               +is_preload     sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/sys-audio.sls:58:        admin.vm.feature.CheckWithTemplate  +audio   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/sys-audio.sls:59:        admin.vm.feature.CheckWithTemplate  +audio-model   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/sys-audio.sls:76:/etc/qubes/policy.d/include/admin-local-ro:
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/template-gui.jinja:39:        admin.vm.List                       *   {{ vmname }}             dom0                             allow
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/template-gui.jinja:40:        admin.vm.List                       *   {{ vmname }}             @tag:guivm-{{ vmname }}          allow target=dom0
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/template-gui.jinja:43:        admin.label.Get                     *   {{ vmname }}             dom0                             allow
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/template-gui.jinja:44:        admin.label.Index                   *   {{ vmname }}             dom0                             allow
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/template-gui.jinja:45:        admin.vm.feature.Set +keyboard-layout   {{ vmname }}             {{ vmname }}                     allow target=dom0
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/template-gui.jinja:46:        admin.vm.property.Get               *   {{ vmname }}             dom0                             allow
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/template-gui.jinja:47:        admin.vm.volume.List                *   {{ vmname }}             dom0                             allow
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/template-gui.jinja:48:        admin.vm.device.pci.Available       *   {{ vmname }}             dom0                             allow
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/template-gui.jinja:49:        admin.vm.device.mic.Available       *   {{ vmname }}             dom0                             allow
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/template-gui.jinja:50:        admin.vm.feature.Get        +internal   {{ vmname }}             dom0                             allow
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/template-gui.jinja:51:        admin.vm.feature.Get        +servicevm  {{ vmname }}             dom0                             allow
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/template-gui.jinja:53:        admin.vm.CurrentState               *   {{ vmname }}             dom0                             allow
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/template-gui.jinja:56:{{ vmname }}-admin-local-rwx:
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/template-gui.jinja:58:    - name: /etc/qubes/policy.d/include/admin-local-rwx
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/template-gui.jinja:65:{{ vmname }}-admin-global-ro:
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/template-gui.jinja:67:    - name: /etc/qubes/policy.d/include/admin-global-ro
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/template-gui.jinja:76:{{ vmname }}-admin-global-rwx:
+qubes-mgmt-salt-dom0-virtual-machines@main/qvm/template-gui.jinja:78:    - name: /etc/qubes/policy.d/include/admin-global-rwx
+qubes-mgmt-salt@main/qubessalt/__init__.py:79:            raise qubesadmin.exc.QubesException(
+qubes-mgmt-salt@main/qubessalt/__init__.py:194:                raise qubesadmin.exc.QubesException(
+qubes-mgmt-salt@main/qubessalt/__init__.py:245:                except (qubesadmin.exc.QubesVMNotStartedError,
+qubes-mgmt-salt@main/qubessalt/__init__.py:246:                        qubesadmin.exc.QubesDaemonNoResponseError):
+<email>/_modules/ext_module_qvm.py:975:                except qubesadmin.exc.DeviceAlreadyAssigned:
+<email>/_modules/ext_module_qvm.py:1166:            except qubesadmin.exc.QubesException as e:
+<email>/_modules/ext_module_qvm.py:1193:        except qubesadmin.exc.QubesException as e:
+<email>/_modules/ext_module_qvm.py:1726:        except qubesadmin.exc.QubesException as e:
+<email>/_modules/ext_module_qvm.py:1826:        new_rules = [qubesadmin.firewall.Rule(r) for r in args.do_set]
+<email>/_modules/ext_module_qvm.py:1827:    except (qubesadmin.exc.QubesException, ValueError) as e:
+<email>/qvm/sys-audio.sls:39:# as sys-gui is a admin-global-rwx
+<email>/qvm/sys-audio.sls:47:        admin.vm.CurrentState *   sys-audio     sys-audio               allow   target=dom0
+<email>/qvm/sys-audio.sls:48:        admin.vm.CurrentState *   sys-audio     @adminvm                allow   target=dom0
+<email>/qvm/sys-audio.sls:49:        admin.vm.CurrentState *   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+<email>/qvm/sys-audio.sls:50:        admin.vm.List         *   sys-audio     sys-audio               allow   target=dom0
+<email>/qvm/sys-audio.sls:51:        admin.vm.List         *   sys-audio     @adminvm                allow   target=dom0
+<email>/qvm/sys-audio.sls:52:        admin.vm.List         *   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+<email>/qvm/sys-audio.sls:53:        admin.vm.property.Get               +audiovm sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+<email>/qvm/sys-audio.sls:54:        admin.vm.property.Get               +xid     sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+<email>/qvm/sys-audio.sls:55:        admin.vm.property.Get               +stubdom_xid     sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+<email>/qvm/sys-audio.sls:56:        admin.vm.property.Get               +virt_mode     sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+<email>/qvm/sys-audio.sls:57:        admin.vm.property.Get               +is_preload     sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+<email>/qvm/sys-audio.sls:58:        admin.vm.feature.CheckWithTemplate  +audio   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+<email>/qvm/sys-audio.sls:59:        admin.vm.feature.CheckWithTemplate  +audio-model   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+<email>/qvm/sys-audio.sls:76:/etc/qubes/policy.d/include/admin-local-ro:
+<email>/qvm/template-gui.jinja:37:        admin.vm.List                       *   {{ vmname }}             dom0                             allow
+<email>/qvm/template-gui.jinja:38:        admin.vm.List                       *   {{ vmname }}             @tag:guivm-{{ vmname }}          allow target=dom0
+<email>/qvm/template-gui.jinja:41:        admin.label.Get                     *   {{ vmname }}             dom0                             allow
+<email>/qvm/template-gui.jinja:42:        admin.label.Index                   *   {{ vmname }}             dom0                             allow
+<email>/qvm/template-gui.jinja:43:        admin.vm.feature.Set +keyboard-layout   {{ vmname }}             {{ vmname }}                     allow target=dom0
+<email>/qvm/template-gui.jinja:44:        admin.vm.property.Get               *   {{ vmname }}             dom0                             allow
+<email>/qvm/template-gui.jinja:45:        admin.vm.volume.List                *   {{ vmname }}             dom0                             allow
+<email>/qvm/template-gui.jinja:46:        admin.vm.device.pci.Available       *   {{ vmname }}             dom0                             allow
+<email>/qvm/template-gui.jinja:47:        admin.vm.device.mic.Available       *   {{ vmname }}             dom0                             allow
+<email>/qvm/template-gui.jinja:48:        admin.vm.feature.Get        +internal   {{ vmname }}             dom0                             allow
+<email>/qvm/template-gui.jinja:49:        admin.vm.feature.Get        +servicevm  {{ vmname }}             dom0                             allow
+<email>/qvm/template-gui.jinja:51:        admin.vm.CurrentState               *   {{ vmname }}             dom0                             allow
+<email>/qvm/template-gui.jinja:54:{{ vmname }}-admin-local-rwx:
+<email>/qvm/template-gui.jinja:56:    - name: /etc/qubes/policy.d/include/admin-local-rwx
+<email>/qvm/template-gui.jinja:63:{{ vmname }}-admin-global-ro:
+<email>/qvm/template-gui.jinja:65:    - name: /etc/qubes/policy.d/include/admin-global-ro
+<email>/qvm/template-gui.jinja:74:{{ vmname }}-admin-global-rwx:
+<email>/qvm/template-gui.jinja:76:    - name: /etc/qubes/policy.d/include/admin-global-rwx
+<email>/qubessalt/__init__.py:76:            raise qubesadmin.exc.QubesException(
+<email>/qubessalt/__init__.py:187:                raise qubesadmin.exc.QubesException(
+<email>/qubessalt/__init__.py:236:            except (qubesadmin.exc.QubesVMNotStartedError,
+<email>/qubessalt/__init__.py:237:                    qubesadmin.exc.QubesDaemonNoResponseError):
+qubes-desktop-linux-manager@main/qubes_config/new_qube/application_selector.py:56:        template: Optional[qubesadmin.vm.QubesVM] = None,
+qubes-desktop-linux-manager@main/qubes_config/new_qube/network_selector.py:147:    def get_selected_netvm(self) -> Optional[qubesadmin.vm.QubesVM]:
+qubes-desktop-linux-manager@main/qubes_config/new_qube/new_qube_app.py:339:        except qubesadmin.exc.QubesException as qex:
+qubes-desktop-linux-manager@main/qubes_config/new_qube/new_qube_app.py:403:    ) -> qubesadmin.vm.QubesVM:
+qubes-desktop-linux-manager@main/qubes_config/new_qube/template_handler.py:66:    def get_selected_vm(self) -> Optional[qubesadmin.vm.QubesVM]:
+qubes-desktop-linux-manager@main/qubes_config/new_qube/template_handler.py:90:    def is_vm_available(self, vm: qubesadmin.vm.QubesVM) -> bool:
+qubes-desktop-linux-manager@main/qubes_config/new_qube/template_handler.py:106:        filter_function: Callable[[qubesadmin.vm.QubesVM], bool],
+qubes-desktop-linux-manager@main/qubes_config/new_qube/template_handler.py:107:        default_value: Optional[qubesadmin.vm.QubesVM],
+qubes-desktop-linux-manager@main/qubes_config/new_qube/template_handler.py:146:    def get_selected_vm(self) -> Optional[qubesadmin.vm.QubesVM]:
+qubes-desktop-linux-manager@main/qubes_config/new_qube/template_handler.py:154:    def is_vm_available(self, vm: qubesadmin.vm.QubesVM) -> bool:
+qubes-desktop-linux-manager@main/qubes_config/new_qube/template_handler.py:171:        filter_function: Callable[[qubesadmin.vm.QubesVM], bool],
+qubes-desktop-linux-manager@main/qubes_config/new_qube/template_handler.py:172:        default_value: Optional[qubesadmin.vm.QubesVM],
+qubes-desktop-linux-manager@main/qubes_config/new_qube/template_handler.py:228:    def get_selected_vm(self) -> Optional[qubesadmin.vm.QubesVM]:
+qubes-desktop-linux-manager@main/qubes_config/new_qube/template_handler.py:242:    def is_vm_available(self, vm: qubesadmin.vm.QubesVM) -> bool:
+qubes-desktop-linux-manager@main/qubes_config/new_qube/template_handler.py:301:        self._application_data: Dict[qubesadmin.vm.QubesVM, List[ApplicationData]] = {}
+qubes-desktop-linux-manager@main/qubes_config/new_qube/template_handler.py:302:        self._default_applications: Dict[qubesadmin.vm.QubesVM, List[str]] = {}
+qubes-desktop-linux-manager@main/qubes_config/new_qube/template_handler.py:312:    def get_selected_template(self) -> Optional[qubesadmin.vm.QubesVM]:
+qubes-desktop-linux-manager@main/qubes_config/new_qube/template_handler.py:318:    def is_given_template_available(self, template: qubesadmin.vm.QubesVM) -> bool:
+qubes-desktop-linux-manager@main/qubes_config/new_qube/template_handler.py:328:    def get_available_apps(self, vm: Optional[qubesadmin.vm.QubesVM] = None):
+qubes-desktop-linux-manager@main/qubes_config/new_qube/template_handler.py:362:    def get_default_apps(self, vm: qubesadmin.vm.QubesVM) -> List[str]:
+qubes-desktop-linux-manager@main/qubes_config/widgets/utils.py:41:    except qubesadmin.exc.QubesDaemonAccessError:
+qubes-desktop-linux-manager@main/qubes_config/widgets/utils.py:58:    widget, vm: qubesadmin.vm.QubesVM, feature_name: str
+qubes-desktop-linux-manager@main/qubes_config/widgets/utils.py:68:    vm: qubesadmin.vm.QubesVM, feature_name: str, new_value: Optional[Any]
+qubes-desktop-linux-manager@main/qubes_config/widgets/utils.py:77:    except qubesadmin.exc.QubesDaemonAccessError:
+qubes-desktop-linux-manager@main/qubes_config/widgets/utils.py:79:        raise qubesadmin.exc.QubesException(
+qubes-desktop-linux-manager@main/qubes_config/widgets/utils.py:121:def _open_url_in_dvm(url, default_dvm: qubesadmin.vm.QubesVM):
+qubes-desktop-linux-manager@main/qubes_config/widgets/gtk_widgets.py:94:    def __init__(self, vm: qubesadmin.vm.QubesVM | None):
+qubes-desktop-linux-manager@main/qubes_config/widgets/gtk_widgets.py:237:        filter_function: Callable[[qubesadmin.vm.QubesVM], bool] | None = None,
+qubes-desktop-linux-manager@main/qubes_config/widgets/gtk_widgets.py:239:        default_value: qubesadmin.vm.QubesVM | str | None = None,
+qubes-desktop-linux-manager@main/qubes_config/widgets/gtk_widgets.py:240:        current_value: qubesadmin.vm.QubesVM | str | None = None,
+qubes-desktop-linux-manager@main/qubes_config/widgets/gtk_widgets.py:242:        additional_options: dict[qubesadmin.vm.QubesVM | str | None, str] | None = None,
+qubes-desktop-linux-manager@main/qubes_config/widgets/gtk_widgets.py:329:        filter_function: Callable[[qubesadmin.vm.QubesVM], bool] | None,
+qubes-desktop-linux-manager@main/qubes_config/widgets/gtk_widgets.py:330:        default_value: qubesadmin.vm.QubesVM | str | None,
+qubes-desktop-linux-manager@main/qubes_config/widgets/gtk_widgets.py:331:        additional_options: dict[qubesadmin.vm.QubesVM | str | None, str] | None = None,
+qubes-desktop-linux-manager@main/qubes_config/widgets/gtk_widgets.py:421:        filter_function: Callable[[qubesadmin.vm.QubesVM], bool] | None = None,
+qubes-desktop-linux-manager@main/qubes_config/widgets/gtk_widgets.py:422:        default_value: qubesadmin.vm.QubesVM | str | None = None,
+qubes-desktop-linux-manager@main/qubes_config/widgets/gtk_widgets.py:423:        additional_options: dict[qubesadmin.vm.QubesVM | str | None, str] | None = None,
+qubes-desktop-linux-manager@main/qubes_config/widgets/gtk_widgets.py:496:    def get_selected(self) -> qubesadmin.vm.QubesVM | None:
+qubes-desktop-linux-manager@main/qubes_config/widgets/gtk_widgets.py:520:    def is_vm_available(self, vm: qubesadmin.vm.QubesVM) -> bool:
+qubes-desktop-linux-manager@main/qubes_config/global_config/policy_handler.py:752:        if not new_qube or not isinstance(new_qube, qubesadmin.vm.QubesVM):
+qubes-desktop-linux-manager@main/qubes_config/global_config/vm_flowbox.py:62:    def __init__(self, vm: qubesadmin.vm.QubesVM):
+qubes-desktop-linux-manager@main/qubes_config/global_config/vm_flowbox.py:111:        initial_vms: List[qubesadmin.vm.QubesVM],
+qubes-desktop-linux-manager@main/qubes_config/global_config/vm_flowbox.py:113:        verification_callback: Optional[Callable[[qubesadmin.vm.QubesVM], bool]] = None,
+qubes-desktop-linux-manager@main/qubes_config/global_config/vm_flowbox.py:207:    def selected_vms(self) -> List[qubesadmin.vm.QubesVM]:
+qubes-desktop-linux-manager@main/qubes_config/global_config/vm_flowbox.py:209:        selected_vms: List[qubesadmin.vm.QubesVM] = []
+qubes-desktop-linux-manager@main/qubes_config/global_config/vm_flowbox.py:223:    def added_vms(self) -> List[qubesadmin.vm.QubesVM]:
+qubes-desktop-linux-manager@main/qubes_config/global_config/vm_flowbox.py:228:    def removed_vms(self) -> List[qubesadmin.vm.QubesVM]:
+qubes-desktop-linux-manager@main/qubes_config/global_config/device_attachments.py:129:        self.backend_vm: Optional[qubesadmin.vm.QubesVM] = None
+qubes-desktop-linux-manager@main/qubes_config/global_config/device_attachments.py:141:        backend_domain: Optional[qubesadmin.vm.QubesVM],
+qubes-desktop-linux-manager@main/qubes_config/global_config/device_attachments.py:552:        self.assignments: List[Tuple[DeviceAssignment, qubesadmin.vm.QubesVM]] = []
+qubes-desktop-linux-manager@main/qubes_config/global_config/device_attachments.py:574:    ) -> Iterator[Tuple[DeviceAssignment, qubesadmin.vm.QubesVM]]:
+qubes-desktop-linux-manager@main/qubes_config/global_config/device_attachments.py:582:    ) -> Iterator[tuple[qubesadmin.vm.QubesVM, list[DeviceInterface]]]:
+qubes-desktop-linux-manager@main/qubes_config/global_config/device_attachments.py:594:    def __init__(self, devclass: str, backend_domain: Optional[qubesadmin.vm.QubesVM]):
+qubes-desktop-linux-manager@main/qubes_config/global_config/device_attachments.py:656:        self.frontends: List[qubesadmin.vm.QubesVM] = []
+qubes-desktop-linux-manager@main/qubes_config/global_config/basics_handler.py:448:        except qubesadmin.exc.QubesException:
+qubes-desktop-linux-manager@main/qubes_config/global_config/policy_exceptions_handler.py:222:        filter_target: Optional[Callable[[qubesadmin.vm.QubesVM], bool]] = None,
+qubes-desktop-linux-manager@main/qubes_config/global_config/disposables.py:58:        dispvm: qubesadmin.vm.QubesVM,
+qubes-desktop-linux-manager@main/qubes_config/global_config/disposables.py:150:        except qubesadmin.exc.QubesVMNotFoundError:
+qubes-desktop-linux-manager@main/qubes_config/global_config/disposables.py:154:    def set_default_dispvm(self, default_dispvm_name: qubesadmin.vm.QubesVM):
+qubes-desktop-linux-manager@main/qubes_config/global_config/updates_handler.py:219:                raise qubesadmin.exc.QubesException(
+qubes-desktop-linux-manager@main/qubes_config/global_config/updates_handler.py:229:                raise qubesadmin.exc.QubesException(
+qubes-desktop-linux-manager@main/qubes_config/global_config/updates_handler.py:281:        self.initial_exceptions: List[qubesadmin.vm.QubesVM] = []
+qubes-desktop-linux-manager@main/qubes_config/global_config/rule_list_widgets.py:91:        filter_function: Callable[[qubesadmin.vm.QubesVM], bool] | None = None,
+qubes-desktop-linux-manager@main/qubes_config/global_config/rule_list_widgets.py:690:    def _dispvm_template_filter(vm: qubesadmin.vm.QubesVM):

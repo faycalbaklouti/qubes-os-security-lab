@@ -1,0 +1,81 @@
+diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
+index 8fabb070..47342b49 100644
+--- a/qubes/vm/mix/net.py
++++ b/qubes/vm/mix/net.py
+@@ -324,6 +324,7 @@ class NetVMMixin(qubes.events.Emitter):
+             except (qubes.exc.QubesException, libvirt.libvirtError):
+                 # ignore errors
+                 pass
++        self.block_in_netvm(self.netvm)
+ 
+     @qubes.events.handler("domain-start")
+     async def on_domain_started_net(self, event, **kwargs):
+@@ -499,8 +500,28 @@ class NetVMMixin(qubes.events.Emitter):
+ 
+         return self.netvm is not None
+ 
+-    def reload_firewall_for_vm(self, vm):
+-        """Reload the firewall rules for the vm"""
++    def block_in_netvm(self, netvm):
++        """Replace the firewall rules of this VM in *netvm* with a drop-all
++        rule set.
++
++        QubesDB errors are only logged: the netvm may be shutting down too.
++        """
++        import qubesdb  # pylint: disable=import-error
++
++        if netvm is None:
++            return
++        try:
++            if netvm.untrusted_qdb is not None:
++                netvm.reload_firewall_for_vm(self, attached=False)
++        except qubesdb.Error as e:
++            self.log.warning("Cannot block traffic in netvm: %s", e)
++
++    def reload_firewall_for_vm(self, vm, attached=True):
++        """Reload the firewall rules for the vm
++
++        :param bool attached: :py:obj:`False` when the vm stops or leaves \
++            this netvm: write a drop-all rule set instead of its rules
++        """
+         if not self.is_running():
+             return
+ 
+@@ -508,14 +529,24 @@ class NetVMMixin(qubes.events.Emitter):
+             ip = vm.ip6 if addr_family == 6 else vm.ip
+             if ip is None:
+                 continue
++            if not attached and any(
++                other is not vm
++                and ip in (other.ip, other.ip6)
++                and other.is_running()
++                for other in self.connected_vms
++            ):
++                # another running qube has this address, keep its rules
++                continue
+             base_dir = "/qubes-firewall/{}/".format(ip)
+             # remove old entries if any (but don't touch base empty entry - it
+             # would trigger reload right away
+             self.untrusted_qdb.rm(base_dir)
+             # write new rules
+-            for key, value in vm.firewall.qdb_entries(
+-                addr_family=addr_family
+-            ).items():
++            if attached:
++                entries = vm.firewall.qdb_entries(addr_family=addr_family)
++            else:
++                entries = {"policy": "drop"}
++            for key, value in entries.items():
+                 self.untrusted_qdb.write(base_dir + key, value)
+             # signal its done
+             self.untrusted_qdb.write(base_dir[:-1], "")
+@@ -633,6 +664,9 @@ class NetVMMixin(qubes.events.Emitter):
+         net-domain-connect event
+         """
+         # pylint: disable=unused-argument
++        if oldvalue != newvalue and self.is_running():
++            self.block_in_netvm(oldvalue)
++
+         if oldvalue is not None and oldvalue.is_running():
+             oldvalue.reload_connected_ips()
+ 
