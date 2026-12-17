@@ -121,3 +121,19 @@ the host.
 Models used: the design, the plan, the new commit, test_212, the scripts, the reading of the results and this page by Claude Opus 5.5, the posted move commit and its tests by Claude Opus 5.5 (earlier on 17 Dec), the plan critique (three rounds), the code reviews (two rounds, then one of the final tree 6ffe600d) and the cut-only rounds of the PR text and the reply by GPT 6.3 Astra, and the drafts of the PR text and the reply by Claude Opus 5.5. No refusal fallback answered any step.
 
 Written with AI assistance: AI models wrote the change, its tests, the scripts and this page and ran the tests on a bare-metal Qubes OS 4.3.2 host, with no check by hand.
+
+<!-- models: QubesOS/qubes-core-admin#1044 -->
+## Models used for each step of QubesOS/qubes-core-admin#1044
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| request | ben-grande, #1044 issue comment 7821201640 (17 Dec 21:15 UTC) |
+| design, PLAN.md, the new commit and test 212 (code and commit messages), live and unit scripts, reading the runs, proof README, fact sheets, queue items | anthropic/claude-opus-5-5 (all 169+ assistant messages of session 01a285de; no refusal or availability fallback after the start) |
+| plan critique rounds 1-3, patch rounds 1-2, shape round on tree 6ffe600d | openai/gpt-6.3-astra |
+| PR text and reply drafts (prose writer.py, writer gate) | anthropic/claude-opus-5-5 |
+| cut-only and reader rounds: PR text rounds 1-2, reply rounds 1-2 | openai/gpt-6.3-astra |
+| posted move commit and its tests (17 Dec, unchanged content) | anthropic/claude-opus-5-5, reviewed by openai/gpt-6.3-astra |
+| live runs on the bare-metal host | scripts (run-g.sh, lib.sh) by anthropic/claude-opus-5-5, run by the host |
+<!-- /models: QubesOS/qubes-core-admin#1044 -->
