@@ -523,3 +523,4 @@ Send debug keys to Xen. traces | Confirmed before fix, zero stale access after f
 | QubesOS/openqa-tests-qubesos | openQA job that fails when dom0 and the templates got different component versions | see README | [README.md](QubesOS__openqa-tests-qubesos__package-versions-check/README.md) |
 | QubesOS/qubes-app-linux-split-gpg | Split GPG: a client can no longer make the backend trust a key for everyone | see README | [README.md](QubesOS__qubes-app-linux-split-gpg__disallow-trusted-key/README.md) |
 | QubesOS/qubes-issues | privcmd ioeventfd on a PV dom0 maps a guest page over a dom0 RAM page (qubes-dev kernel): two independent runs | see README | [README.md](QubesOS__linux-next__privcmd-pv-ioreq-alias-combined/README.md) |
+| QubesOS/qubes-gui-daemon#201 | qubes-gui-daemon#201 on current `main`: qube popups and the xfce4-screensaver lock screen | see README | [README.md](QubesOS__qubes-gui-daemon__201-rebase/README.md) |
