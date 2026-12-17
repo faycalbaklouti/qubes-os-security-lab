@@ -188,7 +188,9 @@ From the lanes' transcripts and records, refusal fallbacks included.
 
 | Step | Model |
 |---|---|
-| patches, tests, facts | anthropic/claude-fable-5-1 |
-| reply text | anthropic/claude-fable-5-1 (prose_writer.py) |
+| code reading, decision, plan, fact sheet, two edits of the draft before the council round, queue item | anthropic/claude-opus-5-5 |
+| plan critique, rounds 1 and 2 | openai/gpt-6.3-astra |
+| reply text | anthropic/claude-opus-5-5 (prose_writer.py) |
 | cut-only round 1 (cut and reader) | openai/gpt-6.3-astra |
+| the fixes and tests the reply reports (QubesOS/qubes-vmm-xen#231, QubesOS/qubes-vmm-xen-stubdom-linux#78) | anthropic/claude-fable-5-1, reviewed by openai/gpt-6.3-astra |
 <!-- /models: QubesOS/qubes-core-admin#1029 -->
