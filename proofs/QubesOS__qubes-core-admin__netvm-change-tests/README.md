@@ -115,6 +115,9 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | installed-package and integration runs (scripts on the bare-metal host, results read) | anthropic/claude-opus-5-5 |
 | PR text | anthropic/claude-opus-5-5 (prose_writer.py) |
 | cut-only prose round 1 (cut and reader) | openai/gpt-6.3-astra |
+| hold fix for #1042: plan, the conflict sentence, fold commands restored from the proof scripts, scope restorations, responses, queue item | anthropic/claude-opus-5-5 |
+| hold-fix plan critique rounds 1-3 | openai/gpt-6.3-astra |
+| hold-fix cut-only prose rounds 1-3 (cut and reader) | openai/gpt-6.3-astra |
 <!-- /models: QubesOS/qubes-core-admin -->
 
 <!-- models: QubesOS/qubes-core-admin#1029 -->
