@@ -51,3 +51,18 @@ The tests used one backend, one device and no Devices widget. The paused cases u
 CI's mypy command finds no issues on this branch ([unit/mypy.log](unit/mypy.log)).
 
 Written with AI assistance: Claude Opus 5.5 adapted Ben Grande's `fbe494a`, wrote the remaining changes and this page, and ran the tests. Nothing was checked by hand.
+
+<!-- models: QubesOS/qubes-app-linux-usb-proxy#65 -->
+## Models used for each step of QubesOS/qubes-app-linux-usb-proxy#65
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | ben-grande's review comment (a person) |
+| verification | Claude Opus 5.5 (this lane, 17 Dec: TC_30 arms on a build host, live runs on bare-metal Qubes OS 4.3.2 with stock 4.3.6, PR head 227e4ad, this branch and this branch without the hold); earlier runs: Claude Opus 5.5 (lane RESUBMIT-V3-app-linux-usb-proxy; B2B and L4-e2e-net sessions per attribution-v1.json) |
+| code | Claude Opus 5.5 (this lane; the code the reply reports, see RESUBMIT-V3-app-linux-usb-proxy-2-PR-65) |
+| review | GPT 6.3 Astra (reply round 1, cut and reader, clean), GPT 6.3 Astra (code: plan, patch and shape rounds of RESUBMIT-V3-app-linux-usb-proxy-2-PR-65), GPT 6.3 Astra (openai/gpt-6.3-astra): plan round 1 and prose round 2 of the proof page this reply links (/srv/qubes-lab/runs/completion-20261212/COUNCIL/RESUBMIT-V3-app-linux-usb-proxy-2-PR-65-proof) |
+| text | Claude Opus 5.5 (prose_writer.py, MODEL.txt claude-opus-5-5), cut by GPT 6.3 Astra; final text was the cut text byte for byte until the N3 change; N3 change after reply round 1 ("so only the caller sends the event" -> "so it sends no second event", plus one sentence naming the gap the proof page states): Claude Opus 5.5 (anthropic/claude-opus-5-5, this lane, 17 Dec ~18:2xZ); N3-REVIEW change (reviewed by GPT 6.3 Astra, RESUBMIT-V3-app-linux-usb-proxy-2-N3-REVIEW/VERDICT.md, changes needed): gap sentence reworded without timing or certainty, "as before" and "still" cut, ", so it sends no second event" cut: Claude Opus 5.5 (anthropic/claude-opus-5-5, this lane, 17 Dec ~18:40Z); N3-REVIEW-2 change (reviewed by GPT 6.3 Astra, RESUBMIT-V3-app-linux-usb-proxy-2-N3-REVIEW-2/VERDICT.md, changes needed): opening limited to the handlers' own writes: Claude Opus 5.5 (anthropic/claude-opus-5-5, this lane, 17 Dec ~19:20Z); waiting for the re-review |
+| kind judgement | none (reply to a maintainer, no title tag) |
+<!-- /models: QubesOS/qubes-app-linux-usb-proxy#65 -->
