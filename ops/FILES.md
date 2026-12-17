@@ -521,10 +521,13 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `test_holds_step.py`: workstation `~/sec/ledger/test_holds_step.py`
 - `test_links_step.py`: workstation `~/sec/ledger/test_links_step.py`
 - `test_models_step.py`: workstation `~/sec/ledger/test_models_step.py`
+- `test_ops_sync.py`: workstation `~/sec/ledger/test_ops_sync.py`
 - `test_post_apply.py`: workstation `~/sec/ledger/test_post_apply.py`
 - `test_prejudge_launcher.py`: workstation `~/sec/ledger/test_prejudge_launcher.py`
 - `test_proof_step.py`: workstation `~/sec/ledger/test_proof_step.py`
+- `test_public_scan.py`: workstation `~/sec/ledger/test_public_scan.py`
 - `test_resubmit_apply.py`: workstation `~/sec/ledger/test_resubmit_apply.py`
+- `test_work_sync.py`: workstation `~/sec/ledger/test_work_sync.py`
 - `watch_manual_github.py`: workstation `~/sec/ledger/watch_manual_github.py`
 - `watch_opencode_session.py`: workstation `~/sec/ledger/watch_opencode_session.py`
 

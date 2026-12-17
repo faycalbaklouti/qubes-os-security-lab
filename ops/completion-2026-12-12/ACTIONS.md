@@ -1045,3 +1045,6 @@
 - 2026-12-17 20:08 UTC posted the reply https://github.com/QubesOS/qubes-core-admin/pull/1029#discussion_r4968407367 (post_apply, verdict RESUBMIT-V3-core-admin-1029-ben2-reply-622.json)
 - 2026-12-17 20:12 UTC https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65: pushed signed c86fed600aa6 (tree 642897d89227) and set the body (resubmit_apply, verdict RESUBMIT-V3-app-linux-usb-proxy-2-PR-65.json)
 - 2026-12-17 20:13 UTC set the body and title of https://github.com/QubesOS/qubes-issues/issues/11369 (post_apply, verdict RETITLE-11369-20261217.json)
+- 2026-12-17 20:17 UTC posted the reply https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65#discussion_r4968518787 (post_apply, verdict RESUBMIT-V3-app-linux-usb-proxy-2-PR-65-reply-attach.json)
+- 2026-12-17 20:20 UTC posted the reply https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65#discussion_r4968565562 (post_apply, verdict RESUBMIT-V3-app-linux-usb-proxy-2-PR-65-reply-detach.json)
+- 2026-12-17 20:20 UTC posted the reply https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65#discussion_r4968568319 (post_apply, verdict RESUBMIT-V3-app-linux-usb-proxy-2-PR-65-reply-events.json)
