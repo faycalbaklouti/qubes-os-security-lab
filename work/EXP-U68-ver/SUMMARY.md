@@ -78,5 +78,5 @@ Built independent patched trees (`q43-4.19.6-9` = `RELEASE-4.19.6` + 84 patches,
   - Verifier lane (`EXP-U68-ver`): `ai-gateway/gemini/gemini-4-neon` (100% of assistant messages in `/srv/lanes/EXP-U68-ver/out.jsonl`, zero fallback, independent model family; no user-facing prose or submitted code written).
 - **Hosts and KSM:**
   - `aws2` (`qubes-lab-aws2`, `boot_id e8ad5338-df7d-4ce8-b79d-67546ebeb636`, `ksm_run=1`): independent upstream trees, RPM extraction/disassembly, Bochs `7b1baa792be0` build and 5 NPT arms (single-CPU emulation; KSM cannot alter functional aliasing verdicts).
-  - `aws` (`ip-10-77-1-179`, `boot_id 01ef7bf1-d7c3-428f-b267-d98f2b13ad88`, `ksm_run=0`): 3 QEMU 8.2.2 KVM Intel EPT control arms.
+  - `aws` (`<cloud-host>`, `boot_id 01ef7bf1-d7c3-428f-b267-d98f2b13ad88`, `ksm_run=0`): 3 QEMU 8.2.2 KVM Intel EPT control arms.
 - **Cleanup:** Removed `/srv/e2e/EXP-U68-ver` on `aws` and all temporary source, Bochs, RPM, and bundle directories under `/srv/lanes/EXP-U68-ver/tmp/` on `aws2`. Zero lingering QEMU or Bochs processes; no GitHub, mail, tracker, or Matrix modifications.

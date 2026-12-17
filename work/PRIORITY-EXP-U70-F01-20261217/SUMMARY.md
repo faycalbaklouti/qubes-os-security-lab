@@ -81,4 +81,4 @@ Directly verified against `QubesOS/linux-next` `qubes-dev` (`3d13cb0c61f3`, comm
 | Host | Role | `boot_id` |
 |---|---|---|
 | `aws2` (`qubes-lab-aws2`) | lane host | `e8ad5338-df7d-4ce8-b79d-67546ebeb636` |
-| `aws` (`ip-10-77-1-179`) | read-only evidence & git inspection; canonical output dir `/srv/qubes-lab/runs/completion-20261212/PRIORITY-EXP-U70-F01-20261217/` | `01ef7bf1-d7c3-428f-b267-d98f2b13ad88` |
+| `aws` (`<cloud-host>`) | read-only evidence & git inspection; canonical output dir `/srv/qubes-lab/runs/completion-20261212/PRIORITY-EXP-U70-F01-20261217/` | `01ef7bf1-d7c3-428f-b267-d98f2b13ad88` |

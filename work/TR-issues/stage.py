@@ -14,8 +14,8 @@ SUBS = [
     (re.compile(r"\be2e1-dom0\b"), "second nested-lab dom0"),
     (re.compile(r"\bdom0-raw\b"), "nested-lab dom0"),
     (re.compile(r"\bdisp4869\b"), "local qube"),
-    (re.compile(r"\b(?:172\.31\.\d{1,3}\.\d{1,3}|44\.255\.58\.149|162\.19\.99\.30"
-                r"|16\.148\.201\.169|63\.180\.9\.182)\b"), "<lab-host-ip>"),
+    (re.compile(r"\b(?:172\.31\.\d{1,3}\.\d{1,3}|<host-ip>|<host-ip>"
+                r"|<host-ip>|<host-ip>)\b"), "<lab-host-ip>"),
     (re.compile(r"\bip-172-(?:1[6-9]|2\d|3[01])-\d+-\d+\b"), "<lab-host>"),
     (re.compile(r"\bi-0[0-9a-f]{8,17}\b"), "<instance>"),
 ]

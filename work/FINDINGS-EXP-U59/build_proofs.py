@@ -59,8 +59,8 @@ RULES = [
 FORBIDDEN = re.compile(
     r"perf2bm|perf3bm|aws[0-9]?-lab|aws[234]\b|AWS4|e2e1|lab2-dom0|lab3-dom0|qubes-lab|"
     r"EXP-U[0-9]|EXP-11352|e2e-exp|[uU]59|/srv/lanes|/srv/qubes-lab|/root/e2e|"
-    r"44\.255\.58\.149|3\.81\.24\.164|54\.145\.69\.244|16\.148\.201\.169|162\.19\.99\.30|"
-    r"198\.244\.200\.57|5\.222\.87\.173"
+    r"<host-ip>|<host-ip>|<host-ip>|<host-ip>|<host-ip>|"
+    r"<host-ip>|<host-ip>"
 )
 
 report = []

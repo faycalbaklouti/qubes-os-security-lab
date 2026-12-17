@@ -1,0 +1,9 @@
+VERDICT: pass
+- `reply-events.final.new.md:1` - "the attach and detach handlers update the cache only after the call succeeds" resolves the last point. Only the success branches write the attachment; both paths release the port even on failure (`qubesusbproxy/core3ext.py:734-754,773-787` at tree `642897d892276198766e2c2bbf492238a79b32f6`).
+- `reply-events.final.new.md:1` - "holds that port's cached value" matches the guard for a pending port on the same backend with an existing entry (`qubesusbproxy/core3ext.py:614-624`; `commit-messages.new.txt:10-12`; `body.new.md:10`).
+- `reply-events.final.new.md:1` - "the usual comparison covers any deferred changes, including a device unplugged mid-call" is accurate. Release rechecks the current state, so the watch can record a real detach even after failure or notice a missing port (`qubesusbproxy/core3ext.py:618-624,636-639`; `qubesusbproxy/tests.py:1150-1189`; `commit-messages.new.txt:12-14`; `body.new.md:10,15`).
+- `reply-events.final.new.md:1` - "can report an attach on an uncached port" is conditional. If the watch first sees that port already attached, it can report the attach and the successful caller can report it again (`qubesusbproxy/core3ext.py:608-624`; core-admin `fb2b66d`, `qubes/ext/utils.py:70-81,187-192`, `qubes/devices.py:237-248`).
+- `reply-events.final.new.md:3` - "5 device-attach and 5 device-detach events in 5 attach and detach cycles" and "10 device-attach events without the hold" match the Qubes OS 4.3.2 frontend traces (`e2e/v4-head.txt:125-147`; `e2e/v4-nohold.txt:125-152`; `body.new.md:15,52-55`).
+- `reply-events.final.new.md:5` - "Claude Opus 5.5" and "GPT 6.3 Astra" match the writer and reviewer transcripts, the code and reply reviews, and the PR disclosure (`n3-review/README.md:60-64` on aws; code `round-4/SUMMARY.md:1-7`; reply `round-1/SUMMARY.md:1-8`; `body.new.md:81`).
+
+OpenAI GPT-6.3 Astra (openai/gpt-6.3-astra)

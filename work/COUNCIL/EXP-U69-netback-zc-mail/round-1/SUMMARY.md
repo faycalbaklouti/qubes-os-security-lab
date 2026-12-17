@@ -1,8 +1,8 @@
-# Council EXP-U69-netback-zc-mail, round 1 (plan, torvalds/linux), author anthropic/claude-opus-5-5
+# Council EXP-U69-netback-zc-mail, round 1 (plan, xen-project/xen), author anthropic/claude-opus-5-5
 
 | critic | state | blocking points | verdict | time |
 |---|---|---|---|---|
-| openai/gpt-6.3-astra (actual: gpt-6.3-astra) | ok | 3 | blocks submission | 71 s |
+| openai/gpt-6.3-astra (actual: gpt-6.3-astra) | ok | 3 | blocks submission | 105 s |
 
 RESULT: blocking (1 valid critiques, 3 blocking points)
 

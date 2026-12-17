@@ -16,7 +16,7 @@ In the repository's CI container, the new test_210 (same default value) and test
 
 A failing detach was tested only in a unit-level experiment with mocked calls. During a default_netvm change, running templates whose netvm is at its default get one extra `detach_network()` call, which returns without detaching.
 
-Full logs and scripts: PROOF_URL
+Full logs and scripts: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9d61353dce759448870c1d1c5ecf0464b07a6f76/proofs/QubesOS__qubes-core-admin__netvm-change-tests/README.md
 
 </details>
 

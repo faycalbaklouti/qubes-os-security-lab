@@ -41,7 +41,7 @@ REPL = [
     ("e2e-sb-persist", "stock-b-persist"),
     ("e2e-test", "test-vm"),
     ("qubes-lab-aws2", "build-host-1"),
-    ("<lab-host>", "<host>"),
+    ("<cloud-host>", "<host>"),
     ("live-perf3bm", "live-baremetal"),
     ("perf3bm", "baremetal-host-1"),
     ("perf2bm", "baremetal-host-2"),

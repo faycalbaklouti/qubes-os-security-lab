@@ -5,7 +5,7 @@ model: anthropic/claude-opus-5-5 (PI_MODEL of this session; Fable unavailable at
 
 - 14:38 lab host aws: 32 vCPU, 123 GiB RAM (113 GiB available), 405 GB free, nested KVM Y, KSM run=0; no 4.3.2 lab VM
   running there (/srv/qubes-lab/vm absent). aws3 and aws4: SSH connection timed out at 14:39.
-- 14:45 capacity: "CAPACITY OK host=ip-10-77-1-179 private_labs=1/5 load=7.10/24 mem_avail=97G need=20G" (tracker
+- 14:45 capacity: "CAPACITY OK host=<cloud-host> private_labs=1/5 load=7.10/24 mem_avail=97G need=20G" (tracker
   ops/tools/lab-capacity.sh). PERF-855-BEN runs its own R4.4 install there (qubes-p855-install, 12 vCPU, 16 GiB).
 - Newest devel ISO on qubes.notset.fr/iso-testing: Qubes-devel.202612061907 (same build as EXP-U34's lab).
 - Threads checked 14:47 (GitHub snapshot of 10:10Z): QubesOS/qubes-issues#11418 no comments; QubesOS/qubes-core-admin#1041
@@ -15,7 +15,7 @@ model: anthropic/claude-opus-5-5 (PI_MODEL of this session; Fable unavailable at
 - 14:54 install attempt 1 (autopart without --encrypted): the Qubes installer asked for a LUKS passphrase on hvc0, which the
   file-backed serial can't answer; stopped at 15:00. Attempt 2 at 15:00:54Z with --encrypted (as EXP-U34).
 - 15:09:05 install attempt 2 powered off cleanly (anaconda "Powering off", Xen ACPI S5); disk 11.6 GB.
-- 15:10:58 first boot (boot-u36v.sh, 8 vCPU, 16 GiB, mem-merge=off). L0 line: `L0 host=ip-10-77-1-179
+- 15:10:58 first boot (boot-u36v.sh, 8 vCPU, 16 GiB, mem-merge=off). L0 line: `L0 host=<cloud-host>
   boot_id=01ef7bf1-d7c3-428f-b267-d98f2b13ad88 ksm_run=0 qemu_pid=2022889 mem-merge=off date=2026-12-17T15:11:23Z`.
   LUKS passphrase typed over QMP at 35 s. Xen command line now `console=vga,com1 com1=115200,8n1 dom0_mem=min:1024M
   dom0_mem=max:4096M ...` (the %post sed removed `console=none`).

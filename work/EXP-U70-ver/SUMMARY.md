@@ -64,7 +64,7 @@ Verified 2026-12-17 against unchanged upstream heads (`QubesOS/linux-next` `qube
 | Host | Role | `boot_id` | KSM |
 |---|---|---|---|
 | `aws2` (`qubes-lab-aws2`) | lane host, source review, grant-table ASan+UBSan rebuild | `e8ad5338-df7d-4ce8-b79d-67546ebeb636` | on |
-| `aws` (`ip-10-77-1-179`) | kernel builds, private nested Xen `4.19.6-9.fc41` KVM VM | `01ef7bf1-d7c3-428f-b267-d98f2b13ad88` | off (`0`) |
+| `aws` (`<cloud-host>`) | kernel builds, private nested Xen `4.19.6-9.fc41` KVM VM | `01ef7bf1-d7c3-428f-b267-d98f2b13ad88` | off (`0`) |
 | `perf3bm` | read-only `/boot/config-*` verification | `7824a2b8-eb42-41a8-83e8-a7c58072aefd` | off |
 
 All lab resources created by this lane (QEMU VM, `linux-stock`/`linux-fixed` worktrees, `out-stock`/`out-fixed`/`out-vdpa` build outputs, `rootfs.img`, `rootfs/`, `xen-4.19.6-9.elf`, `dom0-bzImage-*`, `lab_key*`, `localhost/exp-u70-ver-{kbuild,rootfs}` container images, and local `tmp/` scratch) are removed before writing `STATUS`.

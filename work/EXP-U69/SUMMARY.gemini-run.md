@@ -15,7 +15,7 @@ Status: **blocked: waiting for the host Xen update** (source audit, invariant le
 
 | Host | `boot_id` | Xen / Kernel | KSM | Notes |
 |---|---|---|---|---|
-| `aws` (`ip-10-77-1-179`) | `01ef7bf1-d7c3-428f-b267-d98f2b13ad88` | Ubuntu KVM host (32 vCPU, 123 GiB RAM) | L0 KVM host | Source inspection and lane dir only; scratch `work/` deleted before stopping |
+| `aws` (`<cloud-host>`) | `01ef7bf1-d7c3-428f-b267-d98f2b13ad88` | Ubuntu KVM host (32 vCPU, 123 GiB RAM) | L0 KVM host | Source inspection and lane dir only; scratch `work/` deleted before stopping |
 | `perf2bm` | `2b9452b8-8c8e-474c-81a2-e988c10e27da` | `xen-hypervisor-4.19.6-7.fc41.x86_64`, `kernel-6.18.64-1` | off | Read-only RPM check only; Xen below `4.19.6-9` |
 | `perf3bm` | `7824a2b8-eb42-41a8-83e8-a7c58072aefd` | `xen-hypervisor-4.19.6-7.fc41.x86_64`, `kernel-6.18.66-2` | off | Read-only RPM + `objdump` of `xen-netback.ko`; Xen below `4.19.6-9` |
 

@@ -59,7 +59,7 @@ ROWS = [
     ("lab", "qubes-mgmt-salt 4.2.4", "lab/t0-baseline.log", r"qubes-mgmt-salt-4\.2\.4"),
     ("lab", "qubes-core-dom0-linux 4.3.26", "lab/t0-baseline.log", r"qubes-core-dom0-linux-4\.3\.26"),
     ("lab", "qubes-core-admin-client 4.3.36", "lab/t0-baseline.log", r"qubes-core-admin-client-4\.3\.36"),
-    ("lab", "dnf5 <public-ip>", "lab/t0-baseline.log|lab/t1-grub-t5-t7.log", r"5\.2\.17\.0"),
+    ("lab", "dnf5 <public-ip>", "lab/t0-baseline.log|lab/t1-grub-t5-t7.log", r"<public-ip>"),
     ("lab", "rpm 4.20.1", "lab/t0-baseline.log|lab/interactive-checks.txt", r"4\.20\.1"),
     ("lab", "qubes-vm@ orders only Before=qubes-preload-dispvm.service", "lab/t0-baseline.log", r"Before=qubes-preload-dispvm\.service"),
     ("lab", "teardown", "lab/teardown.log", r"."),

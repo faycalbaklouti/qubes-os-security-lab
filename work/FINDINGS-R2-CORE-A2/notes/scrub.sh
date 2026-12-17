@@ -30,7 +30,7 @@ find "/srv/lanes/FINDINGS-R2-CORE-A2/tracker/proofs/QubesOS__qubes-core-admin__l
     -e 's|EXP-U26: PV hypercall reachability probe|PV hypercall reachability probe|g' \
     -e 's|expu26-||g' \
     -e 's|the two expu26 tests|the two probe tests|g' \
-    -e 's|host=<lab-host>|host=lab-host|g' \
+    -e 's|host=<cloud-host>|host=lab-host|g' \
     -e 's|host=perf3bm|host=bare-metal|g' \
     -e 's|<email>|ubuntu@build-host|g' \
     -e 's|# EXP-U23 finding 02 check:|# Finding 02 check:|' \

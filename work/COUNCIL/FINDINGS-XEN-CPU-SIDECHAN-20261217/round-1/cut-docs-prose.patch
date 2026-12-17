@@ -1,0 +1,520 @@
+diff --git a/advisories/02-outside-threat-model-worth-fixing/77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md b/advisories/02-outside-threat-model-worth-fixing/77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md
+index aa572e0ce..619834e2a 100644
+--- a/advisories/02-outside-threat-model-worth-fixing/77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md
++++ b/advisories/02-outside-threat-model-worth-fixing/77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md
+@@ -8,7 +8,7 @@ The Qubes OS [Data leaks][leaks] page treats side channels between qubes as a kn
+ |---|---|
+ | **Classification** | Folder `02`, LOW (`sec:low`). Only activity shows, no register contents. The observer learns about whichever vCPU ran before it on that core, and the default case on AMD wasn't measured. |
+ | **Affected** | R4.3 (Xen 4.19.6) on CPUs where Xen chooses lazy switching, which `xl dmesg` shows (see below). Not R4.4: Xen 4.22.0 always switches eagerly. |
+-| **How it was proven** | Bare metal: an Intel Xeon E-2386G with KSM off, two boots with `spec-ctrl=eager-fpu=0` and two stock boots with eager switching as the control. The [first record][first] agrees, and so does its nested boot with an Intel Family 15 CPU model (KSM on at the outer host). |
++| **How it was proven** | Bare metal: an Intel Xeon E-2386G with KSM off, two boots with `spec-ctrl=eager-fpu=0` and two stock boots with eager switching as the control. The [first record][first] agrees, and so does its nested boot with an Intel Family 15 CPU model (KSM on at the outer host). A [nested re-check on Xen 4.19.6-9][nested] with an AMD Zen 2 CPU identity agrees too (KSM off). |
+ | **Verified fix** | No patch. The workaround below, `spec-ctrl=eager-fpu=1`, removed the signal in that nested boot. Eager switching cost nothing measurable on the Xeon. |
+ | **Upstream** | Part of the feature request [QubesOS/qubes-issues#11369][i11369]. Our [comment][c] there gives these results. |
+ 
+@@ -19,6 +19,9 @@ The [re-check record][re] lists runs, probes and source lines. The [audit notes]
+ [notes]: ../../docs/audits/exp-u57-2026-12-15.md
+ [i11369]: https://github.com/QubesOS/qubes-issues/issues/11369
+ [c]: https://github.com/QubesOS/qubes-issues/issues/11369#issuecomment-7690500383
++[c16]: https://github.com/QubesOS/qubes-issues/issues/11369#issuecomment-7783532668
++[nested]: ../../proofs/QubesOS__qubes-issues__11369-recheck/xen-4.19.6-9-nested/README.md
++[boots]: ../../proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/README.md
+ [leaks]: https://doc.qubes-os.org/en/latest/user/security-in-qubes/data-leaks.html
+ [commit]: https://xenbits.xen.org/gitweb/?p=xen.git;a=commit;h=70a6abd2cd17f11b8de29ca5782233e430e97d9a
+ [xsa]: https://github.com/QubesOS/qubes-vmm-xen/compare/9a0e6ec386ae5e0960a63c665147bf8c67abe0b7...60777e871b5ad8871caacfd3199f9fceec5b7fde
+@@ -78,6 +81,8 @@ sudo reboot
+ 
+ Eager switching is the default on the tested Xeon. There, a boot with lazy switching saved no measurable time in hypercall loops, qrexec calls, 1 GiB transfers, qube starts or two qubes running AVX2 on one core. The cost on a CPU that switches lazily by default wasn't measured. Upstream Xen removed lazy switching for 4.22 (commit [70a6abd2cd][commit]).
+ 
++In a Qubes R4.3 Xen 4.19.6-9 VM with an AMD Zen 2 CPU identity, both `Support for` lines gained `EAGER_FPU` ([record][boots]). That wasn't real AMD hardware.
++
+ ## Verify the fix
+ 
+ After the reboot, both `Support for` lines should contain `EAGER_FPU`, and Xen should report no invalid option:
+@@ -87,23 +92,23 @@ xl dmesg | grep 'Support for'
+ xl dmesg | grep 'has invalid value'    # prints nothing when Xen accepted every option
+ ```
+ 
+-For a direct test, the [re-check record](../../proofs/QubesOS__qubes-issues__11369-recheck/README.md#reproduce) has the probes and the scripts that pin two throwaway qubes to one core and count the reads that show AVX state in use. With eager switching on the Xeon, none of 7,954,615,477 reads in 18 runs showed it. The first record has a [nested boot with an Intel Family 15 CPU model](../../proofs/QubesOS__qubes-issues__11369-xen-mitigations/README.md#nested-runs-stock-boots-and-one-eager-fpu-boot), where lazy switching is the default. There, 63,722 of 698,813 reads showed it in the covert test, and with `spec-ctrl=eager-fpu=1` none of 8,031,080 reads did.
++For a direct test, the [re-check record](../../proofs/QubesOS__qubes-issues__11369-recheck/README.md#reproduce) has the probes and the scripts that pin two throwaway qubes to one core and count the reads that show AVX state in use. With eager switching on the Xeon, none of 7,954,615,477 reads in 18 runs showed it. The first record has a [nested boot with an Intel Family 15 CPU model](../../proofs/QubesOS__qubes-issues__11369-xen-mitigations/README.md#nested-runs-stock-boots-and-one-eager-fpu-boot), where lazy switching is the default. There, 63,722 of 698,813 reads showed it in the covert test, and with `spec-ctrl=eager-fpu=1` none of 8,031,080 reads did. The [nested re-check on Xen 4.19.6-9][nested] used an AMD Zen 2 CPU identity, where lazy switching is the default. On the stock boot, 1,060,130,105 of 2,249,179,456 reads showed it, and with `spec-ctrl=eager-fpu=1` none of 2,217,105,984.
+ 
+ ## Fix state
+ 
+-No patch was sent. [QubesOS/qubes-issues#11369][i11369] asks which of four Xen settings Qubes OS should change, and eager switching in R4.3 is one of them. A default would belong in the R4.3 build only, in its built-in command line or its GRUB default, because Xen 4.22 doesn't accept the option. The issue has the `security` label, and no maintainer had answered it by 15 December 2026.
++No patch was sent. [QubesOS/qubes-issues#11369][i11369] asks which of four Xen settings Qubes OS should change, and eager switching in R4.3 is one of them. A default would belong in the R4.3 build only, in its built-in command line or its GRUB default, because Xen 4.22 doesn't accept the option. The issue has the `security` label. Our [comment of 16 December][c16] recommends eager switching as the one default to change, and no maintainer had commented by 17 December 2026.
+ 
+ The qubes-vmm-xen `release4.3` branch moved to Xen 4.19.6-9 on 15 December 2026. Its [new patches][xsa], for XSA-537, XSA-538 and XSA-552, don't change the FPU code.
+ 
+ ## What was not tested
+ 
+-- AMD hardware, where R4.3 switches lazily by default.
++- AMD hardware, where R4.3 switches lazily by default. The nested re-check spoofed an AMD identity on Intel silicon.
+ - The cost of eager switching on a CPU that switches lazily by default.
+ - Qubes that aren't pinned to one core, on a system with other load.
+ - Register contents: the probes read only the `XINUSE` bits.
+ 
+ An earlier source review in this tracker describes the same code as finding 04 of [its report](../../audit/tcb/novel-microarchitectural-flaws-qubes-xen.md). Its statements beyond the `XINUSE` bits were not tested.
+ 
+-Models used: first measurements by Gemini 4 Neon, re-check measurements, source reading and this text by Claude Opus 5.5, a source check by Claude Fable 5.2, review by GPT 6.3 Astra.
++Models used: first measurements by Gemini 4 Neon, re-check measurements, source reading and this text by Claude Opus 5.5, a source check by Claude Fable 5.2, review by GPT 6.3 Astra. The nested re-check of 17 December and the lines about it by Claude Opus 5.5.
+ 
+ Written with AI assistance.
+diff --git a/advisories/WORKAROUNDS.md b/advisories/WORKAROUNDS.md
+index d89837e7c..5507f2023 100644
+--- a/advisories/WORKAROUNDS.md
++++ b/advisories/WORKAROUNDS.md
+@@ -1502,7 +1502,7 @@ In dom0, soon after boot, run `xl dmesg | grep 'Xen settings'`. You are affected
+ 
+ #### Workaround
+ 
+-Add the Xen option `spec-ctrl=ibpb=1`, as [15.3](#153-how-to-set-check-and-remove-a-xen-boot-option) shows. It makes Xen flush on every switch between virtual CPUs. This was not tested on real hardware.
++Add the Xen option `spec-ctrl=ibpb=1`, as [15.3](#153-how-to-set-check-and-remove-a-xen-boot-option) shows. It makes Xen flush on every switch between virtual CPUs. This was not tested on real hardware. On booting Qubes R4.3 Xen 4.19.6-9 in a VM with an AMD Zen 2 CPU identity, the `Xen settings` line gained `IBPB-ctxt` ([record](../proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/README.md)).
+ 
+ #### Verify
+ 
+@@ -1518,7 +1518,7 @@ In dom0, soon after boot, run `xl dmesg | grep 'Xen settings'`. You are affected
+ 
+ #### Workaround
+ 
+-Add the Xen option `spec-ctrl=bhb-seq=long`, as [15.3](#153-how-to-set-check-and-remove-a-xen-boot-option) shows. This was not tested on real hardware.
++Add the Xen option `spec-ctrl=bhb-seq=long`, as [15.3](#153-how-to-set-check-and-remove-a-xen-boot-option) shows. This was not tested on real hardware. The boot test used Qubes R4.3 Xen 4.19.6-9 in a VM with its host's Intel CPU, family 6 model 0xAD. The line changed from `BHB-Seq: SHORT` to `BHB-Seq: LONG` ([record](../proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/README.md)).
+ 
+ #### Verify
+ 
+@@ -2793,6 +2793,6 @@ PR [qubes-core-qrexec#263](https://github.com/QubesOS/qubes-core-qrexec/pull/263
+ 
+ ---
+ 
+-Models used: text and undo tests by Claude Fable 5.2, revisions by Claude Opus 5.5 and Claude Fable 5.1, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, findings and patches by the models named in the linked records.
++Models used: text and undo tests by Claude Fable 5.2, revisions by Claude Opus 5.5 and Claude Fable 5.1, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, findings and patches by the models named in the linked records. The boot tests in section 15 and the lines about them by Claude Opus 5.5.
+ 
+ Written with AI assistance.
+diff --git a/docs/audits/xen-cpu-mitigations-review-2026-12-16.md b/docs/audits/xen-cpu-mitigations-review-2026-12-16.md
+index aacda0ab0..c67a2648f 100644
+--- a/docs/audits/xen-cpu-mitigations-review-2026-12-16.md
++++ b/docs/audits/xen-cpu-mitigations-review-2026-12-16.md
+@@ -1,10 +1,28 @@
+-# Audit notes: past CPU side-channel attacks behind the four Xen defaults in qubes-issues#11369, 16 December 2026
++# Audit notes: past CPU side-channel attacks behind the Xen defaults in qubes-issues#11369, 16 and 17 December 2026
+ 
+-None of the four Xen defaults questioned in [QubesOS/qubes-issues#11369][i11369] corresponds to an attack that researchers have shown between VMs on a setup like Qubes OS's, with SMT off and current microcode. Turning lock hardening on, separating the E-core clusters of hybrid Intel CPUs, or fixing the CPU clock would stop no published attack. Eager FPU switching stays the one default change worth making. Linux adopted it on all x86 CPUs, including AMD, in 2016. Xen 4.22 made it the only mode. Its cost on AMD, where the Qubes default would change, is unmeasured. With `smt=off`, Xen's per-hardware defaults and the microcode shipped through dom0 updates, Qubes OS blocks every cross-domain CPU attack that has a Xen security advisory, on a CPU that still receives microcode. The cache and clock channels, which have no advisory and no vendor fix, remain.
++None of the four Xen defaults questioned in [QubesOS/qubes-issues#11369][i11369] corresponds to an attack that researchers have shown between VMs on a setup like Qubes OS's, with SMT off and current microcode. Turning lock hardening on, separating the E-core clusters of hybrid Intel CPUs, or fixing the CPU clock would stop no published attack. Eager FPU switching stays the one default change worth making, as [our comment on the issue][c16] recommends. It is hardening that Linux adopted in 2016 on every x86 CPU, AMD included, and that Xen 4.22 made the only mode. Its cost on AMD, where the Qubes default would change, is unmeasured. With `smt=off`, Xen's per-hardware defaults and the microcode shipped through dom0 updates, Qubes OS blocks every cross-domain CPU attack that has a Xen security advisory, on a CPU that still receives microcode. The cache and clock channels, which have no advisory and no vendor fix, remain.
+ 
+ CPUs past their vendor's microcode support get no fix. Shared caches and clocks have no vendor mitigation, and they matter mainly against crypto code that leaks through its memory accesses or its power draw. Cooperative covert channels stay possible. And two to four new hardware bugs arrive each year.
+ 
+-This review cites each attack's requirements and results, omits attack steps and adds no new measurements.
++This review cites each attack's requirements and results and omits attack steps. [Verification of 17 December 2026](#verification-of-17-december-2026) covers every claim, the lazy FPU retest on the current R4.3 build and the hardening boot tests.
++
++## What is off by default, and what still protects you
++
++Xen 4.19.6, as Qubes OS 4.3.2 ships it, leaves some speculation mitigations off or turns them on only on some CPUs.  `smt=off` already removes every attack that needs a sibling thread on the same core. Most rows concern state that survives a switch or is shared across cores. Neither is protected by `smt=off`.
++
++| Off by default | Past attacks | Already stopped | Risk left |
++|---|---|---|---|
++| Eager FPU switching on AMD and some Intel parts (`spec-ctrl=eager-fpu`) | LazyFP (2018) read another VM's FPU and vector registers on Intel Core CPUs | Xen switches eagerly on the CPUs LazyFP affects; no register leak published for the others | a qube sees whether the qube before it on its core used AVX (shown on 4.19.6-9 with an AMD identity); `eager-fpu=1` removes it ([advisory 77][adv77]) |
++| Lock hardening (`spec-ctrl=lock-harden`) | GhostRace (2024), shown against Linux only | Xen has no known vulnerable code ([XSA-453][xsa453]) | theoretical; the cost in Xen is unmeasured |
++| AMD CPUs with Branch Type Confusion or SRSO: a predictor flush when dom0 hands over a core (`spec-ctrl=ibpb`) | Spectre v2, Branch Type Confusion ([XSA-407][xsa407]) and SRSO ([XSA-434][xsa434]) | Xen flushes on each entry from a qube, covering qube-to-qube switches; dom0 is left out for performance | a qube may learn something about code dom0 ran; no attack shown; [WORKAROUNDS 15.1][wa151] |
++| The long branch-history clearing sequence (`spec-ctrl=bhb-seq=long`), and clearing on entry from dom0 | Branch History Injection ([XSA-456][xsa456], 2024) | Xen uses the hardware control `BHI_DIS_S` where the microcode offers it, and otherwise the short sequence on every entry from a qube | where the control is missing, only the short sequence; no attack shown; [WORKAROUNDS 15.2][wa152] |
++| Store-bypass controls in Xen (`SSBD`, `PSFD`) | Speculative Store Bypass (2018, [XSA-263][xsa263]) | Xen found no vulnerable code in itself and no viable leak between non-cooperating guests; each qube's kernel can turn the control on for its own processes | leaks between processes inside one qube, which that qube's kernel handles |
++| Keeping qubes apart on the E-core clusters of hybrid Intel CPUs (Xen reads only CPUID leaf 0xB) | cross-VM cache attacks on Xen in 2012 to 2015, none on a cluster L2 | nothing specific; all cores share the last-level cache anyway | a faster shared cache, a risk mainly for software that leaks through its memory accesses; CPU pools keep chosen qubes apart ([WORKAROUNDS 14.2][wa142]) |
++| A fixed CPU clock (Qubes turns HWP on, so the clock follows the load) | Hertzbleed (2022) and its 2025 follow-up; PLATYPUS (2020) read power counters | no power counters for qubes ([XSA-351][xsa351]); `smt=off` removes the practical variant of Collide+Power | a 5 bit/s covert channel between cooperating qubes, and slow sniffing of code whose power draw depends on its secrets |
++
++Qubes OS also builds Xen with `ept=exec-sp`, which turns off one mitigation that isn't about side channels. It is the protection against [XSA-304][xsa304], a machine-check hang that a qube's kernel can trigger on affected Intel CPUs. The Qubes commit that did it, 81eb611, says "DoS attacks are much less severe in Qubes threat model" ([notes][lit]).
++
++New hardware bugs keep coming, two to four a year since 2023. Each was fixed by microcode plus small Xen changes, and none needed any of the four options in the issue. The lasting risks are CPUs that no longer get microcode, and the caches and clocks that no vendor mitigates ([What Qubes OS blocks and what remains](#what-qubes-os-blocks-and-what-remains)).
+ 
+ ## What was audited
+ 
+@@ -21,7 +39,7 @@ The sources were the Xen security advisories from XSA-254 to XSA-552, the Qubes
+ 
+ ## How
+ 
+-The sources were read, not run: the advisories, the Xen 4.19 command-line documentation and speculation-control code, the Xen support matrix, the Qubes packaging, the Qubes data-leaks page and the papers. "Shown" below means a published demonstration by named researchers on a named setup. "Theoretical" means nobody has published one. One set of read-only checks on a bare-metal Qubes OS 4.3.2 host confirms the defaults as they run; it is under "Live check".
++The sources were read, not run: the advisories, the Xen 4.19 command-line documentation and speculation-control code, the Xen support matrix, the Qubes packaging, the Qubes data-leaks page and the papers. "Shown" below means a published demonstration by named researchers on a named setup. "Theoretical" means nobody has published one. One set of read-only checks on a bare-metal Qubes OS 4.3.2 host confirms the defaults as they run. Those checks are under "Live check". The [17 December verification](#verification-of-17-december-2026) added boot tests and runs in a nested Qubes OS dom0.
+ 
+ ## Findings
+ 
+@@ -36,7 +54,7 @@ The sources were read, not run: the advisories, the Xen 4.19 command-line docume
+ 
+ The attack this mitigation addresses is LazyFP ([CVE-2018-3665][lazyfp], [XSA-267][xsa267], [QSB-041][qsb041], June 2018), by Stecklina and Prescher. On CPUs that speculate past the "device not available" exception, a process or VM could read the floating-point and vector register contents left by the previous owner of the core. The Xen advisory states that an attacker can read "x87/MMX/SSE/AVX/AVX-512 register state belonging to another vCPU previously scheduled on the same processor", including another guest's. It names only Intel Core CPUs from Nehalem on as potentially affected. Atom, Knights and AMD "are not known to be affected". Xen's fix was eager switching on affected hardware, which Qubes shipped the same day in QSB-041.
+ 
+-Where Xen 4.19.6 still switches lazily (AMD, and the parts Xen lists as not speculating past the exception), no register-content leak has been published, and the vendor says the CPUs aren't affected. With lazy switching forced on an Intel Xeon, the issue measured only whether the previous qube on that core used AVX registers. It didn't test AMD.
++Where Xen 4.19.6 still switches lazily (AMD, and the parts Xen lists as not speculating past the exception), no register-content leak has been published, and the vendor says the CPUs aren't affected. With lazy switching forced on an Intel Xeon, the issue measured only whether the previous qube on that core used AVX registers. It didn't test AMD. The nested re-check below used an AMD CPU identity.
+ 
+ Later register-file bugs show why the switch mode isn't the fix for hardware sampling:
+ 
+@@ -45,7 +63,18 @@ Later register-file bugs show why the switch mode isn't the fix for hardware sam
+ - Register File Data Sampling ([XSA-452][xsa452], 2024) affects Intel Atom cores, including the E-cores of 12th and 13th gen hybrids, and is mitigated by VERW scrubbing.
+ - Floating Point Divider State Sampling ([XSA-488][xsa488], AMD Zen 1, April 2026) has a microcode fix only.
+ 
+-Eager switching closes only the window Xen creates by leaving stale state loaded across a switch. Linux removed lazy mode in 2016 and Xen 4.22 has none, so `eager-fpu=1` on R4.3 follows upstream. The issue measured no cost on the Xeon. No AMD number exists.
++Eager switching closes the one window Xen itself creates, stale state left loaded across a switch, and nothing else. Linux removed lazy mode in 4.10 and Xen 4.22 has none, so `eager-fpu=1` on R4.3 follows upstream. The issue measured no cost on the Xeon. No AMD number exists.
++
++A nested re-check on 17 December ran the current R4.3 build, Xen 4.19.6-9, in a Qubes OS 4.3.2 dom0 under KVM ([record][nested]). Two test domains shared one CPU. One alternated AVX2 and scalar work every second. The other used no vector registers and counted its `XGETBV(1)` reads that showed AVX state in use:
++
++| CPU identity seen by Xen | Xen option | FPU switching | PV reads showing the other domain's AVX state |
++|---|---|---|---|
++| Intel host CPU, family 6 | none | eager | 0 of 2,241,365,952 |
++| Intel host CPU | `spec-ctrl=eager-fpu=0` | lazy | 1,041,456,516 of 2,224,235,008 (46.8%) |
++| AMD Zen 2 | none | lazy | 1,060,130,105 of 2,249,179,456 (47.1%) |
++| AMD Zen 2 | `spec-ctrl=eager-fpu=1` | eager | 0 of 2,217,105,984 |
++
++PVH domains on the Intel identity gave the same picture: no such read with eager switching, 39.5% with lazy switching. The AMD identity was spoofed on Intel silicon. So the table shows what Xen chooses for an AMD CPU and what that choice does, not AMD's own register behaviour. On a real AMD EPYC (Zen 4), outside Xen, `XGETBV(1)` showed AVX state in use after a YMM write and not after `vzeroupper`, which is the behaviour the signal relies on.
+ 
+ ## Finding 2: the shared L2 of E-core clusters
+ 
+@@ -70,7 +99,7 @@ Two related attacks are already blocked. PLATYPUS ([XSA-351][xsa351], [QSB-061][
+ Xen 4.19.6 chooses the rest per hardware and microcode:
+ 
+ - VERW scrubbing at privilege transitions, for MDS, TAA, RFDS and the MMIO stale-data bugs.
+-- An IBPB on every vCPU context switch. [XSA-479][xsa479] of January 2026 fixed a case where it was skipped.
++- An IBPB on every vCPU context switch, except on the AMD CPUs where the IBPB on entry below replaces it. [XSA-479][xsa479] of January 2026 fixed a case where it was skipped.
+ - An IBPB on entry to Xen on AMD CPUs with Branch Type Confusion or Speculative Return Stack Overflow ([XSA-407][xsa407], [XSA-434][xsa434]).
+ - Branch History clearing on Intel CPUs with BHI ([XSA-456][xsa456]).
+ - Eager FPU switching on CPUs that speculate past the exception.
+@@ -102,9 +131,9 @@ The remaining risks are:
+ 
+ | Option | Adds | Leaves open | Cost | Status |
+ |---|---|---|---|---|
+-| `spec-ctrl=eager-fpu=1` on R4.3 | removes the stale-state window on AMD and the other lazy parts | hardware register sampling (microcode) | none measured on the Xeon; AMD unmeasured | the issue's proposal; Xen 4.22 is eager-only |
++| `spec-ctrl=eager-fpu=1` on R4.3 | removes the stale-state window on AMD and the other lazy parts | hardware register sampling (microcode) | none measured on the Xeon; AMD unmeasured | the issue's proposal; Xen 4.22 is eager-only; boot-tested on 4.19.6-9 with a Zen 2 identity ([record][spec]) |
+ | `spec-ctrl=lock-harden` | speculation barriers in Xen's lock regions | gadgets outside locks; nothing shown | unmeasured in Xen; Linux analogue about 5% | off by default per [XSA-453][xsa453] |
+-| `spec-ctrl=ibpb-entry` and `bhb-entry` for dom0 | closes dom0's exclusion on BTC, SRSO and BHI hardware | not a cross-qube issue | "a large overhead" on non-SRSO hardware ([XSA-479][xsa479]) | documented opt-in |
++| `spec-ctrl=ibpb-entry` and `bhb-entry` for dom0 | closes dom0's exclusion on BTC, SRSO and BHI hardware | not a cross-qube issue | unmeasured for dom0; [XSA-479][xsa479] calls IBPB on every guest entry "a large overhead" on hardware without SRSO | documented opt-in |
+ | CPU pools or pinning for sensitive qubes | dedicated cores, or one pool per E-core cluster: no same-core time-sharing and no cluster-L2 sharing for them; XSA-267's own advice | last-level cache, interconnect, clock, power | the pooled cores are lost to everyone else; no Qubes tooling ([#9854][i9854]) | supported in Xen (`xl cpupool-*`, `xl vcpu-pin`) |
+ | Core scheduling `sched-gran=core` | lets SMT stay on without two guests on one core at once | same-core leakage within a domain and from Xen; no cluster granularity exists; nothing to gain with SMT off | build times in Gross's 2019 series: about the same alone, mixed with another guest | experimental in Xen ([support matrix][support]) |
+ | Intel cache allocation (CAT) | partitions the L3, and the L2 on some Atom parts | interconnect, clock, DRAM; L2 CAT on hybrid E-cores unknown | smaller cache for every qube | tech preview in Xen |
+@@ -145,22 +174,89 @@ The kernel vulnerability files were identical in dom0 and a running PVH qube. Th
+ 
+ This host can't show the lazy FPU case, which needs AMD or one of the Atom and Knights parts Xen lists. It has no E-core clusters. It ran no `lock-harden` test.
+ 
++On 17 December the same read-only checks ran on this host and on a second Xeon E-2386G host with Xen 4.19.6-9. Both printed the same settings lines as above ([logs][bm]).
++
++## Verification of 17 December 2026
++
++We checked a second, wider analysis against the R4.3 code, boot tests and runs in a nested Qubes OS dom0. The verdicts below supersede any conflicting claims. Nothing from it was sent upstream: the one default change it supports is the one [our comment on the issue][c16] already recommends.
++
++| Tier | What | Where, and KSM |
++|---|---|---|
++| Source | Xen 4.19.6 (tag 54ee7c511ae7) with the 84 patches of qubes-vmm-xen `release4.3` at 60777e871b5a, the 4.19.6-9 build; Xen staging 5ff7769ab68d; the CPU vulnerability table of Linux master; the FPU code of Linux 4.9 and 4.10 | nothing ran |
++| Boot tests | 9 short boots of the signed `xen-hypervisor-4.19.6-9` binary with three CPU identities, reading Xen's boot summary ([record][spec]) | a KVM host with an Intel family 6 model 0xAD CPU; KSM off |
++| Nested dom0 | a Qubes OS 4.3.2 dom0 upgraded to Xen 4.19.6-9, two test domains on one CPU, 4 valid runs ([record][nested]) | the same host; KSM off in the host and in dom0 |
++| Real AMD CPU | `XGETBV(1)` after a YMM write and after `vzeroupper`, on an AMD EPYC Genoa (Zen 4), outside Xen | a cloud VM; KSM on, which doesn't affect a check of one process's own registers |
++| Bare metal | read-only `xl info` and `xl dmesg` on two Qubes OS 4.3.2 hosts with a Xeon E-2386G, Xen 4.19.6-7 and 4.19.6-9 | KSM off |
++| Recount | the published results of the [bare-metal re-check][re] | nothing ran |
++
++| # | Claim in the analysis | Verdict | Kind:priority | Where it is |
++|---|---|---|---|---|
++| 1 | Xen 4.19.6 switches FPU state lazily on AMD and some Intel parts, so a qube sees whether the qube before it used AVX; make eager the R4.3 default | confirmed on 4.19.6-9 with an AMD Zen 2 identity: lazy by default, the signal showed, `eager-fpu=1` removed it ([run][nested], [source][src01]) | `sec:low` | [comment][c16], [advisory 77][adv77], [Finding 1](#finding-1-lazy-fpu-switching) |
++| 2 | Lock hardening is off by default and not worth a default change | confirmed: compiled in, not active ([boots][spec], [source][src07]) | none: no attack shown | [Finding 3](#finding-3-lock-hardening) |
++| 3 | The HWP `performance` preset doesn't close the clock channel for a receiver that sleeps; a fixed `desired:35` closes it for both receivers | confirmed by a recount of the published bare-metal results ([recount][recount]) | none: a covert channel between cooperating qubes | [re-check record][re], [Finding 4](#finding-4-the-cpu-clock) |
++| 4 | Xen reads the CPU topology only from leaf 0xB, so it can't keep qubes off one E-core cluster | confirmed in the source of 4.19.6 and of staging ([source][src06]); no hybrid CPU was available | none: no attack published | [Finding 2](#finding-2-the-shared-l2-of-e-core-clusters), [WORKAROUNDS 14.2][wa142] |
++| 5 | Xen never picks the long branch-history sequence by itself; it uses the short one wherever the hardware control is missing | confirmed; `spec-ctrl=bhb-seq=long` turns `BHB-Seq: SHORT` into `LONG` ([boots][spec], [source][src03]) | none: no attack shown | [WORKAROUNDS 15.2][wa152] |
++| 6 | On AMD Zen 1 to Zen 4 nothing flushes the predictor when dom0 hands a core to a qube; fix: `spec-ctrl=ibpb-ctxt-switch=1` | mechanism confirmed with a Zen 2 identity; the fix is refuted: no such option, boot unchanged. `spec-ctrl=ibpb=1` adds the flush ([boots][spec], [source][src02]) | none: Xen's documented choice, no attack shown | [WORKAROUNDS 15.1][wa151], which gives `ibpb=1` |
++| 7 | `spec-ctrl=ibpb-entry=dom0,bhb-entry=dom0` protects dom0 today | refuted: after `ibpb-entry=` Xen accepts only `pv` or `hvm`, and the boot shows no change ([boots][spec]) | none | [WORKAROUNDS 15.3][wa153] already says so |
++| 8 | Xen wrongly tells guests they are safe from ITS on Intel models 0x7D, 0x9D and 0x8A, and from RFDS on 0x8A | refuted: Xen's model lists match Linux master, which marks 0x8A with neither bug and has no row for 0x7D or 0x9D; the claim rested on core types alone ([source][src04]) | none | dropped |
++| 9 | The built-in `ept=exec-sp` turns off Xen's protection against the XSA-304 machine-check hang on affected Intel CPUs | confirmed, and intended: Qubes commit 81eb611 says "DoS attacks are much less severe in Qubes threat model" ([source][src07], [notes][lit]) | none: denial of service only | this page |
++| 10 | A separate XSAVE "compaction bug" leaves AVX state loaded when a qube uses PKRU | downgraded: at a switch, lazy mode restores only the state it doesn't handle lazily (PKRU and MPX) and leaves the rest until the qube next uses the FPU. That is the lazy design, and its effect is part of row 1 ([source][src05]) | part of row 1 | [advisory 77][adv77] describes it |
++| 11 | Linux removed lazy FPU in 4.10; Xen 4.22 removed it in 70a6abd2cd; AMD's Hertzbleed bulletin is AMD-SB-1038 | confirmed; the Xen commit gives no security reason and has no advisory ([notes][lit]) | none | this page |
++| 12 | Two citations: a paper on cache attacks across the core types of hybrid Intel CPUs, and a 2025 paper on power leaks through Intel's Thread Director | the first couldn't be fetched (bot challenge) and isn't used here; the abstract of the second matches the 2025 follow-up in Finding 4 ([checks][src08]) | none | [Finding 4](#finding-4-the-cpu-clock) |
++| 13 | Background with no claim against Qubes OS: hybrid mitigation order, PV L1TF handling, SLAM, ATS, cache allocation and colouring, `tsc_mode`, Rowhammer, GPU, firmware | no finding; the spot checks below hold | none | [below](#checked-and-found-clean) |
++| 14 | Xen 4.19.6-9 panics at boot with a spoofed Intel family 18 identity | an artifact of the spoofing, not a finding ([boots][spec]) | none | nowhere else |
++
++The issue itself asks for an evaluation of four defaults and carries `[feat:mid]`. The finding in row 1 carries the `sec:low` of [advisory 77][adv77], in line with the `security` label the maintainers gave the issue.
++
++### Checked and found clean
++
++- SMT is off on both bare-metal hosts, with one thread per core. The R4.3 Xen carries its built-in command line, `ept=exec-sp spec-ctrl=unpriv-mmio` ([logs][bm]).
++- On the Xeon E-2386G, Xen 4.19.6-7 and 4.19.6-9 print the same settings: eager FPU, a branch predictor flush on every context switch, VERW scrubbing and branch hardening.
++- The boot options for the context-switch flush, the long branch-history sequence and eager FPU switching do what our workarounds say ([boots][spec]).
++- Xen 4.19.6 doesn't know Intel LAM, AMD UAI or LASS: none is in its CPU feature list ([source][src07]). SLAM needs LAM or UAI.
++- ATS is off unless the `ats` option is given ([source][src07]).
++- On Intel CPUs with L1TF, Xen checks PV qubes by default. Built without shadow paging, as R4.3 is, it crashes a PV qube that writes an L1TF-vulnerable page-table entry instead of shadowing it. Well-behaved PV kernels run normally ([checks][src08]).
++
++The remaining background topics in row 13 made no claims and received no further checks.
++
+ ## Not covered
+ 
+-- AMD hardware measurements for the lazy FPU item, and any measurement on a hybrid Intel CPU.
++- Xen on real AMD hardware: the lazy FPU item ran with an AMD CPU identity spoofed on Intel silicon. Also any measurement on a hybrid Intel CPU.
++- Whether the flushes the boot tests turned on happen at run time, and what they cost. The boot tests read only Xen's report of its settings.
+ - The cost of `lock-harden`, of cache flushing on context switch, or of a fixed frequency in Xen. None has a published number.
+ - Attacks on a qube's own kernel from its own processes, and attacks through passed-through devices. This review is about leaks between qubes through the CPU.
+ 
+ [i11369]: https://github.com/QubesOS/qubes-issues/issues/11369
++[c16]: https://github.com/QubesOS/qubes-issues/issues/11369#issuecomment-7783532668
++[adv77]: ../../advisories/02-outside-threat-model-worth-fixing/77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md
++[wa142]: ../../advisories/WORKAROUNDS.md#142-optional-keep-trusted-qubes-off-shared-e-core-clusters
++[wa151]: ../../advisories/WORKAROUNDS.md#151-amd-zen-1-to-zen-4-flush-the-branch-predictor-on-every-switch
++[wa152]: ../../advisories/WORKAROUNDS.md#152-intel-12th-generation-or-newer-use-the-long-branch-history-sequence
++[wa153]: ../../advisories/WORKAROUNDS.md#153-how-to-set-check-and-remove-a-xen-boot-option
++[nested]: ../../proofs/QubesOS__qubes-issues__11369-recheck/xen-4.19.6-9-nested/README.md
++[recount]: ../../proofs/QubesOS__qubes-issues__11369-recheck/xen-4.19.6-9-nested/recount-of-recheck-results.txt
++[spec]: ../../proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/README.md
++[bm]: ../../proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/README.md#bare-metal-hosts
++[src01]: ../../proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/source/01-eager-fpu.txt
++[src02]: ../../proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/source/02-ibpb-and-parser.txt
++[src03]: ../../proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/source/03-bhi-and-docs.txt
++[src04]: ../../proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/source/04-its-rfds.txt
++[src05]: ../../proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/source/05-xstate.txt
++[src06]: ../../proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/source/06-topology-and-staging.txt
++[src07]: ../../proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/source/07-misc.txt
++[src08]: ../../proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/source/08-tracker-checks.txt
++[lit]: ../../proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/source/literature.txt
+ [i9854]: https://github.com/QubesOS/qubes-issues/issues/9854
+ [re]: ../../proofs/QubesOS__qubes-issues__11369-recheck/README.md
+ [u57]: exp-u57-2026-12-15.md
+ [leaks]: https://doc.qubes-os.org/en/latest/user/security-in-qubes/data-leaks.html
+ [support]: https://github.com/xen-project/xen/blob/stable-4.19/SUPPORT.md
+ [lazyfp]: https://arxiv.org/abs/1806.07480
++[xsa263]: https://xenbits.xen.org/xsa/advisory-263.html
+ [xsa267]: https://xenbits.xen.org/xsa/advisory-267.html
+ [xsa273]: https://xenbits.xen.org/xsa/advisory-273.html
+ [xsa297]: https://xenbits.xen.org/xsa/advisory-297.html
++[xsa304]: https://xenbits.xen.org/xsa/advisory-304.html
+ [xsa305]: https://xenbits.xen.org/xsa/advisory-305.html
+ [xsa320]: https://xenbits.xen.org/xsa/advisory-320.html
+ [xsa351]: https://xenbits.xen.org/xsa/advisory-351.html
+@@ -198,6 +294,6 @@ This host can't show the lazy FPU case, which needs AMD or one of the Atom and K
+ [hertz-amd]: https://www.amd.com/en/resources/product-security/bulletin/amd-sb-1038.html
+ [collide]: https://collidepower.com/
+ 
+-Models used: review of the public record, the live check and this page by Claude Fable 5.1. Cut review of the page by GPT 6.3 Astra.
++Models used: review of the public record, the live check and this page by Claude Fable 5.1. Cut review of the page by GPT 6.3 Astra. The analysis behind the verification of 17 December by Gemini 4 Neon. Its source checks, boot tests, test runs and verdicts by Claude Opus 5.5. This update of the page by Claude Opus 5.5.
+ 
+ Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-issues__11369-recheck/README.md b/proofs/QubesOS__qubes-issues__11369-recheck/README.md
+index 77e35075f..a6eeb80f0 100644
+--- a/proofs/QubesOS__qubes-issues__11369-recheck/README.md
++++ b/proofs/QubesOS__qubes-issues__11369-recheck/README.md
+@@ -162,6 +162,10 @@ Xen marks a guest that puts PKRU in XCR0 as using non-lazy state (`xstate.c:978-
+ - Whether a qube can tell from its own clock when another, non-cooperating qube is busy. Every frequency run used a cooperating sender.
+ - The first record's shared-L3 run and its nested boots, which I didn't repeat. An L3 run between separate P-cores says nothing about E-cores that share an L2 cache, so it isn't a lower bound for them.
+ 
++## Later re-check on Xen 4.19.6-9
++
++On 17 December the lazy FPU test ran again on the current R4.3 build, Xen 4.19.6-9, in a nested Qubes OS 4.3.2 dom0 with an AMD Zen 2 CPU identity. Xen chose lazy switching by default there, and the receiving domain saw the other domain's AVX state in 47.1% of its reads. With `spec-ctrl=eager-fpu=1` it saw none. The [record](xen-4.19.6-9-nested/README.md) has the runs, the setup and what it doesn't show.
++
+ ## Reproduce
+ 
+ The scripts expect the probes in `/root/recheck` in dom0 and in `/home/user` in the two qubes.
+diff --git a/proofs/QubesOS__qubes-issues__11369-recheck/xen-4.19.6-9-nested/README.md b/proofs/QubesOS__qubes-issues__11369-recheck/xen-4.19.6-9-nested/README.md
+new file mode 100644
+index 000000000..1a6073e39
+--- /dev/null
++++ b/proofs/QubesOS__qubes-issues__11369-recheck/xen-4.19.6-9-nested/README.md
+@@ -0,0 +1,104 @@
++# Lazy FPU re-check on Xen 4.19.6-9 in a nested Qubes OS 4.3.2 dom0
++
++With the CPU identity of an AMD Zen 2, the current R4.3 Xen, 4.19.6-9, switches FPU state lazily by default. A test domain that never uses vector registers then saw AVX state in use in 1,060,130,105 of 2,249,179,456 `XGETBV(1)` reads (47.1%), left there by the domain that ran before it on the same CPU. With `spec-ctrl=eager-fpu=1`, none of 2,217,105,984 reads showed it. On the Intel host CPU, where Xen switches eagerly by default, no read showed it until lazy switching was forced.
++
++The AMD identity was spoofed on Intel silicon under KVM. This shows how the shipped Xen build selects FPU mode and what that does, not how AMD hardware behaves. A separate check on a real AMD EPYC (Zen 4) found the `XGETBV(1)` behaviour that the signal relies on. The bare-metal [re-check of 16 December](../README.md) used an Intel Xeon with lazy switching forced.
++
++## Results
++
++| Run | CPU identity | Xen option | FPU switching (`xl dmesg`) | Domains | Reads showing the other domain's AVX state | 100 ms windows with at least 1% such reads |
++|---|---|---|---|---|---|---|
++| [intel-stock](out/intel-stock/meta.txt) | Intel host CPU, family 6 model 0xAD | none | eager | PVH | 0 of 441,747,264 | 0 of 200 |
++| same | | | | PV | 0 of 2,241,365,952 | 0 of 200 |
++| [intel-lazy](out/intel-lazy/meta.txt) | Intel host CPU | `spec-ctrl=eager-fpu=0` | lazy | PVH | 182,110,837 of 461,217,472 (39.5%) | 108 of 200 |
++| same | | | | PV | 1,041,456,516 of 2,224,235,008 (46.8%) | 109 of 200 |
++| [zen2-stock](out/zen2-stock/meta.txt) | AMD Zen 2, family 23 model 49 | none | lazy | PV | 1,060,130,105 of 2,249,179,456 (47.1%) | 109 of 200 |
++| [zen2-eager](out/zen2-eager/meta.txt) | AMD Zen 2 | `spec-ctrl=eager-fpu=1` | eager | PV | 0 of 2,217,105,984 | 0 of 200 |
++
++The sender runs AVX half the time, so about half the windows show the signal. Grouped into 1-second slots, the windows with the signal follow the sender's on and off pattern in 19 of 19 slots in all three runs that show it ([scores](rx-pattern-scores.txt)). The runs without it match 10 of 20 slots, which a receiver that always reads "off" gets by construction. For Intel stock PVH, the console kept 140 of 200 window values, but the receiver's total covers all 200.
++
++The decisive lines of the AMD runs, from their `meta.txt`:
++
++```text
++zen2-stock  (XEN)   Support for PV VMs: MSR_SPEC_CTRL IBPB-entry
++zen2-stock  PROBE_RX_TOTAL reads=2249179456 avx_inuse_reads=1060130105 windows=200 windows_ge1pct=109
++zen2-eager  (XEN)   Support for PV VMs: MSR_SPEC_CTRL EAGER_FPU IBPB-entry
++zen2-eager  PROBE_RX_TOTAL reads=2217105984 avx_inuse_reads=0 windows=200 windows_ge1pct=0
++```
++
++The real AMD check ran on an AMD EPYC Genoa (Zen 4, family 0x19 model 0x11), in a cloud VM outside Xen. In 3 of 3 rounds, `XGETBV(1)` reported AVX state not in use after `vzeroupper` and in use after a write to a YMM register ([output](amd-zen4-xinuse/xinuse-amd-zen4.txt)). The program is [xinuse.c](amd-zen4-xinuse/xinuse.c). KSM, which merges identical memory pages, was on in that VM ([state](amd-zen4-xinuse/ksm-state.txt)). Merged memory pages don't change what one process reads from its own registers.
++
++## How the test works
++
++Two throwaway domains share one physical CPU of the nested dom0 (`cpus = "1"` in [probe-test.sh](lab/probe-test.sh)). Each boots the Qubes VM kernel 6.18.51-1 with a static init program built from [lab/guest/](lab/guest/).
++
++- The sender (`tx`) alternates 1 s of AVX2 adds and 1 s of scalar adds, with `vzeroupper` after the AVX2 phase.
++- The receiver (`rx`) reads `XGETBV` with ECX=1 in a loop for 20 s and counts the reads with bit 2 set, AVX state in use, in 200 windows of 100 ms. Its loop has no vector instruction ([build-guest.sh](lab/build-guest.sh) counts them in the disassembly).
++
++The eager runs show the receiver's own AVX state is never in use. So a read with bit 2 set shows register state of the other domain that Xen left loaded at the switch. The probe reads only these bits, never register contents.
++
++## Setup
++
++| Part | Details |
++|---|---|
++| Outer host | KVM host with an Intel family 6 model 0xAD CPU, boot_id `01ef7bf1-d7c3-428f-b267-d98f2b13ad88` ([boots.log](boots.log)). KSM was off (`ksm_run=0`), and QEMU ran with `mem-merge=off` |
++| Nested dom0 | Qubes OS R4.3.2 from the official ISO (sha256 `13bc750b...`), installed unattended ([install.txt][inst]). Upgraded from Xen 4.19.5-2 to the six signed 4.19.6-9 packages after `rpm -K` reported `digests signatures OK` ([rpm-upgrade.txt][rpm], [packages][pkgs]). `smt=off`, no memory page merging (KSM off), 4 CPUs |
++| Xen | 4.19.6, build-id `893686539984cf2275dd415f89754cb2c87dede0`, the build the [boot tests][boots] used; command line the Qubes OS default plus a serial console, and at most one `spec-ctrl=` option, set in `/etc/default/grub` |
++| CPU identities | `host` for Intel; `host,vendor=AuthenticAMD,family=23,model=49` for Zen 2 ([boot-lab.sh](lab/boot-lab.sh)). With the AMD identity there is no SVM, so Xen offers only PV guests (`virt_caps: pv`) |
++| Runs | 17 Dec 2026 18:11 to 18:27 UTC; dom0 boot_ids `8388a73c` (intel-stock), `9c2e55ec` (intel-lazy), `7b0acd83` (zen2-stock), `45eefb4e` (zen2-eager), full values in each `meta.txt` |
++
++With the AMD identity, the VM kernel panics at boot reading an AMD chipset register that doesn't exist on the Intel machine underneath ([first attempt](out/zen2-stock-guest-panic-s5-reset-mmio/)). The AMD runs therefore boot the test domains with `initcall_blacklist=print_s5_reset_status_mmio`. That is an artifact of the spoofing, unrelated to the FPU.
++
++The first Intel stock attempt is kept as [intel-stock-INVALID-harness-arg-bug](out/intel-stock-INVALID-harness-arg-bug/) and not counted: its `/init` parsed the kernel arguments into one shared buffer, so both domains ran as senders (`role=3`). The `/init` in `lab/guest/` is the fixed one.
++
++The ISO has no `openssh-server`, so the lab reached dom0 through a small root command runner on a virtio-serial port ([lab-agent.py](lab/lab-agent.py)). The runner was installed offline, with the Qubes first-run screen masked ([offline-fix3.sh](lab/offline-fix3.sh)). This only applies to the throwaway lab.
++
++## Reproduce
++
++On a Qubes OS 4.3.2 dom0 with `xen-hypervisor-4.19.6-9`:
++
++```sh
++# build the test initramfs, as lab/build-guest.sh did (any Linux with gcc, static glibc and cpio)
++cd lab/guest
++gcc -O2 -Wall -Wextra -Werror -mgeneral-regs-only -c rxloop.c -o rxloop.o
++gcc -O2 -Wall -Wextra -Werror -c txloop.c -o txloop.o
++gcc -O2 -Wall -Wextra -Werror -static -o init init.c rxloop.o txloop.o
++mkdir -p root/dev root/proc && cp init root/init
++(cd root && find . | cpio -o -H newc --quiet | gzip -9 > ../probe-initrd.cpio.gz)
++
++# in dom0: copy probe-initrd.cpio.gz and lab/probe-test.sh into /root/probe, then
++bash /root/probe/probe-test.sh stock            # PVH and PV domains
++grep PROBE_RX_TOTAL /root/probe/out/stock/meta.txt
++```
++
++Then add one of the two options, `spec-ctrl=eager-fpu=0` or `spec-ctrl=eager-fpu=1`, to the Xen command line, reboot and run it again under another label. On a CPU where Xen switches lazily by default, such as an AMD one, the stock boot is already the lazy case.
++
++## Other files
++
++- [recount-of-recheck-results.txt](recount-of-recheck-results.txt): the published results of the 16 December bare-metal re-check counted again: no read with AVX state in use in 7,954,615,477 reads with eager switching, and the clock channel runs per HWP setting.
++- [xen-serial-decisive-lines.txt](xen-serial-decisive-lines.txt) and [xen-serial-all-boots.txt](xen-serial-all-boots.txt): the serial output of Xen for every nested boot. The first two boots ran the Xen 4.19.5 of the ISO.
++- `out/<run>/`: for each run, the consoles of both domains, the Xen log, the domain configurations as created, and where each vCPU ran.
++
++## Not tested
++
++- Real AMD hardware under Xen. The AMD side rests on Xen's choice under an AMD identity and on the real Zen 4 check above.
++- HVM domains with the AMD identity.
++- Domains that aren't pinned to one CPU, on a system with other load.
++- Register contents, and the cost of eager switching on a CPU that switches lazily by default.
++
++Only these names were replaced in the logs and scripts:
++
++- host names and lab paths, with the lab itself shown as `lab`,
++- the marker of the probe, shown as `PROBE`, and its files and test domains, shown as `probe`,
++- the throwaway lab password, shown as `LABPASSWORD`.
++
++The scoring script isn't included. `rx-pattern-scores.txt` describes its method at the top.
++
++[inst]: install.txt
++[rpm]: rpm-upgrade.txt
++[pkgs]: dom0-packages-and-grub.txt
++[boots]: ../../QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/README.md
++
++Models used: the lab, the test runs and the AMD check by Claude Opus 5.5, this text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/README.md b/proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/README.md
+new file mode 100644
+index 000000000..b6eb9bd1a
+--- /dev/null
++++ b/proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/README.md
+@@ -0,0 +1,105 @@
++# Speculation settings of the Qubes R4.3 Xen 4.19.6-9: boot tests and source checks
++
++ With an AMD Zen 2 CPU identity, `spec-ctrl=ibpb=1` adds the context-switch flush (`IBPB-ctxt`) to Xen's settings. With the same identity, `spec-ctrl=eager-fpu=1` adds `EAGER_FPU` to both guest lines. On the Intel host CPU, `spec-ctrl=bhb-seq=long` switches Xen from the short to the long branch-history sequence. Two options that an earlier analysis recommended change nothing: `spec-ctrl=ibpb-ctxt-switch=1` and `spec-ctrl=ibpb-entry=dom0,bhb-entry=dom0`.
++
++These KVM boots show Xen's reported settings, not runtime flushes. None ran on real AMD hardware.
++
++The folder also keeps the source excerpts behind the verdicts on the [audit notes page](../../docs/audits/xen-cpu-mitigations-review-2026-12-16.md#verification-of-17-december-2026), and read-only checks of two bare-metal Qubes OS 4.3.2 hosts.
++
++## Results
++
++| Boot | CPU identity | Extra Xen option | Decisive line |
++|---|---|---|---|
++| [c1](bootmatrix/c1-intel-stock.log) | Intel host CPU, family 6 model 0xAD | none | `BHB-Seq: SHORT`, `Other: IBPB-ctxt BRANCH_HARDEN`, `EAGER_FPU` on both guest lines |
++| [c7](bootmatrix/c7-intel-bhb-seq-long.log) | Intel host CPU | `spec-ctrl=bhb-seq=long` | `BHB-Seq: LONG` |
++| [c2](bootmatrix/c2-zen2-stock.log) | AMD Zen 2, family 23 model 49 | none | `Other: BRANCH_HARDEN`, `IBPB-entry` on both guest lines, no `EAGER_FPU` |
++| [c3](bootmatrix/c3-zen2-ibpb-ctxt-switch.log) | AMD Zen 2 | `spec-ctrl=ibpb-ctxt-switch=1` | same as c2 |
++| [c4](bootmatrix/c4-zen2-ibpb1.log) | AMD Zen 2 | `spec-ctrl=ibpb=1` | `Other: IBPB-ctxt BRANCH_HARDEN` |
++| [c5](bootmatrix/c5-zen2-ibpb-entry-dom0.log) | AMD Zen 2 | `spec-ctrl=ibpb-entry=dom0,bhb-entry=dom0` | same as c2 |
++| [c6](bootmatrix/c6-zen2-eager-fpu1.log) | AMD Zen 2 | `spec-ctrl=eager-fpu=1` | `EAGER_FPU` on both guest lines |
++| [c8](bootmatrix/c8-zen2-ibpb-entry.log) | AMD Zen 2 | `spec-ctrl=ibpb-entry` | same as c2 |
++| [c9](bootmatrix/c9-intel-fam18-stock.log) | Intel family 18 model 1 | none | no `EAGER_FPU`; then a panic in `init_intel` |
++
++For example, the stock Zen 2 boot and the boot with `spec-ctrl=ibpb=1` printed:
++
++```text
++c2  (XEN)   Xen settings: BTI-Thunk: RETPOLINE, SPEC_CTRL: IBRS- STIBP+ SSBD-, Other: BRANCH_HARDEN
++c4  (XEN)   Xen settings: BTI-Thunk: RETPOLINE, SPEC_CTRL: IBRS- STIBP+ SSBD-, Other: IBPB-ctxt BRANCH_HARDEN
++```
++
++Xen 4.19.6 has no `ibpb-ctxt-switch` option. After `ibpb-entry=`, its parser accepts only the values for PV or HVM guests ([parser](source/02-ibpb-and-parser.txt)). Xen parses the command line before its console starts, so c3 and c5 log unchanged settings but no rejection message. Plain `spec-ctrl=ibpb-entry` (c8) also adds a flush on entry from dom0, which the summary lines don't show.
++
++The family 18 boot is an artifact of the spoofed identity: Xen 4.19.6-9 took a page fault at address 0 in `mcheck_init`, called from `init_intel`, and panicked. It says nothing about a real CPU of that family. Its settings show what the source says, no eager FPU outside family 6.
++
++## Setup
++
++| Part | Details |
++|---|---|
++| Xen binary | from the signed `xen-hypervisor-4.19.6-9.fc41` package of Qubes R4.3: Xen 4.19.6, built 15 Dec 2026 20:53:02 UTC, build-id `893686539984cf2275dd415f89754cb2c87dede0` |
++| Same binary in a Qubes dom0 | the [nested re-check][nested] installed the same six packages after `rpm -K` reported `digests signatures OK`, and its boots show the same build-id. Its `xl dmesg` shows `Built-in command line: ept=exec-sp spec-ctrl=unpriv-mmio`, which Xen prints before the serial log starts |
++| dom0 kernel | the kernel and initrd of the Qubes OS R4.3.2 installer, only to get Xen through its boot summary |
++| Xen command line | the Qubes OS default (`dom0_mem=min:1024M dom0_mem=max:4096M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096`), a serial console, and at most one extra option |
++| Virtual machine | QEMU with KVM, 2 vCPUs, 3 GiB, `mem-merge=off`. CPU identities `host` (Intel family 6 model 0xAD), `host,vendor=AuthenticAMD,family=23,model=49` and `host,family=18,model=1` |
++| Host | a KVM host with an Intel family 6 model 0xAD CPU, boot_id `01ef7bf1-d7c3-428f-b267-d98f2b13ad88`, 17 Dec 2026 16:53 UTC. KSM, which merges identical memory pages, was off (`ksm_run=0` in every `.meta` file) |
++
++Xen chooses settings for the AMD identity, but the Intel host lacks SVM, so Xen offers no HVM guests. The hardware behaviour is Intel's.
++
++## Reproduce
++
++`bootmatrix.sh` boots each case and keeps the serial log of Xen. It needs the Xen binary, unpacked from `/boot/xen-4.19.6.gz` in the package, and the kernel and initrd of the installer. Set the paths at its top. Then compare the lines:
++
++```sh
++grep -a -E 'CPU Vendor|Xen settings|Support for' bootmatrix/*.log
++```
++
++## Source checks
++
++The excerpts come from the 4.19.6-9 build: Xen tag `RELEASE-4.19.6` at 54ee7c511ae7, with the 84 patches of qubes-vmm-xen `release4.3` at 60777e871b5a. All of them applied with `--fuzz=0`. Two excerpts use Xen staging at 5ff7769ab68d or Linux master as well.
++
++| File | What it shows |
++|---|---|
++| [01-eager-fpu.txt][s01] | eager FPU by default only on Intel family 6, except the listed Atom and Knights models |
++| [02-ibpb-and-parser.txt][s02] | IBPB on entry for PV and HVM guests on AMD CPUs with Branch Type Confusion or SRSO; then no IBPB on context switch; the option parser |
++| [03-bhi-and-docs.txt][s03] | the hardware control `BHI_DIS_S` where available, else the short sequence; the documentation of `bhb-seq=` and of dom0 being left out of `ibpb-entry` "for performance reasons" |
++| [04-its-rfds.txt][s04] | Xen's ITS and RFDS model lists, and the matching rows of Linux master's vulnerability table |
++| [05-xstate.txt][s05] | with lazy switching, only the non-lazy state (PKRU, MPX) is restored at a switch, unless the save area is compacted |
++| [06-topology-and-staging.txt][s06] | topology from CPUID leaf 0xB only, in 4.19.6 and staging; no eager-FPU option left in staging |
++| [07-misc.txt][s07] | `ept=exec-sp` in the built-in command line, no LAM, UAI or LASS in the feature list, ATS off by default, lock hardening off by default |
++| [08-tracker-checks.txt][s08] | quotes from XSA-263, XSA-304 and XSA-479, the 2025 follow-up on hertzbleed.com, the PV L1TF check of 4.19.6 with its documented default, and the R4.3 build configuration |
++| [literature.txt][slit] | the Linux 4.9 and 4.10 FPU code, Xen commit 70a6abd2cd, AMD-SB-1038, Qubes commit 81eb611, and the two citations that couldn't be checked |
++
++## Bare-metal hosts
++
++[host1](baremetal/host1-xen-4.19.6-7.txt) and [host2](baremetal/host2-xen-4.19.6-9.txt) are two Qubes OS 4.3.2 hosts with an Intel Xeon E-2386G (family 6 model 0xA7), KSM off, read on 17 Dec 2026 17:01 UTC without any change. Host 1 runs `xen-hypervisor-4.19.6-7` and is the host of the [live check of 16 December](../../docs/audits/xen-cpu-mitigations-review-2026-12-16.md#live-check-on-a-bare-metal-qubes-host). Host 2 runs 4.19.6-9. Both print the same lines, among them:
++
++```text
++(XEN) Built-in command line: ept=exec-sp spec-ctrl=unpriv-mmio
++(XEN) Unrecognised CPU model 0xa7 - assuming vulnerable to LazyFPU
++(XEN)   Xen settings: BTI-Thunk: JMP, BHB-Seq: SHORT, SPEC_CTRL: IBRS+ STIBP+ SSBD- PSFD-, Other: IBPB-ctxt VERW BRANCH_HARDEN
++(XEN)   Support for HVM VMs: MSR_SPEC_CTRL MSR_VIRT_SPEC_CTRL RSB EAGER_FPU BHB-entry
++```
++
++`threads_per_core` is 1 on both, so `smt=off` is in effect.
++
++## Not tested
++
++- Real AMD hardware, and an Intel CPU of family 18 or later.
++- Whether the flushes happen at run time, and what they cost.
++- HVM guests with the AMD identity.
++
++Only host names, lab paths and the lab name were replaced in the logs and scripts.
++
++[nested]: ../QubesOS__qubes-issues__11369-recheck/xen-4.19.6-9-nested/README.md
++[s01]: source/01-eager-fpu.txt
++[s02]: source/02-ibpb-and-parser.txt
++[s03]: source/03-bhi-and-docs.txt
++[s04]: source/04-its-rfds.txt
++[s05]: source/05-xstate.txt
++[s06]: source/06-topology-and-staging.txt
++[s07]: source/07-misc.txt
++[s08]: source/08-tracker-checks.txt
++[slit]: source/literature.txt
++
++Models used: the boot tests, source reading and bare-metal checks by Claude Opus 5.5, the added source checks and this text by Claude Opus 5.5.
++
++Written with AI assistance.

@@ -1,0 +1,56 @@
+From 92bb8420444af61a84e7ea4addbfc4a506060214 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 15:31:22 +0000
+Subject: [PATCH 2/3] q-dev: list attachments from the cache again
+
+Bring back fbe494a ("Query attachments from cache", by Ben Grande),
+reverted in 9d4e53d. Its listed Port named the frontend qube as the
+backend, so qvm-usb detach failed and dom0 read the device description
+from the frontend's QubesDB. Use the backend the cache entry belongs
+to.
+
+QubesOS/qubes-issues#11379
+---
+ qubesusbproxy/core3ext.py | 20 ++++++--------------
+ 1 file changed, 6 insertions(+), 14 deletions(-)
+
+diff --git a/qubesusbproxy/core3ext.py b/qubesusbproxy/core3ext.py
+index 9415536..5b0272f 100644
+--- a/qubesusbproxy/core3ext.py
++++ b/qubesusbproxy/core3ext.py
+@@ -676,26 +676,18 @@ class USBDeviceExtension(qubes.ext.Extension):
+         ):
+             yield USBDevice(Port(vm, port_id, "usb"))
+ 
+-    @staticmethod
+-    def get_all_devices(app):
+-        for vm in app.domains:
+-            if not vm.is_running() or not hasattr(vm, "devices"):
+-                continue
+-
+-            for dev in vm.devices["usb"]:
+-                # there may be more than one USB-passthrough implementation
+-                if isinstance(dev, USBDevice):
+-                    yield dev
+-
+     @qubes.ext.handler("device-list-attached:usb")
+     def on_device_list_attached(self, vm, event, **kwargs):
+         # pylint: disable=unused-argument
+         if not vm.is_running():
+             return
+ 
+-        for dev in self.get_all_devices(vm.app):
+-            if dev.attachment == vm:
+-                yield (dev, {})
++        for backend_name, ports in self.devices_cache.items():
++            for port_id, attachment in ports.items():
++                if attachment == vm:
++                    backend = vm.app.domains[backend_name]
++                    dev = USBDevice(Port(backend, port_id, "usb"))
++                    yield (dev, {})
+ 
+     @qubes.ext.handler("device-pre-attach:usb")
+     async def on_device_attach_usb(self, vm, event, device, options):
+-- 
+2.43.0
+

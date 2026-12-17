@@ -35,5 +35,5 @@ From the records: finding, first harness, prototype fix and first proof folder b
 ## Hosts
 
 - aws2 (`qubes-lab-aws2`, boot_id `e8ad5338-df7d-4ce8-b79d-67546ebeb636`): reading and writing in this lane's scratch.
-- aws (`ip-10-77-1-179`, boot_id `01ef7bf1-d7c3-428f-b267-d98f2b13ad88`): README copied into the proof folder, item edited (backup `item-before.json` in this lane dir).
+- aws (`<cloud-host>`, boot_id `01ef7bf1-d7c3-428f-b267-d98f2b13ad88`): README copied into the proof folder, item edited (backup `item-before.json` in this lane dir).
 - No labs or VMs were started.

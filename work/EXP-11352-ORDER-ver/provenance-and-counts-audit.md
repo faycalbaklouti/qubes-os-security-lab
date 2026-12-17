@@ -24,7 +24,7 @@ Audited 14 Dec 2026 by `EXP-11352-ORDER-ver` (`ai-gateway/gemini/gemini-4-neon:x
 - `proof README.md` == `proof_readme_sha256`: `36a48dcc435f0992449b410d0b683db62774b04035c8e22e27cfbafa189fbb33` (MATCH)
 - `tracker-fix/.../startup-shutdown-counts.md` == `tracker_fix_sha256`: `14c4bc209281b0b9713ba59c45c2d88d4f53bbc3bb412f880fd488da67832f26` (MATCH)
 - `originals/...comment-7695607994.md` == `original_sha256`: `85ddc414653fb5167c5e664e6e94bc35519c5e4f171716dbbbc11abdafd9c695` (MATCH)
-- Regex scan (`e2e-11352o|perf3bm|perf2bm|EXP-[0-9A-Z]|u27v|e2e-[a-z0-9]+|/root/e2e|44\.255\.58\.149|198\.244\.200\.57|<local-dispvm>|i-0[0-9a-f]{8,}`) across all files in `proof-for-publish/`: **0 hits**.
+- Regex scan (`e2e-11352o|perf3bm|perf2bm|EXP-[0-9A-Z]|u27v|e2e-[a-z0-9]+|/root/e2e|<host-ip>|<host-ip>|<local-dispvm>|i-0[0-9a-f]{8,}`) across all files in `proof-for-publish/`: **0 hits**.
 
 ## 3. Independent 77-run recount & artifact checks (`aws`)
 

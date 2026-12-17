@@ -25,7 +25,7 @@ UUID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 LEFTOVER = re.compile(
     r"e2e-|e2e_|u5[0-9]v?\b|u54|perf[0-9]bm|\baws[0-9]?\b|qubes-lab-aws|EXP-U|/srv/lanes|/srv/qubes-lab|completion-2026"
     r"|\blab[23]\b|\be2e1\b|dom0-raw|ip-172-|172\.31\.|disp[0-9]{4}|\bi-0[0-9a-f]{8,17}\b|audit-host|dom0-baremetal"
-    r"|44\.255\.58\.149|162\.19\.99\.30|16\.148\.201\.169|63\.180\.9\.182",
+    r"|<host-ip>|<host-ip>|<host-ip>|<host-ip>",
     re.I,
 )
 

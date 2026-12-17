@@ -8,7 +8,8 @@ These files are working material, not reviewed pages. A draft here can differ fr
 finding here may still be refuted. The advisories and the proof pages carry the judged results, and
 [`docs/submissions.md`](../docs/submissions.md) lists what was submitted upstream.
 
-Left out: copies of upstream source trees and build output, binary files, files over 1 MB, hidden files,
-files and folders named like credentials, the lab's infrastructure setup notes, and private mail. Lab host
+Left out: copies of upstream source trees and build output, copies of the `ops/` and `skills/` folders,
+binary files, files over 1 MB, hidden files, files and folders named like credentials, the lab's
+infrastructure setup notes, and private mail. Lab host
 addresses, names and account numbers are replaced by placeholders such as `<host-ip>`, and password values
 by `<redacted>`. A file that matches a credential pattern is skipped.

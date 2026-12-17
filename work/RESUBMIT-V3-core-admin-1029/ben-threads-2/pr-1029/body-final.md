@@ -10,7 +10,7 @@ No Windows test: automatic template discovery skips Windows. A Windows qube with
 
 I ran the tests on bare-metal Qubes OS 4.3.2 with xen 4.19.6-7, Linux stubdomain 4.3.4-1 and qubes-core-dom0 4.3.53. They ran from a 4.3.53 tree plus this commit, with qubesd stopped, on the fedora-44-xfce template. On stock packages test_115 passes and test_116 fails at the last ping after the switch. Both tests pass with the two PRs' xen-libs and stubdomain builds. Restoring stock packages reproduces the test_116 failure. `VmIPv6Networking` gave the same results for the IPv4 checks with IPv6 enabled in the qubes. The proof page documents two host adaptations outside this PR. I didn't run other templates (Debian, minimal), the MiniOS stubdomain or Windows.
 
-Proof: PROOF_URL
+Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9d61353dce759448870c1d1c5ecf0464b07a6f76/proofs/QubesOS__qubes-core-admin__netvm-change-tests/README.md
 
 </details>
 

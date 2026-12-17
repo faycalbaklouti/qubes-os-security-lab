@@ -38,7 +38,7 @@ For the disclosure: 14 sentences on 13 lines of the page carry the shortened wor
 
 | | |
 |---|---|
-| Host | lab host `aws`; capacity check 14:45Z "CAPACITY OK host=ip-10-77-1-179 private_labs=1/5 load=7.10/24 mem_avail=97G need=20G"; aws3 and aws4 timed out over ssh at 14:39Z |
+| Host | lab host `aws`; capacity check 14:45Z "CAPACITY OK host=<cloud-host> private_labs=1/5 load=7.10/24 mem_avail=97G need=20G"; aws3 and aws4 timed out over ssh at 14:39Z |
 | ISO | Qubes-devel.202612061907 (copy of PERF-855-BEN's download), GOODSIG and VALIDSIG 9B7E61D3BB70C4B1335CE5B67B72A119CCCA57BB on the ISO and its DIGESTS, SHA-256 and SHA-512 match |
 | VM | `u36v` under `/srv/e2e/u36v`, QEMU q35 with emulated VT-d, 8 vCPUs, 16 GiB, `mem-merge=off`, no USB controller; encrypted unattended install (second attempt; the first stopped at a passphrase prompt) |
 | Setup | kickstart choices; USB qube unchecked (no USB controller); qrexec timeout 600 s for the system qubes, as in the plan's saved image |

@@ -45,5 +45,5 @@ Earlier steps, from the records: finding and first run by Claude Opus 5.5 (EXP-U
 ## Hosts
 
 - aws2 (`qubes-lab-aws2`, boot_id e8ad5338-df7d-4ce8-b79d-67546ebeb636): lane, council, style checks.
-- aws (`ip-10-77-1-179`, boot_id 01ef7bf1-d7c3-428f-b267-d98f2b13ad88): proof folder, planned texts, checks, the queue item. `JUDGE-QUEUE/held/EXP-U70-ver-privcmd-pv-ioreq-alias.md` was left untouched; the new item supersedes the old one.
+- aws (`<cloud-host>`, boot_id 01ef7bf1-d7c3-428f-b267-d98f2b13ad88): proof folder, planned texts, checks, the queue item. `JUDGE-QUEUE/held/EXP-U70-ver-privcmd-pv-ioreq-alias.md` was left untouched; the new item supersedes the old one.
 - No labs or VMs were started.

@@ -1,21 +1,21 @@
-# Responses, round 2 (author: anthropic/claude-opus-5-5)
+# Round 2 responses (author Claude Opus 5.5)
+
+RESULT was clean. I took cut-mail.txt as the final text, byte for byte. `git diff --shortstat` doesn't apply (no patch). The mail went from 3,163 to 3,032 bytes.
 
 ## Cuts
 
-All 8 cuts accepted as applied in `cut-mail.txt`. None removed a required fact: the security grounds (attacker, control, boundary, precondition, what was shown) are all still in the grounds paragraph.
+All 10 accepted as cut. None removed a required fact. "I observed a write to freed memory and a backend panic" was cut from the impact-limit sentence, but the first sentence of the mail still states both.
 
-## Reader
+## Reader, answer 6 (sentences it would have skimmed)
 
-- Answer 6, "The public logs and scripts are linked below.": deleted, the link line at the end carries it.
-- Answer 6, "The crash affects the backend kernel.": kept, because it is the boundary in the security grounds.
-- Answer 6, the disclosure sentence: kept, it always stays.
-- Answer 5, "whether normal forwarding and disconnect still work with the fix and no artificial delay": accepted as a gap in the evidence. The fix had only run together with the delay. I ran the exact proposed change (`fix.patch`, no delay, no detector) for 30 disconnect cycles in the VM test system and added its result as one line. Because that adds a fact, the text goes through round 3.
-- Answer 5, "check that every teardown path waits for the grace period": the text names the two calls the change relies on and makes no claim about other paths, as decided in round 1.
+- "The write occurs in the backend kernel.": kept. It is the boundary slot of the security grounds (guest to backend domain kernel).
+- "I didn't demonstrate any further impact.": kept. It is the stated limit of the impact, which the security grounds need.
+- "Same system, no delay: the RCU section alone, and unmodified netback under CPU load, each ran 30 cycles without a fault.": kept. It is the one case a reviewer would assume was tested: the change doesn't break normal teardown on bare metal, and unmodified code didn't crash under load.
+- The AI disclosure sentence: kept by rule.
 
-## Author's own correction
+## Reader, answers 5 and 7
 
-The line for the VM test system said "the same three results", but that system ran no trace-only arm. It now lists what ran there: the fault with the delay (2 of 2 runs), 30 clean cycles with the delay plus the RCU section, 30 clean cycles on the stock module, and the new fix-only run.
-
-## Mechanical
-
-The subject gets the `[sec:low]` tag that our titles carry (`style-check --kind mail` fails without it).
+- PROOF_URL: kept as a placeholder. The publisher replaces it with the tracker permalink when it publishes the proof folder (queue item format). The judge checks the substitution by hash.
+- Every teardown path waits for a grace period: the proof README names the calls (synchronize_net() in backend_disconnect() and via netif_napi_del()). The mail names them in its last paragraph.
+- Performance of the RCU section: not measured. rcu_read_lock() under PREEMPT_RCU is a per-task counter, and the team will judge it with any fix; no claim made.
+- No collapsed testing section: a plain-text mail has no folds. The results stay visible, and the full logs are behind the link.

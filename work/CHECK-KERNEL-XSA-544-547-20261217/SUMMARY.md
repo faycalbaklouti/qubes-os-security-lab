@@ -107,7 +107,7 @@ Saved in `/srv/qubes-lab/runs/completion-20261212/CHECK-KERNEL-XSA-544-547-20261
 ## 4. Verification Scope & Limits
 
 - Evidence tier: source, git history, PGP-signed official advisory/patch reverse-apply, diff equivalence, live yum repository index / GitHub API queries, and JSONL transcript forensics. No kernel was built or booted and no VM or lab host was touched.
-- Host verification: ran on `qubes-lab-aws2` (`boot_id`: `e8ad5338-df7d-4ce8-b79d-67546ebeb636`) reading `aws` (`ip-10-77-1-179`, `boot_id`: `01ef7bf1-d7c3-428f-b267-d98f2b13ad88`).
+- Host verification: ran on `qubes-lab-aws2` (`boot_id`: `e8ad5338-df7d-4ce8-b79d-67546ebeb636`) reading `aws` (`<cloud-host>`, `boot_id`: `01ef7bf1-d7c3-428f-b267-d98f2b13ad88`).
 
 ## Models
 

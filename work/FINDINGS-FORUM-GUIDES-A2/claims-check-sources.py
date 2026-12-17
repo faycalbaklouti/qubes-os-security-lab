@@ -26,7 +26,7 @@ CLAIMS = [
  (r'writeFiltering="no"', "permissive xml"), (r'nostrictreset="yes"', "no-strict-reset xml"), (r"1,?018 MiB", "tmpfs size"), (r"42 s", "sys-usb restart"),
  (r"code: 135|code 135", "sleep exit 135"), (r"Before=qubes-preload-dispvm\.service", "unit ordering"), (r"copytree\('/srv'", "qubessalt copytree"), (r"4\.3\.48", "agent networking"),
  (r"6\.18\.64-1", "kernel"), (r"4\.19\.6", "xen"), (r"4\.3\.53", "core-dom0"), (r"4\.3\.26", "core-dom0-linux"), (r"4\.3\.36", "admin-client"), (r"4\.3\.4\b", "stubdom"),
- (r"4\.3\.19", "salt vm"), (r"4\.3\.8", "salt qvm"), (r"4\.2\.4", "mgmt-salt"), (r"5\.2\.17\.0", "dnf5"), (r"4\.20\.1", "rpm"), (r"6 vCPU, 14 GiB", "lab size"),
+ (r"4\.3\.19", "salt vm"), (r"4\.3\.8", "salt qvm"), (r"4\.2\.4", "mgmt-salt"), (r"<public-ip>", "dnf5"), (r"4\.20\.1", "rpm"), (r"6 vCPU, 14 GiB", "lab size"),
  (r"qrexec_timeout 600|qrexec_timeout=600", "qrexec timeout setting"), (r"2026-09-25", "19000 edit"), (r"2026-04-24", "9991 edit"), (r"2024-12-09", "20265 edit"),
  (r"2023-08-15", "18987 edit"), (r"2026-08-18", "23356 edit"), (r"2026-04-25", "20126 edit"), (r"2026-07-22", "21532 edit"), (r"2023-09-12", "9515 edit"), (r"2026-07-02", "23380 edit"),
  (r"post 47", "smt=on declined"), (r"HTTP 404|returns 404", "404 link"),

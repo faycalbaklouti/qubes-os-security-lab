@@ -6,7 +6,7 @@ import sys
 
 fw, dh, outdir = sys.argv[1:4]
 SUBS = [(re.compile(r"\bperf3bm\b"), "bare-metal host 2"),
-        (re.compile(r"\b198\.244\.200\.57\b"), "<lab-host-ip>"),
+        (re.compile(r"\b<host-ip>\b"), "<lab-host-ip>"),
         (re.compile(r"\bqubes-lab-aws2\b"), "lab host")]
 
 

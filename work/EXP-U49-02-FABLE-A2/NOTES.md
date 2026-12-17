@@ -1,7 +1,7 @@
 # Lane notes EXP-U49-02-FABLE-A2
 
 lane session: aws2 /srv/lanes/SG-EXP-U49-02 (lane.conf anthropic/claude-opus-5-5 max, writer marker present)
-lane host: qubes-lab-aws2 boot_id e8ad5338-df7d-4ce8-b79d-67546ebeb636; lab host for files: aws (hostname ip-10-77-1-179 is not published)
+lane host: qubes-lab-aws2 boot_id e8ad5338-df7d-4ce8-b79d-67546ebeb636; lab host for files: aws (hostname <cloud-host> is not published)
 model: the first attempt of this turn ran on anthropic/claude-opus-5-5 and was declined; the refusal fallback moved it to anthropic/claude-fable-5-1, which failed on both routes, so the retry engine ran it on anthropic/claude-opus-5-5 (PI_MODEL=claude-opus-5-5 at 01:18Z). Writer gate .fable.state: up, anthropic/claude-opus-5-5 (Fable unavailable).
 skills loaded: qubes-submission-council, qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-maintainer-review 2026-12-17T01:20Z (reloaded in this turn; the declined attempt had loaded them too, results lost)
 guide read: qubes-zfs (qubes-code-quality references/repos/qubes-zfs.md) 2026-12-17T01:20Z

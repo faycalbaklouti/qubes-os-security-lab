@@ -4,7 +4,7 @@ Mechanical static analysis and packaging-patch review across all 294 audited rep
 
 ## Environment and provenance
 
-- Host: `ip-10-77-1-179` (`boot_id`: `01ef7bf1-d7c3-428f-b267-d98f2b13ad88`, 32 vCPUs, 123 GiB RAM)
+- Host: `<cloud-host>` (`boot_id`: `01ef7bf1-d7c3-428f-b267-d98f2b13ad88`, 32 vCPUs, 123 GiB RAM)
 - Completed: `2026-12-17T01:09:52Z`
 - Skills loaded: `clear-human-communication, qubes-description-quality 2026-12-17T00:44Z`
 - Scope manifest: `scope.tsv` (295 rows covering every repository in `/srv/qubes-lab/repos`, `/srv/qubes-lab/community-repos`, and `/srv/qubes-lab/forks/linux-next`)

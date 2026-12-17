@@ -35,10 +35,10 @@ python3 drafts/mktraces.py e2e/fw/out e2e/dh/out drafts/traces
 cp drafts/traces/traces-243.md drafts/traces/traces-244.md $FW/
 cp drafts/traces/traces-dh14.md $DH/traces.md
 
-grep -rlE 'perf3bm|198\.244\.200\.57|qubes-lab-aws2' $FW $DH | while read -r f; do
+grep -rlE 'perf3bm|<host-ip>|qubes-lab-aws2' $FW $DH | while read -r f; do
   case "$f" in *.pcap) continue;; esac
-  sed -i -E 's/\bperf3bm\b/bare-metal host 2/g; s/\b198\.244\.200\.57\b/<lab-host-ip>/g; s/\bqubes-lab-aws2\b/lab host/g' "$f"
+  sed -i -E 's/\bperf3bm\b/bare-metal host 2/g; s/\b<host-ip>\b/<lab-host-ip>/g; s/\bqubes-lab-aws2\b/lab host/g' "$f"
 done
-echo "left after scrub:"; grep -rlE 'perf3bm|198\.244\.200\.57|qubes-lab-aws2' $FW $DH || echo none
+echo "left after scrub:"; grep -rlE 'perf3bm|<host-ip>|qubes-lab-aws2' $FW $DH || echo none
 grep -rlE 'ghp_|github_pat_|BEGIN [A-Z ]*PRIVATE KEY|AKIA[0-9A-Z]{16}' $FW $DH || echo no-secrets
 du -sh $FW $DH

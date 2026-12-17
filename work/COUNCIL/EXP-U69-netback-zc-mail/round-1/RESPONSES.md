@@ -1,18 +1,18 @@
-# Responses, round 1 (author: anthropic/claude-opus-5-5)
+# Round 1 responses (author Claude Opus 5.5)
 
-## BLOCKING
+## Blocking
 
-1. Opening overstates what was established. Accepted. The mail now opens with the observed result: the backend crashed during a guest disconnect only after an artificial delay was added, and an unmodified kernel did not crash. The forwarding configuration follows in the next sentence.
-2. Linux revisions and reproducer status missing. Accepted. Each test line names the kernel: bare metal 6.18.66-2 (Linux 6.18.66 plus the XSA-544 and XSA-546 patches, as Qubes ships it) with only xen-netback.ko replaced, and Linux 6.18.68 with the qubes-linux-kernel stable-6.18 patches in the VM test system. Instrumented runs and the unmodified run are separate lines, and the stock run states that it did not crash.
-3. Universal claim about teardown paths and the rejected alternative. Accepted in part. The mail states the requirement (keep the queue valid until `wake_up()` returns), then the observed result of the tested change. Instead of "every teardown path", it names the two calls the change relies on (`netif_napi_del()` and `backend_disconnect()` both call `synchronize_net()` after the dealloc thread stops and before `vif->queues` is freed), which a reader can check in the code. The "doesn't work" alternative is dropped.
+1. Opening overstates what the guest alone did. Accepted. The first sentence now carries the test-only delay: the backend wrote to a freed queue and panicked on a guest disconnect while a test-only delay held the completion between two statements. The forwarding precondition and "unmodified code didn't crash" follow in the same paragraph.
+2. Kernel versions and reproduction procedure. Accepted. The results name the backend kernels (6.18.66-2 on bare metal, 6.18.68 with the qubes-linux-kernel stable-6.18 patches in the VM). The public-status line says the link holds the scripts, test patches and logs. The results say which runs used the modified build and which used unmodified netback.
+3. Prevention evidence. Accepted as a wording fix. The matched comparison exists under identical delay and detector: delay only faulted 5 of 5 times on bare metal (4 mdelay, 1 msleep) and 2 of 2 in the VM, while delay plus the RCU section ran 40 cycles on bare metal and 30 in the VM without a fault. The mail now puts those side by side. It calls the runs without a delay (RCU section alone, unmodified module under CPU load) regression checks, and calls the RCU section "the change I tested", not a fix.
 
-## NON-BLOCKING
+## Non-blocking
 
-- No-embargo sentence moved right after the opening. Accepted. The recipient is not presented as Linux's general policy.
-- Stabellini permalink. Accepted: https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg01088.html (added to PLAN.md).
-- Scope: scsiback kept out. Accepted (option 1a); it stays a tracker note.
-- Evidence as plain-text results per kernel, no folds. Accepted.
-- Impact: "possible in principle" dropped; the mail says no further impact was observed. Accepted.
-- Order and person: impact and limits first, then cause, evidence and remedy; "I" for actions; link and one disclosure sentence last. Accepted.
-
-CHOICE: 1a, 2b, 3a with the narrower wording above.
+- Public-status sentence. Accepted: "The report, logs and test scripts are already public, and I'm not asking for an embargo". Rejected in part: PROOF_URL stays a placeholder because the queue's publisher replaces it with the tracker permalink after publishing the proof folder (queue item format).
+- Keep it patchless. Accepted, already the case: no diff, no trailers, the lifetime guarantee in words.
+- Keep xen-scsiback out. Accepted.
+- Split the cause sentence. Accepted: "The completion decrements the in-flight count before its last access to the queue", then the teardown and the forwarded-packet context in separate sentences. "Last reference" not used, since the count is an in-flight counter, not a reference count.
+- Internal test shorthand. Accepted: the mail uses no "arm" labels; the bullets say "busy-wait delay", "sleep", "unmodified netback under CPU load". The full logs stay behind the link.
+- Impact limits. Accepted: "I observed a write to freed memory and a backend panic, and didn't show any further impact."
+- Subject. Accepted with the symptom and the condition: "[BUG] xen-netback: backend crash on guest disconnect with a delayed zerocopy completion [sec:low]". The suffix is our labeling rule, not Xen's.
+- AI disclosure. Accepted: one sentence, last, naming the actual models and roles from the lane records, including the reviewing model.

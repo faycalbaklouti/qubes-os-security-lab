@@ -228,7 +228,7 @@ def test_commit_needs_blank_second_line(tmp_path):
 
 
 def test_tool_coauthor_fails_but_person_passes(tmp_path):
-    rc, out = commit(tmp_path, GOOD_COMMIT + "Co-authored-by: Sisyphus <email>\n")
+    rc, out = commit(tmp_path, GOOD_COMMIT + "Co-authored-by: Sisyphus <clio-agent@sisyphuslabs.ai>\n")
     assert rc == 1 and failed(out, "trailer"), out
     rc, out = commit(tmp_path, GOOD_COMMIT + "Co-authored-by: Jane Doe <jane@example.org>\n")
     assert rc == 0, out

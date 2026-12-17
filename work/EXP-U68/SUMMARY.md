@@ -65,7 +65,7 @@ Every step was done by Claude Opus 5.5 (`anthropic/claude-opus-5-5`): source rev
 | Host | Use | boot_id | KSM |
 |---|---|---|---|
 | aws2 (`qubes-lab-aws2`) | source trees, builds, Bochs arms | e8ad5338-df7d-4ce8-b79d-67546ebeb636 | on |
-| aws (`ip-10-77-1-179`) | QEMU/KVM arms | 01ef7bf1-d7c3-428f-b267-d98f2b13ad88 | off |
+| aws (`<cloud-host>`) | QEMU/KVM arms | 01ef7bf1-d7c3-428f-b267-d98f2b13ad88 | off |
 | perf3bm | read-only checks (domain types, VT-d state); no lock taken, nothing changed | 7824a2b8-eb42-41a8-83e8-a7c58072aefd | off |
 | perf2bm | read-only version check | 2b9452b8-8c8e-474c-81a2-e988c10e27da | off |
 
