@@ -533,3 +533,4 @@ Send debug keys to Xen. traces | Confirmed before fix, zero stale access after f
 | QubesOS/qubes-core-admin | A preloaded disposable outlives its deletion on release4.3 (qubes-core-dom0 4.3.55) | see README | [README.md](QubesOS__qubes-core-admin__release4.3-dispvm-cleanup-lock/README.md) |
 | security@xenproject.org | xen-netback on Linux 6.12: the zerocopy teardown race needs bridged forwarding (proof) | see README | [README.md](torvalds__linux__xen-netback-zerocopy-teardown-6.12/README.md) |
 | QubesOS/qubes-linux-kernel#1438 | Reproducing the Xen deferred-grant race without kernel changes | see README | [README.md](QubesOS__qubes-linux-kernel__gnttab-deferred-test/README.md) |
+| QubesOS/qubes-core-admin#1044 | A default_netvm change that hits a libvirt error for one qube (QubesOS/qubes-core-admin#1044) | see README | [README.md](QubesOS__qubes-core-admin__netvm-detach-failure/README.md) |
