@@ -1,0 +1,51 @@
+--- /srv/lanes/ENTRY-UPDATES-20261217-ver/tmp/k612_build/src/drivers/net/xen-netback/interface.c	2026-12-14 10:14:23.000000000 +0000
++++ /srv/lanes/ENTRY-UPDATES-20261217-ver/tmp/k612_build/builds/ver612-widen/interface.c	2026-12-17 20:22:48.188310852 +0000
+@@ -36,6 +36,40 @@
+ #include <linux/rtnetlink.h>
+ #include <linux/if_vlan.h>
+ #include <linux/vmalloc.h>
++#include <linux/delay.h>
++#include <linux/rcupdate.h>
++#include <linux/preempt.h>
++
++/* Verifier-only test probe (ENTRY-UPDATES-20261217-ver): widens the
++ * two-statement gap in xenvif_skb_zerocopy_complete() in preemptible
++ * task context to test both mdelay and msleep on R4.3 kernel-612 (6.12.122-1).
++ */
++static unsigned int ver_delay_ms;
++module_param(ver_delay_ms, uint, 0644);
++static bool ver_use_sleep;
++module_param(ver_use_sleep, bool, 0644);
++static atomic_t ver_delayed_cnt = ATOMIC_INIT(0);
++module_param_named(ver_delayed_cnt, ver_delayed_cnt.counter, int, 0444);
++static atomic_t ver_unmapped_cnt = ATOMIC_INIT(0);
++module_param_named(ver_unmapped_cnt, ver_unmapped_cnt.counter, int, 0444);
++
++static void ver_probe_gap(struct xenvif_queue *queue)
++{
++	unsigned int ms = READ_ONCE(ver_delay_ms);
++
++	if (!ms || !preemptible())
++		return;
++	atomic_inc(&ver_delayed_cnt);
++	if (READ_ONCE(ver_use_sleep))
++		msleep(ms);
++	else
++		mdelay(ms);
++	if (!vmalloc_to_page(&queue->dealloc_wq)) {
++		atomic_inc(&ver_unmapped_cnt);
++		pr_err("eu17v-612: queue %px unmapped before wake_up (sleep=%d preemptible=%d)\n",
++		       queue, READ_ONCE(ver_use_sleep), preemptible());
++	}
++}
+ 
+ #include <xen/events.h>
+ #include <asm/xen/hypercall.h>
+@@ -59,6 +93,7 @@
+ void xenvif_skb_zerocopy_complete(struct xenvif_queue *queue)
+ {
+ 	atomic_dec(&queue->inflight_packets);
++	ver_probe_gap(queue);
+ 
+ 	/* Wake the dealloc thread _after_ decrementing inflight_packets so
+ 	 * that if kthread_stop() has already been called, the dealloc thread

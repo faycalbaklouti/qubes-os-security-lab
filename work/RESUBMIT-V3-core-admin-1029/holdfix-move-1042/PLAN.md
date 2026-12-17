@@ -21,3 +21,6 @@ One cut-only prose round (council.py --kind prose) on body and title, critic fro
 
 ## Decision (after plan round 1)
 Option A, worded to name the overlap and the timing (round 1 note, T6 pre-check): "#1042 also changes the `property-pre-set:netvm` handler in `qubes/vm/mix/net.py`, so the two conflict. Once either is merged, I'll rebase the other." Also: stray space removed, `default_netvm` in backticks in paragraphs 2 and 4. Trace folds unchanged (Decisive lines only; see RESPONSES-plan-r1.md).
+
+## Decision (after plan round 2)
+Folds get their real commands back (D2.1 item 5), output unchanged; "follow it" in the lead; "refuses at that point" in paragraph 2; backticks for `netvm` and `default_netvm` where they name properties; the disclosure drops the host clause. Everything else as decided after round 1.

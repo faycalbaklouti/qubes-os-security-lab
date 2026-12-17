@@ -1,0 +1,1415 @@
+diff --git a/arch/x86/include/asm/xen/hypercall.h b/arch/x86/include/asm/xen/hypercall.h
+index 2759524b8ff..a16d4631547 100644
+--- a/arch/x86/include/asm/xen/hypercall.h
++++ b/arch/x86/include/asm/xen/hypercall.h
+@@ -232,14 +232,12 @@ static __always_inline void __xen_stac(void)
+ 	 * Suppress objtool seeing the STAC/CLAC and getting confused about it
+ 	 * calling random code with AC=1.
+ 	 */
+-	asm volatile(ANNOTATE_IGNORE_ALTERNATIVE
+-		     ASM_STAC ::: "memory", "flags");
++	asm volatile(ASM_STAC_UNSAFE ::: "memory", "flags");
+ }
+ 
+ static __always_inline void __xen_clac(void)
+ {
+-	asm volatile(ANNOTATE_IGNORE_ALTERNATIVE
+-		     ASM_CLAC ::: "memory", "flags");
++	asm volatile(ASM_CLAC_UNSAFE ::: "memory", "flags");
+ }
+ 
+ static inline long
+diff --git a/arch/x86/include/asm/xen/hypervisor.h b/arch/x86/include/asm/xen/hypervisor.h
+index a9088250770..c2fc7869b99 100644
+--- a/arch/x86/include/asm/xen/hypervisor.h
++++ b/arch/x86/include/asm/xen/hypervisor.h
+@@ -43,7 +43,7 @@ extern struct start_info *xen_start_info;
+ 
+ static inline uint32_t xen_cpuid_base(void)
+ {
+-	return hypervisor_cpuid_base(XEN_SIGNATURE, 2);
++	return cpuid_base_hypervisor(XEN_SIGNATURE, 2);
+ }
+ 
+ struct pci_dev;
+@@ -72,18 +72,10 @@ enum xen_lazy_mode {
+ };
+ 
+ DECLARE_PER_CPU(enum xen_lazy_mode, xen_lazy_mode);
+-DECLARE_PER_CPU(unsigned int, xen_lazy_nesting);
+ 
+ static inline void enter_lazy(enum xen_lazy_mode mode)
+ {
+-	enum xen_lazy_mode old_mode = this_cpu_read(xen_lazy_mode);
+-
+-	if (mode == old_mode) {
+-		this_cpu_inc(xen_lazy_nesting);
+-		return;
+-	}
+-
+-	BUG_ON(old_mode != XEN_LAZY_NONE);
++	BUG_ON(this_cpu_read(xen_lazy_mode) != XEN_LAZY_NONE);
+ 
+ 	this_cpu_write(xen_lazy_mode, mode);
+ }
+@@ -92,10 +84,7 @@ static inline void leave_lazy(enum xen_lazy_mode mode)
+ {
+ 	BUG_ON(this_cpu_read(xen_lazy_mode) != mode);
+ 
+-	if (this_cpu_read(xen_lazy_nesting) == 0)
+-		this_cpu_write(xen_lazy_mode, XEN_LAZY_NONE);
+-	else
+-		this_cpu_dec(xen_lazy_nesting);
++	this_cpu_write(xen_lazy_mode, XEN_LAZY_NONE);
+ }
+ 
+ enum xen_lazy_mode xen_get_lazy_mode(void);
+diff --git a/arch/x86/include/asm/xen/interface.h b/arch/x86/include/asm/xen/interface.h
+index baca0b00ef7..a078a2b0f03 100644
+--- a/arch/x86/include/asm/xen/interface.h
++++ b/arch/x86/include/asm/xen/interface.h
+@@ -72,7 +72,7 @@
+ #endif
+ #endif
+ 
+-#ifndef __ASSEMBLY__
++#ifndef __ASSEMBLER__
+ /* Explicitly size integers that represent pfns in the public interface
+  * with Xen so that on ARM we can have one ABI that works for 32 and 64
+  * bit guests. */
+@@ -137,7 +137,7 @@ DEFINE_GUEST_HANDLE(xen_ulong_t);
+ #define TI_SET_DPL(_ti, _dpl)	((_ti)->flags |= (_dpl))
+ #define TI_SET_IF(_ti, _if)	((_ti)->flags |= ((!!(_if))<<2))
+ 
+-#ifndef __ASSEMBLY__
++#ifndef __ASSEMBLER__
+ struct trap_info {
+     uint8_t       vector;  /* exception vector                              */
+     uint8_t       flags;   /* 0-3: privilege level; 4: clear event enable?  */
+@@ -186,7 +186,7 @@ struct arch_shared_info {
+ 	uint32_t wc_sec_hi;
+ #endif
+ };
+-#endif	/* !__ASSEMBLY__ */
++#endif	/* !__ASSEMBLER__ */
+ 
+ #ifdef CONFIG_X86_32
+ #include <asm/xen/interface_32.h>
+@@ -196,7 +196,7 @@ struct arch_shared_info {
+ 
+ #include <asm/pvclock-abi.h>
+ 
+-#ifndef __ASSEMBLY__
++#ifndef __ASSEMBLER__
+ /*
+  * The following is all CPU context. Note that the fpu_ctxt block is filled
+  * in by FXSAVE if the CPU has feature FXSR; otherwise FSAVE is used.
+@@ -376,7 +376,7 @@ struct xen_pmu_arch {
+ 	} c;
+ };
+ 
+-#endif	/* !__ASSEMBLY__ */
++#endif	/* !__ASSEMBLER__ */
+ 
+ /*
+  * Prefix forces emulation of some non-trapping instructions.
+diff --git a/arch/x86/include/asm/xen/interface_32.h b/arch/x86/include/asm/xen/interface_32.h
+index dc40578abde..74d9768a9cf 100644
+--- a/arch/x86/include/asm/xen/interface_32.h
++++ b/arch/x86/include/asm/xen/interface_32.h
+@@ -44,7 +44,7 @@
+  */
+ #define __HYPERVISOR_VIRT_START 0xF5800000
+ 
+-#ifndef __ASSEMBLY__
++#ifndef __ASSEMBLER__
+ 
+ struct cpu_user_regs {
+     uint32_t ebx;
+@@ -85,7 +85,7 @@ typedef struct xen_callback xen_callback_t;
+ 
+ #define XEN_CALLBACK(__cs, __eip)				\
+ 	((struct xen_callback){ .cs = (__cs), .eip = (unsigned long)(__eip) })
+-#endif /* !__ASSEMBLY__ */
++#endif /* !__ASSEMBLER__ */
+ 
+ 
+ /*
+diff --git a/arch/x86/include/asm/xen/interface_64.h b/arch/x86/include/asm/xen/interface_64.h
+index c10f279aae9..38a19edb81a 100644
+--- a/arch/x86/include/asm/xen/interface_64.h
++++ b/arch/x86/include/asm/xen/interface_64.h
+@@ -77,7 +77,7 @@
+ #define VGCF_in_syscall  (1<<_VGCF_in_syscall)
+ #define VGCF_IN_SYSCALL  VGCF_in_syscall
+ 
+-#ifndef __ASSEMBLY__
++#ifndef __ASSEMBLER__
+ 
+ struct iret_context {
+     /* Top of stack (%rsp at point of hypercall). */
+@@ -143,7 +143,7 @@ typedef unsigned long xen_callback_t;
+ #define XEN_CALLBACK(__cs, __rip)				\
+ 	((unsigned long)(__rip))
+ 
+-#endif /* !__ASSEMBLY__ */
++#endif /* !__ASSEMBLER__ */
+ 
+ 
+ #endif /* _ASM_X86_XEN_INTERFACE_64_H */
+diff --git a/arch/x86/include/asm/xen/page.h b/arch/x86/include/asm/xen/page.h
+index 85e63d58c07..59f642a94b9 100644
+--- a/arch/x86/include/asm/xen/page.h
++++ b/arch/x86/include/asm/xen/page.h
+@@ -12,9 +12,9 @@
+ #include <asm/extable.h>
+ #include <asm/page.h>
+ 
++#include <xen/xen.h>
+ #include <xen/interface/xen.h>
+ #include <xen/interface/grant_table.h>
+-#include <xen/features.h>
+ 
+ /* Xen machine address */
+ typedef struct xmaddr {
+@@ -162,7 +162,7 @@ static inline unsigned long pfn_to_mfn(unsigned long pfn)
+ 	 * pfn_to_mfn. This will have to be removed when we figured
+ 	 * out which call.
+ 	 */
+-	if (xen_feature(XENFEAT_auto_translated_physmap))
++	if (!xen_pv_domain())
+ 		return pfn;
+ 
+ 	mfn = __pfn_to_mfn(pfn);
+@@ -175,7 +175,7 @@ static inline unsigned long pfn_to_mfn(unsigned long pfn)
+ 
+ static inline int phys_to_machine_mapping_valid(unsigned long pfn)
+ {
+-	if (xen_feature(XENFEAT_auto_translated_physmap))
++	if (!xen_pv_domain())
+ 		return 1;
+ 
+ 	return __pfn_to_mfn(pfn) != INVALID_P2M_ENTRY;
+@@ -210,7 +210,7 @@ static inline unsigned long mfn_to_pfn(unsigned long mfn)
+ 	 * gfn_to_pfn. This will have to be removed when we figure
+ 	 * out which call.
+ 	 */
+-	if (xen_feature(XENFEAT_auto_translated_physmap))
++	if (!xen_pv_domain())
+ 		return mfn;
+ 
+ 	pfn = mfn_to_pfn_no_overrides(mfn);
+@@ -242,7 +242,7 @@ static inline xpaddr_t machine_to_phys(xmaddr_t machine)
+ /* Pseudo-physical <-> Guest conversion */
+ static inline unsigned long pfn_to_gfn(unsigned long pfn)
+ {
+-	if (xen_feature(XENFEAT_auto_translated_physmap))
++	if (!xen_pv_domain())
+ 		return pfn;
+ 	else
+ 		return pfn_to_mfn(pfn);
+@@ -250,7 +250,7 @@ static inline unsigned long pfn_to_gfn(unsigned long pfn)
+ 
+ static inline unsigned long gfn_to_pfn(unsigned long gfn)
+ {
+-	if (xen_feature(XENFEAT_auto_translated_physmap))
++	if (!xen_pv_domain())
+ 		return gfn;
+ 	else
+ 		return mfn_to_pfn(gfn);
+@@ -284,7 +284,7 @@ static inline unsigned long bfn_to_local_pfn(unsigned long mfn)
+ {
+ 	unsigned long pfn;
+ 
+-	if (xen_feature(XENFEAT_auto_translated_physmap))
++	if (!xen_pv_domain())
+ 		return mfn;
+ 
+ 	pfn = mfn_to_pfn(mfn);
+diff --git a/arch/x86/xen/Kconfig b/arch/x86/xen/Kconfig
+index 77e788e928c..aa4040fd921 100644
+--- a/arch/x86/xen/Kconfig
++++ b/arch/x86/xen/Kconfig
+@@ -8,8 +8,9 @@ config XEN
+ 	depends on PARAVIRT
+ 	select PARAVIRT_CLOCK
+ 	select X86_HV_CALLBACK_VECTOR
++	select HIBERNATE_CALLBACKS
+ 	depends on X86_64 || (X86_32 && X86_PAE)
+-	depends on X86_64 || (X86_GENERIC || MPENTIUM4 || MCORE2 || MATOM || MK8)
++	depends on X86_64 || (X86_GENERIC || MPENTIUM4 || MATOM)
+ 	depends on X86_LOCAL_APIC && X86_TSC
+ 	help
+ 	  This is the Linux Xen port.  Enabling this will allow the
+@@ -64,12 +65,6 @@ config XEN_PVHVM_GUEST
+ 	help
+ 	  Support running as a Xen PVHVM guest.
+ 
+-config XEN_SAVE_RESTORE
+-	bool
+-	depends on XEN
+-	select HIBERNATE_CALLBACKS
+-	default y
+-
+ config XEN_DEBUG_FS
+ 	bool "Enable Xen debug and tuning parameters in debugfs"
+ 	depends on XEN && DEBUG_FS
+diff --git a/arch/x86/xen/enlighten.c b/arch/x86/xen/enlighten.c
+index 86dd33f1aea..23b91bf9b66 100644
+--- a/arch/x86/xen/enlighten.c
++++ b/arch/x86/xen/enlighten.c
+@@ -103,22 +103,18 @@ noinstr void *__xen_hypercall_setfunc(void)
+ 	void (*func)(void);
+ 
+ 	/*
+-	 * Xen is supported only on CPUs with CPUID, so testing for
+-	 * X86_FEATURE_CPUID is a test for early_cpu_init() having been
+-	 * run.
+-	 *
+ 	 * Note that __xen_hypercall_setfunc() is noinstr only due to a nasty
+ 	 * dependency chain: it is being called via the xen_hypercall static
+ 	 * call when running as a PVH or HVM guest. Hypercalls need to be
+ 	 * noinstr due to PV guests using hypercalls in noinstr code. So we
++	 * can safely tag the function body as "instrumentation ok", since
+ 	 * the PV guest requirement is not of interest here (xen_get_vendor()
+ 	 * calls noinstr functions, and static_call_update_early() might do
+ 	 * so, too).
+ 	 */
+ 	instrumentation_begin();
+ 
+-	if (!boot_cpu_has(X86_FEATURE_CPUID))
+-		xen_get_vendor();
++	xen_get_vendor();
+ 
+ 	if ((boot_cpu_data.x86_vendor == X86_VENDOR_AMD ||
+ 	     boot_cpu_data.x86_vendor == X86_VENDOR_HYGON))
+diff --git a/arch/x86/xen/enlighten_pv.c b/arch/x86/xen/enlighten_pv.c
+index bf750cd599b..b74ff8bc7f2 100644
+--- a/arch/x86/xen/enlighten_pv.c
++++ b/arch/x86/xen/enlighten_pv.c
+@@ -49,6 +49,7 @@
+ #include <xen/hvc-console.h>
+ #include <xen/acpi.h>
+ 
++#include <asm/cpuid/api.h>
+ #include <asm/paravirt.h>
+ #include <asm/apic.h>
+ #include <asm/page.h>
+@@ -60,6 +61,7 @@
+ #include <asm/processor.h>
+ #include <asm/proto.h>
+ #include <asm/msr-index.h>
++#include <asm/msr.h>
+ #include <asm/traps.h>
+ #include <asm/setup.h>
+ #include <asm/desc.h>
+@@ -137,7 +139,6 @@ struct tls_descs {
+ };
+ 
+ DEFINE_PER_CPU(enum xen_lazy_mode, xen_lazy_mode) = XEN_LAZY_NONE;
+-DEFINE_PER_CPU(unsigned int, xen_lazy_nesting);
+ 
+ enum xen_lazy_mode xen_get_lazy_mode(void)
+ {
+@@ -269,7 +270,7 @@ static void xen_cpuid(unsigned int *ax, unsigned int *bx,
+ 		or_ebx = smp_processor_id() << 24;
+ 		break;
+ 
+-	case CPUID_MWAIT_LEAF:
++	case CPUID_LEAF_MWAIT:
+ 		/* Synthesize the values.. */
+ 		*ax = 0;
+ 		*bx = 0;
+@@ -339,7 +340,7 @@ static bool __init xen_check_mwait(void)
+ 	 * ecx and edx. The hypercall provides only partial information.
+ 	 */
+ 
+-	ax = CPUID_MWAIT_LEAF;
++	ax = CPUID_LEAF_MWAIT;
+ 	bx = 0;
+ 	cx = 0;
+ 	dx = 0;
+@@ -381,7 +382,6 @@ static bool __init xen_check_xsave(void)
+ 
+ static void __init xen_init_capabilities(void)
+ {
+-	setup_force_cpu_cap(X86_FEATURE_XENPV);
+ 	setup_clear_cpu_cap(X86_FEATURE_DCA);
+ 	setup_clear_cpu_cap(X86_FEATURE_APERFMPERF);
+ 	setup_clear_cpu_cap(X86_FEATURE_MTRR);
+@@ -1086,15 +1086,15 @@ static void xen_write_cr4(unsigned long cr4)
+ 	native_write_cr4(cr4);
+ }
+ 
+-static u64 xen_do_read_msr(unsigned int msr, int *err)
++static u64 xen_do_read_msr(u32 msr, int *err)
+ {
+ 	u64 val = 0;	/* Avoid uninitialized value for safe variant. */
+ 
+-	if (pmu_msr_read(msr, &val, err))
++	if (pmu_msr_chk_emulated(msr, &val, true))
+ 		return val;
+ 
+ 	if (err)
+-		val = native_read_msr_safe(msr, err);
++		*err = native_read_msr_safe(msr, &val);
+ 	else
+ 		val = native_read_msr(msr);
+ 
+@@ -1110,17 +1110,9 @@ static u64 xen_do_read_msr(unsigned int msr, int *err)
+ 	return val;
+ }
+ 
+-static void set_seg(unsigned int which, unsigned int low, unsigned int high,
+-		    int *err)
++static void set_seg(u32 which, u64 base)
+ {
+-	u64 base = ((u64)high << 32) | low;
+-
+-	if (HYPERVISOR_set_segment_base(which, base) == 0)
+-		return;
+-
+-	if (err)
+-		*err = -EIO;
+-	else
++	if (HYPERVISOR_set_segment_base(which, base))
+ 		WARN(1, "Xen set_segment_base(%u, %llx) failed\n", which, base);
+ }
+ 
+@@ -1129,20 +1121,19 @@ static void set_seg(unsigned int which, unsigned int low, unsigned int high,
+  * With err == NULL write_msr() semantics are selected.
+  * Supplying an err pointer requires err to be pre-initialized with 0.
+  */
+-static void xen_do_write_msr(unsigned int msr, unsigned int low,
+-			     unsigned int high, int *err)
++static void xen_do_write_msr(u32 msr, u64 val, int *err)
+ {
+ 	switch (msr) {
+ 	case MSR_FS_BASE:
+-		set_seg(SEGBASE_FS, low, high, err);
++		set_seg(SEGBASE_FS, val);
+ 		break;
+ 
+ 	case MSR_KERNEL_GS_BASE:
+-		set_seg(SEGBASE_GS_USER, low, high, err);
++		set_seg(SEGBASE_GS_USER, val);
+ 		break;
+ 
+ 	case MSR_GS_BASE:
+-		set_seg(SEGBASE_GS_KERNEL, low, high, err);
++		set_seg(SEGBASE_GS_KERNEL, val);
+ 		break;
+ 
+ 	case MSR_STAR:
+@@ -1158,42 +1149,45 @@ static void xen_do_write_msr(unsigned int msr, unsigned int low,
+ 		break;
+ 
+ 	default:
+-		if (!pmu_msr_write(msr, low, high, err)) {
+-			if (err)
+-				*err = native_write_msr_safe(msr, low, high);
+-			else
+-				native_write_msr(msr, low, high);
+-		}
++		if (pmu_msr_chk_emulated(msr, &val, false))
++			return;
++
++		if (err)
++			*err = native_write_msr_safe(msr, val);
++		else
++			native_write_msr(msr, val);
+ 	}
+ }
+ 
+-static u64 xen_read_msr_safe(unsigned int msr, int *err)
++static int xen_read_msr_safe(u32 msr, u64 *val)
+ {
+-	return xen_do_read_msr(msr, err);
++	int err = 0;
++
++	*val = xen_do_read_msr(msr, &err);
++	return err;
+ }
+ 
+-static int xen_write_msr_safe(unsigned int msr, unsigned int low,
+-			      unsigned int high)
++static int xen_write_msr_safe(u32 msr, u64 val)
+ {
+ 	int err = 0;
+ 
+-	xen_do_write_msr(msr, low, high, &err);
++	xen_do_write_msr(msr, val, &err);
+ 
+ 	return err;
+ }
+ 
+-static u64 xen_read_msr(unsigned int msr)
++static u64 xen_read_msr(u32 msr)
+ {
+-	int err;
++	int err = 0;
+ 
+ 	return xen_do_read_msr(msr, xen_msr_safe ? &err : NULL);
+ }
+ 
+-static void xen_write_msr(unsigned int msr, unsigned low, unsigned high)
++static void xen_write_msr(u32 msr, u64 val)
+ {
+ 	int err;
+ 
+-	xen_do_write_msr(msr, low, high, xen_msr_safe ? &err : NULL);
++	xen_do_write_msr(msr, val, xen_msr_safe ? &err : NULL);
+ }
+ 
+ /* This is called once we have the cpu_possible_mask */
+@@ -1230,8 +1224,6 @@ static const typeof(pv_ops) xen_cpu_ops __initconst = {
+ 
+ 		.write_cr4 = xen_write_cr4,
+ 
+-		.wbinvd = pv_native_wbinvd,
+-
+ 		.read_msr = xen_read_msr,
+ 		.write_msr = xen_write_msr,
+ 
+@@ -1409,6 +1401,7 @@ asmlinkage __visible void __init xen_start_kernel(struct start_info *si)
+ 			JMP32_INSN_SIZE);
+ 
+ 	xen_domain_type = XEN_PV_DOMAIN;
++	setup_force_cpu_cap(X86_FEATURE_XENPV);
+ 	xen_start_flags = xen_start_info->flags;
+ 	/* Interrupts are guaranteed to be off initially. */
+ 	early_boot_irqs_disabled = true;
+diff --git a/arch/x86/xen/mmu.c b/arch/x86/xen/mmu.c
+index c4c47937324..3be45bf4bc7 100644
+--- a/arch/x86/xen/mmu.c
++++ b/arch/x86/xen/mmu.c
+@@ -41,7 +41,7 @@ EXPORT_SYMBOL_GPL(arbitrary_virt_to_machine);
+ int xen_unmap_domain_gfn_range(struct vm_area_struct *vma,
+ 			       int nr, struct page **pages)
+ {
+-	if (xen_feature(XENFEAT_auto_translated_physmap))
++	if (!xen_pv_domain())
+ 		return xen_xlate_unmap_gfn_range(vma, nr, pages);
+ 
+ 	if (!pages)
+diff --git a/arch/x86/xen/mmu_pv.c b/arch/x86/xen/mmu_pv.c
+index d078de2c952..2a4a8deaf61 100644
+--- a/arch/x86/xen/mmu_pv.c
++++ b/arch/x86/xen/mmu_pv.c
+@@ -578,7 +578,6 @@ static void xen_set_p4d(p4d_t *ptr, p4d_t val)
+ 	xen_mc_issue(XEN_LAZY_MMU);
+ }
+ 
+-#if CONFIG_PGTABLE_LEVELS >= 5
+ __visible p4dval_t xen_p4d_val(p4d_t p4d)
+ {
+ 	return pte_mfn_to_pfn(p4d.p4d);
+@@ -592,7 +591,6 @@ __visible p4d_t xen_make_p4d(p4dval_t p4d)
+ 	return native_make_p4d(p4d);
+ }
+ PV_CALLEE_SAVE_REGS_THUNK(xen_make_p4d);
+-#endif  /* CONFIG_PGTABLE_LEVELS >= 5 */
+ 
+ static void xen_pmd_walk(struct mm_struct *mm, pmd_t *pmd,
+ 			 void (*func)(struct mm_struct *mm, struct page *,
+@@ -2189,7 +2187,6 @@ static const typeof(pv_ops) xen_mmu_ops __initconst = {
+ 		.flush_tlb_kernel = xen_flush_tlb,
+ 		.flush_tlb_one_user = xen_flush_tlb_one_user,
+ 		.flush_tlb_multi = xen_flush_tlb_multi,
+-		.tlb_remove_table = tlb_remove_table,
+ 
+ 		.pgd_alloc = xen_pgd_alloc,
+ 		.pgd_free = xen_pgd_free,
+@@ -2223,10 +2220,8 @@ static const typeof(pv_ops) xen_mmu_ops __initconst = {
+ 		.alloc_pud = xen_alloc_pmd_init,
+ 		.release_pud = xen_release_pmd_init,
+ 
+-#if CONFIG_PGTABLE_LEVELS >= 5
+ 		.p4d_val = PV_CALLEE_SAVE(xen_p4d_val),
+ 		.make_p4d = PV_CALLEE_SAVE(xen_make_p4d),
+-#endif
+ 
+ 		.enter_mmap = xen_enter_mmap,
+ 		.exit_mmap = xen_exit_mmap,
+diff --git a/arch/x86/xen/p2m.c b/arch/x86/xen/p2m.c
+index b52d3e17e2c..2dd12b61a23 100644
+--- a/arch/x86/xen/p2m.c
++++ b/arch/x86/xen/p2m.c
+@@ -178,13 +178,7 @@ static void p2m_init_identity(unsigned long *p2m, unsigned long pfn)
+ static void * __ref alloc_p2m_page(void)
+ {
+ 	if (unlikely(!slab_is_available())) {
+-		void *ptr = memblock_alloc(PAGE_SIZE, PAGE_SIZE);
+-
+-		if (!ptr)
+-			panic("%s: Failed to allocate %lu bytes align=0x%lx\n",
+-			      __func__, PAGE_SIZE, PAGE_SIZE);
+-
+-		return ptr;
++		return memblock_alloc_or_panic(PAGE_SIZE, PAGE_SIZE);
+ 	}
+ 
+ 	return (void *)__get_free_page(GFP_KERNEL);
+@@ -692,7 +686,7 @@ int set_foreign_p2m_mapping(struct gnttab_map_grant_ref *map_ops,
+ 	int i, ret = 0;
+ 	pte_t *pte;
+ 
+-	if (xen_feature(XENFEAT_auto_translated_physmap))
++	if (!xen_pv_domain())
+ 		return 0;
+ 
+ 	if (kmap_ops) {
+@@ -775,7 +769,7 @@ int clear_foreign_p2m_mapping(struct gnttab_unmap_grant_ref *unmap_ops,
+ {
+ 	int i, ret = 0;
+ 
+-	if (xen_feature(XENFEAT_auto_translated_physmap))
++	if (!xen_pv_domain())
+ 		return 0;
+ 
+ 	for (i = 0; i < count; i++) {
+diff --git a/arch/x86/xen/pmu.c b/arch/x86/xen/pmu.c
+index f06987b0efc..8f89ce0b67e 100644
+--- a/arch/x86/xen/pmu.c
++++ b/arch/x86/xen/pmu.c
+@@ -2,6 +2,7 @@
+ #include <linux/types.h>
+ #include <linux/interrupt.h>
+ 
++#include <asm/msr.h>
+ #include <asm/xen/hypercall.h>
+ #include <xen/xen.h>
+ #include <xen/page.h>
+@@ -128,7 +129,7 @@ static inline uint32_t get_fam15h_addr(u32 addr)
+ 	return addr;
+ }
+ 
+-static inline bool is_amd_pmu_msr(unsigned int msr)
++static bool is_amd_pmu_msr(u32 msr)
+ {
+ 	if (boot_cpu_data.x86_vendor != X86_VENDOR_AMD &&
+ 	    boot_cpu_data.x86_vendor != X86_VENDOR_HYGON)
+@@ -194,8 +195,7 @@ static bool is_intel_pmu_msr(u32 msr_index, int *type, int *index)
+ 	}
+ }
+ 
+-static bool xen_intel_pmu_emulate(unsigned int msr, u64 *val, int type,
+-				  int index, bool is_read)
++static bool xen_intel_pmu_emulate(u32 msr, u64 *val, int type, int index, bool is_read)
+ {
+ 	uint64_t *reg = NULL;
+ 	struct xen_pmu_intel_ctxt *ctxt;
+@@ -257,7 +257,7 @@ static bool xen_intel_pmu_emulate(unsigned int msr, u64 *val, int type,
+ 	return false;
+ }
+ 
+-static bool xen_amd_pmu_emulate(unsigned int msr, u64 *val, bool is_read)
++static bool xen_amd_pmu_emulate(u32 msr, u64 *val, bool is_read)
+ {
+ 	uint64_t *reg = NULL;
+ 	int i, off = 0;
+@@ -298,55 +298,20 @@ static bool xen_amd_pmu_emulate(unsigned int msr, u64 *val, bool is_read)
+ 	return false;
+ }
+ 
+-static bool pmu_msr_chk_emulated(unsigned int msr, uint64_t *val, bool is_read,
+-				 bool *emul)
++bool pmu_msr_chk_emulated(u32 msr, u64 *val, bool is_read)
+ {
+ 	int type, index = 0;
+ 
+ 	if (is_amd_pmu_msr(msr))
+-		*emul = xen_amd_pmu_emulate(msr, val, is_read);
+-	else if (is_intel_pmu_msr(msr, &type, &index))
+-		*emul = xen_intel_pmu_emulate(msr, val, type, index, is_read);
+-	else
+-		return false;
+-
+-	return true;
+-}
+-
+-bool pmu_msr_read(unsigned int msr, uint64_t *val, int *err)
+-{
+-	bool emulated;
++		return xen_amd_pmu_emulate(msr, val, is_read);
+ 
+-	if (!pmu_msr_chk_emulated(msr, val, true, &emulated))
+-		return false;
++	if (is_intel_pmu_msr(msr, &type, &index))
++		return xen_intel_pmu_emulate(msr, val, type, index, is_read);
+ 
+-	if (!emulated) {
+-		*val = err ? native_read_msr_safe(msr, err)
+-			   : native_read_msr(msr);
+-	}
+-
+-	return true;
+-}
+-
+-bool pmu_msr_write(unsigned int msr, uint32_t low, uint32_t high, int *err)
+-{
+-	uint64_t val = ((uint64_t)high << 32) | low;
+-	bool emulated;
+-
+-	if (!pmu_msr_chk_emulated(msr, &val, false, &emulated))
+-		return false;
+-
+-	if (!emulated) {
+-		if (err)
+-			*err = native_write_msr_safe(msr, low, high);
+-		else
+-			native_write_msr(msr, low, high);
+-	}
+-
+-	return true;
++	return false;
+ }
+ 
+-static unsigned long long xen_amd_read_pmc(int counter)
++static u64 xen_amd_read_pmc(int counter)
+ {
+ 	struct xen_pmu_amd_ctxt *ctxt;
+ 	uint64_t *counter_regs;
+@@ -354,11 +319,12 @@ static unsigned long long xen_amd_read_pmc(int counter)
+ 	uint8_t xenpmu_flags = get_xenpmu_flags();
+ 
+ 	if (!xenpmu_data || !(xenpmu_flags & XENPMU_IRQ_PROCESSING)) {
+-		uint32_t msr;
+-		int err;
++		u32 msr;
++		u64 val;
+ 
+ 		msr = amd_counters_base + (counter * amd_msr_step);
+-		return native_read_msr_safe(msr, &err);
++		native_read_msr_safe(msr, &val);
++		return val;
+ 	}
+ 
+ 	ctxt = &xenpmu_data->pmu.c.amd;
+@@ -366,7 +332,7 @@ static unsigned long long xen_amd_read_pmc(int counter)
+ 	return counter_regs[counter];
+ }
+ 
+-static unsigned long long xen_intel_read_pmc(int counter)
++static u64 xen_intel_read_pmc(int counter)
+ {
+ 	struct xen_pmu_intel_ctxt *ctxt;
+ 	uint64_t *fixed_counters;
+@@ -375,15 +341,16 @@ static unsigned long long xen_intel_read_pmc(int counter)
+ 	uint8_t xenpmu_flags = get_xenpmu_flags();
+ 
+ 	if (!xenpmu_data || !(xenpmu_flags & XENPMU_IRQ_PROCESSING)) {
+-		uint32_t msr;
+-		int err;
++		u32 msr;
++		u64 val;
+ 
+ 		if (counter & (1 << INTEL_PMC_TYPE_SHIFT))
+ 			msr = MSR_CORE_PERF_FIXED_CTR0 + (counter & 0xffff);
+ 		else
+ 			msr = MSR_IA32_PERFCTR0 + counter;
+ 
+-		return native_read_msr_safe(msr, &err);
++		native_read_msr_safe(msr, &val);
++		return val;
+ 	}
+ 
+ 	ctxt = &xenpmu_data->pmu.c.intel;
+@@ -396,7 +363,7 @@ static unsigned long long xen_intel_read_pmc(int counter)
+ 	return arch_cntr_pair[counter].counter;
+ }
+ 
+-unsigned long long xen_read_pmc(int counter)
++u64 xen_read_pmc(int counter)
+ {
+ 	if (boot_cpu_data.x86_vendor != X86_VENDOR_INTEL)
+ 		return xen_amd_read_pmc(counter);
+diff --git a/arch/x86/xen/smp_pv.c b/arch/x86/xen/smp_pv.c
+index 7ea57f728b8..9bb8ff8bff3 100644
+--- a/arch/x86/xen/smp_pv.c
++++ b/arch/x86/xen/smp_pv.c
+@@ -70,7 +70,7 @@ static void cpu_bringup(void)
+ 		xen_enable_syscall();
+ 	}
+ 	cpu = smp_processor_id();
+-	smp_store_cpu_info(cpu);
++	identify_secondary_cpu(cpu);
+ 	set_cpu_sibling_map(cpu);
+ 
+ 	speculative_store_bypass_ht_init();
+diff --git a/arch/x86/xen/suspend.c b/arch/x86/xen/suspend.c
+index 77a6ea1c60e..ba2f17e6432 100644
+--- a/arch/x86/xen/suspend.c
++++ b/arch/x86/xen/suspend.c
+@@ -13,6 +13,7 @@
+ #include <asm/xen/hypercall.h>
+ #include <asm/xen/page.h>
+ #include <asm/fixmap.h>
++#include <asm/msr.h>
+ 
+ #include "xen-ops.h"
+ 
+@@ -39,7 +40,7 @@ void xen_arch_post_suspend(int cancelled)
+ static void xen_vcpu_notify_restore(void *data)
+ {
+ 	if (xen_pv_domain() && boot_cpu_has(X86_FEATURE_SPEC_CTRL))
+-		wrmsrl(MSR_IA32_SPEC_CTRL, this_cpu_read(spec_ctrl));
++		wrmsrq(MSR_IA32_SPEC_CTRL, this_cpu_read(spec_ctrl));
+ 
+ 	/* Boot processor notified via generic timekeeping_resume() */
+ 	if (smp_processor_id() == 0)
+@@ -55,9 +56,9 @@ static void xen_vcpu_notify_suspend(void *data)
+ 	tick_suspend_local();
+ 
+ 	if (xen_pv_domain() && boot_cpu_has(X86_FEATURE_SPEC_CTRL)) {
+-		rdmsrl(MSR_IA32_SPEC_CTRL, tmp);
++		rdmsrq(MSR_IA32_SPEC_CTRL, tmp);
+ 		this_cpu_write(spec_ctrl, tmp);
+-		wrmsrl(MSR_IA32_SPEC_CTRL, 0);
++		wrmsrq(MSR_IA32_SPEC_CTRL, 0);
+ 	}
+ }
+ 
+diff --git a/arch/x86/xen/xen-asm.S b/arch/x86/xen/xen-asm.S
+index b518f36d1ca..461bb152650 100644
+--- a/arch/x86/xen/xen-asm.S
++++ b/arch/x86/xen/xen-asm.S
+@@ -51,6 +51,7 @@ SYM_FUNC_END(xen_hypercall_pv)
+  * non-zero.
+  */
+ SYM_FUNC_START(xen_irq_disable_direct)
++	ENDBR
+ 	movb $1, PER_CPU_VAR(xen_vcpu_info + XEN_vcpu_info_mask)
+ 	RET
+ SYM_FUNC_END(xen_irq_disable_direct)
+@@ -90,6 +91,7 @@ SYM_FUNC_END(check_events)
+  * then enter the hypervisor to get them handled.
+  */
+ SYM_FUNC_START(xen_irq_enable_direct)
++	ENDBR
+ 	FRAME_BEGIN
+ 	/* Unmask events */
+ 	movb $0, PER_CPU_VAR(xen_vcpu_info + XEN_vcpu_info_mask)
+@@ -120,6 +122,7 @@ SYM_FUNC_END(xen_irq_enable_direct)
+  * x86 use opposite senses (mask vs enable).
+  */
+ SYM_FUNC_START(xen_save_fl_direct)
++	ENDBR
+ 	testb $0xff, PER_CPU_VAR(xen_vcpu_info + XEN_vcpu_info_mask)
+ 	setz %ah
+ 	addb %ah, %ah
+@@ -127,6 +130,7 @@ SYM_FUNC_START(xen_save_fl_direct)
+ SYM_FUNC_END(xen_save_fl_direct)
+ 
+ SYM_FUNC_START(xen_read_cr2)
++	ENDBR
+ 	FRAME_BEGIN
+ 	_ASM_MOV PER_CPU_VAR(xen_vcpu), %_ASM_AX
+ 	_ASM_MOV XEN_vcpu_info_arch_cr2(%_ASM_AX), %_ASM_AX
+@@ -135,6 +139,7 @@ SYM_FUNC_START(xen_read_cr2)
+ SYM_FUNC_END(xen_read_cr2);
+ 
+ SYM_FUNC_START(xen_read_cr2_direct)
++	ENDBR
+ 	FRAME_BEGIN
+ 	_ASM_MOV PER_CPU_VAR(xen_vcpu_info + XEN_vcpu_info_arch_cr2), %_ASM_AX
+ 	FRAME_END
+@@ -221,9 +226,7 @@ SYM_CODE_END(xen_early_idt_handler_array)
+ 	push %rax
+ 	mov  $__HYPERVISOR_iret, %eax
+ 	syscall		/* Do the IRET. */
+-#ifdef CONFIG_MITIGATION_SLS
+-	int3
+-#endif
++	ud2		/* The SYSCALL should never return. */
+ .endm
+ 
+ SYM_CODE_START(xen_iret)
+diff --git a/arch/x86/xen/xen-head.S b/arch/x86/xen/xen-head.S
+index 55978e0dc17..5dad6c51cdc 100644
+--- a/arch/x86/xen/xen-head.S
++++ b/arch/x86/xen/xen-head.S
+@@ -31,16 +31,14 @@ SYM_CODE_START(startup_xen)
+ 
+ 	leaq	__top_init_kernel_stack(%rip), %rsp
+ 
+-	/* Set up %gs.
+-	 *
+-	 * The base of %gs always points to fixed_percpu_data.  If the
+-	 * stack protector canary is enabled, it is located at %gs:40.
++	/*
++	 * Set up GSBASE.
+ 	 * Note that, on SMP, the boot cpu uses init data section until
+ 	 * the per cpu areas are set up.
+ 	 */
+ 	movl	$MSR_GS_BASE,%ecx
+-	movq	$INIT_PER_CPU_VAR(fixed_percpu_data),%rax
+-	cdq
++	xorl	%eax, %eax
++	xorl	%edx, %edx
+ 	wrmsr
+ 
+ 	mov	%rsi, %rdi
+@@ -100,9 +98,6 @@ SYM_FUNC_START(xen_hypercall_hvm)
+ 	push %r10
+ 	push %r9
+ 	push %r8
+-#ifdef CONFIG_FRAME_POINTER
+-	pushq $0	/* Dummy push for stack alignment. */
+-#endif
+ #endif
+ 	/* Set the vendor specific function. */
+ 	call __xen_hypercall_setfunc
+@@ -119,9 +114,6 @@ SYM_FUNC_START(xen_hypercall_hvm)
+ #else
+ 	lea xen_hypercall_amd(%rip), %rcx
+ 	cmp %rax, %rcx
+-#ifdef CONFIG_FRAME_POINTER
+-	pop %rax	/* Dummy pop. */
+-#endif
+ 	pop %r8
+ 	pop %r9
+ 	pop %r10
+@@ -139,11 +131,13 @@ SYM_FUNC_START(xen_hypercall_hvm)
+ SYM_FUNC_END(xen_hypercall_hvm)
+ 
+ SYM_FUNC_START(xen_hypercall_amd)
++	ANNOTATE_NOENDBR
+ 	vmmcall
+ 	RET
+ SYM_FUNC_END(xen_hypercall_amd)
+ 
+ SYM_FUNC_START(xen_hypercall_intel)
++	ANNOTATE_NOENDBR
+ 	vmcall
+ 	RET
+ SYM_FUNC_END(xen_hypercall_intel)
+@@ -156,7 +150,8 @@ SYM_FUNC_END(xen_hypercall_intel)
+ 	ELFNOTE(Xen, XEN_ELFNOTE_VIRT_BASE,      _ASM_PTR __START_KERNEL_map)
+ 	/* Map the p2m table to a 512GB-aligned user address. */
+ 	ELFNOTE(Xen, XEN_ELFNOTE_INIT_P2M,       .quad (PUD_SIZE * PTRS_PER_PUD))
+-	ELFNOTE(Xen, XEN_ELFNOTE_ENTRY,          _ASM_PTR startup_xen)
++	ELFNOTE(Xen, XEN_ELFNOTE_ENTRY,          .globl xen_elfnote_entry;
++		xen_elfnote_entry: _ASM_PTR xen_elfnote_entry_value - .)
+ 	ELFNOTE(Xen, XEN_ELFNOTE_FEATURES,       .ascii "!writable_page_tables")
+ 	ELFNOTE(Xen, XEN_ELFNOTE_PAE_MODE,       .asciz "yes")
+ 	ELFNOTE(Xen, XEN_ELFNOTE_L1_MFN_VALID,
+diff --git a/arch/x86/xen/xen-ops.h b/arch/x86/xen/xen-ops.h
+index 25e318ef27d..090349baec0 100644
+--- a/arch/x86/xen/xen-ops.h
++++ b/arch/x86/xen/xen-ops.h
+@@ -271,10 +271,9 @@ void xen_pmu_finish(int cpu);
+ static inline void xen_pmu_init(int cpu) {}
+ static inline void xen_pmu_finish(int cpu) {}
+ #endif
+-bool pmu_msr_read(unsigned int msr, uint64_t *val, int *err);
+-bool pmu_msr_write(unsigned int msr, uint32_t low, uint32_t high, int *err);
++bool pmu_msr_chk_emulated(u32 msr, u64 *val, bool is_read);
+ int pmu_apic_update(uint32_t reg);
+-unsigned long long xen_read_pmc(int counter);
++u64 xen_read_pmc(int counter);
+ 
+ #ifdef CONFIG_SMP
+ 
+diff --git a/drivers/xen/Kconfig b/drivers/xen/Kconfig
+index 24f485827e0..f9a35ed266e 100644
+--- a/drivers/xen/Kconfig
++++ b/drivers/xen/Kconfig
+@@ -138,6 +138,7 @@ config XEN_GNTDEV
+ 	depends on XEN
+ 	default m
+ 	select MMU_NOTIFIER
++	select FIND_NORMAL_PAGE
+ 	help
+ 	  Allows userspace processes to use grants.
+ 
+diff --git a/drivers/xen/grant-dma-iommu.c b/drivers/xen/grant-dma-iommu.c
+index 2ee750a03c2..0965e2dd4ed 100644
+--- a/drivers/xen/grant-dma-iommu.c
++++ b/drivers/xen/grant-dma-iommu.c
+@@ -65,7 +65,7 @@ static struct platform_driver grant_dma_iommu_driver = {
+ 		.of_match_table = grant_dma_iommu_of_match,
+ 	},
+ 	.probe = grant_dma_iommu_probe,
+-	.remove_new = grant_dma_iommu_remove,
++	.remove = grant_dma_iommu_remove,
+ };
+ 
+ static int __init grant_dma_iommu_init(void)
+diff --git a/drivers/xen/manage.c b/drivers/xen/manage.c
+index 8f543c81634..e20c40a62e6 100644
+--- a/drivers/xen/manage.c
++++ b/drivers/xen/manage.c
+@@ -11,6 +11,7 @@
+ #include <linux/reboot.h>
+ #include <linux/sysrq.h>
+ #include <linux/stop_machine.h>
++#include <linux/suspend.h>
+ #include <linux/freezer.h>
+ #include <linux/syscore_ops.h>
+ #include <linux/export.h>
+@@ -52,12 +53,6 @@ void xen_resume_notifier_register(struct notifier_block *nb)
+ }
+ EXPORT_SYMBOL_GPL(xen_resume_notifier_register);
+ 
+-void xen_resume_notifier_unregister(struct notifier_block *nb)
+-{
+-	raw_notifier_chain_unregister(&xen_resume_notifier, nb);
+-}
+-EXPORT_SYMBOL_GPL(xen_resume_notifier_unregister);
+-
+ #ifdef CONFIG_HIBERNATE_CALLBACKS
+ static int xen_suspend(void *data)
+ {
+@@ -101,10 +96,16 @@ static void do_suspend(void)
+ 
+ 	shutting_down = SHUTDOWN_SUSPEND;
+ 
++	if (!mutex_trylock(&system_transition_mutex))
++	{
++		pr_err("%s: failed to take system_transition_mutex\n", __func__);
++		goto out;
++	}
++
+ 	err = freeze_processes();
+ 	if (err) {
+ 		pr_err("%s: freeze processes failed %d\n", __func__, err);
+-		goto out;
++		goto out_unlock;
+ 	}
+ 
+ 	err = freeze_kernel_threads();
+@@ -161,6 +162,8 @@ out_resume_end:
+ 
+ out_thaw:
+ 	thaw_processes();
++out_unlock:
++	mutex_unlock(&system_transition_mutex);
+ out:
+ 	shutting_down = SHUTDOWN_INVALID;
+ }
+diff --git a/drivers/xen/pcpu.c b/drivers/xen/pcpu.c
+index c63f317e3df..093ad4a0867 100644
+--- a/drivers/xen/pcpu.c
++++ b/drivers/xen/pcpu.c
+@@ -105,7 +105,7 @@ static ssize_t online_show(struct device *dev,
+ 	return sprintf(buf, "%u\n", !!(cpu->flags & XEN_PCPU_FLAGS_ONLINE));
+ }
+ 
+-static ssize_t __ref online_store(struct device *dev,
++static ssize_t online_store(struct device *dev,
+ 				  struct device_attribute *attr,
+ 				  const char *buf, size_t count)
+ {
+diff --git a/drivers/xen/pvcalls-front.c b/drivers/xen/pvcalls-front.c
+index d2bdd43703e..59f59168262 100644
+--- a/drivers/xen/pvcalls-front.c
++++ b/drivers/xen/pvcalls-front.c
+@@ -379,6 +379,7 @@ int pvcalls_front_socket(struct socket *sock)
+ 	pvcalls_exit();
+ 	return ret;
+ }
++EXPORT_SYMBOL_GPL(pvcalls_front_socket);
+ 
+ static void free_active_ring(struct sock_mapping *map)
+ {
+@@ -527,6 +528,7 @@ int pvcalls_front_connect(struct socket *sock, struct sockaddr *addr,
+ 	pvcalls_exit_sock(sock);
+ 	return ret;
+ }
++EXPORT_SYMBOL_GPL(pvcalls_front_connect);
+ 
+ static int __write_ring(struct pvcalls_data_intf *intf,
+ 			struct pvcalls_data *data,
+@@ -622,6 +624,7 @@ again:
+ 	pvcalls_exit_sock(sock);
+ 	return tot_sent;
+ }
++EXPORT_SYMBOL_GPL(pvcalls_front_sendmsg);
+ 
+ static int __read_ring(struct pvcalls_data_intf *intf,
+ 		       struct pvcalls_data *data,
+@@ -707,6 +710,7 @@ int pvcalls_front_recvmsg(struct socket *sock, struct msghdr *msg, size_t len,
+ 	pvcalls_exit_sock(sock);
+ 	return ret;
+ }
++EXPORT_SYMBOL_GPL(pvcalls_front_recvmsg);
+ 
+ int pvcalls_front_bind(struct socket *sock, struct sockaddr *addr, int addr_len)
+ {
+@@ -763,6 +767,7 @@ int pvcalls_front_bind(struct socket *sock, struct sockaddr *addr, int addr_len)
+ 	pvcalls_exit_sock(sock);
+ 	return 0;
+ }
++EXPORT_SYMBOL_GPL(pvcalls_front_bind);
+ 
+ int pvcalls_front_listen(struct socket *sock, int backlog)
+ {
+@@ -815,8 +820,10 @@ int pvcalls_front_listen(struct socket *sock, int backlog)
+ 	pvcalls_exit_sock(sock);
+ 	return ret;
+ }
++EXPORT_SYMBOL_GPL(pvcalls_front_listen);
+ 
+-int pvcalls_front_accept(struct socket *sock, struct socket *newsock, int flags)
++int pvcalls_front_accept(struct socket *sock, struct socket *newsock,
++			 struct proto_accept_arg *arg)
+ {
+ 	struct pvcalls_bedata *bedata;
+ 	struct sock_mapping *map;
+@@ -835,7 +842,7 @@ int pvcalls_front_accept(struct socket *sock, struct socket *newsock, int flags)
+ 		return -EINVAL;
+ 	}
+ 
+-	nonblock = flags & SOCK_NONBLOCK;
++	nonblock = arg->flags & SOCK_NONBLOCK;
+ 	/*
+ 	 * Backend only supports 1 inflight accept request, will return
+ 	 * errors for the others
+@@ -967,6 +974,7 @@ received:
+ 	pvcalls_exit_sock(sock);
+ 	return ret;
+ }
++EXPORT_SYMBOL_GPL(pvcalls_front_accept);
+ 
+ static __poll_t pvcalls_front_poll_passive(struct file *file,
+ 					       struct pvcalls_bedata *bedata,
+@@ -1067,6 +1075,7 @@ __poll_t pvcalls_front_poll(struct file *file, struct socket *sock,
+ 	pvcalls_exit_sock(sock);
+ 	return ret;
+ }
++EXPORT_SYMBOL_GPL(pvcalls_front_poll);
+ 
+ int pvcalls_front_release(struct socket *sock)
+ {
+@@ -1151,6 +1160,7 @@ int pvcalls_front_release(struct socket *sock)
+ 	pvcalls_exit();
+ 	return 0;
+ }
++EXPORT_SYMBOL_GPL(pvcalls_front_release);
+ 
+ static const struct xenbus_device_id pvcalls_front_ids[] = {
+ 	{ "pvcalls" },
+diff --git a/drivers/xen/pvcalls-front.h b/drivers/xen/pvcalls-front.h
+index f694ad77379..881ef14660b 100644
+--- a/drivers/xen/pvcalls-front.h
++++ b/drivers/xen/pvcalls-front.h
+@@ -12,7 +12,7 @@ int pvcalls_front_bind(struct socket *sock,
+ int pvcalls_front_listen(struct socket *sock, int backlog);
+ int pvcalls_front_accept(struct socket *sock,
+ 			 struct socket *newsock,
+-			 int flags);
++			 struct proto_accept_arg *arg);
+ int pvcalls_front_sendmsg(struct socket *sock,
+ 			  struct msghdr *msg,
+ 			  size_t len);
+diff --git a/drivers/xen/time.c b/drivers/xen/time.c
+index 152dd33bb22..5683383d230 100644
+--- a/drivers/xen/time.c
++++ b/drivers/xen/time.c
+@@ -136,14 +136,6 @@ void xen_manage_runstate_time(int action)
+ 	}
+ }
+ 
+-/*
+- * Runstate accounting
+- */
+-void xen_get_runstate_snapshot(struct vcpu_runstate_info *res)
+-{
+-	xen_get_runstate_snapshot_cpu(res, smp_processor_id());
+-}
+-
+ /* return true when a vcpu could run but has no real cpu to run on */
+ bool xen_vcpu_stolen(int vcpu)
+ {
+diff --git a/drivers/xen/unpopulated-alloc.c b/drivers/xen/unpopulated-alloc.c
+index ae46291e99a..1dc0b495c8e 100644
+--- a/drivers/xen/unpopulated-alloc.c
++++ b/drivers/xen/unpopulated-alloc.c
+@@ -108,7 +108,7 @@ static int fill_list(unsigned int nr_pages)
+          * are not restored since this region is now known not to
+          * conflict with any devices.
+          */
+-	if (!xen_feature(XENFEAT_auto_translated_physmap)) {
++	if (xen_pv_domain()) {
+ 		xen_pfn_t pfn = PFN_DOWN(res->start);
+ 
+ 		for (i = 0; i < alloc_pages; i++) {
+@@ -187,7 +187,7 @@ int xen_alloc_unpopulated_pages(unsigned int nr_pages, struct page **pages)
+ 		pages[i] = pg;
+ 
+ #ifdef CONFIG_XEN_HAVE_PVMMU
+-		if (!xen_feature(XENFEAT_auto_translated_physmap)) {
++		if (xen_pv_domain()) {
+ 			ret = xen_alloc_p2m_entry(page_to_pfn(pg));
+ 			if (ret < 0) {
+ 				unsigned int j;
+diff --git a/include/xen/grant_table.h b/include/xen/grant_table.h
+index e279be353e3..69ac6d80a00 100644
+--- a/include/xen/grant_table.h
++++ b/include/xen/grant_table.h
+@@ -164,7 +164,7 @@ gnttab_set_map_op(struct gnttab_map_grant_ref *map, phys_addr_t addr,
+ {
+ 	if (flags & GNTMAP_contains_pte)
+ 		map->host_addr = addr;
+-	else if (xen_feature(XENFEAT_auto_translated_physmap))
++	else if (!xen_pv_domain())
+ 		map->host_addr = __pa(addr);
+ 	else
+ 		map->host_addr = addr;
+@@ -181,7 +181,7 @@ gnttab_set_unmap_op(struct gnttab_unmap_grant_ref *unmap, phys_addr_t addr,
+ {
+ 	if (flags & GNTMAP_contains_pte)
+ 		unmap->host_addr = addr;
+-	else if (xen_feature(XENFEAT_auto_translated_physmap))
++	else if (!xen_pv_domain())
+ 		unmap->host_addr = __pa(addr);
+ 	else
+ 		unmap->host_addr = addr;
+diff --git a/include/xen/mem-reservation.h b/include/xen/mem-reservation.h
+index a2ab516fcd2..3cbe3df0dfd 100644
+--- a/include/xen/mem-reservation.h
++++ b/include/xen/mem-reservation.h
+@@ -39,7 +39,7 @@ static inline void xenmem_reservation_va_mapping_update(unsigned long count,
+ 							xen_pfn_t *frames)
+ {
+ #ifdef CONFIG_XEN_HAVE_PVMMU
+-	if (!xen_feature(XENFEAT_auto_translated_physmap))
++	if (xen_pv_domain())
+ 		__xenmem_reservation_va_mapping_update(count, pages, frames);
+ #endif
+ }
+@@ -48,7 +48,7 @@ static inline void xenmem_reservation_va_mapping_reset(unsigned long count,
+ 						       struct page **pages)
+ {
+ #ifdef CONFIG_XEN_HAVE_PVMMU
+-	if (!xen_feature(XENFEAT_auto_translated_physmap))
++	if (xen_pv_domain())
+ 		__xenmem_reservation_va_mapping_reset(count, pages);
+ #endif
+ }
+diff --git a/include/xen/xen-ops.h b/include/xen/xen-ops.h
+index 47f11bec5e9..496e6013c68 100644
+--- a/include/xen/xen-ops.h
++++ b/include/xen/xen-ops.h
+@@ -6,6 +6,7 @@
+ #include <linux/notifier.h>
+ #include <linux/efi.h>
+ #include <linux/virtio_anchor.h>
++#include <xen/xen.h>
+ #include <xen/features.h>
+ #include <asm/xen/interface.h>
+ #include <xen/interface/vcpu.h>
+@@ -30,13 +31,11 @@ void xen_arch_suspend(void);
+ void xen_reboot(int reason);
+ 
+ void xen_resume_notifier_register(struct notifier_block *nb);
+-void xen_resume_notifier_unregister(struct notifier_block *nb);
+ 
+ bool xen_vcpu_stolen(int vcpu);
+ void xen_setup_runstate_info(int cpu);
+ void xen_time_setup_guest(void);
+ void xen_manage_runstate_time(int action);
+-void xen_get_runstate_snapshot(struct vcpu_runstate_info *res);
+ u64 xen_steal_clock(int cpu);
+ 
+ int xen_setup_shutdown_event(void);
+@@ -118,7 +117,7 @@ static inline int xen_remap_domain_gfn_array(struct vm_area_struct *vma,
+ 					     unsigned int domid,
+ 					     struct page **pages)
+ {
+-	if (xen_feature(XENFEAT_auto_translated_physmap))
++	if (!xen_pv_domain())
+ 		return xen_xlate_remap_gfn_array(vma, addr, gfn, nr, err_ptr,
+ 						 prot, domid, pages);
+ 
+@@ -152,7 +151,7 @@ static inline int xen_remap_domain_mfn_array(struct vm_area_struct *vma,
+ 					     int nr, int *err_ptr,
+ 					     pgprot_t prot, unsigned int domid)
+ {
+-	if (xen_feature(XENFEAT_auto_translated_physmap))
++	if (!xen_pv_domain())
+ 		return -EOPNOTSUPP;
+ 
+ 	return xen_remap_pfn(vma, addr, mfn, nr, err_ptr, prot, domid,
+@@ -177,7 +176,7 @@ static inline int xen_remap_domain_gfn_range(struct vm_area_struct *vma,
+ 					     pgprot_t prot, unsigned int domid,
+ 					     struct page **pages)
+ {
+-	if (xen_feature(XENFEAT_auto_translated_physmap))
++	if (!xen_pv_domain())
+ 		return -EOPNOTSUPP;
+ 
+ 	return xen_remap_pfn(vma, addr, &gfn, nr, NULL, prot, domid, false);
+diff --git a/include/xen/xen.h b/include/xen/xen.h
+index 86fe96fe518..f280c5dcf92 100644
+--- a/include/xen/xen.h
++++ b/include/xen/xen.h
+@@ -22,8 +22,15 @@ extern bool xen_pvh;
+ #define xen_pvh			0
+ #endif
+ 
++#ifdef CONFIG_X86
++#include <asm/cpufeature.h>
++
++#define xen_pv_domain()		(cpu_feature_enabled(X86_FEATURE_XENPV))
++#else
++#define xen_pv_domain()		0
++#endif
++
+ #define xen_domain()		(xen_domain_type != XEN_NATIVE)
+-#define xen_pv_domain()		(xen_domain_type == XEN_PV_DOMAIN)
+ #define xen_hvm_domain()	(xen_domain_type == XEN_HVM_DOMAIN)
+ #define xen_pvh_domain()	(xen_pvh)
+ 
+diff --git a/include/xen/xenbus.h b/include/xen/xenbus.h
+index 3f90bdd387b..7dab04cf4a3 100644
+--- a/include/xen/xenbus.h
++++ b/include/xen/xenbus.h
+@@ -154,8 +154,6 @@ void *xenbus_read(struct xenbus_transaction t,
+ 		  const char *dir, const char *node, unsigned int *len);
+ int xenbus_write(struct xenbus_transaction t,
+ 		 const char *dir, const char *node, const char *string);
+-int xenbus_mkdir(struct xenbus_transaction t,
+-		 const char *dir, const char *node);
+ int xenbus_exists(struct xenbus_transaction t,
+ 		  const char *dir, const char *node);
+ int xenbus_rm(struct xenbus_transaction t, const char *dir, const char *node);
+@@ -180,7 +178,7 @@ int xenbus_printf(struct xenbus_transaction t,
+  * sprintf-style type string, and pointer. Returns 0 or errno.*/
+ int xenbus_gather(struct xenbus_transaction t, const char *dir, ...);
+ 
+-/* notifer routines for when the xenstore comes up */
++/* notifier routines for when the xenstore comes up */
+ extern int xenstored_ready;
+ int register_xenstore_notifier(struct notifier_block *nb);
+ void unregister_xenstore_notifier(struct notifier_block *nb);
+diff --git a/sound/xen/xen_snd_front_evtchnl.c b/sound/xen/xen_snd_front_evtchnl.c
+index 26d1b398788..8e95273093a 100644
+--- a/sound/xen/xen_snd_front_evtchnl.c
++++ b/sound/xen/xen_snd_front_evtchnl.c
+@@ -28,7 +28,7 @@ static irqreturn_t evtchnl_interrupt_req(int irq, void *dev_id)
+ 	if (unlikely(channel->state != EVTCHNL_STATE_CONNECTED))
+ 		return IRQ_HANDLED;
+ 
+-	mutex_lock(&channel->ring_io_lock);
++	guard(mutex)(&channel->ring_io_lock);
+ 
+ again:
+ 	rp = channel->u.req.ring.sring->rsp_prod;
+@@ -80,7 +80,6 @@ again:
+ 		channel->u.req.ring.sring->rsp_event = i + 1;
+ 	}
+ 
+-	mutex_unlock(&channel->ring_io_lock);
+ 	return IRQ_HANDLED;
+ }
+ 
+@@ -93,13 +92,16 @@ static irqreturn_t evtchnl_interrupt_evt(int irq, void *dev_id)
+ 	if (unlikely(channel->state != EVTCHNL_STATE_CONNECTED))
+ 		return IRQ_HANDLED;
+ 
+-	mutex_lock(&channel->ring_io_lock);
++	guard(mutex)(&channel->ring_io_lock);
++
++	if (unlikely(channel->state != EVTCHNL_STATE_CONNECTED))
++		return IRQ_HANDLED;
+ 
+ 	prod = page->in_prod;
+ 	/* Ensure we see ring contents up to prod. */
+ 	virt_rmb();
+ 	if (prod == page->in_cons)
+-		goto out;
++		return IRQ_HANDLED;
+ 
+ 	/*
+ 	 * Assume that the backend is trusted to always write sane values
+@@ -125,8 +127,6 @@ static irqreturn_t evtchnl_interrupt_evt(int irq, void *dev_id)
+ 	/* Ensure ring contents. */
+ 	virt_wmb();
+ 
+-out:
+-	mutex_unlock(&channel->ring_io_lock);
+ 	return IRQ_HANDLED;
+ }
+ 
+@@ -434,8 +434,8 @@ fail_to_end:
+ 	return ret;
+ }
+ 
+-void xen_snd_front_evtchnl_pair_set_connected(struct xen_snd_front_evtchnl_pair *evt_pair,
+-					      bool is_connected)
++void xen_snd_front_evtchnl_set_connected(struct xen_snd_front_evtchnl *channel,
++					 bool is_connected)
+ {
+ 	enum xen_snd_front_evtchnl_state state;
+ 
+@@ -444,23 +444,30 @@ void xen_snd_front_evtchnl_pair_set_connected(struct xen_snd_front_evtchnl_pair
+ 	else
+ 		state = EVTCHNL_STATE_DISCONNECTED;
+ 
+-	mutex_lock(&evt_pair->req.ring_io_lock);
+-	evt_pair->req.state = state;
+-	mutex_unlock(&evt_pair->req.ring_io_lock);
++	scoped_guard(mutex, &channel->ring_io_lock) {
++		channel->state = state;
++	}
++}
+ 
+-	mutex_lock(&evt_pair->evt.ring_io_lock);
+-	evt_pair->evt.state = state;
+-	mutex_unlock(&evt_pair->evt.ring_io_lock);
++void xen_snd_front_evtchnl_pair_set_connected(struct xen_snd_front_evtchnl_pair *evt_pair,
++					      bool is_connected)
++{
++	xen_snd_front_evtchnl_set_connected(&evt_pair->req, is_connected);
++	xen_snd_front_evtchnl_set_connected(&evt_pair->evt, is_connected);
+ }
+ 
+ void xen_snd_front_evtchnl_pair_clear(struct xen_snd_front_evtchnl_pair *evt_pair)
+ {
+-	mutex_lock(&evt_pair->req.ring_io_lock);
+-	evt_pair->req.evt_next_id = 0;
+-	mutex_unlock(&evt_pair->req.ring_io_lock);
++	scoped_guard(mutex, &evt_pair->req.ring_io_lock) {
++		evt_pair->req.evt_next_id = 0;
++	}
+ 
+-	mutex_lock(&evt_pair->evt.ring_io_lock);
+-	evt_pair->evt.evt_next_id = 0;
+-	mutex_unlock(&evt_pair->evt.ring_io_lock);
++	scoped_guard(mutex, &evt_pair->evt.ring_io_lock) {
++		evt_pair->evt.evt_id = 0;
++		/* Drop obsolete events queued for the previous stream instance. */
++		evt_pair->evt.u.evt.page->in_cons =
++			evt_pair->evt.u.evt.page->in_prod;
++		/* Ensure the consumer index is visible before stream reuse. */
++		virt_wmb();
++	}
+ }
+-
+diff --git a/sound/xen/xen_snd_front_evtchnl.h b/sound/xen/xen_snd_front_evtchnl.h
+index 3675fba7056..f6ebdb09c02 100644
+--- a/sound/xen/xen_snd_front_evtchnl.h
++++ b/sound/xen/xen_snd_front_evtchnl.h
+@@ -37,9 +37,9 @@ struct xen_snd_front_evtchnl {
+ 	/* State of the event channel. */
+ 	enum xen_snd_front_evtchnl_state state;
+ 	enum xen_snd_front_evtchnl_type type;
+-	/* Either response id or incoming event id. */
++	/* Current response id or next expected incoming event id. */
+ 	u16 evt_id;
+-	/* Next request id or next expected event id. */
++	/* Next request id. */
+ 	u16 evt_next_id;
+ 	/* Shared ring access lock. */
+ 	struct mutex ring_io_lock;
+@@ -77,6 +77,8 @@ void xen_snd_front_evtchnl_free_all(struct xen_snd_front_info *front_info);
+ int xen_snd_front_evtchnl_publish_all(struct xen_snd_front_info *front_info);
+ 
+ void xen_snd_front_evtchnl_flush(struct xen_snd_front_evtchnl *evtchnl);
++void xen_snd_front_evtchnl_set_connected(struct xen_snd_front_evtchnl *channel,
++					 bool is_connected);
+ 
+ void xen_snd_front_evtchnl_pair_set_connected(struct xen_snd_front_evtchnl_pair *evt_pair,
+ 					      bool is_connected);
