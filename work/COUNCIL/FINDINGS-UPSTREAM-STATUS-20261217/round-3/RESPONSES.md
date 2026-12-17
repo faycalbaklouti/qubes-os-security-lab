@@ -1,0 +1,25 @@
+# Responses, round 3 (prose), author Claude Opus 5.5
+
+All 11 cuts are rejected, so the docs keep the text this round reviewed. Two changes came after this round, both from points below: one sentence of "How this was checked" on the status page (reader question 5.2), and the check description in `verification/maintainer-triage/README.md` (the patch critic of FINDINGS-UPSTREAM-STATUS-20261217-CHECK round 1). Round 3 is this item's last, so both got their own review in FINDINGS-UPSTREAM-STATUS-20261217-DELTA round 1 (prose). The README text is also part of the patch round.
+
+## Cuts
+
+1. DELETE "dom0's title bar and colored frame identify the qube." Rejected: the cut landed on the removed (`-`) line of README row 9, so it changes nothing. The sentence is base text in a row this patch touches only for its upstream state.
+2. REPLACE "Shown live on the dom0 display with ... 4.3.20, the update that fixed QSB-128:" Rejected: same removed line, base text.
+3. REPLACE "... issued QSB-132 for this issue on 17 December 2026." with the same without "for this issue". Rejected: the same cell names QSB-073, QSB-072 and QSB-128 as comparisons, and "for this issue" marks QSB-132 as the bulletin of this finding.
+4. REPLACE the intro's first sentence. Rejected: applied to the removed (`-`) intro line. The intro is base text apart from the check time.
+5. REPLACE "The fixed findings follow at the end." Rejected: same removed line, base text.
+6. REPLACE "We sent two pull requests that night. Neither has been reviewed yet." with one sentence. Rejected: base wording in a row this patch extends, and two short sentences read faster than the merged one (S6).
+7. REPLACE "not with the routing a Qubes net qube does" with "not with Qubes net qube routing". Rejected: that is a four-noun stack (S10), and the original says who does the routing.
+8. DELETE "No reply yet. " in the SecureDrop row. Rejected: every private-report row of the "no reaction yet" sections says "No reply yet." (MSI-X race, MSI enable, MSI-X mask, FRED page fault, netback). Dropping it from one row makes the rows inconsistent, and it is the only statement about the private channel.
+9. REPLACE "... waits for its final check before posting. fwupd, " with "... awaits its final check before posting. ". Rejected: "fwupd," names the project the report goes to, which the reader needs because the row has no issue link yet. "waits for" is plain.
+10. REPLACE "The report never had an advisory page, so the answer is at the top of its proof page." with "had no advisory page, so the answer heads its proof page". Rejected: "is at the top of" is plainer than "heads", and the meaning is the same.
+11. DELETE "The original description and runs below remain unchanged as the record of the report." Rejected: it tells readers that the body below is the report as sent, not the current view, which is the reader's question 5.3.
+
+## Reader
+
+- 5.1, Split GPG under "maintainer reaction, no fix" with a submitted PR. The page classifies by what maintainers did. A fix counts as "under review" only once a maintainer reviews or tests it (the definition of that state), and our unreviewed PRs never move a row: #11321 with core-agent-linux#704 and others are "no reaction yet". DemiMarie answered on the issue, so the row stays "maintainer reaction, no fix", and its text says the PR has no review yet. No change. Follow-up for the docs refresh: the definitions could say outright that an unreviewed PR of ours doesn't change a state. That would be new text after the last round, so it isn't added here.
+- 5.2, "no xenvbd commit since November" although the repositories were blocked. Checked again over git-http, which the bot check doesn't cover: the newest commit on xenvbd master is df4cd2c of 11 November, and on xenvif master c042e3b of 29 October, so Tu Dinh's series of 11 December isn't applied. Both claims hold. The methods sentence was wrong to say the repositories were blocked. It now reads "The xenbits.xen.org web pages showed a bot check, so the Windows PV driver repositories were read over git." (reviewed in the DELTA item).
+- 5.3, the FRED proof page. The bold first sentence gives the Xen security team's answer, and the next sentence says the description and runs below stay as the record of the report. That is why cut 11 was rejected.
+- 6, skim list. "The fixed findings follow at the end." is base intro text that tells readers where the fixed findings are; kept. "The revision he asked for and our answer went out on 16 December." is base text and the state of the #11318 row; kept. "We turned #1029 into those tests that day and asked him what a Windows test should expect." is fact 5 of the brief; kept. "The issues the index linked that day, with their states, are in ..." now reads "The 14 December snapshot lists the issues the index linked that day and their states." (the patch critic's wording), kept so the dated record stays linked. "Claude Opus 5.5 wrote the note ..." is the AI disclosure, which always stays.
+- 7, no Testing fold. Tracker pages have none; "How this was checked" is the methods section.

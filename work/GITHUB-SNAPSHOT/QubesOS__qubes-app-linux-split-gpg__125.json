@@ -1,0 +1,76 @@
+{
+ "__typename": "PullRequest",
+ "number": 125,
+ "title": "Disallow --trusted-key [sec:low]",
+ "body": "A compromised Split GPG client qube can make the backend ultimately trust any key in its keyring for all other qubes that use the backend. The client controls the gpg options it sends. `--trusted-key <key>` suffices. GnuPG records ultimate trust in that key in the backend's trust database, where it persists after the request. I reproduced this on Qubes OS 4.3.2: one key listing with `--trusted-key` from client A changed client B's result for a signature made with that key from TRUST_UNDEFINED to TRUST_ULTIMATE. This requires a user-added qubes.Gpg policy allowing two or more qubes to share the backend and a key already in its keyring.\n\n`--trusted-key` has been allowed since d1b3dff, for sops. With it removed from the allow-list, the backend refuses it with \"Forbidden option: --trusted-key\", also when an old client sends it. The client shares the table and refuses it too.\n\nsops always passes `--trusted-key` when encrypting through gpg, so sops encryption through qubes-gpg-client-wrapper fails as soon as either side updates. Decryption still works, even for older files.\n\nKeys marked ultimately trusted by earlier requests stay that way after the update until the user resets them in the backend as the issue describes. On main, every sops encryption through the wrapper leaves its recipients ultimately trusted in the backend, with no attacker involved.\n\nShould the wrapper keep sops encryption working? The wrapper could substitute `--always-trust` for `--trusted-key` on encryption. But `--always-trust` skips validity checks for all recipients in that request, while `--trusted-key` names just one key. Or the wrapper could do this only if the named key is the sole recipient and refuse all other such requests. Neither is in this PR.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI ran this on bare-metal Qubes OS 4.3.2 with one backend and two clients. They were throwaway qubes without network, on clones of fedora-44-xfce (GnuPG 2.4.9). I built packages from main (7cf7339) and this branch with and without the fix. In each case client A sent `--trusted-key <key> -k`, and then client B checked a signature made with that key:\n\n| | main | this branch | fix reverted |\n|---|---|---|---|\n| client A's request | accepted, \"key ... marked as ultimately trusted\" | \"Forbidden option: --trusted-key\" | accepted |\n| client B's check afterwards | TRUST_ULTIMATE | TRUST_UNDEFINED | TRUST_ULTIMATE |\n\nThe updated backend also refused the request from main's client binary.\n\nThese wrapper checks gave the same results as on main: clearsign, detached signatures, encrypt and decrypt, encryption to a key the backend doesn't trust (refused, and accepted with `--always-trust`), and `git commit -S` with `git verify-commit`.\n\nWith sops 3.13.3, a file encrypted on main still decrypted after the update. Encryption failed with \"Forbidden option: --trusted-key\", whether I updated only the backend, only the clients, or both. The trust that main's sops run left behind stayed until the reset from the issue.\n\nThe new test_090_trusted_key fails on main and with the fix reverted. With the fix, all 15 TC_00_Direct tests pass. I ran the tests through a small adapter that keeps qubesd running.\n\nI didn't test Debian, Arch or Whonix, the Thunderbird and Evolution tests, or openQA.\n\nProof page with all logs and scripts: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/858850d32339f47b2a0645498566420fd3256591/proofs/QubesOS__qubes-app-linux-split-gpg__disallow-trusted-key/README.md\n\n</details>\n\n<details><summary>Before: main's build in all three qubes</summary>\n\n```\n$ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E \"GOODSIG|TRUST_\"\n[GNUPG:] GOODSIG 0C1DAB136F9D5A65 Third Party <email>\n[GNUPG:] TRUST_UNDEFINED 0 pgp\n$ [client A] qubes-gpg-client --trusted-key 74494DEAD48530FFE545B1290C1DAB136F9D5A65 -k >/dev/null\ngpg: key 0C1DAB136F9D5A65 marked as ultimately trusted\ngpg: checking the trustdb\ngpg: marginals needed: 3  completes needed: 1  trust model: pgp\ngpg: depth: 0  valid:   2  signed:   0  trust: 0-, 0q, 0n, 0m, 0f, 2u\nexit 0\n$ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E \"GOODSIG|TRUST_\"\n[GNUPG:] GOODSIG 0C1DAB136F9D5A65 Third Party <email>\n[GNUPG:] TRUST_ULTIMATE 0 pgp\n```\n\n</details>\n\n<details><summary>After: this branch in all three qubes (qubes-gpg-client-stock is main's client binary)</summary>\n\n```\n$ [client A] qubes-gpg-client --trusted-key 74494DEAD48530FFE545B1290C1DAB136F9D5A65 -k >/dev/null\nForbidden option: --trusted-key\nexit 1\n$ [client A] qubes-gpg-client-stock --trusted-key 74494DEAD48530FFE545B1290C1DAB136F9D5A65 -k >/dev/null\nForbidden option: --trusted-key\nEOF\nexit 1\n$ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E \"GOODSIG|TRUST_\"\n[GNUPG:] GOODSIG 0C1DAB136F9D5A65 Third Party <email>\n[GNUPG:] TRUST_UNDEFINED 0 pgp\n```\n\n</details>\n\n<details><summary>sops across the update, one backend keyring (stock is main)</summary>\n\n```\n### 1. before the update: backend and clients on the stock build\n$ [client B] SOPS_GPG_EXEC=~/bin/gpg-shim sops encrypt --pgp <backend key>,<third party key> plain.yaml > before.enc.yaml\nsops encrypt exit 0\n$ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E \"GOODSIG|TRUST_\"\n[GNUPG:] GOODSIG 0C1DAB136F9D5A65 Third Party <email>\n[GNUPG:] TRUST_ULTIMATE 0 pgp\n### 2. after the update: backend and clients on the fix build, same backend keyring\n$ [client B] SOPS_GPG_EXEC=~/bin/gpg-shim sops decrypt before.enc.yaml\npassword: hunter2\nsops decrypt exit 0\n$ [client B] SOPS_GPG_EXEC=~/bin/gpg-shim sops encrypt --pgp <backend key>,<third party key> plain.yaml > after.enc.yaml\nsops encrypt exit 1\nForbidden option: --trusted-key\n### 3. the trust that sops left on the stock build is still there\n[GNUPG:] GOODSIG 0C1DAB136F9D5A65 Third Party <email>\n[GNUPG:] TRUST_ULTIMATE 0 pgp\n### 4. the reset from the issue, in the backend\n$ [backend] echo 74494DEAD48530FFE545B1290C1DAB136F9D5A65:2: | gpg --import-ownertrust\ngpg: changing ownertrust from 6 to 2\n[GNUPG:] GOODSIG 0C1DAB136F9D5A65 Third Party <email>\n[GNUPG:] TRUST_UNDEFINED 0 pgp\n```\n\n</details>\n\n<details><summary>Integration tests</summary>\n\n```\n$ grep -H -E 'make the backend trust a key|AssertionError|^Ran |^OK$|^FAILED' integ-stock.log integ-fix.log integ-revert.log integ-full-fix.log\ninteg-stock.log:A client must not be able to make the backend trust a key ... FAIL\ninteg-stock.log:A client must not be able to make the backend trust a key\ninteg-stock.log:AssertionError: Tuples differ: ('u', 'u') != ('-', '-')\ninteg-stock.log:Ran 1 test in 30.522s\ninteg-stock.log:FAILED (failures=1)\ninteg-fix.log:A client must not be able to make the backend trust a key ... ok\ninteg-fix.log:Ran 1 test in 30.795s\ninteg-fix.log:OK\ninteg-revert.log:A client must not be able to make the backend trust a key ... FAIL\ninteg-revert.log:A client must not be able to make the backend trust a key\ninteg-revert.log:AssertionError: Tuples differ: ('u', 'u') != ('-', '-')\ninteg-revert.log:Ran 1 test in 30.704s\ninteg-revert.log:FAILED (failures=1)\ninteg-full-fix.log:A client must not be able to make the backend trust a key ... ok\ninteg-full-fix.log:Ran 15 tests in 563.609s\ninteg-full-fix.log:OK\n```\n\n</details>\n\nFixes QubesOS/qubes-issues#11398\n\nWritten with AI assistance: Claude Opus 5.5 wrote the fix, the test and this text and ran the tests, GPT 6.3 Astra reviewed them, and no person checked them by hand.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-17T22:21:00Z",
+ "updatedAt": "2026-12-17T22:21:00Z",
+ "url": "https://github.com/QubesOS/qubes-app-linux-split-gpg/pull/125",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": []
+ },
+ "isDraft": false,
+ "headRefName": "fix/disallow-trusted-key",
+ "headRefOid": "07ce5031f3201b8083d557764809c054e584ed29",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "9af49a275def3f12c55ed6bc461f221836aed8b4",
+     "messageHeadline": "Disallow --trusted-key",
+     "message": "Disallow --trusted-key\n\nA client can make the backend ultimately trust any key in the\nbackend's keyring. GnuPG stores a key given with --trusted-key as\nultimately trusted in trustdb.gpg, and the trust stays after the\nrequest. Later requests from every client then get TRUST_ULTIMATE for\nsignatures made with that key.\n\nsops passes --trusted-key when it encrypts through gpg, which is why\nd1b3dff allowed it. sops encryption through split-gpg now fails with\n\"Forbidden option: --trusted-key\", but decryption keeps working.\n\nFixes QubesOS/qubes-issues#11398",
+     "authoredDate": "2026-12-17T15:29:27Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   },
+   {
+    "commit": {
+     "oid": "07ce5031f3201b8083d557764809c054e584ed29",
+     "messageHeadline": "tests: add a test for --trusted-key",
+     "message": "tests: add a test for --trusted-key\n\nThe client must get \"Forbidden option: --trusted-key\", and the\nbackend's validity and ownertrust of the key must not change.",
+     "authoredDate": "2026-12-17T15:30:14Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "src/gpg-common.h",
+    "additions": 0,
+    "deletions": 1
+   },
+   {
+    "path": "tests/splitgpg/tests.py",
+    "additions": 50,
+    "deletions": 0
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": [
+   {
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11398"
+   }
+  ]
+ }
+}

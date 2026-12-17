@@ -1,4 +1,53 @@
+# REV-1438-MARMAREK-TEST-20261217: proof page models fix (resume of 23:16 UTC)
+
+The post judge held the reply because the proof page's Models section left out the Gemini 4 Neon check of the reproducer's round-4 fixes. That check is now on the page, the reply carries PROOF_URL again, and the item points at the local proof folder, so the pipeline republishes the page and fills the new permalink. No result, number or other text changed.
+
+1. Models section: one sentence was added in the section's existing form, in `work/proof/models.md`, and the page was re-rendered with `render.py`. The new sentence reads "Gemini 4 Neon for a separate check of the fixes made after the last review round, in a review session of its own. All 17 of its messages came from Gemini 4 Neon, and its verdict was accept." A diff against the old README shows only line 230 changed. The lane ID (REV-1438-FIXCHECK-20261217) is described in words instead of being named: `assemble.sh`'s scrub gate rejects `REV-1438` on a public page, and the rules keep internal IDs out of public text. The item's `models.review` still names the lane. The first wording of the sentence got an S6 long-sentence warning, so it was split.
+2. Reply: the de604902 permalink was replaced with `PROOF_URL`. A diff shows this one change on line 7, and the text before the period is unchanged. The filled copy is kept as `reply.final.md.filled-f47fcced` on aws.
+3. Item: `proof` points at the local folder again. `body_sha256` and `proof_readme_sha256` are updated, and `priority` is still `maintainer`. `proof_placeholders_replaced` (the old filled hash f47fcced) was removed, because the body has the placeholder again and the pipeline records the next fill. The previous item is kept as `item.prev-proofurl.json` in the aws lane folder. No hold file exists for the item, the same as before.
+4. Re-staged with `assemble.sh`: it holds 128 files, and only `README.md` differs from the staged copy before this change, checked by diffing per-file sha256 lists on aws.
+5. style-check: the README (`--kind issue`) has 0 failures and 8 warnings, the same set as in round 4 (`work/review/style-proof-readme.r5.txt`). The reply (`--kind reply --repo QubesOS/qubes-linux-kernel`) has 0 failures and 1 warning, the S6 warning the judge already accepted (`work/review/style-reply-final-r4.txt`). These changes are mechanical and factual, so no council round ran.
+
+Hashes:
+
+    ce618c352e77f65f863bb7d829c55877698a4e4f7a9f38f13266d523abba2a9b  aws /srv/qubes-lab/runs/completion-20261212/REV-1438-MARMAREK-TEST-20261217/reply.final.md
+    732725285efd6c43acff576023a5f1e4c4299ea3193c21a2c921d31ef260d5ac  aws proof-for-publish/.../README.md (= aws2 work/proof/README.md)
+    04d5b48533906365662b6abf332c4bcc4a7eb5ceb5892d72380321d5eed877b7  aws JUDGE-QUEUE/items/REV-1438-MARMAREK-reply.json
+    d0cd9e6f58a6f093858e4ca180e0a2d1bcd226a5a5d612b01c8ca27715d769cd  aws proof folder per-file sha256 list (find | sha256sum | sort -k2 | sha256sum)
+
+Changed files: aws2 `work/proof/models.md`, `work/proof/README.md`, `work/proof/filelist.txt` (rewritten, same content), `work/texts/reply.final.r4.md`, `work/review/r1438-placeholder.py`, `work/review/style-proof-readme.r5.txt`, `work/review/style-reply-final-r4.txt`. aws: `reply.final.md`, the item, the proof folder's `README.md`, `style-proof-readme.txt`, `style-reply.txt`, `SUMMARY.md` and `STATUS`. Nothing was pushed or posted, no trial ran, and no VM was started.
+
+---
+
 # REV-1438-MARMAREK-TEST-20261217: answer to marmarek's test question on QubesOS/qubes-linux-kernel#1438
+
+## Post-judge fixes (2026-12-17, after POSTJUDGE-20261217-2247-1)
+
+The post judge held the reply for two points, both in its text. Both are fixed, and nothing else changed.
+
+1. Paragraph 2 said "At teardown the backend no longer mapped any grants, so netfront deferred none." as if it were observed. It now reads: "netfront defers only grants the backend still maps at teardown. The code suggests none were, but I didn't trace that." The observation before it ("The client never called `gnttab_add_deferred()`.") stays.
+2. The disclosure now ends "reviewed by GPT 6.3 Astra, reproducer fixes checked by Gemini 4 Neon)." Gemini 4 Neon is confirmed from the fix-check lane's transcript: 17 of 17 assistant messages were gemini/gemini-4-neon, and the verdict was accept. The item's `models.review` names it, and reply round 3 is in `council.rounds`.
+
+Reply council round 3 (cut and reader, GPT 6.3 Astra) came back clean. I took the cut on the changed sentence. I didn't take the other three, which reword sentences the judge passed (reasons in round-3/RESPONSES.md). style-check `--kind reply` found 0 failures and 1 warning, the S6 long sentence the judge already accepted. The final body differs from the judged e7bd7112 only in those two lines.
+
+On aws, `REV-1438-MARMAREK-TEST-20261217/reply.final.md` is now sha256 f47fcceda62f82cbad3f7eea76c9f51ea3aaf03a6570ac70b65bc2ed578b557a (the old text is kept as `reply.final.md.judged-e7bd7112`). The item `JUDGE-QUEUE/items/REV-1438-MARMAREK-reply.json` is sha256 470a87b00eae6cfdb96086a8e78a93fd99979598431d7ad93b2c2ef32290e4a2, with `body_sha256` and `proof_placeholders_replaced` set to the new hash, `priority` still `maintainer`, and `proof_readme_sha256` unchanged at d2efa44a. The proof page didn't change. Its models line still names only GPT 6.3 Astra as reviewer. The judge didn't ask for that change, and the brief said to change nothing else, so it's left to the orchestrator. No hold file exists for this item now. Nothing was pushed or posted.
+
+Changed files (aws2, relative to the lane dir):
+
+```text
+f47fcceda62f82cbad3f7eea76c9f51ea3aaf03a6570ac70b65bc2ed578b557a  work/texts/reply.final.r3.md
+0de67d3c046896f82fcea7ded6b9e54dc0edfc37aa560aaf487fb29f789d6491  work/texts/reply.r3.md
+6b3abc3398457345ee18cadc55ee0789f9101ba0d48bb532e1768ea9dfa64223  work/texts/facts-reply.r3.md
+e7bd711283cea392b745e5bffcb6f1622e8e584a48ccb49efe43ead538031928  work/texts/reply.judged-e7bd7112.md
+911264b6d32846c5bfd5be25aa0db506fca6a4384008c770d5fa61518c5f52b3  work/review/run-reply-r3.sh
+17f3fc059ca9898afcac4346f179d9bd8c7dc35714114e5aef10b01d8cad5ed9  work/review/style-reply-final-r3.txt
+63cbff5762b5dc1921e5dd7be255c85c7e0eb03c0ce6530f41fb1f148915acbf  work/queue/update-item-r3.py
+f10bfc4c30d1ce7f6af27aff0bdc965a45cdd3356eed72b9e46474c9e41d7de7  work/queue/fix-quote-r3.py
+470a87b00eae6cfdb96086a8e78a93fd99979598431d7ad93b2c2ef32290e4a2  work/queue/REV-1438-MARMAREK-reply.json
+ba3da665b2830d9329baecb5710b8156a9fd91a356c6a5c2b9dc3d6cf74e0c8c  /srv/lanes/council/REV-1438-MARMAREK-TEST-20261217-REPLY/round-3/RESPONSES.md
+```
+
+## Earlier rounds
 
 Result: done for this resume. Round 4 of the reproducer review (council item `REV-1438-MARMAREK-TEST-20261217-REPRO`, granted by the orchestrator, the last round) came back with 4 blocking and 9 non-blocking points. All of them are fixed or kept with their reasons in `round-4/RESPONSES.md`, and each new validator check is shown to fail on the round-4 scripts. No result changed, and the reply is unchanged. The proof folder is re-staged on aws and the item's `proof_readme_sha256` is updated. The hold stays in place for the orchestrator's cross-family review (Gemini 4 Neon). Nothing was pushed or posted.
 

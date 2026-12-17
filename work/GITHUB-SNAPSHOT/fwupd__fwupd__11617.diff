@@ -1,0 +1,279 @@
+diff --git a/contrib/fwupd.spec.in b/contrib/fwupd.spec.in
+index aaba425e89b3..5f5b89ef1be2 100644
+--- a/contrib/fwupd.spec.in
++++ b/contrib/fwupd.spec.in
+@@ -227,6 +227,7 @@ or server machines.
+ Summary: fwupd wrapper for Qubes OS - dom0 scripts
+ Requires:   fwupd >= 2.0.0
+ Requires:   libjcat >= 0.1.6
++Requires:   openssl >= 1:3.2
+ Requires:   sequoia-sqv
+ 
+ %description qubes-dom0
+diff --git a/contrib/qubes/src/fwupd_receive_updates.py b/contrib/qubes/src/fwupd_receive_updates.py
+index e972cdfd33a8..ada640383a26 100755
+--- a/contrib/qubes/src/fwupd_receive_updates.py
++++ b/contrib/qubes/src/fwupd_receive_updates.py
+@@ -8,6 +8,7 @@
+ # SPDX-License-Identifier: LGPL-2.1-or-later
+ #
+ 
++import filecmp
+ import hashlib
+ import os
+ import shutil
+@@ -25,6 +26,7 @@
+ FWUPD_VM_UPDATES_DIR = os.path.join(FWUPD_VM_DIR, "updates")
+ FWUPD_VM_METADATA_DIR = os.path.join(FWUPD_VM_DIR, "metadata")
+ FWUPD_PKI = "/etc/pki/fwupd"
++FWUPD_PKI_P7B = "/etc/pki/fwupd-metadata/LVFS-CA.pem"
+ FWUPD_DOWNLOAD_PREFIX = "https://fwupd.org/downloads/"
+ HEADS_UPDATES_DIR = "/boot/updates"
+ 
+@@ -63,7 +65,7 @@ def _jcat_verification_without_postquantum(self, verification_output):
+         return "sha256" in passed and "pkcs7" in passed
+ 
+     def _jcat_verification(self, file_path, file_directory, ignore_postquantum=False):
+-        """Verifies SHA1+SHA256 checksum and PKCS#7 signature.
++        """Verifies the checksums and signatures listed in the jcat file.
+ 
+         Keyword argument:
+         file_path -- absolute path to jcat file
+@@ -99,6 +101,44 @@ def _jcat_verification(self, file_path, file_directory, ignore_postquantum=False
+             else:
+                 raise RuntimeError("jcat-tool: Verification failed")
+ 
++    def _p7b_verification(self, signature_path, file_path):
++        """Verifies PKCS#7 signature.
++
++        Keyword argument:
++        signature_path -- absolute path to signature file
++        file_path -- absolute path to the signed file location
++        """
++        assert file_path.startswith("/"), f"bad file path {file_path!r}"
++        verify_output = file_path + ".verified"
++        cmd_verify = [
++            "openssl",
++            "cms",
++            "-verify",
++            "-inform",
++            "PEM",
++            "-in",
++            signature_path,
++            "-content",
++            file_path,
++            "-out",
++            verify_output,
++            "-binary",
++            "-CAfile",
++            FWUPD_PKI_P7B,
++            "-no-CApath",
++            "-no-CAstore",
++            "-purpose",
++            "codesign",
++        ]
++        p = subprocess.Popen(cmd_verify, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
++        _, stderr = p.communicate()
++        if p.returncode != 0:
++            raise RuntimeError(f"PKCS#7: Verification failed: {stderr.decode()}")
++        if not filecmp.cmp(file_path, verify_output, shallow=False):
++            raise RuntimeError(
++                "PKCS#7: verification output does not match original file"
++            )
++
+     def handle_fw_update(self, updatevm, sha, filename):
+         """Copies firmware update archives from the updateVM.
+ 
+@@ -173,28 +213,51 @@ def handle_metadata_update(self, updatevm, metadata_url, ignore_postquantum=Fals
+                 "--",
+                 self.metadata_file_updatevm + ".jcat",
+             ]
++            cmd_copy_metadata_file_p7b = [
++                "qvm-run",
++                "--pass-io",
++                "--no-gui",
++                "--no-shell",
++                "--",
++                updatevm,
++                "cat",
++                "--",
++                self.metadata_file_updatevm + ".p7b",
++            ]
+             untrusted_metadata_file = os.path.join(tmpdir, metadata_name)
+ 
+             with (
+                 open(untrusted_metadata_file, "bx") as untrusted_file_1,
+                 open(untrusted_metadata_file + ".jcat", "bx") as untrusted_file_2,
++                open(untrusted_metadata_file + ".p7b", "bx") as untrusted_file_3,
+                 subprocess.Popen(cmd_copy_metadata_file, stdout=untrusted_file_1) as p,
+                 subprocess.Popen(
+                     cmd_copy_metadata_file_signature, stdout=untrusted_file_2
+                 ) as q,
++                subprocess.Popen(
++                    cmd_copy_metadata_file_p7b, stdout=untrusted_file_3
++                ) as r,
+             ):
+                 p.wait()
+                 q.wait()
++                r.wait()
+             if p.returncode != 0:
+                 raise RuntimeError("qvm-run: Copying metadata file failed!!")
+             if q.returncode != 0:
+                 raise RuntimeError("qvm-run: Copying metadata jcat failed!!")
++            if r.returncode != 0:
++                raise RuntimeError("qvm-run: Copying metadata signature failed!!")
+ 
+             self._jcat_verification(
+                 untrusted_metadata_file + ".jcat",
+                 os.path.dirname(untrusted_metadata_file),
+                 ignore_postquantum,
+             )
++            # jcat-tool accepts a jcat file without any signature, so also
++            # check the PKCS#7 signature over the exact bytes we keep
++            self._p7b_verification(
++                untrusted_metadata_file + ".p7b", untrusted_metadata_file
++            )
+             # verified, move into trusted dir
+             shutil.move(untrusted_metadata_file, self.metadata_file)
+             shutil.move(untrusted_metadata_file + ".jcat", self.metadata_file_jcat)
+diff --git a/contrib/qubes/test/test_qubes_fwupdmgr.py b/contrib/qubes/test/test_qubes_fwupdmgr.py
+index 29ac586d8641..a364a094864f 100755
+--- a/contrib/qubes/test/test_qubes_fwupdmgr.py
++++ b/contrib/qubes/test/test_qubes_fwupdmgr.py
+@@ -12,6 +12,7 @@
+ import json
+ import os
+ import platform
++import shutil
+ import subprocess
+ import sys
+ import tempfile
+@@ -78,6 +79,43 @@ def check_whonix_updatevm():
+     return q._check_updatevm()
+ 
+ 
++def openssl(directory, args):
++    subprocess.run(
++        ["openssl", *args.split()], cwd=directory, check=True, capture_output=True
++    )
++
++
++def openssl_has_codesign():
++    """Checks for OpenSSL 3.2 or later, which knows the codesign purpose"""
++    if shutil.which("openssl") is None:
++        return False
++    p = subprocess.run(
++        ["openssl", "verify", "-purpose", "codesign", os.devnull],
++        capture_output=True,
++        check=False,
++    )
++    return b"Invalid purpose" not in p.stderr
++
++
++def make_signer(directory, name):
++    """Creates a test CA and a code signing certificate issued by it"""
++    key = "-newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc"
++    with open(os.path.join(directory, f"{name}.ext"), "w") as f:
++        f.write("keyUsage=critical,digitalSignature\nextendedKeyUsage=codeSigning\n")
++    openssl(
++        directory,
++        f"req -x509 {key} -keyout {name}-ca.key -out {name}-ca.pem "
++        f"-subj /CN={name}-ca -addext basicConstraints=critical,CA:TRUE "
++        "-addext keyUsage=critical,keyCertSign",
++    )
++    openssl(directory, f"req {key} -keyout {name}.key -out {name}.csr -subj /CN={name}")
++    openssl(
++        directory,
++        f"x509 -req -in {name}.csr -CA {name}-ca.pem -CAkey {name}-ca.key "
++        f"-CAcreateserial -out {name}.pem -extfile {name}.ext",
++    )
++
++
+ class TestQubesFwupdmgr(unittest.TestCase):
+     def setUp(self):
+         self.q = qfwupd.QubesFwupdmgr()
+@@ -131,6 +169,84 @@ def test_download_custom_metadata(self):
+             msg="Metadata signature does not exist",
+         )
+ 
++    def _receive_metadata(self, tmpdir, signer, signed_data=b"metadata"):
++        """Runs handle_metadata_update() on files offered by a test UpdateVM, with
++        the jcat check passing as it does for a jcat file that lists checksums only
++        """
++        vm_dir = os.path.join(tmpdir, "vm")
++        metadata_dir = os.path.join(tmpdir, "metadata")
++        untrusted_dir = os.path.join(tmpdir, "untrusted")
++        for path in (vm_dir, metadata_dir, untrusted_dir):
++            os.makedirs(path)
++        metadata = os.path.join(vm_dir, "firmware.xml.xz")
++        for suffix, data in (
++            ("", b"metadata"),
++            (".jcat", b""),
++            (".signed", signed_data),
++        ):
++            with open(metadata + suffix, "wb") as f:
++                f.write(data)
++        if signer is not None:
++            openssl(
++                tmpdir,
++                "cms -sign -binary -in vm/firmware.xml.xz.signed "
++                f"-signer {signer}.pem -inkey {signer}.key -outform PEM "
++                "-out vm/firmware.xml.xz.p7b",
++            )
++        popen = subprocess.Popen
++
++        def qvm_run_cat(cmd, **kwargs):
++            if cmd[0] == "qvm-run":
++                cmd = ["cat", "--", cmd[-1]]
++            return popen(cmd, **kwargs)
++
++        with (
++            patch("fwupd_receive_updates.FWUPD_VM_METADATA_DIR", vm_dir),
++            patch("fwupd_receive_updates.FWUPD_DOM0_METADATA_DIR", metadata_dir),
++            patch("fwupd_receive_updates.FWUPD_DOM0_UNTRUSTED_DIR", untrusted_dir),
++            patch(
++                "fwupd_receive_updates.FWUPD_PKI_P7B",
++                os.path.join(tmpdir, "lvfs-ca.pem"),
++                create=True,
++            ),
++            patch("fwupd_receive_updates.create_dirs"),
++            patch("subprocess.Popen", side_effect=qvm_run_cat),
++            patch.object(self.q, "_jcat_verification"),
++        ):
++            self.q.handle_metadata_update("sys-firewall", qfwupd.METADATA_URL)
++
++    @unittest.skipUnless(openssl_has_codesign(), "Requires OpenSSL 3.2 or later")
++    def test_handle_metadata_update_signed(self):
++        with tempfile.TemporaryDirectory() as tmpdir:
++            make_signer(tmpdir, "lvfs")
++            self._receive_metadata(tmpdir, "lvfs")
++            with open(os.path.join(tmpdir, "metadata", "firmware.xml.xz"), "rb") as f:
++                self.assertEqual(f.read(), b"metadata")
++
++    @unittest.skipUnless(openssl_has_codesign(), "Requires OpenSSL 3.2 or later")
++    def test_handle_metadata_update_unsigned(self):
++        for case, signer, signed_data, error in (
++            ("no signature", None, b"metadata", "Copying metadata signature failed"),
++            (
++                "signature of other data",
++                "lvfs",
++                b"other",
++                "PKCS#7: Verification failed",
++            ),
++            (
++                "signed by another CA",
++                "other",
++                b"metadata",
++                "PKCS#7: Verification failed",
++            ),
++        ):
++            with self.subTest(case), tempfile.TemporaryDirectory() as tmpdir:
++                make_signer(tmpdir, "lvfs")
++                make_signer(tmpdir, "other")
++                with self.assertRaisesRegex(RuntimeError, error):
++                    self._receive_metadata(tmpdir, signer, signed_data)
++                self.assertEqual(os.listdir(os.path.join(tmpdir, "metadata")), [])
++
+     @unittest.skipUnless(running_in_dom0(), "Requires Qubes OS dom0")
+     def test_refresh_metadata_dom0(self):
+         self.q.refresh_metadata(metadata_url=qfwupd.METADATA_URL)

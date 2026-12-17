@@ -1,0 +1,8 @@
+# Context for the review of delta.patch (tracker faycalbaklouti/qubes-os-security-lab)
+
+These are the only docs edits made after round 3 of FINDINGS-UPSTREAM-STATUS-20261217, the last prose round of the status-page update. Each answers a review point:
+
+1. `advisories/UPSTREAM-STATUS.md`, section "How this was checked". The reader of round 3 asked how "no xenvbd commit since November" was verified, since this sentence said a bot check blocked the Windows PV driver repositories. The bot check is only on the xenbits.xen.org web pages (gitweb answers "Making sure you're not a bot!"). The repositories answer over git-http: xenvbd master's newest commit is df4cd2c of 11 November 2026, and xenvif master's is c042e3b of 29 October 2026. So the rows' claims hold, and the sentence now says how they were read.
+2. `verification/maintainer-triage/README.md`. The check `check_index.py` changed in the same patch: it now takes the audit's own QubesOS/qubes-issues numbers from the generated `docs/submissions.md` and keeps a hand-kept set of issues opened by other people. A link from a scanned page to any other QubesOS/qubes-issues issue fails it. Proofs, audit notes (`docs/audits/`) and advisories may cite any related upstream issue, and `ops/`, `skills/` and `work/` aren't scanned. The code critic of FINDINGS-UPSTREAM-STATUS-20261217-CHECK round 1 asked to keep the rule out of the dated 14 December note, to name the tracker and the exemptions, and to keep the 14 December snapshot linked.
+
+Readers: Qubes maintainers and users of the tracker. The dated note's counts stay as they were on 14 December.

@@ -1,0 +1,4 @@
+REPLACE "netfront defers only grants the backend still maps at teardown, so from the code I think none were still mapped, but I didn't trace that." WITH "netfront defers only grants the backend still maps at teardown. The code suggests none were, but I didn't trace that." because this separates the code's condition from the unverified inference.
+REPLACE "A build from this branch warned in 0 of 5." WITH "The branch build warned in 0 of 5." because the shorter wording preserves the build distinction and result.
+REPLACE "The reproducer and logs are at" WITH "Reproducer and logs:" because the link needs only a label.
+REPLACE "An integration test would need two qubes, the reproducer, a CPU cap set from dom0, kernel tracing in one qube, and about a minute." WITH "An integration test would need two qubes, the reproducer, a CPU cap from dom0, kernel tracing in one qube, and about a minute." because “set” adds nothing to the requirement.

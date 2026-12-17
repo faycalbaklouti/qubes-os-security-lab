@@ -1,7 +1,7 @@
 INFO repo: no --repo given; checked as a QubesOS repository without repository data
 WARN models-line: the per-step model list belongs on the proof page, not in the body
 INFO title: no --title given; title checks skipped
-INFO words: 2505 visible words; human bug reports: median 144, p75 225 (information, never a gate)
+INFO words: 2543 visible words; human bug reports: median 144, p75 225 (information, never a gate)
 INFO S3 agentless_passive: [low] line 14: "were built" -> name the actor as subject: `qubesd removes the rule`
 INFO S3 agentless_passive: [low] line 14: "were built" -> name the actor as subject: `qubesd removes the rule`
 INFO S3 agentless_passive: [low] line 16: "was run" -> name the actor as subject: `qubesd removes the rule`
@@ -39,4 +39,5 @@ WARN W11 identifier_density: [high] line 221: "`run.log` has the settings, versi
 WARN W11 identifier_density: [high] line 222: "`logs/smoke1`, `logs/smoke2`, `logs/tune16k`: the first runs and th..." -> name the behaviour in words; keep one identifier
 WARN W11 identifier_density: [high] line 223: "`logs/net618-control`, `logs/net739-control`: the probe check in th..." -> name the behaviour in words; keep one identifier
 INFO W7 unclear_anaphora: [low] line 224: "It" -> repeat the noun: `this check`, `the timer`
+INFO S2 heavy_subject: [low] line 230: "Gemini 4 Neon for a separate check of the fixes made after the last..." -> start with a short subject; move the detail after the verb or into its own sentence
 result: 0 failures, 8 warnings
