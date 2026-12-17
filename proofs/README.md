@@ -527,3 +527,4 @@ Send debug keys to Xen. traces | Confirmed before fix, zero stale access after f
 | new | Xen 4.20 and earlier: an x86 PV guest can crash Xen with GNTTABOP_cache_flush | see README | [README.md](xenproject__xen__gnttab-cache-flush-page-overrun/README.md) |
 | none | Six Qubes OS behaviour checks (EXP-U36-01 to -06) run on 4.3.2 and on the R4.4 development build, each judged by a second AI model from the recorded output alone | see README | [README.md](QubesOS__EXP-U36-live-verdict/README.md) |
 | QubesOS/qubes-app-linux-usb-proxy#65 | qubes-app-linux-usb-proxy#65: the attachment cache, updated only after attach or detach succeeds | see README | [README.md](QubesOS__qubes-app-linux-usb-proxy__65-review-17dec/README.md) |
+| security@xenproject.org | xen-netback: a zerocopy completion can wake the dealloc thread of a freed queue (proof) | see README | [README.md](torvalds__linux__xen-netback-zerocopy-teardown/README.md) |
