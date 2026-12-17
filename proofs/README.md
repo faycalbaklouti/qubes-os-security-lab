@@ -522,3 +522,4 @@ Send debug keys to Xen. traces | Confirmed before fix, zero stale access after f
 | QubesOS/qubes-issues | Proof: `zpool import` in dom0 and ZFS pools that qubes write | see README | [README.md](QubesOS__qubes-zfs__zpool-import-qube-volumes/README.md) |
 | QubesOS/openqa-tests-qubesos | openQA job that fails when dom0 and the templates got different component versions | see README | [README.md](QubesOS__openqa-tests-qubesos__package-versions-check/README.md) |
 | QubesOS/qubes-app-linux-split-gpg | Split GPG: a client can no longer make the backend trust a key for everyone | see README | [README.md](QubesOS__qubes-app-linux-split-gpg__disallow-trusted-key/README.md) |
+| QubesOS/qubes-issues | privcmd ioeventfd on a PV dom0 maps a guest page over a dom0 RAM page (qubes-dev kernel): two independent runs | see README | [README.md](QubesOS__linux-next__privcmd-pv-ioreq-alias-combined/README.md) |
