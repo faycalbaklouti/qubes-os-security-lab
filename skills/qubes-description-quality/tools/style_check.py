@@ -38,6 +38,26 @@ ANY_TAG = re.compile(r"\[(bug|sec|perf|feat):(low|mid|high)\]")
 MODEL_RE = re.compile(
     r"\b(?:claude|anthropic|gemini|openai|chatgpt|gpt[- ]?[3456][\w.]*|kimi|moonshot|deepseek|qwen|mistral|grok|copilot|"
     r"llama[- ]?[234][\w.]*|(?:opus|sonnet|haiku|fable)[- ]?[3456][\w.]*)\b", re.I)
+CODE_CHANGE_RE = re.compile(
+    r"\b(?:commits?|patch(?:es)?|code change|code by|wrote the (?:fix|fixes|patch|patches|code|commit|commits|\w+ commits?))\b", re.I)
+REVIEW_WORD_RE = re.compile(r"\b(?:review(?:ed|s|er|ers)?|critiqu(?:ed|es)|shape[- ]review(?:ed)?)\b", re.I)
+
+
+def model_families(text):
+    fams = set()
+    for m in MODEL_RE.finditer(text):
+        w = m.group(0).lower()
+        if any(k in w for k in ("claude", "anthropic", "opus", "sonnet", "haiku", "fable")):
+            fams.add("anthropic")
+        elif any(k in w for k in ("gpt", "openai", "chatgpt")):
+            fams.add("openai")
+        elif "gemini" in w:
+            fams.add("google")
+        elif any(k in w for k in ("kimi", "moonshot")):
+            fams.add("moonshot")
+        else:
+            fams.add(w.split()[0].split("-")[0])
+    return fams
 MODELS_LINE = re.compile(r"^Models used: .+\.$")
 BODY_DISCLOSURE = re.compile(r"^Written with AI assistance: \S.*[.)]$")
 STEP_RE = re.compile(r"\b(?:finding|reproduction|verification|patch|code|review|reviews|text|prose|testing|tests|"
@@ -205,10 +225,15 @@ def check_trailer(text, kind, repo, rep):
             # The user's 15 Dec form: one sentence on what the AI did and what was checked by hand, models on the proof page.
             if models:
                 rep.add("WARN", "models-line", "the per-step model list belongs on the proof page, not in the body")
-            # On a PR the sentence also names the models (user, 16 Dec: "it's still useful to say which models on the PRs").
-            if kind == "pr-body" and not MODEL_RE.search(last):
-                rep.add("FAIL", "disclosure", "on a PR the closing sentence also names the models that wrote and reviewed it, "
-                        "from the proof page's per-step table")
+            # On a PR the sentence also names the models (user, 16 Dec: "it's still useful to say which models on the PRs")
+            # and at least one reviewer from another model family (user, 17 Dec).
+            if kind == "pr-body":
+                if not MODEL_RE.search(last):
+                    rep.add("FAIL", "disclosure", "on a PR the closing sentence also names the models that wrote and reviewed it, "
+                            "from the proof page's per-step table")
+                elif len(model_families(last)) < 2 or not REVIEW_WORD_RE.search(last):
+                    rep.add("FAIL", "disclosure", "on a PR the closing sentence must name at least one reviewer from another "
+                            "model family than the author's (user, 17 Dec)")
         elif not models:
             rep.add("FAIL", "disclosure", "end with one sentence 'Written with AI assistance: <what the AI did and what "
                     "was checked by hand>.' (the model for each step goes on the proof page)")
@@ -233,6 +258,9 @@ def check_trailer(text, kind, repo, rep):
                     "on %s%s" % (repo.slug, hint))
         elif m and not MODEL_RE.search(m.group(1)):
             rep.add("FAIL", "disclosure", "the parentheses at line %d name no model" % last_no)
+        elif m and CODE_CHANGE_RE.search(m.group(1)) and (len(model_families(m.group(1))) < 2 or not REVIEW_WORD_RE.search(m.group(1))):
+            rep.add("FAIL", "disclosure", "a comment announcing a code change at line %d must also name its cross-family review, "
+                    "not only text trimming (user, 17 Dec)" % last_no)
     elif kind == "mail":
         if not re.search(r"^Assisted-by:|AI assistance|Models used:", text, re.M | re.I):
             rep.add("WARN", "disclosure", "no AI disclosure (an Assisted-by: line or a sentence naming the models)")

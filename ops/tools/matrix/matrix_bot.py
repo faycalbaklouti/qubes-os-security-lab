@@ -208,8 +208,10 @@ MXID = r'@[a-z0-9._=-]+:[a-z0-9.-]+[a-z0-9]'
 
 
 def with_mark(text):
-    """Start the plain body with [agent]; a leading '# Title' becomes a bold title line."""
-    text = text.strip()
+    """Start the plain body with [agent]; a leading '# Title' becomes a bold title line.
+    Element Web renders neither <details> nor <summary> (user, 17 Dec), so a fold becomes a bold label line."""
+    text = re.sub(r'(?is)<details>\s*<summary>(.*?)</summary>', lambda m: '**' + m.group(1).strip() + '**', text)
+    text = re.sub(r'(?i)</?details>', '', text).strip()
     if text.startswith(MARK):
         return text
     first, _, rest = text.partition('\n')
@@ -599,7 +601,7 @@ def cmd_digest():
         parts += [f'- {t}' for t in groups[kind]]
     if groups['posted']:
         items = [f'- {t}' for t in groups['posted']]
-        parts += (['', '<details>', '', f'<summary>{len(items)} items</summary>', ''] + items + ['', '</details>']) if len(items) > 8 else items
+        parts += (['', f'**{len(items)} items**', ''] + items) if len(items) > 8 else items
     if parts:
         text = scrub(f'{MARK} **Just posted**\n\n' + '\n'.join(parts).strip())
         print(send(s['room'], text))

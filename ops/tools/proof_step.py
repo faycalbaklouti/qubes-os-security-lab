@@ -124,6 +124,31 @@ def hold(i, why):
     print(f'PROOF-HELD {i}: {why}', flush=True)
 
 
+# The 16 Dec bulk copy left 379 of 400 lab proof folders without their logs and screenshots, and 9 published pages
+# went out that way: a README must not be published while files it names are missing from its folder.
+EVIDENCE_CHECK = r'''
+import json, os, re, sys
+folder = sys.argv[1]
+text = open(os.path.join(folder, 'README.md'), errors='replace').read()
+refs = set()
+for m in re.finditer(r'\]\(([^)\s]+)\)', text):
+    t = m.group(1).split('#', 1)[0]
+    if t and not re.match(r'[a-z][a-z0-9+.-]*:', t) and not t.startswith(('/', '../')):
+        refs.add(t)
+for m in re.finditer(r'`((?:logs|traces|screenshots|raw|captures|video)/[^`\s]+)`', text):
+    refs.add(m.group(1).rstrip('.,;:'))
+print(json.dumps(sorted(r for r in refs if not os.path.exists(os.path.normpath(os.path.join(folder, r))))))
+'''
+
+
+def missing_evidence(folder):
+    p = ssh('aws', f'python3 - {shell_quote(folder)}', EVIDENCE_CHECK)
+    try:
+        return json.loads(p.stdout)
+    except ValueError:
+        return [f'(the check failed: {(p.stderr or p.stdout).strip()[-200:]})']
+
+
 def author_check(item, folder):
     lane = item.get('lane') or ''
     # Lanes sometimes write a sentence into proof_author_lane ("lane X (Claude Opus 5.5, 16 Dec): ..."): use only the lane name.
@@ -157,6 +182,11 @@ def prepare(i):
     readme = ssh('aws', f'head -n 5 {folder}/README.md').stdout
     if not readme:
         return hold(i, f'{folder}/README.md is missing')
+    missing = missing_evidence(folder)
+    if missing:
+        more = f' and {len(missing) - 6} more' if len(missing) > 6 else ''
+        return hold(i, f'{folder} lacks files its README names: {", ".join(missing[:6])}{more}; restore them (the lane work dir '
+                       f'on aws2 or the published tracker copy) or fix the README before it is published')
     author_lane, rhost, gchk = author_check(item, folder)
     if gchk != 'OK':
         return hold(i, f'lane {author_lane} on {rhost}: {gchk or "authorship check failed"}; its proof README needs a Claude pass '

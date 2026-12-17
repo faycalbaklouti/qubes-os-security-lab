@@ -11,7 +11,7 @@ RUNS = ps.R
 @pytest.fixture
 def lab(monkeypatch, tmp_path):
     files, pushes, held, rewrites, ready, checks = {}, [], {}, [], [], []
-    rechecks, released, verdicts = [], [], {}
+    rechecks, released, verdicts, missing = [], [], {}, {}
 
     def ssh(host, cmd, inp=None, timeout=300):
         out, code = '', 0
@@ -27,6 +27,8 @@ def lab(monkeypatch, tmp_path):
             out = files.get(cmd[4:], '')
         elif cmd.startswith('head -n 5 '):
             out = files.get(cmd[len('head -n 5 '):], '')
+        elif cmd.startswith('python3 - ') and inp == ps.EVIDENCE_CHECK:
+            out = json.dumps(missing.get(cmd.split(' ', 2)[2].strip("'"), []))
         elif cmd.startswith('python3 -c '):
             rewrites.append(json.loads(inp))
             out = '[]'
@@ -59,7 +61,7 @@ def lab(monkeypatch, tmp_path):
     def main(ids):
         ready[:] = ids
         ps.main()
-    main.checks, main.rechecks, main.released, main.verdicts = checks, rechecks, released, verdicts
+    main.checks, main.rechecks, main.released, main.verdicts, main.missing = checks, rechecks, released, verdicts, missing
     return add, main, pushes, held, rewrites
 
 
@@ -133,3 +135,14 @@ def test_a_refused_folder_holds_only_its_own_item(lab, capsys):
     assert pushes == [['good', 'bad'], ['good'], ['bad']]
     assert [r['item'].rsplit('/', 1)[1] for r in rewrites] == ['A.json']
     assert list(held) == [f'{ps.Q}/held/B.md'] and 'PROOF-BATCH-FAIL 2 items' in capsys.readouterr().out
+
+
+def test_a_folder_missing_files_its_readme_names_is_held_and_not_published(lab):
+    add, main, pushes, held, rewrites = lab
+    add('A', 'L1', 'complete')
+    add('B', 'L2', 'gutted')
+    main.missing[f'{RUNS}/L2/proof-for-publish/gutted'] = ['logs/before.log', 'screenshots/after.png']
+    main(['A', 'B'])
+    assert pushes == [['complete']]
+    assert 'logs/before.log, screenshots/after.png' in held[f'{ps.Q}/held/B.md']
+    assert f'{ps.Q}/held/A.md' not in held

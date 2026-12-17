@@ -91,6 +91,7 @@ FILES = {  # local path -> repo path
     f'{HOME}/sec/ledger/radicle/sync-lfs.sh': 'ops/tools/radicle/sync-lfs.sh',
     f'{HOME}/sec/ledger/radicle/sync-backups.sh': 'ops/tools/radicle/sync-backups.sh',
     f'{HOME}/sec/ledger/radicle/sync-perf-review.sh': 'ops/tools/radicle/sync-perf-review.sh',
+    f'{HOME}/sec/ledger/radicle/seed-boost.sh': 'ops/tools/radicle/seed-boost.sh',
     f'{HOME}/sec/ledger/run_lane2.sh': 'ops/tools/run_lane2.sh',
     f'{HOME}/sec/ledger/briefs/SEC-WRITER.template.md': 'ops/tools/SEC-WRITER.template.md',
     f'{HOME}/sec/ledger/resume_when_idle.sh': 'ops/tools/resume_when_idle.sh',
@@ -391,6 +392,7 @@ def secret_bundle():
     # verbatim user messages from before 9 Dec: only in the 8 Dec backup, so not regenerable from the transcript backups
     files += [f'{HOME}/sec/ledger/{n}' for n in ('past-user-messages-pre-1209.md', 'past-user-messages-pre-1209.jsonl',
                                                   'pre-1209-instructions-delta.md')]
+    files += [f'{HOME}/desktop-plus/github-work.user.js']  # GitHub Work userscript: unlisted distribution, only in the encrypted bundle
     extra = {os.path.join(ORCH, 'RAD-PASSPHRASE.txt'): 'radicle/RAD-PASSPHRASE.txt'}
     files = [p for p in files if os.path.isfile(p)]
     gpg_sec = subprocess.run(['gpg', '--batch', '--armor', '--export-secret-keys', 'C639016166787AC6'],

@@ -86,6 +86,7 @@ Contents of the current bundle:
 - `home/user/sec/ledger/past-user-messages-pre-1209.md`
 - `home/user/sec/ledger/past-user-messages-pre-1209.jsonl`
 - `home/user/sec/ledger/pre-1209-instructions-delta.md`
+- `home/user/desktop-plus/github-work.user.js`
 - `radicle/RAD-PASSPHRASE.txt`
 - `gpg/C639016166787AC6.secret.asc`
 - `gpg/C639016166787AC6.public.asc`

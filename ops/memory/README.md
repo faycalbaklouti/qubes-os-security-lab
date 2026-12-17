@@ -10,7 +10,7 @@ room (`people/`). `ops/tools/ops_sync.py` refreshes the snapshot from the agent'
 Left out, so that nothing private is published:
 
 - entries that quote private mail or name someone we wrote to by private mail, and entries with cost or account data
-  (31 entries in all; the table below gives the count per file);
+  (32 entries in all; the table below gives the count per file);
 - the notes on 3 people whose notes come from private mail or from a source that isn't recorded;
 - the time-boxed run state (`system/current-run.md`, `reference/runs/`), the cost and account notes
   (`reference/cost-accounting.md`) and one note on a finding.
@@ -47,6 +47,7 @@ for the person the agent will work for: it is the agent's card of that person.
 | `notes/facts/core-admin-test-recipes.md` | 0 |
 | `notes/facts/exp-u27-ver-operational-facts.md` | 0 |
 | `notes/facts/lab-speed-and-shared-lab-recipes.md` | 0 |
+| `notes/facts/public-ops-publishing.md` | 1 |
 | `notes/facts/upstream-delta-method.md` | 0 |
 | `people/arkenoi/card.md` | 0 |
 | `people/arkenoi/observations.md` | 0 |
