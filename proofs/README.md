@@ -510,3 +510,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | alex-schose/qubes-mcp | qubes-mcp 1.2.0: test record for three reports | see README | [README.md](alex-schose__qubes-mcp__v1.2.0-review/README.md) |
 | QubesOS/qubes-issues#6768 | A qube popup can hide the qrexec confirmation prompt while the prompt keeps the focus | see README | [README.md](QubesOS__qubes-issues__6768-prompt-under-qube-popup/README.md) |
 | QubesOS/qubes-builder-gentoo#15 | Gentoo stage3 and Portage checks with sqv: QubesOS/qubes-builder-gentoo#15 and its qubes-builderv2 companion | see README | [README.md](QubesOS__qubes-builder-gentoo__15-sqv/README.md) |
+| security@xenproject.org | Xen 4.22 with FRED: a PV guest can receive other domains' page-fault addresses | see README | [README.md](xen__x86-fred-eretu-event-leak/README.md) |
