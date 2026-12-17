@@ -1,11 +1,11 @@
 {
  "__typename": "PullRequest",
  "number": 15,
- "title": "prepare-chroot-base: verify the stage3 detached signature [sec:low]",
- "body": "Gentoo template builds use plain HTTP by default. An attacker on the download path controls the stage3 list, tarball and signed checksum file. They can bypass the signature check and have the build extract their own tarball as root into the template. I showed this in qubes-builderv2's Fedora executor image: `main` extracted a dummy tarball that Gentoo never signed.\n\nNo R4.3 template repository lists a Gentoo template. The stage3 check must also work at all. In a new qubes-builderv2 Fedora executor container it currently fails for every stage3, before anything is extracted, because gpg 2.4 there ignores the script's keyring option. The check works where root's GnuPG home exists before the build, or with a gpg that doesn't default to keyboxd, such as Ubuntu's.\n\nThe build verifies the clearsigned digests file but trusts SHA512 lines from the whole file, including those appended after the signature. Gentoo's signed stage3 list has no SHA512 section of its own. Served as the digests file, it passes both checks with an appended hash.\n\nThe build now downloads the detached signature that Gentoo publishes next to each stage3 and verifies the tarball against it, as it already does for the Portage snapshot.  The build passes both full paths so gpg won't read a name starting with a dash from the unverified stage3 list as an option. A mirror set in `GENTOO_DISTFILES` must now serve the `.asc` instead of the `.DIGESTS`, which Gentoo mirrors already do.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI used qubes-builderv2's podman executor with an image built from its Fedora Dockerfile and created root's GnuPG home before the build. A local server stood in for distfiles.gentoo.org and served Gentoo's signed stage3 list plus the dummy tarball's hash as `.DIGESTS`. `main` extracted it. With the fix the build refused it, whether the server gave Gentoo's real signature, the forged file as the signature, no signature, or a list naming the stage3 `--help`. `./qb -t gentoo-minimal template prep` verified and extracted the real stage3 on `main` and with the fix. The fix also did so with `GENTOO_DISTFILES=https://gentoo.osuosl.org`. All three runs stopped at the Portage snapshot download due to a separate file name bug. I didn't test the Qubes executor or a full template build, and all logs, scripts and image layers are on https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-builder-gentoo__15-detached-signature/README.md.\n\n</details>\n\n<details><summary>Decisive lines</summary>\n\nBefore, `main`:\n```text\ngpg: Good signature from \"Gentoo Linux Release Engineering (Automated Weekly Release Key) <email>\" [expired]\nstage3-amd64-systemd-20261213T170451Z.tar.xz: OK\n  --> Extracting Gentoo gentoo stage3...\n### install dir: MODIFIED present\n```\n\nAfter, with Gentoo's real `.asc`:\n```text\ngpg: BAD signature from \"Gentoo Linux Release Engineering (Automated Weekly Release Key) <email>\" [expired]\n    --> Wrong signature for stage3-amd64-systemd-20261213T170451Z.tar.xz\n### install dir: MODIFIED absent\n```\n\nNormal use, with the real files:\n```text\ngpg: Good signature from \"Gentoo Linux Release Engineering (Automated Weekly Release Key) <email>\" [expired]\n  --> Extracting Gentoo gentoo stage3...\n  --> Downloading latest Portage...\n```\n\n</details>\n\nFixes QubesOS/qubes-issues#11386\n\nWritten with AI assistance: AI agents found the bug, wrote the patch and this description and ran the tests in a qubes-builderv2 container, and nothing was checked by hand (models: code by Claude Opus 5.5; text by Claude Fable 5.1 and Claude Opus 5.5; review by Claude Opus 5.5, GPT 6.3 Astra and Gemini 4 Neon).\n",
+ "title": "prepare-chroot-base: verify stage3 and Portage with sqv [sec:low]",
+ "body": "An attacker on the network path of a Gentoo template build can get a stage3 tarball that Gentoo never signed past the signature check. The build then extracts it as root into the template's root image. I showed this in the qubes-builderv2 Fedora 42 executor image: with root's GnuPG home created before the build, `main` extracted a dummy tarball behind a forged `.DIGESTS`. By default, the stage3 list, the tarball and its `.DIGESTS` come over plain HTTP from distfiles.gentoo.org. Only users who build a Gentoo template themselves are affected, because no R4.3 template repository lists one.\n\nThe script verifies the signature of the clearsigned `.DIGESTS` but takes SHA512 lines from the whole file, including lines appended after the signed part.\n\nThe script now checks Gentoo's detached signature for the stage3, as it already does for the Portage snapshot. Both checks use `sqv` with the Gentoo key file instead of importing the keys into GnuPG. The first commit copies Gentoo's current `sec-keys/openpgp-keys-gentoo-release` 20260125 verbatim. The old keys expired in 2020 and 2022. Unlike gpg, `sqv` rejects signatures from expired keys. `sqv` also needs no GnuPG directory. In a new builder container, `main` fails for every stage3, because GnuPG 2.4 turns on keyboxd and ignores the keyring option.\n\n- The fix needs https://github.com/QubesOS/qubes-builderv2/pull/277, which adds `sequoia-sqv` to the executor images. Without it, the build stops at the stage3 check with \"sqv: command not found\", before anything is extracted.\n- Until `keys/` is updated, `sqv` will reject signatures made after 2028-07-01.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI used qubes-builderv2's Fedora 42 podman executor with the companion change. A local web server stood in for distfiles.gentoo.org. In a new container, the fixed build refused the forged `.DIGESTS`, a missing or forged `.asc`, a stage3 list naming the file `--help`, and a stage3 or Portage snapshot with one byte changed. It extracted none of the refused files. Reverting the fix restored extraction of the dummy. `./qb -t gentoo-minimal template prep` verified and extracted the stage3 and the Portage snapshot and reached the first package build, where I stopped it, while `main` in the same image stopped at \"No public key\". I didn't test a full template build or the Qubes executor, and the qb runs carried a separate one-line fix for the Portage snapshot download, which currently stops every build. Logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/59175e0a9b9a29aaa39ba43a574f48e86c69aa63/proofs/QubesOS__qubes-builder-gentoo__15-sqv/README.md.\n\n</details>\n\n<details><summary>Before, main, forged .DIGESTS</summary>\n\n```text\ngpg: Good signature from \"Gentoo Linux Release Engineering (Automated Weekly Release Key) <email>\" [expired]\nstage3-amd64-systemd-20261213T170451Z.tar.xz: OK\n  --> Extracting Gentoo gentoo stage3...\n### install dir: MODIFIED present\n```\n\n</details>\n\n<details><summary>After, forged .DIGESTS</summary>\n\n```text\n  --> Verifying Gentoo gentoo stage3...\nVerifying signature:\n           Message has been manipulated\n    --> Wrong signature for stage3-amd64-systemd-20261213T170451Z.tar.xz\n### install dir: MODIFIED absent\n```\n\n</details>\n\n<details><summary>After, normal template prep</summary>\n\n```text\n  --> Verifying Gentoo gentoo stage3...\n13EBBDBEDE7A12775DFDB1BABB572E0E2D182910\n  --> Extracting Gentoo gentoo stage3...\n  --> Verifying latest Portage...\nDCD05B71EAB94199527F44ACDB6B8C1F96D8BF6D\nportage-20261216.tar.bz2: OK\n>>> Emerging (1 of 31) media-fonts/liberation-fonts-2.1.5::gentoo\n```\n\n</details>\n\nFixes QubesOS/qubes-issues#11386\nRequires: https://github.com/QubesOS/qubes-builderv2/pull/277\n\nWritten with AI assistance: AI agents found the bug, Claude Opus 5.5 wrote the patch and this description and ran the tests in qubes-builderv2 podman containers, GPT 6.3 Astra and Gemini 4 Neon reviewed them, and nothing was checked by hand.\n",
  "state": "OPEN",
  "createdAt": "2026-12-11T20:39:30Z",
- "updatedAt": "2026-12-17T00:15:14Z",
+ "updatedAt": "2026-12-17T02:28:48Z",
  "url": "https://github.com/QubesOS/qubes-builder-gentoo/pull/15",
  "author": {
   "login": "faycalbaklouti"
@@ -54,12 +54,22 @@
     "updatedAt": "2026-12-17T00:15:14Z",
     "url": "https://github.com/QubesOS/qubes-builder-gentoo/pull/15#issuecomment-7790196239",
     "body": "`sequoia-sqv` in the images is a good idea."
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-17T02:28:48Z",
+    "updatedAt": "2026-12-17T02:28:48Z",
+    "url": "https://github.com/QubesOS/qubes-builder-gentoo/pull/15#issuecomment-7792864269",
+    "body": "https://github.com/QubesOS/qubes-builderv2/pull/277 adds `sequoia-sqv` to the Fedora executor images and the Qubes executor package list. That PR must merge first. This PR now uses `sqv` to check stage3 and the Portage snapshot against Gentoo's current release keys instead of the expired 2020 copies in `keys/`. The binary host check still uses gpg because Fedora's default `sqv` policy rejects the key's SHA-1 self-signatures.\n\nWritten with AI assistance (code, tests, proof and reply by Claude Opus 5.5, reviews and cuts by GPT 6.3 Astra and Gemini 4 Neon).\n"
    }
   ]
  },
  "isDraft": false,
  "headRefName": "fix/gentoo-digests-gpg-decrypt",
- "headRefOid": "b5756abc3267641322f100f8f8ea9de3ed593229",
+ "headRefOid": "18fb2085395577d1e2a98b2f2ccc5efd645feba2",
  "baseRefName": "main",
  "mergeable": "MERGEABLE",
  "reviews": {
@@ -69,10 +79,22 @@
   "nodes": [
    {
     "commit": {
-     "oid": "b5756abc3267641322f100f8f8ea9de3ed593229",
-     "messageHeadline": "prepare-chroot-base: verify the stage3 detached signature",
-     "message": "prepare-chroot-base: verify the stage3 detached signature\n\nAnyone who can change the plain-HTTP download could make the build\nextract a stage3 tarball of their own as root. The stage3 check\nverified the signature of the clearsigned .DIGESTS file, but then took\nSHA512 lines from the whole file, so a hash line appended after the\nsignature was trusted.\n\nVerify the tarball against the detached signature that Gentoo\npublishes next to it, as the script already does for the Portage\nsnapshot. Pass both files with their full path. The file name comes\nfrom the stage3 list, which isn't verified, and gpg would read a name\nstarting with a dash as an option.\n\nFixes QubesOS/qubes-issues#11386",
-     "authoredDate": "2026-12-16T04:01:03Z",
+     "oid": "40bb6d2c7d36552d14ce31edc9b42ccc786e0bec",
+     "messageHeadline": "keys: update the Gentoo release keys",
+     "message": "keys: update the Gentoo release keys\n\nThe copies in gentoo-release.asc.20200704 expired in 2020 and 2022.\nTake version 20260125 of the same file from Gentoo's\nsec-keys/openpgp-keys-gentoo-release package. The SHA512 of its\ndistfile, gentoo-release.asc.20260125.gz, matches the Manifest in the\nGentoo repository. Its keys expire on 2028-07-01.",
+     "authoredDate": "2026-12-17T01:24:20Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   },
+   {
+    "commit": {
+     "oid": "18fb2085395577d1e2a98b2f2ccc5efd645feba2",
+     "messageHeadline": "prepare-chroot-base: verify stage3 and Portage with sqv",
+     "message": "prepare-chroot-base: verify stage3 and Portage with sqv\n\nA network attacker could make a Gentoo template build extract a stage3\ntarball of their own as root. The script verifies the signature of the\nclearsigned .DIGESTS file but takes SHA512 lines from the whole file,\nincluding lines appended after the signed part.\n\nVerify the tarball against the detached signature that Gentoo\npublishes next to it, as the script already does for the Portage\nsnapshot, and check both signatures with sqv. Unlike gpg, sqv rejects\nthe Gentoo signatures when given the expired 2020 key copies, and with\nthe default Fedora policy it rejects DSA-1024 signatures. It also\nneeds no GnuPG directory: in a new Fedora builder container, GnuPG 2.4\nturns on keyboxd for root and then ignores the keyring option. Mark\nthe end of the options before the file names, which come from\nunverified listings.\n\nFixes QubesOS/qubes-issues#11386",
+     "authoredDate": "2026-12-17T01:24:37Z",
      "author": {
       "name": "faycalbaklouti",
       "email": "133955468+faycalbaklouti@users.noreply.github.com"
@@ -84,9 +106,19 @@
  "files": {
   "nodes": [
    {
+    "path": "keys/gentoo-release.asc.20200704",
+    "additions": 0,
+    "deletions": 421
+   },
+   {
+    "path": "keys/gentoo-release.asc.20260125",
+    "additions": 313,
+    "deletions": 0
+   },
+   {
     "path": "prepare-chroot-base",
-    "additions": 2,
-    "deletions": 8
+    "additions": 4,
+    "deletions": 11
    }
   ]
  },

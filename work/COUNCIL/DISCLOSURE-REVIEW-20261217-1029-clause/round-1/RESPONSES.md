@@ -1,0 +1,10 @@
+# RESPONSES: council DISCLOSURE-REVIEW-20261217-1029-clause, round 1 (reply, cut-only)
+
+Artifact: comment 7788648817 on QubesOS/qubes-core-admin#1029, the posted bytes (sha256 ab0e6e55aba4f9e45fc44792dc3b1b9165112e81605d5e6416a5224554050092). The clause that Claude Fable 5.1 reworded after the last round is the subject of this review.
+Critic: openai/gpt-6.3-astra (cut and reader), another family than the writer. RESULT: clean (the reader restated the lead and what the change does).
+
+- Cut 1: REPLACE "that removes and adds the vif of the stubdomain together with the guest's vif on NIC hotplug" WITH "that detaches and reattaches the stubdomain and guest vifs together on NIC hotplug". Rejected. The patch adds the stubdomain's vif when a NIC is hot-added and removes it when the NIC is hot-removed: its subject is "libxl: add and remove the stubdomain's vif on NIC hotplug" (RESUBMIT-V3-core-admin-1029/0633-libxl-add-and-remove-the-stubdomain-s-vif-on-NIC-hot.patch). "Detaches and reattaches" describes a reconnect done in one step, which the patch doesn't do. The posted clause is accurate, and the reader understood it ("libxl reconnect both network interfaces together"). Also, marmarek and ben can read the posted comment, and an edit for length alone adds nothing for them.
+- Reader answers 5 and 7 are about the refusal in #1029 and the design question the comment asks. They aren't about the clause, and the comment already leaves that decision to the maintainers.
+- Disclosure: "reply drafted by Claude Fable 5.1, trimmed by GPT 6.3 Astra". GPT 6.3 Astra cut the text before the clause was reworded, and has now reviewed the final wording, clause included, with a clean result. Its one proposed cut is rejected for the reason above. So the sentence matches the record, and the patch credit ("patches and test scripts by Claude Fable 5.1, reviewed by GPT 6.3 Astra") matches the shape rounds on the pushed trees (qubes-vmm-xen#231 tree 6f801749, stubdom-linux#78 tree fadc6a4f).
+
+Decision: the reworded clause now has its cross-family review, and the result is clean. No comment-edit is queued.

@@ -1,0 +1,193 @@
+===== user-allowlist-check README
+# openqa-tests-qubesos: the allow-list check of advisory 75 on a stand-in unit
+
+[Advisory 75][adv] reads the allow-list from the environment of the running trigger API in its first check under
+"Am I affected?". I ran that command in seven cases on a stand-in: a transient systemd unit that loads an
+environment file the way the unit of the trigger API does. No openQA server took part.
+
+[adv]: ../../advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md
+
+## What the log shows
+
+`allowlist-standin.log` is the output of `allowlist-standin.sh`. The unit under test runs a `sleep` command and
+loads an optional environment file, as the unit of the API loads `/etc/default/gitlab-api`. The command is the
+one in the advisory, with the unit name changed.
+
+These are the seven cases and what the command printed. The number at the end is the exit status of `grep`.
+
+1. The file holds `USER_ALLOWLIST=login-one login-two`: that line, 0.
+2. The file holds `USER_ALLOWLIST=`: that line, 0.
+3. The line is commented out: nothing, 1.
+4. There is no environment file: nothing, 1.
+5. A file with a value appears while the unit runs, and the unit is not restarted: nothing, 1.
+6. The unit is restarted: that value, 0.
+7. The unit is stopped: the shell error `cannot open /proc/0/environ`, 1.
+
+So a line in the file is not enough. The value shows only after the unit starts with the line in place, and
+an empty value shows as empty. The advisory says, from the code, that the API enforces the list only when
+the value is not empty. This run shows only what the command prints.
+
+## Setup
+
+Ubuntu 24.04 with systemd 255, run as root on 15 December 2026. The log starts with the date, the boot ID and
+the systemd version. Kernel samepage merging was on, and the result does not depend on timing or memory.
+
+## Run it again
+
+As root, on a machine with systemd:
+
+```sh
+sh allowlist-standin.sh
+```
+
+The script starts and stops a transient unit named `allowlist-standin`, writes `/run/allowlist-standin.env` and
+removes that file at the end.
+
+## Not tested
+
+- No openQA server and no uwsgi took part. The real unit starts uwsgi as its main process, and the command
+  reads the environment of that process.
+- Nothing here shows whether an `openQArun` comment is accepted or refused.
+
+## Files
+
+- `allowlist-standin.sh`: the script.
+- `allowlist-standin.log`: its output. No name was replaced.
+
+Models used: the need for this check was raised in review by Claude Opus 5.5, Gemini 4 Carbon and Gemini 4 Neon, script by Claude Fable 5.2, changed and run by Claude Fable 5.1, text by Claude Fable 5.1, corrections by Claude Opus 5.5, review of the text by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5.
+
+Written with AI assistance.
+===== allowlist-standin.sh (head)
+#!/bin/sh
+# Stand-in for the "Am I affected?" check of the advisory: a transient systemd unit that
+# loads an environment file the way api/gitlab-api.service does (EnvironmentFile=-...),
+# and the command from the advisory run against it. Not an openQA server.
+set -u
+U=allowlist-standin
+F=/run/allowlist-standin.env
+
+check() {
+    tr '\0' '\n' < /proc/$(systemctl show -p MainPID --value "$U")/environ | grep '^USER_ALLOWLIST='
+    echo "exit status of grep: $?"
+}
+
+start_unit() {
+    systemctl stop "$U" 2>/dev/null
+    systemctl reset-failed "$U" 2>/dev/null
+    systemd-run --quiet --unit="$U" -p Type=exec -p EnvironmentFile=-"$F" /bin/sleep 300
+}
+
+echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+echo "boot_id: $(cat /proc/sys/kernel/random/boot_id)"
+echo "systemd: $(systemctl --version | head -1)"
+echo "unit under test: transient $U, /bin/sleep with EnvironmentFile=-$F"
+echo
+
+echo "=== case 1: two logins, no quotes"
+printf 'USER_ALLOWLIST=login-one login-two\n' > "$F"
+start_unit
+check
+
+echo "=== case 2: empty value"
+printf 'USER_ALLOWLIST=\n' > "$F"
+start_unit
+check
+
+echo "=== case 3: commented-out line"
+printf '#USER_ALLOWLIST=login-one\n' > "$F"
+start_unit
+check
+
+echo "=== case 4: no environment file"
+rm -f "$F"
+start_unit
+check
+
+echo "=== case 5: file changed, service not restarted"
+printf 'USER_ALLOWLIST=login-one\n' > "$F"
+check
+
+echo "=== case 6: after the restart"
+start_unit
+check
+
+echo "=== case 7: service stopped"
+systemctl stop "$U"
+systemctl reset-failed "$U" 2>/dev/null
+echo "MainPID of the stopped unit: $(systemctl show -p MainPID --value "$U")"
+check
+
+echo "=== cleanup"
+===== git log of that proof
+4b81bcece 2026-12-15T17:28:25+00:00 findings: write up exp-u46
+===== EXP-U46 grep
+/srv/qubes-lab/runs/completion-20261212/FINDINGS-EXP-U46/SUMMARY.md:12:| 1 | openQA trigger API: symlinks in the repo archive of a pull request reach files of the openQA server | Confirmed on a real openQA instance, `sec:low`. Fix is QubesOS/openqa-tests-qubesos#70 (ours, open, no comment or review in the 15 Dec 13:08 UTC snapshot) | `advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-t
+/srv/qubes-lab/runs/completion-20261212/FINDINGS-EXP-U46/SUMMARY.md:86:  `USER_ALLOWLIST`, restart, check again; or apply the patch as `geekotest` and restart) and the function check.
+/srv/qubes-lab/runs/completion-20261212/FINDINGS-EXP-U46/SUMMARY.md:88:  allow-listed Qubes members can trigger it." That holds only where `USER_ALLOWLIST` has a value; by default any
+/srv/qubes-lab/runs/completion-20261212/FINDINGS-EXP-U46/SUMMARY.md:108:  The code accepts the comment from any GitHub user unless `USER_ALLOWLIST` has a value. The advisory states the
+/srv/qubes-lab/runs/completion-20261212/FINDINGS-EXP-U46/SUMMARY.md:115:  "Advisory 75"), `proofs/QubesOS__openqa-tests-qubesos__user-allowlist-check/README.md` (title, first sentence and
+/srv/qubes-lab/runs/completion-20261212/FINDINGS-EXP-U46/SUMMARY.md:140:  `run_test_pr()`; after round 6: the answers of that branch, HTTP 400 and HTTP 404, the default trigger token,
+/srv/qubes-lab/runs/completion-20261212/FINDINGS-EXP-U46/SUMMARY.md:142:  `run_test_pr()`).
+/srv/qubes-lab/runs/completion-20261212/FINDINGS-EXP-U46/NOTES.md:26:Checks redone in attempt 5: unzip calls blame to 500709be (2024-06-15), no later change; user_allowlist default None, enforced only when truthy (lines 40, 149-154, 416-419); unit EnvironmentFile=-/etc/default/gitlab-api, ExecStart uwsgi, User=geekotest; patch on 75ca7bdb gives tree e407fbde (+47/-26), PR #70 head 077adcd1 with th
+/srv/qubes-lab/runs/completion-20261212/FINDINGS-EXP-U46/NOTES.md:32:Checked for the round-4 fixes (this host, 15 Dec): common.py STAGES lines 32-41 (prep, no source stage); cache/chroot readers are source_rpm (prep, lines 247-258) and build_rpm/deb/archlinux, not the other source plugins or Windows; qubes-continuous-integration 47b178b8 names no secret-like variable except GITHUB_API_TOKEN in scr
+/srv/qubes-lab/runs/completion-20261212/FINDINGS-EXP-U46/NOTES.md:37:2026-12-15T14:19Z: round 7 clean (3 valid: Astra, Neon, Carbon all ready). Fixed two non-blocking points: the advisory now says where the two unzip calls are (run_test() line 346, run_test_pr() line 573), and the audit page names PR_LABEL with both answers (400, 404). 2 files, +6 -5, 886 to 887 lines; round8-delta.diff; docs.patc
+/srv/qubes-lab/runs/completion-20261212/EXP-U46-ver/SUMMARY.md:21:- **Revised fix `f6e79b1dc0cc948ab9257554a24c72f44915bf1c`:** replaces external `unzip`/`find` with stdlib `zipfile` validation + extraction into a mode-`0700` staging dir under `TARGET_REPO_DIR` with `finally` cleanup, allowing only relative regular-file symlinks whose lexical walk never leaves `repo/`, and publishing atomically vi
+/srv/qubes-lab/runs/completion-20261212/FINDINGS-EXP-U46/EVIDENCE.md:19:| Twelve repositories by default; the commenter is checked only when `USER_ALLOWLIST` is set (default: not set); the test instance set it | `SR/openqa-tests-qubesos/api/gitlab_api.py` lines 37, 40, 149-154, 416-419; `.../openqa-stack/scripts/setup.sh` line 116; unit file `api/gitlab-api.service` (`EnvironmentFile`) |
+/srv/qubes-lab/runs/completion-20261212/FINDINGS-EXP-U46/EVIDENCE.md:28:| The API calls `unzip` in two places: for a run that a CI job requests and for an `openQArun` comment | `SR/openqa-tests-qubesos/api/gitlab_api.py` line 346 in `run_test()` (route `/api/run_test`, lines 299-300) and line 573 in `run_test_pr()` (line 489) |
+/srv/qubes-lab/runs/completion-20261212/FINDINGS-EXP-U46/EVIDENCE.md:38:| The allow-list check reads the environment of the running service; the seven stand-in cases | `T/proofs/QubesOS__openqa-tests-qubesos__user-allowlist-check/allowlist-standin.log` and `.sh`; unit file `SR/openqa-tests-qubesos/api/gitlab-api.service` (`EnvironmentFile=-`, `ExecStart=/usr/sbin/uwsgi`, `User=geekotest`) |
+/srv/qubes-lab/runs/completion-20261212/FINDINGS-EXP-U46/EVIDENCE.md:79:| CI: `publish:repo` archives `repo`, generated key; caches from `main` of the builder; job token and branch allow-list | `SR/qubes-continuous-integration/devel/gitlab-base.yml` lines 164-180; `scripts/gitlab-chrootv2` line 13; `scripts/start-openqa-repo`; `gitlab_api.py` lines 186-221 |
+/srv/qubes-lab/runs/completion-20261212/FINDINGS-EXP-U46/EVIDENCE.md:80:| The GitLab templates and the scripts they call name no secret apart from the job token; `scripts/gitlab-deploy` is a Travis script that reads `GITHUB_API_TOKEN`, and no file calls it | `git -C SR/qubes-continuous-integration grep -nE '[$][{]?[A-Za-z_]*(TOKEN\|KEY\|SECRET\|PASS\|CRED\|PRIVATE)' 47b178b8` lists only `scripts/g
+===== canary-download mentions in tracker
+===== canary mentions in advisories
+/srv/qubes-lab/tracker/advisories/01-in-qubes-threat-model-qsb/01-HIGH-dom0-kernel-xen-blkback-uaf.md:139:- **What the proof shows:** In plain English: the `dom0` block driver touched two 4-byte counters (`+960` and `+964`) on a freed `xenbus_device` structure, not a function pointer. Disassembly of
+/srv/qubes-lab/tracker/advisories/01-in-qubes-threat-model-qsb/README.md:25:> **Program Counter (`PC` / `RIP`) control proofs ([Trace 46](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)):** Across the analyzed findings in all 15 pages that were in this folder at the time (the 9 
+/srv/qubes-lab/tracker/advisories/01-in-qubes-threat-model-qsb/06-MEDIUM-xen-netback-multiqueue-mcast-double-free-and-panics.md:125:- **What the proof shows:** In plain English: an untrusted guest could crash its network qube, not run code in it. Disassembly across three compiled `xen-netback.ko` bi
+/srv/qubes-lab/tracker/advisories/01-in-qubes-threat-model-qsb/00a-HIGH-xen-ioreq-p2m-host-page-uaf.md:120:- **What the proof shows:** Disassembling all 11 `ioreq` lifecycle symbols in `xen-syms` (`823` instructions) and inspecting `struct ioreq_server` / `struct ioreq_page` via DWARF `pahole -E` co
+/srv/qubes-lab/tracker/advisories/01-in-qubes-threat-model-qsb/08-MEDIUM-gui-daemon-override-redirect-three-side-frame-clip-and-qube-name-cover.md:330:- **What the proof shows:** In plain English: these GUI daemon and window-manager bugs affect window borders, clipboard state, or cause a clean `exit
+/srv/qubes-lab/tracker/advisories/01-in-qubes-threat-model-qsb/02-HIGH-gui-daemon-override-redirect-border-bypass.md:118:- **What the proof shows:** In plain English: these GUI daemon and window-manager bugs affect window borders, clipboard state, or cause a clean `exit(1)` — none of them corrupts
+/srv/qubes-lab/tracker/advisories/retracted/RETRACTED-00c-CRITICAL-xen-hvm-grant-p2m-type-safety-and-vcpu-time-uaf.md:69:| `11327-01`, the grant bug of XSA-543 | Class D before the fix: `classD_grantor_canary = 1` in the model, `0` after the fix. |
+/srv/qubes-lab/tracker/advisories/retracted/RETRACTED-00c-CRITICAL-xen-hvm-grant-p2m-type-safety-and-vcpu-time-uaf.md:82:For `11327-01` (`replace_grant_p2m_mapping`, upstream XSA-543 and QSB-126) the result differs. Before the fix, an HVM or PVH guest keeps a stale EPT and IOMMU mapping, writable by
+/srv/qubes-lab/tracker/advisories/retracted/RETRACTED-00c-CRITICAL-xen-hvm-grant-p2m-type-safety-and-vcpu-time-uaf.md:84:In a standalone build of upstream C `xenstored`, a use-after-free on soft reset can reach `talloc_chunk::destructor` at `-0x20` (`canary_hits = 1`). On Qubes OS 4.3.2 that path is
+/srv/qubes-lab/tracker/advisories/retracted/RETRACTED-00c-CRITICAL-xen-hvm-grant-p2m-type-safety-and-vcpu-time-uaf.md:86:The runs after the fixes cover `11327-01..09`, `h10-02` and `11327-xenstored`, plus `p1/0010,0017,0018`. All `11/11` subtests of the proof for this report pass, and so does `M6b-1
+===== L5b pkg_hashes canary
+205:          "/etc/apparmor.d/usr.libexec.systemcheck.canary": "9be6ba9495f5f80248206eaed838c18afdcc454c3cb69b02d36aebd9135476e6",
+239:          "/usr/libexec/systemcheck/canary-download": "6d7808064b029eaf5ad51af4c8694d86f67ea4f70e25f16815a6bccd7342c112",
+265:          "/usr/libexec/systemcheck/canary-daemon": "7cc20f4bb1c31deaedc1d32bed8b5ebe5c80eaa64b6bf65eb7f6f7f1d464400b",
+===== SH-RUST tfc lead
+# Lead: maqp/tfc installer requirements pin vulnerable cryptography==46.0.6 wheel (GHSA-537c-gmf6-5ccf) and urllib3/certifi/idna
+
+- **Plausible severity:** Low (third-party community tool; requires PyPI wheel installation from the pinned requirements files)
+- **Detected by:** `osv-scanner` and `pip-audit`
+- **Known-finding check:** 0 matches for `GHSA-537c-gmf6-5ccf`, `PYSEC-2026-36`, or `requirements.txt` dependency CVEs in `/srv/qubes-lab/tracker/advisories/` (Advisory 55 audited TFC Python code, not its pinned PyPI wheels).
+
+## Code reference
+
+- Repository: `maqp/tfc` (`master` `ab76f2d8a829`)
+- Manifests:
+  - `install/requirements.txt`: pins `cryptography==46.0.6` (`GHSA-537c-gmf6-5ccf`: statically linked vulnerable OpenSSL per OpenSSL advisory `20260609.txt`; `GHSA-p423-j2cm-9vmq` / `PYSEC-2026-36`: non-contiguous buffer overflow on Python >3.11; plus PKCS#7/X.509 advisories `PYSEC-2026-3552..3554`).
+  - `install/requirements-relay.txt`: pins `cryptography==46.0.6`, `urllib3==2.6.3` (`PYSEC-2026-141/142/4175/4176/4177`), `certifi==2026.2.25` (`PYSEC-2026-4320`: compromised emSign root CA), `idna==3.11` (`PYSEC-2026-215`).
+- Usage: `src/common/crypto/algorithms/x448.py:19` imports `cryptography.hazmat.primitives.asymmetric.x448` directly for cross-qube / endpoint key exchange.
+- Note on Rust extension: `reed_solomon/Cargo.lock` pins `<email>` (`RUSTSEC-2026-0176`, `RUSTSEC-2026-0177`), which we triaged as **not reachable** because `reed_solomon/src/lib.rs` does not use `PyList`/`PyTuple` `nth`/`nth_back` iterators or `PyCFunction::new_closure`.
+
+## Data path from the other qube / network
+
+1. TFC installs Python dependencies from `install/requirements.txt` (in Transmitter/Receiver qubes) and `install/requirements-relay.txt` (in the network-facing Relay qube).
+2. The Receiver and Transmitter qubes pass untrusted X448 public keys received via the Relay / Networked Computer into `cryptography`'s bundled OpenSSL implementation in `x448.py`.
+3. The Relay qube runs with pinned `urllib3==2.6.3`, `certifi==2026.2.25`, and `idna==3.11` in its Python environment.
+
+## Threat-model placement
+
+- **Attacker & controlled input:** Remote peer or compromised Relay qube supplying key-exchange or network inputs to TFC qubes installed via PyPI wheels.
+- **Boundary crossed:** Network / Relay qube -> Receiver/Transmitter qube crypto library (`cryptography` bundled OpenSSL).
+- **Precondition:** Third-party community project installed from PyPI wheels using the pinned `install/requirements*.txt` files (not system distro packages); check OpenSSL advisory `20260609.txt` to verify whether X448 or only other OpenSSL primitives are affected.
+
+## Minimal defensive reproduction idea
+
+1. Run `pip-audit -r install/requirements.txt --disable-pip --no-deps` and `pip-audit -r install/requirements-relay.txt --disable-pip --no-deps` on `maqp/tfc` to reproduce all flagged advisories.
+2. Check whether TFC ever passes sliced/non-contiguous buffers (`GHSA-p423-j2cm-9vmq`) or affected OpenSSL primitives to `cryptography`, and bump `cryptography` (>= 48.0.1), `urllib3`, `certifi`, and `idna` in `install/requirements*.txt`.
+===== SH-RUST lanes
+/srv/qubes-lab/runs/completion-20261212/LHF-SWEEP-C-20261217
+/srv/qubes-lab/runs/completion-20261212/LHF-SWEEP-PY-20261217
+/srv/qubes-lab/runs/completion-20261212/LHF-SWEEP-PY-20261217-ver
+/srv/qubes-lab/runs/completion-20261212/LHF-SWEEP-SH-RUST-20261217
+/srv/qubes-lab/runs/completion-20261212/LHF-SWEEP-SH-RUST-20261217

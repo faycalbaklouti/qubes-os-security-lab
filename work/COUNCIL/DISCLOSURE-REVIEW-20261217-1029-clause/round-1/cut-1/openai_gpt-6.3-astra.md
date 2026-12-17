@@ -1,0 +1,1 @@
+REPLACE "that removes and adds the vif of the stubdomain together with the guest's vif on NIC hotplug" WITH "that detaches and reattaches the stubdomain and guest vifs together on NIC hotplug" because the two verbs describe the operations precisely and the paired nouns make clear that both vifs move together.

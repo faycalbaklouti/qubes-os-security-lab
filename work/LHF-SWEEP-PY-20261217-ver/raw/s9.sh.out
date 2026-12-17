@@ -1,0 +1,99 @@
+== qubes-core-admin-linux 3cddca7 2026-12-15
+== qubes-core-qrexec af10573 2026-12-07
+== qubes-core-admin-client e0746d6 2026-12-15
+== qubes-core-agent-linux 573c5c05 2026-11-29
+== receive-updates
+    # Clean old packages
+    if os.path.exists(updates_rpm_dir):
+        shutil.rmtree(updates_rpm_dir)
+    if os.path.exists(updates_repodata_dir):
+        shutil.rmtree(updates_repodata_dir)
+    if os.path.exists(updates_error_file):
+        os.remove(updates_error_file)
+    qubes_gid = grp.getgrnam('qubes').gr_gid
+    old_umask = os.umask(0o002)
+    os.mkdir(updates_rpm_dir)
+    os.chown(updates_rpm_dir, -1, qubes_gid)
+    os.chmod(updates_rpm_dir, 0o0775)
+    try:
+        with tempfile.TemporaryDirectory(
+                dir='/var/tmp',
+                prefix='qubes-updates-tmp',
+                suffix='.UNTRUSTED') as tmp_dir, \
+                tempfile.TemporaryDirectory() as keys_dir:
+            # rpmkeys -K below trusts only the keys in this database
+            subprocess.check_call(('rpmkeys', '--dbpath', keys_dir,
+                                   '--import', '--', updates_keyring))
+    except Exception as e:
+        dom0updates_fatal(str(e))
+    # After updates received - create repo metadata
+    createrepo_cmd = ["/usr/bin/createrepo_c"]
+    if comps_file:
+        createrepo_cmd += ["-g", comps_file]
+    createrepo_cmd += ["-q", updates_dir]
+    subprocess.check_call(createrepo_cmd)
+    os.chown(updates_repodata_dir, -1, qubes_gid)
+    os.chmod(updates_repodata_dir, 0o0775)
+    exit(0)
+
+
+== policy daemon
+        functools.partial(
+            handle_qrexec_connection,
+            log=log,
+            policy_cache=policy_cache,
+            check_gui=True,
+            service_name=b"policy.EvalGUI",
+        ),
+        path=args.gui_socket_path,
+    )
+
+    for i in (args.eval_socket_path, args.gui_socket_path, args.socket_path):
+        os.chmod(i, 0o660)
+
+    await asyncio.wait(
+        [
+            asyncio.create_task(server.serve_forever())
+== backup xml parse
+/srv/qubes-lab/repos/qubes-core-admin-client/qubesadmin/backup/core2.py:28:import lxml.etree
+/srv/qubes-lab/repos/qubes-core-admin-client/qubesadmin/backup/core2.py:29:from lxml.etree import _Element
+/srv/qubes-lab/repos/qubes-core-admin-client/qubesadmin/backup/core2.py:108:            tree = lxml.etree.parse(stream)  # pylint: disable=no-member
+/srv/qubes-lab/repos/qubes-core-admin-client/qubesadmin/backup/core2.py:361:                tree = lxml.etree.parse(fh)
+/srv/qubes-lab/repos/qubes-core-admin-client/qubesadmin/backup/core2.py:363:                    xml.parsers.expat.ExpatError) as err:
+/srv/qubes-lab/repos/qubes-core-admin-client/qubesadmin/backup/core3.py:23:import xml.parsers.expat
+/srv/qubes-lab/repos/qubes-core-admin-client/qubesadmin/backup/core3.py:25:import lxml.etree
+/srv/qubes-lab/repos/qubes-core-admin-client/qubesadmin/backup/core3.py:27:from lxml.etree import _Element
+/srv/qubes-lab/repos/qubes-core-admin-client/qubesadmin/backup/core3.py:44:            tree = lxml.etree.parse(stream)  # pylint: disable=no-member
+/srv/qubes-lab/repos/qubes-core-admin-client/qubesadmin/backup/core3.py:169:                tree = lxml.etree.parse(fh)
+/srv/qubes-lab/repos/qubes-core-admin-client/qubesadmin/backup/core3.py:171:                    xml.parsers.expat.ExpatError) as err:
+== vmexec
+
+
+def decode(arg):
+    '''
+    Decode the argument for executing. The format is as follows:
+    - individual parts are split by '+'
+    - bytes are escaped as '-HH' (where HH is hex code, capital letters only)
+    - literal '-' is encoded as '--'
+    - otherwise, only [a-zA-Z0-9._] are allowed
+
+    :param arg: argument, as a string
+    :returns: list of exec arguments (each as bytes)
+    '''
+    return [decode_part(part) for part in arg.split('+')]
+
+
+def main(argv=sys.argv):
+    if len(argv) != 2:
+        print('This service requires exactly one argument', file=sys.stderr)
+        exit(1)
+    try:
+        command = decode(argv[1])
+    except DecodeError as e:
+        print('Decode error: {}'.format(e), file=sys.stderr)
+        exit(1)
+    os.execvp(command[0], command)
+
+
+if __name__ == '__main__':
+    main()

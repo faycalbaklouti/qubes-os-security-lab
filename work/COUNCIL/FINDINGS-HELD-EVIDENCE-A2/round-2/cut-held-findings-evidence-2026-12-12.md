@@ -90,7 +90,7 @@ Both environments ran Qubes OS 4.3.2. Bare metal had KSM off in dom0; KVM had KS
 [u53]: exp-u53-2026-12-14.md
 [u7-log]: ../../proofs/QubesOS__qubes-core-admin__preload-keeps-old-features/logs/swap-run.log
 [work]: ../../work/README.md
-[devel]: http://www.mail-archive.com/<email>/msg06016.html
+[devel]: http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html
 [manpage]: https://github.com/QubesOS/qubes-core-admin-client/blob/e0746d6fe3540e4f0e8d62556d931290aa7f1511/doc/manpages/qvm-backup-restore.rst?plain=1#L32-L38
 [11401]: https://github.com/QubesOS/qubes-issues/issues/11401
 [du509]: https://github.com/QubesOS/qubes-dist-upgrade/blob/2e5077735aaba6dd9bdceba331f6406ff14805f5/scripts/qubes-dist-upgrade-r4.3.sh#L509

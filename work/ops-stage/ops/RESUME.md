@@ -102,6 +102,11 @@ the remote lane hosts' under `aws2/` and `lanes4/`; without `-i` tar stops after
 (`backup_transcripts.py --upload-only <file>` re-uploads an archive that is already on the lab host). `ops/tools/backup_transcripts.py` makes a new
 one; `ops/tools/ops_sync.py` refreshes this folder and the credentials bundle.
 
+The GitHub Work userscript (the user's own unlisted distribution, not published in this repository) is carried as
+`home/user/desktop-plus/github-work.user.js` inside both the credentials bundle and the transcripts backups. To restore just
+that file: decrypt either archive as above and extract that single member into `/home/user/desktop-plus/github-work.user.js`
+(for example `tar -xi home/user/desktop-plus/github-work.user.js` from the decrypted stream, then move it into place).
+
 ## 7. Restart the always-on parts after a restore
 
 1. Decrypt `ops/secrets/resume-secrets.tar.gpg` (see `ops/secrets/README.md`) and put the files back in `~`; import the

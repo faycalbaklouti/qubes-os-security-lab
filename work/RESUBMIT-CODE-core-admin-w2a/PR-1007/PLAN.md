@@ -33,7 +33,7 @@ Against:
   reads). So, it's acceptable." The commit sets no threshold for today, but it shows which way he traded speed
   against readability here. The PR adds a third place that ends a data extent (2 on main, 3 on the PR head).
 - A reviewer has to check the buffer-boundary and partial-read cases of code that writes backups.
-- marmarek on qubes-devel (http://www.mail-archive.com/<email>/msg06016.html): "Please
+- marmarek on qubes-devel (http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html): "Please
   priority existing issues (things users reported as practical problems) over issues you (or your agent) find by
   code analysis."
 - ben-grande, when we filed a backup finding (https://github.com/QubesOS/qubes-issues/issues/11402, 12 Dec):
@@ -44,7 +44,7 @@ For:
 - The docstring of `get_sparse_map()` says "This function is performance critical."
 - The code change is 9 lines in one function and the output is unchanged.
 - The PR is already open. But ben-grande's "prefer PRs that were already submitted"
-  (http://www.mail-archive.com/<email>/msg06014.html) is about PRs that were reviewed; #1007
+  (http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06014.html) is about PRs that were reviewed; #1007
   has no review.
 - marmarek merged a 2-line fix of ours that stopped a write every 100 ms
   (https://github.com/QubesOS/qubes-linux-utils/pull/155). That one removed a defect in new code; this one speeds

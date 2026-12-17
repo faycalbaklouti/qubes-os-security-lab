@@ -1,0 +1,119 @@
+commit 2df70bc8c71b94f26fe0348d9675798d43bc086e
+Author: Val Packett
+Date: Mon Dec 14 13:06:00 2026 -0300
+
+Disable kernel ioeventfd handlers cleanly
+
+Leaving stale ones breaks further devices after one terminates.
+
+Signed-off-by: Val Packett <val@invisiblethingslab.com>
+
+
+diff --git a/src/device.rs b/src/device.rs
+index 85d12a6..811876b 100644
+--- a/src/device.rs
++++ b/src/device.rs
+@@ -144,8 +144,21 @@ impl XenDevice {
+         Ok(())
+     }
+ 
++    fn clear_ioeventfds(&self) {
++        // Clone kicks under mmio lock, then drop it before locking xfm/xec/xdm.
++        let kicks = self.mmio.lock().unwrap().clone_kicks();
++        if let Err(e) = XenMmio::clear_ioeventfds(&self.guest, self.addr, &kicks) {
++            log::error!(
++                "failed to clear ioeventfds for device {} / {}: {e}",
++                self.guest.fe_domid,
++                self.dev_id
++            );
++        }
++    }
++
+     pub fn destroy_ioreq(&self) -> Result<()> {
+         self.guest.mapped.lock().unwrap().remove(&self.addr);
++        self.clear_ioeventfds();
+         self.guest
+             .xdm
+             .lock()
+@@ -157,8 +170,9 @@ impl XenDevice {
+     }
+ 
+     pub fn close(&self) {
+-        // Fast path: the guest is still tearing down and will read the
+-        // range; keep it mapped so the zero-fill answers apply.
++        // Fast path: keep range mapped for the tearing-down guest;
++        // still deassign (kernel matches on pointer value only).
++        self.clear_ioeventfds();
+         self.xsh
+             .write_int(&self.be, "state", xenbus_state_XenbusStateClosed)
+             .ok();
+diff --git a/src/mmio.rs b/src/mmio.rs
+index 5683f5a..bc11f12 100644
+--- a/src/mmio.rs
++++ b/src/mmio.rs
+@@ -127,18 +127,24 @@ impl XenMmio {
+         };
+ 
+         let xfm = guest.xfm.lock().unwrap();
+-        let ioreq = xfm.ioreq(0).unwrap();
++        let ioreq = xfm.ioreq(0)?;
+         let xec = guest.xec.lock().unwrap();
++        let xdm = guest.xdm.lock().unwrap();
+ 
+         for (index, size) in sizes.iter().enumerate() {
+-            let kick = EventFd::new(EFD_NONBLOCK).unwrap();
+-
+-            guest
+-                .xdm
+-                .lock()
+-                .unwrap()
+-                .set_ioeventfd(&kick, ioreq, xec.ports(), addr, index as u32, true)
+-                .unwrap();
++            let kick = EventFd::new(EFD_NONBLOCK)?;
++
++            if let Err(e) = xdm.set_ioeventfd(&kick, ioreq, xec.ports(), addr, index as u32, true) {
++                // Roll back already-registered queues.
++                for (done, vq) in mmio.vq.iter().enumerate() {
++                    if let Err(e) =
++                        xdm.set_ioeventfd(&vq.kick, ioreq, xec.ports(), addr, done as u32, false)
++                    {
++                        log::error!("failed to roll back ioeventfd {done}: {e}");
++                    }
++                }
++                return Err(e);
++            }
+ 
+             mmio.vq.push(VirtQueue {
+                 ready: 0,
+@@ -157,6 +163,31 @@ impl XenMmio {
+         Ok(mmio)
+     }
+ 
++    pub fn clone_kicks(&self) -> Vec<EventFd> {
++        self.vq
++            .iter()
++            .map(|vq| vq.kick.try_clone().expect("clone kick eventfd"))
++            .collect()
++    }
++
++    // Caller must not hold the mmio lock (lock order: xec -> xfm -> mmio).
++    pub fn clear_ioeventfds(guest: &XenGuest, addr: u64, kicks: &[EventFd]) -> Result<()> {
++        if kicks.is_empty() {
++            return Ok(());
++        }
++
++        let xfm = guest.xfm.lock().unwrap();
++        let ioreq = xfm.ioreq(0)?;
++        let xec = guest.xec.lock().unwrap();
++        let xdm = guest.xdm.lock().unwrap();
++
++        for (index, kick) in kicks.iter().enumerate() {
++            xdm.set_ioeventfd(kick, ioreq, xec.ports(), addr, index as u32, false)?;
++        }
++
++        Ok(())
++    }
++
+     fn config_read(
+         &self,
+         ioreq: &mut ioreq,

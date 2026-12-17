@@ -31,7 +31,7 @@ NON-BLOCKING:
   - **Screenshots linked through the record:** issues with a screenshot stay silent more often, 36% against 19% (ISSUES.md s. 2), and the images show lab qube names.
   - **One untested item in one sentence:** this is the form in PRS.md s. 2.3.
   - **No request to close or relabel:** maintainers set every label (ISSUES.md s. 5).
-  - **The two bugs still in 4.3.26 left out:** this follows marmarek's steer on findings from code analysis ([qubes-devel msg06016](http://www.mail-archive.com/<email>/msg06016.html)).
+  - **The two bugs still in 4.3.26 left out:** this follows marmarek's steer on findings from code analysis ([qubes-devel msg06016](http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html)).
 - Trade-offs | No change.
   - **Length against completeness:** 303 visible words against a 32-word median first team reply (ISSUES.md s. 6). Every sentence carries a result, a scope fact or a link, and the label is `needs diagnosis`, so maintainers would take this and nothing longer.
   - **Rewording against crediting GPT:** rewording the #293 pair keeps GPT a reviewer only, and the fact is unchanged and closer to the record. Maintainers have no stake in which is chosen; the user's disclosure rule is met either way.

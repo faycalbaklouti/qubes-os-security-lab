@@ -1012,3 +1012,5 @@
 - 2026-12-16 23:03 UTC posted the comment https://github.com/QubesOS/qubes-core-admin/pull/1029#issuecomment-7788648817 (post_apply, verdict RESUBMIT-V3-core-admin-PR-1029-reply-ben.json)
 - 2026-12-16 23:27 UTC opened https://github.com/ben-grande/qubes-core-admin/pull/1 (head 7a7f85792691, tree 046b8a6630c1) (post_apply, verdict PERF-855-BEN-benpr.json)
 - 2026-12-16 23:30 UTC posted the comment https://github.com/QubesOS/qubes-core-admin/pull/855#issuecomment-7789251135 (post_apply, verdict PERF-855-BEN-link-855.json)
+- 2026-12-17 02:13 UTC opened https://github.com/QubesOS/qubes-builderv2/pull/277 (head 723c77db7dc4, tree c73edfb3137a) (post_apply, verdict RESUBMIT-V3-builder-gentoo-builderv2-sqv-pr.json)
+- 2026-12-17 02:22 UTC https://github.com/QubesOS/qubes-builder-gentoo/pull/15: pushed signed 18fb20853955 (tree 017814670ccb) and set the body and title (resubmit_apply, verdict RESUBMIT-V3-builder-gentoo-PR-15-sqv.json)

@@ -21,7 +21,7 @@ NON-BLOCKING:
   - "(C0.2, C0.4: ...)" is fine internally but stays out of anything posted (D6 #9).
 
 CHOICE: C: withdraw #1010 with a two-sentence note.
-- marmarek asked contributors to put user-reported problems before code-analysis findings, exempting only security issues (http://www.mail-archive.com/<email>/msg06016.html). The exemption fails here because the precondition is a privilege the policy grants, the ground maintainers gave on https://github.com/QubesOS/qubes-issues/issues/11323.
+- marmarek asked contributors to put user-reported problems before code-analysis findings, exempting only security issues (http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html). The exemption fails here because the precondition is a privilege the policy grants, the ground maintainers gave on https://github.com/QubesOS/qubes-issues/issues/11323.
 - marmarek built `tag-created-vm-with` as configuration for paranoid-mode restore, where dom0 sets it (https://github.com/QubesOS/qubes-core-admin/commit/6f87f310dbd4b355f30fb4ff09b3aecf74759d02). He wrote it two years after the `created-by-` check (https://github.com/QubesOS/qubes-core-admin/commit/2942f8bcacb927d508812e7a7046d1003662878c) and left it unfiltered.
 - The only effect our own run observed was dropping tags that dom0 configured. Maintainers refuse unwanted behaviour changes and floods of minor PRs (https://github.com/QubesOS/qubes-vmm-xen/pull/230).
 

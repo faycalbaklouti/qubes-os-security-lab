@@ -1,0 +1,1 @@
+REPLACE "My whole tracker repository on GitHub" WITH "My GitHub tracker" because the preceding paragraph already identifies the tracker, and the sentence still makes clear that the tracker itself is public.

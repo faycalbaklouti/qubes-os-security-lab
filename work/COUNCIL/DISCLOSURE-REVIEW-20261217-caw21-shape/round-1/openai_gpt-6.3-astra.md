@@ -1,0 +1,15 @@
+BLOCKING:
+- `src/qubes-rpc-services/vm-file-editor/vm-file-editor.c:319-347` (unconditional editor selection) | The smallest fix launches an explicit executable instead of letting Windows execute the received file. This diff goes further: every PDF and DOCX opens in the configured editor or Notepad. [Omeg's December 14 review](https://github.com/QubesOS/qubes-core-agent-windows/pull/21#issuecomment-7707470649) explicitly supersedes his earlier request. | Keep the explicit `CreateProcessW` launch and the text editor as a fallback. Hold the revision pending the outstanding design answer.
+- `vm-file-editor.c:357-368` (immediate process exit as completion) | `wmain` checks for edits at lines 378-390 and deletes the file at line 400. A launcher that exits while its child edits the document can trigger both operations prematurely. [Omeg explicitly requires this case](https://github.com/QubesOS/qubes-core-agent-windows/pull/21#issuecomment-7707470649). | Keep ownership of write-back and cleanup in `wmain`. Removing the wait alone cannot satisfy this requirement.
+- `commits.patch:12` | The first commit carries a tool co-author trailer, contrary to C5.3. | Delete the trailer. Keep the separate temporary-directory fix.
+
+NON-BLOCKING:
+- `vm-file-editor.c:125-147` | `GetTempFilePath` owns filename validation. The loops at lines 125 and 135 traverse the same bounded string. Drop the second traversal and retain the empty and dot-only rejection in the existing pass.
+- `vm-file-editor.c:244-254` | `GetEditorPath` checks for an empty value twice. Remove the first emptiness check. The length check already protects quote removal, and the final check must remain because stripping quotes can leave an empty string.
+- `vm-file-editor.c:343` | Remove the redundant initialization of the output structure. The [existing launch code](https://github.com/QubesOS/qubes-core-agent-windows/blob/02d51a15f681ffc9207e2c02d823126c672c105d/src/advertise-tools/advertise-tools.c#L127-L177) initializes `STARTUPINFO` and leaves `PROCESS_INFORMATION` for `CreateProcess` to fill.
+- `vm-file-editor.c:165-170,234-268,312-368` | Path construction, editor resolution and process management each have one owner. I searched for `SanitizePath`, `DVM_FILENAME_SIZE`, `CfgGetModuleName`, `CfgReadString`, `PathUnquoteSpaces`, `PrepareExePath`, `StartChild`, process waits and job objects. The registry helpers and filename constant are reused. The sibling launch helpers do not provide approved document associations or descendant completion.
+- `vm-file-editor.c:129,133-147,257-268` | Beyond the launch fix, the patch replaces colons, rejects empty and dot-only names, and defaults to Notepad. Keep the filename restrictions with the corrected directory join. No existing tests or test fixtures changed, and there are no guard-only tests to delete.
+- Tree `877c307253c68dc9c8c33bfb820be5fc87a941fe` | The supplied diff matches the Git tree and passes `git diff --check`. This was a source review. I did not build with the EWDK or run the Windows service.
+
+CHOICE: n/a
+VERDICT: shrink

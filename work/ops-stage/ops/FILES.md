@@ -105,6 +105,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `core-admin-test-recipes.md`: workstation `~/.omo/memory/agents/sec-f89c8a10/repo/notes/facts/core-admin-test-recipes.md`
 - `exp-u27-ver-operational-facts.md`: workstation `~/.omo/memory/agents/sec-f89c8a10/repo/notes/facts/exp-u27-ver-operational-facts.md`
 - `lab-speed-and-shared-lab-recipes.md`: workstation `~/.omo/memory/agents/sec-f89c8a10/repo/notes/facts/lab-speed-and-shared-lab-recipes.md`
+- `public-ops-publishing.md`: workstation `~/.omo/memory/agents/sec-f89c8a10/repo/notes/facts/public-ops-publishing.md`
 - `upstream-delta-method.md`: workstation `~/.omo/memory/agents/sec-f89c8a10/repo/notes/facts/upstream-delta-method.md`
 
 ## ops/memory/people/arkenoi/
@@ -491,6 +492,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 
 ## ops/tools/radicle/
 
+- `seed-boost.sh`: workstation `~/sec/ledger/radicle/seed-boost.sh`
 - `sync-backups.sh`: workstation `~/sec/ledger/radicle/sync-backups.sh`; also aws `/srv/qubes-lab/radicle/sync-backups.sh`
 - `sync-lfs.sh`: workstation `~/sec/ledger/radicle/sync-lfs.sh`; also aws `/srv/qubes-lab/radicle/sync-lfs.sh`
 - `sync-perf-review.sh`: workstation `~/sec/ledger/radicle/sync-perf-review.sh`; also aws `/srv/qubes-lab/radicle/sync-perf-review.sh`

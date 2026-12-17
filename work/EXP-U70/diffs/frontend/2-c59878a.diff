@@ -1,0 +1,58 @@
+commit c59878a8f38ec54b54d7060fbf15f453b68e37ad
+Author: Val Packett
+Date: Sat Dec 12 07:14:38 2026 -0300
+
+Bail on NOTIFY *early* to prevent race with kernel ioeventfd handler
+
+The kernel "acceleration" of eventfd kicks was racing with the frontend,
+resulting in loss of kick under high-load GPU scenarios (e.g. testing
+vkmark with DRM native context). With upcoming performance optimizations,
+this condition was easy to hit; vq payload map-unmap slowness was
+masking it. A missed kick would result in a device stall.
+
+Signed-off-by: Val Packett <val@invisiblethingslab.com>
+
+
+diff --git a/src/guest.rs b/src/guest.rs
+index 9449798..0c799c5 100644
+--- a/src/guest.rs
++++ b/src/guest.rs
+@@ -9,6 +9,7 @@ use std::{
+     thread::{Builder, JoinHandle},
+ };
+ 
++use virtio_bindings::virtio_mmio::VIRTIO_MMIO_QUEUE_NOTIFY;
+ use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
+ use xen_bindings::bindings::{
+     IOREQ_TYPE_COPY, IOREQ_TYPE_INVALIDATE, STATE_IOREQ_INPROCESS, STATE_IOREQ_READY,
+@@ -147,6 +148,16 @@ impl XenGuest {
+             return Ok(());
+         }
+ 
++        // Don't even *take* notifications that have kernel ioeventfds, avoid completion race
++        if ioreq.type_ as u32 == IOREQ_TYPE_COPY {
++            let devices = self.devices.lock().unwrap();
++            if let Some(dev) = devices.find(ioreq.addr)
++                && ioreq.addr - dev.addr == VIRTIO_MMIO_QUEUE_NOTIFY as u64
++            {
++                return Ok(());
++            }
++        }
++
+         // Memory barrier
+         fence(Ordering::SeqCst);
+ 
+diff --git a/src/mmio.rs b/src/mmio.rs
+index 409e9c4..184b509 100644
+--- a/src/mmio.rs
++++ b/src/mmio.rs
+@@ -280,7 +280,8 @@ impl XenMmio {
+                 }
+             }
+             VIRTIO_MMIO_QUEUE_NOTIFY => {
+-                // This is handled in the Linux kernel now. Nothing to do here.
++                // Handled in the Linux kernel, we bail on these EARLY to avoid racing with ioeventfd handler.
++                log::warn!("unexpected VIRTIO_MMIO_QUEUE_NOTIFY"); // Something's wrong if we reached here
+             }
+             VIRTIO_MMIO_SHM_SEL => {}
+ 

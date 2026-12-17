@@ -52,7 +52,7 @@ T1. One integration test in `TC_00_RestoreInDispVM` (`qubes/tests/integ/backupdi
 - B: each earlier change to this file covers one call family: marmarek's `86c3b760` ("Adjust policy for restoring
   a backup using DispVM", one rule) and `1b1e456b`, which he merged in
   https://github.com/QubesOS/qubes-core-admin/pull/959 (three `CreateInPool.*` rules). User-reported problems
-  first: http://www.mail-archive.com/<email>/msg06016.html.
+  first: http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html.
 - T1: "write such test first, to see the failure and only then fix it" (marmarek,
   https://github.com/QubesOS/qubes-core-admin/pull/859); #959 came with its integration test; marmarek wrote
   the policy (`e7332053`) and its test (`117724a7`) as separate commits.

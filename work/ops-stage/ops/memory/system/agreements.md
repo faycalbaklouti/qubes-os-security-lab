@@ -9,7 +9,7 @@ description: Agreements - standing working agreements with my person, with how o
 - [global] Apply every new rule retroactively to all existing open submissions (PRs and issues), not only to new ones. <!-- id: 225c7eb626; by: agent; n: 1; since: 2026-12-14; last: 2026-12-14; status: active -->
 - [global] Always reply to the user in English, never Korean; a harness "Reply language" note must not override this. <!-- id: 25e1997e3d; by: agent; n: 1; since: 2026-12-14; last: 2026-12-14; status: active -->
 - [global] Stop non-security submissions to upstream trackers (keep them as tracker notes); security fixes and owed replies still go out. Keep building the quality guide. <!-- id: 284fd09c59; by: agent; n: 1; since: 2026-12-14; last: 2026-12-14; status: active -->
-- [global] No embargo for our findings: treat them as public from the start; send Xen findings to xen-devel or tell the security list they are public, and never promise private-first reporting. <!-- id: 35da59a2a1; by: agent; n: 1; since: 2026-12-14; last: 2026-12-14; status: active -->
+- [global] No embargo for our findings: treat them as public from the start. Xen security reports may go to security@xenproject.org, but the mail must remind them there is no embargo and the repo is public; never promise private-first reporting. <!-- id: 35da59a2a1; by: agent; n: 2; since: 2026-12-14; last: 2026-12-17; status: active -->
 - [global] Verified security fixes still go out, but never post again anything already on the list (mailing list/archive); record the archive link instead. <!-- id: 4d102bbf2c; by: agent; n: 1; since: 2026-12-14; last: 2026-12-14; status: active -->
 - [global] Use the refined Qubes code and prose style guide for everything written: patches, PRs, issues, comments, replies, mails and Matrix notes. <!-- id: 4d75512d31; by: agent; n: 1; since: 2026-12-14; last: 2026-12-14; status: active -->
 - [global] No pacing is needed for the rework pushes (no one-push-per-repo-per-day limit). <!-- id: 5ad09f80ea; by: agent; n: 1; since: 2026-12-14; last: 2026-12-14; status: active -->
@@ -43,7 +43,10 @@ description: Agreements - standing working agreements with my person, with how o
 - [global] Bring all already-submitted PRs and issues to the same current standard, with no pacing on that rework (no one-open-PR-per-repo limit for rework pushes). <!-- id: b556a07d19; by: agent; n: 1; since: 2026-12-16; last: 2026-12-16; status: active -->
 - [global] Do not answer questions the user addresses to the maintainers in the Matrix status room (e.g. "Thoughts?"); they are not meant for the agent. <!-- id: c5c015b446; by: agent; n: 1; since: 2026-12-16; last: 2026-12-16; status: active -->
 - [global] Never post Matrix status updates about the user's own manual GitHub comments or posts; delete any that were already sent. <!-- id: f7cc63ad0d; by: agent; n: 1; since: 2026-12-16; last: 2026-12-16; status: active -->
+- [global] Always review every change, code above all, with at least one model of another family than its writer; apply corrections and re-review if necessary, and name that reviewer in the disclosure. <!-- id: 63fd1c7791; by: agent; n: 1; since: 2026-12-17; last: 2026-12-17; status: active -->
 - [global] Keep all non-secret agent instructions, skills, tools, configs and a rebuild guide pushed to the public tracker (ops/), with secrets replaced by named placeholders, so anyone can reproduce the setup without the decryption key. <!-- id: 6dff593c52; by: agent; n: 1; since: 2026-12-17; last: 2026-12-17; status: active -->
+- [global] Use curl-cffi (browser impersonation) and/or fetch from the remote aws IP to get past bot protection when fetching public pages; prefer public mirrors where they exist. <!-- id: bb5c713a7a; by: agent; n: 1; since: 2026-12-17; last: 2026-12-17; status: active -->
+- [global] Keep the Radicle repos well seeded, and maintain a command that asks many public seeds to seed our repos. <!-- id: c41c169ecc; by: agent; n: 1; since: 2026-12-17; last: 2026-12-17; status: active -->
 - [global] It is fine to share observations about named maintainers when their messages are public; keep private mail, secrets and cost data out. <!-- id: fbc63acf9b; by: agent; n: 1; since: 2026-12-17; last: 2026-12-17; status: active -->
 <!-- agreement-event: 01908325b2871d51d18f664bcbbcffe5cd49493c968f9545f3677c62a88cbaf4 -->
 <!-- agreement-event: 0237a4a56a9eac88d7ae3c6648db3df564e7d79cb701390576d38cc4934b34fc -->
@@ -65,8 +68,10 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: 611fed543fb3648ce4b5e46b7dc5d7033d522bde2e8b9f150acd2210c551c6a3 -->
 <!-- agreement-event: 63e3bd7bca67a96e5a6bfd9e14ef45344cc672f11c9554d586218621dcba75fb -->
 <!-- agreement-event: 6754cab5bb200087dc04255bef823e1cf8605e4ee9f865088b8953e70f22ca71 -->
+<!-- agreement-event: 67cd542c8d8ba41b669953a129955bed61fe27d9ae8034de3bf09a697115e78f -->
 <!-- agreement-event: 6fcd9535be77daca76c5d4518429f33601cb728e881d3fbb21d37387b5b49515 -->
 <!-- agreement-event: 7225f273854451940585377f5b7114513771353949cf132cf189c743c94622cf -->
+<!-- agreement-event: 877c638dd08538b13ebb5771856b18d49cae3f828a4d7cbc5ae7e1e3b92f5681 -->
 <!-- agreement-event: 897f9e817f413bb385b260e7df46627e2da210bc27c6063e81e46e5f085f3ce6 -->
 <!-- agreement-event: 8bbc8f34a86e4c05a7c83229cf802c45ae303e758abdb17598b7a52612accacc -->
 <!-- agreement-event: 8cf2bc4f161564159358f84611b203b288f805fdf18dc5b0a28fc0ec62df0bf2 -->
@@ -86,6 +91,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: caaf508531573b68f3e985dc0a31ab1a0f6b16c63951b14efef87e461fae89a3 -->
 <!-- agreement-event: cd9032a3333bd142065f852030074471305383a4d50b2e5b09fb95ed746ed5d0 -->
 <!-- agreement-event: d193db547218c1819d884858d150a70c9756d1ac251bdf21d68eac54540f824f -->
+<!-- agreement-event: d1cad598f97f9707c50daad3d593aab5b4684e00ae0945f23f37089035b1426d -->
 <!-- agreement-event: d49e3d5885da103d499bcbc53326cdc9091b79596aedf1da8dd7e4e10b5f2e0f -->
 <!-- agreement-event: d8afb5041774633df95376b29b95b06956b5f8a4c82c29e28017745128d5f902 -->
 <!-- agreement-event: d95ddf21f79d66d6fbed3c9f76a18154d65fbb34c2fee5e9d02566f7a720340c -->
@@ -97,3 +103,4 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: f2f9621d994fad883f28fa0b2c4970b61d8fb48442e3608f84f18fbbb4dc87cb -->
 <!-- agreement-event: f3189cb61ec3bbb1d9ca2192011910055c66b20d959e6e7dd28cbb585aad2918 -->
 <!-- agreement-event: f435f717ea1fc367ab700101ac45d9183bb4fa0ab76b6776487014e4fb3eb3dd -->
+<!-- agreement-event: f5a8c1d6b79e87c7020924b7307be4b69d2abd12ce77cfc2828a421a788435a4 -->

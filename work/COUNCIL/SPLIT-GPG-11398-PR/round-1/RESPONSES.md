@@ -45,6 +45,13 @@ only removes `test-inst-*` qubes: I check that none exist before starting, hold 
 suite runs, check `dmsetup` for suspended volumes before and after, and log start and end in SWAP.log. The
 application-level scenario runs in my own `e2e-sg11398-*` qubes without the lock.
 
+B4 addendum (17 Dec, 02:30Z): the critic was right. The one `qubes.tests` run under the lock (02:19:37 to
+02:26:52Z, perf2bm) showed the harm: with qubesd stopped, the test process served the qubesd sockets itself and
+handled another lane's calls, starting that lane's qubes from its copy of `qubes.xml`. I stopped the run, left a
+note for that lane in the host's SWAP.log, and ran the repository's `TC_00_Direct` tests instead through
+`scripts/integ-adapter.py`, which replaces only `ExtraTestCase`'s plumbing with `qvm-create` and `qvm-run` and
+leaves qubesd running. The proof README says so.
+
 ## Non-blocking
 
 N1. Shared allow-list is the enforcement point; keep the enum and long option - AGREED, kept.

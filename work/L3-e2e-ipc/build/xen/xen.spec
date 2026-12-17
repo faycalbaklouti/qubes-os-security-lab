@@ -1135,7 +1135,7 @@ fi
 %endif
 
 %changelog
-* Fri Dec 04 2026 Qubes OS Team <email>
+* Fri Dec 04 2026 Qubes OS Team <qubes-devel@googlegroups.com>
 - For complete changelog see: https://github.com/QubesOS/qubes-vmm-xen.git
 
 * Fri Dec 04 2026 Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com> - 9a0e6ec

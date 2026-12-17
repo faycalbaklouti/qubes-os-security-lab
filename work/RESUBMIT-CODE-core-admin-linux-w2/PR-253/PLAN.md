@@ -18,7 +18,7 @@ B. Shrink to one place: only the modprobe.d file and its two spec lines (about 6
 C. Withdraw: close the PR with one short comment; the patch and the 12 Dec proof stay in our tracker.
 
 ## Maintainers' preference (evidence)
-- User-reported problems before findings from code analysis (marmarek, qubes-devel, http://www.mail-archive.com/<email>/msg06016.html); nobody reported this one.
+- User-reported problems before findings from code analysis (marmarek, qubes-devel, http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html); nobody reported this one.
 - Fix the cause, not the symptom: "Passing this option will only hide the symptom, but not solve the actual issue." ([#201](https://github.com/QubesOS/qubes-core-admin-linux/pull/201)); the cause has its own PR (#1016).
 - Mostly theoretical fixes go under low priority ([desktop-linux-manager#363](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/363#issuecomment-7552501856)); "please do not open minor pull request, as you are basically doing denial of service on our review" ([vmm-xen#230](https://github.com/QubesOS/qubes-vmm-xen/pull/230#issuecomment-7637522476)).
 - Availability only: the attacker is a compromised clockvm (sys-net by default); Qubes does not count denial of service as a security issue.

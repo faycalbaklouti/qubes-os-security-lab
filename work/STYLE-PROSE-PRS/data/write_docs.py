@@ -326,7 +326,7 @@ The patterns, each in one sentence:
 
 ## 7. AI-assisted PRs from other contributors
 
-{AIM['n']} merged PRs from other contributors disclose AI use or come from accounts maintainers flagged for undisclosed use. Their non-empty bodies run {t3(AIM['vis_nonempty'])} words against {t3(NORM['vis_nonempty'])} for the norm; headings {AIM['headings_pct']}% against {NORM['headings_pct']}%, lists {AIM['lists_pct']}% against {NORM['lists_pct']}%, testing mentioned in {AIM['test_any_pct']}% against {NORM['test_any_pct']}%. Their commit bodies run {t3(CS["Other contributors' AI-disclosed PRs (merged)"]['body_words_nonempty'])} words against {t3(CM['body_words_nonempty'])} for maintainers. They are merged when the change is right: hippalectryon-0 has {GS['of which hippalectryon-0']['n']} merged PRs at a median of {GS['of which hippalectryon-0']['vis_nonempty'][0]} words, and Marek wrote "Most are nice, you clearly reviewed what LLM produced before submitting" ([qubes-devel msg06016](http://www.mail-archive.com/<email>/msg06016.html)). Accounts flagged for undisclosed AI use: {', '.join(S['ai_flagged_accounts'])}.
+{AIM['n']} merged PRs from other contributors disclose AI use or come from accounts maintainers flagged for undisclosed use. Their non-empty bodies run {t3(AIM['vis_nonempty'])} words against {t3(NORM['vis_nonempty'])} for the norm; headings {AIM['headings_pct']}% against {NORM['headings_pct']}%, lists {AIM['lists_pct']}% against {NORM['lists_pct']}%, testing mentioned in {AIM['test_any_pct']}% against {NORM['test_any_pct']}%. Their commit bodies run {t3(CS["Other contributors' AI-disclosed PRs (merged)"]['body_words_nonempty'])} words against {t3(CM['body_words_nonempty'])} for maintainers. They are merged when the change is right: hippalectryon-0 has {GS['of which hippalectryon-0']['n']} merged PRs at a median of {GS['of which hippalectryon-0']['vis_nonempty'][0]} words, and Marek wrote "Most are nice, you clearly reviewed what LLM produced before submitting" ([qubes-devel msg06016](http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html)). Accounts flagged for undisclosed AI use: {', '.join(S['ai_flagged_accounts'])}.
 
 What maintainers said about AI-written text:
 
@@ -450,7 +450,7 @@ Evidence:
 | D5.2 one sentence, commit hash | The three model replies are 11 to 17 words; {mentions}% of replies name a commit or push | {short('qubes-core-qrexec#154')}, {short('qubes-desktop-linux-i3-settings-qubes#4')} |
 | D5.3 one reason, then follow | "Nautilus adds (2), and Thunar adds (copy 1)." then approval | {short('qubes-core-admin-client#410')} |
 | D5.5 no unsolicited reviews | Our review on another contributor's PR: "it's really hard to read" (marmarek), withdrawn | {short('qubes-core-vchan-xen#48')} |
-| D5.5 no bumps | Marek defers low-priority PRs from a high-volume AI-assisted contributor on purpose | [msg06016](http://www.mail-archive.com/<email>/msg06016.html) |
+| D5.5 no bumps | Marek defers low-priority PRs from a high-volume AI-assisted contributor on purpose | [msg06016](http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html) |
 
 ## D. D6, the hard filter (replace the whole section)
 

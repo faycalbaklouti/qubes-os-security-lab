@@ -136,7 +136,7 @@ Evidence:
 | D5.2 one sentence, commit hash | The three model replies are 11 to 17 words; 11% of replies name a commit or push | [core-qrexec#154](https://github.com/QubesOS/qubes-core-qrexec/pull/154), [desktop-linux-i3-settings-qubes#4](https://github.com/QubesOS/qubes-desktop-linux-i3-settings-qubes/pull/4) |
 | D5.3 one reason, then follow | "Nautilus adds (2), and Thunar adds (copy 1)." then approval | [core-admin-client#410](https://github.com/QubesOS/qubes-core-admin-client/pull/410) |
 | D5.5 no unsolicited reviews | Our review on another contributor's PR: "it's really hard to read" (marmarek), withdrawn | [core-vchan-xen#48](https://github.com/QubesOS/qubes-core-vchan-xen/pull/48) |
-| D5.5 no bumps | Marek defers low-priority PRs from a high-volume AI-assisted contributor on purpose | [msg06016](http://www.mail-archive.com/<email>/msg06016.html) |
+| D5.5 no bumps | Marek defers low-priority PRs from a high-volume AI-assisted contributor on purpose | [msg06016](http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html) |
 
 ## D. D6, the hard filter (replace the whole section)
 

@@ -1,0 +1,94 @@
+# openQA trigger API: symlinks in the repo archive of a pull request reach files of the openQA server
+
+Security grounds: the author of a pull request can make the openQA trigger API move files of the openQA server
+into a public directory, or publish symlinks to them, if they control the repo archive. The API does this when
+someone requests a test run for that pull request. The attacker needs no rights in the repository. They can probably
+control the repo archive that the CI pipeline of the pull request produces. In the three repositories checked,
+GitLab builds a pull request with the CI configuration that the pull request itself brings. No run tested that
+step. The boundary is the directory that the openQA server publishes for one build. Symlinks in the archive
+point outside it, at other files of the server. The precondition is an `openQArun` comment on the pull request
+without the `PR_LABEL` parameter. With that parameter the API unpacks no archive. It refuses a malformed label,
+and it asks GitLab for a pipeline on `main` only if a GitLab trigger is configured. A deployment can limit whose
+comment the API acts on, and by default the code accepts it from any GitHub user.
+Both effects were shown on a private openQA instance: the API moved its own program files and a queued test
+command into a published build, and it published symlinks to files under `/etc`.
+
+Only people who run this trigger API need to act. They should run the checks under "Am I affected?" and use the
+workaround until the fix is in. Users of Qubes OS don't need to do anything. Nothing was shown that reaches an
+installed Qubes OS, so the finding is in folder `02`, outside the Qubes OS threat model.
+
+| | |
+|---|---|
+| **Classification** | Folder `02`, LOW (`sec:low`). Only test infrastructure is affected, no real secret was read, and a deployment can limit who requests a run. Whether openqa.qubes-os.org sets the allow-list is not known. |
+| **Affected version** | Every revision of the trigger API in openqa-tests-qubesos since `500709b` (June 2024). Tested at `75ca7bdbab52`, upstream `main` on 14 December 2026. The older revisions were not tested. |
+| **How it was proven** | A real openQA instance in a container, with the API started as its unit file starts it, behind Apache and nginx. The same requests ran on `main`, with the fix, and with the fix reverted. GitHub and GitLab were local stand-ins. |
+| **Verified fix** | [One patch][patch], tested. The commit in the pull request has the same tree. |
+| **Upstream** | Pull request [QubesOS/openqa-tests-qubesos#70][pr70], opened on 14 December 2026 and without an answer on 15 December. Its text gives the precondition as a comment from an allow-listed user, the case where the deployment sets the list. |
+
+The runs, scripts and logs are in the [proof folder][proof].
+
+[patch]: ../../proofs/QubesOS__openqa-tests-qubesos__repo-artifact-symlinks/0001-api-refuse-unexpected-symlinks-in-a-repo-artifact.patch
+[proof]: ../../proofs/QubesOS__openqa-tests-qubesos__repo-artifact-symlinks/README.md
+[pr70]: https://github.com/QubesOS/openqa-tests-qubesos/pull/70
+[check]: ../../proofs/QubesOS__openqa-tests-qubesos__user-allowlist-check/README.md
+[notes]: ../../docs/audits/exp-u46-2026-12-14.md
+
+## Impact
+
+The trigger API is the file `api/gitlab_api.py` of openqa-tests-qubesos, checked at commit
+`75ca7bdbab520b1d09b50c30da3a412c19de3ac1`. The API downloads the archive of a build and unpacks it with `unzip`
+into a new directory under `/var/lib/openqa/factory/repo/`. It does so in two places: when a CI job requests a
+==== audit page 165-200
+- The `publish:repo` job archives only the `repo` folder and signs it with a key that the job generates.
+- The templates for R4.2, R4.3 and devel take their chroot caches from jobs on the `main` branch of
+  qubes-builderv2, not from pull request jobs.
+- The GitLab templates and the scripts they call name no project secret. The only token they use is the
+  per-job token of GitLab, which a job sends to the openQA trigger API. The API accepts the token only for jobs on its
+  branch allow-list. One script left from Travis CI, `scripts/gitlab-deploy`, reads a GitHub token, but no
+  template calls it.
+
+### openQA trigger API, apart from finding 1
+
+- By default the API accepts an `openQArun` comment from any GitHub user. A deployment has to set
+  `USER_ALLOWLIST` to change that. The advisory treats this as the precondition of finding 1.
+- Without the `PR_LABEL` parameter, the handler of the comment checks the version, test, machine and flavor
+  values against patterns. With it, the handler checks only the label, and a malformed label gets HTTP 400.
+  For a valid label it asks GitLab for a pipeline on `main` with up to 14 allow-listed variables, or answers
+  HTTP 404 when no GitLab trigger is configured. Whoever may request a run chooses these values.
+- The first check of the whole comment matches anything. That is already recorded with patch `03` in the
+  [patch set of 12 December][patches]. The row there says that only allow-listed members can trigger the
+  handler. This holds only where `USER_ALLOWLIST` has a value, which is not the default.
+
+## Not assessed
+
+- What the dedicated CI runners expose to the pipeline of a pull request, for example the runners tagged
+  `qubes-windows`. Their configuration is not in these repositories.
+- The trigger API on openqa.qubes-os.org. No request went to it. The only requests to that server were public
+  reads of its job list and of response headers.
+- A real `init-cache` with a bad dependency name, and a real fetch with an absolute path.
+- A hostile sender during copy-out.
+- The Windows executors were read and not run.
+
+Models used: finding by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, verification by Gemini 4 Neon, independent review of finding 1 by Claude Opus 5.5, re-runs of the checks and text by Claude Fable 5.2, text revised by Claude Fable 5.1 and Claude Opus 5.5, review of the text by Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon. Claude Fable 5.2 declined the verification step after reading the files. The first fix for finding 1 and the patch for finding 2 come from the finding step, and its record doesn't say which of the three models wrote them. The second fix for finding 1 is by Gemini 4 Neon. The patch in the advisory is by Claude Fable 5.2, reviewed by Claude Opus 5.5, GPT 6.3 Astra and Gemini 4 Neon.
+
+Written with AI assistance.
+==== openqa test instance from EXP-U46
+19:| Twelve repositories by default; the commenter is checked only when `USER_ALLOWLIST` is set (default: not set); the test instance set it | `SR/openqa-tests-qubesos/api/gitlab_api.py` lines 37, 40, 149-154, 416-419; `.../openqa-stack/scripts/setup.sh` line 116; unit file `api/gitlab-api.service` (`EnvironmentFile`) |
+21:| On `main`: `repo -> /var/lib/openqa/db` empties the directory, files served 200 by Apache and both nginx setups | `.../openqa-stack/before-main.log`, section "archive whose only entry is the link repo -> /var/lib/openqa/db" |
+23:| On `main`: symlinks to `openqa.ini`, `database.ini`, `/etc`; Apache 403; nginx 200 for `openqa.ini` and `etc/passwd`; `database.ini` 200 only when nginx passes `/assets` on | same log, section "repo/key.pub and the links"; mode 0640 in `.../openqa-stack/environment.log` |
+25:| With the fix: HTTP 500, nothing published or moved, no job; real archives with the same hashes | `.../openqa-stack/after-fix.log` (compare the two sha256 lines per real archive with `before-main.log`) |
+32:| `git status` output after the API moved its own files | `.../openqa-stack/before-main.log`, section "repo -> /var/lib/openqa/share/tests/qubesos/api" |
+/srv/qubes-lab/runs/completion-20261212/EXP-U46
+/srv/qubes-lab/runs/completion-20261212/EXP-U46-FABLE-PR
+/srv/qubes-lab/runs/completion-20261212/EXP-U46-PR-REVIEW
+/srv/qubes-lab/runs/completion-20261212/EXP-U46-ver
+STATUS
+SUMMARY.md
+cache-map.md
+covered-clean.md
+finding-01
+finding-02
+finding-03
+findings.json
+judge-item.json
+proof-for-publish

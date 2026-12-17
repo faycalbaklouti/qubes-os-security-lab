@@ -1,0 +1,181 @@
+From: faycalbaklouti <uugzozefng@proton.me>
+To: security@xenproject.org
+Subject: x86/fred: #PF on ERETU can leak other domains' fault addresses to PV guests
+
+Xen can give a 64-bit PV guest a stale page-fault address when FRED is
+in use and the return to that guest takes a page fault. A malicious PV
+guest kernel can use this to receive page-fault addresses of other PV
+domains on the same CPU, dom0 included. The guest needs no privileges
+in Xen and only one vCPU. I've shown this only in an emulator, not on
+FRED hardware.
+
+There is no embargo. I've published the finding, its proof and
+the rest of my audit in a public GitHub repository. The proof page has
+the tests, run scripts, logs and steps to reproduce:
+
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/30df593d4b5621e0f37277967c9616f3d70324d6/proofs/xen__x86-fred-eretu-event-leak/README.md
+
+FRED is on by default on AMD CPUs that have it, and the Xen 4.22
+command-line documentation calls FRED fully supported on AMD. On Intel
+it is opt-in with fred=1 and documented as tech preview, not security
+supported. The runs used an emulated Intel CPU with fred=1. From
+reading the code, I expect the same path on AMD, but I haven't tested
+AMD. So I think this is a security issue under the Xen security policy
+for AMD hosts with FRED.
+
+Qubes OS R4.4, still in development, runs Xen 4.22 with dom0 and the
+stub domains in PV mode, and its other domains in PVH or HVM mode
+unless a user switches one to PV. With control of the kernel of a PV
+guest or of a stub domain, an attacker could receive page-fault
+addresses of dom0 when Xen uses FRED. An HVM guest can't trigger the
+path directly. Its device model runs as a user-space process in the
+stub domain. The tests triggered the path only from a PV guest kernel.
+I didn't check whether user space in a PV guest, such as that device
+model, can reach it through LDT support in the guest kernel. I
+reproduced the leak in the emulator with the R4.4 development
+hypervisor and the R4.4 dom0 kernel as the victim, but not on an
+installed Qubes OS system. Qubes OS R4.3 ships Xen 4.19.6, which
+doesn't have this code.
+
+The guest needs only its own LDT and the iret hypercall. If the return
+to the guest takes a #PF that Xen reflects, the guest gets stale event
+data as %cr2. The data comes from an earlier ring-3 entry into Xen by
+a PV vCPU on that physical CPU, and 64-bit PV kernels run in ring 3
+too. That entry usually belongs to the guest itself. Another PV vCPU
+may have entered Xen from ring 3 on that CPU more recently, for
+example while the guest was descheduled between its iret hypercall
+and the ERETU. The guest can then get the event data of that vCPU.
+Where the runs below recorded the leaked values, they were page-fault
+addresses, among them dom0 kernel direct-map addresses and addresses
+in a randomized mapping of a dom0 process. I didn't check whether
+other kinds of event data can leak this way.
+
+The bug is in handle_eretu_event() in xen/arch/x86/traps.c. It is at
+line 2578 of RELEASE-4.22.0 and at line 2552 of staging (63ff34b475b8).
+Commit 99edc6c2a0f5 ("x86/pv: ERETU error handling") introduced it.
+The comment above the line says to copy the exception information
+from the current frame back onto the interrupted frame. The four
+assignments that follow the line do that, but the line itself copies
+the event data the other way:
+
+    *cpu_regs_fred_info(regs) = *cpu_regs_fred_info(gregs);
+
+Here regs is the fault frame, the frame of the #PF that Xen took on
+the ERETU, and gregs is the guest frame that the ERETU was returning
+to.
+
+The path at RELEASE-4.22.0:
+
+  1. The ERETU (xen/arch/x86/x86_64/entry-fred.S:53) faults with #PF,
+     because the guest's code segment is in an LDT page that Xen
+     hasn't mapped.
+  2. entry_FRED_R0 calls entry_from_xen() (entry-fred.S:69). That
+     calls handle_eretu_event() (traps.c:2637).
+  3. handle_eretu_event() points the recovery at entry_FRED_R3
+     (traps.c:2552). It also copies the event data the wrong way
+     (traps.c:2578).
+  4. entry_FRED_R3 calls entry_from_pv() (entry-fred.S:17). That
+     passes the event data of the guest frame to handle_PF()
+     (traps.c:2358).
+  5. handle_PF() can't map an LDT page at that address, so it injects
+     the #PF with that value as %cr2 (traps.c:1804).
+
+The event data of the guest frame lives in the per-CPU struct
+cpu_info. A context switch copies only struct cpu_user_regs
+(xen/arch/x86/domain.c:2111 and 2127 at RELEASE-4.22.0). So after a
+context switch the slot can still hold event data that another PV
+vCPU left there when it entered Xen from ring 3 on this CPU.
+
+Limits: in these tests, each faulting return gave the guest one
+event-data value, usually its own. From reading the code,
+fixup_page_fault() acts only on the guest's own LDT and GDT area and
+its own page tables when it gets the wrong address. HVM and PVH
+domains exit to Xen through VM exits and never write the slot. The
+same bug also causes spurious page faults in PV guests that run code
+from LDT segments, as the one-vCPU test below shows.
+
+Affected: Xen 4.22.0, 4.22.1, stable-4.22 (59e7e3917930) and staging,
+where FRED is on by default on AMD since 286059a3bbc7. Xen 4.21.1 to
+4.21.3 and stable-4.21 (5304bfb1577b) have the same line through the
+backport 6ad825078ee9, but FRED is off by default there and documented
+as work in progress. Xen 4.21.0 and older don't have the code. The bug
+is x86-64 only, and FRED turns PV32 off.
+
+Until this is fixed, booting Xen with fred=0 avoids the leak. After a
+reboot, "xl dmesg | grep 'event delivery'" prints "Using IDT event
+delivery" instead of "Using FRED event delivery".
+
+I ran the tests in Bochs, which emulates FRED. On stock Xen the
+leak doesn't depend on the event data that the CPU reports for the
+ERETU #PF. The result of the swapped build does: it relies on the CPU
+reporting the ERETU #PF address as event data, as the FRED
+specification says and Bochs does. The runs compare three builds of
+4.22.0 from RELEASE-4.22.0: stock, "swapped" with the two sides of the
+event-data line exchanged as a test only, and swapped back. Some runs
+also booted the hypervisor of the Qubes OS R4.4 development package
+xen-hypervisor-4.22.0-1.18.
+
+  Bochs:   git 1a795b1c94c3, ./configure --enable-x86-64 --enable-avx
+           --enable-evex --enable-fred --enable-cet ... (all flags
+           are in scripts/bochs-build.sh at the link)
+  bochsrc: cpu: model=wildcat_lake, count=1
+
+The guest tests are XTF tests, and the dom0 test adds a small dom0
+program. The sources are at the link:
+
+  one vCPU: a PV guest loads its LDT with MMUEXT_SET_LDT and returns
+    to a code segment in it before Xen has mapped the LDT page. With a
+    writable LDT page, Xen must reflect a #PF at the LDT address
+    (0x110000). With a read-only page, the return must succeed. This
+    one is a functional check.
+  two domUs: one PV guest makes the read-only LDT return 50,000 times
+    while another PV guest spins on a #PF at 0x1dead0000000.
+  dom0 to domU: a dom0 program keeps faulting in a fixed and an
+    ASLR-placed 16 MiB mapping while one unprivileged PV guest makes
+    the read-only LDT return 250,000 times. The guest counts non-zero
+    %cr2 values and records up to 32 distinct ones.
+
+Results on Xen 4.22.0 (for the last two tests, the returns that
+received the other domain's address):
+
+                  stock, fred=1    swapped, fred=1   stock, fred=0
+  one vCPU        FAILURE, cr2 0   SUCCESS           SUCCESS
+  two domUs       409 of 50,000    0 (no faults)     0 (no faults)
+  dom0 to domU    12 of 250,000    0 (no faults)     0 (no faults)
+
+Reverting the test change brought the failures back. On the R4.4
+hypervisor, 64 of 250,000 dom0-test returns carried a non-zero value,
+and the 32 values recorded were all dom0 addresses. On staging, a
+build of 3ddf525d3708 failed the one-vCPU test. In a two-vCPU variant
+on that build, where a second vCPU of the same guest spins on a #PF,
+3 of 20,000 returns carried that vCPU's address. The
+handle_eretu_event() in that build matches the one at 63ff34b475b8.
+The two-domU and dom0 tests have no result on staging, because the Xen
+4.22 tools in the test image don't work on 4.23-unstable.
+
+The stock dom0 run printed, in dom0 and then in the guest (nine
+leaked[] lines with dom0 kernel addresses left out):
+
+    dom0-victim: pid=175 demand-faulting fixed=0x2cafe0000000..0x2cafe1000000 aslr=0x7d2624400000..0x7d2625400000
+    [...]
+      250000 returns, 250000 faults: cr2==0: 249988, cr2!=0: 12 (12 distinct)
+        leaked[0]: cr2=00007d2624b05000 count=1
+        leaked[1]: cr2=ffff888006dff9c8 count=1
+        [...]
+        leaked[11]: cr2=00002cafe09ad000 count=1
+    Fail: leaked non-zero stale event data across contexts
+    Test result: FAILURE
+
+To check a fix: with fred=1, the one-vCPU test must print SUCCESS with
+cr2 0x110000 in its first phase, and the other two tests SUCCESS with
+0 faults. The swapped build passes all three tests. These XTF tests
+also pass on that build: example, selftest, pv-iopl and xsa-296.
+
+Proposed fix: make the event-data line copy from the fault frame into
+the guest frame, like the four assignments after it. From reading the
+code, entry_from_pv() is reached only through entry_FRED_R3. That
+happens after an event from ring 3, for which the CPU writes the event
+data itself, or after the redirect in handle_eretu_event().
+
+Models used: finding, tests and emulator runs by Claude Opus 5.5, log recheck by Gemini 4 Neon, verification and the dom0 test by Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
+Written with AI assistance.

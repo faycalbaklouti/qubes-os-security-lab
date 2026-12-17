@@ -18,7 +18,7 @@ NON-BLOCKING:
 - "[Full trace](...)" stands as a bare link. | "Trace of this run: <permalink>"
 - Model line: the qi-1 attribution record supports finding (Gemini 4 Carbon), verification (Kimi K3) and no earlier review, so the review list is only this council. | Keep a critic's name only if its last-round answer is a real review. After the blocking rewrite no sentence of the old body survives, so "text by Claude Opus 5.5" is exact.
 - Quoted text: the snapshot and the live issue (checked during this review, `updated_at` 2026-12-14T04:37:14Z) have 0 comments, and #704 has only the Codecov bot. | None; no human-quoted sentence is changed.
-- PLAN cites ben's 12 Dec steer without a link. | Cite http://www.mail-archive.com/<email>/msg06014.html for the same preference.
+- PLAN cites ben's 12 Dec steer without a link. | Cite http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06014.html for the same preference.
 - Trade-off, pointer issue against evidence in the issue: maintainers want short issues that point to the PR; the user's rule wants the observed trace in the issue. | Both hold with short visible text, the decisive lines in Actual and one fold.
 - Trade-off, this issue's nested-run trace against #704's bare-metal run as "what was shown": maintainers trust real hardware and data flow more. | Keep the trace for the steps and cite #704's before-run for the TCP data.
 - Agreed, no change: only the six template headings (D3.2), a one-sentence observable Expected (ISSUES.md rule 6), cause kept out of the summary (rule 4), the after-run of an earlier fix version and the editing notes dropped (D3.8), trailer order (D6 row 12). The checker gave 0 FAIL.
