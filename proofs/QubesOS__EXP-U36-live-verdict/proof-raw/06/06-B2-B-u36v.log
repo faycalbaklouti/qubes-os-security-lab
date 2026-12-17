@@ -1,0 +1,51 @@
+# 06-2: file back end on a full filesystem
+host=dom0 boot_id=53318411-0d68-4726-8fae-9c549fde4274 date=2026-12-17T16:47:39Z dom0_ksm_run=0
+Qubes release 4.4.1 (Rdevel)
+qubes-core-dom0-4.4.1-1.99.fc41.noarch qubes-core-qrexec-dom0-4.4.2-1.23.fc41.x86_64 python3-qubesadmin-4.4.3-1.68.fc41.noarch qubes-core-admin-addon-whonix-4.4.0-1.4.fc41.noarch qubes-core-admin-addon-kicksecure-4.3.2-1.6.fc41.noarch 
+[e2e-u36v-logvm as root]$ mkdir -p /mnt/e2e-u36v-full && mount -t tmpfs -o size=64k,mode=1777 tmpfs /mnt/e2e-u36v-full && df -B1 /mnt/e2e-u36v-full | tail -1
+tmpfs              65536     0     65536   0% /mnt/e2e-u36v-full
+(rc=0)
+[e2e-u36v-logvm as user]$ touch /mnt/e2e-u36v-full/e2e-u36v.log; dd if=/dev/zero of=/mnt/e2e-u36v-full/fill bs=4k 2>&1 | tail -1; df -B1 /mnt/e2e-u36v-full | tail -1; ls -la /mnt/e2e-u36v-full
+65536 bytes (66 kB, 64 KiB) copied, 0.00022317 s, 294 MB/s
+tmpfs              65536 65536         0 100% /mnt/e2e-u36v-full
+total 68
+drwxrwxrwt. 2 root root    80 Dec 17 16:47 .
+drwxr-xr-x. 4 root root  4096 Dec 17 16:47 ..
+-rw-r--r--. 1 user user     0 Dec 17 16:47 e2e-u36v.log
+-rw-r--r--. 1 user user 65536 Dec 17 16:47 fill
+(rc=0)
+$ qvm-features e2e-u36v-logvm vm-config.log-backend file:///mnt/e2e-u36v-full/e2e-u36v.log
+(rc=0)
+[e2e-u36v-logvm as root]$ date +%s > /tmp/t62; cat /tmp/t62
+1797526061
+(rc=0)
+[e2e-u36v-snd1 as user]$ printf 'full fs line 1 from snd1\nfull fs line 2 from snd1\n' | timeout 30 qrexec-client-vm e2e-u36v-logvm qubes.Log; echo guest_rc=$?
+OK
+OK
+OK
+guest_rc=0
+(rc=0)
+[e2e-u36v-snd2 as user]$ printf 'full fs line 1 from snd2\n' | timeout 30 qrexec-client-vm e2e-u36v-logvm qubes.Log; echo guest_rc=$?
+OK
+OK
+guest_rc=0
+(rc=0)
+[e2e-u36v-logvm as root]$ ls -la /mnt/e2e-u36v-full/e2e-u36v.log; cat /mnt/e2e-u36v-full/e2e-u36v.log; journalctl --no-pager -o short-iso --since @$(cat /tmp/t62) | grep -E 'qubes.Log|full fs line' | tail -10
+-rw-r--r--. 1 user user 0 Dec 17 16:47 /mnt/e2e-u36v-full/e2e-u36v.log
+(rc=0)
+== 06-2b: control after freeing space
+[e2e-u36v-logvm as user]$ rm -f /mnt/e2e-u36v-full/fill; df -B1 /mnt/e2e-u36v-full | tail -1
+tmpfs              65536     0     65536   0% /mnt/e2e-u36v-full
+(rc=0)
+[e2e-u36v-snd1 as user]$ printf 'line after freeing space\n' | timeout 30 qrexec-client-vm e2e-u36v-logvm qubes.Log; echo guest_rc=$?
+OK
+OK
+guest_rc=0
+(rc=0)
+[e2e-u36v-logvm as root]$ ls -la /mnt/e2e-u36v-full/e2e-u36v.log; cat /mnt/e2e-u36v-full/e2e-u36v.log
+-rw-r--r--. 1 user user 43 Dec 17 16:47 /mnt/e2e-u36v-full/e2e-u36v.log
+e2e-u36v-snd1 <6> line after freeing space
+(rc=0)
+[e2e-u36v-logvm as root]$ umount /mnt/e2e-u36v-full
+(rc=0)
+# END 06-B2

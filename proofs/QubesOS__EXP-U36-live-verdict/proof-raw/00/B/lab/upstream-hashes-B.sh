@@ -1,0 +1,4 @@
+#!/bin/bash
+# Plan section 1.3: file hashes of the audited upstream clones on the lab host, B=origin/main (the plan's command, run as a script file).
+B=origin/main
+cd /srv/qubes-lab/repos/qubes-core-admin && git log -1 --format="qubes-core-admin $B %h %cd" $B && for f in qubes/vm/appvm.py qubes/vm/dispvm.py qubes/vm/qubesvm.py qubes/__init__.py qubes/events.py qubes/features.py qubes/ext/vm_config.py qubes/api/internal.py qubes/api/misc.py qubes/app.py; do echo "$(git show $B:$f | sha256sum | cut -c1-64)  $f"; done; cd ../qubes-core-admin-addon-whonix && echo "$(git show $B:qubeswhonix/__init__.py | sha256sum | cut -c1-64)  addon-whonix $(git log -1 --format=%h $B)"; cd ../qubes-core-admin-addon-kicksecure && echo "$(git show $B:qubeskicksecure/__init__.py | sha256sum | cut -c1-64)  addon-kicksecure $(git log -1 --format=%h $B)"; cd ../qubes-core-agent-linux && git log -1 --format="qubes-core-agent-linux $B %h %cd" $B

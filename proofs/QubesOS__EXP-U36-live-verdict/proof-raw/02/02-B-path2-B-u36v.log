@@ -1,0 +1,131 @@
+# 02-B path 2: a waiting preloaded disposable is used while its disposable template runs with a pending template change
+host=dom0 boot_id=53318411-0d68-4726-8fae-9c549fde4274 date=2026-12-17T16:36:09Z dom0_ksm_run=0
+Qubes release 4.4.1 (Rdevel)
+qubes-core-dom0-4.4.1-1.99.fc41.noarch qubes-core-qrexec-dom0-4.4.2-1.23.fc41.x86_64 python3-qubesadmin-4.4.3-1.68.fc41.noarch qubes-core-admin-addon-whonix-4.4.0-1.4.fc41.noarch qubes-core-admin-addon-kicksecure-4.3.2-1.6.fc41.noarch 
+== P2-pre: remove what path 1 left
+$ qvm-kill disp3642
+(rc=0)
+$ qvm-remove -f disp3642
+(rc=0)
+$ qvm-shutdown --wait --timeout 180 e2e-u36v-dvm1
+/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_shutdown.py:97: FutureWarning: Call to deprecated --timeout option, use --wait instead
+  warn(
+(rc=0)
+STATE [P2-pre] e2e-u36v-dvm1 power=Halted xid=none
+    prefs: active_template          D  debian-13-xfce
+    prefs: default_dispvm           D  default-dvm
+    prefs: netvm                    -  None
+    prefs: shutdown_timeout         D  60
+    prefs: template                 -  debian-13-xfce
+    prefs: template_for_dispvms     -  True
+    tags: audiovm-dom0 guivm-dom0 
+    features: menu-items qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop;
+$ qvm-remove -f e2e-u36v-dvm1
+(rc=0)
+XML /var/lib/qubes/qubes.xml: no qube stores an active_template property
+qubesd: active
+== P2-0: disposable template with one preloaded disposable
+$ qvm-create --class AppVM --template fedora-44-xfce --label red --property netvm= --property maxmem=1500 --property template_for_dispvms=True e2e-u36v-dvm2
+(rc=0)
+$ qvm-create --class AppVM --template fedora-44-xfce --label green --property netvm= --property maxmem=1500 e2e-u36v-src
+(rc=0)
+$ qvm-prefs e2e-u36v-src default_dispvm e2e-u36v-dvm2
+(rc=0)
+$ qvm-features e2e-u36v-dvm2 preload-dispvm-max 1
+(rc=0)
+waiting preloaded disposable: disp3740
+disp2346|DispVM|Paused|default-dvm
+disp3740|DispVM|Paused|e2e-u36v-dvm2
+e2e-u36v-wsnd|DispVM|Halted|e2e-u36v-fdvm
+sys-firewall|DispVM|Running|default-dvm
+== P2-1: start e2e-u36v-dvm2 and change its template while it runs
+$ qvm-start e2e-u36v-dvm2
+(rc=0)
+UP e2e-u36v-dvm2 xid=14
+$ qvm-prefs e2e-u36v-dvm2 template debian-13-xfce
+(rc=0)
+STATE [P2-1] e2e-u36v-dvm2 power=Running xid=14
+    prefs: active_template          -  fedora-44-xfce
+    prefs: default_dispvm           D  default-dvm
+    prefs: netvm                    -  None
+    prefs: shutdown_timeout         D  60
+    prefs: template                 -  debian-13-xfce
+    prefs: template_for_dispvms     -  True
+    tags: audiovm-dom0 guivm-dom0 
+    features: menu-items qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop;preload-dispvm-max 1;preload-dispvm disp3740;
+$ qvm-start e2e-u36v-src
+(rc=0)
+UP e2e-u36v-src xid=15
+== P2-2: e2e-u36v-src uses its @dispvm
+[e2e-u36v-src as user]$ printf 'grep -E ^ID= /etc/os-release\n' | timeout 180 qrexec-client-vm @dispvm qubes.VMShell; echo guest_rc=$?
+ID=fedora
+guest_rc=0
+(rc=0)
+new disposables: disp1964 
+STATE [P2-2-new] disp1964 power=Halted xid=none
+    prefs: active_template          -  fedora-44-xfce
+    prefs: default_dispvm           D  fedora-44-xfce
+    prefs: netvm                    -  None
+    prefs: shutdown_timeout         D  60
+    prefs: template                 -  e2e-u36v-dvm2
+    tags: audiovm-dom0 guivm-dom0 
+    features: menu-items qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop;preload-dispvm-in-progress 1;
+2026-12-17T16:38:06+00:00 dom0 qrexec-policy-daemon[7350]: qrexec: qubes.VMShell+: e2e-u36v-src -> @dispvm: allowed to @dispvm:e2e-u36v-dvm2
+2026-12-17T16:38:13+00:00 dom0 qrexec-policy-daemon[7350]: qrexec: qubes.WindowIconUpdater+: e2e-u36v-src -> dom0: allowed to dom0
+2026-12-17T16:38:06+00:00 dom0 qubesd[18614]: INFO vm.DispVM.disp3740[18614]: Requesting preloaded qube
+2026-12-17T16:38:06+00:00 dom0 qubesd[18614]: INFO vm.AppVM.e2e-u36v-dvm2[18614]: Removing qube(s) from preloaded list because qube was requested: 'disp3740'
+2026-12-17T16:38:06+00:00 dom0 qubesd[18614]: INFO vm.DispVM.disp3740[18614]: Libvirt event received for domain: Resumed: Unpaused
+2026-12-17T16:38:06+00:00 dom0 qubesd[18614]: INFO vm.DispVM.disp3740[18614]: Unpaused preloaded qube will be marked as used
+2026-12-17T16:38:06+00:00 dom0 qubesd[18614]: INFO vm.DispVM.disp3740[18614]: Using preloaded qube
+2026-12-17T16:38:06+00:00 dom0 qubesd[18614]: INFO appmenus[18614]: Updating appmenus for 'disp3740' in 'dom0'
+2026-12-17T16:38:06+00:00 dom0 qubesd[18614]: INFO vm.AppVM.e2e-u36v-dvm2[18614]: Received preload event 'used' for dispvm 'disp3740' with a delay of 3.0 second(s)
+2026-12-17T16:38:08+00:00 dom0 qubesd[18614]: INFO vm.DispVM.disp3740[18614]: Begin kill
+2026-12-17T16:38:08+00:00 dom0 qubesd[18614]: INFO vm.DispVM.disp3740[18614]: Libvirt event received for domain: Halted: Destroyed
+2026-12-17T16:38:09+00:00 dom0 qubesd[18614]: INFO appmenus[18614]: Removing appmenus for 'disp3740' in 'dom0'
+2026-12-17T16:38:09+00:00 dom0 qubesd[18614]: INFO vm.DispVM.disp1964[18614]: Marking preloaded qube
+2026-12-17T16:38:09+00:00 dom0 qubesd[18614]: INFO appmenus[18614]: Updating appmenus for 'disp1964' in 'dom0'
+2026-12-17T16:38:09+00:00 dom0 qubesd[18614]: future: <Task finished name='Task-4726' coro=<Emitter.fire_event_async() done, defined at /usr/lib/python3.13/site-packages/qubes/events.py:283> exception=AttributeError("'TemplateVM' object has no attribute 'get_feat_preload'")>
+2026-12-17T16:38:09+00:00 dom0 qubesd[18614]: Traceback (most recent call last):
+2026-12-17T16:38:09+00:00 dom0 qubesd[18614]:   File "/usr/lib/python3.13/site-packages/qubes/vm/mix/dvmtemplate.py", line 595, in on_domain_preload_dispvm_used
+2026-12-17T16:38:09+00:00 dom0 qubesd[18614]:     dispvm = await cls.gen_disposable(appvm, preload=preload, **kwargs)
+2026-12-17T16:38:09+00:00 dom0 qubesd[18614]:     dispvm.mark_preload()
+2026-12-17T16:38:09+00:00 dom0 qubesd[18614]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 1053, in mark_preload
+2026-12-17T16:38:09+00:00 dom0 qubesd[18614]:     preload_dispvm = appvm.get_feat_preload()
+2026-12-17T16:38:09+00:00 dom0 qubesd[18614]: AttributeError: 'TemplateVM' object has no attribute 'get_feat_preload'
+2026-12-17T16:38:10+00:00 dom0 qubesd[18614]: INFO vm.DispVM.disp3740[18614]: Removing volume root: qubes_dom0/vm-disp3740-root
+2026-12-17T16:38:10+00:00 dom0 qubesd[18614]: INFO vm.DispVM.disp3740[18614]: Removing volume private: qubes_dom0/vm-disp3740-private
+2026-12-17T16:38:10+00:00 dom0 qubesd[18614]: INFO vm.DispVM.disp3740[18614]: Removing volume volatile: qubes_dom0/vm-disp3740-volatile
+2026-12-17T16:38:10+00:00 dom0 qubesd[18614]: INFO vm.DispVM.disp3740[18614]: Removing volume kernel: 6.18.68-1.34.fc41
+2026-12-17T16:38:10+00:00 dom0 qubesd[18614]: INFO vm.DispVM.disp3740[18614]: Complete kill
+== P2-3: what qubesd stored
+XML /var/lib/qubes/qubes.xml: DispVM disp1964 stores active_template=fedora-44-xfce (class of fedora-44-xfce: TemplateVM)
+XML /var/lib/qubes/qubes.xml: AppVM e2e-u36v-dvm2 stores active_template=fedora-44-xfce (class of fedora-44-xfce: TemplateVM)
+== P2-4: qubesd restart
+$ systemctl restart qubesd
+Job for qubesd.service failed because the control process exited with error code.
+See "systemctl status qubesd.service" and "journalctl -xeu qubesd.service" for details.
+(rc=1)
+QUBESD_AFTER_RESTART [P2-4]: failed; Result=exit-code NRestarts=5 ActiveState=failed 
+2026-12-17T16:38:50+00:00 dom0 qubesd[21320]: Traceback (most recent call last):
+2026-12-17T16:38:50+00:00 dom0 qubesd[21320]:     raise qubes.exc.QubesPropertyValueError(
+2026-12-17T16:38:50+00:00 dom0 qubesd[21320]: qubes.exc.QubesPropertyValueError: template for disposable must have template_for_dispvms=True
+2026-12-17T16:38:50+00:00 dom0 systemd[1]: qubesd.service: Failed with result 'exit-code'.
+2026-12-17T16:38:51+00:00 dom0 qubesd[21327]: Traceback (most recent call last):
+2026-12-17T16:38:51+00:00 dom0 qubesd[21327]:     raise qubes.exc.QubesPropertyValueError(
+2026-12-17T16:38:51+00:00 dom0 qubesd[21327]: qubes.exc.QubesPropertyValueError: template for disposable must have template_for_dispvms=True
+2026-12-17T16:38:51+00:00 dom0 systemd[1]: qubesd.service: Failed with result 'exit-code'.
+2026-12-17T16:38:53+00:00 dom0 qubesd[21357]: Traceback (most recent call last):
+2026-12-17T16:38:53+00:00 dom0 qubesd[21357]:     raise qubes.exc.QubesPropertyValueError(
+2026-12-17T16:38:53+00:00 dom0 qubesd[21357]: qubes.exc.QubesPropertyValueError: template for disposable must have template_for_dispvms=True
+2026-12-17T16:38:53+00:00 dom0 systemd[1]: qubesd.service: Failed with result 'exit-code'.
+2026-12-17T16:38:54+00:00 dom0 qubesd[21361]: Traceback (most recent call last):
+2026-12-17T16:38:54+00:00 dom0 qubesd[21361]:     raise qubes.exc.QubesPropertyValueError(
+2026-12-17T16:38:54+00:00 dom0 qubesd[21361]: qubes.exc.QubesPropertyValueError: template for disposable must have template_for_dispvms=True
+2026-12-17T16:38:54+00:00 dom0 systemd[1]: qubesd.service: Failed with result 'exit-code'.
+2026-12-17T16:38:56+00:00 dom0 qubesd[21367]: Traceback (most recent call last):
+2026-12-17T16:38:56+00:00 dom0 qubesd[21367]:     raise qubes.exc.QubesPropertyValueError(
+2026-12-17T16:38:56+00:00 dom0 qubesd[21367]: qubes.exc.QubesPropertyValueError: template for disposable must have template_for_dispvms=True
+2026-12-17T16:38:56+00:00 dom0 systemd[1]: qubesd.service: Failed with result 'exit-code'.
+2026-12-17T16:38:57+00:00 dom0 systemd[1]: qubesd.service: Start request repeated too quickly.
+2026-12-17T16:38:57+00:00 dom0 systemd[1]: qubesd.service: Failed with result 'exit-code'.
+# END 02-B path 2 (if qubesd is not active now, run 02-B-recover.sh, then 02-B-clean.sh)

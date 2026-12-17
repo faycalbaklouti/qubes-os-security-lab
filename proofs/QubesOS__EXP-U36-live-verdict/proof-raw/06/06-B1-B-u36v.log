@@ -1,0 +1,105 @@
+# 06-1: qubes.Log receiver with two senders, file back end
+host=dom0 boot_id=53318411-0d68-4726-8fae-9c549fde4274 date=2026-12-17T16:44:57Z dom0_ksm_run=0
+Qubes release 4.4.1 (Rdevel)
+qubes-core-dom0-4.4.1-1.99.fc41.noarch qubes-core-qrexec-dom0-4.4.2-1.23.fc41.x86_64 python3-qubesadmin-4.4.3-1.68.fc41.noarch qubes-core-admin-addon-whonix-4.4.0-1.4.fc41.noarch qubes-core-admin-addon-kicksecure-4.3.2-1.6.fc41.noarch 
+== 06-0: qubes and the shipped policy
+$ qvm-create --class AppVM --template fedora-44-xfce --label orange --property netvm=sys-firewall --property maxmem=1500 e2e-u36v-logvm
+(rc=0)
+$ qvm-create --class AppVM --template fedora-44-xfce --label orange --property netvm= --property maxmem=1500 e2e-u36v-snd1
+(rc=0)
+$ qvm-create --class AppVM --template fedora-44-xfce --label orange --property netvm= --property maxmem=1500 e2e-u36v-snd2
+(rc=0)
+$ qvm-start e2e-u36v-logvm
+(rc=0)
+UP e2e-u36v-logvm xid=19
+$ qvm-start e2e-u36v-snd1
+(rc=0)
+UP e2e-u36v-snd1 xid=20
+$ qvm-start e2e-u36v-snd2
+(rc=0)
+UP e2e-u36v-snd2 xid=21
+[e2e-u36v-logvm as root]$ rpm -q qubes-core-agent qubes-utils-libs systemd glibc; sha256sum /usr/lib/qubes/vm-log; ls -la /etc/qubes-rpc/qubes.Log
+qubes-core-agent-4.4.2-1.42.fc44.x86_64
+qubes-utils-libs-4.4.0-1.20.fc44.x86_64
+systemd-259.10-1.fc44.x86_64
+glibc-2.43-10.fc44.x86_64
+glibc-2.43-10.fc44.i686
+34af42e69741c614ae7cd2034fb42b96fa794e09a7822f7cecadc7a1fd6ea26b  /usr/lib/qubes/vm-log
+lrwxrwxrwx. 1 root root 21 Nov 29 00:00 /etc/qubes-rpc/qubes.Log -> /usr/lib/qubes/vm-log
+(rc=0)
+no qubes.Log line in /etc/qubes/policy.d
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+POLICY qubes.Log e2e-u36v-snd1 -> e2e-u36v-logvm: deny (no matching rule found)
+[e2e-u36v-snd1 as user]$ printf '%s' 'shipped policy probe' | timeout 20 qrexec-client-vm e2e-u36v-logvm qubes.Log; echo guest_rc=$?
+Request refused
+guest_rc=126
+(rc=0)
+== 06-0b: test policy for the two senders
+$ cat /etc/qubes/policy.d/29-e2e-u36v.policy
+qubes.Log * e2e-u36v-snd1 e2e-u36v-logvm allow
+qubes.Log * e2e-u36v-snd2 e2e-u36v-logvm allow
+(rc=0)
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+POLICY qubes.Log e2e-u36v-snd1 -> e2e-u36v-logvm: allow target=e2e-u36v-logvm [/etc/qubes/policy.d/29-e2e-u36v.policy:1]
+POLICY qubes.Log e2e-u36v-snd2 -> e2e-u36v-logvm: allow target=e2e-u36v-logvm [/etc/qubes/policy.d/29-e2e-u36v.policy:2]
+== 06-1: file back end, both senders at the same time, 3 runs
+copied gen06.py to e2e-u36v-snd1:/tmp/gen06.py (rc=0)
+copied gen06.py to e2e-u36v-snd2:/tmp/gen06.py (rc=0)
+copied count06.sh to e2e-u36v-logvm:/tmp/count06.sh (rc=0)
+[e2e-u36v-snd1 as user]$ python3 /tmp/gen06.py long > /tmp/s1.txt; wc -l /tmp/s1.txt
+3000 /tmp/s1.txt
+(rc=0)
+[e2e-u36v-snd2 as user]$ python3 /tmp/gen06.py short > /tmp/s2.txt; wc -l /tmp/s2.txt
+300 /tmp/s2.txt
+(rc=0)
+$ qvm-features e2e-u36v-logvm vm-config.log-backend file:///home/user/e2e-u36v.log
+(rc=0)
+[e2e-u36v-logvm as user]$ : > /home/user/e2e-u36v.log
+(rc=0)
+RUN 1 OK replies: e2e-u36v-snd1=3001 for 3000 lines, e2e-u36v-snd2=301 for 300 lines
+[e2e-u36v-logvm as user]$ bash /tmp/count06.sh /home/user/e2e-u36v.log e2e-u36v-snd1 e2e-u36v-snd2
+lines: 3300
+starting with 'e2e-u36v-snd1 <': 3000
+starting with 'e2e-u36v-snd2 <': 300
+starting with neither: 0
+S2 records anywhere: 300
+S2 records inside a e2e-u36v-snd1 line: 0
+examples:
+(rc=0)
+[e2e-u36v-logvm as user]$ : > /home/user/e2e-u36v.log
+(rc=0)
+RUN 2 OK replies: e2e-u36v-snd1=3001 for 3000 lines, e2e-u36v-snd2=301 for 300 lines
+[e2e-u36v-logvm as user]$ bash /tmp/count06.sh /home/user/e2e-u36v.log e2e-u36v-snd1 e2e-u36v-snd2
+lines: 3300
+starting with 'e2e-u36v-snd1 <': 3000
+starting with 'e2e-u36v-snd2 <': 300
+starting with neither: 0
+S2 records anywhere: 300
+S2 records inside a e2e-u36v-snd1 line: 0
+examples:
+(rc=0)
+[e2e-u36v-logvm as user]$ : > /home/user/e2e-u36v.log
+(rc=0)
+RUN 3 OK replies: e2e-u36v-snd1=3001 for 3000 lines, e2e-u36v-snd2=301 for 300 lines
+[e2e-u36v-logvm as user]$ bash /tmp/count06.sh /home/user/e2e-u36v.log e2e-u36v-snd1 e2e-u36v-snd2
+lines: 3300
+starting with 'e2e-u36v-snd1 <': 3000
+starting with 'e2e-u36v-snd2 <': 300
+starting with neither: 0
+S2 records anywhere: 300
+S2 records inside a e2e-u36v-snd1 line: 0
+examples:
+(rc=0)
+== 06-1b: write() calls for one 3,950-byte line (needs strace in the receiver)
+[e2e-u36v-logvm as root]$ dnf -y -q install strace > /dev/null 2>&1; rpm -q strace
+strace-7.3-1.fc44.x86_64
+(rc=0)
+copied strace06.sh to e2e-u36v-logvm:/tmp/strace06.sh (rc=0)
+[e2e-u36v-logvm as user]$ bash /tmp/strace06.sh /home/user/e2e-u36v.log e2e-u36v-snd1
+write() calls to the log file for one 3,950-byte line: 33
+sizes (count, bytes):
+     31 = 128
+      1 = 72
+      1 = 1
+(rc=0)
+# END 06-B1
