@@ -514,3 +514,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | Xen MSI-X forced-detach stale entry () | Nested Xen HVM forced PCI detach before/after runs with  helper and Usage: xl [-vtTf] debug-keys <Keys>
 
 Send debug keys to Xen. traces | Confirmed before fix, zero stale access after fix | [README.md](xenproject__xen__msix-stale-entry-after-forced-detach/README.md) |
+| security@xenproject.org | Xen with FRED: `spec-ctrl=ibpb-entry` leaves PV guests without any IBPB | see README | [README.md](xen__x86-fred-pv-ibpb-entry/README.md) |
