@@ -5,7 +5,7 @@
  "body": "A running HVM that uses its emulated network card keeps sending traffic through its old net qube after a switch (QubesOS/qubes-issues#6829). The libxl change in QubesOS/qubes-vmm-xen#231 and the stubdomain change in QubesOS/qubes-vmm-xen-stubdom-linux#78 fix it. These regression tests check the fix.\n\nUntrusted software in an HVM that uses its emulated network card (no Xen PV network driver) controls that qube's traffic. If the user switches the running HVM to another net qube (for example sys-whonix) or to none, traffic still leaves through the old net qube, bypassing the user's choice. Reproduced on Qubes OS 4.3.2: with stock packages, the emulated-card test fails at the last ping after the switch.\n\nThe IPv6 class inherits both tests from `VmNetworkingMixin`. After the switch, each test deletes the address from the old net qube so only the new one can answer the next ping. test_115 checks that the stubdomain has no vif after Linux unplugs the emulated card at boot. test_116 keeps the emulated card in use, routing traffic through the stubdomain's vif. Merge after both fixes, or test_116 will fail.\n\nNo Windows test: automatic template discovery skips Windows. A Windows qube with the Qubes Windows Tools network driver lost its address after a switch until `network-setup.exe` ran again (asked about in the review thread).\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI ran the tests on bare-metal Qubes OS 4.3.2 with xen 4.19.6-7, Linux stubdomain 4.3.4-1 and qubes-core-dom0 4.3.53. They ran from a 4.3.53 tree plus this commit, with qubesd stopped, on the fedora-44-xfce template. On stock packages test_115 passes and test_116 fails at the last ping after the switch. Both tests pass with the two PRs' xen-libs and stubdomain builds. Restoring stock packages reproduces the test_116 failure. `VmIPv6Networking` gave the same results for the IPv4 checks with IPv6 enabled in the qubes. The proof page documents two host adaptations outside this PR. I didn't run other templates (Debian, minimal), the MiniOS stubdomain or Windows.\n\nProof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9d61353dce759448870c1d1c5ecf0464b07a6f76/proofs/QubesOS__qubes-core-admin__netvm-change-tests/README.md\n\n</details>\n\n<details><summary>Stock packages (xen 4.19.6-7, Linux stubdomain 4.3.4-1)</summary>\n\n```\n$ python3 -m qubes.tests.run -v qubes.tests.integ.network/VmNetworking_fedora-44-xfce/test_115 \u2026/test_116\n  Change netvm of a running HVM ... ok\n  Change netvm of a running HVM that uses the emulated network card ... FAIL\n  File \".../qubes/tests/integ/network.py\", line 1115, in _dynamic_netvm_change\n    self.assertEqual(self.run_cmd(self.testvm1, self.ping_deadline_ip), 0)\nAssertionError: 4 != 0\nRan 2 tests in 118.806s\nFAILED (failures=1)\n```\n\n`VmIPv6Networking_fedora-44-xfce`: the same failure, 2 tests in 121.975s, FAILED (failures=1).\n\n</details>\n\n<details><summary>With the builds of QubesOS/qubes-vmm-xen#231 and QubesOS/qubes-vmm-xen-stubdom-linux#78</summary>\n\n```\n$ python3 -m qubes.tests.run -v qubes.tests.integ.network/VmNetworking_fedora-44-xfce/test_115 \u2026/test_116\n  Change netvm of a running HVM ... ok\n  Change netvm of a running HVM that uses the emulated network card ... ok\nRan 2 tests in 92.997s\nOK\n```\n\n`VmIPv6Networking_fedora-44-xfce`: 2 tests in 97.396s, OK.\n\n</details>\n\n<details><summary>Stock packages again</summary>\n\n```\n$ python3 -m qubes.tests.run -v qubes.tests.integ.network/VmNetworking_fedora-44-xfce/test_115 \u2026/test_116\n  Change netvm of a running HVM ... ok\n  Change netvm of a running HVM that uses the emulated network card ... FAIL\n  File \".../qubes/tests/integ/network.py\", line 1115, in _dynamic_netvm_change\n    self.assertEqual(self.run_cmd(self.testvm1, self.ping_deadline_ip), 0)\nAssertionError: 4 != 0\nRan 2 tests in 117.554s\nFAILED (failures=1)\n```\n\n`VmIPv6Networking_fedora-44-xfce`: the same failure, 2 tests in 125.151s, FAILED (failures=1).\n\n</details>\n\nQubesOS/qubes-issues#6829\n\nRequires: https://github.com/QubesOS/qubes-vmm-xen/pull/231\nRequires: https://github.com/QubesOS/qubes-vmm-xen-stubdom-linux/pull/78\n\nWritten with AI assistance: Claude Opus 5.5 wrote the tests and this text, GPT 6.3 Astra reviewed the tests and trimmed the text, and scripts ran the tests on a bare-metal Qubes OS 4.3.2 host with no check by hand.\n",
  "state": "OPEN",
  "createdAt": "2026-12-14T03:54:59Z",
- "updatedAt": "2026-12-17T20:04:41Z",
+ "updatedAt": "2026-12-17T21:04:07Z",
  "url": "https://github.com/QubesOS/qubes-core-admin/pull/1029",
  "author": {
   "login": "faycalbaklouti"
@@ -21,9 +21,9 @@
     },
     "authorAssociation": "NONE",
     "createdAt": "2026-12-14T04:14:40Z",
-    "updatedAt": "2026-12-16T08:37:39Z",
+    "updatedAt": "2026-12-17T21:04:07Z",
     "url": "https://github.com/QubesOS/qubes-core-admin/pull/1029#issuecomment-7687360490",
-    "body": "## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-core-admin/pull/1029?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report\n:white_check_mark: All modified and coverable lines are covered by tests.\n:white_check_mark: Project coverage is 74.07%. Comparing base ([`5461896`](https://app.codecov.io/gh/QubesOS/qubes-core-admin/commit/54618967645f712a6cab3f412b29584d8a2a75d1?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) to head ([`5d9c809`](https://app.codecov.io/gh/QubesOS/qubes-core-admin/commit/5d9c809f59a57f924d07349a27c15309374d53d5?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)).\n:warning: Report is 5 commits behind head on main.\n\n<details><summary>Additional details and impacted files</summary>\n\n\n\n```diff\n@@            Coverage Diff             @@\n##             main    #1029      +/-   ##\n==========================================\n+ Coverage   74.02%   74.07%   +0.05%     \n==========================================\n  Files          61       61              \n  Lines       14613    14620       +7     \n==========================================\n+ Hits        10817    10830      +13     \n+ Misses       3796     3790       -6     \n```\n\n| [Flag](https://app.codecov.io/gh/QubesOS/qubes-core-admin/pull/1029/flags?src=pr&el=flags&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) | Coverage \u0394 | |\n|---|---|---|\n| [unittests](https://app.codecov.io/gh/QubesOS/qubes-core-admin/pull/1029/flags?src=pr&el=flag&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) | `74.07% <100.00%> (+0.05%)` | :arrow_up: |\n\nFlags with carried forward coverage won't be shown. [Click here](https://docs.codecov.io/docs/carryforward-flags?utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS#carryforward-flags-in-the-pull-request-comment) to find out more.\n</details>\n\n[:umbrella: View full report in Codecov by Harness](https://app.codecov.io/gh/QubesOS/qubes-core-admin/pull/1029?dropdown=coverage&src=pr&el=continue&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).   \n:loudspeaker: Have feedback on the report? [Share it here](https://about.codecov.io/codecov-pr-comment-feedback/?utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).\n<details><summary> :rocket: New features to boost your workflow: </summary>\n\n- :snowflake: [Test Analytics](https://docs.codecov.com/docs/test-analytics): Detect flaky tests, report on failures, and find test suite problems.\n</details>"
+    "body": "## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-core-admin/pull/1029?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report\n:white_check_mark: All modified and coverable lines are covered by tests.\n:white_check_mark: Project coverage is 74.01%. Comparing base ([`fb2b66d`](https://app.codecov.io/gh/QubesOS/qubes-core-admin/commit/fb2b66d8a11b8d11ded97decce978ce9b18c6f28?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) to head ([`016c409`](https://app.codecov.io/gh/QubesOS/qubes-core-admin/commit/016c4090c83829c33b0c4dbebd00a228b5540b48?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)).\n\n<details><summary>Additional details and impacted files</summary>\n\n\n\n```diff\n@@            Coverage Diff             @@\n##             main    #1029      +/-   ##\n==========================================\n- Coverage   74.06%   74.01%   -0.06%     \n==========================================\n  Files          61       61              \n  Lines       14614    14614              \n==========================================\n- Hits        10824    10816       -8     \n- Misses       3790     3798       +8     \n```\n\n| [Flag](https://app.codecov.io/gh/QubesOS/qubes-core-admin/pull/1029/flags?src=pr&el=flags&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) | Coverage \u0394 | |\n|---|---|---|\n| [unittests](https://app.codecov.io/gh/QubesOS/qubes-core-admin/pull/1029/flags?src=pr&el=flag&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) | `74.01% <\u00f8> (-0.06%)` | :arrow_down: |\n\nFlags with carried forward coverage won't be shown. [Click here](https://docs.codecov.io/docs/carryforward-flags?utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS#carryforward-flags-in-the-pull-request-comment) to find out more.\n</details>\n\n[:umbrella: View full report in Codecov by Harness](https://app.codecov.io/gh/QubesOS/qubes-core-admin/pull/1029?dropdown=coverage&src=pr&el=continue&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).   \n:loudspeaker: Have feedback on the report? [Share it here](https://about.codecov.io/codecov-pr-comment-feedback/?utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).\n<details><summary> :rocket: New features to boost your workflow: </summary>\n\n- :snowflake: [Test Analytics](https://docs.codecov.com/docs/test-analytics): Detect flaky tests, report on failures, and find test suite problems.\n</details>"
    },
    {
     "author": {
@@ -320,6 +320,56 @@
         "login": "ben-grande"
        },
        "url": "https://github.com/QubesOS/qubes-core-admin/pull/1029#discussion_r4959710479"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "CONTRIBUTOR",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-17T20:08:58Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-admin/pull/1029#pullrequestreview-6399275717",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubes/vm/mix/net.py",
+       "line": null,
+       "originalLine": 622,
+       "body": "Regression tests replace the refusal, which would block the switch that QubesOS/qubes-vmm-xen#231 and QubesOS/qubes-vmm-xen-stubdom-linux#78 enable. One test switches a normal HVM to another net qube. The other switches an HVM that keeps the emulated card, as Windows does without the PV network driver. The commit message now describes the unplug at boot.\n\nOn bare-metal Qubes OS 4.3.2, the emulated-card test fails after the switch on stock packages and passes with both PRs, and the normal HVM test passes on both.\n\nThere's no Windows test yet because automatic template discovery skips Windows templates. On a Windows qube with the Qubes Windows Tools network driver, the switch moved its vif to the new net qube, but Windows kept only a 169.254 address until `network-setup.exe` ran again. Both fixes leave this unchanged because the qube uses its own vif, not the stubdomain's. Should a Windows test expect that qube to reach the new net qube after the switch (it fails today), or is the emulated-card test enough for Windows?\n\nWritten with AI assistance (tests by Claude Opus 5.5, reviewed by GPT 6.3 Astra, reply drafted by Claude Opus 5.5 and trimmed by GPT 6.3 Astra).\n",
+       "createdAt": "2026-12-17T20:08:58Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-admin/pull/1029#discussion_r4968407367"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "CONTRIBUTOR",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-17T20:47:25Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-admin/pull/1029#pullrequestreview-6399929451",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubes/app.py",
+       "line": null,
+       "originalLine": 2052,
+       "body": "Done in draft PR https://github.com/QubesOS/qubes-core-admin/pull/1044. `property-pre-set:netvm` now only checks the new net qube, and `property-set:netvm` detaches the old vif right before attaching the new one (and writes the deferred netvm feature for a paused qube). This also fixes `qubes-prefs default_netvm <its current value>` on main, which disconnects every running qube using the default. The pre-set handler detaches them, and `property-reset:netvm` then sees no change and reattaches nothing.\n\nIt's a draft because libvirt can now fail to detach after netvm is stored. The qube then keeps its old vif while netvm shows the new one. Repeating a removal, a reset or a default_netvm change doesn't retry the detach. Should we report detach failures as we do attach failures, or fail closed and disconnect the qube?\n\nWritten with AI assistance (change and tests by Claude Opus 5.5, reviewed by GPT 6.3 Astra, reply drafted by Claude Fable 5.1 and trimmed by GPT 6.3 Astra).\n",
+       "createdAt": "2026-12-17T20:47:25Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-admin/pull/1029#discussion_r4968934472"
       }
      ]
     }

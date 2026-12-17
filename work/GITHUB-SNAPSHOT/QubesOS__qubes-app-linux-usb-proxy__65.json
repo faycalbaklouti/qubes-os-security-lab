@@ -2,10 +2,10 @@
  "__typename": "PullRequest",
  "number": 65,
  "title": "q-dev: list attachments from the cache again [bug:mid]",
- "body": "`qvm-usb detach` failed because the cached attachment list named the frontend qube as the backend. A failed attach left the device listed as attached. A failed detach hid a still-attached device.\n\nThe first commit reverts 9d4e53d to restore fbe494a unchanged. Two fixes follow. The device now lists the cached backend, where dom0 sends the detach request and reads the description from QubesDB. The attach and detach handlers update the cache before calling qrexec and now restore the entry in the same port map if the service fails.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI tested on bare-metal Qubes OS 4.3.2 with two temporary Fedora 44 app qubes and a dummy_hcd USB mass-storage gadget in the backend. dom0 ran signed stock 4.3.6, then local builds of the cache commit alone and this branch. With the cache commit alone, detach failed after a normal attach and after a qubesd restart. A failed attach left the device listed as attached. This branch matches stock 4.3.6 on normal attach and detach, detach after a qubesd restart and both failures. All three new tests fail on 4591e95 (just before the revert). All 18 pass here. Reverting only the rollback makes both failure tests fail again. mypy passes. I tested one backend and one device without the Devices Widget. To force failures, I moved qubes.USBAttach away in the frontend and made qubes.USBDetach exit 1.\n\nFull logs, scripts and the commits as patches: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a785a52e3d25b93e07bd5a7cc00acddafb665cf7/proofs/QubesOS__qubes-app-linux-usb-proxy__65-cache-review/README.md\n\n</details>\n\n<details><summary>Cache restored without fixes (first commit only)</summary>\n\n```\n$ qvm-usb attach work sys-usb:1-1\nrc=0\n$ qvm-usb detach work sys-usb:1-1\nError: Device detach failed:  Device 1-1 not found or not attached to any VM!_\nrc=1\n--- failed attach (qubes.USBAttach moved away in work)\n$ qvm-usb attach work sys-usb:1-1\nError: qubes-usb-proxy not installed in the VM\n>>> list(app.domains['work'].devices['usb'].get_attached_devices())\n  1 attached\n  backend_domain=work port_id=1-1\n```\n\n</details>\n\n<details><summary>With this PR</summary>\n\n```\n$ qvm-usb attach work sys-usb:1-1\nrc=0\n$ qvm-usb list sys-usb\nsys-usb:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  work (attached)\n$ qvm-usb detach work sys-usb:1-1\nrc=0\n--- attach, restart qubesd, detach\n$ qvm-usb attach work sys-usb:1-1\nrc=0\n$ systemctl restart qubesd\n$ qvm-usb detach work sys-usb:1-1\nrc=0\n--- failed attach (qubes.USBAttach moved away in work)\n$ qvm-usb attach work sys-usb:1-1\nError: qubes-usb-proxy not installed in the VM\n>>> list(app.domains['work'].devices['usb'].get_attached_devices())\n  0 attached\n--- failed detach (qubes.USBDetach exits 1), then detach again with it restored\n$ qvm-usb detach work sys-usb:1-1\nError: Device detach failed:\n>>> list(app.domains['work'].devices['usb'].get_attached_devices())\n  1 attached\n  backend_domain=sys-usb port_id=1-1\n$ qvm-usb detach work sys-usb:1-1\nrc=0\n```\n\n</details>\n\n<details><summary>Unit tests</summary>\n\n```\n--- new tests on 4591e95 (cache, no fixes)\n$ python3 -m unittest -v qubesusbproxy.tests.TC_30_USBProxy_core3\nqubesusbproxy.core3ext.QubesUSBException: Device sys-usb:1-1 not connected to VM front-vm\nFAILED (failures=2, errors=1)\n\n--- this branch with only the rollback fix reverted\nFAIL: qubesusbproxy.tests/TC_30_USBProxy_core3/test_032_failed_attach_not_listed\nAssertionError: Lists differ: [(sys-usb+1-1:1a0a:badd:Device:uffff00u020600u0a0000, {})] != []\nFAIL: qubesusbproxy.tests/TC_30_USBProxy_core3/test_033_failed_detach_still_listed\nAssertionError: Lists differ: [] != [sys-usb+1-1]\n\n--- this branch\nRan 18 tests in 0.757s\nOK\n```\n\n</details>\n\nRelated to QubesOS/qubes-issues#11379\n\nWritten with AI assistance: Claude Opus 5.5 wrote and tested the fixes on Qubes OS, Claude Fable 5.1 drafted this text, and GPT 6.3 Astra reviewed both, with nothing checked by hand.\n",
+ "body": "Each cached Port named the frontend as its backend. So `qvm-usb detach` looked for the device in the frontend and failed, and dom0 read the device description from the frontend's QubesDB.\n\nThe attach and detach handlers updated the cache before calling qrexec to prevent duplicate events from the QubesDB watch. Failed calls left incorrect entries visible in the listing:\n\n- If an attach to a paused qube fails, the device is listed as attached anyway. After unpausing, attach is refused as \"already attached\".\n- If a detach from a paused backend fails, the device is still attached but no longer listed. After unpausing, detach is refused as \"not attached\".\n\nThe commits:\n\n- Update the cache only after attach or detach succeeds. During the call, the QubesDB watch defers changes to that port if it is already in the cache. After the call, the usual comparison reports a detach once even if the call failed after detaching the device. A second attach or detach of a port is refused while one runs.\n- Restore fbe494a with the correct backend in the listed Port, in one commit so it can be reverted separately.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nOn bare-metal Qubes OS 4.3.2, I compared stock 4.3.6 with builds of 227e4ad, this branch and this branch without the QubesDB hold, using two temporary app qubes and a dummy_hcd USB stick. On 227e4ad both paused cases failed as described, while this branch behaves as stock there and in normal attach, detach, qubesd restart and failed-call cases. Five attach and detach cycles sent 5 device-attach and 5 device-detach events to the frontend, and 10 device-attach events without the hold. All 22 unit tests pass, each commit passes on its own, and 227e4ad fails four of the new tests. I didn't test more than one backend or device, the Devices widget, or an unplug during a call outside the unit tests.\n\nFull logs, scripts and the commits as patches: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/574e8969ae3eb3c4bd3e1a9f272a65eabbecfe0c/proofs/QubesOS__qubes-app-linux-usb-proxy__65-review-17dec/README.md\n\n</details>\n\n<details><summary>PR head before this revision (227e4ad)</summary>\n\n```\n$ qvm-pause work\n$ qvm-usb attach work sys-usb:1-1\nError: Domain 'work' is paused\n$ qvm-usb list sys-usb\nsys-usb:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  work (attached)\n$ qvm-unpause work\n$ qvm-usb attach work sys-usb:1-1\nError: \"'device sys-usb:1-1:1d6b:0104:V3-0001:u080650 of class usb already attached to work'\"\n--- detach while sys-usb is paused, then after unpausing it\nError: Domain 'sys-usb' is paused\nError: \"'usb device 1-1 not attached to work'\"\n```\n\n</details>\n\n<details><summary>This branch</summary>\n\n```\n$ qvm-pause work\n$ qvm-usb attach work sys-usb:1-1\nError: Domain 'work' is paused\n$ qvm-unpause work\n$ qvm-usb attach work sys-usb:1-1\nrc=0\n--- detach while sys-usb is paused, then after unpausing it\nError: Domain 'sys-usb' is paused\nsys-usb:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  work (attached)\nrc=0\n--- 5 attach and detach cycles, events of work\ncounted: device-attach:usb 5, device-detach:usb 5\n--- the same without the QubesDB hold\ncounted: device-attach:usb 10, device-detach:usb 5\n--- two detaches at once\nsecond: rc=1 Error: Device sys-usb:1-1 is already being attached or detached\n```\n\n</details>\n\n<details><summary>Unit tests</summary>\n\n```\n$ python3 -m unittest -v qubesusbproxy.tests.TC_30_USBProxy_core3\n--- this branch\nRan 22 tests\nOK\n--- PR head 227e4ad with these tests\nFAIL: test_032_failed_attach_not_listed (error='QubesVMNotRunningError')\nFAIL: test_033_failed_detach_still_listed (error='QubesVMNotRunningError')\nFAIL: test_034_no_event_from_qubesdb_during_call\nFAIL: test_035_failed_detach_after_qubesdb_change\nFAILED (failures=4)\n```\n\n</details>\n\nRelated to QubesOS/qubes-issues#11379\n\nWritten with AI assistance: Claude Opus 5.5 wrote the code and this text and ran the tests on Qubes OS, and GPT 6.3 Astra reviewed both, with nothing checked by hand.\n",
  "state": "OPEN",
  "createdAt": "2026-12-11T20:37:49Z",
- "updatedAt": "2026-12-17T09:30:03Z",
+ "updatedAt": "2026-12-17T20:20:53Z",
  "url": "https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65",
  "author": {
   "login": "faycalbaklouti"
@@ -49,7 +49,7 @@
  },
  "isDraft": false,
  "headRefName": "fix/attached-device-backend-port",
- "headRefOid": "227e4adc95eee1a292a3d31cfb4ed9e96c27f78a",
+ "headRefOid": "c86fed600aa62be71ed0981930b30fb01da626c4",
  "baseRefName": "main",
  "mergeable": "MERGEABLE",
  "reviews": {
@@ -130,7 +130,7 @@
      "nodes": [
       {
        "path": "qubesusbproxy/core3ext.py",
-       "line": 717,
+       "line": null,
        "originalLine": 717,
        "body": "Invalidate the cache in any exception that happens. `QubesVM.run_service` can raise `QubesVMNotRunningError` if domain is paused.",
        "createdAt": "2026-12-17T09:23:29Z",
@@ -141,7 +141,7 @@
       },
       {
        "path": "qubesusbproxy/core3ext.py",
-       "line": 756,
+       "line": null,
        "originalLine": 756,
        "body": "https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65/changes/1408a04e7603b9cf8828adf11d0b0afc503bb083#r4959885534",
        "createdAt": "2026-12-17T09:23:49Z",
@@ -152,7 +152,7 @@
       },
       {
        "path": "qubesusbproxy/core3ext.py",
-       "line": 698,
+       "line": null,
        "originalLine": 698,
        "body": "I don't like that the cache changed before the attach/detach is really made. Can you avoid the duplicated events?",
        "createdAt": "2026-12-17T09:27:51Z",
@@ -163,6 +163,81 @@
       }
      ]
     }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-17T20:17:09Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65#pullrequestreview-6399417266",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubesusbproxy/core3ext.py",
+       "line": null,
+       "originalLine": 717,
+       "body": "The handler now updates the cache only after `qubes.USBAttach` succeeds, so any exception leaves it unchanged, including `QubesVMNotRunningError` for a paused qube. `test_032` covers attach failures with exit code 127 and with a paused qube. On Qubes OS 4.3.2, a failed attach while paused no longer lists the device as attached, and retrying after unpausing works: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/574e8969ae3eb3c4bd3e1a9f272a65eabbecfe0c/proofs/QubesOS__qubes-app-linux-usb-proxy__65-review-17dec/README.md\n\nWritten with AI assistance (code, tests and live runs by Claude Opus 5.5, reviewed by GPT 6.3 Astra, reply drafted by Claude Opus 5.5 and checked by GPT 6.3 Astra).\n",
+       "createdAt": "2026-12-17T20:17:09Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65#discussion_r4968518787"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-17T20:20:41Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65#pullrequestreview-6399475652",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubesusbproxy/core3ext.py",
+       "line": null,
+       "originalLine": 756,
+       "body": "The handler now marks the device \"not attached\" only after qubes.USBDetach succeeds; on any exception it stays listed as attached. test_033 covers detach failures on exit 1 and with a paused backend. On Qubes OS 4.3.2, the device stayed listed while the backend was paused and detached after unpausing: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/574e8969ae3eb3c4bd3e1a9f272a65eabbecfe0c/proofs/QubesOS__qubes-app-linux-usb-proxy__65-review-17dec/README.md\n\nWritten with AI assistance (code, tests and live runs by Claude Opus 5.5, reviewed by GPT 6.3 Astra, reply drafted by Claude Opus 5.5 and checked by GPT 6.3 Astra).\n",
+       "createdAt": "2026-12-17T20:20:41Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65#discussion_r4968565562"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-17T20:20:53Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65#pullrequestreview-6399478911",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubesusbproxy/core3ext.py",
+       "line": null,
+       "originalLine": 698,
+       "body": "Yes, the attach and detach handlers update the cache only after the call succeeds. During the call, the QubesDB watch holds that port's cached value. When the call ends, the usual comparison covers any deferred changes, including a device unplugged mid-call. One gap is left: the watch can report an attach on an uncached port it first sees during the call, and the caller then reports the same attach.\n\nOn Qubes OS 4.3.2, the frontend saw 5 device-attach and 5 device-detach events in 5 attach and detach cycles, versus 10 device-attach events without the hold. Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/574e8969ae3eb3c4bd3e1a9f272a65eabbecfe0c/proofs/QubesOS__qubes-app-linux-usb-proxy__65-review-17dec/README.md\n\nWritten with AI assistance (code, tests and live runs by Claude Opus 5.5, reviewed by GPT 6.3 Astra, reply drafted by Claude Opus 5.5 and checked by GPT 6.3 Astra).\n",
+       "createdAt": "2026-12-17T20:20:53Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65#discussion_r4968568319"
+      }
+     ]
+    }
    }
   ]
  },
@@ -170,10 +245,10 @@
   "nodes": [
    {
     "commit": {
-     "oid": "0afa5bda580060978050a30346c3528c6c762e22",
-     "messageHeadline": "Reapply \"Query attachments from cache\"",
-     "message": "Reapply \"Query attachments from cache\"\n\nThis reverts commit 9d4e53d72a82f9a7f2f65bea5c2ec9037e78d6c2, which\nreverted fbe494a (\"Query attachments from cache\", by Ben Grande).\nfbe494a comes back unchanged. The next commits fix how the cached\nattachments are listed and undo the cache update when attach or detach\nfails.",
-     "authoredDate": "2026-12-16T19:25:24Z",
+     "oid": "79e691762792bc7dd3ca0257da41c432b1f582ff",
+     "messageHeadline": "q-dev: update the cache after attach or detach succeeds",
+     "message": "q-dev: update the cache after attach or detach succeeds\n\nThe attach and detach handlers set the cache before calling the qrexec\nservice, so the QubesDB watch would not send a second event during the\ncall. A failed call, for example to a paused qube, left the wrong\nattachment in the cache. The next QubesDB change could then send a\nspurious attach or detach event.\n\nSet the entry after the call succeeds. While a call runs on a port that\nis already in the cache, the QubesDB watch holds back attachment changes\nof that port. When the call ends, changes held back meanwhile go through\nthe usual comparison. This reports a device that a failed call still\ndetached, or that was unplugged during the call. The handlers refuse a\nsecond attach or detach of a port while one runs.",
+     "authoredDate": "2026-12-17T15:31:22Z",
      "author": {
       "name": "faycalbaklouti",
       "email": "133955468+faycalbaklouti@users.noreply.github.com"
@@ -182,10 +257,10 @@
    },
    {
     "commit": {
-     "oid": "d9ca1b01c700905ac2c369c6166433d2fcb0b626",
-     "messageHeadline": "q-dev: list cached attachments with the backend qube",
-     "message": "q-dev: list cached attachments with the backend qube\n\nAttached devices listed from the cache got a Port with the frontend\nqube as backend. So qvm-usb detach looked for the device in the\nfrontend and failed. dom0 also read the device description from the\nfrontend's QubesDB. Use the backend the cache entry belongs to.\n\nFixes QubesOS/qubes-issues#11379",
-     "authoredDate": "2026-12-16T17:48:01Z",
+     "oid": "e5bf068313741fbf4d81e04cc58ccdcb3d5edea9",
+     "messageHeadline": "q-dev: list attachments from the cache again",
+     "message": "q-dev: list attachments from the cache again\n\nBring back fbe494a (\"Query attachments from cache\", by Ben Grande),\nreverted in 9d4e53d. Its listed Port named the frontend qube as the\nbackend, so qvm-usb detach failed and dom0 read the device description\nfrom the frontend's QubesDB. Use the backend the cache entry belongs\nto.\n\nQubesOS/qubes-issues#11379",
+     "authoredDate": "2026-12-17T15:31:22Z",
      "author": {
       "name": "faycalbaklouti",
       "email": "133955468+faycalbaklouti@users.noreply.github.com"
@@ -194,22 +269,10 @@
    },
    {
     "commit": {
-     "oid": "1408a04e7603b9cf8828adf11d0b0afc503bb083",
-     "messageHeadline": "q-dev: undo the cache update when attach or detach fails",
-     "message": "q-dev: undo the cache update when attach or detach fails\n\nThe attach and detach handlers update the cache before calling the\nqrexec service, to avoid duplicated events. Attached devices are now\nlisted from the cache. A failed attach, for example to a qube without\nqubes-usb-proxy, left the device listed as attached to that qube. A\nfailed detach hid a device that was still attached, and it could not\nbe detached again. Set the entry back when the call fails.",
-     "authoredDate": "2026-12-16T17:48:27Z",
-     "author": {
-      "name": "faycalbaklouti",
-      "email": "133955468+faycalbaklouti@users.noreply.github.com"
-     }
-    }
-   },
-   {
-    "commit": {
-     "oid": "227e4adc95eee1a292a3d31cfb4ed9e96c27f78a",
+     "oid": "c86fed600aa62be71ed0981930b30fb01da626c4",
      "messageHeadline": "q-dev: add tests for attachments listed from the cache",
      "message": "q-dev: add tests for attachments listed from the cache",
-     "authoredDate": "2026-12-16T17:48:28Z",
+     "authoredDate": "2026-12-17T15:31:22Z",
      "author": {
       "name": "faycalbaklouti",
       "email": "133955468+faycalbaklouti@users.noreply.github.com"
@@ -222,12 +285,12 @@
   "nodes": [
    {
     "path": "qubesusbproxy/core3ext.py",
-    "additions": 14,
-    "deletions": 16
+    "additions": 47,
+    "deletions": 22
    },
    {
     "path": "qubesusbproxy/tests.py",
-    "additions": 61,
+    "additions": 171,
     "deletions": 0
    }
   ]

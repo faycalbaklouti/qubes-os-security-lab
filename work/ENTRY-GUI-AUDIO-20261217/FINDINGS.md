@@ -1,14 +1,16 @@
 # ENTRY-GUI-AUDIO-20261217: findings and leads
 
-Two leads and three notes. Neither lead is a security issue under the Qubes threat model, because both only affect availability. The project's security page says "we do not classify mere denial-of-service (DoS) attacks as affecting the security". I queued nothing. The verifier lane ENTRY-GUI-AUDIO-20261217-ver decides what is confirmed. Row numbers refer to INVENTORY.md.
+Three leads and four notes. None of the leads is a security issue under the Qubes threat model. L1 and L2 only affect availability, and the project's security page says "we do not classify mere denial-of-service (DoS) attacks as affecting the security". L3 only changes how a qube's own text looks in a dom0 menu. I queued nothing. The verifier lane ENTRY-GUI-AUDIO-20261217-ver decides what is confirmed. Row numbers refer to INVENTORY.md.
 
 | ID | What breaks | Proposed tag | Evidence tier |
 |---|---|---|---|
 | L1 | A standalone qube can freeze window updates of every other qube after the user presses the copy shortcut (shown live) or the paste shortcut (same code, not run) in one of its windows | `bug:low` | live, bare-metal Qubes OS 4.3.2, stock dom0 packages; the qube side used a test shim |
 | L2 | On R4.4 (`main`), any qube with audio can make qubesd handle one event per audio control command it sends | `bug:low` | source only |
+| L3 | The panel's overflow and group menus show a qube's window title as Pango markup, so the qube can style its entry and show any Unicode character there | `bug:low` | live, bare-metal Qubes OS 4.3.2, stock dom0 packages; fixed upstream after 4.18 (xfce4-panel#997) |
 | N1 | Destroying a window leaves a dangling `WM_TRANSIENT_FOR` on the window that pointed at it | none (tracker note) | source only |
 | N2 | Window titles drop every code point above U+FFFFF when UTF-8 titles are on | none (tracker note) | source only |
 | N3 | The input proxy tells the USB qube about dom0's keyboard LED changes | none (by design) | source only |
+| N4 | The systray plugin's settings dialog shows a qube's tray window name as markup in a tooltip | none (tracker note) | source only |
 
 ## L1: the GUI daemon waits for a qube while it holds the lock every other GUI daemon needs
 
@@ -69,11 +71,49 @@ Not tested: the paste direction (same function and same lock, source only), the 
 
 **Mechanism.** `pacat-simple-vchan` writes `/audio-input-request/<qube>` to the audio qube's QubesDB for each `START` (`"1"`) and `STOP` (`"0"`) command, without comparing with the previous value (`pacat.c:438-470`, `vchan_rec_callback`). QubesDB fires watches on every successful write, changed or not (`qubes-core-qubesdb@ec6e829` `daemon/db-cmds.c:447`). On `main`, `mic.py:245` (`on_domain_init_load`, commit `eca49f0` of 2 Nov 2026) watches `/audio-input-request/` on every qube, and `mic.py:251` (`on_audio_input_request`) runs for each change: `vm.app.domains[...]`, `qdb.read(path)` and `qdb.read(/audio-input-config/...)`. Only the `audio-input-blocked` event it fires is rate-limited, to one per 10 seconds per qube. The access check itself is right: only the audio qube of the named qube can make it fire. Advisory 01/05 measured the pacat side of such a flood on 4.3.20 (2,000,000 mixed commands; the stock daemon timed out after 90 s) before this handler existed. The tracker patch `patches/verified/baremetal-and-community-20261211/02-qubes-gui-daemon-pacat-all-fixes.diff` coalesces these writes, but upstream does not.
 
-**Why not reproduced.** The R4.4 base image is on aws4 and the standing nested labs are behind aws3, aws4 and e2e1. None of those hosts accepted SSH at 19:38 UTC (connection timed out). The bare-metal hosts run R4.3.2, whose `qubes-gui-dom0` 4.3.20 does not have the handler. Testing it there would need a dom0 file swap and a qubesd restart on a shared host. The verifier should run 2,000,000 `START`/`STOP` commands from a qube on an R4.4 lab and compare qubesd CPU time and `qvm-ls` latency with an unpatched R4.3 run.
+**Why not reproduced.** The R4.4 base image is on aws4 and the standing nested labs are behind aws3, aws4 and e2e1. None of those hosts accepted SSH at 19:38 UTC or at 20:44 UTC (connection timed out). The bare-metal hosts run R4.3.2, whose `qubes-gui-dom0` 4.3.20 does not have the handler. Testing it there would need a dom0 file swap and a qubesd restart on a shared host. The verifier should run 2,000,000 `START`/`STOP` commands from a qube on an R4.4 lab and compare qubesd CPU time and `qvm-ls` latency with an unpatched R4.3 run.
 
 **Duplicate search.** Tracker: advisory 01/05 covers the flood's effect on `pacat-simple-vchan`, not the new qubesd consumer. Upstream: `repo:QubesOS/qubes-issues audio-input-request` returns nothing about this (top results unrelated). EXP-U14 read the dom0 widget that shows the event, not this handler.
 
 **Fix direction (words only).** Write the request key only when its value changes (in pacat), or debounce in `on_audio_input_request` before reading QubesDB.
+
+## L3: the panel's overflow and group menus show a qube's window title as markup
+
+**What breaks.** The dom0 panel parses a qube's window title as Pango markup in two of its menus. The window buttons (the `tasklist` plugin, on the default panel) list the windows that don't fit on the panel in an overflow menu, and grouped windows in a group menu. For a window that is active or needs attention, the panel wraps the title in `<b>…</b>` and parses the result as markup. The title is the qube's own text. So a qube can style its entry: colour, size and weight. With numeric character references such as `&#x263A;`, it can also show any Unicode character there. By default, the GUI daemon lets only printable ASCII into titles.
+
+**Grounds.** The attacker is any qube with a GUI, which is the default. It controls its window titles, which the GUI daemon cuts to 127 bytes of printable ASCII, and the attention flag of its windows. The effect lands in dom0's panel. The precondition is that the window's entry is in the overflow menu or in a group menu, and that the user opens that menu. The overflow menu is used when more windows are open than fit on the panel, and the qube can open them itself. Window grouping is off by default. What was shown: bare-metal Qubes OS 4.3.2 with stock dom0 packages. A window of a test qube asked for attention and had the ASCII title `EGA<span foreground="red" size="x-large">RED</span>&#x263A;&#x2588;`. The overflow menu showed it as a bold "EGA", a larger red "RED", a smiley (U+263A) and a full block (U+2588). The same title on a window without the flag showed as literal text. The icon of the entry, which carries the colour of the qube, and the other entries did not change. The qube only restyles text it already writes, so no security impact is shown, hence `bug`. It is `low` because the user has to open the menu and the effect stays within the qube's own entry.
+
+**Mechanism.**
+
+1. xfce4-panel 4.18.6 `plugins/tasklist/tasklist-widget.c:3338` `xfce_tasklist_button_proxy_menu_item` binds the menu item's label to the window button's label, which holds the window name as plain text (`:2831-2855`). For a window that is active or needs attention it then builds `"<b><i>%s</i></b>"` or `"<b>%s</b>"` with `g_strdup_printf` from `gtk_label_get_text()` and calls `gtk_label_set_markup` (`:3371-3378`). Nothing escapes the title.
+2. The overflow menu (`:1634`, `xfce_tasklist_arrow_button_toggled`) and the group menu (`:3891`) both build their entries with this function. The windows focused least recently go into the overflow menu first (`xfce_tasklist_size_sort_window` compares `last_focused`).
+3. A qube sets the attention flag with the standard `_NET_WM_STATE` client message. The agent turns it into `WINDOW_FLAG_DEMANDS_ATTENTION` (`qubes-gui-agent-linux` `gui-agent/vmside.c:1551-1555`), and the GUI daemon passes it on (`xside.c:3383`, `release4.3`).
+4. The GUI daemon's title filter (`sanitize_string_from_vm`) keeps `<`, `>`, `"`, `&`, `#` and `;`, which are printable ASCII. With `prefix_titles` off, the default (`xside.c:4522`), the window's `WM_NAME` is the qube's title without a `[qube]` prefix. xfwm4 adds the prefix only in its own frame (row W05).
+5. The Window Menu plugin (`plugins/windowmenu/windowmenu.c`), which is not on the default panel, has the same code and got the same upstream fix.
+
+**Upstream status and duplicate search.** Xfce has fixed this. xfce4-panel issue #997 ("Tasklist: window title parsed as Pango markup in the focused window's grouped menu entry") was filed on 15 Oct 2026 by another reporter and closed on 20 Oct. Commit `4c39ee9efa9d` ("plugins: Escape markup contents in window titles") switches both plugins to `g_markup_printf_escaped`. The fix is in `master`, `xfce4-panel-4.21.4` and `xfce-4.22pre1`, but not in the `xfce-4.18` branch. dom0 runs Fedora 41's `xfce4-panel-4.18.6-2.fc41`, whose spec carries no patches, so R4.3.2 doesn't have the fix. On qubes-issues, an anonymous GitHub search for "markup window title" returned 5 results, none about this, and "tasklist markup" returned none. Nothing in the tracker or the lanes covers it. EXP-U50 (`docs/audits/exp-u50-2026-12-14.md`) only notes that the buttons show the raw title.
+
+**Fix direction (words only, for a tracker note).** Get the two-line upstream fix into dom0's xfce4-panel, for example by building xfce4-panel the way Qubes builds xfwm4 and xfdesktop, or with a later Xfce release. Whether Qubes wants to carry an xfce4-panel build is the maintainers' call.
+
+**Evidence (live, bare metal).** Host perf2bm, boot_id `e9a577f1-113b-43c8-89f9-a1968ce39ff8`, KSM off. Packages: `xfce4-panel-4.18.6-2.fc41`, `libwnck3-43.3-1.fc41`, `xfwm4-4.18.0-4.fc41`, `gtk3-3.24.43-2.fc41`, `pango-1.56.3-1.fc41`, `qubes-gui-daemon-4.3.20-1.fc41`, `qubes-gui-dom0-4.3.20-1.fc41`. Nothing in dom0 was changed. A throwaway AppVM `e2e-ega-mk` (from `fedora-44-xfce`, no network) ran `scripts/w05-mk.py`, an ordinary GTK 3.24.52 program. It opened 24 windows, gave windows 0 and 1 the same markup title, and then sent the attention message for window 0. The script `scripts/w05-live.sh` clicked the panel's overflow arrow once as the session user (`xdotool`) and took full-screen screenshots.
+
+Decisive lines (`logs/perf2bm/w05-live.log`):
+
+```
+[2026-12-17T21:03:37.804Z] dom0 window 65012115
+WM_NAME(UTF8_STRING) = "EGA<span foreground="red" size="x-large">RED</span>&#x263A;&#x2588;"
+_NET_WM_STATE(ATOM) = _NET_WM_STATE_DEMANDS_ATTENTION
+_QUBES_VMNAME(STRING) = "e2e-ega-mk"
+[2026-12-17T21:03:37.830Z] dom0 window 65012118
+WM_NAME(UTF8_STRING) = "EGA<span foreground="red" size="x-large">RED</span>&#x263A;&#x2588;"
+_NET_WM_STATE(ATOM) = 
+[2026-12-17T21:04:29.329Z] click at 721,15
+[2026-12-17T21:04:31.609Z] screenshot w05-s2-overflow-menu.png sha256 34ff8992cf05dbde
+```
+
+In `logs/perf2bm/w05-s2-overflow-menu.png`, the first entry of the overflow menu shows "EGA" in bold, "RED" in red and larger, then the smiley and the full block. The second entry shows `EGA<span foreground="red" size…` as text. `logs/perf2bm/w05-s1.png` is the screen before the click.
+
+Not tested: the group menu (grouping on), the Window Menu plugin, a GUI domain (sys-gui), and markup that asks for extreme sizes, which would go past the decisive observation.
 
 ## N1: `check_window_references` deletes the property on the wrong window
 
@@ -86,3 +126,7 @@ Not tested: the paste direction (same function and same lock, source only), the 
 ## N3: keyboard LED changes in dom0 reach the USB qube
 
 `input-proxy-receiver.c:427` `process_events` also reads from the `/dev/uinput` device it created and forwards what it reads to the USB qube through `validate_and_forward_event`. In keyboard mode (`--keyboard --mouse`, used by `qubes.InputKeyboard`) that includes `EV_LED` events. The X server probably sets these on every keyboard device when the Caps Lock, Num Lock or Scroll Lock state changes, also when the user typed on a different keyboard (not checked in this lane). This keeps the USB keyboard's LEDs in step, which is the intended design. It is noted only because it is a dom0-to-USB-qube flow that EXP-U10's review of mouse and tablet modes did not cover. Not run.
+
+## N4: tray window names are shown as markup in the systray settings dialog
+
+xfce4-panel 4.18.6 reads the name of each tray icon window from `_NET_WM_NAME` or `WM_NAME` and lowercases it (`plugins/systray/systray-socket.c:393`, `systray_socket_get_name`). `systray.c:306` adds it to the list of known items. The plugin's settings dialog puts that name into the tooltip column of its list (`sn-dialog.c:185`), and `gtk_tree_view_set_tooltip_column` (`:822`) shows that column with `gtk_tooltip_set_markup`. For a qube's tray icon, the name is the title the qube gave its tray window, after the GUI daemon's ASCII filter. So hovering over that item in the Status Tray settings shows the qube's markup. Upstream `master` still does this (`sn-dialog.c:128`, `:570`). It is only reachable from a settings dialog the user opens, so it's a tracker note only. Not run.

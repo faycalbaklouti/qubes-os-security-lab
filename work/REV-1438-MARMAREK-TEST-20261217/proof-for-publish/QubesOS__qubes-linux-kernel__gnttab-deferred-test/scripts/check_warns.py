@@ -2,20 +2,25 @@
 # usage: check_warns.py LOGDIR, or check_warns.py --selftest
 # Counts the gnttab_handle_deferred() warnings in LOGDIR/*/dmesg.txt, the
 # value in RAX and the context the timer handler interrupted, separately for
-# the one-minute trials and the preliminary runs. A record runs from its
-# WARNING line to its own "end trace" line. It is complete only with a call
-# trace, that end line and closed <IRQ> or <TASK> sections; otherwise, or when
-# its context contradicts itself, its context counts as unknown.
+# the one-minute trials and the preliminary runs, as validate_runs.py defines
+# them. A record runs from its WARNING line to its own "end trace" line. It is
+# complete only with a call trace, then stack sections such as <IRQ> ... </IRQ>
+# that each close before the next one opens, and that end line last. Only
+# complete records get a context; the others count as unknown, and so do
+# records whose context contradicts itself.
 import collections
 import os
 import re
 import sys
 
+from validate_runs import COMPARISON, REQUIRED
+
 GROUPS = (
-    ("one-minute trials", re.compile(r"(b618|c618|c739|cfix)-\d+$")),
-    ("preliminary runs", re.compile(r"(smoke\d+|tune16k)$")),
+    ("one-minute trials", lambda name: name in COMPARISON),
+    ("preliminary runs", lambda name: name not in REQUIRED),
 )
 RETURN_THUNKS = ("its_return_thunk", "__x86_return_thunk", "srso_return_thunk", "retbleed_return_thunk")
+SECTION = re.compile(r"(?:^|\s)<(/?[A-Z#]+)>\s*$")
 
 
 def records(lines):
@@ -30,9 +35,17 @@ def has(record, marker):
     return any(marker in line for line in record)
 
 
+def trace_at(record):
+    return next((k for k, line in enumerate(record) if "Call Trace:" in line), None)
+
+
 def complete(record):
-    return (has(record, "Call Trace:") and has(record, "---[ end trace") and (has(record, "</IRQ>") or has(record, "</TASK>"))
-            and has(record, "<IRQ>") == has(record, "</IRQ>") and has(record, "<TASK>") == has(record, "</TASK>"))
+    trace = trace_at(record)
+    if trace is None or "---[ end trace" not in record[-1] or any(map(SECTION.search, record[:trace])):
+        return False
+    names = [m.group(1) for m in map(SECTION.search, record[trace:]) if m]
+    return bool(names) and len(names) % 2 == 0 and all(
+        not opened.startswith("/") and closed == "/" + opened for opened, closed in zip(names[::2], names[1::2]))
 
 
 def rip_after(lines):
@@ -40,15 +53,11 @@ def rip_after(lines):
 
 
 def context(record):
-    trace = next((k for k, line in enumerate(record) if "Call Trace:" in line), None)
-    if trace is None:
-        return "unknown: no call trace"
-    body = record[trace:]
-    if any("<IRQ>" in line for line in body):
-        close = next((k for k, line in enumerate(body) if "</IRQ>" in line), None)
-        if close is None:
-            return "unknown: <IRQ> section not closed"
-        task = body[close:]
+    if not complete(record):
+        return "unknown: incomplete record"
+    body = record[trace_at(record):]
+    if has(body, "<IRQ>"):
+        task = body[next(k for k, line in enumerate(body) if "</IRQ>" in line):]
         rip = rip_after(task)
         if not any("gnttab_add_deferred+" in line for line in task):
             return "<IRQ> on top of another task"
@@ -69,7 +78,7 @@ def context(record):
 
 
 def handler_rax(record):
-    trace = next((k for k, line in enumerate(record) if "Call Trace:" in line), None)
+    trace = trace_at(record)
     lines = record[:trace] if trace is not None else []
     return next((line.split("RAX:", 1)[1].split()[0] for line in lines if "RAX:" in line), None)
 
@@ -105,20 +114,33 @@ def selftest():
     cut = irq[:6]
     no_trace = irq[:3] + ["---[ end trace 0 ]---"]
     task_rax_only = [irq[0], irq[1], "Call Trace:", "RAX: ffffffffffffffff RBX: 0", "---[ end trace 0 ]---"]
+    task_only = irq[:4] + [" <TASK>", " worker_thread+0x1/0x2", " </TASK>", "---[ end trace 0 ]---"]
     irq_markers_removed = [line for line in irq if line.strip() not in ("<IRQ>", "</IRQ>")]
+    no_end = irq[:-1]
+    no_task_close = [line for line in irq if line != " </TASK>"]
+    task_twice = irq[:9] + irq[8:]
+    swapped = irq[:8] + [" </TASK>"] + irq[9:14] + [" <TASK>"] + irq[15:]
+    unlock = "<IRQ> on gnttab_add_deferred, in _raw_spin_unlock_irqrestore"
     cases = [
-        (irq, "<IRQ> on gnttab_add_deferred, in _raw_spin_unlock_irqrestore", True, "ffffffffffffffff"),
+        (irq, unlock, True, "ffffffffffffffff"),
         (user, "interrupt taken from user mode", True, "ffffffffffffffff"),
-        (cut, "unknown: <IRQ> section not closed", False, "ffffffffffffffff"),
-        (no_trace, "unknown: no call trace", False, None),
-        (task_rax_only, "unknown: no <IRQ> section", False, None),
+        (cut, "unknown: incomplete record", False, "ffffffffffffffff"),
+        (no_trace, "unknown: incomplete record", False, None),
+        (task_rax_only, "unknown: incomplete record", False, None),
+        (task_only, "unknown: no <IRQ> section", True, "ffffffffffffffff"),
         (irq_markers_removed, "unknown: kernel RIP after the interrupt entry, but no <IRQ> section", True, "ffffffffffffffff"),
+        (no_end, "unknown: incomplete record", False, "ffffffffffffffff"),
+        (no_task_close, "unknown: incomplete record", False, "ffffffffffffffff"),
+        (task_twice, "unknown: incomplete record", False, "ffffffffffffffff"),
+        (swapped, "unknown: incomplete record", False, "ffffffffffffffff"),
     ]
     for lines, where, whole, rax in cases:
         [record] = list(records(lines))
         assert (context(record), complete(record), handler_rax(record)) == (where, whole, rax), (where, context(record))
     adjacent = list(records(irq[:1] + irq[:1] + irq[1:]))
     assert len(adjacent) == 2 and not complete(adjacent[0]) and complete(adjacent[1])
+    assert GROUPS[0][1]("c739-5") and not GROUPS[0][1]("c739-6") and GROUPS[1][1]("c739-6")
+    assert not GROUPS[1][1]("net739-control") and GROUPS[1][1]("tune16k")
     print("selftest ok")
 
 
@@ -127,9 +149,9 @@ def main():
         return selftest()
     root = sys.argv[1]
     found = False
-    for title, pattern in GROUPS:
+    for title, member in GROUPS:
         paths = [os.path.join(root, n, "dmesg.txt") for n in sorted(os.listdir(root))
-                 if pattern.match(n) and os.path.isfile(os.path.join(root, n, "dmesg.txt"))]
+                 if member(n) and os.path.isfile(os.path.join(root, n, "dmesg.txt"))]
         found = found or bool(paths)
         total, complete, minus_one, offsets, where, others = count(paths)
         print("%s: %d warnings, %d complete records, RAX = -1 in %d" % (title, total, complete, minus_one))

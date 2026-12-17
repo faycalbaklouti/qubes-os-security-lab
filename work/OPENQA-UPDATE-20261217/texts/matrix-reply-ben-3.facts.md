@@ -1,0 +1,33 @@
+# Facts behind texts/matrix-reply-ben-3.md (for the critic)
+
+Audience: ben-grande (Qubes maintainer, author of qubes-core-admin#867 and of the commits named), in our Matrix
+status room, as a thread reply. His message (17 Dec 20:45 UTC): "I never tested those commits from my PR on R4.3, I
+don't know what broke. It is not clear why it didn't work. Reply with details what didn't work related to cleanup on
+early startup. Also try to fix it, instead of reverting it." His steer for the room: one topic per paragraph, tidy.
+Our earlier reply said the cancellation commits "don't work as is on release4.3" because qvm-start hung; he asks why.
+
+| Claim | Source |
+|---|---|
+| First failing case test_016_preload_race_less, on qubes-core-dom0 4.3.55, openQA job 209536 (build 2026121704-4.3) | test log https://openqa.qubes-os.org/tests/209536/file/system_tests-tests-qubes.tests.integ.dispvm.log lines 1175-1380 |
+| The test sets preload-dispvm-max 1, then '' about 1 s later (wait_preload end 01:29:41.723, "feature was set to ''" right after) while disp3745 is starting | same log; test code `_test_016_preload_race_less` |
+| kill() raised "Domain is powered off", cleanup() then `_delete_domain()`; StoragePoolException private-snap in use; start went on (Setting Qubes DB info, Activating qube, domain-unpaused 01:29:44.420) | same log, traceback of Task-32087 (dispvm.py lines 982/985) |
+| The quoted log lines | verbatim from that log (the two exception lines are the last lines of the two tracebacks) |
+| test_016 teardown: "libvirt event impl drain timeout" and "assert not leaked"; object graph shows disp3745 held by `Handle LocalVM._qdb_watch_reader()` | log lines 4686-4724; objgraph file of the job |
+| Later teardowns fail at `assert self._finished is None` in libvirtaio.py line 345 (drain): libvirtaio sets `_finished` before waiting and resets it only after the wait, so a wait cancelled by the 30 s timeout leaves it set | log lines 4726-4758; libvirtaio drain() source |
+| 30 tests from test_016 on failed (test_016 + 29 later), "Ran 40 tests ... FAILED (failures=61, errors=1, skipped=7)"; 61 = 30 tests x 2 teardown failures + 1 own failure of whonix-workstation test_013_preload_gui | log tail; per-test FAIL counts |
+| #1005 took 472d3762 "Give insightful name to domain removal method" and 4a97c1bf "Skip cleanup of named disposables" (plus our follow-up commit); #867 also has 9bb1f6d8 "Cancel startup on request for domain to stop", 0be71ade "Shield start cleanup from cancellation", 4baafb2b "Skip halted exception on kill if cancelled start" (and eac5a540 "Add tests for async_shield") | `git log 42db3060^1..42db3060^2` (merge of #867 on main), `git log 8c29e525^1..8c29e525^2` (merge of #1005 on release4.3) |
+| On main kill() first calls cancel_start() | main qubes/vm/qubesvm.py kill(), shutdown(), _domain_stopped_coro() |
+| 0124bd1b "Clean return logic on transport success or failure" (Ben Grande) is on main through the merge of PR #751 and not on release4.3; it moves the transport close/abort of respond() into `finally:` | `git log --format=%s 71b5ab21^1..71b5ab21^2`; `git branch -r --contains 0124bd1b` = main only |
+| start() records `asyncio.current_task()` as `startup_task`; for an Admin API call that is the `_running_handler` task that `execute()` creates; cancel_start() cancels it | main and cherry-pick code: QubesVM.start(), cancel_start(), AbstractQubesAPI.execute() |
+| Without 0124bd1b, a cancelled handler gets no reply and no EOF; with it the client gets EOF (the client library turns an empty answer into an error) | in-process check with the real QubesDaemonProtocol, admin.vm.Start handler and cancel_start() and a stub qube, on main, on release4.3 + the cherry-picks, and on that + 0124bd1b: work/cancelcheck/run2.log ("no reply and no EOF within 3 s" vs "client got b''"); qubesadmin/base.py `_parse_qubesd_response(b'')` raises QubesDaemonAccessError |
+| Live on bare-metal Qubes OS 4.3.2 with the cherry-picks: qvm-kill or qvm-shutdown during qvm-start returned 0, "Cancelling domain startup" in the journal, qvm-start rc=124 after `timeout 150`, in all four kill/shutdown cases | proof live/arm-B1tv2.log (S3) |
+| Domain of a starting disposable destroyed with `xl destroy` during qvm-run --dispvm: qvm-run rc=124, disposable still listed | live/arm-B1tv2.log (S2) |
+| Cause of that hang: `_domain_stopped_coro()` holds `_domain_stopped_lock` and awaits `cancel_start()`; the cancelled DispVM.start() cleanup runs `_delete_domain()`, which waits for `_domain_stopped_future` (our #1005 follow-up, release4.3 only) and then in `remove_from_disk()` for `_domain_stopped_lock` via `_ensure_shutdown_handled()` (also on main), because `_domain_stopped_event_handled` is set only after cancel_start() returns | code reading of main and release4.3; the build without the cancel in the domain-stopped handler (live/arm-B2.log S2) no longer hung |
+| After a cancelled start: qube Halted with 6 LVs vs 3 after a normal shutdown | live/arm-B1tv2.log S3 vs live/arm-B2.log S6e |
+| Killing a client during a start that also starts its net qube: net qube Paused, qrexec to it rc=125 | live/arm-B2.log S5 (cherry-picks plus the domain-stopped change; the domain-stopped change doesn't touch this path: nothing stopped) |
+| Main has the same code for these: cleanup in start() is in `except Exception` blocks (CancelledError is a BaseException), a net qube start runs inside its client's start task, the lock order in `_domain_stopped_coro()` | main qubes/vm/qubesvm.py start(), _domain_stopped_coro(), remove_from_disk(); not tested on main |
+| The fix: cleanup() takes `self.startup_lock` around its kill-or-delete logic, as admin.vm.Remove (`vm_remove`) does | branch release4.3-dispvm-cleanup-lock, commit "Wait for a start in progress in DispVM.cleanup()", test in "tests: check that cleanup() waits for a start in progress" |
+| On a 4.3 test machine the fix removes the qube once its start is done, where 4.3.55 left it running untracked; the dispvm tests show no new failures | bare-metal Qubes OS 4.3.2, tree 23f57aaf built as an RPM vs signed 4.3.55: preload dropped while its halted net qube starts, live/arm-B0z.log (4.3.55: xl=1 qvm-ls=0 lvs=3, twice) vs live/arm-Cz.log (xl=0 qvm-ls=0 lvs=0, twice); TC_21 same 9/10 on both (test_021 fails on both: no net qube on that machine), TC_20 fedora-44-xfce same on both, TC_10 and TC_04 6/6 with the fix (live/s7.*) |
+
+Not in the text on purpose: lab and host names, hashes, our build names, the bare-metal timing detail (the race is
+too narrow there to hit test_016 itself; the PR's proof covers it).

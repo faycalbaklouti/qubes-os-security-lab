@@ -19,14 +19,15 @@ ARMS = {
     "c739": dict(COMMON, kernel="7.3.9-1.fc41", pool="16384"),
     "cfix": dict(COMMON, kernel="7.3.9-104.fc41", pool="16384"),
 }
-REQUIRED = {"%s-%d" % (arm, i): want for arm, want in ARMS.items() for i in range(1, 6)}
+COMPARISON = ["%s-%d" % (arm, i) for arm in ARMS for i in range(1, 6)]
+REQUIRED = {name: ARMS[name.rsplit("-", 1)[0]] for name in COMPARISON}
 REQUIRED.update({
     "net618": {"kernel": "6.18.66-2.fc41", "iterations": "6", "cap": "20"},
     "net739": {"kernel": "7.3.9-1.fc41", "iterations": "6", "cap": "20"},
     "net618-control": {"kernel": "6.18.66-2.fc41", "seconds": "15", "cap": "0", "pool": "1024"},
     "net739-control": {"kernel": "7.3.9-1.fc41", "seconds": "15", "cap": "0", "pool": "1024"},
 })
-CYCLE = re.compile(r"^cycle \d+ fire=\S+ loop=(\S+)\.\.(\S+)ms handler_runs_ms=\[([^\]]*)\] warnings=(\d+)$", re.M)
+CYCLE = re.compile(r"^cycle (\d+) fire=\S+ loop=(\S+)\.\.(\S+)ms handler_runs_ms=\[([^\]]*)\] warnings=(\d+)$", re.M)
 
 
 def text(path):
@@ -58,34 +59,47 @@ def warnings(dmesg):
 
 def synth(d, run, s, comparison):
     victim, dmesg = text(os.path.join(d, "victim.log")), text(os.path.join(d, "dmesg.txt"))
-    start = victim and re.search(r"^start uname=(\S+) ", victim, re.M)
-    end = victim and re.search(r"^end cycles=(\d+) cycles_with_warning=(\d+) warn_count=\d+ \(\+(\d+)\)$", victim, re.M)
+    start = victim and re.search(r"^start uname=(\S+) warn_count=(\d+) (.*)$", victim, re.M)
+    end = victim and re.search(r"^end cycles=(\d+) cycles_with_warning=(\d+) warn_count=(\d+) \(\+(\d+)\)$", victim, re.M)
     peer = re.search(r"^peer mapped=(\d+) unmapped=(\d+)$", run, re.M)
     if dmesg is None or not start or not end or not peer or "TRIAL_DONE" not in run:
         return ["records incomplete"], None
     bad = []
     if start.group(1) != uname_for(s["kernel"]):
         bad.append("kernel")
+    # The victim prints the settings it ran with. They must match the trial
+    # header, which check() compares with the required settings.
+    reported = dict(re.findall(r"(\w+)=(\S+)", start.group(3)))
+    for key in ("pool", "lead_ms", "delay_ms"):
+        if reported.get(key) != s.get(key):
+            bad.append("victim reports %s=%s" % (key, reported.get(key)))
     if not capped(run, s["cap"]):
         bad.append("cap")
     for who in ("victim", "peer"):
         if not re.search(r"^%s rc=0$" % who, run, re.M):
             bad.append(who + " exit code")
-    cycles = timed = during = warned = outside = total = 0
+    numbers = []
+    timed = during = warned = outside = total = 0
     for m in CYCLE.finditer(victim):
-        first, last = float(m.group(1)), float(m.group(2))
-        runs = [float(x) for x in m.group(3).split(",") if x.strip()]
+        first, last = float(m.group(2)), float(m.group(3))
+        runs = [float(x) for x in m.group(4).split(",") if x.strip()]
         inside = any(first <= x <= last for x in runs)
-        count = int(m.group(4))
-        cycles += 1
+        count = int(m.group(5))
+        numbers.append(int(m.group(1)))
         timed += any(0 <= x <= 50 for x in runs)
         during += inside
         total += count
         warned += count > 0
         outside += count > 0 and not inside
-    added = int(end.group(3))
+    cycles = len(numbers)
+    added = int(end.group(4))
+    if numbers != list(range(1, cycles + 1)):
+        bad.append("cycle lines not numbered 1 to %d" % cycles)
     if not cycles or int(end.group(1)) != cycles:
-        bad.append("cycles")
+        bad.append("%d cycle lines, end line says %s" % (cycles, end.group(1)))
+    if int(end.group(3)) - int(start.group(2)) != added:
+        bad.append("warn_count %s at the start and %s at the end, end line says +%d"
+                   % (start.group(2), end.group(3), added))
     if total != added or warned != int(end.group(2)):
         bad.append("cycle lines have %d warnings in %d cycles, end line %d in %s" % (total, warned, added, end.group(2)))
     if peer.group(1) != peer.group(2) or int(peer.group(1)) < cycles * int(s["pool"]):
@@ -124,8 +138,8 @@ def net(d, run, s):
     if not capped(run, s["cap"]):
         bad.append("cap")
     replies = len(re.findall(r"^ping back rc=0$", run, re.M))
-    rounds = len(re.findall(r"^iteration \d+ done", run, re.M))
-    if replies != 2 * n + 1 or rounds != n:
+    rounds = [int(x) for x in re.findall(r"^iteration (\d+) done", run, re.M)]
+    if replies != 2 * n + 1 or rounds != list(range(1, n + 1)):
         bad.append("steps")
     removed = dmesg.count("device forcefully removed from xenstore")
     attached = dmesg.count("backend supports XDP headroom")
@@ -134,7 +148,7 @@ def net(d, run, s):
     calls = sum(int(line.split()[0]) for line in probe.group(1).splitlines() if line.strip())
     logged, other = warnings(dmesg)
     return bad, ("cap %-2s rounds %d ping replies %2d vif removed %2d attached %2d add_deferred %d handler runs %s"
-                 " grant-table warnings %d other %d" % (s["cap"], rounds, replies, removed, attached, calls,
+                 " grant-table warnings %d other %d" % (s["cap"], len(rounds), replies, removed, attached, calls,
                                                          probe.group(2), logged, other),)
 
 
@@ -145,7 +159,7 @@ def check(root, name):
     if "iterations" in s:
         bad, res = net(d, run, s)
     elif "seconds" in s:
-        bad, res = synth(d, run, s, name in REQUIRED and name.rsplit("-", 1)[0] in ARMS)
+        bad, res = synth(d, run, s, name in COMPARISON)
     else:
         bad, res = ["unknown run.log format"], None
     if any(s.get(key) != value for key, value in REQUIRED.get(name, {}).items()):
@@ -162,10 +176,10 @@ def main(root):
         print("%-4s %-14s %-15s %s%s%s" % ("ok" if not bad else "FAIL", name, s.get("kernel", "?"), res[0] if res else "",
                                            "" if name in REQUIRED else " (preliminary)",
                                            "" if not bad else "  (" + ", ".join(bad) + ")"))
-        arm = name.rsplit("-", 1)[0]
         if bad and name in REQUIRED:
             failed.append(name)
-        elif not bad and name in REQUIRED and arm in arms:
+        elif not bad and name in COMPARISON:
+            arm = name.rsplit("-", 1)[0]
             arms[arm] = [a + b for a, b in zip(arms[arm], (1,) + res[1:])]
     for arm in ARMS:
         print("%s: %d runs, %d cycles, handler during free in %d, warned in %d cycles, %d warnings" % ((arm,) + tuple(arms[arm])))
@@ -178,42 +192,53 @@ def main(root):
 def selftest():
     run = ("start=t kernel=7.3.9-1.fc41 seconds=60 cap=5 pool=2 lead_ms=20 delay_ms=0.2\n"
            "Name ID Weight Cap\nq 1 256 5\nvictim rc=0\npeer rc=0\npeer mapped=4 unmapped=4\nTRIAL_DONE\n")
-    victim = ("start uname=7.3.9-1.qubes.fc41.x86_64 warn_count=0\n"
+    victim = ("start uname=7.3.9-1.qubes.fc41.x86_64 warn_count=0 pool=2 lead_ms=20 delay_ms=0.2\n"
               "cycle 1 fire=1 loop=-20.00..30.00ms handler_runs_ms=[-990.0, 5.0] warnings=1\n"
               "cycle 2 fire=2 loop=-20.00..30.00ms handler_runs_ms=[-995.0, 6.0] warnings=0\n"
               "end cycles=2 cycles_with_warning=1 warn_count=1 (+1)\n")
     dmesg = "WARNING: x at gnttab_handle_deferred+0x2db/0x310\n"
+    control = run.replace("cap=5", "cap=0").replace("q 1 256 5", "q 1 256 0")
+    net = ("start=t kernel=7.3.9-1.fc41 iterations=2 cap=20\n7.3.9-1.qubes.fc41.x86_64\nName ID Weight Cap\nq 1 256 20\n"
+           + "ping back rc=0\n" * 5 + "iteration 1 done\niteration 2 done\n"
+           "add_deferred by task:\nhandle_deferred runs: 0\nTRIAL_DONE\n")
+    vifs = "device forcefully removed from xenstore\n" * 4 + "backend supports XDP headroom\n" * 4
     cases = {
-        "good": (run, victim, dmesg, []),
-        "cycle sum": (run, victim.replace("6.0] warnings=0", "6.0] warnings=1"), dmesg, ["cycle lines"]),
-        "hit count": (run, victim.replace("cycles_with_warning=1", "cycles_with_warning=2"), dmesg, ["cycle lines"]),
-        "no exposure": (run, victim.replace("5.0] warnings=1", "45.0] warnings=0").replace("6.0]", "46.0]")
+        "good": ("c739-1", run, victim, dmesg, []),
+        "cycle sum": ("c739-1", run, victim.replace("6.0] warnings=0", "6.0] warnings=1"), dmesg, ["cycle lines have"]),
+        "hit count": ("c739-1", run, victim.replace("cycles_with_warning=1", "cycles_with_warning=2"), dmesg,
+                      ["cycle lines have"]),
+        "no exposure": ("c739-1", run, victim.replace("5.0] warnings=1", "45.0] warnings=0").replace("6.0]", "46.0]")
                         .replace("=1 warn_count=1 (+1)", "=0 warn_count=0 (+0)"), "", ["no cycle had"]),
-        "no victim log": (run, None, dmesg, ["records incomplete"]),
-        "wrong arm": (run.replace("pool=2", "pool=3"), victim, dmesg, ["settings differ"]),
+        "no victim log": ("c739-1", run, None, dmesg, ["records incomplete"]),
+        "wrong arm": ("c739-1", run.replace("pool=2", "pool=3"), victim, dmesg, ["settings differ"]),
+        "start counter": ("c739-1", run, victim.replace("warn_count=0", "warn_count=42"), dmesg,
+                          ["warn_count 42 at the start"]),
+        "end counter": ("c739-1", run, victim.replace("warn_count=1 (+1)", "warn_count=42 (+1)"), dmesg,
+                        ["and 42 at the end"]),
+        "victim pool": ("c739-1", run, victim.replace(" pool=2 ", " pool=3 "), dmesg, ["victim reports pool=3"]),
+        "victim lead": ("c739-1", run, victim.replace("lead_ms=20", "lead_ms=10"), dmesg, ["victim reports lead_ms=10"]),
+        "victim delay": ("c739-1", run, victim.replace("delay_ms=0.2", "delay_ms=1"), dmesg, ["victim reports delay_ms=1"]),
+        "cycle numbers": ("c739-1", run, victim.replace("cycle 2 ", "cycle 1 "), dmesg, ["cycle lines not numbered"]),
+        "control without probes": ("net739-control", control, victim, dmesg, ["probe counters missing"]),
+        "network run": ("net-test", net, None, vifs, []),
+        "round numbers": ("net-test", net.replace("iteration 2 ", "iteration 1 "), None, vifs, ["steps"]),
+        "no probe summary": ("net739", "start=t kernel=7.3.9-1.fc41 iterations=6 cap=20\nTRIAL_DONE\n", None, "",
+                             ["records incomplete"]),
     }
     with tempfile.TemporaryDirectory() as root:
-        for case, (r, v, m, expect) in cases.items():
-            d = os.path.join(root, "c739-1")
+        REQUIRED["c739-1"] = dict(ARMS["c739"], pool="2")
+        for case, (name, r, v, m, expect) in cases.items():
+            d = os.path.join(root, name)
             os.makedirs(d, exist_ok=True)
-            for name, body in (("run.log", r), ("victim.log", v), ("dmesg.txt", m)):
-                path = os.path.join(d, name)
+            for log, body in (("run.log", r), ("victim.log", v), ("dmesg.txt", m)):
+                path = os.path.join(d, log)
                 if os.path.exists(path):
                     os.remove(path)
                 if body is not None:
-                    open(path, "w").write(body)
-            REQUIRED["c739-1"] = dict(ARMS["c739"], pool="2")
-            _, bad, _ = check(root, "c739-1")
+                    with open(path, "w") as f:
+                        f.write(body)
+            _, bad, _ = check(root, name)
             assert all(any(e in b for b in bad) for e in expect) and (bad if expect else not bad), (case, bad)
-        os.makedirs(os.path.join(root, "net739-control"))
-        open(os.path.join(root, "net739-control", "run.log"), "w").write(run.replace("cap=5", "cap=0").replace("q 1 256 5", "q 1 256 0"))
-        open(os.path.join(root, "net739-control", "victim.log"), "w").write(victim)
-        open(os.path.join(root, "net739-control", "dmesg.txt"), "w").write(dmesg)
-        assert "probe counters missing" in check(root, "net739-control")[1]
-        os.makedirs(os.path.join(root, "net739"))
-        open(os.path.join(root, "net739", "run.log"), "w").write("start=t kernel=7.3.9-1.fc41 iterations=6 cap=20\nTRIAL_DONE\n")
-        open(os.path.join(root, "net739", "dmesg.txt"), "w").write("")
-        assert check(root, "net739")[1] == ["records incomplete"]
     print("selftest ok")
 
 
