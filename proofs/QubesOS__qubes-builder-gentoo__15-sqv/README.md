@@ -123,3 +123,33 @@ None of these is in either PR.
 | `scripts/` | every script and configuration used, with the test-only changes as files |
 
 Written with AI assistance: AI agents wrote both changes, ran these tests and wrote this page, and nothing was checked by hand.
+
+<!-- models: QubesOS/qubes-builder-gentoo#15 -->
+## Models used for each step of QubesOS/qubes-builder-gentoo#15
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB attribution-v1.json and DEEP-ATTRIB: found in the 9-12 Dec audit passes; no record ties the finding to a session) |
+| verification | Claude Opus 5.5 (lane L8-e2e-build-boot, 12 Dec, proofs/QubesOS__qubes-builder-gentoo__15, per the attribution record); Claude Fable 5.2 (14 Dec sqv probe, proofs/QubesOS__qubes-builder-gentoo__15-sequoia); Claude Opus 5.5 (this lane, 16 Dec, proofs/QubesOS__qubes-builder-gentoo__15-detached-signature); Claude Opus 5.5 (this lane, 17 Dec: every run on the proof page QubesOS__qubes-builder-gentoo__15-sqv) |
+| code | Claude Opus 5.5 (this lane, 17 Dec: commits 6ae2679 and 70ce1fc, trees 0aada69 and 0178146, and their messages; every assistant message of the session file 2026-12-17T00-19-01-003Z_01a2815d-d90a-7109-b49b-d3b5e798cd92.jsonl is anthropic/claude-opus-5-5). Commit 2 keeps the approach of the 16 Dec commit b13bab7/b5756ab, also by Claude Opus 5.5 in this lane (attempt-1/out.jsonl; session 2026-12-16T03-30-16-628Z_01a27ce6-97b4-7345-969e-611593b79775.jsonl, 190 assistant messages, all anthropic/claude-opus-5-5). No line of the 11 Dec patch by Gemini 4 Neon and Gemini 4 Carbon is kept. |
+| review | before the 11 Dec posting: unknown (attribution record), 16 Dec revision: GPT 6.3 Astra (plan, patch, shape round 2 = ship), Gemini 4 Neon (shape round 1), GPT 6.3 Astra (prose and reply cuts), 17 Dec: Gemini 4 Neon (plan round 1; GPT 6.3 Astra returned an empty answer, not counted), 17 Dec: GPT 6.3 Astra (patch rounds 2 and 3; shape round 1 = ship on tree 0178146), 17 Dec: GPT 6.3 Astra (prose round 1 on body and title: cuts and reader) |
+| text | prose_writer.py on Claude Opus 5.5 (the third of four drafts; drafts 2 to 4 ran on Claude Opus 5.5, the first draft on Claude Fable 5.1 and Claude Opus 5.5), cut by GPT 6.3 Astra; one security-grounds sentence restored after the cut, the fact sheets, the proof page and the disclosure sentence by Claude Opus 5.5 (this lane) |
+| kind judgement | SEC-KIND-SWEEP-20261214 (GPT 6.3 Astra with Gemini 4 Neon as refusal fallback): sec:mid; SEC-KIND-XFAM (Claude Opus 5.5): sec:low, 14 Dec; this lane (Claude Opus 5.5) kept sec:low on 16 and 17 Dec: the sqv switch leaves the attacker, the boundary and the precondition unchanged |
+<!-- /models: QubesOS/qubes-builder-gentoo#15 -->
+
+<!-- models: QubesOS/qubes-builderv2 -->
+## Models used for each step of QubesOS/qubes-builderv2
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | the need: DemiMarie on QubesOS/qubes-builder-gentoo#15 (comment 7790196239, 17 Dec 00:15 UTC), after our comments of 14 Dec (Claude Fable 5.2) and 16 Dec (Claude Fable 5.1 text); that no executor image or Qubes executor list carried sqv: Claude Opus 5.5 (this lane, 17 Dec) |
+| verification | Claude Opus 5.5 (this lane, 17 Dec: stock, patched and mock image builds, the executor list in Fedora 43, sqv in a Qubes OS 4.3.2 disposable, qb template prep with QubesOS/qubes-builder-gentoo#15; proof folder QubesOS__qubes-builder-gentoo__15-sqv); earlier sqv probe of 14 Dec by Claude Fable 5.2 (proofs/QubesOS__qubes-builder-gentoo__15-sequoia) |
+| code | Claude Opus 5.5 (this lane: commit 3cc7817, tree c73edfb, and its message; every assistant message of the session file 2026-12-17T00-19-01-003Z_01a2815d-d90a-7109-b49b-d3b5e798cd92.jsonl on aws2 is anthropic/claude-opus-5-5, no fallback) |
+| review | Gemini 4 Neon: plan round 1 (GPT 6.3 Astra returned an empty answer, not counted), GPT 6.3 Astra: patch round 1, Gemini 4 Neon: patch round 2 and shape round 1, ship on tree c73edfb (GPT 6.3 Astra failed in both, not counted), GPT 6.3 Astra: prose round 1 (cuts and reader) |
+| text | prose_writer.py (Claude Fable 5.1 and Claude Opus 5.5, per its WRITER-OUT line), cut by GPT 6.3 Astra; fact sheet and disclosure sentence by Claude Opus 5.5 (this lane) |
+| kind judgement | feat:low: Gemini 4 Neon (plan round 1, blocking point 1: the image change fixes nothing in qubes-builderv2 by itself), accepted by Claude Opus 5.5 (this lane); GPT 6.3 Astra (patch round 1) kept the classification |
+<!-- /models: QubesOS/qubes-builderv2 -->
