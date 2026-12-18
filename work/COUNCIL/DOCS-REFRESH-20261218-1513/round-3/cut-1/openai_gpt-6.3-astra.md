@@ -1,0 +1,4 @@
+REPLACE "In the test, a build of `release4.3` with the open pull request" WITH "In the test, a `release4.3` build with the open PR" because the linked PR identifies the change.
+REPLACE "A template never updated since installation prints three" WITH "A never-updated template prints three" because the shorter wording matches the test limitation below.
+REPLACE "`sudo pacman -Syu` completes. In the test it printed these three warnings:" WITH "`sudo pacman -Syu` completes. The test showed three warnings:" because the command and its output are already adjacent.
+REPLACE "The [audit notes](audits/input-diversion-2026-12-18.md) of 18 December cover all four tracks." WITH "The 18 December [audit notes](audits/input-diversion-2026-12-18.md) cover all four tracks." because the date can directly modify the link text.

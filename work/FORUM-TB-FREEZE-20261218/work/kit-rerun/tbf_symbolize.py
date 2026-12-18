@@ -14,7 +14,8 @@ import subprocess
 import sys
 
 NATIVE = re.compile(r"0x[0-9a-fA-F]+")
-REPORT_FRAME = re.compile(r"\s*([A-Za-z0-9._+-]+)\+0x([0-9a-fA-F]+)")
+LIB_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
+REPORT_FRAME = re.compile(r"\s*(%s)\+0x([0-9a-fA-F]+)" % LIB_NAME.pattern)
 
 
 def load(path):
@@ -52,9 +53,22 @@ def stacks(thread):
     return [(n, frames(i)) for i, n in counts.most_common()]
 
 
-def resolver(libs, debug_dir):
-    cache = {}
+def debug_file(debug_dir, name):
+    path = os.path.join(debug_dir, name)
+    return path if LIB_NAME.fullmatch(name) and os.path.isfile(path) else None
 
+
+def addr2line(debug_dir, name, offsets):
+    dbg = debug_file(debug_dir, name)
+    if not dbg or not offsets:
+        return {}
+    out = subprocess.run(["addr2line", "-f", "-C", "-e", dbg] + ["0x%x" % max(o - 1, 0) for o in offsets],
+                         capture_output=True, text=True).stdout.splitlines()
+    return {o: "%s (%s)" % (out[2 * k], out[2 * k + 1].split("/build/")[-1].split("../")[-1])
+            for k, o in enumerate(offsets) if 2 * k + 1 < len(out)}
+
+
+def resolver(libs, debug_dir):
     def lib_for(addr):
         for lib in libs:
             if lib["start"] <= addr < lib["end"]:
@@ -67,30 +81,13 @@ def resolver(libs, debug_dir):
             lib = lib_for(a)
             if lib:
                 by_lib[lib["debugName"]].add((a, a - lib["start"] + lib.get("offset", 0)))
+        cache = {}
         for name, items in by_lib.items():
-            dbg = os.path.join(debug_dir, name)
-            items = sorted(items)
-            if os.path.basename(name) != name or not os.path.exists(dbg):
-                for a, rva in items:
-                    cache[a] = "%s+0x%x" % (name, rva)
-                continue
-            out = subprocess.run(["addr2line", "-f", "-C", "-e", dbg] + ["0x%x" % (rva - 1) for _, rva in items],
-                                 capture_output=True, text=True).stdout.splitlines()
-            for k, (a, rva) in enumerate(items):
-                fn, loc = out[2 * k], out[2 * k + 1]
-                cache[a] = "%s (%s) [%s+0x%x]" % (fn, loc.split("/build/")[-1].split("../")[-1], name, rva)
+            names = addr2line(debug_dir, name, sorted({rva for _, rva in items}))
+            for a, rva in items:
+                cache[a] = "%s [%s+0x%x]" % (names[rva], name, rva) if rva in names else "%s+0x%x" % (name, rva)
         return cache
     return resolve
-
-
-def addr2line(debug_dir, name, offsets):
-    dbg = os.path.join(debug_dir, name)
-    if not os.path.exists(dbg) or not offsets:
-        return {}
-    out = subprocess.run(["addr2line", "-f", "-C", "-e", dbg] + ["0x%x" % (o - 1) for o in offsets],
-                         capture_output=True, text=True).stdout.splitlines()
-    return {o: "%s (%s)" % (out[2 * k], out[2 * k + 1].split("/build/")[-1].split("../")[-1])
-            for k, o in enumerate(offsets)}
 
 
 def symbolize_report(path, debug_dir):
