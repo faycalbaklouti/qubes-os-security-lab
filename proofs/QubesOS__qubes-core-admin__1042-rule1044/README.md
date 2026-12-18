@@ -106,3 +106,20 @@ The folders:
 - `live/rpmv-*.txt`: the `rpm -V` output before and after each run, empty because nothing changed.
 
 Written with AI assistance: AI models found the bug, wrote the patch and this page and ran the tests, with no check by hand.
+
+<!-- models: QubesOS/qubes-core-admin#1042 -->
+## Models used for each step of QubesOS/qubes-core-admin#1042
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Claude Opus 5.5 and Gemini 4 Neon (lane EXP-11352-F2-FABLE item record) |
+| verification | Gemini 4 Neon, Claude Fable 5.2 and Claude Opus 5.5 (lane EXP-11352-F2-FABLE: live runs of 15 Dec on bare-metal Qubes OS 4.3.2); Claude Opus 5.5 (this lane: CI commands on each commit and unit arms, 16 Dec); Claude Opus 5.5 (this lane, 17 Dec: unit arms, the repository's CI commands on each commit, and the live run of the revised fix on bare-metal Qubes OS 4.3.2, scripts run and results read); Claude Opus 5.5 (this lane, 18 Dec: unit arms and the early-return mutation, the repository's CI commands on each commit, the scratch check of main's dispid-0 defect, and two live jobs on bare-metal Qubes OS 4.3.2, scripts written, run and read) |
+| code | Claude Fable 5.2 (the patch, attempt 6 of lane EXP-11352-F2-FABLE) and Claude Opus 5.5 (the docstring, the test fixture, the paused sub-test and the commit message, attempts 7 to 14); no Gemini or GPT model edited the two files; Claude Opus 5.5 (this lane: the split into two commits and the tests commit's message); Claude Opus 5.5 (this lane, 17 Dec: the revision that saves the addresses in property-pre-set:netvm and writes in property-set:netvm, the empty-Firewall serialization, the loop and stopping-qube conditions, the new sub-tests and test_148, both commit messages; every changed line written in this session); Claude Opus 5.5 (this lane, 17-18 Dec: the libvirtError catch in block_in_netvm(), the netvm-loop skip in the snapshot, _address(), test_213, the loop sub-test moved into test_147, the per-family shared-address sub-test, both commit messages; every changed line written in this session) |
+| review | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 (16 council rounds of lane EXP-11352-F2-FABLE), GPT 6.3 Astra (this lane: plan round 1, shape round 1 on tree 4477a14e, prose round 1 cuts and reader test), GPT 6.3 Astra (this lane, 17 Dec: plan rounds 1-3, patch rounds 1-3, shape rounds 1-3 on tree c99659fd, prose round 1 cuts and reader test), GPT 6.3 Astra (this lane, 17-18 Dec: rule1044-plan rounds 1-3, rule1044-patch rounds 1-3, rule1044-shape round 1 ship on tree cf760e76, rule1044-prose rounds 1-3 cuts and reader tests) |
+| text | Claude Opus 5.5 (prose_writer.py in a clean context, model claude-opus-5-5, 18 Dec); cuts and reader tests by GPT 6.3 Astra (rule1044-prose rounds 1-3); the disclosure sentence, and the removal of 'with KSM off' before round 1 because style-check fails on it, by Claude Opus 5.5 (this lane); after round 2 the body was written again by prose_writer.py from FACTS.md with five testing facts, because round 2 had misstated the #1044 tie-in and kept an 11-sentence testing fold; round 3's cut text is the body unchanged |
+| kind judgement | sec:low as tagged; the four grounds checked again by Claude Opus 5.5 in this lane on 16, 17 and 18 Dec; unchanged by the revision |
+| proof readme | Claude Opus 5.5 (this lane, 18 Dec: proof-for-publish/QubesOS__qubes-core-admin__1042-rule1044/README.md; the 17 Dec page in its previous-version-20261217/, also Claude Opus 5.5) |
+| decision facts push item | Claude Opus 5.5 (this lane) |
+<!-- /models: QubesOS/qubes-core-admin#1042 -->
