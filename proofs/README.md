@@ -534,3 +534,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-core-admin#1044 | A default_netvm change that hits a libvirt error for one qube (QubesOS/qubes-core-admin#1044) | see README | [README.md](QubesOS__qubes-core-admin__netvm-detach-failure/README.md) |
 | EXP-U36 | Item 06 (c) rerun on the R4.4 development build: present, and it depends on journald's rate limiting | see README | [README.md](QubesOS__EXP-U36-live-verdict-06c/README.md) |
 | QubesOS/qubes-core-admin | qubesd start: look up qubes by name without sorting them | see README | [README.md](QubesOS__qubes-core-admin__qubesd-startup/README.md) |
+| QubesOS/qubes-core-admin | Device listing caches for qubes-core-admin #855: proof on Qubes OS R4.4 | see README | [README.md](QubesOS__qubes-core-admin__855-r44/README.md) |
