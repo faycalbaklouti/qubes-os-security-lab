@@ -60,7 +60,6 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `gate-commit-push.py`: aws `/srv/qubes-lab/scripts/gate-commit-push.py`
 - `install-qubes-vm.sh`: aws `/srv/qubes-lab/scripts/install-qubes-vm.sh`
 - `prep-qubes-iso.sh`: aws `/srv/qubes-lab/scripts/prep-qubes-iso.sh`
-- `public_scan.py`: aws `/srv/qubes-lab/scripts/public_scan.py`
 - `run-static-analysis.sh`: aws `/srv/qubes-lab/scripts/run-static-analysis.sh`
 - `screendump.py`: aws `/srv/qubes-lab/scripts/screendump.py`
 
@@ -379,6 +378,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 ## ops/templates/home/sec/ledger/
 
 - `egress.conf.example`: workstation `/tmp/opencode/completion-20261212/ops/templates/home/sec/ledger/egress.conf.example`
+- `work_sync.exclude.example`: workstation `/tmp/opencode/completion-20261212/ops/templates/home/sec/ledger/work_sync.exclude.example`
 
 ## ops/tools/
 
@@ -518,7 +518,7 @@ One-off experiment scripts from 10 to 12 December, kept for the record. They are
 - `proof_step.py`: workstation `~/sec/ledger/proof_step.py`
 - `prose_ab_blind.py`: workstation `~/sec/ledger/prose_ab_blind.py`
 - `prose_writer.py`: workstation `~/sec/ledger/prose_writer.py`; also aws2 `/srv/lanes/prose_writer.py`
-- `public_scan.py`: workstation `~/sec/ledger/public_scan.py`
+- `public_scan.py`: workstation `~/sec/ledger/public_scan.py`; also aws `/srv/qubes-lab/scripts/public_scan.py`
 - `publish_and_push.py`: workstation `/tmp/opencode/completion-20261212/publish_and_push.py`
 - `publish_proof.py`: workstation `/tmp/opencode/completion-20261212/publish_proof.py`
 - `qmp_backup.py`: workstation `/tmp/opencode/completion-20261212/qmp_backup.py`
@@ -568,6 +568,7 @@ One-off experiment scripts from 10 to 12 December, kept for the record. They are
 - `test_resubmit_apply.py`: workstation `~/sec/ledger/test_resubmit_apply.py`
 - `test_work_sync.py`: workstation `~/sec/ledger/test_work_sync.py`
 - `test_work_sync_frozen.py`: workstation `~/sec/ledger/test_work_sync_frozen.py`
+- `test_work_sync_scan.py`: workstation `~/sec/ledger/test_work_sync_scan.py`
 - `watch_manual_github.py`: workstation `~/sec/ledger/watch_manual_github.py`
 - `watch_opencode_session.py`: workstation `~/sec/ledger/watch_opencode_session.py`
 

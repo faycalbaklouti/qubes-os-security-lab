@@ -24,6 +24,7 @@ MANIFEST = ops_sync.manifest({"ops/x.md": "workstation `x`"}, {})
 # name comes first, so that a pattern that doesn't try the longest name first would show part of one.
 PEOPLE = ["Mirabel", "Mirabel Testwood", "Quorvin"]
 NAMED = "(?i)quorvin|mirabel|testwood"  # any part of a made-up name, in output that must name no one
+NEVER = "(?!)"  # a pattern that matches nothing
 
 
 def write(root, rel, text):
@@ -52,7 +53,10 @@ def mirror(root, dest, published, drop=()):
     args = {"scrub": [[rx.pattern, rep] for rx, rep in ops_sync.SCRUB_RE], "own": ops_sync._exact_rx({OWN}).pattern,
             "ops_stage": os.path.join(root, "ops-stage"), "stage_mark": ops_sync.MANIFEST_TITLE,
             "published": published, "secrets": [], "dry": False, "readme": "readme\n", "dest": dest,
-            "name_rx": name_rx, "name_mask": name_mask, "mail_words": work_sync.MAIL_WORDS}
+            "name_rx": name_rx, "name_mask": name_mask, "mail_words": work_sync.MAIL_WORDS,
+            # The address pass and the exclusion list, which test_work_sync_scan.py drives through main(), do nothing here.
+            "version_rule": NEVER, "address_shapes": {"ipv4": NEVER, "ipv6": NEVER}, "address_allowed": [], "exclude": [],
+            "host_rules": []}
     for key in drop:
         del args[key]
     return run_mirror(root, args)

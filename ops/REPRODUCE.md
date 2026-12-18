@@ -108,6 +108,8 @@ two private lists that are never published, each from its template.
 host and qube names: the style checker refuses them in public texts.
 `templates/home/.config/qubes-private-correspondents.example` becomes `~/.config/qubes-private-correspondents`, which
 names the people you exchange private mail with. `ops_sync.py` refuses to run without it.
+If you want to hold some lane files back from the public `work/` mirror, list them in `~/sec/ledger/work_sync.exclude`,
+made from `templates/home/sec/ledger/work_sync.exclude.example`; without that file, nothing is held back.
 
 ### Software
 

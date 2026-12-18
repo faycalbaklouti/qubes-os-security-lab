@@ -38,6 +38,7 @@ Contents of the current bundle:
 - `home/user/.config/hydroxide/endpoint.txt`
 - `home/user/.config/qubes-style-denylist`
 - `home/user/.config/qubes-private-correspondents`
+- `home/user/sec/ledger/work_sync.exclude`
 - `home/user/sec/ledger/egress.conf`
 - `home/user/.config/opencode/opencode.json`
 - `home/user/.config/opencode/cli.json`

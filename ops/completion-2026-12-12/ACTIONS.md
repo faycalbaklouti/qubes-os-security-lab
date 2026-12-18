@@ -1066,3 +1066,4 @@
 - 2026-12-18 00:49 UTC posted the comment https://github.com/QubesOS/qubes-core-admin/pull/1047#issuecomment-7826170406 (post_apply, verdict PERF-855-BEN-qubespr-reply.json)
 - 2026-12-18 03:26 UTC set the body and title of https://github.com/linuxboot/heads/issues/2280 (post_apply, verdict RESUBMIT-V3-HEADS-2280-20261218-heads-2280.json)
 - 2026-12-18 03:30 UTC https://github.com/QubesOS/qubes-core-admin/pull/1042: pushed signed 1f027d2fa1e5 (tree cf760e768b25) and set the body (resubmit_apply, verdict RESUBMIT-V3-core-admin-3-PR-1042.json)
+- 2026-12-18 05:28 UTC mailed security@xenproject.org (no Cc): "x86: GNTTABOP_cache_flush can run past the end of a page and crash the host (4.17 to 4.20)" (Message-ID <email>, Xen security report EXP-U67-01, verdict EXP-U67-gnttab-cache-flush-mail.json)

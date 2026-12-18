@@ -1,7 +1,8 @@
 """Runs on the lab host: work_sync.py sends this file over ssh as `python3 -c`, with its input as JSON on stdin. It
 mirrors the text files the lanes wrote into the staging copy and, run again under the tracker lock with "frozen" in its
-input, gives the copies of the export that work/ already holds the current scrub rules in place."""
-import bisect, json, os, re, stat, sys
+input, removes from work/ the paths on the exclusion list and gives the copies of the export that work/ already holds
+the current scrub rules in place."""
+import bisect, fnmatch, functools, ipaddress, json, os, re, stat, sys
 args = json.load(sys.stdin)
 ROOT = '/srv/qubes-lab/runs/completion-20261212'
 DEST, PUBLISHED = args['dest'], args['published']
@@ -37,7 +38,23 @@ scrub.append((re.compile(r'(?i)(\brootpw\s+(?:--plaintext\s+)?)\S+'), r'\1<redac
 scrub.append((re.compile(r'(?i)(echo\s+[\'"]?[\w.-]+:)[^\'"\s|]+(?=[\'"]?\s*\|\s*(?:sudo\s+)?chpasswd)'), r'\1<redacted>'))
 # Our exact addresses go first, before another rule can rewrite part of one. They come over stdin with the
 # secrets, never from a file here.
-scrub.insert(0, (re.compile(args['own']), '<host-ip>'))
+OWN = re.compile(args['own'])
+# The scan's own rules for cloud host names, in every file: a Python source of a frozen copy, which gets the address
+# rules only, must still pass the scan before the push, and a private EC2 name, which the credential patterns below count
+# as a hit, goes before they look.
+HOSTS = [re.compile(p) for p in args['host_rules']]
+# Every other public address goes by kind, as public_scan.py decides: text in its IPv4 and IPv6 shapes (plain, or with
+# the dots escaped as in a regex literal), or in the dashed form of an EC2 host name (ec2-A-B-C-D, ip-A-B-C-D), that
+# ipaddress counts as global, that isn't a multicast group and that the scan accepts neither as a reviewed value nor as a
+# public DNS resolver.
+IPV4, IPV6 = (re.compile(args['address_shapes'][kind]) for kind in ('ipv4', 'ipv6'))
+EC2 = re.compile(r'(?i)(?:(?<![a-z0-9])|(?<=\\[a-z]))(?:ec2|ip)\\*-((?:\d{1,3}\\*-){3}\d{1,3})(?![a-z0-9]|\\*-\d)')
+ACCEPTED = {ipaddress.ip_address(a) for a in args['address_allowed']}
+# ops_sync.py's version rule: a product or version word, then a four-part number. Where the scan would report that
+# number as a public address it shows as <version>; anywhere else it stays as it is.
+VERSION = re.compile(args['version_rule'])
+# Lane paths or globs that are never mirrored and leave work/: work_sync.py reads them from work_sync.exclude.
+EXCLUDE = args['exclude']
 SECRET_NAME = re.compile(r'(?i)secret|token|passw|credential|key$|\.pem$|^id_|authorized_keys|known_hosts|\.pass$|shadow$')
 secrets = [s for s in args['secrets'] if s]
 # Who we wrote to by private mail, and the wording that says so: patterns from work_sync.py over stdin, never stored
@@ -45,7 +62,8 @@ secrets = [s for s in args['secrets'] if s]
 # every path and error this script prints.
 NAMES, HIDE, MAIL_WORDS = (re.compile(args[key]) for key in ('name_rx', 'name_mask', 'mail_words'))
 keep, skipped, stages = set(), [], []
-size = written = removed = 0
+size = written = removed = left_out = 0
+scrubbed = {'host-ips': 0, 'public-ips': 0}
 
 
 def unreadable(err):
@@ -77,10 +95,52 @@ def read_text(p):
         return None
 
 
-def clean(text):
-    """text after every scrub rule in order, and the credential pattern or secret value it still holds, or None."""
-    for rx, rep in scrub:
+def public(raw):
+    """Whether address-shaped text, its dots escaped or written as dashes, is an address the scan would report."""
+    try:
+        ip = ipaddress.ip_address(re.sub(r'\\+', '', raw).replace('-', '.').lower())
+    except ValueError:
+        return False
+    return ip.is_global and not ip.is_multicast and ip not in ACCEPTED
+
+
+def version(m):
+    """A match of the version rule, with its number as <version> where the scan would report that number."""
+    quad = IPV4.match(m.string, m.end(1))
+    return m.group(1) + '<version>' if quad and quad.end() == m.end() and public(quad.group(0)) else m.group(0)
+
+
+def public_ips(text):
+    """text with every public address in it as <public-ip>, and how many there were."""
+    found = 0
+
+    def sub(group, m):
+        nonlocal found
+        start, end = m.span(group)
+        raw = m.string[start:end]
+        if raw.endswith(':::') or (raw.endswith(':') and not raw.endswith('::')):  # the IPv6 shape takes a colon after it
+            raw, end = raw[:-1], end - 1
+        if not public(raw):
+            return m.group(0)
+        found += 1
+        return m.string[m.start():start] + '<public-ip>' + m.string[end:m.end()]
+    for rx, group in ((IPV4, 0), (IPV6, 0), (EC2, 1)):
+        text = rx.sub(functools.partial(sub, group), text)
+    return text, found
+
+
+def clean(text, addresses_only=False):
+    """text after the scrub rules in order, and the credential pattern or secret value it still holds, or None. Our
+    exact addresses go first and the scan's cloud host names next, every other public address last; addresses_only
+    skips the rules in between."""
+    text, n = OWN.subn('<host-ip>', text)
+    scrubbed['host-ips'] += n
+    for rx in HOSTS:
+        text = rx.sub('<cloud-host>', text)
+    for rx, rep in [] if addresses_only else scrub:
         text = rx.sub(rep, text)
+    text, n = public_ips(VERSION.sub(version, text))
+    scrubbed['public-ips'] += n
     hit = next((name for name, rx in PATTERNS.items() if rx.search(text)), None)
     if hit is None and any(s in text for s in secrets):
         hit = 'exact secret value'
@@ -90,6 +150,11 @@ def clean(text):
 def mail_name(name):
     """Whether a folder or file name says mail, in any case: no path through one is mirrored."""
     return 'mail' in name.lower()
+
+
+def excluded(rel):
+    """Whether a lane-relative path is on the exclusion list, itself or inside a folder on it."""
+    return any(fnmatch.fnmatchcase(rel, p) or fnmatch.fnmatchcase(rel, p + '/*') for p in EXCLUDE)
 
 
 def private_mail(text):
@@ -110,23 +175,39 @@ def hide(text):
     return HIDE.sub('<name>', text)
 
 
+def published_entry(rel, what):
+    """work/<rel> and the lstat mode of its last part, reached through real folders only, or None when the fast-forward
+    took it or one of its folders away. An entry that isn't a plain path inside work/, or that passes through a
+    symlink, stops the run."""
+    parts = rel.split(os.sep)
+    if os.path.isabs(rel) or any(part in ('', '.', '..') for part in parts):
+        sys.exit(hide(f'refused the {what} {rel!r}: not a plain path inside work/'))
+    path = PUBLISHED
+    for n, part in enumerate(parts, 1):
+        path = os.path.join(path, part)
+        try:
+            mode = os.lstat(path).st_mode
+        except FileNotFoundError:  # the fast-forward took it away
+            return None
+        if n == len(parts):
+            return path, mode
+        if stat.S_ISLNK(mode):
+            sys.exit(hide(f'refused the {what} {rel!r}: {os.path.relpath(path, PUBLISHED)} is a symlink'))
+        if not stat.S_ISDIR(mode):
+            return None
+
+
 def frozen_root(rel):
     """work/<rel> if it is still a copy of the export after the fast-forward, else None. An entry that isn't a plain
     path inside work/, or one that passes through a symlink, stops the run."""
-    parts = rel.split(os.sep)
-    if os.path.isabs(rel) or any(part in ('', '.', '..') for part in parts):
-        sys.exit(hide(f'refused the frozen copy {rel!r}: not a plain path inside work/'))
-    root = PUBLISHED
-    for part in parts:
-        root = os.path.join(root, part)
-        try:
-            mode = os.lstat(root).st_mode
-        except FileNotFoundError:  # the fast-forward took it away
-            return None
-        if stat.S_ISLNK(mode):
-            sys.exit(hide(f'refused the frozen copy {rel!r}: {os.path.relpath(root, PUBLISHED)} is a symlink'))
-        if not stat.S_ISDIR(mode):
-            return None
+    found = published_entry(rel, 'frozen copy')
+    if found is None:
+        return None
+    root, mode = found
+    if stat.S_ISLNK(mode):
+        sys.exit(hide(f'refused the frozen copy {rel!r}: {rel} is a symlink'))
+    if not stat.S_ISDIR(mode):
+        return None
     real = os.path.realpath(root)
     if real == pub or os.path.commonpath([real, pub]) != pub:
         sys.exit(hide(f'refused the frozen copy {rel!r}: it resolves outside work/'))
@@ -144,11 +225,18 @@ def overwrite(p, data):
 
 
 if 'frozen' in args:
-    # work_sync.py runs this under the tracker lock, after the fast-forward and the rsync, on the copies of the export
-    # that work/ already holds: their text gets today's rules in place, and what the mirror leaves out as mail goes.
-    # Nothing is read from ROOT or added, and nothing outside those copies is touched. Python sources are never
-    # rewritten, as newer rules could change an older copy's rule definitions or test data.
+    # work_sync.py runs this under the tracker lock, after the fast-forward and the rsync. The paths on the exclusion
+    # list that the mirror found in work/ go, and so do those in the copies of the export that work/ already holds,
+    # whose text gets today's rules in place and loses what the mirror leaves out as mail. Nothing is read from ROOT or
+    # added, and nothing outside those paths and copies is touched. Python sources get the rules for addresses and cloud
+    # host names only: newer rules could change an older copy's rule definitions or test data, but no address or host
+    # name in one is worth keeping.
     pub = os.path.realpath(PUBLISHED)
+    for rel in args['excluded']:
+        found = published_entry(rel, 'excluded path')
+        if found and not stat.S_ISDIR(found[1]):
+            os.unlink(found[0])
+            skipped.append([hide(rel), 'on the exclusion list'])
     for entry in args['frozen']:
         root = frozen_root(entry)
         if root is None:
@@ -160,14 +248,18 @@ if 'frozen' in args:
                 if any(mail_name(part) for part in rel.split(os.sep)):
                     os.unlink(p)
                     continue
+                if excluded(rel):
+                    os.unlink(p)
+                    skipped.append([hide(rel), 'on the exclusion list'])
+                    continue
                 text = read_text(p)
                 if text is not None and private_mail(text):
                     os.unlink(p)
                     skipped.append([hide(rel), 'private mail'])
                     continue
-                if text is None or f.lower().endswith('.py'):
+                if text is None:
                     continue
-                new, hit = clean(text)
+                new, hit = clean(text, addresses_only=f.lower().endswith('.py'))
                 if hit:
                     skipped.append([hide(rel), hit])
                 elif new != text:
@@ -191,10 +283,13 @@ for dp, dns, fns in os.walk(ROOT):
         p = os.path.join(dp, f)
         if os.path.splitext(f)[1].lower() not in TEXT:
             continue
+        rel = os.path.relpath(p, ROOT)
+        if excluded(rel):
+            left_out += 1
+            continue
         text = read_text(p)
         if text is None:
             continue
-        rel = os.path.relpath(p, ROOT)
         if private_mail(text):
             skipped.append([hide(rel), 'private mail'])
             continue
@@ -218,13 +313,16 @@ for dp, dns, fns in os.walk(ROOT):
         with open(dest, 'wb') as fh:
             fh.write(out)
         written += 1
-# Copies of the export that work/ already holds, found there whatever ROOT holds now: work_sync.py keeps them.
-published = []
+# Copies of the export that work/ already holds, found there whatever ROOT holds now: work_sync.py keeps them. The paths
+# on the exclusion list outside them are listed too, for work_sync.py to have removed after the rsync.
+published, published_excluded = [], []
 if os.path.isdir(PUBLISHED):
     for dp, dns, fns in os.walk(PUBLISHED, onerror=unreadable):
         if dp != PUBLISHED and is_stage(dp):
             published.append(os.path.relpath(dp, PUBLISHED))
             dns[:] = []
+            continue
+        published_excluded += filter(excluded, (os.path.relpath(os.path.join(dp, f), PUBLISHED) for f in fns))
 if not args['dry']:
     for dp, dns, fns in os.walk(DEST):
         for f in fns:
@@ -236,4 +334,5 @@ if not args['dry']:
         fh.write(args['readme'])
 print(json.dumps({'files': len(keep), 'bytes': size, 'written': written, 'removed': removed,
                   'skipped': skipped[:100], 'skipped_count': len(skipped), 'stages': stages,
-                  'published_stages': published}))
+                  'published_stages': published, 'excluded': left_out, 'published_excluded': published_excluded,
+                  'host_ips': scrubbed['host-ips'], 'public_ips': scrubbed['public-ips']}))

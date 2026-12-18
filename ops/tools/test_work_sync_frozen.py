@@ -64,7 +64,7 @@ print("PUSHED_COMMIT:", git("rev-parse", "HEAD").strip())
 """
 
 
-class TrackerTest(unittest.TestCase):
+class Tracker(unittest.TestCase):
     """main() on a local tracker repository and its origin: the lab-side script and the git steps run here, on these
     folders, and a script that commits and pushes stands in for the gate. rsync isn't installed on this workstation, so
     a copy of the staging folder stands in for it; that folder never holds a copy of the export, and MainTest checks
@@ -132,12 +132,12 @@ class TrackerTest(unittest.TestCase):
             step, done = "rsync", subprocess.CompletedProcess(cmd, 0, "", "")
         else:
             local = cmd.replace(work_sync.TRK, self.trk)
-            step, done = cmd, subprocess.run(["bash", "-c", local], capture_output=True, text=True)
+            step, done = cmd, subprocess.run(["bash", "-c", local], input=inp, capture_output=True, text=True)
         self.steps.append(step)
         failing, ending = self.lost
         return ending(cmd, timeout) if step == failing else done
 
-    def run_main(self, secrets=()):
+    def run_main(self, secrets=(), args=()):
         out = io.StringIO()
         with mock.patch.object(work_sync, "aws", side_effect=self.remote), \
                 mock.patch.object(work_sync, "GATE", os.path.join(self.tmp, "push.py")), \
@@ -146,7 +146,7 @@ class TrackerTest(unittest.TestCase):
                 mock.patch.object(ops_sync, "SCRUB_RE", ops_sync.SCRUB_RE + NEW_RULES), \
                 mock.patch.object(ops_sync, "own_pattern", return_value=ops_sync._exact_rx({OWN})), \
                 mock.patch.object(work_sync.gate_push, "secret_tokens", return_value=list(secrets)), \
-                mock.patch.object(sys, "argv", ["work_sync.py"]), contextlib.redirect_stdout(out):
+                mock.patch.object(sys, "argv", ["work_sync.py", *args]), contextlib.redirect_stdout(out):
             return work_sync.main(), out.getvalue()
 
     def pushed(self, top):
@@ -168,6 +168,8 @@ class TrackerTest(unittest.TestCase):
         self.assertEqual([ln for ln in self.after_frozen.splitlines() if not ln.startswith("??")], [])  # wrote nothing
         self.assertRegex(out, r"(?m)^WORK-SYNC-FAIL frozen copies ")
 
+
+class TrackerTest(Tracker):
     def test_a_frozen_copy_gets_todays_rules_once_and_nothing_else_changes(self):
         self.publish({"work/ops-stage/ops/FILES.md": MANIFEST, "work/ops-stage/" + NOTES_AT: NOTES, **OUTSIDE})
         rc, out = self.run_main()

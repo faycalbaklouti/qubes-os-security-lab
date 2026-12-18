@@ -66,6 +66,7 @@ Shared-host rules (locks, memory, cleanup) are in `BRIEF.md`.
 | `~/.ssh/qubes-aws-ed25519` and the bare-metal push keys (`~/.ssh/perf3bm-push`, `~/.ssh/amd1bm-ed25519`, ...) | SSH to the lab hosts |
 | `~/matrix-org-tok` | Matrix account `@burazicu:matrix.org` (the user's): status room and steer watcher |
 | `~/.config/qubes-private-correspondents` | Names of the people we wrote to by private mail; `ops_sync.py` leaves out every memory entry and log line that names one, and refuses to run without the file |
+| `~/sec/ledger/work_sync.exclude` | Lane paths that `work_sync.py` never mirrors into the tracker's `work/` folder, each with its reason; without the file nothing is held back |
 
 `ops/tools/gate_push.py` reads these files only to scan every push for their exact values.
 

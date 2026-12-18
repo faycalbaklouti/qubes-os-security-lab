@@ -44,7 +44,7 @@ class ScrubTest(unittest.TestCase):
     def test_cloud_host_names_go_whole_and_the_scan_agrees(self):
         detect = re.compile(public_scan.IDENTIFIERS["aws-internal-hostname"])
         for text in (f"ubuntu{AT}{HOST}:~$", HOST.upper() + ".EC2.INTERNAL", f"lab_{HOST}_old",
-                     HOST + REGION + ":22"):
+                     HOST + REGION + ":22", "\\b" + HOST + "\\b", HOST.replace("-", "\\-")):
             for path in ("ops/notes.md", "skills/x/SKILL.md"):
                 with self.subTest(text=text, path=path):
                     out = ops_sync.scrub(text, path)
@@ -74,10 +74,16 @@ class ScrubTest(unittest.TestCase):
             with self.subTest(longer=text):
                 self.assertIsNone(rx.search(text))
 
+    def test_multicast_group_addresses_stay_in_every_file(self):
+        text = "mdns " + DOT.join(("224", "0", "0", "251")) + ", ssdp " + DOT.join(("239", "255", "255", "250"))
+        for path in ("ops/notes.md", "skills/x/SKILL.md"):
+            with self.subTest(path=path):
+                self.assertEqual(ops_sync.scrub(text, path), text)
+
     def test_escaped_public_addresses_go_by_kind_outside_skills(self):
-        qube = esc(DOT.join(("10", "137", "0", "5")))
-        text = "\\b" + esc(GLOBAL) + "\\b and " + qube
-        self.assertEqual(ops_sync.scrub(text, "ops/tools/x.py"), "\\b<public-ip>\\b and " + qube)
+        qube, v6 = esc(DOT.join(("10", "137", "0", "5"))), ":".join(("2a00", "1", "2", "3", "", "4"))
+        text = "\\b" + esc(GLOBAL) + "\\b and " + qube + " and \\b" + v6 + "\\b"
+        self.assertEqual(ops_sync.scrub(text, "ops/tools/x.py"), "\\b<public-ip>\\b and " + qube + " and \\b<public-ip>\\b")
         self.assertEqual(ops_sync.scrub(text, "skills/x/SKILL.md"), text)
 
     def test_email_allow_list_needs_a_label_boundary(self):
@@ -190,6 +196,7 @@ class OwnAddressTest(unittest.TestCase):
                    "no host name": answer(0, lab(host=b"")),
                    "addresses for a host name": answer(0, lab(host=" ".join((OWN_HOST, DOCKER, LIBVIRT)).encode())),
                    "a host name with more text": answer(0, lab(host=(name + " extra").encode())),
+                   "a host name with escaped dashes": answer(0, lab(host=name.replace("-", "\\-").encode())),
                    "a host name outside AWS": answer(0, lab(host=(name + DOT.join(("", "example", "org"))).encode())),
                    "octets over 255": answer(0, lab(host=("ip-" + "-".join(("999",) * 4)).encode())),
                    "an octet with a leading zero": answer(0, lab(host=("ip-" + "-".join(("172", "31", "01", "02"))).encode())),
@@ -204,6 +211,11 @@ class OwnAddressTest(unittest.TestCase):
         with mock.patch.object(ops_sync, "_LAB_ADDRS", set()), mock.patch.object(ops_sync.subprocess, "run", answer(0, lab())), \
                 self.assertRaises(SystemExit):
             ops_sync.own_pattern()
+
+    def test_an_ec2_name_gives_its_address_however_its_dashes_are_written(self):
+        for text in (HOST, "\\b" + HOST + "\\b", HOST.replace("-", "\\-")):
+            with self.subTest(text=text):
+                self.assertEqual(ops_sync._ec2_addresses(text), {DOT.join(("10", "99", "255", "255"))})
 
 
 # Names of backups that a folder copied whole leaves out, and names that only look like them.
@@ -503,6 +515,27 @@ class DropPrivateTest(unittest.TestCase):
         self.assertEqual(dropped, 2)
         for name in ("list mail", "decision", "rule"):
             self.assertIn(entries[name], kept)
+
+    def test_a_security_teams_private_answers_and_rulings_stay_out_and_our_own_actions_stay(self):
+        team, address = "The Example security team", AT.join(("security", "example.org"))
+        out = [f"- [2026-01-01] {team} privately asked on 2026-01-01 to stop posting reports in public.\n",
+               f"- [2026-01-02] {team} privately ruled that X is intended behaviour, not a vulnerability.\n",
+               f"- [2026-01-03] {team} answered by private mail that the fix lands next week.\n",
+               "- [2026-01-04] The Example security contact answered by private mail that it is a duplicate.\n",
+               f"- [2026-01-05] {address} later decided to treat it as a bug.\n"]
+        stay = ["- [2026-01-06] We mailed the Example security team on 2026-01-01.\n",
+                "- [2026-01-07] We mailed the Example security team today and asked for a CVE id.\n",
+                "- [2026-01-08] Reports go to the security team alone.\n",
+                "- [2026-01-09] Our patch got a public list reply: https://lists.example.org/archives/devel/2026-01/msg00007.html\n",
+                f"- [2026-01-10] Our report to {address} already said the bug is public.\n"]
+        self.assertEqual(ops_sync.drop_private("".join(out + stay), []), ("".join(stay), len(out)))
+
+    def test_an_answer_given_in_private_stays_out_whoever_gave_it(self):
+        out = ["- [2026-01-11] A maintainer privately asked us to wait for the release.\n",
+               "- [2026-01-12] The maintainer answered by private mail that it is a duplicate.\n",
+               "- [2026-01-13] A colleague replied via private e-mails on Monday.\n"]
+        stay = ["- [2026-01-14] Security reports go by private mail, never to a public list.\n"]
+        self.assertEqual(ops_sync.drop_private("".join(out + stay), []), ("".join(stay), len(out)))
 
 
 if __name__ == "__main__":

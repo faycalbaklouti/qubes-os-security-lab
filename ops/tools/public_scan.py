@@ -2,11 +2,15 @@
 """Scan what the public tracker publishes under a path (default ops/) on origin/main for data that must stay private.
 
 Run on the lab host, where the tracker checkout lives:
-    python3 public_scan.py [--repo /srv/qubes-lab/tracker] [--ref origin/main] [--path ops/]
+    python3 public_scan.py [--repo /srv/qubes-lab/tracker] [--ref origin/main] [--path ops/] [--base COMMIT]
+                           [--own-pattern-stdin]
 
 It prints one line per hit: the kind of hit, the file and the line number, never the value. The exit status is 1
 when anything was found and 2 when the scan could not finish (a git error, a short read, no file under the path),
-so that a scan that didn't run is never taken for a clean tree.
+so that a scan that didn't run is never taken for a clean tree. With --base it reads only the files that the ref
+adds or changes against that commit, and with --own-pattern-stdin it also reports, as own-address, what a pattern
+of our own addresses read from stdin finds. work_sync.py scans a push to work/ that way, so that our addresses are
+never in a command line or a file.
 """
 import argparse
 import ipaddress
@@ -27,9 +31,10 @@ IDENTIFIERS = {
     "aws-instance-id": r"\bi-[0-9a-f]{8}(?:[0-9a-f]{9})?\b",
     "aws-account-arn": r"\barn:aws:[a-z0-9-]+:[a-z0-9-]*:\d{12}:",
     "cloud-hostname": r"\b(?:ec2-\d+-\d+-\d+-\d+\.[a-z0-9.-]*amazonaws\.com|[a-z0-9-]+\.compute(?:-1)?\.amazonaws\.com)\b",
-    # EC2's own host names carry the private address, bare (a shell prompt) or qualified. ops_sync.scrub() uses this
-    # rule, so whatever the scrub leaves is what this scan finds.
-    "aws-internal-hostname": r"(?i)(?<![a-z0-9])ip-\d{1,3}(?:-\d{1,3}){3}"
+    # EC2's own host names carry the private address, bare (a shell prompt) or qualified, also right after a regex
+    # escape such as \b, as ops_sync._exact_rx() allows, and with the dashes escaped as re.escape() writes them.
+    # ops_sync.scrub() uses this rule, so whatever the scrub leaves is what this scan finds.
+    "aws-internal-hostname": r"(?i)(?:(?<![a-z0-9])|(?<=\\[a-z]))ip\\*-\d{1,3}(?:\\*-\d{1,3}){3}"
                              r"(?:(?:\.[a-z0-9-]+)*\.(?:internal|amazonaws\.com))?(?![a-z0-9])",
     "ovh-server-name": r"\bns\d{6,8}\b",
     "cost-figure": r"(?i)(?:\bUSD\s?\d[\d,.]*|\bUS\$\s?\d|\$\d[\d,.]*\s*(?:/|per\s+)(?:day|hour|month|h)\b)",
@@ -37,9 +42,10 @@ IDENTIFIERS = {
 # The dots can be escaped as in a regex literal, and a backslash escape (\b, \n) can come just before. A period
 # after the address ends a sentence; a dot followed by more text (a version's .fc41) means it isn't an address.
 IPV4 = re.compile(r"(?:(?<![\w.\\])|(?<=\\[A-Za-z]))(?:\d{1,3}\\*\.){3}\d{1,3}(?!\w|\\*\.\w)")
-# Global unicast, whose first group runs from 2000 to 3fff, in any compressed form; the four-digit first group
-# keeps code such as a slice x[1::2] out.
-IPV6 = re.compile(r"(?<![\w:.])[23][0-9A-Fa-f]{3}(?::[0-9A-Fa-f]{0,4}){1,7}(?![\w:])")
+# Global unicast, whose first group runs from 2000 to 3fff, in any compressed form, also right after a backslash escape;
+# a colon after it ends the address unless a group or another colon follows. The four-digit first group keeps code
+# such as a slice x[1::2] out.
+IPV6 = re.compile(r"(?:(?<![\w:.\\])|(?<=\\[A-Za-z]))[23][0-9A-Fa-f]{3}(?::[0-9A-Fa-f]{0,4}){1,7}(?![\w]|:(?:[0-9A-Fa-f]|:))")
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 PUBLIC_EMAIL_DOMAINS = ("users.noreply.github.com", "qubes-os.org", "invisiblethingslab.com", "lists.xenproject.org",
                         "vger.kernel.org", "example.com", "example.org", "example.invalid", "localhost")
@@ -51,6 +57,16 @@ PUBLIC_EMAILS = ("uugzozefng@proton.me", "security@xenproject.org", "security@ke
 # domains (.sh, .py, .zip, .target) are not listed, so a name ending in one of them counts as an address.
 NOT_MAIL_SUFFIXES = (".service", ".conf", ".socket", ".timer", ".mount", ".path", ".gz", ".xz", ".bz2",
                      ".zst", ".tar", ".rpm", ".deb", ".patch")
+# Well-known public DNS resolvers, in the forms that DNS-leak traces name them. They belong to no host of ours, so
+# this scan never reports them and the work/ scrub keeps them (work_sync.py sends them to the lab host). Joined from
+# parts, like ALLOWED_VALUES below.
+RESOLVERS = frozenset(map(ipaddress.ip_address, (
+    ".".join(("1", "1", "1", "1")), ".".join(("1", "0", "0", "1")),  # Cloudflare
+    ":".join(("2606", "4700", "4700", "", "1111")), ":".join(("2606", "4700", "4700", "", "1001")),
+    ".".join(("8", "8", "8", "8")), ".".join(("8", "8", "4", "4")),  # Google
+    ":".join(("2001", "4860", "4860", "", "8888")), ":".join(("2001", "4860", "4860", "", "8844")),
+    ".".join(("9", "9", "9", "9")), ":".join(("2620", "fe", "", "fe")), ":".join(("2620", "fe", "", "9")),  # Quad9
+)))
 # Values that look like addresses but are public and reviewed, with the reason. Matched exactly;
 # joined from parts so ops_sync.scrub() leaves this file unchanged when staging it as the push gate.
 ALLOWED_VALUES = {
@@ -58,11 +74,6 @@ ALLOWED_VALUES = {
     ".".join(("52", "1", "2", "3")): "a made-up address in the style checker's own leak-detector tests",
     "::".join(("abcd:efff", "1")): "the test address of Qubes' own upstream tests (qubes/tests/vm/mix/net.py) and patches to them",
     "::".join(("0000:0000", "a")): "a device identifier in a qubesd device-matrix log, not an address",
-    ".".join(("1", "1", "1", "1")): "Cloudflare's public DNS resolver, which the style checker never reports",
-    ".".join(("1", "0", "0", "1")): "Cloudflare's second public DNS resolver, which the style checker never reports",
-    ".".join(("8", "8", "8", "8")): "Google's public DNS resolver, which the style checker never reports",
-    ".".join(("8", "8", "4", "4")): "Google's second public DNS resolver, which the style checker never reports",
-    ".".join(("9", "9", "9", "9")): "Quad9's public DNS resolver, which the style checker never reports",
     ".".join(("4", "19", "6", "1")): "a Xen version number in the style checker's tests, not an address",
 }
 # A private key counts only with key material after its header: a header alone (a trace's first bytes, a test stub) isn't one.
@@ -91,19 +102,43 @@ def fail(why):
     sys.exit(2)
 
 
+def changed(git, base, ref, path):
+    """The files under path that ref adds or changes against base. diff-tree finds no renames unless asked (-M), so a
+    file renamed in between counts as added."""
+    diff = subprocess.run(git + ["diff-tree", "-r", "-z", "--name-only", "--diff-filter=AMT", base, ref, "--", path],
+                          capture_output=True)
+    if diff.returncode:
+        fail(f"git diff-tree exited {diff.returncode}")
+    return set(filter(None, diff.stdout.decode().split("\0")))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", default="/srv/qubes-lab/tracker")
     ap.add_argument("--ref", default="origin/main")
     ap.add_argument("--path", default="ops/")
+    ap.add_argument("--base", help="read only the files that --ref adds or changes against this commit")
+    ap.add_argument("--own-pattern-stdin", action="store_true",
+                    help="also report what a pattern of our own addresses, read from stdin, finds")
     a = ap.parse_args()
+    own = sys.stdin.read().strip() if a.own_pattern_stdin else None
+    if a.own_pattern_stdin and not own:
+        fail("no pattern of our own addresses on stdin")
     git = ["git", "-C", a.repo]
     tree = subprocess.run(git + ["ls-tree", "-r", "-z", "-l", a.ref, "--", a.path], capture_output=True)
     if tree.returncode:
         fail(f"git ls-tree exited {tree.returncode}")
+    entries = list(filter(None, tree.stdout.decode().split("\0")))
+    if a.base is not None:
+        if not entries:
+            fail(f"no file under {a.path} at {a.ref}")
+        new = changed(git, a.base, a.ref, a.path)
+        entries = [e for e in entries if e.split("\t", 1)[1] in new]
     pats = [(k, re.compile(v)) for k, v in {**SECRETS, **IDENTIFIERS}.items()]
+    if own:
+        pats.append(("own-address", re.compile(own)))
     hits = scanned = binary = 0
-    for entry in filter(None, tree.stdout.decode().split("\0")):
+    for entry in entries:
         meta, f = entry.split("\t", 1)
         _mode, otype, oid, size = meta.split()
         if otype != "blob" or f.endswith(SKIP_EXT):
@@ -130,20 +165,21 @@ def main():
             for kind, rx in (("public-ipv4", IPV4), ("public-ipv6", IPV6)):
                 for m in rx.finditer(line):
                     value = re.sub(r"\\+\.", ".", m.group(0)).lower()
-                    if value.endswith(":") and not value.endswith("::"):
+                    if value.endswith(":::") or (value.endswith(":") and not value.endswith("::")):
                         value = value[:-1]
                     try:
                         ip = ipaddress.ip_address(value)
                     except ValueError:
                         continue
-                    if ip.is_global and value not in ALLOWED_VALUES:
+                    # A multicast group address identifies no host.
+                    if ip.is_global and not ip.is_multicast and value not in ALLOWED_VALUES and ip not in RESOLVERS:
                         hits += 1
                         print(f"{kind}\t{f}:{n}")
             for m in EMAIL.finditer(line):
                 if not public_mail(m.group(0).lower()):
                     hits += 1
                     print(f"email\t{f}:{n}")
-    if not scanned:
+    if not scanned and a.base is None:
         fail(f"no text file under {a.path} at {a.ref}")
     note = f", {binary} binary files not read" if binary else ""
     # The hit lines must be out before the summary says the scan finished: a flush that fails goes through fail().

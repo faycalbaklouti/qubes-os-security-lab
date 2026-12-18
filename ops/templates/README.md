@@ -16,6 +16,7 @@ put your own values in place of the placeholders, and make the file readable by 
 | `home/.config/qubes-style-denylist.example` | `~/.config/qubes-style-denylist` | the style checker in `skills/qubes-description-quality/tools/` |
 | `home/.config/qubes-private-correspondents.example` | `~/.config/qubes-private-correspondents` | `ops/tools/ops_sync.py` |
 | `home/sec/ledger/egress.conf.example` | `~/sec/ledger/egress.conf` | `ops/tools/egress_allow.py` |
+| `home/sec/ledger/work_sync.exclude.example` | `~/sec/ledger/work_sync.exclude` (optional) | `ops/tools/work_sync.py` |
 | `../omo/templates/auth.json.example` | `~/.omo/agent/auth.json` | omo: one API key per model provider |
 
 Three more secrets have no template because their own tools create them. `hydroxide auth <address>` writes

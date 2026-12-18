@@ -163,6 +163,7 @@ FILES = {  # local path -> repo path
     f'{HOME}/sec/ledger/work_mirror.py': 'ops/tools/work_mirror.py',
     f'{HOME}/sec/ledger/test_work_sync.py': 'ops/tools/test_work_sync.py',
     f'{HOME}/sec/ledger/test_work_sync_frozen.py': 'ops/tools/test_work_sync_frozen.py',
+    f'{HOME}/sec/ledger/test_work_sync_scan.py': 'ops/tools/test_work_sync_scan.py',
     f'{HOME}/sec/ledger/hold_new_target_items.py': 'ops/tools/hold_new_target_items.py',
     f'{HOME}/sec/ledger/docs.queue': 'ops/state/docs.queue',
     f'{HOME}/sec/ledger/findings.queue': 'ops/state/findings.queue',
@@ -394,13 +395,14 @@ SCRUB_IDS = [(re.compile(p), r) for p, r in [
 ]]
 _NOT_GLOBAL_V4 = (r'(?!(?:0|10|127)\.)(?!100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)(?!169\.254\.)'
                   r'(?!172\.(?:1[6-9]|2\d|3[01])\.)(?!192\.(?:0\.[02]|168)\.)(?!198\.(?:1[89]|51\.100)\.)'
-                  r'(?!203\.0\.113\.)(?!2(?:4\d|5[0-5])\.)')
+                  r'(?!203\.0\.113\.)(?!2(?:2[4-9]|[34]\d|5[0-5])\.)')
 _OCTET = r'(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)'
 _EMAIL = (r'(?<![\w.+-])(?!(?:' + '|'.join(map(re.escape, public_scan.PUBLIC_EMAILS)) + r')(?![\w-]|\.[\w-]))'
           r'[\w.+-]+@(?!(?:[\w-]+\.)*(?:' + '|'.join(map(re.escape, public_scan.PUBLIC_EMAIL_DOMAINS)) + r')(?![\w-]|\.[\w-]))'
           r'[\w-]+(?:\.[\w-]+)+')
-# Address-shaped text: dropped from ops/ and from work/ (work_sync.py reuses SCRUB_RE), kept in skills/, whose guides
-# and tools carry version numbers, DNS resolver constants and systemd unit names that look like addresses.
+# Address-shaped text: dropped from ops/, kept in skills/, whose guides and tools carry version numbers, DNS resolver
+# constants and systemd unit names that look like addresses. Of these rules work/ gets the mail rules as they are and the
+# version rule only where the scan would report the number; work_mirror.py decides public addresses by kind.
 SCRUB_ADDR = [(re.compile(p), r) for p, r in [
     (r'(?i)\b((?:whonix|kicksecure|xen|qubes|kernel|linux|rpm|tor|debian|fedora|python|version|release)[ -]v?)'
      rf'(?:{_OCTET}\.){{3}}{_OCTET}(?!\w|\.\d)', r'\1<version>'),
@@ -411,17 +413,19 @@ SCRUB_ADDR = [(re.compile(p), r) for p, r in [
     (r'(?i)<' + _EMAIL + '>', '<email>'),
     (r'(?i)' + _EMAIL, '<email>'),
 ]]
-SCRUB_RE = SCRUB_IDS + SCRUB_ADDR  # work_sync.py sends these patterns to the lab host for the work/ mirror
-# Candidates for the exact pass: whatever public_scan.py would test, decided by ipaddress's is_global as it does.
+SCRUB_RE = SCRUB_IDS + SCRUB_ADDR  # work_sync.py sends these to the lab host for work/, as SCRUB_ADDR says
+# Candidates for the exact pass: whatever public_scan.py would test, decided as it does: ipaddress's is_global, multicast
+# groups excepted.
 _IP_SHAPES = (re.compile(r'(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?!\w|\.\d)'), public_scan.IPV6,
               re.compile(r'(?<![\w:])[23][0-9A-Fa-f]{3}:[0-9A-Fa-f:]*[0-9A-Fa-f](?![\w:])'))
 
 
 def _global_ip(m):
     try:
-        return '<public-ip>' if ipaddress.ip_address(m.group(0)).is_global else m.group(0)
+        ip = ipaddress.ip_address(m.group(0))
     except ValueError:
         return m.group(0)
+    return '<public-ip>' if ip.is_global and not ip.is_multicast else m.group(0)
 
 
 # Networks that every such setup shares (Qubes' qube networks, QEMU's user network, the default libvirt and Docker
@@ -445,8 +449,9 @@ _EC2_NAME = re.compile(public_scan.IDENTIFIERS['aws-internal-hostname'])
 
 
 def _ec2_addresses(text):
-    '''The private addresses that EC2 host names in text carry: the name ip-A-B-C-D carries the address A.B.C.D.'''
-    return {'.'.join(m.group(0)[3:].split('.')[0].split('-')) for m in _EC2_NAME.finditer(text)}
+    '''The private addresses that EC2 host names in text carry: the name ip-A-B-C-D carries the address A.B.C.D, also
+    with its dashes escaped as in a regex literal.'''
+    return {'.'.join(m.group(0).replace('\\', '')[3:].split('.')[0].split('-')) for m in _EC2_NAME.finditer(text)}
 
 
 def _lab_addresses():
@@ -495,7 +500,7 @@ def own_pattern():
         raise SystemExit(f'{EXTRA_IPS} on the lab host must be readable by its owner only (mode 600)')
     name = host.decode(errors='replace').strip()
     try:
-        if not _EC2_NAME.fullmatch(name):
+        if '\\' in name or not _EC2_NAME.fullmatch(name):  # the rule takes escaped dashes, a host name has none
             raise ValueError
         own = {str(ipaddress.ip_address(a)) for a in _ec2_addresses(name)}
     except ValueError:
@@ -525,7 +530,7 @@ def secret_bundle():
         return None
     files = [f'{HOME}/{n}' for n in ('aws', 'aws2', 'aws5', 'aws6', 'aws7', 'ghub', 'hetzner', 'ovh', 'ovh2', 'ovh3', 'ovh4', 'vultr', 'matrix-org-tok', '.proton', '.gitconfig')]
     files += [f'{HOME}/.config/hydroxide/{n}' for n in ('auth.json', 'bridge.pass', 'endpoint.txt')]
-    files += [f'{HOME}/.config/qubes-style-denylist', PRIVATE_NAMES_FILE]
+    files += [f'{HOME}/.config/qubes-style-denylist', PRIVATE_NAMES_FILE, f'{HOME}/sec/ledger/work_sync.exclude']
     files += [f'{HOME}/sec/ledger/egress.conf']  # lab firewall ids for egress_allow.py
     files += [f'{HOME}/.config/opencode/{n}' for n in ('opencode.json', 'cli.json', 'service.json')]
     files += sorted(p for p in glob.glob(f'{HOME}/.ssh/*') if os.path.isfile(p))
@@ -793,12 +798,20 @@ def private_names():
 
 
 _ENTRY_START = re.compile(r'^(?:\s{0,3}(?:[-*+]|\d+\.)\s|#|\||[A-Z][A-Z_-]+:\s)')
-# Wording of an entry that reports what someone wrote to us in private, not a rule that only mentions private mail.
+# Wording of an entry that reports what someone wrote to us in private, not a rule that only mentions private mail: an
+# answer given privately, off-list or in private, the adverb before or after its verb, or one given by private mail.
 _PRIVATE_SOURCE = re.compile(r'(?i)\b(?:repl(?:ied|y)|answer(?:ed)?|wrote|said|asked|mailed)\s+(?:us\s+|me\s+|back\s+)?(?:privately|off-list|in private)\b'
+                             r'|\bprivately\s+(?:repl(?:ied|y)|answer(?:ed)?|responded|wrote|said|told|asked|ruled|decided)\b'
+                             r'|\b(?:repl(?:ied|y)|answer(?:ed)?|responded|wrote|said|told|asked|ruled|decided)\b[^.\n]{0,40}?'
+                             r'\b(?:by|in|via)\s+(?:a\s+)?private\s+(?:e-?)?mails?\b'
                              r'|\bprivate(?:ly)?\s+(?:mail|e-?mail|reply|replies|message|answer|note)s?\s+(?:from|to)\b'
                              r'|\b(?:his|her|their|a|the)\s+private\s+(?:mail|e-?mail|reply|message|answer)s?\b|\boff-list\b')
-# Security contacts answer in private: an entry that reports such an answer stays out, whoever on the team wrote it.
-_SECURITY_REPLY = re.compile(r'(?i)\bsecurity(?:@[\w.-]+|\s+team)\s+(?:has\s+)?(?:replied|answered|wrote|said|asked|confirmed|declined|acknowledged)'
+# Security contacts answer in private: an entry that reports such an answer or ruling stays out, whoever on the team
+# wrote it, also with an adverb before the verb (privately asked, later ruled). A contact named after "to" or "to the"
+# is where we wrote, so "our report to security@... already said" stays.
+_SECURITY_REPLY = re.compile(r'(?i)(?<!\bto\s)(?<!\bto\sthe\s)\bsecurity(?:@[\w.-]+|\s+team)\s+(?:(?:has|had|have|\w+ly|later|then|also|again|already|first)\s+){0,3}'
+                             r'(?:replied|answered|responded|wrote|said|stated|told|asked|requested|confirmed|declined|acknowledged'
+                             r'|ruled|decided|concluded|determined|judged|deemed|classified|rejected|refused|agreed)\b'
                              r'|(?=[\s\S]*\bsecurity@[\w.-]+)(?=[\s\S]*\b(?:replied|answered|acknowledged|responded|thanked|wrote back)\b)')
 _COST_ACCOUNT = re.compile(r'(?i)\bUS(?:D|\$)\s?\d|\$\d{2,}|\$\d[.,]\d|\$\d\s*(?:/|per\b|extra|total|cost)|€\s?\d|\b\d[\d,.]*\s?(?:USD|EUR|€)'
                            r'|\bEUR\s?\d|cost-accounting|\binvoices?\b|suspended until|\bAuthFailure\b'

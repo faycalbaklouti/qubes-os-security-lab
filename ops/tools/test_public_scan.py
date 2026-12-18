@@ -5,6 +5,7 @@ import base64
 import contextlib
 import io
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -29,9 +30,12 @@ FOUND = {
                     "\n".join("-" + x for x in [KEY_HEAD] + KEY_LINES + [KEY_FOOT]),
                     "\n".join("+" + x for x in [KEY_HEAD] + KEY_LINES + [KEY_FOOT])],
     "public-ipv4": [f"ask {GLOBAL_V4}.", "\\b" + GLOBAL_V4.replace(DOT, "\\.") + "\\b"],
-    "public-ipv6": [f"at {V6_PREFIX}::{COLON.join(('88', '88'))} now", f"at {V6_PREFIX}:: now", f"at {V6_PREFIX}::1111."],
+    "public-ipv6": [f"at {V6_PREFIX}::{COLON.join(('88', '88'))} now", f"at {V6_PREFIX}:: now", f"at {V6_PREFIX}::1111.",
+                    "\\b" + V6_PREFIX + "::1111\\b", "\\n" + V6_PREFIX + "::1111\\n",
+                    f"at {COLON.join((V6_PREFIX, '1', '2', '3', '4', '5'))}: ok", f"at {V6_PREFIX}::: ok"],
     "aws-internal-hostname": [f"ubuntu{AT}{HOST}:~$", HOST.upper() + ".EC2.INTERNAL", f"lab_{HOST}_old",
-                              HOST + REGION],
+                              HOST + REGION, "\\b" + HOST + "\\b", "\\s" + HOST, "\\W" + HOST.upper(),
+                              HOST.replace("-", "\\-")],
 }
 BENIGN = {
     "rpm-version": "python3-xen-" + DOT.join(("4", "19", "6", "6")) + ".fc41 kernel-" + DOT.join(("4", "14", "2", "1")) + "-1",
@@ -41,6 +45,9 @@ BENIGN = {
     "key-header-only": KEY_HEAD + "\nthe first bytes of a trace end here",
     "public-subdomain": AT.join(("devel", "lists.example.org")),
     "code-slice": "x[1::2]",
+    "longer-word": "zip-" + "-".join(("1", "2", "3", "4")) + " vip-" + "-".join(("10", "0", "0", "1", "x")),
+    "nine-groups": COLON.join((V6_PREFIX, "1", "2", "3", "4", "5", "6")),
+    "multicast": "mdns " + DOT.join(("224", "0", "0", "251")) + " ssdp " + DOT.join(("239", "255", "255", "250")),
 }
 
 
@@ -64,13 +71,18 @@ def by_file(stdout):
     return hits
 
 
+def scan_repo(repo, *args, stdin=None):
+    """Scans a repository with these arguments and this text on stdin; returns what scan() returns."""
+    p = subprocess.run([sys.executable, public_scan.__file__, "--repo", repo, *args], input=stdin,
+                       capture_output=True, text=True, env=GIT_ENV)
+    return p.returncode, by_file(p.stdout), p.stdout + p.stderr
+
+
 def scan(files, path="ops/", ref="HEAD"):
     """Scans the files as committed; returns the exit status, the hit kinds by file and the whole output."""
     with tempfile.TemporaryDirectory() as repo:
         commit(repo, files)
-        p = subprocess.run([sys.executable, public_scan.__file__, "--repo", repo, "--ref", ref, "--path", path],
-                           capture_output=True, text=True, env=GIT_ENV)
-    return p.returncode, by_file(p.stdout), p.stdout + p.stderr
+        return scan_repo(repo, "--ref", ref, "--path", path)
 
 
 def scan_served(files, path, out=None, err=None):
@@ -110,16 +122,21 @@ class ScanTest(unittest.TestCase):
             self.assertNotIn(value, out)
 
     def test_reviewed_skill_values_pass_but_unreviewed_ones_like_them_are_hits(self):
-        # Each value reviewed for skills/qubes-description-quality/tools/, in the shape of its line there, and a
-        # made-up value of each kind that nobody reviewed.
+        # Each value the scan accepts, reviewed for skills/qubes-description-quality/tools/ or a public DNS resolver in
+        # its usual IPv6 form, in the shape of its line there, and a made-up value of each kind that nobody reviewed.
         resolver, version, trailer = '"{}",', "Xen {} ran cleanly.", "Co-authored-by: Sisyphus <{}>"
         resolvers = (("1", "1", "1", "1"), ("1", "0", "0", "1"), ("8", "8", "8", "8"), ("8", "8", "4", "4"),
                      ("9", "9", "9", "9"))
+        v6_resolvers = (("2606", "4700", "4700", "", "1111"), ("2606", "4700", "4700", "", "1001"),
+                        ("2001", "4860", "4860", "", "8888"), ("2001", "4860", "4860", "", "8844"), ("2620", "fe", "", "fe"),
+                        ("2620", "fe", "", "9"))
         reviewed = [resolver.format(DOT.join(parts)) for parts in resolvers]
+        reviewed += [resolver.format(COLON.join(parts)) for parts in v6_resolvers]
         reviewed += [version.format(DOT.join(("4", "19", "6", "1"))),
                      trailer.format(AT.join(("clio-agent", "sisyphuslabs.ai")))]
         made_up = {"public-ipv4": [resolver.format(DOT.join(("8", "8", "8", "9"))),
                                    version.format(DOT.join(("4", "19", "6", "2")))],
+                   "public-ipv6": [resolver.format(COLON.join(("2606", "4700", "4700", "", "1112")))],
                    "email": [trailer.format(AT.join(("jane", "sisyphuslabs.ai")))]}
         files = {f"skills/reviewed-{i}.py": text for i, text in enumerate(reviewed)}
         files.update({f"skills/{kind}-{i}.py": text for kind, texts in made_up.items() for i, text in enumerate(texts)})
@@ -148,6 +165,38 @@ class ScanTest(unittest.TestCase):
                 status, hits, out = scan({"ops/a.txt": "text"}, path=path, ref=ref)
                 self.assertEqual((status, hits), (2, {}))
                 self.assertIn("did not finish", out)
+
+    def test_a_scan_against_a_base_reads_only_the_files_that_the_ref_adds_or_changes(self):
+        with tempfile.TemporaryDirectory() as repo:
+            commit(repo, {"ops/kept.txt": f"ask {GLOBAL_V4}.", "ops/edited.txt": "text", "ops/gone.txt": "text"})
+            os.remove(os.path.join(repo, "ops", "gone.txt"))
+            commit(repo, {"ops/edited.txt": f"ask {GLOBAL_V4}.", "ops/added.txt": "text"})
+            os.rename(os.path.join(repo, "ops", "kept.txt"), os.path.join(repo, "ops", "moved.txt"))
+            commit(repo, {})
+            cases = {  # the path, base and ref, then the exit status, the hits by file and a line of the output
+                ("ops/", "HEAD~2", "HEAD~1"): (1, {"ops/edited.txt": {"public-ipv4"}}, "scanned 2 text files"),
+                ("ops/", "HEAD~1", "HEAD"): (1, {"ops/moved.txt": {"public-ipv4"}}, "scanned 1 text files"),  # a rename
+                ("ops/", "HEAD", "HEAD"): (0, {}, "scanned 0 text files"),
+                ("ops/", "no-such-ref", "HEAD"): (2, {}, "did not finish"),
+                ("nothing/", "HEAD", "HEAD"): (2, {}, "did not finish"),
+            }
+            for (path, base, ref), (status, hits, said) in cases.items():
+                with self.subTest(path=path, base=base, ref=ref):
+                    got = scan_repo(repo, "--ref", ref, "--path", path, "--base", base)
+                    self.assertEqual(got[:2], (status, hits), got[2])
+                    self.assertIn(said, got[2])
+
+    def test_our_own_addresses_read_from_stdin_are_hits_named_only_by_their_kind(self):
+        own = DOT.join(("10", "99", "254", "254"))
+        with tempfile.TemporaryDirectory() as repo:
+            commit(repo, {"ops/notes.txt": f"lab at {own} now", "ops/other.txt": "text"})
+            cases = {re.escape(own): (1, {"ops/notes.txt": {"own-address"}}), re.escape(own) + "\n": (1, {"ops/notes.txt": {"own-address"}}),
+                     "": (2, {}), " \n\t": (2, {})}
+            for stdin, (status, hits) in cases.items():
+                with self.subTest(stdin=repr(stdin)):
+                    got = scan_repo(repo, "--ref", "HEAD", "--path", "ops/", "--own-pattern-stdin", stdin=stdin)
+                    self.assertEqual(got[:2], (status, hits), got[2])
+                    self.assertNotIn(own, got[2])
 
     def test_a_file_too_large_to_read_counts_as_a_hit(self):
         out = io.StringIO()
