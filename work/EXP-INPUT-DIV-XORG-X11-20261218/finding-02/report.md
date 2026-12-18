@@ -1,0 +1,6 @@
+# EXP-INPUT-DIV-XORG-X11-02: `qubes-gui-agent-windows` `HandleKeymapNotify` Indexing Bug (`BitSet(remoteKeys, i)`)
+
+- **Classification:** Non-security functional bug (`[bug:low]`, `tracker-only (code analysis, no user report)` under `qubes-devel` steer).
+- **Location:** `QubesOS/qubes-gui-agent-windows` `v4.2.3` (`e32cf3a072f7`), `gui-agent/vchan-handlers.c:117-157`.
+- **Mechanism:** `HandleKeymapNotify()` iterates `i = 0..8` over `modifierKeys[] = { 50, 37, 64, 62, 105, 108, 133, 134, 135, 0 }` (X11 keycodes for `Shift`, `Ctrl`, `Alt`, `Win`, `Apps`), but line 141 tests `!BitSet(remoteKeys, i)` instead of `!BitSet(remoteKeys, modifierKeys[i])`. Because X11 keycodes start at `8`, bits `0..7` of `remoteKeys` are always `0`, causing `HandleKeymapNotify()` to unconditionally synthesize `KEYEVENTF_KEYUP` for any held modifier (`Shift`, `Ctrl`, `Alt`, `Win`) on every `EnterNotify` / `FocusIn` even while the user is still holding that modifier down, and testing X11 keycode `8` instead of `135` for `VK_APPS`.
+- **Disposition:** Do not open an upstream PR/issue (no user report found; non-security). Keep in tracker notes or mention to maintainers only if `MSG_KEYMAP_NOTIFY` protocol semantics are touched during `EXP-INPUT-DIV-XORG-X11-01` remediation.

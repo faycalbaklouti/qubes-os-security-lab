@@ -113,7 +113,7 @@ The run folder on the test host had a lab-internal name, and the copies here cal
 
 ## Files
 
-- `logs/<run>/`: one folder per counted run. `run.log` has the versions, the file hashes and the result. `runner.out` is the output of the runner and `test.log` the log of the test. `monitor.log` and `vm1-console.log` are described above.
+- `logs/c739-1/` and the other run folders: one folder per counted run, named as in the output of `scripts/summarize.py` above. `run.log` has the versions, the file hashes and the result. `runner.out` is the output of the runner and `test.log` the log of the test. `monitor.log` and `vm1-console.log` are described above.
 - `logs/summary.txt`: the output of `scripts/summarize.py` above.
 - `logs/runset.out` is the log of the run set, and `logs/host-changes.log` lists every change this test made on the host.
 - `logs/build/`: the RPM build log and the hashes of the RPM and of the test files in it.

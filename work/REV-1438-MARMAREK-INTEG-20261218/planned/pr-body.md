@@ -16,7 +16,7 @@ I ran the test with qubes.tests.run on bare-metal Qubes OS 4.3.2 (Intel, Xen 4.1
 
 Each cycle frees 16384 grants. 7.3.9-104 is 7.3.9-1 plus the patch from QubesOS/qubes-linux-kernel#1438. The existing test_020_custom_persist still passes. I didn't test on openQA's workers, nested virtualization, AMD CPUs or templates other than fedora-44-xfce. The test skips when kernel.kptr_restrict=2, as on Whonix and Kicksecure templates.
 
-Full logs and scripts: PROOF_URL
+Full logs and scripts: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/710ac069dcd2f3aaed6436944e2fe725eb6d6600/proofs/QubesOS__qubes-core-admin__gnttab-deferred-integ-test/README.md
 
 </details>
 

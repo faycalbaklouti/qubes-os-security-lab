@@ -5,7 +5,7 @@
  "body": "On main, `qvm-block ls` slows down with many devices on one backend. qubesd scans running qubes' libvirt XML for each device's frontend. Every dom0 PCI listing reads each device's node XML twice. Listing attachments rereads the qube's domain XML.\n\nBen's \"Cache libvirt device nodes\" and \"Cache PCI devices\" are rebased onto main. qubesd caches dom0's PCI device list and node data for its lifetime, plus each running qube's attached PCI devices. Ben's commit assumes PCI hotplug is unsupported. Our changes:\n\n- device-attach, device-detach and domain-shutdown drop the qube's attachment cache. The next listing reads any assignments changed while the qube was halted from libvirt ([Marek's review on #819](https://github.com/QubesOS/qubes-core-admin/pull/819#discussion_r3537672500)).\n- qubesd caches only complete lists and clears both caches on qubes-close.\n- Drop the PVH check: `virt_mode` reports the configured mode, not the running mode.\n- Devices cache the node XML string, not the libvirt object.\n- Block devices share one `get_device_attachments()` pass per listing. Ben asked to omit his two block commits.\n- AdminVM gets a read-only `virt_mode` of \"pv\", as Ben asked.\n\nDomain XML is not cached.\n\nBefore merging:\n\n- At \"Cache PCI devices\", four existing PCI unit tests fail until the next commit.\n- As in other device extensions, changes outside qubesd (virsh, xl) don't invalidate the PCI caches. Ben accepts this.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\n| | main | this PR |\n|---|---|---|\n| `qvm-block ls`, 50 block devices on 50 USB devices | 1326 ms (1268-1467) | 383 ms (371-406) |\n| `qvm-pci ls`, 23 PCI devices | 946 ms (911-999) | 734 ms (713-793) |\n| qubesd restart until the Admin API answers (6 runs per arm) | 718 ms (702-748) | 665 ms (650-692) |\n\nI tested qubes-core-dom0 builds from main fb2b66d8 and this branch on nested Qubes OS 4.4.1 (Rdevel). 8 of 16 qubes were running. Listing times are medians (min-max) of 40 runs per arm. Hardware can affect timings, not call counts.\n\nListing sys-usb block devices takes 9 domain XMLDesc calls instead of 447. PCI listings of dom0 drop from 93 libvirt calls each to 47 on the first and none thereafter.\n\nBlock, PCI and USB listings and block attach, detach and reattach output match main.\n\nWith only Ben's commits, a running qube whose required PCI device is unassigned lists no PCI devices, and `qvm-pci detach` fails. On main and this PR, the device stays listed and the detach is accepted.\n\nThe new `test_012_attachments_after_restarts` passes on main and this PR but fails with only Ben's two commits. The same six existing `TC_00_Devices_PCI` tests fail on both.\n\nI didn't test on hardware, with devices changed outside qubesd, or with PCI hotplug.\n\nLogs and full results: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/49dfa04c9d396b0af83c1cc31f9ec9e19789b85c/proofs/QubesOS__qubes-core-admin__855-r44/README.md\n\n</details>\n\n<details><summary>Pooled timing medians (stock, this PR, stock, this PR)</summary>\n\n```\n$ python3 summarize44.py results stock-c final-a stock-d final-b\n== pooled: median of all timed runs of the arms of a kind, min-max over them\n  qvm-pci ls    stock (main): 946 ms (911-999, n=40) | this PR: 734 ms (713-793, n=40)\n  qvm-block ls  stock (main): 1326 ms (1268-1467, n=40) | this PR: 383 ms (371-406, n=40)\n  qvm-usb ls    stock (main): 200 ms (194-222, n=40) | this PR: 201 ms (195-281, n=40)\n  qubesd restart stock (main): 718 ms (702-748, n=6) | this PR: 665 ms (650-692, n=6)\n```\n\n</details>\n\n<details><summary>Required PCI device unassigned from a running qube, then detached (qube name shortened)</summary>\n\n```\n$ bash pvhflow44.sh <arm>        # only Ben's commits\nvirt_mode after unassign: pvh\n-- attached after unassign:\ndevices in the qube: 1\nError: 'pci device 00_08.0 not attached to test-pci'\ndetach rc=1\n\n$ bash pvhflow44.sh <arm>        # this PR (main prints the same)\nvirt_mode after unassign: pvh\n-- attached after unassign:\ndom0:00_08.0  Network: Intel Corporation 82574L Gigabit Network Connection  test-pci (attached)\ndevices in the qube: 1\ndetach rc=0\n```\n\n</details>\n\n<details><summary>Integration tests</summary>\n\n```\n$ QUBES_TEST_PCIDEV=00_08.0 PYTHONPATH=<tree> python3 -m qubes.tests.run -v \\\n    qubes.tests.integ.devices_pci/TC_00_Devices_PCI \\\n    qubes.tests.integ.devices_block/TC_10_Attach_fedora-44-xfce/test_000_attach_reattach\n# main\n  Each start lists the assignment changed while the qube was halted. ... ok\ndom0: qubes.tests.integ.devices_block/TC_10_Attach_fedora-44-xfce/test_000_attach_reattach ... ok\nFAILED (failures=6, expected failures=1)\n# this PR\n  Each start lists the assignment changed while the qube was halted. ... ok\ndom0: qubes.tests.integ.devices_block/TC_10_Attach_fedora-44-xfce/test_000_attach_reattach ... ok\nFAILED (failures=6, expected failures=1)\n# only Ben's commits, the new test alone\n  Each start lists the assignment changed while the qube was halted. ... FAIL\nAssertionError: dom0+00_08.0:0x8086:0x10d3::p020000 not found in []\n```\n\nAll six failures on both branches are at `assertDeviceIs`, `qubes/tests/integ/devices_pci.py:84`.\n\n</details>\n\n<details><summary>Unit tests (CI container)</summary>\n\n```\n$ ./run-tests qubes/tests/devices_pci.py qubes/tests/devices_block.py ...   # at each commit\nCache PCI devices: 4 failed, 98 passed, 2 skipped, 21 subtests passed\next/pci: keep the PCI device caches in step with qubes: 101 passed, 2 skipped, 22 subtests passed\ntests: check PCI attachments after restarts: 105 passed, 2 skipped, 22 subtests passed\n$ ./run-tests                                                                  # whole suite\nmain:    103 failed, 983 passed, 126 skipped, 3 xfailed, 36 errors\nthis PR: 103 failed, 987 passed, 126 skipped, 3 xfailed, 36 errors (the same 103 tests)\n```\n\n</details>\n\nBuilds on QubesOS/qubes-core-admin#855.\n\nWritten with AI assistance: Ben Grande wrote his two commits; Claude Fable 5.1 wrote the block commits and their tests (16 Dec); Claude Opus 5.5 wrote the other commits of ours, rebased Ben's two commits, ran the tests and the benchmarks; Claude Opus 5.5 wrote this text; GPT 6.3 Astra reviewed the plan, the patches and the tree's shape, and cut this text; nothing was checked by hand.\n",
  "state": "OPEN",
  "createdAt": "2026-12-18T00:43:34Z",
- "updatedAt": "2026-12-18T01:00:29Z",
+ "updatedAt": "2026-12-18T10:31:02Z",
  "url": "https://github.com/QubesOS/qubes-core-admin/pull/1047",
  "author": {
   "login": "faycalbaklouti"
@@ -43,7 +43,44 @@
  "baseRefName": "main",
  "mergeable": "MERGEABLE",
  "reviews": {
-  "nodes": []
+  "nodes": [
+   {
+    "author": {
+     "login": "ben-grande"
+    },
+    "authorAssociation": "CONTRIBUTOR",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-18T10:31:01Z",
+    "body": "Haven't reviewed other commits.",
+    "url": "https://github.com/QubesOS/qubes-core-admin/pull/1047#pullrequestreview-6408810711",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubes/vm/adminvm.py",
+       "line": 113,
+       "originalLine": 113,
+       "body": "Can you query dynamically via other means? So this updates automatically once dom0 can become pvh.",
+       "createdAt": "2026-12-18T10:30:31Z",
+       "author": {
+        "login": "ben-grande"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-admin/pull/1047#discussion_r4976157355"
+      },
+      {
+       "path": "qubes/vm/adminvm.py",
+       "line": 116,
+       "originalLine": 116,
+       "body": "Don't write the `pv` here, due to my request on https://github.com/QubesOS/qubes-core-admin/pull/1047/changes/2e931e945edd7c43477793db6e6a3d280517f8f2#r4976157355.",
+       "createdAt": "2026-12-18T10:30:43Z",
+       "author": {
+        "login": "ben-grande"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-admin/pull/1047#discussion_r4976159298"
+      }
+     ]
+    }
+   }
+  ]
  },
  "commits": {
   "nodes": [
