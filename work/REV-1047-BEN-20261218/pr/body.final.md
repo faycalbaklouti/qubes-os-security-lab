@@ -34,7 +34,7 @@ With only Ben's commits, a running qube whose required PCI device is unassigned 
 
 The new `test_012_attachments_after_restarts` passes on main and this PR but fails with only Ben's two commits. The same six existing `TC_00_Devices_PCI` tests fail on both.
 
-`qvm-prefs dom0 virt_mode` printed "pv" and `admin.vm.property.Get` answered `default=True type=str pv`. Writes were refused. With `dom0=pvh`, nested dom0 hung before disk unlock, so only the new unit test covers "pvh"; that test fails on main. On the same boot, block, PCI and USB listings matched the benchmarked commits' output and took about as long ([logs](PROOF_URL)).
+`qvm-prefs dom0 virt_mode` printed "pv" and `admin.vm.property.Get` answered `default=True type=str pv`. Writes were refused. With `dom0=pvh`, nested dom0 hung before disk unlock, so only the new unit test covers "pvh"; that test fails on main. On the same boot, block, PCI and USB listings matched the benchmarked commits' output and took about as long ([logs](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f1b58ab6999c5dc76ea6d018e50a48a06216e18b/proofs/QubesOS__qubes-core-admin__1047-virt-mode/README.md)).
 
 I didn't test on hardware, with devices changed outside qubesd, or with PCI hotplug.
 

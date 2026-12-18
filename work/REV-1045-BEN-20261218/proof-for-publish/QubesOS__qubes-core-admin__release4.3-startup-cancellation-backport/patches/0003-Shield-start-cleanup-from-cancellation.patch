@@ -1,0 +1,143 @@
+From b53aae97ee9c68084154d9c14d625342ed88011b Mon Sep 17 00:00:00 2001
+From: Ben Grande <ben@invisiblethingslab.com>
+Date: Wed, 2 Sep 2026 16:08:38 -0400
+Subject: [PATCH 3/7] Shield start cleanup from cancellation
+
+Allowing cancelling domain startup requires shielding some important
+tasks from cancellation. A wrapper was added as asyncio.shield still
+raises CancelledError even though the underlying task was not cancelled,
+and the first cancelled task would interrupt the code and not proceed to
+the next shielded task.
+
+(cherry picked from commit 0be71ade883d4d14b875a970a587351f1d490e97)
+
+[release4.3 lacks notify_failed_startup(): this backport shields its
+inline domain-start-failed calls instead and adds Any to the typing
+import]
+---
+ qubes/vm/qubesvm.py | 56 ++++++++++++++++++++++++++++++---------------
+ 1 file changed, 38 insertions(+), 18 deletions(-)
+
+diff --git a/qubes/vm/qubesvm.py b/qubes/vm/qubesvm.py
+index cfdfdce5..c46befe0 100644
+--- a/qubes/vm/qubesvm.py
++++ b/qubes/vm/qubesvm.py
+@@ -31,7 +31,7 @@ import shutil
+ import string
+ import subprocess
+ 
+-from typing import Awaitable
++from typing import Awaitable, Any
+ 
+ import libvirt  # pylint: disable=import-error
+ import lxml.etree
+@@ -1394,6 +1394,18 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                         self.__waiter = None
+                     raise
+ 
++    @staticmethod
++    async def async_shield(awaitable) -> Any:
++        """
++        Protect awaitable from being cancelled, skip raising
++        ``asyncio.CancelledError`` and still retrieve any exception if it was
++        raised, by awaiting for the cancellation to complete.
++        """
++        try:
++            return await asyncio.shield(awaitable)
++        except asyncio.CancelledError:
++            return await awaitable
++
+     async def cancel_start(self):
+         if self.startup_task is None:
+             return
+@@ -1432,10 +1444,12 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+ 
+             prohibit_rationale = self.features.get("prohibit-start", False)
+             if prohibit_rationale:
+-                await self.fire_event_async(
+-                    "domain-start-failed",
+-                    reason="Qube start is prohibited. "
+-                    f"Rationale: {prohibit_rationale}",
++                await self.async_shield(
++                    self.fire_event_async(
++                        "domain-start-failed",
++                        reason="Qube start is prohibited. "
++                        f"Rationale: {prohibit_rationale}",
++                    )
+                 )
+                 raise qubes.exc.QubesException(
+                     f"Qube start is prohibited. Rationale: {prohibit_rationale}"
+@@ -1452,8 +1466,10 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                 )
+             except Exception as exc:
+                 self.log.error("Start failed: %s", str(exc))
+-                await self.fire_event_async(
+-                    "domain-start-failed", reason=str(exc)
++                await self.async_shield(
++                    self.fire_event_async(
++                        "domain-start-failed", reason=str(exc)
++                    )
+                 )
+                 raise
+ 
+@@ -1494,8 +1510,10 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+             except Exception as exc:
+                 self.log.error("Start failed: %s", str(exc))
+                 # let anyone receiving domain-pre-start know that startup failed
+-                await self.fire_event_async(
+-                    "domain-start-failed", reason=str(exc)
++                await self.async_shield(
++                    self.fire_event_async(
++                        "domain-start-failed", reason=str(exc)
++                    )
+                 )
+                 if qmemman_client:
+                     qmemman_client.close()
+@@ -1537,18 +1555,20 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                 reason = (
+                     str(exc).encode("ascii", "backslashreplace").decode("ascii")
+                 )
+-                await self.fire_event_async(
+-                    "domain-start-failed", reason=reason
++                await self.async_shield(
++                    self.fire_event_async("domain-start-failed", reason=reason)
+                 )
+-                await self.storage.stop()
++                await self.async_shield(self.storage.stop())
+                 raise exc
+             except Exception as exc:
+                 self.log.error("Start failed: %s", str(exc))
+                 # let anyone receiving domain-pre-start know that startup failed
+-                await self.fire_event_async(
+-                    "domain-start-failed", reason=str(exc)
++                await self.async_shield(
++                    self.fire_event_async(
++                        "domain-start-failed", reason=str(exc)
++                    )
+                 )
+-                await self.storage.stop()
++                await self.async_shield(self.storage.stop())
+                 raise
+ 
+             finally:
+@@ -1600,14 +1620,14 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                     str(exc).encode("ascii", "backslashreplace").decode("ascii")
+                 )
+                 # let anyone receiving domain-pre-start know that startup failed
+-                await self.fire_event_async(
+-                    "domain-start-failed", reason=reason
++                await self.async_shield(
++                    self.fire_event_async("domain-start-failed", reason=reason)
+                 )
+                 # This avoids losing the exception if an exception is
+                 # raised in self.kill(), because the vm is not
+                 # running or paused
+                 try:
+-                    await self.kill()
++                    await self.async_shield(self.kill())
+                 except qubes.exc.QubesVMNotStartedError:
+                     pass
+                 raise
+-- 
+2.43.0
+

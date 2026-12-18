@@ -1,0 +1,50 @@
+From ecdd53a7a86652e4b6fc5c9f0609eab6ecd00186 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 11:20:30 +0000
+Subject: [PATCH 7/7] tests: check that a cancelled call closes the connection
+
+When a call is cancelled, for example a start that kill() cancels,
+the client has to see the connection close. Otherwise it waits for
+an answer that never comes.
+---
+ qubes/tests/api.py | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/qubes/tests/api.py b/qubes/tests/api.py
+index c3b79fdb..9fe2f38e 100644
+--- a/qubes/tests/api.py
++++ b/qubes/tests/api.py
+@@ -46,6 +46,7 @@ class TestMgmt:
+                 "mgmt.event": self.event,
+                 "mgmt.quiet_event": self.quiet_event,
+                 "mgmt.slow": self.slow,
++                "mgmt.cancelled": self.cancelled,
+             }[self.method.decode()]
+         except KeyError:
+             raise qubes.exc.ProtocolError("Invalid method")
+@@ -108,6 +109,9 @@ class TestMgmt:
+         await asyncio.sleep(0.2)
+         return "slow: {!r}".format(untrusted_payload)
+ 
++    async def cancelled(self, untrusted_payload):
++        raise asyncio.CancelledError()
++
+ 
+ class TC_00_QubesDaemonProtocol(qubes.tests.QubesTestCase):
+     def setUp(self):
+@@ -268,3 +272,12 @@ class TC_00_QubesDaemonProtocol(qubes.tests.QubesTestCase):
+                 asyncio.wait_for(self.protocol.mgmt.task, 1)
+             )
+         self.assertEqual(result, "slow: b'payload'")
++
++    def test_011_call_cancelled_closes_connection(self):
++        self.writer.write(b"mgmt.cancelled+arg dom0 name dom0\0payload")
++        self.writer.write_eof()
++        with self.assertNotRaises(asyncio.TimeoutError):
++            response = self.loop.run_until_complete(
++                asyncio.wait_for(self.reader.read(), 1)
++            )
++        self.assertEqual(response, b"")
+-- 
+2.43.0
+

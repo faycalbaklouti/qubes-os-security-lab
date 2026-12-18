@@ -1,0 +1,907 @@
+From 27fd033b8013f1a94e48774aabbba199905bd3c6 Mon Sep 17 00:00:00 2001
+From: Ben Grande <ben@invisiblethingslab.com>
+Date: Fri, 23 Jan 2026 09:10:08 +0100
+Subject: [PATCH 1/7] Clean return logic on transport success or failure
+
+(cherry picked from commit 0124bd1be741ddd6ce8757ffad1b31cb0ffd2dab)
+---
+ qubes/api/__init__.py | 14 +++++++-------
+ 1 file changed, 7 insertions(+), 7 deletions(-)
+
+diff --git a/qubes/api/__init__.py b/qubes/api/__init__.py
+index eeba0079..81b154dd 100644
+--- a/qubes/api/__init__.py
++++ b/qubes/api/__init__.py
+@@ -338,6 +338,7 @@ class QubesDaemonProtocol(asyncio.Protocol):
+         return True
+ 
+     async def respond(self, src, meth, dest, arg, *, untrusted_payload):
++        success = False
+         try:
+             self.mgmt = self.handler(
+                 self.app, src, meth, dest, arg, self.send_event
+@@ -414,13 +415,12 @@ class QubesDaemonProtocol(asyncio.Protocol):
+                 self.transport.write_eof()
+             except NotImplementedError:
+                 pass
+-            self.transport.close()
+-            return
+-
+-        # this is reached if from except: blocks; do not put it in finally:,
+-        # because this will prevent the good case from sending the reply
+-        if self.transport:
+-            self.transport.abort()
++            success = True
++        finally:
++            if success:
++                self.transport.close()
++            elif self.transport:
++                self.transport.abort()
+ 
+     def write(self, header: int, data: bytes):
+         self.transport.write(self.header.pack(header) + data)
+-- 
+2.43.0
+
+
+From cc245ae34df9874b80ca5e36f65b7012db7df0bc Mon Sep 17 00:00:00 2001
+From: Ben Grande <ben@invisiblethingslab.com>
+Date: Fri, 21 Aug 2026 02:13:53 +0200
+Subject: [PATCH 2/7] Cancel startup on request for domain to stop
+
+When "DispVM.cleanup()" runs, it attempts to "QubesVM.kill()" the
+domain, but in the case the domain has started "QubesVM.start()", but
+the power state is still not running because it hasn't reached that
+stage, "QubesVM.kill" is skipped, the domain is deleted from the store,
+but when attempting to "QubesVM.remove_from_disk()", it fails, because
+at the same time this asynchronous task is running, the
+"QubesVM.start()" continues starting up the domain.
+
+In order to avoid this racy condition, always cancel the startup when
+stopping the domain is requested, even if not attempting to
+"libvirt_domain.destroy()", as the domain might indeed not be running
+yet, as the purpose of "kill()" is to not have a running domain, even on
+early start.
+
+When cancelling "start()", do not cancel exception handling, it might
+even be already at that stage, such as a "kill()" called from "start()".
+To avoid this issue, "asyncio.shield()" is used to prevent cancellation
+of select tasks.
+
+(cherry picked from commit 9bb1f6d8b3d2fbcab6dcf53bc54be7689853dc0b)
+---
+ qubes/tests/integ/basic.py | 46 ++++++++++++++++++++++++++++++++++++--
+ qubes/vm/__init__.py       |  1 +
+ qubes/vm/qubesvm.py        | 23 +++++++++++++++++++
+ 3 files changed, 68 insertions(+), 2 deletions(-)
+
+diff --git a/qubes/tests/integ/basic.py b/qubes/tests/integ/basic.py
+index 12c1b2b4..727428a3 100644
+--- a/qubes/tests/integ/basic.py
++++ b/qubes/tests/integ/basic.py
+@@ -242,7 +242,10 @@ class TC_00_Basic(qubes.tests.SystemTestCase):
+         # now, lets try to start the VM again, before domain-shutdown event
+         # got handled (#3164), and immediately trigger second domain-shutdown
+         self.vm.add_handler("domain-start", self._test_200_on_domain_start)
+-        self.loop.run_until_complete(self.vm.start())
++        try:
++            self.loop.run_until_complete(self.vm.start())
++        except asyncio.CancelledError:
++            pass
+ 
+         # and give a chance for both domain-shutdown handlers to execute
+         self.loop.run_until_complete(asyncio.sleep(1))
+@@ -303,7 +306,10 @@ class TC_00_Basic(qubes.tests.SystemTestCase):
+         # now, lets try to start the VM again, before domain-shutdown event
+         # got handled (#3164), and immediately trigger second domain-shutdown
+         self.vm.add_handler("domain-start", self._test_200_on_domain_start)
+-        self.loop.run_until_complete(self.vm.start())
++        try:
++            self.loop.run_until_complete(self.vm.start())
++        except asyncio.CancelledError:
++            pass
+ 
+         if self.test_failure_reason:
+             self.fail(self.test_failure_reason)
+@@ -484,6 +490,42 @@ class TC_00_Basic(qubes.tests.SystemTestCase):
+             self.loop.run_until_complete(self.vm.start())
+         self.assertFalse(self.vm.is_running())
+ 
++    def test_208_domain_start_cancellation(self):
++        """Cancel the startup procedure when a termination power state, such as
++        kill or shutdown, is requested."""
++        self.loop.run_until_complete(self._domain_start_cancellation())
++
++    async def _domain_start_cancellation(self):
++        self.vm = self.app.add_new_vm(
++            qubes.vm.appvm.AppVM,
++            name=self.make_vm_name("pre-spawn-fail"),
++            template=self.app.default_template,
++            label="red",
++        )
++        await self.vm.create_on_disk()
++
++        async def _kill_on_pre_spawn(*_args, **_kwargs):
++            self.vm.log.info("domain-pre-spawn awaiting kill()")
++            await self.vm.kill()
++            self.vm.log.info("domain-pre-spawn completed kill()")
++
++        def _fail_on_property_reset_start_time(*_args, **_kwargs):
++            self.fail("Should not have reached this event")
++
++        self.vm.add_handler("domain-pre-spawn", _kill_on_pre_spawn)
++        self.vm.add_handler(
++            "property-reset:start_time", _fail_on_property_reset_start_time
++        )
++        try:
++            await self.vm.start()
++        except asyncio.CancelledError:
++            pass
++        else:
++            self.fail("didn't cancel start")
++        self.assertFalse(self.vm.startup_lock.locked())
++        self.assertTrue(self.vm.is_halted())
++        self.assertTrue(self.vm in self.app.domains)
++
+     async def _test_bootmode(self, tpl, vm):
+         await tpl.start()
+         await tpl.run_for_stdio(
+diff --git a/qubes/vm/__init__.py b/qubes/vm/__init__.py
+index 17638886..24d00a8b 100644
+--- a/qubes/vm/__init__.py
++++ b/qubes/vm/__init__.py
+@@ -272,6 +272,7 @@ class BaseVM(qubes.PropertyHolder):
+         #: operations which shouldn't happen simultaneously with qube startup
+         #  (including another startup of the same qube)
+         self.startup_lock = asyncio.Lock()
++        self.startup_task = None
+ 
+     def __str__(self):
+         return self.name
+diff --git a/qubes/vm/qubesvm.py b/qubes/vm/qubesvm.py
+index c1e86b0e..cfdfdce5 100644
+--- a/qubes/vm/qubesvm.py
++++ b/qubes/vm/qubesvm.py
+@@ -1394,6 +1394,20 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                         self.__waiter = None
+                     raise
+ 
++    async def cancel_start(self):
++        if self.startup_task is None:
++            return
++        if not self.startup_lock.locked():
++            return
++        if self.startup_task.done():
++            return
++        self.log.info("Cancelling domain startup")
++        self.startup_task.cancel()
++        try:
++            await self.startup_task
++        except asyncio.CancelledError:
++            pass
++
+     async def start(
+         self, start_guid=True, notify_function=None, mem_required=None
+     ):
+@@ -1405,6 +1419,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+         """
+ 
+         async with self.startup_lock:
++            self.startup_task = asyncio.current_task()
+             # check if domain wasn't removed in the meantime
+             if self not in self.app.domains:
+                 raise qubes.exc.QubesVMNotFoundError(self.name)
+@@ -1597,6 +1612,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                     pass
+                 raise
+ 
++        self.startup_task = None
+         return self
+ 
+     def on_libvirt_domain_stopped(self):
+@@ -1629,6 +1645,9 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+         async with self._domain_stopped_lock:
+             assert not self._domain_stopped_event_handled
+ 
++            # In case domain stop was triggered outside of qubesd.
++            await self.cancel_start()
++
+             # Set this immediately such that we don't generate events twice if
+             # an exception gets thrown.
+             self._domain_stopped_event_handled = True
+@@ -1671,6 +1690,8 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+             when domain is already shut down.
+         """
+ 
++        await self.cancel_start()
++
+         if self.is_halted():
+             raise qubes.exc.QubesVMNotStartedError(self)
+ 
+@@ -1713,6 +1734,8 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+             when domain is already shut down.
+         """
+ 
++        await self.cancel_start()
++
+         if not self.is_running() and not self.is_paused():
+             raise qubes.exc.QubesVMNotStartedError(self)
+ 
+-- 
+2.43.0
+
+
+From b53aae97ee9c68084154d9c14d625342ed88011b Mon Sep 17 00:00:00 2001
+From: Ben Grande <ben@invisiblethingslab.com>
+Date: Wed, 2 Sep 2026 16:08:38 -0400
+Subject: [PATCH 3/7] Shield start cleanup from cancellation
+
+Allowing cancelling domain startup requires shielding some important
+tasks from cancellation. A wrapper was added as asyncio.shield still
+raises CancelledError even though the underlying task was not cancelled,
+and the first cancelled task would interrupt the code and not proceed to
+the next shielded task.
+
+(cherry picked from commit 0be71ade883d4d14b875a970a587351f1d490e97)
+
+[release4.3 lacks notify_failed_startup(): this backport shields its
+inline domain-start-failed calls instead and adds Any to the typing
+import]
+---
+ qubes/vm/qubesvm.py | 56 ++++++++++++++++++++++++++++++---------------
+ 1 file changed, 38 insertions(+), 18 deletions(-)
+
+diff --git a/qubes/vm/qubesvm.py b/qubes/vm/qubesvm.py
+index cfdfdce5..c46befe0 100644
+--- a/qubes/vm/qubesvm.py
++++ b/qubes/vm/qubesvm.py
+@@ -31,7 +31,7 @@ import shutil
+ import string
+ import subprocess
+ 
+-from typing import Awaitable
++from typing import Awaitable, Any
+ 
+ import libvirt  # pylint: disable=import-error
+ import lxml.etree
+@@ -1394,6 +1394,18 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                         self.__waiter = None
+                     raise
+ 
++    @staticmethod
++    async def async_shield(awaitable) -> Any:
++        """
++        Protect awaitable from being cancelled, skip raising
++        ``asyncio.CancelledError`` and still retrieve any exception if it was
++        raised, by awaiting for the cancellation to complete.
++        """
++        try:
++            return await asyncio.shield(awaitable)
++        except asyncio.CancelledError:
++            return await awaitable
++
+     async def cancel_start(self):
+         if self.startup_task is None:
+             return
+@@ -1432,10 +1444,12 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+ 
+             prohibit_rationale = self.features.get("prohibit-start", False)
+             if prohibit_rationale:
+-                await self.fire_event_async(
+-                    "domain-start-failed",
+-                    reason="Qube start is prohibited. "
+-                    f"Rationale: {prohibit_rationale}",
++                await self.async_shield(
++                    self.fire_event_async(
++                        "domain-start-failed",
++                        reason="Qube start is prohibited. "
++                        f"Rationale: {prohibit_rationale}",
++                    )
+                 )
+                 raise qubes.exc.QubesException(
+                     f"Qube start is prohibited. Rationale: {prohibit_rationale}"
+@@ -1452,8 +1466,10 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                 )
+             except Exception as exc:
+                 self.log.error("Start failed: %s", str(exc))
+-                await self.fire_event_async(
+-                    "domain-start-failed", reason=str(exc)
++                await self.async_shield(
++                    self.fire_event_async(
++                        "domain-start-failed", reason=str(exc)
++                    )
+                 )
+                 raise
+ 
+@@ -1494,8 +1510,10 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+             except Exception as exc:
+                 self.log.error("Start failed: %s", str(exc))
+                 # let anyone receiving domain-pre-start know that startup failed
+-                await self.fire_event_async(
+-                    "domain-start-failed", reason=str(exc)
++                await self.async_shield(
++                    self.fire_event_async(
++                        "domain-start-failed", reason=str(exc)
++                    )
+                 )
+                 if qmemman_client:
+                     qmemman_client.close()
+@@ -1537,18 +1555,20 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                 reason = (
+                     str(exc).encode("ascii", "backslashreplace").decode("ascii")
+                 )
+-                await self.fire_event_async(
+-                    "domain-start-failed", reason=reason
++                await self.async_shield(
++                    self.fire_event_async("domain-start-failed", reason=reason)
+                 )
+-                await self.storage.stop()
++                await self.async_shield(self.storage.stop())
+                 raise exc
+             except Exception as exc:
+                 self.log.error("Start failed: %s", str(exc))
+                 # let anyone receiving domain-pre-start know that startup failed
+-                await self.fire_event_async(
+-                    "domain-start-failed", reason=str(exc)
++                await self.async_shield(
++                    self.fire_event_async(
++                        "domain-start-failed", reason=str(exc)
++                    )
+                 )
+-                await self.storage.stop()
++                await self.async_shield(self.storage.stop())
+                 raise
+ 
+             finally:
+@@ -1600,14 +1620,14 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                     str(exc).encode("ascii", "backslashreplace").decode("ascii")
+                 )
+                 # let anyone receiving domain-pre-start know that startup failed
+-                await self.fire_event_async(
+-                    "domain-start-failed", reason=reason
++                await self.async_shield(
++                    self.fire_event_async("domain-start-failed", reason=reason)
+                 )
+                 # This avoids losing the exception if an exception is
+                 # raised in self.kill(), because the vm is not
+                 # running or paused
+                 try:
+-                    await self.kill()
++                    await self.async_shield(self.kill())
+                 except qubes.exc.QubesVMNotStartedError:
+                     pass
+                 raise
+-- 
+2.43.0
+
+
+From 6228f6f7e44f8b166641d510a633c06397f30474 Mon Sep 17 00:00:00 2001
+From: Ben Grande <ben@invisiblethingslab.com>
+Date: Thu, 3 Sep 2026 17:04:48 -0400
+Subject: [PATCH 4/7] Add tests for async_shield
+
+(cherry picked from commit eac5a5401f449a6fb823df180a5f84d15f6e144c)
+
+[release4.3 lacks notify_failed_startup(): its inline
+domain-start-failed calls use qubes.utils.async_shield(), and
+qubesvm.py no longer imports Any]
+---
+ qubes/tests/init.py | 131 ++++++++++++++++++++++++++++++++++++++++++++
+ qubes/utils.py      |  19 +++++++
+ qubes/vm/qubesvm.py |  34 ++++--------
+ 3 files changed, 161 insertions(+), 23 deletions(-)
+
+diff --git a/qubes/tests/init.py b/qubes/tests/init.py
+index 2d10d057..e3bb6c4e 100644
+--- a/qubes/tests/init.py
++++ b/qubes/tests/init.py
+@@ -20,6 +20,7 @@
+ # License along with this library; if not, see <https://www.gnu.org/licenses/>.
+ #
+ 
++import asyncio
+ import unittest
+ import uuid
+ 
+@@ -29,6 +30,7 @@ import qubes
+ import qubes.app
+ import qubes.events
+ import qubes.vm
++import qubes.utils
+ 
+ import qubes.tests
+ 
+@@ -542,3 +544,132 @@ class TC_30_VMCollection(qubes.tests.QubesTestCase):
+ 
+ #   def test_201_get_vms_connected_to(self):
+ #       pass
++
++
++class TC_40_Utils_AsyncShield(qubes.tests.QubesTestCase):
++
++    async def first_coro(self):
++        print("start first")
++        await asyncio.sleep(2)
++        print("end first")
++        return "one"
++
++    async def second_coro(self):
++        print("start second")
++        await asyncio.sleep(2)
++        print("end second")
++        return "two"
++
++    async def all_coros(self):
++        tasks = [
++            asyncio.create_task(self.first_coro()),
++            asyncio.create_task(self.second_coro()),
++        ]
++        await asyncio.gather(*tasks)
++
++    def fail_sync(self):
++        print("start fail")
++        3 / 0
++        print("end fail")
++
++    async def fail_coro(self):
++        print("start fail")
++        self.fail_sync()
++        await asyncio.sleep(0)
++        print("end fail")
++
++    async def cancel(self):
++        await asyncio.sleep(0)
++        print("cancelling task")
++        self.task.cancel()
++        try:
++            await self.task
++        except asyncio.CancelledError:
++            pass
++        print("canceled task")
++
++    def gen_tasks(self, coro):
++        tasks = [
++            asyncio.create_task(coro()),
++            asyncio.create_task(self.cancel()),
++        ]
++        return tasks
++
++    async def run_cancel(self):
++        # pylint: disable=attribute-defined-outside-init
++        self.task = asyncio.current_task()
++        with self.assertRaises(asyncio.CancelledError):
++            await self.first_coro()
++
++    async def call_cancel(self):
++        tasks = self.gen_tasks(coro=self.run_cancel)
++        await asyncio.gather(*tasks)
++
++    async def run_shield_aw(self):
++        # pylint: disable=attribute-defined-outside-init
++        self.task = asyncio.current_task()
++        await qubes.utils.async_shield(self.first_coro())
++        await qubes.utils.async_shield(self.second_coro())
++        await qubes.utils.async_shield(self.all_coros())
++        return 42
++
++    async def call_shield_aw(self):
++        tasks = self.gen_tasks(coro=self.run_shield_aw)
++        results = await asyncio.gather(*tasks)
++        self.assertEqual(results[0], 42)
++
++    async def run_raise_exc(self):
++        # pylint: disable=attribute-defined-outside-init
++        self.task = asyncio.current_task()
++        with self.assertRaises(ZeroDivisionError):
++            await qubes.utils.async_shield(self.fail_coro())
++
++    async def call_raise_exc(self):
++        tasks = self.gen_tasks(coro=self.run_raise_exc)
++        await asyncio.gather(*tasks)
++
++    async def run_shield_on_exc_of_aw(self):
++        # pylint: disable=attribute-defined-outside-init
++        self.task = asyncio.current_task()
++        try:
++            await self.first_coro()
++        except asyncio.CancelledError:
++            await qubes.utils.async_shield(self.first_coro())
++            return 42
++
++    async def call_shield_on_exc_of_aw(self):
++        tasks = self.gen_tasks(coro=self.run_shield_on_exc_of_aw)
++        results = await asyncio.gather(*tasks)
++        self.assertEqual(results[0], 42)
++
++    async def run_shield_on_exc_of_sync(self):
++        # pylint: disable=attribute-defined-outside-init
++        self.task = asyncio.current_task()
++        task = asyncio.create_task(self.first_coro())
++        try:
++            self.fail_sync()
++        except ZeroDivisionError:
++            await qubes.utils.async_shield(task)
++            return 42
++        finally:
++            await task
++
++    async def call_shield_on_exc_of_sync(self):
++        tasks = self.gen_tasks(coro=self.run_shield_on_exc_of_sync)
++        results = await asyncio.gather(*tasks)
++        self.assertEqual(results[0], 42)
++
++    def test_000_cancel(self):
++        self.loop.run_until_complete(self.call_cancel())
++
++    def test_001_shield_aw(self):
++        self.loop.run_until_complete(self.call_shield_aw())
++
++    def test_002_shield_raise_exc(self):
++        self.loop.run_until_complete(self.call_raise_exc())
++
++    def test_003_shield_on_exc_of_aw(self):
++        self.loop.run_until_complete(self.call_shield_on_exc_of_aw())
++
++    def test_004_shield_on_exc_of_sync(self):
++        self.loop.run_until_complete(self.call_shield_on_exc_of_sync())
+diff --git a/qubes/utils.py b/qubes/utils.py
+index 7c3b9722..b32fb552 100644
+--- a/qubes/utils.py
++++ b/qubes/utils.py
+@@ -32,6 +32,7 @@ import socket
+ import subprocess
+ import tempfile
+ from contextlib import contextmanager, suppress
++from typing import Any
+ 
+ import importlib.metadata
+ 
+@@ -530,3 +531,21 @@ def is_pci_path(device_id: str):
+         r"(-[0-9a-f]{2}_[0-9a-f]{2}\.[0-9a-f])*\Z"
+     )
+     return bool(path_re.match(device_id))
++
++
++async def async_shield(awaitable) -> Any:
++    """
++    Protect awaitable from being cancelled, skip raising
++    ``asyncio.CancelledError`` and still retrieve any exception if it was
++    raised, by awaiting for the cancellation to complete.
++    """
++    if not isinstance(awaitable, asyncio.Task):
++        awaitable = asyncio.create_task(awaitable)
++    with suppress(asyncio.CancelledError):
++        await asyncio.shield(awaitable)
++    try:
++        return awaitable.result()
++    except asyncio.InvalidStateError:
++        # The task completion was already waited above, if it has no result,
++        # waiting for it would block indefinitely.
++        return None
+diff --git a/qubes/vm/qubesvm.py b/qubes/vm/qubesvm.py
+index c46befe0..4194dbc2 100644
+--- a/qubes/vm/qubesvm.py
++++ b/qubes/vm/qubesvm.py
+@@ -31,7 +31,7 @@ import shutil
+ import string
+ import subprocess
+ 
+-from typing import Awaitable, Any
++from typing import Awaitable
+ 
+ import libvirt  # pylint: disable=import-error
+ import lxml.etree
+@@ -1394,18 +1394,6 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                         self.__waiter = None
+                     raise
+ 
+-    @staticmethod
+-    async def async_shield(awaitable) -> Any:
+-        """
+-        Protect awaitable from being cancelled, skip raising
+-        ``asyncio.CancelledError`` and still retrieve any exception if it was
+-        raised, by awaiting for the cancellation to complete.
+-        """
+-        try:
+-            return await asyncio.shield(awaitable)
+-        except asyncio.CancelledError:
+-            return await awaitable
+-
+     async def cancel_start(self):
+         if self.startup_task is None:
+             return
+@@ -1417,7 +1405,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+         self.startup_task.cancel()
+         try:
+             await self.startup_task
+-        except asyncio.CancelledError:
++        except (qubes.exc.QubesVMError, asyncio.CancelledError):
+             pass
+ 
+     async def start(
+@@ -1444,7 +1432,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+ 
+             prohibit_rationale = self.features.get("prohibit-start", False)
+             if prohibit_rationale:
+-                await self.async_shield(
++                await qubes.utils.async_shield(
+                     self.fire_event_async(
+                         "domain-start-failed",
+                         reason="Qube start is prohibited. "
+@@ -1466,7 +1454,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                 )
+             except Exception as exc:
+                 self.log.error("Start failed: %s", str(exc))
+-                await self.async_shield(
++                await qubes.utils.async_shield(
+                     self.fire_event_async(
+                         "domain-start-failed", reason=str(exc)
+                     )
+@@ -1510,7 +1498,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+             except Exception as exc:
+                 self.log.error("Start failed: %s", str(exc))
+                 # let anyone receiving domain-pre-start know that startup failed
+-                await self.async_shield(
++                await qubes.utils.async_shield(
+                     self.fire_event_async(
+                         "domain-start-failed", reason=str(exc)
+                     )
+@@ -1555,20 +1543,20 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                 reason = (
+                     str(exc).encode("ascii", "backslashreplace").decode("ascii")
+                 )
+-                await self.async_shield(
++                await qubes.utils.async_shield(
+                     self.fire_event_async("domain-start-failed", reason=reason)
+                 )
+-                await self.async_shield(self.storage.stop())
++                await qubes.utils.async_shield(self.storage.stop())
+                 raise exc
+             except Exception as exc:
+                 self.log.error("Start failed: %s", str(exc))
+                 # let anyone receiving domain-pre-start know that startup failed
+-                await self.async_shield(
++                await qubes.utils.async_shield(
+                     self.fire_event_async(
+                         "domain-start-failed", reason=str(exc)
+                     )
+                 )
+-                await self.async_shield(self.storage.stop())
++                await qubes.utils.async_shield(self.storage.stop())
+                 raise
+ 
+             finally:
+@@ -1620,14 +1608,14 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                     str(exc).encode("ascii", "backslashreplace").decode("ascii")
+                 )
+                 # let anyone receiving domain-pre-start know that startup failed
+-                await self.async_shield(
++                await qubes.utils.async_shield(
+                     self.fire_event_async("domain-start-failed", reason=reason)
+                 )
+                 # This avoids losing the exception if an exception is
+                 # raised in self.kill(), because the vm is not
+                 # running or paused
+                 try:
+-                    await self.async_shield(self.kill())
++                    await qubes.utils.async_shield(self.kill())
+                 except qubes.exc.QubesVMNotStartedError:
+                     pass
+                 raise
+-- 
+2.43.0
+
+
+From 3a938a7a4251e434d17736a4e8286abb1a60730b Mon Sep 17 00:00:00 2001
+From: Ben Grande <ben@invisiblethingslab.com>
+Date: Fri, 21 Aug 2026 02:35:47 +0200
+Subject: [PATCH 5/7] Skip halted exception on kill if cancelled start
+
+Makes no sense to complain to clients that domain isn't running when
+kill is requested and the startup cancellation was done.
+
+(cherry picked from commit 4baafb2bf5297f53caebad374e613ce4644bd482)
+---
+ qubes/tests/integ/dispvm.py | 28 ++++++++++++++++++++++++++--
+ qubes/vm/qubesvm.py         | 17 +++++++++++------
+ 2 files changed, 37 insertions(+), 8 deletions(-)
+
+diff --git a/qubes/tests/integ/dispvm.py b/qubes/tests/integ/dispvm.py
+index e37a1048..01d9244c 100644
+--- a/qubes/tests/integ/dispvm.py
++++ b/qubes/tests/integ/dispvm.py
+@@ -627,6 +627,26 @@ class TC_10_DispVM_Misc(DispVMHelpersMixin, qubes.tests.SystemTestCase):
+                     await dispvm.start()
+                 logger.info("post start")
+ 
++    async def _test_cleanup_cancel_start(self, named: bool):
++        logger.info("cancel startup by killing domain before domain is started")
++        dispvm = await self.gen_disp(named=named)
++
++        async def _kill_on_pre_spawn(*_args, **_kwargs):
++            dispvm.log.info("domain-pre-spawn awaiting kill()")
++            await dispvm.kill()
++            dispvm.log.info("domain-pre-spawn completed kill()")
++
++        dispvm.add_handler("domain-pre-spawn", _kill_on_pre_spawn)
++        async with self._test_cleanup(
++            dispvm=dispvm,
++            removed=dispvm.auto_cleanup,
++            early_cleanup=False,
++            skip_cleanup=dispvm.auto_cleanup,
++        ):
++            with contextlib.suppress(asyncio.CancelledError):
++                await dispvm.start()
++            logger.info("post start")
++
+     def test_000_named_disp_shutdown(self):
+         """Test shutdown of named disposable."""
+         self.loop.run_until_complete(self._test_000_named_disp_shutdown())
+@@ -639,8 +659,10 @@ class TC_10_DispVM_Misc(DispVMHelpersMixin, qubes.tests.SystemTestCase):
+             await self._test_cleanup_not_running(named=named)
+         with self.subTest(msg="Cleanup if running"):
+             await self._test_cleanup_running(named=named)
+-        with self.subTest(msg="Do not cleanup on failed startup"):
++        with self.subTest(msg="Do not cleanup if exception raised on startup"):
+             await self._test_cleanup_failed_start(named=named)
++        with self.subTest(msg="Do not cleanup if killing on startup"):
++            await self._test_cleanup_cancel_start(named=named)
+         with self.subTest(msg="Do not cleanup if shutting down"):
+             await self._test_cleanup_on_shutdown(named=named)
+         logger.info("end")
+@@ -657,8 +679,10 @@ class TC_10_DispVM_Misc(DispVMHelpersMixin, qubes.tests.SystemTestCase):
+             await self._test_cleanup_not_running(named=named)
+         with self.subTest(msg="Cleanup if running"):
+             await self._test_cleanup_running(named=named)
+-        with self.subTest(msg="Cleanup on failed startup"):
++        with self.subTest(msg="Cleanup failed startup: exception raise"):
+             await self._test_cleanup_failed_start(named=named)
++        with self.subTest(msg="Cleanup failed startup: kill requested"):
++            await self._test_cleanup_cancel_start(named=named)
+         with self.subTest(msg="Cleanup if shutting down"):
+             await self._test_cleanup_on_shutdown(named=named)
+         logger.info("end")
+diff --git a/qubes/vm/qubesvm.py b/qubes/vm/qubesvm.py
+index 4194dbc2..87464c1b 100644
+--- a/qubes/vm/qubesvm.py
++++ b/qubes/vm/qubesvm.py
+@@ -1394,19 +1394,20 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                         self.__waiter = None
+                     raise
+ 
+-    async def cancel_start(self):
++    async def cancel_start(self) -> bool:
+         if self.startup_task is None:
+-            return
++            return False
+         if not self.startup_lock.locked():
+-            return
++            return False
+         if self.startup_task.done():
+-            return
++            return False
+         self.log.info("Cancelling domain startup")
+         self.startup_task.cancel()
+         try:
+             await self.startup_task
+         except (qubes.exc.QubesVMError, asyncio.CancelledError):
+             pass
++        return True
+ 
+     async def start(
+         self, start_guid=True, notify_function=None, mem_required=None
+@@ -1698,9 +1699,11 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+             when domain is already shut down.
+         """
+ 
+-        await self.cancel_start()
++        cancelled_start = await self.cancel_start()
+ 
+         if self.is_halted():
++            if cancelled_start:
++                return
+             raise qubes.exc.QubesVMNotStartedError(self)
+ 
+         try:
+@@ -1742,9 +1745,11 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+             when domain is already shut down.
+         """
+ 
+-        await self.cancel_start()
++        cancelled_start = await self.cancel_start()
+ 
+         if not self.is_running() and not self.is_paused():
++            if cancelled_start:
++                return
+             raise qubes.exc.QubesVMNotStartedError(self)
+ 
+         if self.__waiter is None:
+-- 
+2.43.0
+
+
+From a5dfe9a80b47b55aedd763dc35508492e8017338 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 11:01:14 +0000
+Subject: [PATCH 6/7] Adjust the startup cancellation backport for pylint
+
+The backported commits take qubesvm.py over pylint's 3000-line limit
+and add a bare return to shutdown(), which otherwise returns self. main
+disables too-many-lines in this file and returns None there. Do the
+same.
+---
+ qubes/vm/qubesvm.py | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/qubes/vm/qubesvm.py b/qubes/vm/qubesvm.py
+index 87464c1b..2a09517d 100644
+--- a/qubes/vm/qubesvm.py
++++ b/qubes/vm/qubesvm.py
+@@ -1,3 +1,4 @@
++# pylint: disable=too-many-lines
+ #
+ # The Qubes OS Project, https://www.qubes-os.org/
+ #
+@@ -1703,7 +1704,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+ 
+         if self.is_halted():
+             if cancelled_start:
+-                return
++                return None
+             raise qubes.exc.QubesVMNotStartedError(self)
+ 
+         try:
+-- 
+2.43.0
+
+
+From ecdd53a7a86652e4b6fc5c9f0609eab6ecd00186 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 11:20:30 +0000
+Subject: [PATCH 7/7] tests: check that a cancelled call closes the connection
+
+When a call is cancelled, for example a start that kill() cancels,
+the client has to see the connection close. Otherwise it waits for
+an answer that never comes.
+---
+ qubes/tests/api.py | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/qubes/tests/api.py b/qubes/tests/api.py
+index c3b79fdb..9fe2f38e 100644
+--- a/qubes/tests/api.py
++++ b/qubes/tests/api.py
+@@ -46,6 +46,7 @@ class TestMgmt:
+                 "mgmt.event": self.event,
+                 "mgmt.quiet_event": self.quiet_event,
+                 "mgmt.slow": self.slow,
++                "mgmt.cancelled": self.cancelled,
+             }[self.method.decode()]
+         except KeyError:
+             raise qubes.exc.ProtocolError("Invalid method")
+@@ -108,6 +109,9 @@ class TestMgmt:
+         await asyncio.sleep(0.2)
+         return "slow: {!r}".format(untrusted_payload)
+ 
++    async def cancelled(self, untrusted_payload):
++        raise asyncio.CancelledError()
++
+ 
+ class TC_00_QubesDaemonProtocol(qubes.tests.QubesTestCase):
+     def setUp(self):
+@@ -268,3 +272,12 @@ class TC_00_QubesDaemonProtocol(qubes.tests.QubesTestCase):
+                 asyncio.wait_for(self.protocol.mgmt.task, 1)
+             )
+         self.assertEqual(result, "slow: b'payload'")
++
++    def test_011_call_cancelled_closes_connection(self):
++        self.writer.write(b"mgmt.cancelled+arg dom0 name dom0\0payload")
++        self.writer.write_eof()
++        with self.assertNotRaises(asyncio.TimeoutError):
++            response = self.loop.run_until_complete(
++                asyncio.wait_for(self.reader.read(), 1)
++            )
++        self.assertEqual(response, b"")
+-- 
+2.43.0
+

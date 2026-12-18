@@ -82,6 +82,25 @@ def clock_context(pid):
     for line in journal("-u", "privleapd"):
         if "Watchdog timeout" in line:
             ctx["unpause_watchdog_t"] = mono(line)
+    ctx["kernel_clock"] = [l[:170] for l in journal("-k")
+                           if re.search(r"clocksource|tsc|soft lockup|rcu.*stall|hung_task", l, re.I)][-6:]
+    try:
+        ctx["clocksource"] = open("/sys/devices/system/clocksource/clocksource0/current_clocksource").read().strip()
+    except OSError:
+        pass
+    try:
+        ctx["xprobe"] = open("/tmp/tbf-xprobe.log").read().splitlines()[-30:]
+    except OSError:
+        pass
+    import glob
+    keep = re.compile(r"Screen|screen|monitor|Monitor|Resize|resize|Configure|configure|Size|size|scale")
+    for path in sorted(glob.glob("/tmp/tb-moz.log*")):
+        try:
+            lines = [l[:220] for l in open(path, errors="replace") if keep.search(l)]
+        except OSError:
+            continue
+        if lines:
+            ctx.setdefault("mozlog", {})[path] = lines[:250]
     return ctx
 
 
@@ -260,6 +279,21 @@ class X11:
             self.events.append(pkt)
 
 
+def png_b64(raw, w, h):
+    import base64
+    import zlib
+    rows = b"".join(b"\0" + bytes(b for i in range(y * w * 4, (y + 1) * w * 4, 4)
+                                       for b in (raw[i + 2], raw[i + 1], raw[i]))
+                     for y in range(h))
+
+    def chunk(kind, data):
+        c = kind + data
+        return struct.pack(">I", len(data)) + c + struct.pack(">I", zlib.crc32(c) & 0xFFFFFFFF)
+    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+           + chunk(b"IDAT", zlib.compress(rows, 6)) + chunk(b"IEND", b""))
+    return base64.b64encode(png).decode()
+
+
 def find_window(x, pids):
     a_pid, a_class = x.intern("_NET_WM_PID"), x.intern("WM_CLASS")
     best = None
@@ -327,6 +361,11 @@ def main():
         return
     wid, cls, _, geo = win
     res["window"] = {"id": hex(wid), "class": cls, "geometry": geo}
+    if geo[2] < 1000 or geo[3] < 700 or os.environ.get("SNAP"):
+        try:
+            res["window_png_b64"] = png_b64(x.image(wid, 0, 0, geo[2], geo[3]), geo[2], geo[3])
+        except (RuntimeError, EOFError) as e:
+            res["window_png_error"] = str(e)
     a_proto, a_ping = x.intern("WM_PROTOCOLS"), x.intern("_NET_WM_PING")
     x.select_input(x.root, 0x80000)  # SubstructureNotify
     x.sync()

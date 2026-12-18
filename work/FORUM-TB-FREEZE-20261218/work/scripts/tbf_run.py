@@ -98,6 +98,9 @@ def one_run(args, i, log):
         t_paused = paused_at(name) or time.time()
         time.sleep(max(0, args.pause - (time.time() - t_paused)))
         rec["paused_for_s"] = round(time.time() - t_paused, 1)
+        if args.cpu_cap:
+            rec["cpu_cap"] = {"pct": args.cpu_cap,
+                               "rc": run(["xl", "sched-credit2", "-d", name, "-c", str(args.cpu_cap)]).returncode}
         if state(name) != "Paused":
             rec["verdict"] = "preload-not-paused"
             rec["state_before_launch"] = state(name)
@@ -121,6 +124,12 @@ def one_run(args, i, log):
         time.sleep(0.5)
     rec["disp"] = disp
     rec["t_identify_s"] = round(time.monotonic() - t_launch, 1)
+    if disp and args.layout_mm:
+        subprocess.Popen(["bash", "-c", "sleep %s; printf '%%s\\n' '%s' | qvm-run -q -p --service "
+                                "--no-autostart %s qubes.SetMonitorLayout" % (args.layout_mm_delay,
+                                                                              args.layout_mm, disp)],
+                               start_new_session=True)
+        rec["layout_mm"] = {"layout": args.layout_mm, "delay_s": args.layout_mm_delay}
     if disp is None:
         rec["verdict"] = "no-disposable"
         return rec, proc
@@ -198,10 +207,13 @@ def main():
     ap.add_argument("--app", default=APP)
     ap.add_argument("--preload-max", type=int, default=1)
     ap.add_argument("--wait-sdwdate", type=int, default=0)
+    ap.add_argument("--layout-mm", default="")
+    ap.add_argument("--layout-mm-delay", type=float, default=1.5)
     ap.add_argument("--browser-bin", default="firefox.real")
     ap.add_argument("--hook-after-delay", type=float, default=5)
     ap.add_argument("--log", required=True)
     ap.add_argument("--clock-step", type=int, default=None)
+    ap.add_argument("--cpu-cap", type=int, default=0)
     args = ap.parse_args()
     if args.clock_step is not None:
         args.hook_after = "date -u -s @$(( $(date +%%s) + %d )) && date -u" % args.clock_step
@@ -217,6 +229,8 @@ def main():
             if disp and rec.get("verdict") == "frozen" and args.keep_frozen:
                 print("KEEPING_FROZEN " + disp, flush=True)
                 return
+            if disp and args.cpu_cap:
+                run(["xl", "sched-credit2", "-d", disp, "-c", "0"])
             if disp:
                 rec_gone = remove(disp)
                 if not rec_gone:

@@ -15,3 +15,11 @@ seconds, and that the backport is on offer. One extra fact (the #751 dependency)
 cost. Replies maintainers approve are one or two sentences (D5.1), so keep it to three or four plus the disclosure.
 
 Decision: A (brief: "Agree with the trade-off in one sentence ... Offer the alternative").
+
+## Revision after the backport results (18 Dec, 12:10 UTC)
+
+The reply first offered the backport without data on it. The offline backport of the set then hung in one case (a
+disposable destroyed from outside during its start), on release4.3 with the exact upstream commits, and two test builds
+located the cause. Both facts change what ben and Marek choose between, so the reply now gives the measured cost of each
+option, the hang and its cause, and asks which they want; it still argues for neither. Council rounds 2 and 3 (cut and
+reader, GPT 6.3 Astra) are clean; the text is round 3's cut text byte for byte.

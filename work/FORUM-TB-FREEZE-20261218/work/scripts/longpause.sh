@@ -17,7 +17,8 @@ done
 echo "$LABEL preloads paused: $ready at $(date -u +%T), waiting ${WAIT}s" | tee -a logs/all.out
 sleep "$WAIT"
 bash scripts/batch.sh "$LABEL" preload "$N" 0 --dvm "$DVM" --preload-max "$N" "$@"
+keep=$(grep "^$LABEL KEEPING_FROZEN " logs/all.out | tail -1 | cut -d' ' -f3)
 for d in $(qvm-ls --raw-data --fields name,class,template | awk -F'|' -v t="$DVM" '$2=="DispVM" && $3==t {print $1}'); do
-  qvm-kill "$d" >/dev/null 2>&1
+  [ "$d" = "$keep" ] || qvm-kill "$d" >/dev/null 2>&1
 done
 qvm-features "$DVM" preload-dispvm-max 0
