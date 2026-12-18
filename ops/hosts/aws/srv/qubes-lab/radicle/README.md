@@ -106,7 +106,7 @@ Two passphrases are in play, and they are different:
 
 Never store either on this host. The update commands:
 
-    ssh aws /srv/qubes-lab/radicle/sync-tracker.sh < RAD-PASSPHRASE.txt        # tracker, then LFS snapshot and backups
+    ssh aws /srv/qubes-lab/radicle/sync-tracker.sh < RAD-PASSPHRASE.txt        # tracker; LFS snapshot and backups follow in the background
     ssh aws /srv/qubes-lab/radicle/sync-perf-review.sh < RAD-PASSPHRASE.txt    # performance review
     ssh aws /srv/qubes-lab/radicle/sync-backups.sh < RAD-PASSPHRASE.txt        # backups only
 
@@ -120,7 +120,7 @@ Two automations on the workstation run them:
 | Script | What it does |
 | --- | --- |
 | `sync-perf-review.sh` | same as `sync-tracker.sh` (without LFS) for https://github.com/faycalbaklouti/qubes-os-performance-review in the dedicated clone `/srv/qubes-lab/radicle/qubes-os-performance-review`; maintained by the performance review session |
-| `sync-tracker.sh` | fetches GitHub `main` into `/srv/qubes-lab/radicle/qubes-os-security-lab` (a dedicated clone, not `/srv/qubes-lab/tracker`), refuses anything that is not a fast-forward, pushes it to the `rad` remote, announces it, then runs `sync-lfs.sh` |
+| `sync-tracker.sh` | fetches GitHub `main` into `/srv/qubes-lab/radicle/qubes-os-security-lab` (a dedicated clone, not `/srv/qubes-lab/tracker`), refuses anything that is not a fast-forward, pushes it to the `rad` remote, announces it, then starts `sync-lfs.sh` in the background under a 4-hour limit and returns. The background run appends its output to `/srv/qubes-lab/radicle/sync-lfs.log`, ending with a `sync-lfs.sh exited <code>` line, and leaves the code in `sync-lfs.rc`. After its own push and announce, the next `sync-tracker.sh` prints the last start or exit line of that log, starts a new background run, and exits 1 if the previous one failed |
 | `sync-lfs.sh` | runs `git lfs fetch --all` from GitHub's LFS server (`-c lfs.url=https://github.com/faycalbaklouti/qubes-os-security-lab.git/info/lfs`) for every ref and all history, checks the objects (`git lfs fsck --objects`, none missing), then runs `sync-backups.sh` |
 | `sync-backups.sh` | builds the backups repo tree and publishes it if the encrypted backup or the set of LFS objects changed (`--force` republishes); otherwise only announces |
 

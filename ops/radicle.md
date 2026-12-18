@@ -51,7 +51,7 @@ Updates, each taking the Radicle passphrase on stdin:
 
 | Script in `/srv/qubes-lab/radicle/` | Does |
 |---|---|
-| `sync-tracker.sh` | fast-forwards the audit mirror from GitHub `main`, then runs `sync-lfs.sh` (fetches all LFS objects from GitHub) and `sync-backups.sh` |
+| `sync-tracker.sh` | fast-forwards the audit mirror from GitHub `main` and announces it, then starts `sync-lfs.sh` (fetches all LFS objects from GitHub, then runs `sync-backups.sh`) in the background under a 4-hour limit and returns. The background run writes its output and a closing `sync-lfs.sh exited <code>` line to `/srv/qubes-lab/radicle/sync-lfs.log`, and its exit code to `sync-lfs.rc`. The next run prints that line and exits 1 if the previous run failed |
 | `sync-backups.sh` | publishes the newest encrypted backup and the LFS snapshot when either changed |
 | `sync-perf-review.sh` | fast-forwards the performance review mirror from its GitHub `main` |
 
