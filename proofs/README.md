@@ -538,3 +538,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-core-admin#1042 | qubes-core-admin#1042: a failed firewall update no longer stops a default_netvm change | see README | [README.md](QubesOS__qubes-core-admin__1042-rule1044/README.md) |
 | QubesOS/qubes-issues | Arch Linux template: xorg-server 26.1.0-4 blocks updates until qubes-vm-gui is rebuilt | see README | [README.md](QubesOS__qubes-gui-agent-linux__archlinux-xorg-26-abi/README.md) |
 | QubesOS/qubes-core-admin | An integration test for the Xen deferred-grant race | see README | [README.md](QubesOS__qubes-core-admin__gnttab-deferred-integ-test/README.md) |
+| QubesOS/qubes-core-admin#1045 | Startup cancellation from #867 on release4.3: backport test record | see README | [README.md](QubesOS__qubes-core-admin__release4.3-startup-cancellation-backport/README.md) |

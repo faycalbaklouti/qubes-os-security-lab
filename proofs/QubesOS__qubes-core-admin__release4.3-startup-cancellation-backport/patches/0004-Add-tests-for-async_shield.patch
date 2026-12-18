@@ -1,0 +1,316 @@
+From 6228f6f7e44f8b166641d510a633c06397f30474 Mon Sep 17 00:00:00 2001
+From: Ben Grande <ben@invisiblethingslab.com>
+Date: Thu, 3 Sep 2026 17:04:48 -0400
+Subject: [PATCH 4/7] Add tests for async_shield
+
+(cherry picked from commit eac5a5401f449a6fb823df180a5f84d15f6e144c)
+
+[release4.3 lacks notify_failed_startup(): its inline
+domain-start-failed calls use qubes.utils.async_shield(), and
+qubesvm.py no longer imports Any]
+---
+ qubes/tests/init.py | 131 ++++++++++++++++++++++++++++++++++++++++++++
+ qubes/utils.py      |  19 +++++++
+ qubes/vm/qubesvm.py |  34 ++++--------
+ 3 files changed, 161 insertions(+), 23 deletions(-)
+
+diff --git a/qubes/tests/init.py b/qubes/tests/init.py
+index 2d10d057..e3bb6c4e 100644
+--- a/qubes/tests/init.py
++++ b/qubes/tests/init.py
+@@ -20,6 +20,7 @@
+ # License along with this library; if not, see <https://www.gnu.org/licenses/>.
+ #
+ 
++import asyncio
+ import unittest
+ import uuid
+ 
+@@ -29,6 +30,7 @@ import qubes
+ import qubes.app
+ import qubes.events
+ import qubes.vm
++import qubes.utils
+ 
+ import qubes.tests
+ 
+@@ -542,3 +544,132 @@ class TC_30_VMCollection(qubes.tests.QubesTestCase):
+ 
+ #   def test_201_get_vms_connected_to(self):
+ #       pass
++
++
++class TC_40_Utils_AsyncShield(qubes.tests.QubesTestCase):
++
++    async def first_coro(self):
++        print("start first")
++        await asyncio.sleep(2)
++        print("end first")
++        return "one"
++
++    async def second_coro(self):
++        print("start second")
++        await asyncio.sleep(2)
++        print("end second")
++        return "two"
++
++    async def all_coros(self):
++        tasks = [
++            asyncio.create_task(self.first_coro()),
++            asyncio.create_task(self.second_coro()),
++        ]
++        await asyncio.gather(*tasks)
++
++    def fail_sync(self):
++        print("start fail")
++        3 / 0
++        print("end fail")
++
++    async def fail_coro(self):
++        print("start fail")
++        self.fail_sync()
++        await asyncio.sleep(0)
++        print("end fail")
++
++    async def cancel(self):
++        await asyncio.sleep(0)
++        print("cancelling task")
++        self.task.cancel()
++        try:
++            await self.task
++        except asyncio.CancelledError:
++            pass
++        print("canceled task")
++
++    def gen_tasks(self, coro):
++        tasks = [
++            asyncio.create_task(coro()),
++            asyncio.create_task(self.cancel()),
++        ]
++        return tasks
++
++    async def run_cancel(self):
++        # pylint: disable=attribute-defined-outside-init
++        self.task = asyncio.current_task()
++        with self.assertRaises(asyncio.CancelledError):
++            await self.first_coro()
++
++    async def call_cancel(self):
++        tasks = self.gen_tasks(coro=self.run_cancel)
++        await asyncio.gather(*tasks)
++
++    async def run_shield_aw(self):
++        # pylint: disable=attribute-defined-outside-init
++        self.task = asyncio.current_task()
++        await qubes.utils.async_shield(self.first_coro())
++        await qubes.utils.async_shield(self.second_coro())
++        await qubes.utils.async_shield(self.all_coros())
++        return 42
++
++    async def call_shield_aw(self):
++        tasks = self.gen_tasks(coro=self.run_shield_aw)
++        results = await asyncio.gather(*tasks)
++        self.assertEqual(results[0], 42)
++
++    async def run_raise_exc(self):
++        # pylint: disable=attribute-defined-outside-init
++        self.task = asyncio.current_task()
++        with self.assertRaises(ZeroDivisionError):
++            await qubes.utils.async_shield(self.fail_coro())
++
++    async def call_raise_exc(self):
++        tasks = self.gen_tasks(coro=self.run_raise_exc)
++        await asyncio.gather(*tasks)
++
++    async def run_shield_on_exc_of_aw(self):
++        # pylint: disable=attribute-defined-outside-init
++        self.task = asyncio.current_task()
++        try:
++            await self.first_coro()
++        except asyncio.CancelledError:
++            await qubes.utils.async_shield(self.first_coro())
++            return 42
++
++    async def call_shield_on_exc_of_aw(self):
++        tasks = self.gen_tasks(coro=self.run_shield_on_exc_of_aw)
++        results = await asyncio.gather(*tasks)
++        self.assertEqual(results[0], 42)
++
++    async def run_shield_on_exc_of_sync(self):
++        # pylint: disable=attribute-defined-outside-init
++        self.task = asyncio.current_task()
++        task = asyncio.create_task(self.first_coro())
++        try:
++            self.fail_sync()
++        except ZeroDivisionError:
++            await qubes.utils.async_shield(task)
++            return 42
++        finally:
++            await task
++
++    async def call_shield_on_exc_of_sync(self):
++        tasks = self.gen_tasks(coro=self.run_shield_on_exc_of_sync)
++        results = await asyncio.gather(*tasks)
++        self.assertEqual(results[0], 42)
++
++    def test_000_cancel(self):
++        self.loop.run_until_complete(self.call_cancel())
++
++    def test_001_shield_aw(self):
++        self.loop.run_until_complete(self.call_shield_aw())
++
++    def test_002_shield_raise_exc(self):
++        self.loop.run_until_complete(self.call_raise_exc())
++
++    def test_003_shield_on_exc_of_aw(self):
++        self.loop.run_until_complete(self.call_shield_on_exc_of_aw())
++
++    def test_004_shield_on_exc_of_sync(self):
++        self.loop.run_until_complete(self.call_shield_on_exc_of_sync())
+diff --git a/qubes/utils.py b/qubes/utils.py
+index 7c3b9722..b32fb552 100644
+--- a/qubes/utils.py
++++ b/qubes/utils.py
+@@ -32,6 +32,7 @@ import socket
+ import subprocess
+ import tempfile
+ from contextlib import contextmanager, suppress
++from typing import Any
+ 
+ import importlib.metadata
+ 
+@@ -530,3 +531,21 @@ def is_pci_path(device_id: str):
+         r"(-[0-9a-f]{2}_[0-9a-f]{2}\.[0-9a-f])*\Z"
+     )
+     return bool(path_re.match(device_id))
++
++
++async def async_shield(awaitable) -> Any:
++    """
++    Protect awaitable from being cancelled, skip raising
++    ``asyncio.CancelledError`` and still retrieve any exception if it was
++    raised, by awaiting for the cancellation to complete.
++    """
++    if not isinstance(awaitable, asyncio.Task):
++        awaitable = asyncio.create_task(awaitable)
++    with suppress(asyncio.CancelledError):
++        await asyncio.shield(awaitable)
++    try:
++        return awaitable.result()
++    except asyncio.InvalidStateError:
++        # The task completion was already waited above, if it has no result,
++        # waiting for it would block indefinitely.
++        return None
+diff --git a/qubes/vm/qubesvm.py b/qubes/vm/qubesvm.py
+index c46befe0..4194dbc2 100644
+--- a/qubes/vm/qubesvm.py
++++ b/qubes/vm/qubesvm.py
+@@ -31,7 +31,7 @@ import shutil
+ import string
+ import subprocess
+ 
+-from typing import Awaitable, Any
++from typing import Awaitable
+ 
+ import libvirt  # pylint: disable=import-error
+ import lxml.etree
+@@ -1394,18 +1394,6 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                         self.__waiter = None
+                     raise
+ 
+-    @staticmethod
+-    async def async_shield(awaitable) -> Any:
+-        """
+-        Protect awaitable from being cancelled, skip raising
+-        ``asyncio.CancelledError`` and still retrieve any exception if it was
+-        raised, by awaiting for the cancellation to complete.
+-        """
+-        try:
+-            return await asyncio.shield(awaitable)
+-        except asyncio.CancelledError:
+-            return await awaitable
+-
+     async def cancel_start(self):
+         if self.startup_task is None:
+             return
+@@ -1417,7 +1405,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+         self.startup_task.cancel()
+         try:
+             await self.startup_task
+-        except asyncio.CancelledError:
++        except (qubes.exc.QubesVMError, asyncio.CancelledError):
+             pass
+ 
+     async def start(
+@@ -1444,7 +1432,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+ 
+             prohibit_rationale = self.features.get("prohibit-start", False)
+             if prohibit_rationale:
+-                await self.async_shield(
++                await qubes.utils.async_shield(
+                     self.fire_event_async(
+                         "domain-start-failed",
+                         reason="Qube start is prohibited. "
+@@ -1466,7 +1454,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                 )
+             except Exception as exc:
+                 self.log.error("Start failed: %s", str(exc))
+-                await self.async_shield(
++                await qubes.utils.async_shield(
+                     self.fire_event_async(
+                         "domain-start-failed", reason=str(exc)
+                     )
+@@ -1510,7 +1498,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+             except Exception as exc:
+                 self.log.error("Start failed: %s", str(exc))
+                 # let anyone receiving domain-pre-start know that startup failed
+-                await self.async_shield(
++                await qubes.utils.async_shield(
+                     self.fire_event_async(
+                         "domain-start-failed", reason=str(exc)
+                     )
+@@ -1555,20 +1543,20 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                 reason = (
+                     str(exc).encode("ascii", "backslashreplace").decode("ascii")
+                 )
+-                await self.async_shield(
++                await qubes.utils.async_shield(
+                     self.fire_event_async("domain-start-failed", reason=reason)
+                 )
+-                await self.async_shield(self.storage.stop())
++                await qubes.utils.async_shield(self.storage.stop())
+                 raise exc
+             except Exception as exc:
+                 self.log.error("Start failed: %s", str(exc))
+                 # let anyone receiving domain-pre-start know that startup failed
+-                await self.async_shield(
++                await qubes.utils.async_shield(
+                     self.fire_event_async(
+                         "domain-start-failed", reason=str(exc)
+                     )
+                 )
+-                await self.async_shield(self.storage.stop())
++                await qubes.utils.async_shield(self.storage.stop())
+                 raise
+ 
+             finally:
+@@ -1620,14 +1608,14 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                     str(exc).encode("ascii", "backslashreplace").decode("ascii")
+                 )
+                 # let anyone receiving domain-pre-start know that startup failed
+-                await self.async_shield(
++                await qubes.utils.async_shield(
+                     self.fire_event_async("domain-start-failed", reason=reason)
+                 )
+                 # This avoids losing the exception if an exception is
+                 # raised in self.kill(), because the vm is not
+                 # running or paused
+                 try:
+-                    await self.async_shield(self.kill())
++                    await qubes.utils.async_shield(self.kill())
+                 except qubes.exc.QubesVMNotStartedError:
+                     pass
+                 raise
+-- 
+2.43.0
+

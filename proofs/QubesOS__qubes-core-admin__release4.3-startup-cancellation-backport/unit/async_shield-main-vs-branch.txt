@@ -1,0 +1,18 @@
+async_shield() on main (fb2b66d8) and on this branch:
+identical
+async def async_shield(awaitable) -> Any:
+    """
+    Protect awaitable from being cancelled, skip raising
+    ``asyncio.CancelledError`` and still retrieve any exception if it was
+    raised, by awaiting for the cancellation to complete.
+    """
+    if not isinstance(awaitable, asyncio.Task):
+        awaitable = asyncio.create_task(awaitable)
+    with suppress(asyncio.CancelledError):
+        await asyncio.shield(awaitable)
+    try:
+        return awaitable.result()
+    except asyncio.InvalidStateError:
+        # The task completion was already waited above, if it has no result,
+        # waiting for it would block indefinitely.
+        return None
