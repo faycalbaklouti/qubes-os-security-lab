@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-18 06:19 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-18 06:35 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -39,7 +39,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `COMMENTS-20261214` | 2026-12-16 16:54 | yes |  | COMMENTS-20261214: comments by others on GitHub threads we contributed to |
 | `COMMUNITY-SEC-DRAFT` | 2026-12-17 03:16 | yes |  | COMMUNITY-SEC-DRAFT: reports of six security findings in three community projects |
 | `CORRECTIONS-20261217` | 2026-12-17 02:09 | yes |  | CORRECTIONS-20261217: four texts behind the facts |
-| `COUNCIL` | 2026-12-18 06:16 | no |  |  |
+| `COUNCIL` | 2026-12-18 06:27 | no |  |  |
 | `COVERAGE-A1-UNLISTED-20261217` | 2026-12-17 22:56 | yes |  | COVERAGE-A1-UNLISTED-20261217: the three repositories without a PLAN.md line |
 | `COVERAGE-A1-UNLISTED-20261217-ver` | 2026-12-17 23:07 | yes |  | COVERAGE-A1-UNLISTED-20261217-ver: independent verification of COVERAGE-A1-UNLISTED-20261217 |
 | `COVERAGE-GAPS-20261214` | 2026-12-16 16:54 | no |  |  |
@@ -69,6 +69,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `DOCS-FRONT` | 2026-12-16 16:54 | yes |  | DOCS-FRONT: rewrite of the tracker front pages |
 | `DOCS-PAGES` | 2026-12-16 16:54 | no |  |  |
 | `DOCS-PAGES-A2` | 2026-12-18 03:45 | yes |  | DOCS-PAGES-A2: rewrite of 24 tracker pages |
+| `DOCS-PATCHES-1-A2` | 2026-12-18 06:25 | no |  |  |
 | `DOCS-PROOFS-01` | 2026-12-16 16:54 | no |  |  |
 | `DOCS-PROOFS-01-A2` | 2026-12-18 03:01 | yes |  | DOCS-PROOFS-01-A2: 26 proof READMEs rewritten |
 | `DOCS-PROOFS-02` | 2026-12-16 16:54 | no |  |  |
@@ -81,8 +82,10 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `DOCS-PROOFS-05-A2` | 2026-12-18 04:38 | yes |  | DOCS-PROOFS-05-A2: 26 proof READMEs rewritten |
 | `DOCS-PROOFS-06-A2` | 2026-12-18 05:40 | yes |  | DOCS-PROOFS-06-A2: 26 proof READMEs rewritten |
 | `DOCS-PROOFS-07` | 2026-12-16 16:54 | yes |  | DOCS-PROOFS-07: rewrite of 26 proof pages |
-| `DOCS-PROOFS-08-A2` | 2026-12-18 05:30 | no |  |  |
-| `DOCS-PROOFS-11-A2` | 2026-12-18 04:51 | no |  |  |
+| `DOCS-PROOFS-08-A2` | 2026-12-18 06:33 | yes |  | DOCS-PROOFS-08-A2: 26 proof READMEs rewritten |
+| `DOCS-PROOFS-09-A2` | 2026-12-18 06:28 | yes |  | DOCS-PROOFS-09-A2: 26 proof READMEs rewritten |
+| `DOCS-PROOFS-10-A2` | 2026-12-18 06:35 | yes |  | DOCS-PROOFS-10-A2: summary |
+| `DOCS-PROOFS-11-A2` | 2026-12-18 06:34 | yes |  | DOCS-PROOFS-11-A2: 26 proof READMEs rewritten |
 | `DOCS-README-STATUS-20261217` | 2026-12-17 04:11 | yes |  | DOCS-README-STATUS-20261217: summary |
 | `DOCS-UPSTREAM-STATUS-20261217-1430` | 2026-12-17 15:49 | yes |  | DOCS-UPSTREAM-STATUS-20261217-1430: summary |
 | `DOCS-WORKAROUNDS` | 2026-12-16 16:54 | yes |  | DOCS-WORKAROUNDS: rewrite of `advisories/WORKAROUNDS.md` |
@@ -379,7 +382,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `FINDINGS-UPSTREAM-DELTA-A2` | 2026-12-16 20:00 | yes |  | FINDINGS-UPSTREAM-DELTA-A2: summary |
 | `FINDINGS-UPSTREAM-STATUS-20261217` | 2026-12-17 23:59 | yes |  | FINDINGS-UPSTREAM-STATUS-20261217 (resumed for round 4 of the script council) |
 | `FINDINGS-UPSTREAM-STATUS-20261218` | 2026-12-18 02:35 | yes |  | FINDINGS-UPSTREAM-STATUS-20261218 |
-| `FINDINGS-UPSTREAM-STATUS-20261218-B` | 2026-12-18 06:15 | yes |  | FINDINGS-UPSTREAM-STATUS-20261218-B |
+| `FINDINGS-UPSTREAM-STATUS-20261218-B` | 2026-12-18 06:21 | yes |  | FINDINGS-UPSTREAM-STATUS-20261218-B |
 | `FINDINGS-XEN-CPU-SIDECHAN-20261217` | 2026-12-17 20:25 | yes |  | FINDINGS-XEN-CPU-SIDECHAN-20261217: the 17 Dec Xen CPU side-channel evaluation, published as a tracker update |
 | `FORUM-GUIDE-ADVISORIES` | 2026-12-17 02:07 | no |  |  |
 | `FW44` | 2026-12-16 16:54 | yes |  | FW44: empty firewall rule list rejected on core-admin `main` (Qubes 4.4) |

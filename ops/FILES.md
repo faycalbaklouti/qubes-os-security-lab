@@ -384,6 +384,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 
 - `DOCS-FABLE.template.md`: workstation `~/sec/ledger/briefs/DOCS-FABLE.template.md`
 - `DOCS-REFRESH.template.md`: workstation `~/sec/ledger/briefs/DOCS-REFRESH.template.md`
+- `ENTRY-POINTS.template.md`: workstation `~/sec/ledger/briefs/ENTRY-POINTS.template.md`
 - `FINDINGS-PAGE.template.md`: workstation `~/sec/ledger/briefs/FINDINGS-PAGE.template.md`
 - `GENERIC-RESUME.md`: workstation `~/sec/ledger/briefs/GENERIC-RESUME.md`
 - `POST-PREJUDGE.template.md`: workstation `~/sec/ledger/briefs/POST-PREJUDGE.template.md`

@@ -110,6 +110,7 @@ FILES = {  # local path -> repo path
     f'{HOME}/sec/ledger/resume_when_idle.sh': 'ops/tools/resume_when_idle.sh',
     f'{HOME}/sec/ledger/lane_stop.sh': 'ops/tools/lane_stop.sh',
     f'{HOME}/sec/ledger/briefs/XFAM-REVIEW.template.md': 'ops/tools/XFAM-REVIEW.template.md',
+    f'{HOME}/sec/ledger/briefs/ENTRY-POINTS.template.md': 'ops/tools/ENTRY-POINTS.template.md',
     f'{HOME}/sec/ledger/lane_queue.py': 'ops/tools/lane_queue.py',
     f'{HOME}/sec/ledger/gh_snapshot.py': 'ops/tools/gh_snapshot.py',
     f'{HOME}/sec/ledger/gh_snapshot_loop.sh': 'ops/tools/gh_snapshot_loop.sh',
