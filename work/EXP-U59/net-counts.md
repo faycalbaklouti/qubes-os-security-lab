@@ -2,7 +2,7 @@
 
 ## 1. Minimal Templates — Steady-State FirewallVM (`perf2bm`, KSM off, dom0 `boot_id=2b9452b8-8c8e-474c-81a2-e988c10e27da`)
 
-Client rules (`e2e-exp-u59-cli`, `debian-13-xfce`): accept `203.0.113.10/32` TCP `8080`, `203.0.113.10/32` UDP `9999`, `specialtarget=dns`, `<public-ip>/128` TCP `8080`, `<public-ip>/128` UDP `9999`, drop the rest. Probe: 10 rounds per flow + 5 ICMP / ICMPv6 echo requests per target. Counts from uplink `tcpdump` `.pcap`.
+Client rules (`e2e-exp-u59-cli`, `debian-13-xfce`): accept `203.0.113.10/32` TCP `8080`, `203.0.113.10/32` UDP `9999`, `specialtarget=dns`, `2001:db8:113::10/128` TCP `8080`, `2001:db8:113::10/128` UDP `9999`, drop the rest. Probe: 10 rounds per flow + 5 ICMP / ICMPv6 echo requests per target. Counts from uplink `tcpdump` `.pcap`.
 
 | Run | Template (packages) | Guest `boot_id` | Allow v4 TCP 8080 | Allow v4 UDP 9999 | Allow v4 DNS UDP | Allow v4 DNS TCP | Allow v6 TCP 8080 | Allow v6 UDP 9999 | Block v4 TCP (forb / same) | Block v4 UDP (forb / same) | Block v4 DNS (UDP / TCP) | Block v4 ICMP (forb / allow) | Block v6 TCP (forb / same) | Block v6 UDP (forb / same) | Block v6 DNS (UDP / TCP) | Block v6 ICMPv6 (forb / allow) | Pcap |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|

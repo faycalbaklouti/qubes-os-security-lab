@@ -24,7 +24,7 @@ NO  ACTION  HOST         PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  C
 3   drop    -            -         -        -               -          -       -
 ```
 
-| Rules | `https://example.com/` | `https://www.fsf.org/` | lookup of a fresh name through the qube's resolver | the same lookup sent to <public-ip> | `ping 192.0.2.77` |
+| Rules | `https://example.com/` | `https://www.fsf.org/` | lookup of a fresh name through the qube's resolver | the same lookup sent to 9.9.9.9 | `ping 192.0.2.77` |
 |---|---|---|---|---|---|
 | default (allow all) | 200 | 200 | leaves sys-net | leaves, answered | 2 echo requests leave |
 | limited in the tab | 200 | blocked | leaves sys-net | blocked | 2 echo requests leave |

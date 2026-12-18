@@ -22,9 +22,9 @@ cat > /root/traffic.sh <<'EOF'
 i=0
 while :; do
   i=$((i+1))
-  printf 'IF10-6829 seq=%d t=%s\n' "$i" "$(date -u +%T)" > /dev/udp/<public-ip>/9999
+  printf 'IF10-6829 seq=%d t=%s\n' "$i" "$(date -u +%T)" > /dev/udp/9.9.9.9/9999
   if (( i % 2 == 0 )); then
-    code=$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://<public-ip>/)
+    code=$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://1.1.1.1/)
     echo "$(date -u +%T) seq=$i http=$code"
   fi
   sleep 1

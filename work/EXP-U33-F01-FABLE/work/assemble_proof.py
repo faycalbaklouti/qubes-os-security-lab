@@ -136,7 +136,7 @@ def main_folder():
         "\n"
     )
     put(f"{MAIN}/reference-change.diff", header + read(f"{LANE}/work/fix/ref-pin-abc.diff"))
-    for src, dst in [("control-stock-<public-ip>.log", "control.log"), ("before-stock-<public-ip>-attack.log", "shipped-driver.log"),
+    for src, dst in [("control-stock-9.1.0.0.log", "control.log"), ("before-stock-<public-ip>-attack.log", "shipped-driver.log"),
                      ("reverted-stock-<public-ip>-attack.log", "shipped-driver-again.log")]:
         text = read(f"{LANE}/ev/ver-pub-files/logs/{src}")
         for a, b in EARLIER_MAP:

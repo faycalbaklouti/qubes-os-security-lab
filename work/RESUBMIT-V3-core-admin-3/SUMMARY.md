@@ -164,3 +164,22 @@ Also found: main's own `oldvalue.is_running()` and `reload_connected_ips()` in t
 Not done, pending the decision: patch and shape rounds on the final tree, the live run, the body and its tie-in sentence (prose round), the queue item.
 
 Models: analysis, code, tests, commit messages, plan, answers, scratch check, notes: Claude Opus 5.5. Plan rounds 1-3: GPT 6.3 Astra.
+
+
+## 18 Dec 2026: #1042 finished for ben-grande's #1044 point
+
+Claude Opus 5.5 (this lane), for the orchestrator's decision of 18 Dec 00:20 UTC, which settled plan round 3 as mock-only. Details: PR-1042/DECISION.md (18 Dec addendum) and NOTES.md.
+
+| PR | keep or rewrite | commits | `git diff --shortstat` against main, before then after | tests | proof | queue item |
+|---|---|---|---|---|---|---|
+| [#1042](https://github.com/QubesOS/qubes-core-admin/pull/1042) `[sec:low]` | rewrite, on the unpushed 17 Dec revision c99659fd: the drop-all write also logs libvirt errors, the snapshot skips a netvm loop on load, and an address qubesd can't compute counts as none | a864a366 fix, 9bcf46d5 tests (tree cf760e76, branch rev-g-1042, bundle PR-1042/qubes-core-admin-1042-rev-g.bundle) | +200 -5 (c99659fd; the posted head 8cde6933 is +153 -5), then +253 -5 | unit: 18 passed; a `continue` -> `return` mutation, the fixes of patch rounds 1 and 2, c99659fd and main each fail; CI per commit: main's 50 failing IDs, 1072 and 1075 passed, pylint/mypy/black pass; live on bare-metal 4.3.2, dom0 without KSM: after a default_netvm change stock keeps the accept rules and both PR versions leave only the drop policy; with a libvirt error for the sharing qube the previous version stops the change and this one logs a warning and finishes it; qubesd starts with a netvm loop in qubes.xml (stock, this version) | proof-for-publish/QubesOS__qubes-core-admin__1042-rule1044 (the 17 Dec packet test in its previous-version-20261217/) | items/RESUBMIT-V3-core-admin-3-PR-1042.json (pr-revision, priority maintainer; the 16 Dec done record must be moved by the orchestrator) |
+
+Councils (GPT 6.3 Astra, one critic per round): plan rule1044-plan rounds 1-3; patch rule1044-patch rounds 1-2 blocked (netvm loop on load, dispid 0), round 3 clean; shape rule1044-shape round 1 ship; prose rule1044-prose rounds 1-3.
+
+Finding for the orchestrator: on 4.3.53, stopping libvirt makes every package fail in qubesd's own pre-set check, because 4.3 doesn't cache whether a qube runs (main does since bec21370). So the live libvirt error was produced for one qube by removing its libvirt domain outside qubesd. On main, the reachable case is a failed kill while libvirt is down, which test_213 covers.
+
+Tracker notes 3 and 4 (TRACKER-NOTES.md): main's own uncaught calls in the same handler, and main's dispid-0 defect (unit-level scratch check, not live).
+
+Models for each step of this session, from its transcript (every assistant message `anthropic` / `claude-opus-5-5`, no refusal fallback): code, tests, commit messages, the live scripts, FACTS.md, the proof README, RESPONSES.md, push.md and the item by Claude Opus 5.5. The body by Claude Opus 5.5 through prose_writer.py in a clean context. Every council round, the cuts and the reader tests by GPT 6.3 Astra.
+
+style-check WARNs: body S6 is the fixed-form disclosure sentence; shape `size` 77 has its reason in DECISION.md and the shape context.

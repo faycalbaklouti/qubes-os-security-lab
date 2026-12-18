@@ -68,7 +68,7 @@ routes() {
 
 step() { local t0=$(date +%s.%N); echo "### $(hm) $*"; eval "$@"; local rc=$?; printf '    exit code %d after %.1f s\n' $rc $(echo "$(date +%s.%N) - $t0" | bc); return $rc; }
 
-traffic() { qvm-run -q -u root "$1" '(setsid bash -c "while :; do echo test > /dev/udp/<public-ip>/9999 2>/dev/null; sleep 1; done" </dev/null >/dev/null 2>&1 &)'; }
+traffic() { qvm-run -q -u root "$1" '(setsid bash -c "while :; do echo test > /dev/udp/9.9.9.9/9999 2>/dev/null; sleep 1; done" </dev/null >/dev/null 2>&1 &)'; }
 
 # HTTP from the guest to a net qube's gateway address (the server runs in every net qube on port 8000)
 curl_gw() { local vm=$1 n=$2; qvm-run -p -u root "$vm" "curl -s -m 5 -o /dev/null -w '%{http_code}' http://${GW[$n]}:8000/" 2>/dev/null; }
@@ -88,7 +88,7 @@ capture() {
   shift 2
   for n in "$@"; do for q in $QUBES; do cnt_setup $n ${IP[$q]} >/dev/null; before[$n/$q]=$(cnt_read $n ${IP[$q]}); done; done
   sleep $secs
-  echo "  $(hm) capture $label: UDP packets to <public-ip>:9999 arriving in each net qube during $secs s, by sending qube"
+  echo "  $(hm) capture $label: UDP packets to 9.9.9.9:9999 arriving in each net qube during $secs s, by sending qube"
   for n in "$@"; do
     line=$(printf '    in %-16s' "$n")
     for q in $QUBES; do

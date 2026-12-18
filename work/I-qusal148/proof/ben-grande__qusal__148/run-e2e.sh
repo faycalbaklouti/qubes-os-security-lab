@@ -44,7 +44,7 @@ echo; echo "# A. qvm-wireguard"
 mk e2e-I-wg
 run qvm-start e2e-I-wg || exit 1
 qvm-run -q -u root --no-gui e2e-I-wg 'mkdir -p /etc/wireguard'
-for ep in "vpn.example.com:51820" "Endpoint=198.51.100.7:51820" "[<public-ip>]:51820" "0.0.0.0/0:1-65535"; do
+for ep in "vpn.example.com:51820" "Endpoint=198.51.100.7:51820" "[2001:db8::1]:51820" "0.0.0.0/0:1-65535"; do
   case "$ep" in
     Endpoint=*) line="$ep";;
     *) line="Endpoint = $ep";;

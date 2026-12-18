@@ -1,0 +1,93 @@
+# <a name="dom0-window-managers-xfwm4-i3-awesome-qubes-gui-daemon-screensaver-list-xorg-qubes_drv-input-proxy-event10-sudoers-and-qui-markup-escaping-non-qsb"></a>Qube popups can show above the lock screen, plus window-manager, GUI and markup fixes in dom0
+
+On Qubes OS 4.3, qube popups can appear above the xfce4-screensaver lock screen. The GUI daemon recognises only `xscreensaver` by default. The fix is in the open [qubes-gui-daemon#201][gd201]. This page's patch only extends the list, which isn't enough. 
+
+The review found no security vulnerability under the Qubes threat model. Only dom0's own `qubes-guid` writes `_QUBES_LABEL` and `_QUBES_VMNAME`, so the window-manager items are dom0 defence in depth, `i3` and `awesome` are optional, and the rest are GUI and Xorg reliability fixes. A locked screen should hide every qube window. In `awesome`, a `black`-labelled qube's border looks like dom0's.
+
+| Status | 18 December 2026 |
+|---|---|
+| Severity | LOW: defence in depth, UI hygiene and reliability. The lock-screen fix went upstream tagged `[bug:mid]`. |
+| Threat model | Outside the QSB bar: dom0 defence in depth, optional window managers, and GUI and Xorg reliability |
+
+| Upstream | Lock-screen fix: pull request open. The window-manager patches not sent. |
+| Fix | Patches in this repository, and the pull request for the lock screen |
+| Workaround | None |
+
+## <a name="summary-of-verified-fixes"></a>What goes wrong
+
+### Qube popups can show above the lock screen
+
+`qubes-gui-daemon` keeps qube popups below a dom0 override-redirect window whose `WM_CLASS` name is in its `screensaver_names` list. The default list had only `xscreensaver`, and left out Qubes 4.3's default `xfce4-screensaver`, as well as `i3lock` and `kscreenlocker_greet`. This page's patch adds the three names. 
+
+The live test for [qubes-gui-daemon#201][gd201] ran on real hardware with Qubes OS 4.3.2, `xfwm4` and xfce4-screensaver. A qube mapped a popup for 50 ms every 100 ms. On `main`, the popup was above the blank lock screen in every mapped sample and showed in 143 of 5,270 frames. With only the list fix, it was still above in 6,486 of 15,001 samples. A remapped popup is often already below the locker, `restack_windows()` stops at the popup and misses the screensaver, and `handle_map()` then raises the popup above the lock screen. With the second commit's full-stack search, the popup was above the locker in 0 of 18,209 samples ([proof][p201]).
+
+The patch also resets `static` `data` in `load_png()`, checks for a NULL `XGetImage()` in `trayicon.c`, and fixes the `shm_segsz_mfns()` underflow and the `!xc_hnd` check in `shmoverride.c`.
+
+### Window managers
+
+| Window manager | Fix |
+|---|---|
+| `xfwm4` (`4.18` and `4.20`) | A fail-closed border fallback for windows that aren't dom0's, and fixes for `XFree` and decoration leaks |
+| `i3` | `client.background` parser support (`9 -> 0` config errors), a custom-label fallback, and the unnamed `[vmname]` title prefix |
+| `i3-settings-qubes` | An exact `_QUBES_VMNAME` property query, and the argument order of `insert()` in `qubes-i3status` |
+| `awesome` | Distinct border colours for dom0 windows and for `black`-labelled qubes, which shared `#000000` |
+
+### GUI agent and input proxy
+
+`qubes-gui-agent-linux` gets fixes for the enqueue order of the grant FIFO for oversized windows, an `atoms` leak, and short-read and `EINTR` handling in `process_request()`. The `qubes-input-proxy` sudoers rule (`qubes-app-linux-input-proxy`) rejected `event10` and higher. The patch permits `/dev/input/event10`–`event999` and fixes `src/common.c`.
+
+### Markup escaping in the Qubes tools
+
+`qubes-desktop-linux-manager` (`qui`) escapes residual Pango markup in `VMWithIcon`, `AttachWidget`, `device_description()` and `DomainTray`, and fixes the `RemoteVM` `QubeClass` and `RowWrapper.__lt__`. `qubes-manager` escapes `action_killvm_triggered`, `finish_changes` and `handle_exception`. `qubes-desktop-linux-menu` fixes an `old_disable_recent` typo, and `qubes-video-companion` fixes the uninstalled dev script `WebcamFormats`.
+
+## <a name="am-i-affected-read-only-check-in-dom0"></a>Am I affected?
+
+Run this read-only check in dom0:
+
+```bash
+rpm -q xfwm4 qubes-gui-daemon qubes-desktop-linux-manager qubes-input-proxy
+```
+
+The lock-screen problem concerns Qubes OS 4.3 with its default xfce4-screensaver.
+
+## Fix and how it was tested
+
+The [22 patches](../../patches/verified/saturation/s4-dom0-wm-gui/) cover 11 repositories. `qubes-manager-{main,r43}.patch` stacks after [`frontiers/qubes-manager-{main,r43}.patch`](../../patches/verified/frontiers/README.md). The audit covered all 23 dom0 window-manager, lock-screen, X11 and GUI repositories ([coverage ledger](../../verification/verified-patches/saturation/coverage-ledgers/s4-dom0-wm-gui-coverage.md)), and found 12 of them clean.
+
+The tests used real `Xorg 21.1.23` (`qubes_drv.so`), `xfwm4 4.18.0` and `4.20.0`, `qubes-guid` and `shmoverride.so` (`-O2 -Wall -Wextra -Werror`, `0` `-Wno-*` flags), ASan/UBSan `i3 4.25.1` (`9 -> 0` parse errors), `awesome 4.3`, `sudo 1.9.17` (`visudo -c`), GTK3/Pango, and PyQt6 (`24/24` pristine and stacked `git am --whitespace=error` combinations).
+
+The hostile review caught four regressions in the first version of the patches: `qubes_drv` mouse axis scaling, `xfwm4` dom0 window titles, `qubes-guid` `-Werror=clobbered`, and cold-X `awesome` styling. All four were verified fixed on the real compiled components, with zero `-Wno-*` flags.
+
+## Upstream
+
+| Finding | State on 17 December 2026 |
+|---|---|
+| Lock-screen popups | [qubes-gui-daemon#201][gd201] is open. It was opened on 13 December 2026, and its rebased branch was tested on 17 December ([proof][p201]). |
+| Window managers | Not sent: no user or security impact shown, and marmarek asked on [qubes-vmm-xen#230][vmmxen230] that we not send minor pull requests |
+| Device names in `qui-devices` | A related escaping fix went upstream with [Advisory 03][a03] as [qubes-issues#11384][i11384] and [qubes-desktop-linux-manager#366][dlm366], both open |
+| The rest | No submission recorded |
+
+## <a name="program-counter-pc--rip-control-proof--verification"></a>Control-flow check
+
+These GUI daemon and window-manager bugs affect window borders or clipboard state, or cause a clean `exit(1)`. None corrupts memory or controls the instruction pointer (`RIP`) before or after the fixes (`PC_CONTROLLED = 0`).
+
+[collapsed: Results, proof files and command to repeat the check]
+
+## Corrections to this page
+
+Correction, 18 December 2026: this page described the problem as a popup flicker of up to 2 ms. The live test for qubes-gui-daemon#201 showed qube popups above the xfce4-screensaver lock screen, and that the list fix alone is not enough.
+
+The first version's claim of a 3-byte out-of-bounds read in `i3` was retracted, because `libxcb` pads replies to at least 36 bytes.
+
+## Review records
+
+[collapsed: The hostile review (link)]
+
+[gd201]: https://github.com/QubesOS/qubes-gui-daemon/pull/201
+[p201]: ../../proofs/QubesOS__qubes-gui-daemon__201-rebase/README.md
+[vmmxen230]: https://github.com/QubesOS/qubes-vmm-xen/pull/230
+[a03]: 03-MEDIUM-firstboot-usb-keyboard-ignored-whonix-kicksecure-and-dom0-fixes.md
+[i11384]: https://github.com/QubesOS/qubes-issues/issues/11384
+[dlm366]: https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366
+
+Models used: finding and patches by models the records don't name, review by Claude Opus 5.5, text by Claude Opus 5.5.

@@ -20,7 +20,7 @@ A bare-metal Qubes OS 4.3.2 host (KSM off; the test is functional, so timing and
 
 Throwaway qubes, named by role here (the logs carry their unique names, prefixed `e2e-r1029-`): `uplink` (a net qube without uplink, so no packet leaves the host), `net-a` and `net-b` (net qubes behind it, each running an HTTP server on port 8000 for the guest to reach), `test-hvm` (the issue's Linux reproducer: an HVM of the Fedora 44 template with `xen_emul_unplug=ide-disks module_blacklist=xen_netfront`, so the guest drives the emulated rtl8139 and takes its address from the stubdomain's DHCP server, as an OS without PV drivers does; standard stubdomain image), `test-hvm-full` (the same with the `stubdom-qrexec` feature, so it uses the full image), `test-hvm-pv` (an HVM whose PV driver unplugs the emulated NIC at boot), `test-pvh` and `test-pv`.
 
-The guest sends one UDP packet per second to <public-ip>:9999; an nftables counter per sending qube in each net qube counts what arrives during 20 s (the net qubes have no tcpdump). After each change the test records `xl network-list` of the guest and of its stubdomain, the stubdomain's `device/vif` xenstore entries, the routes and neighbour entries for the guest's address in both net qubes, flushes the guest's ARP cache, fetches a page from the new net qube's gateway address and from the uplink qube two hops away, and renews the DHCP lease. Scripts: `scripts/` (`run.sh` runs the arms under the host's test lock, `r1029.sh` the scenarios, `guest-setup.sh` inside the guest).
+The guest sends one UDP packet per second to 9.9.9.9:9999; an nftables counter per sending qube in each net qube counts what arrives during 20 s (the net qubes have no tcpdump). After each change the test records `xl network-list` of the guest and of its stubdomain, the stubdomain's `device/vif` xenstore entries, the routes and neighbour entries for the guest's address in both net qubes, flushes the guest's ARP cache, fetches a page from the new net qube's gateway address and from the uplink qube two hops away, and renews the DHCP lease. Scripts: `scripts/` (`run.sh` runs the arms under the host's test lock, `r1029.sh` the scenarios, `guest-setup.sh` inside the guest).
 
 The qubesd journal had no unhandled exception in any arm.
 
@@ -57,7 +57,7 @@ Stock packages (`logs/run1/repro-before/dom0.log`):
 ### 20:05:05 qvm-prefs test-hvm netvm net-b
     exit code 0 after 10.2 s
     test-hvm-dm   stubdomain domid 4309 vif: backend-domid=4290 state=4   device/vif: [0 ]
-  20:05:37 capture 2-after-netvm-fwb: UDP packets to <public-ip>:9999 arriving in each net qube during 20 s, by sending qube
+  20:05:37 capture 2-after-netvm-fwb: UDP packets to 9.9.9.9:9999 arriving in each net qube during 20 s, by sending qube
     in net-a    hvm=20
     in net-b    hvm=0
 ```
@@ -68,14 +68,14 @@ Both changes (`logs/run1/repro-fix/dom0.log`; `net-a` is domid 4290, `net-b` 429
 ### 20:21:45 qvm-prefs test-hvm netvm net-b
     exit code 0 after 10.3 s
     test-hvm-dm   stubdomain domid 4323 vif: backend-domid=4291 state=4   device/vif: [0 ]
-  20:22:17 capture 2-after-netvm-fwb: UDP packets to <public-ip>:9999 arriving in each net qube during 20 s, by sending qube
+  20:22:17 capture 2-after-netvm-fwb: UDP packets to 9.9.9.9:9999 arriving in each net qube during 20 s, by sending qube
     in net-a    hvm=0
     in net-b    hvm=20
     curl http://10.137.0.14:8000/ (net-b gateway): 200; http://10.137.0.12:8000/ (uplink qube, two hops): 200
 ### 20:22:20 qvm-prefs test-hvm netvm ''
     exit code 0 after 10.3 s
     test-hvm-dm   stubdomain domid 4323 vif:  device/vif: []
-  20:22:53 capture 3-after-netvm-none: UDP packets to <public-ip>:9999 arriving in each net qube during 20 s, by sending qube
+  20:22:53 capture 3-after-netvm-none: UDP packets to 9.9.9.9:9999 arriving in each net qube during 20 s, by sending qube
     in net-a    hvm=0
     in net-b    hvm=0
 ```
@@ -103,14 +103,14 @@ Decisive lines, both changes (`logs/run2/repro-fix/dom0.log`):
 ### 20:58:14 qvm-prefs test-hvm netvm net-b
     exit code 0 after 10.3 s
     test-hvm-dm   stubdomain domid 4354 vif: backend-domid=4348 state=4   device/vif: [0 ]
-  20:58:46 capture 2-after-netvm-fwb: UDP packets to <public-ip>:9999 arriving in each net qube during 20 s, by sending qube
+  20:58:46 capture 2-after-netvm-fwb: UDP packets to 9.9.9.9:9999 arriving in each net qube during 20 s, by sending qube
     in net-a    hvm=0
     in net-b    hvm=21
     curl http://10.137.0.14:8000/ (net-b gateway): 200; http://10.137.0.12:8000/ (uplink qube, two hops): 200
 ### 20:58:49 qvm-prefs test-hvm netvm ''
     exit code 0 after 10.3 s
     test-hvm-dm   stubdomain domid 4354 vif:  device/vif: []
-  20:59:21 capture 3-after-netvm-none: UDP packets to <public-ip>:9999 arriving in each net qube during 20 s, by sending qube
+  20:59:21 capture 3-after-netvm-none: UDP packets to 9.9.9.9:9999 arriving in each net qube during 20 s, by sending qube
     in net-a    hvm=0
     in net-b    hvm=0
 ```
@@ -120,7 +120,7 @@ Stock packages again (`logs/run2/repro-reverted/dom0.log`):
 ```
 ### 21:12:50 qvm-prefs test-hvm netvm net-b
     test-hvm-dm   stubdomain domid 4372 vif: backend-domid=4347 state=4   device/vif: [0 ]
-  21:13:23 capture 2-after-netvm-fwb: UDP packets to <public-ip>:9999 arriving in each net qube during 20 s, by sending qube
+  21:13:23 capture 2-after-netvm-fwb: UDP packets to 9.9.9.9:9999 arriving in each net qube during 20 s, by sending qube
     in net-a    hvm=20
     in net-b    hvm=0
 ```

@@ -62,7 +62,7 @@ The patches are [`onion-grater-main.patch`](../../patches/verified/frontiers/oni
 
 The patches were tested on upstream `HEAD`s in Debian `trixie` containers: onion-grater `83b5829` (`3:14.4-1`), sdwdate `3587cf4` (`3:29.6-1`) and qubes-whonix `a5f1775` (`1:25.8-1`). They were not live-tested in the lab's `sys-whonix`, which carried the older `3:14.1-1`, `3:28.5-1` and `1:25.0-1` packages.
 
-The container suites used real `tor <version>`, `python3-stem 1.8.2`, `requests 2.32.3`, `mount --bind` and OpenSSH 10.0. They passed `28/28` onion-grater tests and `30/30` adapted hostile checks, `6/6` sdwdate tests and `28/28` qubes-whonix tests ([build summary](../../verification/verified-patches/frontiers/build-whonix-frontier-SUMMARY.md)).
+The container suites used real `tor 0.4.9.15`, `python3-stem 1.8.2`, `requests 2.32.3`, `mount --bind` and OpenSSH 10.0. They passed `28/28` onion-grater tests and `30/30` adapted hostile checks, `6/6` sdwdate tests and `28/28` qubes-whonix tests ([build summary](../../verification/verified-patches/frontiers/build-whonix-frontier-SUMMARY.md)).
 
 Unlike this repository's patch, upstream [#16][og16] has no profile option: each remote client gets upload events only for the onion services it added, and lookup events only for the addresses it looked up. Tor doesn't say which connection caused a lookup, so a workstation that looked up an address still sees later lookups of the same address by other workstations.
 

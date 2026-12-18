@@ -4,7 +4,7 @@ The second commit filters `HS_DESC` events per client. Tor sends every `HS_DESC`
 
 A remote client now gets only events for onion services it added with `ADD_ONION`, plus lookup events (`REQUESTED`, `RECEIVED`, `FAILED`, `HS_DESC_CONTENT`) for addresses it asked for with an `HSFETCH` that Tor accepted. That is what Bisq 2, Haveno and OnionShare wait for. Local clients and `--complain` are unchanged.
 
-Tested with a harness that runs the real onion-grater against a mock Tor (28/28), and live with tor <version> on the public network in a container, with two control clients told apart by source address. Not tested on a real Whonix gateway or with the real apps. `onion-grater-tests` (96/96) and `onion-grater-tests-e2e` (15/15) still pass, but they don't cover event filtering.
+Tested with a harness that runs the real onion-grater against a mock Tor (28/28), and live with tor 0.4.9.15 on the public network in a container, with two control clients told apart by source address. Not tested on a real Whonix gateway or with the real apps. `onion-grater-tests` (96/96) and `onion-grater-tests-e2e` (15/15) still pass, but they don't cover event filtering.
 
 One limit remains: after an accepted `HSFETCH` of an address, a client also sees later lookup events for it caused by other workstations, as long as it's among its last 1000 lookups. A rejected descriptor upload uses the same `FAILED` format as a failed lookup, so such a client would see that too.
 

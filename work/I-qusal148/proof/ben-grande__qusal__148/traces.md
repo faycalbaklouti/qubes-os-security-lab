@@ -69,7 +69,7 @@ NO  ACTION  HOST             PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIR
 1   accept  198.51.100.7/32  tcp       51820    -               -          -       -
 2   drop    -                -         -        -               -          -       -
 
-## A: 'Endpoint = [<public-ip>]:51820' with qvm-wireguard from main
+## A: 'Endpoint = [2001:db8::1]:51820' with qvm-wireguard from main
 $ qvm-wireguard e2e-I-wg
 Running 'test' on e2e-I-wg
 Running 'cp' on e2e-I-wg
@@ -79,7 +79,7 @@ $ qvm-firewall e2e-I-wg list
 NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
 0   accept  -     -         -        -               -          -       -
 
-## A: 'Endpoint = [<public-ip>]:51820' with qvm-wireguard from pr
+## A: 'Endpoint = [2001:db8::1]:51820' with qvm-wireguard from pr
 $ qvm-wireguard e2e-I-wg
 Running 'test' on e2e-I-wg
 Running 'cp' on e2e-I-wg
@@ -88,8 +88,8 @@ e2e-I-wg: command failed with code: 127
 exit status: 127 (non-zero after the firewall step only means wg-quick is missing)
 $ qvm-firewall e2e-I-wg list
 NO  ACTION  HOST             PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
-0   accept  <public-ip>/128  udp       51820    -               -          -       -
-1   accept  <public-ip>/128  tcp       51820    -               -          -       -
+0   accept  2001:db8::1/128  udp       51820    -               -          -       -
+1   accept  2001:db8::1/128  tcp       51820    -               -          -       -
 2   drop    -                -         -        -               -          -       -
 
 ## A: 'Endpoint = 0.0.0.0/0:1-65535' with qvm-wireguard from main

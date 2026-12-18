@@ -364,7 +364,7 @@ drop 1-1024 + accept, port=22: is_blocked=False (expected True)
 conntrack_get_connections on ICMP+GRE+6in4: set()
 
 === TEST C2C: conntrack_get_connections() + is_blocked() DNAT DNS mismatch ===
-con=(udp, 10.139.1.1, 53), dns_addresses=[<public-ip>, <public-ip>], drop specialtarget=dns -> is_blocked=False (expected True)
+con=(udp, 10.139.1.1, 53), dns_addresses=[1.1.1.1, <public-ip>], drop specialtarget=dns -> is_blocked=False (expected True)
 
 === TEST C4: QubesWhonixExtension template switch & feature-set ===
 After template switch to whonix-workstation-18: tags={anon-vm, sdwdate-gui-client}, netvm=sys-firewall, default_dispvm=default-dvm

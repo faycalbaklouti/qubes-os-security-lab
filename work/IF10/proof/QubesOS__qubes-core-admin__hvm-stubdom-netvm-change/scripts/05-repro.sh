@@ -6,7 +6,7 @@ D=/root/test
 L=$D/run-$TAG; rm -rf $L; mkdir -p $L
 exec > >(tee -a $L/dom0.log) 2>&1
 HVM=test-hvm; A=test-fwa; B=test-fwb
-FILTER="udp port 9999 or (tcp port 80 and host <public-ip>)"
+FILTER="udp port 9999 or (tcp port 80 and host 1.1.1.1)"
 ts() { date -u +%H:%M:%S; }
 echo "== run-$TAG start $(date -u +%FT%TZ) host=$(hostname) boot_id=$(cat /proc/sys/kernel/random/boot_id)"
 rpm -q qubes-core-dom0 xen-runtime xen-hvm-stubdom-linux libvirt-daemon-driver-libxl; xl info | grep xen_version

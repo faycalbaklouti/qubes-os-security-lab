@@ -1,0 +1,1 @@
+REPLACE "Priority is the `[kind:priority]` tag of the report, or its planned tag when the report isn't sent yet." WITH "Priority is the report's `[kind:priority]` tag, or the planned tag for unsent reports." because this removes the repeated explanation while preserving how unsent reports are rated.

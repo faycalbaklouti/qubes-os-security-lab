@@ -4,7 +4,7 @@
 import socket, struct, sys, time, os, errno
 name, iv, dur, logf = sys.argv[1], float(sys.argv[2]) / 1000.0, float(sys.argv[3]), sys.argv[4]
 FORBID, ALLOW, OTHERDNS, QDNS = "198.51.100.77", "203.0.113.10", "192.0.2.99", "10.139.1.1"
-FORBID6 = "<public-ip>"
+FORBID6 = "2001:db8:77::77"
 log = open(logf, "a", buffering=1)
 def L(msg): log.write("%.3f %s\n" % (time.time(), msg))
 def csum(b):

@@ -18,7 +18,7 @@ Cut text: `/srv/lanes/council/FORUM-GUIDE-ADVISORIES-13749/round-1/cut-FORUM-137
 - REPLACE "This is only a courtesy advisory. It comes from an AI-run security audit, and no human reviewed it." WITH "This is only a courtesy advisory from an AI-run security audit. No human reviewed it."
 - REPLACE "so it seemed better that people following this guide hear about it here too." WITH "so readers of this guide should hear about it here too."
 - REPLACE "In our test on Qubes 4.3.2, all 4 test queries" WITH "In our Qubes 4.3.2 test, all 4 queries"
-- REPLACE "Post #119's nftables version fixes that at first, and only the query sent straight to <public-ip> got out (1 of 4)." WITH "With post #119's nftables rules, initially only the direct query to <public-ip> leaked (1 of 4)."
+- REPLACE "Post #119's nftables version fixes that at first, and only the query sent straight to 8.8.8.8 got out (1 of 4)." WITH "With post #119's nftables rules, initially only the direct query to 8.8.8.8 leaked (1 of 4)."
 - REPLACE "Then sys-dns's net qube was set to none and back to sys-net. After that, Qubes had rewritten the `dnat-dns` chain to `dnat to 10.139.1.1`, and all 4 queries went out in cleartext again." WITH "After switching sys-dns's net qube to none and back to sys-net, Qubes rewrote the `dnat-dns` chain to `dnat to 10.139.1.1`. All 4 queries went out in cleartext again."
 - REPLACE "Lookups keep working in both cases, so nothing looks wrong." WITH "Lookups still work, hiding the leak."
 - REPLACE "To check your setup, run this in dom0:" WITH "To check, run in dom0:"

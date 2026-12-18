@@ -6,7 +6,7 @@ say() { echo; echo "### $*"; }
 run() { echo "\$ $*"; "$@" < /dev/null; echo "[rc=$?]"; }
 ON=e2e-u54-onet; CL=e2e-u54-lin; UP=e2e-u54-fw
 ALLOWED=<public-ip>
-OTHER=<public-ip>
+OTHER=1.1.1.1
 fetch() { qvm-run -p $CL "curl -s -m 8 -o /dev/null -w '%{http_code}\n' --resolve www.openbsd.org:443:$ALLOWED https://www.openbsd.org/; echo \"allowed-address rc=\$?\"; curl -s -k -m 8 -o /dev/null -w '%{http_code}\n' https://$OTHER/; echo \"other-address rc=\$?\"" < /dev/null; }
 
 say "smoke test of the net qube role the template ships (the release says this role is not part of drop 1)"

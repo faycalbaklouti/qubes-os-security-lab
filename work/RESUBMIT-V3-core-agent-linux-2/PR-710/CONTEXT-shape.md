@@ -10,7 +10,7 @@ Three arms of the unit test: the test alone on main fails test_00 only; the fix 
 Live, bare-metal Qubes OS 4.3.2, RPMs from v4.3.48 plus the fix (runtime blobs equal to main's), official 4.3.48 and a
 control rebuild as the other arms; chain client -> net qube (IPv6 off) -> uplink qube sending Router Advertisements:
 - official and control: ip6 qubes forward policy accept, no qbs-filter; after the RA the net qube has a global
-  <public-ip> address and a default route via the uplink.
+  2001:db8:f5:: address and a default route via the uplink.
 - patched: qbs-filter loaded (input and forward policy drop); after the RA only the link-local address, no route.
 - all arms: client IPv4 through the net qube 2/2; rules added to ip6 qubes custom-input and custom-forward (rc 0); IPv6
   ping over a sit tunnel opened by the net qube 3/3; loading qubes-ipv6.nft afterwards removes qbs-filter (patched).

@@ -45,7 +45,7 @@ mk $P-wg
 run qvm-start $P-wg || exit 1
 qvm-run -q -u root --no-gui $P-wg 'mkdir -p /etc/wireguard'
 for line in "Endpoint = vpn.example.com:51820" "Endpoint=198.51.100.7:51820" \
-  "Endpoint = [<public-ip>]:51820" "Endpoint = 0.0.0.0/0:1-65535"; do
+  "Endpoint = [2001:db8::1]:51820" "Endpoint = 0.0.0.0/0:1-65535"; do
   qvm-run -q --no-gui $P-wg "printf '[Interface]\nPrivateKey = x\nAddress = 10.64.0.2/32\n\n[Peer]\nPublicKey = y\nAllowedIPs = 0.0.0.0/0\n$line\n' > /home/user/wireguard.conf"
   for v in main head new revA; do
     qvm-firewall $P-wg reset >/dev/null

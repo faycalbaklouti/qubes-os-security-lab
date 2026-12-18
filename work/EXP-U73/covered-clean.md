@@ -181,7 +181,7 @@ Both repositories were shallow-cloned on `aws2`, every file read line by line (1
 
 ## 3. Time-Sync Components & Matrix Arms Verified Clean / Working as Designed
 
-Environment: bare-metal Qubes OS 4.3.2 (`perf2bm`, dom0 `boot_id=2b9452b8-8c8e-474c-81a2-e988c10e27da`, KSM=0, `xen-hypervisor-4.19.6-7.fc41`, `qubes-core-dom0-4.3.53-1.fc41`, `qubes-core-admin-addon-whonix-4.3.7-1.fc41`, `whonix-gateway-18` `4.3.0-202607021547`, `whonix-workstation-18` `4.3.0-202607021744`, `sdwdate 3:28.5-1`, `whonix-firewall 3:18.9-1`, `helper-scripts 3:52.6-1`, `timesanitycheck 3:9.9-1`, `bootclockrandomization 3:8.1-1`, `tor <version>-1~d13.trixie+1`, `privleap 3:5.9-1`).
+Environment: bare-metal Qubes OS 4.3.2 (`perf2bm`, dom0 `boot_id=2b9452b8-8c8e-474c-81a2-e988c10e27da`, KSM=0, `xen-hypervisor-4.19.6-7.fc41`, `qubes-core-dom0-4.3.53-1.fc41`, `qubes-core-admin-addon-whonix-4.3.7-1.fc41`, `whonix-gateway-18` `4.3.0-202607021547`, `whonix-workstation-18` `4.3.0-202607021744`, `sdwdate 3:28.5-1`, `whonix-firewall 3:18.9-1`, `helper-scripts 3:52.6-1`, `timesanitycheck 3:9.9-1`, `bootclockrandomization 3:8.1-1`, `tor 0.4.9.11-1~d13.trixie+1`, `privleap 3:5.9-1`).
 
 | Component / Arm | Scope | Result | Verdict |
 |---|---|---|---|

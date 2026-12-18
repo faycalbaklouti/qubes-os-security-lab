@@ -29,7 +29,7 @@ The script ran the real files of six trees:
 |---|---|---|---|---|
 | `Endpoint = vpn.example.com:51820` (normal use) | accept vpn.example.com udp/tcp 51820, then drop | same | same | same |
 | `Endpoint=198.51.100.7:51820` (no spaces) | `Endpoint (IP:Port) not found`, firewall not changed | accept 198.51.100.7/32 | accept 198.51.100.7/32 | as `main` |
-| `Endpoint = [<public-ip>]:51820` | `line 55: ip: unbound variable` | accept <public-ip>/128 | accept <public-ip>/128 | as `main` |
+| `Endpoint = [2001:db8::1]:51820` | `line 55: ip: unbound variable` | accept 2001:db8::1/128 | accept 2001:db8::1/128 | as `main` |
 | `Endpoint = 0.0.0.0/0:1-65535` | accept any host, udp/tcp 1-65535 | refused | `Endpoint (IP:Port) not found or invalid`, firewall not changed | as `main` |
 | the WireGuard qube answers with two lines | passed to `qvm-firewall`, which refuses it; qube left paused, firewall empty | same as `main` | `Endpoint (IP:Port) not found or invalid`, qube not paused, firewall not changed | as `main` |
 | audiovm events delivered to the audio qube | none | (not run) | `property-set` on join, `property-pre-reset` on reset, `property-pre-set` (newvalue dom0) on leave | none |

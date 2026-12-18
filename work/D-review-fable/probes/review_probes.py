@@ -4,7 +4,7 @@
 Reuses the lane's MockTor/RawClient (tests/test_hsdesc_isolation.py) and the
 real onion-grater code, and adds the cases the lane's harness does not cover.
 The mock rejects HSFETCH arguments that are not 56 base32 characters with 513,
-like tor <version> (hs_parse_address_no_log: "Invalid length").
+like tor 0.4.9.15 (hs_parse_address_no_log: "Invalid length").
 
     python3 review_probes.py --lane-test /lane/tests/test_hsdesc_isolation.py \
         --og /path/usr/lib/onion-grater --profiles /path/examples --label fix

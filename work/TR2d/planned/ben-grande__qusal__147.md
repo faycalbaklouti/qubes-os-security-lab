@@ -32,7 +32,7 @@ Items 1 and 3 were run on bare-metal Qubes OS 4.3.2 with `main` (`ec65bd82`) and
 | Check | `main` | #148 |
 |---|---|---|
 | `Endpoint = 0.0.0.0/0:1-65535` | `accept` any host, udp and tcp `1-65535` | `Invalid Endpoint host/IPv4 address: 0.0.0.0/0` |
-| `Endpoint = [<public-ip>]:51820` | `line 55: ip: unbound variable` | `accept <public-ip>/128` udp/tcp 51820 |
+| `Endpoint = [2001:db8::1]:51820` | `line 55: ip: unbound variable` | `accept 2001:db8::1/128` udp/tcp 51820 |
 | No `DNS=`: client ping / TCP 443 / UDP 53 packets that leave the qube | 0 / 0 / 0 | 3 / 3 / 0 |
 
 <details><summary>qvm-firewall output on main for the 0.0.0.0/0 endpoint</summary>

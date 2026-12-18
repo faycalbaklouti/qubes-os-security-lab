@@ -29,7 +29,7 @@ forwarding stays blocked by qubes-firewall on the official package too).
 - Bare-metal Qubes OS 4.3.2. RPMs built from v4.3.48 plus the fix commit, and a control build of v4.3.48 alone, each in
   a throwaway clone of fedora-44-xfce; the official 4.3.48-1.fc44 template as the third arm. The three changed runtime
   files are identical on v4.3.48 and main.
-- Chain: client qube -> net qube with IPv6 off -> uplink qube that sends Router Advertisements for <public-ip>/64.
+- Chain: client qube -> net qube with IPv6 off -> uplink qube that sends Router Advertisements for 2001:db8:f5::/64.
 - Official and control: the net qube had the IPv6-enabled rules (ip6 qubes forward policy accept) and took a global
   address and a default route from the advertisements. With the fix: qbs-filter loaded, only the link-local address,
   no IPv6 default route.
@@ -46,7 +46,7 @@ Official package, net qube with IPv6 off, after the advertisements:
 ```
 table ip6 qubes {
 		type filter hook forward priority filter; policy accept;
-    inet6 <public-ip>/64 scope global dynamic mngtmpaddr proto kernel_ra 
+    inet6 2001:db8:f5:0:216:3eff:fe5e:6c00/64 scope global dynamic mngtmpaddr proto kernel_ra 
 default via fe80::fcff:ffff:feff:ffff dev eth0 proto ra metric 1024 expires 1793sec hoplimit 64 pref medium
 ```
 With the fix:

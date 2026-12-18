@@ -23,7 +23,7 @@
    - `Kicksecure/icon-pack-dist` (`bf066ffb617b0334705d3ee03318ad7697cca60f`, `3:5.4-1`, 57 files): **57/57 CLEAN** (static icons/packaging; 9 valid XML SVGs with 0 scripts, entities, or external URLs).
    - `Kicksecure/desktop-config-dist` (`f56c393e97f952ad47b3ed4414dec19073fec047`, `3:19.2-1`, 98 files): **0 cross-qube security findings**; 2 intra-VM/functional non-security findings (`EXP-U73-03`, `EXP-U73-04`); all remaining 93 files CLEAN.
 3. **Live Bare-Metal Time-Sync Matrix (`perf2bm`, KSM=0, dom0 `boot_id=2b9452b8-8c8e-474c-81a2-e988c10e27da`):**
-   - Host versions: `xen-hypervisor-4.19.6-7.fc41`, `qubes-core-dom0-4.3.53-1.fc41`, `qubes-core-admin-addon-whonix-4.3.7-1.fc41`, `whonix-gateway-18` `4.3.0-202607021547`, `whonix-workstation-18` `4.3.0-202607021744`, `sdwdate 3:28.5-1`, `whonix-firewall 3:18.9-1`, `helper-scripts 3:52.6-1`, `timesanitycheck 3:9.9-1`, `bootclockrandomization 3:8.1-1`, `tor <version>-1~d13.trixie+1`, `privleap 3:5.9-1`.
+   - Host versions: `xen-hypervisor-4.19.6-7.fc41`, `qubes-core-dom0-4.3.53-1.fc41`, `qubes-core-admin-addon-whonix-4.3.7-1.fc41`, `whonix-gateway-18` `4.3.0-202607021547`, `whonix-workstation-18` `4.3.0-202607021744`, `sdwdate 3:28.5-1`, `whonix-firewall 3:18.9-1`, `helper-scripts 3:52.6-1`, `timesanitycheck 3:9.9-1`, `bootclockrandomization 3:8.1-1`, `tor 0.4.9.11-1~d13.trixie+1`, `privleap 3:5.9-1`.
    - Local 3-authority, 3-relay, 3-onion Tor network on throwaway `sys-net` (`198.51.100.10`) with 3h production consensus windows (`valid-until = valid-after + 3h`). Note: bare-metal qubes have no internet; `TestingTorNetwork 0` confirmed on gateway in `probe_bwd_43200s_notest`.
 
 | Arm | Scenario | Gateway State | Workstation State | Curl over Tor | Classification |

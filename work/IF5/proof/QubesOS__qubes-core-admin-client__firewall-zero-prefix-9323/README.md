@@ -9,7 +9,7 @@
 
 ## Before vs. After Summary
 
-Topology: dual-stack 3-qube Xen network chain (`client -> firewall-vm -> upstream-vm` with `ipv6=1` enabled, HTTP servers listening on `[<public-ip>]:8080`, `198.51.100.10:8080`, and `198.51.100.11:8080`, `tcpdump` capturing on `firewall-vm`'s upstream `eth0` interface).
+Topology: dual-stack 3-qube Xen network chain (`client -> firewall-vm -> upstream-vm` with `ipv6=1` enabled, HTTP servers listening on `[2001:db8::10]:8080`, `198.51.100.10:8080`, and `198.51.100.11:8080`, `tcpdump` capturing on `firewall-vm`'s upstream `eth0` interface).
 
 | Check | Stock `4.3.36-1.fc41` | Patched `4.3.36-1.if5.fc41` |
 |---|---|---|

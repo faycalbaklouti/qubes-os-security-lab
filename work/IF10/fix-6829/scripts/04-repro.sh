@@ -23,9 +23,9 @@ cat > /tmp/if10-traffic.sh <<'EOF'
 i=0
 while :; do
   i=$((i+1))
-  printf 'IF10-6829 seq=%d t=%s\n' "$i" "$(date -u +%T)" > /dev/udp/<public-ip>/9999
+  printf 'IF10-6829 seq=%d t=%s\n' "$i" "$(date -u +%T)" > /dev/udp/9.9.9.9/9999
   if (( i % 2 == 0 )); then
-    code=$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://<public-ip>/)
+    code=$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://1.1.1.1/)
     echo "$(date -u +%T) seq=$i http=$code"
   fi
   sleep 1
@@ -34,7 +34,7 @@ EOF
 qvm-run -p -u root $HVM 'cat > /root/traffic.sh && chmod +x /root/traffic.sh && (setsid /root/traffic.sh > /root/traffic.log 2>&1 < /dev/null &); echo traffic started' < /tmp/if10-traffic.sh
 for q in $A $B sys-net; do
   echo "capture $q launched at dom0 $(date -u +%T.%N)"
-  qvm-run -p -u root $q "echo clock-in-$q \$(date -u +%T.%N); TZ=UTC timeout 75 tcpdump -n -l -i any 'udp port 9999 or (tcp port 80 and host <public-ip>)' 2>&1" > $L/cap-$q.txt 2>&1 &
+  qvm-run -p -u root $q "echo clock-in-$q \$(date -u +%T.%N); TZ=UTC timeout 75 tcpdump -n -l -i any 'udp port 9999 or (tcp port 80 and host 1.1.1.1)' 2>&1" > $L/cap-$q.txt 2>&1 &
 done
 sleep 3
 state

@@ -71,9 +71,9 @@ def test_endpoint_without_spaces(run):
 
 
 def test_ipv6_endpoint(run):
-    rc, accepts, _ = run(PEER + "Endpoint = [<public-ip>]:51820\n")
+    rc, accepts, _ = run(PEER + "Endpoint = [2001:db8::1]:51820\n")
     assert rc == 0
-    assert all("dsthost=<public-ip> dstports=51820 " in a for a in accepts) and len(accepts) == 2
+    assert all("dsthost=2001:db8::1 dstports=51820 " in a for a in accepts) and len(accepts) == 2
 
 
 def test_commented_endpoint_ignored(run):

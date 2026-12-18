@@ -1350,7 +1350,7 @@ sudo nft list table inet sysdns-failclosed     # must show redirect_dns (dnat ip
 sudo nft list chain ip qubes custom-input      # must show comment "sysdns-failclosed"
 ```
 
-Repeat the `tcpdump -nni eth0 port 53` check in `sys-net` while querying from a downstream qube (including a direct query `dig @<public-ip> example.com`, after re-attaching `sys-dns` to `sys-net`, and after stopping `dnscrypt-proxy` to verify lookups fail closed): **`0` cleartext DNS packets** from downstream qubes should leave `sys-net`. (Note: `dnscrypt-proxy` itself may send its own configured bootstrap queries from `sys-dns` at daemon startup if bootstrap resolvers use UDP/53.)
+Repeat the `tcpdump -nni eth0 port 53` check in `sys-net` while querying from a downstream qube (including a direct query `dig @8.8.8.8 example.com`, after re-attaching `sys-dns` to `sys-net`, and after stopping `dnscrypt-proxy` to verify lookups fail closed): **`0` cleartext DNS packets** from downstream qubes should leave `sys-net`. (Note: `dnscrypt-proxy` itself may send its own configured bootstrap queries from `sys-dns` at daemon startup if bootstrap resolvers use UDP/53.)
 
 ---
 

@@ -34,7 +34,7 @@ echo
 echo "################ ITEM 1: qvm-wireguard Endpoint parsing (dom0 script, real qvm-run / qvm-firewall)"
 inwg 'mkdir -p /etc/wireguard'
 for v in stock pr; do
-  for ep in '0.0.0.0/0:1-65535' '[<public-ip>]:51820' '198.51.100.7:51820'; do
+  for ep in '0.0.0.0/0:1-65535' '[2001:db8::1]:51820' '198.51.100.7:51820'; do
     echo
     echo "----- [$v] sys-wireguard returns: Endpoint = $ep"
     printf '[Interface]\nPrivateKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\nAddress = 10.66.0.2/32\n\n[Peer]\nPublicKey = BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=\nAllowedIPs = 0.0.0.0/0\nEndpoint = %s\n' "$ep" \

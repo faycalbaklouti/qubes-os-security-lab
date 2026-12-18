@@ -319,21 +319,21 @@ FAIL: test_01_stub_mode_multi_link_prefers_default_route (qubesagent.test_tools.
 Traceback (most recent call last):
   File "/srv/qubes-lab/runs/IF5/qubes-core-agent-linux/qubesagent/test_tools.py", line 208, in test_01_stub_mode_multi_link_prefers_default_route
     self.assertEqual(
-AssertionError: Lists differ: [IPv4Address('10.139.1.1'), IPv4Address('10.139.1.2'), I[41 chars].8')] != [IPv4Address('<public-ip>'), IPv4Address('<public-ip>')]
+AssertionError: Lists differ: [IPv4Address('10.139.1.1'), IPv4Address('10.139.1.2'), I[41 chars].8')] != [IPv4Address('1.1.1.1'), IPv4Address('8.8.8.8')]
 
 First differing element 0:
 IPv4Address('10.139.1.1')
-IPv4Address('<public-ip>')
+IPv4Address('1.1.1.1')
 
 First list contains 2 additional elements.
 First extra element 2:
-IPv4Address('<public-ip>')
+IPv4Address('1.1.1.1')
 
-+ [IPv4Address('<public-ip>'), IPv4Address('<public-ip>')]
++ [IPv4Address('1.1.1.1'), IPv4Address('8.8.8.8')]
 - [IPv4Address('10.139.1.1'),
 -  IPv4Address('10.139.1.2'),
--  IPv4Address('<public-ip>'),
--  IPv4Address('<public-ip>')]
+-  IPv4Address('1.1.1.1'),
+-  IPv4Address('8.8.8.8')]
 
 ======================================================================
 FAIL: test_03_foreign_mode_without_link_dns_reads_resolv_conf (qubesagent.test_tools.TestSetupDnatResolved.test_03_foreign_mode_without_link_dns_reads_resolv_conf)
@@ -341,16 +341,16 @@ FAIL: test_03_foreign_mode_without_link_dns_reads_resolv_conf (qubesagent.test_t
 Traceback (most recent call last):
   File "/srv/qubes-lab/runs/IF5/qubes-core-agent-linux/qubesagent/test_tools.py", line 247, in test_03_foreign_mode_without_link_dns_reads_resolv_conf
     self.assertEqual(
-AssertionError: Lists differ: [IPv4Address('10.139.1.1')] != [IPv4Address('<public-ip>')]
+AssertionError: Lists differ: [IPv4Address('10.139.1.1')] != [IPv4Address('9.9.9.9')]
 
 First differing element 0:
 IPv4Address('10.139.1.1')
-IPv4Address('<public-ip>')
+IPv4Address('9.9.9.9')
 
 - [IPv4Address('10.139.1.1')]
 ?               -----  ^ ^
 
-+ [IPv4Address('<public-ip>')]
++ [IPv4Address('9.9.9.9')]
 ?                 ^ ^^^
 
 

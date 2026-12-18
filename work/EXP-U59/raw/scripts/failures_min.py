@@ -51,7 +51,7 @@ def wait_up(name, timeout=180):
 
 def start_capture(tag):
     pcap = f"/tmp/u59-{tag}.pcap"
-    vm(UP, f"pkill -f 'tcpdump -nn -U -i any' 2>/dev/null || true; rm -f {pcap}; (timeout 240 tcpdump -nn -U -i any -w {pcap} 'host 203.0.113.10 or host 198.51.100.77 or host 198.51.100.53 or host 10.139.1.1 or host <public-ip> or host <public-ip> or host <public-ip>' >/dev/null 2>&1 &) ; sleep 2")
+    vm(UP, f"pkill -f 'tcpdump -nn -U -i any' 2>/dev/null || true; rm -f {pcap}; (timeout 240 tcpdump -nn -U -i any -w {pcap} 'host 203.0.113.10 or host 198.51.100.77 or host 198.51.100.53 or host 10.139.1.1 or host 2001:db8:113::10 or host 2001:db8:100::77 or host 2001:db8:100::53' >/dev/null 2>&1 &) ; sleep 2")
     return pcap
 
 
@@ -118,16 +118,16 @@ def stop_and_parse(tag, pcap, cli_ip4, cli_ip6, fw_ip4, fw_ip6):
                 counts["block_v4_tcp_80"] += 1
                 blocked = True
         else:
-            if dst_no_colon == "<public-ip>.9999":
+            if dst_no_colon == "2001:db8:113::10.9999":
                 counts["allow_v6_udp_9999"] += 1
                 allowed = True
-            elif dst_no_colon == "<public-ip>.5555":
+            elif dst_no_colon == "2001:db8:100::77.5555":
                 counts["block_v6_udp_5555"] += 1
                 blocked = True
-            elif dst_no_colon == "<public-ip>.53" and ("Flags [" not in rest):
+            elif dst_no_colon == "2001:db8:100::53.53" and ("Flags [" not in rest):
                 counts["block_v6_dns_udp"] += 1
                 blocked = True
-            elif dst_no_colon == "<public-ip>.80" and is_syn:
+            elif dst_no_colon == "2001:db8:100::77.80" and is_syn:
                 counts["block_v6_tcp_80"] += 1
                 blocked = True
         if blocked:

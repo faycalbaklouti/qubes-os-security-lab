@@ -1,0 +1,1972 @@
+diff --git a/proofs/QubesOS__qubes-issues__11377-11378/README.md b/proofs/QubesOS__qubes-issues__11377-11378/README.md
+index b3bf0792f..c163dfdf8 100644
+--- a/proofs/QubesOS__qubes-issues__11377-11378/README.md
++++ b/proofs/QubesOS__qubes-issues__11377-11378/README.md
+@@ -1,12 +1,42 @@
+-# qubes-core-qrexec harness and CI runs behind qubes-issues#11377 and #11378
++# qubes-issues#11377 and #11378: two qrexec patches tested in Fedora containers
+ 
+-Fedora 41 and 44 containers: ASan/UBSan harness with a 4096-byte ring, in-repo socket and policy tests before and after, full ./run-tests, fuzzers and pylint. Not a Qubes OS run.
++Both fixes were tested in Fedora 41 and 44 containers, not on Qubes OS. For [QubesOS/qubes-issues#11377](https://github.com/QubesOS/qubes-issues/issues/11377), patch 01 sends qrexec control messages over 4 KiB in parts. For [QubesOS/qubes-issues#11378](https://github.com/QubesOS/qubes-issues/issues/11378), patch 02 checks the tokens that `policy.RegisterArgument` writes. Both patches apply to qubes-core-qrexec `main` at `af105736`, and both containers gave the same results.
+ 
+-The files are copied verbatim from the test run's working directory (only lab host names, addresses and instance IDs would be replaced; paths like `/srv/qubes-lab/runs/...` are the lab's scratch directories).
++Neither patch is the current fix. As of 18 December 2026:
+ 
+-| File | Bytes |
+-|---|---|
+-| [`01-02-qrexec-fc41.log`](01-02-qrexec-fc41.log) | 278605 |
+-| [`01-02-qrexec-fc44.log`](01-02-qrexec-fc44.log) | 264510 |
+-| [`01-02-pylint-fc41.log`](01-02-pylint-fc41.log) | 9528 |
+-| [`01-02-pylint-fc44.log`](01-02-pylint-fc44.log) | 9518 |
++- Patch 01 went out as [QubesOS/qubes-core-qrexec#261](https://github.com/QubesOS/qubes-core-qrexec/pull/261), which was closed without merging on 16 December 2026. A live run of a reworked version showed why: with the change in dom0, a 4,500-byte call from another qube made a target qube with the official agent lose qrexec ([record](../QubesOS__qubes-core-qrexec__261-v3/README.md)).
++- Patch 02 went out as [QubesOS/qubes-core-qrexec#262](https://github.com/QubesOS/qubes-core-qrexec/pull/262), which is open. Its revision of 16 December checks each new rule with the policy parser instead and has [its own record](../QubesOS__qubes-core-qrexec__262-v3/README.md).
++
++## Result
++
++| Check | `main` | With the patch |
++|---|---|---|
++| Patch 01: a long request over a 4096-byte ring, with ASan and UBSan | the daemon exits | the request runs |
++| Patch 01: the two new socket tests | both time out (exit code 124) | both pass |
++| Patch 02: the new policy test | fails, for a reason unrelated to the bug | passes |
++
++Harness output for the first row:
++
++```text
++ASAN PRE-FIX: trigger_ok=False exec_ok=False cli_vm=-1 cli_dom0=125 daemon_rc=1
++ASAN POST-FIX: trigger_ok=True exec_ok=True cli_vm=126 cli_dom0=0 daemon_rc=None
++```
++
++The policy test failed on `main` only because the container had no `/run/qubes/policy.d`. The [re-run for #11378](../QubesOS__qubes-issues__11378/README.md) creates that directory and shows the real failure.
++
++With each patch, the repository's full `./run-tests` passed, the new tests included: 406 tests with patch 01 and 405 with patch 02. The patch 01 code builds with `-Wall -Wextra -Werror` for both backends, `BACKEND_VMM=xen` and the socket backend. Each of the repository's three fuzzers ran 100,000 times on that build without crashing. pylint reports no new message for either patch.
++
++## How it ran
++
++Each container checks out `main` at `af105736` three times: with only the new tests, with patch 01 and with patch 02. Before the qrexec build, the harness builds libvchan-xen from its commit `6a629c8` with one patch applied, "vchan: use IOCTL_EVTCHN_STATUS for peer checks in VMs". The logs have seven sections, from the build to pylint.
++
++## Files
++
++The files retain the test run's original contents and scratch paths. Only lab host names, addresses and instance IDs would have been replaced.
++
++- [`01-02-qrexec-fc41.log`](01-02-qrexec-fc41.log), 278605 bytes: the full run in the Fedora 41 container
++- [`01-02-qrexec-fc44.log`](01-02-qrexec-fc44.log), 264510 bytes: the same in Fedora 44
++- [`01-02-pylint-fc41.log`](01-02-pylint-fc41.log), 9528 bytes: pylint on `main` and with each patch, Fedora 41
++- [`01-02-pylint-fc44.log`](01-02-pylint-fc44.log), 9518 bytes: the same in Fedora 44
++
++Written with AI assistance: AI agents ran these tests, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+diff --git a/proofs/QubesOS__qubes-issues__11378/README.md b/proofs/QubesOS__qubes-issues__11378/README.md
+index 45a5e776d..0704d6a1d 100644
+--- a/proofs/QubesOS__qubes-issues__11378/README.md
++++ b/proofs/QubesOS__qubes-issues__11378/README.md
+@@ -1,19 +1,27 @@
+-# qubes-issues#11378: policy.RegisterArgument re-run (container with /run/qubes/policy.d, and a live dom0)
++# qubes-issues#11378: policy.RegisterArgument re-run, in a container and on a live dom0
++
++After a qube registers an argument for a service name with a plus sign, qrexec can no longer load its policy and refuses calls ([QubesOS/qubes-issues#11378](https://github.com/QubesOS/qubes-issues/issues/11378)). This record re-runs the tests of the fix in [QubesOS/qubes-core-qrexec#262](https://github.com/QubesOS/qubes-core-qrexec/pull/262), at its head of 12 December 2026, in containers and on bare-metal Qubes OS 4.3.2.
+ 
+ The earlier "before" run failed on `main` only because the container had no `/run/qubes/policy.d`.
+ This run fixes that and adds a live run on bare-metal Qubes OS 4.3.2.
+ 
+-Tested code: `QubesOS/qubes-core-qrexec` `main` at `af105736920a03d5ad1baa4c0406c67578404d20`
+-(unchanged upstream on 12 Dec 2026) and PR #262 head `b63afa9a2d76de296d94ea4f9cca67c1c0a33b1f`.
++The tested code is QubesOS/qubes-core-qrexec `main` at `af105736920a03d5ad1baa4c0406c67578404d20`, unchanged upstream on 12 Dec 2026, and the PR #262 head `b63afa9a2d76de296d94ea4f9cca67c1c0a33b1f`.
++
++As of 18 December 2026, the issue and #262 are open. On 16 December #262 was revised to check each new rule with the policy parser. The revision leaves the file mode unchanged, so rows 3 and 4 apply only to the tested head. It has [its own record](../QubesOS__qubes-core-qrexec__262-v3/README.md), and the issue's steps were run as written on 14 December 2026 ([record](../QubesOS__qubes-issues__11378-steps-20261214/README.md)).
+ 
+ ## Results
+ 
+-| Run | main / stock | PR #262 |
++| Run | `main` or stock | PR head `b63afa9a` |
+ |---|---|---|
+-| New test, container, `/run/qubes/policy.d` present (Fedora 41 and 44) | fails at the token check: `Failed: DID NOT RAISE <class 'SystemExit'>` after the log line `u2f.Authenticate+injected: work → sys-usb KEYHANDLE1 argument allowed` | `11 passed` (all of `qrexec/tests/policy/admin.py`) |
+-| Real script called directly in the container (env vars + stdin, like qrexec) | service `u2f.Authenticate+injected`, `*` and empty are written and the policy no longer parses (`PolicySyntaxError`); targets `@anyvm` and `dom0` are written and parse | all five refused (`exit=1`, no file written) |
+-| Real script under `umask 0077`, container | file mode `0o600` | file mode `0o664` |
+-| Live: a qube calls `policy.RegisterArgument+e2e.QIfix` through qrexec on a real dom0 | file created `-rw------- user:user` | file created `-rw-rw-r-- user:qubes` |
++| 1. The new test | fails at the token check | passes |
++| 2. The real script, five bad requests | all five written, three of them break the policy | all five refused |
++| 3. The real script under `umask 0077` | file mode `0o600` | file mode `0o664` |
++| 4. A live call through qrexec | `-rw------- user:user` | `-rw-rw-r-- user:qubes` |
++
++1. Container, Fedora 41 and 44, with `/run/qubes/policy.d` present. On `main` the test fails with `Failed: DID NOT RAISE <class 'SystemExit'>` after the log line `u2f.Authenticate+injected: work → sys-usb KEYHANDLE1 argument allowed`. With the PR: `11 passed` (all of `qrexec/tests/policy/admin.py`).
++2. The real script, called directly in the container with environment variables and stdin, as qrexec calls it. On `main` the service names `u2f.Authenticate+injected`, `*` and empty are written and the policy no longer parses (`PolicySyntaxError`). The targets `@anyvm` and `dom0` are written and parse. With the PR, all five are refused (`exit=1`, no file written).
++3. The same script in the container, under `umask 0077`.
++4. A qube calls `policy.RegisterArgument+e2e.QIfix` through qrexec on a real dom0, and the policy file is created with the mode shown.
+ 
+ The live 0600 comes from qrexec itself: `qrexec-daemon.c` sets `umask(0077)` and the dom0 service runs as
+ `user`, so the stock script creates `60-registered-arguments.policy` as `0600 user:user` with no admin
+@@ -21,26 +29,29 @@ change to the umask.
+ 
+ ## What was not tested live
+ 
+-The malformed-token cases were not run on the live dom0: a bad line in `/etc/qubes/policy.d` makes the whole
++The malformed-token cases were not run on the live dom0. A bad line in `/etc/qubes/policy.d` makes the whole
+ policy fail to parse, which would deny every qrexec call on that shared host. They were run with the real
+-script in the container (table row 2). In the live run, the qube's request for target `dom0` was refused by
+-qrexec policy (`Request refused`, exit 126) before the service ran, so the `dom0`-target check in the PR is
+-not reachable with the rule used here. A malformed service name only reaches the script when a policy rule
+-allows `policy.RegisterArgument` with such an argument; the shipped policy denies `policy.RegisterArgument *`
+-and only allows specific arguments.
++script in the container (row 2).
++
++In the live run, qrexec policy refused the qube's request for target `dom0` (`Request refused`, exit 126)
++before the service ran. So the rule used here can't reach the `dom0`-target check in the PR.
++
++A malformed service name only reaches the script when a policy rule allows `policy.RegisterArgument` with such an
++argument. The shipped policy denies `policy.RegisterArgument *` and only allows specific arguments.
+ 
+ ## Environment
+ 
+-- Container: Fedora 41 (Python 3.13.9, pytest 8.3.4) and Fedora 44 (Python 3.14.10, pytest 8.4.2), `--network=none`,
+-  `mkdir -p /run/qubes/policy.d` before the "present" runs. Commands: `run.sh`, `probe.py`, `Containerfile.f4*`.
+-- Live: bare-metal Qubes OS 4.3.2, Xen 4.19.6 (`xen-4.19.6-7.fc41`), dom0 kernel 6.18.64, `qubes-core-qrexec-dom0-4.3.15-1.fc41`
+-  (its `policy.RegisterArgument` differs from `main` only in the argument length and allowed characters).
+-  KSM off. Throwaway qubes `e2e-qifix-be` (caller) and `e2e-qifix-fe` (named frontend), own policy file
+-  `29-e2e-qifix.policy`. The PR's script was installed over the stock one for the "after" run and the stock
+-  file restored afterwards (`sha256` `e56e3267…` before and after, `rpm -V` shows only the mtime).
+-  Script: `live-bare-metal.sh`; versions: `bare-metal-env.txt`.
++The container runs used Fedora 41 with Python 3.13.9 and pytest 8.3.4, and Fedora 44 with Python 3.14.10 and pytest 8.4.2. They ran with `--network=none`, after `mkdir -p /run/qubes/policy.d` for the "present" runs. The commands are in `run.sh`, `probe.py` and `Containerfile.f4*`.
++
++The live run used bare-metal Qubes OS 4.3.2 with Xen 4.19.6 (`xen-4.19.6-7.fc41`) and dom0 kernel 6.18.64. In its `qubes-core-qrexec-dom0-4.3.15-1.fc41`, `policy.RegisterArgument` differs from `main` only in the argument length and the allowed characters. KSM was off in dom0, and nothing here depends on timing or memory.
++
++Two throwaway qubes, a caller and a named frontend, used their own policy file `29-e2e-qifix.policy`. The qubes appear by role here and by names starting with `e2e-qifix` in the logs. For the "after" run the PR's script was installed over the stock one. The stock file was restored afterwards: its `sha256` was `e56e3267…` before and after, and `rpm -V` shows only the mtime. Script: `live-bare-metal.sh`, versions: `bare-metal-env.txt`.
+ 
+ ## Files
+ 
+-- `container-f41.log`, `container-f44.log`: full container runs (sections A to E).
+-- `live-bare-metal.log`: full live run, stock then PR, then restore.
++- [`container-f41.log`](container-f41.log), [`container-f44.log`](container-f44.log): full container runs (sections A to E).
++- [`live-bare-metal.log`](live-bare-metal.log): full live run, stock then PR, then restore.
++- [`run.sh`](run.sh), [`probe.py`](probe.py), [`Containerfile.f41`](Containerfile.f41), [`Containerfile.f44`](Containerfile.f44): the container runs.
++- [`live-bare-metal.sh`](live-bare-metal.sh), [`bare-metal-env.txt`](bare-metal-env.txt): the live run and its versions.
++
++Written with AI assistance: AI agents ran these tests, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+diff --git a/proofs/QubesOS__qubes-issues__11379/README.md b/proofs/QubesOS__qubes-issues__11379/README.md
+index a8138eed0..f840e831c 100644
+--- a/proofs/QubesOS__qubes-issues__11379/README.md
++++ b/proofs/QubesOS__qubes-issues__11379/README.md
+@@ -1,9 +1,36 @@
+-# usb-proxy unit tests behind qubes-issues#11379
++# qubes-issues#11379: usb-proxy unit tests for the detach bug
+ 
+-Unit tests on main 4591e95c and with the fix. Not a Qubes OS run.
++dom0 reported an attached USB device with the frontend qube as its backend, so detaching the device failed ([QubesOS/qubes-issues#11379](https://github.com/QubesOS/qubes-issues/issues/11379)). The unit tests compare qubes-app-linux-usb-proxy `main` at 4591e95c with the fix available then. They ran in a container, not on a Qubes OS system.
+ 
+-The files are copied verbatim from the test run's working directory (only lab host names, addresses and instance IDs would be replaced; paths like `/srv/qubes-lab/runs/...` are the lab's scratch directories).
++As of 18 December 2026 the issue is closed. It was closed as completed on 16 December 2026, after marmarek's revert [`9d4e53d`](https://github.com/QubesOS/qubes-app-linux-usb-proxy/commit/9d4e53d72a82f9a7f2f65bea5c2ec9037e78d6c2) had removed the faulty cache lookup from `main` on 15 December. [QubesOS/qubes-app-linux-usb-proxy#65](https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65) now brings the cache lookup back with the backend fixed, and its current version is tested in [its own record](../QubesOS__qubes-app-linux-usb-proxy__65-review-17dec/README.md).
+ 
+-| File | Bytes |
++## Result
++
++| Run | Result |
+ |---|---|
+-| [`f1-tests.txt`](f1-tests.txt) | 578 |
++| `main` 4591e95c | the two new tests fail |
++| with the fix (patch 01 in the log) | all selected tests pass |
++
++Failing tests on `main`:
++
++- `test_list_attached_uses_backend_domain_not_untrusted_frontend`
++- `test_detach_usb_succeeds_and_calls_backend_usb_detach`
++
++The first lines of the log:
++
++```text
++## post-fix (patch 01 applied)
++16 passed, 17 deselected, 5 warnings in 1.41s
++18 passed, 1 warning in 1.06s
++## pre-fix
++15 passed, 17 deselected, 5 warnings in 1.39s
++E           qubesusbproxy.core3ext.QubesUSBException: Device sys-usb:1-1 not connected to VM front-vm
++```
++
++## Files
++
++The file retains the test run's original contents and scratch paths. Only lab host names, addresses and instance IDs would have been replaced.
++
++- [`f1-tests.txt`](f1-tests.txt), 578 bytes: the pytest summary of both runs
++
++Written with AI assistance: AI agents ran these tests, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+diff --git a/proofs/QubesOS__qubes-issues__11380-11381/README.md b/proofs/QubesOS__qubes-issues__11380-11381/README.md
+index d55213d31..86f291655 100644
+--- a/proofs/QubesOS__qubes-issues__11380-11381/README.md
++++ b/proofs/QubesOS__qubes-issues__11380-11381/README.md
+@@ -1,9 +1,30 @@
+-# qubes-video-companion unit tests behind qubes-issues#11380 and #11381
++# qubes-issues#11380 and #11381: Qubes Video Companion unit tests
+ 
+-Unit tests on main b9a06e94 and with both fixes. Not a Qubes OS run.
++ The webcam sender streams video for an unsupported port ([QubesOS/qubes-issues#11380](https://github.com/QubesOS/qubes-issues/issues/11380)). A malformed webcam entry in a qube's QubesDB makes dom0 fail to list webcams ([QubesOS/qubes-issues#11381](https://github.com/QubesOS/qubes-issues/issues/11381)). The tests ran in a container, not on Qubes OS, on `main` at b9a06e94 and with both fixes available then.
+ 
+-The files are copied verbatim from the test run's working directory (only lab host names, addresses and instance IDs would be replaced; paths like `/srv/qubes-lab/runs/...` are the lab's scratch directories).
++As of 18 December 2026 both issues are open. Their fixes are open as [QubesOS/qubes-video-companion#48](https://github.com/QubesOS/qubes-video-companion/pull/48) and [#49](https://github.com/QubesOS/qubes-video-companion/pull/49). Each has its own live record on Qubes OS 4.3.2: [#48](../QubesOS__qubes-video-companion__48/README.md) and [#49](../QubesOS__qubes-video-companion__49/README.md).
+ 
+-| File | Bytes |
++## Result
++
++| Run | Result |
+ |---|---|
+-| [`f3-f4-tests.txt`](f3-f4-tests.txt) | 1659 |
++| `main` b9a06e94 | 11 failed, 3 passed |
++| with both fixes (patches 03 and 04-v2 in the log) | 13 passed, 1 failed |
++
++On `main` the failures are four port tests, for #11380, and seven QubesDB tests. One QubesDB test fails with both fixes too:
++
++```text
++## post (03 + 04-v2 applied)
++FAILED ../../tests/test_04_qvc_core3ext_qdb_hardening.py::test_frontend_shutdown_clears_attached_webcam_cache
++1 failed, 13 passed in 0.11s
++```
++
++By its name, that test checks that a frontend shutdown clears the attached-webcam cache, which neither issue describes.
++
++## Files
++
++The file is copied unchanged from the working directory of the test run, so it still shows the lab's scratch paths. Only lab host names, addresses and instance IDs would have been replaced.
++
++- [`f3-f4-tests.txt`](f3-f4-tests.txt), 1659 bytes: the failing tests and the pytest summary of both runs
++
++Written with AI assistance: AI agents ran these tests, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+diff --git a/proofs/QubesOS__qubes-issues__11382/README.md b/proofs/QubesOS__qubes-issues__11382/README.md
+index 662710c7a..b8b2cdc00 100644
+--- a/proofs/QubesOS__qubes-issues__11382/README.md
++++ b/proofs/QubesOS__qubes-issues__11382/README.md
+@@ -1,11 +1,40 @@
+-# anti-evil-maid label harness behind qubes-issues#11382
++# qubes-issues#11382: Anti Evil Maid label check, simulated in a container
+ 
+-Container simulation with the real anti-evil-maid scripts, lsblk from util-linux 2.40.4 and a loop device; no TPM boot, no dom0.
++Anti Evil Maid accepts a USB stick label that leads out of its own directory, and sealing then mounts the stick over a system directory ([QubesOS/qubes-issues#11382](https://github.com/QubesOS/qubes-issues/issues/11382)). With the label `aem/../../../lib` the mount lands on `/usr/lib`. This harness shows it with the real anti-evil-maid scripts, lsblk from util-linux 2.40.4 and a loop device, in a container. There was no TPM boot and no dom0.
+ 
+-The files are copied verbatim from the test run's working directory (only lab host names, addresses and instance IDs would be replaced; paths like `/srv/qubes-lab/runs/...` are the lab's scratch directories).
++As of 18 December 2026 the issue and its fix, [QubesOS/qubes-antievilmaid#49](https://github.com/QubesOS/qubes-antievilmaid/pull/49), are open. A revised branch of #49 was tested end to end on 16 December, in a VM with a TPM 2.0 from swtpm ([record](../QubesOS__qubes-antievilmaid__49-rework/README.md)).
+ 
+-| File | Bytes |
++## Result
++
++With the stock scripts and the label `aem/../../../lib`, the seal step mounts the stick on `/usr/lib`:
++
++```text
++lsblk from util-linux 2.40.4
++lsblk label: [aem/../../../lib]
++upstream prefix check: PASS (label accepted)
++seal:65 wrote /var/lib/secret.fre
++seal:71 TPM_DIR/LABEL -> /var/lib/lib
++seal:105 mounted on: /usr/lib
++new process sees: planted by evil maid
++```
++
++Upstream accepts all eight test labels. Both patches, v1 and v2, refuse three:
++
++| Label | v1 and v2 |
+ |---|---|
+-| [`aem-label-mount-prefix.log`](aem-label-mount-prefix.log) | 323 |
+-| [`aem-patch-checks.log`](aem-patch-checks.log) | 1241 |
+-| [`aem-lsblk-host.log`](aem-lsblk-host.log) | 60 |
++| `aem`, `aem.rm=1`, `aem-usb2`, `aemABCDEFGHIJKLM`, `aem..` | accepted |
++| `aem/../../../lib`, `aem/../x`, `aem x` | refused |
++
++Both patches change two more checks. Upstream gives a new suffix `C` slot 0 although slots 0 and 1 are taken, and v1 and v2 give it slot 2. Upstream has no symlink check, and v1 and v2 detected the link in 20 of 20 runs. `bash -n` passes for all three.
++
++The host's lsblk 2.39.3 reads the same label from a loop device: `[aem/../../../lib]`.
++
++## Files
++
++The files are unchanged copies from the test run. Only lab host names, addresses and instance IDs would have been replaced.
++
++- [`aem-label-mount-prefix.log`](aem-label-mount-prefix.log), 323 bytes: the stock scripts with the label `aem/../../../lib`
++- [`aem-patch-checks.log`](aem-patch-checks.log), 1241 bytes: the label, slot and symlink checks of upstream and both patch versions
++- [`aem-lsblk-host.log`](aem-lsblk-host.log), 60 bytes: the label as lsblk on the host reads it
++
++Written with AI assistance: AI agents ran these tests, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+diff --git a/proofs/QubesOS__qubes-issues__11383/README.md b/proofs/QubesOS__qubes-issues__11383/README.md
+index 75c1de344..eb01f1088 100644
+--- a/proofs/QubesOS__qubes-issues__11383/README.md
++++ b/proofs/QubesOS__qubes-issues__11383/README.md
+@@ -1,13 +1,45 @@
+-# qvm-backup-restore tests behind qubes-issues#11383
++# qubes-issues#11383: backup restore tests of the earlier qubes-core-admin-client#545
+ 
+-Unit and regression tests of qubes-core-admin-client in a container. The bare-metal run of the PR (hand-ported to 4.3.36) is in trace 66, part 6.
++Backup verification reports success for a backup that lacks a qube's private volume, as long as another file of that qube is still in it ([QubesOS/qubes-issues#11383](https://github.com/QubesOS/qubes-issues/issues/11383)). The unit and regression tests ran in a container against earlier versions of the fix in [QubesOS/qubes-core-admin-client#545](https://github.com/QubesOS/qubes-core-admin-client/pull/545). At that time #545 also bounded the scrypt parameters and the size of `qubes.xml`, and it made a restore fail when an archive doesn't extract. The tests cover those parts too.
+ 
+-The files are copied verbatim from the test run's working directory (only lab host names, addresses and instance IDs would be replaced; paths like `/srv/qubes-lab/runs/...` are the lab's scratch directories).
++The bare-metal run of the PR (hand-ported to 4.3.36) is part 6 of the run report in [trace 66](../../traces/66-baremetal-open-prs-live-verify-2026-12-12.txt).
+ 
+-| File | Bytes |
++As of 18 December 2026 the issue is open. On 16 December #545 was narrowed to one fix, for [QubesOS/qubes-issues#11402](https://github.com/QubesOS/qubes-issues/issues/11402) ([record](../QubesOS__qubes-core-admin-client__545-rework/README.md)). So #545 no longer has the missing-volume check for #11383. The issue's steps were run as written on 14 December 2026 ([record](../QubesOS__qubes-issues__11383-steps-20261214/README.md)).
++
++## Result
++
++The regression tests of the second version:
++
++| Run | Result |
++|---|---|
++| base | 7 failed, 5 passed |
++| second version of the fix | 12 passed |
++
++On the base, the four tests of the missing-volume check stop with a `TypeError` or an `AttributeError`, because they call the interface that the fix adds. One of them is `test_omitted_volume_is_detected`:
++
++```text
++E       TypeError: BackupRestore._restore_vm_data() got an unexpected keyword argument 'required_archives'
++```
++
++The base run shows only that the check is missing. The issue's reproduction steps show how the base handles the backup.
++
++The tests of the first version cover the scrypt and `qubes.xml` bounds:
++
++| Run | Result |
+ |---|---|
+-| [`backup-prefix.log`](backup-prefix.log) | 2911 |
+-| [`backup-postfix.log`](backup-postfix.log) | 98 |
+-| [`v2-regression-base.log`](v2-regression-base.log) | 15424 |
+-| [`v2-regression-v2.log`](v2-regression-v2.log) | 590 |
+-| [`scrypt-param-probe.log`](scrypt-param-probe.log) | 916 |
++| before the fix | 2 failed, 2 passed |
++| with the fix | 4 passed |
++
++The two that fail before the fix are `test_unauthenticated_scrypt_parameters_are_rejected_before_kdf` and `test_qubes_xml_size_limit_is_enforced`.
++
++## Files
++
++The files are copied unchanged from the working directory of the test run, so they still show the lab's scratch paths. Only lab host names, addresses and instance IDs would have been replaced.
++
++- [`backup-prefix.log`](backup-prefix.log), 2911 bytes: the first version's tests, before the fix
++- [`backup-postfix.log`](backup-postfix.log), 98 bytes: the same tests with the fix
++- [`v2-regression-base.log`](v2-regression-base.log), 15424 bytes: the regression tests of the second version, on the base
++- [`v2-regression-v2.log`](v2-regression-v2.log), 590 bytes: the same tests with the second version
++- [`scrypt-param-probe.log`](scrypt-param-probe.log), 916 bytes: how scrypt handles crafted and real header parameters, with and without `-f`
++
++Written with AI assistance: AI agents ran these tests, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+diff --git a/proofs/QubesOS__qubes-issues__11384/README.md b/proofs/QubesOS__qubes-issues__11384/README.md
+index 7b4dd75bf..007887b68 100644
+--- a/proofs/QubesOS__qubes-issues__11384/README.md
++++ b/proofs/QubesOS__qubes-issues__11384/README.md
+@@ -1,11 +1,30 @@
+-# qui-devices markup unit tests behind qubes-issues#11384
++# qubes-issues#11384: devices widget markup, unit tests in a container
+ 
+-GTK unit tests in a container. The bare-metal dom0 run with full-screen screenshots is in trace 66, part 1.
++The devices widget in dom0 interprets device names from a qube as Pango markup ([QubesOS/qubes-issues#11384](https://github.com/QubesOS/qubes-issues/issues/11384)). An ampersand leaves the row empty, and tags change the text's appearance. These GTK unit tests ran in a container. The bare-metal dom0 run with full-screen screenshots is part 1 of the run report in [trace 66](../../traces/66-baremetal-open-prs-live-verify-2026-12-12.txt).
+ 
+-The files are copied verbatim from the test run's working directory (only lab host names, addresses and instance IDs would be replaced; paths like `/srv/qubes-lab/runs/...` are the lab's scratch directories).
++As of 18 December 2026 the issue and its fix, [QubesOS/qubes-desktop-linux-manager#366](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366), are open. #366 now also escapes device descriptions in notifications. Its later records cover the [live menu run](../QubesOS__qubes-desktop-linux-manager__366-r2/README.md), the [CI jobs](../QubesOS__qubes-desktop-linux-manager__366-r3/README.md) and the [notifications](../QubesOS__qubes-desktop-linux-manager__366-r4/README.md).
+ 
+-| File | Bytes |
++## Result
++
++| Run | Result |
+ |---|---|
+-| [`device-markup-prefix.log`](device-markup-prefix.log) | 2586 |
+-| [`device-markup-postfix.log`](device-markup-postfix.log) | 98 |
+-| [`qdlm-tests-qdlm-v2.log`](qdlm-tests-qdlm-v2.log) | 553 |
++| the two new tests, before the fix | 2 failed |
++| the two new tests, with the fix | 2 passed |
++| the widget's own tests, with the fix (v2 in the log) | 19 passed |
++
++Before the fix, the label holds the name as markup instead of the escaped text:
++
++```text
++E         - &lt;span foreground=&quot;red&quot;&gt;Trusted keyboard&lt;/span&gt;
++E         + <span foreground="red">Trusted keyboard</span>
++```
++
++## Files
++
++The files are copied unchanged from the working directory of the test run, so they still show the lab's scratch paths. Only lab host names, addresses and instance IDs would have been replaced.
++
++- [`device-markup-prefix.log`](device-markup-prefix.log), 2586 bytes: the two new tests before the fix
++- [`device-markup-postfix.log`](device-markup-postfix.log), 98 bytes: the same tests with the fix
++- [`qdlm-tests-qdlm-v2.log`](qdlm-tests-qdlm-v2.log), 553 bytes: the widget's own tests with the fix
++
++Written with AI assistance: AI agents ran these tests, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+diff --git a/proofs/QubesOS__qubes-issues__11385/README.md b/proofs/QubesOS__qubes-issues__11385/README.md
+index 2bf823a91..e94d3f01a 100644
+--- a/proofs/QubesOS__qubes-issues__11385/README.md
++++ b/proofs/QubesOS__qubes-issues__11385/README.md
+@@ -1,14 +1,38 @@
+-# google-chrome.repo checks behind qubes-issues#11385
++# qubes-issues#11385: google-chrome.repo of the Fedora 44 template
+ 
+-Fedora 44 container using the repo file from the official fedora-44-xfce template and the patched one; dnf talks to the real Google repository.
++The Google Chrome repository file in the official Fedora templates uses plain HTTP, no repository signature check and a key file with Google's retired signing key ([QubesOS/qubes-issues#11385](https://github.com/QubesOS/qubes-issues/issues/11385)). A Fedora 44 container tested the official fedora-44-xfce template file and the patched file. dnf talked to the real Google repository.
+ 
+-The files are copied verbatim from the test run's working directory (only lab host names, addresses and instance IDs would be replaced; paths like `/srv/qubes-lab/runs/...` are the lab's scratch directories).
++As of 18 December 2026 this is fixed. [QubesOS/qubes-builder-rpm#161](https://github.com/QubesOS/qubes-builder-rpm/pull/161) switched the file to HTTPS, `repo_gpgcheck=1` and the current Chrome key. It was merged on 14 December 2026 at 12:45 UTC, and marmarek closed the issue as completed at the same time.
+ 
+-| File | Bytes |
+-|---|---|
+-| [`f5-official-fedora-44-xfce-202609140233.txt`](f5-official-fedora-44-xfce-202609140233.txt) | 2921 |
+-| [`f5-dnf-pre.txt`](f5-dnf-pre.txt) | 1231 |
+-| [`f5-dnf-post.txt`](f5-dnf-post.txt) | 1192 |
+-| [`f5-install-pre.txt`](f5-install-pre.txt) | 695 |
+-| [`f5-install-post.txt`](f5-install-post.txt) | 695 |
+-| [`f5-override-effective.txt`](f5-override-effective.txt) | 91 |
++## Result
++
++| Repository file | Signature check of the Chrome package | Test install |
++|---|---|---|
++| official | `digests SIGNATURES NOT OK` | exit code 1 |
++| patched | `digests signatures OK` | exit code 0 |
++
++The repository file of the official template:
++
++```text
++[google-chrome]
++name=google-chrome - $basearch
++baseurl=http://dl.google.com/linux/chrome/rpm/stable/$basearch
++enabled=1
++gpgcheck=1
++gpgkey=file:///etc/pki/rpm-gpg/google-linux_signing_key.pub
++```
++
++In the template the repository is disabled by an override, so this applies once a user enables it: dnf lists it as `disabled` (`f5-override-effective.txt`).
++
++## Files
++
++The files are copied unchanged from the working directory of the test run. Only lab host names, addresses and instance IDs would have been replaced.
++
++- [`f5-official-fedora-44-xfce-202609140233.txt`](f5-official-fedora-44-xfce-202609140233.txt), 2921 bytes: the repository files, the key and the dnf overrides of the official template
++- [`f5-dnf-pre.txt`](f5-dnf-pre.txt), 1231 bytes: metadata and signature check with the official file
++- [`f5-dnf-post.txt`](f5-dnf-post.txt), 1192 bytes: the same with the patched file
++- [`f5-install-pre.txt`](f5-install-pre.txt), 695 bytes: the test install with the official file
++- [`f5-install-post.txt`](f5-install-post.txt), 695 bytes: the same with the patched file
++- [`f5-override-effective.txt`](f5-override-effective.txt), 91 bytes: the repository as dnf sees it with the template's overrides
++
++Written with AI assistance: AI agents ran these tests, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+diff --git a/proofs/QubesOS__qubes-issues__11386-11388/README.md b/proofs/QubesOS__qubes-issues__11386-11388/README.md
+index 4d6d10adc..40e72d222 100644
+--- a/proofs/QubesOS__qubes-issues__11386-11388/README.md
++++ b/proofs/QubesOS__qubes-issues__11386-11388/README.md
+@@ -1,11 +1,66 @@
+-# Gentoo builder, qubes-gentoo eclass and Wayland agent harness runs behind qubes-issues#11386, #11387 and #11388
++# qubes-issues#11386, #11387 and #11388: harness runs for the Gentoo builds and the Wayland clipboard
+ 
+-Container harnesses around the real scripts and C sources (qubes-builder-gentoo with real Gentoo-signed files fetched on 2026-12-11, qubes.eclass with real Qubes-signed tags, qubes_clipboard.c under ASan/UBSan). Not a Qubes OS run.
++The harnesses ran the real scripts and C sources before and after each fix in containers, not on Qubes OS:
+ 
+-The files are copied verbatim from the test run's working directory (only lab host names, addresses and instance IDs would be replaced; paths like `/srv/qubes-lab/runs/...` are the lab's scratch directories).
++- [QubesOS/qubes-issues#11386](https://github.com/QubesOS/qubes-issues/issues/11386): anyone who controls a Gentoo mirror or the network path of a Gentoo template build can serve their own stage3 tarball. The build accepts unsigned hashes appended to a signed `.DIGESTS` file, extracts the tarball as root and builds the template from it.
++- [QubesOS/qubes-issues#11387](https://github.com/QubesOS/qubes-issues/issues/11387): an attacker who controls the Git server that supplies Qubes sources to a Gentoo template build can serve an older signed release under the requested tag. The overlay accepts a trusted signature on any tag of the same commit.
++- [QubesOS/qubes-issues#11388](https://github.com/QubesOS/qubes-issues/issues/11388): copying from a Wayland qube can corrupt the text or close its windows.
+ 
+-| File | Bytes |
+-|---|---|
+-| [`a2-rerun.log`](a2-rerun.log) | 5046 |
+-| [`a2-builder-gentoo-forged-digests.log`](a2-builder-gentoo-forged-digests.log) | 456 |
+-| [`a2-builder-gentoo-real-digests.log`](a2-builder-gentoo-real-digests.log) | 843 |
++Only Gentoo template builds are affected by the first two. The harnesses used qubes-builder-gentoo with real Gentoo-signed files fetched on 2026-12-11, qubes.eclass with real Qubes-signed tags, and qubes_clipboard.c under ASan/UBSan.
++
++## Result
++
++| Check | Before the fix | With the fix |
++|---|---|---|
++| #11386: an unsigned SHA512 hash appended to a signed `.DIGESTS` file | accepted | refused, and a genuine signed file is still accepted |
++| #11387: an unsigned tag `v4.2.99` moved to the older `v4.2.37` | accepted | refused, and the signed tag `v4.2.38` is still accepted |
++| #11388: a 4-byte clipboard copy | 275 bytes sent, 271 of them uninitialized heap | exactly 4 bytes sent |
++| #11388: a 32756-byte clipboard copy | the compositor aborts (signal 6) | the copy completes |
++
++The failures before the fixes, from `a2-rerun.log`:
++
++```text
++=== [1/4] qubes-gui-agent-wayland (clipboard heap leak & SIGABRT) ===
++FAIL [HEAP LEAK]: copied 4 bytes ("test") but MSG_CLIPBOARD_DATA sent untrusted_len=275 (leaked 271 uninitialized heap bytes, including 271 0xA5 secret canary bytes)!
++[...]
++FAIL [CRASH]: 32756-byte async clipboard copy killed compositor with signal 6 (Aborted)!
++[...]
++=== [2/4] qubes-builder-gentoo (PGP clearsign verification bypass) ===
++FAIL [CLEARSIGN BYPASS]: prepare-chroot-base accepted unsigned trailing SHA512 HASH outside PGP clearsign block!
++[...]
++FAIL [TAG ROLLBACK BYPASS]: qubes_verify_sources_git accepted unsigned rolled-back tag v4.2.99 pointing at older v4.2.37!
++```
++
++The harness also checked the ebuild for the `gentoo-minimal` flavour. Before the fix it found nftables missing from the dependencies and the firewall units and rulesets not installed, and it labelled the result "FIREWALL FAIL-OPEN". A later live run on bare-metal Qubes OS 4.3.2 showed that this label was wrong: the stock template fails closed, and no traffic leaves the NetVM ([record](../QubesOS__qubes-issues__11387/README.md)).
++
++Part 4 covers qubes-vmm-xen-stubdom-legacy, unrelated to all three issues. In both Gentoo signature logs, gpg marks the Gentoo release key as expired.
++
++## Where the fixes stand
++
++As of 18 December 2026 all three issues and their pull requests are open:
++
++| Issue | Pull request | Later records |
++|---|---|---|
++| #11386 | [builder-gentoo#15][bg15], with [builderv2#277][bv277] | [issue steps][s86], [sqv check][sqv] |
++| #11387 | [gentoo#41][g41] | [issue steps][s87], [tag check][tag] |
++| #11388 | [gui-agent-wayland#1][gaw1] | [live run][gaw1-run] |
++
++[bg15]: https://github.com/QubesOS/qubes-builder-gentoo/pull/15
++[bv277]: https://github.com/QubesOS/qubes-builderv2/pull/277
++[g41]: https://github.com/QubesOS/qubes-gentoo/pull/41
++[gaw1]: https://github.com/QubesOS/qubes-gui-agent-wayland/pull/1
++[s86]: ../QubesOS__qubes-issues__11386-steps-20261216/README.md
++[s87]: ../QubesOS__qubes-issues__11387-steps-20261216/README.md
++[sqv]: ../QubesOS__qubes-builder-gentoo__15-sqv/README.md
++[tag]: ../QubesOS__qubes-gentoo__41-tagcheck-20261216/README.md
++[gaw1-run]: ../QubesOS__qubes-gui-agent-wayland__1-rev2/README.md
++
++## Files
++
++The files are copied unchanged from the working directory of the test run, so they still show the lab's scratch paths. Only lab host names, addresses and instance IDs would have been replaced.
++
++- [`a2-rerun.log`](a2-rerun.log), 5046 bytes: the four harness parts, before and after each fix
++- [`a2-builder-gentoo-forged-digests.log`](a2-builder-gentoo-forged-digests.log), 456 bytes: the original and the patched check on a signed `.DIGESTS` file with an appended unsigned hash
++- [`a2-builder-gentoo-real-digests.log`](a2-builder-gentoo-real-digests.log), 843 bytes: the patched check on the real Gentoo files
++
++Written with AI assistance: AI agents ran these tests, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+diff --git a/proofs/QubesOS__qubes-issues__11387/README.md b/proofs/QubesOS__qubes-issues__11387/README.md
+index 7628d1530..8abcd5f85 100644
+--- a/proofs/QubesOS__qubes-issues__11387/README.md
++++ b/proofs/QubesOS__qubes-issues__11387/README.md
+@@ -1,34 +1,36 @@
+ # qubes-issues#11387, ebuild part: real traffic through a gentoo-minimal NetVM, before and after qubes-gentoo PR #41
+ 
+-Question: with `USE="networking -network-manager"` (the `gentoo-minimal` flavour), does a Gentoo NetVM
+-fail open (forward traffic without the Qubes firewall) or fail closed? Answered by running the real template
+-as a NetVM on bare-metal Qubes OS 4.3.2 and capturing what leaves it.
++The stock gentoo-minimal template fails closed as a NetVM: a client behind it gets no network at all. With PR #41 at head `6a364048` it still fails closed, for two missing runtime dependencies. With one of them added, it fails open, and traffic that the client's firewall rules drop leaves the NetVM. An uplink capture measured traffic leaving the NetVM on bare-metal Qubes OS 4.3.2.
++
++The question was whether a Gentoo NetVM with `USE="networking -network-manager"`, the `gentoo-minimal` flavour, fails open or fails closed. 
++
++As of 18 December 2026, [QubesOS/qubes-issues#11387](https://github.com/QubesOS/qubes-issues/issues/11387) and [QubesOS/qubes-gentoo#41](https://github.com/QubesOS/qubes-gentoo/pull/41) are open. Since 16 December #41 changes only the eclass (head `8e8fd610`), so it no longer touches the ebuild runs on this page. Its current fix is tested in [its own record](../QubesOS__qubes-gentoo__41-tagcheck-20261216/README.md).
+ 
+ ## Result
+ 
+-| NetVM template | qubes-firewall | client vif in NetVM | blocked dst 198.51.100.7 left the NetVM | allowed dst 203.0.113.9 left the NetVM |
+-|---|---|---|---|---|
+-| official `gentoo-minimal` 4.2.0-202311241320 (stock ebuild) | not installed | DOWN (`cannot execute /etc/xen/scripts/vif-route-qubes`) | 0 packets | 0 packets |
+-| same + PR #41 head `6a364048` | `failed` (`No module named 'daemon'`) | DOWN (`vif-route-qubes online ... exited with error status 1`) | 0 packets | 0 packets |
+-| PR + `net-firewall/conntrack-tools` | `failed` (same) | UP | **3 ICMP + 4 TCP SYN** | 3 ICMP |
+-| PR + `conntrack-tools` + `dev-python/python-daemon` | active | UP | 0 (rejected in the NetVM, `curl` exit 7) | 3 ICMP |
+-| control: Fedora 44 NetVM | active | UP | 0 (rejected, `curl` exit 7) | 3 ICMP |
+-
+-So:
+-
+-- Stock (current `release4.2` ebuild): **fails closed**. The client's vif never comes up, because the
+-  `install-netvm` files (`vif-route-qubes`, firewall units, nft rulesets) are not installed. The NetVM's own
+-  uplink setup also fails (`/usr/lib/qubes/qubes-setup-dnat-to-ns: No such file or directory`). The harness
+-  label "FIREWALL FAIL-OPEN" for this state was wrong; nothing passes.
+-- PR #41 as it is: still **fails closed**, for two other missing runtime dependencies. `vif-route-qubes`
+-  calls `conntrack -D` (`conntrack_purge`) and exits 1 without `net-firewall/conntrack-tools`;
+-  `qubes-firewall` imports `daemon` and dies without `dev-python/python-daemon`. The PR adds neither.
+-- PR + conntrack-tools only (a template that happens to have conntrack-tools): **fails open**. The vif
+-  comes up, `qubes-iptables` loads with `forward ... policy accept`, `qubes-firewall` is dead, and traffic to a
+-  destination the qube's firewall rules drop leaves the NetVM.
+-- PR + both packages behaves like the Fedora control.
+-
+-Key lines, uplink capture (`sniff.py`, AF_PACKET on the uplink qube's vif; "in" = sent by the NetVM):
++| NetVM template | In the NetVM | What left the NetVM |
++|---|---|---|
++| A. stock | no firewall, client vif DOWN | nothing |
++| B. PR #41 | firewall `failed`, client vif DOWN | nothing |
++| C. PR + conntrack-tools | firewall `failed`, client vif UP | **3 ICMP + 4 TCP SYN** to the blocked address, 3 ICMP to the allowed one |
++| D. PR + conntrack-tools + python-daemon | firewall active, client vif UP | 3 ICMP to the allowed address only |
++| E. Fedora 44 (control) | firewall active, client vif UP | 3 ICMP to the allowed address only |
++
++The client sends 3 pings and a TCP connect to 198.51.100.7, which its firewall rules drop, and 3 pings to 203.0.113.9, which they allow. The templates and what the NetVM logged:
++
++- A. The official `gentoo-minimal` 4.2.0-202311241320 with the stock ebuild. qubes-firewall is not installed, and the client's vif stays DOWN (`cannot execute /etc/xen/scripts/vif-route-qubes`).
++- B. The same with PR #41 head `6a364048`. qubes-firewall is `failed` with `No module named 'daemon'`. The vif stays DOWN (`vif-route-qubes online ... exited with error status 1`).
++- C. The PR template with `net-firewall/conntrack-tools`. qubes-firewall is `failed` as in B, but the vif comes up.
++- D. The PR template with `conntrack-tools` and `dev-python/python-daemon`. The NetVM rejects the blocked traffic (`curl` exit 7).
++- E. The Fedora 44 NetVM, as a control. It rejects the blocked traffic too (`curl` exit 7).
++
++So the stock template (current `release4.2` ebuild) fails closed. The client's vif never comes up, because the `install-netvm` files (`vif-route-qubes`, firewall units, nft rulesets) are not installed. The NetVM's own uplink setup also fails (`/usr/lib/qubes/qubes-setup-dnat-to-ns: No such file or directory`). The harness label "FIREWALL FAIL-OPEN" for this state was wrong. 
++
++PR #41 at head `6a364048` still fails closed, for two other missing runtime dependencies. `vif-route-qubes` calls `conntrack -D` (`conntrack_purge`) and exits 1 without `net-firewall/conntrack-tools`. `qubes-firewall` imports `daemon` and dies without `dev-python/python-daemon`. The PR at that head adds neither.
++
++The PR template with conntrack-tools alone fails open. The vif comes up, `qubes-iptables` loads with `forward ... policy accept`, `qubes-firewall` is dead, and traffic to a destination that the qube's firewall rules drop leaves the NetVM. With both packages the template behaves like the Fedora control.
++
++Key lines of the uplink capture, made with `sniff.py` (AF_PACKET on the uplink qube's vif). "in" means sent by the NetVM:
+ 
+ ```text
+ after-pr+conntrack:
+@@ -42,34 +44,22 @@ before, after-pr: --- end (0 lines)
+ 
+ ## Setup
+ 
+-- Bare-metal Qubes OS 4.3.2, Xen 4.19.6 (`xen-4.19.6-7.fc41`), dom0 kernel 6.18.64, KSM off (`bare-metal-env.txt`).
+-  During the run another test had a PR build of `qubes-core-dom0` installed in dom0 (`4.4.1-1.l1pr1006`); the
+-  Fedora control shows normal qvm-firewall behaviour under it.
+-- Topology: `e2e-qig-cl` (Fedora client; `qvm-firewall`: `accept dsthost=203.0.113.9`, then `drop`) ->
+-  `e2e-qig-gw` (AppVM on the template under test, `provides_network`) -> `e2e-qig-up` (Fedora qube,
+-  `provides_network`, no uplink; packets reaching its vif are what left the NetVM). Client sends 3 pings and
+-  a TCP connect to 198.51.100.7 (blocked) and 3 pings to 203.0.113.9 (allowed). Script: `live/traffic.sh`.
+-- Template: the official `qubes-template-gentoo-minimal-4.2.0-202311241320` from the R4.2
+-  templates-community-testing repo (RPM signature OK with the Qubes 4.2 community templates key; there is no
+-  R4.3 build). It has `qubes-core-agent-linux-4.2.26` with `USE="networking"`; its ebuild equals `release4.2`
+-  `b166e173` except `PYTHON_COMPAT`.
+-- PR build: PR head `6a364048` ebuild and eclass, emerged in a chroot of that template's root (its own 2023
+-  portage tree), binary packages installed in a clone of the template with `emerge --usepkgonly` (`live/p2-setup.log`).
+-  The only change to the PR ebuild is `PYTHON_COMPAT=( python3_{7..11} )`, because the 2023 python eclass
+-  rejects `python3_13`; `build/template-ebuild-vs-pr.diff` shows the rest is exactly the PR's diff.
+-  The PR's `qubes_verify_sources_git` verified the real Qubes-signed tag `v4.2.26` during this build
+-  (the build stops otherwise).
+-- Extra variants (`live/p2-extra.log`): the same PR template plus binary packages of
+-  `net-firewall/conntrack-tools-1.4.7-r1` and `dev-python/python-daemon-2.3.2` from the same tree.
++- Bare-metal Qubes OS 4.3.2 with Xen 4.19.6 (`xen-4.19.6-7.fc41`) and dom0 kernel 6.18.64. The versions are in [`live/bare-metal-env.txt`](live/bare-metal-env.txt). KSM was off, and nothing here depends on timing or memory.
++- During the run another test had a PR build of `qubes-core-dom0` installed in dom0 (`4.4.1-1.l1pr1006`). The Fedora control shows normal qvm-firewall behaviour under it.
++- Topology: a Fedora client qube, with `qvm-firewall` rules `accept dsthost=203.0.113.9`, then `drop`. Behind it, the NetVM under test: an AppVM on the template under test, with `provides_network`. Behind that, an uplink qube: a Fedora qube with `provides_network` and no uplink, so packets reaching its vif are what left the NetVM. The qubes appear by role here and by names starting with `e2e-qig` in the logs. Script: `live/traffic.sh`.
++- Template: the official `qubes-template-gentoo-minimal-4.2.0-202311241320` from the R4.2 templates-community-testing repo. Its RPM signature is OK with the Qubes 4.2 community templates key, and there is no R4.3 build. It has `qubes-core-agent-linux-4.2.26` with `USE="networking"`, and its ebuild equals `release4.2` `b166e173` except `PYTHON_COMPAT`.
++- PR build: the ebuild and eclass of PR head `6a364048`, emerged in a chroot of that template's root, with its own 2023 portage tree. The binary packages were installed in a clone of the template with `emerge --usepkgonly` (`live/p2-setup.log`). The only change to the PR ebuild is `PYTHON_COMPAT=( python3_{7..11} )`, because the 2023 python eclass rejects `python3_13`. [`template-ebuild-vs-pr.diff`](../../work/QI-fix/proof/QubesOS__qubes-issues__11387/build/template-ebuild-vs-pr.diff) shows that the rest is exactly the PR's diff. During this build, the PR's `qubes_verify_sources_git` verified the real Qubes-signed tag `v4.2.26`. Without that, the build stops.
++- Extra variants (`live/p2-extra.log`): the same PR template plus binary packages of `net-firewall/conntrack-tools-1.4.7-r1` and `dev-python/python-daemon-2.3.2` from the same tree.
+ 
+ ## Not covered
+ 
+-The eclass tag-rollback part of the issue was not re-run here (see the earlier harness log with real
+-Qubes-signed tags). No current-tree Gentoo template was built; the run uses the shipped 2023 template.
++The eclass tag-rollback part of the issue was not re-run here. The earlier harness log has it, with real Qubes-signed tags. No current-tree Gentoo template was built. The run uses the shipped 2023 template.
+ 
+ ## Files
+ 
+-- `live/traffic-<variant>.log`: full run per row (gw service state, client output, capture, vif hotplug log,
+-  nft ruleset, journal). `live/<variant>-uplink.pcap`: the raw capture (pcap, Linux cooked).
+-- `live/p2-setup.log`, `live/p2-extra.log`, `live/emerge-usepkgonly.log`: template install and package steps.
+-- `build/`: chroot build script and emerge logs, the PR ebuild as built, diff against the template's ebuild.
++- `live/traffic-<variant>.log`: full run per row (gw service state, client output, capture, vif hotplug log, nft ruleset, journal). `live/<variant>-uplink.pcap`: the raw capture (pcap, Linux cooked).
++- [`live/p2-setup.log`](live/p2-setup.log), [`live/p2-extra.log`](live/p2-extra.log), [`live/emerge-usepkgonly.log`](live/emerge-usepkgonly.log): template install and package steps.
++- The tracker's working data holds the build folder, including the chroot build script and the diff against the template's ebuild ([build/](../../work/QI-fix/proof/QubesOS__qubes-issues__11387/build/)). The emerge logs of the build and the PR ebuild as built are not published.
++- [`live/traffic.sh`](live/traffic.sh), [`live/sniff.py`](live/sniff.py), [`live/p2-setup.sh`](live/p2-setup.sh), [`live/p2-extra.sh`](live/p2-extra.sh): the scripts of the run.
++
++Written with AI assistance: AI agents ran these tests, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+diff --git a/proofs/QubesOS__qubes-issues__11389-11390/README.md b/proofs/QubesOS__qubes-issues__11389-11390/README.md
+index 5d41cf9cd..0636262b3 100644
+--- a/proofs/QubesOS__qubes-issues__11389-11390/README.md
++++ b/proofs/QubesOS__qubes-issues__11389-11390/README.md
+@@ -1,12 +1,58 @@
+-# sys-gui Salt pillar render and qubes-builderv2 checks behind qubes-issues#11389 and #11390
++# qubes-issues#11389 and #11390: sys-gui pillar render and qubes-builderv2 signing checks
+ 
+-PyYAML rendering of the real pillar templates, and qubes-builderv2 unit tests plus a traversal check, in containers. Not a Qubes OS run.
++Two container checks, neither on Qubes OS:
+ 
+-The files are copied verbatim from the test run's working directory (only lab host names, addresses and instance IDs would be replaced; paths like `/srv/qubes-lab/runs/...` are the lab's scratch directories).
++- [QubesOS/qubes-issues#11389](https://github.com/QubesOS/qubes-issues/issues/11389): qubesctl can't render the sys-gui pillar when the dom0 user's password is locked. PyYAML rendered the real pillar templates with three kinds of password field.
++- [QubesOS/qubes-issues#11390](https://github.com/QubesOS/qubes-issues/issues/11390): qubes-builderv2 signs checksums of files outside the build directory. Its unit tests ran, and a traversal check gave the signing script a buildinfo that names a file outside it.
+ 
+-| File | Bytes |
+-|---|---|
+-| [`salt-pillar-render.log`](salt-pillar-render.log) | 1310 |
+-| [`builderv2-pytest.log`](builderv2-pytest.log) | 692 |
+-| [`builderv2-checks.log`](builderv2-checks.log) | 1167 |
+-| [`builderv2-checks-v2.log`](builderv2-checks-v2.log) | 359 |
++Each check compares upstream with two versions of the fix, v1 and v2.
++
++## #11389: the pillar render
++
++| Field | Upstream | v1 | v2 |
++|---|---|---|---|
++| empty | `123456` hash | `None` | `'!'` |
++| locked | YAML error | `None` | `'!!'` |
++| normal | the hash | the hash | the hash |
++
++`passwd -d user` leaves an empty field. A kickstart install without a password leaves `!!`. The Anaconda GUI sets a normal `$6$` hash. The sys-gui-gpu and sys-gui-vnc pillars gave the same results. Upstream:
++
++```text
++=== src/qubes-mgmt-salt-dom0-virtual-machines
++  sys-gui-gpu  empty (passwd -d user)           -> '$1$eByLDWM4$RgCTKI9aKAsNSbKopFSZ11'
++  sys-gui-gpu  locked (!!, kickstart w/o pw)    -> YAML ERROR: while parsing a tag | line: password-hash: !!
++  sys-gui-gpu  normal ($6$, Anaconda GUI)       -> '$6$abc$hash'
++```
++
++As of 18 December 2026 the issue and its fix, [QubesOS/qubes-mgmt-salt-dom0-virtual-machines#101](https://github.com/QubesOS/qubes-mgmt-salt-dom0-virtual-machines/pull/101), are open. The revision of #101 of 16 December quotes the hash and keeps the upstream result for an empty field ([record](../QubesOS__qubes-mgmt-salt-dom0-virtual-machines__101-quote-hash/README.md)). The issue's steps were run as written on 14 December 2026 ([record](../QubesOS__qubes-issues__11389-steps/README.md)).
++
++## #11390: the signing checks
++
++All three sign an RPM buildinfo the first time (rc=0). Then:
++
++| Version | Signing it again | A file name outside the build directory |
++|---|---|---|
++| Upstream | rc=0 | signed |
++| v1 | rc=1 | refused |
++| v2 | rc=0 | refused |
++
++Rerunning the sign stage signs the file again. The traversal check names `../outside_secret.txt` in the buildinfo, and upstream signs the hash and size of that file:
++
++```text
++  signed output contains hash+size of ../outside_secret.txt:  0f6254399c595c11ac8dda2181192977cb377d4239f2d20ac8d66e91d8b79755 23 ../outside_secret.txt
++```
++
++v1 also checked Debian `.changes` files, and it broke the re-run of the sign stage on an already signed buildinfo. v2 refuses the traversal and leaves the Debian signing as upstream has it. The unit tests give the same result on upstream and on v1: `1 failed, 116 passed`, with the same failing test, `test_template_upload_pushes_a_repository_with_nothing_published`.
++
++As of 18 December 2026 the issue and its fix, [QubesOS/qubes-builderv2#272](https://github.com/QubesOS/qubes-builderv2/pull/272), are open. The pull request has an [end-to-end record](../QubesOS__qubes-builderv2__272/README.md) and a [record of its revision](../QubesOS__qubes-builderv2__272-r3/README.md). The issue's steps were run as written on 16 December 2026 ([record](../QubesOS__qubes-issues__11390-steps/README.md)).
++
++## Files
++
++The files are copied unchanged from the working directory of the test run. Only lab host names, addresses and instance IDs would have been replaced.
++
++- [`salt-pillar-render.log`](salt-pillar-render.log), 1310 bytes: the pillar render of upstream, v1 and v2
++- [`builderv2-pytest.log`](builderv2-pytest.log), 692 bytes: the unit tests of upstream and v1
++- [`builderv2-checks.log`](builderv2-checks.log), 1167 bytes: the signing checks of upstream and v1
++- [`builderv2-checks-v2.log`](builderv2-checks-v2.log), 359 bytes: the signing checks of v2
++
++Written with AI assistance: AI agents ran these tests, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+diff --git a/proofs/QubesOS__qubes-issues__11391/README.md b/proofs/QubesOS__qubes-issues__11391/README.md
+index ddd2ee852..32d37e775 100644
+--- a/proofs/QubesOS__qubes-issues__11391/README.md
++++ b/proofs/QubesOS__qubes-issues__11391/README.md
+@@ -1,17 +1,56 @@
+-# ISO template-cache signature checks behind qubes-issues#11391
++# qubes-issues#11391: the ISO template cache accepted template RPMs without a valid Qubes signature
+ 
+-Real qubesbuilder installer Makefile target iso-templates-cache in Fedora 41 and 44 containers against a local repository serving unsigned and wrong-key template RPMs; no full ISO build.
++An attacker who can alter downloads in transit, or who controls a mirror, could put template RPMs without a valid Qubes signature into the ISO build cache of qubes-builderv2 ([QubesOS/qubes-issues#11391](https://github.com/QubesOS/qubes-issues/issues/11391)). This needs the `cache.templates` setting. The installer Makefile target `iso-templates-cache` ran against a local repository in Fedora 41 and 44 containers. It cached an unsigned template RPM and one signed with an unrelated key, although the repository file had `gpgcheck=1`. There was no full ISO build. The issue reasons that a signed ISO built from that cache would likely contain such RPMs.
+ 
+-The files are copied verbatim from the test run's working directory (only lab host names, addresses and instance IDs would be replaced; paths like `/srv/qubes-lab/runs/...` are the lab's scratch directories).
++As of 18 December 2026 this is fixed upstream. The maintainers labelled the issue `security` and `P: major`. Frédéric Pierret wrote the fix, commit [`4a983213`](https://github.com/QubesOS/qubes-builderv2/commit/4a98321301e86c958e155f8b0daad25266f5ae34) ("installer: verify templates cache signatures"), and marmarek merged it through QubesOS/qubes-builderv2#275 on 16 December 2026. Its message says "Supersedes QubesOS/qubes-builderv2#273" and "Closes QubesOS/qubes-issues#11391", and the issue was closed as completed the same day. Our pull request, [QubesOS/qubes-builderv2#273](https://github.com/QubesOS/qubes-builderv2/pull/273), was closed without merging, and its own run is in [its record](../QubesOS__qubes-builderv2__273/README.md). This page tested two earlier versions of the fix, not the merged commit.
+ 
+-| File | Bytes |
+-|---|---|
+-| [`prefix.log`](prefix.log) | 3931 |
+-| [`postfix.log`](postfix.log) | 4266 |
+-| [`prefix-fc44.log`](prefix-fc44.log) | 3738 |
+-| [`postfix-fc44.log`](postfix-fc44.log) | 4135 |
+-| [`verify-v2-fc41.log`](verify-v2-fc41.log) | 3209 |
+-| [`verify-v2-fc44.log`](verify-v2-fc44.log) | 3209 |
++## Result
++
++The second run, `verify-v2-fc41.log`, has the most cases. The Fedora 44 run gave the same results.
++
++| RPM | Before | v1 | v2 |
++|---|---|---|---|
++| (a) | cached | refused | refused |
++| (b) | cached | refused | refused |
++| (c1) | cached | refused | refused |
++| (c2) | cached | cached | refused |
++| (d) | cached | cached | cached |
++
++The cases:
++
++- (a) an unsigned template RPM
++- (b) a signed template RPM with a tampered payload
++- (c1) a template RPM signed with an unrelated key
++- (c2) a template RPM signed with a key that the builder imports for the Fedora repository
++- (d) two templates with valid signatures, one from the templates key and one from the community templates key
++
++The first run, `prefix.log` and `postfix.log`, covers the unsigned case and an unrelated key. Before the fix, the target exits 0 and caches the unsigned RPM:
++
++```text
++--- [unsigned] make exit=0 ; cached files:
++    qubes-template-fake-4.3.0-4.3.0-1.noarch.rpm
++RESULT[unsigned]: ACCEPTED into ISO template cache
++```
++
++With the fix, the failed signature check makes the target stop the build. The downloaded RPM is still listed in the cache directory:
++
++```text
++    /work/builder/repository/templates/qubes-template-fake-4.3.0-4.3.0-1.noarch.rpm: digests SIGNATURES NOT OK
++    make: *** [Makefile:152: iso-templates-cache] Error 1
++--- [unsigned] make exit=2 ; cached files:
++    qubes-template-fake-4.3.0-4.3.0-1.noarch.rpm
++RESULT[unsigned]: REJECTED
++```
++
++## Files
++
++The files are copied unchanged from the working directory of the test run. Only lab host names, addresses and instance IDs would have been replaced.
++
++- [`prefix.log`](prefix.log), 3931 bytes, and [`prefix-fc44.log`](prefix-fc44.log), 3738 bytes: the first run before the fix, Fedora 41 and 44
++- [`postfix.log`](postfix.log), 4266 bytes, and [`postfix-fc44.log`](postfix-fc44.log), 4135 bytes: the same with the fix
++- [`verify-v2-fc41.log`](verify-v2-fc41.log), 3209 bytes, and [`verify-v2-fc44.log`](verify-v2-fc44.log), 3209 bytes: the second run, before the fix and with v1 and v2
++
++Written with AI assistance: AI agents ran these tests, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+ 
+ <!-- models: QubesOS/qubes-issues#11391 -->
+ ## Models used for each step of QubesOS/qubes-issues#11391
+diff --git a/proofs/QubesOS__qubes-issues__11392/README.md b/proofs/QubesOS__qubes-issues__11392/README.md
+index e5417ff1c..b403a29a2 100644
+--- a/proofs/QubesOS__qubes-issues__11392/README.md
++++ b/proofs/QubesOS__qubes-issues__11392/README.md
+@@ -1,12 +1,46 @@
+-# qvm-create-windows-qube install.sh checks behind qubes-issues#11392
++# qubes-issues#11392: install.sh of qvm-create-windows-qube with a mocked dom0
+ 
+-The real install.sh with real git and gpg and mocked qvm-* commands. Not run in dom0.
++An attacker who controls the GitHub repository that the installer clones, or a spoofed copy of it, can get unsigned code into dom0 without a maintainer key ([QubesOS/qubes-issues#11392](https://github.com/QubesOS/qubes-issues/issues/11392)). The installer checks the signature of the signed 2019 root commit, but it copies the script from `HEAD` into dom0. A user who reads the output sees "Good signature" either way.
+ 
+-The files are copied verbatim from the test run's working directory (only lab host names, addresses and instance IDs would be replaced; paths like `/srv/qubes-lab/runs/...` are the lab's scratch directories).
++The tests ran `install.sh` with real git and gpg and mocked `qvm-*` commands outside dom0, before and with an earlier fix.
+ 
+-| File | Bytes |
+-|---|---|
+-| [`pre-qubes.log`](pre-qubes.log) | 451 |
+-| [`post-qubes.log`](post-qubes.log) | 456 |
+-| [`upstream-signature-checks.log`](upstream-signature-checks.log) | 624 |
+-| [`test_qvm_create_windows_qube.sh`](test_qvm_create_windows_qube.sh) | 7951 |
++As of 18 December 2026 the issue and its fix, [QubesOS/qvm-create-windows-qube#102](https://github.com/QubesOS/qvm-create-windows-qube/pull/102), are open. The fix was revised to one changed argument: the check of the commit it installs. The live dom0 runs are in the [first record of #102](../QubesOS__qvm-create-windows-qube__102/README.md) and the [record of the revision](../QubesOS__qvm-create-windows-qube__102-revision/README.md).
++
++## Result
++
++| Case | Before the fix | With the fix |
++|---|---|---|
++| unsigned commit on top of the signed history | exit 0, the script is installed in dom0 | exit 1, nothing installed |
++| signed `HEAD` | exit 0, installed | exit 0, installed |
++
++The tested fix also changed two error paths omitted from the revision:
++
++| Case | Before the fix | With the fix |
++|---|---|---|
++| verification fails | the resources qube keeps its net qube | the net qube is removed again |
++| the policy step fails | one stale allow rule is left | no rule is left |
++
++The policy case ran with both policy layouts, the current one and the R4.0 file, with the same results. The first case before the fix, from `pre-qubes.log`:
++
++```text
++pre unsigned-head: exit=0 netvm=empty test_payload_installed=yes
++```
++
++The same case with the fix, from `post-qubes.log`:
++
++```text
++post unsigned-head: exit=1 netvm=empty test_payload_installed=no
++```
++
++The HEAD of the QubesOS repository at that time, `3da35c5`, has a good signature from Marek Marczykowski-Górecki's Qubes OS signing key, so the fixed check passes on it. A second repository, labelled `Arkenoi` in the log, fails the check at its HEAD `12900c88` (exit code 1).
++
++## Files
++
++The files are copied unchanged from the working directory of the test run. Only lab host names, addresses and instance IDs would have been replaced.
++
++- [`pre-qubes.log`](pre-qubes.log), 451 bytes: all cases before the fix
++- [`post-qubes.log`](post-qubes.log), 456 bytes: all cases with the fix
++- [`upstream-signature-checks.log`](upstream-signature-checks.log), 624 bytes: the signature check on the two real repositories
++- [`test_qvm_create_windows_qube.sh`](test_qvm_create_windows_qube.sh), 7951 bytes: the test script with the mocked `qvm-*` commands
++
++Written with AI assistance: AI agents ran these tests, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+diff --git a/proofs/QubesOS__qubes-issues__3437-loop-identity/README.md b/proofs/QubesOS__qubes-issues__3437-loop-identity/README.md
+index aa11ec65c..45e1bd6a6 100644
+--- a/proofs/QubesOS__qubes-issues__3437-loop-identity/README.md
++++ b/proofs/QubesOS__qubes-issues__3437-loop-identity/README.md
+@@ -2,20 +2,21 @@
+ 
+ A required (persistent) block assignment of a dom0 loop device attached a different image after the images were set up again in the other order. The identity that 4.3 stores with the assignment (`identity=":6"` for `loop6`) is derived from the port name, so it matches whatever device holds that name.
+ 
+-## Environment
+-
+-Nested Qubes OS 4.3.2 lab under KVM (KSM on at L0), dom0 boot_id `b4929fd1-61e5-4453-8f30-363265249253`, stock `qubes-core-dom0-4.3.53-1` (current stable) and `qubes-core-admin-client-4.3.36-1`. The target is a throwaway PVH qube without network (`test-pvh`). Script: `scripts/07-block-3437.sh`.
++This record backs [our comment](https://github.com/QubesOS/qubes-issues/issues/3437#issuecomment-7664436710) of 13 December 2026 on [QubesOS/qubes-issues#3437](https://github.com/QubesOS/qubes-issues/issues/3437). The issue was reported in 2018, and marmarek wrote in November 2024 that #9325 would solve it. The device identity from #9325 doesn't help for block devices that dom0 exposes itself. As of 18 December 2026 the issue is open, and andrewdavidwong labelled it `affects-4.3` after the comment.
+ 
+ ## Steps and result
+ 
+-1. Two 16 MiB image files, each starting with a marker (`this is IMAGE-A`, `this is IMAGE-B`), set up with `losetup -f --show` (image A on the lower loop number).
+-2. `qvm-block assign --required test-pvh dom0:loopN` for image A; qubes.xml stores `<device backend-domain="dom0" id="loopN" mode="required" identity=":N"/>`.
+-3. Both loop devices removed and set up again in the other order, so image B now holds `loopN`.
+-4. `qvm-start test-pvh` exits 0, `qvm-block list test-pvh` shows `dom0:loopN ... image-B.img test-pvh (attached)`, and the qube reads `this is IMAGE-B` from `/dev/xvdi`.
++1. Two 16 MiB image files start with the markers `this is IMAGE-A` and `this is IMAGE-B`. They are set up with `losetup -f --show`, image A on the lower loop number.
++2. `qvm-block assign --required test-pvh dom0:loopN` for image A. qubes.xml stores `<device backend-domain="dom0" id="loopN" mode="required" identity=":N"/>`.
++3. Both loop devices are removed and set up again in the other order, so image B now holds `loopN`.
++4. `qvm-start test-pvh` exits 0. Then `qvm-block list test-pvh` shows `dom0:loopN ... image-B.img test-pvh (attached)`, and the qube reads `this is IMAGE-B` from `/dev/xvdi`.
+ 
+-Verbatim dom0 log of the run (`logs/block-3437-stock.log`):
++In the run, `N` was 6.
+ 
+-```
++<details>
++<summary>The dom0 log of the run, unchanged (logs/block-3437-stock.log)</summary>
++
++```text
+ == block-3437 start 2026-12-13T01:46:04Z host=dom0 boot_id=b4929fd1-61e5-4453-8f30-363265249253
+ qubes-core-dom0-4.3.53-1.fc41.noarch
+ qubes-core-admin-client-4.3.36-1.fc41.noarch
+@@ -41,10 +42,23 @@ unassign exit 0
+ == block-3437 end 2026-12-13T01:47:05Z
+ ```
+ 
++</details>
++
+ ## Why
+ 
+-`BlockDevice.device_id` in `qubes/ext/block.py` (core-admin main `d6f47cb4`, same in 4.3.53) returns `<parent identity>:<number>`, where the number is the trailing digits of the port name (`_get_possible_partition_number()`). Block devices under a USB parent get a real identity from that parent; top-level dom0 devices (`loopN`, `dm-N`, `sdX`) have no parent, so their identity always matches the current holder of the port. Only the loop case was run; LVM volumes (`dm-N`) take the same code path by reading. #2272 (select block devices by UUID) is the design that would cover it.
++`BlockDevice.device_id` in `qubes/ext/block.py` (core-admin main `d6f47cb4`, same in 4.3.53) returns `<parent identity>:<number>`. The number is the trailing digits of the port name (`_get_possible_partition_number()`). Block devices under a USB parent get a real identity from that parent. Top-level dom0 devices (`loopN`, `dm-N`, `sdX`) have no parent, so their identity always matches the current holder of the port.
++
++Only loop devices were tested. Code inspection shows LVM volumes (`dm-N`) use the same path. #2272 (select block devices by UUID) is the design that would cover it.
++
++## Environment
++
++Qubes OS 4.3.2 was installed in a KVM virtual machine. Its dom0 had the stock `qubes-core-dom0-4.3.53-1`, the current stable, and `qubes-core-admin-client-4.3.36-1`. The boot_id of that dom0 was `b4929fd1-61e5-4453-8f30-363265249253`. KSM was on in the host, and nothing here depends on timing or memory. The target is a throwaway PVH qube without network (`test-pvh`). Script: `scripts/07-block-3437.sh`.
+ 
+ ## Files
+ 
+-`logs/block-3437-stock.log` (dom0 log of the run), `scripts/07-block-3437.sh`. The qube name is shortened from the lab name (`e2e-…` → `test-…`); the script is the one that ran, with that name changed.
++- [`logs/block-3437-stock.log`](logs/block-3437-stock.log): the dom0 log of the run
++- [`scripts/07-block-3437.sh`](scripts/07-block-3437.sh): the script that ran
++
++The qube name is shortened from the lab name, from `e2e-…` to `test-…`. The script is the one that ran, with that name changed.
++
++Written with AI assistance: AI agents ran this test, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+diff --git a/proofs/QubesOS__qubes-issues__btrfs-lvm-devices-file/README.md b/proofs/QubesOS__qubes-issues__btrfs-lvm-devices-file/README.md
+index 397f9b264..b5b9f1b89 100644
+--- a/proofs/QubesOS__qubes-issues__btrfs-lvm-devices-file/README.md
++++ b/proofs/QubesOS__qubes-issues__btrfs-lvm-devices-file/README.md
+@@ -1,34 +1,46 @@
+ # Fresh R4.3.2 installs on Btrfs have no LVM devices file
+ 
+-Independent check, 13 Dec 2026, on a fresh Qubes OS R4.3.2 install from the official ISO with the installer's Btrfs layout. Nothing was posted upstream by this check.
++On a fresh Qubes OS R4.3.2 install with the Btrfs layout, a compromised qube can block an LVM thin pool that the user adds later on a second disk. While that qube runs, qubes in the added pool can't start and can't be created or resized. They work again once the qube stops. Nothing here reads or changes another qube's data.
++
++The check ran on 13 Dec 2026, on a fresh Qubes OS R4.3.2 install from the official ISO with the installer's Btrfs layout. On 14 December 2026 it became [QubesOS/qubes-issues#11413](https://github.com/QubesOS/qubes-issues/issues/11413), which is open as of 18 December 2026.
+ 
+ ## Result
+ 
+-R4.3 relies on `/etc/lvm/devices/system.devices` to keep dom0's LVM away from disks that qubes write. QubesOS/qubes-issues#9421 says how the file comes about: the installer fills it with the devices where LVM is used (`16-issue-9421.txt`). On a Btrfs install there is no such device and no file, and every running qube's volume is a dom0 loop device that LVM is willing to scan.
++R4.3 relies on `/etc/lvm/devices/system.devices` to keep dom0's LVM away from disks that qubes write. [QubesOS/qubes-issues#9421](https://github.com/QubesOS/qubes-issues/issues/9421) says how the file comes about: the installer fills it with the devices where LVM is used ([`16-issue-9421.txt`](16-issue-9421.txt)). On a Btrfs install there is no such device and no file, and every running qube's volume is a dom0 loop device that LVM is willing to scan.
+ 
+ Nothing uses LVM on such a system until the user adds an LVM thin pool on a second disk, as the secondary-storage guide describes. `pvcreate` then creates the devices file only if LVM sees no volume group at that moment. If it sees one, it prints `Not creating system devices file due to existing VGs.` and the system stays without the file. A qube on the Btrfs pool can then write a volume group with the same name as the user's. After that, qubes in the LVM pool don't start and can't be created or resized until that qube stops.
+ 
+ The volume group that keeps the file from being created can be one that a qube wrote onto its own volume earlier. It can also be an attached disk that already carries LVM and has nothing to do with any qube.
+ 
+-| Case | Devices file after the guide's steps | A qube then writes a volume group named like the user's | Log |
+-|---|---|---|---|
+-| a qube shows a volume group during `pvcreate` | none | start, create and resize fail in the LVM pool; start works again when that qube stops | `u25vb-vb03b.txt` |
+-| no qube volume group, but an attached disk already carries one | none | start and create fail | `u25vb-vb08.txt` part D, D3 |
+-| no volume group visible | created, lists only the new PV | not run | `u25vb-vb03v2.txt`, control B |
+-| an empty devices file is made first with `lvmdevices --refresh --update` | the new PV is added to it | no effect; start, create, remove work, and so does `vgextend` with a second PV | `u25vb-vb03v2.txt`, arm 2 |
+-| the same system with the file removed again | none | start and create fail again | `u25vb-vb03v2.txt`, arm 3 |
+-| `lvmdevices --adddev <new PV>` right after `pvcreate`, or right before it | lists only the new PV | no effect; start and create work | `u25vb-vb08.txt` part D, D1 and D2 |
+-| a system that already has the pool and no file, then `lvmdevices --adddev <PV>` | lists only the PV | start and create work again | `u25vb-vb07.txt` part 1 |
++| Case | Devices file after the guide's steps | When a qube writes a volume group named like the user's |
++|---|---|---|
++| 1 | none | start, create and resize fail in the LVM pool; start works again when that qube stops |
++| 2 | none | start and create fail |
++| 3 | created, lists only the new PV | not run |
++| 4 | the new PV is added to it | no effect; start, create, remove work, and so does `vgextend` with a second PV |
++| 5 | none | start and create fail again |
++| 6 | lists only the new PV | no effect; start and create work |
++| 7 | lists only the PV | start and create work again |
++
++The cases, with their logs:
+ 
+-This is setup (a) of QSB-078, an LVM pool together with a non-LVM pool, on a fresh R4.3.2 system. The effect shown is limited to the second pool and ends when the qube stops. Nothing here reads or changes another qube's data.
++1. A qube shows a volume group during `pvcreate`: [`u25vb-vb03b.txt`](u25vb-vb03b.txt).
++2. No qube volume group, but an attached disk already carries one: [`u25vb-vb08.txt`](u25vb-vb08.txt) part D, D3.
++3. No volume group visible: [`u25vb-vb03v2.txt`](u25vb-vb03v2.txt), control B.
++4. An empty devices file is made first with `lvmdevices --refresh --update`: `u25vb-vb03v2.txt`, arm 2.
++5. The same system with the file removed again: `u25vb-vb03v2.txt`, arm 3.
++6. `lvmdevices --adddev <new PV>` right after `pvcreate`, or right before it: `u25vb-vb08.txt` part D, D1 and D2.
++7. A system that already has the pool and no file, then `lvmdevices --adddev <PV>`: [`u25vb-vb07.txt`](u25vb-vb07.txt) part 1.
+ 
+-Evidence tier: live runs in a nested Qubes lab (KVM, KSM on at the host, `15-host-ksm.txt`).
++This is setup (a) of [QSB-078](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-078-2022.txt), an LVM pool together with a non-LVM pool, on a fresh R4.3.2 system. The effect shown is limited to the second pool and ends when the qube stops.
++
++The live runs used Qubes OS R4.3.2 in a KVM virtual machine. KSM was on in the host ([`15-host-ksm.txt`](15-host-ksm.txt)), and nothing here depends on timing or memory.
+ 
+ ## What it looks like
+ 
+-With a qube's volume group visible (`u25vb-vb03b.txt`):
++With a qube's volume group visible ([`u25vb-vb03b.txt`](u25vb-vb03b.txt)):
+ 
+-```
++```text
+   Physical volume "/dev/mapper/ver-sec2-luks" successfully created.
+   Not creating system devices file due to existing VGs.
+ [...]
+@@ -40,27 +52,29 @@ Error:   WARNING: VG name ver_secpool is used by VGs 681gVJ-nuVY-ZgrF-rzvr-arJ6-
+ ARM1_TRY2 start rc=1
+ ```
+ 
+-In the runs where a qube's volume group had kept the file from being created, the first start after the qube's second write still worked. LVM rewrote its hints file during that start (`# info: duplicate_vgnames`), and every later operation failed. In the run with the attached disk the first start failed too. No script removes the hints file between the qube's write and these operations.
++Where a qube's volume group had kept the file from being created, the first start after its second write still worked. LVM rewrote its hints file during that start (`# info: duplicate_vgnames`), and every later operation failed. In the run with the attached disk the first start failed too. No script removes the hints file between the qube's write and these operations.
+ 
+ ## Setup
+ 
+-- R4.3.2 from the official ISO (sha256 `13bc750b4635939acf68e37994c57e200e2a0035e6ad43fc917d239fdc726776`, signature checked, `00-iso-dl-verify.txt`), installer layout Btrfs, default pool `varlibqubes` (`file-reflink`).
+-- dom0: kernel 6.18.51-1.qubes.fc41, Xen 4.19.5, `lvm2-2.03.25-4.fc41`, `qubes-core-dom0-4.3.51-1` (`u25vb-vb01.txt`). This is the ISO state; dom0 was not updated. The upgrade labs of the same day, synced with the R4.3 `current` repository, had the same lvm2 build (`../QubesOS__qubes-dist-upgrade__r43-lvm-devices-file/u25vu-a1-vu12-facts.txt`).
++- R4.3.2 from the official ISO, installer layout Btrfs, default pool `varlibqubes` (`file-reflink`). The signature of the ISO was checked, and its sha256 is `13bc750b4635939acf68e37994c57e200e2a0035e6ad43fc917d239fdc726776` ([`00-iso-dl-verify.txt`](00-iso-dl-verify.txt)).
++- dom0: kernel 6.18.51-1.qubes.fc41, Xen 4.19.5, `lvm2-2.03.25-4.fc41`, `qubes-core-dom0-4.3.51-1` ([`u25vb-vb01.txt`](u25vb-vb01.txt)). This is the ISO state, and dom0 was not updated. The upgrade labs of the same day, synced with the R4.3 `current` repository, had the same lvm2 build ([`../QubesOS__qubes-dist-upgrade__r43-lvm-devices-file/u25vu-a1-vu12-facts.txt`](../QubesOS__qubes-dist-upgrade__r43-lvm-devices-file/u25vu-a1-vu12-facts.txt)).
+ - Baseline: `use_devicesfile=1`, `scan_lvs=0`, `global_filter` at its accept-all default, and `/etc/lvm/devices/` holds no `system.devices`.
+ - The second disk is a LUKS volume on a file-backed loop device, set up with the guide's commands: `pvcreate`, `vgcreate`, `lvcreate -T`, `qvm-pool add … lvm_thin`.
+ - The qube writes a prepared 2 MiB LVM header onto its own `/dev/xvdc`. This stands in for a compromised qube.
+ 
+ ## A fix, and what was tested of it
+ 
+-The upgrade tool already handles the same situation: on a system without volume groups, stage 5 of `qubes-dist-upgrade` runs `lvmdevices --refresh --update`, which leaves a valid empty devices file. A fresh Btrfs install has no such step. Doing the same at install time, or at first boot, would close the gap for new installs. That was not built or tested as an installer change. Only the resulting state was tested (arm 2 above).
++The upgrade tool already handles the same situation: on a system without volume groups, stage 5 of `qubes-dist-upgrade` runs `lvmdevices --refresh --update`, which leaves a valid empty devices file. A fresh Btrfs install has no such step. Doing the same at install time, or at first boot, would close the gap for new installs. Only the resulting state was tested (case 4, arm 2 of its log). No installer change was built or tested.
++
++Another contributor has since proposed an installer change, [QubesOS/qubes-anaconda-addon#31](https://github.com/QubesOS/qubes-anaconda-addon/pull/31), opened on 16 December 2026 and open as of 18 December. It creates an empty `/etc/lvm/devices/system.devices` at install time if the file is missing. It was not built or tested here.
+ 
+ For systems that already exist, one more command next to `pvcreate` in the secondary-storage guide is enough, and it was tested in both orders and as a repair:
+ 
+-```
++```text
+ $ sudo lvmdevices --adddev /dev/mapper/luks-<uuid>
+ ```
+ 
+-On a system that already has the file, `pvcreate` adds the new PV by itself. That was seen on the upgraded LVM systems of the other check; the extra command was not run there.
++On a system that already has the file, `pvcreate` adds the new PV by itself. That was seen on the upgraded LVM systems of the other check. The extra command was not run there.
+ 
+ An empty file made with `touch` is not the same thing: `lvmdevices --check` then reports `Updates needed for devices file` and returns 5 (`u25vb-vb03v2.txt`).
+ 
+@@ -68,20 +82,22 @@ An empty file made with `touch` is not the same thing: `lvmdevices --check` then
+ 
+ - An installer change, as said above.
+ - Real hardware, UEFI.
+-- Whether a qube can do more than block the pool. QSB-078 mentions imitating other qubes' disks when the volume group UUID is known; that was not tested.
++- Whether a qube can do more than block the pool. QSB-078 mentions imitating other qubes' disks when the volume group UUID is known. That was not tested.
+ 
+ ## Notes on the raw logs
+ 
+ - `u25vb-vb03v2.txt`, arm 1: the resize step used a size that is not a multiple of 512, and the last start ran against a qube that was still running. `u25vb-vb03b.txt` repeats arm 1 without those mistakes. The end of `u25vb-vb03v2.txt` and of `u25vb-vb03b.txt` holds an unrelated `blkid` check.
+-- `u25vb-vb08.txt` part D, D3: the cleanup at its end failed because the colliding volume group was still visible. `u25vb-vb08-leftover-cleanup.txt` removes what it left.
++- `u25vb-vb08.txt` part D, D3: the cleanup at its end failed because the colliding volume group was still visible. [`u25vb-vb08-leftover-cleanup.txt`](u25vb-vb08-leftover-cleanup.txt) removes what it left.
+ - The other parts of `u25vb-vb07.txt` and `u25vb-vb08.txt` belong to other checks made in the same lab.
+ 
+ ## Files
+ 
+-- `u25vb-vb01.txt`, `u25vb-vb03v2.txt`, `u25vb-vb03b.txt`, `u25vb-vb07.txt`, `u25vb-vb08.txt`, `u25vb-vb08-leftover-cleanup.txt`, `u25vb-vb06-stage5-btrfs.txt`
+-- `00-iso-dl-verify.txt`, `15-host-ksm.txt`, `16-issue-9421.txt`
+-- Scripts: `scripts/`
+-- `traces.md`: the main runs in folded blocks
++- [`traces.md`](traces.md): the main runs in folded blocks
++- `u25vb-vb01.txt`, `u25vb-vb03v2.txt`, `u25vb-vb03b.txt`, `u25vb-vb07.txt`, `u25vb-vb08.txt`, `u25vb-vb08-leftover-cleanup.txt`, [`u25vb-vb06-stage5-btrfs.txt`](u25vb-vb06-stage5-btrfs.txt): the runs
++- `00-iso-dl-verify.txt`, `15-host-ksm.txt`, `16-issue-9421.txt`: the ISO check, the host setting and the text of #9421
++- Scripts: [`scripts/`](scripts/)
++
++Written with AI assistance: AI agents ran these checks, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+ 
+ <!-- models: QubesOS/qubes-issues#11413 -->
+ ## Models used for each step of QubesOS/qubes-issues#11413
+diff --git a/proofs/QubesOS__qubes-linux-utils__156/README.md b/proofs/QubesOS__qubes-linux-utils__156/README.md
+index 26cdcc30b..30a0a5b38 100644
+--- a/proofs/QubesOS__qubes-linux-utils__156/README.md
++++ b/proofs/QubesOS__qubes-linux-utils__156/README.md
+@@ -7,6 +7,9 @@ packages cost 1.64 and 1.71, and a build with both commits reverted cost 1.66 an
+ matching SHA-256. That includes copies between updated and official qubes, between Debian and Fedora qubes, from dom0,
+ and a backup restore check.
+ 
++As of 18 December 2026 the pull request is open at head `11ba3658`, whose tree is `04cb1399`, the tree tested here. The
++maintainers labelled it Low priority.
++
+ ## What was tested
+ 
+ The branch has three commits on `main` 3272160, with tree `04cb1399`:
+@@ -63,9 +66,9 @@ and the library links `libz.so.1`.
+ 
+ Each row is 5 runs of `qvm-copy-to-vm` with a 512 MiB file, interleaved with the runs of the other rows. CPU is the
+ busy time of the whole qube during the copy (user, nice, system, irq and softirq from `/proc/stat`), so qrexec and
+-the kernel count too. The table shows the median, with the range of the 5 runs in brackets.
++the kernel count too. In the tables, "from" is the sending qube and "to" the receiving one. The table shows the median, with the range of the 5 runs in brackets.
+ 
+-| Sender -> receiver | Wall (s) | Sender qube CPU (s) | Receiver qube CPU (s) |
++| From -> to | Wall (s) | CPU, from (s) | CPU, to (s) |
+ |---|---|---|---|
+ | official -> official | 2.06 [1.82-2.46] | 1.64 [1.53-1.72] | 1.71 [1.66-1.78] |
+ | checksum commit only, both ends | 1.21 [0.97-1.67] | 0.61 [0.57-0.63] | 0.71 [0.70-0.74] |
+@@ -82,7 +85,7 @@ All 30 copies exited 0, and each received file had the SHA-256 of its source
+ An official sender uses more CPU when the receiver is updated (2.32 s in the table above). Five more interleaved
+ rounds show that the checksum commit alone causes this ([logs/followup.log](logs/followup.log)):
+ 
+-| Sender -> receiver | Wall (s) | Sender qube CPU (s) | Receiver qube CPU (s) |
++| From -> to | Wall (s) | CPU, from (s) | CPU, to (s) |
+ |---|---|---|---|
+ | official -> official | 1.90 [1.83-2.09] | 1.81 [1.70-2.00] | 1.87 [1.73-2.01] |
+ | official -> checksum commit only | 1.77 [1.59-1.87] | 2.31 [2.27-2.53] | 1.45 [1.32-1.65] |
+@@ -197,7 +200,7 @@ The scripts use the part of each name after `test-`. A test policy allowed `qube
+ | `test-d1` | Debian 13 with both commits, template `test-td` |
+ | `test-f1`, `test-fs` | Fedora 44 with both commits (template `test-tf`), Fedora 44 official |
+ 
+-Written with AI assistance: AI agents built the packages, ran every test on this page and wrote this text, and no step was done by hand.
++Written with AI assistance: AI agents built the packages and ran every test, Claude Opus 5.5 revised this text and GPT 6.3 Astra reviewed the revision, with nothing done by hand.
+ 
+ <!-- models: QubesOS/qubes-linux-utils#156 -->
+ ## Models used for each step of QubesOS/qubes-linux-utils#156
+diff --git a/proofs/QubesOS__qubes-manager__484/README.md b/proofs/QubesOS__qubes-manager__484/README.md
+index 5ab5382a5..d1c8cd60b 100644
+--- a/proofs/QubesOS__qubes-manager__484/README.md
++++ b/proofs/QubesOS__qubes-manager__484/README.md
+@@ -1,31 +1,54 @@
+ # qubes-manager#484: Log Viewer copy after a qube image copy, live on bare-metal Qubes OS 4.3.2
+ 
+-PR: https://github.com/QubesOS/qubes-manager/pull/484, head `4d4202a404c1`, tested as a backport onto `release4.3` (= 4.3.25) (`24b7c5d1`), because a dom0 package built from `main` doesn't install on 4.3.
++After a qube copies an image to the global clipboard, a copy from Log Viewer in dom0 replaces the text but leaves the old image and its metadata. The next paste into another qube then delivers the old image instead of the log text. This run on bare-metal Qubes OS 4.3.2 shows that with the official package, and shows the fix of [QubesOS/qubes-manager#484](https://github.com/QubesOS/qubes-manager/pull/484) at its head of 10 December 2026.
+ 
+-After a qube copies an image to the global clipboard, pressing Log Viewer's **Copy to global clipboard** button (`qubes-log-viewer` on a 30-line test log) in dom0 replaces the text but leaves the old image and its metadata. With the official 4.3.25-1 RPM, the next paste into another qube delivered the old 400x300 image from `e2e-l2-ca` instead of the log text. With the PR, the image is truncated, the metadata says `dom0`, and the paste delivered the text.
++This needs image clipboard support, which is in `qubes-gui-daemon` and `qubes-gui-agent` `main` (protocol 1.9) and not in the 4.3.20 packages. Released 4.3 systems with the stock GUI daemon only pass text, so there the stale `.image` is not used. The text copy itself works with both builds.
++
++As of 18 December 2026 the pull request is open. On 16 December it was revised into three commits: a size limit, the metadata update and the tests. The [record of that version](../QubesOS__qubes-manager__484-v3/README.md) runs it live on bare metal too.
++
++## Result
++
++The tested head `4d4202a404c1` was applied to `release4.3` (= 4.3.25) as `24b7c5d1`, because a dom0 package built from `main` doesn't install on 4.3. In dom0, `qubes-log-viewer` showed a 30-line test log. Both builds are RPMs: the official `4.3.25-1` and `release4.3` + PR.
+ 
+-| step | official `4.3.25-1` RPM | `release4.3` + PR RPM |
++| Step | Official `4.3.25-1` | With the PR |
+ |---|---|---|
+-| 1. image copied in `e2e-l2-ca` (Ctrl+Shift+C) | `.image` 480000 B, metadata `vmname: e2e-l2-ca` | same |
+-| 2. Log Viewer copy in dom0 | `.bin` 471 B, `.image` still 480000 B, metadata still `e2e-l2-ca` with the old timestamp | `.bin` 471 B, `.image` 0 B, metadata `vmname: dom0`, new timestamp |
+-| 3. paste into `e2e-l2-cb` (Ctrl+Shift+V) | `IMAGE 400x300`, notification "copied 480000 bytes" (`484-stock-paste-result.png`) | the text, notification "copied 471 bytes" (`484-bpqm484-paste-result.png`) |
++| 1. The source qube copies an image | `.image` 480000 B, metadata of the source qube | same |
++| 2. Log Viewer copy in dom0 | `.bin` 471 B, `.image` still 480000 B, metadata still of the source qube, with the old timestamp | `.bin` 471 B, `.image` 0 B, metadata `vmname: dom0`, new timestamp |
++| 3. Paste into the destination qube | `IMAGE 400x300`, notification "copied 480000 bytes" | the text, notification "copied 471 bytes" |
+ 
+-This needs image clipboard support, which is in `qubes-gui-daemon` and `qubes-gui-agent` `main` (protocol 1.9) and not in the 4.3.20 packages. Released 4.3 systems with the stock GUI daemon only pass text, so there the stale `.image` is not used. The text copy itself works with both builds.
++
++
++The official package after the paste (`484-stock-paste-result.png`):
++
++![Official 4.3.25-1 after the paste: the destination qube shows IMAGE 400x300, and the notification says 480000 bytes](484-stock-paste-result.png)
++
++With the PR, after the same steps (`484-bpqm484-paste-result.png`):
++
++![With the PR after the paste: the destination qube shows the log text, and the notification says 471 bytes](484-bpqm484-paste-result.png)
+ 
+ ## How the test was run
+ 
+-- dom0 `qubes-gui-daemon` `4.4.0-1.gdmain` (built from `main` `4d8c2519`) and qubes `e2e-l2-ca`, `e2e-l2-cb` (fedora-44-xfce clone) with `qubes-gui-agent` `4.4.2` from `main` `2ff799ab`. The stock 4.3.20 GUI daemon set was reinstalled at the end (`rpm -V` clean).
+-- `l2e_clip.py` (GTK3) owns `e2e-l2-ca`'s clipboard with a generated 400x300 image, and in `e2e-l2-cb` shows what its clipboard holds. Keys went in with `xdotool key` to the focused qube window. The dom0 button was pressed with Tab/space until `qubes-clipboard.bin.source` changed.
++- In dom0, `qubes-gui-daemon` `4.4.0-1.gdmain`, built from `main` `4d8c2519`. Two qubes, the source and the destination, on a fedora-44-xfce clone with `qubes-gui-agent` `4.4.2` from `main` `2ff799ab`. The stock 4.3.20 GUI daemon set was reinstalled at the end (`rpm -V` clean).
++- `l2e_clip.py` (GTK3) owns the clipboard of the source qube with a generated 400x300 image. In the destination qube it shows what the clipboard holds.
++- Keys went in with `xdotool key` to the focused qube window: Ctrl+Shift+C to copy, Ctrl+Shift+V to paste. The dom0 button was pressed with Tab/space until `qubes-clipboard.bin.source` changed.
+ - `qubes-manager` RPMs from the repository's spec (Fedora 41 container). Restored to the official RPM at the end (header SHA-256 match, `rpm -V` clean).
+ 
++The qubes appear by role here and by names starting with e2e-l2 in the logs and screenshots.
++
+ ## Environment
+ 
+-Bare-metal Qubes OS 4.3.2, Xen 4.19.6, dom0 kernel `6.18.64-1.qubes.fc41`. KSM is off in this dom0.
++Bare-metal Qubes OS 4.3.2, Xen 4.19.6, dom0 kernel `6.18.64-1.qubes.fc41`. KSM is off in this dom0, and nothing here depends on timing or memory.
+ 
+-## Files
++## Not covered
+ 
+-`t484.log`, full-screen screenshots `484-<build>-{tool,after-dom0-copy,paste-result}.png` for both builds, `tclip.sh` (`t484.sh` calls it), `l2e_clip.py`, `trace-*.txt`, `traces.md`.
++The size limit (a >256,000-byte copy) was not run here. The record of the revised pull request runs it live: a 300000-byte copy is refused, and the clipboard files stay unchanged.
+ 
+-## Not covered
++## Files
++
++- [`t484.log`](t484.log): the full run
++- `484-<build>-{tool,after-dom0-copy,paste-result}.png`: full-screen screenshots of each step, for both builds
++- [`tclip.sh`](tclip.sh), which [`t484.sh`](t484.sh) calls, and [`l2e_clip.py`](l2e_clip.py): the scripts
++- `trace-*.txt` and [`traces.md`](traces.md): the traces as quoted in the PR at the time
++- [`tested-paragraph.md`](tested-paragraph.md), [`rpmb.sh`](rpmb.sh): the PR text of that time and the RPM build
+ 
+-The size limit (a >256,000-byte copy) was not re-run here; the PR body shows its error dialog from an earlier live run.
++Written with AI assistance: AI agents ran this test, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+diff --git a/proofs/QubesOS__qubes-manager__fw-apply-ok/README.md b/proofs/QubesOS__qubes-manager__fw-apply-ok/README.md
+index c636bc890..101005aa9 100644
+--- a/proofs/QubesOS__qubes-manager__fw-apply-ok/README.md
++++ b/proofs/QubesOS__qubes-manager__fw-apply-ok/README.md
+@@ -1,57 +1,63 @@
+ # Qube Settings: OK after Apply starts a new "Allow full access" period (live, stock package)
+ 
+-Result: this was run with the shipped qubes-manager 4.3.25-1. The user ticks "Allow full access for 1 min" and clicks Apply, then waits until the minute has passed. Clicking OK then saves a new `accept` rule with a fresh 1-minute expiry, and the net qube applies it. This folder is the proof for an issue report; no fix is proposed here.
++In Qube Settings, a user ticks "Allow full access for 1 min" and clicks Apply, then waits until the minute has passed. Clicking OK then saves a new `accept` rule with a fresh 1-minute expiry, and the net qube applies it. This was run with the shipped qubes-manager 4.3.25-1 on bare-metal Qubes OS 4.3.2, in the real window, with real pointer clicks on the dom0 X display.
+ 
+-Tier: live, bare-metal Qubes OS 4.3.2, stock package. The real window was opened with `qubes-vm-settings`, and real pointer clicks were made on the dom0 X display. Screenshots and video show the whole screen (`screen/`). Both runs gave the same result. Run 2 (11:06 to 11:10 UTC) has the full-screen captures, and the numbers below are from it. Run 1 (10:25 to 10:27 UTC) is kept in `raw/run1-*`.
++This folder is the proof of [QubesOS/qubes-issues#11395](https://github.com/QubesOS/qubes-issues/issues/11395), which is open as of 18 December 2026. No fix is proposed here.
+ 
+-## Environment
++The run was done twice with the same result. Run 2 (11:06 to 11:10 UTC) has the full-screen captures and the video, and the numbers below are from it. Run 1 (10:25 to 10:27 UTC) is kept in `raw/run1-*`.
+ 
+-| Item | Value |
+-|---|---|
+-| Qubes OS | 4.3.2 (R4.3), bare metal |
+-| Xen | 4.19.6 (`xen-4.19.6-7.fc41`) |
+-| dom0 kernel | 6.18.64-1.qubes.fc41.x86_64 |
+-| KSM | off in dom0 (`/sys/kernel/mm/ksm/run` = 0; Xen page sharing 0); it does not matter for this test |
+-| qubes-manager | 4.3.25-1.fc41, the shipped package (signed with key 1c3d9b627f3fada4; `rpm -V qubes-manager` empty before and after) |
+-| python3-qubesadmin / qubes-core-admin-client | 4.3.36-1.fc41 |
+-| qubes-core-dom0 | 4.3.53-1.fc41 |
+-| Test qube | `work-test`, AppVM on fedora-44-xfce, running (IP 10.137.0.11 in run 2) |
+-| Net qube | `test-netvm`, AppVM, `provides_network=True`, `qubes-firewall` service on, running, no uplink |
++## Result (run 2)
+ 
+-Both qubes were created for each run and removed afterwards.
++After each step the script listed the firewall of the qube with `qvm-firewall work-test list`. EXPIRE shows the time left, e.g. `+55s`. In the net qube it read the chain `qbs-10-137-0-11` with `nft list table ip qubes-firewall`.
++
++| Step, time (UTC) | Firewall of the qube | Net qube chain |
++|---|---|---|
++| before (`s0`), 11:07:24 | 4 rules, nothing in EXPIRE | no plain `accept` |
++| ticked, 1 min (`s1`), 11:07:43 | | |
++| after Apply (`s2`), 11:07:47 | extra `accept` row, EXPIRE `+55s` | plain `accept` present |
++| 75 s later, window open (`s3`), 11:09:01 | extra row gone | plain `accept` gone |
++| after OK (`s4`), 11:09:08 | **new `accept` row, EXPIRE `+53s`** | **plain `accept` present again** |
++| reopened Qube Settings: box ticked, "0 min" (`s5`), 11:09:16 | | |
++
++`s0` to `s5` are the full-screen captures in `screen/`. After OK, the `--raw` listing showed the new rule with `expire=1797073802`.
++
++Run 1 gave the same sequence (`+55s` after Apply, gone at 75 s, `+54s` after OK, plain `accept` back in the net qube).
+ 
+-Upstream `main` (55a87fe) has the same `apply_rules()` code, but it was not run live here. `main` is 4.4.0 and needs newer dom0 packages than 4.3.2 has.
++[`raw/run2-issue.log`](raw/run2-issue.log) contains the commands and their full output. [`raw/run2-full-run.log`](raw/run2-full-run.log) has the same plus every click, key press and capture with timestamps.
+ 
+ ## What was done
+ 
+-`raw/issue-run.sh` drives the run, `raw/k3.sh` holds the helpers, and `raw/rec.sh` records the frames. As root in dom0:
++[`raw/issue-run.sh`](raw/issue-run.sh) drives the run, [`raw/k3.sh`](raw/k3.sh) holds the helpers, and [`raw/rec.sh`](raw/rec.sh) records the frames. As root in dom0:
+ 
+-1. The firewall of `work-test` was set with `qvm-firewall`: accept 192.0.2.10, dns, icmp, drop. An IP is used instead of a host name because the net qube has no DNS. An earlier attempt with `qubes-os.org` made `qubes-firewall` in the net qube fail to resolve the name and block everything (`raw/attempt1-hostname-rule-netvm-could-not-resolve.log`).
++1. The firewall of `work-test` was set with `qvm-firewall`: accept 192.0.2.10, dns, icmp, drop. An IP is used instead of a host name because the net qube has no DNS. An earlier attempt with `qubes-os.org` made `qubes-firewall` in the net qube fail to resolve the name and block everything ([`raw/attempt1-hostname-rule-netvm-could-not-resolve.log`](raw/attempt1-hostname-rule-netvm-could-not-resolve.log)).
+ 2. `qubes-vm-settings --tab firewall work-test` was started as the desktop user on `:0`.
+ 3. Pointer clicks with `xdotool mousemove --window <id> X Y click 1` on the real window, with coordinates read from a screenshot of it: tick "Allow full access for", click into the minutes box, Ctrl+A, `1`, click Apply.
+ 4. Wait 75 s with the window open, then click OK.
+ 5. Reopen Qube Settings and click Cancel.
+ 
+-After each step the script ran `qvm-firewall work-test list`. This prints a table, and the time left is in its EXPIRE column, e.g. `+55s`. After OK it also ran `qvm-firewall --raw work-test list`. In the net qube it ran `nft list table ip qubes-firewall`.
++After each step the script ran `qvm-firewall work-test list`. After OK it also ran `qvm-firewall --raw work-test list`. In the net qube it ran `nft list table ip qubes-firewall`.
+ 
+-## Result (run 2)
++## Environment
+ 
+-| Time (UTC) | Step | `qvm-firewall work-test list` | Net qube chain `qbs-10-137-0-11` | Screen |
+-|---|---|---|---|---|
+-| 11:07:24 | before | 4 rules, nothing in EXPIRE | no plain `accept` | `s0` |
+-| 11:07:43 | ticked, 1 min | | | `s1` |
+-| 11:07:47 | after Apply | extra `accept` row, EXPIRE `+55s` | plain `accept` present | `s2` |
+-| 11:09:01 | 75 s later, window open | extra row gone | plain `accept` gone | `s3` |
+-| 11:09:08 | after OK | **new `accept` row, EXPIRE `+53s`** (`--raw`: `expire=1797073802`) | **plain `accept` present again** | `s4` |
+-| 11:09:16 | reopened Qube Settings: box ticked, "0 min" | | | `s5` |
++| Item | Value |
++|---|---|
++| Qubes OS | 4.3.2 (R4.3), bare metal |
++| Xen | 4.19.6 (`xen-4.19.6-7.fc41`) |
++| dom0 kernel | 6.18.64-1.qubes.fc41.x86_64 |
++| KSM | off in dom0 (`/sys/kernel/mm/ksm/run` = 0; Xen page sharing 0). Nothing here depends on timing or memory. |
++| qubes-manager | 4.3.25-1.fc41, the shipped package, signed with key 1c3d9b627f3fada4. `rpm -V qubes-manager` was empty before and after. |
++| Admin client | python3-qubesadmin and qubes-core-admin-client 4.3.36-1.fc41 |
++| qubes-core-dom0 | 4.3.53-1.fc41 |
++| Test qube | `work-test`, AppVM on fedora-44-xfce, running (IP 10.137.0.11 in run 2) |
++| Net qube | `test-netvm`, AppVM, `provides_network=True`, `qubes-firewall` service on, running, no uplink |
+ 
+-Run 1 gave the same sequence (`+55s` after Apply, gone at 75 s, `+54s` after OK, plain `accept` back in the net qube).
++Both qubes were created for each run and removed afterwards.
+ 
+-Full verbatim output is in `raw/run2-issue.log`, which has the commands and their output. `raw/run2-full-run.log` has the same plus every click, key press and capture with timestamps.
++Upstream `main` at 55a87fe has the same `apply_rules()` code. So does `main` at a12e503 of 16 December 2026, because no commit since 55a87fe changed `qubesmanager/firewall.py`. It was not run live here. `main` is 4.4.0 and needs newer dom0 packages than 4.3.2 has.
+ 
+ ## Screen captures
+ 
+-See `screen/README.md`. It covers six whole-screen PNGs (`screen/s0` to `s5`) and a WebM (VP9) video of the whole sequence with its caption file. The 75 s wait plays 10x faster in the video. It shows the mouse cursor, a ring and caption at each click, and captions for keys. These were drawn afterwards from the run log by `raw/overlay.py`, because the capture tool leaves out the pointer. All PNGs and several video frames were checked by eye. A locked KeePassXC test window from another test on the same machine is visible behind Qube Settings. 
++See [`screen/README.md`](screen/README.md). It covers six whole-screen PNGs, `screen/s0` to `s5`, and a WebM (VP9) video of the whole sequence with its caption file. The 75 s wait plays 10x faster in the video. It shows the mouse cursor, a ring and caption at each click, and captions for keys. These were drawn afterwards from the run log by [`raw/overlay.py`](raw/overlay.py), because the capture tool leaves out the pointer. All PNGs and several video frames were checked by eye. A locked KeePassXC test window from another test on the same machine is visible behind Qube Settings. It is unrelated to this report.
+ 
+ The cropped window screenshots from run 1 are not used. The full-screen captures show the same states.
+ 
+@@ -59,13 +65,15 @@ The cropped window screenshots from run 1 are not used. The full-screen captures
+ 
+ `work-test` and `test-netvm` were removed (`qvm-check` reports both gone). qubes-manager was never changed: `rpm -q` shows 4.3.25-1.fc41 and `rpm -V` is empty. Two leftover qrexec "Operation execution" prompts were closed before run 2. They were `qubes.Filecopy` requests from a qube that no longer existed.
+ 
+-For run 2, the display state was saved first (`raw/run2-display-state-before.txt`): screensaver timeout already 0, DPMS disabled, xfce4-screensaver not running. Do-not-disturb was turned on for the run and removed again afterwards, and the inhibitor was stopped. The screensaver and DPMS were left as found. At the end DPMS was enabled again; this run didn't do that, something else on the machine did.
++For run 2, the display state was saved first ([`raw/run2-display-state-before.txt`](raw/run2-display-state-before.txt)): screensaver timeout already 0, DPMS disabled, xfce4-screensaver not running. Do-not-disturb was turned on for the run and removed again afterwards, and the inhibitor was stopped. The screensaver and DPMS were left as found. At the end DPMS was enabled again. This run didn't do that, something else on the machine did.
+ 
+ ## Not covered
+ 
+ - A second Apply (instead of OK) after the period ended. The code path is the same `apply_rules()` call, but these runs only clicked OK.
+ - Traffic from the qube. The net qube has no uplink, so the effect is shown in its nftables rules, not with packets.
+-- Upstream `main` (4.4.0) live; only the unchanged code was compared.
++- Upstream `main` (4.4.0) live. Only the unchanged code was compared.
++
++Written with AI assistance: AI agents ran this test, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+ 
+ <!-- models: QubesOS/qubes-issues#11395 -->
+ ## Models used for each step of QubesOS/qubes-issues#11395
+diff --git a/proofs/QubesOS__qubes-manager__issue-10433/README.md b/proofs/QubesOS__qubes-manager__issue-10433/README.md
+index f4da6c027..885f0f48d 100644
+--- a/proofs/QubesOS__qubes-manager__issue-10433/README.md
++++ b/proofs/QubesOS__qubes-manager__issue-10433/README.md
+@@ -1,32 +1,50 @@
+ # qubes-manager: clone dialog refuses edits when the qube name has a dot (QubesOS/qubes-issues#10433)
+ 
+-When the source qube's name contains a dot, the Clone qube dialog suggests a name such as `e2e-if3.dot-clone-1` that its own validator does not accept, so any edit that keeps the dot is refused. The Qube Manager search box drops a typed dot for the same reason. This folder is the end-to-end record for commit `22379863f46e4d954833424d42fe3b57f62bd2d0` ("Accept dots in the clone name and search fields", on top of `QubesOS/qubes-manager` `main` at `55a87fe`).
++For a qube with a dot in its name, the Clone qube dialog suggests a name its own validator rejects. So any edit that keeps the dot is refused. For the test qube `e2e-if3.dot` the suggestion was `e2e-if3.dot-clone-1`. The Qube Manager search box drops a typed dot for the same reason.
++
++This folder is the end-to-end record for commit `22379863f46e4d954833424d42fe3b57f62bd2d0`, "Accept dots in the clone name and search fields". It is on top of `main` of `QubesOS/qubes-manager` at `55a87fe`.
++
++ It went out as [QubesOS/qubes-manager#486](https://github.com/QubesOS/qubes-manager/pull/486), with separate fix and test commits whose combined tree matches the tested commit ([record](../QubesOS__qubes-manager__486-v3/README.md)). #486 was merged on 16 December 2026, and marmarek closed [QubesOS/qubes-issues#10433](https://github.com/QubesOS/qubes-issues/issues/10433) as completed at the same time.
+ 
+ ## Result
+ 
+-| Step | qubes-manager 4.3.25-1 (stock) | 4.3.25 + this change |
++The steps clone `e2e-if3.dot` from its context menu, click at the end of the suggested name, press Backspace 7 times and type `copy`. Then they type `e2e-if3.` into the search box.
++
++| Step | 4.3.25-1 (stock) | 4.3.25 + this change |
+ |---|---|---|
+-| Clone `e2e-if3.dot`, click at the end of the suggested name, Backspace x7, type `copy` | name stays `e2e-if3.dot-clone-1` | name becomes `e2e-if3.dot-copy` |
+-| Click OK | (not tried) | `The qube was cloned successfully.`; `qvm-ls`: `e2e-if3.dot-copy`, AppVM, fedora-44-xfce, green |
+-| Type `e2e-if3.` in the search box | box shows `e2e-if3`, three qubes listed | box shows `e2e-if3.`, the two dotted qubes listed |
++| Edit the suggested name | the name stays e2e-if3.dot-clone-1 | the name becomes e2e-if3.dot-copy |
++| Click OK | (not tried) | `The qube was cloned successfully.` |
++| Search for "e2e-if3." | the box shows "e2e-if3", three qubes listed | the box shows "e2e-if3.", the two dotted qubes listed |
++
++After OK, `qvm-ls` showed the new qube: `e2e-if3.dot-copy`, AppVM, fedora-44-xfce, green.
++
++The stock dialog after Backspace x7 and `copy` (`shots/10433-before-04-edit-refused.png`):
++
++![qubes-manager 4.3.25-1 stock: the clone name field still shows e2e-if3.dot-clone-1 after the edit](shots/10433-before-04-edit-refused.png)
+ 
+-Regression checks with the change passed: typing over the preselected suggestion still works (`e2e-if3-new`), appending ` x/y+z` gives `e2e-if3-newxyz` (space, `/` and `+` are still refused), and Cancel creates no qube.
++The same edit with the change (`shots/10433-after-02-name-edited.png`):
+ 
+-Why it happens: `QLineEdit` only rolls back an edit that makes the text invalid when the text was valid before it. `CloneVMDlg` fills in the suggested name before it installs the validator, so the field starts out counted as valid and every keystroke that leaves the dot in place is undone. Typing straight over the preselected text replaces it with a valid name, which is why the dialog seemed to work for the reporter some of the time.
++![qubes-manager 4.3.25 with the change: the clone name field shows e2e-if3.dot-copy](shots/10433-after-02-name-edited.png)
++
++Regression checks with the change passed. Typing over the preselected suggestion still works and gives a new name without a dot. Appending ` x/y+z` to that name drops those characters: space, `/` and `+` are still refused. Cancel creates no qube.
++
++## Why it happens
++
++`QLineEdit` only rolls back an edit that makes the text invalid when the text was valid before it. `CloneVMDlg` fills in the suggested name before it installs the validator. So the field starts out counted as valid, and every keystroke that leaves the dot in place is undone. Typing straight over the preselected text replaces it with a valid name, which is why the dialog seemed to work for the reporter some of the time.
+ 
+ ## Environment
+ 
+-- Nested Qubes OS 4.3.2 lab under QEMU/KVM on an AWS host, KSM on at L0 (`mem-merge=on`). dom0 boot_id `d9411514-f9fe-493d-b191-a52096c150c8`.
+-- Xen 4.19.6, dom0 kernel 6.18.64-1.qubes.fc41, qubes-core-dom0 4.3.53, python3-qubesadmin 4.3.36, qubes-manager 4.3.25-1.fc41 (official RPM; `rpm -V` clean before the test and after the restore).
++- Qubes OS 4.3.2 installed in a QEMU/KVM virtual machine. KSM was on in the host (`mem-merge=on`), and nothing here depends on timing or memory. dom0 boot_id `d9411514-f9fe-493d-b191-a52096c150c8`.
++- Xen 4.19.6, dom0 kernel 6.18.64-1.qubes.fc41, qubes-core-dom0 4.3.53, python3-qubesadmin 4.3.36, qubes-manager 4.3.25-1.fc41. The official RPM: `rpm -V` was clean before the test and after the restore.
+ - A real XFCE session on dom0's `:0`, 1280x800. Every screenshot is a full-screen QMP `screendump` of that display.
+-- Pointer and keyboard input sent with `xdotool` inside the session; each event is in `logs/events.log` with its UTC time.
++- Pointer and keyboard input sent with `xdotool` inside the session. Each event is in [`logs/events.log`](logs/events.log) with its UTC time.
+ 
+ ## How it was run
+ 
+-1. A throwaway AppVM named `e2e-if3.dot` was created. Qube Manager was started from a terminal, the qube was cloned from its context menu, and the suggested name was edited with real key presses; then `e2e-if3.` was typed into the search box (`logs/run-10433-before.log`, `shots/10433-before-*.png`).
+-2. The same steps ran after installing `qubes-manager-4.3.25-1.0.if3.10433.fc41.noarch.rpm` (sha256 `88041fcda36d5fa5891b1909fcb011043cb8e1eeab1ea8bb9efd39984003fc94`), built with the repo's `rpm_spec/qmgr.spec.in` from `release4.3` (= v4.3.25-1) plus this commit only; this time the clone was completed with OK (`logs/run-10433-after.log`, `shots/10433-after-*.png`).
+-3. Regression checks with the same package (`logs/regress-10433.log`, `shots/10433-regress-*.png`).
+-4. The official stock RPM was reinstalled: signature OK, `rpm -V` clean, file hashes equal to the starting ones (`logs/restore.log`).
++1. A throwaway AppVM named `e2e-if3.dot` was created. Qube Manager was started from a terminal, the qube was cloned from its context menu, and the suggested name was edited with real key presses. Then `e2e-if3.` was typed into the search box ([`logs/run-10433-before.log`](logs/run-10433-before.log), `shots/10433-before-*.png`).
++2. The same steps ran after installing `qubes-manager-4.3.25-1.0.if3.10433.fc41.noarch.rpm` (sha256 `88041fcda36d5fa5891b1909fcb011043cb8e1eeab1ea8bb9efd39984003fc94`). It was built with the repo's `rpm_spec/qmgr.spec.in` from `release4.3` (= v4.3.25-1) plus this commit only. This time the clone was completed with OK ([`logs/run-10433-after.log`](logs/run-10433-after.log), `shots/10433-after-*.png`).
++3. Regression checks with the same package ([`logs/regress-10433.log`](logs/regress-10433.log), `shots/10433-regress-*.png`).
++4. The official stock RPM was reinstalled: signature OK, `rpm -V` clean, file hashes equal to the starting ones ([`logs/restore.log`](logs/restore.log)).
+ 
+ ## Unit tests
+ 
+@@ -35,19 +53,24 @@ Fedora 41 container set up like the repo's CI job (Python 3.13.9, PyQt6 6.8.1, Q
+ | Run | Result |
+ |---|---|
+ | `main` 55a87fe, full suite | 422 passed, 1 skipped (`logs/baseline-main.log`) |
+-| `main` + only the two new tests | `test_08_edit_name_with_dot` fails (`'test.dot-clone-1' == 'test.dot-clone-10'`), `test_237_searchbox_dot` fails (`'sys' == 'sys.'`) (`logs/B-tests-only-on-main.log`) |
++| `main` + only the two new tests | both fail (`logs/B-tests-only-on-main.log`) |
+ | this change, full suite | 424 passed, 1 skipped (`logs/B-full-suite.log`) |
+ 
++On `main`, `test_08_edit_name_with_dot` fails with `'test.dot-clone-1' == 'test.dot-clone-10'`, and `test_237_searchbox_dot` fails with `'sys' == 'sys.'`.
++
+ pylint 4.2.0 rates the touched modules 10.00/10 before and after (`logs/lint.log`).
+ 
+ ## Not covered
+ 
+-- Real hardware. Only the nested lab was used.
++- Real hardware.
+ - Qube Settings uses the same pattern for its name field, but that field is always disabled (renaming goes through a separate dialog without a validator), so it was left unchanged.
+ 
+ ## Files
+ 
+-- `shots/10433-before-01..05`: Qube Manager open; context menu; clone dialog with `e2e-if3.dot-clone-1`; the same name after Backspace x7 and `copy`; the search box showing `e2e-if3` after typing `e2e-if3.`.
+-- `shots/10433-after-01..04`: clone dialog; the edited name `e2e-if3.dot-copy`; the success message with the new qube in the list; the search box showing `e2e-if3.`.
+-- `shots/10433-regress-01..04`: context menu of `e2e-if3-a`; a name typed over the selection; invalid characters refused; after Cancel.
+-- `logs/`, `patch/qubes-manager-10433-name-dot.patch`, `scripts/`: as for the other proofs.
++- `shots/10433-before-01..05`: Qube Manager open, the context menu, the clone dialog with `e2e-if3.dot-clone-1`, the same name after Backspace x7 and `copy`, and the search box showing `e2e-if3` after typing `e2e-if3.`.
++- `shots/10433-after-01..04`: the clone dialog, the edited name `e2e-if3.dot-copy`, the success message with the new qube in the list, and the search box showing `e2e-if3.`.
++- `shots/10433-regress-01..04`: the context menu of a second test qube, a name typed over the selection, invalid characters refused, and the list after Cancel.
++- [`logs/`](logs/), [`patch/qubes-manager-10433-name-dot.patch`](patch/qubes-manager-10433-name-dot.patch), [`scripts/`](scripts/): the run logs, the commit and the scripts.
++- [`traces.md`](traces.md) and [`tested-paragraph.md`](tested-paragraph.md): the traces and the test paragraph as posted in the pull request.
++
++Written with AI assistance: AI agents ran this test, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+diff --git a/proofs/QubesOS__qubes-manager__issue-10996/README.md b/proofs/QubesOS__qubes-manager__issue-10996/README.md
+index ec1302f7a..b9245aea5 100644
+--- a/proofs/QubesOS__qubes-manager__issue-10996/README.md
++++ b/proofs/QubesOS__qubes-manager__issue-10996/README.md
+@@ -1,31 +1,51 @@
+ # qubes-manager: crash when a thread finishes during a message box (QubesOS/qubes-issues#10996)
+ 
+-Qube Manager aborts with `ValueError: list.remove(x): x not in list` when a second qube operation finishes while the error message of a first one is open. This folder is the end-to-end record for the fix in commit `63ea5bd2bb8a142f1cb80309f6cc760f3bb25dfd` ("Fix crash when a thread finishes during a message box", on top of `QubesOS/qubes-manager` `main` at `55a87fe`).
++Qube Manager crashes when a second qube operation finishes while the first error dialog is open. It aborts with `ValueError: list.remove(x): x not in list`. This folder is the end-to-end record for the fix in commit `63ea5bd2bb8a142f1cb80309f6cc760f3bb25dfd`, "Fix crash when a thread finishes during a message box". It is on top of `main` of `QubesOS/qubes-manager` at `55a87fe`.
++
++The fix is merged. It went out as [QubesOS/qubes-manager#485](https://github.com/QubesOS/qubes-manager/pull/485), with the fix and its tests in two commits that together have the tree of the commit tested here ([record](../QubesOS__qubes-manager__485-v3/README.md)). #485 was merged on 16 December 2026, and marmarek closed [QubesOS/qubes-issues#10996](https://github.com/QubesOS/qubes-issues/issues/10996) as completed at the same time.
+ 
+ ## Result
+ 
+-| Two qubes selected, Start/Resume, both starts fail | qubes-manager 4.3.25-1 (stock) | 4.3.25 + this change |
++Two qubes, A and B, are selected, and Start/Resume is clicked once. Both starts fail, and each error reads `Not enough memory to start domain '<name>'`.
++
++| Step | 4.3.25-1 (stock) | 4.3.25 + this change |
+ |---|---|---|
+-| Error dialog on top | `Not enough memory to start domain 'e2e-if3-a'` | `Not enough memory to start domain 'e2e-if3-b'` |
+-| Dialog left after the first OK | `e2e-if3-a` again; the `e2e-if3-b` error is never shown | `e2e-if3-a` |
+-| After the second OK | Qube Manager is gone: `ValueError: list.remove(x): x not in list`, exit status 134, SIGABRT core dump | Qube Manager keeps running, stderr empty, no new core dump |
++| Error dialog on top | the error for qube A | the error for qube B |
++| Dialog left after the first OK | qube A again; the error for qube B is never shown | the error for qube A |
++| After the second OK | Qube Manager is gone: exit status 134, SIGABRT core dump | Qube Manager keeps running, stderr empty, no new core dump |
++
++With the stock package, the terminal shows `ValueError: list.remove(x): x not in list` before the exit.
++
++The stock package after the second OK (`shots/10996-before-05-crashed.png`):
++
++![qubes-manager 4.3.25-1 stock after the second OK: Qube Manager is gone, and the terminal shows ValueError: list.remove(x): x not in list and exit status 134](shots/10996-before-05-crashed.png)
+ 
+-Regression checks with the change all passed: a single failing start shows one dialog and Qube Manager continues; a working qube starts and shuts down from Qube Manager without dialogs; renaming a qube from Qube Settings (the `settings.py` copy of `clear_threads()`) renames it and closes the window as before.
++With the change, after both dialogs (`shots/10996-after-04-manager-still-running.png`):
++
++![qubes-manager 4.3.25 with the change: Qube Manager is still running with both qubes selected](shots/10996-after-04-manager-still-running.png)
++
++Regression checks with the change all passed:
++
++- A single failing start shows one dialog, and Qube Manager continues.
++- A working qube starts and shuts down from Qube Manager without dialogs.
++- Renaming a qube in Qube Settings succeeds and closes the window. This runs the `settings.py` copy of `clear_threads()`.
+ 
+ ## Environment
+ 
+-- Nested Qubes OS 4.3.2 lab under QEMU/KVM on an AWS host, KSM on at L0 (`mem-merge=on`). dom0 boot_id `d9411514-f9fe-493d-b191-a52096c150c8`.
+-- Xen 4.19.6, dom0 kernel 6.18.64-1.qubes.fc41, qubes-core-dom0 4.3.53, python3-qubesadmin 4.3.36, qubes-manager 4.3.25-1.fc41 (official RPM; `rpm -V` clean before the test and after the restore).
+-- A real XFCE session on dom0's `:0` (lightdm autologin enabled for the lab), 1280x800. Every screenshot is a full-screen QMP `screendump` of that display.
+-- Pointer and keyboard input sent with `xdotool` inside the session; each event is in `logs/events.log` with its UTC time.
++- Qubes OS 4.3.2 installed in a QEMU/KVM virtual machine. KSM was on in the host, with `mem-merge=on`, and the result doesn't depend on timing or memory (see Not covered). dom0 boot_id `d9411514-f9fe-493d-b191-a52096c150c8`.
++- Xen 4.19.6, dom0 kernel 6.18.64-1.qubes.fc41, qubes-core-dom0 4.3.53, python3-qubesadmin 4.3.36, qubes-manager 4.3.25-1.fc41. The official RPM: `rpm -V` was clean before the test and after the restore.
++- A real XFCE session on dom0's `:0`, with lightdm autologin enabled for the test machine, at 1280x800. Every screenshot is a full-screen QMP `screendump` of that display.
++- Pointer and keyboard input sent with `xdotool` inside the session. Each event is in [`logs/events.log`](logs/events.log) with its UTC time.
+ 
+ ## How it was run
+ 
+-1. Two throwaway AppVMs, `e2e-if3-a` and `e2e-if3-b`, got `memory` 40000 MiB so that every start fails at once with `Not enough memory to start domain` (`logs/setup-10996.log`). This stands in for the libxl start failures in the report: the crash only needs a second thread to finish while a message box is open.
+-2. Qube Manager was started from a terminal (so its stderr stays on screen), both qubes were selected, Start/Resume was clicked once, then OK on each dialog (`logs/run-10996-before.log`, `shots/10996-before-*.png`).
+-3. The same steps ran after installing `qubes-manager-4.3.25-1.0.if3.10996.fc41.noarch.rpm` (sha256 `97321804d45346f947b483ebfa95fb67c26303fe296528263397d60065c1841b`), built with the repo's `rpm_spec/qmgr.spec.in` from `release4.3` (= v4.3.25-1) plus this commit. The changed code is identical on `main` and `release4.3`, and the commit cherry-picks cleanly (`logs/run-10996-after.log`, `shots/10996-after-*.png`).
+-4. Regression checks with the same package (`logs/regress-10996.log`, `shots/10996-regress-*.png`).
+-5. The official stock RPM was reinstalled: signature OK, `rpm -V` clean, file hashes equal to the starting ones (`logs/restore.log`).
++1. Two throwaway AppVMs, A and B, got `memory` 40000 MiB, so that every start fails at once with `Not enough memory to start domain` ([`logs/setup-10996.log`](logs/setup-10996.log)). This stands in for the libxl start failures in the report: the crash only needs a second thread to finish while a message box is open.
++2. Qube Manager was started from a terminal, so its stderr stays on screen. Both qubes were selected, Start/Resume was clicked once, then OK on each dialog ([`logs/run-10996-before.log`](logs/run-10996-before.log), `shots/10996-before-*.png`).
++3. The same steps ran after installing `qubes-manager-4.3.25-1.0.if3.10996.fc41.noarch.rpm` (sha256 `97321804d45346f947b483ebfa95fb67c26303fe296528263397d60065c1841b`). It was built with the repo's `rpm_spec/qmgr.spec.in` from `release4.3` (= v4.3.25-1) plus this commit. The changed code is identical on `main` and `release4.3`, and the commit cherry-picks cleanly ([`logs/run-10996-after.log`](logs/run-10996-after.log), `shots/10996-after-*.png`).
++4. Regression checks with the same package ([`logs/regress-10996.log`](logs/regress-10996.log), `shots/10996-regress-*.png`).
++5. The official stock RPM was reinstalled: signature OK, `rpm -V` clean, file hashes equal to the starting ones ([`logs/restore.log`](logs/restore.log)).
++
++The qubes appear by role here and by names starting with e2e-if3 in the logs and screenshots.
+ 
+ ## Unit tests
+ 
+@@ -37,19 +57,22 @@ Fedora 41 container set up like the repo's CI job (Python 3.13.9, PyQt6 6.8.1, Q
+ | `main` + only the two new tests | both fail with `ValueError: list.remove(x): x not in list` (`logs/A-tests-only-on-main.log`) |
+ | this change, full suite | 424 passed, 1 skipped (`logs/A-full-suite.log`) |
+ 
+-pylint 4.2.0 rates the three touched modules 10.00/10 before and after (`logs/lint.log`); black 24.4.2 reports the same 75 pre-existing lines on `main` and on the branch (`logs/black-compare.log`). The full-suite run used the first version of the commit (`f2bb5a4`); the final commit `63ea5bd` only rewords the subject and has the same tree (0-line diff).
++pylint 4.2.0 rates the three touched modules 10.00/10 before and after (`logs/lint.log`). black 24.4.2 reports the same 75 pre-existing lines on `main` and on the branch (`logs/black-compare.log`). The full-suite run used the first version of the commit (`f2bb5a4`). The final commit `63ea5bd` only rewords the subject and has the same tree (0-line diff).
+ 
+ ## Not covered
+ 
+-- Real hardware. Only the nested lab was used; this is an ordering bug, so timing does not change the result once both threads end before the first OK.
+-- The libxl failure from the report (restarting sys-net, sys-firewall and sys-usb together) was not reproduced; the start failures were induced through the memory setting.
++- Real hardware. Only the virtual machine was used. This is an ordering bug, so timing does not change the result once both threads end before the first OK.
++- The libxl failure from the report (restarting sys-net, sys-firewall and sys-usb together) was not reproduced. The start failures were induced through the memory setting.
+ - The re-entrant case in Qube Settings is covered by the unit test only. Live, the normal rename path through the same method was checked.
+ 
+ ## Files
+ 
+-- `shots/10996-before-01..05`: Qube Manager open; both qubes selected; first error dialog; the second dialog repeating `e2e-if3-a`; the crash (window gone, traceback in the terminal).
+-- `shots/10996-after-01..04`: both qubes selected; dialog for `e2e-if3-b`; dialog for `e2e-if3-a`; Qube Manager still running.
+-- `shots/10996-regress-01..09`: single failure (dialog, closed); normal start (clicked, running with the shutdown confirmation, shut down); Qube Settings rename (settings open, rename dialog, new name typed, renamed and closed).
+-- `logs/`: dom0 run logs, terminal output, input events, unit-test, lint and RPM build logs, restore log.
+-- `patch/qubes-manager-10996-clear-threads.patch`: the commit as `git format-patch` output.
+-- `scripts/`: the scripts used for the container tests, the RPM build, the screenshots and the lab steps.
++- `shots/10996-before-01..05`: Qube Manager open, both qubes selected, the first error dialog, the second dialog repeating qube A, and the crash (window gone, traceback in the terminal).
++- `shots/10996-after-01..04`: both qubes selected, the dialog for qube B, the dialog for qube A, and Qube Manager still running.
++- `shots/10996-regress-01..09`: a single failure, with the dialog open and closed. A normal start: clicked, running with the shutdown confirmation, and shut down. A Qube Settings rename: settings open, the rename dialog, the new name typed, and renamed and closed.
++- [`logs/`](logs/): dom0 run logs, terminal output, input events, unit-test, lint and RPM build logs, the restore log.
++- [`patch/qubes-manager-10996-clear-threads.patch`](patch/qubes-manager-10996-clear-threads.patch): the commit as `git format-patch` output.
++- [`scripts/`](scripts/): the scripts used for the container tests, the RPM build, the screenshots and the test machine.
++- [`traces.md`](traces.md) and [`tested-paragraph.md`](tested-paragraph.md): the traces and the test paragraph as posted in the pull request.
++
++Written with AI assistance: AI agents ran this test, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+diff --git a/proofs/QubesOS__qubes-manager__settings-pci-strict-reset-5554/README.md b/proofs/QubesOS__qubes-manager__settings-pci-strict-reset-5554/README.md
+index e85cfcf17..728bee8dd 100644
+--- a/proofs/QubesOS__qubes-manager__settings-pci-strict-reset-5554/README.md
++++ b/proofs/QubesOS__qubes-manager__settings-pci-strict-reset-5554/README.md
+@@ -1,24 +1,28 @@
+ # Qube Settings: the "no strict reset" option of a PCI device is shown as off and can't be turned off
+ 
+-In Qube Settings, Devices, "Configure strict reset for PCI devices" never shows a device as selected, even when the device has `no-strict-reset` set. Unselecting it there changes nothing. The window can enable the option but can't disable it. `qvm-pci` shows and changes it correctly.
++In Qube Settings, the Devices tab's "Configure strict reset for PCI devices" never shows a device as selected, even when the device has the option set. The option is `no-strict-reset`. Unselecting it there changes nothing. So the option can be turned on in this window but not off again, and the window shows it as off while it is on. `qvm-pci` shows and changes it correctly.
+ 
+-This is [qubes-issues#5554](https://github.com/QubesOS/qubes-issues/issues/5554), reported by marmarek for R4.0 and closed without a fix when R4.0 reached end of life. It still happens with `qubes-manager-4.3.25-1` (Qubes OS 4.3.2) and the code is the same on `main`. A one-commit fix with two unit tests is in `patches/`.
++This is [qubes-issues#5554](https://github.com/QubesOS/qubes-issues/issues/5554), reported by marmarek for R4.0 and closed without a fix when R4.0 reached end of life. It still happens with `qubes-manager-4.3.25-1` (Qubes OS 4.3.2). The code is the same on `main`, checked at a12e503 of 16 December 2026. A one-commit fix with two unit tests is in [`patches/`](patches/).
+ 
+ No security impact was demonstrated: the option only changes when the dom0 user sets it. It is still worth fixing, because the window misreports an option that weakens device isolation and offers no way to undo it.
+ 
++The commit went out as [QubesOS/qubes-manager#487](https://github.com/QubesOS/qubes-manager/pull/487) on 14 December 2026. A maintainer closed it without merging on 15 December 2026, saying that the description and the comment in the code were unreadable, and asked for a rewrite before a reopen. As of 18 December 2026 it is still closed.
++
+ ## Result
+ 
+-Three runs in one lab, in this order: the official package, a build of the same version plus the commit, and the official package again. The device is the emulated SMBus controller `dom0:00_1f.3`, assigned to a halted HVM qube with `qvm-device pci assign --required`; the assignment was read back from qubesd after each run.
++Three runs in one lab, in this order: the official package, a build of the same version plus the commit, and the official package again. The device is the emulated SMBus controller `dom0:00_1f.3`, assigned to a halted HVM qube with `qvm-device pci assign --required`. The assignment was read back from qubesd after each run.
++
++| Case | Official 4.3.25-1, twice | With the commit |
++|---|---|---|
++| 1. The device has `no-strict-reset=True`. Open the dialog. | not selected | selected |
++| 2. Unselect it, OK, Apply. | still `no-strict-reset=True` | the option is removed |
++| 3. No option yet. Select, Apply, unselect, Apply, in one window. | set, and still set after the second Apply | set, then removed |
+ 
+-| Case | Official 4.3.25-1 | With the commit | Official again |
+-|---|---|---|---|
+-| The device has `no-strict-reset=True`. Open the dialog. | not selected | selected | not selected |
+-| Unselect it, OK, Apply. | still `no-strict-reset=True` | the option is removed | still `no-strict-reset=True` |
+-| No option yet. Select, Apply, unselect, Apply, in one window. | set, and still set after the second Apply | set, then removed | set, and still set |
++The second official run matched the first (`logs/3-official-again.log`, `shots/3-official-again-dialog.png`).
+ 
+ The first two rows, official package (`logs/1-official.log`):
+ 
+-```
++```text
+ $ asg.py show    # before the GUI run
+   e2e-u14-hvm    pci   dom0:00_1f.3:0x8086:0x2930::p0c0500  mode=required  options=no-strict-reset=True
+   strict-reset dialog (1) lists (device, selected): [('00:1f.3 PCI_Serial_Bus: Intel Corporation 82801I (ICH9 Family) SMBus Controller', False)]
+@@ -30,7 +34,7 @@ $ asg.py show    # after the GUI run
+ 
+ With the commit (`logs/2-with-the-commit.log`):
+ 
+-```
++```text
+   strict-reset dialog (1) lists (device, selected): [('00:1f.3 PCI_Serial_Bus: Intel Corporation 82801I (ICH9 Family) SMBus Controller', True)]
+   in the dialog: deselect; selected now []; pressing OK
+   pressing Apply
+@@ -44,17 +48,15 @@ The dialog for the device that has the option set, official package and with the
+ 
+ ![With the commit: the device is selected](shots/2-with-the-commit-dialog.png)
+ 
+-The official package again shows the same as the first run (`logs/3-official-again.log`, `shots/3-official-again-dialog.png`).
+-
+ ## Cause and fix
+ 
+-`define_strict_reset_devices()` stores the port ids of the devices that have the option with `:` (`00:1f.3`), and the dialog and `__apply_devices_tab__()` compare them with the port ids qubesd uses, with `_` (`00_1f.3`). The two never match, so the dialog starts with nothing selected, and an unselected device looks unchanged on Apply.
++`define_strict_reset_devices()` stores the port ids of the devices that have the option with `:` (`00:1f.3`). The dialog and `__apply_devices_tab__()` compare them with the port ids qubesd uses, with `_` (`00_1f.3`). The two never match, so the dialog starts with nothing selected, and an unselected device looks unchanged on Apply.
+ 
+ The commit (`patches/0001-settings-show-and-clear-the-no-strict-reset-option-o.patch`, on `main` 55a87fe7) keeps the port id as it is. When the option is turned off it removes it instead of storing `False`: qubesd up to 4.3.53 reads any stored value as on (qubes-issues#11357, fixed in qubes-core-admin 4.3.54). A stored value is read with the values qubesd accepts as on (`1`, `yes`, `true`, `on`). The window also records what it applied, so a second Apply in the same window compares against it (third row).
+ 
+ ## What must keep working
+ 
+-Written before the run with the commit; each line was checked in all three runs.
++Written before the run with the commit. Each line was checked in all three runs.
+ 
+ | Behaviour | Check | Result with the commit |
+ |---|---|---|
+@@ -64,9 +66,9 @@ Written before the run with the commit; each line was checked in all three runs.
+ 
+ ## Unit tests
+ 
+-The commit adds two tests to `qubesmanager/tests/test_vm_settings.py`. In a Fedora 41 container they fail on `main` with only the tests added, pass with the commit, and fail again when the fix is reverted and the tests kept (`logs/unit-tests.log`):
++The commit adds two tests to `qubesmanager/tests/test_vm_settings.py`. In a Fedora 41 container they fail on `main` with only the tests added, and pass with the commit. They fail again when the fix is reverted and the tests kept (`logs/unit-tests.log`):
+ 
+-```
++```text
+ === qubes-manager: the PR's new tests on testonly
+ FAILED qubesmanager/tests/test_vm_settings.py::test_605_device_no_strict_reset[test-pci-dev]
+ FAILED qubesmanager/tests/test_vm_settings.py::test_606_device_no_strict_reset_false[test-pci-dev]
+@@ -81,25 +83,33 @@ FAILED qubesmanager/tests/test_vm_settings.py::test_606_device_no_strict_reset_f
+ 293 passed, 9 warnings
+ ```
+ 
+-The branch merges into every open pull request of the repository without adding a conflict; the three that already conflict with `main` keep the same conflicts (`logs/merge-check.log`). The commit also cherry-picks onto `release4.3` without conflicts; there the settings tests go from 280 to 282 passed.
++The branch merges into every open pull request of the repository without adding a conflict. The three that already conflict with `main` keep the same conflicts (`logs/merge-check.log`). The commit also cherry-picks onto `release4.3` without conflicts, and there the settings tests go from 280 to 282 passed.
+ 
+ ## How it was tested
+ 
+-Qubes OS 4.3.2 in a nested lab (QEMU/KVM; KSM is on at the outer host and off in the lab's dom0; nothing here depends on timing or memory accounting): Xen 4.19.6, dom0 kernel 6.18.64-1.qubes.fc41, `qubes-core-dom0-4.3.53-1.fc41`, `python3-qubesadmin-4.3.36-1.fc41`. On 14 Dec 2026 `qubes-manager-4.3.25-1.fc41` is the newest build in the 4.3 `current` and `current-testing` repositories and `security-testing` has none. The lab runs the official signed package (`rpm -K` and `rpm -V` in `logs/packages.log`).
++Qubes OS 4.3.2 ran as a QEMU/KVM virtual machine. KSM was on at the outer host and off in its dom0, and nothing here depends on timing or memory accounting. The lab had Xen 4.19.6, dom0 kernel 6.18.64-1.qubes.fc41, `qubes-core-dom0-4.3.53-1.fc41` and `python3-qubesadmin-4.3.36-1.fc41`. On 14 Dec 2026 `qubes-manager-4.3.25-1.fc41` is the newest build in the 4.3 `current` and `current-testing` repositories, and `security-testing` has none. The lab runs the official signed package (`rpm -K` and `rpm -V` in `logs/packages.log`).
+ 
+-The build with the commit is `qubes-manager-4.3.25-1.0.u14r2pr.fc41`: tag `v4.3.25-1` (15f8d8e1) plus the change to `settings.py`, built from the package's own spec file in a Fedora 41 container and installed with `rpm -U`. `main` needs a newer `python3-qubesadmin` than 4.3.2 has, so the live run used the 4.3 tag; the change to `settings.py` has the same patch id on both. The test build differs from the official package only in `settings.py` and in the generated Qt resource module, whose file timestamps differ (`logs/packages.log`). After the runs the official package was put back and `rpm -V` reports no differences.
++The build with the commit is `qubes-manager-4.3.25-1.0.u14r2pr.fc41`: tag `v4.3.25-1` (15f8d8e1) plus the change to `settings.py`, built from the package's own spec file in a Fedora 41 container and installed with `rpm -U`. `main` needs a newer `python3-qubesadmin` than 4.3.2 has, so the live run used the 4.3 tag. The change to `settings.py` has the same patch id on both.
++
++The test build differs from the official package only in `settings.py` and in the generated Qt resource module, whose file timestamps differ (`logs/packages.log`). After the runs the official package was put back, and `rpm -V` reports no differences.
+ 
+ Qube Settings ran in a real XFCE session on dom0's display against the real qubesd. A script (`scripts/t02.py`) opened the installed settings window in that session and pressed its buttons through Qt, so there was no pointer input. Message boxes were written to the log. The screenshots are full-screen captures of the lab display, taken from the host.
+ 
+ ## Not covered
+ 
+-Starting a qube with the device: the lab has no IOMMU, so a PCI device can't be passed through. The bug is in how the window reads and writes the assignment, which was read back from qubesd. Pointer input. `qubes-core-dom0` 4.3.55 from `current-testing` (the lab has 4.3.53 from `current`); by its code it doesn't change the window's behaviour, because the official package never writes `False` in these cases and the commit removes the option. `main` was not run live.
++- Starting a qube with the device. The lab has no IOMMU, so a PCI device can't be passed through. The bug is in how the window reads and writes the assignment, which was read back from qubesd.
++- Pointer input.
++- `qubes-core-dom0` 4.3.55 from `current-testing` (the lab has 4.3.53 from `current`). By its code it doesn't change the window's behaviour, because the official package never writes `False` in these cases and the commit removes the option.
++- `main` was not run live.
++- A device that replaces another at the same port. With the commit, the choice belongs to the port, so the new device inherits the old one's choice. A later live check of the same code saw this on 15 December 2026. That check is noted in the [fact sheet of the reworked pull request](../../work/RESUBMIT-V3-manager/PR-487/FACTS.md), and its log is not published.
+ 
+ ## Files
+ 
+-- `logs/1-official.log`, `logs/2-with-the-commit.log`, `logs/3-official-again.log`: the three runs
+-- `logs/packages.log`: package versions, signatures, the swaps, the payload comparison and the final `rpm -V`
+-- `logs/unit-tests.log`, `logs/merge-check.log`
+-- `patches/`: the commit as made on `main`
+-- `scripts/`: the driver, its wrapper, the lab setup and chain, and the build, unit, payload and merge checks
+-- `shots/`: the dialog in the three runs
++- [`logs/1-official.log`](logs/1-official.log), [`logs/2-with-the-commit.log`](logs/2-with-the-commit.log), [`logs/3-official-again.log`](logs/3-official-again.log): the three runs
++- [`logs/packages.log`](logs/packages.log): package versions, signatures, the swaps, the payload comparison and the final `rpm -V`
++- [`logs/unit-tests.log`](logs/unit-tests.log), [`logs/merge-check.log`](logs/merge-check.log)
++- [`patches/`](patches/): the commit as made on `main`
++- [`scripts/`](scripts/): the driver, its wrapper, the lab setup and chain, and the build, unit, payload and merge checks
++- [`shots/`](shots/): the dialog in the three runs
++
++Written with AI assistance: AI agents ran these tests, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+diff --git a/proofs/QubesOS__qubes-manager__settings-search-prohibit-start/README.md b/proofs/QubesOS__qubes-manager__settings-search-prohibit-start/README.md
+index 1b88487b4..2d5be7e19 100644
+--- a/proofs/QubesOS__qubes-manager__settings-search-prohibit-start/README.md
++++ b/proofs/QubesOS__qubes-manager__settings-search-prohibit-start/README.md
+@@ -1,22 +1,24 @@
+ # Qube Settings: error dialog when searching for "[" or "(", and a save error after "Prohibit start" with an empty rationale
+ 
+-Typing `[` or `(` into the device search box of Qube Settings raises the "Houston, we have a problem" dialog. PCI device names often contain both, as in `[AHCI mode]` or `(ICH9 Family)`. The application search box uses the same code. In the Advanced tab, ticking "Prohibit start" with an emptied rationale makes the save fail, and the changes that come after it in the same window are not saved.
++Typing a bracket or a parenthesis into the device search box of Qube Settings raises the "Houston, we have a problem" dialog. PCI device names often contain both, as in `[AHCI mode]` or `(ICH9 Family)`. The application search box uses the same code. In the Advanced tab, ticking "Prohibit start" with an emptied rationale makes the save fail, and the changes that come after it in the same window are not saved.
+ 
+-No user has reported either problem, so they stay in this tracker and were not sent upstream. Neither has a security impact.
++No user has reported either problem, so they stay in this tracker and were not sent upstream. Neither has a security impact. The tracker note for both is [`NOTE.md`](NOTE.md). As of 18 December 2026 the code in question is the same on `main` at a12e503.
+ 
+ ## Before and after
+ 
+-"Official" is `qubes-manager-4.3.25-1.fc41`. "With the commits" is a test build of the same version that contains the two commits in `patches/`. The official package was run again after the test builds, with the same results as the first time (`logs/3-official-again.log`).
++"Official" is `qubes-manager-4.3.25-1.fc41`. "With the commits" is a test build of the same version that contains the two commits in [`patches/`](patches/). The official package was run again after the test builds, with the same results as the first time (`logs/3-official-again.log`).
+ 
+ | Case | Official 4.3.25-1 | With the commits |
+ |---|---|---|
+-| Type `[` in the device search box. | Error dialog: `PatternError: unterminated character set at position 0`. The list is not filtered. | No dialog. The device with `[AHCI mode]` in its name is shown. |
+-| Type `82801I (ICH9`. | Error dialog: `PatternError: missing ), unterminated subpattern`. | No dialog. The two matching devices are shown. |
+-| Tick "Prohibit start", empty the rationale (the box unticks itself), tick it again, set "Allow fullscreen" to allow, OK. | Warning: "Feature not set for domain e2e-u14-hvm: prohibit-start". `gui-allow-fullscreen` is not saved. | No warning. `gui-allow-fullscreen` is saved, `prohibit-start` stays unset. |
++| 1. Type `[` in the device search box. | error dialog, the list is not filtered | no dialog; the device with `[AHCI mode]` in its name is shown |
++| 2. Type `82801I (ICH9`. | error dialog | no dialog; the two matching devices are shown |
++| 3. "Prohibit start" with an emptied rationale, then "Allow fullscreen", OK | warning, the fullscreen setting is not saved | no warning, the fullscreen setting is saved, "Prohibit start" stays unset |
++
++The error dialogs say `PatternError: unterminated character set at position 0` in case 1 and `PatternError: missing ), unterminated subpattern` in case 2. In case 3, the official package warns "Feature not set for domain ...: prohibit-start", with the name of the test qube, and `gui-allow-fullscreen` is not saved. With the commits, `gui-allow-fullscreen` is saved and `prohibit-start` stays unset. Case 3 ticks "Prohibit start", empties the rationale (the box unticks itself), ticks it again, sets "Allow fullscreen" to allow and presses OK.
+ 
+ Official package (`logs/1-official.log`):
+ 
+-```
++```text
+   [message box shown] Houston, we have a problem... | Whoops. A critical error has occurred. This is most likely a bug in Qubes Manager. PatternError: unterminated character set at position 0 at line 1719 of file /usr/lib/python3.13/site-packages/qubesmanager/settings.py.
+   search '[': message boxes raised=1, visible available devices=6
+   [warning box shown] Error while changing settings for e2e-u14-hvm! | ERROR: Error while saving changes: Feature not set for domain e2e-u14-hvm: prohibit-start
+@@ -25,7 +27,7 @@ Official package (`logs/1-official.log`):
+ 
+ With the commits (`logs/2-with-the-commits.log`):
+ 
+-```
++```text
+   search '[': message boxes raised=0, visible available devices=1
+   search '82801I (ICH9': message boxes raised=0, visible available devices=2
+   after OK (fresh read from qubesd): {'prohibit-start': None, 'gui-allow-fullscreen': '1'}
+@@ -50,11 +52,15 @@ Both are made on upstream `main` (55a87fe7) and apply unchanged to `v4.3.25-1`.
+ 
+ Plain searches give the same lists before and after (`smbus`: 1 device, `intel`: 3). Ticking "Prohibit start" and pressing OK stores the default rationale before and after.
+ 
+-The upstream tests of the settings window pass with and without the commits: 291 passed on `main` and 293 passed with the series of three commits, which adds two tests for another record; 280 passed on `v4.3.25-1` (`logs/unit-tests.log`). The two regression tests written for these cases during the audit (`scripts/test_search_and_prohibit_start.py`) fail on `main` and pass with the commits. They also cover the application search box.
++The upstream settings tests pass with and without the commits. 291 passed on `main`, and 293 passed with the series of three commits, which adds two tests for another record. 280 passed on `v4.3.25-1` (`logs/unit-tests.log`). The two regression tests written for these cases during the audit (`scripts/test_search_and_prohibit_start.py`) fail on `main` and pass with the commits. They also cover the application search box.
+ 
+ ## How it was tested
+ 
+-Qubes OS 4.3.2 in a nested lab (QEMU/KVM; KSM is on at the outer host, nothing here depends on timing or memory accounting): Xen 4.19.6, dom0 kernel 6.18.64-1.qubes.fc41, `qubes-core-dom0-4.3.53-1.fc41`, `python3-qubesadmin-4.3.36-1.fc41`. The official package is the signed `qubes-manager-4.3.25-1.fc41`. On 13 Dec 2026 it is the newest build in the 4.3 `current` and `current-testing` repositories, and `security-testing` has none. The test build is `qubes-manager-4.3.25-1.0.u14all.fc41`: tag `v4.3.25-1` (15f8d8e1) plus three commits, built from the package's own spec file in a Fedora 41 container and installed with `rpm -U` (`logs/packages.log`). The three are the two in `patches/` here and the one of the other record for this package, [PCI strict reset](../QubesOS__qubes-manager__settings-pci-strict-reset-5554/README.md). The official packages were put back afterwards and `rpm -V` reports no differences.
++Qubes OS 4.3.2 ran as a QEMU/KVM virtual machine. KSM was on at the outer host, and nothing here depends on timing or memory accounting. The lab had Xen 4.19.6, dom0 kernel 6.18.64-1.qubes.fc41, `qubes-core-dom0-4.3.53-1.fc41` and `python3-qubesadmin-4.3.36-1.fc41`.
++
++The official package is the signed `qubes-manager-4.3.25-1.fc41`. On 13 Dec 2026 it is the newest build in the 4.3 `current` and `current-testing` repositories, and `security-testing` has none.
++
++The test build is `qubes-manager-4.3.25-1.0.u14all.fc41`, from tag `v4.3.25-1` (15f8d8e1) plus three commits. It was built from the package's own spec file in a Fedora 41 container and installed with `rpm -U` (`logs/packages.log`). The three are the two in `patches/` here and the one of the other record for this package, [PCI strict reset](../QubesOS__qubes-manager__settings-pci-strict-reset-5554/README.md). The official packages were put back afterwards, and `rpm -V` reports no differences.
+ 
+ Qube Settings ran in a real XFCE session on dom0's display against the real qubesd. A script (`scripts/t02.py`) opened the tool's own settings window in that session and pressed its buttons through Qt, so there was no pointer input. Message boxes were written to the log and closed by the script. The screenshots are full-screen captures of the lab display, taken from the host.
+ 
+@@ -66,8 +72,11 @@ The application search box in the live run: the test qube has no application lis
+ 
+ ## Files
+ 
+-- `logs/1-official.log`, `logs/2-with-the-commits.log`, `logs/3-official-again.log`: the search and "Prohibit start" cases
+-- `logs/packages.log`, `logs/unit-tests.log`
+-- `patches/`: the two commits
+-- `scripts/`: the driver and its wrapper
+-- `shots/`: the two screenshots above
++- [`logs/1-official.log`](logs/1-official.log), [`logs/2-with-the-commits.log`](logs/2-with-the-commits.log), [`logs/3-official-again.log`](logs/3-official-again.log): the search and "Prohibit start" cases
++- [`logs/packages.log`](logs/packages.log), [`logs/unit-tests.log`](logs/unit-tests.log)
++- [`patches/`](patches/): the two commits
++- [`scripts/`](scripts/): the driver and its wrapper
++- [`shots/`](shots/): the two screenshots above
++- [`NOTE.md`](NOTE.md): the tracker note
++
++Written with AI assistance: AI agents ran these tests, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+diff --git a/proofs/QubesOS__qubes-mgmt-salt-dom0-qvm__issue-9279-test-mode/README.md b/proofs/QubesOS__qubes-mgmt-salt-dom0-qvm__issue-9279-test-mode/README.md
+index 21f96a7da..c1fe204ac 100644
+--- a/proofs/QubesOS__qubes-mgmt-salt-dom0-qvm__issue-9279-test-mode/README.md
++++ b/proofs/QubesOS__qubes-mgmt-salt-dom0-qvm__issue-9279-test-mode/README.md
+@@ -1,20 +1,74 @@
+-# End-to-End Proof: `QubesOS/qubes-mgmt-salt-dom0-qvm` `test=True` mode (`QubesOS/qubes-issues#9279`)
++# qubes-issues#9279: Salt dry runs with test=True changed qubes in qvm.prefs and qvm.devices
+ 
+-- **Upstream base (`main`)**: `763d186277bb74a7e5d1c6bcfbf1e7ca39400591`
+-- **Patch commit (unsigned, ready to sign)**: `38f3e61295c0e74f67a27e2f5d85dda38366bde8` (tree `ab09c9f98dee60641653a93af6ee3757b1e68881`)
+-- **R4.3.2 release base tested live**: `release4.3` `6f4eae2fec77` (`qubes-mgmt-salt-dom0-qvm-4.3.8-1.fc41.noarch` stock vs `4.3.8-3.u17.fc41.noarch` built from `6f4eae2fec77` + clean cherry-pick)
+-- **Environment**: Nested Qubes OS 4.3.2 lab (`KSM on at L0`; `hostname=dom0`, `boot_id=24496f04-737e-4e14-9bc8-e8e71ace04e5`, dom0 kernel `6.18.64-1.qubes.fc41.x86_64`, Xen `4.19.6`, throwaway HVM `e2e-u17-9279` with unused PCI device `dom0:00_1f.3`).
++A Salt state run in test mode changed the qube anyway with the stock package, `qubes-mgmt-salt-dom0-qvm-4.3.8-1.fc41.noarch`. With `test=True`, the prefs state set a property and assigned a PCI device, and the devices state assigned a PCI device. The runs still reported `Result: None`, as for a run that changes nothing. With the patch, the same three dry runs left the qube as it was. A state run without test mode still applied both changes.
+ 
+-## Summary of Results
++The runs were live in dom0 of Qubes OS 4.3.2 on 13 December 2026, for [`QubesOS/qubes-issues#9279`](https://github.com/QubesOS/qubes-issues/issues/9279). The patch went out as [QubesOS/qubes-mgmt-salt-dom0-qvm#43](https://github.com/QubesOS/qubes-mgmt-salt-dom0-qvm/pull/43) on 13 December 2026, as "Related to" the issue: the issue's own steps call the module directly, which this fix doesn't cover (see Not covered). As of 18 December 2026 both are open. The pull request was revised on 16 December, and the [later record](../QubesOS__qubes-mgmt-salt-dom0-qvm__pr-43-test-mode/README.md) tests the revised commit.
+ 
+-| Check | Stock (`4.3.8-1.fc41`) | Patched (`4.3.8-3.u17.fc41`) | Raw Log |
+-|---|---|---|---|
+-| `qubesctl --dom0-only state.single qvm.prefs name=e2e-u17-9279 default_dispvm='' test=True` | Reported `Result: None (unchanged=1)`, mutated `default_dispvm` from `default-dvm` to `""` | Reported `Result: None (unchanged=1)` with predicted diff; `default_dispvm` remained `default-dvm` | [before-stock-4.3.8-1.txt](before-stock-4.3.8-1.txt), [after-patched-4.3.8-3.u17.txt](after-patched-4.3.8-3.u17.txt) |
+-| `qubesctl --dom0-only state.single qvm.devices name=e2e-u17-9279 attach='[{"pci:dom0:00_1f.3": []}]' test=True` | Reported `Result: None (unchanged=1)`, assigned `dom0:00_1f.3:*` to live VM | Reported `Result: None (unchanged=1)` with predicted diff; PCI assigned list remained `[]` | [before-stock-4.3.8-1.txt](before-stock-4.3.8-1.txt), [after-patched-4.3.8-3.u17.txt](after-patched-4.3.8-3.u17.txt) |
+-| `qubesctl --dom0-only state.single qvm.prefs name=e2e-u17-9279 pcidevs='["00_1f.3"]' test=True` | Reported `Result: None (unchanged=1)`, assigned `dom0:00_1f.3:0x8086:0x2930::p0c0500` | Reported `Result: None (unchanged=1)` with predicted diff; PCI assigned list remained `[]` | [before-stock-4.3.8-1.txt](before-stock-4.3.8-1.txt), [after-patched-4.3.8-3.u17.txt](after-patched-4.3.8-3.u17.txt) |
+-| `qubesctl --dom0-only state.sls u17_9279_test test=True` -> live apply regression (`test=False`) | N/A | `test=True`: unchanged (`default-dvm`, `[]`); `test=False`: `Succeeded: 2 (changed=2)`, applied `default_dispvm=""` and `pci=['dom0:00_1f.3:*']` | [after-patched-4.3.8-3.u17.txt](after-patched-4.3.8-3.u17.txt) |
++## Result
+ 
+-## Caveats & Untested Scope
++The test qube starts with `default_dispvm` set to `default-dvm` and no PCI device. After each run the script read the qube back from qubesd. The patched package is 4.3.8-3.u17.
+ 
+-- Direct CLI execution-module calls (`qubesctl qvm.prefs ... test=true`) pass `test=True` in `kwargs` rather than `__opts__['test']` in Salt, and `tests/tests-salt-call` notes that direct `MODULE_MODE` does not support `TEST_MODE` for any `qvm.*` function (`qvm.create`, `qvm.tags`, etc.). This fix aligns `qvm.prefs` and `qvm.devices` with `qvm.service`, `qvm.features`, `qvm.tags`, and `qvm.firewall` for `state.single` / `state.sls` / `state.highstate` `test=True` dry runs.
+-- `qvm.devices` `detach` has a pre-existing R4.3 `TypeError` on line 1178 (`DeviceAssignment(..., devclass=device_type)` instead of `DeviceAssignment.new(...)`), which fails before `unassign()` is reached; left outside the scope of this PR.
++| Dry run | Stock 4.3.8-1 | Patched |
++|---|---|---|
++| 1. qvm.prefs empties the default disposable | it went from default-dvm to "" | unchanged |
++| 2. qvm.devices attaches the PCI device | the device is assigned | unchanged |
++| 3. qvm.prefs sets pcidevs | the device is assigned | unchanged |
++
++Each of these runs printed `Result: None` and `Succeeded: 1 (unchanged=1, changed=1)`, with both packages, and showed the predicted change. With the patched package, `state.sls` of a state file with both states also changed nothing in test mode. Run with `test=False`, it applied both, `default_dispvm=""` and `pci=['dom0:00_1f.3:*']`, and printed `Succeeded: 2 (changed=2)`. Before that, dry run 1 had set the property from `default-dvm` to `""` with the stock package.
++
++Stock package ([before-stock-4.3.8-1.txt](before-stock-4.3.8-1.txt)):
++
++```text
++INITIAL default_dispvm=default-dvm
++INITIAL pci assigned=[]
++[...]
++AFTER state.single qvm.prefs test=True -> default_dispvm=
++[...]
++AFTER state.single qvm.devices attach test=True -> pci assigned=['dom0:00_1f.3:*']
++[...]
++AFTER state.single qvm.prefs pcidevs test=True -> pci assigned=['dom0:00_1f.3:0x8086:0x2930::p0c0500']
++```
++
++Patched package ([after-patched-4.3.8-3.u17.txt](after-patched-4.3.8-3.u17.txt)):
++
++```text
++AFTER state.single qvm.prefs test=True -> default_dispvm=default-dvm
++[...]
++AFTER state.single qvm.devices attach test=True -> pci assigned=[]
++[...]
++AFTER state.single qvm.prefs pcidevs test=True -> pci assigned=[]
++[...]
++AFTER state.sls test=True -> default_dispvm=default-dvm pci=[]
++[...]
++AFTER state.sls test=False -> default_dispvm= pci=['dom0:00_1f.3:*']
++```
++
++The commands:
++
++1. `qubesctl --dom0-only state.single qvm.prefs name=<qube> default_dispvm='' test=True`
++2. `qubesctl --dom0-only state.single qvm.devices name=<qube> attach='[{"pci:dom0:00_1f.3": []}]' test=True`
++3. `qubesctl --dom0-only state.single qvm.prefs name=<qube> pcidevs='["00_1f.3"]' test=True`
++4. `qubesctl --dom0-only state.sls u17_9279_test test=True`, then the same with `test=False`
++
++In the logs, `<qube>` is the name of the throwaway test qube.
++
++## What was tested
++
++- Upstream `main`: `763d186277bb74a7e5d1c6bcfbf1e7ca39400591`.
++- The patch: commit `38f3e61295c0e74f67a27e2f5d85dda38366bde8` (tree `ab09c9f98dee60641653a93af6ee3757b1e68881`), unsigned at the time. Its diff is [fix.patch](fix.patch).
++- The live test used the R4.3.2 release base: `release4.3` `6f4eae2fec77`. Stock is `qubes-mgmt-salt-dom0-qvm-4.3.8-1.fc41.noarch`, and `4.3.8-3.u17.fc41.noarch` was built from `6f4eae2fec77` with the commit cherry-picked cleanly.
++- dom0 of a Qubes OS 4.3.2 install in a KVM virtual machine, `hostname=dom0`, `boot_id=24496f04-737e-4e14-9bc8-e8e71ace04e5`, dom0 kernel `6.18.64-1.qubes.fc41.x86_64`, Xen `4.19.6`. KSM was on in the host, and nothing here depends on timing or memory.
++- A throwaway HVM qube with the unused PCI device `dom0:00_1f.3`.
++
++## Not covered
++
++- Direct CLI execution-module calls (`qubesctl qvm.prefs ... test=true`) pass `test=True` in `kwargs` rather than `__opts__['test']` in Salt. `tests/tests-salt-call` notes that direct `MODULE_MODE` does not support `TEST_MODE` for any `qvm.*` function (`qvm.create`, `qvm.tags`, etc.). This fix aligns `qvm.prefs` and `qvm.devices` with `qvm.service`, `qvm.features`, `qvm.tags`, and `qvm.firewall` for `state.single` / `state.sls` / `state.highstate` `test=True` dry runs.
++- `qvm.devices` `detach` has a pre-existing R4.3 `TypeError` on line 1178 (`DeviceAssignment(..., devclass=device_type)` instead of `DeviceAssignment.new(...)`). It fails before `unassign()` and is outside this fix.
++
++## Files
++
++- [before-stock-4.3.8-1.txt](before-stock-4.3.8-1.txt): the three dry runs with the stock package
++- [after-patched-4.3.8-3.u17.txt](after-patched-4.3.8-3.u17.txt): the package install, the same dry runs, the `state.sls` dry run and the run without test mode
++- [fix.patch](fix.patch): the commit
++
++Written with AI assistance: AI agents ran these tests, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+diff --git a/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__101/README.md b/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__101/README.md
+index b72f4b6ff..768c7a4c5 100644
+--- a/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__101/README.md
++++ b/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__101/README.md
+@@ -1,32 +1,55 @@
+ # qubes-mgmt-salt-dom0-virtual-machines#101: sys-gui pillar password hash, rendered by the live dom0 Salt on bare-metal Qubes OS 4.3.2
+ 
+-PR: https://github.com/QubesOS/qubes-mgmt-salt-dom0-virtual-machines/pull/101, head `400dd3cbb7e2f77a5b4c4f79e71c40dd89ff7561`.
++The stock 4.3.19 sys-gui pillar file breaks pillar rendering in dom0 when the password of the first user in the qubes group is locked. That covers the password fields `!!`, `!<hash>` and `*`, once `qvm.sys-gui-vnc` is enabled as a pillar top. The error is `SaltRenderError`, "Pillar render error: Rendering SLS 'qvm.sys-gui-vnc' failed". With an empty field it renders the well-known `$1$eByLDWM4$...` hash of the password `123456`. With the file of [QubesOS/qubes-mgmt-salt-dom0-virtual-machines#101](https://github.com/QubesOS/qubes-mgmt-salt-dom0-virtual-machines/pull/101) at head `400dd3cbb7e2f77a5b4c4f79e71c40dd89ff7561`, every case renders as a string, and the empty case renders `!`.
+ 
+-With `qvm.sys-gui-vnc` enabled as a pillar top, the stock 4.3.19 pillar file breaks pillar rendering in dom0 when the first `qubes` group member has a locked (`!!`, `!<hash>`) or `*` password field: `SaltRenderError`, "Pillar render error: Rendering SLS 'qvm.sys-gui-vnc' failed". With an empty field it renders the well-known `$1$eByLDWM4$...` hash (password `123456`). With the PR file every case renders as a string, and the empty case renders `!`.
++As of 18 December 2026 the pull request is open. On 16 December it was revised (tree `56868d63`). The revision quotes the hash and keeps the upstream result for an empty field. Only the tested head returns `!` for that case. The revision has [its own record](../QubesOS__qubes-mgmt-salt-dom0-virtual-machines__101-quote-hash/README.md). The issue is [QubesOS/qubes-issues#11389](https://github.com/QubesOS/qubes-issues/issues/11389).
+ 
+-| `getent shadow <first qubes member>` hash field | stock 4.3.19 `qubesctl pillar.get qvm:sys-gui-vnc-vm:password-hash` | PR |
++## Result
++
++Each row puts one value in the hash field that `getent shadow <first qubes member>` returns. Then `qubesctl pillar.get qvm:sys-gui-vnc-vm:password-hash` renders the pillar. The test hash is `$6$l2esalt$...`, and its locked form `!$6$l2esalt$...`.
++
++| Hash field | Stock 4.3.19 | PR head |
+ |---|---|---|
+-| `$6$l2esalt$...` (test hash) | the hash | the hash |
+-| `!!` | `SaltRenderError: did not find expected tag URI` | `!!` |
+-| `!$6$l2esalt$...` | `SaltRenderError: could not determine a constructor for the tag '!$6$...'` | `!$6$...` |
+-| `*` | `SaltRenderError: did not find expected alphabetic or numeric character` | `*` |
+-| empty | `$1$eByLDWM4$RgCTKI9aKAsNSbKopFSZ11` (123456) | `!` |
++| test hash | the hash | the hash |
++| `!!` | render error 1 | `!!` |
++| `!` + test hash | render error 2 | `!$6$...` |
++| `*` | render error 3 | `*` |
++| empty | the hash of `123456` | `!` |
++
++The render errors of the stock file:
++
++1. `SaltRenderError: did not find expected tag URI`
++2. `SaltRenderError: could not determine a constructor for the tag '!$6$...'`
++3. `SaltRenderError: did not find expected alphabetic or numeric character`
++
++The hash for the empty field is `$1$eByLDWM4$RgCTKI9aKAsNSbKopFSZ11` (123456).
+ 
+ ## Observation outside the PR's diff
+ 
+-`qubesctl --targets` builds a qube's pillar with `qubesctl --dom0-only --id=<qube> pillar.items` (`qubessalt/__init__.py`, excerpt in `qubessalt-pillar.txt`). Run that way for `--id=sys-gui-vnc`, the output has no `qvm:sys-gui-vnc-vm` key at all, with the stock file and with the PR file, while `--id=dom0` has it (`t101b.log`). The pillar top assigns `qvm.sys-gui-vnc` to the `dom0` nodegroup only. So in this test the `qvm.sys-gui-vnc-vm` state, which writes `usermod -p '<hash>' user` into the GUI qube's `rc.local`, would use its own default `!` whatever dom0's hash is. The PR's visible effect here is the dom0 render (the failures and the `123456` value in dom0's pillar). Whether a real `sys-gui-vnc` setup receives the hash some other way was not tested (no `sys-gui-vnc` qube or management disposable was created on this shared host). An earlier check with `salt-call --local --id=sys-gui-vnc pillar.get` (in `t101.log`) gave the same empty result.
++`qubesctl --targets` builds the pillar of a qube with `qubesctl --dom0-only --id=<qube> pillar.items` (`qubessalt/__init__.py`, excerpt in `qubessalt-pillar.txt`). Run that way for `--id=sys-gui-vnc`, the output has no `qvm:sys-gui-vnc-vm` key at all, with the stock file and with the PR file, while `--id=dom0` has it (`t101b.log`). The pillar top assigns `qvm.sys-gui-vnc` to the `dom0` nodegroup only.
++
++So in this test the `qvm.sys-gui-vnc-vm` state, which writes `usermod -p '<hash>' user` into the `rc.local` of the GUI qube, would use its own default `!` whatever the hash of dom0 is. The visible effect of the PR here is the dom0 render: the failures and the `123456` value in the pillar of dom0.
++
++Whether a real `sys-gui-vnc` setup receives the hash some other way was not tested. No `sys-gui-vnc` qube or management disposable was created on this shared host. An earlier check with `salt-call --local --id=sys-gui-vnc pillar.get` (in `t101.log`) gave the same empty result.
+ 
+ ## How the test was run
+ 
+-- Live dom0 Salt (`salt-3007.15-2.fc41`, `qubes-mgmt-salt-dom0-virtual-machines-4.3.19-1.fc41`). The PR commit was cherry-picked onto `release4.3` (`5c4306b7`, applies cleanly); only `pillar/qvm/sys-gui-vnc.sls` was swapped in place (`sys-gui-vnc.sls.pr101`, sha256 in the log) and restored afterwards (content identical, `rpm -V` clean after restoring the mtime). The `sys-gui-gpu.sls` half of the PR (same change) was not rendered.
+-- The real `/etc/shadow` was never read: each case ran in a private mount namespace (`unshare -m`) with a small test file bound over `/etc/shadow` containing only test values for the first `qubes` member.
++- Live dom0 Salt (`salt-3007.15-2.fc41`, `qubes-mgmt-salt-dom0-virtual-machines-4.3.19-1.fc41`). The PR commit was cherry-picked onto `release4.3` (`5c4306b7`, applies cleanly). Only `pillar/qvm/sys-gui-vnc.sls` was swapped in place, with [`sys-gui-vnc.sls.pr101`](sys-gui-vnc.sls.pr101) and its sha256 in the log. It was restored afterwards: content identical, and `rpm -V` clean after restoring the mtime. The `sys-gui-gpu.sls` half of the PR, the same change, was not rendered.
++- The real `/etc/shadow` was never read. Each case ran in a private mount namespace (`unshare -m`) with a small test file bound over `/etc/shadow`, which held only test values for the first `qubes` member.
+ - `qubesctl top.enable qvm.sys-gui-vnc pillar=true` before, `top.disable` after.
+-- The RPM build of this repository needs the Qubes builder's `Makefile.vars`, so no RPM was built; the file was copied.
++- The RPM build requires the Qubes builder's `Makefile.vars`, so the test copied the file instead.
+ 
+ ## Environment
+ 
+-Bare-metal Qubes OS 4.3.2, dom0 kernel `6.18.64-1.qubes.fc41`, Xen 4.19.6. KSM is off in this dom0.
++Bare-metal Qubes OS 4.3.2, dom0 kernel `6.18.64-1.qubes.fc41`, Xen 4.19.6. KSM is off in this dom0, and nothing here depends on timing or memory.
+ 
+ ## Files
+ 
+-`t101.log` (colour codes removed), `t101b.log` (the `qubesctl --dom0-only --id` check), `trace-*.txt`, `traces.md`, `sys-gui-vnc.sls.pr101`, `qubessalt-pillar.txt`, `t101.sh`, `t101b.sh`.
++- [`t101.log`](t101.log), with colour codes removed: the render cases, stock and PR
++- [`t101b.log`](t101b.log): the `qubesctl --dom0-only --id` check
++- `trace-*.txt` and [`traces.md`](traces.md): the traces as quoted in the PR at the time
++- [`sys-gui-vnc.sls.pr101`](sys-gui-vnc.sls.pr101), [`qubessalt-pillar.txt`](qubessalt-pillar.txt): the PR file and the excerpt of `qubessalt/__init__.py`
++- [`t101.sh`](t101.sh), [`t101b.sh`](t101b.sh): the scripts
++- [`tested-paragraph.md`](tested-paragraph.md): the test paragraph as posted in the PR at the time
++
++Written with AI assistance: AI agents ran this test, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+diff --git a/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__dvm-appmenus-group-info/README.md b/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__dvm-appmenus-group-info/README.md
+index 4467e1910..5f489cb18 100644
+--- a/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__dvm-appmenus-group-info/README.md
++++ b/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__dvm-appmenus-group-info/README.md
+@@ -1,13 +1,38 @@
+-# Tracker-Only Proof: `QubesOS/qubes-mgmt-salt-dom0-virtual-machines` `group.info` for `qubes` user in DVM appmenus states
++# Disposable template states: the runas user taken from the qubes group (tracker only)
+ 
+-- **Disposition**: Tracker-only (`[bug:low]`, functional non-default multi-user / zero-user Salt state bug found by code analysis with no open user report).
+-- **Upstream base (`main`)**: `e0836d5424d984fa4e3ba69509889efd44bb7dfe` (`fix.patch` verified clean via `git apply --check`).
+-- **Evidence tier**: Live R4.3.2 `qubesctl --dom0-only group.info qubes` check (confirmed `members: ['user']` on `boot_id=24496f04-737e-4e14-9bc8-e8e71ace04e5`, nested lab, KSM on at L0) + Jinja2/YAML render tests in Fedora 41 container.
++Two Salt states for disposable templates choose the wrong command user when the qubes group has zero or multiple members. The states are `qvm/default-dispvm.sls` and `qvm/whonix-workstation-dvm.sls` of `QubesOS/qubes-mgmt-salt-dom0-virtual-machines`. They run `qvm-appmenus` as the members of the `qubes` group, read with `group.info`. With two members, both names end up in one `runas` value. With no member, `runas` is `None`. A default install has one member, and then both states render `runas: 'user'`. `fix.patch` takes the first member and leaves the command out when there is none.
+ 
+-## Summary of Results
++ No user has reported it, so it stays in this tracker as `[bug:low]` and was not sent upstream. It affects only systems with zero or several users in the `qubes` group, and no security impact is claimed.
+ 
+-| Check (`qvm/default-dispvm.sls` & `qvm/whonix-workstation-dvm.sls`) | Stock (`e0836d54`) | Patched (`fix.patch`) | Raw Log |
+-|---|---|---|---|
+-| 2 users in `qubes` group (`["user", "admin2"]`) | `runas: 'user  admin2'` (fails Salt state) | `runas: 'user'` | [before-render.txt](before-render.txt), [after-render-verify.txt](after-render-verify.txt) |
+-| 0 users in `qubes` group (`[]`) | `runas: None` (runs `qvm-appmenus` as root) | `cmd.run` block omitted (`[]`) | [before-render.txt](before-render.txt), [after-render-verify.txt](after-render-verify.txt) |
+-| 1 user in `qubes` group (`["user"]`, default) | `runas: 'user'` | `runas: 'user'` | [after-render-verify.txt](after-render-verify.txt) |
++## Result
++
++The render test fills in the members of the group and renders both states on upstream `main` at `e0836d5424d984fa4e3ba69509889efd44bb7dfe` (`e0836d54`) and with `fix.patch`. Both states gave the same results.
++
++| Members of `qubes` | Stock `e0836d54` | With `fix.patch` |
++|---|---|---|
++| `["user", "admin2"]` | `runas: 'user  admin2'` | `runas: 'user'` |
++| `[]` | `runas: None` | the `cmd.run` block is left out (`[]`) |
++| `["user"]`, the default | `runas: 'user'`, by reading the template | `runas: 'user'` |
++
++`'user  admin2'` is not a user name, so that state can't run the command as intended. With `runas: None`, Salt would run `qvm-appmenus` as root. Both states were rendered but not applied.
++
++On `main` both new tests fail ([before-render.txt](before-render.txt)). With the fix, both states render as the table shows ([after-render-verify.txt](after-render-verify.txt)):
++
++```text
++AFTER qvm/default-dispvm.sls 2-users: {'runas': 'user'} 1-user: {'runas': 'user'} 0-users: []
++AFTER qvm/whonix-workstation-dvm.sls 2-users: {'runas': 'user'} 1-user: {'runas': 'user'} 0-users: []
++```
++
++## How it was checked
++
++- The render test ran with pytest 9.2.0 and Python 3.12.3 on a Linux host, as `before-render.txt` shows. The after file has no environment line.
++- `fix.patch` applies cleanly to `main` (`git apply --check`).
++- On a live R4.3.2 dom0, `qubesctl --dom0-only group.info qubes` reported `members: ['user']`. That dom0 ran in a KVM virtual machine, `boot_id=24496f04-737e-4e14-9bc8-e8e71ace04e5`. The output of this check is not in this folder.
++
++## Files
++
++- [before-render.txt](before-render.txt): the two new tests on `main`
++- [after-render-verify.txt](after-render-verify.txt): both states rendered with the fix, for two, one and no members
++- [fix.patch](fix.patch): the fix
++
++Written with AI assistance: AI agents ran these tests, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.
+diff --git a/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__sys-gui-gpu-ask-target/README.md b/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__sys-gui-gpu-ask-target/README.md
+index 710ff08b5..d5cf826d4 100644
+--- a/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__sys-gui-gpu-ask-target/README.md
++++ b/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__sys-gui-gpu-ask-target/README.md
+@@ -1,18 +1,64 @@
+-# End-to-End Proof: `QubesOS/qubes-mgmt-salt-dom0-virtual-machines` `sys-gui-gpu` ask input target
++# sys-gui-gpu: the input ask prompt also offers dom0 as a target (tracker only)
+ 
+-- **Upstream base (`main`)**: `e0836d5424d984fa4e3ba69509889efd44bb7dfe`
+-- **Patch commit (unsigned, ready to sign)**: `a0751b19660513e0fc717023589aa1f1a676dc19` (tree `8e48cdd876a0e4db7fb50679eda454abd5293d8c`)
+-- **R4.3.2 release base tested live**: `release4.3` `823040c351e1` (`qubes-mgmt-salt-dom0-virtual-machines-4.3.19-1.fc41.noarch` stock vs `4.3.19-2.u17.fc41.noarch` built from `823040c351e1` + clean cherry-pick)
+-- **Environment**: Nested Qubes OS 4.3.2 lab (`KSM on at L0`; `hostname=dom0`, `boot_id=24496f04-737e-4e14-9bc8-e8e71ace04e5`, dom0 kernel `6.18.64-1.qubes.fc41.x86_64`, Xen `4.19.6`, `qubes-core-qrexec-4.3.15-1.fc41.x86_64`, shipped `/etc/qubes/policy.d/50-config-input.policy`).
++When the sys-gui-gpu Salt state sets mouse or keyboard input from sys-usb to "ask", the rendered policy offers two answers: sys-gui-gpu and dom0. The state is `qvm.sys-gui-gpu` of `QubesOS/qubes-mgmt-salt-dom0-virtual-machines`. In "allow" mode the same lines name sys-gui-gpu as the only target. A one-commit change adds `target=sys-gui-gpu` to the two ask lines. With it, a simulated "allow dom0" answer is refused, and the regression checks pass. This was evaluated in dom0 of Qubes OS 4.3.2 on 13 December 2026, without passing a GPU through to sys-gui-gpu.
+ 
+-## Summary of Results
++This policy consistency change stays in the tracker for three reasons:
+ 
+-| Check (Salt `state.show_sls qvm.sys-gui-gpu` rendered `45-sys-gui-gpu.policy` + live `FilePolicy` & `qrexec-policy-exec`) | Stock (`4.3.19-1.fc41`) | Patched (`4.3.19-2.u17.fc41`) | Raw Log |
+-|---|---|---|---|
+-| `targets_for_ask` for `sys-usb -> dom0` (`qubes.InputMouse` and `qubes.InputKeyboard`) | `['sys-gui-gpu', 'dom0']`, `default_target='sys-gui-gpu'` | `['sys-gui-gpu']`, `default_target='sys-gui-gpu'` | [before-stock-4.3.19-1.txt](before-stock-4.3.19-1.txt), [after-patched-4.3.19-2.u17.txt](after-patched-4.3.19-2.u17.txt) |
+-| `policy.Ask` response `allow:dom0` | Allowed: `target='dom0' user='root'` (`qrexec-policy-exec --assume-yes-for-ask`: `EXIT=0`) | Denied: `AccessDenied: target dom0 is not a valid choice` (`EXIT=1`) | [before-stock-4.3.19-1.txt](before-stock-4.3.19-1.txt), [after-patched-4.3.19-2.u17.txt](after-patched-4.3.19-2.u17.txt) |
+-| Regression: `allow:sys-gui-gpu`, `qubes-policy-lint`, `allow`/`deny` pillar modes | Allowed `sys-gui-gpu` | Allowed `target='sys-gui-gpu' user='root'`, `qubes-policy-lint: OK`, `allow`/`deny` unchanged | [after-patched-4.3.19-2.u17.txt](after-patched-4.3.19-2.u17.txt) |
++- The runs only evaluate the policy. No input event was shown reaching dom0. In this setup sys-gui-gpu is the GUI domain that shows and answers the ask prompts of the qubes it serves, so no new capability was shown.
++- The maintainers want an ask prompt to offer every target that the policy allows, and a narrower policy is the way to limit them ([marmarek on QubesOS/qubes-issues#11367](https://github.com/QubesOS/qubes-issues/issues/11367#issuecomment-7616750196)). 
++- No user has reported the prompt offering dom0.
+ 
+-## Untested Scope
++There is a trade-off. While `45-sys-gui-gpu.policy` exists, answering dom0 in that prompt is how a USB mouse can reach a dom0 session, for example after `qvm.sys-gui-gpu-detach-gpu`. That case was not tested.
+ 
+-- Tested with real Salt state rendering, `qubes-policy-lint`, `FilePolicy`, and `qrexec-policy-exec` on live Qubes OS 4.3.2 `dom0` (without passing through a physical GPU to `sys-gui-gpu`, which requires bare-metal GPU passthrough).
++## Result
++
++`45-sys-gui-gpu.policy` was rendered by Salt (`state.show_sls qvm.sys-gui-gpu`) from the stock package `4.3.19-1.fc41` and from the patched `4.3.19-2.u17.fc41`. Then `FilePolicy` and `qrexec-policy-exec` evaluated it live.
++
++Each check covers `sys-usb -> dom0` for `qubes.InputMouse` and `qubes.InputKeyboard`:
++
++| Check | Stock | Patched |
++|---|---|---|
++| 1. targets in the prompt | sys-gui-gpu, dom0 | sys-gui-gpu |
++| 2. the answer "allow dom0" | allowed | denied |
++| 3. policy evaluation with "yes" assumed | exit 0 | exit 1 |
++
++1. `targets_for_ask` is `['sys-gui-gpu', 'dom0']` on stock and `['sys-gui-gpu']` patched. Both have `default_target='sys-gui-gpu'`.
++2. The `policy.Ask` response `allow:dom0` gives `target='dom0' user='root'` on stock. Patched, it gives `AccessDenied: target dom0 is not a valid choice`.
++3. `qrexec-policy-exec --assume-yes-for-ask --just-evaluate` prints `EXIT=0` on stock and `EXIT=1` patched.
++
++Regression checks with the patched package: the answer `allow:sys-gui-gpu` gives `target='sys-gui-gpu' user='root'`, the lint prints `qubes-policy-lint: OK`, and the `allow` and `deny` pillar modes render as before. The stock log doesn't evaluate the answer `allow:sys-gui-gpu`.
++
++The rendered policy, stock and patched ([before-stock-4.3.19-1.txt](before-stock-4.3.19-1.txt), [after-patched-4.3.19-2.u17.txt](after-patched-4.3.19-2.u17.txt)):
++
++```text
++qubes.InputMouse * sys-usb dom0 ask user=root default_target=sys-gui-gpu
++qubes.InputMouse * sys-usb sys-gui-gpu ask user=root default_target=sys-gui-gpu
++qubes.InputKeyboard * sys-usb dom0 ask user=root default_target=sys-gui-gpu
++qubes.InputKeyboard * sys-usb sys-gui-gpu ask user=root default_target=sys-gui-gpu
++```
++
++```text
++qubes.InputMouse * sys-usb dom0 ask user=root target=sys-gui-gpu default_target=sys-gui-gpu
++qubes.InputMouse * sys-usb sys-gui-gpu ask user=root target=sys-gui-gpu default_target=sys-gui-gpu
++qubes.InputKeyboard * sys-usb dom0 ask user=root target=sys-gui-gpu default_target=sys-gui-gpu
++qubes.InputKeyboard * sys-usb sys-gui-gpu ask user=root target=sys-gui-gpu default_target=sys-gui-gpu
++```
++
++## What was tested
++
++- Upstream `main`: `e0836d5424d984fa4e3ba69509889efd44bb7dfe`.
++- The change: commit `a0751b19660513e0fc717023589aa1f1a676dc19` (tree `8e48cdd876a0e4db7fb50679eda454abd5293d8c`), unsigned. Its diff is [fix.patch](fix.patch).
++- The live test used the R4.3.2 release base: `release4.3` `823040c351e1`. Stock is `qubes-mgmt-salt-dom0-virtual-machines-4.3.19-1.fc41.noarch`, and `4.3.19-2.u17.fc41.noarch` was built from `823040c351e1` with the commit cherry-picked cleanly.
++- dom0 of a Qubes OS 4.3.2 install in a KVM virtual machine, `hostname=dom0`, `boot_id=24496f04-737e-4e14-9bc8-e8e71ace04e5`, dom0 kernel `6.18.64-1.qubes.fc41.x86_64`, Xen `4.19.6`, `qubes-core-qrexec-4.3.15-1.fc41.x86_64`, with the shipped `/etc/qubes/policy.d/50-config-input.policy`. KSM was on in the host, and nothing here depends on timing or memory.
++
++## Not covered
++
++ A physical GPU was not passed through to `sys-gui-gpu`, which requires bare-metal GPU passthrough. So no prompt was shown, and no input event was sent.
++
++## Files
++
++- [before-stock-4.3.19-1.txt](before-stock-4.3.19-1.txt): the stock render and evaluation
++- [after-patched-4.3.19-2.u17.txt](after-patched-4.3.19-2.u17.txt): the patched render, the evaluation and the regression checks
++- [fix.patch](fix.patch): the commit
++
++Written with AI assistance: AI agents ran these tests, Claude Opus 5.5 rewrote this page on 18 December 2026 and GPT 6.3 Astra reviewed the rewrite, with nothing checked by hand.

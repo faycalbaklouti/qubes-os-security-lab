@@ -32,7 +32,7 @@ probe() {
     curl -s -o /dev/null -m 20 --resolve $ALLOWED:443:$ip -w 'https://$ALLOWED/ (the allowed address)   -> HTTP %{http_code}\n' https://$ALLOWED/
     curl -s -o /dev/null -m 12 -w 'https://www.fsf.org/ (not in the list)        -> HTTP %{http_code}\n' https://www.fsf.org/
     getent hosts $n1 >/dev/null 2>&1; echo \"lookup of $n1 through the qube's resolver   -> exit \$?\"
-    python3 /tmp/dnsq.py <public-ip> $n2
+    python3 /tmp/dnsq.py 9.9.9.9 $n2
     ping -c 2 -W 2 192.0.2.77 >/dev/null 2>&1; echo \"ping -c 2 192.0.2.77                              -> exit \$?\"" </dev/null 2>&1
   sleep 5
   echo "--- [$label] seen leaving sys-net on its uplink (tcpdump -n -i eth0 'icmp or port 53'):"

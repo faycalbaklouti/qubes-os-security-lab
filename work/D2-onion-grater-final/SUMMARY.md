@@ -18,7 +18,7 @@ The code is exactly `D-review-fable/corrected-hsdesc-fix.diff` (+54 lines in `us
 |---|---|---|
 | Lane harness `D-onion-grater-hsdesc/tests/test_hsdesc_isolation.py` (real onion-grater, mock Tor) | 28/28 | `logs/lane-harness.log` |
 | Review probes `D-review-fable/probes/review_probes.py` | 22/26; the 4 failures are the known limits P3, P8, P9x, P13 | `logs/probes.log`, `logs/probes.json` |
-| Live Tor `live_tor_test.py` (tor <version>, public network, container, two source addresses) | S1 to S4 all PASS, S5 info as before, 0 onion-grater tracebacks | `logs/live-final.log`, `.json`, `.timeline.txt` (key redacted) |
+| Live Tor `live_tor_test.py` (tor 0.4.9.15, public network, container, two source addresses) | S1 to S4 all PASS, S5 info as before, 0 onion-grater tracebacks | `logs/live-final.log`, `.json`, `.timeline.txt` (key redacted) |
 | `onion-grater-tests` (dist-ai `09c734bc`, still the latest `origin` commit) | 96/96, W^X lint OK | `logs/dist-ai-tests.log` |
 | `onion-grater-tests-e2e` | 15/15 | `logs/dist-ai-e2e.log` |
 

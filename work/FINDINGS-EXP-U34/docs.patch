@@ -5368,7 +5368,7 @@ index 00000000..7d27bc2c
 +if [ "$CASE" = 710 ]; then
 +  say "IPv6 rules loaded in $NET (IPv6 disabled for it)"
 +  r $NET 'qubesdb-read /qubes-ip6 2>&1; nft list tables; echo "[ip6 base chains and policies]"; nft list ruleset ip6 | grep -E "^table|type filter hook (input|forward)"'
-+  say "uplink $UP sends IPv6 Router Advertisements (prefix <public-ip>/64) to $NET"
++  say "uplink $UP sends IPv6 Router Advertisements (prefix 2001:db8:f5::/64) to $NET"
 +  VIF=$(r $UP "ip -o link | grep -o 'vif[0-9]*\.0' | head -5" | tr '\n' ' ')
 +  echo "uplink vifs: $VIF"
 +  r $NET 'echo "[eth0 IPv6 before RA]"; ip -6 addr show dev eth0 | grep inet6; ip -6 route show default; echo "(end)"'
@@ -6607,14 +6607,14 @@ index 00000000..2e7af7d0
 +++ b/proofs/QubesOS__r4.4-devel__open-pr-regression-set/agent/ra.py
 @@ -0,0 +1,13 @@
 +#!/usr/bin/python3
-+# throwaway lab: send one IPv6 Router Advertisement (prefix <public-ip>/64) to ff02::1 on the given vif
++# throwaway lab: send one IPv6 Router Advertisement (prefix 2001:db8:f5::/64) to ff02::1 on the given vif
 +import socket, struct, sys
 +ifname = sys.argv[1]
 +s = socket.socket(socket.AF_INET6, socket.SOCK_RAW, socket.IPPROTO_ICMPV6)
 +s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_HOPS, 255)
 +s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_UNICAST_HOPS, 255)
 +ra = struct.pack("!BBHBBHII", 134, 0, 0, 64, 0, 1800, 0, 0)
-+pio = struct.pack("!BBBBIII", 3, 4, 64, 0xC0, 86400, 14400, 0) + socket.inet_pton(socket.AF_INET6, "<public-ip>")
++pio = struct.pack("!BBBBIII", 3, 4, 64, 0xC0, 86400, 14400, 0) + socket.inet_pton(socket.AF_INET6, "2001:db8:f5::")
 +idx = socket.if_nametoindex(ifname)
 +for _ in range(3):
 +    s.sendto(ra + pio, ("ff02::1", 0, 0, idx))
@@ -10670,7 +10670,7 @@ index 00000000..247fb533
 +table ip6 qubes-firewall {
 +		type filter hook forward priority filter; policy drop;
 +
-+### uplink test-up sends IPv6 Router Advertisements (prefix <public-ip>/64) to test-fws  [2026-12-14T15:42:24Z]
++### uplink test-up sends IPv6 Router Advertisements (prefix 2001:db8:f5::/64) to test-fws  [2026-12-14T15:42:24Z]
 +uplink vifs: vif9.0 
 +[eth0 IPv6 before RA]
 +    inet6 fe80::216:3eff:fe5e:6c00/64 scope link proto kernel_ll 
@@ -10739,14 +10739,14 @@ index 00000000..e6bd2b1c
 +table ip6 qubes-firewall {
 +		type filter hook forward priority filter; policy drop;
 +
-+### uplink test-up sends IPv6 Router Advertisements (prefix <public-ip>/64) to test-fws  [2026-12-14T15:57:10Z]
++### uplink test-up sends IPv6 Router Advertisements (prefix 2001:db8:f5::/64) to test-fws  [2026-12-14T15:57:10Z]
 +uplink vifs: vif40.0 
 +[eth0 IPv6 before RA]
 +    inet6 fe80::216:3eff:fe5e:6c00/64 scope link proto kernel_ll 
 +(end)
 +sent 3 RA on vif40.0
 +[eth0 IPv6 after RA]
-+    inet6 <public-ip>/64 scope global dynamic mngtmpaddr proto kernel_ra 
++    inet6 2001:db8:f5:0:216:3eff:fe5e:6c00/64 scope global dynamic mngtmpaddr proto kernel_ra 
 +    inet6 fe80::216:3eff:fe5e:6c00/64 scope link proto kernel_ll 
 +[IPv6 default route after RA]
 +default via fe80::fcff:ffff:feff:ffff dev eth0 proto ra metric 1024 expires 1793sec hoplimit 64 pref medium

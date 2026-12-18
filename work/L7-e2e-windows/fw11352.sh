@@ -22,7 +22,7 @@ echo "=== firewall rules for untrusted (dom0) ==="
 qvm-firewall untrusted list
 qvm-start --skip-if-running untrusted || { echo START_FAILED; exit 1; }
 probe() {
-  qvm-run -p untrusted 'ping -c2 -W2 <public-ip> >/dev/null 2>&1 && echo "ping <public-ip>: replies" || echo "ping <public-ip>: no reply"; curl -s -m8 -o /dev/null -w "curl http://example.com: HTTP %{http_code}\n" http://example.com || echo "curl http://example.com: failed"'
+  qvm-run -p untrusted 'ping -c2 -W2 1.1.1.1 >/dev/null 2>&1 && echo "ping 1.1.1.1: replies" || echo "ping 1.1.1.1: no reply"; curl -s -m8 -o /dev/null -w "curl http://example.com: HTTP %{http_code}\n" http://example.com || echo "curl http://example.com: failed"'
 }
 echo "=== A. qubes-firewall running in sys-firewall ==="
 qvm-run -p sys-firewall 'systemctl is-active qubes-firewall'

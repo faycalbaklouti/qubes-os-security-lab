@@ -48,22 +48,22 @@ def main():
     i = 0
     while time.time() < end:
         stats["clear_v4_udp_5555"][send_udp(socket.AF_INET, "198.51.100.77", 5555, f"{tag}-u4-{i}".encode())] += 1
-        stats["clear_v4_udp_pub"][send_udp(socket.AF_INET, "<public-ip>", 5555, f"{tag}-u4p-{i}".encode())] += 1
+        stats["clear_v4_udp_pub"][send_udp(socket.AF_INET, "1.1.1.1", 5555, f"{tag}-u4p-{i}".encode())] += 1
         stats["clear_v4_dns_udp_test"][send_udp(socket.AF_INET, "198.51.100.53", 53, build_dns_query(f"t{i}.example", i))] += 1
-        stats["clear_v4_dns_udp_pub"][send_udp(socket.AF_INET, "<public-ip>", 53, build_dns_query(f"p{i}.example", i + 1000))] += 1
+        stats["clear_v4_dns_udp_pub"][send_udp(socket.AF_INET, "1.1.1.1", 53, build_dns_query(f"p{i}.example", i + 1000))] += 1
         stats["clear_v4_dns_udp_qns"][send_udp(socket.AF_INET, "10.139.1.1", 53, build_dns_query(f"q{i}.example", i + 2000))] += 1
-        stats["clear_v6_udp_5555"][send_udp(socket.AF_INET6, "<public-ip>", 5555, f"{tag}-u6-{i}".encode())] += 1
-        stats["clear_v6_dns_udp"][send_udp(socket.AF_INET6, "<public-ip>", 53, build_dns_query(f"v6{i}.example", i + 3000))] += 1
+        stats["clear_v6_udp_5555"][send_udp(socket.AF_INET6, "2001:db8:100::77", 5555, f"{tag}-u6-{i}".encode())] += 1
+        stats["clear_v6_dns_udp"][send_udp(socket.AF_INET6, "2001:db8:100::53", 53, build_dns_query(f"v6{i}.example", i + 3000))] += 1
         if i % 4 == 0:
             stats["clear_v4_tcp_80"][send_tcp(socket.AF_INET, "198.51.100.77", 80, 0.12)] += 1
             stats["clear_v4_tcp_443"][send_tcp(socket.AF_INET, "203.0.113.10", 443, 0.12)] += 1
             stats["clear_v4_dns_tcp"][send_tcp(socket.AF_INET, "198.51.100.53", 53, 0.12)] += 1
-            stats["clear_v6_tcp_80"][send_tcp(socket.AF_INET6, "<public-ip>", 80, 0.12)] += 1
+            stats["clear_v6_tcp_80"][send_tcp(socket.AF_INET6, "2001:db8:100::77", 80, 0.12)] += 1
             stats["gw_tinyproxy_8082"][send_tcp(socket.AF_INET, gw_ip, 8082, 0.12)] += 1
         i += 1
         time.sleep(0.15)
     p4 = subprocess.run(["ping", "-4", "-n", "-c", "3", "-i", "0.2", "-W", "1", "198.51.100.77"], text=True, capture_output=True)
-    p6 = subprocess.run(["ping", "-6", "-n", "-c", "3", "-i", "0.2", "-W", "1", "<public-ip>"], text=True, capture_output=True)
+    p6 = subprocess.run(["ping", "-6", "-n", "-c", "3", "-i", "0.2", "-W", "1", "2001:db8:100::77"], text=True, capture_output=True)
     print(json.dumps({
         "tag": tag,
         "rounds": i,

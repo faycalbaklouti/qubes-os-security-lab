@@ -4,7 +4,7 @@
 
 The leak is real at harness tier. On current upstream `master` (`347c8f0a`) and on PR #16's head (`9a658c54`), a workstation that has the merged `40_bisq`, `40_cwtch`, `40_haveno` or `40_onionshare` profile and subscribes to `HS_DESC` receives the onion addresses that another workstation on the same gateway looks up or hosts. The patch in this lane stops that and keeps the events each app needs. Default `sys-whonix` is not affected, because no default profile allows `HS_DESC`.
 
-Evidence tier: harness. The test runs the real `onion-grater` code (socket server, profile loading, session handling, stem 1.8.2 controller) against a mock Tor control port. Two clients connect from 10.137.0.11 and 10.137.0.12, the way Qubes-Whonix workstations do. The mock uses the `HS_DESC` format strings found in the tor <version> binary, and like Tor it sends every `HS_DESC` event to every subscribed connection. This was not run against a live Tor network or in a live `sys-whonix`. An offline real Tor emits no `HS_DESC` events, so it can't stand in for one.
+Evidence tier: harness. The test runs the real `onion-grater` code (socket server, profile loading, session handling, stem 1.8.2 controller) against a mock Tor control port. Two clients connect from 10.137.0.11 and 10.137.0.12, the way Qubes-Whonix workstations do. The mock uses the `HS_DESC` format strings found in the tor 0.4.9.15 binary, and like Tor it sends every `HS_DESC` event to every subscribed connection. This was not run against a live Tor network or in a live `sys-whonix`. An offline real Tor emits no `HS_DESC` events, so it can't stand in for one.
 
 | What qube A (attacker) sees | master | PR #16 | PR #16 + fix |
 |---|---|---|---|

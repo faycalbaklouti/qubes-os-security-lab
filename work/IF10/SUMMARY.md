@@ -33,7 +33,7 @@ Each 20 s tcpdump window started after the step had finished; counts are packets
 | Step on the running HVM | stock 4.3.53-1 | with the change |
 |---|---|---|
 | `netvm` fwa → fwb | exit 0; stubdomain vif stays on fwa; fwa 116, fwb 0 | exit 1 with the error; netvm stays fwa; fwa 83, fwb 0 |
-| `netvm` → none | exit 0; stubdomain vif stays on fwa; fwa 78, fwb 0; guest `curl http://<public-ip>/` still 301 | exit 1; netvm stays fwa; fwa 107 |
+| `netvm` → none | exit 0; stubdomain vif stays on fwa; fwa 78, fwb 0; guest `curl http://1.1.1.1/` still 301 | exit 1; netvm stays fwa; fwa 107 |
 | shut down, set fwb, start | fwa 0, fwb 118 | fwa 0, fwb 117 |
 
 Regression, both builds (`fix-6829/live/regress-*`, `extra-*`): a PVH qube switches fwa → fwb → none → fwa while running (fwb 30 UDP packets after the switch, curl 301/000/301); an HVM with PV network drivers does the same with the traffic loop started before each change (stock 30/0, 0/30, 0/0, 28/0; patched 30/0, 0/30, 0/0, 30/0); setting the netvm the emulated-NIC HVM already uses is accepted; `qubes-prefs default_netvm e2e-if10-fwb` while the emulated-NIC HVM runs on the default netvm is accepted on stock (the qube's netvm becomes fwb while its stubdomain vif stays on sys-firewall) and refused with the change. The first regression run showed 0 UDP packets for the PV-driver HVM after the change on the patched build (30 on stock) because that script started the guest's traffic after the change; the rerun above fixed the harness. The PR body states both.

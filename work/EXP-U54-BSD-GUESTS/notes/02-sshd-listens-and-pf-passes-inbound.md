@@ -109,7 +109,7 @@ script replaces the main ruleset when it starts, so the stricter default does no
 ## A third setting of the same kind: ntpd
 
 The shipped `/etc/rc.conf.local` also leaves OpenBSD's `ntpd` on (its configuration names `pool.ntp.org`,
-`time.cloudflare.com`, and `<public-ip>` and `www.google.com` for TLS time constraints). The agent stops it at every
+`time.cloudflare.com`, and `9.9.9.9` and `www.google.com` for TLS time constraints). The agent stops it at every
 boot outside the clock qube and writes `ntpd_flags=NO`, which sticks in the template after its first complete boot.
 An app qube made before that boot starts `ntpd` each time it starts. In the check it sent nothing: `ntpd` was
 stopped 8 s before the interface got its address (`logs/21-live-ntpd-check.log`). `ntpd_flags=NO` in the image

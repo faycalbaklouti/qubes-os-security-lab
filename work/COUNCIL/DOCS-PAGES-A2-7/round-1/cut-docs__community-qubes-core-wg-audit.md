@@ -47,7 +47,7 @@ These come from [`Trace 60`](../traces/60-baremetal-qubes-core-wg-v2-pvh-dns-con
 | Does a crafted `DNS =` line get into the live nft ruleset? | Yes, `qvpn use inj` loads it | No, `qvpn parse inj` prints `invalid IPv4 DNS` and the old tunnel stays up |
 | Non-WireGuard frames from the gateway on the uplink | None in the printed capture excerpt (WireGuard and ARP only). The pre-fix run didn't print a filtered total. | 0, including while the endpoint was removed and `wg0` was taken down under a UDP, ICMP and IPv6 flood |
 | IPv6 frames from the gateway | None seen | None seen |
-| Hits on the `<public-ip>:53` responder outside the tunnel | 0 (the one hit came from the tunnel address) | 0 |
+| Hits on the `8.8.8.8:53` responder outside the tunnel | 0 (the one hit came from the tunnel address) | 0 |
 
 The only pre-fix IPv6 frame (`fe80::fcff:ffff:feff:ffff -> ff02::2`) was a router solicitation from the upstream qube, not the gateway. Xen netback assigns its source MAC `fe:ff:ff:ff:ff:ff` to the upstream qube's backend `vifN.0` interface. The v2 boot check in Trace 60 also counted `1 IPV6_LEAK` without printing the raw frame.
 
@@ -128,7 +128,7 @@ Expected, as printed by the hardened image in [`Trace 60`](../traces/60-baremeta
 | Evidence | Scope |
 |---|---|
 | Bare-metal Xen 4.19.6 ([`Trace 60`](../traces/60-baremetal-qubes-core-wg-v2-pvh-dns-conntrack-injection.txt)) | Unpatched vs v1 image: injection, DNS paths, config switch, netfront reload, kill switch with uplink capture. v2 image: boot, poisoned-tar refusal, DNS through the tunnel, uplink capture. |
-| Bare-metal Xen 4.19.6 ([`Trace 63`](../traces/63-baremetal-qcwg-v2-raw-mac-ipv6-attribution.txt)) | v2 image only: raw-frame MAC attribution on the uplink, poisoned-tar refusal, Qubes DNS and custom `<public-ip>:53` inside `wg0`, DNS socket moving to the new server on `qvpn use srv2`, injected `DNS =` refused, 0 replies with `wg0` down. |
+| Bare-metal Xen 4.19.6 ([`Trace 63`](../traces/63-baremetal-qcwg-v2-raw-mac-ipv6-attribution.txt)) | v2 image only: raw-frame MAC attribution on the uplink, poisoned-tar refusal, Qubes DNS and custom `8.8.8.8:53` inside `wg0`, DNS socket moving to the new server on `qvpn use srv2`, injected `DNS =` refused, 0 replies with `wg0` down. |
 | Network namespaces on the lab host | Real WireGuard, nft 1.1.3, conntrack and tcpdump. The gateway side ran inside the v2 image chroot with Tiny Core busybox. Includes the 24-of-36 cleartext leak before the fix. |
 | ASan/UBSan | `qvif.c` and `qlink.c` with gcc and clang `-Wall -Wextra -Werror -fsanitize=address,undefined` against a fake XenStore. 0 reports. |
 | Upstream test suite | `tests/run.sh` on v2: `ALL TESTS PASSED`, 48 of 48. |

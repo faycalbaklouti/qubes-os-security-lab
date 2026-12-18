@@ -23,9 +23,9 @@ cat > /root/traffic.sh <<'EOF'
 i=0
 while :; do
   i=$((i+1))
-  echo "if10rw seq=$i" > /dev/udp/<public-ip>/9999
+  echo "if10rw seq=$i" > /dev/udp/9.9.9.9/9999
   if (( i % 2 == 0 )); then
-    echo "$(date -u +%T) seq=$i http=$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://<public-ip>/)"
+    echo "$(date -u +%T) seq=$i http=$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://1.1.1.1/)"
   fi
   sleep 1
 done

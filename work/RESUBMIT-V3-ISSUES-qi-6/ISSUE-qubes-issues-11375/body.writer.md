@@ -54,7 +54,7 @@ table ip6 qubes-firewall {
 
 The stock net qube in the #710 live test, after the router advertisements:
 ```
-    inet6 <public-ip>/64 scope global dynamic mngtmpaddr proto kernel_ra
+    inet6 2001:db8:f5:0:216:3eff:fe5e:6c00/64 scope global dynamic mngtmpaddr proto kernel_ra
 default via fe80::fcff:ffff:feff:ffff dev eth0 proto ra metric 1024 expires 1791sec hoplimit 64 pref medium
 ```
 

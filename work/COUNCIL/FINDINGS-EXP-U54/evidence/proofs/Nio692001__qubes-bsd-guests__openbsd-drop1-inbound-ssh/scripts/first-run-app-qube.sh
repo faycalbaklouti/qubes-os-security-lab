@@ -70,7 +70,7 @@ say "from the Linux qube to the OpenBSD qube through the network qube (Qubes blo
 qvm-run -p $LIN "timeout 6 bash -c 'exec 3<>/dev/tcp/$OBIP/22 && echo CONNECTED && (timeout 3 head -c 60 <&3)'; echo \"[rc=\$?]\""
 
 say "outbound from the OpenBSD qube (guide check 5)"
-run qvm-run -p $OB 'ping -c 3 <public-ip> | tail -3; ftp -V -o /dev/null https://www.openbsd.org/ && echo https-ok'
+run qvm-run -p $OB 'ping -c 3 9.9.9.9 | tail -3; ftp -V -o /dev/null https://www.openbsd.org/ && echo https-ok'
 say "time (guide check 8)"
 echo "dom0: $(date -u +%FT%TZ)"; qvm-run -p $OB 'date -u +%FT%TZ'
 echo "B2-RESULT done"

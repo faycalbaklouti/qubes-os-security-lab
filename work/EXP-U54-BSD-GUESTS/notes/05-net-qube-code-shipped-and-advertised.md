@@ -56,7 +56,7 @@ and in the running template `ps` shows `/bin/sh /usr/local/sbin/qubes-xnb-net` w
 
 An OpenBSD qube with `provides_network` set, its uplink a Linux network qube, and one Linux app qube behind it.
 The client fetched two HTTPS addresses after each step: one that the rules were about to allow
-(`<public-ip>`, www.openbsd.org) and one that they were not (`<public-ip>`).
+(`<public-ip>`, www.openbsd.org) and one that they were not (`1.1.1.1`).
 
 | Step | Allowed address | Other address |
 |---|---|---|

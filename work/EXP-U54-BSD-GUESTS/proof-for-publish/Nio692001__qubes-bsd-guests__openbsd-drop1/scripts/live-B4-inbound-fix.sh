@@ -44,8 +44,8 @@ say "change 2 (running qube only): sshd off"
 run qvm-run -p -u root $OB 'rcctl stop sshd; netstat -ln -f inet | grep LISTEN; netstat -ln -f inet6 | grep LISTEN'
 
 say "outbound ping from both qubes (lab note: ICMP to the Internet)"
-run qvm-run -p $LIN 'ping -c 2 -W 3 <public-ip> | tail -2'
-run qvm-run -p $OB 'ping -c 2 -w 3 <public-ip> | tail -2'
+run qvm-run -p $LIN 'ping -c 2 -W 3 9.9.9.9 | tail -2'
+run qvm-run -p $OB 'ping -c 2 -w 3 9.9.9.9 | tail -2'
 
 say "what the OpenBSD qube has sent since it booted (counters in the network qube)"
 run qvm-run -p -u root $FW 'nft list set ip audit seen; nft list set ip audit seenother'

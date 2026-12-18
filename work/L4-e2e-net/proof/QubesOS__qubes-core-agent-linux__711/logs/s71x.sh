@@ -29,7 +29,7 @@ r $NET 'rpm -q qubes-core-agent-networking nftables conntrack-tools; uname -r; s
 if [ "$CASE" = 710 ]; then
   say "IPv6 rules loaded in $NET (IPv6 disabled for it)"
   r $NET 'qubesdb-read /qubes-ip6 2>&1; nft list tables; echo "[ip6 base chains and policies]"; nft list ruleset ip6 | grep -E "^table|type filter hook (input|forward)"'
-  say "uplink $UP sends IPv6 Router Advertisements (prefix <public-ip>/64) to $NET"
+  say "uplink $UP sends IPv6 Router Advertisements (prefix 2001:db8:f5::/64) to $NET"
   VIF=$(r $UP "ip -o link | grep -o 'vif[0-9]*\.0' | head -5" | tr '\n' ' ')
   echo "uplink vifs: $VIF"
   r $NET 'echo "[eth0 IPv6 before RA]"; ip -6 addr show dev eth0 | grep inet6; ip -6 route show default; echo "(end)"'

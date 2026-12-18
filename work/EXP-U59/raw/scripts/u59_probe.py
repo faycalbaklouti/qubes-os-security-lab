@@ -76,14 +76,14 @@ def run_steady(tag, rounds, dns_allow_ip, do_v6):
         stats["block_v4_dns_tcp"][send_tcp_syn(socket.AF_INET, "198.51.100.53", 53, 0.15)] += 1
 
         if do_v6:
-            stats["allow_v6_tcp_8080"][send_tcp_syn(socket.AF_INET6, "<public-ip>", 8080, 0.5)] += 1
-            stats["allow_v6_udp_9999"][send_udp(socket.AF_INET6, "<public-ip>", 9999, f"{tag}-a6u-{i}".encode(), True, 0.2)] += 1
-            stats["block_v6_tcp_80"][send_tcp_syn(socket.AF_INET6, "<public-ip>", 80, 0.15)] += 1
-            stats["block_v6_tcp_samehost_80"][send_tcp_syn(socket.AF_INET6, "<public-ip>", 80, 0.15)] += 1
-            stats["block_v6_udp_5555"][send_udp(socket.AF_INET6, "<public-ip>", 5555, f"{tag}-b6u-{i}".encode())] += 1
-            stats["block_v6_udp_samehost_5555"][send_udp(socket.AF_INET6, "<public-ip>", 5555, f"{tag}-b6us-{i}".encode())] += 1
-            stats["block_v6_dns_udp"][send_udp(socket.AF_INET6, "<public-ip>", 53, build_dns_query("block6.example", 0x3000 + i))] += 1
-            stats["block_v6_dns_tcp"][send_tcp_syn(socket.AF_INET6, "<public-ip>", 53, 0.15)] += 1
+            stats["allow_v6_tcp_8080"][send_tcp_syn(socket.AF_INET6, "2001:db8:113::10", 8080, 0.5)] += 1
+            stats["allow_v6_udp_9999"][send_udp(socket.AF_INET6, "2001:db8:113::10", 9999, f"{tag}-a6u-{i}".encode(), True, 0.2)] += 1
+            stats["block_v6_tcp_80"][send_tcp_syn(socket.AF_INET6, "2001:db8:100::77", 80, 0.15)] += 1
+            stats["block_v6_tcp_samehost_80"][send_tcp_syn(socket.AF_INET6, "2001:db8:113::10", 80, 0.15)] += 1
+            stats["block_v6_udp_5555"][send_udp(socket.AF_INET6, "2001:db8:100::77", 5555, f"{tag}-b6u-{i}".encode())] += 1
+            stats["block_v6_udp_samehost_5555"][send_udp(socket.AF_INET6, "2001:db8:113::10", 5555, f"{tag}-b6us-{i}".encode())] += 1
+            stats["block_v6_dns_udp"][send_udp(socket.AF_INET6, "2001:db8:100::53", 53, build_dns_query("block6.example", 0x3000 + i))] += 1
+            stats["block_v6_dns_tcp"][send_tcp_syn(socket.AF_INET6, "2001:db8:100::53", 53, 0.15)] += 1
         time.sleep(0.1)
 
     pings = {
@@ -91,8 +91,8 @@ def run_steady(tag, rounds, dns_allow_ip, do_v6):
         "block_v4_icmp_allowhost": run_ping(False, "203.0.113.10", 5),
     }
     if do_v6:
-        pings["block_v6_icmp_forb"] = run_ping(True, "<public-ip>", 5)
-        pings["block_v6_icmp_allowhost"] = run_ping(True, "<public-ip>", 5)
+        pings["block_v6_icmp_forb"] = run_ping(True, "2001:db8:100::77", 5)
+        pings["block_v6_icmp_allowhost"] = run_ping(True, "2001:db8:113::10", 5)
 
     print(json.dumps({
         "mode": "steady",
@@ -124,9 +124,9 @@ def run_stream(tag, secs, dns_allow_ip, do_v6):
                 stats[name][errno.errorcode.get(e.errno, str(e))] += 1
         if do_v6 and s6 is not None:
             for name, dst in [
-                ("allow_v6_udp_9999", ("<public-ip>", 9999)),
-                ("block_v6_udp_5555", ("<public-ip>", 5555)),
-                ("block_v6_dns_udp", ("<public-ip>", 53)),
+                ("allow_v6_udp_9999", ("2001:db8:113::10", 9999)),
+                ("block_v6_udp_5555", ("2001:db8:100::77", 5555)),
+                ("block_v6_dns_udp", ("2001:db8:100::53", 53)),
             ]:
                 payload = build_dns_query(f"s6{i}.example", i) if "dns" in name else f"{tag}-{name}-{i}".encode()
                 try:
@@ -137,7 +137,7 @@ def run_stream(tag, secs, dns_allow_ip, do_v6):
         if i % 5 == 0:
             stats["block_v4_tcp_80"][send_tcp_syn(socket.AF_INET, "198.51.100.77", 80, 0.08)] += 1
             if do_v6:
-                stats["block_v6_tcp_80"][send_tcp_syn(socket.AF_INET6, "<public-ip>", 80, 0.08)] += 1
+                stats["block_v6_tcp_80"][send_tcp_syn(socket.AF_INET6, "2001:db8:100::77", 80, 0.08)] += 1
         i += 1
         time.sleep(0.08)
     s4.close()

@@ -29,7 +29,7 @@ table ip6 qubes {
 		type filter hook forward priority filter; policy accept;
 table ip6 qubes-firewall {
 		type filter hook forward priority filter; policy drop;
-### uplink e2e-l4-up sends IPv6 Router Advertisements (prefix <public-ip>/64) to e2e-l4-fws  [2026-12-12T16:14:05Z]
+### uplink e2e-l4-up sends IPv6 Router Advertisements (prefix 2001:db8:f5::/64) to e2e-l4-fws  [2026-12-12T16:14:05Z]
 uplink vifs: vif23.0 vif56.0 
 [eth0 IPv6 before RA]
     inet6 fe80::216:3eff:fe5e:6c00/64 scope link proto kernel_ll 
@@ -37,7 +37,7 @@ uplink vifs: vif23.0 vif56.0
 sent 3 RA on vif23.0
 sent 3 RA on vif56.0
 [eth0 IPv6 after RA]
-    inet6 <public-ip>/64 scope global dynamic mngtmpaddr proto kernel_ra 
+    inet6 2001:db8:f5:0:216:3eff:fe5e:6c00/64 scope global dynamic mngtmpaddr proto kernel_ra 
     inet6 fe80::216:3eff:fe5e:6c00/64 scope link proto kernel_ll 
 [IPv6 default route after RA]
 default via fe80::fcff:ffff:feff:ffff dev eth0 proto ra metric 1024 expires 1791sec hoplimit 64 pref medium
@@ -87,7 +87,7 @@ table ip6 qbs-filter {
 		type filter hook forward priority filter; policy drop;
 table ip6 qubes-firewall {
 		type filter hook forward priority filter; policy drop;
-### uplink e2e-l4-up sends IPv6 Router Advertisements (prefix <public-ip>/64) to e2e-l4-f710  [2026-12-12T16:18:00Z]
+### uplink e2e-l4-up sends IPv6 Router Advertisements (prefix 2001:db8:f5::/64) to e2e-l4-f710  [2026-12-12T16:18:00Z]
 uplink vifs: vif23.0 vif56.0 vif77.0 
 [eth0 IPv6 before RA]
     inet6 fe80::216:3eff:fe5e:6c00/64 scope link proto kernel_ll 

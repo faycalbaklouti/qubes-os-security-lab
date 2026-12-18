@@ -16,7 +16,7 @@ set -u
 UP=e2e-l1b-up FW=e2e-l1b-fw CL=e2e-l1b-cl
 TPL=fedora-44-xfce
 D4=198.51.100.77
-D6=<public-ip>
+D6=2001:db8:77::1
 
 say() { printf '\n### %s\n' "$*"; }
 inq() { local vm=$1; shift; qvm-run -q -p --no-gui -u root "$vm" "$*"; }

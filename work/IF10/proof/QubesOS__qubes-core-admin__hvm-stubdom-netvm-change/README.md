@@ -16,17 +16,17 @@ The guest uses its emulated network card. That card is backed by a vif of the de
 
 Nested Qubes OS 4.3.2 lab under KVM (KSM on at L0; no timing claims). dom0 boot_id `b4929fd1-61e5-4453-8f30-363265249253`, dom0 kernel 6.18.64-1, Xen 4.19.6 (`xen-runtime-4.19.6-7`, the current security-testing build), `xen-hvm-stubdom-linux-4.3.4-1`, `libvirt-daemon-driver-libxl-10.5.0-3`. Stock `qubes-core-dom0-4.3.53-1` (current stable; signed package from yum.qubes-os.org) against `qubes-core-dom0-4.3.53-2.if10`, built with `rpmbuild` from tag `v4.3.53` plus this commit only.
 
-The test HVM runs the Fedora 44 template with the default VM kernel and `kernelopts` `xen_emul_unplug=ide-disks module_blacklist=xen_netfront`. The guest then has only the emulated rtl8139 card (`8139cp`), its PV vif frontend never connects (state 1), and it takes its address from the stubdomain's DHCP server, the way an OS without PV drivers does (`logs/guest-without-pv-nic.log`). `test-fwa` and `test-fwb` are two net qubes (`provides_network`) behind sys-net. The guest sends one UDP datagram to <public-ip>:9999 per second and fetches `http://<public-ip>/` every second iteration. Each tcpdump window starts after the step before it has finished, so every packet in a window was sent after that step.
+The test HVM runs the Fedora 44 template with the default VM kernel and `kernelopts` `xen_emul_unplug=ide-disks module_blacklist=xen_netfront`. The guest then has only the emulated rtl8139 card (`8139cp`), its PV vif frontend never connects (state 1), and it takes its address from the stubdomain's DHCP server, the way an OS without PV drivers does (`logs/guest-without-pv-nic.log`). `test-fwa` and `test-fwb` are two net qubes (`provides_network`) behind sys-net. The guest sends one UDP datagram to 9.9.9.9:9999 per second and fetches `http://1.1.1.1/` every second iteration. Each tcpdump window starts after the step before it has finished, so every packet in a window was sent after that step.
 
 ## Result
 
 | Step on the running HVM (`test-hvm`) | stock 4.3.53-1 | with the change |
 |---|---|---|
 | `qvm-prefs test-hvm netvm test-fwb` | exit 0, `netvm` = test-fwb, stubdomain vif still on test-fwa; next 20 s: 116 HVM packets in test-fwa, 0 in test-fwb | exit 1, `Cannot change netvm of running qube test-hvm: its emulated network card would stay connected to the old netvm`; `netvm` = test-fwa; 83 in test-fwa, 0 in test-fwb |
-| `qvm-prefs test-hvm netvm ''` | exit 0, `netvm` empty, stubdomain vif still on test-fwa; 78 in test-fwa, 0 in test-fwb; guest `curl http://<public-ip>/` still 301 | exit 1, same message; `netvm` = test-fwa; 107 in test-fwa, 0 in test-fwb |
+| `qvm-prefs test-hvm netvm ''` | exit 0, `netvm` empty, stubdomain vif still on test-fwa; 78 in test-fwa, 0 in test-fwb; guest `curl http://1.1.1.1/` still 301 | exit 1, same message; `netvm` = test-fwa; 107 in test-fwa, 0 in test-fwb |
 | shut down, `netvm test-fwb`, start | 0 in test-fwa, 118 in test-fwb | 0 in test-fwa, 117 in test-fwb |
 
-Counts are tcpdump lines in that net qube that carry the HVM address 10.137.0.25: the UDP packets to <public-ip> and the HTTP packets to and from <public-ip>, all on the stubdomain's vif (the net qube's masquerading replaces the address on its uplink). After the stock steps, test-fwa still had the qube's antispoof entry, route and `qubes-forward` rule on the stubdomain's vif (`logs/run-before-stock.log`, "net qube state"). Raw output of every window is in `captures/`.
+Counts are tcpdump lines in that net qube that carry the HVM address 10.137.0.25: the UDP packets to 9.9.9.9 and the HTTP packets to and from 1.1.1.1, all on the stubdomain's vif (the net qube's masquerading replaces the address on its uplink). After the stock steps, test-fwa still had the qube's antispoof entry, route and `qubes-forward` rule on the stubdomain's vif (`logs/run-before-stock.log`, "net qube state"). Raw output of every window is in `captures/`.
 
 ## Regression
 

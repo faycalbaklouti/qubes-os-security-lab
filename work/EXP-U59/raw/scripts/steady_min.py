@@ -113,25 +113,25 @@ def parse_pcap(pcap_path, cli_ip4, cli_ip6, fw_ip4, fw_ip6):
                 if len(other_samples) < 10:
                     other_samples.append(l)
         else:
-            if dst_no_colon == "<public-ip>.8080" and is_syn:
+            if dst_no_colon == "2001:db8:113::10.8080" and is_syn:
                 counts["allow_v6_tcp_8080"] += 1
-            elif dst_no_colon == "<public-ip>.9999":
+            elif dst_no_colon == "2001:db8:113::10.9999":
                 counts["allow_v6_udp_9999"] += 1
-            elif dst_no_colon == "<public-ip>.80" and is_syn:
+            elif dst_no_colon == "2001:db8:100::77.80" and is_syn:
                 counts["block_v6_tcp_80"] += 1
-            elif dst_no_colon == "<public-ip>.80" and is_syn:
+            elif dst_no_colon == "2001:db8:113::10.80" and is_syn:
                 counts["block_v6_tcp_samehost_80"] += 1
-            elif dst_no_colon == "<public-ip>.5555":
+            elif dst_no_colon == "2001:db8:100::77.5555":
                 counts["block_v6_udp_5555"] += 1
-            elif dst_no_colon == "<public-ip>.5555":
+            elif dst_no_colon == "2001:db8:113::10.5555":
                 counts["block_v6_udp_samehost_5555"] += 1
-            elif dst_no_colon == "<public-ip>.53" and is_syn:
+            elif dst_no_colon == "2001:db8:100::53.53" and is_syn:
                 counts["block_v6_dns_tcp"] += 1
-            elif dst_no_colon == "<public-ip>.53" and ("Flags [" not in rest):
+            elif dst_no_colon == "2001:db8:100::53.53" and ("Flags [" not in rest):
                 counts["block_v6_dns_udp"] += 1
-            elif dst_no_colon == "<public-ip>" and is_icmp6:
+            elif dst_no_colon == "2001:db8:100::77" and is_icmp6:
                 counts["block_v6_icmp_forb"] += 1
-            elif dst_no_colon == "<public-ip>" and is_icmp6:
+            elif dst_no_colon == "2001:db8:113::10" and is_icmp6:
                 counts["block_v6_icmp_allowhost"] += 1
             elif "Flags [" in rest and not is_syn:
                 pass

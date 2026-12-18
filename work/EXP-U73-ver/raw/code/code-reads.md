@@ -653,7 +653,7 @@ commit 39edca46450c46ef133c52e5a5ce84b5773a983a
 74:        subprocess.check_call([b'date', b'-u', b'-I' + precision, b'-s',
 77:        subprocess.check_call([b'/sbin/hwclock', b'--systohc'],
 ```
-### Tor <version> -> 0.4.9.18: mechanism functions unchanged
+### Tor 0.4.9.11 -> 0.4.9.18: mechanism functions unchanged
 
 ```
 update_current_time diff_lines=0
@@ -671,4 +671,4 @@ src/core/mainloop/netstatus.c whole-file diff_lines=0
 
 ### Tor excerpts
 
-See `tor-<version>.md` in this folder (functions extracted by name at tag tor-<version>, the version shipped in whonix-gateway-18).
+See `tor-0.4.9.11.md` in this folder (functions extracted by name at tag tor-0.4.9.11, the version shipped in whonix-gateway-18).

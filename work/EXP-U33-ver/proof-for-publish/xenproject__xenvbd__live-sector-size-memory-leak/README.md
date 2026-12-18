@@ -28,7 +28,7 @@ Each run attaches a 128 MiB loop-backed image (`storage-qube:/home/user/u33v.img
 
 | Run | `xenvbd.sys` | Live `512 -> 4096` | `W1PAGE` (4 KiB write) in backend image | `W2SECT_E00` (512 B write) | `R1PAGE` / `R2SECT_E00` reads | Raw log |
 |---|---|---|---|---|---|---|
-| Control | Stock `<public-ip>` (`ab8487bf`) | No | Unshifted `0x100000`, `other_nonzero=0`, `victim_secret_hits=0` | Unshifted `0x80000`, `other_nonzero=0` | All zeroes from unshifted offsets | `logs/control-stock-<public-ip>.log` |
+| Control | Stock `<public-ip>` (`ab8487bf`) | No | Unshifted `0x100000`, `other_nonzero=0`, `victim_secret_hits=0` | Unshifted `0x80000`, `other_nonzero=0` | All zeroes from unshifted offsets | `logs/control-stock-9.1.0.0.log` |
 | Before (stock) | Stock `<public-ip>` (`ab8487bf`) | Yes | Shifted 8x to `0x800000` (32 KiB): **22,594 foreign bytes**, **256 victim secret hits (4 pages, 16 KiB)** | Shifted 8x to `0x400000`: **1,579 foreign bytes** | Returned backend data from 24 MiB / 20 MiB; `W4FOURPAGES` `err=1117` (Event 153) | `logs/before-stock-<public-ip>-attack.log` |
 | After (patched) | Patched `<public-ip>` (`76b9737b`) | Yes | Unshifted `0x100000`, `other_nonzero=0`, `victim_secret_hits=0` | Unshifted `0x80000`, `other_nonzero=0` | All zeroes from unshifted offsets; `W4FOURPAGES` `ok=True` | `logs/after-patched-<public-ip>-attack.log` |
 | Reverted | Stock `<public-ip>` (`ab8487bf`) | Yes | Shifted 8x to `0x800000` (32 KiB): **2,328 foreign bytes** (pages `+0x1000`, `+0x7000`) | Shifted 8x to `0x400000`: **1,643 foreign bytes** | Returned backend data from 24 MiB / 20 MiB; `W4FOURPAGES` `err=1117` (Event 153) | `logs/reverted-stock-<public-ip>-attack.log` |
@@ -70,12 +70,12 @@ The recommended upstream fix keeps `__BlkifRingPrepareSrb` unchanged and places 
 
 ## Files
 
-- `logs/control-stock-<public-ip>.log`: unmodified stock driver, no XenStore mutation.
+- `logs/control-stock-9.1.0.0.log`: unmodified stock driver, no XenStore mutation.
 - `logs/before-stock-<public-ip>-attack.log`: unmodified stock driver, live `512 -> 4096` mutation from `storage-qube`.
-- `logs/swap-install-<public-ip>.log`: installation and test-signing of patched `<public-ip>` driver stack.
+- `logs/swap-install-9.1.0.7.log`: installation and test-signing of patched `<public-ip>` driver stack.
 - `logs/after-patched-<public-ip>-attack.log`: patched `<public-ip>` driver under the same live `512 -> 4096` mutation.
 - `logs/regression-patched-<public-ip>-4k-512.log`: genuine 4096-byte and 512-byte sector disk regression check plus `C:` / `qrexec` check.
-- `logs/swap-revert-<public-ip>.log`: revert to stock `<public-ip>` with SHA-256 verification.
+- `logs/swap-revert-9.1.0.0.log`: revert to stock `<public-ip>` with SHA-256 verification.
 - `logs/reverted-stock-<public-ip>-attack.log`: reverted stock driver confirming the leak returns.
 - `poc/`: standalone reproducer scripts (`make_image.py`, `backend_scan.py`, `victim.ps1`, `trigger.ps1`, `task.ps1`, `xs_write.py`).
 

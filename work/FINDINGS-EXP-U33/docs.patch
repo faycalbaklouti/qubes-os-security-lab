@@ -65,7 +65,7 @@ index 00000000..42d52245
 +
 +The leak test used one Windows 11 qube with Driver Verifier off, and a storage qube with an unformatted 128 MiB test disk at 512-byte sectors. A separate Windows process kept writing tagged lines to its own disk. In each attack run, root in the storage qube changed `sector-size` from 512 to 4096 in its own backend directory. A test program running as SYSTEM then wrote known patterns straight to the raw disk, unbuffered. The runs were a control run, an attack with the stock driver, an attack with a prototype driver set, an attack after restoring the stock driver, and a regression run of the prototype set.
 +
-+With the stock driver, every write that succeeded landed at eight times its offset with eight times its length. The 4 KiB write became 32 KiB, and its extra space held 22,594 nonzero bytes outside the written pattern, among them 256 tagged lines of the other process. A 512-byte write carried 1,579 such bytes. That write filled the last 512 bytes of a page. The control run and the run with the prototype driver set showed none. After the stock driver was restored, the 4 KiB write carried 2,328 such bytes, but no tagged lines of the other process. The [proof folder](../../proofs/xenproject__xenvbd__live-sector-size-memory-leak/README.md) has the table for every run. These are the decisive lines from the [stock attack log](../../proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/2-attack-stock-<public-ip>.log):
++With the stock driver, every write that succeeded landed at eight times its offset with eight times its length. The 4 KiB write became 32 KiB, and its extra space held 22,594 nonzero bytes outside the written pattern, among them 256 tagged lines of the other process. A 512-byte write carried 1,579 such bytes. That write filled the last 512 bytes of a page. The control run and the run with the prototype driver set showed none. After the stock driver was restored, the 4 KiB write carried 2,328 such bytes, but no tagged lines of the other process. The [proof folder](../../proofs/xenproject__xenvbd__live-sector-size-memory-leak/README.md) has the table for every run. These are the decisive lines from the [stock attack log](../../proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/2-attack-stock-9.1.0.0.log):
 +
 +```text
 +XS_WRITE_OK tool=xenstore-write
@@ -1661,7 +1661,7 @@ index 00000000..28bc45f9
 +
 +Runs 1, 2, 4 and 7 print `package qubes-windows-tools is not installed`. That line comes from `rpm -q` in dom0 of this host. The stock hash above matches the driver that the ISO in the `qubes-windows-tools-4.3.0-1.fc41` package installs in a Windows qube, but these logs don't show that install. To check that a qube has the same stock driver, compare the output of `(Get-FileHash C:\Windows\System32\drivers\xenvbd.sys).Hash` with the stock hash above.
 +
-+The prototype install ([run 3](logs/3-install-patched-<public-ip>.log)) replaced six PV drivers with test-signed builds of version <version>, and also `libxenvchan.dll` and `qrexec-wrapper.exe`. So the prototype runs used that whole set, not only a new storage driver.
++The prototype install ([run 3](logs/3-install-patched-9.1.0.7.log)) replaced six PV drivers with test-signed builds of version <version>, and also `libxenvchan.dll` and `qrexec-wrapper.exe`. So the prototype runs used that whole set, not only a new storage driver.
 +
 +The logs name the qubes by role: `win11` is the Windows qube and `storage-qube` provides the disk. In runs 1 to 7 the host appears as `bare-metal host 2`. Apart from those names, the logs are unchanged.
 +
@@ -1684,12 +1684,12 @@ index 00000000..28bc45f9
 +
 +| Run and log | Driver | 4 KiB write: nonzero bytes outside the pattern | 512-byte write at the end of a page: nonzero bytes outside the pattern |
 +|---|---|---|---|
-+| [1. Control](logs/1-control-stock-<public-ip>.log) | stock, version <version> | 0 | 0 |
-+| [2. Attack](logs/2-attack-stock-<public-ip>.log) | stock, version <version> | 22,594, with 256 tagged lines of the other process | 1,579 |
-+| [4. Attack](logs/4-attack-patched-<public-ip>.log) | prototype set, version <version>, which ignored the change | 0 | 0 |
-+| [7. Attack after restore](logs/7-attack-reverted-stock-<public-ip>.log) | stock, version <version> | 2,328 | 1,643 |
++| [1. Control](logs/1-control-stock-9.1.0.0.log) | stock, version <version> | 0 | 0 |
++| [2. Attack](logs/2-attack-stock-9.1.0.0.log) | stock, version <version> | 22,594, with 256 tagged lines of the other process | 1,579 |
++| [4. Attack](logs/4-attack-patched-9.1.0.7.log) | prototype set, version <version>, which ignored the change | 0 | 0 |
++| [7. Attack after restore](logs/7-attack-reverted-stock-9.1.0.0.log) | stock, version <version> | 2,328 | 1,643 |
 +
-+In the last column, the 512-byte write started at offset `0xE00` of its page. A second 512-byte write, at the start of a page, also landed at eight times its offset in runs 2 and 7, but its extra space held only the test pattern. Runs 3 and 6 installed the prototype set and restored the stock driver ([run 3](logs/3-install-patched-<public-ip>.log), [run 6](logs/6-revert-to-stock-<public-ip>.log)). In both stock attacks the 16 KiB write failed with error 1117, and Windows logged a disk retry (event 153). Every other write reported success, and nothing crashed. The other process's own integrity check reported `corrupted_lines=0` in runs 1, 2, 4 and 7. The log keeps the first 96 bytes of each read. In both stock attacks, those bytes were marker lines of the storage qube from eight times the read offset. In runs 1 and 4 they were zero.
++In the last column, the 512-byte write started at offset `0xE00` of its page. A second 512-byte write, at the start of a page, also landed at eight times its offset in runs 2 and 7, but its extra space held only the test pattern. Runs 3 and 6 installed the prototype set and restored the stock driver ([run 3](logs/3-install-patched-9.1.0.7.log), [run 6](logs/6-revert-to-stock-9.1.0.0.log)). In both stock attacks the 16 KiB write failed with error 1117, and Windows logged a disk retry (event 153). Every other write reported success, and nothing crashed. The other process's own integrity check reported `corrupted_lines=0` in runs 1, 2, 4 and 7. The log keeps the first 96 bytes of each read. In both stock attacks, those bytes were marker lines of the storage qube from eight times the read offset. In runs 1 and 4 they were zero.
 +
 +These lines from run 2 show the change made from inside the storage qube, and what reached its image:
 +
@@ -1705,7 +1705,7 @@ index 00000000..28bc45f9
 +
 +## Must keep working
 +
-+[Run 5](logs/5-regression-patched-<public-ip>.log) checked the prototype set against normal use:
++[Run 5](logs/5-regression-patched-9.1.0.7.log) checked the prototype set against normal use:
 +
 +| Check | Result |
 +|---|---|
@@ -1742,11 +1742,11 @@ index 00000000..28bc45f9
 +- `poc/`: the dom0 runner, the Windows scripts, and the storage qube's image and scan tools.
 +
 +Models used: finding and prototype fixes by Gemini 4 Carbon and Gemini 4 Neon, verification by Claude Opus 5.5 and Gemini 4 Neon, review by Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Carbon, Gemini 4 Neon and Claude Fable 5.2, text by Claude Opus 5.5.
-diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/1-control-stock-<public-ip>.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/1-control-stock-<public-ip>.log
+diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/1-control-stock-9.1.0.0.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/1-control-stock-9.1.0.0.log
 new file mode 100644
 index 00000000..caf37ea5
 --- /dev/null
-+++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/1-control-stock-<public-ip>.log
++++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/1-control-stock-9.1.0.0.log
 @@ -0,0 +1,282 @@
 +=== verifier F01 run tag=control mutate=no phases=write,read 2026-12-14T14:14:26Z ===
 +HOST=bare-metal host 2 BOOT_ID=3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d KSM_RUN=0
@@ -2030,11 +2030,11 @@ index 00000000..caf37ea5
 +C:\Windows\System32>powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand JABQAHIAbwBnAHIAZQBzAHMAUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAnADsAIABHAGUAdAAtAEMAaABpAGwAZABJAHQAZQBtACAAQwA6AFwAVwBpAG4AZABvAHcAcwBcAE0AaQBuAGkAZAB1AG0AcAAgAC0ARQBBACAAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAgAHwAIABTAGUAbABlAGMAdAAtAE8AYgBqAGUAYwB0ACAATgBhAG0AZQAsAEwAZQBuAGcAdABoACwATABhAHMAdABXAHIAaQB0AGUAVABpAG0AZQAgAHwAIABPAHUAdAAtAFMAdAByAGkAbgBnAA==& exit
 +
 +=== 2026-12-14T14:15:35Z END tag=control ===
-diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/2-attack-stock-<public-ip>.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/2-attack-stock-<public-ip>.log
+diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/2-attack-stock-9.1.0.0.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/2-attack-stock-9.1.0.0.log
 new file mode 100644
 index 00000000..b16c2565
 --- /dev/null
-+++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/2-attack-stock-<public-ip>.log
++++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/2-attack-stock-9.1.0.0.log
 @@ -0,0 +1,344 @@
 +=== verifier F01 run tag=stock-attack mutate=yes phases=write,read 2026-12-14T14:17:18Z ===
 +HOST=bare-metal host 2 BOOT_ID=3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d KSM_RUN=0
@@ -2380,11 +2380,11 @@ index 00000000..b16c2565
 +C:\Windows\System32>powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand JABQAHIAbwBnAHIAZQBzAHMAUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAnADsAIABHAGUAdAAtAEMAaABpAGwAZABJAHQAZQBtACAAQwA6AFwAVwBpAG4AZABvAHcAcwBcAE0AaQBuAGkAZAB1AG0AcAAgAC0ARQBBACAAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAgAHwAIABTAGUAbABlAGMAdAAtAE8AYgBqAGUAYwB0ACAATgBhAG0AZQAsAEwAZQBuAGcAdABoACwATABhAHMAdABXAHIAaQB0AGUAVABpAG0AZQAgAHwAIABPAHUAdAAtAFMAdAByAGkAbgBnAA==& exit
 +
 +=== 2026-12-14T14:18:26Z END tag=stock-attack ===
-diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/3-install-patched-<public-ip>.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/3-install-patched-<public-ip>.log
+diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/3-install-patched-9.1.0.7.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/3-install-patched-9.1.0.7.log
 new file mode 100644
 index 00000000..902ab78f
 --- /dev/null
-+++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/3-install-patched-<public-ip>.log
++++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/3-install-patched-9.1.0.7.log
 @@ -0,0 +1,60 @@
 +=== 2026-12-14T14:19:32Z swap_f01.sh action=install ===
 +HOST=bare-metal host 2 BOOT_ID=3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d KSM_RUN=0
@@ -2446,11 +2446,11 @@ index 00000000..902ab78f
 +POST_SWAP xenvbd.sys ver=<public-ip> sha256=76b9737b9b7bbfa0bcbad2bd39570379dac145de7d0d4323eca0265f333dfe4e sig=Valid
 +POST_SWAP xenbus.sys ver=<public-ip> sha256=afc13831c53f93729eeae70aa0336955f42255d9f31afdca52216664d53c69b0 sig=Valid
 +<Objs Version="<public-ip>" xmlns="http://schemas.microsoft.com/powershell/2004/04"><Obj S="progress" RefId="0"><TN RefId="0"><T>System.Management.Automation.PSCustomObject</T><T>System.Object</T></TN><MS><I64 N="SourceId">1</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S="progress" RefId="1"><TNRef RefId="0" /><MS><I64 N="SourceId">2</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S="progress" RefId="2"><TNRef RefId="0" /><MS><I64 N="SourceId">2</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj></Objs>=== 2026-12-14T14:20:22Z swap_f01.sh action=install DONE ===
-diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/4-attack-patched-<public-ip>.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/4-attack-patched-<public-ip>.log
+diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/4-attack-patched-9.1.0.7.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/4-attack-patched-9.1.0.7.log
 new file mode 100644
 index 00000000..fd7ba545
 --- /dev/null
-+++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/4-attack-patched-<public-ip>.log
++++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/4-attack-patched-9.1.0.7.log
 @@ -0,0 +1,282 @@
 +=== verifier F01 run tag=patched mutate=yes phases=write,read 2026-12-14T14:20:25Z ===
 +HOST=bare-metal host 2 BOOT_ID=3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d KSM_RUN=0
@@ -2734,11 +2734,11 @@ index 00000000..fd7ba545
 +C:\Windows\System32>powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand JABQAHIAbwBnAHIAZQBzAHMAUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAnADsAIABHAGUAdAAtAEMAaABpAGwAZABJAHQAZQBtACAAQwA6AFwAVwBpAG4AZABvAHcAcwBcAE0AaQBuAGkAZAB1AG0AcAAgAC0ARQBBACAAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAgAHwAIABTAGUAbABlAGMAdAAtAE8AYgBqAGUAYwB0ACAATgBhAG0AZQAsAEwAZQBuAGcAdABoACwATABhAHMAdABXAHIAaQB0AGUAVABpAG0AZQAgAHwAIABPAHUAdAAtAFMAdAByAGkAbgBnAA==& exit
 +
 +=== 2026-12-14T14:21:36Z END tag=patched ===
-diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/5-regression-patched-<public-ip>.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/5-regression-patched-<public-ip>.log
+diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/5-regression-patched-9.1.0.7.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/5-regression-patched-9.1.0.7.log
 new file mode 100644
 index 00000000..5a943d91
 --- /dev/null
-+++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/5-regression-patched-<public-ip>.log
++++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/5-regression-patched-9.1.0.7.log
 @@ -0,0 +1,64 @@
 +=== verifier F01 patched regression (genuine 4096B-sector & 512B-sector disks) 2026-12-14T14:31:18Z ===
 +HOST=bare-metal host 2 BOOT_ID=3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d KSM_RUN=0
@@ -2804,11 +2804,11 @@ index 00000000..5a943d91
 +C:\Windows\System32>powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand JABQAHIAbwBnAHIAZQBzAHMAUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAnADsAIABTAGUAdAAtAEMAbwBuAHQAZQBuAHQAIABDADoAXAB1ADMAMwB2AFwAcgBlAGcAXwBjAF8AYwBoAGUAYwBrAC4AdAB4AHQAIAAnAFIARQBHAF8AQwBfAE8ASwAnADsAIABHAGUAdAAtAEMAbwBuAHQAZQBuAHQAIABDADoAXAB1ADMAMwB2AFwAcgBlAGcAXwBjAF8AYwBoAGUAYwBrAC4AdAB4AHQAOwAgAFIAZQBtAG8AdgBlAC0ASQB0AGUAbQAgAEMAOgBcAHUAMwAzAHYAXAByAGUAZwBfAGMAXwBjAGgAZQBjAGsALgB0AHgAdAAgAC0ARgBvAHIAYwBlAA==& exit
 +REG_C_OK
 +=== 2026-12-14T14:32:02Z REGRESSION_DONE ===
-diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/6-revert-to-stock-<public-ip>.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/6-revert-to-stock-<public-ip>.log
+diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/6-revert-to-stock-9.1.0.0.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/6-revert-to-stock-9.1.0.0.log
 new file mode 100644
 index 00000000..0c27f360
 --- /dev/null
-+++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/6-revert-to-stock-<public-ip>.log
++++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/6-revert-to-stock-9.1.0.0.log
 @@ -0,0 +1,27 @@
 +=== 2026-12-14T14:32:07Z swap_f01.sh action=revert ===
 +HOST=bare-metal host 2 BOOT_ID=3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d KSM_RUN=0
@@ -2837,11 +2837,11 @@ index 00000000..0c27f360
 +POST_SWAP xenvbd.sys ver=<public-ip> sha256=ab8487bff3c339663aa872e67fe8095da8be33470ac5c8d76610951452286613 sig=Valid
 +POST_SWAP xenbus.sys ver=<public-ip> sha256=8ed6f6af079225837b1328dced3048864d2d656d8ba2e44690b63f915e5e0bfb sig=Valid
 +<Objs Version="<public-ip>" xmlns="http://schemas.microsoft.com/powershell/2004/04"><Obj S="progress" RefId="0"><TN RefId="0"><T>System.Management.Automation.PSCustomObject</T><T>System.Object</T></TN><MS><I64 N="SourceId">1</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S="progress" RefId="1"><TNRef RefId="0" /><MS><I64 N="SourceId">2</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S="progress" RefId="2"><TNRef RefId="0" /><MS><I64 N="SourceId">2</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj></Objs>=== 2026-12-14T14:32:53Z swap_f01.sh action=revert DONE ===
-diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/7-attack-reverted-stock-<public-ip>.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/7-attack-reverted-stock-<public-ip>.log
+diff --git a/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/7-attack-reverted-stock-9.1.0.0.log b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/7-attack-reverted-stock-9.1.0.0.log
 new file mode 100644
 index 00000000..4e2611b2
 --- /dev/null
-+++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/7-attack-reverted-stock-<public-ip>.log
++++ b/proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/7-attack-reverted-stock-9.1.0.0.log
 @@ -0,0 +1,298 @@
 +=== verifier F01 run tag=reverted mutate=yes phases=write,read 2026-12-14T14:32:58Z ===
 +HOST=bare-metal host 2 BOOT_ID=3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d KSM_RUN=0

@@ -13,7 +13,7 @@
    - `disp\d{3,5}` fails on every Qubes unnamed disposable (`disp1234`) instead of only our workstation (`<local-dispvm>`).
    - `KSM` fails per-sentence even on `[perf:low]` PR `core-admin#1007` (3 FAILs), conflicting with `AGENTS.md` section 1.
    - CRLF (`\r\n`) breaks `FENCE_RE`, causing `# comment` inside fenced code blocks to FAIL as headings.
-   - `MODEL_RE` scans inside folds/fences and flags `opus-1.5.1` / `gpt2`; `public_ipv4` flags `Xen <version>`.
+   - `MODEL_RE` scans inside folds/fences and flags `opus-1.5.1` / `gpt2`; `public_ipv4` flags `Xen 4.19.6.1`.
    - `security-grounds` false-positives on valid `sec` descriptions (`core-admin-linux#254`, QSB-128 phrasing).
    - `--kind shape`: `test-ratio` hard-FAILs clean 2-line fixes with 64-line tests (adjusted to WARN 61-120, FAIL >120), and `--pr` ignores `/issues/{num}/comments` where maintainers post reviews.
    - Misses fixed: uppercase `AWS` (`#254`), `nested ... lab` phrases, bare `#N` issue refs in PR bodies (`#545`), wrong `qubes-issues` heading levels (`##` vs `###`), and commit-body detector line numbers off by +2.

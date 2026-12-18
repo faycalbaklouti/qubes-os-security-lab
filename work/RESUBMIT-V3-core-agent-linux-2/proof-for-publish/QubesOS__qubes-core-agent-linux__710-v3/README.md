@@ -17,13 +17,13 @@ are in `patch/`.
 
 ## Result
 
-Chain: client qube -> net qube with IPv6 off -> uplink qube that sends Router Advertisements for <public-ip>/64
+Chain: client qube -> net qube with IPv6 off -> uplink qube that sends Router Advertisements for 2001:db8:f5::/64
 (`scripts/ra.py`). Logs: `logs/live/710-*.log`.
 
 | Check in the net qube | Official 4.3.48 | Control build of v4.3.48 | v4.3.48 + the fix |
 |---|---|---|---|
 | IPv6 filter loaded | `ip6 qubes` (forward `policy accept`) | same | `ip6 qbs-filter` (input and forward `policy drop`) |
-| global address after the advertisements | `<public-ip>/64` | same | none, link-local only |
+| global address after the advertisements | `2001:db8:f5:0:216:3eff:fe5e:6c00/64` | same | none, link-local only |
 | IPv6 default route after the advertisements | via the uplink | same | none |
 | client IPv4 through the net qube | 2 of 2 | 2 of 2 | 2 of 2 |
 | `nft add rule ip6 qubes custom-input counter` and `custom-forward` | rc 0 | rc 0 | rc 0 |

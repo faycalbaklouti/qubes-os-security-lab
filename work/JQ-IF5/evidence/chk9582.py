@@ -37,8 +37,8 @@ def ip(a): return bytes(int(x) for x in a.split('.'))
 scen = {
  "A 59736122 case: Tailscale direct mode writes /etc/resolv.conf=100.100.100.100; eth0 uplink DNS registered per link":
    ([(0,2,ip('100.100.100.100')), (2,2,ip('10.139.1.1')), (2,2,ip('10.139.1.2'))], 'foreign', {2: (True, 1)}),
- "B user-set nameserver <public-ip> in /etc/resolv.conf of a plain ProxyVM; eth0 uplink DNS per link":
-   ([(0,2,ip('<public-ip>')), (2,2,ip('10.139.1.1')), (2,2,ip('10.139.1.2'))], 'foreign', {2: (True, 1)}),
+ "B user-set nameserver 9.9.9.9 in /etc/resolv.conf of a plain ProxyVM; eth0 uplink DNS per link":
+   ([(0,2,ip('9.9.9.9')), (2,2,ip('10.139.1.1')), (2,2,ip('10.139.1.2'))], 'foreign', {2: (True, 1)}),
  "C NM full-tunnel 1-DNS VPN after resolv.conf settled (IF5 scenario 1)":
    ([(0,2,ip('10.64.0.1')), (0,2,ip('10.139.1.1')), (0,2,ip('10.139.1.2')), (2,2,ip('10.139.1.1')), (2,2,ip('10.139.1.2')), (7,2,ip('10.64.0.1'))], 'foreign', {2: (False, 1), 7: (True, 1)}),
 }

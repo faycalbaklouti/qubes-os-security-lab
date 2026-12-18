@@ -19,7 +19,7 @@ r $NET 'rpm -q qubes-core-agent-networking nftables; sha256sum /usr/lib/qubes/in
 
 say "IPv6 tables in $NET"
 r $NET 'nft list tables; nft list ruleset ip6 | grep -E "^table|type filter hook (input|forward)"'
-say "$UP sends Router Advertisements for <public-ip>/64"
+say "$UP sends Router Advertisements for 2001:db8:f5::/64"
 r $NET 'echo "[before]"; ip -6 addr show dev eth0 | grep inet6; ip -6 route show default; echo "(end)"'
 r $UP 'cat > /root/ra.py' < $D/ra.py
 for v in $(r $UP "ip -o link | grep -o 'vif[0-9]*\.0'"); do r $UP "python3 /root/ra.py $v"; done

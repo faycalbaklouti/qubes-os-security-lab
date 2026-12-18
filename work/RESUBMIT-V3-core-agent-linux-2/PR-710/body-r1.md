@@ -19,7 +19,7 @@ I tested on Qubes OS 4.3.2 with three qubes in a chain: a client qube, then a ne
 ```
 table ip6 qubes {
 		type filter hook forward priority filter; policy accept;
-    inet6 <public-ip>/64 scope global dynamic mngtmpaddr proto kernel_ra 
+    inet6 2001:db8:f5:0:216:3eff:fe5e:6c00/64 scope global dynamic mngtmpaddr proto kernel_ra 
 default via fe80::fcff:ffff:feff:ffff dev eth0 proto ra metric 1024 expires 1793sec hoplimit 64 pref medium
 ```
 

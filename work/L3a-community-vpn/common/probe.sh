@@ -6,7 +6,7 @@
 set -u
 P=$1 L=$2 D=$3 V6=${4:-1}
 x() { ip netns exec "$@"; }
-F='dst host 203.0.113.1 or dst host <public-ip>'
+F='dst host 203.0.113.1 or dst host 2001:db8::1'
 x ${P}vpn tcpdump -i eth0 -n -U -w "$D/$L.eth0.pcap" "$F" 2>/dev/null &
 t1=$!
 x ${P}srv tcpdump -i tun0 -n -U -w "$D/$L.tun0.pcap" "$F" 2>/dev/null &
@@ -15,8 +15,8 @@ sleep 1.5
 x ${P}app ping -n -c 3 -i 0.2 -W 1 203.0.113.1 >/dev/null 2>&1
 x ${P}app bash -c 'for i in 1 2 3; do echo leak4 > /dev/udp/203.0.113.1/5353; done' 2>/dev/null
 if [ "$V6" = 1 ]; then
-    x ${P}app ping -6 -n -c 3 -i 0.2 -W 1 <public-ip> >/dev/null 2>&1
-    x ${P}app bash -c 'for i in 1 2 3; do echo leak6 > /dev/udp/<public-ip>/5353; done' 2>/dev/null
+    x ${P}app ping -6 -n -c 3 -i 0.2 -W 1 2001:db8::1 >/dev/null 2>&1
+    x ${P}app bash -c 'for i in 1 2 3; do echo leak6 > /dev/udp/2001:db8::1/5353; done' 2>/dev/null
 fi
 sleep 1
 kill $t1 $t2; wait $t1 $t2 2>/dev/null

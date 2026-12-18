@@ -1,4 +1,4 @@
-From 370d594218154c094c4f1b8b1fe9e278af09ab78 Mon Sep 17 00:00:00 2001
+From a864a366078971ecaa79c48cfbb871ed739de5cb Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 20:50:32 +0000
 Subject: [PATCH 1/2] Block a qube's address in the netvm it leaves
@@ -6,36 +6,55 @@ Subject: [PATCH 1/2] Block a qube's address in the netvm it leaves
 A net qube keeps the firewall rules for a qube's address after the
 qube stops or moves to another net qube. Those rules then apply to the
 next qube that connects with the address, until qubes-firewall has
-loaded the rules of that qube. This also affects a qube restarted with
-stricter rules. The old rules can stay in place for seconds, while
-qubes-firewall resolves the hostnames of dsthost= rules or handles
-other qubes first.
+loaded the rules of that qube. A restarted qube can also inherit its
+earlier, less restrictive rules. The old rules can stay in place for
+seconds, while qubes-firewall resolves the hostnames of dsthost= rules
+or handles other qubes first.
 
 When the qube shuts down or its netvm changes, publish the drop-all
 rule set that qubesd already writes for an empty rule list.
 qubes-firewall in current templates would report a parse error if
 qubesd removed the entries instead. On a netvm change, save the
 qube's addresses in property-pre-set:netvm, as the default addresses
-depend on the netvm.
-Write the rules in property-set:netvm, so a refused change leaves
-both firewall rule sets unchanged. Keep the rules if another running
-qube on the same net qube uses that address. Log a failed write
-instead of interrupting the shutdown or the netvm change, as the net
-qube may be shutting down at the same time.
+depend on the netvm. Skip that when loading qubes.xml breaks a netvm
+loop, since the IPv6 lookup would follow the loop. Write the rules in
+property-set:netvm, so a refused change leaves both firewall rule sets
+unchanged. Keep the rules if another running qube on the same net qube
+uses that address. Log QubesDB and libvirt errors instead of
+interrupting the shutdown or the netvm change. The net qube may be
+shutting down at the same time, and a default_netvm change must still
+reach the other qubes. Skip addresses qubesd can't compute. A
+disposable with dispid 0 has no IPv4 address.
 
-The old rules still apply to a qube that connects with the address
-before qubes-firewall has processed the drop-all rules.
+The old rules can still apply until qubes-firewall has processed the
+drop-all rules, or if writing them fails.
 
 QubesOS/qubes-issues#6733
 ---
- qubes/vm/mix/net.py | 63 +++++++++++++++++++++++++++++++++++++++++----
- 1 file changed, 58 insertions(+), 5 deletions(-)
+ qubes/vm/mix/net.py | 77 ++++++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 72 insertions(+), 5 deletions(-)
 
 diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
-index 8fabb070..8dad4b0c 100644
+index 8fabb070..7788e5f9 100644
 --- a/qubes/vm/mix/net.py
 +++ b/qubes/vm/mix/net.py
-@@ -283,6 +283,7 @@ class NetVMMixin(qubes.events.Emitter):
+@@ -66,6 +66,15 @@ def _default_ip6(self):
+     return self.get_ip6_for_vm(self)
+ 
+ 
++def _address(vm, addr_family):
++    """The IPv4 or IPv6 address of *vm*, or None if it has none or the address
++    can't be computed (a disposable with dispid 0 has no IPv4 address)"""
++    try:
++        return vm.ip6 if addr_family == 6 else vm.ip
++    except ValueError:
++        return None
++
++
+ def _setter_netvm(self, prop, value):
+     # pylint: disable=unused-argument
+     if value is None:
+@@ -283,6 +292,7 @@ class NetVMMixin(qubes.events.Emitter):
  
      def __init__(self, *args, **kwargs):
          self._firewall = None
@@ -43,15 +62,15 @@ index 8fabb070..8dad4b0c 100644
          super().__init__(*args, **kwargs)
  
      @qubes.events.handler("domain-load")
-@@ -324,6 +325,7 @@ class NetVMMixin(qubes.events.Emitter):
+@@ -324,6 +334,7 @@ class NetVMMixin(qubes.events.Emitter):
              except (qubes.exc.QubesException, libvirt.libvirtError):
                  # ignore errors
                  pass
-+        self.block_in_netvm(self.netvm, (self.ip, self.ip6))
++        self.block_in_netvm(self.netvm, (_address(self, 4), _address(self, 6)))
  
      @qubes.events.handler("domain-start")
      async def on_domain_started_net(self, event, **kwargs):
-@@ -499,21 +501,55 @@ class NetVMMixin(qubes.events.Emitter):
+@@ -499,21 +510,57 @@ class NetVMMixin(qubes.events.Emitter):
  
          return self.netvm is not None
  
@@ -61,7 +80,9 @@ index 8fabb070..8dad4b0c 100644
 +        """Replace the firewall rules for *addresses* (IPv4, IPv6) of this VM
 +        in *netvm* with a drop-all rule set.
 +
-+        QubesDB errors are only logged: the netvm may be shutting down too.
++        QubesDB and libvirt errors are only logged, so that a failed firewall
++        update doesn't interrupt the shutdown or the netvm change. The netvm
++        may be stopping too.
 +        """
 +        import qubesdb  # pylint: disable=import-error
 +
@@ -70,7 +91,7 @@ index 8fabb070..8dad4b0c 100644
 +        try:
 +            if netvm.untrusted_qdb is not None:
 +                netvm.reload_firewall_for_vm(self, blocked_addresses=addresses)
-+        except qubesdb.Error as e:
++        except (qubesdb.Error, libvirt.libvirtError) as e:
 +            self.log.warning("Cannot block traffic in netvm: %s", e)
 +
 +    def reload_firewall_for_vm(self, vm, blocked_addresses=None):
@@ -96,7 +117,7 @@ index 8fabb070..8dad4b0c 100644
                  continue
 +            if blocked_addresses is not None and any(
 +                other is not vm
-+                and ip in (other.ip, other.ip6)
++                and ip == _address(other, addr_family)
 +                and other.is_running()
 +                for other in self.connected_vms
 +            ):
@@ -112,7 +133,7 @@ index 8fabb070..8dad4b0c 100644
                  addr_family=addr_family
              ).items():
                  self.untrusted_qdb.write(base_dir + key, value)
-@@ -610,6 +646,19 @@ class NetVMMixin(qubes.events.Emitter):
+@@ -610,6 +657,22 @@ class NetVMMixin(qubes.events.Emitter):
                      ),
                  )
  
@@ -120,19 +141,22 @@ index 8fabb070..8dad4b0c 100644
 +        # changes, and publish the drop-all rules on property-set:netvm only
 +        # if the change succeeds. A refused change leaves them here until the
 +        # next change replaces them. self.netvm is already the new netvm when
-+        # a deferred change is applied.
++        # a deferred change is applied. Loading qubes.xml breaks a netvm loop
++        # here, and the IPv6 address can't be looked up through the loop.
 +        self._netvm_left = None
 +        if (
 +            self.netvm is not None
 +            and newvalue != self.netvm
 +            and self.netvm.is_running()
++            and self.netvm not in self.app.domains.get_vms_connected_to(self)
 +        ):
-+            self._netvm_left = (self.netvm, (self.ip, self.ip6))
++            addresses = (_address(self, 4), _address(self, 6))
++            self._netvm_left = (self.netvm, addresses)
 +
          deferred_from = self.features.get("deferred-netvm-original", None)
          if self.is_paused():
              if deferred_from is None:
-@@ -633,6 +682,10 @@ class NetVMMixin(qubes.events.Emitter):
+@@ -633,6 +696,10 @@ class NetVMMixin(qubes.events.Emitter):
          net-domain-connect event
          """
          # pylint: disable=unused-argument
@@ -147,7 +171,7 @@ index 8fabb070..8dad4b0c 100644
 2.43.0
 
 
-From fe27dd8971f53f322615c8840d80a31fc3d9de17 Mon Sep 17 00:00:00 2001
+From 9bcf46d5f24e85b348c9967709005642e3c5be31 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 20:59:48 +0000
 Subject: [PATCH 2/2] tests: check the rules left in a qube's old netvm
@@ -157,17 +181,91 @@ addresses after the qube shuts down or its netvm changes. Cover a
 removed netvm, a paused qube and a qube that stopped before its
 netvm changed. Keep the rules if detaching fails, a later pre-set
 handler refuses the change or another running qube uses the address.
-Check that qubesd logs a failed write. Loading a saved netvm loop must
-still break the loop without looking up the IPv6 address.
+Check that qubesd logs a failed QubesDB update, and that a libvirt
+error while checking another qube with the same address doesn't stop
+a default_netvm change for the other qubes. A disposable with dispid 0
+must not stop a shutdown or its own netvm change. When qubesd loads a
+netvm loop of running qubes, it must break the loop without looking up
+their IPv6 addresses.
 ---
- qubes/tests/vm/mix/net.py | 142 ++++++++++++++++++++++++++++++++++++++
- 1 file changed, 142 insertions(+)
+ qubes/tests/app.py        |  51 +++++++++++++++
+ qubes/tests/vm/mix/net.py | 130 ++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 181 insertions(+)
 
+diff --git a/qubes/tests/app.py b/qubes/tests/app.py
+index 1b66fe22..16c43e4e 100644
+--- a/qubes/tests/app.py
++++ b/qubes/tests/app.py
+@@ -24,6 +24,7 @@ import os
+ import tempfile
+ from unittest import mock
+ 
++import libvirt
+ import lxml.etree
+ 
+ import qubes
+@@ -1504,6 +1505,56 @@ class TC_90_Qubes(qubes.tests.QubesTestCase):
+ 
+         self.app.default_netvm = None
+ 
++    def test_213_firewall_lookup_errors(self):
++        netvm1, netvm2 = [
++            self.app.add_new_vm(
++                "AppVM", name=name, template=self.template, label="red"
++            )
++            for name in ("netvm1", "netvm2")
++        ]
++        for netvm in (netvm1, netvm2):
++            netvm.provides_network = True
++            netvm.netvm = None
++        self.app.default_netvm = netvm1
++        # the template stays on netvm1, with the address of the first qube
++        self.template.netvm = netvm1
++        self.template.ip = self.appvm_alt.ip
++        qdb = netvm1._qdb_connection = TestQubesDB()
++        with (
++            mock.patch("qubes.vm.qubesvm.QubesVM.is_running", lambda x: True),
++            mock.patch(
++                "qubes.vm.mix.net.NetVMMixin.attach_network", autospec=True
++            ) as attach,
++            mock.patch("qubes.vm.mix.net.NetVMMixin.detach_network"),
++            mock.patch.object(
++                self.template, "is_running", side_effect=libvirt.libvirtError
++            ),
++            self.assertLogs(self.appvm_alt.log, "WARNING"),
++        ):
++            self.app.default_netvm = netvm2
++        # both qubes attempt to attach, and netvm1 blocks the second address
++        attach.assert_has_calls(
++            [mock.call(self.appvm_alt), mock.call(self.appvm)]
++        )
++        base = "/qubes-firewall/{}".format(self.appvm.ip)
++        self.assertEqual(
++            {k: v for k, v in qdb.data.items() if k.startswith(base)},
++            {base: "", base + "/policy": "drop"},
++        )
++        # a disposable with dispid 0 has no IPv4 address (vmid_to_ipv4())
++        dispvm = self.app.add_new_vm(
++            "DispVM", template=self.appvm, dispid=0, label="red", netvm=netvm1
++        )
++        with mock.patch.object(netvm1, "is_running", return_value=True):
++            for qube in (self.template, dispvm):
++                qube.on_domain_shutdown_net("domain-shutdown")
++            dispvm.netvm = None
++        base = "/qubes-firewall/{}".format(self.template.ip)
++        self.assertEqual(qdb.data[base + "/policy"], "drop")
++        self.assertIsNone(dispvm.netvm)
++
++        self.app.default_netvm = None
++
+     def test_300_preload_default_dispvm(self):
+         """Fire event for new setting from no previous one."""
+         self.appvm.features["preload-dispvm-max"] = "1"
 diff --git a/qubes/tests/vm/mix/net.py b/qubes/tests/vm/mix/net.py
-index 9b1f8916..72474530 100644
+index 9b1f8916..e2b3d06e 100644
 --- a/qubes/tests/vm/mix/net.py
 +++ b/qubes/tests/vm/mix/net.py
-@@ -329,6 +329,97 @@ class TC_00_NetVMMixin(
+@@ -329,6 +329,88 @@ class TC_00_NetVMMixin(
              vm.is_preload = False
              del vm.features["deferred-netvm-original"]
  
@@ -180,6 +278,7 @@ index 9b1f8916..72474530 100644
 +        base = "/qubes-firewall/{}".format(vm.ip)
 +        base6 = "/qubes-firewall/{}".format(vm.ip6)
 +        dropped = {base: "", base + "/policy": "drop"}
++        dropped_both = {**dropped, base6: "", base6 + "/policy": "drop"}
 +        rules = {**dropped, base + "/0000": "action=accept"}
 +
 +        def firewall(netvm):
@@ -193,17 +292,13 @@ index 9b1f8916..72474530 100644
 +            patch("qubes.vm.qubesvm.QubesVM.is_running", lambda x: True),
 +            patch("qubes.vm.mix.net.NetVMMixin.attach_network"),
 +            patch("qubes.vm.mix.net.NetVMMixin.detach_network") as mock_detach,
-+            patch("qubes.vm.qubesvm.QubesVM.update_qdb_netvm_entries"),
 +            patch("qubes.vm.qubesvm.QubesVM.run_service_for_stdio"),
 +        ):
 +            self.netvm1.reload_firewall_for_vm(vm)
 +
 +            with self.subTest("removing netvm"):
 +                vm.netvm = None
-+                self.assertEqual(
-+                    firewall(self.netvm1),
-+                    {**dropped, base6: "", base6 + "/policy": "drop"},
-+                )
++                self.assertEqual(firewall(self.netvm1), dropped_both)
 +                vm.netvm = self.netvm1
 +
 +            with self.subTest("detach fails, rules stay"):
@@ -234,10 +329,7 @@ index 9b1f8916..72474530 100644
 +
 +            with self.subTest("changing netvm"):
 +                vm.netvm = self.netvm2
-+                self.assertEqual(
-+                    firewall(self.netvm1),
-+                    {**dropped, base6: "", base6 + "/policy": "drop"},
-+                )
++                self.assertEqual(firewall(self.netvm1), dropped_both)
 +                self.assertEqual(firewall(self.netvm2), rules)
 +
 +            with self.subTest("changing netvm while paused"):
@@ -249,23 +341,20 @@ index 9b1f8916..72474530 100644
 +                self.loop.run_until_complete(vm.apply_deferred_netvm())
 +                self.assertEqual(firewall(self.netvm2), dropped)
 +
-+    def test_148_netvm_load_loop(self):
-+        vm = self.get_vm()
-+        vm.provides_network = True
-+        # as qubes.xml with a netvm loop loads
-+        vm._property_init(type(vm).netvm, vm)
-+        with patch.object(
-+            vm.features,
-+            "check_with_netvm",
-+            side_effect=AssertionError("followed the netvm loop"),
-+        ):
-+            vm.on_domain_load_netvm_loop_check("domain-load")
-+        self.assertIsNone(vm.netvm)
++            with self.subTest("loading a netvm loop of running qubes"):
++                # as qubes.xml with a netvm loop loads
++                self.netvm2._property_init(type(vm).netvm, self.netvm2)
++                loop = AssertionError("followed the netvm loop")
++                with patch.object(
++                    self.netvm2.features, "check_with_netvm", side_effect=loop
++                ):
++                    self.netvm2.on_domain_load_netvm_loop_check("domain-load")
++                self.assertIsNone(self.netvm2.netvm)
 +
      def test_150_ip(self):
          vm = self.get_vm()
          self.setup_netvms(vm)
-@@ -405,6 +496,57 @@ class TC_00_NetVMMixin(
+@@ -405,6 +487,54 @@ class TC_00_NetVMMixin(
                  mock_vmm.is_xen = True
                  self.loop.run_until_complete(vm.netvm.shutdown())
  
@@ -274,26 +363,15 @@ index 9b1f8916..72474530 100644
 +
 +        vm = self.get_vm()
 +        self.setup_netvms(vm)
-+        other = self.nonetvm
-+        other.ip = vm.ip
++        self.nonetvm.ip = vm.ip
 +        qdb = self.netvm1._qdb_connection = qubes.tests.vm.qubesvm.TestQubesDB()
 +        base = "/qubes-firewall/{}".format(vm.ip)
 +        with patch.object(self.netvm1, "is_running", return_value=True):
 +            self.netvm1.reload_firewall_for_vm(vm)
-+            rules = dict(qdb.data)
-+
-+            with (
-+                self.subTest("address of another running qube"),
-+                patch.object(other, "is_running", return_value=True),
-+            ):
-+                vm.on_domain_shutdown_net("domain-shutdown")
-+                self.assertEqual(qdb.data, rules)
 +
 +            with (
 +                self.subTest("netvm QubesDB fails"),
-+                patch.object(
-+                    qdb, "rm", side_effect=qubesdb.Error(104, "reset")
-+                ),
++                patch.object(qdb, "rm", side_effect=qubesdb.Error),
 +                self.assertLogs(vm.log, "WARNING"),
 +            ):
 +                vm.on_domain_shutdown_net("domain-shutdown")
@@ -312,10 +390,18 @@ index 9b1f8916..72474530 100644
 +                vm.netvm = self.netvm1
 +
 +            with (
++                self.subTest("IPv4 address of another running qube"),
++                patch.object(self.nonetvm, "is_running", return_value=True),
++            ):
++                self.netvm1.features["ipv6"] = True
++                self.netvm1.reload_firewall_for_vm(vm)
++                vm.on_domain_shutdown_net("domain-shutdown")
++                left = [k for k, v in qdb.data.items() if v == "action=accept"]
++                self.assertEqual(left, [base + "/0000"])
++
++            with (
 +                self.subTest("netvm QubesDB not connected"),
-+                patch(
-+                    "qubesdb.QubesDB", side_effect=qubesdb.Error(111, "refused")
-+                ),
++                patch("qubesdb.QubesDB", side_effect=qubesdb.Error),
 +            ):
 +                self.netvm1._qdb_connection = None
 +                vm.on_domain_shutdown_net("domain-shutdown")

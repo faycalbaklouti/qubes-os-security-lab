@@ -19,5 +19,5 @@ IF=$(for i in /sys/class/net/*; do case "$(readlink $i/device/driver 2>/dev/null
 echo "$IF" > /root/emu-if
 echo "emulated NIC: $IF ($(readlink /sys/class/net/$IF/device/driver | sed 's#.*/##'))"
 udhcpc -i "$IF" -n -q -s /root/udhcpc.sh 2>&1 | grep -E 'lease|DHCP'
-(setsid bash -c "while :; do echo test > /dev/udp/<public-ip>/9999 2>/dev/null; sleep 1; done" </dev/null >/dev/null 2>&1 &)
+(setsid bash -c "while :; do echo test > /dev/udp/9.9.9.9/9999 2>/dev/null; sleep 1; done" </dev/null >/dev/null 2>&1 &)
 echo "traffic loop started"

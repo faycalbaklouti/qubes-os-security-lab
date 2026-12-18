@@ -1,0 +1,20 @@
+REPLACE "The stubdomain of every HVM qube on Qubes OS 4.3.2 runs QEMU 9.0.2, which lacks fixes that upstream QEMU made in 9.1 to 11.1 for devices that Qubes HVMs use." WITH "Every Qubes OS 4.3.2 HVM stubdomain runs QEMU 9.0.2, which lacks upstream fixes from 9.1 to 11.1 for devices these qubes use." because the shorter sentence keeps the affected versions and device scope.
+DELETE "Qubes `main` (R4.4) moves the stubdomain to QEMU 11.1.3." because the upstream table gives the same information with the commit.
+REPLACE "The `xen-usb` bugs are in code that Qubes builds but doesn't use, and this audit reported them to the Xen security team." WITH "Qubes builds `xen-usb` but doesn't use it." because the status and upstream tables already record the report to Xen.
+REPLACE "A full QEMU build, `qtest` runs of the real binary, 43 upstream device suites and sanitizer tests. Not booted as a stubdomain in dom0." WITH "Full QEMU build, real-binary `qtest` and sanitizer tests. Not booted as a stubdomain in dom0." because the testing section gives the suite count and individual results.
+REPLACE "What goes wrong in devices that Qubes HVMs use" WITH "Devices Qubes HVMs use" because the subsections describe each failure.
+REPLACE "These devices, `nec-usb-xhci` and `usb-host` through `host-libusb`, serve `qvm-usb`." WITH "`qvm-usb` uses `nec-usb-xhci` and `usb-host` through `host-libusb`." because the device names make the introductory phrase redundant.
+REPLACE "Qubes starts the `-full` stubdomain only for a qube with the `audio-model` or `stubdom-qrexec` feature, as the [hostile review][review] records." WITH "Qubes starts the `-full` stubdomain only for qubes with `audio-model` or `stubdom-qrexec` ([review][review])." because the shorter attribution preserves the link and both conditions.
+REPLACE "The R4.3 HVM GUI agent leaks grant pages" WITH "R4.3 HVM GUI agent" because the title and the next sentence already describe the leak.
+REPLACE "Qubes `libxl` doesn't instantiate these QEMU 9.0.2 devices, so the fixes are hardening only." WITH "These are hardening fixes for QEMU 9.0.2 devices that Qubes `libxl` doesn't instantiate." because the heading already distinguishes unused devices.
+REPLACE "So a compromised stubdomain can reach bugs from a stubdomain into Xen or dom0 directly:" WITH "A compromised stubdomain can directly reach these bugs in Xen or dom0:" because the original repeats the starting point.
+REPLACE "The packages and sources tested were" WITH "Tested packages and sources:" because the list supplies the rest.
+REPLACE "The fixes taken from upstream are credited to upstream QEMU:" WITH "Upstream QEMU fixes:" because the attribution needs stating only once.
+REPLACE "The others are Qubes-specific fixes for" WITH "The Qubes-specific fixes cover" because the preceding list already distinguishes upstream fixes.
+REPLACE "The reasons for each patch are in the [record of unsent patches of 12 December 2026][nsa]." WITH "See the [12 December 2026 record of unsent patches][nsa] for the reasons." because the shorter reference retains the date and link.
+DELETE "A separate check asked whether these QEMU bugs could give a guest control of Xen's or dom0's instruction pointer, or of callbacks in its own stubdomain." because the next two sentences answer both questions directly.
+REPLACE "What the check found, the proof files and the command to re-run it" WITH "Results, proof files and how to repeat the check" because the shorter label describes the same contents.
+DELETE "The proof files its result in two tiers." because the next two sentences explicitly identify both tiers.
+REPLACE "To re-run it from a clone of this repository:" WITH "From a clone of this repository, run:" because the command needs only the working context.
+REPLACE "On 18 December 2026 the upstream table was brought up to date from this repository's submission records." WITH "Upstream table updated 18 December 2026 from this repository's submission records." because the shorter note retains the date and source.
+REPLACE "The hostile review and the coverage ledger (links)" WITH "Hostile review and coverage ledger" because the links are self-evident.

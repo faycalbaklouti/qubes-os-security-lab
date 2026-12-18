@@ -9,6 +9,6 @@ echo "lab only: TX scatter-gather off on sys-net eth0 (nested-lab workaround fro
 qvm-run -p -u root sys-net 'ethtool -K eth0 sg off; ethtool -k eth0 | grep -E "^scatter-gather:"'
 echo "lab only: stop the qubes the tests don't need, to free memory"
 qvm-shutdown --wait --timeout 180 sys-usb sys-whonix
-echo "sys-firewall http=$(qvm-run -p sys-firewall 'curl -s -m 8 -o /dev/null -w %{http_code} http://<public-ip>/') https=$(qvm-run -p sys-firewall 'curl -s -m 15 -o /dev/null -w %{http_code} https://yum.qubes-os.org/r4.3/current/host/fc41/repodata/repomd.xml')"
+echo "sys-firewall http=$(qvm-run -p sys-firewall 'curl -s -m 8 -o /dev/null -w %{http_code} http://1.1.1.1/') https=$(qvm-run -p sys-firewall 'curl -s -m 15 -o /dev/null -w %{http_code} https://yum.qubes-os.org/r4.3/current/host/fc41/repodata/repomd.xml')"
 xl list
 echo "== 02-after-reboot end $(date -u +%FT%TZ)"

@@ -141,7 +141,7 @@ def test_title_needs_kind_priority_tag(tmp_path, title):
 @pytest.mark.parametrize("snippet", [
     "Tested in e2e-example-work first.", "See EXP-Z99 for details.", "Queued as JQ-0000.", "It ran on perf9bm.",
     "The STYLE-EXAMPLE notes say so.", "As EXAMPLE-RUN-20260101 found.", "Logs in /srv/lanes/EXAMPLE/notes.md.",
-    "Checked with council.py.", "Instance <aws-instance-id> ran it.", "The mirror at <public-ip> answered.",
+    "Checked with council.py.", "Instance <aws-instance-id> ran it.", "The mirror at 52.1.2.3 answered.",
     "The orchestrator queued it.", "This ran in a nested lab.", "KSM was on.",
 ])
 def test_internal_vocabulary_fails(tmp_path, snippet):
@@ -150,8 +150,8 @@ def test_internal_vocabulary_fails(tmp_path, snippet):
 
 
 @pytest.mark.parametrize("snippet", [
-    "The qube at 10.137.0.5 answered.", "It needs qubes-rpm <version> or later.",
-    "Xen <version> ran cleanly.", "Copied into /home/user/QubesIncoming on disp1234.",
+    "The qube at 10.137.0.5 answered.", "It needs qubes-rpm 4.14.2.1 or later.",
+    "Xen 4.19.6.1 ran cleanly.", "Copied into /home/user/QubesIncoming on disp1234.",
     "The nested lab added 40 ms of latency to each call.",
 ])
 def test_allowed_vocabulary_passes(tmp_path, snippet):

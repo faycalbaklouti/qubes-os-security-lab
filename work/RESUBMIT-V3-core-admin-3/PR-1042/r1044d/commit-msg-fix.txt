@@ -1,0 +1,30 @@
+Block a qube's address in the netvm it leaves
+
+A net qube keeps the firewall rules for a qube's address after the
+qube stops or moves to another net qube. Those rules then apply to the
+next qube that connects with the address, until qubes-firewall has
+loaded the rules of that qube. A restarted qube can also inherit its
+earlier, less restrictive rules. The old rules can stay in place for
+seconds, while qubes-firewall resolves the hostnames of dsthost= rules
+or handles other qubes first.
+
+When the qube shuts down or its netvm changes, publish the drop-all
+rule set that qubesd already writes for an empty rule list.
+qubes-firewall in current templates would report a parse error if
+qubesd removed the entries instead. On a netvm change, save the
+qube's addresses in property-pre-set:netvm, as the default addresses
+depend on the netvm. Skip that when loading qubes.xml breaks a netvm
+loop, since the IPv6 lookup would follow the loop. Write the rules in
+property-set:netvm, so a refused change leaves both firewall rule sets
+unchanged. Keep the rules if another running qube on the same net qube
+uses that address. Log QubesDB and libvirt errors instead of
+interrupting the shutdown or the netvm change. The net qube may be
+shutting down at the same time, and a default_netvm change must still
+reach the other qubes. Skip addresses qubesd can't compute. A
+disposable with dispid 0 has no IPv4 address.
+
+The old rules can still apply until qubes-firewall has processed the
+drop-all rules, or if writing them fails.
+
+QubesOS/qubes-issues#6733
+

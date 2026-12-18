@@ -115,7 +115,7 @@ and sys-net. The fallback path of the fix was exercised at function level only (
 - Chain: `sys-net` (uplink `eth0`) - `sys-firewall` - `sys-whonix` (10.137.0.10) - `anon-whonix` (10.137.0.12).
 - Shipped run: templates as installed by the Qubes OS 4.3.2 installer, `whonix-firewall 3:18.9-1`.
 - Stable run: the gateway template updated with `qubes-vm-update` on 13 Dec 2026: `whonix-firewall 3:19.5-1`,
-  `qubes-whonix 1:25.7-1`, `helper-scripts 3:55.4-1`, `tor <version>-0+deb13u1`, `nftables 1.1.3-1`.
+  `qubes-whonix 1:25.7-1`, `helper-scripts 3:55.4-1`, `tor 0.4.9.15-0+deb13u1`, `nftables 1.1.3-1`.
   `enable-firewall` sha256 `0ba0d20160d15c54...`.
 - Fix run: `whonix-firewall_19.5-1+expu15fix2_all.deb` (sha256 `3abf81e228943b44...`) installed into the template
   with `dpkg -i`, `dpkg --verify` clean, gateway restarted from the template. `enable-firewall` sha256

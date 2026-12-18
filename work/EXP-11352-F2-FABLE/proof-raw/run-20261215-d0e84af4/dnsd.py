@@ -2,10 +2,10 @@
 import socket, struct, threading, time
 
 NAMES = {
-    b"fast.example.com": (0.05, "203.0.113.10", "<public-ip>"),
-    b"allow.example.com": (2.5, "203.0.113.10", "<public-ip>"),
-    b"busy.example.com": (3.0, "203.0.113.10", "<public-ip>"),
-    b"slowboot.example.com": (0.0, "203.0.113.10", "<public-ip>"),
+    b"fast.example.com": (0.05, "203.0.113.10", "2001:db8::10"),
+    b"allow.example.com": (2.5, "203.0.113.10", "2001:db8::10"),
+    b"busy.example.com": (3.0, "203.0.113.10", "2001:db8::10"),
+    b"slowboot.example.com": (0.0, "203.0.113.10", "2001:db8::10"),
 }
 HOLD = {b"slowboot.example.com": 9.0}
 first_seen = {}

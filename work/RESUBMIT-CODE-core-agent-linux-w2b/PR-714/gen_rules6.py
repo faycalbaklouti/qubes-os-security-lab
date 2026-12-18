@@ -5,7 +5,7 @@ import qubesagent.firewall as firewall
 
 class Worker(firewall.NftablesWorker):
     def __init__(self):
-        self.dns = ['<public-ip>', '<public-ip>']
+        self.dns = ['2001::1', '2001::2']
 
     def resolve_dns(self, host, family):
         return [(socket.AF_INET6, 0, 0, '', ('<public-ip>', 0, 0, 0))]

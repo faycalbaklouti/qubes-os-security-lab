@@ -31,9 +31,9 @@ netstate() {
 
 step() { echo "### $(hm) $*"; eval "$@"; echo "    exit code $?"; }
 
-traffic() { qvm-run -q -u root "$1" '(setsid bash -c "while :; do echo test > /dev/udp/<public-ip>/9999 2>/dev/null; sleep 1; done" </dev/null >/dev/null 2>&1 &)'; }
+traffic() { qvm-run -q -u root "$1" '(setsid bash -c "while :; do echo test > /dev/udp/9.9.9.9/9999 2>/dev/null; sleep 1; done" </dev/null >/dev/null 2>&1 &)'; }
 
-curl_code() { qvm-run -p -u root "$1" 'curl -s -m 5 -o /dev/null -w "%{http_code}" http://<public-ip>/' 2>/dev/null; }
+curl_code() { qvm-run -p -u root "$1" 'curl -s -m 5 -o /dev/null -w "%{http_code}" http://1.1.1.1/' 2>/dev/null; }
 
 capture() {
   local label=$1 secs=$2 n q pids=()

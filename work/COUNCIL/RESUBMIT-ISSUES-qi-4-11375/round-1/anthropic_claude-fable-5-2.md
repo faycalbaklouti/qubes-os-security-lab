@@ -20,7 +20,7 @@ Checked and correct (no change needed):
 - The Actual block is byte-identical to `before-stock.txt` lines 24-28, and the step-2 command is the one in `s71x.sh` case 710.
 - Expected matches the stock `qubes-ipv6-disabled.nft` at `573c5c05`: a `qbs-filter` table with input and forward `policy drop`. Its source is the comment at L37 inside the linked range, so https://github.com/QubesOS/qubes-issues/issues/11414 doesn't apply.
 - L37-L40 and L58-L60 at `573c5c05` hold the check and the call (fetched upstream).
-- The address `<public-ip>/64`, "link-local only" and the untested case are on the linked README, and the proof link answers 200.
+- The address `2001:db8:f5:0:216:3eff:fe5e:6c00/64`, "link-local only" and the untested case are on the linked README, and the proof link answers 200.
 - The body has the six template headings only, one example, no lab names, no KSM, and makes no security claim under a `bug` tag.
 
 CHOICE: A. The fix PR is open and already carries the folded traces, with qube names shortened to `test-*`, so a fold here would copy what is one click away. Human issues fixed fastest are the shortest under every heading and carry the output inline, for example https://github.com/QubesOS/qubes-issues/issues/11107 and https://github.com/QubesOS/qubes-issues/issues/11298. C keeps lab names, a second example and numbers from superseded runs. The PLAN's reason against B is weak, since #710 already publishes renamed traces; duplication is the real reason.

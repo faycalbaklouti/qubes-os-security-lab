@@ -1,0 +1,25 @@
+--- a/body-live.md
++++ b/body.md
+@@ -1,4 +1,4 @@
+-A crafted USB stick or ISO image can run shell commands as `root` inside the Heads initrd when Heads scans it for boot entries or boots from it. This happens before `lock_chip.sh` and `tpmr.sh kexec_finalize` run, and a validly signed ISO still triggers it after being renamed, because the detached signature doesn't cover the file name.
++Anyone who prepares a USB stick can run shell commands as root in the Heads initrd when the user selects "Boot from USB" with that stick attached, a normal step when installing an OS. A validly signed ISO does the same after renaming because the detached signature covers the contents, not the file name. Heads treats boot media as untrusted, yet commands from it cross that boundary and run in the firmware's own environment before `lock_chip.sh` locks the flash and before `tpmr.sh kexec_finalize` runs. QEMU tests showed that a menu title in the stick's boot config ran a command as root. A renamed signed ISO passed the signature check, and its file name ran a command as root. An ISO initramfs entry replaced `/bin/lock_chip.sh` during extraction. This requires user approval to boot an unsigned ISO. With Restricted Boot, Heads still offers to boot an unsigned ISO.
+ 
+ Stock and patched `qemu-coreboot-fbwhiptail-tpm2` ROMs built from `ca3541e7` (`Heads-v0.2.1-3340-gca3541e`) and booted in QEMU 8.2.2 with `swtpm` 0.7.3 (TPM 2.0) confirm all three problems below. The patched ROM blocks them and still boots a normal signed ISO.
+ 
+@@ -42,7 +42,9 @@
+ 
+ ### Patches (anonymous RFC)
+ 
+-Heads requires a real-name `Signed-off-by:` and this account contributes anonymously, so the two tested patches are attached here without one. A maintainer is welcome to take them over under their own name.
++Heads maintainer tlaurion is working on a fix in draft PR #2295. The QEMU results cover the two RFC patches below, not #2295.
++
++Heads requires a real-name `Signed-off-by:` and this account contributes anonymously, so the two tested patches are attached here without one. They stay here as a reference.
+ 
+ - [01-heads.patch](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/60b85d4f914bf9e93cdc08725b8cc08bc005cf7d/proofs/linuxboot__heads__2280/patches/01-heads.patch) replaces `eval`, unescaped `sed` and `xargs` with `set --`, literal substitution and quoting. It works with `CONFIG_BASH=y` and with BusyBox `ash`.
+ - [02-heads.patch](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/60b85d4f914bf9e93cdc08725b8cc08bc005cf7d/proofs/linuxboot__heads__2280/patches/02-heads.patch) strips `../` in BusyBox 1.36.1 `get_header_cpio.c`, adds a `..` guard on the raw headers in `unpack_initramfs.sh`, and adds the `CONFIG_RESTRICTED_BOOT=y` check to `kexec-iso-init.sh`.
+@@ -171,4 +173,4 @@
+ 
+ </details>
+ 
+-Written with AI assistance.
++Written with AI assistance: AI models found these bugs, ran the QEMU tests and wrote the two RFC patches and this report, and no person re-ran the tests by hand.

@@ -38,7 +38,7 @@ are made anyway. Full versions are in `versions.out`.
 |---|---|
 | dom0 | Qubes 4.3.2, `xen-hypervisor-4.19.6-7.fc41`, `qubes-core-dom0-4.3.53`, `qubes-core-qrexec-dom0-4.3.15`, kernel `6.18.66-2` |
 | Templates | `whonix-gateway-18` `4.3.0-202611100908` and `whonix-workstation-18` `4.3.0-202611111934`, the newest builds in `templates-community` on 12 Dec 2026 (`templates-community-testing` had nothing newer), installed with `qvm-template install`, signatures checked |
-| Gateway qube `e2e-d4qw-gw` | AppVM of `whonix-gateway-18`, `provides_network=True`, tag `anon-gateway`, `onion-grater 3:14.4-1`, `tor <version>-0+deb13u1`, `qubes-whonix 1:25.7-1`, `whonix-firewall 3:19.5-1`, IP 10.137.0.5 |
+| Gateway qube `e2e-d4qw-gw` | AppVM of `whonix-gateway-18`, `provides_network=True`, tag `anon-gateway`, `onion-grater 3:14.4-1`, `tor 0.4.9.15-0+deb13u1`, `qubes-whonix 1:25.7-1`, `whonix-firewall 3:19.5-1`, IP 10.137.0.5 |
 | Workstation qubes `e2e-d4qw-wsa` (A), `e2e-d4qw-wsb` (B) | AppVMs of `whonix-workstation-18`, `netvm=e2e-d4qw-gw`, tag `anon-vm`, `python3-stem 1.8.2-1.1`, IPs 10.137.0.6 and 10.137.0.7 |
 
 onion-grater ran as the shipped Qubes-Whonix service

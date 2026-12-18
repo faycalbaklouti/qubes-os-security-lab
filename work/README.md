@@ -10,6 +10,7 @@ finding here may still be refuted. The advisories and the proof pages carry the 
 
 Left out: copies of upstream source trees and build output, copies of the `ops/` and `skills/` folders,
 binary files, files over 1 MB, hidden files, files and folders named like credentials, the lab's
-infrastructure setup notes, and private mail. Lab host
-addresses, names and account numbers are replaced by placeholders such as `<host-ip>`, and password values
+infrastructure setup notes, files on the tool's exclusion list, and private mail. Lab host
+addresses, names and account numbers are replaced by placeholders such as `<host-ip>`, other public
+addresses by `<public-ip>` (well-known DNS resolvers stay), and password values
 by `<redacted>`. A file that matches a credential pattern is skipped.

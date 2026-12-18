@@ -4,9 +4,9 @@ Both behaviours are real, and neither is a security issue. In the first, a large
 
 ## Where it ran
 
-The qube checks ran on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, qubes-core-dom0 4.3.53). Throwaway qubes came from the whonix-gateway-18 and whonix-workstation-18 templates. They had sdwdate 3:28.5-1, whonix-firewall 3:18.9-1, helper-scripts 3:52.6-1, onion-grater 3:14.1-1 and Tor <version>. The gateway had no uplink, so its Tor never built a circuit.
+The qube checks ran on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, qubes-core-dom0 4.3.53). Throwaway qubes came from the whonix-gateway-18 and whonix-workstation-18 templates. They had sdwdate 3:28.5-1, whonix-firewall 3:18.9-1, helper-scripts 3:52.6-1, onion-grater 3:14.1-1 and Tor 0.4.9.11. The gateway had no uplink, so its Tor never built a circuit.
 
-The Tor checks used a Tor <version> client on the live Tor network, in a Debian 13 container. libfaketime moved only its wall clock and left the monotonic clock alone, which is what `date --set` does. Tor <version> and 0.4.9.18 have identical code for clock jumps and circuit prediction.
+The Tor checks used a Tor 0.4.9.18 client on the live Tor network, in a Debian 13 container. libfaketime moved only its wall clock and left the monotonic clock alone, which is what `date --set` does. Tor 0.4.9.11 and 0.4.9.18 have identical code for clock jumps and circuit prediction.
 
 ## Clock step on the gateway
 

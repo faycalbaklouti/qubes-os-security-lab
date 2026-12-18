@@ -4,7 +4,7 @@ Such a guest sends its traffic through the emulated network card, which is backe
 
 The check reads `/local/domain/<stubdomain>/device/vif` from xenstore. The stubdomain removes that entry itself when the guest's PV drivers unplug the emulated card (`qemu-ifdown` in qubes-vmm-xen-stubdom-linux), so HVMs with PV network drivers still change netvm while running. Setting the netvm the qube already uses is still allowed. A change of the global `default_netvm` goes through the same check, so it is refused while such a qube runs on the default netvm; on stock it succeeds and leaves that qube on the old netvm in the same way.
 
-Tested in a nested Qubes OS 4.3.2 lab: stock qubes-core-dom0 4.3.53-1 against 4.3.53 with this commit, built as an RPM (Xen 4.19.6-7, xen-hvm-stubdom-linux 4.3.4-1). The HVM runs the Fedora 44 template with `xen_netfront` blacklisted, so it has only its emulated rtl8139 card and gets its address from the stubdomain's DHCP server. It sends one UDP packet per second to <public-ip> and fetches `http://<public-ip>/` every two seconds. Each 20 s tcpdump window started after the step had finished:
+Tested in a nested Qubes OS 4.3.2 lab: stock qubes-core-dom0 4.3.53-1 against 4.3.53 with this commit, built as an RPM (Xen 4.19.6-7, xen-hvm-stubdom-linux 4.3.4-1). The HVM runs the Fedora 44 template with `xen_netfront` blacklisted, so it has only its emulated rtl8139 card and gets its address from the stubdomain's DHCP server. It sends one UDP packet per second to 9.9.9.9 and fetches `http://1.1.1.1/` every two seconds. Each 20 s tcpdump window started after the step had finished:
 
 | Step on the running HVM | stock 4.3.53-1 | with this change |
 |---|---|---|
@@ -35,28 +35,28 @@ domids: test-fwa=9 test-fwb=10 sys-net=5
     guest vif   (xl network-list test-hvm):    backend-domid=9 state=1 
     stubdom vif (xl network-list test-hvm-dm): backend-domid=9 state=4 
 ## 01:15:17 capture window A-netvm-fwa: 20 s of tcpdump in test-fwa, test-fwb and sys-net, started after the step above
-   test-fwa  232 packets, 116 from/to the HVM address 10.137.0.25   first: 01:15:19.496376 vif18.0 In  IP 10.137.0.25.43111 > <public-ip>.distinct: UDP, length 28
+   test-fwa  232 packets, 116 from/to the HVM address 10.137.0.25   first: 01:15:19.496376 vif18.0 In  IP 10.137.0.25.43111 > 9.9.9.9.distinct: UDP, length 28
    test-fwb    0 packets,   0 from/to the HVM address 10.137.0.25   first: 
-   sys-net       234 packets,   0 from/to the HVM address 10.137.0.25   first: 01:15:22.405914 vif9.0 In  IP 10.137.0.23.44617 > <public-ip>.distinct: UDP, length 28
+   sys-net       234 packets,   0 from/to the HVM address 10.137.0.25   first: 01:15:22.405914 vif9.0 In  IP 10.137.0.23.44617 > 9.9.9.9.distinct: UDP, length 28
 ### 01:15:41 STEP 1: qvm-prefs test-hvm netvm test-fwb
     exit code 0
   01:15:56 qvm-prefs test-hvm netvm = [test-fwb]
     guest vif   (xl network-list test-hvm):    backend-domid=10 state=1 
     stubdom vif (xl network-list test-hvm-dm): backend-domid=9 state=4 
 ## 01:15:56 capture window B-after-netvm-fwb: 20 s of tcpdump in test-fwa, test-fwb and sys-net, started after the step above
-   test-fwa  232 packets, 116 from/to the HVM address 10.137.0.25   first: 01:16:02.168718 vif18.0 In  IP 10.137.0.25.49075 > <public-ip>.distinct: UDP, length 28
+   test-fwa  232 packets, 116 from/to the HVM address 10.137.0.25   first: 01:16:02.168718 vif18.0 In  IP 10.137.0.25.49075 > 9.9.9.9.distinct: UDP, length 28
    test-fwb    0 packets,   0 from/to the HVM address 10.137.0.25   first: 
 grep: write error: Broken pipe
-   sys-net       234 packets,   0 from/to the HVM address 10.137.0.25   first: 01:16:02.246870 vif9.0 In  IP 10.137.0.23.49075 > <public-ip>.distinct: UDP, length 28
+   sys-net       234 packets,   0 from/to the HVM address 10.137.0.25   first: 01:16:02.246870 vif9.0 In  IP 10.137.0.23.49075 > 9.9.9.9.distinct: UDP, length 28
 ### 01:16:22 STEP 2: qvm-prefs test-hvm netvm '' (disconnect)
     exit code 0
   01:16:33 qvm-prefs test-hvm netvm = []
     guest vif   (xl network-list test-hvm):    
     stubdom vif (xl network-list test-hvm-dm): backend-domid=9 state=4 
 ## 01:16:33 capture window C-after-netvm-none: 20 s of tcpdump in test-fwa, test-fwb and sys-net, started after the step above
-   test-fwa  156 packets,  78 from/to the HVM address 10.137.0.25   first: 01:16:35.719689 vif18.0 In  IP 10.137.0.25.51970 > <public-ip>.distinct: UDP, length 28
+   test-fwa  156 packets,  78 from/to the HVM address 10.137.0.25   first: 01:16:35.719689 vif18.0 In  IP 10.137.0.25.51970 > 9.9.9.9.distinct: UDP, length 28
    test-fwb    0 packets,   0 from/to the HVM address 10.137.0.25   first: 
-   sys-net       132 packets,   0 from/to the HVM address 10.137.0.25   first: 01:16:37.038896 vif9.0 In  IP 10.137.0.23.43427 > <public-ip>.distinct: UDP, length 28
+   sys-net       132 packets,   0 from/to the HVM address 10.137.0.25   first: 01:16:37.038896 vif9.0 In  IP 10.137.0.23.43427 > 9.9.9.9.distinct: UDP, length 28
 ## 01:16:59 guest: last curl results and routes
     guest: 01:16:33 seq=92 http=301
     guest: 01:16:35 seq=94 http=301
@@ -96,9 +96,9 @@ grep: write error: Broken pipe
 ## 01:18:47 capture window D-restarted-on-fwb: 20 s of tcpdump in test-fwa, test-fwb and sys-net, started after the step above
    test-fwa    0 packets,   0 from/to the HVM address 10.137.0.25   first: 
 grep: write error: Broken pipe
-   test-fwb  236 packets, 118 from/to the HVM address 10.137.0.25   first: 01:18:49.780607 vif20.0 In  IP 10.137.0.25.55216 > <public-ip>.distinct: UDP, length 28
+   test-fwb  236 packets, 118 from/to the HVM address 10.137.0.25   first: 01:18:49.780607 vif20.0 In  IP 10.137.0.25.55216 > 9.9.9.9.distinct: UDP, length 28
 grep: write error: Broken pipe
-   sys-net       236 packets,   0 from/to the HVM address 10.137.0.25   first: 01:18:49.942865 vif10.0 In  IP 10.137.0.24.55216 > <public-ip>.distinct: UDP, length 28
+   sys-net       236 packets,   0 from/to the HVM address 10.137.0.25   first: 01:18:49.942865 vif10.0 In  IP 10.137.0.24.55216 > 9.9.9.9.distinct: UDP, length 28
     guest: 01:19:04 seq=46 http=301
     guest: 01:19:06 seq=48 http=301
     guest: 01:19:08 seq=50 http=301
@@ -128,9 +128,9 @@ domids: test-fwa=9 test-fwb=10 sys-net=5
     guest vif   (xl network-list test-hvm):    backend-domid=9 state=1 
     stubdom vif (xl network-list test-hvm-dm): backend-domid=9 state=4 
 ## 01:27:14 capture window A-netvm-fwa: 20 s of tcpdump in test-fwa, test-fwb and sys-net, started after the step above
-   test-fwa  234 packets, 117 from/to the HVM address 10.137.0.25   first: 01:27:16.004473 vif26.0 In  IP 10.137.0.25.55290 > <public-ip>.distinct: UDP, length 28
+   test-fwa  234 packets, 117 from/to the HVM address 10.137.0.25   first: 01:27:16.004473 vif26.0 In  IP 10.137.0.25.55290 > 9.9.9.9.distinct: UDP, length 28
    test-fwb    0 packets,   0 from/to the HVM address 10.137.0.25   first: 
-   sys-net       258 packets,   0 from/to the HVM address 10.137.0.25   first: 01:27:16.078347 vif9.0 In  IP 10.137.0.23.55290 > <public-ip>.distinct: UDP, length 28
+   sys-net       258 packets,   0 from/to the HVM address 10.137.0.25   first: 01:27:16.078347 vif9.0 In  IP 10.137.0.23.55290 > 9.9.9.9.distinct: UDP, length 28
 ### 01:27:35 STEP 1: qvm-prefs test-hvm netvm test-fwb
 qvm-prefs: error: Cannot change netvm of running qube test-hvm: its emulated network card would stay connected to the old netvm
     exit code 1
@@ -138,9 +138,9 @@ qvm-prefs: error: Cannot change netvm of running qube test-hvm: its emulated net
     guest vif   (xl network-list test-hvm):    backend-domid=9 state=1 
     stubdom vif (xl network-list test-hvm-dm): backend-domid=9 state=4 
 ## 01:27:35 capture window B-after-netvm-fwb: 20 s of tcpdump in test-fwa, test-fwb and sys-net, started after the step above
-   test-fwa  166 packets,  83 from/to the HVM address 10.137.0.25   first: 01:27:37.489374 vif26.0 In  IP 10.137.0.25.42809 > <public-ip>.distinct: UDP, length 28
+   test-fwa  166 packets,  83 from/to the HVM address 10.137.0.25   first: 01:27:37.489374 vif26.0 In  IP 10.137.0.25.42809 > 9.9.9.9.distinct: UDP, length 28
    test-fwb    0 packets,   0 from/to the HVM address 10.137.0.25   first: 
-   sys-net       165 packets,   0 from/to the HVM address 10.137.0.25   first: 01:27:37.563195 vif9.0 In  IP 10.137.0.23.42809 > <public-ip>.distinct: UDP, length 28
+   sys-net       165 packets,   0 from/to the HVM address 10.137.0.25   first: 01:27:37.563195 vif9.0 In  IP 10.137.0.23.42809 > 9.9.9.9.distinct: UDP, length 28
 ### 01:27:59 STEP 2: qvm-prefs test-hvm netvm '' (disconnect)
 qvm-prefs: error: Cannot change netvm of running qube test-hvm: its emulated network card would stay connected to the old netvm
     exit code 1
@@ -148,9 +148,9 @@ qvm-prefs: error: Cannot change netvm of running qube test-hvm: its emulated net
     guest vif   (xl network-list test-hvm):    backend-domid=9 state=1 
     stubdom vif (xl network-list test-hvm-dm): backend-domid=9 state=4 
 ## 01:27:59 capture window C-after-netvm-none: 20 s of tcpdump in test-fwa, test-fwb and sys-net, started after the step above
-   test-fwa  214 packets, 107 from/to the HVM address 10.137.0.25   first: 01:28:02.132146 vif26.0 In  IP 10.137.0.25.53418 > <public-ip>.distinct: UDP, length 28
+   test-fwa  214 packets, 107 from/to the HVM address 10.137.0.25   first: 01:28:02.132146 vif26.0 In  IP 10.137.0.25.53418 > 9.9.9.9.distinct: UDP, length 28
    test-fwb    0 packets,   0 from/to the HVM address 10.137.0.25   first: 
-   sys-net       214 packets,   0 from/to the HVM address 10.137.0.25   first: 01:28:02.205436 vif9.0 In  IP 10.137.0.23.53418 > <public-ip>.distinct: UDP, length 28
+   sys-net       214 packets,   0 from/to the HVM address 10.137.0.25   first: 01:28:02.205436 vif9.0 In  IP 10.137.0.23.53418 > 9.9.9.9.distinct: UDP, length 28
 ## 01:28:22 guest: last curl results and routes
     guest: 01:28:06 seq=68 http=301
     guest: 01:28:09 seq=70 http=301
@@ -190,8 +190,8 @@ qvm-prefs: error: Cannot change netvm of running qube test-hvm: its emulated net
     stubdom vif (xl network-list test-hvm-dm): backend-domid=10 state=4 
 ## 01:30:14 capture window D-restarted-on-fwb: 20 s of tcpdump in test-fwa, test-fwb and sys-net, started after the step above
    test-fwa    0 packets,   0 from/to the HVM address 10.137.0.25   first: 
-   test-fwb  234 packets, 117 from/to the HVM address 10.137.0.25   first: 01:30:23.518032 vif28.0 In  IP 10.137.0.25.48826 > <public-ip>.distinct: UDP, length 28
-   sys-net       234 packets,   0 from/to the HVM address 10.137.0.25   first: 01:30:23.673296 vif10.0 In  IP 10.137.0.24.48826 > <public-ip>.distinct: UDP, length 28
+   test-fwb  234 packets, 117 from/to the HVM address 10.137.0.25   first: 01:30:23.518032 vif28.0 In  IP 10.137.0.25.48826 > 9.9.9.9.distinct: UDP, length 28
+   sys-net       234 packets,   0 from/to the HVM address 10.137.0.25   first: 01:30:23.673296 vif10.0 In  IP 10.137.0.24.48826 > 9.9.9.9.distinct: UDP, length 28
     guest: 01:30:38 seq=48 http=301
     guest: 01:30:40 seq=50 http=301
     guest: 01:30:42 seq=52 http=301
@@ -210,7 +210,7 @@ qubes-core-dom0-4.3.53-1.fc41.noarch
   01:20:48 started, domid 21
   stubdomain test-hvmpv-dm domid 22, its device/vif: [] (empty = emulated NIC unplugged by the guest's PV driver)
   guest uses: eth0=vif 
-  01:20:50 netvm=test-fwa curl http://<public-ip>/ -> 301
+  01:20:50 netvm=test-fwa curl http://1.1.1.1/ -> 301
   01:20:51 qvm-prefs test-hvmpv netvm test-fwb
     exit code 0
     xl network-list: backend-domid=10 state=1 
@@ -224,7 +224,7 @@ qubes-core-dom0-4.3.53-1.fc41.noarch
   01:21:13 netvm=test-fwa curl -> 301
 #### test-pvh (pvh)
   01:22:03 started, domid 23
-  01:22:03 netvm=test-fwa curl http://<public-ip>/ -> 301
+  01:22:03 netvm=test-fwa curl http://1.1.1.1/ -> 301
   01:22:05 qvm-prefs test-pvh netvm test-fwb
     exit code 0
     xl network-list: backend-domid=10 state=1 
@@ -245,7 +245,7 @@ qubes-core-dom0-4.3.53-2.if10.fc41.noarch
   01:32:06 started, domid 29
   stubdomain test-hvmpv-dm domid 30, its device/vif: [] (empty = emulated NIC unplugged by the guest's PV driver)
   guest uses: eth0=vif 
-  01:32:08 netvm=test-fwa curl http://<public-ip>/ -> 301
+  01:32:08 netvm=test-fwa curl http://1.1.1.1/ -> 301
   01:32:09 qvm-prefs test-hvmpv netvm test-fwb
     exit code 0
     xl network-list: backend-domid=10 state=1 
@@ -259,7 +259,7 @@ qubes-core-dom0-4.3.53-2.if10.fc41.noarch
   01:32:33 netvm=test-fwa curl -> 301
 #### test-pvh (pvh)
   01:33:53 started, domid 31
-  01:33:53 netvm=test-fwa curl http://<public-ip>/ -> 301
+  01:33:53 netvm=test-fwa curl http://1.1.1.1/ -> 301
   01:33:55 qvm-prefs test-pvh netvm test-fwb
     exit code 0
     xl network-list: backend-domid=10 state=1 

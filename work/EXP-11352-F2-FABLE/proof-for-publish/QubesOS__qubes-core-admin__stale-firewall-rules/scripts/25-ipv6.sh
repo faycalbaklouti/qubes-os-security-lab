@@ -11,7 +11,7 @@ ev "arm=$ARM host=$(hostname) boot_id=$(cat /proc/sys/kernel/random/boot_id) pkg
 set6() {
     qvm-firewall "$1" reset
     qvm-firewall "$1" add --before 0 accept dsthost=203.0.113.10 proto=udp dstports=9999
-    qvm-firewall "$1" add --before 1 accept dsthost=<public-ip>/128 proto=udp dstports=9999
+    qvm-firewall "$1" add --before 1 accept dsthost=2001:db8::10/128 proto=udp dstports=9999
     qvm-firewall "$1" del --rule-no 2
     qvm-firewall "$1" add drop
 }

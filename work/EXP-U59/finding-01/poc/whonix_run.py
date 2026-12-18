@@ -241,7 +241,7 @@ def run_case(tag, reboot_setup_fn, run_gw_probe=False, wait_tor=False):
     wg_ip4 = sh(f"qvm-prefs {WG} ip").stdout.strip()
     ws_ip4 = sh(f"qvm-prefs {WS} ip").stdout.strip()
     pcap = f"/tmp/u59-{tag}.pcap"
-    bpf = f"host {wg_ip4} or host {ws_ip4} or host 198.51.100.77 or host 198.51.100.53 or host 203.0.113.10 or host <public-ip> or host <public-ip> or host <public-ip>"
+    bpf = f"host {wg_ip4} or host {ws_ip4} or host 198.51.100.77 or host 198.51.100.53 or host 203.0.113.10 or host 1.1.1.1 or host 2001:db8:100::77 or host 2001:db8:100::53"
     vm(WUP, f"pkill -f '[t]cpdump' 2>/dev/null || true; rm -f {pcap}")
     p_cap = subprocess.Popen(
         ["qvm-run", "--no-gui", "-p", "-u", "root", WUP, "tcpdump", "-nn", "-U", "-i", "any", "-w", pcap, bpf],

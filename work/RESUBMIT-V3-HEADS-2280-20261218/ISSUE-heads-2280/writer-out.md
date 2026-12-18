@@ -1,0 +1,6 @@
+=== LEAD ===
+Anyone who prepares a USB stick can run shell commands as `root` inside the Heads initrd once the user selects "Boot from USB" with that stick attached, which is a normal step when installing an OS. A validly signed ISO does the same after being renamed, because the detached signature covers the file content and not the file name. Heads treats boot media as untrusted, but these commands run in the firmware's own environment, before `lock_chip.sh` locks the flash and before `tpmr.sh kexec_finalize` runs. In QEMU, a menu title in the stick's boot config ran a command as root. A renamed signed ISO passed the signature check, and its file name ran a command as root. An initramfs entry in an ISO replaced `/bin/lock_chip.sh` during extraction, which needs the user to confirm booting an unsigned ISO. With Restricted Boot, Heads still offers to boot an unsigned ISO.
+=== POINTER ===
+Draft PR #2295 by tlaurion, the Heads maintainer, is the fix in progress. The QEMU results in this issue cover the two RFC patches below, not #2295.
+=== TRAILER ===
+Written with AI assistance: AI models found these bugs, ran the QEMU tests and wrote the two RFC patches and this report, and no person re-ran the tests by hand.

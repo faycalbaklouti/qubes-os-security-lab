@@ -148,3 +148,36 @@ WARNs: shape size 64 (the earlier revision's 63 plus the except line; reason as 
 Hold: HELD-r1044.md in PR-1042/r1044/ on the lab host.
 
 - 2026-12-18T00:22:30Z skills loaded: qubes-code-quality, qubes-submission-council, qubes-description-quality, clear-human-communication (resume for #1042 rev-c after plan round 3 was settled). guide read: qubes-core-admin 2026-12-18T00:22:30Z. Writer: Claude Opus 5.5 (PI_MODEL=claude-opus-5-5; Fable unavailable per the writer gate).
+
+
+## 18 Dec 2026: #1042 after plan round 3 was settled (resume of 18 Dec 00:20 UTC)
+
+Written by Claude Opus 5.5 (PI_MODEL=claude-opus-5-5; Fable unavailable per the writer gate).
+
+Plan round 3's RESPONSES.md now carries the orchestrator's C3.8 (d) reasoning with the code path (net.py of tree 2490b1f2: the probe at 656-662, main's lookup at 691, main's early return at 676; libvirt_domain 1185-1193, is_running 3077, the wrappers app.py:63-150, the setter qubes/__init__.py:230-283, fire_event qubes/events.py:245-275).
+
+Patch council RESUBMIT-V3-core-admin-3-PR-1042-rule1044-patch (GPT 6.3 Astra):
+- Round 1 on tree 2490b1f2 (rev-d): blocked. Loading a saved netvm loop while the old net qube runs read `ip6` through the loop (test_148 ran offline). Triage (a): the snapshot also requires `self.netvm not in self.app.domains.get_vms_connected_to(self)`, the load check's predicate. test_148 moved into test_147's patched block. Non-blocking taken: the shared-address check compares only the matching family; commit wording. Not taken: "net qube" in the subjects (20 netvm subjects to 0 in net.py's history).
+- Round 2 on tree 63f1a955 (rev-e): blocked. A disposable with dispid 0 has no IPv4 address (`get_new_unused_dispid()` draws 0-9999, `vmid_to_ipv4()` rejects 0), so the new address reads raised `ValueError`. Reproduced in the arm with round 2's fix. Triage (a): module-level `_address(vm, addr_family)` returns None for an address that can't be computed. Main's own reads of that address (reload_connected_ips) are (c), a tracker note.
+- Round 3 on tree 6412cf53 (rev-f): clean. Non-blocking taken: test_181's shared-address sub-test covers both families (another running qube shares only the IPv4 address; a `continue` -> `return` mutation fails it, the IPv6 accept rule stays), and the fix commit's sentence "Skip addresses qubesd can't compute. A disposable with dispid 0 has no IPv4 address." The fix commit's tree is unchanged (dc6f3d44).
+
+Shape council RESUBMIT-V3-core-admin-3-PR-1042-rule1044-shape round 1 (GPT 6.3 Astra) on tree cf760e768b256e5bb14eeb5b5e765e9f974e42ba (branch rev-g-1042: fix a864a366, tests 9bcf46d5): ship, nothing to remove. Its remark on the ordinary reload's ordering is answered in RESPONSES.md (main removes the IPv4 entries before loading the firewall; now a load failure leaves them as they were).
+
+CI per commit (rcca-f41 container): the fix's tree dc6f3d44 (run as 0a640718) 1072 passed, the tests 9bcf46d5 1075 passed, each with main's 50 container-only failing IDs; pylint 10.00/10, mypy and black clean.
+
+Owner note (C1.2) for `_address()`: the owner of a qube's address is the `ip`/`ip6` property with `_default_ip()`/`_default_ip6()`. The helper sits next to them and is used only by this PR's three new reads (the shared-address check, the snapshot, the shutdown call). Siblings: main's `reload_connected_ips()` and the normal reload path read the address directly and stay as they are.
+
+C3.7 counts in qubes/vm/mix/net.py, base fb2b66d8 -> head: `vm.ip6 if addr_family == 6 else vm.ip` 1 -> 1 (main's loop line moved into `_address()`); `get_vms_connected_to(` 2 -> 3 (only the snapshot reads addresses before a loop is broken); `libvirt.libvirtError` 2 -> 3 (block_in_netvm's except tuple); `except ValueError` 0 -> 1 (`_address()`).
+
+`git diff --shortstat fb2b66d8`: 3d32d322 (plan rounds) 3 files, +227 -5; 2490b1f2 (rev-d) +228 -5; 63f1a955 (rev-e) +230 -5; 6412cf53 (rev-f) +251 -5; cf760e76 (rev-g, ships) +253 -5. Each growth answers a reproduced failure (C3.8 (a)), not size or duplication.
+
+style-check on rev-g: commit messages 0 failures, 0 warnings; shape 0 failures, WARN size 77 (reason in the shape context: snapshot, loop condition, address helper, writer parameter, shared-address check, error path, three call sites, docstrings), test ratio INFO 130/44.
+
+Live run (perf3bm, bare-metal Qubes OS 4.3.2, dom0 without KSM, boot_id 7824a2b8): job 1 (run.sh) 02:05-02:31Z, N1, N2, F1 (libvirt stopped) and L1 on stock, the previous version 4.3.53-2.setb, this version 4.3.53-2.r1044g (v4.3.53 + a864a366, sha256 030c2a5a...) and stock again; job 2 (run-f1v.sh) 02:35-02:51Z, F1v on stock, previous and this version. Both held /root/e2e/LOCK and logged START and END in SWAP.log, ended with the stock package and `rpm -V` the same as before, unset default_netvm, default-dvm's netvm back to the default (it was pinned to its value, none, during the runs), no e2e-rv3d-* qube left. The libvirt units were active again after each F1.
+- F1 failed on every package in qubesd's own pre-set check, because 4.3.53's is_running() doesn't cache (main's bec21370 does). So the plan's F1 couldn't separate the packages on 4.3. F1v removed the sharing qube's libvirt domain outside qubesd (virsh undefine, then destroy): 4.3.53 then reports it Halted, but is_running() raises "Domain not found" while libvirt answers for every other qube. Stock completed with no drop rules. The previous version stopped at qube1 (traceback through reload_firewall_for_vm into is_running), and the change wasn't saved by it. This version logged "Cannot block traffic in netvm: Domain not found ..." on qube1, blocked qube2 and saved the change.
+- busy() treated dom0's "admin.vm.device.webcam.Attached" warnings for my own new test qubes as another lane's activity (its regex extracts vm.device.webcam). That only delayed each step by about 3 minutes.
+- My first ssh start of run.sh put the background command inside an && list, so a remote subshell held the ssh session until run.sh ended. run.sh itself ran under setsid and nohup and wasn't affected.
+
+Prose (council RESUBMIT-V3-core-admin-3-PR-1042-rule1044-prose, GPT 6.3 Astra): round 1 (restarted once within seconds after style-check failed the body on "with KSM off"; the aborted folder is kept on aws2) and round 2 were clean, but round 2 misstated the #1044 tie-in and left an 11-sentence testing fold. FACTS.md then got five one-sentence testing facts, prose_writer.py wrote the body again, and round 3 was clean. Its cut text is body.md, unchanged. style-check on body.md: 0 failures, WARN W12 (cutter's wording), WARN S6 (disclosure).
+
+Proof README (proof-for-publish/QubesOS__qubes-core-admin__1042-rule1044/README.md): style-check --kind issue 0 failures, 0 warnings. The folder includes the unpublished 17 Dec proof as previous-version-20261217/. Every file passed git check-ignore, and lab host names were replaced as in the 17 Dec proof.

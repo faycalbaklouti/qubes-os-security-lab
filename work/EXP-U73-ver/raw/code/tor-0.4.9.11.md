@@ -1,4 +1,4 @@
-### tor@tor-<version> (shipped in whonix-gateway-18) src/core/mainloop/mainloop.c update_current_time()
+### <email> (shipped in whonix-gateway-18) src/core/mainloop/mainloop.c update_current_time()
 
 ```
 2238  update_current_time(time_t now)
@@ -68,7 +68,7 @@
  2302  }
 ```
 
-### tor@tor-<version> (shipped in whonix-gateway-18) src/core/or/circuitbuild.c circuit_note_clock_jumped()
+### <email> (shipped in whonix-gateway-18) src/core/or/circuitbuild.c circuit_note_clock_jumped()
 
 ```
 1219  circuit_note_clock_jumped(int64_t seconds_elapsed, bool was_idle)
@@ -102,7 +102,7 @@
  1247  }
 ```
 
-### tor@tor-<version> (shipped in whonix-gateway-18) src/feature/stats/predict_ports.c any_predicted_circuits()
+### <email> (shipped in whonix-gateway-18) src/feature/stats/predict_ports.c any_predicted_circuits()
 
 ```
 253  any_predicted_circuits(time_t now)
@@ -119,7 +119,7 @@
   264  rep_hist_circbuilding_dormant(time_t now)
 ```
 
-### tor@tor-<version> (shipped in whonix-gateway-18) src/feature/stats/predict_ports.c rep_hist_circbuilding_dormant()
+### <email> (shipped in whonix-gateway-18) src/feature/stats/predict_ports.c rep_hist_circbuilding_dormant()
 
 ```
 264  rep_hist_circbuilding_dormant(time_t now)
@@ -139,7 +139,7 @@
   278  }
 ```
 
-### tor@tor-<version> (shipped in whonix-gateway-18) src/feature/control/control_getinfo.c GETINFO dormant
+### <email> (shipped in whonix-gateway-18) src/feature/control/control_getinfo.c GETINFO dormant
 
 ```
 106    } else if (!strcmp(question, "dormant")) {
@@ -147,7 +147,7 @@
   108      *answer = tor_strdup(dormant ? "1" : "0");
 ```
 
-### tor@tor-<version> (shipped in whonix-gateway-18) src/app/main/main.c SIGACTIVE
+### <email> (shipped in whonix-gateway-18) src/app/main/main.c SIGACTIVE
 
 ```
 286      case SIGACTIVE:
@@ -157,7 +157,7 @@
   290        break;
 ```
 
-### tor@tor-<version> (shipped in whonix-gateway-18) src/core/or/channelpadding.c channelpadding_get_circuits_available_timeout()
+### <email> (shipped in whonix-gateway-18) src/core/or/channelpadding.c channelpadding_get_circuits_available_timeout()
 
 ```
 652  channelpadding_get_circuits_available_timeout(void)

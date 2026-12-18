@@ -62,7 +62,7 @@ flush = subprocess.run(["nft", "flush", "ruleset"], capture_output=True, text=Tr
 ruleset_after_flush = subprocess.run(["nft", "list", "ruleset"], capture_output=True, text=True).stdout
 udp("ws_udp_6000", socket.AF_INET, ("198.51.100.77", 6000), f"{arm}-ws-udp".encode(), 20)
 udp("ws_dns_53", socket.AF_INET, ("198.51.100.53", 53), dns_query(f"{arm}-ws.wsleak.example"), 10)
-udp("ws_udp6_6000", socket.AF_INET6, ("<public-ip>", 6000), f"{arm}-ws-udp6".encode(), 5)
+udp("ws_udp6_6000", socket.AF_INET6, ("2001:db8:100::77", 6000), f"{arm}-ws-udp6".encode(), 5)
 tcp("ws_tcp_7000", ("198.51.100.77", 7000), 5)
 tcp("ws_tcp_7001", ("198.51.100.77", 7001), 5)
 via_proxy("ws_proxy_get_8080", b"GET http://198.51.100.77:8080/u59v HTTP/1.1\r\nHost: 198.51.100.77:8080\r\nConnection: close\r\n\r\n")

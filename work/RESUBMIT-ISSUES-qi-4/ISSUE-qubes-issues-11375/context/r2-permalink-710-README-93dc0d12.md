@@ -7,10 +7,10 @@ address and a default route. With the PR the `qbs-filter` IPv6 table (input and 
 loaded instead and the same Router Advertisements leave the NetVM with only its link-local address and no
 IPv6 route.
 
-| Check (NetVM with IPv6 off, upstream qube sends RAs for <public-ip>/64) | Stock 4.3.48 | With #710 |
+| Check (NetVM with IPv6 off, upstream qube sends RAs for 2001:db8:f5::/64) | Stock 4.3.48 | With #710 |
 |---|---|---|
 | IPv6 tables | `ip6 qubes` (input drop, forward **accept**), `ip6 qubes-firewall` | `ip6 qbs-filter` (input drop, forward drop), `ip6 qubes`, `ip6 qubes-firewall` |
-| NetVM IPv6 addresses after the RA | `<public-ip>/64` + link-local | link-local only |
+| NetVM IPv6 addresses after the RA | `2001:db8:f5:0:216:3eff:fe5e:6c00/64` + link-local | link-local only |
 | NetVM IPv6 default route after the RA | `default via fe80::fcff:ffff:feff:ffff dev eth0 proto ra` | none |
 | Regression: client IPv4 through the NetVM, `qubes-iptables`/`qubes-firewall`/`qubes-network` | ok, active | ok, active |
 
