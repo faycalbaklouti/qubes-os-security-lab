@@ -7,7 +7,9 @@ qubesd runs `sudo chown -R <user> <home>`, and that chown fails on an immutable 
 owner of every root-owned file in dom0 home each time a backup with dom0 is prepared, also when the wizard only
 asks for the summary.
 
-This page is the test record for the revision of QubesOS/qubes-core-admin#1030, which removes the chown.
+This page is the test record for the revision of QubesOS/qubes-core-admin#1030, which removes the chown. The PR is
+still open on 18 Dec 2026. On 16 Dec it was split into three commits: a change to the existing unit test that
+expected the chown, the fix, and the new integration tests.
 
 | | |
 |---|---|
@@ -134,10 +136,6 @@ same before and after ([B-7](live/B-7-restore-chown-disabled.log)).
 This record replaces the one for the first version of the PR. The fix is the same. The two integration tests
 changed.
 
-Models used: patch by Claude Opus 5.5 and Claude Fable 5.2, verification by Claude Fable 5.2, review by GPT 6.3 Astra, Claude Opus 5.5, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Fable 5.2.
-
-Written with AI assistance.
-
 <!-- models: QubesOS/qubes-core-admin#1030 -->
 ## Models used for each step of QubesOS/qubes-core-admin#1030
 
@@ -153,3 +151,7 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | kind judgement | Claude Opus 5.5 (this lane): bug:mid kept (failed backup and changed file owners, no boundary crossed) |
 | decision facts item | Claude Opus 5.5 (this lane, 16 Dec) |
 <!-- /models: QubesOS/qubes-core-admin#1030 -->
+
+Models used: patch by Claude Opus 5.5 and Claude Fable 5.2, verification by Claude Fable 5.2, review by GPT 6.3 Astra, Claude Opus 5.5, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Fable 5.2, status note of 18 Dec by Claude Opus 5.5 with a cut-only review by GPT 6.3 Astra.
+
+Written with AI assistance.

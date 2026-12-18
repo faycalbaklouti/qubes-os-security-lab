@@ -25,7 +25,7 @@ refusal ends the whole restore.
 
 The policy commit adds the two reads:
 
-```
+```text
 ## Allow checking the default templates, to replace missing ones
 admin.property.Get     +default_template       @tag:backup-restore-mgmt dom0                 allow target=dom0
 admin.property.Get     +default_dispvm         @tag:backup-restore-mgmt dom0                 allow target=dom0
@@ -190,10 +190,6 @@ This record replaces the one for the first version of the PR. That version added
 disposables, writing qube notes and reading tags. They are no longer part of the PR. The two rules that remain
 are character for character those of the first version. No record says which model wrote that version on 12 Dec.
 
-Models used: patch by Claude Fable 5.2, verification by Claude Fable 5.2, review by GPT 6.3 Astra, Claude Opus 5.5, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Fable 5.2.
-
-Written with AI assistance.
-
 <!-- models: QubesOS/qubes-core-admin#1026 -->
 ## Models used for each step of QubesOS/qubes-core-admin#1026
 
@@ -209,3 +205,7 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | kind judgement | Claude Opus 5.5 (this lane): bug, priority high to match P: major on the issue, after GPT 6.3 Astra's plan-round point |
 | decision facts item | Claude Opus 5.5 (this lane, 16 Dec) |
 <!-- /models: QubesOS/qubes-core-admin#1026 -->
+
+Models used: patch by Claude Fable 5.2, verification by Claude Fable 5.2, review by GPT 6.3 Astra, Claude Opus 5.5, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Fable 5.2.
+
+Written with AI assistance.

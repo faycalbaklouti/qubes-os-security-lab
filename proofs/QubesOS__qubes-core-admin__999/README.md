@@ -4,6 +4,8 @@ A compromised qube keeps the network access of a temporary accept rule after the
 
 The fix is [QubesOS/qubes-core-admin#999](https://github.com/QubesOS/qubes-core-admin/pull/999), for [QubesOS/qubes-issues#11319](https://github.com/QubesOS/qubes-issues/issues/11319). On the stock package, only saving the rules starts the expiry timer. Loading them from disk after a restart doesn't start it, and neither does copying them into a new disposable. With the fix, qubesd starts the timer in both places. When qubesd starts, it now also loads every qube's firewall.
 
+The PR is still open on 18 Dec 2026. On 16 Dec it was split into three commits, and [a separate page](../QubesOS__qubes-core-admin__999-commits/README.md) tests them one by one. The fix didn't change, so these results still apply.
+
 On the stock package, the expired accept rule was still in the net qube's QubesDB 8 s after its expiry time in both cases, and 3 of 3 pings passed. In a separate run of the restart case with a 40 s rule, it was still there 10 minutes after expiry. With the patched package, the rule was gone at the first QubesDB sample after its expiry time, and no ping passed 8 s after expiry. With the stock package back, the old behavior returned.
 
 The patched package was built from an earlier revision of the 4.3.53 backport. The two changed files that qubesd runs have the same hashes in the tested backport and in the final one. The final backport adds and removes the same lines as the commit for main ([backport-equivalence.txt](backport-equivalence.txt)).
@@ -189,6 +191,6 @@ These files are excerpts of longer logs:
 
 [probe-revision.txt](logs/probe-revision.txt) is not from the test runs. It has the output of four git commands that compare the two revisions, run after the tests.
 
-Models used: finding by Gemini 4 Carbon, verification by Kimi K3, Claude Opus 5.5 and Claude Fable 5.2, patch by Claude Fable 5.2 (from a draft by Claude Opus 5.5, with three test lines from an earlier revision whose model was not recorded), code review by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5, logs packaged by Gemini 4 Neon with the existing scripts, text by Claude Fable 5.2 with final edits by Claude Opus 5.5, text review by GPT 6.3 Astra, Gemini 4 Carbon, Gemini 4 Neon and Claude Opus 5.5.
+Models used: finding by Gemini 4 Carbon, verification by Kimi K3, Claude Opus 5.5 and Claude Fable 5.2, patch by Claude Fable 5.2 (from a draft by Claude Opus 5.5, with three test lines from an earlier revision whose model was not recorded), code review by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5, logs packaged by Gemini 4 Neon with the existing scripts, text by Claude Fable 5.2 with final edits by Claude Opus 5.5, text review by GPT 6.3 Astra, Gemini 4 Carbon, Gemini 4 Neon and Claude Opus 5.5, status note of 18 Dec by Claude Opus 5.5 with a cut-only review by GPT 6.3 Astra.
 
 Written with AI assistance.

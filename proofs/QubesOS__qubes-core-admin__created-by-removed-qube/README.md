@@ -7,7 +7,8 @@ fails with `KeyError: 'disp-backup-restore'` and the tools print "Got empty resp
 it in QubesOS/qubes-issues#8618, #9963 and #9256.
 
 This page is the test record for the revision of QubesOS/qubes-core-admin#1025, which makes qubesd skip a creator
-that no longer exists.
+that no longer exists. The PR is still open on 18 Dec 2026. On 16 Dec its commit was split into the fix and its
+tests, and [a separate page](../QubesOS__qubes-core-admin__1025-commits/README.md) checks the two commits one by one.
 
 | | |
 |---|---|
@@ -118,6 +119,6 @@ This record replaces the one for the first version of the PR, which had two comm
 disposables from copying `created-by-*` tags. It is no longer part of the PR. The first commit already had the
 same guard in both handlers. No record says which model wrote that first version on 12 Dec.
 
-Models used: patch by Claude Fable 5.2, verification by Claude Fable 5.2, review by GPT 6.3 Astra, Claude Opus 5.5, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Fable 5.2.
+Models used: patch by Claude Fable 5.2, verification by Claude Fable 5.2, review by GPT 6.3 Astra, Claude Opus 5.5, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Fable 5.2, status note of 18 Dec by Claude Opus 5.5 with a cut-only review by GPT 6.3 Astra.
 
 Written with AI assistance.
