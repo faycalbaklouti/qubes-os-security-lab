@@ -1,0 +1,2 @@
+REPLACE "On 18 December we revised the fix so that an error on one qube no longer stops a change of the default net qube for the other qubes." WITH "With our 18 December revision, an error on one qube no longer blocks the default net qube change for others." because this keeps the date and behaviour change without repeating “qubes”.
+REPLACE "ben-grande raised that problem on [QubesOS/qubes-core-admin#1044]." WITH "ben-grande raised this on [QubesOS/qubes-core-admin#1044]." because the preceding sentence identifies the problem.

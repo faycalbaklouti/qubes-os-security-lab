@@ -1,0 +1,1 @@
+REPLACE "On 18 December we revised the fix in [QubesOS/qubes-core-admin#1042] so that" WITH "On 18 December we revised [QubesOS/qubes-core-admin#1042] so" because the row already identifies the fix, and the inline link makes clear which pull request changed.

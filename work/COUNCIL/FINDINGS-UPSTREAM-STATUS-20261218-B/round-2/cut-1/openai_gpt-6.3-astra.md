@@ -1,0 +1,1 @@
+REPLACE "On 18 December we revised the fix so that an error on one qube no longer stops a change of the default net qube for the other qubes." WITH "With our 18 December revision, a change to the default net qube reaches the other qubes even if one encounters an error." because the shorter sentence states the result directly and keeps the date and scope.
