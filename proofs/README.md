@@ -540,3 +540,6 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-core-admin | An integration test for the Xen deferred-grant race | see README | [README.md](QubesOS__qubes-core-admin__gnttab-deferred-integ-test/README.md) |
 | QubesOS/qubes-core-admin#1045 | Startup cancellation from #867 on release4.3: backport test record | see README | [README.md](QubesOS__qubes-core-admin__release4.3-startup-cancellation-backport/README.md) |
 | QubesOS/qubes-core-admin#1047 | dom0's `virt_mode` follows the kernel (QubesOS/qubes-core-admin#1047) | see README | [README.md](QubesOS__qubes-core-admin__1047-virt-mode/README.md) |
+| QubesOS/qubes-core-admin | qubesd start: read each entry point group once | see README | [README.md](QubesOS__qubes-core-admin__entry-points-once/README.md) |
+| QubesOS/qubes-core-admin | qubesd start: check for netvm loops by walking up the netvm chain | see README | [README.md](QubesOS__qubes-core-admin__netvm-loop-walk/README.md) |
+| QubesOS/qubes-core-admin | qubesd start: sort qubes by a key instead of comparisons | see README | [README.md](QubesOS__qubes-core-admin__domains-sort-key/README.md) |
