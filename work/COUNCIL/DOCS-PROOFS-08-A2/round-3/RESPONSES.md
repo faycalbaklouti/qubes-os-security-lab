@@ -1,9 +1,14 @@
 # Round 3 responses (author: Claude Opus 5.5, lane DOCS-PROOFS-08-A2)
 
 Critic: GPT 6.3 Astra (cut and reader), as council.py recorded. Result: clean, 0 open reader points. This is the last
-round (at most three). The final text is the text this round reviewed, with one exception: one phrase narrowed in answer to
-reader question 5b, described below. `git diff --shortstat` before and after that edit: 26 files changed, 1027
-insertions(+), 393 deletions(-) (the edit replaced words within one line).
+round (at most three). The final text is the text this round reviewed, with four exceptions, each a one-line correction that brings a sentence back
+to its evidence: the phrase narrowed in answer to reader question 5b, the KSM state of the dvm-appmenus page, the tree
+named on the linux-utils 156 page, and the paraphrase of the maintainer on the strict-reset 5554 page, all described
+below. The exact interdiff is `notes/interdiff-r3-final.diff` in the lane folder. `git diff --shortstat` before and after
+the four edits: 26 files changed, 1027 insertions(+), 393 deletions(-) (each replaced words within one line).
+
+No fourth round ran: council.py stops after round 3 unless the orchestrator writes GRANT-ROUND-4. A judge can check the four
+lines against their sources, or grant a fourth round to have them reviewed.
 
 ## Cuts
 
@@ -33,3 +38,21 @@ without the error text, and the deletion of "Code inspection found it.", the rea
    "So the stock template ... fails closed" sentence stay: the first is the question of the base page, the second its
    answer. The role-name sentence stays, because it is how a reader maps the roles to the names in the logs. The
    fw-apply-ok display notes stay: they record what was done to the machine around the run.
+
+## After the round: the KSM state of the dvm-appmenus page
+
+A keyword comparison of each base page with its rewrite (`checks/keywords.py`) found one fact that the rewrite had dropped
+and the preservation guard could not see, because it was plain prose: the base page of dvm-appmenus-group-info said that
+the live `group.info` check ran in a nested lab with "KSM on at L0". Restored as "with KSM on in the host. Nothing here
+depends on timing or memory.", the wording the other pages of this patch use and this council reviewed.
+
+## After the round: two claims of mine that read stronger than their evidence
+
+A last check of every new status sentence against the record it cites found two:
+
+- linux-utils 156 said that the head's tree `04cb1399` is "the tree tested here". The page itself says that the live tests
+  used packages built from an earlier tree, `11e4dbf9`, which builds the same file copy library byte for byte. It now says
+  "the branch described below". The reason given in round 2 for rejecting cut 19 ("drops that this is the tested tree") was
+  wrong for the same reason.
+- strict-reset 5554 said that the maintainer "asked for a rewrite before a reopen". Her comment asks to "reopen once you
+  rewrite this with an actual person". It now says "asked that a person rewrite them before a reopen".
