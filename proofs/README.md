@@ -548,3 +548,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | none, a forum report | Tor Browser frozen at start in preloaded Whonix disposables: reproduction attempt and capture kit | see README | [README.md](whonix__tor-browser__preloaded-disposable-freeze/README.md) |
 | none, a forum report | Tor Browser in preloaded Whonix disposables on an AMD Zen 5 machine: no freeze in 20 starts | see README | [README.md](whonix__tor-browser__preloaded-disposable-freeze-amd-zen5/README.md) |
 | QubesOS/qubes-issues#11378 | qubes-issues#11378: the documented one-service rule, run on 18 Dec 2026 | see README | [README.md](QubesOS__qubes-issues__11378-one-service-rule/README.md) |
+| QubesOS/qubes-app-linux-split-ssh#3 | split-ssh: one Python loader reads the keys and their option files as the vault user | see README | [README.md](QubesOS__qubes-app-linux-split-ssh__3-r4/README.md) |
