@@ -101,10 +101,10 @@ The closest Qubes bulletins cover similar split tools: [QSB-084](https://github.
 
 ## Upstream
 
-| Finding | State on 17 December 2026 |
+| Finding | State on 18 December 2026 |
 |---|---|
 | split-ssh agent protocol | The tested filter went to [qubes-issues#1962][c1962] as a comment. The older patch was not sent, because forcing `ssh-agent -P ""` breaks PKCS#11 users. |
-| split-ssh option files | [qubes-issues#11396][i11396] and [qubes-app-linux-split-ssh#3][ssh3] open, the pull request revised on 16 December 2026 |
+| split-ssh option files | [qubes-issues#11396][i11396] and [qubes-app-linux-split-ssh#3][ssh3] open, the pull request revised on 16 December 2026. On 18 December DemiMarie wrote on it: "I would switch to Python for this." |
 | PDF archive on another filesystem | [qubes-issues#11393][i11393] closed, fixed by [qubes-app-linux-pdf-converter#67][pdf67], merged on 16 December 2026 |
 | PDF title with `Pages:` | [qubes-issues#11394][i11394] open, issue only |
 | PDF `--password` without `qpdf` | [qubes-issues#11397][i11397] closed as completed |
@@ -169,4 +169,4 @@ The hostile reviews are [`01-opus`](../../verification/verified-patches/frontier
 [qvc49]: https://github.com/QubesOS/qubes-video-companion/pull/49
 [proof-qvc49]: ../../proofs/QubesOS__qubes-video-companion__49/README.md
 
-Models used: finding by Gemini 4 Carbon, verification by Claude Opus 5.5, patch review by Gemini 4 Carbon, patches by a model the records don't name, text by Claude Opus 5.5, text review by GPT 6.3 Astra.
+Models used: finding by Gemini 4 Carbon, verification by Claude Opus 5.5, patch review by Gemini 4 Carbon, patches by a model the records don't name, text by Claude Opus 5.5, text review by GPT 6.3 Astra, the upstream row of 18 December by Claude Fable 5.1, reviewed by GPT 6.3 Astra.

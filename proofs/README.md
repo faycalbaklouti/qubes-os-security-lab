@@ -545,3 +545,5 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-core-admin#1051 | qubesd start: sort qubes by a key instead of comparisons | see README | [README.md](QubesOS__qubes-core-admin__domains-sort-key/README.md) |
 | QubesOS/qubes-desktop-linux-manager | The device attachment prompt reads device names as markup | see README | [README.md](QubesOS__qubes-desktop-linux-manager__device-attachment-prompt-markup/README.md) |
 | QubesOS/qubes-gui-daemon | Xfce in dom0: new qube windows get past focus stealing prevention | see README | [README.md](QubesOS__qubes-gui-daemon__xfwm4-focus-stealing-prevention/README.md) |
+| none, a forum report | Tor Browser frozen at start in preloaded Whonix disposables: reproduction attempt and capture kit | see README | [README.md](whonix__tor-browser__preloaded-disposable-freeze/README.md) |
+| none, a forum report | Tor Browser in preloaded Whonix disposables on an AMD Zen 5 machine: no freeze in 20 starts | see README | [README.md](whonix__tor-browser__preloaded-disposable-freeze-amd-zen5/README.md) |

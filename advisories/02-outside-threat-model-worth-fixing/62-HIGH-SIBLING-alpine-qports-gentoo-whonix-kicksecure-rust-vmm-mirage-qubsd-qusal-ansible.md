@@ -193,7 +193,7 @@ Still not run: the CI mirror patch `41`, the Gentoo builder patch `30` outside a
 
 Patches [`27`](../../patches/verified/ecosystem-xenstored-20261211/27-qubes-rust-vmm-lazy-grant-safety-v2.diff) to [`54`](../../patches/verified/ecosystem-xenstored-20261211/54-ansible-qubes-length-bounds.diff) are in [`patches/verified/ecosystem-xenstored-20261211/`][eco]. Where review found a bug in the first patch, only the revised `v2` is published. The patches here were made against current upstream `HEAD`, so check for overlap with the earlier patches of advisories 44, 52, 54 and 56 before sending either upstream.
 
-| Item | Upstream, as of 17 December 2026 |
+| Item | Upstream, as of 18 December 2026 |
 |---|---|
 | 1, 2, 17, 18 Alpine | The Alpine `qports` and `qubes-builder-alpine` live on a Forgejo instance where this audit has no account. They went by mail to their author on 12 December 2026 ([record](../../proofs/ayakael__qports__mail-series/README.md)), in two mails whose message IDs are under this table. He answered privately the same day and won't take reports from this audit, so no fix is expected there. |
 | 3 quBSD | BawdyAnarchist's [`quBSD#13`](https://github.com/BawdyAnarchist/quBSD/issues/13) and [`#14`](https://github.com/BawdyAnarchist/quBSD/pull/14), open |
@@ -206,7 +206,7 @@ Patches [`27`](../../patches/verified/ecosystem-xenstored-20261211/27-qubes-rust
 | 10 dnshole | [`palainp/qubes-mirage-dnshole#12`](https://github.com/palainp/qubes-mirage-dnshole/issues/12), closed as completed on 15 December. palainp agreed with point 1 on #12 and asked about point 2, and this audit's [`#13`](https://github.com/palainp/qubes-mirage-dnshole/pull/13) was revised to `7781c7e8` after his review. It was closed on 13 December in favour of the maintainer's own fix [`#14`](https://github.com/palainp/qubes-mirage-dnshole/pull/14), which passed the bare-metal test. |
 | 11 `whonix-firewall` | [`Whonix/whonix-firewall#21`](https://github.com/Whonix/whonix-firewall/issues/21) and [`#22`](https://github.com/Whonix/whonix-firewall/pull/22), open |
 | 13 `replace-ips` | [`Whonix/qubes-whonix#10`](https://github.com/Whonix/qubes-whonix/issues/10) and [`#11`](https://github.com/Whonix/qubes-whonix/pull/11), open |
-| 14 `privleap` | Kicksecure's [`privleap#11`](https://github.com/Kicksecure/privleap/issues/11), open; [`#12`](https://github.com/Kicksecure/privleap/pull/12) closed without merge on 14 December, because a Kicksecure developer already has the same change on their own branch |
+| 14 `privleap` | Kicksecure's [`privleap#11`](https://github.com/Kicksecure/privleap/issues/11) was closed as completed by this audit on 18 December. A Kicksecure developer fixed both parts on their branch: `64790b14` stops an action from inheriting the previous action's `StreamStdin`. `b147e2b7` rejects a second `StreamStdin` key in the same action. Neither commit is on `master` yet. [`#12`](https://github.com/Kicksecure/privleap/pull/12) closed unmerged on 14 December because that branch already had the same change |
 | 15 `open-link-confirmation` | [`Kicksecure/open-link-confirmation#5`](https://github.com/Kicksecure/open-link-confirmation/issues/5) and [`#6`](https://github.com/Kicksecure/open-link-confirmation/pull/6), open |
 | 16 `kloak` | [`Whonix/kloak#59`](https://github.com/Whonix/kloak/issues/59) and [`#60`](https://github.com/Whonix/kloak/pull/60), open |
 | 19 `mirage-qubes` | [`mirage/mirage-qubes#83`](https://github.com/mirage/mirage-qubes/issues/83) and [`#84`](https://github.com/mirage/mirage-qubes/pull/84), open; #84 was split into four commits on 13 December, with the design questions moved to [`#85`](https://github.com/mirage/mirage-qubes/issues/85) |
@@ -242,4 +242,4 @@ Two details of the earlier report were wrong. A `QUEUE_NUM` of `0x00100400` does
 [eco]: ../../patches/verified/ecosystem-xenstored-20261211/README.md
 [alpine-proof]: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/6cc675df5f28264c829184c2385d64a8cc78043d/proofs/ayakael__qports__mail-series/README.md
 
-Models used: finding, patches and their review not recorded on this page, text by Claude Opus 5.5.
+Models used: finding, patches and their review not recorded on this page, text by Claude Opus 5.5, the privleap row of 18 December by Claude Fable 5.1, reviewed by GPT 6.3 Astra.

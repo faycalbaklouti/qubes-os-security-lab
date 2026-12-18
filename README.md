@@ -105,6 +105,8 @@ Since 18 December, pacman and the Qubes updater stop before installing anything 
 
 [qubes-core-admin#1048][pr-qubes-core-admin-1048] adds the regression test marmarek requested on [qubes-linux-kernel#1438][pr-qubes-linux-kernel-1438], the fix for Whonix qubes that shut down without warning. On one bare-metal Qubes OS 4.3.2 machine, the test failed in all five runs on each of the kernels 7.3.9-1 and 6.18.66-2, and passed in all five with the fix ([test record][proof-gnttab-integ]).
 
+A Qubes-Whonix user reported in the Whonix forum and, on 18 December, in this audit's Qubes forum thread that Tor Browser 16.0.4 sometimes starts frozen in a preloaded Whonix-Workstation disposable. No browser froze in 116 starts on one bare-metal Qubes OS 4.3.2 machine with the reporter's versions, or in 20 more on a second machine. The cause and responsible project remain unknown. Nothing went upstream. The [audit notes][tb-freeze] have the test record, a kit to capture the stack of a frozen browser without ptrace, which Whonix blocks, and three side issues kept as tracker notes. None of it is a security issue: the freeze stays inside one disposable, and the side issues are reliability bugs.
+
 ### 17 December 2026
 
 Qubes fixed rank 9, a qube covering its own title bar and colored frame, with [QSB-132][qsb-132]. marmarek merged our pull request [qubes-gui-daemon#193][pr-qubes-gui-daemon-193], and `qubes-gui-daemon` 4.3.21 has the fix. On 18 December it was still only in the R4.3 testing repositories.
@@ -886,6 +888,7 @@ On this page, "dual review" means a hostile review by `claude-fable-5-2` and `ge
 [reproducers]: reproducers/README.md
 [security]: SECURITY.md
 [submissions]: docs/submissions.md
+[tb-freeze]: docs/audits/tor-browser-preloaded-freeze-2026-12-18.md
 [upstream-status]: advisories/UPSTREAM-STATUS.md
 [traces]: traces/README.md
 [triage]: verification/maintainer-triage/README.md
