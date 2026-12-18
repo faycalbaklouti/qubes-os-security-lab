@@ -10,7 +10,7 @@ The issue affects only a Windows qube that uses the Xen PV storage driver, `xenv
 | **Affected versions** | `xenvbd.sys` version 9.1.0.0 in Qubes Windows Tools 4.3.0-1. The current Qubes PV driver package pins the `xenvbd` commit `db1af4dede92`, but which commit version 9.1.0.0 was built from wasn't checked. Upstream `master` at `df4cd2c55715` has the same code (checked on 15 December 2026). |
 | **How it was proven** | The leak: live on one bare-metal Qubes OS 4.3.2 host with KSM off, Xen 4.19.6 and Windows 11. An earlier run on a second host showed the disk break and a crash, not the leak. The [proof folder](../../proofs/xenproject__xenvbd__live-sector-size-memory-leak/README.md) has every run with its raw log. |
 | **Fix** | None upstream. A reference change in three parts stopped the leak in a test build and passed the normal-use checks. An earlier prototype also stopped the leak but isn't proposed, because its storage driver also stops retrying requests when it runs short of resources. |
-| **Upstream** | Reported on 16 December 2026 to the xenvbd maintainers on [win-pv-devel](https://lists.xenproject.org/archives/html/win-pv-devel/2026-12/msg00083.html) and as [QubesOS/qubes-issues#11420](https://github.com/QubesOS/qubes-issues/issues/11420). |
+| **Upstream** | Reported on 16 December 2026 to the xenvbd maintainers on [win-pv-devel](https://lists.xenproject.org/archives/html/win-pv-devel/2026-12/msg00083.html) and as [QubesOS/qubes-issues#11420](https://github.com/QubesOS/qubes-issues/issues/11420). andrewdavidwong labelled the Qubes issue on 17 December. Neither report has a reply yet. |
 
 ## Am I affected?
 

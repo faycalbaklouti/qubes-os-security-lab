@@ -6,7 +6,7 @@ This needs the policy file in dom0, which `dom0-scripts/init-qubes-air.sh` insta
 
 Rating: low. No effect on a remote host was shown. The remote Qubes host applies its own policy to the call. The readme of qubes-air also recommends installing through qubes-salt-config rather than this script.
 
-[slchris/qubes-air](https://github.com/slchris/qubes-air) is a community project that runs the RemoteVMs of Qubes OS 4.3 on remote hosts, through a relay qube. It is not part of Qubes OS, and this page is not a Qubes Security Bulletin. The audit covered commit `0fc61e9`, v0.2.3, which was still the head on 16 December 2026. The same mistake in the gRPC policy of qubes-salt-config has [its own page](06-MEDIUM-qubes-salt-config-grpc-direct-calls.md), rated medium.
+[slchris/qubes-air](https://github.com/slchris/qubes-air) is a community project that runs the RemoteVMs of Qubes OS 4.3 on remote hosts, through a relay qube. It is not part of Qubes OS, and this page is not a Qubes Security Bulletin. The audit covered commit `0fc61e9`, v0.2.3, which was still the head on 16 December 2026. The same mistake in the gRPC policy of qubes-salt-config has [its own page](06-MEDIUM-qubes-salt-config-grpc-direct-calls.md), also rated low.
 
 ## Why the rule is there
 
@@ -46,7 +46,7 @@ The run made the same direct call with Exec and `qubes.VMRootShell`, not with Pi
 
 ## Fix state
 
-On 16 December 2026 slchris/qubes-air had no issue or pull request about this, and this tracker has no record of a report to the project. The project's [security controls page][controls] lists the SSH transport as untested and says that deleting or hardening it is still open.
+On 16 December 2026 slchris/qubes-air had no issue or pull request about this. This audit reported it on 17 December 2026 as [slchris/qubes-air#123](https://github.com/slchris/qubes-air/issues/123), and there is no reply yet. The project's [security controls page][controls] lists the SSH transport as untested and says that deleting or hardening it is still open.
 
 ## Evidence
 

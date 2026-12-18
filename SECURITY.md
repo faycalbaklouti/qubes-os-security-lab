@@ -56,7 +56,7 @@ This audit contacts the Qubes security team only when an issue is demonstrated e
 
 ## Official Qubes bulletins
 
-Five Qubes Security Bulletins cover issues that this repository also describes.
+Seven Qubes Security Bulletins cover issues that this repository also describes.
 
 | Bulletin | What it covers, and the fixed version |
 |---|---|
@@ -65,6 +65,8 @@ Five Qubes Security Bulletins cover issues that this repository also describes.
 | [QSB-128](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-128-2026.txt)<br> 5 December 2026 | The `#11316` window-border bypass. It credits `faycalbaklouti`. Fixed in `qubes-gui-daemon` `4.3.20`. |
 | [QSB-129](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-129-2026.txt)<br> 11 December 2026 | XSA-544 and XSA-546, the Linux backend bugs of `#11315` and `#11328`. This audit claims no credit for either. Fixed in the dom0 kernels `7.3.7-2`, `6.18.66-2` and `6.12.120-2`. |
 | [QSB-130](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-130-2026.txt)<br> 15 December 2026 | XSA-537 and XSA-538, found by the Xen Project and described in [80-HIGH-UPSTREAM](advisories/02-outside-threat-model-worth-fixing/80-HIGH-UPSTREAM-xen-xsa-537-iommu-flush-pci-qubes.md) and [81-HIGH-UPSTREAM](advisories/02-outside-threat-model-worth-fixing/81-HIGH-UPSTREAM-xen-xsa-538-amd-npt-gfn-truncation.md). Fixed in Xen `4.19.6-8`. |
+| [QSB-131](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-131-2026.txt)<br> 15 December 2026 | XSA-552, the race on the vCPU time area that the `11327-02` patch of this repository fixes. XSA-552 credits an automated scan run by AMD. The audit's claim about the race stays [retracted](advisories/retracted/RETRACTED-00c-CRITICAL-xen-hvm-grant-p2m-type-safety-and-vcpu-time-uaf.md). Fixed in Xen `4.19.6-9`. |
+| [QSB-132](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-132-2026.txt)<br> 17 December 2026 | The title-bar and frame cover of `#11351`, which this audit reported. The bulletin names no reporter. Fixed in `qubes-gui-daemon` `4.3.21`. |
 
 ## Credentials
 

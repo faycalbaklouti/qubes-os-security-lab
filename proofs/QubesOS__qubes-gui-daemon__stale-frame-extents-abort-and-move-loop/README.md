@@ -51,7 +51,7 @@ The lane's own patch, with [`poc/verify_f01.sh`](poc/verify_f01.sh) ([`poc/befor
 
 ## Relation to other items
 
-Advisory 23's finding H03-02 documented the panel overlap and held its patch as low impact. The abort and the loop weren't known then. The open PR [QubesOS/qubes-gui-daemon#193](https://github.com/QubesOS/qubes-gui-daemon/pull/193) stops a managed window from becoming a popup while it is still inside a frame, which removes the unbounded variant of the loop. Source review suggests a withdrawn window would keep `_NET_FRAME_EXTENTS`, leaving the abort and bounded loop. No build with that PR was tested.
+Advisory 23's finding H03-02 documented the panel overlap and held its patch as low impact. The abort and the loop weren't known then. The PR [QubesOS/qubes-gui-daemon#193](https://github.com/QubesOS/qubes-gui-daemon/pull/193), merged on 17 December 2026, stops a managed window from becoming a popup while it is still inside a frame, which removes the unbounded variant of the loop. Source review suggests a withdrawn window would keep `_NET_FRAME_EXTENTS`, leaving the abort and bounded loop. No build with that PR was tested.
 
 ## Limits
 

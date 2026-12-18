@@ -68,7 +68,7 @@ A normal entry still worked. The line is the seventh of the nine normal-use chec
 
 ## Fix state
 
-On 15 December 2026 the qubes-mcp repository had no issue or pull request about this, and its `main` branch was still version 1.2.0. This tracker has no record of a report to the project.
+On 15 December 2026 the qubes-mcp repository had no issue or pull request about this, and its `main` branch was still version 1.2.0. This audit reported it on 17 December 2026 as [alex-schose/qubes-mcp#3](https://github.com/alex-schose/qubes-mcp/issues/3), and there is no reply yet.
 
 The audit tested one possible change, kept in the proof folder as an unreviewed diff. With it the service refused the tested path values and accepted an ordinary menu entry. The change also replaces the dummy feature values of three existing project tests with a valid entry name, because the service now checks the value. The absolute path was refused on both systems and the relative path on the second, where it was tested. Nine normal-use checks passed, and the files changed again when the change was removed. The after-runs used the first patch set, this change together with the four others of the audit. The diff applies alone to v1.2.0 but was not run alone.
 

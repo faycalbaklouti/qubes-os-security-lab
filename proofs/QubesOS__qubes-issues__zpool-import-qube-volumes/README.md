@@ -2,7 +2,7 @@
 
 A plain listing in dom0 showed a ZFS pool that a halted qube had written to its own private volume. `zpool import -a` then imported the pool and mounted its filesystems where the pool said. One of them was mounted over `/usr/local/bin`, and the dom0 user's next `qvm-ls` ran a script from the pool. This held for a qube on the default LVM pool and for one on a ZFS pool.
 
-Status: `sec:mid`, with the advisory [76-MEDIUM-OPTIN](../../advisories/02-outside-threat-model-worth-fixing/76-MEDIUM-OPTIN-zfs-dom0-zpool-import-mounts-qube-pools.md). As of 15 December 2026, the audit had not reported it upstream.
+Status: `sec:mid`, with the advisory [76-MEDIUM-OPTIN](../../advisories/02-outside-threat-model-worth-fixing/76-MEDIUM-OPTIN-zfs-dom0-zpool-import-mounts-qube-pools.md). The audit reported it on 17 December 2026 as [QubesOS/qubes-issues#11424](https://github.com/QubesOS/qubes-issues/issues/11424) and sent a fix as [QubesOS/qubes-zfs#5](https://github.com/QubesOS/qubes-zfs/pull/5), whose runs are in [their own record](../QubesOS__qubes-zfs__zpool-import-qube-volumes/README.md).
 
 These are the runs of the second lab, an independent verification on 14 December 2026, on Qubes OS 4.3.2 with the packages as shipped.
 

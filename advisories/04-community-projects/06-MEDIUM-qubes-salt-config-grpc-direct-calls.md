@@ -4,7 +4,7 @@ A compromised qube that slchris/qubes-salt-config lists as a caller of RemoteVMs
 
 This needs a qube other than the console in the list of callers, and an agent that allows Exec or FileCopy or runs the remote desktop. The defaults have neither. Their only caller is `qubesair-console`, and their agents allow only Ping, UnlockData and RekeyData ([config.jinja][config-defaults]). The [desktop guide][desktop-guide] adds a work qube to the callers.
 
-Rating: medium. The bypass defeats the prompt and the grants for each target that the project relies on, but only in a setup that changes the defaults as above.
+Rating: low. The bypass defeats the prompt and the grants for each target that the project relies on, but only in a setup that changes the defaults as above. A priority review lowered the rating from medium before the report was filed: the setup is opt-in, almost nobody uses it, and the caller already holds most of the access. The file name keeps the old rating to preserve links.
 
 [slchris/qubes-salt-config](https://github.com/slchris/qubes-salt-config) deploys [slchris/qubes-air](https://github.com/slchris/qubes-air), a community project that runs the RemoteVMs of Qubes OS 4.3 on remote hosts, through a relay qube. Neither is part of Qubes OS, and this page is not a Qubes Security Bulletin. The audit covered qubes-salt-config at commit `08470ce` and qubes-air at `0fc61e9`, v0.2.3. The head of qubes-salt-config moved to `69a2063` later, with no change to the files cited here. The [same mistake in qubes-air's own policy file](07-LOW-qubes-air-ssh-direct-calls.md), for the SSH transport, is rated low.
 
@@ -67,7 +67,7 @@ The run made the same direct call with Exec, FileCopy and the desktop stream, no
 
 ## Fix state
 
-On 16 December 2026 neither slchris/qubes-salt-config nor slchris/qubes-air had an issue or pull request about this, and this tracker has no record of a report to the project. Neither repository has a `SECURITY.md`, and on 14 December GitHub showed private vulnerability reporting as off for both. So the public issue tracker is the place to report it.
+On 16 December 2026 neither slchris/qubes-salt-config nor slchris/qubes-air had an issue or pull request about this. Neither repository has a `SECURITY.md`, and on 14 December GitHub showed private vulnerability reporting as off for both. This audit reported it publicly on 17 December 2026 as [slchris/qubes-salt-config#98](https://github.com/slchris/qubes-salt-config/issues/98), tagged `[sec:low]`, and there is no reply yet.
 
 ## Evidence
 

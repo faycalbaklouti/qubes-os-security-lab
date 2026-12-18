@@ -63,7 +63,7 @@ It should list only pools on your own disks, or print `no pools available to imp
 
 ## Fix state
 
-As of 15 December 2026, the audit had not reported the problem or submitted a fix upstream, and its own prototypes had not been reviewed. They are not published, as the [audit page](../../docs/audits/exp-u49-2026-12-14.md#corrections-to-the-first-report) explains.
+On 17 December 2026 the audit reported the problem as [QubesOS/qubes-issues#11424](https://github.com/QubesOS/qubes-issues/issues/11424) and sent a fix as [QubesOS/qubes-zfs#5](https://github.com/QubesOS/qubes-zfs/pull/5). In the runs with the fix, `zpool import` listed and imported none of the pools that the test qubes wrote ([test record](../../proofs/QubesOS__qubes-zfs__zpool-import-qube-volumes/README.md)). Neither the issue nor the pull request had a reply from a maintainer on 18 December 2026. The audit's earlier prototypes were not reviewed and are not published, as the [audit page](../../docs/audits/exp-u49-2026-12-14.md#corrections-to-the-first-report) explains.
 
 The cause is in how OpenZFS searches for pools. Without a search directory or a cache file, OpenZFS 2.4.4 asks libblkid about every block device the kernel lists. It then reads the ZFS label of each device that libblkid reports as a ZFS member. That search is `zpool_find_import_blkid()`, and its source file is the same in 2.4.5, the version in `qubes-dom0-current-testing`. The search doesn't look at the udev properties that Qubes sets on qube volumes. Qubes OS packages OpenZFS without patches, so dom0 gets this default.
 

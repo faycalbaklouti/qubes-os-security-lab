@@ -153,7 +153,9 @@ Both images show the same state when they are read without booting. `/var/syspat
 
 ## Fix state
 
-The project had not fixed this on 16 December 2026, when its `main` branch was still at the drop 2 commit. The release notes of drop 2 again list OpenBSD as "8.0, errata up to 035", its image build recipe has no `syspatch` line at either tag, and its image has the same unpatched files. The project asks for private security reports through GitHub's "Report a vulnerability" form, and that form was switched off for the repository when the audit checked on 14 and 15 December 2026. So the audit reported the issue in public, as [Nio692001/qubes-bsd-guests#1](https://github.com/Nio692001/qubes-bsd-guests/issues/1), on 15 December 2026. It had no reply on 16 December 2026.
+The project had not fixed this on 16 December 2026, when its `main` branch was still at the drop 2 commit. The release notes of drop 2 again list OpenBSD as "8.0, errata up to 035", its image build recipe has no `syspatch` line at either tag, and its image has the same unpatched files. The project asks for private security reports through GitHub's "Report a vulnerability" form, and that form was switched off for the repository when the audit checked on 14 and 15 December 2026. So the audit reported the issue in public, as [Nio692001/qubes-bsd-guests#1](https://github.com/Nio692001/qubes-bsd-guests/issues/1), on 15 December 2026. It had no reply on 18 December 2026.
+
+On 17 December 2026 the project published tester drop 2.2 ([commit `59a7bd8d3d`](https://github.com/Nio692001/qubes-bsd-guests/commit/59a7bd8d3d)). Its README still lists OpenBSD as "8.0, errata up to 035", its image build recipe has no `syspatch` line, and its tester guide still leaves `syspatch` to the user in the template. The audit didn't install drop 2.2.
 
 Three separate changes would address this. None of them was built or tested here.
 

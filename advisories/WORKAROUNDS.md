@@ -10,7 +10,7 @@ This audit used third-party AI services ([disclosure guidance](../SECURITY.md)).
 
 ## Install the official updates first
 
-On 17 December 2026 the dom0 `current` repository, which a normal update of dom0 uses, had `xen-hypervisor` 4.19.6-7 of QSB-126 and `qubes-gui-daemon` 4.3.20 of QSB-127 and QSB-128. The kernel updates of QSB-129 and the Xen updates of QSB-130 and QSB-131 were only in the `security-testing` and `current-testing` repositories. The bulletins warn that testing packages arrive sooner but may have more bugs. If these repositories are disabled in dom0, name one of them for the update, here `qubes-dom0-security-testing`:
+On 18 December 2026 the default dom0 repository, `current`, had `xen-hypervisor` 4.19.6-7 of QSB-126 and `qubes-gui-daemon` 4.3.20 of QSB-127 and QSB-128. The kernel updates of QSB-129, the Xen updates of QSB-130 and QSB-131, and the GUI daemon 4.3.21 of QSB-132 were only in the `security-testing` and `current-testing` repositories. The bulletins warn that testing packages arrive sooner but may have more bugs. If these repositories are disabled in dom0, name one of them for the update, here `qubes-dom0-security-testing`:
 
 ```bash
 sudo qubes-dom0-update --enablerepo=qubes-dom0-security-testing
@@ -24,7 +24,8 @@ That command updates only dom0. For template testing repositories, see [how to e
 | [QSB-126](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-126-2026.txt): `xen-hypervisor` 4.19.6-7. Restart dom0. | XSA-543 in [0E](#0e-other-xen-bugs-and-the-december-xen-advisories) | [0G](#0g-xen-keeps-a-freed-memory-page-mapped-for-a-device-model-stubdomain) and the other Xen items |
 | [QSB-130](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-130-2026.txt): `xen-hypervisor` 4.19.6-8, which also has the fix of QSB-126. Restart dom0. | XSA-537 and XSA-538, not described on this page | [0G](#0g-xen-keeps-a-freed-memory-page-mapped-for-a-device-model-stubdomain) and the other Xen items |
 | [QSB-131](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-131-2026.txt): `xen-hypervisor` 4.19.6-9, which also has the fixes of QSB-126 and QSB-130. Restart dom0. | XSA-552 in [0D](#0d-two-xen-candidates-fpu-emulation-on-amd-and-the-vcpu-time-area) | [0G](#0g-xen-keeps-a-freed-memory-page-mapped-for-a-device-model-stubdomain) and the other Xen items |
-| [QSB-128](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-128-2026.txt) and [QSB-127](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-127-2026.txt): `qubes-gui-daemon` 4.3.20, in dom0 and in the template of an interface qube if you use one. Restart your qubes. | [2](#2-no-colored-border-on-small-popup-windows) and most of [12](#12-clipboard-copy-again-before-every-paste) | [18.2](#182-a-qube-can-hide-its-name-and-three-sides-of-its-window-frame), and one clipboard case in 12 |
+| [QSB-128](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-128-2026.txt) and [QSB-127](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-127-2026.txt): `qubes-gui-daemon` 4.3.20, in dom0 and in the template of an interface qube if you use one. Restart your qubes. | [2](#2-no-colored-border-on-small-popup-windows) and most of [12](#12-clipboard-copy-again-before-every-paste) | [18.2](#182-a-qube-can-hide-its-name-and-three-sides-of-its-window-frame), which QSB-132 fixes, and one clipboard case in 12 |
+| [QSB-132](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-132-2026.txt): `qubes-gui-daemon` 4.3.21 in dom0, which also has the fixes of QSB-127 and QSB-128. Log out of dom0 and back in. | [18.2](#182-a-qube-can-hide-its-name-and-three-sides-of-its-window-frame) | One clipboard case in [12](#12-clipboard-copy-again-before-every-paste) |
 
 After the update, check `rpm -q xen-hypervisor` and restart dom0.
 
@@ -457,7 +458,7 @@ Once `rpm -q qubes-gui-daemon` shows 4.3.20 or later, put back the value you wro
 qvm-features -D untrusted gui-override-redirect
 ```
 
-Otherwise set the value again with `qvm-features <qube> gui-override-redirect <value>`, with `''` for an empty value. Then restart the qube. Keep the setting for untrusted qubes if you also want protection from [18.2](#182-a-qube-can-hide-its-name-and-three-sides-of-its-window-frame), which 4.3.20 does not fix.
+Otherwise set the value again with `qvm-features <qube> gui-override-redirect <value>`, with `''` for an empty value. Then restart the qube. Keep the setting for untrusted qubes if you also want protection from [18.2](#182-a-qube-can-hide-its-name-and-three-sides-of-its-window-frame) until 4.3.21 is installed, because 4.3.20 does not fix it.
 
 Removing the feature was run on a test qube that had no value before ([record](../proofs/faycalbaklouti__qubes-os-security-lab__workarounds-undo-steps/README.md)). Only the feature value was checked there, because that test system had no GUI daemon file for the qube. Setting an earlier value again was not tested.
 
@@ -1327,7 +1328,7 @@ If you use sops with classic Split-GPG, every sops encryption plants trust in th
 
 Run the check in the vault again, after the same two GnuPG commands. It may print only keys that you trust on purpose through a `trusted-key` line, and signatures made with a reset key are reported as `TRUST_UNDEFINED` again.
 
-There is no safe way to test the memory bug on your own vault. Use the version instead: in the vault, run `rpm -q qubes-gpg-split` or `dpkg -l qubes-gpg-split`. Version 2.0.87 has the bug, and 2.0.88 has the fix. On 15 December 2026 the Fedora 44 `current` repository still had 2.0.87, and `current-testing` had 2.0.89.
+There is no safe way to test the memory bug on your own vault. Use the version instead: in the vault, run `rpm -q qubes-gpg-split` or `dpkg -l qubes-gpg-split`. Version 2.0.87 has the bug, and 2.0.88 has the fix. On 18 December 2026 the Fedora 44 `current` repository had 2.0.89, so a normal update of a Fedora 44 template installs the fix.
 
 ### Undo
 
@@ -1336,6 +1337,8 @@ If you reset a key that you do trust, set its trust again with the trust command
 ### Permanent fix
 
 Issue [`#11398`](https://github.com/QubesOS/qubes-issues/issues/11398) is open, with our patch linked. A one-commit version of that patch refuses `--trusted-key`. Rebuilt on upstream 2.0.89, it was tested live on bare metal: the vault refused the option, also from an unpatched client. Signing, encryption, `git commit -S` and sops through the wrapper kept working ([proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/be0f65d1017cbe70dd27891d4e2fac7c36bfb9d2/proofs/QubesOS__qubes-app-linux-split-gpg__trusted-key/README.md)).
+
+The pull request [`qubes-app-linux-split-gpg#125`](https://github.com/QubesOS/qubes-app-linux-split-gpg/pull/125) of 17 December 2026 refuses the option in both the backend and the client. It has no review yet. Unlike the patch above, it leaves the wrapper unchanged, so sops can no longer encrypt through the wrapper, while decryption keeps working ([record](../proofs/QubesOS__qubes-app-linux-split-gpg__disallow-trusted-key/README.md)).
 
 The older form is commits 1 and 2 of [`s6 …split-gpg-main.patch`](../patches/verified/saturation/s6-ipc-unpacker-usb-auth/qubes-app-linux-split-gpg-main.patch), the same changes as [`qubes-app-linux-split-gpg.patch`](../patches/qubes-app-linux-split-gpg.patch). They refuse `--trusted-key`. As `--trust-model` they accept only the values always, direct and auto. Those commits were not run live.
 
@@ -1364,7 +1367,7 @@ In dom0, run `rpm -q qubes-gui-dom0 qubes-gui-daemon`. Versions older than 4.3.2
 
 ### Workaround
 
-Install 4.3.20 or later in dom0, and in the template of an interface qube if you use one, then restart your qubes. On 15 December 2026 the dom0 package of that version was in `security-testing` and `current-testing` only. [Install the official updates first](#install-the-official-updates-first) shows how to name a testing repository in dom0, and links the steps for a template.
+Install 4.3.20 or later in dom0, and in the template of an interface qube if you use one, then restart your qubes. On 18 December 2026 the stable `current` repository had 4.3.20 for dom0, so a normal update installs it. [Install the official updates first](#install-the-official-updates-first) links the steps for a template.
 
 No setting closes this. Three habits remove what the attack needs:
 
@@ -1465,7 +1468,7 @@ Change the word back to `allow` in the same line and run the lint command again.
 
 #### Permanent fix
 
-PR [`qubes-anaconda-addon#30`](https://github.com/QubesOS/qubes-anaconda-addon/pull/30) for issue [#11408](https://github.com/QubesOS/qubes-issues/issues/11408) is open. With the fix, the same install gave `deny` with the box unticked and still `allow` with the box ticked (same record). The earlier [`qubes-anaconda-addon.patch`](../patches/qubes-anaconda-addon.patch) in this repository fixes the same choice.
+PR [`qubes-anaconda-addon#30`](https://github.com/QubesOS/qubes-anaconda-addon/pull/30) was merged on 16 December 2026 and closed issue [#11408](https://github.com/QubesOS/qubes-issues/issues/11408). The package is in the R4.4 development testing repository, and there is no R4.3 package yet. With the fix, the same install gave `deny` with the box unticked and still `allow` with the box ticked (same record). The earlier [`qubes-anaconda-addon.patch`](../patches/qubes-anaconda-addon.patch) in this repository fixes the same choice.
 
 ### 14.2 Optional: keep trusted qubes off shared E-core clusters
 
@@ -1844,7 +1847,7 @@ This was run on a test qube. As PVH it had no device-model stubdomain, and after
 
 ### <a id="182-a-qube-hiding-its-name-and-three-sides-of-its-window-frame-p4-01"></a><a id="182-a-qube-hiding-its-window-title"></a>18.2 A qube can hide its name and three sides of its window frame
 
-A compromised qube can make one of its own windows cover the `[qube-name]` text in its title bar and the colored frame on the left, right and bottom. Only a thin band in the color of the qube stays visible at the top. Every qube with a GUI is affected unless these popup windows are switched off for it. Version 4.3.20 of `qubes-gui-daemon`, the QSB-128 update, does not fix this.
+A compromised qube can make one of its own windows cover the `[qube-name]` text in its title bar and the colored frame on the left, right and bottom. Only a thin band in the color of the qube stays visible at the top. Every qube with a GUI is affected unless these popup windows are switched off for it. Version 4.3.21 of `qubes-gui-daemon` fixes this ([QSB-132](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-132-2026.txt)). Version 4.3.20, the QSB-128 update, does not.
 
 This was shown live on the default Xfce desktop with versions 4.3.18 and 4.3.20, with lab assistance. On each version, 5 of 5 windows were faulty ([Trace 42](../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.txt), and [Trace 43](../traces/43-live-gui-v4320-qsb128-border-workaround-and-p402-workarea.txt), part B). Details: [`08-MEDIUM`](01-in-qubes-threat-model-qsb/08-MEDIUM-gui-daemon-override-redirect-three-side-frame-clip-and-qube-name-cover.md).
 
@@ -1860,11 +1863,13 @@ for vm in $(qvm-ls --raw-list | grep -vx dom0); do
 done
 ```
 
-A qube is exposed unless its own line says `disabled`, or its line says "not set" and the default of its interface qube is `disabled`. The block prints the default of dom0, which is the interface qube of every qube unless you use another one. No `qubes-gui-daemon` package had a fix on 15 December 2026. The newest was 4.3.20, in the dom0 testing repositories, and the fix PR was open.
+A qube is exposed unless its own line says `disabled`, or its line says "not set" and the default of its interface qube is `disabled`. The block prints the default of dom0, which is the interface qube of every qube unless you use another one. If `rpm -q qubes-gui-daemon` prints 4.3.21 or later and you logged out of dom0 and back in after the update, the fix of QSB-132 is in effect. On 18 December 2026 that version was only in the dom0 testing repositories, `security-testing` and `current-testing`.
 
 The loop hides error messages, and a read that fails prints "not set" too. The global line shows its errors, but it prints its fallback after an error as well. So before you change anything, confirm each "not set" without the fallback. For the global line, run `qvm-features dom0 gui-default-override-redirect`, and for a qube `qvm-features <qube> gui-override-redirect`. If the feature isn't set, each prints nothing and no error and exits with status 1. An empty line with status 0 means an empty value. Keep only results without an error for the Undo part. For a running qube, the `grep` line of the Verify part shows the value that its GUI daemon uses.
 
 #### Workaround
+
+Install `qubes-gui-daemon` 4.3.21 or later in dom0, then log out of dom0 and back in. [Install the official updates first](#install-the-official-updates-first) shows how to name a testing repository. Until then, use the setting below.
 
 Keep the output of the check above, so that you can put the old values back. Then, in dom0:
 
@@ -1893,13 +1898,13 @@ The second line is what Trace 42 shows for run 5 and Trace 43 for run B2. The fe
 
 #### Undo
 
-Wait until a `qubes-gui-daemon` release with the fix is installed. Version 4.3.20 doesn't have it. Then put back, in dom0, the values that the check printed before you changed them. For a qube whose line said "not set", run `qvm-features --unset <qube> gui-override-redirect`. For a qube that had a value, set it again with `qvm-features <qube> gui-override-redirect <value>`, with `''` for an empty value. If you used the global form and the default was not set before, remove it with `qvm-features --unset dom0 gui-default-override-redirect`. If it had a value, set that value again. Then restart the qubes you changed.
+Wait until `qubes-gui-daemon` 4.3.21 or later is installed and you have logged out of dom0 and back in. Then put back, in dom0, the values that the check printed before you changed them. For a qube whose line said "not set", run `qvm-features --unset <qube> gui-override-redirect`. For a qube that had a value, set it again with `qvm-features <qube> gui-override-redirect <value>`, with `''` for an empty value. If you used the global form and the default was not set before, remove it with `qvm-features --unset dom0 gui-default-override-redirect`. If it had a value, set that value again. Then restart the qubes you changed.
 
 Unsetting the feature of one qube was run on a test qube with `-D`, which is the same option as `--unset` ([record](../proofs/faycalbaklouti__qubes-os-security-lab__workarounds-undo-steps/README.md)). Only the feature value was checked there. The global form was not tested, and neither was setting an earlier value again.
 
 #### Permanent fix
 
-PR [`qubes-gui-daemon#193`](https://github.com/QubesOS/qubes-gui-daemon/pull/193) for issue [#11351](https://github.com/QubesOS/qubes-issues/issues/11351) is open. The maintainers labeled the issue `security`. Built as packages, the fix was run on bare-metal Qubes OS 4.3.2: 5 of 5 windows were faulty without it and 0 of 5 with it ([record](../proofs/QubesOS__qubes-gui-daemon__193/README.md)).
+The 4.3.21 package is the fix ([QSB-132](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-132-2026.txt)). marmarek merged PR [`qubes-gui-daemon#193`](https://github.com/QubesOS/qubes-gui-daemon/pull/193) on 17 December 2026, and issue [#11351](https://github.com/QubesOS/qubes-issues/issues/11351) is closed. Built as packages, the fix was run on bare-metal Qubes OS 4.3.2: 5 of 5 windows were faulty without it and 0 of 5 with it ([record](../proofs/QubesOS__qubes-gui-daemon__193/README.md)).
 
 The patch is commit 1/2 of [`p4-gui-x11/`](../patches/verified/post-saturation/p4-gui-x11/README.md). It was run live before and after in Trace 42, with lab assistance, on 4.3.18 and 4.3.20 builds, and two models reviewed the code. It needs a rebuilt `qubes-gui-daemon`.
 
@@ -2755,7 +2760,7 @@ Shut such qubes down before you change `default_netvm` too. That order was not r
 
 #### Permanent fix
 
-PR [qubes-core-admin#1029](https://github.com/QubesOS/qubes-core-admin/pull/1029) is open. It answers the user report [qubes-issues#6829](https://github.com/QubesOS/qubes-issues/issues/6829).
+No fix is merged yet. After marmarek asked for a fix in libxl and the stubdomain, the pull requests [qubes-vmm-xen#231](https://github.com/QubesOS/qubes-vmm-xen/pull/231) and [qubes-vmm-xen-stubdom-linux#78](https://github.com/QubesOS/qubes-vmm-xen-stubdom-linux/pull/78) went out on 16 December 2026, and neither has a review yet. [qubes-core-admin#1029](https://github.com/QubesOS/qubes-core-admin/pull/1029) now holds regression tests for the change. With builds of both pull requests, the test that switches a running HVM with an emulated network card passed, and it failed on stock packages ([record](../proofs/QubesOS__qubes-core-admin__netvm-change-tests/README.md)). They answer the user report [qubes-issues#6829](https://github.com/QubesOS/qubes-issues/issues/6829).
 
 ### 25.4 RemoteVM calls sent to another RemoteVM
 

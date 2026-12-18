@@ -74,7 +74,7 @@ With the complete change tested in this audit, every probe exited with 0. These 
 
 ## Fix state
 
-On 15 December 2026 the qubes-mcp repository had no issue or pull request about this, and its `main` branch was still version 1.2.0. This tracker has no record of a report to the project.
+On 15 December 2026 the qubes-mcp repository had no issue or pull request about this, and its `main` branch was still version 1.2.0. This audit reported it on 17 December 2026 as [alex-schose/qubes-mcp#4](https://github.com/alex-schose/qubes-mcp/issues/4), and there is no reply yet.
 
 The audit tested two changes of the policy file. Both are kept in the proof folder as unreviewed diffs.
 

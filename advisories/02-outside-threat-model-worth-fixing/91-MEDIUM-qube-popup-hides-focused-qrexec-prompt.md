@@ -8,7 +8,7 @@ Security grounds: the attacker is a compromised qube that starts a qrexec call, 
 | **Affected version** | Qubes OS 4.3.2 with Xfce, the default desktop, with `qubes-gui-daemon` 4.3.20, `qubes-core-qrexec-dom0` 4.3.15 and `xfwm4` 4.18.0 in dom0. KDE Plasma has its own [advisory 90][adv90], and the [audit notes][notes] cover i3, AwesomeWM and an interface qube. Other versions were not tested. |
 | **How it was proven** | Live: the same scripted test ran on Qubes OS 4.3.2 on bare metal and in a KVM virtual machine. The [proof][proof] has the per-trial logs, two full-screen captures and the scripts. |
 | **Verified fix** | None. Turning popups off for the qube kept the prompt in view in 10 of 10 trials (see [Workaround](#workaround)). |
-| **Upstream** | Not reported separately. It is a case of the open feature request [qubes-issues#6768][i6768], "Forbid qube windows from overlaying trusted menus". |
+| **Upstream** | Reported on 17 December 2026 as a [comment][c6768-report] on the open feature request [qubes-issues#6768][i6768], "Forbid qube windows from overlaying trusted menus". The same day marmarek [answered][c6768-answer] that restarting the prompt's one-second wait whenever a qube window covers it "probably would be a better approach". |
 
 ## Impact
 
@@ -109,6 +109,8 @@ The audit also ran the test on i3, AwesomeWM and an interface qube, and once thr
 [notes-prs]: ../../docs/audits/exp-u50-2026-12-14.md#what-the-second-check-changed
 [adv90]: 90-MEDIUM-OPTIN-kde-plasma-dom0-qube-popup-hides-focused-qrexec-prompt.md
 [i6768]: https://github.com/QubesOS/qubes-issues/issues/6768
+[c6768-report]: https://github.com/QubesOS/qubes-issues/issues/6768#issuecomment-7793523233
+[c6768-answer]: https://github.com/QubesOS/qubes-issues/issues/6768#issuecomment-7802721912
 [agent-target]: https://github.com/QubesOS/qubes-core-qrexec/blob/af105736920a03d5ad1baa4c0406c67578404d20/qrexec/tools/qrexec_policy_agent.py#L420
 [agent-guard]: https://github.com/QubesOS/qubes-core-qrexec/blob/af105736920a03d5ad1baa4c0406c67578404d20/qrexec/tools/qrexec_policy_agent.py#L304-L349
 [agent-focus]: https://github.com/QubesOS/qubes-core-qrexec/blob/af105736920a03d5ad1baa4c0406c67578404d20/qrexec/tools/qrexec_policy_agent.py#L315-L322

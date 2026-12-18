@@ -83,7 +83,7 @@ ai-hub-lc netvm='' tags=['ai-managed', 'audiovm-dom0', 'created-by-dom0', 'guivm
 
 ## Fix state
 
-On 15 December 2026 the qubes-mcp repository had no issue or pull request about this, and its `main` branch was still version 1.2.0. This tracker has no record of a report to the project.
+On 15 December 2026 the qubes-mcp repository had no issue or pull request about this, and its `main` branch was still version 1.2.0. This audit reported it on 17 December 2026 as [alex-schose/qubes-mcp#2](https://github.com/alex-schose/qubes-mcp/issues/2), and there is no reply yet.
 
 The audit tested one possible change, kept in the proof folder as an unreviewed diff. With it, the clone that the hub makes of a lead starts with no net qube. In normal mode, the only mode tested, the service also refuses to clone the lead of an anonymous project. The bypass was gone on both systems and nine normal-use checks passed. The bypass came back when the change was removed. The after-runs used the first patch set, this change together with the four others of the audit. The diff applies alone to v1.2.0 but was not run alone.
 

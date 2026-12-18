@@ -12,7 +12,7 @@ No Xen release has a fix, and no workaround was tested ([Workaround](#workaround
 | **Affected version** | Qubes OS 4.3.2 with `xen-hypervisor-4.19.6-7.fc41`, tested. Xen 4.22.0 and upstream `staging` at `e1b61f9f54f7` (14 December 2026) have the same code, by source reading. |
 | **How it was proven** | Live on a Qubes OS 4.3.2 test system nested under KVM with emulated VT-d: the shipped hypervisor crashed from both default qubes. Xen built from source crashed the same way in debug and release builds. Bare metal wasn't tested. |
 | **Verified fix** | None released. In test builds, a change that frees descriptors only after an RCU grace period ran without a crash. |
-| **Upstream** | Xen bug report written without a patch, not yet sent. |
+| **Upstream** | Bug report without a patch, sent to the Xen security team on 17 December 2026. No reply yet. |
 
 See the [proof][proof], the [runs on Xen built from source][src] and the [audit notes][notes].
 

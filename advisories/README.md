@@ -11,12 +11,12 @@ Install the [official Qubes updates][readme-1a] first, then [check your system a
 | Folder | What it holds |
 |---|---|
 | [`01` Qubes threat-model reports][adv-01] | 9 reports: effects shown live on Qubes OS 4.3.2 in a default or very common setup |
-| [`02` Outside folder 01: hardening and opt-in][adv-02] | 76 reports: hardening bugs outside the threat model, opt-in components and other findings excluded from folder `01`. |
+| [`02` Outside folder 01: hardening and opt-in][adv-02] | 87 reports: hardening bugs outside the threat model, opt-in components and other findings excluded from folder `01`. |
 | [`03` Community VPN guides and custom VPN qubes][adv-03] | 3 reports: leak audits of popular Qubes Forum guides, with fail-closed reference configurations |
-| [`04` Community projects][adv-04] | 4 reports: security findings in community projects that run on Qubes OS, rated under each project's own trust model |
+| [`04` Community projects][adv-04] | 11 reports: security findings in community projects that run on Qubes OS, rated under each project's own trust model |
 | [Retracted reports][adv-retracted] | 7 former advisories |
 
-Counts as of 16 December 2026.
+Counts as of 18 December 2026.
 
 ### Folder 01: Qubes threat-model reports
 
@@ -40,7 +40,7 @@ The [pre-fix Qubes 4.3.2 traces][traces] list the package versions tested. The f
 
 This folder holds hardening bugs outside the Qubes threat model, and issues inside it whose evidence or impact falls short of folder `01`. Some reports passed all three checks for folder `01` but stayed here after review. The [precedent mapping][readme-map] explains why. Placement reflects this repository's criteria, not Qubes' assessment: QSB-127 covers [04-MEDIUM][a2-04]. Examples are the [QubesDB header leak from dom0 userspace][a2-18], the [firewall lag of preloaded disposables][a2-01], the [app-icon path traversal][a2-21], and memory-safety bugs in the GUI, audio, `qrexec` and kernel code. The [Xen IO-APIC crash][a2-45] lets a compromised HVM qube stop the whole computer, is rated HIGH as an upstream Xen denial of service, and was shown only in an isolated nested-Xen test machine.
 
-Five reports were added on 15 December: [67-LOW][a2-67-low], [67-MEDIUM-OPTIN][a2-67-medium], [69-LOW-OPTIN][a2-69], [75-LOW][a2-75] and [76-MEDIUM-OPTIN][a2-76]. Seven more were added on 16 December: [66-MEDIUM][a2-66], [77-LOW][a2-77], [78-LOW][a2-78], [79-LOW-UPSTREAM][a2-79], [80-HIGH-UPSTREAM][a2-80], [81-HIGH-UPSTREAM][a2-81] and [82-LOW-OPTIN-UPSTREAM][a2-82].
+Five reports were added on 15 December: [67-LOW][a2-67-low], [67-MEDIUM-OPTIN][a2-67-medium], [69-LOW-OPTIN][a2-69], [75-LOW][a2-75] and [76-MEDIUM-OPTIN][a2-76]. Sixteen more were added on 16 December: [66-MEDIUM][a2-66], [77-LOW][a2-77], [78-LOW][a2-78], [79-LOW-UPSTREAM][a2-79], [80-HIGH-UPSTREAM][a2-80], [81-HIGH-UPSTREAM][a2-81], [82-LOW-OPTIN-UPSTREAM][a2-82], [83-MEDIUM][a2-83], [84-LOW-OPTIN][a2-84], [85-MEDIUM][a2-85], [86-LOW][a2-86], [87-LOW][a2-87-low], [87-MEDIUM-OPTIN][a2-87-medium], [88-LOW-OPTIN][a2-88], [89-LOW-OPTIN][a2-89] and [90-MEDIUM-OPTIN][a2-90]. [91-MEDIUM][a2-91] followed on 17 December and [92-LOW-OPTIN][a2-92] on 18 December. The [folder index][adv-02] describes each.
 
 Each report's proof section distinguishes live tests, harness runs and source review. For bugs within one qube, note that `%qubes` members already have passwordless root for all commands in a default dom0 and qubes with passwordless root (`NOPASSWD: ALL` in `/etc/sudoers.d/qubes`).
 
@@ -52,7 +52,7 @@ Evidence and fixes: live packet captures of the VPN and `sys-dns` setups, the [f
 
 ### Folder 04: community projects
 
-Added on 15 December 2026, this folder covers third-party and community projects, not Qubes OS itself. All three [qubes-mcp][qubes-mcp] 1.2.0 findings were shown live on bare-metal Qubes OS 4.3.2 and remained unfixed upstream on 15 December 2026. [01-MEDIUM][a4-01] covers the first two tester drops of the community OpenBSD 8.0 template, which lack OpenBSD's fix for a DNS resolver buffer overflow. Earlier findings in community projects are in folder `02` and on the audit pages that the [folder 04 index][adv-04] links.
+Added on 15 December 2026, this folder covers third-party and community projects, not Qubes OS itself. All three [qubes-mcp][qubes-mcp] 1.2.0 findings were shown live on bare-metal Qubes OS 4.3.2 and were reported to the project on 17 December 2026. [01-MEDIUM][a4-01] covers the first two tester drops of the community OpenBSD 8.0 template, which lack OpenBSD's fix for a DNS resolver buffer overflow. Seven more reports followed on 16 to 18 December, about SeaBIOS, qubes-salt-config, qubes-air, the fwupd Qubes tools, Heads, SecureDrop Workstation and virglrenderer. The [folder 04 index][adv-04] lists all eleven with their fix state. Earlier findings in community projects are in folder `02` and on the audit pages linked from that index.
 
 ### Retracted reports
 
@@ -62,7 +62,7 @@ The seven retracted advisories are: `00b`, `00c`, `00e`, `00f`, `03` and `06` fr
 
 No. With the verified patches applied, all 31 suites report `PC_CONTROLLED = 0` in the tested models and binaries. [Trace 46][t46] and [Trace 47][t47] of 9 and 10 December record those runs. They cover the findings analyzed in the 73 advisories then available: 66 in folders `01` to `03` and 7 later retracted. Before patching, cross-boundary control of the CPU instruction pointer (`PC` / `RIP`) was not observed in 69 of those 73 advisories.
 
-Each of the 66 older reports links to its check using standalone C and Python harnesses and ELF disassembly. The 26 reports added after those runs have no such check: [05-HIGH][a1-05h], Advisories 57 to 65, the twelve reports of 15 and 16 December in folder `02`, and the four of folder `04`. See the [runnable suite][pc-suite] and [full ledger][pc-ledger] for the 12 mechanisms `M1` to `M12`. The four advisories with a pre-fix path are:
+Each of the 66 older reports links to its check using standalone C and Python harnesses and ELF disassembly. The 44 reports added after those runs have no such check: [05-HIGH][a1-05h], Advisories 57 to 65, the 23 reports of 15 to 18 December in folder `02`, and the eleven of folder `04`. See the [runnable suite][pc-suite] and [full ledger][pc-ledger] for the 12 mechanisms `M1` to `M12`. The four advisories with a pre-fix path are:
 
 | Advisory | Pre-fix path, and how far it was tested |
 |---|---|
@@ -109,7 +109,7 @@ Read [WITHDRAWN.md][withdrawn] before you test any diff. Check the [maintainer t
 
 ## Official Qubes bulletins that match these reports
 
-The Qubes Security Team has published QSB-001 to QSB-130 in `qubes-secpack`, whose main branch was at `030c4f22` on 15 December 2026. Five bulletins match these reports:
+The Qubes Security Team has published QSB-001 to QSB-132 in `qubes-secpack`, whose main branch was at `32b11ee` on 18 December 2026. Seven bulletins match these reports:
 
 | Bulletin | What it matches here |
 |---|---|
@@ -118,6 +118,8 @@ The Qubes Security Team has published QSB-001 to QSB-130 in `qubes-secpack`, who
 | [QSB-128][qsb-128] | The window-border bypass of `#11316` ([02-HIGH][a1-02]). It credits faycalbaklouti. |
 | [QSB-129][qsb-129] | XSA-544 and XSA-546. It fixes the bugs in [01-HIGH][a1-01] and [06-MEDIUM][a1-06]. Both Qubes issues, `#11315` and `#11328`, are closed as completed. This audit claims no credit. |
 | [QSB-130][qsb-130] | XSA-537 and XSA-538, found by the Xen Project and described in [80-HIGH-UPSTREAM][a2-80] and [81-HIGH-UPSTREAM][a2-81]. |
+| [QSB-131][qsb-131] | XSA-552, the race on the vCPU time area that patch `11327-02` fixes ([retracted 00c][ar-00c]). |
+| [QSB-132][qsb-132] | The title-bar and frame cover of `#11351` ([08-MEDIUM][a1-08]), fixed in `qubes-gui-daemon` 4.3.21. |
 
 Other close precedents include:
 
@@ -231,7 +233,7 @@ Four reports joined folder `02`: [59-HIGH-SIBLING][a2-59] (Heads boot media), [6
 <details>
 <summary>12 December 2026: three more reports, and six open upstream pull requests checked live</summary>
 
-Folder `02` gained three reports with 24 patches in [`final-completion-20261212/`][p-final]. [63-MEDIUM][a2-63] covers the Qubes ISO builder installing unverified cached templates ([#11391][i11391], closed as completed and reopened on 15 December) and `qvm-create-windows-qube` verifying the wrong commit ([#11392][i11392]). [64-HIGH-COMMUNITY][a2-64] covers community dom0 and Windows tools. [65-MEDIUM][a2-65] covers the Whonix Windows installer, Kicksecure, GRUB, TrenchBoot, TrouSerS and C QA fixes.
+Folder `02` gained three reports with 24 patches in [`final-completion-20261212/`][p-final]. [63-MEDIUM][a2-63] covers the Qubes ISO builder installing unverified cached templates ([#11391][i11391], reopened on 15 December and closed on 16 December by the fix in `qubes-builderv2#275`) and `qvm-create-windows-qube` verifying the wrong commit ([#11392][i11392]). [64-HIGH-COMMUNITY][a2-64] covers community dom0 and Windows tools. [65-MEDIUM][a2-65] covers the Whonix Windows installer, Kicksecure, GRUB, TrenchBoot, TrouSerS and C QA fixes.
 
 Refuted: the `derivative-maker` security claim, and the Mullvad IPv6 failure of `qubes-formulas` on 4.3.2. The `liteqube` UDP leak is already fixed by its maintainer's open PR.
 
@@ -312,6 +314,17 @@ Bare-metal [Trace 66][t66] checks six open upstream pull requests live, with [`q
 [a2-80]: 02-outside-threat-model-worth-fixing/80-HIGH-UPSTREAM-xen-xsa-537-iommu-flush-pci-qubes.md
 [a2-81]: 02-outside-threat-model-worth-fixing/81-HIGH-UPSTREAM-xen-xsa-538-amd-npt-gfn-truncation.md
 [a2-82]: 02-outside-threat-model-worth-fixing/82-LOW-OPTIN-UPSTREAM-xen-xsa-534-and-xsa-540-non-default-hosts.md
+[a2-83]: 02-outside-threat-model-worth-fixing/83-MEDIUM-qubes-manager-qube-text-images-decoded-in-dom0.md
+[a2-84]: 02-outside-threat-model-worth-fixing/84-LOW-OPTIN-sys-gui-keeps-global-admin-write-access.md
+[a2-85]: 02-outside-threat-model-worth-fixing/85-MEDIUM-xen-msix-descriptor-race-crashes-host.md
+[a2-86]: 02-outside-threat-model-worth-fixing/86-LOW-xen-msix-stale-entry-after-forced-pci-detach.md
+[a2-87-low]: 02-outside-threat-model-worth-fixing/87-LOW-xen-msi-enable-leaves-next-qube-without-msix.md
+[a2-87-medium]: 02-outside-threat-model-worth-fixing/87-MEDIUM-OPTIN-qubes-ansible-restored-disp-mgmt-qube-gets-root.md
+[a2-88]: 02-outside-threat-model-worth-fixing/88-LOW-OPTIN-qubes-ansible-collections-split-gpg-import-without-prompt.md
+[a2-89]: 02-outside-threat-model-worth-fixing/89-LOW-OPTIN-limited-gui-domain-sees-names-and-activity-of-other-qubes.md
+[a2-90]: 02-outside-threat-model-worth-fixing/90-MEDIUM-OPTIN-kde-plasma-dom0-qube-popup-hides-focused-qrexec-prompt.md
+[a2-91]: 02-outside-threat-model-worth-fixing/91-MEDIUM-qube-popup-hides-focused-qrexec-prompt.md
+[a2-92]: 02-outside-threat-model-worth-fixing/92-LOW-OPTIN-limited-gui-domain-can-assign-dom0-pci-devices.md
 [a3-03]: 03-community-vpn-guides-leaks/03-MEDIUM-user-created-vpn-qube-upstream-forwarding.md
 [a1-00a]: 01-in-qubes-threat-model-qsb/00a-HIGH-xen-ioreq-p2m-host-page-uaf.md
 [a1-05h]: 01-in-qubes-threat-model-qsb/05-HIGH-pacat-simple-vchan-mic-detach-eavesdropping.md
@@ -369,6 +382,8 @@ Bare-metal [Trace 66][t66] checks six open upstream pull requests live, with [`q
 [qsb-128]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-128-2026.txt
 [qsb-129]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-129-2026.txt
 [qsb-130]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-130-2026.txt
+[qsb-131]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-131-2026.txt
+[qsb-132]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-132-2026.txt
 
 <!-- Patches -->
 [p-core-python]: ../patches/verified/core-python/README.md

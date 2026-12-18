@@ -67,7 +67,7 @@ Boot an image with an added payload and a fresh TPM, and compare its PCRs with t
 
 ## Fix state
 
-On 16 December 2026, SeaBIOS `master` was still at `28aa4634`. On 15 December the verification found no change on the SeaBIOS list or on Gerrit that measures these payloads. The open SeaBIOS change [96058](https://review.coreboot.org/c/seabios/+/96058) keeps the event log of coreboot and doesn't measure payloads. This tracker has no record of a report to SeaBIOS.
+On 16 December 2026, SeaBIOS `master` was still at `28aa4634`. On 15 December the verification found no change on the SeaBIOS list or on Gerrit that measures these payloads. The open SeaBIOS change [96058](https://review.coreboot.org/c/seabios/+/96058) keeps the event log of coreboot and doesn't measure payloads. This audit reported it to the [SeaBIOS list](https://mail.coreboot.org/archives/list/seabios@seabios.org/thread/A4KWOTDXN5VUJDGE5O27YZUI6IXYJWBJ/) on 17 December 2026, tagged `[sec:low]`, and there is no reply yet.
 
 ## Evidence
 

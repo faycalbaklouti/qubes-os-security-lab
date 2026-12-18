@@ -53,7 +53,7 @@ The device shouldn't show `sd-devices` in the last column. The [lab log][f04] sh
 
 ## Fix state
 
-On 16 December 2026, the main branch of SecureDrop Workstation, at `979de2f5`, had the same attach service and Salt states. No upstream issue or pull request was about this. The project's [SECURITY.md][secmd] asks for private reports to security@freedom.press, not public issues. No report had been sent from this tracker by then. A related open issue upstream, [securedrop-workstation#1481][1481], is about rethinking the attach logic for Qubes OS 4.3.
+On 16 December 2026, the main branch of SecureDrop Workstation, at `979de2f5`, had the same attach service and Salt states. No upstream issue or pull request was about this. The project's [SECURITY.md][secmd] asks for private reports to security@freedom.press, not public issues. The report went to security@freedom.press on 17 December 2026, and there is no reply yet. A related open issue upstream, [securedrop-workstation#1481][1481], is about rethinking the attach logic for Qubes OS 4.3.
 
 ## Evidence
 

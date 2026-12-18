@@ -2,18 +2,18 @@
 
 A client qube of classic Split-GPG can make the key vault treat a key in the vault's keyring as ultimately trusted, for every client and across reboots. If you use classic Split-GPG, check who your vault trusts with [WORKAROUNDS.md, section 11][wa11], and move clients to Split-GPG2 where you can.
 
-This audit reports the trust change upstream as a security issue, [qubes-issues#11398][i11398], tagged `[sec:low]`. On 15 December 2026 the issue had no `security` label. The attacker is a qube that your dom0 policy allows to use the vault through `qubes.Gpg`, for example a compromised mail qube. It passes a GnuPG option that the vault should refuse. The vault then reports signatures made with the attacker's key as fully valid, to every client qube. This needs a `qubes.Gpg` policy rule, which Qubes OS 4.3 does not install, and the attacker's key already in the keyring of the vault. The vault must also accept requests from that client: by default it asks the user and then allows the client for 5 minutes. The live test approved both test clients in the vault beforehand.
+This audit reports the trust change upstream as a security issue, [qubes-issues#11398][i11398], tagged `[sec:low]`. On 18 December 2026 the issue had no `security` label. The attacker is a qube that your dom0 policy allows to use the vault through `qubes.Gpg`, for example a compromised mail qube. It passes a GnuPG option that the vault should refuse. The vault then reports signatures made with the attacker's key as fully valid, to every client qube. This needs a `qubes.Gpg` policy rule, which Qubes OS 4.3 does not install, and the attacker's key already in the keyring of the vault. The vault must also accept requests from that client: by default it asks the user and then allows the client for 5 minutes. The live test approved both test clients in the vault beforehand.
 
 On 12 December 2026 it was shown between real qubes on bare-metal Qubes OS 4.3.2 with the shipped package ([proof][proof]). The second review pass had placed this page outside the Qubes threat model on 30 November 2026, before that run. The page stays in this folder so that links to it keep working.
 
 The second bug on this page is a memory bug in the header read. It stays inside the process of one request, nobody demonstrated code execution, and upstream fixed it in version 2.0.88.
 
-| Status | 15 December 2026 |
+| Status | 18 December 2026 |
 |---|---|
 | Severity | MEDIUM for users of classic Split-GPG (`qubes.Gpg`), LOW overall |
-| Threat model | Placed outside on 30 November 2026. This audit tags its report of the trust change `[sec:low]`, and on 15 December 2026 the issue had no `security` label. |
+| Threat model | Placed outside on 30 November 2026. This audit tags its report of the trust change `[sec:low]`, and on 18 December 2026 the issue had no `security` label. |
 | Shown by | Trust change: a test against the real `gpg` binary (GnuPG 2.4.4), then end to end on bare-metal Qubes OS 4.3.2. Memory bug: an AddressSanitizer test harness. It was not attacked live. |
-| Upstream | [qubes-issues#11398][i11398], open. It was filed on 12 December as an issue with the patch linked, without a pull request. |
+| Upstream | [qubes-issues#11398][i11398], open. It was filed on 12 December as an issue with the patch linked. The fix followed on 17 December as the pull request [qubes-app-linux-split-gpg#125][pr125] ([test record][proof-pr125]), with no review yet. |
 | Fix | A patch in this repository, rebuilt on upstream 2.0.88 |
 | Workaround | [WORKAROUNDS.md, section 11][wa11] |
 
@@ -236,6 +236,8 @@ Original first-pass audit notes: [`audit/phase2/split-gpg.md`](../../audit/phase
 
 [wa11]: ../WORKAROUNDS.md#11-split-gpg-check-who-your-vault-trusts
 [i11398]: https://github.com/QubesOS/qubes-issues/issues/11398
+[pr125]: https://github.com/QubesOS/qubes-app-linux-split-gpg/pull/125
+[proof-pr125]: ../../proofs/QubesOS__qubes-app-linux-split-gpg__disallow-trusted-key/README.md
 [patch]: ../../patches/qubes-app-linux-split-gpg.patch
 [proof]: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/be0f65d1017cbe70dd27891d4e2fac7c36bfb9d2/proofs/QubesOS__qubes-app-linux-split-gpg__trusted-key/README.md
 

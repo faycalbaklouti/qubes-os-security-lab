@@ -10,7 +10,7 @@ Qubes OS 4.3.2 doesn't reach this with its own tools. [`qvm-pci detach` leaves t
 | **Affected version** | Qubes OS 4.3.2 with `xen-hypervisor-4.19.6-7.fc41`, tested with `xl` by hand. Xen 4.22.0 and upstream `staging` at `e1b61f9f54f7` (14 December 2026) have the same code, by source reading. |
 | **How it was proven** | Live on a Qubes OS 4.3.2 test system nested under KVM with emulated VT-d, with `sys-usb` as the old owner and dom0 as the new one, plus a negative control. Source builds reproduced it with two HVM guests. |
 | **Verified fix** | None released. A prototype fix stopped the effect in a debug and a release build. |
-| **Upstream** | Xen bug report written without a patch, not yet sent. |
+| **Upstream** | Bug report without a patch, sent to the Xen security team on 17 December 2026. No reply yet. |
 
 See the [proof][proof], the [runs on Xen built from source][src] and the [audit notes][notes].
 

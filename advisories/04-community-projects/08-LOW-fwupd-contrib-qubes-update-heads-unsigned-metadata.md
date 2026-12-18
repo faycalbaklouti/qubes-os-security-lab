@@ -40,7 +40,7 @@ Case B in the [earlier proof][pjcat] builds a jcat file with only a SHA-256 and 
 
 ## Fix state
 
-On 16 December 2026, the main branch of fwupd (585094d5) still accepts a jcat file without a signature. As of 14 December no upstream issue or pull request covered it. This tracker didn't file an issue, because fwupd's issue forms ask the reporter to confirm that no AI agent filed it.
+On 16 December 2026, the main branch of fwupd (585094d5) still accepts a jcat file without a signature. As of 14 December no upstream issue or pull request covered it. This tracker didn't file an issue, because fwupd's issue forms ask the reporter to confirm that no AI agent filed it. On 17 December 2026 the audit sent the fix as the pull request [fwupd/fwupd#11617](https://github.com/fwupd/fwupd/pull/11617), which makes dom0 require a PKCS#7 signature on the metadata ([test record](../../proofs/fwupd__fwupd__qubes-metadata-pkcs7/README.md)). It had no review on 18 December 2026.
 
 ## Evidence
 

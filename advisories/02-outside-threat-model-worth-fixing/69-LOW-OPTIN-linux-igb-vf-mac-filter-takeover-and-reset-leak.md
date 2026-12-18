@@ -8,7 +8,7 @@ An untrusted guest that holds an igb virtual function (VF) can take the host's u
 | Qubes threat model | Not reachable on a default system. Qubes OS 4.3 doesn't support SR-IOV, and dom0 doesn't drive network cards. |
 | Shown | Four kernel runs on an emulated card: stock v6.18.66 and v7.4-rc7, a reference patch and a reverted build. One kernel drove the PF and the VFs, so a VF stood in for the guest. On a nested Qubes OS 4.3.2 system, a separate HVM qube took the PF traffic of dom0 (PF 0 of 3, qube 3 of 3). Another run there showed two filters of one qube reaching the next qube after the pciback reset. |
 | Not shown | Real 82576 or I350 hardware. A repeat of the kernel runs with a separate guest. |
-| Fix | None upstream. No patch has been sent to the igb maintainers. |
+| Fix | None upstream. An RFC patch series went to the igb maintainers and the intel-wired-lan and netdev lists on 17 December 2026. No reply yet. |
 | Proof | [igb runs][igb-proof], [Qubes OS reset path][qubes-proof] |
 
 ## Who is affected

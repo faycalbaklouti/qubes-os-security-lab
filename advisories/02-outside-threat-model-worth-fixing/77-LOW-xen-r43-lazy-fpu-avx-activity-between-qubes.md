@@ -8,10 +8,11 @@ The Qubes OS [Data leaks][leaks] page treats side channels between qubes as a kn
 
 | | |
 |---|---|
-| **Classification** | Folder `02`, LOW (`sec:low`). Only activity shows, no register contents. The observer learns about whichever vCPU ran before it on that core, and the default case on AMD wasn't measured. |
+| **Classification** | Folder `02`, LOW (`sec:low`). Only activity shows, no register contents. The observer learns about whichever vCPU ran before it on that core. The default case on AMD was measured on one bare-metal Zen 5 host. |
 | **Affected** | R4.3 (Xen 4.19.6) on CPUs where Xen chooses lazy switching, which `xl dmesg` shows (see below). Not R4.4: Xen 4.22.0 always switches eagerly. |
 | **How it was proven** | Bare metal: an Intel Xeon E-2386G with KSM off, two boots with `spec-ctrl=eager-fpu=0` and two stock boots with eager switching as the control. The [first record][first] agrees, including its nested Intel Family 15 boot (KSM on at the outer host). A [nested re-check on Xen 4.19.6-9][nested] with a spoofed AMD Zen 2 CPU identity agrees too (KSM off). |
-| **Verified fix** | No patch. The workaround below, `spec-ctrl=eager-fpu=1`, removed the signal in that nested boot. Eager switching cost nothing measurable on the Xeon. |
+| **Shown on AMD** | Bare metal: an AMD Ryzen 7 9700X (Zen 5) with Xen 4.19.6-9 and its default lazy switching, in PVH and HVM qubes, with KSM off ([record][amd-zen5]). |
+| **Verified fix** | No patch. The workaround below, `spec-ctrl=eager-fpu=1`, removed the signal in that nested boot and on the AMD host. Eager switching cost nothing measurable on the Xeon, and on the AMD host no load got slower beyond the spread between boots ([cost record][amd-cost]). |
 | **Upstream** | Part of the feature request [QubesOS/qubes-issues#11369][i11369]. Our [comment][c] there gives these results. |
 
 The [re-check record][re] lists runs, probes and source lines. The [audit notes][notes] cover all results.
@@ -23,6 +24,8 @@ The [re-check record][re] lists runs, probes and source lines. The [audit notes]
 [c]: https://github.com/QubesOS/qubes-issues/issues/11369#issuecomment-7690500383
 [c16]: https://github.com/QubesOS/qubes-issues/issues/11369#issuecomment-7783532668
 [nested]: ../../proofs/QubesOS__qubes-issues__11369-recheck/xen-4.19.6-9-nested/README.md
+[amd-zen5]: ../../proofs/QubesOS__qubes-issues__11369-amd-zen5-lazy-fpu/README.md
+[amd-cost]: ../../proofs/QubesOS__qubes-issues__11369-amd-zen5-eager-fpu-cost/README.md
 [boots]: ../../proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/README.md
 [leaks]: https://doc.qubes-os.org/en/latest/user/security-in-qubes/data-leaks.html
 [commit]: https://xenbits.xen.org/gitweb/?p=xen.git;a=commit;h=70a6abd2cd17f11b8de29ca5782233e430e97d9a
@@ -98,14 +101,14 @@ For a direct test, the [re-check record](../../proofs/QubesOS__qubes-issues__113
 
 ## Fix state
 
-No patch was sent. [QubesOS/qubes-issues#11369][i11369] asks which of four Xen settings Qubes OS should change, and eager switching in R4.3 is one of them. A default would belong in the R4.3 build only, in its built-in command line or its GRUB default, because Xen 4.22 doesn't accept the option. The issue has the `security` label. Our [comment of 16 December][c16] recommends eager switching as the one default to change, and no maintainer had commented by 17 December 2026.
+No patch was sent. [QubesOS/qubes-issues#11369][i11369] asks which of four Xen settings Qubes OS should change, and eager switching in R4.3 is one of them. A default would belong in the R4.3 build only, in its built-in command line or its GRUB default, because Xen 4.22 doesn't accept the option. The issue has the `security` label. Our [comment of 16 December][c16] recommends eager switching as the one default to change, and no maintainer had commented by 18 December 2026.
 
 The qubes-vmm-xen `release4.3` branch moved to Xen 4.19.6-9 on 15 December 2026. Its [new patches][xsa], for XSA-537, XSA-538 and XSA-552, don't change the FPU code.
 
 ## What was not tested
 
-- AMD hardware, where R4.3 switches lazily by default. The nested re-check spoofed an AMD identity on Intel silicon.
-- The cost of eager switching on a CPU that switches lazily by default.
+- AMD CPUs other than that one Zen 5 host. Going by the Xen source, R4.3 switches lazily by default on all AMD CPUs.
+- The cost of eager switching on CPUs that switch lazily by default, other than that Zen 5 host.
 - Qubes that aren't pinned to one core, on a system with other load.
 - Register contents: the probes read only the `XINUSE` bits.
 

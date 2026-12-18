@@ -1,6 +1,6 @@
 # Audit notes: past CPU side-channel attacks behind the Xen defaults in qubes-issues#11369, 16 and 17 December 2026
 
-None of the four Xen defaults questioned in [QubesOS/qubes-issues#11369][i11369] corresponds to an attack that researchers have shown between VMs on a setup like Qubes OS's, with SMT off and current microcode. Turning lock hardening on, separating the E-core clusters of hybrid Intel CPUs, or fixing the CPU clock would stop no published attack. Eager FPU switching stays the one default change worth making, as [our comment on the issue][c16] recommends. Linux adopted this hardening in 2016 on all x86 CPUs, including AMD. Xen 4.22 made it mandatory. Its cost on AMD, where the Qubes default would change, is unmeasured. With `smt=off`, Xen's per-hardware defaults and the microcode shipped through dom0 updates, Qubes OS blocks every cross-domain CPU attack that has a Xen security advisory, on a CPU that still receives microcode. The cache and clock channels, which have no advisory and no vendor fix, remain.
+None of the four Xen defaults questioned in [QubesOS/qubes-issues#11369][i11369] corresponds to an attack that researchers have shown between VMs on a setup like Qubes OS's, with SMT off and current microcode. Turning lock hardening on, separating the E-core clusters of hybrid Intel CPUs, or fixing the CPU clock would stop no published attack. Eager FPU switching stays the one default change worth making, as [our comment on the issue][c16] recommends. Linux adopted this hardening in 2016 on all x86 CPUs, including AMD. Xen 4.22 made it mandatory. Its cost on AMD, where the Qubes default would change, was unmeasured when this review was written. A later run on a bare-metal AMD Zen 5 host found no load slower beyond the spread between boots ([cost record][amd-cost]). With `smt=off`, Xen's per-hardware defaults and the microcode shipped through dom0 updates, Qubes OS blocks every cross-domain CPU attack that has a Xen security advisory, on a CPU that still receives microcode. The cache and clock channels, which have no advisory and no vendor fix, remain.
 
 CPUs past their vendor's microcode support get no fix. Shared caches and clocks have no vendor mitigation, and they matter mainly against crypto code that leaks through its memory accesses or its power draw. Cooperative covert channels stay possible. And two to four new hardware bugs arrive each year.
 
@@ -10,7 +10,7 @@ Qubes OS 4.3.2 ships Xen 4.19.6 with some speculation mitigations off or enabled
 
 | Off by default | Past attacks | Already stopped | Risk left |
 |---|---|---|---|
-| Eager FPU switching on AMD and some Intel parts (`spec-ctrl=eager-fpu`) | LazyFP (2018) read another VM's FPU and vector registers on Intel Core CPUs | eager switching on the CPUs LazyFP affects; no register leak published for the others | a qube sees whether the qube before it on its core used AVX (shown on 4.19.6-9 with a spoofed AMD identity); `eager-fpu=1` removes it ([advisory 77][adv77]) |
+| Eager FPU switching on AMD and some Intel parts (`spec-ctrl=eager-fpu`) | LazyFP (2018) read another VM's FPU and vector registers on Intel Core CPUs | eager switching on the CPUs LazyFP affects; no register leak published for the others | a qube sees whether the qube before it on its core used AVX (shown with a spoofed and a real AMD CPU); `eager-fpu=1` removes it ([advisory 77][adv77]) |
 | Lock hardening (`spec-ctrl=lock-harden`) | GhostRace (2024), shown against Linux only | Xen has no known vulnerable code ([XSA-453][xsa453]) | theoretical; the cost in Xen is unmeasured |
 | AMD CPUs with Branch Type Confusion or SRSO: a predictor flush when dom0 hands over a core (`spec-ctrl=ibpb`) | Spectre v2, Branch Type Confusion ([XSA-407][xsa407]) and SRSO ([XSA-434][xsa434]) | Xen flushes on each entry from a qube, covering qube-to-qube switches; dom0 is left out for performance | a qube may learn something about code dom0 ran; no attack shown; [WORKAROUNDS 15.1][wa151] |
 | The long branch-history clearing sequence (`spec-ctrl=bhb-seq=long`), and clearing on entry from dom0 | Branch History Injection ([XSA-456][xsa456], 2024) | Xen uses the hardware control `BHI_DIS_S` where the microcode offers it, and otherwise the short sequence on every entry from a qube | where the control is missing, only the short sequence; no attack shown; [WORKAROUNDS 15.2][wa152] |
@@ -52,7 +52,7 @@ The sources were read, not run: the advisories, the Xen 4.19 command-line docume
 
 The attack this mitigation addresses is LazyFP ([CVE-2018-3665][lazyfp], [XSA-267][xsa267], [QSB-041][qsb041], June 2018), by Stecklina and Prescher. On CPUs that speculate past the "device not available" exception, a process or VM could read the floating-point and vector register contents left by the previous owner of the core. The Xen advisory states that an attacker can read "x87/MMX/SSE/AVX/AVX-512 register state belonging to another vCPU previously scheduled on the same processor", including another guest's. It names only Intel Core CPUs from Nehalem on as potentially affected. Atom, Knights and AMD "are not known to be affected". Xen's fix was eager switching on affected hardware, which Qubes shipped the same day in QSB-041.
 
-Where Xen 4.19.6 still switches lazily (AMD, and the parts Xen lists as not speculating past the exception), no register-content leak has been published, and the vendor says the CPUs aren't affected. With lazy switching forced on an Intel Xeon, the issue measured only whether the previous qube on that core used AVX registers. It didn't test AMD.
+Where Xen 4.19.6 still switches lazily (AMD, and the parts Xen lists as not speculating past the exception), no register-content leak has been published, and the vendor says the CPUs aren't affected. With lazy switching forced on an Intel Xeon, the issue measured only whether the previous qube on that core used AVX registers. It didn't test AMD. A later run on a bare-metal Ryzen 7 9700X, an AMD Zen 5 CPU, with Xen 4.19.6-9 showed the same signal with Xen's default lazy switching, and none with `spec-ctrl=eager-fpu=1` ([record][amd-zen5]).
 
 Later register-file bugs show why the switch mode isn't the fix for hardware sampling:
 
@@ -61,7 +61,7 @@ Later register-file bugs show why the switch mode isn't the fix for hardware sam
 - Register File Data Sampling ([XSA-452][xsa452], 2024) affects Intel Atom cores, including the E-cores of 12th and 13th gen hybrids, and is mitigated by VERW scrubbing.
 - Floating Point Divider State Sampling ([XSA-488][xsa488], AMD Zen 1, April 2026) has a microcode fix only.
 
-Eager switching closes only the window Xen creates by leaving stale state loaded across a switch. Linux removed lazy mode in 4.10 and Xen 4.22 has none, so `eager-fpu=1` on R4.3 follows upstream. The issue found no measurable cost on the Xeon. AMD remains unmeasured.
+Eager switching closes only the window Xen creates by leaving stale state loaded across a switch. Linux removed lazy mode in 4.10 and Xen 4.22 has none, so `eager-fpu=1` on R4.3 follows upstream. The issue found no measurable cost on the Xeon. On the AMD Zen 5 host, no load got slower beyond the spread between boots, and two loads ran faster ([cost record][amd-cost]).
 
 A nested re-check on 17 December ran the current R4.3 build, Xen 4.19.6-9, in a Qubes OS 4.3.2 dom0 under KVM ([record][nested]). Two test domains shared one CPU. One alternated AVX2 and scalar work every second. The other used no vector registers and counted its `XGETBV(1)` reads that showed AVX state in use:
 
@@ -129,7 +129,7 @@ The remaining risks are:
 
 | Option | Adds | Leaves open | Cost | Status |
 |---|---|---|---|---|
-| `spec-ctrl=eager-fpu=1` on R4.3 | removes the stale-state window on AMD and the other lazy parts | hardware register sampling (microcode) | none measured on the Xeon; AMD unmeasured | the issue's proposal; Xen 4.22 is eager-only; boot-tested on 4.19.6-9 with a Zen 2 identity ([record][spec]) |
+| `spec-ctrl=eager-fpu=1` on R4.3 | removes the stale-state window on AMD and the other lazy parts | hardware register sampling (microcode) | none measured on the Xeon, nor later on an AMD Zen 5 host | the issue's proposal; Xen 4.22 is eager-only; boot-tested on 4.19.6-9 with a Zen 2 identity ([record][spec]) |
 | `spec-ctrl=lock-harden` | speculation barriers in Xen's lock regions | gadgets outside locks; nothing shown | unmeasured in Xen; Linux analogue about 5% | off by default per [XSA-453][xsa453] |
 | plain `spec-ctrl=ibpb-entry` and `bhb-entry`, which include dom0 (no `=dom0` form parses) | closes dom0's exclusion on BTC, SRSO and BHI hardware | not a cross-qube issue | unmeasured for dom0; [XSA-479][xsa479] calls IBPB on every guest entry "a large overhead" on hardware without SRSO | documented opt-in |
 | CPU pools or pinning for sensitive qubes | dedicated cores, or one pool per E-core cluster: no same-core time-sharing and no cluster-L2 sharing for them; XSA-267's own advice | last-level cache, interconnect, clock, power | the pooled cores are lost to everyone else; no Qubes tooling ([#9854][i9854]) | supported in Xen (`xl cpupool-*`, `xl vcpu-pin`) |
@@ -232,6 +232,8 @@ The other topics in row 13 received no further checks.
 [wa152]: ../../advisories/WORKAROUNDS.md#152-intel-12th-generation-or-newer-use-the-long-branch-history-sequence
 [wa153]: ../../advisories/WORKAROUNDS.md#153-how-to-set-check-and-remove-a-xen-boot-option
 [nested]: ../../proofs/QubesOS__qubes-issues__11369-recheck/xen-4.19.6-9-nested/README.md
+[amd-zen5]: ../../proofs/QubesOS__qubes-issues__11369-amd-zen5-lazy-fpu/README.md
+[amd-cost]: ../../proofs/QubesOS__qubes-issues__11369-amd-zen5-eager-fpu-cost/README.md
 [recount]: ../../proofs/QubesOS__qubes-issues__11369-recheck/xen-4.19.6-9-nested/recount-of-recheck-results.txt
 [spec]: ../../proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/README.md
 [bm]: ../../proofs/QubesOS__qubes-vmm-xen__4.19.6-9-spec-ctrl/README.md#bare-metal-hosts

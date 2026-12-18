@@ -12,7 +12,7 @@ No Xen release has a fix. See the [one observed recovery](#workaround).
 | **Affected version** | Qubes OS 4.3.2 with `xen-hypervisor-4.19.6-7.fc41`, tested. Upstream `staging` at `217b999d4264` (15 December 2026) and the branches `stable-4.19` to `stable-4.22` have the same logic, by source reading. |
 | **How it was proven** | Live on a Qubes OS 4.3.2 test system nested under KVM with emulated VT-d: attack runs on the shipped hypervisor, on a rebuild of the same source and on two test builds, and control runs on three of them. Bare metal wasn't tested. |
 | **Verified fix** | None released. In a test build, refusing MSI while MSI-X entries are mapped kept the next qube working. |
-| **Upstream** | Xen bug report written without a patch, not yet sent. |
+| **Upstream** | Bug report without a patch, sent to the Xen security team on 17 December 2026. No reply yet. |
 
 See the [proof][proof], the [earlier runs from a device model][wp] and the [audit notes][notes].
 

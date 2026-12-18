@@ -112,7 +112,7 @@ None of the three was sent.
 
 The one-line stack-leak fix has not been submitted. The impact is small, and ten pull requests of this audit to `qubes-gui-daemon` are still waiting for review.
 
-The panel overlap was not sent separately, because 3 of 4 border sides stay visible. The frame work for override-redirect windows is in [qubes-gui-daemon#193](https://github.com/QubesOS/qubes-gui-daemon/pull/193), which is open. A maintainer asked there on 15 December 2026 whether a simpler check would be enough ([review](https://github.com/QubesOS/qubes-gui-daemon/pull/193#discussion_r4928925920)). Upstream reworked the border drawing in `xside.c` on 5 December.
+The panel overlap was not sent separately, because 3 of 4 border sides stay visible. The frame work for override-redirect windows is in [qubes-gui-daemon#193](https://github.com/QubesOS/qubes-gui-daemon/pull/193), which marmarek merged on 17 December 2026 and `qubes-gui-daemon` 4.3.21 ships ([QSB-132](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-132-2026.txt)). A maintainer asked there on 15 December 2026 whether a simpler check would be enough ([review](https://github.com/QubesOS/qubes-gui-daemon/pull/193#discussion_r4928925920)). Upstream reworked the border drawing in `xside.c` on 5 December.
 
 The microphone item needs its own review before anything is filed, because the fix is a design change: trusted attach state in dom0. The live microphone issue of the same area is open as [qubes-issues#11368](https://github.com/QubesOS/qubes-issues/issues/11368), with the fix [qubes-gui-daemon#198](https://github.com/QubesOS/qubes-gui-daemon/pull/198).
 
