@@ -2,6 +2,7 @@
 
 skills loaded: qubes-code-quality qubes-description-quality clear-human-communication 2026-12-18T09:00Z
 skills loaded: qubes-code-quality qubes-description-quality clear-human-communication qubes-submission-council 2026-12-18T14:13Z (session for the verifier's changes)
+skills loaded: qubes-submission-council 2026-12-18T16:47Z, qubes-description-quality qubes-code-quality clear-human-communication 2026-12-18T17:09Z (third session, kit council round 4; the round-4 answers, the README disclosure sentence and the two CONTEXT-r4 fixes came before the 17:09Z load and were checked against the skills after it)
 model: anthropic/claude-opus-5-5 (finder lane; Fable unavailable at start, see family.note)
 
 ## Environment (perf2bm, bare-metal Qubes OS 4.3.2, KSM off)
@@ -158,10 +159,34 @@ model: anthropic/claude-opus-5-5 (finder lane; Fable unavailable at start, see f
   35.5 s and spin 35.7 s, exit 0, Downloads empty; the final report code on
   the raw lab profile, in a disposable with the real omni.ja: 0 redacted,
   JavaScript frames as js:SessionStore.sys.mjs:7073:19.
-- The fixes after round 3 have had no review yet. The skill says to hold the
-  item for the orchestrator; council.py runs round 4 only with
-  GRANT-ROUND-4, which only the orchestrator writes. Inputs for round 4 are
-  in the item folder under round-4-inputs/.
+- The fixes after round 3 had no review until the orchestrator wrote
+  GRANT-ROUND-4 (16:44Z).
+
+## Kit council round 4 (third session, from 16:45Z)
+
+- Before the round: CONTEXT-r4.md promised the round-3 answers "copied
+  below" without them (now appended) and named kit-test-on-previous-version.txt
+  for the file round-4-inputs/ calls kit-test-on-round-3-version.txt (fixed
+  there and in round-3/RESPONSES.md). The kit files were not touched.
+- Round 4, same council.py call as round 3: GPT 6.3 Astra returned an empty
+  answer after 101 s, so council.py gave the round to Gemini 4 Neon (actual
+  gemini/gemini-4-neon, 496 s): RESULT clean, 0 blocking, verdict ready.
+- Its 4 non-blocking points (library path checks, strict UTF-8 decoding of
+  the profile, header comment wording, a file opened without `with` in the
+  symbolizer) are answered in round-4/RESPONSES.md as follow-ups for a later
+  revision: any change now would need a round 5, and none of them puts a path
+  or folder in a report (library names are plain file names; bad bytes or JSON
+  nulls make the kit fail closed: exit 1, profile deleted, no report).
+- Tor Browser 16.0.4 tarball: all 18 `.so` files the browser loads are
+  directly in Browser/; the only ones in subfolders are tor's
+  (Browser/TorBrowser/Tor/, separate process).
+- Ctrl+\ is no gap: bash ignores SIGQUIT in every shell (checked with bash
+  5.2.21 and SIGQUIT at its default), so only the foreground child dies and
+  the script goes on to its normal cleanup.
+- The shipped kit is byte-identical to the round-4 files (1a0f9550...,
+  631f0ccd..., d1b31948...), so no new live runs; the harness ran again on
+  them and the proof folder was rebuilt from the published copy (tmp/fix was
+  deleted after the last sync).
 
 ## Reporter's onion repo
 

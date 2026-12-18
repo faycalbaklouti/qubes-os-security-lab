@@ -136,4 +136,4 @@ On a healthy browser started from the menu, the main thread was idle in poll und
 
 The logs use role names for the throwaway qubes of this lab, such as `ws-dvm` and `gw-tor`.
 
-Written with AI assistance: Claude Opus 5.5 ran the tests and wrote the scripts and this page, Gemini 4 Neon repeated the tests, GPT 6.3 Astra reviewed every version of the kit but the last, and no person re-ran the tests.
+Written with AI assistance: Claude Opus 5.5 ran the tests and wrote the scripts and this page, Gemini 4 Neon repeated the tests and reviewed the final version of the kit, GPT 6.3 Astra reviewed the earlier versions, and no person re-ran the tests.
