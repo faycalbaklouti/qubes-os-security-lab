@@ -1,0 +1,10 @@
+REPLACE "This folder holds the patch series from after the full-saturation audit, each reviewed by models from two families:" WITH "Models from two families reviewed each post-saturation patch series:" because the title already identifies the collection.
+REPLACE "The most important fix found here is a Xen crash that a compromised HVM qube can cause" WITH "The most important fix stops a compromised HVM qube from crashing Xen" because this states the effect directly.
+REPLACE "Second-pass series that don't overlap:" WITH "Non-overlapping second-pass series:" because the shorter label preserves the distinction.
+REPLACE "State on 18 December 2026, from the advisories' upstream sections. Each folder's page has the details." WITH "Status on 18 December 2026 from the advisories' upstream sections. Details in each folder." because the table already identifies the subject.
+REPLACE "no Qubes package carried it at the check of 16 December." WITH "no Qubes package carried it when checked on 16 December." because the shorter wording keeps the date and the limit of the observation.
+REPLACE "Most other patches of the series are pending or held." WITH "Most other patches are pending or held." because the row already identifies the series.
+REPLACE "The full review records of both model families, including the notes on blocked provider runs, are in" WITH "Full reviews from both model families, including notes on blocked provider runs, are in" because the shorter wording keeps the scope and caveat.
+REPLACE "Three folders need care when you stack them with other folders:" WITH "Three folders need care when stacking across folders:" because the original repeats the subject.
+REPLACE "apply **one** pair per branch, the one that matches your tree:" WITH "apply **one** matching pair per branch:" because the following list identifies the matching trees.
+REPLACE "Apply them once, not twice, and keep" WITH "Apply them once and keep" because “once” already excludes applying the duplicates twice.

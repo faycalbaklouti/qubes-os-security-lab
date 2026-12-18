@@ -1,0 +1,285 @@
+### qubes-gui-daemon origin/main
+cd07eadd039f2108985020fb8c28769a92d650f3
+--- xside.c 380,392p
+    /* pass my size hints to the window manager, along with window
+       and icon names */
+    (void) XSetStandardProperties(g->display, child_win,
+                      "VMapp command", "Pixmap", None,
+                      gargv, 0, &my_size_hints);
+    if (g->time_win != None)
+        XChangeProperty(g->display, child_win, g->wm_user_time_window,
+               XA_WINDOW, 32, PropModeReplace,
+               (const unsigned char *)&g->time_win,
+               1);
+    (void) XSelectInput(g->display, child_win,
+                ExposureMask | KeyPressMask | KeyReleaseMask |
+                ButtonPressMask | ButtonReleaseMask |
+--- xside.c 770,798p
+    if (!qubes_get_all_atom_properties(g->display,
+            g->root_win, g->net_supported, &state_list, &nitems)) {
+        fputs("Cannot get properties for global window!\n", stderr);
+        exit(1);
+    }
+    g->time_win = None;
+    for (size_t i = 0; i < nitems; ++i) {
+        if ((Atom)state_list[i] == g->wm_user_time_window && g->time_win == None) {
+            XSetWindowAttributes sattr = { 0 };
+            g->time_win = XCreateWindow(
+                    /* display */ g->display,
+                    /* parent */ g->root_win,
+                    /* x */ -2,
+                    /* y */ -2,
+                    /* width */ 1,
+                    /* height */ 1,
+                    /* border_width */ 0,
+                    /* depth */ 0,
+                    /* class */ InputOnly,
+                    /* visual */ CopyFromParent,
+                    /* valuemask */ 0,
+                    &sattr);
+            if (g->time_win == None)
+                fputs("Cannot create window!\n", stderr);
+        }
+    }
+    if (g->time_win == None)
+        fputs("Falling back to setting _NET_WM_USER_TIME on the root window\n", stderr);
+}
+--- xside.c 1924,1932p
+static void update_wm_user_time(Ghandles *const g, const Window window,
+        const Time time) {
+    static_assert(sizeof time == sizeof(long), "Wrong size of X11 time");
+    XChangeProperty(g->display, g->time_win != None ? g->time_win : window,
+            g->wm_user_time, XA_CARDINAL,
+            32, PropModeReplace,
+            (const unsigned char *)&time,
+            1);
+}
+--- xside.c 1995,2006p
+    if (g->log_level > 1)
+        fprintf(stderr,
+            "xside: win 0x%x(0x%x) type=%d button=%d x=%d, y=%d\n",
+            (int) ev->window, hdr.window, k.type, k.button,
+            k.x, k.y);
+    if (vm_window->is_docked && ev->type == ButtonPress) {
+        /* Take focus to that icon, to make possible keyboard nagivation
+         * through the menu */
+        XSetInputFocus(g->display, vm_window->local_winid, RevertToParent,
+                CurrentTime);
+    }
+}
+--- xside.c 3862,3876p
+                     transdata->local_winid);
+    } else {
+        if (vm_window->transient_for)
+            XDeleteProperty(g->display, vm_window->local_winid,
+                    XA_WM_TRANSIENT_FOR);
+        vm_window->transient_for = NULL;
+    }
+
+    vm_window->override_redirect =
+        validate_override_redirect(g, vm_window, !!(untrusted_txt.override_redirect));
+    attr.override_redirect = vm_window->override_redirect;
+    XChangeWindowAttributes(g->display, vm_window->local_winid,
+                            CWOverrideRedirect, &attr);
+    if (vm_window->override_redirect
+        && force_on_screen(g, vm_window, override_redirect_padding,
+### qubes-desktop-linux-xfce4 xfwm4.xml
+ca3b66e8c793c9b0e51f04227128d3a7a83f38fd
+<?xml version="1.0" encoding="UTF-8"?>
+
+<channel name="xfwm" version="1.0">
+  <property name="general" type="empty">
+    <property name="theme" type="string" value="Slick"/>
+  </property>
+</channel>
+### xfwm4-4.18.0 (archive.xfce.org tarball sha256 92cd1b889bb25cb4bc06c1c6736c238d96e79c1e706b9f77fad0a89d6e5fc13f)
+myDisplayGetClientFromWindow (DisplayInfo *display, Window w, unsigned short mode)
+{
+    GSList *list;
+
+    g_return_val_if_fail (w != None, NULL);
+    g_return_val_if_fail (display != NULL, NULL);
+
+    for (list = display->clients; list; list = g_slist_next (list))
+    {
+        Client *c = (Client *) list->data;
+        if (clientGetFromWindow (c, w, mode))
+        {
+            return (c);
+        }
+    }
+    TRACE ("no client found");
+
+    return NULL;
+}
+clientAddUserTimeWin (Client * c)
+{
+    ScreenInfo *screen_info;
+    DisplayInfo *display_info;
+
+    g_return_if_fail (c != NULL);
+    g_return_if_fail (c->window != None);
+
+    TRACE ("client \"%s\" (0x%lx)", c->name, c->window);
+
+    screen_info = c->screen_info;
+    display_info = screen_info->display_info;
+
+    if ((c->user_time_win != None) && (c->user_time_win != c->window))
+    {
+        myDisplayErrorTrapPush (display_info);
+        XSelectInput (display_info->dpy, c->user_time_win, PropertyChangeMask);
+        myDisplayErrorTrapPopIgnored (display_info);
+    }
+}
+
+void
+clientRemoveUserTimeWin (Client * c)
+{
+    ScreenInfo *screen_info;
+    DisplayInfo *display_info;
+
+    g_return_if_fail (c != NULL);
+    g_return_if_fail (c->window != None);
+
+    TRACE ("client \"%s\" (0x%lx)", c->name, c->window);
+
+    screen_info = c->screen_info;
+    display_info = screen_info->display_info;
+
+    if ((c->user_time_win != None) && (c->user_time_win != c->window))
+    {
+        myDisplayErrorTrapPush (display_info);
+        XSelectInput (display_info->dpy, c->user_time_win, NoEventMask);
+        myDisplayErrorTrapPopIgnored (display_info);
+    }
+}
+        else if (ev->atom == display_info->atoms[NET_WM_USER_TIME])
+        {
+            TRACE ("client \"%s\" (0x%lx) has received a NET_WM_USER_TIME notify", c->name, c->window);
+            clientGetUserTime (c);
+        }
+        else if (ev->atom == display_info->atoms[NET_WM_USER_TIME_WINDOW])
+        {
+            TRACE ("client \"%s\" (0x%lx) has received a NET_WM_USER_TIME_WINDOW notify", c->name, c->window);
+            clientRemoveUserTimeWin (c);
+            c->user_time_win = getNetWMUserTimeWindow(display_info, c->window);
+            clientAddUserTimeWin (c);
+        }
+clientFocusNew(Client * c)
+{
+    ScreenInfo *screen_info;
+    DisplayInfo *display_info;
+    gboolean give_focus;
+    gboolean prevent_focus_stealing;
+    gboolean prevented;
+
+    g_return_val_if_fail (c != NULL, FALSE);
+
+    screen_info = c->screen_info;
+    display_info = screen_info->display_info;
+    give_focus = (c-> type & WINDOW_REGULAR_FOCUSABLE) && (screen_info->params->focus_new);
+    prevent_focus_stealing = screen_info->params->prevent_focus_stealing;
+    prevented = FALSE;
+
+    /*  Try to avoid focus stealing */
+    if (!clientAcceptFocus (c) || (c->type & WINDOW_TYPE_DONT_FOCUS))
+    {
+        give_focus = FALSE;
+    }
+    else if (FLAG_TEST (c->flags, CLIENT_FLAG_HAS_USER_TIME) && (c->user_time == (guint32) 0))
+    {
+        /*
+         *  _NET_WM_USER_TIME definition from http://standards.freedesktop.org/wm-spec
+         * [...] "The special value of zero on a newly mapped window can be used to
+         * request that the window not be initially focused when it is mapped."
+         */
+        TRACE ("given startup time is nil, not focusing \"%s\"", c->name);
+        give_focus = FALSE;
+        prevented = FALSE;
+    }
+    else if ((client_focus) && (prevent_focus_stealing))
+    {
+        if (client_focus->win_layer > c->win_layer)
+        {
+            TRACE ("not focusing \"%s\" because the current focused window is on a upper layer", c->name);
+            give_focus = FALSE;
+            prevented = TRUE;
+        }
+        else if (client_focus->win_layer < c->win_layer)
+        {
+            /* We don't use focus stealing prevention against upper layers */
+            TRACE ("ignoring startup prevention because the current focused window is on a lower layer");
+            give_focus = TRUE;
+            prevented = FALSE;
+        }
+        else if (FLAG_TEST (client_focus->xfwm_flags, XFWM_FLAG_MOVING_RESIZING))
+        {
+            give_focus = FALSE;
+            prevented = TRUE;
+        }
+        else if (FLAG_TEST (c->flags, CLIENT_FLAG_HAS_STARTUP_TIME | CLIENT_FLAG_HAS_USER_TIME))
+        {
+            TRACE ("current time is %u, time for \"%s\" is %u",
+                   (unsigned int) client_focus->user_time,
+                   c->name, (unsigned int) c->user_time);
+            if (TIMESTAMP_IS_BEFORE (c->user_time, client_focus->user_time))
+            {
+                give_focus = FALSE;
+                prevented = TRUE;
+            }
+        }
+    }
+    if (FLAG_TEST(c->flags, CLIENT_FLAG_STATE_MODAL))
+    {
+        give_focus = TRUE;
+    }
+    if (give_focus)
+    {
+        if (client_focus)
+        {
+            clientAdjustFullscreenLayer (client_focus, FALSE);
+        }
+        clientRaise (c, None);
+### xfconf-4.18.3 xfconf_xml_handle_channel (name attribute parsed, never compared)
+xfconf_xml_handle_channel(XmlParserState *state,
+                          const gchar **attribute_names,
+                          const gchar **attribute_values,
+                          GError **error)
+{
+    const gchar *name = NULL, *version = NULL;
+    const gchar *locked = NULL, *unlocked = NULL;
+    gsize maj_ver_len;
+    gint i;
+    gchar *p;
+
+    for(i = 0; attribute_names[i]; ++i) {
+        if(!strcmp(attribute_names[i], "name"))
+            name = attribute_values[i];
+        else if(!strcmp(attribute_names[i], "version"))
+            version = attribute_values[i];
+        else if(!strcmp(attribute_names[i], "locked"))
+            locked = attribute_values[i];
+        else if(!strcmp(attribute_names[i], "unlocked"))
+            unlocked = attribute_values[i];
+        else {
+            if(error) {
+                g_set_error(error, G_MARKUP_ERROR,
+                            G_MARKUP_ERROR_UNKNOWN_ATTRIBUTE,
+                            "Unknown attribute in <channel>: %s",
+                            attribute_names[i]);
+            }
+            return FALSE;
+        }
+    }
+
+    if(!name || !*name || !version || !*version) {
+        if(error) {
+            g_set_error(error, G_MARKUP_ERROR,
+                        G_MARKUP_ERROR_EMPTY,
+                        "Element <channel> requires both name and version attributes");
+        }
+        return FALSE;
+    }
+
+    /* compare versions */

@@ -1,0 +1,6 @@
+REPLACE "These three diffs fix bugs in the Xen backends of upstream QEMU. They bound the USB address and port in `xen-usb`, fix the dirty bitmap of `xen-hvm`, and fix the search of chained entries in the Xen map cache." WITH "These three diffs bound the USB address and port in `xen-usb`, fix the `xen-hvm` dirty bitmap, and fix how the Xen map cache searches chained entries." because the title already identifies the project and backends, and the lead still names all three fixes.
+REPLACE "They are unsigned `CC0-1.0` reference diffs against QEMU `master`" WITH "These unsigned `CC0-1.0` diffs target QEMU `master`" because the title already identifies them as reference diffs.
+REPLACE "## Where they were sent" WITH "## Upstream status" because the section covers both submissions and responses.
+REPLACE "On 17 December 2026 there was no reply, and no new `xen-usb` commit in QEMU." WITH "As of 17 December 2026, there was no reply or new `xen-usb` commit in QEMU." because the two observations share the same date and verb.
+REPLACE "## How they were tested" WITH "## Testing" because the shorter heading identifies the same section.
+REPLACE ", and QEMU's unit suite passed (`105/105` OK)." WITH ". The unit suite passed (`105/105` OK)." because the preceding sentence already identifies QEMU.

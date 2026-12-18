@@ -1,0 +1,24 @@
+DELETE "These six patch files make network settings take effect when you expect them to." because the next three sentences describe the actual problems and the table gives the file count.
+REPLACE "All of it sits outside the Qubes security bulletin bar, in" WITH "None meets the Qubes security bulletin criteria. See" because this states the classification directly.
+REPLACE "Both completed placement reviews after Trace 41 keep the preloaded-disposable item, `P6-2`, in folder `02`." WITH "Both placement reviews after Trace 41 keep `P6-2` in folder `02`." because the table identifies the item and the review records name both reviewers.
+REPLACE "What it fixes, and the base it applies to" WITH "Fix and base" because each row already labels its base.
+REPLACE "The same 2 commits, based on `release4.3`." WITH "The same 2 commits." because the next sentence gives the release branch and exact base.
+REPLACE "They commute in either order with" WITH "They apply in either order with" because this describes the result in plain English.
+REPLACE "What was dropped from the series" WITH "Dropped changes" because the list identifies the changes and explains why they were dropped.
+REPLACE "Upstream confirmed that `devices_denied` is an intentional protection of manual attachment in the UI" WITH "Upstream confirmed that `devices_denied` deliberately protects manual attachment in the UI" because the verb states the intended behavior directly.
+REPLACE "pointed the DNS of a VPN qube back at the clearnet ISP resolver" WITH "sent the VPN qube's DNS back to the clearnet ISP resolver" because the shorter wording keeps the destination and security consequence.
+REPLACE "The real `systemd-socket-proxyd` splits on the last colon without stripping `[` / `]`." WITH "`systemd-socket-proxyd` splits on the last colon without stripping brackets." because the preceding sentence already shows the brackets.
+REPLACE "To apply it to stock 4.3.53, one `firewall.py` hunk was left out: the one for `_on_expire_timer()`, which only the `11319` fix adds." WITH "The stock 4.3.53 test omitted one `firewall.py` hunk for `_on_expire_timer()`, which only `11319` adds." because this names the test adaptation and its reason directly.
+REPLACE "All three requests after the fix were cold starts (about 41–43 s), so the trace doesn't show that a waiting disposable of an unchanged template is still handed out after the fix; that is shown in unit runs only." WITH "All three requests after the fix were cold starts (about 41–43 s). Only unit tests showed that an unchanged template still supplies a waiting disposable." because the two sentences distinguish the live result from the unit test without repeating the qualification.
+REPLACE "A unit run of the placement review (not live) showed what happens on stock 4.3.53 with commit 1 alone:" WITH "The placement review's unit test (not live) showed that on stock 4.3.53 with commit 1 alone," because the following clause already describes what happens.
+REPLACE "after a temporary rule on the template has expired, every newly preloaded disposable is judged outdated at once" WITH "once a temporary template rule expires, every newly preloaded disposable is immediately judged outdated" because this keeps the trigger and timing in fewer words.
+REPLACE "One edge case remains: a rule that has already expired when it is saved." WITH "One case remains: saving an already expired rule." because the shorter wording preserves the unresolved condition.
+REPLACE "Rebases after upstream moved (6 to 8 December 2026)" WITH "Rebases (6 to 8 December 2026)" because the first sentence explains the upstream change.
+REPLACE "On 7 December 2026 the file was refreshed once more for the lint-cleaned `11319`." WITH "On 7 December 2026 the file was refreshed for the lint-cleaned `11319`." because the preceding paragraph establishes the earlier rebase.
+REPLACE "The final tree of the stack is `0ddb0d11bf59`." WITH "Stack tree: `0ddb0d11bf59`." because the hash identifies that revision without implying it is the latest tree.
+REPLACE "What each commit does, in detail" WITH "Commit details" because the fold contains the individual changes.
+DELETE "**No `qubesvm.py` / `cancel_start()` changes.**" because the dropped-changes section already names the missing method and confirms zero changes to that file.
+DELETE " (**zero `qubes-nmhook` changes**)" because the dropped-changes section already states that none of the files changes `qubes-nmhook`.
+DELETE "The `r43` file has the same 2 commits, based on `release4.3`." because the patch table already gives the matching commits, branch and base.
+REPLACE "`P6-6`, split into 4 single-concern commits:" WITH "`P6-6`:" because the heading gives the commit count and the numbered list shows the separate changes.
+REPLACE "`P6-7`, split into 3 single-concern commits:" WITH "`P6-7`:" because the heading gives the commit count and the numbered list shows the separate changes.

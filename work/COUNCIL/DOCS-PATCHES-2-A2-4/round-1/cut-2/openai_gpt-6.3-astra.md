@@ -1,0 +1,22 @@
+REPLACE "These 133 patch files come from the full-saturation audit of Qubes OS R4.3:" WITH "The Qubes OS R4.3 audit covered" because the title already gives the patch count and audit name.
+DELETE ", 124 in all" because the title and the manifest link both give the repository total.
+REPLACE "Every file was compiled with `-Werror` and verified with sanitizers, `qtest` or containers, and went through adversarial review." WITH "Every file was compiled with `-Werror`, tested with sanitizers, `qtest` or containers, and reviewed adversarially." because parallel verbs shorten the verification summary.
+REPLACE "None of them is a Qubes security bulletin issue." WITH "None is a Qubes security bulletin issue." because the preceding paragraph identifies the patches.
+REPLACE "PCI options set to `False` that turn the option on in dom0 (merged upstream)" WITH "PCI options that turn on in dom0 when set to `False` (merged upstream)" because the original repeats the subject.
+REPLACE "What the fixes are about" WITH "What the patches fix" because the shorter heading states the column's purpose directly.
+REPLACE "Each folder has its own `SHA256SUMS.txt`." WITH "Each folder has a `SHA256SUMS.txt`." because “each” already distinguishes the folders.
+REPLACE "State on 17 December 2026, from the upstream sections of the advisories. Each advisory has the full table." WITH "Status on 17 December 2026. Each advisory's upstream section has the full table." because the two sentences repeat where the information comes from.
+REPLACE "The PCI fix is merged: marmarek merged" WITH "For PCI, marmarek merged" because the original announces the merge twice.
+REPLACE "The AEM label check went upstream later as" WITH "The AEM label check later went upstream as" because the shorter phrasing keeps the sequence clear.
+REPLACE "which holds the upstream versions: issues and pull requests are open, and the maintainer approved three of the pull requests" WITH "for the upstream versions. Issues and pull requests are open. The maintainer approved three pull requests." because the shorter sentences separate the location, status and approvals.
+REPLACE "What each folder covers, in detail" WITH "Folder details" because the fold already sits below the folder summaries.
+REPLACE "How this folder stacks with the others" WITH "Patch order" because the section explains which patches go above and below this set.
+REPLACE "at the milestone of 4 December 2026" WITH "as of 4 December 2026" because the date already identifies the milestone.
+REPLACE "were refreshed in place, so that they apply with strict `git am --whitespace=error` on `origin/HEAD` and pass CI lint" WITH "were refreshed in place to apply with `git am --whitespace=error` on `origin/HEAD` and pass CI lint" because the command already specifies strict whitespace handling.
+REPLACE "It applies directly there in two commits, and the `11322-*-main` files in [`userspace-c/`](../userspace-c/README.md) must **not** be applied before it." WITH "It applies there in two commits. Do **not** apply the `11322-*-main` files in [`userspace-c/`](../userspace-c/README.md) first." because a direct instruction makes the required patch order easier to find.
+REPLACE "one 82-character line in commit 3/7 was wrapped for upstream's `black -l80` job, with nothing else changed" WITH "only one 82-character line in commit 3/7 was wrapped for upstream's `black -l80` job" because “only” preserves the scope without a separate reassurance.
+REPLACE "commit 1/3 now keeps only the user-name check, because upstream's code refuses bad limit values there." WITH "commit 1/3 keeps only the user-name check because upstream rejects invalid limits." because the preceding clause already identifies the upstream checks.
+REPLACE "The evidence is builds, unit tests and sanitizer probes in containers, not a live test." WITH "Container builds, unit tests and sanitizer probes only. No live test." because the shorter wording retains the testing limit.
+REPLACE "Only the context and hunk line numbers of two `qubes/ext/pci.py` hunks changed, with no `+`/`-` line" WITH "Only context and line numbers changed in two `qubes/ext/pci.py` hunks, with no `+`/`-` line" because “hunks” need not appear twice.
+REPLACE "its body is unchanged and only offsets moved." WITH "only offsets changed." because that already says the patch body stayed the same.
+REPLACE "The evidence is container builds and tests only." WITH "Container builds and tests only." because the introductory words add nothing to the testing limit.

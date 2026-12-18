@@ -1,0 +1,21 @@
+REPLACE "The QEMU details come from reading its source." WITH "The QEMU details come from source review." because the shorter wording preserves the evidence limit.
+REPLACE "A number above 0 means yes." WITH "A positive count means yes." because it matches the wording of the third check.
+REPLACE "Each command ran as written on the systems in the [check record][checks]." WITH "Each command ran as written on the [listed systems][checks]." because the link already identifies the record.
+REPLACE "The audit of the VirtIO-GPU stack that is planned for Qubes OS found one security issue, in upstream virglrenderer." WITH "The audit found one security issue in the VirtIO-GPU stack planned for Qubes OS, in upstream virglrenderer." because the shorter subject puts the finding first.
+REPLACE "The fix for the security issue was mailed to the virglrenderer developers on 16 December 2026." WITH "The virglrenderer developers were mailed the security fix on 16 December 2026." because the preceding paragraph identifies the issue.
+REPLACE "Only QEMU was checked, so only QEMU is named." WITH "Only QEMU was checked and is named." because the correction needs the qualification only once.
+REPLACE "The original figures came from a host with KSM on. KSM skews memory accounting, so the pages report growth without figures." WITH "The host had KSM on, which skews memory accounting, so the pages report growth without figures." because the shorter version keeps the reason for omitting the figures.
+REPLACE "Two fuzz targets ran 11 campaigns, 27.7 core-hours and 172,389,526 executions in all." WITH "Two fuzz targets ran 11 campaigns totaling 27.7 core-hours and 172,389,526 executions." because the totals need no separate qualifier.
+REPLACE "The audit recorded the heads at 06:38, 09:49 and 13:44 UTC on 14 December. None moved during the audit" WITH "The heads were unchanged at all three checks on 14 December: 06:38, 09:49 and 13:44 UTC" because one sentence gives the result and all three times.
+REPLACE "With the fix reverted, each mode behaves as on the unmodified server." WITH "Reverting the fix restores each mode's original behavior." because the results table already identifies the unmodified server.
+REPLACE "The verification session record supplied the full script." WITH "The full script came from the verification session record." because it puts the recovered script first.
+REPLACE "With the fixes reverted, each run behaves as on the unmodified crate." WITH "Reverting the fixes restores each run's original behavior." because the results table already identifies the unmodified crate.
+REPLACE "Every run was a harness run, on a build host without Xen or a GPU, on 14 December 2026, with KSM on." WITH "All harness runs used a build host without Xen or a GPU on 14 December 2026, with KSM on." because it avoids repeating “run” while retaining the environment.
+REPLACE "The fuzzer found all three on its own." WITH "The fuzzer independently found all three." because the following sentences give the supporting counts.
+DELETE "Main fixes both." because the title, preceding release comparison and individual fix descriptions already establish this.
+REPLACE "The same log shows why the command calls `/sbin/ldconfig`:" WITH "The log explains the full path to `/sbin/ldconfig`:" because the following clause already describes the failed lookup.
+REPLACE "It counts the name alone. Check that the option is on." WITH "It counts names only. Check that the option is on." because the distinction between presence and enablement is the point.
+REPLACE "Every run was a harness run, on a build host without a GPU, on 14 December 2026, with KSM on." WITH "All harness runs used a build host without a GPU on 14 December 2026, with KSM on." because the repeated “run” adds nothing.
+REPLACE "The reviewed fix and its tests are in its own [proof folder]" WITH "The [proof folder] contains the reviewed fix and tests" because the possessive repeats the preceding reference.
+REPLACE "The logs are unchanged apart from these replacements:" WITH "The only replacements in the logs were:" because the replacement list already explains what changed.
+REPLACE "The files are unchanged apart from these replacements:" WITH "The only replacements in the files were:" because the replacement list already explains what changed.

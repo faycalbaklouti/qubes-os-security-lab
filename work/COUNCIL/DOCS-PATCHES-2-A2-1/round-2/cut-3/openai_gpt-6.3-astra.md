@@ -1,0 +1,9 @@
+REPLACE "A DNS rule with `proto=` allows that protocol everywhere, and client qubes can reach each other through the firewall" WITH "A DNS rule with `proto=` allows that protocol everywhere. The firewall also forwards traffic between clients" because the lead already explains which addresses and ports are affected.
+REPLACE "The firewall and DNS hooks target legacy `iptables` chains, so the VPN qube fails closed on Qubes 4.3" WITH "Legacy `iptables` firewall and DNS hooks make the VPN qube fail closed on Qubes 4.3" because the shorter wording keeps the cause and effect together.
+REPLACE "The Fedora VNC units start the server without `-localhost`" WITH "Fedora VNC units omit `-localhost`" because the flag alone identifies the missing restriction.
+REPLACE "The last four have no security impact demonstrated." WITH "No security impact was demonstrated for the last four." because the original wording is awkward.
+REPLACE "Two model families passed all 10 patches in the final review (`10/10 PASS`)." WITH "Both model families reported `10/10 PASS` in the final review." because the verdict already gives the patch count.
+REPLACE "Three more repositories audited `CLEAN`:" WITH "Three more repositories were `CLEAN`:" because the audit is already identified.
+REPLACE "Both are recorded in the [coverage ledger](../../../../verification/verified-patches/expansion/coverage-ledgers/e3-contrib-mirage-coverage.md)." WITH "See the [coverage ledger](../../../../verification/verified-patches/expansion/coverage-ledgers/e3-contrib-mirage-coverage.md)." because the link follows both results.
+DELETE "Passes Fedora 41 `rpmbuild -bb` (`--fuzz=0`)." because the i3-gaps test row already gives the same version, command and flag.
+DELETE "No security impact demonstrated." because the sentence repeats the qualification already given for the last four patches immediately below the patch table.
