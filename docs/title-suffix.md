@@ -26,7 +26,7 @@ qrexec-agent: stop waking up every second when idle [perf:mid]
 
 Regular expression: `\[(bug|sec|perf|feat):(low|mid|high)\]$`
 
-On QubesOS/qubes-issues, minor bugs (`:low`) use the "Minor bug report" template, which sets `P: minor`. Other bugs use "Bug report", and feature requests use "Feature request".
+On QubesOS/qubes-issues, `bug:low`, `sec:low` and `perf:low` reports use the "Minor bug report" template, which sets `P: minor`. Other reports of those kinds use "Bug report", and feature requests use "Feature request" at any priority.
 
 ## Labeling workflow for maintainers
 
