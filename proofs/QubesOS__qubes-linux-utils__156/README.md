@@ -7,6 +7,9 @@ packages cost 1.64 and 1.71, and a build with both commits reverted cost 1.66 an
 matching SHA-256. That includes copies between updated and official qubes, between Debian and Fedora qubes, from dom0,
 and a backup restore check.
 
+As of 18 December 2026 the pull request is open at head `11ba3658`, whose tree is `04cb1399`, the branch described below. The
+maintainers labelled it Low priority.
+
 ## What was tested
 
 The branch has three commits on `main` 3272160, with tree `04cb1399`:
@@ -14,6 +17,8 @@ The branch has three commits on `main` 3272160, with tree `04cb1399`:
 1. Add a test for the file copy checksum
 2. Compute the file copy checksum with zlib
 3. Copy file data in 64 KiB chunks
+
+Below, "both commits" means the two code commits, 2 and 3.
 
 The packages on the test machines come from an earlier version of the two code commits (tree `11e4dbf9`), applied to
 `v4.3.19`, the version the machines had installed. That tree differs from the branch in one line of `crc32.c` and one
@@ -63,9 +68,9 @@ and the library links `libz.so.1`.
 
 Each row is 5 runs of `qvm-copy-to-vm` with a 512 MiB file, interleaved with the runs of the other rows. CPU is the
 busy time of the whole qube during the copy (user, nice, system, irq and softirq from `/proc/stat`), so qrexec and
-the kernel count too. The table shows the median, with the range of the 5 runs in brackets.
+the kernel count too. In the tables, "from" is the sending qube and "to" the receiving one. The table shows the median, with the range of the 5 runs in brackets.
 
-| Sender -> receiver | Wall (s) | Sender qube CPU (s) | Receiver qube CPU (s) |
+| From -> to | Wall (s) | CPU, from (s) | CPU, to (s) |
 |---|---|---|---|
 | official -> official | 2.06 [1.82-2.46] | 1.64 [1.53-1.72] | 1.71 [1.66-1.78] |
 | checksum commit only, both ends | 1.21 [0.97-1.67] | 0.61 [0.57-0.63] | 0.71 [0.70-0.74] |
@@ -82,7 +87,7 @@ All 30 copies exited 0, and each received file had the SHA-256 of its source
 An official sender uses more CPU when the receiver is updated (2.32 s in the table above). Five more interleaved
 rounds show that the checksum commit alone causes this ([logs/followup.log](logs/followup.log)):
 
-| Sender -> receiver | Wall (s) | Sender qube CPU (s) | Receiver qube CPU (s) |
+| From -> to | Wall (s) | CPU, from (s) | CPU, to (s) |
 |---|---|---|---|
 | official -> official | 1.90 [1.83-2.09] | 1.81 [1.70-2.00] | 1.87 [1.73-2.01] |
 | official -> checksum commit only | 1.77 [1.59-1.87] | 2.31 [2.27-2.53] | 1.45 [1.32-1.65] |
@@ -197,7 +202,7 @@ The scripts use the part of each name after `test-`. A test policy allowed `qube
 | `test-d1` | Debian 13 with both commits, template `test-td` |
 | `test-f1`, `test-fs` | Fedora 44 with both commits (template `test-tf`), Fedora 44 official |
 
-Written with AI assistance: AI agents built the packages, ran every test on this page and wrote this text, and no step was done by hand.
+Written with AI assistance: AI agents built the packages and ran the tests, and Claude Opus 5.5 revised this text with a review by GPT 6.3 Astra, with nothing done by hand.
 
 <!-- models: QubesOS/qubes-linux-utils#156 -->
 ## Models used for each step of QubesOS/qubes-linux-utils#156
