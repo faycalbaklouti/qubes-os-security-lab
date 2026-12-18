@@ -20,6 +20,10 @@ OWN = DOT.join(("10", "99", "254", "254"))
 HOST = "ip-" + "-".join(("10", "99", "255", "255"))
 ROOT_LINE = "ROOT = '/srv/qubes-lab/runs/completion-20261212'"
 MANIFEST = ops_sync.manifest({"ops/x.md": "workstation `x`"}, {})
+# Made-up people "we wrote to by private mail", as a correspondents list would name them; never real ones. A shorter
+# name comes first, so that a pattern that doesn't try the longest name first would show part of one.
+PEOPLE = ["Mirabel", "Mirabel Testwood", "Quorvin"]
+NAMED = "(?i)quorvin|mirabel|testwood"  # any part of a made-up name, in output that must name no one
 
 
 def write(root, rel, text):
@@ -27,6 +31,13 @@ def write(root, rel, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
+
+
+def correspondents(folder):
+    """A correspondents list like ~/.config/qubes-private-correspondents, with the made-up names, mode 600."""
+    write(folder, "correspondents", "# made up\n" + "\n".join(PEOPLE) + "\n")
+    os.chmod(os.path.join(folder, "correspondents"), 0o600)
+    return os.path.join(folder, "correspondents")
 
 
 def run_mirror(root, args, script=work_sync.MIRROR):
@@ -37,9 +48,11 @@ def run_mirror(root, args, script=work_sync.MIRROR):
 
 
 def mirror(root, dest, published, drop=()):
+    name_rx, name_mask = work_sync.name_patterns(PEOPLE)
     args = {"scrub": [[rx.pattern, rep] for rx, rep in ops_sync.SCRUB_RE], "own": ops_sync._exact_rx({OWN}).pattern,
             "ops_stage": os.path.join(root, "ops-stage"), "stage_mark": ops_sync.MANIFEST_TITLE,
-            "published": published, "secrets": [], "dry": False, "readme": "readme\n", "dest": dest}
+            "published": published, "secrets": [], "dry": False, "readme": "readme\n", "dest": dest,
+            "name_rx": name_rx, "name_mask": name_mask, "mail_words": work_sync.MAIL_WORDS}
     for key in drop:
         del args[key]
     return run_mirror(root, args)
@@ -91,6 +104,61 @@ class MirrorTest(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertEqual(mirrored(self.dest), {"ops-stage/skills/old.md"})
 
+    def test_mirror_does_not_run_without_the_correspondents(self):
+        for key in ("name_rx", "name_mask", "mail_words"):
+            with self.subTest(missing=key):
+                p = mirror(self.root, self.dest, self.published, drop=(key,))
+                self.assertNotEqual(p.returncode, 0)
+                self.assertEqual(mirrored(self.dest), {"ops-stage/skills/old.md"})
+
+    def test_mirror_leaves_out_every_path_with_mail_in_a_name(self):
+        mail = {"COUNCIL/MAIL-QUORVIN-X/PLAN.md", "COUNCIL/MAIL-QUORVIN-X/round-1/critic.md", "JQ-MAIL-4/notes.md",
+                "JUDGE-QUEUE/items/MAIL-QUORVIN-2.json", "JUDGE-QUEUE/done/quorvin-mail-3.md",
+                "JUDGE-QUEUE/verdicts/x-Mail.json", "LANE-F/email-draft.md"}
+        for rel in mail | {"JUDGE-QUEUE/items/job-5.json"}:
+            write(self.root, rel, "a note\n")
+        self.assertEqual(mirror(self.root, self.dest, self.published).returncode, 0)
+        self.assertEqual(mirrored(self.dest) & (mail | {"JUDGE-QUEUE/items/job-5.json"}), {"JUDGE-QUEUE/items/job-5.json"})
+
+    def test_mirror_leaves_out_a_file_that_names_a_correspondent_near_private_mail_wording(self):
+        files = {  # text, and whether it is mirrored
+            "LANE-P/near.md": ("Quorvin wrote back.\nHe answered privately on Monday.\n", False),
+            "LANE-P/two-lines.md": ("Mirabel Testwood\nasked again\nin a private reply\n", False),
+            "LANE-P/three-lines.md": ("Mirabel Testwood\nasked again\nlater on\nin a private reply\n", True),
+            "LANE-P/public.md": ("Quorvin commented on the public pull request.\n", True),
+            "LANE-P/no-name.md": ("Someone replied by mail.\n", True),
+            "LANE-P/longer-names.md": ("Quorvinson and McQuorvin replied by mail.\n", True),
+            "LANE-P/quorvin.md": ("QUORVIN sent a PRIVATE MESSAGE\n", False),
+            "LANE-P/before.md": ("in a private reply\nasked again\nMirabel Testwood\n", False),
+            "LANE-P/wrapped-name.md": ("Mirabel\nTestwood\nasked again\nin a private reply\n", False),
+            "LANE-P/wrapped-phrase.md": ("in a private\nreply\nasked again\nQuorvin\n", False),
+            "LANE-P/underscore.md": ("see quorvin_thread, answered privately\n", False),
+            "LANE-P/phrase-1.md": ("Quorvin sent it as private mail.\n", False),
+            "LANE-P/phrase-2.md": ("Quorvin replied by mail.\n", False),
+            "LANE-P/phrase-3.md": ("Quorvin told us in private.\n", False),
+            "LANE-P/phrase-4.md": ("Quorvin answered off-list.\n", False),
+            "LANE-P/phrase-5.md": ("Quorvin replied via email.\n", False),
+        }
+        for rel, (text, _) in files.items():
+            write(self.root, rel, text)
+        p = mirror(self.root, self.dest, self.published)
+        kept = {rel for rel, (_, mirrors) in files.items() if mirrors}
+        self.assertEqual({rel for rel in files if rel in mirrored(self.dest)}, kept)
+        skips = json.loads(p.stdout.splitlines()[-1])["skipped"]
+        self.assertEqual((len(skips), {why for _, why in skips}), (len(files) - len(kept), {"private mail"}))
+        self.assertNotRegex(p.stdout + p.stderr, NAMED)  # the skip lines name nobody
+
+    def test_every_skipped_path_hides_a_correspondents_name(self):
+        for name in ("quorvin_notes", "reply_quorvin", "quorvin2", "mirabel_testwood", "mirabel-testwood", "Mirabel Testwood"):
+            write(self.root, f"LANE-R/{name}.md", "Quorvin answered privately.\n")
+        write(self.root, "LANE-R/quorvin-state.md", "key " + "AK" + "IA" + "Q" * 16 + "\n")  # a credential pattern
+        p = mirror(self.root, self.dest, self.published)
+        self.assertEqual(sorted(json.loads(p.stdout.splitlines()[-1])["skipped"]), sorted(
+            [["LANE-R/<name>_notes.md", "private mail"], ["LANE-R/reply_<name>.md", "private mail"],
+             ["LANE-R/<name>2.md", "private mail"], ["LANE-R/<name>-state.md", "aws-access-key"]]
+            + [["LANE-R/<name>.md", "private mail"]] * 3))
+        self.assertNotRegex(p.stdout + p.stderr, NAMED)
+
 
 class MainTest(unittest.TestCase):
     def setUp(self):
@@ -103,7 +171,8 @@ class MainTest(unittest.TestCase):
         write(self.published, "ops-stage/skills/old.md", "published by an older run\n")
         write(self.published, "LANE-B/copy/ops/FILES.md", MANIFEST)
         write(self.published, "LANE-B/copy/skills/y.md", "a copied skill\n")
-        self.calls = []
+        self.names_file = correspondents(tmp.name)
+        self.calls, self.out = [], io.StringIO()
 
     def remote(self, cmd, inp=None, timeout=300):
         """The lab host: the mirror runs for real on the folders here, and each tracker step only records its command."""
@@ -117,10 +186,11 @@ class MainTest(unittest.TestCase):
 
     def run_main(self, remote, own):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(ops_sync, "own_pattern", **own), \
+                mock.patch.object(ops_sync, "PRIVATE_NAMES_FILE", self.names_file), \
                 mock.patch.object(work_sync, "aws", side_effect=remote), \
                 mock.patch.object(work_sync, "LOCK", os.path.join(tmp, "lock")), \
                 mock.patch.object(work_sync.gate_push, "secret_tokens", return_value=[]), \
-                mock.patch.object(sys, "argv", ["work_sync.py"]), contextlib.redirect_stdout(io.StringIO()):
+                mock.patch.object(sys, "argv", ["work_sync.py"]), contextlib.redirect_stdout(self.out):
             return work_sync.main()
 
     def test_no_lab_step_runs_without_our_address_list(self):
@@ -128,6 +198,28 @@ class MainTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.run_main(lambda *a, **k: calls.append(a), {"side_effect": SystemExit("list missing")})
         self.assertEqual(calls, [])
+
+    def test_no_lab_step_runs_without_the_correspondents_list(self):
+        for label, text in (("missing", None), ("empty", ""), ("comments only", "# no one\n"), ("no letters", "-- .\n")):
+            with self.subTest(list=label):
+                calls, self.names_file = [], os.path.join(self.root, label.replace(" ", "-"))
+                if text is not None:
+                    write(self.root, os.path.basename(self.names_file), text)
+                with self.assertRaises(SystemExit):
+                    self.run_main(lambda *a, **k: calls.append(a), {"return_value": re.compile("(?!)")})
+                self.assertEqual(calls, [])
+
+    def test_failure_lines_hide_a_correspondents_name(self):
+        said = "cannot read /srv/x/Mirabel_Testwood/quorvin2.md"
+        for failing, line in (("nice -n 10 python3 -c ", "WORK-SYNC-FAIL mirror: "),
+                              ("rsync ", "WORK-SYNC-FAIL rsync (work/ restored): ")):
+            def remote(cmd, inp=None, timeout=300, failing=failing):
+                return subprocess.CompletedProcess(cmd, 1, "", said) if cmd.startswith(failing) else self.remote(cmd, inp)
+            with self.subTest(step=line.split()[1]):
+                self.out = io.StringIO()
+                self.assertEqual(self.run_main(remote, {"return_value": re.compile("(?!)")}), 1)
+                self.assertIn(line + "cannot read /srv/x/<name>/<name>2.md", self.out.getvalue().splitlines())
+                self.assertNotRegex(self.out.getvalue(), NAMED)
 
     def test_published_export_copies_are_kept_as_they_are(self):
         self.assertEqual(self.run_main(self.remote, {"return_value": re.compile("(?!)")}), 0)

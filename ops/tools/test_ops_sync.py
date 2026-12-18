@@ -1,5 +1,6 @@
 """Tests for the scrub, the export filters and the remote reads of ops_sync.py. Every address, name and entry here is
 made up and joined at run time, so that this file scans and scrubs clean when it is published."""
+import contextlib
 import io
 import os
 import re
@@ -205,6 +206,11 @@ class OwnAddressTest(unittest.TestCase):
             ops_sync.own_pattern()
 
 
+# Names of backups that a folder copied whole leaves out, and names that only look like them.
+BACKUP_NAMES = ("c.md.bak", "c.md.bak-20261217T2112Z", "c.md.orig", "c.md~")
+LOOKALIKES = ("backup-notes.md", "c.bakery", "c.original", "c.md.bak.md")
+
+
 class RemoteFilesTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -264,6 +270,197 @@ class RemoteFilesTest(unittest.TestCase):
             with self.subTest(why=why), mock.patch.object(ops_sync.subprocess, "run", answer(code, out)), \
                     self.assertRaises(SystemExit):
                 list(ops_sync.remote_files("lab", paths, []))
+
+    def test_a_folder_copy_leaves_backup_files_out(self):
+        for name in BACKUP_NAMES + LOOKALIKES:
+            with open(os.path.join(self.root, "srv/d", name), "w", encoding="utf-8") as fh:
+                fh.write(name + "\n")
+        missing = []
+        got = sorted(self.read(["/srv/d"], missing))
+        self.assertEqual(got, sorted([("/srv/d/c.md", "srv/d/c.md\n")] + [("/srv/d/" + n, n + "\n") for n in LOOKALIKES]))
+        self.assertEqual(missing, [])
+
+    def test_a_folder_copied_on_this_machine_leaves_the_same_names_out(self):
+        # The templates, the skills and the resume requests are listed here, not read through tar.
+        self.assertEqual([n for n in BACKUP_NAMES + LOOKALIKES if ops_sync._is_backup(n)], list(BACKUP_NAMES))
+
+    def test_a_folder_copied_on_this_machine_leaves_backup_files_and_folders_out(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for rel in ("a.md", "a.md.bak", "sub/b.md", "sub/b.md~", "old.bak/c.md", "sub.bak-1/d.md",
+                        "sub/deep.orig/e.md", "notes.bakery/f.md", "__pycache__/g.pyc"):
+                os.makedirs(os.path.dirname(os.path.join(tmp, rel)), exist_ok=True)
+                with open(os.path.join(tmp, rel), "w", encoding="utf-8") as fh:
+                    fh.write(rel + "\n")
+            got = sorted(os.path.relpath(p, tmp) for p in ops_sync._copied_files(tmp))
+        self.assertEqual(got, ["a.md", "notes.bakery/f.md", "sub/b.md"])
+
+
+# Lines as the lab host prints them for two clones, and the older list that aws-repos.txt holds before a run.
+AGENT, CORE = ("|".join((name, f"https://example.org/{name}.git", char * 40)) for name, char in (("agent", "a"), ("core", "c")))
+OLD_LIST = "|".join(("gone", "https://example.org/gone.git", "f" * 40)) + "\n"
+# git for the made-up clones, without the user's configuration (commit signing, URL rewrites).
+GIT_ENV = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t", "GIT_COMMITTER_NAME": "t",
+           "GIT_AUTHOR_EMAIL": AT.join(("t", "x")), "GIT_COMMITTER_EMAIL": AT.join(("t", "x"))}
+
+
+def git(*args):
+    """Run git on a made-up clone and return what it printed."""
+    return RUN(["git", *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+class RepoListTest(unittest.TestCase):
+    """refresh_repo_list() with ssh replaced: by a local shell that runs the same command over made-up clones, or by
+    a fixed answer from the lab host."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir, self.path = tmp.name, os.path.join(tmp.name, "aws-repos.txt")
+        with open(self.path, "w", encoding="utf-8") as fh:
+            fh.write(OLD_LIST)
+        patcher = mock.patch.object(ops_sync, "REPOS_LIST", self.path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def refresh(self, run):
+        """refresh_repo_list() with run in place of subprocess.run; returns what it printed."""
+        printed = io.StringIO()
+        with mock.patch.object(ops_sync.subprocess, "run", run), contextlib.redirect_stdout(printed):
+            ops_sync.refresh_repo_list()
+        return printed.getvalue()
+
+    def assert_kept(self, run):
+        """With run as ssh, the old list stays as it was, with nothing left beside it, and one line says why; returns
+        that line."""
+        with open(self.path, "w", encoding="utf-8") as fh:
+            fh.write(OLD_LIST)
+        printed = self.refresh(run)
+        with open(self.path, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), OLD_LIST)
+        self.assertEqual(os.listdir(self.dir), ["aws-repos.txt"])
+        self.assertEqual(len(printed.splitlines()), 1, printed)
+        return printed
+
+    def test_each_clone_gives_its_origin_fetch_url_and_head_sorted_by_name(self):
+        # A working clone whose HEAD is behind the branch it fetched, a bare repository and a working clone with its own
+        # push URL, made in another order than their names', beside a folder and a file that aren't clones.
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        admin, core, agent = (os.path.join(tmp.name, name) for name in ("core-admin", "core", "agent"))
+        urls = {agent: "https://example.org/agent.git", core: "ssh://git" + AT + "example.org/core.git",
+                admin: "git://example.org/core-admin.git"}
+        with mock.patch.dict(os.environ, GIT_ENV):
+            git("init", "-q", "--bare", "-b", "main", core)
+            git("init", "-q", "-b", "main", agent)
+            git("-C", agent, "commit", "-q", "--allow-empty", "-m", "agent")
+            git("-C", agent, "config", "remote.origin.pushurl", "ssh://git" + AT + "example.org/agent.git")
+            git("init", "-q", "-b", "main", admin)
+            git("-C", admin, "commit", "-q", "--allow-empty", "-m", "audited")
+            audited = git("-C", admin, "rev-parse", "HEAD")
+            git("-C", admin, "commit", "-q", "--allow-empty", "-m", "fetched")
+            fetched = git("-C", admin, "rev-parse", "HEAD")
+            git("-C", admin, "update-ref", "refs/remotes/origin/main", fetched)
+            git("-C", admin, "reset", "-q", "--soft", audited)
+            git("-C", admin, "push", "-q", core, fetched + ":refs/heads/main")
+            for path, url in urls.items():
+                git("-C", path, "config", "remote.origin.url", url)
+            os.mkdir(os.path.join(tmp.name, "notes"))
+            with open(os.path.join(tmp.name, "README.md"), "w", encoding="utf-8") as fh:
+                fh.write("not a clone\n")
+            heads = {admin: audited, core: fetched, agent: git("-C", agent, "rev-parse", "HEAD")}
+            with open(self.path, "rb") as old, mock.patch.object(ops_sync, "LAB_REPOS", tmp.name):
+                self.refresh(lambda argv, **kwargs: RUN(["sh", "-c", argv[-1]], **kwargs))
+                self.assertEqual(old.read(), OLD_LIST.encode())  # replaced whole: a reader of the old list has all of it
+        with open(self.path, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "".join(f"{os.path.basename(p)}|{urls[p]}|{heads[p]}\n" for p in (agent, core, admin)))
+        self.assertEqual(os.listdir(self.dir), ["aws-repos.txt"])
+
+    def test_a_read_that_fails_keeps_the_old_list(self):
+        def hang(argv, **kwargs):
+            raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+        partial = (CORE + "\n" + AGENT + "\n").encode()  # the lines that came through before the read failed
+        for why, run in {"ssh failed": answer(255, partial), "the lister failed": answer(1, partial),
+                         "no answer in time": hang}.items():
+            with self.subTest(why=why):
+                self.assert_kept(run)
+
+    def test_an_empty_answer_keeps_the_old_list(self):
+        self.assert_kept(answer(0, b""))
+
+    def test_one_malformed_line_keeps_the_whole_old_list(self):
+        url, commit = "https://example.org/bad.git", "b" * 40
+        for line in (f"bad|{url}", f"bad|{url}|{commit}|more", f"bad||{commit}", f"bad|{url}|", f"bad|{url}|{commit[:12]}",
+                     f"bad|{url}|{commit.upper()}", f"..|{url}|{commit}", f"-bad|{url}|{commit}", f"a/b|{url}|{commit}",
+                     f"bad|{url} x|{commit}", "", f"bad|{url}|{commit[:39]}", f"bad|{url}|{commit}b",
+                     f"caf\u00e9|{url}|{commit}"):
+            with self.subTest(line=line):
+                self.assert_kept(answer(0, "\n".join((CORE, line, AGENT, "")).encode()))
+
+    def test_an_origin_url_with_credentials_or_another_scheme_keeps_the_old_list_and_is_never_printed(self):
+        secret = "madeup-token-1"
+        for url in (f"https://u:{secret}{AT}example.org/x.git", f"https://{secret}{AT}example.org/x.git",
+                    f"ssh://git:{secret}{AT}example.org/x.git", f"https://example.org/x.git?access_token={secret}",
+                    f"https://example.org/x.git#{secret}", f"ftp://example.org/{secret}.git", f"file:///srv/{secret}.git",
+                    f"/srv/{secret}.git", f"ext::{secret}", f"https://user:{secret}/x.git",
+                    f"https://example.org:{secret}/x.git", "https://example.org:99999/x.git", f"https://[{secret}/x.git",
+                    f"https:///{secret}.git", f"ssh://git:{AT}example.org/{secret}.git", f"ssh://{secret}{AT}example.org/x.git",
+                    f"ssh://{AT}example.org/{secret}.git"):
+            with self.subTest(url=url):
+                printed = self.assert_kept(answer(0, "\n".join((CORE, f"x|{url}|" + "b" * 40, AGENT, "")).encode()))
+                self.assertNotIn(secret, printed)
+
+    def test_an_answer_cut_short_or_naming_a_clone_twice_keeps_the_old_list(self):
+        for why, out in {"no newline at the end": CORE + "\n" + AGENT,
+                         "a name listed twice": "\n".join((CORE, AGENT, CORE, "")),
+                         "a line break other than a newline": CORE + "\x0c" + AGENT + "\n"}.items():
+            with self.subTest(why=why):
+                self.assert_kept(answer(0, out.encode()))
+
+    def test_a_clone_that_cannot_be_read_keeps_the_old_list(self):
+        def lock(path):
+            os.chmod(path, 0)
+            self.addCleanup(os.chmod, path, 0o700)
+
+        def unreadable(path):  # git refuses it, as it refuses a clone of another owner (safe.directory)
+            git("-C", path, "config", "core.repositoryformatversion", "99")
+        for why, spoil, kind in (("a folder that can't be entered", lock, ()),
+                                 ("a bare repository git won't read", unreadable, ("--bare",))):
+            tmp = tempfile.TemporaryDirectory()
+            self.addCleanup(tmp.cleanup)
+            agent, core = os.path.join(tmp.name, "agent"), os.path.join(tmp.name, "core")
+            with self.subTest(why=why), mock.patch.dict(os.environ, GIT_ENV):
+                git("init", "-q", "-b", "main", agent)
+                git("-C", agent, "commit", "-q", "--allow-empty", "-m", "agent")
+                git("-C", agent, "config", "remote.origin.url", "https://example.org/agent.git")
+                git("init", "-q", *kind, "-b", "main", core)
+                spoil(core)
+                with mock.patch.object(ops_sync, "LAB_REPOS", tmp.name):
+                    self.assert_kept(lambda argv, **kwargs: RUN(["sh", "-c", argv[-1]], **kwargs))
+
+    def test_a_missing_list_is_created(self):
+        os.unlink(self.path)
+        plain = "|".join(("plain", "http://example.org/plain.git", "d" * 40))
+        self.refresh(answer(0, (plain + "\n" + AGENT + "\n").encode()))
+        with open(self.path, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), AGENT + "\n" + plain + "\n")
+        self.assertEqual(os.listdir(self.dir), ["aws-repos.txt"])
+
+    def test_a_failed_write_keeps_the_old_list_and_leaves_no_temporary_file(self):
+        with mock.patch.object(ops_sync.os, "replace", side_effect=OSError("no space left")), self.assertRaises(OSError):
+            self.refresh(answer(0, (CORE + "\n").encode()))
+        with open(self.path, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), OLD_LIST)
+        self.assertEqual(os.listdir(self.dir), ["aws-repos.txt"])
+
+    def test_an_unchanged_list_is_not_rewritten(self):
+        with open(self.path, "w", encoding="utf-8") as fh:
+            fh.write(AGENT + "\n" + CORE + "\n")
+        os.utime(self.path, ns=(10 ** 18, 10 ** 18))  # a time that no write now can give it
+        before = os.stat(self.path)
+        self.refresh(answer(0, (CORE + "\n" + AGENT + "\n").encode()))
+        after = os.stat(self.path)
+        self.assertEqual((after.st_ino, after.st_mtime_ns), (before.st_ino, before.st_mtime_ns))
+        self.assertEqual(os.listdir(self.dir), ["aws-repos.txt"])
 
 
 class SkillsGateTest(unittest.TestCase):

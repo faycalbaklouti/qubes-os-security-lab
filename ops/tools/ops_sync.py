@@ -9,9 +9,11 @@ anything matching the scrubbers stays out, and gate_push.py scans every push for
 Before that push, public_scan.py scans the staged ops/ and skills/ trees: any hit under ops/, and any hit
 under skills/ other than an address-shaped one, refuses the push and resets the checkout, and so does a scan
 that could not finish. --dry-run only packs the files; --check stages and scans them on the lab host, then
-resets without pushing.
+resets without pushing. Every run first rewrites aws-repos.txt from the clones on the lab host, and keeps the
+old list when theirs can't be read whole or published as it is.
 """
 import fcntl
+import fnmatch
 import io
 import glob
 import ipaddress
@@ -23,6 +25,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import urllib.parse
 
 HOME = '/home/user'
 ORCH = '/tmp/opencode/completion-20261212'
@@ -34,6 +37,10 @@ TRK = '/srv/qubes-lab/tracker'
 STAGE = f'{RUNS}/ops-stage'
 # Our other addresses (this workstation, retired hosts), one per line, readable by its owner only, on the lab host.
 EXTRA_IPS = f'{RUNS}/.extra-scrub-ips'
+# The audited upstream clones on the lab host, and the list of them that ops/REPRODUCE.md tells readers to clone;
+# refresh_repo_list() rewrites the list from the clones on every run.
+LAB_REPOS = '/srv/qubes-lab/repos'
+REPOS_LIST = f'{ORCH}/aws-repos.txt'
 # First line of ops/FILES.md. work_sync.py leaves out any folder that holds such a manifest: it is a copy of this export.
 MANIFEST_TITLE = '# Where every file in ops/ and skills/ comes from'
 LEDGER = f'{HOME}/sec/ledger'
@@ -152,7 +159,9 @@ FILES = {  # local path -> repo path
     f'{HOME}/sec/ledger/test_docs_publish.py': 'ops/tools/test_docs_publish.py',
     f'{HOME}/sec/ledger/docs_loop.sh': 'ops/tools/docs_loop.sh',
     f'{HOME}/sec/ledger/work_sync.py': 'ops/tools/work_sync.py',
+    f'{HOME}/sec/ledger/work_mirror.py': 'ops/tools/work_mirror.py',
     f'{HOME}/sec/ledger/test_work_sync.py': 'ops/tools/test_work_sync.py',
+    f'{HOME}/sec/ledger/test_work_sync_frozen.py': 'ops/tools/test_work_sync_frozen.py',
     f'{HOME}/sec/ledger/hold_new_target_items.py': 'ops/tools/hold_new_target_items.py',
     f'{HOME}/sec/ledger/docs.queue': 'ops/state/docs.queue',
     f'{HOME}/sec/ledger/findings.queue': 'ops/state/findings.queue',
@@ -227,7 +236,7 @@ FILES.update({
     f'{ORCH}/RULE-MATRIX.txt': 'ops/completion-2026-12-12/RULE-MATRIX.txt',
     f'{ORCH}/RULE-SUFFIX.txt': 'ops/completion-2026-12-12/RULE-SUFFIX.txt',
     f'{ORCH}/qmp_backup.py': 'ops/tools/qmp_backup.py',
-    f'{ORCH}/aws-repos.txt': 'ops/state/aws-repos.txt',
+    REPOS_LIST: 'ops/state/aws-repos.txt',
     f'{ORCH}/aws-community-repos.txt': 'ops/state/aws-community-repos.txt',
     f'{ORCH}/qubesos-org-repos.json': 'ops/state/qubesos-org-repos.json',
     f'{HOME}/.omo/agent/extensions/goal-refusal-guard.ts': 'ops/omo/extensions/goal-refusal-guard.ts',
@@ -240,18 +249,54 @@ FILES.update({
     **{f'{LEDGER}/briefs/{b}.prompt.md': f'ops/tools/examples/{b}.prompt.md'
        for b in ('REMOTE-SMOKE-20261214', 'RPC-SMOKE-20261214', 'DRIVER-SMOKE-20261215', 'CHAIN-SMOKE-20261214')},
 })
+# Added 18 Dec: the tests and helpers of egress_allow.py (egress_fakes.py joins them once its made-up AWS key is built at
+# run time, as public_scan.py refuses a literal of that shape), the mail bridge for judged sends, the guard against
+# ImageMagick's import, and one-off experiment scripts from 10 to 12 December that nothing runs, kept for the record.
+# Left out on purpose: ~/.local/bin/npm and npx, node's own shims, and diff.js, files.js, prompt-url-widget.js and tps.js
+# in ~/.omo/agent/extensions/, stubs omo generates itself.
+FILES.update({
+    f'{LEDGER}/egress_world.py': 'ops/tools/egress_world.py',
+    f'{LEDGER}/test_egress_allow.py': 'ops/tools/test_egress_allow.py',
+    f'{LEDGER}/test_egress_allow_ovh.py': 'ops/tools/test_egress_allow_ovh.py',
+    f'{LEDGER}/hydroxide_serve.sh': 'ops/tools/hydroxide_serve.sh',
+    f'{HOME}/.local/bin/import': 'ops/tools/bin/import',
+    **{f'{ORCH}/{n}': f'ops/tools/oneoff/{n}' for n in ('t6l-gui.sh', 't6l-pt-guest.py', 't6l-pt-wrap.sh', 't6l-pt.sh',
+                                                         't6l-salt.sh', 't6l-salt2.sh')},
+    **{f'{HOME}/sec/{n}': f'ops/tools/oneoff/{n}' for n in ('build_inquiry.sh', 'fw11352.sh', 'fw11352b.sh', 'u.py')},
+})
+# A line that ops/FILES.md shows under a folder's heading.
+FOLDER_NOTES = {'ops/tools/oneoff': 'One-off experiment scripts from 10 to 12 December, kept for the record. They are not '
+                                    'part of the setup, and no automation or tool runs them.'}
+# Backups that people and editors leave beside a file (BRIEF.md.bak-20261217T2112Z, x.orig, x~). A folder copied whole,
+# from this machine or from another host, leaves them out.
+BACKUPS = ('*.bak', '*.bak-*', '*.orig', '*~')
+
+
+def _is_backup(name: str) -> bool:
+    return any(fnmatch.fnmatchcase(name, pattern) for pattern in BACKUPS)
+
+
+def _copied_files(root: str):
+    """The files of a folder copied whole from this machine, without backups, backup-named folders and caches."""
+    for folder, subdirs, names in os.walk(root):
+        subdirs[:] = [d for d in subdirs if d not in ('__pycache__', '.pytest_cache') and not _is_backup(d)]
+        yield from (os.path.join(folder, n) for n in names if not _is_backup(n))
+
+
 # Hand-written placeholder templates for the files that hold secrets; templates/home/ mirrors the home directory.
-for _dir, _subdirs, _names in os.walk(f'{ORCH}/ops/templates'):
-    for _name in _names:
-        _path = os.path.join(_dir, _name)
-        FILES[_path] = 'ops/templates/' + os.path.relpath(_path, f'{ORCH}/ops/templates')
-# Files whose live copy is on another host. A folder brings its files. By default a file lands at
+for _path in _copied_files(f'{ORCH}/ops/templates'):
+    FILES[_path] = 'ops/templates/' + os.path.relpath(_path, f'{ORCH}/ops/templates')
+# Files whose live copy is on another host. A folder brings its files, without backups. By default a file lands at
 # ops/hosts/<host><path>; one identical to a file packed from this machine is not published twice (ops/FILES.md lists
 # every place it is installed).
 REMOTE = {
     'aws': ['/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/README.md',
             '/srv/qubes-lab/scripts/gate-commit-push.py', '/srv/qubes-lab/scripts/refresh_repos.sh',
             '/srv/qubes-lab/scripts/public_scan.py',
+            '/srv/qubes-lab/scripts/boot-qubes-vm.sh', '/srv/qubes-lab/scripts/dom0-exec-locked.sh',
+            '/srv/qubes-lab/scripts/dom0-exec.py', '/srv/qubes-lab/scripts/install-qubes-vm.sh',
+            '/srv/qubes-lab/scripts/prep-qubes-iso.sh', '/srv/qubes-lab/scripts/run-static-analysis.sh',
+            '/srv/qubes-lab/scripts/screendump.py',
             '/srv/qubes-lab/runs/completion-20261212/publish_proof.py', '/srv/qubes-lab/runs/completion-20261212/add_traces.py',
             '/srv/qubes-lab/runs/completion-20261212/gh_attach.py', '/srv/qubes-lab/runs/completion-20261212/clone_new_repos.py',
             '/srv/qubes-lab/radicle/README.md', '/srv/qubes-lab/radicle/install.sh', '/srv/qubes-lab/radicle/sync-tracker.sh',
@@ -271,8 +316,10 @@ REMOTE_REPO_PATH = {
     ('aws', '/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/README.md'): 'ops/completion-2026-12-12/JUDGE-QUEUE-README.md',
     ('aws2', '/root/.ssh/config'): 'ops/hosts/aws2/root/.ssh/config.example',
 }
-# Published before and retired since: removed from the tracker so that nobody restarts them.
-REMOVE = ('ops/state/resubmit-prose.queue', 'ops/state/resubmit-wave1.queue', 'ops/state/resubmit-wave2.queue')
+# Published before and retired since, so removed from the tracker: the queues so that nobody restarts them, and a backup
+# that a folder copy brought along before folder copies left backups out.
+REMOVE = ('ops/state/resubmit-prose.queue', 'ops/state/resubmit-wave1.queue', 'ops/state/resubmit-wave2.queue',
+          'ops/hosts/aws2/srv/lanes/rules/BRIEF.md.bak-20261217T2112Z')
 # The agent's omo memory. Its instructions go out under ops/memory/; the run state, cost and account notes stay here.
 MEMORY = f'{HOME}/.omo/memory/agents/sec-f89c8a10/repo'
 MEMORY_FILES = ('system/human.md', 'system/boundaries.md', 'system/agreements.md', 'system/self-aware.md',
@@ -288,12 +335,8 @@ PRIVATE_FILTERED = {f'ops/completion-2026-12-12/{n}' for n in ('ACTIONS.md', 'OR
                                                               'TRACKER-CORRECTIONS-PENDING.md', 'matrix-LANES.md',
                                                               'matrix-LEADS.md')}
 for _skill in ('qubes-code-quality', 'qubes-description-quality'):
-    _root = f'{HOME}/.omo/agent/skills/{_skill}'
-    for _dir, _subdirs, _names in os.walk(_root):
-        _subdirs[:] = [d for d in _subdirs if d not in ('__pycache__', '.pytest_cache')]
-        for _name in _names:
-            _path = os.path.join(_dir, _name)
-            FILES.setdefault(_path, 'skills/' + os.path.relpath(_path, f'{HOME}/.omo/agent/skills'))
+    for _path in _copied_files(f'{HOME}/.omo/agent/skills/{_skill}'):
+        FILES.setdefault(_path, 'skills/' + os.path.relpath(_path, f'{HOME}/.omo/agent/skills'))
 SSH_HOSTS = ('aws', 'aws2', 'aws3', 'aws4', 'aws7', 'lanes4', 'dom0', 'dom0-raw', 'aws3-lab-dom0', 'aws4-lab-dom0', 'perf2bm',
              'perf3bm', 'e2e1', 'e2e1-dom0', 'e2e1-lab2-dom0', 'e2e1-lab3-dom0', 'e2e1-lab4-dom0')
 
@@ -594,12 +637,13 @@ _LIST_PRESENT = ('import os, sys\nfor p in sys.argv[1:]:\n    try: os.lstat(p)\n
 
 
 def remote_files(host, paths, missing):
-    """Read files and folders on another host in one tar stream; yields (path there, text). A path that isn't there
-    is only listed as missing. One that can't be looked up or read, a stream cut short and a stream without a single
-    file stop the run."""
+    """Read files and folders on another host in one tar stream, without backups; yields (path there, text). A path
+    that isn't there is only listed as missing. One that can't be looked up or read, a stream cut short and a stream
+    without a single file stop the run."""
     rel = ' '.join(shlex.quote(p.lstrip('/')) for p in paths)
+    skip = ' '.join('--exclude=' + shlex.quote(p) for p in ('__pycache__', *BACKUPS))
     cmd = (f'cd / && present=$(python3 -c {shlex.quote(_LIST_PRESENT)} {rel}) && '
-           'printf %s "$present" | tar --exclude=__pycache__ -cf - -T -')
+           f'printf %s "$present" | tar {skip} -cf - -T -')
     p = subprocess.run(SSH_BASE + [host, cmd], capture_output=True, timeout=300)
     stop = SystemExit(f'reading the files on {host} failed or was cut short (exit {p.returncode}), '
                       'so this export would be incomplete')
@@ -621,6 +665,106 @@ def remote_files(host, paths, missing):
         if not any(f == path or f.startswith(path + '/') for f, _ in files):
             missing.append(f'{host}:{path}')
     yield from files
+
+
+# Runs on the lab host with the folder of the clones as its argument: prints name|origin fetch URL|HEAD for each
+# folder in it that holds .git or is a bare repository. It exits non-zero on anything it can't read (a folder it may
+# not enter, a git error other than "not a repository", such as dubious ownership), so a clone is never left out
+# quietly. The ceiling keeps git from answering for a repository above a clone whose .git is broken, and LC_ALL=C
+# keeps git's messages in English for the check.
+_LIST_CLONES = '''import os, subprocess, sys
+os.environ.update(GIT_CEILING_DIRECTORIES=sys.argv[1], LC_ALL="C")
+def git(path, *args):
+    p = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True)
+    return p.returncode, p.stdout.strip(), p.stderr.strip()
+for name in os.listdir(sys.argv[1]):
+    path = os.path.join(sys.argv[1], name)
+    try:
+        os.lstat(os.path.join(path, ".git"))
+    except (FileNotFoundError, NotADirectoryError):
+        code, out, err = git(path, "rev-parse", "--is-bare-repository")
+        if code and "not a git repository" not in err and not err.endswith("Not a directory"):
+            sys.exit(f"{name}: {err}")
+        if code or out != "true":
+            continue
+    url, head = git(path, "remote", "get-url", "origin"), git(path, "rev-parse", "--verify", "HEAD")
+    if url[0] or head[0]:
+        sys.exit(f"{name}: {url[2] or head[2]}")
+    print(name, url[1], head[1], sep="|")
+'''
+# A line of that list: a folder name other than . and .., an origin URL in printable ASCII without spaces or |, and
+# a full commit id.
+_CLONE_LINE = re.compile(r'(?!\.\.?\|)([\w.][\w.-]*)\|([!-{}~]+)\|([0-9a-f]{40})', re.ASCII)
+
+
+class RepoListError(Exception):
+    """Why the lab host's list of its clones can't replace aws-repos.txt."""
+
+
+def _public_url(url: str) -> bool:
+    """Whether an origin URL can be published as it is: http(s), git or ssh, with a host and a valid port, no
+    password, no user name but ssh's git (a token or key id can stand in for one) and no query or fragment (where a
+    token can sit too)."""
+    try:
+        u = urllib.parse.urlsplit(url)
+        u.port  # noqa: B018  reading it is what checks it: https://user:TOKEN/x.git puts the token there
+    except ValueError:  # a host with an unclosed [, or a port that isn't a number from 0 to 65535
+        return False
+    return (u.scheme in ('http', 'https', 'git', 'ssh') and bool(u.hostname) and u.password is None
+            and u.username in ((None, 'git') if u.scheme == 'ssh' else (None,)) and not u.query and not u.fragment)
+
+
+def repo_list() -> str:
+    """aws-repos.txt as the clones in LAB_REPOS on the lab host give it now: name|origin fetch URL|commit, sorted by
+    name, with the commit the clone's HEAD is at (a fetch alone doesn't move it). A read that fails, lists no clone
+    or ends without a newline, a line that isn't such a line or whose URL can't be published, and a name listed twice
+    raise RepoListError, so that the list is never cut short, empty or unsafe."""
+    try:
+        p = subprocess.run(AWS + [f'python3 -c {shlex.quote(_LIST_CLONES)} {shlex.quote(LAB_REPOS)}'],
+                           capture_output=True, timeout=120)
+    except subprocess.TimeoutExpired as e:
+        raise RepoListError(f'no answer in {e.timeout:g} s') from None
+    if p.returncode:
+        raise RepoListError(f'exit {p.returncode}')
+    *lines, tail = p.stdout.decode('utf-8', 'replace').split('\n')
+    if not lines:
+        raise RepoListError('no clone listed')
+    if tail:
+        raise RepoListError('the list ends without a newline, so it may be cut short')
+    rows = {}
+    for n, line in enumerate(lines, 1):
+        m = _CLONE_LINE.fullmatch(line)
+        if not m:
+            raise RepoListError(f'line {n} is not name|URL|commit')
+        if not _public_url(m[2]):
+            raise RepoListError(f'the origin URL of {m[1]} holds credentials or is not http(s), git or ssh')
+        if m[1] in rows:
+            raise RepoListError(f'{m[1]} is listed twice')
+        rows[m[1]] = m.groups()
+    return ''.join('|'.join(row) + '\n' for row in sorted(rows.values()))
+
+
+def refresh_repo_list() -> None:
+    """Rewrite REPOS_LIST from repo_list() when the list changed, through a temporary file and a rename so that a
+    reader never sees part of one. When the lab host's list can't be used, the old one stays and one line says why."""
+    try:
+        data = repo_list().encode('utf-8')
+    except RepoListError as e:
+        print(f'could not regenerate {REPOS_LIST} from the lab host ({e}), so the export goes on with the old list')
+        return
+    if os.path.exists(REPOS_LIST):
+        with open(REPOS_LIST, 'rb') as fh:
+            if fh.read() == data:
+                return
+    tmp = f'{REPOS_LIST}.{os.getpid()}.tmp'
+    try:
+        with open(tmp, 'wb') as fh:
+            fh.write(data)
+        os.replace(tmp, REPOS_LIST)
+    except OSError:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
 
 
 def omo_templates():
@@ -764,7 +908,7 @@ def manifest(origin, also):
     for path in sorted(origin):
         folder, name = path.rsplit('/', 1)
         if folder != last:
-            out += ['', f'## {folder}/', '']
+            out += ['', f'## {folder}/', ''] + ([FOLDER_NOTES[folder], ''] if folder in FOLDER_NOTES else [])
             last = folder
         extra = f'; also {", ".join(also[path])}' if also.get(path) else ''
         out.append(f'- `{name}`: {origin[path]}{extra}')
@@ -856,6 +1000,7 @@ def main():
     names = private_names()
     if names is None:
         raise SystemExit(f'{PRIVATE_NAMES_FILE} is missing, so entries that quote private mail could be published')
+    refresh_repo_list()
     out, origin, also, missing = {}, {}, {}, []
 
     def add(repo_path, text, src):
@@ -869,7 +1014,8 @@ def main():
         else:
             missing.append(src)
     # Granted lane resumes (holds_step.py starts each once): a restarted orchestrator needs the open ones.
-    for path in sorted(glob.glob(f'{HOME}/sec/ledger/resume-requests/*')):
+    for path in sorted(p for p in glob.glob(f'{HOME}/sec/ledger/resume-requests/*')
+                       if not _is_backup(os.path.basename(p))):
         add('ops/state/resume-requests/' + os.path.basename(path), open(path, encoding='utf-8', errors='replace').read(),
             _where('workstation', path))
     by_text = {text: path for path, text in out.items()}
@@ -905,7 +1051,7 @@ def main():
             ti = tarfile.TarInfo(repo_path)
             ti.size = len(data)
             ti.mtime = int(time.time())
-            ti.mode = 0o755 if repo_path.endswith(('.py', '.sh')) else 0o644
+            ti.mode = 0o755 if repo_path.endswith(('.py', '.sh')) or repo_path.startswith('ops/tools/bin/') else 0o644
             tf.addfile(ti, io.BytesIO(data))
     print(f'packed {len(blobs)} files; missing: {missing}')
     if dry:

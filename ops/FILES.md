@@ -54,8 +54,15 @@ machines is published once, and its entry lists the other places it goes. See `o
 
 ## ops/hosts/aws/srv/qubes-lab/scripts/
 
+- `boot-qubes-vm.sh`: aws `/srv/qubes-lab/scripts/boot-qubes-vm.sh`
+- `dom0-exec-locked.sh`: aws `/srv/qubes-lab/scripts/dom0-exec-locked.sh`
+- `dom0-exec.py`: aws `/srv/qubes-lab/scripts/dom0-exec.py`
 - `gate-commit-push.py`: aws `/srv/qubes-lab/scripts/gate-commit-push.py`
+- `install-qubes-vm.sh`: aws `/srv/qubes-lab/scripts/install-qubes-vm.sh`
+- `prep-qubes-iso.sh`: aws `/srv/qubes-lab/scripts/prep-qubes-iso.sh`
 - `public_scan.py`: aws `/srv/qubes-lab/scripts/public_scan.py`
+- `run-static-analysis.sh`: aws `/srv/qubes-lab/scripts/run-static-analysis.sh`
+- `screendump.py`: aws `/srv/qubes-lab/scripts/screendump.py`
 
 ## ops/hosts/aws2/etc/ssh/sshd_config.d/
 
@@ -90,7 +97,6 @@ machines is published once, and its entry lists the other places it goes. See `o
 
 ## ops/hosts/aws2/srv/lanes/rules/
 
-- `BRIEF.md.bak-20261217T2112Z`: aws2 `/srv/lanes/rules/BRIEF.md.bak-20261217T2112Z`
 - `PROOF-RULES.md`: aws2 `/srv/lanes/rules/PROOF-RULES.md`
 
 ## ops/hosts/aws2/srv/lanes/tools/
@@ -397,6 +403,10 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `add_traces.py`: workstation `/tmp/opencode/completion-20261212/add_traces.py`
 - `backup_transcripts.py`: workstation `/tmp/opencode/completion-20261212/backup_transcripts.py`
 
+## ops/tools/bin/
+
+- `import`: workstation `~/.local/bin/import`
+
 ## ops/tools/cloud/
 
 - `HOST.md`: workstation `~/perf2/bm/HOST.md`
@@ -417,6 +427,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `docs_loop.sh`: workstation `~/sec/ledger/docs_loop.sh`
 - `docs_publish.py`: workstation `~/sec/ledger/docs_publish.py`
 - `egress_allow.py`: workstation `~/sec/ledger/egress_allow.py`
+- `egress_world.py`: workstation `~/sec/ledger/egress_world.py`
 
 ## ops/tools/examples/
 
@@ -445,6 +456,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `hold_new_submissions.sh`: workstation `~/sec/ledger/hold_new_submissions.sh`
 - `hold_new_target_items.py`: workstation `~/sec/ledger/hold_new_target_items.py`
 - `holds_step.py`: workstation `~/sec/ledger/holds_step.py`
+- `hydroxide_serve.sh`: workstation `~/sec/ledger/hydroxide_serve.sh`
 - `jq-template-JQ25.txt`: workstation `~/sec/ledger/jq-template-JQ25.txt`
 - `jq-template-general.txt`: workstation `~/sec/ledger/jq-template-general.txt`
 - `jq-template-newpr.txt`: workstation `~/sec/ledger/jq-template-newpr-JQ21.txt`
@@ -482,6 +494,24 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `model_path_watch.sh`: workstation `~/sec/ledger/model_path_watch.sh`
 - `models_sentence.py`: workstation `~/sec/ledger/models_sentence.py`
 - `models_step.py`: workstation `~/sec/ledger/models_step.py`
+
+## ops/tools/oneoff/
+
+One-off experiment scripts from 10 to 12 December, kept for the record. They are not part of the setup, and no automation or tool runs them.
+
+- `build_inquiry.sh`: workstation `~/sec/build_inquiry.sh`
+- `fw11352.sh`: workstation `~/sec/fw11352.sh`
+- `fw11352b.sh`: workstation `~/sec/fw11352b.sh`
+- `t6l-gui.sh`: workstation `/tmp/opencode/completion-20261212/t6l-gui.sh`
+- `t6l-pt-guest.py`: workstation `/tmp/opencode/completion-20261212/t6l-pt-guest.py`
+- `t6l-pt-wrap.sh`: workstation `/tmp/opencode/completion-20261212/t6l-pt-wrap.sh`
+- `t6l-pt.sh`: workstation `/tmp/opencode/completion-20261212/t6l-pt.sh`
+- `t6l-salt.sh`: workstation `/tmp/opencode/completion-20261212/t6l-salt.sh`
+- `t6l-salt2.sh`: workstation `/tmp/opencode/completion-20261212/t6l-salt2.sh`
+- `u.py`: workstation `~/sec/u.py`
+
+## ops/tools/
+
 - `ops_sync.py`: workstation `/tmp/opencode/completion-20261212/ops_sync.py`
 - `post_apply.py`: workstation `~/sec/ledger/post_apply.py`
 - `prejudge_launcher.py`: workstation `~/sec/ledger/prejudge_launcher.py`
@@ -524,6 +554,8 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `style_collect.py`: workstation `~/sec/ledger/style_collect.py`
 - `style_gate.py`: workstation `~/sec/ledger/style_gate.py`
 - `test_docs_publish.py`: workstation `~/sec/ledger/test_docs_publish.py`
+- `test_egress_allow.py`: workstation `~/sec/ledger/test_egress_allow.py`
+- `test_egress_allow_ovh.py`: workstation `~/sec/ledger/test_egress_allow_ovh.py`
 - `test_holds_step.py`: workstation `~/sec/ledger/test_holds_step.py`
 - `test_links_step.py`: workstation `~/sec/ledger/test_links_step.py`
 - `test_models_step.py`: workstation `~/sec/ledger/test_models_step.py`
@@ -534,6 +566,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `test_public_scan.py`: workstation `~/sec/ledger/test_public_scan.py`
 - `test_resubmit_apply.py`: workstation `~/sec/ledger/test_resubmit_apply.py`
 - `test_work_sync.py`: workstation `~/sec/ledger/test_work_sync.py`
+- `test_work_sync_frozen.py`: workstation `~/sec/ledger/test_work_sync_frozen.py`
 - `watch_manual_github.py`: workstation `~/sec/ledger/watch_manual_github.py`
 - `watch_opencode_session.py`: workstation `~/sec/ledger/watch_opencode_session.py`
 
@@ -544,6 +577,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 
 ## ops/tools/
 
+- `work_mirror.py`: workstation `~/sec/ledger/work_mirror.py`
 - `work_sync.py`: workstation `~/sec/ledger/work_sync.py`
 - `writer_gemini_guard.py`: workstation `~/sec/ledger/writer_gemini_guard.py`; also aws2 `/srv/lanes/writer_gemini_guard.py`
 - `writer_gemini_guard.sh`: workstation `~/sec/ledger/writer_gemini_guard.sh`
