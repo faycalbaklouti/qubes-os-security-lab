@@ -547,3 +547,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-gui-daemon | Xfce in dom0: new qube windows get past focus stealing prevention | see README | [README.md](QubesOS__qubes-gui-daemon__xfwm4-focus-stealing-prevention/README.md) |
 | none, a forum report | Tor Browser frozen at start in preloaded Whonix disposables: reproduction attempt and capture kit | see README | [README.md](whonix__tor-browser__preloaded-disposable-freeze/README.md) |
 | none, a forum report | Tor Browser in preloaded Whonix disposables on an AMD Zen 5 machine: no freeze in 20 starts | see README | [README.md](whonix__tor-browser__preloaded-disposable-freeze-amd-zen5/README.md) |
+| QubesOS/qubes-issues#11378 | qubes-issues#11378: the documented one-service rule, run on 18 Dec 2026 | see README | [README.md](QubesOS__qubes-issues__11378-one-service-rule/README.md) |
