@@ -543,3 +543,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-core-admin | qubesd start: read each entry point group once | see README | [README.md](QubesOS__qubes-core-admin__entry-points-once/README.md) |
 | QubesOS/qubes-core-admin | qubesd start: check for netvm loops by walking up the netvm chain | see README | [README.md](QubesOS__qubes-core-admin__netvm-loop-walk/README.md) |
 | QubesOS/qubes-core-admin | qubesd start: sort qubes by a key instead of comparisons | see README | [README.md](QubesOS__qubes-core-admin__domains-sort-key/README.md) |
+| FINDINGS-INPUT-DIV-20261218 | The device attachment prompt reads device names as markup | see README | [README.md](QubesOS__qubes-desktop-linux-manager__device-attachment-prompt-markup/README.md) |
