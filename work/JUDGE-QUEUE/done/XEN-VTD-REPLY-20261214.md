@@ -55,7 +55,7 @@ Written with AI assistance (fact check by Claude Opus 5.5, text by Claude Fable 
 
 ## Checks before sending
 
-- Thread and mailbox (17:20-17:24 UTC): xen-devel December index up to msg01029 holds only our 0/2 (msg00926), 1/2 (msg00927) and Jan's msg00976 in this thread; no later message from Jan or another Xen maintainer to us in INBOX (new since the lane's check: two GRUB list mails, #64 Mike Gilbert and #65 Leo Sandoval, other threads).
+- Thread and mailbox (17:20-17:24 UTC): xen-devel December index up to msg01029 holds only our 0/2 (msg00926), 1/2 (msg00927) and Jan's msg00976 in this thread; no later message from Jan or another Xen maintainer to us in INBOX (new since the lane's check: mails in other threads only).
 - Duplicate: nothing from us in this thread before; no ACTIONS.md or sent-ids.txt line for it.
 - Text: sha256 as above; lane check `verify/check-jan.sh` re-run on aws2 at 17:2x UTC: RESULT OK (quotes verbatim, columns, style-check 0 failures; the one T5 warning on "You're right" is answered in round-3/RESPONSES.md). Local `hsend.py --dry-run`: headers as planned, body byte-identical, ASCII, no em dash, no `**`.
 - Timing: not_before 14:00 UTC; Jan wrote at 09:57 UTC.
