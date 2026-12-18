@@ -554,6 +554,7 @@ One-off experiment scripts from 10 to 12 December, kept for the record. They are
 - `style_collect.py`: workstation `~/sec/ledger/style_collect.py`
 - `style_gate.py`: workstation `~/sec/ledger/style_gate.py`
 - `test_docs_publish.py`: workstation `~/sec/ledger/test_docs_publish.py`
+- `test_docs_publish_parts.py`: workstation `~/sec/ledger/test_docs_publish_parts.py`
 - `test_egress_allow.py`: workstation `~/sec/ledger/test_egress_allow.py`
 - `test_egress_allow_ovh.py`: workstation `~/sec/ledger/test_egress_allow_ovh.py`
 - `test_holds_step.py`: workstation `~/sec/ledger/test_holds_step.py`

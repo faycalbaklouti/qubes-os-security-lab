@@ -157,6 +157,7 @@ FILES = {  # local path -> repo path
     f'{HOME}/sec/ledger/briefs/POST-PREJUDGE.template.md': 'ops/tools/POST-PREJUDGE.template.md',
     f'{HOME}/sec/ledger/docs_publish.py': 'ops/tools/docs_publish.py',
     f'{HOME}/sec/ledger/test_docs_publish.py': 'ops/tools/test_docs_publish.py',
+    f'{HOME}/sec/ledger/test_docs_publish_parts.py': 'ops/tools/test_docs_publish_parts.py',
     f'{HOME}/sec/ledger/docs_loop.sh': 'ops/tools/docs_loop.sh',
     f'{HOME}/sec/ledger/work_sync.py': 'ops/tools/work_sync.py',
     f'{HOME}/sec/ledger/work_mirror.py': 'ops/tools/work_mirror.py',

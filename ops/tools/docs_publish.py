@@ -37,33 +37,75 @@ def round_order(path):
     return (int(m[1]), 0 if m[2] else 1, int(m[2] or 0))
 
 
-# The newest review record of the lane's own council and of each part council (<lane>-A, <lane>-B, ...), as JSON.
+# The newest review record of the lane's own council and of each part council (<lane>-A, <lane>-B, ... or <lane>-1,
+# <lane>-2, ... with one or two digits), as JSON.
 COUNCIL_RECORD = 'import glob, json, os, re\n' + inspect.getsource(round_order) + r'''
 rounds = {}
 for base in ("/srv/lanes/council", "/srv/qubes-lab/runs/completion-20261212/COUNCIL"):
-    for d in glob.glob(base + "/%(lane)s") + glob.glob(base + "/%(lane)s-[A-Z]"):
+    for d in (glob.glob(base + "/%(lane)s") + glob.glob(base + "/%(lane)s-[A-Z]")
+              + glob.glob(base + "/%(lane)s-[0-9]") + glob.glob(base + "/%(lane)s-[0-9][0-9]")):
         rounds.setdefault(os.path.basename(d), []).extend(
             r for r in glob.glob(d + "/round-*") if os.path.isfile(r + "/SUMMARY.md"))
 print(json.dumps({n: open(max(rs, key=round_order) + "/SUMMARY.md").read() for n, rs in rounds.items() if rs}))
 '''
-PARTS = re.compile(r'holds parts? ([A-Z](?:(?:, | and | to |-)[A-Z])*)')
+PART = r'[A-Z]|[0-9]{1,2}'
+PARTS = re.compile(rf'holds parts? ((?:{PART})(?:(?:, | and | to |-)(?:{PART}))*)')
+
+
+def queue_lanes(path: str) -> set[str]:
+    """The lanes of a job queue, skipping blank and # lines as lane_queue.py does. A missing queue has none, since
+    docs_loop.sh runs without findings.queue; a queue that exists but can't be read stops the run."""
+    try:
+        with open(path) as queue:
+            return {line.split()[0] for line in queue if line.strip() and not line.startswith('#')}
+    except FileNotFoundError:
+        return set()
+
+
+# A council named after a queued lane is that lane's own review, even when the name looks like another lane's part
+# (DOCS-ADV-02-1 beside a lane DOCS-ADV-02).
+QUEUE_LANES = queue_lanes('/home/user/sec/ledger/docs.queue') | queue_lanes('/home/user/sec/ledger/findings.queue')
+
+
+class PartsRefused(Exception):
+    """Part councils that can't approve docs.patch; the message names them for the docs loop's log."""
+
+
+def clean_prose_header(council: str, summary: str) -> re.Match | None:
+    """The header of the council's record when its round is a clean prose review, else None: a plan, patch or shape
+    round approves no page text."""
+    header = re.match(rf'# Council {re.escape(council)}, round \d+ \(prose, [^)\n]+\), author (.+)', summary)
+    return header if header and re.findall(r'^RESULT: (\S+)', summary, re.MULTILINE) == ['clean'] else None
 
 
 def reviewed_parts(lane: str, status: str, records: dict) -> dict | None:
-    """The records that approve docs.patch: the lane's own clean council, else the part councils its STATUS says the
-    patch holds ("done: docs.patch holds part E ..."), or every part council when STATUS names none."""
-    if re.findall(r'^RESULT: (\S+)', records.get(lane, ''), re.MULTILINE) == ['clean']:
+    """The records that approve docs.patch: the lane's own council when its newest round is a clean prose review, else
+    the part councils its STATUS says the patch holds ("done: docs.patch holds part E ...", "... holds parts 1 to 8"), or
+    every part council when STATUS names none. A clean plan, patch or shape round under the lane's own name counts as if
+    it weren't there. Raises PartsRefused when the parts include a queued lane's council or mix letters and numbers."""
+    if clean_prose_header(lane, records.get(lane, '')):
         return {lane: records[lane]}
-    parts = {n[-1] for n in records if n.startswith(lane + '-') and len(n) == len(lane) + 2}
+    parts = {n[len(lane) + 1:] for n in records if n.startswith(lane + '-') and re.fullmatch(PART, n[len(lane) + 1:])}
     named = PARTS.search(status)
     wanted = set(parts)
     if named:
-        wanted = set(re.findall(r'[A-Z]', named[1]))
-        for first, last in re.findall(r'([A-Z])(?: to |-)([A-Z])', named[1]):
-            wanted |= {chr(c) for c in range(ord(first), ord(last) + 1)}
+        wanted = set(re.findall(PART, named[1]))
+        for first, last in re.findall(rf'({PART})(?: to |-)({PART})', named[1]):
+            if first.isdigit() and last.isdigit():
+                wanted |= {str(n) for n in range(int(first), int(last) + 1)}
+            elif not first.isdigit() and not last.isdigit():
+                wanted |= {chr(c) for c in range(ord(first), ord(last) + 1)}
     if not wanted or not wanted <= parts:
         return None
-    return {f'{lane}-{p}': records[f'{lane}-{p}'] for p in sorted(wanted)}
+    names = [f'{lane}-{p}' for p in sorted(wanted)]
+    # The parts of one split are all letters or all numbers. A queued lane's council among them, or a mix, means another
+    # lane's review or an older split is there, so neither approves.
+    queued = [n for n in names if n in QUEUE_LANES]
+    if queued:
+        raise PartsRefused(f'councils of queued lanes among the parts ({", ".join(queued)})')
+    if len({p.isdigit() for p in wanted}) > 1:
+        raise PartsRefused(f'lettered and numbered parts mixed ({", ".join(names)})')
+    return {n: records[n] for n in names}
 
 WRITERS = {
     'claude-fable-5-1': 'Claude Fable 5.1',
@@ -76,8 +118,8 @@ def commit_message(lane: str, summaries: dict | None) -> str | None:
     """Credit the approved drafts, not the model requested when the job started; every record must be clean."""
     writers = []
     for council, summary in (summaries or {}).items():
-        header = re.match(rf'# Council {re.escape(council)}, round \d+ \(prose, [^)\n]+\), author (.+)', summary)
-        if not header or re.findall(r'^RESULT: (\S+)', summary, re.MULTILINE) != ['clean']:
+        header = clean_prose_header(council, summary)
+        if not header:
             return None
         for entry in header.group(1).split(', '):
             # A draft can credit different writers for different pages.
@@ -164,7 +206,10 @@ def main(lane):
         records = json.loads(out) if out.startswith('{') else {}
         if records:
             break
-    msg = commit_message(lane, reviewed_parts(lane, head[0], records))
+    try:
+        msg = commit_message(lane, reviewed_parts(lane, head[0], records))
+    except PartsRefused as refused:
+        return fail(lane, f'{refused}; STATUS can name the parts docs.patch holds')
     if not msg:
         return fail(lane, 'missing clean prose review or unrecognized draft author')
     check = subprocess.run([STYLE_CHECK, '--kind', 'commit-msg', '--repo',
