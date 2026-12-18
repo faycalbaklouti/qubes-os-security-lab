@@ -43,3 +43,7 @@ B, shortened: observations instead of exclusions; the script as the only capture
 ## Decision after the verifier (18 Dec afternoon)
 
 Same option B. Facts brought in line with the verifier's recount: 69 preloaded Whonix starts (30 with Tor, 17 of those with a backward clock step), 39 normal starts booted first and then given the same start command, bounds of about 4 % and 10 %, the new kit's timing and filter, power-off and removal of the script afterwards. Round 4 (cut pass and reader, GPT 6.3 Astra) was clean; the draft is its cut text. Answers in round-4/RESPONSES.md.
+
+## Decision after round 5 (18 Dec evening)
+
+Same option B. The proof page is published, so the reply links it once where the token was. The disclosure clause names each model's steps, including Gemini 4 Neon's review of the first and the final capture kit and GPT 6.3 Astra's review of the versions in between. Round 5 (granted by the orchestrator; cut pass and reader, GPT 6.3 Astra) was clean. Its 11 cuts all touched text that earlier rounds had reviewed, outside the two granted changes, so all were rejected and the draft is the round's input. Answers in round-5/RESPONSES.md.

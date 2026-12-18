@@ -15,7 +15,7 @@ What was tested (no freeze in any of these)
 - Also without a freeze: preloads paused from 30 seconds to 75 minutes, the disposable capped to 25 % of one CPU, the GUI daemon or the monitor layout arriving late, Firefox ESR 153 instead of Tor Browser, and Tor Browser in a plain Debian 13 disposable. Details are on the proof page.
 
 How to capture the freeze when it happens (needs no root and no setting change; works with Whonix's ptrace restriction in place)
-- Put the script tb-freeze-capture.sh from the proof page (PROOF_URL, folder capture-kit) into /home/user of the disposable template (whonix-workstation-18-dvm), so every new disposable has it.
+- Put the script tb-freeze-capture.sh from the proof page (https://github.com/faycalbaklouti/qubes-os-security-lab/blob/14cabb9b32d77bacc8e23a5a32e0b2a98495950b/proofs/whonix__tor-browser__preloaded-disposable-freeze/README.md, folder capture-kit) into /home/user of the disposable template (whonix-workstation-18-dvm), so every new disposable has it.
 - When Tor Browser is frozen, open a terminal in that disposable and run, as user: bash ~/tb-freeze-capture.sh
 - It takes about 40 seconds. It watches the browser's threads for 5 seconds, then asks Tor Browser's built-in profiler to record for 10 seconds and save the result (it uses the profiler's own signals, SIGUSR1 and SIGUSR2; Firefox starts and saves the profiler from a background thread, so this works while the main thread is stuck).
 - The raw profile can contain the URLs of open tabs. So the script writes only a small text report, ~/tb-freeze-report.txt, and deletes the raw profile, also when it fails or is stopped. The report has the five most common main-thread stacks, in which only library offsets (for libraries from the system's library folders or the browser's folder), the file names and positions of the browser's own JavaScript (file names checked against the browser's own archives) and a fixed list of static Gecko labels stay; every other frame name becomes <redacted>. Thread names stay only when they are on a list of names seen in Tor Browser 16.0.4. It also has the main thread's state and context switches and the CPU time of the busiest threads in the 5 seconds before the profiler starts, and the versions. Read it, then post it in the topic, then power the disposable off. Never post the raw profile.
@@ -33,7 +33,10 @@ Workaround until the cause is known (not proven here, because the freeze never h
 - If that template is the default disposable template and preloading was turned on in the global settings, the global value wins, so in dom0: qvm-features dom0 preload-dispvm-max 0
 
 Link
-- Proof page with all runs, logs, scripts and the capture kit: PROOF_URL (keep this token as it is; it is filled in when the page is published)
+- Proof page with all runs, logs, scripts and the capture kit: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/14cabb9b32d77bacc8e23a5a32e0b2a98495950b/proofs/whonix__tor-browser__preloaded-disposable-freeze/README.md (published; the link appears once in the reply)
 
-Disclosure: end the reply with this exact line, keeping the token WRITER_LINE as it is (it is filled in afterwards):
-Written with AI assistance (WRITER_LINE).
+Disclosure: end the reply with one line in the comment form "Written with AI assistance (...).", built from these facts:
+- Claude Opus 5.5 ran the tests and wrote the scripts and the reply.
+- Gemini 4 Neon repeated the tests on a second machine and checked the records and the capture kit in two rounds: the first version of the kit, then the final one. It also reviewed the final kit in the kit's last review round.
+- GPT 6.3 Astra reviewed the versions of the kit in between (three review rounds), reviewed the reply's plan, and shortened the reply and read it as a test reader in every later round.
+- Nothing was checked by hand.

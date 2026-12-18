@@ -3,6 +3,7 @@
 skills loaded: qubes-code-quality qubes-description-quality clear-human-communication 2026-12-18T09:00Z
 skills loaded: qubes-code-quality qubes-description-quality clear-human-communication qubes-submission-council 2026-12-18T14:13Z (session for the verifier's changes)
 skills loaded: qubes-submission-council 2026-12-18T16:47Z, qubes-description-quality qubes-code-quality clear-human-communication 2026-12-18T17:09Z (third session, kit council round 4; the round-4 answers, the README disclosure sentence and the two CONTEXT-r4 fixes came before the 17:09Z load and were checked against the skills after it)
+skills loaded: clear-human-communication qubes-description-quality qubes-submission-council qubes-code-quality 2026-12-18T19:06Z (fourth session, final forum reply: link fill, disclosure clause, reply council round 5)
 model: anthropic/claude-opus-5-5 (finder lane; Fable unavailable at start, see family.note)
 
 ## Environment (perf2bm, bare-metal Qubes OS 4.3.2, KSM off)
@@ -187,6 +188,26 @@ model: anthropic/claude-opus-5-5 (finder lane; Fable unavailable at start, see f
   631f0ccd..., d1b31948...), so no new live runs; the harness ran again on
   them and the proof folder was rebuilt from the published copy (tmp/fix was
   deleted after the last sync).
+
+## Final forum reply (fourth session, from 19:02Z)
+
+- Proof page published by the orchestrator at tracker commit 14cabb9b3; its
+  README is byte-identical to proof-for-publish (8afe7346...). HTTP 200 at
+  19:13:59Z. Both forums checked then: no reply from us yet.
+- Reply: PROOF_URL filled with that URL (once), disclosure clause rewritten
+  from the orchestrator's facts. The kit order behind it: first kit checked
+  by the Gemini verifier (VERDICT.md 14:08Z), kit council rounds 1 to 3 by
+  GPT 6.3 Astra (from 14:50Z), final kit by Gemini 4 Neon (round 4).
+- qrexec wait of the 39 normal starts: 6.6 to 8.3 s, median 7.3 s (from the
+  published logs); SUMMARY fixed in two places.
+- style-check --kind comment --repo Whonix/forum: 0 FAIL, 1 WARN (S6 on the
+  disclosure line, answered in SUMMARY).
+- Reply council round 5 (GRANT-ROUND-5): GPT 6.3 Astra, clean, 11 cuts all
+  rejected (outside the two granted changes; 3 dropped a fact). The reply is
+  byte-identical to round-5/inputs/forum-reply.md (fc5fb231...). Council
+  folder mirrored to the lab host with rsync -a, 68 files, hashes identical.
+- qubes-core-admin fb2b66d8, get_feat_preload_max: the dom0 value applies
+  only to the default disposable template and wins there.
 
 ## Reporter's onion repo
 

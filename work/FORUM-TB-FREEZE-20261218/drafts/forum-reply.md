@@ -28,6 +28,6 @@ If that's your default disposable template and you enabled preloading globally, 
 qvm-features dom0 preload-dispvm-max 0
 ```
 
-All runs, logs, scripts, the capture kit and the debugger steps: PROOF_URL
+All runs, logs, scripts, the capture kit and the debugger steps: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/14cabb9b32d77bacc8e23a5a32e0b2a98495950b/proofs/whonix__tor-browser__preloaded-disposable-freeze/README.md
 
-Written with AI assistance (Claude Opus 5.5 ran the tests and wrote the scripts and this text, Gemini 4 Neon repeated the tests, and GPT 6.3 Astra reviewed the scripts and the text).
+Written with AI assistance (Claude Opus 5.5 ran the tests and wrote the scripts and this text, Gemini 4 Neon repeated the tests on a second machine and reviewed the records and the first and final versions of the capture kit, GPT 6.3 Astra reviewed the versions in between and shortened and reviewed this text, and nothing was checked by hand).
