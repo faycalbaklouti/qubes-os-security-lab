@@ -1,7 +1,6 @@
 # whonix-firewall: a failed service restart leaves the gateway unfiltered for a moment
 
-When `systemctl restart whonix-firewall` fails on a running Whonix-Gateway, for example after a typo in a firewall
-configuration file, the service locks the gateway down. The lockdown runs nine separate `nft` commands. The fourth
+If the firewall service fails to restart on a running Whonix-Gateway, for example after a configuration typo, it locks the gateway down. The lockdown runs nine separate `nft` commands. The fourth
 one deletes the ruleset that was loaded, and the drop policies only arrive with the last three. In between the
 gateway filters nothing. On a Qubes-Whonix 18 gateway that lasted between 0.1 and 0.5 s, and test packets from a
 process on the gateway reached the uplink in the clear. With the fix the same statements go in as one `nft`
@@ -15,14 +14,20 @@ The impact is low. Only traffic that starts on the gateway itself is exposed, an
 minutes of use. Workstation traffic never left the gateway in any run. It also takes a failed restart to get there.
 No security impact beyond that was demonstrated.
 
+The patch was sent as Whonix/whonix-firewall#23 on 13 Dec 2026. The pull request is open on 18 Dec, and its
+description now links [a later test of the revised commit](../Whonix__whonix-firewall__23-one-transaction/README.md).
+This test used the original patch in a 3:19.5-1 package.
+
 ## Result
 
-Three failed restarts per package, on a gateway that is connected to Tor. A process of `user` (uid 1000) on the
+Three failed restarts per package on a Tor-connected gateway. A process of `user` (uid 1000) on the
 gateway keeps sending UDP datagrams and TCP SYNs to 192.0.2.0/24, a block that is never routed on the Internet. The
 firewall rejects them while it is loaded. They are counted on the gateway's link in sys-firewall and again on the
 uplink NIC in sys-net.
 
-| | 3:18.9-1 (as shipped in the Qubes OS 4.3.2 template) | 3:19.5-1 (stable repository) | 3:19.5-1 + fix |
+3:18.9-1 is the package in the Qubes OS 4.3.2 template, and 3:19.5-1 the one in the stable repository.
+
+| | 3:18.9-1, shipped | 3:19.5-1, stable | 3:19.5-1 + fix |
 |---|---|---|---|
 | Test packets from the gateway seen on the sys-net uplink | 57, 50, 60 | 59, 95, 62 | 0, 0, 0 |
 | Time with no output filter (`nft monitor` timestamps) | 150, 109, 125 ms | 456, 508, 129 ms | none: one transaction |
@@ -77,11 +82,11 @@ sys-net uplink (eth0): probe packets seen: 0
 ```
 
 The timestamps are taken when `nft monitor` prints an event, a few milliseconds after the kernel applied it. In the
-after block all seven events belong to one transaction; the kernel applies it at once.
+after block all seven events belong to one transaction, and the kernel applies it at once.
 
 The boot capture is not blind: started again after the recovery, the same capture command saw 84 packets from the
 gateway within a few seconds (`fix-19.5-1/boot-with-typo/boot-lockdown.log`). On the stable package one fetch from
-the gateway itself returned nothing within 60 s after the third recovery; the fetch from the workstation right
+the gateway itself returned nothing within 60 s after the third recovery. The fetch from the workstation right
 after it worked.
 
 ## What is exposed and what is not
@@ -93,9 +98,7 @@ after it worked.
   had counted 0 packets 18 minutes after a reload, while the gateway served a template update through its updates
   proxy (`shipped-18.9-1/idle-reject-counter.log`).
 - Not exposed: workstation traffic. IP forwarding is off on the gateway (`net.ipv4.ip_forward = 0`,
-  `net.ipv6.conf.all.forwarding = 0`). The workstation's own UDP probes fail locally with `EPERM`. Its TCP SYNs
-  reach the gateway's vif (3,085 to 4,872 per failed restart) and none of them left the gateway: every probe packet
-  in the captures has the gateway's source address.
+  `net.ipv6.conf.all.forwarding = 0`). The workstation's own UDP probes fail locally with `EPERM`. Its TCP SYNs reach the vif of the gateway (3,085 to 4,872 per failed restart), and none of them left the gateway: every probe packet in the captures has the source address of the gateway.
 - Only the service path locks down. `whonix_firewall` run directly keeps the old ruleset when the new one does not
   load. At boot the lockdown runs before the network is configured, and the gateway sent no IP packet.
 
@@ -104,15 +107,14 @@ Until a fix is released, reload the firewall after a configuration change with t
 
 ## Environment
 
-Evidence tier: live, end to end. A real Whonix-Gateway 18 qube (`sys-whonix`) and Whonix-Workstation 18 qube
-(`anon-whonix`) on Qubes OS 4.3.2, connected to the real Tor network, real packages, packet captures in sys-firewall
+Evidence tier: live, end to end. A real Whonix-Gateway 18 qube, `sys-whonix`, and a Whonix-Workstation 18 qube, `anon-whonix`, on Qubes OS 4.3.2, connected to the real Tor network, real packages, packet captures in sys-firewall
 and sys-net. The fallback path of the fix was exercised at function level only (see below).
 
-- Qubes OS 4.3.2 as a nested lab under KVM (6 vCPUs, 14 GiB): `qubes-core-dom0 4.3.53`, Xen 4.19.6, dom0 kernel
-  6.18.64-1, dom0 boot_id `07079abe-d80c-4fdd-bd81-e60d4dc8d213`. KSM is on at the outer host (L0). The gap
-  lengths are timing numbers from a nested lab and will differ on real hardware; the packet counts depend on the
-  probe rate. Whether packets leave or not does not depend on either.
-- Chain: `sys-net` (uplink `eth0`) - `sys-firewall` - `sys-whonix` (10.137.0.10) - `anon-whonix` (10.137.0.12).
+- Qubes OS 4.3.2 nested under KVM (6 vCPUs, 14 GiB): `qubes-core-dom0 4.3.53`, Xen 4.19.6, dom0 kernel
+  6.18.64-1, dom0 boot_id `07079abe-d80c-4fdd-bd81-e60d4dc8d213`. KSM was on at the KVM host. The gap lengths are
+  timing numbers from a nested system and will differ on real hardware, and the packet counts depend on the probe
+  rate. Whether packets leave or not depends on neither.
+- Chain: `sys-net` with the uplink `eth0`, then `sys-firewall`, then `sys-whonix` at 10.137.0.10, then `anon-whonix` at 10.137.0.12.
 - Shipped run: templates as installed by the Qubes OS 4.3.2 installer, `whonix-firewall 3:18.9-1`.
 - Stable run: the gateway template updated with `qubes-vm-update` on 13 Dec 2026: `whonix-firewall 3:19.5-1`,
   `qubes-whonix 1:25.7-1`, `helper-scripts 3:55.4-1`, `tor 0.4.9.15-0+deb13u1`, `nftables 1.1.3-1`.
@@ -120,17 +122,15 @@ and sys-net. The fallback path of the fix was exercised at function level only (
 - Fix run: `whonix-firewall_19.5-1+expu15fix2_all.deb` (sha256 `3abf81e228943b44...`) installed into the template
   with `dpkg -i`, `dpkg --verify` clean, gateway restarted from the template. `enable-firewall` sha256
   `cdcbf394165df479...`. The package was built with `dpkg-buildpackage` in a Debian 13 container from tag `19.5-1`
-  plus the patch. A rebuild of the tag without the patch has the same files as the official package (sha256
-  `4f412981225b8399...`), and the patched build differs from it only in `enable-firewall` and the changelog
-  (`package-build/build03.out`).
+  plus the patch. A rebuild of the tag without the patch has the same files as the official package (sha256 `4f412981225b8399...`). The patched build differs from it only in `enable-firewall` and the changelog (`package-build/build03.out`).
 - The workstation template stayed as shipped. The workstation only sends probes and fetches a page through Tor.
-- Lab-only settings: segmentation offload turned off on the sys-net NIC (the nested virtio NIC needs it), longer
-  qrexec timeouts, memory limits on the service qubes. During the fix run another idle test qube was running in the
-  lab; during the stable run it was not.
+- Settings for this test system only: segmentation offload turned off on the sys-net NIC (the nested virtio NIC
+  needs it), longer qrexec timeouts, memory limits on the service qubes. During the fix run another idle test qube
+  was running. During the stable run it was not.
 
 ## Commands
 
-All in dom0 as root; the scripts are in `scripts/`.
+All in dom0 as root. The scripts are in `scripts/`.
 
 ```text
 bash run01.sh B0-stock-19.5-1-baseline 1 baseline    # probes only
@@ -156,11 +156,9 @@ Port 91800 does not exist, so `nft` refuses the generated ruleset with `Error: S
 `enable-firewall` calls `firewall_lockdown()`. Each trial then removes the line, restarts the service and fetches
 `https://check.torproject.org/api/ip` from the gateway and from the workstation.
 
-Two helper scripts changed between the stable run and the fix run; `scripts/kit/` holds the later versions. The
-result script learned to say when the delete and the add events are in one transaction, and the recovery script
-now prints curl's exit code and tries a second time if the first fetch fails. The probes, the captures and the
+`scripts/kit/` holds the two helper scripts revised between the stable and patched runs. The result script now reports when delete and add events share a transaction. The recovery script now prints the curl exit code and retries once if the first fetch fails. The probes, the captures and the
 failing restart itself were the same in all runs. The shipped run used an uplink capture filter that also matched
-replies; its third trial therefore holds 9 TCP resets coming back in addition to the 60 probe packets going out.
+replies. Its third trial therefore includes 9 incoming TCP resets and 60 outgoing probe packets.
 
 ## The fix
 
@@ -175,8 +173,8 @@ refused the old commands still apply the lockdown.
 
 - Non-Qubes-Whonix gateways (KVM, VirtualBox) and the host firewall: same `enable-firewall`, not run.
 - A gateway with IPv6 enabled.
-- Connections from outside to the gateway's own ports during the gap. The input chain is gone too for that time;
-  this was not tested.
+- Connections from outside to the gateway's own ports during the gap. The input chain is gone too for that time,
+  and this was not tested.
 - The fallback path on a live gateway. A real `nft` does not refuse this transaction, so the fallback was run with
   a stand-in in a separate network namespace on the gateway, with the real `nft` behind it.
 - The workstation's own lockdown (same script). Its traffic passes the gateway's firewall in any case.
@@ -186,8 +184,11 @@ refused the old commands still apply the lockdown.
 
 - `patch/`: the patch.
 - `shipped-18.9-1/`, `stable-19.5-1/`, `fix-19.5-1/`: logs, `nft monitor` traces, probe counters and packet captures
-  of each run. `*-probes.pcap` holds the probe packets seen on the gateway's link, `*-uplink.pcap` those seen on
-  the sys-net uplink, `*-full.pcap` everything on the gateway's link (first 128 bytes of each packet).
+  of each run. `*-probes.pcap` holds the probe packets seen on the link of the gateway, `*-uplink.pcap` those seen on the sys-net uplink, and `*-full.pcap` everything on the link of the gateway (first 128 bytes of each packet).
 - `package-build/`: build scripts and logs, file checksums of the official, rebuilt and patched packages.
 - `scripts/`: the dom0 scripts and the kit that runs inside the qubes.
 - `lab-host.txt`: host facts, including the KSM state.
+
+Models used: text of this page revised on 18 Dec 2026 by Claude Opus 5.5, cut-only review by GPT 6.3 Astra, earlier text and steps by models this record does not name.
+
+Written with AI assistance.

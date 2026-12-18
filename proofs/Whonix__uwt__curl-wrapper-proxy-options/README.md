@@ -1,10 +1,8 @@
 # uwt curl wrapper: a proxy given in an unrecognised form gets Whonix's stream isolation credentials (kept in this tracker, not sent upstream)
 
-In Whonix, `curl` is a wrapper. It adds Tor's SOCKS proxy and a random username and password, so that every `curl`
-call gets its own Tor circuit. When the caller passes a proxy of their own, the wrapper leaves both out, but it only
+In Whonix, curl is a wrapper that adds Tor's SOCKS proxy and a random username and password, so that every curl call gets its own Tor circuit. When the caller passes a proxy of their own, the wrapper leaves both out, but it only
 recognises `--proxy`, `-x`, `--proxy-user`, `-U`, `--config` and `-K` written as separate words. With `-xURL`,
-`-sxURL` or a config file given as `-K/path`, curl uses the caller's proxy and still sends the wrapper's credentials
-to it in a `Proxy-Authorization` header. The proxy learns that the client is the Whonix curl wrapper.
+`-sxURL` or a config file given as `-K/path`, curl still sends the wrapper's credentials to the caller's proxy in a `Proxy-Authorization` header. The proxy learns that the client is the Whonix curl wrapper.
 
 Nothing leaves outside Tor: the connection to that proxy goes through the gateway like everything else, and the
 random part of the credentials changes on every call. The impact is a small fingerprint towards a proxy the user
@@ -12,16 +10,13 @@ chose, and only with these spellings.
 
 Upstream knows that the wrapper's option matching is simple. In a
 [forum thread from October 2026](https://forums.whonix.org/t/23643) about other options the wrapper mishandles
-(`--next`, `-q`), a developer wrote that covering every case would need a full option parser, and the project lead
-answered that such a parser should not be written. The patch that came with this finding was such a parser (117
+(`--next`, `-q`), a developer wrote that covering every case would need a full option parser. The project lead advised against writing one. The proposed patch was such a parser (117
 changed lines), so it was dropped. Nobody has reported this particular symptom, so it is recorded here and was not
 sent to the maintainers.
 
 ## Result
 
-A local listener on 127.0.0.1:18080 stands in for the caller's HTTP proxy and logs what it receives. The wrapper
-file is byte-identical in `uwt 3:10.2-1` (shipped in the Qubes OS 4.3.2 Whonix templates) and `3:10.4-1` (stable
-repository), and both gave the same results.
+A local listener on 127.0.0.1:18080 stands in for the caller's HTTP proxy and logs what it receives. The wrapper file is byte-identical in `uwt 3:10.2-1`, shipped in the Qubes OS 4.3.2 Whonix templates, and in `3:10.4-1` from the stable repository. Both gave the same results.
 
 | `curl` arguments | What the caller's proxy received |
 |---|---|
@@ -62,14 +57,14 @@ together with the proxy, however it is spelled:
 +  '--proxy' "socks5h://%3CtorS0X%3E0:curl-wrapper_${random_socks_password}@${curl_proxy_addr}/"
 ```
 
-With that change installed over the wrapper in the same qubes (`logs/`, sections "variant"):
+With that change installed over the wrapper in the same qubes (the "variant" sections of the logs in `logs/`):
 
-| Check | Wrapper as shipped | With the two-line change |
+| Check | As shipped | With the change |
 |---|---|---|
-| `-xURL`, `-sxURL`, `-K/path`: `Proxy-Authorization` at the caller's proxy | the wrapper's credentials | none |
+| `Proxy-Authorization` at the caller's proxy for `-xURL`, `-sxURL`, `-K/path` | the wrapper's credentials | none |
 | `-x URL`, `--proxy URL`, `-K path` | unchanged | unchanged |
 | plain `curl https://check.torproject.org/api/ip`, twice | `IsTor: true`, two exit addresses | `IsTor: true`, two exit addresses |
-| Tor on the gateway: circuits with `SOCKS_USERNAME="<torS0X>0"` and a `curl-wrapper_` password | 4 more after the two fetches (12 in total) | 4 more after the two fetches (16 in total) |
+| Tor circuits on the gateway with `SOCKS_USERNAME="<torS0X>0"` and a `curl-wrapper_` password | 4 more after the two fetches (12 in total) | 4 more after the two fetches (16 in total) |
 
 ```text
 --- forms the wrapper does not recognise
@@ -92,7 +87,7 @@ circuits that carry curl wrapper credentials: 16 (of 33 circuits)
 ```
 
 This is a candidate, not a submitted patch. It was tested as an edit of the installed file, not as a rebuilt
-package. It does not help with `--next` or `-q` from the forum thread; the developers' idea there, passing the proxy
+package. It does not help with `--next` or `-q` from the forum thread. The developers' idea there, passing the proxy
 through the environment, would cover those as well.
 
 ## Environment
@@ -104,12 +99,11 @@ network. The "caller's proxy" is a local stand-in. The variant is a two-line edi
   `curl 8.14.1-2+deb13u3`), behind `sys-whonix`.
 - `sys-whonix`: Whonix-Gateway 18 from the template updated on 13 Dec 2026 from the stable repositories
   (`uwt 3:10.4-1`, `curl 8.14.1-2+deb13u7`). Same results (`logs/03-stable-uwt-gateway.log`).
-- `/usr/bin/curl.anondist` sha256 `68aa00139a856498...` in both; `7987c4b965dd7091...` with the change.
-- Host: a nested Qubes OS 4.3.2 lab under KVM (dom0 boot_id `07079abe-d80c-4fdd-bd81-e60d4dc8d213`). KSM is on at
-  the outer host (L0). Nothing here depends on timing or memory accounting.
+- `/usr/bin/curl.anondist` sha256 `68aa00139a856498...` in both, and `7987c4b965dd7091...` with the change.
+- Qubes OS 4.3.2 nested under KVM, dom0 boot_id `07079abe-d80c-4fdd-bd81-e60d4dc8d213`. KSM was on at the KVM
+  host. Nothing here depends on timing or memory accounting.
 - `logs/03-stable-uwt.log` is a first attempt in a qube without a working Tor port. The wrapper switched stream
-  isolation off there and the test script could not write its log, so that file shows nothing; it is kept for
-  completeness.
+  isolation off there and the test script could not write its log, so that file shows nothing. 
 
 ## Commands
 
@@ -131,3 +125,7 @@ qvm-run -p -u root anon-whonix 'bash /run/u15/t03-variant.sh restore'
   proxy that is not on a loopback address. A remote stand-in proxy was not set up.
 - A real third-party proxy.
 - Programs other than curl. wget and others use different wrappers.
+
+Models used: text of this page revised on 18 Dec 2026 by Claude Opus 5.5, cut-only review by GPT 6.3 Astra, earlier text and steps by models this record does not name.
+
+Written with AI assistance.
