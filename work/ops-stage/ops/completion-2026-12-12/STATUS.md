@@ -1081,8 +1081,8 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
   TR2c whonix-firewall#21, onion-grater#15, anon-gw#10, privleap#11 ses_d95d75f90ffeIETu20nd6vpxpn;
   TR2d qubes-os-helper#1, qusal#147, win-idd#10 ses_d95d742e5ffeNsfvvf6vVf6OQP.
 - QI-fix (#11378, #11387 real runs, planned edits) ses_d95db069affe2Di2aDu5PDmyEu.
-- OVH (user, 12 Dec): use the other working creds. ovh3 (pa238287-ovh) works and has a card; ovh/ovh2 keys rejected; ovh4 order
-  266092912 still "checking" (kept; becomes a second server if validated). ovh3 servers: <ovh-server> = perf2bm; <third-party server>
+- OVH (user, 12 Dec): use the other working creds. ovh3 (<account>) works and has a card; ovh/ovh2 keys rejected; ovh4 order
+  <order-id> still "checking" (kept; becomes a second server if validated). ovh3 servers: <ovh-server> = perf2bm; <third-party server>
   (<host-ip>, alias amd2) belongs to another session, never touch. INFRA2 told to order RISE-1 via ovh3 and deploy perf3bm.
 - After T2 finishes: launch T3 final integration pass over TRACKER-CORRECTIONS-PENDING.md (verify each item in the tracker,
   apply what's missing, incl. TrenchBoot/grub#49 tb-dev fix note, XK-rev wrong Fixes hashes in tracker copies).

@@ -29,3 +29,7 @@ Trade-off: six folders with five identical copies of `host-changes.txt` (each fo
 - README fixes: results.md marks the excluded run; decode.py command takes run names without `.meta`; the xHCI page's non-security reason is denial of service, and its SSH audit records are kept with placeholders; host-changes.txt gains the lane's last host-log line (23:41:00Z end and cleanup); the cost page notes the t-quantile approximation and the wake512 run 5; EXP-U68's page links the bare-metal arms (SHA256SUMS updated).
 
 Writer: Claude Opus 5.5 (Fable unavailable at lane start).
+
+## Decision
+
+Option 1, as planned. Added after round 1: the brief's "Keep every other line byte for byte" means the finder's README lines change only where they were wrong, so each README is rebuilt from the finder's file with the fixes, an "Independent check" section and the models line. Council cuts to finder-written lines are rejected for that reason; cuts to my own text are taken where they keep the facts.

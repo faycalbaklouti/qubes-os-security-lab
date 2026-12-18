@@ -1,5 +1,0 @@
-BLOCKING: none
-NON-BLOCKING:
-- Round-3 model attribution on the disclosure line: the reviewer list matches rounds 1 and 2, so it only stays accurate if the third critic in round 3 again ran on Claude Opus 5.5 rather than Claude Fable 5.2 or another fallback | Verify the actual models that returned valid critiques in round 3 and add any new model name to the reviewer list on the disclosure line before sending; leave the line unchanged if the same three models ran.
-CHOICE: Option A from PLAN.md (quote only Stefano's first bullet and answer inline below it). It matches the trimmed inline quoting style used in this thread by Jan Beulich (msg00976) and Stefano Stabellini (msg01088) in https://lists.xen.org/archives/html/xen-devel/2026-12/threads.html, matches our earlier reply (msg01030), follows qubes-description-quality D5.1 (direct answer first without recapping the quoted mail), and avoids reopening the DCO sign-off option (Option B) or breaking inline thread conventions with top-posting (Option C).
-VERDICT: ready

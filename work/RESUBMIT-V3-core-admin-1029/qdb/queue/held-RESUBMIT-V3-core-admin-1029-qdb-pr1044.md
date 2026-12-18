@@ -1,0 +1,5 @@
+# RESUBMIT-V3-core-admin-1029-qdb-pr1044: held
+
+- Reason (orchestrator, 18 Dec 2026): Hold until ben-grande answers on QubesOS/qubes-core-admin#1044 (we pushed a revision on 17 Dec 23:13 UTC; a second unprompted push now would be churn). Then fold this into the revision that answers him.
+- Held 2026-12-18 by lane RESUBMIT-V3-core-admin-1029 (Claude Opus 5.5). What folding needs: /srv/qubes-lab/runs/completion-20261212/RESUBMIT-V3-core-admin-1029/qdb/FOLD-IN.md (the PR body must be regenerated; the item's body_file is the posted body, unchanged).
+- Also open, for the orchestrator: the shape reviews (RESUBMIT-V3-core-admin-1029-qdb-shape rounds 1-2, GPT 6.3 Astra) blocked on one point, which is to hold back the move commit until its recovery after a failed detach is settled. A repeated `qvm-prefs -D <qube> netvm` succeeds without a detach (scratch-verified). Decide (a) settle it with ben's answer in the revision that answers him, or (b) split the per-qube catch out of #1044. Details: the item's notes and qdb/TRACKER-NOTES.md note 1.

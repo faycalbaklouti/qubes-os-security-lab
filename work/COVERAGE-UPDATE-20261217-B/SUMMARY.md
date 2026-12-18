@@ -126,3 +126,49 @@ A monitor checked the STATUS files every 10 minutes from 23:12Z, and all of them
 | Step | Model (this lane's transcript) |
 |---|---|
 | Reading the records, the checks on aws, aws2 and GitHub, the edits to PLAN.md and TABLE.md, this summary | Claude Opus 5.5 (`anthropic/claude-opus-5-5`); no refusal fallback answered |
+
+
+## Delta of 18 Dec 02:00 UTC (orchestrator's resume note)
+
+Both files were edited in place again (01:55 to 02:05 UTC). Fresh backups: `PLAN.md.prev-20261218T0200Z` and `TABLE.md.prev-20261218T0200Z`; the `.before-COVERAGE-UPDATE-20261217-B` copies were left as they were. Before the upload, both live files still had my 00:25Z hashes (947e5b9c..., d9d6b1fc...), so no other lane's edit was overwritten. After the upload, PLAN.md is 5c6036bc... and TABLE.md d5b34cb8..., the same as my working copies. No row was deleted and no rating changed. TABLE.md gains 2 rows (forum guides #3354 and #13749), and every table keeps one column count (checked).
+
+Each of the five facts was checked against its record before it was written:
+
+| # | Fact | Checked in |
+|---|---|---|
+| 1 | QubesOS/qubes-zfs#5 opened 23:14 UTC, tree 9ace9833, signed; CI failure was the runner's registry lookup | GitHub anonymous API (open, created 23:14:02Z, by faycalbaklouti, head f84a0cfc, title "Skip qube volumes in zpool import [sec:mid]"); tracker `ops/completion-2026-12-12/ACTIONS.md` line 1060 (copy synced 00:54Z; the orchestrator's line 1075 is in its live copy); `R/EXP-U49-02-FABLE-A2/SUMMARY.md` section "CI failure on QubesOS/qubes-zfs#5", STATUS done |
+| 2 | Forum notes for 35168, 3354 and 13749 drafted, the user posts them | `R/FORUM-GUIDE-ADVISORIES/FORUM-{35168,3354,13749}.md`, NOTES.md (writer claude-opus-5-5, council GPT 6.3 Astra), STATUS done; tracker `work/FORUM-GUIDE-ADVISORIES/` lists all three. #19141 is the fourth live-captured guide and got no note, because the guide already warns about its GUI method (NOTES.md) |
+| 3 | EXP-U67-01 writer is now EXP-U67-MAIL-REV-20261217; report unsent | `R/EXP-U67-ver/STATUS` (superseded: 39 GPT 6.3 Astra and 168 Claude Opus messages); `R/EXP-U67-MAIL-REV-20261217/` STATUS ("blocked: lane in progress (run 5 resumed 01:31:05Z); mail not yet written or queued"), NOTES.md, planned/ empty; aws2 count: claude-opus-5-5 77 (errors: 3, ai-gateway-anthropic 1), last 01:35Z; exit.code 0, ended.at 01:37:24Z; no U67 item in JUDGE-QUEUE/items |
+| 4 | HW-AMD1BM published, no new security finding | tracker ba67de83e (ancestor of origin/main, 01:36:40Z, "findings: write up hw-amd1bm-20261217"): docs/audits/amd-zen5-bare-metal-2026-12-17.md, six proofs/ folders, one advisory 02 file |
+| 5 | qubes-core-admin#1046 and #1047 are performance PRs, no TABLE row | grep of both files: no row names them; none added |
+
+Changed rows:
+
+| File | Where | Change | Evidence |
+|---|---|---|---|
+| TABLE.md | Title, lead | updated 18 Dec 02:00 UTC; 103 -> 105 findings, 90 -> 92 confirmed (the two new forum guides counted like #35168: live capture plus the tracker's review passes), 101 reached, 2 -> 4 held, 0 open | rows below |
+| TABLE.md | New paragraph "Update of 18 Dec 02:00 UTC" | what moved and why, the 23:15 counts kept | facts 1 to 5 |
+| TABLE.md | Count table | Held 2 -> 4 | Held section |
+| TABLE.md | "What the orchestrator can do now" item 1 | 02:00 state: the zfs PR is posted, CI failure not ours | fact 1 |
+| TABLE.md | Item 2 | 02:00 state of EXP-U67-01 | fact 3 |
+| TABLE.md | Item 3 | the forum question dropped, with the reason (user decision of 17 Dec) | fact 2 |
+| TABLE.md | "How this was checked" | 02:00 sources bullet | this table |
+| TABLE.md | Open: EXP-U49-02 | 02:00 state appended | fact 1 |
+| TABLE.md | Held: note | four held, the 23:15 count kept | Held rows |
+| TABLE.md | Held: EXP-U67-01 | 02:00 state appended: EXP-U67-ver superseded, current writer EXP-U67-MAIL-REV-20261217, report unsent | fact 3 |
+| TABLE.md | Held: forum guide #35168 | "Held: drafted, waiting for the user to post it (user decision, 17 Dec)"; "User decision: post or keep" replaced, and the row says so | fact 2 |
+| TABLE.md | Held: forum guides #3354 and #13749 | new rows, same hold reason, finding from the tracker advisory 03/02 and the drafts | fact 2; advisories/03-community-vpn-guides-leaks/02 (Trace 45) |
+| TABLE.md | Submitted: EXP-U49-02 | 23:15 text kept as "23:15 state"; 02:00 state: PR #5 posted, the row is reached with issue and PR | fact 1 |
+| TABLE.md | Advisory mapping 02/76 zfs | adds QubesOS/qubes-zfs#5 | fact 1 |
+| TABLE.md | Advisory mapping 03/01 and 03/02 | "Held: needs the user" -> drafted notes wait for the user; why #19141 got none | fact 2 |
+| PLAN.md | New paragraph "Update of 18 Dec 02:00 UTC" | no rating change; six rows touched | facts 1 to 4 |
+| PLAN.md | Row 1 | gap: EXP-U67-01 writer and state; AMD results published | facts 3, 4 |
+| PLAN.md | Row 25 | evidence: QubesOS/qubes-zfs#5; gap: none, 23:15 state kept, CI note | fact 1 |
+| PLAN.md | Rows 50 and 91 | evidence and gap: the three forum notes, held for the user | fact 2 |
+| PLAN.md | Section 3.1, line for rows 1, 3, 11 | published in ba67de83e | fact 4 |
+| PLAN.md | Section 5 | 02:00 state paragraph (EXP-U67-01, forum notes) | facts 2, 3 |
+| PLAN.md | Section 7, HW-AMD1BM line | published in ba67de83e | fact 4 |
+
+Point for the orchestrator: EXP-U67-MAIL-REV-20261217 exited (code 0, 01:37:24Z) with its provisional STATUS still saying the lane is in progress and nothing in planned/. It may need a resume, or it ended early.
+
+Model record for the delta: checks, edits and this section by Claude Opus 5.5 (`anthropic/claude-opus-5-5`); no refusal fallback answered.

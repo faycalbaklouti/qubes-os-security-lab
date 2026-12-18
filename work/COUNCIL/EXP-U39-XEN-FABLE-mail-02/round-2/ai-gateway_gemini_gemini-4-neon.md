@@ -1,1 +1,0 @@
-I read this as a council review task - I will read PROMPT.md and all referenced artifacts/skills to produce a thorough, evidence-backed review containing only the required sections. I'll stop when I have verified every claim against the source code and evidence and delivered the requested review sections.

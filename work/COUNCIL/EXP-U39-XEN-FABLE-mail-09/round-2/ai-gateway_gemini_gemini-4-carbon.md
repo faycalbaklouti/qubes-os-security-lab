@@ -1,1 +1,0 @@
-I read this as a council review task - read `PROMPT.md` and the artifacts it references, verify all technical and style rules, and deliver the exact review sections requested. I'll stop when the complete critique is delivered with only the requested sections.

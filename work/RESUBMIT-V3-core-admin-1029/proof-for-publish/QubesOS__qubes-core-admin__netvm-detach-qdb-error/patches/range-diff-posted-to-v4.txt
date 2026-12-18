@@ -1,0 +1,164 @@
+1:  7dea8d22 ! 1:  c5c2eac8 Continue default_netvm updates after an attach error
+    @@ Metadata
+     Author: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+     
+      ## Commit message ##
+    -    Continue default_netvm updates after an attach error
+    +    Continue default_netvm updates after an error
+     
+    -    An attach error while changing default_netvm leaves the later qubes
+    -    disconnected. The pre-set handler detaches all running qubes that use
+    -    the default. If libvirt fails to attach one, the loop stops before the
+    -    Admin API saves the new default. The qubes after it stay without
+    -    network, although their netvm already shows the new value.
+    +    A failed network update for one qube leaves the later qubes
+    +    disconnected when default_netvm changes. The pre-set handler detaches
+    +    each running, unpaused qube that uses the default. If libvirt cannot
+    +    attach a qube or a QubesDB write fails, the loop in the set handler
+    +    stops before the Admin API saves the new default. Later qubes remain
+    +    disconnected even though their netvm shows the new default.
+     
+         Log the error on that qube and go on with the others, as
+         on_domain_started_net() does when a net qube starts.
+     
+      ## qubes/app.py ##
+     @@ qubes/app.py: class Qubes(qubes.PropertyHolder):
+    +         self, event, name, newvalue=None, oldvalue=None
+    +     ):
+    +         # pylint: disable=unused-argument
+    ++        import qubesdb  # pylint: disable=import-error
+    ++
+    +         for vm in self.domains:
+                  if hasattr(vm, "netvm") and vm.property_is_default("netvm"):
+                      # fire property-reset:netvm as it is responsible for resetting
+                      # netvm to its default value
+    @@ qubes/app.py: class Qubes(qubes.PropertyHolder):
+     +                    vm.fire_event(
+     +                        "property-reset:netvm", name="netvm", oldvalue=oldvalue
+     +                    )
+    -+                except (qubes.exc.QubesException, libvirt.libvirtError):
+    ++                except (
+    ++                    qubes.exc.QubesException,
+    ++                    libvirt.libvirtError,
+    ++                    qubesdb.Error,
+    ++                ):
+     +                    vm.log.warning("Cannot update network", exc_info=1)
+      
+          @qubes.events.handler(
+2:  9f5b0e23 ! 2:  97739bd3 Detach the old net qube in property-set:netvm
+    @@ Commit message
+         detach_network() takes the interface from the libvirt domain, so it no
+         longer needs the netvm property.
+     
+    +    The property setter stores the new netvm before property-set:netvm
+    +    runs. If the detach fails on a change to no net qube, repeating that
+    +    change sees no old net qube. So the handler detaches on every change to
+    +    no net qube.
+    +
+      ## qubes/app.py ##
+     @@ qubes/app.py: class Qubes(qubes.PropertyHolder):
+              for vm in self.domains:
+    @@ qubes/vm/mix/net.py: class NetVMMixin(qubes.events.Emitter):
+     -
+     -        self.detach_network()
+     +        elif self.is_running() and (
+    -+            deferred_from is not None or oldvalue_running
+    ++            deferred_from is not None or oldvalue_running or newvalue is None
+     +        ):
+     +            self.detach_network()
+      
+3:  3aa7b55d ! 3:  bd78aec6 tests: keep qubes connected across default_netvm changes
+    @@ Commit message
+     
+         Running qubes must stay connected when the default net qube stays the
+         same or another qube refuses the change. A refusal must not queue a new
+    -    change on a paused qube. A network error for one qube must not keep the
+    -    others from switching to the new default.
+    +    change on a paused qube. A failure on one qube must not stop updates to
+    +    later qubes. Repeating a change to no net qube must retry a failed
+    +    detach.
+     
+      ## qubes/tests/app.py ##
+     @@ qubes/tests/app.py: import os
+    @@ qubes/tests/app.py: class TC_90_Qubes(qubes.tests.QubesTestCase):
+     +        self.assertNotIn("deferred-netvm-original", self.appvm_alt.features)
+     +
+     +    def test_212_default_netvm_change_network_error(self):
+    ++        import qubesdb  # pylint: disable=import-error
+    ++
+     +        netvm1 = self._add_netvm("netvm1")
+     +        netvm2 = self._add_netvm("netvm2")
+     +
+    -+        def fail(vm):
+    -+            if vm is self.appvm_alt:
+    -+                raise libvirt.libvirtError("test")
+    ++        for method, error in (
+    ++            ("detach_network", libvirt.libvirtError("test")),
+    ++            ("attach_network", libvirt.libvirtError("test")),
+    ++            ("update_qdb_netvm_entries", qubesdb.Error("test")),
+    ++        ):
+    ++
+    ++            def fail(vm, error=error):
+    ++                if vm is self.appvm_alt:
+    ++                    raise error
+     +
+    -+        for method in ("detach_network", "attach_network"):
+     +            self.app.default_netvm = netvm1
+     +            with self.subTest(method):
+     +                with (
+    @@ qubes/tests/app.py: class TC_90_Qubes(qubes.tests.QubesTestCase):
+     +                        "qubes.vm.qubesvm.QubesVM.is_running", lambda x: True
+     +                    ),
+     +                    mock.patch.multiple(
+    -+                        "qubes.vm.mix.net.NetVMMixin",
+    ++                        "qubes.vm.qubesvm.QubesVM",
+     +                        autospec=True,
+     +                        attach_network=mock.DEFAULT,
+     +                        detach_network=mock.DEFAULT,
+    ++                        update_qdb_netvm_entries=mock.DEFAULT,
+     +                    ) as mocks,
+     +                    self.assertLogs("vm", "WARNING") as logs,
+     +                ):
+    @@ qubes/tests/app.py: class TC_90_Qubes(qubes.tests.QubesTestCase):
+     +                    call.args[0]
+     +                    for call in mocks["attach_network"].call_args_list
+     +                ]
+    -+                if method == "detach_network":
+    -+                    self.assertEqual(attached, [self.appvm])
+    -+                else:
+    ++                if method == "attach_network":
+     +                    self.assertEqual(attached, [self.appvm_alt, self.appvm])
+    ++                else:
+    ++                    self.assertEqual(attached, [self.appvm])
+     +                self.assertEqual(
+     +                    [record.name for record in logs.records],
+     +                    [self.appvm_alt.log.name],
+    @@ qubes/tests/app.py: class TC_90_Qubes(qubes.tests.QubesTestCase):
+          def test_300_preload_default_dispvm(self):
+              """Fire event for new setting from no previous one."""
+              self.appvm.features["preload-dispvm-max"] = "1"
+    +
+    + ## qubes/tests/vm/mix/net.py ##
+    +@@ qubes/tests/vm/mix/net.py: import ipaddress
+    + from unittest import mock
+    + from unittest.mock import patch
+    + 
+    ++import libvirt
+    ++
+    + import qubes
+    + import qubes.vm.qubesvm
+    + 
+    +@@ qubes/tests/vm/mix/net.py: class TC_00_NetVMMixin(
+    +                 mock_detach.reset_mock()
+    +                 mock_attach.reset_mock()
+    + 
+    ++            with self.subTest("repeating a change to none after a failure"):
+    ++                mock_detach.side_effect = [libvirt.libvirtError("test"), None]
+    ++                with self.assertRaises(libvirt.libvirtError):
+    ++                    vm.netvm = None
+    ++                vm.netvm = None
+    ++                self.assertEqual(mock_detach.call_count, 2)
+    ++
+    +     def test_146_netvm_defer(self):
+    +         # pylint: disable=too-many-statements
+    +         vm = self.get_vm()

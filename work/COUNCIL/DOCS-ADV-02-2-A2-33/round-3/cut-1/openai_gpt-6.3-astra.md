@@ -1,0 +1,16 @@
+DELETE "This page is here because split-ssh is opt-in." because the opening sentence and status table already establish that split-ssh is optional.
+DELETE "They are still worth fixing." because the next sentence explains the impact.
+DELETE "One client qube can stop SSH for all the others, and the PDF converter can save an unencrypted file next to a PDF that the user asked to encrypt." because the opening paragraph and PDF section already describe both consequences.
+REPLACE "Tag of this audit" WITH "Audit tag" because the shorter label means the same thing.
+DELETE "| Workaround | `ask` rules for `qubes.SshAgent`, and a separate vault per security domain |" because the opening paragraph gives both precautions and the Workarounds section explains how to apply them.
+DELETE "This patch changes one behaviour: " because the sentence states the behaviour change directly.
+REPLACE "For that reason, only the filter was posted upstream, as [Upstream](#upstream) says." WITH "For that reason, only the filter went [upstream](#upstream)." because the link already points to the submission record.
+REPLACE "SELinux denies the read check that `start-agent` makes on a key's option file." WITH "SELinux denies `start-agent`'s read check on a key's option file." because the relative clause adds nothing.
+REPLACE "The pull request reports a live test of the revision on Qubes OS 4.3.2." WITH "The pull request reports live results on Qubes OS 4.3.2 for this revision." because the shorter wording introduces the results directly.
+REPLACE "Three more bugs were reported on 12 December 2026 after testing the shipped and patched packages end to end:" WITH "End-to-end tests of the shipped and patched packages led to three more reports on 12 December 2026:" because this keeps the date and test scope in fewer words.
+REPLACE "A PDF whose title contains `Pages:` fails with `invalid literal for int()`. This was reproduced live, and only the title field was tested." WITH "A PDF with `Pages:` in its title fails with `invalid literal for int()`. Live testing reproduced this only in the title field." because the shorter wording combines the result and test scope.
+REPLACE "The last command shows your `qubes.SshAgent` rules: an `allow` rule lets a client use the vault's agent without a prompt." WITH "In the last command's output, `allow` lets a client use the vault's agent without a prompt." because the command already names the service.
+REPLACE "The closest official Qubes bulletins concern similar split tools:" WITH "The closest Qubes bulletins cover similar split tools:" because the shorter introduction preserves the comparison.
+REPLACE "The proof index files it as Class A1 / Class A2." WITH "The proof index lists Class A1 / Class A2." because the classification is the only new information.
+REPLACE "On 12 December 2026 the page added the status of the newer reports." WITH "12 December 2026: Added the newer reports' status." because the section heading already identifies this as a page correction.
+REPLACE "A build and test matrix verified the revised commits, with no second Gemini pass or Fable review." WITH "A build and test matrix verified the revised commits without a second Gemini pass." because the last sentence separately records that the Fable review was unavailable.

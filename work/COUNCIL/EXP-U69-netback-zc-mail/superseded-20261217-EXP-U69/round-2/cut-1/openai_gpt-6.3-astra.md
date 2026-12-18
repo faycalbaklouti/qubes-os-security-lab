@@ -1,8 +1,0 @@
-REPLACE "In my tests the Linux netback backend domain crashed while a guest disconnected its vif, after I added an artificial delay between two statements in xenvif_skb_zerocopy_complete()." WITH "The Linux netback backend domain crashed during guest vif disconnect after I added an artificial delay between two statements in xenvif_skb_zerocopy_complete()." because the first person already identifies this as a test.
-REPLACE "It needs a backend that forwards the guest's packets to the vif of another guest, for example by routing between vifs." WITH "The backend must forward the guest's packets to another guest's vif." because routing is an example of the stated precondition.
-REPLACE "This finding is already public and there is no embargo. The logs and scripts are on a public page, linked below." WITH "This finding is public without embargo. The public logs and scripts are linked below." because the two sentences repeat the publication status.
-REPLACE "The effect lands in the kernel of the backend domain." WITH "The crash affects the backend kernel." because this names the effect and boundary directly.
-REPLACE "Results, one line per run:" WITH "Results:" because the list needs no introduction and some entries cover multiple runs.
-REPLACE "The fault on bare metal:" WITH "Bare-metal fault:" because the trace supplies the detail.
-REPLACE "What a fix has to do: keep the queue valid until wake_up() returns." WITH "The queue must stay valid until wake_up() returns." because the requirement stands on its own.
-REPLACE "The change I tested holds an RCU read-side section across the decrement and the wake-up." WITH "I tested an RCU read-side section spanning the decrement and wake-up." because this preserves the tested scope without the introductory phrase.

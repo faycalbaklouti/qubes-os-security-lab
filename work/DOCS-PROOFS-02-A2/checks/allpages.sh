@@ -1,0 +1,12 @@
+#!/bin/sh
+L=/srv/lanes/DOCS-PROOFS-02-A2; T=$L/tracker; B=$(cat $L/BASE.txt)
+SC=~/.omo/agent/skills/qubes-description-quality/tools/style-check
+for f in proofs/QubesOS__qubes-app-linux-split-gpg2__43/README.md proofs/QubesOS__qubes-app-linux-split-gpg__trusted-key/README.md proofs/QubesOS__qubes-app-linux-split-ssh__agent-filter/README.md proofs/QubesOS__qubes-app-linux-split-ssh__selinux-option-files/README.md proofs/QubesOS__qubes-app-linux-usb-proxy__65-rerun-l4/README.md proofs/QubesOS__qubes-app-linux-usb-proxy__65/README.md proofs/QubesOS__qubes-app-linux-usb-proxy__malformed-interfaces-11339/README.md proofs/QubesOS__qubes-app-linux-usb-proxy__usb-import-port-lock-11120/README.md proofs/QubesOS__qubes-app-yubikey__empty-key-login/README.md proofs/QubesOS__qubes-builder-archlinux__83/README.md proofs/QubesOS__qubes-builder-gentoo__15/README.md proofs/QubesOS__qubes-builder-rpm__161/README.md proofs/QubesOS__qubes-builderv2__272/README.md proofs/QubesOS__qubes-builderv2__273/README.md proofs/QubesOS__qubes-builderv2__copy-out-isolation/README.md proofs/QubesOS__qubes-builderv2__host-git-config/README.md proofs/QubesOS__qubes-builderv2__publish-state-fixes/README.md proofs/QubesOS__qubes-core-admin-addon-whonix__32/README.md proofs/QubesOS__qubes-core-admin-client__10313-events-runtime-cache/README.md proofs/QubesOS__qubes-core-admin-client__10960-lightdm-audio/README.md proofs/QubesOS__qubes-core-admin-client__540/README.md proofs/QubesOS__qubes-core-admin-client__541/README.md proofs/QubesOS__qubes-core-admin-client__542/README.md proofs/QubesOS__qubes-core-admin-client__543/README.md proofs/QubesOS__qubes-core-admin-client__544/README.md proofs/QubesOS__qubes-core-admin-client__545-truncated-chunks/README.md; do
+  d=$(basename $(dirname $f))
+  g=$(python3 $L/checks/guard.py $T $B $f $L/checks/exc/$d.tsv 2>&1 | tail -1 | sed 's/  proofs.*//')
+  rc=$(cd $T && /srv/lanes/tools/render_md.py $f --repo-root $T --check 2>&1 | tail -1)
+  sres=$(cd $T && $SC --kind issue --repo faycalbaklouti/qubes-os-security-lab $f 2>&1 | tail -1)
+  cls=$(cd $T && python3 $L/checks/classify.py $f $SC | tr '\n' ' ')
+  pipe=$(if grep -q '^<!-- models:' $T/$f; then if diff <(git -C $T show $B:$f | sed -n '/^<!-- models:/,/^<!-- \/models:/p') <(sed -n '/^<!-- models:/,/^<!-- \/models:/p' $T/$f) >/dev/null; then echo "pipeline=same"; else echo "pipeline=DIFF"; fi; else echo "pipeline=none"; fi)
+  printf '%-62s | %s | %s | %s | %s | %s\n' "$d" "$g" "$rc" "$sres" "$pipe" "$cls"
+done

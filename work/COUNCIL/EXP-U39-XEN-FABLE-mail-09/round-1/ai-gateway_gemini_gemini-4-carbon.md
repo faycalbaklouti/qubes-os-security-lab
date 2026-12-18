@@ -1,1 +1,0 @@
-I read this as a submission-council review task - read PROMPT.md and inspect all referenced skills, sources, proofs, and drafts before delivering the review. I'll stop when the exact requested review sections are produced from verified evidence.

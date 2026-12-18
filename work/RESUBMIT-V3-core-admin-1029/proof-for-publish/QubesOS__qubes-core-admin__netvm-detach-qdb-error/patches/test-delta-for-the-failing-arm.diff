@@ -1,0 +1,84 @@
+diff --git a/qubes/tests/app.py b/qubes/tests/app.py
+index 3dc2b5d2..bc857a6d 100644
+--- a/qubes/tests/app.py
++++ b/qubes/tests/app.py
+@@ -1568,14 +1568,21 @@ class TC_90_Qubes(qubes.tests.QubesTestCase):
+         self.assertNotIn("deferred-netvm-original", self.appvm_alt.features)
+ 
+     def test_212_default_netvm_change_network_error(self):
++        import qubesdb  # pylint: disable=import-error
++
+         netvm1 = self._add_netvm("netvm1")
+         netvm2 = self._add_netvm("netvm2")
+ 
+-        def fail(vm):
+-            if vm is self.appvm_alt:
+-                raise libvirt.libvirtError("test")
++        for method, error in (
++            ("detach_network", libvirt.libvirtError("test")),
++            ("attach_network", libvirt.libvirtError("test")),
++            ("update_qdb_netvm_entries", qubesdb.Error("test")),
++        ):
++
++            def fail(vm, error=error):
++                if vm is self.appvm_alt:
++                    raise error
+ 
+-        for method in ("detach_network", "attach_network"):
+             self.app.default_netvm = netvm1
+             with self.subTest(method):
+                 with (
+@@ -1583,10 +1590,11 @@ class TC_90_Qubes(qubes.tests.QubesTestCase):
+                         "qubes.vm.qubesvm.QubesVM.is_running", lambda x: True
+                     ),
+                     mock.patch.multiple(
+-                        "qubes.vm.mix.net.NetVMMixin",
++                        "qubes.vm.qubesvm.QubesVM",
+                         autospec=True,
+                         attach_network=mock.DEFAULT,
+                         detach_network=mock.DEFAULT,
++                        update_qdb_netvm_entries=mock.DEFAULT,
+                     ) as mocks,
+                     self.assertLogs("vm", "WARNING") as logs,
+                 ):
+@@ -1598,10 +1606,10 @@ class TC_90_Qubes(qubes.tests.QubesTestCase):
+                     call.args[0]
+                     for call in mocks["attach_network"].call_args_list
+                 ]
+-                if method == "detach_network":
+-                    self.assertEqual(attached, [self.appvm])
+-                else:
++                if method == "attach_network":
+                     self.assertEqual(attached, [self.appvm_alt, self.appvm])
++                else:
++                    self.assertEqual(attached, [self.appvm])
+                 self.assertEqual(
+                     [record.name for record in logs.records],
+                     [self.appvm_alt.log.name],
+diff --git a/qubes/tests/vm/mix/net.py b/qubes/tests/vm/mix/net.py
+index 9b1f8916..0cec9367 100644
+--- a/qubes/tests/vm/mix/net.py
++++ b/qubes/tests/vm/mix/net.py
+@@ -23,6 +23,8 @@ import ipaddress
+ from unittest import mock
+ from unittest.mock import patch
+ 
++import libvirt
++
+ import qubes
+ import qubes.vm.qubesvm
+ 
+@@ -157,6 +159,13 @@ class TC_00_NetVMMixin(
+                 mock_detach.reset_mock()
+                 mock_attach.reset_mock()
+ 
++            with self.subTest("repeating a change to none after a failure"):
++                mock_detach.side_effect = [libvirt.libvirtError("test"), None]
++                with self.assertRaises(libvirt.libvirtError):
++                    vm.netvm = None
++                vm.netvm = None
++                self.assertEqual(mock_detach.call_count, 2)
++
+     def test_146_netvm_defer(self):
+         # pylint: disable=too-many-statements
+         vm = self.get_vm()

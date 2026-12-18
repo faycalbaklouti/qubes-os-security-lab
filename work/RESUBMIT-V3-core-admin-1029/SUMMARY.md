@@ -285,3 +285,101 @@ Proof folder: proof-for-publish/QubesOS__qubes-core-admin__netvm-detach-failure/
 - Tracker notes (not submitted): ben3/TRACKER-NOTES.md (running templates take part in both default_netvm loops, also on main; the draft's unhandled libvirtError and unsaved qubes.xml).
 
 STATUS: done: ben-grande's #1044 review answered by a pr-revision (new first commit: per-qube catch in the default_netvm loop, tests commit with test_212, live proof on bare metal) and a reply that asks whether a failed detach should also block traffic through the old net qube, both queued with priority maintainer; #1044 stays a draft
+
+
+## QubesDB errors in the default_netvm loop of #1044 (18 Dec 00:21-02:10 UTC, Claude Opus 5.5)
+
+skills loaded: qubes-code-quality (with the qubes-core-admin guide), qubes-submission-council, qubes-description-quality, clear-human-communication 2026-12-18T00:36Z; guide read: qubes-core-admin 2026-12-18T00:36Z.
+
+Asked (orchestrator, from TRACKER-NOTES.md note 3 of lane RESUBMIT-V3-core-admin-3): show with a unit test whether a `qubesdb.Error`, or a libvirt error from `is_running()` of the old net qube, still stops the default_netvm loop on the posted tree of #1044 (head 21dfb6c8, tree 6ffe600d). If it does, prepare the smallest fix in the style of the first commit, with its test in the tests commit. Run the patch council and the shape review, rerun the unit arms and run G, and queue a held pr-revision. No comment on #1044. Checked at 00:35 UTC: #1044 is still a draft at 21dfb6c8, our reply (23:20 UTC) is the last post, and ben-grande hasn't answered.
+
+Answer (scratch unit test in the CI container, qdb/scratch/out-scratch/):
+
+| Error raised once while the first qube switches | main fb2b66d8 | posted 6ffe600d |
+|---|---|---|
+| `qubesdb.Error`, `reload_connected_ips()` of the old net qube | loop stops | loop stops after that qube (detached; later qubes untouched) |
+| `qubesdb.Error`, `reload_connected_ips()` of the new net qube | loop stops | same |
+| `qubesdb.Error`, `update_qdb_netvm_entries()` of the qube itself | loop stops | same |
+| `libvirtError`, `is_running()` of the old net qube | refused in pre-set, nothing changed | caught; the next qube switches |
+| no QubesDB connection (`untrusted_qdb` None, AttributeError) | loop stops | loop stops |
+
+So the posted revision covers the libvirt error but not `qubesdb.Error`, which is a RuntimeError subclass (a dead daemon gives its subclass DisconnectedError). Step 2 applied.
+
+### What was prepared (held)
+
+Branch `netvm-detach-v4` in the lane checkout, head bd78aec6, tree e2c47c7152ec34d3178483c8bdc8c80242c8291c, on main fb2b66d8. `git diff --shortstat fb2b66d8`: 4 files changed, 153 insertions(+), 33 deletions(-) (posted: 3 files, 130 and 33). Bundle sha256 1b6f23aa..., verified: head bd78aec6, tree e2c47c71, three unsigned commits, author faycalbaklouti.
+
+| Commit | Content |
+|---|---|
+| c5c2eac8 `Continue default_netvm updates after an error` | the posted first commit, plus `qubesdb.Error` in the per-qube tuple (a function-local `import qubesdb  # pylint: disable=import-error`, as at the 5 other places in qubesd); the message names QubesDB writes |
+| 97739bd3 `Detach the old net qube in property-set:netvm` | the posted move commit, plus `or newvalue is None` in the detach condition, so repeating a failed change to none retries the detach; one message paragraph added |
+| bd78aec6 `tests: keep qubes connected across default_netvm changes` | the posted tests, plus a QubesDB subtest in test_212 and a retry subtest in test_145 |
+
+Beyond the ask: the change to the move commit. Patch rounds 1 and 2 (GPT 6.3 Astra) both blocked on a gap the posted move commit leaves. After a failed detach in `qvm-prefs <qube> netvm ''`, the same command succeeded without a detach, because the set handler runs after the property stores the new value. I reproduced it with a scratch arm and live (run R): stock exits 1 twice; the posted package exits 1, then 0 with nothing logged; v4 exits 1 twice. The shape critic then found the same gap on the reset path, and scratch arms 7 and 8 confirmed it. After a failed detach, a repeated `qvm-prefs -D <qube> netvm` succeeds without a detach on the posted tree and on v4, whether the default is none or another net qube; main retries both. Patch round 3 (Gemini 4 Neon) added two gaps read from the code. After a failed change to none, a change to a running net qube attaches beside the stale interface. A retry doesn't refresh the connected-ips of the original old net qube. All five paths are tabled in qdb/TRACKER-NOTES.md note 1. v4 fixes one of them; the others need a decision based on the attached interface, or a fail-closed rule. That is the question we put to ben at 23:20 UTC.
+
+### Tests
+
+Unit arms (CI container `localhost/qubes-ci-ca`, proof logs/unit/arms/):
+
+| Tree | test_212 QubesDB case | test_145 retry case | other cases |
+|---|---|---|---|
+| posted head + only the test delta | fails | fails (1 != 2) | pass |
+| v4 | passes | passes | pass (6 tests, 3 subtests; net.py 13 passed, 27 subtests) |
+| v4 without `qubesdb.Error` | fails | passes | pass |
+| v4 without `or newvalue is None` | passes | fails | pass |
+| main + the v4 tests commit | fails | passes (main retries) | test_210, test_211 and the test_212 libvirt cases fail |
+| main + commit 1 + the v4 tests commit (split option) | passes | passes | test_210, test_211 and the test_212 detach case fail (they need the move) |
+| commit 1 alone, commits 1+2 | n/a | n/a | the existing default_netvm and net.py tests pass |
+
+Full suite: v4 and main have the same 51 failures and errors, line for line (TC_80_QubesInitialPools, storage file and reflink, selftest). v4 passes 3 more tests and 4 more subtests. black leaves 134 files unchanged, pylint rates 10.00/10 (findings identical to main), and mypy gives the same 3 errors.
+
+Live: a bare-metal Qubes OS 4.3.2 host, KSM off, boot_id 7824a2b8-eb42-41a8-83e8-a7c58072aefd, under /root/e2e/LOCK. SWAP.log has START and END for part H (01:00-01:12Z) and part J (01:24-01:28Z). After both, the stock package was back, `rpm -V` matched the earlier output, default_netvm was unset in qubesd and qubes.xml before the test qubes were removed, 0 test qubes were left, and the LOCK was free. Packages come from the spec of the repository on tag 4.3.53: posted .r1044 (bf313f8c), intermediate .r1044q (6860929b, the QubesDB catch only) and v4 .r1044r (3559a2d4, sha256 029f02a7...). QubesDB failure method: qubesd opens the connection of the qube through a probe service feature, then the run stops the dom0-side qubesdb-daemon of that qube. The dry check showed DisconnectedError at the next write. One build started against a branch where the delta hadn't applied; I stopped it and its container before it finished, removed its partial output, and rebuilt after a hand edit.
+
+| Run | posted | v4 (run J; the intermediate gave the same in G, H and H2) |
+|---|---|---|
+| H, the QubesDB daemon of qube-2 stopped | exit 1, unhandled DisconnectedError; qube-3 stays on net-a while netvm shows net-b; qubes.xml keeps net-a | exit 0, one warning for qube-2; qube-1 and qube-3 on net-b; qubes.xml has net-b |
+| H2, the QubesDB daemon of net-b stopped | exit 1 at the halted default-dvm; all clients keep net-a; qubes.xml keeps net-a | exit 0, a warning for every qube; no client has a vif; qubes.xml has net-b |
+| R, `qvm-prefs qube-2 netvm ''` twice, libvirt detach failing | exit 1, then exit 0 with nothing logged | exit 1 twice (as on stock) |
+| G and the regression cases | (run G, 17 Dec) | one warning, the others moved; same default, refused change, paused qube and failing direct change as before |
+
+H2 is the trade-off for ben. When a failure hits every qube, the revision disconnects every follower and saves a consistent default. The posted package keeps them on the old net qube while netvm and qubes.xml disagree. It's in the notes of the item and in FOLD-IN.md. Option E (write connected-ips before the detach) isn't implemented.
+
+### Councils
+
+| Council | Rounds | Result |
+|---|---|---|
+| RESUBMIT-V3-core-admin-1029-qdb-plan | 1 blocking (2 verification points, fixed), 2 clean | GPT 6.3 Astra |
+| RESUBMIT-V3-core-admin-1029-qdb-patch | 1 blocking (the retry gap, H2 results), 2 blocking (the retry gap; fixed in v4), 3 clean | GPT 6.3 Astra in rounds 1-2; Gemini 4 Neon in round 3, after GPT 6.3 Astra returned an empty answer |
+| RESUBMIT-V3-core-admin-1029-qdb-shape | 1 and 2 on tree e2c47c71: shrink, with one blocking point each time | GPT 6.3 Astra |
+
+For the orchestrator: the shape council stopped at round 2 with one open point. It asks to hold back the move commit until its recovery after a failed detach is settled; the reset paths can't be fixed in this item. A third round on the same tree would meet the same point. Decide (a) or (b). (a) The revision that answers ben keeps the move, which he asked for in r4959664519, and settles the recovery paths with his answer. (b) Split the per-qube catch (commit 1 with the attach and QubesDB cases of test_212) out of #1044. The unit arm above shows that it works on main alone. The item is held either way. If you prefer the QubesDB catch without the one-term retry fix, that tree is eef8d9d6 (branch netvm-detach-v3; patch rounds 1-2 were on it).
+
+### Queued
+
+- RESUBMIT-V3-core-admin-1029-qdb-pr1044 (pr-revision, "priority": "maintainer", HELD by JUDGE-QUEUE/held/RESUBMIT-V3-core-admin-1029-qdb-pr1044.md, which has the text of the orchestrator plus the open shape point). Bundle head bd78aec6, tree e2c47c71. The body_file is the posted body unchanged (sha256 56daa896); it must be regenerated at fold-in (qdb/FOLD-IN.md, steps 0-4). No reply item: nothing goes to #1044 now.
+- Proof folder for publishing: proof-for-publish/QubesOS__qubes-core-admin__netvm-detach-qdb-error/ (README.md by Claude Opus 5.5; the host name is replaced with dom0; file names checked against the .gitignore of the tracker).
+
+### Tracker notes (not submitted; qdb/TRACKER-NOTES.md)
+
+1. The move commit of #1044 loses the recovery of main after a failed detach on five paths; v4 fixes one. Table and evidence are in the note.
+2. `untrusted_qdb` returns None when qubesd can't connect to the QubesDB of a running qube, and its callers don't check: an AttributeError still stops the loop, on main too (scratch only).
+
+### Overlap with #1042 (lane RESUBMIT-V3-core-admin-3, not changed from here)
+
+#1042 adds `block_in_netvm()` next to the detach in `on_property_pre_set_netvm()`. #1044 moves that detach into `on_property_set_netvm()`, and v4 adds one term to the detach condition there. The first commit touches only qubes/app.py. Whichever of #1042 and #1044 lands second must be rebased, and the block of #1042 must follow the detach.
+
+### Style-check warnings answered
+
+- Commit messages (3, final): 0 failures, 0 warnings.
+- Shape (tree e2c47c71): 0 failures. WARN size, 64 changed non-test lines: 46 are the reviewed move commit (net.py), 18 the first commit (the per-qube catch, with the tuple split by black and the local import). WARN test-ratio, 4.3 (82 test lines for 19 non-test lines): one test per behaviour, in the existing fixtures (same default, refusal, per-qube errors with detach, attach and QubesDB cases, retry), under the 120-line limit. Duplication: one-line `(QubesException, libvirtError)` catches, 2 on base and 2 on head; function-local `import qubesdb`, 5 and 6; `detach_network()` call sites, 2 and 2.
+- Proof README (`--kind issue`): 0 failures, 3 warnings kept. The models-line WARN: this is the proof page the rule asks for. W11 twice: readers must find the package name and the file names. The fixed-form model record line is split into short sentences.
+
+### Model record (this resume)
+
+Transcript /root/.omo/agent/sessions/--srv-lanes-RESUBMIT-V3-core-admin-1029--/2026-12-18T00-21-23-173Z_01a28686-*.jsonl: every assistant message is claude-opus-5-5 (204 at 01:37 UTC, none of another model). The writer gate picked Opus 5.5 at start because Fable was unavailable (attempt-6/err.log), and no refusal fallback answered.
+
+| Step | Model |
+|---|---|
+| reading the code and the notes, the scratch tests, the fix, the retry fix, the test cases, the commit messages, the scripts, the builds, reading the runs, PLAN.md, RESPONSES.md, the tracker notes, FOLD-IN.md, the proof README, the queue item, this section | Claude Opus 5.5 |
+| plan critique rounds 1-2, patch rounds 1-2, shape rounds 1-2 | GPT 6.3 Astra |
+| patch round 3 | Gemini 4 Neon (GPT 6.3 Astra returned an empty answer) |
