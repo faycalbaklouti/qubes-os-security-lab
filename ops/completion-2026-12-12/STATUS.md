@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-18 15:00 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-18 17:06 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -40,7 +40,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `COMMENTS-20261214` | 2026-12-16 16:54 | yes |  | COMMENTS-20261214: comments by others on GitHub threads we contributed to |
 | `COMMUNITY-SEC-DRAFT` | 2026-12-17 03:16 | yes |  | COMMUNITY-SEC-DRAFT: reports of six security findings in three community projects |
 | `CORRECTIONS-20261217` | 2026-12-17 02:09 | yes |  | CORRECTIONS-20261217: four texts behind the facts |
-| `COUNCIL` | 2026-12-18 14:53 | no |  |  |
+| `COUNCIL` | 2026-12-18 17:02 | no |  |  |
 | `COVERAGE-A1-UNLISTED-20261217` | 2026-12-17 22:56 | yes |  | COVERAGE-A1-UNLISTED-20261217: the three repositories without a PLAN.md line |
 | `COVERAGE-A1-UNLISTED-20261217-ver` | 2026-12-17 23:07 | yes |  | COVERAGE-A1-UNLISTED-20261217-ver: independent verification of COVERAGE-A1-UNLISTED-20261217 |
 | `COVERAGE-GAPS-20261214` | 2026-12-16 16:54 | no |  |  |
@@ -90,9 +90,10 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `DOCS-PROOFS-10-A2` | 2026-12-18 06:35 | yes |  | DOCS-PROOFS-10-A2: summary |
 | `DOCS-PROOFS-11-A2` | 2026-12-18 06:41 | yes |  | DOCS-PROOFS-11-A2: 26 proof READMEs rewritten |
 | `DOCS-PROOFS-12-A2` | 2026-12-18 07:22 | yes |  | DOCS-PROOFS-12-A2: 15 proof READMEs rewritten |
-| `DOCS-README-STATUS-20261217` | 2026-12-17 04:11 | yes |  | DOCS-README-STATUS-20261217: summary |
+| `DOCS-README-STATUS-20261217` | 2026-12-18 16:16 | yes |  | DOCS-README-STATUS-20261217: summary |
 | `DOCS-REFRESH-20261218-0912` | 2026-12-18 11:21 | yes |  | DOCS-REFRESH-20261218-0912: summary |
-| `DOCS-UPSTREAM-STATUS-20261217-1430` | 2026-12-17 15:49 | yes |  | DOCS-UPSTREAM-STATUS-20261217-1430: summary |
+| `DOCS-REFRESH-20261218-1513` | 2026-12-18 16:15 | yes |  | DOCS-REFRESH-20261218-1513: summary |
+| `DOCS-UPSTREAM-STATUS-20261217-1430` | 2026-12-18 16:16 | yes |  | DOCS-UPSTREAM-STATUS-20261217-1430: summary |
 | `DOCS-WORKAROUNDS` | 2026-12-16 16:54 | yes |  | DOCS-WORKAROUNDS: rewrite of `advisories/WORKAROUNDS.md` |
 | `DRIVER-SMOKE-20261215` | 2026-12-16 16:54 | no |  |  |
 | `DRIVER-SMOKE-20261215B` | 2026-12-16 16:54 | no |  |  |
@@ -401,13 +402,13 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `FINDINGS-UPSTREAM-STATUS-20261218-B` | 2026-12-18 06:21 | yes |  | FINDINGS-UPSTREAM-STATUS-20261218-B |
 | `FINDINGS-XEN-CPU-SIDECHAN-20261217` | 2026-12-17 20:25 | yes |  | FINDINGS-XEN-CPU-SIDECHAN-20261217: the 17 Dec Xen CPU side-channel evaluation, published as a tracker update |
 | `FORUM-GUIDE-ADVISORIES` | 2026-12-17 02:07 | no |  |  |
-| `FORUM-TB-FREEZE-20261218` | 2026-12-18 13:10 | yes |  | FORUM-TB-FREEZE-20261218: Tor Browser frozen at start in preloaded Whonix disposables (finder lane) |
+| `FORUM-TB-FREEZE-20261218` | 2026-12-18 16:43 | yes |  | FORUM-TB-FREEZE-20261218: Tor Browser frozen at start in preloaded Whonix disposables (finder lane) |
 | `FORUM-TB-FREEZE-20261218-ver` | 2026-12-18 14:08 | yes |  | FORUM-TB-FREEZE-20261218-ver: Cross-family verification summary |
 | `FW44` | 2026-12-16 16:54 | yes |  | FW44: empty firewall rule list rejected on core-admin `main` (Qubes 4.4) |
 | `G-e2e-usbip2` | 2026-12-16 16:54 | yes | verdicts.json | SUMMARY: usbip 4-patch series, end-to-end run |
 | `G-linux-rfc` | 2026-12-16 16:54 | yes | verdicts.json | Lane G: unsent Linux fixes, verified against current mainline |
 | `G-review-carbon` | 2026-12-16 16:54 | yes | verdicts.json | Lane G-review-carbon: Hostile Review of 6 Linux Kernel RFC Patch Series |
-| `GITHUB-SNAPSHOT` | 2026-12-18 14:13 | no |  |  |
+| `GITHUB-SNAPSHOT` | 2026-12-18 16:21 | no |  |  |
 | `GOAL-AUDIT-20261217` | 2026-12-17 21:57 | yes |  | GOAL-AUDIT-20261217: summary |
 | `GOAL-AUDIT-20261218` | 2026-12-18 02:44 | no |  |  |
 | `GR-e2e` | 2026-12-16 16:54 | yes | verdicts.json | Lane GR-e2e2: Booted End-to-End Verification of Two Mailed GRUB Fixes |
