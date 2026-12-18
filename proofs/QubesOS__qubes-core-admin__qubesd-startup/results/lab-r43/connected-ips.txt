@@ -1,0 +1,27 @@
+Why sys-firewall didn't start in the R4.3 lab with 316 qubes.
+
+1. The failure, from qubesd-journal-boot.txt (dom0 boot_id 9b659e42-b424-400b-aa95-b5a347348bb5, 18 Dec 2026):
+
+Dec 18 11:21:19 dom0 qubesd[5287]: ERROR: vm.sys-firewall: Start failed: (0, 'Error')
+Dec 18 11:21:21 dom0 qubesd[5287]:     self.untrusted_qdb.write("/connected-ips", " ".join(connected_ips))
+(qubesdb.Error: (0, 'Error'), raised in reload_connected_ips() in qubes/vm/mix/net.py)
+
+2. The qubes that use sys-firewall and the length of the list qubesd writes, run in the same dom0 about 11:25 UTC
+   (console output, copied from the lane's session):
+
+$ python3 -c '
+import qubesadmin
+app = qubesadmin.Qubes()
+fw = app.domains["sys-firewall"]
+ips = [vm.visible_ip for vm in app.domains if getattr(vm, "netvm", None) == fw and vm.visible_ip]
+print("connected qubes with an IP:", len(ips), "length of /connected-ips:", len(" ".join(ips)))
+'
+connected qubes with an IP: 309 length of /connected-ips: 3849
+
+The 309 also follow from checks-stock-a/qvm-ls.txt: 309 lines have sys-firewall as their net qube.
+
+3. The limit: QubesDB takes at most QDB_MAX_DATA bytes for one value, 3072 in qubes-core-qubesdb include/qubesdb.h
+   (line 93 at ec6e829).
+
+reload_connected_ips() is the same on release4.3 (d092db8b) and main (fb2b66d8), and the change of the pull request
+doesn't touch it.

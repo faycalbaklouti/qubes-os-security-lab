@@ -4,43 +4,38 @@ ben-grande asked on [QubesOS/qubes-core-admin#855](https://github.com/QubesOS/qu
 why a qubesd restart takes so long. He asked for a pull request that speeds up the start, and whether the `__lt__` of
 the qube classes is slow when looping `app.domains`. This page holds the measurements, the change and its tests.
 
+The pull request is [QubesOS/qubes-core-admin#1046](https://github.com/QubesOS/qubes-core-admin/pull/1046). In his
+[review](https://github.com/QubesOS/qubes-core-admin/pull/1046#issuecomment-7837353740), ben-grande asked for numbers
+from R4.4 next to the R4.3 ones. So this page also has the load of qubes.xml on R4.4 and the qubesd restart on R4.3.
+
 ## Result
 
 `__lt__` itself is cheap, but qubesd calls it far too often. Every lookup of a qube by name sorts all qubes first, and
 so does every `in` check on `app.domains`. Loading qubes.xml makes about ten such lookups per qube. With 316 qubes, one
-load in qubesd called `QubesVM.__lt__` 1,187,865 times. The change scans the collection's dict in these two cases.
-That leaves 390,285 calls, from loops over all qubes and from lookups by qube object.
+load in qubesd on R4.4 called `QubesVM.__lt__` 1,187,865 times. The change scans the collection's dict in these two
+cases. That leaves 390,285 calls, from loops over all qubes and from lookups by qube object.
 
-| | main | with the change |
-|---|---|---|
-| qubesd restart until the Admin API answers, 316 qubes (R4.4, nested) | 2860 ms (2720-3002) | 2415 ms (2326-2580) |
-| qubesd restart until the Admin API answers, 116 qubes (R4.4, nested) | 1221 ms (1185-1311) | 1149 ms (1094-1296) |
-| load of qubes.xml, 316 qubes (bare metal) | 2541 ms (2505-2614) | 2015 ms (1983-2069) |
-| load of qubes.xml, 116 qubes (bare metal) | 813 ms (777-853) | 736 ms (713-790) |
-| load of qubes.xml, 16 qubes (bare metal) | 125 ms (116-140) | 123 ms (117-146) |
+| | R4.3 | R4.3 with this PR | R4.4 | R4.4 with this PR |
+|---|---|---|---|---|
+| qubesd restart until the Admin API answers, 316 qubes (40 runs per arm) | 26003 ms (25581-27464) | 25988 ms (24721-28408) | 2860 ms (2720-3002) | 2415 ms (2326-2580) |
+| qubesd restart until the Admin API answers, 116 qubes (40 runs per arm) | 4742 ms (4494-5123) | 4659 ms (4498-5232) | 1221 ms (1185-1311) | 1149 ms (1094-1296) |
+| load of qubes.xml, 316 qubes (50 loads per arm) | 2541 ms (2505-2614) | 2015 ms (1983-2069) | 935 ms (845-1203) | 472 ms (432-625) |
+| load of qubes.xml, 116 qubes (50 loads per arm) | 813 ms (777-853) | 736 ms (713-790) | 161 ms (134-233) | 100 ms (83-135) |
+| load of qubes.xml, 16 qubes (50 loads per arm) | 125 ms (116-140) | 123 ms (117-146) | 18 ms (16-24) | 17 ms (15-23) |
 
 The values are medians, with the minimum and maximum in brackets. Each arm had 40 restarts or 50 loads. The restarts
-ran with the packages installed. The bare-metal loads ran the code in a new process for each run. The change matters
-with many qubes: with 16 qubes, it saves about 2 ms.
+ran with the packages installed, nested in QEMU/KVM on both releases. The loads ran the code in a new process for each
+run, on bare metal for R4.3 and nested for R4.4. KSM was off everywhere. The machines and the copies of qubes.xml
+differ between the releases, so compare the two columns of one release, not the releases with each other. The change
+matters with many qubes: with 16 qubes, it saves 1-2 ms. On R4.3 a restart isn't measurably faster with the change,
+because most of its time goes to libvirt calls from the block extension, which main caches (see the R4.3 lab below).
 
 ## The change
 
 Three commits on `main` fb2b66d8. The head is `2e8bd66073a801a0364441485155b39d954ec2c1`, and its tree is
-`12a7c7a700e7b0fb700ef17fb63f81c75d287e11`. The series is in `review/round-2/series.patch`.
-
-| commit | what it does |
-|---|---|
-| `03d729bf` tests: cover lookups by name with two qubes | passes on main |
-| `1eadd688` Look up qubes by name without sorting them | `qubes/app.py` +5 -2 |
-| `2e8bd660` tests: check that lookups by name don't sort the qubes | fails on main |
-
-Lookups by name and `in` checks iterated over the collection, and iterating sorts it. Both now scan
-`self._dict.values()`. Names are unique, because `add()` refuses a second qube with the same name. The result of `in`
-doesn't depend on the order. Lookups by UUID or by qube object still sort. `add()` doesn't refuse a duplicate UUID,
-so a scan in another order could return another qube. Iterating over `app.domains` keeps its order: dom0 first, then
-by name.
-
-`release4.3` has the same code, and the fix commit applies to it cleanly. The bare-metal runs used that.
+`12a7c7a700e7b0fb700ef17fb63f81c75d287e11`. The series is in `review/round-2/series.patch`. On the pull request the
+commits are signed, so their hashes differ: there the head is `f191e17f304bcb18e9dd80d31a338938b06d11e4`, with the same
+tree.
 
 ## Where a restart's time goes on main
 
@@ -104,7 +99,41 @@ The numbers come from `python3 method/summarize.py .`, which reads every sample 
 The package of the branch came from `e906ab5a`, which has the same tree as the head. Only the message of the fix
 commit changed after the build.
 
-### Load of qubes.xml on bare metal
+### Installed packages in the R4.3 lab
+
+A new Qubes OS 4.3.2 lab ran the same A/B as the R4.4 lab, nested on the same host. `method/r43/build-core-dom0-r43.sh`
+built qubes-core-dom0 with the repository's spec from release4.3 at d092db8b, and from the same commit with the fix
+cherry-picked onto it. Its `qubes/app.py` is the one of the bare-metal arms below. `method/r43/setup-r43.sh` updated dom0
+from current and security-testing, created halted AppVMs up to 316 qubes and defined every qube in libvirt, as in the
+R4.4 lab. dom0 then rebooted into the updated Xen and kernel. The four sessions are the ones of the R4.4 lab
+(`method/r43/ab-run.sh`, `method/r43/session-ab.sh`), with this lab's packages. Each session put the original package
+back at the end, qubes-core-dom0 4.3.53-1 from the update, and `rpm -V` showed only the changed mode of
+`/var/run/qubes`, as before the first session. Then `method/r43/to116.sh` removed 200 qubes and ran the same four
+sessions with 116 qubes.
+
+Medians in ms, with the range in brackets. Each arm had 40 restarts and 20 loads, from its two sessions. The counts
+are for one load, and they were the same in every load of an arm.
+
+| qubes | arm | restart | start | load | sorts per load | `QubesVM.__lt__` calls per load |
+|---|---|---|---|---|---|---|
+| 316 | release4.3 | 26003 (25581-27464) | 25640 (25227-27104) | 22394 (21900-23371) | 4411 | 1289295 |
+| 316 | with the fix | 25988 (24721-28408) | 25613 (24369-27996) | 22451 (21733-23587) | 1249 | 393435 |
+| 116 | release4.3 | 4742 (4494-5123) | 4450 (4226-4865) | 3761 (3548-3976) | 1611 | 171695 |
+| 116 | with the fix | 4659 (4498-5232) | 4404 (4208-4936) | 3577 (3478-4047) | 449 | 51635 |
+
+With 316 qubes, the two arms don't differ beyond the run-to-run spread. The medians of single sessions were 25923
+and 26054 ms for release4.3, and 26386 and 25355 ms with the fix. Other nested labs ran on the host at the same time,
+and its load average changed between the sessions: 8.0 on average during the slowest session and 5.1 during the
+fastest (`results/lab-r43/host-load.log`). With 116 qubes, the medians are 83 ms apart, also within the spread. So on
+R4.3 a restart isn't measurably faster with the change, while the load of qubes.xml on bare metal is (below).
+
+A restart takes much longer on R4.3, and most of it isn't sorting. Under cProfile, one load of the release4.3 arm with
+316 qubes took 30.6 s (`profile_top25` in `results/lab-r43/inproc-stock-a.json`). 20.9 s of it went to the block
+extension's `domain-load` handler. For every qube, `get_device_attachments()` checks whether each qube is running. On
+release4.3 each check asks libvirt: one load made 100,489 such checks, which spent 18.8 s in libvirt. main caches that
+answer since bec21370 ("Cache libvirt domain state"). Sorting took 3.5 s of the profile.
+
+### Load of qubes.xml on bare metal (R4.3)
 
 A bare-metal Qubes OS 4.3.2 dom0 loaded copies of qubes.xml with 16, 116 and 316 qubes in offline mode
 (`method/bm-ab.sh`). One arm ran the code of release4.3 at d092db8b, and the other arm ran it with the fix commit,
@@ -131,18 +160,41 @@ copy costs more, so it showed a larger gain: 931 to 737 ms with 116 qubes. Its f
 `results/bare-metal/attempt-2-store-not-in-save-order/`, and this page doesn't use them. The first attempt stopped
 before any load, because of an error in the copy script.
 
+### Load of qubes.xml in the R4.4 lab
+
+The R4.4 lab ran the bare-metal A/B again, with the same scripts, sizes and rounds (`method/bm-ab.sh`). One arm ran
+main at fb2b66d8, and the other arm ran the head of the pull request, f191e17f, both from `PYTHONPATH`. Each copy is
+the lab's qubes.xml plus clones of `vault`. Two other nested VMs ran on the host at the same time, with a load average
+of 12-15 on 32 CPUs (`results/lab-r44-load/host-load.log`). That affects both arms alike.
+
+Medians in ms, with the range in brackets, of 50 loads per arm and size:
+
+| qubes | arm | load | sorts per load | `QubesVM.__lt__` calls per load |
+|---|---|---|---|---|
+| 16 | main | 18 (16-24) | 171 | 2295 |
+| 16 | this branch | 17 (15-23) | 21 | 315 |
+| 116 | main | 161 (134-233) | 1371 | 144095 |
+| 116 | this branch | 100 (83-135) | 321 | 36915 |
+| 316 | main | 935 (845-1203) | 3771 | 1087695 |
+| 316 | this branch | 472 (432-625) | 921 | 290115 |
+
+In offline mode, release4.3 with the fix sorts the qubes twice per load, in the two loops of `load()` itself. main with
+the change still sorts them 921 times with 316 qubes. The change is the same on both, so main loops over all qubes, or
+looks qubes up by UUID or by qube object, more often during a load, and those still sort.
+
 ### Behaviour
 
-In each of the four sessions with 316 qubes, and again in the four with 116:
+In each of the four sessions with 316 qubes, and again in the four with 116, in both labs:
 
 - `qvm-ls --raw-data --fields NAME,CLASS,LABEL,TEMPLATE,NETVM` printed the same lines for all qubes.
 - qubes.xml as qubesd writes it on stop was the same after sorting each qube's tags (`method/xml-canon.py`,
-  `results/lab/xml-canon*.txt`). The tags come from a set, so their order already differs between two runs of main.
+  and `xml-canon*.txt` in both lab folders). The tags come from a set, so their order already differs between two
+  runs of main.
 - `qvm-check` and `qvm-prefs` printed the same for seven names, including missing ones.
 - One qube started, ran a command over qrexec and shut down.
 - The qubesd journal of the session has no traceback.
 
-The files are in `results/lab/checks-*/`.
+The files are in `results/lab/checks-*/` and `results/lab-r43/checks-*/`.
 
 ### Integration tests
 
@@ -169,6 +221,8 @@ Fedora 45, Python 3.15.2, pytest 9.1.1, black 26.12.0, pylint 4.2.0 and mypy 2.4
 - The whole suite without the integration tests gave 103 failed, 983 passed, 126 skipped, 3 xfailed and 36 errors on
   main. The head gave 103 failed, 985 passed, 126 skipped, 3 xfailed and 36 errors. The same 139 tests fail on both
   (`suite-*.fails`). They need storage pools, loop devices and a test device class that the container lacks.
+- The whole output of both runs is in `suite-main.log` and `suite-head.log`. The PR text names them `suite-main.raw`
+  and `suite-head.raw`, their names on the build host, and the tracker doesn't publish files with that extension.
 - black is clean on both, and pylint rates both 10.00/10. mypy reports the same 3 errors on both (`lint-*.log`).
 
 ## Environment
@@ -179,6 +233,21 @@ Fedora 45, Python 3.15.2, pytest 9.1.1, black 26.12.0, pylint 4.2.0 and mypy 2.4
   4.22.0-1.18 and libvirt-daemon-driver-libxl 12.8.0-2.6, with boot_id `744a8e9c-d44b-4c5a-8c98-4ddb9b68f25f`. dom0,
   sys-net, sys-firewall and sys-usb were running, with one paused preloaded disposable. The host ran another test VM
   at the same time. Its load average was 1.4-4.1 during the 316-qube sessions.
+- R4.3 lab: Qubes OS 4.3.2 from the signed ISO Qubes-R4.3.2-x86_64.iso, installed on 18 Dec and updated from current
+  and security-testing, nested in QEMU/KVM on the same host as the R4.4 lab. The lab had 8 vCPUs and 16 GiB. KSM was
+  off on the host and in dom0, and the guest memory wasn't mergeable. dom0 had qubes-core-dom0 4.3.53-1, python3 3.13.9,
+  xen-hypervisor 4.19.6-9, libvirt-daemon-driver-libxl 10.5.0-3 and kernel 6.18.66-2, with boot_id
+  `9b659e42-b424-400b-aa95-b5a347348bb5`. dom0, sys-net and sys-usb were running. The host's load average was 3.3-13.8
+  during the sessions. sys-firewall couldn't start with 316 qubes. qubesd writes the addresses of the 309 qubes that use
+  it into one QubesDB entry. That list has 3849 bytes, and QubesDB allows 3072 bytes for one value (`QDB_MAX_DATA`).
+  The traceback and the count are in `results/lab-r43/connected-ips.txt`. This change doesn't touch that code, and main
+  has the same code. So the lab ran without sys-firewall and
+  without preloaded disposables, and the start and stop check used `vault`, which has no net qube
+  (`method/r43/prep-after-reboot.sh`).
+- R4.4 lab, load A/B: a new qcow2 overlay on the same R4.4 image, booted on 18 Dec with boot_id
+  `b62b7ba8-d16c-466d-a859-0de1f79a10e7`, with the same 8 vCPUs, 16 GiB and packages as above. KSM was off on the host
+  and in dom0. dom0, sys-net, sys-firewall and sys-usb were running. Both arms ran from `PYTHONPATH`, and no package
+  changed.
 - Bare metal: Qubes OS 4.3.2 on an Intel Xeon E-2386G, 6 CPUs in dom0, KSM off. dom0 had qubes-core-dom0 4.3.53-1,
   python3 3.13.9 and Xen 4.19.6, with boot_id `7824a2b8-eb42-41a8-83e8-a7c58072aefd`.
 
@@ -195,19 +264,27 @@ python3 method/inproc.py --store /tmp/qubes.xml --label main --out /tmp/res --ru
 The restart timing runs as root and restarts qubesd for each run:
 `python3 method/restart.py --label main --out /tmp/res`.
 
+For the offline A/B, put the two trees under `<dir>/stock/qubes` and `<dir>/fix/qubes` with `synth-store.py` and
+`inproc.py` beside them, then run `SIZES="16 116 316" bash method/bm-ab.sh <dir> 5` as root in dom0.
+
 ## Not tested
 
-A qubesd restart on bare metal. The bare-metal check is the load of qubes.xml, in offline mode, with the R4.3 code.
-R4.4 on bare metal.
+A qubesd restart on bare metal, on either release. The bare-metal check is the load of qubes.xml, in offline mode,
+with the R4.3 code. R4.4 on bare metal. The integration tests ran only in the R4.4 lab.
 
 ## Files
 
 - `method/`: the scripts in their last version. Some gained an option or a variant after an earlier run, and their
-  defaults do what that run did.
+  defaults do what that run did. `method/r43/` holds the R4.3 lab's copies of the session scripts and its build,
+  setup and after-reboot steps. `method/pr-parts.py` prints the table and the folds of the PR text from `results/`.
 - `results/lab/`: the sessions, every restart and load sample, the profiles, the prototype comparison and the
   behaviour checks.
 - `results/bare-metal/`: the A/B logs and every load sample.
+- `results/lab-r43/`: the R4.3 lab's setup and dom0 update logs, the sessions, every restart and load sample and the
+  behaviour checks.
+- `results/lab-r44-load/`: the offline A/B log of the R4.4 lab, every load sample and the load of the host during
+  the run.
 - `results/unit/`: the three arms, the suite on main and on the head, and lint.
 - `review/`: the plan and its review, and the review of the tree's shape.
 
-Written with AI assistance: Claude Opus 5.5 (anthropic/claude-opus-5-5) checked for duplicate work, measured and profiled qubesd, wrote the plan, the fix, its tests and the commit messages, built the packages, ran the benchmarks, the integration and unit tests and the behaviour checks, wrote this page and wrote the PR text and the reply on #855, GPT 6.3 Astra (openai/gpt-6.3-astra) reviewed the plan and the shape of tree 12a7c7a7 and cut the PR text and the reply, no Gemini model took part, and nothing was checked by hand.
+Written with AI assistance: Claude Opus 5.5 (anthropic/claude-opus-5-5) checked for duplicate work, measured and profiled qubesd, wrote the plan, the fix, its tests and the commit messages, built the packages, ran the benchmarks, the integration and unit tests and the behaviour checks, wrote this page and wrote the PR text and the reply on #855, and after the review on #1046 it ran the R4.4 loads and the R4.3 lab, updated this page and wrote the new PR text and the reply, GPT 6.3 Astra (openai/gpt-6.3-astra) reviewed the plan and the shape of tree 12a7c7a7 and cut the PR texts and the replies, no Gemini model took part, and nothing was checked by hand.
