@@ -1,0 +1,1 @@
+REPLACE "For patch 16, the earlier “10,000 clean post-fix rounds” statement is withdrawn too." WITH "For patch 16, the “10,000 clean post-fix rounds” statement is withdrawn." because the withdrawal already implies a prior statement, and the heading makes “too” unnecessary.

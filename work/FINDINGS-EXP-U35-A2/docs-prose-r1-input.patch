@@ -1,0 +1,866 @@
+diff --git a/advisories/04-community-projects/11-MEDIUM-virglrenderer-amdgpu-gem-blob-size.md b/advisories/04-community-projects/11-MEDIUM-virglrenderer-amdgpu-gem-blob-size.md
+new file mode 100644
+index 000000000..9c98eeaa7
+--- /dev/null
++++ b/advisories/04-community-projects/11-MEDIUM-virglrenderer-amdgpu-gem-blob-size.md
+@@ -0,0 +1,98 @@
++# virglrenderer: a guest with the amdgpu native context can unmap or overwrite memory of its VMM
++
++A malicious guest VM with an amdgpu native context can make virglrenderer unmap memory of its VMM next to one of the guest's GPU buffers. It can also make virglrenderer map one of those buffers over the memory past the slot that the VMM reserved for it. The guest controls both sizes that matter: the size of a GEM buffer and, separately, the size of the blob it creates for that buffer. The amdgpu renderer never compares the two. virglrenderer runs inside the VMM process, so the guest crosses the boundary between the VM and the host process that runs it. A harness showed both effects on unmodified virglrenderer 1.3.0 and main, with libdrm and libdrm_amdgpu mocked. Nothing ran on an AMD GPU or under QEMU.
++
++It needs an AMD GPU on the host, virglrenderer 1.3.0 or later built with its amdgpu renderer, and a VMM that offers the native context. In QEMU that is version 11.0.0 or later with an EGL display and `-device virtio-gpu-gl,drm_native_context=on,hostmem=<size>,blob=on`. The amdgpu renderer and the three device options are all off by default. Of the packages checked on 18 December 2026, from Arch Linux, Fedora 45, Debian sid and Debian 13, only the Arch Linux package has the amdgpu renderer. What QEMU does with the mismatch comes from reading its source.
++
++Rating: medium, `[sec:mid]`. The effect is memory corruption in the VMM process, the precondition is opt-in and uncommon, and the evidence is a harness without a GPU.
++
++Qubes OS isn't affected. No Qubes OS release ships virglrenderer's amdgpu native context, and no Qubes OS package repository has the VirtIO-GPU device server that is planned for it ([package check](../../proofs/QubesOS__qubes-virtgpu-host__no-preview-packages/README.md)). That server, qubes-virtgpu-host, maps blobs through a dmabuf export and not through the calls below, in its source at `b81683f9`.
++
++[virglrenderer](https://gitlab.freedesktop.org/virgl/virglrenderer) is the host side of virtio-gpu for VMMs such as QEMU. This isn't a Qubes Security Bulletin, and the rating is this tracker's. The audit covered 1.3.0 (`ca50e008`) and main at `9dd17211`, the head on 14 December 2026.
++
++## What goes wrong
++
++The amdgpu renderer checks the size of the shared-memory blob ([3f8af0ac][3f8af0ac]) but not the size of a blob that is backed by a GEM buffer. For such a blob, unless it is shareable, [`amdgpu_renderer_get_blob()`][get-blob] lets the renderer map the size of the GEM buffer, while the common code reports and unmaps the size of the blob.
++
++- A blob larger than its buffer makes `virgl_renderer_resource_map()` report more memory than it mapped. Unmapping the blob then removes whatever the VMM has mapped after the buffer, up to the blob size.
++- A buffer larger than its blob makes `virgl_renderer_resource_map_fixed()` map the whole buffer at the slot that the VMM reserved for the blob. The mapping then covers whatever the VMM has mapped after that slot, with pages that the guest can write.
++
++The check has been missing since the amdgpu renderer was added. The mismatch reaches a mapping since [471447c8][471447c8] ("drm/amdgpu: implement resource_map"), which is first in 1.3.0. The msm and asahi renderers compare the two sizes ([msm][msm-check], [asahi][asahi-check]), and i915, panfrost and panthor check theirs too.
++
++From reading the QEMU source: built against virglrenderer 1.3.0 or later, QEMU maps these blobs with `virgl_renderer_resource_map_fixed()`, the second case. Built against 1.2.0 and run with 1.3.0 or later, it uses `virgl_renderer_resource_map()` and the matching unmap, the first case. Built against an older release, or without an EGL display, it refuses `drm_native_context=on`.
++
++## Am I affected?
++
++You are affected only when all three checks find their condition and your virglrenderer doesn't have the fix. On 18 December 2026 no virglrenderer release had it. A check that finds nothing doesn't always rule its condition out, as the notes below each command say. Each command was run as written on the systems that the [check record][checks] lists.
++
++1. An AMD GPU that the amdgpu driver runs:
++
++   ```sh
++   cat /sys/class/drm/renderD*/device/uevent 2>/dev/null | grep -c '^DRIVER=amdgpu$'
++   ```
++
++   A number above 0 means yes. This ran only on a host without a GPU, where it printed `0`.
++
++2. A virglrenderer library with the amdgpu map code:
++
++   ```sh
++   /sbin/ldconfig -p | awk '/libvirglrenderer\.so\.1/ {print $NF}' | xargs -r grep -c -H -a 'DRM_AMDGPU_GEM_MMAP failed'
++   ```
++
++   It prints each library with a count. A count of 1 or more means that the library has the code that maps these blobs: it is 1.3.0 or later with the amdgpu renderer. The Arch Linux package printed `/usr/lib/libvirglrenderer.so.1:1`, and the Fedora and Debian packages a count of 0. A library that the dynamic linker doesn't list, for example one in a VMM's own folder, needs the `grep` on its path.
++
++3. A VMM process with the native context option:
++
++   ```sh
++   ps -ww -eo args | grep -c '[d]rm_native_context'
++   ```
++
++   A number above 0 means that a running process has the option on its command line, so check that it is on. The check sees only command lines: an option that QEMU reads from a `-readconfig` file doesn't show. Keep `-ww`, because without it `ps` may cut long command lines.
++
++## Workaround
++
++Don't offer the native context: start VMs without `drm_native_context=on`, which is the default. A virglrenderer build without the amdgpu renderer, such as the Fedora and Debian packages, also doesn't have the code. Neither was tested with QEMU.
++
++To confirm, restart every VM without the option: check 3 should then print `0`. With a virglrenderer without the amdgpu renderer, check 2 prints a count of 0.
++
++## How to check a fix
++
++With the fix, virglrenderer rejects a blob whose size differs from the page-rounded size of its GEM buffer, with `-EINVAL`. [Running it yourself][run-it] in the proof folder builds main with and without the fix in the project's CI image and runs every case. With the fix, both mismatch cases print `create_blob=-22`, and the cases with matching sizes still pass.
++
++## Fix state
++
++Not fixed upstream on 18 December 2026 ([fix-state log][fix-state]). Main at `b8fcefb9` doesn't have the check, no merge request adds it, and 1.3.0 is still the newest release.
++
++The [fix][patch] of this audit adds 11 lines. It uses the check of the msm and asahi renderers and also frees the object, which the lookup has already taken out of the blob table. This audit has no account on the GitLab of the project. So on 16 December 2026 the fix was mailed as an `[RFC PATCH]` to the developers of the amdgpu native context, with the virglrenderer-devel list in Cc ([action log](../../ops/completion-2026-12-12/ACTIONS.md)). The mail says that the fix wasn't tested on an AMD GPU. On 18 December the list archive showed no post after September, and [Where the security findings stand upstream](../UPSTREAM-STATUS.md) recorded no reply. virglrenderer publishes no security contact, and its comparable fixes of 2026 went in as public merge requests.
++
++## Evidence
++
++From [harness-run.log][harness-log] of the proof folder: main is `00f0626ffb5f`, and patched is main with the fix. `rc=3` means that the page after the mapping was unmapped, and `rc=4` that the canary past the slot was overwritten.
++
++```text
++  main          oversize-unmap               rc=3    RESULT oversize-unmap: bo_size=4096 blob_size=65536 create_blob=0 map_rc=0 out_size=65536 unmap_rc=0 adj_before=1 adj_after=0 
++  main          undersize-map-fixed          rc=4    RESULT undersize-map-fixed: bo_size=65536 blob_size=4096 create_blob=0 map_fixed_rc=0 canary_before=0xdeadbeefcafebabe canary_after=0x4141414141414141 overwritten=1 
++  patched       oversize-unmap               rc=0    RESULT oversize-unmap: bo_size=4096 blob_size=65536 create_blob=-22 
++  patched       undersize-map-fixed          rc=0    RESULT undersize-map-fixed: bo_size=65536 blob_size=4096 create_blob=-22 canary=0xdeadbeefcafebabe 
++```
++
++The [proof folder][proof] covers the setup, all six trees, the leak check, the CI jobs and what wasn't tested. Before the fix was written, the audit's first run showed the unmap on 1.3.0 and main, and an independent verification pass showed both effects, each with its own program ([first run][first-run], [verification][verification]). The [audit notes][notes] cover the other findings.
++
++[3f8af0ac]: https://gitlab.freedesktop.org/virgl/virglrenderer/-/commit/3f8af0ac9ad4590c7dc9395f8d5714f89483774d
++[471447c8]: https://gitlab.freedesktop.org/virgl/virglrenderer/-/commit/471447c8b35d71e536dda590a936b4537a8d0ce0
++[get-blob]: https://gitlab.freedesktop.org/virgl/virglrenderer/-/blob/b8fcefb946ad26f0c74e2b2b5ff27f2a0925b4de/src/drm/amdgpu/amdgpu_renderer.c#L370
++[msm-check]: https://gitlab.freedesktop.org/virgl/virglrenderer/-/blob/b8fcefb946ad26f0c74e2b2b5ff27f2a0925b4de/src/drm/msm/msm_renderer.c#L474
++[asahi-check]: https://gitlab.freedesktop.org/virgl/virglrenderer/-/blob/b8fcefb946ad26f0c74e2b2b5ff27f2a0925b4de/src/drm/asahi/asahi_renderer.c#L306
++[checks]: ../../proofs/virgl__virglrenderer__amdgpu-blob-size-exposure-checks/README.md
++[fix-state]: ../../proofs/virgl__virglrenderer__amdgpu-blob-size-exposure-checks/upstream-fix-state.log
++[proof]: ../../proofs/virgl__virglrenderer__amdgpu-gem-blob-size/README.md
++[patch]: ../../proofs/virgl__virglrenderer__amdgpu-gem-blob-size/patch/0001-drm-amdgpu-Validate-blob-size-of-GEM-buffers.patch
++[run-it]: ../../proofs/virgl__virglrenderer__amdgpu-gem-blob-size/README.md#running-it-yourself
++[harness-log]: ../../proofs/virgl__virglrenderer__amdgpu-gem-blob-size/logs/harness-run.log
++[first-run]: ../../proofs/virgl__virglrenderer__amdgpu-shmem-null-deref/logs/first-run.log
++[verification]: ../../proofs/virgl__virglrenderer__amdgpu-shmem-null-deref/logs/verification-run.log
++[notes]: ../../docs/audits/exp-u35-2026-12-14.md
++
++Models used: finding by Gemini 4 Carbon, Gemini 4 Neon and Claude Opus 5.5, verification by Gemini 4 Carbon and Gemini 4 Neon, independent review by Claude Opus 5.5, fix by Claude Opus 5.5 and Claude Fable 5.2, tests by Claude Opus 5.5 and Claude Fable 5.2 using a harness by Gemini 4 Carbon and Claude Opus 5.5, checks of who is affected by Claude Fable 5.2 and Claude Opus 5.5, this page by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/docs/audits/exp-u35-2026-12-14.md b/docs/audits/exp-u35-2026-12-14.md
+new file mode 100644
+index 000000000..38df10b25
+--- /dev/null
++++ b/docs/audits/exp-u35-2026-12-14.md
+@@ -0,0 +1,134 @@
++# Audit notes: the VirtIO-GPU device server, rutabaga_gfx and virglrenderer (14 December 2026)
++
++The audit of the VirtIO-GPU stack that is planned for Qubes OS found one security issue, in upstream virglrenderer, plus five bugs and one packaging note that aren't security issues. None of this code ships in Qubes OS. No Qubes OS repository has the device server, and its published parts can't run together yet, so no Qubes OS user is affected today. The fix for the security issue was mailed to the virglrenderer developers on 16 December 2026. The other findings stay in this tracker.
++
++qubes-virtgpu-host is a vhost-user device server for VirtIO-GPU, and qubes-vhost-frontend is its Xen side. The server hands guest commands to rutabaga_gfx. rutabaga_gfx runs the Wayland cross-domain contexts itself and passes DRM native contexts on to virglrenderer, which drives the host's GPU. Nothing on this page is a Qubes Security Bulletin.
++
++## What was audited
++
++| Code | Commit |
++|---|---|
++| QubesOS/qubes-virtgpu-host, `main` | `b81683f9b12d` |
++| QubesOS/qubes-vhost-frontend, `xenbus` | `890f0694ddef` |
++| QubesOS/vhost, `xen-frontend` | `479090d4e285` |
++| QubesOS/rust-vmm-xen, `virtio-pvh` | `96695ad21678` |
++| QubesOS/rust-vmm, `os-handle` | `f811a5d05cef` |
++| rutabaga_gfx 0.1.85, the version in the server's `Cargo.lock` | the crates.io release |
++| rutabaga_gfx, `main` | `5b1daf876a5d` |
++| virglrenderer 1.3.0 | `ca50e0088638` |
++| virglrenderer, `main` | `9dd172116e79` |
++
++[build-env.txt](../../proofs/QubesOS__qubes-virtgpu-host__fuzzing-2026-12-14/logs/build-env.txt) and the [last head recording](../../proofs/QubesOS__qubes-virtgpu-host__no-preview-packages/logs/heads-end-of-audit.txt) of the audit have the full commit IDs.
++
++The audit read the server's six Rust sources and the frontend in full. It read the commits that Qubes OS adds to vhost, rust-vmm-xen and rust-vmm, and the code of rutabaga_gfx and vm-memory where guest data reaches it. In virglrenderer it read the DRM native-context code of 1.3.0 and main. The heads didn't move during the audit ([heads](../../proofs/QubesOS__qubes-virtgpu-host__no-preview-packages/README.md#heads)).
++
++The server doesn't trust the guest: every byte in the virtqueues, every cross-domain command and every DRM command is guest data. It trusts the frontend, the privileged component that maps guest memory for it. The server has no sandbox yet, and its README says one will be added before Qubes OS uses it. Its default capset is cross-domain only, so a guest reaches virglrenderer and the GPU driver only when the server runs with `--capset drm`.
++
++## How
++
++The audit ran in three passes.
++
++1. The first pass read the code against a hostile guest and fuzzed two targets. It tested each finding in a harness: on the unmodified code, with a prototype fix and with the fix reverted. For finding 1 it also ran real Xen grants between two qubes, on Qubes OS 4.3.2 nested in KVM.
++2. A separate verification pass rebuilt everything from fresh clones and ran each finding again with its own programs. It repeated finding 1 on bare-metal Qubes OS 4.3.2 with KSM off.
++3. A review pass read both records and the code at the cited commits. It ran nothing new. It confirmed the security finding and judged the kind and priority of the others.
++
++The fuzzing ran 11 campaigns, 27.7 core-hours and 172,389,526 executions, on a build host without a GPU and with KSM on ([fuzzing record](../../proofs/QubesOS__qubes-virtgpu-host__fuzzing-2026-12-14/README.md)). On 18 December 2026 the heads, the code behind each finding, the Qubes OS package repositories and the upstream fix state were checked again for this page.
++
++## Findings
++
++| # | What happens | Verdict and record |
++|---|---|---|
++| 7 | virglrenderer's amdgpu native context lets a guest unmap or overwrite memory of the VMM next to a blob. | `sec:mid`, confirmed. Qubes OS isn't affected. [Advisory 11][adv], [proof][p7]. The fix was mailed as an RFC patch on 16 December. |
++| 1 | The Xen build of the device server unmaps a guest's ring page before replies are written into it. | `bug:low`, confirmed. No system can run this code yet. [Proof][p1], not sent. |
++| 2 | A rutabaga_gfx cross-domain command with size 0 loops forever, and one kind of it makes memory grow. | `bug:mid`, confirmed. Denial of service only. [Proof][p2], not sent. |
++| 3 | A cross-domain ring blob without memory makes the server panic. | `bug:low`, confirmed. Only the guest's own server ends. [Proof][p2], not sent. |
++| 4 | `INIT` with a Wayland channel and then without one makes destroying the context hang. | `bug:low`, confirmed with a corrected mechanism. [Proof][p2], not sent. |
++| 5 | virglrenderer's amdgpu renderer writes through a NULL pointer when a guest creates a GEM blob first. | `bug:low`, confirmed. Denial of service only. [Proof][p5], not sent. |
++| 6 | virglrenderer 1.3.0 lacks two memory-safety fixes that main has. | `bug:low`, already fixed upstream, a packaging note. [Proof][p6]. |
++| - | amdgpu `cs_submit` with an unknown context passes NULL on. | A duplicate of open merge request [!1651][mr1651], dropped. Recorded in the [proof of finding 5][p5]. |
++
++The numbers are the ones the audit gave its findings. The table puts the security issue first.
++
++### Why six of them aren't security issues
++
++Finding 1 is a memory-safety bug, but no configuration runs the code. The server's README says "This is NOT used in Qubes YET", no Qubes OS repository has a package of it, and the published frontend can't drive the server. Once a Xen preview ships with this code, a guest could place values from its own request in unrelated memory of the device server, and the kind should be judged again. The developer of the server should get it at that point.
++
++Findings 2 and 5 are denials of service, which Qubes OS doesn't count as security issues. Finding 2 is `bug:mid` because it needs only the default capset. The memory it grows belongs to the domain that runs the server, dom0 or a GUI domain. Finding 5 writes to the unmapped first page, so it only ends the process that runs virglrenderer.
++
++Findings 3 and 4 end or stop only the guest's own device server, because the server runs one process per device and guest. Finding 3 is a bounds-checked panic in Rust, not memory corruption.
++
++Finding 6 is already fixed on virglrenderer main. It matters only to a build against the 1.3.0 release.
++
++The five bugs came from code analysis and fuzzing, not from a user report, and the code they are in isn't released. So they stay in this tracker with their proofs and prototype fixes.
++
++## Claims that were corrected
++
++- Finding 4. The first pass reported it as a second identical `INIT` and said that each repeat leaks a thread and a compositor connection. The verification pass showed that a second `INIT` with a channel fails cleanly and leaks nothing. The hang needs an `INIT` with a channel followed by one without, which is also what the first pass's own program sent. The leak claim is withdrawn, and the hang is confirmed.
++- Finding 7, the second effect. The first pass showed the unmap. The verification pass added the second effect, a buffer mapped past its slot at a fixed address.
++- Finding 7, the VMMs. The first pass named crosvm and libkrun as affected along with QEMU. The review found that nobody had checked them, so only QEMU is named.
++- Finding 7, the fix. The first pass's prototype fix was replaced by a fix that was written again and reviewed, in the form the msm and asahi renderers use.
++- Finding 1, the evidence. The first pass's live run had two arms, on Qubes OS nested in KVM with KSM on. The verification pass repeated it with all three arms on bare metal with KSM off.
++- Finding 2, the memory growth. The first reports gave figures for it. They come from a host with KSM on, which skews memory accounting, so the pages state the growth without a figure.
++
++## What was checked and found clean
++
++Each row names a candidate and what stops it. The verification pass spot-checked these against fresh clones. The review read every entry that dismissed a memory-safety candidate.
++
++| Candidate | Why it isn't a finding |
++|---|---|
++| Server: 64 GiB allocations from guest counts, the `todo!` for guest-handle blobs, an `unwrap()` on a missing mapping, a missing reply body, an EDID slice panic, a short capset write, a mapping leak, an overflow in `get_config` | The [earlier hardening patch][e4] in this tracker fixes all of them. The fuzzer found the first three again, and they run clean with that patch. |
++| Server: unknown command types, the length of a context name, the number of scanouts | checked in the decoder |
++| Server: fences that never complete | Each holds one queue descriptor, so at most the queue size of 1024, in the guest's own server. |
++| Server: the guest's blob size in `RESOURCE_MAP_BLOB` | not reachable on Xen, because the frontend has no shared-memory handler |
++| Server: legacy 2D and 3D commands that would reach the GL renderer of virglrenderer without a GL context | The server answers them with an error before rutabaga sees them. |
++| Server: GL and Venus contexts through a capset fallback | The server offers only cross-domain and DRM, and by default only cross-domain, as [qubes-issues#8969][8969] asks. |
++| rutabaga_gfx: image size arithmetic from the guest's width, height and format | checked arithmetic, and unknown formats are refused |
++| rutabaga_gfx: more than 28 file descriptors in one `SEND`, or a blob of another context | refused |
++| rutabaga_gfx: a failed `SEND` that keeps a pipe, a `WRITE` that blocks on a slow compositor | only the guest's own server |
++| rutabaga_gfx: no limit on the table of image requirements and on blob memfds | Memfds stay sparse, and host blobs can't be mapped on Xen. The missing table limit is noted as remaining hardening with finding 2. |
++| rutabaga_gfx: file descriptors that the compositor passes to the guest | The compositor is trusted. Which Wayland protocols to offer guests is open in [qubes-issues#8990][8990]. |
++| Frontend: queue selector, feature selector and config length | refused or capped |
++| Frontend: a page count that could underflow | A guest would need fewer than 4 pages when the device is added. |
++| Frontend: a non-numeric xenstore path | The toolstack in dom0 writes that path, not a guest. |
++| Xen grants: a guest revokes a grant, or dies, while the server maps the page | From the source: Linux in the guest refuses to end foreign access while the page is mapped, and Xen keeps a reference for each mapping. A failed mapping later panics only the guest's own server. |
++| vm-memory: the lazy grant mapping itself | Its defects are in this tracker already ([advisory 62][a62], item 4). |
++| rust-vmm: `get_os_handle` checks only the region of the first iovec, and udmabuf adds an offset to a length | The grant device of the kernel checks every grant against the domain. The udmabuf length comes from the server, on a path that Xen doesn't use. |
++| virglrenderer main: response offsets and shared-memory bounds, the size of `QUERY_INFO`, the chunks of `CS_SUBMIT`, the size of `SET_METADATA`, the ring index of fences, i915 extension chains | Each is checked on main, and target 2 of the fuzzer found no way past these checks. |
++
++The commits that Qubes OS adds to vhost and rust-vmm-xen were read and showed nothing that a guest can reach. qubes-vhost-frontend no longer uses the vhost changes.
++
++## Not covered
++
++- A real GPU, AMD or Intel, and the GPU kernel driver behind it, the deepest part of this surface. Target 2 of the fuzzer mocks libdrm instead.
++- virglrenderer's msm, asahi, panfrost and panthor renderers. They were built into the fuzzed library, but no run selected them.
++- The published frontend and server together, which can't run together yet. The live runs used the server's code directly over real Xen grants.
++- A real Wayland compositor, and the cross-domain proxy in a guest.
++- Guest-handle blobs and their dmabuf export. The server's code for them is a `todo!`, and the guest kernel changes they need aren't on a Qubes OS branch.
++- crosvm and libkrun, which also use rutabaga_gfx and virglrenderer.
++- The open pull requests that wire the device into Qubes OS were listed, but not reviewed.
++
++## Where things stand on 18 December 2026
++
++- qubes-virtgpu-host main is unchanged, and no Qubes OS repository has a package of it ([package and head checks][p-heads]).
++- The frontend has four newer commits. A search of its source for the feature names finds no backend-request channel and no shared-memory handler, so the two parts probably still can't run together.
++- rutabaga_gfx main is at `481477db08f0`. The code of findings 2, 3 and 4 is unchanged ([log][rg-state]).
++- virglrenderer main is at `b8fcefb946ad`, and 1.3.0 is still the newest release. Findings 5 and 7 are unfixed there, and no merge request fixes finding 7 ([fix state][p7-state]).
++
++[adv]: ../../advisories/04-community-projects/11-MEDIUM-virglrenderer-amdgpu-gem-blob-size.md
++[p7]: ../../proofs/virgl__virglrenderer__amdgpu-gem-blob-size/README.md
++[p7-state]: ../../proofs/virgl__virglrenderer__amdgpu-blob-size-exposure-checks/README.md#fix-state-upstream
++[p1]: ../../proofs/QubesOS__qubes-virtgpu-host__xen-grant-lifetime/README.md
++[p2]: ../../proofs/magma-gpu__rutabaga_gfx__cross-domain-guest-commands/README.md
++[p5]: ../../proofs/virgl__virglrenderer__amdgpu-shmem-null-deref/README.md
++[p6]: ../../proofs/virgl__virglrenderer__1.3.0-missing-drm-fixes/README.md
++[p-heads]: ../../proofs/QubesOS__qubes-virtgpu-host__no-preview-packages/README.md
++[rg-state]: ../../proofs/magma-gpu__rutabaga_gfx__cross-domain-guest-commands/logs/upstream-state-2026-12-18.log
++[e4]: ../../patches/verified/expansion/e4-qubes-extra/qubes-virtgpu-host.patch
++[a62]: ../../advisories/02-outside-threat-model-worth-fixing/62-HIGH-SIBLING-alpine-qports-gentoo-whonix-kicksecure-rust-vmm-mirage-qubsd-qusal-ansible.md#4-qubesosrust-vmm-vm-memory
++[mr1651]: https://gitlab.freedesktop.org/virgl/virglrenderer/-/merge_requests/1651
++[8969]: https://github.com/QubesOS/qubes-issues/issues/8969
++[8990]: https://github.com/QubesOS/qubes-issues/issues/8990
++
++Models used: finding and the first pass's tests by Claude Fable 5.2, Claude Opus 5.5, Gemini 4 Carbon and Gemini 4 Neon, verification by Gemini 4 Carbon and Gemini 4 Neon, review by Claude Opus 5.5, prototype fixes by Claude Fable 5.2, Claude Opus 5.5 and Gemini 4 Carbon, fix for finding 7 by Claude Opus 5.5 and Claude Fable 5.2, checks of 18 December and these pages by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-virtgpu-host__fuzzing-2026-12-14/README.md b/proofs/QubesOS__qubes-virtgpu-host__fuzzing-2026-12-14/README.md
+new file mode 100644
+index 000000000..09f6efbc8
+--- /dev/null
++++ b/proofs/QubesOS__qubes-virtgpu-host__fuzzing-2026-12-14/README.md
+@@ -0,0 +1,102 @@
++# Fuzzing the VirtIO-GPU device server and virglrenderer's DRM native context, 14 December 2026
++
++Two fuzz targets ran 11 campaigns, 27.7 core-hours and 172,389,526 executions in all. Every artifact was replayed and assigned to a cause. Seven causes belong to findings of this audit: the three rutabaga_gfx commands, and in virglrenderer finding 5, the two bugs of finding 6 and the blob-size finding. One more is a NULL dereference that an open upstream merge request already fixes. The server's own crash classes were already covered by an [earlier hardening patch](../../patches/verified/expansion/e4-qubes-extra/qubes-virtgpu-host.patch) in this tracker. The rest were limits of the harness.
++
++All campaigns ran on a build host without a GPU, Xen or KVM, on 14 December 2026, with KSM on and at most 8 cores at once. This is the harness tier: no guest ran, and target 2 replaces libdrm with a mock. [build-env.txt](logs/build-env.txt) lists the toolchains and the audited commits.
++
++## The two targets
++
++**Target 1** ([`target1/fuzz_device.rs`](target1/fuzz_device.rs)) feeds lists of virtqueue requests to the control queue of a fake guest in 1 MiB of memory. It calls the server's real `handle_event()`, so decoding, dispatch, the `Renderer` and rutabaga_gfx 0.1.85 run unchanged. It was built with cargo-fuzz and ASan, with the debug assertions and overflow checks of Rust, and with the dependency versions in the `Cargo.lock` of the server (`target1/build.sh`). It uses the server's default capset, cross-domain only. With `FUZZ_WL=1` a fake Wayland compositor answers every message with a memfd and a pipe, so the cross-domain worker runs too.
++
++| Build of target 1 | Server | rutabaga_gfx 0.1.85 |
++|---|---|---|
++| stock | qubes-virtgpu-host `b81683f9b12d` | unchanged |
++| hard | with the earlier hardening patch and the prototype fix of finding 1 ([diff](builds/stageB-server-e4-plus-lifetime.diff)) | with the fixes for the endless loop and the empty ring ([diff](builds/stageB-hard-rutabaga-2-fixes.diff)) |
++| hard2 | as hard | with all three rutabaga fixes ([diff](builds/stageB-hard2-rutabaga-3-fixes.diff)) |
++
++**Target 2** ([`target2/fuzz_drm.c`](target2/fuzz_drm.c)) runs virglrenderer's real DRM native-context code, built as a static library with ASan and UBSan. It sets virglrenderer up the way rutabaga does for the DRM capset. An input is a list of operations: commands on two contexts, blob creation including the shared-memory blob, guest writes into a mapped blob, unmap, fences and context teardown. A stateful mock of the 40 libdrm and libdrm_amdgpu functions that virglrenderer imports stands in for the GPU. It checks request sizes the way the kernel's copy-in and copy-out would. `FUZZ_DRM_DRIVER` selects amdgpu or i915. The trees were 1.3.0 at `ca50e008`, main at `9dd17211`, and main with the first version of the finding 5 fix ([diff](builds/stageC-virglrenderer-main-2-guards.diff)).
++
++## Campaigns
++
++From [campaigns.json](triage/campaigns.json):
++
++| Campaign | Target and build | Core-hours | Executions | Artifacts |
++|---|---|---:|---:|---:|
++| A1 | 1, stock | 0.4 | 352,247 | 1,640 |
++| A2 | 1, stock, fake compositor | 0.4 | 319,389 | 1,080 |
++| B1 | 1, hard, fake compositor | 0.59 | 1,323,844 | 30 |
++| B2 | 1, hard | 7.04 | 17,357,100 | 0 |
++| B3 | 1, hard2, fake compositor | 13.34 | 30,038,726 | 1 |
++| C0, four probes | 2, main and 1.3.0, amdgpu and i915 | 0.04 | 12,726 | 12 |
++| C1 | 2, main with the finding 5 guards, amdgpu | 2.94 | 6,457,106 | 21 |
++| C2 | 2, main with the finding 5 guards, i915 | 2.95 | 116,528,388 | 0 |
++
++The executions are libFuzzer's count at its last status line, summed over the jobs in fork mode. The first C0 probe ran one seed and recorded no count.
++
++## What every artifact was
++
++| Campaign | Artifacts | Causes |
++|---|---|---|
++| A1 | 1,610 crashes, 30 timeouts | 1,277 ASan out-of-memory reports from guest counts (`protocol.rs` lines 829, 876 and 903), 325 `todo!("GUEST_HANDLE")` at `renderer.rs:342`, 8 `unwrap()` at `renderer.rs:434`. All 30 timeouts are the endless loop of the rutabaga commands. |
++| A2 | 1,026 crashes, 54 timeouts | the same three server classes (769, 225 and 2), and 30 panics on the empty ring. The timeouts: 37 the endless loop, 7 the hang after a second `INIT`, 6 a `sendmsg` to the fake compositor whose buffer was full, 4 only slow. |
++| B1 | 30 timeouts | 19 the hang after a second `INIT`, 11 slow. On hard2 all 30 complete. |
++| B2 | none | |
++| B3 | 1 crash of 0 bytes | the harness, not the target: a fork job reused the process ID of an earlier job, and binding the fake compositor's socket failed. The empty input runs clean on its own. |
++| C0 | 12 artifacts | On main: finding 5 (the first seed) and the NULL context that open merge request [!1651][mr1651] fixes. On 1.3.0 with amdgpu: 5 heap overflows of finding 6 and 2 of the NULL context. On 1.3.0 with i915, the crash also crashed ASan's report, so the artifact is empty. A 60-second run that wrote each input to a file first caught that input: the unmap length of finding 6. |
++| C1 | 21 crashes | 15 the blob-size finding, 6 a `SIGBUS` of the mock (below). All 21 run clean with the fixes and the larger mock. |
++| C2 | none | |
++
++The server classes of A1 and A2 all run clean on the hard build, whose server has the earlier hardening patch ([replay-stock-vs-fixed.log](logs/replay-stock-vs-fixed.log)). [final-campaign-replays.log](logs/final-campaign-replays.log) replays the artifacts of the long campaigns: the one of B3, and the 21 of C1 on three builds. The C1 artifacts crash on main with the finding 5 guards. With the mock's memfds made 512 MiB, 6 of them run clean. With finding 5, !1651 and the first version of the blob-size fix as well, all 21 run clean. [mock-sigbus-triage.log](logs/mock-sigbus-triage.log) explains one of the six.
++
++## Reproducers
++
++Each file in `reproducers/` is a hex dump. `xxd -r <name>.bin.hex > <name>.bin` restores it, and [SHA256SUMS](reproducers/SHA256SUMS) has the digests of the original files.
++
++| Input | What it shows |
++|---|---|
++| `t1-create-blob-64g-alloc.bin` | a 64 GiB allocation from a guest count, covered by the earlier hardening patch |
++| `t1-guest-handle-todo.bin` | the `todo!` for guest-handle blobs, covered by that patch |
++| `t1-unmap-unwrap-none.bin` | the `unwrap()` at `renderer.rs:434`, on which the stock server stalls, covered by that patch |
++| `t1-rutabaga-cmdsize0-hang.bin` | the endless loop |
++| `t1-rutabaga-empty-ring.bin` | the empty ring, in rutabaga's worker thread |
++| `t1-rutabaga-reinit-hang.bin` | the hang after a second `INIT` |
++| `t2-main-amdgpu-null-shmem.bin` | finding 5 |
++| `t2-main-amdgpu-null-actx.bin` | the NULL context that !1651 fixes |
++| `t2-main-amdgpu-blob-size-unmap.bin` | the blob-size finding |
++| `t2-130-amdgpu-fence-heap-oob.bin` | finding 6, the heap overflow in 1.3.0 |
++| `t2-130-drm-munmap-guest-length.bin` | finding 6, the unmap length in 1.3.0 |
++
++[replay-stock-vs-fixed.log](logs/replay-stock-vs-fixed.log) replays each input on the unmodified build and on the fixed one. Run a target 1 input with `fuzz_device <input> -runs=1`, and a target 2 input the same way with `FUZZ_DRM_DRIVER=amdgpu` or `i915` set. The empty ring needs `FUZZ_WL=1` and `-runs=3` ([empty-ring-replay.log](logs/empty-ring-replay.log)). The replay log lists a first, 311-byte input for the empty ring as superseded: on the stock server it stops at the `todo!` first. The file here is the 806-byte input that the empty-ring log uses.
++
++Four inputs, the three rutabaga ones and `t1-unmap-unwrap-none.bin`, contain the text `exp-u35`. It is the debug name of a GPU context, which the seeds set. They are published unchanged so that they match their digests.
++
++## Limits
++
++- No GPU. Target 2's mock stands in for libdrm and the kernel driver, the deepest part of this surface.
++- The mock backs every amdgpu buffer with one 64 KiB memfd, although it accepts buffers up to 256 MiB. A guest write past 64 KiB into a larger mapped blob then raises `SIGBUS` in the harness. That caused the 6 C1 artifacts. The 512 MiB variant of the replays changes only the two `ftruncate()` sizes in `fuzz_drm.c`:
++
++  ```sh
++  sed -e 's/ftruncate(g_dev_memfd, 1 << 20)/ftruncate(g_dev_memfd, 512LL << 20)/' \
++      -e 's/ftruncate(g_dmabuf_memfd, 65536)/ftruncate(g_dmabuf_memfd, 512LL << 20)/' fuzz_drm.c
++  ```
++
++- Target 1 ran only with the default cross-domain capset. The DRM capset needs a render node, which the host lacks. Target 2 covers that code.
++- The fake compositor answers every message the same way. A real compositor's replies were not modelled.
++- Rust code ran with ASan and overflow checks. UBSan doesn't apply to Rust.
++
++## Files
++
++- `target1/`: the source of target 1, its dictionary, its seed generator, the build and run scripts with the `env.sh` they read, and three triage scripts. One of them, `decode.py`, prints an input as the requests it encodes.
++- `target2/`: the target 2 source and its run script. The commands that built the target 2 binaries weren't kept.
++- `builds/`: the diffs of the hardened builds.
++- `triage/`: the campaign list and the grouped artifacts of A1, A2 and B1.
++- `logs/`: the replays and the build environment.
++- `reproducers/`: the inputs above.
++
++The files are unchanged apart from these replacements: host names became "lab host", working folders of the audit became `<work>`, the toolchain folder became `<cargo>`, and the audit's name became "audit". The scripts still expect those folders, so set the paths in `env.sh`, `build.sh`, `run.sh` and `run_drm.sh` before you run them. The [audit notes](../../docs/audits/exp-u35-2026-12-14.md) cover the findings.
++
++[mr1651]: https://gitlab.freedesktop.org/virgl/virglrenderer/-/merge_requests/1651
++
++Models used: target 1 by Claude Fable 5.2 with changes by Claude Opus 5.5, campaigns A and B and their triage by Claude Fable 5.2 and Claude Opus 5.5, target 2 by Claude Opus 5.5, Gemini 4 Carbon and Gemini 4 Neon, campaign C and its triage by Gemini 4 Carbon, Gemini 4 Neon and Claude Opus 5.5, spot checks of the triage by Gemini 4 Carbon and Gemini 4 Neon, review by Claude Opus 5.5, this page by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-virtgpu-host__no-preview-packages/README.md b/proofs/QubesOS__qubes-virtgpu-host__no-preview-packages/README.md
+new file mode 100644
+index 000000000..56cca8d40
+--- /dev/null
++++ b/proofs/QubesOS__qubes-virtgpu-host__no-preview-packages/README.md
+@@ -0,0 +1,53 @@
++# No Qubes OS repository ships the VirtIO-GPU device server, and where the audited code stood
++
++No checked Qubes OS package repository had a package of the VirtIO-GPU device server or of the code behind it, on 14 December 2026 or on 18 December. No checked dom0 had one installed either. So no guest could be run against the device server on Qubes OS, and the live runs of the audit used the code of the server directly ([finding 1](../QubesOS__qubes-virtgpu-host__xen-grant-lifetime/README.md)). This folder also records where each audited branch stood during the audit and at publication.
++
++## Package checks
++
++The names searched were `virtgpu`, `vhost`, `virglrenderer`, `rutabaga`, `cross-domain` and `wl-cross`, anywhere in a package name.
++
++| When | What was checked | Result |
++|---|---|---|
++| 14 Dec, about 11:50 UTC ([log](logs/preview-packages-check.log)) | the package lists of the development repositories: `rdevel` for dom0 (fc41) and for templates (fc41 to fc45) in `current`, `current-testing` and `security-testing`, and the Debian `rdevel` suites for templates | no match. There is no R4.4 tree. A control search finds `qubes-core-agent` packages, so the parser reads the lists. |
++| 14 Dec | dom0 of an R4.4 development lab (`qubes-core-dom0-4.4.1-1.96`, Xen 4.22.0), read only | nothing installed, nothing in its cached package lists |
++| 14 Dec | dom0 of the R4.3 system nested in KVM that finding 1 used ([log][single-qube]) | the search listed only the three packages of the GUI daemon |
++| 14 Dec | dom0 of the bare-metal R4.3 system of finding 1 ([log][bare-metal]) | `dom0 virtgpu/vhost/virgl packages: none` |
++| 18 Dec, 07:24 UTC ([log](logs/repo-check.log)) | the R4.3 repositories `current`, `current-testing` and `security-testing` for dom0 and templates, and the Debian R4.3 suites for templates | no match. Every R4.4 path answered 404. |
++
++The check of 18 December didn't cover the `rdevel` repositories.
++
++## Heads
++
++| Repository and branch | Audited | 18 Dec, 07:24 UTC |
++|---|---|---|
++| QubesOS/qubes-virtgpu-host `main` | `b81683f9b12d` | unchanged |
++| QubesOS/qubes-vhost-frontend `xenbus` | `890f0694ddef` | `2df70bc8c71b`, 4 commits later |
++| QubesOS/vhost `xen-frontend` | `479090d4e285` | unchanged |
++| QubesOS/rust-vmm-xen `virtio-pvh` | `96695ad21678` | unchanged |
++| QubesOS/rust-vmm `os-handle` | `f811a5d05cef` | unchanged |
++| magma-gpu/rutabaga_gfx `main` | `5b1daf876a5d` | `481477db08f0` |
++| virglrenderer `main` | `9dd172116e79` | `b8fcefb946ad` |
++
++The audit recorded the heads at 06:38, 09:49 and 13:44 UTC on 14 December. None moved during the audit ([first](logs/heads-first.txt), [second](logs/heads-second.txt), [last](logs/heads-end-of-audit.txt)).
++
++[heads-at-publication.log](logs/heads-at-publication.log) also checks the statements that depend on the newer heads:
++
++- The four new commits of the frontend still don't offer the backend-request channel that the device server needs, and the source has no shared-memory handler. That comes from a search for the feature names, not from a run.
++- On virglrenderer main, the check that the blob-size fix adds, `ALIGN_POT(obj->base.size, getpagesize()) != blob_size`, is in the msm and asahi renderers only, not in amdgpu ([advisory 11](../../advisories/04-community-projects/11-MEDIUM-virglrenderer-amdgpu-gem-blob-size.md)).
++- 1.3.0 is still the newest tag. No tag contains the fixes 9368c896 and 375e6cb9 ([finding 6](../virgl__virglrenderer__1.3.0-missing-drm-fixes/README.md)).
++
++## Files
++
++- `logs/preview-packages-check.log`: the check of 14 December.
++- `logs/repo-check.log` and `repo-check.sh`: the check of 18 December.
++- `logs/heads-first.txt`, `logs/heads-second.txt`, `logs/heads-end-of-audit.txt`: the heads during the audit.
++- `logs/heads-at-publication.log` and `heads-check.sh`: the heads on 18 December, with the checks above.
++
++The logs are unchanged apart from these replacements: host names became "lab host" and "nested dom0", and the name of a lab of another audit became "R4.4 development lab of another audit". [preview-packages-check.log](logs/preview-packages-check.log) calls the single-qube log of finding 1 `live-xen-gntdev-nested.log`. In this tracker it is `live-single-qube-first-attempt.log`. The [audit notes](../../docs/audits/exp-u35-2026-12-14.md) cover the findings.
++
++[single-qube]: ../QubesOS__qubes-virtgpu-host__xen-grant-lifetime/logs/live-single-qube-first-attempt.log
++[bare-metal]: ../QubesOS__qubes-virtgpu-host__xen-grant-lifetime/logs/live-two-domain-bare-metal.log
++
++Models used: package and head checks of 14 December by Claude Fable 5.2, Claude Opus 5.5 and Gemini 4 Carbon, verification check on bare metal by Gemini 4 Carbon, repository and head checks of 18 December and the text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-virtgpu-host__xen-grant-lifetime/README.md b/proofs/QubesOS__qubes-virtgpu-host__xen-grant-lifetime/README.md
+new file mode 100644
+index 000000000..17a003828
+--- /dev/null
++++ b/proofs/QubesOS__qubes-virtgpu-host__xen-grant-lifetime/README.md
+@@ -0,0 +1,96 @@
++# qubes-virtgpu-host, Xen build: replies go through a guest mapping that is already gone
++
++In the Xen build of the VirtIO-GPU device server, the server unmaps a guest's ring page before rutabaga writes its reply into that page. The reply then crashes the server, or it lands in whatever the server mapped at that address in the meantime. This was shown with real Xen grants between two qubes on bare-metal Qubes OS 4.3.2, before and after a prototype fix and with the fix reverted.
++
++| | |
++|---|---|
++| Project | [QubesOS/qubes-virtgpu-host][project], main at `b81683f9b12d`, unchanged on 18 December 2026 |
++| Kind | bug, `[bug:low]`. Not a security issue today, because no system can run this code (see below). |
++| Code | `sglist_to_rutabaga_iovecs()` in [`renderer.rs`][renderer], the statement at line 119 |
++| Fix state | Not sent. A prototype fix is in `prototype-fix/`. |
++
++## What goes wrong
++
++The server turns the guest's scatter list into raw pointers for rutabaga. Line 119 takes each pointer from a guard that lives only until the end of that statement. With the `xen` feature of vm-memory, dropping the guard unmaps the grant (`munmap` and `IOCTL_GNTDEV_UNMAP_GRANT_REF`). rutabaga's cross-domain context keeps the pointers and writes its replies through them later.
++
++qubes-vhost-frontend maps all guest memory outside the virtqueues this lazy way, so every guest blob takes this path. Any Wayland client in the guest gets there: it creates a cross-domain context and a ring blob, attaches the blob, sends `INIT` and then a query. For `GET_IMAGE_REQUIREMENTS` the reply values come from the guest's request, for example `strides[0]` is four times the width.
++
++Without the `xen` feature the code is fine, because the guest's memory stays mapped while the server runs.
++
++## Why it isn't a security issue yet
++
++The code is unreleased. The server's README says "This is NOT used in Qubes YET", and no Qubes OS repository has a package of it ([package check](../QubesOS__qubes-virtgpu-host__no-preview-packages/README.md)). The published frontend can't drive the server either: it never offers the backend-request channel that the server needs. That was true of the audited frontend `890f0694` and, by a search of its source, of its newer head `2df70bc8` on 18 December. Once a Xen preview of the device ships with this code, a guest could place values from its own request in unrelated memory of the device server. The kind should then be judged again.
++
++## Results
++
++Each run attaches one granted page as the cross-domain query ring and sends `INIT` and `GET_IMAGE_REQUIREMENTS` for a 64x64 ARGB8888 image. The granting qube stands in for the guest and reads its page back afterwards. The mapping qube runs the server's real `Renderer` over `/dev/xen/gntdev`, set up as qubes-vhost-frontend sets it up.
++
++| Mode | Unmodified server | With the prototype fix |
++|---|---|---|
++| plain | `SIGSEGV`, exit 139, and the guest page stays empty | exit 0, and the guest reads the reply |
++| reuse: an unrelated mapping is made after the attach | the reply lands in the unrelated page, and the guest page stays empty | the unrelated page stays 0, and the guest reads the reply |
++| unref: the ring is freed while still attached | `SIGSEGV`, exit 139 | the query fails cleanly, exit 0 |
++
++With the fix reverted, each mode behaves as on the unmodified server.
++
++From [the bare-metal log](logs/live-two-domain-bare-metal.log), unmodified server, then the fix:
++
++```text
++RUN: xen-iovec-live-stock mode=reuse remote_domid=238 gref=1177
++RESULT: unrelated host anonymous page first_word=256
++RESULT: granting domain reads its page: strides[0]=0 size=0
++RUN: xen-iovec-live-fixed mode=reuse remote_domid=238 gref=1177
++RESULT: unrelated host anonymous page first_word=0
++RESULT: granting domain reads its page: strides[0]=256 size=16384
++```
++
++## Where it ran
++
++- [Bare metal](logs/live-two-domain-bare-metal.log), 14 Dec 14:16 UTC, KSM off: Qubes OS 4.3.2 with Xen 4.19.6 (`xen-hypervisor-4.19.6-7.fc41`), `qubes-core-dom0-4.3.53-1.fc41` and the qube kernel `6.18.66-2.qubes.fc41`. The two qubes are PVH qubes from `fedora-44-xfce`. It ran the unmodified server, the fix and the fix reverted, in all three modes.
++- [Nested in KVM](logs/live-two-domain-nested.log), 14 Dec 10:57 UTC, KSM on at L0: the same versions, with the unmodified server and the fix.
++- Harness on a build host, KSM on: `poc/gntshim.c` stands in for `/dev/xen/gntdev`, without Xen. It ran the unmodified server, the fix and the fix reverted (logs `harness-*.log` and [fix-reverted.log](logs/fix-reverted.log)).
++
++The bare-metal and nested runs give the same results, and models of two families made them: the audit itself ran the nested one and its verification pass the bare-metal one. [build-and-unit-tests.log](logs/build-and-unit-tests.log) shows the three server builds of the bare-metal run and the crate's 9 unit tests, which pass before and after the fix, with and without `--features xen`. Nothing in these results depends on timing or memory use, so KSM doesn't affect them.
++
++## The prototype fix
++
++[`prototype-fix/0001-renderer-keep-guest-memory-mapped-while-rutabaga-use.patch`](prototype-fix/0001-renderer-keep-guest-memory-mapped-while-rutabaga-use.patch) changes only `renderer.rs` (+60, -17). It keeps the guards with the pointers for as long as the resource exists. On `DETACH_BACKING` and `RESOURCE_UNREF` it first detaches the resource from every context that holds a copy of the pointers, and only then drops the guards. It rejects a second `ATTACH_BACKING` on the same resource. It is the code that ran in these tests. It isn't a proposed patch: a fix for the project would be written and tested again once there is a frontend that can drive the server. The patch file still carries a `Co-authored-by` trailer of a tool, which a proposed patch wouldn't.
++
++## How to run it again
++
++These steps describe what the runs did. They weren't repeated for this page.
++
++1. Check out qubes-virtgpu-host at `b81683f9b12d` as `src/qubes-virtgpu-host`, a copy with the prototype fix applied as `src/vgh-fix`, and a copy with the fix reverted.
++2. For each copy, make a Cargo project two folders below the folder that holds `src/`. It takes `poc/Cargo.toml.stock` or `poc/Cargo.toml.fixed` as its `Cargo.toml` (for the reverted copy, change the path in it), `poc/build.rs`, `poc/xen-iovec-live.rs` as `src/main.rs` and `poc/gntalloc_helper.c` in its `src/`. Build with `cargo build --release`.
++3. Build `poc/granter.c` with `cc -O2 -o granter granter.c` on a system with the Linux header `xen/gntalloc.h`.
++4. Pack the three binaries, `granter` and the shared libraries that `ldd` lists for the binaries as `live-bundle.tar.gz` in a folder of dom0, and set `WDIR` at the top of `poc/dom0-run-bare-metal.sh` to that folder. Then run the script in dom0. It creates two throwaway qubes named `granter` and `mapper`, makes the nine runs and removes the qubes.
++
++The harness runs need no Xen. Build `poc/xen-iovec-gntshim.rs` the same way and `poc/gntshim.c` as a shared library, then start the binary with `LD_PRELOAD` set to it and `FAKE_GUESTMEM` set as `gntshim.c` describes. `HARNESS_REUSE=1` or `HARNESS_UNREF=1` selects the other two modes.
++
++## Not tested
++
++- The real frontend. It can't drive the server yet, so the runs use the server's `Renderer` directly over real grants.
++- A real Wayland compositor and a real GPU.
++- A first attempt with one qube that granted a page to itself and mapped it back crashed that qube's own kernel on the next `fork()` ([log](logs/live-single-qube-first-attempt.log), which ends where the qube died). The server never maps its own grants, so the runs moved to two qubes, and the cause of that crash wasn't looked into.
++
++## Files
++
++- `logs/live-two-domain-bare-metal.log`: the bare-metal run, three arms and three modes.
++- `logs/live-two-domain-nested.log`: the run nested in KVM, unmodified and fixed.
++- `logs/live-single-qube-first-attempt.log`: the dropped single-qube attempt.
++- `logs/build-and-unit-tests.log`: the builds and unit tests for the bare-metal run.
++- `logs/cleanup-check.log`: both throwaway qubes and the working folder were gone after the bare-metal run.
++- `logs/harness-*.log` and `logs/fix-reverted.log`: the harness runs. `fix-reverted.log` also has the reverted arms of the rutabaga and virglrenderer findings of the same audit.
++- `poc/`: the programs and the two dom0 scripts.
++- `prototype-fix/`: the prototype fix that ran in these tests.
++
++The logs are unchanged apart from these replacements: lab host names became "lab host", "bare-metal host 2" and "nested dom0". The two qubes of each run are named `granter` and `mapper` by their role, and the qube name of the dropped attempt is `test-qube`. Working folders of the audit became `<work>`, and the names of the audit and of its verification pass became "audit" and "verifier". The dom0 script of the bare-metal run, `poc/dom0-run-bare-metal.sh`, was removed with its working folder after the run. The copy here comes from the session record of the verification pass, where the script is stored in full. [preview-packages-check.log](../QubesOS__qubes-virtgpu-host__no-preview-packages/logs/preview-packages-check.log) calls the single-qube log `live-xen-gntdev-nested.log`, its name during the audit after the same replacements.
++
++The [audit notes](../../docs/audits/exp-u35-2026-12-14.md) cover the other findings.
++
++[project]: https://github.com/QubesOS/qubes-virtgpu-host
++[renderer]: https://github.com/QubesOS/qubes-virtgpu-host/blob/b81683f9b12d2e6aa3713da060af6aea92660d7b/vhost-device-gpu/src/renderer.rs#L104-L124
++
++Models used: finding and harness runs by Claude Fable 5.2 and Claude Opus 5.5, with parts by Gemini 4 Neon and Gemini 4 Carbon, nested run and prototype fix by Claude Opus 5.5, bare-metal verification by Gemini 4 Carbon and Gemini 4 Neon, review by Claude Opus 5.5, this page by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/magma-gpu__rutabaga_gfx__cross-domain-guest-commands/README.md b/proofs/magma-gpu__rutabaga_gfx__cross-domain-guest-commands/README.md
+new file mode 100644
+index 000000000..9ba69ba8d
+--- /dev/null
++++ b/proofs/magma-gpu__rutabaga_gfx__cross-domain-guest-commands/README.md
+@@ -0,0 +1,110 @@
++# rutabaga_gfx cross-domain: three guest commands that stop the device server
++
++A guest that has the VirtIO-GPU device can stop its own device server with three commands of rutabaga_gfx's cross-domain protocol. A command with a size of 0 makes the server loop forever, and one kind of that command also makes its memory grow without limit. A ring blob with no memory makes the server panic. Starting a context with a Wayland channel and then again without one makes destroying the context hang. Each was shown with the device server's real `Renderer` on rutabaga_gfx 0.1.85, before and after a prototype fix and with the fix reverted.
++
++| | |
++|---|---|
++| Project | [magma-gpu/rutabaga_gfx][rutabaga], version 0.1.85, which qubes-virtgpu-host pins. The same code is in 0.1.90 and on main, `5b1daf876a5d` at the audit and `481477db08f0` on 18 December 2026. |
++| Kind | three bugs, none a security issue: `[bug:mid]` for the endless loop, `[bug:low]` for the other two |
++| Fix state | Not sent. Prototype fixes are in `prototype-fix/`. |
++
++## The three commands
++
++| Command from the guest | Effect | Verdict |
++|---|---|---|
++| any cross-domain command with `cmd_size` 0 | an endless loop, and with `GET_IMAGE_REQUIREMENTS` growing memory | `bug:mid` |
++| `INIT` with a ring blob that has no memory | a panic | `bug:low` |
++| `INIT` with a Wayland channel, then `INIT` without one, then `CTX_DESTROY` | destroying the context hangs | `bug:low` |
++
++`submit_cmd()` moves on by `cmd_size` after each command ([`context.rs`, line 898 on main][loop]). A size of 0 makes it read the same header again and again: one CPU core spins, and the guest's GPU device stops. With `GET_IMAGE_REQUIREMENTS`, each pass also adds an entry to a table, so the server's memory keeps growing. It is a denial of service only. It is `bug:mid` because it needs only the default capset, and the memory belongs to the domain that runs the server.
++
++For the empty ring, the first reply indexes `iovecs[0]` of an empty list and panics ([`common.rs`, line 159 on main][ring]). For the second `INIT`, the new state replaces the old one while the first worker still waits on the old one. `CTX_DESTROY` then waits forever for that worker. The server runs one process per device and guest, so both end or stop only the guest's own server. The empty ring is a bounds-checked panic in Rust, not memory corruption.
++
++The same function as the empty ring also copies 8 bytes into a slice of the reply without checking its length (`common.rs` lines 205 to 207 in 0.1.85). That was found by reading the code. No run shows it.
++
++## What the verification corrected
++
++The audit first reported the third command as a second, identical `INIT`, and said that each repeat leaks a thread and a compositor connection. The verification pass showed otherwise. A second `INIT` with a channel fails at once with `InvalidCrossDomainChannel`, and the thread count returns to where it was (`f04-chan1-then-chan1` in [verification-run.log](logs/verification-run.log)). The hang needs an `INIT` with a channel followed by one without (`f04-chan1-then-chan0`). That is also what the audit's own program sent: its `reinit` mode sends `[1, 1, 1]` and then `[1, 0, 0]` (`poc/xdomain.rs`). The leak claim is withdrawn, and the hang is confirmed.
++
++## Results
++
++| Run | Unmodified 0.1.85 | With the prototype fixes |
++|---|---|---|
++| `POLL`, size 0 | still running after 5 s | rejected at once |
++| `GET_IMAGE_REQUIREMENTS`, size 0 | still running after 5 s, memory growing | rejected at once |
++| ring without memory | panic, exit 101 | rejected |
++| `INIT` with and then without a channel, then destroy | destroy still blocked after 5 s | second `INIT` rejected, destroy returns |
++| control: `GET_IMAGE_REQUIREMENTS`, size 24 | `Ok` at once | `Ok` at once |
++
++With the fixes reverted, each run behaves as on the unmodified crate. The fixes reject the size 0 with `InvalidCommandSize(0)`, the empty ring with `InvalidIovec` and the second `INIT` with `InvalidCrossDomainState`. The panic is at `common.rs:158:59`.
++
++From [stock-vs-fixed.log](logs/stock-vs-fixed.log):
++
++```text
++$ xdomain-stock poll0
++RESULT POLL with cmd_size=0: call still running after 5s; process CPU +4.99s; RSS 4376 KiB -> 4452 KiB
++$ xdomain-fixed poll0
++RESULT POLL with cmd_size=0: submit returned after 0.000s: Err("ErrRutabaga(InvalidCommandSize(0))")
++```
++
++The logs record the resident memory of the process before and after each run. They come from a build host with KSM on, so this page gives no figure for the growth.
++
++## Where it ran
++
++All runs are harness runs on a build host without Xen or a GPU, on 14 December 2026, with KSM on. `poc/xdomain.rs` and `poc/verify_xdomain.rs` drive the device server's real `Renderer` at qubes-virtgpu-host `b81683f9b12d` with one `SUBMIT_3D` buffer and a watchdog. The third command needs a Wayland compositor, so both programs start a fake one on a local socket that reads and discards everything.
++
++| Log | What it shows |
++|---|---|
++| [stock-vs-fixed.log](logs/stock-vs-fixed.log) | unmodified 0.1.85 and 0.1.85 with the three fixes. In its first part, without the fake compositor, the second `INIT` starts no worker and destroy returns. The part below `# repeated INIT with a live Wayland channel` shows the hang. |
++| [fix-reverted.log](logs/fix-reverted.log) | each fix reverted with `git revert`. The first attempt of this part failed to build (`exit=127`). The section headed "rerun with the path fixed" holds the results. The file also has the reverted arms of two other findings of the same audit. |
++| [verification-run.log](logs/verification-run.log) | the verification pass, a separate program on unmodified 0.1.85, with the fixes and with them reverted. It applies the three fixes to main `5b1daf876a5d` with `git am`. Its loop runs stop after 4 s instead of 5 s. |
++| [rutabaga-0.1.90.log](logs/rutabaga-0.1.90.log) | an early run against 0.1.90. Its first line says 0.1.85, but the paths in the panic show that the 0.1.90 crate was built. |
++| [empty-ring replay][replay] | the fuzzer's input for the empty ring, replayed on the unmodified and the hardened server build |
++| [upstream state][state] | the same lines are still on main `481477db08f0`, and `initialize()` still starts without a check of the existing state |
++
++The fuzzer found all three on its own. The endless loop caused all 30 timeouts of stage A1, and the empty ring 30 panics in stage A2. The hang after a second `INIT` caused 19 of the 30 timeouts of stage B1. The [fuzzing record](../QubesOS__qubes-virtgpu-host__fuzzing-2026-12-14/README.md) has the inputs.
++
++## The prototype fixes
++
++| Patch | Change |
++|---|---|
++| [0001][fix1] | reject a command whose `cmd_size` is smaller than the header (+6) |
++| [0002][fix2] | use the first iovec only if there is one, and check the length of the event slice (+5, -1) |
++| [0003][fix3] | reject `INIT` when the context already has state (+6) |
++
++They are the code that ran in these tests, not proposed patches. A fix for the project would be written and tested again. Even with 0001, the table that `GET_IMAGE_REQUIREMENTS` fills has no limit, so many valid commands can still grow it slowly.
++
++## How to run it again
++
++1. Make a Cargo project with `poc/Cargo.toml.stock` as its `Cargo.toml` and `poc/xdomain.rs` as `src/main.rs`. Check out qubes-virtgpu-host at `b81683f9b12d` as `src/qubes-virtgpu-host` in the folder two levels above that project.
++2. Build it with `cargo build --release`. For the fixed arm, use `poc/Cargo.toml.fixed` and point its `[patch.crates-io]` entry at a copy of the 0.1.85 crate with the three patches applied.
++3. Run the program with one of the modes `control`, `poll0`, `reqs0`, `emptyring` or `reinit`. Each run ends by itself within the 5-second watchdog. For `reinit`, first change the folder in `fake_compositor()` to one you can write, because the path in the published file is `<work>/tmp`.
++
++## Not tested
++
++- A real guest and a real compositor. The runs call the server's `Renderer` directly.
++- The 8-byte copy into a short slice, which was found only by reading the code.
++- crosvm and libkrun, which also use rutabaga's cross-domain code.
++
++## Files
++
++- `logs/`: the runs listed above.
++- `poc/xdomain.rs`, `poc/Cargo.toml.stock`, `poc/Cargo.toml.fixed`: the audit's program.
++- `poc/verify_xdomain.rs`: the program of the verification pass.
++- `prototype-fix/`: the three prototype fixes.
++- `code-state-check.sh`: the script behind `upstream-state-2026-12-18.log`.
++
++The logs are unchanged apart from these replacements: host names became "lab host", working folders of the audit became `<work>`, and the names of the audit and of its verification pass became "audit" and "verifier". The [audit notes](../../docs/audits/exp-u35-2026-12-14.md) cover the other findings.
++
++[rutabaga]: https://github.com/magma-gpu/rutabaga_gfx
++[loop]: https://github.com/magma-gpu/rutabaga_gfx/blob/481477db08f02c1067011393c43551ee469a5eee/src/cross_domain/context.rs#L897-L899
++[ring]: https://github.com/magma-gpu/rutabaga_gfx/blob/481477db08f02c1067011393c43551ee469a5eee/src/cross_domain/common.rs#L159
++[replay]: logs/empty-ring-fuzzer-replay.log
++[state]: logs/upstream-state-2026-12-18.log
++[fix1]: prototype-fix/0001-cross_domain-reject-a-command-smaller-than-its-heade.patch
++[fix2]: prototype-fix/0002-cross_domain-don-t-index-an-empty-ring-iovec-list-or.patch
++[fix3]: prototype-fix/0003-cross_domain-initialize-a-context-only-once.patch
++
++Models used: finding and runs by Claude Fable 5.2 and Claude Opus 5.5, with parts by Gemini 4 Neon and Gemini 4 Carbon, prototype fixes by Claude Fable 5.2, verification by Gemini 4 Carbon and Gemini 4 Neon, review by Claude Opus 5.5, this page by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/virgl__virglrenderer__1.3.0-missing-drm-fixes/README.md b/proofs/virgl__virglrenderer__1.3.0-missing-drm-fixes/README.md
+new file mode 100644
+index 000000000..24c9898e5
+--- /dev/null
++++ b/proofs/virgl__virglrenderer__1.3.0-missing-drm-fixes/README.md
+@@ -0,0 +1,66 @@
++# virglrenderer 1.3.0 lacks two memory-safety fixes of its native context that main has
++
++rutabaga_gfx accepts any virglrenderer from 1.3.0 on, and 1.3.0 is still the newest release. Its DRM native-context code lacks fixes that main got in June and July 2026. With 1.3.0, a guest with a DRM native context can overflow a heap buffer in the amdgpu renderer. It can also make virglrenderer unmap 1.5 MB of process memory after its 4 KiB shared-memory page. Both were shown in a harness, and both are fixed on main. A device server built against 1.3.0 would carry them, so this page is a note for whoever packages the VirtIO-GPU device server.
++
++| | |
++|---|---|
++| Project | [virglrenderer][vr] 1.3.0 (`ca50e008`), as the [build script][floor] of rutabaga_gfx allows |
++| Kind | packaging note, `[bug:low]`. Already fixed upstream, so there is nothing to report. |
++| Fixes on main | [375e6cb9][fix-ring] and [9368c896][fix-munmap]. On 18 December 2026 no tag contains either one. |
++
++## The two bugs
++
++The amdgpu renderer of 1.3.0 checks the ring index of a fence against the number of hardware IP types, not against the number of timelines of the context. A larger index overflows a heap buffer in `amdgpu_renderer_submit_fence()`, which ASan reports as a heap-buffer-overflow. Main has the check since 375e6cb9, "drm/amdgpu: Validate that ring ID is in range".
++
++When a context is destroyed, the common DRM code of 1.3.0 unmaps the shared-memory page with a length that it reads from that page, and the guest can write that length. The run used the i915 backend: a 4 KiB page was unmapped as 1,576,944 bytes, and the next access to the unmapped memory crashed the process with `SIGSEGV`. Main has the fix since 9368c896, "drm: Do not trust guest to select number of bytes to munmap()".
++
++From [munmap-length.log](logs/munmap-length.log), under `strace` on 1.3.0:
++
++```text
++munmap(0x7ea080626000, 4096)    = 0
++munmap(0x7ea080627000, 1576944) = 0
++--- SIGSEGV {si_signo=SIGSEGV, si_code=SEGV_MAPERR, si_addr=0x7ea08066ada8} ---
++```
++
++1,576,944 is `0x180000`, the offset the guest wrote, plus `0xFF0`. The same log runs the input on 1.3.0 with only 9368c896 applied, where it runs clean.
++
++[drm-commits-since-1.3.0.log](logs/drm-commits-since-1.3.0.log) lists all 36 commits under `src/drm` that main had and 1.3.0 lacked at the audited commit `9dd17211`. Several others are fixes too, for example a size check of the shared-memory blob (`8cb58e4`) and checks in the i915 backend. Only the two above were run.
++
++## Where it ran
++
++The audit found both with target 2 of the [fuzzing record](../QubesOS__qubes-virtgpu-host__fuzzing-2026-12-14/README.md), in short runs on 1.3.0. That record has the two inputs: `t2-130-amdgpu-fence-heap-oob.bin` of 62 bytes and `t2-130-drm-munmap-guest-length.bin` of 148 bytes. The verification pass ran both on fresh builds of 1.3.0 and main ([verification-run.log](logs/verification-run.log), last section). All runs are harness runs on a build host without a GPU, on 14 December 2026, with KSM on, with libdrm mocked.
++
++From the verification pass:
++
++```text
++  v-130 :: f06-amdgpu-fence-oob                rc=1   | ==2118851==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x519000000a68 at pc 0x57d24ba81784 bp 0x7fffdcccd610 sp 0x7fffdcccd608 SUMMARY: AddressSanitizer: heap-buffer-overflow amdgpu_renderer.c in amdgpu_renderer_submit_fence 
++  v-130 :: f06-i915-munmap-len                 rc=139 | AddressSanitizer:DEADLYSIGNAL 
++  v-main :: f06-amdgpu-fence-oob               rc=0   | Executed <work>/u35/finding-06/poc/t2-130-amdgpu-fence-heap-oob.bin in 3 ms 
++  v-main :: f06-i915-munmap-len                rc=0   | Executed <work>/u35/finding-06/poc/t2-130-drm-munmap-guest-length.bin in 1 ms 
++```
++
++## What a package of the device server should do
++
++Build against a virglrenderer commit that has these fixes, or a release that has them once there is one. Raising the floor in rutabaga or pinning the version in the package would keep 1.3.0 out. The same build also needs the fix for the blob size of the amdgpu renderer ([advisory 11](../../advisories/04-community-projects/11-MEDIUM-virglrenderer-amdgpu-gem-blob-size.md)), which no virglrenderer commit has yet.
++
++## Not tested
++
++- A real GPU. The mock stands in for libdrm and the kernel driver.
++- The other commits in the list, which were read but not run.
++
++## Files
++
++- `logs/munmap-length.log`: the three arms for the unmap length, with `strace`.
++- `logs/verification-run.log`: the verification pass. Its earlier sections belong to other findings of the same audit.
++- `logs/drm-commits-since-1.3.0.log` and `drm-commits-since-1.3.0.sh`: the commit list, run again on 18 December.
++
++The logs are unchanged apart from these replacements: host names became "lab host", working folders of the audit became `<work>`, and the names of the audit and of its verification pass became "audit" and "verifier". The [audit notes](../../docs/audits/exp-u35-2026-12-14.md) cover the other findings.
++
++[vr]: https://gitlab.freedesktop.org/virgl/virglrenderer
++[floor]: https://github.com/magma-gpu/rutabaga_gfx/blob/5b1daf876a5d5e9191f32ee4bd23215601f9d370/build.rs#L16-L19
++[fix-ring]: https://gitlab.freedesktop.org/virgl/virglrenderer/-/commit/375e6cb96ae05b8a23d9fae641b3a8201bceb3dd
++[fix-munmap]: https://gitlab.freedesktop.org/virgl/virglrenderer/-/commit/9368c8967456ddff17067130daf34e50233be389
++
++Models used: finding by Claude Opus 5.5, Gemini 4 Neon and Gemini 4 Carbon, verification by Gemini 4 Carbon and Gemini 4 Neon, review by Claude Opus 5.5, commit list and this page by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/virgl__virglrenderer__amdgpu-blob-size-exposure-checks/README.md b/proofs/virgl__virglrenderer__amdgpu-blob-size-exposure-checks/README.md
+new file mode 100644
+index 000000000..958365c83
+--- /dev/null
++++ b/proofs/virgl__virglrenderer__amdgpu-blob-size-exposure-checks/README.md
+@@ -0,0 +1,73 @@
++# Checks behind "Am I affected?" of the virglrenderer blob-size advisory
++
++This folder holds the commands of the "Am I affected?" section of [advisory 11](../../advisories/04-community-projects/11-MEDIUM-virglrenderer-amdgpu-gem-blob-size.md), each run as written on 18 December 2026, and the check of the upstream fix state. The records of the bug and of its fix are in the [blob-size proof folder](../virgl__virglrenderer__amdgpu-gem-blob-size/README.md).
++
++## 1. An AMD GPU on the host
++
++```sh
++cat /sys/class/drm/renderD*/device/uevent 2>/dev/null | grep -c '^DRIVER=amdgpu$'
++```
++
++It counts the render nodes that the amdgpu driver runs. It ran only on a build host without a GPU, where it printed `0` ([vmm-option-check.log](vmm-option-check.log)). No host with an AMD GPU was available.
++
++## 2. A virglrenderer library with the amdgpu map code
++
++```sh
++/sbin/ldconfig -p | awk '/libvirglrenderer\.so\.1/ {print $NF}' | xargs -r grep -c -H -a 'DRM_AMDGPU_GEM_MMAP failed'
++```
++
++It prints each virglrenderer library that the dynamic linker knows, with the number of times it contains the message `DRM_AMDGPU_GEM_MMAP failed`.
++
++- Arch Linux, virglrenderer 1.3.0-2, in a container: `/usr/lib/libvirglrenderer.so.1:1`, exit status 0.
++- Fedora 45, virglrenderer 1.3.0-2.fc45, in a container: `/lib64/libvirglrenderer.so.1:0`, exit status 123.
++- Debian sid, libvirglrenderer1 1.3.0-1, in a container, as a non-root login user: `/usr/lib/x86_64-linux-gnu/libvirglrenderer.so.1:0`, exit status 123.
++- Ubuntu 24.04, libvirglrenderer1 1.0.0-1ubuntu2, on the build host: `/lib/x86_64-linux-gnu/libvirglrenderer.so.1:0`, exit status 123.
++- Fedora 45 without virglrenderer, in a container: no output, exit status 0.
++
++[library-check-one-line.log](library-check-one-line.log) has every run. The exit status 123 comes from `xargs` when `grep` counts 0. The same log shows why the command calls `/sbin/ldconfig`: a normal user on Debian has no sbin folder in `PATH`, and the form with a bare `ldconfig` failed with `ldconfig: not found`.
++
++Why that message tells the code apart ([map-function-origin.log](map-function-origin.log)):
++
++- Commit 471447c8 ("drm/amdgpu: implement resource_map") added the message, and no earlier source has it. It is in `amdgpu_renderer_resource_map()`, the function that maps these blobs, in 1.3.0 and on main.
++- 1.3.0 is the only release that contains that commit.
++- The build compiles the file only with the amdgpu renderer, and the option that selects DRM renderers is empty by default.
++- The message goes through `drm_err()`, which has no build switch around it, so a library with the function also has the text.
++
++A count of 1 or more therefore means that the library is 1.3.0 or later, or carries that commit, and has the amdgpu renderer. The count can't tell whether the fix was applied, because the fix keeps the message. On 18 December no release had the fix (below). The four distributions in [package-check.log](package-check.log) agree with the count: only the Arch library links `libdrm_amdgpu`.
++
++- Arch Linux, virglrenderer 1.3.0-2: links `libdrm_amdgpu`, count 1.
++- Fedora 45, virglrenderer 1.3.0-2.fc45: no link, count 0.
++- Debian sid, libvirglrenderer1 1.3.0-1: no link, count 0.
++- Debian 13, libvirglrenderer1 1.1.0-2: no link, count 0.
++
++## 3. A VMM that offers the native context
++
++```sh
++ps -ww -eo args | grep -c '[d]rm_native_context'
++```
++
++It counts the running processes whose command line contains the QEMU option `drm_native_context`. Sleeping Python processes with the option on their command lines stood in for QEMU ([vmm-option-check.log](vmm-option-check.log)):
++
++- With no stand-in, it printed 0.
++- With one that has `-device virtio-gpu-gl,hostmem=4G,blob=true,drm_native_context=on`, it printed 1.
++- With that one and a second one that has the same device in QEMU's JSON form, it printed 2.
++- With both stopped, it printed 0.
++
++`-ww` matters. A stand-in with a 3,115-byte command line and the option at its end was counted 0 by `ps -eo args` with `COLUMNS=80` exported, and 1 with `-ww`. The check sees only what `ps` shows, so it misses an option that QEMU reads from a `-readconfig` file. It counts the option name, so check that the option is on.
++
++## Fix state upstream
++
++[upstream-fix-state.log](upstream-fix-state.log), 18 December 2026, 07:34 UTC:
++
++- virglrenderer main is `b8fcefb946ad`, and the newest tag is 1.3.0. The check of the fix is in the msm and asahi renderers only.
++- 11 merge requests were updated after 14 December. [mr-diff-check.log](mr-diff-check.log) reads their diffs and the diff of !1651, and prints each amdgpu file they change and each added line with `blob_size` or `ALIGN_POT`. Only !1651 changes an amdgpu file: 7 added lines in `amdgpu_renderer.c`, none of them about the blob size. !1708 adds a new ROCm renderer under `src/rocm/` with a size check of its own. A search for "blob size" over all merge requests finds none that adds the check to amdgpu.
++- No issue was updated since 14 December.
++- The archive of the virglrenderer-devel list shows no month after September 2026.
++
++## Files
++
++Each log has the script that wrote it: `vmm-option-check.*`, `library-check-one-line.*`, `map-function-origin.*`, `package-check.log` with `run-package-check.sh` and `check-in-container.sh`, `upstream-fix-state.*` and `mr-diff-check.*`. The scripts need Podman, git, curl and network access. Nothing in these logs needed a replacement.
++
++Models used: check scripts by Claude Fable 5.2 and Claude Opus 5.5, the runs of 18 December, the fix-state scripts and the text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/virgl__virglrenderer__amdgpu-shmem-null-deref/README.md b/proofs/virgl__virglrenderer__amdgpu-shmem-null-deref/README.md
+new file mode 100644
+index 000000000..c98e29b59
+--- /dev/null
++++ b/proofs/virgl__virglrenderer__amdgpu-shmem-null-deref/README.md
+@@ -0,0 +1,80 @@
++# virglrenderer amdgpu: a GEM blob created before the shared-memory blob crashes the renderer
++
++A guest with an amdgpu native context can crash the process that runs virglrenderer. It creates a GEM buffer blob before the context's shared-memory blob (`blob_id` 0). `update_heap_info_in_shmem()` then writes through the still-NULL shared-memory pointer, at address 0x40. This was shown on unmodified 1.3.0 and main, with a prototype fix and with the fix reverted, in a harness with libdrm mocked.
++
++| | |
++|---|---|
++| Project | [virglrenderer][vr], 1.3.0 (`ca50e008`) and main (`9dd17211` at the audit, `b8fcefb9` on 18 December 2026) |
++| Kind | bug, `[bug:low]`. Denial of service only: the write goes to the unmapped first page. |
++| Code | [`update_heap_info_in_shmem()`][heap-info], called from `amdgpu_renderer_get_blob()` |
++| Fix state | Not sent, and not fixed on main on 18 December ([log](logs/upstream-state-2026-12-18.log)). A prototype fix is in `prototype-fix/`. |
++
++## Who is affected
++
++Only a VMM that offers the amdgpu native context, with virglrenderer built with the amdgpu renderer, on a host with an AMD GPU. The crash ends the process that runs virglrenderer: in QEMU the whole VM, in the planned qubes-virtgpu-host the guest's own device server. No Qubes OS release ships the amdgpu native context. This stays in the tracker because it is a denial of service that nobody reported.
++
++## Results
++
++| Tree | First run of the audit | Verification pass |
++|---|---|---|
++| 1.3.0 | UBSan: member access within null pointer of type `struct amdvgpu_shmem`, then an ASan SEGV at 0x40 | the UBSan report, where the run stops |
++| main | the same | the same |
++| main with the prototype fix | the input runs clean | the input and a standalone program run clean |
++| main with the fix reverted | the crash again | the crash again |
++
++From [verification-run.log](logs/verification-run.log):
++
++```text
++  v-main :: f05-standalone-null-shmem          rc=1   | ../src/drm/amdgpu/amdgpu_renderer.c:360:37: runtime error: member access within null pointer of type 'struct amdvgpu_shmem' SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior ../src/drm/amdgpu/amdgpu_renderer.c:360:37  
++  v-main-f05 :: f05-standalone-null-shmem      rc=0   | RESULT f05-null-shmem: create_blob=0 (no crash) 
++```
++
++The audit ran the 120-byte fuzzer input [`t2-main-amdgpu-null-shmem.bin`](../QubesOS__qubes-virtgpu-host__fuzzing-2026-12-14/reproducers/t2-main-amdgpu-null-shmem.bin.hex) ([first-run.log](logs/first-run.log)). The verification pass ran the same input and its own standalone program, `poc/verify_virgl.c`, which drives the library the way a VMM does. [fix-reverted.log](logs/fix-reverted.log) is the reverted arm of the audit's earlier version of the fix, which had a second guard for the duplicate below.
++
++All runs are harness runs on a build host without a GPU, on 14 December 2026, with KSM on. The library was built from the real sources with ASan and UBSan. A mock of libdrm and libdrm_amdgpu stands in for the GPU, at the level of the kernel's ioctl interface. It is `target2/fuzz_drm.c` of the [fuzzing record](../QubesOS__qubes-virtgpu-host__fuzzing-2026-12-14/README.md), and `poc/verify_virgl.c` includes it.
++
++## The duplicate that was dropped
++
++The fuzzer also found a second NULL dereference: `amdgpu_ccmd_cs_submit()` with an unknown context ID passes a NULL context on. It is the same kind of crash, at address 0x30 (`t2-main-amdgpu-null-actx.bin` in [fix-reverted.log](logs/fix-reverted.log)). Open merge request [!1651](https://gitlab.freedesktop.org/virgl/virglrenderer/-/merge_requests/1651) of the project already fixes it, so the audit dropped it. On 18 December !1651 was still open ([log](logs/upstream-state-2026-12-18.log)).
++
++## The prototype fix
++
++[`prototype-fix/0001-drm-amdgpu-don-t-touch-shmem-before-the-guest-create.patch`](prototype-fix/0001-drm-amdgpu-don-t-touch-shmem-before-the-guest-create.patch) adds three lines: `update_heap_info_in_shmem()` returns early while there is no shared-memory blob. It is the code that ran in these tests, not a proposed patch. A fix for the project would be written and tested again. The patch file still carries a `Co-authored-by` trailer of a tool, which a proposed patch wouldn't.
++
++## How to run it again
++
++Restore the input with `xxd -r t2-main-amdgpu-null-shmem.bin.hex > t2-main-amdgpu-null-shmem.bin` and run it with target 2 of the fuzzing record, built against 1.3.0 or main:
++
++```sh
++ASAN_OPTIONS=detect_leaks=0 FUZZ_DRM_DRIVER=amdgpu ./fuzz_drm_main t2-main-amdgpu-null-shmem.bin -runs=1
++```
++
++The exact commands that built the trees and `poc/verify_virgl.c` weren't kept. `harness/run-harness.sh` in the [blob-size folder](../virgl__virglrenderer__amdgpu-gem-blob-size/harness/run-harness.sh) builds a harness of the same kind in the project's CI image.
++
++## The other runs in these logs
++
++`first-run.log` and `verification-run.log` also hold the first runs of the blob-size finding of the same audit ([advisory 11](../../advisories/04-community-projects/11-MEDIUM-virglrenderer-amdgpu-gem-blob-size.md)). Those runs used an earlier prototype of that fix, which isn't published. The reviewed fix and its tests are in its own [proof folder](../virgl__virglrenderer__amdgpu-gem-blob-size/README.md). `poc/poc_blob_size_unmap.c` is the audit's first standalone program for that finding. `verification-run.log` ends with the two runs of [finding 6](../virgl__virglrenderer__1.3.0-missing-drm-fixes/README.md).
++
++## Not tested
++
++- A real AMD GPU and real libdrm_amdgpu. The mock supplies the device, and the NULL pointer comes from virglrenderer itself.
++- A VMM. Which process dies depends on how the VMM runs virglrenderer.
++
++## Files
++
++- `logs/first-run.log`: the audit's first runs.
++- `logs/verification-run.log`: the verification pass.
++- `logs/fix-reverted.log`: the reverted arms of the audit, with other findings of the same audit.
++- `logs/upstream-state-2026-12-18.log` and `code-state-check.sh`: main and !1651 on 18 December.
++- `poc/verify_virgl.c`: the standalone program of the verification pass.
++- `poc/poc_blob_size_unmap.c`: the audit's first program for the blob-size finding.
++- `prototype-fix/`: the prototype fix.
++
++[vr]: https://gitlab.freedesktop.org/virgl/virglrenderer
++[heap-info]: https://gitlab.freedesktop.org/virgl/virglrenderer/-/blob/b8fcefb946ad26f0c74e2b2b5ff27f2a0925b4de/src/drm/amdgpu/amdgpu_renderer.c#L355-L367
++
++The logs are unchanged apart from these replacements: host names became "lab host", working folders of the audit became `<work>`, and the names of the audit and of its verification pass became "audit" and "verifier". The [audit notes](../../docs/audits/exp-u35-2026-12-14.md) cover the other findings.
++
++Models used: finding by Claude Opus 5.5, Gemini 4 Neon and Gemini 4 Carbon, first version of the fix by Claude Opus 5.5, prototype fix by Gemini 4 Carbon, verification by Gemini 4 Carbon and Gemini 4 Neon, review by Claude Opus 5.5, this page by Claude Opus 5.5.
++
++Written with AI assistance.

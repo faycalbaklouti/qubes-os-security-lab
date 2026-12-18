@@ -1,0 +1,7 @@
+skills loaded: qubes-code-quality qubes-description-quality clear-human-communication qubes-submission-council 2026-12-18T07:07:16Z
+base: tracker 7a81f7356b694a854bad52002d76b76caa6ce947 (cloned 2026-12-18T07:16:07Z)
+council round 1 started 2026-12-18T08:29:21Z on docs-prose.patch sha256 dce75dd30cc26be2 (the Markdown part of docs.patch sha256 2aa9eb21b81995ab, 118 files), base 7a81f735, --author anthropic/claude-opus-5-5, context FACTS.md
+council round 1 clean 08:31Z (GPT 6.3 Astra cut 28 + reader); answered in round-1/RESPONSES.md; round 2 started 2026-12-18T08:37:42Z on docs-prose.patch sha256 ede319ab8a0006bf
+council round 2 clean (GPT 6.3 Astra cut 50 + reader), answered in round-2/RESPONSES.md; round 3 started 2026-12-18T08:44:15Z on docs-prose.patch sha256 2dd9620cf5451b95
+council round 3 clean (GPT 6.3 Astra cut 21 + reader); 20 cuts kept, 1 rejected (broken link), whitespace collapsed; answered in round-3/RESPONSES.md 2026-12-18T08:57:09Z
+skills loaded: qubes-code-quality qubes-description-quality clear-human-communication qubes-submission-council 2026-12-18T09:03:43Z (after the context compaction during round 2; the page edits of 08:41Z to 08:58Z were made before this reload: the round-2 follow-ups, the Fedora/Debian wording and the rejection of round-3 cut 36. Re-read against the skills: each passed style-check, the follow-ups went through the round-3 cut pass and reader test, and the rejected cut restores a sentence that the readers of rounds 1 and 2 read verbatim)

@@ -1,8 +1,40 @@
 # DOCS-PATCHES-1-A2: rewrite of the 23 patch-note pages
 
-Result: done. All 23 pages of the brief are rewritten, and `docs.patch` applies cleanly to base commit `e46429b0c235cc2f31320c7519fa47b94a83a619`. None of the 23 files changed on tracker main after the base (checked against the lab checkout at `433e4ec5`, 18 December 07:37 UTC), so the patch also applies to today's main. Diff: 23 files, 2111 insertions, 770 deletions; `docs.patch` sha256 `847f4888f2cfd1d764415bd9ca62ba8aba7653dc0793f6ca39a564594622549f`.
+Result: done. All 23 pages of the brief are rewritten, and `docs.patch` applies cleanly to base commit `62a8ab8009fe320b2d90c3d4674b6c5e5c424d88`, the tracker's main at 08:43 UTC on 18 December. Diff: 23 files, 2111 insertions, 770 deletions; `docs.patch` sha256 `cf21154e7af158bc0b5ef2c20f5a16a018215469c6bdf0715fd81880030c1394`. The tracker's push gate refused the first version over one issue link. The next section has the fix and the gate checks, which now pass.
 
 Nothing was pushed, committed on the lab host, posted or mailed, and no subagent was started. No PR, issue, comment or mail was prepared, so the duplicate-submission check doesn't apply. The predecessor lane DOCS-PATCHES-1 left no folder on the lab host, so the rewrite starts from today's main.
+
+## Push gate fix (18 December 2026)
+
+The docs publisher accepted the first `docs.patch` (sha256 `847f4888…`, on base `e46429b0`) after its three part councils, but the tracker's push gate refused it. The gate's first check, `verification/maintainer-triage/check_index.py`, printed `FAIL: linked issues: missing=[], unexpected=[10534]`. The check allows a full `https://github.com/QubesOS/qubes-issues/issues/<N>` URL in a tracked `.md`, `.log` or `.txt` file outside `proofs/`, `advisories/`, `docs/audits/`, `ops/`, `skills/` and `work/` only for its eight OTHERS issues and the issues that docs/submissions.md lists as ours. My rewrite of `patches/verified/ecosystem-xenstored-20261211/qubes-core-pr-queue/README.md` had turned the plain reference `qubes-issues#10534` of the base page into such a link.
+
+The fix, made in a new clone of the tracker:
+
+1. The patch moved to today's main, `62a8ab80`. None of the 23 pages, docs/submissions.md or check_index.py changed in the 13 commits since `e46429b0`, and the patch applied without conflict. With it applied and staged, check_index.py printed the gate's FAIL line again.
+2. On the PR-queue page, "Related: qubes-issues#10534 (the same fix was proposed there)." is plain text again, exactly as on the base page. check_index.py found no other link outside the allowed set.
+3. docs.patch, BASE.txt and FILES.txt were written again. The new patch differs from the approved one only in that line and in the blob hash on that file's `index` line, and FILES.txt lists the same 23 files. No wording changed, so no council round ran, as the resume note allows.
+
+The three read-only checks that the gate runs before it commits all pass on a fresh scratch clone at `62a8ab80`, with the new `docs.patch` applied and `git add -A` run first (23 files staged, none untracked). The script is `gate_check.sh`, and its full output, with host and boot id, is `gate-check.txt` in this folder:
+
+```
+$ python3 -B verification/maintainer-triage/check_index.py
+PASS: 85 linked issues (including log-only #9084), 7427 local review links present, GUI fix coverage truthful
+NOTE: this check does not prove any issue, build any patch, or replace before/after tests
+exit: 0
+
+$ python3 -B -m pytest -q -p no:cacheprovider verification/maintainer-triage/test_index.py
+..............                                                           [100%]
+14 passed in 7.82s
+exit: 0
+
+$ python3 -B verification/maintainer-triage/secret_scan.py
+PASS: 23 staged/outgoing paths scanned; no credential or VM machine-ID patterns matched
+exit: 0
+```
+
+Main without the patch passes check_index.py with the same 85 linked issues and 7367 local links. So the patch links no issue outside the allowed set, and its 60 extra local links all resolve. The gate's last check before the push looks for the exact secret values, which only the gate holds, so it didn't run here.
+
+The changed page was checked again. style-check gives 0 FAIL and the same 23 WARN as before, answered by kind below. `render_md.py --check` gives 0 errors and 0 warnings, and `preserve.py` reports no lost block or link against the base page. I took the page's two after-screenshots in `renders/` again and looked at them on desktop (light and dark) and phone (light): the reference shows as plain text and nothing else moved. On the new base, no tracked page outside `work/` and `ops/` links into an anchor of the 23 pages.
 
 ## Council
 
@@ -100,7 +132,8 @@ The screenshots of every page were looked at on desktop and phone, light and dar
 
 | Step | Model |
 |---|---|
-| Reading the pages and sources, fact checks, the rewrite of all 23 pages, the answers to the council, renders and checks | Claude Opus 5.5 (`anthropic/claude-opus-5-5`), this session; the writer gate chose it because Fable was unavailable at the start |
+| Reading the pages and sources, fact checks, the rewrite of all 23 pages, the answers to the council, renders and checks | Claude Opus 5.5 (`anthropic/claude-opus-5-5`), first session; the writer gate chose it because Fable was unavailable at the start |
 | Council critic, rounds 1 to 3, all three items (cut pass and reader test) | GPT 6.3 Astra (`openai/gpt-6.3-astra`) |
+| Resume on 18 December: the move to base `62a8ab80`, the link fix, the gate checks, the re-render and the push gate section | Claude Opus 5.5 (`anthropic/claude-opus-5-5`), resumed session; the writer gate chose it again because Fable was unavailable (`family.note`, 08:36 UTC) |
 
-No refusal occurred in this session, so no fallback model answered any part. `council.py` ran with `--author anthropic/claude-opus-5-5`, the model this lane ran on, instead of the `claude-fable-5-2` of the brief.
+No refusal occurred in either session, so no fallback model answered any part. The resume ran no council round, because no wording changed. `council.py` ran with `--author anthropic/claude-opus-5-5`, the model this lane ran on, instead of the `claude-fable-5-2` of the brief.

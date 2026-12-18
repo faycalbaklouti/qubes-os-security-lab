@@ -1,0 +1,1 @@
+On QubesOS/qubes-issues, `bug:low`, `sec:low` and `perf:low` reports use the "Minor bug report" template, which sets `P: minor`. Other reports of those kinds use "Bug report", and feature requests use "Feature request" at any priority.

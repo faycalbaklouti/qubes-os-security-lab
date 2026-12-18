@@ -1,8 +1,50 @@
 # DOCS-ADV-01-A2: 14 tracker pages rewritten and brought to 18 December 2026
 
-`docs.patch` rewrites the nine reports and the README of `advisories/01-in-qubes-threat-model-qsb/`, and the three reports and the README of `advisories/03-community-vpn-guides-leaks/`. It replaces the held parts A to D of DOCS-ADV-01. It is made against tracker `main` at `7a81f7356b69` (BASE.txt), and it touches no other file: 14 files, +2921 -883, 563,318 bytes, sha256 `87601bbdc822b4171a7645c48af78cf31e08ddc0bd651aa142d1f59130130455`. It also applies to the lab tracker's HEAD `1b0e36825` of 08:32 UTC; none of the 14 pages changed between the two commits. All three council rounds are clean.
+`docs.patch` rewrites the nine reports and the README of `advisories/01-in-qubes-threat-model-qsb/`, and the three reports and the README of `advisories/03-community-vpn-guides-leaks/`. It replaces the held parts A to D of DOCS-ADV-01. It is made against tracker `main` at `5cd987ba26df` (BASE.txt), GitHub's main at 08:59 UTC on 18 December, and it touches no other file: 14 files, +2921 -883, 563,309 bytes, sha256 `cb21d562e0c823c2ef40fe226517cb5cbd0f542cd8e1bf42494294ca4d3f5c2d`. None of the 14 pages changed between the first base `7a81f735` and `5cd987ba`. All three council rounds are clean, and so is the round on the gate fix of one netback sentence, after which the tracker's index check passes (next section).
 
 ## Status: done
+
+## Gate fix of 18 December
+
+The tracker's push gate refused the first `docs.patch` with one error from `verification/maintainer-triage/check_index.py`: `FAIL: M4-01 unverified post-fix run must stay explicitly retracted`. The check needs the netback page to hold the exact text `10,000 clean post-fix rounds” statement is withdrawn`, with the curly closing quote. My rewrite stated the same fact in other words: 'An earlier statement of "10,000 clean post-fix rounds" for patch 16 is withdrawn too.'
+
+That sentence, in the section "The withdrawn patch 16", now reads: "For patch 16, the “10,000 clean post-fix rounds” statement is withdrawn." "For patch 16" goes first because the example in the resume note ("... statement for patch 16 is withdrawn too") would split the required text. No other text changed, and `check_index.py` was not touched. These are the only curly quotes on the page; the gate needs them.
+
+GitHub main moved while I worked, from `62a8ab800` to `5cd987ba` (a mirror of lab working data and the rewrite of the `patches/` READMEs). None of the 14 pages, the gate's folder, `docs/submissions.md` or `advisories/UPSTREAM-STATUS.md` changed, and `docs.patch` made at either commit is the same byte for byte. `render_md.py --check` gives 0 errors and 0 warnings on all 14 pages at `5cd987ba`, so the rewritten `patches/` READMEs broke no anchor that the pages link.
+
+The check ran on a scratch clone at the commit that `git ls-remote` gave for GitHub main, with each patch applied and every change staged (`git add -A`). The script is `run_check_index.sh`, and this is `check_index-output.txt`:
+
+```text
+date: 2026-12-18T08:59:20Z
+host: qubes-lab-aws2, boot_id e8ad5338-df7d-4ce8-b79d-67546ebeb636
+GitHub main (git ls-remote): 5cd987ba26dfa291d26b3b6a26f9f1945fb282da
+scratch HEAD: 5cd987ba26dfa291d26b3b6a26f9f1945fb282da
+
+== GitHub main, no patch
+staged: 0 files
+PASS: 85 linked issues (including log-only #9084), 7427 local review links present, GUI fix coverage truthful
+NOTE: this check does not prove any issue, build any patch, or replace before/after tests
+check_index.py exit code: 0
+
+== GitHub main + previous docs.patch (the one the gate refused)
+patch: /srv/lanes/DOCS-ADV-01-A2/work2/docs.patch.prev (sha256 87601bbdc822b4171a7645c48af78cf31e08ddc0bd651aa142d1f59130130455)
+staged: 14 files
+FAIL: M4-01 unverified post-fix run must stay explicitly retracted
+check_index.py exit code: 1
+
+== GitHub main + new docs.patch
+patch: /srv/lanes/DOCS-ADV-01-A2/work2/docs.patch (sha256 cb21d562e0c823c2ef40fe226517cb5cbd0f542cd8e1bf42494294ca4d3f5c2d)
+staged: 14 files
+PASS: 85 linked issues (including log-only #9084), 7295 local review links present, GUI fix coverage truthful
+NOTE: this check does not prove any issue, build any patch, or replace before/after tests
+check_index.py exit code: 0
+
+scratch clone removed: yes
+```
+
+The patch lowers the count of local links by 132 (7427 to 7295). The check counts only inline `[text](path)` links outside code, and the rewritten pages write most local links as reference links: the 14 pages hold 274 counted links on `main` and 142 with the patch. `render_md.py --check` resolves the reference links as well.
+
+The changed sentence had its own prose round, as part council DOCS-ADV-01-A2-1, round 1, because `council.py` stops the lane's own council after round 3 unless the orchestrator grants another. GPT 6.3 Astra's one cut removed "earlier" and "too" and kept the gate's text. It is applied, so the page is the round's cut text byte for byte. The reader restated the page, and the result is clean (`RESPONSES-netback-round-1.md`). `docs_publish.py` approves `docs.patch` from the lane's own council, whose newest round (3) is a clean prose review, so the part council doesn't change what it reads. The style-check of the netback page is unchanged: three FAILs on audit labels inside the verbatim block (lines 48 and 49) and the W11 warning of line 75.
 
 ## How the pages were made
 
@@ -86,10 +128,11 @@ All 8 are still fixed in the delivered text, checked by string search on the fin
 | Verbatim blocks: every fenced block of the page on `main` is in the new page byte for byte (fence indentation normalised) | all present, 14 of 14 |
 | Links of `main` kept | all kept, except the broken WORKAROUNDS anchor `...-30-sys-audio-policy-...` of the folder-01 README (now the working `...-30-sys-audiopolicy-...`) and the bare `../WORKAROUNDS.md` links of VPN 01 and VPN 02 (now links to sections 8 and 21A) |
 | Numbers of `main` that are not in the new text | only audit IDs that left the prose (`QSTUB-01/03/05`, `H03-0x`, `H05A-02`, `M4-02/05`, `H12-03`), ISO dates now spelled out, superseded "checked 12 December" status dates and a model name in prose |
-| `render_md.py --check` | 0 errors, 0 warnings on all 14 pages |
+| `render_md.py --check` | 0 errors, 0 warnings on all 14 pages, again at `5cd987ba` after the gate fix |
 | Tables at 390 px | none scrolls sideways; only code blocks do |
 | `style-check --kind issue --repo faycalbaklouti/qubes-os-security-lab` | see below |
-| `git apply --check` | applies to `7a81f735` and to the lab tracker's HEAD `1b0e36825` of 08:32 UTC |
+| `git apply --check` | applies to `5cd987ba`; the patch made there is byte-identical to the one made at `62a8ab800` |
+| `check_index.py`, the tracker's push gate | PASS at `5cd987ba` with the patch applied and staged (section "Gate fix of 18 December") |
 
 Style-check FAILs, all of them outside the prose and not fixable without editing a verbatim block or renaming a file:
 
@@ -116,11 +159,15 @@ Screenshots looked at, with the folds closed: before and after of the folder-01 
 | 2 | GPT 6.3 Astra | 25: 16 applied, 2 with a mechanical change, 5 rejected, 2 applied and reverted | lead restated; 5 questions, 2 notes moved above their blocks | clean |
 | 3 | GPT 6.3 Astra | 14: 10 applied, 4 rejected | lead restated; 3 questions, no wording change; one skipped sentence deleted | clean |
 
-Each round's prompt, critique, SUMMARY.md and RESPONSES.md are in `../COUNCIL/DOCS-ADV-01-A2/round-1` to `round-3`, and the answers are also here as `RESPONSES-round-1.md` to `-3.md`. Round 3 is the last round; no author wording was added after it, so `docs.patch` differs from its cut text only by the rejected cuts and one reader-flagged deletion. Context given to the critics: `CONTEXT.md`, `PLAN.md`, the previous round's answers and three screenshots.
+| DOCS-ADV-01-A2-1, round 1: the netback page after the gate fix | GPT 6.3 Astra | 1: applied | lead restated; 3 questions and 10 skipped sentences answered without edits, since the fix may touch only one sentence | clean |
+
+Each round's prompt, critique, SUMMARY.md and RESPONSES.md are in `../COUNCIL/DOCS-ADV-01-A2/round-1` to `round-3` and `../COUNCIL/DOCS-ADV-01-A2-1/round-1`, and the answers are also here as `RESPONSES-round-1.md` to `-3.md` and `RESPONSES-netback-round-1.md`. Round 3 is the last round on the whole patch. The only author wording after it is the netback sentence of the gate fix, which part council DOCS-ADV-01-A2-1 reviewed, so `docs.patch` differs from the round-3 cut text only by the rejected cuts, one reader-flagged deletion and that sentence. Context given to the critics: `CONTEXT.md`, `PLAN.md`, the previous round's answers and three screenshots.
 
 ## Follow-up, out of scope here
 
 The command blocks of two pages keep stale comments, because this lane keeps every command and trace block byte for byte. In 04-HIGH, the workaround example has "Or copy its template's firewall.xml directly ..." with no command under it, and "Verify firewall.xml now exists and survives a reload:" over two commands that don't restart `qubesd`. In 08-MEDIUM, the "What to do" block has "(a full restart was not tested)" and "not tested live", and the "Am I affected?" block has "no released version has a fix (checked 8 December 2026)". The prose before each block now corrects them. The reader of every council round asked why the comments stay. A later lane that may edit command blocks should update them; WORKAROUNDS.md doesn't carry these comments.
+
+The reader of the gate-fix round asked three questions about the netback page that this fix could not act on, because it may change only one sentence. The row for the race in "The three defects" says "a live pass after it" next to "fixed by QSB-129", while Trace 27 tested this repository's split patches, as the "What was shown" table says; "a live pass with this repository's split patches" would keep that scope. "What to do" asks for the restart before it says that the fixed kernels were only in the testing repositories on 18 December. And line 218 calls the standalone harnesses a user-space model, while lines 106, 107 and 307 name harnesses on the real source. A later docs lane should settle these (`RESPONSES-netback-round-1.md`).
 
 ## Models: who wrote what
 
@@ -129,6 +176,8 @@ The command blocks of two pages keep stale comments, because this lane keeps eve
 | The page texts this rewrite starts from | the held texts of DOCS-ADV-01: Claude Fable 5.2, with edits by Claude Fable 5.1 and Claude Opus 5.5 (that lane's SUMMARY.md) |
 | Merge of the edits of 17 December, the updates to 18 December, new and smoothed passages, PLAN.md and CONTEXT.md, the answers to the council, the checks and renders, this summary | Claude Opus 5.5 (`anthropic/claude-opus-5-5`): every assistant message of this session's transcript; the writer gate chose Opus because Fable 5.2 was unavailable at the start (`family.note`) |
 | Cut pass and reader test, rounds 1 to 3 | GPT 6.3 Astra (`openai/gpt-6.3-astra`); its applied shortenings are listed in the RESPONSES files |
+| The gate fix: the netback sentence, the checks, `run_check_index.sh` and the gate section of this summary | Claude Opus 5.5 (`anthropic/claude-opus-5-5`), in the resume session of 18 December (`PI_MODEL`); the writer gate again chose Opus (`family.note`) |
+| Cut pass and reader test of the gate fix (DOCS-ADV-01-A2-1, round 1) | GPT 6.3 Astra (`openai/gpt-6.3-astra`); its one cut is applied |
 | Earlier reviews of these pages | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 in DOCS-ADV-01 rounds 1 to 10 |
 
 No Gemini model wrote text. A memory reflection run of this session (`reflection-run-2`) wrote only a memory note in its own worktree and did no lane work; `git status` of the clone showed only the 14 pages. The model lines on the pages ("Text by Claude Fable 5.2, with edits by ... Claude Opus 5.5 ... GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon reviewed the text.") match this table.
@@ -141,12 +190,14 @@ No Gemini model wrote text. A memory reflection run of this session (`reflection
 | `BASE.txt`, `FILES.txt` | the base commit; the 14 changed paths |
 | `renders/<page>/` | `before-desktop-light.png` (the page on `main`), `after-desktop-light.png` and `after-phone-light.png` (390 px), rendered with `render_md.py` from the final tree |
 | `RESPONSES-round-1.md` to `-3.md` | the answer to every cut and reader point of each round |
+| `RESPONSES-netback-round-1.md`, `CONTEXT-netback.md` | the answers of the gate-fix round, and the note given to its critic |
+| `check_index-output.txt`, `run_check_index.sh` | the output of the tracker's index check at GitHub main, and the script that ran it |
 | `PLAN.md`, `CONTEXT.md` | the plan with its options, and the fact sheet given to the critics |
 | `NOTES.md` | lane notes |
 
 ## Notes for the publisher
 
-- Apply `docs.patch` to `7a81f735` or to any later commit where the 14 pages are unchanged (`git diff --stat 7a81f735 <commit> -- $(cat FILES.txt)` is empty, as it was at `1b0e36825`). It touches only the 14 pages.
+- Apply `docs.patch` to `5cd987ba` or to any later commit where the 14 pages are unchanged (`git diff --stat 5cd987ba <commit> -- $(cat FILES.txt)` is empty). It touches only the 14 pages.
 - Clone or fetch with `GIT_LFS_SKIP_SMUDGE=1`. A `git worktree add` in a clone without it started to download the LFS objects (921 MB) before it was stopped.
 - The renders of 08-MEDIUM show its three embedded trace screenshots from copies of the lab checkout's LFS files; those files are not part of the patch.
 - If the WORKAROUNDS rewrite lands first, run `render_md.py --check` on these pages again: they link sections 4, 8 (steps 2 and 3), 18.2, 18.4, 21A, 21B and 24 of WORKAROUNDS.md.
