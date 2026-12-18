@@ -1,41 +1,94 @@
-# Whonix 18 & Kicksecure AppArmor PAM-helper confinement, `corridor` IPv6 lock, `hardened-kernel` OpenPGP verification, `scurl-download`, `kloak`, and `live-config-dist` (`15` patches across `38` repositories)
+# Whonix 18 and Kicksecure: an AppArmor escape inside the qube through PAM helper scripts, plus `corridor`, `hardened-kernel`, `scurl-download`, `kloak` and `live-config-dist` fixes (15 patches across 38 repositories)
 
-> **Upstream (checked 12 December 2026):** [`Whonix/kloak#59`](https://github.com/Whonix/kloak/issues/59) (open) / [`Whonix/kloak#60`](https://github.com/Whonix/kloak/pull/60) (open); OpenPGP mail to the Whonix/Kicksecure lead developer (10 Dec 2026).
+A program that AppArmor confines in a Whonix 18 or Kicksecure qube could run commands without confinement in the same qube, through five PAM helper scripts that the base profile lets it start unconfined. Other fixes add an IPv6 lock to the optional `corridor` gateway, OpenPGP checks to the `hardened-kernel` build script and HTTPS-only downloads to `scurl-download`. There is no separate workaround: the fixes need updated packages.
 
-| | |
+None of this is a security vulnerability under the Qubes OS threat model. The AppArmor escape stays inside one qube, and the other items are in optional packages, the Kicksecure host live ISO, tools that Qubes doesn't use, or template builds. None crosses a boundary between qubes. The fixes are still worth having, because AppArmor confinement inside the qube is a protection that Whonix and Kicksecure promise, and `corridor` and `hardened-kernel` exist to enforce the checks that were missing.
+
+| Status | 18 December 2026 |
 |---|---|
-| **Classification** | Outside the Qubes security-bulletin bar (`02-outside-threat-model-worth-fixing`). Covers intra-VM AppArmor confinement (`apparmor-profile-dist`), optional / non-default / Host-Live-ISO / non-Qubes utilities (`corridor`, `hardened-kernel`, `usability-misc`, `kloak`, `live-config-dist`, `swap-file-creator`, `damngpl`), plus 7 template-build, upgrade, and packaging reliability fixes explicitly marked `no security impact demonstrated`; none crosses a Xen or Qubes VM boundary. |
-| **Scope & coverage** | 38 Whonix 18 & Kicksecure repositories audited at 9 December 2026 `origin/HEAD` ([204-repo manifest](../../verification/maintainer-triage/upstream-refs-2026-12-09-204repos.json)): `15` patched and `23` `CLEAN` (`1,262` tracked files; [coverage ledger](../../verification/verified-patches/expansion/coverage-ledgers/e2-whonix-net-system-coverage.md)), including the explicit Round-1 refutation and withdrawal of `apparmor-profile-torbrowser.patch`. |
-| **How it was proven** | Linux kernel AppArmor (`apparmor_parser` + `aa-exec` across `home.tor-browser.firefox`, `usr.bin.hexchat`, and `usr.bin.systemcheck`), 3-namespace `ip netns` (`corridor`), `dpkg-buildpackage` + `lintian` (`0` errors/warnings/info) + `dpkg -i` upgrade transition test, genuine Linux `4.19.122` kernel.org & `linux-hardened` artifacts (`24/24` matrix), GCC `-Wall -Wextra -Werror -fsanitize=address,undefined` & `-ftrapv` (`kloak`), and Debian 13 (Trixie) container suites. **Assembled host and container evidence only — not run inside a live Qubes VM.** |
-| **Independent reviews** | **Round-3 dual `15/15 PASS`:** [`anthropic/claude-fable-5-2`](../../verification/verified-patches/expansion/reviews/fable-5-2-e2-whonix-net-system-review.md) and [`google/gemini-4-carbon`](../../verification/verified-patches/expansion/reviews/gemini-4-carbon-e2-whonix-net-system-review.md) ([expansion ledger](../../verification/verified-patches/expansion/README.md)). *(Reviewer note: the lane workspace's auxiliary `Containerfile` listed `wcurl` as a separate apt package name whereas Debian 13 ships `/usr/bin/wcurl` inside `curl`.)* |
-| **Verified fixes** | [`patches/verified/expansion/e2-whonix-net-system/`](../../patches/verified/expansion/e2-whonix-net-system/README.md) (`15` patches, `SHA256SUMS.txt`). |
+| Rating | MEDIUM on this tracker's scale |
+| Threat model | Outside: inside one qube, or optional and non-Qubes packages |
+| Shown by | Kernel AppArmor tests, network namespaces, package builds and Debian 13 container suites. Nothing ran inside a live qube. |
+| Fix | 15 patches in this repository |
+| Upstream | Mailed to the Whonix and Kicksecure lead developer on 10 December 2026. `kloak` also has an open issue and pull request. |
+| Workaround | None |
 
-## Plain-English summary
+## What was audited
 
-1. **`apparmor-profile-dist` (intra-VM AppArmor `rUx` bypass via `/usr/libexec/security-misc/` PAM helpers):**
-   - **What breaks:** `<abstractions/base.d/kicksecure>` (included by `<abstractions/base>`) granted unconfined `rUx` execution on five `/usr/libexec/security-misc/` bash scripts (`permission-lockdown`, `pam-abort-on-locked-password`, `pam-info`, `pam_only_if_login`, `pam_faillock_not_if_x`). Because GNU `bash` honors `BASH_ENV` and exported functions (`BASH_FUNC_*`) when `uid == euid` even under `AT_SECURE=1` (`Ux`), any confined unprivileged process could execute commands `unconfined` inside the same VM.
-   - **Fix:** Transitions all five helpers via `rPx -> security_misc_pam_helpers` and reloads caller profiles in `postinst` after `dh_apparmor` loads the helper profile. Under the helper profile, `permission-lockdown` (invoked from package `postinst`) still locks top-level `/home/<name>` and Qubes `/rw/home/<name>` directories from `02755` to `02750` (`capability fsetid`), while `/home/<name>/*`, directory listing, plain files directly under `/home`, `/tmp`, `/var/tmp`, `/dev/shm`, and network sockets are denied (`EACCES`); root running inside the helper profile retains `/etc/shadow` read access for `passwd -S` ([`apparmor-profile-dist.patch`](../../patches/verified/expansion/e2-whonix-net-system/apparmor-profile-dist.patch)).
+38 Whonix 18 and Kicksecure repositories were audited at their upstream `origin/HEAD` on 9 December 2026 ([manifest of the 204 repositories](../../verification/maintainer-triage/upstream-refs-2026-12-09-204repos.json)), 1,262 tracked files in all. 15 have a patch and 23 are clean ([coverage ledger](../../verification/verified-patches/expansion/coverage-ledgers/e2-whonix-net-system-coverage.md)). `apparmor-profile-torbrowser` counts among the clean ones: its first-round patch was refuted and withdrawn ([Corrections](#corrections)).
 
-2. **Optional, Host-Live-ISO, & non-Qubes packages (`live-config-dist`, `hardened-kernel`, `corridor`, `kloak`, `usability-misc`, `swap-file-creator`, `damngpl`):**
-   - **`live-config-dist` (Host Live ISO only):** Changes `com.kicksecure.install-host-calamares-wrapper` Polkit policy from passwordless `yes` to `no`/`no`/`auth_admin`, moves `fixkb-layout` out of `/dev/shm` into `0700` `/run/live-config-dist/fixkblayout`, and fixes `persistence-setup` `--device` `blkid` checks & `persistence-boot-sync` `kernel_version` ([`live-config-dist.patch`](../../patches/verified/expansion/e2-whonix-net-system/live-config-dist.patch)).
-   - **`hardened-kernel` (optional manual build script):** Verifies `sha256sums.asc`, `linux-*.tar.sign`, and `linux-hardened-*.a.patch.sig` against three role-separated bundled OpenPGP keys via `gpgv --output` before `xz`/`tar` extraction, cleaning up temp files on any error ([`hardened-kernel.patch`](../../patches/verified/expansion/e2-whonix-net-system/hardened-kernel.patch)).
-   - **`corridor` (optional Tor whitelisting gateway):** Locks `ip6tables` `FORWARD` via an idempotent `CORRIDOR_FILTER` `REJECT` chain before enabling forwarding so later `net.ipv6.conf.all.forwarding=1` activation cannot forward client IPv6 past `corridor`, and skips stdin `grep` on `corridor-load-ipset-logged --init` ([`corridor.patch`](../../patches/verified/expansion/e2-whonix-net-system/corridor.patch)).
-   - **`kloak` (non-Qubes Wayland daemon):** Fixes `applayer_config_init()` `poll(-1)` startup deadlock and `POLLHUP` check, rejects embedded newlines/`=` in `find_wl_compositor` `/run/kloak_wl_compositor_data`, and guards 32-bit coordinate overflows ([`kloak.patch`](../../patches/verified/expansion/e2-whonix-net-system/kloak.patch)).
-   - **`usability-misc`:** Adds `--curl-options=--proto --curl-options==https` to `scurl-download` (`scurlget`) so `http://` URLs and `https -> http` redirects are refused, fixes `dist-installer-cli` Oracle keyring path & `check_hash()` `popd`, and leaves autogenerated `dist-installer-cli-standalone` untouched ([`usability-misc.patch`](../../patches/verified/expansion/e2-whonix-net-system/usability-misc.patch)).
-   - **`swap-file-creator` (`skip-xen` by default on Qubes) & `damngpl`:** Creates `/var/swapfile` under `umask 0077` (`0600` from creation on the `fallocate` path; Debian 13 `btrfs filesystem mkswapfile` already creates `0600`) while preserving `HIBERNATION` `yes`/`no` for `calculate-swap-size` ([`swap-file-creator.patch`](../../patches/verified/expansion/e2-whonix-net-system/swap-file-creator.patch)), and uses 3-argument Perl `open()` + EOF stanza flush in `damngpl` ([`damngpl.patch`](../../patches/verified/expansion/e2-whonix-net-system/damngpl.patch)).
+## 1. `apparmor-profile-dist`: unconfined PAM helpers
 
-3. **Build, upgrade, and packaging reliability fixes (`no security impact demonstrated`):**
-   - [`qubes-template-kicksecure.patch`](../../patches/verified/expansion/e2-whonix-net-system/qubes-template-kicksecure.patch) and [`qubes-template-whonix.patch`](../../patches/verified/expansion/e2-whonix-net-system/qubes-template-whonix.patch) prefix DKMS MOK paths in `04_install_qubes_post.sh` with `${INSTALL_DIR}` at template build time; [`legacy-dist.patch`](../../patches/verified/expansion/e2-whonix-net-system/legacy-dist.patch), [`ro-mode-init.patch`](../../patches/verified/expansion/e2-whonix-net-system/ro-mode-init.patch), [`vm-config-dist.patch`](../../patches/verified/expansion/e2-whonix-net-system/vm-config-dist.patch), [`initializer-dist.patch`](../../patches/verified/expansion/e2-whonix-net-system/initializer-dist.patch), and [`kicksecure-meta-packages.patch`](../../patches/verified/expansion/e2-whonix-net-system/kicksecure-meta-packages.patch) fix `policy-rc.d` cleanup, GPT/NVMe `ro` block lookup, `QMLSCENE_DEVICE` fallback, `SOURCE_DATE_EPOCH` `nounset`, and `dist-vm-gui-all.postinst` `do_once` naming.
+`<abstractions/base.d/kicksecure>`, which `<abstractions/base>` includes, granted unconfined `rUx` execution of five bash scripts in `/usr/libexec/security-misc/`: `permission-lockdown`, `pam-abort-on-locked-password`, `pam-info`, `pam_only_if_login` and `pam_faillock_not_if_x`. GNU `bash` honours `BASH_ENV` and exported functions (`BASH_FUNC_*`) when `uid == euid`, even under `AT_SECURE=1` (`Ux`). So any confined unprivileged process could run commands unconfined inside the same qube.
 
-4. **Explicitly refuted & withdrawn Round-1 candidate (`apparmor-profile-torbrowser.patch`):**
-   - Withdrawn after live kernel `aa-exec` testing showed that Linux `fs/proc/base.c` (`environ_open` -> `mm_access(task, PTRACE_MODE_READ_FSCREDS)`) triggers AppArmor `ptrace (read)` mediation against the target task's profile (already denying cross-profile `/proc/<pid>/environ` reads with `EACCES`), while `@{pid}` expands at profile compile time to a numeric regex that does not isolate sibling processes sharing `home.tor-browser.firefox`.
+The fix moves all five helpers to their own profile (`rPx -> security_misc_pam_helpers`), and reloads the caller profiles in `postinst` after `dh_apparmor` loads the helper profile. Under the helper profile, `permission-lockdown`, which the package `postinst` runs, still locks the top-level `/home/<name>` and the Qubes `/rw/home/<name>` directories from `02755` to `02750` (`capability fsetid`). It is denied (`EACCES`) access to `/home/<name>/*`, to directory listings, to plain files directly under `/home`, to `/tmp`, `/var/tmp` and `/dev/shm`, and to network sockets. Root running inside the helper profile keeps read access to `/etc/shadow` for `passwd -S` ([`apparmor-profile-dist.patch`](../../patches/verified/expansion/e2-whonix-net-system/apparmor-profile-dist.patch)).
 
-## Program Counter (`PC` / `RIP`) control proof & verification
+## 2. Optional, host-live-ISO and non-Qubes packages
 
-- **Cross-boundary `PC` / `RIP` verdict:** Class B / Class A2 (intra-VM AppArmor PAM-helper confinement, optional / Host-Live-ISO / non-Qubes utilities, and build scripts — `0` cross-qube `PC` control; `PC_CONTROLLED = 0` pre & post)
-- **What the proof shows:** None of these 15 Whonix/Kicksecure patches crosses a Qubes or Xen VM boundary (`apparmor-profile-dist` transitions intra-VM `/usr/libexec/security-misc/` helpers from `rUx` to `rPx -> security_misc_pam_helpers`; `corridor` locks `ip6tables` `FORWARD`; `hardened-kernel` enforces `gpgv`; `live-config-dist` is Host Live ISO only). Source-bound C `pc_guard` + `elf_cfg_check.py` testing of non-Qubes Wayland daemon `kloak` (`find_wl_compositor` newline/`=` guard & 32-bit coordinate overflow) confirms `0` dynamic indirect calls and `PC_CONTROLLED = 0` pre- and post-fix.
-- **Proof artifacts & recorded trace:** [`lane-18-expansion-51-56.md`](../../verification/pc-control-proofs/proofs/lane-18-expansion-51-56.md) (JSON verdict: [`lane-18-expansion-51-56.json`](../../verification/pc-control-proofs/verdicts/lane-18-expansion-51-56.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
-- **Reproduce from a clone of this repository:**
-  ```bash
-  PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-18-expansion-51-56/tests/run_test.py
-  ```
+`corridor`, an optional Tor whitelisting gateway: the fix locks the `ip6tables` `FORWARD` chain with an idempotent `CORRIDOR_FILTER` `REJECT` chain before forwarding is enabled. A later `net.ipv6.conf.all.forwarding=1` then can't forward client IPv6 past `corridor`. It also skips the stdin `grep` of `corridor-load-ipset-logged --init` ([patch][corridor]).
+
+`hardened-kernel`, an optional manual build script: the fix verifies `sha256sums.asc`, `linux-*.tar.sign` and `linux-hardened-*.a.patch.sig` against three bundled OpenPGP keys with separate roles, through `gpgv --output`, before `xz` and `tar` extract anything. It cleans up temporary files on any error ([patch][hardened-kernel]).
+
+`usability-misc`: the fix adds `--curl-options=--proto --curl-options==https` to `scurl-download` (`scurlget`), so `http://` URLs and redirects from `https` to `http` are refused. It also fixes the Oracle keyring path and the `popd` in `check_hash()` of `dist-installer-cli`, and leaves the generated `dist-installer-cli-standalone` untouched ([patch][usability-misc]).
+
+`live-config-dist`, on the host live ISO only: the fix changes the Polkit policy `com.kicksecure.install-host-calamares-wrapper` from a passwordless `yes` to `no`/`no`/`auth_admin`. It moves `fixkb-layout` out of `/dev/shm` into `/run/live-config-dist/fixkblayout` with mode `0700`, and fixes the `--device` `blkid` checks of `persistence-setup` and the `kernel_version` of `persistence-boot-sync` ([patch][live-config-dist]).
+
+`kloak`, a Wayland daemon that Qubes doesn't use: the fix ends a startup deadlock in `applayer_config_init()` (`poll(-1)`) and its `POLLHUP` check. It rejects embedded newlines and `=` in what `find_wl_compositor` writes to `/run/kloak_wl_compositor_data`, and guards against 32-bit coordinate overflows ([patch][kloak]).
+
+`swap-file-creator`, which is `skip-xen` by default on Qubes: the fix creates `/var/swapfile` under `umask 0077`, so it is `0600` from creation on the `fallocate` path; `btrfs filesystem mkswapfile` of Debian 13 already creates `0600`. It keeps the `HIBERNATION` `yes` or `no` setting for `calculate-swap-size` ([patch][swap-file-creator]).
+
+`damngpl`: the fix uses the 3-argument Perl `open()` and flushes the last stanza at end of file ([patch][damngpl]).
+
+## 3. Build, upgrade and packaging fixes
+
+These seven fixes have no security impact demonstrated. [`qubes-template-kicksecure.patch`](../../patches/verified/expansion/e2-whonix-net-system/qubes-template-kicksecure.patch) and [`qubes-template-whonix.patch`](../../patches/verified/expansion/e2-whonix-net-system/qubes-template-whonix.patch) prefix the DKMS MOK paths in `04_install_qubes_post.sh` with `${INSTALL_DIR}` at template build time. Five more patches fix the `policy-rc.d` clean-up ([`legacy-dist.patch`](../../patches/verified/expansion/e2-whonix-net-system/legacy-dist.patch)), the lookup of read-only GPT and NVMe block devices ([`ro-mode-init.patch`](../../patches/verified/expansion/e2-whonix-net-system/ro-mode-init.patch)), the `QMLSCENE_DEVICE` fallback ([`vm-config-dist.patch`](../../patches/verified/expansion/e2-whonix-net-system/vm-config-dist.patch)), `SOURCE_DATE_EPOCH` under `nounset` ([`initializer-dist.patch`](../../patches/verified/expansion/e2-whonix-net-system/initializer-dist.patch)), and the `do_once` naming in `dist-vm-gui-all.postinst` ([`kicksecure-meta-packages.patch`](../../patches/verified/expansion/e2-whonix-net-system/kicksecure-meta-packages.patch)).
+
+## How it was shown
+
+The AppArmor fix was tested with the kernel's AppArmor, using `apparmor_parser` and `aa-exec` across `home.tor-browser.firefox`, `usr.bin.hexchat` and `usr.bin.systemcheck`. `corridor` was tested in three `ip netns` namespaces. The packages were built with `dpkg-buildpackage`, checked with `lintian` (0 errors, warnings or info), and an upgrade was tested with `dpkg -i`. `hardened-kernel` was checked against the real Linux `4.19.122` release files from kernel.org and `linux-hardened`, a matrix of 24 of 24 cases. `kloak` was built with GCC `-Wall -Wextra -Werror -fsanitize=address,undefined` and `-ftrapv`, and the rest ran in Debian 13 (Trixie) container suites. This is host and container evidence only, and nothing ran inside a live qube.
+
+## Fix and upstream
+
+The 15 patches are in [`patches/verified/expansion/e2-whonix-net-system/`](../../patches/verified/expansion/e2-whonix-net-system/README.md), with `SHA256SUMS.txt`. An OpenPGP-encrypted notice went to the Whonix and Kicksecure lead developer on 10 December 2026.
+
+The `kloak` fix is also issue [`Whonix/kloak#59`](https://github.com/Whonix/kloak/issues/59) with pull request [`#60`](https://github.com/Whonix/kloak/pull/60), both open on 17 December 2026. Another contributor confirmed the bug on current `master` on 16 December and described a different fix in the issue.
+
+## Corrections
+
+The first round had a patch for `apparmor-profile-torbrowser`. It is refuted and withdrawn. Live kernel testing with `aa-exec` showed that in Linux `fs/proc/base.c`, `environ_open` calls `mm_access(task, PTRACE_MODE_READ_FSCREDS)`. That makes AppArmor mediate a `ptrace (read)` against the profile of the target task, which already denies reads of `/proc/<pid>/environ` across profiles with `EACCES`. Also, `@{pid}` expands at profile compile time to a numeric regex, which doesn't isolate sibling processes that share `home.tor-browser.firefox`.
+
+## Code execution
+
+A separate check asked whether any of the 15 patches touches control of the instruction pointer across a qube or Xen boundary. None does. The AppArmor helpers, `corridor`, `hardened-kernel` and `live-config-dist` work inside one qube or on the host live ISO, and `kloak` has no dynamic indirect calls.
+
+<details>
+<summary>Details of the code-execution check and how to reproduce it</summary>
+
+None of these 15 patches crosses a Qubes or Xen boundary. `apparmor-profile-dist` moves helpers in `/usr/libexec/security-misc/` inside the qube from `rUx` to `rPx -> security_misc_pam_helpers`, `corridor` locks the `ip6tables` `FORWARD` chain, `hardened-kernel` enforces `gpgv`, and `live-config-dist` is for the host live ISO only. Source-bound C `pc_guard` and `elf_cfg_check.py` testing of `kloak`, a Wayland daemon that Qubes doesn't use, covered the `find_wl_compositor` guard for newlines and `=` and the 32-bit coordinate overflow. It found `0` dynamic indirect calls and `PC_CONTROLLED = 0` before and after the fix. Verdict classes B and A2.
+
+The records: [the proof][pc-proof], its [JSON verdict][pc-verdict], the [matrix of all such proofs](../../verification/pc-control-proofs/README.md) (`M1` to `M12`), and the verbatim run in [Trace 46](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt). To reproduce from a clone of this repository:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-18-expansion-51-56/tests/run_test.py
+```
+
+</details>
+
+<details>
+<summary>Review records</summary>
+
+Round 3 of the two reviews gave 15 of 15 PASS: [`anthropic/claude-fable-5-2`](../../verification/verified-patches/expansion/reviews/fable-5-2-e2-whonix-net-system-review.md) and [`google/gemini-4-carbon`](../../verification/verified-patches/expansion/reviews/gemini-4-carbon-e2-whonix-net-system-review.md). The [expansion ledger](../../verification/verified-patches/expansion/README.md) records the rounds. A reviewer noted that the auxiliary `Containerfile` in the audit workspace listed `wcurl` as a separate apt package, while Debian 13 ships `/usr/bin/wcurl` inside `curl`.
+
+</details>
+
+[corridor]: ../../patches/verified/expansion/e2-whonix-net-system/corridor.patch
+[hardened-kernel]: ../../patches/verified/expansion/e2-whonix-net-system/hardened-kernel.patch
+[usability-misc]: ../../patches/verified/expansion/e2-whonix-net-system/usability-misc.patch
+[live-config-dist]: ../../patches/verified/expansion/e2-whonix-net-system/live-config-dist.patch
+[kloak]: ../../patches/verified/expansion/e2-whonix-net-system/kloak.patch
+[swap-file-creator]: ../../patches/verified/expansion/e2-whonix-net-system/swap-file-creator.patch
+[damngpl]: ../../patches/verified/expansion/e2-whonix-net-system/damngpl.patch
+[pc-proof]: ../../verification/pc-control-proofs/proofs/lane-18-expansion-51-56.md
+[pc-verdict]: ../../verification/pc-control-proofs/verdicts/lane-18-expansion-51-56.json
+
+Models used: finding and patches not recorded, patch review by Claude Fable 5.2 and Gemini 4 Carbon, text by Claude Opus 5.5.
