@@ -1,0 +1,3 @@
+REPLACE "On each access it returns the mode that dom0's kernel reports in" WITH "Each read returns the mode dom0's kernel reports in" because this keeps the per-read behavior and kernel source in fewer words.
+REPLACE "the nested dom0 hung before the disk unlock, so only the new unit test covers" WITH "nested dom0 hung before disk unlock, so only the new unit test covers" because both articles are unnecessary.
+REPLACE "After a new boot, the block, PCI and USB listings printed the same output as the benchmarked commits, with times in the same range" WITH "After reboot, block, PCI and USB listings matched the benchmarked commits' output and timing range" because one verb covers both comparisons.

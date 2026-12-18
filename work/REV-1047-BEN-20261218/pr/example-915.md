@@ -1,0 +1,1 @@
+admin.vm.List and admin.Events already filter out VMs the caller may not see; the device listing did not, so a VM could learn the names of other VMs' devices. Filter them like admin.Events and admin.vm.List.

@@ -1,0 +1,3 @@
+REPLACE "On each access it returns the mode that dom0's kernel reports in" WITH "On each access it reads dom0's mode from" because the file path identifies the kernel interface.
+REPLACE "an empty string if that file can't be read" WITH "an empty string if the read fails" because the preceding clause already identifies the file.
+REPLACE "After a new boot, the block, PCI and USB listings printed the same output as the benchmarked commits, with times in the same range" WITH "After a reboot, block, PCI and USB listings matched the benchmarked commits' output, with times in the same range" because the comparison needs no description of how the output appeared.

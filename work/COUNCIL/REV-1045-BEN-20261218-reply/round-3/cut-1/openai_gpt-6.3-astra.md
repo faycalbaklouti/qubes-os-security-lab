@@ -1,0 +1,4 @@
+REPLACE "while the preload was starting" WITH "during preload startup" because both describe the same interval.
+REPLACE "and the disposable is left behind, still listed after a qubesd restart" WITH "and the disposable remains listed after a qubesd restart" because the listing already shows it was left behind. Check the evidence before posting: the fact sheet says it stays until restart, while the draft says it survives restart.
+REPLACE "The domain-stopped handler waits for the cancelled start while holding the lock the start's cleanup needs." WITH "The domain-stopped handler holds the lock needed for cleanup while waiting for the cancelled start." because the second reference to the start is redundant.
+REPLACE "The rest is on PROOF_URL." WITH "Details: PROOF_URL." because the link needs only a short label.

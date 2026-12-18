@@ -1,0 +1,42 @@
+From aded29460d1b6430735a63e16a51ac05564c0620 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 11:13:16 +0000
+Subject: [PATCH 1/2] vm/adminvm: add the virt_mode property
+
+Code that checks the virtualisation mode of a qube raises
+AttributeError for dom0, because AdminVM has no virt_mode property.
+Add a read-only one that returns the mode the kernel reports in
+/sys/hypervisor/guest_type, so it reads "pvh" once dom0 runs in PVH
+mode. The Xen driver of libvirt can't tell: it describes Domain-0 with
+a fixed OS type. If the file can't be read, as when not running on
+Xen, virt_mode is empty, so such checks still work.
+
+For: https://github.com/QubesOS/qubes-core-admin/pull/855
+---
+ qubes/vm/adminvm.py | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/qubes/vm/adminvm.py b/qubes/vm/adminvm.py
+index 0023222d..9a903501 100644
+--- a/qubes/vm/adminvm.py
++++ b/qubes/vm/adminvm.py
+@@ -189,6 +189,16 @@ class AdminVM(LocalVM):
+         :py:meth:`PyQt4.QtGui.QIcon.fromTheme`"""
+         return "adminvm-black"
+ 
++    @qubes.stateless_property
++    def virt_mode(self) -> str:
++        """Virtualisation mode of dom0, as reported by the kernel in
++        ``/sys/hypervisor/guest_type``, or empty if it can't be read."""
++        try:
++            with open("/sys/hypervisor/guest_type", encoding="ascii") as file:
++                return file.read().strip().lower()
++        except OSError:
++            return ""
++
+     @property
+     def libvirt_domain(self):
+         """Libvirt object for dom0.
+-- 
+2.43.0
+

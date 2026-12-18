@@ -1,0 +1,1 @@
+REPLACE "matched the output and listing times of the benchmarked commits" WITH "matched the benchmarked commits' output and took about as long" because the output was identical but the timings differed slightly.

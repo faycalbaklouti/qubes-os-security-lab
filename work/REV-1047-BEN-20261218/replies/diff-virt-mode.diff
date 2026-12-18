@@ -1,0 +1,49 @@
+diff --git a/qubes/tests/vm/adminvm.py b/qubes/tests/vm/adminvm.py
+index 5589123b..5e90ba32 100644
+--- a/qubes/tests/vm/adminvm.py
++++ b/qubes/tests/vm/adminvm.py
+@@ -79,6 +79,23 @@ class TC_00_AdminVM(qubes.tests.QubesTestCase):
+     def test_001_property_icon(self):
+         self.assertEqual(self.vm.icon, "adminvm-black")
+ 
++    def test_002_property_virt_mode(self):
++        for guest_type, virt_mode in (("PV\n", "pv"), ("PVH\n", "pvh")):
++            with self.subTest(guest_type=guest_type), unittest.mock.patch(
++                "builtins.open", unittest.mock.mock_open(read_data=guest_type)
++            ) as mock_open:
++                self.assertEqual(self.vm.virt_mode, virt_mode)
++                self.assertEqual(
++                    mock_open.call_args.args[0], "/sys/hypervisor/guest_type"
++                )
++        for error in (FileNotFoundError, OSError):
++            with self.subTest(error=error), unittest.mock.patch(
++                "builtins.open", side_effect=error
++            ):
++                self.assertEqual(self.vm.virt_mode, "")
++        with self.assertRaises(qubes.exc.QubesPropertyValueError):
++            self.vm.virt_mode = "pvh"
++
+     def test_100_xid(self):
+         self.assertEqual(self.vm.xid, 0)
+ 
+diff --git a/qubes/vm/adminvm.py b/qubes/vm/adminvm.py
+index 0023222d..9a903501 100644
+--- a/qubes/vm/adminvm.py
++++ b/qubes/vm/adminvm.py
+@@ -189,6 +189,16 @@ class AdminVM(LocalVM):
+         :py:meth:`PyQt4.QtGui.QIcon.fromTheme`"""
+         return "adminvm-black"
+ 
++    @qubes.stateless_property
++    def virt_mode(self) -> str:
++        """Virtualisation mode of dom0, as reported by the kernel in
++        ``/sys/hypervisor/guest_type``, or empty if it can't be read."""
++        try:
++            with open("/sys/hypervisor/guest_type", encoding="ascii") as file:
++                return file.read().strip().lower()
++        except OSError:
++            return ""
++
+     @property
+     def libvirt_domain(self):
+         """Libvirt object for dom0.

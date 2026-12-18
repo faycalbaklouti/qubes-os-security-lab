@@ -1,0 +1,44 @@
+From 1cb23e01c6c05a394f57ca36f983d0d6e1475707 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 11:21:22 +0000
+Subject: [PATCH 2/2] tests: cover the virt_mode of dom0
+
+Check that virt_mode of dom0 follows the kernel for PV and PVH, that
+read errors give an empty string, and that dom0 rejects assignments.
+
+For: https://github.com/QubesOS/qubes-core-admin/pull/855
+---
+ qubes/tests/vm/adminvm.py | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/qubes/tests/vm/adminvm.py b/qubes/tests/vm/adminvm.py
+index 5589123b..5e90ba32 100644
+--- a/qubes/tests/vm/adminvm.py
++++ b/qubes/tests/vm/adminvm.py
+@@ -79,6 +79,23 @@ class TC_00_AdminVM(qubes.tests.QubesTestCase):
+     def test_001_property_icon(self):
+         self.assertEqual(self.vm.icon, "adminvm-black")
+ 
++    def test_002_property_virt_mode(self):
++        for guest_type, virt_mode in (("PV\n", "pv"), ("PVH\n", "pvh")):
++            with self.subTest(guest_type=guest_type), unittest.mock.patch(
++                "builtins.open", unittest.mock.mock_open(read_data=guest_type)
++            ) as mock_open:
++                self.assertEqual(self.vm.virt_mode, virt_mode)
++                self.assertEqual(
++                    mock_open.call_args.args[0], "/sys/hypervisor/guest_type"
++                )
++        for error in (FileNotFoundError, OSError):
++            with self.subTest(error=error), unittest.mock.patch(
++                "builtins.open", side_effect=error
++            ):
++                self.assertEqual(self.vm.virt_mode, "")
++        with self.assertRaises(qubes.exc.QubesPropertyValueError):
++            self.vm.virt_mode = "pvh"
++
+     def test_100_xid(self):
+         self.assertEqual(self.vm.xid, 0)
+ 
+-- 
+2.43.0
+

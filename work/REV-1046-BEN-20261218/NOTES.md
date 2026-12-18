@@ -17,3 +17,37 @@ guide read: qubes-core-admin 2026-12-18T10:25Z (references/repos/qubes-core-admi
   and "Load of qubes.xml, bare metal Qubes OS 4.3.2" paste the output of summarize.py (which prints Markdown
   tables and ## headings) inside a ``` fence, so GitHub shows three tables as code. The blank line after each
   </summary> is present; the fence is the only cause.
+## Runs (Claude Opus 5.5)
+- R4.4 load A/B, 10:41-10:44 UTC: lab r44 = qcow2 overlay on /srv/e2e/p855/vm/p855.qcow2 (own in-use note
+  IN-USE-AS-BACKING-FILE.REV-1046-BEN-20261218.txt next to the other lane's; overlay and note removed 10:47 UTC, p855.qcow2
+  mtime unchanged Dec 17 18:28). dom0 boot_id b62b7ba8-d16c-466d-a859-0de1f79a10e7, ksm_run 0 in dom0 and on the host,
+  qubes-core-dom0 4.4.1-1.99 installed, arms main fb2b66d8 and pull/1046 head f191e17f on PYTHONPATH, bm-ab.sh of the
+  earlier lane unchanged, SIZES 16 116 316, 5 rounds x 10 loads. Results: results/lab-r44-load/ (31 files + stores.sha256 +
+  hostload-aws.log). Host load 12-15 (pqm of PERF-QUBESD-START-MORE and the r43 install ran at the same time).
+- R4.3 lab r43 (own install, /srv/e2e/REV-1046-BEN-20261218/r43): stock Qubes-R4.3.2-x86_64.iso (GOODSIG/VALIDSIG
+  F3FA3F99D6281F7B3A3E5E871C3D9B627F3FADA4, Release 4.3 key signed by the master key), kickstart of PERF-855-BEN with
+  this lane's paths; initial setup by hand over QMP (fedora-44-xfce only, no Whonix). openssh-server installed in dom0
+  (the kickstart's --ignoremissing skipped it), dom0 updated from current + security-testing (qubes-core-dom0 4.3.53-1,
+  xen 4.19.6-9, kernel 6.18.66-2), 316 qubes (11 default + e2e-pqs-000..304, all defined in libvirt), rebooted:
+  boot_id 9b659e42-b424-400b-aa95-b5a347348bb5.
+- sys-firewall can't start with 316 qubes on R4.3 (also at boot): reload_connected_ips() writes 309 IPs (3849 bytes) to
+  /connected-ips; QubesDB refuses values over QDB_MAX_DATA 3072 (qubes-core-qubesdb include/qubesdb.h:93) ->
+  qubesdb.Error (0, 'Error'). Same function on release4.3 and main. Preloading turned off (dom0 and default-dvm
+  preload-dispvm-max 0), the preloaded disposable removed, start/stop check moved to vault (no net qube). Tracker note:
+  notes/netvm-connected-ips-qubesdb-limit.md (non-security, no submission).
+- R4.3 restart A/B from 11:29 UTC (unit rev1046-ab: ab-run.sh, then to116.sh), packages built here from release4.3
+  d092db8b (r43main) and d092db8b + cherry-pick of 29c0ab4b (r43pr, app.py = bare-metal fix arm 3ed5fa9e).
+  stock-a: restart 25923 ms median (25600-26741), start 25573; in-process load 22465 ms. Profile (stock-a): 20.9 of 30.6 s
+  in ext/block.py on_domain_init_load -> get_device_attachments: 100,489 is_running() -> virDomainIsActive (18.8 s);
+  main caches is_running since bec21370 "Cache libvirt domain state" (ben-grande, 1 Jun 2026), not in release4.3.
+  Sorting 3.5 s of the profile.
+
+## Tables (fixed in the text, no code)
+summarize.py now prints plain title lines (no ##) and the __lt__ header in backticks; build_parts.py writes the body's
+table (TABLE.md), its four folds (FOLDS.md) and the proof page's R4.3 table from results/.
+The unchanged unit fold quotes results/unit/suite-*.raw, which publish_proof.py skips (SKIP_EXT has .raw): the proof
+folder now also has them as suite-main.log and suite-head.log (byte-identical to the earlier lane's .raw files).
+
+## Reply
+prose_writer.py (WRITER-OUT model=claude-opus-5-5) -> council REV-1046-BEN-reply round 1 (reply, gpt-6.3-astra cut +
+reader, clean) -> reply/reply.final.md = cut text minus "I used the same methods as before." (RESPONSES.md).
