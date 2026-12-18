@@ -100,3 +100,5 @@ INSTRUCTION: Keep every past instruction in view: [[reference/past-user-instruct
 ## Contradiction
 
 - [2026-12-12] COM 2026-12-10 12:45Z said "You don't need to say AI assistance if you write good prose you will never be suspected"; later rules (Qubes contribution policy in AGENTS.md and both Qubes skills) require "Written with AI assistance." on every AI-assisted QubesOS/* post. Follow the later rule. <!-- src: COM 2026-12-10 12:45Z; ~/.omo/agent/AGENTS.md rule 7; status: open -->
+
+- [2026-12-17] The user reported a bug on their own Qubes 4.3 system: "fix the bug where audio cuts off completely until audio mixer is open from dom0, weird bug". Asked when it happens, they answered "After silence or idle". Asked whether the fix should go upstream, they answered "Submit upstream PR": an exception to the 14 Dec hold on non-security submissions, for this fix only, through the usual judges, with an issue if none exists. <!-- src: SEC 2026-12-17 ~23:5xZ question answers; lane AUDIO-MIXER-STALL-20261217; confidence: high -->

@@ -1060,3 +1060,7 @@
 - 2026-12-17 23:14 UTC opened https://github.com/QubesOS/qubes-zfs/pull/5 (head f84a0cfcf637, tree 9ace9833c825) (post_apply, verdict EXP-U49-02-FABLE-A2-pr.json)
 - 2026-12-17 23:20 UTC posted the comment https://github.com/QubesOS/qubes-core-admin/pull/1044#issuecomment-7824336521 (post_apply, verdict RESUBMIT-V3-core-admin-1029-ben3-reply-1044.json)
 - 2026-12-17 23:29 UTC posted the reply https://github.com/QubesOS/qubes-linux-kernel/pull/1438#issuecomment-7824582225 (post_apply, verdict REV-1438-MARMAREK-reply.json)
+- 2026-12-18 00:03 UTC opened https://github.com/QubesOS/qubes-core-admin/pull/1046 (head f191e17f304b, tree 12a7c7a700e7) (post_apply, verdict PERF-QUBESD-STARTUP-pr.json)
+- 2026-12-18 00:18 UTC posted the comment https://github.com/QubesOS/qubes-core-admin/pull/855#issuecomment-7825562900 (post_apply, verdict PERF-QUBESD-STARTUP-reply-855.json)
+- 2026-12-18 00:43 UTC opened https://github.com/QubesOS/qubes-core-admin/pull/1047 (head 52ee00ac5586, tree d6eadb989b99) (post_apply, verdict PERF-855-BEN-qubespr.json)
+- 2026-12-18 00:49 UTC posted the comment https://github.com/QubesOS/qubes-core-admin/pull/1047#issuecomment-7826170406 (post_apply, verdict PERF-855-BEN-qubespr-reply.json)
