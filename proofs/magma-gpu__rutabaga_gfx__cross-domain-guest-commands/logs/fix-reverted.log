@@ -1,0 +1,57 @@
+host=lab host boot_id=e8ad5338-df7d-4ce8-b79d-67546ebeb636 ksm_run=1 date=2026-12-14T11:10:19Z
+Third arm: each fix reverted with `git revert` in a separate copy, rebuilt, same reproducer. Evidence tier: harness.
+
+## finding-01 server fix reverted (vgh-fix + git revert), gntshim harness
+aaf8638 Revert "renderer: keep guest memory mapped while rutabaga uses it"
+0551595 renderer: keep guest memory mapped while rutabaga uses it
+b81683f Project setup things
+<work>/tmp/arm3/tgt/debug/xen-iovec-revert
+  plain  fixed        : RESULT: guest ring page after reply: strides[0]=256 size=16384 | exit=0
+  plain  fix reverted : RESULT: SIGSEGV writing through a stale iovec, fault address 0x78f65bf06000 | exit=139
+  reuse  fixed        : RESULT: guest ring page after reply: strides[0]=256 size=16384 | RESULT: unrelated host mapping first word after reply: 0 | exit=0
+  reuse  fix reverted : RESULT: guest ring page after reply: strides[0]=0 size=0 | RESULT: unrelated host mapping first word after reply: 256 | exit=0
+  unref  fixed        : RESULT: guest ring page after reply: strides[0]=0 size=0 | exit=0
+  unref  fix reverted : RESULT: SIGSEGV writing through a stale iovec, fault address 0x7799cc213000 | exit=139
+
+## findings 02-04 rutabaga fixes reverted (3 revert commits), xdomain PoC
+583330e Revert "cross_domain: reject a command smaller than its header"
+2a80a49 Revert "cross_domain: don't index an empty ring iovec list or a short event slice"
+51dfe24 Revert "cross_domain: initialize a context only once"
+72d31df cross_domain: initialize a context only once
+6c0a80a cross_domain: don't index an empty ring iovec list or a short event slice
+1d77d81 cross_domain: reject a command smaller than its header
+error: failed to load manifest for dependency `qubes-virtgpu-host`
+ls: cannot access '<work>/tmp/arm3/tgt/release/xdomain-revert': No such file or directory
+  poll0     fixed        : RESULT POLL with cmd_size=0: submit returned after 0.000s: Err("ErrRutabaga(InvalidCommandSize(0))") | exit=0
+  poll0     fix reverted : exit=127
+  reqs0     fixed        : RESULT GET_IMAGE_REQUIREMENTS with cmd_size=0: submit returned after 0.000s: Err("ErrRutabaga(InvalidCommandSize(0))") | exit=0
+  reqs0     fix reverted : exit=127
+  emptyring fixed        : RESULT query ring blob created with zero memory entries: submit returned after 0.000s: Err("ErrRutabaga(InvalidIovec)") | exit=0
+  emptyring fix reverted : exit=127
+  reinit    fixed        : RESULT reinit: destroy_context returned after 0.000s: Ok(()) | exit=0
+  reinit    fix reverted : exit=127
+
+## finding-05 virglrenderer fix reverted (90df7dd + git revert)
+7795d098 Revert "drm/amdgpu: don't touch shmem or a context the guest never created"
+90df7dd6 drm/amdgpu: don't touch shmem or a context the guest never created
+9dd17211 vkr: create queue sync fences without sync_fd export
+-rwxr-xr-x 1 root root 15092280 Dec 14 11:10 <work>/tmp/arm3/fuzz_drm_revert
+
+Generating targets:   0%|          | 0/9 eta ?
+                                              
+
+Writing build.ninja:   0%|          | 0/108 eta ?
+  t2-main-amdgpu-null-shmem.bin      main + fix   : Executed <work>/fz/minimised/t2-main-amdgpu-null-shmem.bin in 5 ms
+  t2-main-amdgpu-null-shmem.bin      fix reverted : ==51861==ERROR: AddressSanitizer: SEGV on unknown address 0x000000000040 (pc 0x7ab9f15a1b63 bp 0x7ffd1d048760 sp 0x7ffd1d047f28 T0)
+  t2-main-amdgpu-null-actx.bin       main + fix   : Executed <work>/fz/minimised/t2-main-amdgpu-null-actx.bin in 5 ms
+  t2-main-amdgpu-null-actx.bin       fix reverted : ==252417==ERROR: AddressSanitizer: SEGV on unknown address 0x000000000030 (pc 0x556b7d984014 bp 0x7ffee32d3a70 sp 0x7ffee32d39e0 T0)
+
+## findings 02-04 rutabaga fixes reverted (rerun with the path fixed)
+  poll0     fixed        : RESULT POLL with cmd_size=0: submit returned after 0.000s: Err("ErrRutabaga(InvalidCommandSize(0))") | exit=0
+  poll0     fix reverted : RESULT POLL with cmd_size=0: call still running after 5s; process CPU +5.00s; RSS 4484 KiB -> 4560 KiB | exit=0
+  reqs0     fixed        : RESULT GET_IMAGE_REQUIREMENTS with cmd_size=0: submit returned after 0.000s: Err("ErrRutabaga(InvalidCommandSize(0))") | exit=0
+  reqs0     fix reverted : RESULT GET_IMAGE_REQUIREMENTS with cmd_size=0: call still running after 5s; process CPU +4.99s; RSS 4572 KiB -> 3425356 KiB | exit=0
+  emptyring fixed        : RESULT query ring blob created with zero memory entries: submit returned after 0.000s: Err("ErrRutabaga(InvalidIovec)") | exit=0
+  emptyring fix reverted : thread 'main' (838498) panicked at <work>/tmp/arm3/rutabaga-revert/src/cross_domain/common.rs:158:59: | index out of bounds: the len is 0 but the index is 0 | exit=101
+  reinit    fixed        : RESULT reinit: destroy_context returned after 0.000s: Ok(()) | exit=0
+  reinit    fix reverted : RESULT reinit: CTX_DESTROY after a second INIT: call still running after 5s; process CPU +0.00s; RSS 4664 KiB -> 4696 KiB | exit=0

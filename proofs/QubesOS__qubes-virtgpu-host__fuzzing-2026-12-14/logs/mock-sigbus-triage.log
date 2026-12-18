@@ -1,0 +1,24 @@
+# Triage of the C1 artifact crash-f400c2f2 (163 B): SIGBUS in the harness's own write, caused by the libdrm mock
+date=2026-12-14T11:42:29.993140+00:00 host=lab host boot_id=e8ad5338-df7d-4ce8-b79d-67546ebeb636 ksm_run=1
+
+The mock exports every amdgpu BO as a dup of one 64 KiB memfd (fuzz_drm.c:112-113) although it accepts BOs up to 256 MiB,
+so mapping a larger blob and writing past 64 KiB (the harness's guest-write step, fuzz_drm.c:912) raises SIGBUS.
+A real dmabuf has the BO's full size behind it. With both mock memfds made 512 MiB (sparse), the same input runs clean.
+On main and 1.3.0 without the finding-05 guards the input stops earlier at finding-05's NULL shmem (GEM blob before shmem).
+
+== virglrenderer main + finding-05 guards, stock mock (64 KiB dmabuf memfd)
+==2023143==ERROR: AddressSanitizer: BUS on unknown address (pc 0x784de01a1333 bp 0x7ffef6407630 sp 0x7ffef6406de8 T0)
+    #0 0x784de01a1333  (/lib/x86_64-linux-gnu/libc.so.6+0x1a1333) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #1 0x6265e4185dc6 in __asan_memcpy (./fz/drm/fuzz_drm_main_fix+0x488dc6) (BuildId: c992d17fdb67bf59bd9e5196b4e9533fa3e02d48)
+    #2 0x6265e41d24f0 in LLVMFuzzerTestOneInput ./fz/drm/fuzz_drm.c:912:16
+    #3 0x6265e40d4064 in fuzzer::Fuzzer::ExecuteCallback(unsigned char const*, unsigned long) (./fz/drm/fuzz_drm_main_fix+0x3d7064) (BuildId: c992d17fdb67bf59bd9e5196b4e9533fa3e02d48)
+
+== same build, mock memfds 512 MiB (sparse)
+Executed ./fz/runs/C1-mainfix-amdgpu/artifacts/crash-f400c2f28bb7c1965f523afcdca85722f8ca4d33 in 4 ms
+
+== virglrenderer main (no guards), stock mock
+../src/drm/amdgpu/amdgpu_renderer.c:360:37: runtime error: member access within null pointer of type 'struct amdvgpu_shmem'
+==2085294==ERROR: AddressSanitizer: SEGV on unknown address 0x000000000040 (pc 0x7b2b131a1b63 bp 0x7ffd1cce0da0 sp 0x7ffd1cce0568 T0)
+    #2 0x6207972b17f0 in amdgpu_query_heap_info ./fz/drm/fuzz_drm.c:495:7
+    #3 0x62079751a496 in update_heap_info_in_shmem ./src/virglrenderer-main/build-fuzz/../src/drm/amdgpu/amdgpu_renderer.c:358:4
+    #4 0x620797504b27 in amdgpu_renderer_get_blob ./src/virglrenderer-main/build-fuzz/../src/drm/amdgpu/amdgpu_renderer.c:458:4

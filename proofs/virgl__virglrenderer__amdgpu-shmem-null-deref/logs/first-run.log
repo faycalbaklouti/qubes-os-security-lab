@@ -1,0 +1,57 @@
+host=lab host boot_id=e8ad5338-df7d-4ce8-b79d-67546ebeb636 ksm_run=1 date=2026-12-14T12:34:03.267655+00:00
+evidence tier: harness (real virglrenderer ASan+UBSan static lib, libdrm/libdrm_amdgpu mocked at ioctl boundary)
+
+=== finding-05 (ctx->shmem == NULL only; actx == NULL dropped as duplicate of MR !1651) ===
+  1.3.0 (ca50e008)                 rc=124 | ../src/drm/amdgpu/amdgpu_renderer.c:362:37: runtime error: member access within null pointer of type 'struct amdvgpu_shmem' | ==305991==ERROR: AddressSanitizer: SEGV on unknown address 0x000000000040 (pc 0x74802ada1b63 bp 0x7ffed840f900 sp 0x7ffed840f0c8 T0)
+  main (9dd17211)                  rc=1 | ../src/drm/amdgpu/amdgpu_renderer.c:360:37: runtime error: member access within null pointer of type 'struct amdvgpu_shmem' | ==580352==ERROR: AddressSanitizer: SEGV on unknown address 0x000000000040 (pc 0x7cbb855a1b63 bp 0x7ffe213eff40 sp 0x7ffe213ef708 T0)
+  main + f05 patch (ccf09486)      rc=0 | Executed <work>/finding-05/poc/t2-main-amdgpu-null-shmem.bin in 10 ms
+  main + f05 reverted (159adca1)   rc=1 | ../src/drm/amdgpu/amdgpu_renderer.c:360:37: runtime error: member access within null pointer of type 'struct amdvgpu_shmem' | ==837064==ERROR: AddressSanitizer: SEGV on unknown address 0x000000000040 (pc 0x7766a01a1b63 bp 0x7fff3a51d280 sp 0x7fff3a51ca48 T0)
+
+=== finding-07 standalone C reproducer (poc_blob_size_unmap.c, public virglrenderer.h calls only) ===
+  mismatch           1.3.0 (ca50e008)                 rc=1 | AddressSanitizer:DEADLYSIGNAL | ==1079220==ERROR: AddressSanitizer: SEGV on unknown address 0x7a339365c198 (pc 0x7a3393668612 bp 0x7fffd2e54410 sp 0x7fffd2e54360 T0) | AddressSanitizer:DEADLYSIGNAL
+  mismatch           main (9dd17211)                  rc=1 | AddressSanitizer:DEADLYSIGNAL | ==1079516==ERROR: AddressSanitizer: SEGV on unknown address 0x7924e6809198 (pc 0x7924e6815612 bp 0x7ffce0a06590 sp 0x7ffce0a064e0 T0) | AddressSanitizer:DEADLYSIGNAL
+  mismatch           main + f07 patch (34984df1)      rc=0 | RESULT mismatch: bo_size=4096 blob_size=65536 create_blob=-22
+  mismatch           main + f07 reverted (e107059c)   rc=1 | AddressSanitizer:DEADLYSIGNAL | ==1080057==ERROR: AddressSanitizer: SEGV on unknown address 0x7a16024c9198 (pc 0x7a16024d5612 bp 0x7ffd198d4d50 sp 0x7ffd198d4ca0 T0) | AddressSanitizer:DEADLYSIGNAL
+  control-exact      1.3.0 (ca50e008)                 rc=0 | RESULT control-exact: bo_size=4096 blob_size=4096 create_blob=0 map_rc=0 out_size=4096 unmap_rc=0 adj_before=1 adj_after=1
+  control-exact      main (9dd17211)                  rc=0 | RESULT control-exact: bo_size=4096 blob_size=4096 create_blob=0 map_rc=0 out_size=4096 unmap_rc=0 adj_before=1 adj_after=1
+  control-exact      main + f07 patch (34984df1)      rc=0 | RESULT control-exact: bo_size=4096 blob_size=4096 create_blob=0 map_rc=0 out_size=4096 unmap_rc=0 adj_before=1 adj_after=1
+  control-exact      main + f07 reverted (e107059c)   rc=0 | RESULT control-exact: bo_size=4096 blob_size=4096 create_blob=0 map_rc=0 out_size=4096 unmap_rc=0 adj_before=1 adj_after=1
+  control-unaligned  1.3.0 (ca50e008)                 rc=0 | RESULT control-unaligned: bo_size=256 blob_size=4096 create_blob=0 map_rc=0 out_size=4096 unmap_rc=0 adj_before=1 adj_after=1
+  control-unaligned  main (9dd17211)                  rc=0 | RESULT control-unaligned: bo_size=256 blob_size=4096 create_blob=0 map_rc=0 out_size=4096 unmap_rc=0 adj_before=1 adj_after=1
+  control-unaligned  main + f07 patch (34984df1)      rc=0 | RESULT control-unaligned: bo_size=256 blob_size=4096 create_blob=0 map_rc=0 out_size=4096 unmap_rc=0 adj_before=1 adj_after=1
+  control-unaligned  main + f07 reverted (e107059c)   rc=0 | RESULT control-unaligned: bo_size=256 blob_size=4096 create_blob=0 map_rc=0 out_size=4096 unmap_rc=0 adj_before=1 adj_after=1
+
+=== finding-07 strace of mmap/munmap on main (mismatch) vs main + f07 patch ===
+  main:
+    mmap(NULL, 65536, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x77108870e000
+    mmap(NULL, 65536, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x7710886de000
+    mmap(NULL, 65536, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x7710886ce000
+    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 6, 0) = 0x771088b5f000
+    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 7, 0) = 0x771088b5e000
+    munmap(0x771088b5e000, 65536)           = 0
+    --- SIGSEGV {si_signo=SIGSEGV, si_code=SEGV_MAPERR, si_addr=0x771088b69198} ---
+    mmap(NULL, 65536, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x771088b5e000
+    --- SIGSEGV {si_signo=SIGSEGV, si_code=SEGV_MAPERR, si_addr=NULL} ---
+  main + f07:
+    mmap(NULL, 65536, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x70bc9773c000
+    mmap(NULL, 65536, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x70bc9770c000
+    mmap(NULL, 65536, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x70bc976fc000
+    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 6, 0) = 0x70bc97b8d000
+    RESULT mismatch: bo_size=4096 blob_size=65536 create_blob=-22
+
+=== finding-07 fuzzer reproducer (t2-main-amdgpu-blob-size-unmap.bin, 157 B) ===
+  main (9dd17211)                  rc=139 | 
+  main + f05 only (no f07)         rc=1 | ==1085261==ERROR: AddressSanitizer: SEGV on unknown address 0x7baa23924800 (pc 0x5d8a3f4e72f6 bp 0xdfffffffffffffff sp 0x7ffd125da7c0 T0) |     #3 0x5d8a3f804537 in drm_timeline_fini <work>/tmp/vmain-f05-only/build/../src/drm/drm_fence.c:125:4
+  main + f07 (34984df1)            rc=0 | Executed <work>/finding-07/poc/t2-main-amdgpu-blob-size-unmap.bin in 5 ms
+  main + f07 reverted (e107059c)   rc=1 | ==1256404==ERROR: AddressSanitizer: SEGV on unknown address 0x73f0196a0800 (pc 0x619ee30ad2f6 bp 0xdfffffffffffffff sp 0x7fff472d12e0 T0) |     #3 0x619ee33ca497 in drm_timeline_fini <work>/tmp/vmain-f07-rev/build/../src/drm/drm_fence.c:125:4
+  main + f05 + MR!1651 + f07       rc=0 | Executed <work>/finding-07/poc/t2-main-amdgpu-blob-size-unmap.bin in 5 ms
+
+=== Replay ALL current C1-mainfix-amdgpu artifacts on main + all fixes (512 MiB sparse memfds) ===
+  crash-2b59d60444ba75a0bdc80e5c60971d049678bf3c (157 B) -> rc=0 | Executed <work>/fz/runs/C1-mainfix-amdgpu/artifacts/crash-2b59d60444ba75a0bdc80e5c60971d049678bf3c in 3 ms
+  crash-7134f5e002315e5466b0e6920aa5749b3d8a36c3 (168 B) -> rc=0 | Executed <work>/fz/runs/C1-mainfix-amdgpu/artifacts/crash-7134f5e002315e5466b0e6920aa5749b3d8a36c3 in 4 ms
+  crash-7c77fb7e8ea0be93313a8c14ae84ea779bdba3fe (158 B) -> rc=0 | Executed <work>/fz/runs/C1-mainfix-amdgpu/artifacts/crash-7c77fb7e8ea0be93313a8c14ae84ea779bdba3fe in 5 ms
+  crash-a7ff4a56416bf7a5c44edaa5765243830423eaae (158 B) -> rc=0 | Executed <work>/fz/runs/C1-mainfix-amdgpu/artifacts/crash-a7ff4a56416bf7a5c44edaa5765243830423eaae in 3 ms
+  crash-aa302cc2415c8eb4e843e131ace02cd1fb247ed6 (157 B) -> rc=0 | Executed <work>/fz/runs/C1-mainfix-amdgpu/artifacts/crash-aa302cc2415c8eb4e843e131ace02cd1fb247ed6 in 4 ms
+  crash-d9ea09cb84cb1679afc1675dab9132a613debd46 (158 B) -> rc=0 | Executed <work>/fz/runs/C1-mainfix-amdgpu/artifacts/crash-d9ea09cb84cb1679afc1675dab9132a613debd46 in 5 ms
+  crash-f400c2f28bb7c1965f523afcdca85722f8ca4d33 (163 B) -> rc=0 | Executed <work>/fz/runs/C1-mainfix-amdgpu/artifacts/crash-f400c2f28bb7c1965f523afcdca85722f8ca4d33 in 5 ms
+  crash-fb598c7d8eb1a914e0a0bba0f5ce8ccdd6880c95 (157 B) -> rc=0 | Executed <work>/fz/runs/C1-mainfix-amdgpu/artifacts/crash-fb598c7d8eb1a914e0a0bba0f5ce8ccdd6880c95 in 6 ms

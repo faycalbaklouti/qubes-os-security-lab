@@ -1,0 +1,33 @@
+From ccf094862019d1783a4564af1a355bc6a8a1d63f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:25:34 +0000
+Subject: [PATCH] drm/amdgpu: don't touch shmem before the guest creates it
+
+GEM_NEW has no response, so a guest can send it and then create the GEM
+blob before creating blob_id 0 (the shmem). amdgpu_renderer_get_blob()
+calls update_heap_info_in_shmem() with ctx->shmem still NULL, passing
+&ctx->shmem->vis_vram (0x40) to amdgpu_query_heap_info() and crashing
+the process. Skip the heap-info update until ctx->shmem exists.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/drm/amdgpu/amdgpu_renderer.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/src/drm/amdgpu/amdgpu_renderer.c b/src/drm/amdgpu/amdgpu_renderer.c
+index 37c9fd70..b42f41c5 100644
+--- a/src/drm/amdgpu/amdgpu_renderer.c
++++ b/src/drm/amdgpu/amdgpu_renderer.c
+@@ -355,6 +355,9 @@ static void * amdgpu_renderer_resource_map(struct virgl_context *vctx,
+ static void
+ update_heap_info_in_shmem(struct amdgpu_context *ctx)
+ {
++   if (!ctx->shmem)
++      return;
++
+    amdgpu_query_heap_info(ctx->dev, AMDGPU_GEM_DOMAIN_VRAM,
+                        AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED,
+                        &ctx->shmem->vis_vram);
+-- 
+2.43.0
+

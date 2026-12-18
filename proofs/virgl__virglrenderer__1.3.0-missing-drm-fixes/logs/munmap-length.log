@@ -1,0 +1,30 @@
+# virglrenderer 1.3.0 DRM shmem munmap length from guest-written shmem: three arms
+date: 2026-12-14T11:21:49.411182Z  host: lab host  boot_id: e8ad5338-df7d-4ce8-b79d-67546ebeb636  KSM run=1
+input: t2-130-drm-munmap-guest-length.bin sha256 5c4fbfae397ed1de55a9edf8b8e6a7ed0bd44e254d44aca676ac1cc4d197e967 (148 bytes)
+found by: 60 s non-fork libFuzzer run on 1.3.0 i915 (FUZZ_DUMP_INPUT recorded the last input, because the crash also kills ASan's report)
+ops in the input: CREATE_BLOB blob_id=0 size=4096 (the shmem); guest writes 30 bytes at shmem offset 0, setting rsp_mem_offset=0x180000; ... context destroy at the end of the input
+
+== 1.3.0 (ca50e008)
+$ ASAN_OPTIONS=detect_leaks=0 FUZZ_DRM_DRIVER=i915 fuzz_drm_130 t2-130-drm-munmap-guest-length.bin -runs=1
+AddressSanitizer:DEADLYSIGNAL
+rc=139
+
+== 1.3.0 + 9368c896 only (ffac3589)
+$ ASAN_OPTIONS=detect_leaks=0 FUZZ_DRM_DRIVER=i915 fuzz_drm_130_9368 t2-130-drm-munmap-guest-length.bin -runs=1
+Executed <work>/finding-06/poc/t2-130-drm-munmap-guest-length.bin in 1 ms
+rc=0
+
+== main (9dd17211)
+$ ASAN_OPTIONS=detect_leaks=0 FUZZ_DRM_DRIVER=i915 fuzz_drm_main t2-130-drm-munmap-guest-length.bin -runs=1
+Executed <work>/finding-06/poc/t2-130-drm-munmap-guest-length.bin in 1 ms
+rc=0
+
+== strace -f -e trace=munmap -e signal=SIGSEGV on 1.3.0 (last lines)
+munmap(0x7ea080626000, 4096)    = 0
+munmap(0x7ea080627000, 1576944) = 0
+--- SIGSEGV {si_signo=SIGSEGV, si_code=SEGV_MAPERR, si_addr=0x7ea08066ada8} ---
+--- SIGSEGV {si_signo=SIGSEGV, si_code=SEGV_MAPERR, si_addr=0x7ea0806482e0} ---
++++ killed by SIGSEGV (core dumped) +++
++++ killed by SIGSEGV (core dumped) +++
+
+munmap length 1576944 = 0x180FF0 = guest rsp_mem_offset 0x180000 + rsp_mem_sz 0xFF0, on a 4096-byte shmem mapping: 1.5 MB of the process's own memory after the blob is unmapped, then the next access to it faults.
