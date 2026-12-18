@@ -1,0 +1,28 @@
+Read .ssh-add-option whenever it exists
+
+The agent service and split-ssh silently ignore a key's options when
+the shell considers its .ssh-add-option file unreadable.
+
+In a Fedora vault with SELinux enforcing, the service does this for
+every key that has an option file. The start-agent script is labelled
+lib_t, so systemd runs it as init_t, which may stat files in ~/.ssh
+but not read them. The -r test fails and the service loads the key
+without its options.
+
+Add load-keys, a Python program that loads the keys of one directory,
+and have both scripts call it. It reads a key's option file whenever
+the path exists. A file it can't read, a dangling link or a NUL byte
+in the options is an error: it prints the file and the reason and
+does not load that key. When split-ssh scans the directory it stops
+at the first key that fails to load and exits non-zero, as it already
+did when ssh-add failed. The service passes --ignore-errors and keeps
+the agent running with the keys that did load, as it did when ssh-add
+failed; ssh-add's messages now reach the journal.
+
+The service runs load-keys as the vault user through runuser, like
+ssh-agent and ssh-add. The vault user reads the option files in the
+SELinux domain that already reads the keys, and the start script no
+longer reads the option files itself.
+
+QubesOS/qubes-issues#11396
+

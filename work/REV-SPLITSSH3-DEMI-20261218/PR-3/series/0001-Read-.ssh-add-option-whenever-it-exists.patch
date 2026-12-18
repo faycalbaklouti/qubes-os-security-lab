@@ -1,0 +1,241 @@
+From 921951697ce3d0711dde412816256ac940eab465 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 21:32:43 +0000
+Subject: [PATCH 1/2] Read .ssh-add-option whenever it exists
+
+The agent service and split-ssh silently ignore a key's options when
+the shell considers its .ssh-add-option file unreadable.
+
+In a Fedora vault with SELinux enforcing, the service does this for
+every key that has an option file. The start-agent script is labelled
+lib_t, so systemd runs it as init_t, which may stat files in ~/.ssh
+but not read them. The -r test fails and the service loads the key
+without its options.
+
+Add load-keys, a Python program that loads the keys of one directory,
+and have both scripts call it. It reads a key's option file whenever
+the path exists. A file it can't read, a dangling link or a NUL byte
+in the options is an error: it prints the file and the reason and
+does not load that key. When split-ssh scans the directory it stops
+at the first key that fails to load and exits non-zero, as it already
+did when ssh-add failed. The service passes --ignore-errors and keeps
+the agent running with the keys that did load, as it did when ssh-add
+failed; ssh-add's messages now reach the journal.
+
+The service runs load-keys as the vault user through runuser, like
+ssh-agent and ssh-add. The vault user reads the option files in the
+SELinux domain that already reads the keys, and the start script no
+longer reads the option files itself.
+
+QubesOS/qubes-issues#11396
+---
+ Makefile                       |  2 +-
+ archlinux/PKGBUILD.in          |  2 +-
+ debian/control                 |  1 +
+ debian/qubes-split-ssh.install |  1 +
+ rpm_spec/split-ssh.spec.in     |  2 ++
+ src/load-keys                  | 64 ++++++++++++++++++++++++++++++++++
+ src/split-ssh                  | 20 +----------
+ src/start-agent                | 16 ++-------
+ 8 files changed, 73 insertions(+), 35 deletions(-)
+ create mode 100755 src/load-keys
+
+diff --git a/Makefile b/Makefile
+index 1c60d7d..09f0d9a 100644
+--- a/Makefile
++++ b/Makefile
+@@ -25,7 +25,7 @@ build:
+ 
+ install-vm-common:
+ 	install -d $(DESTDIR)$(LIBDIR)/split-ssh
+-	install -m 0755 -t $(DESTDIR)$(LIBDIR)/split-ssh src/start-agent src/start-forwarder
++	install -m 0755 -t $(DESTDIR)$(LIBDIR)/split-ssh src/start-agent src/start-forwarder src/load-keys
+ 	install -D -m 0755 src/split-ssh $(DESTDIR)/usr/bin/split-ssh
+ 	install -D -m 0755 qubes-rpc/qubes.SshAgent $(DESTDIR)/etc/qubes-rpc/qubes.SshAgent
+ 	install -D -m 0644 src/qubes-ssh.sh $(DESTDIR)/etc/profile.d/qubes-ssh.sh
+diff --git a/archlinux/PKGBUILD.in b/archlinux/PKGBUILD.in
+index 35f9655..084f190 100644
+--- a/archlinux/PKGBUILD.in
++++ b/archlinux/PKGBUILD.in
+@@ -6,7 +6,7 @@ pkgdesc="The Qubes service for secure ssh-agent separation"
+ arch=(any)
+ url="https://www.qubes-os.org/"
+ license=(GPL-2.0-or-later)
+-depends=(socat openssh)
++depends=(socat openssh python)
+ _pkgnvr="${pkgname}-${pkgver}-${pkgrel}"
+ source=("${_pkgnvr}.tar.gz")
+ sha256sums=(SKIP)
+diff --git a/debian/control b/debian/control
+index 12884e9..617eea8 100644
+--- a/debian/control
++++ b/debian/control
+@@ -12,6 +12,7 @@ Architecture: all
+ Depends:
+  socat,
+  openssh-client,
++ python3,
+  qubes-core-agent,
+  ${misc:Depends}
+ Description: The Qubes service for secure ssh-agent separation
+diff --git a/debian/qubes-split-ssh.install b/debian/qubes-split-ssh.install
+index 541b373..45e6b0c 100644
+--- a/debian/qubes-split-ssh.install
++++ b/debian/qubes-split-ssh.install
+@@ -1,5 +1,6 @@
+ usr/lib/split-ssh/start-agent
+ usr/lib/split-ssh/start-forwarder
++usr/lib/split-ssh/load-keys
+ usr/bin/split-ssh
+ etc/qubes-rpc/qubes.SshAgent
+ etc/profile.d/qubes-ssh.sh
+diff --git a/rpm_spec/split-ssh.spec.in b/rpm_spec/split-ssh.spec.in
+index 8769238..e8aba6c 100644
+--- a/rpm_spec/split-ssh.spec.in
++++ b/rpm_spec/split-ssh.spec.in
+@@ -39,6 +39,7 @@ BuildRequires:	make
+ 
+ Requires:	socat
+ Requires:	openssh-clients
++Requires:	python3
+ Requires:	qubes-core-agent-qrexec
+ 
+ Source0: %{name}-%{version}.tar.gz
+@@ -68,6 +69,7 @@ rm -rf $RPM_BUILD_ROOT
+ %dir /usr/lib/split-ssh
+ /usr/lib/split-ssh/start-agent
+ /usr/lib/split-ssh/start-forwarder
++/usr/lib/split-ssh/load-keys
+ /usr/bin/split-ssh
+ /etc/qubes-rpc/qubes.SshAgent
+ /etc/profile.d/qubes-ssh.sh
+diff --git a/src/load-keys b/src/load-keys
+new file mode 100755
+index 0000000..8474c61
+--- /dev/null
++++ b/src/load-keys
+@@ -0,0 +1,64 @@
++#!/usr/bin/python3
++# Load the keys in <keydir> into the agent at SSH_AUTH_SOCK with the options
++# from <key>.ssh-add-option; a key whose option file can't be read is skipped.
++
++import argparse
++import errno
++import glob
++import os
++import subprocess
++import sys
++
++
++def is_private_key(path: str) -> bool:
++    if path.endswith((".pub", ".ssh-add-option")) or not os.path.isfile(path):
++        return False
++    try:
++        with open(path, "rb") as f:
++            return b"PRIVATE KEY-----" in f.read()
++    except OSError:
++        return False
++
++
++def read_options(path: str) -> list[bytes]:
++    try:
++        os.lstat(path)
++    except FileNotFoundError:
++        return []
++    with open(path, "rb") as f:
++        options = f.read().split()
++    if any(b"\0" in option for option in options):
++        raise OSError(errno.EINVAL, "embedded null byte", path)
++    return options
++
++
++def main() -> int:
++    parser = argparse.ArgumentParser()
++    parser.add_argument(
++        "--ignore-errors",
++        action="store_true",
++        help="report a key that fails to load and go on with the others",
++    )
++    parser.add_argument("keydir")
++    args = parser.parse_args()
++    found = False
++    for key in sorted(glob.glob(os.path.join(glob.escape(args.keydir), "*"))):
++        if not is_private_key(key):
++            continue
++        found = True
++        try:
++            options = read_options(key + ".ssh-add-option")
++            ret = subprocess.call(["ssh-add", *options, "--", key])
++        except OSError as e:
++            print("{}: {}".format(e.filename, e.strerror), file=sys.stderr)
++            ret = 1
++        if ret != 0 and not args.ignore_errors:
++            return ret
++    if not found:
++        print("no keys found in {}".format(args.keydir), file=sys.stderr)
++        return 0 if args.ignore_errors else 1
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/src/split-ssh b/src/split-ssh
+index 30afe90..700145f 100755
+--- a/src/split-ssh
++++ b/src/split-ssh
+@@ -75,25 +75,7 @@ load_from_dir() {
+         echo "no key directory: $keydir" >&2
+         exit 1
+     }
+-    found=0
+-    for key in "$keydir"/*; do
+-        [ -f "$key" ] || continue
+-        case "$key" in
+-            *.pub|*.ssh-add-option) continue ;;
+-        esac
+-        grep -q -- "PRIVATE KEY-----" "$key" 2>/dev/null || continue
+-        found=1
+-        opts=""
+-        if [ -r "${key}.ssh-add-option" ]; then
+-            opts=$(cat -- "${key}.ssh-add-option")
+-        fi
+-        # shellcheck disable=SC2086
+-        SSH_AUTH_SOCK="$sock" ssh-add $opts -- "$key"
+-    done
+-    [ "$found" = 1 ] || {
+-        echo "no keys found in $keydir" >&2
+-        exit 1
+-    }
++    SSH_AUTH_SOCK="$sock" /usr/lib/split-ssh/load-keys "$keydir"
+ }
+ 
+ case "$cmd" in
+diff --git a/src/start-agent b/src/start-agent
+index c96dbc9..93d0657 100755
+--- a/src/start-agent
++++ b/src/start-agent
+@@ -34,19 +34,7 @@ while [ ! -S "$SOCK" ] && [ $i -lt 20 ]; do
+     i=$((i + 1))
+ done
+ 
+-for key in "$KEYDIR"/*; do
+-    [ -f "$key" ] || continue
+-    case "$key" in
+-        *.pub|*.ssh-add-option) continue ;;
+-    esac
+-    grep -q -- "PRIVATE KEY-----" "$key" || continue
+-    opts=""
+-    if [ -r "${key}.ssh-add-option" ]; then
+-        opts=$(cat -- "${key}.ssh-add-option")
+-    fi
+-    # shellcheck disable=SC2086
+-    runuser -u "$USER" -- env SSH_AUTH_SOCK="$SOCK" ssh-add $opts "$key" \
+-        2>/dev/null || true
+-done
++runuser -u "$USER" -- env SSH_AUTH_SOCK="$SOCK" \
++    /usr/lib/split-ssh/load-keys --ignore-errors "$KEYDIR"
+ 
+ wait "$AGENT_PID"
+-- 
+2.43.0
+

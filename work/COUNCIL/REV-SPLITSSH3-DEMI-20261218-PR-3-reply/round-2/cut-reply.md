@@ -1,0 +1,7 @@
+The agent service, `split-ssh add` and `reload` now share `load-keys`, a Python program installed beside the two helpers.
+
+If an existing option file can't be read (permission denied, dangling link, directory or NUL byte), `load-keys` reports the file and the error and skips that key. Both commands stop and exit non-zero. The service logs the error and loads the other keys instead of restarting every 5 seconds. The service runs `load-keys` through `runuser` as the vault user, as it did for `ssh-add`. On Fedora the same domain now reads both option files and keys. The start script keeps its path and label, so the labelling half of the issue stays open.
+
+I tested each commit's packages on Qubes OS 4.3.2 with Fedora 44 (SELinux enforcing) and Debian 13 vaults. Boot produces no AVC denials. The client can sign with plain and `-t` keys but not `-c`, `-h` or linked-option keys. With a mode-000 option file, `split-ssh reload` prints `<file>: Permission denied` and exits 1 with an empty agent. On restart, the service logs `<file>: No such file or directory` for a dangling option link and loads only the other four keys. All 11 repository tests pass on both.
+
+Written with AI assistance (code, tests and this reply by Claude Fable 5.1, the reply written from a fact sheet; the plan, the code and the final tree reviewed by GPT 6.3 Astra in four council rounds; the reply cut by GPT 6.3 Astra).
