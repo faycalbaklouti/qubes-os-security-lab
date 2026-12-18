@@ -33,3 +33,18 @@
 - `heads-e2e/build_media.py`, `heads-e2e/run_heads_gui_usb.py`, `heads-e2e/run_heads_matrix.py`: USB media generator and QEMU + `swtpm` harnesses.
 - `heads-e2e/gui_usb_results.json`, `heads-e2e/gui-usb-rerun.log`, `heads-e2e/gui-usb-{stock,patched}/`: graphical `fbwhiptail` USB boot traces and `1024x768` framebuffer screenshots (`heads-{stock,patched}-01-menu.png`, `heads-{stock,patched}-02-usb-scan.png`).
 - `heads-e2e/matrix_results.json`, `heads-e2e/matrix-rerun.log`, `heads-e2e/matrix-{stock,patched}/`: full 6-section QEMU serial logs and `1024x768` framebuffer screenshots (`heads-{stock,patched}-gui.png`, `heads-{stock,patched}-sec5.png`).
+
+<!-- models: linuxboot/heads#2280 -->
+## Models used for each step of linuxboot/heads#2280
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB attribution-v1.json: found in the 9-12 Dec expansion passes, no lane or judge-queue record names the session; DEEP-ATTRIB.md adds nothing for this item) |
+| verification | Claude Opus 5.5 (TR-issues, proofs/linuxboot__heads__issue-2280); Gemini 4 Carbon, Gemini 4 Neon and Claude Opus 5.5 (B2D, QEMU ROM runs in proofs/linuxboot__heads__2280); Claude Opus 5.5 (this lane, 18 Dec: code facts re-read on Heads master 159aefd, no new test run) |
+| patch | unknown for the two RFC patches (attribution-v1.json has no patch step for this issue; they were made in lane B2D, which ran Gemini 4 Carbon, Gemini 4 Neon and Claude Opus 5.5) |
+| review | Claude Opus 5.5 (judge JQ14-B2D, 12 Dec, before the live body was applied), GPT 6.3 Astra (this lane: plan round 1, prose rounds 2 and 3 with cuts and reader tests) |
+| text | original title and body: unknown (unrecorded session); 12 Dec edit: Gemini 4 Carbon, Kimi K3.1 Pro and Claude Opus 5.5 (B2D-pub), Claude Opus 5.5 (TR-issues, JQ14-B2D); this edit: Claude Opus 5.5 (prose_writer.py in a clean context wrote the new lead, pointer and disclosure; this lane, also Claude Opus 5.5, added 'cross that boundary' and 'QEMU tests showed that' and split the first sentence before round 2, replaced the stale take-over sentence, and restored the two grounds phrases after round 2's cuts) |
+| kind judgement | sec:high as tagged; the original judgement is unknown; checked again by the judge of HEADS-2280-PTR-20261217 (Claude Opus 5.5, 17 Dec) and by this lane (Claude Opus 5.5, 18 Dec) against the four grounds |
+<!-- /models: linuxboot/heads#2280 -->
