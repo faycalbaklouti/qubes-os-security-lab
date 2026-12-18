@@ -1,62 +1,121 @@
-# quBSD: `qb-cmd` X11 probe ran jail files as host root (fixed upstream, checked on FreeBSD 14.5)
+# quBSD: the `qb-cmd` X11 probe ran jail files as host root (fixed upstream, checked on FreeBSD 14.5)
 
-Until 12 Dec 2026, `qb-cmd`'s `_is_x11_app` decided whether a command needs an X11 window by running `chroot <jail root> /bin/sh` from the host. The shell, `which`, `pkg` or `ldd` and the dynamic linker then ran from the jail's own files as host root, outside the jail (`security.jail.jailed=0`). Upstream fixed this in [`ac75170`](https://github.com/BawdyAnarchist/quBSD/commit/ac75170) ("Fix the insecure chroot to test for X11 app, and use jexec instead") and [`e1a07c9`](https://github.com/BawdyAnarchist/quBSD/commit/e1a07c9) (same change in `exec.created`), before we had tested the lead. This folder records a live check of both versions on a real FreeBSD system. No security impact was demonstrated by us and nothing needs to be submitted.
+Until 12 December 2026, the quBSD command tool decided whether a jail program needs an X11 window by running the shell and tools of the jail as root on the host, outside the jail. Upstream fixed this in two commits that run the same check inside the jail with `jexec`. The audit demonstrated no security impact, and nothing needs to be submitted.
+
+Before the fix, the function `_is_x11_app` ran `chroot <jail root> /bin/sh` from the host. The shell, the lookup tools and the dynamic linker then ran from the files of the jail, as host root, where `security.jail.jailed` reads 0.
+
+Upstream fixed it in [`ac75170`](https://github.com/BawdyAnarchist/quBSD/commit/ac75170), "Fix the insecure chroot to test for X11 app, and use jexec instead". The second commit, [`e1a07c9`](https://github.com/BawdyAnarchist/quBSD/commit/e1a07c9), makes the same change in `exec.created`. Both came before the audit had tested the lead.
 
 ## What was run
 
-| | |
+| Part | Setting |
 |---|---|
-| OS | FreeBSD 14.5-RELEASE-p5 amd64, official `BASIC-CLOUDINIT-zfs` qcow2 under QEMU/KVM, SHA-256 matched `CHECKSUM.SHA256` (`sha256-check.txt`); jail `base.txz` matched the release `MANIFEST` |
-| quBSD before | `341f635` (parent of `ac75170`) |
-| quBSD after | `ff1a077` (upstream `main` on 12 Dec 2026) |
-| Layout | rootjail `0base` (`SCHG=none`, `SECLVL=-1`), appjails `work` (defaults: `SCHG=sys`, `SECLVL=1`) and `worknoschg` (`SCHG=none`), cloned by quBSD's own `exec.prepare`; `xclock` installed with pkg; a FreeBSD userland at `/compat/fbsd` to exercise the `-L` (ldd) path |
+| System | FreeBSD 14.5-RELEASE-p5 amd64, the official `BASIC-CLOUDINIT-zfs` qcow2 under QEMU/KVM |
+| Image check | the SHA-256 matched `CHECKSUM.SHA256` ([`sha256-check.txt`](sha256-check.txt)), and the jail `base.txz` matched the release `MANIFEST` |
+| quBSD before | `341f635`, the parent of `ac75170` |
+| quBSD after | `ff1a077`, upstream `main` on 12 December 2026 |
+| Rootjail | `0base`, with `SCHG=none` and `SECLVL=-1` |
+| Appjails | `work` with the defaults `SCHG=sys` and `SECLVL=1`, and `worknoschg` with `SCHG=none`, both cloned by the `exec.prepare` of quBSD |
+| Programs | `xclock` installed with pkg, and a FreeBSD userland at `/compat/fbsd` for the `-L` (ldd) path |
 | Probe | the real `qb cmd -D -r [-L fbsd -s /bin/sh] work <xclock or ls>` under `ktrace -di` |
 
-The installer (`Install/qubsd-install.sh`) still refers to the old `zroot/` and `zusr/` repo folders, so its steps were done by hand (`setup.sh`). Two settings the current tree expects but doesn't ship for a new cell were added: `P_ZFS="zusr"` and `DEVFS_RULE="4"`. `/etc/devfs.rules` and `kern.racct.enable=1` were set as the installer does.
+The installer still refers to the old repo folders `zroot/` and `zusr/`. So the steps of `Install/qubsd-install.sh` were done by hand, with [`setup.sh`](setup.sh). Two settings that the current tree expects but doesn't ship for a new cell were added: `P_ZFS="zusr"` and `DEVFS_RULE="4"`. The run also set `/etc/devfs.rules` and `kern.racct.enable=1`, as the installer does.
 
 ## Results
 
-Security context of the probe (`02-...txt`, `06-...txt`):
+The security context of the probe, from [`02-schg-flags-and-security-context.txt`](02-schg-flags-and-security-context.txt) and [`06-ktrace-probe-excerpts.txt`](06-ktrace-probe-excerpts.txt):
 
-| Version | System calls of the probe | Where jail files run |
-|---|---|---|
-| before `341f635`, native | `chdir("/qubsd/work")`, `chroot(".")`, `execve("/bin/sh")`, no `jail_attach` | host root, `security.jail.jailed=0` |
-| before `341f635`, `-L fbsd` | `chdir("/qubsd/work//compat/fbsd")`, `chroot(".")`, `execve("/bin/sh")`, then `ldd` | host root, `security.jail.jailed=0` |
-| after `ff1a077`, native | `jexec`: `jail_attach(3)` first, then `sh`, `which`, `pkg` | inside the jail, `security.jail.jailed=1` |
-| after `ff1a077`, `-L fbsd` | `jail_attach(3)`, then `chroot /compat/fbsd` inside the jail, then `ldd` | inside the jail, `security.jail.jailed=1` |
+| Version | Where jail files run |
+|---|---|
+| before `341f635`, native | host root, `security.jail.jailed=0` |
+| before `341f635`, `-L fbsd` | host root, `security.jail.jailed=0` |
+| after `ff1a077`, native | inside the jail, `security.jail.jailed=1` |
+| after `ff1a077`, `-L fbsd` | inside the jail, `security.jail.jailed=1` |
 
-Classification is the same before and after (`04-...txt`, `05-...txt`):
+The system calls of each probe:
 
-| Command | before `341f635` | after `ff1a077` |
+- Before, native: `chdir("/qubsd/work")`, `chroot(".")` and `execve("/bin/sh")`, with no `jail_attach`.
+- Before, `-L fbsd`: `chdir("/qubsd/work//compat/fbsd")`, `chroot(".")` and `execve("/bin/sh")`, then `ldd`.
+- After, native: `jexec` calls `jail_attach(0x3)` first, then runs `sh`, `which` and `pkg`.
+- After, `-L fbsd`: `jail_attach(0x3)`, then `chroot /compat/fbsd` inside the jail, then `ldd`.
+
+The argument of `jail_attach` is the jail ID, 3 in this run. The two old probes, as `kdump` shows them:
+
+```text
+== kdump -f kt.old.native.xclock (chdir/chroot/jail_attach/execve with the path that follows)
+  5373 chroot   NAMI  "/qubsd/work"
+  5373 chroot   CALL  chroot(0x17405603dcc3)
+  5373 chroot   NAMI  "."
+  5373 chroot   CALL  execve(0x174876e43c93,0x174876e437d0,0x174876e437e8)
+  5373 chroot   NAMI  "/bin/sh"
+```
+
+The classification is the same before and after, from [`04-qa-before-341f635.txt`](04-qa-before-341f635.txt) and [`05-qa-after-ff1a077.txt`](05-qa-after-ff1a077.txt):
+
+| Command | old, `341f635` | fixed, `ff1a077` |
 |---|---|---|
 | `qb cmd -D -r work xclock` | X11 (stops at "Xorg is not running") | X11 |
 | `qb cmd -D -r work ls` | not X11 (`jexec ... /bin/sh -c 'ls'`) | not X11 |
 | `qb cmd -D -r -L fbsd -s /bin/sh work xclock` | X11 | X11 |
 | `qb cmd -D -r -L fbsd -s /bin/sh work ls` | not X11 | not X11 |
 
-Which files the old probe ran that root inside a running appjail (securelevel 1) can change (`03-...txt`, checked with `touch -c` through `jexec`):
+The old probe ran or read the files below. Root inside a running appjail at securelevel 1 tried to change each one with `touch -c` through `jexec`. The appjail `work` has the default `SCHG=sys`, and `worknoschg` has `SCHG=none`. From [`03-jail-root-writable-files.txt`](03-jail-root-writable-files.txt), where "blocked" means the file has `schg`:
 
-| File | `SCHG=sys` (default) | `SCHG=none` |
-|---|---|---|
-| `/bin/sh`, `/usr/bin/which`, `/usr/bin/ldd`, `/usr/local/sbin/pkg` | blocked (schg) | writable |
-| `/compat/fbsd/bin/sh`, `/compat/fbsd/usr/bin/ldd` | blocked (schg) | writable |
-| `/var/run/ld-elf.so.hints`, `/compat/fbsd/var/run/ld-elf.so.hints` | writable | writable |
-| `/usr/local/bin/xclock` | writable | writable |
-| `/libexec/ld-elf.so.1` | schg in both (set by `base.txz` itself) | schg |
+```text
+== work: can root inside the jail modify the file? (touch -c via jexec)
+   /bin/sh: blocked
+   /usr/bin/which: blocked
+   /usr/bin/ldd: blocked
+   /usr/local/sbin/pkg: blocked
+   /usr/local/bin/xclock: writable
+   /var/run/ld-elf.so.hints: writable
+   /compat/fbsd/bin/sh: blocked
+   /compat/fbsd/usr/bin/ldd: blocked
+   /compat/fbsd/var/run/ld-elf.so.hints: writable
+== worknoschg: can root inside the jail modify the file? (touch -c via jexec)
+   /bin/sh: writable
+   /usr/bin/which: writable
+   /usr/bin/ldd: writable
+   /usr/local/sbin/pkg: writable
+   /usr/local/bin/xclock: writable
+   /var/run/ld-elf.so.hints: writable
+   /compat/fbsd/bin/sh: writable
+   /compat/fbsd/usr/bin/ldd: writable
+   /compat/fbsd/var/run/ld-elf.so.hints: writable
+```
 
-So with the default `SCHG=sys` the old probe's binaries were protected, but the linker hints file it read was still jail-writable; with `SCHG=none` (the default for the shipped rootjails `0gui`, `0net`, `0serv`) every file it ran was jail-writable. We did not build or run anything that abuses this, so no exploit is claimed. The point is moot now: since `ac75170` the probe runs inside the jail.
+The dynamic linker `/libexec/ld-elf.so.1` is not in this list. It is schg in both appjails, set by `base.txz` itself, as the flags in [`02-schg-flags-and-security-context.txt`](02-schg-flags-and-security-context.txt) show.
+
+With the default `SCHG=sys`, the binaries that the old probe ran were protected, but the linker hints file that it read was still writable from the jail. With `SCHG=none`, every file in these lists except the dynamic linker `/libexec/ld-elf.so.1` was writable from the jail. That setting is the default for the three shipped rootjails: `0gui`, `0net` and `0serv`. Nothing that abuses this was built or run, so no exploit is claimed.
 
 ## Verdict
 
-Tracker only. The lead was real in the code (host-root `chroot` into a jail-controlled root) and upstream fixed it on 12 Dec 2026, in the way a maintainer would (`jexec`), before any report from us. A static `readelf -d` check isn't needed: once the probe runs inside the jail, running jail files is harmless to the host, and `pkg info -d` gives the package-level dependency answer that static `DT_NEEDED` reading alone wouldn't. The live run shows the fix keeps classification the same.
+This stays in the tracker. The lead was real in the code: the old probe did a host-root `chroot` into a root that the jail controls. Upstream fixed it before the audit reported it.
 
-One follow-up for our own open PR: `BawdyAnarchist/quBSD#14` (head `86d7cc8`) is based on `f433e66` and still contains the old host-`chroot` `_is_x11_app` (it only quotes `$_SHELL` there). It now conflicts with `main` in `exec.created`, `exec.poststart` and `qb-cmd`, so a rebase must take upstream's `jexec` version of that function.
+A static `readelf -d` check isn't needed. Once the probe runs inside the jail, running jail files is harmless to the host. Also, `pkg info -d` gives the package-level dependency answer that static `DT_NEEDED` reading alone wouldn't.
+
+When this record was written, the audit's pull request [BawdyAnarchist/quBSD#14](https://github.com/BawdyAnarchist/quBSD/pull/14) was at head `86d7cc8`, based on `f433e66`. That head still had the old host-`chroot` version of `_is_x11_app`. It only quoted `$_SHELL` there. It also conflicted with `main` in three files: `exec.created`, `exec.poststart` and `qb-cmd`. On 12 December 2026 the pull request was rebased onto `ff1a077`. It now changes only two lines of `c_code/xephyr-xclip.c`, so it no longer touches this function.
 
 ## Files
 
-- `01-environment.txt`: versions, checksums, datasets, cell configs, running jails
-- `02-schg-flags-and-security-context.txt`: `ls -lo` flags and `security.jail.jailed` under `chroot` vs `jexec`
-- `03-jail-root-writable-files.txt`: what root inside each jail can modify
-- `04-qa-before-341f635.txt`, `05-qa-after-ff1a077.txt`: classification runs with syscall summary
-- `06-ktrace-probe-excerpts.txt`: `kdump` excerpts of the probe
-- `boot.sh`, `setup.sh`, `qa.sh`, `flags.sh`, `collect.sh`: the scripts used
+- [`01-environment.txt`](01-environment.txt): versions, checksums, datasets, cell configs and running jails.
+- [`02-schg-flags-and-security-context.txt`](02-schg-flags-and-security-context.txt): file flags from `ls -lo`, and the jail check with and without the jail.
+- [`03-jail-root-writable-files.txt`](03-jail-root-writable-files.txt): what root inside each jail can modify.
+- [`04-qa-before-341f635.txt`](04-qa-before-341f635.txt): the classification runs of the old probe, with a summary of its system calls.
+- [`05-qa-after-ff1a077.txt`](05-qa-after-ff1a077.txt): the same for the fixed probe.
+- [`06-ktrace-probe-excerpts.txt`](06-ktrace-probe-excerpts.txt): `kdump` excerpts of the probe.
+- [`sha256-check.txt`](sha256-check.txt): the image checksum.
+
+The scripts:
+
+| Script | What it does |
+|---|---|
+| [`boot.sh`](boot.sh) | fetches, checks and boots the FreeBSD 14.5 image under KVM |
+| [`setup.sh`](setup.sh) | builds the quBSD layout by hand, in place of the installer |
+| [`qa.sh`](qa.sh) | installs the old or the fixed tree and runs the classification |
+| [`flags.sh`](flags.sh) | records the file flags and the security context |
+| [`collect.sh`](collect.sh) | collects the evidence files |
+
+Models used: tests by a model that no record names, page text by Claude Opus 5.5, text review by GPT 6.3 Astra.
+
+Written with AI assistance.

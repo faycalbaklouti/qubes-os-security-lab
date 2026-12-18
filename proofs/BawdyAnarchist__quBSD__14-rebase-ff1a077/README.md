@@ -1,19 +1,25 @@
-# quBSD #14 checked against upstream `main` (`ff1a077`)
+# quBSD#14 on upstream `main` `ff1a077`: the paste-gate fix, tested on FreeBSD 14.5
 
-Upstream fixed most of what `BawdyAnarchist/quBSD#13` and `#14` reported in its own commits on 12 Dec 2026 (`ac75170` to `ff1a077`). One bug from #14 is still on `main`: `xephyr-xclip` never clears its Ctrl/Shift state, so after one Ctrl press a plain `v` typed into a Xephyr nest releases the clipboard to that nest. The rebased #14 is that two-line fix, tested below on FreeBSD 14.5.
+On upstream quBSD, the clipboard broker for Xephyr nests never clears its Ctrl and Shift state after a key release. So after one Ctrl press, a plain `v` typed into a nest releases the clipboard to that nest, as Ctrl+V would. The rebased pull request is a two-line fix. With it, the plain `v` was denied in all three runs, and Ctrl+V and Shift+Insert still pasted.
 
-This run also found two more things:
+The test ran on FreeBSD 14.5 in a VM under KVM, against `main` at `ff1a077` with and without the fix. The full output is in [`clip-main.log`](clip-main.log) and [`clip-fix.log`](clip-fix.log).
 
-- Head `86d7cc8` of #14 is broken in `exec.poststart`. FreeBSD's `chflags` refuses `-R` together with `-h`, so with that head no appjail gets its `schg` flags or its securelevel (log below). This is one more reason to drop those hunks.
-- Upstream's new compat-name check in `exec.poststart` (`ff1a077`) still lets a rootjail make the host set `schg` on host directories. Root in the rootjail replaces `/compat` or `/usr/local` with an absolute symlink. When an appjail cloned from it starts, host-side `chflags -fR schg $R_MNT/compat/<name>/bin` (or `$R_MNT/usr/local/lib`) follows the symlink on the host. The only effect shown is that host files become immutable until host root clears the flag (the host was at securelevel -1). No code execution and no file read. The fix depends on a design choice, so it is left as a question for the maintainer and is not in the PR.
+Pull request: [BawdyAnarchist/quBSD#14](https://github.com/BawdyAnarchist/quBSD/pull/14), open on 18 December 2026. Its head `33d8fc0d` changes the same two lines as the tested patch, [`0001-xephyr-xclip.patch`](0001-xephyr-xclip.patch).
 
-## Environment
+Upstream fixed most of what [BawdyAnarchist/quBSD#13](https://github.com/BawdyAnarchist/quBSD/issues/13) and the earlier version of #14 reported, in its own commits on 12 December 2026 (`ac75170` to `ff1a077`). The audit's [comment on quBSD#13](https://github.com/BawdyAnarchist/quBSD/issues/13#issuecomment-7655564174) lists what each commit fixed. The same run found two more problems, described in sections 2 and 3.
 
-FreeBSD 14.5-RELEASE-p5 amd64 (official BASIC-CLOUDINIT-zfs qcow2, SHA-256 checked) under KVM, KSM on the KVM host (no timing claims), host UUID `7805d91b-ecba-4780-97bd-f6fa48e7e52a`. FreeBSD clang 21.1.8, `xorg-vfbserver`/`xephyr` 21.1.26, `xclip` 0.13.99, `xdotool` 4.20260303.1, `bspwm` 0.9.12 (`clip-env.log`). quBSD trees: `main` = `ff1a077`, `fix` = `main` + `e818bf6`, `pr14` = `86d7cc8`. Cells were set up by hand as in the earlier B2F run (`setup-qubsd.sh`, plus `DEVFS_RULE="4"`, `/etc/devfs.rules` and `kern.racct.enable=1`).
+## 1. Paste gate: still open on `main`, closed by the fix
 
-## 1. xephyr-xclip paste gate (still on `main`; fixed by the rebased #14)
+The test script [`clip-test.sh`](clip-test.sh) uses Xvfb with bspwm as the host display `:0` and two Xephyr nests, `:11` and `:12`. The script starts a fresh `xephyr-xclip` for each build. Both builds were compiled with `cc -DDEBUG -Wall -Wextra -Werror -std=c11`, without warnings.
 
-`clip-test.sh`: host display Xvfb `:0` with bspwm, two Xephyr nests `:11` and `:12`, and a fresh `xephyr-xclip` (both builds use `cc -DDEBUG -Wall -Wextra -Werror -std=c11`, no warnings). Each try copies `SECRET-from-nest-11` in `:11`, focuses the `:12` window, sends the listed host key events with `xdotool`, and then asks for CLIPBOARD from `:12` with `xclip -o`. Each case ran 3 times. All 3 runs gave the same result:
+Each try does four things:
+
+1. Copy `SECRET-from-nest-11` in `:11`.
+2. Focus the `:12` window.
+3. Send the host key events of the row with `xdotool`.
+4. Ask for CLIPBOARD from `:12` with `xclip -o`.
+
+Each case gave the same result in three runs:
 
 | Keys before the paste request | `main` `ff1a077` | with the fix |
 |---|---|---|
@@ -24,15 +30,47 @@ FreeBSD 14.5-RELEASE-p5 amd64 (official BASIC-CLOUDINIT-zfs qcow2, SHA-256 check
 | Ctrl pressed and released, then plain `v` | **served** | denied |
 | Shift pressed and released, then plain `Insert` | **served** | denied |
 
-Full output: `clip-main.log`, `clip-fix.log`. Patch: `0001-xephyr-xclip.patch`.
+The two rows that differ, from the first run in [`clip-main.log`](clip-main.log):
 
-## 2. `chflags -R -h` in head `86d7cc8` of #14
+```text
+[main] Ctrl pressed+released, then plain v: PASTE_SERVED
+[main] Shift pressed+released, then Insert: PASTE_SERVED
+```
 
-`chflags-Rh.log`: `chflags: the -R and -h options may not be specified together.`, exit 1. With the `pr14` tree, the appjail started with no `schg` on `/bin` or `/etc` and with securelevel `-1` instead of `1` (`poststart-pr14.log`). With `main` the appjail has `schg` and securelevel `1` (`poststart-main.log`).
+The same rows with the fix, from [`clip-fix.log`](clip-fix.log):
 
-## 3. Host-side `chflags` follows rootjail symlinks (`main`, open question)
+```text
+[fix] Ctrl pressed+released, then plain v: denied (xclip: Error: window id 0x200001 cannot convert CLIPBOARD selection to target 'STRING')
+[fix] Shift pressed+released, then Insert: denied (xclip: Error: window id 0x200001 cannot convert CLIPBOARD selection to target 'STRING')
+```
 
-`poststart-test.sh main` (`poststart-main.log`):
+## 2. Earlier head `86d7cc8`: `chflags -R -h` broke `exec.poststart`
+
+The first version of #14 was head `86d7cc8`. It called `chflags -fRh` in `exec.poststart`, a combination that FreeBSD refuses. [`chflags-Rh.log`](chflags-Rh.log) shows the error, `chflags: the -R and -h options may not be specified together.`, and exit 1.
+
+With the tree of that head, the tested appjail ran at securelevel -1 instead of 1. The appjail had no immutable flag on its `/bin` and `/etc`. These lines are from [`poststart-pr14.log`](poststart-pr14.log):
+
+```text
+chflags: the -R and -h options may not be specified together.
+1
+  Failed command:
+    # chflags -fRh schg -- '/qubsd/work/bin'
+== jls:
+name path securelevel
+work /qubsd/work -1
+== appjail's own dirs (flagged as intended?):
+drwxr-xr-x   2 root wheel uarch  49 Sep  4 09:57 /qubsd/work/bin
+lrwxr-xr-x   1 root wheel uarch  23 Dec 12 16:16 /qubsd/work/compat -> /var/q14host/compatroot
+drwxr-xr-x  30 root wheel uarch 106 Dec 12 16:18 /qubsd/work/etc
+```
+
+With `main`, the same appjail had the flag on both directories and securelevel 1, as [`poststart-main.log`](poststart-main.log) shows. The rebased pull request no longer changes `exec.poststart`.
+
+## 3. `main`: host-side `chflags` follows symlinks of a rootjail (open question)
+
+Upstream added a check of compat names to `exec.poststart` in `ff1a077`. Root in a rootjail can still make the host set the immutable flag `schg` on host directories. Root in the rootjail replaces `/compat` or `/usr/local` with an absolute symlink. When an appjail cloned from it starts, the host runs `chflags -fR schg $R_MNT/compat/<name>/bin`, or the same on `$R_MNT/usr/local/lib`. The symlink takes that call to the host directory.
+
+This run is `poststart-test.sh main`, from [`poststart-main.log`](poststart-main.log):
 
 ```text
 $ qb cmd -y -r 0base "rm -rf /compat /usr/local; ln -s /var/q14host/compatroot /compat; ln -s /var/q14host/native /usr/local; ls -l /compat /usr/local"
@@ -52,9 +90,51 @@ $ echo change >> /var/q14host/native/lib/hostfile   (as host root)
 poststart-test.sh: cannot create /var/q14host/native/lib/hostfile: Operation not permitted
 ```
 
-`/var/q14host` is a host directory that is not part of any jail. Before the appjail started, none of these entries had `schg`. The lab used a harmless host path. With `/compat -> /usr`, the same code would reach host `/usr/local/bin` and `/usr/local/etc` (that case was not run).
+`/var/q14host` is a host directory that is not part of any jail, and none of its entries had `schg` before the appjail started. The only effect shown is that host files become immutable until host root clears the flag, on a host at securelevel -1. No code execution or file read was shown. With `/compat -> /usr`, the same code would reach host directories under `/usr/local`. That case, which covers `/usr/local/bin` and `/usr/local/etc`, was not run.
 
-What was not tested: no real Xorg session or real jailed GUI app for test 1 (Xvfb and `xdotool` drive the same XI2 raw events). quBSD was set up by hand, not with the installer.
+The fix depends on a design choice, so it is not in the pull request. The audit asked the maintainer which direction to take, in the same [comment on quBSD#13](https://github.com/BawdyAnarchist/quBSD/issues/13#issuecomment-7655564174).
+
+## Environment
+
+FreeBSD 14.5-RELEASE-p5 amd64 ran as a VM under KVM, from the official BASIC-CLOUDINIT-zfs qcow2 with its SHA-256 checked. The host UUID is `7805d91b-ecba-4780-97bd-f6fa48e7e52a`. KSM was on in the KVM host, and this page makes no timing claim.
+
+| Package | Version |
+|---|---|
+| FreeBSD clang | 21.1.8 |
+| `xorg-vfbserver` and `xephyr` | 21.1.26 |
+| `xclip` | 0.13.99 |
+| `xdotool` | 4.20260303.1 |
+| `bspwm` | 0.9.12 |
+
+The versions are in [`clip-env.log`](clip-env.log). The three quBSD trees:
+
+| Tree | Commit |
+|---|---|
+| `main` | `ff1a077` |
+| `fix` | `main` plus `e818bf6`, the tested patch |
+| `pr14` | `86d7cc8`, an earlier head of #14 |
+
+quBSD was set up by hand with [`setup-qubsd.sh`](setup-qubsd.sh), not with the installer. The run also set `DEVFS_RULE="4"` and `kern.racct.enable=1`, and it wrote `/etc/devfs.rules`.
+
+## Not covered
+
+- A real Xorg session or a real jailed GUI app in section 1. Xvfb and `xdotool` drive the same XI2 raw events.
+- The installer, because quBSD was set up by hand.
+- The case `/compat -> /usr` in section 3.
+
+## Files
+
+- [`clip-test.sh`](clip-test.sh): the test of section 1.
+- [`clip-main.log`](clip-main.log) and [`clip-fix.log`](clip-fix.log): its output without and with the fix.
+- [`clip-env.log`](clip-env.log): date, host UUID and package versions.
+- [`0001-xephyr-xclip.patch`](0001-xephyr-xclip.patch): the tested fix, commit `e818bf6`.
+- [`rh.sh`](rh.sh): the check of the two options together, for section 2.
+- [`chflags-Rh.log`](chflags-Rh.log): its output.
+- [`poststart-test.sh`](poststart-test.sh): the test of sections 2 and 3.
+- [`poststart-pr14.log`](poststart-pr14.log): its output for the earlier head.
+- [`poststart-main.log`](poststart-main.log): its output for `main`.
+- [`setup-vm.sh`](setup-vm.sh) and [`setup-vm.log`](setup-vm.log): the setup of the VM.
+- [`setup-qubsd.sh`](setup-qubsd.sh) and [`setup-qubsd.log`](setup-qubsd.log): the setup of quBSD.
 
 <!-- models: BawdyAnarchist/quBSD#13 -->
 ## Models used for each step of BawdyAnarchist/quBSD#13
@@ -87,3 +167,7 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | text | Claude Opus 5.5 (prose_writer.py, clean context), cut-only edits by GPT 6.3 Astra, one restored phrase and the disclosure sentence by Claude Opus 5.5 (this lane) |
 | kind judgement | Claude Opus 5.5 (judge JQ10, 12 Dec: sec:low, changed from the proposed bug:low); Claude Opus 5.5 (PRIORITY-REJUDGE-20261215 of #13: the same tag) |
 <!-- /models: BawdyAnarchist/quBSD#14 -->
+
+Models used: tests by Claude Opus 5.5, page text by Claude Opus 5.5, text review by GPT 6.3 Astra.
+
+Written with AI assistance.
