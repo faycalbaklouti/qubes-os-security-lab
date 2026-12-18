@@ -1,5 +1,54 @@
 # SUMMARY: PERF-855-BEN (ben-grande's requests on QubesOS/qubes-core-admin#855, 16-17 Dec 2026)
 
+## Resume, 17 Dec 23:39-23:50 UTC: carried-commit check for PERF-855-BEN-qubespr (Claude Opus 5.5)
+
+Only one of ben-grande's two rebased commits can be carried, so I stopped as the note asks. Nothing else changed:
+both queue items, both hold markers, the reply and the bundle are as they were.
+
+| Bundle commit | Original on #855 | Author name, email, date | Message bytes | Verbatim patch-id | Original on main |
+|---|---|---|---|---|---|
+| 67641c4c "Cache libvirt device nodes" | fe4b39ea | identical | identical | identical (91d72953) | no |
+| 6c1e80b6 "Cache PCI devices" | 47888e0f | identical | identical | differs: 4d59a944 vs c1f0d541 | no |
+
+Full ids: 67641c4c74c74816b06538a052631bf1d5bc5c68 <- fe4b39ea34aaa0253c4ad8a160cd2ed35e53024f, and
+6c1e80b67f1f44531dfacb63fe983ae4941e6277 <- 47888e0faadbab3502dbaf2b8bdff7ef14b473aa. Both authors are
+`Ben Grande <ben@invisiblethingslab.com>` with the original raw dates (1780566273 +0200 and 1781045939 +0200). The
+messages (the bytes after the header block) have sha256 6c2fea6e... and 81944dd0..., the same in bundle and original;
+the originals also carry ben's gpgsig header, which the bundle commits lack. I checked against refs/pull/855/head
+e9da89d7724c56df0c73d584d80e13abddd797c5 (unchanged since 16 Dec) and upstream main
+fb2b66d8a11b8d11ded97decce978ce9b18c6f28 (still the item's base_commit), both fetched at 23:4x UTC, with
+`git diff-tree -p --full-index <commit> | git patch-id --verbatim`. The bundle's sha256 is still 99d9d504... The raw
+output and the range-diff are in checks/carry-check-20261217T2345Z.txt on the lab host and on aws2.
+
+The PCI commit differs because of the conflict the reply already describes. After ben wrote it, main replaced the
+lines it edits: the `listAllDevices()` loop became `listDevices("pci")` in his own a974716e and 58d5ba94 (merged
+through #852), and the attached-list handler got the `UnknownDevice` branch and a typed signature in 48cc783a
+(merged through #929). So the
+rebased diff is 34+/2- against his 45+/9-, and no rebase onto main can reproduce his patch. His original applies
+unchanged only on his old base: cherry-picked onto fe4b39ea without the dropped d38d5a5d (which touches only
+qubes/ext/block.py), it keeps patch-id c1f0d541. But joining that to main conflicts in qubes/ext/pci.py and needs a
+merge commit, which the core-admin guide rules out ("There still is a merge commit.", #883; C5.2).
+
+Proposal. This is the orchestrator's call, since it decides how we sign ben's code:
+1. Recommended: carry 67641c4c under the rule as it is. Let the posting step carry 6c1e80b6 as an adapted commit:
+   author, date and message still identical, the `git range-diff 47888e0f^! 6c1e80b6^!` output stored with the item
+   and recomputed by the judge, and a reviewer of another family confirming that it only adapts the commit to
+   main's versions of the two listing handlers. This keeps ben as the author of his code. He accepted the rewrite when he asked for the PR against main
+   without his reverted commits, and the reply already names the resolution. The signing sentence would then cover
+   both commits and replace "The rebased commits are unsigned.", which won't be true once they're signed.
+2. If signing a changed commit under ben's name isn't acceptable: make 6c1e80b6 our own commit that credits him
+   (author us; his message plus one line naming 47888e0f and the conflict; `Co-authored-by: Ben Grande`), and carry
+   only 67641c4c. The tree stays d6eadb98, but the changed message needs its own review by another family.
+3. Waiting for ben to rebase and sign #855 himself is the cleanest for signatures but the slowest, and he asked
+   for the PR now. I don't recommend it.
+
+Models in this step: Claude Opus 5.5 (anthropic/claude-opus-5-5) ran the checks and wrote this section. No council
+round ran, because no text or code changed. No Gemini or GPT model took part.
+
+Host state: scratch fetch of upstream main, #855 and the bundle in /srv/lanes/PERF-855-BEN/tmp/carry-check on aws2
+(29 MB, kept for the re-check once the orchestrator decides). Its temporary worktree is removed. No VM or lab was
+used.
+
 ## Resume, 17 Dec 14:21-18:56 UTC: ben asked for the PR on QubesOS/qubes-core-admin (Claude Opus 5.5)
 
 ben (ben-grande/qubes-core-admin#1, issuecomment 7802448975, and #855, issuecomment 7802603899, 17 Dec 10:08 and 10:14

@@ -1,0 +1,51 @@
+--- msix-race.c	2026-12-17 21:54:38.268979636 +0000
++++ msix-race-ctrl.c	2026-12-17 23:23:18.419294774 +0000
+@@ -6,7 +6,9 @@
+  * by one. The other CPUs read the vector-control word of the last table entry,
+  * which Xen emulates by walking the device's MSI descriptor list.
+  *
+- * usage: msix-race <BDF as in /sys/bus/pci/devices> <seconds> [readers]
++ * usage: msix-race-ctrl <BDF as in /sys/bus/pci/devices> <seconds> [readers]
++ * Control arm: the readers read the STATUS register at offset 8 of BAR 0,
++ * which is mapped straight to the guest, instead of the MSI-X table.
+  */
+ #define _GNU_SOURCE
+ #include <fcntl.h>
+@@ -30,6 +32,7 @@
+ 
+ static int cfg;
+ static volatile uint32_t *table;
++static volatile uint32_t *status_reg;
+ static unsigned int nvec;
+ static volatile int stop;
+ static volatile unsigned long reads[MAX_READERS + 1];
+@@ -85,7 +88,7 @@
+ static void *reader(void *arg)
+ {
+     long cpu = (long)arg;
+-    volatile uint32_t *last_ctrl = table + (nvec - 1) * 4 + 3;
++    volatile uint32_t *last_ctrl = status_reg;
+ 
+     pin(cpu);
+     while (!stop) {
+@@ -150,10 +153,19 @@
+         die("mmap BAR");
+     table = (volatile uint32_t *)((char *)bar + table_off);
+ 
++    snprintf(path, sizeof(path), "/sys/bus/pci/devices/%s/resource0", argv[1]);
++    fd = open(path, O_RDWR | O_SYNC);
++    if (fd < 0 || fstat(fd, &st))
++        die(path);
++    bar = mmap(NULL, st.st_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
++    if (bar == MAP_FAILED)
++        die("mmap BAR 0");
++    status_reg = (volatile uint32_t *)((char *)bar + 8);
++
+     ctrl &= ~(MSIX_FLAGS_ENABLE | MSIX_FLAGS_MASKALL);
+     cfg_write16(pos + 2, ctrl);
+ 
+-    printf("MSIX_START bdf=%s msix_cap=0x%x vectors=%u bir=%u table_off=0x%x "
++    printf("MSIX_START control=bar0-status bdf=%s msix_cap=0x%x vectors=%u bir=%u table_off=0x%x "
+            "cpus=%ld readers=%d seconds=%d\n", argv[1], pos, nvec, bir,
+            table_off, ncpu, nreaders, seconds);
+     fflush(stdout);

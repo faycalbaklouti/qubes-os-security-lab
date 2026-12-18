@@ -184,3 +184,5 @@ removals. Re-run: on aws `LAB_SPARE_NIC=1 LAB_EXTRA_PCI=1 bash /srv/e2e/p855/scr
 - Queue: held/PERF-855-BEN-qubespr.md and held/PERF-855-BEN-qubespr-reply.md written first, then items/PERF-855-BEN-
   qubespr.json (new-pr, draft, priority maintainer, tree d6eadb98) and items/PERF-855-BEN-qubespr-reply.json (comment on
   the new PR, target set from the PR's done marker).
+
+- 2026-12-17T23:49:33Z skills loaded: qubes-submission-council, qubes-description-quality, clear-human-communication (Claude Opus 5.5, resume for the carried-commit check). Result: 67641c4c = fe4b39ea, 6c1e80b6 != 47888e0f (verbatim patch-id 4d59a944 vs c1f0d541, the rebase conflict fix); items unchanged; proposal in SUMMARY.md; evidence checks/carry-check-20261217T2345Z.txt.

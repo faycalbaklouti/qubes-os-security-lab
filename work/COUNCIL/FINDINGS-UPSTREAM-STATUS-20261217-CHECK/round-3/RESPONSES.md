@@ -17,3 +17,7 @@ Round 3 is this item's last, and it found one blocking point. The fix and the ac
 ## Size
 
 `git diff --shortstat` of the three files: before this round 3 files, 40 insertions, 25 deletions; after it 3 files changed, 64 insertions(+), 25 deletions(-). check_index.py goes from 11/19 to 19/19 for `submitted_issue_numbers()`, and test_index.py from 27/4 to 39/4 for the regression test the blocking point asked for. The README goes from 2/2 to 6/2 because the rule became its own paragraph.
+
+## Round 4
+
+The orchestrator granted round 4 (GRANT-ROUND-4, 23:31 UTC). The script change is unchanged since these answers, and docs.patch is the same file (sha256 0f6b67a1dab75a3f...). check-demo-5.log replays every run above on the tracker's new main, 6f1b22a7a, with the same results.

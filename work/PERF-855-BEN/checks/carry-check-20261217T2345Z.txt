@@ -1,0 +1,114 @@
+# Carried-commit check for PERF-855-BEN-qubespr, 2026-12-17T23:45:13Z, host qubes-lab-aws2, boot_id e8ad5338-df7d-4ce8-b79d-67546ebeb636
+# upstream main fb2b66d8a11b8d11ded97decce978ce9b18c6f28 (QubesOS/qubes-core-admin main, fetched now)
+# refs/pull/855/head e9da89d7724c56df0c73d584d80e13abddd797c5
+# bundle perf855-qubes.bundle sha256 99d9d50423d0cc9b5360a907a9e5ed8c82b5fbe9143f381bb904281877513a51, head ff658ebabda740ffeae68329d386c070c82de1b4 refs/heads/device-listing-caches
+# patch-id command: git diff-tree -p --full-index <commit> | git patch-id --verbatim (git version 2.43.0)
+
+## bundle 67641c4c74c74816b06538a052631bf1d5bc5c68 <- original fe4b39ea34aaa0253c4ad8a160cd2ed35e53024f (Cache libvirt device nodes)
+author   bundle:   Ben Grande <ben@invisiblethingslab.com> 1780566273 +0200
+author   original: Ben Grande <ben@invisiblethingslab.com> 1780566273 +0200
+message  bundle:   6c2fea6e3751b69d6e3f45de501965688cfabeb967b56c044ff182438080f1f7
+message  original: 6c2fea6e3751b69d6e3f45de501965688cfabeb967b56c044ff182438080f1f7
+patch-id bundle:   91d72953f8247974aee868740a446a08d75209ff 67641c4c74c74816b06538a052631bf1d5bc5c68
+patch-id original: 91d72953f8247974aee868740a446a08d75209ff fe4b39ea34aaa0253c4ad8a160cd2ed35e53024f
+diffstat bundle:    1 file changed, 27 insertions(+), 21 deletions(-)
+diffstat original:  1 file changed, 27 insertions(+), 21 deletions(-)
+original is not an ancestor of upstream main (merge-base --is-ancestor exit 1)
+
+## bundle 6c1e80b67f1f44531dfacb63fe983ae4941e6277 <- original 47888e0faadbab3502dbaf2b8bdff7ef14b473aa (Cache PCI devices)
+author   bundle:   Ben Grande <ben@invisiblethingslab.com> 1781045939 +0200
+author   original: Ben Grande <ben@invisiblethingslab.com> 1781045939 +0200
+message  bundle:   81944dd06a7b995efd4a98acea4ea3a0e3b50169ad32da75511774c35e327b55
+message  original: 81944dd06a7b995efd4a98acea4ea3a0e3b50169ad32da75511774c35e327b55
+patch-id bundle:   4d59a944006619661af2ec24cab6e7a30c3831f2 6c1e80b67f1f44531dfacb63fe983ae4941e6277
+patch-id original: c1f0d5418f01604ad8f650b30c843626082e9850 47888e0faadbab3502dbaf2b8bdff7ef14b473aa
+diffstat bundle:    1 file changed, 34 insertions(+), 2 deletions(-)
+diffstat original:  1 file changed, 45 insertions(+), 9 deletions(-)
+original is not an ancestor of upstream main (merge-base --is-ancestor exit 1)
+
+## git range-diff 47888e0f^! 6c1e80b6^! (the only difference is the conflict resolution against main)
+1:  47888e0f ! 1:  6c1e80b6 Cache PCI devices
+    @@ qubes/ext/pci.py: class PCIDeviceExtension(qubes.ext.Extension):
+     +            yield from self._all_devices
+     +            return
+     +
+    -         for dev in vm.app.vmm.libvirt_conn.listAllDevices():
+    -             if "pci" not in dev.listCaps():
+    -                 continue
+    -@@ qubes/ext/pci.py: class PCIDeviceExtension(qubes.ext.Extension):
+    -             xml_desc = lxml.etree.fromstring(dev.XMLDesc())
+    -             libvirt_name = xml_desc.findtext("name")
+    +         for libvirt_name in vm.app.vmm.libvirt_conn.listDevices("pci"):
+                  try:
+     -                yield PCIDevice(
+     +                dev = PCIDevice(
+    @@ qubes/ext/pci.py: class PCIDeviceExtension(qubes.ext.Extension):
+     +                self._attached[vm].remove(dev)
+     +
+          @qubes.ext.handler("device-list-attached:pci")
+    -     def on_device_list_attached(self, vm, event, **kwargs):
+    +     def on_device_list_attached(
+    +         self, vm, event, **kwargs
+    +     ) -> Iterator[tuple[qubes.device_protocol.DeviceInfo, dict]]:
+              # pylint: disable=unused-argument
+     -        if not vm.is_running() or isinstance(vm, qubes.vm.adminvm.AdminVM):
+     +        if (
+    @@ qubes/ext/pci.py: class PCIDeviceExtension(qubes.ext.Extension):
+     +            or not vm.is_running()
+     +            or isinstance(vm, qubes.vm.adminvm.AdminVM)
+     +        ):
+    -+            return
+    +             return
+     +
+     +        if vm in self._attached:
+     +            yield from self._attached[vm]
+    -             return
+    ++            return
+     +
+     +        self._attached[vm] = []
+              xml_desc = lxml.etree.fromstring(vm.libvirt_domain.XMLDesc())
+      
+    -         for hostdev in xml_desc.findall("devices/hostdev"):
+    +         for hostdev in xml_desc.findall(
+     @@ qubes/ext/pci.py: class PCIDeviceExtension(qubes.ext.Extension):
+    -                 device=device,
+    -                 function=function,
+    -             )
+    --            yield PCIDevice(
+    --                Port(
+    --                    backend_domain=vm.app.domains[0],
+    --                    port_id=None,
+    --                    devclass="pci",
+    -+            dev = (
+    -+                PCIDevice(
+    -+                    Port(
+    -+                        backend_domain=vm.app.domains[0],
+    -+                        port_id=None,
+    -+                        devclass="pci",
+    -+                    ),
+    -+                    libvirt_name=libvirt_name,
+    -                 ),
+    --                libvirt_name=libvirt_name,
+    --            ), {}
+    -+                {},
+    -+            )
+    -+            yield dev
+    -+            self._attached[vm].append(dev)
+    +                     Port(vm.app.domains[0], e.args[0], "pci"),
+    +                 )
+    +             yield dev, {}
+    ++            self._attached[vm].append((dev, {}))
+      
+          @qubes.ext.handler("device-pre-attach:pci")
+          def on_device_pre_attached_pci(self, vm, event, device, options):
+
+## main commits since ben's base 747cff1d that touch qubes/ext/pci.py
+48cc783a hippalectryon 2026-11-05 pci: treat a device missing from sysfs as not found
+fdb33be7 Marek Marczykowski-Górecki 2026-11-17 Merge remote-tracking branch 'origin/pr/852'
+23dd1d0c Marek Marczykowski-Górecki 2026-10-15 Merge remote-tracking branch 'origin/pr/905'
+7bf0bbf9 bhuvan-somisetty 2026-10-09 pci: await in-guest DetachPciDevice when detaching device
+ffa5807c Marek Marczykowski-Górecki 2026-09-23 Merge remote-tracking branch 'origin/pr/857'
+58d5ba94 Ben Grande 2026-06-07 Avoid looping host devices that aren't PCI
+a974716e Ben Grande 2026-06-04 Query only PCI devices from libvirt API
+b4f7f706 Ben Grande 2026-06-04 Avoid use of startwith in a large loop
+fa265ad6 Piotr Bartman-Szwarc 2026-07-29 q-dev: expose device assignment modes

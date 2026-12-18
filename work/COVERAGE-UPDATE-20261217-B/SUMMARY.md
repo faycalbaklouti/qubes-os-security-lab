@@ -35,6 +35,7 @@ No section 1 row changed its rating, so the counts stay covered 96, hardware-onl
 | Row 81 | evidence: split-gpg#125 | `JUDGE-QUEUE/done/SPLIT-GPG-11398-PR.md`, GitHub |
 | Row 95 | evidence: ENTRY-XEN R4.4 part; EXP-U71-N02 cr2 part refuted | `ENTRY-XEN-20261217-ver2/SUMMARY.md`, `LEFTOVER-XFAM-20261217/SUMMARY.md` |
 | Row 96 | evidence: EXP-U72-ver-N1 confirmed | `LEFTOVER-XFAM-20261217/SUMMARY.md` |
+| Rows 34, 36, 42, 43 (added 23:55Z) | evidence: ENTRY-GUI-AUDIO chain result. L1, L1b, L2 (with a correction), L3, N1, N2 and N4 are `bug:low`, and N3 is by design; no security impact | aws `ENTRY-GUI-AUDIO-20261217/SUMMARY.md`, `ENTRY-GUI-AUDIO-20261217-ver/STATUS` (blocked: superseded), `ENTRY-GUI-AUDIO-20261217-ver2/SUMMARY.md` and STATUS (done 23:52Z) |
 | Row 97 | evidence: gntdev NEW-01 confirmed by Claude, wider scope; why EXP-U70-ver's STATUS says `blocked` | `LEFTOVER-XFAM-20261217/SUMMARY.md`, `EXP-U70-ver/STATUS` |
 | Section 2.1 | Rating column now has the five ratings with the old label in brackets; 2 lines added (`qubes-template-kicksecure`, `qubes-template-whonix`); totals note | `COVERAGE-A1-UNLISTED-20261217/SUMMARY.md` (proposed lines and mapping), `-ver/SUMMARY.md` (confirmed) |
 | Section 2.2 | same mapping; `anon-connection-wizard` added; the two former gaps are cloned; 23:15 paragraph with the mapping, the clones and the refresh run | as above; aws `ls /srv/qubes-lab/repos` (263 git dirs), `scripts/refresh_repos.sh` (find over every git dir), `R/UPSTREAM-DELTA/20261217T2206Z` |
@@ -91,7 +92,7 @@ First lines on GitHub (anonymous API, 23:1x UTC):
 | ENTRY-VMDATA-20261217 / -ver | Opus 85 / Gemini Neon 16 | done / done |
 | ENTRY-ADMINAPI-20261217 / -ver | Opus 97 / Gemini Neon 36 | done / done |
 | ENTRY-UPDATES-20261217 / -ver | Opus 119 / Gemini Neon 65 | done / done |
-| ENTRY-GUI-AUDIO-20261217 / -ver | Opus 196 / Gemini Neon 50, Carbon 2 (8 Opus errors) | done / running |
+| ENTRY-GUI-AUDIO-20261217 / -ver / -ver2 | Opus 196 / Gemini Neon 50, Carbon 2 (10 Opus errors, last 23:26Z) / Gemini Neon 34 | done / blocked: superseded / done 23:52Z |
 | ENTRY-L1-WRITER-20261217 | Opus 5.5 120 | done |
 | LEFTOVER-XFAM-20261217 | Opus 5.5 26 | done |
 | EXP-U36-06C-20261217 | Opus 5.5 59 (verdict by a separate GPT 6.3 Astra session, outside the transcript) | done |
@@ -104,9 +105,9 @@ First lines on GitHub (anonymous API, 23:1x UTC):
 
 ## Still running at 23:15 UTC
 
-A monitor checks the STATUS files every 10 minutes until 02:15 UTC at the latest.
+A monitor checks the STATUS files every 10 minutes until 02:12 UTC at the latest.
 
-- ENTRY-GUI-AUDIO-20261217-ver (Gemini verifier of the GUI and audio group): running, no STATUS.
+- ENTRY-GUI-AUDIO-20261217-ver (Gemini verifier of the GUI and audio group) stalled in empty fallback turns and got STATUS `blocked: superseded` at 23:30Z. Its replacement, ENTRY-GUI-AUDIO-20261217-ver2 (Gemini 4 Neon, 34 messages), was done at 23:52Z: every lead and note is confirmed, with no security impact. This verification is source only, while the finder's L1 and L3 ran live. Applied to rows 34, 36, 42 and 43 and to section 7 at 23:55Z.
 - HW-AMD1BM-20261217-ver (Gemini verifier of the AMD bare-metal checks): not started; its finder HW-AMD1BM-20261217 is still running, and amd1bm doesn't answer since about 22:29Z.
 - COVERAGE-A1-UNLISTED-20261217-ver was already done when this lane started, and its result is applied.
 
