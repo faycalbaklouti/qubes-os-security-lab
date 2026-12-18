@@ -1,32 +1,77 @@
-# End-to-end proof: concurrent `usb-import` `vhci_hcd` port selection lock (`QubesOS/qubes-issues#11120`)
+# qubes-app-linux-usb-proxy: concurrent USB attaches pick the same port, and a lock fixes it (qubes-issues#11120)
 
-When two or more USB devices are attached to a qube concurrently (for example multiple auto-attach USB devices on qube startup), concurrent `/usr/lib/qubes/usb-import` processes read the same free root-hub port from `/sys/devices/platform/vhci_hcd.0/status` before writing to `/sys/devices/platform/vhci_hcd.0/attach`, causing losing writes to fail with `printf: write error: Device or resource busy` (`EBUSY`) and leaving devices unattached.
+When several USB devices are attached to a qube at once, some attaches can fail. This can happen during automatic attachment at qube startup. Each attach runs `/usr/lib/qubes/usb-import`, and concurrent processes can pick the same free port of the `vhci_hcd` root hub. They read the free port from `/sys/devices/platform/vhci_hcd.0/status` before they write to `/sys/devices/platform/vhci_hcd.0/attach`. The process that loses fails with `printf: write error: Device or resource busy` (`EBUSY`). The patch locks port selection and attachment. With it, no attach failed in these runs. The runs were on Qubes OS 4.3.2 running nested under KVM, and the logs are [`before-stock-4.3.6.log`](before-stock-4.3.6.log) and [`after-patched-4.3.8.log`](after-patched-4.3.8.log).
 
-Patch: [`0001-usb-import-lock-vhci_hcd-port-selection-and-attach.patch`](0001-usb-import-lock-vhci_hcd-port-selection-and-attach.patch) (commit `98e68d75d0d2` on `QubesOS/qubes-app-linux-usb-proxy` `main` `4591e95c053a`; cherry-picks cleanly onto `release4.3`).
+The issue is [QubesOS/qubes-issues#11120](https://github.com/QubesOS/qubes-issues/issues/11120), a user report. No pull request was opened for this fix. Since 14 December 2026 the audit sends only security fixes upstream, so this one stays in this tracker.
+
+## Result
+
+Each test used 4 USB devices of the USB qube, `sys-usb:2-1` to `5-1`.
+
+### Automatic attach at qube start, 4 boot cycles
+
+The qube was started with `qvm-start` while dom0 had CPU load, as the reporter described.
+
+| Build | Result |
+|---|---|
+| Stock 4.3.6 | 3 of 4 cycles failed. The cycles attached `cycle=2` 3/4, `cycle=3` 2/4 and `cycle=4` 3/4, with `QubesUSBException: ... usb-import: line 78: printf: write error: Device or resource busy_`. |
+| Patched 4.3.8 | 0 of 4 cycles failed. All 4 boots had `4/4` attached in `qvm-usb` and `lsusb`, with zero exceptions. |
+
+### Concurrent `qvm-usb attach` of 4 devices to a running qube, 8 rounds
+
+| Build | Result |
+|---|---|
+| Stock 4.3.6 | 2 of 8 rounds failed. `round=4` and `round=7` attached 3/4, with `Device or resource busy`. |
+| Patched 4.3.8 | 0 of 8 rounds failed, with `4/4` attached in all 8 rounds. |
+
+### Normal use with the patch
+
+A single attach and a single detach pass. While the device stays attached, `flock -n /var/run/qubes/usb-import.lock` succeeds (`LOCK_RELEASED_WHILE_ATTACHED_OK`), so the lock is released once the attach is done. This check ran only with the patch.
+
+### Unit tests and linters on `main`
+
+The log of these checks is [`ci-unit-rpmbuild.log`](ci-unit-rpmbuild.log).
+
+| Check | Result |
+|---|---|
+| `TC_30_USBProxy_core3` without the patch | 15 passed |
+| `TC_30_USBProxy_core3` with the patch | 15 passed |
+| `sh -n` with the patch | clean |
+| `black -l80 --check` with the patch | clean |
+| `mypy` with the patch | clean |
+
+## The patch
+
+[`0001-usb-import-lock-vhci_hcd-port-selection-and-attach.patch`](0001-usb-import-lock-vhci_hcd-port-selection-and-attach.patch) holds commit `98e68d75d0d2` for QubesOS/qubes-app-linux-usb-proxy. The commit's base is main at `4591e95c053a`, and it cherry-picks cleanly onto `release4.3`.
 
 ## Environment
 
-- Qubes OS 4.3.2 nested lab (`KSM on at L0`), Xen `4.19.6`, dom0 and VM kernel `6.18.64-1.qubes.fc41.x86_64`
-- dom0 packages: `qubes-core-dom0-4.3.53-1.fc41.noarch`, `qubes-core-admin-client-4.3.36-1.fc41.noarch`, `qubes-usb-proxy-dom0-4.3.6-1.fc41.noarch`
-- USB backend: `sys-usb` exposing 4 Linux `dummy_hcd` + `libcomposite` USB HID devices (`1209:0001`..`1209:0004` on `sys-usb:2-1`..`5-1`)
-- Frontend AppVM (`fedora-44-xfce`): stock `qubes-usb-proxy-4.3.6-1.fc44.noarch` (`usb-import` sha256 `db3c5a22...`) vs patched `qubes-usb-proxy-4.3.8-1.fc44.noarch` (`usb-import` sha256 `76527728...`)
+- Qubes OS 4.3.2 running nested under KVM, with Xen `4.19.6`.
+- KSM was on in the KVM host. KSM can change the timing of the race and thus the failure counts.
+- The dom0 and VM kernel is `6.18.64-1.qubes.fc41.x86_64`.
+- The dom0 packages are `qubes-core-dom0-4.3.53-1.fc41.noarch` and `qubes-core-admin-client-4.3.36-1.fc41.noarch`.
+- The dom0 side of the USB proxy is `qubes-usb-proxy-dom0-4.3.6-1.fc41.noarch`.
+- The USB backend is `sys-usb`. It exposes 4 USB HID devices, made with the Linux `dummy_hcd` and `libcomposite`.
+- Their IDs are `1209:0001`..`1209:0004`.
+- The frontend is an AppVM on `fedora-44-xfce`.
 
-## Before / After Summary
+The two builds in the frontend:
 
-| Test case (4 USB devices `sys-usb:2-1`..`5-1`) | Stock `qubes-usb-proxy-4.3.6-1.fc44` | Patched `qubes-usb-proxy-4.3.8-1.fc44` |
-|---|---|---|
-| 4 auto-attach VM boot cycles (`qvm-start` with dom0 CPU load per reporter) | **3 / 4 cycles failed** (`cycle=2` 3/4, `cycle=3` 2/4, `cycle=4` 3/4 attached; `QubesUSBException: ... usb-import: line 78: printf: write error: Device or resource busy_`) | **0 / 4 cycles failed** (`4/4` attached in `qvm-usb` and `lsusb` on all 4 boots, zero exceptions) |
-| 8 concurrent 4-device `qvm-usb attach` rounds on running VM | **2 / 8 rounds failed** (`round=4` and `round=7` attached 3/4 with `Device or resource busy`) | **0 / 8 rounds failed** (`4/4` attached in all 8 rounds) |
-| Normal-use regression (single attach, lock release check while attached, single detach) | N/A | Single attach & detach pass; `flock -n /var/run/qubes/usb-import.lock` succeeds while device stays attached (`LOCK_RELEASED_WHILE_ATTACHED_OK`) |
-| Unit tests & linters on `main` | 15 passed (`TC_30_USBProxy_core3`) | 15 passed (`TC_30_USBProxy_core3`), `sh -n`, `black -l80 --check`, `mypy` clean (`ci-unit-rpmbuild.log`) |
+- Stock: `qubes-usb-proxy-4.3.6-1.fc44.noarch`. Its `usb-import` has the sha256 `db3c5a22...`.
+- Patched: `qubes-usb-proxy-4.3.8-1.fc44.noarch`. Its `usb-import` has the sha256 `76527728...`.
 
-## Not Covered
+## Not covered
 
-- SuperSpeed (`ss` hub, `>= 5000` Mbps) physical USB 3.x hardware devices (`dummy_hcd` high-speed `480` Mbps `hs` ports were tested; both `hs` and `ss` ports share the same `$DEVPATH/status` and `$DEVPATH/attach` sysfs interface serialized by the lock).
+- SuperSpeed physical USB 3.x devices, on the `ss` hub at `>= 5000` Mbps. The test used the high-speed `hs` ports of `dummy_hcd`, at 480 Mbps. Both port kinds use the same `$DEVPATH/status` and `$DEVPATH/attach` sysfs files, which the lock serializes.
+- The patch also adds the integration test `test_012_assign_multiple`, which was not run. The CI log ran only the 15 unit tests of `TC_30_USBProxy_core3`.
 
 ## Files
 
-- [`before-stock-4.3.6.log`](before-stock-4.3.6.log)
-- [`after-patched-4.3.8.log`](after-patched-4.3.8.log)
-- [`ci-unit-rpmbuild.log`](ci-unit-rpmbuild.log)
-- [`0001-usb-import-lock-vhci_hcd-port-selection-and-attach.patch`](0001-usb-import-lock-vhci_hcd-port-selection-and-attach.patch)
+- [`before-stock-4.3.6.log`](before-stock-4.3.6.log): the runs with the stock package.
+- [`after-patched-4.3.8.log`](after-patched-4.3.8.log): the runs with the patch.
+- [`ci-unit-rpmbuild.log`](ci-unit-rpmbuild.log): the unit tests, the linters and the RPM build.
+- [`0001-usb-import-lock-vhci_hcd-port-selection-and-attach.patch`](0001-usb-import-lock-vhci_hcd-port-selection-and-attach.patch): the patch.
+
+Models used: patch and tests by Gemini 4 Carbon, text of this page by Claude Opus 5.5, review by GPT 6.3 Astra.
+
+Written with AI assistance.

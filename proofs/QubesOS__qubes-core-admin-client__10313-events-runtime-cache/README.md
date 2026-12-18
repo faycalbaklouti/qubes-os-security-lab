@@ -1,42 +1,101 @@
-# End-to-end proof: QubesOS/qubes-core-admin-client fix for QubesOS/qubes-issues#10313
+# qubes-core-admin-client: an audio qube with a narrow events policy keeps a stale qube ID, and the fix renews it (qubes-issues#10313)
 
-When `EventsDispatcher` property caching is enabled, runtime Xen properties (`xid`, `stubdom_xid`, `stubdom_uuid`, `start_time`) cached while a qube is halted stay stale across `domain-start` and `domain-shutdown` if `property-reset:*` events are not delivered (as in a least-privilege AudioVM policy). `stubdom_uuid` also stays stale in dom0 because `qubesd` never emits `property-reset:stubdom_uuid`.
+An audio qube that may receive only a few event types gave no audio to a qube it serves. Its `qvm-start-daemon` kept the Xen ID cached while that qube was halted, saw `-1` when the qube started, and skipped the audio connection. With the fix, the daemon read the live ID, connected audio, and did the same again after the qube restarted with a new ID. The runs were on Qubes OS 4.3.2 running nested under KVM. The logs are [`10313-before-stock.log`](10313-before-stock.log) and [`10313-after-and-regression.log`](10313-after-and-regression.log).
 
-## Environment and versions
+The issue is [QubesOS/qubes-issues#10313](https://github.com/QubesOS/qubes-issues/issues/10313). No pull request was opened for this fix. Since 14 December 2026 the audit sends only security fixes upstream, so this one stays in this tracker.
 
-- Environment: private nested Qubes OS 4.3.2 lab (**KSM on at L0**, `mem-merge=on`), real AudioVM qube (`fedora-44-xfce`, `service.audiovm=1`, `qubes-audio-daemon-4.3.20-1.fc44.x86_64`) with the least-privilege `admin.Events` policy from `#10313` comment 2 (`+domain-start`, `+domain-stopped`, `+domain-shutdown`, `+connection-established`, plus `admin.vm.property.GetAll`) and a halted non-disposable AppVM client (`audiovm` set to the AudioVM).
-- dom0 `boot_id`: `b654d481-6991-4d8e-8946-953d54842474`
-- dom0 kernel: `6.18.64-1.qubes.fc41.x86_64`, Xen `4.19.6`
-- Stock AudioVM packages: `python3-qubesadmin-4.3.36-1.fc44.noarch`, `qubes-core-admin-client-4.3.36-1.fc44.noarch`, `qubes-audio-daemon-4.3.20-1.fc44.x86_64`
-- Patched packages tested:
-  - AudioVM (Fedora 44): `python3-qubesadmin-4.3.36-1.if8fix2.fc44.noarch`, `qubes-core-admin-client-4.3.36-1.if8fix2.fc44.noarch`
-  - dom0 (Fedora 41): `python3-qubesadmin-4.3.36-1.if8fix2.fc41.noarch`, `qubes-core-admin-client-4.3.36-1.if8fix2.fc41.noarch`
-- PR target branch: `QubesOS/qubes-core-admin-client` `main` (`9bd168a0688eb48ff711a45994b393adcb1d9945`); unit tests and `pylint` ran directly on `main` + `fix2-10313-main.patch` (`dfa52512719c`).
+## What breaks
 
-## Before / After summary
+With property caching in `EventsDispatcher` enabled, runtime Xen properties cached while a qube is halted go stale. These properties are:
 
-| Check | Stock `4.3.36-1.fc44` | Patched `4.3.36-1.if8fix2.fc44` |
-|---|---|---|
-| Start halted AppVM after AudioVM `qvm-start-daemon --all --watch` | `Skipping AUDIO start: invalid XID (-1)` (actual `xid=14`), no `pacat-simple-vchan` | `Starting AUDIO`, `pacat-simple-vchan -l 25 <client>` connected (actual `xid=25`) |
-| 440 Hz PCM audio captured in AudioVM (`auto_null.monitor`) | `peak=0 nonzero=0` (broken) | `peak=14999 nonzero=173636` (working) |
-| Restart client AppVM (new Xen XID `26`, was `25`) | Broken (stale XID) | Old `pacat` cleaned up (`count: 0`), new `pacat-simple-vchan -l 26` started, `peak=14999 nonzero=170076` |
+- `xid`
+- `stubdom_xid`
+- `stubdom_uuid`
+- `start_time`
+
+They stay stale across a start and a shutdown of the qube if the `property-reset:*` events are not delivered. A least-privilege policy for the audio qube filters those events out. In dom0, `stubdom_uuid` also stays stale, because qubesd never emits `property-reset:stubdom_uuid`.
+
+## Result
+
+The client is a halted AppVM whose `audiovm` is the audio qube. In the audio qube, `qvm-start-daemon --all --watch` runs, and the client is started.
+
+### Starting the client
+
+| Build | Result |
+|---|---|
+| Stock `4.3.36-1.fc44` | `Skipping AUDIO start: invalid XID (-1)`, while the actual ID was `xid=14`. No `pacat-simple-vchan` ran. |
+| Patched `4.3.36-1.if8fix2.fc44` | `Starting AUDIO`, and `pacat-simple-vchan -l 25 <client>` connected, with the actual `xid=25`. |
+
+### A 440 Hz tone from the client, captured in the audio qube
+
+The capture used the `auto_null.monitor` source.
+
+| Build | Result |
+|---|---|
+| Stock | `peak=0 nonzero=0`, so no audio arrived |
+| Patched | `peak=14999 nonzero=173636`, so audio arrived |
+
+### Restarting the client, which gets the new Xen ID `26` instead of `25`
+
+| Build | Result |
+|---|---|
+| Stock | still broken, with the stale ID |
+| Patched | The old `pacat` was cleaned up (`count: 0`), and a new `pacat-simple-vchan -l 26` started, with `peak=14999 nonzero=170076`. |
 
 ## Regression checks
 
-- **R1 (second start/stop cycle with new XID):** Shutting down the client stops `pacat-simple-vchan` (`count: 0`); starting it again with new `xid=26` launches `pacat-simple-vchan -l 26` and delivers `peak=14999 nonzero=170076`.
-- **R2 (dom0 fc41 RPM cache lifecycle):** `domain-paused` and `domain-unpaused` keep `xid=26` cached; `domain-shutdown` and `domain-start` drop `xid`, `stubdom_xid`, `stubdom_uuid`, and `start_time` while keeping `audiovm` cached, and reading `vm.xid` fetches live `26`.
-- **Unit tests & lint (on `main`):** New test `test_power_events_invalidate_runtime_properties` fails on unmodified `main` (`9bd168a0`) and passes with the fix (`80 passed` across `tests/events.py` and `tests/app.py`, excluding `test_014_run_service_prefix_data` which fails identically on unmodified `main` without a PTY; `pylint 10.00/10`).
+- A second start and stop with a new ID. Shutting down the client stops `pacat-simple-vchan` (`count: 0`). Starting it again with the new `xid=26` launches `pacat-simple-vchan -l 26`. That delivers `peak=14999 nonzero=170076`.
+- Unit tests and lint on `main`. The new test `test_power_events_invalidate_runtime_properties` fails on unmodified main at `9bd168a0` and passes with the fix. The test files `tests/events.py` and `tests/app.py` pass. Together they give `80 passed`, and pylint gives `10.00/10`.
+- One test was left out of that run, `test_014_run_service_prefix_data`. It fails in the same way on unmodified `main` when no terminal (PTY) is attached.
 
-## What was not covered
+The cache in dom0 was checked with the patched Fedora 41 RPM:
 
-- Physical PCI audio controller passthrough into `sys-audio` (nested lab has no PCI audio device; verified via PipeWire `qubes-sink` / `auto_null.monitor`).
-- Installing a `main` (4.4 devel) RPM directly on Qubes 4.3.2 (blocked by `Conflicts: qubes-core-dom0 < 4.4.1`; tested via native fc44 and fc41 RPMs built from `release4.3` with the identical invalidation logic, plus unit/pylint verification on `main`).
-- Live HVM `stubdom_uuid` end-to-end boot (nested HVM boot was skipped; `stubdom_uuid` invalidation was verified in unit tests and in live dom0 `EventsDispatcher` cache lifecycle R2).
+| Event in dom0 | What happens to the cache |
+|---|---|
+| `domain-paused`, `domain-unpaused` | `xid=26` stays cached |
+| `domain-shutdown`, `domain-start` | `xid`, `stubdom_xid`, `stubdom_uuid` and `start_time` are dropped, and `audiovm` stays cached |
+
+After that, reading `vm.xid` fetches the live `26`.
+
+## Environment
+
+- Qubes OS 4.3.2 running nested under KVM, in a private test system. KSM was on in the KVM host (`mem-merge=on`). The audio checks count samples and measure no timing or memory.
+- The dom0 boot_id was `b654d481-6991-4d8e-8946-953d54842474`.
+- dom0 ran kernel `6.18.64-1.qubes.fc41.x86_64` and Xen `4.19.6`.
+- The audio qube is a real AudioVM on `fedora-44-xfce`, with `service.audiovm=1`. It has `qubes-audio-daemon-4.3.20-1.fc44.x86_64`.
+- The client is a halted, non-disposable AppVM.
+
+The `admin.Events` policy of the audio qube is the least-privilege one from the second comment on the issue. It allows these events:
+
+- `+domain-start`
+- `+domain-stopped`
+- `+domain-shutdown`
+- `+connection-established`
+
+It also allows `admin.vm.property.GetAll`.
+
+The packages:
+
+- Stock, in the audio qube: `python3-qubesadmin-4.3.36-1.fc44.noarch` and `qubes-core-admin-client-4.3.36-1.fc44.noarch`.
+- Patched, in the audio qube (Fedora 44): `python3-qubesadmin-4.3.36-1.if8fix2.fc44.noarch` and `qubes-core-admin-client-4.3.36-1.if8fix2.fc44.noarch`.
+- Patched, in dom0 (Fedora 41): `python3-qubesadmin-4.3.36-1.if8fix2.fc41.noarch` and `qubes-core-admin-client-4.3.36-1.if8fix2.fc41.noarch`.
+
+The fix is meant for the `main` branch of QubesOS/qubes-core-admin-client, at `9bd168a0688eb48ff711a45994b393adcb1d9945`. The unit tests and pylint ran directly on main plus [`fix2-10313-main.patch`](fix2-10313-main.patch). That patch is commit `dfa52512719c`.
+
+## Not covered
+
+- An audio controller passed through to `sys-audio`. The test system has no PCI audio device, so the checks used the PipeWire `qubes-sink` and `auto_null.monitor`.
+- A `main` (4.4 development) RPM on Qubes OS 4.3.2, which `Conflicts: qubes-core-dom0 < 4.4.1` blocks. The test used Fedora 44 and Fedora 41 RPMs built from `release4.3` with the same invalidation logic. The unit tests and `pylint` ran on `main`.
+- A live boot of an HVM with a stubdomain, to show `stubdom_uuid` end to end. The unit tests and the live dom0 cache check above cover the `stubdom_uuid` invalidation.
 
 ## Files
 
-- `10313-before-stock.log`: verbatim stock `4.3.36-1.fc44` AudioVM failure (`invalid XID (-1)`, `peak=0`)
-- `10313-after-and-regression.log`: verbatim patched `4.3.36-1.if8fix2.fc44` Run 1 (`xid=25`, `peak=14999`), Run 2 restart (`xid=26`, `peak=14999`), and dom0 fc41 RPM R2 check
-- `fix2-tests-on-main.log`: new test failing on unmodified `main` (`9bd168a0`)
-- `fix2-tests-pylint.log`: `tests/events.py` + `tests/app.py` + `pylint 10.00/10` on the PR branch
-- `fix2-10313-main.patch`: unsigned commit against `main` (`9bd168a0`)
+- [`10313-before-stock.log`](10313-before-stock.log): the stock failure.
+- [`10313-after-and-regression.log`](10313-after-and-regression.log): the two patched runs and the dom0 cache check.
+- [`fix2-tests-on-main.log`](fix2-tests-on-main.log): the new test, failing on unmodified main.
+- [`fix2-tests-pylint.log`](fix2-tests-pylint.log): the two test files and `pylint 10.00/10` on the fixed branch.
+- [`fix2-10313-main.patch`](fix2-10313-main.patch): the unsigned commit against main at `9bd168a0`.
+
+Models used: tests by a model that the test record doesn't name, text of this page by Claude Opus 5.5, review by GPT 6.3 Astra.
+
+Written with AI assistance.

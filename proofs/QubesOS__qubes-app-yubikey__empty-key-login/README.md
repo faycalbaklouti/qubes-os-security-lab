@@ -1,19 +1,14 @@
-# qubes-app-yubikey: yk-auth accepts logins when the key file is empty or invalid (end-to-end proof)
+# qubes-app-yubikey: yk-auth accepts logins when the key file is empty or invalid
 
-`yk-auth` grants the login with no YubiKey when `yk-secret-key.hex` is still the shipped comment-only file or holds a key that isn't valid hex, and the NitroKey3 path does the same for an invalid `nk-hotp-secret` when the USB qube prints `00000000`. The patch (upstream `da8f9e3` + `f4dd1e1`, 4 lines) denies those cases; valid setups keep working.
+In dom0, the YubiKey check let a login through without any token when the key file was still the shipped comment-only file, or when it held a key that isn't valid hex. The NitroKey3 path did the same for an invalid secret when the USB qube printed `00000000`. The 4-line patch denies those cases. Valid setups still work. The test drove the check through a dedicated PAM service, with stand-ins for the token in a qube. The runs were on Qubes OS 4.3.2 on physical hardware, and the full log is [`run.log`](run.log).
 
-## Environment
-
-- Real hardware, Qubes OS 4.3.2, Xen 4.19.6, dom0 kernel 6.18.64-1, qubes-core-dom0 4.3.53, PAM 1.6.1, OpenSSL 3.2.6 (all in `run.log`).
-- Before: the shipped `qubes-yubikey-dom0-1.3.1-1.fc41.noarch.rpm` from `yum.qubes-os.org/r4.3/current`, installed with its signature checked (key `1c3d9b627f3fada4`). `/usr/bin/yk-auth` sha256 `890efd49...`; a build of `da8f9e3` with the package's spec gives the same file.
-- After: `qubes-yubikey-dom0-1.3.1-1.e2epatched.fc41` built from `f4dd1e1` with `rpm_spec/qubes-yubikey-dom0.spec.in`, installed over it with `dnf`. `/usr/bin/yk-auth` sha256 `abef54af...`.
-- PAM: a dedicated test service `/etc/pam.d/e2e-k1a-yktest` (`auth include yubikey`, `auth required pam_deny.so`, `account required pam_permit.so`), exercised with `pamtester 0.1.2`. `system-auth`, `login`, `lightdm` and the screen locker were not touched.
-- Token qube: a throwaway Fedora 44 qube named in `/etc/qubes/yk-keys/vm`. No physical YubiKey or NitroKey: `usb-qube-standin-setup.sh` installs a `ykchalresp` stand-in (HMAC-SHA1 of the challenge with the test key, error when "unplugged") and a `nitropy` stand-in (HOTP-SHA256, 8 digits, or a fixed reply). These are what dom0's `yk-auth` talks to through `qvm-run`.
-- KSM: off in dom0 (`/sys/kernel/mm/ksm/run` = 0); nothing in this test depends on it.
+The fix is [QubesOS/qubes-app-yubikey#25](https://github.com/QubesOS/qubes-app-yubikey/pull/25), opened on 12 December 2026, and its description links this page. The patch tested here is upstream `da8f9e3` plus `f4dd1e1`.
 
 ## Result
 
-| Case (no token unless noted) | 1.3.1 shipped | patched |
+The key file is `yk-secret-key.hex`, and the NitroKey secret is `nk-hotp-secret`. No token was present unless the case says so.
+
+| Case | 1.3.1 shipped | Patched |
 |---|---|---|
 | Y1 shipped key file | granted | denied |
 | Y2 key `abc` | granted | denied |
@@ -26,18 +21,49 @@
 | N2 invalid NitroKey secret, no reply | denied | denied |
 | N3/N4 valid NitroKey secret, right OTP (dom0 counter 1 -> 2) | granted | granted |
 | N5 valid NitroKey secret, wrong OTP | denied | denied |
-| CLI: `echo -n anything \| /usr/bin/yk-auth` with the shipped key file | exit 0 | exit 1 |
 
-dom0 was restored afterwards: both packages removed, the test PAM service and `/etc/qubes/yk-keys` deleted, `rpm -qa` and the checksums of `/etc/pam.d` identical to the state before the test (end of `run.log`).
+`echo -n anything | /usr/bin/yk-auth` with the shipped key file exits 0 with 1.3.1 and exits 1 with the patch.
+
+Both packages were removed afterwards, and the test PAM service and `/etc/qubes/yk-keys` were deleted. The end of the log shows that `rpm -qa` and the `/etc/pam.d` checksums matched their pre-test values.
+
+## Environment
+
+- Qubes OS 4.3.2 on physical hardware, Xen 4.19.6, dom0 kernel 6.18.64-1, qubes-core-dom0 4.3.53, PAM 1.6.1 and OpenSSL 3.2.6, all recorded in `run.log`.
+- KSM was off in dom0 (`/sys/kernel/mm/ksm/run` = 0). Nothing in this test depends on timing or memory accounting.
+
+The two packages:
+
+- Before: the shipped `qubes-yubikey-dom0-1.3.1-1.fc41.noarch.rpm` from `yum.qubes-os.org/r4.3/current`. It was installed with its signature checked, with the key `1c3d9b627f3fada4`.
+- Its `/usr/bin/yk-auth` has the sha256 `890efd49...`. A build of `da8f9e3` with the package's spec gives the same file.
+- After: `qubes-yubikey-dom0-1.3.1-1.e2epatched.fc41`, built from `f4dd1e1`. The build used `rpm_spec/qubes-yubikey-dom0.spec.in`, and `dnf` installed it over the shipped package.
+- Its `/usr/bin/yk-auth` has the sha256 `abef54af...`.
+
+### PAM
+
+The dedicated PAM service contained:
+
+- `auth include yubikey`
+- `auth required pam_deny.so`
+- `account required pam_permit.so`
+
+`pamtester 0.1.2` exercised it. The PAM files `system-auth` and `login` were not touched. Neither were `lightdm` and the screen locker.
+
+### Token qube
+
+The token qube is a throwaway Fedora 44 qube, named in `/etc/qubes/yk-keys/vm`. No physical YubiKey or NitroKey was used. Instead, [`usb-qube-standin-setup.sh`](usb-qube-standin-setup.sh) installs two stand-ins in that qube. dom0's `yk-auth` talks to them through `qvm-run`:
+
+- a `ykchalresp` stand-in, which answers the HMAC-SHA1 of the challenge with the test key, or an error when "unplugged";
+- a `nitropy` stand-in, which answers an 8-digit HOTP-SHA256, or a fixed reply.
 
 ## Files
 
-- `run.sh`: the whole test (install, cases, swap, restore). Run in dom0 as root under `flock /root/e2e/LOCK`.
-- `run.log`: its output.
-- `usb-qube-standin-setup.sh`: the token stand-ins in the USB-role qube.
-- `setup-attempts/`: two earlier runs with test-setup mistakes, kept for transparency: the first appended the qube name to the shipped `vm` file instead of replacing `sys-usb`, the second had an `ykchalresp` stand-in that needed `openssl`, which the qube doesn't have. Both made the valid-token cases fail in both builds; the fail-open cases were the same as in the final run.
+- [`run.sh`](run.sh): the whole test, with install, cases, swap and restore. It runs in dom0 as root under `flock /root/e2e/LOCK`.
+- [`run.log`](run.log): its output.
+- [`usb-qube-standin-setup.sh`](usb-qube-standin-setup.sh): the token stand-ins in the USB-role qube.
+- [`patch/0001-yk-auth-refuse-login-when-the-key-cannot-be-used.patch`](patch/0001-yk-auth-refuse-login-when-the-key-cannot-be-used.patch): the patch exactly as tested, for `git am`.
+- [`traces.md`](traces.md): the full traces of the runs, as quoted in the submission.
 
-`patch/0001-yk-auth-refuse-login-when-the-key-cannot-be-used.patch`: the patch exactly as tested (applies with `git am`). `traces.md`: the full traces of the runs, as quoted in the submission.
+[`setup-attempts/`](setup-attempts/) contains two runs with setup errors. The first added the qube name to the shipped `vm` file instead of replacing `sys-usb`. The second had a `ykchalresp` stand-in that needed `openssl`, which the qube doesn't have. In both, the cases with a valid token failed with both builds. Logins without a token succeeded in the same cases as in the final run.
 
 <!-- models: QubesOS/qubes-app-yubikey#25 -->
 ## Models used for each step of QubesOS/qubes-app-yubikey#25
@@ -53,3 +79,7 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | text | PR body by Claude Opus 5.5 through prose_writer.py (clean context, MODEL.txt claude-opus-5-5); cuts by GPT 6.3 Astra in two rounds; FACTS.md, disclosure sentence and the four recorded post-cut changes by this lane (Claude Opus 5.5) |
 | kind judgement | [bug:mid]: SEC-KIND-SWEEP-20261214 (GPT 6.3 Astra with Gemini 4 Neon fallback) and SEC-KIND-XFAM (Claude Opus 5.5) both 'stays bug'; re-checked by Claude Opus 5.5 in this lane's plan round with GPT 6.3 Astra as critic |
 <!-- /models: QubesOS/qubes-app-yubikey#25 -->
+
+Models used: text of this page by Claude Opus 5.5, review by GPT 6.3 Astra, other steps as in the table above.
+
+Written with AI assistance.
