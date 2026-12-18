@@ -422,11 +422,15 @@ _IP_SHAPES = (re.compile(r'(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?!\w|\.\d)'), publi
 
 
 def _global_ip(m):
+    raw = m.group(0)
+    # public_scan.IPV6 can take the colon after an address. It is trimmed as public_scan.py and work_mirror.py trim it,
+    # and kept after the placeholder.
+    colon = ':' if raw.endswith(':::') or (raw.endswith(':') and not raw.endswith('::')) else ''
     try:
-        ip = ipaddress.ip_address(m.group(0))
+        ip = ipaddress.ip_address(raw.removesuffix(colon))
     except ValueError:
-        return m.group(0)
-    return '<public-ip>' if ip.is_global and not ip.is_multicast else m.group(0)
+        return raw
+    return '<public-ip>' + colon if ip.is_global and not ip.is_multicast else raw
 
 
 # Networks that every such setup shares (Qubes' qube networks, QEMU's user network, the default libvirt and Docker

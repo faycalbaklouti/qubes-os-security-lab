@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-18 08:17 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-18 08:36 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -39,7 +39,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `COMMENTS-20261214` | 2026-12-16 16:54 | yes |  | COMMENTS-20261214: comments by others on GitHub threads we contributed to |
 | `COMMUNITY-SEC-DRAFT` | 2026-12-17 03:16 | yes |  | COMMUNITY-SEC-DRAFT: reports of six security findings in three community projects |
 | `CORRECTIONS-20261217` | 2026-12-17 02:09 | yes |  | CORRECTIONS-20261217: four texts behind the facts |
-| `COUNCIL` | 2026-12-18 08:13 | no |  |  |
+| `COUNCIL` | 2026-12-18 08:35 | no |  |  |
 | `COVERAGE-A1-UNLISTED-20261217` | 2026-12-17 22:56 | yes |  | COVERAGE-A1-UNLISTED-20261217: the three repositories without a PLAN.md line |
 | `COVERAGE-A1-UNLISTED-20261217-ver` | 2026-12-17 23:07 | yes |  | COVERAGE-A1-UNLISTED-20261217-ver: independent verification of COVERAGE-A1-UNLISTED-20261217 |
 | `COVERAGE-GAPS-20261214` | 2026-12-16 16:54 | no |  |  |
@@ -62,7 +62,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `DISCLOSURE-REVIEW-20261217` | 2026-12-17 03:39 | yes |  | SUMMARY: DISCLOSURE-REVIEW-20261217 |
 | `DOCS-999-ROOTCAUSE` | 2026-12-16 16:54 | yes |  | DOCS-999-ROOTCAUSE: new tracker page on the #999 duplication |
 | `DOCS-ADV-01` | 2026-12-16 16:54 | yes |  | DOCS-ADV-01: rewrite of 22 tracker pages (active isolation reports, community VPN audits, retracted reports) |
-| `DOCS-ADV-01-A2` | 2026-12-18 08:03 | no |  |  |
+| `DOCS-ADV-01-A2` | 2026-12-18 08:35 | yes |  | DOCS-ADV-01-A2: 14 tracker pages rewritten and brought to 18 December 2026 |
 | `DOCS-ADV-02-1` | 2026-12-16 16:54 | yes |  | DOCS-ADV-02-1: rewrite of the 22 outside-threat-model advisory pages |
 | `DOCS-ADV-02-2` | 2026-12-16 16:54 | no |  |  |
 | `DOCS-ADV-02-2-A2` | 2026-12-18 04:38 | yes |  | DOCS-ADV-02-2-A2: rewrite of advisories 24 to 45 in folder 02 |
@@ -70,7 +70,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `DOCS-FRONT` | 2026-12-16 16:54 | yes |  | DOCS-FRONT: rewrite of the tracker front pages |
 | `DOCS-PAGES` | 2026-12-16 16:54 | no |  |  |
 | `DOCS-PAGES-A2` | 2026-12-18 03:45 | yes |  | DOCS-PAGES-A2: rewrite of 24 tracker pages |
-| `DOCS-PATCHES-1-A2` | 2026-12-18 06:25 | no |  |  |
+| `DOCS-PATCHES-1-A2` | 2026-12-18 08:22 | yes |  | DOCS-PATCHES-1-A2: rewrite of the 23 patch-note pages |
 | `DOCS-PATCHES-2-A2` | 2026-12-18 06:36 | no |  |  |
 | `DOCS-PROOFS-01` | 2026-12-16 16:54 | no |  |  |
 | `DOCS-PROOFS-01-A2` | 2026-12-18 03:01 | yes |  | DOCS-PROOFS-01-A2: 26 proof READMEs rewritten |
@@ -119,8 +119,8 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-11352-ORDER-ver` | 2026-12-16 16:54 | yes |  | EXP-11352-ORDER-ver: independent adversarial verification of EXP-11352-ORDER |
 | `EXP-11369-SIDECHAN` | 2026-12-16 16:54 | yes |  | EXP-11369-SIDECHAN Summary: Defensive Demonstrations and Measurements for QubesOS/qubes-issues#11369 |
 | `EXP-COV-PUB` | 2026-12-16 16:54 | yes |  | EXP-COV-PUB: coverage page for the 12 Dec uncovered-territory audits |
-| `EXP-INPUT-DIV-DOM0-TOOLS-20261218` | 2026-12-18 07:38 | no |  |  |
-| `EXP-INPUT-DIV-WM-20261218` | 2026-12-18 07:04 | no |  |  |
+| `EXP-INPUT-DIV-DOM0-TOOLS-20261218` | 2026-12-18 08:33 | yes |  | EXP-INPUT-DIV-DOM0-TOOLS-20261218: dom0 input diversion without overlays |
+| `EXP-INPUT-DIV-WM-20261218` | 2026-12-18 08:31 | yes |  | EXP-INPUT-DIV-WM-20261218 Summary: Dom0 Window Managers & Desktop Components Input-Diversion Audit |
 | `EXP-INPUT-DIV-XORG-X11-20261218` | 2026-12-18 07:04 | no |  |  |
 | `EXP-U1` | 2026-12-16 16:54 | yes |  | EXP-U1: dom0 update and template ingestion (Qubes OS 4.3.2) |
 | `EXP-U1-sub` | 2026-12-16 16:54 | yes |  | EXP-U1-sub: judge, maintainer-view review and submission of EXP-U1-01 and EXP-U1-02 |
@@ -1068,7 +1068,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `RETITLE-11369-20261217` | 2026-12-17 20:04 | yes |  | RETITLE-11369-20261217 |
 | `REV-1041-BEN` | 2026-12-16 16:54 | yes |  | REV-1041-BEN: answer to ben-grande's review of QubesOS/qubes-core-admin#1041 |
 | `REV-1438-FIXCHECK-20261217` | 2026-12-17 22:38 | yes |  | REV-1438-FIXCHECK-20261217 — Independent Round-5 Fix Check for QubesOS/qubes-linux-kernel#1438 |
-| `REV-1438-MARMAREK-INTEG-20261218` | 2026-12-18 08:03 | no |  |  |
+| `REV-1438-MARMAREK-INTEG-20261218` | 2026-12-18 08:30 | no |  |  |
 | `REV-1438-MARMAREK-TEST-20261217` | 2026-12-17 23:23 | yes |  | REV-1438-MARMAREK-TEST-20261217: proof page models fix (resume of 23:16 UTC) |
 | `REV-193-MARMAREK` | 2026-12-16 16:54 | no |  |  |
 | `REV-193-MARMAREK-A2` | 2026-12-16 19:23 | yes |  | REV-193-MARMAREK-A2: summary |

@@ -86,6 +86,26 @@ class ScrubTest(unittest.TestCase):
         self.assertEqual(ops_sync.scrub(text, "ops/tools/x.py"), "\\b<public-ip>\\b and " + qube + " and \\b<public-ip>\\b")
         self.assertEqual(ops_sync.scrub(text, "skills/x/SKILL.md"), text)
 
+    def test_an_address_before_a_colon_goes_with_the_colon_kept_and_the_scan_agrees(self):
+        # After \b or \n only the exact pass sees an IPv6 address: SCRUB_ADDR's rule wants no letter before one.
+        v6, prefix = ":".join(("2a00", "1", "2", "3", "", "4")), ":".join(("2a00", "1", "2", "3", "", ""))
+        lines = {"\\b" + v6 + ": ok": "\\b<public-ip>: ok", "\\n" + v6 + ": ok": "\\n<public-ip>: ok",
+                 "\\b" + prefix + ": ok": "\\b<public-ip>: ok"}
+        lines.update({text: text for text in ("\\b" + ":".join(("2001", "db8", "", "1")) + ": ok",  # not global
+                                              "fe80::1: ok", "ff02::1: ok")})  # link-local, multicast
+        for text, expected in lines.items():
+            with self.subTest(text=text):
+                self.assertEqual(ops_sync.scrub(text, "ops/notes.md"), expected)
+        with tempfile.TemporaryDirectory() as repo, mock.patch.dict(os.environ, GIT_ENV):
+            os.mkdir(os.path.join(repo, "ops"))
+            with open(os.path.join(repo, "ops", "notes.md"), "w", encoding="utf-8") as fh:
+                fh.write("".join(ops_sync.scrub(text, "ops/notes.md") + "\n" for text in lines))
+            for args in (("init", "-q"), ("add", "-A"), ("commit", "-qm", "t")):
+                git("-C", repo, *args)
+            p = RUN([sys.executable, public_scan.__file__, "--repo", repo, "--ref", "HEAD", "--path", "ops/"],
+                    capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual((p.returncode, p.stdout), (0, ""), p.stderr)
+
     def test_email_allow_list_needs_a_label_boundary(self):
         self.assertEqual(ops_sync.scrub("write to " + AT.join(("a", "not" + "example.com")), "ops/x.md"), "write to <email>")
         kept = "write to " + AT.join(("devel", "lists.example.org"))
@@ -527,7 +547,8 @@ class DropPrivateTest(unittest.TestCase):
                 "- [2026-01-07] We mailed the Example security team today and asked for a CVE id.\n",
                 "- [2026-01-08] Reports go to the security team alone.\n",
                 "- [2026-01-09] Our patch got a public list reply: https://lists.example.org/archives/devel/2026-01/msg00007.html\n",
-                f"- [2026-01-10] Our report to {address} already said the bug is public.\n"]
+                f"- [2026-01-10] Our report to {address} already said the bug is public.\n",
+                "- [2026-01-15] Our note to the security team stated the issue is public.\n"]
         self.assertEqual(ops_sync.drop_private("".join(out + stay), []), ("".join(stay), len(out)))
 
     def test_an_answer_given_in_private_stays_out_whoever_gave_it(self):

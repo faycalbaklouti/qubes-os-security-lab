@@ -1,6 +1,9 @@
-"""Tests for work_sync.py's address scrub by kind, the scan before each push and the exclusion list, through main() on
-the local tracker that test_work_sync_frozen.py builds. Every address, token and path here is made up and joined at run
-time, so that this file scans and scrubs clean when it is published."""
+"""Tests for work_sync.py's address scrub by kind, the scan before each push and before any commit of a run, the stop on
+a commit that another tool left unpushed, UNDO and the exclusion list, on the local tracker that test_work_sync_frozen.py
+builds. Every address, token and path here is made up and joined at run time, so that this file scans and scrubs clean
+when it is published."""
+import contextlib
+import io
 import json
 import os
 import pathlib
@@ -57,6 +60,13 @@ class WorkSyncScanTest(Tracker):
         self.publish({"work/README.md": work_sync.README, "work/LANE-A/NOTES.md": "genuine work\n",
                       "work/LANE-X/SUMMARY.md": "an older copy\n"})
         return ["LANE-X/SUMMARY.md  # a made-up reason"]
+
+    def commit_of_another_tool(self):
+        """A commit that another tool made in the tracker checkout and left unpushed; returns its id as git prints it."""
+        write(self.trk, "notes/other-tool.md", "made-up notes of another tool\n")
+        for args in (("add", "-A"), ("commit", "-qm", "another tool's commit, not pushed")):
+            git("-C", self.trk, *args)
+        return git("-C", self.trk, "rev-parse", "HEAD")
 
     def test_a_public_address_goes_in_every_form_a_lane_writes_it_in(self):
         forms = {  # a line of a lane file, and the line that work/ gets
@@ -202,20 +212,107 @@ class WorkSyncScanTest(Tracker):
         self.assertEqual(git("-C", self.trk, "rev-parse", "HEAD"), git("-C", self.trk, "rev-parse", "origin/main"))
         self.assertRegex(out, r"(?m)^WORK-SYNC-FAIL gate \(work/ restored\): ")
 
-    def test_a_refused_push_of_a_run_that_only_removes_paths_keeps_a_commit_another_tool_left_unpushed(self):
+    def test_a_run_that_only_removes_paths_passes_the_scan_before_it_commits_them(self):
+        exclusions, lab, ahead = self.only_removal(), self.remote, []
+
+        def noting_the_scan(cmd, inp=None, timeout=300):
+            """The lab host, noting how many commits the checkout holds ahead of its origin as the scan starts."""
+            if cmd == work_sync.GATE_SCAN:
+                ahead.append(git("-C", self.trk, "rev-list", "--count", "origin/main..HEAD").strip())
+            return lab(cmd, inp, timeout)
+        write(self.tmp, "push.py", PUSH_AHEAD.format(trk=self.trk))
+        self.remote = noting_the_scan
+        try:
+            rc, out = self.run_with(exclusions)
+        finally:
+            del self.remote
+        self.assertEqual((rc, ahead), (0, ["0"]), out)  # one scan, with the run's own commit not made yet
+        self.assertRegex(out, r"(?m)^WORK-SYNC-SCAN scanned 0 text files under work/ at [0-9a-f]{40}: 0 hits$")
+
+    def test_a_hit_in_a_file_that_a_run_changes_beside_a_removal_stops_the_run_at_the_scan(self):
         exclusions, seen = self.only_removal(), os.path.join(self.tmp, "seen")
         head = self.head()
-        write(self.trk, "notes/other-tool.md", "made-up notes of another tool\n")
-        for args in (("add", "-A"), ("commit", "-qm", "another tool's commit, not pushed")):
-            git("-C", self.trk, *args)
-        other = git("-C", self.trk, "rev-parse", "HEAD")
+        write(self.root, "LANE-A/NOTES.md", f"seen {TOKEN} here\n")  # its published copy changes in the same run
         write(self.tmp, "push.py", REFUSE.format(trk=self.trk, seen=seen))
         rc, out = self.run_with(exclusions)
-        with open(seen, encoding="utf-8") as fh:
-            self.assertEqual(fh.read(), "2\n", out)  # that commit and the run's own, with nothing left to stage
+        self.assertEqual((rc, os.path.exists(seen), git("-C", self.trk, "status", "--porcelain"), self.head()),
+                         (1, False, "", head), out)  # the gate never ran, and work/ is as it was
+        self.assertEqual(git("-C", self.trk, "rev-parse", "HEAD"), git("-C", self.trk, "rev-parse", "origin/main"))
+        self.assertRegex(out, r"(?m)^WORK-SYNC-FAIL scan \(work/ restored\): matrix-token\twork/LANE-A/NOTES\.md:1 ")
+        self.assertNotIn(TOKEN, out)
+
+    def test_a_run_that_removes_and_changes_paths_leaves_every_change_for_the_gate_to_stage(self):
+        exclusions, seen = self.only_removal(), os.path.join(self.tmp, "seen")
+        head = self.head()
+        write(self.root, "LANE-A/NOTES.md", "newer work\n")  # its published copy changes in the same run
+        write(self.tmp, "push.py", REFUSE.format(trk=self.trk, seen=seen))
+        rc, out = self.run_with(exclusions)
+        with open(seen, encoding="utf-8") as fh:  # no commit ahead, so the gate stages both paths itself
+            self.assertEqual(fh.read(), "0\n M work/LANE-A/NOTES.md\n D work/LANE-X/SUMMARY.md\n", out)
         self.assertEqual((rc, git("-C", self.trk, "status", "--porcelain"), self.head()), (1, "", head), out)
-        self.assertEqual(git("-C", self.trk, "rev-parse", "HEAD"), other)
-        self.assertRegex(out, r"(?m)^WORK-SYNC-FAIL gate \(work/ restored\): ")
+
+    def test_a_commit_another_tool_left_unpushed_stops_the_run_before_it_changes_anything(self):
+        seen, head = os.path.join(self.tmp, "seen"), self.head()
+        other = self.commit_of_another_tool()
+        write(self.tmp, "push.py", REFUSE.format(trk=self.trk, seen=seen))
+        rc, out = self.run_with()
+        self.assertEqual((rc, os.path.exists(seen), [s for s in self.steps if s in ("rsync", "frozen")]), (1, False, []),
+                         out)  # neither the gate nor a step that writes to work/ ran
+        self.assertIn("WORK-SYNC-SKIP: the tracker checkout has unpushed commits this run did not make; nothing touched",
+                      out.splitlines())
+        self.assertEqual((git("-C", self.trk, "status", "--porcelain"), git("-C", self.trk, "rev-parse", "HEAD"),
+                          self.head()), ("", other, head), out)
+
+    def test_undo_puts_the_checkout_back_at_the_commit_the_run_recorded(self):
+        # A run that goes on records origin/main (main() stops on a commit ahead of it), so UNDO gets a record that names
+        # another commit here: the commit that another tool left unpushed stays, and only the run's own work goes.
+        start = self.commit_of_another_tool()
+        write(self.trk, git("-C", self.trk, "rev-parse", "--git-path", work_sync.START).strip(), start)
+        for args in (("rm", "-q", "work/LANE-A/NOTES.md"), ("commit", "-qm", "the run's own commit")):
+            git("-C", self.trk, *args)
+        write(self.trk, "work/README.md", work_sync.README)  # what the run's rsync wrote, not committed
+        out = io.StringIO()
+        with mock.patch.object(work_sync, "aws", side_effect=self.remote), contextlib.redirect_stdout(out):
+            rc = work_sync.failed("gate", "a made-up refusal", re.compile("(?!)"))
+        self.assertEqual((rc, git("-C", self.trk, "rev-parse", "HEAD"), git("-C", self.trk, "status", "--porcelain")),
+                         (1, start, ""), out.getvalue())
+        self.assertEqual(out.getvalue(), "WORK-SYNC-FAIL gate (work/ restored): a made-up refusal\n")
+
+    def test_undo_without_a_usable_record_fails_and_resets_nothing(self):
+        record = os.path.join(self.trk, git("-C", self.trk, "rev-parse", "--git-path", work_sync.START).strip())
+        said = "WORK-SYNC-FAIL gate (work/ NOT restored, reset the tracker checkout by hand): a made-up refusal\n"
+        codes = []
+
+        def noting(cmd, inp=None, timeout=300):
+            """The lab host, noting the exit status of each command."""
+            done = self.remote(cmd, inp, timeout)
+            codes.append(done.returncode)
+            return done
+
+        def state():
+            """HEAD, the index, and every file in work/ with its text."""
+            files = {os.path.relpath(os.path.join(d, f), self.work): open(os.path.join(d, f), encoding="utf-8").read()
+                     for d, _, names in os.walk(self.work) for f in names}
+            return git("-C", self.trk, "rev-parse", "HEAD"), git("-C", self.trk, "ls-files", "--stage"), files
+        for label, text in (("missing", None), ("empty", "")):
+            with self.subTest(record=label):
+                # What a failed run leaves: its own commit, a file it staged and changed again, and a new file in work/.
+                for args in (("reset", "-q", "--hard", "origin/main"), ("clean", "-fdq", "--", "work"),
+                             ("rm", "-q", "work/LANE-A/NOTES.md"), ("commit", "-qm", "the run's own commit")):
+                    git("-C", self.trk, *args)
+                write(self.trk, "work/LANE-B/NOTES.md", "staged work\n")
+                git("-C", self.trk, "add", "work/LANE-B/NOTES.md")
+                write(self.trk, "work/LANE-B/NOTES.md", "changed after it was staged\n")
+                write(self.trk, "work/README.md", work_sync.README)
+                if os.path.exists(record):
+                    os.remove(record)
+                if text is not None:
+                    write(self.trk, os.path.relpath(record, self.trk), text)
+                before, out = state(), io.StringIO()
+                codes.clear()
+                with mock.patch.object(work_sync, "aws", side_effect=noting), contextlib.redirect_stdout(out):
+                    rc = work_sync.failed("gate", "a made-up refusal", re.compile("(?!)"))
+                self.assertEqual((rc, [code != 0 for code in codes], out.getvalue(), state()), (1, [True], said, before))
 
     def test_a_dry_run_scans_work_as_published_and_changes_nothing(self):
         self.publish(OUTSIDE)

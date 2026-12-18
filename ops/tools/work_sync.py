@@ -43,9 +43,9 @@ STAGE = '/srv/qubes-lab/work-staging'
 # The commit the checkout is at right after the fast-forward, which main() records in a file in its git folder (never
 # pushed) under the tracker lock.
 START = 'work-sync-start'
-# Runs only after the checkout was found clean, fast-forwarded and its commit recorded, so everything it removes was
-# written by this run: the commit of a run that only removes paths (see main()) and every change in work/. A commit that
-# another tool left unpushed stays. A record that is missing or names no commit stops the reset, and the failure line
+# Runs only after the checkout was found clean, fast-forwarded, its commit recorded and no commit found ahead of
+# origin/main, so everything it removes was written by this run: the commit of a run that only removes paths (see
+# main()) and every change in work/. A record that is missing or names no commit stops the reset, and the failure line
 # says that work/ was not restored.
 UNDO = (f'cd {TRK} && start=$(cat "$(git rev-parse --git-path {START})") && git reset -q --hard "$start"'
         f' && git clean -fdq -- work')
@@ -201,6 +201,12 @@ def main():
                f' && git rev-parse --verify HEAD > "$(git rev-parse --git-path {START})"').returncode:
             print('WORK-SYNC-FAIL: could not fast-forward the tracker checkout or record its commit', flush=True)
             return 1
+        # A commit that another tool left unpushed would go out with this run's push, and the scan reads only what the
+        # run changes, so the run stops before it changes anything.
+        if aws(f'cd {TRK} && [ "$(git rev-list --count origin/main..HEAD)" = 0 ]').returncode:
+            print('WORK-SYNC-SKIP: the tracker checkout has unpushed commits this run did not make; nothing touched',
+                  flush=True)
+            return 1
         # From here on every failure puts work/ back as the fast-forward left it, a timeout or cut-short output too.
         step = 'rsync'
         try:
@@ -231,6 +237,13 @@ def main():
             if not changed:
                 print('WORK-SYNC-NOCHANGE', flush=True)
                 return 0
+            # The scan runs before this run commits anything, so no commit can carry an added or changed file past it;
+            # for a run that only removes paths it reads no file.
+            step = 'scan'
+            s = aws(GATE_SCAN, inp=own, timeout=1800)
+            if s.returncode:
+                return failed(step, s.stdout + s.stderr, mask)
+            print('WORK-SYNC-SCAN ' + mask.sub('<name>', s.stderr).strip(), flush=True)
             msg = f'work: mirror lab working data ({changed} paths changed)'
             if all(line.startswith(' D ') for line in r.stdout.splitlines()):
                 # The gate refuses to stage deletions alone, so a run that only removes paths commits them here; a
@@ -239,11 +252,6 @@ def main():
                 r = aws(f'cd {TRK} && git add -u -- work && git commit -qm {shlex.quote(msg)}')
                 if r.returncode:
                     return failed(step, r.stderr or r.stdout, mask)
-            step = 'scan'
-            r = aws(GATE_SCAN, inp=own, timeout=1800)
-            if r.returncode:
-                return failed(step, r.stdout + r.stderr, mask)
-            print('WORK-SYNC-SCAN ' + mask.sub('<name>', r.stderr).strip(), flush=True)
             step = 'gate'
             g = subprocess.run(['python3', GATE, msg], capture_output=True, text=True, timeout=3600,
                                env=dict(os.environ, TRACKER_LOCK_HELD='1'))
