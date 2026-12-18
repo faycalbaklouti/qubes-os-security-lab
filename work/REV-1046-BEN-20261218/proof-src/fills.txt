@@ -1,0 +1,41 @@
+RESULT_TABLE=| | R4.3 | R4.3 with this PR | R4.4 | R4.4 with this PR |
+|---|---|---|---|---|
+| qubesd restart until the Admin API answers, 316 qubes (40 runs per arm) | 26003 ms (25581-27464) | 25988 ms (24721-28408) | 2860 ms (2720-3002) | 2415 ms (2326-2580) |
+| qubesd restart until the Admin API answers, 116 qubes (40 runs per arm) | 4742 ms (4494-5123) | 4659 ms (4498-5232) | 1221 ms (1185-1311) | 1149 ms (1094-1296) |
+| load of qubes.xml, 316 qubes (50 loads per arm) | 2541 ms (2505-2614) | 2015 ms (1983-2069) | 935 ms (845-1203) | 472 ms (432-625) |
+| load of qubes.xml, 116 qubes (50 loads per arm) | 813 ms (777-853) | 736 ms (713-790) | 161 ms (134-233) | 100 ms (83-135) |
+| load of qubes.xml, 16 qubes (50 loads per arm) | 125 ms (116-140) | 123 ms (117-146) | 18 ms (16-24) | 17 ms (15-23) |
+@@
+R43_LAB_TABLE=| qubes | arm | restart | start | load | sorts per load | `QubesVM.__lt__` calls per load |
+|---|---|---|---|---|---|---|
+| 316 | release4.3 | 26003 (25581-27464) | 25640 (25227-27104) | 22394 (21900-23371) | 4411 | 1289295 |
+| 316 | with the fix | 25988 (24721-28408) | 25613 (24369-27996) | 22451 (21733-23587) | 1249 | 393435 |
+| 116 | release4.3 | 4742 (4494-5123) | 4450 (4226-4865) | 3761 (3548-3976) | 1611 | 171695 |
+| 116 | with the fix | 4659 (4498-5232) | 4404 (4208-4936) | 3577 (3478-4047) | 449 | 51635 |
+@@
+R43_RPM_V=`rpm -V` showed only the changed mode of `/var/run/qubes`, as before the first session
+@@
+R43_SPREAD_PARAGRAPH=With 316 qubes, the two arms don't differ beyond the run-to-run spread. The medians of single sessions were 25923
+and 26054 ms for release4.3, and 26386 and 25355 ms with the fix. Other nested labs ran on the host at the same time,
+and its load average changed between the sessions: 8.0 on average during the slowest session and 5.1 during the
+fastest (`results/lab-r43/host-load.log`). With 116 qubes, the medians are 83 ms apart, also within the spread. So on
+R4.3 a restart isn't measurably faster with the change, while the load of qubes.xml on bare metal is (below).
+@@
+R43_ENV=- R4.3 lab: Qubes OS 4.3.2 from the signed ISO Qubes-R4.3.2-x86_64.iso, installed on 18 Dec and updated from current
+  and security-testing, nested in QEMU/KVM on the same host as the R4.4 lab. The lab had 8 vCPUs and 16 GiB. KSM was
+  off on the host and in dom0, and the guest memory wasn't mergeable. dom0 had qubes-core-dom0 4.3.53-1, python3 3.13.9,
+  xen-hypervisor 4.19.6-9, libvirt-daemon-driver-libxl 10.5.0-3 and kernel 6.18.66-2, with boot_id
+  `9b659e42-b424-400b-aa95-b5a347348bb5`. dom0, sys-net and sys-usb were running. The host's load average was 3.3-13.8
+  during the sessions. sys-firewall couldn't start with 316 qubes. qubesd writes the addresses of the 309 qubes that use
+  it into one QubesDB entry. That list has 3849 bytes, and QubesDB allows 3072 bytes for one value (`QDB_MAX_DATA`).
+  The traceback and the count are in `results/lab-r43/connected-ips.txt`. This change doesn't touch that code, and main
+  has the same code. So the lab ran without sys-firewall and
+  without preloaded disposables, and the start and stop check used `vault`, which has no net qube
+  (`method/r43/prep-after-reboot.sh`).
+@@
+R44_LOAD_ENV=a new qcow2 overlay on the same R4.4 image, booted on 18 Dec with boot_id
+  `b62b7ba8-d16c-466d-a859-0de1f79a10e7`, with the same 8 vCPUs, 16 GiB and packages as above. KSM was off on the host
+  and in dom0. dom0, sys-net, sys-firewall and sys-usb were running. Both arms ran from `PYTHONPATH`, and no package
+  changed.
+@@
+DISCLOSURE=Written with AI assistance: Claude Opus 5.5 (anthropic/claude-opus-5-5) checked for duplicate work, measured and profiled qubesd, wrote the plan, the fix, its tests and the commit messages, built the packages, ran the benchmarks, the integration and unit tests and the behaviour checks, wrote this page and wrote the PR text and the reply on #855, and after the review on #1046 it ran the R4.4 loads and the R4.3 lab, updated this page and wrote the new PR text and the reply, GPT 6.3 Astra (openai/gpt-6.3-astra) reviewed the plan and the shape of tree 12a7c7a7 and cut the PR texts and the replies, no Gemini model took part, and nothing was checked by hand.

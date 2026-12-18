@@ -634,23 +634,52 @@ index 59f99e686..aa6168cf8 100644
      def test_020_attach_online_persistent(self):
          self.loop.run_until_complete(self.vm.start())
          dev_col = self.vm.devices["pci"]
+diff --git a/qubes/tests/vm/adminvm.py b/qubes/tests/vm/adminvm.py
+index 5589123b9..5e90ba32c 100644
+--- a/qubes/tests/vm/adminvm.py
++++ b/qubes/tests/vm/adminvm.py
+@@ -79,6 +79,23 @@ def test_000_init(self):
+     def test_001_property_icon(self):
+         self.assertEqual(self.vm.icon, "adminvm-black")
+ 
++    def test_002_property_virt_mode(self):
++        for guest_type, virt_mode in (("PV\n", "pv"), ("PVH\n", "pvh")):
++            with self.subTest(guest_type=guest_type), unittest.mock.patch(
++                "builtins.open", unittest.mock.mock_open(read_data=guest_type)
++            ) as mock_open:
++                self.assertEqual(self.vm.virt_mode, virt_mode)
++                self.assertEqual(
++                    mock_open.call_args.args[0], "/sys/hypervisor/guest_type"
++                )
++        for error in (FileNotFoundError, OSError):
++            with self.subTest(error=error), unittest.mock.patch(
++                "builtins.open", side_effect=error
++            ):
++                self.assertEqual(self.vm.virt_mode, "")
++        with self.assertRaises(qubes.exc.QubesPropertyValueError):
++            self.vm.virt_mode = "pvh"
++
+     def test_100_xid(self):
+         self.assertEqual(self.vm.xid, 0)
+ 
 diff --git a/qubes/vm/adminvm.py b/qubes/vm/adminvm.py
-index 0023222db..d4764fc2e 100644
+index 0023222db..9a9035010 100644
 --- a/qubes/vm/adminvm.py
 +++ b/qubes/vm/adminvm.py
-@@ -108,6 +108,15 @@ class AdminVM(LocalVM):
-         doc="True if this machine may be updated on its own.",
-     )
+@@ -189,6 +189,16 @@ def icon(self):
+         :py:meth:`PyQt4.QtGui.QIcon.fromTheme`"""
+         return "adminvm-black"
  
-+    virt_mode = qubes.property(
-+        "virt_mode",
-+        default="pv",
-+        type=str,
-+        setter=qubes.property.forbidden,
-+        doc="""Virtualisation mode, always paravirtualisation ("PV") for
-+            dom0.""",
-+    )
++    @qubes.stateless_property
++    def virt_mode(self) -> str:
++        """Virtualisation mode of dom0, as reported by the kernel in
++        ``/sys/hypervisor/guest_type``, or empty if it can't be read."""
++        try:
++            with open("/sys/hypervisor/guest_type", encoding="ascii") as file:
++                return file.read().strip().lower()
++        except OSError:
++            return ""
 +
-     devices_denied = qubes.property(
-         "devices_denied",
-         default="",
+     @property
+     def libvirt_domain(self):
+         """Libvirt object for dom0.

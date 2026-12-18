@@ -1,0 +1,5 @@
+I fixed the tables that rendered as code. The table in "Testing and verification" now has before and after columns for R4.3 and R4.4. I added timings from nested labs: qubes.xml loads on R4.4 and qubesd restarts on R4.3.2. 
+
+I'm looking for other qubesd startup costs, including frequent calls to cheap methods like `__lt__`. Each one gets its own PR.
+
+Written with AI assistance (Claude Opus 5.5 ran the new benchmarks and wrote the description edit and this reply, GPT 6.3 Astra cut both texts).

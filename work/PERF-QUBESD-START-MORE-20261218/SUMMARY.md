@@ -148,3 +148,31 @@ their text tables kept). Each body has PROOF_URL once. Upstream main was still f
 - Lab overlay /srv/e2e/pqm and its VM: removed (12:50 UTC). Bare-metal folder on amd1bm: removed (12:52 UTC).
 - Scratch clones, worktrees, RPMs and tmp under /srv/lanes/PERF-QUBESD-START-MORE-20261218: removed at the end (see
   the last lines of NOTES.md).
+
+
+## Hold fix 1 (18 Dec, 13:28-13:41 UTC, Claude Opus 5.5)
+
+skills loaded: qubes-description-quality, clear-human-communication, qubes-submission-council 13:31 UTC (qubes-code-quality not needed: no code changed).
+
+The pre-judges held entrypoints and sortkey because their folds showed summarize2.py tables inside ```text fences, the form
+ben-grande flagged on #1046 (10:14 UTC). Sortkey was also held for the test_120 clause that no other family had reviewed
+after its prose round 1. netvmloop had already been posted as QubesOS/qubes-core-admin#1049 (13:28 UTC) with the same form.
+
+| item | change | prose round | style-check | body sha256 |
+|---|---|---|---|---|
+| PERF-QUBESD-START-MORE-entrypoints (updated in place) | 3 tables to Markdown; 7 cuts taken, 4 rejected | entrypoints-pr-body round 2, clean | 0 FAIL, 1 WARN | 269a2755 |
+| PERF-QUBESD-START-MORE-sortkey (updated in place) | 1 table to Markdown; 8 cuts taken, 2 rejected; test_120 clause reviewed | sortkey-pr-body round 2, clean | 0 FAIL, 1 WARN | 3e7561a8 |
+| PERF-QUBESD-START-MORE-netvmloop-tables (new, pr-body-edit of #1049) | 1 table to Markdown; one sentence that mixed a restart and a load number reworded; all cuts rejected (posted text) | netvmloop-pr-body round 2, clean | 0 FAIL, 1 WARN | f61c6b73 |
+
+Plan: plans/PLAN-holdfix.md, plan round COUNCIL/PERF-QUBESD-START-MORE-holdfix/round-1 (gpt-6.3-astra, 3 blocking points,
+all accepted: the #1049 sentence, a check with GitHub's own renderer, a live freshness check of #1049). Each body was
+rendered with GitHub's POST /markdown (gfm). Every converted block is a table with the same columns and cells as its
+source, and the cProfile, pytest and loop-log blocks stay code (pr/*/body.*.rendered.html). #1049 at about 13:36 UTC: live
+body sha256 c105c3bd as posted, 0 comments, not edited. The item tells the executor to check that again before the edit.
+Code, bundles, trees, titles and proofs are unchanged. #1046's body is REV-1046-BEN-20261218's and was not touched; it
+probably needs the same table fix.
+
+WARN answered: S6 on each body is the one-sentence disclosure, whose form is set by the rule.
+
+Models for this step: Claude Opus 5.5 wrote the table changes, the reworded sentence, the plan and the answers (all
+assistant messages of this session claude-opus-5-5); GPT 6.3 Astra reviewed the plan and ran the cut and reader rounds.

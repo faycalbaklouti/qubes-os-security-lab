@@ -51,3 +51,14 @@ folder now also has them as suite-main.log and suite-head.log (byte-identical to
 ## Reply
 prose_writer.py (WRITER-OUT model=claude-opus-5-5) -> council REV-1046-BEN-reply round 1 (reply, gpt-6.3-astra cut +
 reader, clean) -> reply/reply.final.md = cut text minus "I used the same methods as before." (RESPONSES.md).
+## Results and texts (13:45 UTC)
+- R4.3 restart A/B done 11:29-13:24 UTC (8 sessions, 0 tracebacks, restores clean, behaviour checks identical):
+  316 qubes 26003 vs 25988 ms, 116 qubes 4742 vs 4659 ms: within the spread (session medians 25355-26386 ms at 316,
+  host load 5.1-8.0 on average per session). Lab shut down and /srv/e2e/REV-1046-BEN-20261218 removed 13:27 UTC.
+- Body: prose_writer.py twice (the second after the R4.3 result), "nested lab" -> "nested" (style-check FAIL), council
+  REV-1046-BEN-body round 1 clean (6 cuts: 4 taken, 1 with "there" restored, 1 not taken), pr/body.final.md bd31f0b5.
+- Reply: council REV-1046-BEN-reply rounds 1 and 2 clean (round 2 after the disclosure lost its semicolon), cut 2 of
+  round 2 not taken ("nested labs" fails style-check), reply/reply.final.md e00f8a48.
+- Queued: JUDGE-QUEUE/items/REV-1046-BEN-20261218-body.json (pr-body-edit) and -reply.json (comment, depends on the
+  body edit), both priority maintainer. Proof folder proof-for-publish/QubesOS__qubes-core-admin__qubesd-startup (343 files).
+- 14:0x UTC hold fix 1 of the reply: paragraph 2 points to #1049, #1050, #1051 (plan round clean, prose round 3 clean, style-check 0/0), item updated in place. skills loaded: qubes-description-quality 14:01 UTC

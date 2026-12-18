@@ -1,15 +1,20 @@
-# REV-1047-BEN-pr1047-revision: held
+# REV-1047-BEN-pr1047-revision: posted
 
-- time: 2026-12-18T12:44:10Z
+- time: 2026-12-18T14:01:30Z
 - tool: resubmit_apply.py
 - verdict: /srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/verdicts/REV-1047-BEN-pr1047-revision.json
 - PR: https://github.com/QubesOS/qubes-core-admin/pull/1047
 - body sha256: f4f0b1e2826949809be54765094faffd5cf242ccf1f42ac95177b7310e18d66e
+- new head: 93d29d8ec9affe2cfddd06ff52917add021d5023
 
-Reason: commit 01ac6e4a255db8ca1866bcc205eeecf4ba8dcc67 is authored by Ben Grande <ben@invisiblethingslab.com>, not by us; not re-signing it
+pushed signed 93d29d8ec9af (tree 6dc3a3e59e5d) and set the body
 
 Already done:
-- nothing
+- carried 1 commit(s) by others from QubesOS/qubes-core-admin#855, authors kept, signed by us as committer: 118005e76df9a7568a95df852823f6713f3bb865 (original fe4b39ea34aaa0253c4ad8a160cd2ed35e53024f)
+- rebuilt 12 signed commit(s) locally, head 93d29d8ec9affe2cfddd06ff52917add021d5023, tree 6dc3a3e59e5db40359c9ea552dc7cf385ed6e2a0
+- pushed 93d29d8ec9affe2cfddd06ff52917add021d5023 to https://github.com/faycalbaklouti/qubes-core-admin.git branch device-listing-caches (lease 52ee00ac558633a23111cd9e1b62e1ab2a24de8b)
+- PATCHed body
+- logged with log_action.sh: pushed signed 93d29d8ec9af (tree 6dc3a3e59e5d) and set the body
 
 style-check output:
 

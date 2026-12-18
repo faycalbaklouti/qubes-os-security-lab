@@ -1,0 +1,261 @@
+diff --git a/qubes/api/admin.py b/qubes/api/admin.py
+index 30e0c6794..103a17f8c 100644
+--- a/qubes/api/admin.py
++++ b/qubes/api/admin.py
+@@ -160,7 +160,7 @@ async def vm_list(self):
+             "{} class={} state={} uuid={}\n".format(
+                 vm.name, vm.__class__.__name__, vm.get_power_state(), vm.uuid
+             )
+-            for vm in sorted(domains)
++            for vm in domains
+         )
+ 
+     @qubes.api.method(
+diff --git a/qubes/app.py b/qubes/app.py
+index f1c806e9e..a0c63ff3a 100644
+--- a/qubes/app.py
++++ b/qubes/app.py
+@@ -791,10 +791,10 @@ def names(self):
+     def vms(self):
+         """Iterate over all machines
+ 
+-        vms are sorted by qid.
++        dom0 comes first, then the other qubes by name.
+         """
+ 
+-        return iter(sorted(self._dict.values()))
++        return iter(sorted(self._dict.values(), key=lambda vm: vm.sort_key))
+ 
+     __iter__ = vms
+     values = vms
+diff --git a/qubes/tests/api_admin.py b/qubes/tests/api_admin.py
+index 7f190d186..1bbb19419 100644
+--- a/qubes/tests/api_admin.py
++++ b/qubes/tests/api_admin.py
+@@ -221,6 +221,12 @@ def test_001_vm_list_single_invalid_uuid(self):
+         self.assertFalse(self.app.save.called)
+ 
+     def test_002_vm_list_filter(self):
++        vm3, vm2, backup = (
++            self.app.add_new_vm(
++                "AppVM", label="red", name=name, template="test-template"
++            )
++            for name in ("test-vm3", "test-vm2", "backup")
++        )
+         with tempfile.TemporaryDirectory() as tmpdir:
+             tmpdir = pathlib.Path(tmpdir)
+             with unittest.mock.patch(
+@@ -229,7 +235,8 @@ def test_002_vm_list_filter(self):
+             ):
+                 with (tmpdir / "admin.policy").open("w") as f:
+                     f.write("admin.vm.List * @anyvm @adminvm allow\n")
+-                    f.write("admin.vm.List * @anyvm test-vm1 allow")
++                    for name in ("test-vm1", "test-vm3", "test-vm2", "backup"):
++                        f.write(f"admin.vm.List * @anyvm {name} allow\n")
+                 mgmt_obj = qubes.api.admin.QubesAdminAPI(
+                     self.app, b"test-vm1", b"admin.vm.List", b"dom0", b""
+                 )
+@@ -241,9 +248,24 @@ def test_002_vm_list_filter(self):
+                     value,
+                     "dom0 class=AdminVM state=Running "
+                     "uuid=00000000-0000-0000-0000-000000000000\n"
+-                    f"test-vm1 class=AppVM state=Halted uuid={self.vm.uuid}\n",
++                    f"backup class=AppVM state=Halted uuid={backup.uuid}\n"
++                    f"test-vm1 class=AppVM state=Halted uuid={self.vm.uuid}\n"
++                    f"test-vm2 class=AppVM state=Halted uuid={vm2.uuid}\n"
++                    f"test-vm3 class=AppVM state=Halted uuid={vm3.uuid}\n",
+                 )
+ 
++    def test_003_vm_list_remotevm(self):
++        remotevm = self.app.add_new_vm("RemoteVM", name="backup", label="blue")
++        value = self.call_mgmt_func(b"admin.vm.List", b"dom0")
++        self.assertEqual(
++            value.splitlines()[:2],
++            [
++                "dom0 class=AdminVM state=Running "
++                "uuid=00000000-0000-0000-0000-000000000000",
++                f"backup class=RemoteVM state=Running uuid={remotevm.uuid}",
++            ],
++        )
++
+     def test_010_vm_property_list(self):
+         # this test is kind of stupid, but at least check if appropriate
+         # admin-permission event is fired
+@@ -5710,7 +5732,7 @@ def test_990_vm_unexpected_payload(self):
+         vm_mock = unittest.mock.MagicMock()
+         vm_mock.name = self.vm.name
+         vm_mock.qid = self.vm.qid
+-        vm_mock.__lt__ = lambda x, y: x.qid < y.qid
++        vm_mock.sort_key = self.vm.sort_key
+         self.app.domains._dict[self.vm.qid] = vm_mock
+         for method in methods_with_no_payload:
+             # should reject payload regardless of having argument or not
+@@ -5754,7 +5776,7 @@ def test_991_vm_unexpected_argument(self):
+         vm_mock = unittest.mock.MagicMock()
+         vm_mock.name = self.vm.name
+         vm_mock.qid = self.vm.qid
+-        vm_mock.__lt__ = lambda x, y: x.qid < y.qid
++        vm_mock.sort_key = self.vm.sort_key
+         self.app.domains._dict[self.vm.qid] = vm_mock
+         for method in methods_with_no_argument:
+             # should reject argument regardless of having payload or not
+@@ -5797,7 +5819,7 @@ def test_992_dom0_unexpected_payload(self):
+         vm_mock = unittest.mock.MagicMock()
+         vm_mock.name = self.vm.name
+         vm_mock.qid = self.vm.qid
+-        vm_mock.__lt__ = lambda x, y: x.qid < y.qid
++        vm_mock.sort_key = self.vm.sort_key
+         self.app.domains._dict[self.vm.qid] = vm_mock
+         for method in methods_with_no_payload:
+             # should reject payload regardless of having argument or not
+@@ -5831,7 +5853,7 @@ def test_993_dom0_unexpected_argument(self):
+         vm_mock = unittest.mock.MagicMock()
+         vm_mock.name = self.vm.name
+         vm_mock.qid = self.vm.qid
+-        vm_mock.__lt__ = lambda x, y: x.qid < y.qid
++        vm_mock.sort_key = self.vm.sort_key
+         self.app.domains._dict[self.vm.qid] = vm_mock
+         for method in methods_with_no_argument:
+             # should reject argument regardless of having payload or not
+@@ -5880,7 +5902,7 @@ def test_994_dom0_only_calls(self):
+         vm_mock = unittest.mock.MagicMock()
+         vm_mock.name = self.vm.name
+         vm_mock.qid = self.vm.qid
+-        vm_mock.__lt__ = lambda x, y: x.qid < y.qid
++        vm_mock.sort_key = self.vm.sort_key
+         self.app.domains._dict[self.vm.qid] = vm_mock
+         for method in methods_for_dom0_only:
+             # should reject call regardless of having payload or not
+@@ -5964,7 +5986,7 @@ def test_995_vm_only_calls(self):
+         vm_mock = unittest.mock.MagicMock()
+         vm_mock.name = self.vm.name
+         vm_mock.qid = self.vm.qid
+-        vm_mock.__lt__ = lambda x, y: x.qid < y.qid
++        vm_mock.sort_key = self.vm.sort_key
+         self.app.domains._dict[self.vm.qid] = vm_mock
+         for method in methods_for_vm_only:
+             # should reject payload regardless of having argument or not
+diff --git a/qubes/tests/app.py b/qubes/tests/app.py
+index 1b66fe222..5ed721471 100644
+--- a/qubes/tests/app.py
++++ b/qubes/tests/app.py
+@@ -200,11 +200,15 @@ def test_004_names(self):
+         self.assertCountEqual(self.vms.names(), ["testvm1", "testvm2"])
+ 
+     def test_005_vms(self):
+-        self.vms.add(self.testvm1)
++        testvm0 = qubes.tests.init.TestVM(None, None, qid=3, name="testvm0")
++        self.addCleanup(testvm0.close)
+         self.vms.add(self.testvm2)
++        self.vms.add(testvm0)
++        self.vms.add(self.testvm1)
+ 
+-        self.assertCountEqual(self.vms.vms(), [self.testvm1, self.testvm2])
+-        self.assertCountEqual(self.vms.values(), [self.testvm1, self.testvm2])
++        by_name = [testvm0, self.testvm1, self.testvm2]
++        self.assertEqual(list(self.vms.vms()), by_name)
++        self.assertEqual(list(self.vms.values()), by_name)
+ 
+     def test_006_items(self):
+         self.vms.add(self.testvm1)
+@@ -1290,6 +1294,24 @@ def test_119_remotevm_remove_pool(self):
+ 
+         self.assertNotIn("test-pool", self.app.pools)
+ 
++    def test_120_remotevm_sorted_after_dom0(self):
++        """A RemoteVM named before dom0 still sorts after it."""
++        remotevm = self.app.add_new_vm("RemoteVM", name="backup", label="blue")
++        dom0 = self.app.domains["dom0"]
++        self.assertLess(dom0, remotevm)
++        self.assertFalse(remotevm < dom0)
++        expected = [dom0, remotevm, self.appvm_alt, self.appvm, self.template]
++        self.assertEqual(list(self.app.domains), expected)
++        self.assertEqual(sorted(reversed(expected)), expected)
++
++        self.app.save()
++        app = qubes.Qubes("/tmp/qubestest.xml", offline_mode=True)
++        self.addCleanup(app.close)
++        self.assertEqual(
++            [(vm.name, vm.klass) for vm in app.domains],
++            [(vm.name, vm.klass) for vm in expected],
++        )
++
+     def test_200_remove_template(self):
+         self.app.add_new_vm(
+             "AppVM", name="test-vm", template=self.template, label="red"
+diff --git a/qubes/vm/__init__.py b/qubes/vm/__init__.py
+index d583c1901..ee257ccee 100644
+--- a/qubes/vm/__init__.py
++++ b/qubes/vm/__init__.py
+@@ -313,10 +313,15 @@ def __str__(self):
+     def __hash__(self):
+         return self.qid
+ 
++    @property
++    def sort_key(self):
++        """Key that sorts dom0 first, then the other qubes by name"""
++        return (1, self.name)
++
+     def __lt__(self, other):
+         if not isinstance(other, qubes.vm.BaseVM):
+             return NotImplemented
+-        return self.name < other.name
++        return self.sort_key < other.sort_key
+ 
+     @qubes.stateless_property
+     def klass(self):
+diff --git a/qubes/vm/adminvm.py b/qubes/vm/adminvm.py
+index 0023222db..a90f3cad8 100644
+--- a/qubes/vm/adminvm.py
++++ b/qubes/vm/adminvm.py
+@@ -35,7 +35,7 @@
+ import qubes.exc
+ import qubes.vm
+ from qubes.vm.qubesvm import _setter_denied_list, _setter_kbd_layout
+-from qubes.vm import LocalVM, BaseVM
++from qubes.vm import LocalVM
+ 
+ 
+ def _default_maxmem(self):
+@@ -146,14 +146,10 @@ def __init__(self, *args, **kwargs):
+     def __str__(self):
+         return self.name
+ 
+-    def __lt__(self, other: object):
+-        if not isinstance(other, BaseVM):
+-            return NotImplemented
++    @property
++    def sort_key(self):
+         # order dom0 before anything
+-        if not isinstance(other, AdminVM):
+-            return True
+-        assert self is other, "multiple instances of AdminVM?"
+-        return False
++        return (0, self.name)
+ 
+     @qubes.stateless_property
+     def start_time(self) -> int:
+diff --git a/qubes/vm/qubesvm.py b/qubes/vm/qubesvm.py
+index 9260c7e5b..95c2eff0a 100644
+--- a/qubes/vm/qubesvm.py
++++ b/qubes/vm/qubesvm.py
+@@ -44,7 +44,6 @@
+ import qubes.storage
+ import qubes.utils
+ import qubes.vm
+-import qubes.vm.adminvm
+ import qubes.vm.mix.net
+ from qubes.device_protocol import DeviceInterface, DeviceCategory
+ 
+@@ -1323,11 +1322,6 @@ def close(self):
+             self._libvirt_domain = None
+         super().close()
+ 
+-    def __lt__(self, other):
+-        if isinstance(other, qubes.vm.adminvm.AdminVM):
+-            return False
+-        return super().__lt__(other)
+-
+     def __xml__(self):
+         # pylint: disable=no-member
+         element = super().__xml__()

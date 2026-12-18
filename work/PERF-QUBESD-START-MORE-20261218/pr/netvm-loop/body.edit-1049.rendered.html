@@ -1,0 +1,117 @@
+<p dir="auto">The netvm loop check at load takes time that grows with the square of the number of qubes. For each qube with a netvm, qubesd looks for its netvm in <code class="notranslate">get_vms_connected_to()</code>. That call collects all downstream qubes and reads every qube's netvm at each step. With 316 qubes (300 behind sys-firewall), qubesd reads the netvm default 187,270 times per start.</p>
+<p dir="auto">The check now walks up the netvm chain from the netvm and looks for the qube there, keeping a set of visited qubes as the guivm loop checks do. The load check and the netvm and default_netvm setters all replace the same membership test with this walk. Like the old search, the walk stops at a loop that excludes the qube. With 316 qubes, this saves about 0.3 s of a 2.9 s restart. With 16 qubes, loading qubes.xml takes as long as before.</p>
+<details><summary><strong>Testing and verification</strong></summary>
+<p dir="auto">Medians in ms, with min-max:</p>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th></th>
+<th>before</th>
+<th>this PR</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>R4.4, qubesd restart until the Admin API answers, 316 qubes</td>
+<td>2901 (2790-3293)</td>
+<td>2617 (2480-2804)</td>
+</tr>
+<tr>
+<td>R4.4, import of qubesd and load of qubes.xml, 316 qubes</td>
+<td>1136 (1084-1247)</td>
+<td>857 (817-975)</td>
+</tr>
+<tr>
+<td>R4.4, same, 116 qubes</td>
+<td>456 (427-496)</td>
+<td>415 (395-498)</td>
+</tr>
+<tr>
+<td>R4.4, same, 16 qubes</td>
+<td>322 (306-352)</td>
+<td>324 (307-364)</td>
+</tr>
+<tr>
+<td>R4.3, import of qubesd and load of qubes.xml, 316 qubes</td>
+<td>4600 (4516-4957)</td>
+<td>3885 (3815-4198)</td>
+</tr>
+<tr>
+<td>R4.3, same, 116 qubes</td>
+<td>1394 (1371-1471)</td>
+<td>1305 (1282-1374)</td>
+</tr>
+<tr>
+<td>R4.3, same, 16 qubes</td>
+<td>398 (383-832)</td>
+<td>399 (379-900)</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p dir="auto">On R4.4, "before" is main <a class="commit-link" data-hovercard-type="commit" data-hovercard-url="https://github.com/QubesOS/qubes-core-admin/commit/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/hovercard" href="https://github.com/QubesOS/qubes-core-admin/commit/fb2b66d8a11b8d11ded97decce978ce9b18c6f28"><tt>fb2b66d</tt></a>. On R4.3 it is release4.3 <a class="commit-link" data-hovercard-type="commit" data-hovercard-url="https://github.com/QubesOS/qubes-core-admin/commit/d092db8bd99f77b08eefa6e63e39b3313c26db34/hovercard" href="https://github.com/QubesOS/qubes-core-admin/commit/d092db8bd99f77b08eefa6e63e39b3313c26db34"><tt>d092db8</tt></a>, onto which all three commits cherry-pick cleanly.</p>
+<p dir="auto">For the restarts, I ran Qubes OS 4.4 nested in QEMU/KVM with 8 vCPUs and 16 GiB, and KSM off on the host and in dom0. I built qubes-core-dom0 from main and from this branch with the repository's spec and installed it with rpm. The lab had 316 qubes: 300 halted AppVMs behind sys-firewall plus the 16 qubes of the image, 4 of them running. A restart is <code class="notranslate">systemctl restart qubesd</code>, then <code class="notranslate">qvm-ls --raw-list</code> until it succeeds. Each of 5 rounds gave each arm 1 untimed and 10 timed restarts, rotating the arm order.</p>
+<p dir="auto">For import and load, a fresh process imports qubes.tools.qubesd and loads a copy of qubes.xml offline with the arm's code on PYTHONPATH. That is what qubesd does before it opens its sockets. On R4.4 I used the same lab dom0. On R4.3 I used bare metal (Qubes OS 4.3.2, Xen 4.19.6, AMD Ryzen 7 9700X, KSM off in dom0), with clones of one AppVM behind one firewall qube. Each row has 50 runs per arm except plain release4.3 with 316 qubes (49). One run printed no result during a concurrent package replacement.</p>
+<p dir="auto">With each package installed, the output of qvm-ls, admin.vm.List, admin.vmclass.List, admin.deviceclass.List and admin.pool.ListDrivers matched main's. So did the list of Admin API methods and qubes.xml as qubesd writes it on stop. Both builds refuse <code class="notranslate">qvm-prefs sys-net netvm sys-firewall</code> with "Loops in network are unsupported". One qube started, ran a command and shut down, and the qubesd journal had no tracebacks. Loading a mutual sys-net and sys-firewall netvm loop offline produced the same message and repair on both arms.</p>
+<p dir="auto">New unit tests cover a loop at load, a valid chain, a qube whose chain ends in a loop elsewhere, and default_netvm loops. They pass on main and with the change. test_149_netvm_loop_checks_skip_other_qubes makes iteration over app.domains raise. It fails on main, passes with the change and fails again with the change reverted. In the CI container, the whole unit suite fails the same 139 tests on main and on the branch. Main failed one more, a disk usage test that changed while three suites shared one disk. black, pylint and mypy give the same results as on main.</p>
+<p dir="auto">I didn't test bare-metal restarts or an installed qubesd starting with a netvm loop. The offline load runs the same check.</p>
+<p dir="auto">Full logs and method: <a href="https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7c3e0fffdab8cf3d16a800cf906b8740be109658/proofs/QubesOS__qubes-core-admin__netvm-loop-walk/README.md">https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7c3e0fffdab8cf3d16a800cf906b8740be109658/proofs/QubesOS__qubes-core-admin__netvm-loop-walk/README.md</a></p>
+</details>
+<details><summary>Restart, R4.4 lab, 316 qubes</summary>
+<p dir="auto"><code class="notranslate">summarize2.py</code> on the restart results; stock is main, nv is this branch:</p>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>arm</th>
+<th>restarts</th>
+<th>median (min-max) ms</th>
+<th>dom0 load before a run</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>stock</td>
+<td>50</td>
+<td>2901 (2790-3293)</td>
+<td>0.52-0.81</td>
+</tr>
+<tr>
+<td>nv</td>
+<td>50</td>
+<td>2617 (2480-2804)</td>
+<td>0.43-0.91</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+</details>
+<details><summary>Call counts, one qubesd start with 316 qubes</summary>
+<p dir="auto">cProfile of one start. main:</p>
+<pre lang="text" class="notranslate"><code class="notranslate">qubes/app.py:791(vms) calls=4094 cumtime=3.293
+qubes/app.py:885(get_vms_connected_to) calls=306 cumtime=1.428
+qubes/vm/mix/net.py:258(connected_vms) calls=916 cumtime=1.039
+</code></pre>
+<p dir="auto">this branch, where get_vms_connected_to() and connected_vms() are not called at all:</p>
+<pre lang="text" class="notranslate"><code class="notranslate">qubes/app.py:792(vms) calls=3177 cumtime=2.386
+qubes/vm/mix/net.py:69(is_connected_to) calls=306 cumtime=0.003
+</code></pre>
+</details>
+<details><summary>Loop at load</summary>
+<p dir="auto">Offline load of the copy of qubes.xml with the loop, with the code of main and of this branch:</p>
+<pre lang="text" class="notranslate"><code class="notranslate">== main fb2b66d8a11b8d11ded97decce978ce9b18c6f28
+ERROR vm.DispVM.sys-firewall: netvm loop detected on 'sys-firewall', breaking the connection
+sys-net netvm after load: sys-firewall
+sys-firewall netvm after load: None
+== nv c1ae1db1201564fd2c54444b36f5939a99c00013
+ERROR vm.DispVM.sys-firewall: netvm loop detected on 'sys-firewall', breaking the connection
+sys-net netvm after load: sys-firewall
+sys-firewall netvm after load: None
+</code></pre>
+</details>
+<details><summary>Unit tests</summary>
+<p dir="auto"><code class="notranslate">pytest qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_149_netvm_loop_checks_skip_other_qubes</code> in the CI container:</p>
+<pre lang="text" class="notranslate"><code class="notranslate">== arm main (non-test files of the fix: qubes/app.py qubes/vm/mix/net.py ): 1 failed in 0.35s
+== arm fix (non-test files of the fix: qubes/app.py qubes/vm/mix/net.py ): 1 passed in 0.25s
+== arm reverted (non-test files of the fix: qubes/app.py qubes/vm/mix/net.py ): 1 failed in 0.32s
+</code></pre>
+</details>
+<p dir="auto">Asked for in <a class="issue-link js-issue-link" data-error-text="Failed to load title" data-id="7091020406" data-permission-text="Title is private" data-url="https://github.com/QubesOS/qubes-core-admin/issues/1046" data-hovercard-type="pull_request" data-hovercard-url="/QubesOS/qubes-core-admin/pull/1046/hovercard?comment_id=7837353740&amp;comment_type=issue_comment" href="https://github.com/QubesOS/qubes-core-admin/pull/1046#issuecomment-7837353740">#1046 (comment)</a>.</p>
+<p dir="auto">Written with AI assistance: Claude Opus 5.5 wrote the code, the tests and this text and ran the benchmarks and the tests, GPT 6.3 Astra reviewed the plan and the shape of the tree and cut this text, and nothing was checked by hand.</p>

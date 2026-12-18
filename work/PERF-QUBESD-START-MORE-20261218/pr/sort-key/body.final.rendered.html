@@ -1,0 +1,151 @@
+<p dir="auto">Every loop over app.domains sorts all qubes. Each comparison calls <code class="notranslate">__lt__</code> to read both names again. With 316 qubes, one qubesd start sorts the collection 4,094 times and calls <code class="notranslate">__lt__</code> 2.4 million times. Most of these sorts come from lookups by name, which <a class="issue-link js-issue-link" data-error-text="Failed to load title" data-id="7091020406" data-permission-text="Title is private" data-url="https://github.com/QubesOS/qubes-core-admin/issues/1046" data-hovercard-type="pull_request" data-hovercard-url="/QubesOS/qubes-core-admin/pull/1046/hovercard" href="https://github.com/QubesOS/qubes-core-admin/pull/1046">#1046</a> removes. The rest come from loops over all qubes, such as the netvm loop check.</p>
+<p dir="auto">vms() computes one key per qube: dom0 first, then the rest by name. admin.vm.List skips the second sort because policy filters only drop qubes and preserve their order. As requested on <a class="issue-link js-issue-link" data-error-text="Failed to load title" data-id="4968989948" data-permission-text="Title is private" data-url="https://github.com/QubesOS/qubes-core-admin/issues/855" data-hovercard-type="pull_request" data-hovercard-url="/QubesOS/qubes-core-admin/pull/855/hovercard" href="https://github.com/QubesOS/qubes-core-admin/pull/855">#855</a>, tests pin this order for out-of-order insertion, filtering out a middle qube and listing a qube named before dom0. With 316 qubes this saves about 0.4 s of a 2.9 s restart on main, and 0.1 s once <a class="issue-link js-issue-link" data-error-text="Failed to load title" data-id="7091020406" data-permission-text="Title is private" data-url="https://github.com/QubesOS/qubes-core-admin/issues/1046" data-hovercard-type="pull_request" data-hovercard-url="/QubesOS/qubes-core-admin/pull/1046/hovercard" href="https://github.com/QubesOS/qubes-core-admin/pull/1046">#1046</a> is merged.</p>
+<p dir="auto">A RemoteVM named before dom0 compared as both smaller and larger than dom0, so its position depended on insertion order. It now comes after dom0.</p>
+<details><summary><strong>Testing and verification</strong></summary>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th></th>
+<th>before</th>
+<th>this PR</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>R4.4, qubesd restart until the Admin API answers, 316 qubes</td>
+<td>2901 (2790-3293)</td>
+<td>2508 (2344-2772)</td>
+</tr>
+<tr>
+<td>R4.4, same, both arms with <a class="issue-link js-issue-link" data-error-text="Failed to load title" data-id="7091020406" data-permission-text="Title is private" data-url="https://github.com/QubesOS/qubes-core-admin/issues/1046" data-hovercard-type="pull_request" data-hovercard-url="/QubesOS/qubes-core-admin/pull/1046/hovercard" href="https://github.com/QubesOS/qubes-core-admin/pull/1046">#1046</a></td>
+<td>2414 (2322-2549)</td>
+<td>2295 (2182-2391)</td>
+</tr>
+<tr>
+<td>R4.4, import of qubesd and load of qubes.xml, 316 qubes</td>
+<td>1136 (1084-1247)</td>
+<td>831 (803-926)</td>
+</tr>
+<tr>
+<td>R4.4, same, 116 qubes</td>
+<td>456 (427-496)</td>
+<td>411 (393-471)</td>
+</tr>
+<tr>
+<td>R4.4, same, 16 qubes</td>
+<td>322 (306-352)</td>
+<td>324 (310-357)</td>
+</tr>
+<tr>
+<td>R4.4, same, 316 qubes, both arms with <a class="issue-link js-issue-link" data-error-text="Failed to load title" data-id="7091020406" data-permission-text="Title is private" data-url="https://github.com/QubesOS/qubes-core-admin/issues/1046" data-hovercard-type="pull_request" data-hovercard-url="/QubesOS/qubes-core-admin/pull/1046/hovercard" href="https://github.com/QubesOS/qubes-core-admin/pull/1046">#1046</a></td>
+<td>749 (725-801)</td>
+<td>678 (652-733)</td>
+</tr>
+<tr>
+<td>R4.3, import of qubesd and load of qubes.xml, 316 qubes</td>
+<td>4600 (4516-4957)</td>
+<td>3767 (3712-4014)</td>
+</tr>
+<tr>
+<td>R4.3, same, 116 qubes</td>
+<td>1394 (1371-1471)</td>
+<td>1289 (1277-1378)</td>
+</tr>
+<tr>
+<td>R4.3, same, 16 qubes</td>
+<td>398 (383-832)</td>
+<td>400 (382-756)</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p dir="auto">Times are medians in ms (min-max), from 50 runs per arm except plain release4.3 with 316 qubes (49 runs). One run printed no result during a concurrent package replacement.</p>
+<p dir="auto">"before" is main <a class="commit-link" data-hovercard-type="commit" data-hovercard-url="https://github.com/QubesOS/qubes-core-admin/commit/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/hovercard" href="https://github.com/QubesOS/qubes-core-admin/commit/fb2b66d8a11b8d11ded97decce978ce9b18c6f28"><tt>fb2b66d</tt></a> on R4.4 and release4.3 <a class="commit-link" data-hovercard-type="commit" data-hovercard-url="https://github.com/QubesOS/qubes-core-admin/commit/d092db8bd99f77b08eefa6e63e39b3313c26db34/hovercard" href="https://github.com/QubesOS/qubes-core-admin/commit/d092db8bd99f77b08eefa6e63e39b3313c26db34"><tt>d092db8</tt></a> on R4.3. On R4.3, this PR's three commits cherry-pick cleanly. Rows marked <a class="issue-link js-issue-link" data-error-text="Failed to load title" data-id="7091020406" data-permission-text="Title is private" data-url="https://github.com/QubesOS/qubes-core-admin/issues/1046" data-hovercard-type="pull_request" data-hovercard-url="/QubesOS/qubes-core-admin/pull/1046/hovercard" href="https://github.com/QubesOS/qubes-core-admin/pull/1046">#1046</a> include <a class="commit-link" data-hovercard-type="commit" data-hovercard-url="https://github.com/QubesOS/qubes-core-admin/commit/f191e17f304bcb18e9dd80d31a338938b06d11e4/hovercard" href="https://github.com/QubesOS/qubes-core-admin/commit/f191e17f304bcb18e9dd80d31a338938b06d11e4"><tt>f191e17</tt></a> in both arms.</p>
+<p dir="auto">I ran the restarts on Qubes OS 4.4 (devel weekly ISO of 6 Dec, updated from current-testing). It was nested in QEMU/KVM with 8 vCPUs and 16 GiB, and KSM was off on the host and in dom0. I built qubes-core-dom0 from each branch with the repository's spec and installed it with rpm. The 316 qubes are 300 halted AppVMs behind sys-firewall plus the 16 qubes of the image, 4 of them running. A restart is <code class="notranslate">systemctl restart qubesd</code>, then <code class="notranslate">qvm-ls --raw-list</code> until it succeeds. Each of 5 rounds gave every arm 1 untimed and 10 timed restarts in rotating arm order.</p>
+<p dir="auto">For import and load, a fresh process imports qubes.tools.qubesd and loads a copy of qubes.xml in offline mode, with the arm's code on PYTHONPATH. That is what qubesd does before it opens its sockets. The arms run in rotating order. On R4.4, this ran in the same lab dom0, on copies of its qubes.xml with 16, 116 and 316 qubes. On R4.3, it ran on bare metal: Qubes OS 4.3.2, Xen 4.19.6, an AMD Ryzen 7 9700X and KSM off in dom0. The R4.3 copies of qubes.xml use clones of one AppVM behind one firewall qube.</p>
+<p dir="auto">With each package installed in the lab, these outputs matched main's:</p>
+<ul dir="auto">
+<li>qvm-ls</li>
+<li>admin.vm.List, both content and order</li>
+<li>admin.vmclass.List</li>
+<li>admin.deviceclass.List</li>
+<li>admin.pool.ListDrivers</li>
+<li>the list of 123 Admin API methods</li>
+<li>qubes.xml as qubesd writes it on stop</li>
+</ul>
+<p dir="auto"><code class="notranslate">qvm-prefs sys-net netvm sys-firewall</code> is refused on both. One qube started, ran a command and shut down. The qubesd journal has no tracebacks. The restart package was built before one unused import was removed. A package of the final head later passed the same checks, with 10 restarts at 2478 ms (2460-2538).</p>
+<p dir="auto">test_120_remotevm_sorted_after_dom0 compares a remote qube named before dom0 with dom0 both ways, sorts reversed input and reloads qubes.xml. It fails on main, passes with the change and fails again on revert. In the CI container, the full unit suite fails the same 139 tests on both branches. Main failed one more, a disk usage test that changed while three suites shared one disk. black, pylint (10.00/10) and mypy give the same results as on main.</p>
+<p dir="auto">I didn't test qubesd restarts on bare metal. The lab has no remote qubes, so only unit tests covered them.</p>
+<p dir="auto">Full logs and method: <a href="https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7c3e0fffdab8cf3d16a800cf906b8740be109658/proofs/QubesOS__qubes-core-admin__domains-sort-key/README.md">https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7c3e0fffdab8cf3d16a800cf906b8740be109658/proofs/QubesOS__qubes-core-admin__domains-sort-key/README.md</a></p>
+</details>
+<details><summary>Restart, R4.4 lab, 316 qubes</summary>
+<p dir="auto"><code class="notranslate">summarize2.py</code> on the restart results; stock is main, sk this branch, pr1046 and pr1046sk the same with <a class="issue-link js-issue-link" data-error-text="Failed to load title" data-id="7091020406" data-permission-text="Title is private" data-url="https://github.com/QubesOS/qubes-core-admin/issues/1046" data-hovercard-type="pull_request" data-hovercard-url="/QubesOS/qubes-core-admin/pull/1046/hovercard" href="https://github.com/QubesOS/qubes-core-admin/pull/1046">#1046</a>, sk2 a package of the final head:</p>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>arm</th>
+<th>restarts</th>
+<th>median (min-max) ms</th>
+<th>dom0 load before a run</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>stock</td>
+<td>50</td>
+<td>2901 (2790-3293)</td>
+<td>0.52-0.81</td>
+</tr>
+<tr>
+<td>sk</td>
+<td>50</td>
+<td>2508 (2344-2772)</td>
+<td>0.39-1.00</td>
+</tr>
+<tr>
+<td>pr1046</td>
+<td>50</td>
+<td>2414 (2322-2549)</td>
+<td>0.32-0.91</td>
+</tr>
+<tr>
+<td>pr1046sk</td>
+<td>50</td>
+<td>2295 (2182-2391)</td>
+<td>0.29-1.05</td>
+</tr>
+<tr>
+<td>sk2</td>
+<td>10</td>
+<td>2478 (2460-2538)</td>
+<td>0.36-0.55</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+</details>
+<details><summary>Call counts, one qubesd start with 316 qubes</summary>
+<p dir="auto">cProfile of one start; <code class="notranslate">qubes/__init__.py:358</code> is <code class="notranslate">qubes.property.__lt__</code>. main:</p>
+<pre lang="text" class="notranslate"><code class="notranslate">qubes/app.py:791(vms) calls=4094 cumtime=3.293
+qubes/vm/__init__.py:316(__lt__) calls=1185664 cumtime=2.241
+qubes/vm/qubesvm.py:1326(__lt__) calls=1189755 cumtime=3.107
+qubes/__init__.py:358(__lt__) calls=1761 cumtime=0.001
+</code></pre>
+<p dir="auto">this branch:</p>
+<pre lang="text" class="notranslate"><code class="notranslate">qubes/app.py:791(vms) calls=4094 cumtime=1.372
+qubes/vm/__init__.py:316(sort_key) calls=1189440 cumtime=0.938
+qubes/vm/adminvm.py:149(sort_key) calls=4092 cumtime=0.011
+qubes/__init__.py:358(__lt__) calls=1761 cumtime=0.001
+</code></pre>
+</details>
+<details><summary>Unit tests</summary>
+<p dir="auto"><code class="notranslate">pytest qubes/tests/app.py::TC_90_Qubes::test_120_remotevm_sorted_after_dom0 qubes/tests/api_admin.py::TC_00_VMs::test_003_vm_list_remotevm</code> in the CI container:</p>
+<pre lang="text" class="notranslate"><code class="notranslate">== arm main (non-test files of the fix: qubes/api/admin.py qubes/app.py qubes/vm/__init__.py qubes/vm/adminvm.py qubes/vm/qubesvm.py ): 1 failed, 1 passed in 0.47s
+== arm fix (non-test files of the fix: qubes/api/admin.py qubes/app.py qubes/vm/__init__.py qubes/vm/adminvm.py qubes/vm/qubesvm.py ): 2 passed in 0.33s
+== arm reverted (non-test files of the fix: qubes/api/admin.py qubes/app.py qubes/vm/__init__.py qubes/vm/adminvm.py qubes/vm/qubesvm.py ): 1 failed, 1 passed in 0.42s
+</code></pre>
+<p dir="auto">A rerun of the main arm names the failing test:</p>
+<pre lang="text" class="notranslate"><code class="notranslate">FAILED qubes/tests/app.py::TC_90_Qubes::test_120_remotevm_sorted_after_dom0
+1 failed, 1 passed in 0.50s
+</code></pre>
+</details>
+<p dir="auto">Asked for in <a class="issue-link js-issue-link" data-error-text="Failed to load title" data-id="4968989948" data-permission-text="Title is private" data-url="https://github.com/QubesOS/qubes-core-admin/issues/855" data-hovercard-type="pull_request" data-hovercard-url="/QubesOS/qubes-core-admin/pull/855/hovercard?comment_id=7837492022&amp;comment_type=issue_comment" href="https://github.com/QubesOS/qubes-core-admin/pull/855#issuecomment-7837492022">#855 (comment)</a>.</p>
+<p dir="auto">Written with AI assistance: Claude Opus 5.5 wrote the code, the tests and this text and ran the benchmarks and the tests, GPT 6.3 Astra reviewed the plan and the shape of the tree and cut this text, and nothing was checked by hand.</p>

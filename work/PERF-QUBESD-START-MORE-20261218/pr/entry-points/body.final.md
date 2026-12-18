@@ -1,8 +1,8 @@
-Each qubesd start reads the metadata of all installed packages 20 times. Most come from building the Admin API method lists at import and from get_entry_point_one(), which reads again for each name it hasn't seen. Repeatedly parsing every package's entry points costs about 0.1 s per start regardless of qube count.
+Each qubesd start reads the metadata of all installed packages 20 times. Most reads come from building Admin API method lists at import and from get_entry_point_one() looking up each new name. Reparsing those entry points costs about 0.1 s per start regardless of qube count.
 
-qubesd now caches each entry point group per process, as get_entry_point_one() has cached names since b02b513c. All readers share the cache, and get_entry_point_one() filters by name. Startup takes 4 reads instead of 20.
+All readers now share a per-process cache of entry point groups, cutting startup reads from 20 to 4. get_entry_point_one() filters by name and has cached names since b02b513c.
 
-New VM classes, device classes and pool drivers now require a qubesd restart. Extensions and Admin API methods already require it, and updating qubes-core-dom0 restarts qubesd.
+New VM classes, device classes and pool drivers now require a qubesd restart. Extensions and Admin API methods already do. Updating qubes-core-dom0 restarts qubesd.
 
 <details><summary><strong>Testing and verification</strong></summary>
 
@@ -18,11 +18,11 @@ Medians in ms, with min-max:
 | R4.3, same, 116 qubes | 612 (601-761) | 516 (509-824) |
 | R4.3, same, 16 qubes | 308 (293-653) | 214 (195-706) |
 
-On R4.4, "before" is main fb2b66d8. On R4.3 it is release4.3 d092db8b with b02b513c cherry-picked, because release4.3 doesn't have that cache yet, and "this PR" is that tree with this change on top. 50 runs per arm in each row. The restart difference is within lab noise: round medians differ by -42 to +121 ms. Without libvirt and systemd, import and load show the 0.1 s saving.
+On R4.4, "before" is main fb2b66d8. On R4.3 it is release4.3 d092db8b with b02b513c cherry-picked, because that branch lacks the cache, and "this PR" is that tree with this change on top. 50 runs per arm in each row. The restart difference is within lab noise: round medians differ by -42 to +121 ms. Without libvirt and systemd, import and load show the 0.1 s saving.
 
 R4.4 ran nested in QEMU/KVM: Qubes OS 4.4 from the devel weekly ISO of 6 Dec, updated from current-testing, with 8 vCPUs, 16 GiB and KSM off on the host and in dom0. I built qubes-core-dom0 from main and from this branch with the repository's spec and installed each with rpm. The dom0 had 316 qubes: 300 halted AppVMs behind sys-firewall, plus the 16 qubes of the image, 4 of them running. A restart is `systemctl restart qubesd`, then `qvm-ls --raw-list` until it succeeds. Each of 5 rounds rotated the arms, with 1 untimed and 10 timed restarts per arm. Before each run, dom0 load was 0.4 to 1.0.
 
-For the import and load runs, a fresh process imports qubes.tools.qubesd and loads a copy of qubes.xml in offline mode, with the arm's code on PYTHONPATH. That is what qubesd does before it opens its sockets. The arms take turns and the order rotates. R4.4 used the same lab dom0, on copies of its qubes.xml with 16, 116 and 316 qubes. R4.3 ran on bare metal: Qubes OS 4.3.2 with Xen 4.19.6 on an AMD Ryzen 7 9700X, KSM off in dom0. Its qubes.xml copies held clones of one AppVM behind one firewall qube.
+For the import and load runs, a fresh process imports qubes.tools.qubesd and loads a copy of qubes.xml in offline mode, with the arm's code on PYTHONPATH. That is what qubesd does before it opens its sockets. The arms run in rotating order. R4.4 used copies of the same lab dom0's qubes.xml at all three sizes. R4.3 ran on bare metal: Qubes OS 4.3.2 with Xen 4.19.6 on an AMD Ryzen 7 9700X, KSM off in dom0. Its qubes.xml copies held clones of one AppVM behind one firewall qube.
 
 With each package installed in the lab, qvm-ls, admin.vm.List, admin.vmclass.List, admin.deviceclass.List and admin.pool.ListDrivers give the same output as on main. So do the list of 123 Admin API methods and the qubes.xml that qubesd writes on stop. `qvm-prefs sys-net netvm sys-firewall` is refused on both. One qube started, ran a command and shut down, and the qubesd journal has no tracebacks.
 
@@ -38,11 +38,10 @@ Full logs and method: https://github.com/faycalbaklouti/qubes-os-security-lab/bl
 
 `summarize2.py` on the restart results; stock is main, ep is this branch:
 
-```text
 | arm | restarts | median (min-max) ms | dom0 load before a run |
+|---|---|---|---|
 | stock | 50 | 2901 (2790-3293) | 0.52-0.81 |
 | ep | 50 | 2874 (2665-3557) | 0.49-0.81 |
-```
 
 </details>
 
@@ -52,21 +51,19 @@ Full logs and method: https://github.com/faycalbaklouti/qubes-os-security-lab/bl
 
 R4.4 lab, main and this branch:
 
-```text
 | qubes | arm | runs | import + load ms | import ms | load ms | entry point reads | sorts | get_vms_connected_to |
+|---|---|---|---|---|---|---|---|---|
 | 316 | main | 50 | 1136 (1084-1247) | 171 | 957 | 20 | 3772 | 306 |
 | 316 | ep | 50 | 1028 (980-1089) | 123 | 904 | 4 | 3772 | 306 |
 | 16 | main | 50 | 322 (306-352) | 170 | 151 | 20 | 172 | 6 |
 | 16 | ep | 50 | 226 (214-256) | 123 | 101 | 4 | 172 | 6 |
-```
 
 R4.3 bare metal, release4.3 with b02b513c, and with this change:
 
-```text
 | qubes | arm | runs | import + load ms | import ms | load ms | entry point reads | sorts | get_vms_connected_to |
+|---|---|---|---|---|---|---|---|---|
 | 316 | cache43 | 50 | 2405 (2372-2620) | 174 | 2231 | 18 | 4102 | 313 |
 | 316 | ep43 | 50 | 2311 (2276-2791) | 119 | 2185 | 4 | 4102 | 313 |
-```
 
 </details>
 

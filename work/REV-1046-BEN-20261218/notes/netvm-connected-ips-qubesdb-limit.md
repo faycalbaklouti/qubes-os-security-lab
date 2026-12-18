@@ -2,7 +2,8 @@
 
 Found while setting up a 316-qube Qubes OS 4.3.2 lab for QubesOS/qubes-core-admin#1046 (REV-1046-BEN-20261218, 18 Dec).
 Non-security (a net qube that can't start is a local availability problem the user caused by creating many qubes).
-No user report found yet; this is a tracker note, not a submission.
+No user report found (GitHub search on qubes-issues for "connected-ips", 18 Dec: 5 issues, none about this limit);
+this is a tracker note, not a submission.
 
 ## What breaks
 When a net qube starts, qubesd writes the IP addresses of every qube that uses it as its net qube, running or not,

@@ -14,7 +14,7 @@ Blocking:
    table inside its own details fold: entry points 3 (4 columns x 2 rows, 9 x 4, 9 x 2), sort key 1 (4 x 5), netvm loop
    1 (4 x 2). Each has one delimiter per column and a blank line before it, and every rendered row equals its source
    row cell by cell. The Testing tables still render (3 columns). The other code blocks stay code.
-3. Freshness of #1049: accepted. At 13:4x UTC the live body's sha256 was c105c3bd, the one we posted. The issue had 0
+3. Freshness of #1049: accepted. At about 13:36 UTC the live body's sha256 was c105c3bd, the one we posted. The issue had 0
    comments, and updated_at was 13:28:47Z, its creation time, so nothing has been quoted or edited. The item tells the
    executor to compare the live body with c105c3bd again just before the edit, and to stop on any difference.
 

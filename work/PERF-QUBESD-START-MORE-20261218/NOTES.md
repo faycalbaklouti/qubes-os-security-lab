@@ -99,3 +99,5 @@ must be checked against it). The last qubes-issues query hit the search rate lim
   No lock taken there, no SWAP.log line.
 - 13:16 UTC: /srv/lanes/PERF-QUBESD-START-MORE-20261218/{src,rpms,tmp} removed (clones, 9 worktrees, RPMs, scratch).
   out/ stays as the lane record; it is mirrored to the lane folder on the lab host.
+
+2026-12-18T13:41:39Z hold fix 1 done: tables as Markdown in entrypoints, sortkey and #1049 edit item; prose rounds 2 clean; see SUMMARY.md

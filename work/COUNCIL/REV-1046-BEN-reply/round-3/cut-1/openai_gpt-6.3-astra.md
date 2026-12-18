@@ -1,0 +1,2 @@
+REPLACE "I opened separate PRs for the other qubesd startup costs: #1049, #1050 and #1051." WITH "I opened PRs #1049, #1050 and #1051 for the other qubesd startup costs." because the three PR numbers already show they are separate.
+REPLACE "#1051 avoids the repeated `__lt__` calls when iterating over all qubes." WITH "#1051 avoids repeated `__lt__` calls in loops over all qubes." because the shorter wording preserves the specific case Ben asked about.

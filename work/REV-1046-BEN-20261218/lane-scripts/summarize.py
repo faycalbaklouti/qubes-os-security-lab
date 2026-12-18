@@ -50,7 +50,7 @@ def installed_package_ab(lab, where):
         if not glob.glob(os.path.join(lab, "restart-stock-a%s.json" % suffix)):
             continue
         print("\nInstalled-package A/B, {} qubes, all known to libvirt ({})\n".format(qubes, where))
-        print("| arm | sessions | restart | start | load in-process | sorts per load | QubesVM.__lt__ calls per load |")
+        print("| arm | sessions | restart | start | load in-process | sorts per load | `QubesVM.__lt__` calls per load |")
         print("|---|---|---|---|---|---|---|")
         for arm in ("stock", "pr"):
             restart, start, loads, counts, pkgs = [], [], [], set(), set()
@@ -69,7 +69,7 @@ def installed_package_ab(lab, where):
 
 def offline_load_ab(folder, where):
     print("\nA/B of the load of a qubes.xml copy in offline mode ({})\n".format(where))
-    print("| qubes | arm | loads | load | sorts per load | QubesVM.__lt__ calls per load |")
+    print("| qubes | arm | loads | load | sorts per load | `QubesVM.__lt__` calls per load |")
     print("|---|---|---|---|---|---|")
     for qubes in (16, 116, 316):
         for arm in ("stock", "fix"):

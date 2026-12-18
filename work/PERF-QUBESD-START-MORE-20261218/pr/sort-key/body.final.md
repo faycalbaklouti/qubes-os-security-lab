@@ -1,8 +1,8 @@
 Every loop over app.domains sorts all qubes. Each comparison calls `__lt__` to read both names again. With 316 qubes, one qubesd start sorts the collection 4,094 times and calls `__lt__` 2.4 million times. Most of these sorts come from lookups by name, which #1046 removes. The rest come from loops over all qubes, such as the netvm loop check.
 
-vms() computes one key per qube. That key alone defines the order: dom0 first, then the other qubes by name. admin.vm.List skips the second sort because policy filters only drop qubes and preserve their order. As requested on #855, tests pin this order. They add qubes out of name order, filter out a qube between listed ones and list a qube named before dom0. With 316 qubes this saves about 0.4 s of a 2.9 s restart on main, and 0.1 s once #1046 is merged.
+vms() computes one key per qube: dom0 first, then the rest by name. admin.vm.List skips the second sort because policy filters only drop qubes and preserve their order. As requested on #855, tests pin this order for out-of-order insertion, filtering out a middle qube and listing a qube named before dom0. With 316 qubes this saves about 0.4 s of a 2.9 s restart on main, and 0.1 s once #1046 is merged.
 
-A RemoteVM named before dom0 compared as both smaller and larger than dom0, so its position depended on insertion order. It now comes after dom0, like every other qube.
+A RemoteVM named before dom0 compared as both smaller and larger than dom0, so its position depended on insertion order. It now comes after dom0.
 
 <details><summary><strong>Testing and verification</strong></summary>
 
@@ -18,13 +18,13 @@ A RemoteVM named before dom0 compared as both smaller and larger than dom0, so i
 | R4.3, same, 116 qubes | 1394 (1371-1471) | 1289 (1277-1378) |
 | R4.3, same, 16 qubes | 398 (383-832) | 400 (382-756) |
 
-Times are medians in ms (min-max), from 50 runs per arm except plain release4.3 with 316 qubes (49 runs). One run printed no result while another test lane replaced packages on that machine.
+Times are medians in ms (min-max), from 50 runs per arm except plain release4.3 with 316 qubes (49 runs). One run printed no result during a concurrent package replacement.
 
 "before" is main fb2b66d8 on R4.4 and release4.3 d092db8b on R4.3. On R4.3, this PR's three commits cherry-pick cleanly. Rows marked #1046 include f191e17f in both arms.
 
-I ran the restarts on Qubes OS 4.4 (devel weekly ISO of 6 Dec, updated from current-testing). It was nested in QEMU/KVM with 8 vCPUs and 16 GiB, and KSM was off on the host and in dom0. I built qubes-core-dom0 from each branch with the repository's spec and installed it with rpm. The 316 qubes are 300 halted AppVMs behind sys-firewall plus the 16 qubes of the image, 4 of them running. A restart is `systemctl restart qubesd`, then `qvm-ls --raw-list` until it succeeds. In each of 5 rounds, every arm got 1 untimed and 10 timed restarts, and the order of the arms rotated.
+I ran the restarts on Qubes OS 4.4 (devel weekly ISO of 6 Dec, updated from current-testing). It was nested in QEMU/KVM with 8 vCPUs and 16 GiB, and KSM was off on the host and in dom0. I built qubes-core-dom0 from each branch with the repository's spec and installed it with rpm. The 316 qubes are 300 halted AppVMs behind sys-firewall plus the 16 qubes of the image, 4 of them running. A restart is `systemctl restart qubesd`, then `qvm-ls --raw-list` until it succeeds. Each of 5 rounds gave every arm 1 untimed and 10 timed restarts in rotating arm order.
 
-For import and load, a fresh process imports qubes.tools.qubesd and loads a copy of qubes.xml in offline mode, with the arm's code on PYTHONPATH. That is what qubesd does before it opens its sockets. The arms take turns and the order rotates. On R4.4, this ran in the same lab dom0, on copies of its qubes.xml with 16, 116 and 316 qubes. On R4.3, it ran on bare metal: Qubes OS 4.3.2, Xen 4.19.6, an AMD Ryzen 7 9700X and KSM off in dom0. The R4.3 copies of qubes.xml use clones of one AppVM behind one firewall qube.
+For import and load, a fresh process imports qubes.tools.qubesd and loads a copy of qubes.xml in offline mode, with the arm's code on PYTHONPATH. That is what qubesd does before it opens its sockets. The arms run in rotating order. On R4.4, this ran in the same lab dom0, on copies of its qubes.xml with 16, 116 and 316 qubes. On R4.3, it ran on bare metal: Qubes OS 4.3.2, Xen 4.19.6, an AMD Ryzen 7 9700X and KSM off in dom0. The R4.3 copies of qubes.xml use clones of one AppVM behind one firewall qube.
 
 With each package installed in the lab, these outputs matched main's:
 
@@ -38,7 +38,7 @@ With each package installed in the lab, these outputs matched main's:
 
 `qvm-prefs sys-net netvm sys-firewall` is refused on both. One qube started, ran a command and shut down. The qubesd journal has no tracebacks. The restart package was built before one unused import was removed. A package of the final head later passed the same checks, with 10 restarts at 2478 ms (2460-2538).
 
-test_120_remotevm_sorted_after_dom0 compares a remote qube named before dom0 with dom0 both ways, sorts reversed input and reloads qubes.xml. It fails on main, passes with the change, and fails again with the change reverted. In the CI container, the whole unit suite fails the same 139 tests on main and on the branch. Main failed one more, a disk usage test that changed while three suites shared one disk. black, pylint (10.00/10) and mypy give the same results as on main.
+test_120_remotevm_sorted_after_dom0 compares a remote qube named before dom0 with dom0 both ways, sorts reversed input and reloads qubes.xml. It fails on main, passes with the change and fails again on revert. In the CI container, the full unit suite fails the same 139 tests on both branches. Main failed one more, a disk usage test that changed while three suites shared one disk. black, pylint (10.00/10) and mypy give the same results as on main.
 
 I didn't test qubesd restarts on bare metal. The lab has no remote qubes, so only unit tests covered them.
 
@@ -50,14 +50,13 @@ Full logs and method: https://github.com/faycalbaklouti/qubes-os-security-lab/bl
 
 `summarize2.py` on the restart results; stock is main, sk this branch, pr1046 and pr1046sk the same with #1046, sk2 a package of the final head:
 
-```text
 | arm | restarts | median (min-max) ms | dom0 load before a run |
+|---|---|---|---|
 | stock | 50 | 2901 (2790-3293) | 0.52-0.81 |
 | sk | 50 | 2508 (2344-2772) | 0.39-1.00 |
 | pr1046 | 50 | 2414 (2322-2549) | 0.32-0.91 |
 | pr1046sk | 50 | 2295 (2182-2391) | 0.29-1.05 |
 | sk2 | 10 | 2478 (2460-2538) | 0.36-0.55 |
-```
 
 </details>
 

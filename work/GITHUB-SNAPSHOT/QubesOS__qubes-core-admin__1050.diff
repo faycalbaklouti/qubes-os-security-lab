@@ -1,0 +1,332 @@
+diff --git a/qubes/api/admin.py b/qubes/api/admin.py
+index 30e0c6794..2bc1d2e32 100644
+--- a/qubes/api/admin.py
++++ b/qubes/api/admin.py
+@@ -35,7 +35,6 @@
+ 
+ import libvirt
+ import lxml.etree
+-import importlib.metadata
+ import yaml
+ 
+ import qubes.api
+@@ -136,7 +135,7 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
+     async def vmclass_list(self):
+         """List all VM classes"""
+         entrypoints = self.fire_event_for_filter(
+-            importlib.metadata.entry_points(group=qubes.vm.VM_ENTRY_POINT)
++            qubes.utils.get_entry_points(qubes.vm.VM_ENTRY_POINT)
+         )
+ 
+         return "".join("{}\n".format(ep.name) for ep in entrypoints)
+@@ -1564,9 +1563,7 @@ async def vm_feature_set(self, untrusted_payload):
+         "admin.vm.Create.{endpoint}",
+         endpoints=(
+             ep.name
+-            for ep in importlib.metadata.entry_points(
+-                group=qubes.vm.VM_ENTRY_POINT
+-            )
++            for ep in qubes.utils.get_entry_points(qubes.vm.VM_ENTRY_POINT)
+         ),
+         wants_arg=None,
+         wants_payload=None,
+@@ -1583,9 +1580,7 @@ def vm_create(self, endpoint, untrusted_payload=None):
+         "admin.vm.CreateInPool.{endpoint}",
+         endpoints=(
+             ep.name
+-            for ep in importlib.metadata.entry_points(
+-                group=qubes.vm.VM_ENTRY_POINT
+-            )
++            for ep in qubes.utils.get_entry_points(qubes.vm.VM_ENTRY_POINT)
+         ),
+         wants_arg=None,
+         wants_payload=None,
+@@ -1846,7 +1841,7 @@ async def deviceclass_list(self):
+         details: bool = self.arg == "details"
+ 
+         entrypoints = self.fire_event_for_filter(
+-            importlib.metadata.entry_points(group="qubes.devices")
++            qubes.utils.get_entry_points("qubes.devices")
+         )
+ 
+         if not details:
+@@ -1880,8 +1875,7 @@ async def deviceclass_list(self):
+     @qubes.api.method(
+         "admin.vm.device.{endpoint}.Available",
+         endpoints=(
+-            ep.name
+-            for ep in importlib.metadata.entry_points(group="qubes.devices")
++            ep.name for ep in qubes.utils.get_entry_points("qubes.devices")
+         ),
+         wants_arg=None,
+         wants_payload=False,
+@@ -1919,8 +1913,7 @@ async def vm_device_available(self, endpoint):
+     @qubes.api.method(
+         "admin.vm.device.{endpoint}.Assigned",
+         endpoints=(
+-            ep.name
+-            for ep in importlib.metadata.entry_points(group="qubes.devices")
++            ep.name for ep in qubes.utils.get_entry_points("qubes.devices")
+         ),
+         wants_arg=None,
+         wants_payload=False,
+@@ -1974,8 +1967,7 @@ async def vm_device_list(self, endpoint):
+     @qubes.api.method(
+         "admin.vm.device.{endpoint}.Attached",
+         endpoints=(
+-            ep.name
+-            for ep in importlib.metadata.entry_points(group="qubes.devices")
++            ep.name for ep in qubes.utils.get_entry_points("qubes.devices")
+         ),
+         wants_arg=None,
+         wants_payload=False,
+@@ -2038,8 +2030,7 @@ async def vm_device_attached(self, endpoint):
+     @qubes.api.method(
+         "admin.vm.device.{endpoint}.Assign",
+         endpoints=(
+-            ep.name
+-            for ep in importlib.metadata.entry_points(group="qubes.devices")
++            ep.name for ep in qubes.utils.get_entry_points("qubes.devices")
+         ),
+         wants_arg=True,
+         wants_payload=True,
+@@ -2106,8 +2097,7 @@ def load_device_info(
+     @qubes.api.method(
+         "admin.vm.device.{endpoint}.Unassign",
+         endpoints=(
+-            ep.name
+-            for ep in importlib.metadata.entry_points(group="qubes.devices")
++            ep.name for ep in qubes.utils.get_entry_points("qubes.devices")
+         ),
+         wants_arg=True,
+         wants_payload=False,
+@@ -2134,8 +2124,7 @@ async def vm_device_unassign(self, endpoint):
+     @qubes.api.method(
+         "admin.vm.device.{endpoint}.Attach",
+         endpoints=(
+-            ep.name
+-            for ep in importlib.metadata.entry_points(group="qubes.devices")
++            ep.name for ep in qubes.utils.get_entry_points("qubes.devices")
+         ),
+         wants_arg=True,
+         wants_payload=None,
+@@ -2164,8 +2153,7 @@ async def vm_device_attach(self, endpoint, untrusted_payload):
+     @qubes.api.method(
+         "admin.vm.device.{endpoint}.Detach",
+         endpoints=(
+-            ep.name
+-            for ep in importlib.metadata.entry_points(group="qubes.devices")
++            ep.name for ep in qubes.utils.get_entry_points("qubes.devices")
+         ),
+         wants_arg=True,
+         wants_payload=False,
+@@ -2190,8 +2178,7 @@ async def vm_device_detach(self, endpoint):
+     @qubes.api.method(
+         "admin.vm.device.{endpoint}.Set.assignment",
+         endpoints=(
+-            ep.name
+-            for ep in importlib.metadata.entry_points(group="qubes.devices")
++            ep.name for ep in qubes.utils.get_entry_points("qubes.devices")
+         ),
+         wants_arg=True,
+         wants_payload=True,
+diff --git a/qubes/ext/__init__.py b/qubes/ext/__init__.py
+index 61e3cf11b..485436b23 100644
+--- a/qubes/ext/__init__.py
++++ b/qubes/ext/__init__.py
+@@ -26,8 +26,8 @@
+ """
+ 
+ import collections
+-import importlib.metadata
+ import qubes.events
++import qubes.utils
+ 
+ 
+ class Extension:
+@@ -66,8 +66,7 @@ def ensure_detach(self, vm, port):
+ 
+ def get_extensions():
+     return set(
+-        ext.load()()
+-        for ext in importlib.metadata.entry_points(group="qubes.ext")
++        ext.load()() for ext in qubes.utils.get_entry_points("qubes.ext")
+     )
+ 
+ 
+diff --git a/qubes/ext/admin.py b/qubes/ext/admin.py
+index 08047ca23..a44238a39 100644
+--- a/qubes/ext/admin.py
++++ b/qubes/ext/admin.py
+@@ -16,12 +16,11 @@
+ #
+ # You should have received a copy of the GNU Lesser General Public
+ # License along with this library; if not, see <https://www.gnu.org/licenses/>.
+-import importlib
+-
+ import qubes.api
+ import qubes.api.internal
+ import qubes.exc
+ import qubes.ext
++import qubes.utils
+ import qubes.vm.adminvm
+ from qrexec.policy import utils, parser
+ 
+@@ -236,7 +235,7 @@ def on_tag_add(self, vm, event, tag, **kwargs):
+     @qubes.ext.handler(
+         *(
+             f"admin-permission:admin.vm.device.{ep.name}.Attach"
+-            for ep in importlib.metadata.entry_points(group="qubes.devices")
++            for ep in qubes.utils.get_entry_points("qubes.devices")
+         )
+     )
+     def on_device_attach(self, vm, event, dest, arg, device, mode, **kwargs):
+diff --git a/qubes/storage/__init__.py b/qubes/storage/__init__.py
+index 912d05f66..12d0aa9b8 100644
+--- a/qubes/storage/__init__.py
++++ b/qubes/storage/__init__.py
+@@ -34,7 +34,6 @@
+ from typing import Dict, Tuple, Union
+ 
+ import lxml.etree
+-import importlib.metadata
+ import qubes
+ import qubes.exc
+ import qubes.utils
+@@ -1132,10 +1131,7 @@ def _sanitize_config(config):
+ 
+ def pool_drivers():
+     """Return a list of EntryPoints names"""
+-    return [
+-        ep.name
+-        for ep in importlib.metadata.entry_points(group=STORAGE_ENTRY_POINT)
+-    ]
++    return [ep.name for ep in qubes.utils.get_entry_points(STORAGE_ENTRY_POINT)]
+ 
+ 
+ def driver_parameters(name):
+diff --git a/qubes/tests/__init__.py b/qubes/tests/__init__.py
+index ca9f9c7a1..0fa6f6e71 100644
+--- a/qubes/tests/__init__.py
++++ b/qubes/tests/__init__.py
+@@ -50,7 +50,6 @@
+ 
+ import gc
+ import lxml.etree
+-import importlib.metadata
+ 
+ import qubes
+ import qubes.api
+@@ -64,6 +63,7 @@
+ import qubes.exc
+ import qubes.ext.pci
+ import qubes.tests.never_awaited
++import qubes.utils
+ import qubes.vm.appvm
+ import qubes.vm.dispvm
+ import qubes.vm.standalonevm
+@@ -390,7 +390,7 @@ def __exit__(self, exc_type, exc_value, tb):
+ 
+ 
+ class substitute_entry_points(object):
+-    """Monkey-patch importlib.metadata to substitute one group in entry_points
++    """Monkey-patch qubes.utils.get_entry_points to substitute one group
+ 
+     This is for testing plugins, like device classes.
+ 
+@@ -409,18 +409,18 @@ def __init__(self, group, tempgroup):
+         self.tempgroup = tempgroup
+         self._orig_iter_entry_points = None
+ 
+-    def _iter_entry_points(self, group, *args, **kwargs):
++    def _iter_entry_points(self, group):
+         if group == self.group:
+             group = self.tempgroup
+-        return self._orig_iter_entry_points(group=group, *args, **kwargs)
++        return self._orig_iter_entry_points(group)
+ 
+     def __enter__(self):
+-        self._orig_iter_entry_points = importlib.metadata.entry_points
+-        importlib.metadata.entry_points = self._iter_entry_points
++        self._orig_iter_entry_points = qubes.utils.get_entry_points
++        qubes.utils.get_entry_points = self._iter_entry_points
+         return self
+ 
+     def __exit__(self, exc_type, exc_value, tb):
+-        importlib.metadata.entry_points = self._orig_iter_entry_points
++        qubes.utils.get_entry_points = self._orig_iter_entry_points
+         self._orig_iter_entry_points = None
+ 
+ 
+diff --git a/qubes/tests/init.py b/qubes/tests/init.py
+index f6987068e..9e30bdbb2 100644
+--- a/qubes/tests/init.py
++++ b/qubes/tests/init.py
+@@ -678,6 +678,15 @@ def test_004_shield_on_exc_of_sync(self):
+ 
+ 
+ class TC_41_Utils_EntryPoint(qubes.tests.QubesTestCase):
++    def setUp(self):
++        super().setUp()
++        for cached in (
++            qubes.utils.get_entry_points,
++            qubes.utils.get_entry_point_one,
++        ):
++            cached.cache_clear()
++            self.addCleanup(cached.cache_clear)
++
+     def test_000_duplicate_entry_points(self):
+         epoints = (
+             importlib.metadata.EntryPoint(
+@@ -702,6 +711,30 @@ def test_001_missing_entry_point(self):
+             with self.assertRaises(KeyError):
+                 qubes.utils.get_entry_point_one("qubes.vm", "Missing")
+ 
++    def test_002_entry_points_read_once(self):
++        epoints = importlib.metadata.EntryPoints(
++            (
++                importlib.metadata.EntryPoint(
++                    name="Base", value="qubes.vm:BaseVM", group="qubes.vm"
++                ),
++                importlib.metadata.EntryPoint(
++                    name="Local", value="qubes.vm:LocalVM", group="qubes.vm"
++                ),
++            )
++        )
++        with unittest.mock.patch(
++            "importlib.metadata.entry_points", side_effect=epoints.select
++        ) as entry_points:
++            self.assertIs(
++                qubes.utils.get_entry_point_one("qubes.vm", "Base"),
++                qubes.vm.BaseVM,
++            )
++            self.assertIs(
++                qubes.utils.get_entry_point_one("qubes.vm", "Local"),
++                qubes.vm.LocalVM,
++            )
++        entry_points.assert_called_once_with(group="qubes.vm")
++
+ 
+ class TC_42_Utils_Timezone(qubes.tests.QubesTestCase):
+     def test_000_no_localtime(self):
+diff --git a/qubes/utils.py b/qubes/utils.py
+index 46243078e..73046bce3 100644
+--- a/qubes/utils.py
++++ b/qubes/utils.py
+@@ -159,9 +159,15 @@ def urandom(size):
+     return hashlib.sha512(rand).digest()
+ 
+ 
+<email>
++def get_entry_points(group):
++    """Return the entry points of *group*, read once per process"""
++    return importlib.metadata.entry_points(group=group)
++
++
+ @functools.cache
+ def get_entry_point_one(group, name):
+-    epoints = tuple(importlib.metadata.entry_points(group=group, name=name))
++    epoints = tuple(ep for ep in get_entry_points(group) if ep.name == name)
+     if not epoints:
+         raise KeyError(name)
+     if len(epoints) > 1:
