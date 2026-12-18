@@ -1064,3 +1064,4 @@
 - 2026-12-18 00:18 UTC posted the comment https://github.com/QubesOS/qubes-core-admin/pull/855#issuecomment-7825562900 (post_apply, verdict PERF-QUBESD-STARTUP-reply-855.json)
 - 2026-12-18 00:43 UTC opened https://github.com/QubesOS/qubes-core-admin/pull/1047 (head 52ee00ac5586, tree d6eadb989b99) (post_apply, verdict PERF-855-BEN-qubespr.json)
 - 2026-12-18 00:49 UTC posted the comment https://github.com/QubesOS/qubes-core-admin/pull/1047#issuecomment-7826170406 (post_apply, verdict PERF-855-BEN-qubespr-reply.json)
+- 2026-12-18 03:26 UTC set the body and title of https://github.com/linuxboot/heads/issues/2280 (post_apply, verdict RESUBMIT-V3-HEADS-2280-20261218-heads-2280.json)
