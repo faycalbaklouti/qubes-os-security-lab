@@ -1,47 +1,47 @@
-# Opt-in IPv6 firewall rules using `ip6 nexthdr` can be bypassed with an IPv6 `PadN` extension header
+# <a name="opt-in-ipv6-firewall-rules-using-ip6-nexthdr-can-be-bypassed-with-an-ipv6-padn-extension-header"></a>IPv6 firewall rules that drop UDP or TCP let packets with an extension header through
 
-> **Corrected 12 Dec 2026:** sending these packets needs root (`CAP_NET_RAW`) inside the qube, not an unprivileged process: as a normal user `setsockopt(IPV6_DSTOPTS)` fails with `EPERM`. A default AppVM gives root through passwordless sudo. The bypass is now shown end to end on bare-metal Qubes OS 4.3.2 ([proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/eca0ef865f8d8390b21a586117e534e39307b408/proofs/QubesOS__qubes-core-agent-linux__ipv6-nexthdr-padn/README.md)): with the released `qubes-core-agent-4.3.48`, 4 PadN packets passed `drop proto=udp` / `drop proto=tcp dstports=80`; with the fix, 0. The same mismatch makes `accept proto=udp dstports=N` rules drop PadN UDP packets (also shown live). Upstream PR: [`QubesOS/qubes-core-agent-linux#714`](https://github.com/QubesOS/qubes-core-agent-linux/pull/714), rated `[bug:low]` (opt-in IPv6, blacklist-style rules, root in the qube).
+With IPv6 enabled on the net qube, root in a client qube can bypass UDP or TCP drop rules with an IPv6 extension header. IPv6 is off by default. If you enabled it, use an [allow-list](#workaround) for each qube.
 
-| | |
+This audit reports the bug upstream as a security issue: its pull request [QubesOS/qubes-core-agent-linux#714][pr714] has carried the tag `[sec:low]` since 16 December 2026, and no maintainer has answered yet. The attacker is root in a qube with IPv6 enabled. A default app qube gives root through passwordless sudo. The attacker can send traffic past `drop` rules that its firewall qube enforces for it. This needs the `ipv6` feature on the net qube and a rule that drops a protocol ahead of an `accept`. On bare-metal Qubes OS 4.3.2 with the released `qubes-core-agent-4.3.48`, all 4 packets with a Destination Options header passed such rules, and with the fix none did ([proof][proof-live]).
+
+This falls outside the QSB folder because IPv6 is off by default and allow-lists fail closed. It is still worth fixing: users may believe a qube is restricted when its firewall silently lets traffic through.
+
+| Status | 18 December 2026 |
 |---|---|
-| **Finding ID** | `H12-03` |
-| **Severity** | **MEDIUM (conditional: requires opt-in IPv6 + blacklist-style `drop proto=...` rules ahead of `accept`)** |
-| **Why this is outside the default QSB folder** | Confirmed in live `qubes-core-agent-4.3.48-1.fc44` (`/usr/lib/python3.14/site-packages/qubesagent/firewall.py`, md5 `afb7ff8bb317bc5d9b07bda09a6d7b70`, identical to upstream `573c5c057134`) and proven end-to-end in isolated Linux kernel network namespaces. Placed here (`v12-net-fw-whonix`: `CONFIRMED_NON_QSB`) because: **1)** IPv6 is **disabled by default** on Qubes OS 4.3.2 (IPv6 forwarding is disabled and `qubes-antispoof.nft` drops downstream IPv6 — note: [Advisory 49 §3](49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md#3-the-ipv6-is-off-firewall-rules-are-never-loaded-inside-qubes-already-known-a-one-line-fix-breaks-vpn-set-ups) showed `qubes-ipv6-disabled.nft` is not actually loaded — and enabling IPv6 requires explicit opt-in `qvm-features sys-net ipv6 1`); and **2)** only **blacklist-style** rulesets (e.g. `drop proto=udp` or `drop proto=tcp dstports=80` ahead of a broader `accept`) fail open — whitelist rulesets (`accept proto=tcp dstports=443` + final `drop`) fail closed. |
-| **How it was proven** | `nft --debug=netlink -c -f -` bytecode inspection + real Linux kernel `ip netns` packet-forwarding test loading exact `qubes-antispoof.nft` + `qubes-ipv6.nft` + `NftablesWorker` rules (`reproducers/H12-01-to-04-firewall-nftables/verify_netfilter_invariants.py::test_c1_ipv6_exthdr`, independently re-run by `v12-net-fw-whonix`): plain IPv6 UDP received `0` packets, whereas `IPV6_DSTOPTS` UDP received `1` packet (63B) and `IPV6_DSTOPTS` TCP:80 received `1` packet (88B); switching `ip6 nexthdr` to `meta l4proto` reduced both to `0` packets. **Honest proof bound:** verified in Linux kernel netns with exact live Qubes nftables rules and verified live package byte-identity; **Corrected 12 Dec 2026:** now also executed live on bare-metal Qubes OS 4.3.2 with an IPv6-enabled firewall qube ([proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/eca0ef865f8d8390b21a586117e534e39307b408/proofs/QubesOS__qubes-core-agent-linux__ipv6-nexthdr-padn/README.md)). |
-| **Affected packages** | `qubes-core-agent-linux` (`origin/HEAD` `573c5c057134`, live `qubes-core-agent-4.3.48-1.fc44`) |
-| **Adversarial review** | Hunter [`h12-net-fw-whonix`](../../verification/adversarial-review/third-pass/h12-net-fw-whonix-result.json) -> Opposite-family verifier [`v12-net-fw-whonix`](../../verification/adversarial-review/third-pass/v12-net-fw-whonix-verdict.json) (`CONFIRMED_NON_QSB`, `MEDIUM` conditional) |
-| **Reproducer** | [`reproducers/H12-01-to-04-firewall-nftables/verify_netfilter_invariants.py`](../../reproducers/H12-01-to-04-firewall-nftables/verify_netfilter_invariants.py) |
-| **Verified standalone fix (`main` & `release4.3`)** | [`h12-04-qubes-core-agent-linux-ipv6-l4proto-main.patch`](../../patches/verified/core-python/h12-04-qubes-core-agent-linux-ipv6-l4proto-main.patch) / [`r43`](../../patches/verified/core-python/h12-04-qubes-core-agent-linux-ipv6-l4proto-r43.patch) (`meta l4proto` with `icmp` -> `icmpv6` mapping verified in `nft --debug=netlink` + `ip netns`: [index & logs](../../patches/verified/core-python/README.md); replaces [WITHDRAWN combined patch 05](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch)) |
+| Severity | MEDIUM on this tracker's scale, conditional on opt-in IPv6 and `drop` rules ahead of `accept` |
+| Tag of this audit | `[sec:low]` on the pull request (`[bug:low]` until 16 December 2026) |
+| Threat model | Breaks the qube's firewall, in opt-in IPv6 setups only.  |
+| Shown by | Live on bare-metal Qubes OS 4.3.2 on 12 December 2026, and in Linux network namespaces with the exact Qubes rules |
+| Upstream | [#714][pr714] is open with no maintainer answer (17 December 2026) |
+| Fix | One line: match the protocol with `meta l4proto` |
+| Workaround | [Allow-list rules](#workaround) |
 
-## Plain-English summary
+## <a name="plain-english-summary"></a>What goes wrong
 
-When IPv6 is enabled on Qubes OS (`qvm-features sys-net ipv6 1`), `qubes-firewall` translates `qvm-firewall` protocol rules (`proto=tcp`, `proto=udp`, `proto=icmp`) into nftables rules using `ip6 nexthdr <proto>`. In nftables, `ip6 nexthdr` inspects only byte 6 of the outer IPv6 header — it does **not** walk past IPv6 extension headers. Root inside an IPv6-enabled qube (`CAP_NET_RAW`; passwordless sudo in a default AppVM) can attach an 8-byte `PadN` Destination Options header via `setsockopt(IPPROTO_IPV6, IPV6_DSTOPTS, ...)`, setting byte 6 to `60` (Destination Options) before the real UDP/TCP/ICMPv6 payload. Any IPv6 `drop proto=...` rule fails to match and falls through to a later `accept` rule.
+IPv6 is enabled for a net qube with `qvm-features sys-net ipv6 1`. Then `qubes-firewall` turns each protocol rule of `qvm-firewall` into an nftables rule that tests `ip6 nexthdr <proto>`. This applies to TCP, UDP and ICMP. The test reads only byte 6 of the outer IPv6 header, without following extension headers.
 
-## Technical details
+Root in a qube with IPv6 can add an 8-byte `PadN` Destination Options header to its packets. Byte 6 then reads `60` (Destination Options) instead of the real UDP, TCP or ICMPv6 payload. Any IPv6 `drop proto=...` rule fails to match, and the packet falls through to a later `accept` rule.
 
-### Root cause
+Allow-lists fail closed. A packet that misses `accept proto=tcp dstports=443` still reaches the final `drop`. Only deny-list rules fail open, where a `drop` rule for a protocol comes before an `accept`.
 
-- **Code path:** `qubes-core-agent-linux/qubesagent/firewall.py:546-550` (`NftablesWorker.prepare_rules()`):
-  ```python
-  if family == 6:
-      nft_rule += ' ip6 nexthdr {}'.format(proto)
-  ```
-- **nftables bytecode proof (`nft --debug=netlink -c -f -`):**
-  ```text
-  [ payload load 1b @ network header + 6 => reg 1 ]
-  [ cmp eq reg 1 0x00000011 ]
-  ```
-  Even when `tcp dport 80` or `udp dport ...` appears later in the same rule (`firewall.py:594-596`), the expressions are AND-ed together, so when byte 6 is `60` (`NEXTHDR_DEST`) the rule evaluates to `False`.
-- **Why sysctls and `nf_conntrack` do not block it:**
-  - Per RFC 8200, intermediate forwarding routers (`ip6_forward` in `sys-firewall`) do not inspect Destination Options; therefore `net.ipv6.max_dst_opts_length=0` (in optional `network/81-qubes.conf.optional:3`) is consulted only on local delivery (`ip6_input`), never on forwarded traffic.
-  - Linux `nf_conntrack` walks past `NEXTHDR_DEST` via `ipv6_skip_exthdr()`, marking the packet `NEW` (not `invalid`) so `ct state invalid drop` in `qubes-ipv6.nft` lets it pass.
-- **Trigger payload (socket opened as root inside an IPv6 AppVM; needs `CAP_NET_RAW`, corrected 12 Dec 2026):**
-  ```python
-  sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_DSTOPTS, b"\x00\x00\x01\x04\x00\x00\x00\x00")
-  ```
-- **Whitelist vs. blacklist scope:** Whitelist rulesets (`accept proto=tcp dstports=443` followed by `drop`) are **not** bypassed (failing to match `accept` falls through to `drop`). Only blacklist-style rules (`drop proto=udp` or `drop proto=tcp dstports=80` followed by `accept`) fail open.
+The live test also showed that `accept proto=udp dstports=N` fails to match UDP packets with the header, so the final `drop` rejects them.
 
-## Am I affected? (Safe `dom0` self-check)
+Sending these packets needs `CAP_NET_RAW`. As a normal user, `setsockopt(IPV6_DSTOPTS)` fails with `EPERM`.
+
+## Who is affected
+
+Qubes that use a net qube with the `ipv6` feature set, and whose firewall drops a protocol ahead of an `accept`. By default IPv6 forwarding is disabled and `qubes-antispoof.nft` drops IPv6 from downstream qubes. [Advisory 49, section 3](49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md#3-the-ipv6-is-off-firewall-rules-are-never-loaded-inside-qubes-already-known-a-one-line-fix-breaks-vpn-set-ups) found that `qubes-ipv6-disabled.nft` is not actually loaded.
+
+| Audited | Version |
+|---|---|
+| Upstream `qubes-core-agent-linux` | `573c5c057134` (`origin/HEAD`) |
+| Live package | `qubes-core-agent-4.3.48-1.fc44` |
+
+The installed `/usr/lib/python3.14/site-packages/qubesagent/firewall.py` (md5 `afb7ff8bb317bc5d9b07bda09a6d7b70`) matches upstream `573c5c057134` byte for byte.
+
+## <a name="am-i-affected-safe-dom0-self-check"></a>Am I affected?
+
+These safe dom0 checks list qubes with `ipv6` set and flag protocol `drop` rules with `CHECK`.
 
 ```bash
 # 1. Check whether IPv6 is enabled on any NetVM or qube:
@@ -56,19 +56,112 @@ qvm-ls --raw-list | while read -r vm; do
 done
 ```
 
-## Workaround, fix, and verification
+A qube marked `CHECK` is affected if its net qube has IPv6 enabled and `drop` precedes `accept`.
 
-- **Immediate workaround:** If you opt in to IPv6, use default-deny **whitelist** rulesets (`accept ...` + final `drop`) rather than `drop proto=...` ahead of `accept`.
-- **Permanent fix:** Verified standalone [`h12-04-qubes-core-agent-linux-ipv6-l4proto-main.patch`](../../patches/verified/core-python/h12-04-qubes-core-agent-linux-ipv6-l4proto-main.patch) / [`r43`](../../patches/verified/core-python/h12-04-qubes-core-agent-linux-ipv6-l4proto-r43.patch) (replacing [WITHDRAWN combined patch 05](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch)) replaces `' ip6 nexthdr {}'.format(proto)` with `' meta l4proto {}'.format(proto)` (with `icmp` -> `icmpv6` mapping) in `qubesagent/firewall.py:549` and updates `test_firewall.py`.
-- **Verify after patching:** Run `sudo python3 reproducers/H12-01-to-04-firewall-nftables/verify_netfilter_invariants.py` (confirms `IPV6_DSTOPTS` UDP and TCP:80 packets drop from `1` to `0` under `meta l4proto`) and `python3 -m unittest qubesagent.test_firewall`.
+## <a name="workaround-fix-and-verification"></a>Workaround
 
-## Program Counter (`PC` / `RIP`) control proof & verification
+If you opt in to IPv6, write each qube's firewall as a default-deny allow-list: `accept` rules for what the qube may reach, then a final `drop`. Don't rely on `drop proto=...` rules ahead of an `accept`.
 
-- **Cross-boundary `PC` / `RIP` verdict:** Class A2 (memory-safe Python 3, fixed-argv scripts, & declarative kernel `nf_tables` virtual registers — structurally `PC_CONTROLLED = 0` pre & post)
-- **What the proof shows:** In plain English: firewall, `conntrack`, IPv6 RDNSS, and VPN kill-switch bugs can let unwanted network packets through when unpatched, but they never execute attacker code or control `RIP`. `py_ast_boundary_check.py --assert-clean` on `qubesagent/firewall.py` and `qubes-setup-dnat-to-ns` confirms **`0` `ctypes`/`eval`/`exec` and `0` `shell=True` calls** (`nft` receives rules strictly over `stdin` with `shell=False`, and `conntrack` receives discrete argument arrays). Isolated-namespace `nft --debug=netlink -c` verification against Linux 6.18 `nft_do_chain()` proves all emitted rules write solely to virtual registers `NFT_REG_VERDICT` and `NFT_REG_1..4` with bounded `NF_ACCEPT`/`NF_DROP`/`NFT_JUMP` verdicts (`43/43` tests pass with `0` shell executions and `PC_CONTROLLED = 0`).
-- **Proof artifacts & recorded trace:** [`lane-14-firewall-nft-vpn.md`](../../verification/pc-control-proofs/proofs/lane-14-firewall-nft-vpn.md) (JSON verdict: [`lane-14-firewall-nft-vpn.json`](../../verification/pc-control-proofs/verdicts/lane-14-firewall-nft-vpn.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
-- **Reproduce from a clone of this repository:**
-  ```bash
+## Fix and how it was tested
+
+At `qubesagent/firewall.py:549`, the fix replaces `' ip6 nexthdr {}'.format(proto)` with `' meta l4proto {}'.format(proto)`. It also maps `icmp` to `icmpv6` and updates the unit tests in `test_firewall.py`. The kernel's lookup behind `meta l4proto` skips all extension headers.
+
+The patch is [`h12-04-qubes-core-agent-linux-ipv6-l4proto-main.patch`](../../patches/verified/core-python/h12-04-qubes-core-agent-linux-ipv6-l4proto-main.patch) for `main`. For `release4.3` use [`r43`](../../patches/verified/core-python/h12-04-qubes-core-agent-linux-ipv6-l4proto-r43.patch). Its `icmp` to `icmpv6` mapping was verified with `nft --debug=netlink` and `ip netns`, and the tests and logs are in the [patch index](../../patches/verified/core-python/README.md). It replaces the [WITHDRAWN combined patch 05](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch).
+
+On 12 December 2026 the fix ran on bare-metal Qubes OS 4.3.2, in a firewall qube with IPv6 enabled ([proof][proof-live]).
+
+| Client rules | Released 4.3.48 | Fixed |
+|---|---|---|
+| Drop UDP, drop TCP to port 80, then accept | 4, all with the header | 0 |
+| Accept TCP to port 443, then drop | 0 | 0 |
+| Accept UDP to port 53531, then drop | 2, plain UDP only | 4, plain and with the header |
+
+The rules were `drop proto=udp`, `drop proto=tcp dstports=80` and `accept` in the first row. The other rows used `accept proto=tcp dstports=443` or `accept proto=udp dstports=53531`, then `drop`. In each run the client sent two rounds of plain UDP packets to port 53531 and TCP SYN packets to port 80, each also with a PadN header. No ICMPv6 packets were sent, and a unit test covers the generated ICMPv6 rule.
+
+An earlier `ip netns` test reproduced the bug in isolated Linux network namespaces. The test loaded the exact Qubes rules into a real kernel and forwarded packets through them: `qubes-antispoof.nft`, `qubes-ipv6.nft` and the rules of `NftablesWorker`. The verifier re-ran it independently.
+
+| Packet | Got through with `ip6 nexthdr` | With `meta l4proto` |
+|---|---|---|
+| Plain IPv6 UDP | 0 | 0 |
+| UDP with `IPV6_DSTOPTS` | 1 (63B) | 0 |
+| TCP to port 80 with `IPV6_DSTOPTS` | 1 (88B) | 0 |
+
+To verify a patched system, run `sudo python3 reproducers/H12-01-to-04-firewall-nftables/verify_netfilter_invariants.py` and `python3 -m unittest qubesagent.test_firewall`. The first confirms that UDP and TCP:80 packets with `IPV6_DSTOPTS` drop from 1 to 0 under `meta l4proto`.
+
+## Technical details
+
+<details>
+<summary>Root cause in the code, the generated bytecode, and why sysctls and conntrack don't stop it</summary>
+
+<a name="root-cause"></a>The rule is built in `qubes-core-agent-linux/qubesagent/firewall.py:546-550` (`NftablesWorker.prepare_rules()`):
+
+```python
+if family == 6:
+    nft_rule += ' ip6 nexthdr {}'.format(proto)
+```
+
+The nftables bytecode (`nft --debug=netlink -c -f -`) shows that the test loads one byte at offset 6 of the network header:
+
+```text
+[ payload load 1b @ network header + 6 => reg 1 ]
+[ cmp eq reg 1 0x00000011 ]
+```
+
+Even when `tcp dport 80` or `udp dport ...` appears later in the same rule (`firewall.py:594-596`), the expressions are AND-ed together. So when byte 6 is `60` (`NEXTHDR_DEST`), the rule evaluates to `False`.
+
+ Per RFC 8200, forwarding routers (`ip6_forward` in `sys-firewall`) don't inspect Destination Options. So `net.ipv6.max_dst_opts_length=0`, set in the optional `network/81-qubes.conf.optional:3`, is consulted only on local delivery (`ip6_input`), never on forwarded traffic.
+
+ Linux `nf_conntrack` walks past `NEXTHDR_DEST` via `ipv6_skip_exthdr()` and marks the packet `NEW`, not `invalid`. So `ct state invalid drop` in `qubes-ipv6.nft` lets it pass.
+
+The trigger is one socket option, set as root inside an IPv6 app qube (it needs `CAP_NET_RAW`, corrected 12 Dec 2026):
+
+```python
+sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_DSTOPTS, b"\x00\x00\x01\x04\x00\x00\x00\x00")
+```
+
+</details>
+
+## <a name="program-counter-pc--rip-control-proof--verification"></a>Control-flow check
+
+No tested case gave an attacker control of the instruction pointer (`RIP`) or triggered shell or dynamic code execution, before or after the fix (`PC_CONTROLLED = 0`). The check covered the firewall, `conntrack`, IPv6 RDNSS and VPN kill-switch code, with static analysis and tests in isolated network namespaces.
+
+<details>
+<summary>Results, proof files and rerun command</summary>
+
+The proof index files this result as Class A2: memory-safe Python 3, fixed-argv scripts, and declarative kernel `nf_tables` virtual registers, so `PC_CONTROLLED = 0` before and after the fix by construction.
+
+`py_ast_boundary_check.py --assert-clean` on `qubesagent/firewall.py` and `qubes-setup-dnat-to-ns` found `0` `ctypes`/`eval`/`exec` and `0` `shell=True` calls. `nft` receives rules only over `stdin` with `shell=False`, and `conntrack` receives separate argument arrays.
+
+An isolated-namespace `nft --debug=netlink -c` check against Linux 6.18 `nft_do_chain()` showed that all emitted rules write only to the virtual registers `NFT_REG_VERDICT` and `NFT_REG_1..4`, with bounded `NF_ACCEPT`/`NF_DROP`/`NFT_JUMP` verdicts. `43/43` tests pass, with `0` shell executions and `PC_CONTROLLED = 0`.
+
+The proof is [`lane-14-firewall-nft-vpn.md`](../../verification/pc-control-proofs/proofs/lane-14-firewall-nft-vpn.md), with its JSON verdict [`lane-14-firewall-nft-vpn.json`](../../verification/pc-control-proofs/verdicts/lane-14-firewall-nft-vpn.json). The mechanism matrix `M1`–`M12` is explained in [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md), and the recorded run is [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt).
+
+To rerun from a clone:
+
+```bash
 PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-14-firewall-nft-vpn/tests/run_test.py
-  ```
+```
 
+</details>
+
+## Corrections to this page
+
+On 12 December 2026 the page was corrected: sending these packets needs root (`CAP_NET_RAW`) inside the qube, not an unprivileged process.
+
+18 December 2026: corrected `[bug:low]` to `[sec:low]`. The pull request opens with the security grounds.
+
+## Review records
+
+<details>
+<summary>Finding ID, third-pass review and reproducer</summary>
+
+Finding `H12-03`: [original report](../../verification/adversarial-review/third-pass/h12-net-fw-whonix-result.json). The independent review [`v12-net-fw-whonix`](../../verification/adversarial-review/third-pass/v12-net-fw-whonix-verdict.json) confirmed it as `CONFIRMED_NON_QSB`, `MEDIUM` conditional, and placed it in this folder.
+
+The reproducer is [`reproducers/H12-01-to-04-firewall-nftables/verify_netfilter_invariants.py`](../../reproducers/H12-01-to-04-firewall-nftables/verify_netfilter_invariants.py), with the test `test_c1_ipv6_exthdr`.
+
+</details>
+
+[pr714]: https://github.com/QubesOS/qubes-core-agent-linux/pull/714
+[proof-live]: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/eca0ef865f8d8390b21a586117e534e39307b408/proofs/QubesOS__qubes-core-agent-linux__ipv6-nexthdr-padn/README.md
+
+Models used: finding by a model the records don't name, verification by Kimi K3 and Claude Opus 5.5, fix by Claude Opus 5.5 and Claude Fable 5.2, fix review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5, text review by GPT 6.3 Astra.
