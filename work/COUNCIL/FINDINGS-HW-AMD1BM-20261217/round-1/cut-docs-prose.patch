@@ -1,0 +1,786 @@
+diff --git a/advisories/02-outside-threat-model-worth-fixing/77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md b/advisories/02-outside-threat-model-worth-fixing/77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md
+index cce8c6303..fac768e48 100644
+--- a/advisories/02-outside-threat-model-worth-fixing/77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md
++++ b/advisories/02-outside-threat-model-worth-fixing/77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md
+@@ -2,6 +2,8 @@
+ 
+ Security grounds: an unprivileged process in a qube can tell whether the qube that ran just before it on the same physical core left AVX register state in use. It can't read what those registers held. The boundary is the isolation between qubes. The precondition is lazy FPU switching in Xen 4.19.6. Going by the Xen source, R4.3 uses it by default on AMD CPUs, on Intel CPUs outside Family 6 and on some Intel Atom and Knights models. It was shown on a bare-metal Intel Xeon E-2386G with lazy switching forced on and both qubes pinned to one core. There, the observing qube told AVX2 and OpenSSL SHA-512 bursts in the other qube apart from idle windows in 20 of 20 windows per run, in four runs, with no false positives. That test didn't cover AMD.
+ 
++On 17 December 2026 the same probes ran on a bare-metal AMD Ryzen 7 9700X (Zen 5) with Xen 4.19.6-9, where lazy switching is the default. They showed the signal in PVH and HVM qubes and in PV domains, and with `spec-ctrl=eager-fpu=1` none of 11,152,328,511 reads did ([record](../../proofs/QubesOS__qubes-issues__11369-amd-zen5-lazy-fpu/README.md)). On that host eager switching made no load slower beyond the spread between boots, and two loads ran faster ([cost record](../../proofs/QubesOS__qubes-issues__11369-amd-zen5-eager-fpu-cost/README.md)).
++
+ The Qubes OS [Data leaks][leaks] page treats side channels between qubes as a known limit: it says the only full protection is probably to pause or shut down the other qubes during sensitive work. So this page is in folder `02`, outside the Qubes OS threat model.
+ 
+ | | |
+diff --git a/docs/audits/amd-zen5-bare-metal-2026-12-17.md b/docs/audits/amd-zen5-bare-metal-2026-12-17.md
+new file mode 100644
+index 000000000..d0a70049c
+--- /dev/null
++++ b/docs/audits/amd-zen5-bare-metal-2026-12-17.md
+@@ -0,0 +1,108 @@
++# Audit notes: Qubes OS 4.3.2 on a bare-metal AMD Zen 5 host, 17 December 2026
++
++Checks on a bare-metal AMD Ryzen 7 9700X found no new security issue. They confirmed the signal in [advisory 77][adv77]: with Xen's default lazy FPU switching, a qube sees whether the qube before it on its core used AVX. The Xen option `spec-ctrl=eager-fpu=1` removed the signal, and no load got slower beyond the spread between boots of the same setting.
++
++Xen 4.19.6-9 passed the upstream XTF suite on real SVM, nested paging and AMD-Vi. The XSA-538 bounds test confirmed the fix on real nested paging. Both MSI-X bugs that we reported to the Xen Project security team on 17 December reproduced on bare metal.
++
++Starting a USB qube with the CPU's USB controller reset the host when dom0's driver had used it earlier in the boot. That is a reliability bug, and it looks like the open, user-reported [QubesOS/qubes-issues#8322][i8322].
++
++A model from another family confirmed every result against the logs and Xen source and repeated some tests on the same host. It also corrected four details of the first write-up and added two caveats to the cost record, all listed [below](#where-the-check-corrected-the-first-write-up).
++
++## Findings
++
++| Check | Verdict | Tag | Where it went | Record |
++|---|---|---|---|---|
++| With lazy FPU switching, a qube sees whether the qube before it on its core used AVX | confirmed on real Zen 5 for PVH and HVM qubes and for PV domains; gone with `eager-fpu=1` | `sec:low` | [advisory 77][adv77], for [QubesOS/qubes-issues#11369][i11369] | [proof][lazy] |
++| Cost of `spec-ctrl=eager-fpu=1` | two loads faster with eager switching, none slower beyond the spread between boots | none, a measurement | [advisory 77][adv77], for [#11369][i11369] | [proof][cost] |
++| Upstream XTF suite on real SVM, nested paging and AMD-Vi | no failure in 132 runs | none, clean | this page | [proof][svm] |
++| XSA-538 bounds check on real nested paging | 4.19.6-9 rejects all five out-of-range frames; the 4.19.6-7 hypervisor aliases all five | `sec:high` | [advisory 81][adv81], a known XSA fixed in R4.3 since 4.19.6-8 | [bare metal][svm], [emulator][u68] |
++| MSI-X: after `xl pci-detach -f`, the old owner can still mask the interrupts of the device's new owner | reproduced on bare metal; dom0's NIC driver had to reset the adapter | `sec:low` for Xen; the Qubes OS tools never force a detach | duplicate of our report to the Xen Project security team of 17 December; [advisory 86][adv86] | [proof][msix] |
++| MSI-X: reading the table while MSI-X is turned off and on crashes the host | reproduced on bare metal: the host restarted in both runs and not in a 303 s control run; the crash message wasn't captured | `sec:mid` for Xen, `bug:mid` for Qubes OS | duplicate of our report to the Xen Project security team of 17 December; [advisory 85][adv85] | [proof][msix] |
++| A USB qube with a CPU USB controller resets the host when dom0's driver used the controller first | confirmed twice; the qube works when dom0 never drove the controller | `bug:mid` | this page, [below][usbnote]; related to [#8322][i8322] | [proof][xhci] |
++| A USB device through `qvm-usb` behind a passed-through controller | not run: the server had no USB device to pass | none | [still needs hardware](#what-still-needs-hardware-we-dont-have) | [proof][xhci] |
++
++## What ran
++
++| Part | Details |
++|---|---|
++| Host | a rented bare-metal server with an AMD Ryzen 7 9700X (Zen 5, family 0x1a model 0x44), microcode `0x0b40403b`, AMD-Vi with interrupt remapping |
++| Qubes OS | 4.3.2 from the official ISO, dom0 updated from `current` and `security-testing` on 17 December 2026 |
++| Xen | `xen-hypervisor-4.19.6-9.fc41` with the Qubes OS default command line (`smt=off`, so 8 CPUs); each test boot came from a one-time GRUB entry |
++| dom0 and VM kernel | `6.18.66-2.qubes.fc41` |
++| KSM | off in dom0 on every boot (`/sys/kernel/mm/ksm/run` was 0), because memory merging changes timing and could add a side channel of its own |
++
++[host-changes.txt][hc] lists every host change and all eleven boot IDs.
++
++| Boot | boot_id | What ran |
++|---|---|---|
++| stock | `c7005865` | FPU signal, XTF suite, XSA-538 test on 4.19.6-9, cost set |
++| `spec-ctrl=eager-fpu=1` | `1eae1072` | FPU signal, cost set |
++| stock | `f8bc13c0` | FPU signal, cost set, first USB qube start: host reset |
++| stock | `7fec2931` | FPU signal, cost set |
++| `spec-ctrl=eager-fpu=1` | `906edb3a` | FPU signal, cost set |
++| signed 4.19.6-7 hypervisor | `3e58fed6` | XSA-538 test before the fix |
++| stock | `269868f4` | USB qube start in stages: host reset at the start |
++| stock | `c30c87ab` | MSI-X stale entry, first race run: host reset |
++| stock | `89cd1cc3` | MSI-X race control run |
++| dom0's xHCI driver blocked | `91e190b2` | USB qube start (worked), second race run: host reset |
++| stock | `84cbc385` | final state, all test qubes removed |
++
++## Lazy FPU switching and the cost of eager switching
++
++In the 34 lazy runs on three stock boots, 2,739,147,436 of 15,431,609,147 reads showed AVX state in use. In the 24 runs on two boots with `spec-ctrl=eager-fpu=1`, none of 11,152,328,511 did. Between cooperating qubes the covert test decoded 64 of 64 bits at 20 bit/s in PVH qubes and 63 of 64 in HVM qubes. The passive test saw the AVX2 and OpenSSL SHA-512 bursts of the other qube in 20 of 20 windows, with no false positive. The signal persisted with XCR0 `0x2e7`, which includes PKRU state. The probes read only whether AVX state is in use, never register contents.
++
++With eager switching and the default ondemand governor, a qrexec ping-pong between two qubes on one CPU was 2.75% faster, and two AVX-512 loops sharing a CPU did 0.76% more work. For the other loads in the record's table, the 95% interval between boots includes zero. Pooled over all runs, a dom0 loop of `EVTCHNOP_status` hypercalls was 4 ns (0.33%) slower with eager switching. The three stock boots alone differed by up to 13 ns on that loop. The [review of 16 December][review] had listed the cost on AMD as unmeasured.
++
++## Host resets when a USB qube takes a controller from dom0
++
++On this host, starting an HVM USB qube with the CPU's USB 3.1 controller reset the whole machine twice. Both times dom0's own USB driver had driven that controller earlier in the boot. In a boot where dom0 never loaded its xHCI driver, the same qube started in 8 s, its driver found both hubs of the board over MSI-X, and it shut down cleanly.
++
++Qubes OS normally hides USB controllers from dom0 at boot when it creates sys-usb (`rd.qubes.hide_all_usb`). With the USB keyboard option, the `qvm.usb-keyboard` salt state replaces that option with `usbcore.authorized_default=0`, so dom0 drives the controllers until sys-usb takes them. That is the case that reset this host. The reporter of [#8322][i8322] saw hardware resets on a Ryzen 9 7950X and traced them to one USB controller assigned to sys-usb, probably the CPU's own.
++
++The cause is unknown. The last kernel lines show pciback handing over the controller before the second reset. The lab couldn't access the serial console. A host reset is a denial of service, which Qubes OS doesn't treat as a security issue, so this is a reliability bug. New non-security reports from this audit are on hold, so it stays in this tracker as data for #8322.
++
++## Where the check corrected the first write-up
++
++- The lazy FPU results table now marks the previously unlabelled HVM run as excluded.
++- The decoding command now omits the `.meta` suffix that the script adds.
++- The USB qube record called the resets non-security because only dom0 can move a controller. The check rests that verdict on the reset being a denial of service, because a second start after the qube's own driver had used the controller wasn't tried.
++- The USB qube record said the audit records of the lab's SSH sessions were removed from its logs. Two of its logs keep them, with addresses and key fingerprints replaced.
++
++The [cost record][cost] notes two caveats. Its script approximates the t quantile, but exact quantiles give the same conclusions. Under ondemand, the fifth run of the load next to the waking qube had 7,285 to 7,909 wakeups against 1,039 to 1,273 in the other runs, on every boot, lazy and eager alike.
++
++## What still needs hardware we don't have
++
++- A USB device behind a controller that is passed through to a USB qube, to test `qvm-usb`. The server's BMC presents virtual USB devices only during a remote console or virtual media session, which needs the hosting account.
++- A desktop board like the one in [#8322][i8322], and serial console capture, to find what resets the host.
++- A device that the test domain can make do DMA, for the IOMMU half of XSA-538.
++- Other AMD generations on bare metal for the FPU signal and its cost, and Intel CPUs outside family 6.
++- An Intel 12th to 15th generation hybrid CPU, for the shared L2 of E-core clusters and CPUID leaf 0x1F. The HWP clock channel is Intel-only too.
++- Physical FireWire, Thunderbolt 3 or USB4, and CardBus controllers.
++- An Intel GPU with SR-IOV (`xe`).
++- Two or more monitors with hotplug, and a GPU for passthrough and for a GUI backend domain. This server has only the BMC's VGA.
++- A FIDO2 or U2F key, and a YubiKey.
++- Intel TXT or AMD SKINIT with a TPM, for Anti Evil Maid and TrenchBoot. This board wasn't checked for them.
++- A coreboot or Dasharo board, for firmware protections that QEMU doesn't model.
++- A CPU with FRED: Intel Panther Lake or Diamond Rapids, or AMD Zen 6.
++
++Each record lists what else it didn't cover on this host.
++
++[adv77]: ../../advisories/02-outside-threat-model-worth-fixing/77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md
++[adv81]: ../../advisories/02-outside-threat-model-worth-fixing/81-HIGH-UPSTREAM-xen-xsa-538-amd-npt-gfn-truncation.md
++[adv85]: ../../advisories/02-outside-threat-model-worth-fixing/85-MEDIUM-xen-msix-descriptor-race-crashes-host.md
++[adv86]: ../../advisories/02-outside-threat-model-worth-fixing/86-LOW-xen-msix-stale-entry-after-forced-pci-detach.md
++[i11369]: https://github.com/QubesOS/qubes-issues/issues/11369
++[i8322]: https://github.com/QubesOS/qubes-issues/issues/8322
++[lazy]: ../../proofs/QubesOS__qubes-issues__11369-amd-zen5-lazy-fpu/README.md
++[cost]: ../../proofs/QubesOS__qubes-issues__11369-amd-zen5-eager-fpu-cost/README.md
++[svm]: ../../proofs/QubesOS__qubes-vmm-xen__4.19.6-9-amd-zen5-svm-npt/README.md
++[u68]: ../../proofs/QubesOS__qubes-vmm-xen__xsa-538-gfn-bounds-live/README.md
++[msix]: ../../proofs/xenproject__xen__msix-bare-metal-amd-vi/README.md
++[xhci]: ../../proofs/QubesOS__qubes-issues__amd-zen5-xhci-usb-qube/README.md
++[hc]: ../../proofs/QubesOS__qubes-issues__11369-amd-zen5-lazy-fpu/host-changes.txt
++[review]: xen-cpu-mitigations-review-2026-12-16.md
++[usbnote]: #host-resets-when-a-usb-qube-takes-a-controller-from-dom0
++
++Models used: Claude Opus 5.5 did the runs on the host, the new harnesses, the statistics, the five bare-metal records and the XSA-538 emulator record. Gemini 4 Neon did the independent checks of both. Claude Opus 5.5 made the fixes to the records and wrote this page and the paragraph in advisory 77.
++
++Written with AI assistance: AI models did every step, from the runs on the host to this page, with no step checked by hand.
+diff --git a/proofs/QubesOS__qubes-issues__11369-amd-zen5-eager-fpu-cost/README.md b/proofs/QubesOS__qubes-issues__11369-amd-zen5-eager-fpu-cost/README.md
+new file mode 100644
+index 000000000..10323e6b1
+--- /dev/null
++++ b/proofs/QubesOS__qubes-issues__11369-amd-zen5-eager-fpu-cost/README.md
+@@ -0,0 +1,102 @@
++# Cost of `spec-ctrl=eager-fpu=1` for qubes on a real AMD Zen 5 CPU
++
++Two qube loads ran faster with eager FPU switching than with Xen's lazy default on a bare-metal AMD Ryzen 7 9700X. For every other load the 95% interval of the difference includes zero. Eager switching is the option that removes the [lazy FPU signal](../QubesOS__qubes-issues__11369-amd-zen5-lazy-fpu/README.md) on AMD. The [review of 16 and 17 December](../../docs/audits/xen-cpu-mitigations-review-2026-12-16.md) listed its cost as unmeasured on AMD, where the Qubes OS default would change. The runs compare boots of the same Qubes OS 4.3.2 host with Xen 4.19.6-9, with and without the option.
++
++## Results
++
++| Workload | Governor | Unit | Lazy boots | Eager boots | Eager minus lazy, 95% interval between boots |
++|---|---|---|---|---|---|
++| qube-to-qube qrexec ping-pong, both vCPUs on one pCPU, mean round trip | ondemand | us | 119.9, 121.1, 121.0 | 117.2, 117.5 | -3.32 (-2.75%), -4.79 to -1.85 |
++| same, 99th percentile of the 20,000 round trips of a run | ondemand | us | 137.7, 148.3, 139.3 | 134.6, 136.0 | -6.52 (-4.60%), -19.95 to 6.91 |
++| qube-to-qube qrexec ping-pong, unpinned, mean round trip | ondemand | us | 79.17, 79.53, 79.05 | 79.00, 79.01 | -0.248 (-0.31%), -0.861 to 0.365 |
++| ping-pong on one pCPU, mean round trip | performance | us | 119.6, 120.5, 120.9 | 117.2, 117.2 | -3.12 (-2.59%), -4.77 to -1.47 |
++| ping-pong unpinned, mean round trip | performance | us | 79.57, 79.79, 79.94 | 79.49, 79.41 | -0.32 (-0.40%), -0.731 to 0.0918 |
++| qrexec call from dom0 (`qvm-run -p qube true`) | ondemand | ms | 138.4, 136.0, 136.0 | 137.7, 137.2 | 0.619 (+0.45%), -2.48 to 3.72 |
++| 1 GiB from a qube to dom0 over qrexec | ondemand | MB/s | 1,037, 1,022, 1,043 | 1,042, 1,034 | 4.06 (+0.39%), -19.64 to 27.77 |
++| qube start (`qvm-start`, PVH) | ondemand | ms | 6,104, 6,147, 6,166 | 6,104, 6,137 | -18.61 (-0.30%), -98.27 to 61.05 |
++| dom0 `SCHEDOP_yield` hypercall, 1 thread | ondemand | ns | 1,367, 1,372, 1,380 | 1,381, 1,370 | 2.84 (+0.21%), -24.68 to 30.35 |
++| dom0 `EVTCHNOP_status` hypercall, 1 thread | ondemand | ns | 1,227, 1,230, 1,240 | 1,240, 1,233 | 4.12 (+0.33%), -13.63 to 21.86 |
++| AVX2 loop alone on its pCPU, blocks in 10 s | ondemand | M | 27.00, 26.99, 26.91 | 27.02, 26.99 | 0.0367 (+0.14%), -0.0648 to 0.138 |
++| AVX-512 loop alone on its pCPU, blocks in 10 s | ondemand | M | 26.74, 27.01, 26.94 | 27.04, 27.01 | 0.13 (+0.48%), -0.202 to 0.463 |
++| two AVX2 loops sharing one pCPU, blocks of both in 10 s | ondemand | M | 26.76, 26.45, 26.33 | 26.61, 26.62 | 0.103 (+0.39%), -0.452 to 0.659 |
++| two AVX-512 loops sharing one pCPU, blocks of both in 10 s | ondemand | M | 26.66, 26.64, 26.55 | 26.84, 26.80 | 0.202 (+0.76%), 0.0835 to 0.321 |
++| two AVX-512 loops sharing one pCPU, blocks of both in 10 s | performance | M | 26.63, 26.62, 26.56 | 26.80, 26.79 | 0.193 (+0.73%), 0.106 to 0.28 |
++| AVX-512 loop next to a qube that sleeps 20 us in a loop, blocks in 10 s | ondemand | M | 26.64, 26.60, 26.50 | 26.63, 26.59 | 0.0301 (+0.11%), -0.134 to 0.194 |
++| same, wakeups of the sleeping qube in 10 s | ondemand | k | 2.36, 2.48, 2.47 | 2.45, 2.48 | 0.0286 (+1.17%), -0.111 to 0.169 |
++| AVX-512 loop next to a qube that sleeps 20 us in a loop, blocks in 10 s | performance | M | 26.90, 26.90, 26.79 | 26.94, 26.91 | 0.0594 (+0.22%), -0.088 to 0.207 |
++| same, wakeups of the sleeping qube in 10 s | performance | k | 1.07, 1.07, 1.07 | 1.07, 1.08 | 0.00367 (+0.34%), -0.0202 to 0.0275 |
++
++Under both governors, only two loads were faster with eager switching with intervals excluding zero: qube-to-qube ping-pong on one CPU and two AVX-512 loops sharing one CPU. [cost-table.md](cost-table.md) also gives the narrower interval over all runs pooled, and [cost.json](cost.json) the spread of every boot.
++
++Each boot ran the same set once: first the dom0 and qrexec loads of the [16 December re-check](../QubesOS__qubes-issues__11369-recheck/README.md), then the qube-to-qube and FPU loads below. The Welch interval uses the means of three lazy and two eager boots. So it includes the differences between boots of the same setting, which the re-check found as large as 1% on its Xeon.
++
++## The workloads
++
++| Workload | What runs | Repetitions per boot |
++|---|---|---|
++| qube-to-qube ping-pong | one byte back and forth between two qubes over a qrexec service (`qrexec-client-vm` to a service that runs `cat`), 2,000 round trips of warm-up, then 20,000 timed; once with both vCPUs pinned to one physical CPU, once unpinned | 10 runs each |
++| qrexec call from dom0 | `qvm-run -p qube true` | 90 calls |
++| bulk qrexec | 1 GiB from a qube to dom0 | 5 transfers |
++| qube start | `qvm-start` of a PVH qube | 3 starts |
++| dom0 hypercalls | `SCHEDOP_yield` and `EVTCHNOP_status` from dom0 through privcmd, one million calls per run | 7 runs |
++| AVX2 or AVX-512 alone | a loop of 1,024 integer adds per block on 256-bit or 512-bit registers, counting blocks in 10 s, in one qube on its own physical CPU | 5 runs each |
++| two AVX loops on one CPU | the same loop in both qubes at once, both pinned to one physical CPU, so every switch between them moves vector state | 5 runs each |
++| AVX-512 next to a waking qube | the AVX-512 loop in one qube and, on the same physical CPU, a qube that sleeps 20 us in a loop and counts its wakeups | 5 runs |
++
++The qube-to-qube and FPU loads also ran under the `performance` cpufreq governor, which keeps the CPU at its highest P-state, to remove frequency changes from the comparison. On this host Xen uses the powernow driver and the `ondemand` governor with two P-states, 3.0 and 3.8 GHz. The script set the governor back after each set and checked it on every CPU.
++
++## Setup
++
++| Part | Details |
++|---|---|
++| Host | a rented bare-metal server: AMD Ryzen 7 9700X (Zen 5), microcode `0x0b40403b`, `smt=off`, 8 CPUs |
++| Xen | `xen-hypervisor-4.19.6-9.fc41`, build-id `893686539984cf2275dd415f89754cb2c87dede0`; the Qubes OS default command line, plus `spec-ctrl=eager-fpu=1` on the eager boots, set as a one-time GRUB entry |
++| dom0 and VM kernel | `6.18.66-2.qubes.fc41` |
++| Qubes | two throwaway PVH qubes from `fedora-44-xfce`, 1 vCPU, 800 MiB, no net qube |
++| Memory merging | KSM, which merges identical memory pages and changes timing, was off in dom0 on every boot (`/sys/kernel/mm/ksm/run` was 0) |
++| Other load | none: dom0 and the two test qubes only |
++
++| Boot | Xen option | boot_id | Notes |
++|---|---|---|---|
++| lazy | none | `c7005865-6c32-4b5a-98f1-3b6940a6eca7` | dom0 up about 70 minutes before the set |
++| eager | `spec-ctrl=eager-fpu=1` | `1eae1072-7fc0-4785-804e-4432ec2bd13b` | |
++| lazy | none | `f8bc13c0-12d5-43bc-93db-9deede44d493` | |
++| lazy | none | `7fec2931-e651-448c-bda7-bcfb985ae35b` | after the host reset itself (see the [USB qube record](../QubesOS__qubes-issues__amd-zen5-xhci-usb-qube/README.md)) |
++| eager | `spec-ctrl=eager-fpu=1` | `906edb3a-c51c-49d9-82bd-4c6122346434` | |
++
++Each `*-boot.txt` in [logs/](logs/) records the command line, the boot_id, the boot summary of Xen and the GRUB state at the start of the set. The second to fifth boots ran the set within a few minutes of booting.
++
++## Not measured
++
++- Qubes with more than one vCPU, and loads with many qubes at once.
++- Power use.
++- Other AMD generations. The cost of eager switching depends on how often a switch moves vector state, so it can differ there.
++
++## Reproduce
++
++In dom0, with the scripts and binaries of [src/](src/) in one directory (shown as `<lab>` in them) and the two qubes from `setup_qubes.sh`, run the set on each boot. Boot E1 and the other eager boots once with `spec-ctrl=eager-fpu=1` (`oneshot.sh set E1 "spec-ctrl=eager-fpu=1"` and a reboot):
++
++```sh
++bash boot_set.sh L0
++bash boot_set.sh E1
++python3 cost_stats.py logs L0,L1,L2 E1,E2 > cost.json
++python3 cost_table.py cost.json
++```
++
++## Independent check
++
++The independent check on 18 December 2026 found two caveats. The statistics script takes the t quantile from a series approximation, not from the exact Student t distribution. Where the degrees of freedom are smallest, about 1.1 for the 99th percentile of the unpinned ping-pong, the exact interval is up to 9% wider. Exact quantiles gave the same verdict on whether each of the 37 intervals in [cost.json](cost.json) includes zero.
++
++Under ondemand, the fifth run of the load next to the waking qube had 7,285 to 7,909 wakeups, against 1,039 to 1,273 in the first four runs. Its AVX-512 loop counted 1.2 to 1.5 M fewer blocks. This happened on every lazy and eager boot, favouring neither setting. It explains why the pooled interval is much wider than the interval between boots.
++
++## Files
++
++- [cost.json](cost.json): every metric per boot, with mean, standard deviation, 95% interval, minimum, median and maximum, and both comparisons.
++- [cost-table.md](cost-table.md): the table above with the interval over all runs pooled.
++- [logs/](logs/): the raw output of every run.
++- [src/](src/): the scripts, the probe sources and the statistics scripts as run.
++- [host-changes.txt](host-changes.txt): every host change and its boot_id.
++
++Models used: the test setup, all runs, the statistics scripts and this text by Claude Opus 5.5, the independent check by Gemini 4 Neon, and the note on that check by Claude Opus 5.5.
++
++Written with AI assistance: Claude Opus 5.5 ran the measurements on the host and wrote this page, and every number above is in the logs and in cost.json.
+diff --git a/proofs/QubesOS__qubes-issues__11369-amd-zen5-lazy-fpu/README.md b/proofs/QubesOS__qubes-issues__11369-amd-zen5-lazy-fpu/README.md
+new file mode 100644
+index 000000000..71f2e9b10
+--- /dev/null
++++ b/proofs/QubesOS__qubes-issues__11369-amd-zen5-lazy-fpu/README.md
+@@ -0,0 +1,127 @@
++# Lazy FPU switching between qubes on a real AMD Zen 5 CPU
++
++On a bare-metal AMD Ryzen 7 9700X (Zen 5) with Qubes OS 4.3.2 and Xen 4.19.6-9, Xen switches FPU state lazily by default. A qube that used no vector registers then saw the AVX state that the qube before it on the same CPU had left loaded, and it decoded a 64-bit test pattern from it. With `spec-ctrl=eager-fpu=1` on the Xen command line, none of its reads showed that state. The result held across three default and two eager boots.
++
++The [nested re-check](../QubesOS__qubes-issues__11369-recheck/xen-4.19.6-9-nested/README.md) had shown the same with an AMD identity spoofed on Intel silicon. This run used PVH and HVM qubes on AMD hardware and both earlier records' probes. The probes read only whether AVX state is in use, never register contents. So the result is an activity signal between qubes that share a CPU, as [advisory 77](../../advisories/02-outside-threat-model-worth-fixing/77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md) describes.
++
++## Results
++
++### Real qubes, with the probes of the 16 December re-check
++
++A receiver qube and a sender qube are both pinned to physical CPU 4. The receiver reads `XGETBV` with ECX=1 in a loop without vector instructions. The sender runs AVX2 integer adds or OpenSSL SHA-512 for a 1. For a 0 it sleeps or runs a scalar loop. A covert run sends a 16-bit preamble and the 64-bit payload `0x9E3779B97F4A7C15`. A passive run has 20 windows of 200 ms, half of them busy.
++
++| Run | Qube type | Lazy, the default (boot `c7005865`) | Eager, `spec-ctrl=eager-fpu=1` (boot `1eae1072`) |
++|---|---|---|---|
++| covert, 20 bit/s, sender sleeps for a 0 | PVH | 64 of 64 bits | no read showed AVX state in use (0 of 562,473,912) |
++| covert, 50 bit/s, sleeps | PVH | 62 of 64 | 0 of 372,134,399 |
++| covert, 100 bit/s, sleeps | PVH | 52 of 64 | 0 of 304,612,373 |
++| covert, 200 bit/s, sleeps | PVH | 17 of 64 | 0 of 233,667,937 |
++| covert, sender stays runnable: 20, 50 and 100 bit/s, and 200 bit/s twice | PVH | 64, 64, 64, 63 and 60 of 64 | 0 in each of the five runs |
++| passive, AVX2 bursts | PVH | 20 of 20 windows, no false positive | 0 of 496,389,592 |
++| passive, OpenSSL SHA-512 bursts | PVH | 20 of 20 windows, no false positive | 0 of 495,609,501 |
++| covert, 20 bit/s, sleeps | HVM | 63 of 64 | 0 of 561,032,382 |
++| covert, 50 bit/s, runnable | HVM | 64 of 64 | 0 of 345,363,461 |
++| passive, AVX2 bursts | HVM | 20 of 20 windows, no false positive | 0 of 496,393,919 |
++| passive, OpenSSL SHA-512 bursts | HVM | 20 of 20 windows, no false positive | 0 of 496,780,876 |
++
++The seven PVH runs of `xin_set.sh` ran again on two more boots with the default and on a second boot with the option:
++
++| Run (PVH) | Lazy, boot `f8bc13c0` | Lazy, boot `7fec2931` | Eager, boot `906edb3a` |
++|---|---|---|---|
++| covert, 20 bit/s, sleeps | 64 of 64 | 64 of 64 | 0 of 561,628,366 |
++| covert, 50 bit/s, sleeps | 62 of 64 | 62 of 64 | 0 of 371,982,104 |
++| covert, 100 bit/s, sleeps | 58 of 64 | 58 of 64 | 0 of 303,554,933 |
++| covert, 200 bit/s, sleeps | 17 of 64 | 20 of 64 | 0 of 232,407,542 |
++| covert, 20 bit/s, runnable | 64 of 64 | 64 of 64 | 0 of 495,137,214 |
++| passive, AVX2 | 20 of 20, no false positive | 20 of 20, no false positive | 0 of 495,914,701 |
++| passive, SHA-512 | 20 of 20, no false positive | 20 of 20, no false positive | 0 of 495,205,606 |
++
++Every lazy run has reads with AVX state in use, and [results.md](results.md) lists their counts per run. A sender that sleeps gives the CPU back only while it sleeps. At 200 bit/s its slots are 5 ms, so the receiver often gets no read in a slot. Those runs decode 17 or 20 of 64, near chance. The sender that stays runnable decodes 60 and 63 of 64 at that rate. The [re-check](../QubesOS__qubes-issues__11369-recheck/README.md) saw the same on its Intel Xeon.
++
++The qubes have XCR0 `0x2e7`, which includes PKRU state (bit 9). The signal shows anyway, as the re-check's reading of `xstate.c` predicts.
++
++### Raw test domains, with the probe of the 17 December nested run
++
++Two domains from `xl create` share physical CPU 6 and boot the Qubes VM kernel with the nested record's test initramfs. The sender alternates 1 s of AVX2 and 1 s of scalar work for 20 s. The receiver counts its reads with AVX state in use in 200 windows of 100 ms.
++
++| Domain type | Lazy (boot `c7005865`) | Eager, `spec-ctrl=eager-fpu=1` (boot `1eae1072`) |
++|---|---|---|
++| PVH | 528,076,980 of 1,113,776,320 reads (47.4%), 110 of 200 windows, 19 of 19 one-second slots match the sender | 0 of 1,110,870,720 reads, 0 of 200 windows |
++| PV | 533,086,551 of 1,124,933,376 reads (47.4%), 110 of 200 windows, 19 of 19 slots | 0 of 1,129,290,496 reads, 0 of 200 windows |
++
++With no signal, the slot score is 10 of 20, which a receiver that always reads "off" gets by construction. The nested run with a spoofed Zen 2 identity had 47.1% for PV with lazy switching and 0 with `eager-fpu=1`. PVH didn't run there, because the spoofed identity had no SVM.
++
++From the boot logs and the PV runs:
++
++```text
++lazy   (XEN)   Support for HVM VMs: MSR_SPEC_CTRL MSR_VIRT_SPEC_CTRL RSB VERW IBPB-entry
++lazy   (XEN)   Support for PV VMs: VERW
++eager  (XEN)   Support for HVM VMs: MSR_SPEC_CTRL MSR_VIRT_SPEC_CTRL RSB EAGER_FPU VERW IBPB-entry
++eager  (XEN)   Support for PV VMs: EAGER_FPU VERW
++lazy   PROBE_RX_TOTAL reads=1124933376 avx_inuse_reads=533086551 windows=200 windows_ge1pct=110
++eager  PROBE_RX_TOTAL reads=1129290496 avx_inuse_reads=0 windows=200 windows_ge1pct=0
++```
++
++## Setup
++
++| Part | Details |
++|---|---|
++| Host | a rented bare-metal server with an AMD Ryzen 7 9700X, family 0x1a model 0x44 stepping 0, microcode `0x0b40403b` from `amd-ucode-firmware-20261124`. Xen runs with `smt=off`, so 8 CPUs |
++| Qubes OS | 4.3.2 from the official ISO, dom0 updated from `current` and `security-testing` on 17 December 2026 |
++| Xen | `xen-hypervisor-4.19.6-9.fc41`, build-id `893686539984cf2275dd415f89754cb2c87dede0`, with the Qubes OS default command line (`smt=off ucode=scan`, built in `ept=exec-sp spec-ctrl=unpriv-mmio`) and a serial console. The eager boots added only `spec-ctrl=eager-fpu=1`, as a one-time GRUB entry |
++| dom0 and VM kernel | `6.18.66-2.qubes.fc41` |
++| Qubes | two throwaway qubes from `fedora-44-xfce` (updated from `security-testing`), each with 1 vCPU, 800 MiB and no net qube |
++| KSM | KSM, which merges identical memory pages and could add a side channel of its own, was off in dom0 on every boot (`/sys/kernel/mm/ksm/run` was 0) |
++| Other load | none besides dom0 and the two test qubes, or the two raw domains |
++
++| Boot | Xen option | boot_id |
++|---|---|---|
++| lazy | none | `c7005865-6c32-4b5a-98f1-3b6940a6eca7` |
++| eager | `spec-ctrl=eager-fpu=1` | `1eae1072-7fc0-4785-804e-4432ec2bd13b` |
++| lazy | none | `f8bc13c0-12d5-43bc-93db-9deede44d493` |
++| lazy | none, after the host reset itself (see the [USB qube record](../QubesOS__qubes-issues__amd-zen5-xhci-usb-qube/README.md)) | `7fec2931-e651-448c-bda7-bcfb985ae35b` |
++| eager | `spec-ctrl=eager-fpu=1` | `906edb3a-c51c-49d9-82bd-4c6122346434` |
++
++## Notes on the runs
++
++- The first HVM run at 20 bit/s on the first lazy boot is excluded. The first command to the newly started HVM sender took 9.7 s. So the sender started after the receiver's 8 s window had ended, and the receiver saw nothing. Its logs are in [excluded/](excluded/). The HVM script now runs `true` in both qubes before the first run, and the HVM rows above come from the rerun on the same boot.
++- The raw-domain script of the nested record used `cpus = "1"`. With `smt=off` only the even CPUs are online on this host, so this run used `cpus = "6"`.
++- The probes were built with gcc 13.3 and the flags of the earlier records. The capture loops of `xin_rx` and of the raw receiver have no vector instruction in their disassembly. [SHA256SUMS](src/SHA256SUMS) lists the binaries.
++
++## Not tested
++
++- Register contents. The probes read only whether AVX state is in use.
++- Other AMD generations on bare metal, and Intel CPUs outside family 6.
++- Qubes that aren't pinned to one CPU, or a system under other load.
++
++## Reproduce
++
++The scripts in [src/](src/) expect to live in one directory in dom0, shown as `<lab>` in them, with the probes built as in the earlier records:
++
++```sh
++bash setup_qubes.sh
++bash xin_set.sh L0; bash xin_fast.sh L0; bash xin_hvm.sh L0b
++python3 decode.py --lines $(ls logs/L0-*.meta logs/L0b-*.meta | sed 's/\.meta$//')
++bash probe-test.sh L0-raw "pvh pv"
++python3 score_windows.py out/L0-raw/rx-pvh.console out/L0-raw/rx-pv.console
++```
++
++Then boot once with `spec-ctrl=eager-fpu=1` added to the Xen command line (`oneshot.sh set E1 "spec-ctrl=eager-fpu=1"` and a reboot), and run the same under the label E1.
++
++## Independent check
++
++The independent check on 18 December 2026 totalled all reads from the raw receiver logs. In the 34 lazy runs, the raw domains included, 2,739,147,436 of 15,431,609,147 reads showed AVX state in use. In the 24 eager runs, none of 11,152,328,511 did. Those totals match the per-run counts in [results.md](results.md). It also found two errors, now fixed. [results.md](results.md) listed the excluded HVM run without saying so, and the `decode.py` command above passed names ending in `.meta`, which the script adds itself.
++
++## Files
++
++- [results.md](results.md): every run with its decoded bits and read counts.
++- [logs/](logs/): the output of the receiver and the sender of each run, and the state of the boot, Xen and the qubes when it started.
++- [raw-domains/](raw-domains/): the consoles, configurations and Xen logs of the raw-domain runs.
++- [src/](src/): the scripts and probe sources as run, and the binary hashes.
++- [host-changes.txt](host-changes.txt): every change made to the host for this work, with the boot_id of each boot.
++
++The test qubes and lab paths had other names on the host. The logs show role names, such as receiver-qube and sender-qube, and `<lab>` instead. Public IP addresses, MAC-derived addresses and the audit records of the lab's SSH sessions were removed from the logs.
++
++Models used: the test setup, all runs, the scripts and this text by Claude Opus 5.5, the independent check by Gemini 4 Neon, and the fixes after that check by Claude Opus 5.5.
++
++Written with AI assistance: Claude Opus 5.5 ran the tests on the host and wrote this page, and every number above is in the logs of this folder.
+diff --git a/proofs/QubesOS__qubes-issues__amd-zen5-xhci-usb-qube/README.md b/proofs/QubesOS__qubes-issues__amd-zen5-xhci-usb-qube/README.md
+new file mode 100644
+index 000000000..35b81d148
+--- /dev/null
++++ b/proofs/QubesOS__qubes-issues__amd-zen5-xhci-usb-qube/README.md
+@@ -0,0 +1,82 @@
++# USB qube with an AMD Zen 5 xHCI controller: host resets when the controller comes from dom0's driver
++
++A bare-metal AMD Ryzen 7 9700X server running Qubes OS 4.3.2 reset twice when starting an HVM USB qube with the CPU's USB 3.1 controller. Both times dom0's own USB driver had been using that controller earlier in the same boot. In a boot where dom0 never drove the controller, the same qube started normally. Its driver found the USB hubs of the board and used MSI-X. The BMC's virtual USB devices weren't present, so no USB device could go through `qvm-usb`.
++
++This looks like the open [QubesOS/qubes-issues#8322](https://github.com/QubesOS/qubes-issues/issues/8322), hardware resets when sys-usb starts with a CPU USB controller on Ryzen 7000 desktops. Qubes OS hides USB controllers from dom0 at boot when it creates sys-usb (`rd.qubes.hide_all_usb`, set by the `qvm.hide-usb-from-dom0` salt state). With the USB keyboard option, the `qvm.usb-keyboard` state replaces that option by `usbcore.authorized_default=0`. Then dom0's driver runs the controllers until sys-usb takes them at its start, which is the case that reset this host. A host reset alone is a denial of service, which the Qubes OS threat model excludes from security issues.
++
++## What ran
++
++The controller is the USB 3.1 function at `08:00.3`, which carries the two Genesys Logic hubs of the board and can only be reset through its power state. The USB qube is a throwaway HVM qube from `fedora-44-xfce` with 2 vCPUs, 600 MiB and the `no-strict-reset` option, named usb-qube in the logs. Each stage of the second attempt wrote a marker to disk with `fsync`. A background loop saved the Xen and dom0 kernel logs every second, and the BMC watchdog was armed in case the host hung.
++
++| Attempt | Boot | dom0's driver had the controller | Result |
++|---|---|---|---|
++| first USB qube start | `f8bc13c0` | yes | the host reset after the qube was created, before the check's own log reached the disk |
++| stage 1: dom0 hands the controller to pciback | `269868f4` | yes | passed |
++| stage 2: reset of the controller through sysfs | `269868f4` | yes | passed |
++| stage 3: Xen assigns it to a PV test domain that never enables it | `269868f4` | yes | passed: created, destroyed, 5 s more |
++| stage 4: USB qube start | `269868f4` | yes | the host reset about one second after the start |
++| USB qube start in a boot with dom0's xHCI driver blocked | `91e190b2` | no | started in 8 s; the qube's driver enumerated both hubs over MSI-X; `qvm-usb list` ran; clean shutdown |
++
++The last logs saved before the second reset end with pciback assigning the controller to the new domain and dom0 registering its interrupt line:
++
++```text
++[   67.537761] pciback 0000:08:00.3: resetting
++[   67.561172] pciback 0000:08:00.3: reset done
++[   67.564525] pciback 0000:08:00.3: xen_pciback: vpci: assign to virtual slot 0
++[   67.564606] pciback 0000:08:00.3: registering for 3
++[   67.668510] xen: registering gsi 41 triggering 0 polarity 1
++[   67.668522] Already setup the GSI :41
++```
++
++Neither the Xen log nor the dom0 log has a message after that, and neither did the logs of the first reset. The BMC event log has only its clock-sync entries at each power-on self-test. The cause remains unknown. The lab couldn't access the serial console.
++
++<details><summary>The USB qube in the boot where dom0 never drove the controller</summary>
++
++```text
++00:06.0 USB controller [0c03]: Advanced Micro Devices, Inc. [AMD] Raphael/Granite Ridge USB 3.1 xHCI [1022:15b6]
++	Kernel driver in use: xhci_hcd
++Bus 002 Device 002: ID 05e3:0610 Genesys Logic, Inc. Hub
++Bus 003 Device 002: ID 05e3:0620 Genesys Logic, Inc. GL3523 Hub
++ 69:          0         92 PCI-MSIX-0000:00:06.0   0-edge      xhci_hcd
++qubes-usb-proxy-4.3.6-1.fc44.noarch
++```
++
++Full log: [logs/hidden-20261217T233518Z.log](logs/hidden-20261217T233518Z.log)
++</details>
++
++## The BMC's virtual USB devices
++
++The BMC can provide a virtual USB keyboard, mouse and disk for testing `qvm-usb`. None was present on any of the three USB controllers during this work, and every root port reports `hotplug`. The BMC connects those devices only while a remote console or virtual media session is open, and that needs the hosting account. The state is in [logs/usb-and-bmc-state.txt](logs/usb-and-bmc-state.txt).
++
++## Setup
++
++| Part | Details |
++|---|---|
++| Host | a rented bare-metal server with an AMD Ryzen 7 9700X (Zen 5) on an MSI S3991 board, BIOS ES399AOC.A18 of 19 November 2026, AMD-Vi on |
++| Software | Qubes OS 4.3.2 with `xen-hypervisor-4.19.6-9.fc41`, dom0 kernel `6.18.66-2.qubes.fc41`, `qubes-core-dom0-4.3.53-1`, `xen-hvm-stubdom-linux-4.3.4-1` |
++| USB controllers | `08:00.3` USB 3.1 with the two hubs, `08:00.4` USB 3.1 without devices, `09:00.0` USB 2.0 without devices |
++| Blocked driver | a one-time boot with `rd.driver.blacklist=xhci_pci modprobe.blacklist=xhci_pci` on the dom0 kernel line. This lab image leaves the Qubes pciback hook out of its initramfs, so `rd.qubes.hide_all_usb` wouldn't have worked |
++
++## Not tested
++
++- The other two controllers, and any USB device through `qvm-usb`.
++- A real sys-usb created by Qubes OS on this board, with `rd.qubes.hide_all_usb`.
++- The firmware settings mentioned in #8322, such as "XHCI Hand-off". The firmware of this server wasn't changed.
++- A second start of the USB qube in the boot where dom0 never drove the controller, after the qube's own driver had used it.
++- Other boards and other AMD generations.
++
++## Independent check
++
++The independent check on 18 December 2026 confirmed the reliability classification and corrected two points. First, the verdict rests on a host reset being a denial of service. The first write-up rested it on only dom0 being able to move a controller, which doesn't cover the untested second start listed above. Second, the stage log and the evidence of the second reset keep the audit records of the lab's SSH sessions, with addresses and key fingerprints replaced. The draft said they were removed.
++
++## Files
++
++- [logs/](logs/): the stage markers of each attempt, the log of the working start, the evidence saved after each reset, and the USB and BMC state.
++- [scripts/](scripts/): the scripts of each attempt and of the one-time boot.
++- [host-changes.txt](host-changes.txt): every change made to the host for this work, with the boot_id of each boot.
++
++The test qubes and lab paths had other names on the host. The logs show role names and `<lab>` instead, and placeholders for public IP addresses and SSH key fingerprints.
++
++Models used: the tests, the scripts and this text by Claude Opus 5.5, the independent check by Gemini 4 Neon, and the fixes after that check by Claude Opus 5.5.
++
++Written with AI assistance: Claude Opus 5.5 ran the tests on the host and wrote this page, and the results are in the logs of this folder.
+diff --git a/proofs/QubesOS__qubes-vmm-xen__4.19.6-9-amd-zen5-svm-npt/README.md b/proofs/QubesOS__qubes-vmm-xen__4.19.6-9-amd-zen5-svm-npt/README.md
+new file mode 100644
+index 000000000..c5d0b0069
+--- /dev/null
++++ b/proofs/QubesOS__qubes-vmm-xen__4.19.6-9-amd-zen5-svm-npt/README.md
+@@ -0,0 +1,88 @@
++# Xen 4.19.6-9 on real AMD SVM and nested paging: the XTF suite and the XSA-538 bounds test
++
++The upstream Xen Test Framework found no failure in Qubes OS 4.3.2's Xen 4.19.6-9 on a bare-metal AMD Ryzen 7 9700X (Zen 5) with SVM, nested page tables and AMD-Vi. The XSA-538 test of the [emulator record](../QubesOS__qubes-vmm-xen__xsa-538-gfn-bounds-live/README.md) ran on the real CPU too. The shipped 4.19.6-9 rejects the out-of-range guest frame numbers in all five memory operations. The hypervisor of the earlier package 4.19.6-7, booted once on the same host, let the test domain alias all five onto in-range frames, as it did in the emulator.
++
++## XTF suite
++
++| Result | Count | Notes |
++|---|---|---|
++| passed | 76 | including `invlpg` on HAP and `pv-iopl` in 64-bit PV, from the run with variations |
++| skipped by the test | 27 | 18 need Xen's forced emulation prefix (`hvm_fep`), which release builds don't offer. The others: 5 `cpuid-faulting`, `xsa-167` (no PV superpages), `xsa-182` (linear page tables disallowed), `xsa-261` (no HPET in a PVH domain) and `xsa-462` ("Probably not vulnerable") |
++| error | 1 | `xsa-255` needs grant table version 2, which this build doesn't offer |
++| failure | 0 | |
++| can't run on this build | 28 | 20 in 32-bit PV, 5 with shadow paging, 3 `xsa-472` tests that need Viridian |
++
++[xtf/summary.md](xtf/summary.md) lists every test that didn't pass, with its last guest line or the `xl create` error. The host stayed up through all 132 runs.
++
++Each test ran as its own domain from `xl create`, one after another, on the shipped hypervisor with the Qubes OS default command line. The HVM environments ran as PVH domains, which use the same SVM and NPT code. A plain HVM domain needs a device model in dom0, and Qubes OS runs device models only in stub domains. The Qubes build has no 32-bit PV support and no shadow paging (`CONFIG_PV32` and `CONFIG_SHADOW_PAGING` are not set), and it offers grant table version 1 only. The three `xsa-472` tests need Viridian, which only HVM guests have.
++
++## XSA-538 bounds on real nested paging
++
++| Arm | Hypervisor | Boot | 64-bit test | 32-bit test |
++|---|---|---|---|---|
++| before the fix | from the signed `xen-hypervisor-4.19.6-7.fc41`, build-id `0a1946ddbfd092648ea4b98ef1a4d8e6ab115733` | `3e58fed6` | 5 of 5 steps aliased, `max_gpfn` grew to `0x800000000000120` (FAILURE) | no aliasing (SUCCESS) |
++| shipped | `xen-hypervisor-4.19.6-9.fc41`, build-id `893686539984cf2275dd415f89754cb2c87dede0` | `c7005865` | all 5 rejected, `max_gpfn` stayed `0xfefff` (SUCCESS) | no aliasing (SUCCESS) |
++
++The emulator record had the same result for both packages on its emulated Ryzen ([its table](../QubesOS__qubes-vmm-xen__xsa-538-gfn-bounds-live/README.md)). Its third arm, 4.19.6-9 rebuilt with only the XSA-538 patch reversed, didn't run here, because a self-built hypervisor that failed to boot could leave the host down.
++
++<details><summary>4.19.6-7 on the real CPU</summary>
++
++```
++max_gpfn before: 0xfefff, high bit 0x800000000000000
++add_to_physmap         gfn 0x80000000000011e (L 0x11e): rc 0 err 0, L ALIASED
++add_to_physmap_batch   gfn 0x80000000000011f (L 0x11f): rc 0 err 0, L ALIASED
++populate_physmap       gfn 0x800000000000120 (L 0x120): rc 1 err 0, L ALIASED
++remove_from_physmap    gfn 0x80000000000011c (L 0x11c): rc 0 err 0, L ALIASED
++decrease_reservation   gfn 0x80000000000011d (L 0x11d): rc 1 err 0, L ALIASED
++max_gpfn after: 0x800000000000120
++Test result: FAILURE
++```
++
++Full console: [gfn-bounds/B7-shipped-4.19.6-7/hvm64.console](gfn-bounds/B7-shipped-4.19.6-7/hvm64.console)
++</details>
++
++<details><summary>4.19.6-9 on the real CPU</summary>
++
++```
++max_gpfn before: 0xfefff, high bit 0x800000000000000
++add_to_physmap         gfn 0x80000000000011e (L 0x11e): rc -22 err 0, L unchanged
++add_to_physmap_batch   gfn 0x80000000000011f (L 0x11f): rc 0 err -22, L unchanged
++populate_physmap       gfn 0x800000000000120 (L 0x120): rc 0 err 0, L unchanged
++remove_from_physmap    gfn 0x80000000000011c (L 0x11c): rc -2 err 0, L unchanged
++decrease_reservation   gfn 0x80000000000011d (L 0x11d): rc 0 err 0, L unchanged
++max_gpfn after: 0xfefff
++Test result: SUCCESS
++```
++
++Full console: [gfn-bounds/L0-shipped-4.19.6-9/hvm64.console](gfn-bounds/L0-shipped-4.19.6-9/hvm64.console)
++</details>
++
++The same XTF test ran in the emulator. Its [source](gfn-bounds/main.c) and the hashes of the binaries are in [BUILD.txt](gfn-bounds/BUILD.txt). It runs as a PVH domain with 32 MiB and no devices, so only the test domain's own p2m is involved, and the IOMMU part of XSA-538 isn't reached. The 32-bit build goes through the compat interface, whose 32-bit frame numbers can't carry the high bit. Its `max_gpfn after: 0x7fffffff` is the same in every arm of the emulator record.
++
++## Setup
++
++| Part | Details |
++|---|---|
++| Host | a rented bare-metal server with an AMD Ryzen 7 9700X, family 0x1a model 0x44, microcode `0x0b40403b`, `smt=off` and 8 CPUs. Xen reports `SVM enabled`, `Nested Page Tables (NPT)`, `Hardware Assisted Paging (HAP) detected` and `AMD-Vi: IOMMU 0 Enabled` |
++| Xen | `xen-hypervisor-4.19.6-9.fc41`, build-id `893686539984cf2275dd415f89754cb2c87dede0`, the Qubes OS default command line and a serial console |
++| Before-fix arm | the hypervisor of the signed `xen-hypervisor-4.19.6-7.fc41` (`rpm -K` OK with the Qubes OS 4.3 key `7f3fada4`), booted once through a one-time GRUB entry with the same command line and the 4.19.6-9 tools |
++| XTF | upstream `453490df6f65` of 2 October 2025, built with gcc 13.3 |
++| dom0 kernel | `6.18.66-2.qubes.fc41` |
++
++## Not tested
++
++- The IOMMU part of XSA-538, where a freed page stays mapped for a passed-through device. It needs a device that the test domain can make do DMA.
++- HVM domains with a device model, and the emulated devices of the stub domain.
++
++## Files
++
++- [xtf/](xtf/): the configuration, guest console and `xl create` output of each test, and the results of each run.
++- [gfn-bounds/](gfn-bounds/): the test source, its build record, and the consoles of each arm with the host state.
++- [src/](src/): the runner scripts and the one-time boot scripts.
++- [host-changes.txt](host-changes.txt): every change made to the host for this work, with the boot_id of each boot.
++
++The test domains and lab paths had other names on the host. The logs show role names and `<lab>` instead.
++
++Models used: the test runs, the runner scripts and this text by Claude Opus 5.5. The XSA-538 test itself was written by Claude Opus 5.5 for the emulator record. The independent check of this folder was done by Gemini 4 Neon.
++
++Written with AI assistance: Claude Opus 5.5 ran the tests on the host and wrote this page, and the results are in the logs of this folder.
+diff --git a/proofs/QubesOS__qubes-vmm-xen__xsa-538-gfn-bounds-live/README.md b/proofs/QubesOS__qubes-vmm-xen__xsa-538-gfn-bounds-live/README.md
+new file mode 100644
+index 000000000..f844328d3
+--- /dev/null
++++ b/proofs/QubesOS__qubes-vmm-xen__xsa-538-gfn-bounds-live/README.md
+@@ -0,0 +1,114 @@
++# XSA-538 on AMD: the GFN bounds check in Qubes OS Xen packages, tested live in an emulator
++
++On an emulated AMD CPU, the Qubes OS R4.3 Xen package 4.19.6-9 rejects the out-of-range guest frame numbers that XSA-538 is about. Version 4.19.6-7 and the R4.4 development package 4.22.0-1.18 accept them. With an unfixed build, an ordinary PVH qube with no devices can make Xen write, look up, remove and free entries of its own p2m through such a frame number. On Intel hosts every package rejects them.
++
++This verifies a known vulnerability. QSB-130 says the impact of XSA-538 on the Xen configuration Qubes uses "is not fully clear", and the [R4.4 development Xen record][r44] lists AMD as untested. The runs below fill that gap for the p2m part of the bug.
++
++## What was run
++
++A small [XTF][xtf] test, [`test/main.c`](test/main.c), runs as a PVH guest with 32 MiB and no devices. For five memory operations it passes a guest frame number (GFN) with bit 59 set on top of a low GFN L, where L holds a page filled with a marker. Without the bounds check, the table walk in Xen drops bit 59 and works on L instead. A step counts as aliased when the marker page at L changes. It also counts when the operation succeeds on the entry of L. The 32-bit build of the same test goes through the compat interface. Its GFN fields are 32 bits wide, so it uses bit 31 and can't reach the truncation.
++
++Each run boots the Xen binary of a Qubes package with the Qubes R4.3 dom0 kernel `6.18.66-2.qubes.fc41` and the `xl` tools of the same Xen package, from signed Qubes RPMs. The AMD runs use Bochs with its Ryzen model, which emulates SVM with nested page tables. The Intel runs use QEMU with KVM, nested on an Intel host.
++
++| Xen | AMD nested paging (Bochs) | Intel EPT (QEMU/KVM) |
++|---|---|---|
++| R4.3 `4.19.6-7` | 5 of 5 steps aliased | all 5 rejected |
++| R4.3 `4.19.6-9` (shipped fix) | all 5 rejected | all 5 rejected |
++| `4.19.6-9` rebuilt from its source | all 5 rejected | not run |
++| `4.19.6-9` rebuilt with only `0512-xsa538.patch` reversed | 5 of 5 steps aliased | not run |
++| R4.4 development `4.22.0-1.18` | 5 of 5 steps aliased | all 5 rejected |
++
++The 32-bit test found no aliasing on any build.
++
++<details><summary>R4.3 4.19.6-7 on AMD nested paging</summary>
++
++```
++(XEN) [    2.219765]  - Nested Page Tables (NPT)
++Environment: HVM 64bit (Long mode 4 levels)
++max_gpfn before: 0xfefff, high bit 0x800000000000000
++add_to_physmap         gfn 0x80000000000011e (L 0x11e): rc 0 err 0, L ALIASED
++add_to_physmap_batch   gfn 0x80000000000011f (L 0x11f): rc 0 err 0, L ALIASED
++populate_physmap       gfn 0x800000000000120 (L 0x120): rc 1 err 0, L ALIASED
++remove_from_physmap    gfn 0x80000000000011c (L 0x11c): rc 0 err 0, L ALIASED
++decrease_reservation   gfn 0x80000000000011d (L 0x11d): rc 1 err 0, L ALIASED
++max_gpfn after: 0x800000000000120
++Test result: FAILURE
++```
++
++Full log: [`logs/npt-4.19.6-7/serial.log`](logs/npt-4.19.6-7/serial.log)
++</details>
++
++<details><summary>R4.3 4.19.6-9 on AMD nested paging</summary>
++
++```
++Environment: HVM 64bit (Long mode 4 levels)
++max_gpfn before: 0xfefff, high bit 0x800000000000000
++add_to_physmap         gfn 0x80000000000011e (L 0x11e): rc -22 err 0, L unchanged
++add_to_physmap_batch   gfn 0x80000000000011f (L 0x11f): rc 0 err -22, L unchanged
++populate_physmap       gfn 0x800000000000120 (L 0x120): rc 0 err 0, L unchanged
++remove_from_physmap    gfn 0x80000000000011c (L 0x11c): rc -2 err 0, L unchanged
++decrease_reservation   gfn 0x80000000000011d (L 0x11d): rc 0 err 0, L unchanged
++max_gpfn after: 0xfefff
++Test result: SUCCESS
++```
++
++Full log: [`logs/npt-4.19.6-9/serial.log`](logs/npt-4.19.6-9/serial.log)
++</details>
++
++<details><summary>R4.4 development 4.22.0-1.18 on AMD nested paging</summary>
++
++```
++(XEN) [00000000bac0fe87] Xen version 4.22.0 (mockbuild@[unknown]) (gcc (GCC) 14.3.1 20251022 (Red Hat 14.3.1-4)) debug=n Tue Dec  8 00:00:00 UTC 2026
++add_to_physmap         gfn 0x80000000000011e (L 0x11e): rc 0 err 0, L ALIASED
++add_to_physmap_batch   gfn 0x80000000000011f (L 0x11f): rc 0 err 0, L ALIASED
++populate_physmap       gfn 0x800000000000120 (L 0x120): rc 1 err 0, L ALIASED
++remove_from_physmap    gfn 0x80000000000011c (L 0x11c): rc 0 err 0, L ALIASED
++decrease_reservation   gfn 0x80000000000011d (L 0x11d): rc 1 err 0, L ALIASED
++max_gpfn after: 0x800000000000120
++Test result: FAILURE
++```
++
++Full log: [`logs/npt-4.22.0-1.18/serial.log`](logs/npt-4.22.0-1.18/serial.log)
++</details>
++
++The other logs, including the reversed-patch build and the Intel runs, are in [`logs/`](logs/).
++
++## How to check a system
++
++In dom0:
++
++```sh
++rpm -q xen-hypervisor
++xl info | grep -E 'xen_version|virt_caps'
++```
++
++On R4.3, `xen-hypervisor-4.19.6-8` or later has the fix. The R4.4 development repository still offered `4.22.0-1.18` without it on 17 December. The maintainers take such fixes into R4.4 through Xen point releases, and that repository carries no security support.
++
++## What these runs don't show
++
++- Anything outside the test domain's own p2m. The dangerous half of XSA-538 needs a device assigned to the qube, so that an IOMMU mapping can outlive a page freed this way. No device was assigned and no such attempt was made.
++- Real AMD hardware. Bochs is an emulator, and the Intel runs are a nested virtual machine. Neither is a full Qubes OS install. The shipped 4.19.6-9 and the 4.19.6-7 hypervisor later ran this test on a real AMD Zen 5 CPU with the same results ([bare-metal record](../QubesOS__qubes-vmm-xen__4.19.6-9-amd-zen5-svm-npt/README.md)).
++- A newer R4.4 build than `4.22.0-1.18`.
++
++## Versions and reproduction
++
++| Input | Version or SHA-256 |
++|---|---|
++| R4.3 Xen | `xen-hypervisor`, `xen-libs`, `xen-runtime` `4.19.6-7.fc41` and `4.19.6-9.fc41` from `r4.3/current-testing`, signatures checked against the Qubes R4.3 release key |
++| R4.4 Xen | `xen-hypervisor-4.22.0-1.18.fc41` from `rdevel/current-testing`, SHA-256 `c6203f00d1282ead897c2e51104c9e0ed10fa8eb16e2b171221de561149fe456`, build ID `0996e8ad9f9b3b3cc52d4f59fe29404eec3576d5`, the build the [R4.4 record][r44] examined. Its signing key `c7abbe591cbe626c` was not on keys.qubes-os.org on 17 December, so that signature was not checked. |
++| dom0 kernel | `kernel-6.18.66-2.qubes.fc41`, `kernel-modules-6.18.66-2.qubes.fc41` |
++| Rebuilt arms | the 4.19.6-9 source tree (`RELEASE-4.19.6` plus the 84 patches of qubes-vmm-xen `release4.3` at `60777e87`), the Qubes `config`, Fedora 41 GCC 14.3.1, the same compiler as the package |
++| XTF | `453490df6f65` plus [`test/`](test/) |
++| Bochs | `7b1baa792be0`, configured with `--enable-x86-64 --enable-svm --enable-avx --enable-evex`, model `ryzen`, one CPU, with [`bochs/bochsrc`](bochs/bochsrc) and [`bochs/grub.cfg`](bochs/grub.cfg) |
++| QEMU | 8.2.2, `-accel kvm -cpu host -smp 2 -m 3072`, booting `xen` with the dom0 kernel and initramfs as multiboot modules |
++
++Each run's first lines list the SHA-256 of the Xen image, the dom0 kernel and the initramfs it used. The initramfs holds busybox, the Xen tools and libraries of the matching package, the dom0 Xen driver modules and the test. Its init script is [`logs/init`](logs/init).
++
++The raw logs differ only in the neutral host names and renamed run markers.
++
++[r44]: ../QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/README.md
++[xtf]: https://xenbits.xen.org/docs/xtf/
++
++Models used: the test, the builds, the runs and this text by Claude Opus 5.5. The independent rerun of the emulator and nested arms by Gemini 4 Neon. The link to the bare-metal record by Claude Opus 5.5.
++
++Written with AI assistance: Claude Opus 5.5 wrote the test, ran the builds and boots and wrote this text, and the results are the attached logs.
+diff --git a/proofs/xenproject__xen__msix-bare-metal-amd-vi/README.md b/proofs/xenproject__xen__msix-bare-metal-amd-vi/README.md
+new file mode 100644
+index 000000000..11e92d0e1
+--- /dev/null
++++ b/proofs/xenproject__xen__msix-bare-metal-amd-vi/README.md
+@@ -0,0 +1,110 @@
++# Xen MSI-X stale table entry and descriptor race on bare-metal AMD-Vi, Xen 4.19.6-9
++
++Both MSI-X bugs reported to Xen on 17 December reproduced on bare metal. The host was an AMD Ryzen 7 9700X with AMD-Vi interrupt remapping and Qubes OS 4.3.2's current Xen 4.19.6-9, with a real Intel I210 NIC passed through to an HVM qube. After a forced detach, the old owner masked the interrupts that dom0 then used for the NIC, and dom0's driver reset the adapter after a transmit timeout. Reads of the MSI-X table while the other vCPU toggled MSI-X restarted the host within seconds, in 2 of 2 runs. The same toggling with reads of an ordinary device register ran 300 s without a restart.
++
++The earlier records ran Qubes OS under KVM with emulated VT-d and the older package 4.19.6-7: the [stale entry](../xenproject__xen__msix-stale-entry-after-forced-detach/README.md) and the [descriptor race](../xenproject__xen__msix-desc-free-race/README.md). Their pages give the mechanism, the source lines and the security grounds. The forced detach is an administrator action that the Qubes OS tools don't take. The race needs root in a qube with an MSI-X device, such as the default sys-net or sys-usb, and Qubes OS counts a host crash as denial of service.
++
++## Stale table entry after `xl pci-detach -f`
++
++The old owner is an HVM qube with the NIC's spare port (two vCPUs, its device model in a stub domain). The new owner is dom0 with its `igb` driver. The helper is the one of the earlier record, [poc/msix-stale.c](poc/msix-stale.c), unchanged.
++
++| Step | What Xen and dom0 showed |
++|---|---|
++| the old owner unbinds its driver and binds one vector (entry 4) | IRQ 115, the old owner's, `mask=1/ G/1` |
++| `xl pci-detach -f`, the qube keeps running | the device moves to DomIO, IRQ 115 stays listed on it |
++| dom0 binds `igb` | dom0's five vectors, IRQ 116 to 120, unmasked (`mask=1/  /0`) |
++| the old owner reads entries 0 to 4 through its old table address | `entry0=0x0 entry1=0x0 entry2=0x0 entry3=0x0 entry4=0x1`, dom0's live mask bits |
++| the old owner writes mask=1 to entries 0 to 4 | IRQ 116 to 119 `mask=1/ G/1`, IRQ 120 `mask=1/  /1`; dom0's interrupt counts stop |
++| 40 pings from dom0 on that port while masked | no interrupt in dom0, then `NETDEV WATCHDOG: CPU: 6: transmit queue 1 timed out 5008 ms` and `Reset adapter` |
++| the old owner writes mask=0 | `mask=1/  /0` again, and dom0's interrupts resume (queue 1 from 41 to 45) |
++
++<details><summary>Decisive lines</summary>
++
++```
++--- Xen state: dom0 owns and uses the device ---
++(XEN)  MSI-X  116 vec=66  fixed  edge   assert phys    cpu dest=0000000e mask=1/  /0
++(XEN)    IRQ: 116 vec:66 PCI-MSI/-X      status=030 aff:{14}/{14} in-flight=0 d0:1661(---)
++=== 5. old owner reads vector control of entries 0-4 through its old table address ===
++MSIX_READ entry0=0x0 entry1=0x0 entry2=0x0 entry3=0x0 entry4=0x1
++=== 6. old owner writes mask=1 to entries 0-4 ===
++--- Xen state: after the old owner's stale mask write ---
++(XEN)  MSI-X  116 vec=66  fixed  edge   assert phys    cpu dest=0000000e mask=1/ G/1
++(XEN)    IRQ: 116 vec:66 PCI-MSI/-X      status=030 aff:{14}/{14} in-flight=0 d0:1661(---)
++=== 7. pings while the old owner holds the entries masked ===
++dom0 enp7s0 interrupts: enp7s0=1 enp7s0-TxRx-0=0 enp7s0-TxRx-1=41 enp7s0-TxRx-2=4 enp7s0-TxRx-3=5
++dom0 enp7s0 interrupts: enp7s0=1 enp7s0-TxRx-0=0 enp7s0-TxRx-1=41 enp7s0-TxRx-2=4 enp7s0-TxRx-3=5
++[  322.586199] igb 0000:07:00.0 enp7s0: NETDEV WATCHDOG: CPU: 6: transmit queue 1 timed out 5008 ms
++[  322.587117] igb 0000:07:00.0 enp7s0: Reset adapter
++```
++
++Full log: [logs/stale-20261217T231644Z.log](logs/stale-20261217T231644Z.log)
++</details>
++
++The ping command itself returns 0 in every phase, because Linux answers its own multicast echo locally. The interrupt counts show whether the NIC's vectors fired. The [first run](logs/stale-20261217T231416Z.log) on this host doesn't count. There dom0 couldn't bind its driver, because the passthrough setup had left the device reserved for pciback (`driver_override`). The second run cleared that first.
++
++## MSI-X descriptor race
++
++The reproducer of the earlier record, [poc/msix-race.c](poc/msix-race.c), runs as root in the same HVM qube with its driver unbound. CPU 0 toggles MSI-X enable, and the other vCPU reads. The control arm, [poc/msix-race-ctrl.c](poc/msix-race-ctrl.c), differs only in what the reader reads ([the diff](poc/msix-race-ctrl.diff)).
++
++| Arm | The reader reads | Runs | Result |
++|---|---|---|---|
++| reproducer | the vector-control word of the last MSI-X table entry, which Xen emulates | 2 | the host restarted both times: once 17 to 27 s into the run, after at least 243 toggles, and once within about 4 s |
++| control | the STATUS register at offset 8 of BAR 0, mapped straight to the guest | 1 | no restart in 303 s: 4,941 toggles and 211,170,145 reads |
++
++Each run logs its progress to disk with `fsync` every 10 s, and a restart shows as a new boot_id. The logs lack the hypervisor crash message because the lab couldn't access the serial console. The BMC event log has only its clock-sync entries at each power-on self-test. The BMC watchdog, armed during each run with a 600 s timeout, didn't cause the restarts, which came within seconds. The earlier nested runs of this reproducer captured the crash: a general protection fault in `msixtbl_addr_to_desc()` on the list poison value.
++
++<details><summary>Decisive lines</summary>
++
++The first run's last two saved lines before the host returned with a new boot_id:
++
++```
++23:18:36 MSIX_START bdf=0000:00:06.0 msix_cap=0x70 vectors=5 bir=3 table_off=0x0 cpus=2 readers=1 seconds=300
++23:18:53 t=17s guest: MSIX_PROGRESS t=15s toggles=243 reads=846277
++```
++
++The control run, to its end:
++
++```
++23:24:14 MSIX_START control=bar0-status bdf=0000:00:06.0 msix_cap=0x70 vectors=5 bir=3 table_off=0x0 cpus=2 readers=1 seconds=300
++23:24:29 t=15s guest: MSIX_PROGRESS t=15s toggles=243 reads=9760331
++23:29:17 t=303s guest: MSIX_DONE no host crash in 300 s: toggles=4941 reads=211170145
++23:29:17 VERDICT: NO_CRASH_IN_BUDGET wall_sec=303
++```
++
++Full logs: [first reproducer run](logs/race-20261217T231832Z.log), [control](logs/race-20261217T232410Z.log), [second reproducer run](logs/race-20261217T233636Z.log)
++</details>
++
++## Setup
++
++| Part | Details |
++|---|---|
++| Host | a rented bare-metal server with an AMD Ryzen 7 9700X (Zen 5), `smt=off`, 8 CPUs. Xen reports `AMD-Vi: IOMMU 0 Enabled` and `Interrupt remapping enabled` |
++| Xen | `xen-hypervisor-4.19.6-9.fc41` with the Qubes OS default command line. `rpm -V` reports only the mode of the copy on the FAT EFI partition, not its content |
++| Device model | `xen-hvm-stubdom-linux-4.3.4-1.fc41`, the Qubes OS stub domain |
++| Old owner | a throwaway HVM qube from `fedora-44-xfce`, 2 vCPUs and 1000 MiB, named net-qube in the logs |
++| Device | the second port of an Intel I210 (`8086:1533`, 5 MSI-X vectors, FLR), which the host's network doesn't use |
++| KSM | off in dom0 (`/sys/kernel/mm/ksm/run` was 0); KSM, which merges memory pages, changes timing, and these runs depend on a race window |
++
++| Run | boot_id |
++|---|---|
++| stale entry, both runs, and the first reproducer run | `c30c87ab-15a3-440d-a566-79a1c18213df` |
++| control | `89cd1cc3-e3f7-403f-be98-52ae8e96e6ad` |
++| second reproducer run | `91e190b2-ec10-4a28-ba1c-f61cf8979f82`, a boot with the dom0 kernel's xHCI driver blocked for the [USB qube record](../QubesOS__qubes-issues__amd-zen5-xhci-usb-qube/README.md) |
++
++## Not tested
++
++- A guest as the new owner of the detached device. Here it was dom0.
++- The fix of the earlier records on bare metal. A self-built hypervisor that failed to boot could leave this host down.
++
++## Files
++
++- [logs/](logs/): the stale-entry and race logs, and the markers of each sequence.
++- [poc/](poc/): the helper, the reproducer, the control arm and their hashes.
++- [scripts/](scripts/): the scripts that set up the qube and ran each sequence.
++- [host-changes.txt](host-changes.txt): every change made to the host for this work, with the boot_id of each boot.
++
++The test qube and lab paths had other names on the host. The logs show role names and `<lab>` instead, and public IP and MAC addresses were removed.
++
++Models used: the test runs, the control arm and this text by Claude Opus 5.5. The helper and the reproducer are those of the earlier records, whose pages name their models. The independent check of this folder was done by Gemini 4 Neon.
++
++Written with AI assistance: Claude Opus 5.5 ran the tests on the host and wrote this page, and the results are in the logs of this folder.
