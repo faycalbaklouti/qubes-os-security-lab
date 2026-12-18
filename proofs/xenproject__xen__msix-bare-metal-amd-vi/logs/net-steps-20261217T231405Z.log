@@ -1,0 +1,111 @@
+2026-12-17T23:14:05.470Z START host=lab boot_id=c30c87ab-15a3-440d-a566-79a1c18213df ksm_run=0 watchdog: Watchdog Timer Use: SMS/OS (0x44);Watchdog Timer Is: Started/Running;Watchdog Timer Action: Hard Reset (0x01);Initial Countdown: 900.0 sec;
+2026-12-17T23:14:05.487Z N1 begin: create the net qube and assign 07:00.0
+dom0:00_03.4-00_00.0  0x8086:0x1533::p020000  *net-qube (required)
+dom0:00_08.1-00_00.3  0x1022:0x15b6::p0c0330  *usb-qube (required: no-strict-reset=True)
+2026-12-17T23:14:07.209Z N1 rc=0
+2026-12-17T23:14:07.235Z N2 begin: start the net qube (dom0 releases 07:00.0 to pciback, reset, HVM start)
+6.18.66-2.qubes.fc41.x86_64
+2
+0000:00:06.0 Ethernet controller [0200]: Intel Corporation I210 Gigabit Network Connection [8086:1533] (rev 03)
+	Kernel driver in use: igb
+	Kernel modules: igb
+e62f34f0a816f8dd92a735b1b054c03fe85bcbc236b134fda3dc448c42a28d83  /root/msix-race
+e804545600e0f1a1e9fe08c8e308575c6ccbb9c51fb3fc776432b553744d676d  /root/msix-stale
+2026-12-17T23:14:16.181Z N2 rc=0
+2026-12-17T23:14:16.207Z N3 begin: stale MSI-X entry test
+=== stale MSI-X table entry after xl pci-detach -f; old owner net-qube (HVM, stub domain), new owner dom0 (igb) ===
+host=lab boot_id=c30c87ab-15a3-440d-a566-79a1c18213df ksm_run=0 utc=2026-12-17T23:14:16Z
+xen-hypervisor-4.19.6-9.fc41.x86_64
+xen-libs-4.19.6-9.fc41.x86_64
+xen-hvm-stubdom-linux-4.3.4-1.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+libvirt-daemon-driver-libxl-10.5.0-3.fc41.x86_64
+.M.......    /boot/efi/EFI/qubes/xen-4.19.6.efi
+xen_version            : 4.19.6
+xen_commandline        : placeholder console=com1,vga com1=115200,8n1 dom0_mem=min:1024M dom0_mem=max:4096M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096 no-real-mode edd=off
+Name                                        ID   Mem VCPUs	State	Time(s)
+Domain-0                                     0  4080     8     r-----      36.8
+net-qube                   1   984     2     -b----       5.8
+net-qube-dm                2   144     1     -b----       1.4
+(XEN) AMD-Vi: IOMMU Extended Features:
+(XEN) AMD-Vi: IOMMU 0 Enabled.
+(XEN) I/O virtualisation enabled
+(XEN) Interrupt remapping enabled
+guest BDF: 0000:00:06.0
+=== 1. old owner (root in net-qube): unbind igb, bind one vector (entry 4) ===
+IGB_UNBOUND_IN_OLD_OWNER
+MSIX_SETUP bdf=0000:00:06.0 entry=4 bir=3 table_off=0x0 vectors=5 msix_ctrl=0x8004
+MSIX_OWN entry4=0x1
+bir=3 table_off=0x0
+--- Xen state: old owner holds the device, entry 4 bound ---
+(XEN) 0000:07:00.0 - d1 - node -1  - MSIs < 115 >
+(XEN)  MSI-X  115 vec=bc  fixed  edge   assert phys    cpu dest=00000008 mask=1/ G/1
+(XEN)    IRQ: 115 vec:bc PCI-MSI/-X      status=030 aff:{8}/{8} in-flight=0 d1: 87(-M-)
+=== 2. dom0 admin: xl pci-detach -f net-qube 0000:07:00.0 (the old owner keeps running) ===
+pci_detach_rc=0
+net-qube                   1   984     2     -b----       5.9
+net-qube-dm                2   144     1     -b----       1.4
+0000:07:00.0 
+--- Xen state: after xl pci-detach -f ---
+(XEN) 0000:07:00.0 - DomIO:801d - node -1  - MSIs < 115 >
+(XEN)  MSI-X  115 vec=bc  fixed  edge   assert phys    cpu dest=00000008 mask=1/ G/?
+(XEN)    IRQ: 115 vec:bc PCI-MSI/-X      status=030 aff:{8}/{8} in-flight=0 d1: 87(-M-)
+=== 3. dom0 takes the device back and binds igb ===
+assignable_remove_rc=0
+<lab>/msix_stale_run.sh: line 39: echo: write error: No such device
+bind_rc=1
+Device "enp7s0" does not exist.
+Device "enp7s0" does not exist.
+--- Xen state: dom0 owns and uses the device ---
+(XEN) 0000:07:00.0 - d0 - node -1  - MSIs < 115 >
+(XEN)  MSI-X  115 vec=bc  fixed  edge   assert phys    cpu dest=00000008 mask=1/ G/?
+(XEN)    IRQ: 115 vec:bc PCI-MSI/-X      status=030 aff:{8}/{8} in-flight=0 d1: 87(-M-)
+=== 4. baseline: link-local multicast pings on enp7s0, nothing masked ===
+dom0 enp7s0 interrupts: 
+ping rc=2
+dom0 enp7s0 interrupts: 
+=== 5. old owner reads vector control of entries 0-4 through its old table address ===
+MSIX_READ entry0=0x1 entry1=0x1 entry2=0x1 entry3=0x1 entry4=0x1
+=== 6. old owner writes mask=1 to entries 0-4 ===
+MSIX_AFTER_WRITE entry0=0x1 entry1=0x1 entry2=0x1 entry3=0x1 entry4=0x1
+--- Xen state: after the old owner's stale mask write ---
+(XEN) 0000:07:00.0 - d0 - node -1  - MSIs < 115 >
+(XEN)  MSI-X  115 vec=bc  fixed  edge   assert phys    cpu dest=00000008 mask=1/ G/?
+(XEN)    IRQ: 115 vec:bc PCI-MSI/-X      status=030 aff:{8}/{8} in-flight=0 d1: 87(-M-)
+=== 7. pings while the old owner holds the entries masked ===
+dom0 enp7s0 interrupts: 
+ping rc=2
+dom0 enp7s0 interrupts: 
+=== 8. old owner writes mask=0 to entries 0-4 ===
+MSIX_AFTER_WRITE entry0=0x0 entry1=0x0 entry2=0x0 entry3=0x0 entry4=0x0
+dom0 enp7s0 interrupts: 
+ping rc=2
+dom0 enp7s0 interrupts: 
+--- Xen state: after the old owner's stale unmask write ---
+(XEN) 0000:07:00.0 - d0 - node -1  - MSIs < 115 >
+2026-12-17T23:14:36.620Z N3 rc=0
+(XEN)  MSI-X  115 vec=bc  fixed  edge   assert phys    cpu dest=00000008 mask=1/  /?
+(XEN)    IRQ: 115 vec:bc PCI-MSI/-X      status=030 aff:{8}/{8} in-flight=0 d1: 87(-M-)
+[    7.312823] igb 0000:07:00.0: added PHC on eth1
+[    7.313089] igb 0000:07:00.0: Intel(R) Gigabit Ethernet Network Connection
+2026-12-17T23:14:36.650Z N4 begin: shut down the net qube
+[    7.313284] igb 0000:07:00.0: eth1: (PCIe:2.5Gb/s:Width x1) <mac>
+[    7.313522] igb 0000:07:00.0: eth1: PBA No: 000200-000
+[    7.313524] igb 0000:07:00.0: Using MSI-X interrupts. 4 rx queue(s), 4 tx queue(s)
+[    7.330797] igb 0000:07:00.0 enp7s0: renamed from eth1
+[   11.020803] igb 0000:07:00.0 enp7s0: igb: enp7s0 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX
+[  139.873857] igb 0000:07:00.0: removed PHC on enp7s0
+RUN_STALE_DONE 2026-12-17T23:14:36Z
+2026-12-17T23:14:38.646Z N4 rc=0
+Device "enp7s0" does not exist.
+2026-12-17T23:14:38.686Z N5 begin: start the net qube again for the race run
+6.18.66-2.qubes.fc41.x86_64
+2
+0000:00:06.0 Ethernet controller [0200]: Intel Corporation I210 Gigabit Network Connection [8086:1533] (rev 03)
+	Kernel driver in use: igb
+	Kernel modules: igb
+e62f34f0a816f8dd92a735b1b054c03fe85bcbc236b134fda3dc448c42a28d83  /root/msix-race
+e804545600e0f1a1e9fe08c8e308575c6ccbb9c51fb3fc776432b553744d676d  /root/msix-stale
+2026-12-17T23:14:47.658Z N5 rc=0
+2026-12-17T23:14:47.722Z WATCHDOG off: Watchdog Timer Is: Stopped
+2026-12-17T23:14:47.736Z END

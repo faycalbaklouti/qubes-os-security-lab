@@ -1,0 +1,1 @@
+AVX512COUNT ms=10000 blocks=13398028 sink=1

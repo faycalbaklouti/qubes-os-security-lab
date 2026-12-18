@@ -2,6 +2,8 @@
 
 Security grounds: an unprivileged process in a qube can tell whether the qube that ran just before it on the same physical core left AVX register state in use. It can't read what those registers held. The boundary is the isolation between qubes. The precondition is lazy FPU switching in Xen 4.19.6. Going by the Xen source, R4.3 uses it by default on AMD CPUs, on Intel CPUs outside Family 6 and on some Intel Atom and Knights models. It was shown on a bare-metal Intel Xeon E-2386G with lazy switching forced on and both qubes pinned to one core. There, the observing qube told AVX2 and OpenSSL SHA-512 bursts in the other qube apart from idle windows in 20 of 20 windows per run, in four runs, with no false positives. Nothing was measured on AMD hardware.
 
+That changed on 17 December 2026: the same probes ran on a bare-metal AMD Ryzen 7 9700X (Zen 5) with Xen 4.19.6-9, where lazy switching is the default. They showed the signal in PVH and HVM qubes and in PV domains, and with `spec-ctrl=eager-fpu=1` none of 11,152,328,511 reads did ([record](../../proofs/QubesOS__qubes-issues__11369-amd-zen5-lazy-fpu/README.md)). On that host eager switching made no load slower beyond the spread between boots, and two loads ran faster ([cost record](../../proofs/QubesOS__qubes-issues__11369-amd-zen5-eager-fpu-cost/README.md)).
+
 The Qubes OS [Data leaks][leaks] page treats side channels between qubes as a known limit: it says the only full protection is probably to pause or shut down the other qubes during sensitive work. So this page is in folder `02`, outside the Qubes OS threat model.
 
 | | |
