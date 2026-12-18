@@ -1,105 +1,239 @@
-# A compromised qube can hide the name in its window's title bar and three sides of the window's coloured frame (default Xfce, `qubes-gui-daemon` 4.3.18 and 4.3.20)
+# GUI daemon: a qube can hide the name in its title bar and three sides of its window frame (QSB-132)
 
-> **Upstream (checked 17 December 2026):** [`#11351`](https://github.com/QubesOS/qubes-issues/issues/11351) (closed); [QSB-132](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-132-2026.txt) (the fix of [`qubes-gui-daemon#193`](https://github.com/QubesOS/qubes-gui-daemon/pull/193) in `qubes-gui-daemon` 4.3.21, in the R4.3 testing repositories and not yet in stable, [updates-status#7116](https://github.com/QubesOS/updates-status/issues/7116)).
+A compromised qube with a GUI can make one of its own windows cover the qube name in its title bar. The window also covers the colored frame on its left, right and bottom sides, and only a thin band in the qube's color stays visible at the top. The name and the frame are how dom0 tells you which qube a window belongs to. Root inside the qube is enough, and no user action is needed. The precondition is that popup windows are allowed for the qube, which is the default.
 
-**What breaks, in one sentence:** A compromised qube can make one of its own windows cover the `[qube-name]` text of its title bar and the coloured frame on its left, right and bottom sides; only a thin band in the qube's colour stays visible at the top of the window.
+A live test on Qubes OS 4.3.2 with the default Xfce desktop showed it in 5 of 5 trials, on `qubes-gui-daemon` 4.3.18 and on 4.3.20. The test was assisted. A test program replaced the GUI agent in the qube. In four of the five runs of [Trace 42][trace42], the test also started `qubes-guid` by hand in dom0.
 
-**Why a Qubes user should care:** the coloured frame and the `[qube-name]` text in the title bar are how dom0 tells you which qube a window belongs to. In the screenshots of this test the title bar is the only place on screen where the qube's name is shown (the panel button shows the window's own title without the `[qube-name]` prefix), and with this bug a compromised qube can cover it on one of its own windows, together with three of the four sides of the coloured frame.
+## What to do
 
-**This is not an official Qubes Security Bulletin.** It meets this repository's bar for folder `01` (a live before/after trace on Qubes OS 4.3.2 and a placement review by two models); only the Qubes Security Team can issue a bulletin.
+Install `qubes-gui-daemon` 4.3.21 in dom0, then restart the user session, for example by logging out of dom0 and back in. [QSB-132][qsb132] of 17 December 2026 is the official bulletin for this issue and names that package as the fix. On 18 December 2026 it was still only in the testing repositories, security-testing and current-testing ([updates-status#7116][us7116]). To install from security-testing, run `sudo qubes-dom0-update --enablerepo=qubes-dom0-security-testing` in dom0.
 
-**Corrected 12 Dec (priority):** the Qubes maintainers labelled [`#11351`](https://github.com/QubesOS/qubes-issues/issues/11351) `P: major` on 9 December, so the upstream issue and PR titles end in `[sec:high]`, the tag that matches that label. MEDIUM in this file is our own severity rating against earlier GUI bulletins (QSB-073, QSB-072, QSB-128), not the upstream priority. The test was lab-assisted, as described below.
+Until 4.3.21 is installed, turn off popup mode for the qubes you do not trust. A full restart of the qube and the global default were both tested live on 10 December 2026, in [Trace 52][trace52]. The comments in the block below are older than that test. Run this in dom0:
 
-| | |
+```bash
+# Per qube (tested live with qvm-start-daemon: Trace 42 run 5 on 4.3.18, Trace 43 part B on the 4.3.20 binary):
+qvm-features <qube> gui-override-redirect disabled
+qvm-shutdown --wait <qube> && qvm-start <qube>      # makes the new setting take effect (a full restart was not tested)
+
+# For every qube that has no setting of its own (read from qvm-start-daemon's source,
+# qubesadmin/tools/qvm_start_daemon.py: a qube without "gui-override-redirect" uses
+# "gui-default-override-redirect" of its GUI qube, which is dom0 by default; not tested live):
+qvm-features dom0 gui-default-override-redirect disabled
+# then restart the qubes it should cover
+```
+
+The setting applies from the next start of that qube's GUI daemon, for example after a restart of the qube. The last command sets `gui-default-override-redirect` on dom0. A qube without a setting of its own uses the `gui-default-override-redirect` of its interface qube, which is dom0 by default.
+
+The cost: in a qube with this setting, menus, tooltips and other popups become normal framed windows.
+
+### Am I affected?
+
+If `rpm -q qubes-gui-daemon` prints 4.3.21 or later and you restarted the user session after the update, the fix of QSB-132 is in effect. The read-only check below also shows whether the workaround is configured. Its comment dates from 8 December 2026, before version 4.3.21 fixed the issue on 17 December 2026:
+
+```bash
+rpm -q qubes-gui-daemon
+# 4.3.18 and 4.3.20 were both affected in Trace 42; no released version has a fix (checked 8 December 2026).
+
+qvm-features dom0 gui-default-override-redirect || echo 'global default: not set (popups allowed)'
+for vm in $(qvm-ls --raw-list | grep -vx dom0); do
+  printf '%s: %s\n' "$vm" "$(qvm-features "$vm" gui-override-redirect 2>/dev/null || echo 'not set (follows the global default)')"
+done
+```
+
+For a qube whose interface qube is dom0, the workaround is configured if its own line says `disabled`. It is also configured if the line says "not set" and the global default, printed first, is `disabled`. The check reads only the default of dom0. For a qube with another interface qube, check the default of that interface qube instead. A configured value applies from the next start of the qube's GUI daemon. "Check the workaround" below shows the value that the running daemon uses. Live evidence covers the default Xfce desktop with its top panel only.
+
+### Check the workaround
+
+Run this in dom0 after you applied the workaround. The first command checks the per-qube setting. If you set only the default on dom0, it shows no setting, which is expected, and the second command must show `disabled`:
+
+```bash
+qvm-features <qube> gui-override-redirect          # expected: disabled
+# after the qube was restarted, the running GUI daemon must have been started with the setting:
+grep override_redirect "/var/run/qubes/guid-conf.$(qvm-prefs <qube> xid)"
+# expected: override_redirect = "disabled";
+```
+
+The second check is what Trace 42 shows for run 5, in the line `qvm-start-daemon wrote /var/run/qubes/guid-conf.255: … override_redirect = "disabled";`. Trace 43 shows the same for run B2, with `/var/run/qubes/guid-conf.18`. Trace 52 shows it for the default on dom0 alone, in run (c), with `/var/run/qubes/guid-conf.69`. There is no safe test of the bug itself for end users: it needs a qube whose GUI agent was replaced.
+
+This page is not an official Qubes Security Bulletin. The Qubes Security Team published the official bulletin, [QSB-132][qsb132], on 17 December 2026. The page meets the bar of this repository for folder `01`: a live trace before and after the fix on Qubes OS 4.3.2, and a placement review by two models.
+
+| At a glance | Details |
 |---|---|
-| **Classification** | Inside the Qubes GUI threat model. Same kind of effect as QSB-073 ("hiding some sides is possible", on XFCE); less than QSB-072 and QSB-128, where a window had no coloured frame at all. MEDIUM. The Qubes Security Team issued [QSB-132](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-132-2026.txt) for this issue on 17 December 2026. |
-| **Reviews** | Placement reviewed by `claude-fable-5-2` (promote, MEDIUM) and by `gemini-4-carbon` (promote, MEDIUM). Both reviews worked independently on the recording, the 20 screenshots and the binaries of Trace 42 on 8 December 2026 ([Fable review](../../verification/verified-patches/post-saturation/reviews/fable-5-2-p4-01-trace-42-placement-review.md), [Gemini review](../../verification/verified-patches/post-saturation/reviews/gemini-4-carbon-p4-01-trace-42-placement-review.md)). The code of the fix was reviewed earlier by `claude-fable-5-2` (round 2: code PASS) and `gemini-4-carbon` (cross-signoff Round 4: `6/6` PASS), both lab-assisted ([P4 review](../../verification/verified-patches/post-saturation/reviews/fable-5-2-p4-gui-x11-review.md), [cross-signoff](../../verification/verified-patches/post-saturation/reviews/gemini-4-carbon-post-saturation-cross-signoff-review.md)). Internal tracking ID: `P4-01`. |
-| **Who can trigger it** | A compromised qube with a GUI. Root inside the qube is enough: it can replace its own GUI agent and send a short series of ordinary GUI-protocol messages (minimize a window, hide it, show it, hide it, show it again as a popup, then ask for a size larger than the window's frame). No user action is needed. A qube is protected only if its `gui-override-redirect` feature is `disabled`; by default it is allowed. |
-| **How it was proven** | Live, lab-assisted, on the lab's Qubes OS 4.3.2 dom0 display `:0`: [Trace 42 `.txt`](../../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.txt) / [`.cast`](../../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.cast) and [20 screenshots with `SHA256SUMS.txt`](../../traces/42-shots/). 5 of 5 faulty on each stock build, 0 of 5 with the fix on both versions and with the workaround on 4.3.18. Test programs: [`reproducers/trace42-gui-p401/`](../../reproducers/trace42-gui-p401/README.md). Details below. |
-| **Upstream tracking & fix** | Filed as [`QubesOS/qubes-issues#11351`](https://github.com/QubesOS/qubes-issues/issues/11351) with single-concern PGP-signed PR [`QubesOS/qubes-gui-daemon#193`](https://github.com/QubesOS/qubes-gui-daemon/pull/193); full 2-commit series in [`patches/verified/post-saturation/p4-gui-x11/`](../../patches/verified/post-saturation/p4-gui-x11/README.md). Live before/after in Trace 42 (lab-assisted) on 4.3.18 and 4.3.20 builds; code review by two models. marmarek merged the PR on 17 December 2026, and `qubes-gui-daemon` 4.3.21 with the fix is in the R4.3 testing repositories, not yet in stable. |
-| **Workaround** | `qvm-features <qube> gui-override-redirect disabled` in dom0; it applies from the next start of the qube's GUI daemon, for example after a restart of the qube ([WORKAROUNDS.md §18.2](../WORKAROUNDS.md#182-a-qube-hiding-its-name-and-three-sides-of-its-window-frame-p4-01)). Tested live with the installed 4.3.18 ([Trace 42](../../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.txt), run 5) and with the `qubes-guid` from the signed 4.3.20 package ([Trace 43](../../traces/43-live-gui-v4320-qsb128-border-workaround-and-p402-workarea.txt), part B), each time with `qvm-start-daemon` on the running qube: 0 of 5 faulty in each. **Verified live across a full `qvm-shutdown --wait && qvm-start` qube restart, with the global `dom0` `gui-default-override-redirect` feature, and with `#193` on installed `4.3.20-1.fc41` started normally via `qvm-start-daemon` in [Trace 52](../../traces/52-live-dom0-open-prs-997-543-484-362-364-193-195-and-kernel-61866.txt) (`5/5` faulty -> `0/5` faulty).** |
+| Affected | `qubes-gui-daemon` 4.3.18 and 4.3.20, tested on the default Xfce desktop. QSB-132 says that all supported Qubes OS releases are affected. |
+| Fixed by | `qubes-gui-daemon` 4.3.21, announced in QSB-132, "Override-redirect window state confusion for minimized windows". |
+| Who can trigger it | A compromised qube with a GUI. The workaround protects a qube once its GUI daemon has started with popup mode disabled, through its own `gui-override-redirect` or, if it has no setting, through the `gui-default-override-redirect` of its interface qube. Neither is set by default. |
+| Upstream status, checked 18 December 2026 | [`qubes-issues#11351`][issue] is closed. marmarek merged the PGP-signed pull request [`qubes-gui-daemon#193`][pr193] on 17 December 2026. |
+| Fix | The merged pull request, and the earlier patch series of this repository. Both are described under "The fix". |
+| Rating in this repository | MEDIUM. This repository rates the issue against earlier GUI bulletins (QSB-073, QSB-072, QSB-128). The rating is not the upstream priority. The Qubes maintainers labeled the issue `P: major` on 9 December and later raised it to `P: critical`. The titles of the upstream issue and pull request end in `[sec:high]`. |
 
-## How it was proven
+## Why it matters
 
-Live on the lab's Qubes OS 4.3.2 dom0, display `:0`, default Xfce with its 31-pixel top panel (Trace 42, 8 December 2026). The test was lab-assisted: inside the test qube the real GUI agent was stopped and a small test program sent the GUI messages in its place, and in dom0 the test started `qubes-guid` for that qube by hand.
+The colored frame and the `[qube-name]` text in the title bar are how dom0 tells you which qube a window belongs to. In the test screenshots, only the title bar shows the qube's name. The panel button shows the window's own title, without the `[qube-name]` prefix.
 
-With the stock `qubes-guid` from the official `qubes-gui-daemon-4.3.18-1.fc41` package (installed) and with the `qubes-guid` binary taken from the official signed `qubes-gui-daemon-4.3.20-1.fc41` package (run from a temporary directory; the package itself was not installed), the window ended in the faulty state in 5 of 5 trials each.
+The issue is inside the Qubes GUI threat model. It has the same kind of effect as QSB-073 ("hiding some sides is possible", on Xfce). It is less than QSB-072 and QSB-128, where a window had no colored frame at all.
 
-In that state, counted on screenshots of the screen: the title text was completely covered (17 of the 24 title-bar rows, 70.8% of the title bar); the 2-pixel border that `qubes-guid` draws was complete on the top side (816 of 816 pixels) and missing on the other three (bottom 0 of 816, left 4 of 642, right 4 of 642); and the window manager's own coloured frame on the left, right and bottom was completely covered by pixels the qube controls.
+A compromised qube can replace its own GUI agent. It then sends a short series of ordinary messages of the GUI protocol. The messages minimize a window, hide it, show it, hide it and show it again as a popup. The last message asks for a size larger than the window's frame.
 
-What stayed visible in the qube's colour: the upper 7 rows of the title bar, without any text, and directly below them the top strip of the border — together a band 9 pixels high across the full width of the window. The window's button in the panel also kept the qube's coloured icon.
-
-With the same two versions plus our patch, and with the workaround on stock 4.3.18, the window was an ordinary framed window with its full title bar in 5 of 5 trials each (0 of 5 faulty). [Trace 43](../../traces/43-live-gui-v4320-qsb128-border-workaround-and-p402-workarea.txt), part B, repeated the workaround with the signed 4.3.20 binary: 5 of 5 faulty without the setting, 0 of 5 with it.
-
-**How the test was set up, in more detail.**
-
-- **Test qube:** `t42-gui-vm`, an AppVM on `fedora-44-xfce`, label red, no network, `qubes-gui-agent-4.3.21-1.fc44`. Inside it, root stopped `qubes-gui-agent` and ran [`t42_guest_icccm`](../../reproducers/trace42-gui-p401/t42_guest_icccm.c), a small C program that speaks the real Qubes GUI protocol over the real Xen vchan and shares real grant pages. It paints its window plain green (`0x00ff00`) so that every pixel the qube controls can be counted.
-- **dom0 side:** in runs 1 to 4 the test ([`t42_dom0_measure.py`](../../reproducers/trace42-gui-p401/t42_dom0_measure.py), driven by [`run_trace_42.sh`](../../reproducers/trace42-gui-p401/run_trace_42.sh)) killed the qube's running `qubes-guid` and started the binary under test by hand, as the user `user`, with the qube's label colour (`0xcc0000`) and the qube's normal generated configuration file. In run 5, `qvm-start-daemon` started the stock `qubes-guid` itself. A compromised qube does not need the dom0 part: on a real system the stock `qubes-guid` is already running. But that is how the test ran, so it is lab-assisted, not an attack shown end to end.
-- **Which binary really ran:** in every run the trace prints the process ID, `/proc/<pid>/exe` and the SHA-256 of the `qubes-guid` that was serving the test qube (the `active_guid_pid` lines below). The two stock hashes match the official signed packages: `9eb7fd93…ce60e` (`qubes-gui-daemon-4.3.18-1.fc41`) and `dbc92861…2d04` (`qubes-gui-daemon-4.3.20-1.fc41`), checked independently by the `claude-fable-5-2` review against the RPMs downloaded from `yum.qubes-os.org` (signatures good with the Qubes OS Release 4.3 Signing Key).
-- **The sequence the test qube sent, per trial:** show a normal 400x300 window; minimize it; hide it; then, in one write, "show", "hide", "show as popup"; then ask for the window at position (0,0) with size 400x300 (state B, trial 0 only), 600x450 (state C, all 5 trials) and fullscreen (state D, trial 0 only).
-- **What was measured:** the X window state (`framed`, `ovr` = override-redirect, `wm_state`), and on a screenshot of `:0` the red `0xcc0000` border pixels on each side of the qube's window and how much of the window manager's 24-pixel title bar the qube's pixels and border cover. "Faulty" (`BAD(framed+ovr+mapped)`) means an override-redirect window that is mapped *inside* a window-manager frame.
+QSB-132 describes the case in which the user minimizes a window of the qube. Its impact statement says: "If the user minimizes a window belonging to a malicious qube, that qube can draw over that window's decorations (title bar and colored frame)." In the tests of this page, the qube's own messages minimized the window, with no user action.
 
 ## What you see on screen
 
-The screenshots below are from trial 0 of each run (1280x800, the whole `:0` screen). All 20 are published with their hashes in [`traces/42-shots/`](../../traces/42-shots/) (`sha256sum -c SHA256SUMS.txt`).
+The screenshots are from trial 0 of each run. Each shows the whole `:0` screen at 1280x800. All 20 are published with their hashes in [`traces/42-shots/`](../../traces/42-shots/), and `sha256sum -c SHA256SUMS.txt` checks them.
 
-**Stock 4.3.18, normal window** (red Xfwm4 frame, title bar with `[t42-gui-vm] t42-run1-stock-v4318-0`):
+Stock 4.3.18, a normal window. It has a red Xfwm4 frame and a title bar with `[t42-gui-vm] t42-run1-stock-v4318-0`:
 
 ![Stock 4.3.18, normal window](../../traces/42-shots/run1-stock-v4318-t0-0-normal.png)
 
-**Stock 4.3.18, state C (600x450 requested):** the title text is gone, the green qube pixels reach the outer edge of the frame on the left, right and bottom, and only a thin red band remains at the top:
+Stock 4.3.18, state C, where the qube requested 600x450. The title text is gone. The green qube pixels reach the outer edge of the frame on the left, right and bottom, and only a thin red band remains at the top:
 
 ![Stock 4.3.18, state C](../../traces/42-shots/run1-stock-v4318-t0-C-600x450.png)
 
-**Patched 4.3.18, state C:** an ordinary framed window with its full title bar:
+Patched 4.3.18, state C. It is an ordinary framed window with its full title bar:
 
 ![Patched 4.3.18, state C](../../traces/42-shots/run2-post-v4318-t0-C-600x450.png)
 
-| Run | Normal | B (400x300) | C (600x450) | D (fullscreen) |
+The table links the screenshots of all runs. B is the state after a request for 400x300, C after 600x450 and D after fullscreen.
+
+| Run | Normal | B | C | D |
 |---|---|---|---|---|
-| 1 — stock 4.3.18 (installed) | [normal](../../traces/42-shots/run1-stock-v4318-t0-0-normal.png) | [B](../../traces/42-shots/run1-stock-v4318-t0-B-400x300.png) | [C](../../traces/42-shots/run1-stock-v4318-t0-C-600x450.png) | [D](../../traces/42-shots/run1-stock-v4318-t0-D-fullscreen.png) |
-| 2 — 4.3.18 + fix | [normal](../../traces/42-shots/run2-post-v4318-t0-0-normal.png) | [B](../../traces/42-shots/run2-post-v4318-t0-B-400x300.png) | [C](../../traces/42-shots/run2-post-v4318-t0-C-600x450.png) | [D](../../traces/42-shots/run2-post-v4318-t0-D-fullscreen.png) |
-| 3 — stock 4.3.20 (signed binary) | [normal](../../traces/42-shots/run3-stock-v4320-t0-0-normal.png) | [B](../../traces/42-shots/run3-stock-v4320-t0-B-400x300.png) | [C](../../traces/42-shots/run3-stock-v4320-t0-C-600x450.png) | [D](../../traces/42-shots/run3-stock-v4320-t0-D-fullscreen.png) |
-| 4 — 4.3.20 + fix | [normal](../../traces/42-shots/run4-post-v4320-t0-0-normal.png) | [B](../../traces/42-shots/run4-post-v4320-t0-B-400x300.png) | [C](../../traces/42-shots/run4-post-v4320-t0-C-600x450.png) | [D](../../traces/42-shots/run4-post-v4320-t0-D-fullscreen.png) |
-| 5 — stock 4.3.18 + workaround | [normal](../../traces/42-shots/run5-workaround-qvm-features-t0-0-normal.png) | [B](../../traces/42-shots/run5-workaround-qvm-features-t0-B-400x300.png) | [C](../../traces/42-shots/run5-workaround-qvm-features-t0-C-600x450.png) | [D](../../traces/42-shots/run5-workaround-qvm-features-t0-D-fullscreen.png) |
+| 1: stock 4.3.18, installed | [normal][s1n] | [B][s1b] | [C][s1c] | [D][s1d] |
+| 2: 4.3.18 with the fix | [normal][s2n] | [B][s2b] | [C][s2c] | [D][s2d] |
+| 3: stock 4.3.20, signed binary | [normal][s3n] | [B][s3b] | [C][s3c] | [D][s3d] |
+| 4: 4.3.20 with the fix | [normal][s4n] | [B][s4b] | [C][s4c] | [D][s4d] |
+| 5: stock 4.3.18 with the workaround | [normal][s5n] | [B][s5b] | [C][s5c] | [D][s5d] |
 
-**Pixel counts in state C, stock 4.3.18 and stock 4.3.20** (the window frame is the rectangle 408x328 at +436+251; both stock runs gave identical counts; recounted by the `claude-fable-5-2` review with its own scripts and by the `gemini-4-carbon` review):
+## What was shown, and what was not
 
-| Part of the dom0-drawn decoration | Normal window | State C |
+| Claim | State of the evidence |
+|---|---|
+| Stock builds reach the faulty state | Shown live in an assisted test ([Trace 42][trace42]): 5 of 5 trials on the installed 4.3.18, and 5 of 5 with the `qubes-guid` binary from the signed 4.3.20 package. Shown again with 4.3.20 installed and started normally ([Trace 52][trace52]): 5/5. |
+| The first version of the fix prevents it | Shown live: 0 of 5 on both versions with the patch ([Trace 42][trace42]), and 0/5 with the `qubes-guid` of the pull request's first version bind-mounted over the installed 4.3.20 binary ([Trace 52][trace52]). |
+| The merged pull request prevents it | Shown live on bare metal in the [record of the merged version][proof193r4]: 0 of 5 minimized tries and 0 of 105 races ended with a popup window inside a frame. |
+| The workaround prevents it | Shown live: 0 of 5 on 4.3.18 ([Trace 42][trace42], run 5) and 0 of 5 with the 4.3.20 binary ([Trace 43][trace43], part B). Also 0/5 after a full restart of the qube, and 0/5 with the global default ([Trace 52][trace52]). |
+
+Not demonstrated:
+
+- a window with no qube color at all
+- a window that looks like it belongs to another qube or to dom0
+- a fake frame drawn by the qube, because the test painted plain green
+- a window that covers the panel
+- a user who was actually misled
+- any desktop other than Xfce with a top panel
+- any other screen size, theme or label color
+- an attack from an ordinary program that runs behind the stock `qubes-gui-agent`. The test replaced the agent, which needs root in the qube.
+- upstream `main`, the 4.4 line
+- versions of `qubes-gui-daemon` other than 4.3.18 and 4.3.20
+
+Results from Xvfb for a desktop without a top panel exist only in the lab and are not part of this claim.
+
+## How it was proven
+
+| Tested on | Version |
+|---|---|
+| Environment | Qubes OS 4.3.2 in the main lab of this audit, where Qubes runs as a KVM virtual machine. The dom0 display `:0`, default Xfce with its 31-pixel top panel. |
+| Date | Trace 42 ran on 8 December 2026. |
+| GUI daemon in dom0 | `qubes-gui-daemon-4.3.18-1.fc41`, installed |
+| Other dom0 packages | `xen-hypervisor-4.19.6-6.fc41`, `xfwm4-4.18.0-4.fc41`, `xorg-x11-server-Xorg-21.1.23-3.fc41`, `qubes-core-dom0-4.3.53-1.fc41` |
+| Test qube | An app qube on `fedora-44-xfce`, label red, no network, `qubes-gui-agent-4.3.21-1.fc44`. Trace 42 and its screenshots call it `t42-gui-vm`. |
+
+The test was assisted in two ways. Inside the test qube the real GUI agent was stopped, and a small test program sent the GUI messages in its place. In dom0, in runs 1 to 4, the test started `qubes-guid` for that qube by hand.
+
+Two stock binaries were tested. One was the `qubes-guid` from the official package `qubes-gui-daemon-4.3.18-1.fc41`, which was installed. The other was the `qubes-guid` binary taken from the official signed package `qubes-gui-daemon-4.3.20-1.fc41`. It ran from a temporary directory, and the package itself was not installed. With each of them the window ended in the faulty state in 5 of 5 trials.
+
+In that state, measured from screenshots:
+
+- The title text was completely covered. 17 of the 24 rows of the title bar were covered, which is 70.8% of the title bar.
+- The 2-pixel border that `qubes-guid` draws was complete on the top side, with 816 of 816 pixels. It was missing on the other three: bottom 0 of 816, left 4 of 642, right 4 of 642.
+- The window manager's colored frame on the left, right and bottom was completely covered by pixels that the qube controls.
+
+Only a band 9 pixels high stayed visible in the qube's color, across the full width of the window. It consists of the upper 7 rows of the title bar, without any text, and directly below them the top strip of the border. The panel button of the window also kept the colored qube icon.
+
+With the same two versions plus this repository's patch, the window was an ordinary framed window with its full title bar in 5 of 5 trials each, so 0 of 5 were faulty. The same holds for the workaround on stock 4.3.18. [Trace 43][trace43], part B, repeated the workaround with the signed 4.3.20 binary: 5 of 5 faulty without the setting, 0 of 5 with it.
+
+<details>
+<summary>How the test was set up, in more detail</summary>
+
+In the test qube, root stopped `qubes-gui-agent` and ran [`t42_guest_icccm`](../../reproducers/trace42-gui-p401/t42_guest_icccm.c). This small C program speaks the real Qubes GUI protocol over the real Xen vchan and shares real grant pages. It paints its window plain green (`0x00ff00`), so that every pixel the qube controls can be counted.
+
+On the dom0 side, the test is [`t42_dom0_measure.py`](../../reproducers/trace42-gui-p401/t42_dom0_measure.py), driven by [`run_trace_42.sh`](../../reproducers/trace42-gui-p401/run_trace_42.sh). In runs 1 to 4 it killed the qube's running `qubes-guid` and started the binary under test by hand. It started it as the user `user`, with the qube's label color (`0xcc0000`) and its normal generated configuration file. In run 5, `qvm-start-daemon` started the stock `qubes-guid` itself.
+
+A compromised qube does not need the dom0 part: on a real system the stock `qubes-guid` is already running. But that is how the test ran, so it is an assisted test, not an attack shown end to end.
+
+For each run, the trace identifies the `qubes-guid` that served the test qube by its process ID, `/proc/<pid>/exe` and SHA-256. These are the `active_guid_pid` lines in the excerpts below. The two stock hashes match the official signed packages: `9eb7fd93…ce60e` for `qubes-gui-daemon-4.3.18-1.fc41` and `dbc92861…2d04` for `qubes-gui-daemon-4.3.20-1.fc41`. The first reviewer checked them independently against the RPMs downloaded from `yum.qubes-os.org`. The signatures were good with the Qubes OS Release 4.3 Signing Key.
+
+The sequence that the test qube sent, per trial:
+
+1. Show a normal 400x300 window.
+2. Minimize it.
+3. Hide it.
+4. In one write, send "show", "hide", "show as popup".
+5. Ask for the window at position (0,0) with a new size. The size was 400x300 for state B (trial 0 only), 600x450 for state C (all 5 trials) and fullscreen for state D (trial 0 only).
+
+The test recorded the X window state: `framed`, `ovr` (override-redirect) and `wm_state`. In a screenshot of `:0`, it counted the red `0xcc0000` border pixels on each side of the qube's window. It also measured how much of the window manager's 24-pixel title bar the pixels and the border of the qube cover. "Faulty", or `BAD(framed+ovr+mapped)`, means an override-redirect window that is mapped inside a window-manager frame.
+
+</details>
+
+## Pixel counts
+
+The counts are for state C on stock 4.3.18 and stock 4.3.20. The window frame is the rectangle 408x328 at +436+251. Both stock runs gave identical counts. The first reviewer recounted them with its own scripts, and the second reviewer recounted them too.
+
+| Part of the decoration drawn by dom0 | Normal window | State C |
 |---|---|---|
-| `[qube-name]` title text (rows 7 to 18 of the title bar) | visible | **0 glyph pixels left** |
-| Title bar rows 0 to 6 (2,856 pixels, red, no text in them) | visible | still visible, unchanged (2,856 of 2,856) |
-| Title bar rows 7 to 23 (6,936 pixels) | red, with the text and the window buttons | 816 pixels of the `qubes-guid` border, then 6,120 qube pixels |
-| Window manager's left frame strip (4 pixels wide, 1,200 pixels) | red | **1,200 of 1,200 are qube pixels** |
-| Window manager's right frame strip (1,200 pixels) | red | **1,200 of 1,200 are qube pixels** |
-| Window manager's bottom frame strip (1,632 pixels) | red | **1,632 of 1,632 are qube pixels** |
-| `qubes-guid`'s 2-pixel border | (drawn outside this window by the window manager's frame instead) | top 816/816; **bottom 0/816, left 4/642, right 4/642** (the 4 pixels on the left and right are the ends of the top strip) |
+| `[qube-name]` title text, rows 7 to 18 of the title bar | visible | 0 glyph pixels left |
+| Title bar rows 0 to 6: 2,856 pixels, red, no text in them | visible | still visible, unchanged (2,856 of 2,856) |
+| Title bar rows 7 to 23: 6,936 pixels | red, with the text and the window buttons | 816 pixels of the `qubes-guid` border, then 6,120 qube pixels |
+| The window manager's left frame strip: 4 pixels wide, 1,200 pixels | red | 1,200 of 1,200 are qube pixels |
+| The window manager's right frame strip: 1,200 pixels | red | 1,200 of 1,200 are qube pixels |
+| The window manager's bottom frame strip: 1,632 pixels | red | 1,632 of 1,632 are qube pixels |
+| The 2-pixel border of `qubes-guid` | drawn outside this window, by the frame of the window manager instead | top 816/816; bottom 0/816, left 4/642, right 4/642 |
 
-**What else still points to the qube in the same screenshots:** the window's button in the Xfce panel keeps the qube's red icon and the window's own title (the panel never shows the `[qube-name]` prefix, with or without this bug). The window stays inside the work area, does not cover the panel, and X still reports it as a managed window (`wm_state=1`).
+The 4 pixels on the left and on the right in the last row are the ends of the top strip.
 
-**State B (400x300, the window not larger than its frame):** the title text is gone here too (68.8% of the title bar covered), but only the left side is lost: `qubes-guid`'s border is complete on the top, bottom and right (792/792, 792/792, 600/600) and cut off on the left (8/600), and the window manager's right and bottom frame strips stay visible. So 400x300 loses only the left border and the `[qube-name]` text; the loss of three sides needs a request for a size larger than the frame (state C).
+Other things in the same screenshots still point to the qube. The window's button in the Xfce panel keeps the red qube icon and the window title. The panel never shows the `[qube-name]` prefix, with or without this bug. The window stays inside the work area and does not cover the panel. X still reports it as a managed window (`wm_state=1`).
 
-**State D (fullscreen):** X reports the faulty state here too, but nothing is hidden: the full title bar with its text and all four border sides are on screen. State D shows no loss of any decoration and is not counted as impact here.
+### The other states
 
-**Patched runs and the workaround:** in all nine screenshots of runs 2, 4 and 5 after the sequence (states B, C and D) the window is an ordinary framed window with its full title bar and `[t42-gui-vm]` text. In states B and C the frame sits at x = −4, so its left 4-pixel strip is just off the left edge of the screen; that is ordinary behaviour of a managed window placed at the screen edge, not a leftover of the bug.
+State B is 400x300, so the window is not larger than its frame. The title text is gone here too, with 68.8% of the title bar covered, but only the left side is lost. The border of `qubes-guid` is complete on the top, bottom and right, with 792/792, 792/792 and 600/600 pixels. It is cut off on the left (8/600). The window manager's right and bottom frame strips stay visible. So 400x300 loses only the left border and the `[qube-name]` text. The loss of three sides needs a request for a size larger than the frame, which is state C.
 
-**Unrelated detail in seven screenshots:** all four screenshots of run 2 (including the patched state-C picture shown above) and the normal, B and C screenshots of run 3 also show dom0 notifications from other lab work in the top-right corner (`Qube Status: pb-platform-2 …`). In six of them the notifications do not touch the test window. In `run2-post-v4318-t0-D-fullscreen.png` they lie on top of the fullscreen window: on its client area and on the lower 8 rows of the right part of its title bar (x 942–1263, y 47–276). They are drawn by dom0, not by the qube, and no number in this advisory depends on them: that trace line reports 0 qube pixels and 0 border pixels in the title bar, the same as run 4, whose screenshots show no notification.
+State D is fullscreen. X reports the faulty state here too, but nothing is hidden: the full title bar with its text and all four border sides are on screen. State D shows no loss of any decoration and is not counted as impact here.
 
-## How it happens, in plain English
+In the patched runs and with the workaround, the window is an ordinary framed window with its full title bar and the `[t42-gui-vm]` text. That holds for all nine screenshots of runs 2, 4 and 5 after the sequence, in states B, C and D. In states B and C the frame sits at x = -4, so its left 4-pixel strip is just off the left edge of the screen. That is ordinary behavior of a managed window placed at the screen edge, not a leftover of the bug.
+
+<details>
+<summary>An unrelated detail in seven screenshots: dom0 notifications from other work</summary>
+
+Seven screenshots also show dom0 notifications from other work in the lab, in the top-right corner. Their text starts with `Qube Status:`. The seven are all four screenshots of run 2, including the patched state-C picture shown above, and the normal, B and C screenshots of run 3.
+
+In six of them the notifications do not touch the test window. In `run2-post-v4318-t0-D-fullscreen.png` they lie on part of the fullscreen window's client area and on the lower 8 rows of the right part of its title bar, at x 942-1263 and y 47-276.
+
+They are drawn by dom0, not by the qube, and no number in this advisory depends on them. That trace line reports 0 qube pixels and 0 border pixels in the title bar. Run 4 reports the same, and its screenshots show no notification.
+
+</details>
+
+## How it happens
 
 1. The qube minimizes one of its windows. The window manager (Xfwm4) keeps the window inside its frame, iconified.
-2. The qube then hides the window. Stock `qubes-guid` only unmaps it and does not withdraw it from the window manager, so the window stays inside the frame (`STILL_IN_WM_FRAME` in the trace).
-3. The qube sends "show", "hide", "show as popup" in quick succession. `qubes-guid` turns on popup mode (override-redirect) while the window manager is mapping the frame again. The result is a popup-mode window *inside* a window-manager frame (`BAD(framed+ovr+mapped)`).
-4. The qube asks for its window at (0,0). Because the window is in popup mode, `qubes-guid` moves it itself and the window manager is not asked. The position is computed for the whole screen but applied inside the frame: `force_on_screen()` moves (0,0) below the 31-pixel panel to (0, 31), and `moveresize_vm_window()` then subtracts the frame's left edge (4) and title-bar height (24), which gives (−4, +7) inside the frame. So the window starts 7 rows below the top of the title bar, on top of it.
-5. If the requested size is larger than the frame (state C), the window covers the frame's own coloured strips on the left, right and bottom and is cut off only at the frame's outer edge. `qubes-guid`'s 2-pixel border is still drawn into the window, but on those three sides it lies outside the frame and is not on screen.
+2. The qube then hides the window. Stock `qubes-guid` only unmaps it and does not withdraw it from the window manager. So the window stays inside the frame, which the trace reports as `STILL_IN_WM_FRAME`.
+3. The qube sends "show", "hide", "show as popup" in quick succession. `qubes-guid` turns on popup mode (override-redirect) while the window manager is mapping the frame again. The result is a popup-mode window inside a window-manager frame: `BAD(framed+ovr+mapped)`.
+4. The qube asks for its window at (0,0). Because the window is in popup mode, `qubes-guid` moves it itself and the window manager is not asked. The position is computed for the whole screen but applied inside the frame. `force_on_screen()` moves the position below the 31-pixel panel, so the vertical position goes from 0 to 31. `moveresize_vm_window()` then subtracts 4 for the left edge of the frame and 24 for the height of the title bar. That gives the position (-4, +7) inside the frame. So the window starts 7 rows below the top of the title bar, on top of it.
+5. If the requested size is larger than the frame, as in state C, the window covers the colored strips of the frame on the left, right and bottom. It is cut off only at the outer edge of the frame. The 2-pixel border of `qubes-guid` is still drawn into the window, but on those three sides it lies outside the frame and is not on screen.
 
-Steps 4 and 5 are a reading of the source (both functions are the same in `v4.3.18` and `v4.3.20`); the screenshots are the evidence.
+Steps 4 and 5 are a reading of the source. Both functions are the same in `v4.3.18` and `v4.3.20`. The screenshots are the evidence.
 
-## Verbatim console excerpts (Trace 42)
+## Excerpts from Trace 42
 
-From [`42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.txt`](../../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.txt) (the full file has all 5 trials of every run). Below are selected lines — the setup lines, trial 0 of each run and each run's summary line — copied unchanged.
+The lines below are copied unchanged from [`42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.txt`](../../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.txt). They are the setup lines, trial 0 of each run and the summary line of each run. The full file has all 5 trials of every run.
 
-**Header: versions in dom0 and the binaries used**
+How to read a line:
+
+- `framed(frame=… client@frame+X+Y)` is the frame, and where the qube's window sits inside it.
+- `ovr=1` means popup mode.
+- `border_0xcc0000(…)` counts the red border pixels on each side of the visible part of the qube's window. For a normal window this count is 0 by design: its red frame is drawn by the window manager, outside the counted rectangle.
+- `wm_title_band(…)` counts how much of the 24-pixel title bar is covered. `upper_frame_rows_uncovered=7` stands for the 7 upper rows that stay visible.
+- `xfwm4_title_dominant_rgb` is the most common color in a small box in the middle of the title bar. It is `0x000000` in runs 4 and 5 only because their longer window titles put more black text pixels into that box.
+
+<details>
+<summary>Header: the versions in dom0 and the binaries that were used (18 lines)</summary>
 
 ```text
 === Trace 42: Live Qubes OS 4.3.2 dom0 :0 stock qubes-guid ICCCM border clipping & title-bar coverage (P4-01) pre-fix vs post-fix & qvm-features workaround ===
@@ -122,7 +256,10 @@ ed5197145fdb14cd8a64afd6f50d0b02e43e2f5e9f97c4b5f0dd84b43b4e53b0  /var/tmp/t42/q
 ed25fd071c13d19ecbe37654a7bd9efb727c1eceeac8a20cf76d0abf9d9bde72  /var/tmp/t42/t42_dom0_measure.py
 ```
 
-**Run 1 — stock `qubes-guid` 4.3.18 (`run1-stock-v4318`): faulty in 5 of 5**
+</details>
+
+<details>
+<summary>Run 1, stock qubes-guid 4.3.18 (run1-stock-v4318): faulty in 5 of 5</summary>
 
 ```text
 === [2. PRE-FIX Run 1: Stock installed /usr/bin/qubes-guid (qubes-gui-daemon-4.3.18-1.fc41, current)] ===
@@ -136,7 +273,10 @@ ed25fd071c13d19ecbe37654a7bd9efb727c1eceeac8a20cf76d0abf9d9bde72  /var/tmp/t42/t
 [run1-stock-v4318] SUMMARY: trials=5 framed_ovr_bad_states=5/5 active_exe=/usr/bin/qubes-guid(9eb7fd934585c149)
 ```
 
-**Run 2 — 4.3.18 + fix (`run2-post-v4318`): faulty in 0 of 5; the minimized window is withdrawn properly**
+</details>
+
+<details>
+<summary>Run 2, 4.3.18 with the fix (run2-post-v4318): faulty in 0 of 5, and the minimized window is withdrawn properly</summary>
 
 ```text
 === [3. POST-FIX Run 2: Patched qubes-guid.plain-v4318-post-p4 (v4.3.18 + revised P4)] ===
@@ -150,7 +290,10 @@ ed25fd071c13d19ecbe37654a7bd9efb727c1eceeac8a20cf76d0abf9d9bde72  /var/tmp/t42/t
 [run2-post-v4318] SUMMARY: trials=5 framed_ovr_bad_states=0/5 active_exe=/var/tmp/t42/qubes-guid.plain-v4318-post-p4(770320dee8293dc6)
 ```
 
-**Run 3 — stock `qubes-guid` 4.3.20 from the signed package (`run3-stock-v4320`): faulty in 5 of 5**
+</details>
+
+<details>
+<summary>Run 3, stock qubes-guid 4.3.20 from the signed package (run3-stock-v4320): faulty in 5 of 5</summary>
 
 ```text
 === [4. PRE-FIX Run 3: Official signed qubes-gui-daemon-4.3.20-1.fc41 RPM binary (current-testing / security-testing)] ===
@@ -164,7 +307,10 @@ ed25fd071c13d19ecbe37654a7bd9efb727c1eceeac8a20cf76d0abf9d9bde72  /var/tmp/t42/t
 [run3-stock-v4320] SUMMARY: trials=5 framed_ovr_bad_states=5/5 active_exe=/var/tmp/t42/qubes-guid.rpm-v4320(dbc928611de9af1a)
 ```
 
-**Run 4 — 4.3.20 + fix (`run4-post-v4320`): faulty in 0 of 5**
+</details>
+
+<details>
+<summary>Run 4, 4.3.20 with the fix (run4-post-v4320): faulty in 0 of 5</summary>
 
 ```text
 === [5. POST-FIX Run 4: Patched qubes-guid.plain-v4320-post-p4 (v4.3.20 + revised P4)] ===
@@ -178,7 +324,10 @@ ed25fd071c13d19ecbe37654a7bd9efb727c1eceeac8a20cf76d0abf9d9bde72  /var/tmp/t42/t
 [run4-post-v4320] SUMMARY: trials=5 framed_ovr_bad_states=0/5 active_exe=/var/tmp/t42/qubes-guid.plain-v4320-post-p4(ed5197145fdb14cd)
 ```
 
-**Run 5 — stock 4.3.18 with the workaround, started by `qvm-start-daemon` (`run5-workaround-qvm-features`): faulty in 0 of 5**
+</details>
+
+<details>
+<summary>Run 5, stock 4.3.18 with the workaround, started by qvm-start-daemon (run5-workaround-qvm-features): faulty in 0 of 5</summary>
 
 ```text
 === [6. WORKAROUND Run 5: Live qvm-features gui-override-redirect=disabled via /usr/bin/qvm-start-daemon & stock /usr/bin/qubes-guid] ===
@@ -203,7 +352,10 @@ global: {
 [run5-workaround-qvm-features] SUMMARY: trials=5 framed_ovr_bad_states=0/5 active_exe=/usr/bin/qubes-guid(9eb7fd934585c149)
 ```
 
-**End of the trace: the stock package was left unchanged**
+</details>
+
+<details>
+<summary>End of the trace: the stock package was left unchanged (3 lines)</summary>
 
 ```text
 POST_TEST_RPM_VERIFY_STOCK_QUBES_GUI_DAEMON: CLEAN
@@ -211,128 +363,220 @@ POST_TEST_RPM_VERIFY_STOCK_QUBES_GUI_DAEMON: CLEAN
 TRACE_42_COMPLETE
 ```
 
-How to read a line: `framed(frame=… client@frame+X+Y)` is the frame and where the qube's window sits inside it; `ovr=1` means popup mode; `border_0xcc0000(…)` counts the red border pixels on each side of the visible part of the qube's window; `wm_title_band(…)` counts how much of the 24-pixel title bar is covered (`upper_frame_rows_uncovered=7` = the 7 upper rows that stay visible). For a normal window the border count is 0 by design: its red frame is drawn by the window manager outside the counted rectangle. `xfwm4_title_dominant_rgb` is the most common colour in a small box in the middle of the title bar; it is `0x000000` in runs 4 and 5 only because their longer window titles put more black text pixels into that box.
+</details>
 
-## What was not shown
+## Versions, and the later test on an installed 4.3.20
 
-Not shown: a window with no qube colour at all; a window that looks like it belongs to another qube or to dom0; a fake frame drawn by the qube (the test painted plain green); covering the panel; a user actually being misled; any desktop other than Xfce with a top panel; any other screen size, theme or label colour. The Xvfb results for a desktop without a top panel are lab-only and are not part of this claim.
+The 4.3.20 package contains the fix for QSB-128. That fix does not close this issue: the 4.3.20 binary still gave 5 of 5.
 
-Also not shown: an attack from an ordinary program running behind the stock `qubes-gui-agent` (the test replaced the agent, which needs root in the qube); upstream `main` (the 4.4 line); `qubes-gui-daemon` versions other than 4.3.18 and 4.3.20.
+For Trace 42, the dom0 of the lab had 4.3.18 installed and was not updated to `security-testing`. The 4.3.20 binary was copied out of the official signed RPM and run from `/var/tmp/t42`. The package was not installed. So this trace did not check whether the rest of that dom0 was at the newest level of `current` + `security-testing`. `rpm -V qubes-gui-daemon` was clean before and after the test.
 
-## Version and freshness
+Upstream was checked at about 03:05 UTC on 8 December 2026. The `release4.3` branch was at `0542143e1b`. That commit is the tag `v4.3.20`, and no newer 4.3 tag existed.
 
-The 4.3.20 package contains the fix for QSB-128. That fix does not close this issue: the 4.3.20 binary still gave 5 of 5. The lab dom0 itself had 4.3.18 installed and was not updated to `security-testing` for this test.
+[Trace 52][trace52] tested the installed 4.3.20 package on 10 December 2026. `qubes-gui-daemon-4.3.20-1.fc41` was installed in dom0, and `qvm-start-daemon` started it normally.
 
-The 4.3.20 binary was copied out of the official signed RPM and run from `/var/tmp/t42`; the package was not installed, so whether the rest of the lab dom0 was at the newest `current` + `security-testing` level was not checked for this trace. Other versions in the trace header: `xen-hypervisor-4.19.6-6.fc41`, `xfwm4-4.18.0-4.fc41`, `xorg-x11-server-Xorg-21.1.23-3.fc41`, `qubes-core-dom0-4.3.53-1.fc41`. `rpm -V qubes-gui-daemon` was clean before and after the test. Upstream, checked at about 03:05 UTC on 8 December 2026: `release4.3` is `0542143e1b` (tag `v4.3.20`), with no newer 4.3 tag.
+| Run in Trace 52 | Faulty |
+|---|---|
+| Unpatched `4.3.20`, and a control rebuild without the pull request | `5/5` |
+| `gui-override-redirect=disabled` on the qube, after a full `qvm-shutdown --wait && qvm-start` | `0/5` |
+| `gui-default-override-redirect=disabled` on dom0 | `0/5` |
+| `4.3.20` with the first version of the pull request, its `qubes-guid` bind-mounted over the installed binary | `0/5` |
+
+## The workaround in detail
+
+`qvm-features <qube> gui-override-redirect disabled` applies from the next start of that qube's GUI daemon. It was tested live twice by running `qvm-start-daemon <qube>` on the running qube. The first test used the installed 4.3.18 ([Trace 42][trace42], run 5). The second used the `qubes-guid` from the signed 4.3.20 package ([Trace 43][trace43], part B). The result was 0 of 5 faulty each time. With the same 4.3.20 binary and no setting, 5 of 5 were faulty. Those two tests did not restart the qube. [Trace 52][trace52] later did.
+
+How it works: `qvm-start-daemon` writes `override_redirect = "disabled";` into the configuration file of the qube's GUI daemon. That file is `/var/run/qubes/guid-conf.<xid>`. It starts `qubes-guid` with `-C /var/run/qubes/guid-conf.<xid>` and does not put the setting on the command line. Starting `qubes-guid` by hand with the long option `--override-redirect=disabled` had the same effect ([Trace 43][trace43], run B3: 0 of 5). There is no short option.
+
+The workaround does not change the first step of the sequence. A minimized window is still not withdrawn properly when the qube hides it, so run 5 reports `STILL_IN_WM_FRAME` as on stock. The workaround stops the popup step, so the faulty state is not reached.
+
+Both early tests were assisted. In Trace 42 the monitor-layout call hung, because the qube's GUI agent had been stopped for the test. It was killed by hand after 651 seconds, and the recording shows the pause. In Trace 43 the qube's monitor-layout service was replaced by a stub, so the call returned at once. The 4.3.20 binary was run from a temporary directory, and `qvm-start-daemon` was pointed at it.
 
 ## Comparison with official Qubes bulletins
 
-| Bulletin | What a malicious qube could do there | Compared with this issue |
-|---|---|---|
-| [QSB-072](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-072-2021.txt) (2021) | Show a window without the coloured frame, and cover panels | More than this issue: here a band in the qube's colour stays at the top |
-| [QSB-073](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-073-2021.txt) (2021) | Move its coloured frame partly off-screen: "hiding some sides is possible", on XFCE | The same kind of effect: here three sides and the name are hidden, on XFCE |
-| [QSB-104](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-104-2024.txt) (2024, second bug) | Wrong colour of its icon in the Xfce taskbar only | Less than this issue |
-| [QSB-105](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-105-2024.txt) (2024) | Windows of a compromised HVM stubdomain without title prefix and frame colour, on a desktop that is not installed by default | A larger loss on the affected window, but much harder to reach (a second vulnerability and a non-default desktop) |
-| [QSB-128](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-128-2026.txt) (5 December 2026, fixed in `qubes-gui-daemon` 4.3.20; credits `faycalbaklouti`) | "show a window with no normal decorations and with a white border instead of a frame in its own color" | More than this issue. It is a different bug: `qubes-gui-daemon` 4.3.20 fixes QSB-128 but not this issue (run 3: 5 of 5 on 4.3.20) |
+| What a malicious qube could do in the bulletin | Compared with this issue |
+|---|---|
+| [QSB-072][qsb072] (2021): show a window without the colored frame, and cover panels | More than this issue: here a band in the qube's color stays at the top |
+| [QSB-073][qsb073] (2021): move its colored frame partly off-screen. "hiding some sides is possible", on Xfce | The same kind of effect: here three sides and the name are hidden, on Xfce |
+| [QSB-104][qsb104] (2024, second bug): wrong color of its icon in the Xfce taskbar only | Less than this issue |
+| [QSB-105][qsb105] (2024): windows of a compromised HVM stubdomain without title prefix and frame color, on a desktop that is not installed by default | A larger loss on the affected window, but much harder to reach: it needs a second vulnerability and a non-default desktop |
+| [QSB-128][qsb128] (5 December 2026): "show a window with no normal decorations and with a white border instead of a frame in its own color" | More than this issue, and a different bug |
 
-Only the Qubes Security Team decides whether this issue gets a bulletin; the table only shows that bulletins have been issued for partial loss of the enforced decoration on the default desktop.
+QSB-128 is fixed in `qubes-gui-daemon` 4.3.20 and credits `faycalbaklouti`. That version fixes QSB-128 but not this issue: run 3 gave 5 of 5 on 4.3.20.
 
-## Am I affected? (dom0, read-only)
-
-```bash
-rpm -q qubes-gui-daemon
-# 4.3.18 and 4.3.20 were both affected in Trace 42; no released version has a fix (checked 8 December 2026).
-
-qvm-features dom0 gui-default-override-redirect || echo 'global default: not set (popups allowed)'
-for vm in $(qvm-ls --raw-list | grep -vx dom0); do
-  printf '%s: %s\n' "$vm" "$(qvm-features "$vm" gui-override-redirect 2>/dev/null || echo 'not set (follows the global default)')"
-done
-```
-
-A qube is exposed unless its own line says `disabled`, or its line says "not set" and the global default printed first is `disabled`. Live evidence covers the default Xfce desktop with its top panel only.
-
-## Immediate workaround (dom0)
-
-`qvm-features <qube> gui-override-redirect disabled`. It applies from the next start of that qube's GUI daemon. Tested live twice, each time by running `qvm-start-daemon <qube>` on the running qube: with the installed 4.3.18 ([Trace 42](../../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.txt), run 5) and with the `qubes-guid` from the signed 4.3.20 package ([Trace 43](../../traces/43-live-gui-v4320-qsb128-border-workaround-and-p402-workarea.txt), part B). Result: 0 of 5 faulty each time; with the same 4.3.20 binary and no setting, 5 of 5 faulty. A restart of the qube was not tested. The setting makes that qube's menus and tooltips ordinary windows.
-
-How it works: `qvm-start-daemon` writes `override_redirect = "disabled";` into `/var/run/qubes/guid-conf.<xid>` and starts `qubes-guid` with `-C /var/run/qubes/guid-conf.<xid>`. It does not put the setting on the command line. Starting `qubes-guid` by hand with the long option `--override-redirect=disabled` had the same effect ([Trace 43](../../traces/43-live-gui-v4320-qsb128-border-workaround-and-p402-workarea.txt), run B3: 0 of 5); there is no short option.
-
-Both tests were lab-assisted. In Trace 42 the monitor-layout call hung because the qube's GUI agent had been stopped for the test; it was killed by hand after 651 seconds, and the recording shows the pause. In Trace 43 the qube's monitor-layout service was replaced by a stub, so the call returned at once; the 4.3.20 binary was run from a temporary directory and `qvm-start-daemon` was pointed at it.
-
-```bash
-# Per qube (tested live with qvm-start-daemon: Trace 42 run 5 on 4.3.18, Trace 43 part B on the 4.3.20 binary):
-qvm-features <qube> gui-override-redirect disabled
-qvm-shutdown --wait <qube> && qvm-start <qube>      # makes the new setting take effect (a full restart was not tested)
-
-# For every qube that has no setting of its own (read from qvm-start-daemon's source,
-# qubesadmin/tools/qvm_start_daemon.py: a qube without "gui-override-redirect" uses
-# "gui-default-override-redirect" of its GUI qube, which is dom0 by default; not tested live):
-qvm-features dom0 gui-default-override-redirect disabled
-# then restart the qubes it should cover
-```
-
-Cost: in a qube with this setting, menus, tooltips and other popups become normal framed windows. The workaround does not change the first step of the sequence (a minimized window is still not withdrawn properly when the qube hides it: `STILL_IN_WM_FRAME` in run 5, as on stock); it stops the popup step, so the faulty state is not reached.
-
-## Verify after the workaround (dom0)
-
-```bash
-qvm-features <qube> gui-override-redirect          # expected: disabled
-# after the qube was restarted, the running GUI daemon must have been started with the setting:
-grep override_redirect "/var/run/qubes/guid-conf.$(qvm-prefs <qube> xid)"
-# expected: override_redirect = "disabled";
-```
-
-The second check is what Trace 42 shows for run 5 (`qvm-start-daemon wrote /var/run/qubes/guid-conf.255: … override_redirect = "disabled";`) and what Trace 43 shows for run B2 (`/var/run/qubes/guid-conf.18`). There is no safe end-user test of the bug itself: it needs a qube whose GUI agent was replaced.
+The Qubes Security Team published [QSB-132][qsb132] for this issue on 17 December 2026, with the fix in `qubes-gui-daemon` 4.3.21. Before that bulletin, this table was the reason for the placement in folder `01`: bulletins had been issued for a partial loss of the enforced decoration on the default desktop.
 
 ## The fix
 
-Commit 1/2 of the P4 series in [`patches/verified/post-saturation/p4-gui-x11/`](../../patches/verified/post-saturation/p4-gui-x11/README.md) (commit 2/2 fixes the unrelated dom0-only `_NET_WORKAREA` exit described in [Advisory 47](../02-outside-threat-model-worth-fixing/47-MEDIUM-gui-daemon-icccm-titlebar-hide-race-and-workarea-crash.md)). In plain English:
+### The fix in Qubes OS
 
-- When a qube hides a minimized window, `qubes-guid` now withdraws it properly from the window manager (ICCCM §4.1.4), so both agree that the window is no longer managed.
-- `qubes-guid` never switches a window to popup mode while a request to the window manager to show it may still be pending or while the window sits in a window-manager frame (it remembers the request by its X request number and asks the X server for the window's parent before granting popup mode).
-- If a popup window is ever put into a frame, it unmaps it, clears popup mode and maps it again.
+marmarek merged the pull request [`qubes-gui-daemon#193`][pr193] on 17 December 2026, and `qubes-gui-daemon` 4.3.21 ships it ([QSB-132][qsb132]). The merged code is the third version of the pull request, not the patch that Trace 42 tested. It has three commits:
 
-Tier of the evidence: live before/after in Trace 42 (lab-assisted) on 4.3.18 and 4.3.20 builds; code review by two models. Run 4 used the published file [`qubes-gui-daemon-p4-r43-upstream.patch`](../../patches/verified/post-saturation/p4-gui-x11/qubes-gui-daemon-p4-r43-upstream.patch) on `v4.3.20` (`0542143e1b`; binary `ed519714…53b0`). Run 2 used the same two commits on plain `v4.3.18` (`1fec627cf1`; binary `770320de…dd62`); that file has the same `+`/`-` lines as the published files and is not published here (SHA-256 `91287c0c2034052425630252be25a8fbbdb33ef2c44fa39852199739154e40cb`). Both are lab builds made the same way as the Fedora 41 package (upstream `-Wall -Wextra -Werror`, 0 warnings), not official binaries. The other published files of the folder (the `-main`, `-r43`, `-main-upstream` and `-v4320-stack` variants) carry the same `+`/`-` lines and were tested in the lab only. A fix needs a rebuilt `qubes-gui-daemon`; the workaround does not.
+1. `qubes-guid` refuses popup mode while a map request of its own may still be pending, or while the window is in a window-manager frame. marmarek suggested this simpler check in a [review comment][pr193c] of 15 December 2026.
+2. The handling of an unmap request from the qube moves into a new function, `handle_unmap()`.
+3. That function withdraws the window with `XWithdrawWindow()`, as ICCCM section 4.1.4 requires. marmarek asked for this in his [second review comment][pr193c2].
 
-Do **not** use the first P4 patch of the lane (`qubes-gui-daemon-p4-{main,r43}.patch` in the lane's own directory, not published here; the files of the same name in the published `p4-gui-x11/` folder are the later, reviewed fix): it was withdrawn because it made a simpler sequence reproduce in the lab.
+The [record of the merged version][proof193r4] tested it on bare-metal Qubes OS 4.3.2 on 16 December 2026, with RPMs built from it:
+
+| Check | `main` | The merged version |
+|---|---|---|
+| A minimized window that the qube unmaps | kept in its frame, 5 of 5 | withdrawn from the window manager, 5 of 5 |
+| Popup windows inside a frame, minimized case | 5 of 5, in an earlier bare-metal run | 0 of 5 |
+| The same, map and unmap races | 88 of 105, in that earlier run | 0 of 105 |
+
+All 13 checks of normal use in that record passed with the merged version. The [record of the second version][proof193r3], which was that first commit alone, has its earlier runs in a KVM virtual machine.
+
+### The patch series of this repository
+
+The first version of the pull request was commit 1/2 of the series in [`patches/verified/post-saturation/p4-gui-x11/`][p4readme]. Trace 42 and Trace 52 tested that version. Commit 2/2 fixes an unrelated exit of the GUI daemon on `_NET_WORKAREA`, which only dom0 can trigger and which [Advisory 47][adv47] describes.
+
+Commit 1/2 does three things:
+
+- When a qube hides a minimized window, `qubes-guid` now withdraws it properly from the window manager (ICCCM section 4.1.4). Both then agree that the window is no longer managed.
+- `qubes-guid` never switches a window to popup mode while a request to the window manager to show it may still be pending, or while the window sits in a window-manager frame. It remembers the request by its X request number, and it asks the X server for the window's parent before it grants popup mode.
+- If a popup window is ever put into a frame, `qubes-guid` unmaps it, clears popup mode and maps it again.
+
+The evidence for this version is the live comparison in Trace 42, an assisted test on builds of 4.3.18 and 4.3.20, and a code review by two models.
+
+| Run | Source | Binary |
+|---|---|---|
+| Run 4 | The published file [`qubes-gui-daemon-p4-r43-upstream.patch`][p4r43] on `v4.3.20` (`0542143e1b`) | `ed519714…53b0` |
+| Run 2 | The same two commits on plain `v4.3.18` (`1fec627cf1`) | `770320de…dd62` |
+
+The file used for run 2 has the same `+`/`-` lines as the published files and is not published here. Its SHA-256 is `91287c0c2034052425630252be25a8fbbdb33ef2c44fa39852199739154e40cb`.
+
+Both binaries are lab builds, not official binaries. They were made the same way as the Fedora 41 package, with the upstream flags `-Wall -Wextra -Werror` and 0 warnings. The other published files of the folder are the variants `-main`, `-r43`, `-main-upstream` and `-v4320-stack`. They carry the same `+`/`-` lines and were tested in the lab only. A fix needs a rebuilt `qubes-gui-daemon`. The workaround does not.
+
+Do not use the withdrawn early draft of this series. Its files were named `qubes-gui-daemon-p4-{main,r43}.patch` and were never published here. It was withdrawn because it made a simpler sequence reproduce in the lab. The files of the same name in the published `p4-gui-x11/` folder are the later, reviewed fix.
+
+## Reviews
+
+Two reviewers from different model families assessed this issue independently. The model line at the end names them as the first and the second reviewer.
+
+On 8 December 2026 both reviewed its placement from the recording, the 20 screenshots and the binaries of Trace 42. Both concluded: promote, MEDIUM. The reports are the [first placement review][rev1] and the [second placement review][rev2].
+
+The code of the first version of the fix was reviewed earlier, with assisted lab runs. The first reviewer's [code review][rev3] ended with "round 2: code PASS". The second reviewer's [cross-signoff][rev4] ended in its fourth round with `6/6` PASS.
 
 ## Limits of the evidence
 
-1. **Lab-assisted, on both sides** (see "How the test was set up"). The qube-side part needs only root in the qube, which a compromised qube has; the dom0-side part (starting `qubes-guid` by hand in runs 1 to 4) is test plumbing.
-2. **The lab dom0 was not on the newest `security-testing` packages:** 4.3.18 was installed; the 4.3.20 binary was run from `/var/tmp/t42`.
-3. **Screenshots exist for trial 0 of each run only.** Trials 1 to 4 are text lines with the same numbers, produced by the same counting code that both reviews checked against the trial-0 screenshots. The 5 of 5 count is taken from state C; states B and D were measured in trial 0 only.
-4. **One screen size, one window size per state, one theme, one label colour** (1280x800; 400x300 and 600x450; default theme; red). No other panel layout was tested live.
-5. **Nothing was tested with a person.** The trace measures pixels and X window state.
-6. **What stays visible:** a 9-pixel band in the qube's colour across the top of the window (7 upper rows of the title bar plus the 2-pixel top border) and the qube's coloured icon on the panel button. That is why this is MEDIUM and not HIGH.
-7. **Run 5 (workaround) needed help:** `qvm-start-daemon` started the stock `qubes-guid` (PID 2555071) and then waited on `qrexec-client … qubes.SetMonitorLayout` (PID 2555076), which could not finish because the qube's real GUI agent had been stopped for the test. After the transport gave up (600 s), the operator paused the recorder, killed only PID 2555076 and resumed; `qvm-start-daemon` printed `Failed to send monitor layout: b''` and went on. The `.cast` shows the 651.5-second gap in one continuous recording. The measured process was PID 2555071, `/usr/bin/qubes-guid`, hash `9eb7fd93…`, with `override_redirect = "disabled";`. Run 5 used 4.3.18 only; [Trace 43](../../traces/43-live-gui-v4320-qsb128-border-workaround-and-p402-workarea.txt), part B, repeated it with the 4.3.20 binary, with the monitor-layout service of the qube replaced by a stub.
-8. **Placement is a judgement.** Both reviews applied this repository's rule and the Qubes bulletins above. A reader who requires that no label colour at all remains would keep this item in folder `02`.
+| Limit | Detail |
+|---|---|
+| Trace 42 was assisted on both sides | The qube-side part needs only root in the qube, which a compromised qube has. The dom0-side part, starting `qubes-guid` by hand in runs 1 to 4, is test plumbing. Trace 52 later started the daemon normally. |
+| The dom0 of Trace 42 was not on the newest `security-testing` packages | 4.3.18 was installed, and the 4.3.20 binary was run from `/var/tmp/t42`. Trace 52 later ran with 4.3.20 installed. |
+| Screenshots exist for trial 0 of each run only | Trials 1 to 4 are text lines with the same numbers. The same counting code produced them, and both reviewers checked that code against the trial-0 screenshots. The count of 5 of 5 is taken from state C. States B and D were measured in trial 0 only. |
+| One screen size, one window size per state, one theme, one label color | 1280x800; 400x300 and 600x450; default theme; red. No other panel layout was tested live. |
+| Nothing was tested with a person | The trace measures pixels and X window state. |
+| Something stays visible | A 9-pixel band in the qube's color across the top of the window, and the colored qube icon on the panel button. The band is 7 upper rows of the title bar plus the 2-pixel top border. That is why this is MEDIUM and not HIGH. |
+| Placement is a judgment | Both reviewers applied the rule of this repository and the Qubes bulletins above. A reader who requires that no label color at all remains would keep this item in folder `02`. |
 
-**Completed 10 December 2026 ([Trace 52](../../traces/52-live-dom0-open-prs-997-543-484-362-364-193-195-and-kernel-61866.txt)):** With `qubes-gui-daemon-4.3.20-1.fc41` installed in `dom0` and started normally via `qvm-start-daemon`, unpatched `4.3.20` (and a control rebuild without `#193`) reproduced `5/5` faulty runs, while per-qube `gui-override-redirect=disabled` after a full `qvm-shutdown --wait && qvm-start` restart, `dom0` `gui-default-override-redirect=disabled`, and `#193`-patched `4.3.20` each produced `0/5` faulty runs.
+<details>
+<summary>Run 5 needed help: the monitor-layout call hung for 651.5 seconds</summary>
 
-## Earlier lab-only results (not part of this claim)
+`qvm-start-daemon` started the stock `qubes-guid` (PID 2555071). It then waited on `qrexec-client … qubes.SetMonitorLayout` (PID 2555076). That call could not finish, because the qube's real GUI agent had been stopped for the test.
 
-Before Trace 42 this issue was studied with real `qubes-guid` binaries and real window managers on `Xvfb`, with a fake GUI agent over a socket vchan (lab-assisted, not live). Those runs reached the same faulty state with stock code (for example 5 of 5, and 14 of 15 in the Fable review's own runs, for the minimize sequence on Xfwm4) and 0 with the fix; the full matrix across four window managers is in the [`p4-gui-x11` README](../../patches/verified/post-saturation/p4-gui-x11/README.md). The Xvfb results for a desktop without a top panel are lab-only and are not part of this claim.
+After the transport gave up (600 s), the operator paused the recorder, killed only PID 2555076 and resumed. `qvm-start-daemon` printed `Failed to send monitor layout: b''` and went on. The `.cast` shows the 651.5-second gap in one continuous recording.
 
-The earlier live run, [Trace 39](../../traces/39-live-gui-p401-p402-icccm-titlebar-and-workarea.txt), is **not** evidence for the stock behaviour: its "before" binary was `v4.3.18` plus this project's earlier patches (including `h03`), not the official package, and its `border_px` value was one 2x2 corner sample of the window, not a count of what was on screen. Trace 42 replaces it for this claim.
+The measured process was PID 2555071, `/usr/bin/qubes-guid`, hash `9eb7fd93…`, with `override_redirect = "disabled";`. Run 5 used 4.3.18 only. [Trace 43][trace43], part B, repeated it with the 4.3.20 binary, with the qube's monitor-layout service replaced by a stub.
+
+</details>
+
+## Earlier lab-only results, not part of this claim
+
+Before Trace 42 this issue was studied with real `qubes-guid` binaries and real window managers on `Xvfb`, with a fake GUI agent over a socket vchan. Those runs were assisted and not live. They reached the same faulty state with stock code and 0 with the fix. For the minimize sequence on Xfwm4, for example, the count was 5 of 5, and 14 of 15 in the first reviewer's own runs. The full matrix across four window managers is in the [`p4-gui-x11` README][p4readme].
+
+The earlier live run, [Trace 39](../../traces/39-live-gui-p401-p402-icccm-titlebar-and-workarea.txt), is not evidence for the stock behavior. Its "before" binary was `v4.3.18` plus earlier patches of this project (including `h03`), not the official package. Its `border_px` value was one 2x2 corner sample of the window, not a count of what was on screen. Trace 42 replaces it for this claim.
 
 ## Files
 
 | File | What it is |
 |---|---|
-| [`traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.txt`](../../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.txt) | Console output of the whole test (SHA-256 `2ed6cfb2189787aeaa44b724cc673cbd02885e75f4040dfb73feb465e0e963b4`) |
-| [`traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.cast`](../../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.cast) | The same, recorded live with real timing (893.2 s, including the 651.5 s pause of run 5) (SHA-256 `c7f145be201598fa3a6a21021536db6fccb324fe757bab481bfc3adcfda96b63`) |
-| [`traces/42-shots/`](../../traces/42-shots/) | The 20 trial-0 screenshots and `SHA256SUMS.txt` |
-| [`reproducers/trace42-gui-p401/`](../../reproducers/trace42-gui-p401/README.md) | The lab-assisted guest and dom0 test harness (`t42_guest_icccm.c`, `t42_dom0_measure.py`, `run_trace_42.sh`) and compile / throwaway-VM setup notes |
-| [`patches/verified/post-saturation/p4-gui-x11/`](../../patches/verified/post-saturation/p4-gui-x11/README.md) | The fix (6 files for the different bases) |
-| [Advisory 47](../02-outside-threat-model-worth-fixing/47-MEDIUM-gui-daemon-icccm-titlebar-hide-race-and-workarea-crash.md) | Where this issue was listed before 8 December 2026; it now holds only the dom0-only `_NET_WORKAREA` exit |
+| [Trace 42, `.txt`][trace42] | Console output of the whole test |
+| [Trace 42, `.cast`][cast42] | The same, recorded live with real timing: 893.2 s, including the 651.5 s pause of run 5 |
+| [Screenshot folder](../../traces/42-shots/) | The 20 trial-0 screenshots and `SHA256SUMS.txt` |
+| [Test harness][repro] | The assisted test harness for the guest and dom0, with notes on compiling and on the throwaway qube |
+| [Patch folder][p4readme] | The fix: 6 files for the different bases |
+| [Advisory 47][adv47] | Where this issue was listed before 8 December 2026. It now holds only the `_NET_WORKAREA` exit. |
+| [Workarounds, section 18.2][workarounds] | The workaround in `WORKAROUNDS.md` |
 
-## Program Counter (`PC` / `RIP`) control proof & verification
+The harness consists of `t42_guest_icccm.c`, `t42_dom0_measure.py` and `run_trace_42.sh`.
 
-- **Cross-boundary `PC` / `RIP` verdict:** Class A1 (structurally absent `PC` control both pre-fix and post-fix: `PC_CONTROLLED = 0`)
-- **What the proof shows:** In plain English: these GUI daemon and window-manager bugs affect window borders, clipboard state, or cause a clean `exit(1)` — none of them corrupts memory or controls `RIP`. Inspection of the signed Fedora 41 `qubes-guid` `4.3.20-1.fc41` binary (`readelf` + `elf_cfg_check.py`, plus [Proof 17a](../../verification/pc-control-proofs/proofs/lane-17-obscure-m1-m3-m4a-m7-userspace-abi.md) `M3`/`M7` and [Proof 17c](../../verification/pc-control-proofs/proofs/lane-17-obscure-m2-m8-format-signext.md) `M2`) confirms PIE, Full RELRO (`BIND_NOW`), NX, Intel CET (`IBT, SHSTK`), `0` untrusted format strings, and **`0` dynamic indirect calls** across `handle_map`, `do_shm_update`, `moveresize_vm_window`, `update_work_area` (which exits or `goto`s *before* indexing `scratch[0..3]` when `_NET_WORKAREA` is short), and `handle_clipboard_*`, while `42/42` Python GUI helper files pass `py_ast_boundary_check.py` with `0` findings. Across all `84` forked `pc_guard` runs (GCC & Clang, pre-fix & `-DFIX_APPLIED` post-fix), `canary_hits = 0` and `PC_CONTROLLED = 0`.
-- **Proof artifacts & recorded trace:** [`lane-09-11316-p4-gui-daemon.md`](../../verification/pc-control-proofs/proofs/lane-09-11316-p4-gui-daemon.md) (JSON verdict: [`lane-09-11316-p4-gui-daemon.json`](../../verification/pc-control-proofs/verdicts/lane-09-11316-p4-gui-daemon.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
-- **Reproduce from a clone of this repository:**
-  ```bash
+SHA-256 of the two trace files:
+
+- `.txt`: `2ed6cfb2189787aeaa44b724cc673cbd02885e75f4040dfb73feb465e0e963b4`
+- `.cast`: `c7f145be201598fa3a6a21021536db6fccb324fe757bab481bfc3adcfda96b63`
+
+## Code execution: what was checked
+
+These bugs in the GUI daemon and the window manager affect window borders or clipboard state, or cause a clean `exit(1)`. None of them corrupts memory or controls the instruction pointer. The analysis files them under Class A1: control of the program counter is structurally absent before and after the fix, with `PC_CONTROLLED = 0`.
+
+<details>
+<summary>What the analysis checked</summary>
+
+The signed Fedora 41 binary `qubes-guid` `4.3.20-1.fc41` was inspected with `readelf` and `elf_cfg_check.py`. [Proof 17a](../../verification/pc-control-proofs/proofs/lane-17-obscure-m1-m3-m4a-m7-userspace-abi.md) covers the unusual mechanisms `M3` and `M7`, and [Proof 17c](../../verification/pc-control-proofs/proofs/lane-17-obscure-m2-m8-format-signext.md) covers `M2`. Together they confirm:
+
+- PIE, Full RELRO (`BIND_NOW`), NX and Intel CET (`IBT, SHSTK`)
+- `0` untrusted format strings
+- `0` dynamic indirect calls across `handle_map`, `do_shm_update`, `moveresize_vm_window`, `update_work_area` and `handle_clipboard_*`
+
+`update_work_area` exits or jumps with `goto` before it indexes `scratch[0..3]` when `_NET_WORKAREA` is short.
+
+`42/42` Python GUI helper files pass `py_ast_boundary_check.py` with `0` findings. Across all `84` forked `pc_guard` runs, `canary_hits = 0` and `PC_CONTROLLED = 0`. Those runs cover GCC and Clang, before the fix and after it with `-DFIX_APPLIED`.
+
+</details>
+
+The [proof notes](../../verification/pc-control-proofs/proofs/lane-09-11316-p4-gui-daemon.md) come with a [JSON verdict](../../verification/pc-control-proofs/verdicts/lane-09-11316-p4-gui-daemon.json). The [proof index](../../verification/pc-control-proofs/README.md) has the matrix of unusual mechanisms `M1` to `M12`. [Trace 46](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt) is the recorded run.
+
+To run the proof from a clone of this repository:
+
+```bash
 PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-09-11316-p4-gui-daemon/tests/run_test.py
-  ```
+```
 
+[issue]: https://github.com/QubesOS/qubes-issues/issues/11351
+[pr193]: https://github.com/QubesOS/qubes-gui-daemon/pull/193
+[pr193c]: https://github.com/QubesOS/qubes-gui-daemon/pull/193#discussion_r4928925920
+[pr193c2]: https://github.com/QubesOS/qubes-gui-daemon/pull/193#discussion_r4946180773
+[proof193r3]: ../../proofs/QubesOS__qubes-gui-daemon__193-r3/README.md
+[proof193r4]: ../../proofs/QubesOS__qubes-gui-daemon__193-r4/README.md
+[qsb132]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-132-2026.txt
+[us7116]: https://github.com/QubesOS/updates-status/issues/7116
+[trace42]: ../../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.txt
+[cast42]: ../../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.cast
+[trace43]: ../../traces/43-live-gui-v4320-qsb128-border-workaround-and-p402-workarea.txt
+[trace52]: ../../traces/52-live-dom0-open-prs-997-543-484-362-364-193-195-and-kernel-61866.txt
+[repro]: ../../reproducers/trace42-gui-p401/README.md
+[p4readme]: ../../patches/verified/post-saturation/p4-gui-x11/README.md
+[p4r43]: ../../patches/verified/post-saturation/p4-gui-x11/qubes-gui-daemon-p4-r43-upstream.patch
+[adv47]: ../02-outside-threat-model-worth-fixing/47-MEDIUM-gui-daemon-icccm-titlebar-hide-race-and-workarea-crash.md
+[workarounds]: ../WORKAROUNDS.md#182-a-qube-hiding-its-name-and-three-sides-of-its-window-frame-p4-01
+[rev1]: ../../verification/verified-patches/post-saturation/reviews/fable-5-2-p4-01-trace-42-placement-review.md
+[rev2]: ../../verification/verified-patches/post-saturation/reviews/gemini-4-carbon-p4-01-trace-42-placement-review.md
+[rev3]: ../../verification/verified-patches/post-saturation/reviews/fable-5-2-p4-gui-x11-review.md
+[rev4]: ../../verification/verified-patches/post-saturation/reviews/gemini-4-carbon-post-saturation-cross-signoff-review.md
+[qsb072]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-072-2021.txt
+[qsb073]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-073-2021.txt
+[qsb104]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-104-2024.txt
+[qsb105]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-105-2024.txt
+[qsb128]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-128-2026.txt
+[s1n]: ../../traces/42-shots/run1-stock-v4318-t0-0-normal.png
+[s1b]: ../../traces/42-shots/run1-stock-v4318-t0-B-400x300.png
+[s1c]: ../../traces/42-shots/run1-stock-v4318-t0-C-600x450.png
+[s1d]: ../../traces/42-shots/run1-stock-v4318-t0-D-fullscreen.png
+[s2n]: ../../traces/42-shots/run2-post-v4318-t0-0-normal.png
+[s2b]: ../../traces/42-shots/run2-post-v4318-t0-B-400x300.png
+[s2c]: ../../traces/42-shots/run2-post-v4318-t0-C-600x450.png
+[s2d]: ../../traces/42-shots/run2-post-v4318-t0-D-fullscreen.png
+[s3n]: ../../traces/42-shots/run3-stock-v4320-t0-0-normal.png
+[s3b]: ../../traces/42-shots/run3-stock-v4320-t0-B-400x300.png
+[s3c]: ../../traces/42-shots/run3-stock-v4320-t0-C-600x450.png
+[s3d]: ../../traces/42-shots/run3-stock-v4320-t0-D-fullscreen.png
+[s4n]: ../../traces/42-shots/run4-post-v4320-t0-0-normal.png
+[s4b]: ../../traces/42-shots/run4-post-v4320-t0-B-400x300.png
+[s4c]: ../../traces/42-shots/run4-post-v4320-t0-C-600x450.png
+[s4d]: ../../traces/42-shots/run4-post-v4320-t0-D-fullscreen.png
+[s5n]: ../../traces/42-shots/run5-workaround-qvm-features-t0-0-normal.png
+[s5b]: ../../traces/42-shots/run5-workaround-qvm-features-t0-B-400x300.png
+[s5c]: ../../traces/42-shots/run5-workaround-qvm-features-t0-C-600x450.png
+[s5d]: ../../traces/42-shots/run5-workaround-qvm-features-t0-D-fullscreen.png
+
+Models used: placement reviews and code reviews by Claude Fable 5.2 as the first reviewer and Gemini 4 Carbon as the second. Text by Claude Fable 5.2, with edits by Claude Opus 5.5. The [record of the merged version][proof193r4] names the models that found the issue and wrote, reviewed and tested each version of the pull request. GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon reviewed the text.

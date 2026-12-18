@@ -1,49 +1,102 @@
-# Ring -1 Xen 4.19 host physical page use-after-free, cross-domain read/write, and lab-assisted dom0 code execution via `ioreq` GFN P2M re-insertion
+# Xen 4.19: a compromised stubdomain can let its qube read and write another qube's memory
 
-> **Scope & verification summary:** Live Qubes OS 4.3.2 testing demonstrated the Ring -1 page-lifetime failure, cross-domain HVM read/write (`sys-usb` ↔ `sys-net`), real `sys-usb-dm` trigger execution, and **lab-assisted** `dom0` userspace execution ([Trace 23](../../traces/23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt); not an unassisted guest-to-`dom0` chain). The standalone Xen 4.19.6-6 fix ([`11325-xen-419-ioreq-p2m-uaf.patch`](../../patches/verified/xen-qemu/11325-xen-419-ioreq-p2m-uaf.patch)) was compiled into `xen.gz`, booted in an isolated CoW Qubes 4.3.2 VM, and live-verified from `dom0`, `sys-usb-dm`, and `sys-net-dm` (`PROBE_MAPPED=0`, [Trace 33](../../traces/33-live-xen-11325-ioreq-p2m-uaf-post-fix.txt)).
+A compromised device-model stubdomain can make Xen free a page of host memory while the HVM qube it serves keeps that page mapped read-write. When Xen then gives the page to another domain, the qube can read and change what that domain stores there. In a live test on Qubes OS 4.3.2, `sys-usb` read and overwrote memory of `sys-net`. After a test helper in dom0 had placed the freed page by hand, `sys-usb` also overwrote the code of a test process in dom0, and its payload ran there as root.
 
-> **Upstream (12 December 2026):** not fixed by upstream `1c07278d90` ("xen/mm: refuse to deal with special pages in `guest_remove_page()`"). Legacy ioreq GFN pages are ordinary guest RAM, not special pages, so `guest_remove_page()` still accepts them. Still unfixed in `staging` `fd1959f8f6`. Source reading; see the [Xen re-check](../../verification/xen-recheck-2026-12-12/README.md).
+The attacker must already control a device-model stubdomain, such as that of `sys-net` or `sys-usb`. The tests didn't show how a qube would take over its stubdomain, so they didn't show a complete attack from a qube to dom0.
 
-A compromised Qubes OS 4.3.2 HVM device-model stubdomain (`sys-net-dm` or `sys-usb-dm`) can force Xen 4.19.6-6 (and upstream Xen `staging`) to free a host physical RAM page back to Xen's global page allocator while keeping that page mapped read-write in its paired HVM qube's hardware EPT/NPT and IOMMU tables — live-demonstrated on Qubes OS 4.3.2 with cross-domain HVM read/write (`sys-usb` ↔ `sys-net`), real `sys-usb-dm` trigger execution, and lab-assisted dom0 userspace code execution.
+## What to do
 
-| | |
+There is no official fix yet, and no Xen boot flag or runtime setting avoids the bug. A source check on 12 December 2026 found no fix in Xen, and on 18 December 2026 the list of Xen advisories still had none for this bug ([upstream status](../UPSTREAM-STATUS.md)). Don't disable stubdomains: QEMU would then run in dom0, which is worse. This page has a patch for Xen 4.19.6-6, tested by booting the patched Xen in Qubes OS 4.3.2 inside a KVM virtual machine.
+
+### Am I affected?
+
+This read-only check in dom0 shows the Xen version and the stubdomains in use:
+
+```bash
+rpm -q xen-hypervisor xen-hvm-stubdom-linux
+xl info | grep -E 'xen_major|xen_minor|xen_extra|virt_caps'
+xl list | grep -E 'sys-net|sys-usb|-dm'
+```
+
+The check tells you the version, not whether you are safe. `xen-hypervisor-4.19.6-6` was tested and is affected. The updates after it, up to `4.19.6-9`, change Xen only to fix other advisories:
+
+| Xen package | Adds | Qubes bulletin |
+|---|---|---|
+| `4.19.6-7` | XSA-543 | QSB-126 |
+| `4.19.6-8` | XSA-537 and XSA-538 | QSB-130 |
+| `4.19.6-9` | XSA-552 | QSB-131 |
+
+None of them changes the ioreq code, so by source reading they are affected too. The domains whose names end in `-dm` are the stubdomains.
+
+No advisory in this repository is an official Qubes Security Bulletin or Xen Security Advisory.
+
+| At a glance | Details |
 |---|---|
-| **Finding ID** | `XEN-419-M5-01` |
-| **Upstream** | [#11325](https://github.com/QubesOS/qubes-issues/issues/11325) is open. Reported privately to `security@xenproject.org` on 10 December 2026; no reply is recorded. marmarek closed our Qubes PR [`qubes-vmm-xen#227`](https://github.com/QubesOS/qubes-vmm-xen/pull/227) the same day: "For stuff like this, we will apply the official patch when available." We then opened [`qubes-vmm-xen#228`](https://github.com/QubesOS/qubes-vmm-xen/pull/228) with the same fix on 11 December, which repeated a submission he had declined. We closed it on 12 December with an apology ([comment](https://github.com/QubesOS/qubes-vmm-xen/pull/228#issuecomment-7646967866)). On 11 December the fix was also posted publicly to xen-devel as `[RFC PATCH] x86/ioreq: prevent mapping freed page into guest P2M` ([`<179702194587.2145632.16535361742872397876@proton.me>`](https://lore.kernel.org/all/179702194587.2145632.16535361742872397876@proton.me/)), one day after the private report. That did not follow this repository's own [Xen submission notes](../../verification/verified-patches/xen-upstream-staging-2026-12-10.md), which say unfixed vulnerabilities go to `security@xenproject.org` rather than xen-devel. No Xen fix or XSA exists yet. |
-| **Severity** | **HIGH** (renamed from `00a-CRITICAL` on 12 December 2026). The cross-domain page read/write from a compromised device-model stubdomain was shown live. The `dom0` code execution step needed deliberate lab page-placement help, and the stubdomain compromise this starts from was not shown (the `00b` first stage is retracted). No Xen advisory exists yet. |
-| **Packages / Versions tested** | `xen-hypervisor-4.19.6-6.fc41.x86_64`, `kernel-6.18.64-1.qubes.fc41.x86_64` on live Qubes OS 4.3.2 (`latest + security-testing`, Xen `4.19.6` commit `b359f28` with XSA-515/523/535 applied); also verified unpatched on upstream Xen `staging` as of 2026-12-02 (`xen/arch/x86/hvm/ioreq.c`, `xen/common/ioreq.c`, `xen/arch/x86/mm/p2m.c`, `xen/common/memory.c`; re-checked 10 December 2026 against `xen.git` `staging` `0bb2cc5cde1d` and `stable-4.17..4.22`: still unpatched upstream; Xen `4.19.6-7` / QSB-126 adds only XSA-543; booted post-fix verification and `x86_64`/`arm64` `-Werror` `staging` reference diff sent to `security@xenproject.org` on 10 December 2026 with no embargo requested: [`staging-01-ioreq-p2m-uaf.diff`](../../patches/verified/xen-upstream-staging/staging-01-ioreq-p2m-uaf.diff), [eligibility ledger](../../verification/verified-patches/xen-upstream-staging-2026-12-10.md); Qubes hypervisor PR [`qubes-vmm-xen#227`](https://github.com/QubesOS/qubes-vmm-xen/pull/227) opened and closed by maintainer on 10 December 2026 noting Qubes will apply the official Xen Project XSA patch when issued) |
-| **Threat-model placement** | **Inside the Qubes threat model (QSB / XSA candidate)** — crosses the PV device-model stubdomain (`sys-net-dm` / `sys-usb-dm`) -> Ring -1 Xen / host physical RAM isolation boundary on every default Qubes OS 4.3.2 installation. The once-proposed [`00b` HVM-to-stubdomain first stage has been RETRACTED](../retracted/RETRACTED-00b-CRITICAL-qemu-stubdom-vram-overflow-and-mapcache-uaf.md), so this record does **not** establish an unassisted `sys-net`/`sys-usb` → stubdomain → host chain. |
-| **Reporting posture & claim boundary** | **Live-verified Ring -1 host physical-page use-after-free with cross-domain read/write (`sys-usb` ↔ `sys-net`), live trigger from `sys-usb-dm`, and lab-assisted stubdom-originated dom0 userspace code execution ([Trace 23](../../traces/23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt)).** This is a **lab-assisted guest-to-dom0 RCE demonstration, not a finished standalone exploit**: `dom0` deliberately selected the reclaimed page and supplied an executable victim. Unassisted exploitation would require a **separately demonstrated** guest-to-stubdomain transition (the old `QSTUB-01`/`03` claims were retracted) and attacker-only page placement/target discovery. |
-| **Proof method** | **1) Live on Qubes OS 4.3.2 ([Trace 23](../../traces/23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt)):** two-way same-MFN alias (`0x18000` ↔ stale `0xfeff0`), cross-domain HVM read & write (`sys-usb` read `0x13572468deadbeef` from `sys-net` via stale `0xfeff0000` and wrote `0xfeedfacecafebeef`, verified independently from `dom0`), trigger executed as root inside real `sys-usb-dm` against `sys-usb` (`STUBDOM_UAF_RC=0`), and lab-assisted dom0 userspace payload execution (`EXECVICTIM_RCE_RETURN pid=5765 iteration=52850 rc=0x1337`, `/root/m501-rce/RCE_PROOF`). **2) ASan/UBSan C harness ([Trace 18](../../traces/18-asan-xen-419-ring-minus-1-ioreq-grant-vcpu-compat-emul.txt)):** `pre-fix` ASan `heap-use-after-free WRITE` -> `post-fix` clean pass. |
-| **Hostile reviewer** | Hunter [`w1-m5-xen-hypervisor`](../../verification/adversarial-review/fourth-pass/w1-m5-xen-hypervisor-result.json) -> Hostile verifier [`v-w1-m5-xen`](../../verification/adversarial-review/fourth-pass/v-w1-m5-xen-verdict.json) (`CONFIRMED_CRITICAL_GUEST_TO_HOST`) + Live lab verification (`rce-poc-m5-01`) |
-| **Defensive test** | [`reproducers/fourth-pass/xen-419-ring-minus-1/verify_xen_fixes.c`](../../reproducers/fourth-pass/xen-419-ring-minus-1/verify_xen_fixes.c) |
-| **Traces** | [`23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt`](../../traces/23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt) ([`.cast`](../../traces/23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.cast)) & [`18-asan-xen-419-ring-minus-1-ioreq-grant-vcpu-compat-emul.txt`](../../traces/18-asan-xen-419-ring-minus-1-ioreq-grant-vcpu-compat-emul.txt) ([`.cast`](../../traces/18-asan-xen-419-ring-minus-1-ioreq-grant-vcpu-compat-emul.cast)) |
-| **Booted & live-verified Xen 4.19.6-6 fix** | [`11325-xen-419-ioreq-p2m-uaf.patch`](../../patches/verified/xen-qemu/11325-xen-419-ioreq-p2m-uaf.patch) (compiled into Qubes R4.3 `xen.gz`/`xen.efi` with `-Werror` + real-source ASan `exit=1 -> 0` + booted in isolated CoW Qubes 4.3.2 VM with `PROBE_MAPPED=0` from `dom0`, `sys-usb-dm`, and `sys-net-dm` in [Trace 33](../../traces/33-live-xen-11325-ioreq-p2m-uaf-post-fix.txt): [build](../../verification/verified-patches/xen-qemu/build-xen-hypervisor.log), [ASan](../../verification/verified-patches/xen-qemu/asan-11325-ioreq-p2m-uaf.log); earlier draft [`01-xen-419`](../../patches/fourth-pass/01-xen-419-ioreq-p2m-uaf.patch)) |
-| **Master ledger** | [`09-fourth-pass-memory-corruption-ledger.md`](../../verification/adversarial-review/09-fourth-pass-memory-corruption-ledger.md) |
+| Affected | Xen `4.19.6-6` in Qubes OS 4.3.2, tested live. The later updates `4.19.6-7` to `4.19.6-9` don't change the ioreq code. Upstream `staging` and `stable-4.17..4.22` were still unpatched in a source check on 10 December 2026. |
+| Upstream status, checked 18 December 2026 | [qubes-issues#11325][issue] is open. The [list of Xen advisories][xsalist] has none for this bug, and a source check on 12 December 2026 found no fix in Xen. The Qubes maintainers said they will apply the official Xen patch when it is available. |
+| Tested patch | [`11325-xen-419-ioreq-p2m-uaf.patch`][patch], with the test in [Trace 33][trace33]. |
+| Rating in this repository | HIGH |
 
-*(None of the advisories in this repository is an official Qubes Security Bulletin or Xen Security Advisory.)*
+## Who is affected, and why it is in the threat model
 
-## How a Qubes OS user is affected
+In a default Qubes OS 4.3.2 installation, `sys-net` and `sys-usb` are HVM qubes, because a network card or a USB controller is passed through to them. Each one has its own Linux PV stubdomain that runs the QEMU device model, named `sys-net-dm` and `sys-usb-dm`. Qubes OS puts QEMU there so that even a compromised stubdomain can't reach memory that belongs to Xen, dom0 or other qubes.
 
-In a default Qubes OS 4.3.2 installation, both `sys-net` (PCI NIC passthrough) and `sys-usb` (PCI USB controller passthrough) run as HVM qubes paired with dedicated Linux PV device-model stubdomains (`sys-net-dm` and `sys-usb-dm`). Qubes isolates QEMU inside these stubdomains specifically so that even a compromised stubdomain cannot access memory belonging to Xen, `dom0`, or other qubes.
+This bug breaks that boundary inside Xen. It crosses from a device-model stubdomain to the hypervisor and to host memory, and every default installation has that boundary. So the bug is inside the Qubes threat model, and in the assessment of this repository it is a candidate for a Xen advisory and a Qubes bulletin.
 
-This Xen 4.19 defect breaks that stubdomain isolation boundary directly in Ring -1:
+## What was shown, and what was not
 
-### Working live 5-hypercall lifecycle order
+A test helper in dom0 assisted the live demonstration of code execution in dom0. It is not a finished, standalone exploit. In that run dom0 selected the reclaimed page on purpose and supplied the executable victim process. An unassisted attack needs two more things, and neither was demonstrated: a way from the qube into its stubdomain, and page placement and target discovery done by the attacker alone.
 
-1. `XEN_DMOP_create_ioreq_server` (`rc=0`, `ioservid=1`)
-2. `XEN_DMOP_set_ioreq_server_state(enabled=1)` (`rc=0`) — **enable before mapping** so `hvm_remove_ioreq_gfn()` runs while `iorp->gfn == INVALID_GFN` (a no-op) and `s->enabled` becomes `true`.
-3. `XEN_DMOP_get_ioreq_server_info` (`rc=0`, `ioreq_gfn=0xfeff0`) — `ioreq_server_get_info()` permits mapping the GFN into an already-enabled server, calling `prepare_ring_for_helper()` (`count_info = PGC_allocated | 2`) while leaving `0xfeff0` mapped `p2m_ram_rw` in the HVM P2M.
-4. `XENMEM_decrease_reservation(ioreq_gfn=0xfeff0)` (`rc=1`, permitted from the stubdomain via `XSM_TARGET -> XSM_DM_PRIV` in `xen/include/xsm/dummy.h:84-95`) — removes `0xfeff0` from the P2M, clears `PGC_allocated`, and drops `count_info` from `2` to `1`.
-5. `XEN_DMOP_destroy_ioreq_server` (`rc=0`) — calls `ioreq_server_disable(s)` -> `hvm_add_ioreq_gfn()`, which unconditionally calls `p2m_add_page(d, 0xfeff0, mfn, 0, p2m_ram_rw)` (re-inserting the unallocated `PGC_allocated == 0` MFN into the target HVM's hardware EPT/NPT and IOMMU!), and then calls `ioreq_server_deinit(s)` -> `destroy_ring_for_helper()` -> `put_page_and_type()`, dropping `count_info` `1 -> 0` and returning the MFN to Xen's global free page allocator (`free_domheap_page()`) **while `P2M[0xfeff0]` remains live and hardware-writable in the running HVM guest**.
+| Step of a full attack | State of the evidence |
+|---|---|
+| 1. The attacker has root or kernel control of `sys-usb` or `sys-net`. | Required. This is the starting point. |
+| 2. The qube corrupts memory of QEMU in its stubdomain. | Not demonstrated in a live Xen stubdomain. The earlier claims for this step are [retracted][retracted00b]. |
+| 3. The qube gets reliable code execution in QEMU. | Not demonstrated. This is the main remaining hurdle. |
+| 4. The compromised stubdomain triggers the Xen bug. | Shown live from the real `sys-usb-dm` (`STUBDOM_UAF_RC=0`). The stubdomain needs five hypercalls for it. |
+| 5. The qube reads and writes a page that now belongs to another qube. | Shown live between `sys-usb` and `sys-net`, and verified independently from dom0. |
+| 6. Code of the attacker runs in dom0. | Shown live only with help from dom0, in a test process. Unassisted grooming of physical pages and target discovery remain separate work. |
 
-> **Explicit correction to earlier lifecycle order:** The older order `create -> get_info -> decrease -> enable -> destroy` is **not** the successful live path (its target-domain crash must not be described as proof of the UAF). Similarly, an earlier `dom0-panic.log` from `checkmap` passing a non-privcmd VMA to `IOCTL_PRIVCMD_MMAP` (`arch/x86/xen/mmu_pv.c:2503`) is not M5-01 evidence and is not cited.
+Two notes on steps 2 and 3. [Advisory 46](../02-outside-threat-model-worth-fixing/46-MEDIUM-qemu-902-stubdom-stdvga-cve-ide-uas-xhci-and-scsi-hardening.md) later reproduced out-of-bounds writes in the `std VGA` device model. They are `CVE-2026-17516` and `CVE-2026-77913`. The run used a real ASan build of `qemu-system-i386` under `qtest`. That was still not a run inside a live Xen stubdomain, and no code execution in a stubdomain was demonstrated. QEMU runs as UID 0 in the stubdomain, and its `spawn=deny` seccomp filter does not block `DM_OP` ioctls issued from inside the process.
 
-## Live Qubes OS 4.3.2 Verification (`Trace 23`)
+Earlier versions of this report claimed an impact for two findings in the stubdomain: in the dirty bitmap of QEMU and in the double buffer of the GUI agent. They also suggested `video-model none` as a workaround. Neither the impact nor the workaround was ever validated on a patched, running Qubes stubdomain. Don't change and restart `sys-net` or `sys-usb` on the strength of that source-only suggestion. The tests showed no complete chain from an HVM qube through its stubdomain to the host. The [correction note](../../verification/maintainer-triage/2026-12-02-qemu-and-frontends-correction.md) gives the exact limits of that evidence.
 
-Full verbatim console and Xen logs are in [`23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt`](../../traces/23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt):
+## How the bug works
 
-### 1. Live trigger executed inside real `sys-usb-dm` against `sys-usb` (`domid=3`)
+A device model talks to Xen through an ioreq server. The older interface places the ioreq page of the server at a guest frame number (GFN) inside the HVM. Five hypercalls from the stubdomain, in this order, leave that page freed but still mapped:
+
+1. `XEN_DMOP_create_ioreq_server` creates the server. The live call returned `rc=0` with `ioservid=1`.
+2. `XEN_DMOP_set_ioreq_server_state(enabled=1)` enables the server before any page is mapped. The live call returned `rc=0`. Xen runs `hvm_remove_ioreq_gfn()` here, which does nothing because `iorp->gfn == INVALID_GFN`. Then `s->enabled` becomes `true`.
+3. `XEN_DMOP_get_ioreq_server_info` maps the page. It returned `rc=0` with `ioreq_gfn=0xfeff0`. `ioreq_server_get_info()` allows the mapping on a server that is already enabled, and calls `prepare_ring_for_helper()`. The page now has `count_info = PGC_allocated | 2`. GFN `0xfeff0` stays mapped as `p2m_ram_rw` in the P2M of the HVM.
+4. `XENMEM_decrease_reservation(ioreq_gfn=0xfeff0)` gives the page back. The live call returned `rc=1`. A stubdomain may issue this call on its target, under the rule `XSM_TARGET -> XSM_DM_PRIV` in `xen/include/xsm/dummy.h:84-95`. The call removes `0xfeff0` from the P2M and clears `PGC_allocated`. The count in `count_info` drops from 2 to 1.
+5. `XEN_DMOP_destroy_ioreq_server` destroys the server. The live call returned `rc=0`. Its first part, `ioreq_server_disable(s)`, calls `hvm_add_ioreq_gfn()`. That function calls `p2m_add_page(d, 0xfeff0, mfn, 0, p2m_ram_rw)` unconditionally. The page is no longer allocated (`PGC_allocated == 0`), yet it is back in the EPT or NPT tables and the IOMMU tables of the HVM. The second part, `ioreq_server_deinit(s)`, calls `destroy_ring_for_helper()`. That ends in `put_page_and_type()`, and `count_info` drops from 1 to 0. `free_domheap_page()` then returns the page to the global free page allocator of Xen. `P2M[0xfeff0]` is still live and writable by hardware in the running HVM qube.
+
+The two calls of steps 3 and 4 can't be disabled by a boot option. `CONFIG_XSM` is not compiled into the Qubes package `xen-hypervisor-4.19.6-6`, so an XSM policy can't block them either.
+
+The order matters. Earlier notes gave the order `create -> get_info -> decrease -> enable -> destroy`. That order is not the working live path. It crashes the target domain, and that crash must not be described as proof of the use-after-free. An earlier `dom0-panic.log` is not evidence for this bug either, and this page does not cite it. A test helper named checkmap caused it by passing a non-privcmd VMA to `IOCTL_PRIVCMD_MMAP` (`arch/x86/xen/mmu_pv.c:2503`).
+
+The Xen code involved:
+
+- `xen/arch/x86/hvm/ioreq.c:135-200`
+- `xen/common/ioreq.c:702-789`
+- `xen/common/memory.c:377-416, 1422`
+- `xen/arch/x86/mm/p2m.c:523-752`
+- `xen/common/page_alloc.c:2520-2576`
+- `xen/include/xsm/dummy.h:84-95`
+
+## Evidence from the live run
+
+The full console and Xen logs are in [`23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt`](../../traces/23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt) (Trace 23).
+
+| Tested on | Version |
+|---|---|
+| Environment | Qubes OS 4.3.2 running nested inside a KVM virtual machine, as the header of Trace 23 states. The trace does not record whether KSM was on. |
+| Repositories | `latest + security-testing` |
+| Xen package | `xen-hypervisor-4.19.6-6.fc41.x86_64`: Xen `4.19.6`, commit `b359f28`, with XSA-515, XSA-523 and XSA-535 applied |
+| dom0 kernel | `kernel-6.18.64-1.qubes.fc41.x86_64` |
+
+### The trigger runs inside the real stubdomain
+
+The trigger ran as root inside the real `sys-usb-dm`. Its target was `sys-usb`, which had domain ID 3 (`domid=3`):
 
 ```text
 # /tmp/m501_remote uaf 3
@@ -58,9 +111,11 @@ M5-01 alternate sequence completed target=3 stale_gfn=0xfeff0
 STUBDOM_UAF_RC=0
 ```
 
-### 2. Live two-way same-MFN alias & cross-domain read/write (`sys-usb` ↔ `sys-net`)
+### One qube reads and overwrites memory of another
 
-After the freed MFN was reallocated into `sys-net` (`domid=1`), `sys-usb` (`domid=3`) directly read `sys-net`'s marker (`0x13572468deadbeef`) through its stale physical address `0xfeff0000`, and overwrote it with `0xfeedfacecafebeef` (independently confirmed by `dom0` reading `sys-net` GFN `0x18000`):
+Xen then reallocated the freed machine frame (MFN) to `sys-net`, which had `domid=1`. Both qubes now mapped the same frame. `sys-net` had it at GFN `0x18000`. `sys-usb` still had it at the stale GFN `0xfeff0`.
+
+`sys-usb` read through its stale physical address `0xfeff0000`. It found the marker `0x13572468deadbeef` in the memory of `sys-net`. It then overwrote the marker with `0xfeedfacecafebeef`. A read of GFN `0x18000` of `sys-net` from dom0 confirmed the new value independently:
 
 ```text
 M501_MEM: address=0xfeff0000 before0=0x13572468deadbeef
@@ -69,9 +124,11 @@ map target=1 gfn=0x18000 ... rc=0
 read[0]=0xfeedfacecafebeef
 ```
 
-### 3. Live lab-assisted dom0 userspace code execution
+### With help from dom0, a write from the qube runs code in a dom0 process
 
-After `sys-usb-dm` triggered the UAF on `sys-usb` (`stale_gfn=0xfeff0`), `dom0` populated one page at PFN `0x100000` (receiving the freed MFN `0x56e1b7`) and mapped it into a test-only dom0 executable victim process initially returning `0`. From inside `sys-usb`, writing a 144-byte syscall payload to stale physical address `0xfeff0000` overwrote the live `dom0` code page in place, causing the `dom0` process to return `0x1337` and create `/root/m501-rce/RCE_PROOF` as `root`:
+The stubdomain triggered the bug on `sys-usb` again, with the same stale GFN (`stale_gfn=0xfeff0`). Then dom0 populated one page at PFN `0x100000`, which received the freed MFN `0x56e1b7`. That page was mapped into a test-only executable victim process in dom0, whose code returned `0` at first.
+
+From inside `sys-usb`, a 144-byte syscall payload was written to the stale physical address `0xfeff0000`. It overwrote that live dom0 code page in place. The victim process then returned `0x1337` and created a marker file under `/root` as root:
 
 ```text
 M501_RCE: before=0xc3c3c3c3c3c3c031 payload_bytes=144
@@ -81,47 +138,103 @@ EXECVICTIM_RCE_RETURN pid=5765 iteration=52850 rc=0x1337
 M5-01 stale-HVM write reached dom0 userspace
 ```
 
-### 4. First-stage (`sys-usb` -> `sys-usb-dm`) **not demonstrated**; old `00b` retracted
+## The fix
 
-| Stage | Status |
+[`11325-xen-419-ioreq-p2m-uaf.patch`](../../patches/verified/xen-qemu/11325-xen-419-ioreq-p2m-uaf.patch) is a standalone patch for Xen 4.19.6-6. It changes two places:
+
+1. `ioreq_server_get_info()` in `xen/common/ioreq.c` now refuses to map the legacy GFN into a server that is already enabled. It rejects `s->enabled && !s->ioreq.page` with `-EBUSY`.
+2. `hvm_remove_ioreq_gfn()` and `hvm_add_ioreq_gfn()` now record that the page was removed. The new field for this is `iorp->p2m_removed`. Before either one removes or re-inserts `iorp->gfn`, it verifies three conditions:
+   - the entry is RAM: `p2m_is_ram(p2mt)`
+   - the frame is still the ioreq page: `mfn_eq(mfn, page_to_mfn(iorp->page))`
+   - the page is still allocated: `(iorp->page->count_info & PGC_allocated)`
+
+| Check of the fix | Result |
 |---|---|
-| Root or kernel control of `sys-usb` / `sys-net` | Required before triggering Stage 1 |
-| Guest-triggered QEMU memory corruption in `sys-usb-dm` / `sys-net-dm` | **NOT demonstrated in a live Xen stubdomain.** The historical [`QSTUB-01`/`03` stage is retracted](../retracted/RETRACTED-00b-CRITICAL-qemu-stubdom-vram-overflow-and-mapcache-uaf.md). Separately, [Advisory 46](../02-outside-threat-model-worth-fixing/46-MEDIUM-qemu-902-stubdom-stdvga-cve-ide-uas-xhci-and-scsi-hardening.md) later reproduced `std VGA` out-of-bounds writes (`CVE-2026-17516`/`CVE-2026-77913`) in real ASan `qemu-system-i386` `qtest` (still not run inside a live Xen stubdomain, and no stubdomain code execution was demonstrated). |
-| Reliable QEMU code execution | Not demonstrated; principal remaining Stage-1 hurdle (note QEMU runs as UID 0 in stubdom and `spawn=deny` seccomp does not block issuing `DM_OP` ioctls in-process) |
-| `XEN-419-M5-01` `DM_OP` trigger after stubdom compromise | Straightforward and **live-verified from `sys-usb-dm`** (`STUBDOM_UAF_RC=0`) |
-| Unassisted `dom0` compromise | Cross-domain R/W and **lab-assisted** dom0 code execution live-verified; unassisted physical-page grooming and target discovery remain separate work (the live post-fix Xen boot test completed in [Trace 33](../../traces/33-live-xen-11325-ioreq-p2m-uaf-post-fix.txt): `PROBE_MAPPED=0` from `dom0`, `sys-usb-dm`, and `sys-net-dm` across Paths A/B1/B2) |
+| Build | Compiled into the Qubes R4.3 `xen.gz` and `xen.efi` with `-Werror` ([build log][buildlog]). |
+| Sanitizer run on the real source | ASan `exit=1 -> 0` ([log][asanlog]). |
+| Live boot test | The patched Xen booted in an isolated copy-on-write clone of the KVM virtual machine with Qubes OS 4.3.2. In [Trace 33][trace33] the probe found no stale mapping on paths A, B1 and B2 of the test: `PROBE_MAPPED=0` from dom0 and from both stubdomains. |
+| Apply check | `git apply --check` passes on the Xen 4.19 source checkout of this audit. |
+| Model outside Xen | [`verify_xen_fixes.c`][harness] under ASan and UBSan: `heap-use-after-free WRITE` before the fix, a clean pass after it ([Trace 18][trace18]). |
 
-## Am I affected?
+Use this patch, not the earlier snapshot [`01-xen-419-ioreq-p2m-uaf.patch`](../../patches/fourth-pass/01-xen-419-ioreq-p2m-uaf.patch), which was never built.
 
-Run this read-only check in `dom0`:
+For upstream Xen there is a reference diff against `staging`: [`staging-01-ioreq-p2m-uaf.diff`](../../patches/verified/xen-upstream-staging/staging-01-ioreq-p2m-uaf.diff). It builds with `-Werror` for x86_64 and arm64. The [eligibility ledger](../../verification/verified-patches/xen-upstream-staging-2026-12-10.md) lists what was sent upstream.
+
+## Upstream history
+
+- 2 December 2026: upstream Xen `staging` was checked and found unpatched. The check read four of the files listed above, all except `page_alloc.c` and `dummy.h`.
+- 10 December 2026: the bug was reported privately to the Xen security team at `security@xenproject.org`, with no embargo requested. The mail carried the boot test of the fix and the `staging` reference diff. No reply is recorded.
+- 10 December 2026: upstream was re-checked and was still unpatched. The check covered xen.git `staging` at `0bb2cc5cde1d`. It also covered the branches `stable-4.17..4.22`.
+- 10 December 2026: this audit opened [`qubes-vmm-xen#227`](https://github.com/QubesOS/qubes-vmm-xen/pull/227). marmarek closed it the same day: "For stuff like this, we will apply the official patch when available."
+- 11 December 2026: this audit opened [`qubes-vmm-xen#228`](https://github.com/QubesOS/qubes-vmm-xen/pull/228) with the same fix, which repeated a submission he had declined.
+- 11 December 2026: the fix was posted publicly to xen-devel as `[RFC PATCH] x86/ioreq: prevent mapping freed page into guest P2M` ([list archive](https://lore.kernel.org/all/179702194587.2145632.16535361742872397876@proton.me/)), one day after the private report. That did not follow this repository's own [Xen submission notes](../../verification/verified-patches/xen-upstream-staging-2026-12-10.md), which say unfixed vulnerabilities go to the Xen security team rather than xen-devel.
+- 12 December 2026: this audit closed `qubes-vmm-xen#228` with an apology ([comment](https://github.com/QubesOS/qubes-vmm-xen/pull/228#issuecomment-7646967866)).
+- 12 December 2026: this page was renamed from `00a-CRITICAL` to `00a-HIGH`.
+- 12 December 2026: a source check found that upstream commit `1c07278d90` does not fix the bug. That commit is "xen/mm: refuse to deal with special pages in `guest_remove_page()`". Legacy ioreq GFN pages are ordinary guest RAM, not special pages, so `guest_remove_page()` still accepts them. `staging` `fd1959f8f6` was still unfixed. See the [Xen re-check](../../verification/xen-recheck-2026-12-12/README.md).
+- 15 December 2026: Qubes published QSB-130 with Xen `4.19.6-8`, for XSA-537 and XSA-538, and QSB-131 with Xen `4.19.6-9`, for XSA-552. Neither update changes the ioreq code.
+
+## Code execution: what was checked
+
+The analysis found no way to redirect a branch inside Xen through this bug. The risk is the write access to the freed page. Code execution was shown only in a victim process that the test had set up in dom0 for it. The analysis classifies the bug as Class D, its class for a page shared across domains before a fix and closed after it.
+
+| Question | Answer |
+|---|---|
+| Can the freed page redirect a branch inside Xen, on the ioreq path? | Not demonstrated. That code has 0 indirect calls or jumps and 0 function pointers. |
+| Could the heap of Xen itself reuse the freed page? | Not tested. A hypervisor compromise before the fix can't be excluded. |
+| Can the qube steer code in a victim domain? | Live only with help: in Trace 23 a test helper in dom0 mapped the freed page into an executable victim process. The standalone C model shows the same for a page reassigned to victim code or a victim callback. No unassisted run was shown. |
+| And after the patch? | No stale mapping is left: `PROBE_MAPPED = 0` live, `PC_CONTROLLED = 0` in the models. |
+
+<details>
+<summary>How each answer was reached</summary>
+
+The first answer comes from disassembling all 11 `ioreq` lifecycle symbols in `xen-syms`, which are `823` instructions. They contain `0` dynamic indirect calls or jumps. `struct ioreq_server` and `struct ioreq_page` were inspected through DWARF with `pahole -E` and hold `0` function pointers. The proof records this as `PRE_FIX_RING_MINUS_1_HYPERVISOR_RIP_CONTROLLED = 0`, for the `ioreq` path itself.
+
+The second answer is a limit of the proof. On x86 Xen without `SEPARATE_XENHEAP`, `alloc_xenheap_pages()` draws from the same free heap pool. That pool includes `struct vcpu` pages with embedded timer callbacks. Reuse of the freed page by the heap of Xen itself was not tested. Proof 19 models that path as reaching a Xen `vcpu` timer callback before the fix. It was not tested on a live hypervisor.
+
+The third answer has a live part and a model part. Before the fix, the five hypercalls left a freed page of physical RAM mapped writable (`p2m_ram_rw`) at GFN `0xfeff0` in the paired HVM qube. In the live run of Trace 23, a test helper in dom0 mapped that page into an executable victim process, and a write from the qube through `0xfeff0` changed the code of that process. The standalone model `test_pc_11325_xen_ioreq.c` reassigns the freed page to victim code or a victim callback instead, and records `canary_hits = 1, PC_CONTROLLED = 1`. An unassisted chain from a qube through a stubdomain to dom0 was not demonstrated.
+
+The fourth answer has a live part and a model part. The booted `xen.gz` with the patch records `PROBE_MAPPED = 0` in [Trace 33](../../traces/33-live-xen-11325-ioreq-p2m-uaf-post-fix.txt). The standalone models report `-EFAULT`, `canary_hits = 0` and `PC_CONTROLLED = 0`. They are `test_pc_11325_xen_ioreq.c` on `Paths A, B1, B2, B3`, and [Proof 17e](../../verification/pc-control-proofs/proofs/lane-17-obscure-m6-m12-dma-iommu-xen-emul.md) for the mechanisms `M6` and `M12`.
+
+</details>
+
+The [proof notes](../../verification/pc-control-proofs/proofs/lane-02-11325-xen-ioreq.md) for this bug come with a [JSON verdict](../../verification/pc-control-proofs/verdicts/lane-02-11325-xen-ioreq.json). The [proof index](../../verification/pc-control-proofs/README.md) has the matrix of unusual mechanisms `M1` to `M12`. [Trace 46](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt) is the recorded run.
+
+A [second proof](../../verification/pc-control-proofs/proofs/lane-19-chain-hvm-stubdom-xen-dom0.md) models the whole three-hop chain ([Trace 47](../../traces/47-multi-step-cross-boundary-pc-chain-proofs.txt)). It starts from QEMU callbacks in the stubdomain (`piix3-ide`, `lsi53c895a`) and goes through this bug. It ends in callback pages of a victim domain and in `vcpu` timer structures on x86 `!SEPARATE_XENHEAP`. The model verifies that the Xen patch closes this bug against any compromised stubdomain (`PC_CONTROLLED = 0`). In the same model, the QEMU fixes remove the modeled first-stage device bugs.
+
+To run the proof from a clone of this repository:
 
 ```bash
-rpm -q xen-hypervisor xen-hvm-stubdom-linux
-xl info | grep -E 'xen_major|xen_minor|xen_extra|virt_caps'
-xl list | grep -E 'sys-net|sys-usb|-dm'
+PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-02-11325-xen-ioreq/tests/run_test.py
 ```
 
-## Immediate Workaround / Mitigation
+## References
 
-1. **For `XEN-419-M5-01` itself:** There is **no Xen boot flag or runtime configuration workaround** (`XEN_DMOP_get_ioreq_server_info` and `XENMEM_decrease_reservation` cannot be disabled by a boot option, and `CONFIG_XSM` is not compiled into Qubes `xen-hypervisor-4.19.6-6`). **Do NOT disable stubdomains** (running QEMU in `dom0` is strictly worse). Use the standalone `-Werror`-compiled and CoW-boot-verified replacement [`11325-xen-419-ioreq-p2m-uaf.patch`](../../patches/verified/xen-qemu/11325-xen-419-ioreq-p2m-uaf.patch) ([Trace 33](../../traces/33-live-xen-11325-ioreq-p2m-uaf-post-fix.txt)), rather than the earlier unbuilt snapshot [`01-xen-419-ioreq-p2m-uaf.patch`](../../patches/fourth-pass/01-xen-419-ioreq-p2m-uaf.patch).
-2. **Withdrawn stage-one claim:** Historical `QSTUB-01`/`QSTUB-05` QEMU impact and a `video-model none` workaround were never validated on a patched running Qubes stubdomain. Do **not** change and restart `sys-net` or `sys-usb` on the strength of this source-only suggestion; no complete HVM-to-stubdomain-to-host chain was demonstrated. [Correction with the exact evidence limits](../../verification/maintainer-triage/2026-12-02-qemu-and-frontends-correction.md).
+| Item | Where |
+|---|---|
+| Live run | [Trace 23][trace23] ([`.cast`][cast23]) |
+| Sanitizer run of the model | [Trace 18][trace18] ([`.cast`][cast18]) |
+| Test of the fix | [Trace 33][trace33] |
+| Defensive test | [`verify_xen_fixes.c`][harness] |
+| First report of the finding | [hunt result][hunt] |
+| Hostile review | [verdict][verdict] |
+| Ledger | [fourth-pass ledger][ledger] |
 
-## Technical Details & Fix Summary
+The verdict of the hostile review is `CONFIRMED_CRITICAL_GUEST_TO_HOST`. A content filter stopped its model run, so the review was finished by reading the source and by the live run. This repository rates the finding HIGH, for the reasons given under "What was shown, and what was not".
 
-- **Upstream files:** `xen/arch/x86/hvm/ioreq.c:135-200`, `xen/common/ioreq.c:702-789`, `xen/common/memory.c:377-416, 1422`, `xen/arch/x86/mm/p2m.c:523-752`, `xen/common/page_alloc.c:2520-2576`, `xen/include/xsm/dummy.h:84-95`.
-- **Verified Xen 4.19.6-6 fix ([`11325-xen-419-ioreq-p2m-uaf.patch`](../../patches/verified/xen-qemu/11325-xen-419-ioreq-p2m-uaf.patch), replacing earlier snapshot [`01-xen-419-ioreq-p2m-uaf.patch`](../../patches/fourth-pass/01-xen-419-ioreq-p2m-uaf.patch)):**
-  1. In `ioreq_server_get_info()` (`xen/common/ioreq.c`), rejects `s->enabled && !s->ioreq.page` with `-EBUSY` before an already-enabled server can map the legacy GFN.
-  2. Tracks `iorp->p2m_removed` and verifies `p2m_is_ram(p2mt)`, `mfn_eq(mfn, page_to_mfn(iorp->page))`, and `(iorp->page->count_info & PGC_allocated)` before removing or re-inserting `iorp->gfn` in `hvm_remove_ioreq_gfn()` / `hvm_add_ioreq_gfn()`.
-  3. Passes `git apply --check` cleanly against `/srv/qubes-lab/tcb/xen-4.19` and passes ASan/UBSan verification in [`verify_xen_fixes.c`](../../reproducers/fourth-pass/xen-419-ring-minus-1/verify_xen_fixes.c) ([Trace 18](../../traces/18-asan-xen-419-ring-minus-1-ioreq-grant-vcpu-compat-emul.txt)).
+[issue]: https://github.com/QubesOS/qubes-issues/issues/11325
+[xsalist]: https://xenbits.xen.org/xsa/
+[patch]: ../../patches/verified/xen-qemu/11325-xen-419-ioreq-p2m-uaf.patch
+[trace33]: ../../traces/33-live-xen-11325-ioreq-p2m-uaf-post-fix.txt
+[trace23]: ../../traces/23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt
+[cast23]: ../../traces/23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.cast
+[trace18]: ../../traces/18-asan-xen-419-ring-minus-1-ioreq-grant-vcpu-compat-emul.txt
+[cast18]: ../../traces/18-asan-xen-419-ring-minus-1-ioreq-grant-vcpu-compat-emul.cast
+[retracted00b]: ../retracted/RETRACTED-00b-CRITICAL-qemu-stubdom-vram-overflow-and-mapcache-uaf.md
+[buildlog]: ../../verification/verified-patches/xen-qemu/build-xen-hypervisor.log
+[asanlog]: ../../verification/verified-patches/xen-qemu/asan-11325-ioreq-p2m-uaf.log
+[harness]: ../../reproducers/fourth-pass/xen-419-ring-minus-1/verify_xen_fixes.c
+[hunt]: ../../verification/adversarial-review/fourth-pass/w1-m5-xen-hypervisor-result.json
+[verdict]: ../../verification/adversarial-review/fourth-pass/v-w1-m5-xen-verdict.json
+[ledger]: ../../verification/adversarial-review/09-fourth-pass-memory-corruption-ledger.md
 
-## Program Counter (`PC` / `RIP`) control proof & verification
-
-- **Cross-boundary `PC` / `RIP` verdict:** Class D (Ring -1 Xen hypervisor `RIP` control not demonstrated — `0` indirect branches in `ioreq`, modeled in Proof 19 as reaching a Xen `vcpu` timer callback before the fix, not tested on a live hypervisor; lab-assisted cross-domain page alias pre-fix -> `PROBE_MAPPED = 0` live in Trace 33 and `PC_CONTROLLED = 0` in standalone model post-fix)
-- **What the proof shows:** Disassembling all 11 `ioreq` lifecycle symbols in `xen-syms` (`823` instructions) and inspecting `struct ioreq_server` / `struct ioreq_page` via DWARF `pahole -E` confirms **`0` dynamic indirect calls/jumps and `0` function pointers** (`PRE_FIX_RING_MINUS_1_HYPERVISOR_RIP_CONTROLLED = 0` on the `ioreq` path itself). *(Note: on x86 Xen without `SEPARATE_XENHEAP`, `alloc_xenheap_pages()` draws from the same free heap pool — including `struct vcpu` pages with embedded timer callbacks — and reuse of the freed page by Xen's own heap was not tested, so hypervisor compromise cannot be excluded pre-fix.)* Before the fix, the 5-hypercall sequence left a freed physical RAM page mapped writable (`p2m_ram_rw`) at `GFN 0xfeff0` in the paired HVM qube; **only when the lab deliberately reassigned that freed page to a victim code/callback page** did writing through `0xfeff0` divert victim execution (`canary_hits = 1, PC_CONTROLLED = 1` in `test_pc_11325_xen_ioreq.c`, matching lab-assisted `Trace 23`; an unassisted `guest → stubdomain → dom0` chain was not demonstrated). With `11325-xen-419-ioreq-p2m-uaf.patch` applied, live booted `xen.gz` records `PROBE_MAPPED = 0` ([Trace 33](../../traces/33-live-xen-11325-ioreq-p2m-uaf-post-fix.txt)), and standalone models (`test_pc_11325_xen_ioreq.c` `Paths A, B1, B2, B3` + [Proof 17e](../../verification/pc-control-proofs/proofs/lane-17-obscure-m6-m12-dma-iommu-xen-emul.md) `M6`/`M12`) report `-EFAULT`, `canary_hits = 0`, and `PC_CONTROLLED = 0`.
-- **Proof artifacts & recorded trace:** [`lane-02-11325-xen-ioreq.md`](../../verification/pc-control-proofs/proofs/lane-02-11325-xen-ioreq.md) (JSON verdict: [`lane-02-11325-xen-ioreq.json`](../../verification/pc-control-proofs/verdicts/lane-02-11325-xen-ioreq.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
-- **Multi-step chain verification (`HVM → Stubdomain → Xen #11325 → Victim / !SEPARATE_XENHEAP vcpu timer`):** [`lane-19-chain-hvm-stubdom-xen-dom0.md`](../../verification/pc-control-proofs/proofs/lane-19-chain-hvm-stubdom-xen-dom0.md) ([Trace 47](../../traces/47-multi-step-cross-boundary-pc-chain-proofs.txt)) models the 3-hop chain from QEMU stubdomain callbacks (`piix3-ide`/`lsi53c895a`) through `#11325` into both victim-domain callback pages and x86 `!SEPARATE_XENHEAP` `vcpu` timer structs, and verifies that the `11325` Xen patch closes `#11325` against any compromised stubdomain (`PC_CONTROLLED = 0`), while the QEMU fixes remove the modeled Stage-1 device bugs.
-- **Reproduce from a clone of this repository:**
-  ```bash
-  PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-02-11325-xen-ioreq/tests/run_test.py
-  ```
-
+Models used: finding by Gemini 4 Neon, text by Claude Fable 5.2, with edits by Claude Opus 5.5. The [fourth-pass ledger](../../verification/adversarial-review/09-fourth-pass-memory-corruption-ledger.md) has the details of the verification. GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon reviewed the text.
