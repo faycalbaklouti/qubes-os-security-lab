@@ -5,7 +5,7 @@ from pathlib import Path
 
 root = Path(sys.argv[1])
 RULES = [
-    (re.compile(r"\bip-10-77-1-179\b"), "virt-host"),
+    (re.compile(r"\b<cloud-host>\b"), "virt-host"),
     (re.compile(r"\(IP: [0-9a-fA-F:.]+\)"), "(IP: removed)"),
     (re.compile(r"\baws-u36v-mux\b"), "u36v-mux"),
     (re.compile(r"ssh-ed25519 AAAA[0-9A-Za-z+/=]+"), "ssh-ed25519 KEY-REMOVED"),
