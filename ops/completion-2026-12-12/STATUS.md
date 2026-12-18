@@ -1,11 +1,11 @@
-# Status of the 12 December completion pass (regenerated 2026-12-18 10:16 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-18 10:50 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
 |---|---|---|---|---|
 | `A-coverage` | 2026-12-16 16:54 | yes |  | Lane A: coverage and freshness ledger (12 December 2026) |
 | `ADV20-REMOTEVM` | 2026-12-16 16:54 | yes |  | ADV20-REMOTEVM: advisory 20 tested live |
-| `ARCH-XORG26-20261218` | 2026-12-18 09:56 | no |  |  |
+| `ARCH-XORG26-20261218` | 2026-12-18 10:45 | yes |  | ARCH-XORG26-20261218: xorg-server 26.1.0-4 blocks updates of the Arch Linux template |
 | `AUDIO-MIXER-STALL-20261217` | 2026-12-18 01:47 | yes |  | AUDIO-MIXER-STALL-20261217 summary |
 | `B-submissions` | 2026-12-16 16:54 | no |  |  |
 | `B2B` | 2026-12-16 16:54 | yes | status.json | Lane B2B summary (batch 2-B live runs, 12 Dec 2026) |
@@ -40,7 +40,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `COMMENTS-20261214` | 2026-12-16 16:54 | yes |  | COMMENTS-20261214: comments by others on GitHub threads we contributed to |
 | `COMMUNITY-SEC-DRAFT` | 2026-12-17 03:16 | yes |  | COMMUNITY-SEC-DRAFT: reports of six security findings in three community projects |
 | `CORRECTIONS-20261217` | 2026-12-17 02:09 | yes |  | CORRECTIONS-20261217: four texts behind the facts |
-| `COUNCIL` | 2026-12-18 09:53 | no |  |  |
+| `COUNCIL` | 2026-12-18 10:45 | no |  |  |
 | `COVERAGE-A1-UNLISTED-20261217` | 2026-12-17 22:56 | yes |  | COVERAGE-A1-UNLISTED-20261217: the three repositories without a PLAN.md line |
 | `COVERAGE-A1-UNLISTED-20261217-ver` | 2026-12-17 23:07 | yes |  | COVERAGE-A1-UNLISTED-20261217-ver: independent verification of COVERAGE-A1-UNLISTED-20261217 |
 | `COVERAGE-GAPS-20261214` | 2026-12-16 16:54 | no |  |  |
@@ -395,7 +395,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `FINDINGS-UPSTREAM-STATUS-20261218-B` | 2026-12-18 06:21 | yes |  | FINDINGS-UPSTREAM-STATUS-20261218-B |
 | `FINDINGS-XEN-CPU-SIDECHAN-20261217` | 2026-12-17 20:25 | yes |  | FINDINGS-XEN-CPU-SIDECHAN-20261217: the 17 Dec Xen CPU side-channel evaluation, published as a tracker update |
 | `FORUM-GUIDE-ADVISORIES` | 2026-12-17 02:07 | no |  |  |
-| `FORUM-TB-FREEZE-20261218` | 2026-12-18 09:41 | no |  |  |
+| `FORUM-TB-FREEZE-20261218` | 2026-12-18 10:42 | no |  |  |
 | `FW44` | 2026-12-16 16:54 | yes |  | FW44: empty firewall rule list rejected on core-admin `main` (Qubes 4.4) |
 | `G-e2e-usbip2` | 2026-12-16 16:54 | yes | verdicts.json | SUMMARY: usbip 4-patch series, end-to-end run |
 | `G-linux-rfc` | 2026-12-16 16:54 | yes | verdicts.json | Lane G: unsent Linux fixes, verified against current mainline |
@@ -522,7 +522,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ7-QIfix` | 2026-12-16 16:54 | no |  |  |
 | `JQ8-1006` | 2026-12-16 16:54 | no |  |  |
 | `JQ9-T6live` | 2026-12-16 16:54 | yes |  | JQ9-T6live |
-| `JUDGE-QUEUE` | 2026-12-18 05:28 | no |  |  |
+| `JUDGE-QUEUE` | 2026-12-18 10:44 | no |  |  |
 | `K-tracker` | 2026-12-16 16:54 | yes |  | Lane K: tracker calibration (12 December 2026) |
 | `K1a-e2e-qubes-kits` | 2026-12-16 16:54 | yes | results.json | K1a: end-to-end tests for four submission kits (12 Dec 2026) |
 | `K1a-sub` | 2026-12-16 16:54 | no |  |  |
@@ -591,6 +591,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `P-fix-prs` | 2026-12-16 16:54 | yes | results.json | Lane P: fixes to qubes-core-admin#1016 and qubes-antievilmaid#49 |
 | `P2` | 2026-12-16 16:54 | no |  |  |
 | `PERF-855-BEN` | 2026-12-18 00:34 | yes |  | SUMMARY: PERF-855-BEN (ben-grande's requests on QubesOS/qubes-core-admin#855, 16-17 Dec 2026) |
+| `PERF-QUBESD-START-MORE-20261218` | 2026-12-18 10:45 | no |  |  |
 | `PERF-QUBESD-STARTUP-20261217` | 2026-12-18 00:12 | yes |  | PERF-QUBESD-STARTUP-20261217: summary |
 | `PJ` | 2026-12-16 16:54 | no |  |  |
 | `POSTJUDGE-20261214-1818-1` | 2026-12-16 16:54 | yes |  | POSTJUDGE-20261214-1818-1: summary |
@@ -1072,8 +1073,10 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `RESUBMIT-V3-windows-utils` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-windows-utils: summary (16 Dec 2026) |
 | `RETITLE-11369-20261217` | 2026-12-17 20:04 | yes |  | RETITLE-11369-20261217 |
 | `REV-1041-BEN` | 2026-12-16 16:54 | yes |  | REV-1041-BEN: answer to ben-grande's review of QubesOS/qubes-core-admin#1041 |
+| `REV-1045-BEN-20261218` | 2026-12-18 10:47 | no |  |  |
+| `REV-1046-BEN-20261218` | 2026-12-18 10:46 | no |  |  |
 | `REV-1438-FIXCHECK-20261217` | 2026-12-17 22:38 | yes |  | REV-1438-FIXCHECK-20261217 — Independent Round-5 Fix Check for QubesOS/qubes-linux-kernel#1438 |
-| `REV-1438-MARMAREK-INTEG-20261218` | 2026-12-18 09:21 | no |  |  |
+| `REV-1438-MARMAREK-INTEG-20261218` | 2026-12-18 10:47 | no |  |  |
 | `REV-1438-MARMAREK-TEST-20261217` | 2026-12-17 23:23 | yes |  | REV-1438-MARMAREK-TEST-20261217: proof page models fix (resume of 23:16 UTC) |
 | `REV-193-MARMAREK` | 2026-12-16 16:54 | no |  |  |
 | `REV-193-MARMAREK-A2` | 2026-12-16 19:23 | yes |  | REV-193-MARMAREK-A2: summary |
