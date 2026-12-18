@@ -1,0 +1,115 @@
+# <a name="xen-4196-7-r43-domctl_lock-leak-patch-1011-bind_pt_irq-hvm_irq-heap-oob-bit-write-x86_emulatevt-damd-vilibxenguest-fixes-and-pvgrub2trenchboot-grub2-hardening-non-qsb"></a>Xen on R4.3: running out of domain IDs freezes qube shutdown, a stubdomain can write past an interrupt table, and hypervisor and boot fixes
+
+When Xen runs out of domain IDs on Qubes R4.3, the next qube start fails and leaves a lock held. No qube can stop, pause or unpause until a hard power-off. With the default policy, any qube can use up the IDs by starting disposables. The fix is in [qubes-vmm-xen#226][pr226]. Until it ships, make untrusted qubes ask before they start disposables ([Workaround](#workaround)). A Xen interrupt hypercall also lacks bounds checks. The other 16 bugs affect the hypervisor and boot loaders.
+
+None of these was shown to be a security vulnerability under the Qubes threat model. The lock leak only denies service, and Qubes' [XSA tracker](https://www.qubes-os.org/security/xsa/) does not count availability-only bugs as security issues. The interrupt bug is in the class of earlier Xen advisories, so this audit reported it to the Xen security team. On release builds of Xen, an attacker who has compromised a PCI-passthrough device-model stubdomain, such as `sys-net-dm`, can cross into Xen. On upstream Xen `staging`, booted in QEMU with Intel VT-d, it crashed Xen. On Qubes it is confirmed in the source only. The other bugs are hardening. The interrupt bug corrupts hypervisor memory.
+
+| Status | 18 December 2026 |
+|---|---|
+| Severity | MEDIUM: a Xen toolstack deadlock, and hypervisor and boot hardening. The interrupt bug is a candidate for a Xen security advisory. |
+| Threat model | The interrupt bug crosses from a stubdomain into Xen, but no security impact was shown on Qubes. The rest is outside the QSB bar. |
+| Shown by | The lock leak live on a throwaway nested Xen 4.19, the interrupt crash booted on upstream Xen `staging`, and the rest with builds, a CPU-differential harness and sanitizer suites |
+| Upstream | Lock leak: issue and pull request open. Interrupt bug: reported privately and on xen-devel, no reply. |
+| Fix | Patches in this repository |
+| Workaround | `ask` rules for disposables that untrusted qubes start |
+
+## <a name="summary-of-verified-fixes"></a>What goes wrong
+
+### A failed qube start leaves Xen's domain-control lock held
+
+Qubes R4.3's patch `1011` never reuses domain IDs. After `32,751` IDs Xen refuses new domains with `-ENOMEM`, which is intentional. But on that error path, and on the `-EINVAL` and `-EEXIST` ones, `XEN_DOMCTL_createdomain` returns without releasing `domctl_lock`.
+
+After that, `XEN_DOMCTL_destroydomain`, `pausedomain` and `unpausedomain` wait forever in hypercall continuations. Running qubes can't shut down cleanly, forcing a hard power-off. The fix routes those errors through `domctl_lock_release()`, preventing the dom0 lockup.
+
+On the next-release branch, `QubesOS/xen` `dev-qubes` commit `0bc9cd4722` ("Always allocate domid sequentially, and do not reuse them") brings the same leak back on three error paths. It also never sets the domain-ID bitmap, so `domid_free()` hits an `ASSERT` on every qube destroy in debug hypervisors (harness of the real `domid.c`). Only dom0 can trigger either, and the branch does not ship. The harness confirmed that `qubes-vmm-xen` `main` handles patch 1011 correctly on Xen 4.22 `domid.c`.
+
+### A stubdomain can bind an interrupt with out-of-range values
+
+`do_domctl()` dispatches `XEN_DOMCTL_bind_pt_irq` and `unbind_pt_irq` directly to `arch_do_domctl()`, bypassing `xsm_domctl(XSM_PRIV)`. An unprivileged PCI-passthrough stubdomain (`XSM_DM_PRIV`, such as `sys-usb-dm` or `sys-net-dm`) passes both `xsm_pt_irq_binding(XSM_DM_PRIV)` and `irq_access_permitted()`. This is the same boundary as [Advisory 00a][a00a] and [qubes-issues#11325][i11325]. Release builds (`CONFIG_DEBUG=n`) compile out `ASSERT((device <= 31) && (intx <= 3))`, the only check that `u.pci.device` is in `0..31` and `u.pci.intx` in `0..3`.
+
+When the guest then signals the end of an interrupt to its PIC or IOAPIC (`hvm_dpci_eoi` -> `hvm_pci_intx_deassert`, which needs no physical interrupt), Xen clears bit `device * 4 + intx` (`0..1275`, bytes `0..159`) of `hvm_irq->pci_intx.i`. Those bits reach past the field into `hvm_irq->dpci` (`+0x38`, bits `448..511`) and the adjacent `xmalloc` header and payload.
+
+On `xen.git` `staging` `12bd238473c9` (`CONFIG_DEBUG=n`, QEMU `q35` with Intel VT-d), the unprivileged `d2` bound `(device=127, intx=3)`, which is bit `511`, bit 63 of `hvm_irq->dpci`. `d1` then ran `outb 0x63, 0xa0` twice. That changed `dpci` from `0xffff8300...` to `0x7fff8300...` and crashed Xen in Ring -1 (`FATAL TRAP: vec 13, #GP[0000]` at `hvm_dpci_eoi+0x263`), as [Trace 48](../../traces/48-booted-xen-staging-vtd-bind-pt-irq-ring-minus1-gp.txt) shows. With [`staging-03-passthrough-pt-irq-bounds.diff`](../../patches/verified/xen-upstream-staging/staging-03-passthrough-pt-irq-bounds.diff), the bind fails with `-22` (`-EINVAL`) and Xen survives.
+
+The bug class is that of XSA-428 ([QSB-088](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-088-2023.txt)) and XSA-506 / QSB-116. The closest Qubes bulletins are [QSB-115](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-115-2026.txt) (XSA-491) and QSB-088, about hypervisor bugs reachable from a malicious device-model stubdomain, published while "privilege escalation and information leaks cannot be ruled out". [QSB-075](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-075-2022.txt) (XSA-395) concerns interrupts of devices passed through to `sys-net` and `sys-usb`. On Qubes, only source review and structure layout confirm the bug: the test VMs lack an IOMMU. It goes to Xen security first and stays below the QSB bar pending live proof on bare metal with an IOMMU.
+
+The fix, `0012`, rejects `u.pci.device > 0x1f` or `u.pci.intx > 3` for domains other than the hardware domain in `pt_irq_create_bind()` and `pt_irq_destroy_bind()`, matching `XEN_DMOP_set_pci_intx_level`. It also checks `machine_gsi < d->nr_pirqs` and `irq <= 0`, which closes the zero-IRQ clear path in `vioapic_update_EOI()` too. The hypercall still lacks a duplicate check or entry cap. A compromised stubdomain can make Xen allocate unlimited `digl` and `girq` heap entries.
+
+### Hypervisor emulation, VMX, SVM and IOMMU bugs
+
+| Patch | What it fixes |
+|---|---|
+| `0001` | AMD-Vi: a NULL dereference for an IVRS-aliased MSI or HPET |
+| `0002` | VMX: with `vpid=0` set or VPID hidden, Xen never runs `INVEPT` after any EPT or P2M map change, for the whole host uptime |
+| `0003`–`0005`, `0013` | VT-d: bounds of the primary fault register, RMRR, OOM and quirk handling |
+| `0006` | AMD 3DNow!: `FEMMS` needs `get_fpu()` under lazy FPU switching, and without it the host can crash |
+| `0007` | 32-bit `VPCMPESTRM` and `VPCMPESTRI`: `VEX.W` doesn't match hardware |
+| `0008` | SVM OSVW: a shift by 64, which is undefined behaviour |
+
+The `INVEPT` bug dates to `8eb2235599` (2015) and remains in `staging`. It leaves stale guest-physical TLB entries across grant unmaps and memory reassignment. Default Qubes bare-metal CPUs enable VPID.
+
+ AMD hosts default to lazy FPU switching (`should_use_eager_fpu() == false`), so on AMD family 10h/12h hosts with 3DNow!, `femms` with `CR0.TS=1` triggers a fatal `#NM` host crash inside Xen. Modern Intel and AMD Zen CPUs lack 3DNow! and return `#UD`.
+
+### Boot loaders and image loading
+
+In `pvgrub2`, `kern/xen/cmdline.c` writes to NULL when it runs out of memory, leaks memory, and calls `grub_fatal()` at a 32/64-byte word boundary (`S1-02`). TrenchBoot's `acmod.c` in `qubes-grub2` reads past the Intel TXT ACM processor list (`S1-03`).
+
+Patches `0009`–`0011` and `0014`–`0015` harden `libelf` against unaligned loads and overflows, add bounds checks to `lz4` and `unlz4`, and bound inflate and restore in `libxenguest`. Patch `0011` in [Advisory 45](45-MEDIUM-xen-r43-hvm-vioapic-mmio-straddle-crash-and-hypervisor-hardening.md) later fixed the remaining input over-read in `unlz4`'s `lz4_uncompress()`. On Qubes R4.3, the boot decompressors see only dom0's own kernel image.
+
+## <a name="am-i-affected--workaround-for-s1-01-dispvm-domid-exhaustion"></a>Am I affected?
+
+```bash
+# In dom0: check highest allocated domid since boot (exhausts at 32,751 on R4.3):
+xl list
+```
+
+Until the fix ships, every Qubes R4.3 system is affected when domain IDs run out.
+
+## Workaround
+
+Default Qubes 4.3 ships nine `@anyvm @dispvm allow` rules, among them `VMShell`, `VMExec`, `OpenInVM`, `OpenURL`, `StartApp`, `GetImageRGBA` and `PdfConvert`. Even `anon-whonix` inherits `allow` for five of them: `VMShell`, `VMExec`, `VMExecGUI`, `GetImageRGBA` and `PdfConvert`.
+
+To keep an untrusted qube from churning disposable domain IDs without confirmation before the fix, clear its `default_dispvm` (`qvm-prefs untrusted default_dispvm ""`), or add `* * untrusted @dispvm ask` to `/etc/qubes/policy.d/30-user.policy`. Then check the file with `qubes-policy-lint /etc/qubes/policy.d/30-user.policy`.
+
+## Fix and how it was tested
+
+The patches are the `20` files in [`patches/verified/saturation/s1-xen-boot/`](../../patches/verified/saturation/s1-xen-boot/), and [`staging-03-passthrough-pt-irq-bounds.diff`](../../patches/verified/xen-upstream-staging/staging-03-passthrough-pt-irq-bounds.diff) for upstream `staging`. The lock-leak fix is `qubes-vmm-xen-r43-1011-domctl-lock-leak.patch` with `xen-4.19-domctl-createdomain-lock-leak.patch`, and the interrupt fix is `0012-x86-passthrough-validate-PCI-device-intx-bounds-and-.patch`.
+
+The sources tested were `qubes-vmm-xen` `release4.3` (`4.19.6-7`, `9a0e6ec`), `qubes-linux-pvgrub2` (`main` and `release4.3`) and `qubes-grub2` (`release4.3` `00e34f1`). The audit reviewed `74,295` lines of Qubes's `xen-4.19.6-7`: `x86_emulate`, `vmx`/`svm`, `passthrough`/VT-d/AMD-Vi, `libelf`/`lz4` and `libxenguest`. It also covered all 10 boot and hypervisor packaging repositories. 
+
+On a throwaway nested Xen `4.19`, the lock leak hung before the fix and returned a clean error after it. GCC (release and debug) and Clang `-Werror` built `xen/xen.gz`, `libxenguest.so`, `grub-i386-xen_pvh.bin` and `test_x86_emulator`. A CPU-differential `x86_emulate` harness found `4` differences from hardware before the fixes and `0` after. `18/18` ASan/UBSan/LSan suites failed before the fixes and passed after.
+
+Qubes `qubes-vmm-xen` `4.19.6-7` (`0510-xsa543.patch`) now includes upstream XSA-543 ([QSB-126](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-126-2026.txt), 4 December 2026), which is exactly the fix of this audit's earlier [`11327-01`](../../patches/verified/xen-qemu/11327-01-xen-419-hvm-grant-replace-p2m-type.patch). `xen-hypervisor-4.19.6-7.fc41` was then in `current-testing` and `security-testing`. All 14 remaining `xen-qemu` patches and all `20` patches in `s1-xen-boot/` apply cleanly on `4.19.6-7`.
+
+## Upstream
+
+| Finding | State on 17 December 2026 |
+|---|---|
+| Lock leak | [qubes-issues#11354][i11354] and the PGP-signed pull request [qubes-vmm-xen#226][pr226] are open. Maintainers labelled the issue `P: default`. No new pull request for the next-release branch, because #226 is open. |
+| Interrupt bug | Reported to `security@xenproject.org` on 10 December 2026, and as an [RFC on xen-devel][rfc] on 11 December 2026. No reply to either, and no fix in Xen `staging`. The RFC still applies to `staging` `fd1959f8f6f5`. |
+| `pvgrub2` command line | Mailed to the GRUB development list on 12 December 2026 as patch 2 of an RFC. No Qubes pull request. |
+| The rest | No submission recorded |
+
+The GRUB mail's message ID is `<email>`.
+
+## <a name="program-counter-pc--rip-control-proof--verification"></a>Control-flow check
+
+These bugs can freeze domain creation or crash the host on an unmapped NULL-pointer data read (`cr2=0x18`). No tested guest or stubdomain gained control of Xen's instruction pointer (`RIP`) before or after the fixes (`PC_CONTROLLED = 0`).
+
+[collapsed: What the check found, the proof files and the command to re-run it]
+
+## Corrections to this page
+
+As of 18 December 2026, the submission records show no reply from the Xen security team or xen-devel to the interrupt report.
+
+## Review records
+
+[collapsed: Finding IDs and the hostile reviews (links)]
+
+[pr226]: https://github.com/QubesOS/qubes-vmm-xen/pull/226
+[i11354]: https://github.com/QubesOS/qubes-issues/issues/11354
+[i11325]: https://github.com/QubesOS/qubes-issues/issues/11325
+[a00a]: ../01-in-qubes-threat-model-qsb/00a-HIGH-xen-ioreq-p2m-host-page-uaf.md
+[rfc]: https://lore.kernel.org/all/<email>/
+
+Models used: finding by a model the records don't name, review by Gemini 4 Carbon, Claude Opus 5.5 and Claude Fable 5.2, patches by a model the records don't name, text by Claude Opus 5.5.

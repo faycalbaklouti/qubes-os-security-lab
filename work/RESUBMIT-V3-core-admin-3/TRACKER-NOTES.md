@@ -25,3 +25,24 @@ Written by Claude Opus 5.5 while checking QubesOS/qubes-core-admin#1042 against 
 `Qubes.on_property_set_default_netvm()` fires `property-reset:netvm` for every qube that follows the default, after the new default is stored. In `NetVMMixin.on_property_set_netvm()` on main fb2b66d8, three calls can raise for one qube and nothing catches them. `oldvalue.is_running()` asks libvirt when qubesd has no cached state for the old net qube. `reload_connected_ips()` on the old or the new net qube raises `qubesdb.Error` (a RuntimeError subclass) when that net qube's QubesDB connection is gone while qubesd still counts it as running, and AttributeError when the connection was never made, because `untrusted_qdb` then returns None. Any of them stops the loop for the later qubes. #1044's queued first commit catches `QubesException` and `libvirtError` per qube, so a QubesDB error still stops the loop with #1044.
 
 How it was seen: a scratch unit run in the CI container (uncommitted; PR-1042/r1044/scratch-window.py) made the old default net qube unknown to libvirt and failed its second lookup. On main the new default was stored and the loop stopped at `oldvalue.is_running()`. The QubesDB case was read from the code, not run.
+
+
+## 4. qubesd: a disposable with dispid 0 has no IPv4 address (main, 18 Dec)
+
+Written by Claude Opus 5.5 while answering patch round 2 on QubesOS/qubes-core-admin#1042 (the critic, GPT 6.3 Astra, found it). No security impact is shown and no user has reported it, so it stays in the tracker.
+
+`get_new_unused_dispid()` (qubes/app.py:913-915 on main fb2b66d8) draws `randrange(qubes.config.max_dispid)`, 0 to 9999, as the DispVM docstring says (qubes/vm/dispvm.py:168). `vmid_to_ipv4()` (qubes/vm/mix/net.py:109-111) rejects 0 with `ValueError("vmid out of range")`. So a disposable with dispid 0 and a net qube has no IPv4 address, and reading its `ip` or `visible_ip` raises. About one disposable in 10,000 gets dispid 0. Preloaded disposables create many, so a long-running system meets one sooner.
+
+A scratch unit run in the CI container (uncommitted: PR-1042/r1044d/scratch/test_dispid0_main.py) put a disposable from `TC_90_Qubes`'s fixture, with `dispid=0`, on a net qube counted as running. On main:
+
+| Call | Result |
+|---|---|
+| the net qube's `reload_connected_ips()` | `ValueError: vmid out of range` |
+| the net qube's `domain-qdb-create` handler (part of its start) | `ValueError: vmid out of range` |
+| another qube's `domain-pre-spawn` handler behind that net qube (part of its start) | `ValueError: vmid out of range` |
+| another qube's `domain-shutdown` handler | completes |
+| the disposable's netvm set to None | completes |
+
+So while such a disposable is connected, the net qube and every other qube behind it fail to start, until the disposable is removed or its netvm changes. From the code, the disposable can't start with a net qube either. None of this was tried live.
+
+Possible fix on main (not written): let the allocator start at 1 (`randrange(1, qubes.config.max_dispid)`), or give dispid 0 a valid address. #1042's revision leaves main's reads as they are. Its own reads go through `_address()`, which counts an address that can't be computed as none, so the table is the same with #1042 (run on tree 6412cf53).
