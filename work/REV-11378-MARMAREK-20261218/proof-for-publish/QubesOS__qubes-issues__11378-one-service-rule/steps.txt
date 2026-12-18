@@ -1,0 +1,27 @@
+# 1. Create two qubes and start the backend
+qvm-create --class AppVM --label red --property netvm= backend
+qvm-create --class AppVM --label red --property netvm= frontend
+qvm-start backend
+# 2. Allow the backend to register arguments for one service only (the rule shape from the policy.RegisterArgument documentation)
+echo 'policy.RegisterArgument +test.Service backend @anyvm allow target=dom0' | sudo tee /etc/qubes/policy.d/30-test.policy
+ls /etc/qubes/policy.d/60-registered-arguments.policy
+# 3. Register an argument for test.Service (expected: allowed)
+qvm-run -p backend 'echo -n KEY1 | qrexec-client-vm frontend policy.RegisterArgument+test.Service; echo exit=$?'
+# 4. Register an argument for test.Service+x under the same rule (expected: refused)
+qvm-run -p backend 'echo -n KEY2 | qrexec-client-vm frontend policy.RegisterArgument+test.Service+x; echo exit=$?'
+cat /etc/qubes/policy.d/60-registered-arguments.policy
+# 5. Make an ordinary call from the backend (expected: works)
+qvm-run -p backend 'qrexec-client-vm @default qubes.GetDate; echo exit=$?'
+sudo journalctl -u qubes-qrexec-policy-daemon -n 12 --no-pager -o cat | grep -v compat-4.0
+python3 -c "from qrexec.policy.parser import FilePolicy; FilePolicy(); print('policy parses')"
+# 6. Replace the rule with the wildcard rule from step 4 of the issue
+echo 'policy.RegisterArgument * backend @anyvm allow target=dom0' | sudo tee /etc/qubes/policy.d/30-test.policy
+qvm-run -p backend 'echo -n KEY2 | qrexec-client-vm frontend policy.RegisterArgument+test.Service+x; echo exit=$?'
+cat /etc/qubes/policy.d/60-registered-arguments.policy
+qvm-run -p backend 'qrexec-client-vm @default qubes.GetDate; echo exit=$?'
+sudo journalctl -u qubes-qrexec-policy-daemon -n 12 --no-pager -o cat | grep -v compat-4.0
+python3 -c "from qrexec.policy.parser import FilePolicy; FilePolicy(); print('policy parses')"
+# 7. Restore: remove both policy files, then make the ordinary call again
+sudo rm /etc/qubes/policy.d/60-registered-arguments.policy /etc/qubes/policy.d/30-test.policy
+qvm-run -p backend 'qrexec-client-vm @default qubes.GetDate; echo exit=$?'
+python3 -c "from qrexec.policy.parser import FilePolicy; FilePolicy(); print('policy parses')"

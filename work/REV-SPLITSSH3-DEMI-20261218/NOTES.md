@@ -30,3 +30,17 @@ guide read: qubes-app-linux-split-ssh 2026-12-18T20:21Z (qubes-code-quality/refe
 4. Places this patch changes: new `src/load-keys` (Python); the loop in `src/start-agent` becomes one runuser call; the loop in `load_from_dir()` becomes one call; `Makefile` install line; `rpm_spec/split-ssh.spec.in` (%files, Requires python3); `debian/qubes-split-ssh.install`, `debian/control` (python3); `archlinux/PKGBUILD.in` (python). Tests: `tests/splitssh/tests.py` in their own commit.
 
 Duplication (C3.7): "read the option file and call ssh-add": 2 places on base, 1 on head. Poll loop in tests: 1 on base, 1 on head (wait_for).
+
+## Context trim (21:4x UTC)
+
+- The session context was trimmed while the perf2bm driver ran. Skills still in context verbatim (qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council), re-checked 2026-12-18T21:51:22Z; state rebuilt from NOTES.md, PR-3/, tmp/repo, tmp/proof, council round-1 and the driver logs on perf2bm. Model for this turn: anthropic/claude-fable-5-1 (refusal fallback for Opus 5.5).
+- Lint on tree d0cca072c22a (21:5x UTC): shellcheck only the pre-existing SC2015 info in enroll; black -l80 clean (tests.py, load-keys); mypy --strict clean on load-keys; pylint only C0209 (f-strings), the repository tests use .format(); py_compile ok. Semantics check as user nobody with a real ssh-agent: tmp/sem/sem.out.
+- 2026-12-18T21:54:18Z: proof instruments v-askpass.sh (pick the service agent by cgroup, not pgrep|head -1, which picked the desktop session agent on Fedora) and v-selinux.sh (systemd-run without --pipe, output via journalctl; auditctl -l; raw ausearch -k) replaced on perf2bm before the fix arms; the stock-run versions are kept in tmp/bm/prev/. The stock scenarios ran with the old versions: their S4 env line (Fedora) and P probe are not usable.
+- 2026-12-18T21:56:23Z: run-tests.sh: the wait-for-other-lanes pgrep pattern also matched dom0 qvm-start-daemon (permanent), so every test run would idle 10 min before stopping qubesd; pattern tightened to qvm-(create|clone|remove|start)( |$) and the file replaced by rename on perf2bm while the stock-f44 run (old inode) sat in that wait. Old version in tmp/bm/prev/run-tests.sh.stock-run.
+
+## Round 2 (patch) and the rebuilt series (22:1x-22:3x UTC, Claude Fable 5.1)
+
+- Council round 2 (GPT 6.3 Astra): blocking on (1) an uncaught ValueError for a NUL byte in an option file, reproduced by the critic on the built Debian package, and (2) the fixed-package runs not yet done (by design: the round ran before the fix arms). RESPONSES.md in round-2/ answers all 12 points.
+- Fix: read_options() raises OSError(EINVAL, "embedded null byte", path); test_090 gets the NUL case as its third form; commit messages reworded per points 8-11; load-keys header cut to two lines. New commits: fix 9219516 (tree 27c0d8158a21), tests 0cbc1cf (tree 4f35db1bff0e). Harness case 15 (as nobody): CLI exit 1 and empty agent; --ignore-errors loads the other two keys.
+- Lint on 4f35db1b: black -l80 clean, mypy --strict clean, py_compile ok, shellcheck only pre-existing SC2015, pylint only C0114/C0116/C0103 conventions (no CI pylint in this repository).
+- Driver paused at 22:09:45Z (driver.sh killed after the stock arms; its tpl-install d13 fix child died with it, template left running). driver2.sh redoes both fix installs with the rebuilt packages and runs the remaining arms.
