@@ -1080,3 +1080,4 @@
 - 2026-12-18 14:04 UTC posted the reply https://github.com/QubesOS/qubes-core-admin/pull/1047#discussion_r4978431268 (post_apply, verdict REV-1047-BEN-reply-docstring.json)
 - 2026-12-18 14:08 UTC posted the reply https://github.com/QubesOS/qubes-core-admin/pull/1047#discussion_r4978468207 (post_apply, verdict REV-1047-BEN-reply-default.json)
 - 2026-12-18 14:11 UTC posted the comment https://github.com/QubesOS/qubes-core-admin/pull/1046#issuecomment-7842847346 (post_apply, verdict REV-1046-BEN-20261218-reply.json)
+- 2026-12-18 21:13 UTC posted the comment https://github.com/Kicksecure/privleap/issues/11#issuecomment-7853519661 and closed https://github.com/Kicksecure/privleap/issues/11 as completed (post_apply, verdict CLOSE-PRIVLEAP11-20261218.json)
