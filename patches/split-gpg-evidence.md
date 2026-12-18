@@ -1,27 +1,34 @@
-# split-gpg / split-gpg2 / gpg-sign hardening: verification evidence
+# split-gpg, split-gpg2 and gpg-sign: first-pass test evidence
 
-> **Second review pass (30 November 2026):** this file describes the first-pass versions. `qubes-app-linux-split-gpg.patch` was rebuilt on upstream 2.0.88, after upstream fixed the header-read bug itself, and now holds only the trust-option change ([second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-app-linux-split-gpg/summary.md)). `qubes-app-linux-split-gpg2.patch` and `qubes-app-linux-gpg-sign.patch` are unchanged in the second pass and were not re-tested in it; they still apply with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)).
+The three first-pass patches fix F1 to F8 in Split GPG services that let a qube use keys held in another qube. The tests ran on the lab host, not on a running Qubes OS system.
 
-Source report: /srv/qubes-lab/reports/phase2/split-gpg.md (F1-F8). Host: the lab host, gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, Python 3.12.3, gpg (GnuPG) 2.4.4.
-Raw logs: /srv/qubes-lab/patches/logs/.
+## Patch status
 
-## Commits (branch fix/security-hardening)
+| Patch | State |
+|---|---|
+| [`qubes-app-linux-split-gpg.patch`](qubes-app-linux-split-gpg.patch) | Rebuilt on upstream 2.0.88 in the second review pass on 30 November 2026, after upstream fixed the header-read bug of F1 itself. It now holds only the trust-option change of F2 ([second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-app-linux-split-gpg/summary.md)). The `--trusted-key` change was later sent as [qubes-app-linux-split-gpg#125](https://github.com/QubesOS/qubes-app-linux-split-gpg/pull/125), which is open. |
+| [`qubes-app-linux-split-gpg2.patch`](qubes-app-linux-split-gpg2.patch) | Neither changed nor retested in the second pass. It still applied with `git am` on 30 November 2026 ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)). |
+| [`qubes-app-linux-gpg-sign.patch`](qubes-app-linux-gpg-sign.patch) | Neither changed nor retested in the second pass. It still applied with `git am` on 30 November 2026. |
 
-| Repository | Base (main) | Fix commit | Findings | Patch |
-|---|---|---|---|---|
-| qubes-app-linux-split-gpg | 36bffc2 | 6707eea8b21d5c6da1b5abf404c5ec5ab512e494 | F1, F2 | /srv/qubes-lab/patches/qubes-app-linux-split-gpg.patch |
-| qubes-app-linux-split-gpg2 | 506ed5d | dcb9db5681dd5a138f44cfd93b47ddc1b3741daf | F3-F7 | /srv/qubes-lab/patches/qubes-app-linux-split-gpg2.patch |
-| qubes-app-linux-gpg-sign | 22cf787 | af069f396488e739f3c3ecf977318c05c520795b | F8 | /srv/qubes-lab/patches/qubes-app-linux-gpg-sign.patch |
+## What was tested
 
-Each patch was checked with `git apply --check` against a clean checkout of main.
+The lab host used gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, Python 3.12.3 and gpg (GnuPG) 2.4.4. F1 to F8 come from the first-pass [source report](../audit/phase2/split-gpg.md). The raw logs stayed on the lab host and are not in this repository.
+
+Each fix is a commit on the branch `fix/security-hardening`, and each patch was checked with `git apply --check` against a clean checkout of `main`:
+
+- qubes-app-linux-split-gpg, F1 and F2: commit `6707eea8b21d5c6da1b5abf404c5ec5ab512e494` on base `36bffc2`
+- qubes-app-linux-split-gpg2, F3 to F7: commit `dcb9db5681dd5a138f44cfd93b47ddc1b3741daf` on base `506ed5d`
+- qubes-app-linux-gpg-sign, F8: commit `af069f396488e739f3c3ecf977318c05c520795b` on base `22cf787`
 
 ## qubes-app-linux-split-gpg
 
-Fixes: F1, an EINTR-safe `read_all()` byte-pointer helper for frame headers and data in `src/multiplex.c`, plus `%d` -> `%u`. F2, `opt_trusted_key` removed from `gpg_allowed_options[]` and from `gpg-client-wrapper`, and `--trust-model` limited to always|pgp|classic|direct|auto in `src/gpg-common.c`.
+F1 adds an EINTR-safe `read_all()` helper with a byte pointer for frame headers and data in `src/multiplex.c`, and changes `%d` to `%u`. F2 removes `opt_trusted_key` from `gpg_allowed_options[]` and from `gpg-client-wrapper`, and limits `--trust-model` to always, pgp, classic, direct and auto in `src/gpg-common.c`.
 
-Tests: `make -C src check` runs `src/test-multiplex.c` (built with `-Wall -Wextra -Werror -fsanitize=address,undefined -U_FORTIFY_SOURCE`; SOCK_SEQPACKET socketpair, header split at k=1..7, different payload lengths per frame) and `src/test-trust-options.sh` (real gpg-client/gpg-server through a stub qrexec client using QREXEC_CLIENT_PATH and a temporary backend GNUPGHOME).
+The tests run with `make -C src check`. `src/test-multiplex.c` is built with `-Wall -Wextra -Werror -fsanitize=address,undefined -U_FORTIFY_SOURCE`, and uses a SOCK_SEQPACKET socketpair, with the header split at k=1..7 and a different payload length for each frame. `src/test-trust-options.sh` runs the real gpg-client and gpg-server through a stub qrexec client, using `QREXEC_CLIENT_PATH` and a temporary `GNUPGHOME` for the backend.
 
-### F1 pre-fix (ASan, multiplex.c at main)
+<details>
+<summary>F1 before the fix: ASan, with multiplex.c at main</summary>
+
 ~~~
 ==61869==ERROR: AddressSanitizer: stack-buffer-overflow on address 0x7dddeedff028 at pc 0x7dddf3a79d69 bp 0x7dddef9fdc00 sp 0x7dddef9fd3b8
 WRITE of size 7 at 0x7dddeedff028 thread T1
@@ -33,7 +40,11 @@ FAIL: payload mismatch (expected 889 bytes, got 0)
 exit=1
 ~~~
 
-### F2 pre-fix (gpg-common.c at main)
+</details>
+
+<details>
+<summary>F2 before the fix: gpg-common.c at main</summary>
+
 ~~~
 PASS: third-party signature is TRUST_UNDEFINED before any trust option
 FAIL: --trusted-key not rejected (exit 0): gpg: key 8AEF7ECECB6ED2FA marked as ultimately trusted
@@ -52,7 +63,11 @@ PASS: third-party signature is TRUST_UNDEFINED at end of test
 exit=1
 ~~~
 
-### Post-fix: make -C src check
+</details>
+
+<details>
+<summary>After the fix: make -C src check</summary>
+
 ~~~
 cc -Wall -Wextra -Werror -O -g -fPIC -pthread   -c -o gpg-client.o gpg-client.c
 cc -Wall -Wextra -Werror -O -g -fPIC -pthread   -c -o multiplex.o multiplex.c
@@ -86,15 +101,25 @@ all trust-option checks passed
 exit=0
 ~~~
 
-Warnings in post-fix build and test build: 0. The regular build uses -Werror and the test build uses -Wall -Wextra -Werror.
+</details>
+
+Both builds had 0 warnings after the fix. The regular build uses `-Werror`, and the test build uses `-Wall -Wextra -Werror`.
 
 ## qubes-app-linux-split-gpg2
 
-Fixes in `splitgpg2/__init__.py`: F3, `char[1:3]` in `estream_unescape`. F4, curve allow-list checked before the `nocomp` early return. F5, `await self.client_writer.drain()` after each command and each passed-through D/S line. F6, a `closed` flag set in `close()`, with the command loop stopping on it. F7, `truncate_escaped()` shortens the UID on a UTF-8 boundary, marked with '...', so the escaped SETKEYDESC line stays at most MAX_LINE_LENGTH with the fingerprints intact; the length guard is kept.
+All five fixes are in `splitgpg2/__init__.py`:
 
-Tests: `splitgpg2/test_hardening.py` (no agent needed; test_002 is a positive control and passes in both runs).
+- F3 uses `char[1:3]` in `estream_unescape`.
+- F4 checks the curve allow-list before the early return for `nocomp`.
+- F5 calls `await self.client_writer.drain()` after each command and after each D or S line that is passed through.
+- F6 sets a `closed` flag in `close()`, and the command loop stops on it.
+- F7 adds `truncate_escaped()`, which shortens the UID on a UTF-8 boundary and marks it with '...'. The escaped SETKEYDESC line then stays within MAX_LINE_LENGTH with the fingerprints intact, and the length guard is kept.
 
-### Pre-fix (test_hardening.py against __init__.py at main)
+The tests are in `splitgpg2/test_hardening.py`, which needs no agent. test_002 is a positive control and passes in both runs.
+
+<details>
+<summary>Before the fix: test_hardening.py against __init__.py at main</summary>
+
 ~~~
 splitgpg2/test_hardening.py::TC_Hardening::test_000_estream_unescape FAILED [ 16%]
 splitgpg2/test_hardening.py::TC_Hardening::test_001_keygen_nocomp_unknown_curve FAILED [ 33%]
@@ -111,13 +136,21 @@ E           AssertionError: BUG: About to send too long line to agent!
 exit=1
 ~~~
 
-### Baseline full suite at main (before the change)
+</details>
+
+<details>
+<summary>Baseline: full suite at main</summary>
+
 ~~~
 .........s.................                                              [100%]
 26 passed, 1 skipped in 9.40s
 ~~~
 
-### Post-fix full suite: python3 -m pytest -v -W error::RuntimeWarning splitgpg2/
+</details>
+
+<details>
+<summary>After the fix: the full suite, python3 -m pytest -v -W error::RuntimeWarning splitgpg2/</summary>
+
 ~~~
 splitgpg2/test_hardening.py::TC_Hardening::test_000_estream_unescape PASSED [  3%]
 splitgpg2/test_hardening.py::TC_Hardening::test_001_keygen_nocomp_unknown_curve PASSED [  6%]
@@ -156,15 +189,19 @@ splitgpg2/test_termination.py::TC_Termination::test_004_test_self_test PASSED [1
 exit=0
 ~~~
 
-test_009_genkey_with_pinentry is skipped in both the baseline and post-fix runs; the skip predates this change. Warnings in the post-fix run: 0.
+</details>
+
+Both runs skipped test_009_genkey_with_pinentry, a skip that predates this change. The patched run had 0 warnings.
 
 ## qubes-app-linux-gpg-sign
 
-Fix: F8. `qubes-gpg-signer.c` no longer case-folds a-f; any non-[0-9A-F] character exits 16 before gpg runs. README documents the upper-case requirement.
+F8: `qubes-gpg-signer.c` no longer folds the case of a to f. Any character outside [0-9A-F] exits with 16 before gpg runs, and the README documents that the fingerprint must be upper case.
 
-Tests: `make check` builds the signer with `-Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined` and runs `test-signer.sh`, which uses a stub gpg first in PATH and invokes the signer as qubes.GpgBinarySign.
+The tests run with `make check`. It builds the signer with `-Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined`, and runs `test-signer.sh`, which puts a stub gpg first in `PATH` and calls the signer as qubes.GpgBinarySign.
 
-### Pre-fix (qubes-gpg-signer.c at main)
+<details>
+<summary>Before the fix: qubes-gpg-signer.c at main</summary>
+
 ~~~
 mkdir -p -m 0700 -- _build/test
 cc -Wall -Wextra -Werror -O1 -g -D_GNU_SOURCE -fno-omit-frame-pointer \
@@ -179,7 +216,11 @@ make: *** [Makefile:38: check] Error 1
 exit=2
 ~~~
 
-### Post-fix
+</details>
+
+<details>
+<summary>After the fix</summary>
+
 ~~~
 mkdir -p -m 0700 -- _build/test
 cc -Wall -Wextra -Werror -O1 -g -D_GNU_SOURCE -fno-omit-frame-pointer \
@@ -193,12 +234,19 @@ all signer checks passed
 exit=0
 ~~~
 
-Upstream `make` warnings before and after the change are identical: one pre-existing `_FORTIFY_SOURCE` redefinition note from the Makefile's own flags on Ubuntu gcc. The sanitizer test build has no warnings under -Werror.
+</details>
+
+Before and after the fix, upstream `make` prints one note: the Makefile flags redefine `_FORTIFY_SOURCE` on Ubuntu gcc. The sanitizer test build has no warnings under `-Werror`.
+
 ~~~
 <command-line>: warning: "_FORTIFY_SOURCE" redefined
 ~~~
 
-## Follow-ups (outside F1-F8 scope, not changed)
+## Left out of scope
 
-- `src/gpg-server.c:38` still reads the 1028-byte command header with one unlooped read(2). It fails closed on a short read, but could use the same exact-read loop.
-- Minor observations in the report (gpg-common.c 0xF4 UTF-8 branch, SIGCHLD handling, split-gpg2 digit range at 0x40) were left unchanged.
+- `src/gpg-server.c:38` still reads the 1028-byte command header with a single read(2), without a loop. It fails closed on a short read, but it could use the same loop for exact reads.
+- Other minor observations from the report: the 0xF4 UTF-8 branch of `gpg-common.c`, the SIGCHLD handling, and the digit range at 0x40 in split-gpg2.
+
+Models used: text of this page rewritten by Claude Opus 5.5 from the earlier version. Review by GPT 6.3 Astra.
+
+Written with AI assistance.

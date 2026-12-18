@@ -1,38 +1,110 @@
-# Third-Pass Security Audit Patches (Qubes OS 4.3.2)
+# Third-pass patches of 2 December 2026
 
-> **Superseded (5 December 2026) — use [`../verified/README.md`](../verified/README.md):** Every open issue in this historical third-pass directory now has a **rebuilt, `-Werror`-compiled, `main` + `release4.3` tested, and live-verified replacement patch** in [`patches/verified/`](../verified/README.md) (`405` verified patch files total including [`../verified/post-saturation/`](../verified/post-saturation/README.md) and [`../verified/expansion/`](../verified/expansion/README.md), plus [live & nested-Xen post-fix Traces 26–56](../../traces/README.md); `#11316` in row 2 was also merged upstream in `qubes-gui-daemon` `v4.3.20` on 5 December 2026, now in R4.3 `current-testing`/`security-testing` while `current` is `4.3.18-1.fc41`). The notes below preserve the 2 December 2026 historical baseline.
+This folder is a record of the third-pass patches for Linux 6.18, Xen 4.19 and Qubes OS components, as they stood on 2 December 2026. They are `git format-patch` series. Don't use them. On 5 December 2026 the replacement patches in [`patches/verified/`](../verified/README.md) superseded this folder.
 
-Historical `git format-patch` series for Linux 6.18, Xen 4.19, and Qubes OS components. **Patches 03, 04, 05 and 08 are WITHDRAWN**; [patch 03](03-qubes-core-admin-firewall-restore-devices.patch), [patch 04](04-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch), [patch 05](05-qubes-core-agent-linux-firewall-and-nftables.patch), and [patch 08](08-qubes-desktop-linux-common-appicons-traversal.patch) are non-applicable warnings. The old NetVM patch05 can break container/hotspot forwarding and leave a virtual DNS path unguarded. **Patch 03 is now [WITHDRAWN; its public link is a non-applicable warning](03-qubes-core-admin-firewall-restore-devices.patch), not a safe fix.** Its [archived original](withdrawn/03-UNSAFE-qubes-core-admin-firewall-restore-devices.patch) bundles behavior rejected in [#11323](https://github.com/QubesOS/qubes-issues/issues/11323), a possible `qubesd` boot-crash on existing duplicate IPs, and an expiry timer that fails the actual post-restart case. The historical `git am`/unit-test PASS does **not** establish correctness. Other patches still need individual review and release-4.3 compatibility tests.
+> [!WARNING]
+> Patches [03](03-qubes-core-admin-firewall-restore-devices.patch), [04](04-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch), [05](05-qubes-core-agent-linux-firewall-and-nftables.patch) and [08](08-qubes-desktop-linux-common-appicons-traversal.patch) are [withdrawn](../WITHDRAWN.md), and their links now hold a warning instead of a diff. The other patches still need their own review, a supported build, tests on release 4.3 and, where it applies, a live test.
 
-The following checks were historically recorded for some old diffs, but **do NOT establish a safe patch**. In particular, patches 03, 04, 05 and 08 are withdrawn, and the strict full-source build for patch 06 still fails. Each remaining change needs its own independent review, supported build and (where applicable) live test:
+## Replacements and upstream fixes
 
-- `git apply --check --whitespace=warn` against the exact clean upstream HEAD snapshot (zero warnings, zero fuzz)
+The replacement patches in `verified/` were rebuilt, compiled with `-Werror` and tested on `main` and `release4.3`. That folder has 405 verified patch files in all, [`post-saturation/`](../verified/post-saturation/README.md) and [`expansion/`](../verified/expansion/README.md) included. Live and nested-Xen runs after the fixes are in [Traces 26 to 56](../../traces/README.md).
+
+Upstream fixes:
+
+- The border bug of patch 02 (#11316) is fixed in `qubes-gui-daemon` v4.3.20 of 5 December 2026, shipped in QSB-128. That day v4.3.20 was in R4.3 `current-testing` and `security-testing`, while `current` had `4.3.18-1.fc41`.
+- The QubesDB header bug of patch 06 (H09-01, #11322) is fixed by [qubes-core-qubesdb#86](https://github.com/QubesOS/qubes-core-qubesdb/pull/86), which is merged. The fix is in `qubes-db` 4.3.4.
+- The blkback bug of patch 01 (H10-01, #11315) is fixed by the Linux fix that Qubes shipped in [QSB-129](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-129-2026.txt).
+
+
+## What each patch was, on 2 December 2026
+
+| Patch | Findings | State on 2 December |
+|---|---|---|
+| [01](01-linux-xen-blkback-and-events-uaf.patch) blkback and event channels | H10-01 | Don't deploy: mock test only, and it leaks a reference |
+| [02](02-qubes-gui-daemon-override-redirect-border-and-invariants.patch) GUI daemon border | H03-01 to H03-04 | Applies to `main` only; mocks and unit tests |
+| [03](03-qubes-core-admin-firewall-restore-devices.patch) core admin | H05A, H05B | Withdrawn |
+| [04](04-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch) restore and templates | H05B-02, H08-01 | Withdrawn |
+| [05](05-qubes-core-agent-linux-firewall-and-nftables.patch) NetVM firewall | H12-01 to H12-04 | Withdrawn |
+| [06](06-qubes-core-qubesdb-zero-init-qdb-hdr.patch) QubesDB header | H09-01 | The strict build is blocked |
+| [07](07-qubes-core-qrexec-policy-fixes.patch) qrexec policy | H02-01 to H02-04 | Unit tests fail before and pass after |
+| [08](08-qubes-desktop-linux-common-appicons-traversal.patch) appicons | H05B-03 | Withdrawn |
+| [09](09-xen-4.19-physmap-add-page-m2p-race.patch) Xen physmap | H10-02 | Sanitizer test fails before and passes after |
+| [10](10-qubes-app-u2f-ctap-validation.patch) U2F CTAP | H07-CAND-01 to -03 | Unit tests fail before and pass after |
+
+### What the old checks do and don't show
+
+Passing these checks didn't establish that a patch was safe. Each remaining change needs its own independent review, a supported build and, where it applies, a live test.
+
+- `git apply --check --whitespace=warn` against the exact clean snapshot of the upstream HEAD, with zero warnings and zero fuzz
 - `git am` on a clean clone of the upstream snapshot
-- Automated **pre-fix FAIL -> post-fix PASS** regression tests (C with `-Wall -Wextra -Werror -fsanitize=address,undefined` and/or Clang MemorySanitizer, Python `unittest`/`pytest`, Xvfb X11 rendering tests, `nft -c -f -` syntax checks, and Linux kernel `netns` packet tests), plus upstream test suites where available.
+- Automated regression tests that fail before the fix and pass after it: C with `-Wall -Wextra -Werror -fsanitize=address,undefined` or Clang MemorySanitizer, Python `unittest` and `pytest`, Xvfb X11 rendering tests, `nft -c -f -` syntax checks and Linux kernel `netns` packet tests, plus the upstream test suites where they exist
 
-See [`verification.log`](verification.log) for the full verbatim command and test outputs.
+[`verification.log`](verification.log) has the full commands and their test output.
 
-## Patch Summary Table
+### 01: Linux blkback and event channel use-after-free
 
-| # | Patch File | Finding IDs | Target Upstream Repo & Base Commit | `git apply --check` / `git am` | Pre-Fix -> Post-Fix Verification |
-|---|---|---|---|---|---|
-| 1 | [`01-linux-xen-blkback-and-events-uaf.patch`](01-linux-xen-blkback-and-events-uaf.patch) | `H10-01` | Linux `6.18.63` / `6.18.64` (`drivers/block/xen-blkback/xenbus.c`, `drivers/xen/events/events_base.c`) | PASS (`linux-full` & `linux-6.18.63`) / PASS | **Standalone mock only (`test_h10_01_blkback_xendev_uaf.c`, NOT Kbuild):** Pre-fix FAIL -> Post-fix PASS in userspace mock; **do not deploy as-is** (`rebind_evtchn_irq(..., NULL)` at `events_base.c:1763` leaks `info->u.interdomain` ref on resume; unbuilt/unbooted) |
-| 2 | [`02-qubes-gui-daemon-override-redirect-border-and-invariants.patch`](02-qubes-gui-daemon-override-redirect-border-and-invariants.patch) | `H03-01`, `H03-02`, `H03-03`, `H03-04` | `qubes-gui-daemon` @ `9d1dc9648e7f` (`gui-daemon/xside.c`, `qubesguidaemon/mic.py`) | PASS (`main` only; `mic.py` fails on `v4.3.18`/`v4.3.19`) | **Standalone mocks + `mic.py` unit tests (not a built `qubes-guid` binary):** Xvfb mock `H03-01` (`0/1264` -> `1264/1264`), `H03-02` (`(-2,0)` -> `(0,28)`), MSan `H03-03`, `mic.py` `H03-04` (`2 FAIL -> 2 PASS`); misses `g->screen_window` early return (`xside.c:2539-2543`) |
-| 3 | [WITHDRAWN — core-admin combined patch, do not apply](03-qubes-core-admin-firewall-restore-devices.patch) | `H05A-01/02/05`, `H05B-01/02` require **new independent patches**; `H05A-03/04` retracted | `qubes-core-admin` (`main` and `release4.3` still need separate tested fixes) | **NOT A PASS:** historic `git am` applied unsafe original; [archived bytes](withdrawn/03-UNSAFE-qubes-core-admin-firewall-restore-devices.patch) | **BLOCKED:** tests targeted models/selected methods and missed startup/reload regressions |
-| 4 | [WITHDRAWN unsafe combined restore/template patch](04-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch) | `H05B-02`, `H08-01` | [Original bytes archived](withdrawn/04-UNSAFE-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch) | **NOT APPLICABLE:** cleanup/next-run safety unproved; unrelated template code bundled | Old mock unit-test PASS does not prove a safe real restore or template update; [bounded #11317 report](../../verification/maintainer-triage/11317-bounded-restore-observation.md) |
-| 5 | [WITHDRAWN — combined NetVM patch, do not apply](05-qubes-core-agent-linux-firewall-and-nftables.patch) | `H12-01/02/03/04` require **separate review** | `qubes-core-agent-linux` main/release4.3 | **NOT A PASS:** old dry-run/model tests missed group-0 DNS and container/hotspot regressions; [original archived](withdrawn/05-UNSAFE-qubes-core-agent-linux-firewall-and-nftables.patch) | **BLOCKED** pending independent real-packet tests |
-| 6 | [`06-qubes-core-qubesdb-zero-init-qdb-hdr.patch`](06-qubes-core-qubesdb-zero-init-qdb-hdr.patch) | `H09-01` | `qubes-core-qubesdb` @ `0e21ba358084` (`client/qdb-client.c`, `daemon/db-cmds.c`, `daemon/db-core.c`, `daemon/db-daemon.c`) | PASS / PASS | Supplemental `-Wall -Werror` / MSan Pre-fix FAIL (`rc=1`) -> Post-fix PASS (`rc=0`); **strict `-Wall -Wextra -Werror` blocked on unchanged upstream `daemon/db-cmds.c` warnings; no live post-fix capture** |
-| 7 | [`07-qubes-core-qrexec-policy-fixes.patch`](07-qubes-core-qrexec-policy-fixes.patch) | `H02-01`, `H02-02`, `H02-03`, `H02-04` | `qubes-core-qrexec` @ `662cbf08f743` (`qrexec/policy/parser.py`, `qrexec/tools/qrexec_policy_exec.py`, `qrexec/tests/tools/qrexec_policy_exec.py`) | PASS / PASS | Python unittest (`test_h02.py`): Pre-fix FAIL (`4/4` failures, `rc=1`) -> Post-fix PASS (`4/4` OK, `rc=0`); upstream `parser.py` + `qrexec_policy_exec.py` pytest: `126 passed, 42 subtests passed` |
-| 8 | [WITHDRAWN old appicons patch — DO NOT APPLY](08-qubes-desktop-linux-common-appicons-traversal.patch) | `H05B-03` | Original exact bytes [archived](withdrawn/08-INCOMPLETE-qubes-desktop-linux-common-appicons-traversal.patch) | **NOT APPLICABLE** on release4.3/PR #81; strict regex rejected valid names | [Review-only narrow main/r43 candidate and real-function pre/post](../../verification/maintainer-triage/candidates/11324/README.md); no live post-fix feature-set/restore chain |
-| 9 | [`09-xen-4.19-physmap-add-page-m2p-race.patch`](09-xen-4.19-physmap-add-page-m2p-race.patch) | `H10-02` | Xen `4.19.6` @ `b359f28` (`xen/arch/x86/mm/physmap.c`, `xen/common/grant_table.c`) | PASS / PASS | `gcc -Wall -Wextra -Werror -fsanitize=address,undefined -pthread` (`test_h10_02_xen_physmap_m2p_race.c`): Pre-fix FAIL (`rc=1`, dom0 `M2P[17]` corrupted to `0xfffffffffffffffe`, `PTE=0x62`) -> Post-fix PASS (`rc=0`, returns `-EINVAL`, preserves `M2P[17]=5` & `PTE=0x5063`) |
-| 10 | [`10-qubes-app-u2f-ctap-validation.patch`](10-qubes-app-u2f-ctap-validation.patch) | `H07-CAND-01`, `H07-CAND-02`, `H07-CAND-03` *(note: `H07-CAND-04` is `qubes-app-linux-split-gpg2`, separate repo)* | `qubes-app-u2f` @ `c3e581b080c4` (`qubesctap/ctap2.py`, `qubesctap/protocol.py`, `qubesctap/client/qctap_proxy.py`, `qubesctap/ctap1.py`, `qubesctap/client/hidemu.py`) | PASS / PASS | Python unittest (`test_h07.py`): Pre-fix FAIL (`3/3` failures, `rc=1`) -> Post-fix PASS (`3/3` OK, `rc=0`); upstream `qubesctap/tests/` pytest: `73 passed` |
+[`01-linux-xen-blkback-and-events-uaf.patch`](01-linux-xen-blkback-and-events-uaf.patch) fixes H10-01 in Linux `6.18.63` and `6.18.64`, in `drivers/block/xen-blkback/xenbus.c` and `drivers/xen/events/events_base.c`. `git apply --check` passes on `linux-full` and `linux-6.18.63`, and `git am` passes. It was tested only with a standalone userspace mock, `test_h10_01_blkback_xendev_uaf.c`, not with Kbuild: the mock fails before the fix and passes after it. Don't deploy it as it is: `rebind_evtchn_irq(..., NULL)` at `events_base.c:1763` leaks the `info->u.interdomain` reference on resume, and the patch was never built or booted.
 
-## QubesDB patch 06: strict-build gate still open
+### 02: GUI daemon override-redirect border and invariants
 
-The published `qdb_leak_e2e.c` used to print leaked bytes but exit `0`; it now **fails** on leaked bytes. [A new test log](../../verification/maintainer-triage/qubesdb-source-test-blocked-2026-12-02.txt) records supplemental real-source PRE exit `1` → POST exit `0`. The required `-Wall -Wextra -Werror -fsanitize=address,undefined` full-source compile **fails** on the same existing `daemon/db-cmds.c` warnings before and after; no warnings were hidden, and no post-fix live vchan test is saved. Do not call this a passed strict or deployed-package test.
+[`02-qubes-gui-daemon-override-redirect-border-and-invariants.patch`](02-qubes-gui-daemon-override-redirect-border-and-invariants.patch) fixes H03-01 to H03-04 in `qubes-gui-daemon` at `9d1dc9648e7f`, in `gui-daemon/xside.c` and `qubesguidaemon/mic.py`. `git apply --check` and `git am` pass on `main` only: `mic.py` fails on `v4.3.18` and `v4.3.19`. It was tested with standalone mocks and `mic.py` unit tests, not with a built `qubes-guid` binary:
 
-## Notes
+| Finding and test | Before | After |
+|---|---|---|
+| H03-01, Xvfb mock | 0/1264 | 1264/1264 |
+| H03-02, Xvfb mock | (-2,0) | (0,28) |
+| H03-03, MSan | fails | passes |
+| H03-04, `mic.py` unit tests | 2 FAIL | 2 PASS |
 
-- **Patch 9 file path:** In Xen 4.19.6, `guest_physmap_add_page()` lives in `xen/arch/x86/mm/physmap.c` (factored out of `p2m.c` in earlier Xen releases). The patch updates `xen/arch/x86/mm/physmap.c` and adds an `if ( !rc )` guard in `xen/common/grant_table.c` so failed transfers do not publish `GTF_transfer_completed`.
-- **Patch 10 scope:** `H07-CAND-01`, `H07-CAND-02`, and `H07-CAND-03` target `qubes-app-u2f` and are fixed in `10-qubes-app-u2f-ctap-validation.patch`. `H07-CAND-04` covers non-QSB low-severity items in a different repository (`qubes-app-linux-split-gpg2`).
-- **Second-pass isolation:** No existing second-pass patch files in `patches/*.patch`, advisories, traces, or live Qubes VM state were modified.
+It misses the early return for `g->screen_window` (`xside.c:2539-2543`).
+
+### 03: core admin bundle (withdrawn)
+
+[Patch 03](03-qubes-core-admin-firewall-restore-devices.patch) is withdrawn, and its public link is a warning, not a safe fix. Its [archived original](withdrawn/03-UNSAFE-qubes-core-admin-firewall-restore-devices.patch) bundles device behavior that the answer on [#11323](https://github.com/QubesOS/qubes-issues/issues/11323) showed to be intended. It may make `qubesd` crash at start on existing duplicate IPs, and its expiry timer fails in the real case after a restart. The historical `git am` pass only applied the unsafe original. Its tests targeted models and selected methods and missed the regressions at start and reload. H05A-01, H05A-02, H05A-05, H05B-01 and H05B-02 each need a new independent patch for `qubes-core-admin`, tested on `main` and `release4.3`. H05A-03 and H05A-04 were retracted.
+
+### 04: restore and template bundle (withdrawn)
+
+[Patch 04](04-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch) is withdrawn, and its [original bytes](withdrawn/04-UNSAFE-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch) are archived. It covered H05B-02 and H08-01. It doesn't apply: the safety of its cleanup, and of the next restore after it, is unproved, and it bundles unrelated template code. Passing mock tests didn't establish that real restores or template updates were safe. See the [bounded report for #11317](../../verification/maintainer-triage/11317-bounded-restore-observation.md).
+
+### 05: NetVM firewall bundle (withdrawn)
+
+[Patch 05](05-qubes-core-agent-linux-firewall-and-nftables.patch) is withdrawn, and its [original](withdrawn/05-UNSAFE-qubes-core-agent-linux-firewall-and-nftables.patch) is archived. It targeted `qubes-core-agent-linux` `main` and `release4.3`. It can break forwarding for containers and hotspots and leave a virtual DNS path unguarded. The old dry-run and model tests missed both regressions. H12-01 to H12-04 need a separate review, and the patch stays blocked until independent tests with real packets exist.
+
+### 06: QubesDB header initialization
+
+[`06-qubes-core-qubesdb-zero-init-qdb-hdr.patch`](06-qubes-core-qubesdb-zero-init-qdb-hdr.patch) fixes H09-01 in `qubes-core-qubesdb` at `0e21ba358084`, in `client/qdb-client.c`, `daemon/db-cmds.c`, `daemon/db-core.c` and `daemon/db-daemon.c`. `git apply --check` and `git am` pass. A supplemental `-Wall -Werror` and MSan test fails before the fix with `rc=1` and passes after it with `rc=0`.
+
+The published `qdb_leak_e2e.c` now fails on leaked bytes instead of printing them and exiting `0`. [A new test log](../../verification/maintainer-triage/qubesdb-source-test-blocked-2026-12-02.txt) records the supplemental run on the real source: exit `1` before the fix and exit `0` after it. The required full-source compile with `-Wall -Wextra -Werror -fsanitize=address,undefined` fails on the same existing warnings in the unchanged upstream `daemon/db-cmds.c`, before and after. No warnings were hidden, and no live vchan test after the fix is saved. Don't call this a passed strict test or a test of a deployed package. A replacement patch was later tested live, before and after, in [Trace 26](../../traces/26-live-qubesdb-11322-pre-and-post-fix-vchan.txt).
+
+### 07: qrexec policy
+
+[`07-qubes-core-qrexec-policy-fixes.patch`](07-qubes-core-qrexec-policy-fixes.patch) fixes H02-01 to H02-04 in `qubes-core-qrexec` at `662cbf08f743`, in `qrexec/policy/parser.py`, `qrexec/tools/qrexec_policy_exec.py` and `qrexec/tests/tools/qrexec_policy_exec.py`. `git apply --check` and `git am` pass. The Python `unittest` file `test_h02.py` fails before the fix, with `4/4` failures and `rc=1`. After the fix it passes, with `4/4` OK and `rc=0`. The upstream `pytest` suites of `parser.py` and `qrexec_policy_exec.py` give `126 passed, 42 subtests passed`.
+
+### 08: appicons (withdrawn)
+
+[Patch 08](08-qubes-desktop-linux-common-appicons-traversal.patch) is withdrawn, and its [original exact bytes](withdrawn/08-INCOMPLETE-qubes-desktop-linux-common-appicons-traversal.patch) are archived. It covered H05B-03. It doesn't apply on `release4.3` or on PR #81, and its strict regex rejected valid names. A [narrow candidate for review only](../../verification/maintainer-triage/candidates/11324/README.md), for `main` and `release4.3`, comes with tests of the real function before and after. There is no live chain through feature setting and restore after the fix.
+
+### 09: Xen physmap and M2P race
+
+[`09-xen-4.19-physmap-add-page-m2p-race.patch`](09-xen-4.19-physmap-add-page-m2p-race.patch) fixes H10-02 in Xen `4.19.6` at `b359f28`, in `xen/arch/x86/mm/physmap.c` and `xen/common/grant_table.c`. `git apply --check` and `git am` pass. Its test, `test_h10_02_xen_physmap_m2p_race.c`, is built with `gcc -Wall -Wextra -Werror -fsanitize=address,undefined -pthread`:
+
+| Run | Result |
+|---|---|
+| Before the fix | `rc=1`: dom0 `M2P[17]` corrupted to `0xfffffffffffffffe`, `PTE=0x62` |
+| After the fix | `rc=0`: returns `-EINVAL`, keeps `M2P[17]=5` and `PTE=0x5063` |
+
+Xen moved `guest_physmap_add_page()` from `p2m.c` to `xen/arch/x86/mm/physmap.c` by 4.19.6. The `if ( !rc )` guard in `xen/common/grant_table.c` prevents failed transfers from publishing `GTF_transfer_completed`.
+
+### 10: U2F CTAP validation
+
+[`10-qubes-app-u2f-ctap-validation.patch`](10-qubes-app-u2f-ctap-validation.patch) fixes H07-CAND-01, H07-CAND-02 and H07-CAND-03 in `qubes-app-u2f` at `c3e581b080c4`. It changes `qubesctap/ctap2.py`, `qubesctap/protocol.py`, `qubesctap/client/qctap_proxy.py`, `qubesctap/ctap1.py` and `qubesctap/client/hidemu.py`. `git apply --check` and `git am` pass. The Python `unittest` file `test_h07.py` fails before the fix, with `3/3` failures and `rc=1`. After the fix it passes, with `3/3` OK and `rc=0`. The upstream `pytest` suite in `qubesctap/tests/` gives `73 passed`.
+
+H07-CAND-04 is not in this patch. It covers low-severity items outside the QSB bar in another repository, `qubes-app-linux-split-gpg2`.
+
+## Second-pass isolation
+
+The third pass left the second-pass patch files in `patches/*.patch`, the advisories, the traces and the live Qubes VM state unchanged.
+
+Models used: text of this page rewritten by Claude Opus 5.5 from the earlier version. Review by GPT 6.3 Astra.
+
+Written with AI assistance.

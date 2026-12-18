@@ -1,66 +1,100 @@
-# Security hardening evidence: core-agent-linux, core-admin-client, mgmt-salt-dom0-update
+# core-agent-linux, core-admin-client and mgmt-salt-dom0-update: first-pass test evidence
 
-> **Second review pass (30 November 2026):** this file describes the first-pass versions. `qubes-core-agent-linux.patch` was repaired: the first version added a DNS leak when a tunnel goes down and broke existing user firewall scripts ([second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-core-agent-linux/summary.md)). `qubes-core-admin-client.patch` was rebuilt and re-tested ([second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-core-admin-client/summary.md)). `qubes-mgmt-salt-dom0-update.patch` is unchanged in the second pass and was not re-tested in it; it still applies to current upstream with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)).
+The first versions of three hardening patches fix error handling, temporary files and path checks in the qube agent, the dom0 admin client and the Salt dom0 update module. The second review on 30 November 2026 changed two patches, so most results cover versions no longer in this folder.
 
-Host: the lab host (Ubuntu, gcc, Python 3.12.3). All edits, builds and tests ran on this host.
-Reports: `/srv/qubes-lab/reports/phase1/core-agent.md`, `/srv/qubes-lab/reports/phase2/admin-salt.md`.
+## Patch status
 
-## Commits (branch `fix/security-hardening`, author faycalbaklouti, trailer `Co-authored-by: sisyphus-dev-ai`)
+| Patch | State |
+|---|---|
+| [`qubes-core-agent-linux.patch`](qubes-core-agent-linux.patch) | Repaired in the second pass. The first version added a DNS leak when a tunnel goes down, and it broke existing user firewall scripts ([second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-core-agent-linux/summary.md)). |
+| [`qubes-core-admin-client.patch`](qubes-core-admin-client.patch) | Rebuilt and tested again in the second pass ([second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-core-admin-client/summary.md)). |
+| [`qubes-mgmt-salt-dom0-update.patch`](qubes-mgmt-salt-dom0-update.patch) | Neither changed nor retested in the second pass. It still applied to upstream with `git am` on 30 November 2026 ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)). |
 
-| Repo | Base | Commit | Patch |
-|---|---|---|---|
-| qubes-core-agent-linux | 573c5c0 | 1dc2f83f7b09a8c1bba2997acbb37b34a552249e | /srv/qubes-lab/patches/qubes-core-agent-linux.patch |
-| qubes-core-admin-client | 5b0fa85 | e602ba52048cee81d95efe5a179a520070664b1b | /srv/qubes-lab/patches/qubes-core-admin-client.patch |
-| qubes-mgmt-salt-dom0-update | 320420b | 7cf56a0bdcb8317402b5265318f327ec27a6f65d | /srv/qubes-lab/patches/qubes-mgmt-salt-dom0-update.patch |
+None of these fixes is among the pull requests listed in [docs/submissions.md](../docs/submissions.md) on 18 December 2026.
 
-Each patch is `git diff HEAD~1 HEAD` of that single commit. All working trees were clean after the commit.
+## Where the tests ran
 
-## Findings fixed
+All edits, builds and tests ran on the lab host (Ubuntu, gcc, Python 3.12.3). The findings are from the first-pass source reports, [audit/phase1/core-agent.md](../audit/phase1/core-agent.md) and [audit/phase2/admin-salt.md](../audit/phase2/admin-salt.md).
+
+Each patch is `git diff HEAD~1 HEAD` of one commit on `fix/security-hardening`, by faycalbaklouti with the trailer `Co-authored-by: sisyphus-dev-ai`. All working trees were clean after the commit.
+
+- qubes-core-agent-linux: commit `1dc2f83f7b09a8c1bba2997acbb37b34a552249e` on base `573c5c0`
+- qubes-core-admin-client: commit `e602ba52048cee81d95efe5a179a520070664b1b` on base `5b0fa85`
+- qubes-mgmt-salt-dom0-update: commit `7cf56a0bdcb8317402b5265318f327ec27a6f65d` on base `320420b`
+
+## What the first versions changed
 
 ### qubes-core-agent-linux
-- **F1 (tar2qfile.c):** `INVALID_HEADER` and `MEMORY_ALLOC_FAILED` from `ustar_rd()` now call `gui_fatal()`, so the process exits 1. Before, it silently stopped parsing and exited 0.
-- **F3/F4 (tar2qfile.c):** `realloc` goes through temporaries. On allocation failure, a single `alloc_failed` label frees `path` and `dirbuf`. `n_dirs` is incremented only after both the table `realloc` and the entry `malloc` succeed, so a counted NULL slot is no longer possible.
-- **F7 (tar2qfile.c):** a filter matches only at a path-component boundary: the next name byte is `'\0'` or `'/'`, or the filter ends in `/`. Empty filters are rejected in `main()` with exit 1. dom0's restore code only passes exact file names or VM directories, so it is compatible with this.
-- **F5 (vm-file-editor.c):** `/tmp/mimeopen.log` is opened with `O_WRONLY|O_CREAT|O_APPEND|O_NOFOLLOW|O_CLOEXEC` and mode 0600, and the `dup2()` result is checked.
-  - **Also fixed:** `cleanup_file()` leaked its two `strdup`'d paths. LeakSanitizer flagged this in the new harness, and the fix is to free them.
-- **F10 (scripts):**
-  - `qubes.GetImageRGBA`: an EXIT trap removes `/tmp/qimg-*` on every exit path.
-  - `qubes.GetAppmenus`: `eval echo "~$user"` is replaced by `getent passwd -- "$user" | cut -d: -f6`.
-  - `qvm-template-repo-query`: extracted key paths must stay under `$repodir/keys/` and contain no `..` component. Mirror URLs are split with `read -a` and shuffled with `readarray < <(shuf -e -- ...)`, so they are no longer glob-expanded. A reused variable (SC2178/SC2128) in the DNF4 branch is renamed, so shellcheck is clean.
-- **Tests added:**
-  - `qubes-rpc/tests/` (Makefile, `test-tar2qfile.c`, `test-vm-file-editor.c`), built with `-Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all`.
-  - `qubesagent/test_rpc_scripts.py`.
-  - A new case in `qubesagent/test_getimgrgba.py`.
+
+#### F1, `tar2qfile.c`
+
+`INVALID_HEADER` and `MEMORY_ALLOC_FAILED` from `ustar_rd()` now call `gui_fatal()`, so the process exits 1. Before, it silently stopped parsing and exited 0.
+
+#### F3 and F4, `tar2qfile.c`
+
+`realloc` goes through temporaries. On an allocation failure, a single `alloc_failed` label frees `path` and `dirbuf`. `n_dirs` grows only after both the table `realloc` and the entry `malloc` succeed, so no NULL slot is counted.
+
+#### F7, `tar2qfile.c`
+
+A filter matches only at a path component boundary: the next name byte is `'\0'` or `'/'`, or the filter ends in `/`. `main()` rejects empty filters with exit 1. The dom0 restore code already passes only exact file names or VM directories.
+
+#### F5, `vm-file-editor.c`
+
+`/tmp/mimeopen.log` is opened with `O_WRONLY|O_CREAT|O_APPEND|O_NOFOLLOW|O_CLOEXEC` and mode 0600, and the result of `dup2()` is checked. LeakSanitizer caught a leak in the new harness: `cleanup_file()` now frees both paths allocated with `strdup`.
+
+#### F10, scripts
+
+`qubes.GetImageRGBA`: an EXIT trap removes `/tmp/qimg-*` on every exit path. `qubes.GetAppmenus`: `getent passwd -- "$user" | cut -d: -f6` replaces `eval echo "~$user"`. `qvm-template-repo-query`: extracted key paths must stay under `$repodir/keys/` and contain no `..` component. Mirror URLs are split with `read -a` and shuffled with `readarray < <(shuf -e -- ...)`, so they are no longer glob-expanded. A reused variable (SC2178, SC2128) in the DNF4 branch is renamed, so shellcheck is clean.
+
+New tests: `qubes-rpc/tests/` (a Makefile, `test-tar2qfile.c` and `test-vm-file-editor.c`, built with `-Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all`), `qubesagent/test_rpc_scripts.py`, and a new case in `qubesagent/test_getimgrgba.py`.
 
 ### qubes-core-admin-client
-- **F1 (backup/dispvm.py):** the new `cleanup()` attempts every step (management tag removal, DispVM kill/delete, storage access revocation, final tagging) even if an earlier one fails, and logs each failure. `lock.release()` runs in its own `finally`. A restore error stays the primary exception; if the restore succeeded, a cleanup failure is raised as `QubesException`. `invalidate_backup_access()` closes and reaps the registration pipe in `finally`, so access is revoked even when removing the storage tag fails.
-- **F3 (backup/dispvm.py):** an empty restore log raises `BackupRestoreError` instead of `IndexError`.
-- **F4 (base.py):** error frames with the wrong field count, a missing terminating NUL, or undecodable fields raise `QubesDaemonCommunicationError`.
-- **F5 (tools/qvm_notes.py):** the temp file name is passed through `shlex.quote()`.
-- **F6 (tools/qvm_template.py):** a new `REPO_TEMPLATES_KEYS_DIR` constant; the key path is resolved with `os.path.realpath()` and containment is enforced with `os.path.commonpath()`. The resolved path is the one opened.
-- **Tests added:**
-  - `tests/backup/dispvm.py`: 051, 110, 111, 112.
-  - `tests/errors.py`: 020, with 6 subtests.
-  - `tests/tools/qvm_notes.py`: 020.
-  - `tests/tools/qvm_template.py`: `TC_10_EncodeKey`.
+
+#### F1, `backup/dispvm.py`
+
+The new `cleanup()` attempts every step even if an earlier one fails, and logs each failure: removing the management tag, killing and deleting the DispVM, revoking storage access and the final tagging. `lock.release()` runs in its own `finally`. A restore error stays the primary exception. If the restore succeeded, a cleanup failure is raised as `QubesException`. `invalidate_backup_access()` closes and reaps the registration pipe in `finally`, so access is revoked even when removing the storage tag fails.
+
+#### F3, `backup/dispvm.py`
+
+An empty restore log raises `BackupRestoreError` instead of `IndexError`.
+
+#### F4, `base.py`
+
+Error frames with the wrong field count, without the terminating NUL or with fields that don't decode raise `QubesDaemonCommunicationError`.
+
+#### F5, `tools/qvm_notes.py`
+
+`shlex.quote()` quotes the temporary file name.
+
+#### F6, `tools/qvm_template.py`
+
+A new `REPO_TEMPLATES_KEYS_DIR` constant. The key path is resolved with `os.path.realpath()`, containment is enforced with `os.path.commonpath()`, and the resolved path is opened.
+
+New tests: 051, 110, 111 and 112 in `tests/backup/dispvm.py`, 020 with 6 subtests in `tests/errors.py`, 020 in `tests/tools/qvm_notes.py`, and `TC_10_EncodeKey` in `tests/tools/qvm_template.py`.
 
 ### qubes-mgmt-salt-dom0-update
-- **F2:** `update/dnf-cleancache` now exits with the `qubes-dom0-update` status when the cache clean fails; it used to return echo's status. `refresh_db()` returns `False` when the clean fails and skips the update check.
-- **Tests added:** `tests/test_dom0_update.py`. Salt itself is not needed: the module is imported with `salt.*` mocked and `_call_yum` patched, and the script is driven by a stub `qubes-dom0-update` in PATH.
 
-## Test environment notes
-- **core-agent C build:** `libqubes-rpc-filecopy` and `libqubes-pure` were built from `/srv/qubes-lab/repos/qubes-linux-utils` in a scratch copy at `/tmp/qlu`; that repo was not modified. Binaries were linked with RPATH to it, which let `test_tools` run its two tests instead of skipping them.
-- **Packages installed on the host for tests:** shellcheck, graphicsmagick, librsvg2-bin, python3-gi, python3-xdg, python3-rpm, python3-tqdm, python3-xcffib, python3-xlib, xvfb, libnotify-bin.
-- **core-agent `test_xdg`:** needs PyGObject, so it ran with `/usr/bin/python3 -m unittest`.
-- **admin-client:**
-  - Package metadata comes from `pip install --no-deps --target /tmp/acmeta .`, keeping only the dist-info. System modules are symlinked into `/tmp/acdeps`, and repo source comes first on `PYTHONPATH`.
-  - The full suite runs under `xvfb-run` inside `script` (a pty), because `qvm_start_daemon` tests need an X display and `app.py` test_014 expects a TTY on stderr. Without them, 4 tests fail on both baseline and patched code: 813/822 passed, 4 failed.
-  - **Known flake (pre-existing, not touched):** `tests/tools/qvm_start_daemon.py::TC_00_qvm_start_gui::test_013_common_args_guid_config` sometimes fails under xvfb with `Xlib.error.ConnectionClosedError`. It hit about 4 of 15 runs, and also once on the unpatched baseline.
-- **F6 targeted reproduction:** a temporary `/etc/qubes/repo-templates/{keys/RPM-GPG-KEY-qlab, keys/qlab-link -> ../qlab-outside, qlab-outside}` tree was created and removed afterwards; `/etc/qubes` did not exist before.
+F2: `update/dnf-cleancache` now exits with the status of `qubes-dom0-update` when the cache clean fails. It used to return the status of `echo`. `refresh_db()` returns `False` when the clean fails and skips the update check.
 
-## Pre-fix failures (unpatched code + new tests)
+New test: `tests/test_dom0_update.py`. Salt itself is not needed: the test imports the module with `salt.*` mocked and `_call_yum` patched, and drives the script with a stub `qubes-dom0-update` in `PATH`.
 
-### qubes-core-agent-linux: C harnesses (ASan/UBSan)
+## Test environment
+
+The C build of core-agent used `libqubes-rpc-filecopy` and `libqubes-pure`, built from the audited clone of `qubes-linux-utils` in a scratch copy at `/tmp/qlu`. That repository was not modified. The binaries were linked with an RPATH to that copy, which let `test_tools` run its two tests instead of skipping them.
+
+Packages installed on the host for the tests: shellcheck, graphicsmagick, librsvg2-bin, python3-gi, python3-xdg, python3-rpm, python3-tqdm, python3-xcffib, python3-xlib, xvfb and libnotify-bin. The core-agent test `test_xdg` needs PyGObject, so it ran with `/usr/bin/python3 -m unittest`.
+
+For admin-client, the package metadata came from `pip install --no-deps --target /tmp/acmeta .`, keeping only the dist-info. System modules were symlinked into `/tmp/acdeps`, and the repository source came first on `PYTHONPATH`. The full suite ran under `xvfb-run` inside `script`, which gives it a pty: the `qvm_start_daemon` tests need an X display, and test_014 of `app.py` expects a TTY on stderr. Without them, 4 tests fail on both the baseline and the patched code: 813 of 822 passed and 4 failed.
+
+One test was already flaky. `tests/tools/qvm_start_daemon.py::TC_00_qvm_start_gui::test_013_common_args_guid_config` sometimes fails under xvfb with `Xlib.error.ConnectionClosedError`. It failed in about 4 of 15 runs, and once on the unpatched baseline too.
+
+To reproduce F6, a temporary tree `/etc/qubes/repo-templates/{keys/RPM-GPG-KEY-qlab, keys/qlab-link -> ../qlab-outside, qlab-outside}` was created and removed afterwards. `/etc/qubes` didn't exist before.
+
+## Runs before the fix
+
+<details>
+<summary>qubes-core-agent-linux: C harnesses under ASan and UBSan</summary>
+
 ```text
 build_rc=0
 PASS: valid archive is fully converted
@@ -229,7 +263,11 @@ test-vm-file-editor: 3 failure(s)
 test-vm-file-editor rc=1
 ```
 
-### qubes-core-agent-linux: script tests
+</details>
+
+<details>
+<summary>qubes-core-agent-linux: script tests</summary>
+
 ```text
 qubesagent/test_getimgrgba.py::TestGetImageRGBA::test_failed_conversion_removes_temp_files FAILED [ 12%]
 qubesagent/test_getimgrgba.py::TestGetImageRGBA::test_nonexistent_file PASSED [ 25%]
@@ -266,7 +304,11 @@ FAILED qubesagent/test_rpc_scripts.py::TC_10_TemplateRepoQuery::test_020_mirror_
 ========================= 5 failed, 5 passed in 0.18s ==========================
 ```
 
-### qubes-core-admin-client: new regression tests
+</details>
+
+<details>
+<summary>qubes-core-admin-client: new regression tests</summary>
+
 ```text
 qubesadmin/tests/backup/dispvm.py::TC_00_RestoreInDispVM::test_020_create_dispvm PASSED [ 10%]
 qubesadmin/tests/backup/dispvm.py::TC_00_RestoreInDispVM::test_051_invalidate_backup_access_tag_error FAILED [ 20%]
@@ -314,8 +356,13 @@ FAILED qubesadmin/tests/tools/qvm_template.py::TC_10_EncodeKey::test_002_dotdot_
 ================= 14 failed, 2 passed, 30 deselected in 0.60s ==================
 ```
 
-### qubes-core-admin-client: F6 targeted reproduction against /etc/qubes/repo-templates/keys
-`qlab-link` is a symlink to `../qlab-outside` (content `marker-outside`, base64 `bWFya2VyLW91dHNpZGUK`):
+</details>
+
+<details>
+<summary>qubes-core-admin-client: targeted reproduction of F6 against /etc/qubes/repo-templates/keys</summary>
+
+`qlab-link` is a symlink to `../qlab-outside`, whose content is `marker-outside` (base64 `bWFya2VyLW91dHNpZGUK`):
+
 ```text
 ### F6 reproduction (pre-fix)
 '/etc/qubes/repo-templates/keys/RPM-GPG-KEY-qlab' -> '#/etc/qubes/repo-templates/keys/RPM-GPG-KEY-qlab\n#a2V5Cg==\n'
@@ -323,7 +370,11 @@ FAILED qubesadmin/tests/tools/qvm_template.py::TC_10_EncodeKey::test_002_dotdot_
 '/etc/qubes/repo-templates/keys/../qlab-outside' -> '#/etc/qubes/repo-templates/keys/../qlab-outside\n#bWFya2VyLW91dHNpZGUK\n'
 ```
 
-### qubes-core-admin-client: unpatched full-suite baseline (xvfb + pty)
+</details>
+
+<details>
+<summary>qubes-core-admin-client: full suite on the unpatched baseline, with xvfb and a pty</summary>
+
 ```text
 ### baseline full suite, unpatched (xvfb+pty)
 Error: Failed to shut down: some-vm: Kill failed
@@ -334,7 +385,11 @@ Error: Failed to shut down: some-vm: Kill failed
 858 passed, 25 skipped, 2 xfailed, 9 warnings, 77 subtests passed in 1.90s
 ```
 
-### qubes-mgmt-salt-dom0-update
+</details>
+
+<details>
+<summary>qubes-mgmt-salt-dom0-update: regression tests</summary>
+
 ```text
 ### salt regression tests (pre-fix)
 tests/test_dom0_update.py::TC_00_RefreshDb::test_000_clean_failed_without_check FAILED [ 14%]
@@ -359,9 +414,13 @@ FAILED tests/test_dom0_update.py::TC_10_DnfCleancache::test_001_failure_status_p
 ========================= 3 failed, 4 passed in 0.05s ==========================
 ```
 
-## Post-fix results
+</details>
 
-### qubes-core-agent-linux (final run on commit 1dc2f83)
+## Runs after the fix
+
+<details>
+<summary>qubes-core-agent-linux: final run on commit 1dc2f83</summary>
+
 ```text
 ### C regression tests (gcc -Wall -Wextra -Werror -fsanitize=address,undefined)
 build_rc=0
@@ -418,7 +477,11 @@ OK
 tree_clean=0
 ```
 
-### qubes-core-admin-client: new regression tests and F6 reproduction (post-fix)
+</details>
+
+<details>
+<summary>qubes-core-admin-client: new regression tests and the F6 reproduction</summary>
+
 ```text
 ### new regression tests (post-fix)
 qubesadmin/tests/backup/dispvm.py::TC_00_RestoreInDispVM::test_020_create_dispvm PASSED [ 10%]
@@ -438,14 +501,22 @@ qubesadmin/tests/tools/qvm_template.py::TC_10_EncodeKey::test_002_dotdot_out_of_
 '/etc/qubes/repo-templates/keys/../qlab-outside' -> ''
 ```
 
-### qubes-core-admin-client: full suite (final run on commit e602ba5)
+</details>
+
+<details>
+<summary>qubes-core-admin-client: full suite, final run on commit e602ba5</summary>
+
 ```text
 ### full suite (pytest, xvfb + pty)
 867 passed, 25 skipped, 2 xfailed, 9 warnings, 83 subtests passed in 1.84s
 tree_clean=0
 ```
 
-### qubes-mgmt-salt-dom0-update (final run on commit 7cf56a0)
+</details>
+
+<details>
+<summary>qubes-mgmt-salt-dom0-update: final run on commit 7cf56a0</summary>
+
 ```text
 ### salt regression tests (post-fix)
 tests/test_dom0_update.py::TC_00_RefreshDb::test_000_clean_failed_without_check PASSED [ 14%]
@@ -462,7 +533,14 @@ shellcheck_rc=0
 py_compile_rc=0
 ```
 
-## Follow-ups (not in scope, not changed)
-- **core-agent:** the report's F2, F6, F8, F9 and the `qubes.Restore` trap and log sanitising items remain open. `qubes-rpc/tests` is not wired into `run-tests`, because it needs libasan/libubsan on the CI image.
-- **salt:** `update/qubes-dom0.sls` still lets `pkg.uptodate` run without a `require` on the clean step.
-- **admin-client:** the stricter exit-code footer parsing suggested in finding 3 (literal prefix plus a decimal value) is not implemented. The fix only guards the empty log, as specified.
+</details>
+
+## Left out of scope
+
+- core-agent: the report's F2, F6, F8 and F9, and its items on the `qubes.Restore` trap and log sanitising, remain open. `qubes-rpc/tests` is not wired into `run-tests`, because it needs libasan and libubsan on the CI image.
+- Salt: `update/qubes-dom0.sls` still lets `pkg.uptodate` run without a `require` on the clean step.
+- admin-client: the stricter parsing of the exit-code footer suggested in finding 3, a literal prefix plus a decimal value, is not implemented. The fix only guards the empty log.
+
+Models used: text of this page rewritten by Claude Opus 5.5 from the earlier version. Review by GPT 6.3 Astra.
+
+Written with AI assistance.

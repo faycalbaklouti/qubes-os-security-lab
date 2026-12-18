@@ -1,43 +1,83 @@
-# QubesDB and qubes-linux-utils hardening: verification evidence
+# QubesDB and qubes-linux-utils: first-pass test evidence
 
-> **Second review pass (30 November 2026):** this file describes the first-pass versions. The first `qubes-core-qubesdb.patch` was withdrawn: its limits were shared between a qube's writes and dom0's own writes, and the QubesDB harness below was built without `-Werror`. The rebuilt patch and its evidence: [second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-core-qubesdb/summary.md). `qubes-linux-utils.patch` is unchanged in the second pass and was not re-tested in it; it still applies to current upstream with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)).
+The first QubesDB and qubes-linux-utils hardening patches were tested on 29 November 2026. QubesDB shares dom0 and qube configuration. `qubes-linux-utils` handles partition tables and file copying. The tests are sanitizer harnesses and unit tests run on the lab host, not on a running Qubes OS system.
 
-Generated 2026-11-29T22:05:21Z on the AWS lab host with gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0.
-Sanitizer flags: `-Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer`. Every test case runs in its own forked process, so a sanitizer abort fails only that case.
-Raw logs: `/srv/qubes-lab/patches/logs/`.
+## Patch status
 
-## Commits
+The first version of the QubesDB patch was withdrawn in the second review pass on 30 November 2026. Its limits applied jointly to writes from a qube and dom0, and the QubesDB harness below was built without `-Werror`. The file [`qubes-core-qubesdb.patch`](qubes-core-qubesdb.patch) now holds the rebuilt patch, and its evidence is in the [second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-core-qubesdb/summary.md). Two related fixes are open upstream: [qubes-core-qubesdb#88](https://github.com/QubesOS/qubes-core-qubesdb/pull/88) limits how much a qube can store in dom0, and [#89](https://github.com/QubesOS/qubes-core-qubesdb/pull/89) handles the allocation failure of F5.
 
-| Repository | Branch | Base (main) | Fix commit | Patch | Patch SHA-256 |
-|---|---|---|---|---|---|
-| qubes-core-qubesdb | fix/security-hardening | `0e21ba358084e873812e14065633cbc4d3cf6971` | `8364db1f4987341fd3e391598c6da961f27ec367` | `/srv/qubes-lab/patches/qubes-core-qubesdb.patch` (22278 bytes) | `40c2640079deb0fed39b38919cf890dd599b23b5167b5a9d63446fd2361ff4e6` |
-| qubes-linux-utils | fix/security-hardening | `a760ba7cd959279a9644a47e62c958d10375d600` | `6541d3f7c21e00f97aac08117e0e45edb1191962` | `/srv/qubes-lab/patches/qubes-linux-utils.patch` (25373 bytes) | `fe04f017a28b7124a84344d8260d3c5e38e7a899c4461fac95426a00fe243e58` |
+[`qubes-linux-utils.patch`](qubes-linux-utils.patch) was neither changed nor retested in the second pass. It still applied to upstream with `git am` on 30 November 2026 ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)). Its fixes are not among the pull requests listed in [docs/submissions.md](../docs/submissions.md) on 18 December 2026.
 
-Author `faycalbaklouti <faycalbaklouti@users.noreply.github.com>`, trailer `Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>`. Both patches pass `git apply --check` against `main`.
+## What was tested
 
-## Defect to fix to test map
+The run was generated at 2026-11-29T22:05:21Z on the lab host with gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0. The sanitizer flags were `-Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer`. Each case runs in a forked process, so a sanitizer abort fails only that case. The raw logs stayed on the lab host and are not in this repository. The findings are from the first-pass source reports, [audit/phase1/qubesdb.md](../audit/phase1/qubesdb.md) and [audit/phase1/linux-utils.md](../audit/phase1/linux-utils.md).
 
-| Repo | Finding | Fix | Test case(s) | Pre-fix result | Post-fix |
-|---|---|---|---|---|---|
-| qubesdb | F1 empty RM path | `qubesdb_remove()` returns 0 for empty path; `handle_rm()` answers QDB_RESP_ERROR | F1 core remove rejects empty path; F1 RM with empty path returns error | ASan heap-buffer-overflow at db-core.c:165; NOENT instead of ERROR | PASS |
-| qubesdb | F5 OOM in value replace | new value allocated and copied before old value is freed; NULL returns 0, DB unchanged | F5 replace/insert under OOM | UBSan null pointer passed to memcpy at db-core.c:145 | PASS |
-| qubesdb | F3 bodies on WATCH/UNWATCH/OK | client WATCH/UNWATCH with data drained and answered QDB_RESP_ERROR; vchan OK with data is fatal | F3 WATCH/UNWATCH with body; F3 vchan OK with body | OK response, watch mutated, 4 bytes left unread; vchan returned 1 | PASS |
-| qubesdb | F9 memcpy(NULL, 0) | prefill copied only when data_len > 0 | F9 NULL zero-length prefill | UBSan null pointer passed as argument 2 at db-cmds.c:796 | PASS |
-| qubesdb | F10 unterminated path | `verify_hdr()` rejects a path without NUL instead of truncating | F10 unterminated path rejected | truncated key written, OK response | PASS |
-| linux-utils | F1 table read error exit 0 | `err(EXIT_IO, ...)` | F1 table read error exits with EXIT_IO | exit 0 | PASS (exit 2) |
-| linux-utils | F2 reversed extents | reject `StartingLBA > EndingLBA` | F2 reversed extent rejected | GPT accepted | PASS |
-| linux-utils | F4 check inside assert() | `check_gpt_header()` evaluated unconditionally, `errx(EXIT_CONSTRAINT)` before any write | F4 invalid generated GPT not written (assert and NDEBUG builds) | SIGABRT (asserts) / write attempted (NDEBUG) | PASS (exit 6, no write) |
-| linux-utils | F6 dir leak / close(AT_FDCWD) | free `path_dup`; close only when `safe_dirfd != AT_FDCWD` | F6 top-level and nested directory | close(AT_FDCWD); LeakSanitizer 13-byte leak | PASS |
-| linux-utils | F7 negative errno | `do_exit(-rc, ...)` | F7 invalid directory name reports EILSEQ | wire status was not EILSEQ | PASS |
-| linux-utils | F12 prefix root names | exact length plus memcmp via `dirent_name_is()` | F12 prefix of vmlinuz/initramfs/lost+found/firmware/uname | all five prefixes accepted | PASS |
+Both fixes are commits on the branch `fix/security-hardening`:
 
-Control cases (valid RM, WATCH/UNWATCH without body, vchan OK without body, partial prefill, 63-character key, valid and single-sector GPT, valid generated GPT, regular-file EILSEQ, exact root names) pass both before and after the fix.
+- qubes-core-qubesdb: commit `8364db1f4987341fd3e391598c6da961f27ec367` on `main` at `0e21ba358084e873812e14065633cbc4d3cf6971`. The patch has 22278 bytes and the SHA-256 `40c2640079deb0fed39b38919cf890dd599b23b5167b5a9d63446fd2361ff4e6`.
+- qubes-linux-utils: commit `6541d3f7c21e00f97aac08117e0e45edb1191962` on `main` at `a760ba7cd959279a9644a47e62c958d10375d600`. The patch has 25373 bytes and the SHA-256 `fe04f017a28b7124a84344d8260d3c5e38e7a899c4461fac95426a00fe243e58`.
 
-## qubes-core-qubesdb
+The author is `faycalbaklouti <faycalbaklouti@users.noreply.github.com>`, with the trailer `Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>`. Both patches pass `git apply --check` against `main`.
 
-Harness: `tests/regression/` (`make -C tests/regression check`). It links daemon/db-cmds.c, db-core.c and buffer.c with a scripted vchan stub, a socketpair client, and `-Wl,--wrap=malloc` for failure injection.
+## Each finding
 
-### Pre-fix run (tests at fix commit, daemon sources at main)
+### qubes-core-qubesdb
+
+#### F1: empty RM path
+
+Fix: `qubesdb_remove()` returns 0 for empty path; `handle_rm()` answers QDB_RESP_ERROR. Test cases: F1 core remove rejects empty path; F1 RM with empty path returns error. Before the fix: ASan heap-buffer-overflow at db-core.c:165; NOENT instead of ERROR. After the fix: PASS.
+
+#### F5: OOM in value replace
+
+Fix: new value allocated and copied before old value is freed; NULL returns 0, DB unchanged. Test cases: F5 replace/insert under OOM. Before the fix: UBSan null pointer passed to memcpy at db-core.c:145. After the fix: PASS. A later fix for the same allocation failure in `qubesdb_write()`, [qubes-core-qubesdb#89](https://github.com/QubesOS/qubes-core-qubesdb/pull/89), is open.
+
+#### F3: bodies on WATCH/UNWATCH/OK
+
+Fix: client WATCH/UNWATCH with data drained and answered QDB_RESP_ERROR; vchan OK with data is fatal. Test cases: F3 WATCH/UNWATCH with body; F3 vchan OK with body. Before the fix: OK response, watch mutated, 4 bytes left unread; vchan returned 1. After the fix: PASS.
+
+#### F9: memcpy(NULL, 0)
+
+Fix: prefill copied only when data_len > 0. Test cases: F9 NULL zero-length prefill. Before the fix: UBSan null pointer passed as argument 2 at db-cmds.c:796. After the fix: PASS.
+
+#### F10: unterminated path
+
+Fix: `verify_hdr()` rejects a path without NUL instead of truncating. Test cases: F10 unterminated path rejected. Before the fix: truncated key written, OK response. After the fix: PASS.
+
+### qubes-linux-utils
+
+#### F1: table read error exit 0
+
+Fix: `err(EXIT_IO, ...)`. Test cases: F1 table read error exits with EXIT_IO. Before the fix: exit 0. After the fix: PASS (exit 2).
+
+#### F2: reversed extents
+
+Fix: reject `StartingLBA > EndingLBA`. Test cases: F2 reversed extent rejected. Before the fix: GPT accepted. After the fix: PASS.
+
+#### F4: check inside assert()
+
+Fix: `check_gpt_header()` evaluated unconditionally, `errx(EXIT_CONSTRAINT)` before any write. Test cases: F4 invalid generated GPT not written (assert and NDEBUG builds). Before the fix: SIGABRT (asserts) / write attempted (NDEBUG). After the fix: PASS (exit 6, no write).
+
+#### F6: dir leak / close(AT_FDCWD)
+
+Fix: free `path_dup`; close only when `safe_dirfd != AT_FDCWD`. Test cases: F6 top-level and nested directory. Before the fix: close(AT_FDCWD); LeakSanitizer 13-byte leak. After the fix: PASS.
+
+#### F7: negative errno
+
+Fix: `do_exit(-rc, ...)`. Test cases: F7 invalid directory name reports EILSEQ. Before the fix: wire status was not EILSEQ. After the fix: PASS.
+
+#### F12: prefix root names
+
+Fix: exact length plus memcmp via `dirent_name_is()`. Test cases: F12 prefix of vmlinuz/initramfs/lost+found/firmware/uname. Before the fix: all five prefixes accepted. After the fix: PASS.
+
+The control cases pass both before and after the fix: a valid RM, WATCH and UNWATCH without a body, a vchan OK without a body, a partial prefill, a 63-character key, a valid GPT and a single-sector GPT, a valid generated GPT, EILSEQ on a regular file, and the exact root names.
+
+## qubes-core-qubesdb runs
+
+The harness is `tests/regression/` (`make -C tests/regression check`). It links `daemon/db-cmds.c`, `db-core.c` and `buffer.c` with a scripted vchan stub, a socketpair client, and `-Wl,--wrap=malloc` to inject failures.
+
+<details>
+<summary>Before the fix: the tests of the fix commit, with the daemon sources at main</summary>
+
 ~~~
 =================================================================
 ==36888==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x50200000004f at pc 0x619bf46251e8 bp 0x7ffce23a8f90 sp 0x7ffce23a8f80
@@ -68,7 +108,11 @@ PASS: F10 63-char terminated path accepted
 5/14 passed
 ~~~
 
-### Post-fix run (committed tree)
+</details>
+
+<details>
+<summary>After the fix: the committed tree</summary>
+
 ~~~
 ../../daemon/db-cmds.c: In function ‘discard_data’:
 ../../daemon/db-cmds.c:287:31: warning: comparison of integer expressions of different signedness: ‘int’ and ‘long unsigned int’ [-Wsign-compare]
@@ -120,9 +164,10 @@ PASS: F10 63-char terminated path accepted
 14/14 passed
 ~~~
 
-### Compiler output
+</details>
 
-Harness build: exit 0 before and after the fix. It has the same 7 pre-existing -Wextra warnings in unmodified db-cmds.c lines (sign-compare, unused-parameter), so the fix adds no new warnings:
+Both harness builds exit 0 with the same 7 `-Wextra` warnings (`sign-compare` and `unused-parameter`) in unchanged lines of `db-cmds.c`:
+
 ~~~
 ../../daemon/db-cmds.c:287:31: warning: comparison of integer expressions of different signedness: ‘int’ and ‘long unsigned int’ [-Wsign-compare]
 ../../daemon/db-cmds.c:287:47: warning: operand of ‘?:’ changes signedness from ‘int’ to ‘long unsigned int’ due to unsignedness of other operand [-Wsign-compare]
@@ -132,13 +177,16 @@ Harness build: exit 0 before and after the fix. It has the same 7 pre-existing -
 ../../daemon/db-cmds.c:881:50: warning: unused parameter ‘d’ [-Wunused-parameter]
 ../../daemon/db-cmds.c:881:68: warning: unused parameter ‘client’ [-Wunused-parameter]
 ~~~
-Daemon flags (`-g -O2 -Wall -Werror`) on the patched daemon/db-cmds.c and daemon/db-core.c: OK. The full daemon link was not run: the host has no libvchan pkg-config.
 
-## qubes-linux-utils
+The patched `daemon/db-cmds.c` and `daemon/db-core.c` also build with the daemon flags `-g -O2 -Wall -Werror`. The full daemon link was not run, because the host has no pkg-config file for libvchan.
 
-Tests: `tests/unit/` (`make -C tests/unit check`). They cover gpt-test, gpt-test-ndebug (`-DNDEBUG`), unpack-test and genfs-test; each includes the C file under test and uses I/O/CRC/libext2fs hooks.
+## qubes-linux-utils runs
 
-### Pre-fix run (tests at fix commit, sources at main)
+The tests are in `tests/unit/` (`make -C tests/unit check`). They cover gpt-test, gpt-test-ndebug (`-DNDEBUG`), unpack-test and genfs-test. Each one includes the C file under test and uses hooks for I/O, CRC and libext2fs.
+
+<details>
+<summary>Before the fix: the tests of the fix commit, with the sources at main</summary>
+
 ~~~
 == gpt-test
 PASS: valid GPT accepted
@@ -185,7 +233,11 @@ FAIL: F12 prefix of uname rejected (exit 43, expected exit 1)
 5/10 passed
 ~~~
 
-### Post-fix run (committed tree)
+</details>
+
+<details>
+<summary>After the fix: the committed tree</summary>
+
 ~~~
 In file included from gpt-test.c:51:
 ../../gptfixer/gpt.c:193:13: warning: ‘valid_sector_size’ defined but not used [-Wunused-function]
@@ -240,11 +292,12 @@ PASS: F12 prefix of uname rejected
 10/10 passed
 ~~~
 
-### Compiler output: component builds under sanitizers
+</details>
 
-These are the real gptfixer (asserts and NDEBUG), qrexec-lib (shared libraries plus validator-test, which runs) and genfs (its own -Wall -Wextra -pedantic-errors flags) builds, with `-fsanitize=address,undefined`.
+The component builds run under `-fsanitize=address,undefined`: the real gptfixer, with asserts and with NDEBUG, qrexec-lib (the shared libraries plus validator-test, which runs), and genfs with its own `-Wall -Wextra -pedantic-errors` flags.
 
 Before the fix:
+
 ~~~
 gptfixer rc=0
 gpt.c:193:13: warning: ‘valid_sector_size’ defined but not used [-Wunused-function]
@@ -252,7 +305,9 @@ gptfixer-ndebug rc=0
 qrexec-lib+validator-test rc=0
 genfs rc=0
 ~~~
+
 After the fix:
+
 ~~~
 gptfixer rc=0
 gpt.c:193:13: warning: ‘valid_sector_size’ defined but not used [-Wunused-function]
@@ -260,4 +315,9 @@ gptfixer-ndebug rc=0
 qrexec-lib+validator-test rc=0
 genfs rc=0
 ~~~
-The single warning comes only from the NDEBUG gptfixer build: `valid_sector_size()` is used only inside assert(). It is identical before and after the fix, so the fix adds no new warnings. The unit-test build shows the same single warning for gpt-test-ndebug.
+
+Both runs and gpt-test-ndebug show one warning in the NDEBUG build: gptfixer uses `valid_sector_size()` only inside `assert()`.
+
+Models used: text of this page rewritten by Claude Opus 5.5 from the earlier version. Review by GPT 6.3 Astra.
+
+Written with AI assistance.

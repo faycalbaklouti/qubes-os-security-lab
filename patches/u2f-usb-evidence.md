@@ -1,63 +1,78 @@
-# U2F / USB-proxy security hardening - verification evidence
+# U2F proxy and USB proxy: first-pass test evidence
 
-> **Second review pass (30 November 2026):** `qubes-app-u2f.patch` and `qubes-app-linux-usb-proxy.patch` are unchanged in the second pass and were not re-tested in it; they still apply with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)).
+The first-pass U2F and USB proxy hardening patches fix F1 to F6 of the [source report](../audit/phase2/usb-u2f.md). F7 was out of scope. Unit and script tests ran on the lab host, not on a running Qubes OS system.
 
-Source report: `/srv/qubes-lab/reports/phase2/usb-u2f.md` (findings F1-F6; F7 was out of scope for this task and is not addressed).
-Host: the lab host. Branch in both repos: `fix/security-hardening`, author `faycalbaklouti <faycalbaklouti@users.noreply.github.com>`.
+## Patch status
 
-## Commits and patches
+[`qubes-app-u2f.patch`](qubes-app-u2f.patch) and [`qubes-app-linux-usb-proxy.patch`](qubes-app-linux-usb-proxy.patch) were neither changed nor retested in the second review pass on 30 November 2026. They still applied with `git am` on 30 November 2026 ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)). Their fixes are not among the pull requests listed in [docs/submissions.md](../docs/submissions.md) on 18 December 2026. For F5, upstream later merged its own caching of `_serial` as PR #64, commit `b59e15d`. It is on both `main` and `release4.3`, in `qubes-app-linux-usb-proxy` v4.3.8 of 8 December 2026 ([`verified/` README](verified/README.md)).
 
-| Repo | Base | Commit on fix/security-hardening | Patch |
-|------|------|-----------------------------------|-------|
-| qubes-app-u2f | c3e581b | 6199b24591c5c7f018efa762de243df8fa0365b4 | /srv/qubes-lab/patches/qubes-app-u2f.patch |
-| qubes-app-linux-usb-proxy | e15ab90 | 01acd24825194f5b4452a2e12ad69b26853fbb9d | /srv/qubes-lab/patches/qubes-app-linux-usb-proxy.patch |
+## What was tested
 
-Each patch is `git diff HEAD~1`, and `git apply --check -R` passes against the committed tree.
+Both fixes are commits on the branch `fix/security-hardening` by `faycalbaklouti <faycalbaklouti@users.noreply.github.com>`, on the lab host. Each patch is `git diff HEAD~1`, and `git apply --check -R` passes against the committed tree.
 
-## Fixes
+- qubes-app-u2f: commit `6199b24591c5c7f018efa762de243df8fa0365b4` on base `c3e581b`
+- qubes-app-linux-usb-proxy: commit `01acd24825194f5b4452a2e12ad69b26853fbb9d` on base `e15ab90`
 
-- **F1** `hidemu.py handle_hid_output`: drop reports with size outside `HID_FRAME_SIZE..UHID_DATA_MAX`, with a warning log. Copy the frame through `CTAPHIDPacket.from_buffer_copy(bytes(data)[size-64:size])` instead of `from_address(addressof(data) + size - 64)`.
-- **F2** `protocol.py RequestWrapper.from_bytes`: the `elif` becomes `if`, so `ctap2-disable` also applies when `ctap1-disable` exists.
-- **F3** `hidemu.py`:
-  - `CTAPHIDChannel.init` raises `INVALID_LENGTH` when `bcnt > MAX_MSG_SIZE`.
-  - `bcnt == 0` completes immediately.
-  - `cont()` calls `self.sync()` on any `CtapError`, so a bad sequence no longer wedges the channel.
-  - `create_new_channel` caps allocated channels at `MAX_CHANNELS = 128` and evicts the oldest (never the broadcast channel).
-- **F4**:
-  - An empty request returns `InvalidRequest(WRONG_DATA)`.
-  - An APDU response shorter than 2 bytes returns `ApduError(WRONG_DATA)`.
-  - `PrintableApduError.__str__` decodes with `errors='replace'`.
-- **F5** `core3ext.py`: the serial goes into `self._serial` instead of overwriting `self._name`.
-- **F6** `qubes.USBDetach` and `usb-import` (`wait_for_attached`, `wait_for_detached`):
-  - `if ! x=$(grep ...); then status=$?` (always 0) becomes `x=$(grep ...) || { status=$?; ... }`.
-  - `[[ ]]` becomes `[ ]`.
-  - USBDetach now exits 1 when the port is missing and 2 on a grep error.
+## The fixes
 
-## Regression tests added
+F1, in `handle_hid_output` of `hidemu.py`: reports whose size is outside `HID_FRAME_SIZE..UHID_DATA_MAX` are dropped, with a warning in the log. The frame is copied through `CTAPHIDPacket.from_buffer_copy(bytes(data)[size-64:size])` instead of `from_address(addressof(data) + size - 64)`.
 
-- qubes-app-u2f `qubesctap/tests/test_hidemu.py`:
-  - `test_handle_hid_output_rejects_bad_report_size[0,1,63,4097]` (F1)
-  - `test_handle_hid_output_accepts_valid_report_size[64,65]` (F1 controls)
-  - `test_zero_length_message_completes_and_channel_reusable`, `test_oversize_bcnt_rejected_and_channel_reusable`, `test_invalid_seq_resets_channel`, `test_channel_table_is_bounded` (F3)
+F2, in `RequestWrapper.from_bytes` of `protocol.py`: the `elif` becomes `if`, so `ctap2-disable` also applies when `ctap1-disable` exists.
 
-  The F1 test places the event's `data` array 64 bytes into a larger buffer the test owns, so the pre-fix out-of-bounds read is deterministic. Scheduled coroutines are collected and awaited explicitly, with no sleeps.
-- qubes-app-u2f `qubesctap/tests/test_protocol.py`:
-  - `test_from_bytes_honours_disable_files` over all 4 combinations (F2)
-  - `test_request_wrapper_rejects_empty_request`, `test_apdu_response_wrapper_malformed[b'', b'\x90', b'\xff\x6f\x00']`, `test_printable_apdu_error_non_utf8_data` (F4)
-- qubes-app-linux-usb-proxy `qubesusbproxy/tests.py`:
-  - `TC_30...test_100_device_name_and_serial_cached` (F5)
-  - New `TC_40_USBProxy_scripts` (F6, registered in `list_unit_tests`). It runs the real script code under `dash` against a temporary fake sysfs tree: USBDetach with `/sys/` and `/var/run/` rebased into a tmpdir, and the `wait_for_*` functions extracted from usb-import.
+F3, in `hidemu.py`:
+
+- `CTAPHIDChannel.init` raises `INVALID_LENGTH` when `bcnt > MAX_MSG_SIZE`.
+- `bcnt == 0` completes immediately.
+- `cont()` calls `self.sync()` on any `CtapError`, so a bad sequence no longer wedges the channel.
+- `create_new_channel` caps the allocated channels at `MAX_CHANNELS = 128` and evicts the oldest, never the broadcast channel.
+
+F4:
+
+- An empty request returns `InvalidRequest(WRONG_DATA)`.
+- An APDU response shorter than 2 bytes returns `ApduError(WRONG_DATA)`.
+- `PrintableApduError.__str__` decodes with `errors='replace'`.
+
+F5, in `core3ext.py`: the serial goes into `self._serial` instead of overwriting `self._name`.
+
+F6, in `qubes.USBDetach` and in `wait_for_attached` and `wait_for_detached` of `usb-import`:
+
+- `if ! x=$(grep ...); then status=$?`, where the status is always 0, becomes `x=$(grep ...) || { status=$?; ... }`.
+- `[[ ]]` becomes `[ ]`.
+- USBDetach now exits 1 when the port is missing and 2 on a grep error.
+
+## New regression tests
+
+In `qubesctap/tests/test_hidemu.py` of qubes-app-u2f:
+
+- `test_handle_hid_output_rejects_bad_report_size[0,1,63,4097]` (F1)
+- `test_handle_hid_output_accepts_valid_report_size[64,65]` (F1 controls)
+- `test_zero_length_message_completes_and_channel_reusable`, `test_oversize_bcnt_rejected_and_channel_reusable`, `test_invalid_seq_resets_channel` and `test_channel_table_is_bounded` (F3)
+
+The F1 test puts the event's `data` array 64 bytes into its own larger buffer, making the pre-fix out-of-bounds read deterministic. Scheduled coroutines are collected and awaited explicitly, with no sleeps.
+
+In `qubesctap/tests/test_protocol.py` of qubes-app-u2f:
+
+- `test_from_bytes_honours_disable_files` over all 4 combinations (F2)
+- `test_request_wrapper_rejects_empty_request`, `test_apdu_response_wrapper_malformed[b'', b'\x90', b'\xff\x6f\x00']` and `test_printable_apdu_error_non_utf8_data` (F4)
+
+In `qubesusbproxy/tests.py` of qubes-app-linux-usb-proxy:
+
+- `TC_30...test_100_device_name_and_serial_cached` (F5)
+- The new `TC_40_USBProxy_scripts` (F6), registered in `list_unit_tests`. It runs the real script code under `dash` against a temporary fake sysfs tree: USBDetach with `/sys/` and `/var/run/` rebased into a temporary directory, and the `wait_for_*` functions taken out of usb-import.
 
 ## Test environment
 
-- Python test deps installed into `/srv/qubes-lab/.venv` only: `fido2==1.2.0`, `pytest-asyncio`, `lxml`, `jinja2`, `docutils`, `pyyaml`, `setuptools` (provides `distutils` for qubes.tests).
-- The system `python3-libvirt` 10.0.0 bindings are exposed to the venv through symlinks in `/srv/qubes-lab/.venv/libvirt-shim` plus a `system-libvirt.pth`. A pip build of `libvirt-python` was not possible because the libvirt dev headers are missing.
-- usb-proxy tests run with `PYTHONPATH=.:../qubes-core-admin:../qubes-core-qrexec`. u2f tests run with `PYTHONPATH=.`.
-- No C sources exist in either repo, so no gcc/ASan build applies.
+Python test dependencies were installed only in a lab virtual environment: `fido2==1.2.0`, `pytest-asyncio`, `lxml`, `jinja2`, `docutils`, `pyyaml` and `setuptools`, which provides `distutils` for qubes.tests. The system bindings of `python3-libvirt` 10.0.0 were exposed to that environment through symlinks in a `libvirt-shim` folder plus a `system-libvirt.pth`. Missing libvirt development headers prevented a pip build of `libvirt-python`.
 
-## Pre-fix failures (new tests on unpatched HEAD)
+The usb-proxy tests run with `PYTHONPATH=.:../qubes-core-admin:../qubes-core-qrexec`, and the u2f tests with `PYTHONPATH=.`. Neither repository has C sources, so no gcc or ASan build applies.
 
-### qubes-app-u2f @ c3e581b (14 failed, 5 controls passed)
+## Runs before the fix
+
+The new tests ran on the unpatched HEAD.
+
+<details>
+<summary>qubes-app-u2f at c3e581b: 14 failed, 5 controls passed</summary>
+
 ```
 c3e581b
 FFFF..FFFF...FFFFFF                                                      [100%]
@@ -129,7 +144,11 @@ FAILED qubesctap/tests/test_protocol.py::test_printable_apdu_error_non_utf8_data
 14 failed, 5 passed, 73 deselected in 0.07s
 ```
 
-### qubes-app-linux-usb-proxy @ e15ab90 (5 failed, 1 control passed)
+</details>
+
+<details>
+<summary>qubes-app-linux-usb-proxy at e15ab90: 5 failed, 1 control passed</summary>
+
 ```
 e15ab90
 FFF.FF                                                                   [100%]
@@ -158,9 +177,15 @@ FAILED qubesusbproxy/tests.py::TC_40_USBProxy_scripts::test_012_usb_import_wait_
 5 failed, 1 passed, 29 deselected in 0.46s
 ```
 
-## Post-fix results (committed trees)
+</details>
 
-### qubes-app-u2f @ 6199b24
+## Runs after the fix
+
+Tests used the committed trees.
+
+<details>
+<summary>qubes-app-u2f at 6199b24</summary>
+
 ```
 $ pytest -q <new regression tests>
 19 passed, 73 deselected
@@ -168,7 +193,11 @@ $ pytest -q qubesctap/tests          # full suite (baseline before change: 73 pa
 92 passed in 1.15s
 ```
 
-### qubes-app-linux-usb-proxy @ 01acd24
+</details>
+
+<details>
+<summary>qubes-app-linux-usb-proxy at 01acd24</summary>
+
 ```
 01acd24
 qubesusbproxy/tests.py::TC_30_USBProxy_core3::test_010_on_qdb_change_multiple_assignments_including_full PASSED [  5%]
@@ -195,13 +224,20 @@ sh -n / dash -n OK: qubes-rpc/qubes.USBDetach
 sh -n / dash -n OK: src/usb-import
 ```
 
-The full `tests.py` run reports `3 failed, 18 passed, 14 skipped`. All 18 runnable unit tests pass (TC_30 12 existing + 1 new, TC_40 5 new). The other results are the same before and after the change and are unrelated to it:
-- The 3 failures are `TC_00_USBProxy`. These are live-VM `qubes.tests.extra.ExtraTestCase` tests that need a Qubes dom0 template; with `template` unset they fail in `setUp` with `TypeError: argument of type 'NoneType' is not iterable`, identically on the unpatched baseline.
+</details>
+
+The full `tests.py` run reports `3 failed, 18 passed, 14 skipped`. All 18 unit tests that can run pass: 12 existing and 1 new in TC_30, and 5 new in TC_40. The unrelated failures and skips predate the change:
+
+- The 3 failures are `TC_00_USBProxy`. These are live-VM tests (`qubes.tests.extra.ExtraTestCase`) that need a Qubes dom0 template. With `template` unset, they fail in `setUp` with `TypeError: argument of type 'NoneType' is not iterable`, the same way on the unpatched baseline.
 - The 14 skips are `TC_20_USBProxy_core3`, skipped as "outside dom0".
 
 ## Static checks
 
-- `sh -n` and `dash -n` pass on `qubes-rpc/qubes.USBDetach` and `src/usb-import`. No `[[` remains in either file.
-- `git diff --check` is clean in both repos.
-- `mypy` on the changed u2f modules reports no issues.
-- pyflakes is clean on the changed usb-proxy files. The single pyflakes note on u2f (`hidemu.py:34 'fido2.ctap1.APDU' imported but unused`, already `pylint: disable`d) predates this change.
+- `sh -n` and `dash -n` pass on `qubes-rpc/qubes.USBDetach` and `src/usb-import`, and no `[[` remains in either file.
+- `git diff --check` is clean in both repositories.
+- `mypy` reports no issues on the changed u2f modules.
+- pyflakes is clean on the changed usb-proxy files. Its single note on u2f predates this change: `hidemu.py:34 'fido2.ctap1.APDU' imported but unused`, which already has a `pylint: disable`.
+
+Models used: text of this page rewritten by Claude Opus 5.5 from the earlier version. Review by GPT 6.3 Astra.
+
+Written with AI assistance.
