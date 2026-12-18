@@ -1071,3 +1071,5 @@
 - 2026-12-18 11:23 UTC opened https://github.com/QubesOS/qubes-core-admin/pull/1048 (head 9e6866f3364e, tree 7ad3a99c1be1) (post_apply, verdict REV-1438-MARMAREK-INTEG-pr.json)
 - 2026-12-18 11:26 UTC posted the reply https://github.com/QubesOS/qubes-linux-kernel/pull/1438#issuecomment-7838986248 (post_apply, verdict REV-1438-MARMAREK-INTEG-reply.json)
 - 2026-12-18 12:35 UTC posted the comment https://github.com/QubesOS/qubes-core-admin/pull/1045#issuecomment-7840516130 (post_apply, verdict REV-1045-BEN-20261218-reply.json)
+- 2026-12-18 13:28 UTC opened https://github.com/QubesOS/qubes-core-admin/pull/1049 (head 0056e867ac50, tree 2b2ce247b1ef) (post_apply, verdict PERF-QUBESD-START-MORE-netvmloop.json)
+- 2026-12-18 13:48 UTC https://github.com/QubesOS/qubes-core-admin/pull/1049: set the body (resubmit_apply, verdict PERF-QUBESD-START-MORE-netvmloop-tables.json)

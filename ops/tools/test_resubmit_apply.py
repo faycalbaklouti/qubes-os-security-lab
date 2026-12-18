@@ -19,6 +19,12 @@ BODY = "Fixes the thing.\n\nModels used: patch by Claude Fable 5.2, text by Clau
 REPLY = ("I moved the check into the existing helper, as you suggested.\n\n"
          "Written with AI assistance (patch by Claude Fable 5.2, text by Claude Fable 5.2).\n")
 REPLY_SHA = hashlib.sha256(REPLY.encode()).hexdigest()
+BEN = ("Ben Grande", "ben@example.invalid")
+BEN_ENV = {"GIT_AUTHOR_NAME": BEN[0], "GIT_AUTHOR_EMAIL": BEN[1], "GIT_COMMITTER_NAME": BEN[0],
+           "GIT_COMMITTER_EMAIL": BEN[1], "GIT_AUTHOR_DATE": "1700000000 +0100"}
+US_COMMITTER = {"GIT_COMMITTER_NAME": US[0], "GIT_COMMITTER_EMAIL": US[1]}
+CARRIED_FROM = "QubesOS/r#855"
+CARRY = {"carried_commits": {"a" * 40: "b" * 40}, "carried_from": CARRIED_FROM}
 
 
 def iso(delta_hours=0):
@@ -188,9 +194,10 @@ def env(tmp_path, gpg_key, monkeypatch):
 
     ctx = type("Ctx", (), {})()
     ctx.__dict__.update(tmp=tmp_path, queue=queue, stub=stub, fork=fork, work=work, old_head=old_head,
-                        new_head=new_head, tree=tree, bundle=bundle, argvs=argvs, fpr=fpr, checker=checker)
+                        new_head=new_head, tree=tree, bundle=bundle, argvs=argvs, fpr=fpr, checker=checker,
+                        upstream=upstream)
 
-    def write_item(kind="pr-revision", title_file=False, reply=False, **verdict_over):
+    def write_item(kind="pr-revision", title_file=False, reply=False, item_over=None, **verdict_over):
         item = {"id": "T-1", "kind": kind, "target": "QubesOS/r#1", "not_before": "",
                 "body_file": str(tmp_path / "body.md"), "planned": [bundle] if kind == "pr-revision" else []}
         if reply:
@@ -205,11 +212,15 @@ def env(tmp_path, gpg_key, monkeypatch):
             (tmp_path / "title.txt").write_text(TITLE + "\n")
             item["title_file"] = str(tmp_path / "title.txt")
             title = TITLE
+        item.update(item_over or {})
         verdict = {"decision": "post", "reason": "ok", "tree_hash": tree if kind == "pr-revision" else None,
                    "body_sha256": hashlib.sha256(BODY.encode()).hexdigest(), "title": title,
                    "pr_head_seen": old_head, "last_other_activity_seen": "", "checked_at": iso(),
-                   "judge_model": "test"}
+                   "judge_model": "anthropic/claude-opus-5-5"}
         verdict.update(verdict_over)
+        for d in (item, verdict):
+            for k in [k for k, v in d.items() if v is None]:
+                del d[k]
         (queue / "items" / "T-1.json").write_text(json.dumps(item))
         (queue / "verdicts" / "T-1.json").write_text(json.dumps(verdict))
     ctx.write_item = write_item
@@ -420,12 +431,17 @@ def test_mechanical_text_checks(env, body, title_ok, reason):
     ({"body_sha256": "0" * 64}, "body sha256"),
     ({"title": "something else [bug:low]"}, "title file"),
     ({"tree_hash": "1" * 40}, "verdict tree"),
+    ({"judge_model": None}, "verdict without judge_model"),
+    ({"judge_model": ""}, "verdict without judge_model"),
+    ({"judge_model": "ai-gateway/gemini/gemini-4-neon"}, "'ai-gateway/gemini/gemini-4-neon' is not a Claude model"),
+    ({"judge_model": ["anthropic/claude-opus-5-5"]}, "['anthropic/claude-opus-5-5'] is not a Claude model"),
 ])
 def test_step1_refusals_write_nothing(env, over, msg, capsys):
     env.write_item(title_file=True, **over)
     assert ra.main(["T-1"]) == 2
     assert msg in capsys.readouterr().err
     assert not os.listdir(env.queue / "held") and not os.listdir(env.queue / "done")
+    assert not env.stub.requests
     assert_released(env)
 
 
@@ -467,6 +483,188 @@ def test_not_verified_on_github_after_push_holds_before_patch(env):
     text = held_text(env)
     assert "not show commit" in text and "pushed " in text
     assert env.stub.pr["body"] != BODY
+
+
+def ben_pr(ctx):
+    """Push two commits by Ben, signed with the scratch key as his, on top of main as pull request 855 of upstream."""
+    w = ctx.work
+    sh("git", "checkout", "-q", "-b", "ben", "main", cwd=w)
+    ctx.originals = []
+    for msg in ("libvirt device node cache", "pci device cache"):
+        with open(os.path.join(w, msg.split()[0] + ".txt"), "w") as f:
+            f.write(msg + "\n")
+        sh("git", "add", "-A", cwd=w)
+        sh("git", "commit", "-q", "-S" + ctx.fpr, "-m", msg, "-m", "Body line.", cwd=w, env=BEN_ENV)
+        ctx.originals.append(sh("git", "rev-parse", "HEAD", cwd=w))
+    push_pr(ctx)
+
+
+def push_pr(ctx):
+    sh("git", "push", "-q", "-f", ctx.upstream, "ben:refs/pull/855/head", cwd=ctx.work)
+
+
+def copy_of(w, original, *commit_args):
+    """Commit what is staged as our copy of original, with its message and author (git commit -C)."""
+    sh("git", "commit", "-q", "--allow-empty", "-C", original, *commit_args, cwd=w, env=US_COMMITTER)
+    return sh("git", "rev-parse", "HEAD", cwd=w)
+
+
+def rebundle(ctx, build):
+    """Rebundle the revision as our first new commit, the copies that build(work) commits and returns, then our
+    second new commit."""
+    w = ctx.work
+    sh("git", "checkout", "-q", "-b", "carry", "main", cwd=w)
+    commit(w, "first new commit")
+    copies = build(w)
+    ctx.new_head = commit(w, "second new commit")
+    ctx.tree = sh("git", "rev-parse", "HEAD^{tree}", cwd=w)
+    sh("git", "bundle", "create", "-q", ctx.bundle, "main..carry", cwd=w)
+    return copies
+
+
+def carry_bundle(ctx, *commit_args, change=None):
+    """Rebundle with Ben's two commits rebased by us and return the copies; commit_args and change, new content for
+    the file that Ben's first commit adds, make the first copy differ from its original."""
+    def build(w):
+        sh("git", "cherry-pick", "--no-commit", ctx.originals[0], cwd=w)
+        if change is not None:
+            with open(os.path.join(w, "libvirt.txt"), "w", newline="") as f:
+                f.write(change)
+            sh("git", "add", "-A", cwd=w)
+        copies = [copy_of(w, ctx.originals[0], *commit_args)]
+        sh("git", "cherry-pick", "--no-commit", ctx.originals[1], cwd=w)
+        return copies + [copy_of(w, ctx.originals[1])]
+    return rebundle(ctx, build)
+
+
+def write_carried(ctx, carried, source=CARRIED_FROM):
+    """Queue the revision of the current bundle, naming carried (copy: original) from source; None names none."""
+    over = {"carried_commits": carried, "carried_from": source if carried else None}
+    ctx.write_item(item_over=dict(over, head_commit=ctx.new_head, tree_hash=ctx.tree), tree_hash=ctx.tree, **over)
+
+
+def test_revision_carries_listed_foreign_commits_with_their_authors_kept(env):
+    ben_pr(env)
+    write_carried(env, dict(zip(carry_bundle(env), env.originals)))
+    assert ra.main(["T-1"]) == 0
+    head = fork_head(env)
+    assert sh("git", "-C", env.fork, "rev-parse", head + "^{tree}") == env.tree
+    assert sh("git", "-C", env.fork, "rev-parse", head + "~4") == sh("git", "-C", env.fork, "rev-parse", "main")
+    log = sh("git", "-C", env.fork, "log", "--format=%G?|%an|%ae|%ad|%cn|%ce|%s", "--date=raw", "-4", head)
+    rows = [(US, "second new commit"), (BEN, "pci device cache"), (BEN, "libvirt device node cache"),
+            (US, "first new commit")]
+    assert log.splitlines() == ["G|%s|%s|1700000000 +0100|%s|%s|%s" % (*who, *US, s) for who, s in rows]
+    carried = sh("git", "-C", env.fork, "rev-parse", head + "~2", head + "~1").split()
+    done = (env.queue / "done" / "T-1.md").read_text()
+    assert [ln for ln in done.splitlines() if all(x in ln for x in [CARRIED_FROM, *carried, *env.originals])]
+    assert_released(env)
+
+
+@pytest.mark.parametrize("listed", [0, 1])
+def test_revision_still_holds_an_unlisted_foreign_commit(env, listed):
+    ben_pr(env)
+    copies = carry_bundle(env)
+    write_carried(env, dict(zip(copies[:listed], env.originals)) or None)
+    assert ra.main(["T-1"]) == 1
+    assert ("commit %s is authored by Ben Grande <ben@example.invalid>, not by us; not re-signing it" % copies[listed]
+            in held_text(env))
+    assert fork_head(env) == env.old_head and env.stub.pr["body"] != BODY
+
+
+PATCH_DIFFERS = "(git patch-id --verbatim differs)"
+
+
+@pytest.mark.parametrize("commit_args, change, reason", [
+    (["--author=B. Grande <ben@example.invalid>"], None, "has author B. Grande <ben@example.invalid>"),
+    (["--author=Ben Grande <email>"], None, "has author Ben Grande <email>"),
+    (["--date=1700000060 +0100"], None, "has author Ben Grande <ben@example.invalid> 1700000060 +0100"),
+    (["--trailer", "Signed-off-by: %s <%s>" % BEN], None, "has another commit message than its original"),
+    ([], "libvirt device node cache, changed on the way\n", PATCH_DIFFERS),
+    ([], "libvirt  device node cache\n", PATCH_DIFFERS),
+], ids=["name", "email", "date", "message", "content", "spacing"])
+def test_revision_holds_a_carried_commit_unlike_its_original(env, commit_args, change, reason):
+    ben_pr(env)
+    write_carried(env, dict(zip(carry_bundle(env, *commit_args, change=change), env.originals)))
+    assert ra.main(["T-1"]) == 1
+    assert reason in held_text(env)
+    assert fork_head(env) == env.old_head and env.stub.pr["body"] != BODY
+
+
+@pytest.mark.parametrize("tail, reason", [("merge", "has 2 parents; only a one-parent commit is carried"),
+                                          ("empty", "makes no change; only a change is carried")])
+def test_revision_holds_a_carried_commit_without_a_change_of_its_own(env, tail, reason):
+    ben_pr(env)
+    w = env.work
+    if tail == "merge":
+        sh("git", "checkout", "-q", "-b", "side", "main", cwd=w)
+        commit(w, "side change", who=BEN)
+        sh("git", "checkout", "-q", "ben", cwd=w)
+        sh("git", "merge", "-q", "--no-ff", "-m", "Merge side", "side", cwd=w, env=BEN_ENV)
+    else:
+        sh("git", "commit", "-q", "--allow-empty", "-m", "Nothing yet", cwd=w, env=BEN_ENV)
+    original = sh("git", "rev-parse", "HEAD", cwd=w)
+    push_pr(env)
+    write_carried(env, dict.fromkeys(rebundle(env, lambda w: [copy_of(w, original)]), original))
+    assert ra.main(["T-1"]) == 1
+    assert reason in held_text(env)
+    assert fork_head(env) == env.old_head and env.stub.pr["body"] != BODY
+
+
+def test_revision_holds_a_carried_commit_already_on_the_base_branch(env):
+    w, dev = env.work, ("Upstream Dev", "dev@example.invalid")
+    sh("git", "checkout", "-q", "main", cwd=w)
+    reverted = commit(w, "feature commit", who=dev)
+    sh("git", "revert", "--no-edit", reverted, cwd=w,
+       env=dict(US_COMMITTER, GIT_AUTHOR_NAME=dev[0], GIT_AUTHOR_EMAIL=dev[1]))
+    sh("git", "push", "-q", env.upstream, "main", cwd=w)
+    ben_pr(env)
+
+    def build(w):
+        sh("git", "cherry-pick", "--no-commit", reverted, cwd=w)
+        return [copy_of(w, reverted)]
+    write_carried(env, dict.fromkeys(rebundle(env, build), reverted))
+    assert ra.main(["T-1"]) == 1
+    assert "the original %s of carried commit" % reverted in held_text(env)
+    assert "is already on main" in held_text(env)
+    assert fork_head(env) == env.old_head and env.stub.pr["body"] != BODY
+
+
+@pytest.mark.parametrize("rebundle_first, listed, source, reason", [
+    (False, [("orig1", "orig1")], CARRIED_FROM, "is not one of the 2 commits between main and the bundle head"),
+    (False, [("head", "head")], CARRIED_FROM, "is authored by us; only someone else's commit is carried"),
+    (True, [("copy1", "orig1"), ("copy2", "orig2")], "QubesOS/r#856", "cannot fetch QubesOS/r#856"),
+    (True, [("copy1", "copy1"), ("copy2", "orig2")], CARRIED_FROM, "is not in QubesOS/r#855"),
+])
+def test_revision_holds_a_wrongly_listed_carried_commit(env, rebundle_first, listed, source, reason):
+    ben_pr(env)
+    named = {"orig1": env.originals[0], "orig2": env.originals[1], "head": env.new_head}
+    if rebundle_first:
+        named.update(zip(("copy1", "copy2"), carry_bundle(env)))
+    write_carried(env, {named[c]: named[o] for c, o in listed}, source)
+    assert ra.main(["T-1"]) == 1
+    assert reason in held_text(env)
+    assert fork_head(env) == env.old_head and env.stub.pr["body"] != BODY
+
+
+@pytest.mark.parametrize("item_carry, verdict_carry, msg", [
+    (CARRY, {}, "item carried_commits"),
+    (CARRY, dict(CARRY, carried_from="QubesOS/r#856"), "item carried_from"),
+    *[(c, c, msg) for c, msg in [
+        (dict(CARRY, carried_from="other/r#855"), "is not a pull request of QubesOS/r"),
+        (dict(CARRY, carried_from=CARRIED_FROM + "x"), "is not a pull request"),
+        ({"carried_from": CARRIED_FROM}, "as full commit IDs"),
+        (dict(CARRY, carried_commits={"a" * 12: "b" * 40}), "as full commit IDs"),
+        (dict(CARRY, carried_commits=["a" * 40]), "as full commit IDs"),
+        (dict(CARRY, carried_commits={"a" * 40: "b" * 40, "c" * 40: "b" * 40}), "to the same original"),
+    ]],
+])
+def test_malformed_carried_commits_refuse(env, capsys, item_carry, verdict_carry, msg):
+    env.write_item(item_over=item_carry, **verdict_carry)
+    assert ra.main(["T-1"]) == 2
+    assert msg in capsys.readouterr().err
+    assert not os.listdir(env.queue / "held") and not os.listdir(env.queue / "done")
+    assert fork_head(env) == env.old_head and not env.stub.requests
+    assert_released(env)
 
 
 @pytest.mark.parametrize("failing", ["patch_fail", "comment_fail"])

@@ -90,16 +90,14 @@ class Poster(Applier):
             raise Refused("kind %r is not one this tool applies (%s)" % (self.kind, ", ".join(KINDS)))
         if v.get("decision") != "post":
             raise Refused("verdict decision is %r: %s" % (v.get("decision"), v.get("reason", "")))
-        for key in ("reason", "checked_at", "judge_model", "target", "body_file", "body_sha256"):
+        for key in ("reason", "checked_at", "target", "body_file", "body_sha256"):
             if not v.get(key):
                 raise Refused("verdict without %s" % key)
         try:
             parse_time(v["checked_at"])
         except ValueError:
             raise Refused("verdict checked_at %r is not an ISO time" % v["checked_at"])
-        if "claude" not in v["judge_model"].lower():
-            raise Refused("verdict judge_model %r is not a Claude model; a judge on a fallback model may not "
-                          "approve posting" % v["judge_model"])
+        self.step1_judge_model()
 
         numbered = self.kind in ("comment", "reply", "comment-edit", "issue-edit", "close-with-comment")
         m = re.fullmatch(r"([\w.-]+)/([\w.-]+)(#\d+)?", v["target"])
@@ -233,23 +231,7 @@ class Poster(Applier):
         if len(bundles) != 1:
             raise Refused("new-pr item needs exactly one .bundle in planned, has %d" % len(bundles))
         self.bundle_path = bundles[0]
-        # Someone else's commits that the bundle carries rebased, each mapped to its original in carried_from, a pull
-        # request of the target (17 Dec: ben-grande asked for two of his #855 commits in our core-admin PR).
-        for key in ("carried_commits", "carried_from"):
-            if it.get(key) != v.get(key):
-                raise Refused("item %s %r differs from the verdict's %r" % (key, it.get(key), v.get(key)))
-        carried, source = v.get("carried_commits"), v.get("carried_from")
-        self.carried = {}
-        if carried is not None or source is not None:
-            m = re.fullmatch(r"([\w.-]+/[\w.-]+)#([1-9][0-9]*)", source) if isinstance(source, str) else None
-            if not m or m.group(1).lower() != self.slug.lower():
-                raise Refused("carried_from %r is not a pull request of %s" % (source, self.slug))
-            if not isinstance(carried, dict) or not carried or not all(
-                    isinstance(c, str) and re.fullmatch(r"[0-9a-f]{40}", c) for pair in carried.items() for c in pair):
-                raise Refused("carried_commits must map each carried commit to its original, as full commit IDs")
-            if len(set(carried.values())) != len(carried):
-                raise Refused("carried_commits maps two carried commits to the same original")
-            self.carried, self.carried_ref = carried, "refs/pull/%s/head" % m.group(2)
+        self.step1_carried()
 
     def api_optional(self, path):
         try:
@@ -427,7 +409,7 @@ class Poster(Applier):
         if self.git("rev-parse", "refs/bundle/head^{tree}") != self.verdict["tree_hash"]:
             raise Hold("bundle head tree differs from the verdict's %s" % self.verdict["tree_hash"])
         if self.carried:
-            self.check_carried(commits, base_ref)
+            self.check_carried(commits, base_ref, self.upstream["clone_url"], self.base_branch)
         mapping = {}
         for old in commits:
             fields = self.git("log", "-1", "--date=raw", "--format=%P%x00%an%x00%ae%x00%ad", old).split("\x00")
@@ -454,57 +436,9 @@ class Poster(Applier):
                 raise Hold("commit %s: signature status %s by %r, expected a good signature by %s"
                            % (c, status, key, self.cfg.key))
         # Before the rebuilt step: apply() reads a last step starting "rebuilt " as nothing live yet.
-        carried = [c for c in commits if c in self.carried]
-        if carried:
-            self.done_steps.append("carried %d commit(s) by others from %s, authors kept, signed by us as committer: %s"
-                                   % (len(carried), self.verdict["carried_from"], ", ".join(
-                                       "%s (original %s)" % (mapping[c], self.carried[c]) for c in carried)))
+        self.note_carried(mapping)
         self.done_steps.append("rebuilt %d signed commit(s) locally, head %s, tree %s"
                                % (len(self.new_commits), self.new_head, self.verdict["tree_hash"]))
-
-    def check_carried(self, commits, base_ref):
-        """Hold unless each carried commit is someone else's commit of the range with the author, author date, message
-        and exact patch of its original: a one-parent commit of the pull request carried_from that isn't on base_ref."""
-        source = self.verdict["carried_from"]
-        for copy in self.carried:
-            if copy not in commits:
-                raise Hold("carried commit %s is not one of the %d commits between %s and the bundle head"
-                           % (copy, len(commits), self.base_branch))
-            if self.git("log", "-1", "--format=%ae", copy) == self.cfg.email:
-                raise Hold("carried commit %s is authored by us; only someone else's commit is carried" % copy)
-        p = self.git("fetch", "-q", "--no-tags", self.upstream["clone_url"], "+%s:refs/carried/head" % self.carried_ref,
-                     check=False, net=True)
-        if p.returncode != 0:
-            raise Hold("cannot fetch %s (%s of %s): %s" % (source, self.carried_ref, self.slug,
-                                                          self.redact(p.stderr.decode(errors="replace"))[-500:]))
-        for copy, original in self.carried.items():
-            if self.git("merge-base", "--is-ancestor", original, "refs/carried/head", check=False).returncode != 0:
-                raise Hold("the original %s of carried commit %s is not in %s" % (original, copy, source))
-            if self.git("merge-base", "--is-ancestor", original, base_ref, check=False).returncode == 0:
-                raise Hold("the original %s of carried commit %s is already on %s" % (original, copy, self.base_branch))
-            parents = self.git("log", "-1", "--format=%P", original).split()
-            if len(parents) != 1:
-                raise Hold("the original %s of carried commit %s has %d parents; only a one-parent commit is carried"
-                           % (original, copy, len(parents)))
-            authors = [self.run(["git", "-C", self.repo, "log", "-1", "--date=raw", "--format=%an%x00%ae%x00%ad", c])
-                       .stdout.decode(errors="replace").rstrip("\n").split("\x00") for c in (copy, original)]
-            if authors[0] != authors[1]:
-                raise Hold("carried commit %s has author %s <%s> %s, its original %s has %s <%s> %s"
-                           % (copy, *authors[0], original, *authors[1]))
-            messages = [self.run(["git", "-C", self.repo, "cat-file", "commit", c]).stdout.split(b"\n\n", 1)[1]
-                        for c in (copy, original)]
-            if messages[0] != messages[1]:
-                raise Hold("carried commit %s has another commit message than its original %s" % (copy, original))
-            patches = []
-            for c in (copy, original):
-                diff = self.run(["git", "-C", self.repo, "diff-tree", "-p", "--full-index", c]).stdout
-                patches.append(self.run(["git", "-C", self.repo, "patch-id", "--verbatim"],
-                                        input=diff).stdout.split()[:1])
-            if not patches[0]:
-                raise Hold("carried commit %s makes no change; only a change is carried" % copy)
-            if patches[0] != patches[1]:
-                raise Hold("carried commit %s does not make the same change as its original %s "
-                           "(git patch-id --verbatim differs)" % (copy, original))
 
     def ensure_fork(self):
         if self.fork:
