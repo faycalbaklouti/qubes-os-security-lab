@@ -1,0 +1,504 @@
+--- round3/tb-freeze-capture.sh	2026-12-18 15:54:31.871308026 +0000
++++ round4/tb-freeze-capture.sh	2026-12-18 16:20:33.380353843 +0000
+@@ -1,17 +1,17 @@
+ #!/bin/bash
+ # Run as "user" in a terminal of the disposable whose Tor Browser is frozen:
+ #   bash tb-freeze-capture.sh
+-# Needs no root and no ptrace. The script watches the threads for about 5
+-# seconds. It then runs Tor Browser's built-in profiler for 10 seconds and
+-# writes ~/tb-freeze-report.txt: the versions, the main thread's state and
+-# context switches and the CPU time of the five busiest threads during those
+-# first seconds, and the most common main-thread stacks. Stack frames keep only
+-# library offsets, JavaScript locations in the browser's own files and a fixed
+-# list of static Gecko labels; every other frame name becomes <redacted>. The
+-# script checks for new copies of the raw profile for 20 seconds after
+-# requesting the save and deletes them. Tor Browser can write another copy
+-# later if it recovers, so power the disposable off afterwards, and never share
+-# the raw profile.
++# It needs no root and no ptrace, and takes about 40 seconds. It watches the
++# browser's threads for about 5 seconds. Then Tor Browser's built-in profiler
++# records for 10 seconds. The report, ~/tb-freeze-report.txt, lists the
++# versions, the main thread's state and context switches, the CPU times of the
++# five busiest threads and the most common main-thread stacks. Stack frames
++# keep only library offsets, the file names and positions of the browser's own
++# JavaScript, and a fixed list of static Gecko labels. Thread names keep only a
++# fixed list of names seen in Tor Browser 16.0.4. Everything else becomes
++# <redacted>. For 20 seconds after the save request the script deletes every
++# copy of the raw profile. Tor Browser can write another copy later if it
++# recovers, so power the disposable off afterwards. Never share the raw profile.
+ set -u
+ out=~/tb-freeze-report.txt
+ dir=~/.tb/tor-browser/Browser/Downloads
+@@ -24,11 +24,13 @@
+   case ${s%% *} in Z | X) return 1 ;; esac
+   [ "$(cat "/proc/$1/comm" 2>/dev/null)" = firefox.real ]
+ }
+-uptime_cs() {
+-  local u
++# Uptime in hundredths of a second, read in this shell: an interrupt can kill
++# a subshell before the phase it reports is recorded.
++now_cs() {
++  local u=
+   read -r u _ < /proc/uptime
+   u=${u/./}
+-  echo "$((10#$u))"
++  now=$((10#${u:-0}))
+ }
+ 
+ pid=
+@@ -39,11 +41,17 @@
+ prof=$dir/profile_0_$pid.json
+ work=$(mktemp -d ~/.tb-freeze.XXXXXX) || fail "cannot create a temporary folder in $HOME"
+ phase=watch
++now=0
+ saved_at=0
+ deferred=
+ 
+ start() { kill -USR1 "$pid" && phase=recording; }
+-save() { kill -USR2 "$pid" && saved_at=$(uptime_cs) && phase=saving; }
++save() {
++  kill -USR2 "$pid" || return 1
++  phase=saving
++  now_cs
++  saved_at=$now
++}
+ # A signal that arrives while Tor Browser is being signalled waits until the
+ # phase is recorded, so the exit trap knows whether to stop the profiler.
+ critical() {
+@@ -64,7 +72,9 @@
+ # thread still runs. So every copy that appears within 20 s is deleted.
+ remove_profile() {
+   local rc=0
+-  while [ "$phase" = saving ] && [ "$(uptime_cs)" -lt $((saved_at + 2000)) ]; do
++  while [ "$phase" = saving ]; do
++    now_cs
++    [ "$now" -lt $((saved_at + 2000)) ] || break
+     rm -f -- "$prof" || rc=1
+     sleep 1
+   done
+@@ -89,19 +99,19 @@
+ trap 'exit 143' TERM
+ 
+ threads() {
+-  local t s c f
++  local t s f
+   for t in /proc/"$pid"/task/*; do
+     s=$(cat "$t/stat" 2>/dev/null) || continue
+-    c=$(cat "$t/comm" 2>/dev/null) || continue
+     read -r -a f <<< "${s##*) }"
+     [ "${#f[@]}" -ge 13 ] || continue
+-    echo "${t##*/} ${f[0]} ${f[11]} ${f[12]} $c" || return 1
++    echo "${t##*/} ${f[0]} ${f[11]} ${f[12]}" || return 1
+   done
+   return 0
+ }
+ main_status() {
+-  grep -E '^(State|voluntary_ctxt_switches|nonvoluntary_ctxt_switches):' "/proc/$pid/task/$pid/status" 2>/dev/null
+-  return 0
++  local s
++  s=$(grep -E '^(State|voluntary_ctxt_switches|nonvoluntary_ctxt_switches):' "/proc/$pid/task/$pid/status" 2>/dev/null)
++  [ -z "$s" ] || echo "$s"
+ }
+ 
+ printf '%s\n' "tor-browser: $(grep -h '"version"' ~/.tb/tor-browser/Browser/tbb_version.json 2>/dev/null)" \
+@@ -119,10 +129,25 @@
+ sleep 10
+ is_browser "$pid" || fail "Tor Browser ($pid) exited during the capture"
+ critical save || fail "cannot signal Tor Browser ($pid)"
+-python3 - "$prof" "$work" "$(getconf CLK_TCK)" >> "$work/report" <<'PY' || fail "no usable profile"
++python3 - "$prof" "$work" "$(getconf CLK_TCK)" "$pid" >> "$work/report" <<'PY' || fail "no usable profile"
+ import collections, json, os, re, signal, sys, time, zipfile
+ signal.signal(signal.SIGINT, signal.SIG_DFL)
+-prof, work, hz = sys.argv[1], sys.argv[2], int(sys.argv[3])
++prof, work, hz, pid = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
++browser = os.path.expanduser("~/.tb/tor-browser/Browser")
++
++# Names of the parent process's threads in Tor Browser 16.0.4, digits removed
++# (Gecko shortens long names with "~"). Other thread names become <redacted>.
++THREAD_NAMES = {
++    "AsyncSi~lThread", "AudioIP~allback", "AudioIP~ion RPC", "AudioIP~ver RPC", "Backgro~Pool #", "BgIOThr~Pool #",
++    "Cache I/O", "CanvasRenderer", "Compositor", "Cookie", "DOM Worker", "Extensi~dler #", "firefox.real", "FSBroker",
++    "gdbus", "glean.dispatche", "glean.mps", "gmain", "GMPThread", "HTML Parser", "ImageBridgeChld", "ImageIO",
++    "IndexedDB IO #", "IPC I/O Parent", "IPC Launch", "IPDL Background", "JS Watchdog", "MemoryPoller",
++    "Netlink Monitor", "[pango] fontcon", "Permission", "pool-", "pool-spawner", "ProcessHangMon", "QuotaManager IO",
++    "RemoteLzyStream", "Renderer", "SandboxReporter", "Socket Thread", "Softwar~cThread", "sqldb:c~lite #",
++    "sqldb:e~lite #", "sqldb:p~lite #", "StreamTrans #", "SwComposite", "TaskCon~ller #", "Timer", "URL Classifier",
++    "Worker Launcher", "WrGlyph~terizer", "WRRende~ckend#", "WRScene~derLP#", "WRScene~ilder#", "WRWorker#",
++    "WRWorkerLP#",
++}
+ 
+ 
+ def complete_profile(path, tries=60):
+@@ -149,11 +174,20 @@
+     rows = {}
+     with open(os.path.join(work, name)) as f:
+         for line in f:
+-            tid, state, utime, stime, comm = line.rstrip("\n").split(" ", 4)
+-            rows[tid] = (state, int(utime), int(stime), re.sub(r"[^A-Za-z0-9 #~._-]", "?", comm))
++            tid, state, utime, stime = line.split()
++            rows[tid] = (state, int(utime), int(stime))
+     return rows
+ 
+ 
++def thread_name(tid):
++    try:
++        with open("/proc/%s/task/%s/comm" % (pid, tid), "rb") as f:
++            name = f.read().rstrip(b"\n").decode("ascii", "replace")
++    except OSError:
++        return "(exited)"
++    return name if re.sub(r"[0-9]+", "", name) in THREAD_NAMES else "<redacted>"
++
++
+ def status(name):
+     with open(os.path.join(work, name)) as f:
+         return {k: v.strip() for k, v in (line.split(":", 1) for line in f if ":" in line)}
+@@ -170,7 +204,7 @@
+     names = set()
+     for ja in ("omni.ja", "browser/omni.ja"):
+         try:
+-            with zipfile.ZipFile(os.path.join(os.path.expanduser("~/.tb/tor-browser/Browser"), ja)) as z:
++            with zipfile.ZipFile(os.path.join(browser, ja)) as z:
+                 names.update(n.rsplit("/", 1)[-1] for n in z.namelist() if not n.endswith("/"))
+         except (OSError, zipfile.BadZipFile):
+             pass
+@@ -183,14 +217,14 @@
+     change(before, after, "voluntary_ctxt_switches"), change(before, after, "nonvoluntary_ctxt_switches")))
+ t0, t1 = threads("threads-before"), threads("threads-after")
+ used = []
+-for tid, (state, ut, st, comm) in t1.items():
+-    _, ut0, st0, _ = t0.get(tid, ("", 0, 0, ""))
++for tid, (state, ut, st) in t1.items():
++    _, ut0, st0 = t0.get(tid, ("", 0, 0))
+     if ut < ut0 or st < st0:
+         ut0 = st0 = 0
+-    used.append((ut - ut0 + st - st0, tid, state, (ut - ut0) / hz, (st - st0) / hz, comm))
++    used.append((ut - ut0 + st - st0, tid, state, (ut - ut0) / hz, (st - st0) / hz))
+ print("five busiest threads still running after those 5 s (tid, state, user s, system s, name):")
+-for _, tid, state, user_s, sys_s, comm in sorted(used, reverse=True)[:5]:
+-    print("  %s %s %.2f %.2f %s" % (tid, state, user_s, sys_s, comm))
++for _, tid, state, user_s, sys_s in sorted(used, reverse=True)[:5]:
++    print("  %s %s %.2f %.2f %s" % (tid, state, user_s, sys_s, thread_name(tid)))
+ 
+ p = complete_profile(prof)
+ main = [t for t in p.get("threads", [])
+@@ -200,16 +234,17 @@
+ t = main[0]
+ smp, st, ft, strs = t["samples"], t["stackTable"], t["frameTable"], t["stringTable"]
+ cs, sp, sf, fl = smp["schema"]["stack"], st["schema"]["prefix"], st["schema"]["frame"], ft["schema"]["location"]
+-libs = [(l["start"], l["end"], l.get("offset", 0), l["debugName"], l.get("breakpadId", "")) for l in p["libs"]]
+ 
+ # Frame names that may stay in a public report. Native addresses become
+-# library offsets. JavaScript keeps only file and position, and only when the
+-# file is one of the files in the browser's own omni.ja archives, or the
+-# engine's self-hosted or [System Principal] code; a "?" or "#" anywhere in the
+-# name drops the position. Gecko writes JavaScript frames as
+-# "name (file:line:column)[source]", "file:line:column[source]" or
+-# "file[source]". Labels must be on this list of static Gecko labels seen in
+-# Tor Browser 16.0.4. Every other frame name becomes <redacted>.
++# library offsets, for libraries loaded from the system's library folders or
++# the browser's own folder. JavaScript keeps only the file name and position,
++# and only when the file name is one of the files in the browser's omni.ja
++# archives, or for the engine's self-hosted or [System Principal] code; a "?"
++# or "#" anywhere in the frame name drops the position. Gecko writes
++# JavaScript frames as "name (file:line:column)[source]",
++# "file:line:column[source]" or "file[source]". Labels must be on this list
++# of static Gecko labels seen in Tor Browser 16.0.4. Every other frame name
++# becomes <redacted>.
+ LABELS = {
+     "(root)", "XREMain::XRE_main", "PollWrapper", "js::RunScript", "XPCWrappedJS method call",
+     "XPConnect sandbox evaluation", "JSActor receive message", "JSActor message handler",
+@@ -221,28 +256,34 @@
+ }
+ FILES = browser_files()
+ ENGINE = ("self-hosted", "[System Principal]")
++SYSTEM = ("/lib/", "/lib64/", "/usr/lib/", "/usr/lib64/", browser + "/")
+ NATIVE = re.compile(r"0x[0-9a-fA-F]+")
++LIB_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
+ JS_NAMED = re.compile(r".* \((.+?):([0-9]+)(?::([0-9]+))?\)(?:\[[0-9]+\])?", re.S)
+ JS_ANON = re.compile(r"(.+?):([0-9]+)(?::([0-9]+))?(?:\[[0-9]+\])?", re.S)
+ JS_FILE = re.compile(r"(.*?)(?:\[[0-9]+\])?", re.S)
+ OWN = re.compile(r"(?:chrome|resource)://[A-Za-z0-9._~/+-]+")
+ 
+ 
++def lib_name(lib):
++    path, name = lib.get("path", ""), lib.get("debugName", "")
++    known = path.startswith(SYSTEM) or path == name == "linux-vdso.so.1"
++    return name if known and LIB_NAME.fullmatch(name) else "<redacted>"
++
++
++libs = [(l["start"], l["end"], l.get("offset", 0), lib_name(l), l.get("breakpadId", "")) for l in p["libs"]]
++
++
+ def js(s):
+     m = JS_NAMED.fullmatch(s) or JS_ANON.fullmatch(s)
+-    if m:
+-        path, line, col = m.groups()
+-    else:
+-        m = JS_FILE.fullmatch(s)
+-        if not m:
+-            return None
+-        path, line, col = m.group(1), None, None
++    path, line, col = m.groups() if m else (JS_FILE.fullmatch(s).group(1), None, None)
+     path = re.split(r"[?#]", path, maxsplit=1)[0]
+-    if path not in ENGINE and not (OWN.fullmatch(path) and path.rsplit("/", 1)[-1] in FILES):
++    name = path if path in ENGINE else path.rsplit("/", 1)[-1]
++    if path not in ENGINE and not (OWN.fullmatch(path) and name in FILES):
+         return None
+     if "?" in s or "#" in s or not line:
+-        return "js:" + path
+-    return "js:%s:%s" % (path, line) + (":" + col if col else "")
++        return "js:" + name
++    return "js:%s:%s" % (name, line) + (":" + col if col else "")
+ 
+ 
+ def frame(s):
+@@ -250,7 +291,7 @@
+         a = int(s, 16)
+         for lo, hi, off, name, _ in libs:
+             if lo <= a < hi:
+-                return "%s+0x%x" % (name, a - lo + off)
++                return name if name == "<redacted>" else "%s+0x%x" % (name, a - lo + off)
+         return "?"
+     if s in LABELS:
+         return s
+@@ -277,7 +318,7 @@
+ print("libraries:")
+ for lo, hi, off, name, bid in libs:
+     if name.startswith(("libxul", "firefox", "libnspr", "libmozgtk", "libglib", "libgtk", "libgdk", "libX11", "libxcb", "libc.so")):
+-        print("  %s %s" % (name, bid))
++        print("  %s %s" % (name, bid if re.fullmatch(r"[0-9A-Fa-f]+", bid) else "?"))
+ PY
+ remove_profile || fail "could not delete $prof"
+ [ ! -e "$prof" ] || fail "could not delete $prof"
+--- round3/kit_test.py	2026-12-18 15:54:31.871308026 +0000
++++ round4/kit_test.py	2026-12-18 16:21:34.669097480 +0000
+@@ -8,10 +8,12 @@
+ kit with a fresh HOME, which also holds small omni.ja archives standing in for
+ the browser's own files, and checks its exit code, its messages, the report,
+ the exact signals and writes the stand-in saw, and what is left in Downloads.
+-The fixture includes the private strings of the review cases. Two cases stop
+-the kit exactly while it signals the browser, through a kill function given to
+-bash with BASH_ENV. A last case runs tbf_symbolize.py on valid, malformed and
+-path-like names, against a real debug file and a broken one.
++The fixture includes the private strings of the review cases, libraries from
++unexpected folders, and threads with private, multi-line and invalid UTF-8
++names. Three cases stop the kit exactly while it signals the browser or reads
++the clock, through kill and read functions given to bash with BASH_ENV. A last
++case runs tbf_symbolize.py on valid, malformed and path-like names, against a
++real debug file and a broken one.
+ 
+ The stand-in and the kit run under an unused user ID with a clean environment,
+ so the kit's pgrep can't see any other browser on the machine; that needs root.
+@@ -79,12 +81,25 @@
+         os.stat("/")
+ 
+ 
++def named(name):
++    with open("/proc/self/task/%d/comm" % threading.get_native_id(), "wb") as f:
++        f.write(name)
++    while True:
++        end = time.time() + 0.05
++        while time.time() < end:
++            pass
++        time.sleep(0.05)
++
++
+ signal.signal(signal.SIGUSR1, usr1)
+ signal.signal(signal.SIGUSR2, usr2)
+ if mode == "churn":
+     threading.Thread(target=churn, daemon=True).start()
+ if mode == "systime":
+     threading.Thread(target=syscalls, daemon=True).start()
++if mode == "names":
++    for n in (b"PrivateClinic", b"Private\nClinic", b"Clinic\xc3", b"FSBroker1234"):
++        threading.Thread(target=named, args=(n,), daemon=True).start()
+ log.write("ready %.1f\n" % time.time())
+ while not saved.is_set():
+     if mode != "spin":
+@@ -117,9 +132,19 @@
+ KILL_STUB = r'''kill() {
+   builtin kill "$@"
+   local rc=$?
+-  case " $* " in *" -$KIT_TEST_TERM_ON "*) builtin kill -TERM $$ ;; esac
++  case " $* " in
++    *" -$KIT_TEST_TERM_ON "*)
++      if [ "${KIT_TEST_AT:-}" = clock ]; then KIT_TEST_ARMED=1; else builtin kill -TERM $$; fi ;;
++  esac
+   return $rc
+ }
++read() {
++  if [ -n "${KIT_TEST_ARMED:-}" ] && [ "$*" = "-r u _" ]; then
++    KIT_TEST_ARMED=
++    builtin kill -INT -- -$$
++  fi
++  builtin read "$@"
++}
+ '''
+ 
+ OMNI = {"omni.ja": ["modules/", "modules/sessionstore/SessionHistory.sys.mjs", "modules/a.js", "modules/Foo.sys.mjs"],
+@@ -137,18 +162,20 @@
+     ("XPCWrappedJS method call", "XPCWrappedJS method call"),
+     ("PContent::Msg_FlushFOGData", "PContent::Msg_FlushFOGData"),
+     ("collectCommon (resource://gre/modules/sessionstore/SessionHistory.sys.mjs:72:16)[19]",
+-     "js:resource://gre/modules/sessionstore/SessionHistory.sys.mjs:72:16"),
++     "js:SessionHistory.sys.mjs:72:16"),
+     ("updateSessionStoreFromTablistener (resource:///modules/sessionstore/SessionStore.sys.mjs:1896:36)[16]",
+-     "js:resource:///modules/sessionstore/SessionStore.sys.mjs:1896:36"),
+-    ("resource:///modules/sessionstore/SessionSaver.sys.mjs[3]", "js:resource:///modules/sessionstore/SessionSaver.sys.mjs"),
++     "js:SessionStore.sys.mjs:1896:36"),
++    ("resource:///modules/sessionstore/SessionSaver.sys.mjs[3]", "js:SessionSaver.sys.mjs"),
+     ("[System Principal]:1:10[19]", "js:[System Principal]:1:10"),
+     ("ArrayForEach (self-hosted:123:4)[2]", "js:self-hosted:123:4"),
+-    ("get foo (chrome://browser/content/browser.js?query=hidden#frag:12:5)[7]", "js:chrome://browser/content/browser.js"),
+-    ("chrome://browser/content/a.js?port=example:4567", "js:chrome://browser/content/a.js"),
+-    ("chrome://browser/content/b.js#hiddenfrag:12:3[4]", "js:chrome://browser/content/b.js"),
+-    ("chrome://browser/content/b.js?x= (resource://gre/a.js:4567)", "js:resource://gre/a.js"),
++    ("get foo (chrome://browser/content/browser.js?query=hidden#frag:12:5)[7]", "js:browser.js"),
++    ("chrome://browser/content/a.js?port=example:4567", "js:a.js"),
++    ("chrome://browser/content/b.js#hiddenfrag:12:3[4]", "js:b.js"),
++    ("chrome://browser/content/b.js?x= (resource://gre/a.js:4567)", "js:a.js"),
++    ("chrome://browser/content/a.js?x= (resource://gre/PrivateClinic/browser.js:4567)", "js:browser.js"),
++    ("resource://gre/PrivateClinic/modules/Foo.sys.mjs:12:3", "js:Foo.sys.mjs:12:3"),
+     ("secret.onion (self-hosted:1:2)", "js:self-hosted:1:2"),
+-    ("/home/alice (resource://gre/a.js:1:2)", "js:resource://gre/a.js:1:2"),
++    ("/home/alice (resource://gre/a.js:1:2)", "js:a.js:1:2"),
+ ]
+ REDACT = [
+     "HTTPS://UPPERCASE.ONION/secret-path",
+@@ -187,6 +214,7 @@
+     "chrome://browser/content/a.js?x= (resource://gre/PrivateClinic:4567)",
+     "secret\nword",
+     "resource:///modules/",
++    "0x7f3000000010",
+ ]
+ TOKENS = ["secret", "alice", "onion", "hostname", "medical", "clinic", "tax-2026", "wikipedia",
+           "disambiguation", "leaked", "uppercase", "token", "xyz", "private", "underscored",
+@@ -195,7 +223,7 @@
+           "javascript", "blob:", "caf", "eval", "contentprocess", "nsthread", "title", "fake", "word"]
+ 
+ 
+-def profile(samples=True):
++def profile(home, samples=True):
+     strings = []
+     frames, stacks = [], []
+ 
+@@ -223,12 +251,22 @@
+                "stackTable": {"schema": {"prefix": 0, "frame": 1}, "data": [[None, 0]]},
+                "frameTable": {"schema": {"location": 0}, "data": [[0]]},
+                "stringTable": ["contentprocess-secret"]}
+-    libs = [{"start": 0x7f0000000000, "end": 0x7f0001000000, "offset": 0, "debugName": "libxul.so", "breakpadId": "AAAA0"},
+-            {"start": 0x7f1000000000, "end": 0x7f1000400000, "offset": 0, "debugName": "libc.so.6", "breakpadId": "BBBB0"},
+-            {"start": 0x7f2000000000, "end": 0x7f2000100000, "offset": 0x1000, "debugName": "libnonzero.so", "breakpadId": "CCCC0"}]
++    browser = os.path.join(home, ".tb", "tor-browser", "Browser")
++    lib = lambda lo, name, path, bid, off=0: {"start": lo, "end": lo + 0x1000000, "offset": off, "debugName": name,
++                                              "path": path, "breakpadId": bid}
++    libs = [lib(0x7f0000000000, "libxul.so", browser + "/libxul.so", "AAAA0"),
++            lib(0x7f1000000000, "libc.so.6", "/lib/x86_64-linux-gnu/libc.so.6", "BBBB0"),
++            lib(0x7f2000000000, "libnonzero.so", browser + "/libnonzero.so", "CCCC0", 0x1000),
++            lib(0x7f3000000000, "libprivateclinic.so", "/home/alice/lib/libprivateclinic.so", "DDDD0"),
++            lib(0x7f4000000000, "libxul-PrivateClinic.so", "/tmp/libxul-PrivateClinic.so", "EEEE0"),
++            lib(0x7f5000000000, "libgtk-3.so.0", "/usr/lib/x86_64-linux-gnu/libgtk-3.so.0", "Secret-Id")]
+     return json.dumps({"meta": {"version": 31}, "libs": libs, "threads": [content, main]})
+ 
+ 
++def busiest_lines(report):
++    return report.split("still running after those 5 s")[1].splitlines()[1:6]
++
++
+ def check_report(report):
+     problems = []
+     low = report.lower()
+@@ -243,6 +281,9 @@
+         problems.append("%d <redacted> lines, expected %d" % (lines.count("<redacted>"), len(REDACT)))
+     if "main-thread samples: 800" not in lines:
+         problems.append("sample count missing")
++    for want in ("libxul.so AAAA0", "libc.so.6 BBBB0", "libgtk-3.so.0 ?"):
++        if want not in lines:
++            problems.append("library line %r missing" % want)
+     return problems
+ 
+ 
+@@ -255,7 +296,7 @@
+     return False
+ 
+ 
+-def run(name, mode, events, interrupt=None, term_on=None, decoy=False, expect_rc=0, expect_err=None,
++def run(name, mode, events, interrupt=None, term_on=None, at=None, decoy=False, expect_rc=0, expect_err=None,
+         setup=None, samples=True):
+     root = tempfile.mkdtemp(prefix="kit-%s-" % name, dir="/tmp")
+     os.chmod(root, 0o755)
+@@ -274,7 +315,7 @@
+     with open(os.path.join(tb, "application.ini"), "w") as f:
+         f.write("[App]\nVersion=153.9.0\nBuildID=20261207140000\n")
+     with open(os.path.join(home, "profile.json"), "w") as f:
+-        f.write(profile(samples))
++        f.write(profile(home, samples))
+     report_path = os.path.join(home, "tb-freeze-report.txt")
+     earlier = "earlier report\n"
+     if expect_rc and setup != "report-is-directory":
+@@ -300,7 +341,7 @@
+     log_path = os.path.join(root, "standin.log")
+     env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": home, "TMPDIR": tmp,
+            "STANDIN_LOG": log_path}
+-    kit_env = dict(env, BASH_ENV=stub, KIT_TEST_TERM_ON=term_on) if term_on else env
++    kit_env = dict(env, BASH_ENV=stub, KIT_TEST_TERM_ON=term_on, KIT_TEST_AT=at or "") if term_on else env
+     procs = []
+     problems = []
+     out = err = ""
+@@ -361,11 +402,15 @@
+                     problems.append("missing the no-stacks line")
+             else:
+                 problems += check_report(report)
+-            busiest = report.split("still running after those 5 s")[1].splitlines()[1].split()
++            busiest = busiest_lines(report)[0].split()
+             if mode == "spin" and (busiest[0] != str(browser.pid) or float(busiest[2]) < 4):
+                 problems.append("spinning main thread not first: %s" % busiest)
+             if mode == "systime" and (busiest[0] == str(browser.pid) or float(busiest[3]) <= float(busiest[2])):
+                 problems.append("system-call thread not first by user+system time: %s" % busiest)
++            if mode == "names":
++                names = [l.split(None, 4)[-1] for l in busiest_lines(report)]
++                if names.count("<redacted>") != 3 or "FSBroker1234" not in names:
++                    problems.append("thread names %s, expected 3 <redacted> and FSBroker1234" % names)
+             if decoy and procs[0].poll() is not None:
+                 problems.append("decoy was signalled (exit %s)" % procs[0].returncode)
+             if name == "frozen-once":
+@@ -405,8 +450,11 @@
+     with open(os.path.join(root, "demo.c"), "w") as f:
+         f.write("int tbf_demo_function(int x) { return x * 3 + 1; }\n")
+     lib = os.path.join(debug, "libdemo++.so.1")
+-    real = shutil.which("gcc") and subprocess.run(["gcc", "-g", "-O0", "-shared", "-fPIC", "-o", lib,
+-                                                   os.path.join(root, "demo.c")]).returncode == 0
++    gcc = shutil.which("gcc")
++    real = bool(gcc) and subprocess.run([gcc, "-g", "-O0", "-shared", "-fPIC", "-o", lib,
++                                         os.path.join(root, "demo.c")]).returncode == 0
++    if gcc and not real:
++        problems.append("gcc could not build the debug library")
+     off = 0x1001
+     if real:
+         nm = subprocess.run(["nm", lib], capture_output=True, text=True).stdout
+@@ -455,7 +503,8 @@
+     finally:
+         shutil.rmtree(root)
+     print("%-6s %-28s %s" % ("PASS" if not problems else "FAIL", "symbolizer-names-and-output",
+-                             "real debug file checked" if real else "gcc missing: real resolution not checked"))
++                             "real debug file checked" if real else
++                             "gcc failed" if gcc else "gcc missing: real resolution not checked"))
+     for p in problems:
+         print("       " + p)
+     return not problems
+@@ -480,6 +529,7 @@
+         ("system-call-thread", "systime", saved, {}),
+         ("threads-come-and-go", "churn", saved, {}),
+         ("decoy-process-first", "once", saved, {"decoy": True}),
++        ("odd-thread-names", "names", saved, {}),
+         ("no-main-thread-samples", "once", saved, {"samples": False, "expect_err": "no main-thread stacks"}),
+         ("profile-never-complete", "partial", none, {"expect_rc": 1, "expect_err": "no complete profile"}),
+         ("no-profile-written", "none", none, {"expect_rc": 1, "expect_err": "no complete profile"}),
+@@ -496,6 +546,7 @@
+         ("ctrl-c-before-late-write", "late", saved, {"interrupt": "save", "expect_rc": 130}),
+         ("term-while-starting", "once", saved, {"term_on": "USR1", "expect_rc": 143}),
+         ("term-while-saving", "once", saved, {"term_on": "USR2", "expect_rc": 143}),
++        ("int-to-group-at-clock-read", "once", saved, {"term_on": "USR2", "at": "clock", "expect_rc": 130}),
+     ]
+     ok = [run(name, mode, events, **kw) for name, mode, events, kw in cases] + [symbolizer()]
+     print("%d of %d cases passed" % (sum(ok), len(ok)))

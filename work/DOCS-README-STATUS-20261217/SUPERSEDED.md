@@ -1,0 +1,1 @@
+Superseded, not published: DOCS-REFRESH-20261218-1513 brought the same pages to 18 Dec 2026 15:40 UTC and was published at tracker commit d149e8a11. This lane is in no docs or findings queue, so the docs loop never picks it up. Don't publish its docs.patch over the newer pages.

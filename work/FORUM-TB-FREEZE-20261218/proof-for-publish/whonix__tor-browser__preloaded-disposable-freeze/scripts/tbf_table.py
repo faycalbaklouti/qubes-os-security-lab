@@ -1,8 +1,8 @@
 #!/usr/bin/python3
-"""Markdown table of the launches in logs/*.jsonl (the two setup checks
-skipped), one row per batch, with
-the condition each batch changed and the sdwdate clock steps that came after
-the browser had started."""
+"""Markdown table of the launches in logs/*.jsonl (the setup checks in
+sanity*.jsonl skipped), one row per batch, with the condition each batch
+changed and the sdwdate clock steps that came after the browser had started,
+then totals per disposable kind, browser and base template."""
 import glob
 import json
 import os
@@ -30,6 +30,7 @@ CONDITIONS = [
 ]
 TOR_DVMS = {"ws-dvm-tor", "ws-dvm-debug-tor", "ws-dvm-debug-tor-2", "ws-dvm-firefox-esr",
             "ws-dvm-noletterbox", "ws-dvm-nosoftrender"}
+DEBIAN_DVMS = {"debian-dvm"}
 
 
 def condition(label):
@@ -49,6 +50,11 @@ def late_steps(rec):
             if s.get("t") is not None and s["t"] > start and s["delta_s"] < 0]
 
 
+def browser(rec):
+    cls = (((rec.get("detect") or {}).get("window") or {}).get("class") or "")
+    return "Firefox ESR" if "firefox-esr" in cls else "Tor Browser"
+
+
 def span(values):
     lo, hi = min(values), max(values)
     return "%g" % lo if lo == hi else "%g-%g" % (lo, hi)
@@ -57,7 +63,7 @@ def span(values):
 def main(logdir):
     print("| Batch | Condition | Disposable | Network | Pause (s) | Launches | Frozen | sdwdate set the clock back after the browser started |")
     print("|---|---|---|---|---|---|---|---|")
-    totals = {"preloaded": [0, 0], "normal": [0, 0]}
+    totals = {}
     batches = []
     for path in glob.glob(os.path.join(logdir, "*.jsonl")):
         label = os.path.basename(path)[:-6]
@@ -67,11 +73,14 @@ def main(logdir):
     for _, label, recs in sorted(batches):
         mode = "preloaded" if recs[0].get("mode") == "preload" else "normal"
         dvm = recs[0].get("dvm", "")
-        net = "none" if "deb" in dvm else ("Tor" if dvm in TOR_DVMS else "gateway without Tor")
+        net = "none" if dvm in DEBIAN_DVMS else ("Tor" if dvm in TOR_DVMS else "gateway without Tor")
+        base = "Debian 13" if dvm in DEBIAN_DVMS else "Whonix 18"
         valid = [r for r in recs if r.get("verdict") in ("ok", "frozen")]
         frozen = sum(r["verdict"] == "frozen" for r in valid)
-        totals[mode][0] += len(valid)
-        totals[mode][1] += frozen
+        for r in valid:
+            total = totals.setdefault((mode, browser(r), base), [0, 0])
+            total[0] += 1
+            total[1] += r["verdict"] == "frozen"
         pauses = [r["paused_for_s"] for r in recs if r.get("paused_for_s") is not None]
         steps = [late_steps(r) for r in valid]
         stepped = [s for s in steps if s]
@@ -85,8 +94,8 @@ def main(logdir):
             label, condition(label), mode, net, span([round(p) for p in pauses]) if pauses else "-",
             len(valid), frozen, late))
     print()
-    for mode, (n, f) in totals.items():
-        print("TOTAL %s launches=%d frozen=%d" % (mode, n, f))
+    for (mode, name, base), (n, f) in sorted(totals.items(), reverse=True):
+        print("TOTAL %s %s in %s: launches=%d frozen=%d" % (mode, name, base, n, f))
 
 
 if __name__ == "__main__":

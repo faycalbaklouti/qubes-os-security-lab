@@ -33,3 +33,7 @@
 | E2fwd-2 | clock set forward 120 s, 2 s after launch | normal | gateway without Tor | - | 2 | 0 | - |
 | E2fwd-5 | clock set forward 120 s, 5 s after launch | normal | gateway without Tor | - | 2 | 0 | - |
 
+TOTAL preloaded Tor Browser in Whonix 18: launches=69 frozen=0
+TOTAL preloaded Tor Browser in Debian 13: launches=4 frozen=0
+TOTAL preloaded Firefox ESR in Whonix 18: launches=4 frozen=0
+TOTAL normal Tor Browser in Whonix 18: launches=39 frozen=0

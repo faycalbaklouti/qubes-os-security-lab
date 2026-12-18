@@ -1,6 +1,7 @@
 # FORUM-TB-FREEZE-20261218 lane notes
 
 skills loaded: qubes-code-quality qubes-description-quality clear-human-communication 2026-12-18T09:00Z
+skills loaded: qubes-code-quality qubes-description-quality clear-human-communication qubes-submission-council 2026-12-18T14:13Z (session for the verifier's changes)
 model: anthropic/claude-opus-5-5 (finder lane; Fable unavailable at start, see family.note)
 
 ## Environment (perf2bm, bare-metal Qubes OS 4.3.2, KSM off)
@@ -54,8 +55,9 @@ model: anthropic/claude-opus-5-5 (finder lane; Fable unavailable at start, see f
   boots 10:13:38-10:13:55 (qvm-clone copied preload features).
 - N1-net-preload-p60-1200 (Tor upstream via dom0 SOCKS bridge): 4/4 ok, but
   detection ran before sdwdate's first step in most runs (fixed: WAIT_SDWDATE).
-- E2back (normal disposables, no Tor, clock stepped back 120 s at 1.4-12.4 s
-  after launch): 17/17 ok; superseded first version (step at start): 3/3 ok.
+- E2back (normal disposables, no Tor, clock stepped back 120 s at 1.2-12.4 s
+  after launch): 18/18 ok (6 batches of 3); superseded first version (step at
+  start): 3/3 ok.
 - Facts from runs: with Tor, a fresh disposable's sdwdate steps the clock
   instantly at ~15 s uptime (undoing bootclockrandomization, +-180 s); in a
   preloaded one the step comes 10-40 s or more after unpause.
@@ -83,7 +85,9 @@ model: anthropic/claude-opus-5-5 (finder lane; Fable unavailable at start, see f
   monitor without EDID size (this lab's VGA) sends none.
 - Units with watchdogs (Whonix base): privleapd 10s, systemd-journald 3min,
   systemd-networkd 3min, systemd-udevd 3min, sdwdate 3h20min. Observed kills:
-  privleapd in 2 of 73 preloaded launches; a 200 s pause check logged none
+  privleapd in 2 of the 53 preloaded Whonix launches whose journal the
+  detector read (the first 20 preloads ran a detector without that check, and
+  the 4 Debian preloads have no privleapd); a 200 s pause check logged none
   (logs/watchdog-after-pause-200s.txt). The earlier line here that pauses over
   3 minutes kill journald/networkd/udevd was an inference and is withdrawn.
 - gdb route checked 12:30Z: logs/gdb-healthy-main-thread.txt (symbolized
@@ -91,7 +95,73 @@ model: anthropic/claude-opus-5-5 (finder lane; Fable unavailable at start, see f
   disposable). First attempt stopped: its lookup took another test's preload.
 - Capture kit: URL filter added for non-address frame strings (page and
   extension URLs, data:, blob:, javascript:, file:); same output as before on
-  the saved healthy profile.
+  the saved healthy profile. Replaced on 18 Dec afternoon by an allow-list
+  (see below), since the verifier showed that this denylist leaked.
+
+## Verifier's changes (second session, from 14:13Z)
+
+- Verdict "changes" from the Gemini 4 Neon verifier: 0 freezes confirmed (116
+  counted launches from the raw logs, 20 more preloaded launches on the AMD
+  host), 5 blocking and 6 non-blocking record and kit fixes.
+- Counts rechecked from the published logs: preloaded 77 = Tor Browser 69 in
+  Whonix 18 + 4 in Debian 13 + Firefox ESR 4; normal 39 Tor Browser in
+  Whonix 18 (all through --hold: boot, wait for qrexec, then
+  qubes.StartApp); Tor only in preloaded batches: 30 Tor Browser + 4 ESR;
+  sdwdate back after start: 17/30 Tor Browser, 2/4 ESR; privleapd checked in
+  53; bootclockrandomization recorded in 92 (58 forward, 34 back); setup
+  checks: 2 ok, 1 detect-failed. 95 % bounds: 69 -> 4.3 %, 73 -> 4.1 %,
+  30 -> 10 %.
+- Gecko source read for the kit design: SIGUSR2 writes the parent profile in
+  place from a background thread, then once more from the main thread after
+  gathering child processes (platform.cpp profiler_dump_and_stop); JavaScript
+  frame names are "name (file:line:col)[source]" or "file:line:col[source]".
+- Kit rewritten (allow-list, cleanup trap with a 20 s window for the second
+  write, completeness check, failure exits, report moved into place only on
+  success, comm and zombie check, CPU deltas). Offline harness kit_test.py:
+  first run 10/11, browser-exits failed (zombie kept comm firefox.real);
+  fixed in is_browser, case passes.
+- tbf_table.py: "deb" in dvm matched the sanitized ws-dvm-debug-* names;
+  now an explicit DEBIAN_DVMS set; totals split by kind, browser and base;
+  reproduces rates.md from the published logs.
+- Kit council round 1 (GPT 6.3 Astra): 7 blocking points, all accepted
+  (labels and function names by spelling, query coordinates, profiler left
+  running on Ctrl+C, unchecked deletions, publishing through /tmp, symbolizer
+  names, harness isolation). Fixed: function names dropped, 22 static labels
+  from real profiles of this build, phase-tracked cleanup that stops an
+  interrupted recording, staging under $HOME with mv -fT, basename pattern in
+  the symbolizer, harness under an unused UID with a clean environment.
+- Live reruns on perf2bm (fresh copy of whonix-workstation-18, no netvm):
+  first one showed the profiler's own voluntary switches (+9,481 in 10 s on
+  the spinning thread), so the kit measures in 5 s before it starts the
+  profiler. Raw lab profile: 9 processes in the final file (the main-thread
+  rewrite), 41 distinct frame names on the parent main thread, all
+  resource:// JavaScript; it stays in the lab. Final kit
+  e161cb7033fcd5e0fc38a9526d13592114da490ec6b57240877e34ae88219a00: healthy
+  35.4 s, spin 34.7 s, both exit 0, Downloads empty; the watch logs show the
+  file gone about 3 s and 2.5 s after it appeared.
+- Last kit change: JS_FILE allowed an empty match only from (.*?); an empty
+  frame name would have raised AttributeError.
+- Kit council round 2 (GPT 6.3 Astra): 7 blocking points, all accepted and
+  fixed (omni.ja provenance for JavaScript, DOTALL patterns, signals deferred
+  around kill + phase, /proc/uptime window, checked deletions, one symbolizer
+  name check, exact event sequences in the harness). 22 of 22 harness cases;
+  three new cases failed on the round-2 version as they should.
+- Kit council round 3, the last one allowed: 3 blocking points (folders kept
+  in JavaScript paths, a clock subshell an interrupt could kill before the
+  phase was recorded, unfiltered thread names). All three are fixed:
+  file names only, now_cs without a subshell, thread names from a list of 55
+  collected live (thread-names.sh). Library names now need a system or
+  browser path, hex build IDs only, and main_status checks its write.
+  Harness: 24 cases, including odd-thread-names and
+  int-to-group-at-clock-read; all three new cases fail on the round-3
+  version (usr1 usr2 usr2 for the clock case). Live on perf2bm: healthy
+  35.5 s and spin 35.7 s, exit 0, Downloads empty; the final report code on
+  the raw lab profile, in a disposable with the real omni.ja: 0 redacted,
+  JavaScript frames as js:SessionStore.sys.mjs:7073:19.
+- The fixes after round 3 have had no review yet. The skill says to hold the
+  item for the orchestrator; council.py runs round 4 only with
+  GRANT-ROUND-4, which only the orchestrator writes. Inputs for round 4 are
+  in the item folder under round-4-inputs/.
 
 ## Reporter's onion repo
 

@@ -39,3 +39,7 @@ Patrick's own posts in this forum are short, plain and technical, with commands 
 ## Decision after round 1 (GPT 6.3 Astra)
 
 B, shortened: observations instead of exclusions; the script as the only capture procedure (put it in the disposable template's home, post the filtered report, never the raw profile); counts filled from the final logs before writing, preloaded count first; the other tested conditions in one sentence; "I don't know yet which project should get the report"; dom0 labels on the workaround commands. Answers in round-1/RESPONSES.md.
+
+## Decision after the verifier (18 Dec afternoon)
+
+Same option B. Facts brought in line with the verifier's recount: 69 preloaded Whonix starts (30 with Tor, 17 of those with a backward clock step), 39 normal starts booted first and then given the same start command, bounds of about 4 % and 10 %, the new kit's timing and filter, power-off and removal of the script afterwards. Round 4 (cut pass and reader, GPT 6.3 Astra) was clean; the draft is its cut text. Answers in round-4/RESPONSES.md.

@@ -10,6 +10,7 @@ MAP = [
     ("/srv/lanes/FORUM-TB-FREEZE-20261218", "~/lab"),
     ("FORUM-TB-FREEZE-20261218", "lab"),
     ("FORUM-TB-FREEZE", "lab"),
+    ("e2e-forum-tb-freeze", "lab"),
     ("e2e-tbf-dbg-dvm-nl", "ws-dvm-debug-nolayout"),
     ("e2e-tbf-dbg-dvm2", "ws-dvm-debug-tor-2"),
     ("e2e-tbf-dbg-dvm", "ws-dvm-debug-tor"),
