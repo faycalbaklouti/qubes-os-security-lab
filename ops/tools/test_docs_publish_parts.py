@@ -10,8 +10,8 @@ import docs_publish
 QUEUED = {"DOCS-ADV-02-1", "DOCS-ADV-02-2-A2", "DOCS-ADV-02-3-A2"}
 
 
-def record(council: str, result: str, kind: str = "prose") -> str:
-    return f"# Council {council}, round 9 ({kind}, owner/repo), author anthropic/claude-opus-5-5\nRESULT: {result}\n"
+def record(council: str, result: str, kind: str = "prose", author: str = "anthropic/claude-opus-5-5") -> str:
+    return f"# Council {council}, round 9 ({kind}, owner/repo), author {author}\nRESULT: {result}\n"
 
 
 def councils(lane: str, results: dict) -> dict:
@@ -22,18 +22,27 @@ def councils(lane: str, results: dict) -> dict:
 
 def read_councils(tmp_path, lane: str, folders: dict) -> dict:
     """COUNCIL_RECORD run as main() runs it on a host (python3 - on stdin), over fake council folders {council: {round:
-    RESULT}} that alternate between aws2's council directory and the lab host's."""
+    RESULT}} that alternate between aws2's council directory and the lab host's. A round whose RESULT is None has no
+    SUMMARY.md."""
     bases = [("/srv/lanes/council", tmp_path / "aws2"), ("/srv/qubes-lab/runs/completion-20261212/COUNCIL", tmp_path / "lab")]
     for n, (council, rounds) in enumerate(folders.items()):
+        (bases[n % 2][1] / council).mkdir(parents=True)
         for name, result in rounds.items():
             folder = bases[n % 2][1] / council / name
             folder.mkdir(parents=True)
-            (folder / "SUMMARY.md").write_text(record(council, result))
+            if result:
+                (folder / "SUMMARY.md").write_text(record(council, result))
     script = docs_publish.COUNCIL_RECORD % {"lane": lane}
     for real, fake in bases:
         script = script.replace(real, str(fake))
     out = subprocess.run([sys.executable, "-"], input=script, capture_output=True, text=True, check=True).stdout
     return json.loads(out)
+
+
+def approved_by(lane: str, status: str, records: dict) -> list | None:
+    """The councils whose records approve docs.patch, or None when they make no commit message."""
+    chosen = docs_publish.reviewed_parts(lane, status, records)
+    return sorted(chosen) if docs_publish.commit_message(lane, chosen) else None
 
 
 @pytest.fixture
@@ -83,6 +92,22 @@ def test_only_a_letter_or_one_or_two_digits_after_the_lane_name_make_a_part_coun
         "FINDINGS-EXP-U31", "FINDINGS-EXP-U31-12", "FINDINGS-EXP-U31-7", "FINDINGS-EXP-U31-A"]
 
 
+@pytest.mark.parametrize("folders", [
+    {"DOCS-ADV-1": {"round-1": "clean"}, "DOCS-ADV-2": {"round-1": "clean", "round-2": None}},
+    {"DOCS-ADV-1": {"round-1": "clean"}, "DOCS-ADV-2": {"round-1": None}},
+    {"DOCS-ADV": {"round-1": "clean", "round-2": None}},
+], ids=["part-newest-round-crashed", "part-only-round-unfinished", "own-newest-round-crashed"])
+def test_a_council_whose_newest_round_has_no_summary_approves_nothing(tmp_path, folders):
+    """The newest round decides even before it has a SUMMARY.md, so neither an older clean round nor leaving the
+    council out can approve the patch."""
+    assert approved_by("DOCS-ADV", "done", read_councils(tmp_path, "DOCS-ADV", folders)) is None
+
+
+def test_a_council_folder_without_rounds_is_no_council(tmp_path):
+    folders = {"DOCS-ADV-1": {"round-1": "clean"}, "DOCS-ADV-2": {}}
+    assert sorted(read_councils(tmp_path, "DOCS-ADV", folders)) == ["DOCS-ADV-1"]
+
+
 @pytest.mark.parametrize("status, results, approved", [
     ("done", {"": "incomplete", **{str(n): "clean" for n in range(1, 13)}}, [f"DOCS-ADV-{n}" for n in range(1, 13)]),
     ("done: docs.patch holds parts 3 to 12; parts 1 and 2 held",
@@ -117,6 +142,46 @@ def test_no_commit_when_a_numbered_part_is_not_clean_or_missing(status, results)
 def test_parts_that_mix_letters_and_numbers_are_refused(status, results):
     with pytest.raises(docs_publish.PartsRefused):
         docs_publish.reviewed_parts("DOCS-ADV", status, councils("DOCS-ADV", results))
+
+
+@pytest.mark.parametrize("status, results, approved", [
+    ("done: docs.patch holds parts 1, 2, and 3", {"1": "clean", "2": "clean", "3": "clean", "4": "blocking"},
+     ["DOCS-ADV-1", "DOCS-ADV-2", "DOCS-ADV-3"]),
+    ("done: docs.patch holds parts 1, 2, and 3", {"1": "clean", "2": "clean", "3": "blocking"}, None),
+    ("done: docs.patch holds part E (the 8 retracted pages, clean in council round 9); parts A to D held",
+     {"A": "blocking", "B": "blocking", "C": "blocking", "D": "blocking", "E": "clean"}, ["DOCS-ADV-E"]),
+    ("done: docs.patch holds parts 3 to 4; parts 1 and 2 held",
+     {"1": "blocking", "2": "blocking", "3": "clean", "4": "clean"}, ["DOCS-ADV-3", "DOCS-ADV-4"]),
+    ("done: docs.patch holds parts 1 to 8", {**{str(n): "clean" for n in range(1, 9)}, "9": "blocking"},
+     [f"DOCS-ADV-{n}" for n in range(1, 9)]),
+], ids=["oxford-comma", "oxford-comma-part-3-blocking", "real-part-e", "real-parts-3-to-4", "real-parts-1-to-8"])
+def test_a_status_part_list_approves_exactly_the_parts_it_names(status, results, approved):
+    assert approved_by("DOCS-ADV", status, councils("DOCS-ADV", results)) == approved
+
+
+@pytest.mark.parametrize("status, results", [
+    ("done: docs.patch holds parts 1 to 100", {str(n): "clean" for n in range(1, 11)}),
+    ("done: docs.patch holds part A2", {"A": "clean"}),
+    ("done: docs.patch holds parts 3 to 1", {"1": "clean", "2": "blocking", "3": "clean"}),
+    ("done: docs.patch holds parts D to A", {"A": "clean", "B": "blocking", "C": "clean", "D": "clean"}),
+    ("done: docs.patch holds parts 1 to 3-5", {**{str(n): "clean" for n in range(1, 6)}, "4": "blocking"}),
+    ("done: docs.patch holds parts 1 to 4 plus 6", {**{str(n): "clean" for n in range(1, 5)}, "6": "blocking"}),
+    ("done: docs.patch holds parts 1, 2 & 3", {"1": "clean", "2": "clean", "3": "blocking"}),
+], ids=["three-digits", "letter-and-digit", "reversed-numbers", "reversed-letters", "chained-range", "plus",
+        "ampersand"])
+def test_a_status_part_list_outside_the_grammar_approves_nothing(status, results):
+    """Reading only the parts it can would drop the rest (part 4 of "1 to 3-5", part 6 after "plus", part 2 of
+    "3 to 1") or read "100" as "10" and "A2" as "A"."""
+    assert docs_publish.reviewed_parts("DOCS-ADV", status, councils("DOCS-ADV", results)) is None
+
+
+def test_two_digit_parts_follow_one_digit_parts_in_the_commit_credits():
+    authors = {"1": "anthropic/claude-opus-5-5", **{str(n): "anthropic/claude-fable-5-1" for n in range(2, 10)},
+               "10": "anthropic/claude-fable-5-2"}
+    records = {f"DOCS-ADV-{p}": record(f"DOCS-ADV-{p}", "clean", author=a) for p, a in authors.items()}
+    assert docs_publish.commit_message("DOCS-ADV", docs_publish.reviewed_parts("DOCS-ADV", "done", records)) == (
+        "docs: rewrite adv for clarity\n\nModels used: reviewed draft by Claude Opus 5.5 and Claude Fable 5.1 and "
+        "Claude Fable 5.2.")
 
 
 @pytest.mark.parametrize("status, results", [
@@ -173,6 +238,20 @@ def test_a_plan_own_council_without_part_councils_is_still_refused():
     assert docs_publish.commit_message("DOCS-ADV", docs_publish.reviewed_parts("DOCS-ADV", "done", records)) is None
 
 
+@pytest.mark.parametrize("council, summary, credited", [
+    ("DOCS-PAGES", record("DOCS-OTHER", "clean"), False),
+    ("DOCS-PAGES", record("DOCS-PAGES", "clean") + "RESULT: blocking\n", False),
+    ("DOCS-PAGES", record("DOCS-PAGES", "clean") + "RESULT: clean\n", False),
+    ("DOCS-V1.2", record("DOCS-V1.2", "clean"), True),
+    ("DOCS-V1.2", record("DOCS-V1x2", "clean"), False),
+    ("DOCS-C+", record("DOCS-C+", "clean"), True),
+    ("DOCS-C+", record("DOCS-CC", "clean"), False),
+], ids=["other-councils-record", "clean-then-blocking", "clean-twice", "dot-in-name", "dot-as-any-character",
+        "plus-in-name", "plus-as-repeat"])
+def test_a_record_is_credited_only_as_one_clean_result_of_its_own_council(council, summary, credited):
+    assert (docs_publish.commit_message(council, {council: summary}) is not None) == credited
+
+
 @pytest.mark.parametrize("lane, results, named", [
     ("DOCS-ADV", {"A": "clean", "1": "clean"}, {"DOCS-ADV-1", "DOCS-ADV-A"}),
     ("DOCS-ADV-02", {"1": "clean", "4": "clean"}, {"DOCS-ADV-02-1"}),
@@ -206,13 +285,15 @@ def test_each_queue_entry_names_a_lane(tmp_path):
 
 
 def test_the_module_loads_both_queues_into_queue_lanes(tmp_path):
-    """QUEUE_LANES as the module builds it when it loads, from a copy whose queue paths point at two fake queues."""
+    """QUEUE_LANES as the module builds it when it loads, from a copy whose queue paths point at two fake queues. The
+    child imports that copy from its own folder, which PYTHONSAFEPATH=1 leaves off sys.path unless the child adds it."""
     (tmp_path / "docs.queue").write_text("DOCS-ONE anthropic/claude-opus-5-5 max b.md writer\n")
     (tmp_path / "findings.queue").write_text("FINDINGS-ONE anthropic/claude-opus-5-5 max b.md writer\n")
     module = open(docs_publish.__file__).read()
     for queue in ("docs.queue", "findings.queue"):
         module = module.replace(f"/home/user/sec/ledger/{queue}", str(tmp_path / queue))
     (tmp_path / "docs_publish.py").write_text(module)
-    out = subprocess.run([sys.executable, "-c", "import docs_publish, json; print(json.dumps(sorted(docs_publish.QUEUE_LANES)))"],
+    out = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, '.'); "
+                          "import docs_publish, json; print(json.dumps(sorted(docs_publish.QUEUE_LANES)))"],
                          cwd=tmp_path, capture_output=True, text=True, check=True).stdout
     assert json.loads(out) == ["DOCS-ONE", "FINDINGS-ONE"]

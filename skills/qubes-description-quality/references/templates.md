@@ -4,7 +4,7 @@ Source: https://github.com/QubesOS/qubes-issues/tree/main/.github/ISSUE_TEMPLATE
 
 ## Bug report (Markdown template): `bug-report.md`
 
-Front matter: `labels: ['P: default', 'needs diagnosis']`, `type: 'bug'`. Use it for bugs the priority judge rates `:mid` or `:high`.
+Front matter: `labels: ['P: default', 'needs diagnosis']`, `type: 'bug'`. Use it for reports the priority judge rates `:mid` or `:high`, bugs and security reports alike.
 
     ### Qubes OS release
 
@@ -20,7 +20,7 @@ Front matter: `labels: ['P: default', 'needs diagnosis']`, `type: 'bug'`. Use it
 
 ## Minor bug report (Markdown template): `bug-report-minor.md`
 
-Same six headings. Front matter: `labels: ['P: minor', 'needs diagnosis']`, `type: 'bug'`. Use it for bugs the judge rates `:low`. marmarek added it for minor issues found by AI agents.
+Same six headings. Front matter: `labels: ['P: minor', 'needs diagnosis']`, `type: 'bug'`. Use it for every report the judge rates `:low` except a feature request: `bug:low`, `sec:low` and `perf:low`. marmarek added it for minor issues found by AI agents. The template must match the tag when we file: on 13 Dec he moved 20 of our low-tagged reports from `P: default` to `P: minor` by hand (user, 18 Dec).
 
 ## Feature request (Markdown template): `feature-request.md`
 

@@ -38,18 +38,24 @@ def round_order(path):
 
 
 # The newest review record of the lane's own council and of each part council (<lane>-A, <lane>-B, ... or <lane>-1,
-# <lane>-2, ... with one or two digits), as JSON.
+# <lane>-2, ... with one or two digits), as JSON. A council whose newest round has no SUMMARY.md (a round still running
+# or one that crashed) gets an empty record, which approves nothing; a council folder with no round yet is left out.
 COUNCIL_RECORD = 'import glob, json, os, re\n' + inspect.getsource(round_order) + r'''
 rounds = {}
 for base in ("/srv/lanes/council", "/srv/qubes-lab/runs/completion-20261212/COUNCIL"):
     for d in (glob.glob(base + "/%(lane)s") + glob.glob(base + "/%(lane)s-[A-Z]")
               + glob.glob(base + "/%(lane)s-[0-9]") + glob.glob(base + "/%(lane)s-[0-9][0-9]")):
-        rounds.setdefault(os.path.basename(d), []).extend(
-            r for r in glob.glob(d + "/round-*") if os.path.isfile(r + "/SUMMARY.md"))
-print(json.dumps({n: open(max(rs, key=round_order) + "/SUMMARY.md").read() for n, rs in rounds.items() if rs}))
+        rounds.setdefault(os.path.basename(d), []).extend(glob.glob(d + "/round-*"))
+latest = {n: max(rs, key=round_order) + "/SUMMARY.md" for n, rs in rounds.items() if rs}
+print(json.dumps({n: open(s).read() if os.path.isfile(s) else "" for n, s in latest.items()}))
 '''
 PART = r'[A-Z]|[0-9]{1,2}'
-PARTS = re.compile(rf'holds parts? ((?:{PART})(?:(?:, | and | to |-)(?:{PART}))*)')
+# STATUS names the parts docs.patch holds as "holds part(s) <items>", the items joined by ", ", " and " or ", and ",
+# each a part or a range "<first> to <last>" or "<first>-<last>", and then (after any spaces) the end of the line, ";"
+# or "(". Any other text after a part ("1 to 100", "part A2", "1 to 4 plus 6", "1, 2 & 3", "1 to 3-5") leaves
+# group 1 None: that STATUS, like a range whose first part comes after its last, approves nothing.
+ITEM = rf'(?:{PART})(?:(?: to |-)(?:{PART}))?'
+PARTS = re.compile(rf'holds parts? (?:({ITEM}(?:(?:, and |, | and ){ITEM})*)\s*(?:[;(]|$))?')
 
 
 def queue_lanes(path: str) -> set[str]:
@@ -81,23 +87,31 @@ def clean_prose_header(council: str, summary: str) -> re.Match | None:
 def reviewed_parts(lane: str, status: str, records: dict) -> dict | None:
     """The records that approve docs.patch: the lane's own council when its newest round is a clean prose review, else
     the part councils its STATUS says the patch holds ("done: docs.patch holds part E ...", "... holds parts 1 to 8"), or
-    every part council when STATUS names none. A clean plan, patch or shape round under the lane's own name counts as if
-    it weren't there. Raises PartsRefused when the parts include a queued lane's council or mix letters and numbers."""
+    every part council when STATUS names none; a part list PARTS can't read approves nothing. A clean plan, patch or
+    shape round under the lane's own name counts as if it weren't there. Raises PartsRefused when the parts include a
+    queued lane's council or mix letters and numbers."""
     if clean_prose_header(lane, records.get(lane, '')):
         return {lane: records[lane]}
     parts = {n[len(lane) + 1:] for n in records if n.startswith(lane + '-') and re.fullmatch(PART, n[len(lane) + 1:])}
     named = PARTS.search(status)
     wanted = set(parts)
     if named:
+        if not named[1]:
+            return None
         wanted = set(re.findall(PART, named[1]))
         for first, last in re.findall(rf'({PART})(?: to |-)({PART})', named[1]):
             if first.isdigit() and last.isdigit():
-                wanted |= {str(n) for n in range(int(first), int(last) + 1)}
+                span = {str(n) for n in range(int(first), int(last) + 1)}
             elif not first.isdigit() and not last.isdigit():
-                wanted |= {chr(c) for c in range(ord(first), ord(last) + 1)}
+                span = {chr(c) for c in range(ord(first), ord(last) + 1)}
+            else:
+                continue  # a letter and a number: refused below as a mix
+            if not span:
+                return None  # a reversed range
+            wanted |= span
     if not wanted or not wanted <= parts:
         return None
-    names = [f'{lane}-{p}' for p in sorted(wanted)]
+    names = [f'{lane}-{p}' for p in sorted(wanted, key=lambda p: (p.isdigit(), int(p) if p.isdigit() else p))]
     # The parts of one split are all letters or all numbers. A queued lane's council among them, or a mix, means another
     # lane's review or an older split is there, so neither approves.
     queued = [n for n in names if n in QUEUE_LANES]
