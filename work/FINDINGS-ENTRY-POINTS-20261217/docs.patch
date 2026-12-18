@@ -1,6 +1,6 @@
 diff --git a/advisories/02-outside-threat-model-worth-fixing/92-LOW-OPTIN-limited-gui-domain-can-assign-dom0-pci-devices.md b/advisories/02-outside-threat-model-worth-fixing/92-LOW-OPTIN-limited-gui-domain-can-assign-dom0-pci-devices.md
 new file mode 100644
-index 000000000..8dacf57db
+index 000000000..9a1d4611b
 --- /dev/null
 +++ b/advisories/02-outside-threat-model-worth-fixing/92-LOW-OPTIN-limited-gui-domain-can-assign-dom0-pci-devices.md
 @@ -0,0 +1,122 @@
@@ -14,7 +14,7 @@ index 000000000..8dacf57db
 +|---|---|
 +| **Classification** | Folder `02`, LOW (`sec:low`): both the GUI domain and its limited settings are opt-in. The attacker must already control the GUI domain, which controls the displayed windows. |
 +| **Affected version** | Qubes OS 4.3.2 with `qubes-mgmt-salt-dom0-virtual-machines` 4.3.19-1, tested. Source review found the same lines on `main` (`e0836d54`). Other releases were not tested. |
-+| **How it was proven** | Live on two bare-metal Qubes OS 4.3.2 systems with the stock packages: all three setups on one, and the steps of the issue as written on the other. |
++| **How it was proven** | Live on two bare-metal Qubes OS 4.3.2 systems with stock packages: all three setups on one, the issue's exact steps on the other. |
 +| **Verified fix** | None. |
 +| **Upstream** | Reported as [QubesOS/qubes-issues#11423][i11423] on 17 December 2026. [QubesOS/qubes-issues#11416][i11416] and [QubesOS/qubes-mgmt-salt-dom0-virtual-machines#102][pr102], both open, are about the global rights only. |
 +
@@ -22,7 +22,7 @@ index 000000000..8dacf57db
 +
 +## Impact
 +
-+The Salt formula of the GUI domain grants Admin API rights through the qrexec policy files in dom0. The `admin-global-permissions` key selects the lines for the two global files, one for writes and one for reads ([template-gui.jinja, lines 63-83][jinja-global]). Every mode grants `admin-local-rwx` to the GUI domain for itself and every qube it displays ([lines 55-61][jinja-local]). The default Admin API policy uses that file for the device calls that change something, such as assigning and attaching, and for changes to properties, features, volumes and firewall. The device handler checks the policy only for the qube that receives the device, and it takes the back end, here dom0, from the call's argument ([admin.py, line 2050][assign-main]).
++The Salt formula of the GUI domain grants Admin API rights through the qrexec policy files in dom0. The `admin-global-permissions` key selects the lines for the two global files, one for writes and one for reads ([template-gui.jinja, lines 63-83][jinja-global]). Every mode grants `admin-local-rwx` to the GUI domain for itself and every qube it displays ([lines 55-61][jinja-local]). The default Admin API policy uses that file for device changes, including assignment and attachment, and for changes to properties, features, volumes and firewall rules. The device handler checks the policy only for the qube that receives the device, and it takes the back end, here dom0, from the call's argument ([admin.py, line 2050][assign-main]).
 +
 +On #11323 a maintainer wrote: "Assigning devices is inherently privileged operation. When setting up limited Interface qube, such operations should not be granted". The same comment says that with `admin-global-permissions` disabled, sys-gui "should get only permissions necessary to use the system (but not modify its configuration, including devices)". It adds: "Something in between requires manual configuration not covered by salt formula we provide".
 +
@@ -62,7 +62,7 @@ index 000000000..8dacf57db
 +echo 'sys-gui sys-gui allow target=dom0' | sudo tee -a /etc/qubes/policy.d/include/admin-local-ro
 +```
 +
-+The test restored the files and added the lines, without running these exact commands. Afterwards the GUI domain can still read the settings and the state of the qubes it displays. It can no longer assign devices, change settings or shut those qubes down. Start, Pause, Unpause, Suspend, Resume and Kill are local calls that execute, like Shutdown ([admin.py, lines 965-1029][lifecycle]), so they are probably refused too. No GUI session was tested, so other GUI domain tools may also fail. The formula restores both `admin-local-rwx` lines, so repeat the first command after each run.
++The test restored the files and added the lines without using these exact commands. Afterwards the GUI domain can still read the settings and the state of the qubes it displays. It can no longer assign devices, change settings or shut those qubes down. Start, Pause, Unpause, Suspend, Resume and Kill are local calls that execute, like Shutdown ([admin.py, lines 965-1029][lifecycle]), so they are probably refused too. No GUI session was tested, so other GUI domain tools may also fail. The formula restores both `admin-local-rwx` lines, so repeat the first command after each run.
 +
 +## Verify
 +
@@ -76,7 +76,7 @@ index 000000000..8dacf57db
 +
 +## Fix state
 +
-+No fix exists yet, because the maintainers first have to choose which local rights a limited GUI domain keeps. [QubesOS/qubes-mgmt-salt-dom0-virtual-machines#102][pr102], this audit's open pull request for the same macro, removes stale global lines and doesn't change the local ones.
++A fix awaits the maintainers' decision on which local rights a limited GUI domain keeps. [QubesOS/qubes-mgmt-salt-dom0-virtual-machines#102][pr102], this audit's open pull request for the same macro, removes stale global lines and doesn't change the local ones.
 +
 +## Technical details
 +
@@ -128,17 +128,15 @@ index 000000000..8dacf57db
 +Written with AI assistance: AI models found the bug, tested it and wrote this page from the logs on the proof page, with no step checked by hand.
 diff --git a/docs/audits/entry-points-2026-12-17.md b/docs/audits/entry-points-2026-12-17.md
 new file mode 100644
-index 000000000..439cb6407
+index 000000000..2ca388f26
 --- /dev/null
 +++ b/docs/audits/entry-points-2026-12-17.md
-@@ -0,0 +1,378 @@
+@@ -0,0 +1,379 @@
 +# Audit notes: entry points into the trusted parts of Qubes OS, 17 December 2026
 +
 +Six audits listed where qubes, including compromised system qubes, pass data to trusted Qubes OS code: qrexec services, the GUI, audio and input code, Xen, qubesd, the Admin API and the update path into dom0. Of 377 entry points, 231 had a recorded review and 132 others were reviewed this time. The remaining 14 can't be reached from a qube, have no code behind them, or belong to another area.
 +
-+One security finding came out, rated low: a GUI domain set up with limited rights can still assign dom0's PCI devices to the qubes it displays. On Qubes OS 4.4, which is still in development, every qube can also see when the other qubes shut down. Upstream made that change on purpose and only lifecycle metadata leaks, so it is recorded as a bug.
-+
-+In each area, a second pass tried to refute every claim. For the GUI, audio and input area, it was still running when this page was written.
++The one security finding was rated low: a GUI domain set up with limited rights can still assign dom0's PCI devices to the qubes it displays. On Qubes OS 4.4 development builds, every qube can see when other qubes shut down. Upstream made that change on purpose and only lifecycle metadata leaks, so it is recorded as a bug.
 +
 +## Results
 +
@@ -146,10 +144,10 @@ index 000000000..439cb6407
 +|---|---|---|---|
 +| [A GUI domain with limited rights can assign dom0's PCI devices to the qubes it displays, and to itself](#a-limited-gui-domain-can-assign-dom0s-pci-devices) | confirmed live on two bare-metal Qubes OS 4.3.2 systems | `sec:low` | [advisory 92][adv92]; [QubesOS/qubes-issues#11423][i11423] |
 +| [On Qubes OS 4.4, any qube can see when other qubes shut down](#on-44-every-qube-sees-other-qubes-shut-down) | confirmed live on a 4.4 development build; intended upstream, and only lifecycle metadata leaks; 4.3 is not affected | `bug:low` | this page, with a [proof page][p-f02] |
-+| [A standalone qube can stop the new windows of all other qubes from appearing after a clipboard shortcut](#a-qube-can-hold-the-shared-gui-lock) | shown live on bare metal, with the qube's side simulated | `bug:low` | this page |
-+| [The panel's overflow and group menus show a qube's window title as markup](#panel-menus-show-window-titles-as-markup) | overflow menu shown live on bare metal, group menu by source; fixed upstream after the 4.18 branch that dom0 uses | `bug:low` | this page |
-+| [On 4.4, each audio start or stop command from a qube becomes qubesd work](#on-44-audio-commands-from-a-qube-become-qubesd-work) | source reading only | `bug:low` | this page |
-+| [On 4.3, an HVM with PCI devices makes Xen flush the caches of every CPU on each MTRR write](#on-43-mtrr-writes-flush-every-cpus-caches) | confirmed live on Intel and AMD bare metal; 4.4 fixes it only on Intel | `bug:low` | this page |
++| [A standalone qube can stop the new windows of all other qubes from appearing after a clipboard shortcut](#a-qube-can-hold-the-shared-gui-lock) | confirmed: shown live on bare metal, with the qube's side simulated | `bug:low` | this page |
++| [The panel's overflow and group menus show a qube's window title as markup](#panel-menus-show-window-titles-as-markup) | confirmed: overflow menu shown live on bare metal, group menu by source; fixed upstream after the 4.18 branch that dom0 uses | `bug:low` | this page |
++| [On 4.4, each audio start or stop command from a qube becomes qubesd work](#on-44-audio-commands-from-a-qube-become-qubesd-work) | confirmed by source reading, with one correction | `bug:low` | this page |
++| [On 4.3, an HVM with PCI devices makes Xen flush the caches of every CPU on each MTRR write](#on-43-mtrr-writes-flush-every-cpus-caches) | confirmed live on Intel bare metal; 4.4 fixes it only on Intel, by source reading | `bug:low` | this page |
 +| [Any qube can make dom0 store app menu icons without limit](#any-qube-can-make-dom0-store-icons-without-limit) | confirmed live on bare metal | `bug:low` | this page |
 +| [With a networked audio qube, its net qube can break microphone attach and detach](#a-net-qube-can-break-microphone-attach-and-detach) | source review only | `bug:low` | this page |
 +| [The Admin API on `main` accepts a plus sign in feature names](#feature-names-with-a-plus-sign-on-main) | confirmed with a unit check | `bug:low` | this page |
@@ -158,9 +156,9 @@ index 000000000..439cb6407
 +| [Qubes Video Companion keeps an unsupported webcam port name](#duplicates-of-earlier-reports) | duplicate | `bug:low`, as filed | nothing new: [QubesOS/qubes-issues#11380][i11380] and [QubesOS/qubes-video-companion#48][qvc48] |
 +| [A backup restored in paranoid mode can leave a restore-only tag on a restored qube](#duplicates-of-earlier-reports) | duplicate | `sec:low`, as filed | nothing new: [QubesOS/qubes-issues#11358][i11358] |
 +| [`xenstored` on 4.4 crashes when a dom0 client sets a permission for `DOMID_ANY`](#duplicates-of-earlier-reports) | duplicate | `bug:low` | nothing new: an RFC on xen-devel, [advisory 60][adv60] |
-+| [The `xen-netback` teardown race also reaches the 6.12 kernel of 4.3](#claims-that-didnt-hold-up) | refuted for Qubes net qubes, which route traffic; holds only for bridged back ends | none for Qubes | nothing new |
++| [The `xen-netback` teardown race also reaches the 6.12 kernel of 4.3](#claims-that-didnt-hold-up) | refuted for Qubes net qubes, which route traffic; holds only for bridged back ends | none for Qubes | the bridged result went to the Xen security team as an addendum to the earlier report ([proof][netback612]) |
 +| [A limited GUI domain can read a disposable template's private volume](#claims-that-didnt-hold-up) | intended behaviour, as the maintainers answered for the same mechanism | none | nothing |
-+| [Xen's task-switch emulation can stall a CPU in a retry loop](#claims-that-didnt-hold-up) | downgraded to a code note: no stall on Intel or AMD | `bug:low` | this page |
++| [Xen's task-switch emulation can stall a CPU in a retry loop](#claims-that-didnt-hold-up) | downgraded to a code note: no stall on Intel bare metal | `bug:low` | this page |
 +
 +Bugs without security impact stay on this page. Since 14 December 2026 this audit sends only security fixes upstream, and the Qubes maintainers [asked][devel] that bugs found by reading code give way to problems that users report.
 +
@@ -176,7 +174,7 @@ index 000000000..439cb6407
 +| The update path into dom0, and the 4.3 kernels | 37 | 26 | 11 | none |
 +| All | 377 | 231 | 132 | 14 |
 +
-+Earlier reviews counted only with a recorded line-by-line review, test or trace. Changed code was reviewed again, including 49 Admin API handlers on `main`. The 55 Admin API handlers include 5 that an earlier review covered only in part. The verification passes found two more qrexec services that the list missed. They aren't in these counts, and both are clean.
++Earlier reviews counted only with a recorded line-by-line review, test or trace. Changed code was reviewed again, including 49 Admin API handlers on `main`. The 55 Admin API handlers include 5 that an earlier review covered only in part. Verification found seven entry points outside these counts, including two opt-in GUI domain services and the panel's Window Menu plugin. All are clean by source reading, except the Window Menu plugin, which has the markup bug of the panel menus.
 +
 +Commits are given for `main` first, then for the 4.3 branch, as read on 17 December 2026:
 +
@@ -184,7 +182,7 @@ index 000000000..439cb6407
 +|---|---|---|
 +| qrexec | the default policy and the policy that Salt and Global Config write; the handlers in qubes-core-admin (`fb2b66d8`, `d092db8b`), qubes-core-qrexec, qubes-core-agent-linux, qubes-gui-daemon, qubes-notification-proxy, qubes-video-companion, the Whonix add-on and `sdwdate-gui` | the services and policy installed in a bare-metal 4.3.2 dom0, read only |
 +| GUI, audio and input | qubes-gui-daemon (`4d8c251`, `0542143`), qubes-gui-common, qubes-gui-agent-linux, the input and notification proxies; xfwm4 4.18.0 with the Qubes patches, xfce4-panel 4.18.6, libwnck 43.3 and xfdesktop 4.18.1 | `qubes-gui-daemon` 4.3.20-1, `xfce4-panel` 4.18.6-2, `xfwm4` 4.18.0-4 |
-+| Xen | Xen 4.22.0 with qubes-vmm-xen `main` (`9b0525d`) and the Qubes Xen branch `dev-qubes` (`119f9b8f47`); Xen 4.19.6 with qubes-vmm-xen `release4.3` (`60777e8`); upstream `staging` at `bc0508cfb9`, checked again at `5ff7769ab6` | `xen-hypervisor` 4.19.6-7 and 4.19.6-9 on bare metal, 4.22.0-1.18 on a 4.4.1 development build |
++| Xen | Xen 4.22.0 with qubes-vmm-xen `main` (`9b0525d`) and the Qubes Xen branch `dev-qubes` (`119f9b8f47`); Xen 4.19.6 with qubes-vmm-xen `release4.3` (`60777e8`); upstream `staging` at `bc0508cfb9` | `xen-hypervisor` 4.19.6-7 and 4.19.6-9 on bare metal, 4.22.0-1.18 on a 4.4.1 development build |
 +| qubesd and dom0 tools | qubes-core-admin, qubes-core-admin-client (`5045a7bb`, `57a4b6c6`), qubes-desktop-linux-common (`992d022c`, `3667bff4`), qubes-linux-utils and qubes-core-admin-linux | `qubes-core-dom0` 4.3.53-1, `qubes-desktop-linux-common` 4.3.1-1, `python3-qubesimgconverter` 4.3.19-1 |
 +| Admin API | qubes-core-admin, the qrexec policy files (`af105736`, `205db68a`), qubes-mgmt-salt-dom0-virtual-machines (`e0836d54`, `823040c3`), qubes-mgmt-salt and qubes-app-linux-usb-proxy | `qubes-core-dom0` 4.3.53, `qubes-core-qrexec-dom0` 4.3.15, `qubes-mgmt-salt-dom0-virtual-machines` 4.3.19, `qubes-usb-proxy-dom0` 4.3.6 |
 +| Updates and kernels | qubes-core-admin-linux (`3cddca7`, `261db2e`), qubes-core-agent-linux, qubes-core-admin-client, qubes-qubes-release, qubes-repo-templates and qubes-dist-upgrade; qubes-linux-kernel `main` (7.3.9-1), `stable-6.18` (6.18.68-1) and `stable-6.12` (6.12.122-1), with Linux v6.12.122 compared to v6.18.68 | the signed `kernel-612` packages 6.12.118-1, 6.12.120-2 and 6.12.122-1 |
@@ -204,7 +202,7 @@ index 000000000..439cb6407
 +
 +### A limited GUI domain can assign dom0's PCI devices
 +
-+An attacker who controls a GUI domain set up with limited rights can assign dom0's PCI devices to the qubes it displays, and to itself, and change their settings. Limited means that the pillar leaves out `admin-global-permissions`, the setup a maintainer described on [QubesOS/qubes-issues#11323][c11323]. The same works when the pillar sets the key to `ro`, though whether `ro` should limit local rights is an open question. Both setups are opt-in, and the shipped `rwx` gives the GUI domain full control by design. In every mode, the Salt macro for `sys-gui` and its variants grants `admin-local-rwx` for the domain itself and every qube it displays. The device calls that change something use that file.
++An attacker who controls a GUI domain set up with limited rights can assign dom0's PCI devices to the qubes it displays, and to itself, and change their settings. Limited means that the pillar leaves out `admin-global-permissions`, the setup a maintainer described on [QubesOS/qubes-issues#11323][c11323]. The same works when the pillar sets the key to `ro`, though whether `ro` should limit local rights is an open question. Both setups are opt-in, and the shipped `rwx` gives the GUI domain full control by design. In every mode, the Salt macro for `sys-gui` and its variants grants `admin-local-rwx` for the domain itself and every qube it displays. Device changes use that file.
 +
 +On stock Qubes OS 4.3.2 on bare metal, dom0 accepted and saved a PCI device assignment to a displayed qube. That happened without the key on two systems, and with `ro` on one of them. Calls outside the domain's scope were refused. The qube never started, so no device was passed through. [Advisory 92][adv92] has the check, a tested workaround with its cost and the open design question. The [proof page][p-l1] has the full runs.
 +
@@ -216,11 +214,11 @@ index 000000000..439cb6407
 +
 +#### A qube can hold the shared GUI lock
 +
-+A qube without a template, such as a standalone HVM, can make its GUI daemon wait for it while the daemon holds a lock that every other GUI daemon needs. dom0 accepts `os=Windows` through `qubes.FeaturesRequest` from any qube without a template. From the next start, its GUI daemon uses the qrexec clipboard. When the user presses Ctrl+Shift+C or Ctrl+Shift+V in that qube, its GUI daemon takes `/run/qubes/appviewer.lock`. It then waits for the qube's clipboard service with no timeout. Meanwhile, the GUI daemon of every other qube blocks on the same lock as soon as it maps a window or handles a clipboard action. So their new windows don't appear until the first qube answers or is killed.
++A qube without a template, such as a standalone HVM, can make its GUI daemon wait for it while the daemon holds a lock that every other GUI daemon needs. Such a qube can ask dom0 for the features of a Windows qube, and dom0 accepts them through `qubes.FeaturesRequest` or the older `qubes.NotifyTools`. From its next start, its GUI daemon uses the qrexec clipboard. When the user presses Ctrl+Shift+C or Ctrl+Shift+V in that qube, its GUI daemon takes `/run/qubes/appviewer.lock`. It then waits for the qube's clipboard service with no timeout. Meanwhile, the GUI daemon of every other qube blocks on the same lock as soon as it maps a window or handles a clipboard action. So their new windows don't appear until the first qube answers or is killed.
 +
 +This was shown on bare-metal Qubes OS 4.3.2 with the stock dom0 packages. The misbehaving qube was simulated: a test library in its own qrexec agent held back the reply, as a compromised qube can do. After one Ctrl+Shift+C the lock stayed taken for 29 seconds. A new window of another, template-based qube stayed hidden until the test gave up after 25 seconds, and it appeared 0.33 seconds after the release. Without the hold, the same kind of window appeared in 0.26 seconds. A stock qrexec agent rejects the request at once, so only a misbehaving qube holds the lock.
 +
-+This is `bug:low`: only availability suffers, and killing the qube ends the stall. A fix wouldn't hold the shared lock while it waits for a qube, or would put a timeout on the call. Whether dom0 should accept the Windows features only from HVMs is a question for the maintainers. The paste direction, a GUI domain and a real Windows qube were not tested.
++This is `bug:low`: only availability suffers, and killing the qube ends the stall. A fix wouldn't hold the shared lock while it waits for a qube, or would put a timeout on the call. Whether dom0 should accept the Windows features only from HVMs is a question for the maintainers. Source and log review confirmed the stall. A Windows qube, which uses the qrexec clipboard by design, can hold the same lock. The paste direction, a GUI domain and a real Windows qube were not tested.
 +
 +The source shows a second way to hold the same lock. In the normal clipboard mode, a paste writes into the target qube's channel under the lock. If that qube stops reading and the buffer passes 10,000,000 bytes, the GUI daemon opens an `xmessage` dialog and waits for a click, still holding the lock.
 +
@@ -269,21 +267,21 @@ index 000000000..439cb6407
 +[2026-12-17T21:04:29.329Z] click at 721,15
 +```
 +
-+The click opened the overflow menu. The full-screen capture taken after it shows the first window's entry styled and the second one as plain text.
++The full-screen capture after the click shows the overflow menu with the first entry styled and the second in plain text.
 +
 +</details>
 +
 +#### On 4.4, audio commands from a qube become qubesd work
 +
-+Since a change of 2 November 2026, qubesd on `main`, the branch for 4.4, watches the QubesDB key `/audio-input-request/` of every qube. The audio daemon writes that key for each start or stop command a qube sends on its audio control channel, even when the value doesn't change. QubesDB fires the watch on every write. So each command from any qube with audio makes qubesd look up the qube and read QubesDB twice. Only the event that the handler raises is rate-limited.
++Since a change of 2 November 2026, qubesd on `main`, the branch for 4.4, watches the QubesDB key `/audio-input-request/` of every qube. The audio daemon writes that key for each start or stop command a qube sends on its audio control channel, even when the value doesn't change. QubesDB fires the watch on every write. So each command from any qube with audio makes qubesd look up the qube and read QubesDB, once for a stop and twice for a start. Only the handler's event is rate-limited.
 +
-+4.3 doesn't have the handler. Source review only: no 4.4 system was reachable for testing. It affects availability only, so it is `bug:low`. A fix would write the key only when its value changes, or debounce the handler.
++4.3 doesn't have the handler. Source review only: no 4.4 system was reachable while this area was tested. It affects availability only, so it is `bug:low`. A fix would write the key only when its value changes, or debounce the handler.
 +
 +Smaller notes, all from source reading:
 +
 +- When a window is destroyed, the GUI daemon clears a dependent window's reference to it. But it deletes the `WM_TRANSIENT_FOR` property of the destroyed window instead of the dependent one. xfwm4 treats a parent it doesn't know as none, so nothing visible follows.
 +- With UTF-8 window titles turned on, one branch of the GUI daemon's UTF-8 check never sets the character length. So every character from U+100000 to U+10FFFF becomes `_`. That rejects more than needed and never accepts invalid input.
-+- The input proxy forwards dom0's keyboard LED changes to the USB qube, by design, to keep the keyboard LEDs in step.
++- The input proxy deliberately forwards dom0's LED changes to the USB qube to keep the keyboard LEDs in sync.
 +- The Status Tray settings dialog of the panel shows the tray window name of a qube as markup in a tooltip. Upstream `master` still does this, and the user has to open that dialog.
 +- An earlier tracker patch, [`02-qubes-gui-daemon-pacat-all-fixes.diff`][pacat02], already fixes a mix-up of directions in the audio daemon after an attach or detach race.
 +
@@ -294,7 +292,7 @@ index 000000000..439cb6407
 +- dom0's notification server starts one task per message from a qube, with no limit, so a qube can use up memory in the dom0 GUI session. That is DoS only, and the [dom0 resource review][bom] already records it.
 +- Two DoS items in dom0's window icon receiver are unchanged. A 2048 by 2048 icon is larger than the X server accepts ([GUI daemon review][guiphase1]), and the 4.3 branch lacks the per-qube connection limit of [QubesOS/qubes-issues#11202][i11202].
 +- The Whonix policy allows `sdwdate.Connect`, `sdwdate.ConnectCheck` and `whonix.NewStatus`, but Whonix 18 installs no service for them. A call fails at the target.
-+- The verification pass found two services of an opt-in GUI domain that the list missed, `qubes.PowerSupply` and `qubes.SetBrightness`. dom0 allows them only with the dummy power supply and backlight modules. The first reads nothing from the caller, and the second accepts only a number from 0 to 100.
++- The list missed two opt-in GUI domain services: `qubes.PowerSupply` and `qubes.SetBrightness`. dom0 allows them only with the dummy power supply and backlight modules. The first reads nothing from the caller, and the second accepts only a number from 0 to 100.
 +- An HVM standalone qube with `anon-timezone` set, which hides dom0's time zone from it, can still ask for the Windows features. One of them makes its clock follow dom0's local time from the next boot. Default Whonix qubes are template-based, so dom0 refuses the request from them, and other standalone qubes get dom0's time zone anyway.
 +
 +### Xen
@@ -333,7 +331,7 @@ index 000000000..439cb6407
 +
 +Any qube may call `qubes.SyncAppMenus` in dom0 without a prompt. For every menu entry it lists with an `Icon=` line, dom0 fetches the icon from the qube. dom0 saves it as a PNG of up to 2048 by 2048 pixels, about 16.8 MB. The file goes in the app menu directory of the qube, under the home directory of the dom0 user. One call may list 100,000 entries. dom0 saves an icon before it checks the entry, and it never deletes the icons of entries that a later call no longer lists. So a qube can fill dom0's root filesystem a few icons at a time.
 +
-+This was shown on bare-metal Qubes OS 4.3.2 with the stock packages. One call with three entries stored 50,391,686 bytes in 1.9 seconds, including the icon of an entry with no name. A second call with three new names left all six icons, 100,783,339 bytes, although dom0 removed the menu entries of the first call. The verification pass repeated it and found that, without the `menu-items` feature, dom0 also keeps a tinted copy of every icon, which doubles the space. Neither pass filled the disk.
++This was shown on bare-metal Qubes OS 4.3.2 with the stock packages. One call with three entries stored 50,391,686 bytes in 1.9 seconds, including the icon of an entry with no name. A second call with three new names left all six icons, 100,783,339 bytes, although dom0 removed the menu entries of the first call. A second run confirmed the result. Without `menu-items`, dom0 also keeps a tinted copy of every icon, doubling storage. Neither pass filled the disk.
 +
 +An earlier tracker note in the [dom0 resource review][bom] recorded the 100,000-line limit and the icon writes, but not that icons survive from call to call. A fix would cap storage per qube, fetch icons only for accepted entries and delete stale icons along with their menu files.
 +
@@ -358,7 +356,7 @@ index 000000000..439cb6407
 +
 +The net qube gets no access to the microphone. Source review found the same code on both branches and in the shipped 4.3.20 file. It is `bug:low`.
 +
-+Another note: a template or standalone qube can request a default user for a boot mode, and that value skips the character check of the `default_user` property. dom0 uses it only as one argument, for the template's own qubes. Two calls pass it to `qrexec-client` without an end-of-options marker. So a value that starts with a dash is read as an option. On the shipped binary, that ended in a usage message, with nothing run. The value is also checked for uniqueness together with the display names of the boot modes, which is a small functional bug.
++Another note: a template or standalone qube can request a boot mode's default user without the `default_user` character check. dom0 uses it only as one argument, for the template's own qubes. Two calls pass it to `qrexec-client` without an end-of-options marker. So a value that starts with a dash is read as an option. On the shipped binary, that ended in a usage message, with nothing run. The value is also checked for uniqueness together with the display names of the boot modes, which is a small functional bug.
 +
 +### Admin API
 +
@@ -393,13 +391,14 @@ index 000000000..439cb6407
 +| The app menu icons are `bug:mid` (first pass). | `bug:low`, like earlier availability bugs that a qube can trigger. |
 +| The `DOMID_ANY` crash in `xenstored` is new (first pass). | This audit sent its fix to xen-devel on 11 December 2026. |
 +| A limited GUI domain can read a disposable template's private volume by setting its own `default_dispvm` (first pass, which closed it itself). | It is the mechanism of an earlier report that the maintainers called intended, in [QubesOS/qubes-issues#11414][i11414] and [QubesOS/qubes-core-admin#1033][ca1033]. |
++| On 4.4, each audio command from a qube makes qubesd read QubesDB twice (first pass). | A stop command makes it read once and a start twice, as the handler returns after the first read for a stop. |
 +| Xen's task-switch emulation can stall a CPU, because its retry loop on the descriptor's accessed bit has no preemption check (first pass, a lead). | On Intel bare metal, three CPUs rewriting the descriptor gave no task switch over 1 ms in two runs, and the worst case under the race stayed below the control's. The loop converges, so it stays a code note. |
 +| Every dom0 user of a qube's `supported-rpc.*` features affects only that qube (first pass). | The microphone code also checks the audio qube's net qube, see [above](#a-net-qube-can-break-microphone-attach-and-detach). |
 +| The `@releaseDomain` leak on 4.4 is a security issue (the first pass, the first verification pass and the priority judgement rated it `sec:low`). | Upstream made the change on purpose, and only lifecycle metadata leaks, so it is `bug:low`, see [above](#on-44-every-qube-sees-other-qubes-shut-down). |
 +| The `@releaseDomain` leak needs a watch with a depth option (first pass). | Verification used a plain watch on the exact path, which a Linux qube can send. |
 +| The results of the first verification pass in the Xen area. | Its Intel run of the MTRR test overlapped another test session on the same host, and its `@releaseDomain` watcher ran as root, not as the normal user its report named. A second verification pass reran both, and this page uses only its results. |
 +
-+Linux 6.12 copies zerocopy data out in softirq context before IP routing, so the race needs a path that Qubes doesn't use. With the signed 6.12.122 VM kernel on bare-metal 4.3.2, all 5,000 traced completions of routed traffic ran in softirq context, also with the documented forwarding rule between qubes. A test-only delay caused no crash there. Behind a Linux bridge, which Qubes doesn't use, the same delay crashed the 6.12 back end, and the proposed fix prevented it. Linux commit `d2527ad3a9e1`, first released in 6.17, opened the routed path. The [earlier report][netback] covers 6.18 and 7.3.
++Linux 6.12 copies zerocopy data out in softirq context before IP routing, so the race needs a path that Qubes doesn't use. With the signed 6.12.122 VM kernel on bare-metal 4.3.2, all 5,000 traced completions of routed traffic ran in softirq context, also with the documented forwarding rule between qubes. A test-only delay caused no crash there. Behind a Linux bridge, which Qubes doesn't use, the same delay crashed the 6.12 back end, and the proposed fix prevented it. Linux commit `d2527ad3a9e1`, first released in 6.17, opened the routed path. The [earlier report][netback] covers 6.18 and 7.3. The 6.12 runs went to the Xen security team on 17 December 2026 as an addendum to that report, with [their own proof page][netback612].
 +
 +## Checked and found clean
 +
@@ -418,6 +417,7 @@ index 000000000..439cb6407
 +- Size hints with an increment of 0 or a minimum above the maximum, which the GUI daemon clamps.
 +- Window titles in the frames and window switcher of xfwm4, in the pager of libwnck and in xfdesktop, which all show them as plain text.
 +- The notification server on `main`, version 1.2.0, which now forwards images. It checks their size, stride and channels, and rebuilds the image before it reaches dom0's notification daemon.
++- Found by the verification pass, which read them: the Qubes app menu on the panel, the window action menu and window selector of libwnck, the screensaver packages and the audio plugin of the panel.
 +
 +Xen, by source reading:
 +
@@ -490,6 +490,7 @@ index 000000000..439cb6407
 +[lore-domidany]: https://lore.kernel.org/all/<email>/
 +[adv60]: ../../advisories/02-outside-threat-model-worth-fixing/60-MEDIUM-xenstored-send-event-stall-xsa514-pad-and-xenconsoled-log-cap.md
 +[netback]: ../../proofs/torvalds__linux__xen-netback-zerocopy-teardown/README.md
++[netback612]: ../../proofs/torvalds__linux__xen-netback-zerocopy-teardown-6.12/README.md
 +[i11414]: https://github.com/QubesOS/qubes-issues/issues/11414
 +[ca1033]: https://github.com/QubesOS/qubes-core-admin/pull/1033
 +[gd193]: https://github.com/QubesOS/qubes-gui-daemon/pull/193
@@ -501,9 +502,9 @@ index 000000000..439cb6407
 +|---|---|
 +| First pass in all six areas: the lists, source reviews, live runs and test harnesses | Claude Opus 5.5 |
 +| First pass in the Xen area, after Claude Opus 5.5 declined: the second half of the source review, the `xenstored` tests behind the `@releaseDomain` and `DOMID_ANY` results, and that area's report | Gemini 4 Neon |
-+| Verification pass in the qrexec, qubesd, Admin API and updates areas | Gemini 4 Neon |
-+| Verification pass in the GUI, audio and input area | Gemini 4 Neon; still running when this page was written |
-+| Verification pass in the Xen area, its live reruns and the proof page of the `@releaseDomain` result | Claude Opus 5.5. It replaced an earlier pass on Gemini 4 Neon and Gemini 4 Carbon, whose live runs didn't hold up. |
++| Verification pass in the qrexec, GUI, audio and input, qubesd, Admin API and updates areas | Gemini 4 Neon. In the GUI, audio and input area, a fresh pass replaced one that stopped before it wrote its results. |
++| Verification pass in the Xen area and its live reruns | Claude Opus 5.5. It replaced an earlier pass on Gemini 4 Neon and Gemini 4 Carbon, whose live runs didn't hold up. |
++| Proof page of the `@releaseDomain` result | Claude Opus 5.5, reviewed by GPT 6.3 Astra |
 +| Proof page and issue text for the limited GUI domain | Claude Opus 5.5, reviewed by GPT 6.3 Astra |
 +| This page and advisory 92 | Claude Opus 5.5, reviewed by GPT 6.3 Astra |
 +
@@ -512,108 +513,160 @@ index 000000000..439cb6407
 +Written with AI assistance: AI models did every step, from listing the entry points to writing this page, with no step checked by hand.
 diff --git a/proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-releasedomain-watch/README.md b/proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-releasedomain-watch/README.md
 new file mode 100644
-index 000000000..b882c61bd
+index 000000000..f2e28e62d
 --- /dev/null
 +++ b/proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-releasedomain-watch/README.md
-@@ -0,0 +1,98 @@
-+# Qubes OS R4.4: any qube can see when other qubes shut down
+@@ -0,0 +1,150 @@
++# Any qube can see when other qubes stop, on Qubes OS R4.4 development builds
 +
-+On Qubes OS R4.4, any qube can learn when each other qube shuts down, and which domain ID it had. A watch program needs no root: as the normal user it gets a xenstore watch event for every qube that stops, disposables included. The event arrives before dom0's own `qvm-shutdown --wait` returns. On Qubes OS R4.3 the same program gets nothing.
++On Qubes OS R4.4 development builds, a normal user in any qube can receive xenstore watch events showing when other qubes stop and their domain IDs (domids), including disposables. On Qubes OS R4.3 the same program gets nothing.
 +
-+The cause is upstream Xen 4.22. Its xenstored makes the special `@releaseDomain` node readable by every domain, and it sends the watch events of that node to every domain that can read it. Upstream changed it on purpose. Only domain IDs and timing leak: no qube names, no xenstore values and no memory contents. This page doesn't claim a security vulnerability. Qubes OS may still want R4.4 to keep the dom0-only permission of R4.3, and that is a design decision for its maintainers.
++Upstream Xen 4.22 deliberately lets every domain read `@releaseDomain` and receive its watch events. Events carry only a path and the watch's token. They reveal domids and times, not qube names, xenstore values or memory contents. This page doesn't claim a security vulnerability. Whether R4.4 should keep the dom0-only permission of R4.3 is a design decision for the Qubes OS maintainers. See the [audit notes of 17 December 2026](../../docs/audits/entry-points-2026-12-17.md) for the other results.
 +
 +## Result
 +
 +| System | Permission of `@releaseDomain` | Events the watcher got when other qubes stopped |
 +|---|---|---|
-+| R4.3.2 with Xen 4.19.6-9 | `n0`, so the read from the qube fails with `EACCES` | none |
-+| R4.4 with Xen 4.22.0-1.18, as installed | `n0 r32757`, readable by every domain | one or more per stopped qube, each naming its domid |
-+| The same R4.4 system after dom0 set `n0` by hand | `n0` | none, and qrexec still worked |
++| R4.3.2 with Xen 4.19.6-9 | `n0`: dom0 owns the node and other domains have no access, so the qube's read fails with `EACCES` | none |
++| R4.4 with Xen 4.22.0-1.18, as installed | `n0 r32757`: read access for every domain | one or two for each qube that stopped, each naming its domid |
++| The same R4.4 system after dom0 set `n0` at run time | `n0` | none for the qube that stopped, and qrexec still worked |
 +
-+`r32757` grants read access to `DOMID_ANY`, the domid value 32757 (0x7FF5).
++`r32757` grants read access to `DOMID_ANY` (32757).
 +
-+These lines from `logs/r44-live-run.log` show the leak. The watcher ran as `user` in the qube `untrusted` (domid 10), and nothing told it the domid of any other qube:
++### R4.4
++
++The watcher ran as `user` in the qube `untrusted`, which had domid 10 ([logs/r44-live-run.log](logs/r44-live-run.log)). It set one exact watch for each domid from 1 to 60 except its own. Nothing told it the domid of any other qube.
 +
 +```text
 +22:29:34.517Z uid=1000 own_domid=10
 +22:29:34.525Z GET_PERMS @releaseDomain: n0|r32757|
 +22:29:34.699Z WATCH @releaseDomain/<domid> for domids 1-60 except 10: 59 set, failed: none
 +22:30:19.209Z EVENT @releaseDomain/11|dom11|
++22:30:19.283Z EVENT @releaseDomain/11|dom11|
 +22:31:02.463Z EVENT @releaseDomain/12|dom12|
++22:31:02.544Z EVENT @releaseDomain/12|dom12|
 +22:31:09.339Z EVENT @releaseDomain/6|dom6|
 +```
 +
-+| Domid | Qube | What dom0 did before the event |
-+|---|---|---|
-+| 11 | `vault` | started `qvm-shutdown` at 22:30:15Z |
-+| 12 | `work` | started `qvm-shutdown` at 22:30:59Z |
-+| 6 | a disposable | ran one command in it with `qvm-run --dispvm` at 22:31:07Z, then destroyed it when the command finished |
++| Domid | Qube | What dom0 did | Events naming the domid |
++|---|---|---|---|
++| 11 | `vault` | `qvm-shutdown --wait`, started at 22:30:15Z | two |
++| 12 | `work` | `qvm-shutdown --wait`, started at 22:30:59Z | two |
++| 6 | a disposable | one `qvm-run --dispvm` call, started at 22:31:07Z | one |
 +
-+The file `logs/r44-dispvm-domid.txt` shows the domid of the disposable. Each of these qubes gave a second event at destruction. The plain watch on the node fired each time too.
++[logs/r44-dispvm-domid.txt](logs/r44-dispvm-domid.txt) shows the disposable as domid 6, before the run. Each stop also fired the plain watch on `@releaseDomain`. The watcher and dom0 use separate clocks.
 +
-+Then dom0 set the permission back to `n0` at 22:31:19Z. After that, `vault` started again as domid 14, inside the watched range. The qube answered `qvm-run` and shut down between 22:33:57Z and 22:34:02Z. From the permission change until the watcher stopped at 22:34:05Z, it got no event.
++Then dom0 set the permission to `n0` at 22:31:19Z. The plain watch fired once more at that moment (22:31:19.112Z in the watcher's log), because a permission change is a change of the node ([docs/misc/xenstore.txt lines 257-258](https://github.com/xen-project/xen/blob/RELEASE-4.22.0/docs/misc/xenstore.txt#L257-L258)). After that, `vault` started again as domid 14, inside the watched range. It answered `qvm-run`, then shut down between 22:33:57Z and 22:34:02Z. The watcher got no further event until it stopped at 22:34:05Z.
 +
-+On R4.3.2 (`logs/r43-control.log`) the same watcher got `EACCES` for the permission read and set 60 watches. The victim qube, domid 416, shut down, and the watcher got no event.
++```text
++dom0 set-perms @releaseDomain n0: OK
++vault domid=14 (inside the watch window: yes)
++qrexec into untrusted: watcher-qube-ok
++phase D shutdown starts 22:33:57.131Z
++vault halted 22:34:02.627Z
++events after phase D shutdown start (expect none):
++```
++
++### R4.3.2
++
++The watcher had domid 415 and set 60 exact watches on domids 405 to 465 ([logs/r43-control.log](logs/r43-control.log)). When domid 416 shut down, the watcher got no event.
++
++```text
++dom0 get-perms @releaseDomain: n0
++domids: watcher=415 victim=416 (the watcher is not told the victim's domid)
++22:18:19.399Z GET_PERMS @releaseDomain: error EACCES|
++22:18:19.405Z WATCH @releaseDomain/<domid> for domids 405-465 except 415: 60 set, failed: none
++events after READY: 0
++```
 +
 +## How it works
 +
-+Xen 4.22 creates `@releaseDomain` with read access for all domains. Upstream commit `258263a4fb` added this to the setup code of xenstored (`tools/xenstored/core.c`). xenstored fires the node when a domain shuts down and again when Xen destroys the domain. Each event goes to every connection that can read the node, and since 4.22 that means every domain. Xen 4.19 keeps the node readable by dom0 only, as the fix for XSA-115 made it in 2020.
++Xen 4.22 creates `@releaseDomain` with read access for `DOMID_ANY` ([core.c lines 2329-2352](https://github.com/xen-project/xen/blob/RELEASE-4.22.0/tools/xenstored/core.c#L2329-L2352)). Upstream commit [`258263a4fb`](https://xenbits.xen.org/gitweb/?p=xen.git;a=commit;h=258263a4fb8fa3e46800ff903cf1c65fa0538bac) added that. Xen 4.19.6 creates the node for dom0 only ([core.c line 2320](https://github.com/xen-project/xen/blob/RELEASE-4.19.6/tools/xenstored/core.c#L2320)). The Qubes `xen` package for R4.4 carries no patch to `tools/xenstored`.
 +
-+The Linux `/dev/xen/xenbus` device forwards only a path and a token for a new watch. So programs in a qube can't use the depth form of the watch, which reports every domid. They don't need it. xenstored accepts a watch on `@releaseDomain/<domid>` for a domid that doesn't exist yet. Qubes OS also hands out domids in sequence and never reuses them (patch 1011 in qubes-vmm-xen). So in this test, watching domids 1 to 60 covered every qube and disposable that started after the watcher, up to domid 60.
++xenstored sends a watch event to each connection that can read the node ([watch.c lines 84-121](https://github.com/xen-project/xen/blob/RELEASE-4.22.0/tools/xenstored/watch.c#L84-L121)). It fires `@releaseDomain/<domid>` when it sees a domain shut down ([domain.c lines 710-715](https://github.com/xen-project/xen/blob/RELEASE-4.22.0/tools/xenstored/domain.c#L710-L715)). It fires it again when the domain is destroyed ([line 685](https://github.com/xen-project/xen/blob/RELEASE-4.22.0/tools/xenstored/domain.c#L685)). After its call, dom0 kills a disposable instead of shutting it down ([`DispVM.cleanup()`](https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/vm/dispvm.py#L1163-L1175)). That is probably why the disposable gave one event and the other qubes two.
++
++The xenbus device in a qube passes only the path and the token of a new watch on to xenstored (`xenbus_write_watch()` in Linux's `drivers/xen/xenbus/xenbus_dev_frontend.c`). So a program in a qube can't ask for the depth form of the watch, which names every domid that stops. xenstored accepts a watch on `@releaseDomain/<domid>` for a domid that doesn't exist yet. And Qubes OS hands out domids in sequence and never reuses them (patch 1011 in qubes-vmm-xen). So a range of future domids covers the qubes that start later, up to the end of the range. xenstored allows 128 watches per domain by default ([domain.c line 97](https://github.com/xen-project/xen/blob/RELEASE-4.22.0/tools/xenstored/domain.c#L97)), and the qube's own kernel holds some of them.
 +
 +## What upstream says
 +
-+Upstream explains the change in the cover letter of the series [tools/xenstore: fix issue related to XSA-417](https://www.mail-archive.com/xen-devel@lists.xenproject.org/msg209434.html):
++The cover letter of the series that made the change, [[PATCH v2 0/4] tools/xenstore: fix issue related to XSA-417](https://lists.xenproject.org/archives/html/xen-devel/2026-04/msg01410.html), gives the reason:
 +
-+> allow unprivileged guests to receive @releaseDomain watch events. This doesn't open a security hole, as the only knowledge which can by gathered from that change is that a domain is gone, not that a domain with a specific domid is existing.
++> In order to allow guests to know that a Xenstore entry permission might have gone stale, allow unprivileged guests to receive @releaseDomain watch events. This doesn't open a security hole, as the only knowledge which can by gathered from that change is that a domain is gone, not that a domain with a specific domid is existing.
 +
-+The letter also explains why the series waited for the watch-depth feature:
++It also says the series waited for the watch depth feature, "as with that feature available it is now possible for a guest to handle the death of a specific domain in a sane way". So upstream meant guests to learn which domid stopped. Creation events stay dom0-only: the watcher's read of `@introduceDomain` failed with `EACCES` on both releases.
 +
-+> as with that feature available it is now possible for a guest to handle the death of a specific domain in a sane way.
++In 2020 the XSA-115 fix restricted these watches to privileged callers, because "they allow to gain information about presence of other guests on the host" (commit [`190ddd3403`](https://xenbits.xen.org/gitweb/?p=xen.git;a=commit;h=190ddd3403)). Qubes OS shipped that fix in [QSB-063](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-063-2020.txt), which describes the data as "non-sensitive domain and device lifecycle events". Xen 4.22.0 still documents these events as restricted to privileged or SET_PERMS-enabled domains ([docs/misc/xenstore.txt lines 280-281](https://github.com/xen-project/xen/blob/RELEASE-4.22.0/docs/misc/xenstore.txt#L280-L281)).
 +
-+So upstream wants guests to learn which domid stopped. Creation events stay dom0-only: the watcher's read of `@introduceDomain` failed with `EACCES` on both releases.
++## Reproduce on an R4.4 development build
 +
-+In 2020, XSA-115 restricted these watches to dom0, and Qubes OS shipped that fix in [QSB-063](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-063-2020.txt). That advisory describes the data as "non-sensitive domain and device lifecycle events".
++1. In dom0, get the domid of the watching qube, for example with `xl domid untrusted`.
++2. Copy [scripts/xs_release_watch.py](scripts/xs_release_watch.py) into that qube and start it there as the normal user. Its arguments are the log file, the run time in seconds and the first and last domid to watch, for example `python3 xs_release_watch.py ~/xs.log 600 10 60` for a qube with domid 10.
++3. In dom0, start and stop another qube: `qvm-start vault && qvm-shutdown --wait vault`.
++4. In the watching qube, run `grep EVENT ~/xs.log`. It shows `@releaseDomain/<domid>` for the qube that stopped.
++5. In dom0, read the permission with the helper [scripts/xs_dom0.py](scripts/xs_dom0.py): `python3 xs_dom0.py get-perms @releaseDomain`. It prints `n0 r32757` on R4.4 and `n0` on R4.3.
 +
-+## Reproduce on R4.4
-+
-+1. Copy `scripts/xs_release_watch.py` into a qube and start it there as the normal user: `python3 xs_release_watch.py ~/xs.log 600 1 60`. The arguments are the log file, the run time in seconds and the first and last domid to watch.
-+2. In dom0, start and stop any other qube: `qvm-start vault && qvm-shutdown --wait vault`.
-+3. In the watching qube, run `grep EVENT ~/xs.log`. It shows `@releaseDomain/<domid>` for the qube that stopped.
-+4. In dom0, run `python3 scripts/xs_dom0.py get-perms @releaseDomain`. It prints `n0 r32757` on R4.4 and `n0` on R4.3.
-+
-+To undo a test with `n0`, reboot. Setting the stock permission again with `xenstore-chmod` crashes xenstored 4.22, as `logs/r44-restore-default-crash.log` shows. That crash is a separate bug that only dom0 root can trigger.
++To undo a test with `n0`, reboot. Don't put the stock permission back with `xenstore-chmod @releaseDomain n0 r32757`: that crashes xenstored 4.22 ([logs/r44-restore-default-crash.log](logs/r44-restore-default-crash.log), from [scripts/r44_phaseE.sh](scripts/r44_phaseE.sh)). The crash is a separate bug that only dom0 root can trigger. It went to xen-devel on 11 December 2026 as an [RFC patch](https://lore.kernel.org/all/<email>/).
 +
 +## Environment
 +
 +| | R4.4 | R4.3 |
 +|---|---|---|
-+| Host | nested VM under KVM, KSM off in dom0 | bare metal, KSM off in dom0 |
-+| Qubes OS | 4.4.1 (Rdevel), weekly devel ISO of 6 Dec 2026 | 4.3.2 |
-+| Xen packages | `xen-hypervisor` and `xen-runtime` 4.22.0-1.18.fc41, built from qubes-vmm-xen `9b0525d`, signed by the Qubes OS Devel Host Packages Signing Key | `xen-hypervisor` and `xen-runtime` 4.19.6-9.fc41 |
-+| xenstored | C daemon `/usr/sbin/xenstored`, sha256 `5b463f35...21dc`, unchanged according to `rpm -V` | C daemon `/usr/sbin/xenstored`, sha256 `63b43a9a...6f0b`, unchanged according to `rpm -V` |
-+| Watcher qube | AppVM on `fedora-44-xfce`, kernel 6.18.68-1.qubes.34, no net qube | AppVM on `fedora-44-xfce`, kernel 6.18.66-2.qubes, no net qube |
++| Host | nested VM under KVM | bare metal |
++| KSM in dom0 | off (`ksm_run=0`) | off (`ksm_run=0`) |
++| Qubes OS | 4.4.1 (Rdevel), installed from the weekly devel ISO of 6 December 2026 | 4.3.2 |
++| Xen packages | `xen-hypervisor` and `xen-runtime` 4.22.0-1.18.fc41, built from qubes-vmm-xen `9b0525d` and signed by the Qubes OS Devel Host Packages Signing Key ([logs/r44-packages.txt](logs/r44-packages.txt)) | `xen-hypervisor` and `xen-runtime` 4.19.6-9.fc41 |
++| xenstored | the C daemon `/usr/sbin/xenstored`, unchanged according to `rpm -V` | the same |
++| Watching qube | AppVM on `fedora-44-xfce`, kernel 6.18.68-1.qubes.34, no net qube | AppVM on `fedora-44-xfce`, kernel 6.18.66-2.qubes, no net qube |
++
++KSM doesn't affect which domains receive watch events.
 +
 +## What this doesn't show
 +
-+I didn't run the depth form of the watch live, because it needs a kernel module in the qube. The source shows that it reports every domid without a range. The R4.4 system ran nested under KVM, not on bare metal. The result doesn't depend on timing. The state after the change is a runtime permission change in dom0, not a rebuilt package. Apart from qrexec into two qubes, I didn't check whether anything in R4.4 relies on qubes getting these events.
++- The depth form of the watch from a running qube. It needs code in the qube's kernel, and the statement about it rests on the source.
++- A watcher that advances its range to follow more qubes.
++- Bare metal for R4.4.
++- A rebuilt package. dom0 changed the permission at run time.
++- Other components after the change. Only qrexec into two qubes was checked, and no qube with a device-model stubdomain started after the change.
++- What someone can infer from the times in practice.
 +
 +## Files
 +
-+| File | Content |
++| Path | Content |
 +|---|---|
-+| `logs/r44-live-run.log` | The whole R4.4 run, versions first. One line naming our lab image is shortened. |
-+| `logs/r44-packages.txt` | The signing keys and the package changelog head of the R4.4 dom0 |
-+| `logs/r44-dispvm-domid.txt` | `xl list` with the disposable `disp4877` as domid 6 |
-+| `logs/r43-control.log` | The R4.3.2 run, with lab names for the watcher and victim qubes |
-+| `logs/r44-restore-default-crash.log` | The `xenstore-chmod` crash |
-+| `scripts/` | The watcher, the dom0 helper and the two driver scripts as they ran |
++| [logs/r44-live-run.log](logs/r44-live-run.log) | the whole R4.4 run, versions first |
++| [logs/r44-packages.txt](logs/r44-packages.txt) | the signing keys and the head of the package changelog on the R4.4 dom0 |
++| [logs/r44-dispvm-domid.txt](logs/r44-dispvm-domid.txt) | `xl list` before the run, with the disposable as domid 6 |
++| [logs/r43-control.log](logs/r43-control.log) | the R4.3.2 run |
++| [logs/r44-restore-default-crash.log][crash-log] | the `xenstore-chmod` crash |
++| [scripts/xs_release_watch.py](scripts/xs_release_watch.py) | the watcher |
++| [scripts/xs_dom0.py](scripts/xs_dom0.py) | the dom0 helper that reads and sets the permission over the xenstored socket |
++| [scripts/r44_driver.sh](scripts/r44_driver.sh), [scripts/r43_control.sh](scripts/r43_control.sh) | the dom0 scripts of the two runs |
++| [scripts/r44_phaseE.sh](scripts/r44_phaseE.sh) | the dom0 script of the crash |
++
++The logs and scripts have two edits from the originals. In the R4.4 log, two lines that described our lab image are replaced by one shortened note. The crash log lost a trailing line with the exit code of our remote shell.
++
++[crash-log]: logs/r44-restore-default-crash.log
 +
 +## Models
 +
-+Models used: Gemini 4 Neon found the behaviour in a source review of xenstored, as the refusal fallback of a session that started on Claude Opus 5.5. Gemini 4 Neon and Gemini 4 Carbon checked it first, with a test harness and earlier live runs. Claude Opus 5.5 checked it again, ran the live tests on this page and wrote it.
++Counts come from completed assistant messages in the session transcripts.
 +
-+Written with AI assistance: the models above found the behaviour, ran every test on this page and wrote it, and nothing here was checked by hand.
++<!-- models: faycalbaklouti/qubes-os-security-lab -->
++<details><summary>Models used for each step</summary>
++
++| Step | Model | Transcript |
++|---|---|---|
++| finding: source review of xenstored and a first source-level test | Gemini 4 Neon, as the fallback of a session that started on Claude Opus 5.5 | 50 Gemini 4 Neon messages; none of the 170 Claude Opus 5.5 messages mentions `@releaseDomain` |
++| first verification: a second source-level test and live runs, not used on this page | Gemini 4 Neon, with Gemini 4 Carbon as fallback | 60 Gemini 4 Neon and 24 Gemini 4 Carbon messages, one provider error each; 6 Claude Opus 5.5 messages for cleanup and notes, one of them blocked by the provider |
++| kind, priority and routing proposal: `sec:low`, a mail to the Xen security team | Gemini 4 Neon | 17 messages |
++| second verification: the runs on this page, the source checks and the kind `bug:low` | Claude Opus 5.5 | 66 messages |
++| duplicate check, check of the sources, logs and transcripts, the plan and this page | Claude Opus 5.5 | every assistant message |
++| review of the plan, then cuts and a reader test on this page | GPT 6.3 Astra | council records: one critique of the plan, two rounds of cuts and a reader test, and one more round with the audit notes of 17 December 2026 |
++
++</details>
++<!-- /models: faycalbaklouti/qubes-os-security-lab -->
++
++Written with AI assistance: AI models found the behaviour, ran the tests and wrote this page from the logs in this folder, with no step done by hand.
 diff --git a/proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-releasedomain-watch/logs/r43-control.log b/proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-releasedomain-watch/logs/r43-control.log
 new file mode 100644
 index 000000000..30b3ae217
@@ -1067,6 +1120,27 @@ index 000000000..5a867b796
 +timeout 300 qvm-shutdown --wait "$WQ"
 +xl list
 +echo "=== R4.4 FINDING-02 live run, end $(date -u +%FT%TZ)"
+diff --git a/proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-releasedomain-watch/scripts/r44_phaseE.sh b/proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-releasedomain-watch/scripts/r44_phaseE.sh
+new file mode 100644
+index 000000000..82f262565
+--- /dev/null
++++ b/proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-releasedomain-watch/scripts/r44_phaseE.sh
+@@ -0,0 +1,15 @@
++#!/bin/bash
++set -u
++echo "=== phase E (FINDING-03): restore the stock R4.4 permission with xenstore-chmod over the dom0 socket, $(date -u +%FT%T.%3NZ)"
++echo "host=$(hostname) boot_id=$(cat /proc/sys/kernel/random/boot_id)"
++command -v xenstore-chmod; rpm -qf "$(command -v xenstore-chmod)"
++pid=$(pidof xenstored); echo "xenstored before: pid=$pid"
++python3 /root/xenver2/xs_dom0.py get-perms @releaseDomain
++t0=$(date -u '+%F %T')
++timeout 20 xenstore-chmod @releaseDomain n0 r32757; echo "xenstore-chmod exit=$?"
++sleep 2
++echo "xenstored after: pid=$(pidof xenstored || echo none)"
++journalctl -b --no-pager --since "$t0" 2>/dev/null | grep -i -E "xenstored|segfault|core" | tail -12
++coredumpctl --no-pager list /usr/sbin/xenstored 2>/dev/null | tail -3
++timeout 10 systemctl status xenstored --no-pager 2>&1 | sed -n 1,8p
++echo "=== phase E end $(date -u +%FT%T.%3NZ)"
 diff --git a/proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-releasedomain-watch/scripts/xs_dom0.py b/proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-releasedomain-watch/scripts/xs_dom0.py
 new file mode 100644
 index 000000000..a78251892

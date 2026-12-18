@@ -25,3 +25,11 @@ model: anthropic/claude-opus-5-5 (PI_MODEL), lane.conf fallback ai-gateway/gemin
 - L1 boot f8bc13c0 (stock, 22:16Z): boot set done 22:2xZ (xin_set + cost set, governor restored). USB pre-check (read-only): no BMC virtual device on any bus (lsusb: only the two Genesys hubs on 08:00.3), all root ports connect_type=hotplug.
 - INCIDENT ~22:28Z: during usb_check.sh (qvm-pci assign --required -o no-strict-reset=True of dom0:00_08.1-00_00.3 = xHCI 08:00.3 to e2e-...-usb, HVM, then qvm-start) the SSH session to dom0 died ("server not responding"); from 22:29Z the host doesn't answer on port 22 from aws2 or aws (connect timeout). BMC watchdog was NOT armed for this step (only planned for the MSI-X race). Waiting up to 20 min for a self-reboot (Xen panic reboots after 5 s, boot ~3 min). If it doesn't return: host needs an OVH API reboot from the workstation (ovh_srv.py reboot), which this lane can't do.
 - Lesson: arm the BMC watchdog (SMS/OS, hard reset) before any step that changes device ownership on this host, not only before planned crashes.
+
+## 17 Dec, later (Claude Opus 5.5)
+- Boots after the first reset: L2 7fec2931 (stock, boot set), E2 906edb3a (eager, boot set), B7 3e58fed6 (signed 4.19.6-7 hypervisor one-shot: gfn-bounds 5/5 ALIASED, FAILURE), L3 269868f4 (stepwise xHCI: S1-S3 pass, S4 qvm-start -> host reset ~23:09:09Z), c30c87ab (I210 stale entry: run 1 invalid driver_override=pciback, run 2 reproduced dom0 masking + igb NETDEV watchdog/Reset adapter; race run 1 -> host reset ~23:19Z after >=243 toggles), 89cd1cc3 (race control BAR0 STATUS: no reset in 303 s, 4,941 toggles), H1 91e190b2 (xhci_pci blacklisted: USB qube works; race run 2 -> host reset ~23:36:40Z), final 84cbc385 (stock).
+- Cost: 3 lazy (L0, L1, L2) vs 2 eager (E1, E2) boots; between-boot Welch intervals in cost.json.
+- qubes-issues#8322 (open, user-reported) matches the xHCI reset pattern; non-security, not queued.
+- Cleanup 23:41Z: all lane qubes, assignments, policy removed; stock cmdline, boot files sha256 OK, KSM 0, watchdog stopped.
+- skills used throughout: qubes-description-quality (style-check on 5 proof READMEs: 0 failures each), clear-human-communication, qubes-code-quality (no repository code changed). No context compaction happened in this lane.
+
