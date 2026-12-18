@@ -1,0 +1,1625 @@
+diff --git a/patches/core-agent-admin-client-evidence.md b/patches/core-agent-admin-client-evidence.md
+index 4189b0784..4196fc29c 100644
+--- a/patches/core-agent-admin-client-evidence.md
++++ b/patches/core-agent-admin-client-evidence.md
+@@ -1,66 +1,102 @@
+-# Security hardening evidence: core-agent-linux, core-admin-client, mgmt-salt-dom0-update
++# core-agent-linux, core-admin-client and mgmt-salt-dom0-update: first-pass test evidence
+ 
+-> **Second review pass (30 November 2026):** this file describes the first-pass versions. `qubes-core-agent-linux.patch` was repaired: the first version added a DNS leak when a tunnel goes down and broke existing user firewall scripts ([second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-core-agent-linux/summary.md)). `qubes-core-admin-client.patch` was rebuilt and re-tested ([second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-core-admin-client/summary.md)). `qubes-mgmt-salt-dom0-update.patch` is unchanged in the second pass and was not re-tested in it; it still applies to current upstream with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)).
++The three hardening patches fix error handling, temporary files and path checks in the qube agent, the dom0 admin client and the Salt dom0 update module. The second review on 30 November 2026 changed two patches, so most results cover versions no longer in this folder.
+ 
+-Host: the lab host (Ubuntu, gcc, Python 3.12.3). All edits, builds and tests ran on this host.
+-Reports: `/srv/qubes-lab/reports/phase1/core-agent.md`, `/srv/qubes-lab/reports/phase2/admin-salt.md`.
++## Where these patches stand now
+ 
+-## Commits (branch `fix/security-hardening`, author faycalbaklouti, trailer `Co-authored-by: sisyphus-dev-ai`)
++| Patch | State |
++|---|---|
++| [`qubes-core-agent-linux.patch`](qubes-core-agent-linux.patch) | Repaired in the second pass. The first version added a DNS leak when a tunnel goes down, and it broke existing user firewall scripts ([second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-core-agent-linux/summary.md)). |
++| [`qubes-core-admin-client.patch`](qubes-core-admin-client.patch) | Rebuilt and tested again in the second pass ([second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-core-admin-client/summary.md)). |
++| [`qubes-mgmt-salt-dom0-update.patch`](qubes-mgmt-salt-dom0-update.patch) | Neither changed nor retested in the second pass. It still applies to current upstream with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)). |
+ 
+-| Repo | Base | Commit | Patch |
+-|---|---|---|---|
+-| qubes-core-agent-linux | 573c5c0 | 1dc2f83f7b09a8c1bba2997acbb37b34a552249e | /srv/qubes-lab/patches/qubes-core-agent-linux.patch |
+-| qubes-core-admin-client | 5b0fa85 | e602ba52048cee81d95efe5a179a520070664b1b | /srv/qubes-lab/patches/qubes-core-admin-client.patch |
+-| qubes-mgmt-salt-dom0-update | 320420b | 7cf56a0bdcb8317402b5265318f327ec27a6f65d | /srv/qubes-lab/patches/qubes-mgmt-salt-dom0-update.patch |
++None of these fixes is among the pull requests listed in [docs/submissions.md](../docs/submissions.md) on 18 December 2026.
+ 
+-Each patch is `git diff HEAD~1 HEAD` of that single commit. All working trees were clean after the commit.
++## Where the tests ran
+ 
+-## Findings fixed
++All edits, builds and tests ran on the lab host (Ubuntu, gcc, Python 3.12.3). The findings are from the first-pass source reports, [audit/phase1/core-agent.md](../audit/phase1/core-agent.md) and [audit/phase2/admin-salt.md](../audit/phase2/admin-salt.md).
++
++Each patch is `git diff HEAD~1 HEAD` of one commit on the branch `fix/security-hardening`, by the author faycalbaklouti with the trailer `Co-authored-by: sisyphus-dev-ai`. All working trees were clean after the commit.
++
++- qubes-core-agent-linux: commit `1dc2f83f7b09a8c1bba2997acbb37b34a552249e` on base `573c5c0`
++- qubes-core-admin-client: commit `e602ba52048cee81d95efe5a179a520070664b1b` on base `5b0fa85`
++- qubes-mgmt-salt-dom0-update: commit `7cf56a0bdcb8317402b5265318f327ec27a6f65d` on base `320420b`
++
++## What the first versions changed
+ 
+ ### qubes-core-agent-linux
+-- **F1 (tar2qfile.c):** `INVALID_HEADER` and `MEMORY_ALLOC_FAILED` from `ustar_rd()` now call `gui_fatal()`, so the process exits 1. Before, it silently stopped parsing and exited 0.
+-- **F3/F4 (tar2qfile.c):** `realloc` goes through temporaries. On allocation failure, a single `alloc_failed` label frees `path` and `dirbuf`. `n_dirs` is incremented only after both the table `realloc` and the entry `malloc` succeed, so a counted NULL slot is no longer possible.
+-- **F7 (tar2qfile.c):** a filter matches only at a path-component boundary: the next name byte is `'\0'` or `'/'`, or the filter ends in `/`. Empty filters are rejected in `main()` with exit 1. dom0's restore code only passes exact file names or VM directories, so it is compatible with this.
+-- **F5 (vm-file-editor.c):** `/tmp/mimeopen.log` is opened with `O_WRONLY|O_CREAT|O_APPEND|O_NOFOLLOW|O_CLOEXEC` and mode 0600, and the `dup2()` result is checked.
+-  - **Also fixed:** `cleanup_file()` leaked its two `strdup`'d paths. LeakSanitizer flagged this in the new harness, and the fix is to free them.
+-- **F10 (scripts):**
+-  - `qubes.GetImageRGBA`: an EXIT trap removes `/tmp/qimg-*` on every exit path.
+-  - `qubes.GetAppmenus`: `eval echo "~$user"` is replaced by `getent passwd -- "$user" | cut -d: -f6`.
+-  - `qvm-template-repo-query`: extracted key paths must stay under `$repodir/keys/` and contain no `..` component. Mirror URLs are split with `read -a` and shuffled with `readarray < <(shuf -e -- ...)`, so they are no longer glob-expanded. A reused variable (SC2178/SC2128) in the DNF4 branch is renamed, so shellcheck is clean.
+-- **Tests added:**
+-  - `qubes-rpc/tests/` (Makefile, `test-tar2qfile.c`, `test-vm-file-editor.c`), built with `-Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all`.
+-  - `qubesagent/test_rpc_scripts.py`.
+-  - A new case in `qubesagent/test_getimgrgba.py`.
++
++#### F1, `tar2qfile.c`
++
++`INVALID_HEADER` and `MEMORY_ALLOC_FAILED` from `ustar_rd()` now call `gui_fatal()`, so the process exits 1. Before, it silently stopped parsing and exited 0.
++
++#### F3 and F4, `tar2qfile.c`
++
++`realloc` goes through temporaries. On an allocation failure, a single `alloc_failed` label frees `path` and `dirbuf`. `n_dirs` grows only after both the table `realloc` and the entry `malloc` succeed, so a counted NULL slot is no longer possible.
++
++#### F7, `tar2qfile.c`
++
++A filter matches only at a path component boundary: the next name byte is `'\0'` or `'/'`, or the filter ends in `/`. `main()` rejects empty filters with exit 1. The restore code in dom0 passes only exact file names or VM directories, so it is compatible with this.
++
++#### F5, `vm-file-editor.c`
++
++`/tmp/mimeopen.log` is opened with `O_WRONLY|O_CREAT|O_APPEND|O_NOFOLLOW|O_CLOEXEC` and mode 0600, and the result of `dup2()` is checked. The patch also fixes a leak that LeakSanitizer flagged in the new harness: `cleanup_file()` didn't free its two paths made with `strdup`.
++
++#### F10, scripts
++
++`qubes.GetImageRGBA`: an EXIT trap removes `/tmp/qimg-*` on every exit path. `qubes.GetAppmenus`: `getent passwd -- "$user" | cut -d: -f6` replaces `eval echo "~$user"`. `qvm-template-repo-query`: extracted key paths must stay under `$repodir/keys/` and contain no `..` component. Mirror URLs are split with `read -a` and shuffled with `readarray < <(shuf -e -- ...)`, so they are no longer glob-expanded. A reused variable (SC2178, SC2128) in the DNF4 branch is renamed, so shellcheck is clean.
++
++New tests: `qubes-rpc/tests/` (a Makefile, `test-tar2qfile.c` and `test-vm-file-editor.c`, built with `-Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all`), `qubesagent/test_rpc_scripts.py`, and a new case in `qubesagent/test_getimgrgba.py`.
+ 
+ ### qubes-core-admin-client
+-- **F1 (backup/dispvm.py):** the new `cleanup()` attempts every step (management tag removal, DispVM kill/delete, storage access revocation, final tagging) even if an earlier one fails, and logs each failure. `lock.release()` runs in its own `finally`. A restore error stays the primary exception; if the restore succeeded, a cleanup failure is raised as `QubesException`. `invalidate_backup_access()` closes and reaps the registration pipe in `finally`, so access is revoked even when removing the storage tag fails.
+-- **F3 (backup/dispvm.py):** an empty restore log raises `BackupRestoreError` instead of `IndexError`.
+-- **F4 (base.py):** error frames with the wrong field count, a missing terminating NUL, or undecodable fields raise `QubesDaemonCommunicationError`.
+-- **F5 (tools/qvm_notes.py):** the temp file name is passed through `shlex.quote()`.
+-- **F6 (tools/qvm_template.py):** a new `REPO_TEMPLATES_KEYS_DIR` constant; the key path is resolved with `os.path.realpath()` and containment is enforced with `os.path.commonpath()`. The resolved path is the one opened.
+-- **Tests added:**
+-  - `tests/backup/dispvm.py`: 051, 110, 111, 112.
+-  - `tests/errors.py`: 020, with 6 subtests.
+-  - `tests/tools/qvm_notes.py`: 020.
+-  - `tests/tools/qvm_template.py`: `TC_10_EncodeKey`.
++
++#### F1, `backup/dispvm.py`
++
++The new `cleanup()` attempts every step even if an earlier one fails, and logs each failure: removing the management tag, killing and deleting the DispVM, revoking storage access and the final tagging. `lock.release()` runs in its own `finally`. A restore error stays the primary exception. If the restore succeeded, a cleanup failure is raised as `QubesException`. `invalidate_backup_access()` closes and reaps the registration pipe in `finally`, so access is revoked even when removing the storage tag fails.
++
++#### F3, `backup/dispvm.py`
++
++An empty restore log raises `BackupRestoreError` instead of `IndexError`.
++
++#### F4, `base.py`
++
++Error frames with the wrong field count, without the terminating NUL or with fields that don't decode raise `QubesDaemonCommunicationError`.
++
++#### F5, `tools/qvm_notes.py`
++
++The name of the temporary file goes through `shlex.quote()`.
++
++#### F6, `tools/qvm_template.py`
++
++A new `REPO_TEMPLATES_KEYS_DIR` constant. The key path is resolved with `os.path.realpath()`, containment is enforced with `os.path.commonpath()`, and the resolved path is the one opened.
++
++New tests: 051, 110, 111 and 112 in `tests/backup/dispvm.py`, 020 with 6 subtests in `tests/errors.py`, 020 in `tests/tools/qvm_notes.py`, and `TC_10_EncodeKey` in `tests/tools/qvm_template.py`.
+ 
+ ### qubes-mgmt-salt-dom0-update
+-- **F2:** `update/dnf-cleancache` now exits with the `qubes-dom0-update` status when the cache clean fails; it used to return echo's status. `refresh_db()` returns `False` when the clean fails and skips the update check.
+-- **Tests added:** `tests/test_dom0_update.py`. Salt itself is not needed: the module is imported with `salt.*` mocked and `_call_yum` patched, and the script is driven by a stub `qubes-dom0-update` in PATH.
+-
+-## Test environment notes
+-- **core-agent C build:** `libqubes-rpc-filecopy` and `libqubes-pure` were built from `/srv/qubes-lab/repos/qubes-linux-utils` in a scratch copy at `/tmp/qlu`; that repo was not modified. Binaries were linked with RPATH to it, which let `test_tools` run its two tests instead of skipping them.
+-- **Packages installed on the host for tests:** shellcheck, graphicsmagick, librsvg2-bin, python3-gi, python3-xdg, python3-rpm, python3-tqdm, python3-xcffib, python3-xlib, xvfb, libnotify-bin.
+-- **core-agent `test_xdg`:** needs PyGObject, so it ran with `/usr/bin/python3 -m unittest`.
+-- **admin-client:**
+-  - Package metadata comes from `pip install --no-deps --target /tmp/acmeta .`, keeping only the dist-info. System modules are symlinked into `/tmp/acdeps`, and repo source comes first on `PYTHONPATH`.
+-  - The full suite runs under `xvfb-run` inside `script` (a pty), because `qvm_start_daemon` tests need an X display and `app.py` test_014 expects a TTY on stderr. Without them, 4 tests fail on both baseline and patched code: 813/822 passed, 4 failed.
+-  - **Known flake (pre-existing, not touched):** `tests/tools/qvm_start_daemon.py::TC_00_qvm_start_gui::test_013_common_args_guid_config` sometimes fails under xvfb with `Xlib.error.ConnectionClosedError`. It hit about 4 of 15 runs, and also once on the unpatched baseline.
+-- **F6 targeted reproduction:** a temporary `/etc/qubes/repo-templates/{keys/RPM-GPG-KEY-qlab, keys/qlab-link -> ../qlab-outside, qlab-outside}` tree was created and removed afterwards; `/etc/qubes` did not exist before.
+-
+-## Pre-fix failures (unpatched code + new tests)
+-
+-### qubes-core-agent-linux: C harnesses (ASan/UBSan)
++
++F2: `update/dnf-cleancache` now exits with the status of `qubes-dom0-update` when the cache clean fails. It used to return the status of `echo`. `refresh_db()` returns `False` when the clean fails and skips the update check.
++
++New test: `tests/test_dom0_update.py`. Salt itself is not needed: the test imports the module with `salt.*` mocked and `_call_yum` patched, and drives the script with a stub `qubes-dom0-update` in `PATH`.
++
++## Test environment
++
++The C build of core-agent used `libqubes-rpc-filecopy` and `libqubes-pure`, built from the audited clone of `qubes-linux-utils` in a scratch copy at `/tmp/qlu`. That repository was not modified. The binaries were linked with an RPATH to that copy, which let `test_tools` run its two tests instead of skipping them.
++
++Packages installed on the host for the tests: shellcheck, graphicsmagick, librsvg2-bin, python3-gi, python3-xdg, python3-rpm, python3-tqdm, python3-xcffib, python3-xlib, xvfb and libnotify-bin. The core-agent test `test_xdg` needs PyGObject, so it ran with `/usr/bin/python3 -m unittest`.
++
++For admin-client, the package metadata came from `pip install --no-deps --target /tmp/acmeta .`, keeping only the dist-info. System modules were symlinked into `/tmp/acdeps`, and the repository source came first on `PYTHONPATH`. The full suite ran under `xvfb-run` inside `script`, which gives it a pty: the `qvm_start_daemon` tests need an X display, and test_014 of `app.py` expects a TTY on stderr. Without them, 4 tests fail on both the baseline and the patched code: 813 of 822 passed and 4 failed.
++
++One flaky test predates this work and was not touched. `tests/tools/qvm_start_daemon.py::TC_00_qvm_start_gui::test_013_common_args_guid_config` sometimes fails under xvfb with `Xlib.error.ConnectionClosedError`. It failed in about 4 of 15 runs, and once on the unpatched baseline too.
++
++For the targeted reproduction of F6, a temporary tree `/etc/qubes/repo-templates/{keys/RPM-GPG-KEY-qlab, keys/qlab-link -> ../qlab-outside, qlab-outside}` was created and removed afterwards. `/etc/qubes` didn't exist before.
++
++## Runs before the fix
++
++The new tests ran against the unpatched code.
++
++<details>
++<summary>qubes-core-agent-linux: C harnesses under ASan and UBSan</summary>
++
+ ```text
+ build_rc=0
+ PASS: valid archive is fully converted
+@@ -229,7 +265,11 @@ test-vm-file-editor: 3 failure(s)
+ test-vm-file-editor rc=1
+ ```
+ 
+-### qubes-core-agent-linux: script tests
++</details>
++
++<details>
++<summary>qubes-core-agent-linux: script tests</summary>
++
+ ```text
+ qubesagent/test_getimgrgba.py::TestGetImageRGBA::test_failed_conversion_removes_temp_files FAILED [ 12%]
+ qubesagent/test_getimgrgba.py::TestGetImageRGBA::test_nonexistent_file PASSED [ 25%]
+@@ -266,7 +306,11 @@ FAILED qubesagent/test_rpc_scripts.py::TC_10_TemplateRepoQuery::test_020_mirror_
+ ========================= 5 failed, 5 passed in 0.18s ==========================
+ ```
+ 
+-### qubes-core-admin-client: new regression tests
++</details>
++
++<details>
++<summary>qubes-core-admin-client: new regression tests</summary>
++
+ ```text
+ qubesadmin/tests/backup/dispvm.py::TC_00_RestoreInDispVM::test_020_create_dispvm PASSED [ 10%]
+ qubesadmin/tests/backup/dispvm.py::TC_00_RestoreInDispVM::test_051_invalidate_backup_access_tag_error FAILED [ 20%]
+@@ -314,8 +358,13 @@ FAILED qubesadmin/tests/tools/qvm_template.py::TC_10_EncodeKey::test_002_dotdot_
+ ================= 14 failed, 2 passed, 30 deselected in 0.60s ==================
+ ```
+ 
+-### qubes-core-admin-client: F6 targeted reproduction against /etc/qubes/repo-templates/keys
+-`qlab-link` is a symlink to `../qlab-outside` (content `marker-outside`, base64 `bWFya2VyLW91dHNpZGUK`):
++</details>
++
++<details>
++<summary>qubes-core-admin-client: targeted reproduction of F6 against /etc/qubes/repo-templates/keys</summary>
++
++`qlab-link` is a symlink to `../qlab-outside`, whose content is `marker-outside` (base64 `bWFya2VyLW91dHNpZGUK`):
++
+ ```text
+ ### F6 reproduction (pre-fix)
+ '/etc/qubes/repo-templates/keys/RPM-GPG-KEY-qlab' -> '#/etc/qubes/repo-templates/keys/RPM-GPG-KEY-qlab\n#a2V5Cg==\n'
+@@ -323,7 +372,11 @@ FAILED qubesadmin/tests/tools/qvm_template.py::TC_10_EncodeKey::test_002_dotdot_
+ '/etc/qubes/repo-templates/keys/../qlab-outside' -> '#/etc/qubes/repo-templates/keys/../qlab-outside\n#bWFya2VyLW91dHNpZGUK\n'
+ ```
+ 
+-### qubes-core-admin-client: unpatched full-suite baseline (xvfb + pty)
++</details>
++
++<details>
++<summary>qubes-core-admin-client: full suite on the unpatched baseline, with xvfb and a pty</summary>
++
+ ```text
+ ### baseline full suite, unpatched (xvfb+pty)
+ Error: Failed to shut down: some-vm: Kill failed
+@@ -334,7 +387,11 @@ Error: Failed to shut down: some-vm: Kill failed
+ 858 passed, 25 skipped, 2 xfailed, 9 warnings, 77 subtests passed in 1.90s
+ ```
+ 
+-### qubes-mgmt-salt-dom0-update
++</details>
++
++<details>
++<summary>qubes-mgmt-salt-dom0-update: regression tests</summary>
++
+ ```text
+ ### salt regression tests (pre-fix)
+ tests/test_dom0_update.py::TC_00_RefreshDb::test_000_clean_failed_without_check FAILED [ 14%]
+@@ -359,9 +416,13 @@ FAILED tests/test_dom0_update.py::TC_10_DnfCleancache::test_001_failure_status_p
+ ========================= 3 failed, 4 passed in 0.05s ==========================
+ ```
+ 
+-## Post-fix results
++</details>
++
++## Runs after the fix
++
++<details>
++<summary>qubes-core-agent-linux: final run on commit 1dc2f83</summary>
+ 
+-### qubes-core-agent-linux (final run on commit 1dc2f83)
+ ```text
+ ### C regression tests (gcc -Wall -Wextra -Werror -fsanitize=address,undefined)
+ build_rc=0
+@@ -418,7 +479,11 @@ OK
+ tree_clean=0
+ ```
+ 
+-### qubes-core-admin-client: new regression tests and F6 reproduction (post-fix)
++</details>
++
++<details>
++<summary>qubes-core-admin-client: new regression tests and the F6 reproduction</summary>
++
+ ```text
+ ### new regression tests (post-fix)
+ qubesadmin/tests/backup/dispvm.py::TC_00_RestoreInDispVM::test_020_create_dispvm PASSED [ 10%]
+@@ -438,14 +503,22 @@ qubesadmin/tests/tools/qvm_template.py::TC_10_EncodeKey::test_002_dotdot_out_of_
+ '/etc/qubes/repo-templates/keys/../qlab-outside' -> ''
+ ```
+ 
+-### qubes-core-admin-client: full suite (final run on commit e602ba5)
++</details>
++
++<details>
++<summary>qubes-core-admin-client: full suite, final run on commit e602ba5</summary>
++
+ ```text
+ ### full suite (pytest, xvfb + pty)
+ 867 passed, 25 skipped, 2 xfailed, 9 warnings, 83 subtests passed in 1.84s
+ tree_clean=0
+ ```
+ 
+-### qubes-mgmt-salt-dom0-update (final run on commit 7cf56a0)
++</details>
++
++<details>
++<summary>qubes-mgmt-salt-dom0-update: final run on commit 7cf56a0</summary>
++
+ ```text
+ ### salt regression tests (post-fix)
+ tests/test_dom0_update.py::TC_00_RefreshDb::test_000_clean_failed_without_check PASSED [ 14%]
+@@ -462,7 +535,16 @@ shellcheck_rc=0
+ py_compile_rc=0
+ ```
+ 
+-## Follow-ups (not in scope, not changed)
+-- **core-agent:** the report's F2, F6, F8, F9 and the `qubes.Restore` trap and log sanitising items remain open. `qubes-rpc/tests` is not wired into `run-tests`, because it needs libasan/libubsan on the CI image.
+-- **salt:** `update/qubes-dom0.sls` still lets `pkg.uptodate` run without a `require` on the clean step.
+-- **admin-client:** the stricter exit-code footer parsing suggested in finding 3 (literal prefix plus a decimal value) is not implemented. The fix only guards the empty log, as specified.
++</details>
++
++## Left out of scope
++
++
++
++- core-agent: the report's F2, F6, F8 and F9, and its items on the `qubes.Restore` trap and log sanitising, remain open. `qubes-rpc/tests` is not wired into `run-tests`, because it needs libasan and libubsan on the CI image.
++- Salt: `update/qubes-dom0.sls` still lets `pkg.uptodate` run without a `require` on the clean step.
++- admin-client: the stricter parsing of the exit-code footer suggested in finding 3, a literal prefix plus a decimal value, is not implemented. The fix only guards the empty log, as specified.
++
++Models used: text of this page rewritten by Claude Opus 5.5 from the earlier version. Review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/patches/gui-agent-evidence.md b/patches/gui-agent-evidence.md
+index 69229004d..b724c3b0c 100644
+--- a/patches/gui-agent-evidence.md
++++ b/patches/gui-agent-evidence.md
+@@ -1,31 +1,30 @@
+-# qubes-gui-agent-linux: defensive fixes and regression evidence
++# qubes-gui-agent-linux: first-pass test evidence
+ 
+-> **Second review pass (30 November 2026):** `qubes-gui-agent-linux.patch` is unchanged in the second pass and was not re-tested in it; it still applies to current upstream with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)).
++`qubes-gui-agent-linux.patch` hardens how the GUI agent in Linux qubes reads window properties, clipboard data, QubesDB values and PulseAudio commands. The tests are unit and regression tests with stubs, run on the lab host and not on a running Qubes OS system.
+ 
+-| Item | Value |
+-|---|---|
+-| Repository | `/srv/qubes-lab/repos/qubes-gui-agent-linux` |
+-| Base (`main`, upstream HEAD) | `2ff799ab85421dcbb34a2983c8c4e23dd611fc28` |
+-| Fix commit (`fix/security-hardening`) | `bda9677380cfc605e45c97f5b4a9c770110491ca` |
+-| Author / trailer | `faycalbaklouti <faycalbaklouti@users.noreply.github.com>`, `Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>` |
+-| Patch | `/srv/qubes-lab/patches/qubes-gui-agent-linux.patch` (71271 bytes, `git format-patch -1`; `git apply --check` succeeds on `main`) |
+-| Source report | `/srv/qubes-lab/reports/phase1/gui-agent.md` |
+-| Host / toolchain | AWS lab host the lab host, Linux 7.0.0-1018-aws x86_64, gcc 13.3.0, pytest 7.4.4, PipeWire 1.0.5, PulseAudio 16.1 |
+-| External headers | `qubes-gui-common` `f8237f6` (protocol + tray defs), `qubes-core-vchan-xen` `6a629c8` (`libvchan.h`), `qubes-core-qubesdb/include` |
+-| Raw logs | `/srv/qubes-lab/build/gui-agent-logs/{pre-*.log,post-check.log}` |
++## Where the patch stands now
+ 
+-Scope is report findings 1-8 and 9c, 9e, 9f, 9g, 9h, 9i, 9j. Findings 9a, 9b and 9d are not addressed.
++[`qubes-gui-agent-linux.patch`](qubes-gui-agent-linux.patch) was neither changed nor retested in the second review on 30 November 2026. It still applies to current upstream with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)). None of its fixes is among the pull requests listed in [docs/submissions.md](../docs/submissions.md) on 18 December 2026.
++
++The patch covers findings 1 to 8 and 9c, 9e, 9f, 9g, 9h, 9i and 9j of the first-pass [source report](../audit/phase1/gui-agent.md). Findings 9a, 9b and 9d are not addressed.
++
++The base is `main` at upstream HEAD `2ff799ab85421dcbb34a2983c8c4e23dd611fc28`. The fix is commit `bda9677380cfc605e45c97f5b4a9c770110491ca` on `fix/security-hardening`, by the author `faycalbaklouti <faycalbaklouti@users.noreply.github.com>` with the trailer `Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>`. The patch has 71271 bytes and was made with `git format-patch -1`. `git apply --check` succeeds on `main`.
++
++The lab host ran the Ubuntu cloud kernel 7.0.0-1018 on x86_64, with gcc 13.3.0, pytest 7.4.4, PipeWire 1.0.5 and PulseAudio 16.1. The external headers came from `qubes-gui-common` `f8237f6` (protocol and tray definitions), `qubes-core-vchan-xen` `6a629c8` (`libvchan.h`) and `qubes-core-qubesdb/include`.
++
++The raw logs, `pre-*.log` and `post-check.log`, stayed on the lab host and are not in this repository.
+ 
+ ## How the tests work
+ 
+-`tests/` holds one `make -C tests check` target:
++`tests/` holds one target, `make -C tests check`:
+ 
+-- `test-vmside.c`, `test-pw-module.c` and `test-pulse-sink.c` `#include` the real `vmside.c`, `qubes-pw-module.c` and `module-vchan-sink.c`. They replace only Xlib calls on the tested paths, the vchan transport and QubesDB with recording stubs. They build with `-g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all`. Each case runs in a forked child, so one sanitizer report fails only that case. ASan exits with 99 and UBSan with 98, which keeps them distinct from the expected `errx(1)`. The Xlib stub hands out property buffers sized exactly as Xlib does: `n+1` bytes for format 8, `n*sizeof(long)+1` for format 32.
++- `test-vmside.c`, `test-pw-module.c` and `test-pulse-sink.c` `#include` the real `vmside.c`, `qubes-pw-module.c` and `module-vchan-sink.c`. They replace only the Xlib calls on the tested paths, the vchan transport and QubesDB with recording stubs. They build with `-g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all`. Each case runs in a forked child, so one sanitizer report fails only that case. ASan exits with 99 and UBSan with 98, which keeps them apart from the expected `errx(1)`. The Xlib stub hands out property buffers sized exactly as Xlib does: `n+1` bytes for format 8, and `n*sizeof(long)+1` for format 32.
+ - `pulse-pointer-arith.o` compiles `module-vchan-sink.c` with `-Wpointer-arith -Werror`.
+-- `test_icon_sender.py` and `test_set_monitor_layout.py` are pytest suites. The latter runs the real script with stub `xrandr`/`cvt` on `PATH`. `sh -n` and `bash -n` check the script's syntax.
+-- **Pre-fix run:** the same test sources run against `git archive main` using `SRC=<pristine tree> BASELINE=1`. `BASELINE=1` compiles out only the three cases that call helpers the fix adds: `clipboard_expiry_boundary`, `configured_domid_is_used` and `queued_commands_sent_when_ring_drains`. Every other case is identical in both runs.
++- `test_icon_sender.py` and `test_set_monitor_layout.py` are pytest suites. The second runs the real script with stub `xrandr` and `cvt` on `PATH`. `sh -n` and `bash -n` check the syntax of the script.
++
++The run before the fix uses the same test sources against `git archive main`, with `SRC=<pristine tree> BASELINE=1`. `BASELINE=1` compiles out only the three cases that call helpers the fix adds: `clipboard_expiry_boundary`, `configured_domid_is_used` and `queued_commands_sent_when_ring_drains`. 
+ 
+-Reproduce:
++To reproduce:
+ 
+ ```sh
+ cd /srv/qubes-lab/repos/qubes-gui-agent-linux
+@@ -36,45 +35,91 @@ make -C tests SRC=/tmp/prefix BASELINE=1 BUILD=build-prefix \
+ make -C tests SRC=/tmp/prefix check-py
+ ```
+ 
+-## Results summary
++## Results
+ 
+-| Suite | Pre-fix (`main`) | Post-fix (`bda9677`) |
++| Suite | Before the fix (`main`) | After the fix (`bda9677`) |
+ |---|---|---|
+-| `test-vmside` (ASan+UBSan) | 17 FAIL / 8 PASS | 26 PASS |
+-| `test-pw-module` (ASan+UBSan) | 6 FAIL / 3 PASS | 10 PASS |
+-| `test-pulse-sink` (ASan+UBSan) | 1 FAIL (abort: blocking send) | 2 PASS |
++| `test-vmside` (ASan and UBSan) | 17 FAIL, 8 PASS | 26 PASS |
++| `test-pw-module` (ASan and UBSan) | 6 FAIL, 3 PASS | 10 PASS |
++| `test-pulse-sink` (ASan and UBSan) | 1 FAIL (abort: blocking send) | 2 PASS |
+ | `-Wpointer-arith -Werror` compile | error at `module-vchan-sink.c:393` | builds |
+-| pytest (`icon-sender`, `qubes-set-monitor-layout`) | 9 failed / 2 passed | 11 passed |
+-| `sh -n` / `bash -n` monitor layout script | n/a | pass |
++| pytest (`icon-sender`, `qubes-set-monitor-layout`) | 9 failed, 2 passed | 11 passed |
++| `sh -n` and `bash -n` of the monitor layout script | n/a | pass |
+ | `make -C tests check` | n/a | exit 0, 49 passed, 0 failed |
+ 
+-Pre-fix cases that pass are positive controls, such as a well-formed property or a valid layout; they pass both before and after.
+-
+-All changed sources also compile with their production flags. `vmside.c` and `encoding.c` build with `-Wall -Wextra -Werror -Wmissing-prototypes -Wstrict-prototypes -Wold-style-declaration -Wold-style-definition`. The PipeWire module builds with the flags from `pipewire/Makefile`, `module-vchan-sink.c` with those from `pulse/Makefile`, and `icon-sender` passes `py_compile`.
+-
+-## Per finding
+-
+-| # | Fix | Regression test(s) | Pre-fix evidence | Post |
+-|---|---|---|---|---|
+-| 1 HIGH | `handle_window_flags`: only ATOM/format 32 is read; `nitems` is capped at `MAX_WM_STATE_ITEMS` (10); the buffer is `MAX_WM_STATE_ITEMS + 3` | `wm_flags_format8_property_ignored`, `wm_flags_ten_atoms_plus_three_flags`, `wm_flags_no_property`, `wm_flags_unset_removes_atom` | `heap-buffer-overflow vmside.c:2701 in handle_window_flags`; `vmside.c:2720:23: runtime error: index 12 out of bounds for type 'Atom [12]'` | PASS |
+-| 2 | `is_long_property()` (type match and format 32) checked before indexing in `send_window_state`, the TARGETS reply, the dock `_XEMBED_INFO` read and the property-change `_XEMBED_INFO` read | `window_state_format8_ignored`, `targets_format8_falls_back_to_string`, `dock_xembed_info_format8_ignored` (+3 positive controls) | `heap-buffer-overflow vmside.c:1022 in send_window_state`, `:1269 in handle_targets_list`, `:1690 in process_xevent_message` | PASS |
+-| 3 | Selection request refused (`property = None`) when `clipboard_data == NULL` or the selection is not PRIMARY/CLIPBOARD | `tray_selection_before_paste_refused`, `clipboard_before_paste_refused_with_wipe`, `tray_selection_after_paste_refused`, `primary_after_paste_served` | `encoding.c:114:12: runtime error: load of null pointer`; tray selection served clipboard data | PASS |
+-| 4 | `errx` when `len > MAX_CLIPBOARD_BUFFER_SIZE`, before `malloc(len + 1)` | `clipboard_len_uint32_max_rejected`, `clipboard_len_2gib_rejected`, `clipboard_len_over_max_rejected`, `clipboard_len_max_accepted` | `SEGV vmside.c:2642 in handle_clipboard_data` (0xFFFFFFFF); 0x80000000 and max+1 accepted (exit 0, expected 1) | PASS (clean exit 1 with `invalid MSG_CLIPBOARD_DATA length`) |
+-| 5 | `impl_decref` removes `qdb_watch_source` from the main loop and calls `qdb_close()`; `add_qdb_cb` clears `.loop` on failure | `qdb_watch_removed_on_unload` | `heap-use-after-free qubes-pw-module.c:947 in qdb_cb`, freed in `impl_decref` (`:792`) | PASS |
+-| 6 | `init_peer_domain()` stores the configured XID; `get_domid_from_props`/`_qdb` return `parse_number`'s code; empty input is rejected. This also fixes the `(res = add_qdb_cb(...) != 0)` precedence bug in the moved block | `props_domid_trailing_junk`, `props_domid_empty`, `props_domid_out_of_range`, `parse_number_rejects_empty`, `qdb_domid_trailing_junk`, `configured_domid_is_used` | `"7x"`, `""` and `"99999999999"` gave 0, i.e. domain 0 (dom0), instead of `-EINVAL`/`-ERANGE` | PASS |
+-| 7 | PulseAudio control commands are sent only when `libvchan_buffer_space()` has room; otherwise the latest per-device command is kept and sent from `thread_func()` | `state_change_on_full_ring_does_not_block`, `queued_commands_sent_when_ring_drains` | `libvchan_send would block: ring full`, abort (signal 6) | PASS |
+-| 8 | Wipe timer and last-access stamps use `CLOCK_MONOTONIC` (`clipboard_clock_ms()`, `clipboard_expired()`) | `wipe_applies_to_currenttime_request`, `fresh_paste_not_wiped_by_stale_event_time`, `clipboard_expiry_boundary` (59999 / 60000 / 60001 ms) | A `CurrentTime` request was served 61 s old data; a fresh paste was wiped immediately because of a stale X timestamp | PASS |
+-| 9c | `encoding.c`: `total_size = 4` for 0xF4; `module-vchan-sink.c`: `(char *) p +` | `utf8_f4_sequences`; `pulse-pointer-arith.o` | `F4 80 80 80` rejected; `-Werror=pointer-arith` at `:393` | PASS / builds |
+-| 9e | `_XEMBED_INFO` handled only on docked windows; `ret == Success`, format 32, `unsigned long` read | `xembed_mapped_maps_docked_window`, `xembed_unmapped_unmaps_docked_window`, `xembed_change_ignored_on_normal_window` | Docked windows never mapped or unmapped (dead branch) | PASS |
+-| 9f | `SUPPORTED_ATOMS 7`, so `_NET_WM_STATE_HIDDEN` is advertised and no longer overwritten | none at runtime (see limitations) | n/a | n/a |
+-| 9g | `handle_clipboard_req` drops an unfinished INCR transfer | `clipboard_req_resets_abandoned_incr` | `incr_active` stayed true | PASS |
+-| 9h | `_NET_WM_ICON` length validation, legacy mask pixel index (`width`, and defined in the 8-bit branch), per-window error containment, `log.exception('failed to send icons')` | 7 pytest cases in `test_icon_sender.py` | `IndexError`, truncated icon emitted, `struct.error`, `UnboundLocalError: 'pixel'`, `IndexError` on non-square 1-bit mask, `TypeError: Logger.exception() missing ... 'msg'` | 8 passed |
+-| 9i | `data_source.card = u->card` | none at runtime (see limitations) | n/a | builds |
+-| 9j | Numeric validation of `w h x y` (and of `w_mm h_mm` before use); arguments built with `set -- "$@"` and passed as `xrandr "$@"`; `grep -qwF -- "$mode_name"` | `test_glob_in_field_not_expanded`, `test_non_numeric_line_ignored`, `test_valid_layout`; `sh -n`, `bash -n` | `*` in a field expanded to a file name in the cwd; `QBabcx1080` passed to `xrandr --newmode` | 3 passed |
+-
+-## Limitations
+-
+-- **9f** and **9i** have no runtime test. 9f lives in `mkghandles()`, which needs a live X server and the Xorg driver socket. 9i lives in `pa__init()`, which needs a running PulseAudio core. Both are one-token fixes, checked by review and by compiling.
+-- **#7:** the PulseAudio < 12 paths (`sink_process_msg`/`source_process_msg` `SET_STATE`) got the same `send_ctrl_cmd()` change. They are not compiled against PA 16.1 headers and are untested.
+-- These are unit and regression tests with stubbed Xlib/vchan/QubesDB, built on the lab host. They were not exercised on the running Qubes OS 4.3.2 VM.
+-- The report's secondary suggestions for #4 (`read_data`/`write_data` taking `size_t`, bounding `wd_msg_len`) are not part of this change.
++The positive controls, including a well-formed property and a valid layout, pass in both runs.
++
++All changed sources also compile with their production flags. `vmside.c` and `encoding.c` build with `-Wall -Wextra -Werror -Wmissing-prototypes -Wstrict-prototypes -Wold-style-declaration -Wold-style-definition`. The PipeWire module builds with the flags from `pipewire/Makefile`, and `module-vchan-sink.c` with those from `pulse/Makefile`. `icon-sender` passes `py_compile`.
++
++## Each finding
++
++### 1 (HIGH): window flags buffer
++
++Fix: `handle_window_flags`: only ATOM/format 32 is read; `nitems` is capped at `MAX_WM_STATE_ITEMS` (10); the buffer is `MAX_WM_STATE_ITEMS + 3`. Regression tests: `wm_flags_format8_property_ignored`, `wm_flags_ten_atoms_plus_three_flags`, `wm_flags_no_property`, `wm_flags_unset_removes_atom`. Before the fix: `heap-buffer-overflow vmside.c:2701 in handle_window_flags`; `vmside.c:2720:23: runtime error: index 12 out of bounds for type 'Atom [12]'`. After the fix: PASS.
++
++### 2: property format checks
++
++Fix: `is_long_property()` (type match and format 32) checked before indexing in `send_window_state`, the TARGETS reply, the dock `_XEMBED_INFO` read and the property-change `_XEMBED_INFO` read. Regression tests: `window_state_format8_ignored`, `targets_format8_falls_back_to_string`, `dock_xembed_info_format8_ignored` (+3 positive controls) Before the fix: `heap-buffer-overflow vmside.c:1022 in send_window_state`, `:1269 in handle_targets_list`, `:1690 in process_xevent_message`. After the fix: PASS.
++
++### 3: selection requests before a paste
++
++Fix: Selection request refused (`property = None`) when `clipboard_data == NULL` or the selection is not PRIMARY/CLIPBOARD. Regression tests: `tray_selection_before_paste_refused`, `clipboard_before_paste_refused_with_wipe`, `tray_selection_after_paste_refused`, `primary_after_paste_served`. Before the fix: `encoding.c:114:12: runtime error: load of null pointer`; tray selection served clipboard data. After the fix: PASS.
++
++### 4: clipboard length
++
++Fix: `errx` when `len > MAX_CLIPBOARD_BUFFER_SIZE`, before `malloc(len + 1)`. Regression tests: `clipboard_len_uint32_max_rejected`, `clipboard_len_2gib_rejected`, `clipboard_len_over_max_rejected`, `clipboard_len_max_accepted`. Before the fix: `SEGV vmside.c:2642 in handle_clipboard_data` (0xFFFFFFFF); 0x80000000 and max+1 accepted (exit 0, expected 1) After the fix: PASS (clean exit 1 with `invalid MSG_CLIPBOARD_DATA length`).
++
++### 5: QubesDB watch after unload
++
++Fix: `impl_decref` removes `qdb_watch_source` from the main loop and calls `qdb_close()`; `add_qdb_cb` clears `.loop` on failure. Regression tests: `qdb_watch_removed_on_unload`. Before the fix: `heap-use-after-free qubes-pw-module.c:947 in qdb_cb`, freed in `impl_decref` (`:792`) After the fix: PASS.
++
++### 6: domain ID parsing
++
++Fix: `init_peer_domain()` stores the configured XID; `get_domid_from_props`/`_qdb` return `parse_number`'s code; empty input is rejected. This also fixes the `(res = add_qdb_cb(...) != 0)` precedence bug in the moved block. Regression tests: `props_domid_trailing_junk`, `props_domid_empty`, `props_domid_out_of_range`, `parse_number_rejects_empty`, `qdb_domid_trailing_junk`, `configured_domid_is_used`. Before the fix: `"7x"`, `""` and `"99999999999"` gave 0, i.e. domain 0 (dom0), instead of `-EINVAL`/`-ERANGE`. After the fix: PASS.
++
++### 7: PulseAudio commands on a full ring
++
++Fix: PulseAudio control commands are sent only when `libvchan_buffer_space()` has room; otherwise the latest per-device command is kept and sent from `thread_func()`. Regression tests: `state_change_on_full_ring_does_not_block`, `queued_commands_sent_when_ring_drains`. Before the fix: `libvchan_send would block: ring full`, abort (signal 6) After the fix: PASS.
++
++### 8: clipboard wipe timer
++
++Fix: Wipe timer and last-access stamps use `CLOCK_MONOTONIC` (`clipboard_clock_ms()`, `clipboard_expired()`) Regression tests: `wipe_applies_to_currenttime_request`, `fresh_paste_not_wiped_by_stale_event_time`, `clipboard_expiry_boundary` (59999 / 60000 / 60001 ms) Before the fix: A `CurrentTime` request was served 61 s old data; a fresh paste was wiped immediately because of a stale X timestamp. After the fix: PASS.
++
++### 9c: UTF-8 F4 sequences and pointer arithmetic
++
++Fix: `encoding.c`: `total_size = 4` for 0xF4; `module-vchan-sink.c`: `(char *) p +`. Regression tests: `utf8_f4_sequences`; `pulse-pointer-arith.o`. Before the fix: `F4 80 80 80` rejected; `-Werror=pointer-arith` at `:393`. After the fix: PASS / builds.
++
++### 9e: `_XEMBED_INFO` on docked windows
++
++Fix: `_XEMBED_INFO` handled only on docked windows; `ret == Success`, format 32, `unsigned long` read. Regression tests: `xembed_mapped_maps_docked_window`, `xembed_unmapped_unmaps_docked_window`, `xembed_change_ignored_on_normal_window`. Before the fix: Docked windows never mapped or unmapped (dead branch) After the fix: PASS.
++
++### 9f: `_NET_WM_STATE_HIDDEN`
++
++Fix: `SUPPORTED_ATOMS 7`, so `_NET_WM_STATE_HIDDEN` is advertised and no longer overwritten. Regression tests: none at runtime (see limitations) Before the fix: n/a. After the fix: n/a.
++
++### 9g: abandoned INCR transfer
++
++Fix: `handle_clipboard_req` drops an unfinished INCR transfer. Regression tests: `clipboard_req_resets_abandoned_incr`. Before the fix: `incr_active` stayed true. After the fix: PASS.
++
++### 9h: window icons
++
++Fix: `_NET_WM_ICON` length validation, legacy mask pixel index (`width`, and defined in the 8-bit branch), per-window error containment, `log.exception('failed to send icons')`. Regression tests: 7 pytest cases in `test_icon_sender.py`. Before the fix: `IndexError`, truncated icon emitted, `struct.error`, `UnboundLocalError: 'pixel'`, `IndexError` on non-square 1-bit mask, `TypeError: Logger.exception() missing ... 'msg'`. After the fix: 8 passed.
++
++### 9i: PipeWire card
++
++Fix: `data_source.card = u->card`. Regression tests: none at runtime (see limitations) Before the fix: n/a. After the fix: builds.
++
++### 9j: monitor layout script
++
++Fix: Numeric validation of `w h x y` (and of `w_mm h_mm` before use); arguments built with `set -- "$@"` and passed as `xrandr "$@"`; `grep -qwF -- "$mode_name"`. Regression tests: `test_glob_in_field_not_expanded`, `test_non_numeric_line_ignored`, `test_valid_layout`; `sh -n`, `bash -n`. Before the fix: `*` in a field expanded to a file name in the cwd; `QBabcx1080` passed to `xrandr --newmode`. After the fix: 3 passed.
++
++## Limits
++
++- 9f and 9i have no runtime test. 9f lives in `mkghandles()`, which needs a live X server and the socket of the Xorg driver. 9i lives in `pa__init()`, which needs a running PulseAudio core. Both are one-token fixes, checked by review and by compiling.
++- Finding 7: the paths for PulseAudio before 12 (`sink_process_msg` and `source_process_msg` with `SET_STATE`) got the same `send_ctrl_cmd()` change. They are not compiled against the headers of PA 16.1, and they are untested.
++- These are unit and regression tests with stubs for Xlib, vchan and QubesDB, built on the lab host. They were not run on the running Qubes OS 4.3.2 VM.
++- The secondary suggestions of the report for finding 4 (`read_data` and `write_data` taking `size_t`, and a bound on `wd_msg_len`) are not part of this change.
++
++Models used: text of this page rewritten by Claude Opus 5.5 from the earlier version. Review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/patches/gui-daemon-evidence.md b/patches/gui-daemon-evidence.md
+index 44cf964d0..696df1888 100644
+--- a/patches/gui-daemon-evidence.md
++++ b/patches/gui-daemon-evidence.md
+@@ -1,75 +1,107 @@
+-# qubes-gui-daemon - fixes and regression evidence (F1-F8)
++# qubes-gui-daemon: first-pass test evidence for findings F1 to F8
+ 
+-> **Second review pass (30 November 2026):** this file describes the first-pass patch, which was withdrawn: its clipboard time check stopped all copy and paste once the last clipboard use was more than about 24.9 days old. The repaired 15-commit patch and its evidence: [second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-gui-daemon/summary.md).
++The first GUI daemon patch for dom0 was withdrawn in the second review on 30 November 2026: its clipboard time check stopped all copy and paste once the last clipboard use was more than about 24.9 days old. The repaired patch has 15 commits. See the [second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-gui-daemon/summary.md).
+ 
+-- Repo: `/srv/qubes-lab/repos/qubes-gui-daemon`, base `main` @ `9d1dc96` (= `origin/main` after `git fetch` on 2026-11-29)
+-- Commit: `42108294df4f63940c3af0e79168e2f1f5ecfccf` on `fix/security-hardening` (author faycalbaklouti, trailer `Co-authored-by: sisyphus-dev-ai`)
+-- Patch: `/srv/qubes-lab/patches/qubes-gui-daemon.patch` (`git format-patch main..HEAD`, 63362 bytes, sha256 `fda8cc04c88d427593c713ea32f17b85874403b811ee6a0af5ca3551928fe957`), 13 files, +1177/-82. Secret regex scan: no matches.
+-- Report: `/srv/qubes-lab/reports/phase1/gui-daemon.md`
+-- Raw logs: `/srv/qubes-lab/patches/logs/gui-daemon/{pre,post}/`; runner `/srv/qubes-lab/patches/logs/gui-daemon/gd-run-tests.sh`
+-- Toolchain: gcc 13.3.0 (Ubuntu 24.04, AWS lab), Python 3.12.3, pytest 7.4.4. C tests: `-g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all` (LeakSanitizer on by default).
++## Where the fixes stand now
++
++Qubes fixed the stale clipboard replies of F2 itself in `qubes-gui-daemon` 4.3.20 ([QSB-127](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-127-2026.txt)). Three other fixes were later sent as separate pull requests, all still open: F3 as [qubes-gui-daemon#190](https://github.com/QubesOS/qubes-gui-daemon/pull/190), F6 as [#191](https://github.com/QubesOS/qubes-gui-daemon/pull/191), and the cork commands of F7 as [#200](https://github.com/QubesOS/qubes-gui-daemon/pull/200).
++
++## What was tested
++
++The base was `main` at `9d1dc96`, equal to `origin/main` after `git fetch` on 2026-11-29. The fix was commit `42108294df4f63940c3af0e79168e2f1f5ecfccf` on `fix/security-hardening`, by the author faycalbaklouti with the trailer `Co-authored-by: sisyphus-dev-ai`. The patch was made with `git format-patch main..HEAD`: 63362 bytes, 13 files, +1177/-82. The secret regex scan found no matches. The findings are from the first-pass [source report](../audit/phase1/gui-daemon.md).
++
++The tests used gcc 13.3.0 on Ubuntu 24.04 on the lab host, Python 3.12.3 and pytest 7.4.4. The C tests were built with `-g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all`, with LeakSanitizer on by default.
++
++The SHA-256 of that patch was `fda8cc04c88d427593c713ea32f17b85874403b811ee6a0af5ca3551928fe957`. The raw logs (`pre/` and `post/`) and the runner script `gd-run-tests.sh` stayed on the lab host and are not in this repository.
+ 
+ ## Results
+ 
+-| Suite | Pre-fix (upstream code) | Post-fix (commit 4210829) |
+-|---|---|---|
+-| `gui-daemon/tests/test-double-buffer` (F3) | exit 1: `double_buffer_append: offset=0, data_count=20, req_size=9991808` (daemon `exit(1)`) | exit 0, 4/4 PASS (9991828, 9991832, 14745620, 67108884 byte pastes queued and drained) |
+-| `gui-daemon/tests/test-xside` (F1, F2, F5, F6, F8) | exit 1, **14/15 FAIL** (the one pass is the control case "reply within timeout is accepted") | exit 0, **15/15 PASS** |
+-| `pulse/tests/test-pacat` (F7) | exit 1, **6/6 FAIL** | exit 0, **6/6 PASS** |
+-| `window-icon-updater/tests/test_icon_receiver.py` (F4) | 1 failed, 1 passed (`ValueError not raised` for 2048x2048) | 2 passed |
+-| `qubesguidaemon/tests/test_mic.py` (existing) | 9 passed | 9 passed |
+-
+-Production-flag builds of the changed C files (`-O2 -Wall -Wextra -Werror`, plus `-Werror=missing-prototypes` for xside.c and double-buffer.c, `-fcf-protection -fstack-clash-protection` for pacat) compile clean; `py_compile` of `icon-receiver` is clean. `git status` is clean after the post-fix run.
+-
+-### Pre-fix failures, per test (from `pre/21-test-xside.log`, `pre/22-test-pacat.log`)
+-
+-| Finding | Test | Pre-fix failure |
+-|---|---|---|
+-| F1 | discarded replies do not leak | `live heap growth after 100 replies: 100000 bytes` (post-fix: 0 bytes) |
+-| F2 | empty stale reply keeps newer clipboard | clipboard holding `from-personal` wiped by a stale empty reply |
+-| F2 | oversized stale reply keeps newer clipboard | same, via the oversized exit |
+-| F2 | reply after paste is discarded | late reply from a qube whose copy predates another qube's copy and a paste becomes the global clipboard |
+-| F2 | reply across X timer wrap is discarded | request at 0xFFFFFF00, newer copy at 0x50: stale reply accepted |
+-| F2 | expired request is discarded | reply one hour (fake CLOCK_MONOTONIC) after the copy key accepted |
+-| F2 | oversized stale image keeps newer clipboard | image twin of the oversized case |
+-| F2 | image reply after paste is discarded | image twin of the post-paste case |
+-| F5 | metadata round trip with dotted name | `load_clipboard_metadata` returns false for `a.b-c_d` |
+-| F5 | corrupt metadata does not leak fds | fd count grows on each failed load |
+-| F6 | cardinal property parse | UBSan: `xside.c:4602:28: runtime error: store to address ... with insufficient space for an object of type 'long int'` |
+-| F8 | window above screen is off screen | `force_on_screen` returns 1 and moves a window at y=-500, h=100 |
+-| F8 | failed _NET_WM_STATE read sends nothing | MSG_WINDOW_FLAGS sent at log level 0 after a failed read |
+-| F8 | WM_TRANSIENT_FOR cleared on referencing window | property deleted on 0x100 (dying window) instead of 0x200 |
+-| F7 | reconnect drops vchan watchers | `play_stdio_event` still set after `pulseaudio_reconnect()` |
+-| F7 | play vchan event without stream | libpulse `Assertion 's' failed ... pa_stream_writable_size()` (abort) |
+-| F7 | cork commands without play stream | `Assertion 's' failed ... pa_stream_is_corked()` |
+-| F7 | source start without rec stream | `Assertion 's' failed ... pa_stream_cork()` |
+-| F7 | setup_control failure is negative | returns 1, which `main()`'s `< 0` test never sees |
+-| F7 | control_cleanup twice | pointers not cleared (second call would double free) |
+-
+-The pre-fix run uses the final test files against the original sources, plus the test hook only (below). The fix diff was then re-applied, and its sha256 matched the one taken before the revert.
+-
+-## Fixes
+-
+-| ID | Sev | File(s) | Change |
+-|---|---|---|---|
+-| F1 | MEDIUM | `gui-daemon/xside.c` | `handle_clipboard_data{,_image}`: single `unlock:`/`out:` exit; `untrusted_data` freed on every path |
+-| F2 | MEDIUM | `gui-daemon/xside.c`, `xside.h` | New `accept_clipboard_reply()` shared by both handlers: clears `clipboard_requested` on every reply, drops replies older than `CLIPBOARD_REQUEST_TIMEOUT` (30 s, `CLOCK_MONOTONIC` stamped by `start_clipboard_request()` at the copy key), then takes `inter_appviewer_lock` and checks the timestamp **before** any `clear_clipboard()`. `clipboard_changed_since()` compares `(int32_t)(uint32_t)(file - t) >= 0` (also used by the paste key). `get_qubes_clipboard`, `get_qubes_clipboard_image`, `paste_qubes_clipboard_using_qrexec` take the paste key's `ev->time` |
+-| F3 | MEDIUM | `gui-common/double-buffer.c` | `BUFFER_SIZE_MAX = MAX_CLIPBOARD_IMAGE_BUFFER_SIZE + 10000000` (keeps the old 10 MB of headroom for other queued messages); zero-length appends return early (UBSan flagged `memcpy(dst, NULL, 0)` from `write_data(vchan, NULL, 0)`, which `wait_for_vchan_or_argfd_once()` issues on every poll) |
+-| F4 | MEDIUM | `window-icon-updater/icon-receiver` | `retrieve_icon_for_window()` raises `ValueError` when `width*height + 8 > conn.get_maximum_request_length()`; only that client is dropped |
+-| F5 | LOW | `gui-daemon/xside.c` | `"\"%255[A-Za-z0-9_-]\":%255[\"A-Za-z0-9_.-]"`; every error path goes through `out:` to `fclose(file)` |
+-| F6 | LOW | `gui-daemon/xside.c` | `malloc(nelements * sizeof(*value_c))` |
+-| F7 | LOW | `pulse/pacat-simple-vchan.c` | `pulseaudio_reconnect()` frees and NULLs `play_stdio_event`/`rec_stdio_event` (they are re-added on context/stream READY); NULL after `io_free` on PA_STREAM_TERMINATED; NULL-stream guards in `vchan_play_callback`, CORK/UNCORK/SOURCE_START/STOP and `send_rec_data`; `setup_control()` returns -1; `control_cleanup()` NULLs every pointer and sets fd to -1 |
+-| F8 | LOW | `gui-daemon/xside.c` | `y + h <= 0`; `return` moved out of `if (g->log_level > 0)`; `XDeleteProperty(iter_window->local_winid, ...)` |
++- `gui-daemon/tests/test-double-buffer` (F3): before the fix, exit 1: `double_buffer_append: offset=0, data_count=20, req_size=9991808` (daemon `exit(1)`). After it, exit 0, 4/4 PASS (9991828, 9991832, 14745620, 67108884 byte pastes queued and drained).
++- `gui-daemon/tests/test-xside` (F1, F2, F5, F6, F8): before the fix, exit 1, **14/15 FAIL** (the one pass is the control case "reply within timeout is accepted"). After it, exit 0, **15/15 PASS**.
++- `pulse/tests/test-pacat` (F7): before the fix, exit 1, **6/6 FAIL**. After it, exit 0, **6/6 PASS**.
++- `window-icon-updater/tests/test_icon_receiver.py` (F4): before the fix, 1 failed, 1 passed (`ValueError not raised` for 2048x2048). After it, 2 passed.
++- `qubesguidaemon/tests/test_mic.py` (existing): 9 passed in both runs.
++
++The changed C files also build with production flags: `-O2 -Wall -Wextra -Werror`, plus `-Werror=missing-prototypes` for `xside.c` and `double-buffer.c`, and `-fcf-protection -fstack-clash-protection` for pacat. `icon-receiver` passes `py_compile`, and `git status` is clean after the patched run.
++
++The run before the fix used the final test files against the original sources, plus only the test hook described below. The fix diff was then applied again, and its sha256 matched the one taken before the revert. The failures per test come from `pre/21-test-xside.log` and `pre/22-test-pacat.log`.
++
++## Each finding
++
++### F1 (MEDIUM): leaked clipboard replies
++
++Files: `gui-daemon/xside.c`. Change: `handle_clipboard_data{,_image}`: single `unlock:`/`out:` exit; `untrusted_data` freed on every path.
++
++Tests that failed before the fix:
++
++- discarded replies do not leak: `live heap growth after 100 replies: 100000 bytes` (post-fix: 0 bytes)
++### F2 (MEDIUM): stale clipboard replies
++
++Files: `gui-daemon/xside.c`, `xside.h`. Change: New `accept_clipboard_reply()` shared by both handlers: clears `clipboard_requested` on every reply, drops replies older than `CLIPBOARD_REQUEST_TIMEOUT` (30 s, `CLOCK_MONOTONIC` stamped by `start_clipboard_request()` at the copy key), then takes `inter_appviewer_lock` and checks the timestamp **before** any `clear_clipboard()`. `clipboard_changed_since()` compares `(int32_t)(uint32_t)(file - t) >= 0` (also used by the paste key). `get_qubes_clipboard`, `get_qubes_clipboard_image`, `paste_qubes_clipboard_using_qrexec` take the paste key's `ev->time`. Qubes fixed this stale-reply bug itself in `qubes-gui-daemon` 4.3.20 ([QSB-127](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-127-2026.txt), [04-MEDIUM](../advisories/02-outside-threat-model-worth-fixing/04-MEDIUM-gui-daemon-stale-clipboard-injection.md)).
++
++Tests that failed before the fix:
++
++- empty stale reply keeps newer clipboard: clipboard holding `from-personal` wiped by a stale empty reply
++- oversized stale reply keeps newer clipboard: same, via the oversized exit
++- reply after paste is discarded: late reply from a qube whose copy predates another qube's copy and a paste becomes the global clipboard
++- reply across X timer wrap is discarded: request at 0xFFFFFF00, newer copy at 0x50: stale reply accepted
++- expired request is discarded: reply one hour (fake CLOCK_MONOTONIC) after the copy key accepted
++- oversized stale image keeps newer clipboard: image twin of the oversized case
++- image reply after paste is discarded: image twin of the post-paste case
++### F3 (MEDIUM): large pastes in the double buffer
++
++Files: `gui-common/double-buffer.c`. Change: `BUFFER_SIZE_MAX = MAX_CLIPBOARD_IMAGE_BUFFER_SIZE + 10000000` (keeps the old 10 MB of headroom for other queued messages); zero-length appends return early (UBSan flagged `memcpy(dst, NULL, 0)` from `write_data(vchan, NULL, 0)`, which `wait_for_vchan_or_argfd_once()` issues on every poll) The same buffer change was later sent as [qubes-gui-daemon#190](https://github.com/QubesOS/qubes-gui-daemon/pull/190), which is open.
++
++### F4 (MEDIUM): oversized window icons
++
++Files: `window-icon-updater/icon-receiver`. Change: `retrieve_icon_for_window()` raises `ValueError` when `width*height + 8 > conn.get_maximum_request_length()`; only that client is dropped.
++
++### F5 (LOW): clipboard metadata parsing
++
++Files: `gui-daemon/xside.c`. Change: `"\"%255[A-Za-z0-9_-]\":%255[\"A-Za-z0-9_.-]"`; every error path goes through `out:` to `fclose(file)`.
++
++Tests that failed before the fix:
++
++- metadata round trip with dotted name: `load_clipboard_metadata` returns false for `a.b-c_d`
++- corrupt metadata does not leak fds: fd count grows on each failed load
++### F6 (LOW): cardinal property allocation
++
++Files: `gui-daemon/xside.c`. Change: `malloc(nelements * sizeof(*value_c))`. The same fix was later sent as [qubes-gui-daemon#191](https://github.com/QubesOS/qubes-gui-daemon/pull/191), which is open.
++
++Tests that failed before the fix:
++
++- cardinal property parse: UBSan: `xside.c:4602:28: runtime error: store to address ... with insufficient space for an object of type 'long int'`
++### F7 (LOW): `pacat-simple-vchan` without a stream
++
++Files: `pulse/pacat-simple-vchan.c`. Change: `pulseaudio_reconnect()` frees and NULLs `play_stdio_event`/`rec_stdio_event` (they are re-added on context/stream READY); NULL after `io_free` on PA_STREAM_TERMINATED; NULL-stream guards in `vchan_play_callback`, CORK/UNCORK/SOURCE_START/STOP and `send_rec_data`; `setup_control()` returns -1; `control_cleanup()` NULLs every pointer and sets fd to -1. The cork commands without a stream were later sent as [qubes-gui-daemon#200](https://github.com/QubesOS/qubes-gui-daemon/pull/200), which is open.
++
++Tests that failed before the fix:
++
++- reconnect drops vchan watchers: `play_stdio_event` still set after `pulseaudio_reconnect()`
++- play vchan event without stream: libpulse `Assertion 's' failed ... pa_stream_writable_size()` (abort)
++- cork commands without play stream: `Assertion 's' failed ... pa_stream_is_corked()`
++- source start without rec stream: `Assertion 's' failed ... pa_stream_cork()`
++- setup_control failure is negative: returns 1, which `main()`'s `< 0` test never sees
++- control_cleanup twice: pointers not cleared (second call would double free)
++### F8 (LOW): window position and properties
++
++Files: `gui-daemon/xside.c`. Change: `y + h <= 0`; `return` moved out of `if (g->log_level > 0)`; `XDeleteProperty(iter_window->local_winid, ...)`.
++
++Tests that failed before the fix:
++
++- window above screen is off screen: `force_on_screen` returns 1 and moves a window at y=-500, h=100
++- failed _NET_WM_STATE read sends nothing: MSG_WINDOW_FLAGS sent at log level 0 after a failed read
++- WM_TRANSIENT_FOR cleared on referencing window: property deleted on 0x100 (dying window) instead of 0x200
+ 
+ ## How the tests work
+ 
+-- `gui-daemon/tests/test-xside.c` compiles the real `xside.c` (`#define main xside_main`). The test fakes the vchan (`read_data`/`write_data`/`real_write_message`) and stubs `libvchan_*` and `qubes_pure_is_valid_qube_name`. It uses `-Wl,--wrap` for `clock_gettime` (fake monotonic offset), `flock`/`truncate` (any clipboard truncate without the inter-appviewer lock is counted), `connect` (a socketpair dom0 policy daemon answering `result=allow`), and `XKeysymToKeycode`, `XInternAtom`, `XDeleteProperty`, `XGetWindowProperty` (returns BadWindow) and `XFree`. Copy and paste go through the real `is_special_keypress()`, with several `Ghandles` sharing one lock file to model several qubes. Each test runs in a forked child, in its own temporary directory.
+-- Test hook: `xside.h` wraps `QUBES_CLIPBOARD_FILENAME` in `#ifndef`. The test build passes `-DQUBES_CLIPBOARD_FILENAME='"qubes-clipboard.bin"'`; the production value is unchanged.
++- `gui-daemon/tests/test-xside.c` compiles the real `xside.c` (`#define main xside_main`). The test fakes the vchan (`read_data`, `write_data`, `real_write_message`) and stubs `libvchan_*` and `qubes_pure_is_valid_qube_name`. It uses `-Wl,--wrap` for `clock_gettime` (a fake monotonic offset), `flock` and `truncate` (it counts any clipboard truncate without the inter-appviewer lock), `connect` (a socketpair dom0 policy daemon that answers `result=allow`), and `XKeysymToKeycode`, `XInternAtom`, `XDeleteProperty`, `XGetWindowProperty` (which returns BadWindow) and `XFree`. Copy and paste go through the real `is_special_keypress()`, with several `Ghandles` sharing one lock file to model several qubes. Each test runs in a forked child, in its own temporary directory.
++- The test hook: `xside.h` wraps `QUBES_CLIPBOARD_FILENAME` in `#ifndef`. The test build passes `-DQUBES_CLIPBOARD_FILENAME='"qubes-clipboard.bin"'`, and the production value is unchanged.
+ - `gui-daemon/tests/test-double-buffer.c` links the real `double-buffer.c` and `txrx-vchan.c` against a vchan that reports no space, then drains.
+-- `pulse/tests/test-pacat.c` compiles the real `pacat-simple-vchan.c` with fake libvchan, QubesDB and `pa_mainloop_api` (it tracks live io events), and wraps `pa_context_new_with_proplist`, `pa_context_set_state_callback` and `pa_context_connect`. The real libpulse supplies the NULL-stream assertions.
+-- `window-icon-updater/tests/test_icon_receiver.py` loads `icon-receiver` with `SourceFileLoader`, bypasses `__init__` (which opens X and qubesd), feeds a real `asyncio.StreamReader` through the real `qubesimgconverter.Image`, and uses a fake connection with `get_maximum_request_length() = 4194303`.
++- `pulse/tests/test-pacat.c` compiles the real `pacat-simple-vchan.c` with fake libvchan, QubesDB and `pa_mainloop_api`, which tracks the live io events. It wraps `pa_context_new_with_proplist`, `pa_context_set_state_callback` and `pa_context_connect`. The real libpulse supplies the assertions on NULL streams.
++- `window-icon-updater/tests/test_icon_receiver.py` loads `icon-receiver` with `SourceFileLoader` and bypasses `__init__`, which opens X and qubesd. It feeds a real `asyncio.StreamReader` through the real `qubesimgconverter.Image`, and uses a fake connection with `get_maximum_request_length() = 4194303`.
+ 
+-## Reproduce (on the lab host)
++## Reproduce on the lab host
+ 
+ ```sh
+ cd /srv/qubes-lab/repos/qubes-gui-daemon
+@@ -80,12 +112,17 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=$L/qubes-core-admin:$L/qubes-linux-utils/im
+   python3 -m pytest -v -p no:cacheprovider window-icon-updater/tests/test_icon_receiver.py qubesguidaemon/tests/test_mic.py
+ # pre-fix: git stash or checkout 9d1dc96 sources, keep the xside.h #ifndef hook, rerun
+ ```
+-(`/srv/qubes-lab/build/gd-inc/qubes/pure.h` is a copy of `qubes-linux-utils/qrexec-lib/pure.h`. Lab packages installed for the build: libx11-xcb-dev, libxcb-shm0-dev, libxcb-util-dev, libnotify-dev, libconfig-dev, libxen-dev, python3-numpy, python3-pil, python3-docutils, python3-lxml, python3-jinja2, python3-yaml, python3-pyinotify.)
++
++In the lab build, `qubes/pure.h` is a copy of `qubes-linux-utils/qrexec-lib/pure.h`. The lab installed these packages for the build: libx11-xcb-dev, libxcb-shm0-dev, libxcb-util-dev, libnotify-dev, libconfig-dev, libxen-dev, python3-numpy, python3-pil, python3-docutils, python3-lxml, python3-jinja2, python3-yaml and python3-pyinotify.
+ 
+ ## Behaviour changes and limits
+ 
+-- **Request timeout (F2):** a qube now has 30 s (`CLIPBOARD_REQUEST_TIMEOUT`) to answer a copy key. I chose 30 s over "a few seconds" so that slow clipboard owners still work; lower it if upstream prefers.
+-- **Paste stamping (F2):** a copy reply that arrives after a paste made in any qube since that copy key is now discarded. This is intended: the paste is the newer clipboard operation.
+-- **Timestamp 0 (F2):** a missing or unreadable metadata file reads as timestamp 0 and is treated as "no prior operation". The old code behaved the same way for X times below 2^31. With F5 fixed, dotted qube names no longer produce 0.
+-- **F3 memory ceiling:** the double buffer may now hold about 77 MB (was 10 MB) when a qube stops reading. Data is still bounded and dom0-produced.
+-- **Not verified live:** these are unit and harness proofs. They have not been exercised on the live Qubes 4.3.2 dom0 in the KVM lab, and no adversarial Fable 5.2 / Gemini review of this patch has run yet.
++- Request timeout (F2): a qube now has 30 s (`CLIPBOARD_REQUEST_TIMEOUT`) to answer a copy key. I chose 30 s over "a few seconds" so that slow clipboard owners still work. Lower it if upstream prefers.
++- Paste stamping (F2): a copy reply that arrives after a paste made in any qube since that copy key is now discarded. This is intended, because the paste is the newer clipboard operation.
++- Timestamp 0 (F2): a missing or unreadable metadata file reads as timestamp 0 and is treated as "no prior operation". The old code behaved the same way for X times below 2^31. With F5 fixed, dotted qube names no longer produce 0.
++- Memory ceiling (F3): the double buffer may now hold about 77 MB, instead of 10 MB, when a qube stops reading. The data is still bounded and produced by dom0.
++- Not verified live: these are unit and harness proofs. They were not run on the live Qubes 4.3.2 dom0 in the KVM lab, and no adversarial review of this patch by other models had run yet when this page was written.
++
++Models used: text of this page rewritten by Claude Opus 5.5 from the earlier version. Review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/patches/qrexec-evidence.md b/patches/qrexec-evidence.md
+index 56790e355..fd0c28f68 100644
+--- a/patches/qrexec-evidence.md
++++ b/patches/qrexec-evidence.md
+@@ -1,39 +1,60 @@
+-# qubes-core-qrexec hardening: verification evidence
++# qubes-core-qrexec: first-pass test evidence
+ 
+-> **Second review pass (30 November 2026):** `qubes-core-qrexec.patch` is unchanged in the second pass and was not re-tested in it; it still applies to current upstream with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)).
++The qrexec hardening patch tested on 29 November 2026 fixes nine findings in the policy tools, the dom0 daemon and the agent in qubes. The tests are a sanitizer harness and Python regression tests run on the lab host, not on a running Qubes OS system.
+ 
+-Generated 2026-11-29T22:49:55Z on the AWS lab host (Ubuntu 24.04, Ubuntu clang version 18.1.3 (1ubuntu1), Python 3.12.3, pytest 9.2.0).
+-Source report: `/srv/qubes-lab/reports/phase1/qrexec.md`. Raw logs: `/srv/qubes-lab/patches/logs/qrexec-*.log`.
++## Where the patch stands now
+ 
+-## Commit
++[`qubes-core-qrexec.patch`](qubes-core-qrexec.patch) was not changed in the second review pass on 30 November 2026, and it was not tested again in it. It still applies to current upstream with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)). The fixes for F3 and F7 were later sent as [qubes-core-qrexec#256](https://github.com/QubesOS/qubes-core-qrexec/pull/256), which is open. The other findings are not among the pull requests listed in [docs/submissions.md](../docs/submissions.md) on 18 December 2026.
+ 
+-| Repository | Branch | Base (main) | Fix commit | Patch | Patch SHA-256 |
+-|---|---|---|---|---|---|
+-| qubes-core-qrexec | fix/security-hardening | `662cbf08f7433633470d34b5cd05676b035c609f` | `f54d351b89fc3432d31800baa9283743d3996ffe` | `/srv/qubes-lab/patches/qubes-core-qrexec.patch` (36894 bytes) | `89d6cc5ed95cbf80e4ef301ccf195fe64e56defea01f0c052319f361268c3516` |
++## What was tested
+ 
+-Author `faycalbaklouti <faycalbaklouti@users.noreply.github.com>`, trailer `Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>`. The patch passes `git apply --check` against main; the secret regex scan of the patch is clean; `git status --porcelain` is empty.
++The run was generated at 2026-11-29T22:49:55Z on the lab host: Ubuntu 24.04, Ubuntu clang version 18.1.3 (1ubuntu1), Python 3.12.3 and pytest 9.2.0. The findings are from the first-pass [source report](../audit/phase1/qrexec.md). The raw logs, `qrexec-*.log`, stayed on the lab host and are not in this repository.
+ 
+-## Finding to fix to test map
++The fix is commit `f54d351b89fc3432d31800baa9283743d3996ffe` on the branch `fix/security-hardening` of qubes-core-qrexec. Its base is `main` at `662cbf08f7433633470d34b5cd05676b035c609f`. The patch has 36894 bytes and the SHA-256 `89d6cc5ed95cbf80e4ef301ccf195fe64e56defea01f0c052319f361268c3516`.
+ 
+-| # | Location | Fix | Regression test(s) | Pre-fix result | Post-fix |
+-|---|---|---|---|---|---|
+-| F1 | qrexec/policy/admin.py:242-251 | temp file `.<name>` (ignored by `filter_filepaths`), `os.replace`, `unlink(missing_ok=True)` in `finally` | `admin.py::test_api_replace_interrupted` (policy.Replace and policy.include.Replace, `Path.chmod` raises ENOSPC; asserts no stray file and `FilePolicy` loads) | stray `!file1.policy` / `include/!inc` left behind | PASS |
+-| F2 | daemon/qrexec-daemon-common.c:577-579 | `cmd ? cmd->cmdline : "(unparsed)"` | C: F2 service call with unparsed command answers 127; F2 local command with unparsed command does not crash | UBSan member access within null pointer at :579 | PASS (exit code 127 sent on vchan) |
+-| F3 | daemon/qrexec-daemon.c:821-823 | signaled child handled as failure: MSG_SERVICE_REFUSED if pending, slot always cleared | C: F3 signaled policy child is refused and slot freed; F3 signaled after allow frees slot | no REFUSED sent, slot keeps dead pid | PASS |
+-| F4 | qrexec/policy/parser.py:658-660, 1289-1293 | `DispVMTemplate.expand` skips unknown names; `Ask.evaluate` resolves `target=` like `Allow.evaluate` (unknown -> AccessDenied, @dispvm -> default template) | `parser.py::test_056/057/058_eval_ask_*` | KeyError 'no-such-vm'; ['@dispvm'] unresolved; AccessDenied not raised | PASS |
+-| F5 | qrexec/policy/parser.py:787-789 | loopback check compares `uuid_to_name()` of source and target | `parser.py::test_133a_execute_loopback_uuid` | AccessDenied not raised (uuid:<self> allowed) | PASS |
+-| F6 | libqrexec/exec.c:512-516 | removed `free(user)` | C: F6 load_service_config keeps caller's user pointer | ASan bad-free | PASS |
+-| F7 | daemon/qrexec-daemon.c:610-612 | log received `buf` with `%.*s` | C: F7 unknown connect ident logged from received buffer (all 256 slots in use) | UBSan index 256 out of bounds for policy_pending[256] | PASS |
+-| F8 | agent/qrexec-agent.c:729-730 | `sscanf(...) == 1` | C: F8 REFUSED with empty ident / with "SOCK" prefix ident | no warning, uninitialized fd closed | PASS |
+-| F9 | qrexec/tools/qrexec_policy_exec.py:245-247 | `parsed_args.path[2:]` | `qrexec_policy_exec.py::test_030a_just_evaluate_custom_path` | AttributeError: 'list' object has no attribute 'path' | PASS |
++The author is `faycalbaklouti <faycalbaklouti@users.noreply.github.com>`, with the trailer `Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>`. The patch passes `git apply --check` against `main`, the secret regex scan of the patch is clean, and `git status --porcelain` is empty.
+ 
+-Control cases (policy child exiting non-zero; REFUSED with a valid SOCKET<fd> ident) pass before and after.
++## Each finding
++
++### F1: interrupted policy replace
++
++In `qrexec/policy/admin.py:242-251`. Fix: temp file `.<name>` (ignored by `filter_filepaths`), `os.replace`, `unlink(missing_ok=True)` in `finally`. Regression tests: `admin.py::test_api_replace_interrupted` (policy.Replace and policy.include.Replace, `Path.chmod` raises ENOSPC; asserts no stray file and `FilePolicy` loads) Before the fix: stray `!file1.policy` / `include/!inc` left behind. After the fix: PASS.
++### F2: unparsed command in a service call
++
++In `daemon/qrexec-daemon-common.c:577-579`. Fix: `cmd ? cmd->cmdline : "(unparsed)"`. Regression tests: C: F2 service call with unparsed command answers 127; F2 local command with unparsed command does not crash. Before the fix: UBSan member access within null pointer at :579. After the fix: PASS (exit code 127 sent on vchan).
++### F3: policy child killed by a signal
++
++In `daemon/qrexec-daemon.c:821-823`. Fix: signaled child handled as failure: MSG_SERVICE_REFUSED if pending, slot always cleared. Regression tests: C: F3 signaled policy child is refused and slot freed; F3 signaled after allow frees slot. Before the fix: no REFUSED sent, slot keeps dead pid. After the fix: PASS. This fix and F7 were later sent together as [qubes-core-qrexec#256](https://github.com/QubesOS/qubes-core-qrexec/pull/256), which is open.
++### F4: unknown targets in `ask` rules
++
++In `qrexec/policy/parser.py:658-660, 1289-1293`. Fix: `DispVMTemplate.expand` skips unknown names; `Ask.evaluate` resolves `target=` like `Allow.evaluate` (unknown -> AccessDenied, @dispvm -> default template) Regression tests: `parser.py::test_056/057/058_eval_ask_*`. Before the fix: KeyError 'no-such-vm'; ['@dispvm'] unresolved; AccessDenied not raised. After the fix: PASS.
++### F5: loopback check by UUID
++
++In `qrexec/policy/parser.py:787-789`. Fix: loopback check compares `uuid_to_name()` of source and target. Regression tests: `parser.py::test_133a_execute_loopback_uuid`. Before the fix: AccessDenied not raised (uuid:<self> allowed) After the fix: PASS.
++### F6: freed user name in `load_service_config`
++
++In `libqrexec/exec.c:512-516`. Fix: removed `free(user)`. Regression tests: C: F6 load_service_config keeps caller's user pointer. Before the fix: ASan bad-free. After the fix: PASS.
++### F7: log of an unknown connect ident
++
++In `daemon/qrexec-daemon.c:610-612`. Fix: log received `buf` with `%.*s`. Regression tests: C: F7 unknown connect ident logged from received buffer (all 256 slots in use) Before the fix: UBSan index 256 out of bounds for policy_pending[256]. After the fix: PASS. 
++### F8: REFUSED message parsing in the agent
++
++In `agent/qrexec-agent.c:729-730`. Fix: `sscanf(...) == 1`. Regression tests: C: F8 REFUSED with empty ident / with "SOCK" prefix ident. Before the fix: no warning, uninitialized fd closed. After the fix: PASS.
++### F9: `--path` in `qrexec-policy-exec`
++
++In `qrexec/tools/qrexec_policy_exec.py:245-247`. Fix: `parsed_args.path[2:]`. Regression tests: `qrexec_policy_exec.py::test_030a_just_evaluate_custom_path`. Before the fix: AttributeError: 'list' object has no attribute 'path'. After the fix: PASS.
++
++The control cases pass before and after: a policy child that exits non-zero, and a REFUSED message with a valid `SOCKET<fd>` ident.
+ 
+ ## C harness
+ 
+-`tests/regression/` (`make -C tests/regression check`): clang, `-Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all`, libqrexec + daemon/agent sources linked against an in-memory libvchan stub. Each case runs in a forked child, so a sanitizer abort fails only that case. `-Werror` is not used for the harness itself because the F6 test must call the deprecated `load_service_config()` and `agent/qrexec-agent.c` (unchanged code) triggers clang's -Wreturn-type when `main` is renamed; every modified production file was additionally compiled with gcc and clang using the project flags plus `-Wall -Wextra -Werror` with no diagnostics.
++`tests/regression/` (`make -C tests/regression check`) builds with clang and `-Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all`. It links libqrexec and the daemon and agent sources against an in-memory libvchan stub. Each case runs in a forked child, so a sanitizer abort fails only that case.
++
++The harness itself doesn't use `-Werror`, for two reasons. The F6 test must call the deprecated `load_service_config()`, and `agent/qrexec-agent.c` (unchanged code) triggers the clang warning `-Wreturn-type` when `main` is renamed. Every changed production file was also compiled with gcc and clang, using the project flags plus `-Wall -Wextra -Werror`, with no diagnostics.
++
++<details>
++<summary>Before the fix: the final tests, with the sources at main</summary>
+ 
+-### Pre-fix run (final tests, sources at main)
+ ~~~
+ ../../daemon/qrexec-daemon-common.c:579:88: runtime error: member access within null pointer of type 'const struct qrexec_parsed_command'
+ SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior ../../daemon/qrexec-daemon-common.c:579:88 
+@@ -57,7 +78,11 @@ PASS: F8 REFUSED with valid ident closes socket (control)
+ 1/3 passed
+ ~~~
+ 
+-### Post-fix run (commit f54d351b89fc3432d31800baa9283743d3996ffe, exit 0)
++</details>
++
++<details>
++<summary>After the fix: commit f54d351b89fc3432d31800baa9283743d3996ffe, exit 0</summary>
++
+ ~~~
+ PASS: F2 service call with unparsed command answers 127
+ PASS: F2 local command with unparsed command does not crash
+@@ -73,9 +98,13 @@ PASS: F8 REFUSED with valid ident closes socket (control)
+ 3/3 passed
+ ~~~
+ 
++</details>
++
+ ## Python regression tests
+ 
+-### Pre-fix (final tests, sources at main)
++<details>
++<summary>Before the fix: the final tests, with the sources at main</summary>
++
+ ~~~
+ qrexec/tests/policy/admin.py::test_api_replace_interrupted[policy.Replace-file1-file1.policy] FAILED [ 14%]
+ qrexec/tests/policy/admin.py::test_api_replace_interrupted[policy.include.Replace-inc-include/inc] FAILED [ 28%]
+@@ -95,7 +124,11 @@ E           AttributeError: 'list' object has no attribute 'path'
+ ================== 7 failed, 136 deselected, 1 error in 0.35s ==================
+ ~~~
+ 
+-### Post-fix (commit f54d351b89fc3432d31800baa9283743d3996ffe, exit 0)
++</details>
++
++<details>
++<summary>After the fix: commit f54d351b89fc3432d31800baa9283743d3996ffe, exit 0</summary>
++
+ ~~~
+ qrexec/tests/policy/admin.py::test_api_replace_interrupted[policy.Replace-file1-file1.policy] PASSED [ 14%]
+ qrexec/tests/policy/admin.py::test_api_replace_interrupted[policy.include.Replace-inc-include/inc] PASSED [ 28%]
+@@ -107,16 +140,19 @@ qrexec/tests/tools/qrexec_policy_exec.py::test_030a_just_evaluate_custom_path PA
+ ====================== 7 passed, 136 deselected in 0.14s =======================
+ ~~~
+ 
+-## Full existing suite (`USE_ASAN=1 ./run-tests`, socket tests enabled, under xvfb)
++</details>
++
++## Full existing suite
+ 
+-libvchan-socket built from upstream QubesOS/qubes-core-vchan-socket; daemon, agent and libqrexec built by run-tests with clang `-fsanitize=address,undefined`.
++The suite ran as `USE_ASAN=1 ./run-tests`, with the socket tests enabled, under xvfb. libvchan-socket was built from upstream QubesOS/qubes-core-vchan-socket, and `run-tests` built the daemon, the agent and libqrexec with clang `-fsanitize=address,undefined`.
+ 
+ | Tree | Result |
+ |---|---|
+-| main `662cbf0` (baseline) | 5 failed, 399 passed, 4 warnings, 42 subtests passed in 41.38s |
++| `main` `662cbf0` (baseline) | 5 failed, 399 passed, 4 warnings, 42 subtests passed in 41.38s |
+ | fix `f54d351` | 5 failed, 406 passed, 4 warnings, 42 subtests passed in 41.18s |
+ 
+-Sanitizer reports in the fixed-tree run: 0. The fixed tree adds 7 passing tests and has the same 5 failures as main:
++The patched run had 0 sanitizer reports, 7 more passing tests and the same 5 failures as `main`:
++
+ ~~~
+ FAILED qrexec/tests/socket/agent.py::TestAgentExecQubesRpc::test_service_close_stdout_stderr_early
+ FAILED qrexec/tests/socket/agent.py::TestAgentStreams::test_buffer_stdin
+@@ -124,4 +160,9 @@ FAILED qrexec/tests/socket/agent.py::TestAgentStreams::test_close_stdin_early
+ FAILED qrexec/tests/socket/agent.py::TestAgentStreams::test_close_stdout_stderr_early
+ FAILED qrexec/tests/socket/agent.py::TestAgentStreams::test_exit_before_closing_streams
+ ~~~
+-All five are environmental and pre-existing: the test services run under `/bin/sh`, which is dash on this Ubuntu host, and dash rejects `read` without a variable name (`sh: 1: read: arg count`); Qubes builds use bash as /bin/sh. None of them touches a modified code path.
++
++All five failures come from the environment and predate the patch. The test services run under `/bin/sh`, which is dash on this Ubuntu host, and dash rejects `read` without a variable name (`sh: 1: read: arg count`). Qubes builds use bash as `/bin/sh`. None of the five touches a changed code path.
++
++Models used: text of this page rewritten by Claude Opus 5.5 from the earlier version. Review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/patches/qubesdb-linux-utils-evidence.md b/patches/qubesdb-linux-utils-evidence.md
+index 421c8c994..30f3793e0 100644
+--- a/patches/qubesdb-linux-utils-evidence.md
++++ b/patches/qubesdb-linux-utils-evidence.md
+@@ -1,43 +1,83 @@
+-# QubesDB and qubes-linux-utils hardening: verification evidence
++# QubesDB and qubes-linux-utils: first-pass test evidence
+ 
+-> **Second review pass (30 November 2026):** this file describes the first-pass versions. The first `qubes-core-qubesdb.patch` was withdrawn: its limits were shared between a qube's writes and dom0's own writes, and the QubesDB harness below was built without `-Werror`. The rebuilt patch and its evidence: [second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-core-qubesdb/summary.md). `qubes-linux-utils.patch` is unchanged in the second pass and was not re-tested in it; it still applies to current upstream with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)).
++The tests on 29 November 2026 covered two hardening patches: one for QubesDB, the configuration database dom0 shares with each qube, and one for the partition table tool and file copy code in `qubes-linux-utils`. The tests are sanitizer harnesses and unit tests run on the lab host, not on a running Qubes OS system.
+ 
+-Generated 2026-11-29T22:05:21Z on the AWS lab host with gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0.
+-Sanitizer flags: `-Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer`. Every test case runs in its own forked process, so a sanitizer abort fails only that case.
+-Raw logs: `/srv/qubes-lab/patches/logs/`.
++## Where the patches stand now
+ 
+-## Commits
++The first [`qubes-core-qubesdb.patch`](qubes-core-qubesdb.patch) was withdrawn in the second review pass on 30 November 2026. Its limits applied jointly to writes from a qube and dom0, and the QubesDB harness below was built without `-Werror`. The rebuilt patch and its evidence are in the [second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-core-qubesdb/summary.md). Two related fixes are open upstream: [qubes-core-qubesdb#88](https://github.com/QubesOS/qubes-core-qubesdb/pull/88) limits how much a qube can store in dom0, and [#89](https://github.com/QubesOS/qubes-core-qubesdb/pull/89) handles the allocation failure of F5.
+ 
+-| Repository | Branch | Base (main) | Fix commit | Patch | Patch SHA-256 |
+-|---|---|---|---|---|---|
+-| qubes-core-qubesdb | fix/security-hardening | `0e21ba358084e873812e14065633cbc4d3cf6971` | `8364db1f4987341fd3e391598c6da961f27ec367` | `/srv/qubes-lab/patches/qubes-core-qubesdb.patch` (22278 bytes) | `40c2640079deb0fed39b38919cf890dd599b23b5167b5a9d63446fd2361ff4e6` |
+-| qubes-linux-utils | fix/security-hardening | `a760ba7cd959279a9644a47e62c958d10375d600` | `6541d3f7c21e00f97aac08117e0e45edb1191962` | `/srv/qubes-lab/patches/qubes-linux-utils.patch` (25373 bytes) | `fe04f017a28b7124a84344d8260d3c5e38e7a899c4461fac95426a00fe243e58` |
++[`qubes-linux-utils.patch`](qubes-linux-utils.patch) was neither changed nor retested in the second pass. It still applies to current upstream with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)). Its fixes are not among the pull requests listed in [docs/submissions.md](../docs/submissions.md) on 18 December 2026.
+ 
+-Author `faycalbaklouti <faycalbaklouti@users.noreply.github.com>`, trailer `Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>`. Both patches pass `git apply --check` against `main`.
++## What was tested
+ 
+-## Defect to fix to test map
++The run was generated at 2026-11-29T22:05:21Z on the lab host with gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0. The sanitizer flags were `-Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer`. Every test case runs in its own forked process, so a sanitizer abort fails only that case. The raw logs stayed on the lab host and are not in this repository. The findings are from the first-pass source reports, [audit/phase1/qubesdb.md](../audit/phase1/qubesdb.md) and [audit/phase1/linux-utils.md](../audit/phase1/linux-utils.md).
+ 
+-| Repo | Finding | Fix | Test case(s) | Pre-fix result | Post-fix |
+-|---|---|---|---|---|---|
+-| qubesdb | F1 empty RM path | `qubesdb_remove()` returns 0 for empty path; `handle_rm()` answers QDB_RESP_ERROR | F1 core remove rejects empty path; F1 RM with empty path returns error | ASan heap-buffer-overflow at db-core.c:165; NOENT instead of ERROR | PASS |
+-| qubesdb | F5 OOM in value replace | new value allocated and copied before old value is freed; NULL returns 0, DB unchanged | F5 replace/insert under OOM | UBSan null pointer passed to memcpy at db-core.c:145 | PASS |
+-| qubesdb | F3 bodies on WATCH/UNWATCH/OK | client WATCH/UNWATCH with data drained and answered QDB_RESP_ERROR; vchan OK with data is fatal | F3 WATCH/UNWATCH with body; F3 vchan OK with body | OK response, watch mutated, 4 bytes left unread; vchan returned 1 | PASS |
+-| qubesdb | F9 memcpy(NULL, 0) | prefill copied only when data_len > 0 | F9 NULL zero-length prefill | UBSan null pointer passed as argument 2 at db-cmds.c:796 | PASS |
+-| qubesdb | F10 unterminated path | `verify_hdr()` rejects a path without NUL instead of truncating | F10 unterminated path rejected | truncated key written, OK response | PASS |
+-| linux-utils | F1 table read error exit 0 | `err(EXIT_IO, ...)` | F1 table read error exits with EXIT_IO | exit 0 | PASS (exit 2) |
+-| linux-utils | F2 reversed extents | reject `StartingLBA > EndingLBA` | F2 reversed extent rejected | GPT accepted | PASS |
+-| linux-utils | F4 check inside assert() | `check_gpt_header()` evaluated unconditionally, `errx(EXIT_CONSTRAINT)` before any write | F4 invalid generated GPT not written (assert and NDEBUG builds) | SIGABRT (asserts) / write attempted (NDEBUG) | PASS (exit 6, no write) |
+-| linux-utils | F6 dir leak / close(AT_FDCWD) | free `path_dup`; close only when `safe_dirfd != AT_FDCWD` | F6 top-level and nested directory | close(AT_FDCWD); LeakSanitizer 13-byte leak | PASS |
+-| linux-utils | F7 negative errno | `do_exit(-rc, ...)` | F7 invalid directory name reports EILSEQ | wire status was not EILSEQ | PASS |
+-| linux-utils | F12 prefix root names | exact length plus memcmp via `dirent_name_is()` | F12 prefix of vmlinuz/initramfs/lost+found/firmware/uname | all five prefixes accepted | PASS |
++Both fixes are commits on the branch `fix/security-hardening`:
+ 
+-Control cases (valid RM, WATCH/UNWATCH without body, vchan OK without body, partial prefill, 63-character key, valid and single-sector GPT, valid generated GPT, regular-file EILSEQ, exact root names) pass both before and after the fix.
++- qubes-core-qubesdb: commit `8364db1f4987341fd3e391598c6da961f27ec367` on `main` at `0e21ba358084e873812e14065633cbc4d3cf6971`. The patch has 22278 bytes and the SHA-256 `40c2640079deb0fed39b38919cf890dd599b23b5167b5a9d63446fd2361ff4e6`.
++- qubes-linux-utils: commit `6541d3f7c21e00f97aac08117e0e45edb1191962` on `main` at `a760ba7cd959279a9644a47e62c958d10375d600`. The patch has 25373 bytes and the SHA-256 `fe04f017a28b7124a84344d8260d3c5e38e7a899c4461fac95426a00fe243e58`.
+ 
+-## qubes-core-qubesdb
++The author is `faycalbaklouti <faycalbaklouti@users.noreply.github.com>`, with the trailer `Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>`. Both patches pass `git apply --check` against `main`.
+ 
+-Harness: `tests/regression/` (`make -C tests/regression check`). It links daemon/db-cmds.c, db-core.c and buffer.c with a scripted vchan stub, a socketpair client, and `-Wl,--wrap=malloc` for failure injection.
++## Each finding
++
++### qubes-core-qubesdb
++
++#### F1: empty RM path
++
++Fix: `qubesdb_remove()` returns 0 for empty path; `handle_rm()` answers QDB_RESP_ERROR. Test cases: F1 core remove rejects empty path; F1 RM with empty path returns error. Before the fix: ASan heap-buffer-overflow at db-core.c:165; NOENT instead of ERROR. After the fix: PASS.
++
++#### F5: OOM in value replace
++
++Fix: new value allocated and copied before old value is freed; NULL returns 0, DB unchanged. Test cases: F5 replace/insert under OOM. Before the fix: UBSan null pointer passed to memcpy at db-core.c:145. After the fix: PASS. A later fix for the same allocation failure in `qubesdb_write()`, [qubes-core-qubesdb#89](https://github.com/QubesOS/qubes-core-qubesdb/pull/89), is open.
++
++#### F3: bodies on WATCH/UNWATCH/OK
++
++Fix: client WATCH/UNWATCH with data drained and answered QDB_RESP_ERROR; vchan OK with data is fatal. Test cases: F3 WATCH/UNWATCH with body; F3 vchan OK with body. Before the fix: OK response, watch mutated, 4 bytes left unread; vchan returned 1. After the fix: PASS.
++
++#### F9: memcpy(NULL, 0)
++
++Fix: prefill copied only when data_len > 0. Test cases: F9 NULL zero-length prefill. Before the fix: UBSan null pointer passed as argument 2 at db-cmds.c:796. After the fix: PASS.
++
++#### F10: unterminated path
++
++Fix: `verify_hdr()` rejects a path without NUL instead of truncating. Test cases: F10 unterminated path rejected. Before the fix: truncated key written, OK response. After the fix: PASS.
++
++### qubes-linux-utils
++
++#### F1: table read error exit 0
++
++Fix: `err(EXIT_IO, ...)`. Test cases: F1 table read error exits with EXIT_IO. Before the fix: exit 0. After the fix: PASS (exit 2).
++
++#### F2: reversed extents
++
++Fix: reject `StartingLBA > EndingLBA`. Test cases: F2 reversed extent rejected. Before the fix: GPT accepted. After the fix: PASS.
++
++#### F4: check inside assert()
++
++Fix: `check_gpt_header()` evaluated unconditionally, `errx(EXIT_CONSTRAINT)` before any write. Test cases: F4 invalid generated GPT not written (assert and NDEBUG builds) Before the fix: SIGABRT (asserts) / write attempted (NDEBUG) After the fix: PASS (exit 6, no write).
++
++#### F6: dir leak / close(AT_FDCWD)
++
++Fix: free `path_dup`; close only when `safe_dirfd != AT_FDCWD`. Test cases: F6 top-level and nested directory. Before the fix: close(AT_FDCWD); LeakSanitizer 13-byte leak. After the fix: PASS.
++
++#### F7: negative errno
++
++Fix: `do_exit(-rc, ...)`. Test cases: F7 invalid directory name reports EILSEQ. Before the fix: wire status was not EILSEQ. After the fix: PASS.
++
++#### F12: prefix root names
++
++Fix: exact length plus memcmp via `dirent_name_is()`. Test cases: F12 prefix of vmlinuz/initramfs/lost+found/firmware/uname. Before the fix: all five prefixes accepted. After the fix: PASS.
++
++The control cases pass both before and after the fix: a valid RM, WATCH and UNWATCH without a body, a vchan OK without a body, a partial prefill, a 63-character key, a valid GPT and a single-sector GPT, a valid generated GPT, EILSEQ on a regular file, and the exact root names.
++
++## qubes-core-qubesdb runs
++
++The harness is `tests/regression/` (`make -C tests/regression check`). It links `daemon/db-cmds.c`, `db-core.c` and `buffer.c` with a scripted vchan stub, a socketpair client, and `-Wl,--wrap=malloc` to inject failures.
++
++<details>
++<summary>Before the fix: the tests of the fix commit, with the daemon sources at main</summary>
+ 
+-### Pre-fix run (tests at fix commit, daemon sources at main)
+ ~~~
+ =================================================================
+ ==36888==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x50200000004f at pc 0x619bf46251e8 bp 0x7ffce23a8f90 sp 0x7ffce23a8f80
+@@ -68,7 +108,11 @@ PASS: F10 63-char terminated path accepted
+ 5/14 passed
+ ~~~
+ 
+-### Post-fix run (committed tree)
++</details>
++
++<details>
++<summary>After the fix: the committed tree</summary>
++
+ ~~~
+ ../../daemon/db-cmds.c: In function ‘discard_data’:
+ ../../daemon/db-cmds.c:287:31: warning: comparison of integer expressions of different signedness: ‘int’ and ‘long unsigned int’ [-Wsign-compare]
+@@ -120,9 +164,10 @@ PASS: F10 63-char terminated path accepted
+ 14/14 passed
+ ~~~
+ 
+-### Compiler output
++</details>
++
++The harness builds with exit 0 before and after the fix. It has the same 7 existing `-Wextra` warnings, `sign-compare` and `unused-parameter`, in unchanged lines of `db-cmds.c`, so the fix adds no new warning:
+ 
+-Harness build: exit 0 before and after the fix. It has the same 7 pre-existing -Wextra warnings in unmodified db-cmds.c lines (sign-compare, unused-parameter), so the fix adds no new warnings:
+ ~~~
+ ../../daemon/db-cmds.c:287:31: warning: comparison of integer expressions of different signedness: ‘int’ and ‘long unsigned int’ [-Wsign-compare]
+ ../../daemon/db-cmds.c:287:47: warning: operand of ‘?:’ changes signedness from ‘int’ to ‘long unsigned int’ due to unsignedness of other operand [-Wsign-compare]
+@@ -132,13 +177,16 @@ Harness build: exit 0 before and after the fix. It has the same 7 pre-existing -
+ ../../daemon/db-cmds.c:881:50: warning: unused parameter ‘d’ [-Wunused-parameter]
+ ../../daemon/db-cmds.c:881:68: warning: unused parameter ‘client’ [-Wunused-parameter]
+ ~~~
+-Daemon flags (`-g -O2 -Wall -Werror`) on the patched daemon/db-cmds.c and daemon/db-core.c: OK. The full daemon link was not run: the host has no libvchan pkg-config.
+ 
+-## qubes-linux-utils
++The patched `daemon/db-cmds.c` and `daemon/db-core.c` also build with the daemon flags `-g -O2 -Wall -Werror`. The full daemon link was not run, because the host has no pkg-config file for libvchan.
+ 
+-Tests: `tests/unit/` (`make -C tests/unit check`). They cover gpt-test, gpt-test-ndebug (`-DNDEBUG`), unpack-test and genfs-test; each includes the C file under test and uses I/O/CRC/libext2fs hooks.
++## qubes-linux-utils runs
++
++The tests are in `tests/unit/` (`make -C tests/unit check`). They cover gpt-test, gpt-test-ndebug (`-DNDEBUG`), unpack-test and genfs-test. Each one includes the C file under test and uses hooks for I/O, CRC and libext2fs.
++
++<details>
++<summary>Before the fix: the tests of the fix commit, with the sources at main</summary>
+ 
+-### Pre-fix run (tests at fix commit, sources at main)
+ ~~~
+ == gpt-test
+ PASS: valid GPT accepted
+@@ -185,7 +233,11 @@ FAIL: F12 prefix of uname rejected (exit 43, expected exit 1)
+ 5/10 passed
+ ~~~
+ 
+-### Post-fix run (committed tree)
++</details>
++
++<details>
++<summary>After the fix: the committed tree</summary>
++
+ ~~~
+ In file included from gpt-test.c:51:
+ ../../gptfixer/gpt.c:193:13: warning: ‘valid_sector_size’ defined but not used [-Wunused-function]
+@@ -240,11 +292,12 @@ PASS: F12 prefix of uname rejected
+ 10/10 passed
+ ~~~
+ 
+-### Compiler output: component builds under sanitizers
++</details>
+ 
+-These are the real gptfixer (asserts and NDEBUG), qrexec-lib (shared libraries plus validator-test, which runs) and genfs (its own -Wall -Wextra -pedantic-errors flags) builds, with `-fsanitize=address,undefined`.
++The component builds run under `-fsanitize=address,undefined`: the real gptfixer, with asserts and with NDEBUG, qrexec-lib (the shared libraries plus validator-test, which runs), and genfs with its own `-Wall -Wextra -pedantic-errors` flags.
+ 
+ Before the fix:
++
+ ~~~
+ gptfixer rc=0
+ gpt.c:193:13: warning: ‘valid_sector_size’ defined but not used [-Wunused-function]
+@@ -252,7 +305,9 @@ gptfixer-ndebug rc=0
+ qrexec-lib+validator-test rc=0
+ genfs rc=0
+ ~~~
++
+ After the fix:
++
+ ~~~
+ gptfixer rc=0
+ gpt.c:193:13: warning: ‘valid_sector_size’ defined but not used [-Wunused-function]
+@@ -260,4 +315,9 @@ gptfixer-ndebug rc=0
+ qrexec-lib+validator-test rc=0
+ genfs rc=0
+ ~~~
+-The single warning comes only from the NDEBUG gptfixer build: `valid_sector_size()` is used only inside assert(). It is identical before and after the fix, so the fix adds no new warnings. The unit-test build shows the same single warning for gpt-test-ndebug.
++
++The single warning comes only from the NDEBUG build of gptfixer: `valid_sector_size()` is used only inside `assert()`. The warning is the same in both runs. The unit-test build shows the same single warning for gpt-test-ndebug.
++
++Models used: text of this page rewritten by Claude Opus 5.5 from the earlier version. Review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/patches/split-gpg-evidence.md b/patches/split-gpg-evidence.md
+index 8eb0c4891..0f9d5c964 100644
+--- a/patches/split-gpg-evidence.md
++++ b/patches/split-gpg-evidence.md
+@@ -1,27 +1,34 @@
+-# split-gpg / split-gpg2 / gpg-sign hardening: verification evidence
++# split-gpg, split-gpg2 and gpg-sign: first-pass test evidence
+ 
+-> **Second review pass (30 November 2026):** this file describes the first-pass versions. `qubes-app-linux-split-gpg.patch` was rebuilt on upstream 2.0.88, after upstream fixed the header-read bug itself, and now holds only the trust-option change ([second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-app-linux-split-gpg/summary.md)). `qubes-app-linux-split-gpg2.patch` and `qubes-app-linux-gpg-sign.patch` are unchanged in the second pass and were not re-tested in it; they still apply with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)).
++The three hardening patches fix findings F1 to F8 in services that let a qube use keys kept in another qube. The tests ran on the lab host with real GnuPG, not on a running Qubes OS system.
+ 
+-Source report: /srv/qubes-lab/reports/phase2/split-gpg.md (F1-F8). Host: the lab host, gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, Python 3.12.3, gpg (GnuPG) 2.4.4.
+-Raw logs: /srv/qubes-lab/patches/logs/.
++## Where the patches stand now
+ 
+-## Commits (branch fix/security-hardening)
++| Patch | State |
++|---|---|
++| [`qubes-app-linux-split-gpg.patch`](qubes-app-linux-split-gpg.patch) | Rebuilt on upstream 2.0.88 in the second review pass on 30 November 2026, after upstream fixed the header-read bug of F1 itself. It now holds only the trust-option change of F2 ([second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-app-linux-split-gpg/summary.md)). The `--trusted-key` change was later sent as [qubes-app-linux-split-gpg#125](https://github.com/QubesOS/qubes-app-linux-split-gpg/pull/125), which is open. |
++| [`qubes-app-linux-split-gpg2.patch`](qubes-app-linux-split-gpg2.patch) | Unchanged in the second pass and not tested again in it. It still applies with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)). |
++| [`qubes-app-linux-gpg-sign.patch`](qubes-app-linux-gpg-sign.patch) | Unchanged in the second pass and not tested again in it. It still applies with `git am`. |
+ 
+-| Repository | Base (main) | Fix commit | Findings | Patch |
+-|---|---|---|---|---|
+-| qubes-app-linux-split-gpg | 36bffc2 | 6707eea8b21d5c6da1b5abf404c5ec5ab512e494 | F1, F2 | /srv/qubes-lab/patches/qubes-app-linux-split-gpg.patch |
+-| qubes-app-linux-split-gpg2 | 506ed5d | dcb9db5681dd5a138f44cfd93b47ddc1b3741daf | F3-F7 | /srv/qubes-lab/patches/qubes-app-linux-split-gpg2.patch |
+-| qubes-app-linux-gpg-sign | 22cf787 | af069f396488e739f3c3ecf977318c05c520795b | F8 | /srv/qubes-lab/patches/qubes-app-linux-gpg-sign.patch |
++## What was tested
+ 
+-Each patch was checked with `git apply --check` against a clean checkout of main.
++The lab host used gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, Python 3.12.3 and gpg (GnuPG) 2.4.4. The findings F1 to F8 are from the first-pass [source report](../audit/phase2/split-gpg.md). The raw logs stayed on the lab host and are not in this repository.
++
++Each fix is a commit on the branch `fix/security-hardening`, and each patch was checked with `git apply --check` against a clean checkout of `main`:
++
++- qubes-app-linux-split-gpg, F1 and F2: commit `6707eea8b21d5c6da1b5abf404c5ec5ab512e494` on base `36bffc2`
++- qubes-app-linux-split-gpg2, F3 to F7: commit `dcb9db5681dd5a138f44cfd93b47ddc1b3741daf` on base `506ed5d`
++- qubes-app-linux-gpg-sign, F8: commit `af069f396488e739f3c3ecf977318c05c520795b` on base `22cf787`
+ 
+ ## qubes-app-linux-split-gpg
+ 
+-Fixes: F1, an EINTR-safe `read_all()` byte-pointer helper for frame headers and data in `src/multiplex.c`, plus `%d` -> `%u`. F2, `opt_trusted_key` removed from `gpg_allowed_options[]` and from `gpg-client-wrapper`, and `--trust-model` limited to always|pgp|classic|direct|auto in `src/gpg-common.c`.
++F1 adds an EINTR-safe `read_all()` helper with a byte pointer for frame headers and data in `src/multiplex.c`, and changes `%d` to `%u`. F2 removes `opt_trusted_key` from `gpg_allowed_options[]` and from `gpg-client-wrapper`, and limits `--trust-model` to always, pgp, classic, direct and auto in `src/gpg-common.c`.
++
++The tests run with `make -C src check`. `src/test-multiplex.c` is built with `-Wall -Wextra -Werror -fsanitize=address,undefined -U_FORTIFY_SOURCE`, and uses a SOCK_SEQPACKET socketpair, with the header split at k=1..7 and a different payload length for each frame. `src/test-trust-options.sh` runs the real gpg-client and gpg-server through a stub qrexec client, using `QREXEC_CLIENT_PATH` and a temporary `GNUPGHOME` for the backend.
+ 
+-Tests: `make -C src check` runs `src/test-multiplex.c` (built with `-Wall -Wextra -Werror -fsanitize=address,undefined -U_FORTIFY_SOURCE`; SOCK_SEQPACKET socketpair, header split at k=1..7, different payload lengths per frame) and `src/test-trust-options.sh` (real gpg-client/gpg-server through a stub qrexec client using QREXEC_CLIENT_PATH and a temporary backend GNUPGHOME).
++<details>
++<summary>F1 before the fix: ASan, with multiplex.c at main</summary>
+ 
+-### F1 pre-fix (ASan, multiplex.c at main)
+ ~~~
+ ==61869==ERROR: AddressSanitizer: stack-buffer-overflow on address 0x7dddeedff028 at pc 0x7dddf3a79d69 bp 0x7dddef9fdc00 sp 0x7dddef9fd3b8
+ WRITE of size 7 at 0x7dddeedff028 thread T1
+@@ -33,7 +40,11 @@ FAIL: payload mismatch (expected 889 bytes, got 0)
+ exit=1
+ ~~~
+ 
+-### F2 pre-fix (gpg-common.c at main)
++</details>
++
++<details>
++<summary>F2 before the fix: gpg-common.c at main</summary>
++
+ ~~~
+ PASS: third-party signature is TRUST_UNDEFINED before any trust option
+ FAIL: --trusted-key not rejected (exit 0): gpg: key 8AEF7ECECB6ED2FA marked as ultimately trusted
+@@ -52,7 +63,11 @@ PASS: third-party signature is TRUST_UNDEFINED at end of test
+ exit=1
+ ~~~
+ 
+-### Post-fix: make -C src check
++</details>
++
++<details>
++<summary>After the fix: make -C src check</summary>
++
+ ~~~
+ cc -Wall -Wextra -Werror -O -g -fPIC -pthread   -c -o gpg-client.o gpg-client.c
+ cc -Wall -Wextra -Werror -O -g -fPIC -pthread   -c -o multiplex.o multiplex.c
+@@ -86,15 +101,25 @@ all trust-option checks passed
+ exit=0
+ ~~~
+ 
+-Warnings in post-fix build and test build: 0. The regular build uses -Werror and the test build uses -Wall -Wextra -Werror.
++</details>
++
++Both builds had 0 warnings after the fix. The regular build uses `-Werror`, and the test build uses `-Wall -Wextra -Werror`.
+ 
+ ## qubes-app-linux-split-gpg2
+ 
+-Fixes in `splitgpg2/__init__.py`: F3, `char[1:3]` in `estream_unescape`. F4, curve allow-list checked before the `nocomp` early return. F5, `await self.client_writer.drain()` after each command and each passed-through D/S line. F6, a `closed` flag set in `close()`, with the command loop stopping on it. F7, `truncate_escaped()` shortens the UID on a UTF-8 boundary, marked with '...', so the escaped SETKEYDESC line stays at most MAX_LINE_LENGTH with the fingerprints intact; the length guard is kept.
++All five fixes are in `splitgpg2/__init__.py`:
++
++- F3 uses `char[1:3]` in `estream_unescape`.
++- F4 checks the curve allow-list before the early return for `nocomp`.
++- F5 calls `await self.client_writer.drain()` after each command and after each D or S line that is passed through.
++- F6 sets a `closed` flag in `close()`, and the command loop stops on it.
++- F7 adds `truncate_escaped()`, which shortens the UID on a UTF-8 boundary and marks it with '...'. The escaped SETKEYDESC line then stays within MAX_LINE_LENGTH with the fingerprints intact, and the length guard is kept.
+ 
+-Tests: `splitgpg2/test_hardening.py` (no agent needed; test_002 is a positive control and passes in both runs).
++The tests are in `splitgpg2/test_hardening.py`, which needs no agent. test_002 is a positive control and passes in both runs.
++
++<details>
++<summary>Before the fix: test_hardening.py against __init__.py at main</summary>
+ 
+-### Pre-fix (test_hardening.py against __init__.py at main)
+ ~~~
+ splitgpg2/test_hardening.py::TC_Hardening::test_000_estream_unescape FAILED [ 16%]
+ splitgpg2/test_hardening.py::TC_Hardening::test_001_keygen_nocomp_unknown_curve FAILED [ 33%]
+@@ -111,13 +136,21 @@ E           AssertionError: BUG: About to send too long line to agent!
+ exit=1
+ ~~~
+ 
+-### Baseline full suite at main (before the change)
++</details>
++
++<details>
++<summary>Baseline: the full suite at main, before the change</summary>
++
+ ~~~
+ .........s.................                                              [100%]
+ 26 passed, 1 skipped in 9.40s
+ ~~~
+ 
+-### Post-fix full suite: python3 -m pytest -v -W error::RuntimeWarning splitgpg2/
++</details>
++
++<details>
++<summary>After the fix: the full suite, python3 -m pytest -v -W error::RuntimeWarning splitgpg2/</summary>
++
+ ~~~
+ splitgpg2/test_hardening.py::TC_Hardening::test_000_estream_unescape PASSED [  3%]
+ splitgpg2/test_hardening.py::TC_Hardening::test_001_keygen_nocomp_unknown_curve PASSED [  6%]
+@@ -156,15 +189,19 @@ splitgpg2/test_termination.py::TC_Termination::test_004_test_self_test PASSED [1
+ exit=0
+ ~~~
+ 
+-test_009_genkey_with_pinentry is skipped in both the baseline and post-fix runs; the skip predates this change. Warnings in the post-fix run: 0.
++</details>
++
++Both runs skipped test_009_genkey_with_pinentry. The patched run had 0 warnings.
+ 
+ ## qubes-app-linux-gpg-sign
+ 
+-Fix: F8. `qubes-gpg-signer.c` no longer case-folds a-f; any non-[0-9A-F] character exits 16 before gpg runs. README documents the upper-case requirement.
++F8: `qubes-gpg-signer.c` no longer folds the case of a to f. Any character outside [0-9A-F] exits with 16 before gpg runs, and the README documents that the fingerprint must be upper case.
+ 
+-Tests: `make check` builds the signer with `-Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined` and runs `test-signer.sh`, which uses a stub gpg first in PATH and invokes the signer as qubes.GpgBinarySign.
++The tests run with `make check`. It builds the signer with `-Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined`, and runs `test-signer.sh`, which puts a stub gpg first in `PATH` and calls the signer as qubes.GpgBinarySign.
++
++<details>
++<summary>Before the fix: qubes-gpg-signer.c at main</summary>
+ 
+-### Pre-fix (qubes-gpg-signer.c at main)
+ ~~~
+ mkdir -p -m 0700 -- _build/test
+ cc -Wall -Wextra -Werror -O1 -g -D_GNU_SOURCE -fno-omit-frame-pointer \
+@@ -179,7 +216,11 @@ make: *** [Makefile:38: check] Error 1
+ exit=2
+ ~~~
+ 
+-### Post-fix
++</details>
++
++<details>
++<summary>After the fix</summary>
++
+ ~~~
+ mkdir -p -m 0700 -- _build/test
+ cc -Wall -Wextra -Werror -O1 -g -D_GNU_SOURCE -fno-omit-frame-pointer \
+@@ -193,12 +234,21 @@ all signer checks passed
+ exit=0
+ ~~~
+ 
+-Upstream `make` warnings before and after the change are identical: one pre-existing `_FORTIFY_SOURCE` redefinition note from the Makefile's own flags on Ubuntu gcc. The sanitizer test build has no warnings under -Werror.
++</details>
++
++The upstream `make` prints the same warnings before and after the change: one existing note about the redefinition of `_FORTIFY_SOURCE`, from the flags of the Makefile itself on Ubuntu gcc. The sanitizer test build has no warnings under `-Werror`.
++
+ ~~~
+ <command-line>: warning: "_FORTIFY_SOURCE" redefined
+ ~~~
+ 
+-## Follow-ups (outside F1-F8 scope, not changed)
++## Left out of scope
++
++These were not changed:
++
++- `src/gpg-server.c:38` still reads the 1028-byte command header with a single read(2), without a loop. It fails closed on a short read, but it could use the same loop for exact reads.
++- The minor observations of the report were left unchanged: the 0xF4 UTF-8 branch of `gpg-common.c`, the SIGCHLD handling, and the digit range at 0x40 in split-gpg2.
++
++Models used: text of this page rewritten by Claude Opus 5.5 from the earlier version. Review by GPT 6.3 Astra.
+ 
+-- `src/gpg-server.c:38` still reads the 1028-byte command header with one unlooped read(2). It fails closed on a short read, but could use the same exact-read loop.
+-- Minor observations in the report (gpg-common.c 0xF4 UTF-8 branch, SIGCHLD handling, split-gpg2 digit range at 0x40) were left unchanged.
++Written with AI assistance.
+diff --git a/patches/stubdom-virt-evidence.md b/patches/stubdom-virt-evidence.md
+index 655c6515a..e72c33e86 100644
+--- a/patches/stubdom-virt-evidence.md
++++ b/patches/stubdom-virt-evidence.md
+@@ -1,98 +1,90 @@
+-# Stubdom / virt fixes: verification evidence
++# Stubdomain and virtualization patches: first-pass test evidence
+ 
+-> **Second review pass (30 November 2026):** this file describes the first-pass versions. `qubes-linux-kernel.patch` was repaired: the first netback fix could make an interrupt thread loop forever, and the privcmd change was dropped because Qubes kernels do not build that code ([second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-linux-kernel/summary.md)). `qubes-vmm-xen-stubdom-linux.patch` has the same code, with the author line of an embedded patch header corrected ([authorship](../verification/adversarial-review/second-pass/patch-evidence/authorship/summary.md)). `qubes-core-libvirt.patch` is unchanged in the second pass and was not re-tested in it; it still applies to current upstream with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)).
++The three patches for the HVM stubdomain and its virtualization stack cover the libvirt patch queue in `qubes-core-libvirt`, the kernel packaging in `qubes-linux-kernel`, and the Linux stubdomain that runs QEMU for HVM qubes in `qubes-vmm-xen-stubdom-linux`. They were tested on source trees and in harnesses on the lab host. Nothing was built into a full package or run on a Qubes system.
+ 
+-Source report: `/srv/qubes-lab/reports/phase2/stubdom-virt.md`. All work ran on the lab host under `/srv/qubes-lab/`.
+-Toolchain: gcc 13.3.0, glib 2.80.0, pytest 7.4.4, Python 3.12, busybox sh, bash, cppcheck.
++## Where the patches stand now
+ 
+-## Commits (branch `fix/security-hardening`, base `main`)
++| Patch | State |
++|---|---|
++| [`qubes-linux-kernel.patch`](qubes-linux-kernel.patch) | Repaired in the second review pass on 30 November 2026. The first netback fix could make an interrupt thread loop forever, and the privcmd change was dropped because Qubes kernels don't build that code ([second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-linux-kernel/summary.md)). |
++| [`qubes-vmm-xen-stubdom-linux.patch`](qubes-vmm-xen-stubdom-linux.patch) | The same code, with the author line of an embedded patch header corrected ([authorship](../verification/adversarial-review/second-pass/patch-evidence/authorship/summary.md)). |
++| [`qubes-core-libvirt.patch`](qubes-core-libvirt.patch) | Unchanged in the second pass and not tested again in it. It still applies to current upstream with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)). |
++
++None of these fixes is among the pull requests listed in [docs/submissions.md](../docs/submissions.md) on 18 December 2026.
++
++## What was tested
++
++All work ran on the lab host. The toolchain was gcc 13.3.0, glib 2.80.0, pytest 7.4.4, Python 3.12, busybox sh, bash and cppcheck. The findings are from the first-pass [source report](../audit/phase2/stubdom-virt.md).
+ 
+-| Repo | Base (main) | Fix commit | Exported patch |
+-|---|---|---|---|
+-| qubes-core-libvirt | 7f44946 | 4b62febb201645bead6aba650db01cf2a364c1ee | patches/qubes-core-libvirt.patch (14758 B) |
+-| qubes-linux-kernel | 74975ed | 34b633a0809383889ed457f6be003cc9f2aef199 | patches/qubes-linux-kernel.patch (13784 B) |
+-| qubes-vmm-xen-stubdom-linux | 33cfacf | a022088a0468e67723fdd7c621882576b093a3d7 | patches/qubes-vmm-xen-stubdom-linux.patch (26418 B) |
++Each fix is a commit on the branch `fix/security-hardening`, on `main`:
+ 
+-Each repo ends with `git status --porcelain` empty. Each exported patch passes `git apply --check` on a fresh `main` worktree. A secret regex scan (AWS keys, private keys, GitHub/Slack tokens, password=<redacted>) over the three patches found nothing.
++- qubes-core-libvirt: commit `4b62febb201645bead6aba650db01cf2a364c1ee` on base `7f44946`, exported as `patches/qubes-core-libvirt.patch` (14758 B)
++- qubes-linux-kernel: commit `34b633a0809383889ed457f6be003cc9f2aef199` on base `74975ed`, exported as `patches/qubes-linux-kernel.patch` (13784 B)
++- qubes-vmm-xen-stubdom-linux: commit `a022088a0468e67723fdd7c621882576b093a3d7` on base `33cfacf`, exported as `patches/qubes-vmm-xen-stubdom-linux.patch` (26418 B)
+ 
+-How pre-fix runs were done: the committed tests were copied into a `git worktree` of unmodified `main` and run there.
++Each repository ends with an empty `git status --porcelain`, and each exported patch passes `git apply --check` on a fresh worktree of `main`. A secret regex scan of the three patches (Amazon Web Services keys, private keys, GitHub and Slack tokens, `password=` and `secret=`) found nothing.
++
++The baseline ran the committed tests copied into a `git worktree` of unmodified `main`.
+ 
+ ## qubes-core-libvirt
+ 
+-Fixes:
+-- **F1** (`0003-libxl-Stubdom-emulator-type.patch`): `<emulator type>` is parsed into an `int`. On `< 0` the code reports `VIR_ERR_CONFIG_UNSUPPORTED` while `tmp` is still valid, then does `return NULL`. Otherwise `tmp` is released with `g_clear_pointer(&tmp, g_free)`.
+-  - Hunk header updated to `+20241,20`, with later hunk offsets and diffstat to match.
+-  - 0011's context line changed from `}` to `g_clear_pointer(&tmp, g_free);`, and its header from `-20291` to `-20294`.
+-- **F4** (`0009-...qubes-graphic-device.patch`): `domain` and `log_level` are now written to `&attrBuf`.
++
++
++- F1, in `0003-libxl-Stubdom-emulator-type.patch`: `<emulator type>` is parsed into an `int`. On `< 0` the code reports `VIR_ERR_CONFIG_UNSUPPORTED` while `tmp` is still valid, then does `return NULL`. Otherwise `tmp` is released with `g_clear_pointer(&tmp, g_free)`. The hunk header is updated to `+20241,20`, with the later hunk offsets and the diffstat to match. The context line of 0011 changes from `}` to `g_clear_pointer(&tmp, g_free);`, and its header from `-20291` to `-20294`.
++- F4, in `0009-...qubes-graphic-device.patch`: `domain` and `log_level` are now written to `&attrBuf`.
+ 
+-Test: `tests/test_patch_logic.py` (pytest). It takes the added C lines out of 0003 and 0009, compiles them against stubs with `gcc -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all`, and runs them. It also validates unified-diff hunk line counts of all 20 patches.
++The test is `tests/test_patch_logic.py` (pytest). It takes the added C lines out of 0003 and 0009, compiles them against stubs with `gcc -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all`, and runs them. It also checks the line counts of the unified-diff hunks of all 20 patches.
+ 
+ | Run | Result |
+ |---|---|
+ | Pre-fix (main) | **2 failed**, 20 passed. F1: `AddressSanitizer: attempting double-free` (g_autofree frees `tmp` a second time). F4: attributes not inside the element. |
+ | Post-fix | **22 passed** |
+ 
+-Real-source check with libvirt-12.8.0.tar.xz (download.libvirt.org), applying all 20 spec patches in order:
+-- `git apply`: GIT_APPLY_OK
+-- `patch -p1 --fuzz=0`: PATCH_FUZZ0_OK
+-- The two resulting trees are identical (TREES_IDENTICAL).
+-- `domain_conf.c:20292-20303` and `:28347-28353` contain the fixed code.
++A check on the real source used `libvirt-12.8.0.tar.xz` from download.libvirt.org and applied all 20 spec patches in order. `git apply` gave GIT_APPLY_OK, and `patch -p1 --fuzz=0` gave PATCH_FUZZ0_OK. The two trees were identical (TREES_IDENTICAL), and `domain_conf.c:20292-20303` and `:28347-28353` contain the fixed code.
+ 
+ ## qubes-linux-kernel
+ 
+-Fixes:
+-- **F2** (`xen-pciback-pm-suspend.patch`): `if (!dev_data) return 0;` added after `pci_save_state(pci_dev);`. Hunk headers and diffstat updated (+3 lines).
+-- **F9** (`kernel-updater.py`):
+-  - `requests.get(..., timeout=30)`
+-  - branch filter `rel == v or rel.startswith(v + '.')`
+-  - `latest_upstream` stays `None` when no release matches
++The fixes:
+ 
+-Tests:
+-- `tests/test_kernel_updater.py`: canned `releases.json`, with `requests.get` monkeypatched.
+-- `tests/test_pciback_pm_suspend.py`: compiles `xen_pcibk_suspend_noirq()` straight from the patch against kernel stubs under ASan/UBSan, and checks hunk counts of all 13 patches.
++- F2, in `xen-pciback-pm-suspend.patch`: `if (!dev_data) return 0;` is added after `pci_save_state(pci_dev);`. The hunk headers and the diffstat are updated (+3 lines).
++- F9, in `kernel-updater.py`: `requests.get(..., timeout=30)`, the branch filter `rel == v or rel.startswith(v + '.')`, and `latest_upstream` stays `None` when no release matches.
++
++The tests are `tests/test_kernel_updater.py`, with a canned `releases.json` and `requests.get` monkeypatched, and `tests/test_pciback_pm_suspend.py`. The second compiles `xen_pcibk_suspend_noirq()` straight from the patch against kernel stubs under ASan and UBSan, and checks the hunk counts of all 13 patches.
+ 
+ | Run | Result |
+ |---|---|
+ | Pre-fix (main) | **6 failed**, 14 passed: `assert None == 30` (no timeout); `'6.18.3' == '6.1.158'` and `'6.10.2' == '6.1'` (prefix match); 2x `IndexError: list index out of range`; UBSan `member access within null pointer of type 'struct xen_pcibk_dev_data'` |
+ | Post-fix | **20 passed** |
+ 
+-Real-source check with linux-7.3.5.tar.xz (cdn.kernel.org):
+-- All 13 `PatchN` entries of `kernel.spec.in` apply in order with `patch -p1 --fuzz=0` (KERNEL_PATCHES_APPLIED=13 FUZZ0_OK).
+-- With `x86_64_defconfig` + `XEN_PCIDEV_BACKEND=y` + `PM_SLEEP=y`, `make W=1 drivers/xen/xen-pciback/` exits 0. `pci_stub.o` builds with no warnings or errors reported for pci_stub.
++A check on the real source used `linux-7.3.5.tar.xz` from cdn.kernel.org. All 13 `PatchN` entries of `kernel.spec.in` apply in order with `patch -p1 --fuzz=0` (KERNEL_PATCHES_APPLIED=13 FUZZ0_OK). With `x86_64_defconfig` plus `XEN_PCIDEV_BACKEND=y` and `PM_SLEEP=y`, `make W=1 drivers/xen/xen-pciback/` exits 0, and `pci_stub.o` builds with no warnings or errors reported for pci_stub.
+ 
+ ## qubes-vmm-xen-stubdom-linux
+ 
+-Fixes:
+-- **F3** (`helpers/vchan-socket-proxy.c`, `data_loop`): the code exits on `ret < 0` unless errno is EAGAIN or EINTR. Those retry in the next `select()` round, and the vchan ring is still drained in the same iteration. Logging happens only when `ret > 0`, and `insiz += ret` only when `ret > 0`. The cppcheck `%zd` warnings at lines 163 and 198 are fixed with `%zu`.
+-- **F7**:
+-  - `"m:vs:r:"` optstring
+-  - `--reconnect-marker` is checked with `endptr` (non-empty, fully consumed), `errno`, and the 0..255 range before it is narrowed to int
+-  - new `parse_fd()` rejects empty, negative, overflowing and `>= FD_SETSIZE` descriptors in `connect_socket()` and `listen_socket()`
+-  - `ctrl->blocking = 0` after `libxenvchan_client_init()` and `libxenvchan_server_init()`
+-- **F8** (`rootfs/init`):
+-  - Each dm-argv key is read into its own positional parameter. A failing `xenstore-list`/`xenstore-read` still aborts under `set -e`.
+-  - QEMU is started with `"$@"`.
+-  - The restore-fd, `hda-duplex` audiodev and `-qubes-audio:`/`-qubes-net:` rewrites are done per argument.
+-  - `dm_args` is kept only for the existing line-based option detection.
+-
+-Tests (`make -C tests check`):
+-- **`test-vchan-socket-proxy.c`**: includes the proxy source, uses stub Xen headers, and is built with `-Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Wl,--wrap=read`. It covers:
+-  - EAGAIN injection into `data_loop`
+-  - the fd validation table
+-  - client `blocking` init
+-  - 11-row option/exit-code table for `main`
+-- **`sh -n rootfs/init`**
+-- **`test-init-dm-argv.sh`**: runs the dm-argv collection and the qemu-start fragments of `rootfs/init` with fake `xenstore-list`, `xenstore-read` and `qemu`, under busybox sh and bash.
++The fixes:
+ 
+-| Run | Result |
+-|---|---|
+-| Pre-fix (main), proxy harness | **FAIL**: `libxenvchan_write(size=18446744073709551615) with insiz=-1` (EAGAIN drives insiz to -1); `listen_socket("") == -1` fails (empty path became fd 0); `ctrl->blocking == 0` fails; `-r 1` rejected (exit 1); `--reconnect-marker=abc` and `=4294967297` accepted (exit 43); no-marker server leaves `blocking` set (43) |
+-| Pre-fix (main), init test | **4/4 FAIL**: the empty argument is dropped and `line1\nline2` is split, in both busybox sh and bash |
+-| Pre-fix cppcheck | 4x `invalidPrintfArgType_sint` (%zd with size_t) at 163/198 |
+-| Post-fix | **18/18 PASS** (14 proxy, 4 init), `sh -n` OK, `make check` exit 0, cppcheck `--enable=warning,portability` silent |
++- F3, in the `data_loop` of `helpers/vchan-socket-proxy.c`: the code exits on `ret < 0` unless errno is EAGAIN or EINTR. Those two retry in the next `select()` round, and the vchan ring is still drained in the same iteration. Logging happens only when `ret > 0`, and so does `insiz += ret`. The cppcheck warnings about `%zd` at lines 163 and 198 are fixed with `%zu`.
++- F7: the optstring is `"m:vs:r:"`. `--reconnect-marker` is checked with `endptr` (non-empty and fully consumed), `errno` and the range 0..255 before it is narrowed to int. A new `parse_fd()` rejects empty, negative, overflowing and `>= FD_SETSIZE` descriptors in `connect_socket()` and `listen_socket()`. `ctrl->blocking = 0` is set after `libxenvchan_client_init()` and `libxenvchan_server_init()`.
++- F8, in `rootfs/init`: each dm-argv key is read into its own positional parameter, and a failing `xenstore-list` or `xenstore-read` still aborts under `set -e`. QEMU is started with `"$@"`. The rewrites of the restore fd, the `hda-duplex` audiodev and `-qubes-audio:` and `-qubes-net:` are done per argument. `dm_args` is kept only for the existing option detection by lines.
++
++The tests run with `make -C tests check`:
++
++- `test-vchan-socket-proxy.c` includes the proxy source, uses stub Xen headers, and is built with `-Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Wl,--wrap=read`. It covers EAGAIN injection into `data_loop`, the table of fd checks, the `blocking` init of the client, and an 11-row table of options and exit codes for `main`.
++- `sh -n rootfs/init`.
++- `test-init-dm-argv.sh` runs the dm-argv collection and the QEMU start fragments of `rootfs/init` with fake `xenstore-list`, `xenstore-read` and `qemu`, under busybox sh and bash.
++
++Results:
+ 
+-## Not covered / follow-ups
++- Pre-fix (main), proxy harness: **FAIL**: `libxenvchan_write(size=18446744073709551615) with insiz=-1` (EAGAIN drives insiz to -1); `listen_socket("") == -1` fails (empty path became fd 0); `ctrl->blocking == 0` fails; `-r 1` rejected (exit 1); `--reconnect-marker=abc` and `=4294967297` accepted (exit 43); no-marker server leaves `blocking` set (43)
++- Pre-fix (main), init test: **4/4 FAIL**: the empty argument is dropped and `line1\nline2` is split, in both busybox sh and bash
++- Pre-fix cppcheck: 4x `invalidPrintfArgType_sint` (%zd with size_t) at 163/198
++- Post-fix: **18/18 PASS** (14 proxy, 4 init), `sh -n` OK, `make check` exit 0, cppcheck `--enable=warning,portability` silent
+ 
+-- The report's suggested extra hardening was not part of this task and was not done: rejecting a missing qubes graphics `domain` at parse (F4), and dropping empty `g_strsplit` tokens in libvirt `libxl_conf.c` (F8 libvirt side). The new `"$@"` framing passes empty tokens produced by libvirt to QEMU faithfully, so that libvirt-side cleanup is now the remaining half of F8.
+-- No full libvirt/QEMU/stubdom build or live run on the Qubes 4.3.2 VM. These changes are in build-time patch queues and the stubdom rootfs, and were verified on source trees and harnesses as described above.
++## Not covered, and follow-ups
++
++- Two hardening suggestions from the report were out of scope: rejecting a missing qubes graphics `domain` at parse time (F4), and dropping empty `g_strsplit` tokens in `libxl_conf.c` of libvirt (the libvirt side of F8). The new `"$@"` framing passes the empty tokens that libvirt produces to QEMU faithfully, so that libvirt cleanup is now the remaining half of F8.
++- There was no full build of libvirt, QEMU or the stubdomain, and no live run on the Qubes 4.3.2 VM. The changes cover build-time patch queues and the stubdomain rootfs.
+ - Nothing was pushed.
++
++Models used: text of this page rewritten by Claude Opus 5.5 from the earlier version. Review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/patches/u2f-usb-evidence.md b/patches/u2f-usb-evidence.md
+index cf23d1144..51429c037 100644
+--- a/patches/u2f-usb-evidence.md
++++ b/patches/u2f-usb-evidence.md
+@@ -1,63 +1,78 @@
+-# U2F / USB-proxy security hardening - verification evidence
+-
+-> **Second review pass (30 November 2026):** `qubes-app-u2f.patch` and `qubes-app-linux-usb-proxy.patch` are unchanged in the second pass and were not re-tested in it; they still apply with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)).
+-
+-Source report: `/srv/qubes-lab/reports/phase2/usb-u2f.md` (findings F1-F6; F7 was out of scope for this task and is not addressed).
+-Host: the lab host. Branch in both repos: `fix/security-hardening`, author `faycalbaklouti <faycalbaklouti@users.noreply.github.com>`.
+-
+-## Commits and patches
+-
+-| Repo | Base | Commit on fix/security-hardening | Patch |
+-|------|------|-----------------------------------|-------|
+-| qubes-app-u2f | c3e581b | 6199b24591c5c7f018efa762de243df8fa0365b4 | /srv/qubes-lab/patches/qubes-app-u2f.patch |
+-| qubes-app-linux-usb-proxy | e15ab90 | 01acd24825194f5b4452a2e12ad69b26853fbb9d | /srv/qubes-lab/patches/qubes-app-linux-usb-proxy.patch |
+-
+-Each patch is `git diff HEAD~1`, and `git apply --check -R` passes against the committed tree.
+-
+-## Fixes
+-
+-- **F1** `hidemu.py handle_hid_output`: drop reports with size outside `HID_FRAME_SIZE..UHID_DATA_MAX`, with a warning log. Copy the frame through `CTAPHIDPacket.from_buffer_copy(bytes(data)[size-64:size])` instead of `from_address(addressof(data) + size - 64)`.
+-- **F2** `protocol.py RequestWrapper.from_bytes`: the `elif` becomes `if`, so `ctap2-disable` also applies when `ctap1-disable` exists.
+-- **F3** `hidemu.py`:
+-  - `CTAPHIDChannel.init` raises `INVALID_LENGTH` when `bcnt > MAX_MSG_SIZE`.
+-  - `bcnt == 0` completes immediately.
+-  - `cont()` calls `self.sync()` on any `CtapError`, so a bad sequence no longer wedges the channel.
+-  - `create_new_channel` caps allocated channels at `MAX_CHANNELS = 128` and evicts the oldest (never the broadcast channel).
+-- **F4**:
+-  - An empty request returns `InvalidRequest(WRONG_DATA)`.
+-  - An APDU response shorter than 2 bytes returns `ApduError(WRONG_DATA)`.
+-  - `PrintableApduError.__str__` decodes with `errors='replace'`.
+-- **F5** `core3ext.py`: the serial goes into `self._serial` instead of overwriting `self._name`.
+-- **F6** `qubes.USBDetach` and `usb-import` (`wait_for_attached`, `wait_for_detached`):
+-  - `if ! x=$(grep ...); then status=$?` (always 0) becomes `x=$(grep ...) || { status=$?; ... }`.
+-  - `[[ ]]` becomes `[ ]`.
+-  - USBDetach now exits 1 when the port is missing and 2 on a grep error.
+-
+-## Regression tests added
+-
+-- qubes-app-u2f `qubesctap/tests/test_hidemu.py`:
+-  - `test_handle_hid_output_rejects_bad_report_size[0,1,63,4097]` (F1)
+-  - `test_handle_hid_output_accepts_valid_report_size[64,65]` (F1 controls)
+-  - `test_zero_length_message_completes_and_channel_reusable`, `test_oversize_bcnt_rejected_and_channel_reusable`, `test_invalid_seq_resets_channel`, `test_channel_table_is_bounded` (F3)
+-
+-  The F1 test places the event's `data` array 64 bytes into a larger buffer the test owns, so the pre-fix out-of-bounds read is deterministic. Scheduled coroutines are collected and awaited explicitly, with no sleeps.
+-- qubes-app-u2f `qubesctap/tests/test_protocol.py`:
+-  - `test_from_bytes_honours_disable_files` over all 4 combinations (F2)
+-  - `test_request_wrapper_rejects_empty_request`, `test_apdu_response_wrapper_malformed[b'', b'\x90', b'\xff\x6f\x00']`, `test_printable_apdu_error_non_utf8_data` (F4)
+-- qubes-app-linux-usb-proxy `qubesusbproxy/tests.py`:
+-  - `TC_30...test_100_device_name_and_serial_cached` (F5)
+-  - New `TC_40_USBProxy_scripts` (F6, registered in `list_unit_tests`). It runs the real script code under `dash` against a temporary fake sysfs tree: USBDetach with `/sys/` and `/var/run/` rebased into a tmpdir, and the `wait_for_*` functions extracted from usb-import.
++# U2F proxy and USB proxy: first-pass test evidence
++
++The hardening patches for `qubes-app-u2f` and `qubes-app-linux-usb-proxy` fix findings F1 to F6 of the first-pass [source report](../audit/phase2/usb-u2f.md). F7 was out of scope and is not addressed. The tests are unit tests and script tests run on the lab host, not on a running Qubes OS system.
++
++## Where the patches stand now
++
++[`qubes-app-u2f.patch`](qubes-app-u2f.patch) and [`qubes-app-linux-usb-proxy.patch`](qubes-app-linux-usb-proxy.patch) were neither changed nor retested in the second review on 30 November 2026. They still apply with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)). Their fixes are not among the pull requests listed in [docs/submissions.md](../docs/submissions.md) on 18 December 2026. For F5, upstream later merged its own caching of `_serial` as PR #64, commit `b59e15d`. It is on both `main` and `release4.3`, in `qubes-app-linux-usb-proxy` v4.3.8 of 8 December 2026 ([`verified/` README](verified/README.md)).
++
++## What was tested
++
++Both fixes are commits on the branch `fix/security-hardening` by `faycalbaklouti <faycalbaklouti@users.noreply.github.com>`, on the lab host. Each patch is `git diff HEAD~1`, and `git apply --check -R` passes against the committed tree.
++
++- qubes-app-u2f: commit `6199b24591c5c7f018efa762de243df8fa0365b4` on base `c3e581b`
++- qubes-app-linux-usb-proxy: commit `01acd24825194f5b4452a2e12ad69b26853fbb9d` on base `e15ab90`
++
++## The fixes
++
++F1, in `handle_hid_output` of `hidemu.py`: reports whose size is outside `HID_FRAME_SIZE..UHID_DATA_MAX` are dropped, with a warning in the log. The frame is copied through `CTAPHIDPacket.from_buffer_copy(bytes(data)[size-64:size])` instead of `from_address(addressof(data) + size - 64)`.
++
++F2, in `RequestWrapper.from_bytes` of `protocol.py`: the `elif` becomes `if`, so `ctap2-disable` also applies when `ctap1-disable` exists.
++
++F3, in `hidemu.py`:
++
++- `CTAPHIDChannel.init` raises `INVALID_LENGTH` when `bcnt > MAX_MSG_SIZE`.
++- `bcnt == 0` completes immediately.
++- `cont()` calls `self.sync()` on any `CtapError`, so a bad sequence no longer wedges the channel.
++- `create_new_channel` caps the allocated channels at `MAX_CHANNELS = 128` and evicts the oldest, never the broadcast channel.
++
++F4:
++
++- An empty request returns `InvalidRequest(WRONG_DATA)`.
++- An APDU response shorter than 2 bytes returns `ApduError(WRONG_DATA)`.
++- `PrintableApduError.__str__` decodes with `errors='replace'`.
++
++F5, in `core3ext.py`: the serial goes into `self._serial` instead of overwriting `self._name`.
++
++F6, in `qubes.USBDetach` and in `wait_for_attached` and `wait_for_detached` of `usb-import`:
++
++- `if ! x=$(grep ...); then status=$?`, where the status is always 0, becomes `x=$(grep ...) || { status=$?; ... }`.
++- `[[ ]]` becomes `[ ]`.
++- USBDetach now exits 1 when the port is missing and 2 on a grep error.
++
++## New regression tests
++
++In `qubesctap/tests/test_hidemu.py` of qubes-app-u2f:
++
++- `test_handle_hid_output_rejects_bad_report_size[0,1,63,4097]` (F1)
++- `test_handle_hid_output_accepts_valid_report_size[64,65]` (F1 controls)
++- `test_zero_length_message_completes_and_channel_reusable`, `test_oversize_bcnt_rejected_and_channel_reusable`, `test_invalid_seq_resets_channel` and `test_channel_table_is_bounded` (F3)
++
++The F1 test places the `data` array of the event 64 bytes into a larger buffer that the test owns, so the out-of-bounds read before the fix is deterministic. Scheduled coroutines are collected and awaited explicitly, with no sleeps.
++
++In `qubesctap/tests/test_protocol.py` of qubes-app-u2f:
++
++- `test_from_bytes_honours_disable_files` over all 4 combinations (F2)
++- `test_request_wrapper_rejects_empty_request`, `test_apdu_response_wrapper_malformed[b'', b'\x90', b'\xff\x6f\x00']` and `test_printable_apdu_error_non_utf8_data` (F4)
++
++In `qubesusbproxy/tests.py` of qubes-app-linux-usb-proxy:
++
++- `TC_30...test_100_device_name_and_serial_cached` (F5)
++- The new `TC_40_USBProxy_scripts` (F6), registered in `list_unit_tests`. It runs the real script code under `dash` against a temporary fake sysfs tree: USBDetach with `/sys/` and `/var/run/` rebased into a temporary directory, and the `wait_for_*` functions taken out of usb-import.
+ 
+ ## Test environment
+ 
+-- Python test deps installed into `/srv/qubes-lab/.venv` only: `fido2==1.2.0`, `pytest-asyncio`, `lxml`, `jinja2`, `docutils`, `pyyaml`, `setuptools` (provides `distutils` for qubes.tests).
+-- The system `python3-libvirt` 10.0.0 bindings are exposed to the venv through symlinks in `/srv/qubes-lab/.venv/libvirt-shim` plus a `system-libvirt.pth`. A pip build of `libvirt-python` was not possible because the libvirt dev headers are missing.
+-- usb-proxy tests run with `PYTHONPATH=.:../qubes-core-admin:../qubes-core-qrexec`. u2f tests run with `PYTHONPATH=.`.
+-- No C sources exist in either repo, so no gcc/ASan build applies.
++The Python test dependencies were installed only into a virtual environment of the lab: `fido2==1.2.0`, `pytest-asyncio`, `lxml`, `jinja2`, `docutils`, `pyyaml` and `setuptools`, which provides `distutils` for qubes.tests. The system bindings of `python3-libvirt` 10.0.0 were exposed to that environment through symlinks in a `libvirt-shim` folder plus a `system-libvirt.pth`. Missing libvirt development headers prevented a pip build of `libvirt-python`.
+ 
+-## Pre-fix failures (new tests on unpatched HEAD)
++The usb-proxy tests run with `PYTHONPATH=.:../qubes-core-admin:../qubes-core-qrexec`, and the u2f tests with `PYTHONPATH=.`. Neither repository has C sources, so no gcc or ASan build applies.
++
++## Runs before the fix
++
++The new tests ran on the unpatched HEAD.
++
++<details>
++<summary>qubes-app-u2f at c3e581b: 14 failed, 5 controls passed</summary>
+ 
+-### qubes-app-u2f @ c3e581b (14 failed, 5 controls passed)
+ ```
+ c3e581b
+ FFFF..FFFF...FFFFFF                                                      [100%]
+@@ -129,7 +144,11 @@ FAILED qubesctap/tests/test_protocol.py::test_printable_apdu_error_non_utf8_data
+ 14 failed, 5 passed, 73 deselected in 0.07s
+ ```
+ 
+-### qubes-app-linux-usb-proxy @ e15ab90 (5 failed, 1 control passed)
++</details>
++
++<details>
++<summary>qubes-app-linux-usb-proxy at e15ab90: 5 failed, 1 control passed</summary>
++
+ ```
+ e15ab90
+ FFF.FF                                                                   [100%]
+@@ -158,9 +177,15 @@ FAILED qubesusbproxy/tests.py::TC_40_USBProxy_scripts::test_012_usb_import_wait_
+ 5 failed, 1 passed, 29 deselected in 0.46s
+ ```
+ 
+-## Post-fix results (committed trees)
++</details>
++
++## Runs after the fix
++
++The runs used the committed trees.
++
++<details>
++<summary>qubes-app-u2f at 6199b24</summary>
+ 
+-### qubes-app-u2f @ 6199b24
+ ```
+ $ pytest -q <new regression tests>
+ 19 passed, 73 deselected
+@@ -168,7 +193,11 @@ $ pytest -q qubesctap/tests          # full suite (baseline before change: 73 pa
+ 92 passed in 1.15s
+ ```
+ 
+-### qubes-app-linux-usb-proxy @ 01acd24
++</details>
++
++<details>
++<summary>qubes-app-linux-usb-proxy at 01acd24</summary>
++
+ ```
+ 01acd24
+ qubesusbproxy/tests.py::TC_30_USBProxy_core3::test_010_on_qdb_change_multiple_assignments_including_full PASSED [  5%]
+@@ -195,13 +224,20 @@ sh -n / dash -n OK: qubes-rpc/qubes.USBDetach
+ sh -n / dash -n OK: src/usb-import
+ ```
+ 
+-The full `tests.py` run reports `3 failed, 18 passed, 14 skipped`. All 18 runnable unit tests pass (TC_30 12 existing + 1 new, TC_40 5 new). The remaining failures and skips predate the change and are unrelated to it:
+-- The 3 failures are `TC_00_USBProxy`. These are live-VM `qubes.tests.extra.ExtraTestCase` tests that need a Qubes dom0 template; with `template` unset they fail in `setUp` with `TypeError: argument of type 'NoneType' is not iterable`, identically on the unpatched baseline.
++</details>
++
++The full `tests.py` run reports `3 failed, 18 passed, 14 skipped`. All 18 unit tests that can run pass: 12 existing and 1 new in TC_30, and 5 new in TC_40. The other results are the same before and after the change and are unrelated to it:
++
++- The 3 failures are `TC_00_USBProxy`. These are live-VM tests (`qubes.tests.extra.ExtraTestCase`) that need a Qubes dom0 template. With `template` unset, they fail in `setUp` with `TypeError: argument of type 'NoneType' is not iterable`, the same way on the unpatched baseline.
+ - The 14 skips are `TC_20_USBProxy_core3`, skipped as "outside dom0".
+ 
+ ## Static checks
+ 
+-- `sh -n` and `dash -n` pass on `qubes-rpc/qubes.USBDetach` and `src/usb-import`. No `[[` remains in either file.
+-- `git diff --check` is clean in both repos.
+-- `mypy` on the changed u2f modules reports no issues.
+-- pyflakes is clean on the changed usb-proxy files. The single pyflakes note on u2f (`hidemu.py:34 'fido2.ctap1.APDU' imported but unused`, already `pylint: disable`d) predates this change.
++- `sh -n` and `dash -n` pass on `qubes-rpc/qubes.USBDetach` and `src/usb-import`, and no `[[` remains in either file.
++- `git diff --check` is clean in both repositories.
++- `mypy` reports no issues on the changed u2f modules.
++- pyflakes is clean on the changed usb-proxy files. Its single note on u2f predates this change: `hidemu.py:34 'fido2.ctap1.APDU' imported but unused`, which already has a `pylint: disable`.
++
++Models used: text of this page rewritten by Claude Opus 5.5 from the earlier version. Review by GPT 6.3 Astra.
++
++Written with AI assistance.

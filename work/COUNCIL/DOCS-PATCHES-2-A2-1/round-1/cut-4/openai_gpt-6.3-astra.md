@@ -1,0 +1,17 @@
+DELETE "The most important patch is for users of the opt-in Arch Linux template." because the title identifies the affected users and the table gives this patch the highest rating.
+REPLACE "contain the secret key of the template's pacman keyring master key, which `pacman` inside the template trusts." WITH "contain the master secret key trusted by the template's `pacman` keyring." because the original repeats “key” three times.
+REPLACE "With that key public, only the HTTPS transport of the mirrors still protects package installs." WITH "With that key public, only HTTPS to the mirrors protects package installs." because the shorter wording retains the security consequence.
+REPLACE "has the self-check and the commands to re-create the keyring." WITH "has the self-check and keyring reset commands." because the link already identifies the workaround.
+REPLACE "All 12 sit outside the Qubes security bulletin bar, in" WITH "None of the 12 qualify for a Qubes security bulletin. See" because this states the verdict directly.
+REPLACE "What it fixes, with its rating" WITH "Fix and rating" because the table heading needs only the two column contents.
+REPLACE "The seven LOW patches have no security impact demonstrated, and the `panic_report` one has no DOM XSS." WITH "No security impact was demonstrated for the seven LOW patches. `panic_report` has no DOM XSS." because the two distinct limits are clearer separately.
+REPLACE "The host `git` part of the `qubes-builderv2` patch isn't sent upstream and stays in this repository only: it needs an already compromised fetch cage, and there is no small fix." WITH "The `qubes-builderv2` host `git` fix stays in this repository: it requires an already compromised fetch cage and has no small fix." because the original states twice that the fix wasn't sent upstream.
+REPLACE "Each test failed before the patch and passed after it, in:" WITH "Each test failed before its patch and passed afterward:" because the list already identifies the test environments.
+REPLACE "Two reviews from different model families passed all 12 (`12/12 PASS`)." WITH "Two model families each reported `12/12 PASS`." because the verdict already gives the count.
+REPLACE "Three more repositories were audited and found `CLEAN`:" WITH "Three other repositories audited `CLEAN`:" because the coverage ledger supplies the audit details.
+REPLACE "Base commit, tree after <code>git am</code> and code change of each patch" WITH "Each patch's base commit, tree after <code>git am</code> and changes" because the shorter fold label retains all three contents.
+REPLACE "A Rust Virtio-GPU backend that is work in progress and unreleased." WITH "Unreleased Rust Virtio-GPU backend under development." because the shorter description preserves both release and development status.
+REPLACE "Rust GUI crates that are work in progress and unreleased." WITH "Unreleased Rust GUI crates under development." because the relative clause adds no information.
+DELETE "Build automation and webhooks." because the table already identifies both functions of `qubes-builderv2-github`.
+REPLACE "A PE validator that is work in progress (`for-review`); no security impact demonstrated." WITH "PE validator under development (`for-review`); no security impact demonstrated." because the shorter wording retains the revision and the limit on impact.
+REPLACE "Check the files with `sha256sum -c SHA256SUMS.txt`." WITH "Run `sha256sum -c SHA256SUMS.txt`." because the Checksums heading already explains the command's purpose.
