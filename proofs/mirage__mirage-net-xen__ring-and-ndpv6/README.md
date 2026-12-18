@@ -1,32 +1,33 @@
 # mirage-net-xen ring handling and mirage-tcpip Ndpv6 parsing: harness record
 
-Two separate upstream issues share this folder:
+Test harnesses compiled the real upstream source and reproduced both issues. Nothing here ran inside a unikernel or on Xen.
 
-- mirage/mirage-net-xen: peer-written ring values can make the backend queue more RX requests than the ring has slots, and some invalid values end `Netif.listen` (or reach `Lwt.async_exception_hook`) instead of being dropped.
-- mirage/mirage-tcpip: `Ndpv6.handle` raises `Invalid_argument` on six malformed IPv6/ICMPv6 packets instead of dropping them.
+- [mirage/mirage-net-xen#128](https://github.com/mirage/mirage-net-xen/issues/128): peer-written ring values can make the backend queue more RX requests than the ring has slots, and some invalid values end `Netif.listen` (or reach `Lwt.async_exception_hook`) instead of being dropped.
+- [mirage/mirage-tcpip#545](https://github.com/mirage/mirage-tcpip/issues/545): `Ndpv6.handle` raises `Invalid_argument` on six malformed IPv6/ICMPv6 packets instead of dropping them.
 
-Evidence tier: test harnesses that compile the real upstream source. Nothing here was run inside a unikernel or on Xen.
-The Xen layer (grant tables, event channels, xenstore) is mocked for the netif harness, so ring contents are written by the test exactly as a peer would write them in shared memory.
+Both issues are open on 18 December 2026. The patches in this folder are offered for discussion only.
 
-## Versions
+## mirage-net-xen results
 
-| Component | Commit |
-|---|---|
-| mirage-net-xen | `03d7ac1065c395f7a0e351ac5e2e0a64a0562d1c` (v2.1.9, main) |
-| shared-memory-ring | `8278e6ea61c49438831ec1a18793eb9fc3d81c67` (v3.2.1, main), plus run B with PR #46 head `7b0bbbc2c1129284c507af2135be08cf0d712c35` |
-| mirage-tcpip | `6147c0c80cfb5c16ac033e04bd2b8b7843a48cec` (main) |
-| Toolchain | OCaml 4.14.1, dune 3.14.0 |
+The netif harness mocks Xen (grant tables, event channels, xenstore) and writes the ring as a peer would in shared memory. Raw output: [`netif-harness.log`](netif-harness.log).
 
-## mirage-net-xen results (`netif-harness.log`)
+| Test | Stock 2.1.9 (run A) | With the patches here (run C) |
+|---|---|---|
+| T1 | 512 requests on 256 slots | 256, second batch refused |
+| T2 | exception hook | logged |
+| T3 | `listen` fails | logged, keeps running |
+| T4 | busy loop | logged, keeps running |
+| T5 | not reached | `rsp_prod=2` |
+| T6 | not reached | `rsp_prod=4` |
 
-| Check | Who writes it | Stock 2.1.9 | With shared-memory-ring#46 | With the patches here |
-|---|---|---|---|---|
-| T1 frontend moves rx `req_prod` forward again before any response | client VM | 512 requests taken on a 256-slot ring | same | 256, second batch refused |
-| T2 TX response `NETIF_RSP_DROPPED` | backend (sys-net) | `Failure` reaches `Lwt.async_exception_hook` | same | logged |
-| T3 TX response status 2 | backend | `listen` fails: `Invalid TX.Response.status 2` | same | logged, `listen` keeps running |
-| T4 rx `req_prod = 9999` | client VM | busy loop (shared-memory-ring#45); run killed after about 5 minutes at 100% CPU | `listen` fails: `impossible req_prod 9999` | logged, `listen` keeps running |
-| T5 two-fragment TX request, first fragment has a bad grant | client VM | `req_prod=2 rsp_prod=1` | same | `rsp_prod=2` |
-| T6 valid two-fragment TX request after T5 | client VM | delivered, but `rsp_prod=3` for `req_prod=4` | same | `rsp_prod=4` |
+Run A was stopped during T4, so it has no T5 or T6 result. Run B, stock mirage-net-xen with shared-memory-ring#46, reached all six tests: T1 to T3 as in run A, `listen` fails at T4 instead of looping, and T5 and T6 end one response short.
+
+1. T1, written by the client VM: the frontend moves the rx `req_prod` forward again before any response. In runs A and B, the backend takes 512 requests on a 256-slot ring. With the patches it takes 256 and refuses the second batch.
+2. T2, written by the backend (sys-net): TX response `NETIF_RSP_DROPPED`. In runs A and B, a `Failure` reaches `Lwt.async_exception_hook`. With the patches it is logged.
+3. T3, written by the backend: TX response status 2. In runs A and B, `listen` fails with `Invalid TX.Response.status 2`. With the patches it is logged and `listen` keeps running.
+4. T4, written by the client VM: rx `req_prod = 9999`. Stock, the backend spins in a busy loop (shared-memory-ring#45), and the run was killed after about 5 minutes at 100% CPU. With #46, `listen` fails with `impossible req_prod 9999`. With the patches it is logged and `listen` keeps running.
+5. T5, written by the client VM: a two-fragment TX request whose first fragment has a bad grant. With #46 the ring ends at `req_prod=2 rsp_prod=1`. With the patches it ends at `rsp_prod=2`.
+6. T6, written by the client VM: a valid two-fragment TX request after T5. With #46 it is delivered, but with `rsp_prod=3` for `req_prod=4`. With the patches, `rsp_prod=4`.
 
 T6 runs on the same ring right after T5, so its missing response is the one T5 left behind: the TX ring stays one response short for the rest of the connection. It is not a separate bug in handling valid traffic.
 
@@ -34,34 +35,42 @@ Run A was stopped by hand: T4 spins in `ack_requests` on stock shared-memory-rin
 
 The T1 harness stops after two batches (512 queued entries). It does not run the backend out of memory.
 
-## mirage-tcpip results (`ndpv6-harness.log`)
+### Later rerun with shared-memory-ring#47
 
-`ndpv6-harness/test_ndpv6.ml` builds each packet, fixes the ICMPv6 checksum where there is one, and calls `Ndpv6.handle` (what `Ipv6.input` calls) with a fresh context. Run A is unmodified `main`, run B adds `mirage-tcpip-ndpv6-fix.patch`.
+mirage/shared-memory-ring#46 was closed in favour of the maintainer's mirage/shared-memory-ring#47, which was merged on 16 December 2026. The harness was run again on stock mirage-net-xen 2.1.9 with shared-memory-ring main, which includes #47. The results are on [mirage__mirage-net-xen__128-ring47-rerun](../mirage__mirage-net-xen__128-ring47-rerun/README.md).
 
-| Packet | Unmodified main |
-|---|---|
-| T1 IPv6, next header 0 (hop-by-hop), empty payload | `Invalid_argument("invalid bounds in Cstruct.get_uint8 ... off=0 len=1")` |
-| T2 hop-by-hop header whose length field runs past the packet | `Invalid_argument("invalid bounds in Cstruct.get_uint8 ... off=0 len=1")` |
-| T3 destination options with a PadN option cut at the end | `Invalid_argument("invalid bounds in Cstruct.get_uint8 ... off=1 len=1")` |
-| T4 router advertisement with an NDP option of length 0 | `Invalid_argument("invalid bounds in Cstruct.get_uint8 ... off=0 len=1")` |
-| T5 neighbor solicitation with an NDP option length past the end | `Invalid_argument("Cstruct.split ... start=0 off=256")` |
-| T6 4-byte ICMPv6 echo request / 8-byte router advertisement | `Invalid_argument("invalid bounds in Cstruct.BE.get_uint16 ... off=4 len=2")` |
-| T7 valid echo request to the link-local address (control) | handled, reply queued |
+## mirage-tcpip results
 
-With the patch all six are dropped and T7 still gets a reply.
+`ndpv6-harness/test_ndpv6.ml` builds each packet, fixes the ICMPv6 checksum where there is one, and calls `Ndpv6.handle` (what `Ipv6.input` calls) with a fresh context. Run A is unmodified `main`, run B adds `mirage-tcpip-ndpv6-fix.patch`. Raw output: [`ndpv6-harness.log`](ndpv6-harness.log).
+
+On unmodified `main`, each malformed packet raises:
+
+1. T1, IPv6 with next header 0 (hop-by-hop) and an empty payload: `Invalid_argument("invalid bounds in Cstruct.get_uint8 ... off=0 len=1")`.
+2. T2, a hop-by-hop header whose length field runs past the packet: `Invalid_argument("invalid bounds in Cstruct.get_uint8 ... off=0 len=1")`.
+3. T3, destination options with a PadN option cut at the end: `Invalid_argument("invalid bounds in Cstruct.get_uint8 ... off=1 len=1")`.
+4. T4, a router advertisement with an NDP option of length 0: `Invalid_argument("invalid bounds in Cstruct.get_uint8 ... off=0 len=1")`.
+5. T5, a neighbor solicitation with an NDP option length past the end: `Invalid_argument("Cstruct.split ... start=0 off=256")`.
+6. T6, a 4-byte ICMPv6 echo request / 8-byte router advertisement: `Invalid_argument("invalid bounds in Cstruct.BE.get_uint16 ... off=4 len=2")`.
+
+T7, a valid echo request to the link-local address, is the control: it is handled and a reply is queued. With the patch, all six malformed packets are dropped and T7 still gets a reply.
+
+## Versions
+
+- mirage-net-xen: `03d7ac1065c395f7a0e351ac5e2e0a64a0562d1c` (v2.1.9, main).
+- shared-memory-ring: `8278e6ea61c49438831ec1a18793eb9fc3d81c67` (v3.2.1, main), plus run B with PR #46 head `7b0bbbc2c1129284c507af2135be08cf0d712c35`.
+- mirage-tcpip: `6147c0c80cfb5c16ac033e04bd2b8b7843a48cec` (main).
+- Toolchain: OCaml 4.14.1, dune 3.14.0.
 
 ## Files
 
-| File | What it is |
-|---|---|
-| `netif-harness.log` | Runs A (stock), B (with shared-memory-ring PR #46) and C (with the patches), then `dune runtest shared-memory-ring` |
-| `test_netif.ml` | The netif harness (T1-T6) |
-| `netif-harness-setup.py` | Builds the dune workspace: upstream checkouts plus the mocked `mirage-xen` layer |
-| `netif-run.sh` | The commands behind `netif-harness.log` |
-| `shared-memory-ring-pr46.diff` | PR #46 as fetched from GitHub for run B |
-| `shared-memory-ring-fix.patch`, `mirage-net-xen-fix.patch` | Patches used in run C, offered for discussion only |
-| `ndpv6-harness.log`, `ndpv6-harness/`, `ndpv6-run.sh` | The Ndpv6 reproducer: test, stubs for `randomconv`/`mirage-crypto-rng`/`macaddr-cstruct`, dune file, commands |
-| `mirage-tcpip-ndpv6-fix.patch` | Bounds checks used in run B, offered for discussion only |
+- `netif-harness.log`: runs A (stock), B (with shared-memory-ring PR #46) and C (with the patches), then `dune runtest shared-memory-ring`.
+- `test_netif.ml`: the netif harness (T1-T6).
+- `netif-harness-setup.py`: builds the dune workspace, with the upstream checkouts plus the mocked `mirage-xen` layer.
+- `netif-run.sh`: the commands behind `netif-harness.log`.
+- `shared-memory-ring-pr46.diff`: PR #46 as fetched from GitHub for run B.
+- `shared-memory-ring-fix.patch`, `mirage-net-xen-fix.patch`: the patches used in run C, offered for discussion only.
+- `ndpv6-harness.log`, `ndpv6-harness/`, `ndpv6-run.sh`: the Ndpv6 reproducer, with the test, stubs for `randomconv`/`mirage-crypto-rng`/`macaddr-cstruct`, the dune file and the commands.
+- `mirage-tcpip-ndpv6-fix.patch`: the bounds checks used in run B, offered for discussion only.
 
 `$WORK` and `$SRC` in the scripts stand for the scratch directory and the directory holding the upstream checkouts listed above.
 
@@ -94,3 +103,7 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | text | earlier text: Claude Opus 5.5 (EXP-U8-sub); this body: Claude Fable 5.1 (draft via prose_writer.py), Claude Opus 5.5 (facts, sentence edits, responses), GPT 6.3 Astra and Gemini 4 Neon (council cuts, taken as applied) |
 | kind judgement | unknown for the original [bug:low] tag (no record in RESUBMIT-ATTRIB or SEC-KIND-XFAM/final); this lane (Claude Opus 5.5) kept it unchanged |
 <!-- /models: mirage/mirage-tcpip#545 -->
+
+Models used: harness runs by Gemini 4 Neon and Claude Opus 5.5, page text by Claude Opus 5.5, text review by GPT 6.3 Astra.
+
+Written with AI assistance.
