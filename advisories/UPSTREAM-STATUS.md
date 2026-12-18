@@ -1,6 +1,6 @@
 # Where the security findings stand upstream
 
-This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 17 December 2026 at 23:05 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. The fixed findings follow at the end.
+This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 18 December 2026 at 02:13 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. The fixed findings follow at the end.
 
 | State | Findings | What it means |
 |---|---:|---|
@@ -9,10 +9,10 @@ This page lists the confirmed security findings of this audit that are not fixed
 | Fix under review | 18 | A maintainer is reviewing or testing a fix, or wrote one. |
 | Maintainer reaction, no fix | 14 | A maintainer answered, but no fix is in progress: they declined, asked for something else first, or acknowledged a private report. |
 | No reaction yet | 53 | Reported, and no maintainer has answered yet. Labels and other triage don't count as an answer. |
-| Not reported yet | 1 | Written up here but not sent to the project; the row says why. |
-| Total | 101 | |
+| Not reported yet | 4 | Written up here but not sent to the project; the row says why. |
+| Total | 104 | |
 
-Priority is the `[kind:priority]` tag of the report. Findings mailed as security reports on 10 to 12 December, before the tags existed, and the reports of 16 December that the Xen security team classifies itself are listed as not rated. The report on Xen FRED and `spec-ctrl=ibpb-entry` isn't counted. The Xen security team answered on 17 December that it is intended behaviour, not a security issue ([retracted reports][retracted]).
+Priority is the `[kind:priority]` tag of the report, or its planned tag when the report isn't sent yet. Findings mailed as security reports on 10 to 12 December, before the tags existed, and the reports of 16 December that the Xen security team classifies itself are listed as not rated. The Qubes Forum guides are not rated either, because they get courtesy notes instead of tagged reports. The report on Xen FRED and `spec-ctrl=ibpb-entry` isn't counted. The Xen security team answered on 17 December that it is intended behaviour, not a security issue ([retracted reports][retracted]).
 
 ## High (4)
 
@@ -29,7 +29,7 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 
 - qubes-os-helper: copying a folder or Salt formula from a qube lets the qube write other files into dom0.<br>[Gizooyx/qubes-os-helper#1], [Gizooyx/qubes-os-helper#2], [advisory][a2-64-high]
 
-## Medium (30)
+## Medium (31)
 
 ### Medium: fix merged, not released (2)
 
@@ -47,7 +47,7 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 - Preloaded disposables keep stale firewall rules and tags after template changes.<br>ben-grande reviewed the fix on 16 December: "Looks alright. This empty rule works to mark things outdated because the default is not empty." Not merged yet. [QubesOS/qubes-issues#11372], [QubesOS/qubes-core-admin#1015], [advisory][a2-01-medium]
 - The installer's default boot entry runs `/ks.cfg` and unsigned driver updates from any OEMDRV-labelled volume.<br>fepitre approved the fix on 16 December. It is not merged yet. marmarek wrote on the issue on 12 December: "we can disable OEMDRV as an extra hardening". [QubesOS/qubes-issues#11406], [QubesOS/qubes-anaconda#43]
 - dom0 boots an untrusted root file system from a second disk or an SD card.<br>marmarek wrote on 13 December that the fix "might work as a temporary solution". He added that the no-hostonly mode of the signed UKI build must work too. Our revision of 15 December adds that mode and asks him one question. No answer yet. [QubesOS/qubes-issues#11407], [QubesOS/qubes-core-admin-linux#255], [advisory][a2-66-medium]
-- Changing an HVM's net qube leaves its stubdomain connected to the old net qube.<br>marmarek asked on 16 December for a proper fix in libxl and the stubdomain. We sent two pull requests that night. Neither has been reviewed yet. On 17 December ben-grande requested regression tests and asked that the pre-set handler stop detaching the old net qube. We turned [QubesOS/qubes-core-admin#1029] into those tests that day and asked him what a Windows test should expect. The handler change is in the draft [QubesOS/qubes-core-admin#1044]. That evening ben-grande said the draft still misses his original concern: a failed detach can also break the loop. [QubesOS/qubes-issues#6829], [QubesOS/qubes-core-admin#1029], [QubesOS/qubes-core-admin#1044], [QubesOS/qubes-vmm-xen#231], [QubesOS/qubes-vmm-xen-stubdom-linux#78]
+- Changing an HVM's net qube leaves its stubdomain connected to the old net qube.<br>marmarek asked on 16 December for a proper fix in libxl and the stubdomain. We sent two pull requests that night. Neither has been reviewed yet. On 17 December ben-grande requested regression tests and asked that the pre-set handler stop detaching the old net qube. We turned [QubesOS/qubes-core-admin#1029] into those tests that day and asked him what a Windows test should expect. The handler change is in the draft [QubesOS/qubes-core-admin#1044]. That evening ben-grande said the draft still misses his original concern: a failed detach can also break the loop. We revised the draft that night, so an error on one qube no longer stops the loop. We also asked him whether a failed detach should block that qube's traffic through the old net qube. [QubesOS/qubes-issues#6829], [QubesOS/qubes-core-admin#1029], [QubesOS/qubes-core-admin#1044], [QubesOS/qubes-vmm-xen#231], [QubesOS/qubes-vmm-xen-stubdom-linux#78]
 - split-ssh on a Fedora vault loads keys without their `.ssh-add-option` limits.<br>DemiMarie asked on 14 December to treat an unreadable option file as an error. Our revision and answer went out on 16 December. [QubesOS/qubes-issues#11396], [QubesOS/qubes-app-linux-split-ssh#3], [advisory][a2-33-medium]
 - Mirage firewall: a DNS-only rule with `proto=` lets a qube send to any address and port.<br>palainp, the maintainer, wrote his own fix on 13 December, and our end-to-end test of it passed. It is not merged yet. [mirage/qubes-mirage-firewall#238], [mirage/qubes-mirage-firewall#243], [advisory][a2-57-medium]
 
@@ -65,13 +65,17 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 - The 4.2 to 4.3 upgrade adds the disk of a qube to the LVM devices file of dom0.<br>[QubesOS/qubes-dist-upgrade#26]
 - qrexec passes the requested target, not the resolved one, to the RemoteVM transport.<br>[QubesOS/qubes-core-qrexec#263], [advisory][a2-20-medium]
 - A Windows qube can leak memory to its block-device provider when the sector size changes on a live disk.<br>No reply on win-pv-devel or on the Qubes issue yet, and no xenvbd commit since November. [win-pv-devel report][r2], [QubesOS/qubes-issues#11420], [advisory][a2-67-medium]
-- In dom0, `zpool import -a` imports and mounts a ZFS pool that a qube wrote to its own volume. The qube's code can then run in dom0.<br>[QubesOS/qubes-issues#11424], [advisory][a2-76-medium]
+- In dom0, `zpool import -a` imports and mounts a ZFS pool that a qube wrote to its own volume. The qube's code can then run in dom0.<br>We sent the fix as a pull request on 17 December. Its first CI run failed on a DNS error while pulling a container image. Outside CI, the packages from that run install without errors ([proof][zfs-proof]). [QubesOS/qubes-issues#11424], [QubesOS/qubes-zfs#5], [advisory][a2-76-medium]
 - Under opt-in onion-grater profiles, a workstation sees other workstations' onion services and lookups.<br>[Whonix/onion-grater#15], [Whonix/onion-grater#16], [advisory][a2-34-medium]
 - shaker serves every repository over `qubes.Git`, not only the one named in the call.<br>[unman/shaker#36], [advisory][a2-56-medium]
 - The OpenBSD template ships an unpatched DNS resolver, and its update check is off.<br>[Nio692001/qubes-bsd-guests#1], [advisory][a4-01-medium]
 - SecureDrop Workstation attaches a USB device with storage and keyboard interfaces whole to sd-devices, and the device's keyboard got root there.<br>No reply yet. Private report to the SecureDrop security team, 17 December, [advisory][a4-10-medium]
 - An HVM guest can crash Xen by racing reads of its MSI-X table against MSI-X disable. For Qubes OS this is a denial of service.<br>No reply yet. Private report to the Xen security team, 17 December, [advisory][a2-85-medium]
 - virglrenderer amdgpu: a blob size is not checked against its buffer, so a guest can unmap or overwrite host memory next to it. Qubes OS is not affected.<br>No reply to the RFC patch mailed on 16 December, and no related virglrenderer commit or merge request since. RFC patch mailed to the amdgpu native-context authors, Cc virglrenderer-devel, 16 December
+
+### Medium: not reported yet (1)
+
+- An x86 PV guest can crash Xen with a grant-table cache flush that runs past the end of its page. For Qubes OS this is a denial of service.<br>We're rewriting the report for the Xen security team. [proof][gnttab-proof]
 
 ## Low (37)
 
@@ -104,7 +108,7 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 - sys-gui keeps global write access after its permissions are lowered to `ro`.<br>[QubesOS/qubes-issues#11416], [QubesOS/qubes-mgmt-salt-dom0-virtual-machines#102], [advisory][a2-84-low]
 - A qube's firewall chain stays in the net qube it leaves, so the next qube with that address briefly gets its rules.<br>No review of the fix yet. After our comment, andrewdavidwong reopened the older report on 16 December. [QubesOS/qubes-core-admin#1042], [QubesOS/qubes-issues#6733], [advisory][a2-78-low]
 - A qube's MMIO requests can end up in a dom0 RAM page when a PV dom0 on the unreleased qubes-dev kernel serves a VirtIO device for it. No released Qubes OS kernel has this code.<br>[QubesOS/qubes-issues#11422]
-- An opt-in limited sys-gui can assign dom0's PCI devices to the qubes it displays.<br>[QubesOS/qubes-issues#11423], [proof][limited-gui-proof]
+- An opt-in limited sys-gui can assign dom0's PCI devices to the qubes it displays.<br>[QubesOS/qubes-issues#11423], [advisory][a2-92-low]
 - quBSD: jailed apps can read the clipboard through xephyr-xclip without a paste.<br>[BawdyAnarchist/quBSD#13], [BawdyAnarchist/quBSD#14], [advisory][a2-62-high]
 - The qubes-win-idd-driver testbed policy lets its management qube open a shell in another qube and capture dom0 windows.<br>[arkenoi/qubes-win-idd-driver#10], [arkenoi/qubes-win-idd-driver#11], [advisory][a2-64-high]
 - `qubes-dispvm-fetch --sha256` accepts extra files from the disposable into dom0.<br>[arkenoi/qubes-dispvm-fetch#1], [arkenoi/qubes-dispvm-fetch#2], [advisory][a2-64-high]
@@ -121,7 +125,7 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 - Xen FRED: a page fault on the return to a PV guest can hand that guest another domain's page-fault address.<br>No reply yet. Private report to the Xen security team, 17 December, [advisory][a2-79-low]
 - xen-netback: when a guest disconnects, a pending zerocopy completion can write to the guest's freed queue, which panics the net qube. The crash was reproduced only with a test delay that holds the race window open. On Linux 6.12 the race showed up only with bridged vifs, not with the routing a Qubes net qube does.<br>No reply yet. Private report to the Xen security team, 17 December, with a follow-up on Linux 6.12 the same day, [proof][netback-proof], [6.12 proof][netback-612-proof]
 
-## Not rated (18)
+## Not rated (20)
 
 ### Not rated: fix merged, not released (1)
 
@@ -152,9 +156,13 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 - `privcmd_ioctl_mmap_resource()` doesn't validate the VMA (Qubes OS not affected).<br>No reply on the lists, and no privcmd commit in Linux mainline since. [LKML and xen-devel RFC][r13], [advisory][a2-28-low]
 - QEMU `hw/usb/xen-usb.c` backend bugs.<br>No reply to the private report of 10 December, and no xen-usb commit in QEMU since. Private report to the Xen security team, 10 December, [advisory][a2-38-medium]
 
-### Not rated: not reported yet (1)
+### Not rated: not reported yet (3)
 
-- The Qubes Forum WireGuard guide with a namespace kill switch leaks client traffic outside the tunnel after the VPN qube's net qube is changed and changed back.<br>Agents don't post on the forum, so the user will post a short courtesy note on the guide's thread. The guide is unchanged since July 2025. [forum.qubes-os.org/t/35168][r14], [advisory][a3-01-high]
+The audit's agents never post on the Qubes Forum. Each guide below has a draft courtesy note. On 17 December the audit's owner decided to post the notes there.
+
+- The Qubes Forum WireGuard guide with a namespace kill switch leaks client traffic outside the tunnel after the VPN qube's net qube is changed and changed back.<br>The guide is unchanged since July 2025. [forum.qubes-os.org/t/35168][r14], [advisory][a3-01-high]
+- The Qubes Forum OpenVPN guide says a Qubes firewall setting can prevent DNS leaks, but that setting always allows DNS and ping. With the tunnel down, DNS queries and a ping left sys-net in cleartext from the qubes behind the VPN qube.<br>The guide is unchanged since September 2023. [forum.qubes-os.org/t/3354][r26], [advisory][a3-02-high]
+- The Qubes Forum `sys-dns` guide promises encrypted DNS, but on Qubes OS 4.2 and later the qubes behind it still send DNS queries in cleartext. A later reply's nftables rules work until the net qube of `sys-dns` is set to none and back.<br>The guide is unchanged since September 2023. [forum.qubes-os.org/t/13749][r27], [advisory][a3-02-high]
 
 ## Fixed upstream (12)
 
@@ -250,6 +258,8 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 [r2]: https://lists.xenproject.org/archives/html/win-pv-devel/2026-12/msg00083.html
 [QubesOS/qubes-issues#11420]: https://github.com/QubesOS/qubes-issues/issues/11420
 [QubesOS/qubes-issues#11424]: https://github.com/QubesOS/qubes-issues/issues/11424
+[QubesOS/qubes-zfs#5]: https://github.com/QubesOS/qubes-zfs/pull/5
+[zfs-proof]: ../proofs/QubesOS__qubes-zfs__zpool-import-qube-volumes/README.md
 [a2-67-medium]: 02-outside-threat-model-worth-fixing/67-MEDIUM-OPTIN-xenvbd-live-sector-size-change-leaks-windows-qube-memory.md
 [Whonix/onion-grater#15]: https://github.com/Whonix/onion-grater/issues/15
 [Whonix/onion-grater#16]: https://github.com/Whonix/onion-grater/pull/16
@@ -262,6 +272,7 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 [QubesOS/qubes-issues#6768]: https://github.com/QubesOS/qubes-issues/issues/6768
 [a2-91-medium]: 02-outside-threat-model-worth-fixing/91-MEDIUM-qube-popup-hides-focused-qrexec-prompt.md
 [a2-85-medium]: 02-outside-threat-model-worth-fixing/85-MEDIUM-xen-msix-descriptor-race-crashes-host.md
+[gnttab-proof]: ../proofs/xenproject__xen__gnttab-cache-flush-page-overrun/README.md
 [a4-06-medium]: 04-community-projects/06-MEDIUM-qubes-salt-config-grpc-direct-calls.md
 [a4-10-medium]: 04-community-projects/10-MEDIUM-securedrop-workstation-usb-keyboard-root-in-sd-devices.md
 [QubesOS/qubes-issues#11386]: https://github.com/QubesOS/qubes-issues/issues/11386
@@ -307,7 +318,7 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 [a2-78-low]: 02-outside-threat-model-worth-fixing/78-LOW-qubesd-net-qube-keeps-old-firewall-rules.md
 [QubesOS/qubes-issues#11422]: https://github.com/QubesOS/qubes-issues/issues/11422
 [QubesOS/qubes-issues#11423]: https://github.com/QubesOS/qubes-issues/issues/11423
-[limited-gui-proof]: ../proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__limited-gui-admin-local-rwx/README.md
+[a2-92-low]: 02-outside-threat-model-worth-fixing/92-LOW-OPTIN-limited-gui-domain-can-assign-dom0-pci-devices.md
 [BawdyAnarchist/quBSD#13]: https://github.com/BawdyAnarchist/quBSD/issues/13
 [BawdyAnarchist/quBSD#14]: https://github.com/BawdyAnarchist/quBSD/pull/14
 [arkenoi/qubes-win-idd-driver#10]: https://github.com/arkenoi/qubes-win-idd-driver/issues/10
@@ -334,7 +345,7 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 [a4-04-low]: 04-community-projects/04-LOW-qubes-mcp-qube-name-probes.md
 [a4-07-low]: 04-community-projects/07-LOW-qubes-air-ssh-direct-calls.md
 [a4-05-low]: 04-community-projects/05-LOW-seabios-cbfs-payloads-run-unmeasured.md
-[tasket/wyng-backup#311]: https://github.com/tasket/wyng-backup/issues/311
+[tasket/wyng-backup#311]: https://codeberg.org/tasket/wyng-backup/issues/311
 [a2-55-high]: 02-outside-threat-model-worth-fixing/55-HIGH-COMMUNITY-wyng-backup-plaintext-downgrade-wyng-util-qubes-securedrop-and-tfc.md
 [r3]: https://lists.xenproject.org/archives/html/win-pv-devel/2026-12/msg00046.html
 [r4]: https://ayakael.net/forge/qports
@@ -356,7 +367,10 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 [r13]: https://lore.kernel.org/all/179710958040.3731173.1329525945302665159@proton.me/
 [a2-38-medium]: 02-outside-threat-model-worth-fixing/38-MEDIUM-qemu-902-stubdom-xhci-rtl8139-ide-and-gui-grant-leak.md
 [r14]: https://forum.qubes-os.org/t/35168
+[r26]: https://forum.qubes-os.org/t/3354
+[r27]: https://forum.qubes-os.org/t/13749
 [a3-01-high]: 03-community-vpn-guides-leaks/01-HIGH-forum-vpn-netvm-guides-leak-audit.md
+[a3-02-high]: 03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md
 [QubesOS/qubes-linux-kernel#1426]: https://github.com/QubesOS/qubes-linux-kernel/pull/1426
 [QubesOS/qubes-issues#11315]: https://github.com/QubesOS/qubes-issues/issues/11315
 [r15]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-129-2026.txt
@@ -387,6 +401,6 @@ Priority is the `[kind:priority]` tag of the report. Findings mailed as security
 
 ## How this was checked
 
-Every issue and pull request linked above was read through the GitHub API: its state, labels, comments, reviews and timeline, including commits that reference it. The default branches of the affected projects were checked for maintainer commits since 4 December, and the Qubes `updates-status` repository for whether a package is in a testing or a stable repository. Mailed reports were checked in the list archives (lore.kernel.org, lists.xenproject.org, lists.freedesktop.org, mail.coreboot.org) and in the audit's inbox. Xen staging, Linux mainline and QEMU were searched for commits that touch the reported code, and the Xen advisory list for new advisories. The xenbits.xen.org web pages showed a bot check, so the Windows PV driver repositories were read over git. Replies that came privately, for example from the Xen security team, are summarized only as "answered privately" and by the state that follows.
+Every linked GitHub issue and pull request was read through the GitHub API: its state, labels, comments, reviews and timeline, including commits that reference it. The Wyng issue was read through Codeberg's API. The default branches of the affected projects were checked for maintainer commits since 4 December, and the Qubes `updates-status` repository for whether a package is in a testing or a stable repository. Mailed reports were checked in the list archives (lore.kernel.org, lists.xenproject.org, lists.freedesktop.org, mail.coreboot.org) and in the audit's inbox. The Qubes Forum threads were checked for edits and new replies. Xen staging, Linux mainline and QEMU were searched for commits that touch the reported code, and the Xen advisory list for new advisories. The xenbits.xen.org web pages showed a bot check, so the Windows PV driver repositories were read over git. Replies that came privately, for example from the Xen security team, are summarized only as "answered privately" and by the state that follows.
 
 Written with AI assistance: Claude Opus 5.5 ran the checks above and wrote this page, GPT 6.3 Astra reviewed this update, and no person checked it by hand.
