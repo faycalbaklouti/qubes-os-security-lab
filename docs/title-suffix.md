@@ -1,33 +1,38 @@
 # Title suffix convention
 
-Every issue and PR from this audit ends its title with a short tag such as `[bug:low]`, so a maintainer can label
-our items from the title alone, by hand or with a small workflow.
+Every issue and pull request title from this audit ends with a `[kind:priority]` tag. Maintainers can label items from the title alone, by hand or with the workflow below.
 
-| Part | Value | Meaning |
+| Kind | Meaning |
+|---|---|
+| `bug` | Functional or reliability bug, or hardening with no demonstrated security impact |
+| `sec` | Security impact demonstrated under the project's threat model |
+| `perf` | Performance |
+| `feat` | Feature or design request |
+
+| Priority | Meaning | Label on qubes-issues |
 |---|---|---|
-| kind | `bug` | functional or reliability bug, or hardening with no demonstrated security impact |
-| | `sec` | security impact demonstrated under the project's threat model |
-| | `perf` | performance |
-| | `feat` | feature or design request |
-| priority | `low` | minor; on qubes-issues `P: minor` |
-| | `mid` | normal; on qubes-issues `P: default` |
-| | `high` | important; on qubes-issues `P: major` (we never claim critical or blocker) |
+| `low` | Minor | `P: minor` |
+| `mid` | Normal | `P: default` |
+| `high` | Important | `P: major` |
+
+We never claim critical or blocker.
 
 Examples:
 
-    qrexec-daemon: exits on a 4.5 KB service argument [bug:low]
-    qrexec-agent: stop waking up every second when idle [perf:mid]
+```text
+qrexec-daemon: exits on a 4.5 KB service argument [bug:low]
+qrexec-agent: stop waking up every second when idle [perf:mid]
+```
 
-Pattern: `\[(bug|sec|perf|feat):(low|mid|high)\]$`
+Regular expression: `\[(bug|sec|perf|feat):(low|mid|high)\]$`
 
-On QubesOS/qubes-issues the template agrees with the tag: `:low` bugs are filed with the "Minor bug report"
-template (`P: minor`), other bugs with "Bug report", and `feat` with "Feature request".
+On QubesOS/qubes-issues, minor bugs (`:low`) use the "Minor bug report" template, which sets `P: minor`. Other bugs use "Bug report", and feature requests use "Feature request".
 
 ## Labeling workflow for maintainers
 
-A GitHub Actions workflow that applies the matching labels when one of our titles carries the tag. It only adds
-labels and never checks out code, so `pull_request_target` is safe here. Adjust `AUTHORS` and the label names to
-the repository.
+This GitHub Actions workflow labels our issues and pull requests with tagged titles. It sets the tagged priority and removes all other `P: ` labels, including those set by hand. For `perf` it also adds `performance`.
+
+The workflow never checks out code, so `pull_request_target` is safe here. Adjust `AUTHORS` and the label names to the repository.
 
 ```yaml
 name: label-from-title-suffix
@@ -55,3 +60,7 @@ jobs:
                 await github.rest.issues.removeLabel({...ref, name: l});
             await github.rest.issues.addLabels({...ref, labels: [prio, kind].filter(Boolean)});
 ```
+
+Models used: text of this page rewritten by Claude Opus 5.5 from the earlier version. Review by GPT 6.3 Astra.
+
+Written with AI assistance.

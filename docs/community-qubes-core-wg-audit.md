@@ -2,30 +2,41 @@
 
 A crafted `DNS =` line in a WireGuard `.conf` file can inject its own nftables rules into the `qubes-core-wg` gateway. In a network-namespace lab that injection copied downstream traffic out of the uplink in cleartext while the tunnel looked healthy. On bare-metal Xen ([`Trace 60`](../traces/60-baremetal-qubes-core-wg-v2-pvh-dns-conntrack-injection.txt)) the unpatched gateway accepted and loaded the injected rule, and the patched one refused it.
 
-That is the only finding with a demonstrated security effect. The other findings are reliability bugs or hardening. On real Xen hardware neither the unpatched nor the patched gateway was seen sending any IPv6 frame or any non-WireGuard IPv4 frame on its uplink.
+Only the injection had a demonstrated security effect. The rest are reliability bugs or hardening. On bare-metal Xen, neither gateway was seen sending IPv6 or non-WireGuard IPv4 frames on its uplink.
 
-A later bare-metal run ([`Trace 63`](../traces/63-baremetal-qcwg-v2-raw-mac-ipv6-attribution.txt)) logged the source MAC of every frame on the gateway's uplink. All 8 IPv6 frames came from the upstream qube, none from the gateway. The same run showed the v2 image refusing the injected `DNS =` line on real Xen.
+A later bare-metal run ([`Trace 63`](../traces/63-baremetal-qcwg-v2-raw-mac-ipv6-attribution.txt)) logged the source MAC of every frame on the gateway's uplink. All 8 IPv6 frames came from the upstream qube, none from the gateway. The v2 image also refused the injected `DNS =` line.
 
-`qubes-core-wg` is a third-party project (version `0.1.0-alpha`, audited commit `bbcbd6f`). It is not part of Qubes OS, so nothing here is a Qubes security bulletin. The findings were reported upstream in [`James333666999/qubes-core-wg#1`](https://github.com/James333666999/qubes-core-wg/issues/1). The attacker for the main finding is whoever writes the `.conf` file you import, for example a VPN provider's config generator or a config file someone shared with you.
+`qubes-core-wg` is a third-party project (version `0.1.0-alpha`, audited commit `bbcbd6f`). It isn't part of Qubes OS, so none of these findings is a Qubes security bulletin. The findings were reported upstream in [`James333666999/qubes-core-wg#1`](https://github.com/James333666999/qubes-core-wg/issues/1), which is closed as completed. Upstream merged the fix pull request [`James333666999/qubes-core-wg#2`](https://github.com/James333666999/qubes-core-wg/pull/2). Whoever supplies the `.conf` file you import can inject rules, including your VPN provider.
 
 ## Who is affected
 
-You are affected if you run a `qubes-core-wg` gateway built from `bbcbd6f` or earlier and you import `.conf` files you didn't write or read yourself. If you only import configs you generated and checked by hand, the injection needs you to attack yourself.
+You are affected if you run a `qubes-core-wg` gateway built from `bbcbd6f` or earlier and you import `.conf` files you didn't write or read yourself. If you generate and check every config by hand, only you can inject rules.
 
 ## Findings
 
-| # | What breaks | Security effect | How it was proven | Fixed in v2 patch |
-|---|---|---|---|---|
-| 1 | `DNS =` is stripped of spaces only, then pasted unquoted into the nft ruleset. Tabs and `;` pass, so a config can add nft rules. | Yes. Injected `dup` rule sent cleartext copies of downstream traffic out of the uplink: 24 of 36 uplink packets. | Network namespaces with real WireGuard, nft and tcpdump: leak before, 0 after. Bare-metal Xen: rule loaded before, `invalid IPv4 DNS` after ([`Trace 60`](../traces/60-baremetal-qubes-core-wg-v2-pvh-dns-conntrack-injection.txt), PRE-3 / POST-3). | Yes |
-| 2 | After `qvpn use NAME`, a long-lived DNS socket keeps going to the old server until conntrack is flushed. | No. Traffic stays inside the tunnel. | Bare-metal Xen: `after_switch: FROM_VPN_DNS_1` before, `FROM_VPN_DNS_2` after ([`Trace 60`](../traces/60-baremetal-qubes-core-wg-v2-pvh-dns-conntrack-injection.txt), PRE-2 / POST-2). | Yes |
-| 3 | A config whose `DNS` equals the endpoint or the gateway address breaks DNS. | No. The port-53 case only reaches the VPN server itself. | Namespace lab and static check. | Yes |
-| 4 | `qmode=nat` (documented as testing only) has no forward or input filtering, so downstream qubes can reach each other. | Hardening for a test mode. | Namespace lab: lateral and spoofed traffic answered before, no answer after. | Yes |
-| 5 | `qvif` mishandles XenStore states 7 and 8, an IPv6 `ip` value, and a fast detach and re-attach of the same vif. | No. The bad IPv4 string is rejected by `route`. | ASan/UBSan build against a fake XenStore. On bare metal a client `xen-netfront` reload recovered on both builds, so the stuck case did not reproduce there. | Yes |
-| 6 | `qvif-down` can race `qvpn` and re-add a removed vif to the allowed set. | None shown. The vif no longer exists. | Namespace lab. The lock is kept as harmless. | Yes |
-| 7 | `rootfs64.gz` isn't hash-pinned, the config tar isn't validated, and the dom0 helper's size bound can be bypassed. | Hardening. dom0 writes the config disk, and the work qube already provides the scripts and keys. | Static checks and chroot tests. Bare-metal Xen: the v2 image refused a tar with a symlink entry and stayed closed ([`Trace 60`](../traces/60-baremetal-qubes-core-wg-v2-pvh-dns-conntrack-injection.txt), last section). | Yes |
-| 8 | Downstream qubes can send DNS to resolvers other than the VPN's. | No. Those queries leave through `wg0`. | Bare-metal hit log: source `10.99.0.2` (the tunnel address). | Reverted on purpose in v2 |
+| # | What breaks | Security effect |
+|---|---|---|
+| 1 | `DNS =` is stripped of spaces only, then pasted unquoted into the nft ruleset. Tabs and `;` pass, so a config can add nft rules. | Yes. Injected `dup` rule sent cleartext copies of downstream traffic out of the uplink: 24 of 36 uplink packets. |
+| 2 | After `qvpn use NAME`, a long-lived DNS socket keeps going to the old server until conntrack is flushed. | No. Traffic stays inside the tunnel. |
+| 3 | A config whose `DNS` equals the endpoint or the gateway address breaks DNS. | No. The port-53 case only reaches the VPN server itself. |
+| 4 | `qmode=nat` (documented as testing only) has no forward or input filtering, so downstream qubes can reach each other. | Hardening for a test mode. |
+| 5 | `qvif` mishandles XenStore states 7 and 8, an IPv6 `ip` value, and a fast detach and re-attach of the same vif. | No. The bad IPv4 string is rejected by `route`. |
+| 6 | `qvif-down` can race `qvpn` and re-add a removed vif to the allowed set. | None shown. The vif no longer exists. |
+| 7 | `rootfs64.gz` isn't hash-pinned, the config tar isn't validated, and the dom0 helper's size bound can be bypassed. | Hardening. dom0 writes the config disk, and the work qube already provides the scripts and keys. |
+| 8 | Downstream qubes can send DNS to resolvers other than the VPN's. | No. Those queries leave through `wg0`. |
 
-Finding 8 needs a note. An earlier version of the patch (v1) forced every port-53 packet to the VPN DNS and dropped port 853. That broke DNS-over-TLS and local resolvers in downstream qubes for no security gain. The responder label `LEAKED_TO_EXTERNAL_8888` in [`Trace 60`](../traces/60-baremetal-qubes-core-wg-v2-pvh-dns-conntrack-injection.txt) is the lab's name for that responder. It is not a leak outside the tunnel.
+| # | How it was proven | Fixed in the v2 patch |
+|---|---|---|
+| 1 | Network namespaces with real WireGuard, nft and tcpdump: leak before, 0 after. Bare-metal Xen: rule loaded before, `invalid IPv4 DNS` after ([`Trace 60`](../traces/60-baremetal-qubes-core-wg-v2-pvh-dns-conntrack-injection.txt), PRE-3 / POST-3). | Yes |
+| 2 | Bare-metal Xen: `after_switch: FROM_VPN_DNS_1` before, `FROM_VPN_DNS_2` after ([`Trace 60`](../traces/60-baremetal-qubes-core-wg-v2-pvh-dns-conntrack-injection.txt), PRE-2 / POST-2). | Yes |
+| 3 | Namespace lab and static check. | Yes |
+| 4 | Namespace lab: lateral and spoofed traffic answered before, no answer after. | Yes |
+| 5 | ASan/UBSan build against a fake XenStore. On bare metal a client `xen-netfront` reload recovered on both builds, so the stuck case did not reproduce there. | Yes |
+| 6 | Namespace lab. The lock is kept as harmless. | Yes |
+| 7 | Static checks and chroot tests. Bare-metal Xen: the v2 image refused a tar with a symlink entry and stayed closed ([`Trace 60`](../traces/60-baremetal-qubes-core-wg-v2-pvh-dns-conntrack-injection.txt), last section). | Yes |
+| 8 | Bare-metal hit log: source `10.99.0.2` (the tunnel address). | Reverted on purpose in v2 |
+
+For finding 8, v1 forced every port-53 packet to the VPN DNS and dropped port 853. That broke DNS-over-TLS and local resolvers in downstream qubes for no security gain. The responder label `LEAKED_TO_EXTERNAL_8888` in [`Trace 60`](../traces/60-baremetal-qubes-core-wg-v2-pvh-dns-conntrack-injection.txt) names the lab responder, not a leak outside the tunnel.
 
 ## Hardware leak test answers
 
@@ -38,9 +49,9 @@ These come from [`Trace 60`](../traces/60-baremetal-qubes-core-wg-v2-pvh-dns-con
 | IPv6 frames from the gateway | None seen | None seen |
 | Hits on the `8.8.8.8:53` responder outside the tunnel | 0 (the one hit came from the tunnel address) | 0 |
 
-The one IPv6 frame in the pre-fix capture is `fe80::fcff:ffff:feff:ffff -> ff02::2`. That is a router solicitation from MAC `fe:ff:ff:ff:ff:ff`, which Xen netback gives the backend `vifN.0` interface in the upstream qube. It is the upstream qube's own frame, not the gateway's. The v2 boot check in Trace 60 also counted `1 IPV6_LEAK` without printing the raw frame.
+The only pre-fix IPv6 frame (`fe80::fcff:ffff:feff:ffff -> ff02::2`) was a router solicitation from the upstream qube, not the gateway. Xen netback assigns its source MAC `fe:ff:ff:ff:ff:ff` to the upstream qube's backend `vifN.0` interface. The v2 boot check in Trace 60 also counted `1 IPV6_LEAK` without printing the raw frame.
 
-[`Trace 63`](../traces/63-baremetal-qcwg-v2-raw-mac-ipv6-attribution.txt) settles that for the v2 image. A raw `AF_PACKET` sniffer in the upstream qube started before the gateway booted, so it saw the `vif` from the moment it was created, and it printed every frame with its source MAC.
+[`Trace 63`](../traces/63-baremetal-qcwg-v2-raw-mac-ipv6-attribution.txt) settles that for the v2 image. A raw `AF_PACKET` sniffer started in the upstream qube before gateway boot and printed every frame with its source MAC from `vif` creation onward.
 
 | Frames on the gateway's uplink `vif` (v2 image) | Count |
 |---|---|
@@ -55,7 +66,7 @@ Inside the gateway, `disable_ipv6` was `1` for `all`, `default` and `eth0`.
 
 ## Am I affected?
 
-Run this in the qube where you keep your `.conf` files, before running `mkvpn.sh`. It flags any `DNS` line that isn't a plain comma-separated list of IPv4 addresses. Tabs, `;` and comments all count as suspicious.
+Before running `mkvpn.sh`, run this in the qube holding your `.conf` files. It flags any `DNS` line that isn't a plain comma-separated list of IPv4 addresses. Tabs, `;` and comments all count as suspicious.
 
 ```sh
 for f in *.conf; do
@@ -67,7 +78,7 @@ for f in *.conf; do
 done
 ```
 
-Expected output on a lab test set (one normal config, one with two resolvers, one with the injection):
+Expected lab output (normal config, two resolvers, injection):
 
 ```text
 good.conf: DNS line looks like plain IPv4
@@ -76,7 +87,7 @@ inj.conf: DO NOT IMPORT until you have read this line
 two.conf: DNS line looks like plain IPv4
 ```
 
-To check a gateway that is already running, open its console and list the DNS chain:
+On a running gateway, list the DNS chain in its console:
 
 ```sh
 nft list chain inet qvpn dns
@@ -86,13 +97,13 @@ On an unaffected gateway the chain only has the `dnat` rules for `10.139.1.1` an
 
 ## Workaround
 
-Until you rebuild with the patch, only import `.conf` files that pass the check above. Remove any `DNS` line you can't explain and write it again as `DNS = a.b.c.d`. Then re-run `mkvpn.sh` and restart the gateway.
+Until you run a gateway built with the fix, only import `.conf` files that pass the check above. Remove any `DNS` line you can't explain and write it again as `DNS = a.b.c.d`. Then re-run `mkvpn.sh` and restart the gateway.
 
 ## Fix
 
 [`04-qubes-core-wg-hardening-v2.diff`](../patches/verified/baremetal-and-community-20261211/04-qubes-core-wg-hardening-v2.diff) applies to `bbcbd6f` (`git apply --check` passes on a clean checkout). SHA-256 `e210fb02d727616a2c8f4594fffada5530debad3ee6f69dff1d85934a441e16d`. The v2 initramfs built from it for kernel `6.18.64-1.qubes.fc41.x86_64` has SHA-256 `6b4354659ef97c0f9a917e1429032bdd777ab132cc59e317b531384ae8fc4d29`.
 
-The patch validates every `.conf` field in one `awk` pass before the active ruleset is touched. It also recreates `wg0` and flushes conntrack on every switch, adds forward and input filtering to `qmode=nat`, pins the `rootfs64.gz` hash, validates the config tar, and fixes the `qvif` state handling. Compared with v1, it fixes three bugs in v1 itself:
+The patch validates every `.conf` field in one `awk` pass before the active ruleset is touched. It also recreates `wg0` and flushes conntrack on every switch, adds forward and input filtering to `qmode=nat`, pins the `rootfs64.gz` hash, validates the config tar, and fixes the `qvif` state handling. v2 fixes three bugs in v1:
 
 | v1 bug | Effect | v2 |
 |---|---|---|
@@ -104,7 +115,7 @@ v2 also fixes an older `qvif` bug: a vif detached and re-attached while `qvif` i
 
 ## Verify after patching
 
-In the gateway console, with the injected test config from above imported:
+After importing the injected test config above, run in the gateway console:
 
 ```sh
 qvpn parse inj
@@ -122,4 +133,8 @@ Expected, as printed by the hardened image in [`Trace 60`](../traces/60-baremeta
 | ASan/UBSan | `qvif.c` and `qlink.c` with gcc and clang `-Wall -Wextra -Werror -fsanitize=address,undefined` against a fake XenStore. 0 reports. |
 | Upstream test suite | `tests/run.sh` on v2: `ALL TESTS PASSED`, 48 of 48. |
 
-The full bare-metal pre/post matrix ran on the v1 image. v2 changes three files over v1 (+23/-16 lines). On bare metal, v2 was checked in Traces 60 and 63: boot, tar refusal, DNS, the config switch, the kill switch and the injection refusal. Trace 63 has no pre-fix half. The cleartext copy leak itself was shown in the namespace lab only. On bare metal the unpatched gateway is shown loading the injected rule, not packets leaving.
+The full bare-metal pre/post matrix ran on the v1 image. v2 changes three files over v1 (+23/-16 lines). Traces 60 and 63 cover the bare-metal v2 checks listed above. Trace 63 has no pre-fix half. Only the namespace lab showed cleartext copies leaving. Bare-metal tests showed the unpatched gateway loading the rule, not packets leaving.
+
+Models used: text of this page rewritten by Claude Opus 5.5 from the earlier version. Review by GPT 6.3 Astra.
+
+Written with AI assistance.

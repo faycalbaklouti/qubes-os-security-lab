@@ -1,14 +1,14 @@
 # Audit completion and submission manifest, 11 December 2026
 
-This page lists what the 11 December 2026 pass covered, the final verdict on every claim after hostile re-review, and every patch that is ready to go upstream, grouped by repository. Where a re-review revised a patch, only the `v2` is published. Claims the review refuted are listed as refuted, not dropped silently.
+The 11 December 2026 audit lists coverage, final verdicts on every claim after hostile re-review, and all upstream-ready patches by repository. For patches revised on re-review, only `v2` is published. Refuted claims are flagged. This record covers 11 to 14 December 2026. See [submissions](submissions.md) for the current status of all our issues and pull requests.
 
-Nothing in this pass met the Qubes security bulletin bar beyond what folder `01` already holds. The new reports are [`59`](../advisories/02-outside-threat-model-worth-fixing/59-HIGH-SIBLING-linuxboot-heads-boot-media-eval-cpio-and-restricted-boot.md), [`60`](../advisories/02-outside-threat-model-worth-fixing/60-MEDIUM-xenstored-send-event-stall-xsa514-pad-and-xenconsoled-log-cap.md), [`61`](../advisories/02-outside-threat-model-worth-fixing/61-MEDIUM-core-qubes-getdate-gntalloc-backup-usb-proxy-qvc-and-aem.md) and [`62`](../advisories/02-outside-threat-model-worth-fixing/62-HIGH-SIBLING-alpine-qports-gentoo-whonix-kicksecure-rust-vmm-mirage-qubsd-qusal-ansible.md) in folder `02`, plus bare-metal [Traces 63 to 65](../traces/README.md).
+No new finding met the Qubes security bulletin bar beyond those in folder `01`. The new reports are [`59`](../advisories/02-outside-threat-model-worth-fixing/59-HIGH-SIBLING-linuxboot-heads-boot-media-eval-cpio-and-restricted-boot.md), [`60`](../advisories/02-outside-threat-model-worth-fixing/60-MEDIUM-xenstored-send-event-stall-xsa514-pad-and-xenconsoled-log-cap.md), [`61`](../advisories/02-outside-threat-model-worth-fixing/61-MEDIUM-core-qubes-getdate-gntalloc-backup-usb-proxy-qvc-and-aem.md) and [`62`](../advisories/02-outside-threat-model-worth-fixing/62-HIGH-SIBLING-alpine-qports-gentoo-whonix-kicksecure-rust-vmm-mirage-qubsd-qusal-ansible.md) in folder `02`, plus bare-metal [Traces 63 to 65](../traces/README.md).
 
-## Evidence tiers used below
+## Evidence tiers
 
 | Tier | Meaning |
 |---|---|
-| Bare metal | Live run on a bare-metal Qubes OS 4.3.2 host (`xen-hypervisor-4.19.6-7.fc41`), with a pre-fix and post-fix half unless noted |
+| Bare metal | Live run on a bare-metal Qubes OS 4.3.2 host (`xen-hypervisor-4.19.6-7.fc41`), before and after the fix unless noted |
 | Harness | Real upstream code built or imported into a test harness (unit tests, ASan/UBSan, Miri, qtest, shim modules) |
 | Container | Real tools in a Linux container or network namespace on the lab host |
 | Source | Code reading only |
@@ -136,7 +136,7 @@ The PR queue is in [`qubes-core-pr-queue/`](../patches/verified/ecosystem-xensto
 
 ## Upstream mail kits prepared (not in this bundle)
 
-Five anonymous `[RFC PATCH]` mail threads were prepared against current upstream on 11 December 2026. They carry no `Signed-off-by:` line and ask a maintainer to take each change over. The underlying fixes are already published elsewhere in this repository.
+Five anonymous `[RFC PATCH]` mail threads were prepared against current upstream on 11 December 2026. They omit `Signed-off-by:` and ask a maintainer to take over each change. The fixes are published elsewhere in this repository.
 
 | List | Thread |
 |---|---|
@@ -148,10 +148,10 @@ Five anonymous `[RFC PATCH]` mail threads were prepared against current upstream
 
 ## Open items
 
-- A second independent review of the Mirage, AEM, builderv2, Salt, SecureDrop, GetDate and gntalloc `v2` patches was still open when this page was written; their verdicts come from one hostile re-review each.
+- The Mirage, AEM, builderv2, Salt, SecureDrop, GetDate and gntalloc `v2` patches each had one hostile re-review; a second independent review was pending.
 - Cross-qube `HS_DESC` observation in `onion-grater` has no fix.
-- No item in this page was run in a live Qubes qube except the three bare-metal traces and the read-only dom0 checks.
-- Package freshness of the lab's `latest` and `security-testing` repositories was not re-queried for these runs; the traces print installed versions only.
+- Only the three bare-metal traces and read-only dom0 checks ran on live Qubes systems.
+- The traces show installed versions only. Neither `latest` nor `security-testing` was rechecked for updates.
 
 ## Submitted upstream (11 December 2026)
 
@@ -269,40 +269,40 @@ Five anonymous `[RFC PATCH]` mail threads were prepared against current upstream
 
 ### Anonymous `[RFC PATCH]` upstream mailing-list threads (19 threads, 41 emails, no `Signed-off-by:`)
 
-Counts corrected on 12 December 2026. The table listed 14 threads and 23 emails under a heading that said 13 and 22. Four rows were added: the GRUB Multiboot RFC, the usbip v2 series, our reply to the netdev bot in the `kit-08` thread, and the `libxenvchan` RFC that was sent from the performance session. Archive state is from the mail ledger of 12 December 2026.
+Counts corrected on 12 December 2026. The table listed 14 threads and 23 emails; the heading said 13 and 22. Four rows were added: the GRUB Multiboot RFC, the usbip v2 series, our reply to the netdev bot in the `kit-08` thread, and the `libxenvchan` RFC from the performance session. Archive state is from the mail ledger of 12 December 2026.
 
-| Thread | Recipients (`To:`) | Sent Message-IDs |
-|---|---|---|
-| `kit-01-linux-usbip` | `Valentina Manea <valentina.manea.m@gmail.com>`, `Shuah Khan <shuah@kernel.org>`, `Greg Kroah-Hartman <gregkh@linuxfoundation.org>` | `<179702178325.2144882.12541772547559263173@proton.me>`, `<179702178326.2144882.7624358141648509609@proton.me>`, `<179702178326.2144882.7518484581531716783@proton.me>`, `<179702178326.2144882.2991073342265574680@proton.me>`, `<179702178326.2144882.5048274601340289637@proton.me>` |
-| `kit-02-linux-xen-evtchn` | `Juergen Gross <jgross@suse.com>`, `Stefano Stabellini <sstabellini@kernel.org>` | `<179702185684.2145175.6463388890604751600@proton.me>`, `<179702185684.2145175.8736203703555524123@proton.me>`, `<179702185684.2145175.13195335692769596181@proton.me>` |
-| `kit-03-xen-win-pv-xencrsh` | `win-pv-devel@lists.xenproject.org` | `<179702190446.2145440.3171886955490879524@proton.me>`, `<179702190446.2145440.14762913767433331982@proton.me>`, `<179702190446.2145440.6541261359790469088@proton.me>` |
-| `kit-04-xen-01-ioreq` | `xen-devel@lists.xenproject.org` | `<179702194587.2145632.16535361742872397876@proton.me>` |
-| `kit-04-xen-02-hvm-mmio` | `xen-devel@lists.xenproject.org` | `<179702196653.2145731.1021571642061709653@proton.me>` (superseded by XSA-549; see the 12 Dec reply below) |
-| `kit-04-xen-03-pt-irq` | `xen-devel@lists.xenproject.org` | `<179702198104.2145776.11015581065963018861@proton.me>` |
-| `kit-06-xenstored-02-ta-mem` | `xen-devel@lists.xenproject.org` | `<179702199546.2145845.9867698282935870140@proton.me>` |
-| `kit-06-xenstored-03-watch-stall` | `xen-devel@lists.xenproject.org` | `<179702201014.2145917.10148309666026579964@proton.me>` |
-| `kit-06-xenstored-04-stale-perms` | `xen-devel@lists.xenproject.org` | `<179702202398.2145993.3535202037793104587@proton.me>` |
-| `kit-06-xenstored-05-domid-any` | `xen-devel@lists.xenproject.org` | `<179702203767.2146074.10639093054612052308@proton.me>` |
-| `kit-06-xenstored-06-xsa514-pad` | `xen-devel@lists.xenproject.org` | `<179702205200.2146249.12105238401246341791@proton.me>` |
-| `kit-07-xenconsoled-log-cap` | `xen-devel@lists.xenproject.org` | `<179702206591.2146451.14048442832911466255@proton.me>` |
-| `kit-08-linux-xen-netback-hardening` | `Wei Liu <wei.liu@kernel.org>`, `Paul Durrant <paul@xen.org>`, `Juergen Gross <jgross@suse.com>` (Cc `xen-devel`, `netdev`) | `<179702565712.2219494.5777281738138446436@proton.me>`, `<179702565712.2219494.13828434294026473802@proton.me>` |
-| `kit-03-xen-win-pv-xencrsh-v2` | `win-pv-devel@lists.xenproject.org` | `<179704140820.2454559.17502035548623105154@proton.me>` (`XENVBD_RING_SLOTS 32` MSVC WDK fix) |
-| `kit-08` reply (not a new thread) | same as `kit-08` | `<179705559329.2698305.13793904024539925263@proton.me>` (12 Dec 2026 06:06 UTC, answer to the netdev bot's automated question on patch 1/2) |
-| GRUB Multiboot ELF (`grub-multiboot-elf`) | `grub-devel@gnu.org`, Cc `Daniel Kiper` | `<179704986062.2642324.8451939378434902331@proton.me>` (12 Dec 2026 04:31 UTC; this old list no longer takes patches, so it was re-sent to the new list, see below) |
-| `linux-usbip` v2 (supersedes `kit-01`) | `Valentina Manea`, `Shuah Khan`, `Greg Kroah-Hartman`; Cc `linux-usb` and earlier usbip contributors | `<179705376184.2692759.3157093445238577862@proton.me>`, `<179705376184.2692759.13853311659728962796@proton.me>`, `<179705376184.2692759.18314132770948104007@proton.me>`, `<179705376184.2692759.1152091524370514308@proton.me>`, `<179705376185.2692759.6061876429070642471@proton.me>` (12 Dec 2026 05:36 UTC; not on lore yet) |
-| `libxenvchan` (performance session) | `xen-devel@lists.xenproject.org`, Cc `Anthony PERARD`, `Juergen Gross` | `<179697601127.1478221.11641778781224378619@proton.me>` (11 Dec 2026 08:00 UTC; security-audit counterpart `userspace-c/11327b-xen-419-libxenvchan-init-cleanup.patch`) |
-| win-pv-devel reply (not a new thread) | `win-pv-devel`, To Tu Dinh, Cc Owen Smith | `<179705914649.2751945.9377829837413061700@proton.me>` (12 Dec 2026 07:05 UTC; accepts Tu Dinh's offer to rewrite xencrsh fix 2) |
-| `xenstored` release/stubdomain use-after-free (`[RFC PATCH 0/2]`, splits bundle `03`) | `xen-devel@lists.xenproject.org`, Cc Juergen Gross, Julien Grall, Anthony PERARD, `security@xenproject.org` | `<179706346248.2832069.3370258683460011985@proton.me>` and 2 patches (12 Dec 2026 08:17 UTC) |
-| `kit-06-xenstored-03-watch-stall` reply (not a new thread) | same thread, adds `security@xenproject.org` in Cc | `<179706349954.2832371.18017839594614428137@proton.me>` (12 Dec 2026 08:18 UTC; any unprivileged guest can stall `xenstored` for about 30 s per transaction) |
-| `kit-06-xenstored-06-xsa514-pad` reply (not a new thread) | same thread, adds `security@xenproject.org` in Cc | `<179706350778.2832444.2870362529386535794@proton.me>` (12 Dec 2026 08:18 UTC; the `pad` bug breaks the next C `xenstored` live update in `staging` and 4.22.1) |
-| `kit-04-xen-02-hvm-mmio` reply (not a new thread) | same thread | `<179706351617.2832488.1531453003000128130@proton.me>` (12 Dec 2026 08:18 UTC; superseded by XSA-549 `0822fd6794ae`, please disregard) |
-| GRUB loader fixes (`[RFC PATCH 0/2]`) | `grub-devel@lists.freedesktop.org`, Cc Leo Sandoval, Marta Lewandowska, Alex Burmashev, Vladimir Serbinenko, Aaron Rainbolt | `<179706402945.2837119.16591537542667985791@proton.me>` and 2 patches (12 Dec 2026 08:27 UTC; Multiboot ELF `p_filesz`/`p_memsz` and 32-bit wrap; Xen cmdline allocation checks; GRUB `master` `3f18b9a49`; asks a maintainer to carry them) |
+| Thread | Recipients (`To:`), then the sent Message-IDs |
+|---|---|
+| `kit-01-linux-usbip` | `Valentina Manea <valentina.manea.m@gmail.com>`, `Shuah Khan <shuah@kernel.org>`, `Greg Kroah-Hartman <gregkh@linuxfoundation.org>`<br>`<179702178325.2144882.12541772547559263173@proton.me>`, `<179702178326.2144882.7624358141648509609@proton.me>`, `<179702178326.2144882.7518484581531716783@proton.me>`, `<179702178326.2144882.2991073342265574680@proton.me>`, `<179702178326.2144882.5048274601340289637@proton.me>` |
+| `kit-02-linux-xen-evtchn` | `Juergen Gross <jgross@suse.com>`, `Stefano Stabellini <sstabellini@kernel.org>`<br>`<179702185684.2145175.6463388890604751600@proton.me>`, `<179702185684.2145175.8736203703555524123@proton.me>`, `<179702185684.2145175.13195335692769596181@proton.me>` |
+| `kit-03-xen-win-pv-xencrsh` | `win-pv-devel@lists.xenproject.org`<br>`<179702190446.2145440.3171886955490879524@proton.me>`, `<179702190446.2145440.14762913767433331982@proton.me>`, `<179702190446.2145440.6541261359790469088@proton.me>` |
+| `kit-04-xen-01-ioreq` | `xen-devel@lists.xenproject.org`<br>`<179702194587.2145632.16535361742872397876@proton.me>` |
+| `kit-04-xen-02-hvm-mmio` | `xen-devel@lists.xenproject.org`<br>`<179702196653.2145731.1021571642061709653@proton.me>` (superseded by XSA-549; see the 12 Dec reply below) |
+| `kit-04-xen-03-pt-irq` | `xen-devel@lists.xenproject.org`<br>`<179702198104.2145776.11015581065963018861@proton.me>` |
+| `kit-06-xenstored-02-ta-mem` | `xen-devel@lists.xenproject.org`<br>`<179702199546.2145845.9867698282935870140@proton.me>` |
+| `kit-06-xenstored-03-watch-stall` | `xen-devel@lists.xenproject.org`<br>`<179702201014.2145917.10148309666026579964@proton.me>` |
+| `kit-06-xenstored-04-stale-perms` | `xen-devel@lists.xenproject.org`<br>`<179702202398.2145993.3535202037793104587@proton.me>` |
+| `kit-06-xenstored-05-domid-any` | `xen-devel@lists.xenproject.org`<br>`<179702203767.2146074.10639093054612052308@proton.me>` |
+| `kit-06-xenstored-06-xsa514-pad` | `xen-devel@lists.xenproject.org`<br>`<179702205200.2146249.12105238401246341791@proton.me>` |
+| `kit-07-xenconsoled-log-cap` | `xen-devel@lists.xenproject.org`<br>`<179702206591.2146451.14048442832911466255@proton.me>` |
+| `kit-08-linux-xen-netback-hardening` | `Wei Liu <wei.liu@kernel.org>`, `Paul Durrant <paul@xen.org>`, `Juergen Gross <jgross@suse.com>` (Cc `xen-devel`, `netdev`)<br>`<179702565712.2219494.5777281738138446436@proton.me>`, `<179702565712.2219494.13828434294026473802@proton.me>` |
+| `kit-03-xen-win-pv-xencrsh-v2` | `win-pv-devel@lists.xenproject.org`<br>`<179704140820.2454559.17502035548623105154@proton.me>` (`XENVBD_RING_SLOTS 32` MSVC WDK fix) |
+| `kit-08` reply (not a new thread) | same as `kit-08`<br>`<179705559329.2698305.13793904024539925263@proton.me>` (12 Dec 2026 06:06 UTC, answer to the netdev bot's automated question on patch 1/2) |
+| GRUB Multiboot ELF (`grub-multiboot-elf`) | `grub-devel@gnu.org`, Cc `Daniel Kiper`<br>`<179704986062.2642324.8451939378434902331@proton.me>` (12 Dec 2026 04:31 UTC; this old list no longer takes patches, so it was re-sent to the new list, see below) |
+| `linux-usbip` v2 (supersedes `kit-01`) | `Valentina Manea`, `Shuah Khan`, `Greg Kroah-Hartman`; Cc `linux-usb` and earlier usbip contributors<br>`<179705376184.2692759.3157093445238577862@proton.me>`, `<179705376184.2692759.13853311659728962796@proton.me>`, `<179705376184.2692759.18314132770948104007@proton.me>`, `<179705376184.2692759.1152091524370514308@proton.me>`, `<179705376185.2692759.6061876429070642471@proton.me>` (12 Dec 2026 05:36 UTC; not on lore yet) |
+| `libxenvchan` (performance session) | `xen-devel@lists.xenproject.org`, Cc `Anthony PERARD`, `Juergen Gross`<br>`<179697601127.1478221.11641778781224378619@proton.me>` (11 Dec 2026 08:00 UTC; security-audit counterpart `userspace-c/11327b-xen-419-libxenvchan-init-cleanup.patch`) |
+| win-pv-devel reply (not a new thread) | `win-pv-devel`, To Tu Dinh, Cc Owen Smith<br>`<179705914649.2751945.9377829837413061700@proton.me>` (12 Dec 2026 07:05 UTC; accepts Tu Dinh's offer to rewrite xencrsh fix 2) |
+| `xenstored` release/stubdomain use-after-free (`[RFC PATCH 0/2]`, splits bundle `03`) | `xen-devel@lists.xenproject.org`, Cc Juergen Gross, Julien Grall, Anthony PERARD, `security@xenproject.org`<br>`<179706346248.2832069.3370258683460011985@proton.me>` and 2 patches (12 Dec 2026 08:17 UTC) |
+| `kit-06-xenstored-03-watch-stall` reply (not a new thread) | same thread, adds `security@xenproject.org` in Cc<br>`<179706349954.2832371.18017839594614428137@proton.me>` (12 Dec 2026 08:18 UTC; any unprivileged guest can stall `xenstored` for about 30 s per transaction) |
+| `kit-06-xenstored-06-xsa514-pad` reply (not a new thread) | same thread, adds `security@xenproject.org` in Cc<br>`<179706350778.2832444.2870362529386535794@proton.me>` (12 Dec 2026 08:18 UTC; the `pad` bug breaks the next C `xenstored` live update in `staging` and 4.22.1) |
+| `kit-04-xen-02-hvm-mmio` reply (not a new thread) | same thread<br>`<179706351617.2832488.1531453003000128130@proton.me>` (12 Dec 2026 08:18 UTC; superseded by XSA-549 `0822fd6794ae`, please disregard) |
+| GRUB loader fixes (`[RFC PATCH 0/2]`) | `grub-devel@lists.freedesktop.org`, Cc Leo Sandoval, Marta Lewandowska, Alex Burmashev, Vladimir Serbinenko, Aaron Rainbolt<br>`<179706402945.2837119.16591537542667985791@proton.me>` and 2 patches (12 Dec 2026 08:27 UTC; Multiboot ELF `p_filesz`/`p_memsz` and 32-bit wrap; Xen cmdline allocation checks; GRUB `master` `3f18b9a49`; asks a maintainer to carry them) |
 
-Notes: `QubesOS/qubes-issues#11328` (`11328a`, XSA-546) was already applied upstream in `QubesOS/qubes-linux-kernel` as `xsa546-linux.patch` across `main`, `stable-6.18`, and `stable-6.12`, so no PR was opened there. Non-GitHub forges (`ayakael.net/forge`, Codeberg) have no local credentials configured and remain published here for manual submission. QEMU `kit-05` was not mailed to `qemu-devel` to respect QEMU's `docs/devel/llm-usage.rst` policy requiring human-authored emails and non-anonymous DCO.
+`QubesOS/qubes-issues#11328` (`11328a`, XSA-546) was already applied upstream in `QubesOS/qubes-linux-kernel` as `xsa546-linux.patch` across `main`, `stable-6.18`, and `stable-6.12`, so no PR was opened there. Non-GitHub forges (`ayakael.net/forge`, Codeberg) have no local credentials configured and remain published here for manual submission. QEMU `kit-05` was not mailed to `qemu-devel` to respect QEMU's `docs/devel/llm-usage.rst` policy requiring human-authored emails and non-anonymous DCO.
 
 ## Not sent upstream, and why
 
-This section covers the patch targets from before 11 December 2026 that never had public upstream contact. The list comes from the submission ledger (106 targets, checked 12 December 2026). One row per repository, or per file for the 31 files the ledger could not match to a repository; the number after a repository name is its patch-file count. "Pending" means nothing has been posted yet: the fix waits for an end-to-end run with the patched package (the rule since 12 December 2026), or the target is still being decided. "No reason recorded yet" marks targets where none of the accepted reasons fits and a decision is still needed.
+The submission ledger lists 106 patch targets from before 11 December 2026 without public upstream contact (checked 12 December 2026). Each row covers one repository or one of 31 unmatched files. Repository counts are patch files. "Pending" means nothing has been posted yet: the fix waits for an end-to-end run with the patched package (the rule since 12 December 2026), or the target is still being decided. "No reason recorded yet" marks targets where none of the accepted reasons fits and a decision is still needed.
 
 | Target | Status and reason |
 |---|---|
@@ -333,12 +333,12 @@ This section covers the patch targets from before 11 December 2026 that never ha
 | `06-gizooyx-qubes-formulas-mullvad-ipv6-futureproof.diff` | Not sent: the claim was refuted live; future-proofing only (recorded 12 Dec 2026). |
 | `09-arkenoi-qubes-win-idd-driver-stage-openurl-v2.diff` | Not sent: copy of the upstream QWT PRs `qubes-core-agent-windows#20` and `#21`, which are already open. |
 | `18-trenchboot-landing-zone-pcr18-tag-v2.diff` | Not sent as a PR: every commit in the project carries a real-name sign-off, and it has been unmaintained since 2021. Issue [`TrenchBoot/landing-zone#78`](https://github.com/TrenchBoot/landing-zone/issues/78) already carries the fix. |
-| `08-mirage-shared-memory-ring-v2-prod-bounds.diff` | Already contacted: issue [`mirage/shared-memory-ring#45`](https://github.com/mirage/shared-memory-ring/issues/45) (10 Dec 2026) and PR [`mirage/shared-memory-ring#46`](https://github.com/mirage/shared-memory-ring/pull/46) (11 Dec 2026), both open. |
+| `08-mirage-shared-memory-ring-v2-prod-bounds.diff` | Already contacted: issue [`mirage/shared-memory-ring#45`](https://github.com/mirage/shared-memory-ring/issues/45) (10 Dec 2026) and PR [`mirage/shared-memory-ring#46`](https://github.com/mirage/shared-memory-ring/pull/46) (11 Dec 2026). Both closed by 18 December 2026. |
 | `08-xenproject-xenvif-ring-response-bounds.diff` | Sent privately to `security@xenproject.org` on 10 Dec 2026. Not sent publicly: superseded by Tu Dinh's v2 xenvif series on win-pv-devel (patches 01, 02, 03 and 07). The xenbus patches of the same set are covered too: 1/2 is upstream as `b1ca5ca`, 2/2 by Rafał Wojdyła's v3 1/2. |
 | `09-xenproject-xeniface-wmi-bounds.diff` | Not sent: superseded hunk by hunk by Mounah's xeniface series, merged as `9a029c7`..`e2ae4b0` on 11 Dec 2026. |
-| `fwupd-contrib-qubes-2.0.16-s5b.patch` | Same files as the merged [`fwupd/fwupd#11575`](https://github.com/fwupd/fwupd/pull/11575); any remaining hunks: Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
-| `apparmor-profile-dist` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
-| `bindp` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `fwupd-contrib-qubes-2.0.16-s5b.patch` | Same files as the merged [`fwupd/fwupd#11575`](https://github.com/fwupd/fwupd/pull/11575); any remaining hunks: Not sent: no user or security impact shown. To save review time, marmarek asked for no minor `QubesOS/*` PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230). |
+| `apparmor-profile-dist` (1) | Intra-qube hardening; no cross-qube impact shown. Reported by OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026. Only items with user impact got public issues and PRs (advisories 51, 52, 62). |
+| `bindp` (1) | Intra-qube hardening; no cross-qube impact shown. Reported by OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026. Only items with user impact got public issues and PRs (advisories 51, 52, 62). |
 | `Contents` (1) | Not sent: the repository has been read-only since August 2023; its content moved to the Qubes forum. |
 | `corridor` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
 | `damngpl` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
@@ -354,7 +354,7 @@ This section covers the patch targets from before 11 December 2026 that never ha
 | `panic_report` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
 | `qcrypt` (1) | Not sent: dom0-local key-backup file mode and a spaces-in-mount-point corner case; no user or security impact. |
 | `qubes-anaconda-addon` (1) | Corrected 12 Dec: not sent yet. Initial setup ignores unticking "Automatically accept USB keyboard" (still on `main`); only unit tests exist. Worth an issue and PR after a nested-VM installer run shows the `sys-usb` keyboard policy before and after ([status](not-sent-accounting-2026-12-12.md#3-e-qubes-anaconda-addon)). |
-| `qubes-ansible` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-ansible` (1) | Not sent: no user or security impact shown. To save review time, marmarek asked for no minor `QubesOS/*` PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230). |
 | `qubes-ansible-collections` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
 | `qubes-app-linux-gpg-sign` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
 | `qubes-app-linux-img-converter` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
@@ -448,7 +448,7 @@ This section covers the patch targets from before 11 December 2026 that never ha
 
 ## Final completion wave (12 December 2026)
 
-This last wave re-reviewed every open finding from the 11 December pass that still had a first-version patch, and ran six open upstream Qubes PRs live on bare metal. Nothing in it meets the Qubes security bulletin bar. The new reports are [`63`](../advisories/02-outside-threat-model-worth-fixing/63-MEDIUM-qubes-builderv2-iso-template-sigcheck-and-qvm-create-windows-qube.md), [`64`](../advisories/02-outside-threat-model-worth-fixing/64-HIGH-COMMUNITY-qwt-ng-arkenoi-qubes-os-helper-and-liteqube.md) and [`65`](../advisories/02-outside-threat-model-worth-fixing/65-MEDIUM-whonix-installer-kicksecure-remaining-trenchboot-grub-trousers-and-c-qa.md), all in folder `02`. The 24 patches are in [`patches/verified/final-completion-20261212/`](../patches/verified/final-completion-20261212/README.md), checked by its `SHA256SUMS.txt`.
+We re-reviewed every open 11 December finding with a first-version patch and tested six open upstream Qubes PRs on bare metal. Nothing in it meets the Qubes security bulletin bar. The new reports are [`63`](../advisories/02-outside-threat-model-worth-fixing/63-MEDIUM-qubes-builderv2-iso-template-sigcheck-and-qvm-create-windows-qube.md), [`64`](../advisories/02-outside-threat-model-worth-fixing/64-HIGH-COMMUNITY-qwt-ng-arkenoi-qubes-os-helper-and-liteqube.md) and [`65`](../advisories/02-outside-threat-model-worth-fixing/65-MEDIUM-whonix-installer-kicksecure-remaining-trenchboot-grub-trousers-and-c-qa.md), all in folder `02`. The 24 patches are in [`patches/verified/final-completion-20261212/`](../patches/verified/final-completion-20261212/README.md), checked by its `SHA256SUMS.txt`.
 
 ### Final verdicts
 
@@ -475,9 +475,9 @@ This last wave re-reviewed every open finding from the 11 December pass that sti
 
 ### Bare-metal live check of open PRs
 
-[Trace 66](../traces/66-baremetal-open-prs-live-verify-2026-12-12.txt) and its [screenshots](../traces/screenshots/qui-devices-366/README.md) cover `qubes-desktop-linux-manager#366`, `qubes-core-agent-linux#710` and `#711`, `qubes-core-admin#1016`, `qubes-core-admin-linux#253` and `qubes-core-admin-client#545`. Each stock build showed the problem and each PR fixed it in the paths exercised. #545 was hand-ported to `python3-qubesadmin` 4.3.36, so that run tests the port, not the exact PR head.
+[Trace 66](../traces/66-baremetal-open-prs-live-verify-2026-12-12.txt) and its [screenshots](../traces/screenshots/qui-devices-366/README.md) cover `qubes-desktop-linux-manager#366`, `qubes-core-agent-linux#710` and `#711`, `qubes-core-admin#1016`, `qubes-core-admin-linux#253` and `qubes-core-admin-client#545`. Each stock build reproduced the bug; each PR fixed it on the tested paths. #545 was hand-ported to `python3-qubesadmin` 4.3.36, so that run tests the port, not the exact PR head.
 
-The `qubes-core-admin-linux#253` udev rule was also run in the nested lab dom0 (kernel 6.18.64, systemd 256.17): on `add` it raised the limit from 1024 to 65536, kept a custom value of 2048, and ignored `change` events. The rule was removed and the limit restored afterwards.
+The `qubes-core-admin-linux#253` udev rule was also run in the dom0 of a nested Qubes OS 4.3.2 (kernel 6.18.64, systemd 256.17): on `add` it raised the limit from 1024 to 65536, kept a custom value of 2048, and ignored `change` events. We then removed the rule and restored the limit.
 
 ### Submitted upstream (12 December 2026)
 
@@ -495,66 +495,66 @@ The `qubes-core-admin-linux#253` udev rule was also run in the nested lab dom0 (
 | `TrenchBoot/landing-zone` | [#78](https://github.com/TrenchBoot/landing-zone/issues/78) | none |
 | GNU GRUB | none | anonymous `[RFC PATCH 0/2]` without `Signed-off-by:` to `grub-devel@lists.freedesktop.org` (`<179706402945.2837119.16591537542667985791@proton.me>`); a first copy went to the old `grub-devel@gnu.org` list, which no longer takes patches |
 
-Deliberately not sent: `03`, `04`, `06` and `20` to `23` (no user-visible or security impact, so no minor `QubesOS/*` PRs), the `arkenoi` copies of upstream QWT PRs #20 and #21, a duplicate `liteqube` report, and the optional `derivative-maker` hygiene fix.
+Withheld: `03`, `04`, `06` and `20` to `23` (no user-visible or security impact, so no minor `QubesOS/*` PRs), the `arkenoi` copies of upstream QWT PRs #20 and #21, a duplicate `liteqube` report, and the optional `derivative-maker` hygiene fix.
 
 ## Completion pass (12 December 2026)
 
-This pass looked for what the earlier waves had missed: coverage gaps, findings that were verified but never sent, claims that upstream had since disputed, open PRs with defects or red CI, and new upstream activity. Everything it sent is listed here, newest last.
+This pass checked for coverage gaps, unsent verified findings, claims since disputed upstream, open PRs with defects or failing CI, and new upstream activity. Submissions follow, newest last.
 
-| Date (UTC) | What | Where | Reference |
-|---|---|---|---|
-| 12 Dec 07:05 | Accepted Tu Dinh's offer to rewrite xencrsh fix 2 himself; noted that the standalone "v2 1/2" mail only replaced `__CONST_RING_SIZE()` with a literal 32 for MSVC | win-pv-devel | `<179705914649.2751945.9377829837413061700@proton.me>` |
-| 12 Dec 07:12 | Told marmarek the evtchn kernel part was already on xen-devel as two separate patches (hardening first, then `IOCTL_EVTCHN_STATUS`) | [`QubesOS/qubes-issues#9717`](https://github.com/QubesOS/qubes-issues/issues/9717#issuecomment-7646967587) | comment |
-| 12 Dec 07:12 | Closed our duplicate `qubes-vmm-xen#228`: on `#227` marmarek said Qubes will take the official Xen patch | [`QubesOS/qubes-vmm-xen#228`](https://github.com/QubesOS/qubes-vmm-xen/pull/228#issuecomment-7646967866) | closed with a one-line apology |
-| 12 Dec 07:57 | Fixed the link to the retracted page in our closed issue | [`QubesOS/qubes-issues#11323`](https://github.com/QubesOS/qubes-issues/issues/11323) | body edited in place |
-| 12 Dec 07:59 | Our issue now says the `slrt.c` item is already fixed on TrenchBoot's maintained `tb-dev` branch (`d1abbef`) | [`TrenchBoot/grub#49`](https://github.com/TrenchBoot/grub/issues/49) | body edited in place |
-| 12 Dec 08:00 | Devuan 6 template: `sys-firewall` keeps forwarding when `qubes-firewall` stops ([Trace 64](../traces/64-baremetal-devuan6-sys-firewall-failopen-and-fix.txt)), unlocked passwords, `/rw` mount flags, no update channel; two patches against `R4.3-0.0.7` | e-mail to the address on the project's release-signing key (no Codeberg account) | `<179706232691.2821643.16917241167608985966@proton.me>` and 2 patch replies |
-| 12 Dec 08:00 | Alpine port: `git-remote-qubes` ignores the qrexec argument, unsigned HTTP bootstrap in `qubes-builder-alpine`, OpenRC firewall and proxy, input proxy; patches 38 to 42 (39 now `v3`, which adds the file `v2` forgot) | e-mail to the author address on every commit (no Forgejo account) | `<179706235706.2821853.11098308739323581918@proton.me>` and 5 patch replies |
-| 12 Dec 08:04 | Restored 9 docstring lines that the `release4.3` cherry-pick of our #1008 (`a1bc31ab`) dropped; the file is byte-identical to `16d5a733` again | [`QubesOS/qubes-core-admin#1018`](https://github.com/QubesOS/qubes-core-admin/pull/1018) | signed PR against `release4.3` |
-| 12 Dec 08:06 | Our PR now also names #544 and #545 as red for the same pylint 4.2 reason | [`QubesOS/qubes-core-admin-client#542`](https://github.com/QubesOS/qubes-core-admin-client/pull/542) | body edited in place |
-| 12 Dec 08:16 | Revised commit `5d329b7` after review: dropped the SshAgent filter, fixed the invalid `:` in the `audiovm` policy arguments, removed a no-op `0.0.0.0` check; title and body updated; three review replies | [`ben-grande/qusal#148`](https://github.com/ben-grande/qusal/pull/148) | [reply 1](https://github.com/ben-grande/qusal/pull/148#discussion_r4897693633), [reply 2](https://github.com/ben-grande/qusal/pull/148#discussion_r4897693727), [reply 3](https://github.com/ben-grande/qusal/pull/148#discussion_r4897693808) |
-| 12 Dec 08:17 | `[RFC PATCH 0/2] tools/xenstored: fix use-after-free after XS_RELEASE with a stubdomain` (the two guest-reachable parts of bundle `03`) | xen-devel, Cc the `xenstored` maintainers and `security@xenproject.org` | `<179706346248.2832069.3370258683460011985@proton.me>` and 2 patches |
-| 12 Dec 08:18 | Added `security@xenproject.org` to two earlier threads: any guest can stall `xenstored` about 30 s per transaction, and the XSA-514 follow-up `pad` bug breaks the next C `xenstored` live update | xen-devel | `<179706349954.2832371.18017839594614428137@proton.me>`, `<179706350778.2832444.2870362529386535794@proton.me>` |
-| 12 Dec 08:18 | Told the list our straddling-MMIO RFC is superseded by XSA-549 | xen-devel | `<179706351617.2832488.1531453003000128130@proton.me>` |
-| 12 Dec ~08:20 | Signed follow-up commit `86d7cc8` closes the `.Xresources` symlink race in our own fix (the file is now read inside the jail); description updated | [`BawdyAnarchist/quBSD#14`](https://github.com/BawdyAnarchist/quBSD/pull/14) | PR head `86d7cc8` |
-| 12 Dec 08:24 | Our issue now matches #148: event names use `_`, the SshAgent filter is left to upstream, the endpoint claim is narrowed | [`ben-grande/qusal#147`](https://github.com/ben-grande/qusal/issues/147) | body edited in place |
-| 12 Dec 08:27 | `[RFC PATCH 0/2]` with the GRUB Multiboot ELF fix and the Xen cmdline allocation checks, asking a maintainer to carry them (GRUB takes merge requests on its GitLab, where we have no account) | `grub-devel@lists.freedesktop.org`, Cc the four GRUB maintainers and the `cmdline.c` author | `<179706402945.2837119.16591537542667985791@proton.me>` and 2 patches |
-| 12 Dec ~09:20 | Revised both PRs: #242 now enforces `specialtarget=dns` together with `proto=` and no longer skips unresolved drop rules (3 signed commits); #241 got a corrected commit message. Both were drafts until an end-to-end run on bare metal passed, then marked ready with the results in their bodies, which link the [published records](../proofs/mirage__qubes-mirage-firewall__241-242/) | [`mirage/qubes-mirage-firewall#241`](https://github.com/mirage/qubes-mirage-firewall/pull/241), [`#242`](https://github.com/mirage/qubes-mirage-firewall/pull/242) | heads `15dbfed1` and `e76dc9a2` |
-| 12 Dec 10:27 | `[RFC PATCH 0/4] usbip: fix use-after-free and cleanup bugs in stub and vhci` (two `stub_rx` use-after-frees, URB array cleanup, unsent vhci unlinks; [proof](../proofs/linux__usbip__stub-rx-vhci-four-fixes/README.md)) | linux-usb; To Valentina Manea, Shuah Khan, Greg Kroah-Hartman | `<179707125195.2941208.7396187423049414477@proton.me>` and 4 patches |
-| 12 Dec 11:00 | End-to-end follow-up to the `xenstored` release/stubdomain RFC ([proof](../proofs/xen__xenstored__release-stubdom-uaf/README.md)) | xen-devel, same Cc | `<179707316281.3086952.18110411252814334992@proton.me>` |
-| 12 Dec 11:31 | Converted to draft: the live Xen 4.19.6 grant run passed, but the QEMU vhost-user grant frontend it fixes is not shipped in Qubes 4.3.2 | [`QubesOS/rust-vmm#1`](https://github.com/QubesOS/rust-vmm/pull/1) | draft |
-| 12 Dec 12:14 | Correction to the Devuan mail: the firewall numbers compared different stop methods, patch 2/2 fixes only the `qubes-network-restart` case, and `deb.devuan.org` in patch 1/2 has no HTTPS certificate | e-mail, same thread | `<179707757559.3247860.1183095056139485143@proton.me>` |
-| 12 Dec 12:14 | Follow-up to the Alpine mail after the end-to-end runs: 1/4 and the builder fix confirmed, 2/4 withdrawn, 3/4 reason corrected (v2 attached), 4/4 not run | e-mail, same thread | `<179707759743.3248091.18259957295434899743@proton.me>` |
-| 12 Dec 12:20 | Clamp `bytesused` of queued output buffers ([proof](../proofs/v4l2loopback__v4l2loopback__qbuf-bytesused/README.md)) | [`v4l2loopback/v4l2loopback#685`](https://github.com/v4l2loopback/v4l2loopback/pull/685) | PR |
-| 12 Dec 12:22 | End-to-end follow-up to the GRUB RFC ([proof](../proofs/gnu-grub__grub__multiboot-xen-cmdline/README.md)); held for list moderation because the sender is not subscribed | `grub-devel@lists.freedesktop.org`, same Cc | `<179707812793.3310668.7475098066016758014@proton.me>` |
-| 12 Dec 13:28 | `git-qrexec` logging line reads git's stdin, so Fedora clients hang ([proof](../proofs/unman__shaker__git-qrexec-stdin/README.md)) | [`unman/shaker#38`](https://github.com/unman/shaker/pull/38) | PR |
-| 12 Dec 13:37 | `yk-auth` accepts logins when the key file is empty or invalid ([proof](../proofs/QubesOS__qubes-app-yubikey__empty-key-login/README.md)) | [`QubesOS/qubes-app-yubikey#25`](https://github.com/QubesOS/qubes-app-yubikey/pull/25) | PR |
-| 12 Dec 13:37 | A Split GPG client can make the backend trust any key in its keyring, for all clients ([proof](../proofs/QubesOS__qubes-app-linux-split-gpg__trusted-key/README.md)) | [`QubesOS/qubes-issues#11398`](https://github.com/QubesOS/qubes-issues/issues/11398) | issue, Minor bug template, patch linked |
-| 12 Dec 13:38 | Screenshots sent unstripped when `xwininfo` or ImageMagick is missing ([proof](../proofs/nil0x42__qubes-screenshooter__unstripped-send/README.md)); the dom0 script does nothing on Xfce ([proof](../proofs/codewhitesec__qubes-keepass__xfce-window-id/README.md)) | [`nil0x42/qubes-screenshooter#4`](https://github.com/nil0x42/qubes-screenshooter/pull/4), [`codewhitesec/qubes-keepass#14`](https://github.com/codewhitesec/qubes-keepass/pull/14) | PRs |
-| 12 Dec 13:40 | Split `#11331` as HW42 asked: the policy-handler hang is now its own issue; `qubes-core-qrexec#256` now fixes both | [`QubesOS/qubes-issues#11399`](https://github.com/QubesOS/qubes-issues/issues/11399), [`#11331`](https://github.com/QubesOS/qubes-issues/issues/11331#issuecomment-7652595005) | new issue, body edit and reply |
-| 12 Dec 13:46 | `qubesd` on `main` rejects an empty firewall rule list and empty notes ([proof](../proofs/QubesOS__qubes-core-admin__empty-payload-set/README.md)); marmarek replied that he hit it himself | [`QubesOS/qubes-issues#11400`](https://github.com/QubesOS/qubes-issues/issues/11400), [`QubesOS/qubes-core-admin#1019`](https://github.com/QubesOS/qubes-core-admin/pull/1019) | issue and PR |
+| Date (UTC) | What, and where | Reference |
+|---|---|---|
+| 12 Dec 07:05 | Accepted Tu Dinh's offer to rewrite xencrsh fix 2 himself; noted that the standalone "v2 1/2" mail only replaced `__CONST_RING_SIZE()` with a literal 32 for MSVC (win-pv-devel) | `<179705914649.2751945.9377829837413061700@proton.me>` |
+| 12 Dec 07:12 | Told marmarek the evtchn kernel part was already on xen-devel as two separate patches (hardening first, then `IOCTL_EVTCHN_STATUS`) ([`QubesOS/qubes-issues#9717`](https://github.com/QubesOS/qubes-issues/issues/9717#issuecomment-7646967587)) | comment |
+| 12 Dec 07:12 | Closed our duplicate `qubes-vmm-xen#228`: on `#227` marmarek said Qubes will take the official Xen patch ([`QubesOS/qubes-vmm-xen#228`](https://github.com/QubesOS/qubes-vmm-xen/pull/228#issuecomment-7646967866)) | closed with a one-line apology |
+| 12 Dec 07:57 | Fixed the link to the retracted page in our closed issue ([`QubesOS/qubes-issues#11323`](https://github.com/QubesOS/qubes-issues/issues/11323)) | body edited in place |
+| 12 Dec 07:59 | Our issue now says the `slrt.c` item is already fixed on TrenchBoot's maintained `tb-dev` branch (`d1abbef`) ([`TrenchBoot/grub#49`](https://github.com/TrenchBoot/grub/issues/49)) | body edited in place |
+| 12 Dec 08:00 | Devuan 6 template: `sys-firewall` keeps forwarding when `qubes-firewall` stops ([Trace 64](../traces/64-baremetal-devuan6-sys-firewall-failopen-and-fix.txt)), unlocked passwords, `/rw` mount flags, no update channel; two patches against `R4.3-0.0.7` (e-mail to the address on the project's release-signing key (no Codeberg account)) | `<179706232691.2821643.16917241167608985966@proton.me>` and 2 patch replies |
+| 12 Dec 08:00 | Alpine port: `git-remote-qubes` ignores the qrexec argument, unsigned HTTP bootstrap in `qubes-builder-alpine`, OpenRC firewall and proxy, input proxy; patches 38 to 42 (39 now `v3`, which adds the file `v2` forgot) (e-mail to the author address on every commit (no Forgejo account)) | `<179706235706.2821853.11098308739323581918@proton.me>` and 5 patch replies |
+| 12 Dec 08:04 | Restored 9 docstring lines that the `release4.3` cherry-pick of our #1008 (`a1bc31ab`) dropped; the file is byte-identical to `16d5a733` again ([`QubesOS/qubes-core-admin#1018`](https://github.com/QubesOS/qubes-core-admin/pull/1018)) | signed PR against `release4.3` |
+| 12 Dec 08:06 | Our PR now also names #544 and #545 as red for the same pylint 4.2 reason ([`QubesOS/qubes-core-admin-client#542`](https://github.com/QubesOS/qubes-core-admin-client/pull/542)) | body edited in place |
+| 12 Dec 08:16 | Revised commit `5d329b7` after review: dropped the SshAgent filter, fixed the invalid `:` in the `audiovm` policy arguments, removed a no-op `0.0.0.0` check; title and body updated; three review replies ([`ben-grande/qusal#148`](https://github.com/ben-grande/qusal/pull/148)) | [reply 1](https://github.com/ben-grande/qusal/pull/148#discussion_r4897693633), [reply 2](https://github.com/ben-grande/qusal/pull/148#discussion_r4897693727), [reply 3](https://github.com/ben-grande/qusal/pull/148#discussion_r4897693808) |
+| 12 Dec 08:17 | `[RFC PATCH 0/2] tools/xenstored: fix use-after-free after XS_RELEASE with a stubdomain` (the two guest-reachable parts of bundle `03`) (xen-devel, Cc the `xenstored` maintainers and `security@xenproject.org`) | `<179706346248.2832069.3370258683460011985@proton.me>` and 2 patches |
+| 12 Dec 08:18 | Added `security@xenproject.org` to two earlier threads: any guest can stall `xenstored` about 30 s per transaction, and the XSA-514 follow-up `pad` bug breaks the next C `xenstored` live update (xen-devel) | `<179706349954.2832371.18017839594614428137@proton.me>`, `<179706350778.2832444.2870362529386535794@proton.me>` |
+| 12 Dec 08:18 | Told the list our straddling-MMIO RFC is superseded by XSA-549 (xen-devel) | `<179706351617.2832488.1531453003000128130@proton.me>` |
+| 12 Dec ~08:20 | Signed follow-up commit `86d7cc8` closes the `.Xresources` symlink race in our own fix (the file is now read inside the jail); description updated ([`BawdyAnarchist/quBSD#14`](https://github.com/BawdyAnarchist/quBSD/pull/14)) | PR head `86d7cc8` |
+| 12 Dec 08:24 | Our issue now matches #148: event names use `_`, the SshAgent filter is left to upstream, the endpoint claim is narrowed ([`ben-grande/qusal#147`](https://github.com/ben-grande/qusal/issues/147)) | body edited in place |
+| 12 Dec 08:27 | `[RFC PATCH 0/2]` with the GRUB Multiboot ELF fix and the Xen cmdline allocation checks, asking a maintainer to carry them (GRUB takes merge requests on its GitLab, where we have no account) (`grub-devel@lists.freedesktop.org`, Cc the four GRUB maintainers and the `cmdline.c` author) | `<179706402945.2837119.16591537542667985791@proton.me>` and 2 patches |
+| 12 Dec ~09:20 | Revised both PRs: #242 now enforces `specialtarget=dns` together with `proto=` and no longer skips unresolved drop rules (3 signed commits); #241 got a corrected commit message. Both were drafts until an end-to-end run on bare metal passed, then marked ready with the results in their bodies, which link the [published records](../proofs/mirage__qubes-mirage-firewall__241-242/) ([`mirage/qubes-mirage-firewall#241`](https://github.com/mirage/qubes-mirage-firewall/pull/241), [`#242`](https://github.com/mirage/qubes-mirage-firewall/pull/242)) | heads `15dbfed1` and `e76dc9a2` |
+| 12 Dec 10:27 | `[RFC PATCH 0/4] usbip: fix use-after-free and cleanup bugs in stub and vhci` (two `stub_rx` use-after-frees, URB array cleanup, unsent vhci unlinks; [proof](../proofs/linux__usbip__stub-rx-vhci-four-fixes/README.md)) (linux-usb; To Valentina Manea, Shuah Khan, Greg Kroah-Hartman) | `<179707125195.2941208.7396187423049414477@proton.me>` and 4 patches |
+| 12 Dec 11:00 | End-to-end follow-up to the `xenstored` release/stubdomain RFC ([proof](../proofs/xen__xenstored__release-stubdom-uaf/README.md)) (xen-devel, same Cc) | `<179707316281.3086952.18110411252814334992@proton.me>` |
+| 12 Dec 11:31 | Converted to draft: the live Xen 4.19.6 grant run passed, but the QEMU vhost-user grant frontend it fixes is not shipped in Qubes 4.3.2 ([`QubesOS/rust-vmm#1`](https://github.com/QubesOS/rust-vmm/pull/1)) | draft |
+| 12 Dec 12:14 | Correction to the Devuan mail: the firewall numbers compared different stop methods, patch 2/2 fixes only the `qubes-network-restart` case, and `deb.devuan.org` in patch 1/2 has no HTTPS certificate (e-mail, same thread) | `<179707757559.3247860.1183095056139485143@proton.me>` |
+| 12 Dec 12:14 | Follow-up to the Alpine mail after the end-to-end runs: 1/4 and the builder fix confirmed, 2/4 withdrawn, 3/4 reason corrected (v2 attached), 4/4 not run (e-mail, same thread) | `<179707759743.3248091.18259957295434899743@proton.me>` |
+| 12 Dec 12:20 | Clamp `bytesused` of queued output buffers ([proof](../proofs/v4l2loopback__v4l2loopback__qbuf-bytesused/README.md)) ([`v4l2loopback/v4l2loopback#685`](https://github.com/v4l2loopback/v4l2loopback/pull/685)) | PR |
+| 12 Dec 12:22 | End-to-end follow-up to the GRUB RFC ([proof](../proofs/gnu-grub__grub__multiboot-xen-cmdline/README.md)); held for list moderation because the sender is not subscribed (`grub-devel@lists.freedesktop.org`, same Cc) | `<179707812793.3310668.7475098066016758014@proton.me>` |
+| 12 Dec 13:28 | `git-qrexec` logging line reads git's stdin, so Fedora clients hang ([proof](../proofs/unman__shaker__git-qrexec-stdin/README.md)) ([`unman/shaker#38`](https://github.com/unman/shaker/pull/38)) | PR |
+| 12 Dec 13:37 | `yk-auth` accepts logins when the key file is empty or invalid ([proof](../proofs/QubesOS__qubes-app-yubikey__empty-key-login/README.md)) ([`QubesOS/qubes-app-yubikey#25`](https://github.com/QubesOS/qubes-app-yubikey/pull/25)) | PR |
+| 12 Dec 13:37 | A Split GPG client can make the backend trust any key in its keyring, for all clients ([proof](../proofs/QubesOS__qubes-app-linux-split-gpg__trusted-key/README.md)) ([`QubesOS/qubes-issues#11398`](https://github.com/QubesOS/qubes-issues/issues/11398)) | issue, Minor bug template, patch linked |
+| 12 Dec 13:38 | Screenshots sent unstripped when `xwininfo` or ImageMagick is missing ([proof](../proofs/nil0x42__qubes-screenshooter__unstripped-send/README.md)); the dom0 script does nothing on Xfce ([proof](../proofs/codewhitesec__qubes-keepass__xfce-window-id/README.md)) ([`nil0x42/qubes-screenshooter#4`](https://github.com/nil0x42/qubes-screenshooter/pull/4), [`codewhitesec/qubes-keepass#14`](https://github.com/codewhitesec/qubes-keepass/pull/14)) | PRs |
+| 12 Dec 13:40 | Split `#11331` as HW42 asked: the policy-handler hang is now its own issue; `qubes-core-qrexec#256` now fixes both ([`QubesOS/qubes-issues#11399`](https://github.com/QubesOS/qubes-issues/issues/11399), [`#11331`](https://github.com/QubesOS/qubes-issues/issues/11331#issuecomment-7652595005)) | new issue, body edit and reply |
+| 12 Dec 13:46 | `qubesd` on `main` rejects an empty firewall rule list and empty notes ([proof](../proofs/QubesOS__qubes-core-admin__empty-payload-set/README.md)); marmarek replied that he hit it himself ([`QubesOS/qubes-issues#11400`](https://github.com/QubesOS/qubes-issues/issues/11400), [`QubesOS/qubes-core-admin#1019`](https://github.com/QubesOS/qubes-core-admin/pull/1019)) | issue and PR |
 
-Corrected 12 Dec: the last 13 rows were added by a completeness sweep; these actions had been sent but were not listed here yet.
+Corrected 12 Dec: the last 13 rows cover previously omitted submissions.
 
 ## Late 12 December to 14 December 2026
 
-Every issue and pull request the audit opened, with its current state, is now on the generated [submissions page](submissions.md). This section lists what that page doesn't: patches sent to mailing lists, and comments, reviews and test results on existing threads. Proof records published in this period are indexed in [`proofs/README.md`](../proofs/README.md).
+The generated [submissions page](submissions.md) tracks the current status of every issue and PR we opened. This section adds mailed patches and comments, reviews and test results on existing threads. [`proofs/README.md`](../proofs/README.md) indexes proofs published in this period.
 
 ### Patches mailed to mailing lists
 
-All are anonymous `[RFC PATCH]` mails without `Signed-off-by:` that ask a maintainer to take the patch over, like the earlier ones in this file.
+All are anonymous `[RFC PATCH]` mails without `Signed-off-by:` asking a maintainer to take over.
 
-| Date (UTC) | Patch | To and Cc | Message-ID |
-|---|---|---|---|
-| 12 Dec 21:06 | `xen/privcmd: forbid relocating privcmd VMAs with mremap()` | Juergen Gross, Stefano Stabellini; Cc Oleksandr Tyshchenko, Jan Beulich, `security@xenproject.org`, xen-devel, LKML | `<179710951130.3730541.16511326580612760178@proton.me>` |
-| 12 Dec 21:07 | `xen/privcmd: validate the VMA in privcmd_ioctl_mmap_resource()` | the same | `<179710958040.3731173.1329525945302665159@proton.me>` |
-| 12 Dec 21:10 | `x86/viridian: prevent overflow and zero interval in start_stimer()` | xen-devel; Cc Paul Durrant, Jan Beulich, Andrew Cooper, Roger Pau Monné, Teddy Astie, `security@xenproject.org` | `<179710976338.3732406.5946460840315570186@proton.me>` |
-| 12 Dec 21:12 | `[net] xen-netback: check the control ring producer index` | Wei Liu, Paul Durrant, the netdev maintainers; Cc `security@xenproject.org`, Juergen Gross, xen-devel, netdev | `<179710989817.3733247.18008165618947494723@proton.me>` |
-| 12 Dec 21:13 | `[net] xen-netfront: do not read RX responses twice` | Juergen Gross, Stefano Stabellini, the netdev maintainers; Cc `security@xenproject.org`, Oleksandr Tyshchenko, Jan Beulich, xen-devel, netdev | `<179710996930.3733725.12311529091625463099@proton.me>` |
-| 12 Dec 21:15 | `xenvif: Validate GSO packet headers and length before segmenting` | win-pv-devel; Cc Owen Smith, Tu Dinh, Cesaire Mounah | `<179711007295.3734553.2199098032049235609@proton.me>` |
-| 12 Dec 21:18 | `[0/2] VT-d: walk all fault registers and stop RMRR scope walks at the end`, and patch 1/2 | xen-devel; Cc Jan Beulich, Andrew Cooper, Roger Pau Monné, Teddy Astie | `<179711021235.3735659.5086459426218107048@proton.me>`, `<179711021235.3735659.13639715847617383918@proton.me>`. Patch 2/2 was refused by the mail provider's sending limit and had not been sent by 14 December. |
-| 13 Dec 15:37 | `x86/vhpet: handle concurrent re-arming of level-triggered timers` ([proof](../proofs/xenproject__xen__hpet-isr-race/README.md)) | xen-devel; Cc Jan Beulich, Andrew Cooper, Roger Pau Monné, Teddy Astie | `<179717625169.142450.15517976683774617437@proton.me>` |
-| 13 Dec 15:38 | `x86/PoD: restrict MAX_ORDER bypass to control domain and coalesce chunks` ([proof](../proofs/xenproject__xen__pod-order-and-chunk/README.md)) | xen-devel; Cc Jan Beulich, Andrew Cooper, Roger Pau Monné, Teddy Astie, Anthony PERARD, Michal Orzel, Julien Grall, Stefano Stabellini | `<179717629095.143140.6931142555598883112@proton.me>` |
+| Date (UTC) and patch | To and Cc, then the Message-ID |
+|---|---|
+| 12 Dec 21:06<br>`xen/privcmd: forbid relocating privcmd VMAs with mremap()` | Juergen Gross, Stefano Stabellini; Cc Oleksandr Tyshchenko, Jan Beulich, `security@xenproject.org`, xen-devel, LKML<br>`<179710951130.3730541.16511326580612760178@proton.me>` |
+| 12 Dec 21:07<br>`xen/privcmd: validate the VMA in privcmd_ioctl_mmap_resource()` | the same<br>`<179710958040.3731173.1329525945302665159@proton.me>` |
+| 12 Dec 21:10<br>`x86/viridian: prevent overflow and zero interval in start_stimer()` | xen-devel; Cc Paul Durrant, Jan Beulich, Andrew Cooper, Roger Pau Monné, Teddy Astie, `security@xenproject.org`<br>`<179710976338.3732406.5946460840315570186@proton.me>` |
+| 12 Dec 21:12<br>`[net] xen-netback: check the control ring producer index` | Wei Liu, Paul Durrant, the netdev maintainers; Cc `security@xenproject.org`, Juergen Gross, xen-devel, netdev<br>`<179710989817.3733247.18008165618947494723@proton.me>` |
+| 12 Dec 21:13<br>`[net] xen-netfront: do not read RX responses twice` | Juergen Gross, Stefano Stabellini, the netdev maintainers; Cc `security@xenproject.org`, Oleksandr Tyshchenko, Jan Beulich, xen-devel, netdev<br>`<179710996930.3733725.12311529091625463099@proton.me>` |
+| 12 Dec 21:15<br>`xenvif: Validate GSO packet headers and length before segmenting` | win-pv-devel; Cc Owen Smith, Tu Dinh, Cesaire Mounah<br>`<179711007295.3734553.2199098032049235609@proton.me>` |
+| 12 Dec 21:18<br>`[0/2] VT-d: walk all fault registers and stop RMRR scope walks at the end`, and patch 1/2 | xen-devel; Cc Jan Beulich, Andrew Cooper, Roger Pau Monné, Teddy Astie<br>`<179711021235.3735659.5086459426218107048@proton.me>`, `<179711021235.3735659.13639715847617383918@proton.me>`. Patch 2/2 was refused by the mail provider's sending limit and had not been sent by 14 December. |
+| 13 Dec 15:37<br>`x86/vhpet: handle concurrent re-arming of level-triggered timers` ([proof](../proofs/xenproject__xen__hpet-isr-race/README.md)) | xen-devel; Cc Jan Beulich, Andrew Cooper, Roger Pau Monné, Teddy Astie<br>`<179717625169.142450.15517976683774617437@proton.me>` |
+| 13 Dec 15:38<br>`x86/PoD: restrict MAX_ORDER bypass to control domain and coalesce chunks` ([proof](../proofs/xenproject__xen__pod-order-and-chunk/README.md)) | xen-devel; Cc Jan Beulich, Andrew Cooper, Roger Pau Monné, Teddy Astie, Anthony PERARD, Michal Orzel, Julien Grall, Stefano Stabellini<br>`<179717629095.143140.6931142555598883112@proton.me>` |
 
 ### Comments, reviews and test results
 
@@ -576,3 +576,7 @@ All are anonymous `[RFC PATCH]` mails without `Signed-off-by:` that ask a mainta
 | 14 Dec 04:42 | Explained the red CI on our approved PR: a Windows builder timeout before this component was built | [`QubesOS/qubes-gui-agent-windows#16`](https://github.com/QubesOS/qubes-gui-agent-windows/pull/16#issuecomment-7687836398) |
 | 14 Dec 04:42 | Closed our PR unmerged: a Kicksecure developer already has the same change on their own branch | [`Kicksecure/privleap#12`](https://github.com/Kicksecure/privleap/pull/12#issuecomment-7687840078) |
 | 14 Dec 05:13 | Explained to the reporter that the issue was opened with a capture from an early lead in our repository that we never submitted, and told ryrona2 that we are checking the start-up ordering | [`QubesOS/qubes-issues#11352`](https://github.com/QubesOS/qubes-issues/issues/11352#issuecomment-7688371138) |
+
+Models used: text of this page rewritten by Claude Opus 5.5 from the earlier version. Review by GPT 6.3 Astra.
+
+Written with AI assistance.
