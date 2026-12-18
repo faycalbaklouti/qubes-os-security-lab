@@ -1,0 +1,3 @@
+REPLACE "Yes, with this PR `cleanup()` waits for the disposable to finish starting before it removes it." WITH "Yes, with this PR `cleanup()` waits for the disposable to finish starting before removing it." because the subject is already clear.
+REPLACE "In my tests on 4.3.2 that wait was" WITH "In my 4.3.2 tests the wait was" because the shorter wording keeps the test scope.
+REPLACE "If so, I'll prepare that backport for release4.3 and close this PR in favour of it." WITH "If so, I'll prepare that backport for release4.3 and close this PR." because the question already makes clear which alternative would replace this PR.

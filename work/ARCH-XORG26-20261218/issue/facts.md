@@ -59,10 +59,11 @@ The Qubes updater (`qubes-vm-update --targets archlinux --force-update`) prints 
 ## Fix
 
 - QubesOS/qubes-gui-agent-linux#282 (open, targets `main`) derives the three dependencies from `xorg-server.pc` at build time and requires an exact match.
+- #282's description says Arch still had to correct xorg-server's provides; Arch did that in 26.1.0-2 ("dynamically define ABI provides", 18 Dec), and 26.1.0-4's provides (28.0, 26.0, 11.0) are the values in its own `xorg-server.pc`. So the exact dependencies #282 generates match what pacman sees.
 - It cherry-picks cleanly onto `release4.3`.
 - Built from `release4.3` plus #282 against xorg-server-devel 26.1.0-4, with the builder's own archive and PKGBUILD scripts and makepkg in a clean Arch container, the package requires `=28.0`, `=26.0` and `=11.0`. No compiler warning or error in the Xorg driver directories. #282's own head (4.4.2) builds the same way with the same dependencies.
 - Installed in a copy of the template (offered as an update next to the R4.3 repository), `sudo pacman -Syu` completed and installed xorg-server 26.1.0-4, and after a restart Xorg 26.1 loaded both modules (dummyqbs: video driver ABI 28.0, qubes: input driver ABI 26.0) with no ABI error.
-- GUI result: PENDING (filled in after the display check: apps start and draw; keyboard, mouse, resize, clipboard).
+- GUI result: after a restart, a terminal and xev opened and drew on the dom0 screen, and keyboard, mouse, resize and clipboard (copy out with Ctrl+Shift+C, paste in with Ctrl+Shift+V) worked.
 - No source change was needed. So R4.3 users need #282 on `release4.3` and a rebuilt qubes-vm-gui in the R4.3 repository.
 
 ## Interim workaround (a temporary partial upgrade, tested on 18 Dec)

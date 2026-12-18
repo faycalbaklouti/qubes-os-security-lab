@@ -1,0 +1,16 @@
+tests: check freeing grants another qube still maps
+
+The kernel can warn when a qube frees a grant that another qube still
+maps. Such a grant goes on a deferred list, and a reclaim timer frees
+it once the other qube unmaps it. Kernels without the fix count the
+entry only after dropping the list lock, so the timer can free it and
+decrement the counter first. If that empties the list, the counter
+reads -1 and the kernel warns. This panics qubes with
+kernel.warn_limit=1.
+
+The test frees 16384 grants that a second qube maps, just before the
+timer expires. dom0 caps the freeing qube at 5% of a CPU, so that Xen
+can deschedule it between listing a grant and counting it. The race is
+intermittent, so the test runs for three minutes.
+
+QubesOS/qubes-linux-kernel#1438
