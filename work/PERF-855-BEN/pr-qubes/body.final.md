@@ -1,19 +1,19 @@
-On main, `qvm-block ls` slows down with many devices on one backend. For each device, qubesd scans running qubes' libvirt XML until it finds the frontend. Every dom0 PCI listing reads each device's node XML twice. Each listing of attached devices rereads the qube's domain XML.
+On main, `qvm-block ls` slows down with many devices on one backend. qubesd scans running qubes' libvirt XML for each device's frontend. Every dom0 PCI listing reads each device's node XML twice. Listing attachments rereads the qube's domain XML.
 
-Ben's "Cache libvirt device nodes" and "Cache PCI devices" from #855 are rebased onto main. qubesd caches dom0's PCI device list and node data for its lifetime, plus each running qube's attached PCI devices. Ben's commit assumes PCI hotplug is unsupported. Our changes:
+Ben's "Cache libvirt device nodes" and "Cache PCI devices" are rebased onto main. qubesd caches dom0's PCI device list and node data for its lifetime, plus each running qube's attached PCI devices. Ben's commit assumes PCI hotplug is unsupported. Our changes:
 
-- device-attach, device-detach and domain-shutdown drop the qube's attachment cache. The next listing rereads libvirt, picking up assignments changed while the qube was halted ([Marek's review on #819](https://github.com/QubesOS/qubes-core-admin/pull/819#discussion_r3537672500)).
+- device-attach, device-detach and domain-shutdown drop the qube's attachment cache. The next listing reads any assignments changed while the qube was halted from libvirt ([Marek's review on #819](https://github.com/QubesOS/qubes-core-admin/pull/819#discussion_r3537672500)).
 - qubesd caches only complete lists and clears both caches on qubes-close.
 - Drop the PVH check: `virt_mode` reports the configured mode, not the running mode.
-- Cached devices keep the node XML string, not the libvirt node object.
-- Block devices share one `get_device_attachments()` pass, discarded after each listing. Ben asked to omit his two block commits.
+- Devices cache the node XML string, not the libvirt object.
+- Block devices share one `get_device_attachments()` pass per listing. Ben asked to omit his two block commits.
 - AdminVM gets a read-only `virt_mode` of "pv", as Ben asked.
 
 Domain XML is not cached.
 
 Before merging:
 
-- Ben, your two rebased commits have new IDs and need your signature. At "Cache PCI devices", four existing PCI unit tests fail until the next commit.
+- At "Cache PCI devices", four existing PCI unit tests fail until the next commit.
 - As in other device extensions, changes outside qubesd (virsh, xl) don't invalidate the PCI caches. Ben accepts this.
 
 <details><summary><strong>Testing and verification</strong></summary>
@@ -26,21 +26,21 @@ Before merging:
 
 I tested qubes-core-dom0 builds from main fb2b66d8 and this branch on nested Qubes OS 4.4.1 (Rdevel). 8 of 16 qubes were running. Listing times are medians (min-max) of 40 runs per arm. Hardware can affect timings, not call counts.
 
-A block listing of sys-usb drops from 447 to 9 domain XMLDesc calls. PCI listings of dom0 drop from 93 libvirt calls each to 47 on the first and none thereafter.
+Listing sys-usb block devices takes 9 domain XMLDesc calls instead of 447. PCI listings of dom0 drop from 93 libvirt calls each to 47 on the first and none thereafter.
 
 Block, PCI and USB listings and block attach, detach and reattach output match main.
 
-With only Ben's commits, a running qube whose required PCI device is unassigned lists no PCI devices, and `qvm-pci detach` fails. On main and with this PR, the device stays listed and the detach is accepted.
+With only Ben's commits, a running qube whose required PCI device is unassigned lists no PCI devices, and `qvm-pci detach` fails. On main and this PR, the device stays listed and the detach is accepted.
 
 The new `test_012_attachments_after_restarts` passes on main and this PR but fails with only Ben's two commits. The same six existing `TC_00_Devices_PCI` tests fail on both.
 
 I didn't test on hardware, with devices changed outside qubesd, or with PCI hotplug.
 
-Logs and full results: PROOF_URL
+Logs and full results: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/49dfa04c9d396b0af83c1cc31f9ec9e19789b85c/proofs/QubesOS__qubes-core-admin__855-r44/README.md
 
 </details>
 
-<details><summary>Timing: pooled medians of the four interleaved sessions (stock, this PR, stock, this PR)</summary>
+<details><summary>Pooled timing medians (stock, this PR, stock, this PR)</summary>
 
 ```
 $ python3 summarize44.py results stock-c final-a stock-d final-b

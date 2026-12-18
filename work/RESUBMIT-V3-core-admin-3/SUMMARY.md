@@ -145,3 +145,22 @@ Untested: Debian net qube (no Debian template on the host), qubes-mirage-firewal
 Lab: perf3bm LOCK taken by 52-all-fix.sh, SWAP.log START 21:06:56Z and END 22:07:53Z, rpm -V clean, 0 throwaway qubes left, boot_id 7824a2b8 in every log. aws2 CI containers ran with --rm and their scratch copies were removed.
 
 Models for each step (this lane, from its transcript): code, tests, commit messages, plan, FACTS, proof README, push.md and item by Claude Opus 5.5. The body by Claude Opus 5.5 through prose_writer.py, cut and reader-tested by GPT 6.3 Astra. Every council round by GPT 6.3 Astra. Earlier steps as in the item's models field (lane EXP-11352-F2-FABLE and this lane's 16 Dec work).
+
+
+## 17-18 Dec 2026: #1042 and ben-grande's #1044 point, held after plan round 3
+
+Claude Opus 5.5 (this lane), for the orchestrator's resume of 17 Dec 22:55 UTC. Details, code paths and the two ways forward: PR-1042/r1044/HELD-r1044.md.
+
+| PR | keep or rewrite | commits | diff before and after | tests | proof | queue item |
+|---|---|---|---|---|---|---|
+| #1042 | revise: the write's `libvirt.libvirtError` is logged too (not queued, held) | 92df3379 fix, 8425caef tests (tree 3d32d322, branch rev-c-1042, bundle PR-1042/r1044/qubes-core-admin-1042-rev-c.bundle) | +200 -5 -> +227 -5 | new test_213 (default_netvm loop); arms: branch 19 passed, c99659fd's fix fails test_213, main fails test_213, 147, 181; CI per commit: main's 50 failing IDs, 1072/1076 passed, pylint/mypy/black pass | no live run yet (perf2bm planned; package 4.3.53-2.r1044 built) | unchanged: items/RESUBMIT-V3-core-admin-3-PR-1042.json still names c99659fd; don't release its done record |
+
+Answer: yes, c99659fd's write can raise for one qube. The QubesDB cases are already logged, but the shared-address check's `other.is_running()` can raise `libvirtError` for another qube on the old net qube with the same manually set address, when qubesd has no cached state for it. That would skip the qube's attach to its new net qube and stop a default_netvm change for the later qubes. The revision logs it like `on_domain_started_net()` does, so the write needs no help from #1044's catch.
+
+Held because plan round 3 of RESUBMIT-V3-core-admin-3-PR-1042-rule1044-plan (GPT 6.3 Astra) still blocks on the pre-set snapshot that c99659fd already has. For a halted client whose old net qube is unknown to libvirt, the branch asks libvirt once more than main, so a failure on exactly that second call stops the branch where main completes. I propose rejecting it as mock-only (C3.8 (d)). The alternative design that removes the lookup needs new plan rounds. Both are the orchestrator's call.
+
+Also found: main's own `oldvalue.is_running()` and `reload_connected_ips()` in the same handler can stop the loop, and #1044's catch doesn't cover `qubesdb.Error` (TRACKER-NOTES.md note 3, for the #1029 lane).
+
+Not done, pending the decision: patch and shape rounds on the final tree, the live run, the body and its tie-in sentence (prose round), the queue item.
+
+Models: analysis, code, tests, commit messages, plan, answers, scratch check, notes: Claude Opus 5.5. Plan rounds 1-3: GPT 6.3 Astra.

@@ -1,0 +1,10 @@
+REPLACE "For each device, qubesd scans running qubes' libvirt XML until it finds the frontend." WITH "qubesd scans running qubes' libvirt XML for each device's frontend." because the search target is clear without spelling out when the scan stops.
+REPLACE "Each listing of attached devices rereads the qube's domain XML." WITH "Listing attachments rereads the qube's domain XML." because the shorter wording describes the same repeated read.
+DELETE " from #855" because the closing line already links the PR this work builds on.
+REPLACE "The next listing rereads libvirt, picking up assignments changed while the qube was halted" WITH "The next listing reads any assignments changed while the qube was halted from libvirt" because one verb covers both actions.
+REPLACE "Cached devices keep the node XML string, not the libvirt node object." WITH "Devices cache the node XML string, not the libvirt object." because the first clause already identifies the node.
+REPLACE "Block devices share one `get_device_attachments()` pass, discarded after each listing." WITH "Block devices share one `get_device_attachments()` pass per listing." because the per-listing lifetime is clear.
+REPLACE "At \"Cache PCI devices\", four existing PCI unit tests fail until the next commit." WITH "Four existing PCI unit tests fail at \"Cache PCI devices\" and pass in the next commit." because the result of the next commit is explicit.
+REPLACE "A block listing of sys-usb drops from 447 to 9 domain XMLDesc calls." WITH "Listing sys-usb block devices takes 9 domain XMLDesc calls instead of 447." because the shorter subject names the devices directly.
+REPLACE "On main and with this PR, the device stays listed and the detach is accepted." WITH "On main and this PR, the device stays listed and detach succeeds." because the trace already shows the successful return code.
+REPLACE "Timing: pooled medians of the four interleaved sessions (stock, this PR, stock, this PR)" WITH "Pooled timing medians (stock, this PR, stock, this PR)" because the sequence already shows four interleaved sessions.

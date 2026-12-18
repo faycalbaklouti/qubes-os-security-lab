@@ -1,0 +1,51 @@
+From 056936c6dfb0f7fdf6cc8444e8ee75500f39ef1e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 15:50:58 +0000
+Subject: [PATCH 05/11] ext/pci: keep only the node XML of a PCI device
+
+"Cache libvirt device nodes" keeps the libvirt node device object next
+to its XML, but nothing uses the object once the XML is read. With the
+device list cached, both stayed for the life of qubesd. Keep the XML
+string alone.
+
+For: https://github.com/QubesOS/qubes-core-admin/pull/855
+---
+ qubes/ext/pci.py | 10 +++-------
+ 1 file changed, 3 insertions(+), 7 deletions(-)
+
+diff --git a/qubes/ext/pci.py b/qubes/ext/pci.py
+index 61894991..24cbb26c 100644
+--- a/qubes/ext/pci.py
++++ b/qubes/ext/pci.py
+@@ -175,7 +175,6 @@ class PCIDevice(qubes.device_protocol.DeviceInfo):
+                 port_id=port_id,
+                 devclass="pci",
+             )
+-        self._hostdev_details = None
+         self._hostdev_details_xmldesc = None
+ 
+         super().__init__(port)
+@@ -237,17 +236,14 @@ class PCIDevice(qubes.device_protocol.DeviceInfo):
+         return result
+ 
+     def hostdev_details_xmldesc(self) -> str:
+-        if self._hostdev_details is None:
++        if self._hostdev_details_xmldesc is None:
+             assert self.backend_domain
+             assert self.libvirt_name
+-            self._hostdev_details = (
++            self._hostdev_details_xmldesc = (
+                 self.backend_domain.app.vmm.libvirt_conn.nodeDeviceLookupByName(
+                     self.libvirt_name
+-                )
++                ).XMLDesc()
+             )
+-        assert self._hostdev_details
+-        if self._hostdev_details_xmldesc is None:
+-            self._hostdev_details_xmldesc = self._hostdev_details.XMLDesc()
+         assert self._hostdev_details_xmldesc
+         return self._hostdev_details_xmldesc
+ 
+-- 
+2.43.0
+

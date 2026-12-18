@@ -1,0 +1,16 @@
+# Facts: CI of QubesOS/qubes-zfs#5 (17 Dec 2026), placed per D1.2
+
+Placement: V = tracker note and proof-page paragraph, P = proof files only, X = dropped.
+
+1. V. Pipeline 3215604896 ran on 17 Dec for the PR head f84a0cfc, merged into main b6b27b0 by the CI bot as f019b256 (GitLab commits API). Two jobs failed: r4.3:install:host-fc41 (must pass) and r4.3:repro:host-fc41 (allowed to fail). Build and prep passed. Source: GitLab jobs API, `ci-jobs.txt`.
+2. V. The install job failed after 48 s on the runner "Ramen (kvm)", in `before_script`, at `docker pull registry.gitlab.com/qubesos/docker-images/host-fc41:latest`: "dial tcp: lookup cdn.registry.gitlab-static.net: no such host". `gitlab-installv2` never ran, so nothing of the PR was installed. Source: public job log 19099541445.
+3. V. The blob the runner could not fetch is the image config `sha256:d6d5204c...0e0e`. The image pulled on the build host at 23:52Z has that config and digest `sha256:5087f906...`, created 24 Nov; main's install job of 4 Dec pulled the same digest. Source: `install-*.log` image line, `ci-jobs.txt`.
+4. V. CI's install script (`gitlab-installv2`, qubes-continuous-integration 47b178b, qubesbuilder from qubes-builderv2 a2cc57b) in that image installed the 16 packages of the pipeline's build job 19099541444: "Installing: 228 packages", "Complete!", exit 0. Source: `install-ci-artifacts.log`.
+5. V. With the same builder and CI scripts, main b6b27b0 and the PR head f84a0cfc both built (16 binary RPMs each, "CI-BUILD-OK") and installed (228 packages, "Complete!", exit 0). Source: `build-main.log`, `build-pr.log`, `install-main.log`, `install-pr.log`.
+6. V. The repro job failed the same way on main's last pipeline 3151904848 (4 Dec): "At least one package in .../artifacts/repository is not reproducible." Source: `ci-jobs.txt`.
+7. V (note only). Nothing changes on the PR and nobody comments; a maintainer can rerun the failed jobs.
+8. P. Differences of the build host from CI: podman behind the docker API socket; CI's builder and host-fc41 images with /etc/shadow at mode 0600 instead of 0000 (the build host's AppArmor profile breaks sudo on a mode-0000 file); Ubuntu's sq 0.33 behind a wrapper that maps `sq dearmor` to `sq toolbox dearmor`. Source: script headers, Containerfiles.
+9. P. The installed PR packages carry the fix: CI's build log has "Patch #0 (zfs-import-skip-udev-excluded-devices.patch)", and `lib64/libzfs.so.7.0.0` holds `DM_UDEV_DISABLE_DISK_RULES_FLAG` once in the CI-built and locally built PR packages and zero times in main's. Source: CI build log in the job artifacts, `ci-artifacts-sha256.txt`.
+10. P. zfs-dkms 2.4.5-1 from current-testing comes in as a dependency, and its %post prints "Error! Your kernel headers for kernel ... cannot be found" in every run, main's 4 Dec CI run included; the transaction still completes.
+11. X. A first install run on the unmodified image: the executor's `sudo mkdir` prefix failed with a PAM error, which also skipped `set -o pipefail`, so its exit code didn't reflect dnf. It ended "Complete!" too; superseded by the runs on the 0600 image, not published.
+12. X. Runner names beyond "Ramen", job durations other than the failed one, mirror errors that dnf retried.

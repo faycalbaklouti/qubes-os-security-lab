@@ -136,3 +136,15 @@ Untested: Debian net qube (no Debian template on the host), qubes-mirage-firewal
 Lab: perf3bm LOCK taken by 52-all-fix.sh, SWAP.log START 21:06:56Z and END 22:07:53Z, rpm -V clean, 0 throwaway qubes left, boot_id 7824a2b8 in every log. aws2 CI containers ran with --rm and their scratch copies were removed.
 
 Models for each step (this lane, from its transcript): code, tests, commit messages, plan, FACTS, proof README, push.md and item by Claude Opus 5.5. The body by Claude Opus 5.5 through prose_writer.py, cut and reader-tested by GPT 6.3 Astra. Every council round by GPT 6.3 Astra. Earlier steps as in the item's models field (lane EXP-11352-F2-FABLE and this lane's 16 Dec work).
+
+
+## 17-18 Dec 2026: #1042 and the #1044 rule (resume of 17 Dec 22:55 UTC)
+
+skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council 2026-12-17T22:58Z. guide read: qubes-core-admin 2026-12-17T22:58Z (references/repos/qubes-core-admin.md).
+Owner note (C1.2): owner `NetVMMixin.block_in_netvm()`, the one helper both the shutdown and the netvm-change paths use. Reused idiom: `on_domain_started_net()`'s per-qube `(QubesException, libvirtError)` catch with a warning. Siblings: `on_domain_shutdown_net()` ignores the same errors. Places changed: `block_in_netvm()` (except tuple, docstring), `qubes/tests/app.py` (test_213, import), `qubes/tests/vm/mix/net.py` (compaction only).
+C3.7 counts: `libvirt.libvirtError` in net.py 2 on base, 3 on head, the new one being the tuple in block_in_netvm. `except (qubes.exc.QubesException, libvirt.libvirtError)` stays 2 on both.
+C3.8 triage of plan rounds 1-3 (GPT 6.3 Astra): see COUNCIL/RESUBMIT-V3-core-admin-3-PR-1042-rule1044-plan/round-*/RESPONSES.md. Round 3 point 1 is open, (d) proposed, held. `git diff --shortstat fb2b66d8`: before 2 files, +200 -5 (c99659fd), after 3 files, +227 -5 (3d32d322).
+WARNs: shape size 64 (the earlier revision's 63 plus the except line; reason as before). Shape test-ratio 120 test code lines for 36 non-test: test_213 is the default_netvm loop test the orchestrator and plan rounds 1-2 asked for, and our own tests were compacted to stay at the 120 limit. Commit-msg INFO W7 "This" (line 6) refers to the previous sentence's case, as reviewed before.
+Hold: HELD-r1044.md in PR-1042/r1044/ on the lab host.
+
+- 2026-12-18T00:22:30Z skills loaded: qubes-code-quality, qubes-submission-council, qubes-description-quality, clear-human-communication (resume for #1042 rev-c after plan round 3 was settled). guide read: qubes-core-admin 2026-12-18T00:22:30Z. Writer: Claude Opus 5.5 (PI_MODEL=claude-opus-5-5; Fable unavailable per the writer gate).

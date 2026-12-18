@@ -1,0 +1,60 @@
+diff --git a/qubes/app.py b/qubes/app.py
+index f1c806e9e..1b3b1fd7a 100644
+--- a/qubes/app.py
++++ b/qubes/app.py
+@@ -839,7 +839,7 @@ def __getitem__(self, key):
+             return self._dict[key]
+ 
+         if isinstance(key, str):
+-            for vm in self:
++            for vm in self._dict.values():
+                 if vm.name == key:
+                     return vm
+             raise KeyError(key)
+@@ -869,7 +869,10 @@ def __delitem__(self, key):
+             self._recent_dispids[getattr(vm, "dispid")] = int(time.monotonic())
+ 
+     def __contains__(self, key):
+-        return any((key in (vm, vm.qid, vm.name, vm.uuid)) for vm in self)
++        return any(
++            (key in (vm, vm.qid, vm.name, vm.uuid))
++            for vm in self._dict.values()
++        )
+ 
+     def __len__(self):
+         return len(self._dict)
+diff --git a/qubes/tests/app.py b/qubes/tests/app.py
+index 1b66fe222..c4c70248a 100644
+--- a/qubes/tests/app.py
++++ b/qubes/tests/app.py
+@@ -231,6 +231,30 @@ def test_008_delitem(self):
+             self.app, "domain-delete", kwargs={"vm": self.testvm2}
+         )
+ 
++    def test_009_getitem_contains_by_name(self):
++        self.vms.add(self.testvm2)
++        self.vms.add(self.testvm1)
++
++        for vm in (self.testvm1, self.testvm2):
++            self.assertIs(self.vms[vm.name], vm)
++            self.assertIn(vm.name, self.vms)
++            self.assertIn(vm.qid, self.vms)
++            self.assertIn(vm, self.vms)
++        self.assertNotIn("testvm3", self.vms)
++        with self.assertRaises(KeyError):
++            self.vms["testvm3"]
++
++    def test_010_getitem_contains_without_sorting(self):
++        self.vms.add(self.testvm2)
++        self.vms.add(self.testvm1)
++
++        with mock.patch.object(
++            qubes.tests.init.TestVM, "__lt__", side_effect=AssertionError
++        ):
++            self.assertIs(self.vms["testvm1"], self.testvm1)
++            self.assertIn("testvm1", self.vms)
++            self.assertNotIn("testvm3", self.vms)
++
+     def test_100_get_new_unused_qid(self):
+         self.vms.add(self.testvm1)
+         self.vms.add(self.testvm2)

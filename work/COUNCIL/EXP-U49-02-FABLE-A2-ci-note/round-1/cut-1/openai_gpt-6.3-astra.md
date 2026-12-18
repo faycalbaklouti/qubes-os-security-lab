@@ -1,0 +1,7 @@
+DELETE " before it installed anything" because the next sentence says the install script never ran.
+REPLACE "The CI runner couldn't resolve the registry's download host while it pulled" WITH "The runner couldn't resolve the registry's download host while pulling" because the preceding sentence establishes the CI context.
+REPLACE "Afterwards the same script ran outside CI, in that image. It installed that pipeline's packages with no error" WITH "Outside CI, the same script then installed that pipeline's packages successfully in the same image" because one sentence covers the environment and result.
+REPLACE "The scripts there say in their first lines where these runs differ from CI." WITH "The script headers explain how these runs differ from CI." because the headers identify where to find the differences.
+REPLACE "The repro job is allowed to fail. It also failed in the last pipeline on `main`." WITH "The repro job, allowed to fail, also failed in the last pipeline on `main`." because both facts concern the same job.
+REPLACE "the CI build logs of the branch and `main`" WITH "CI build logs for the branch and `main`" because the shorter wording identifies both builds.
+REPLACE "holds the CI check of 17 Dec 2026: excerpts of four CI job logs, its scripts, and its build and install logs." WITH "holds the CI check scripts, excerpts from four CI job logs, and build and install logs." because the directory name already gives the date.

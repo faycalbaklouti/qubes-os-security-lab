@@ -41,3 +41,27 @@ skills loaded: qubes-submission-council, qubes-description-quality, clear-human-
 - aws3: SSH connection timed out twice (about 04:37Z and 04:42Z); /srv/e2e/u49f not checked and not removed; outstanding.
 - SUMMARY.md and STATUS written last.
 
+
+## Resume: CI failure on QubesOS/qubes-zfs#5 (17 Dec 23:44Z-, lane SG-EXP-U49-02, anthropic/claude-opus-5-5)
+
+skills loaded: qubes-description-quality, clear-human-communication (sections 0-3), qubes-code-quality guide references/repos/qubes-zfs.md 2026-12-17T23:58Z
+model: PI_PROVIDER=anthropic PI_MODEL=claude-opus-5-5; writer gate .fable.state up, anthropic/claude-opus-5-5
+host: qubes-lab-aws2 boot_id e8ad5338-df7d-4ce8-b79d-67546ebeb636; aws3 and aws4 SSH timed out at 23:47Z, so all runs are on aws2
+
+- Pipeline 3215604896 (ref pr-5, sha f019b256 = fepitre-bot merge of f84a0cfc into b6b27b0): jobs are public on the GitLab API, traces through /-/jobs/<id>/raw.
+- r4.3:install:host-fc41 (job 19099541445, runner Ramen (kvm), 48 s): failed in before_script at `docker pull registry.gitlab.com/qubesos/docker-images/host-fc41:latest`: "dial tcp: lookup cdn.registry.gitlab-static.net: no such host" for blob sha256:d6d5204c...0e0e. gitlab-installv2 never ran.
+- r4.3:repro:host-fc41 (allowed to fail): "At least one package ... is not reproducible"; main's pipeline 3151904848 (4 Dec) failed its repro job too, while its install job passed (runner bleuet-vm).
+- Image pulled on aws2 at 23:52Z: host-fc41 config d6d5204c (the blob the runner couldn't fetch), digest sha256:5087f906..., created 2026-11-24; qubes-builder-fedora b647bd1a, created 2026-11-24. Same images as on 4 Dec.
+- Install stage on the CI's own build artifacts (job 19099541444 archive, sha256 a56f4158...): gitlab-installv2 from qubes-continuous-integration 47b178b8 with qubes-builderv2 a2cc57b2: 16 packages from @commandline, 228 installed, Complete!, exit 0 (ci5/install-ci-pr5.log).
+- Same-builder builds of main b6b27b0 and PR head f84a0cfc started 23:55Z (ci5/run-builds.sh; private sq 0.33 behind bin/sq, shadow-0600 builder image 3f7724dd).
+- Builds outside CI (aws2, qubes-builderv2 a2cc57b2, CI scripts 47b178b8, builder image 3f7724dd = CI's b647bd1a with /etc/shadow 0600, private sq 0.33 behind bin/sq): main b6b27b0 CI-BUILD-OK 00:00:12Z, PR head f84a0cfc CI-BUILD-OK 00:04:25Z with "Patch #0 (zfs-import-skip-udev-excluded-devices.patch)"; 16 binary RPMs each.
+- First install run (23:52Z) on the unmodified host-fc41 image: the executor's `sudo mkdir` prefix failed (PAM, this host's AppArmor and mode-0000 /etc/shadow), which also skipped `set -o pipefail`; dnf still ended Complete!. Not counted; superseded.
+- Install runs on host-fc41 with /etc/shadow 0600 (run image f0fb800e, parent d6d5204c), 00:05-00:07Z: CI artifacts, main, PR head: each "Installing: 228 packages", 16 from @commandline, Complete!, exit 0 with pipefail set.
+- libzfs.so.7.0.0 DM_UDEV_DISABLE_DISK_RULES_FLAG count: CI PR package 1, local PR 1, local main 0.
+- main's 4 Dec CI install job 18636788354 (runner Bleuet): same image digest sha256:5087f906..., 228 packages, Complete!; same dkms kernel-headers message. Repro jobs of both pipelines: only python3-pyzfs differs (diffoscope headers).
+- Texts: tracker-note-ci.md and the proof README paragraph, written from facts-ci.md (Claude Opus 5.5). Council EXP-U49-02-FABLE-A2-ci-note rounds 1 and 2 (prose, cut and reader), openai/gpt-6.3-astra in all 8 calls, both clean; RESPONSES.md in both rounds.
+- style-check: README --kind issue 0 failures 1 WARN (S6 model line); tracker note --kind comment 0 failures 1 WARN (title heading).
+- Proof folder update staged in proof-for-publish/ (README + build/ci-2026-12-17/, 12 files), check-ignore clean, scrub scan clean, no signed URL parameters. Internal copies: ci-2026-12-17/build-19099541444-artifacts.zip (sha256 a56f4158...), run-files-unscrubbed.tgz.
+- No CI rerun as of 00:2xZ (pipeline 3215604896 still the latest for pr-5). No pr-revision, no comment, no queue item.
+- aws3 /srv/e2e/u49f: SSH timed out again at 00:07Z; not removed.
+- aws2 cleanup: removed tag localhost/sg-u49-qubes-builder-fedora (image 3f7724dd kept for other lanes' tags), derived host-fc41 image already gone, scratch ci5 down to 13 MB.

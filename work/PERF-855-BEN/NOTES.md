@@ -186,3 +186,16 @@ removals. Re-run: on aws `LAB_SPARE_NIC=1 LAB_EXTRA_PCI=1 bash /srv/e2e/p855/scr
   the new PR, target set from the PR's done marker).
 
 - 2026-12-17T23:49:33Z skills loaded: qubes-submission-council, qubes-description-quality, clear-human-communication (Claude Opus 5.5, resume for the carried-commit check). Result: 67641c4c = fe4b39ea, 6c1e80b6 != 47888e0f (verbatim patch-id 4d59a944 vs c1f0d541, the rebase conflict fix); items unchanged; proposal in SUMMARY.md; evidence checks/carry-check-20261217T2345Z.txt.
+
+## Resume, 18 Dec 00:09Z: the orchestrator's carried-commit decision of 17 Dec 23:53Z (Claude Opus 5.5)
+- 2026-12-18T00:09Z skills loaded: qubes-submission-council, qubes-description-quality, qubes-code-quality, clear-human-communication
+- guide read: qubes-core-admin 2026-12-18T00:09Z (section 5 Commits; precedent for crediting another author's commit: a4fa1adb
+  "Based on marmarek's commit 4edb42c1 under the same name.")
+- model: anthropic/claude-opus-5-5 (PI_MODEL=claude-opus-5-5)
+- git ls-remote at 2026-12-18T00:09Z: QubesOS/qubes-core-admin main fb2b66d8 (the item's base), refs/pull/855/head e9da89d7 (unchanged).
+- Replaying ben's 47888e0f onto 67641c4c (scratch worktree, removed): CONFLICT in qubes/ext/pci.py, 3 conflict hunks in 2
+  places: the available-device loop (main: listDevices("pci")) and the attached-device block (main: UnknownDevice
+  branch and `yield dev, {}`). The reply's "one conflict" was imprecise; the new texts name the two places, not a count.
+- 2026-12-18T00:28Z done: series rebuilt (dff244b4 "Cache PCI devices" ours; head 1e010a23, tree d6eadb98),
+  bundle 8c77e7d0, reply council round 2 clean (reply 87b70c92, body 269aae2b, commit message in dff244b4), proof folder
+  and both items updated, RESPONSES.md written for shape round 4 and body round 3, hold markers noted.

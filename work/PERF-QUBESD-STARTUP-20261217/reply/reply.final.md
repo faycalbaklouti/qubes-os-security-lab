@@ -1,6 +1,6 @@
 > please check if VM classes `__lt__` is slow and how to fix it
 
-`__lt__` itself isn't slow, but qubesd calls it far too often. NEW_PR_URL removes most of those calls. Name lookups and `in` checks on `app.domains` each sort all qubes. Loading qubes.xml needs about ten such lookups per qube. With 316 qubes, the PR cuts `QubesVM.__lt__` calls per load from 1,187,865 to 390,285, mostly from loops over all qubes. Both now scan the dict instead of sorting.
+`__lt__` itself isn't slow, but qubesd calls it far too often. https://github.com/QubesOS/qubes-core-admin/pull/1046 removes most of those calls. Name lookups and `in` checks on `app.domains` each sort all qubes. Loading qubes.xml needs about ten such lookups per qube. With 316 qubes, the PR cuts `QubesVM.__lt__` calls per load from 1,187,865 to 390,285, mostly from loops over all qubes. Both now scan the dict instead of sorting.
 
 I timed qubesd restarts until the Admin API answered (nested R4.4, medians of 40 runs per arm). With 316 qubes it went from 2860 to 2415 ms, and with 116 qubes from 1221 to 1149 ms. On bare metal, loading qubes.xml with 316 qubes went from 2541 to 2015 ms. Method and all samples: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/94c5b085c7a2613e994dd4f1113365515f67957c/proofs/QubesOS__qubes-core-admin__qubesd-startup/README.md
 

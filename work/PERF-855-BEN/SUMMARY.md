@@ -1,5 +1,107 @@
 # SUMMARY: PERF-855-BEN (ben-grande's requests on QubesOS/qubes-core-admin#855, 16-17 Dec 2026)
 
+## Resume, 18 Dec 00:09-00:28 UTC: the carried-commit decision applied (Claude Opus 5.5)
+
+I applied the orchestrator's decision of 17 Dec 23:53Z (ORCHESTRATOR-DECISIONS.md) and updated both items in place. Ben's
+"Cache libvirt device nodes" is carried unchanged, "Cache PCI devices" is now our commit crediting his 47888e0f, and the
+tree is still d6eadb98. Nothing was posted or pushed, and no lab or VM was used.
+
+### Branch and bundle (checks/carry-check-20261218.txt)
+
+| | before | now |
+|---|---|---|
+| head | ff658ebabda740ffeae68329d386c070c82de1b4 | 1e010a238a14e1192e7716482938b9e97b01a1ca |
+| tree | d6eadb989b99e0d3e7f2784daaeaf1605f21d5c7 | the same |
+| bundle sha256 | 99d9d504... | 8c77e7d0b9bf8b4974d895f9a4c8995f221c87179b338f18f8d15e8356a15d42 |
+
+- 0b038c43 and 67641c4c keep their ids. 67641c4c matches ben's fe4b39ea on refs/pull/855/head e9da89d7: author name,
+  email and date, message bytes (sha256 6c2fea6e...) and verbatim patch-id 91d72953 are identical. fe4b39ea isn't an
+  ancestor of main fb2b66d8 (git ls-remote and merge-base, 00:18 UTC).
+- "Cache PCI devices" is dff244b47234118d67b0dff752fe5b5b496aa0d9. Author and committer are faycalbaklouti. Its tree
+  (67f40f4c) and verbatim patch-id (4d59a944) are those of the shape-reviewed 6c1e80b6. Its message is ben's subject and
+  body byte for byte (sha256 81944dd0..., as in 47888e0f) plus the paragraph "Based on Ben Grande's commit 47888e0f under
+  the same name in QubesOS/qubes-core-admin#855, rebased onto main. The rebase resolved conflicts with later changes to the
+  listDevices("pci") loop and the UnknownDevice branch." That form comes from the repository (a4fa1adb). No Co-authored-by.
+- The eight later commits were re-created with `git commit-tree`: same trees, messages, author names, emails and dates,
+  committer date 18 Dec 00:15 UTC. `git range-diff` shows only 0003 changed (author and message).
+  `git diff --shortstat` against main is still 7 files, +293/-54.
+- Replaying 47888e0f onto 67641c4c conflicts in qubes/ext/pci.py with 3 hunks in 2 places (main's `listDevices("pci")`
+  loop, and the attached-device block with its `UnknownDevice` branch). So the texts name the places instead of "one
+  conflict".
+- A fresh repository holding only main fb2b66d8 fetched the bundle: `refs/heads/device-listing-caches` at 1e010a23, tree
+  d6eadb98, 11 commits, 1 by Ben Grande. Built in tmp/qubes-core-admin on aws2 (branch perf855-qpr5, worktree tmp/wt-qpr5;
+  perf855-qpr4 still points at ff658eba).
+- No code changed, so the tests and the benchmark weren't re-run, and there was no new shape round (decision).
+
+### Texts
+
+- Reply (reply-qubes/reply.final.md, sha256 87b70c92172970c7ef71bb25693f8c770ac54ee3c1448ddc5874a0c6950f2126). "I resolved
+  one conflict ...", "Otherwise your diffs are unchanged.", "The rebased commits are unsigned." and the re-sign question
+  were replaced. The new sentences say that "Cache libvirt device nodes" is unchanged, with ben as author and us as the
+  signing committer, and that "Cache PCI devices" conflicted with main in those two places, so it's ours and its message
+  credits 47888e0f. They end with the question "Do you want to be the author of "Cache PCI devices" again?" (D0 T4: a
+  question, not an offer). Round 2 also took 10 shortening cuts elsewhere in the reply.
+- PR body (pr-qubes/body.final.md, sha256 269aae2b5642d7e4dc4a6a683dd48a1cad8b68d336d57a3944785c7d825e747e). The
+  decision didn't name it, but its sentence "Ben, your two rebased commits have new IDs and need your signature." became
+  false, so I cut it. Round 2 took 9 more cuts. Where a cut said "detach succeeds", I restored "the detach is accepted",
+  because the unplug doesn't complete on that system, on main too (proof README). The title is unchanged.
+- Proof folder 855-r44. In the README I changed rows 0002 and 0003, the signing paragraph, the unit-test sentence ("every
+  commit of ours" stopped being true once 0003 became ours), the files list and the disclosure. The patches were
+  regenerated: 0001-0002 are byte-identical, 0003 changed in author and message, and 0004-0011 changed only in their From
+  line. commits.txt maps old ids to new ones, with trees. review/ adds shape round 4 and the commit-message review.
+  check-ignore matches none of the new files.
+- Old versions of the bundle, body, reply, both item files, the proof README and the patches are in
+  superseded/carry-20261218/ on the lab host.
+
+### Councils
+
+- PERF-855-BEN-qubespr-reply round 2 (reply, cut-only + reader, GPT 6.3 Astra): RESULT clean, 0 open reader points. It
+  took three artifacts: the reply, the message of "Cache PCI devices" and the PR body. The body council had used rounds
+  1-3, and the decision allowed one round. RESPONSES.md answers every point; the plan is in PLAN.md (section
+  "Carried-commit decision"). If the orchestrator prefers the body cut in a granted round 4 of PERF-855-BEN-qubespr-body,
+  the input is body.final.md as it is now.
+- PERF-855-BEN-qubespr round 4 (shape, run by the orchestrator, ship) had no RESPONSES.md. I wrote one: all 7 points are
+  non-blocking, with no change.
+- PERF-855-BEN-qubespr-body round 3 (clean) had no RESPONSES.md either. I wrote one, dated 18 Dec, from the 17 Dec files:
+  its cut text was the body byte for byte (c18d8692).
+
+### style-check (checks/qubes-pr-carry-20261218.txt): 0 FAIL everywhere, every WARN answered
+
+- commit-msg dff244b4: 0 WARN.
+- shape on 1e010a23: the same 4 WARN as on the shape-reviewed tree (size, same-stmt, old-tests, private), answered in the
+  17 Dec 14:21 section. The tree is the same.
+- comment (the reply): 1 WARN, S6 on the semicolon of the disclosure line, the parenthesised form the rule prescribes.
+- pr-body: 11 WARN. Ten are the ones answered on 17 Dec. The new one is W12 on the round-2 cut "qubesd scans running
+  qubes' libvirt XML for each device's frontend.", the council's text. Rewording it would need another round, and it
+  reads clearly.
+- proof README (--kind issue): 24 WARN (25 before), long sentences and identifier density in the method text, as before.
+
+### Items (both keep "priority": "maintainer")
+
+- items/PERF-855-BEN-qubespr.json: carried_commits {"67641c4c74c74816b06538a052631bf1d5bc5c68":
+  "fe4b39ea34aaa0253c4ad8a160cd2ed35e53024f"}, carried_from "QubesOS/qubes-core-admin#855". Also updated: head_commit and
+  commit (1e010a23), commits (new ids), bundle_sha256, bundle_requires, reviewed_body_sha256 and
+  pr_body_sha256_before_placeholders (269aae2b), signing, council (prose, shape, commit_message), models (one key per
+  step), notes and style_check. tree_hash, planned, title, base and branch are unchanged.
+- items/PERF-855-BEN-qubespr-reply.json: planned_sha256 (87b70c92), council_last_round (round 2), facts, models, notes and
+  style_check were updated. depends_on and the target note are unchanged.
+- Hold markers: a lane note is appended to both (a first append wrote literal "\n" and was repaired at once; the
+  orchestrator's text is intact). The orchestrator lifts them.
+
+### Models, per step (this resume; every assistant message in this session is anthropic/claude-opus-5-5)
+
+| Step | Model |
+|---|---|
+| conflict replay, re-authoring, commit message, rebuild, bundle, carry check | Claude Opus 5.5 (anthropic/claude-opus-5-5) |
+| reply sentences, body cut, facts, plan, RESPONSES of the three rounds, proof README, commits.txt, items, this summary | Claude Opus 5.5 |
+| cut and reader of the reply, the commit message and the body (reply council round 2) | GPT 6.3 Astra (openai/gpt-6.3-astra) |
+| Gemini | none |
+
+### Host state
+
+aws2 holds scratch in /srv/lanes/PERF-855-BEN/carry (about 0.5 MB), the worktree tmp/wt-qpr5 (5 MB) and the carry-check
+repository. The scratch worktree for the conflict replay is removed. No VM, lab or package swap was used.
+
 ## Resume, 17 Dec 23:39-23:50 UTC: carried-commit check for PERF-855-BEN-qubespr (Claude Opus 5.5)
 
 Only one of ben-grande's two rebased commits can be carried, so I stopped as the note asks. Nothing else changed:

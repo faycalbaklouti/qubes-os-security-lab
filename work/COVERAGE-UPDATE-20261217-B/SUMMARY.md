@@ -2,7 +2,7 @@
 
 Internal lane note. R = `/srv/qubes-lab/runs/completion-20261212` on the lab host. I edited both files in place, each after a backup next to it. Nothing was published, posted, mailed or queued. These are internal records, so no style-check was run.
 
-Backups: `R/COVERAGE-GAPS-20261217/PLAN.md.before-COVERAGE-UPDATE-20261217-B` and `R/SUBMISSION-GAP-20261217/TABLE.md.before-COVERAGE-UPDATE-20261217-B`. Before the upload, both live files had the md5 of their backups (1cc7c72b..., 5f3cad44...), so no other lane's edit was overwritten. After the upload, PLAN.md is e0538b19... and TABLE.md d9d6b1fc.... No row was deleted: PLAN.md keeps all 98 section 1 rows and gains 3 repository lines, 1 hardware line and 6 follow-up lines; TABLE.md gains 7 rows. Every table keeps one column count throughout (checked).
+Backups: `R/COVERAGE-GAPS-20261217/PLAN.md.before-COVERAGE-UPDATE-20261217-B` and `R/SUBMISSION-GAP-20261217/TABLE.md.before-COVERAGE-UPDATE-20261217-B`. Before the upload, both live files had the md5 of their backups (1cc7c72b..., 5f3cad44...), so no other lane's edit was overwritten. After the last upload (00:25Z), PLAN.md is 947e5b9c... and TABLE.md d9d6b1fc... (unchanged since 23:18Z); both match my working copies. No row was deleted: PLAN.md keeps all 98 section 1 rows and gains 3 repository lines, 1 hardware line and 6 follow-up lines; TABLE.md gains 7 rows. Every table keeps one column count throughout (checked).
 
 ## PLAN.md (coverage map)
 
@@ -21,7 +21,7 @@ No section 1 row changed its rating, so the counts stay covered 96, hardware-onl
 | Row 6 | evidence and gap: ENTRY-XEN FINDING-02 `bug:low` (Claude ver2), FINDING-03 duplicate; the tracker note isn't published | `ENTRY-XEN-20261217-ver2/SUMMARY.md`, `ENTRY-XEN-F02-WRITER-20261217/STATUS`, `ORCHESTRATOR-DECISIONS.md`, `proof-for-publish/xen__xenstored__r44-releasedomain-watch/` |
 | Row 10 | evidence: LX-01 verdict; gntdev overflow also on the stock kernel. Gap: EXP-U69-01 mailed 19:42Z, follow-up 22:41Z | `ENTRY-UPDATES-20261217-ver/STATUS`, `LEFTOVER-XFAM-20261217/SUMMARY.md`, `JUDGE-QUEUE/done/EXP-U69-netback-zc-mail.md`, `JUDGE-QUEUE/done/EXP-U69-netback-zc-addendum.md` |
 | Row 11 | gap (00:05Z): the USB/IP checks couldn't run on amd1bm (no BMC virtual USB device). The xHCI passthrough reset the host 2 of 2 times, as in qubes-issues#8322, so the hardware-only reason stays valid | `HW-AMD1BM-20261217/SUMMARY.md` (check 4), STATUS done |
-| Rows 1, 3, 5 (00:05Z) | gap cells rewritten with the finder's AMD results; no longer hardware-only, waiting for the verifier | `HW-AMD1BM-20261217/SUMMARY.md` (checks 1 to 3c), proof-for-publish/ (5 folders) |
+| Rows 1, 3, 5 (00:05Z, verifier added 00:25Z) | gap cells rewritten with the AMD results, confirmed across families. The AMD parts of rows 1, 3 and 5 are done; row 5 stays hardware-only for the Intel hybrid CPU | `HW-AMD1BM-20261217/SUMMARY.md` (checks 1 to 3c), proof-for-publish/ (5 folders) |
 | Row 15 | evidence: ENTRY-QREXEC chain, 0 findings | `ENTRY-QREXEC-20261217{,-ver}/SUMMARY.md` |
 | Row 18 | evidence: ENTRY-ADMINAPI (L1 `sec:low`, #11423; L2 refuted; O2, O3) and ENTRY-VMDATA (F1, L1, N1). Gap names #11423 | `ENTRY-ADMINAPI-20261217-ver/SUMMARY.md`, `ENTRY-VMDATA-20261217{,-ver}/SUMMARY.md`, `JUDGE-QUEUE/done/ENTRY-L1-WRITER-20261217.md`, GitHub #11423 |
 | Row 22 | evidence: `mic.py` note confirmed `bug:low` | `LEFTOVER-XFAM-20261217/SUMMARY.md` |
@@ -41,7 +41,7 @@ No section 1 row changed its rating, so the counts stay covered 96, hardware-onl
 | Section 2.1 | Rating column now has the five ratings with the old label in brackets; 2 lines added (`qubes-template-kicksecure`, `qubes-template-whonix`); totals note | `COVERAGE-A1-UNLISTED-20261217/SUMMARY.md` (proposed lines and mapping), `-ver/SUMMARY.md` (confirmed) |
 | Section 2.2 | same mapping; `anon-connection-wizard` added; the two former gaps are cloned; 23:15 paragraph with the mapping, the clones and the refresh run | as above; aws `ls /srv/qubes-lab/repos` (263 git dirs), `scripts/refresh_repos.sh` (find over every git dir), `R/UPSTREAM-DELTA/20261217T2206Z` |
 | Section 3 | note: row 33 covered, all EXP-U36 items have a verdict | row 33 |
-| Section 3.1 | row 5 note; new line for rows 1, 3 and 11 (amd1bm down, so not hardware-only) | `HW-AMD1BM-20261217/NOTES.md` |
+| Section 3.1 | row 5 note; new line for rows 1, 3 and 11 (first written as "amd1bm down", corrected at 00:05Z and 00:25Z with the finder and verifier results) | `HW-AMD1BM-20261217/NOTES.md` |
 | Section 5 | 23:15 state: 6.6 and 6.1 item closed, EXP-U67-01, EXP-U70-ver STATUS reason, clones and refresh | rows 1, 4, 97; `EXP-U70-ver/STATUS` |
 | Section 6 | method bullet for this update | - |
 | Section 7 | Status column of all six chains rewritten with results and model counts; ENTRY-XEN's verifier switch and the family caveat for FINDING-01 and LEAD-01; new table of six follow-up lanes | the chains' SUMMARY.md and STATUS on aws; aws2 transcript counts (table below) |
@@ -102,14 +102,14 @@ First lines on GitHub (anonymous API, 23:1x UTC):
 | JQ-MAIL-XEN-U69-ADD-20261217 | Opus 5.5 19 | done |
 | EXP-U67-ver | Opus 143, GPT 6.3 Astra 38, Opus 5 (ai-gateway-anthropic), last 22:58Z, 4 transcript files | no STATUS |
 | EXP-U67-01-MAIL-COUNCIL-20261217 | Opus 6, last 15:23Z | no STATUS, process alive |
-| HW-AMD1BM-20261217 / -ver | Opus 246 / Gemini Neon (started 00:01Z) | done 00:02Z / running |
+| HW-AMD1BM-20261217 / -ver | Opus 246 / Gemini Neon 39 | done 00:02Z / done 00:22Z |
 
-## Still running at 23:15 UTC
+## Lanes watched after 23:15 UTC
 
-A monitor checks the STATUS files every 10 minutes until 02:12 UTC at the latest.
+A monitor checked the STATUS files every 10 minutes from 23:12Z, and all of them were done at 00:22Z, before the 3-hour cap. Nothing is left running for this update.
 
 - ENTRY-GUI-AUDIO-20261217-ver (Gemini verifier of the GUI and audio group) stalled in empty fallback turns and got STATUS `blocked: superseded` at 23:30Z. Its replacement, ENTRY-GUI-AUDIO-20261217-ver2 (Gemini 4 Neon, 34 messages), was done at 23:52Z: every lead and note is confirmed, with no security impact. This verification is source only, while the finder's L1 and L3 ran live. Applied to rows 34, 36, 42 and 43 and to section 7 at 23:55Z.
-- HW-AMD1BM-20261217 (Opus, 246 messages) was done at 00:02Z. It ran all four checks on amd1bm. Lazy FPU leaks on Zen 5, and eager-fpu=1 removes the leak with no measured cost. XTF is clean on SVM and NPT. The XSA-538 bounds test fails on 4.19.6-7 and passes on 4.19.6-9. Both MSI-X bugs (EXP-U55-01 and -02, already mailed) reproduce on bare metal. Row 11's USB/IP checks couldn't run, because the host has no BMC virtual USB device. Its xHCI passthrough resets match qubes-issues#8322. There is no new security issue and nothing was queued. Five proof folders wait in its lane dir. Rows 1, 3, 5 and 11 and section 3.1 were updated at 00:05Z: the AMD parts of rows 1, 3 and 5 are no longer hardware-only and wait for the verifier, and row 11 stays hardware-only. Its verifier, HW-AMD1BM-20261217-ver (Gemini 4 Neon), started at 00:01Z and is running.
+- HW-AMD1BM-20261217 (Opus, 246 messages) was done at 00:02Z. It ran all four checks on amd1bm. Lazy FPU leaks on Zen 5, and eager-fpu=1 removes the leak with no measured cost. XTF is clean on SVM and NPT. The XSA-538 bounds test fails on 4.19.6-7 and passes on 4.19.6-9. Both MSI-X bugs (EXP-U55-01 and -02, already mailed) reproduce on bare metal. Row 11's USB/IP checks couldn't run, because the host has no BMC virtual USB device. Its xHCI passthrough resets match qubes-issues#8322. There is no new security issue and nothing was queued. Five proof folders wait in its lane dir. Rows 1, 3, 5 and 11 and section 3.1 were updated at 00:05Z: the AMD parts of rows 1, 3 and 5 are no longer hardware-only and wait for the verifier, and row 11 stays hardware-only. Its verifier, HW-AMD1BM-20261217-ver (Gemini 4 Neon, 39 messages, with its own live runs on amd1bm), was done at 00:22Z and confirmed every check. Check 1 duplicates #11369 and advisory 77. The MSI-X results duplicate our 17 Dec mails, and the bare-metal race arm has only the resets against a clean control, no serial crash trace. Check 4 is `bug:mid`, reliability, as in #8322. It queued nothing. The rows were updated at 00:25Z.
 - COVERAGE-A1-UNLISTED-20261217-ver was already done when this lane started, and its result is applied.
 
 ## Points for the orchestrator

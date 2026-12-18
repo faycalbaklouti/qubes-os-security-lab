@@ -239,3 +239,31 @@ Texts (options):
 2. Everything in the PR body: rejected, it mixes the conversation with the description (marmarek, 15 Dec).
 3. One comment per point: rejected, five comments at once for one request is noise; ben asked for the reply in one place.
 Writer: prose_writer.py (writer gate model) for both; one cut-only round each (council --kind prose and --kind reply).
+
+
+## Carried-commit decision of 17 Dec 23:53Z: plan, 18 Dec 00:09Z UTC (Claude Opus 5.5)
+
+Problem: ben's rebased "Cache PCI devices" can't be carried under his name, because the rebase's conflict fixes make its
+diff differ from his 47888e0f. The orchestrator decided: carry only "Cache libvirt device nodes" (67641c4c = fe4b39ea),
+make the PCI commit ours with a line crediting his, keep the tree d6eadb98. Four of our texts say otherwise today.
+
+1. Commit "Cache PCI devices": author and committer faycalbaklouti, tree 67f40f4c unchanged, ben's subject and body
+   byte for byte, plus one paragraph in the repository's own form (a4fa1adb: "Based on marmarek's commit 4edb42c1
+   under the same name."): his 47888e0f on #855 and the two places of conflict. No Co-authored-by (decision). The
+   eight commits after it are re-created with the same trees, messages and authors. No new shape round (decision).
+2. Reply: "I resolved one conflict ...", "Otherwise your diffs are unchanged.", "The rebased commits are unsigned." and
+   the re-sign question go. Instead: the libvirt commit is unchanged, with ben as author and us as signing committer;
+   the PCI commit conflicted with main in two places, so it's ours and credits 47888e0f; one direct question whether
+   he wants to be its author again (D0 T4: ask with a question, never an offer).
+3. PR body, not named in the decision but now false: "Ben, your two rebased commits have new IDs and need your
+   signature." Options: (a) cut that sentence; (b) replace it with the authorship facts; (c) leave it. Choice: (a).
+   The body is for the package maintainer (D2.1, marmarek 15 Dec), the reply carries the authorship for ben, and
+   (b) would repeat it; (c) posts a false claim.
+4. Proof README (our tracker, no council): rows 0002 and 0003, "so they carry no signature", the disclosure line;
+   patches regenerated from the new branch; a commit map (old id, new id, tree) because the logs name the old ids.
+
+Review: the body council used its three rounds, and council.py needs an orchestrator grant for a fourth. The decision
+asks for one cut-only + reader round on the reply, so that round (PERF-855-BEN-qubespr-reply round 2) takes the three
+texts this decision changes as three artifacts: the reply, the new commit message and the body with the cut. A cut
+of ben's subject or body is never applied: they are his words. If the orchestrator wants the body reviewed in a granted
+round 4 of PERF-855-BEN-qubespr-body instead, the inputs are the same files.

@@ -11,8 +11,8 @@ and of a block device listing with about 50 block devices on separate USB device
 | Commit | Author | What it does |
 |---|---|---|
 | 0001 vm/adminvm: add the virt_mode property | ours | read-only `virt_mode` "pv" for dom0, as Ben asked |
-| 0002 Cache libvirt device nodes | Ben Grande | his commit, rebased onto main unchanged |
-| 0003 Cache PCI devices | Ben Grande | his commit, rebased onto main; one conflict with main's `listDevices("pci")` loop and `UnknownDevice` branch resolved |
+| 0002 Cache libvirt device nodes | Ben Grande | his fe4b39ea from #855, rebased onto main unchanged; we sign it as committer |
+| 0003 Cache PCI devices | ours, based on Ben's 47888e0f | his commit rebased onto main, with the conflicts against main's `listDevices("pci")` loop and `UnknownDevice` branch resolved; the message keeps his subject and body and credits his commit |
 | 0004 ext/pci: keep the PCI device caches in step with qubes | ours | drop a qube's cached list on attach, detach and shutdown; cache only complete lists; clear on qubes-close; drop the PVH check; live `frontend_domain` again |
 | 0005 ext/pci: keep only the node XML of a PCI device | ours | the cached device keeps its node XML string, not the libvirt node object |
 | 0006 tests: cover the PCI device caches | ours | unit tests |
@@ -23,8 +23,11 @@ and of a block device listing with about 50 block devices on separate USB device
 | 0011 tests: check PCI attachments after restarts | ours | integration test |
 
 Ben's two block commits ("EXPERIMENTAL Filter block devices to avoid XMLDesc", "Cache block devices") are left out, as
-he asked: 0008 replaces them. The rebase gave his two commits new ids, so they carry no signature. The patches are in
-[patches/](patches/).
+he asked: 0008 replaces them. Rebasing gave his two PCI commits new ids and dropped his signatures. 0002 is otherwise
+unchanged, so it keeps him as author, and we sign it as committer. 0003 differs from his 47888e0f by the conflict fixes,
+so it is our commit, and its message credits his. The patches are in [patches/](patches/). The logs in `unit/` name the
+commit ids from before 18 Dec, when 0003 became our commit. [commits.txt](commits.txt) maps them to the ids on the
+branch, and no commit's tree changed.
 
 ## Results
 
@@ -140,7 +143,7 @@ chained comparison, which Python reads as `attached == device and device in ...`
 `QUBES_TEST_PCIDEV`. The new test checks with `assertIn` and `assertNotIn` instead and doesn't touch the helper.
 
 Unit tests and lint ran in the CI container (`unit/`, `method/unit-qubes.sh`). The device and adminvm modules pass at
-every commit of ours. At Ben's "Cache PCI devices" four existing PCI tests fail: the test framework's leak check finds
+every commit except 0003, "Cache PCI devices". There four existing PCI tests fail: the test framework's leak check finds
 qubes of a closed app kept alive by the new caches, and the PVH check hides the qube of `test_001_list_attached`, which
 has the default mode. The next commit fixes both (`unit/modules-per-commit.log`). The new tests fail on main, pass on
 the branch, and fail again with the three fixes reverted (`unit/three-arms.log`). The whole suite has the same 103 failing tests
@@ -183,6 +186,7 @@ attach ("pci devices cannot be attached manually", `qubes/devices.py`), so every
   `summary-all.txt`).
 - [unit/](unit/): unit and lint logs.
 - [patches/](patches/): the eleven commits.
+- [commits.txt](commits.txt): the commit ids before and after 18 Dec, with their trees.
 - [review/](review/): the reviews of the plan, the patches and the tree, with the answers to each point.
 
-Written with AI assistance: Ben Grande wrote "Cache libvirt device nodes" and "Cache PCI devices", Claude Fable 5.1 (anthropic/claude-fable-5-1) wrote the block listing commit and its tests on 16 Dec, Claude Opus 5.5 (anthropic/claude-opus-5-5) rebased Ben's two commits, moved the block commits onto this branch, wrote the other commits, set up the R4.4 system, ran the benchmarks, the integration and unit tests and the PVH check, and wrote this page, and GPT 6.3 Astra (openai/gpt-6.3-astra) reviewed the plan, the patches and the tree's shape; no Gemini model took part and nothing was checked by hand.
+Written with AI assistance: Ben Grande wrote "Cache libvirt device nodes" and "Cache PCI devices", Claude Fable 5.1 (anthropic/claude-fable-5-1) wrote the block listing commit and its tests on 16 Dec, Claude Opus 5.5 (anthropic/claude-opus-5-5) rebased Ben's two commits, resolved the conflicts in "Cache PCI devices" and wrote its credit paragraph, moved the block commits onto this branch, wrote the other commits, set up the R4.4 system, ran the benchmarks, the integration and unit tests and the PVH check, and wrote this page, and GPT 6.3 Astra (openai/gpt-6.3-astra) reviewed the plan, the patches, the tree's shape and that credit paragraph; no Gemini model took part and nothing was checked by hand.

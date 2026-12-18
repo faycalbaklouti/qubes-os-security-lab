@@ -104,3 +104,68 @@ Hold on EXP-U49-02-FABLE-A2-pr: the bundled commit dc8cd5ff still ended with `Fi
 Checks: checks/style-commit-msg-11424.txt (0 failures, 0 warnings; INFO only) and checks/style-shape-11424.txt (0 failures, 0 warnings, tree 9ace9833, same result as the shape check before). Nothing changed in the code, the PR body or the title, so no new council or shape round was needed; the shape review of tree 9ace9833 still applies.
 
 Models for this step: commit message fill, bundle rebuild, checks and item update, Claude Opus 5.5 (this session's only model, PI_MODEL=claude-opus-5-5).
+
+
+## CI failure on QubesOS/qubes-zfs#5 (17-18 Dec, lane SG-EXP-U49-02, Claude Opus 5.5)
+
+The install job failed before it installed anything, and our change isn't the cause. Nobody has rerun the pipeline yet (GitLab API at 00:23Z on 18 Dec). In pipeline [3215604896](https://gitlab.com/QubesOS/qubes-zfs/-/pipelines/3215604896) the runner "Ramen (kvm)" couldn't resolve `cdn.registry.gitlab-static.net` while it pulled the `host-fc41` image, so CI's install script never ran. Nothing changes on the PR. I queued no pr-revision and posted no comment. A maintainer can rerun the failed jobs.
+
+All runs were on aws2, because aws3 and aws4 timed out on SSH (23:47Z, and aws3 again at 00:07Z). The lane files are in R/EXP-U49-02-FABLE-A2/ on the lab host.
+
+| Run | Result |
+|---|---|
+| CI install job [19099541445](https://gitlab.com/QubesOS/qubes-zfs/-/jobs/19099541445), public log | `docker pull` failed after 48 s: "dial tcp: lookup cdn.registry.gitlab-static.net: no such host" |
+| CI's `gitlab-installv2` on that pipeline's own packages (build job 19099541444), CI's image | 228 packages, `Complete!`, exit 0 |
+| Same builder outside CI (qubes-builderv2 a2cc57b, CI scripts 47b178b), PR head f84a0cfc | build passed with `Patch #0` applied; install: 228 packages, `Complete!`, exit 0 |
+| Same builder outside CI, `main` b6b27b0 | build passed; install: 228 packages, `Complete!`, exit 0 |
+| main's last pipeline [3151904848](https://gitlab.com/QubesOS/qubes-zfs/-/pipelines/3151904848), 4 Dec | install passed with the same image digest (`sha256:5087f906...`); repro failed with the same "not reproducible" line as the PR's |
+
+The installed PR packages carry the fix: `libzfs.so.7.0.0` holds `DM_UDEV_DISABLE_DISK_RULES_FLAG` once in the CI-built and locally built PR packages, and not in main's.
+
+The runs outside CI differ from CI in three places: podman behind the docker API socket, the builder and `host-fc41` images with `/etc/shadow` at mode 0600 (this host's AppArmor profile breaks `sudo` on a mode-0000 file), and Ubuntu's sq 0.33 behind a wrapper for the source signature check. A first install run on the unmodified image hit that `sudo` error, which also skipped `set -o pipefail`. So its exit code didn't reflect dnf, and I don't count it. The three install runs in the table used the 0600 image, where the executor's command runs as it does in CI.
+
+### Files (lab host, R/EXP-U49-02-FABLE-A2/)
+
+| File | What it is |
+|---|---|
+| `tracker-note-ci.md` | the tracker note: what failed, the evidence, and the tracker edit |
+| `proof-for-publish/QubesOS__qubes-zfs__zpool-import-qube-volumes/` | the published proof folder plus `build/ci-2026-12-17/` (12 files) and three README edits; the judge republishes it |
+| `README.diff` | the README change against the published page |
+| `facts-ci.md` | the fact list both texts were written from, with each fact placed |
+| `ci-2026-12-17/build-19099541444-artifacts.zip` | internal copy of CI's build artifacts (74 MB, sha256 a56f41584c3cc0059b39fc3e77decf83c3bb56c3cdd19f252c24b7a4c6a1f70d); GitLab deletes them one day after the run; not for publishing |
+| `checks/style-proof-readme-ci.txt`, `checks/style-tracker-note-ci.txt` | style-check outputs |
+| `council-logs/council-ci-note-r1.log`, `council-logs/council-ci-note-r2.log` | the council run logs |
+| `ci-2026-12-17/run-files-unscrubbed.tgz` | the run logs and scripts as they ran, before the scrub, and the four raw CI job logs; not for publishing |
+
+### Checks
+
+| Check | Result |
+|---|---|
+| style-check `--kind issue` on the updated proof README | 0 failures, 1 warning |
+| style-check `--kind comment` on the tracker note | 0 failures, 1 warning |
+| `git -C /srv/qubes-lab/tracker check-ignore --no-index` on the 12 new paths and the README | nothing ignored |
+| scrub scan of the new files | no host names, lane IDs, lane paths, boot IDs or signed URL parameters; the only addresses are 127.0.0.1 and a version string |
+
+The README warning is S6 on the `Models used:` line. As before, the checker allows model names only on that one line, and splitting it would drop models the page must list. The tracker note warning is "headings in a comment": the note's title is a heading because the note is a tracker file, like the earlier `CLOSE-11414/tracker-note.md`, not a GitHub comment.
+
+### Council
+
+| Item | Round | Critic and reader (answering model) | Result |
+|---|---|---|---|
+| EXP-U49-02-FABLE-A2-ci-note (tracker note, proof-page lines) | 1 | openai/gpt-6.3-astra, all four calls | clean, 7 + 12 cuts |
+| EXP-U49-02-FABLE-A2-ci-note | 2 (last) | openai/gpt-6.3-astra, all four calls | clean, 3 + 6 cuts |
+
+Each round's `RESPONSES.md` answers every cut and reader point. They're in `/srv/lanes/council/EXP-U49-02-FABLE-A2-ci-note/round-N/` on aws2 and in `R/COUNCIL/EXP-U49-02-FABLE-A2-ci-note/round-N/` on the lab host. After round 1 I added one fact to both texts, at the second reader's question: in both repro runs only `python3-pyzfs` differed. Round 2 reviewed it. Each round rejected one cut, to the published half of the `build/` item in the proof page's "Files" list, because that text isn't part of this edit. Each round kept one skimmed sentence, "The script headers explain the differences from CI.", because it qualifies "in the same image".
+
+### Not done
+
+- `/srv/e2e/u49f` on aws3 (3.8 GiB, left by the earlier lane) still isn't removed: aws3 timed out on SSH at 23:47Z and 00:07Z.
+
+### Model record for this resume
+
+| Step | Model |
+|---|---|
+| CI investigation, the reproduction scripts, builds and installs, the evidence files, the tracker note, the proof-page edit, this summary | Claude Opus 5.5 (`anthropic/claude-opus-5-5`, the session's only model: `PI_MODEL=claude-opus-5-5`) |
+| Council prose rounds 1 and 2 on the tracker note and the proof-page lines (cut and reader) | GPT 6.3 Astra (`openai/gpt-6.3-astra`, the answering model in all eight calls of rounds 1 and 2) |
+
+No new queue item: the PR text and commit don't change, and the earlier items stay as posted. The proof folder update is for the judge to publish. On aws2 I removed my builder image tag and the build scratch (13 MB of logs and scripts are left in `ci5/`).

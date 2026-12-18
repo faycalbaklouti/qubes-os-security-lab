@@ -92,6 +92,8 @@ The qubes in the logs have role names, such as `untrusted-lvm` and `test-vm`.
 
 The PR branch and `main` were built for host-fc41 with the repository's CI scripts, using qubes-builderv2 12fc331 and qubes-continuous-integration 47b178b. `build/ci-build.sh` runs them. The PR's tree is 9ace9833c825f3f210bc1726018041f86e544196. The builds used commit 75034550, which has the same tree. Its message was reworded later. `patch/0001-Skip-qube-volumes-in-zpool-import.patch` holds the commit as it is sent, and its hash changes when it is signed. `main` is b6b27b0ea413. The patch applies as `Patch #0`, and no compiler warning names the patched file (`build/ci-build-pr.log`). The sha256 of every RPM that was installed is in `logs/final2-seq.log` and in the two install logs. Without libudev the patched file doesn't compile, so the check can't drop out of a build unnoticed (`build/cc-check.log`).
 
+On 17 Dec 2026, the PR's first CI pipeline failed in its install job ([3215604896](https://gitlab.com/QubesOS/qubes-zfs/-/pipelines/3215604896)). The runner couldn't resolve the registry's download host while pulling the `host-fc41` image, so the install script never ran (`build/ci-2026-12-17/ci-jobs.txt`). Outside CI, the same script then installed that pipeline's packages in the same image (`build/ci-2026-12-17/install-ci-artifacts.log`). With that day's CI scripts and builder, the PR branch and `main` also built and installed. The script headers explain the differences from CI. The repro job, allowed to fail, also failed in the last pipeline on `main`. In both runs, only `python3-pyzfs` differed.
+
 ## Not covered
 
 Real hardware wasn't tested, because the test system ran in a VM with QEMU disks. So NVMe, md and multipath devices weren't covered. Root on ZFS wasn't tested either: every pool in the tests was created for the tests, after dom0 was installed.
@@ -102,12 +104,12 @@ A device-mapper table reloaded read-only wasn't tested. The change event of such
 
 - `logs/`: the dom0 logs of the three arms and the checks around them, numbered in the order they ran. `logs/dom0/` has the package updates.
 - `scripts/`: the scripts that produced them. `06-arm.sh` runs an arm.
-- `build/`: the CI build logs of the branch and `main`, the build script, and the compile check without libudev.
+- `build/`: the CI build logs of the branch and `main`, the build script, and the compile check without libudev. `build/ci-2026-12-17/` holds the CI check scripts, excerpts from four CI job logs, and build and install logs.
 - `patch/`: the OpenZFS patch that the PR adds, and the PR's commit as a patch.
 - `verification/logs/` and `verification/scripts/`: the issue's reproduction and the runs listed above.
 
 ## Models
 
-Models used: finding by Claude Fable 5.2, Gemini 4 Neon and Gemini 4 Carbon, verification and the reproduction in the issue by Claude Opus 5.5, the first version of the patch by Claude Opus 5.5, the patch as sent, its builds and the compile check by Claude Fable 5.2, review of the patch by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5, with a third critic set up as Claude Fable 5.2 in the first two rounds, which didn't record the answering model, test runs by Claude Opus 5.5, with one read of the build results by Claude Fable 5.1, the issue text, the PR text, the commit message and this page by Claude Opus 5.5, review of the issue text by Gemini 4 Carbon, GPT 6.3 Astra and Gemini 4 Neon, and review of the PR text by GPT 6.3 Astra and Gemini 4 Neon, with a third critic in one round that answered as Claude Opus 5.5, the same model as the author.
+Models used: finding by Claude Fable 5.2, Gemini 4 Neon and Gemini 4 Carbon, verification and the reproduction in the issue by Claude Opus 5.5, the first version of the patch by Claude Opus 5.5, the patch as sent, its builds and the compile check by Claude Fable 5.2, review of the patch by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5, with a third critic set up as Claude Fable 5.2 in the first two rounds, which didn't record the answering model, test runs by Claude Opus 5.5, with one read of the build results by Claude Fable 5.1, the CI check of 17 December by Claude Opus 5.5, the issue text, the PR text, the commit message and this page by Claude Opus 5.5, review of the issue text by Gemini 4 Carbon, GPT 6.3 Astra and Gemini 4 Neon, and review of the PR text by GPT 6.3 Astra and Gemini 4 Neon, with a third critic in one round that answered as Claude Opus 5.5, the same model as the author, and review of the CI check's text by GPT 6.3 Astra.
 
 Written with AI assistance.
