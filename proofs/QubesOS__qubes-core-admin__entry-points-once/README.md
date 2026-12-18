@@ -4,7 +4,7 @@ ben-grande asked on [QubesOS/qubes-core-admin#1046](https://github.com/QubesOS/q
 for more changes that speed up the start of qubesd, each in its own pull request. On
 [#855](https://github.com/QubesOS/qubes-core-admin/pull/855#issuecomment-7837492022) he agreed that reading the
 installed packages' entry points once is worth it if it saves about 0.1 s. This page holds the measurements, the change
-and its tests.
+and its tests. The pull request is [QubesOS/qubes-core-admin#1050](https://github.com/QubesOS/qubes-core-admin/pull/1050).
 
 ## Result
 

@@ -48,7 +48,7 @@ If you use Anti Evil Maid, reseal your secret after a kernel or Xen update, as t
 | Keys and login | 11 [Split-GPG trust](#11-split-gpg-check-who-your-vault-trusts)<br>23.1 [Split-GPG2 signing subkeys](#231-split-gpg2-a-client-can-get-signatures-from-an-rsa-signing-subkey-without-a-prompt)<br>17.3 [YubiKey login](#173-yubikey-login-an-empty-or-malformed-key-file-unlocks-without-the-yubikey) |
 | PCI and USB devices | 14.1 [USB keyboard rule](#141-the-installer-allows-a-usb-keyboard-for-dom0-although-you-unticked-the-box)<br>16.1 [PCI devices hidden at boot](#161-only-the-last-rdqubeshide_pci-option-hides-devices)<br>17.1 [`permissive=False`](#171-the-pci-options-permissivefalse-and-no-strict-resetfalse-switch-the-option-on)<br>18.7 [USB detach](#187-usb-detach-reporting-success-after-a-failure) |
 | Storage | 25.2a [LVM devices file after an upgrade](#252a-lvm-devices-file-after-an-in-place-upgrade-from-r42)<br>25.2b [LVM devices file on a Btrfs install](#252b-lvm-devices-file-on-a-btrfs-install-with-an-lvm-pool-added-later) |
-| Templates | 20 [Arch Linux pacman key](#20-arch-linux-template-the-pacman-master-secret-key-is-in-the-published-image)<br>24.4 [Devuan 6](#244-devuan-6-template-unlocked-passwords-and-mount-options) |
+| Templates | 20 [Arch Linux pacman key](#20-arch-linux-template-the-pacman-master-secret-key-is-in-the-published-image)<br>26 [Arch Linux updates stop at xorg-server 26.1](#26-arch-linux-template-updates-stop-at-xorg-server-2610-4)<br>24.4 [Devuan 6](#244-devuan-6-template-unlocked-passwords-and-mount-options) |
 | Whonix | 16.2 [`onion-grater` profiles](#162-optional-onion-grater-profiles-show-onion-events-to-other-workstations)<br>18.8 [Gateway settings](#188-whonix-gateway-settings)<br>19 [`status-files` permissions](#19-whonix-18-and-kicksecure-permissions-of-the-status-files-directory)<br>23.2 [Time zone](#232-whonix-qubes-can-read-the-time-zone-of-dom0) |
 | Windows qubes | 17.4 [`qubes.OpenURL` and `qubes.OpenInVM`](#174-windows-qubes-qubesopenurl-and-qubesopeninvm-can-start-programs)<br>25.3 [Changing the net qube of a running HVM](#253-changing-the-net-qube-of-a-running-hvm) |
 | Mirage firewall | 23.3 [Mirage in front of an OpenBSD net qube](#233-mirage-firewall-in-front-of-an-openbsd-net-qube-drop-rules-by-host-name-fail-open)<br>24.6 [OpenBSD 7.6 as the net qube of Mirage](#246-openbsd-76-as-the-net-qube-of-a-mirage-firewall-dns-answers-refused) |
@@ -2796,8 +2796,60 @@ On the calling system, remove the `deny` lines you added. On the receiving syste
 
 PR [qubes-core-qrexec#263](https://github.com/QubesOS/qubes-core-qrexec/pull/263) is open. It answers the user report [qubes-issues#10914](https://github.com/QubesOS/qubes-issues/issues/10914).
 
+## 26. Arch Linux template: updates stop at xorg-server 26.1.0-4
+
+Both pacman and the Qubes updater stop before installing anything in the community Arch Linux template. This started on 18 December 2026 with Arch's xorg-server 26.1.0-4, which provides newer X ABI versions than `qubes-vm-gui` 4.3.21-1 accepts. The template still works. Proof, from bare-metal Qubes OS 4.3.2: [record](../proofs/QubesOS__qubes-gui-agent-linux__archlinux-xorg-26-abi/README.md).
+
+### Am I affected?
+
+Run this in the Arch Linux template. It updates the template unless the dependency check fails:
+
+```sh
+sudo pacman -Syu
+```
+
+You are affected if it stops with these three `breaks dependency` lines:
+
+```text
+:: installing xorg-server (26.1.0-4) breaks dependency 'X-ABI-VIDEODRV_VERSION<=25.2' required by qubes-vm-gui
+:: installing xorg-server (26.1.0-4) breaks dependency 'X-ABI-XINPUT_VERSION<=24.4' required by qubes-vm-gui
+:: installing xorg-server (26.1.0-4) breaks dependency 'X-ABI-EXTENSION_VERSION=10.0' required by qubes-vm-gui
+```
+
+A template never updated since installation prints three `unable to satisfy dependency ... required by qubes-vm-gui` lines instead.
+
+### Workaround
+
+In the template, add this line under `[options]` in `/etc/pacman.conf`:
+
+```text
+IgnorePkg = xorg-server xorg-server-common xf86-input-libinput
+```
+
+Rerun `sudo pacman -Syu` or the Qubes updater. In the live test both completed, and after a restart Xorg 21.1.26 loaded both Qubes modules and a terminal opened. If you hold only the two server packages, pacman stops with `xf86-input-libinput-1.5.0-3 and xorg-server-21.1.26-1 are in conflict (X-ABI-XINPUT_VERSION<26)`.
+
+The test used a template up to date on 17 December, not a never-updated one. Held packages stay at their installed versions (21.1.26-1 and 1.5.0-1 in the test) and get no fixes. Use this temporarily. It worked on 18 December 2026, but later Arch updates may require the new X server.
+
+### Verify
+
+`sudo pacman -Syu` completes. In the test it printed these three warnings:
+
+```text
+warning: xf86-input-libinput: ignoring package upgrade (1.5.0-1 => 1.5.0-3)
+warning: xorg-server: ignoring package upgrade (21.1.26-1 => 26.1.0-4)
+warning: xorg-server-common: ignoring package upgrade (21.1.26-1 => 26.1.0-4)
+```
+
+### Undo
+
+Remove the `IgnorePkg` line and run `sudo pacman -Syu`. If the same dependency errors return, the R4.3 repository still lacks a fixed `qubes-vm-gui`. Put the line back. Removing the line once a fixed package is out was not tested: the R4.3 repositories had none on 18 December 2026.
+
+### Permanent fix
+
+Issue [qubes-issues#11425](https://github.com/QubesOS/qubes-issues/issues/11425) is open. PR [qubes-gui-agent-linux#282](https://github.com/QubesOS/qubes-gui-agent-linux/pull/282) is open and targets `main`. In the test, a build of `release4.3` with it updated the template to xorg-server 26.1.0-4, and the GUI kept working. R4.3 still needs that change on `release4.3` and a rebuilt package in its repository.
+
 ---
 
-Models used: text and undo tests by Claude Fable 5.2, revisions by Claude Opus 5.5 and Claude Fable 5.1, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, findings and patches by the models named in the linked records. The boot tests in section 15 and the lines about them by Claude Opus 5.5, reviewed by GPT 6.3 Astra.
+Models used: text and undo tests by Claude Fable 5.2, revisions by Claude Opus 5.5 and Claude Fable 5.1, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, findings and patches by the models named in the linked records. The boot tests in section 15 and the lines about them by Claude Opus 5.5, reviewed by GPT 6.3 Astra. Section 26 by Claude Opus 5.5 from its linked record, reviewed by GPT 6.3 Astra.
 
 Written with AI assistance.

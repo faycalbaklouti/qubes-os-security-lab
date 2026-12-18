@@ -99,6 +99,12 @@ Two reports joined the [advisory index][advisories], and advisory 77 gained resu
 
 The Xen security team got a private report: an x86 PV guest can crash Xen with a grant-table cache flush that runs past the end of its page. For Qubes OS this is a denial of service ([proof][proof-gnttab-flush]).
 
+The [audit of input diversion in dom0][input-div] asked whether a qube can divert keyboard or pointer input from the window you meant. A second model family checked the window managers and dom0 tools. The audit confirmed two `bug:low` findings and no security issue there. New qube windows bypass Xfce's opt-in focus stealing prevention in three cases. The device attachment prompt reads device names as markup. No second model family checked the GUI daemon or Xorg findings, so the page lists them without details and claims no impact.
+
+Since 18 December, pacman and the Qubes updater stop before installing anything in the community Arch Linux template, because Arch's xorg-server 26.1.0-4 provides newer X ABI versions than `qubes-vm-gui` accepts. The audit reported it as [#11425][i11425], and [WORKAROUNDS.md §26][w-26] has the tested workaround. In the test, a build of `release4.3` with the open pull request [qubes-gui-agent-linux#282][pr-qubes-gui-agent-linux-282] fixed the update, and the GUI kept working ([test record][proof-arch-xorg]).
+
+[qubes-core-admin#1048][pr-qubes-core-admin-1048] adds the regression test marmarek requested on [qubes-linux-kernel#1438][pr-qubes-linux-kernel-1438], the fix for Whonix qubes that shut down without warning. On one bare-metal Qubes OS 4.3.2 machine, the test failed in all five runs on each of the kernels 7.3.9-1 and 6.18.66-2, and passed in all five with the fix ([test record][proof-gnttab-integ]).
+
 ### 17 December 2026
 
 Qubes fixed rank 9, a qube covering its own title bar and colored frame, with [QSB-132][qsb-132]. marmarek merged our pull request [qubes-gui-daemon#193][pr-qubes-gui-daemon-193], and `qubes-gui-daemon` 4.3.21 has the fix. On 18 December it was still only in the R4.3 testing repositories.
@@ -544,6 +550,7 @@ On this page, "dual review" means a hostile review by `claude-fable-5-2` and `ge
 [w-21]: advisories/WORKAROUNDS.md#21-user-created-sys-dns-qube-13749--no-template-edit-vpn-drop-ins-50-sys-dns-fail-closed--50-vpn-fail-closed
 [w-22]: advisories/WORKAROUNDS.md#22-third-party-wyng-encrypted-backups-wyng-backup--wyng-util-qubes-plaintext-archive-swap-self-check
 [w-25]: advisories/WORKAROUNDS.md#25-self-checks-for-the-14-december-findings
+[w-26]: advisories/WORKAROUNDS.md#26-arch-linux-template-updates-stop-at-xorg-server-2610-4
 [w-181]: advisories/WORKAROUNDS.md#181-hvm-qubes-and-the-xen-io-apic-crash
 [w-182]: advisories/WORKAROUNDS.md#182-a-qube-hiding-its-name-and-three-sides-of-its-window-frame-p4-01
 [w-183]: advisories/WORKAROUNDS.md#183-optional-emulated-devices-of-hvm-qubes
@@ -570,6 +577,7 @@ On this page, "dual review" means a hostile review by `claude-fable-5-2` and `ge
 [i11422]: https://github.com/QubesOS/qubes-issues/issues/11422
 [i11423]: https://github.com/QubesOS/qubes-issues/issues/11423
 [i11424]: https://github.com/QubesOS/qubes-issues/issues/11424
+[i11425]: https://github.com/QubesOS/qubes-issues/issues/11425
 [i11354]: https://github.com/QubesOS/qubes-issues/issues/11354
 [i11356]: https://github.com/QubesOS/qubes-issues/issues/11356
 [i11357]: https://github.com/QubesOS/qubes-issues/issues/11357
@@ -628,6 +636,7 @@ On this page, "dual review" means a hostile review by `claude-fable-5-2` and `ge
 [pr-qubes-core-admin-1032]: https://github.com/QubesOS/qubes-core-admin/pull/1032
 [pr-qubes-core-admin-1036]: https://github.com/QubesOS/qubes-core-admin/pull/1036
 [pr-qubes-core-admin-1042]: https://github.com/QubesOS/qubes-core-admin/pull/1042
+[pr-qubes-core-admin-1048]: https://github.com/QubesOS/qubes-core-admin/pull/1048
 [pr-qubes-core-admin-addon-whonix-32]: https://github.com/QubesOS/qubes-core-admin-addon-whonix/pull/32
 [pr-qubes-core-admin-client-545]: https://github.com/QubesOS/qubes-core-admin-client/pull/545
 [pr-qubes-core-admin-linux-251]: https://github.com/QubesOS/qubes-core-admin-linux/pull/251
@@ -650,6 +659,7 @@ On this page, "dual review" means a hostile review by `claude-fable-5-2` and `ge
 [pr-qubes-doc-1787]: https://github.com/QubesOS/qubes-doc/pull/1787
 [pr-qubes-doc-1788]: https://github.com/QubesOS/qubes-doc/pull/1788
 [pr-qubes-fwupd-12]: https://github.com/QubesOS/qubes-fwupd/pull/12
+[pr-qubes-gui-agent-linux-282]: https://github.com/QubesOS/qubes-gui-agent-linux/pull/282
 [pr-qubes-gui-agent-windows-15]: https://github.com/QubesOS/qubes-gui-agent-windows/pull/15
 [pr-qubes-gui-agent-windows-16]: https://github.com/QubesOS/qubes-gui-agent-windows/pull/16
 [pr-qubes-gui-daemon-193]: https://github.com/QubesOS/qubes-gui-daemon/pull/193
@@ -769,6 +779,7 @@ On this page, "dual review" means a hostile review by `claude-fable-5-2` and `ge
 
 <!-- Proofs and screenshots -->
 [proof-adv20]: proofs/advisory-20-remotevm-dispvm-live-verdicts/README.md
+[proof-arch-xorg]: proofs/QubesOS__qubes-gui-agent-linux__archlinux-xorg-26-abi/README.md
 [proof-btrfs-lvm]: proofs/QubesOS__qubes-issues__btrfs-lvm-devices-file/README.md
 [proof-copy-out]: proofs/QubesOS__qubes-builderv2__copy-out-isolation/README.md
 [proof-devuan-mail]: proofs/waterfish__allinone__mail-series/README.md
@@ -778,6 +789,7 @@ On this page, "dual review" means a hostile review by `claude-fable-5-2` and `ge
 [proof-extra-rpm-keys]: proofs/QubesOS__qubes-release-anaconda__extra-rpm-keys/README.md
 [proof-gnttab]: proofs/QubesOS__qubes-linux-kernel__gnttab-deferred-count/README.md
 [proof-gnttab-flush]: proofs/xenproject__xen__gnttab-cache-flush-page-overrun/README.md
+[proof-gnttab-integ]: proofs/QubesOS__qubes-core-admin__gnttab-deferred-integ-test/README.md
 [proof-host-git]: proofs/QubesOS__qubes-builderv2__host-git-config/README.md
 [proof-hvm-netvm]: proofs/QubesOS__qubes-core-admin__hvm-stubdom-netvm-change-v2/README.md
 [proof-netvm-tests]: proofs/QubesOS__qubes-core-admin__netvm-change-tests/README.md
@@ -863,6 +875,7 @@ On this page, "dual review" means a hostile review by `claude-fable-5-2` and `ge
 [doc-mirage]: docs/mirage-firewall-openbsd-flip-audit.md
 [fourth-pass]: patches/fourth-pass/README.md
 [docs-folder]: docs/
+[input-div]: docs/audits/input-diversion-2026-12-18.md
 [manifest]: docs/audit-completion-and-submission-manifest-2026-12-11.md
 [manifest-late]: docs/audit-completion-and-submission-manifest-2026-12-11.md#late-12-december-to-14-december-2026
 [patches]: patches/verified/README.md

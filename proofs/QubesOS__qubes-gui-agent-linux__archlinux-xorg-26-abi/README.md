@@ -1,6 +1,6 @@
 # Arch Linux template: xorg-server 26.1.0-4 blocks updates until qubes-vm-gui is rebuilt
 
-Since 18 Dec 2026, both pacman and the Qubes updater stop before installing anything in the Arch Linux template. qubes-vm-gui 4.3.21-1 accepts only the Xorg module ABIs of xorg-server 21.1 (video driver up to 25.2, input up to 24.4, extension exactly 10.0). Arch's xorg-server 26.1.0-4 provides 28.0, 26.0 and 11.0.
+Since 18 Dec 2026, both pacman and the Qubes updater stop before installing anything in the Arch Linux template. qubes-vm-gui 4.3.21-1 accepts only the Xorg module ABIs of xorg-server 21.1 (video driver up to 25.2, input up to 24.4, extension exactly 10.0). Arch's xorg-server 26.1.0-4 provides 28.0, 26.0 and 11.0. The audit reported it as [QubesOS/qubes-issues#11425](https://github.com/QubesOS/qubes-issues/issues/11425) on 18 December 2026.
 
 Tests on Qubes OS 4.3.2 covered the failure, [QubesOS/qubes-gui-agent-linux#282](https://github.com/QubesOS/qubes-gui-agent-linux/pull/282) rebuilt for R4.3, the old package forced onto the new X server and an interim workaround.
 

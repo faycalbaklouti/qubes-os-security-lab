@@ -354,10 +354,10 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-issues#11405 | qubes-issues#11405: the test packer for the steps | see README | [README.md](QubesOS__qubes-issues__11405/README.md) |
 | QubesOS/qubes-app-linux-split-gpg2#43 | split-gpg2: key usage checks for PKSIGN and PKDECRYPT | see README | [README.md](QubesOS__qubes-app-linux-split-gpg2__43-revision/README.md) |
 | Gizooyx/qubes-os-helper#2 | Gizooyx/qubes-os-helper#2, revised: copy only the requested folder or formula from a qube | see README | [README.md](Gizooyx__qubes-os-helper__2-r2/README.md) |
-| DOCS-WORKAROUNDS | Undo steps of the workarounds page, run on Qubes OS 4.3.2 | see README | [README.md](faycalbaklouti__qubes-os-security-lab__workarounds-undo-steps/README.md) |
-| FINDINGS-EXP-U32 | dom0 acts on the contents of an SD card in a PCI card reader, and a udev rule stops that (QubesOS/qubes-issues#2055) | see README | [README.md](QubesOS__qubes-issues__2055-sd-udev/README.md) |
-| FINDINGS-EXP-U32 | dom0 did not enumerate four hot-added PCIe devices (Qubes OS 4.3.2) | see README | [README.md](QubesOS__qubes-linux-kernel__pcie-hot-add-dom0/README.md) |
-| FINDINGS-EXP-U32 | A card with 120 partitions kept udev in dom0 busy for 11 minutes in one test | see README | [README.md](QubesOS__qubes-linux-utils__udev-block-many-partitions/README.md) |
+| faycalbaklouti/qubes-os-security-lab | Undo steps of the workarounds page, run on Qubes OS 4.3.2 | see README | [README.md](faycalbaklouti__qubes-os-security-lab__workarounds-undo-steps/README.md) |
+| QubesOS/qubes-issues#2055 | dom0 acts on the contents of an SD card in a PCI card reader, and a udev rule stops that | see README | [README.md](QubesOS__qubes-issues__2055-sd-udev/README.md) |
+| QubesOS/qubes-linux-kernel | dom0 did not enumerate four hot-added PCIe devices (Qubes OS 4.3.2) | see README | [README.md](QubesOS__qubes-linux-kernel__pcie-hot-add-dom0/README.md) |
+| QubesOS/qubes-linux-utils | A card with 120 partitions kept udev in dom0 busy for 11 minutes in one test | see README | [README.md](QubesOS__qubes-linux-utils__udev-block-many-partitions/README.md) |
 | QubesOS/qubes-gui-daemon#193 | qubes-gui-daemon#193: a window in a window manager's frame keeps its frame | see README | [README.md](QubesOS__qubes-gui-daemon__193-r2/README.md) |
 | QubesOS/qubes-issues#11386 | Steps of qubes-issues#11386, run on 16 Dec 2026 | see README | [README.md](QubesOS__qubes-issues__11386-steps-20261216/README.md) |
 | QubesOS/qubes-issues#11387 | Steps of qubes-issues#11387, run on 16 Dec 2026 | see README | [README.md](QubesOS__qubes-issues__11387-steps-20261216/README.md) |
@@ -482,23 +482,23 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-app-linux-pdf-converter#67 | qvm-convert-pdf: archiving originals from another filesystem (proof for the revised PR) | see README | [README.md](QubesOS__qubes-app-linux-pdf-converter__archive-exdev-revision/README.md) |
 | mirage/shared-memory-ring#47 | mirage/shared-memory-ring#47: retest of the #45 and #46 cases | see README | [README.md](mirage__shared-memory-ring__47-retest/README.md) |
 | v4l2loopback/v4l2loopback#685 | v4l2loopback: reading a frame whose bytesused exceeds its buffer (PR #685) | see README | [README.md](v4l2loopback__v4l2loopback__685/README.md) |
-| FINDINGS-EXP-U58 | SecureDrop export: a drive label with " at " sends the export to the wrong place | see README | [README.md](freedomofpress__securedrop-client__export-drive-label-with-at/README.md) |
-| FINDINGS-EXP-U58 | SecureDrop Inbox against a hostile server: three minor bugs, four known gaps, and the checks that held | see README | [README.md](freedomofpress__securedrop-client__hostile-server-sync/README.md) |
-| FINDINGS-EXP-U58 | SecureDrop Workstation, live checks of 15 December 2026: admin qubes, preloaded viewers, the updater window, and two repeats | see README | [README.md](freedomofpress__securedrop-workstation__live-checks-2026-12-15/README.md) |
-| FINDINGS-EXP-U58 | SecureDrop sd-viewer: `.sd-export` files default to the export tool | see README | [README.md](freedomofpress__securedrop-workstation__sd-viewer-export-file-type/README.md) |
+| freedomofpress/securedrop-client | SecureDrop export: a drive label with " at " sends the export to the wrong place | see README | [README.md](freedomofpress__securedrop-client__export-drive-label-with-at/README.md) |
+| freedomofpress/securedrop-client | SecureDrop Inbox against a hostile server: three minor bugs, four known gaps, and the checks that held | see README | [README.md](freedomofpress__securedrop-client__hostile-server-sync/README.md) |
+| freedomofpress/securedrop-workstation | SecureDrop Workstation, live checks of 15 December 2026: admin qubes, preloaded viewers, the updater window, and two repeats | see README | [README.md](freedomofpress__securedrop-workstation__live-checks-2026-12-15/README.md) |
+| freedomofpress/securedrop-workstation | SecureDrop sd-viewer: `.sd-export` files default to the export tool | see README | [README.md](freedomofpress__securedrop-workstation__sd-viewer-export-file-type/README.md) |
 | QubesOS/qubes-core-agent-linux#716 | QubesOS/qubes-core-agent-linux#716: why the pull request was withdrawn | see README | [README.md](QubesOS__qubes-core-agent-linux__716-withdraw/README.md) |
 | QubesOS/qubes-core-qrexec#261 | QubesOS/qubes-core-qrexec#261: long qrexec requests, why the pull request was withdrawn | see README | [README.md](QubesOS__qubes-core-qrexec__261-v3/README.md) |
 | QubesOS/qubes-core-admin#1006 | QubesOS/qubes-core-admin#1006: why it was withdrawn, and the open cases | see README | [README.md](QubesOS__qubes-core-admin__1006-withdraw/README.md) |
-| FINDINGS-EXP-U52-A2 | Qubes Air: direct calls to the transport service on the relay, test record for two reports | see README | [README.md](slchris__qubes-air__direct-transport-calls/README.md) |
+| slchris/qubes-air | Qubes Air: direct calls to the transport service on the relay, test record for two reports | see README | [README.md](slchris__qubes-air__direct-transport-calls/README.md) |
 | Whonix/Whonix-Installer#5 | Whonix/Whonix-Installer#5: end-to-end test of the reworked branch on Windows 11 | see README | [README.md](Whonix__Whonix-Installer__5__rework/README.md) |
 | mirage/mirage-net-xen#128 | mirage-net-xen ring harness against shared-memory-ring main (#47) | see README | [README.md](mirage__mirage-net-xen__128-ring47-rerun/README.md) |
 | QubesOS/qubes-gui-daemon#193 | qubes-gui-daemon#193: withdraw the window when the qube unmaps it | see README | [README.md](QubesOS__qubes-gui-daemon__193-r4/README.md) |
 | QubesOS/qubes-app-linux-split-ssh#3 | split-ssh keys in a Fedora vault lose their option-file limits | see README | [README.md](QubesOS__qubes-app-linux-split-ssh__3-r3/README.md) |
-| FINDINGS-EXP-U48-A2 | Anti Evil Maid on Qubes OS 4.3.2 with an emulated TPM 2.0 | see README | [README.md](QubesOS__qubes-antievilmaid__tpm2-walkthrough/README.md) |
-| FINDINGS-EXP-U48-A2 | fwupd `update-heads` with forged metadata from the UpdateVM, on Qubes OS 4.3.2 | see README | [README.md](fwupd__fwupd__update-heads-e2e/README.md) |
-| FINDINGS-EXP-U48-A2 | Heads booting an installed Qubes OS 4.3.2: owner setup, tamper cases, a kernel update and the ISO check | see README | [README.md](linuxboot__heads__qubes-432-e2e/README.md) |
+| QubesOS/qubes-antievilmaid | Anti Evil Maid on Qubes OS 4.3.2 with an emulated TPM 2.0 | see README | [README.md](QubesOS__qubes-antievilmaid__tpm2-walkthrough/README.md) |
+| fwupd/fwupd | fwupd `update-heads` with forged metadata from the UpdateVM, on Qubes OS 4.3.2 | see README | [README.md](fwupd__fwupd__update-heads-e2e/README.md) |
+| linuxboot/heads | Heads booting an installed Qubes OS 4.3.2: owner setup, tamper cases, a kernel update and the ISO check | see README | [README.md](linuxboot__heads__qubes-432-e2e/README.md) |
 | QubesOS/qubes-app-linux-usb-proxy#65 | qubes-app-linux-usb-proxy#65: what the attachment cache misses, and a review of the cache commits | see README | [README.md](QubesOS__qubes-app-linux-usb-proxy__65-cache-review/README.md) |
-| FINDINGS-EXP-U65 | KDE Plasma in dom0: the qrexec prompt, qube title bars and titles, the lock screen | see README | [README.md](QubesOS__qubes-desktop-linux-kde__kde-plasma-dom0-checks/README.md) |
+| QubesOS/qubes-desktop-linux-kde | KDE Plasma in dom0: the qrexec prompt, qube title bars and titles, the lock screen | see README | [README.md](QubesOS__qubes-desktop-linux-kde__kde-plasma-dom0-checks/README.md) |
 | xenproject/win-pv-drivers | xenvbd: the `sector-size` change under Driver Verifier | see README | [README.md](xenproject__xenvbd__sector-size-and-sg-bounds/README.md) |
 | win-pv-devel@lists.xenproject.org | xenvbd: a block backend can read Windows guest memory by raising `sector-size` on a connected disk | see README | [README.md](xenproject__xenvbd__live-sector-size-memory-leak/README.md) |
 | QubesOS/qubes-ansible | qubes-ansible: the proxy strategy runs plays in an existing `disp-mgmt-<target>` qube | see README | [README.md](QubesOS__qubes-ansible__unique-mgmt-dispvm/README.md) |
@@ -523,7 +523,7 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-issues | privcmd ioeventfd on a PV dom0 maps a guest page over a dom0 RAM page (qubes-dev kernel): two independent runs | see README | [README.md](QubesOS__linux-next__privcmd-pv-ioreq-alias-combined/README.md) |
 | QubesOS/qubes-gui-daemon#201 | qubes-gui-daemon#201 on current `main`: qube popups and the xfce4-screensaver lock screen | see README | [README.md](QubesOS__qubes-gui-daemon__201-rebase/README.md) |
 | new | Xen 4.20 and earlier: an x86 PV guest can crash Xen with GNTTABOP_cache_flush | see README | [README.md](xenproject__xen__gnttab-cache-flush-page-overrun/README.md) |
-| none | Six Qubes OS behaviour checks (EXP-U36-01 to -06) run on 4.3.2 and on the R4.4 development build, each judged by a second AI model from the recorded output alone | see README | [README.md](QubesOS__EXP-U36-live-verdict/README.md) |
+| none | Six Qubes OS behaviour checks run on 4.3.2 and on the R4.4 development build, each judged by a second AI model from the recorded output alone | see README | [README.md](QubesOS__EXP-U36-live-verdict/README.md) |
 | QubesOS/qubes-app-linux-usb-proxy#65 | qubes-app-linux-usb-proxy#65: the attachment cache, updated only after attach or detach succeeds | see README | [README.md](QubesOS__qubes-app-linux-usb-proxy__65-review-17dec/README.md) |
 | security@xenproject.org | xen-netback: a zerocopy completion can wake the dealloc thread of a freed queue (proof) | see README | [README.md](torvalds__linux__xen-netback-zerocopy-teardown/README.md) |
 | QubesOS/qubes-core-admin | Integration tests for changing the net qube of a running HVM, and the netvm detach moved to property-set | see README | [README.md](QubesOS__qubes-core-admin__netvm-change-tests/README.md) |
@@ -532,15 +532,16 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | security@xenproject.org | xen-netback on Linux 6.12: the zerocopy teardown race needs bridged forwarding (proof) | see README | [README.md](torvalds__linux__xen-netback-zerocopy-teardown-6.12/README.md) |
 | QubesOS/qubes-linux-kernel#1438 | Reproducing the Xen deferred-grant race without kernel changes | see README | [README.md](QubesOS__qubes-linux-kernel__gnttab-deferred-test/README.md) |
 | QubesOS/qubes-core-admin#1044 | A default_netvm change that hits a libvirt error for one qube (QubesOS/qubes-core-admin#1044) | see README | [README.md](QubesOS__qubes-core-admin__netvm-detach-failure/README.md) |
-| EXP-U36 | Item 06 (c) rerun on the R4.4 development build: present, and it depends on journald's rate limiting | see README | [README.md](QubesOS__EXP-U36-live-verdict-06c/README.md) |
-| QubesOS/qubes-core-admin | qubesd start: look up qubes by name without sorting them | see README | [README.md](QubesOS__qubes-core-admin__qubesd-startup/README.md) |
+| none | Item 06 (c) of the six Qubes OS behaviour checks, rerun on the R4.4 development build: present, and it depends on journald's rate limiting | see README | [README.md](QubesOS__EXP-U36-live-verdict-06c/README.md) |
+| QubesOS/qubes-core-admin#1046 | qubesd start: look up qubes by name without sorting them | see README | [README.md](QubesOS__qubes-core-admin__qubesd-startup/README.md) |
 | QubesOS/qubes-core-admin | Device listing caches for qubes-core-admin #855: proof on Qubes OS R4.4 | see README | [README.md](QubesOS__qubes-core-admin__855-r44/README.md) |
 | QubesOS/qubes-core-admin#1042 | qubes-core-admin#1042: a failed firewall update no longer stops a default_netvm change | see README | [README.md](QubesOS__qubes-core-admin__1042-rule1044/README.md) |
-| QubesOS/qubes-issues | Arch Linux template: xorg-server 26.1.0-4 blocks updates until qubes-vm-gui is rebuilt | see README | [README.md](QubesOS__qubes-gui-agent-linux__archlinux-xorg-26-abi/README.md) |
-| QubesOS/qubes-core-admin | An integration test for the Xen deferred-grant race | see README | [README.md](QubesOS__qubes-core-admin__gnttab-deferred-integ-test/README.md) |
+| QubesOS/qubes-issues#11425 | Arch Linux template: xorg-server 26.1.0-4 blocks updates until qubes-vm-gui is rebuilt | see README | [README.md](QubesOS__qubes-gui-agent-linux__archlinux-xorg-26-abi/README.md) |
+| QubesOS/qubes-core-admin#1048 | An integration test for the Xen deferred-grant race | see README | [README.md](QubesOS__qubes-core-admin__gnttab-deferred-integ-test/README.md) |
 | QubesOS/qubes-core-admin#1045 | Startup cancellation from #867 on release4.3: backport test record | see README | [README.md](QubesOS__qubes-core-admin__release4.3-startup-cancellation-backport/README.md) |
 | QubesOS/qubes-core-admin#1047 | dom0's `virt_mode` follows the kernel (QubesOS/qubes-core-admin#1047) | see README | [README.md](QubesOS__qubes-core-admin__1047-virt-mode/README.md) |
-| QubesOS/qubes-core-admin | qubesd start: read each entry point group once | see README | [README.md](QubesOS__qubes-core-admin__entry-points-once/README.md) |
-| QubesOS/qubes-core-admin | qubesd start: check for netvm loops by walking up the netvm chain | see README | [README.md](QubesOS__qubes-core-admin__netvm-loop-walk/README.md) |
-| QubesOS/qubes-core-admin | qubesd start: sort qubes by a key instead of comparisons | see README | [README.md](QubesOS__qubes-core-admin__domains-sort-key/README.md) |
-| FINDINGS-INPUT-DIV-20261218 | The device attachment prompt reads device names as markup | see README | [README.md](QubesOS__qubes-desktop-linux-manager__device-attachment-prompt-markup/README.md) |
+| QubesOS/qubes-core-admin#1050 | qubesd start: read each entry point group once | see README | [README.md](QubesOS__qubes-core-admin__entry-points-once/README.md) |
+| QubesOS/qubes-core-admin#1049 | qubesd start: check for netvm loops by walking up the netvm chain | see README | [README.md](QubesOS__qubes-core-admin__netvm-loop-walk/README.md) |
+| QubesOS/qubes-core-admin#1051 | qubesd start: sort qubes by a key instead of comparisons | see README | [README.md](QubesOS__qubes-core-admin__domains-sort-key/README.md) |
+| QubesOS/qubes-desktop-linux-manager | The device attachment prompt reads device names as markup | see README | [README.md](QubesOS__qubes-desktop-linux-manager__device-attachment-prompt-markup/README.md) |
+| QubesOS/qubes-gui-daemon | Xfce in dom0: new qube windows get past focus stealing prevention | see README | [README.md](QubesOS__qubes-gui-daemon__xfwm4-focus-stealing-prevention/README.md) |

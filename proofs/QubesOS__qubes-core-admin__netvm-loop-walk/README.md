@@ -2,7 +2,8 @@
 
 ben-grande asked on [QubesOS/qubes-core-admin#1046](https://github.com/QubesOS/qubes-core-admin/pull/1046#issuecomment-7837353740)
 for more changes that speed up the start of qubesd, each in its own pull request, also where a cheap method is called
-many times. This page holds the measurements, the change and its tests.
+many times. This page holds the measurements, the change and its tests. The pull request is
+[QubesOS/qubes-core-admin#1049](https://github.com/QubesOS/qubes-core-admin/pull/1049).
 
 ## Result
 

@@ -79,7 +79,7 @@ Coverage requires a recorded component review, live tests where our lab can run 
 
 ## In progress and planned reviews
 
-- Input diversion in dom0: whether a qube can steal focus or divert keyboard or pointer input, beyond the prompt overlay of QubesOS/qubes-issues#6768. Four tracks started on 18 December, each checked by a second model family.
+- Input diversion in dom0: whether a qube can steal focus or divert keyboard or pointer input, beyond the prompt overlay of QubesOS/qubes-issues#6768. The [audit notes](audits/input-diversion-2026-12-18.md) of 18 December cover all four tracks. A second model family checked the window managers and dom0 tools. The audit confirmed two `bug:low` findings and no security issue there. The GUI daemon and Xorg tracks still lack that check, because the safety filters of both other providers declined or stopped verification.
 - We will review new code when it lands: the install-software UI ([QubesOS/qubes-manager#460](https://github.com/QubesOS/qubes-manager/issues/460)), the SR-IOV redesign in [QubesOS/qubes-core-admin#1013](https://github.com/QubesOS/qubes-core-admin/issues/1013), and a Xen preview of the whole R4.4 VirtIO stack.
 
 Written with AI assistance: Claude Opus 5.5 wrote this page from our coverage map and repository ledger, and GPT 6.3 Astra shortened and reviewed it.

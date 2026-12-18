@@ -3,7 +3,7 @@
 ben-grande asked on [QubesOS/qubes-core-admin#855](https://github.com/QubesOS/qubes-core-admin/pull/855#issuecomment-7837492022)
 for the sort key we proposed there, as its own pull request. He set one condition for dropping the extra sort in
 admin.vm.List: tests that check its order, so that it keeps working. This page holds the measurements, the change and
-its tests.
+its tests. The pull request is [QubesOS/qubes-core-admin#1051](https://github.com/QubesOS/qubes-core-admin/pull/1051).
 
 ## Result
 

@@ -1,6 +1,6 @@
 # An integration test for the Xen deferred-grant race
 
-The new test in qubes-core-admin's integration tests failed in every run on kernels without the fix from [QubesOS/qubes-linux-kernel#1438](https://github.com/QubesOS/qubes-linux-kernel/pull/1438), and passed in every run with it. All runs used one bare-metal Qubes OS 4.3.2 machine. The test ran from the RPM built from the branch, with the runner of the repository. The maintainer asked on that PR for a test in the repository.
+The new test in qubes-core-admin's integration tests failed in every run on kernels without the fix from [QubesOS/qubes-linux-kernel#1438](https://github.com/QubesOS/qubes-linux-kernel/pull/1438), and passed in every run with it. All runs used one bare-metal Qubes OS 4.3.2 machine. The test ran from the RPM built from the branch, with the runner of the repository. The maintainer asked on that PR for a test in the repository. [QubesOS/qubes-core-admin#1048](https://github.com/QubesOS/qubes-core-admin/pull/1048) adds it.
 
 | Kernel in the test qubes | Runs | Test | Warnings in the first qube | Frees with a timer run in them, per run |
 |---|---|---|---|---|
