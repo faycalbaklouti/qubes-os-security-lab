@@ -1081,3 +1081,6 @@
 - 2026-12-18 14:08 UTC posted the reply https://github.com/QubesOS/qubes-core-admin/pull/1047#discussion_r4978468207 (post_apply, verdict REV-1047-BEN-reply-default.json)
 - 2026-12-18 14:11 UTC posted the comment https://github.com/QubesOS/qubes-core-admin/pull/1046#issuecomment-7842847346 (post_apply, verdict REV-1046-BEN-20261218-reply.json)
 - 2026-12-18 21:13 UTC posted the comment https://github.com/Kicksecure/privleap/issues/11#issuecomment-7853519661 and closed https://github.com/Kicksecure/privleap/issues/11 as completed (post_apply, verdict CLOSE-PRIVLEAP11-20261218.json)
+- 2026-12-18 22:45 UTC set the body and title of https://github.com/QubesOS/qubes-issues/issues/11378 (post_apply, verdict REV-11378-MARMAREK-20261218-retag-issue.json)
+- 2026-12-18 22:45 UTC https://github.com/QubesOS/qubes-core-qrexec/pull/262: set the body and title (resubmit_apply, verdict REV-11378-MARMAREK-20261218-retag-pr262.json)
+- 2026-12-18 22:49 UTC posted the comment https://github.com/QubesOS/qubes-issues/issues/11378#issuecomment-7855558850 (post_apply, verdict REV-11378-MARMAREK-20261218-reply.json)
