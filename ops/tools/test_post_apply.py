@@ -595,12 +595,25 @@ def test_comment_edit_contradictions_refuse(env, capsys, item_over, over, msg):
     assert_released(env)
 
 
-@pytest.mark.parametrize("title, template, type_id", [
-    (ISSUE_TITLE, pa.BUG_TEMPLATE, "IT_kwDOAJvXVc4AEsbi"),
-    ("Restore fails on a long name [bug:low]", pa.MINOR_TEMPLATE, "IT_kwDOAJvXVc4AEsbi"),
-    ("Let restore skip devices [feat:mid]", pa.FEATURE_TEMPLATE, None),
+BUG_TYPE = "IT_kwDOAJvXVc4AEsbi"
+
+
+@pytest.mark.parametrize("tag, template, type_id", [
+    ("bug:low", pa.MINOR_TEMPLATE, BUG_TYPE),
+    ("bug:mid", pa.BUG_TEMPLATE, BUG_TYPE),
+    ("bug:high", pa.BUG_TEMPLATE, BUG_TYPE),
+    ("sec:low", pa.MINOR_TEMPLATE, BUG_TYPE),
+    ("sec:mid", pa.BUG_TEMPLATE, BUG_TYPE),
+    ("sec:high", pa.BUG_TEMPLATE, BUG_TYPE),
+    ("perf:low", pa.MINOR_TEMPLATE, BUG_TYPE),
+    ("perf:mid", pa.BUG_TEMPLATE, BUG_TYPE),
+    ("perf:high", pa.BUG_TEMPLATE, BUG_TYPE),
+    ("feat:low", pa.FEATURE_TEMPLATE, None),
+    ("feat:mid", pa.FEATURE_TEMPLATE, None),
+    ("feat:high", pa.FEATURE_TEMPLATE, None),
 ])
-def test_new_issue_on_qubes_issues_uses_create_issue(env, title, template, type_id):
+def test_new_issue_on_qubes_issues_uses_create_issue(env, tag, template, type_id):
+    title = "Restore fails on a long name [%s]" % tag
     env.write_item("new-issue", item_over={"title": title, "template": template}, title=title, template=template)
     assert pa.main(["T-1"]) == 0
     [inp] = env.gh.graphql

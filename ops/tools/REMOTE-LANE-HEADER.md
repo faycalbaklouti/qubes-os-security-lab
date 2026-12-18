@@ -27,7 +27,7 @@ QUEUE ITEM FORMAT FOR POSTS (added 14 Dec ~18:4x UTC; the executors post only wh
 - "comment": "target" "owner/repo#N", the text file in "planned" (it goes on the issue or PR as a top-level comment).
 - "reply": as comment plus "in_reply_to" set to the numeric id of a review comment (only for answers inside a PR review thread; anything else is a "comment").
 - "issue-edit": "target" "owner/repo#N", the new body in "planned", optional new "title".
-- "new-issue": "target" "owner/repo", "title"; on QubesOS/qubes-issues also "template" ("Bug report (Markdown template)", "Minor bug report (Markdown template)" for [bug:low], "Feature request (Markdown template)" for [feat:...]).
+- "new-issue": "target" "owner/repo", "title"; on QubesOS/qubes-issues also "template" ("Bug report (Markdown template)", "Minor bug report (Markdown template)" for [bug:low], [sec:low] or [perf:low], "Feature request (Markdown template)" for [feat:...] at any priority).
 - "new-pr": "target" "owner/repo", "title", "branch", "base", exactly one .bundle in "planned", "head_commit", "tree_hash".
 - "pr-revision" / "pr-keep" / "pr-body-edit": as the RESUBMIT templates say ("body_file", "reply_file", "branch", "base", "head_commit", "tree_hash").
 - "mail": the mail text in "planned" with To/Cc and their sources in "notes"; mail goes to the mail judge, not the executors.

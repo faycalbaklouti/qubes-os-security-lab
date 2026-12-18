@@ -48,7 +48,8 @@ CREATE_ISSUE = ("mutation($input: CreateIssueInput!) { createIssue(input: $input
 def qubes_issues_template(tag_kind, priority):
     if tag_kind == "feat":
         return FEATURE_TEMPLATE
-    if (tag_kind, priority) == ("bug", "low"):
+    # The Minor template applies P: minor, and every :low report except a feature request takes it (user, 18 Dec).
+    if priority == "low":
         return MINOR_TEMPLATE
     return BUG_TEMPLATE
 

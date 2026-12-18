@@ -55,7 +55,7 @@ For each item in your list:
    videos are full-screen captures of the real display (dom0 root window or the VM's whole framebuffer), never
    cropped window grabs or simulated GUI; a short video when the behavior is a sequence.
 8. Your own priority opinion: SUBMIT (issue+PR), ISSUE_ONLY, COMMENT_ON_EXISTING (e.g. offer a patch on an open
-   issue), or DO_NOT_SEND (with the reason from the accepted list), plus the title suffix `[<kind>:<priority>]` (BRIEF "Title suffix"), and for a QubesOS/qubes-issues issue the matching template ("Minor bug report (Markdown template)" for `:low` bugs).
+   issue), or DO_NOT_SEND (with the reason from the accepted list), plus the title suffix `[<kind>:<priority>]` (BRIEF "Title suffix"), and for a QubesOS/qubes-issues issue the matching template ("Minor bug report (Markdown template)" for every `:low` report except a feature request).
 
 Output per item in your lane dir: `kits/<item-id>/` containing `VERDICT.md` (facts, tier, versions, attacker,
 recommendation), `issue.md`, `pr.md`, `commit-msg.txt`, `patch/*.patch` (git format-patch on the upstream SHA),
