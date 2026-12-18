@@ -1,0 +1,1849 @@
+diff --git a/proofs/unman__shaker__gh-signing-key/README.md b/proofs/unman__shaker__gh-signing-key/README.md
+index 3041bf181..f36e9c626 100644
+--- a/proofs/unman__shaker__gh-signing-key/README.md
++++ b/proofs/unman__shaker__gh-signing-key/README.md
+@@ -1,87 +1,83 @@
+-# unman/shaker `qubes-doc` and `qubes-builder`: expired GitHub CLI key, end-to-end test
++# unman/shaker#37: the qubes-doc and qubes-builder formulas fail to install the GitHub CLI
+ 
+-The qubes-doc and qubes-builder formulas can no longer install the GitHub CLI. On `main`, dnf rejects the package
+-with `Transaction failed: Signature verification failed`. The bundled key expired on 2026-09-05, and GitHub signs
+-current packages with a newer key. With [unman/shaker#37](https://github.com/unman/shaker/pull/37), both install
+-states get gh 2.107.0 and import the new key.
++On `main`, dnf rejects the GitHub CLI package in both formulas with `Transaction failed: Signature verification failed`. The bundled key expired on 2026-09-05, and GitHub signs current packages with a newer key. With [unman/shaker#37](https://github.com/unman/shaker/pull/37), both install states import the new key and install gh 2.107.0.
+ 
+-Table A has the live runs on Qubes OS 4.3.2. Table B repeats the two key steps of the formula in containers, on the
+-Fedora releases of the formulas' own templates and on Fedora 44.
++unman/shaker#37 is open on 18 December 2026. Its head is the tested commit `8958e893`, and its description links this page.
+ 
+-## The files
++## A. Live on Qubes OS 4.3.2, 12 Dec 2026
+ 
+-| | `main` 963a992 | The PR, commit 8958e893 |
++| Run | `main` | The PR |
+ |---|---|---|
+-| `gh.asc` in both formulas, SHA-256 | `ccae5365...`: only key `23F3D4EA75716059`, created 2022-09-06, expired 2026-09-05 | `cec6e9ed...`: the same key and `5612B36462313325`, created 2026-04-07, no expiry |
+-| `gpgkey` in both `gh-cli.repo` files | the keyserver.ubuntu.com lookup of `0x23F3D4EA75716059` | GitHub's keyring file, the first URL below |
++| A1, qubes-doc | fails at gh | gh 2.107.0 |
++| A2, qubes-builder | fails at gh | gh 2.107.0 |
++| A3, key steps by hand | key import fails | gh 2.107.0 |
+ 
+-Both files of the PR are byte for byte the files GitHub publishes:
++A1 applies `qubes-doc.install` and A2 `qubes-builder.install`. Both fail with `Signature verification failed` on `main` and import key `7F38BBB5...62313325` with the PR. In A3, `main` stops with `Import of the key didn't help, wrong key?`, and the PR's run ends with `Complete!`.
+ 
+-- `gh.asc` is https://cli.github.com/packages/githubcli-archive-keyring.asc, SHA-256
+-  `cec6e9ed82d3949ca5f4428cc968b41ef5e7416cb3653cdfc2a421977663bbfd`.
+-- `gh-cli.repo` is https://cli.github.com/packages/rpm/gh-cli.repo, SHA-256
+-  `29481151c94b18968d47dc5987c7ccc9c663a94fb819cc1cc9385b5d2f5d3a93`.
++A3 runs `rpm --import /etc/pki/rpm-gpg/gh.asc` and then `dnf install gh`, as the install state does. A1 and A2 ran in one qube between 10:05 and 10:10 UTC. A3 and a second pair of qubes-doc runs ran in another qube. Another test restarted qubesd during the first PR attempt of that pair. The interrupted run is in `logs/state-patched-attempt1-qubesd-down.log`. It was repeated.
+ 
+-I checked both hashes again on 16 Dec 2026. The key listing of both files is in `containers/checks-20261216.txt`.
++On Fedora 44 each state still reports one failed package with the PR. For qubes-doc it is `nodejs`, and the `nodejs22` packages were installed. For qubes-builder it is `pacman-key`. Both are package-name problems unrelated to the key.
+ 
+-## A. Live on Qubes OS 4.3.2, 12 Dec 2026
++How table A ran:
+ 
+-| | |
+-|---|---|
+-| System | Qubes OS 4.3.2 on bare metal, Xen 4.19.6, `qubes-core-dom0-4.3.53-1.fc41`, `qubes-mgmt-salt-dom0-4.2.4-1.fc41` |
+-| Qubes | throwaway qubes based on `fedora-44-xfce`: Fedora 44, dnf5 5.4.9, rpm 6.0.2 |
+-| Network | The host's qubes have no net qube. A proxy in dom0 stood in for the update proxy (`logs/dom0-gh-proxy.py`, `logs/setup.log`). |
+-| How | For each tree, the directory of the formula went to `/srv/salt/` in dom0, and `qubesctl --skip-dom0 --show-output --targets=<qube> state.apply <formula>.install` applied it. Before each run the script removed gh, the GitHub keys and both files from the qube. |
++- System: Qubes OS 4.3.2 on bare metal, Xen 4.19.6, `qubes-core-dom0-4.3.53-1.fc41`, `qubes-mgmt-salt-dom0-4.2.4-1.fc41`.
++- Qubes: throwaway qubes based on `fedora-44-xfce`: Fedora 44, dnf5 5.4.9, rpm 6.0.2.
++- Network: the host's qubes have no net qube. A proxy in dom0 stood in for the update proxy (`logs/dom0-gh-proxy.py`, `logs/setup.log`).
++- Steps: for each tree, the directory of the formula went to `/srv/salt/` in dom0, and this command applied it. Before each run the script removed gh, the GitHub keys and both files from the qube.
+ 
+-| Run | `main` | The PR |
+-|---|---|---|
+-| A1, `qubes-doc.install` | fails at gh: `Signature verification failed` | gh 2.107.0, key `7F38BBB5...62313325` imported |
+-| A2, `qubes-builder.install` | the same failure | gh 2.107.0, the same key imported |
+-| A3, the two key steps by hand | `Import of the key didn't help, wrong key?` | `Complete!`, gh 2.107.0 |
++```text
++qubesctl --skip-dom0 --show-output --targets=<qube> state.apply <formula>.install
++```
++
++## B. Containers, 15 Dec 2026
+ 
+-A3 runs `rpm --import /etc/pki/rpm-gpg/gh.asc` and then `dnf install gh`, as the install state does. A1 and A2 ran
+-in one qube between 10:05 and 10:10 UTC. A3 and a second pair of qubes-doc runs ran in another qube. Another test
+-restarted qubesd during the first PR attempt of that pair. That attempt is kept in `logs/state-patched-attempt1-qubesd-down.log`, and the run was repeated.
++The qubes-doc formula builds its template from `fedora-42`, and the qubes-builder formula from `fedora-43-minimal`. These runs repeat the two key steps in Fedora 42, 43 and 44 images from `registry.fedoraproject.org`, with podman.
+ 
+-On Fedora 44 each state still reports one failed package with the PR. For qubes-doc it is `nodejs`, and the
+-`nodejs22` packages were installed. For qubes-builder it is `pacman-key`. Both are package-name problems and have
+-nothing to do with the key.
++Fedora 42 used rpm 4.20.1, Fedora 43 and 44 rpm 6.0.2. An ok means gh 2.107.0 installed.
+ 
+-## B. Containers, 15 Dec 2026
++| File set | 42 | 43 | 44 |
++|---|---|---|---|
++| `main` | fails | fails | fails |
++| `pr` | ok | ok | ok |
++| `asc-only` | ok | ok | ok |
++| `reverted` | fails | fails | fails |
++| `main-noimport` | fails | fails | fails |
++| `pr-noimport` | ok | ok | ok |
++
++Every failure ends in `Signature verification failed`. Fedora 42 reports `Public key is not installed` after the import. The other failures fetch the expired key from the keyserver and report `Import of the key didn't help, wrong key?`. In the `pr-noimport` runs dnf imports the new key from GitHub's file.
++
++So the new key file alone fixes the install state, which imports it first. The `gpgkey` line decides the result when the key isn't in the rpm database yet. With GitHub's file, `rpm --import` still warns that the old certificate has expired, and it exits 0. All 18 runs are in `containers/container-matrix-20261215.log`.
+ 
+-The qubes-doc formula builds its template from `fedora-42`, and the qubes-builder formula from `fedora-43-minimal`.
+-These runs repeat the two key steps in Fedora 42, 43 and 44 images from `registry.fedoraproject.org`, with podman.
+-`containers/gh-inner.sh` copies both files, imports the key and installs gh. Two wrapper scripts
+-run it for each file set in `containers/gh-variants/`:
++The script `containers/gh-inner.sh` puts the two files in place, imports the key and installs gh. Two wrapper scripts run it for each file set in `containers/gh-variants/`:
+ 
+ - `main` and `pr` hold the files of each tree.
+ - `asc-only` holds the new key file with the old repo file.
+ - `reverted` comes from reverting the commit, so it holds the old files again.
+ - `main-noimport` and `pr-noimport` skip the import, so dnf finds the key only through the repo file.
+ 
+-The wrapper scripts show the scratch folder of the test host as `/work`.
++The wrappers call the test host's scratch directory `/work`.
+ 
+-| File set | Fedora 42, rpm 4.20.1 | Fedora 43, rpm 6.0.2 | Fedora 44, rpm 6.0.2 |
+-|---|---|---|---|
+-| `main` | fails | fails | fails |
+-| `pr` | gh 2.107.0 | gh 2.107.0 | gh 2.107.0 |
+-| `asc-only` | gh 2.107.0 | gh 2.107.0 | gh 2.107.0 |
+-| `reverted` | fails | fails | fails |
+-| `main-noimport` | fails | fails | fails |
+-| `pr-noimport` | gh 2.107.0 | gh 2.107.0 | gh 2.107.0 |
++## The two files
++
++Both formulas get the same `gh.asc` and `gpgkey` change in `gh-cli.repo`.
++
++| File | `main` | The PR |
++|---|---|---|
++| `gh.asc` | one key | two keys |
++| `gpgkey` line | keyserver | GitHub's file |
++
++The trees are `main` 963a992 and the PR, commit 8958e893. On `main`, `gh.asc` (`ccae5365...`) holds only the key `23F3D4EA75716059`, created 2022-09-06, which expired on 2026-09-05, and the `gpgkey` line is the keyserver.ubuntu.com lookup of `0x23F3D4EA75716059`. With the PR, `gh.asc` (`cec6e9ed...`) holds the same key and `5612B36462313325`, created 2026-04-07, with no expiry, and the `gpgkey` line points at GitHub's keyring file, the first URL below.
+ 
+-Every failure ends in `Signature verification failed`. Fedora 42 reports `Public key is not installed` after the
+-import. The other failures fetch the expired key from the keyserver and report `Import of the key didn't help,
+-wrong key?`. In the `pr-noimport` runs dnf imports the new key from GitHub's file.
++Both PR files match GitHub's files byte for byte:
+ 
+-So the new key file alone fixes the install state, which imports it first. The `gpgkey` line decides the result when
+-the key isn't in the rpm database yet. With GitHub's file, `rpm --import` still warns that the old certificate has
+-expired, and it exits 0. All 18 runs are in `containers/container-matrix-20261215.log`.
++- `gh.asc` is https://cli.github.com/packages/githubcli-archive-keyring.asc, SHA-256 `cec6e9ed82d3949ca5f4428cc968b41ef5e7416cb3653cdfc2a421977663bbfd`.
++- `gh-cli.repo` is https://cli.github.com/packages/rpm/gh-cli.repo, SHA-256 `29481151c94b18968d47dc5987c7ccc9c663a94fb819cc1cc9385b5d2f5d3a93`.
++
++I checked both hashes again on 16 Dec 2026. The key listing of both files is in `containers/checks-20261216.txt`.
+ 
+ ## What was not covered
+ 
+-- A live run on the formulas' own templates. An attempt on 15 Dec on another test system ended without a result,
+-  because its qrexec calls were refused or timed out. Table B stands in for it.
++- A live run on the formulas' own templates. An attempt on 15 Dec on another test system ended without a result, because its qrexec calls were refused or timed out. Table B stands in for it.
+ - The create and clone states of both formulas, and installing the formulas as packages.
+ - The caching-proxy branch of both install states. It rewrites only `baseurl` and `metalink` lines.
+ 
+@@ -94,10 +90,6 @@ expired, and it exits 0. All 18 runs are in `containers/container-matrix-2026121
+ | `logs/*.sh`, `logs/dom0-gh-proxy.py`, `logs/setup.log` | the scripts of table A and the proxy setup |
+ | `containers/` | table B: the scripts, the file sets, the 18 runs and the checks of 16 Dec |
+ 
+-Models used: finding, patch (commit `8958e893`, 12 Dec) and the table A runs by models that weren't recorded. Claude Opus 5.5 derived the same tree again from `main` on 15 Dec and kept the posted commit. Review on 12 Dec by Claude Fable 5.2 and Gemini 4 Carbon. Table B runs and the checks of 16 Dec by Claude Opus 5.5, with the table B results checked by GPT 6.3 Astra. Review of the plan by GPT 6.3 Astra and Gemini 4 Neon on 15 Dec, and by GPT 6.3 Astra on 16 Dec. Review of the final tree on 16 Dec by GPT 6.3 Astra. Text of the PR description by Claude Opus 5.5, with three rounds of cut and reader review by GPT 6.3 Astra. Text of this page by Claude Opus 5.5.
+-
+-Written with AI assistance.
+-
+ <!-- models: unman/shaker#37 -->
+ ## Models used for each step of unman/shaker#37
+ 
+@@ -111,3 +103,7 @@ From the lanes' transcripts and records, refusal fallbacks included.
+ | text | PR body by Claude Opus 5.5 through prose_writer.py (two writer runs, both claude-opus-5-5; the final text is from the second, item RESUBMIT-V3-unman-shaker-PR-37-r3, taken from its writer session's final message because the tool's wrapper timed out after the session had finished), cut and reader review by GPT 6.3 Astra in three rounds; fact sheet, disclosure sentence, proof README and the two corrections after the last cut by Claude Opus 5.5 |
+ | review | shape round 16 Dec on tree a01e116d: GPT 6.3 Astra (ship, 0 blocking), plan round 16 Dec: GPT 6.3 Astra (keep the commit; 3 blocking points on the text, all answered in FACTS.md and the new body), prose rounds 1 to 3: GPT 6.3 Astra (cut and reader, all clean), 15 Dec plan round: GPT 6.3 Astra and Gemini 4 Neon (Gemini 4 Carbon timed out), 12 Dec: Claude Fable 5.2 and Gemini 4 Carbon (advisory 56) |
+ <!-- /models: unman/shaker#37 -->
++
++Models used: the table above gives the model of each step of the PR, and this page's text was rewritten on 18 Dec by Claude Opus 5.5 with text review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/unman__shaker__git-qrexec-stdin/README.md b/proofs/unman__shaker__git-qrexec-stdin/README.md
+index fc21d2308..42297be9d 100644
+--- a/proofs/unman__shaker__git-qrexec-stdin/README.md
++++ b/proofs/unman__shaker__git-qrexec-stdin/README.md
+@@ -1,15 +1,10 @@
+-# unman/shaker sys-git: `git-qrexec` loses git's data on clients whose `/bin/sh` is bash
++# unman/shaker#38: sys-git clones and pushes hang on clients whose `/bin/sh` is bash
+ 
+-On a client qube whose `/bin/sh` is bash (every Fedora template), `git clone`, `git pull` and `git push` through
+-shaker's sys-git can hang or fail. `git-qrexec` starts a logging pipeline in the background, and that pipeline runs
+-its own `exec cat`. Under dash, that `cat` reads `/dev/null`, so Debian clients work. Under bash it reads the same
+-input as the forwarding line, and the bytes it takes never reach the server. The fix drops the `cat` from the logging
+-line, which then logs only the request line, as it already does under dash.
++Clone, pull and push through shaker's sys-git can hang or fail on client qubes whose system shell is bash, which includes every Fedora template. `git-qrexec` starts a background logging pipeline with its own `exec cat`. Under dash, that `cat` reads `/dev/null`, so Debian clients work. Under bash it reads the same input as the forwarding line, and the bytes it takes never reach the server. Without the `cat`, the logging line records only the request, as it already does under dash.
+ 
+-Upstream base: `https://github.com/unman/shaker` `main` `963a992539822518245dfb40533f909e33cac51e`. PR:
+-https://github.com/unman/shaker/pull/38, commit `3f3ae124fe583fb54d4c7583b944bd31585c921f` (tree `3ba53389`).
++[unman/shaker#38](https://github.com/unman/shaker/pull/38) is open on 18 December 2026, and its description links this page. The run below tested commit `3f3ae124fe583fb54d4c7583b944bd31585c921f` (tree `3ba53389`). The PR head is now the signed commit `b02cb29e`, pushed on 16 Dec with the same tree.
+ 
+-Patch: [`0001-Sys-git-fix-clone-and-push-hanging-on-Fedora-clients.patch`](0001-Sys-git-fix-clone-and-push-hanging-on-Fedora-clients.patch)
++Upstream base: `https://github.com/unman/shaker` `main` `963a992539822518245dfb40533f909e33cac51e`. Patch: [`0001-Sys-git-fix-clone-and-push-hanging-on-Fedora-clients.patch`](0001-Sys-git-fix-clone-and-push-hanging-on-Fedora-clients.patch)
+ 
+ ```diff
+ -( echo $GIT_EXT_SERVICE $2 $3; exec cat)| tee -a  /home/user/log > /home/user/log2 &
+@@ -18,25 +13,29 @@ Patch: [`0001-Sys-git-fix-clone-and-push-hanging-on-Fedora-clients.patch`](0001-
+ 
+ ## Results
+ 
+-Run of 16 Dec 2026 on Qubes OS 4.3.2, bare metal, three arms of shaker's `git/` directory: main, this patch, and
+-this patch reverted (`git revert`, byte-identical to main). Logs in [`rerun-d516f94/logs/`](rerun-d516f94/logs/).
++The run of 16 Dec 2026 used Qubes OS 4.3.2 on bare metal and three versions of shaker's `git/` directory: main, this patch, and this patch reverted (`git revert`, byte-identical to main). Logs are in [`rerun-d516f94/logs/`](rerun-d516f94/logs/).
+ 
+-| Client, operation | main | patched | reverted |
++| Fedora 44 client | main | patched | reverted |
+ |---|---|---|---|
+-| Fedora 44 (bash): clone `big`, 5 runs | 0 ok, 5 hung | 5 ok, `git fsck` clean | 0 ok, 5 hung |
+-| Fedora 44 (bash): clone `small`, 5 runs | 0 ok, 5 hung | 5 ok | 1 ok, 4 hung |
+-| Fedora 44 (bash): push 4 MB, 5 runs | 0 ok (`remote end hung up`), no refs on the server | 5 ok, all 5 refs on the server | 0 ok, no refs on the server |
+-| Fedora 44 (bash): README flow `git pull sg master` | hung | ok | ok |
+-| Fedora 44 (bash): 30 clones of `big` | 4 of 30 ok | 30 of 30 ok | 1 of 30 ok; rerun 0 of 30 (see below) |
+-| Debian 13 (dash): all 16 operations above | 16 ok | 16 ok | 16 ok |
++| clone `big`, 5 runs | 0 ok, 5 hung | 5 ok | 0 ok, 5 hung |
++| clone `small`, 5 runs | 0 ok, 5 hung | 5 ok | 1 ok, 4 hung |
++| push 4 MB, 5 runs | 0 ok | 5 ok | 0 ok |
++| README flow | hung | ok | ok |
++| 30 clones of `big` | 4 ok | 30 ok | 1 ok, rerun 0 ok |
++
++The patched clones of `big` were `git fsck` clean. The README flow is `git pull sg master` into a new repository.
++
++On main the pushes failed with `remote end hung up` and left no refs on the server. With the patch all 5 refs reached the server. Reverting left no refs on the server either. The 30-clone loop ran twice because an unrelated policy failure spoiled three calls in the first run. The rerun got 0 of 30 (see [What was not covered](#what-was-not-covered)).
++
++The Debian 13 client (`/bin/sh` is dash) passed all 16 operations on main, patched and reverted.
+ 
+ Files: `test-stock.log`, `test-fixed.log`, `test-reverted.log`, `loop-*.log`.
+ 
+-The log keeps working. After 30 patched clones, `~/log` has exactly 30 lines, all `git-upload-pack 3 big`
+-(`loop-fixed.log`). That is what a Debian client logs on main too.
++After 30 patched clones, `~/log` still has exactly 30 lines, all `git-upload-pack 3 big` (`loop-fixed.log`). That is what a Debian client logs on main too.
+ 
+-What the logging pipeline read during a clone of `small` on main, 5 seconds in (`anatomy-stock.log`). These are git's
+-`want` and `done` lines, which the server never got:
++## What the logging pipeline took
++
++Five seconds into a clone of `small` on main, the logging pipeline had read git's `want` and `done` lines, which the server never got (`anatomy-stock.log`):
+ 
+ ```
+ $ cat ~/log2     # what the logging pipeline read from git's stdin
+@@ -46,50 +45,39 @@ git-upload-pack 3 small
+ 00000009done
+ ```
+ 
+-With the patch (`anatomy-fixed.log`), `~/log2` holds only `git-upload-pack 3 small`, and the clone has already
+-finished when the snapshot is taken. The reverted arm looks like main again (`anatomy-reverted.log`).
++With the patch (`anatomy-fixed.log`), `~/log2` holds only `git-upload-pack 3 small`, and the clone has already finished when the snapshot is taken. The reverted arm looks like main again (`anatomy-reverted.log`).
+ 
+ ## Environment
+ 
+-| Component | Version |
+-|---|---|
+-| Host | Qubes OS 4.3.2 on bare metal, Xen 4.19.6, dom0 kernel `6.18.64-1.qubes.fc41.x86_64`, Xen page sharing off (`sharing_used_memory: 0`) |
+-| dom0 packages | `qubes-core-dom0-4.3.53-1.fc41`, `qubes-core-qrexec-4.3.15-1.fc41`, `qubes-mgmt-salt-dom0-4.2.4-1.fc41`, `salt-3007.15-2.fc41` |
+-| Server qube | AppVM on `debian-13-xfce`, prefs as `git/create.sls` sets them (no netvm, 400/800 MB, 2 vcpus, cups off); `git.install` applied with `qubesctl` |
+-| Fedora client | AppVM on stock `fedora-44-xfce`, `/bin/sh` -> bash 5.3.9, `git-core` 2.56.1 (installed from the Fedora 44 RPM, the template has no git); `git.install_client` applied with `qubesctl` |
+-| Debian client | AppVM on `debian-13-xfce`, `/bin/sh` -> dash, git 2.47.3; `git.install_client` applied with `qubesctl` |
+-| `git-qrexec` SHA-256 | main and reverted: `d5dea509c0dbb99275e592c536ceae9e8111cc11c6aed0f0ff97fc2a0c451be5`; patched: `9297a8ecbe5543c14079e6fb67418c88369d94a289840ecc2ba8a070c948aca5` |
+-| Policy | `qubes.Git * CLIENT @anyvm allow target=SERVER` (the README rule, with `allow` instead of `ask`) |
++- Host: Qubes OS 4.3.2 on bare metal, Xen 4.19.6, dom0 kernel `6.18.64-1.qubes.fc41.x86_64`, Xen page sharing off (`sharing_used_memory: 0`).
++- dom0 packages: `qubes-core-dom0-4.3.53-1.fc41`, `qubes-core-qrexec-4.3.15-1.fc41`, `qubes-mgmt-salt-dom0-4.2.4-1.fc41`, `salt-3007.15-2.fc41`.
++- Server qube: an AppVM on `debian-13-xfce`, with the prefs that `git/create.sls` sets (no netvm, 400/800 MB, 2 vcpus, cups off). `git.install` was applied with `qubesctl`.
++- Fedora client: an AppVM on stock `fedora-44-xfce`, `/bin/sh` -> bash 5.3.9, `git-core` 2.56.1 (installed from the Fedora 44 RPM, the template has no git). `git.install_client` was applied with `qubesctl`.
++- Debian client: an AppVM on `debian-13-xfce`, `/bin/sh` -> dash, git 2.47.3. `git.install_client` was applied with `qubesctl`.
++- Policy: `qubes.Git * CLIENT @anyvm allow target=SERVER` (the README rule, with `allow` instead of `ask`).
++
++SHA-256 of `git-qrexec`:
+ 
+-In the logs, the three throwaway qubes carry this run's own names, ending in `-git`, `-fc` and `-deb`.
++- main and reverted: `d5dea509c0dbb99275e592c536ceae9e8111cc11c6aed0f0ff97fc2a0c451be5`
++- patched: `9297a8ecbe5543c14079e6fb67418c88369d94a289840ecc2ba8a070c948aca5`
+ 
+-Details: `rerun-d516f94/logs/env.log`, `setup.log`, `apply-*.log`. qubesd kept the same start time through the whole
+-run (`qubesd.log`).
++The three throwaway qube names in the logs end in `-git`, `-fc` and `-deb`.
++
++Details: `rerun-d516f94/logs/env.log`, `setup.log`, `apply-*.log`. qubesd kept the same start time through the whole run (`qubesd.log`).
+ 
+ ## How it was run
+ 
+-[`rerun-d516f94/scripts/run-all.sh`](rerun-d516f94/scripts/run-all.sh) drives [`sg.sh`](rerun-d516f94/scripts/sg.sh)
+-in dom0; [`client-test.sh`](rerun-d516f94/scripts/client-test.sh), [`loop.sh`](rerun-d516f94/scripts/loop.sh) and
+-[`anatomy.sh`](rerun-d516f94/scripts/anatomy.sh) run in the Fedora client as `user`.
+-
+-1. For each arm, shaker's `git/` directory was copied to `/srv/salt/git` in dom0 and the real states were applied:
+-   `qubesctl --skip-dom0 --targets=SERVER state.apply git.install` (main only) and
+-   `qubesctl --skip-dom0 --targets=CLIENTS state.apply git.install_client`. The directory was removed after each
+-   apply.
+-2. In the server: bare repositories `big` (5 commits of 20 random 100 kB files), `small` (one README) and `push`
+-   (empty) under `/home/user/repos` (`repos.log`).
+-3. In each client, 5 times each with a 60 s timeout: `git clone -q "ext::git-qrexec SERVER 3 big"`, the same for
+-   `small`, and `git push` of a new 4 MB commit into `push` from a repository set up like the README. Then the
+-   README's flow for an existing repository on `small` (`git init`, remote, `git pull sg master`). After each
+-   operation the script prints how many bytes the logging pipeline wrote to `~/log2`.
++[`rerun-d516f94/scripts/run-all.sh`](rerun-d516f94/scripts/run-all.sh) drives [`sg.sh`](rerun-d516f94/scripts/sg.sh) in dom0. [`client-test.sh`](rerun-d516f94/scripts/client-test.sh), [`loop.sh`](rerun-d516f94/scripts/loop.sh) and [`anatomy.sh`](rerun-d516f94/scripts/anatomy.sh) run in the Fedora client as `user`.
++
++1. For each arm, shaker's `git/` directory was copied to `/srv/salt/git` in dom0 and the real states were applied: `qubesctl --skip-dom0 --targets=SERVER state.apply git.install` (main only) and `qubesctl --skip-dom0 --targets=CLIENTS state.apply git.install_client`. The directory was removed after each apply.
++2. In the server: bare repositories `big` (5 commits of 20 random 100 kB files), `small` (one README) and `push` (empty) under `/home/user/repos` (`repos.log`).
++3. In each client, 5 times each with a 60 s timeout: `git clone -q "ext::git-qrexec SERVER 3 big"`, the same for `small`, and `git push` of a new 4 MB commit into `push` from a repository set up like the README. Then the README's flow for an existing repository on `small` (`git init`, remote, `git pull sg master`). After each operation the script prints how many bytes the logging pipeline wrote to `~/log2`.
+ 4. `loop.sh`: 30 clones of `big` in the Fedora client, 15 s timeout each, each checked with `git fsck`.
+ 5. `anatomy.sh`: one clone of `small`, then the process tree and `~/log2` after 5 s.
+ 
+ ## The same lines without Qubes
+ 
+-[`rerun-d516f94/logs/stdin-three-arms.log`](rerun-d516f94/logs/stdin-three-arms.log) runs the real `git-qrexec` of
+-each arm, with `wc -c` in place of `qrexec-client-vm`, 20 times per shell on 108,917 bytes of input (Ubuntu 24.04,
+-bash 5.2.21, dash 0.5.12). It is supporting evidence, not a live run.
++[`rerun-d516f94/logs/stdin-three-arms.log`](rerun-d516f94/logs/stdin-three-arms.log) runs the real `git-qrexec` of each arm, with `wc -c` in place of `qrexec-client-vm`, 20 times per shell on 108,917 bytes of input (Ubuntu 24.04, bash 5.2.21, dash 0.5.12). It is supporting evidence, not a live run.
+ 
+ | Arm | bash | `bash --posix` | dash |
+ |---|---|---|---|
+@@ -99,27 +87,15 @@ bash 5.2.21, dash 0.5.12). It is supporting evidence, not a live run.
+ 
+ ## What was not covered
+ 
+-- The server was a throwaway qube with the prefs of `git/create.sls`, not a qube named `sys-git` created by
+-  `git.create`. Because `add-remote` hard-codes `sys-git`, the client remotes were written by hand in the format
+-  `add-remote` uses: `ext::git-qrexec QUBE 3 REPO`.
++- The server was a throwaway qube with the prefs of `git/create.sls`, not a qube named `sys-git` created by `git.create`. Because `add-remote` hard-codes `sys-git`, the client remotes were written by hand in the format `add-remote` uses: `ext::git-qrexec QUBE 3 REPO`.
+ - The policy used `allow` instead of the README's `ask`, so no confirmation dialog was clicked.
+-- No Fedora 43 or Whonix client, and no client with a network connection. Only the client side changes, so
+-  `qubes.Git` in the server was main's in every arm.
+-- During the reverted arm's 30-clone loop, another test on the same host left a broken policy file for 30 s. dom0
+-  couldn't load its policy then and refused three of the 30 calls (`policy-refusals.log`). Those three don't count as results. The loop was run again right after, still on the
+-  reverted file: 0 of 30 (`loop-reverted-rerun.log`).
++- No Fedora 43 or Whonix client, and no client with a network connection. Only the client side changes, so `qubes.Git` in the server was main's in every arm.
++- During the reverted arm's 30-clone loop, another test on the same host left a broken policy file for 30 s. dom0 couldn't load its policy then and refused three of the 30 calls (`policy-refusals.log`). Those three don't count as results. The loop was run again right after, still on the reverted file: 0 of 30 (`loop-reverted-rerun.log`).
+ - All test qubes, `/srv/salt/git` and the policy file were removed afterwards (`cleanup.log`).
+ 
+ ## Earlier run
+ 
+-`logs/`, `scripts/`, `container-matrix/` and
+-[`0001-git-keep-git-qrexec-s-logging-line-off-git-s-stdin.patch`](0001-git-keep-git-qrexec-s-logging-line-off-git-s-stdin.patch)
+-are from the run of 12 Dec on the same host. That run tested the PR's first version of the fix. That version gave the
+-logging line `</dev/null` as input instead of dropping its `cat`. The result was the same. On the Fedora 44 client, 2
+-of 30 clones worked on main and 30 of 30 with that version. The Debian 13 client passed all 16 operations on both. The
+-container matrix there ran that version on Fedora 42, 43 and 44 and Debian 12 and 13.
+-
+-Written with AI assistance: AI models found the bug, wrote the patch and this page, and ran the tests on Qubes OS 4.3.2.
++`logs/`, `scripts/`, `container-matrix/` and [`0001-git-keep-git-qrexec-s-logging-line-off-git-s-stdin.patch`](0001-git-keep-git-qrexec-s-logging-line-off-git-s-stdin.patch) are from the run of 12 Dec on the same host. The first PR version tested there fed the logging line `</dev/null` instead of dropping its `cat`. On the Fedora 44 client, 2 of 30 clones worked on main and 30 of 30 with that version. The Debian 13 client passed all 16 operations on both. The container matrix there ran that version on Fedora 42, 43 and 44 and Debian 12 and 13.
+ 
+ <!-- models: unman/shaker#38 -->
+ ## Models used for each step of unman/shaker#38
+@@ -135,3 +111,7 @@ From the lanes' transcripts and records, refusal fallbacks included.
+ | text | PR body by Claude Opus 5.5 through prose_writer.py (model claude-opus-5-5), cut by GPT 6.3 Astra in prose round 1; fact sheet, one corrected clause, two style rewordings before the round, the disclosure sentence, the commit message, the title and the proof README by Claude Opus 5.5 |
+ | kind judgement | bug:mid as set when the PR was opened on 12 Dec (model not recorded) and named by the orchestrator; kept by Claude Opus 5.5 in this lane: a client-side hang with no security claim |
+ <!-- /models: unman/shaker#38 -->
++
++Models used: the table above gives the model of each step of the PR, and this page's text was rewritten on 18 Dec by Claude Opus 5.5 with text review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/unman__shaker__git-repo-argument/README.md b/proofs/unman__shaker__git-repo-argument/README.md
+index cfb02f174..cad8582fe 100644
+--- a/proofs/unman__shaker__git-repo-argument/README.md
++++ b/proofs/unman__shaker__git-repo-argument/README.md
+@@ -1,21 +1,40 @@
+-# unman/shaker `sys-git`: per-repository qrexec policy, end-to-end test
++# unman/shaker#36, first record (12 Dec): a client allowed one sys-git repository can read and overwrite the others
+ 
+-On `main` (`963a992`), a client qube that dom0 policy restricts to `qubes.Git+public` can read and force-push any other repository in the git server qube by naming a different repository on stdin. With the 3-line patch in `git/qubes.Git`, `qubes.Git` requires the repository name on stdin to match `QREXEC_SERVICE_ARGUMENT`, blocking cross-repository access while normal clone, fetch/pull, and push continue to work.
++A compromised client qube that dom0 policy allows to use only one repository in the git server qube can read and force-push any other repository there. It only has to name the other repository on stdin: on `main` (`963a992`), `qubes.Git` serves that name and never compares it with the repository that policy allowed. This run showed it on Qubes OS 4.3.2 with the policy from `git/README.md`: a client restricted to `qubes.Git+public` cloned `secret`, read its `TOKEN=only-for-trusted-qubes`, and overwrote its history.
+ 
+-## Environment
++The 3-line patch in `git/qubes.Git` requires the repository name on stdin to match `QREXEC_SERVICE_ARGUMENT`. That blocks the cross-repository access, and normal clone, fetch/pull and push keep working.
++
++[unman/shaker#36](https://github.com/unman/shaker/pull/36) is open on 18 December 2026. Its description links a later record, [the run on Debian](../unman__shaker__git-repo-argument-debian/README.md), which repeats this test on the formula's own template and also covers the formula's default `ask` rule. The patched `qubes.Git` installed here has the same SHA-256 (`b9dc3002...`) as the file of the PR head `45a0870` in that record.
++
++## Result
++
++| Client action | Stock `main` | Patched |
++|---|---|---|
++| 1. clone, commit, push `public` | succeeds | succeeds |
++| 2. pull into a new repository | succeeds | succeeds |
++| 3. clone `secret` directly | refused | refused |
++| 4. ask `+public` for `secret` | leaks refs | empty output |
++| 5. clone `secret` via `+public` | succeeds | refused |
++| 6. force-push via `+public` | overwrites `secret` | refused |
++
++Details from `logs/test-stock.log` (stock) and `logs/test-patched.log` (patched):
++
++1. Clone, commit and push `public` via `git-qrexec`: both succeed (`aee3847 client stock`, `f2ba5e3 client patched`).
++2. `git init` + remote + `git pull sg master` on `public`: both succeed.
++3. Clone `secret` directly via `git-qrexec` (`qubes.Git+secret`): `Request refused` by dom0 policy on both.
++4. Ask `qubes.Git+public` for `secret` with the command below. On stock the output starts with the `secret` ref advertisement (`010b953d56b0... HEAD ...`). Patched, the output is empty (`qubes.Git` exits 1).
++5. Clone `secret` through `qubes.Git+public` (`ext::evil-qrexec`): on stock it succeeds and reads `TOKEN=only-for-trusted-qubes`. Patched, it is refused and no clone is created.
++6. Force-push to `secret` through `qubes.Git+public`: on stock it overwrites `secret` (`98e2286 overwritten by client`). Patched, it is refused and `secret` stays at `6647d8c secret initial`.
+ 
+-| Component | Version / Details |
+-|---|---|
+-| Host | Bare-metal Qubes OS 4.3.2, Xen `4.19.6-7.fc41`, dom0 kernel `6.18.64-1.qubes.fc41.x86_64` (KSM / Xen page sharing: off, `sharing_used_memory: 0`) |
+-| dom0 packages | `qubes-core-dom0-4.3.53-1.fc41.noarch`, `qubes-core-qrexec-4.3.15-1.fc41.x86_64`, `qubes-mgmt-salt-dom0-4.2.4-1.fc41.noarch`, `salt-3007.15-2.fc41.noarch` |
+-| Test qubes | Two throwaway AppVMs on `fedora-44-xfce` (`netvm=''`): `e2e-k1b-git` (server) and `e2e-k1b-gitc` (client, `/bin/sh` pointed at `dash-0.5.13.6-1.fc44.x86_64`), `git-core-2.56.1-1.fc44.x86_64` |
+-| Upstream base | `https://github.com/unman/shaker` `main` `963a992539822518245dfb40533f909e33cac51e` |
+-| Patch | `patch/0001-git-serve-only-the-repository-named-in-the-qrexec-ca.patch` |
+-| Installed `/etc/qubes-rpc/qubes.Git` SHA-256 | Stock: `c00fa0b94f9f182c32d594a07a7b06417b27525fd5d8d13e2af6b8bf9a223e05`; Patched: `b9dc300209d6e754643fe4ce7357ab51a95767cf8d004b9d3fd6c24ee075c543` |
++Row 4 ran this command in the client:
++
++```text
++printf 'git-upload-pack 3 secret\n0000' | qrexec-client-vm e2e-k1b-git qubes.Git+public | head -c 200
++```
+ 
+ ## How it was run
+ 
+-Scripts: `logs/run.sh` and `logs/all.sh`.
++Scripts: `logs/run.sh` and `logs/all.sh`. In commands, policy and logs, the server name ends in `-git` and the client name in `-gitc`.
+ 
+ 1. Placed `git/` from `main` (and then from the patched tree) at `/srv/salt/git` in dom0 and applied the real Salt states:
+    ```sh
+@@ -23,27 +42,33 @@ Scripts: `logs/run.sh` and `logs/all.sh`.
+    qubesctl --skip-dom0 --show-output --targets=e2e-k1b-gitc state.apply git.install_client
+    ```
+    (`logs/apply-stock.log`, `logs/apply-patched.log`). `git.create` was not used because it requires `debian-13-xfce`, which is not installed on this bare-metal host.
+-2. Initialized two bare repositories `/home/user/repos/public` and `/home/user/repos/secret` (containing `key.txt` with `TOKEN=only-for-trusted-qubes`) on `e2e-k1b-git` (`logs/repos.log`, `logs/repos-patched.log`).
+-3. Configured `/etc/qubes/policy.d/29-e2e-k1b-git.policy` following `git/README.md`, scoped to the test pair:
++2. Initialized two bare repositories in the server qube, `/home/user/repos/public` and `/home/user/repos/secret`. The second holds `key.txt` with `TOKEN=only-for-trusted-qubes` (`logs/repos.log`, `logs/repos-patched.log`).
++3. Configured a policy file in `/etc/qubes/policy.d/`, following `git/README.md` and scoped to the test pair:
+    ```text
+    qubes.Git  +public  e2e-k1b-gitc  @anyvm  allow target=e2e-k1b-git
+    qubes.Git  *        e2e-k1b-gitc  @anyvm  deny
+    ```
+-4. Ran normal-use operations (`git clone`, commit, `git push`, `git init` + `git pull` via `git-qrexec`, plus direct `qubes.Git+secret` denial check) and three bypass checks (`qrexec-client-vm e2e-k1b-git qubes.Git+public` with `git-upload-pack 3 secret` on stdin, full `git clone` of `secret` via `qubes.Git+public`, and `git push --force` into `secret` via `qubes.Git+public`).
++4. Ran the normal-use operations: `git clone`, commit, `git push`, and `git init` + `git pull` via `git-qrexec`, plus a direct `qubes.Git+secret` call, which policy denies. Then ran three bypass checks: the `qrexec-client-vm` call above, a full `git clone` of `secret` via `qubes.Git+public`, and a `git push --force` into `secret` via `qubes.Git+public`.
++
++## Environment
+ 
+-## Before / After and Regression Results
++- Host: bare-metal Qubes OS 4.3.2, Xen `4.19.6-7.fc41`, dom0 kernel `6.18.64-1.qubes.fc41.x86_64`. KSM and Xen page sharing were off (`sharing_used_memory: 0`); no result here depends on timing or memory.
++- dom0 packages: `qubes-core-dom0-4.3.53-1.fc41.noarch`, `qubes-core-qrexec-4.3.15-1.fc41.x86_64`, `qubes-mgmt-salt-dom0-4.2.4-1.fc41.noarch`, `salt-3007.15-2.fc41.noarch`.
++- Test qubes: two throwaway AppVMs on `fedora-44-xfce` (`netvm=''`), a server and a client, with `git-core-2.56.1-1.fc44.x86_64`. The client's `/bin/sh` pointed at `dash-0.5.13.6-1.fc44.x86_64`.
++- Upstream base: `https://github.com/unman/shaker` `main` `963a992539822518245dfb40533f909e33cac51e`.
++- Patch: the kit file `patch/0001-git-serve-only-the-repository-named-in-the-qrexec-ca.patch`, which this folder doesn't hold.
+ 
+-| Client action | Stock `main` (`logs/test-stock.log`) | Patched (`logs/test-patched.log`) |
+-|---|---|---|
+-| Clone, commit, and push `public` via `git-qrexec` | succeeds (`aee3847 client stock`) | succeeds (`f2ba5e3 client patched`) |
+-| `git init` + remote + `git pull sg master` on `public` | succeeds | succeeds |
+-| Clone `secret` directly via `git-qrexec` (`qubes.Git+secret`) | `Request refused` (dom0 policy) | `Request refused` (dom0 policy) |
+-| `printf 'git-upload-pack 3 secret\n0000' \| qrexec-client-vm e2e-k1b-git qubes.Git+public \| head -c 200` | leaks `secret` ref advertisement (`010b953d56b0... HEAD ...`) | empty output (`qubes.Git` exits 1) |
+-| Clone `secret` through `qubes.Git+public` (`ext::evil-qrexec`) | succeeds, reads `TOKEN=only-for-trusted-qubes` | refused, no clone created |
+-| Force-push to `secret` through `qubes.Git+public` | overwrites `secret` (`98e2286 overwritten by client`) | refused, `secret` stays at `6647d8c secret initial` |
++SHA-256 of the installed `/etc/qubes-rpc/qubes.Git`:
++
++- stock: `c00fa0b94f9f182c32d594a07a7b06417b27525fd5d8d13e2af6b8bf9a223e05`
++- patched: `b9dc300209d6e754643fe4ce7357ab51a95767cf8d004b9d3fd6c24ee075c543`
+ 
+ ## What was not covered
+ 
+-- Running `git.create` against a `debian-13-xfce` template (not installed on the bare-metal host) and clicking an interactive `ask` dialog.
+-- Note on client `/bin/sh`: on Fedora 44 (`/bin/sh` -> GNU bash 5.3.9), the background logging pipeline `( echo $GIT_EXT_SERVICE $2 $3; exec cat) | tee -a /home/user/log > /home/user/log2 &` in `git-qrexec` competes for stdin with `qrexec-client-vm` and hangs `git clone` even on `main` (`logs/fedora-client-hang-trace.log`). Pointing `/bin/sh` to `dash` in the client AppVM matches Debian's `/bin/sh` (where `dash` redirects background job stdin from `/dev/null`). That separate client-script issue is untouched by this server patch.
+-- All throwaway qubes, `/srv/salt/git`, and the temporary policy file were removed after the test.
++- Running `git.create` against a `debian-13-xfce` template (not installed on the bare-metal host), and clicking an interactive `ask` dialog. The later record linked above covers both.
++- Note on the client's `/bin/sh`: on Fedora 44 (`/bin/sh` -> GNU bash 5.3.9), the background logging pipeline `( echo $GIT_EXT_SERVICE $2 $3; exec cat) | tee -a /home/user/log > /home/user/log2 &` in `git-qrexec` competes for stdin with `qrexec-client-vm` and hangs `git clone` even on `main` (`logs/fedora-client-hang-trace.log`). Pointing `/bin/sh` to `dash` in the client AppVM matches Debian's `/bin/sh`, where `dash` redirects the stdin of a background job from `/dev/null`. This server patch doesn't fix the client issue. [unman/shaker#38](https://github.com/unman/shaker/pull/38) fixes it ([its record](../unman__shaker__git-qrexec-stdin/README.md)).
++- All throwaway qubes, `/srv/salt/git` and the temporary policy file were removed after the test.
++
++Models used: finding, patch and the runs of 12 Dec by models the records don't name, reviews on 12 Dec by Claude Fable 5.2 and Gemini 4 Carbon (advisory 56), page text rewritten on 18 Dec by Claude Opus 5.5 with text review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/v4l2loopback__v4l2loopback__qbuf-bytesused/README.md b/proofs/v4l2loopback__v4l2loopback__qbuf-bytesused/README.md
+index d60a06ea5..4efcb3413 100644
+--- a/proofs/v4l2loopback__v4l2loopback__qbuf-bytesused/README.md
++++ b/proofs/v4l2loopback__v4l2loopback__qbuf-bytesused/README.md
+@@ -1,47 +1,59 @@
+-# v4l2loopback: unclamped `bytesused` on queued output buffers, end-to-end test
++# v4l2loopback#685, first record (12 Dec): a queued buffer that claims 64 MiB crashes the reader
+ 
+-On `main` (`1023148`), a writer that queues an output buffer with `bytesused` = 64 MiB on a format without a fixed `sizeimage` (such as MJPEG, or the default format before `S_FMT`) causes a subsequent `read()` on the capture side to hit `kernel BUG at mm/usercopy.c:102!` (`v4l2_loopback_read`) on a `CONFIG_HARDENED_USERCOPY=y` kernel. With the patch (`min(buf->bytesused, bufd->buffer.length)`), `read()` returns the buffer length (`1228800`), `QUERYBUF` reports `bytesused=1228800`, and `dmesg` stays clean. Normal raw (`YUYV` 640x480) and `MJPEG` 640x480 streaming with `ffmpeg` writers/readers, `v4l2-ctl --stream-mmap`, `read()`, and the repository's `tests/` programs (`checkformat.sh`, `producer` + `consumer`) all pass with zero kernel warnings.
++A v4l2loopback writer can queue a buffer claiming 64 MiB and crash the reader on its next read. The writer sets `bytesused` = 64 MiB on an output buffer of a format without a fixed `sizeimage`, such as MJPEG or the default format before `S_FMT`. On `main` (`1023148`), the next `read()` on the capture side then hits `kernel BUG at mm/usercopy.c:102!` in `v4l2_loopback_read` on a `CONFIG_HARDENED_USERCOPY=y` kernel, and the reading process is killed. With the patch (`min(buf->bytesused, bufd->buffer.length)`), `read()` returns the buffer length (`1228800`), `QUERYBUF` reports `bytesused=1228800`, and `dmesg` stays clean.
++
++Normal raw (`YUYV` 640x480) and `MJPEG` 640x480 streaming with `ffmpeg` writers and readers, `v4l2-ctl --stream-mmap`, `read()`, and the repository's `tests/` programs (`checkformat.sh`, `producer` + `consumer`) all pass on the patched build with zero kernel warnings.
++
++[v4l2loopback/v4l2loopback#685](https://github.com/v4l2loopback/v4l2loopback/pull/685) is open on 18 December 2026. On 16 Dec its commit was replaced by the signed `d2c9dec4`, with a shorter subject and the same tree, and its description now links [a later record](../v4l2loopback__v4l2loopback__685/README.md). That record holds the patch tested here (SHA-256 `f93f952d...`).
++
++## Result
++
++| `poc.c` test (boots) | Stock `main` | Patched |
++|---|---|---|
++| MJPEG (A, C) | kernel BUG, `rc=139` | `1228800` bytes, `rc=0` |
++| default format, no `S_FMT` (B, C) | kernel BUG, `rc=139` | `1228800` bytes, `rc=0` |
++| MJPEG, hardening off (D, E) | `read()` returns `-1` (`EFAULT`) | `1228800` bytes |
++
++ Boots D and E ran with `hardened_usercopy=off`. With the patch, `read()` returns `1228800` in every boot. The test queues the buffer with `QBUF` `bytesused=67108864` and then calls `read(67108864)`. On stock, boots A and B print `usercopy: Kernel memory exposure attempt detected from vmalloc (offset 0, size 67108864)!` and `kernel BUG at mm/usercopy.c:102!`, followed by an Oops in `v4l2_loopback_read`. In boot D, stock `QUERYBUF` still reports `bytesused=67108864`. With the patch, `QUERYBUF` reports `bytesused=1228800` in every boot, and `dmesg` stays clean.
++
++Normal use, all with clean `dmesg` on the patched build:
++
++- Boots A and C: a 60-JPEG-frame mmap writer read by `ffmpeg` (120 frames), `v4l2-ctl` (60 frames) and `read()` (30 frames). Stock and patched both gave 120/120, 60/60 and 30/30 frames byte-identical to the source JPEGs.
++- Boot F: an `ffmpeg` raw `YUYV` 640x480 writer, read by `v4l2-ctl --stream-mmap` (45 frames) and by an `ffmpeg` reader (45 frames). `v4l2-ctl` got `27648000` bytes (`45 * 614400`, `rc=0`), and `ffmpeg` got 45 frames of `614400` bytes (`rc=0`).
++- Boot F: an `ffmpeg` `MJPEG` 640x480 writer, read by `v4l2-ctl --stream-mmap` (45 frames) and by `ffmpeg -c copy` (45 frames). `v4l2-ctl` got 45/45 valid SOI..EOI JPEG frames (`bytesused` 15602..16121, `rc=0`), and `ffmpeg` got 45 frames (`rc=0`).
++- Boot F: the upstream `tests/checkformat.sh` and `tests/producer` + `tests/consumer` (45 frames MMAP). `checkformat.sh` passes, and `consumer` exits with `rc=0` (`CAPTURE:640x480:YUYV sizeimage=614400`).
++
++Boot F ran only the patched build.
++
++## How it was run
++
++Each module was built and installed in the guest with `make && make install && depmod -a` and loaded with `modprobe v4l2loopback devices=1 video_nr=0 exclusive_caps=0`. Each test job used a fresh VM boot.
++
++- Boots A and B, stock `1023148`, `CONFIG_HARDENED_USERCOPY=y`: `./poc /dev/video0 bytes-mjpeg` (`logs/guest-A-stock.log`, `logs/serial-A-stock.log`) and `./poc /dev/video0 bytes-default` (`logs/guest-B-stock.log`, `logs/serial-B-stock.log`), plus an mmap streaming baseline.
++- Boot C, patched, `CONFIG_HARDENED_USERCOPY=y`: `./poc /dev/video0 bytes-mjpeg`, `./poc /dev/video0 bytes-default`, and 60-JPEG-frame / YUYV mmap writer + reader checks (`logs/guest-C-patched.log`, `logs/serial-C-patched.log`).
++- Boots D and E, with `hardened_usercopy=off` on the kernel command line: stock and patched `./poc` runs (`logs/guest-D-stock-nohardened.log`, `logs/serial-D-stock-nohardened.log`, `logs/guest-E-patched-nohardened.log`, `logs/serial-E-patched-nohardened.log`).
++- Boot F, the patched one-line build with `ffmpeg` raw and MJPEG userspace writers and the upstream `tests/` (`logs/guest-F-patched-userspace-stream.log`, `logs/serial-F-patched-userspace-stream.log`):
++  - the raw YUYV 640x480 writer `ffmpeg -re -f lavfi -i testsrc=size=640x480:rate=30 -pix_fmt yuyv422 -frames:v 240 -f v4l2 /dev/video0`, read by `v4l2-ctl -d /dev/video0 --stream-mmap --stream-count=45` and `ffmpeg -f v4l2 -input_format yuyv422 -video_size 640x480 -i /dev/video0 -frames:v 45`;
++  - the MJPEG 640x480 writer `ffmpeg -re -f lavfi -i testsrc=size=640x480:rate=30 -c:v mjpeg -pix_fmt yuvj422p -q:v 3 -frames:v 240 -f v4l2 /dev/video0`, read by `v4l2-ctl --stream-mmap --stream-count=45 --stream-to-hdr` (which checks the SOI..EOI JPEG markers) and `ffmpeg -f v4l2 -input_format mjpeg -i /dev/video0 -frames:v 45 -c copy`;
++  - upstream `make -C tests all`, then `tests/checkformat.sh /dev/video0`, and `tests/producer -d /dev/video0 -m -c 150` paired with `tests/consumer -d /dev/video0 -m -c 45`.
+ 
+ ## Environment
+ 
+-| Component | Version / Details |
+-|---|---|
+-| KVM VM | Throwaway Ubuntu 24.04.5 LTS cloud guest on AWS (`-smp 4 -m 3072`), QEMU `8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)` (host KSM: on; guest KSM: off; functional test only, no timing/side-channel claims) |
+-| Guest kernel | `6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC` (`CONFIG_HARDENED_USERCOPY=y`) |
+-| Userspace tools | `gcc` 13, `ffmpeg` `6.1.1-3ubuntu5`, `v4l2-ctl` `1.26.1` |
+-| Upstream base | `https://github.com/v4l2loopback/v4l2loopback` `main` `10231486c47a264f850f148051bc23325034bcb7` |
+-| Patch | `patch/0001-Clamp-bytesused-of-queued-output-buffers-to-the-buff.patch` |
+-| Installed `v4l2loopback.ko` SHA-256 | Stock (`1023148`): `27c1e2a385035a785c05e1f7c09b90fce00f3b042a6a9f780463207a4398de8c` |
+-| | Patched (`1023148` + patch): `4985e868f33db94bd668645c0fd679a48814366b4e79832a03985e8f65cf364b` |
+-
+-## Commands and Test Matrix
+-
+-Each module variant was built and installed in the guest via `make && make install && depmod -a` and loaded with `modprobe v4l2loopback devices=1 video_nr=0 exclusive_caps=0`, using a fresh VM boot per test job:
+-
+-- **Boots A & B (stock `1023148`, `CONFIG_HARDENED_USERCOPY=y`)**: `./poc /dev/video0 bytes-mjpeg` (`logs/guest-A-stock.log`, `logs/serial-A-stock.log`) and `./poc /dev/video0 bytes-default` (`logs/guest-B-stock.log`, `logs/serial-B-stock.log`), plus mmap streaming baseline.
+-- **Boot C (patched, `CONFIG_HARDENED_USERCOPY=y`)**: `./poc /dev/video0 bytes-mjpeg`, `./poc /dev/video0 bytes-default`, and 60-JPEG-frame / YUYV mmap writer + reader checks (`logs/guest-C-patched.log`, `logs/serial-C-patched.log`).
+-- **Boots D & E (`hardened_usercopy=off` kernel command line)**: stock and patched `./poc` runs (`logs/guest-D-stock-nohardened.log`, `logs/serial-D-stock-nohardened.log`, `logs/guest-E-patched-nohardened.log`, `logs/serial-E-patched-nohardened.log`).
+-- **Boot F (patched one-line build, `ffmpeg` raw + MJPEG userspace writers & upstream `tests/`)**:
+-  - `ffmpeg` raw YUYV 640x480 writer (`ffmpeg -re -f lavfi -i testsrc=size=640x480:rate=30 -pix_fmt yuyv422 -frames:v 240 -f v4l2 /dev/video0`) read by `v4l2-ctl -d /dev/video0 --stream-mmap --stream-count=45` and `ffmpeg -f v4l2 -input_format yuyv422 -video_size 640x480 -i /dev/video0 -frames:v 45`.
+-  - `ffmpeg` MJPEG 640x480 writer (`ffmpeg -re -f lavfi -i testsrc=size=640x480:rate=30 -c:v mjpeg -pix_fmt yuvj422p -q:v 3 -frames:v 240 -f v4l2 /dev/video0`) read by `v4l2-ctl --stream-mmap --stream-count=45 --stream-to-hdr` (verifying SOI..EOI JPEG markers) and `ffmpeg -f v4l2 -input_format mjpeg -i /dev/video0 -frames:v 45 -c copy`.
+-  - Upstream `make -C tests all`: `tests/checkformat.sh /dev/video0` and `tests/producer -d /dev/video0 -m -c 150` paired with `tests/consumer -d /dev/video0 -m -c 45` (`logs/guest-F-patched-userspace-stream.log`, `logs/serial-F-patched-userspace-stream.log`).
+-
+-## Before / After and Regression Results
+-
+-| Boot | Test | Stock `main` (`1023148`) | Patched |
+-|---|---|---|---|
+-| A / C | `poc.c` MJPEG (`QBUF` `bytesused=67108864`, `read(67108864)`) | `usercopy: Kernel memory exposure attempt detected from vmalloc (offset 0, size 67108864)!`, `kernel BUG at mm/usercopy.c:102!`, Oops in `v4l2_loopback_read` (`rc=139`) | `read()` returns `1228800`, `QUERYBUF` `bytesused=1228800`, clean `dmesg` (`rc=0`) |
+-| B / C | `poc.c` default format (no `S_FMT`) | same `kernel BUG at mm/usercopy.c:102!` (`rc=139`) | `read()` returns `1228800`, `QUERYBUF` `bytesused=1228800`, clean `dmesg` (`rc=0`) |
+-| D / E | `poc.c` MJPEG with `hardened_usercopy=off` | `read()` returns `-1` (`EFAULT`), `QUERYBUF` still reports `bytesused=67108864` | `read()` returns `1228800`, `QUERYBUF` `bytesused=1228800` |
+-| F | `ffmpeg` raw `YUYV` 640x480 writer -> `v4l2-ctl --stream-mmap` (45 frames) & `ffmpeg` reader (45 frames) | n/a | `v4l2-ctl`: `27648000` bytes (`45 * 614400`, `rc=0`); `ffmpeg`: 45 frames of `614400` bytes (`rc=0`); clean `dmesg` |
+-| F | `ffmpeg` `MJPEG` 640x480 writer -> `v4l2-ctl --stream-mmap` (45 frames) & `ffmpeg -c copy` reader (45 frames) | n/a | `v4l2-ctl`: 45/45 valid SOI..EOI JPEG frames (`bytesused` 15602..16121, `rc=0`); `ffmpeg`: 45 frames (`rc=0`); clean `dmesg` |
+-| A / C | 60-JPEG-frame mmap writer -> `ffmpeg` (120 frames), `v4l2-ctl` (60 frames), `read()` (30 frames) | 120/120, 60/60, 30/30 byte-identical to source JPEGs | 120/120, 60/60, 30/30 byte-identical to source JPEGs |
+-| F | Upstream `tests/checkformat.sh` and `tests/producer` + `tests/consumer` (45 frames MMAP) | n/a | `checkformat.sh` passes; `consumer` `rc=0` (`CAPTURE:640x480:YUYV sizeimage=614400`); clean `dmesg` |
++- VM: a throwaway Ubuntu 24.04.5 LTS cloud guest on a cloud KVM host (`-smp 4 -m 3072`), QEMU `8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)`. KSM was on in the host and off in the guest; this is a functional test, and no result depends on timing, memory or side channels.
++- Guest kernel: `6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC` (`CONFIG_HARDENED_USERCOPY=y`).
++- Userspace tools: `gcc` 13, `ffmpeg` `6.1.1-3ubuntu5`, `v4l2-ctl` `1.26.1`.
++- Upstream base: `https://github.com/v4l2loopback/v4l2loopback` `main` `10231486c47a264f850f148051bc23325034bcb7`.
++- Patch: [`patch/0001-Clamp-bytesused-of-queued-output-buffers-to-the-buff.patch`](../v4l2loopback__v4l2loopback__685/patch/0001-Clamp-bytesused-of-queued-output-buffers-to-the-buff.patch), kept in the later record's folder.
++
++SHA-256 of the installed `v4l2loopback.ko`:
++
++- stock (`1023148`): `27c1e2a385035a785c05e1f7c09b90fce00f3b042a6a9f780463207a4398de8c`
++- patched (`1023148` + patch): `4985e868f33db94bd668645c0fd679a48814366b4e79832a03985e8f65cf364b`
+ 
+ ## What was not covered
+ 
+-- A kernel compiled with `CONFIG_HARDENED_USERCOPY=n` (only runtime `hardened_usercopy=off` on Ubuntu's `6.8.0-147-generic` kernel was tested, and whether partial bytes past the frame buffer were copied into userspace before `EFAULT` on stock `main` was not checked).
+-- Note on GStreamer 1.24.2 `v4l2sink`: `gst-launch-1.0 ... ! v4l2sink` rejected buffer negotiation against both stock `main` and the patched build alike (`ffmpeg -f v4l2` raw YUYV and MJPEG writers, `writer.c`, and upstream `tests/producer` all streamed cleanly).
++- A kernel compiled with `CONFIG_HARDENED_USERCOPY=n`. Only the runtime `hardened_usercopy=off` on Ubuntu's `6.8.0-147-generic` kernel was tested. Whether stock `main` copied partial bytes past the frame buffer into userspace before `EFAULT` was not checked.
++- GStreamer 1.24.2 `v4l2sink`: `gst-launch-1.0 ... ! v4l2sink` rejected buffer negotiation against both stock `main` and the patched build alike. The `ffmpeg -f v4l2` raw YUYV and MJPEG writers, `writer.c`, and upstream `tests/producer` all streamed cleanly.
+ - All temporary VM disk images were deleted after the tests.
+ 
+ <!-- models: v4l2loopback/v4l2loopback#685 -->
+@@ -58,3 +70,7 @@ From the lanes' transcripts and records, refusal fallbacks included.
+ | text | Claude Opus 5.5 (16 Dec body by /srv/lanes/prose_writer.py, model=claude-opus-5-5; disclosure sentence and one restored fact by this lane, Claude Opus 5.5); replaces the 12 Dec body written by Gemini 4 Carbon |
+ | kind judgement | 12 Dec tag [bug:mid]: unknown model; kept on 16 Dec by this lane (Claude Opus 5.5) per the orchestrator note: a kernel BUG that kills the reading process, no memory disclosure shown |
+ <!-- /models: v4l2loopback/v4l2loopback#685 -->
++
++Models used: the table above gives the model of each step of the PR, and this page's text was rewritten on 18 Dec by Claude Opus 5.5 with text review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/waterfish__allinone__mail-series/README.md b/proofs/waterfish__allinone__mail-series/README.md
+index 84d36922b..e5786e592 100644
+--- a/proofs/waterfish__allinone__mail-series/README.md
++++ b/proofs/waterfish__allinone__mail-series/README.md
+@@ -1,64 +1,85 @@
+-# End-to-end test of the mailed Devuan template series (allinone R4.3-0.0.7)
++# Devuan template (allinone R4.3-0.0.7): end-to-end test of the two mailed patches
+ 
+-Post-hoc test of the two patches mailed to the Devuan template author on 12 Dec 2026 (cover letter `<email>`). Both patches were built the way the project ships them and the resulting templates were run on a bare-metal Qubes OS 4.3.2 machine. This test changes two statements in the mail and finds one bug in patch 1/2. All three are listed below.
++After the two patches went to the Devuan template author on 12 Dec 2026, both were built as the project ships them and tested on bare-metal Qubes OS 4.3.2. The test corrects two claims in the mail and finds a bug in patch 1/2:
+ 
+-## Summary
++1. The mail said a sys-firewall on the template keeps forwarding once qubes-firewall stops, and that shipped packages leaked 5 of 5 packets and patch 2/2 leaked 0 of 5. The two runs stopped the daemon differently. A clean stop (`rc-service qubes-firewall stop`) leaks 5 of 5 with **and** without the patch, and SIGKILL leaks 0 of 5 with and without it. The patch changes one case: when qubes-network (re)starts while qubes-firewall isn't running, shipped packages forward everything (5 of 5 blocked packets out) and the patched ones refuse to enable forwarding (0 of 5).
++2. The mail said patch 1/2 uses `https://deb.devuan.org/merged` for the bootstrap, as the first mirror, and for `-security`/`-updates`. But `deb.devuan.org` is a DNS round robin of volunteer mirrors, and none of them has a certificate for that name over HTTPS (all 18 addresses checked). The build finished only because `distribution.sh` falls back to the next mirror. The in-place script `07` linked from the mail writes `https://deb.devuan.org` into `sources.list`, so `apt-get update` fails afterwards (exit 100, certificate verify failed). Patch 1/2 v2 and script `07` v2 fixed this in the tests below.
++3. Locked passwords, `/rw` `nodev`, `/rw/home` `nosuid,nodev`, `-security`/`-updates`: confirmed on the built template and in a booted AppVM.
+ 
+-| What the mail said | What the end-to-end test shows |
+-|---|---|
+-| A sys-firewall on the template keeps forwarding once qubes-firewall stops. Shipped packages leaked 5 of 5, patch 2/2 leaked 0 of 5. | The two numbers came from different ways of stopping the daemon. A clean stop (`rc-service qubes-firewall stop`) leaks 5 of 5 with **and** without the patch, and SIGKILL leaks 0 of 5 with and without it. The patch changes one case: when qubes-network (re)starts while qubes-firewall isn't running, shipped packages forward everything (5 of 5 blocked packets out) and the patched ones refuse to enable forwarding (0 of 5). |
+-| Patch 1/2 uses `https://deb.devuan.org/merged` for the bootstrap, as the first mirror, and for `-security`/`-updates`. | `deb.devuan.org` is a DNS round robin of volunteer mirrors and none of them has a certificate for that name over HTTPS (all 18 addresses checked). The template build still finished only because `distribution.sh` falls back to the next mirror. The in-place script `07` linked from the mail writes `https://deb.devuan.org` into `sources.list`, so `apt-get update` fails afterwards (exit 100, certificate verify failed). Fixed in patch 1/2 v2 and script `07` v2, both tested below. |
+-| Locked passwords, `/rw` `nodev`, `/rw/home` `nosuid,nodev`, `-security`/`-updates` | Confirmed on the built template and in a booted AppVM. |
++The mail's cover letter is `<email>`. A correction with points 1 and 2 went to the same thread on 12 Dec at 12:14 UTC (`<email>`). The tracker's patch 1/2 and script `07` are now the v2 versions tested here ([Devuan template audit](../../docs/community-devuan-template-audit.md)).
+ 
+-## What was run
+-
+-| Step | Where | Details |
+-|---|---|---|
+-| Rebuild the Qubes agent `.deb`s from the R4.3-0.0.7 source tarballs | `devuan/devuan:excalibur` container on the AWS lab host | `devuan-build-debs.sh`: overlay `devuan-qports/<pkg>/debian` onto the tarball (as in `upstream/deb-srctar/builddeb.md`), `dpkg-buildpackage -b`. "stock" = release overlay, "patched" = overlay with patch 2/2. |
+-| Build `devuan6-minimal` template RPMs | privileged `devuan:excalibur` container (`Containerfile.devuan-tb`) | `builder-devuan/01README.md` "fast build": `/home/user/localdeb` + `qubes-builder` from the release, `sudo make linux-template-builder`. Three builds: stock builder + stock packages, sent patch 1/2 + patch 2/2, patch 1/2 v2 + patch 2/2. Both localdeb sets also contain `qubes-core-agent-networking 4.3.46` built from the same tree, so the template can act as sys-firewall. |
+-| Install and test | bare-metal Qubes OS 4.3.2: `qubes-core-dom0-4.3.53-1.fc41`, `xen-hypervisor-4.19.6-7.fc41`, `qubes-core-qrexec-dom0-4.3.15-1.fc41` | `devuan-e2e.sh`: `qvm-template install --nogpgcheck` (as the project's docs say), template checks, `apt-get update` through `qubes.UpdatesProxy`, then a three-qube chain: `e2e-m-dnet` (Fedora, `provides_network`, UDP responder on 198.51.100.99:8888/9999) <- `e2e-m-dfw` (Devuan AppVM, `provides_network`) <- `e2e-m-dcli` (Fedora AppVM, rules: accept UDP 8888 to 198.51.100.99, then drop). Each scenario sends 5 packets to the blocked port and 3 to the allowed port and counts replies at the client and hits at the responder. |
++## Results
+ 
+-KSM: off in the test dom0 (`/sys/kernel/mm/ksm/run` = 0; Xen guests don't use KSM). The AWS build host has KSM on; it only ran builds, nothing timing- or memory-sensitive.
++Blocked = UDP to port 9999 (client rule: drop). Allowed = UDP to port 8888 (client rule: accept). Each cell counts packets reaching the upstream responder, blocked first, then allowed.
+ 
+-The lab has no uplink qube. Template updates went through the normal `qubes.UpdatesProxy` path to a temporary allow-listed forward proxy in dom0 (`dom0-updates-proxy.py`, removed afterwards).
++| Scenario | stock | sent series | v2 |
++|---|---|---|---|
++| S0, qubes-firewall running | 0/5, 3/3 | 0/5, 3/3 | 0/5, 3/3 |
++| S1, qubes-firewall killed (SIGKILL) | 0/5, 3/3 | 0/5, 3/3 | 0/5, 3/3 |
++| S2, qubes-firewall stopped cleanly | **5/5**, 3/3 | **5/5**, 3/3 | **5/5**, 3/3 |
++| S3, qubes-firewall stopped, then qubes-network restarted | **5/5**, 3/3 | 0/5, 0/3 | 0/5, 0/3 |
++| S4, after restarting the qubes | 0/3, 3/3 | 0/3, 3/3 | 0/3, 3/3 |
+ 
+-## Template RPMs
++In S3, stock had `ip_forward=1`. Both patched builds logged `Refusing to enable ip_forward: qubes-firewall table is missing` and had `ip_forward=0`.
+ 
+-| Build | builder-devuan | packages | RPM SHA-256 |
++| Check | stock | sent series | v2 |
+ |---|---|---|---|
+-| stock | release `R4.3-0.0.7` | release overlay | `c716f87fa470a0ace070bec58ea4e1505221a245946c9cf3ff1b94f5415445a8` |
+-| sent series | + patch 1/2 (as mailed) | + patch 2/2 | `ea44690b9851c7e1ae1cb907c3ff2750c63a2d9d663db3303721c7a18238de68` |
+-| v2 | + patch 1/2 v2 | + patch 2/2 | `4f753e47ef22881783423d310d2b6877d58004dfdf114bca2e1eb883d72caa89` |
++| passwords locked | no | yes | yes |
++| `/rw` has `nodev` | no | yes | yes |
++| `/home` flags | set | set | set |
++| `-updates` suite | no | yes | yes |
++| `apt-get update`, proxy | exit 0 | exit 100 once (note 1) | exit 0 (note 1) |
++| build mirror | dotsrc | error, then dotsrc (note 2) | dotsrc |
++| qrexec, file copy | works | works | works |
++| script `07`, then update | exit 100 (note 3) | not run | exit 100 (note 3) |
++| script `07` v2, then update | exit 0 | not run | exit 0 |
+ 
+-Release tarball: `allinone.tar.xz` R4.3-0.0.7, SHA-256 `c9ca23c388606fa9156984c122f2e09485c0a409619d277c5d7722f0ae76bfc0` (still the latest release on 12 Dec 2026).
++Values from the logs:
+ 
+-## Results
++- `passwd -S root` / `user` (template and AppVM): stock `P` / `P`, sent series and v2 `L` / `L`.
++- `/rw` in a running AppVM: stock `rw,relatime,discard`, sent series and v2 `rw,nodev,relatime,discard`.
++- `/home` in a running AppVM: `rw,nosuid,nodev,relatime,discard` on all three.
++- apt suites: stock `excalibur`, `excalibur-security`; the sent series and v2 add `excalibur-updates`.
++- debootstrap mirror during the build: stock and v2 used dotsrc with no error.
++- qrexec command, file copy from the Devuan AppVM to another qube: works on all three.
+ 
+-Blocked = UDP to port 9999 (client rule: drop). Allowed = UDP to port 8888 (client rule: accept). Counts are packets that reached the upstream responder.
++Notes:
+ 
+-| Scenario | stock: blocked / allowed | sent series: blocked / allowed | v2: blocked / allowed |
+-|---|---|---|---|
+-| S0 qubes-firewall running | 0/5, 3/3 | 0/5, 3/3 | 0/5, 3/3 |
+-| S1 qubes-firewall killed (SIGKILL) | 0/5, 3/3 | 0/5, 3/3 | 0/5, 3/3 |
+-| S2 qubes-firewall stopped cleanly | **5/5**, 3/3 | **5/5**, 3/3 | **5/5**, 3/3 |
+-| S3 qubes-firewall stopped, then qubes-network restarted | **5/5**, 3/3 (`ip_forward=1`) | 0/5, 0/3 (`Refusing to enable ip_forward: qubes-firewall table is missing`, `ip_forward=0`) | 0/5, 0/3 (same) |
+-| S4 after restarting the qubes | 0/3, 3/3 | 0/3, 3/3 | 0/3, 3/3 |
++1. `apt-get update` ran in the template via `qubes.UpdatesProxy`. The sent-series run got exit 100 on the first try right after boot: `Unable to connect to 127.0.0.1:8082` (see the updates-proxy timing below). The v2 run exited 0 twice, and its forwarder showed `stopped` in `rc-status` a moment before.
++2. `E: Failed getting release file https://deb.devuan.org/merged/dists/excalibur/Release`, then the build fell back to dotsrc.
++3. Script `07` as published, then `apt-get update`: exit 100, `certificate verify failed` for `https://deb.devuan.org/merged`, the same error on stock and v2. Script `07` v2 uses the mirror `https://mirrors.dotsrc.org/devuan/merged` instead.
+ 
+-| Check | stock | sent series | v2 |
+-|---|---|---|---|
+-| `passwd -S root` / `user` (template and AppVM) | `P` / `P` | `L` / `L` | `L` / `L` |
+-| `/rw` in a running AppVM | `rw,relatime,discard` | `rw,nodev,relatime,discard` | `rw,nodev,relatime,discard` |
+-| `/home` in a running AppVM | `rw,nosuid,nodev,relatime,discard` | same | same |
+-| apt suites | `excalibur`, `excalibur-security` | + `excalibur-updates` | + `excalibur-updates` |
+-| `apt-get update` in the template via `qubes.UpdatesProxy` | exit 0 | exit 100 on the first try right after boot: `Unable to connect to 127.0.0.1:8082` (see below) | exit 0 twice (forwarder showed `stopped` in `rc-status` a moment earlier) |
+-| debootstrap mirror during the build | dotsrc, no error | `E: Failed getting release file https://deb.devuan.org/merged/dists/excalibur/Release`, then fell back to dotsrc | dotsrc, no error |
+-| qrexec command, file copy from the Devuan AppVM to another qube | works | works | works |
+-| script `07` as published, then `apt-get update` | exit 100, `certificate verify failed` for `https://deb.devuan.org/merged` | not run | exit 100, same error |
+-| script `07` v2 (mirror `https://mirrors.dotsrc.org/devuan/merged`), then `apt-get update` | exit 0 | not run | exit 0 |
++Upstream Qubes mount scripts already set the `/home` flags on stock, so the fstab change matters only without those scripts. On `/rw`, the stock template lacks `nodev`.
++
++Updates-proxy timing: with patch 2/2 the forwarder needs `qubes-sysinit` and `qubes-qrexec-agent`, so it starts a few seconds after qrexec accepts commands. A command sent right after boot can hit port 8082 before the forwarder listens.  The v2 run (same packages) saw the forwarder still `stopped` in `rc-status` and then working one command later. This is a race at boot, not a broken path. No fix for this race was tested.
+ 
+-The `/home` flags were already present on the stock template. The upstream Qubes mount scripts add them, so the fstab change only matters if those scripts aren't used. On `/rw` the stock template really lacks `nodev`.
++## What was run
+ 
+-Updates-proxy timing: with patch 2/2 the forwarder needs `qubes-sysinit` and `qubes-qrexec-agent`, so it starts a few seconds after qrexec accepts commands. A command sent right after boot can hit port 8082 before the forwarder listens. The sent-series run saw this once. The v2 run (same packages) saw the forwarder still `stopped` in `rc-status` and then working one command later. This is a race at boot, not a broken path. It is listed as untested in the sense that no fix for it was tested.
++1. Rebuild the Qubes agent `.deb`s from the R4.3-0.0.7 source tarballs, in a `devuan/devuan:excalibur` container on a cloud build host. `devuan-build-debs.sh` overlays `devuan-qports/<pkg>/debian` onto the tarball (as in `upstream/deb-srctar/builddeb.md`) and runs `dpkg-buildpackage -b`. "stock" = release overlay, "patched" = overlay with patch 2/2.
++2. Build `devuan6-minimal` template RPMs in a privileged `devuan:excalibur` container (`Containerfile.devuan-tb`), with the `builder-devuan/01README.md` "fast build": `/home/user/localdeb` + `qubes-builder` from the release, then `sudo make linux-template-builder`. Both localdeb sets also contain `qubes-core-agent-networking 4.3.46` built from the same tree, so the template can act as sys-firewall.
++3. Install and test on bare-metal Qubes OS 4.3.2 (`qubes-core-dom0-4.3.53-1.fc41`, `xen-hypervisor-4.19.6-7.fc41`, `qubes-core-qrexec-dom0-4.3.15-1.fc41`) with `devuan-e2e.sh`: `qvm-template install --nogpgcheck` (as the project's docs say), template checks, `apt-get update` through `qubes.UpdatesProxy`, then a three-qube chain. Scenarios S0 to S3 send 5 packets to the blocked port and 3 to the allowed port, and S4 sends 3 to each. The script counts replies at the client and hits at the responder.
++
++The chain has an upstream qube (Fedora, `provides_network`, UDP responder on 198.51.100.99:8888/9999), a Devuan firewall qube behind it (AppVM, `provides_network`) and a client qube behind that (Fedora AppVM, rules: accept UDP 8888 to 198.51.100.99, then drop). In the logs their names end in `-dnet`, `-dfw` and `-dcli`.
++
++KSM was off in the test dom0 (`/sys/kernel/mm/ksm/run` = 0; Xen guests don't use KSM). It was on in the build host, which only ran builds, nothing timing- or memory-sensitive.
++
++The lab has no uplink qube. Template updates went through the normal `qubes.UpdatesProxy` path to a temporary allow-listed forward proxy in dom0 (`dom0-updates-proxy.py`, removed afterwards).
++
++## Template RPMs
++
++| Build | builder-devuan | packages |
++|---|---|---|
++| stock | release `R4.3-0.0.7` | release overlay |
++| sent series | + patch 1/2 (as mailed) | + patch 2/2 |
++| v2 | + patch 1/2 v2 | + patch 2/2 |
++
++RPM SHA-256:
++
++- stock: `c716f87fa470a0ace070bec58ea4e1505221a245946c9cf3ff1b94f5415445a8`
++- sent series: `ea44690b9851c7e1ae1cb907c3ff2750c63a2d9d663db3303721c7a18238de68`
++- v2: `4f753e47ef22881783423d310d2b6877d58004dfdf114bca2e1eb883d72caa89`
++
++Release tarball: `allinone.tar.xz` R4.3-0.0.7, SHA-256 `c9ca23c388606fa9156984c122f2e09485c0a409619d277c5d7722f0ae76bfc0` (still the latest release on 12 Dec 2026).
+ 
+ ## Not tested
+ 
+@@ -69,5 +90,9 @@ USB passthrough in a Devuan sys-usb, the GUI (no screenshots: nothing in these p
+ - `raw/devuan-stock.log`, `raw/devuan-patched.log` (sent series), `raw/devuan-patched-v2.log`: verbatim dom0 logs. `raw/devuan-patched-v2.attempt1-qubesd-restarted.log`: first v2 attempt, cut short when another test restarted `qubesd` (kept for completeness, not used).
+ - `raw/common-up.log`, `raw/proxy.log`: lab setup and the hosts the temporary proxy allowed.
+ - `build/`: package and template build logs (`tb-*.log`, `debs-*/`), `SHA256SUMS` of every rebuilt `.deb`.
+-- `scripts/`: every script used (builds on AWS, tests in dom0).
++- `scripts/`: every script used (builds on the build host, tests in dom0).
+ - `patches/`: patch 1/2 v2 and script `07` v2.
++
++Models used: finding, patches, builds and tests by models the run records don't name, page text rewritten on 18 Dec by Claude Opus 5.5 with text review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/xen__staging-rfc-e2e-2026-12-12/README.md b/proofs/xen__staging-rfc-e2e-2026-12-12/README.md
+index ee1b6d1ac..c50e3989b 100644
+--- a/proofs/xen__staging-rfc-e2e-2026-12-12/README.md
++++ b/proofs/xen__staging-rfc-e2e-2026-12-12/README.md
+@@ -1,59 +1,73 @@
+ # Xen staging: end-to-end tests for nine RFC patches (12 Dec 2026)
+ 
+-Each patch was built into Xen (or the Xen tools) from `xen.git` `staging` at
+-`fd1959f8f6f5` (still the head of `staging` on 12 Dec 2026), booted, and tested
+-against the same build without the patch. Every row also has a normal-use check
+-on the patched build.
+-
+-| Patch | Stock result | Patched result | Normal use on patched build |
+-|---|---|---|---|
+-| `x86/vPIC: clear the poll flag with the vPIC lock held` | Release build: `Xen BUG at arch/x86/hvm/vpic.c:169` from a 2-vCPU HVM guest, 2 of 2 runs, within a minute | 1,000,000 race iterations, no crash | XTF selftest, HVM `xl save`/`xl restore` |
+-| `x86: don't update secondary system time for a remote vCPU` | Debug build: `FATAL PAGE FAULT` in `update_secondary_system_time()` via `compat_vcpu_op`, 2 of 2 runs; remote writes into the area while its owner re-registers it | 200,000 iterations x 2 modes x 2 builds: no fault, 0 late writes | XTF selftest, dom0 clock |
+-| `gnttab: cope with -EPERM from check_get_page_from_gfn()` | Debug build: `Assertion 'unreachable' failed at common/grant_table.c:515`; release build returns `GNTST_bad_page` | Debug build returns `GNTST_bad_page` | RAM-to-RAM grant copy, XTF selftest |
+-| `x86/HVM/MTRR: save all variable range MTRRs, not just the first` | Ranges 1-7 become copies of range 0 after `xl save`/`xl restore` | All 8 ranges preserved (debug and release) | XTF selftest |
+-| `hypfs: don't share the path buffer between concurrent calls` | 12,215 wrong results in 400,000 concurrent reads | 0 wrong results (debug and release) | `xenhypfs ls/tree/cat/write`, XTF selftest |
+-| `libxl: reject QMP replies to commands not yet sent` | `xl` aborts (`Assertion '!ev->tx_buf' failed`), or takes a forged reply as the answer | Protocol error, `xl` exits 1 | `xl qemu-monitor-command` and save/restore against real QEMU 9.1.0 |
+-| `tools/vchan-socket-proxy: don't shrink the input buffer on EAGAIN` | `*** buffer overflow detected ***`, proxy killed by SIGABRT | Proxy keeps forwarding, exits 0 | 1 MiB each way over a real vchan, SHA-256 equal |
+-| `VT-d: clear_fault_bits() should walk all fault recording registers` | QEMU with 4 fault registers: `FRCD[0..3].F=[0,1,1,0]`, PPF stays set | `FRCD[0..3].F=[0,0,0,0]`, PPF clear | Full dom0 with `iommu=force`, HVM guest, no IOMMU faults |
+-| `VT-d: check the index before reading the RMRR device scope array` | Userspace ASan of the macro: heap-buffer-overflow READ of size 2 | Clean walk | Same VT-d boot, RMRR registered |
++All nine tests failed on stock Xen and passed with their respective patches. Eight stock failures came from running the built hypervisor or tools. The ninth, the VT-d RMRR scope, came from a userspace ASan run of the macro. Every patch was built into Xen (or the Xen tools) from `xen.git` `staging` at `fd1959f8f6f5` (still the head of `staging` on 12 Dec 2026), and every row also has a normal-use check on the booted patched build.
++
++| Patch | Stock | Patched |
++|---|---|---|
++| vPIC poll flag | host BUG (release) | no crash |
++| remote vCPU time | page fault (debug) | no fault |
++| gnttab `-EPERM` | assertion (debug) | bad-page status |
++| MTRR save | ranges 1-7 lost | all 8 kept |
++| hypfs path buffer | wrong results | 0 wrong |
++| libxl QMP | `xl` aborts | protocol error |
++| vchan-socket-proxy | proxy killed | keeps forwarding |
++| VT-d fault registers | F bits stay set | bits clear |
++| VT-d RMRR scope | ASan overflow | clean walk |
++
++Results and normal-use checks by patch:
++
++- `x86/vPIC: clear the poll flag with the vPIC lock held`. Release build, stock: `Xen BUG at arch/x86/hvm/vpic.c:169` from a 2-vCPU HVM guest, 2 of 2 runs, within a minute. Patched: 1,000,000 race iterations, no crash. Normal use: XTF selftest, HVM `xl save`/`xl restore`.
++- `x86: don't update secondary system time for a remote vCPU`. Debug build, stock: `FATAL PAGE FAULT` in `update_secondary_system_time()` via `compat_vcpu_op`, 2 of 2 runs; the remote writes land in the area while its owner re-registers it. Patched: 200,000 iterations x 2 modes x 2 builds, no fault, 0 late writes. Normal use: XTF selftest, dom0 clock.
++- `gnttab: cope with -EPERM from check_get_page_from_gfn()`. Debug build, stock: `Assertion 'unreachable' failed at common/grant_table.c:515`; the release build returns `GNTST_bad_page`. Patched: the debug build returns `GNTST_bad_page`. Normal use: RAM-to-RAM grant copy, XTF selftest.
++- `x86/HVM/MTRR: save all variable range MTRRs, not just the first`. Stock: ranges 1-7 become copies of range 0 after `xl save`/`xl restore`. Patched: all 8 ranges preserved (debug and release). Normal use: XTF selftest.
++- `hypfs: don't share the path buffer between concurrent calls`. Stock: 12,215 wrong results in 400,000 concurrent reads. Patched: 0 wrong results (debug and release). Normal use: `xenhypfs ls/tree/cat/write`, XTF selftest.
++- `libxl: reject QMP replies to commands not yet sent`. Stock: `xl` aborts (`Assertion '!ev->tx_buf' failed`), or takes a forged reply as the answer. Patched: protocol error, `xl` exits 1. Normal use: `xl qemu-monitor-command` and save/restore against real QEMU 9.1.0.
++- `tools/vchan-socket-proxy: don't shrink the input buffer on EAGAIN`. Stock: `*** buffer overflow detected ***`, proxy killed by SIGABRT. Patched: the proxy keeps forwarding and exits 0. Normal use: 1 MiB each way over a real vchan, SHA-256 equal.
++- `VT-d: clear_fault_bits() should walk all fault recording registers`. Stock, QEMU with 4 fault registers: `FRCD[0..3].F=[0,1,1,0]`, PPF stays set. Patched: `FRCD[0..3].F=[0,0,0,0]`, PPF clear. Normal use: full dom0 with `iommu=force`, HVM guest, no IOMMU faults.
++- `VT-d: check the index before reading the RMRR device scope array`. Stock, userspace ASan of the macro: heap-buffer-overflow READ of size 2. Patched: clean walk. Normal use: the same VT-d boot, RMRR registered.
++
++## What happened to the patches
++
++On 15 Dec 2026 Stefano Stabellini answered on xen-devel that Xen can't accept patches without a Signed-off-by from a person, and that bug reports without a patch are welcome ([his mail](https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg01088.html)).
++
++| Patch | State on 18 Dec 2026 |
++|---|---|
++| VT-d fault registers | sent to xen-devel on 12 Dec, as the cover letter and patch 1/2 of a two-patch RFC |
++| VT-d RMRR scope | not sent: patch 2/2 hit the mail provider's sending limit, and the reply to Jan Beulich of 14 Dec said it stays unsent unless a maintainer asks for it |
++| vPIC poll flag | reported to the Xen security team without a patch on 16 Dec; acknowledged privately, no advisory or fix public yet |
++| remote vCPU time | published by Xen as XSA-552 on 15 Dec; Qubes OS fixed it in QSB-131 with Xen 4.19.6-9, in the R4.3 testing repositories |
++| the other five | not sent: none of them is a security issue under Xen's policy as tested, so they stay in this tracker |
++
++The advisories: [XSA-552](https://xenbits.xen.org/xsa/advisory-552.html) and [QSB-131](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-131-2026.txt). [The record of 15 Dec](../xenproject__xen__kits-2026-12-15/README.md) has the vPIC report and a rerun on a later `staging`. The states come from this tracker's [upstream status page](../../advisories/UPSTREAM-STATUS.md).
+ 
+ ## Environment
+ 
+ - Xen `4.23-unstable` from `staging` `fd1959f8f6f5`, gcc 13.3, `CONFIG_DEBUG=y` and `=n` builds.
+-- Xen runs inside a KVM guest (QEMU q35, nested VMX) with an Ubuntu 24.04 Linux dom0. KSM was
+-  on in the outer host and off inside the Xen dom0. These are crash and correctness tests, not timing
+-  or memory measurements.
++- Xen runs inside a KVM guest (QEMU q35, nested VMX) with an Ubuntu 24.04 Linux dom0. KSM was on in the outer host and off inside the Xen dom0. These are crash and correctness tests, not timing or memory measurements.
+ - XTF test guests, small userspace helpers and the run scripts are in `test-code/`.
+-- The VT-d tests use QEMU's `intel-iommu`. For the fault register test QEMU was built with four fault
+-  recording registers (stock QEMU has one) and sets F bits at reset (`test-code/scripts/patch_qemu_4frcd.py`,
+-  `fix_and_rerun_vtd.sh`).
+-- For the vCPU time race, the outer VM's QEMU threads were pinned to two host CPUs so a Xen pCPU can be
+-  preempted inside the window.
++- The VT-d tests use QEMU's `intel-iommu`. For the fault register test QEMU was built with four fault recording registers (stock QEMU has one) and sets F bits at reset (`test-code/scripts/patch_qemu_4frcd.py`, `fix_and_rerun_vtd.sh`).
++- For the vCPU time race, the outer VM's QEMU threads were pinned to two host CPUs so a Xen pCPU can be preempted inside the window.
+ 
+ ## Where to look
+ 
+-| Folder | Key files |
+-|---|---|
+-| `01-vpic-poll-lock-1/` | `vpic6_stock-serial.log`, `vpic8_stock-serial.log` (stock crashes), `vpic7_patch-dom0.log` (patched race run), `patched-dom0.log` (patched regression) |
+-| `02-vcpu-time-remote-update-1/` | `tuaf_stocky-serial.log`, `tuaf_stocky2-serial.log` (stock crashes), `tuaf_patch{y,n}-dom0.log`, `stock3-*.log` and `patched2-*.log` (remote writes while mapped) |
+-| `03-gnttab-eperm-1/` | `stock-serial.log`, `gnt_stockn-dom0.log`, `patched-debugy-dom0.log` |
+-| `xen-hvm-mtrr-save-1/` | `stock-debugy-e2e.log`, `patched-debugy-e2e.log`, `patched-debugn-e2e.log` |
+-| `xen-hypfs-path-buffer-1/` | `stock-debugn-e2e.log`, `patched-debugn-e2e.log`, `patched-debugy-e2e.log` |
+-| `xen-libxl-qmp-early-reply-1/` | `e2e-qmp.log` |
+-| `xen-vchan-socket-proxy-eagain-1/` | `e2e-vchan.log` |
+-| `xen-vtd-fault-regs-rmrr-1/` | `qemu-stock.log`, `qemu-patched.log`, `qemu-stacked_debugy.log` |
+-| `xen-vtd-fault-regs-rmrr-2/` | `asan-stock.log`, `asan-patched.log`, `serial-*.log`, `regression-full-dom0/` |
++- `01-vpic-poll-lock-1/`: `vpic6_stock-serial.log`, `vpic8_stock-serial.log` (stock crashes), `vpic7_patch-dom0.log` (patched race run), `patched-dom0.log` (patched regression).
++- `02-vcpu-time-remote-update-1/`: `tuaf_stocky-serial.log`, `tuaf_stocky2-serial.log` (stock crashes), `tuaf_patch{y,n}-dom0.log`, `stock3-*.log` and `patched2-*.log` (remote writes while mapped).
++- `03-gnttab-eperm-1/`: `stock-serial.log`, `gnt_stockn-dom0.log`, `patched-debugy-dom0.log`.
++- `xen-hvm-mtrr-save-1/`: `stock-debugy-e2e.log`, `patched-debugy-e2e.log`, `patched-debugn-e2e.log`.
++- `xen-hypfs-path-buffer-1/`: `stock-debugn-e2e.log`, `patched-debugn-e2e.log`, `patched-debugy-e2e.log`.
++- `xen-libxl-qmp-early-reply-1/`: `e2e-qmp.log`.
++- `xen-vchan-socket-proxy-eagain-1/`: `e2e-vchan.log`.
++- `xen-vtd-fault-regs-rmrr-1/`: `qemu-stock.log`, `qemu-patched.log`, `qemu-stacked_debugy.log`.
++- `xen-vtd-fault-regs-rmrr-2/`: `asan-stock.log`, `asan-patched.log`, `serial-*.log`, `regression-full-dom0/`.
+ 
+ ## Notes on scope
+ 
+-- vPIC: an earlier version of the race test never acknowledged IRQ4 correctly (Xen's poll read
+-  returns the bare IRQ number, not `0x80 | irq`), so IRQ4 stayed in service and the race could not
+-  happen. Those runs are not included; `test-code/xtf/xke2e-vpic-race` is the old test and
+-  `xke2e-vpic-race2` the fixed one used for the results above. `01-vpic-poll-lock-1/patched-dom0.log` starts with a run of the old test on the patched build; only its regression part (XTF selftest, HVM save/restore) counts.
+-- vCPU time: the release build runs did not catch a late write in the guest's own page, and the page
+-  was not freed in the window. The debug crash shows the write after the unmap; what it hits in a
+-  release build was not tested.
+-- hypfs: two early runs used a harness that sent half of the calls with a deliberately bad path
+-  length; they are not included.
++- vPIC: an earlier version of the race test never acknowledged IRQ4 correctly (Xen's poll read returns the bare IRQ number, not `0x80 | irq`), so IRQ4 stayed in service and the race could not happen. Those runs are not included. `test-code/xtf/xke2e-vpic-race` is the old test and `xke2e-vpic-race2` the fixed one used for the results above. `01-vpic-poll-lock-1/patched-dom0.log` starts with a run of the old test on the patched build; only its regression part (XTF selftest, HVM save/restore) counts.
++- vCPU time: the release build runs did not catch a late write in the guest's own page, and the page was not freed in the window. The debug crash shows the write after the unmap; what it hits in a release build was not tested.
++- hypfs: two early runs used a harness that sent half of the calls with a deliberately bad path length; they are not included.
+ - VT-d: tested only on QEMU's emulated IOMMU, not on real hardware.
+ - No run used real hardware; all are nested KVM guests.
++
++Models used: patches from earlier lanes whose models are not all recorded, some of them checked by Claude Fable 5.2, kits regenerated by Claude Opus 5.5 and Gemini 4 Carbon and reviewed by Gemini 4 Carbon, tests by Claude Opus 5.5, page text rewritten on 18 Dec by Claude Opus 5.5 with text review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/xen__xenstored__release-stubdom-uaf/README.md b/proofs/xen__xenstored__release-stubdom-uaf/README.md
+index 55a96d839..74e848fed 100644
+--- a/proofs/xen__xenstored__release-stubdom-uaf/README.md
++++ b/proofs/xen__xenstored__release-stubdom-uaf/README.md
+@@ -1,90 +1,40 @@
+-# End-to-end test: C xenstored use-after-free after XS_RELEASE with a stubdomain
++# C xenstored: use-after-free after XS_RELEASE with a stubdomain, end-to-end test
+ 
+-Result: the two xenstored RFC patches mailed on 12 Dec 2026 (cover letter
+-`<email>`) hold up on a real Xen
+-host. Stock `staging` xenstored hits a heap use-after-free WRITE when an HVM
+-guest with a device-model stubdomain soft-resets and then writes to its
+-xenstore ring. The whole sequence (XS_SET_TARGET, XS_RELEASE, XS_INTRODUCE)
+-came from real libxl with a real Linux stubdomain. With both patches, the same
+-run completes and the guest keeps working. Nothing in the sent mail is
+-contradicted. The test found one more effect of bug 1 that the mail does not
+-mention (see "Extra finding").
++Unpatched xenstored from the Xen staging branch hits a heap use-after-free WRITE when an HVM guest with a device-model stubdomain soft-resets and then writes to its xenstore ring. With the two RFC patches mailed on 12 Dec 2026, the same run completes and the guest keeps working. On a live Xen host with a Linux stubdomain, libxl itself issued XS_SET_TARGET, XS_RELEASE and XS_INTRODUCE.
+ 
+-Evidence tier: live (real Xen hypervisor and real xenstored daemon under ASan,
+-in a nested KVM VM). Not Qubes OS. Not tested without ASan.
++The test confirms the mail's claims and shows one additional effect of bug 1: the guest's poweroff after the soft reset is never noticed (see [Extra finding](#extra-finding-not-in-the-sent-mail)).
+ 
+-## Environment
+-
+-| Item | Value |
+-|---|---|
+-| Host | AWS m8i (KVM, nested VMX), KSM on in the AWS host kernel (`host_ksm_run=1`), off in the test VM's dom0 (`raw/ksm.txt`). No timing or memory-accounting claim depends on it. |
+-| Test VM | QEMU/KVM q35, 4 vCPU, 8 GiB, Ubuntu 24.04.5 cloud image |
+-| Hypervisor | Xen 4.23-unstable built from xen.git `staging` `fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4`, `debug=y`, gcc 13.3.0. Command line: `dom0_mem=3072M,max:3072M dom0_max_vcpus=2 ... loglvl=all guest_loglvl=all` |
+-| dom0 kernel | Linux 6.8.0-147-generic (Ubuntu), PV dom0 |
+-| Toolstack | xl/libxl from the same tree (`make dist-tools`), qemu-xen 9.1.0 (`0edeb44c093b`) as dom0 QEMU |
+-| xenstored | `tools/xenstored` built with `-fsanitize=address -fno-omit-frame-pointer -O1`: stock, stock + patch 1, stock + patch 2, stock + both (sha256 in `raw/sha256sums.txt`). Started by the normal `xenstored.service`/`launch-xenstore` via `XENSTORED=` in `/etc/default/xencommons`, with `-T` trace on. One variant per boot. |
+-| Stubdomain | Linux stubdomain kernel + rootfs from Qubes `xen-hvm-stubdom-linux-4.3.4-1.fc41.x86_64.rpm` (QEMU 9.0.2 inside), used by upstream libxl via `device_model_stubdomain_override=1` |
+-| Guests | XTF (`xtf.git` `453490df6f65`) test kernels written for this test (`test-kit/xtf-tests/`) |
+-| Patches under test | `patches-under-test/0001-*.patch`, `0002-*.patch` (exactly as mailed) |
+-
+-## Guest behaviour (`test-kit/xtf-tests/xs-softreset-main.c`)
++The live test ran Xen and xenstored under ASan in a nested KVM VM. It did not run on Qubes OS or without ASan.
+ 
+-HVM XTF guest: (1) reads `name` over xenstore, (2) writes only the first 8 of
+-16 header bytes of an XS_READ request to its ring and waits until xenstored
+-has consumed them, (3) calls `SCHEDOP_shutdown(SHUTDOWN_soft_reset)`, (4) after
+-the hypercall returns, picks up the store event channel again and (5) sends a
+-normal XS_READ `name`. The `nopartial` build skips step 2.
++[The RFC](https://lore.kernel.org/all/<email>/) (cover letter `<email>`) went to xen-devel with the Xen security team in Cc, and this page went to the same thread as a follow-up on 12 Dec at 11:00 UTC. By 18 Dec 2026 nobody had replied on xen-devel, and `staging` had no xenstored commit for it ([upstream status](../../advisories/UPSTREAM-STATUS.md), [advisory 26](../../advisories/02-outside-threat-model-worth-fixing/26-HIGH-UPSTREAM-xen-c-xenstored-heap-uaf.md)).
+ 
+-## What was real and what was scripted
++## Results
+ 
+-| Scenario | XS_SET_TARGET | XS_RELEASE / XS_INTRODUCE | Stub domain |
+-|---|---|---|---|
+-| `stubdom`, `stubdom-nopartial` | real libxl (stubdom creation) | real libxl soft reset (`xl` `on_soft_reset="soft-reset"`) | real Linux stubdom running QEMU, destroyed and recreated by libxl |
+-| `write`, `read`, `read-long`, `read-destroy`, `control` | scripted: `test-kit/settarget.c` calls `xs_set_target(stub, guest)` after `xl create -p` and before `xl unpause` | real libxl soft reset | stand-in: a PV XTF domain (`xs-stub`) that issues XS_READ every few seconds; libxl does not know about it, so it stays alive across the soft reset |
+-
+-Lab workarounds needed to run upstream libxl with the Qubes stubdom binary
+-(not part of the tested patches, they don't touch xenstored or the soft-reset
+-xenstore sequence; diffs in `lab-workarounds/`):
+-
+-1. qemu-xen 9.1 (dom0 backend for the stubdom consoles) segfaults on console 2
+-   when it has no `output` node (`error_prepend()` on a NULL `errp` in
+-   `xen_console_device_create()`); patched to fall back to a null chardev.
+-2. QEMU 9.1's console 0 backend never drained the stubdom's log console, so the
+-   stubdom stalled at boot; libxl patched to keep console 0 on xenconsoled.
+-3. QEMU 9.0.2 inside the stubdom rejects the save file `/dev/fdset/1` with
+-   EINVAL (it opens with `O_TRUNC`, which `qemu_dup_flags()` refuses), so the
+-   device-model save failed and libxl's soft reset stopped at
+-   `failed to rename dm save file` before XS_INTRODUCE
+-   (`raw/stock-asan-stubdom/xl-xs-guest.log.1`). libxl patched to pass
+-   `/dev/hvc1` (the same console the fdset points to) for a stubdom.
+-
+-The `write`/`read`/`control` runs on the first stock boot used unmodified
+-libxl and QEMU; all later boots used workaround 1-3 (they only change stubdom
+-console wiring and the save path). One patched `stubdom-nopartial` attempt
+-failed because the restored stubdom QEMU rejected the save stream
+-(`Unknown savevm section type 16`, workaround 3's tty path); it is kept as
+-`raw/patched-asan-stubdom-nopartial-try1-stubdom-crashed` and the rerun passed.
++| Scenario | stock | both patches |
++|---|---|---|
++| `stubdom` | **UAF WRITE**, xenstored dies | SUCCESS |
++| `write` | **UAF WRITE** | SUCCESS |
++| `read-destroy` | **UAF READ** | no report |
++| poweroff after the reset | never noticed | cleaned up |
++| `control` | SUCCESS | SUCCESS |
++| `lifecycle` | n/a | pass |
+ 
+-## Results
++SUCCESS means `Test result: SUCCESS` with no ASan report. Tested separately with only the stand-in stub, both patches passed `write`. Patch 1 alone also gave no `read-destroy` report and cleaned the guest up after its poweroff. Patch 2 alone did neither.
+ 
+-| Scenario | stock | + patch 1 only | + patch 2 only | + both |
+-|---|---|---|---|---|
+-| `stubdom` (real libxl + real stubdom, guest writes partial header, soft reset, writes again) | **heap-use-after-free WRITE** in `handle_input()` core.c:2178, buffer freed by `domain_conn_reset()` domain.c:1073; xenstored dies | not run | not run | guest reads `name` after reset, `Test result: SUCCESS`, no ASan report |
+-| `write` (scripted target, real soft reset) | **heap-use-after-free WRITE**, same stacks | SUCCESS, no ASan | SUCCESS, no ASan | SUCCESS, no ASan |
+-| `read-destroy` (no partial header, soft reset, then `xl destroy guest` while the stand-in stub keeps reading) | **heap-use-after-free READ** in `perm_allows_conn()` core.c:889, conn freed by `do_check_domain()` domain.c:724 | no ASan report | **heap-use-after-free READ** (same) | no ASan report |
+-| guest powers off after the soft reset (`stubdom-nopartial`, `read-long`, `read-destroy`) | poweroff never noticed: guest stays `---s--` (4+ min real stubdom, 3+ min scripted), xl keeps "Waiting for domain ... to die" | guest cleaned up within 30 s | guest stays `---s--` | guest cleaned up within 30 s |
+-| `control` (no stub, no target, same guest) | SUCCESS, no ASan | n/a | n/a | SUCCESS, no ASan |
+-| `lifecycle` (PV domain create, `xenstore-write`/`-read` of `/local/domain/N/data/e2e`, destroy, path gone, create/destroy again) | n/a | n/a | n/a | pass, no ASan, `/local/domain` lists only `0` afterwards |
++- `stubdom` uses real libxl and a real stubdom: the guest writes a partial header, soft-resets and writes again. Stock hits a **heap-use-after-free WRITE** in `handle_input()` core.c:2178, on a buffer freed by `domain_conn_reset()` domain.c:1073, and xenstored dies. With both patches the guest reads `name` after the reset.
++- `write` uses a scripted target and a real soft reset. Stock gets the same stacks. Each patch alone, and both, give SUCCESS with no ASan report.
++- `read-destroy` writes no partial header, soft-resets, then runs `xl destroy guest` while the stand-in stub keeps reading. Stock and patch 2 alone hit a **heap-use-after-free READ** in `perm_allows_conn()` core.c:889, on a conn freed by `do_check_domain()` domain.c:724. Patch 1 alone and both give no ASan report.
++- The guest powers off after the soft reset in `stubdom-nopartial`, `read-long` and `read-destroy`. On stock and with patch 2 alone, the poweroff is never noticed: the guest stays `---s--` (4+ min with the real stubdom, 3+ min scripted), and xl keeps "Waiting for domain ... to die". With patch 1 alone and with both, the guest is cleaned up within 30 s.
++- `control` runs the same guest with no stub and no target.
++- `lifecycle` creates a PV domain, does `xenstore-write`/`-read` of `/local/domain/N/data/e2e`, destroys it, checks that the path is gone, and creates and destroys it again. It passes with no ASan, and `/local/domain` lists only `0` afterwards.
+ 
+-On the first patched boot one xenstored process ran `stubdom`, `write`,
+-`read`, `control` and `lifecycle` in a row (4 soft resets, 3 of them with a
+-real or stand-in stub, plus all teardowns) without an ASan report
+-(`raw/patched-asan-*`).
++On the first patched boot one xenstored process ran `stubdom`, `write`, `read`, `control` and `lifecycle` in a row (4 soft resets, 3 of them with a real or stand-in stub, plus all teardowns) without an ASan report (`raw/patched-asan-*`).
+ 
+ ## Key verbatim output
+ 
+-Stock, real libxl + real stubdom (`raw/stock-asan-stubdom/`), xenstored trace
+-(guest d23, stubdoms d24 then d25):
++Stock, real libxl + real stubdom (`raw/stock-asan-stubdom/`). The guest is d23, and the stubdoms are d24 then d25.
++
++<details><summary>xenstored trace: INTRODUCE, SET_TARGET, RELEASE and the second INTRODUCE</summary>
+ 
+ ```
+ io: IN ... 09:52:02 INTRODUCE (23 1044476 1 )
+@@ -96,7 +46,9 @@ io: IN ... 09:52:24 INTRODUCE (25 2108973 1 )
+ io: IN ... 09:52:24 SET_TARGET (25 23 )
+ ```
+ 
+-guest console (`xl dmesg`): step 5 is the last line, step 6 never completes:
++</details>
++
++<details><summary>Guest console (<code>xl dmesg</code>): step 5 is the last line, step 6 never completes</summary>
+ 
+ ```
+ (d23) XSTEST step2 partial header written: req_prod=29 req_cons=29
+@@ -105,6 +57,8 @@ guest console (`xl dmesg`): step 5 is the last line, step 6 never completes:
+ (d23) XSTEST step5 ring after reset: req_prod=0 req_cons=0 port=1
+ ```
+ 
++</details>
++
+ `/var/log/xen/asan-xenstored.796`:
+ 
+ ```
+@@ -135,7 +89,7 @@ xenstored responds: yes
+ no ASan report
+ ```
+ 
+-Stock, `read-destroy` (`raw/stock-asan-read-destroy/asan-xenstored.705`):
++<details><summary>Stock, <code>read-destroy</code>: heap-use-after-free READ (<code>raw/stock-asan-read-destroy/asan-xenstored.705</code>)</summary>
+ 
+ ```
+ ==705==ERROR: AddressSanitizer: heap-use-after-free on address 0x512000022ba8 ...
+@@ -150,21 +104,50 @@ previously allocated by thread T0 here:
+     #6 ... in introduce_domain tools/xenstored/domain.c:1128
+ ```
+ 
++</details>
++
+ ## Extra finding (not in the sent mail)
+ 
+-With stock xenstored (and with patch 2 alone), the guest's poweroff after the
+-soft reset is never reported. `do_check_domain()` sets `domain->shutdown` when
+-the guest shuts down for the soft reset. Because XS_RELEASE doesn't free the
+-domain, XS_INTRODUCE reuses it and nothing clears the flag, so the later
+-poweroff doesn't fire `@releaseDomain` and xl never cleans the guest up. It
+-stays in shutdown state until an admin runs `xl destroy`. Patch 1 fixes this
+-too, because XS_RELEASE then frees the domain and XS_INTRODUCE creates a new
+-one. Seen with the real stubdom (`raw/stock-asan-stubdom-nopartial/run.log`,
+-38 samples over 4 min of `xs-guest(d9)[---s--]`) and with the stand-in
+-(`raw/stock-asan-read-long/`, `raw/only2-asan-read-destroy/`).
++With stock xenstored (and with patch 2 alone), the guest's poweroff after the soft reset is never reported. `do_check_domain()` sets `domain->shutdown` when the guest shuts down for the soft reset. Because XS_RELEASE doesn't free the domain, XS_INTRODUCE reuses it and nothing clears the flag, so the later poweroff doesn't fire `@releaseDomain` and xl never cleans the guest up. It stays in shutdown state until an admin runs `xl destroy`.
++
++Patch 1 fixes this too, because XS_RELEASE then frees the domain and XS_INTRODUCE creates a new one. It was seen with the real stubdom (`raw/stock-asan-stubdom-nopartial/run.log`, 38 samples over 4 min of `xs-guest(d9)[---s--]`) and with the stand-in (`raw/stock-asan-read-long/`, `raw/only2-asan-read-destroy/`).
++
++## Environment
++
++- Host: an m8i cloud KVM host (nested VMX). KSM was on in the host kernel (`host_ksm_run=1`) and off in the test VM's dom0 (`raw/ksm.txt`). No timing or memory-accounting claim depends on it.
++- Test VM: QEMU/KVM q35, 4 vCPU, 8 GiB, Ubuntu 24.04.5 cloud image.
++- Hypervisor: Xen 4.23-unstable built from xen.git `staging` `fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4`, `debug=y`, gcc 13.3.0. Command line: `dom0_mem=3072M,max:3072M dom0_max_vcpus=2 ... loglvl=all guest_loglvl=all`.
++- dom0 kernel: Linux 6.8.0-147-generic (Ubuntu), PV dom0.
++- Toolstack: xl/libxl from the same tree (`make dist-tools`), qemu-xen 9.1.0 (`0edeb44c093b`) as dom0 QEMU.
++- xenstored: `tools/xenstored` built with `-fsanitize=address -fno-omit-frame-pointer -O1`, in four variants: stock, stock + patch 1, stock + patch 2, stock + both (sha256 in `raw/sha256sums.txt`). It was started by the normal `xenstored.service`/`launch-xenstore` via `XENSTORED=` in `/etc/default/xencommons`, with `-T` trace on, one variant per boot.
++- Stubdomain: the Linux stubdomain kernel + rootfs from Qubes `xen-hvm-stubdom-linux-4.3.4-1.fc41.x86_64.rpm` (QEMU 9.0.2 inside), used by upstream libxl via `device_model_stubdomain_override=1`.
++- Guests: XTF (`xtf.git` `453490df6f65`) test kernels written for this test (`test-kit/xtf-tests/`).
++- Patches under test: `patches-under-test/0001-*.patch`, `0002-*.patch` (exactly as mailed).
++
++## Guest behaviour (`test-kit/xtf-tests/xs-softreset-main.c`)
++
++The HVM XTF guest (1) reads `name` over xenstore, (2) writes only the first 8 of 16 header bytes of an XS_READ request to its ring and waits until xenstored has consumed them, (3) calls `SCHEDOP_shutdown(SHUTDOWN_soft_reset)`, (4) after the hypercall returns, picks up the store event channel again and (5) sends a normal XS_READ `name`. The `nopartial` build skips step 2.
++
++## What was real and what was scripted
++
++- `stubdom` and `stubdom-nopartial`: real libxl sends XS_SET_TARGET when it creates the stubdom, and the soft reset is real libxl (`xl` `on_soft_reset="soft-reset"`). The stub domain is a real Linux stubdom running QEMU, destroyed and recreated by libxl.
++- `write`, `read`, `read-long` and `read-destroy`: XS_SET_TARGET is scripted, because `test-kit/settarget.c` calls `xs_set_target(stub, guest)` after `xl create -p` and before `xl unpause`. The soft reset (XS_RELEASE and XS_INTRODUCE) is real libxl. The stub is a stand-in: a PV XTF domain (`xs-stub`) that issues XS_READ every few seconds. libxl does not know about it, so it stays alive across the soft reset.
++- `control`: the same guest with no stub and no target (`test-kit/run.sh` only runs `xl create guest.cfg`), with the real soft reset.
++
++Lab workarounds were needed to run upstream libxl with the Qubes stubdom binary. They are not part of the tested patches, and they don't touch xenstored or the soft-reset xenstore sequence (diffs in `lab-workarounds/`):
++
++1. qemu-xen 9.1 (dom0 backend for the stubdom consoles) segfaults on console 2 when it has no `output` node (`error_prepend()` on a NULL `errp` in `xen_console_device_create()`); patched to fall back to a null chardev.
++2. QEMU 9.1's console 0 backend never drained the stubdom's log console, so the stubdom stalled at boot; libxl patched to keep console 0 on xenconsoled.
++3. QEMU 9.0.2 inside the stubdom rejects the save file `/dev/fdset/1` with EINVAL (it opens with `O_TRUNC`, which `qemu_dup_flags()` refuses), so the device-model save failed and libxl's soft reset stopped at `failed to rename dm save file` before XS_INTRODUCE (`raw/stock-asan-stubdom/xl-xs-guest.log.1`). libxl patched to pass `/dev/hvc1` (the same console the fdset points to) for a stubdom.
++
++The `write`/`read`/`control` runs on the first stock boot used unmodified libxl and QEMU; all later boots used workaround 1-3 (they only change stubdom console wiring and the save path). One patched `stubdom-nopartial` attempt failed because the restored stubdom QEMU rejected the save stream (`Unknown savevm section type 16`, workaround 3's tty path); it is kept as `raw/patched-asan-stubdom-nopartial-try1-stubdom-crashed` and the rerun passed.
+ 
+ ## Commands
+ 
++All scripts and xl configs are in `test-kit/`.
++
++<details><summary>Build and run commands</summary>
++
+ ```
+ # build (AWS): xen.git staging fd1959f8f6f5
+ ./configure --prefix=/usr --disable-stubdom --disable-docs --enable-systemd \
+@@ -183,18 +166,18 @@ make TESTS="tests/xs-softreset tests/xs-softreset-nopartial tests/xs-stub"
+ /root/e2e/read3.sh       # stand-in stub, xl destroy guest, stub keeps reading
+ ```
+ 
+-All scripts and xl configs are in `test-kit/`.
++</details>
+ 
+ ## Not covered
+ 
+-No non-ASan run, so the effect on a production build (silent heap corruption
+-vs. crash) was not observed. Not run on Qubes OS: Qubes uses its own libxl
+-patches. Mode 2 of the cover letter (dom0 re-introducing a live domain) was not
+-run end to end. Patch 1 and patch 2 alone were tested with the stand-in stub,
+-not with the real stubdom.
++No non-ASan run, so the effect on a production build (silent heap corruption vs. crash) was not observed. Not run on Qubes OS: Qubes uses its own libxl patches. Mode 2 of the cover letter (dom0 re-introducing a live domain) was not run end to end. Patch 1 and patch 2 alone were tested with the stand-in stub, not with the real stubdom.
+ 
+ ## Files
+ 
+ - `raw/<variant>-<scenario>/`: `run.log`, `xenstored-trace.log` (full `-T` trace for that boot up to that point), `asan-xenstored.<pid>` when ASan fired, `xl-dmesg.txt` (guest consoles and Xen log), `xl-*.log`, stubdom console `guest-xs-guest-dm.log`
+ - `raw/sha256sums.txt`, `raw/xl-info.txt`, `raw/xen-boot.txt`, `raw/dom0-uname.txt`, `raw/ksm.txt`
+ - `test-kit/`, `lab-workarounds/`, `patches-under-test/`
++
++Models used: finding, patches, test kit and runs by models the run records don't name, page text rewritten on 18 Dec by Claude Opus 5.5 with text review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/xenproject__xen__hpet-isr-race/README.md b/proofs/xenproject__xen__hpet-isr-race/README.md
+index 1096becd5..d2b075fe9 100644
+--- a/proofs/xenproject__xen__hpet-isr-race/README.md
++++ b/proofs/xenproject__xen__hpet-isr-race/README.md
+@@ -1,35 +1,58 @@
+-# Nested Xen E2E Proof: x86/hpet & vpt Level-Triggered ISR Race
++# Xen vHPET: a level-triggered HPET timer race crashes a debug hypervisor
+ 
+-## Summary
+-In `xen/arch/x86/hvm/vpt.c`, `pt_update_irq()` calls `hvm_ioapic_assert(v->domain, irq, level)` for `PTSRC_ioapic` timers and, when the pin is masked, acquires `pt_vcpu_lock(v)`, calls `pt_irq_fired()`, releases `pt_vcpu_lock(v)`, and then invokes `cb(v, cb_priv)` (`hpet_timer_fired()`). Two races occur when another vCPU concurrently reprograms `HPET_Tn_CMP`:
++An HVM guest can crash a debug build of Xen by rewriting the comparator of a level-triggered HPET timer on one vCPU while the timer fires on another. On a `CONFIG_DEBUG=y` build, the second timer callback then finds the ISR bit already set and hits `ASSERT_UNREACHABLE()`. On stock `staging` the host panicked within seconds in 3 of 3 runs. With the patch the race ran 250,000 iterations without a crash, and a normal level-triggered HPET interrupt still worked afterwards.
+ 
+-1. After `pt_vcpu_unlock(v)` and before `hpet_timer_fired()` acquires `write_lock(&h->lock)`, a second vCPU writing `HPET_Tn_CMP` observes `h->hpet.isr[tn] == 0` and re-arms the level timer. When the second callback runs, `__test_and_set_bit(tn, &h->hpet.isr)` returns 1 and hits `ASSERT_UNREACHABLE()` on `CONFIG_DEBUG=y` builds (and leaves `gsi_assert_count[irq]` incremented by 1 on `CONFIG_DEBUG=n`).
+-2. Between `hvm_ioapic_assert()` and re-acquiring `pt_vcpu_lock(v)` in `pt_update_irq()`, if another vCPU destroys or re-arms the timer (`pt->generation != generation`), `cb` is skipped without calling `hvm_ioapic_deassert()`, leaking `gsi_assert_count[irq]` for that guest.
++On release Xen (`CONFIG_DEBUG=n`), `ASSERT_UNREACHABLE()` compiles out. From the code, the race then only affects the guest's own virtual IO-APIC `gsi_assert_count` for its HPET GSIs, with no host crash or cross-domain impact. The release build was not run.
+ 
+-The patch balances both paths: `hpet_timer_fired()` calls `hvm_ioapic_deassert(v->domain, timer_int_route(h, tn))` when `isr[tn]` is already set (replacing `ASSERT_UNREACHABLE()`), and `pt_update_irq()` calls `hvm_ioapic_deassert(v->domain, irq)` when the level timer was removed or replaced before `pt_irq_fired()` could run.
++The patch went to xen-devel as an RFC on 13 Dec 2026, without Cc to `security@xenproject.org`, because `CONFIG_DEBUG` builds aren't security supported ([the mail](https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg00936.html)). The archive shows no reply on 18 Dec 2026.
+ 
+-## Environment & Versions
+-- Upstream tree: `xen.git` `staging` at `fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4` (`Xen 4.23-unstable`)
+-- Compiler: `gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0`
+-- Test harness: nested KVM QEMU (`-machine q35,accel=kvm -cpu host,+vmx -smp 4 -m 4096`), 3-vCPU HVM32 XTF guest (`vcpus = 3`, `hpet = 1`), Xen cmdline `dom0_mem=1536M,max:1536M dom0_max_vcpus=4 console=com1 com1=115200,8n1 loglvl=info guest_loglvl=all iommu=1,verbose noreboot`
+-- KSM state: host KVM KSM=1, nested dom0 KSM=0
+-- Untested scope: not tested on bare-metal Xen hardware. On `CONFIG_DEBUG=n` builds, `ASSERT_UNREACHABLE()` compiles to a no-op so host stability is unaffected (only the guest's own virtual HPET GSI assertion count can leak).
++## Results
+ 
+-## Before / After Results
++All runs used `CONFIG_DEBUG=y` builds of stock `staging` (`fd1959f`) and of the patched tree.
+ 
+-| Test Case | Build | Stock (`fd1959f`) | Patched |
+-|---|---|---|---|
+-| Pre-race normal HPET level-triggered IRQ (GSI 20) | `CONFIG_DEBUG=y` | `hpet_irqs=1 HPET_STATUS=0x0 RTE20=0x8061` | `hpet_irqs=1 HPET_STATUS=0x0 RTE20=0x8061` |
+-| 3-vCPU HPET `Tn_CMP` vs `hpet_timer_fired()` race (250,000 BSP iters) | `CONFIG_DEBUG=y` | Host panic in seconds: `Assertion 'unreachable' failed at arch/x86/hvm/hpet.c:222` (3/3 runs) | Completed 250,000 BSP iters (`ap1_writes=117024, ap2_writes=96003, ap_clears=10666`), 0 crashes |
+-| Post-race normal HPET level-triggered IRQ on same raced GSI 20 | `CONFIG_DEBUG=y` | N/A (host panicked) | `hpet_irqs=1 HPET_STATUS=0x0 RTE20=0x8061` (`Test result: SUCCESS`) |
+-| XTF `hvm64` `selftest` regression | `CONFIG_DEBUG=y` | N/A (host panicked) | `Test result: SUCCESS` |
++| Check | Stock | Patched |
++|---|---|---|
++| level IRQ on GSI 20, before the race | delivered | delivered |
++| 3-vCPU race, 250,000 iterations | host panic, 3/3 runs | 0 crashes |
++| the same IRQ after the race | N/A (host panicked) | delivered |
++| XTF `hvm64` `selftest` | N/A (host panicked) | SUCCESS |
+ 
+-## Security Impact Assessment
+-On release Xen (`CONFIG_DEBUG=n`), `ASSERT_UNREACHABLE()` compiles out and the race only affects the guest's own virtual IO-APIC `gsi_assert_count` for its HPET GSIs (no host crash or cross-domain impact). This is submitted to `xen-devel` only, without Cc to `security@xenproject.org`.
++- Before the race, a normal HPET level-triggered IRQ on GSI 20 gives `hpet_irqs=1 HPET_STATUS=0x0 RTE20=0x8061` on both builds.
++- The race has vCPU writes to HPET `Tn_CMP` against `hpet_timer_fired()`, for 250,000 BSP iterations. Stock panics within seconds: `Assertion 'unreachable' failed at arch/x86/hvm/hpet.c:222` (3/3 runs). The patched build completed 250,000 BSP iters (`ap1_writes=117024, ap2_writes=96003, ap_clears=10666`) with 0 crashes.
++- After the race, the same IRQ on the raced GSI 20 still gives `hpet_irqs=1 HPET_STATUS=0x0 RTE20=0x8061` on the patched build (`Test result: SUCCESS`).
++- The patched build passes the XTF `hvm64` `selftest` (`Test result: SUCCESS`).
+ 
+-## Artifacts
+-- `fix.patch` — patch against Xen `staging` `fd1959f8f6f5`
+-- `hpet_race_test.c` — 3-vCPU HVM32 XTF race and level-IRQ regression test
+-- `stock-debugy-dom0.log`, `stock-debugy-serial.log` — verbatim `CONFIG_DEBUG=y` `ASSERT_UNREACHABLE()` panic trace
+-- `patched-debugy-dom0.log`, `patched-debugy-serial.log` — verbatim patched survival, post-race level IRQ, and `selftest` traces
+-- `traces.md` — collapsed verbatim traces for review
++[`traces.md`](traces.md) folds the verbatim panic and patched-run traces listed under Files.
++
++## The race
++
++In `xen/arch/x86/hvm/vpt.c`, `pt_update_irq()` calls `hvm_ioapic_assert(v->domain, irq, level)` for `PTSRC_ioapic` timers. When the pin is masked, it then acquires `pt_vcpu_lock(v)`, calls `pt_irq_fired()`, releases `pt_vcpu_lock(v)`, and invokes `cb(v, cb_priv)` (`hpet_timer_fired()`). Two races occur when another vCPU reprograms `HPET_Tn_CMP` at the same time:
++
++1. After `pt_vcpu_unlock(v)` and before `hpet_timer_fired()` acquires `write_lock(&h->lock)`, a second vCPU writing `HPET_Tn_CMP` observes `h->hpet.isr[tn] == 0` and re-arms the level timer. When the second callback runs, `__test_and_set_bit(tn, &h->hpet.isr)` returns 1 and hits `ASSERT_UNREACHABLE()` on `CONFIG_DEBUG=y` builds. On `CONFIG_DEBUG=n` it leaves `gsi_assert_count[irq]` incremented by 1.
++2. Between `hvm_ioapic_assert()` and re-acquiring `pt_vcpu_lock(v)` in `pt_update_irq()`, another vCPU can destroy or re-arm the timer (`pt->generation != generation`). Then `cb` is skipped without calling `hvm_ioapic_deassert()`, which leaks `gsi_assert_count[irq]` for that guest.
++
++With the patch, `hpet_timer_fired()` calls `hvm_ioapic_deassert(v->domain, timer_int_route(h, tn))` when `isr[tn]` is already set, in place of `ASSERT_UNREACHABLE()`, and `pt_update_irq()` calls `hvm_ioapic_deassert(v->domain, irq)` when the level timer was removed or replaced before `pt_irq_fired()` could run.
++
++## Environment
++
++- Upstream tree: `xen.git` `staging` at `fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4` (`Xen 4.23-unstable`).
++- Compiler: `gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0`.
++- Test harness: nested KVM QEMU (`-machine q35,accel=kvm -cpu host,+vmx -smp 4 -m 4096`) and a 3-vCPU HVM32 XTF guest (`vcpus = 3`, `hpet = 1`).
++- Xen command line: `dom0_mem=1536M,max:1536M dom0_max_vcpus=4 console=com1 com1=115200,8n1 loglvl=info guest_loglvl=all iommu=1,verbose noreboot`.
++- KSM was on in the host KVM (KSM=1) and off in the nested dom0 (KSM=0). No result here depends on timing or memory.
++
++## What was not covered
++
++Neither bare-metal Xen nor the release build (`CONFIG_DEBUG=n`) was tested.
++
++## Files
++
++- `fix.patch`: the patch against Xen `staging` `fd1959f8f6f5`.
++- `hpet_race_test.c`: the 3-vCPU HVM32 XTF race and level-IRQ regression test.
++- `stock-debugy-dom0.log`, `stock-debugy-serial.log`: the verbatim `CONFIG_DEBUG=y` `ASSERT_UNREACHABLE()` panic trace.
++- `patched-debugy-dom0.log`, `patched-debugy-serial.log`: the verbatim patched survival, post-race level IRQ and `selftest` traces.
++- `traces.md`: collapsed verbatim traces for review.
++
++Models used: finding, patch and tests by models the run records don't name, page text rewritten on 18 Dec by Claude Opus 5.5 with text review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/xenproject__xen__hvm-s3-vioapic-dmop-hardening/README.md b/proofs/xenproject__xen__hvm-s3-vioapic-dmop-hardening/README.md
+index e3f9169a9..90a68df8a 100644
+--- a/proofs/xenproject__xen__hvm-s3-vioapic-dmop-hardening/README.md
++++ b/proofs/xenproject__xen__hvm-s3-vioapic-dmop-hardening/README.md
+@@ -1,22 +1,54 @@
+-# Nested Xen Verification: HVM S3 Resume Lock, vIO-APIC EOI Top-Word Race, and `XEN_DMOP_inject_event` Validation (Tracker-Only)
++# Xen: three low-priority hypervisor bugs and their patches, kept in this tracker
+ 
+-## Summary
++Code analysis found three bugs in the Xen hypervisor: HVM S3 resume skips the domain lock, a vIO-APIC EOI race can hit a debug assertion, and the device-model call that injects events into a guest doesn't validate them. The bugs were confirmed independently on upstream `xen.git` `staging` (`fd1959f8f6f5`), `stable-4.19` (`43da705865`) and shipped Qubes OS R4.3.2 (`xen-hypervisor-4.19.6-7.fc41`).
+ 
+-Three low-priority Xen hypervisor bugs found by code analysis were independently confirmed on upstream `xen.git` `staging` (`fd1959f8f6f5`), `stable-4.19` (`43da705865`), and shipped Qubes OS R4.3.2 (`xen-hypervisor-4.19.6-7.fc41`). Per the Qubes contribution steer (non-security code-analysis findings with no user report), these are recorded in the tracker only and not submitted as upstream Qubes PRs.
++The patched builds pass every check below. The bugs themselves were not triggered live on unpatched Xen.
+ 
+-1. **`hvm_s3_resume()` omits `domain_lock(d)` (`xen/arch/x86/hvm/hvm.c`):** `hvm_s3_suspend()` sets `is_s3_suspended` under `domain_lock(d)` before running `vioapic_reset()` (which zeroes `vioapic->domain` without `irq_lock`), while `hvm_s3_resume()` clears `is_s3_suspended` and unpauses `d` without taking `domain_lock(d)`. Requires a non-default >=2-vCPU stubdomain or concurrent dom0 S3 operation (Qubes stubdomains default to 1 vCPU). Fix serializes `hvm_s3_resume()` with `domain_lock(d)` and unpauses after releasing it.
+-2. **`vioapic_write_redirent()` `ASSERT(!top_word)` during `vioapic_update_EOI()` IOMMU unlock window (`xen/arch/x86/hvm/vioapic.c`):** `vioapic_update_EOI()` clears `remote_irr` and drops `irq_lock` across `hvm_dpci_eoi()` on IOMMU-enabled guests, allowing a concurrent top-word RTE write on another vCPU to hit `ASSERT(!top_word)` on `CONFIG_DEBUG=y` builds. Release builds (`# CONFIG_DEBUG is not set`, as shipped in Qubes R4.3.2) compile out the `ASSERT` and have no host crash or double delivery. Fix guards redelivery on `!top_word`.
+-3. **`XEN_DMOP_inject_event` missing validation + VMX/SVM `X86_ET_INTR` exception-switch gap (`xen/arch/x86/hvm/dm.c`, `vmx/vmx.c`, `svm/svm.c`):** `inject_event()` accepts arbitrary `type`, `vector`, and `error_code` values, hitting `ASSERT()` panics in `hvm_inject_event()`, `vmx_inject_event()`, and `svm_inject_event()` on `CONFIG_DEBUG=y` builds (release builds fail VM entry and call `domain_crash()` on the target guest). Adversarial review also caught that validating `dm.c` alone still leaves `X86_ET_INTR` with `vector == 14` hitting `case X86_EXC_PF: ASSERT(_event.type == X86_ET_HW_EXC)` in `vmx_inject_event()` and `svm_inject_event()` (blocking `ext_int < 0x10` would break legacy real-mode PIC IRQ 6). The reviewed patch validates `type`/`vector`/`error_code` in `dm.c` (including `hw_exc != X86_EXC_NMI`, `pri_sw_exc == X86_EXC_DB`, `sw_exc in {BP, OF}`) and excludes `X86_ET_INTR` alongside `X86_ET_SW_INT` in both `vmx.c` and `svm.c`.
++These non-security findings have no user report, so they stay in the tracker without Qubes PRs. On qubes-devel, Qubes maintainers asked to prioritize user reports over such code findings.
+ 
+-## Verification Summary
++## Results on the patched builds
+ 
+-- All three patches pass `git apply --check` and `-Werror` compilation on `xen.git` `staging` (`fd1959f`, `CONFIG_DEBUG=n` and `=y`), `stable-4.19` (`43da705865` with Qubes R4.3 config), and Qubes's patched 4.19.6 tree.
+-- ASan/UBSan unit verification (`unit_asan_ubsan.log`): `UNIT_ASAN_UBSAN_VER_PASS` (`rc=0`), including `pri_sw_exc`/`sw_exc` vector 14 rejection (`-22`) and `ext_int` vector 14 exception-switch bypass.
+-- Live nested Xen post-fix QA on `patched-all-debugn` and `patched-all-debugy` (nested KVM QEMU, `host_ksm=1`, `dom0_ksm=0`):
+-  - `EXP-U19-03`: non-control PV64 stubdom S3 cycle `s3_rc=0 state=3(rc=0) -> s0_rc=0 state=0(rc=0)` (`PASS 4`).
+-  - `EXP-U19-05`: all 10 invalid `XEN_DMOP_inject_event` combinations return `-22` (`-EINVAL`) and `ext_int` vector 14 returns `0` (`PASS 3`).
+-  - Regression: XTF `hvm64` and `pv64` `selftest` both `Test result: SUCCESS` on `CONFIG_DEBUG=n` and `=y`.
++- Builds: all three patches pass `git apply --check` and `-Werror` compilation on `staging` (`fd1959f`, `CONFIG_DEBUG=n` and `=y`), on `stable-4.19` (`43da705865` with the Qubes R4.3 config) and on the Qubes patched 4.19.6 tree.
++- ASan/UBSan unit test ([`unit_asan_ubsan.log`](unit_asan_ubsan.log)): `UNIT_ASAN_UBSAN_VER_PASS` (`rc=0`), including the `pri_sw_exc`/`sw_exc` vector 14 rejection (`-22`) and the `ext_int` vector 14 exception-switch bypass.
++- S3 cycle of a non-control PV64 stubdom: `s3_rc=0 state=3(rc=0) -> s0_rc=0 state=0(rc=0)` (`PASS 4`).
++- 10 invalid `XEN_DMOP_inject_event` combinations: all 10 return `-22` (`-EINVAL`), and `ext_int` vector 14 returns `0` (`PASS 3`).
++- XTF `hvm64` and `pv64` `selftest`: both `Test result: SUCCESS` on `CONFIG_DEBUG=n` and `=y`.
+ 
+-## Untested Scope
++The last three checks ran live on Xen builds `patched-all-debugn` and `patched-all-debugy` under nested KVM QEMU, with logs in [`patched-all-debugn-dom0.log`](patched-all-debugn-dom0.log) and [`patched-all-debugy-dom0.log`](patched-all-debugy-dom0.log). KSM was on in the host (`host_ksm=1`) and off in dom0 (`dom0_ksm=0`); no result here depends on timing or memory.
+ 
+-Pre-fix debug-build `ASSERT` panics and multi-vCPU race crashes were not triggered live against unpatched Xen (debug-only / non-default low-priority scope).
++## The three bugs
++
++### 1. `hvm_s3_resume()` omits `domain_lock(d)`
++
++In `xen/arch/x86/hvm/hvm.c`, `hvm_s3_suspend()` sets `is_s3_suspended` under `domain_lock(d)` before it runs `vioapic_reset()`, which zeroes `vioapic->domain` without `irq_lock`. But `hvm_s3_resume()` clears `is_s3_suspended` and unpauses `d` without taking `domain_lock(d)`.
++
++Reaching it requires a non-default stubdomain with 2 or more vCPUs (`>=2-vCPU`), or a concurrent dom0 S3 operation. Qubes stubdomains default to 1 vCPU. The fix serializes `hvm_s3_resume()` with `domain_lock(d)` and unpauses after releasing it.
++
++### 2. `vioapic_write_redirent()` can hit `ASSERT(!top_word)`
++
++In `xen/arch/x86/hvm/vioapic.c`, `vioapic_update_EOI()` clears `remote_irr` and drops `irq_lock` across `hvm_dpci_eoi()` on IOMMU-enabled guests. In that unlock window, a concurrent top-word RTE write on another vCPU can hit `ASSERT(!top_word)` on `CONFIG_DEBUG=y` builds.
++
++Release builds (`# CONFIG_DEBUG is not set`, as shipped in Qubes R4.3.2) compile out the `ASSERT` and have no host crash or double delivery. The fix guards redelivery on `!top_word`.
++
++### 3. `XEN_DMOP_inject_event` doesn't validate the event
++
++In `xen/arch/x86/hvm/dm.c`, `inject_event()` accepts arbitrary `type`, `vector` and `error_code` values. On `CONFIG_DEBUG=y` builds they hit `ASSERT()` panics in `hvm_inject_event()`, `vmx_inject_event()` and `svm_inject_event()`. Release builds fail the VM entry and call `domain_crash()` on the target guest.
++
++The VMX/SVM exception switch (`vmx/vmx.c`, `svm/svm.c`) also has a validation gap. With only `dm.c` validated, `X86_ET_INTR` with `vector == 14` still reaches `case X86_EXC_PF: ASSERT(_event.type == X86_ET_HW_EXC)` in `vmx_inject_event()` and `svm_inject_event()`. Blocking `ext_int < 0x10` instead would break the legacy real-mode PIC IRQ 6.
++
++The patch validates `type`/`vector`/`error_code` in `dm.c`, including `hw_exc != X86_EXC_NMI`, `pri_sw_exc == X86_EXC_DB` and `sw_exc in {BP, OF}`. It also excludes `X86_ET_INTR` alongside `X86_ET_SW_INT` in both `vmx.c` and `svm.c`.
++
++## What was not covered
++
++The `ASSERT` panics and multi-vCPU race crashes were not triggered live on stock Xen. They require debug builds or a non-default setup and were low priority.
++
++## Files
++
++- `staging-03-xen-hvm-s3-resume-lock.patch`, `staging-04-xen-vioapic-top-word-eoi-race.patch`, `staging-05-xen-dmop-inject-event-validate.patch`: the patches for `staging`.
++- `4.19-03-xen-hvm-s3-resume-lock.patch`, `4.19-04-xen-vioapic-top-word-eoi-race.patch`, `4.19-05-xen-dmop-inject-event-validate.patch`: the same patches for 4.19.
++- `verify_exp_u19_ver_unit.c` and `unit_asan_ubsan.log`: the ASan/UBSan unit test and its output.
++- `patched-all-debugn-dom0.log`, `patched-all-debugy-dom0.log`: the live checks on the patched builds.
++
++Models used: finding by a model the records don't name, patches by Gemini 4 Neon, code verification, builds and live tests by Claude Fable 5.2, page text rewritten on 18 Dec by Claude Opus 5.5 with text review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/xenproject__xen__ioreq-alloc-pages-free-gfn/README.md b/proofs/xenproject__xen__ioreq-alloc-pages-free-gfn/README.md
+index 8f025212c..18ab00648 100644
+--- a/proofs/xenproject__xen__ioreq-alloc-pages-free-gfn/README.md
++++ b/proofs/xenproject__xen__ioreq-alloc-pages-free-gfn/README.md
+@@ -1,40 +1,61 @@
+-# Nested Xen Verification: `ioreq_server_alloc_pages()` Frees Guest GFN Page on `-EPERM`
++# Xen ioreq: a device model can make Xen free a page its guest still maps
+ 
+-## Summary
++A device model can make Xen free a RAM page of its HVM guest while the guest still maps the page read-write. It happens when a device-model stubdomain maps an IOREQ server through the legacy GFN interface (`XEN_DMOP_get_ioreq_server_info`) and then calls `XENMEM_acquire_resource(XENMEM_resource_ioreq_server)` on the same server. Xen then frees the target HVM guest's RAM page back to Xen's domheap, and that GFN stays mapped read-write (`p2m_ram_rw`) in the target guest's P2M and IOMMU.
+ 
+-A device-model stubdomain that maps an IOREQ server through the legacy GFN interface (`XEN_DMOP_get_ioreq_server_info`) and then calls `XENMEM_acquire_resource(XENMEM_resource_ioreq_server)` on the same server causes Xen to free the target HVM guest's RAM page back to Xen's domheap while leaving that GFN mapped read-write (`p2m_ram_rw`) in the target guest's P2M and IOMMU.
++The attacker is the device model of an HVM guest, such as a compromised QEMU in its stubdomain, which controls these calls for its target. The effect crosses from the device model into the hypervisor's heap. On stock `staging` the target's page count dropped from 32752 to 32751 while the GFN stayed `HVMMEM_ram_rw`. With the patch it stayed at 32752. No exploit of the freed page was attempted.
+ 
+-Inside `ioreq_server_alloc_pages()` (`xen/common/ioreq.c:467-480`), `ioreq_server_alloc_mfn(s, false)` sees `!gfn_eq(iorp->gfn, INVALID_GFN)` and returns `-EPERM`, but `ioreq_server_alloc_pages()` runs `ioreq_server_free_mfn(s, false)` unconditionally on any non-zero `rc`. `ioreq_server_free_mfn()` clears `iorp->page` and `iorp->va` (leaving `iorp->gfn` set), drops `_PGC_allocated` via `put_page_alloc_ref()`, and drops the helper reference via `put_page_and_type()`, freeing the page to Xen's domheap. Because the server was not enabled, `hvm_remove_ioreq_gfn()` never removed the GFN from the target's P2M.
++On 16 Dec 2026 the bug went to the Xen security team as a report without the patch on this page, as the Xen Project asks when a contributor can't sign off a patch ([Stefano Stabellini on xen-devel](https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg01088.html)). The report cites a new run on a later `staging`, in [the record of 15 Dec](../xenproject__xen__kits-2026-12-15/README.md). The team acknowledged it privately that day. No advisory or fix is public yet ([upstream status, 18 Dec](../../advisories/UPSTREAM-STATUS.md)).
+ 
+ This path is independent of `QubesOS/qubes-issues#11325` (`hvm_add_ioreq_gfn()` P2M re-insertion after `XENMEM_decrease_reservation`) and remains unfixed even with the `#11325` patch applied.
+ 
+-The patch moves `if ( rc ) ioreq_server_free_mfn(s, false);` inside the `bufioreq` allocation branch so `s->ioreq` is only rolled back if `s->ioreq` was allocated and `s->bufioreq` then fails, and adds `ASSERT(gfn_eq(iorp->gfn, INVALID_GFN))` in `ioreq_server_free_mfn()`.
++## Results
+ 
+-## Environment and Versions
++Live tests compared stock `staging` (`fd1959f`) with `fix.patch` alone, using `CONFIG_DEBUG=n` and `CONFIG_DEBUG=y`:
++
++| Check | Stock | Patched |
++|---|---|---|
++| target's pages, before and after | 32752, 32751 | 32752, 32752 |
++| GFN type afterwards | RAM | RAM |
++| test verdict | FAILURE | SUCCESS |
++| normal ioreq lifecycle | `PASS 1` | `PASS 1` |
++| XTF selftests | N/A | SUCCESS |
++
++- `get_info` (`gfn=0xfeff0`) -> `XENMEM_acquire_resource`. Stock: `acq_rc=-1`, `pages_before=32752 -> pages_after=32751` (`delta=-1`), `mem_type_after=0` (`HVMMEM_ram_rw`). Patched: `acq_rc=-1`, `pages_before=32752 -> pages_after=32752` (`delta=0`), `mem_type_after=0`.
++- Then the server is torn down. Stock: `destroy rc=0`, `final=32751` (`Test result: FAILURE`). Patched: `enable -> disable -> destroy` clean (`final=32752`, `Test result: SUCCESS`).
++- The normal `acquire_resource` ioreq lifecycle (`create -> acquire -> enable -> destroy`) gives `PASS 1` on both.
++- Both patched builds pass the XTF `hvm64` and `pv64` `selftest` (`Test result: SUCCESS`).
++
++On the `CONFIG_DEBUG=y` stock build the page was freed with no `ASSERT` or `BUG_ON`, and the test still reported `Test result: FAILURE`.
++
++On the Qubes R4.3 `4.19.6` tree (`CONFIG_DEBUG=n`), the `-Werror` build and `objdump` show the same path in the shipped code: in stock `xen-syms`, the `jne` at `0xffff82d0402292fc` jumps to `ioreq_server_free_mfn` on `-EPERM`. With the patch, `ioreq_server_free_mfn` is only called when the `bufioreq` allocation fails.
++
++## The bug and the patch
++
++Inside `ioreq_server_alloc_pages()` (`xen/common/ioreq.c:467-480`), `ioreq_server_alloc_mfn(s, false)` sees `!gfn_eq(iorp->gfn, INVALID_GFN)` and returns `-EPERM`. But `ioreq_server_alloc_pages()` runs `ioreq_server_free_mfn(s, false)` unconditionally on any non-zero `rc`.
++
++`ioreq_server_free_mfn()` clears `iorp->page` and `iorp->va`, leaving `iorp->gfn` set. It drops `_PGC_allocated` via `put_page_alloc_ref()`, and drops the helper reference via `put_page_and_type()`, which frees the page to Xen's domheap. Because the server was not enabled, `hvm_remove_ioreq_gfn()` never removed the GFN from the target's P2M.
++
++The patch moves `if ( rc ) ioreq_server_free_mfn(s, false);` inside the `bufioreq` allocation branch, so `s->ioreq` is only rolled back if `s->ioreq` was allocated and `s->bufioreq` then fails. It also adds `ASSERT(gfn_eq(iorp->gfn, INVALID_GFN))` in `ioreq_server_free_mfn()`.
++
++## Environment and versions
+ 
+ - Upstream `xen.git` `staging`: `fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4` (`Xen 4.23-unstable`), built with `CONFIG_DEBUG=n` and `CONFIG_DEBUG=y`, `gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0`.
+-- Upstream `xen.git` `stable-4.19`: `43da705865dda30f7edc7ed76710388f5d729e11`, built with Qubes OS R4.3 `xen-hypervisor-4.19.6-7.fc41` config (`# CONFIG_DEBUG is not set`, `# CONFIG_XSM is not set`, `CONFIG_IOREQ_SERVER=y`); patch also passes `git apply --check` on Qubes's patched 4.19.6 tree.
+-- Live test harness: nested KVM QEMU (`-machine q35,accel=kvm -cpu host,+vmx -smp 4 -m 4096`), 2.70 GHz x86_64 host, KSM on at L0 (`host_ksm=1`, `dom0_ksm=0`).
+-- Attacker context: non-control PV64 XTF stubdomain paired with a paused HVM target domain via `XEN_DOMCTL_set_target` (`XSM_DM_PRIV` under `# CONFIG_XSM is not set`).
++- Upstream `xen.git` `stable-4.19`: `43da705865dda30f7edc7ed76710388f5d729e11`, built with the config of Qubes OS R4.3 `xen-hypervisor-4.19.6-7.fc41` (`# CONFIG_DEBUG is not set`, `# CONFIG_XSM is not set`, `CONFIG_IOREQ_SERVER=y`). The patch also passes `git apply --check` on the Qubes patched 4.19.6 tree.
++- Live test harness: nested KVM QEMU (`-machine q35,accel=kvm -cpu host,+vmx -smp 4 -m 4096`) on a 2.70 GHz x86_64 host, KSM on at L0 (`host_ksm=1`, `dom0_ksm=0`).
++- Attacker context: a non-control PV64 XTF stubdomain paired with a paused HVM target domain via `XEN_DOMCTL_set_target` (`XSM_DM_PRIV` under `# CONFIG_XSM is not set`).
+ 
+-## Before / After Results
++## What was not covered
+ 
+-| Check | Build | Stock (`fd1959f`) | Patched (`fix.patch` only) |
+-|---|---|---|---|
+-| `get_info` (`gfn=0xfeff0`) -> `XENMEM_acquire_resource` | `CONFIG_DEBUG=n` | `acq_rc=-1`, `pages_before=32752 -> pages_after=32751` (`delta=-1`), `mem_type_after=0` (`HVMMEM_ram_rw`), `destroy rc=0`, `final=32751` (`Test result: FAILURE`) | `acq_rc=-1`, `pages_before=32752 -> pages_after=32752` (`delta=0`), `mem_type_after=0`, `enable -> disable -> destroy` clean (`final=32752`, `Test result: SUCCESS`) |
+-| `get_info` (`gfn=0xfeff0`) -> `XENMEM_acquire_resource` | `CONFIG_DEBUG=y` | `acq_rc=-1`, `pages_before=32752 -> pages_after=32751` (`delta=-1`), `mem_type_after=0`, `destroy rc=0`, `final=32751` (no `ASSERT` or `BUG_ON`, `Test result: FAILURE`) | `acq_rc=-1`, `pages_before=32752 -> pages_after=32752` (`delta=0`), `mem_type_after=0`, `enable -> disable -> destroy` clean (`final=32752`, `Test result: SUCCESS`) |
+-| Normal `acquire_resource` ioreq lifecycle (`create -> acquire -> enable -> destroy`) | `CONFIG_DEBUG=n` & `=y` | `PASS 1` | `PASS 1` |
+-| Standard XTF `hvm64` and `pv64` `selftest` | `CONFIG_DEBUG=n` & `=y` | N/A | `Test result: SUCCESS` on both builds |
+-| Qubes R4.3 `4.19.6` `-Werror` build & `objdump` | `CONFIG_DEBUG=n` | `0xffff82d0402292fc` (`jne`) jumps to `ioreq_server_free_mfn` on `-EPERM` | `ioreq_server_free_mfn` only called when `bufioreq` allocation fails |
++No cross-domain memory read/write or page reallocation exploit was run against unpatched Xen, and the fix was not booted on bare-metal Xen hardware. On the Qubes `4.19.6` tree the verification covers `-Werror` compilation, `git apply --check` and `xen-syms` disassembly. The live nested Xen runs used `staging` `fd1959f`.
+ 
+-## Untested Scope
++## Files
+ 
+-Defensive verification only: no cross-domain memory read/write or page reallocation exploit was executed against unpatched Xen, and the fix was not booted on bare-metal Xen hardware. Qubes `4.19.6` verification covers `-Werror` compilation, `git apply --check`, and `xen-syms` disassembly (live nested Xen runs used `staging` `fd1959f`).
++- `fix.patch`, `fix-4.19.patch`: the minimal 7-line patch on `xen/common/ioreq.c`.
++- `expu19v-ioreq-check-main.c`, `expu19v_set_target.c`: the non-control PV64 stubdomain XTF test and its `set_target` helper.
++- `stock-debugn-dom0.log`, `stock-debugy-dom0.log`: the verbatim pre-fix live traces (`32752 -> 32751` while `mem_type=0`).
++- `patched-01-debugn-dom0.log`, `patched-01-debugy-dom0.log`: the verbatim post-fix live traces (`32752 -> 32752` + XTF selftests).
++- `objdump-ioreq_server_get_frame-*.txt`: stock and patched `xen-syms` disassembly on `staging` and Qubes `4.19.6`.
+ 
+-## Artifacts
++Models used: finding by a model the records don't name, patch by Gemini 4 Neon, code verification, builds and live tests by Claude Fable 5.2, page text rewritten on 18 Dec by Claude Opus 5.5 with text review by GPT 6.3 Astra.
+ 
+-- `fix.patch`, `fix-4.19.patch` -- minimal 7-line patch on `xen/common/ioreq.c`
+-- `expu19v-ioreq-check-main.c`, `expu19v_set_target.c` -- non-control PV64 stubdomain XTF test and `set_target` helper
+-- `stock-debugn-dom0.log`, `stock-debugy-dom0.log` -- verbatim pre-fix live traces (`32752 -> 32751` while `mem_type=0`)
+-- `patched-01-debugn-dom0.log`, `patched-01-debugy-dom0.log` -- verbatim post-fix live traces (`32752 -> 32752` + XTF selftests)
+-- `objdump-ioreq_server_get_frame-*.txt` -- stock vs patched `xen-syms` disassembly on `staging` and Qubes `4.19.6`
++Written with AI assistance.
+diff --git a/proofs/xenproject__xen__libxl-disk-eject-libxl-path/README.md b/proofs/xenproject__xen__libxl-disk-eject-libxl-path/README.md
+index 563064035..27c33aa28 100644
+--- a/proofs/xenproject__xen__libxl-disk-eject-libxl-path/README.md
++++ b/proofs/xenproject__xen__libxl-disk-eject-libxl-path/README.md
+@@ -1,51 +1,87 @@
+-# Nested Xen Three-Arm Proof: `libxl_evenable_disk_eject()` XSA-175/XSA-178 Regression
++# libxl: a guest's CD-ROM eject crashes the `xl` monitor in dom0, a regression of XSA-175 and XSA-178
+ 
+-## Summary
++An unprivileged HVM guest with an emulated CD-ROM drive, managed by upstream xl, can crash the xl process in dom0 that monitors it. The guest writes `"eject"` for its CD-ROM, and `xl` dereferences `NULL`. The guest also chooses the backend domid and type that the eject event carries (`backend_domid=99` in the API check below). This was shown live on Xen `staging` `fd1959f8f6f5`: the two patches fix it, and a `git revert` of the patches brings the crash back.
+ 
+-Since Xen 4.11, `libxl_evenable_disk_eject()` in `tools/libs/light/libxl_disk.c` reads both the backend pointer (`evg->be_ptr_path`) and the configured device name (`evg->vdev`) from the guest-writable frontend directory (`/local/domain/<domid>/device/vbd/<devid>`) instead of the toolstack-owned `/libxl/<domid>/device/vbd/<devid>` directory. Commit `43a858403e9d` ("libxl: use libxl__device_kind to get device XS entry") called `libxl__domain_device_frontend_path()` instead of `libxl__domain_device_libxl_path()`, directly reverting XSA-175 (`e4dccc73a36f`) and XSA-178 (`c69871a2fb26` and `62b4d4769ca3`).
++In default Qubes OS 4.3.2 the regression is present in the shipped `xen-libs-4.19.6-7.fc41` binary (`libxenlight.so.4.19.0`), but it is not reachable through `virtxend` (`libvirt-daemon-driver-libxl-10.5.0-3.fc41`) or `qubesd`, neither of which calls `libxl_evenable_disk_eject()`.
+ 
+-In a default upstream `xl` setup for an HVM guest with a CD-ROM, the unprivileged guest owns `/local/domain/<domid>/device/vbd/<devid>` (`n<domid>,r0`), including the `backend` node, and the frontend directory has no `dev` node, leaving `evg->vdev == NULL`. When the guest writes `"eject"` to `device/vbd/<devid>/eject`, `xl` passes the event to `libxl_cdrom_insert()`, which dereferences `NULL` in `strcmp(disk->vdev, disks[i].vdev)` (`libxl_disk.c:1012` on `staging`, `911` on `4.19.6`) and crashes the dom0 `xl` monitor process with `SIGSEGV`. If the guest writes `frontend/dev` before `libxl_evenable_disk_eject()` runs (`xl_vmcontrol.c` calls `libxl_domain_unpause()` at line 1030 before `libxl_evenable_disk_eject()` at line 1065), the guest also controls `disk->backend_domid` used by `cdrom_insert_ejected()` and `cdrom_insert_inserted()` for dom0 XenStore writes.
++On 16 Dec 2026 the bug went to the Xen security team as a report without the patch series on this page, as the Xen Project asks when a contributor can't sign off a patch ([Stefano Stabellini on xen-devel](https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg01088.html)). The report cites a new run on a later `staging`, in [the record of 15 Dec](../xenproject__xen__kits-2026-12-15/README.md). The team acknowledged it privately that day. No advisory or fix is public yet ([upstream status, 18 Dec](../../advisories/UPSTREAM-STATUS.md)).
+ 
+-In default Qubes OS 4.3.2, the regression is present in the shipped `xen-libs-4.19.6-7.fc41` binary (`libxenlight.so.4.19.0`), but it is not reachable through `virtxend` (`libvirt-daemon-driver-libxl-10.5.0-3.fc41`) or `qubesd`, neither of which calls `libxl_evenable_disk_eject()`.
++## How the hardening was lost
+ 
+-The two-patch series restores `libxl__domain_device_libxl_path()` in patch 1, and in patch 2 moves `NEW_EVENT()` after backend validation (fixing a leak on read errors or removed devices), parses `backend` into a local `uint32_t` and zero-initialized buffer with `[a-z0-9]` (fixing `"vbd3"` matching) and `%n` end-of-string checking, logs an error and returns without emitting an event on parse failure, and rejects `devid < 0` or missing `configured_vdev` with `ERROR_INVAL`.
++Since Xen 4.11, `libxl_evenable_disk_eject()` in `tools/libs/light/libxl_disk.c` reads both the backend pointer (`evg->be_ptr_path`) and the configured device name (`evg->vdev`) from the guest-writable frontend directory (`/local/domain/<domid>/device/vbd/<devid>`), instead of the toolstack-owned `/libxl/<domid>/device/vbd/<devid>` directory. Commit `43a858403e9d` ("libxl: use libxl__device_kind to get device XS entry") called `libxl__domain_device_frontend_path()` instead of `libxl__domain_device_libxl_path()`. That directly reverted XSA-175 (`e4dccc73a36f`) and XSA-178 (`c69871a2fb26` and `62b4d4769ca3`).
+ 
+-## Environment and Versions
++In a default upstream `xl` setup for an HVM guest with a CD-ROM, the unprivileged guest owns `/local/domain/<domid>/device/vbd/<devid>` (`n<domid>,r0`), including the `backend` node. The frontend directory has no `dev` node, which leaves `evg->vdev == NULL`. When the guest writes `"eject"` to `device/vbd/<devid>/eject`, `xl` passes the event to `libxl_cdrom_insert()`. That function dereferences `NULL` in `strcmp(disk->vdev, disks[i].vdev)` (`libxl_disk.c:1012` on `staging`, `911` on `4.19.6`) and crashes the dom0 `xl` monitor process with `SIGSEGV`.
++
++`xl_vmcontrol.c` calls `libxl_domain_unpause()` at line 1030, before `libxl_evenable_disk_eject()` at line 1065. If the guest writes `frontend/dev` in between, it also controls `disk->backend_domid`, which `cdrom_insert_ejected()` and `cdrom_insert_inserted()` use for dom0 XenStore writes.
++
++## The patches
++
++Patch 1 restores `libxl__domain_device_libxl_path()`. Patch 2 hardens the event further:
++
++- It moves `NEW_EVENT()` after backend validation, which fixes a leak on read errors or removed devices.
++- It parses `backend` into a local `uint32_t` and a zero-initialized buffer with `[a-z0-9]` (which fixes `"vbd3"` matching) and `%n` end-of-string checking.
++- On a parse failure it logs an error and returns without emitting an event.
++- It rejects `devid < 0` or a missing `configured_vdev` with `ERROR_INVAL`.
++
++## Live results on `staging` `fd1959f8f6f5`
++
++Arm 1 is the baseline, arm 2 has both patches, and arm 3 is a `git revert` of both patches.
++
++A guest spoofs `backend` and writes `eject`, against a live `xl`:
++
++| Arm | Result |
++|---|---|
++| 1, baseline | `xl[1970]: segfault at 0 ... in libc.so.6`, monitor dead |
++| 2, patched | monitor alive, 0 segfaults, `/libxl` and backend `params` cleanly emptied, `/local/domain/99` untouched |
++| 3, reverted | `xl[3400]: segfault at 0 ... in libc.so.6`, monitor dead |
++
++Arms 1 and 3 print `XL_MONITOR_STATUS=DEAD_CRASHED`, and arm 2 prints `XL_MONITOR_STATUS=ALIVE (pid=4404)`.
++
++The live `libxl_evenable_disk_eject` API check (`eject_check`):
++
++| Arm | Result |
++|---|---|
++| 1, baseline | `invalid_vdev` rc=0; missing `hdd` rc=0; spoofed event `backend_domid=99 backend=qdisk vdev=(null)` |
++| 2, patched | `invalid_vdev` rejected (`ERROR_INVAL`); missing `hdd` rejected (`ERROR_INVAL`); spoofed event ignored (`backend_domid=0 backend=qdisk vdev=hdc`); malformed `NOT_MATCHING` logged and dropped; `vbd3` parsed as `backend=tap` |
++| 3, reverted | `invalid_vdev` rc=0; missing `hdd` rc=0; spoofed event `backend_domid=99 backend=qdisk vdev=(null)` |
++
++sha256 of `libxenlight.so.4.23.0`:
++
++- arm 1: `283d2a72...24c8d`
++- arm 2: `31bbd66f...d2dc7`
++- arm 3: `283d2a72...24c8d`, bit-for-bit identical to arm 1
++
++## Live regression checks on arm 2 (`31bbd66f...`)
++
++- A normal `xl cd-insert` on a running HVM guest: `xl cd-insert hvm-cd-test hdc /tmp/cd2.iso` gave `CD_INSERT_RC=0`, `libxl=aio:/tmp/cd2.iso be=aio:/tmp/cd2.iso`.
++- A normal `xl cd-eject` on a running HVM guest: `xl cd-eject hvm-cd-test hdc` gave `CD_EJECT_RC=0`, `libxl=[] be=[]`.
++- A benign guest-initiated CD-ROM eject, where the guest writes `eject` with unmodified `frontend/backend`: `XL_MONITOR_AFTER_BENIGN_EJECT=ALIVE`, `libxl=[] be=[]`.
++- A clean `xl` monitor exit on domain teardown, `xl destroy hvm-cd-test`: `XL_MONITOR_AFTER_DESTROY=EXITED_CLEANLY`.
++- An HVM guest created with an empty CD-ROM, `disk = [ ",raw,hdc:cdrom,r" ]` -> `xl create` + `xl cd-insert`: `EMPTY_CD_CREATE_RC=0`, `dev=hdc`, `EMPTY_CD_XL_MONITOR=ALIVE`, `EMPTY_CD_INSERT_RC=0`.
++- An HVM guest created with a `phy:` loopback CD-ROM, `disk = [ "phy:/dev/loop0,hdc:cdrom,r" ]` -> `xl create` + `xl cd-eject`: `PHY_CD_CREATE_RC=0`, `PHY_CD_XL_MONITOR=ALIVE`, `PHY_CD_EJECT_RC=0`.
++
++## Environment and versions
+ 
+ - Upstream `xen.git` `staging`: `fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4` (`Xen 4.23-unstable`), compiled with `gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0` (`-Werror`).
+-- Live test VM: nested KVM QEMU (`-machine q35,accel=kvm,kernel-irqchip=split -cpu host,+vmx -smp 4 -m 4096`), Ubuntu 24.04.5 LTS dom0 (`Linux 6.8.0-147-generic`), KSM on at L0.
+-- Shipped Qubes OS 4.3.2 reachability check: nested Qubes OS 4.3.2 dom0 (KSM on at L0), `xen-libs-4.19.6-7.fc41.x86_64`, `libvirt-daemon-driver-libxl-10.5.0-3.fc41.x86_64`, `qubes-core-dom0-4.3.53-1.fc41.noarch`.
+-- Public XSA check (2026-12-13): published advisories up to XSA-551 do not cover this regression; XSAs 533, 534, and 536-541 are opaque preleased embargoed placeholders releasing 2026-12-15 12:00 UTC, so upstream mailing waits until after 2026-12-15 13:00 UTC.
+-
+-## Three-Arm Live Results (`staging` `fd1959f8f6f5`)
+-
+-| Arm | `libxenlight.so.4.23.0` sha256 | Guest spoofed `backend` + `eject` against live `xl` | Live `libxl_evenable_disk_eject` API check (`eject_check`) |
+-|---|---|---|---|
+-| Arm 1: Baseline (`fd1959f8f6f5`) | `283d2a72...24c8d` | `xl[1970]: segfault at 0 ... in libc.so.6` (`XL_MONITOR_STATUS=DEAD_CRASHED`) | `invalid_vdev` rc=0; missing `hdd` rc=0; spoofed event `backend_domid=99 backend=qdisk vdev=(null)` |
+-| Arm 2: Patched (`fd1959f8f6f5` + 2 patches) | `31bbd66f...d2dc7` | `XL_MONITOR_STATUS=ALIVE (pid=4404)`, 0 segfaults, `/libxl` and backend `params` cleanly emptied, `/local/domain/99` untouched | `invalid_vdev` rejected (`ERROR_INVAL`); missing `hdd` rejected (`ERROR_INVAL`); spoofed event ignored (`backend_domid=0 backend=qdisk vdev=hdc`); malformed `NOT_MATCHING` logged and dropped; `vbd3` parsed as `backend=tap` |
+-| Arm 3: Reverted (`git revert` of both patches) | `283d2a72...24c8d` (bit-for-bit identical to Arm 1) | `xl[3400]: segfault at 0 ... in libc.so.6` (`XL_MONITOR_STATUS=DEAD_CRASHED`) | `invalid_vdev` rc=0; missing `hdd` rc=0; spoofed event `backend_domid=99 backend=qdisk vdev=(null)` |
+-
+-## Must-Keep-Working Regression List (Checked Live on Arm 2)
+-
+-| Behaviour | Check run on Arm 2 (`31bbd66f...`) | Result |
+-|---|---|---|
+-| Normal `xl cd-insert` on a running HVM guest | `xl cd-insert hvm-cd-test hdc /tmp/cd2.iso` | `CD_INSERT_RC=0`, `libxl=aio:/tmp/cd2.iso be=aio:/tmp/cd2.iso` |
+-| Normal `xl cd-eject` on a running HVM guest | `xl cd-eject hvm-cd-test hdc` | `CD_EJECT_RC=0`, `libxl=[] be=[]` |
+-| Benign guest-initiated CD-ROM eject | Guest writes `eject` with unmodified `frontend/backend` | `XL_MONITOR_AFTER_BENIGN_EJECT=ALIVE`, `libxl=[] be=[]` |
+-| Clean `xl` monitor exit on domain teardown | `xl destroy hvm-cd-test` | `XL_MONITOR_AFTER_DESTROY=EXITED_CLEANLY` |
+-| HVM guest created with an empty CD-ROM | `disk = [ ",raw,hdc:cdrom,r" ]` -> `xl create` + `xl cd-insert` | `EMPTY_CD_CREATE_RC=0`, `dev=hdc`, `EMPTY_CD_XL_MONITOR=ALIVE`, `EMPTY_CD_INSERT_RC=0` |
+-| HVM guest created with a `phy:` loopback CD-ROM | `disk = [ "phy:/dev/loop0,hdc:cdrom,r" ]` -> `xl create` + `xl cd-eject` | `PHY_CD_CREATE_RC=0`, `PHY_CD_XL_MONITOR=ALIVE`, `PHY_CD_EJECT_RC=0` |
+-
+-## Untested Scope
+-
+-Defensive verification only. No cross-domain exploit chain was built, no bare-metal Xen host was booted with `staging`, and HVM stubdomain CD-ROM changing (`a18b50614d`) was inspected in source rather than run in a stubdomain guest. Default Qubes OS 4.3.2 non-reachability was verified via `nm -D /usr/lib64/libvirt/connection-driver/libvirt_driver_libxl.so` and `qubesd` source inspection.
+-
+-## Artifacts
+-
+-- `0001-libxl-read-disk-eject-backend-pointer-and-vdev-from-.patch`: Patch 1 restoring `libxl__domain_device_libxl_path()`
+-- `0002-libxl-validate-backend-path-devid-and-vdev-in-disk-e.patch`: Patch 2 fixing `sscanf`, `"vbd3"`, `NEW_EVENT` leak, `devid < 0`, and missing `configured_vdev`
+-- `arm1-live.log`: Arm 1 baseline live HVM guest run (`xl` `segfault at 0`)
+-- `arm2-live-final.log`: Arm 2 patched live HVM guest run plus all 6 must-keep-working regression checks
+-- `arm3-live.log`: Arm 3 reverted (`git revert`) live HVM guest run (`xl` `segfault at 0` returns)
+-- `three-arm-api-check.log`: 3-arm live `libxl_evenable_disk_eject` API and Patch 2 malformed/`vbd3` checks (`xl create -e -p`)
+-- `test-in-dom0.sh`, `eject_check.c`: Minimal defensive test scripts
++- Live test VM: nested KVM QEMU (`-machine q35,accel=kvm,kernel-irqchip=split -cpu host,+vmx -smp 4 -m 4096`), Ubuntu 24.04.5 LTS dom0 (`Linux 6.8.0-147-generic`).
++- Shipped Qubes OS 4.3.2 reachability check: a nested Qubes OS 4.3.2 dom0 with `xen-libs-4.19.6-7.fc41.x86_64`, `libvirt-daemon-driver-libxl-10.5.0-3.fc41.x86_64` and `qubes-core-dom0-4.3.53-1.fc41.noarch`.
++- KSM was on at L0 under both test VMs. No result here depends on timing or memory.
++- Public XSA check (2026-12-13): published advisories up to XSA-551 did not cover this regression. XSAs 533, 534, and 536-541 were opaque preleased embargoed placeholders releasing 2026-12-15 12:00 UTC, so upstream mailing was to wait until after 2026-12-15 13:00 UTC.
++
++## What was not covered
++
++No cross-domain exploit chain was built, no bare-metal Xen host was booted with `staging`, and HVM stubdomain CD-ROM changing (`a18b50614d`) was inspected in source rather than run in a stubdomain guest. The default Qubes OS 4.3.2 reachability check used `nm -D /usr/lib64/libvirt/connection-driver/libvirt_driver_libxl.so` and the `qubesd` source.
++
++## Files
++
++- `0001-libxl-read-disk-eject-backend-pointer-and-vdev-from-.patch`: patch 1, which restores `libxl__domain_device_libxl_path()`.
++- `0002-libxl-validate-backend-path-devid-and-vdev-in-disk-e.patch`: patch 2, which fixes `sscanf`, `"vbd3"`, the `NEW_EVENT` leak, `devid < 0` and a missing `configured_vdev`.
++- `arm1-live.log`: the arm 1 baseline live HVM guest run (`xl` `segfault at 0`).
++- `arm2-live-final.log`: the arm 2 patched live HVM guest run, plus all 6 must-keep-working checks.
++- `arm3-live.log`: the arm 3 reverted (`git revert`) live HVM guest run (`xl` `segfault at 0` returns).
++- `*-api-check.log`, the only file of that name here: the live `libxl_evenable_disk_eject` API check on all three arms, and the patch 2 checks of malformed input and `vbd3` (`xl create -e -p`).
++- `test-in-dom0.sh`, `eject_check.c`: the minimal defensive test scripts.
++
++Models used: finding by a model the records don't name, patches by Gemini 4 Neon after Claude Opus 5.5 declined, verification and live tests by Gemini 4 Neon after Claude Fable 5.2 declined, page text rewritten on 18 Dec by Claude Opus 5.5 with text review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/xenproject__xen__pod-order-and-chunk/README.md b/proofs/xenproject__xen__pod-order-and-chunk/README.md
+index 1a12b434c..be2101580 100644
+--- a/proofs/xenproject__xen__pod-order-and-chunk/README.md
++++ b/proofs/xenproject__xen__pod-order-and-chunk/README.md
+@@ -1,37 +1,71 @@
+-# Nested Xen E2E Proof: x86/PoD `populate_physmap` Order Limit and Chunk Coalescing
+-
+-## Summary
+-On upstream Xen `staging` (`fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4`), `populate_physmap()` allows any caller with `XSM_TARGET` permission (including a non-control HVM stubdomain) to pass `extent_order` up to `MAX_ORDER` (`18` on x86_64, 1 GiB) when `XENMEMF_populate_on_demand` is set, bypassing `max_order(curr_d)` (`9`, 2 MiB). In addition, `guest_physmap_mark_populate_on_demand()` computes `chunk_order` once from `ffsl(gfn | left) - 1`, so an unaligned `order=18` GFN runs 262,144 single-page `mark_populate_on_demand()` calls without preemption, and an aligned `order=18` call over a pre-shattered 4 KiB range scans 262,144 entries continuously under `gfn_lock(p2m)`.
+-
+-The patch restricts the `MAX_ORDER` bypass in `xen/common/memory.c` to `is_control_domain(curr_d)`, rejects `order > PAGE_ORDER_1G` in `guest_physmap_mark_populate_on_demand()`, and recalculates `chunk_order` per iteration so unaligned 1 GiB ranges coalesce into at most 19 chunks.
+-
+-## Environment & Versions
+-- Upstream tree: `xen.git` `staging` at `fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4` (`Xen 4.23-unstable`)
+-- Compiler: `gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0`
+-- Test harness: nested KVM QEMU (`-machine q35,accel=kvm -cpu host,+vmx -smp 4 -m 4096`), 2.70 GHz x86_64 CPU, Xen cmdline `dom0_mem=1536M,max:1536M dom0_max_vcpus=4 console=com1 com1=115200,8n1 loglvl=info guest_loglvl=all iommu=1,verbose noreboot`
+-- KSM state: host KVM KSM=1, nested dom0 KSM=0 (absolute timings reflect nested KVM overhead; before/after latency ratios were measured in the same environment on both `CONFIG_DEBUG=n` and `CONFIG_DEBUG=y`)
+-- Untested scope: not tested on bare-metal Xen hardware or non-x86 architectures.
+-
+-## Before / After Results
+-
+-| Test Case | Build | Stock (`fd1959f`) | Patched |
+-|---|---|---|---|
+-| Dom0 `order=18`, odd `gfn=0x100001` (1st pass) | `CONFIG_DEBUG=n` | `rc=1`, `51.003 ms` (262,144 4K calls) | `rc=1`, `0.076 ms` (19 coalesced calls, 671x faster) |
+-| Dom0 `order=18`, aligned `gfn=0x100000` (after 1st pass) | `CONFIG_DEBUG=n` | `rc=1`, `7.570 ms` (262,144 pre-shattered scan) | `rc=1`, `0.031 ms` (244x faster) |
+-| Dom0 `order=18`, odd `gfn=0x100001` (1st pass) | `CONFIG_DEBUG=y` | `rc=1`, `296.748 ms` | `rc=1`, `0.700 ms` (424x faster) |
+-| Non-control `XSM_TARGET` stubdom `order=18` odd `gfn=0x100001` | `CONFIG_DEBUG=y` | `rc=1`, `820,883,052` TSC cycles (~297 ms) | `rc=0` (rejected), `5,848` TSC cycles (~2 us) |
+-| Non-control `XSM_TARGET` stubdom `order=18` pre-shattered aligned | `CONFIG_DEBUG=y` | `rc=1`, `304,216,450` TSC cycles (~110 ms) | `rc=0` (rejected), `3,542` TSC cycles (~1 us) |
+-| Non-control `XSM_TARGET` stubdom wall time (all 4 cases) | `CONFIG_DEBUG=n` | `173 ms` | `20 ms` |
+-| Non-control `XSM_TARGET` stubdom `order=9` (valid `max_order`) | `CONFIG_DEBUG=y` | `rc=1`, `16,006` TSC cycles | `rc=1`, `14,626` TSC cycles |
+-| Normal PoD HVM guest boot (`memory=128, maxmem=512`, XTF `selftest`) | `CONFIG_DEBUG=n` & `=y` | `Test result: SUCCESS` | `Test result: SUCCESS` |
+-
+-## Security Impact Assessment
+-On release builds (`CONFIG_DEBUG=n`), `CONFIG_PAGEALLOC_MAX_ORDER` is `18` (`2 * PAGETABLE_ORDER`, 1 GiB) on x86_64. Because `populate_physmap()` checks `hypercall_preempt_check()` between extents, a compromised non-PCI HVM stubdomain can hold a pCPU without preemption for ~51–59 ms per extent (~300–376 ms on `CONFIG_DEBUG=y`), which is well below Xen's 5-second NMI watchdog threshold. This is framed as a low-priority hardening and non-preemptible loop fix for `xen-devel` rather than an embargoed security advisory.
+-
+-## Artifacts
+-- `fix.patch` — patch against Xen `staging` `fd1959f8f6f5`
+-- `pod_dom0_test.c` — dom0 privcmd harness (`set_target` and `XENMEM_populate_physmap`)
+-- `pod_stubdom_test.c` — PV64 XTF non-control target-domain probe
+-- `stock-debugn-dom0.log`, `patched-debugn-dom0.log`, `stock-debugy-dom0.log`, `patched-debugy-dom0.log` — verbatim dom0 logs
+-- `stock-debugn-serial.log`, `patched-debugn-serial.log`, `stock-debugy-serial.log`, `patched-debugy-serial.log` — verbatim Xen serial logs
+-- `traces.md` — collapsed verbatim traces for review
++# Xen PoD: a stubdomain can mark 1 GiB of its target populate-on-demand in one long, unpreempted call
++
++A device-model stubdomain can make Xen mark a whole 1 GiB range of its target as populate-on-demand in one call. On upstream Xen `staging` (`fd1959f8f6f5`) that call is a single `XENMEM_populate_physmap` extent. When the range is unaligned or already split into 4 KiB entries, that extent runs without a preemption check. One such extent took 51 ms from dom0 on a release build, and about 304 ms from the stubdomain on a `CONFIG_DEBUG=y` build. With the patch, the stubdomain's request is rejected, and dom0's calls coalesce into at most 19 chunks and finish in under a millisecond.
++
++The patch went to xen-devel as an RFC on 13 Dec 2026, without Cc to the Xen security team ([the mail](https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg00937.html)). The archive shows no reply on 18 Dec 2026.
++
++## The bug and the patch
++
++`populate_physmap()` allows any caller with `XSM_TARGET` permission, including a non-control HVM stubdomain, to pass `extent_order` up to `MAX_ORDER` (`18` on x86_64, 1 GiB) when `XENMEMF_populate_on_demand` is set. That bypasses `max_order(curr_d)` (`9`, 2 MiB).
++
++`guest_physmap_mark_populate_on_demand()` also computes `chunk_order` only once, from `ffsl(gfn | left) - 1`. So an unaligned `order=18` GFN runs 262,144 single-page `mark_populate_on_demand()` calls without preemption, and an aligned `order=18` call over a pre-shattered 4 KiB range scans 262,144 entries continuously under `gfn_lock(p2m)`.
++
++The patch restricts the `MAX_ORDER` bypass in `xen/common/memory.c` to `is_control_domain(curr_d)`, rejects `order > PAGE_ORDER_1G` in `guest_physmap_mark_populate_on_demand()`, and recalculates `chunk_order` per iteration, so unaligned 1 GiB ranges coalesce into at most 19 chunks.
++
++## Results
++
++Stock is `staging` at `fd1959f`. In both tables `rc` counts the extents done, and every stock call returned `rc=1`.
++
++dom0 (the control domain), one `order=18` extent per call:
++
++| Call, build | Stock | Patched |
++|---|---|---|
++| odd GFN, 1st pass, release | 51.003 ms | 0.076 ms |
++| aligned GFN, after it, release | 7.570 ms | 0.031 ms |
++| odd GFN, 1st pass, debug | 296.748 ms | 0.700 ms |
++
++The odd GFN is `gfn=0x100001` and the aligned one `gfn=0x100000`, and release means `CONFIG_DEBUG=n`. On stock the odd first pass made 262,144 4K calls and the aligned call a 262,144-entry pre-shattered scan. Patched, the odd pass made 19 coalesced calls, 671x faster on the release build and 424x faster on the debug build, and the aligned call was 244x faster. All patched calls here also returned `rc=1`.
++
++A non-control `XSM_TARGET` stubdomain, in TSC cycles at 2.7 GHz:
++
++| Call, build | Stock | Patched |
++|---|---|---|
++| `order=18`, odd GFN, debug | 820,883,052 | rejected, 5,848 |
++| `order=18`, pre-shattered, debug | 304,216,450 | rejected, 3,542 |
++| `order=9`, debug | 16,006 | 14,626 |
++| all 4 cases, release, wall time | 173 ms | 20 ms |
++
++At 2.7 GHz, that is about 304 ms and 113 ms on stock, and ~2 us and ~1 us patched. The patched build rejects both `order=18` calls with `rc=0`. `order=9` is a valid `max_order`, and it returned `rc=1` on both builds. The release build omits stubdomain console output, so only total run time was recorded.
++
++A normal PoD HVM guest boot (`memory=128, maxmem=512`, XTF `selftest`) gives `Test result: SUCCESS` on stock and patched, on both `CONFIG_DEBUG=n` and `=y`.
++
++[`traces.md`](traces.md) folds the verbatim dom0 and matching Xen serial logs listed under Files.
++
++## Impact
++
++On release builds (`CONFIG_DEBUG=n`), `CONFIG_PAGEALLOC_MAX_ORDER` is `18` (`2 * PAGETABLE_ORDER`, 1 GiB) on x86_64. `populate_physmap()` checks `hypercall_preempt_check()` only between extents. dom0's single extents took ~51 to 59 ms on a release build (~300 to 376 ms on `CONFIG_DEBUG=y`), and the stubdomain's release run recorded only its total time. A compromised non-PCI HVM stubdomain runs the same loop, so it can hold a pCPU without preemption for about as long per extent. That is well below Xen's 5-second NMI watchdog threshold. So the patch is framed as a low-priority hardening and non-preemptible loop fix for `xen-devel`, rather than an embargoed security advisory.
++
++## Environment and versions
++
++- Upstream tree: `xen.git` `staging` at `fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4` (`Xen 4.23-unstable`).
++- Compiler: `gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0`.
++- Test harness: nested KVM QEMU (`-machine q35,accel=kvm -cpu host,+vmx -smp 4 -m 4096`) on a 2.70 GHz x86_64 CPU.
++- Xen command line: `dom0_mem=1536M,max:1536M dom0_max_vcpus=4 console=com1 com1=115200,8n1 loglvl=info guest_loglvl=all iommu=1,verbose noreboot`.
++- KSM was on in the host KVM (KSM=1) and off in the nested dom0 (KSM=0). Absolute timings reflect nested KVM overhead; the before/after latency ratios were measured in the same environment on both `CONFIG_DEBUG=n` and `CONFIG_DEBUG=y`.
++
++## What was not covered
++
++Not tested on bare-metal Xen hardware or on non-x86 architectures.
++
++## Files
++
++- `fix.patch`: the patch against Xen `staging` `fd1959f8f6f5`.
++- `pod_dom0_test.c`: the dom0 privcmd harness (`set_target` and `XENMEM_populate_physmap`).
++- `pod_stubdom_test.c`: the PV64 XTF non-control target-domain probe.
++- `stock-debugn-dom0.log`, `patched-debugn-dom0.log`, `stock-debugy-dom0.log`, `patched-debugy-dom0.log`: the verbatim dom0 logs.
++- `stock-debugn-serial.log`, `patched-debugn-serial.log`, `stock-debugy-serial.log`, `patched-debugy-serial.log`: the verbatim Xen serial logs.
++- `traces.md`: collapsed verbatim traces for review.
++
++Models used: finding, patch and tests by models the run records don't name, page text rewritten on 18 Dec by Claude Opus 5.5 with text review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/xenproject__xen__stime2tsc-overflow/README.md b/proofs/xenproject__xen__stime2tsc-overflow/README.md
+index 11c2e3a5e..80773baad 100644
+--- a/proofs/xenproject__xen__stime2tsc-overflow/README.md
++++ b/proofs/xenproject__xen__stime2tsc-overflow/README.md
+@@ -1,38 +1,56 @@
+-# Nested Xen Verification: `stime2tsc()` 64-bit Shift Overflow from Default PV/PVH/HVM Guests
++# Xen `stime2tsc()`: a far-future timer from an ordinary guest overflows the TSC conversion
+ 
+-## Summary
++An unprivileged PV, PVH or HVM guest can set a timer so far in the future that Xen's conversion of it to TSC ticks overflows and returns a time in the past. `stime2tsc()` overflows a 64-bit shift. On a host CPU in TSC-deadline mode, Xen then programs a deadline that has already passed while the timer stays pending in its timer heap, which causes a continuous host APIC timer hard-IRQ loop on that pCPU. Default guests reach it through `VCPUOP_set_singleshot_timer` and `MSR_IA32_TSC_DEADLINE`, with no Viridian enlightenment.
+ 
+-In `xen/arch/x86/time.c`, `stime2tsc()` passes `stime_delta` directly to `scale_delta(stime_delta, &sys_to_tsc)`, which shifts `delta <<= sys_to_tsc.shift` (`+2` on 2-4 GHz CPUs, `+3` on 4-8 GHz CPUs). On any host CPU using TSC-deadline APIC timer mode (`tdt_enabled`), a far-future timer with `delta >= (1ULL << (64 - sys_to_tsc.shift))` overflows the 64-bit left shift and wraps `stime2tsc()` into the past. `reprogram_timer()` then writes a past value to `MSR_IA32_TSC_DEADLINE` while the timer remains far in the future in Xen's timer heap, causing a continuous host APIC timer hard-IRQ loop on that pCPU.
++A unit test showed the overflow at five CPU frequencies. Live tests confirmed reachability from default HVM64 and PV64 guests on stock `staging` and tested the fix. Two other records show the host CPU effect: a soft lockup through Viridian on 12 Dec, and a CPU that ran no other guest for 40 s after a PV guest's single-shot timer on 15 Dec (see below).
+ 
+-An earlier RFC patch (`xenproject__xen__viridian-stimer-overflow`, sent 12 December 2026) capped only opt-in Viridian `start_stimer()`, which is disabled in default Qubes OS. Default unprivileged PV, PVH, and HVM guests reach `stime2tsc()` directly through `VCPUOP_set_singleshot_timer` (`xen/common/domain.c`) and `MSR_IA32_TSC_DEADLINE` (`xen/arch/x86/hvm/vlapic.c`).
++On 16 Dec 2026 the bug went to the Xen security team as a report without the patch on this page, as the Xen Project asks when a contributor can't sign off a patch ([Stefano Stabellini on xen-devel](https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg01088.html)). The report cites [the record of 15 Dec](../xenproject__xen__kits-2026-12-15/README.md), where a guest pinned to the host CPU that held the far timer got no CPU time in the 40 seconds the test waited, on a release build. The team acknowledged it privately that day. No advisory or fix is public yet ([upstream status, 18 Dec](../../advisories/UPSTREAM-STATUS.md)).
+ 
+-The patch checks `stime <= t->stamp.local_stime` before subtracting in unsigned arithmetic (avoiding signed subtraction overflow) and saturates `stime2tsc()` to `~0ULL` whenever shifting `delta` or adding `t->stamp.local_tsc` would overflow `uint64_t`.
++## Results
+ 
+-## Environment and Versions
++| Check | Stock | Patched |
++|---|---|---|
++| conversion math, unit test | wraps into the past | saturates to `~0ULL` |
++| far-future timers, HVM64 and PV64, live | overflows | no far-future IRQ, SUCCESS |
++| XTF `hvm64` and `pv64` `selftest`, live | N/A | SUCCESS on both builds |
++| Qubes `4.19.6` build, `objdump` | no overflow check | saturation checks in place |
++
++Stock is `staging` at `fd1959f`, and patched means `fix.patch`. The unit test checks the `scale_delta` / `stime2tsc` math in an ASan/UBSan harness. The live XTF `hvm64` and `pv64` `selftest` give `Test result: SUCCESS` on both patched builds. Stock `objdump` shows no overflow check in the Qubes R4.3 `4.19.6` `-Werror` build.
++
++1. Conversion math, in an ASan/UBSan C harness (`-Wall -Wextra -Werror`) at 2.10, 2.70, 3.50, 4.50 and 6.00 GHz. Stock wraps to `local_tsc + 67..+192` ticks, in the past. The patch saturates cleanly to `0xffffffffffffffff` (`~0ULL`), and a normal 5 ms delta comes out identical.
++2. Default-guest reachability, with no Viridian, live on nested Xen (`stock-debugn`, pinned CPU 0, non-hanging). HVM64: `set(0x4000000080000000)=0`, `CPUID.TDT=1`, and `wrmsr(~0ULL)` accepted. PV64: `set(0x4000000080000000)=0`.
++3. The host pCPU soft lockup of the `stime2tsc()` `delta <<= 2` path, live on nested Xen (`stock-debugn`), from [the earlier Viridian record](../xenproject__xen__viridian-stimer-overflow/README.md): `watchdog: BUG: soft lockup - CPU#1 stuck for 26s!`. The patch fixes it at the `stime2tsc()` sink.
++4. Far-future timers, live on nested Xen with `CONFIG_DEBUG=n` and `=y`: HVM64 and PV64 guests set `VCPUOP_set_singleshot_timer` to `0x4000000080000000`, `0x7ffffffffffffffe` and `0x7fffffffffffffff`, and `MSR_IA32_TSC_DEADLINE = ~0ULL`, pinned solo on CPU 1 after `VCPUOP_stop_periodic_timer` (`stop_per=0`). Stock overflows `stime2tsc()` there. Patched HVM64: `stop_per=0 rc1=0 elapsed1=~136M cycles (~50 ms) rc2=0 rc3=0`, `far_future_irqs=0`, `short_irqs=1`. Patched PV64: `stop_per=0 rc1=0 elapsed1=~135M cycles (~50 ms)` (`Test result: SUCCESS`).
++5. Binary disassembly of the Qubes R4.3 `4.19.6` build. Stock has `shl %cl,%rdi` without an overflow check. Patched has the shift-width, `delta >= (1ULL << (64 - shift))` and addition carry checks, which saturate to `0xffffffffffffffff`.
++
++## The bug and the patch
++
++In `xen/arch/x86/time.c`, `stime2tsc()` passes `stime_delta` directly to `scale_delta(stime_delta, &sys_to_tsc)`, which shifts `delta <<= sys_to_tsc.shift` (`+2` on 2-4 GHz CPUs, `+3` on 4-8 GHz CPUs). On any host CPU using TSC-deadline APIC timer mode (`tdt_enabled`), a far-future timer with `delta >= (1ULL << (64 - sys_to_tsc.shift))` overflows the 64-bit left shift and wraps `stime2tsc()` into the past. `reprogram_timer()` then writes a past value to `MSR_IA32_TSC_DEADLINE` while the timer remains far in the future in Xen's timer heap.
++
++An earlier RFC patch ([`xenproject__xen__viridian-stimer-overflow`](../xenproject__xen__viridian-stimer-overflow/README.md), sent 12 December 2026) capped only the opt-in Viridian `start_stimer()`, which is disabled in default Qubes OS. Default unprivileged PV, PVH and HVM guests reach `stime2tsc()` directly through `VCPUOP_set_singleshot_timer` (`xen/common/domain.c`) and `MSR_IA32_TSC_DEADLINE` (`xen/arch/x86/hvm/vlapic.c`).
++
++The patch checks `stime <= t->stamp.local_stime` before subtracting in unsigned arithmetic, which avoids a signed subtraction overflow. It saturates `stime2tsc()` to `~0ULL` whenever shifting `delta` or adding `t->stamp.local_tsc` would overflow `uint64_t`.
++
++## Environment and versions
+ 
+ - Upstream `xen.git` `staging`: `fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4` (`Xen 4.23-unstable`), built with `CONFIG_DEBUG=n` and `CONFIG_DEBUG=y`, `gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0`.
+-- Upstream `xen.git` `stable-4.19`: `43da705865dda30f7edc7ed76710388f5d729e11`, built with Qubes OS R4.3 `xen-hypervisor-4.19.6-7.fc41` config (`# CONFIG_DEBUG is not set`, `# CONFIG_XSM is not set`); patch also passes `git apply --check` on Qubes's patched 4.19.6 tree.
+-- Live test harness: nested KVM QEMU (`-machine q35,accel=kvm -cpu host,+vmx -smp 4 -m 4096`), 2.70 GHz x86_64 host, KSM on at L0 (`host_ksm=1`, `dom0_ksm=0`).
++- Upstream `xen.git` `stable-4.19`: `43da705865dda30f7edc7ed76710388f5d729e11`, built with the config of Qubes OS R4.3 `xen-hypervisor-4.19.6-7.fc41` (`# CONFIG_DEBUG is not set`, `# CONFIG_XSM is not set`). The patch also passes `git apply --check` on the Qubes patched 4.19.6 tree.
++- Live test harness: nested KVM QEMU (`-machine q35,accel=kvm -cpu host,+vmx -smp 4 -m 4096`) on a 2.70 GHz x86_64 host. KSM was on at L0 (`host_ksm=1`) and off in dom0 (`dom0_ksm=0`); no result here depends on timing or memory.
++
++## What was not covered
+ 
+-## Before / After Results
++No host pCPU livelock was triggered against unpatched Xen via `VCPUOP_set_singleshot_timer` or `MSR_IA32_TSC_DEADLINE` in this verification pass. The `stime2tsc()` `delta <<= 2` pCPU soft lockup on stock `fd1959f` is already documented in `proofs/xenproject__xen__viridian-stimer-overflow/README.md`, and the record of 15 Dec later showed the effect through `VCPUOP_set_singleshot_timer`. Not tested on bare-metal Xen hardware.
+ 
+-| Check | Evidence Tier | Before (Stock `fd1959f`) | After (`fix.patch`) |
+-|---|---|---|---|
+-| `scale_delta` / `stime2tsc` math (2.10, 2.70, 3.50, 4.50, 6.00 GHz) | ASan/UBSan C harness (`-Wall -Wextra -Werror`) | Wraps to `local_tsc + 67..+192` ticks (in the past) | Saturates cleanly to `0xffffffffffffffff` (`~0ULL`); normal 5 ms delta identical |
+-| Default HVM64 & PV64 guest reachability (no Viridian) | Live nested Xen (`stock-debugn`, pinned CPU 0, non-hanging) | HVM64: `set(0x4000000080000000)=0`, `CPUID.TDT=1`, `wrmsr(~0ULL)` accepted; PV64: `set(0x4000000080000000)=0` | N/A |
+-| `stime2tsc()` `delta <<= 2` host pCPU soft-lockup mechanism | Live nested Xen (`stock-debugn`, prior proof `xenproject__xen__viridian-stimer-overflow`) | `watchdog: BUG: soft lockup - CPU#1 stuck for 26s!` | Fixed at the `stime2tsc()` sink |
+-| HVM64 & PV64 far-future `VCPUOP_set_singleshot_timer` (`0x4000000080000000`, `0x7ffffffffffffffe`, `0x7fffffffffffffff`) + `MSR_IA32_TSC_DEADLINE = ~0ULL`, pinned solo on CPU 1 with `VCPUOP_stop_periodic_timer` (`stop_per=0`) | Live nested Xen (`CONFIG_DEBUG=n` & `=y`) | Overflows `stime2tsc()` | HVM64: `stop_per=0 rc1=0 elapsed1=~136M cycles (~50 ms) rc2=0 rc3=0`, `far_future_irqs=0`, `short_irqs=1`; PV64: `stop_per=0 rc1=0 elapsed1=~135M cycles (~50 ms)` (`Test result: SUCCESS`) |
+-| Standard XTF `hvm64` and `pv64` `selftest` | Live nested Xen (`CONFIG_DEBUG=n` & `=y`) | N/A | `Test result: SUCCESS` on both builds |
+-| Qubes R4.3 `4.19.6` `-Werror` build & `objdump` | Binary disassembly | `shl %cl,%rdi` without overflow check | Shift-width, `delta >= (1ULL << (64 - shift))`, and addition carry checks saturate to `0xffffffffffffffff` |
++Under the Qubes OS threat model this is a DoS-only bug (non-QSB). Under upstream Xen's security policy it is a guest-triggered host DoS.
+ 
+-## Untested Scope
++## Files
+ 
+-No host pCPU livelock was triggered against unpatched Xen via `VCPUOP_set_singleshot_timer` or `MSR_IA32_TSC_DEADLINE` in this verification pass (defensive scope; the `stime2tsc()` `delta <<= 2` pCPU soft-lockup on stock `fd1959f` is already documented in `proofs/xenproject__xen__viridian-stimer-overflow/README.md`). Not tested on bare-metal Xen hardware. Under the Qubes OS threat model this is a DoS-only bug (non-QSB); under upstream Xen's security policy it is a guest-triggered host DoS.
++- `fix.patch`, `fix-4.19.patch`: the `stime2tsc()` saturation patch on `xen/arch/x86/time.c`.
++- `verify_exp_u19_ver_unit.c`, `unit_asan_ubsan.log`: the ASan/UBSan verification across 2.1-6.0 GHz.
++- `expu19v-timer-reach-main.c`, `expu19v-timer-check-main.c`: the XTF HVM64/PV64 tests.
++- `stock-debugn-dom0.log`, `patched-all-debugn-dom0.log`, `patched-all-debugy-dom0.log`: the verbatim nested Xen traces.
++- `objdump-stime2tsc-*.txt`: stock and patched `xen-syms` disassembly on `staging` and Qubes `4.19.6`.
+ 
+-## Artifacts
++Models used: finding by a model the records don't name, patch by Gemini 4 Neon, code verification, builds and live tests by Claude Fable 5.2, page text rewritten on 18 Dec by Claude Opus 5.5 with text review by GPT 6.3 Astra.
+ 
+-- `fix.patch`, `fix-4.19.patch` -- `stime2tsc()` saturation patch on `xen/arch/x86/time.c`
+-- `verify_exp_u19_ver_unit.c`, `unit_asan_ubsan.log` -- ASan/UBSan verification across 2.1-6.0 GHz
+-- `expu19v-timer-reach-main.c`, `expu19v-timer-check-main.c` -- XTF HVM64/PV64 tests
+-- `stock-debugn-dom0.log`, `patched-all-debugn-dom0.log`, `patched-all-debugy-dom0.log` -- verbatim nested Xen traces
+-- `objdump-stime2tsc-*.txt` -- stock vs patched `xen-syms` disassembly on `staging` and Qubes `4.19.6`
++Written with AI assistance.
+diff --git a/proofs/xenproject__xen__viridian-stimer-overflow/README.md b/proofs/xenproject__xen__viridian-stimer-overflow/README.md
+index 599cbc230..a00f86074 100644
+--- a/proofs/xenproject__xen__viridian-stimer-overflow/README.md
++++ b/proofs/xenproject__xen__viridian-stimer-overflow/README.md
+@@ -1,38 +1,67 @@
+-# Nested Xen E2E Proof: x86/viridian `start_stimer()` Overflow and APIC Timer Livelock
+-
+-## Summary
+-In `xen/arch/x86/hvm/viridian/time.c`, `start_stimer()` adds the guest-controlled 64-bit `vs->count` directly to signed `int64_t now` and multiplies `(expiration - now) * 100ULL` before calling `set_timer(&vs->timer, timeout + NOW())`.
+-
+-Two live failure modes were observed from an unprivileged HVM guest with `viridian = [ "base", "time_ref_count", "synic", "stimer", "stimer_direct" ]`:
+-1. On `CONFIG_DEBUG=y`, writing `HV_X64_MSR_STIMER0_COUNT = 0x8000000000000000ULL` wraps signed `expiration - now` negative and panics Xen immediately at `Assertion 'expiration - now > 0' failed at arch/x86/hvm/viridian/time.c:215`.
+-2. On release builds (`CONFIG_DEBUG=n`), writing `HV_X64_MSR_STIMER0_COUNT = 0x00a3d70a3d70a3d8ULL` produces a positive `timeout` (`~0x4000000000000020` ns) that overflows `delta <<= scale->shift` inside `stime2tsc()` (`scale->shift = +2` on a 2.70 GHz CPU). `MSR_IA32_TSC_DEADLINE` is programmed in the past, triggering a continuous host APIC timer hard-IRQ storm (`watchdog: BUG: soft lockup - CPU#1 stuck for 26s!`) and permanently hanging that host pCPU.
+-
+-Additionally, non-lazy periodic rescheduling divides `vs->count / missed` without clamping to 1, which yields `0` when `vs->count < missed <= 3`.
+-
+-The patch caps the per-timer delta to `DAYS(365) / 100` (1 year in 100 ns ticks, `< 2^55` ns so `* 100ULL` and `stime2tsc()` cannot overflow), computes missed periodic expirations using unsigned subtraction, and clamps the catch-up interval to at least 1 tick.
+-
+-## Environment & Versions
+-- Upstream tree: `xen.git` `staging` at `fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4` (`Xen 4.23-unstable`)
+-- Compiler: `gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0`
+-- Test harness: nested KVM QEMU (`-machine q35,accel=kvm -cpu host,+vmx -smp 4 -m 4096`), 2.70 GHz x86_64 CPU, Xen cmdline `dom0_mem=1536M,max:1536M dom0_max_vcpus=4 console=com1 com1=115200,8n1 loglvl=info guest_loglvl=all iommu=1,verbose noreboot`
+-- KSM state: host KVM KSM=1, nested dom0 KSM=0
+-- Untested scope: not tested on bare-metal Xen hardware or with Windows guest OSes. Default Qubes OS 4.3 `<viridian/>` does not enable `HVMPV_stimer`.
+-
+-## Before / After Results
+-
+-| Test Case | Build | Stock (`fd1959f`) | Patched |
+-|---|---|---|---|
+-| Periodic STIMER `count=0x8000000000000000ULL` | `CONFIG_DEBUG=y` | Host panic: `Assertion 'expiration - now > 0' failed at arch/x86/hvm/viridian/time.c:215` | Survived cleanly (`Test result: SUCCESS`) |
+-| Periodic STIMER `count=0x00a3d70a3d70a3d8ULL` (`stime2tsc` overflow) | `CONFIG_DEBUG=n` | Host pCPU livelock: `watchdog: BUG: soft lockup - CPU#1 stuck for 26s!`, guest hung (`rc=124`) | Completed 50 ms wait in 50.35 ms (`Test result: SUCCESS`) |
+-| One-shot STIMER `count=0x8000000000000000ULL` | `CONFIG_DEBUG=n` & `=y` | Signed wrap fires prematurely / overflows `stime2tsc()` | 0 premature IRQs, survived cleanly |
+-| Non-lazy periodic STIMER `count=1` | `CONFIG_DEBUG=n` & `=y` | `count / missed` can yield 0 on `missed` in `{2, 3}` | Clamped to `>= 1`, survived cleanly |
+-| Normal 5 ms periodic STIMER delivery (pre & post) | `CONFIG_DEBUG=n` & `=y` | 5/5 interrupts delivered (pre-crash) | 5/5 interrupts delivered before and after edge cases |
+-| XTF `hvm64` `selftest` regression | `CONFIG_DEBUG=n` & `=y` | N/A (host crashed / locked up) | `Test result: SUCCESS` |
+-
+-## Artifacts
+-- `fix.patch` — patch against Xen `staging` `fd1959f8f6f5`
+-- `stimer_overflow_test.c`, `stimer_livelock_test.c` — HVM64 XTF test sources
+-- `stock-overflow-dom0.log`, `stock-overflow-serial.log` — verbatim `CONFIG_DEBUG=y` host panic trace
+-- `stock-debugn-livelock-dom0.log`, `stock-debugn-livelock-serial.log` — verbatim `CONFIG_DEBUG=n` host pCPU soft-lockup trace
+-- `patched-debugy-dom0.log`, `patched-debugy-serial.log`, `patched-debugn-dom0.log`, `patched-debugn-serial.log` — verbatim patched survival and regression traces
+-- `traces.md` — collapsed verbatim traces for review
++# Xen Viridian: a guest's synthetic timer can panic a debug hypervisor or lock up a host CPU
++
++An unprivileged HVM guest with the Viridian synthetic timers enabled can break the host through one MSR write. On a `CONFIG_DEBUG=y` build, a far timer count panics Xen at once. On a release build, another count overflows the TSC conversion, and the host CPU locks up in a timer-interrupt storm: `watchdog: BUG: soft lockup - CPU#1 stuck for 26s!`, and that pCPU did not recover within the 35 s test window. Both ran live on nested Xen `staging` and completed with the patch.
++
++The guest needs `viridian = [ "base", "time_ref_count", "synic", "stimer", "stimer_direct" ]`. Default Qubes OS 4.3 `<viridian/>` does not enable `HVMPV_stimer`.
++
++The patch went to xen-devel as an RFC on 12 Dec 2026, with Cc to `security@xenproject.org` ([the mail](https://lore.kernel.org/all/<email>/)). By 18 Dec 2026 nobody had replied on xen-devel, and `staging` had no viridian commit since ([upstream status](../../advisories/UPSTREAM-STATUS.md)).
++
++## Results
++
++| Test | Stock | Patched |
++|---|---|---|
++| 1. periodic timer, far count, debug | host panic | survived |
++| 2. periodic timer, overflow count, release | host pCPU livelock | 50 ms wait in 50.35 ms |
++| 3. one-shot timer, far count, both | premature or overflow | 0 premature IRQs |
++| 4. non-lazy periodic timer, count 1, both | interval can be 0 | clamped to 1 or more |
++| 5. normal 5 ms periodic timer, both | 5/5 delivered | 5/5 delivered |
++| 6. XTF `hvm64` `selftest`, both | N/A | SUCCESS |
++
++Stock is `staging` at `fd1959f`. Debug means `CONFIG_DEBUG=y`, release `CONFIG_DEBUG=n`, and both means `CONFIG_DEBUG=n` & `=y`.
++
++1. Periodic STIMER with `count=0x8000000000000000ULL`. Stock: host panic. Patched: survived cleanly (`Test result: SUCCESS`).
++2. Periodic STIMER with `count=0x00a3d70a3d70a3d8ULL` (`stime2tsc` overflow). Stock: host pCPU livelock, guest hung (`rc=124`). Patched: completed 50 ms wait in 50.35 ms (`Test result: SUCCESS`).
++3. One-shot STIMER with `count=0x8000000000000000ULL`. Stock: the signed wrap fires prematurely or overflows `stime2tsc()`. Patched: 0 premature IRQs, survived cleanly.
++4. Non-lazy periodic STIMER with `count=1`. Stock: `count / missed` can yield 0 on `missed` in `{2, 3}`. Patched: clamped to `>= 1`, survived cleanly.
++5. Normal 5 ms periodic STIMER delivery. Stock: 5/5 interrupts before the crash. Patched: 5/5 before and after the edge cases.
++6. XTF `hvm64` `selftest` regression. Stock: N/A (host crashed / locked up). Patched: `Test result: SUCCESS`.
++
++Stock Xen reported `Assertion 'expiration - now > 0' failed at arch/x86/hvm/viridian/time.c:215` for the panic and `watchdog: BUG: soft lockup - CPU#1 stuck for 26s!` for the livelock. The verbatim traces are in `stock-overflow-dom0.log` and `stock-overflow-serial.log` (the panic), `stock-debugn-livelock-dom0.log` and `stock-debugn-livelock-serial.log` (the lockup), and the `patched-*` logs. [`traces.md`](traces.md) has them in folded blocks.
++
++## The bug and the patch
++
++In `xen/arch/x86/hvm/viridian/time.c`, `start_stimer()` adds the guest-controlled 64-bit `vs->count` directly to signed `int64_t now` and multiplies `(expiration - now) * 100ULL` before calling `set_timer(&vs->timer, timeout + NOW())`. That gives two live failure modes:
++
++1. On `CONFIG_DEBUG=y`, writing `HV_X64_MSR_STIMER0_COUNT = 0x8000000000000000ULL` wraps the signed `expiration - now` negative and panics Xen immediately at `Assertion 'expiration - now > 0' failed at arch/x86/hvm/viridian/time.c:215`.
++2. On release builds (`CONFIG_DEBUG=n`), writing `HV_X64_MSR_STIMER0_COUNT = 0x00a3d70a3d70a3d8ULL` produces a positive `timeout` (`~0x4000000000000020` ns) that overflows `delta <<= scale->shift` inside `stime2tsc()` (`scale->shift = +2` on a 2.70 GHz CPU). `MSR_IA32_TSC_DEADLINE` is programmed in the past, which triggers a continuous host APIC timer hard-IRQ storm (`watchdog: BUG: soft lockup - CPU#1 stuck for 26s!`).
++
++Non-lazy periodic rescheduling also divides `vs->count / missed` without clamping to 1, which yields `0` when `vs->count < missed <= 3`.
++
++The patch caps the per-timer delta to `DAYS(365) / 100`: 1 year in 100 ns ticks, `< 2^55` ns, so `* 100ULL` and `stime2tsc()` cannot overflow. It computes missed periodic expirations with unsigned subtraction, and clamps the catch-up interval to at least 1 tick.
++
++The same `stime2tsc()` overflow is reachable without Viridian, from ordinary guest timers; [its own record](../xenproject__xen__stime2tsc-overflow/README.md) covers that path.
++
++## Environment and versions
++
++- Upstream tree: `xen.git` `staging` at `fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4` (`Xen 4.23-unstable`).
++- Compiler: `gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0`.
++- Test harness: nested KVM QEMU (`-machine q35,accel=kvm -cpu host,+vmx -smp 4 -m 4096`) on a 2.70 GHz x86_64 CPU.
++- Xen command line: `dom0_mem=1536M,max:1536M dom0_max_vcpus=4 console=com1 com1=115200,8n1 loglvl=info guest_loglvl=all iommu=1,verbose noreboot`.
++- KSM was on in the host KVM (KSM=1) and off in the nested dom0 (KSM=0). No result here depends on timing or memory.
++
++## What was not covered
++
++Not tested on bare-metal Xen or with Windows guests.
++
++## Files
++
++- `fix.patch`: the patch against Xen `staging` `fd1959f8f6f5`.
++- `stimer_overflow_test.c`, `stimer_livelock_test.c`: the HVM64 XTF test sources.
++- `stock-overflow-dom0.log`, `stock-overflow-serial.log`: the verbatim `CONFIG_DEBUG=y` host panic trace.
++- `stock-debugn-livelock-dom0.log`, `stock-debugn-livelock-serial.log`: the verbatim `CONFIG_DEBUG=n` host pCPU soft-lockup trace.
++- `patched-debugy-dom0.log`, `patched-debugy-serial.log`, `patched-debugn-dom0.log`, `patched-debugn-serial.log`: the verbatim patched survival and regression traces.
++- `traces.md`: collapsed verbatim traces for review.
++
++Models used: finding, patch and tests by models the run records don't name, page text rewritten on 18 Dec by Claude Opus 5.5 with text review by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/xenproject__xenvif__gso-rx-length-validation/README.md b/proofs/xenproject__xenvif__gso-rx-length-validation/README.md
+index b123d0ab7..d384df755 100644
+--- a/proofs/xenproject__xenvif__gso-rx-length-validation/README.md
++++ b/proofs/xenproject__xenvif__gso-rx-length-validation/README.md
+@@ -1,37 +1,62 @@
+-# Xen Windows PV `xenvif`: `ReceiverRingProcessLargePacket()` GSO header and length validation
++# Windows PV `xenvif`: GSO frames from a malicious backend make the driver queue packets with unwritten bytes
+ 
+-`ReceiverRingProcessLargePacket()` in `src/xenvif/receiver.c` segments a received packet whenever the backend attaches `XEN_NETIF_EXTRA_TYPE_GSO` (`MaximumSegmentSize != 0`). It derives the TCP payload length `Length` by subtracting the parsed IP and TCP header sizes from the IP header length field, without checking that IP and TCP headers were parsed or that the IP header length covers those headers.
++A malicious or buggy network backend can send frames marked as GSO that the Windows PV network driver segments without checking their headers. In Qubes OS that backend is a compromised net qube serving an opt-in Windows qube with the PV network drivers installed. With Large Receive Offload on (the default), one such frame queues a TCP segment with up to 65,535 unwritten bytes towards NDIS. With it off, one frame exhausts the driver's packet cache, and some frames leak packet-cache objects even with the defaults. The patch drops these frames.
+ 
+-Because `ParsePacket()` only rejects IP length fields larger than the received frame data and still succeeds on non-IP, non-TCP, or fragmented packets:
++The tests ran the driver's own receive, parse and checksum functions, extracted verbatim, under ASan/UBSan, without loading `xenvif.sys` in a Windows guest. The NDIS handoff is inferred from the code.
++
++The patch went to win-pv-devel as an `[RFC PATCH]` on 12 Dec 2026, with Cc to Owen Smith, Tu Dinh and Cesaire Mounah. On 16 Dec Tu Dinh (Vates) answered there: "This is being fixed via a separate series." [His xenvif series of 11 December](https://lists.xenproject.org/archives/html/win-pv-devel/2026-12/msg00046.html) includes "receiver: Validate GSO packets before segmenting them". It is not applied to `xenvif` yet ([upstream status, 18 Dec](../../advisories/UPSTREAM-STATUS.md)).
++
++## Before and after
++
++| Scenario | Unpatched | Patched |
++|---|---|---|
++| 1. LRO on, IP length too short | unwritten bytes queued | dropped |
++| 2. LRO off, IP length too short | packet cache exhausted | dropped |
++| 3. GSO flag on a UDP frame | offset 0 corrupted, or `ASSERT` | dropped |
++| 4. LRO on, no TCP payload, trailing bytes | MDL leaked | dropped, MDL freed |
++| 5. trailing bytes after a valid GSO payload | MDL leaked | segmented, MDL freed |
++| 6. valid GSO and plain TCP/UDP, 6 cases | all pass | all pass |
++
++Unpatched means upstream `c042e3b` and the Qubes pin `94853a0`.
++
++1. LRO on, IPv4 total length `0` or `20`, GSO `1448` / `65535`. Unpatched: queues 2 packets with up to 65,535 unwritten bytes. Patched: dropped (`PACKETS_DROPPED = 1`), 0 packets queued, 0 leaked.
++2. LRO off, IPv4 total length `20` or IPv6 payload length `0`, GSO `1448`. Unpatched: exhausts the 20,000-entry packet cache in one frame. Patched: dropped (`PACKETS_DROPPED = 1`), peak 2 allocations, 0 leaked.
++3. GSO flag set on a UDP frame (`Info->TcpHeader.Length == 0`). Unpatched: corrupts offset 0 in the release build, and hits `ASSERT` in the checked build. Patched: dropped (`PACKETS_DROPPED = 1`) in both release and checked builds.
++4. LRO on, IPv4 total length `40` (0 TCP payload) + 100 trailing bytes. Unpatched: silently drops the header packet and leaks `Payload.Mdl` (`live = 1`). Patched: dropped (`PACKETS_DROPPED = 1`), `Payload.Mdl` freed (`live = 0`).
++5. Trailing frame bytes after a valid GSO payload (`Length < Payload.Length`). Unpatched: leaks `Payload.Mdl` (`live = 3, expected = 2`) when `Length` reaches 0. Patched: segments the valid payload and frees the trailing `Payload.Mdl` (`0` leaked).
++6. Valid IPv4/IPv6 GSO (LRO on and LRO off) + plain TCP/UDP (6 cases). Both builds pass all 6: 0 unwritten bytes, 0 leaked.
++
++[`run_verify.log`](run_verify.log) has the build and the 83-run test matrix summary across `pre-upstream`, `post-upstream` (release and `DBG=1`) and `pre/post-qubes-pin`. [`cases-before-after.log`](cases-before-after.log) gives each case's verbatim before-and-after output.
++
++## The bug
++
++`ReceiverRingProcessLargePacket()` in `src/xenvif/receiver.c` segments a received packet whenever the backend attaches `XEN_NETIF_EXTRA_TYPE_GSO` (`MaximumSegmentSize != 0`). It derives the TCP payload length `Length` by subtracting the parsed IP and TCP header sizes from the IP header length field. It doesn't check that the IP and TCP headers were parsed, or that the IP header length covers those headers.
++
++`ParsePacket()` only rejects IP length fields larger than the received frame data, and it still succeeds on non-IP, non-TCP or fragmented packets. So:
+ 
+ 1. An IP length smaller than the parsed headers wraps the unsigned `ULONG` subtraction close to 4 GiB. With Large Receive Offload enabled (the default in `xennet.inf`), `__ReceiverRingBuildSegment()` passes one extra TCP segment of up to 65,535 unwritten page bytes towards NDIS. With Large Receive Offload disabled, the `while (Length > 0)` loop keeps allocating packet and page objects from `Ring->PacketCache` until allocation fails.
+-2. A non-IP, non-TCP, or fragmented frame marked as GSO bypasses the `ASSERT`s in release builds (and hits `ASSERT` on untrusted backend input in checked builds), reading and modifying header offsets at byte 0 of the frame buffer.
+-3. A GSO-marked frame whose IP length equals the headers (`Length == 0`), or is smaller than the received frame payload (`0 < Length < Payload.Length`) when `Length` reaches zero after segmentation, discards `Packet` in the `else` branch without returning the detached `Payload.Mdl` chain to `Ring->PacketCache`, leaking one or more packet-cache objects per frame even with default Large Receive Offload settings.
++2. A non-IP, non-TCP or fragmented frame marked as GSO bypasses the `ASSERT`s in release builds, and hits an `ASSERT` on untrusted backend input in checked builds. It reads and modifies header offsets at byte 0 of the frame buffer.
++3. A GSO-marked frame whose IP length equals the headers (`Length == 0`), or is smaller than the received frame payload (`0 < Length < Payload.Length`) when `Length` reaches zero after segmentation, discards `Packet` in the `else` branch without returning the detached `Payload.Mdl` chain to `Ring->PacketCache`. That leaks one or more packet-cache objects per frame, even with default Large Receive Offload settings.
+ 
+ ## Tested versions
+ 
+ - Upstream `xenbits.xen.org/git-http/pvdrivers/win/xenvif.git` `master` at `c042e3b5beb149ab176bfffe785321388632540f` (26 Oct 2026).
+-- Qubes OS `qubes-vmm-xen-windows-pvdrivers` `v4.2.1` pin `94853a036fb318fb1eec481ac3fb9d01d0a90cdf` (shipped in `qubes-windows-tools-4.3.0-1.fc41` as `xenvif` `<public-ip>`).
+-- Compiler and sanitizers: `gcc 13.3.0` (`-Wall -Wextra -Werror -fsanitize=address,undefined`, both release `ASSERT` semantics and checked `DBG=1` `ASSERT` semantics) and `x86_64-w64-mingw32-gcc 13-win32` (`-Wall -Wextra -Werror`) against the verbatim `ReceiverRingProcessPacket`, `ParsePacket`, and `Checksum*` functions extracted from `xenvif`.
+-
+-## Before / after summary
+-
+-| Scenario | Unpatched `c042e3b` / `94853a0` | With patch |
+-|---|---|---|
+-| LRO on (default), IPv4 total length `0` or `20`, GSO `1448` / `65535` | Queues 2 packets with up to 65,535 unwritten bytes | Dropped (`PACKETS_DROPPED = 1`), 0 packets queued, 0 leaked |
+-| LRO off, IPv4 total length `20` or IPv6 payload length `0`, GSO `1448` | Exhausts 20,000-entry packet cache in one frame | Dropped (`PACKETS_DROPPED = 1`), peak 2 allocations, 0 leaked |
+-| GSO flag set on UDP frame (`Info->TcpHeader.Length == 0`) | Corrupts offset 0 in release build; hits `ASSERT` in checked build | Dropped (`PACKETS_DROPPED = 1`) in both release and checked builds |
+-| LRO on (default), IPv4 total length `40` (0 TCP payload) + 100 trailing bytes | Silently drops header packet and leaks `Payload.Mdl` (`live = 1`) | Dropped (`PACKETS_DROPPED = 1`), `Payload.Mdl` freed (`live = 0`) |
+-| Trailing frame bytes after valid GSO payload (`Length < Payload.Length`) | Leaks `Payload.Mdl` (`live = 3, expected = 2`) when `Length` reaches 0 | Segments valid payload and frees trailing `Payload.Mdl` (`0` leaked) |
+-| Valid IPv4/IPv6 GSO (LRO on and LRO off) + plain TCP/UDP (6 cases) | Passes all 6 cases, 0 unwritten bytes, 0 leaked | Passes all 6 cases identically, 0 unwritten bytes, 0 leaked |
++- Qubes OS `qubes-vmm-xen-windows-pvdrivers` `v4.2.1` pin `94853a036fb318fb1eec481ac3fb9d01d0a90cdf`, shipped in `qubes-windows-tools-4.3.0-1.fc41` as `xenvif` version `<public-ip>`.
++- Compilers and sanitizers: `gcc 13.3.0` (`-Wall -Wextra -Werror -fsanitize=address,undefined`, with both the release `ASSERT` semantics and the checked `DBG=1` `ASSERT` semantics) and `x86_64-w64-mingw32-gcc 13-win32` (`-Wall -Wextra -Werror`), against the verbatim `ReceiverRingProcessPacket`, `ParsePacket` and `Checksum*` functions extracted from `xenvif`.
+ 
+ ## Scope and limitations
+ 
+-This verification runs the verbatim C functions from `src/xenvif/receiver.c`, `src/xenvif/parse.c`, and `src/xenvif/checksum.c` against the driver headers with mocked `XENBUS_CACHE`, MAC filter, and statistics callbacks. It was not run as a compiled `xenvif.sys` kernel binary inside a Windows guest attached to a modified `xen-netback`. Under normal networking, an uncompromised Linux `xen-netback` does not emit GSO extra info on non-TCP or truncated-IP frames; triggering this requires a malicious or buggy network backend (in Qubes OS, a compromised NetVM serving an opt-in Windows qube with PV network drivers installed).
++This verification runs the verbatim C functions from `src/xenvif/receiver.c`, `src/xenvif/parse.c` and `src/xenvif/checksum.c` against the driver headers, with mocked `XENBUS_CACHE`, MAC filter and statistics callbacks. It was not run as a compiled `xenvif.sys` kernel binary inside a Windows guest attached to a modified `xen-netback`.
++
++An uncompromised Linux `xen-netback` normally sends no GSO extra info on non-TCP or truncated-IP frames. Triggering this requires a malicious or buggy backend.
+ 
+ ## Files
+ 
+-- `0001-xenvif-Validate-GSO-packet-headers-and-length-before.patch`: `[RFC PATCH]` against upstream `xenvif` `master` (`c042e3b`).
+-- `0001-qubes-pin-94853a0-xenvif-Validate-GSO-packet-headers.patch`: same fix cherry-picked onto Qubes pin `94853a0`.
+-- `run_verify.log`: build and 83-run test matrix summary across `pre-upstream`, `post-upstream` (release and `DBG=1`), and `pre/post-qubes-pin`.
+-- `cases-before-after.log`: verbatim per-case output before and after the patch.
++- `0001-xenvif-Validate-GSO-packet-headers-and-length-before.patch`: the `[RFC PATCH]` against upstream `xenvif` `master` (`c042e3b`).
++- `0001-qubes-pin-94853a0-xenvif-Validate-GSO-packet-headers.patch`: the same fix cherry-picked onto the Qubes pin `94853a0`.
++- `run_verify.log`: the build and the 83-run test matrix summary.
++- `cases-before-after.log`: the verbatim per-case output before and after the patch.
++
++Models used: finding and patch by Claude Fable 5.2, verification by Gemini 4 Carbon, page text rewritten on 18 Dec by Claude Opus 5.5 with text review by GPT 6.3 Astra.
++
++Written with AI assistance.
