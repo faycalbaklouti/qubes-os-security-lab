@@ -1,55 +1,57 @@
-# qubes-video-companion#49: malformed webcam entries in a qube's QubesDB, tested in dom0 on Qubes OS 4.3.2
+# qubes-video-companion#49: a malformed webcam entry in a qube's QubesDB breaks the webcam list in dom0
 
-A malformed webcam entry in a qube's QubesDB makes `qvm-device webcam list` in dom0 fail for that qube. With this PR, the bad parent or format is ignored and the webcam is still listed.
+A malformed QubesDB entry breaks the webcam list in dom0 for that qube. With this PR, the bad parent or format is ignored, and `qvm-device webcam list` still lists the webcam. This ran in dom0 on Qubes OS 4.3.2 on 16 December 2026, and the logs are [t49.log](t49.log) and [test023.log](test023.log).
 
-The revision of https://github.com/QubesOS/qubes-video-companion/pull/49 has two commits on `main` `b9a06e94`. The fix is `49535aa0` and the test is `a281b9ff`. Their tree is `7d9f2b5ade4b8a0585ba6b6c333d21d9b583f9be`.
+The pull request is [QubesOS/qubes-video-companion#49](https://github.com/QubesOS/qubes-video-companion/pull/49), and its issue is [QubesOS/qubes-issues#11381](https://github.com/QubesOS/qubes-issues/issues/11381). The revision tested here has two commits on `main` `b9a06e94`: the fix `49535aa0` and the test `a281b9ff`. Their tree is `7d9f2b5ade4b8a0585ba6b6c333d21d9b583f9be`. On 16 December they went on the PR as the signed commits `1e18ca00` and `5c0db562`, with the same tree. On 18 December the PR was open, with no review.
 
-| Case, written alone by root in the backend qube | stock (`main` + test commit) | this branch |
-|---|---|---|
-| no parent (control) | listed | listed |
-| parent `usb:2-1`, USB device present (control) | listed as "Logitech, Inc. Webcam C270" | listed as "Logitech, Inc. Webcam C270" |
-| parent `webcam:dev-video0` (the webcam itself) | list fails, 46 `RecursionError` tracebacks | listed as plain "Camera" |
-| parent `nocolon` | list fails, `ValueError` | listed as plain "Camera" |
-| parent `usb:` and 60 digits | list fails, `qubesdb.Error` | listed as plain "Camera" |
-| formats `640x480x30`, `\377\376640x480x30`, `320x240x15` | list fails, `UnicodeDecodeError` | listed, formats `640x480x30 320x240x15`, one "Invalid format" warning |
-| the new test `test_023_webcam_malformed_qubesdb` | ERROR, `RecursionError` | PASS |
+## Result
 
-The listing cases and the test ran in three arms: stock, this branch, stock again. Both stock arms gave the same result.
+The listing cases and the test ran on stock, this branch and stock again. The stock results matched. Stock is `main` with the test commit.
+
+| Entry in the backend qube | Result |
+|---|---|
+| no parent (control) | listed with both packages |
+| parent `usb:2-1` with the USB device present (control) | listed as "Logitech, Inc. Webcam C270" with both |
+| parent `webcam:dev-video0`, the webcam itself | stock: the list fails, with 46 `RecursionError` tracebacks. This branch: listed as plain "Camera". |
+| parent `nocolon` | stock: the list fails with `ValueError`. This branch: listed as plain "Camera". |
+| parent `usb:` and 60 digits | stock: the list fails with `qubesdb.Error`. This branch: listed as plain "Camera". |
+| three formats, the second with two bytes that aren't UTF-8 in front | stock: the list fails with `UnicodeDecodeError`. This branch: listed with the formats `640x480x30 320x240x15` and one "Invalid format" warning. |
+| the new test, `test_023` | stock: ERROR, `RecursionError`. This branch: PASS. |
+
+The three formats are `640x480x30`, `\377\376640x480x30` and `320x240x15`. The new test is `test_023_webcam_malformed_qubesdb`.
 
 ## How it was run
 
-I built the dom0 package from its RPM spec in a Fedora 41 container. One build is `main` plus the test commit (stock, release tag `rv3vc2base`). The other is this branch (`rv3vc2fix`). `t49.log` prints the hash of the installed extension for each arm.
+I built the dom0 package from its RPM spec in a Fedora 41 container. One build is `main` plus the test commit (stock, release tag `rv3vc2base`). The other is this branch (`rv3vc2fix`). [t49.log](t49.log) prints the hash of the installed extension for each arm.
 
 The package wasn't installed before the test. Each arm installed it with `rpm -Uvh --nodeps` and restarted qubesd. The skipped dependencies are for the dom0 sender, not for the qubesd extension. The package was removed at the end.
 
-The backend qube is a throwaway AppVM with no network. Root in it wrote one case at a time with `qubesdb-write`, as a broken or compromised webcam qube could. After each write, `t49.log` records the listing, the answer of qubesd to the device query and the qubesd journal.
+The backend qube is a throwaway AppVM with no network. Root in it wrote one case at a time with `qubesdb-write`, as a broken or compromised webcam qube could. After each write, [t49.log](t49.log) records the listing, the answer of qubesd to the device query and the qubesd journal.
 
-The repository runs its integration tests through `qubes.tests` with qubesd stopped. That run couldn't boot its test qubes on this system: "Cannot connect to 'test-inst-view' qrexec agent for 600 seconds" (`integ-*.log`). So `run023.py` calls the shipped `test_023` method, imported unchanged from the installed test package. It runs with qubesd up and a thin stand-in for the test source qube, whose `run()` uses `qvm-run`. The setUp of the framework, which creates the qubes and checks the QVC feature, wasn't exercised.
+The repository runs its integration tests through `qubes.tests` with qubesd stopped. That run couldn't boot its test qubes on this system: "Cannot connect to 'test-inst-view' qrexec agent for 600 seconds" (`integ-*.log`). So [run023.py](run023.py) calls the shipped `test_023` method, imported unchanged from the installed test package. It runs with qubesd up and a thin stand-in for the test source qube, whose `run()` uses `qvm-run`. The setUp of the framework, which creates the qubes and checks the QVC feature, wasn't exercised.
 
-CI runs two commands, shellcheck and pylint. Both pass on `main`, on the fix commit and on the test commit (shellcheck exit 0, pylint 10.00/10, see `ci-lint.log`). They ran in a Fedora 41 container with shellcheck 0.10.0 and pylint 3.3.7.
+CI runs shellcheck and pylint. Both passed on `main`, on the fix commit and on the test commit, with shellcheck exit 0 and pylint 10.00/10 ([ci-lint.log](ci-lint.log)). They ran in a Fedora 41 container with shellcheck 0.10.0 and pylint 3.3.7.
 
 ## Environment
 
-Qubes OS 4.3.2 running inside a virtual machine, with `qubes-core-dom0` 4.3.53. The USB extension is 4.3.6, Xen is 4.19.6, the dom0 kernel is 6.18.64 and the template is `fedora-44-xfce`. KSM is off in this dom0.
+Qubes OS 4.3.2 running inside a virtual machine, with `qubes-core-dom0` 4.3.53. The USB extension is 4.3.6, Xen is 4.19.6, the dom0 kernel is 6.18.64 and the template is `fedora-44-xfce`. KSM is off in this dom0, and nothing here depends on timing or memory.
 
 ## Not covered
 
-- Attaching a webcam. The tests `test_021` and `test_022` ended in errors because their qubes didn't start (`integ-2-rv3vc2fix.log`). The change doesn't touch the attach path or the format check of attach options.
+- Attaching a webcam. The tests `test_021` and `test_022` ended in errors because their qubes didn't start ([integ-2-rv3vc2fix.log](integ-2-rv3vc2fix.log)). The change doesn't touch the attach path or the format check of attach options.
 - A physical webcam.
 
 ## Files
 
 | File | What it is |
 |---|---|
-| `t49.log` | listing cases, three arms |
-| `test023.log` | `test_023`, three arms |
-| `integ-1-rv3vc2base.log`, `integ-2-rv3vc2fix.log`, `integ-3-rv3vc2base.log` | the `qubes.tests` runs that didn't complete |
-| `attempt-1-no-mirror.log`, `attempt-2-qrexec-timeout.log`, `attempt-3-qrexec-timeout.log` | earlier starts that stopped before the first listing |
-| `ci-lint.log` | CI lint on each commit, and the package builds |
-| `t49.sh`, `t49-023b.sh`, `integ-run.py`, `run023.py` | the scripts |
-| `0001-*.patch`, `0002-*.patch` | the two commits |
-
-Written with AI assistance: AI models found the bug, wrote the fix, the test and this page, and ran every test on Qubes OS 4.3.2, with nothing checked by hand.
+| [t49.log](t49.log) | the listing cases, three arms |
+| [test023.log](test023.log) | `test_023`, three arms |
+| [integ-1-rv3vc2base.log](integ-1-rv3vc2base.log), [integ-2-rv3vc2fix.log](integ-2-rv3vc2fix.log), [integ-3-rv3vc2base.log](integ-3-rv3vc2base.log) | the `qubes.tests` runs that didn't complete |
+| [attempt-1-no-mirror.log](attempt-1-no-mirror.log), [attempt-2-qrexec-timeout.log](attempt-2-qrexec-timeout.log), [attempt-3-qrexec-timeout.log](attempt-3-qrexec-timeout.log) | earlier starts that stopped before the first listing |
+| [ci-lint.log](ci-lint.log) | CI lint on each commit, and the package builds |
+| [t49.sh](t49.sh), [t49-023b.sh](t49-023b.sh), [integ-run.py](integ-run.py), [run023.py](run023.py) | the scripts |
+| [0001-Ignore-malformed-webcam-parent-and-format-entries.patch](0001-Ignore-malformed-webcam-parent-and-format-entries.patch), [0002-tests-list-webcams-with-malformed-QubesDB-entries.patch](0002-tests-list-webcams-with-malformed-QubesDB-entries.patch) | the two commits |
 
 <!-- models: QubesOS/qubes-video-companion#49 -->
 ## Models used for each step of QubesOS/qubes-video-companion#49
@@ -65,3 +67,7 @@ From the lanes' transcripts and records, refusal fallbacks included.
 | text | earlier: Gemini 4 Neon (original body) and Claude Opus 5.5 (12 Dec edit, JQ4-L2b) per attribution.json; this body: Claude Opus 5.5 (prose_writer.py draft in a clean context, MODEL.txt claude-opus-5-5; folds arranged, two facts restored after the cuts and the disclosure sentence by Claude Opus 5.5 in this lane), cuts by GPT 6.3 Astra |
 | kind judgement | original tag: unknown (attribution.json has no record); [bug:low] kept by Claude Opus 5.5 in this lane (denial of service only, same tag as QubesOS/qubes-issues#11381, P: minor), agreed by the GPT 6.3 Astra critic in round 1 |
 <!-- /models: QubesOS/qubes-video-companion#49 -->
+
+Models used: text of this page by Claude Opus 5.5, review by GPT 6.3 Astra, other steps as in the table above.
+
+Written with AI assistance: AI models found the bug, wrote the fix, the test and this page, and ran the listing cases and the test on Qubes OS 4.3.2 and the lint in a container, with nothing checked by hand.
