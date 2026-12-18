@@ -58,11 +58,13 @@ def main(logdir):
     print("| Batch | Condition | Disposable | Network | Pause (s) | Launches | Frozen | sdwdate set the clock back after the browser started |")
     print("|---|---|---|---|---|---|---|---|")
     totals = {"preloaded": [0, 0], "normal": [0, 0]}
-    for path in sorted(glob.glob(os.path.join(logdir, "*.jsonl")), key=os.path.getmtime):
+    batches = []
+    for path in glob.glob(os.path.join(logdir, "*.jsonl")):
         label = os.path.basename(path)[:-6]
         recs = [json.loads(line) for line in open(path) if line.strip()]
-        if not recs or label.startswith("sanity"):
-            continue
+        if recs and not label.startswith("sanity"):
+            batches.append((recs[0].get("dom0_utc", ""), label, recs))
+    for _, label, recs in sorted(batches):
         mode = "preloaded" if recs[0].get("mode") == "preload" else "normal"
         dvm = recs[0].get("dvm", "")
         net = "none" if "deb" in dvm else ("Tor" if dvm in TOR_DVMS else "gateway without Tor")

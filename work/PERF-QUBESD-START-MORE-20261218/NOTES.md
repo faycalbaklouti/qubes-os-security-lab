@@ -91,3 +91,11 @@ must be checked against it). The last qubes-issues query hit the search rate lim
 - R4.3 bare metal (amd1bm, 11:44-12:06 UTC): bm-ab2.sh, 5 arms x 3 sizes x 50 runs, read-only.
 - R4.4 lab import and load (lab-inproc.sh, after 12:31 UTC): 6 arms x 3 sizes x 50 runs, read-only for qubesd.
 
+
+## Cleanup (18 Dec)
+- 12:50 UTC: lab VM stopped (qemu SIGTERM, ssh mux closed), /srv/e2e/pqm removed, note on p855 removed; p855.qcow2
+  untouched (mtime 17 Dec 18:28).
+- 12:52 UTC: /root/e2e/PERF-QUBESD-START-MORE-20261218 on amd1bm removed after its bm-ab.log was copied (sha256 equal).
+  No lock taken there, no SWAP.log line.
+- 13:16 UTC: /srv/lanes/PERF-QUBESD-START-MORE-20261218/{src,rpms,tmp} removed (clones, 9 worktrees, RPMs, scratch).
+  out/ stays as the lane record; it is mirrored to the lane folder on the lab host.

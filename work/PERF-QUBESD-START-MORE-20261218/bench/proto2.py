@@ -24,6 +24,8 @@ import qubes
 import qubes.app
 import qubes.vm.adminvm
 import qubes.vm.mix.net
+import qubes.vm.qubesvm
+import qubes.exc
 
 NetVMMixin = qubes.vm.mix.net.NetVMMixin
 VMCollection = qubes.app.VMCollection
@@ -59,14 +61,30 @@ def vms_cache(self):
 
 
 def add_cache(self, value, _enable_events=True):
+    if not isinstance(value, qubes.vm.BaseVM):
+        raise TypeError("holds only LocalVM instances")
+    if value.qid in self:
+        raise ValueError("qid={!r} exists".format(value.qid))
+    if value.name in self:
+        raise ValueError("A VM named {!s} already exists".format(value.name))
+    self._dict[value.qid] = value
     self._sorted = None
-    return STOCK["add"](self, value, _enable_events)
+    if _enable_events:
+        value.events_enabled = True
+        self.app.fire_event("domain-add", vm=value)
+    return value
 
 
 def delitem_cache(self, key):
+    vm = self[key]
+    if isinstance(vm, qubes.vm.qubesvm.QubesVM) and not vm.is_halted():
+        raise qubes.exc.QubesVMNotHaltedError(vm)
+    self.app.fire_event("domain-pre-delete", pre_event=True, vm=vm)
+    if isinstance(vm, qubes.vm.qubesvm.QubesVM):
+        vm.libvirt_undefine()
+    del self._dict[vm.qid]
     self._sorted = None
-    STOCK["__delitem__"](self, key)
-    self._sorted = None
+    self.app.fire_event("domain-delete", vm=vm)
 
 
 def vms_key(self):

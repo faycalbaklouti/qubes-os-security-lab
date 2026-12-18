@@ -1,0 +1,214 @@
+From 57bfe691fd1e7c4cc92bb4b42d801333f9e532a5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 11:34:31 +0000
+Subject: [PATCH 1/3] tests: cover netvm loop checks at load
+
+Also a loop through a qube that uses the default netvm.
+---
+ qubes/tests/app.py        | 21 +++++++++++++++++++++
+ qubes/tests/vm/mix/net.py | 28 ++++++++++++++++++++++++++++
+ 2 files changed, 49 insertions(+)
+
+diff --git a/qubes/tests/app.py b/qubes/tests/app.py
+index 1b66fe22..d658ec21 100644
+--- a/qubes/tests/app.py
++++ b/qubes/tests/app.py
+@@ -1041,6 +1041,27 @@ class TC_90_Qubes(qubes.tests.QubesTestCase):
+         finally:
+             del netvm
+ 
++    def test_111_netvm_loop_indirect(self):
++        """Netvm loop through a qube that uses the default netvm"""
++        net_a, net_b, net_c = (
++            self.app.add_new_vm(
++                "AppVM",
++                name=name,
++                template=self.template,
++                label="red",
++                provides_network=True,
++            )
++            for name in ("test-net-a", "test-net-b", "test-net-c")
++        )
++        net_b.netvm = net_a
++        net_c.netvm = None
++        default_netvm = self.app.default_netvm
++        with self.assertRaises(qubes.exc.QubesPropertyValueError):
++            self.app.default_netvm = net_b
++        self.assertIs(self.app.default_netvm, default_netvm)
++        self.app.default_netvm = net_c
++        self.assertIs(self.app.default_netvm, net_c)
++
+     def test_112_default_guivm(self):
+         class MyTestHolder(qubes.tests.TestEmitter, qubes.PropertyHolder):
+             default_guivm = qubes.property(
+diff --git a/qubes/tests/vm/mix/net.py b/qubes/tests/vm/mix/net.py
+index 9b1f8916..a49ddfa9 100644
+--- a/qubes/tests/vm/mix/net.py
++++ b/qubes/tests/vm/mix/net.py
+@@ -329,6 +329,34 @@ class TC_00_NetVMMixin(
+             vm.is_preload = False
+             del vm.features["deferred-netvm-original"]
+ 
++    @staticmethod
++    def _set_netvm_as_loaded(vm, netvm):
++        # loading qubes.xml skips the loop check of the netvm setter
++        vm.events_enabled = False
++        vm.netvm = netvm
++        vm.events_enabled = True
++
++    def test_147_netvm_loop_at_load(self):
++        vm = self.get_vm()
++        self.setup_netvms(vm)
++        vm.provides_network = True
++        vm.netvm = self.netvm1
++        self._set_netvm_as_loaded(self.netvm1, vm)
++        with self.assertLogs(vm.log, "ERROR"):
++            vm.on_domain_load_netvm_loop_check("domain-load")
++        self.assertIsNone(vm.netvm)
++        self.netvm1.on_domain_load_netvm_loop_check("domain-load")
++        self.assertIs(self.netvm1.netvm, vm)
++
++    def test_148_netvm_loop_elsewhere_at_load(self):
++        vm = self.get_vm()
++        self.setup_netvms(vm)
++        vm.netvm = self.netvm1
++        self._set_netvm_as_loaded(self.netvm1, self.netvm2)
++        self._set_netvm_as_loaded(self.netvm2, self.netvm1)
++        vm.on_domain_load_netvm_loop_check("domain-load")
++        self.assertIs(vm.netvm, self.netvm1)
++
+     def test_150_ip(self):
+         vm = self.get_vm()
+         self.setup_netvms(vm)
+-- 
+2.43.0
+
+
+From ba67ded504d98058cec8210985e9d5e58118d263 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 11:34:31 +0000
+Subject: [PATCH 2/3] Check for netvm loops by walking up the netvm chain
+
+To find a netvm loop, the domain-load handler and the netvm and
+default_netvm setters collected every qube downstream of a qube with
+get_vms_connected_to(), which reads netvm on all qubes for each step.
+At load this runs for every qube, so its cost grows with the square of
+the number of qubes: 1.3 s of a profiled qubesd start with 316 qubes.
+
+Walk up the netvm chain of the proposed netvm instead and look for the
+qube there, like the guivm loop checks do. The answer is the same, and
+the walk stops at a loop that doesn't pass through the qube.
+---
+ qubes/app.py        |  3 ++-
+ qubes/vm/mix/net.py | 22 ++++++++++++++++++----
+ 2 files changed, 20 insertions(+), 5 deletions(-)
+
+diff --git a/qubes/app.py b/qubes/app.py
+index f1c806e9..c4a7959b 100644
+--- a/qubes/app.py
++++ b/qubes/app.py
+@@ -54,6 +54,7 @@ import qubes.storage
+ import qubes.storage.reflink
+ import qubes.vm
+ import qubes.vm.adminvm
++import qubes.vm.mix.net
+ import qubes.vm.qubesvm
+ import qubes.vm.templatevm
+ 
+@@ -1000,7 +1001,7 @@ def _setter_default_netvm(app, prop, value):
+             continue
+         if not vm.property_is_default("netvm"):
+             continue
+-        if value == vm or value in app.domains.get_vms_connected_to(vm):
++        if qubes.vm.mix.net.is_connected_to(value, vm):
+             raise qubes.exc.QubesPropertyValueError(
+                 app, prop, value, "Network loop on '{!s}'".format(vm)
+             )
+diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
+index 8fabb070..83115168 100644
+--- a/qubes/vm/mix/net.py
++++ b/qubes/vm/mix/net.py
+@@ -66,6 +66,22 @@ def _default_ip6(self):
+     return self.get_ip6_for_vm(self)
+ 
+ 
++def is_connected_to(vm, netvm):
++    """Tell whether *vm* is *netvm* or gets its network through it
++
++    This walks up the netvm chain of *vm*, so unlike
++    :py:meth:`qubes.app.VMCollection.get_vms_connected_to` it doesn't look at
++    every qube.
++    """
++    seen = set()
++    while vm is not None and vm not in seen:
++        if vm is netvm:
++            return True
++        seen.add(vm)
++        vm = getattr(vm, "netvm", None)
++    return False
++
++
+ def _setter_netvm(self, prop, value):
+     # pylint: disable=unused-argument
+     if value is None:
+@@ -78,9 +94,7 @@ def _setter_netvm(self, prop, value):
+     # skip check for netvm loops during qubes.xml loading, to avoid tricky
+     # loading order
+     if self.events_enabled:
+-        if value is self or value in self.app.domains.get_vms_connected_to(
+-            self
+-        ):
++        if is_connected_to(value, self):
+             raise qubes.exc.QubesValueError("Loops in network are unsupported")
+     return value
+ 
+@@ -299,7 +313,7 @@ class NetVMMixin(qubes.events.Emitter):
+                 self.name,
+             )
+             self.netvm = None
+-        elif self.netvm in self.app.domains.get_vms_connected_to(self):
++        elif is_connected_to(self.netvm, self):
+             self.log.error(
+                 "netvm loop detected on '%s', breaking the connection",
+                 self.name,
+-- 
+2.43.0
+
+
+From c1ae1db1201564fd2c54444b36f5939a99c00013 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 11:34:47 +0000
+Subject: [PATCH 3/3] tests: check that netvm loop checks skip other qubes
+
+---
+ qubes/tests/vm/mix/net.py | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/qubes/tests/vm/mix/net.py b/qubes/tests/vm/mix/net.py
+index a49ddfa9..368eab81 100644
+--- a/qubes/tests/vm/mix/net.py
++++ b/qubes/tests/vm/mix/net.py
+@@ -357,6 +357,20 @@ class TC_00_NetVMMixin(
+         vm.on_domain_load_netvm_loop_check("domain-load")
+         self.assertIs(vm.netvm, self.netvm1)
+ 
++    def test_149_netvm_loop_checks_skip_other_qubes(self):
++        vm = self.get_vm()
++        self.setup_netvms(vm)
++        vm.provides_network = True
++        vm.netvm = self.netvm1
++        self._set_netvm_as_loaded(self.netvm1, self.netvm2)
++        with mock.patch.object(
++            qubes.app.VMCollection, "__iter__", side_effect=AssertionError
++        ):
++            with self.assertRaises(qubes.exc.QubesValueError):
++                qubes.vm.mix.net._setter_netvm(self.netvm2, None, vm)
++            vm.on_domain_load_netvm_loop_check("domain-load")
++        self.assertIs(vm.netvm, self.netvm1)
++
+     def test_150_ip(self):
+         vm = self.get_vm()
+         self.setup_netvms(vm)
+-- 
+2.43.0
+
