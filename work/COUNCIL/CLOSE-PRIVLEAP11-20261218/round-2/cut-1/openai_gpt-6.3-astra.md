@@ -1,0 +1,2 @@
+REPLACE "I opened this issue, so I'm closing it." WITH "I'm closing this since I opened it." because the decision comes first and the reason stays clear.
+REPLACE "On arraybolt3/trixie, 64790b14 resets StreamStdin per action and b147e2b7 rejects duplicate StreamStdin keys. Neither is on master yet." WITH "On arraybolt3/trixie but not yet on master, 64790b14 resets StreamStdin per action and b147e2b7 rejects duplicates of that key." because both fixes share the same branch status and the key needs naming only once.

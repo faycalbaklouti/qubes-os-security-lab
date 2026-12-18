@@ -1,0 +1,1 @@
+REPLACE "64790b14 stops StreamStdin from carrying over into the next action, and b147e2b7 rejects a repeated StreamStdin key." WITH "64790b14 resets StreamStdin for each action, and b147e2b7 rejects duplicates within an action." because this keeps both fixes and their commit references while avoiding the repeated key name.
