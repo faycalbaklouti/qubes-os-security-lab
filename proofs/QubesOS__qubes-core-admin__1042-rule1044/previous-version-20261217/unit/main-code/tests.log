@@ -1,0 +1,111 @@
+losetup: /tmp/tmp.YfOrvKca7v: failed to set up loop device: No such file or directory
+losetup: device node /dev/loop0 (7:0) is lost. You may use mknod(1) to recover it.
+running egg_info
+creating test-packages/qubes.egg-info
+writing test-packages/qubes.egg-info/PKG-INFO
+writing dependency_links to test-packages/qubes.egg-info/dependency_links.txt
+writing entry points to test-packages/qubes.egg-info/entry_points.txt
+writing top-level names to test-packages/qubes.egg-info/top_level.txt
+writing manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+reading manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+adding license file 'LICENSE'
+writing manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+============================= test session starts ==============================
+platform linux -- Python 3.13.9, pytest-8.3.4, pluggy-1.5.0
+rootdir: /work
+configfile: setup.cfg
+plugins: platformdirs-4.14.10
+collected 17 items
+
+qubes/tests/vm/mix/net.py s......F.......F.                              [100%]
+
+=================================== FAILURES ===================================
+_______________ TC_00_NetVMMixin.test_147_netvm_change_firewall ________________
+
+    def test_147_netvm_change_firewall(self):
+        vm = self.get_vm()
+        self.setup_netvms(vm)
+        self.netvm1.features["ipv6"] = True
+        for netvm in (self.netvm1, self.netvm2):
+            netvm._qdb_connection = qubes.tests.vm.qubesvm.TestQubesDB()
+        base = "/qubes-firewall/{}".format(vm.ip)
+        base6 = "/qubes-firewall/{}".format(vm.ip6)
+        dropped = {base: "", base + "/policy": "drop"}
+        rules = {**dropped, base + "/0000": "action=accept"}
+    
+        def firewall(netvm):
+            return {
+                key: value
+                for key, value in netvm.untrusted_qdb.data.items()
+                if key.startswith("/qubes-firewall/")
+            }
+    
+        with (
+            patch("qubes.vm.qubesvm.QubesVM.is_running", lambda x: True),
+            patch("qubes.vm.mix.net.NetVMMixin.attach_network"),
+            patch("qubes.vm.mix.net.NetVMMixin.detach_network") as mock_detach,
+            patch("qubes.vm.qubesvm.QubesVM.update_qdb_netvm_entries"),
+            patch("qubes.vm.qubesvm.QubesVM.run_service_for_stdio"),
+        ):
+            self.netvm1.reload_firewall_for_vm(vm)
+    
+            with self.subTest("removing netvm"):
+                vm.netvm = None
+>               self.assertEqual(
+                    firewall(self.netvm1),
+                    {**dropped, base6: "", base6 + "/policy": "drop"},
+                )
+E               AssertionError: {'/qu[18 chars]7.0.1/policy': 'drop', '/qubes-firewall/10.137[221 chars]: ''} != {'/qu[18 chars]7.0.1': '', '/qubes-firewall/10.137.0.1/policy[106 chars]rop'}
+E                 {'/qubes-firewall/10.137.0.1': '',
+E               -  '/qubes-firewall/10.137.0.1/0000': 'action=accept',
+E                  '/qubes-firewall/10.137.0.1/policy': 'drop',
+E                  '/qubes-firewall/fd09:24ef:4179::a89:1': '',
+E               -  '/qubes-firewall/fd09:24ef:4179::a89:1/0000': 'action=accept',
+E                  '/qubes-firewall/fd09:24ef:4179::a89:1/policy': 'drop'}
+
+qubes/tests/vm/mix/net.py:361: AssertionError
+_________________ TC_00_NetVMMixin.test_181_shutdown_firewall __________________
+
+    def test_181_shutdown_firewall(self):
+        import qubesdb  # pylint: disable=import-error
+    
+        vm = self.get_vm()
+        self.setup_netvms(vm)
+        other = self.nonetvm
+        other.ip = vm.ip
+        qdb = self.netvm1._qdb_connection = qubes.tests.vm.qubesvm.TestQubesDB()
+        base = "/qubes-firewall/{}".format(vm.ip)
+        with patch.object(self.netvm1, "is_running", return_value=True):
+            self.netvm1.reload_firewall_for_vm(vm)
+            rules = dict(qdb.data)
+    
+            with (
+                self.subTest("address of another running qube"),
+                patch.object(other, "is_running", return_value=True),
+            ):
+                vm.on_domain_shutdown_net("domain-shutdown")
+                self.assertEqual(qdb.data, rules)
+    
+            with (
+                self.subTest("netvm QubesDB fails"),
+                patch.object(
+                    qdb, "rm", side_effect=qubesdb.Error(104, "reset")
+                ),
+>               self.assertLogs(vm.log, "WARNING"),
+            ):
+
+qubes/tests/vm/mix/net.py:524: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/lib64/python3.13/unittest/_log.py:84: in __exit__
+    self._raiseFailure(
+E   AssertionError: no logs of level WARNING or higher triggered on vm.QubesVM.test-inst-test
+=============================== warnings summary ===============================
+qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_141_netvm_invalid
+  /work/qubes/tests/__init__.py:516: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_147_netvm_change_firewall
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_181_shutdown_firewall
+============== 2 failed, 14 passed, 1 skipped, 1 warning in 1.07s ==============

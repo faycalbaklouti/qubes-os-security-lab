@@ -1,0 +1,167 @@
+losetup: /tmp/tmp.1Vq9c3UDWQ: failed to set up loop device: No such file or directory
+losetup: device node /dev/loop0 (7:0) is lost. You may use mknod(1) to recover it.
+running egg_info
+creating test-packages/qubes.egg-info
+writing test-packages/qubes.egg-info/PKG-INFO
+writing dependency_links to test-packages/qubes.egg-info/dependency_links.txt
+writing entry points to test-packages/qubes.egg-info/entry_points.txt
+writing top-level names to test-packages/qubes.egg-info/top_level.txt
+writing manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+reading manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+adding license file 'LICENSE'
+writing manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+============================= test session starts ==============================
+platform linux -- Python 3.13.9, pytest-8.3.4, pluggy-1.5.0
+rootdir: /work
+configfile: setup.cfg
+plugins: platformdirs-4.14.10
+collected 19 items
+
+qubes/tests/app.py FE..                                                  [ 15%]
+qubes/tests/vm/mix/net.py s...............                               [100%]
+
+==================================== ERRORS ====================================
+_______ ERROR at teardown of TC_90_Qubes.test_213_firewall_lookup_errors _______
+
+self = <qubes.tests.app.TC_90_Qubes testMethod=test_213_firewall_lookup_errors>
+
+    def cleanup_gc(self):
+        # remove cached references to Qubes() object
+        qubes.api.internal.SystemInfoCache.cache_for_app = None
+    
+        gc.collect()
+        leaked = [
+            obj
+            for obj in gc.get_objects() + gc.garbage
+            if isinstance(
+                obj,
+                (
+                    qubes.Qubes,
+                    qubes.vm.LocalVM,
+                    libvirt.virConnect,
+                    libvirt.virDomain,
+                ),
+            )
+        ]
+    
+        if leaked:
+            try:
+                import objgraph
+    
+                objgraph.show_backrefs(
+                    leaked,
+                    max_depth=15,
+                    extra_info=extra_info,
+                    filename="/tmp/objgraph-{}.png".format(self.id()),
+                )
+            except ImportError:
+                pass
+    
+        # do not keep leaked object references in locals()
+        leaked = bool(leaked)
+>       assert not leaked
+E       assert not True
+
+qubes/tests/__init__.py:577: AssertionError
+=================================== FAILURES ===================================
+_________________ TC_90_Qubes.test_213_firewall_lookup_errors __________________
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            return self
+    
+        # XXX this violates duck typing, shall we keep it?
+        if not isinstance(instance, PropertyHolder):
+            raise AttributeError(
+                "qubes.property should be used on "
+                "qubes.PropertyHolder instances only"
+            )
+    
+        try:
+>           return getattr(instance, self._attr_name)
+E           AttributeError: 'DispVM' object has no attribute '_qubesprop_ip'
+
+qubes/__init__.py:216: AttributeError
+
+During handling of the above exception, another exception occurred:
+
+    def test_213_firewall_lookup_errors(self):
+        netvm1, netvm2 = [
+            self.app.add_new_vm(
+                "AppVM", name=name, template=self.template, label="red"
+            )
+            for name in ("netvm1", "netvm2")
+        ]
+        for netvm in (netvm1, netvm2):
+            netvm.provides_network = True
+            netvm.netvm = None
+        self.app.default_netvm = netvm1
+        # the template stays on netvm1, with the address of the first qube
+        self.template.netvm = netvm1
+        self.template.ip = self.appvm_alt.ip
+        qdb = netvm1._qdb_connection = TestQubesDB()
+        with (
+            mock.patch("qubes.vm.qubesvm.QubesVM.is_running", lambda x: True),
+            mock.patch(
+                "qubes.vm.mix.net.NetVMMixin.attach_network", autospec=True
+            ) as attach,
+            mock.patch("qubes.vm.mix.net.NetVMMixin.detach_network"),
+            mock.patch.object(
+                self.template, "is_running", side_effect=libvirt.libvirtError
+            ),
+            self.assertLogs(self.appvm_alt.log, "WARNING"),
+        ):
+            self.app.default_netvm = netvm2
+        # both qubes attempt to attach, and netvm1 blocks the second address
+        attach.assert_has_calls(
+            [mock.call(self.appvm_alt), mock.call(self.appvm)]
+        )
+        base = "/qubes-firewall/{}".format(self.appvm.ip)
+        self.assertEqual(
+            {k: v for k, v in qdb.data.items() if k.startswith(base)},
+            {base: "", base + "/policy": "drop"},
+        )
+        # a disposable with dispid 0 has no IPv4 address (vmid_to_ipv4())
+        dispvm = self.app.add_new_vm(
+            "DispVM", template=self.appvm, dispid=0, label="red", netvm=netvm1
+        )
+        with mock.patch.object(netvm1, "is_running", return_value=True):
+            for qube in (self.template, dispvm):
+>               qube.on_domain_shutdown_net("domain-shutdown")
+
+qubes/tests/app.py:1550: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+qubes/vm/mix/net.py:328: in on_domain_shutdown_net
+    self.block_in_netvm(self.netvm, (self.ip, self.ip6))
+qubes/vm/mix/net.py:518: in block_in_netvm
+    netvm.reload_firewall_for_vm(self, blocked_addresses=addresses)
+qubes/vm/mix/net.py:541: in reload_firewall_for_vm
+    if blocked_addresses is not None and any(
+qubes/vm/mix/net.py:543: in <genexpr>
+    and ip == (other.ip6 if addr_family == 6 else other.ip)
+qubes/__init__.py:219: in __get__
+    return self.get_default(instance)
+qubes/__init__.py:227: in get_default
+    return self._default_function(instance)
+qubes/vm/mix/net.py:53: in _default_ip
+    return self.netvm.get_ip_for_vm(self)  # pylint: disable=no-member
+qubes/vm/mix/net.py:219: in get_ip_for_vm
+    return vmid_to_ipv4("10.138", vm.dispid)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def vmid_to_ipv4(prefix, vmid):
+        if vmid not in range(1, 256 * 254 + 1):
+>           raise ValueError("vmid out of range")
+E           ValueError: vmid out of range
+
+qubes/vm/mix/net.py:111: ValueError
+=============================== warnings summary ===============================
+qubes/tests/app.py::TC_90_Qubes::test_213_firewall_lookup_errors
+  /work/qubes/tests/__init__.py:516: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED qubes/tests/app.py::TC_90_Qubes::test_213_firewall_lookup_errors - Val...
+ERROR qubes/tests/app.py::TC_90_Qubes::test_213_firewall_lookup_errors - asse...
+========= 1 failed, 17 passed, 1 skipped, 1 warning, 1 error in 2.33s ==========

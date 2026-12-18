@@ -1,0 +1,89 @@
+losetup: /tmp/tmp.eDwl13sL6D: failed to set up loop device: No such file or directory
+losetup: device node /dev/loop0 (7:0) is lost. You may use mknod(1) to recover it.
+running egg_info
+creating test-packages/qubes.egg-info
+writing test-packages/qubes.egg-info/PKG-INFO
+writing dependency_links to test-packages/qubes.egg-info/dependency_links.txt
+writing entry points to test-packages/qubes.egg-info/entry_points.txt
+writing top-level names to test-packages/qubes.egg-info/top_level.txt
+writing manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+reading manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+adding license file 'LICENSE'
+writing manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+============================= test session starts ==============================
+platform linux -- Python 3.13.9, pytest-8.3.4, pluggy-1.5.0
+rootdir: /work
+configfile: setup.cfg
+plugins: platformdirs-4.14.10
+collected 19 items
+
+qubes/tests/app.py ...                                                   [ 15%]
+qubes/tests/vm/mix/net.py s.............F.                               [100%]
+
+=================================== FAILURES ===================================
+_________________ TC_00_NetVMMixin.test_181_shutdown_firewall __________________
+
+    def test_181_shutdown_firewall(self):
+        import qubesdb  # pylint: disable=import-error
+    
+        vm = self.get_vm()
+        self.setup_netvms(vm)
+        self.nonetvm.ip = vm.ip
+        qdb = self.netvm1._qdb_connection = qubes.tests.vm.qubesvm.TestQubesDB()
+        base = "/qubes-firewall/{}".format(vm.ip)
+        with patch.object(self.netvm1, "is_running", return_value=True):
+            self.netvm1.reload_firewall_for_vm(vm)
+    
+            with (
+                self.subTest("netvm QubesDB fails"),
+                patch.object(qdb, "rm", side_effect=qubesdb.Error),
+                self.assertLogs(vm.log, "WARNING"),
+            ):
+                vm.on_domain_shutdown_net("domain-shutdown")
+    
+            with self.subTest("address not in use"):
+                vm.on_domain_shutdown_net("domain-shutdown")
+                self.assertEqual(qdb.data, {base: "", base + "/policy": "drop"})
+    
+            with self.subTest("netvm changed before the shutdown events"):
+                self.netvm1.reload_firewall_for_vm(vm)
+                vm.netvm = None
+                self.assertEqual(
+                    {k: v for k, v in qdb.data.items() if k.startswith(base)},
+                    {base: "", base + "/policy": "drop"},
+                )
+                vm.netvm = self.netvm1
+    
+            with (
+                self.subTest("IPv4 address of another running qube"),
+                patch.object(self.nonetvm, "is_running", return_value=True),
+            ):
+                self.netvm1.features["ipv6"] = True
+                self.netvm1.reload_firewall_for_vm(vm)
+                vm.on_domain_shutdown_net("domain-shutdown")
+                left = [k for k, v in qdb.data.items() if v == "action=accept"]
+>               self.assertEqual(left, [base + "/0000"])
+E               AssertionError: Lists differ: ['/qu[13 chars]10.137.0.1/0000', '/qubes-firewall/fd09:24ef:4179::a89:1/0000'] != ['/qu[13 chars]10.137.0.1/0000']
+E               
+E               First list contains 1 additional elements.
+E               First extra element 1:
+E               '/qubes-firewall/fd09:24ef:4179::a89:1/0000'
+E               
+E               - ['/qubes-firewall/10.137.0.1/0000',
+E               ?                                   ^
+E               
+E               + ['/qubes-firewall/10.137.0.1/0000']
+E               ?                                   ^
+E               
+E               -  '/qubes-firewall/fd09:24ef:4179::a89:1/0000']
+
+qubes/tests/vm/mix/net.py:529: AssertionError
+=============================== warnings summary ===============================
+qubes/tests/app.py::TC_90_Qubes::test_213_firewall_lookup_errors
+  /work/qubes/tests/__init__.py:516: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_181_shutdown_firewall
+============== 1 failed, 17 passed, 1 skipped, 1 warning in 2.14s ==============

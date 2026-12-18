@@ -1,0 +1,340 @@
+losetup: /tmp/tmp.CBvYafoXmL: failed to set up loop device: No such file or directory
+losetup: device node /dev/loop0 (7:0) is lost. You may use mknod(1) to recover it.
+running egg_info
+creating test-packages/qubes.egg-info
+writing test-packages/qubes.egg-info/PKG-INFO
+writing dependency_links to test-packages/qubes.egg-info/dependency_links.txt
+writing entry points to test-packages/qubes.egg-info/entry_points.txt
+writing top-level names to test-packages/qubes.egg-info/top_level.txt
+writing manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+reading manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+adding license file 'LICENSE'
+writing manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+============================= test session starts ==============================
+platform linux -- Python 3.13.9, pytest-8.3.4, pluggy-1.5.0
+rootdir: /work
+configfile: setup.cfg
+plugins: platformdirs-4.14.10
+collected 19 items
+
+qubes/tests/app.py FE..                                                  [ 15%]
+qubes/tests/vm/mix/net.py s......FE........                              [100%]
+
+==================================== ERRORS ====================================
+_______ ERROR at teardown of TC_90_Qubes.test_213_firewall_lookup_errors _______
+
+self = <qubes.tests.app.TC_90_Qubes testMethod=test_213_firewall_lookup_errors>
+
+    def cleanup_gc(self):
+        # remove cached references to Qubes() object
+        qubes.api.internal.SystemInfoCache.cache_for_app = None
+    
+        gc.collect()
+        leaked = [
+            obj
+            for obj in gc.get_objects() + gc.garbage
+            if isinstance(
+                obj,
+                (
+                    qubes.Qubes,
+                    qubes.vm.LocalVM,
+                    libvirt.virConnect,
+                    libvirt.virDomain,
+                ),
+            )
+        ]
+    
+        if leaked:
+            try:
+                import objgraph
+    
+                objgraph.show_backrefs(
+                    leaked,
+                    max_depth=15,
+                    extra_info=extra_info,
+                    filename="/tmp/objgraph-{}.png".format(self.id()),
+                )
+            except ImportError:
+                pass
+    
+        # do not keep leaked object references in locals()
+        leaked = bool(leaked)
+>       assert not leaked
+E       assert not True
+
+qubes/tests/__init__.py:577: AssertionError
+_____ ERROR at teardown of TC_00_NetVMMixin.test_147_netvm_change_firewall _____
+
+self = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_147_netvm_change_firewall>
+
+    def cleanup_gc(self):
+        # remove cached references to Qubes() object
+        qubes.api.internal.SystemInfoCache.cache_for_app = None
+    
+        gc.collect()
+        leaked = [
+            obj
+            for obj in gc.get_objects() + gc.garbage
+            if isinstance(
+                obj,
+                (
+                    qubes.Qubes,
+                    qubes.vm.LocalVM,
+                    libvirt.virConnect,
+                    libvirt.virDomain,
+                ),
+            )
+        ]
+    
+        if leaked:
+            try:
+                import objgraph
+    
+                objgraph.show_backrefs(
+                    leaked,
+                    max_depth=15,
+                    extra_info=extra_info,
+                    filename="/tmp/objgraph-{}.png".format(self.id()),
+                )
+            except ImportError:
+                pass
+    
+        # do not keep leaked object references in locals()
+        leaked = bool(leaked)
+>       assert not leaked
+E       assert not True
+
+qubes/tests/__init__.py:577: AssertionError
+------------------------------ Captured log call -------------------------------
+ERROR    vm.QubesVM.test-inst-netvm2:net.py:297 vm 'test-inst-netvm2' network-connected to itself, breaking the connection
+=================================== FAILURES ===================================
+_________________ TC_90_Qubes.test_213_firewall_lookup_errors __________________
+
+    def test_213_firewall_lookup_errors(self):
+        netvm1, netvm2 = [
+            self.app.add_new_vm(
+                "AppVM", name=name, template=self.template, label="red"
+            )
+            for name in ("netvm1", "netvm2")
+        ]
+        for netvm in (netvm1, netvm2):
+            netvm.provides_network = True
+            netvm.netvm = None
+        self.app.default_netvm = netvm1
+        # the template stays on netvm1, with the address of the first qube
+        self.template.netvm = netvm1
+        self.template.ip = self.appvm_alt.ip
+        qdb = netvm1._qdb_connection = TestQubesDB()
+        with (
+            mock.patch("qubes.vm.qubesvm.QubesVM.is_running", lambda x: True),
+            mock.patch(
+                "qubes.vm.mix.net.NetVMMixin.attach_network", autospec=True
+            ) as attach,
+            mock.patch("qubes.vm.mix.net.NetVMMixin.detach_network"),
+            mock.patch.object(
+                self.template, "is_running", side_effect=libvirt.libvirtError
+            ),
+            self.assertLogs(self.appvm_alt.log, "WARNING"),
+        ):
+>           self.app.default_netvm = netvm2
+
+qubes/tests/app.py:1534: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+qubes/vm/__init__.py:767: in __set__
+    super().__set__(instance, vm)
+qubes/__init__.py:270: in __set__
+    instance.fire_event(
+qubes/events.py:278: in fire_event
+    sync_effects = self._get_sync_effects(
+qubes/events.py:149: in _get_sync_effects
+    effect = func(self, event, **kwargs)
+qubes/app.py:2069: in on_property_set_default_netvm
+    vm.fire_event(
+qubes/events.py:278: in fire_event
+    sync_effects = self._get_sync_effects(
+qubes/events.py:149: in _get_sync_effects
+    effect = func(self, event, **kwargs)
+qubes/vm/mix/net.py:625: in on_property_reset_netvm
+    self.fire_event(
+qubes/events.py:278: in fire_event
+    sync_effects = self._get_sync_effects(
+qubes/events.py:149: in _get_sync_effects
+    effect = func(self, event, **kwargs)
+qubes/vm/mix/net.py:687: in on_property_set_netvm
+    self.block_in_netvm(*left)
+qubes/vm/mix/net.py:516: in block_in_netvm
+    netvm.reload_firewall_for_vm(self, blocked_addresses=addresses)
+qubes/vm/mix/net.py:539: in reload_firewall_for_vm
+    if blocked_addresses is not None and any(
+qubes/vm/mix/net.py:542: in <genexpr>
+    and other.is_running()
+/usr/lib64/python3.13/unittest/mock.py:1169: in __call__
+    return self._mock_call(*args, **kwargs)
+/usr/lib64/python3.13/unittest/mock.py:1173: in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def _execute_mock_call(self, /, *args, **kwargs):
+        # separate from _increment_mock_call so that awaited functions are
+        # executed separately from their call, also AsyncMock overrides this method
+    
+        effect = self.side_effect
+        if effect is not None:
+            if _is_exception(effect):
+>               raise effect
+E               libvirt.libvirtError
+
+/usr/lib64/python3.13/unittest/mock.py:1228: libvirtError
+_______________ TC_00_NetVMMixin.test_147_netvm_change_firewall ________________
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            return self
+    
+        # XXX this violates duck typing, shall we keep it?
+        if not isinstance(instance, PropertyHolder):
+            raise AttributeError(
+                "qubes.property should be used on "
+                "qubes.PropertyHolder instances only"
+            )
+    
+        try:
+>           return getattr(instance, self._attr_name)
+E           AttributeError: 'QubesVM' object has no attribute '_qubesprop_ip6'
+
+qubes/__init__.py:216: AttributeError
+
+During handling of the above exception, another exception occurred:
+
+    def test_147_netvm_change_firewall(self):
+        vm = self.get_vm()
+        self.setup_netvms(vm)
+        self.netvm1.features["ipv6"] = True
+        for netvm in (self.netvm1, self.netvm2):
+            netvm._qdb_connection = qubes.tests.vm.qubesvm.TestQubesDB()
+        base = "/qubes-firewall/{}".format(vm.ip)
+        base6 = "/qubes-firewall/{}".format(vm.ip6)
+        dropped = {base: "", base + "/policy": "drop"}
+        dropped_both = {**dropped, base6: "", base6 + "/policy": "drop"}
+        rules = {**dropped, base + "/0000": "action=accept"}
+    
+        def firewall(netvm):
+            return {
+                key: value
+                for key, value in netvm.untrusted_qdb.data.items()
+                if key.startswith("/qubes-firewall/")
+            }
+    
+        with (
+            patch("qubes.vm.qubesvm.QubesVM.is_running", lambda x: True),
+            patch("qubes.vm.mix.net.NetVMMixin.attach_network"),
+            patch("qubes.vm.mix.net.NetVMMixin.detach_network") as mock_detach,
+            patch("qubes.vm.qubesvm.QubesVM.run_service_for_stdio"),
+        ):
+            self.netvm1.reload_firewall_for_vm(vm)
+    
+            with self.subTest("removing netvm"):
+                vm.netvm = None
+                self.assertEqual(firewall(self.netvm1), dropped_both)
+                vm.netvm = self.netvm1
+    
+            with self.subTest("detach fails, rules stay"):
+                mock_detach.side_effect = qubes.exc.QubesVMError(vm, "test")
+                with self.assertRaises(qubes.exc.QubesVMError):
+                    vm.netvm = self.netvm2
+                self.assertEqual(
+                    firewall(self.netvm1)[base + "/0000"], "action=accept"
+                )
+                mock_detach.side_effect = None
+    
+            with self.subTest("a later pre-set handler refuses the change"):
+                published = firewall(self.netvm1)
+    
+                def refuse(subject, event, **kwargs):
+                    raise qubes.exc.QubesValueError("refused")
+    
+                with (
+                    patch.dict(
+                        qubes.vm.LocalVM.__handlers__,
+                        {"property-pre-set:netvm": {refuse}},
+                    ),
+                    self.assertRaises(qubes.exc.QubesValueError),
+                ):
+                    vm.netvm = self.netvm2
+                self.assertEqual(firewall(self.netvm1), published)
+                self.assertEqual(firewall(self.netvm2), {})
+    
+            with self.subTest("changing netvm"):
+                vm.netvm = self.netvm2
+                self.assertEqual(firewall(self.netvm1), dropped_both)
+                self.assertEqual(firewall(self.netvm2), rules)
+    
+            with self.subTest("changing netvm while paused"):
+                with patch(
+                    "qubes.vm.qubesvm.QubesVM.is_paused", lambda x: True
+                ):
+                    vm.netvm = self.netvm1
+                self.assertEqual(firewall(self.netvm2), dropped)
+                self.loop.run_until_complete(vm.apply_deferred_netvm())
+                self.assertEqual(firewall(self.netvm2), dropped)
+    
+            with self.subTest("loading a netvm loop of running qubes"):
+                # as qubes.xml with a netvm loop loads
+                self.netvm2._property_init(type(vm).netvm, self.netvm2)
+                loop = AssertionError("followed the netvm loop")
+                with patch.object(
+                    self.netvm2.features, "check_with_netvm", side_effect=loop
+                ):
+>                   self.netvm2.on_domain_load_netvm_loop_check("domain-load")
+
+qubes/tests/vm/mix/net.py:411: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+qubes/vm/mix/net.py:302: in on_domain_load_netvm_loop_check
+    self.netvm = None
+qubes/vm/__init__.py:740: in __set__
+    super().__set__(instance, value)
+qubes/__init__.py:252: in __set__
+    instance.fire_event(
+qubes/events.py:278: in fire_event
+    sync_effects = self._get_sync_effects(
+qubes/events.py:149: in _get_sync_effects
+    effect = func(self, event, **kwargs)
+qubes/vm/mix/net.py:660: in on_property_pre_set_netvm
+    self._netvm_left = (self.netvm, (self.ip, self.ip6))
+qubes/__init__.py:219: in __get__
+    return self.get_default(instance)
+qubes/__init__.py:227: in get_default
+    return self._default_function(instance)
+qubes/vm/mix/net.py:61: in _default_ip6
+    if not self.features.check_with_netvm("ipv6", False):
+/usr/lib64/python3.13/unittest/mock.py:1169: in __call__
+    return self._mock_call(*args, **kwargs)
+/usr/lib64/python3.13/unittest/mock.py:1173: in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def _execute_mock_call(self, /, *args, **kwargs):
+        # separate from _increment_mock_call so that awaited functions are
+        # executed separately from their call, also AsyncMock overrides this method
+    
+        effect = self.side_effect
+        if effect is not None:
+            if _is_exception(effect):
+>               raise effect
+E               AssertionError: followed the netvm loop
+
+/usr/lib64/python3.13/unittest/mock.py:1228: AssertionError
+------------------------------ Captured log call -------------------------------
+ERROR    vm.QubesVM.test-inst-netvm2:net.py:297 vm 'test-inst-netvm2' network-connected to itself, breaking the connection
+=============================== warnings summary ===============================
+qubes/tests/app.py::TC_90_Qubes::test_213_firewall_lookup_errors
+  /work/qubes/tests/__init__.py:516: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED qubes/tests/app.py::TC_90_Qubes::test_213_firewall_lookup_errors - lib...
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_147_netvm_change_firewall
+ERROR qubes/tests/app.py::TC_90_Qubes::test_213_firewall_lookup_errors - asse...
+ERROR qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_147_netvm_change_firewall
+========= 2 failed, 16 passed, 1 skipped, 1 warning, 2 errors in 2.29s =========
