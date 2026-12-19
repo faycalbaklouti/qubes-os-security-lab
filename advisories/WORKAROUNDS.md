@@ -2212,7 +2212,7 @@ The expected results are 0 key files on disk and `[  full  ]` trust on `Qubes OS
 
 ### Permanent fix
 
-Issue [#11350](https://github.com/QubesOS/qubes-issues/issues/11350) is open, and the maintainers labeled it `security`. Community templates are outside Qubes security support, so there will be no bulletin. Two fix PRs are open.
+Issue [#11350](https://github.com/QubesOS/qubes-issues/issues/11350) is open, and the maintainers labeled it `security`. Community templates are outside Qubes security support, so there will be no bulletin. On 19 December 2026 marmarek merged the fix that keeps the key out of new template builds, but no template built with it is published yet. So run the workaround above on new installs too. He requested changes to the still-open fix for installed templates that day.
 
 | PR | What it does, and where it was tested |
 |---|---|

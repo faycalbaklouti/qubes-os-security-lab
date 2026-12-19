@@ -2,7 +2,7 @@
 
 The firewall page's single-port recipe exposes every TCP port that listens on localhost in the target qube. Its policy line uses `*` as the qrexec argument, so the client qube can connect to any of them without a prompt, not only to port 444. The change pins the first two examples to `+444`, as the third example already pins `+445`. The recipe is "Opening a single TCP port to other network-isolated qube" in `user/security-in-qubes/firewall.rst`. It was checked on bare-metal Qubes OS 4.3.2, and every command and its output are in [`logs/connecttcp.txt`](logs/connecttcp.txt).
 
-Pull request: [QubesOS/qubes-doc#1787](https://github.com/QubesOS/qubes-doc/pull/1787), opened on 14 December 2026 from this record and open on 18 December 2026. Its first commit had the tree `6b9b9420` tested here. A revision on 15 December replaced that commit, and the head is now `d7a88f06`. The revision has its own record, which the pull request now links: [QubesOS__qubes-doc__1787-connecttcp-one-port](../QubesOS__qubes-doc__1787-connecttcp-one-port/README.md).
+Pull request: [QubesOS/qubes-doc#1787](https://github.com/QubesOS/qubes-doc/pull/1787), opened on 14 December 2026 from this record and merged by hand on 19 December 2026. Its first commit had the tree `6b9b9420` tested here. A revision on 15 December replaced that commit, and the head is now `d7a88f06`. The revision has its own record, which the pull request now links: [QubesOS__qubes-doc__1787-connecttcp-one-port](../QubesOS__qubes-doc__1787-connecttcp-one-port/README.md).
 
 ## On what grounds this is a security item
 

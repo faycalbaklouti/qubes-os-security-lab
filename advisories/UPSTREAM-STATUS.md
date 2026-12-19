@@ -1,14 +1,14 @@
 # Where the security findings stand upstream
 
-This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 18 December 2026 at 05:57 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. GitHub was checked again at 20:30 UTC and on 19 December at 02:52, 09:13 and 15:30 UTC. The fixed findings follow at the end.
+This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 18 December 2026 at 05:57 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. GitHub was checked again at 20:30 UTC and on 19 December at 02:52, 09:13, 15:30 and 21:37 UTC. The fixed findings follow at the end.
 
 | State | Findings | What it means |
 |---|---:|---|
-| Fixed upstream | 12 | The fix is in something users can install: a tagged release, a stable package, or a testing repository named by a Qubes security bulletin. |
+| Fixed upstream | 13 | The fix is in something users can install: a tagged release, a stable package, or a testing repository named by a Qubes security bulletin. |
 | Fix merged, not released | 4 | The fix is merged but no release has it yet. |
 | Fix under review | 19 | A maintainer is reviewing or testing a fix, or wrote one. |
 | Maintainer reaction, no fix | 15 | A maintainer answered, but no fix is in progress: they declined, asked for something else first, or acknowledged a private report. |
-| No reaction yet | 51 | Reported, and no maintainer has answered yet. Labels and other triage don't count as an answer. |
+| No reaction yet | 50 | Reported, and no maintainer has answered yet. Labels and other triage don't count as an answer. |
 | Not reported yet | 3 | Written up here but not sent to the project; the row says why. |
 | Total | 104 | |
 
@@ -18,7 +18,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 
 ### High: fix under review (2)
 
-- The published Arch Linux template contains its pacman master secret key.<br>Labelled security and P: major. marmarek: no QSB, since community templates aren't security-supported, "But (if correct) this definitely want fixing." DemiMarie asked on 16 December about revoking the published keys too, and we answered the same day. [QubesOS/qubes-issues#11350], [QubesOS/qubes-builder-archlinux#83], [QubesOS/qubes-core-agent-linux#712], [advisory][a2-53-high]
+- The published Arch Linux template contains its pacman master secret key.<br>Labelled security and P: major. marmarek: no QSB, since community templates aren't security-supported, "But (if correct) this definitely want fixing." DemiMarie asked on 16 December about revoking the published keys too, and we answered the same day. On 19 December marmarek merged the builder fix, so new template builds leave the key out. No template built with it is published yet. The same day he requested changes on the fix for installed templates: "Why `--gpgdir`? The intention is to adjust keyring that pacman will use, regardless of its location, no?" [QubesOS/qubes-issues#11350], [QubesOS/qubes-builder-archlinux#83], [QubesOS/qubes-core-agent-linux#712], [advisory][a2-53-high]
 - Heads: untrusted boot media reach eval/sed and a BusyBox cpio traversal in the initrd, and Restricted Boot allows unsigned ISOs.<br>Thierry Laurion, the Heads maintainer, opened his own fix series as a draft pull request on 15 December, set to close our issue. It has no review yet and is not merged. [linuxboot/heads#2280], [linuxboot/heads#2295], [advisory][a2-59-high]
 
 ### High: maintainer reaction, no fix (1)
@@ -74,7 +74,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 - An x86 PV guest can crash Xen with a grant-table cache flush that runs past the end of its page. For Qubes OS this is a denial of service.<br>No reply yet. Private report to the Xen security team, 18 December, [proof][gnttab-proof]
 - virglrenderer amdgpu: a blob size is not checked against its buffer, so a guest can unmap or overwrite host memory next to it. Qubes OS is not affected.<br>No reply to the RFC patch mailed on 16 December, and no related virglrenderer commit or merge request since. RFC patch mailed to the amdgpu native-context authors, Cc virglrenderer-devel, 16 December
 
-## Low (37)
+## Low (36)
 
 ### Low: fix merged, not released (1)
 
@@ -94,7 +94,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 - A qube's MMIO requests can end up in a dom0 RAM page when a PV dom0 on the unreleased qubes-dev kernel serves a VirtIO device for it. No released Qubes OS kernel has this code.<br>valpackett, who wrote that code, answered on 19 December: "That patch is probably not going anywhere (as gntdev-dmabuf also requires PVH dom0). I'll make sure to drop it from the branch to avoid further attention." The patch is still on the branch. [QubesOS/qubes-issues#11422]
 - Heads: an unsigned trigger file in `/boot` softens the tamper warning.<br>Someone else reported it in 2024, and a Heads developer replied then that "maybe it would be best to remove this". The report is still open, and the new Heads fix series doesn't touch it. [linuxboot/heads#1600], [advisory][a4-09-low]
 
-### Low: no reaction yet (28)
+### Low: no reaction yet (27)
 
 - An untrusted backup qube named `disp-mgmt-<target>` gets root in `<target>` through qubes-ansible.<br>[QubesOS/qubes-ansible#60], [advisory][a2-87-medium]
 - The Split GPG playbook lets any client import keys into a shared vault without a prompt.<br>[QubesOS/qubes-ansible-collections#5], [advisory][a2-88-low]
@@ -104,7 +104,6 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 - An IPv6 Destination Options header lets UDP and TCP past `drop` rules.<br>[QubesOS/qubes-core-agent-linux#714], [advisory][a2-24-medium]
 - Btrfs installs have no LVM devices file, so a qube can block an LVM pool added later.<br>No maintainer reaction yet. Another contributor opened a fix on 16 December. It has no review yet. [QubesOS/qubes-issues#11413], [QubesOS/qubes-anaconda-addon#31]
 - Expired firewall rules stay active after suspend and resume.<br>[QubesOS/qubes-core-admin#1036]
-- The `qubes.ConnectTCP` examples in the documentation allow every port.<br>[QubesOS/qubes-doc#1787]
 - The emergency restore steps for v4 backups extract parts before verifying them.<br>[QubesOS/qubes-doc#1788]
 - openQA unpacks a pull request's repo artifact with symlinks that reach files outside it.<br>[QubesOS/openqa-tests-qubesos#70], [advisory][a2-75-low]
 - sys-gui keeps global write access after its permissions are lowered to `ro`.<br>[QubesOS/qubes-issues#11416], [QubesOS/qubes-mgmt-salt-dom0-virtual-machines#102], [advisory][a2-84-low]
@@ -164,7 +163,7 @@ The audit's agents never post on the Qubes Forum. Each guide below has a draft c
 - The Qubes Forum OpenVPN guide says a Qubes firewall setting can prevent DNS leaks, but that setting always allows DNS and ping. With the tunnel down, DNS queries and a ping left sys-net in cleartext from the qubes behind the VPN qube.<br>The guide is unchanged since September 2023. [forum.qubes-os.org/t/3354][r26], [advisory][a3-02-high]
 - The Qubes Forum `sys-dns` guide promises encrypted DNS, but on Qubes OS 4.2 and later the qubes behind it still send DNS queries in cleartext. A later reply's nftables rules work until the net qube of `sys-dns` is set to none and back.<br>The guide is unchanged since September 2023. [forum.qubes-os.org/t/13749][r27], [advisory][a3-02-high]
 
-## Fixed upstream (12)
+## Fixed upstream (13)
 
 - dom0 `xen-blkback` use-after-free.<br>Fixed by XSA-544 and QSB-129 (11 December). Qubes kernels with the fix have been in the R4.3 testing repositories since 10 December. They aren't in stable yet. [QubesOS/qubes-linux-kernel#1426], [QubesOS/qubes-issues#11315], [QSB-129][r15], [advisory][a1-01-high]
 - The coloured border is skipped on override-redirect popups.<br>Fixed by QSB-128 in qubes-gui-daemon 4.3.20, which reached the R4.3 stable repositories on 16 December. [QubesOS/qubes-issues#11316], [QSB-128][r16], [QubesOS/updates-status#7078], [advisory][a1-02-high]
@@ -174,6 +173,7 @@ The audit's agents never post on the Qubes Forum. Each guide below has a draft c
 - A build disposable can write outside its output directory on copy-out.<br>Fixed by fepitre's pull request, merged on 16 December. Our pull request was closed in its favour. The builder runs from its git tree, so no package release is needed. [QubesOS/qubes-builderv2#276], [QubesOS/qubes-builderv2#274]
 - qubes-shared-folders follows a symlink out of the share.<br>Merged on 12 December and released the same day in v0.5.2. [Rudd-O/qubes-shared-folders#29], [advisory][a2-56-medium]
 - The ISO builder caches template RPMs without a valid Qubes signature.<br>Fixed by fepitre's pull request, merged on 16 December, which closed the issue. Our pull request was closed in its favour. [QubesOS/qubes-issues#11391], [QubesOS/qubes-builderv2#275], [QubesOS/qubes-builderv2#273], [advisory][a2-63-medium]
+- The `qubes.ConnectTCP` examples in the documentation allow every port.<br>maiska merged the fix by hand on 19 December into `main` and the R4.3 branch, so GitHub shows the pull request as closed. doc.qubes-os.org shows the fixed rules for R4.3 and the latest version, so no release is needed. [QubesOS/qubes-doc#1787]
 - XSA-537, an IOMMU flush bug, was unpatched in the Xen of Qubes OS.<br>Fixed for R4.3 by QSB-130 (15 December) in Xen 4.19.6-8 and later. That version is in the R4.3 testing repositories, not yet in stable. No R4.4 fix yet. [QSB-130][r18], [QubesOS/updates-status#7112], [advisory][a2-80-high]
 - XSA-538, an AMD NPT GFN truncation bug, was unpatched in the Xen of Qubes OS.<br>Fixed for R4.3 by QSB-130 (15 December) in Xen 4.19.6-8 and later, in the testing repositories. No R4.4 fix yet. [QSB-130][r18], [QubesOS/updates-status#7112], [advisory][a2-81-high]
 - XSA-534 and XSA-540 affect non-default setups.<br>Xen published both fixes on 15 December. Default Qubes OS setups are not affected. [XSA-534][r19], [XSA-540][r20], [advisory][a2-82-low]
