@@ -85,12 +85,12 @@ Not tested: a live exhaustion of the grant pool, a live backup restore with the 
 
 Patches [`12`][p12] to [`26`][p26] are in [`patches/verified/ecosystem-xenstored-20261211/`][eco]. Where review found a bug in the first patch, only the revised `v2` is published.
 
-| Item | Upstream, as of 17 December 2026 |
+| Item | Upstream, as of 19 December 2026 |
 |---|---|
 | 1. GetDate | [#11373](https://github.com/QubesOS/qubes-issues/issues/11373) (`P: default`) and [`qubes-core-admin#1016`](https://github.com/QubesOS/qubes-core-admin/pull/1016), open |
 | 2. gntalloc | [`qubes-core-admin-linux#253`](https://github.com/QubesOS/qubes-core-admin-linux/pull/253), closed by this audit without merge on 16 December |
 | 3. AEM label | [#11382](https://github.com/QubesOS/qubes-issues/issues/11382) (`P: default`) and [`qubes-antievilmaid#49`](https://github.com/QubesOS/qubes-antievilmaid/pull/49), open |
-| 4. Backup restore | [#11383](https://github.com/QubesOS/qubes-issues/issues/11383) (`P: default`) and [`qubes-core-admin-client#545`](https://github.com/QubesOS/qubes-core-admin-client/pull/545), open, labelled `openqa-pending` |
+| 4. Backup restore | The inner `tar` errors: [#11402][i11402], closed when marmarek merged [`qubes-core-admin-client#545`][pr545] on 19 December. The missing archives: [#11383][i11383] (`P: default`), open, since #545 no longer checks for them. The `scrypt` parameters: [#11401][i11401] (`P: minor`), open. |
 | 5. usb-proxy | [#11379](https://github.com/QubesOS/qubes-issues/issues/11379), closed as completed on 16 December after marmarek's revert. [`qubes-app-linux-usb-proxy#65`](https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65), now about listing attachments from the cache again, open and under review by ben-grande and marmarek. |
 | 7 and 8. Video companion | [#11380](https://github.com/QubesOS/qubes-issues/issues/11380) and [#11381](https://github.com/QubesOS/qubes-issues/issues/11381) (`P: minor`), with [`qubes-video-companion#48`](https://github.com/QubesOS/qubes-video-companion/pull/48) and [`#49`](https://github.com/QubesOS/qubes-video-companion/pull/49), open |
 | 9. Device widget | [#11384](https://github.com/QubesOS/qubes-issues/issues/11384) (`P: minor`) and [`qubes-desktop-linux-manager#366`](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366), open |
@@ -115,6 +115,10 @@ Patches [`12`][p12] to [`26`][p26] are in [`patches/verified/ecosystem-xenstored
 [eco]: ../../patches/verified/ecosystem-xenstored-20261211/README.md
 [usb-proof]: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/380457208fb02256dd8d89a4223831e7483ef0f9/proofs/QubesOS__qubes-app-linux-usb-proxy__65/README.md
 [salt101]: https://github.com/QubesOS/qubes-mgmt-salt-dom0-virtual-machines/pull/101
+[pr545]: https://github.com/QubesOS/qubes-core-admin-client/pull/545
+[i11383]: https://github.com/QubesOS/qubes-issues/issues/11383
+[i11401]: https://github.com/QubesOS/qubes-issues/issues/11401
+[i11402]: https://github.com/QubesOS/qubes-issues/issues/11402
 [p12]: ../../patches/verified/ecosystem-xenstored-20261211/12-qubes-core-qubesdb-zero-freed-entries-and-slack.patch
 [p13]: ../../patches/verified/ecosystem-xenstored-20261211/13-qubes-core-admin-getdate-timeout-and-singleflight-v2.patch
 [p14]: ../../patches/verified/ecosystem-xenstored-20261211/14-qubes-core-admin-linux-dom0-gntalloc-limit-v2.patch
@@ -131,4 +135,4 @@ Patches [`12`][p12] to [`26`][p26] are in [`patches/verified/ecosystem-xenstored
 [p25]: ../../patches/verified/ecosystem-xenstored-20261211/25-qubes-mgmt-salt-dom0-virtual-machines-sys-gui-nopw-v2.diff
 [p26]: ../../patches/verified/ecosystem-xenstored-20261211/26-securedrop-workstation-usb-folder-v2.diff
 
-Models used: finding, patches and their review not recorded on this page, text by Claude Opus 5.5.
+Models used: finding, patches and their review not recorded on this page, text by Claude Opus 5.5, the upstream update of 19 December reviewed by GPT 6.3 Astra.

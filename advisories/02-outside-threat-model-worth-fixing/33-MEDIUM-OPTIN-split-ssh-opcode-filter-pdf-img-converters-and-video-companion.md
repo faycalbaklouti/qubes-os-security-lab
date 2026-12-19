@@ -29,9 +29,9 @@ The fix creates the key directory as the user, passes `-P ""` to `ssh-agent`, an
 
 ### On Fedora vaults, split-ssh loads keys without their limits
 
-SELinux denies the read check that `start-agent` makes on a key's option file. The script loads the key without its options on every service start, including at vault boot. Pull request [#3][ssh3] reads the option file directly. At DemiMarie's request on 14 December 2026, the 16 December revision stops the script before loading a key with an unreadable option file.
+SELinux denies the read check that `start-agent` makes on a key's option file. The script loads the key without its options on every service start, including at vault boot. Pull request [#3][ssh3] reads the option file whenever it exists, and at DemiMarie's request of 14 December 2026 it treats an option file that can't be read as an error. On 18 December she wrote "I would switch to Python for this", and that night's revision moved key loading into one Python program shared by the service and `split-ssh`.
 
-The pull request reports a live test of the revision on Qubes OS 4.3.2. From a client qube after a vault boot, keys with `-c`, `-h github.com` and a linked `-c` option file were refused, and the plain key signed. A mode-000 or dangling option file stopped `split-ssh reload` and the service until it was fixed. The lifetime limit is not among the cases it lists.
+The pull request reports a live test of that revision on Qubes OS 4.3.2 with Fedora 44 and Debian 13 vaults ([proof][proof-ssh3]). From a client qube after a vault boot, the keys limited by confirmation, host or a linked option file were refused, and the plain and lifetime keys signed. The 60-second key was gone after 131 s. With a mode-000 option file, `split-ssh reload` names the file and exits 1. The service logs the unreadable option file, skips that key and loads the others.
 
 ### The PDF converter can save an unencrypted copy
 
@@ -101,10 +101,10 @@ The closest Qubes bulletins cover similar split tools: [QSB-084](https://github.
 
 ## Upstream
 
-| Finding | State on 18 December 2026 |
+| Finding | State on 19 December 2026 |
 |---|---|
 | split-ssh agent protocol | The tested filter went to [qubes-issues#1962][c1962] as a comment. The older patch was not sent, because forcing `ssh-agent -P ""` breaks PKCS#11 users. |
-| split-ssh option files | [qubes-issues#11396][i11396] and [qubes-app-linux-split-ssh#3][ssh3] open, the pull request revised on 16 December 2026. On 18 December DemiMarie wrote on it: "I would switch to Python for this." |
+| split-ssh option files | [qubes-issues#11396][i11396] and [qubes-app-linux-split-ssh#3][ssh3] open, the pull request revised on 16 and 18 December 2026. |
 | PDF archive on another filesystem | [qubes-issues#11393][i11393] closed, fixed by [qubes-app-linux-pdf-converter#67][pdf67], merged on 16 December 2026 |
 | PDF title with `Pages:` | [qubes-issues#11394][i11394] open, issue only |
 | PDF `--password` without `qpdf` | [qubes-issues#11397][i11397] closed as completed |
@@ -159,6 +159,7 @@ The hostile reviews are [`01-opus`](../../verification/verified-patches/frontier
 [c1962]: https://github.com/QubesOS/qubes-issues/issues/1962#issuecomment-7649654888
 [i11396]: https://github.com/QubesOS/qubes-issues/issues/11396
 [ssh3]: https://github.com/QubesOS/qubes-app-linux-split-ssh/pull/3
+[proof-ssh3]: ../../proofs/QubesOS__qubes-app-linux-split-ssh__3-r4/README.md
 [i11393]: https://github.com/QubesOS/qubes-issues/issues/11393
 [pdf67]: https://github.com/QubesOS/qubes-app-linux-pdf-converter/pull/67
 [i11394]: https://github.com/QubesOS/qubes-issues/issues/11394
@@ -169,4 +170,4 @@ The hostile reviews are [`01-opus`](../../verification/verified-patches/frontier
 [qvc49]: https://github.com/QubesOS/qubes-video-companion/pull/49
 [proof-qvc49]: ../../proofs/QubesOS__qubes-video-companion__49/README.md
 
-Models used: finding by Gemini 4 Carbon, verification by Claude Opus 5.5, patch review by Gemini 4 Carbon, patches by a model the records don't name, text by Claude Opus 5.5, text review by GPT 6.3 Astra, the upstream row of 18 December by Claude Fable 5.1, reviewed by GPT 6.3 Astra.
+Models used: finding by Gemini 4 Carbon, verification by Claude Opus 5.5, patch review by Gemini 4 Carbon, patches by a model the records don't name, text by Claude Opus 5.5, text review by GPT 6.3 Astra, the upstream row of 18 December by Claude Fable 5.1 and the split-ssh update of 19 December by Claude Opus 5.5, both reviewed by GPT 6.3 Astra.

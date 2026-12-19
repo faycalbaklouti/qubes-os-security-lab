@@ -4,12 +4,12 @@ Helper tools around backup restore, disk repair and dom0 updates say "done" when
 
 These bugs are not security vulnerabilities under the Qubes threat model. They are error-handling bugs in tools the dom0 user runs, and no qube gains access to anything. The untrusted restore qube can trigger one of them, which is why the review called that one borderline. They are still worth fixing because a security-focused system should not report success for work that failed.
 
-| Status | 15 December 2026 |
+| Status | 19 December 2026 |
 |---|---|
 | Severity | LOW |
 | Threat model | Outside. No qube gains access to anything. |
 | Shown by | pytest and sanitizer test harnesses around the changed code. Restores that accept missing data were also shown live, before and after pull request #545. |
-| Upstream | One part is covered by an open pull request. The rest was not sent. See [Upstream](#upstream). |
+| Upstream | A pull request merged on 19 December 2026 fixes one part. The rest was not sent. See [Upstream](#upstream). |
 | Fix | Four patches in this repository. The Salt fix has no effect until its callers check the result. See [Fix](#fix-and-how-it-was-tested). |
 
 ## Plain-English summary
@@ -85,7 +85,7 @@ The paranoid-restore clean-up is probably superseded by the [verified paranoid-r
 
 ### Upstream
 
-One part is covered upstream. The open pull request [qubes-core-admin-client#545][pr545] bounds the scrypt parameters and the size of `qubes.xml`. It also tracks errors of the extraction steps, so a restore with missing files or a failed extraction exits non-zero. With the commit added on 12 December it also fails when the process that imports the data fails. The two live runs under `tar2qfile` above tested it.
+One part is fixed upstream. marmarek merged [qubes-core-admin-client#545][pr545] into `main` on 19 December 2026, and the merge closed [qubes-issues#11402][i11402]. A restore now exits with an error if archive extraction or the data import process fails. But the import of a qube's volume catches its own errors, so when `tar` succeeds, a failed volume import is still only logged. No R4.3 package has the fix yet. The two live runs under `tar2qfile` above tested its versions of 12 December, which also bounded the scrypt parameters and the size of `qubes.xml` and checked for missing volumes. On 16 December the pull request was narrowed to extraction errors ([record][proof545r]).
 
 The rest was not sent. The skipped clean-up gains nothing, because no qube is left running. The key path comes from files only dom0 root writes. `tar2qfile` runs in the untrusted backup qube, so its exit code can't be trusted anyway. The GPT repair fix is error handling in a dom0 tool. The Salt patch changes nothing as it stands, because all three callers ignore the new return value.
 
@@ -170,5 +170,7 @@ Original first-pass audit notes: [`audit/phase1/core-agent.md`](../../audit/phas
 [pr545]: https://github.com/QubesOS/qubes-core-admin-client/pull/545
 [proof545]: ../../proofs/QubesOS__qubes-core-admin-client__545/README.md
 [proof545t]: ../../proofs/QubesOS__qubes-core-admin-client__545-truncated-chunks/README.md
+[proof545r]: ../../proofs/QubesOS__qubes-core-admin-client__545-rework/README.md
+[i11402]: https://github.com/QubesOS/qubes-issues/issues/11402
 
 Models used: review by Claude Fable 5.2, Claude Opus 5.5 and Gemini 4 Carbon, text by Claude Fable 5.2, Claude Fable 5.1 and Claude Opus 5.5, text review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5.

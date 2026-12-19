@@ -45,17 +45,17 @@ The restore-tag filtering was also verified live in [Trace 52][t52], and the dup
 
 ## Upstream items
 
-All items in this table were open on 15 December 2026.
+All items in this table except `#1010` were open on 19 December 2026.
 
 | Item | Upstream | Tag |
 |---|---|---|
-| A restored qube can keep the restore tag | Issue [#11358][i11358] | `bug:mid` |
+| A restored qube can keep the restore tag | Issue [#11358][i11358] | `sec:low` |
 | Only dom0 may change the restore tags | PR [core-admin#1032][pr1032] | `sec:low` |
-| The client removes restore-only tags from restored qubes | PR [core-admin-client#543][pr543] | `bug:mid` |
-| Protected tags on newly created qubes | PR [core-admin#1010][pr1010] | `bug:low` |
+| The client removes restore-only tags from restored qubes | PR [core-admin-client#543][pr543] | `sec:low` |
+| Protected tags on newly created qubes | PR [core-admin#1010][pr1010], closed on 16 December | `bug:low` |
 | Two running qubes with one IP | Issue [#11365][i11365], PR [core-admin#1011][pr1011] | `bug:low` |
 
-The commits of all four pull requests in the table are signed, and GitHub showed them as verified on 15 December 2026. The earlier tag-protection proof notes that `#1010` needs a rework before it can be merged together with `#1032` ([proof][proof-tags]). The revised `#1032` proof does not test that combination.
+The commits of all four pull requests in the table are signed, and GitHub showed them as verified on 15 December 2026. `#1010` would have broken paranoid restore if merged with `#1032` ([proof][proof-tags]). Its filter also dropped protected tags that dom0 had set, so this audit closed it ([closing comment][c1010]).
 
 The `net.fake-ip` validation has no upstream issue or pull request of this audit.
 
@@ -219,6 +219,7 @@ Permanent fixes in this repository:
 [t55]: ../../traces/55-live-dom0-11365-clone-safe-duplicate-ip-firewall-guard.txt
 [pr1032]: https://github.com/QubesOS/qubes-core-admin/pull/1032
 [pr1010]: https://github.com/QubesOS/qubes-core-admin/pull/1010
+[c1010]: https://github.com/QubesOS/qubes-core-admin/pull/1010#issuecomment-7767313801
 [i11358]: https://github.com/QubesOS/qubes-issues/issues/11358
 [pr543]: https://github.com/QubesOS/qubes-core-admin-client/pull/543
 [i11365]: https://github.com/QubesOS/qubes-issues/issues/11365

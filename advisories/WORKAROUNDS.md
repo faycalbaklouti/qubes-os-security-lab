@@ -608,12 +608,11 @@ The removed restore tags need no undo. To set a removed feature back, use `qvm-f
 
 ### Permanent fix
 
-Four fix PRs are open upstream, and we closed the original issue [#11317](https://github.com/QubesOS/qubes-issues/issues/11317) ourselves.
+Three fix PRs are open upstream, and we closed the original issue [#11317](https://github.com/QubesOS/qubes-issues/issues/11317) ourselves. We also closed a fourth, [`qubes-core-admin#1010`](https://github.com/QubesOS/qubes-core-admin/pull/1010), on 16 December: it kept protected tags out of `tag-created-vm-with`, but it also dropped protected tags that dom0 had set ([closing comment](https://github.com/QubesOS/qubes-core-admin/pull/1010#issuecomment-7767313801)).
 
 | PR | What it does |
 |---|---|
 | [`qubes-core-admin-client#543`](https://github.com/QubesOS/qubes-core-admin-client/pull/543) | Drops the restore-only tags from restored qubes, for issue [#11358](https://github.com/QubesOS/qubes-issues/issues/11358) |
-| [`qubes-core-admin#1010`](https://github.com/QubesOS/qubes-core-admin/pull/1010) | Keeps protected tags out of `tag-created-vm-with` |
 | [`qubes-core-admin#1032`](https://github.com/QubesOS/qubes-core-admin/pull/1032) | Lets only dom0 change `backup-restore-*` tags |
 | [`qubes-core-admin#1011`](https://github.com/QubesOS/qubes-core-admin/pull/1011) | Refuses two running qubes with one IP on a net qube, for issue [#11365](https://github.com/QubesOS/qubes-issues/issues/11365) |
 

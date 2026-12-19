@@ -1,6 +1,6 @@
 # qubes-issues#11401: backup verification spends minutes on a crafted scrypt header
 
-Issue: https://github.com/QubesOS/qubes-issues/issues/11401. Fix: https://github.com/QubesOS/qubes-core-admin-client/pull/545.
+Issue: https://github.com/QubesOS/qubes-issues/issues/11401. The fix was part of https://github.com/QubesOS/qubes-core-admin-client/pull/545 until 16 December, when that pull request was narrowed to the fix for qubes-issues#11402. No pull request fixes this issue now.
 
 `qvm-backup-restore --verify-only` checks the backup header with `scrypt dec -f`. The scrypt header of `backup-header.hmac` can ask for a large cost, and the verification then keeps a dom0 core busy until scrypt finishes. Only then does the tool reject the backup.
 

@@ -10,7 +10,7 @@ None of these reports is an official Qubes Security Bulletin or Xen Security Adv
 
 ## 1. Demonstrated live security effects in Qubes OS 4.3.2 (most important first)
 
-Each trace lists its packages. Most runs from 4 to 10 December lacked the newer `security-testing` packages available then (see the [package record](#package-versions-behind-the-live-tests)). "Lab-assisted" marks a test where the lab set up part of the attack by hand, and the row says which part. Issue and PR status checked 18 December 2026.
+Each trace lists its packages. Most runs from 4 to 10 December lacked the newer `security-testing` packages available then (see the [package record](#package-versions-behind-the-live-tests)). "Lab-assisted" marks a test where the lab set up part of the attack by hand, and the row says which part. Issue and PR status checked 19 December 2026.
 
 | Plain-English impact, status, and how it was proven | Advisory and verified fix |
 |---|---|
@@ -51,7 +51,7 @@ All seven bulletins say every supported Qubes OS release is affected.
    ```
 
    A Xen older than `4.19.6-7` is affected by QSB-126, and one older than `4.19.6-8` by QSB-130. QSB-131 needs `4.19.6-9` or later. A GUI daemon older than `4.3.20` is affected by QSB-127 and QSB-128, and one older than `4.3.21` by QSB-132. Compare the kernel with the fixed version of its series in the table above (QSB-129). [Workarounds §0E][w-0e] has the full Xen self-check.
-2. Install the updates with the normal Qubes Update tool when they reach your repositories. Xen and the kernel go to dom0, and `qubes-gui-daemon` 4.3.20 or later goes to dom0 and to any template used for an interface qube. QSB-132 names `qubes-gui-daemon` 4.3.21 for dom0. Updates reach `security-testing` first, as the bulletins explain. On 18 December 2026 the R4.3 `current` repository of dom0 had Xen 4.19.6-7 of QSB-126 and `qubes-gui-daemon` 4.3.20 of QSB-127 and QSB-128. The fixed kernels of QSB-129, Xen 4.19.6-8 and 4.19.6-9 of QSB-130 and QSB-131, and the GUI daemon 4.3.21 were only in `current-testing` and `security-testing`.
+2. Install the updates with the normal Qubes Update tool when they reach your repositories. Xen and the kernel go to dom0, and `qubes-gui-daemon` 4.3.20 or later goes to dom0 and to any template used for an interface qube. QSB-132 names `qubes-gui-daemon` 4.3.21 for dom0. Updates reach `security-testing` first, as the bulletins explain. On 19 December 2026 the R4.3 `current` repository of dom0 had Xen 4.19.6-7 of QSB-126 and `qubes-gui-daemon` 4.3.20 of QSB-127 and QSB-128. The fixed kernels of QSB-129, Xen 4.19.6-8 and 4.19.6-9 of QSB-130 and QSB-131, and the GUI daemon 4.3.21 were only in `current-testing` and `security-testing`.
 3. Restart dom0 for Xen and the kernel. For the GUI daemon, restart the running qubes after 4.3.20, and log out of dom0 and back in after 4.3.21, as QSB-132 says. If you use Anti Evil Maid, reseal your secret after the Xen update, as QSB-126, QSB-130 and QSB-131 say.
 4. Verify the fix. After the restart, `uname -r` shows one of the fixed kernel versions or newer. The `rpm -q` commands show Xen 4.19.6-9 or later and the GUI daemon 4.3.21 or later.
 
@@ -61,7 +61,7 @@ QSB-129 covers Xen advisories, not reports from this audit. XSA-546 credits Jiwo
 
 ### 1b. New from the 12 December uncovered-territory audits
 
-The 12 December submissions concern hardening the installer, early boot and build system. Each needs a compromised UpdateVM, `sys-usb` or build disposable, or a prepared disk. Two are still open upstream, [#11406][i11406] and [#11407][i11407] (checked 18 December 2026). The Qubes maintainers labeled [#11404][i11404] and [#11406][i11406] as `security`. The full list, with 15 more submissions and everything held back or retracted, is on the [coverage page][uncovered].
+The 12 December submissions concern hardening the installer, early boot and build system. Each needs a compromised UpdateVM, `sys-usb` or build disposable, or a prepared disk. Two are still open upstream, [#11406][i11406] and [#11407][i11407] (checked 19 December 2026). The Qubes maintainers labeled [#11404][i11404] and [#11406][i11406] as `security`. The full list, with 15 more submissions and everything held back or retracted, is on the [coverage page][uncovered].
 
 | Plain-English impact, and how it was proven | Upstream and proof |
 |---|---|
@@ -86,6 +86,18 @@ All five went out early on 14 December and were tested on Qubes OS 4.3.2 nested 
 Later on 14 December more pull requests tagged `[sec:low]` went out, among them [qubes-core-admin#1032][pr-qubes-core-admin-1032], [qubes-core-admin#1036][pr-qubes-core-admin-1036], [qubes-doc#1787][pr-qubes-doc-1787], [qubes-doc#1788][pr-qubes-doc-1788] and [openqa-tests-qubesos#70][pr-openqa-tests-qubesos-70]. The [submissions page][submissions] lists every one with its state.
 
 ## Recent changes
+
+### 19 December 2026
+
+marmarek merged five of our pull requests to `qubes-core-admin-client` into `main`, the development branch for R4.4. No R4.3 package has them yet. The latest R4.3 client, 4.3.36, predates the fixes.
+
+| Pull request | What it fixes |
+|---|---|
+| [#546][pr-qubes-core-admin-client-546], `sec:low` | A template package with symlinks could make `qvm-template` truncate a dom0 file or copy one into the new template. This needs the community repository, `--nogpgcheck` or a package signed with a template key. `qvm-template` now allows only regular files and directories in a package ([proof][proof-qvm-template]). |
+| [#545][pr-qubes-core-admin-client-545] | A backup restore that can't extract an archive now exits with an error instead of reporting success. It closed our [#11402][i11402]. |
+| [#547][pr-qubes-core-admin-client-547] | When removing two qubes, `qvm-remove` reports where the second is in use instead of crashing. It closed the user report `qubes-issues#10926`. |
+| [#548][pr-qubes-core-admin-client-548] | `qvm-pci ls -s` and the other device listings show only the selected qube's assignments. It closed the user report `qubes-issues#9890`. |
+| [#544][pr-qubes-core-admin-client-544] | When an HVM qube starts, its audio qube, such as `sys-audio`, no longer asks dom0 for a GUI setting. dom0 denied that call and showed a notification. |
 
 ### 18 December 2026
 
@@ -306,7 +318,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/run_all_pc_pr
 | Page | What it holds |
 |---|---|
 | [Submissions][submissions] | Every issue and pull request this audit opened, by state, refreshed from GitHub by a [script][refresh-script]. The pull requests to `QubesOS/*` are PGP-signed. Patches mailed to mailing lists are in the [submission manifest][manifest]. |
-| [Upstream status of the security findings][upstream-status] | Where each confirmed security finding stands upstream, highest priority first: fixed, merged, under review, answered without a fix, waiting for a reaction, or not reported yet. Checked on 18 December 2026. |
+| [Upstream status of the security findings][upstream-status] | Where each confirmed security finding stands upstream, highest priority first: fixed, merged, under review, answered without a fix, waiting for a reaction, or not reported yet. Checked on 19 December 2026. |
 | [Verified patch suite][patches] | The 405 patch files of 10 December: 82 replacement, 20 frontier, 133 full-saturation, 94 post-saturation and Pass-2, 76 expansion and community. Later bundles and upstream `.diff` files sit beside them. |
 | [Withdrawn patches][withdrawn] | The 18 historical patch bundles withdrawn on 2 December 2026, and why each is unsafe. Do not apply them. |
 | [Self-checks and workarounds][workarounds] | How to check your own system, apply a tested workaround where one exists, and verify the result. |
@@ -602,6 +614,7 @@ On this page, "dual review" means a hostile review by `claude-fable-5-2` and `ge
 [i11396]: https://github.com/QubesOS/qubes-issues/issues/11396
 [i11397]: https://github.com/QubesOS/qubes-issues/issues/11397
 [i11398]: https://github.com/QubesOS/qubes-issues/issues/11398
+[i11402]: https://github.com/QubesOS/qubes-issues/issues/11402
 [i11404]: https://github.com/QubesOS/qubes-issues/issues/11404
 [i11406]: https://github.com/QubesOS/qubes-issues/issues/11406
 [i11407]: https://github.com/QubesOS/qubes-issues/issues/11407
@@ -640,7 +653,11 @@ On this page, "dual review" means a hostile review by `claude-fable-5-2` and `ge
 [pr-qubes-core-admin-1042]: https://github.com/QubesOS/qubes-core-admin/pull/1042
 [pr-qubes-core-admin-1048]: https://github.com/QubesOS/qubes-core-admin/pull/1048
 [pr-qubes-core-admin-addon-whonix-32]: https://github.com/QubesOS/qubes-core-admin-addon-whonix/pull/32
+[pr-qubes-core-admin-client-544]: https://github.com/QubesOS/qubes-core-admin-client/pull/544
 [pr-qubes-core-admin-client-545]: https://github.com/QubesOS/qubes-core-admin-client/pull/545
+[pr-qubes-core-admin-client-546]: https://github.com/QubesOS/qubes-core-admin-client/pull/546
+[pr-qubes-core-admin-client-547]: https://github.com/QubesOS/qubes-core-admin-client/pull/547
+[pr-qubes-core-admin-client-548]: https://github.com/QubesOS/qubes-core-admin-client/pull/548
 [pr-qubes-core-admin-linux-251]: https://github.com/QubesOS/qubes-core-admin-linux/pull/251
 [pr-qubes-core-admin-linux-253]: https://github.com/QubesOS/qubes-core-admin-linux/pull/253
 [pr-qubes-core-admin-linux-254]: https://github.com/QubesOS/qubes-core-admin-linux/pull/254
@@ -798,6 +815,7 @@ On this page, "dual review" means a hostile review by `claude-fable-5-2` and `ge
 [proof-mirage-243-244]: proofs/mirage__qubes-mirage-firewall__243-244/README.md
 [proof-oemdrv]: proofs/QubesOS__qubes-anaconda__no-auto-oemdrv/README.md
 [proof-qports]: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/6cc675df5f28264c829184c2385d64a8cc78043d/proofs/ayakael__qports__mail-series/README.md
+[proof-qvm-template]: proofs/QubesOS__qubes-core-admin-client__546-r3/README.md
 [proof-remotevm]: proofs/QubesOS__qubes-core-qrexec__remotevm-transport-target/README.md
 [proof-split-gpg]: proofs/QubesOS__qubes-app-linux-split-gpg__trusted-key/README.md
 [proof-upgrade-lvm]: proofs/QubesOS__qubes-dist-upgrade__r43-lvm-devices-file/README.md

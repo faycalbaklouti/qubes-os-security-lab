@@ -8,10 +8,10 @@ Check the files with `sha256sum -c SHA256SUMS.txt` from this directory. Files us
 
 ## Where they went upstream
 
-On 18 December 2026, [docs/submissions.md](../../../docs/submissions.md) lists these submissions:
+On 19 December 2026, [docs/submissions.md](../../../docs/submissions.md) lists these submissions:
 
 - 01 and 02 (Heads): Issue [linuxboot/heads#2280](https://github.com/linuxboot/heads/issues/2280), open
-- 15 (backup): [qubes-core-admin-client#545](https://github.com/QubesOS/qubes-core-admin-client/pull/545), for the inner `tar` errors, open
+- 15 (backup): [qubes-core-admin-client#545](https://github.com/QubesOS/qubes-core-admin-client/pull/545), for the inner `tar` errors, merged on 19 December
 - 16 (device markup): [qubes-desktop-linux-manager#366](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366), open
 - 17 (USB proxy backend): Issue [qubes-issues#11379](https://github.com/QubesOS/qubes-issues/issues/11379), closed as completed
 - 18 (feature options): [qubes-core-admin#1017](https://github.com/QubesOS/qubes-core-admin/pull/1017), open

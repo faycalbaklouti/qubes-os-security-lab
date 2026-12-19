@@ -10,7 +10,7 @@ Each patch applies with `git am` on its listed base and has a subject of at most
 
 Patch [`01-qubes-core-admin-client-qvm-start-daemon-audio-only-spawn.patch`](01-qubes-core-admin-client-qvm-start-daemon-audio-only-spawn.patch) for `qubes-core-admin-client` `9bd168a068`. Tests: New `test_043` fails before, 28 passed after; `pylint` 10.00. Related: qubes-issues#10534 (the same fix was proposed there).
 
-Sent reworked on 11 December 2026 as [qubes-core-admin-client#544](https://github.com/QubesOS/qubes-core-admin-client/pull/544), which is open.
+Sent reworked on 11 December 2026 as [qubes-core-admin-client#544](https://github.com/QubesOS/qubes-core-admin-client/pull/544), which marmarek merged on 19 December 2026.
 
 ### 02: `shmoverride: work without privcmd for grant mappings`
 

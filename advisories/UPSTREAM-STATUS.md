@@ -1,14 +1,14 @@
 # Where the security findings stand upstream
 
-This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 18 December 2026 at 05:57 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. GitHub was checked again at 20:30 UTC. The fixed findings follow at the end.
+This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 18 December 2026 at 05:57 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. GitHub was checked again at 20:30 UTC and on 19 December at 02:52 UTC. The fixed findings follow at the end.
 
 | State | Findings | What it means |
 |---|---:|---|
 | Fixed upstream | 12 | The fix is in something users can install: a tagged release, a stable package, or a testing repository named by a Qubes security bulletin. |
-| Fix merged, not released | 3 | The fix is merged but no release has it yet. |
+| Fix merged, not released | 4 | The fix is merged but no release has it yet. |
 | Fix under review | 18 | A maintainer is reviewing or testing a fix, or wrote one. |
 | Maintainer reaction, no fix | 14 | A maintainer answered, but no fix is in progress: they declined, asked for something else first, or acknowledged a private report. |
-| No reaction yet | 54 | Reported, and no maintainer has answered yet. Labels and other triage don't count as an answer. |
+| No reaction yet | 53 | Reported, and no maintainer has answered yet. Labels and other triage don't count as an answer. |
 | Not reported yet | 3 | Written up here but not sent to the project; the row says why. |
 | Total | 104 | |
 
@@ -48,7 +48,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 - The installer's default boot entry runs `/ks.cfg` and unsigned driver updates from any OEMDRV-labelled volume.<br>fepitre approved the fix on 16 December. It is not merged yet. marmarek wrote on the issue on 12 December: "we can disable OEMDRV as an extra hardening". [QubesOS/qubes-issues#11406], [QubesOS/qubes-anaconda#43]
 - dom0 boots an untrusted root file system from a second disk or an SD card.<br>marmarek wrote on 13 December that the fix "might work as a temporary solution". He added that the no-hostonly mode of the signed UKI build must work too. Our revision of 15 December adds that mode and asks him one question. No answer yet. [QubesOS/qubes-issues#11407], [QubesOS/qubes-core-admin-linux#255], [advisory][a2-66-medium]
 - Changing an HVM's net qube leaves its stubdomain connected to the old net qube.<br>marmarek asked on 16 December for a proper fix in libxl and the stubdomain. We sent two pull requests that night. Neither has been reviewed yet. On 17 December ben-grande requested regression tests and asked that the pre-set handler stop detaching the old net qube. We turned [QubesOS/qubes-core-admin#1029] into those tests that day and asked him what a Windows test should expect. The handler change is in the draft [QubesOS/qubes-core-admin#1044]. That evening ben-grande said the draft still misses his original concern: a failed detach can also break the loop. We revised the draft that night, so an error on one qube no longer stops the loop. We also asked him whether a failed detach should block that qube's traffic through the old net qube. [QubesOS/qubes-issues#6829], [QubesOS/qubes-core-admin#1029], [QubesOS/qubes-core-admin#1044], [QubesOS/qubes-vmm-xen#231], [QubesOS/qubes-vmm-xen-stubdom-linux#78]
-- split-ssh on a Fedora vault loads keys without their `.ssh-add-option` limits.<br>DemiMarie asked on 14 December to treat an unreadable option file as an error. Our revision and answer went out on 16 December. On 18 December she wrote: "I would switch to Python for this." No revision yet. [QubesOS/qubes-issues#11396], [QubesOS/qubes-app-linux-split-ssh#3], [advisory][a2-33-medium]
+- split-ssh on a Fedora vault loads keys without their `.ssh-add-option` limits.<br>DemiMarie asked on 14 December to treat an unreadable option file as an error. Our revision and answer went out on 16 December. On 18 December she wrote: "I would switch to Python for this." That night we moved key loading into one Python program and replied. [QubesOS/qubes-issues#11396], [QubesOS/qubes-app-linux-split-ssh#3], [advisory][a2-33-medium]
 - Mirage firewall: a DNS-only rule with `proto=` lets a qube send to any address and port.<br>palainp, the maintainer, wrote his own fix on 13 December, and our end-to-end test of it passed. It is not merged yet. [mirage/qubes-mirage-firewall#238], [mirage/qubes-mirage-firewall#243], [advisory][a2-57-medium]
 
 ### Medium: maintainer reaction, no fix (2)
@@ -76,10 +76,14 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 
 ## Low (37)
 
+### Low: fix merged, not released (1)
+
+- `qvm-template` accepts non-regular files from template packages.<br>marmarek merged the fix into `main` on 19 December. No R4.3 package has it yet. [QubesOS/qubes-core-admin-client#546]
+
 ### Low: fix under review (3)
 
 - The Gentoo template build accepts unsigned hashes appended to a signed `.DIGESTS` file.<br>DemiMarie asked on 14 December whether Sequoia should be used, and wrote on 17 December that "`sequoia-sqv` in the images is a good idea", which needs a change to the builder images first. [QubesOS/qubes-issues#11386], [QubesOS/qubes-builder-gentoo#15], [advisory][a2-62-high]
-- `qvm-template` accepts non-regular files from template packages.<br>marmarek queued the fix for an openQA test run on 17 December (label openqa-pending). No review comments yet. [QubesOS/qubes-core-admin-client#546]
+- An untrusted backup restored in paranoid mode can leave `backup-restore-mgmt` on a restored qube, which then gets admin calls.<br>marmarek queued the client fix for an openQA test run on 18 December (label openqa-pending). No review comments yet. [QubesOS/qubes-issues#11358], [QubesOS/qubes-core-admin-client#543], [QubesOS/qubes-core-admin#1032], [advisory][a2-02-medium]
 - Mirage firewall skips `drop dsthost=` rules when the DNS lookup fails.<br>palainp's fix of 13 December covers the two points. It is not merged yet. [mirage/qubes-mirage-firewall#239], [mirage/qubes-mirage-firewall#244], [advisory][a2-57-medium]
 
 ### Low: maintainer reaction, no fix (3)
@@ -88,10 +92,9 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 - A paranoid-mode restore can set `sriov-pool`, so disposables of a restored template get a VF.<br>ben-grande answered our comment on 15 December. He suggested developer documentation for paranoid mode first and wrote: "Wait for Marek's input on this." No fix yet. [QubesOS/qubes-core-admin#1013], [advisory][a2-67-low]
 - Heads: an unsigned trigger file in `/boot` softens the tamper warning.<br>Someone else reported it in 2024, and a Heads developer replied then that "maybe it would be best to remove this". The report is still open, and the new Heads fix series doesn't touch it. [linuxboot/heads#1600], [advisory][a4-09-low]
 
-### Low: no reaction yet (31)
+### Low: no reaction yet (30)
 
-- An untrusted backup restored in paranoid mode can leave `backup-restore-mgmt` on a restored qube, which then gets admin calls.<br>[QubesOS/qubes-issues#11358], [QubesOS/qubes-core-admin-client#543], [QubesOS/qubes-core-admin#1032], [advisory][a2-02-medium]
-- The same takeover through qubes-ansible.<br>[QubesOS/qubes-ansible#60], [advisory][a2-87-medium]
+- An untrusted backup qube named `disp-mgmt-<target>` gets root in `<target>` through qubes-ansible.<br>[QubesOS/qubes-ansible#60], [advisory][a2-87-medium]
 - The Split GPG playbook lets any client import keys into a shared vault without a prompt.<br>[QubesOS/qubes-ansible-collections#5], [advisory][a2-88-low]
 - Disposables get the default GUI and audio qube's tags, which policy rules match.<br>[QubesOS/qubes-issues#11371], [QubesOS/qubes-core-admin#1014]
 - `admin.vm.feature.CheckWithTemplate` silently ignores unknown `+options`.<br>marmarek set the issue to P: minor on 13 December. [QubesOS/qubes-issues#11374], [QubesOS/qubes-core-admin#1017]
@@ -104,7 +107,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 - openQA unpacks a pull request's repo artifact with symlinks that reach files outside it.<br>[QubesOS/openqa-tests-qubesos#70], [advisory][a2-75-low]
 - sys-gui keeps global write access after its permissions are lowered to `ro`.<br>[QubesOS/qubes-issues#11416], [QubesOS/qubes-mgmt-salt-dom0-virtual-machines#102], [advisory][a2-84-low]
 - A qube's firewall chain stays in the net qube it leaves, so the next qube with that address briefly gets its rules.<br>No review of the fix yet. After our comment, andrewdavidwong reopened the older report on 16 December. On 18 December we revised the fix in [QubesOS/qubes-core-admin#1042] so that an error on one qube no longer stops a change of the default net qube for the other qubes. ben-grande raised that problem on our draft [QubesOS/qubes-core-admin#1044]. [QubesOS/qubes-core-admin#1042], [QubesOS/qubes-issues#6733], [advisory][a2-78-low]
-- A qube's MMIO requests can end up in a dom0 RAM page when a PV dom0 on the unreleased qubes-dev kernel serves a VirtIO device for it. No released Qubes OS kernel has this code.<br>[QubesOS/qubes-issues#11422]
+- A qube's MMIO requests can end up in a dom0 RAM page when a PV dom0 on the unreleased qubes-dev kernel serves a VirtIO device for it. No released Qubes OS kernel has this code.<br>On 18 December marmarek mentioned valpackett on the issue. [QubesOS/qubes-issues#11422]
 - An opt-in limited sys-gui can assign dom0's PCI devices to the qubes it displays.<br>[QubesOS/qubes-issues#11423], [advisory][a2-92-low]
 - quBSD: jailed apps can read the clipboard through xephyr-xclip without a paste.<br>[BawdyAnarchist/quBSD#13], [BawdyAnarchist/quBSD#14], [advisory][a2-62-high]
 - The qubes-win-idd-driver testbed policy lets its management qube open a shell in another qube and capture dom0 windows.<br>[arkenoi/qubes-win-idd-driver#10], [arkenoi/qubes-win-idd-driver#11], [advisory][a2-64-high]
@@ -400,4 +403,4 @@ The audit's agents never post on the Qubes Forum. Each guide below has a draft c
 
 Every linked GitHub issue and pull request was read through the GitHub API: its state, labels, comments, reviews and timeline, including commits that reference it. The Wyng issue was read through Codeberg's API. The default branches of the affected projects were checked for maintainer commits since 4 December, and the Qubes `updates-status` repository for whether a package is in a testing or a stable repository. Mailed reports were checked in the list archives (lore.kernel.org, lists.xenproject.org, lists.freedesktop.org, mail.coreboot.org) and in the audit's inbox. The Qubes Forum threads were checked for edits and new replies. Xen staging, Linux mainline and QEMU were searched for commits that touch the reported code, and the Xen advisory list for new advisories. The xenbits.xen.org web pages showed a bot check, so the Windows PV driver repositories were read over git. Replies that came privately, for example from the Xen security team, are summarized only as "answered privately" and by the state that follows.
 
-Written with AI assistance: Claude Opus 5.5 ran the checks above and wrote this page, Claude Fable 5.1 added the 20:30 UTC GitHub check, and GPT 6.3 Astra reviewed both, with no check by hand.
+Written with AI assistance: Claude Opus 5.5 wrote this page and ran its checks, Claude Fable 5.1 added the 20:30 UTC one, and GPT 6.3 Astra reviewed each, with no check by hand.
