@@ -1,0 +1,69 @@
+diff --git a/qubes/tests/vm/adminvm.py b/qubes/tests/vm/adminvm.py
+index 5e90ba32..d0d7857e 100644
+--- a/qubes/tests/vm/adminvm.py
++++ b/qubes/tests/vm/adminvm.py
+@@ -80,22 +80,28 @@ class TC_00_AdminVM(qubes.tests.QubesTestCase):
+         self.assertEqual(self.vm.icon, "adminvm-black")
+ 
+     def test_002_property_virt_mode(self):
+-        for guest_type, virt_mode in (("PV\n", "pv"), ("PVH\n", "pvh")):
+-            with self.subTest(guest_type=guest_type), unittest.mock.patch(
+-                "builtins.open", unittest.mock.mock_open(read_data=guest_type)
+-            ) as mock_open:
+-                self.assertEqual(self.vm.virt_mode, virt_mode)
+-                self.assertEqual(
+-                    mock_open.call_args.args[0], "/sys/hypervisor/guest_type"
+-                )
+         for error in (FileNotFoundError, OSError):
+             with self.subTest(error=error), unittest.mock.patch(
+                 "builtins.open", side_effect=error
+             ):
+                 self.assertEqual(self.vm.virt_mode, "")
++        with unittest.mock.patch(
++            "builtins.open", unittest.mock.mock_open(read_data="PV\n")
++        ) as mock_open:
++            for _ in range(3):
++                self.assertEqual(self.vm.virt_mode, "pv")
++        mock_open.assert_called_once_with(
++            "/sys/hypervisor/guest_type", encoding="ascii"
++        )
+         with self.assertRaises(qubes.exc.QubesPropertyValueError):
+             self.vm.virt_mode = "pvh"
+ 
++    def test_003_property_virt_mode_pvh(self):
++        with unittest.mock.patch(
++            "builtins.open", unittest.mock.mock_open(read_data="PVH\n")
++        ):
++            self.assertEqual(self.vm.virt_mode, "pvh")
++
+     def test_100_xid(self):
+         self.assertEqual(self.vm.xid, 0)
+ 
+diff --git a/qubes/vm/adminvm.py b/qubes/vm/adminvm.py
+index 9a903501..a7c8a13c 100644
+--- a/qubes/vm/adminvm.py
++++ b/qubes/vm/adminvm.py
+@@ -139,6 +139,7 @@ class AdminVM(LocalVM):
+         self._qdb_connection = None
+         self._libvirt_domain = None
+         self._start_time = None
++        self._virt_mode = None
+ 
+         if not self.app.vmm.offline_mode:
+             self.start_qdb_watch()
+@@ -193,11 +194,14 @@ class AdminVM(LocalVM):
+     def virt_mode(self) -> str:
+         """Virtualisation mode of dom0, as reported by the kernel in
+         ``/sys/hypervisor/guest_type``, or empty if it can't be read."""
++        if self._virt_mode is not None:
++            return self._virt_mode
+         try:
+             with open("/sys/hypervisor/guest_type", encoding="ascii") as file:
+-                return file.read().strip().lower()
++                self._virt_mode = file.read().strip().lower()
+         except OSError:
+             return ""
++        return self._virt_mode
+ 
+     @property
+     def libvirt_domain(self):

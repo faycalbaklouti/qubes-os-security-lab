@@ -1,0 +1,3 @@
+Yes, pr1046sk is main with #1046 and this PR. sk2 is a package of the PR's final head, the version you approved. It differs from sk only by the unused `import qubes.vm.adminvm`, which I removed after the sk and pr1046sk packages were built. Its 10 restarts (median 2478 ms) are in line with sk, and it passed the same behaviour checks ([proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7c3e0fffdab8cf3d16a800cf906b8740be109658/proofs/QubesOS__qubes-core-admin__domains-sort-key/README.md#how-it-was-tested)).
+
+Written with AI assistance (benchmarks by Claude Opus 5.5, reply by Claude Fable 5.1 with an edit by Claude Opus 5.5, reviewed by GPT 6.3 Astra).

@@ -1,0 +1,56 @@
+From 72ba2893695dc50a245c1ff09a668afc722ce0c3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 11:21:22 +0000
+Subject: [PATCH 01/12] vm/adminvm: add the virt_mode property
+
+Reading virt_mode of dom0 raises AttributeError. Add a read-only
+property that returns the mode the kernel reports in
+/sys/hypervisor/guest_type, so it reads "pvh" once dom0 runs in PVH
+mode. The Xen driver of libvirt can't tell: it describes Domain-0 with
+a fixed OS type. If the kernel doesn't expose the guest type or the
+read fails, virt_mode is an empty string instead of an error.
+
+Cache the first successful read, as start_time does. The mode changes
+only when dom0 reboots, which also restarts qubesd. Retry failed reads
+on the next access.
+
+For: https://github.com/QubesOS/qubes-core-admin/pull/855
+---
+ qubes/vm/adminvm.py | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/qubes/vm/adminvm.py b/qubes/vm/adminvm.py
+index 0023222d..a7c8a13c 100644
+--- a/qubes/vm/adminvm.py
++++ b/qubes/vm/adminvm.py
+@@ -139,6 +139,7 @@ class AdminVM(LocalVM):
+         self._qdb_connection = None
+         self._libvirt_domain = None
+         self._start_time = None
++        self._virt_mode = None
+ 
+         if not self.app.vmm.offline_mode:
+             self.start_qdb_watch()
+@@ -189,6 +190,19 @@ class AdminVM(LocalVM):
+         :py:meth:`PyQt4.QtGui.QIcon.fromTheme`"""
+         return "adminvm-black"
+ 
++    @qubes.stateless_property
++    def virt_mode(self) -> str:
++        """Virtualisation mode of dom0, as reported by the kernel in
++        ``/sys/hypervisor/guest_type``, or empty if it can't be read."""
++        if self._virt_mode is not None:
++            return self._virt_mode
++        try:
++            with open("/sys/hypervisor/guest_type", encoding="ascii") as file:
++                self._virt_mode = file.read().strip().lower()
++        except OSError:
++            return ""
++        return self._virt_mode
++
+     @property
+     def libvirt_domain(self):
+         """Libvirt object for dom0.
+-- 
+2.43.0
+

@@ -1,0 +1,12 @@
+BLOCKING:
+- The corrected proof README gets a style check but no independent review. | The plan specifies review rounds for the body and reply only. The README is a third changed public text, and its attribution is part of the evidence for the disclosure (AGENTS.md, “Who writes, who reviews, when”; D2.1, D6.12). | Include the corrected README disclosure in the independent prose review. Check it against the writer records and the two corrected disclosures before republication. Record the review against the final text.
+
+NON-BLOCKING:
+- “Claude Opus 5.5 wrote this text and Claude Fable 5.1 drafted its two new sentences” (W7, T7) leaves the extent of Opus's authorship ambiguous. | Use “Claude Fable 5.1 drafted two sentences and Claude Opus 5.5 wrote the rest.” Keep the existing code and review credits in the same disclosure. [Marek's disclosure guidance](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/338).
+- “GPT 6.3 Astra cut both” (W1, W7) uses internal editing shorthand and leaves the objects unclear. | Use “GPT 6.3 Astra edited the PR description and reply.” Use the same role in the proof page, summary and model records.
+- Republishing the corrected proof changes the link after review. | Retain the 18 December permalink. Check that the publisher replaces only the new proof URL and that the published page contains the reviewed credits. Keep the proof links inside the bold verification spoiler above the plain trace folds (D2.6, D6.9).
+- The original cache design, commit split and test plan need no further changes for this correction. | Keep the instance cache, retry after `OSError`, read-only property, separate regression tests, installed-RPM evidence and reviewed tree. These follow the [cache request](https://github.com/QubesOS/qubes-core-admin/pull/1047#discussion_r4985994086), [test guidance](https://github.com/QubesOS/qubes-core-admin/pull/859) and [commit guidance](https://github.com/QubesOS/qubes-core-admin/pull/1005). Keep the reply in the original thread and lead with what changed ([#338](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/338)).
+
+CHOICE: Correct the credits in place. The two writer logs and the earlier authorship record cited in the plan support distinct drafting credits. Regenerating the text solely to obtain one author adds review work without improving accuracy. Keep option 1 for the cache: it follows the existing `AdminVM.start_time` pattern without global test state or a second descriptor.
+
+VERDICT: blocks submission

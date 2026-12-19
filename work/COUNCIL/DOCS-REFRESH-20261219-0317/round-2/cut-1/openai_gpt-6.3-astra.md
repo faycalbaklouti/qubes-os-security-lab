@@ -1,0 +1,11 @@
+REPLACE "An audio qube such as `sys-audio` no longer asks dom0 for a GUI setting whenever an HVM qube that uses it starts." WITH "When an HVM qube starts, its audio qube no longer asks dom0 for a GUI setting." because the example adds no condition to the fix.
+REPLACE "All items in this table except `#1010` were open on 19 December 2026." WITH "All but `#1010` were open on 19 December 2026." because the table immediately follows.
+REPLACE "if merged together with `#1032`" WITH "if merged with `#1032`" because merging already implies combining the changes.
+REPLACE "One part is fixed by a pull request merged on 19 December 2026." WITH "A pull request merged on 19 December 2026 fixes one part." because the active voice keeps the scope and date.
+REPLACE "on 19 December 2026, and the merge closed [qubes-issues#11402][i11402]." WITH "on 19 December 2026, closing [qubes-issues#11402][i11402]." because the sentence already names the merge.
+REPLACE "A failed import of a qube's volume is still only logged if `tar` succeeds." WITH "If `tar` succeeds, restore still only logs volume import failures." because this puts the condition first and keeps the distinction from import process failures.
+REPLACE "On 16 December the pull request was narrowed to the extraction errors" WITH "On 16 December the pull request was narrowed to extraction errors" because the article adds nothing.
+REPLACE "that night's revision moved the key loading into one Python program used by the service and by `split-ssh`." WITH "that night's revision moved key loading into one Python program shared by the service and `split-ssh`." because both callers remain explicit.
+REPLACE "The service logs an option file it can't read, skips that key and loads the others." WITH "The service logs the unreadable option file, skips that key and loads the others." because the adjective replaces a clause without losing any service behavior.
+REPLACE "without the check for a failed volume import" WITH "without the failed volume import check" because the shorter phrase preserves which check was omitted.
+REPLACE "when that pull request was narrowed to the fix for qubes-issues#11402." WITH "when it was narrowed to fixing qubes-issues#11402." because the preceding link identifies the pull request.

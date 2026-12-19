@@ -1,0 +1,11 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- T7: “one read per process” overlooks retries after an `OSError`. | Say “one successful read per qubesd process.” Keep the empty-string fallback and retry test. [Ben’s request](https://github.com/QubesOS/qubes-core-admin/pull/1047#discussion_r4985994086) concerns caching the result.
+- The earlier “Live R4.4 overlay” instruction conflicts with the accepted installed-RPM check. | Mark it superseded. Retain the installed-package evidence, isolated PV and PVH tests, repeated-access and assignment tests, regression runs and lint checks. No new test run is needed for a credits-only correction (C4.2–C4.7).
+- The correction warrants one consistent account of authorship across the body, reply, proof README, summary and both model records. | Keep the proposed Fable 5.1 drafting, Opus 5.5 authorship and GPT 6.3 Astra editing credits. Preserve the existing code and review credits and state what was checked by hand. Keep the disclosure last and the separate reviews and style checks for all three public texts. [Marek’s disclosure guidance](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/338), D2.1, D5.1 and D6.
+- The corrected proof needs a new permalink without losing the earlier evidence. | Keep the 18 December link, replace only the newer link after republication, and check the published credits before applying the revision. Both links belong in the bold Testing and verification spoiler above the plain trace folds (D2.6). Refresh the hashes and requeue in place.
+
+CHOICE: Option 1 for the cache, and the credits-only correction for this hold. The [existing `start_time` pattern](https://github.com/QubesOS/qubes-core-admin/commit/fd67d2f6) keeps state on `AdminVM`, avoids a global cache and test resets, and preserves the read-only property and retry behavior. Keep the code and tests in separate commits, the reboot rationale in the commit message, and the later patches intact ([#790](https://github.com/QubesOS/qubes-core-admin/pull/790), [#1005](https://github.com/QubesOS/qubes-core-admin/pull/1005), [#910](https://github.com/QubesOS/qubes-core-admin/pull/910)). Correcting the attribution preserves the reviewed text and tested tree. Regenerating the text solely to obtain a single author would add review work without resolving any further defect.
+
+VERDICT: ready after the non-blocking changes

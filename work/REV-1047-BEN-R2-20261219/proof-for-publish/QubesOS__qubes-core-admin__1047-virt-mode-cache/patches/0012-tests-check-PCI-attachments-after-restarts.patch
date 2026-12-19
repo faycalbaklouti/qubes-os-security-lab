@@ -1,0 +1,50 @@
+From 9ee53b7c9acde42d6b01adeeb104965b6d7b642f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 15:39:04 +0000
+Subject: [PATCH 12/12] tests: check PCI attachments after restarts
+
+Start a qube without the test device, then with it assigned while the
+qube was halted, then with it unassigned while halted. Check the
+attached devices after each start.
+
+For: https://github.com/QubesOS/qubes-core-admin/pull/855
+---
+ qubes/tests/integ/devices_pci.py | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/qubes/tests/integ/devices_pci.py b/qubes/tests/integ/devices_pci.py
+index 59f99e68..aa6168cf 100644
+--- a/qubes/tests/integ/devices_pci.py
++++ b/qubes/tests/integ/devices_pci.py
+@@ -120,6 +120,28 @@ class TC_00_Devices_PCI(qubes.tests.SystemTestCase):
+         with self.assertRaises(qubes.exc.QubesVMNotRunningError):
+             self.loop.run_until_complete(dev_col.attach(self.assignment))
+ 
++    def test_012_attachments_after_restarts(self):
++        """Each start lists the assignment changed while the qube was halted."""
++        dev_col = self.vm.devices["pci"]
++
++        def attached():
++            return [ass.device for ass in dev_col.get_attached_devices()]
++
++        self.loop.run_until_complete(self.vm.start())
++        self.assertNotIn(self.dev, attached())
++        self.loop.run_until_complete(self.vm.shutdown(wait=True))
++
++        self.loop.run_until_complete(dev_col.assign(self.assignment))
++        self.app.save()
++        self.loop.run_until_complete(self.vm.start())
++        self.assertIn(self.dev, attached())
++        self.loop.run_until_complete(self.vm.shutdown(wait=True))
++
++        self.loop.run_until_complete(dev_col.unassign(self.assignment))
++        self.app.save()
++        self.loop.run_until_complete(self.vm.start())
++        self.assertNotIn(self.dev, attached())
++
+     def test_020_attach_online_persistent(self):
+         self.loop.run_until_complete(self.vm.start())
+         dev_col = self.vm.devices["pci"]
+-- 
+2.43.0
+

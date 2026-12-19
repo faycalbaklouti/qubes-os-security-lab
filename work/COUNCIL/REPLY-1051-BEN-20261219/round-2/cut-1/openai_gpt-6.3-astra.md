@@ -1,0 +1,2 @@
+REPLACE "Yes, pr1046sk is main with #1046 and #1051. sk2 is a package of the #1051 revision you approved." WITH "sk2 packages the #1051 revision you approved; pr1046sk is main with #1046 and #1051." because this answers Ben’s question first and confirms his reading in the same sentence.
+REPLACE "with a median of 2478 ms over 10 runs," WITH "(median 2478 ms over 10 runs)" because the parenthesis keeps the timing and sample size without interrupting the comparison.

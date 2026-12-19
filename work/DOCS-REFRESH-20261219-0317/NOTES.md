@@ -1,2 +1,43 @@
-skills loaded: qubes-description-quality clear-human-communication qubes-code-quality qubes-submission-council 2026-12-19T03:18:52Z
-writer model: ai-gateway-anthropic/claude-opus-5-5 (writer gate, family.note 2026-12-19T03:17:53Z)
+# DOCS-REFRESH-20261219-0317: notes
+
+skills loaded: qubes-description-quality clear-human-communication qubes-code-quality qubes-submission-council 2026-12-19T03:20Z. No context compaction so far.
+
+Model of this session: Claude Opus 5.5 (`PI_MODEL=claude-opus-5-5`, provider ai-gateway-anthropic; family.note 03:17:53Z: the writer gate moved the lane from Fable 5.2 to Opus 5.5).
+
+Base: `57fbf4e70a5398cbc7d2ea5951204bbebb263969` (02:05:26 UTC), the lab checkout's HEAD and its `origin/main` (its local `main` branch is stale at 16 December and was not used).
+
+Window: since 2026-12-18T21:14Z. The previous refresh (DOCS-REFRESH-20261218-2114, published as `5796efe34` at 21:50 UTC) carried facts up to about 21:20 UTC.
+
+## Sources of every new fact (checked 19 December, 03:20 to 03:55 UTC)
+
+| Fact | Source, check time (UTC) |
+|---|---|
+| marmarek merged qubes-core-admin-client #544, #545, #546, #547 and #548; GitHub `merged_at` 2026-12-19T00:15:13Z for all five | anonymous GitHub API `GET /repos/QubesOS/qubes-core-admin-client/pulls/N`, 03:4x; merge commits on upstream `main` `faf43d7` (545), `691ecad` (544), `dc1053f` (546), `585eadc` (547), `eef200f` (548), committed 23:30 to 23:37 UTC on 18 December, `git fetch` 03:4x |
+| The merge closed qubes-issues#11402 (ours) and the user reports #10926 and #9890 as completed, closed by marmarek at 00:15:12 to 00:15:14 UTC | GitHub API `GET /repos/QubesOS/qubes-issues/issues/N`, 03:4x; docs/submissions.md of 01:18 UTC (#11402 closed, completed) |
+| #545 fixes #11402 ("Fixes QubesOS/qubes-issues#11402"); #547 fixes #10926; #548 fixes #9890; #544 is "Related to QubesOS/qubes-issues#10534" | PR bodies in the GITHUB-SNAPSHOT copies before their removal (tracker `cc8ec3cb5^:work/GITHUB-SNAPSHOT/`) |
+| Merged #545 = two commits, `d065459` "backup/restore: exit with an error when extraction fails" (the worker exits 1 when an archive fails to extract, on a forced cleanup and on a non-zero import exit status) and `78459cf` (tests); the rework of 16 December narrowed the PR to this one fix; the PR is tagged `[bug:low]` since then | `git show d065459`; proofs/QubesOS__qubes-core-admin-client__545-rework/README.md (its model table: "was [bug:mid] when the PR covered five changes"); proofs/QubesOS__qubes-issues__11383/README.md ("On 16 December #545 was narrowed to one fix ... So #545 no longer has the missing-volume check for #11383") |
+| #546 effect and preconditions | docs/uncovered-territories-coverage-2026-12-12.md row U1b-01; proofs/QubesOS__qubes-core-admin-client__546-r3/README.md |
+| #547, #548, #544 behaviour | proofs ...__547-rework, ...__548-rework and ...__544-rework README.md |
+| No R4.3 package has the fixes: `release4.3` head is `57a4b6c` "version 4.3.36" (16 November); R4.3 dom0 `current` and `current-testing` list `python3-qubesadmin` up to 4.3.36 | `git fetch` of upstream `release4.3`, 03:4x; yum.qubes-os.org listings, 03:5x |
+| #11401 has no fix pull request now: its timeline cross-references only #11383, #545 and #11402; submissions.md lists no other item for it | GitHub API timeline of #11401, 03:5x |
+| split-ssh#3: signed revision `c4a83de52d4e` (tree `953d3d79570b`) pushed and the body set at 23:51 UTC on 18 December, reply to DemiMarie posted (issuecomment-7856708463); one Python program `load-keys` now loads the keys for the service and both commands; tested on Qubes OS 4.3.2 with Fedora 44 and Debian 13 vaults: the confirmation, host and linked keys refused, plain and lifetime keys sign, the 60-second key gone at 131 s, `split-ssh reload` with a mode-000 option file names it and exits 1, the service logs an unreadable option file, skips that key and loads the others | JUDGE-QUEUE/done/REV-SPLITSSH3-DEMI-20261218-PR-3.md; the posted body and reply (lane REV-SPLITSSH3-DEMI-20261218, PR-3/body.md and reply.md); proofs/QubesOS__qubes-app-linux-split-ssh__3-r4/README.md (tracker `85aed352a`, 23:42 UTC) |
+| #11378 and qrexec#262 retagged `[bug:mid]` to `[bug:low]` (22:45 UTC) after marmarek's comment of 22:10 UTC; our reply 22:49 UTC | JUDGE-QUEUE/done/REV-11378-MARMAREK-20261218-*; snapshot |
+| marmarek labelled #543 `openqa-pending` at 23:33:46 UTC; no review on #543 | GitHub API timeline of #543, 03:5x |
+| marmarek on #11422 at 22:11:04 UTC: "FYI @valpackett" | GITHUB-SNAPSHOT taken 02:52:31Z |
+| qubes-core-admin#1010 closed by this audit with a comment on 16 December 10:25 UTC ("The filter checks the creator, not who set the feature ... the filter also drops protected tags dom0 set"); the WORKAROUNDS §3 and advisory 02 tables still listed it as open | JUDGE-QUEUE/done/RESUBMIT-V3-core-admin-5-PR-1010.md and its comment.md; docs/submissions.md (closed, not merged) |
+| #11358 and #543 carry `[sec:low]` (advisory 02 showed `bug:mid`) | docs/submissions.md of 01:18 UTC |
+| No other maintainer comment or review on our open items between 21:14 and 02:52 UTC than marmarek's on #11378 and #11422; new `openqa-pending` labels on #280, #541 and #543 | snapscan.py over the snapshot of 02:52:31Z (232 open items) |
+| Unchanged: R4.3 dom0 `current` has Xen 4.19.6-7, `qubes-gui-daemon` 4.3.20, kernel-latest up to 7.3.5-1, `qubes-db` 4.3.3, `qubes-core-dom0` 4.3.53 and none of 6.18.66-2, 6.12.120-2, 7.3.7-2; `current-testing` has Xen 4.19.6-8 and -9, `qubes-gui-daemon` 4.3.21, `qubes-db` 4.3.4; qubes-secpack `main` is `32b11ee0` (QSB-132); newest XSA is XSA-552 | yum.qubes-os.org listings, `git ls-remote`, xenbits.xen.org/xsa/, 03:3x to 03:5x |
+| No EXP-* or *-ver lane STATUS changed since 21:14; no held/ note | `find -newermt` on both hosts |
+| Every issue and pull request in README sections 1, 1b and 1c, advisory 61's and advisory 33's upstream tables, the coverage page's table 1 and the patch list is in the state the page now gives | chk.py over docs/submissions.md of 01:18 UTC (state, tag and `P:` label) |
+
+## Checks (final tree, after council round 3)
+
+- Base comparison (renders and checks of the base files before any edit, diffed finding by finding with line numbers ignored): no changed file gains a style failure or warning, or a render error or warning. README 0 failures, 4 warnings, 12 render warnings on both; UPSTREAM-STATUS.md 0/1; advisory 12 0/3; advisory 33 18 warnings on the base and 17 after (the three-identifier sentence is gone); advisory 61 0/9 and 2 render warnings on both (row 4 uses reference links to stay under the 400-character row limit); advisory 02 0/4; WORKAROUNDS 0/2; coverage page 2 failures, 5 warnings on both (base findings: the version string `<public-ip>` read as an IP address and the proof folder name `linux__xen-net__e2e-2026-12-12` read as a lab qube name, both outside the edit); the two patch notes 0/6 and 0/23 on both; the #11401 proof page 19 failures on both (its model table on the base).
+- Push gate `verification/maintainer-triage/check_index.py`: PASS on the base and with the patch ("89 linked issues (including log-only #9084), 7713 local review links present"). The first patched run failed with `unexpected=[9890, 10926]`: the README may link issues of other people only from the gate's allow-list, so it now names them as `qubes-issues#10926` and `qubes-issues#9890` in code, as it does for `qubes-issues#6829`. `pytest -q test_index.py`: 14 passed on both.
+- Added lines: no lab host, IP address, instance ID or internal lane or item name.
+- UPSTREAM-STATUS.md counts: every subsection heading matches its bullets, the sections add up to 104, and the state totals are 12, 4, 18, 14, 53 and 3, as the table says.
+- The comment checker flagged `work/crop.py` and `work/chk.py`: the first is the copied script's shebang line, which stays; the second had one unneeded comment of mine, removed.
+- Merged code check (reader point of rounds 1 to 3): at merge commit `eef200f`, `_handle_volume_data()` in `qubesadmin/backup/restore.py` wraps `volume.import_data()` in `except Exception as err` and only logs; `cleanup_tar2()` sets `extract_failed` on a tar error, a forced cleanup or a non-zero exit of the import process; the 12 December commit's `raise` for a failed volume import is not in the merged code (the truncated-chunks record and the rework record's "Not covered" say the same). `release4.3` head `57a4b6c` ("version 4.3.36"); `main`'s newest version commit is `5b0fa85` "version 4.4.3".
+- Council: prose rounds 1, 2 and 3 clean (GPT 6.3 Astra, cut and reader); answers in each round's RESPONSES.md. docs.patch (sha256 `55fb3e2b1080143bc569b6b6620c96b4cbedaa7bfee5b83481b9cedd54f49416`) is byte for byte the round-3 input (`cmp`) and equals `git diff` of the clone.
+- Apply checks: `git apply --check` passes on the lab tracker's HEAD `8a86e8f28` (03:5x UTC) and `3e8165c89` (04:11 UTC). The commits after the base change only `ops/` and `work/`, none of the 11 files.
