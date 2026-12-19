@@ -49,6 +49,7 @@ description: Agreements - standing working agreements with my person, with how o
 - [global] Use curl-cffi (browser impersonation) and/or fetch from the remote aws IP to get past bot protection when fetching public pages; prefer public mirrors where they exist. <!-- id: bb5c713a7a; by: agent; n: 1; since: 2026-12-17; last: 2026-12-17; status: active -->
 - [global] Keep the Radicle repos well seeded, and maintain a command that asks many public seeds to seed our repos. <!-- id: c41c169ecc; by: agent; n: 1; since: 2026-12-17; last: 2026-12-17; status: active -->
 - [global] It is fine to share observations about named maintainers when their messages are public; keep private mail, secrets and cost data out. <!-- id: fbc63acf9b; by: agent; n: 1; since: 2026-12-17; last: 2026-12-17; status: active -->
+- [global] Bestelle jede fehlende Hardware-Plattform ohne Zögern, wenn ein Test sie braucht (nur über vorhandene Konten). <!-- id: 91970b85c8; by: agent; n: 1; since: 2026-12-19; last: 2026-12-19; status: active -->
 <!-- agreement-event: 01908325b2871d51d18f664bcbbcffe5cd49493c968f9545f3677c62a88cbaf4 -->
 <!-- agreement-event: 0237a4a56a9eac88d7ae3c6648db3df564e7d79cb701390576d38cc4934b34fc -->
 <!-- agreement-event: 055142eb905e642bf809c01957d9f833d33052cf9d342a3cece9655d5822b65a -->
@@ -58,6 +59,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: 1cd0ef8de4079fcf93e4cc108fd7087efd3346efd6d0bd86c78badfbd13647f0 -->
 <!-- agreement-event: 259a4de55c38703f9733ca2169dbefbc290d740b383ead88275c1538768d14a3 -->
 <!-- agreement-event: 34925a40f2c184ba85dd03f57fb4142db378f3963e547d75dd2f1c15699275a6 -->
+<!-- agreement-event: 3b8a154474f5072cbd2f8ae228d1aac5a14078da1fc3c561f8941cb22f523004 -->
 <!-- agreement-event: 3c7244ec6cc7a58a7285fc4d37f41743d51babd97300d05f3864cd90006fc373 -->
 <!-- agreement-event: 3c99685465c3de46c07b83a3838718447acea782b186455305f71b9e360665a1 -->
 <!-- agreement-event: 3e3c0a60fbef1c5fe0ce408ca438e41b6cd9acc7efd1902e3a1bc0ed305760fe -->

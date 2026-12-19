@@ -2,7 +2,7 @@
 description: Person - the user (burazicu / faycalbaklouti); standing instructions distilled from all past sessions
 kind: person
 aliases: ["burazicu","burizicu","faycalbaklouti","human"]
-provenance: "inferred, not a user decision"
+provenance: "agent suggestion, not a user decision (claimed as the user's, but no matching user words)"
 ---
 IDENTITY: The person you work with: Matrix @burazicu:matrix.org (also written burizicu), GitHub faycalbaklouti, anonymous upstream contributor (Proton uugzozefng@proton.me). This is the only card for them; don't create people/<handle> cards for these names.
 ATTRIBUTE: Pronouns they/them or she/her ("burizicu they/them she/her", 2026-12-13); use them in every third-person mention.
@@ -66,6 +66,7 @@ Condensed 2026-12-19; the full original wording, quotes and implementation files
 - [2026-12-17] Status lists: check each item's live upstream state first; correct by editing in place without re-pinging; once buried, redact, repost and pin; no `<details>` in Matrix; long lists go on a tracker page and the room gets the link. <!-- src: SEC 2026-12-17 01:36Z, ~14:5xZ; 2026-12-18 ~08:1xZ; confidence: high -->
 - [2026-12-17] "its ok this info is public anyway" covers only the already-reported items in that cleanup preview; new-data checks stay. <!-- src: SEC 2026-12-17; confidence: high -->
 - [2026-12-17] "all spending allowed if required": rent hardware the audit needs without asking; never touch resources not ours (<third-party server>); cost figures stay private. <!-- src: SEC 2026-12-17 19:22Z; confidence: high -->
+- [2026-12-19] "don't hesitate to order any missing hw platform": when a test needs a platform we lack (a CPU feature such as FRED, another vendor or generation, an IOMMU or device), order or rent it without asking; lanes name the exact platform (HARDWARE-NEEDED line, XEN-LAB template) and the orchestrator orders. Same day, for an Intel hybrid host no account of ours can buy: "work with what you got": order only through OVH, AWS and Hetzner Cloud, open no new provider accounts, record a missing platform as an open item. <!-- src: SEC 2026-12-19 ~12:5x-13:0xZ; confidence: high -->
 - [2026-12-17/18] Bugs on the user's own Qubes 4.3 system go upstream as one-fix exceptions to the non-security hold (audio cut-off; Arch xorg-server 26.1 ABI), after a search for an existing fix (Arch: live-test besendorf's qubes-gui-agent-linux#282 and file one short issue). <!-- src: SEC 2026-12-17 ~23:5xZ; 2026-12-18 ~09:1xZ; confidence: high -->
 - [2026-12-18] Every `:low` report except `feat` uses the Minor bug report template (maintainers had moved 21 of our `[bug:low]` reports to `P: minor`); use REST issue events for label history. <!-- src: SEC 2026-12-18 ~07:0x-07:3xZ; confidence: high -->
 
