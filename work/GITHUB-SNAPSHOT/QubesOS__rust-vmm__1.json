@@ -5,7 +5,7 @@
  "body": "With `MmapXenFlags::GRANT | NO_ADVANCE_MAP`, a lazy region has no host mapping, so its slices carry a placeholder address (null plus the offset). `PtrGuard` maps the grant pages on each access. Operations that skip the guard or pass the wrong length crash the backend with SIGSEGV on first use. The affected operations are slice-to-slice copies, atomic loads and stores (used for virtio queue indexes), copying a `u64` array across a page, and overlapping copies within the region. An empty slice at a page boundary panics. `get_host_address()` returns the placeholder, which looks valid and faults when used.\n\nCopies and atomic loads and stores now map their pages through the existing guard. Array guards are sized in bytes, and an empty access maps nothing. Overlapping copies within one lazy region use a temporary buffer because the two mappings are separate. `get_atomic_ref()`, `aligned_as_ref()` and `aligned_as_mut()` return an `Unsupported` I/O error for lazy memory, because the reference would outlive the mapping. `get_host_address()` returns `HostAddressNotAvailable`. Ordinary mappings behave as before.\n\nThe same code is in rust-vmm main.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI ran this on bare-metal Qubes OS 4.3.2 (Xen 4.19.6), with one probe process per case: a Fedora 44 qube exported 16 grant pages through `/dev/xen/gntalloc`, and dom0 mapped them with the lazy grant mapping. Stock `os-handle` and this branch with the fixes reverted fail every case above, but on this branch all cases complete and the guest sees the written bytes. Reading guest memory and `write_obj`/`read_obj` across pages work the same on all builds. All six new unit tests fail on the base and pass here. Each commit passes `cargo test -p vm-memory --all-features`. Qubes OS 4.3.2 has no vhost-user Xen-grant frontend, so I couldn't test a real vhost-user device backend. The PR stays a draft. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__rust-vmm__1__rework/README.md.\n\n</details>\n\n<details><summary>Before (stock os-handle)</summary>\n\n```\n[stock    copy_out          ] SIGSEGV\n[stock    host_address      ] exit 0  | get_host_address(0x100) -> Ok(0x100)\n[stock    atomic            ] SIGSEGV\n[stock    array_cross_page  ] SIGSEGV\n    guest memory at 0xff0, 32 bytes: 4444333322221111888877776666555500000000000000000000000000000000\n[stock    empty_page_aligned] panic   | ... called `Result::unwrap()` on an `Err` value: Mmap(Os { code: 22, kind: InvalidInput, ...\n[stock    overlap_copy      ] SIGSEGV\n```\n\n</details>\n\n<details><summary>After (this branch)</summary>\n\n```\n[branch   copy_out          ] exit 0  | copy_to_volatile_slice into a local buffer: GUEST_GRANT_MAGIC_FROM_TEST_QUBE\n[branch   host_address      ] exit 0  | get_host_address(0x100) -> Err(HostAddressNotAvailable)\n[branch   atomic            ] exit 0  | atomic store/load at 0x200 -> 0xfeedbeef\n    guest memory at 0x200, 4 bytes: efbeedfe\n[branch   array_cross_page  ] exit 0  | u64 array at 0xff0 (crosses a page): [1111222233334444, 5555666677778888, 9999aaaabbbbcccc, ddddeeeeffff0001]\n    guest memory at 0xff0, 32 bytes: 44443333222211118888777766665555ccccbbbbaaaa99990100ffffeeeedddd\n[branch   empty_page_aligned] exit 0  | empty slice at 0x1000: ptr_guard().len() -> 0\n[branch   overlap_copy      ] exit 0  | 16 KiB copy shifted by +16 bytes within the region: mismatches=0/16384\n```\n\n</details>\n\n<details><summary>Regression (normal use, all three builds)</summary>\n\n```\n[stock    read_magic        ] exit 0  | guest magic: GUEST_GRANT_MAGIC_FROM_TEST_QUBE\n[branch   write_obj         ] exit 0  | write_obj/read_obj across pages: [1000000000000000, 1000000000000001, 1000000000000002, 1000000000000003]\n```\n\n</details>\n\n<details><summary>Unit tests (cargo test -p vm-memory --features xen,backend-bitmap)</summary>\n\n```\nbase + tests commit: all 6 new tests fail (SIGSEGV, panic or assertion)\nbranch:              test result: ok. 130 passed; 0 failed\n```\n\n</details>\n\nRelated to rust-vmm/rust-vmm#221\n\nWritten with AI assistance: AI models found the bugs, wrote the patch, the tests and this text, and ran the unit and live tests, with no step checked by hand (models: code and text by Claude Opus 5.5; review by Claude Opus 5.5 and GPT 6.3 Astra).\n",
  "state": "OPEN",
  "createdAt": "2026-12-11T21:13:35Z",
- "updatedAt": "2026-12-19T03:46:08Z",
+ "updatedAt": "2026-12-19T04:13:57Z",
  "url": "https://github.com/QubesOS/rust-vmm/pull/1",
  "author": {
   "login": "faycalbaklouti"
@@ -18,9 +18,9 @@
  },
  "isDraft": true,
  "headRefName": "fix/vm-memory-lazy-xen-grant-safety",
- "headRefOid": "58da88d8447234a34673b6c0f47a0a8b2623b6d4",
+ "headRefOid": "24561f8863cdd45d85bf84302314bad07f892ed3",
  "baseRefName": "os-handle",
- "mergeable": "CONFLICTING",
+ "mergeable": "MERGEABLE",
  "reviews": {
   "nodes": []
  },
@@ -28,19 +28,7 @@
   "nodes": [
    {
     "commit": {
-     "oid": "f811a5d05cef9c483b822960f82fd4dee334ad01",
-     "messageHeadline": "vm-memory: Add get_release_eventfd for Xen DmaBuf",
-     "message": "vm-memory: Add get_release_eventfd for Xen DmaBuf\n\nMake the Handle type customizable per implementation, and use it to\nreturn a custom wrapper for Xen that allows creation of on-release\nEventFds for the shared memory buffers.\n\nSigned-off-by: Val Packett <val@invisiblethingslab.com>",
-     "authoredDate": "2026-10-01T10:34:33Z",
-     "author": {
-      "name": "Val Packett",
-      "email": "val@invisiblethingslab.com"
-     }
-    }
-   },
-   {
-    "commit": {
-     "oid": "1c653888dc3cff16df30fb6ed9627440a04207f3",
+     "oid": "c576e2d1242148f36e982b5512afe5fd7e88ca89",
      "messageHeadline": "vm-memory: don't offset null lazy Xen mapping pointers",
      "message": "vm-memory: don't offset null lazy Xen mapping pointers\n\nA region mapped with MmapXenFlags::NO_ADVANCE_MAP has no host mapping,\nso its slices carry a placeholder address: null plus the offset into\nthe region. PtrGuard maps the real pages when the slice is accessed.\n\nCreating those placeholders with pointer::add or pointer::offset is\nundefined behaviour, because the result must stay inside one\nallocation and null is not one. Use the wrapping variants, which only\ncompute the address.",
      "authoredDate": "2026-12-16T05:09:39Z",
@@ -52,7 +40,7 @@
    },
    {
     "commit": {
-     "oid": "1b3e9927047c9656305c21e528845bdac2c1d3c0",
+     "oid": "c20c23b72370c0ea7ae2f519233237dd958c6eb0",
      "messageHeadline": "vm-memory: don't mmap empty lazy Xen grant ranges",
      "message": "vm-memory: don't mmap empty lazy Xen grant ranges\n\nPtrGuard maps the pages of a lazy Xen grant slice when it is accessed.\nAn empty slice at a page boundary requests a zero-length mapping, so\nmmap() fails with EINVAL and MmapXen::mmap() panics on the unwrap().\n\nAn empty access touches no memory, so hand out a dangling pointer\nwithout mapping anything.",
      "authoredDate": "2026-12-16T05:09:57Z",
@@ -64,7 +52,7 @@
    },
    {
     "commit": {
-     "oid": "1ee60ae6e528ba0068a78a859951b67dd9536038",
+     "oid": "90d194ed6a65d33831987790bb65085e015fadc4",
      "messageHeadline": "vm-memory: size VolatileArrayRef guards in bytes",
      "message": "vm-memory: size VolatileArrayRef guards in bytes\n\nptr_guard() and ptr_guard_mut() of VolatileArrayRef pass the number of\nelements where PtrGuard expects a length in bytes. For a lazy Xen grant\nmapping, copies of multi-byte elements then run past the mapped pages\nand fault once the array crosses a page boundary.\n\nPass the length in bytes, as VolatileSlice and VolatileRef do.",
      "authoredDate": "2026-12-16T05:11:42Z",
@@ -76,7 +64,7 @@
    },
    {
     "commit": {
-     "oid": "1ef989b9ead6b54cf34c937e62f4ff821964d5ba",
+     "oid": "dae5d39fe6e8a162bde66fb34843ccb1e94114bd",
      "messageHeadline": "vm-memory: copy lazy Xen memory through mapping guards",
      "message": "vm-memory: copy lazy Xen memory through mapping guards\n\nVolatileSlice::copy_to_volatile_slice() and its VolatileArrayRef\ncounterpart call copy() on the raw slice addresses. For a lazy Xen\ngrant mapping those addresses are placeholders that PtrGuard has not\nmapped, so the copy faults.\n\nMap both sides with PtrGuard for the copy, and let the array variant\nreuse the slice one. When both slices are overlapping parts of the same\nlazy region, each guard maps the shared pages at a different address\nand copy() can't handle the overlap, so copy through a buffer instead.",
      "authoredDate": "2026-12-16T05:12:46Z",
@@ -88,7 +76,7 @@
    },
    {
     "commit": {
-     "oid": "d881891ffc88310eb38258cc7769e8b473e33eab",
+     "oid": "dd3fcfb9c820050ae8e3ca203678cda237cc9dac",
      "messageHeadline": "vm-memory: map lazy Xen memory for atomic accesses",
      "message": "vm-memory: map lazy Xen memory for atomic accesses\n\nAtomic loads and stores on a VolatileSlice, which guest memory atomics\nsuch as virtio queue indexes go through, use a reference from\nget_atomic_ref(). For a lazy Xen grant mapping that reference points at\nan unmapped placeholder address, so the access faults.\n\nDo the atomic access through a PtrGuard that maps the memory for its\nduration. The methods that return references would hand out pointers\nthat outlive any such mapping, so they now return an Unsupported I/O\nerror for lazily mapped memory.",
      "authoredDate": "2026-12-16T05:13:39Z",
@@ -100,7 +88,7 @@
    },
    {
     "commit": {
-     "oid": "14834e327dcf55e0cc89e94a31106d4b76949a98",
+     "oid": "f269d34866cf569eb83b2c13c6636d4ec6762a33",
      "messageHeadline": "vm-memory: report no host address for lazy Xen regions",
      "message": "vm-memory: report no host address for lazy Xen regions\n\nA region mapped with MmapXenFlags::NO_ADVANCE_MAP has no host mapping,\nbut GuestRegionMmap::get_host_address() still returns null plus the\noffset, which looks like a valid address and faults when used.\n\nReturn HostAddressNotAvailable instead, as regions without a host\nmapping already do.",
      "authoredDate": "2026-12-16T05:13:54Z",
@@ -112,7 +100,7 @@
    },
    {
     "commit": {
-     "oid": "58da88d8447234a34673b6c0f47a0a8b2623b6d4",
+     "oid": "24561f8863cdd45d85bf84302314bad07f892ed3",
      "messageHeadline": "vm-memory: test lazy Xen grant memory accesses",
      "message": "vm-memory: test lazy Xen grant memory accesses\n\nExercise copies of a region mapped with\nMmapXenFlags::GRANT | NO_ADVANCE_MAP, including overlapping ranges and\narrays that span two pages. Check atomic accesses, the refusal to hand\nout references, empty accesses and get_host_address(), using the mocked\ngntdev ioctls.",
      "authoredDate": "2026-12-16T05:15:09Z",
@@ -127,19 +115,14 @@
  "files": {
   "nodes": [
    {
-    "path": ".helix/languages.toml",
-    "additions": 2,
-    "deletions": 0
-   },
-   {
     "path": "vm-memory/src/mmap/mod.rs",
-    "additions": 25,
-    "deletions": 19
+    "additions": 11,
+    "deletions": 7
    },
    {
     "path": "vm-memory/src/mmap/xen.rs",
-    "additions": 176,
-    "deletions": 6
+    "additions": 115,
+    "deletions": 2
    },
    {
     "path": "vm-memory/src/volatile_memory.rs",

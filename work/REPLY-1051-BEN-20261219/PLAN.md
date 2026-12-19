@@ -16,3 +16,21 @@ No thanks, no restating his numbers, no reply to the openQA remark (it is a note
 
 Process: FACTS.md -> prose_writer.py --kind reply -> council round 1 (--kind reply: cut pass and reader test, GPT 6.3 Astra)
 -> RESPONSES.md -> style-check --kind reply -> queue comment item with priority maintainer.
+
+
+## Hold fix, round 1 (pre-judge, 19 Dec)
+
+Hold: sentence 3 says the only change from sk was removing the unused import, but the sk and sk2 packages also differ in
+qubes/tests/api_admin.py (test_003_vm_list_filter_order folded into test_002, test_004 renumbered, the vm_mock __lt__
+replaced by sort_key). Only the non-test code differs by just the import (pkgdiff.txt; PERF-QUBESD-START-MORE NOTES.md line 88-89).
+
+Options:
+A. Qualify sentence 3 with "Apart from the unit tests", as the judge suggests, and change nothing else. Chosen: it makes the
+   claim exact, keeps the answer first, and the unit tests are not what the restart numbers measure.
+B. Say "In qubesd's code" instead. Rejected: it hides that the packages differ elsewhere, which is what the judge flagged.
+C. List the test changes. Rejected: ben asked what sk2 is, not for a test diff; the PR's commits already show the tests.
+
+The qualifier is backed by pkgdiff.txt (own extraction of the RPMs whose sha256 match ab.log) and by the PERF lane notes; the
+proof page says the import was "removed from the change" and lists the test commits, so nothing in the reply goes beyond it.
+The edit is one clause by Claude Opus 5.5 (this lane), so the disclosure line stays as it is. Then one reply council round
+(GPT 6.3 Astra), style-check --kind reply, and the item file updated in place with priority maintainer.

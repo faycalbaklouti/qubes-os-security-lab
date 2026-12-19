@@ -1,0 +1,3 @@
+sk2 packages the #1051 revision you approved; pr1046sk is main with #1046 and #1051. Outside the unit tests, sk2 only drops the unused `import qubes.vm.adminvm` present in sk and pr1046sk. sk2 restarted about as fast as sk (median 2478 ms over 10 runs) and passed the same behaviour checks ([proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7c3e0fffdab8cf3d16a800cf906b8740be109658/proofs/QubesOS__qubes-core-admin__domains-sort-key/README.md#how-it-was-tested)).
+
+Written with AI assistance (benchmarks by Claude Opus 5.5, reply by Claude Fable 5.1 with edits by Claude Opus 5.5, reviewed by GPT 6.3 Astra).

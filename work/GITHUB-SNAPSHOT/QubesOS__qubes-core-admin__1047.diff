@@ -635,38 +635,52 @@ index 59f99e686..aa6168cf8 100644
          self.loop.run_until_complete(self.vm.start())
          dev_col = self.vm.devices["pci"]
 diff --git a/qubes/tests/vm/adminvm.py b/qubes/tests/vm/adminvm.py
-index 5589123b9..5e90ba32c 100644
+index 5589123b9..d0d7857ef 100644
 --- a/qubes/tests/vm/adminvm.py
 +++ b/qubes/tests/vm/adminvm.py
-@@ -79,6 +79,23 @@ def test_000_init(self):
+@@ -79,6 +79,29 @@ def test_000_init(self):
      def test_001_property_icon(self):
          self.assertEqual(self.vm.icon, "adminvm-black")
  
 +    def test_002_property_virt_mode(self):
-+        for guest_type, virt_mode in (("PV\n", "pv"), ("PVH\n", "pvh")):
-+            with self.subTest(guest_type=guest_type), unittest.mock.patch(
-+                "builtins.open", unittest.mock.mock_open(read_data=guest_type)
-+            ) as mock_open:
-+                self.assertEqual(self.vm.virt_mode, virt_mode)
-+                self.assertEqual(
-+                    mock_open.call_args.args[0], "/sys/hypervisor/guest_type"
-+                )
 +        for error in (FileNotFoundError, OSError):
 +            with self.subTest(error=error), unittest.mock.patch(
 +                "builtins.open", side_effect=error
 +            ):
 +                self.assertEqual(self.vm.virt_mode, "")
++        with unittest.mock.patch(
++            "builtins.open", unittest.mock.mock_open(read_data="PV\n")
++        ) as mock_open:
++            for _ in range(3):
++                self.assertEqual(self.vm.virt_mode, "pv")
++        mock_open.assert_called_once_with(
++            "/sys/hypervisor/guest_type", encoding="ascii"
++        )
 +        with self.assertRaises(qubes.exc.QubesPropertyValueError):
 +            self.vm.virt_mode = "pvh"
++
++    def test_003_property_virt_mode_pvh(self):
++        with unittest.mock.patch(
++            "builtins.open", unittest.mock.mock_open(read_data="PVH\n")
++        ):
++            self.assertEqual(self.vm.virt_mode, "pvh")
 +
      def test_100_xid(self):
          self.assertEqual(self.vm.xid, 0)
  
 diff --git a/qubes/vm/adminvm.py b/qubes/vm/adminvm.py
-index 0023222db..9a9035010 100644
+index 0023222db..a7c8a13c4 100644
 --- a/qubes/vm/adminvm.py
 +++ b/qubes/vm/adminvm.py
-@@ -189,6 +189,16 @@ def icon(self):
+@@ -139,6 +139,7 @@ def __init__(self, *args, **kwargs):
+         self._qdb_connection = None
+         self._libvirt_domain = None
+         self._start_time = None
++        self._virt_mode = None
+ 
+         if not self.app.vmm.offline_mode:
+             self.start_qdb_watch()
+@@ -189,6 +190,19 @@ def icon(self):
          :py:meth:`PyQt4.QtGui.QIcon.fromTheme`"""
          return "adminvm-black"
  
@@ -674,11 +688,14 @@ index 0023222db..9a9035010 100644
 +    def virt_mode(self) -> str:
 +        """Virtualisation mode of dom0, as reported by the kernel in
 +        ``/sys/hypervisor/guest_type``, or empty if it can't be read."""
++        if self._virt_mode is not None:
++            return self._virt_mode
 +        try:
 +            with open("/sys/hypervisor/guest_type", encoding="ascii") as file:
-+                return file.read().strip().lower()
++                self._virt_mode = file.read().strip().lower()
 +        except OSError:
 +            return ""
++        return self._virt_mode
 +
      @property
      def libvirt_domain(self):
