@@ -5,7 +5,7 @@
  "body": "When a backup archive is broken or truncated, qvm-backup-restore logs \"unable to extract files for ...\" but still prints \"-> Done.\" and exits 0. The restored qube may be incomplete. This affects compressed and uncompressed backups of qube volumes and dom0's home directory.\n\nThe extraction worker logs the failure, continues with the remaining archives and exits 0. restore_do() sees only that exit code. The worker now records the failure when logging it and exits 1 after processing the remaining archives. restore_do() then reports \"Error extracting data, restored qubes may be incomplete\", and qvm-backup-restore exits non-zero.\n\nAn archive counts as failed if tar or the data import process exits non-zero, or if tar is forcibly terminated (only after a failure). The import check matters for dom0's home in an uncompressed backup. There the extract step is \"cat\", which can exit 0 even when the import fails.\n\nA failed volume import in _handle_volume_data() is still only logged if tar succeeds. I'd fix that separately.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI tested RPMs built from 4.3.36 plus #520 with and without this fix on Qubes OS 4.3.2 dom0. I used backups of a qube (compressed and uncompressed) and of dom0's home, each missing its second data chunk. Before the fix, each restore printed \"-> Done.\" and exited 0; after it, each exited 1. Intact backups still pass --verify-only and restore with exit 0, and the restored files match the originals. The two new unit tests fail on main and with the fix reverted, and pass on this branch. I did not test --paranoid-mode restores or the message in the GUI restore tool. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin-client__545-rework/README.md\n\n</details>\n\n<details><summary>Qube backup missing its second chunk (4.3.36 + #520)</summary>\n\nBefore:\n```\nqubesadmin.backup.extract: ERROR: unable to extract files for .../vm22/private.img.000\nqubesadmin.backup: -> Done.\nexit=0\n```\n\nAfter:\n```\nqubesadmin.backup.extract: ERROR: unable to extract files for .../vm22/private.img.000\nqvm-backup-restore: error: Error extracting data, restored qubes may be incomplete: unable to extract the qubes backup. Check extracting process errors.\nexit=1\n```\n\n</details>\n\nFixes QubesOS/qubes-issues#11402\nRelated to QubesOS/qubes-issues#5393\n\nWritten with AI assistance: AI models found the bug, wrote the fix, the tests and this description, and ran the tests on a Qubes OS 4.3.2 system and in the CI container, with no step checked by hand (models: code by Claude Opus 5.5; text by Claude Fable 5.1 and Claude Opus 5.5; review by Claude Opus 5.5 and GPT 6.3 Astra).\n",
  "state": "OPEN",
  "createdAt": "2026-12-11T20:39:01Z",
- "updatedAt": "2026-12-17T18:59:32Z",
+ "updatedAt": "2026-12-18T23:30:46Z",
  "url": "https://github.com/QubesOS/qubes-core-admin-client/pull/545",
  "author": {
   "login": "faycalbaklouti"
@@ -47,7 +47,21 @@
  "baseRefName": "main",
  "mergeable": "MERGEABLE",
  "reviews": {
-  "nodes": []
+  "nodes": [
+   {
+    "author": {
+     "login": "marmarek"
+    },
+    "authorAssociation": "MEMBER",
+    "state": "APPROVED",
+    "submittedAt": "2026-12-18T23:30:46Z",
+    "body": "Approved as of 78459cf76c77f96d5ccec3a64fd6770e9875e018",
+    "url": "https://github.com/QubesOS/qubes-core-admin-client/pull/545#pullrequestreview-6419662756",
+    "comments": {
+     "nodes": []
+    }
+   }
+  ]
  },
  "commits": {
   "nodes": [
