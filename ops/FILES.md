@@ -12,8 +12,8 @@ machines is published once, and its entry lists the other places it goes. See `o
 
 ## ops/agents/
 
-- `global-AGENTS.md`: workstation `~/.config/opencode/AGENTS.md`; also aws2 `/root/.omo/agent/AGENTS.md`
-- `workspace-AGENTS.md`: workstation `~/AGENTS.md`; also aws2 `/srv/lanes/AGENTS.md`
+- `global-AGENTS.md`: workstation `~/.config/opencode/AGENTS.md`
+- `workspace-AGENTS.md`: workstation `~/AGENTS.md`
 
 ## ops/completion-2026-12-12/
 
@@ -74,6 +74,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 
 ## ops/hosts/aws2/root/.omo/agent/
 
+- `AGENTS.md`: aws2 `/root/.omo/agent/AGENTS.md`
 - `refusal-fallback.json`: aws2 `/root/.omo/agent/refusal-fallback.json`
 - `settings.json`: aws2 `/root/.omo/agent/settings.json`
 
@@ -92,6 +93,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 
 ## ops/hosts/aws2/srv/lanes/
 
+- `AGENTS.md`: aws2 `/srv/lanes/AGENTS.md`
 - `DOCS-FABLE.template.md`: aws2 `/srv/lanes/DOCS-FABLE.template.md`
 
 ## ops/hosts/aws2/srv/lanes/rules/

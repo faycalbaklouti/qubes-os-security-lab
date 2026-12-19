@@ -1086,3 +1086,7 @@
 - 2026-12-18 22:49 UTC posted the comment https://github.com/QubesOS/qubes-issues/issues/11378#issuecomment-7855558850 (post_apply, verdict REV-11378-MARMAREK-20261218-reply.json)
 - 2026-12-18 23:51 UTC https://github.com/QubesOS/qubes-app-linux-split-ssh/pull/3: pushed signed c4a83de52d4e (tree 953d3d79570b) and set the body (resubmit_apply, verdict REV-SPLITSSH3-DEMI-20261218-PR-3.json)
 - 2026-12-18 23:51 UTC https://github.com/QubesOS/qubes-app-linux-split-ssh/pull/3: posted the reply https://github.com/QubesOS/qubes-app-linux-split-ssh/pull/3#issuecomment-7856708463 (resubmit_apply, verdict REV-SPLITSSH3-DEMI-20261218-PR-3.json)
+- 2026-12-19 04:14 UTC https://github.com/QubesOS/rust-vmm/pull/1: pushed signed 24561f8863cd (tree 39d6c238565b) and set the body (resubmit_apply, verdict REBASE-RUSTVMM1-20261219-PR-1.json)
+- 2026-12-19 04:42 UTC https://github.com/QubesOS/qubes-core-admin/pull/1047: pushed signed b66215b56013 (tree 2cd663345232) and set the body (resubmit_apply, verdict REV-1047-BEN-R2-pr1047-revision.json)
+- 2026-12-19 04:45 UTC posted the reply https://github.com/QubesOS/qubes-core-admin/pull/1047#discussion_r4986239192 (post_apply, verdict REV-1047-BEN-R2-reply-cache.json)
+- 2026-12-19 05:03 UTC posted the comment https://github.com/QubesOS/qubes-core-admin/pull/1051#issuecomment-7861264950 (post_apply, verdict REPLY-1051-BEN-20261219-sk2.json)
