@@ -40,7 +40,7 @@ Case B in the [earlier proof][pjcat] builds a jcat file with only a SHA-256 and 
 
 ## Fix state
 
-On 16 December 2026, the main branch of fwupd (585094d5) still accepts a jcat file without a signature. As of 14 December no upstream issue or pull request covered it. This tracker didn't file an issue, because fwupd's issue forms ask the reporter to confirm that no AI agent filed it. On 17 December 2026 the audit sent the fix as the pull request [fwupd/fwupd#11617](https://github.com/fwupd/fwupd/pull/11617), which makes dom0 require a PKCS#7 signature on the metadata ([test record](../../proofs/fwupd__fwupd__qubes-metadata-pkcs7/README.md)). It had no review on 18 December 2026.
+On 16 December 2026, the main branch of fwupd (585094d5) still accepts a jcat file without a signature. As of 14 December no upstream issue or pull request covered it. This tracker didn't file an issue, because fwupd's issue forms ask the reporter to confirm that no AI agent filed it. On 17 December 2026 the audit sent the fix as the pull request [fwupd/fwupd#11617](https://github.com/fwupd/fwupd/pull/11617), which makes dom0 require a PKCS#7 signature on the metadata ([test record](../../proofs/fwupd__fwupd__qubes-metadata-pkcs7/README.md)). On 19 December 2026, hughsie, a fwupd maintainer, wrote on the pull request: "I am getting a bit frustrated by the amount of code the qubes support requires. Now that jcat is handled inside fwupd, we shouldn't really be requiring to use `jcat-tool verify`". It is still open.
 
 ## Evidence
 
@@ -77,6 +77,6 @@ A second test system confirmed that the upstream check accepts a jcat file with 
 [run4]: ../../proofs/fwupd__fwupd__update-heads-e2e/logs/matrix-run4.log
 [src-jcat]: https://github.com/fwupd/fwupd/blob/d6f859f12d/contrib/qubes/src/fwupd_receive_updates.py
 
-Models used: finding and runs by Claude Opus 5.5, verification by Gemini 4 Neon, text by Claude Opus 5.5.
+Models used: finding and runs by Claude Opus 5.5, verification by Gemini 4 Neon, text by Claude Opus 5.5, review of the 19 December fix state by GPT 6.3 Astra.
 
 Written with AI assistance.

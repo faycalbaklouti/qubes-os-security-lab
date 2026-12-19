@@ -1,14 +1,14 @@
 # Where the security findings stand upstream
 
-This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 18 December 2026 at 05:57 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. GitHub was checked again at 20:30 UTC and on 19 December at 02:52 and 09:13 UTC. The fixed findings follow at the end.
+This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 18 December 2026 at 05:57 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. GitHub was checked again at 20:30 UTC and on 19 December at 02:52, 09:13 and 15:30 UTC. The fixed findings follow at the end.
 
 | State | Findings | What it means |
 |---|---:|---|
 | Fixed upstream | 12 | The fix is in something users can install: a tagged release, a stable package, or a testing repository named by a Qubes security bulletin. |
 | Fix merged, not released | 4 | The fix is merged but no release has it yet. |
-| Fix under review | 18 | A maintainer is reviewing or testing a fix, or wrote one. |
+| Fix under review | 19 | A maintainer is reviewing or testing a fix, or wrote one. |
 | Maintainer reaction, no fix | 15 | A maintainer answered, but no fix is in progress: they declined, asked for something else first, or acknowledged a private report. |
-| No reaction yet | 52 | Reported, and no maintainer has answered yet. Labels and other triage don't count as an answer. |
+| No reaction yet | 51 | Reported, and no maintainer has answered yet. Labels and other triage don't count as an answer. |
 | Not reported yet | 3 | Written up here but not sent to the project; the row says why. |
 | Total | 104 | |
 
@@ -80,11 +80,12 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 
 - `qvm-template` accepts non-regular files from template packages.<br>marmarek merged the fix into `main` on 19 December. No R4.3 package has it yet. [QubesOS/qubes-core-admin-client#546]
 
-### Low: fix under review (3)
+### Low: fix under review (4)
 
 - The Gentoo template build accepts unsigned hashes appended to a signed `.DIGESTS` file.<br>DemiMarie asked on 14 December whether Sequoia should be used, and wrote on 17 December that "`sequoia-sqv` in the images is a good idea", which needs a change to the builder images first. [QubesOS/qubes-issues#11386], [QubesOS/qubes-builder-gentoo#15], [advisory][a2-62-high]
 - An untrusted backup restored in paranoid mode can leave `backup-restore-mgmt` on a restored qube, which then gets admin calls.<br>marmarek queued the client fix for an openQA test run on 18 December (label openqa-pending). No review comments yet. [QubesOS/qubes-issues#11358], [QubesOS/qubes-core-admin-client#543], [QubesOS/qubes-core-admin#1032], [advisory][a2-02-medium]
 - Mirage firewall skips `drop dsthost=` rules when the DNS lookup fails.<br>palainp's fix of 13 December covers the two points. It is not merged yet. [mirage/qubes-mirage-firewall#239], [mirage/qubes-mirage-firewall#244], [advisory][a2-57-medium]
+- fwupd's Qubes `update-heads` path accepts firmware metadata whose `.jcat` has only a checksum and no signature, so a compromised UpdateVM can stage firmware in dom0. Shipped R4.3.2 is protected by its own fwupd patch.<br>On 19 December, hughsie, a fwupd maintainer, wrote on our fix: "I am getting a bit frustrated by the amount of code the qubes support requires. Now that jcat is handled inside fwupd, we shouldn't really be requiring to use `jcat-tool verify`". It is not merged yet. [fwupd/fwupd#11617], [advisory][a4-08-low]
 
 ### Low: maintainer reaction, no fix (4)
 
@@ -93,7 +94,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 - A qube's MMIO requests can end up in a dom0 RAM page when a PV dom0 on the unreleased qubes-dev kernel serves a VirtIO device for it. No released Qubes OS kernel has this code.<br>valpackett, who wrote that code, answered on 19 December: "That patch is probably not going anywhere (as gntdev-dmabuf also requires PVH dom0). I'll make sure to drop it from the branch to avoid further attention." The patch is still on the branch. [QubesOS/qubes-issues#11422]
 - Heads: an unsigned trigger file in `/boot` softens the tamper warning.<br>Someone else reported it in 2024, and a Heads developer replied then that "maybe it would be best to remove this". The report is still open, and the new Heads fix series doesn't touch it. [linuxboot/heads#1600], [advisory][a4-09-low]
 
-### Low: no reaction yet (29)
+### Low: no reaction yet (28)
 
 - An untrusted backup qube named `disp-mgmt-<target>` gets root in `<target>` through qubes-ansible.<br>[QubesOS/qubes-ansible#60], [advisory][a2-87-medium]
 - The Split GPG playbook lets any client import keys into a shared vault without a prompt.<br>[QubesOS/qubes-ansible-collections#5], [advisory][a2-88-low]
@@ -117,7 +118,6 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 - qubes-mcp: the hub and the AI qubes can test whether a guessed qube name exists.<br>[alex-schose/qubes-mcp#4], [advisory][a4-04-low]
 - qubes-salt-config: an allowed caller can skip the RemoteVM prompts by calling the relay's gRPC service directly.<br>[slchris/qubes-salt-config#98], [advisory][a4-06-medium]
 - qubes-air: a remote-work qube can skip local RemoteVM policy through the relay's SSH service.<br>[slchris/qubes-air#123], [advisory][a4-07-low]
-- fwupd's Qubes `update-heads` path accepts firmware metadata whose `.jcat` has only a checksum and no signature, so a compromised UpdateVM can stage firmware in dom0. Shipped R4.3.2 is protected by its own fwupd patch.<br>[fwupd/fwupd#11617], [advisory][a4-08-low]
 - SeaBIOS runs CBFS payloads without measuring them into the TPM.<br>No reply on the SeaBIOS list to the report of 17 December. [SeaBIOS list report][r24], [advisory][a4-05-low]
 - igb: an untrusted VF can take the receive-address filter of the PF and of a sibling VF, and its filters survive a VF reset. Default Qubes OS is not affected.<br>No reply to the RFC patch series mailed on 17 December. [igb RFC patch series][r25], [advisory][a2-69-low]
 - A guest that enables MSI while an MSI-X vector is mapped leaves the device without MSI-X for the next guest.<br>No reply yet. Private report to the Xen security team, 17 December, [advisory][a2-87-low]

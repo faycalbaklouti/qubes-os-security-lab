@@ -101,6 +101,8 @@ marmarek merged five of our pull requests to `qubes-core-admin-client` into `mai
 
 [#11422][i11422] reports a bug in a patch on the unreleased qubes-dev kernel branch. valpackett, who wrote the patch, answered that it "is probably not going anywhere (as gntdev-dmabuf also requires PVH dom0)" and that they'll drop it from the branch.
 
+Our fix [fwupd/fwupd#11617][pr-fwupd-11617] makes the Qubes tools in upstream fwupd require signed firmware metadata. hughsie, a fwupd maintainer, replied: "I am getting a bit frustrated by the amount of code the qubes support requires. Now that jcat is handled inside fwupd, we shouldn't really be requiring to use `jcat-tool verify`".
+
 ### 18 December 2026
 
 Two reports joined the [advisory index][advisories], and advisory 77 gained results from an AMD host.
