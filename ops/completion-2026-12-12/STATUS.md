@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-19 01:40 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-19 03:47 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -95,6 +95,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `DOCS-REFRESH-20261218-0912` | 2026-12-18 11:21 | yes |  | DOCS-REFRESH-20261218-0912: summary |
 | `DOCS-REFRESH-20261218-1513` | 2026-12-18 16:15 | yes |  | DOCS-REFRESH-20261218-1513: summary |
 | `DOCS-REFRESH-20261218-2114` | 2026-12-18 21:50 | yes |  | DOCS-REFRESH-20261218-2114: summary |
+| `DOCS-REFRESH-20261219-0317` | 2026-12-19 03:21 | no |  |  |
 | `DOCS-UPSTREAM-STATUS-20261217-1430` | 2026-12-18 16:16 | yes |  | DOCS-UPSTREAM-STATUS-20261217-1430: summary |
 | `DOCS-WORKAROUNDS` | 2026-12-16 16:54 | yes |  | DOCS-WORKAROUNDS: rewrite of `advisories/WORKAROUNDS.md` |
 | `DRIVER-SMOKE-20261215` | 2026-12-16 16:54 | no |  |  |
@@ -411,7 +412,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `G-e2e-usbip2` | 2026-12-16 16:54 | yes | verdicts.json | SUMMARY: usbip 4-patch series, end-to-end run |
 | `G-linux-rfc` | 2026-12-16 16:54 | yes | verdicts.json | Lane G: unsent Linux fixes, verified against current mainline |
 | `G-review-carbon` | 2026-12-16 16:54 | yes | verdicts.json | Lane G-review-carbon: Hostile Review of 6 Linux Kernel RFC Patch Series |
-| `GITHUB-SNAPSHOT` | 2026-12-19 00:45 | no |  |  |
+| `GITHUB-SNAPSHOT` | 2026-12-19 02:52 | no |  |  |
 | `GOAL-AUDIT-20261217` | 2026-12-17 21:57 | yes |  | GOAL-AUDIT-20261217: summary |
 | `GOAL-AUDIT-20261218` | 2026-12-18 02:44 | no |  |  |
 | `GR-e2e` | 2026-12-16 16:54 | yes | verdicts.json | Lane GR-e2e2: Booted End-to-End Verification of Two Mailed GRUB Fixes |
@@ -1111,6 +1112,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `REV-1045-BEN-20261218` | 2026-12-18 12:27 | yes |  | REV-1045-BEN-20261218: ben-grande's review of QubesOS/qubes-core-admin#1045 |
 | `REV-1046-BEN-20261218` | 2026-12-18 14:07 | yes |  | REV-1046-BEN-20261218: summary |
 | `REV-1047-BEN-20261218` | 2026-12-18 12:34 | yes |  | SUMMARY: REV-1047-BEN-20261218 (ben-grande's review of QubesOS/qubes-core-admin#1047, 18 Dec 2026) |
+| `REV-1047-BEN-R2-20261219` | 2026-12-19 03:42 | no |  |  |
 | `REV-11378-MARMAREK-20261218` | 2026-12-18 22:45 | yes |  | REV-11378-MARMAREK-20261218, phase 1: facts for the reply to marmarek on QubesOS/qubes-issues#11378 |
 | `REV-1438-FIXCHECK-20261217` | 2026-12-17 22:38 | yes |  | REV-1438-FIXCHECK-20261217 — Independent Round-5 Fix Check for QubesOS/qubes-linux-kernel#1438 |
 | `REV-1438-MARMAREK-INTEG-20261218` | 2026-12-18 11:23 | yes |  | REV-1438-MARMAREK-INTEG-20261218: integration test for the deferred-grant race (maintainer priority) |
